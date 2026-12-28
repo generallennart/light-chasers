@@ -174,6 +174,8 @@ func _arrows() -> String:
 			bad = "the arrow to %s says '%s'" % [first, over.job_said]
 		if bad != "":
 			break
+	if bad == "":
+		bad = await _door_first(hole, fire)
 	arena.crew.erase(RAIDER)
 	arena.crew.erase(89)
 	arena.avatar_pos.erase(RAIDER)
@@ -184,6 +186,39 @@ func _arrows() -> String:
 	for k in broken.size():
 		_me.hp[broken[k]] = was[k]
 	return bad
+
+
+## A boarder at the cockpit's or reactor's door goes before a hole and a fire in
+## another room, seen or not; when he leaves off, the usual order is back. A door
+## to any other room is left to the ship bar.
+func _door_first(hole: Vector3i, fire: Vector3i) -> String:
+	for q in [RAIDER, 89]:
+		arena.crew.erase(q)
+		arena.avatar_pos.erase(q)
+	_raider = null
+	var tried := 0
+	var plain := false
+	for k: Vector4i in ShipInterior.door_edges(_me):
+		var into: int = over.vital_behind(_me, k)
+		if into < 0 and plain:
+			continue
+		plain = plain or into < 0
+		_me.breaches = {hole: 0.0}
+		_me.fires = {fire: 0.4}
+		_me.door_work = {k: [40.0, 1.0]}
+		await _wait(0.3)
+		var said: String = over.job_said
+		var want := "BOARDER · %s DOOR" % ShipInterior.place_name(_me.types[maxi(into, 0)])
+		if into >= 0:
+			tried += 1
+			await _snap("arrow_door_%d" % tried)
+		if said.begins_with(want) != (into >= 0) or into < 0 and over.door_job != 0:
+			return "a boarder at the door %s (behind it %d): the arrow says '%s'" % [k, into, said]
+		_me.door_work = {}
+		await _wait(0.3)
+		if over.job_said.begins_with("BOARDER") or over.door_job != 0:
+			return "he left the door, the arrow still says '%s'" % over.job_said
+	return "" if tried > 0 else "no door to a cockpit or a reactor was tried"
 
 
 ## A hole beside the reactor's battery sign, seen from around it: the arrow's words

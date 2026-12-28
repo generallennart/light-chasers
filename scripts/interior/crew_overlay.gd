@@ -598,7 +598,7 @@ func _room_names(s: Node, cam: Camera3D) -> void:
 
 ## What a job is worth, in metres of way it is worth more than the next: a fire
 ## next door goes before a boarder three rooms off (vision, 24 Dec; knobs).
-const WORTH := {"BOARDER HERE": -100.0, "BOARDER BREAKS": -12.0, "FIRE": 0.0, "BOARDER": 4.0, "HULL BREACH": 10.0, "COCKPIT": 14.0, "BROKEN": 30.0}
+const WORTH := {"BOARDER HERE": -100.0, "BOARDER DOOR": -50.0, "BOARDER BREAKS": -12.0, "FIRE": 0.0, "BOARDER": 4.0, "HULL BREACH": 10.0, "COCKPIT": 14.0, "BROKEN": 30.0}
 const WORTH_PART := {"reactor": -8.0, "o2": -6.0, "helm": -6.0, "thruster": 4.0}   # among the broken: guns stand at 0
 const AIR_FIRST := 200.0   # with no O2 generator left the other repairs wait, whatever the way (QA r76)
 const WORTH_REST := 8.0     # cargo, jump drive, scanner ...
@@ -874,6 +874,19 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, lo
 		elif controller._board_breaks.has(p):   # the plate names the room: the arrow leads there, not to a hole
 			found[-int(p)][0] += WORTH["BOARDER BREAKS"] - WORTH["BOARDER"]
 		found[-int(p)][3] = at
+	# A door everybody sees and hears being broken is no secret, whoever stands
+	# behind it: into the cockpit or the reactor it goes before all but what is in
+	# your own room (vision, 28 Dec: one second left there, the arrow led to a hole).
+	door_job = 0
+	var attacked := _vital_door(s)
+	if not attacked.is_empty() and not _foe_near and controller._board_breaks.is_empty():
+		var into: int = attacked[1]
+		door_job = DOOR_JOB - into
+		found[door_job] = [WORTH["BOARDER DOOR"], "BOARDER", attacked[0].y, Interior.door_mid(attacked[0])]
+		door_word = "%s DOOR" % Interior.place_name(s.types[into])
+		for i in found:
+			if found[i][1] == "FIRE" and Hazards.same_room(s, Interior.tile_of(here), found[i][3]):
+				found[i][0] = WORTH["BOARDER DOOR"] - 1.0
 	if not "job_seat" in quiet and not _foe_near and _cockpit_empty(s):
 		for i in s.types.size():
 			if s.types[i] in Defs.BRAINS and s.hp[i] > 0.0 and _can_reach(s, i, reach) and not found.has(i):
@@ -923,7 +936,9 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, lo
 		return 0
 	# The plate that nobody flies and the arrow say one thing.
 	var pick: int = order[0]
-	if controller.walk_hud != null and controller.walk_hud.nobody and controller.walk_hud.nearer == 0:
+	if door_job != 0 and order.has(door_job) and s.types[DOOR_JOB - door_job] in Defs.BRAINS and found[pick][0] >= WORTH["BOARDER DOOR"] - 1.0:
+		pass   # who is to fly comes to that door first: one goal, no change at it
+	elif controller.walk_hud != null and controller.walk_hud.nobody and controller.walk_hud.nearer == 0:
 		for q in order:
 			pick = q if (found[q][1] == "COCKPIT" if helm_cure.is_empty() else q == helm_cure[1]) else pick
 	elif not mend.is_empty() and found.has(mend[1]) and mend[1] in order:
@@ -948,6 +963,8 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, lo
 	# Fire and breach: the arrow points at the burning tile or the hole
 	# itself, not the room's machine (vision: it pointed ~200 px off).
 	var room_name: String = Interior.room_here(s, Interior.tile_center(spot if spot is Vector3i else Interior.tile_of(spot))) if spot != null else Interior.place_name(s.types[pick])
+	if pick == door_job and door_job != 0:
+		room_name = door_word
 	var word := "%s · %s" % [kind, room_name]
 	if kind == "COCKPIT":
 		word = "TO THE %s: fly the ship" % SeatSwap.place(s, "helm")
@@ -975,6 +992,51 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, lo
 		word = ""   # the plate says it, the arrow only shows the way (vision, 24 Dec)
 	_arrow_to(s, cam, goal, word, pulse, _ladder_to(s, deck), true, spot)
 	return 1
+
+
+const DOOR_JOB := -(1 << 40)   # no person's number reaches it: job = this - the part behind the door
+var door_job := 0        # the cockpit's or reactor's door a boarder breaks now, 0 = none
+var door_word := ""
+
+
+const DOOR_HOLDS := 1.0   # s the arrow stays when he only pauses
+var _door_seen := []     # [door, part behind it, when]: the last one being broken
+
+
+## [door, part behind it] of the cockpit's (first) or the reactor's door a boarder
+## breaks now, [] = none, or no way there but through fire or bad air.
+func _vital_door(s: Node) -> Array:
+	var now := []
+	for k: Vector4i in s.door_work:
+		var into := vital_behind(s, k) if s.door_work[k][1] else -1
+		if into >= 0 and (now.is_empty() or s.types[into] in Defs.BRAINS):
+			now = [k, into]
+	if not now.is_empty():
+		_door_seen = [now[0], now[1], _t, s.ship_id]
+	elif not _door_seen.is_empty():
+		var held: bool = _t - float(_door_seen[2]) < DOOR_HOLDS and _door_seen[3] == s.ship_id and s.doors.get(_door_seen[0], Interior.DOOR_OPEN) == Interior.DOOR_CLOSED \
+				and arena.crew.values().any(func(c): return c.team != s.team and int(c.get("walk", 0)) == s.ship_id and float(c.get("dead", 0.0)) <= 0.0)
+		if held:
+			now = _door_seen.slice(0, 2)
+		else:
+			_door_seen = []
+	if not now.is_empty() and not _clear.is_empty() and not Interior.door_tiles(now[0]).any(func(t): return _clear.has(t)):
+		return []
+	return now
+
+
+## The cockpit or reactor on one side of door k, -1 = neither.
+static func vital_behind(s: Node, k: Vector4i) -> int:
+	if Interior.is_hatch(k):
+		return -1
+	var out := -1
+	for t: Vector3i in Interior.door_tiles(k):
+		for i: int in Interior.tiles(s).get(t, []):
+			if s.types[i] in Defs.BRAINS:
+				return i
+			if Defs.family(s.types[i]) == "reactor":
+				out = i
+	return out
 
 
 var _foe_near := false   # an enemy in your view: no word on where to sit (and none over their name)
