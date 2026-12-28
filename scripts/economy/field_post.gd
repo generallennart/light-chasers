@@ -142,13 +142,10 @@ static func mend_worth(s: Node, i: int) -> float:
 	return maxf(1.0, float(s.design.reactor_hp) / float(s.design.systems_hp))
 
 
-## The part of a corvette or a smaller ship they shoot at, one its hull does not
-## cover. A lone raider gets it anywhere; of a group they hit the outer parts:
-## near the cockpit a Ranger with 90 % of its hull was gone at one volley, and
-## two of three never came home.
+## The part of a corvette or a smaller ship they shoot at: one its hull does not
+## cover, and an outer one. Near the cockpit a Ranger with 99 % of its hull was
+## gone after 22 s, before it could turn away.
 static func staff_part(p: Node, foe: Node) -> int:
-	if not p.has_meta("staff_group"):   # the last one left of a group is still of that group
-		return BotBrain._open_part(p, foe, STAFF_AIM)
 	var hearts := range(foe.types.size()).filter(func(i): return foe.hp[i] > 0.0 and (foe.types[i] in Defs.BRAINS or Defs.family(foe.types[i]) == "reactor"))
 	var outer := []
 	var best := -1
@@ -170,22 +167,11 @@ static func staff_part(p: Node, foe: Node) -> int:
 ## Whom its gunners shoot at: with several raiders in reach each in turn.
 static func shares_fire(p: Node, nearest: Node, arena: Node) -> Node:
 	var near := []
-	var reach: float = Defs.WEAPONS.laser.range
-	var all := 0
 	for id in arena.ships:
 		var s = arena.ships[id]
-		if s.alive and s.team != p.team and arena.same_space(p, s) and BotBrain.sees(p, s, arena):
-			var d := BotBrain.dist_to(p, s)
-			all += int(d < reach * 2.0)   # the first of a group to come close is not alone
-			if d < reach:
-				near.append(id)
-	var now := Engine.get_physics_frames()
-	if now - int(p.get_meta("staff_seen", 0)) > 30 * Engine.physics_ticks_per_second:
-		p.remove_meta("staff_group")   # another raid
-	p.set_meta("staff_seen", now)
-	if all > 1:
-		p.set_meta("staff_group", true)
-	if near.is_empty():
+		if s.alive and s.team != p.team and arena.same_space(p, s) and BotBrain.dist_to(p, s) < Defs.WEAPONS.laser.range and BotBrain.sees(p, s, arena):
+			near.append(id)
+	if near.size() < 2:
 		return nearest
 	near.sort()
 	var id: int = near[int(Engine.get_physics_frames() / (STAFF_SHARE * Engine.physics_ticks_per_second)) % near.size()]
