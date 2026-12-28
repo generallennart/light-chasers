@@ -249,6 +249,8 @@ func _run() -> void:
 			await fight(false)
 		"fight_nolock":
 			await fight(true)
+		"approach":
+			await approach()
 		"boost_hook":
 			await boost_hook()
 		"stance":
@@ -468,6 +470,36 @@ func on_screen(p: Vector3) -> bool:
 ## A newcomer in a fight against a moving dummy: lock, hold D to circle,
 ## click whenever the pilot guns are ready. nolock: the same newcomer
 ## without lock-on, chasing with the mouse (aim straight at it, crude hand).
+## Film of the way in: locked on from --start-gap=M, W held for --pt-secs=N. Says when
+## the guns reach and how my own ship flew (+ = ahead).
+func approach() -> void:
+	var s = ship()
+	var foe = arena.ships[arena._nearest_enemy(s.team, s.global_position)]
+	s.target_id = foe.ship_id
+	await click(MOUSE_BUTTON_RIGHT)
+	await wait(0.5)
+	var secs := 20.0
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--pt-secs="):
+			secs = float(a.trim_prefix("--pt-secs="))
+	print("[playtest] CLIP FROM %d" % Engine.get_frames_drawn())
+	var rows := []
+	var t := 0.0
+	var reach := -1.0
+	key(KEY_W, true)
+	while t < secs and is_instance_valid(foe) and foe.alive and s.alive:
+		await get_tree().process_frame
+		t += get_process_delta_time()
+		var gap := dist() if target() != null else -1.0
+		if reach < 0.0 and gap <= s.weapon_reach():
+			reach = t
+		if rows.size() <= int(t):
+			rows.append([roundi(gap), snappedf(-s.velocity.dot(foe.global_position.direction_to(s.global_position)), 0.1)])
+	key(KEY_W, false)
+	print("[playtest] CLIP TO %d" % Engine.get_frames_drawn())
+	report("approach", {"ship": s.display_name(), "vs": foe.display_name() if is_instance_valid(foe) else "dead", "locked": ctl().pilot_locked(), "reach_m": roundi(s.weapon_reach()), "in_reach_s": snappedf(reach, 0.1), "metres_and_own_speed_each_s": rows})
+
+
 func fight(nolock: bool) -> void:
 	var s = ship()
 	if not nolock:
