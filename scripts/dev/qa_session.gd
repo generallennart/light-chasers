@@ -7972,7 +7972,10 @@ func _m_go(p: Vector3, stop: float, secs: float) -> bool:
 			continue
 		if not _m_threats(1400.0).is_empty() and _m_armed(s):
 			break
-		if d > stop + 2500.0:
+		if now_s() - _last_travel_log > 20.0:
+			_last_travel_log = now_s()
+			qa("match_leg", {"gap_m": roundi(d), "v": roundi(s.velocity.length()), "cruising": _cruising, "nose": roundi(nose_error_to(p)), "nose_wp": roundi(nose_error_to(nav_to(p))), "wp_m": roundi(s.global_position.distance_to(nav_to(p))), "stop": roundi(stop)})
+		if d > stop + (2500.0 if _m_kind == "" else 950.0):
 			cruise_toward(p)
 			continue
 		cruise_off()
@@ -7981,6 +7984,8 @@ func _m_go(p: Vector3, stop: float, secs: float) -> bool:
 		var top := clampf((d - stop) * 0.25, 8.0, 120.0)
 		key(KEY_W, v < top and nose_error_to(p) < 40.0)
 		key(KEY_S, v > top * 1.3)
+	if ship() != null and now_s() - t0 >= secs:
+		qa("match_go", {"not_there_after": roundi(secs), "gap_m": roundi(ship().global_position.distance_to(p)), "v": roundi(ship().velocity.length()), "cruising": _cruising, "nose": roundi(nose_error_to(p)), "wp_m": roundi(ship().global_position.distance_to(nav_to(p))), "note": str(ship().jump_note), "words": _key_words()})
 	cruise_off()
 	key(KEY_W, false)
 	key(KEY_S, false)
@@ -9381,9 +9386,15 @@ func scene_fabmatch() -> void:
 	var ec = arena.economy
 	var team: int = me().team
 	var home: int = _base_of(team).system
+	if "--qa-there" in OS.get_cmdline_user_args():   # the Forge stands at the gate of the system next door
+		var nx: int = gx.route(home, 1 if home != 1 else 0)[0]
+		await scene_ship("Forge", nx, gx.system(nx).jumps.values()[0] * 0.97, Vector3.ZERO)
+		stock_ship(ship())
 	# 1. the ship
 	while now_s() < 900.0:
 		var mine: Array = arena.ships.values().filter(func(o): return o.alive and o.team == team and o.types.has(Fabricator.PART) and not MatchRules.is_base(o))
+		if ship() != null and ship().types.has(Fabricator.PART):
+			break
 		if not mine.is_empty():
 			if await _m_take(mine[0].ship_id):
 				break
@@ -9482,13 +9493,14 @@ func scene_gorgefight() -> void:
 		qa("gorge", {"none": true})
 		return
 	var sp: Dictionary = g.f.split
-	var open: float = GalaxyGen.SPLIT_OPEN
+	var open := float((load("res://scripts/galaxy/galaxy_gen.gd") as Script).get_script_constant_map().get("SPLIT_OPEN", 4000.0))
 	var on: Vector3 = sp.at + (sp.side as Vector3) * (open * float(_qa_opt("near", "0.55")))
 	var s = await scene_ship(_qa_opt("ship", "Ranger"), int(g.sys.id), on, on + sp.side * 500.0)
 	stock_ship(s)
 	var fp: Vector3 = gx.to_world(int(g.sys.id), on + sp.side * 420.0)
 	var foe = arena.ships[arena.spawn_design(1 - int(me().team), "Ranger", fp, atan2(sp.side.x, sp.side.z), 2, DesignLib.get_design("Ranger"), int(g.sys.id))]
 	stock_ship(foe)
+	_foe_people(foe, s)
 	qa("gorge", {"half_open_m": roundi(open), "to_face": roundi(open - on.distance_to(sp.at))})
 	await wait(1.0)
 	await shot("gorge_start")
@@ -9522,6 +9534,7 @@ func scene_tails() -> void:
 		stock_ship(s0)
 		var foe = arena.ships[arena.spawn_design(1 - int(me().team), "Ranger", gx.to_world(int(sy.id), at + back * 450.0), 0.0, 2, DesignLib.get_design("Ranger"), int(sy.id))]
 		stock_ship(foe)
+		_foe_people(foe, s0)
 		_first_foes = [foe.ship_id]
 		_shots_every(5.0, "tailfight", 24)
 		await scene_alone()
@@ -9551,7 +9564,8 @@ func scene_tails() -> void:
 		var goal := b
 		var been: Array = (s.get_meta("chain_run", {}) as Dictionary).get("been", [])
 		while not left.is_empty() and "--qa-straight" not in OS.get_cmdline_user_args():
-			var m := Phenomena.tail_mark(left[0], gx.phenomena.clock())
+			var wp := GalaxyGen.feature_pos(left[0], gx.phenomena.clock())
+			var m: Vector3 = wp + GalaxyGen.comet_back(left[0], wp) * float(left[0].tail) * 0.4
 			if int(left[0].link) in been or (m - here).dot(b - here) < 0.0:
 				qa("tail", {"link": int(left[0].link), "slung": int(left[0].link) in been, "t": roundi(now_s() - t0), "v": roundi(s.velocity.length()), "off_m": roundi(m.distance_to(here))})
 				left.pop_front()
@@ -9573,3 +9587,11 @@ func scene_tails() -> void:
 			await shot("tails")
 	cruise_off()
 	qa("tails_end", {"there": s.alive and (s.global_position - sy.offset).distance_to(b) < 1600.0, "secs": roundi(now_s() - t0), "km": roundi(a.distance_to(b) / 1000.0), "slung": best, "top": roundi(top), "dry": dry, "hull": snappedf(s.health_fraction(), 0.01)})
+
+
+## A person in every seat of an enemy (bots play them), and it comes for me.
+func _foe_people(foe: Node, me_ship: Node) -> void:
+	_raid = {"haul": [], "ships": [], "fetch": []}
+	_raid_people(foe, true, 9, 1.0)
+	arena.match_rules._bot_state[foe.ship_id] = {"goal": "raid", "dest": me_ship.global_position, "base": me_ship.ship_id, "sys": me_ship.system, "at": 1e9}
+	get_tree().physics_frame.connect(_raid_haul)
