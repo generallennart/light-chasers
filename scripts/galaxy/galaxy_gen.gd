@@ -5994,8 +5994,8 @@ static func _pace_belts(s: Dictionary) -> void:
 ## A broken planet's bank is wide, and cut slantwise wider: the speed it lets
 ## ships fly at is set per map, so that straight takes SPLIT_COST clear ways on
 ## the shortest cut and no way takes more than SPLIT_MOST.
-const SPLIT_COST := 2.25
-const SPLIT_MOST := 2.7
+const SPLIT_COST := 2.4
+const SPLIT_MOST := 2.9
 static func _pace_bank(s: Dictionary, f: Dictionary) -> void:
 	var gates: Array = s.jumps.values()
 	var free := clear_way_free(s)
