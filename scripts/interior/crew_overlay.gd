@@ -930,6 +930,9 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, lo
 	for i in found:   # an enemy in your own room is everybody's
 		if share.whose(i) != 0 and found[i][0] > WORTH["BOARDER HERE"]:
 			found[i][0] += JobShare.TAKEN
+	var my_job: int = share.job_of(me_id)
+	if not alone and share.has_job(me_id) and found.has(my_job) and found[my_job][1] != "BROKEN":   # what the friend's screen counts on goes before all but an enemy in the room
+		found[my_job][0] = minf(found[my_job][0], WORTH["BOARDER DOOR"] - 2.0)
 	# Your gun bears again: back to it once the job in your hands is done or
 	# left. Fire, holes, boarders and an empty helm go first (vision, 28 Dec).
 	var gun: String = controller._volley_bar.idle.back if controller.get("_volley_bar") != null else ""
@@ -950,9 +953,9 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, lo
 		return 0
 	# The plate that nobody flies and the arrow say one thing.
 	var pick: int = order[0]
-	if door_job != 0 and mend.is_empty() and order.has(door_job) and s.types[DOOR_JOB - door_job] in Defs.BRAINS and found[pick][0] >= WORTH["BOARDER DOOR"] - 1.0:
+	if door_job != 0 and mend.is_empty() and order.has(door_job) and s.types[DOOR_JOB - door_job] in Defs.BRAINS and found[pick][0] >= WORTH["BOARDER DOOR"] - 2.0:
 		pass   # who is to fly comes to that door first: one goal, no change at it
-	elif controller.walk_hud != null and controller.walk_hud.nobody and controller.walk_hud.nearer == 0:
+	elif controller.walk_hud != null and controller.walk_hud.nobody and controller.walk_hud.nearer == 0 and not controller.walk_hud.first:
 		for q in order:
 			pick = q if (found[q][1] == "COCKPIT" if helm_cure.is_empty() else q == helm_cure[1]) else pick
 	elif not mend.is_empty() and found.has(mend[1]) and mend[1] in order:

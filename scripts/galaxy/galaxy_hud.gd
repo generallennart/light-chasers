@@ -331,7 +331,7 @@ func _name_own(vs: Vector2, b: Node, name: String, big: bool, ink := Color.TRANS
 		spots.append(Vector2(-side, y))
 	for o in spots:
 		var r := Rect2(p.x + o.x - tw * 0.5 - 6.0, p.y + o.y, tw + 12.0, 19.0)
-		if view.grow(-6.0).encloses(r) and not Clarity.under_hud(r.grow(4.0)) and not Clarity.under_marks(r, _own_last.get(b.ship_id, Rect2())) and not r.intersects(Clarity.own_ship_now()) and not ring.intersects(r):
+		if view.grow(-6.0).encloses(r) and not Clarity.under_hud(r.grow(4.0)) and not Clarity.under_marks(r, _own_last.get(b.ship_id, Rect2())) and not r.grow(8.0).intersects(Clarity.own_ship_now()) and not ring.intersects(r):
 			draw_rect(r, Color(0, 0, 0, 0.6))
 			_text_c(Vector2(p.x + o.x, r.position.y + 14.0), text, 13, Color(col, 0.9), true)
 			Clarity.add_mark(r)

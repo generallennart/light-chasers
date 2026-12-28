@@ -830,6 +830,7 @@ const DYING_OUT := "you are dying: follow the arrow"
 var leaving := false   # the plate sends you out: the one arrow leads to a room with air
 var nobody := false    # the plate says that nobody flies
 
+var first := false      # a fire at the reactor or beside the cockpit is yours: the arrow leads there, not to the helm
 var nearer := 0        # the friend on foot who is led to the empty helm instead of you, 0 = you are
 
 const NOBODY := "NOBODY FLIES"
@@ -887,6 +888,13 @@ func _nobody_plate(vs: Vector2) -> void:
 		# "Go to the cockpit" into its fire, while the arrow led to the extinguisher.
 		act = ["", "fire in the %s: put it out first" % place]
 		nobody = true
+		air_drawn = [NOBODY, act, _big_plate(vs, NOBODY, _big_top(), act), -1.0]
+		return
+	# A fire that goes before flying, and it is mine (with two on foot).
+	first = over.share.has_job(mine) and over.share.urgent.has(over.share.job_of(mine))
+	if first and over.job_part == over.share.job_of(mine) and not over.troubles_said.is_empty() and over.troubles_said[0] == "FIRE":
+		nobody = true
+		act = ["", "fire %s: put it out first" % over.share.urgent[over.job_part]]
 		air_drawn = [NOBODY, act, _big_plate(vs, NOBODY, _big_top(), act), -1.0]
 		return
 	if nearer != 0:
@@ -956,6 +964,7 @@ func _air_plate(vs: Vector2, seated: bool) -> void:
 	leaving = false
 	nobody = false
 	nearer = 0
+	first = false
 	if controller.my().get("dead", 0.0) > 0.0:
 		_i_flew = 0   # shot out of the seat is not standing up
 	if seated:

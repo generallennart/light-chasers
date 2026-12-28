@@ -793,7 +793,7 @@ func _two_orders() -> String:
 		var into: int = over.vital_behind(_me, k)
 		if into >= 0:
 			doors["helm door" if _me.types[into] in Defs.BRAINS else "reactor door"] = k
-	var all := ["fire", "fire here", "hole", "hole here", "helm hole", "helm fire", "helm door", "reactor door", "o2 broken"]
+	var all := ["fire", "fire here", "hole", "hole here", "helm hole", "helm fire", "helm door", "reactor door", "o2 broken", "reactor fire", "fire by helm"]
 	var was_air: Dictionary = _me.air.duplicate()
 	var was_hp: Array = o2.map(func(i): return _me.hp[i])
 	_foe.global_position = _me.global_position + Vector3(0, 0, -120)
@@ -801,6 +801,9 @@ func _two_orders() -> String:
 	arena._sync_crew.rpc(arena.crew)
 	var bad := []
 	var agreed := 0
+	var burn: Vector3i = _me.cells[range(_me.types.size()).filter(func(i): return Defs.family(_me.types[i]) == "reactor")[0]]
+	var beside: Vector3i = tiles.keys().filter(func(t): return ShipInterior.walkable(_me, t) and JobShare.fire_first(_me, t) == "beside the cockpit")[0]
+	var chips := {}   # what the chip of a friend said, right ones counted
 	var near: Vector3i = walk[walk.size() / 2]   # where the friend stands
 	arena.crew[89] = {"team": _me.team, "ship": 0, "seat": "", "walk": _me.ship_id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
 	Net.players[89] = "Mate"
@@ -818,6 +821,8 @@ func _two_orders() -> String:
 					"hole here": holes[far] = 0.0
 					"helm hole": holes[helm] = 0.0
 					"helm fire": fires[helm] = 0.8
+					"reactor fire": fires[burn] = 0.6
+					"fire by helm": fires[beside] = 0.6
 					"helm door", "reactor door": work[doors[d]] = [40.0, 1.0]
 			for k in o2.size():
 				_me.hp[o2[k]] = 0.0 if "o2 broken" in both else was_hp[k]
@@ -842,7 +847,7 @@ func _two_orders() -> String:
 					await _wait(0.05)
 				var act: String = str(hud.air_drawn[1][1]) if hud.air_drawn.size() == 4 else ""
 				var arrow: String = str(over.troubles_said[0]) if not over.troubles_said.is_empty() else ""
-				told.append([over.job_part if arrow != "" else 0, arrow, over.job_said, act, over.jobs.size()])
+				told.append([over.job_part if arrow != "" else 0, arrow, over.job_said, act, over.jobs.size(), over.job_at])
 				if both in [["fire", "reactor door"], ["fire", "helm door"], ["helm hole", "reactor door"]]:
 					await _snap("two_%s_%s" % ["_".join(both).replace(" ", "-"), "me" if spot == far else "friend"])
 				var plate := plate_job(act)
@@ -850,12 +855,23 @@ func _two_orders() -> String:
 						or act.begins_with("no air in the cockpit: seal") and not Hazards.same_room(_me, over.job_at, helm):
 					bad.append("%s, from %s: the plate says '%s', the arrow leads to %s (%s)" % [both, "my place" if spot == far else "theirs", act, arrow, over.job_said])
 					await _snap("two_orders_%d" % bad.size())
+			# I stand at the friend's place now: my friend, at mine, walks to the job
+			# read there, and their chip here names it.
+			var chip := await _chip_of(told[0], far, fires, holes)
+			if chip[1] != "":
+				chips[chip[1]] = int(chips.get(chip[1], 0)) + 1
+			if chip[0] != chip[1] and chip[1] != "":
+				bad.append("%s: on their own screen '%s', their chip here says '%s'" % [both, told[0][2], chip[0]])
+				await _snap("two_chip_%d" % bad.size())
 			print("[two] %s: me '%s' + '%s' | friend '%s' + '%s'" % [both, told[0][3], told[0][2], told[1][3], told[1][2]])
 			if told[0][1] != "" and told[0][0] == told[1][0]:
 				if mini(told[0][4], told[1][4]) > 1:
 					bad.append("%s: both are led to %s (%s), with %d jobs open" % [both, told[0][1], told[0][2], told[0][4]])
 			else:
 				agreed += 1
+			if both[1] in ["reactor fire", "fire by helm"] and not told.any(func(q): return q[1] == "FIRE" and Hazards.same_room(_me, q[5], burn if both[1] == "reactor fire" else beside)) \
+					and told.any(func(q): return q[1] == "COCKPIT"):
+				bad.append("%s: somebody flies, and nobody goes to that fire" % [both])
 	_me.fires = {}
 	_me.breaches = {}
 	_me.door_work = {}
@@ -869,7 +885,37 @@ func _two_orders() -> String:
 	await _wait(0.3)
 	if agreed < 10:
 		bad.append("only %d pairs gave the two people two jobs" % agreed)
+	print("[two] chips that named the friend's job: %s" % chips)
+	if not chips.has("TO THE COCKPIT") or not chips.has("TO THE FIRE") or not chips.has("TO THE BOARDER"):
+		bad.append("only these chips were seen: %s" % chips)
 	return "\n".join(bad)
+
+
+## The friend walks from `from` toward the job their own screen gave ([part, kind,
+## words, ...]): [their chip on my screen, what it has to say, "" = too near to tell].
+func _chip_of(job: Array, from: Vector3i, fires: Dictionary, holes: Dictionary) -> Array:
+	var want: String = {"FIRE": "TO THE FIRE", "HULL BREACH": "TO THE BREACH", "BROKEN": "TO THE REPAIR", "COCKPIT": "TO THE COCKPIT", "BOARDER": "TO THE BOARDER"}.get(job[1], "")
+	if want == "":
+		return ["", ""]
+	var goal: Vector3i = job[5]
+	var back := CrewDoing.steps(_me, goal)
+	if int(back.get(from, 0)) < 5:
+		return ["", ""]
+	var bar: Control = ctl.ship_bar
+	bar._doing.forget(89)
+	var t := from
+	for k in 4:
+		arena.avatar_pos[89] = [_me.ship_id, ShipInterior.tile_center(t), 0.0]
+		for _k in 6:
+			_me.fires = fires.duplicate()
+			_me.breaches = holes.duplicate()
+			await _wait(0.05)
+		if k < 3:
+			for d: Vector3i in ShipInterior.NEIGHBOURS:
+				if back.get(t + d, 9999) < back[t] and ShipInterior.connected(_me, t, t + d):
+					t += d
+					break
+	return [str(bar.chip_low.get(89, "")), want]
 
 
 ## Nobody flies in a fight: the arrow has one goal, at the helm and far from it

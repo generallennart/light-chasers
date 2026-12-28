@@ -518,7 +518,7 @@ func _collect() -> void:
 			# or neither did (film, 25 Dec).
 			if job.is_empty() and p != me_id and not foe and not foreign and local != null and BotBoard.person(c):
 				e["foot"] = e.carry > 0 or s.seats().any(func(q: String) -> bool: return _seat_room(q) == e.where.trim_suffix(" ROOM"))
-				e["way"] = _doing.words(p, s, Interior.tile_of(local), e.carry > 0, Defs.game_time())
+				e["way"] = _doing.words(p, s, Interior.tile_of(local), e.carry > 0, Defs.game_time(), CrewDoing.told(arena, s, controller._crew_overlay, me, p) if s.team == me.get("team", -1) else [])
 		var robot: bool = not BotBoard.person(c)
 		if robot:
 			e["robot"] = true
