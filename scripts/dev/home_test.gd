@@ -60,9 +60,11 @@ func _client() -> void:
 		_done(false, "stands in the base but is not counted as home (%s)" % [arena.crew[me]])
 		return
 	print("HOME client: counted as home after %.1f s" % t)
+	# By the host's clock: a busy machine runs a match slower than the wall clock.
 	var s0 := _scrip(team)
-	await _wait(10.0)
-	var rate := (_scrip(team) - s0) * 6.0
+	var t0 := float(arena.economy.view.snap.get("t", 0.0))
+	await _wait(12.0)
+	var rate := (_scrip(team) - s0) * 60.0 / maxf(1.0, float(arena.economy.view.snap.get("t", 0.0)) - t0)
 	while _scrip(team) < 40.0:
 		await _wait(1.0)
 	var purse := _scrip(team)
@@ -73,5 +75,5 @@ func _client() -> void:
 	var taken: float = left - float(_snap("home", team, [])[2])
 	# Judged by the purse and the market's stock: the store itself also moves
 	# with what is mined and printed meanwhile.
-	_done(rate > 120.0 and paid > 20.0 and paid < 31.0 and taken > 10.0,
+	_done(rate > 120.0 and rate < 130.0 and paid > 20.0 and paid < 31.0 and taken > 10.0,
 		"earns about %d Scrip a minute; 20 Ferrite cost %.1f (income in between) and took %d value off the market" % [roundi(rate), paid, int(taken)])
