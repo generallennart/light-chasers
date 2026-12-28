@@ -735,11 +735,15 @@ func _let_out_checks(s: Node) -> void:
 	var says: String = Pir.nest_words(pir.nests()[0])
 	pir._info.erase(s.ship_id)
 	var alone: String = Pir.nest_words(pir.nests()[0])
-	econ.wrecks.erase(econ.on_ship_destroyed(nest, false))
+	var nest_wreck: int = econ.on_ship_destroyed(nest, false)
+	var scrap: Dictionary = econ.wrecks[nest_wreck].pool
+	_check(absf(scrap.get("ferrite", 0.0) - Pir.NEST_SCRAP.ferrite) < 1.0 and absf(scrap.get("volatiles", 0.0) - Pir.NEST_SCRAP.volatiles) < 1.0,
+		"a nest's wreck is worth what it always was, dear guns or not %s" % scrap)
+	econ.wrecks.erase(nest_wreck)
 	got = fresh.call()
 	var bare: String = Pir.nest_words(pir.nests()[0])
 	nest.alive = false
-	_check(says.begins_with("Holds 160 Volatiles, ") and says.ends_with(". One guard.") and alone.ends_with(". No guards.") and bare == "No guards." and pir.nests().is_empty(),
+	_check(says.begins_with("Holds 160 Volatiles, ") and says.ends_with(". One guard.") and alone.ends_with(". No guards.") and bare == "Heavy guns to the front. No guards." and pir.nests().is_empty(),
 		"the map's line is true or absent: '%s' '%s' '%s'" % [says, alone, bare])
 	_check(hold.keys().all(func(k2): return absf(got.get(k2, 0.0) - hold[k2]) < 0.01) and got.pieces <= 16, "the nest dies: all of it drifts out, in %d pieces" % got.pieces)
 	arena.ships.erase(nest.ship_id)

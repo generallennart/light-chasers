@@ -13,6 +13,7 @@ var foe: Node
 var _at := Vector3(0, 0, -200)
 var _bad := ""
 var _broken := -1
+var _dry: Array = []
 
 
 func _ready() -> void:
@@ -67,7 +68,7 @@ func _ready() -> void:
 		me.cooldown[i] = 0.0
 	me.cooldown[guns[3]] = 4.0
 	await _wait(0.3)
-	_check(ctl._volley_bar.head_now.contains("1/4 GUNS CAN HIT IT"), "one broken, one looking away, a tractor that hits nothing: '%s'" % ctl._volley_bar.head_now)
+	_check(ctl._volley_bar.head_now.contains("1/3 GUNS CAN HIT IT"), "one broken, one looking away, the tractor is no gun: '%s'" % ctl._volley_bar.head_now)
 	_check(ctl.seat_charge(me, "control") >= 1.0, "the volley does not wait for a gun that looks away (%.2f)" % ctl.seat_charge(me, "control"))
 	_broken = -1
 	# The target goes below: the eye follows to a belly gun, but not before 3 s.
@@ -90,6 +91,7 @@ func _ready() -> void:
 	_check(ctl._camera.global_position.y < (me.global_transform * me.cell_pos(ctl.eye_gun(me, "control"))).y, "under the hull the eye sits below the gun, not in our rooms")
 	_bars(guns, ctl.eye_gun(me, "control"))
 	await _snap("3_below")
+	await _one_gunner(guns)
 	# The pilot leaves: the head says why nothing fires.
 	for k in 8:
 		arena.crew.erase(9001 + k)
@@ -98,6 +100,24 @@ func _ready() -> void:
 	await _snap("4_off")
 	print("CONTROL GUARD %s" % ("PASS" if _bad == "" else "FAIL: " + _bad))
 	get_tree().quit(0 if _bad == "" else 1)
+
+
+## One gunner with three guns on the roof and nothing loaded: each place fits beside
+## its state, none is written twice, and a ready tractor makes no volley ready.
+func _one_gunner(guns: Array) -> void:
+	var seats: Array = guns.map(func(i): return me.seat_of[i])
+	for i in guns:
+		me.seat_of[i] = "gun2"
+	_dry = guns.filter(func(i): return me.types[i] != "tractor")
+	await _wait(1.0)
+	await _snap("5_one_gunner")
+	var at: Dictionary = ctl._volley_bar.places_now
+	print("    ", at.values(), "  ", ctl._volley_bar.head_now)
+	_check(guns.all(func(g): return at.has(g) and float(at[g][1]) <= float(at[g][2]) - 14.0), "each place fits beside its state: %s" % [at.values()])
+	_check(not ctl._volley_bar.head_now.contains("READY"), "nothing loaded, a tractor alone is no volley: '%s'" % ctl._volley_bar.head_now)
+	_dry = []
+	for k in guns.size():
+		me.seat_of[guns[k]] = seats[k]
 
 
 ## Every bar has its gun's number and its weapon, in the same order whatever happens,
@@ -115,9 +135,13 @@ func _bars(guns: Array, eye: int) -> void:
 		var st: String = me.seat_of[order[k]]
 		good = good and (st == me.seat_of[order[k - 1]] or not order.slice(0, k).any(func(i): return me.seat_of[i] == st))
 	for g in guns:
-		var want := "%s %s" % [str(me.seat_of[g]).to_upper().replace("GUN", "GUN "), Clarity.part_name(me.types[g]).to_upper()]
+		var want := "%s %s" % [ControlLinks.gun_num(me, g), Clarity.part_name(me.types[g]).to_upper()]
 		good = good and str(t.get(g, "")).begins_with(want) and str(t.get(g, "")).contains("<view>") == (g == eye)
 	_check(good, "each bar: number, weapon, the eye on the view's gun")
+	var names := {}
+	for g in guns:
+		names[ControlLinks.gun_name(me, g)] = true
+	_check(names.size() == guns.size() and names.keys().any(func(n): return n.contains(" LOW ")), "no two guns have one name: %s" % [names.keys()])
 	var mk: Control = ctl._markers
 	_check(not mk.on_corner(mk.part_rect, Clarity.bracket_now()), "TARGET PART lies on no corner of the bracket")
 
@@ -148,7 +172,7 @@ func _physics_process(_d: float) -> void:
 		s.fuel = maxf(s.fuel, 50.0)
 		for i in s.types.size():
 			s.hp[i] = s.max_hp[i] if s != me or i != _broken else 0.0
-			s.store[i] = s.store_max[i]
+			s.store[i] = 0.0 if s == me and i in _dry else s.store_max[i]
 	for i in foe.cooldown.size():
 		foe.cooldown[i] = 9.0
 	# The mouse stays on the target.

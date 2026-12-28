@@ -1137,7 +1137,7 @@ func _center(anchor: Vector3i, sz: Vector3i) -> Vector3:
 
 
 func _state() -> Array:
-	return [cells.duplicate(true), _auto.duplicate(), _suppressed.duplicate(), doors.duplicate(), _door_off.duplicate(), _ship_no, design_name, _home]
+	return [cells.duplicate(true), _auto.duplicate(), _suppressed.duplicate(), doors.duplicate(), _door_off.duplicate(), _ship_no, design_name, _home, _from]
 
 
 func _restore(s: Array) -> void:
@@ -1150,6 +1150,7 @@ func _restore(s: Array) -> void:
 		_ship_no = s[5]
 		design_name = s[6]
 		_home = s[7]
+		_from = s[8] if s.size() > 8 else AsDesigned.origin({"name": design_name})
 		_name_edit.text = design_name
 		if DesignLib.has(_home):
 			_load_pick.selected = DesignLib.names().find(_home)
@@ -4902,7 +4903,7 @@ func _design() -> Dictionary:
 		list.append([e[0], p.x, p.y, p.z, e[1], e[2], e[3], e[4]])
 	var dk: Array = doors.keys()
 	dk.sort()
-	return DesignLib.normalize({"name": design_name.strip_edges(), "note": note, "cells": list, "paint": paint.duplicate(),
+	return DesignLib.normalize({"name": design_name.strip_edges(), "from": _from, "note": note, "cells": list, "paint": paint.duplicate(),
 		"doors": Doorways.to_list(dk)})
 
 
@@ -5009,7 +5010,9 @@ func _refresh_info_now() -> void:
 	if _about:
 		_about.text = note.strip_edges()
 		_about.visible = _about.text != ""
-	_issues = _merge_twins(_storage_fix(_name_skin(ck.issues)))
+	var parted := AsDesigned.split(ck.issues, _from)
+	_as_designed = parted[1]
+	_issues = _merge_twins(_storage_fix(_name_skin(parted[0])))
 	_musts = DesignLib.must_haves(d.cells, _issues)
 	if _focus_issue >= _issues.size():
 		_focus_issue = -1
@@ -6553,6 +6556,10 @@ func _crew_need_test() -> Array:
 
 # --- Files, codes, testing ---------------------------------------------------------------
 
+var _from := ""        # the ship of ours this one began as (AsDesigned)
+var _as_designed := []  # tips it had from the start: one plain line, no marks
+
+
 func _apply_design(d: Dictionary) -> void:
 	_ship_no += 1
 	_home = ""
@@ -6567,6 +6574,7 @@ func _apply_design(d: Dictionary) -> void:
 	for k in Doorways.of_design(d):
 		doors[k] = true
 	design_name = d.name
+	_from = AsDesigned.origin(d)
 	note = d.get("note", "")
 	var pt: Dictionary = d.get("paint", {})
 	paint = {"shade": int(pt.get("shade", 0)), "pattern": int(pt.get("pattern", 0))}
@@ -6686,6 +6694,7 @@ func _new() -> void:
 	_set_tool(tool)   # a fresh frame starts with a part in hand
 	_side_open = false
 	_fold_last = null
+	_from = ""
 	cells.clear()
 	_auto.clear()
 	_suppressed.clear()
@@ -6838,7 +6847,7 @@ func _test(anyway := false) -> void:
 	var ck := DesignLib.check(_design())
 	var stops: Array = ck.issues.filter(func(it): return it.sev == DesignLib.STOP or it.kind in DesignLib.BLOCKING)
 	if not stops.is_empty() and not anyway:
-		_issues = _merge_twins(_storage_fix(_name_skin(ck.issues)))
+		_issues = _merge_twins(_storage_fix(_name_skin(AsDesigned.split(ck.issues, _from)[0])))
 		_ask_fly(stops)
 		return
 	if not _as_it_is() and not _save():
@@ -6895,6 +6904,44 @@ func set_shown(on: bool) -> void:
 		_relayout.call_deferred()
 
 
+## Tips a ship of ours had from the start stay quiet, also in your copy of it.
+func _as_designed_test() -> Array:
+	var bad := []
+	for n in DesignLib.names():
+		if not DesignLib.is_preset(n):
+			continue
+		_load(n)
+		_refresh_info_now()
+		var says := _checks.get_parsed_text()
+		if not _issues.is_empty() or not "Ready to fly" in says or "As designed" in says:
+			bad.append("%s, as it is, shows tips: %s" % [n, says.left(80)])
+	_load("Dart")   # no reverse from the start
+	design_name = "My dart"
+	var back := cells.keys().filter(func(p): return Defs.family(cells[p][0]) == "thruster")
+	var lost = cells[back[0]]
+	cells.erase(back[0])
+	_rebuild()
+	_refresh_info_now()
+	if not "As designed: no reverse" in _checks.get_parsed_text() or _issues.any(func(it): return it.kind == "thrust_back"):
+		bad.append("a changed Dart does not say what it had from the start: %s" % _checks.get_parsed_text().left(90))
+	cells[back[0]] = lost
+	_rebuild()
+	var copy: Dictionary = DesignLib.read_code(DesignLib.to_code(_design()))[0]
+	if AsDesigned.origin(copy) != "Dart" or AsDesigned.origin({"name": "x", "from": "nonsense"}) != "":
+		bad.append("a copy forgets which ship it began as (%s)" % [copy.get("from", "")])
+	_load("Ranger")   # one that brakes well
+	design_name = "My ranger"
+	for p in cells.keys():
+		if cells[p][0] == "medbay_s":
+			cells.erase(p)
+	_rebuild()
+	_refresh_info_now()
+	if not _issues.any(func(it): return it.kind == "no_medbay"):
+		bad.append("a Ranger without its medbay is not told NO MEDBAY")
+	_new()
+	return bad
+
+
 ## Your draft survives closing, quitting and a lost connection.
 func keep_draft() -> void:
 	if cells.is_empty():
@@ -6948,7 +6995,7 @@ func _print(anyway := false) -> void:
 	var ck := DesignLib.check(_design())
 	var stops: Array = ck.issues.filter(func(it): return it.sev == DesignLib.STOP or it.kind in DesignLib.BLOCKING)
 	if not stops.is_empty() and not anyway:
-		_issues = _merge_twins(_storage_fix(_name_skin(ck.issues)))
+		_issues = _merge_twins(_storage_fix(_name_skin(AsDesigned.split(ck.issues, _from)[0])))
 		_ask_fly(stops)
 		return
 	if not _as_it_is() and not _save():
@@ -7440,8 +7487,9 @@ func _selftest_respawn(fails: Array) -> void:
 		fails.append("a medbay that is only a ghost silences NO MEDBAY")
 	# Its Fix clears it, brings no new must-fix, with Auto doors on or off.
 	for ad in [true, false]:
-		for dn in ["Lancer", "Mallet"]:
+		for dn in ["Mallet"]:
 			_apply_design(DesignLib.get_design(dn))
+			_from = ""
 			var was := auto_doors
 			auto_doors = ad
 			_refresh_info_now()
@@ -7552,8 +7600,10 @@ func _selftest_run6(fails: Array) -> void:
 	_bring_into_view([room])
 	if not Rect2(Vector2.ZERO, _ed.size).encloses(_cell_rect(room)):
 		fails.append("a mark out of view was not brought in")
+	fails.append_array(_as_designed_test())
 	# Fix shows what it added.
-	_load("Lancer")
+	_load("Mallet")
+	_from = ""   # as a ship of your own, where NO MEDBAY is news
 	_refresh_info_now()
 	for j in _issues.size():
 		if _issues[j].kind == "no_medbay":
@@ -9941,10 +9991,19 @@ func _fill_checks() -> void:
 		_checks.add_text("(fold the tips)\n")
 		_checks.pop()
 		_checks.pop()
+	var ours := _from == design_name and _as_it_is()
+	if not _as_designed.is_empty() and not ours:
+		_checks.push_color(Color("9fb4d0"))
+		_checks.add_text(AsDesigned.line(_as_designed) + "\n")
+		_checks.pop()
 	if shown == 0 and tips == 0:
 		_checks.push_color(Color("8ccbff"))
-		_checks.add_text("Ready to fly: nothing missing.")
+		_checks.add_text("Ready to fly." if ours else "Ready to fly: nothing missing.")
 		_checks.pop()
+		if ours and AsDesigned.weakness(note) != "":
+			_checks.push_color(Color("9fb4d0"))
+			_checks.add_text("\n" + AsDesigned.weakness(note))
+			_checks.pop()
 
 
 func _more_stops(n: int) -> void:

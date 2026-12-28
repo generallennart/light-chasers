@@ -2,15 +2,17 @@ name: Redoubt
 const: REDOUBT
 category: Defensive
 size: L
-note: Defensive frigate for a pilot and a gunner: shields front and sides, armour, a cannon turret, and a bridge deep behind armour. Job: hold a point. Weakness: slow, modest damage, and an open stern. Flown alone, part of it stays off: each crew member aboard adds Command Points.
+note: Defensive frigate for a pilot and a gunner: shields front and sides, armour, a cannon turret and a heavy laser on top, one more laser below, and a bridge deep behind armour. Job: hold a point. Weakness: slow, and an open stern. Flown alone, part of it stays off: each crew member aboard adds Command Points.
 facing -1,1,-4: front
+facing -3,1,-1: front
+facing 1,-1,-1: front
 deck 1:
 . . . C1C1SfSf. . 
 . . . C1C1SfSf. . 
 . . . . . SfSf. . 
-. . . . . . . . . 
-. . . . . . . . . 
-. . . . . . . . . 
+. w1w1. . . . . . 
+. w1w1. . . . . . 
+. w1w1. . . . . . 
 . . . . . . . . . 
 . . . . . . . . . 
 . . . j j . . . . 
@@ -26,3 +28,14 @@ TrB QaQaQcQcQbQbTl
 TrB QaQaQcQcQbQbTl
 . T h j j h h T . 
 . T . j j . . T . 
+deck -1:
+. . . . . . . . . 
+. . . . . . . . . 
+. . . . . . . . . 
+. . . # # w1w1. . 
+. . . # # w1w1. . 
+. . . # # w1w1. . 
+. . . . . . . . . 
+. . . . . . . . . 
+. . . . . . . . . 
+. . . . . . . . . 

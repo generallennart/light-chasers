@@ -447,7 +447,14 @@ func cell_return() -> bool:
 	return Supply.return_battery(self) > 0
 
 
+## Its team is out: it stands without crew, for whoever takes it (vision, 25 Dec).
+func left_behind() -> bool:
+	return team >= 0 and team <= 3 and arena_node != null and arena_node.has_method("team_out") and arena_node.team_out(team)
+
+
 func display_name() -> String:
+	if left_behind():
+		return "Abandoned %s %s" % [Clarity.TEAM_NAMES[team], design.name]
 	if team == Finds.TEAM:
 		return "Abandoned %s" % design.name   # a galaxy find nobody has claimed
 	if FieldPost.is_post(self):
@@ -479,7 +486,7 @@ func _no_text() -> String:
 
 
 func mark_name() -> String:
-	return str(design.name) + _no_text()
+	return ("Abandoned %s " % Clarity.TEAM_NAMES[team] if left_behind() else "") + str(design.name) + _no_text()
 
 
 func mark_title() -> String:
@@ -579,6 +586,8 @@ func _build_visuals() -> void:
 		if FarHull.fits(types[i]) and not types[i] in FAR_LAMPS:
 			_detail_range(part.root, part.body, Quality.detail_range())
 		node.add_child(part.root)
+		if NestGuns.wants(design, types[i]):
+			part.barrel.add_child(NestGuns.tubes())
 		_parts.append(part)
 		_barrels.append(part.barrel)
 		add_child(node)
@@ -2961,7 +2970,7 @@ func break_off_loose(arena: Node, lost := -1) -> void:
 		if Economy.current:
 			var pool := {}
 			for j in g:
-				EconDefs.add_to(pool, EconDefs.part_cost(types[j]))
+				EconDefs.add_to(pool, EconDefs.scrap_of(self, j))
 			var ext := 0.0
 			for j in g:
 				ext = maxf(ext, cell_pos(j).distance_to(centre))
