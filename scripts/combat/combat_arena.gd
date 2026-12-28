@@ -222,7 +222,7 @@ func _ready() -> void:
 			bl.arena = self
 			add_child(bl)
 		if a.begins_with("--pod-guard"):
-			var pg: Node = load("res://scripts/dev/pod_guard.gd").new()
+			var pg: Node = load("res://scripts/dev/pod_dodge.gd" if "--pod-dodge" in " ".join(OS.get_cmdline_user_args()) else "res://scripts/dev/pod_guard.gd").new()
 			pg.arena = self
 			add_child(pg)
 		if a == "--pod-bench":
