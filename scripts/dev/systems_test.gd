@@ -1361,6 +1361,15 @@ func _looks_guard() -> void:
 	_check(DesignLib.check(DesignLib.normalize(load("res://scripts/tutorial/drill_mines.gd").bare("Corvette"))).issues.all(func(q): return q.kind != "overlap"), "the mine lesson's corvette: no two parts in one cell")
 	# Nothing on a sheet or at a lesson's end names a part or a lesson that waits.
 	_check(GlanceSheet.when_built("A.[?laser B.]") == "A. B." and GlanceSheet.when_built("A.[?ion B.]") == ("A. B." if GlanceSheet.buildable("ion") else "A."), "a sheet's line about a part waits for the part")
+	var tutor_hud := preload("res://scripts/tutorial/tutor_hud.gd")
+	var raw := []   # a key's name in a lesson's text that no key answers to
+	for f in DirAccess.get_files_at("res://scripts/tutorial"):
+		if f.ends_with(".gd"):
+			for m in RegEx.create_from_string("\\{([A-Z_]{2,})\\}").search_all(FileAccess.get_file_as_string("res://scripts/tutorial/" + f)):
+				var k := m.get_string(1)
+				if not tutor_hud.CAPS.has(k) and tutor_hud.cap_text(k) == k:
+					raw.append("%s in %s" % [k, f])
+	_check(raw.is_empty(), "every key named in a lesson is shown as a key: %s" % [raw])
 	for les in GlanceSheet.courses():
 		var next := GlanceSheet.done_words(les).get_slice("Next: ", 1).trim_suffix(".")
 		_check(GlanceSheet.courses().all(func(o): return o.title != next or GlanceSheet.listed(o)), "%s names a lesson that is on the list as the next one" % les.title)
