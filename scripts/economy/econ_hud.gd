@@ -526,6 +526,9 @@ func _say(text: String) -> void:
 			n[1] = _clock + 4.0
 			n[2] += int(text.begins_with("FOUND in"))
 			return
+		if n[0].contains(READY) and text.contains(READY) and n[1] > _clock:   # good news comes one at a time (vision 28 Dec)
+			get_tree().create_timer(n[1] - _clock + 0.1).timeout.connect(_say.bind(text))
+			return
 	_notices.append([text, _clock + 4.0, 1])
 
 
@@ -1327,9 +1330,11 @@ const PRINT_SIZE := 15
 const STORE_W := 12.0 + 335.0 + 8 * 13.0 + 2.0 + 24.0 + 12.0
 
 
+const READY := " ready at your "   # an addition or a kit is done
+
 ## Amber warns: good news (home, a find, a contract done) reads in the plain tone.
 static func notice_col(t: String) -> Color:
-	return TEXT if t.begins_with("HOME:") or t.begins_with("FOUND in") or t.begins_with("CONTRACT DONE") or t.contains(" ready at your ") else WARN
+	return TEXT if t.begins_with("HOME:") or t.begins_with("FOUND in") or t.begins_with("CONTRACT DONE") or t.contains(READY) else WARN
 
 
 ## The one line about what finds no room: income that is lost stands before
