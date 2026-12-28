@@ -2396,7 +2396,7 @@ func _warhead_way() -> void:
 			break
 	_check(near > 25.0 and (p.pos as Vector3).distance_to(b.global_position) < b.radius, "in flight it turns away from what stands in its bow")
 	# The moment and the side it strikes, for the plate: against the flight itself, their ship under way.
-	b.velocity = Vector3(9, 0, 9)
+	b.velocity = Vector3(9, 0, 4)   # not along the very edge of its shield: a hair decides there
 	var ends: Dictionary = Warhead.arrival(arena, from, vel, 0.0, b, -1, free)
 	var spot: Vector3 = from
 	var fast: Vector3 = vel
