@@ -1380,7 +1380,8 @@ func _side_shown() -> String:
 			t += get_process_delta_time()
 			if bar.head_now != last:
 				last = bar.head_now
-				seen.append(last)
+				if not last.contains("GUNS CAN HIT IT"):   # true for a moment: one gun is round before the other
+					seen.append(last)
 			lit = lit or bar.nose_off and (bar._was_ready or crew and not bar.capped.has("helm"))
 		await _snap("side_on_%s_%s" % [what, "side" if row[0] == KEY_H else "back"])
 		print("[hints] %s, %s: %s, capped %s, tiles %s" % [what, key, seen, bar.capped.keys(), bar.tiles_now.values()])
@@ -1392,7 +1393,7 @@ func _side_shown() -> String:
 			out = "%s, side on, the bar still lights up as ready" % what
 		elif bar.tiles_now != names:
 			out = "%s, after %s the guns %s are called %s" % [what, key, names.values(), bar.tiles_now.values()]
-		elif hook and bar.tool_now.contains(" the hook") != (row[0] == KEY_R):
+		elif hook and (bar.tool_now.contains("fire the hook") or bar.tool_now.contains("fires the hook")) != (row[0] == KEY_R):
 			out = "%s, after %s the row under the bar reads '%s'" % [what, key, bar.tool_now]
 		elif crew and (row[0] == KEY_H) != bar.capped.keys().any(func(q: String) -> bool: return q != "helm"):
 			out = "%s, after %s the capped gun seats are %s" % [what, key, bar.capped.keys()]
