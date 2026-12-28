@@ -7559,9 +7559,8 @@ func _nest_watch(nest: Node, mine: Node) -> void:
 	while is_instance_valid(nest) and nest.alive and is_instance_valid(mine) and mine.alive:
 		await get_tree().physics_frame
 		var gap: float = mine.global_position.distance_to(nest.global_position)
-		var sv = ctl().split_view if "split_view" in ctl() else null
+		var sv = ctl().get("_split")
 		var words := str(sv.facing_said) if sv != null and "facing_said" in sv else "?"
-		var target := str(ctl()._lock_id) if "_lock_id" in ctl() else ""
 		if words != said:
 			said = words
 			qa("nest_says", {"at": roundi(now_s() - t0), "gap": roundi(gap), "words": words, "locked": ctl().pilot_locked()})
