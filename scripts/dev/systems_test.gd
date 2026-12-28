@@ -890,7 +890,39 @@ func _npc_hands() -> void:
 	sides.append(told.call(bow))
 	_check(sides == ["3 heavy guns face you", "1 small gun faces you", "2 heavy guns face you", "No gun reaches you here", "2 heavy guns face you"],
 		"the target window tells a nest's strong side from its weak ones: %s" % [sides])
+	await _clear()
+	await _line_tells_true("nest", Pirates.nest_design(), Vector3(0, 0, -1), ["gun1", "gun2", "gun4", "gun3"], 3000)
+	await _line_tells_true("Outpost", Outpost.design(), Vector3(0, 0, -1), [], 2000)   # roof lasers too slow for a shuttle
 	Net.settings.bots = bots
+	await _clear()
+
+
+## The smallest ship flies round a base from its bow to its stern: no gun fires
+## at it that the target window's line did not count (vision 28 Dec). lap in frames.
+func _line_tells_true(what: String, design: Dictionary, bow: Vector3, must: Array, lap: int) -> void:
+	var prey := _spawn(0, "Mosquito", Vector3(0, 400, 0), 0.0)
+	prey.set_meta("bots_gone", true)
+	prey.set_meta("covered", true)   # it lives through the lap
+	var base: Node = arena.ships[arena.spawn_ship_at(Pirates.PIRATE_TEAM, "Base", design, Vector3(0, 400, 300), 0.0)]
+	var told := {}    # gun seat -> last frame it was counted
+	var fired := {}
+	var lies := {}
+	var seen: int = arena._next_proj_id
+	for f in lap:
+		var turn := TAU * f / lap
+		prey.global_position = base.to_global(bow.rotated(Vector3.UP, turn) * 260.0 + Vector3(0, 90.0 * sin(turn * 3.0), 0))
+		for i in Gunnery.guns_facing(base, prey):
+			told[base.seat_of[i]] = f
+		await _frames(1)
+		for id in range(seen, arena._next_proj_id):
+			var p: Dictionary = arena._projectiles.get(id, {})
+			if p.get("owner", 0) != base.ship_id or not Defs.family(p.weapon) in ["laser", "cannon", "rocket"]:
+				continue
+			fired[p.seat] = int(fired.get(p.seat, 0)) + 1
+			if f - int(told.get(p.seat, -1000)) > 60:   # a burst may end just after
+				lies[p.seat] = roundi(rad_to_deg(turn))
+		seen = arena._next_proj_id
+	_check(lies.is_empty() and must.all(func(g): return fired.has(g)), "%s: every gun that fires at a shuttle was counted in the window (shots %s, uncounted at degrees %s)" % [what, fired, lies])
 	await _clear()
 
 
