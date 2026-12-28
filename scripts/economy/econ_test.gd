@@ -794,6 +794,29 @@ func _take_checks(base: Node) -> void:
 	_check(at.call(made[4]) < at.call(made[3]) and at.call(made[3]) < at.call(made[2]) and at.call(made[2]) < at.call(made[0])
 		and spares.ids.has(made[1]) and spares.parked and made.slice(0, 5).all(func(id): return at.call(id) >= 0),
 		"every ship to take is listed, the dearest first, spares last and in one row (%s)" % [rows.map(func(q): return "%s x%d" % [q.text, q.ids.size()])])
+	# Two friends at one yard: the queue says whose ship is on the frame.
+	var me := multiplayer.get_unique_id()
+	var had: bool = Net.players.has(me)
+	if not had:
+		Net.players[me] = "Test"
+	var two := {78: {"team": 0}, me: {"team": 0}}
+	var panel := preload("res://scripts/economy/shipyard_panel.gd")
+	_check(panel.ordered_by(two, 78, 0, me) == " for Mara" and panel.ordered_by(two, me, 0, me) == " for you"
+		and panel.ordered_by({me: {"team": 0}}, me, 0, me) == "" and panel.ordered_by(two, -1, 0, me) == "",
+		"the print queue names who ordered a ship once two people share the yard")
+	if not had:
+		Net.players.erase(me)
+	# The view travels in parts: all of it to begin with, then only what changed.
+	var whole: Dictionary = econ._snapshot()
+	econ._view_told.clear()
+	econ._view_all = econ.time
+	var first: Dictionary = econ.view_part(whole)
+	var next: Dictionary = whole.duplicate()
+	next["t"] = -1.0
+	var second: Dictionary = econ.view_part(next)
+	econ._view_all = econ.time - econ.VIEW_ALL
+	_check(first.size() == whole.size() and second.keys() == ["t"] and econ.view_part(next).size() == whole.size(),
+		"other players get what changed of the economy, and all of it again every %d s (%d, %s)" % [int(econ.VIEW_ALL), first.size(), second.keys()])
 	arena.crew.erase(78)
 	Net.players.erase(78)
 	for id in made:
@@ -902,6 +925,25 @@ func _dock_load_checks(miner: Node) -> void:
 	_check(left >= EconDefs.DOCK_RESERVE and left < EconDefs.DOCK_RESERVE + 30.0 and Economy.load_words(s.get_meta("dock_load"))[2], "a poor store keeps its reserve (%d left)" % int(left))
 	econ._load_hold(miner, 5.0)
 	_check(st.count(miner, "shell") == 0.0, "a miner's hold stays free for ore")
+	# A plate pressed aboard one ship reaches the hull of another through the base.
+	st.store(s.ship_id).clear()
+	st.store(b.ship_id).clear()
+	var forge = arena.ships[arena.spawn_design(0, "Fabricator test", b.global_position + Vector3(0, 600, 0), 0.0, 0, FabShots.design())]
+	st.store(forge.ship_id).clear()
+	st.put(forge, FabGear.PLATE, 6.0)
+	FabGear.at_dock(forge, b, true)
+	var stored: float = st.count(b, FabGear.PLATE)
+	var none := FabGear.at_dock(s, b, false)
+	none.merge(FabGear.at_dock(miner, b, true))
+	var came := FabGear.at_dock(s, b, true)
+	_check(stored == 6.0 and st.count(forge, FabGear.PLATE) == 0.0 and none.is_empty() and came == {FabGear.PLATE: FabGear.MAX_PLATES}
+		and st.count(s, FabGear.PLATE) == 4.0 and st.count(b, FabGear.PLATE) == 2.0 and FabGear.at_dock(s, b, true).is_empty(),
+		"plates go from the ship that made them through the base's store to one that can wear them, four and no more (%s, %d left)" % [FabGear.dock_words(came), int(st.count(b, FabGear.PLATE))])
+	st.take(s, FabGear.PLATE, 1.0)
+	_check(FabGear.fit(s, Array(s.types).find("armor")) == 1 and FabGear.at_dock(s, b, true).is_empty(), "a plate bolted on counts as one of the four")
+	st.store(b.ship_id).clear()
+	forge.alive = false
+	forge.destroyed.emit(forge)
 	st.store(s.ship_id).clear()
 	st.store(b.ship_id).clear()
 	st.store(b.ship_id).merge(keep)

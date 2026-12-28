@@ -623,9 +623,9 @@ func _process(delta: float) -> void:
 			var r := _rscroll.get_global_rect()
 			var top := r.end.y - 24.0
 			# Grow up over the row the edge would cut, so the sheet ends on
-			# a whole row.
-			for c in _right_box.get_children():
-				if c is Control and c.visible:
+			# a whole row; the parts under ON THIS SHIP wrap into rows of their own.
+			for c in _right_box.get_children().filter(func(k): return k != _sys_flow) + _sys_flow.get_children():
+				if c is Control and c.is_visible_in_tree():
 					var cr: Rect2 = c.get_global_rect()
 					if cr.position.y < top and cr.end.y > top and top - cr.position.y < 60.0:
 						top = cr.position.y - 2.0
@@ -8752,6 +8752,17 @@ func _selftest_handplay(fails: Array) -> void:
 			var room := _rscroll.get_global_rect().end.x - _rscroll.get_v_scroll_bar().size.x
 			if _crew_label.get_global_rect().end.x > room - 4.0 or _crew_label.get_global_rect().position.x < _class_badge.get_global_rect().end.x or not _crew_label.is_visible_in_tree():
 				fails.append("%s: '%s' at %s runs out of the panel (%d)" % [n, _crew_label.text, _crew_label.get_global_rect(), room])
+	# The bar MORE BELOW never lies across a row of ON THIS SHIP (vision, 28 Dec).
+	for n in ["Reclaimer", "Citadel", "Vanguard", "Siege Barge"]:
+		_load(n)
+		for k in 3:
+			await get_tree().process_frame
+		var bar := _more_below.global_position.y
+		for chip: Control in _sys_flow.get_children():
+			var cr := chip.get_global_rect()
+			if _more_below.visible and cr.position.y < bar - 1.0 and cr.end.y > bar + 1.0:
+				fails.append("%s: MORE BELOW cuts a row of ON THIS SHIP (%s, bar at %d)" % [n, cr, bar])
+				break
 	_load("Dart")
 	await get_tree().process_frame
 	# The ship list: every ship, on the screen, off the button; a click

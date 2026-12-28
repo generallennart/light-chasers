@@ -596,6 +596,8 @@ func _draw_compass(vs: Vector2) -> void:
 	if (Clarity.simple() and Globe.off_in_simple) or not Clarity.informed:
 		return   # focused HUD: heading numbers only on Tab
 	var hl := "Heading %03d°  pitch %+d°%s" % [posmod(roundi(heading), 360), roundi(pitch), height]
+	if SeenWords.tab_row(s) != "":
+		hl += "   " + SeenWords.tab_row(s)
 	var hp := Vector2(Clarity.under_globe_x, Clarity.under_globe + 20.0)
 	if _on_incoming(Rect2(hp + Vector2(-4, -15), Vector2(_font.get_string_size(hl, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 8.0, 20))):
 		return

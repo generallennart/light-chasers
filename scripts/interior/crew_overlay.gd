@@ -68,6 +68,9 @@ var _q: Array = []
 var _placed: Array[Rect2] = []
 
 
+var _racks: Array[Rect2] = []   # the battery signs, among _placed
+var arrow_words := []   # guard: words of the arrow in the picture, where they stand, its tip, your figure
+
 func _draw() -> void:
 	if arena == null or controller == null:
 		return
@@ -80,6 +83,8 @@ func _draw() -> void:
 		return
 	_q.clear()
 	_placed.clear()
+	_racks.clear()
+	arrow_words = []
 	_edge_used.clear()   # aboard an enemy it was never emptied: no place was free any more
 	_scene_arrows.clear()
 	job_said = ""
@@ -1191,6 +1196,8 @@ func _next_job(s: Node, cam: Camera3D, low_any: bool, pulse: float, reach: Dicti
 				continue
 			var bot: bool = st in arena.drone_seats(s) and not s.bot_out.has(st)
 			var d := Interior.tile_center(s.cells[i]).distance_to(here) + (1000.0 if bot else 0.0)   # an empty one first
+			if st == "control" and ControlLinks.guns_at(s, st).is_empty():
+				d += 500.0   # it locks doors and fires nothing: a gun nobody sits at goes before it
 			if d < best_d:
 				best_d = d
 				pick = i
@@ -1354,6 +1361,7 @@ func _rack(c: Vector2, s: Node, i: int, call_out: bool, pulse: float) -> void:
 	var x0 := c.x - w / 2.0
 	var box := Rect2(x0 - 7.0, c.y - ph / 2.0 - 6.0, w + 14.0, ph + 12.0)
 	_placed.append(box)   # no way there lies under it
+	_racks.append(box)
 	_scene_arrows.append(box)
 	draw_rect(box, DIM)
 	draw_rect(box, Color(WANT, pulse) if call_out else EDGE, false, 3.0 if call_out else 1.5)
@@ -1541,7 +1549,7 @@ func _arrow_to(s: Node, cam: Camera3D, i: int, word: String, pulse: float, via =
 			draw_polyline(rim, Color(0, 0, 0, 0.95), 6.0, true)
 			draw_colored_polygon(pts, WANT)
 			draw_polyline(rim, Color.BLACK, 1.5, true)
-			arrows_drawn += 1)
+			arrows_drawn += 1, false, false, true)
 		# Name tags over seated figures give way to this prompt (vision r3).
 		var ww := _cap_width(word, 16) + 16.0
 		Clarity.add_mark(Rect2(tip + Vector2(-ww / 2.0, -62.0), Vector2(ww, 66.0)))
@@ -1936,14 +1944,14 @@ func _cross(c: Vector2, r: float) -> void:
 
 ## `art`: the mark this label belongs to, drawn only if the label finds a
 ## place (never a mark without its words).
-func _label(c: Vector2, txt: String, sz: int, col: Color, prio := 1, fixed := false, art := Callable(), off_body := false, framed := false) -> void:
+func _label(c: Vector2, txt: String, sz: int, col: Color, prio := 1, fixed := false, art := Callable(), off_body := false, framed := false, stay := false) -> void:
 	if fixed:   # text inside a box drawn already (key caps): exactly here
 		var w := _font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x
 		_text_at(Vector2(c.x - w / 2.0, c.y), txt, sz, col)
 		if art.is_valid():
 			art.call()
 		return
-	_q.append([prio, _q.size(), c, txt, sz, col, art, off_body, framed])
+	_q.append([prio, _q.size(), c, txt, sz, col, art, off_body, framed, stay])
 
 
 ## "FIRE: hold R" is drawn as FIRE [HOLD R]: a key only ever stands in a cap
@@ -2011,7 +2019,19 @@ func _flush() -> void:
 			for k in range(1, 4):
 				tries.append(Vector2(0.0, k * (sz + 9.0)))
 			tries.append(Vector2(body.position.x - 8.0 - (lx + w), 0.0))
-		var at := free_spot(Vector2(e[2].x - w / 2.0, e[2].y), w, sz, tries, body, _placed, get_viewport_rect())
+		if e[9]:
+			body = _own_figure(arena.ships.get(controller.my().get("walk", 0)), get_viewport().get_camera_3d())
+			tries = arrow_steps(w, sz)
+		var start := Vector2(e[2].x - w / 2.0, e[2].y)
+		var at := free_spot(start, w, sz, tries, body, _placed, get_viewport_rect())
+		var covers := false
+		if e[9] and not at.is_finite():
+			covers = true   # no room over it: rather on the battery sign, then on another label, than gone
+			at = free_spot(start, w, sz, tries, body, _placed.filter(func(o: Rect2) -> bool: return not o in _racks), get_viewport_rect())
+			if not at.is_finite():
+				at = free_spot(start, w, sz, tries, body, [], get_viewport_rect())
+		if e[9]:
+			arrow_words = [e[3], label_rect(at, w, sz) if at.is_finite() else Rect2(), e[2] + Vector2(0, 40.0), body]
 		if e[0] == 6 and e[2] == job_words:
 			job_moved = at.distance_to(Vector2(job_words.x - w / 2.0, job_words.y)) if at.is_finite() else INF
 		if at.is_finite():
@@ -2019,13 +2039,32 @@ func _flush() -> void:
 			_placed.append(plate)
 			# Dark backing: pale prompts over pale FTL floors (vision).
 			# Framed: over a torn dark room the backing alone does not show.
-			draw_rect(plate.grow(3.0) if e[8] else plate, Color(0, 0, 0, 0.85 if e[8] else 0.55))
+			draw_rect(plate.grow(3.0) if e[8] else plate, Color(0, 0, 0, 1.0 if covers else 0.85 if e[8] else 0.55))
 			if e[8]:
 				draw_rect(plate.grow(3.0), Color(1, 1, 1, 0.8), false, 1.5)
+			if e[9]:
+				Clarity.add_mark(plate)   # name tags give way to it where it really stands
+			if e[9] and e[2].y - plate.end.y > 12.0:   # words that had to go higher: a line down to their arrow
+				for ink: Array in [[Color.BLACK, 5.0], [e[5], 2.0]]:
+					draw_line(Vector2(e[2].x, plate.end.y), Vector2(e[2].x, e[2].y + 6.0), ink[0], ink[1])
 			_cap_text(at, e[3], sz, e[5])
 			if (e[6] as Callable).is_valid():
 				(e[6] as Callable).call()
 	_q.clear()
+
+
+## Where the words of an arrow may stand: over it, higher and higher, then under its
+## tip; never so far to a side that the arrow is not under them any more. Beside it
+## they named the wrong room (vision, 28 Dec).
+static func arrow_steps(w: float, sz: int) -> Array:
+	var tries: Array = []
+	for dy: float in [0.0, -1.0, -2.0, -3.0, -4.0]:
+		for sx: float in [0.0, -0.2, 0.2, -0.4, 0.4]:
+			tries.append(Vector2(sx * w, dy * (sz + 9.0)))
+	for dy: float in [68.0, 93.0]:
+		for sx: float in [0.0, -0.2, 0.2, -0.4, 0.4]:
+			tries.append(Vector2(sx * w, dy))
+	return tries
 
 
 static func label_steps(w: float, sz: int) -> Array:
