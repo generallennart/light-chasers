@@ -286,6 +286,8 @@ func _round(hole: Vector3i, walk: Array) -> String:
 			var from := "a hole at %s from %s, %d: " % [hole, t, roundi(rad_to_deg(yaw))]
 			if not r.has_area():
 				gone += 1
+				print("[foot] no room: hole at %s from %s, %d, tip %s, you %s, windows %s" % [hole, t, roundi(rad_to_deg(yaw)), tip, you, Clarity.card_windows])
+				await _snap("over_tip_no_room")
 			elif tip.x < r.position.x or tip.x > r.end.x or absf(r.get_center().y - tip.y) > 190.0:
 				bad = from + "the words stand at %s, their arrow at %s" % [r, tip]
 			elif you.intersects(r):

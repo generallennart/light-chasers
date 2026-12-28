@@ -2117,6 +2117,8 @@ func _flush() -> void:
 			at = free_spot(start, w, sz, tries, body, _placed.filter(func(o: Rect2) -> bool: return not o in _racks), get_viewport_rect())
 			if not at.is_finite():
 				at = free_spot(start, w, sz, tries, body, [], get_viewport_rect())
+			if not at.is_finite():   # a plate and your own figure on all of these: one step farther, still over or under it
+				at = free_spot(start, w, sz, arrow_far_steps(w, sz), body, [], get_viewport_rect())
 		if e[9]:
 			arrow_words = [e[3], label_rect(at, w, sz) if at.is_finite() else Rect2(), e[2] + Vector2(0, 40.0), body]
 		if e[0] == 6 and e[2] == job_words:
@@ -2150,6 +2152,17 @@ static func arrow_steps(w: float, sz: int) -> Array:
 			tries.append(Vector2(sx * w, dy * (sz + 9.0)))
 	for dy: float in [68.0, 93.0]:
 		for sx: float in [0.0, -0.2, 0.2, -0.4, 0.4]:
+			tries.append(Vector2(sx * w, dy))
+	return tries
+
+
+static func arrow_far_steps(w: float, sz: int) -> Array:
+	var tries: Array = []
+	for dy: float in [0.0, -1.0, -2.0, -3.0, -4.0, -5.0, -6.0]:
+		for sx: float in [-0.48, 0.48, 0.0, -0.2, 0.2]:
+			tries.append(Vector2(sx * w, dy * (sz + 9.0)))
+	for dy: float in [68.0, 93.0, 118.0, 143.0]:
+		for sx: float in [-0.48, 0.48, 0.0, -0.2, 0.2]:
 			tries.append(Vector2(sx * w, dy))
 	return tries
 
