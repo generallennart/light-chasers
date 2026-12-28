@@ -187,9 +187,10 @@ def godot_to_blender(bm):
         v.co = g2b(v.co)
 
 
-def to_object(bm, name, collection=None):
+def to_object(bm, name, collection=None, recalc=True):
     godot_to_blender(bm)
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    if recalc:
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     me = bpy.data.meshes.new(name)
     bm.to_mesh(me)
     bm.free()

@@ -59,7 +59,7 @@ static func _box_of(s: Node, i: int) -> Transform3D:
 	var part: Dictionary = s._parts[i]
 	var half := Vector3(Art.native(s.types[i])) * 0.5
 	var ab: AABB = part.body.mesh.get_aabb()
-	var top := ab.end.y
+	var top := _plate_top(part.body.mesh) if s.types[i] in Art.PADS else ab.end.y
 	if part.get("metal"):
 		ab = ab.merge(part.metal.mesh.get_aabb())
 	var lo := ab.position.max(-half)
@@ -72,6 +72,34 @@ static func _box_of(s: Node, i: int) -> Transform3D:
 	var fit := Transform3D(Basis.from_scale(hi - lo), (lo + hi) * 0.5)
 	var holder: Node3D = part.holder
 	return part.root.transform * holder.transform * fit
+
+
+static var _tops := {}
+## How high a gun's painted plate lies: where most of the upward paint is. The
+## rings and housings on it stand higher, a box up to them would bury the plate.
+static func _plate_top(mesh: Mesh) -> float:
+	if _tops.has(mesh):
+		return _tops[mesh]
+	var at := {}
+	var best := 0.0
+	var top := mesh.get_aabb().end.y
+	var found := false
+	for k in mesh.get_surface_count():
+		var arr := mesh.surface_get_arrays(k)
+		var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var ix: PackedInt32Array = arr[Mesh.ARRAY_INDEX] if arr[Mesh.ARRAY_INDEX] != null else PackedInt32Array(range(v.size()))
+		for j in range(0, ix.size() - 2, 3):
+			var up := absf((v[ix[j + 1]] - v[ix[j]]).cross(v[ix[j + 2]] - v[ix[j]]).y)
+			var h: float = snappedf((v[ix[j]].y + v[ix[j + 1]].y + v[ix[j + 2]].y) / 3.0, 0.02)
+			at[h] = at.get(h, 0.0) + up
+			best = maxf(best, at[h])
+	# A roof as large as the plate under it (the big jump drive) is the top.
+	for h: float in at:
+		if at[h] > best * 0.6:
+			top = maxf(top, h) if found else h
+			found = true
+	_tops[mesh] = top
+	return top
 
 
 func mark(i: int) -> void:
