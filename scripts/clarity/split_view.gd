@@ -330,10 +330,12 @@ func _fade_window(delta: float) -> void:
 	if not is_instance_valid(_win_ship):
 		_win_ship = null
 	var want: Node = cards[0] if not cards.is_empty() else null
-	if Clarity.sheet_bare or Clarity.map_open:   # an open map and its notes stand there
+	# The Exchange's page and the yard never lie half on it: whole or not at all.
+	var paged: bool = Clarity.modal_rect.has_area() and Clarity.modal_rect.intersects(_card_last)
+	if Clarity.sheet_bare or Clarity.map_open or paged:   # an open map and its notes stand there
 		_win_ship = null
 		want = null
-	if Clarity.map_open:
+	if Clarity.map_open or paged:
 		cards = []
 		_win_a = 0.0
 	elif _gone_ship() != null and not Clarity.sheet_bare and (mine.cloak_lock > 0 or want == null):

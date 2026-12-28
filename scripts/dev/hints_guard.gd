@@ -446,7 +446,47 @@ func _exchange(to: Array) -> String:
 		out = "docked at the Exchange in peace, and the row says '%s'" % _ctl._pilot_hud.space_words
 	elif arena.match_rules.home_base(int(_me.team)).display_name() != "Outpost":
 		out = "an Outpost is called '%s'" % arena.match_rules.home_base(int(_me.team)).display_name()
+	if out == "":
+		out = await _exchange_page(int(st.sys))
 	_me.system = sys
+	return out
+
+
+## Its page: a frame only round what works now, and no window half under it.
+func _exchange_page(sys: int) -> String:
+	var hud: Control = arena.economy.view.hud
+	var other: Node = arena.ships[arena.spawn_design(1 - int(_me.team), "Dart", _me.global_position + Vector3(150, 0, -500), 0.0, 0, {}, sys)]
+	_me.target_id = other.ship_id
+	await _wait(2.0)
+	var split: Control = _ctl._split
+	var before: bool = split._holders[1].visible
+	Storage.current.store(_me.ship_id).clear()
+	Storage.current.put(_me, "ferrite_ore", 5.0)
+	hud._panel.visible = true
+	hud._refresh_panel()
+	await _wait(0.8)
+	await _snap("exchange_page")
+	var page: Rect2 = hud._panel.get_global_rect()
+	var out := ""
+	var sells: Array = hud._list.find_children("*", "Button", true, false).filter(func(b): return b.text == "Sell all" and not b.is_queued_for_deletion())
+	var words: Array = hud._list.find_children("*", "Label", true, false).map(func(l): return l.text)
+	if hud._list.find_children("*", "Button", true, false).any(func(b): return b.disabled):
+		out = "the Exchange draws a button that does nothing now"
+	elif sells.size() != 1 or not "none aboard" in words:
+		out = "one kind aboard, and %d can be sold (%s)" % [sells.size(), words]
+	elif not before:
+		out = "a ship stands 520 m off, and there is no target window to look at"
+	elif split._holders[1].visible and page.intersects(split._holders[1].get_global_rect()):
+		out = "the Exchange's page lies on the target window"
+	hud._panel.visible = false
+	await _wait(0.8)
+	if out == "" and not split._holders[1].visible:
+		out = "the Exchange's page is shut, and the target window stays away"
+	Storage.current.store(_me.ship_id).clear()
+	_me.target_id = 0
+	other.alive = false
+	arena.ships.erase(other.ship_id)
+	other.queue_free()
 	return out
 
 
