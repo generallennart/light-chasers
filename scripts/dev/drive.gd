@@ -14,6 +14,7 @@ extends Node
 ##   core TEAM me|mate|foe (that ship carries this team's Core now)
 ##   beside TEAM METRES [me|mate|foe] (that ship beside this team's Outpost)
 ##   turn YAW PITCH (your ship stands so, in degrees)
+##   rock METRES [UP] (your ship so far off the skin of the nearest big rock with ore, nose to it, the rock UP metres over the nose)
 ##   breaks TEAM SECONDS (what is left of the countdown of its Core)
 ##   shoot NAME (a still into DIR/NAME.png)
 ##   wound SHARE (your ship keeps that share of every part)
@@ -283,6 +284,20 @@ func _do(line: String) -> void:
 				get_tree().root.push_input(e)
 				await get_tree().process_frame
 			await _mouse(mid, MOUSE_BUTTON_LEFT, false)
+		"rock":   # rock METRES [UP]: the nearest rock with ore lies so far ahead, UP metres over the nose
+			var ar := _arena()
+			var s := _who(ar, "me")
+			var ec = ar.economy
+			var near := -1
+			for i in ec.rock_info.size():
+				if ec.rock_info[i].amount > 1.0 and ar.rocks[i][1] >= 10.0 and ec.asteroids.minable(i) and ec.same_sys(ec.rock_sys(i), ec.sys_of(s)) and (near < 0
+						or ar.rocks[i][0].distance_to(s.global_position) < ar.rocks[near][0].distance_to(s.global_position)):
+					near = i
+			if near >= 0:
+				s.global_basis = Basis.IDENTITY
+				s.global_position = ar.rocks[near][0] + Vector3(0, -(n.call(2) if w.size() > 2 else 0.0), ar.rocks[near][1] + s.radius + n.call(1))
+				s.velocity = Vector3.ZERO
+				print("[drive] rock %d, radius %.0f" % [near, ar.rocks[near][1]])
 		"turn":   # turn YAW PITCH: my ship stands so, in degrees
 			var s := _who(_arena(), "me")
 			s.global_basis = Basis.from_euler(Vector3(deg_to_rad(n.call(2)), deg_to_rad(n.call(1)), 0.0))
