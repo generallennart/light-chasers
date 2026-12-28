@@ -2000,7 +2000,10 @@ func _simple_marks(font: Font) -> void:
 				Clarity.target_frame = Engine.get_process_frames()
 				Clarity.target_text = tt
 			elif dead:
-				_mark_label(font, p, r, "%s %s · %s%s" % [Hulk.word(s), s.mark_name(), far, hot], col, 14, true, false, "", s)
+				if not _mark_label(font, p, r, "%s %s · %s%s" % [Hulk.word(s), s.mark_name(), far, hot], col, 14, true, false, "", s) and hot != "":
+					# Low beside your ship there was no room for all of it, and its
+					# last minute went untold (film, 28 Dec): the clock alone.
+					_mark_label(font, p, r, "%s%s" % [Hulk.word(s), hot], col, 14, true, false, "", s)
 			elif firing and _mark_label(font, p, r, "%s · %s" % [s.mark_name(), far], col, 14, true, true, _at_you() + ":  ", s):
 				# Warning and name on one plate, as on the edge arrows: two
 				# attackers side by side had no room for four plates.

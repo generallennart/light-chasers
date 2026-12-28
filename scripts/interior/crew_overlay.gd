@@ -883,6 +883,7 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, lo
 	# behind it: into the cockpit or the reactor it goes before all but what is in
 	# your own room (vision, 28 Dec: one second left there, the arrow led to a hole).
 	door_job = 0
+	var own_fire := {}   # fire in my room -> its price without that
 	var attacked := _vital_door(s)
 	if not attacked.is_empty() and not _foe_near and controller._board_breaks.is_empty():
 		var into: int = attacked[1]
@@ -891,6 +892,7 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, lo
 		door_word = "%s DOOR" % Interior.place_name(s.types[into])
 		for i in found:
 			if found[i][1] == "FIRE" and Hazards.same_room(s, Interior.tile_of(here), found[i][3]):
+				own_fire[i] = found[i][0]
 				found[i][0] = WORTH["BOARDER DOOR"] - 1.0
 	if not "job_seat" in quiet and not _foe_near and _cockpit_empty(s):
 		for i in s.types.size():
@@ -917,7 +919,14 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, lo
 		if fly and found[i][1] == last or fly and last == "COCKPIT" and found[i][1] == "BROKEN" and not _for_the_fight(s, i):
 			found[i][0] += 1000.0
 	jobs = found.duplicate(true)
-	share.look(arena, s, me_id, here, found, _t, DECK_WAY, STICK)
+	var shared := found.duplicate(true)   # as every screen prices it: what is only mine is out
+	if door_job != 0:
+		for i in shared:
+			if own_fire.has(i):
+				shared[i][0] = own_fire[i]
+	if not helm_cure.is_empty() and shared.has(helm_cure[1]) and not shared.has(DOOR_JOB - Interior.seat_part(s, "helm")):
+		shared[helm_cure[1]][0] -= JobShare.ONE_FLIES
+	share.look(arena, s, me_id, here, shared, _t, DECK_WAY, STICK)
 	for i in found:   # an enemy in your own room is everybody's
 		if share.whose(i) != 0 and found[i][0] > WORTH["BOARDER HERE"]:
 			found[i][0] += JobShare.TAKEN
@@ -1000,7 +1009,7 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, lo
 	return 1
 
 
-const DOOR_JOB := -(1 << 40)   # no person's number reaches it: job = this - the part behind the door
+const DOOR_JOB := JobShare.DOOR_JOB
 var door_job := 0        # the cockpit's or reactor's door a boarder breaks now, 0 = none
 var door_word := ""
 

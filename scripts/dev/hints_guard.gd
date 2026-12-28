@@ -549,6 +549,39 @@ func _help_esc() -> String:
 	return "" if seen == [[true, false], [false, false], [false, true], [false, false]] else "F1, then Esc three times: [help, menu] = %s" % [seen]
 
 
+## A raid at home: the Outpost is named while the plate says it is hit and while
+## your ship needs the dock, without a promise (vision, 28 Dec).
+func _home_in_fight(gh: Control, base: Node) -> String:
+	var said := func() -> Array:
+		ShipSystems.mark_foe_hit(_me, 1 - int(_me.team))
+		await _wait(0.5)
+		return [gh.home_said, gh.home_rect.has_area()]
+	arena._warn_base(base, "YOUR OUTPOST UNDER ATTACK", "here")
+	var got: Array = await said.call()
+	await _snap("home_under_attack")
+	if got != ["YOUR OUTPOST", true]:
+		return "the plate says it is under attack, its name is %s" % [got]
+	_ctl.plates.now = {}
+	_ctl.plates.waiting = []
+	_ctl._notice.visible = false
+	got = await said.call()
+	if got[0] != "":
+		return "the plate is gone, and its name still reads %s" % [got]
+	var brain: int = Hulk.brain(_me)
+	var was: float = _me.hp[brain]
+	_me.hp[brain] = _me.max_hp[brain] * 0.3
+	got = await said.call()
+	await _snap("home_hurt")
+	_me.hp[brain] = was
+	_ctl.plates.now = {}
+	_ctl.plates.waiting = []
+	_ctl._notice.visible = false
+	var whole: Array = await said.call()
+	if got != ["YOUR OUTPOST", true] or whole[0] != "":
+		return "cockpit at 30 %%: %s, whole again %s" % [got, whole]
+	return ""
+
+
 ## Your own Outpost carries its name while it is in the picture, no arrow leads
 ## there without Tab, and none of it in a fight (vision and G's rule, 24 Dec);
 ## the Exchange keeps its name beside it and says the key; a full hold is told.
@@ -599,6 +632,10 @@ func _own_place() -> String:
 	await _wait(0.4)
 	if gh.home_said != "" or ph.full_centre.size.x > 0.0:
 		return "in a fight it says '%s', and the hold stands large at %s" % [gh.home_said, ph.full_centre]
+	# In a fight its name comes back for two reasons, and goes with them.
+	var bad_home: String = await _home_in_fight(gh, base)
+	if bad_home != "":
+		return bad_home
 	_me.set_meta("foe_hit_t", -100.0)
 	to[1] = base.global_position + Vector3(0, 0, 9000.0)   # behind me
 	await _wait(0.3)

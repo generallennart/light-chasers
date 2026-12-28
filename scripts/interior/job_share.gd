@@ -7,6 +7,9 @@ extends RefCounted
 
 const LOOK := 0.25       # s between two looks
 const SEATED := 1000.0   # who sits gets only what nobody on foot is led to
+const OWN_ROOM := 400.0  # fire, hole or boarder in a person's own room is theirs, whatever else is open
+const ONE_FLIES := 200.0 # of two on foot one flies, before the second fire (vision, 28 Dec): both plates sent them there, and nobody went to the reactor's door
+const DOOR_JOB := -(1 << 40)   # no person's number reaches it: job = this - the part behind the door
 const TAKEN := 10000.0   # a job a friend is led to comes after all others
 
 var given := {}          # job -> the friend who is led to it (never you)
@@ -58,6 +61,10 @@ func look(arena: Node, s: Node, me: int, here: Vector3, found: Dictionary, now: 
 				continue
 			# What the job is worth is the same for all, only the way differs.
 			var cost: float = f[0] - way.call(here, f[3]) + way.call(at, f[3]) + (SEATED if p in seated else 0.0)
+			if f[1] in ["FIRE", "HULL BREACH", "BOARDER"] and int(job) > DOOR_JOB / 2 and Hazards.same_room(s, ShipInterior.tile_of(at), t):
+				cost -= OWN_ROOM
+			elif f[1] == "COCKPIT" and not found.has(DOOR_JOB - int(job)):   # a boarder at its door: who stops them flies
+				cost -= ONE_FLIES
 			pairs.append([cost - (stick if _had.get(p, null) == job else 0.0), p, job])
 	pairs.sort_custom(func(a, b): return a[0] < b[0] if absf(a[0] - b[0]) > 0.01 else a[1] < b[1] if a[1] != b[1] else a[2] < b[2])
 	_had = {}

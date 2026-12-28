@@ -65,7 +65,7 @@ func _run() -> void:
 		_size = size
 		get_window().size = size
 		await _wait(0.3)
-		for part: Callable in [_one_name, _plate_at_once, _arrows, _over_tip, _way_out, _stays_chosen, _airless_helm, _never_deadly, _way_shut, _fetch_stands, _fetch_rounds, _nobody_flies, _one_order, _one_goal, _shares, _idle_gun, _sits_again, _boarder_down, _boarder_breaks, _ahead, _below, _health_line, _hunted, _rows, _free_gun, _true_ways]:   # the last breaks the ship
+		for part: Callable in [_one_name, _plate_at_once, _arrows, _over_tip, _way_out, _stays_chosen, _airless_helm, _never_deadly, _way_shut, _fetch_stands, _fetch_rounds, _nobody_flies, _one_order, _two_orders, _one_goal, _shares, _idle_gun, _sits_again, _boarder_down, _boarder_breaks, _ahead, _below, _health_line, _hunted, _rows, _free_gun, _true_ways]:   # the last breaks the ship
 			if part_only != "" and not String(part.get_method()) in part_only.split(","):
 				continue
 			if bad == "":
@@ -772,6 +772,101 @@ func _one_order() -> String:
 	await _wait(0.3)
 	if agreed < 10:
 		bad.append("only %d pairs had an order on the plate and an arrow" % agreed)
+	return "\n".join(bad)
+
+
+## The same pairs with two people on foot: no two are sent to one job while another
+## is open, and nobody's plate names a job their arrow does not (vision, 28 Dec).
+func _two_orders() -> String:
+	if _size.x != 1280:
+		return ""   # words, not places: once is enough
+	var hud: Control = ctl.walk_hud
+	var tiles := ShipInterior.tiles(_me)
+	var helm: Vector3i = ShipInterior.seat_tile(_me, "helm")
+	var far := _far_spot()
+	var walk: Array = tiles.keys().filter(func(t): return ShipInterior.walkable(_me, t) and not Hazards.same_room(_me, t, far) and not Hazards.same_room(_me, t, helm))
+	var o2: Array = range(_me.types.size()).filter(func(i): return Defs.family(_me.types[i]) == "o2")
+	var doors := {}
+	for k: Vector4i in ShipInterior.door_edges(_me):
+		var into: int = over.vital_behind(_me, k)
+		if into >= 0:
+			doors["helm door" if _me.types[into] in Defs.BRAINS else "reactor door"] = k
+	var all := ["fire", "fire here", "hole", "hole here", "helm hole", "helm fire", "helm door", "reactor door", "o2 broken"]
+	var was_air: Dictionary = _me.air.duplicate()
+	var was_hp: Array = o2.map(func(i): return _me.hp[i])
+	_foe.global_position = _me.global_position + Vector3(0, 0, -120)
+	arena._put_on_foot(1, _me.ship_id, ShipInterior.tile_center(far))
+	arena._sync_crew.rpc(arena.crew)
+	var bad := []
+	var agreed := 0
+	var near: Vector3i = walk[walk.size() / 2]   # where the friend stands
+	arena.crew[89] = {"team": _me.team, "ship": 0, "seat": "", "walk": _me.ship_id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+	Net.players[89] = "Mate"
+	for a in all.size():
+		for b in range(a, all.size()):
+			var both := [all[a], all[b]]
+			var fires := {}
+			var holes := {}
+			var work := {}
+			for d: String in both:
+				match d:
+					"fire": fires[walk[0]] = 0.6
+					"fire here": fires[far] = 0.6
+					"hole": holes[walk[-1]] = 0.0
+					"hole here": holes[far] = 0.0
+					"helm hole": holes[helm] = 0.0
+					"helm fire": fires[helm] = 0.8
+					"helm door", "reactor door": work[doors[d]] = [40.0, 1.0]
+			for k in o2.size():
+				_me.hp[o2[k]] = 0.0 if "o2 broken" in both else was_hp[k]
+			# My screen from my place, then from the friend's, with them at mine:
+			# what each of the two is told.
+			var told := []
+			for spot: Vector3i in [far, near]:
+				arena._put_on_foot(1, _me.ship_id, ShipInterior.tile_center(spot))
+				ctl._walk_pos = ShipInterior.tile_center(spot)
+				over.share = JobShare.new()
+				over._job_at = []
+				for _k in 10:
+					arena.avatar_pos[89] = [_me.ship_id, ShipInterior.tile_center(near if spot == far else far), 0.0]
+					_me.fires = fires.duplicate()
+					_me.breaches = holes.duplicate()
+					_me.door_work = work
+					for t: Vector3i in tiles:
+						_me.air[t] = 3.0 if holes.keys().any(func(h): return Hazards.same_room(_me, h, t)) else 100.0
+					arena.crew[1].hp = Defs.CREW_HP
+					hud._i_flew = 0
+					hud._empty_for = 60.0
+					await _wait(0.05)
+				var act: String = str(hud.air_drawn[1][1]) if hud.air_drawn.size() == 4 else ""
+				var arrow: String = str(over.troubles_said[0]) if not over.troubles_said.is_empty() else ""
+				told.append([over.job_part if arrow != "" else 0, arrow, over.job_said, act, over.jobs.size()])
+				if both in [["fire", "reactor door"], ["fire", "helm door"], ["helm hole", "reactor door"]]:
+					await _snap("two_%s_%s" % ["_".join(both).replace(" ", "-"), "me" if spot == far else "friend"])
+				var plate := plate_job(act)
+				if plate != "" and arrow != "" and plate != arrow or act.contains("is nearer to") and arrow == "COCKPIT" \
+						or act.begins_with("no air in the cockpit: seal") and not Hazards.same_room(_me, over.job_at, helm):
+					bad.append("%s, from %s: the plate says '%s', the arrow leads to %s (%s)" % [both, "my place" if spot == far else "theirs", act, arrow, over.job_said])
+					await _snap("two_orders_%d" % bad.size())
+			print("[two] %s: me '%s' + '%s' | friend '%s' + '%s'" % [both, told[0][3], told[0][2], told[1][3], told[1][2]])
+			if told[0][1] != "" and told[0][0] == told[1][0]:
+				if mini(told[0][4], told[1][4]) > 1:
+					bad.append("%s: both are led to %s (%s), with %d jobs open" % [both, told[0][1], told[0][2], told[0][4]])
+			else:
+				agreed += 1
+	_me.fires = {}
+	_me.breaches = {}
+	_me.door_work = {}
+	_me.air = was_air
+	for k in o2.size():
+		_me.hp[o2[k]] = was_hp[k]
+	arena.crew.erase(89)
+	arena.avatar_pos.erase(89)
+	Net.players.erase(89)
+	hud._i_flew = _me.ship_id
+	await _wait(0.3)
+	if agreed < 10:
+		bad.append("only %d pairs gave the two people two jobs" % agreed)
 	return "\n".join(bad)
 
 
