@@ -105,6 +105,9 @@ var signs_now := 0         # guard: tiles that show an empty battery
 var tiles_now := {}   # guard: gun -> what its tile says
 var note_rect := Rect2()   # guard: the plate of the line under it
 var note_now := ""   # guard: what it says
+var capped := {}   # guard: the seats whose guns pass the target by
+var my_seat := ""
+const CAP := Color(0.62, 0.64, 0.7)   # on a gun that cannot bear
 var seats_now := {}   # guard: seat -> its words in the crew strip
 
 
@@ -188,6 +191,16 @@ func _passes_by(ship: Node, g: int, t: Node, said: bool) -> bool:
 	var to: Vector3 = t.global_position - ship.global_transform * ship.cell_pos(g)
 	var edge := rad_to_deg(atan2(t.radius, maxf(to.length(), 1.0))) + OFF_SLACK - (OFF_KEEP if said else 0.0)
 	return rad_to_deg((-ship.global_basis.z).angle_to(to)) > edge
+
+
+## Can no gun of that seat fire at your target from here? Yours as your tiles say.
+func _seat_passes(ship: Node, st: String, t: Node) -> bool:
+	if t == null or not t.alive:
+		return false
+	if st == "helm":
+		return nose_off if my_seat == "helm" else false
+	var n: Vector2i = Gunnery.bearing(ship, st, (t.global_position - ship.global_position).normalized())
+	return n.y > 0 and n.x == 0
 
 
 ## The key only where it does something: while the ship already turns its nose
@@ -282,11 +295,13 @@ func _draw() -> void:
 	note_rect = Rect2()
 	note_now = ""
 	seats_now.clear()
+	capped.clear()
 	tool_now = ""
 	var ship := _ship()
 	if ship == null:
 		return
 	var seat: String = controller.my().get("seat", "")
+	my_seat = seat
 	# A planned (ghost) gun isn't a gun yet: the crew still has to build it.
 	var guns: Array = ControlLinks.guns_at(ship, seat)
 	var linked := seat == "control"
@@ -427,7 +442,7 @@ func _draw() -> void:
 			continue
 		if why.has(g) and alive and on:
 			# Can't bear on the target: a grey cap and the reason.
-			draw_rect(Rect2(r.position, Vector2(r.size.x, 5.0)), Color(0.62, 0.64, 0.7))
+			draw_rect(Rect2(r.position, Vector2(r.size.x, 5.0)), CAP)
 			var rs: String = "NO ARC" if why[g] == "arc" else ("TOO SLOW" if why[g] == "slow" else "BLOCKED")
 			var rw := _font.get_string_size(rs, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
 			draw_string_outline(_font, r.end - Vector2(rw + 5.0, 6.0), rs, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, 4, Color(0, 0, 0, 0.9))
@@ -462,6 +477,10 @@ func _draw() -> void:
 		else:
 			_low_at.erase(g)
 			lows.erase(g)
+		# The mark's room is kept free also while it does not stand: a gun wears one
+		# name in both states (vision, 28 Dec: GRAPPLE HOOK, then HOOK).
+		if tail == "" and alive and on and not why.has(g):
+			room -= _font.get_string_size("NO ARC", HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 10.0
 		if tail == "" and not signs and not why.has(g):
 			room -= FabGear.draw_tile(self, _font, r, ship, g, Color(0.04, 0.05, 0.08) if on and c >= 1.0 else Color.WHITE)
 		for cand in [full_nm + tail, Defs.family(ship.types[g]).to_upper() + tail, tail.strip_edges() if short != "" else full_nm, short if short != "" else full_nm, full_nm, Defs.family(ship.types[g]).to_upper()]:
@@ -605,7 +624,13 @@ func _draw() -> void:
 			var cc: float = ship.seat_full_charge(st) if out == "" else 0.0
 			var r := Rect2(k * (cw + 6.0), 48, cw, 8)
 			draw_rect(r, Color(0.1, 0.12, 0.17, 0.9))
-			draw_rect(Rect2(r.position, Vector2(r.size.x * clampf(cc, 0, 1), r.size.y)), READY if cc >= 1.0 else FILL.darkened(0.4))
+			# Its guns pass the target by: never white, and the tiles' grey cap.
+			var past: bool = out == "" and cc > 0.0 and _seat_passes(ship, st, t)
+			if past:
+				capped[st] = true
+			draw_rect(Rect2(r.position, Vector2(r.size.x * clampf(cc, 0, 1), r.size.y)), READY if cc >= 1.0 and not past else FILL.darkened(0.6 if past else 0.4))
+			if past:
+				draw_rect(Rect2(r.position, Vector2(r.size.x, 3.0)), CAP)
 			if st == seat:
 				draw_rect(r.grow(1.5), Color(1, 1, 1, 0.6), false, 1.0)
 			var broke: bool = Clarity.station_broken(ship, st)
@@ -639,7 +664,7 @@ func _draw() -> void:
 					draw_string(_font, r.position + Vector2(0, 35), out, HORIZONTAL_ALIGNMENT_LEFT, -1, ofs, READY)
 			seats_now[st] = lab if out == "" or lab.contains(out) else lab + " " + out
 			draw_string_outline(_font, r.position + Vector2(0, 22), lab, HORIZONTAL_ALIGNMENT_LEFT, -1, ls, 4, Color(0, 0, 0, 0.9))
-			draw_string(_font, r.position + Vector2(0, 22), lab, HORIZONTAL_ALIGNMENT_LEFT, -1, ls, READY if cc >= 1.0 else Color(1, 1, 1, 0.7))
+			draw_string(_font, r.position + Vector2(0, 22), lab, HORIZONTAL_ALIGNMENT_LEFT, -1, ls, READY if cc >= 1.0 and not past else Color(1, 1, 1, 0.7))
 	# One small line: last volley, or what's wrong.
 	var ink := READY
 	var note: String = controller._fx.volley_text()

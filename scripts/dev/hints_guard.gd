@@ -1295,8 +1295,28 @@ func _nobody() -> String:
 
 
 ## Locked on with a side shown, the pilot's fixed guns pass the target by: the
-## bar offers no click, says why, and names R only while R does something.
+## bar offers no click, says why, and names R only while R does something. So
+## with the crew's guns: a grey cap, never white. A gun keeps its name.
 func _side_on() -> String:
+	var out: String = await _side_shown()
+	if out != "":
+		return out
+	var was: int = await _board("Vanguard")
+	var gunners: Array = Array(_me.seats()).filter(func(q: String) -> bool: return q.begins_with("gun"))
+	for k in gunners.size():
+		arena.crew[950 + k] = {"team": _me.team, "ship": _me.ship_id, "seat": gunners[k], "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+		Net.players[950 + k] = "Anna"
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(1.5)
+	out = await _side_shown()
+	for k in gunners.size():
+		arena.crew.erase(950 + k)
+		Net.players.erase(950 + k)
+	await _leave(was)
+	return out
+
+
+func _side_shown() -> String:
 	var at: Vector3 = _me.global_position
 	var foe: Node = await _foe("Ranger", at + Vector3(0, 0, -200))
 	foe.set_meta("tutorial_safe", true)
@@ -1311,39 +1331,48 @@ func _side_on() -> String:
 	await _wait(0.8)
 	await _right_click()
 	var bar: Control = _ctl._volley_bar
+	var what: String = _me.design.name.to_lower()
 	var out := "" if _ctl.pilot_locked() else "a Ranger 200 m ahead is not locked on"
-	await _wait(6.0)
-	await _snap("side_on_nose")
-	if out == "" and not bar.head_now.begins_with("VOLLEY READY"):
-		out = "nose on, the bar reads '%s'" % bar.head_now
-	var spent := false
-	for row: Array in [[KEY_H, 5.0, "YOUR NOSE IS OFF IT · [R] nose to it"], [KEY_R, 5.0, "VOLLEY READY - CLICK TO FIRE"]]:
+	await _wait(7.0)
+	await _snap("side_on_%s_nose" % what)
+	var names: Dictionary = bar.tiles_now.duplicate()
+	if out == "" and not (bar.head_now.begins_with("VOLLEY READY") and bar.capped.is_empty()):
+		out = "nose on, the bar reads '%s', capped %s" % [bar.head_now, bar.capped.keys()]
+	var hook: bool = "hook" in _me.types
+	var crew: bool = bar.strip
+	for row: Array in [[KEY_H, "YOUR NOSE IS OFF IT · [R] nose to it"], [KEY_R, "VOLLEY READY - CLICK TO FIRE"]]:
+		var key := OS.get_keycode_string(row[0])
 		var last := ""
 		var seen := []
-		var e := InputEventKey.new()
-		e.keycode = row[0]
-		e.physical_keycode = row[0]
-		e.pressed = true
-		Input.parse_input_event(e)
-		var up: InputEventKey = e.duplicate()
-		up.pressed = false
-		Input.parse_input_event(up)
+		var lit := false
+		for down: bool in [true, false]:
+			var e := InputEventKey.new()
+			e.keycode = row[0]
+			e.physical_keycode = row[0]
+			e.pressed = down
+			Input.parse_input_event(e)
 		var t := 0.0
-		while t < row[1]:
+		while t < 6.0:
 			await get_tree().process_frame
 			t += get_process_delta_time()
 			if bar.head_now != last:
 				last = bar.head_now
 				seen.append(last)
-			spent = spent or bar.nose_off and bar._was_ready
-		await _snap("side_on_%s" % ("side" if row[0] == KEY_H else "back"))
-		print("[hints] %s: %s" % [OS.get_keycode_string(row[0]), seen])
-		if out == "" and bar.tool_now.contains("fire the hook") != (row[0] == KEY_R):
-			out = "after %s the row under the bar reads '%s'" % [OS.get_keycode_string(row[0]), bar.tool_now]
-		if out == "" and (last != row[2] or seen.size() > 3):
-			out = "after %s the bar reads %s" % [OS.get_keycode_string(row[0]), seen]
-	if out == "" and spent:
-		out = "side on, the bar still lights up as ready"
+			lit = lit or bar.nose_off and (bar._was_ready or crew and not bar.capped.has("helm"))
+		await _snap("side_on_%s_%s" % [what, "side" if row[0] == KEY_H else "back"])
+		print("[hints] %s, %s: %s, capped %s, tiles %s" % [what, key, seen, bar.capped.keys(), bar.tiles_now.values()])
+		if out != "":
+			continue
+		if last != row[1] or seen.size() > 3:   # each word once: nothing flickers in the turn
+			out = "%s, after %s the bar reads %s" % [what, key, seen]
+		elif lit:
+			out = "%s, side on, the bar still lights up as ready" % what
+		elif bar.tiles_now != names:
+			out = "%s, after %s the guns %s are called %s" % [what, key, names.values(), bar.tiles_now.values()]
+		elif hook and bar.tool_now.contains("fire the hook") != (row[0] == KEY_R):
+			out = "%s, after %s the row under the bar reads '%s'" % [what, key, bar.tool_now]
+		elif crew and (row[0] == KEY_H) != bar.capped.keys().any(func(q: String) -> bool: return q != "helm"):
+			out = "%s, after %s the capped gun seats are %s" % [what, key, bar.capped.keys()]
 	if _ctl.pilot_locked():
 		await _right_click()
 	_hold = Callable()
