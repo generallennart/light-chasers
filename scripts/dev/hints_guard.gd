@@ -86,7 +86,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _too_far, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _empty_seats, _news_bright, _gate_named, _gun_window, _one_page, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _calm, _calm_tile, _heading, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _arrives, _jumped, _dies]:   # the ones that move the ship away last
+	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _empty_seats, _news_bright, _gate_named, _gun_window, _one_page, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _calm, _calm_tile, _heading, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _arrives, _jumped, _dies]:   # the ones that move the ship away last
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -2301,6 +2301,27 @@ func _rock_word() -> String:
 		out = "TAB let go, and the rock still speaks"
 	arena.galaxy.place(_me, int(_me.system), was)
 	_hold = Callable()
+	return out
+
+
+## A gun beyond its reach beside others that are not: its whole name stands on the
+## tile next to TOO FAR (28 Dec: the Sawfish's HOOK read HO).
+func _hook_tile() -> String:
+	var bar: Control = _ctl._volley_bar
+	var foe: Node = await _foe("Ranger", _me.global_position - _me.global_basis.z * 420.0)
+	foe.set_meta("tutorial_safe", true)
+	_me.target_id = foe.ship_id
+	await _wait(1.5)
+	await _snap("hook_tile")
+	var out := ""
+	if bar.caps_now.is_empty():
+		out = "at 420 m no tile says TOO FAR"
+	elif not bar.cut_now.is_empty():
+		out = "no room on their tiles for the names of %s" % [bar.cut_now.values()]
+	_me.target_id = 0
+	arena.ships.erase(foe.ship_id)
+	foe.queue_free()
+	await _wait(0.5)
 	return out
 
 
