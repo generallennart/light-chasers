@@ -84,7 +84,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _outpost, _store, _core_words, _region, _pilot_ore, _one_fight, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _too_far, _empty_seats, _empty_helm, _crewmate, _nest, _marks, _bare_ship, _sawn, _reeled, _calm, _warhead, _titles, _grinds, _plates, _seeds, _dry, _arrives, _jumped, _dies]:   # the ones that move the ship away last
+	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _outpost, _store, _core_words, _region, _pilot_ore, _one_fight, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _too_far, _ram_view, _empty_seats, _empty_helm, _crewmate, _nest, _marks, _bare_ship, _sawn, _reeled, _calm, _warhead, _titles, _grinds, _plates, _seeds, _dry, _arrives, _jumped, _dies]:   # the ones that move the ship away last
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -1379,6 +1379,65 @@ func _too_far() -> String:
 			out = "at %d m the bar reads '%s'" % [row[0], bar.head_now]
 		if out == "" and row[2] == "between" and not bar.head_now.contains("GUNS CAN HIT IT"):
 			out = "with one gun short the bar reads '%s'" % bar.head_now
+	if _ctl.pilot_locked():
+		await _right_click()
+	_hold = Callable()
+	arena.crew.erase(900 + foe.ship_id)
+	foe.queue_free()
+	arena.ships.erase(foe.ship_id)
+	await _leave(was)
+	return out
+
+
+## Locked on and flown into the enemy (a ram, 28 Dec): your own ship is never off
+## your own screen, however he passes you, and never fills it either.
+func _ram_view() -> String:
+	var was: int = await _board("Dart")
+	var at: Vector3 = _me.global_position
+	var foe: Node = await _foe("Mosquito", at + Vector3(0, 0, -200))
+	foe.set_meta("tutorial_safe", true)
+	var gap := [200.0, 0.0]   # metres ahead of me (below 0: behind), metres we both went sideways
+	_hold = func() -> void:
+		_me.global_position = at + Vector3(gap[1], 0, 0)
+		_me.velocity = Vector3.ZERO
+		foe.velocity = Vector3.ZERO
+		foe.inputs = {}
+		foe.global_position = _me.global_position + Vector3(0, 5, -gap[0])
+	_ctl._set_heading_from(_me)
+	await _wait(0.8)
+	await _right_click()
+	await _wait(3.0)
+	var out := "" if _ctl.pilot_locked() else "the lock did not take"
+	var worst := 0.0
+	var widest := 0.0
+	var gone := 0
+	var seen := 0
+	var secs := 0.0
+	while secs < 14.0 and out == "":
+		await get_tree().process_frame
+		var dt := minf(get_process_delta_time(), 0.1)
+		secs += dt
+		# In from 200 m, through him, 40 m on, back through him, and away.
+		gap[0] = 200.0 - 45.0 * secs if secs < 5.4 else -43.0 + 30.0 * (secs - 5.4)
+		gap[1] += 40.0 * dt
+		await RenderingServer.frame_post_draw
+		var cam: Camera3D = _ctl._split._cams[0] if _ctl._split_on() else get_viewport().get_camera_3d()
+		var q: Vector3 = cam.global_transform.affine_inverse() * Smooth.pos(_me)
+		var tn := tan(deg_to_rad(cam.fov) * 0.5)
+		var z := -q.z
+		var off := INF if z <= 0.1 else maxf(absf(q.x) / (z * tn) * 9.0 / 16.0, absf(q.y) / (z * tn))   # 1 = the edge
+		seen += 1
+		if off > 0.9:
+			gone += 1
+			if gone == 1:
+				await _snap("ram_gone")
+		worst = maxf(worst, minf(off, 99.0))
+		widest = maxf(widest, float(_me.radius) / (maxf(z, 0.1) * tn))
+		if int(secs) != int(secs - dt):
+			await _snap("ram_%04.1f" % secs)
+	print("[hints] ram: own ship farthest out %.2f of the half picture, biggest %.2f of its height, off it in %d of %d pictures" % [worst, widest, gone, seen])
+	if out == "" and gone > 0:
+		out = "your own ship is off the picture in %d of %d frames as the enemy passes you" % [gone, seen]
 	if _ctl.pilot_locked():
 		await _right_click()
 	_hold = Callable()

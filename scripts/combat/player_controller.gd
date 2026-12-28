@@ -5414,6 +5414,7 @@ func _pilot_pick(ship: Node, front_only := false) -> int:
 ## view is one glide (_glide), limited by how fast it turns.
 var _tele := 0.0
 var _lock_xf := Transform3D()
+var _lock_own_at := Vector3.ZERO   # where your ship was when _lock_xf was made
 var _lock_fov := 70.0
 const GUN_POV_FOV := 50.0  # gun view lens (deg, vertical); hold right = 28
 const PilotHud := preload("res://scripts/combat/pilot_hud.gd")
@@ -5552,18 +5553,26 @@ func _lock_frame(ship: Node, t: Node, delta: float) -> void:
 			v = vh
 	else:
 		_pair_hold = false
-	_pair_cam(v, delta)
+	_pair_cam(ship, v, delta)
 
 
-func _pair_cam(v: Dictionary, delta: float) -> void:
+func _pair_cam(ship: Node, v: Dictionary, delta: float) -> void:
 	var want: Transform3D = v.xf
+	var own := Smooth.pos(ship)
 	var k := clampf(delta * 5.0, 0.0, 1.0)
 	if _tele <= 0.0 or _chase_snap:
 		_lock_xf = want
 		_lock_fov = v.fov
 	else:
-		_lock_xf = Transform3D(_lock_xf.basis.slerp(want.basis, k).orthonormalized(), _lock_xf.origin.lerp(want.origin, k))
+		# Eased is where your ship stands in the picture, not where the camera
+		# stands in space: a camera that eases its own place cuts straight through
+		# the pair when the enemy passes you (ram), and trails behind fast ships.
+		var from := _lock_xf.basis.inverse() * (_lock_xf.origin - _lock_own_at)
+		var to := want.basis.inverse() * (want.origin - own)
+		var turned := _lock_xf.basis.slerp(want.basis, k).orthonormalized()
+		_lock_xf = Transform3D(turned, own + turned * from.lerp(to, k))
 		_lock_fov = lerpf(_lock_fov, v.fov, k)
+	_lock_own_at = own
 
 
 ## The pilot camera: free/far view, blended into the pair view when close.
@@ -5730,7 +5739,7 @@ func _cam_want(ship: Node, delta: float) -> Transform3D:
 		if _kill_hold > 0.0:
 			_look_at = _kill_at
 			if _pair:
-				_pair_cam(_pair_view(ship, _kill_at, _kill_r, null), delta)
+				_pair_cam(ship, _pair_view(ship, _kill_at, _kill_r, null), delta)
 		else:
 			_pair = false
 			_pair_id = 0
