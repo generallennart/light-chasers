@@ -82,7 +82,8 @@ static func wants(s: Node, kind: String) -> int:
 
 
 ## Host, a ship at its base's dock: one with a machine leaves what it made in the
-## base's store, any other takes from there what its own parts can use. Before,
+## base's store, any other takes from there what its own parts can use, but for
+## miners, whose hold is for ore (the rule of the spare rounds). Before,
 ## a plate never left the ship it was pressed in (QA, 28 Dec). Bolting on and
 ## loading stay done by hand, so a ship nobody is aboard takes nothing.
 ## Returns {kind: how many came aboard}.
@@ -95,7 +96,7 @@ static func at_dock(s: Node, b: Node, somebody: bool) -> Dictionary:
 			var left: float = st.put(b, kind, st.count(s, kind))
 			if left > 0.0:
 				st.take(s, kind, left)
-		elif somebody and st.count(b, kind) >= 1.0:
+		elif somebody and not "mining" in s.types and st.count(b, kind) >= 1.0:
 			var n: float = st.put(s, kind, minf(floorf(st.count(b, kind)), wants(s, kind)))
 			if n > 0.0:
 				st.take(b, kind, n)
@@ -109,7 +110,7 @@ static func dock_words(came: Dictionary) -> String:
 	for kind in came:
 		var what: String = Items.label(kind) + ("s" if came[kind] > 1 and not Items.label(kind).ends_with("s") else "")
 		bits.append("%d %s" % [came[kind], what])
-	return "" if bits.is_empty() else "From the base's store: " + ", ".join(bits)
+	return "" if bits.is_empty() else (" and ".join(bits) if bits.size() < 3 else ", ".join(bits)) + " loaded from the base's store"
 
 
 # --- The strange loads --------------------------------------------------------------

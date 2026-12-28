@@ -1428,7 +1428,7 @@ func _draw() -> void:
 					xl += 9 + _text(Vector2(xl + 9, y + 38), "%d" % roundi(words[1][m]), TEXT, 13) + 12
 				y += 19
 			if made != "":
-				_text(Vector2(x, y + 38), made, TEXT, 13)
+				_text(Vector2(x, y + 38), made, DIM, 13)
 				y += 19
 			for l in war:
 				var xw := x + _caps(Vector2(x, y + 38), l[0], WARN if l[2] else (TEXT if not l[1].is_empty() else DIM), 13) + 12

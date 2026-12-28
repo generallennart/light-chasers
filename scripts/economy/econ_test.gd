@@ -934,6 +934,7 @@ func _dock_load_checks(miner: Node) -> void:
 	FabGear.at_dock(forge, b, true)
 	var stored: float = st.count(b, FabGear.PLATE)
 	var none := FabGear.at_dock(s, b, false)
+	none.merge(FabGear.at_dock(miner, b, true))
 	var came := FabGear.at_dock(s, b, true)
 	_check(stored == 6.0 and st.count(forge, FabGear.PLATE) == 0.0 and none.is_empty() and came == {FabGear.PLATE: FabGear.MAX_PLATES}
 		and st.count(s, FabGear.PLATE) == 4.0 and st.count(b, FabGear.PLATE) == 2.0 and FabGear.at_dock(s, b, true).is_empty(),
