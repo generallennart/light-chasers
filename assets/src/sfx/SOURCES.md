@@ -418,3 +418,11 @@ CC BY-NC sound in it), 177556 (synthesised sounds and files of unknown licence m
 | [500638](https://freesound.org/s/500638/) | betchkal | 20120808_064004 Cathedral Mountain rock slide, slow blocky chunks.wav | the broken planet grinds |
 | [381645](https://freesound.org/s/381645/) | AlanCat | RockFall1b.wav | the broken planet cracks |
 | [389303](https://freesound.org/s/389303/) | AlanCat | rockfall2a.wav | the broken planet cracks |
+| [509464](https://freesound.org/s/509464/) | C-V | File cabinet open and close.wav | a field post kit comes aboard |
+| [784981](https://freesound.org/s/784981/) | SoundsofTheMachine | Motors_Hydraulic_Handycap_Ramp | a field post unfolds |
+| [637811](https://freesound.org/s/637811/) | kyles | scissor lifts machines up down hydraulic movements2.flac | a part of a field post stands |
+| [877385](https://freesound.org/s/877385/) | Nox_Sound | Machine_Electric_Stacker_Forks_Raising_Sequence_Stereo | a field post stands |
+| [866648](https://freesound.org/s/866648/) | Andriejus | Hydraulic press working and shut down | the fabricator's press; your field post falls silent |
+| [217173](https://freesound.org/s/217173/) | lolamadeus | Metal Till Cash Drawer Slide In And Out.wav | the fabricator is ready |
+| [267895](https://freesound.org/s/267895/) | rammbostein | Mosin Nagant Bolt (fast).wav | what a gun or the fabricator takes is switched |
+| [349398](https://freesound.org/s/349398/) | sevenbsb | Air Impact Wrench | a Neutronium plate is bolted on |

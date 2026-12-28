@@ -3,7 +3,7 @@ extends RefCounted
 ## What the fabricator's products do (specs/fabricator-room-plan.md, a trial).
 ##
 ## NEUTRONIUM PLATE: bolted by hand from inside onto one armour block, which
-## then has twice its hit points until it breaks. Seen from outside by both
+## then has twice its hit points until it breaks, MAX_PLATES to a ship. Seen from outside by both
 ## sides: a pale flat slab with a dark weld across it on every open face.
 ## DENSE SHELLS: rounds for cannons. Bare armour does not stop them: the shell
 ## leaves a hole in the block (DENSE_HOLE of its damage) and strikes what is
@@ -24,6 +24,10 @@ const WARHEAD := "strange_warhead"
 const SEED := "strange_seed"
 ## Hit points a plate adds, as a share of the block's own.
 const PLATE_HP := 1.0
+## Plates one ship carries (vision, 28 Dec): Rangers wrapped in eight fought for
+## over four minutes, and a Vanguard gains nothing from more. One that breaks
+## makes room for the next.
+const MAX_PLATES := 4
 ## Share of a dense shell's damage that a bare armour block takes.
 const DENSE_HOLE := 0.35
 ## Most a dense shell takes from one room behind armour, as a share of its full
@@ -48,7 +52,7 @@ static func takes(s: Node, i: int, kind: String) -> bool:
 	if s.hp[i] <= 0.0:
 		return false
 	if kind == PLATE:
-		return Defs.family(s.types[i]) == "armor" and not plated(s, i)
+		return Defs.family(s.types[i]) == "armor" and not plated(s, i) and plates(s) < MAX_PLATES
 	if kind == DENSE:
 		return Supply.ammo_kind(s.types[i]) == "shell" and dense(s, i) < int(Supply.capacity(s.types[i]))
 	if kind == WARHEAD:
@@ -66,6 +70,7 @@ static func _arm_launcher(s: Node, i: int) -> int:
 	if not takes(s, i, WARHEAD):
 		return 0
 	s.store[i] += 1.0
+	_heard(s, i, "warhead_load", 0.0)
 	return 1
 
 
@@ -87,7 +92,14 @@ static func _arm_seeder(s: Node, i: int) -> int:
 	if not takes(s, i, SEED):
 		return 0
 	set_seedless(s, i, false)
+	_heard(s, i, "warhead_load", 0.0)
 	return 1
+
+
+## Host: to everybody aboard, from part i.
+static func _heard(s: Node, i: int, snd: String, delay: float) -> void:
+	if s.arena_node:
+		s.arena_node.board_heard.rpc(snd, s.ship_id, s.cell_pos(i), 0, delay)
 
 
 # --- Plates -----------------------------------------------------------------------
@@ -96,12 +108,17 @@ static func plated(s: Node, i: int) -> bool:
 	return s.has_meta("plates") and s.get_meta("plates").has(i)
 
 
+static func plates(s: Node) -> int:
+	return s.get_meta("plates").size() if s.has_meta("plates") else 0
+
+
 static func fit(s: Node, i: int) -> int:
 	if not takes(s, i, PLATE):
 		return 0
 	var more: float = s.max_hp[i] * PLATE_HP
 	_set_plate(s, i, true)
 	s.set_module_hp.rpc(i, s.hp[i] + more)
+	_heard(s, i, "plate_bolt", 0.25)   # after it left the hands
 	return 1
 
 

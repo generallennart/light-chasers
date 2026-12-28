@@ -631,7 +631,7 @@ func steps() -> Array:
 				key(KEY_W, false),
 			"limit": 60.0},
 		{"id": "end", "card": true, "title": "A SHIP TAKEN",
-			"text": "Its cargo and ammo came with it, its broken parts too: mend them. There are faster ways across than a suit: a boarding pod, a teleporter or a docking spike. Your own ship needs its medbay whole and its doors LOCKED for the same reason."},
+			"text": "Its cargo and ammo came with it, its broken parts too: mend them. There are faster ways across than a suit: a boarding pod, a teleporter or a docking spike. Point defence shoots pods. Break it first, or launch the pod and fire missiles right after it: they draw its fire. Your own ship needs its medbay whole and its doors LOCKED for the same reason."},
 	]
 
 

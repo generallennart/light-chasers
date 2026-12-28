@@ -222,7 +222,7 @@ func _ready() -> void:
 			bl.arena = self
 			add_child(bl)
 		if a.begins_with("--pod-guard"):
-			var pg: Node = load("res://scripts/dev/pod_guard.gd").new()
+			var pg: Node = load("res://scripts/dev/pod_dodge.gd" if "--pod-dodge" in " ".join(OS.get_cmdline_user_args()) else "res://scripts/dev/pod_guard.gd").new()
 			pg.arena = self
 			add_child(pg)
 		if a == "--pod-bench":
@@ -418,6 +418,10 @@ func _ready() -> void:
 		var pr := preload("res://scripts/dev/post_raid_bench.gd").new()
 		pr.rules = match_rules
 		add_child(pr)
+	if match_rules and "--fab-trip" in OS.get_cmdline_user_args():
+		var ft := preload("res://scripts/dev/fab_trip.gd").new()
+		ft.rules = match_rules
+		add_child(ft)
 	if "--galaxy-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_galaxy_test()
 	if "--bots-last-test" in OS.get_cmdline_user_args() and match_rules:
@@ -739,6 +743,10 @@ func _ready() -> void:
 		var ow: Node = load("res://scripts/dev/watch_guard.gd").new()
 		ow.arena = self
 		add_child(ow)
+	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--help-guard")):
+		var pf: Node = load("res://scripts/dev/help_guard.gd").new()
+		pf.arena = self
+		add_child(pf)
 	if "--core-guard" in OS.get_cmdline_user_args():
 		var cg: Node = load("res://scripts/dev/core_guard.gd").new()
 		cg.arena = self
@@ -1478,13 +1486,14 @@ func _guard_globe_letters(fails: Array) -> void:
 func _guard_help_layout(fails: Array) -> void:
 	var Help := preload("res://scripts/clarity/help_overlay.gd")
 	for vs: Vector2 in AUDIT_SIZES:
-		for seats in [[6, 7], [5, 5], [4, 4], [2, 3]]:
+		for seats in [[8, 6], [7, 6], [5, 6], [3, 4], [1, 0]]:
 			for with_window in [true, false]:
 				var show := {"bar": Rect2(12, vs.y - 270, 280, 262), "globe": Rect2(12, 12, 240, 260)}
-				var calls := {"bar": [Vector2(288, vs.y - 256), Vector2(316, 65)], "globe": [Vector2(242, 142), Vector2(316, 48)]}
+				var calls := {"bar": [Vector2(288, vs.y - 256), Vector2(284, 82)], "globe": [Vector2(242, 142), Vector2(284, 48)]}
 				if with_window:
 					show["window"] = Rect2(vs.x - 396, 12, 384, 272)
-					calls["window"] = [Vector2(vs.x - 382, 148), Vector2(316, 48)]
+					calls["window"] = [Vector2(vs.x - 382, 148), Vector2(284, 48)]
+					show["low"] = Rect2(vs.x / 2.0 - 330, vs.y - 174, 860, 160)   # the weapon bar and the key rows
 				var got: Dictionary = Help.layout(vs, seats[0], seats[1], show, Vector2(520, 34), calls)
 				var who := "help at %s, %s rows%s" % [vs, seats, ", target window" if with_window else ""]
 				for k: String in calls:
@@ -1493,7 +1502,7 @@ func _guard_help_layout(fails: Array) -> void:
 				var names := got.keys()
 				for i in names.size():
 					var r: Rect2 = got[names[i]]
-					if not Rect2(Vector2.ZERO, vs - Vector2(0, 20)).encloses(r):
+					if not Rect2(Vector2.ZERO, vs - Vector2(0, 10)).encloses(r):
 						fails.append("%s: %s hangs out of the window" % [who, names[i]])
 					for j in range(i + 1, names.size()):
 						if r.intersects(got[names[j]]):
@@ -1501,6 +1510,12 @@ func _guard_help_layout(fails: Array) -> void:
 					for k: String in show:
 						if r.intersects(show[k]):
 							fails.append("%s: %s covers the %s" % [who, names[i], k])
+		# On foot: the plate stays off the line that says where you are, however long.
+		for w: float in [380.0, 530.0, 800.0]:
+			var title := Rect2(10, 10, w, 54)
+			var foot: Dictionary = Help.layout(vs, 4, 6, {"title": title, "bar": Rect2(12, vs.y - 270, 280, 262)}, Vector2(430, 34), {})
+			if foot.plate.intersects(title) or not Rect2(Vector2.ZERO, vs).encloses(foot.plate):
+				fails.append("help on foot at %s: its plate %s on a title %d wide" % [vs, foot.plate, int(w)])
 
 
 func _guard_hud_audit(fails: Array) -> void:
@@ -1836,6 +1851,9 @@ func _add_crew(peer: int) -> void:
 	for t in counts.size():
 		if counts[t] < counts[team] and not (match_rules and match_rules.out.has(t)):
 			team = t
+	# The host's choice for a galaxy match (elsewhere the dev flag --together).
+	if Net.settings.get("together", false) and (match_rules != null or "--together" in OS.get_cmdline_user_args()):
+		team = 0
 	var old := _old_place(peer)
 	if not old.is_empty() and old.team < counts.size() and not (match_rules and match_rules.out.has(old.team)):
 		team = old.team
@@ -2547,7 +2565,7 @@ func _put_in_seat(peer: int, ship_id: int, seat: String) -> void:
 		ships[ship_id].set_meta("flew", peer)   # whose ship it is, once it is a wreck (Hulk.whose)
 	if ships.has(ship_id) and (ships[ship_id].has_meta("dense") or ships[ship_id].has_meta("warhead")):
 		FabGear.person_sits(ships[ship_id], seat, peer, self)
-		_shells_switched.rpc(ship_id, FabGear.pack(ships[ship_id]))
+		_shells_switched.rpc(ship_id, FabGear.pack(ships[ship_id]), 0)
 	crew[peer].walk = 0   # (sitting down heals nothing: that is the medbay's, vision 23 Dec)
 	if crew[peer].get("item", {}).get("kind", "") == "extinguisher":
 		crew[peer]["item"] = {}   # it goes back into its cabinet
@@ -3393,7 +3411,7 @@ func switch_shells() -> void:
 			if Fabricator.is_fab(w, i) and Interior.in_reach(w, avatar_pos[_sender()][1], i):
 				var j := Fabricator.state(w, i)
 				if Fabricator.switch(w, i):
-					_shells_switched.rpc(w.ship_id, FabGear.pack(w))
+					_shells_switched.rpc(w.ship_id, FabGear.pack(w), _sender())
 				elif j.get("kind", "") == Fabricator.STRANGE:
 					notify_peer(_sender(), "First take out what the fabricator makes now, then switch")
 				return
@@ -3402,19 +3420,18 @@ func switch_shells() -> void:
 	if economy and economy.war.press(s, c.seat, _sender()):
 		return
 	FabGear.switch_seat(s, c.seat)
-	_shells_switched.rpc(s.ship_id, FabGear.pack(s))
+	_shells_switched.rpc(s.ship_id, FabGear.pack(s), _sender())
 
 
 @rpc("authority", "call_local", "reliable")
-func _shells_switched(ship_id: int, gear: Array) -> void:
+func _shells_switched(ship_id: int, gear: Array, by: int) -> void:
 	var s = ships.get(ship_id)
 	if s == null:
 		return
 	if not multiplayer.is_server():
 		FabGear.unpack(s, gear)   # at once, not with the next snapshot
-	var me: Dictionary = crew.get(multiplayer.get_unique_id(), {})
-	if ship_id in [int(me.get("ship", 0)), int(me.get("walk", 0))]:
-		Sfx.ui("click")
+	if by == multiplayer.get_unique_id():
+		Sfx.ui("load_switch", Sfx.level("load_switch") + 4.0)   # ui() takes 4 off
 
 
 ## Lockdown: LOCKS every door, or opens them all if they are all locked
@@ -6482,8 +6499,8 @@ func _boost_sounds() -> void:
 const ROCK_HEAR := 160.0   # m: a shot cracking on an asteroid is a small, near thing
 ## Things that happen to the whole ship: as loud anywhere aboard.
 const WHOLE_SHIP := ["sp_throat", "hull_wave"]
-const ABOARD_ONLY := ["step_out", "step_in", "spill_knock"]   # not from another ship beside it
-const BOARD_NEAR := {"step_out": 25.0, "step_in": 25.0, "eva_out": 25.0, "eva_in": 25.0, "probe_off": 25.0, "wake_medbay": 25.0, "wake_clone": 25.0}
+const ABOARD_ONLY := ["step_out", "step_in", "spill_knock", "kit_aboard", "plate_bolt", "warhead_load"]   # not from another ship beside it
+const BOARD_NEAR := {"plate_bolt": 25.0, "step_out": 25.0, "step_in": 25.0, "eva_out": 25.0, "eva_in": 25.0, "probe_off": 25.0, "wake_medbay": 25.0, "wake_clone": 25.0}
 
 ## Every peer: something happened at `local` in a ship. Its crew hear it
 ## through the hull wherever they are aboard (the helm too); `peer` is who did
@@ -6619,9 +6636,18 @@ func news_to(team: int, snd: String, times := 1) -> void:
 				_team_news.rpc_id(q, snd, times)
 
 
+## News of a base while you fight: [dB more (over the danger floor of -19), how far the
+## gunfire steps back, s, s back]. A post is far off, so only a short dip; the Outpost
+## is the Core's house (vision 28 Dec).
+const BASE_NEWS_IN_FIGHT := {"post_blow": [11.0, -9.0, 0.4, 0.3], "post_silent": [10.0, -9.0, 0.4, 0.3], "base_blow": [5.0, -14.0, 1.4, 0.6]}
+
 @rpc("authority", "reliable")
 func _team_news(snd: String, times: int) -> void:
-	Sfx.news_beat(snd)
+	var fight: bool = BASE_NEWS_IN_FIGHT.has(snd) and Time.get_ticks_msec() - Sfx.fight_ms < OwnShipSound.FIGHT_MS
+	Sfx.news_beat(snd, BASE_NEWS_IN_FIGHT[snd][0] if fight else 0.0)
+	if fight:
+		var dip: Array = BASE_NEWS_IN_FIGHT[snd]
+		Sfx.dip_gunfire(dip[1], dip[2], dip[3])
 	if times > 1:
 		await get_tree().create_timer(0.9).timeout
 		Sfx.news_beat(snd, 3.0)

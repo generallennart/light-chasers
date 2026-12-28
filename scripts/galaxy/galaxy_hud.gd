@@ -589,6 +589,8 @@ func _draw_compass(vs: Vector2) -> void:
 	if (Clarity.simple() and Globe.off_in_simple) or not Clarity.informed:
 		return   # focused HUD: heading numbers only on Tab
 	var hl := "Heading %03d°  pitch %+d°%s" % [posmod(roundi(heading), 360), roundi(pitch), height]
+	if SeenWords.tab_row(s) != "":
+		hl += "   " + SeenWords.tab_row(s)
 	var hp := Vector2(Clarity.under_globe_x, Clarity.under_globe + 20.0)
 	if _on_incoming(Rect2(hp + Vector2(-4, -15), Vector2(_font.get_string_size(hl, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 8.0, 20))):
 		return
@@ -1639,6 +1641,8 @@ func _draw_finds(sys_id: int, to_map: Callable) -> void:
 ## ground, on every map from the start, like the worlds themselves.
 func _draw_sites(sys: Dictionary, to_map: Callable) -> void:
 	for si in LandingSites.all(sys):
+		if not galaxy.site_known(_my_team(), sys.id, si):
+			continue
 		var p: Vector2 = to_map.call(si.pos)
 		LandingSites.draw_sign(self, p)
 		_ml_used.append(Rect2(p - Vector2(10, 14), Vector2(20, 18)))
@@ -2136,7 +2140,8 @@ func place_lines(sys_id: int, team: int) -> Array:
 		for f in finds_for(galaxy.known.get(team, []), sys_id, galaxy.finds_known(team, sys_id)):
 			rows.append([SystemTypes.PLACES[f[0]].name, SystemTypes.PLACES[f[0]].line, old])
 	for si in LandingSites.all(sys):
-		rows.append([SystemTypes.PLACES.landing.name, SystemTypes.PLACES.landing.line, ""])
+		if galaxy.site_known(team, sys_id, si):
+			rows.append([SystemTypes.PLACES.landing.name, SystemTypes.PLACES.landing.line, ""])
 	var out: Array = []
 	for r: Array in rows:
 		if not out.any(func(o): return o == r):

@@ -208,7 +208,7 @@ static func words(arena: Node, s: Node) -> Array:
 			var what: String = GOALS.get(l[1], "")
 			return ["TO %s · %s" % [_system(arena, l[2]), what] if int(l[2]) >= 0 else what.to_upper(), false]
 		"here":
-			return ["IN " + _system(arena, l[1]) if int(l[1]) >= 0 else "", false]
+			return ["IN " + _system(arena, l[1]) + SeenWords.rests(s) if int(l[1]) >= 0 else "", false]
 	return ["", false]
 
 

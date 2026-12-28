@@ -64,7 +64,7 @@ var stats: Dictionary = {}        # team -> {...}
 var _next_reveal: Dictionary = {}
 var _bot_state: Dictionary = {}   # ship_id -> {"goal", "at"}
 var _shop_looks := {}    # team -> {"turn", "since"}: this turn's flight round the Exchange
-var bot_posts: BotPosts = null    # what bot teams do about field posts, with --field-posts
+var bot_posts: BotPosts = null    # what bot teams do about field posts
 var _repair_clock := 0.0
 var _grab: Dictionary = {}        # peer -> seconds spent taking a Core
 var _grab_at: Dictionary = {}     # peer -> clock of the last held tick
@@ -508,7 +508,7 @@ static func spare_count(players: int) -> int:
 ## One starter per player of the biggest team, at least 2 (bots fly the rest).
 func _ships_per_team() -> int:
 	var humans: int = maxi(1, Net.players.size())
-	return clampi(ceili(float(humans) / teams), 2, 5)
+	return clampi(ceili(float(humans) / (1 if Net.settings.get("together", false) else teams)), 2, 5)
 
 
 ## A team's home: the base that holds its Core, else its oldest base with a
@@ -4916,7 +4916,7 @@ func run_bots_finish_test() -> void:
 	if not _beaten(0).is_empty():
 		fail.call("an armed enemy in sight and it still counts as beaten")
 		return
-	if arena.economy and arena.economy.posts:   # with --field-posts: a post with nobody near it is not their home
+	if arena.economy and arena.economy.posts:   # a post with nobody near it is not their home
 		var home := home_base(0)
 		for id in arena.ships.keys():
 			var o = arena.ships[id]
