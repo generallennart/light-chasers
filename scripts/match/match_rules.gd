@@ -218,6 +218,8 @@ func _core_sound(t: int, near: String, news := "", good := -1, bad := -1, only :
 
 
 func _tell_own(t: int, title: String, text: String) -> void:
+	if out.has(t):
+		return   # its people watch: nothing is theirs to do
 	_told_at[t] = clock
 	for peer in arena.crew:
 		if arena.crew[peer].team == t:
@@ -1692,6 +1694,10 @@ func _eliminate(t: int, why: String) -> void:
 	for peer in arena.crew:
 		var team := _peer_team(peer)
 		arena._tile_notice_to(peer, "YOUR TEAM IS OUT" if team == t else "%s IS OUT" % Clarity.TEAM_NAMES[t % 4], CoreWords.cause(t, why, team))
+	if arena.ships.values().any(func(s): return s.alive and s.team == t and not is_base(s) and s.get("stowed") != true):
+		get_tree().create_timer(5.0).timeout.connect(func():
+			if winner == -2:
+				_announce_all("FREE TO TAKE", "%s's ships stand without crew" % Clarity.TEAM_NAMES[t % 4], arena.crew.keys().filter(func(p): return out.has(_peer_team(p)))))
 	if arena.crew.is_empty():
 		print("[match] %s IS OUT: %s" % [Clarity.TEAM_NAMES[t % 4], why])
 

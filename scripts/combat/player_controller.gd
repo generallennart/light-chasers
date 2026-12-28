@@ -314,6 +314,10 @@ func _ready() -> void:
 	_wake_fade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	layer.add_child(_wake_fade)
 	layer.move_child(_wake_fade, 0)   # over the world, under every word
+	watching = Watching.new()
+	watching.arena = arena
+	watching.controller = self
+	layer.add_child(watching)
 	respawn_picker = preload("res://scripts/combat/respawn_picker.gd").new()
 	respawn_picker.arena = arena
 	respawn_picker.controller = self
@@ -1042,8 +1046,8 @@ func _core_clock() -> void:
 	if rules == null or rules.winner != -2 or in_lesson() or _my().is_empty() or Clarity.map_open:
 		plates.clock = {}
 		return
-	var team := int(_my().get("team", -1))
-	plates.clock = {} if rules.out.has(team) else CoreWords.last_seconds(rules.cores_for(team), rules.out, team)
+	var team := eyes()
+	plates.clock = {} if watching != null and watching.reading() else CoreWords.last_seconds(rules.cores_for(team), rules.out, team, watching != null and watching.on())
 
 
 ## One place for it, seated or on foot, in a fight or at your base: top centre
@@ -1054,7 +1058,7 @@ func _lay_core_clock() -> bool:
 	var fs := 28 if vs.y >= 800.0 else 22   # on foot it ends before the lines at the right
 	var words := str(plates.clock.text)
 	var w: float = ceilf(font.get_string_size(words.left(words.rfind(" ")) + " 60", HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x) + 24.0   # one width: it does not twitch
-	var top := 40.0   # beside the store bar, not under it
+	var top := 40.0 if not watching.on() else watching.plate.end.y + 8.0   # beside the store bar, not under it
 	var box := Rect2((vs.x - w) * 0.5, top, w, font.get_height(fs) + 21.0)
 	var blocks: Array = _stands_blocks() + ([Clarity.top_plate] if Engine.get_process_frames() - Clarity.top_plate_frame <= 2 else [])
 	for b: Rect2 in blocks:   # a store bar a little too long pushes it a hand's breadth
@@ -1748,6 +1752,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		_show_notice("GUN VIEW: move the mouse to aim, click to fire   (Z: target window)" if Clarity.gun_pov else "TARGET WINDOW: point at the enemy, click to fire   (Z: gun view)")
 	elif event is InputEventKey and event.pressed and event.keycode == KEY_B and multiplayer.is_server():
 		Net.set_setting("bots", (int(Net.settings.bots) + 1) % Net.BOT_MODES.size())
+	elif event is InputEventKey and event.pressed and not event.echo and (event.keycode == KEY_Q or event.keycode == KEY_E) and watching != null and watching.on():
+		watching.turn(1 if event.keycode == KEY_E else -1)
 	elif event is InputEventKey and event.pressed and not event.echo and (event.keycode == KEY_Q or event.keycode == KEY_E) and _dead_since >= 0.0:
 		# Dead: switch which team ship the camera watches.
 		_watch_i += 1 if event.keycode == KEY_E else -1
@@ -2143,7 +2149,7 @@ func _process(delta: float) -> void:
 	Clarity.walking = _my().get("walk", 0) != 0 and _my().get("seat", "") == ""
 	var me_id: int = _my().get("ship", 0) if _my().get("ship", 0) != 0 else _my().get("walk", 0)
 	Clarity.me_ship = arena.ships.get(me_id) if me_id != 0 and float(_my().get("dead", 0.0)) <= 0.0 else null
-	var team: int = _my().get("team", -1)
+	var team: int = eyes() if watching.on() else _my().get("team", -1)
 	if team >= 0:
 		# Out on a spacewalk the hull you left is still yours to mend.
 		var home_id := me_id
@@ -2180,7 +2186,7 @@ func _process(delta: float) -> void:
 	var tp_off: bool = _split_on() or (Clarity.gun_pov and Clarity.at_gun)   # gun view: the window is enough
 	_tgt_panel.modulate.a = 0.0 if tp_off else 1.0
 	_tgt_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE if tp_off else Control.MOUSE_FILTER_STOP
-	_cross.visible = _dead_since < 0.0 and not _split_on() and not (Clarity.gun_pov and Clarity.at_gun)   # gun_sight draws its own
+	_cross.visible = _dead_since < 0.0 and not watching.on() and not _split_on() and not (Clarity.gun_pov and Clarity.at_gun)   # gun_sight draws its own
 	var seat_now: String = _my().get("seat", "")
 	if Clarity.split() and seat_now != "" and seat_now != "helm" and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not _freed_once:
 		# Gunners aim with the cursor in the split view.
@@ -2448,7 +2454,7 @@ func _physics_process(delta: float) -> void:
 	var ship = arena.ships.get(me.get("ship", 0))
 	if ship == null or me.get("seat", "") == "":
 		_dead_clock += delta   # game time, never the wall clock (vision r12)
-		_update_dead_view(me)
+		_update_dead_view(me, delta)
 		return
 	var seat: String = me.seat
 	var input := {}
@@ -3920,6 +3926,7 @@ var _kc_cam: Camera3D
 var _kc_armed := false   # a frame was asked for and can be read back
 ## The ship the death camera follows (sight radius is measured from it).
 var dead_watch: Node = null
+var _watch_xf := Transform3D()   # where a watcher's view stood last
 var _watch_i := 0
 ## From dark space into a lit room in one frame is a flash (tools/flash_check.py):
 ## waking opens your eyes over this long.
@@ -3982,11 +3989,47 @@ func _fade_from_life() -> void:
 		_death_fade.modulate.a = 0.5 + 0.5 * cos(PI * minf(gone / DEATH_FADE, 1.0))
 	_death_fade.hide()
 var watch_count := 0          # allies Q / E can jump between while dead
+var watching: Watching        # the view of a team that is out
+
+
+## The ship you look from without being aboard: a watcher's, else null.
+func watched() -> Node:
+	return watching.ship if watching != null and is_instance_valid(watching.ship) else null
+
+
+## A line that has been read goes, before its time is up.
+func news_read(starts: String) -> void:
+	if _notice != null and _notice.text.begins_with(starts):
+		plates.drop(_notice.text)
+		_notice.modulate.a = 0.0
+
+
+## The team you see with: your own, or the one a watcher looks at.
+func eyes() -> int:
+	return arena.eyes(multiplayer.get_unique_id())
 var respawn_picker: Control   # the death view's list of places to wake (R)
 
 
-func _update_dead_view(me: Dictionary) -> void:
+func _update_dead_view(me: Dictionary, delta: float) -> void:
 	if _headless:
+		return
+	if watching.step(me, delta):
+		_dead_since = -1.0
+		_kc_hide()
+		_hud.text = ""
+		if _incoming:
+			_incoming.text = ""
+		dead_watch = watched()
+		if _split_on():   # the last place, should this ship go
+			_watch_xf = _split._cams[0].global_transform
+		if dead_watch != null:
+			_dead_cam_at = ["watch", weakref(dead_watch), Vector3.ZERO, Engine.get_physics_frames()]
+		elif watching.reading():
+			_dead_cam_at = ["hold", weakref(null), Vector3.ZERO, Engine.get_physics_frames()]
+		else:
+			_dead_cam_at = ["stay", weakref(null), Vector3.ZERO, Engine.get_physics_frames()]
+		if not Smooth.on:
+			_dead_camera_place()
 		return
 	# Nothing is incoming at a ship that is gone (QA r11: a stale line).
 	if _incoming:
@@ -4601,6 +4644,9 @@ func _dead_camera_place() -> void:
 		_camera.global_position = _last_ship_pos + from.normalized() * (_last_ship_r * 1.5 + 6.0)
 		_camera.look_at(_last_ship_pos, _last_view_xf.basis.y)
 		_camera.fov = _last_view_fov
+	elif kind == "stay":
+		_camera.current = true
+		_camera.global_transform = _watch_xf
 	elif kind == "orbit":
 		var t := Time.get_ticks_msec() / 6000.0
 		_camera.global_position = Vector3(cos(t) * 260, 90, sin(t) * 260)

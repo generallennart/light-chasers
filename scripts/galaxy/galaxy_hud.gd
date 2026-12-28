@@ -54,15 +54,22 @@ func _me() -> Dictionary:
 	return arena.crew.get(multiplayer.get_unique_id(), {})
 
 
+## The team these pages see with: a watcher's is the one they look at.
 func _my_team() -> int:
-	return int(_me().get("team", 0))
+	var t: int = arena.eyes(multiplayer.get_unique_id())
+	return t if t >= 0 else int(_me().get("team", 0))
+
+
+## Your team is out: nothing here is addressed to you.
+func _watching() -> bool:
+	return arena.controller != null and arena.controller.get("watching") != null and arena.controller.watching.on()
 
 
 func _my_ship() -> Node:
 	var me := _me()
 	var id: int = me.get("ship", 0) if me.get("ship", 0) != 0 else me.get("walk", 0)
 	var s = arena.ships.get(id)
-	return s if s != null and is_instance_valid(s) else null
+	return s if s != null and is_instance_valid(s) else arena.controller.watched() if _watching() else null
 
 
 func _process(_delta: float) -> void:
@@ -83,7 +90,8 @@ func _draw() -> void:
 		# Behind the open yard or trade panel these lines would show as
 		# half words round its edge; they come back when it closes.
 		if Clarity.modal_rect.size.x <= 0.0:
-			_draw_compass(vs)
+			if not _watching() or arena.controller.watched() != null:
+				_draw_compass(vs)
 			_draw_status(vs)
 			_draw_goals(vs)
 			_draw_home(vs)
@@ -173,7 +181,7 @@ func _draw_goals(vs: Vector2) -> void:
 		for a in OS.get_cmdline_user_args():
 			if a.begins_with("--shot-core="):
 				_shot_core = a.trim_prefix("--shot-core=")
-	if not Net.settings.get("objectives", true):
+	if not Net.settings.get("objectives", true) or _watching():
 		return
 	var now := Time.get_ticks_msec() / 1000.0
 	if now >= _goal_clock:
@@ -632,35 +640,36 @@ func _draw_status(vs: Vector2) -> void:
 	var known_cores: Dictionary = rules.cores_for(_my_team())
 	goal_drawn = []
 	core_drawn = []
-	var goal: bool = Clarity.informed and Objectives.told(rules, team) and not arena.controller.in_lesson()
+	var watch := _watching()
+	var goal: bool = not watch and Clarity.informed and Objectives.told(rules, team) and not arena.controller.in_lesson()
 	if goal:   # the notice with the same words goes meanwhile (_step_goal)
 		y += _core_chip(Vector2(Clarity.under_globe_x, y), Objectives.WIN, Color.WHITE, false)
 		goal_drawn.append(Objectives.WIN)
-	if rules.out.has(team) and rules.winner == -2:
-		var ship := _my_ship()
-		core_drawn.append(CoreWords.out_line(rules.teams, rules.out, ship != null and ship.alive))
-		y += _core_chip(Vector2(Clarity.under_globe_x, y), core_drawn[-1], Clarity.glow(team), true, team)
+	var own := int(_me().get("team", -1))
+	if rules.out.has(own) and rules.winner == -2 and not (watch and arena.controller.watched() == null):
+		core_drawn.append(CoreWords.out_line(rules.teams, rules.out))
+		y += _core_chip(Vector2(Clarity.under_globe_x, y), core_drawn[-1], Clarity.glow(own), true, own)
 	for t in known_cores:
 		var c: Dictionary = known_cores[t]
-		var tn: String = Clarity.TEAM_NAMES[int(t) % 4] if int(t) != team else "YOUR"
+		var tn: String = Clarity.TEAM_NAMES[int(t) % 4] if int(t) != team or watch else "YOUR"
 		var txt := ""
 		match str(c.state):
 			"home":
-				if int(t) == team and Clarity.informed:
+				if int(t) == team and Clarity.informed and not watch:
 					txt = "Your Core is safe in its vault"
 			"dropped":
 				txt = "%s CORE is loose in %s" % [tn, galaxy.system(Galaxy.core_system(galaxy, c)).name]
 			"carried":
 				var cs = arena.ships.get(c.carrier)
-				var aboard: String = "" if cs == null else "your ship" if cs == _my_ship() or cs.ship_id == _me().get("own", 0) else "the " + cs.mark_name()
+				var aboard: String = "" if cs == null else "your ship" if not watch and (cs == _my_ship() or cs.ship_id == _me().get("own", 0)) else "the " + cs.mark_name()
 				if cs and int(t) == team and cs.team == team:
-					txt = "YOUR CORE is aboard %s: hidden from enemies, ship flies slower" % aboard
+					txt = "%s CORE is aboard %s: hidden from enemies, ship flies slower" % [tn, aboard]
 				else:   # a ship's name helps your team to escort it (vision, 24 Dec)
 					txt = "%s CORE aboard %s" % [tn, aboard] if cs and cs.team == team else "%s CORE carried by %s" % [tn, Clarity.TEAM_NAMES[cs.team % 4] if cs else "?"]
 			"captured":
-				txt = "%s CORE held by %s" % [tn, "your team" if int(c.holder) == team else Clarity.TEAM_NAMES[int(c.holder) % 4]]
+				txt = "%s CORE held by %s" % [tn, "your team" if int(c.holder) == team and not watch else Clarity.TEAM_NAMES[int(c.holder) % 4]]
 			"on_foot":
-				txt = _on_foot_line(int(t), team, c)
+				txt = _on_foot_line(int(t), team if not watch else -1, c)
 			"vault", "hidden":
 				# Told only once it is stolen or a deep survey sees it (G, 23 Dec).
 				if goal and not rules.out.has(int(t)):
@@ -668,7 +677,7 @@ func _draw_status(vs: Vector2) -> void:
 					if c.state == "vault" and rules.get("survey") and rules.survey.sees_core(team, int(t)):
 						txt = "%s CORE: in its vault in %s" % [tn, galaxy.system(Galaxy.core_system(galaxy, c)).name]
 			"broken":
-				txt = "" if int(t) == team else "%s CORE broke" % tn   # your own: the line above says what it means
+				txt = "" if int(t) == own else "%s CORE broke" % tn   # your own: the line above says what it means
 		if map_mode != 0 and c.state == "carried" and arena.ships.has(c.carrier) and arena.ships[c.carrier].team != int(t):
 			txt += " · on every map"
 		if c.state in ["dropped", "carried", "captured", "on_foot"] and c.holder >= 0 and not CoreWords.on_plate(int(t)):
@@ -687,7 +696,7 @@ func _draw_status(vs: Vector2) -> void:
 				and arena.ships.has(c.from) and rules.can_walk_in(arena.ships.get(c.carrier), arena.ships[c.from]):
 			y += _core_chip(Vector2(Clarity.under_globe_x, y), Keybinds.fmt("To put it back: hold {use} at the vault"), Clarity.glow(int(t)), false)
 	# Deep survey: charge and result, on the same plates as the Core news.
-	if rules.get("survey"):
+	if rules.get("survey") and not watch:
 		var said: String = arena.controller.notice_now() if arena.controller and arena.controller.has_method("notice_now") else ""
 		for l in rules.survey.lines_for(team, map_mode != 0):
 			if l[2] != "" and said.begins_with(l[2]):
@@ -695,7 +704,7 @@ func _draw_status(vs: Vector2) -> void:
 			y += _core_chip(Vector2(Clarity.under_globe_x, y), l[0], Clarity.glow(int(l[1])), true, int(l[1]))
 	# Inside a meteor field: body_warn's "where you are" plate says so (clarity).
 	# NEXT: only while a Core is out of its vault (G: no goal panel otherwise).
-	var nxt := _next_step(team)
+	var nxt := _next_step(team) if not watch else ""
 	next_drawn = nxt
 	if arena.get("tutorial") and not arena.tutorial.free_play:
 		nxt = ""   # Flight School says what to do; the match's NEXT line waits
@@ -716,7 +725,8 @@ func _draw_status(vs: Vector2) -> void:
 		Clarity.add_block(Rect2(global_position + Vector2(Clarity.under_globe_x - 2.0, y - 15.0), Vector2(_font.get_string_size(line_t, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + 4.0, 19.0)))
 		y += 18
 	Clarity.under_globe_next = y + 4.0
-	_draw_dark(vs, y + 10.0)
+	if not watch:
+		_draw_dark(vs, y + 10.0)
 	# Jump hint for the pilot.
 	var me := _me()
 	var s := _my_ship()
