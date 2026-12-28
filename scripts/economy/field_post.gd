@@ -39,6 +39,7 @@ const STAFF_AIM := ["laser", "cannon", "rocket", "shield"]
 ## With nothing of that left they shoot at plating: at its middle a corvette
 ## broke in two within 25 s.
 const STAFF_AIM_LAST := ["armor"]
+const KIT_GUNS := 2                 # lasers that come with the kit
 const OWN_CP := 40                # it has no command room: the frame runs its own guns and shields
 
 ## What a player can add: name, line, price (0 = the sum of its parts), places it may take.
@@ -171,10 +172,13 @@ static func silent_words(p: Node) -> String:
 static func built_to(b: Node) -> String:
 	if not b.alive or not Outpost.is_base(b):
 		return ""
+	var guns := 0
 	for i in b.types.size():
 		if Defs.family(b.types[i]) in ["laser", "cannon", "rocket"] and b.hp[i] > 0.0 and not b.ghost[i]:
-			return "takes a frigate or three corvettes"
-	return "no guns left"
+			guns += 1
+	# The two small lasers of a bare kit are no such thing: measured was a post
+	# that bought guns (QA raided it by hand, 28 Dec).
+	return "no guns left" if guns == 0 else "" if guns <= KIT_GUNS else "takes a frigate or three corvettes"
 
 
 static var _shot := false   # a shot is on its way through a silent post: counted already

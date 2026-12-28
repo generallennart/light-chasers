@@ -6,7 +6,7 @@ extends Node
 ## A person instead of bots (no --spectate): --post-person seats you in the
 ## raider at its helm, 600 m out, and leaves the rest to you. --post-apart: once the post
 ## is silent the raiders shoot on, counted until it breaks up.
-##   --post-raid=Lancer:2 [--post-ground] [--post-adds=guns,shield] [--post-from=side|above|below]
+##   --post-raid=Lancer:2 [--post-ground] [--post-adds=guns,shield] [--post-from=side|above|below|left|right|front|back|over|under]
 ## Raiders start 600 m out. Counted is the time until the post is silent (its
 ## reactor dead): a base does not die of that, and bots leave the shell alone.
 
@@ -110,6 +110,9 @@ func _ready() -> void:
 			posts.finish(p)
 	await get_tree().create_timer(5.0 if shot == "" else 0.5).timeout
 	var place: Vector3 = p.global_position
+	for a in OS.get_cmdline_user_args():   # by the post's own sides: its reactor sits on the right
+		if a.begins_with("--post-from=") and a.get_slice("=", 1) in ["left", "right", "front", "back", "over", "under"]:
+			side = p.global_basis * {"left": Vector3.LEFT, "right": Vector3.RIGHT, "front": Vector3.FORWARD, "back": Vector3.BACK, "over": Vector3.UP, "under": Vector3.DOWN}[a.get_slice("=", 1)] + p.global_basis.y * 0.1
 	print("POST on %s %.0f m" % [body[3], float(body[1])])
 	print("POST stands at %d s" % (Time.get_ticks_msec() / 1000))
 	PostGround.step(arena)
