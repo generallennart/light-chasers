@@ -212,8 +212,30 @@ func _door_first(hole: Vector3i, fire: Vector3i) -> String:
 		if into >= 0:
 			tried += 1
 			await _snap("arrow_door_%d" % tried)
+			# Fire or bad air all round it: nobody is sent there.
+			var way: Dictionary = over._clear
+			over._clear = {Vector3i(99, 0, 99): true}
+			var sent: Array = over._vital_door(_me)
+			over._clear = way
+			if not sent.is_empty():
+				return "the arrow leads through fire to the door %s" % k
 		if said.begins_with(want) != (into >= 0) or into < 0 and over.door_job != 0:
 			return "a boarder at the door %s (behind it %d): the arrow says '%s'" % [k, into, said]
+		if tried == 1 and into >= 0:   # he pauses: the arrow waits a second for him, no longer
+			var was_shut: Dictionary = _me.doors.duplicate()
+			var shut := was_shut.duplicate()
+			shut[k] = ShipInterior.DOOR_CLOSED
+			_me.doors = shut
+			arena.crew[RAIDER] = {"team": 1 - int(_me.team), "ship": 0, "seat": "", "walk": _me.ship_id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+			_me.door_work = {}
+			await _wait(0.4)
+			var pause: String = over.job_said
+			await _wait(1.2)
+			var over_now: String = over.job_said
+			arena.crew.erase(RAIDER)
+			_me.doors = was_shut
+			if not pause.begins_with(want) or over_now.begins_with(want):
+				return "he pauses at the door: the arrow says '%s', later '%s'" % [pause, over_now]
 		_me.door_work = {}
 		await _wait(0.3)
 		if over.job_said.begins_with("BOARDER") or over.door_job != 0:
@@ -225,14 +247,30 @@ func _door_first(hole: Vector3i, fire: Vector3i) -> String:
 ## stand over the arrow, never beside it in another room, never on your figure
 ## (vision, 28 Dec: they lay over the pilot's head in the cockpit).
 func _over_tip() -> String:
-	var hole: Vector3i = ShipInterior.nearest_walkable(_me, _me.cells[_me.types.find("reactor")])
+	var mate := 90
+	for seat: String in _me.seats():   # somebody sits everywhere, so that their signs are in the way
+		arena.crew[mate] = {"team": _me.team, "ship": _me.ship_id, "seat": seat, "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+		Net.players[mate] = "Mate%d" % mate
+		mate += 1
+	var walk: Array = ShipInterior.tiles(_me).keys().filter(func(t): return ShipInterior.walkable(_me, t))
+	var bad := await _round(ShipInterior.nearest_walkable(_me, _me.cells[_me.types.find("reactor")]), walk)
+	if bad == "":
+		bad = await _sign_goes()
+	for q in range(90, mate):
+		arena.crew.erase(q)
+		Net.players.erase(q)
+	return bad
+
+
+## A hole there, looked at from the tiles around it to all four sides.
+func _round(hole: Vector3i, walk: Array) -> String:
 	var there := ShipInterior.tile_center(hole)
 	var bad := ""
 	var seen := 0
 	var gone := 0
-	for t: Vector3i in ShipInterior.tiles(_me):
+	for t: Vector3i in walk:
 		var d := ShipInterior.tile_center(t).distance_to(there)
-		if t.y != hole.y or d < 1.5 or d > 8.0 or not ShipInterior.walkable(_me, t):
+		if t.y != hole.y or d < 1.5 or d > 8.0:
 			continue
 		for yaw: float in [0.0, PI * 0.5, PI, PI * 1.5]:
 			ctl._walk_yaw = yaw
@@ -245,21 +283,60 @@ func _over_tip() -> String:
 			var r: Rect2 = over.arrow_words[1]
 			var tip: Vector2 = over.arrow_words[2]
 			var you: Rect2 = over.arrow_words[3]
+			var from := "a hole at %s from %s, %d: " % [hole, t, roundi(rad_to_deg(yaw))]
 			if not r.has_area():
 				gone += 1
 			elif tip.x < r.position.x or tip.x > r.end.x or absf(r.get_center().y - tip.y) > 190.0:
-				bad = "from %s, %d: the words stand at %s, their arrow at %s" % [t, roundi(rad_to_deg(yaw)), r, tip]
+				bad = from + "the words stand at %s, their arrow at %s" % [r, tip]
 			elif you.intersects(r):
-				bad = "from %s, %d: the words lie on your own figure" % [t, roundi(rad_to_deg(yaw))]
+				bad = from + "the words lie on your own figure"
 			if bad != "" or seen in [1, 5, 9]:
 				await _snap("over_tip_%d" % seen)
 			if bad != "":
-				break
-		if bad != "":
-			break
+				_me.breaches = {}
+				return bad
 	_me.breaches = {}
-	print("[foot] a hole at the reactor: %d views with the arrow, %d without room for its words" % [seen, gone])
-	return bad if bad != "" else "" if seen >= 4 and gone == 0 else "the arrow showed in %d views, in %d without room" % [seen, gone]
+	print("[foot] a hole at %s: %d views with the arrow, %d without room for its words" % [hole, seen, gone])
+	return "" if gone == 0 and seen >= 4 else "a hole at %s: the arrow showed in %d views, in %d without room" % [hole, seen, gone]
+
+
+## A crew sign put right where the words will stand is gone from their third picture on,
+## through their whole first second (vision, 28 Dec).
+func _sign_goes() -> String:
+	var hole: Vector3i = ShipInterior.nearest_walkable(_me, _me.cells[_me.types.find("reactor")])
+	var cam := get_viewport().get_camera_3d()
+	for t: Vector3i in ShipInterior.tiles(_me):
+		var d := ShipInterior.tile_center(t).distance_to(ShipInterior.tile_center(hole))
+		if t.y != hole.y or d < 2.5 or d > 8.0 or not ShipInterior.walkable(_me, t):
+			continue
+		arena._put_on_foot(1, _me.ship_id, ShipInterior.tile_center(t))
+		_me.breaches = {hole: 0.0}
+		await _wait(0.8)
+		var tags: Array = _me.interior.find_children("Tag", "Label3D", true, false).filter(func(l): return l.text != "" and l.is_visible_in_tree())
+		if tags.is_empty() or over.arrow_words.is_empty() or not (over.arrow_words[1] as Rect2).has_area():
+			continue
+		var l: Label3D = tags[0]
+		var was: Vector3 = l.position
+		l.global_position = cam.project_position((over.arrow_words[1] as Rect2).get_center(), 6.0)
+		_me.breaches = {}
+		await _wait(0.4)
+		var shown := l.is_visible_in_tree()   # nothing in its way: it stands there
+		_me.breaches = {hole: 0.0}
+		var frames := 0
+		var lay := 0
+		var from := Time.get_ticks_msec()
+		while frames < 10 and Time.get_ticks_msec() - from < 6000:
+			await get_tree().process_frame
+			if not over.arrow_words.is_empty() and (over.arrow_words[1] as Rect2).has_area():
+				frames += 1
+				lay += int(l.is_visible_in_tree())
+		await _snap("sign_goes")
+		var text := l.text
+		l.position = was
+		_me.breaches = {}
+		print("[foot] the sign %s where the words come: stood %s, then under them in %d of %d pictures" % [text, shown, lay, frames])
+		return "" if shown and frames >= 5 and lay <= 2 else "the sign %s lay under the words of an arrow in %d of %d pictures (stood before: %s)" % [text, lay, frames, shown]
+	return "no place where a crew sign and an arrow are in one picture"
 
 
 ## No air in the room: the plate names no key, the one arrow leads to a room

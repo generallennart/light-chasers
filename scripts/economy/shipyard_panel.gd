@@ -821,6 +821,16 @@ func _draw_crewmates(b: Rect2, s: Node) -> void:
 		_button(Rect2(b.end.x - 74, b.position.y + 2, 70, 22), "HIRE ONE", func(): econ().request_crew_drone.rpc_id(1))
 
 
+## " for Anna", " for you": two friends who lost their ship stand in the yard
+## together and could order the same one twice (crew, 28 Dec). Nothing while you
+## are the only person of your team.
+static func ordered_by(crew: Dictionary, peer: int, team: int, me: int) -> String:
+	var people: Array = Net.players.keys().filter(func(p): return crew.get(p, {}).get("team", -1) == team)
+	if people.size() < 2 or not peer in people:
+		return ""
+	return " for you" if peer == me else " for %s" % Net.players[peer]
+
+
 func _draw_queue(r: Rect2, team: int) -> void:
 	_t(r.position + Vector2(0, 14), "PRINT QUEUE", DIM, 13)
 	var jobs: Array = hud.view.snap.get("jobs", [])
@@ -846,16 +856,17 @@ func _draw_queue(r: Rect2, team: int) -> void:
 		draw_rect(row, Color(1, 1, 1, 0.04))
 		draw_rect(Rect2(row.position, Vector2(row.size.x * clampf(done, 0, 1), row.size.y)), Color(ACCENT, 0.18))
 		var txt: String
+		var ship := str(j[1]) + ordered_by(econ().arena.crew, int(j[2]), team, multiplayer.get_unique_id())
 		if econ().yard_of(team) == null:
-			txt = "%s  ·  waits for a working yard" % j[1]
+			txt = "%s  ·  waits for a working yard" % ship
 		elif not j[6]:
-			txt = "%s  ·  waiting for materials" % j[1] if lack.is_empty() else "%s  ·  not begun" % j[1]
+			txt = "%s  ·  waiting for materials" % ship if lack.is_empty() else "%s  ·  not begun" % ship
 		else:
-			txt = "%s  ·  %d %%  ·  %d parts to go%s" % [j[1], int(done * 100.0), int(j[7]), "  ·  launching" if j[8] else ""]
+			txt = "%s  ·  %d %%  ·  %d parts to go%s" % [ship, int(done * 100.0), int(j[7]), "  ·  launching" if j[8] else ""]
 		if not j[6] or (j[9] and not j[8]):   # a button stands at the end of the row
 			var room := row.size.x - QUEUE_BUTTON - 24.0
 			if econ().yard_of(team) != null and j[6]:
-				txt = "%s  ·  %d %%" % [j[1], int(done * 100.0)]
+				txt = "%s  ·  %d %%" % [ship, int(done * 100.0)]
 			while txt.length() > 4 and _font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x > room:
 				txt = txt.trim_suffix("…").left(-1) + "…"
 		_t(row.position + Vector2(10, 20), txt, TEXT, 13)

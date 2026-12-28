@@ -64,6 +64,55 @@ static func takes(s: Node, i: int, kind: String) -> bool:
 	return false
 
 
+# --- At the dock ------------------------------------------------------------------
+
+## What a fabricator makes and somebody bolts on or loads by hand.
+const MADE := [PLATE, DENSE, WARHEAD, SEED]
+
+
+## How many of these the parts of this ship could still take, what lies in its hold counted.
+static func wants(s: Node, kind: String) -> int:
+	var n := 0
+	for i in s.types.size():
+		if takes(s, i, kind):
+			n += int(Supply.capacity(s.types[i])) - dense(s, i) if kind == DENSE else 1
+	if kind == PLATE:
+		n = mini(n, MAX_PLATES - plates(s))
+	return maxi(n - int(Storage.current.count(s, kind)), 0)
+
+
+## Host, a ship at its base's dock: one with a machine leaves what it made in the
+## base's store, any other takes from there what its own parts can use, but for
+## miners, whose hold is for ore (the rule of the spare rounds). Before,
+## a plate never left the ship it was pressed in (QA, 28 Dec). Bolting on and
+## loading stay done by hand, so a ship nobody is aboard takes nothing.
+## Returns {kind: how many came aboard}.
+static func at_dock(s: Node, b: Node, somebody: bool) -> Dictionary:
+	var st := Storage.current
+	var came := {}
+	var makes: bool = s.count_alive(Fabricator.PART) > 0
+	for kind in MADE:
+		if makes:
+			var left: float = st.put(b, kind, st.count(s, kind))
+			if left > 0.0:
+				st.take(s, kind, left)
+		elif somebody and not "mining" in s.types and st.count(b, kind) >= 1.0:
+			var n: float = st.put(s, kind, minf(floorf(st.count(b, kind)), wants(s, kind)))
+			if n > 0.0:
+				st.take(b, kind, n)
+				came[kind] = int(n)
+	return came
+
+
+## The dock's line about it, "" = nothing came aboard.
+static func dock_words(came: Dictionary) -> String:
+	var bits := []
+	for kind in came:
+		var what: String = Items.label(kind) + ("s" if came[kind] > 1 and not Items.label(kind).ends_with("s") else "")
+		bits.append("%d %s" % [came[kind], what])
+	return "" if bits.is_empty() else (" and ".join(bits) if bits.size() < 3 else ", ".join(bits)) + " loaded from the base's store"
+
+
 # --- The strange loads --------------------------------------------------------------
 
 static func _arm_launcher(s: Node, i: int) -> int:
