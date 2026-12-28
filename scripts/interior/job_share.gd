@@ -82,3 +82,52 @@ func has_job(p: int) -> bool:
 
 func job_of(p: int) -> int:
 	return int(_had.get(p, 0))
+
+
+static var _helms := {}   # ship id -> the share that says who flies next
+
+
+## Who goes to the empty cockpit of ship s: the one on foot whom the arrow leads
+## there, with nobody on foot the one whose seat lies nearest. 0 = nobody can, or
+## somebody flies. The same on every screen; `over`: the crew overlay, for prices.
+static func who_flies(arena: Node, s: Node, over: Control) -> int:
+	var i := ShipInterior.seat_part(s, "helm")
+	if i < 0 or s.hp[i] <= 0.0 or arena.seat_taken(s.ship_id, "helm"):
+		_helms.erase(s.ship_id)
+		return 0
+	var goal := ShipInterior.seat_tile(s, "helm")
+	var reach := ShipInterior.reachable(s, goal)
+	var way := func(t: Vector3i) -> float:
+		return ShipInterior.tile_center(t).distance_to(ShipInterior.tile_center(goal)) + absf(t.y - goal.y) * over.DECK_WAY
+	var walkers := hands(arena, s, 0).filter(func(p): return not BotBoard.is_bot(arena, p) and reach.has(ShipInterior.tile_of(arena.avatar_pos[p][1])))
+	if walkers.size() == 1:
+		return walkers[0]
+	if not walkers.is_empty():
+		var here: Vector3 = arena.avatar_pos[walkers[0]][1]
+		var found := IdleGun.jobs(s, ShipInterior.tile_of(here), over)
+		for q in found:
+			if found[q][1] == "BROKEN":
+				found[q][0] += 1000.0   # everybody flies first, as the arrow has it
+		found[i] = [way.call(ShipInterior.tile_of(here)) + over.WORTH["COCKPIT"], "COCKPIT", goal.y, goal]
+		if not _helms.has(s.ship_id):
+			_helms[s.ship_id] = JobShare.new()
+		var share: JobShare = _helms[s.ship_id]
+		share.look(arena, s, walkers[0], here, found, Defs.game_time(), over.DECK_WAY, over.STICK)
+		for p in walkers:
+			if share.has_job(p) and share.job_of(p) == i:
+				return p
+		walkers.sort_custom(func(a, b): return way.call(ShipInterior.tile_of(arena.avatar_pos[a][1])) < way.call(ShipInterior.tile_of(arena.avatar_pos[b][1])))
+		return walkers[0]
+	var best := 0
+	var best_d := INF
+	for p in arena.crew:
+		var c: Dictionary = arena.crew[p]
+		if c.team != s.team or int(c.get("ship", 0)) != s.ship_id or str(c.get("seat", "")) in ["", "helm"] or c.get("dead", 0.0) > 0.0 \
+				or c.get("away", false) or c.get("designing", false) or arena.person_stun(p) > 0.0 or BotBoard.is_bot(arena, p):
+			continue
+		var at := ShipInterior.seat_tile(s, c.seat)
+		var d: float = way.call(at)
+		if reach.has(at) and (d < best_d - 0.01 or d < best_d + 0.01 and p < best):
+			best_d = d
+			best = p
+	return best

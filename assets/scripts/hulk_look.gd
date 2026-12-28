@@ -53,6 +53,8 @@ static func wear(s: Node, way_list: Array) -> HulkLook:
 		char_all(n)
 	if s._win:
 		s._win.visible = false
+	if s._sign:
+		s._sign.redraw()
 	if s._tank:
 		char_all(s._tank)
 	var whole := PackedInt32Array()

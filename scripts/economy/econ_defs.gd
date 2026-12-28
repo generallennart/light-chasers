@@ -273,6 +273,16 @@ static func part_cost(type: String) -> Dictionary:
 	return out
 
 
+## What part `i` of a ship leaves as scrap: what it cost to build, or the share
+## of it that the ship carries (a pirate nest's dear guns, Pirates.NEST_SCRAP).
+static func scrap_of(s: Node, i: int) -> Dictionary:
+	var out := part_cost(s.types[i])
+	var share: Dictionary = s.get_meta("scrap_share", {})
+	for m in out:
+		out[m] = out[m] * float(share.get(m, 1.0))
+	return out
+
+
 static func value_of(cost: Dictionary) -> float:
 	var v := 0.0
 	for m in cost:

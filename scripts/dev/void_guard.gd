@@ -26,10 +26,23 @@ func _ready() -> void:
 	var id: int = b.ship_id
 	await _hold([a, b], 1.5)
 	_check(not id in g.contacts[0], "a slow ship 1 km off is unseen")
-	_check(VoidSight.line(g, rules, b) == "UNSEEN · slow and dark", "and its pilot is told: '%s'" % VoidSight.line(g, rules, b))
+	_check(VoidSight.line(g, rules, b) == "SLOW AND DARK · seen only within 300 m", "and its pilot is told: '%s'" % VoidSight.line(g, rules, b))
 	g.place(b, s.id, s.offset + at + Vector3(250, 0, 0))
 	await _hold([a, b], 1.5)
 	_check(id in g.contacts[0], "250 m off it is seen")
+	_check(VoidSight.line(g, rules, b) == "SEEN by BLUE %s, 250 m" % a.mark_name(), "and its pilot reads who has it: '%s'" % VoidSight.line(g, rules, b))
+	_check(not SeenWords.stands(VoidSight.line(g, rules, b), true) and SeenWords.stands("SEEN BY ALL · you fired, 4 s", true), "in a fight only what brings others stands")
+	a.cloak = Cloak.HIDDEN
+	a.cloak_seen = 0
+	_check(VoidSight.line(g, rules, b) == "SLOW AND DARK · seen only within 300 m", "a hidden ship beside it is not given away: '%s'" % VoidSight.line(g, rules, b))
+	b.cloak = Cloak.HIDDEN
+	b.cloak_seen = 1
+	b.cloak_by = a.ship_id
+	_check(CloakWords.seen_by(b, arena) == "", "nor by the cloak's line: '%s'" % CloakWords.seen_by(b, arena))
+	a.cloak = Cloak.OFF
+	_check(CloakWords.seen_by(b, arena) == "SEEN by BLUE %s, 250 m" % a.mark_name(), "the cloak says it in the same words: '%s'" % CloakWords.seen_by(b, arena))
+	b.cloak = Cloak.OFF
+	b.cloak_seen = 0
 	g.place(b, s.id, s.offset + at + Vector3(1000, 0, 0))
 	await _hold([a, b], 1.5)
 	b.set_meta("last_fire", Defs.game_time())

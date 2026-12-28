@@ -62,7 +62,7 @@ static func line(g, rules, ship: Node) -> String:
 			return "SEEN BY ALL · too fast"
 		"fired":
 			return "SEEN BY ALL · you fired, %d s" % ceili(shot_left(g, ship))
-	return "UNSEEN · slow and dark"
+	return SeenWords.line(g, ship)
 
 
 func _ready() -> void:

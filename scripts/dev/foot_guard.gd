@@ -213,6 +213,15 @@ func _way_out() -> String:
 		await _wait(0.05)
 	var said: Array = [hud.air_drawn, over.job_said, over.arrows_drawn]
 	await _snap("way_out")
+	# The same while you take a ship: both plates can be read (QA, 28 Dec).
+	arena.crew[1].capture = {"ship": _me.ship_id, "need": Defs.CAPTURE_HOLD}
+	for k in 6:
+		stand.call()
+		await _wait(0.05)
+	var both: Array = [ctl._cap_hud.plates, hud.air_drawn[2] if hud.air_drawn.size() > 2 else Rect2()]
+	await _snap("way_out_taking")
+	arena.crew[1].erase("capture")
+	ctl._cap_hud._seen.clear()
 	arena.crew[1].hp = Defs.CREW_HP
 	var to = Hazards.refuge(_me, ShipInterior.tile_center(t))
 	_me.breaches = {}
@@ -222,6 +231,8 @@ func _way_out() -> String:
 		return "no neighbour room to test with"
 	if fit[0].size() != 4 or fit[0][1] != ["", hud.MEND_HOLE] or not str(fit[1]).begins_with("HULL BREACH"):
 		return "a hole next door and you are fit: %s %s %s %s %s" % [fit, hud._health(), over.cure(_me, t), over._reach.size(), Hazards.breath(_me, t, arena.crew[1])]
+	if not both[0].has_area() or not both[1].has_area() or both[0].intersects(both[1]):
+		return "taking a ship in a room without air: the plates at %s" % [both]
 	if said[0].size() != 4 or not str(said[0][0]).begins_with("THIS ROOM: ") or said[0][1] != ["", hud.LEAVE]:
 		return "a room without air says %s" % [said[0]]
 	if not str(said[1]).begins_with("AIR") or said[2] != 1 or to == null:
@@ -565,9 +576,9 @@ func _shares() -> String:
 	var led := {}
 	for flown: bool in [true, false]:
 		if flown:
-			arena.crew[88] = {"team": _me.team, "ship": _me.ship_id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+			arena.crew[90] = {"team": _me.team, "ship": _me.ship_id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
 		else:
-			arena.crew.erase(88)
+			arena.crew.erase(90)
 		for k in 10:
 			var mine: Vector3 = ShipInterior.tile_center(tiles[(k * 7) % tiles.size()])
 			var his: Vector3 = ShipInterior.tile_center(tiles[(k * 11 + 5) % tiles.size()])
@@ -598,6 +609,10 @@ func _shares() -> String:
 				led[broken.find(i)] = true
 			if ctl.walk_hud.nobody and (ctl.walk_hud.nearer != 0) == (over.troubles_said[0] == "COCKPIT"):
 				bad = "the plate and the arrow disagree on who flies: %s, %s" % [ctl.walk_hud.air_drawn, over.job_said]
+			JobShare._helms.clear()
+			var flies := JobShare.who_flies(arena, _me, over)
+			if bad == "" and flies != (0 if flown else 89 if over.share.whose(ShipInterior.seat_part(_me, "helm")) != 0 else 1):
+				bad = "who_flies says %d, my arrow %s, the jobs %s" % [flies, over.job_said, over.jobs]
 			if k == 3 and not flown:
 				await _snap("shares")
 			if bad != "":
@@ -609,7 +624,21 @@ func _shares() -> String:
 					bad = "one job left and I am led to %d" % over.job_part
 		if bad != "":
 			break
-	for p in [88, 89]:
+	if bad == "":   # nobody on foot: of two gunners the one at the nearer seat, never both
+		var seats: Array = range(_me.types.size()).filter(func(i): return str(_me.seat_of[i]) != "").map(func(i): return str(_me.seat_of[i]))
+		seats = seats.filter(func(q): return q.begins_with("gun") or q == "control")
+		var mine: Dictionary = arena.crew[1]
+		arena.crew.erase(1)
+		arena.crew[89] = {"team": _me.team, "ship": _me.ship_id, "seat": seats[0], "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+		arena.crew[91] = arena.crew[89].duplicate()
+		var one := JobShare.who_flies(arena, _me, over)
+		arena.crew[89]["dead"] = 5.0
+		var other := JobShare.who_flies(arena, _me, over)
+		if one != 89 or other != 91:
+			bad = "two at one seat: %d goes, with that one dead %d" % [one, other]
+		arena.crew.erase(91)
+		arena.crew[1] = mine
+	for p in [90, 89]:
 		arena.crew.erase(p)
 		arena.avatar_pos.erase(p)
 	_me.hp = was
@@ -630,6 +659,9 @@ func _idle_gun() -> String:
 		return false
 	_me.set_meta("foe_hit_t", Defs.game_time() + 300.0)
 	_me.target_id = _foe.ship_id
+	Net.players[90] = "Cleo"
+	# Somebody flies: without a pilot the guns go off after 12 s.
+	arena.crew[90] = {"team": _me.team, "ship": _me.ship_id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
 	_me.fires = {}
 	_me.breaches = {}
 	arena._put_in_seat(1, _me.ship_id, seat)
@@ -647,8 +679,13 @@ func _idle_gun() -> String:
 	await _wait(1.0)
 	await _snap("idle_gun")
 	var said: String = bar.head_now
-	if not said.begins_with("NO SHOT · HULL BREACH in the ") or not said.ends_with("leave seat"):
+	if not said.begins_with("NO SHOT · HULL BREACH in the ") or not said.ends_with("stand up and fix"):
 		return "a hole, no shot for 6 s, and the bar says '%s'" % said
+	var g: int = ControlLinks.guns_at(_me, seat)[0]
+	if float(bar._white[g]) > 0.0 or not str(bar.idle.why(_me, g, _foe)) in ["arc", "blocked"]:
+		return "NO SHOT over a tile that is lit (%s)" % bar._white
+	if bar.controller._volley_bar.no_shot == false or ctl.ship_bar._keys[0][1] != "stand up and fix":
+		return "the key of the ship bar says '%s'" % ctl.ship_bar._keys[0][1]
 	arena.crew[89] = {"team": _me.team, "ship": 0, "seat": "", "walk": _me.ship_id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
 	arena.avatar_pos[89] = [_me.ship_id, ShipInterior.tile_center(at), 0.0]
 	await _wait(0.6)
@@ -674,18 +711,16 @@ func _idle_gun() -> String:
 	there.call(true)
 	await _wait(1.6)
 	if bar.idle.back != seat or not ctl.notice_now().contains("BEARS AGAIN"):
-		return "the gun bears again: back '%s', notice '%s'" % [bar.idle.back, ctl.notice_now()]
+		return "the gun bears again (%d): back '%s', notice '%s', %s" % [IdleGun.bears(arena, _me, seat), bar.idle.back, ctl.notice_now(), [bar.idle._seat, bar.idle._good, bar.idle._passed, arena.seat_taken(_me.ship_id, seat), arena.crew[1]]]
 	if over.troubles_said.is_empty() or over.troubles_said[0] != "HULL BREACH":
 		return "the job in hand is not done and the arrow says %s" % over.job_said
 	_me.breaches = {}
 	await _wait(0.6)
 	await _snap("bears_again")
-	# Ranger alone: the empty helm goes before the gun.
-	arena.crew[88] = {"team": _me.team, "ship": _me.ship_id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
 	await _wait(0.6)
 	var word: String = over.job_said
 	await _snap("to_the_gun")
-	arena.crew.erase(88)
+	arena.crew.erase(90)
 	return "" if word.begins_with("TO GUN 1") else "nothing left to do, and the arrow says '%s'" % word
 
 

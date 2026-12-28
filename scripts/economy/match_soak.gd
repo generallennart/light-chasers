@@ -569,7 +569,17 @@ func _carrier_line(rules: Node, team: int, by: Node, t: float) -> void:
 		var st: Dictionary = rules._bot_state.get(id, {})
 		if o.alive and o.team == by.team and st.get("goal", "") == "escort":
 			print("[soak]    escort %s in system %d, %.1f km from it, %.0f m/s, cruise state %d, jump %.1f, pace %s" % [o.display_name(), g.ship_system(o),
-				o.global_position.distance_to(by.global_position) / 1000.0 if arena.same_system(o, by) else -1.0, o.velocity.length(), o.cruise_state, o.jump_charge, st.get("pace", false)])
+				o.global_position.distance_to(by.global_position) / 1000.0 if arena.same_system(o, by) else -1.0, o.velocity.length(), o.cruise_state, o.jump_charge, str(st.get("pace", false)) + _escort_why(o, by, to)])
+
+
+## Ahead of its carrier or behind, bound for where, and what forbids it to cruise.
+func _escort_why(o: Node, by: Node, to: Vector3) -> String:
+	if not arena.same_system(o, by):
+		return ", another system"
+	var foe = arena.ships.get(o.target_id)
+	return ", ahead %.1f km, goal %.1f km off, hull %d %%, target %s, no cruise: %s" % [(by.global_position.distance_to(to) - o.global_position.distance_to(to)) / 1000.0,
+		o.global_position.distance_to(arena.match_rules._bot_state[o.ship_id].get("dest", o.global_position)) / 1000.0, roundi(_hull(o) * 100.0),
+		"%s %.0f m" % [foe.display_name(), foe.global_position.distance_to(o.global_position)] if foe else "-", ShipSystems._fight_why(o, arena)]
 
 
 ## --soak-theft=MIN:SHIP[,SHIP...]: at that minute team 0 stands before team 1's

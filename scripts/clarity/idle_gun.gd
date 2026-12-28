@@ -20,22 +20,32 @@ var _passed := false     # it did not bear since I sat there last
 var _told := false
 
 
-## Can a loaded, working gun of that seat hit the target from here? 1 = yes,
-## 0 = no gun bears (NO ARC, BLOCKED), -1 = no target, or none that could fire.
+## Can a loaded, working gun of that seat hit an enemy from here, your target or
+## another? 1 = yes, 0 = enemies are in reach and no gun bears on any (NO ARC,
+## BLOCKED), -1 = nobody in reach, or no gun that could fire.
 static func bears(arena: Node, s: Node, seat: String) -> int:
-	var t = arena.ships.get(s.target_id)
-	if t == null or not t.alive or t.team == s.team or not arena.same_space(s, t) or not ShipSystems.in_fight(s, arena):
+	if not ShipSystems.in_fight(s, arena):
 		return -1
+	var foes: Array = arena.ships.values().filter(func(o): return o.alive and ShipSystems.fight_foe(s, o) and arena.same_space(s, o) and not Cloak.hides(o, s.team))
 	var any := false
 	for i in s.types.size():
 		if s.hp[i] <= 0.0 or not Defs.MODULES[s.types[i]].has("weapon") or ControlLinks.gun_seat(s, i, s.get("control_guns") == true) != seat \
 				or not s.is_online(i) or not Supply.can_fire(s, i):
 			continue
-		any = true
-		var d: Vector3 = (t.global_position - s.global_transform * s.cell_pos(i)).normalized()
-		if not Gunnery.can_bear(s, i, d) in ["arc", "blocked"]:
-			return 1
+		var reach := Defs.part_reach(s.types[i])
+		for t in foes:
+			if reach > 0.0 and s.global_position.distance_to(t.global_position) > reach:
+				continue
+			any = true
+			if why(s, i, t) == "":
+				return 1
 	return 0 if any else -1
+
+
+## What keeps gun i from ship t: "arc", "blocked", or "".
+static func why(s: Node, i: int, t: Node) -> String:
+	var w := Gunnery.can_bear(s, i, (t.global_position - s.global_transform * s.cell_pos(i)).normalized())
+	return w if w in ["arc", "blocked"] else ""
 
 
 ## What a gunner may be called away for, priced from tile `at` as the arrow on
@@ -104,7 +114,7 @@ func step(arena: Node, controller: Node, s: Node, dt: float) -> void:
 			return
 		var room: String = ShipInterior.room_here(s, ShipInterior.tile_center(found[job][3])).to_lower()
 		var what: String = "%s BROKEN" % ShipInterior.place_name(s.types[job]).to_upper() if found[job][1] == "BROKEN" else "%s in the %s" % [found[job][1], room]
-		line = Keybinds.fmt("NO SHOT · %s · [{man}] leave seat" % what)
+		line = Keybinds.fmt("NO SHOT · %s · [{man}] stand up and fix" % what)
 		return
 	_dull = 0.0
 	if _seat.is_empty() or _seat[0] != s.ship_id or c.get("dead", 0.0) > 0.0 or int(c.get("walk", 0)) != s.ship_id or arena.seat_taken(s.ship_id, _seat[1]):
