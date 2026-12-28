@@ -496,8 +496,9 @@ static func change(arena: Node, peer: int, s: Node) -> Dictionary:
 		if OUTSIDE in fights or from != null and from.ship_id in fights:
 			return {"st": "you_fight", "eta": 0.0}
 	# From your own Outpost you walk over the dock into a ship that lies there:
-	# whoever defends the base must be able to put to sea.
-	if s.ship_id in fights and not (home and at_dock(arena, s, from)):
+	# whoever defends the base must be able to put to sea. Never into a ship with
+	# a boarder aboard (vision 29 Dec).
+	if s.ship_id in fights and (boarded(arena, s) or not (home and at_dock(arena, s, from))):
 		return {"st": "it_fights", "eta": 0.0}
 	# A joined computer counts by its own clock, but only the host says "ready":
 	# a host under load is the slower of the two.
