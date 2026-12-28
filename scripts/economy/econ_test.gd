@@ -220,6 +220,16 @@ func _home_checks() -> void:
 	b.battle_left = 5.0
 	var raided := h.is_home(71) or h.is_home(73)
 	b.battle_left = 0.0
+	# The quick mending is for calm (vision, 28 Dec): in a fight it is the dock's one arm.
+	var quick := []
+	for f in [[5.0, 0.0], [0.0, 5.0], [0.0, 0.0]]:
+		s.battle_left = f[0]
+		b.battle_left = f[1]
+		s.set_module_hp(0, s.max_hp[0] * 0.5)
+		econ._dock_repair(s, b, 0.5)
+		quick.append(s.hp[0] > s.max_hp[0] * 0.5 + 1.0)
+	s.set_module_hp(0, s.max_hp[0])
+	_check(quick == [false, false, true], "the dock mends every part at once in calm, not while ship or base is in a fight %s" % [quick])
 	_check(not in_fight and not out and not raided and h.is_home(72), "nobody is home in a fight, out flying, or while the base is attacked")
 	# Prices: always a loss, and an Exchange is always better.
 	m.scrip[0] = 1000.0
