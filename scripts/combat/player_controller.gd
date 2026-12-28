@@ -898,6 +898,19 @@ func _ready_lines() -> void:
 				_notice.modulate.a = 0.0
 
 
+var lone := LoneTarget.new()
+
+func _step_lone() -> void:
+	if _headless:
+		return
+	var shown: Array = []
+	if _split_on():
+		shown = _split.cards.filter(func(s): return is_instance_valid(s))
+	elif _target_view != null and _target_view.is_visible_in_tree() and is_instance_valid(_target_view._shown):
+		shown = [_target_view._shown]
+	lone.step(arena, shown, arena.ships.get(int(_my().get("ship", 0)), arena.ships.get(int(_my().get("walk", 0)))), _plate_t)
+
+
 func _step_arrival() -> void:
 	_ready_lines()
 	Clarity.since_arrival = _plate_t - arrival.at
@@ -1046,6 +1059,7 @@ func _run_seed_line() -> void:
 
 func _step_notice(delta: float) -> void:
 	_plate_t += delta
+	_step_lone()
 	if _notice_waits and not plates.now.is_empty():   # its seconds wait with it
 		plates.now.until += delta
 	_run_seed_line()

@@ -12646,6 +12646,24 @@ func _run_crew_test() -> void:
 	tp.step(0.5, false)
 	if not tp.now.is_empty() or tp.aside.is_empty():
 		fails.append("an answer to a key stands over a danger plate, or nowhere")
+	# Small news waits while TAB is held, then comes in its order, each its full time.
+	tp = TopPlates.new()
+	var news28 := ["SCOUTING: one", "FOUND in Vasni: two", "SCOUTING: three"]
+	tp.say(news28[0], TopPlates.NEWS, 0.0, false)
+	var stood28 := {}
+	for ti in 500:
+		var t28 := ti * 0.1
+		tp.tab = t28 >= 3.0 and t28 < 28.0   # longer than news lives otherwise
+		if ti in [40, 50]:
+			tp.say(news28[1 if ti == 40 else 2], TopPlates.NEWS, t28, false)
+		tp.step(t28, false)
+		if tp.tab and not tp.now.is_empty():
+			fails.append("with TAB held '%s' stands at %.1f s" % [tp.now.text, t28])
+			break
+		if t28 >= 28.0 and not tp.now.is_empty():
+			stood28[tp.now.text] = stood28.get(tp.now.text, 0) + 1
+	if stood28.keys() != news28 or stood28.values().any(func(n): return absi(n - roundi(TopPlates.STAY * 10.0)) > 1):
+		fails.append("news that waited for TAB comes as %s (tenths of a second)" % stood28)
 	# A hint about the settings waits while any danger plate is up, then comes.
 	tp = TopPlates.new()
 	var slow24 := "Running slow (12 FPS). Main menu > Graphics: Low makes the game smoother."

@@ -1657,8 +1657,8 @@ func _draw_notices() -> void:
 		for n in _notices:
 			econ().arena.controller._show_notice(str(n[0]))
 		_notices = []
-	elif not _notices.is_empty() and econ().arena.controller.plates.core_out:
-		# While a Core is out small news waits, with what waits for the big plate.
+	elif not _notices.is_empty() and (econ().arena.controller.plates.core_out or Clarity.informed):
+		# While a Core is out or TAB is held small news waits, with what waits for the big plate.
 		for n in _notices.filter(func(m): return TopPlates.rank_of(str(m[0])) == TopPlates.NEWS):
 			econ().arena.controller._show_notice(str(n[0]))
 			_notices.erase(n)

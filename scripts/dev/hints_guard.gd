@@ -86,7 +86,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _store, _core_words, _region, _pilot_ore, _one_fight, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _too_far, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _empty_seats, _news_bright, _gate_named, _gun_window, _gun_tab, _news_names, _one_page, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _arrives, _jumped, _dies]:   # the ones that move the ship away last
+	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _store, _core_words, _region, _pilot_ore, _one_fight, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _empty_seats, _news_bright, _gate_named, _gun_window, _gun_tab, _news_names, _lone, _one_page, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _arrives, _jumped, _dies]:   # the ones that move the ship away last
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -1912,6 +1912,67 @@ func _gate_named() -> String:
 
 
 ## At a gun nothing from space is written over the target window.
+## The target window shows its ship alone, whole ships beside it stay in the main
+## view, and every layer is as before once the window is closed.
+func _lone() -> String:
+	var at: Vector3 = _me.global_position + _me.global_basis * Vector3(-60, 40, -420)
+	var foe: Node = await _foe("Ranger", at)
+	var near: Array = [await _foe("Mosquito", at + Vector3(0, 21, 0)), await _foe("Vanguard", at + Vector3(60, -20, -90))]
+	var spots := {foe: foe.global_position, near[0]: near[0].global_position, near[1]: near[1].global_position, _me: _me.global_position}
+	for f in spots:
+		f.set_meta("tutorial_safe", true)
+	_hold = func() -> void:
+		for f in spots:
+			f.velocity = Vector3.ZERO
+			f.ang_velocity = Vector3.ZERO
+			f.global_position = spots[f]
+	await _wait(1.5)
+	_me.target_id = 0
+	await _wait(0.5)
+	var seen := func(n: Node, mask: int, me: Callable) -> int:
+		var c := int(n is VisualInstance3D and not n is Light3D and n.is_visible_in_tree() and n.layers & mask != 0)
+		for k in n.get_children():
+			c += me.call(k, mask, me)
+		return c
+	var out := ""
+	var split: Control = _ctl._split
+	_me.target_id = foe.ship_id
+	await _wait(1.2)
+	for tab in [false, true]:
+		_tab(tab)
+		await _wait(0.8)
+		await _snap("lone_tab" if tab else "lone")
+		if not _ctl._split_on() or split.cards.is_empty() or split.cards[0] != foe:
+			out = "no window on the locked ship"
+			break
+		var card: int = split._cams[1].cull_mask
+		var view: int = split._cams[0].cull_mask
+		for o in near:
+			if out == "" and seen.call(o, card, seen) > 0:
+				out = "%d pieces of %s stand in the window of %s" % [seen.call(o, card, seen), o.design.name, foe.design.name]
+			if out == "" and seen.call(o, view, seen) < 1:
+				out = "%s is gone from the main view" % o.design.name
+		if out == "" and seen.call(foe, card, seen) < 1:
+			out = "the target is not in its own window"
+	_tab(false)
+	_me.target_id = 0
+	get_viewport().warp_mouse(Vector2(8, 400))
+	var left := 1
+	for _k in 60:
+		await _wait(0.1)
+		left = _ctl.lone.moved.size()
+		if left == 0 or _ctl._split_on() and not split.cards.is_empty() and split.cards[0] != foe:
+			break
+	if out == "" and left > 0 and split.cards.is_empty():
+		out = "the window is closed and %d ships are still on another layer" % left
+	_hold = Callable()
+	for f in [foe] + near:
+		arena.ships.erase(f.ship_id)
+		f.queue_free()
+	await _wait(0.5)
+	return out
+
+
 func _gun_tab() -> String:
 	var was: int = await _board("Vanguard")
 	arena._put_in_seat(1, _me.ship_id, "gun1")
@@ -2540,6 +2601,27 @@ func _ore_names() -> String:
 	await _wait(0.4)
 	arena.galaxy.place(_me, sys, was)
 	_hold = Callable()
+	return out
+
+
+## A gun beyond its reach beside others that are not: its whole name stands on the
+## tile next to TOO FAR (28 Dec: the Sawfish's HOOK read HO).
+func _hook_tile() -> String:
+	var bar: Control = _ctl._volley_bar
+	var foe: Node = await _foe("Ranger", _me.global_position - _me.global_basis.z * 420.0)
+	foe.set_meta("tutorial_safe", true)
+	_me.target_id = foe.ship_id
+	await _wait(1.5)
+	await _snap("hook_tile")
+	var out := ""
+	if bar.caps_now.is_empty():
+		out = "at 420 m no tile says TOO FAR"
+	elif not bar.cut_now.is_empty():
+		out = "no room on their tiles for the names of %s" % [bar.cut_now.values()]
+	_me.target_id = 0
+	arena.ships.erase(foe.ship_id)
+	foe.queue_free()
+	await _wait(0.5)
 	return out
 
 
