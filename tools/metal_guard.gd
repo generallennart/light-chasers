@@ -4,7 +4,7 @@ extends SceneTree
 ## second). Whatever jumps now is the light, not an edge moving (vision 25 Dec).
 ## Measured as tools/flash_check.py does: 64 x 36 blocks, the share that jumps
 ## by more than 40 of 255.
-##   xvfb-run -a godot --rendering-driver opengl3 --path . --resolution 640x360 -s tools/metal_guard.gd -- --sloped-hulls
+##   xvfb-run -a godot --rendering-driver opengl3 --path . --resolution 640x360 -s tools/metal_guard.gd
 
 const STEP := 3.0
 const STEPS := 60

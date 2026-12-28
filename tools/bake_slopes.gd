@@ -16,7 +16,7 @@ func _run() -> void:
 	var defs: GDScript = load("res://scripts/combat/defs.gd")
 	var check := "--check" in OS.get_cmdline_user_args()
 	skin.sloped = false      # the models as they came
-	var cut_with := FileAccess.get_md5("res://assets/scripts/part_bevel.gd") + str(skin.BEVEL)
+	var cut_with := FileAccess.get_md5("res://assets/scripts/part_bevel.gd") + str(skin.BEVEL) + "coarse"
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(bevel.BAKED))
 	var stale: Array = []
 	var made := 0
@@ -34,7 +34,7 @@ func _run() -> void:
 		if check:
 			continue
 		var res := Resource.new()
-		res.set_meta("ms", bevel.made(type, path.get_file().get_basename(), art.meshes(type)))
+		res.set_meta("ms", bevel.made(type, path.get_file().get_basename(), art.meshes(type)).map(_with_coarse))
 		res.set_meta("from", from)
 		if ResourceSaver.save(res, file, ResourceSaver.FLAG_COMPRESS) == OK:
 			made += 1
@@ -43,3 +43,13 @@ func _run() -> void:
 	else:
 		print("SLOPES BAKED ", made)
 	quit(1 if check and not stale.is_empty() else 0)
+
+
+## Coarser stages for afar, as the importer gives the uncut models: without them
+## a sloped ship cost a tenth more to draw (28 Dec 2026).
+func _with_coarse(m: Mesh) -> Mesh:
+	if m == null or m.get_surface_count() == 0:
+		return m
+	var im := ImporterMesh.from_mesh(m)
+	im.generate_lods(60.0, 25.0, [])
+	return im.get_mesh()
