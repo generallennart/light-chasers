@@ -15,6 +15,7 @@ extends Node
 ##   end-out (the same with --teams=4: your team is out first, then the others until one has won),
 ##   post (--galaxy --economy: a field post's kit, unfolding, an addition, seen from outside, its two pieces of news),
 ##     post --fight: it unfolds, a fight begins, both pieces of news come with a volley beside you,
+##   deals (the same, drawn: trade, a print and refusals at the yard, the builder's refusals, undo, redo, then an attack that calls you back),
 ##   fab (the same: a fabricator at work, its tray, the switch, a plate, a strange warhead), people (the same: hole, hatch, a person's steps, the view, a cargo bay breaks).
 
 var arena: Node
@@ -442,6 +443,8 @@ func _go() -> void:
 			await _post()
 		"fab":
 			await _fab()
+		"deals":
+			await _deals()
 		"people":
 			var helm := ShipInterior.tile_center(ShipInterior.seat_tile(_s, "helm"))
 			arena._put_on_foot(1, _s.ship_id, helm)
@@ -590,3 +593,46 @@ func _shots() -> void:
 	while is_inside_tree():
 		Sfx.play(["cannon_fire_m", "laser_fire_m", "hit_hull"][dice.randi() % 3], _s.global_position + Vector3(120, 0, 0))
 		await _wait(0.6)
+
+
+## The yard's and the builder's answers, asked for as their buttons do.
+func _deals() -> void:
+	var econ: Node = arena.economy
+	econ.merchants.scrip[_s.team] = 300.0
+	for row in [["buy 50 Ferrite", 50.0, true], ["sell 50 Ferrite", 50.0, false], ["buy all the Scrip gives", 90000.0, true], ["buy more", 50.0, true]]:
+		_say(row[0])
+		econ.request_home_trade.rpc_id(1, "ferrite", row[1], row[2])
+		await _wait(2.0)
+	_say("print a Dart")
+	econ.ask_print("Dart")
+	await _wait(2.0)
+	_say("print a ship nobody has: refused")
+	econ.request_print.rpc_id(1, "No such ship")
+	await _wait(2.0)
+	var mb: MatchBuilder = MatchBuilder.of(arena)
+	_say("open the builder: %s" % mb.open("Dart"))
+	await _wait(2.0)
+	var b = mb.builder
+	b._delete()
+	_say("delete a preset: refused")
+	await _wait(2.0)
+	b._snapshot()
+	b._remove(b.cells.keys()[0])
+	_say("take a part away")
+	await _wait(1.5)
+	_say("undo")
+	b._do_undo()
+	await _wait(1.5)
+	_say("redo")
+	b._do_redo()
+	await _wait(2.5)
+	_say("three guns fire at our ship while we design")
+	_s.set_meta("foe_hit_t", Defs.game_time())
+	mb._hurt_t = mb._clock
+	for q in 3:
+		Sfx.play("cannon_fire_m", _s.global_position + Vector3(20, 0, 8 * q))
+	for k in 30:
+		_s.set_meta("foe_hit_t", Defs.game_time())
+		mb._hurt_t = mb._clock
+		await _wait(0.1)
+	await _wait(3.0)

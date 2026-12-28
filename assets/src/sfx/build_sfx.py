@@ -1075,3 +1075,5 @@ out("alert_end", [[L(S("Beechcraft Baron 58 - t12"), start=12.0, at=t, dur=d, hp
 # ==== after v0.21: a friend stands at your station and wants it (28 Dec) ============================
 # Knuckles on a metal door, one quick knocking. A tap on the hull (damage) is one dull blow, this is two light ones.
 out("seat_knock", [[L(F("v22", 661640), start=0.17, dur=0.42, pitch=1.25, hp=600, fout=0.12, snap=True)]], tilt=(0.5, 0.5))
+# A deal is done (bought, sold, ordered, hired): a big box of goods is set down.
+out("deal_done", [[L(S("Big Cardboard Box Impact_ 02"), start=0.24, dur=0.4, hp=260, fout=0.12)]], tilt=(0.5, 0.5))

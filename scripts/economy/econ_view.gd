@@ -450,6 +450,15 @@ func wreck_value(id: int) -> float:
 	return w[2] if w else 0.0
 
 
+## A press of yours was carried out, or refused.
+@rpc("authority", "call_local", "reliable")
+func pressed(done: bool) -> void:
+	if done:
+		Sfx.ui("deal_done", Sfx.level("deal_done") + 4.0)   # ui() takes 4 off
+	else:
+		Sfx.refused()
+
+
 @rpc("authority", "call_local", "reliable")
 func notice(text: String) -> void:
 	var ctl = econ.arena.controller

@@ -309,10 +309,12 @@ func print_line() -> String:
 	return "%s READY: F10, then take it in the shipyard (Y)" % _done
 
 
-## Your ship needs you: the knock at a station, once. Never the thud of a hit,
-## which means damage and nothing else; the count on the strip says how long.
+## Your ship needs you: the blow that says "we are attacked", once. Never the thud
+## of a hit, which means damage and nothing else. A fire has its own alarm, and
+## where the base is attacked too its news has rung already.
 func _call_back() -> void:
-	Sfx.ui("seat_knock", Sfx.level("seat_knock") + 4.0)
+	if _word != "is on fire" and not (Sfx.news_last == "base_blow" and Time.get_ticks_msec() - Sfx.news_last_ms < 5000):
+		Sfx.news_beat("base_blow", 5.0)
 
 
 func keep_designing() -> void:
