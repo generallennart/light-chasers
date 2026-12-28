@@ -5047,11 +5047,19 @@ func run_team_out_test() -> void:
 	if arena.eyes(778) != 1 or watch(778, 0):
 		fail.call("a team still in may watch another (%d)" % arena.eyes(778))
 		return
+	var why := _bodies_in(mine[0], foe)
+	if why != "":
+		fail.call(why)
+		return
 	cores[1].state = "captured"
 	cores[1].holder = 0
 	cores[1].base = home_base(0).ship_id
 	cores[1].countdown = 0.1
 	await get_tree().create_timer(1.0).timeout
+	why = _bodies_left(mine[0])
+	if why != "":
+		fail.call(why)
+		return
 	if not arena.team_out(1) or winner != -2:
 		fail.call("its Core broke: out %s, winner %d" % [out, winner])
 		return
@@ -5110,7 +5118,16 @@ func run_team_out_test() -> void:
 		if arena.ships[id].alive and arena.ships[id].team == 1 and not id in living:
 			fail.call("%s came to a team that is out" % arena.ships[id].display_name())
 			return
+	for s in mine:
+		if is_instance_valid(s) and s.alive and s.team == 1 and s.velocity.length() > 2.0:
+			fail.call("%s still drifts at %.0f m/s after a minute" % [s.display_name(), s.velocity.length()])
+			return
 	print("team out: by its Core, silent for a minute, %d ships stand" % (living.size() - 1))
+	why = "none of its ships lives to be taken" if mine.is_empty() else await _take_free(mine[0])
+	if why != "":
+		fail.call(why)
+		return
+	print("team out: bodies left, a ship taken by hand")
 	# The other way: no ship, and an Outpost that has power but no yard left.
 	arena.crew[778] = {"team": 1, "ship": 0, "seat": "", "walk": b.ship_id, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {}}
 	watch(778, 2)
@@ -5139,6 +5156,62 @@ func run_team_out_test() -> void:
 	print("team out: %s" % out)
 	print("TEAM OUT TEST PASSED")
 	get_tree().quit(0)
+
+
+## Test: people of team 1 in every kind of place, a hired crewmate and a watch
+## drone aboard ship s. "" = all stand as meant.
+const BODIES := {801: "at the helm", 802: "on foot", 803: "outside", 804: "in a pod", 805: "aboard an enemy", 806: "dead, waiting"}
+
+func _bodies_in(s: Node, foe: Node) -> String:
+	for p: int in BODIES:
+		arena.crew[p] = {"team": 1, "ship": 0, "seat": "", "walk": 0, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {}}
+		arena._put_on_foot(p, s.ship_id, ShipInterior.tile_center(ShipInterior.seat_tile(s, "helm")))
+	arena._put_in_seat(801, s.ship_id, "helm")
+	arena.crew[802].carry = 1
+	arena.eva_start(803, s.global_position + Vector3(0, 60, 0), s.velocity, s)
+	arena._launch(804, arena.crew[804], s, 0, Vector3.UP)
+	arena._put_on_foot(805, foe.ship_id, ShipInterior.tile_center(ShipInterior.seat_tile(foe, "helm")))
+	arena._kill(806, "fire")
+	CrewDrones.step(arena, s, 0.05)   # people aboard: the rule of empty seats holds
+	s.crew_drones = 1
+	CrewDrones.step(arena, s, 0.05)
+	BayDrones._put(s, 0, {"kind": "watch", "hp": 120.0, "at": ShipInterior.tile_center(ShipInterior.seat_tile(s, "helm")), "yaw": 0.0, "job": ""})
+	if not CrewDrones.on(s) or CrewDrones.alive(s) != 1 or BotBoard._nobody(arena, s) or not arena.evas.has(803) or not arena._pods.has(804) or arena.crew[806].dead <= 0.0:
+		return "bodies: the scene shows nothing (crewmates %s, outside %s, pod %s)" % [s.crew_drones, arena.evas.has(803), arena._pods.has(804)]
+	return ""
+
+
+func _bodies_left(s: Node) -> String:
+	for p: int in BODIES:
+		var c: Dictionary = arena.crew[p]
+		if c.ship != 0 or c.walk != 0 or c.seat != "" or c.dead > 0.0 or c.has("rs") or c.has("eva") or c.has("pod") or c.carry != 0 \
+				or arena.avatar_pos.has(p) or arena.evas.has(p) or arena._pods.has(p) or int(c.get("last_ship", 0)) != s.ship_id:
+			return "%s, and still there after their team is out: %s" % [BODIES[p], c]
+		arena._put_in_seat(p, s.ship_id, "helm")
+		arena._put_on_foot(p, s.ship_id, Vector3.ZERO)
+		if c.ship != 0 or c.walk != 0:
+			return "%s, and back in a body: %s" % [BODIES[p], c]
+	if CrewDrones.alive(s) > 0 or not s.hand_seats.is_empty() or not s.house_drones.is_empty() or arena.capture_block(s, 0) != "" or not BotBoard._nobody(arena, s):
+		return "its ship has %d crewmates, drones %s, taking it: '%s', bots may board it: %s" % [CrewDrones.alive(s), s.house_drones, arena.capture_block(s, 0), not BotBoard._nobody(arena, s)]
+	for p: int in BODIES:
+		arena.crew.erase(p)   # beside a person no bot would act: the minute after this would show nothing
+	return ""
+
+
+## Test: person 779 of team 0 stands in its cockpit and takes it.
+func _take_free(s: Node) -> String:
+	var at := ShipInterior.tile_center(ShipInterior.seat_tile(s, "helm"))
+	arena._put_on_foot(779, s.ship_id, at)
+	arena._start_capture(779, s)
+	var t0 := clock
+	while clock - t0 < Defs.CAPTURE_HOLD + 5.0 and s.alive and s.team == 1:
+		arena.crew[779].hp = 100.0
+		await get_tree().physics_frame
+	if not s.alive or s.team != 0:
+		return "a ship of the team that is out cannot be taken (team %d, alive %s): %s" % [s.team, s.alive, arena.crew[779]]
+	arena._put_in_seat(779, s.ship_id, "helm")
+	await get_tree().create_timer(1.0).timeout
+	return "" if s.helm_manned and arena.crew[779].ship == s.ship_id else "taken, but nobody can fly it: %s" % arena.crew[779]
 
 
 ## Test: shots this team fired since the first call.
