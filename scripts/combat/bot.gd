@@ -427,7 +427,7 @@ static func _clear_shot(ship: Node, seat: String, aim: Vector3) -> bool:
 		var dir: Vector3 = Gunnery.fire_dir(ship, i, aim)
 		if Gunnery.can_bear(ship, i, dir) != "":
 			continue
-		if Gunnery.friendly_fire() and Gunnery.predict_hit(ship, i, dir).ally:
+		if Gunnery.friendly_fire() and Gunnery.ally_hit(ship, i, dir):
 			return false
 		any = true
 	return any
