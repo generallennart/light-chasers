@@ -9791,3 +9791,87 @@ func scene_dense() -> void:
 		qa("dense_round", {"r": r, "hurt": hurt, "left": s.get_meta("dense", {}), "foe_up": is_instance_valid(foe) and foe.alive})
 		if not is_instance_valid(foe) or not foe.alive or r.why != "over":
 			break
+
+
+## --qa-scene=platedfight [--qa-plates=4] [--qa-ship=Vanguard]: two equal
+## frigates, a person in every seat on both sides, this many neutronium plates
+## each, on the armour nearest the bow. Is it over within four minutes?
+func scene_platedfight() -> void:
+	var gx = arena.galaxy
+	var team: int = me().team
+	var n := _qa_opt("ship", "Vanguard")
+	var home: int = _base_of(team).system
+	var nx: int = gx.route(home, 1 if home != 1 else 0)[0]
+	var at: Vector3 = gx.system(nx).jumps.values()[0] * 0.9
+	var ahead: Vector3 = (Vector3.ZERO - at).normalized()
+	_raid = {"haul": [], "ships": [], "fetch": []}
+	var s = await scene_ship(n, nx, at, at + ahead)
+	stock_ship(s)
+	var foe = arena.ships[arena.spawn_design(1 - team, n, gx.to_world(nx, at + ahead * 900.0), atan2(ahead.x, ahead.z), 0, DesignLib.get_design(n), nx)]
+	stock_ship(foe)
+	await wait(0.5)
+	for w in [s, foe]:
+		_raid.ships.append(w)
+		_raid_people(w, w == foe, 9, -1.0)
+		var arm: Array = range(w.types.size()).filter(func(i): return FabGear.takes(w, i, "plate"))
+		arm.sort_custom(func(a, b): return w.cells[a].z < w.cells[b].z)
+		for i in arm.slice(0, int(_qa_opt("plates", "4"))):
+			FabGear.fit(w, i)
+	arena.match_rules._bot_state[foe.ship_id] = {"goal": "raid", "dest": s.global_position, "base": s.ship_id, "sys": nx, "at": 1e9}
+	get_tree().physics_frame.connect(_raid_haul)
+	_first_foes = [foe.ship_id]
+	var t0 := now_s()
+	qa("plated", {"ship": n, "plates": [s, foe].map(func(o): return (load("res://scripts/economy/fab_gear.gd") as GDScript).call("plates", o)), "people": s.get_meta("dev_people")})
+	await scene_alone()
+	qa("plated_end", {"secs": roundi(now_s() - t0), "me_up": is_instance_valid(s) and s.alive, "foe_up": is_instance_valid(foe) and foe.alive, "me": snappedf(s.health_fraction(), 0.01) if is_instance_valid(s) and s.alive else 0.0, "foe": snappedf(foe.health_fraction(), 0.01) if is_instance_valid(foe) and foe.alive else 0.0})
+
+
+## --qa-scene=tickcost: nobody touches a key; every 20 game seconds, how many
+## milliseconds of the computer one physics tick took. Run with --headless and
+## a fixed frame rate equal to the tick rate, on an idle machine.
+func scene_tickcost() -> void:
+	var tn := Engine.get_physics_frames()
+	var t1 := Time.get_ticks_usec()
+	while now_s() < qa_secs:
+		await get_tree().create_timer(20.0).timeout
+		var n := Engine.get_physics_frames() - tn
+		var up: Array = arena.ships.values().filter(func(o): return is_instance_valid(o) and o.alive)
+		qa("tickcost", {"ms_a_tick": snappedf((Time.get_ticks_usec() - t1) / 1000.0 / maxf(n, 1.0), 0.1), "ticks": n, "ships": up.size(), "parts": up.reduce(func(a, o): return a + o.types.size(), 0), "phys": snappedf(Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0, 0.1), "proc": snappedf(Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, 0.1), "nodes": int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT))})
+		tn = Engine.get_physics_frames()
+		t1 = Time.get_ticks_usec()
+
+
+## --qa-scene=tickwho: which kind of node costs how much of a tick: each script's
+## _physics_process and _process switched off for 40 ticks, the rest running.
+func scene_tickwho() -> void:
+	await wait(3.0)
+	var by := {}
+	var todo: Array = [get_tree().root]
+	while not todo.is_empty():
+		var nd: Node = todo.pop_back()
+		todo.append_array(nd.get_children())
+		if nd.get_script() != null and nd != self:
+			var nm: String = str(nd.get_script().resource_path).get_file()
+			for w in ["phys", "proc"]:
+				if nd.is_physics_processing() if w == "phys" else nd.is_processing():
+					by.get_or_add(w + " " + nm, []).append(nd)
+	var cost := func(n: int) -> float:
+		var a := Time.get_ticks_usec()
+		for k in n:
+			await get_tree().physics_frame
+		return (Time.get_ticks_usec() - a) / 1000.0 / n
+	var out := []
+	var base: float = await cost.call(60)
+	qa("tickwho", {"base_ms": snappedf(base, 0.1), "kinds": by.size()})
+	for k in by:
+		var ns: Array = by[k].filter(func(x): return is_instance_valid(x))
+		for x in ns:
+			x.call("set_physics_process" if k.begins_with("phys") else "set_process", false)
+		var c: float = await cost.call(24)
+		for x in ns:
+			if is_instance_valid(x):
+				x.call("set_physics_process" if k.begins_with("phys") else "set_process", true)
+		out.append([snappedf(base - c, 0.1), k, ns.size()])
+	out.sort_custom(func(a, b): return a[0] > b[0])
+	qa("tickwho", {"saves": out.slice(0, 18), "base_again": snappedf(await cost.call(60), 0.1)})
+	qa_secs = 0.0
