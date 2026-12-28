@@ -7496,6 +7496,7 @@ func run_dust_guard() -> void:
 							print("DUST DONE fails %d (CLEAR WAY only)" % fails)
 							get_tree().quit(1 if fails > 0 else 0)
 							return
+						held = true   # held at the dust; the flight ends with that check
 						break
 				if t_stop < 0.0:
 					t_stop = clock

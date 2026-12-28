@@ -1,7 +1,7 @@
 class_name HullSign
 extends MeshInstance3D
 ## The team's shape (TeamSign: moon, star, bell, tower) on the hull itself, one
-## on each side of a small ship, so an eye that sees no hue tells a friend's
+## on each side of a ship, so an eye that sees no hue tells a friend's
 ## ship by the ship (vision 28 Dec 2026, specs/team-signs-on-hulls-plan.md).
 ##
 ## THE RULE for where, the same for our ships, players' own designs and the
@@ -10,7 +10,6 @@ extends MeshInstance3D
 ## It goes with its cell: broken, cut off or lost, the sign is gone too.
 ## One mesh and one draw call for a ship.
 
-const CLASSES := ["Pod", "Shuttle", "Corvette"]   # larger ships later (vision)
 const SIDES := [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 0, 1), Vector3i(0, 0, -1)]
 ## What may carry one: plating and machines in a closed box. The smallest ships have no plating at all.
 ## Never guns or engines. Among these the place goes by SHAPE ALONE (vision 28 Dec): a sign must not
@@ -73,6 +72,9 @@ static func places(owner: Dictionary, type_of: Callable) -> Array:
 				score = INF   # at the bottom of a slot, half hidden
 			var r := _reach(owner, type_of, c, d, along)
 			var l := _reach(owner, type_of, c, d, -along)
+			if minf(r, l) == TIGHT and maxf(r, l) == ENDS:   # a gun on one side, the end on the other: too small
+				r = EDGE if r == ENDS else r                 # to read, so a little further out (blind test 28 Dec)
+				l = EDGE if l == ENDS else l
 			var u := _reach(owner, type_of, c, d, Vector3i.UP)
 			var b := _reach(owner, type_of, c, d, Vector3i.DOWN)
 			var wide := minf(LARGE, minf(r + l, u + b) * 0.5)
@@ -103,13 +105,14 @@ static func _shift(half: float, a: float, b: float) -> float:
 	return clampf(0.0, half - b, a - half)
 
 
-static func small(design: Dictionary) -> bool:
-	return not design.get("base", false) and DesignLib.class_of(design.cells) in CLASSES
+## Every ship, never a base.
+static func wears(design: Dictionary) -> bool:
+	return not design.get("base", false) and DesignLib.class_of(design.cells) != "Base"
 
 
 ## null for a ship that wears none.
 static func make(s: Node) -> HullSign:
-	if "--no-hull-signs" in OS.get_cmdline_user_args() or not small(s.design):   # the flag: to compare
+	if "--no-hull-signs" in OS.get_cmdline_user_args() or not wears(s.design):   # the flag: to compare
 		return null
 	var at := places(s.cell_owner, func(i: int) -> String: return s.types[i])
 	if at.is_empty():

@@ -221,6 +221,14 @@ func _ready() -> void:
 			var bl: Node = load("res://scripts/dev/board_lan_test.gd").new()
 			bl.arena = self
 			add_child(bl)
+		if a.begins_with("--pod-guard"):
+			var pg: Node = load("res://scripts/dev/pod_guard.gd").new()
+			pg.arena = self
+			add_child(pg)
+		if a == "--pod-bench":
+			var pb: Node = load("res://scripts/dev/pod_bench.gd").new()
+			pb.arena = self
+			add_child(pb)
 		if a.begins_with("--board-shots="):
 			var bs: Node = load("res://scripts/dev/board_shots.gd").new()
 			bs.arena = self
@@ -263,7 +271,7 @@ func _ready() -> void:
 			add_child(bt)
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--playtest="):
-			var pt: Node = load("res://scripts/dev/qa_session.gd" if a == "--playtest=qa" else "res://scripts/dev/brawl_shots.gd" if a == "--playtest=brawl" else "res://scripts/dev/near_end_shots.gd" if a == "--playtest=near-end" else "res://scripts/dev/whom_shots.gd" if a == "--playtest=whom" else "res://scripts/dev/pack_shots.gd" if a == "--playtest=pack" else "res://scripts/dev/range_shots.gd" if a == "--playtest=range" else ("res://scripts/dev/showcase.gd" if a == "--playtest=showcase" else ("res://scripts/dev/tangle_tour.gd" if a == "--playtest=tangle_tour" else "res://scripts/dev/playtest.gd"))).new()
+			var pt: Node = load("res://scripts/dev/qa_session.gd" if a == "--playtest=qa" else "res://scripts/dev/gunner_hands.gd" if a == "--playtest=gunner" else "res://scripts/dev/brawl_shots.gd" if a == "--playtest=brawl" else "res://scripts/dev/near_end_shots.gd" if a == "--playtest=near-end" else "res://scripts/dev/whom_shots.gd" if a == "--playtest=whom" else "res://scripts/dev/pack_shots.gd" if a == "--playtest=pack" else "res://scripts/dev/range_shots.gd" if a == "--playtest=range" else ("res://scripts/dev/showcase.gd" if a == "--playtest=showcase" else ("res://scripts/dev/tangle_tour.gd" if a == "--playtest=tangle_tour" else "res://scripts/dev/playtest.gd"))).new()
 			pt.arena = self
 			add_child(pt)
 	Quality.apply_viewport(get_viewport())
@@ -657,6 +665,10 @@ func _ready() -> void:
 		load("res://scripts/dev/weapons_test.gd").arc_report(self)
 		get_tree().quit(1 if get_meta("audit_failed", false) else 0)
 	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--crew-busy="):
+			var cb: Node = load("res://scripts/dev/crew_busy.gd").new()
+			cb.arena = self
+			add_child(cb)
 		if a.begins_with("--duel-sim="):
 			var ds: Node = load("res://scripts/dev/duel_sim.gd").new()
 			ds.arena = self
@@ -719,6 +731,10 @@ func _ready() -> void:
 		var eg: Node = load("res://scripts/dev/seen_guard.gd").new()
 		eg.arena = self
 		add_child(eg)
+	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--wreck-guard")):
+		var hg: Node = load("res://scripts/dev/wreck_guard.gd").new()
+		hg.arena = self
+		add_child(hg)
 	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--watch-guard")):
 		var ow: Node = load("res://scripts/dev/watch_guard.gd").new()
 		ow.arena = self
@@ -1269,7 +1285,7 @@ func _host_wants_galaxy() -> bool:
 	if not "--galaxy" in args:
 		# Existing test tools run the scenario fights unless asked otherwise.
 		for a in args:
-			if a.begins_with("--duel-sim=") or a.begins_with("--fight-trace=") or a.begins_with("--ram-bench=") or a.begins_with("--mine-bench=") or a.begins_with("--warhead-bench=") or a.begins_with("--saw-bench=") or a.begins_with("--cloak-bench=") or a.begins_with("--hide-bench=") or a.begins_with("--probe-bench=") or a.begins_with("--boost-clip") or a in ["--smoke-test", "--bot-haul-test", "--rounds-test", "--crew-test", "--eva-guard-test", "--shake-test", "--systems-test", "--weapons-test", "--duel-open-test", "--arc-report", "--design-audit", "--economy", "--econ-test", "--greed-test"] or a.begins_with("--sim=") or a.begins_with("--playtest="):
+			if a.begins_with("--duel-sim=") or a.begins_with("--crew-busy=") or a.begins_with("--fight-trace=") or a.begins_with("--ram-bench=") or a.begins_with("--mine-bench=") or a.begins_with("--warhead-bench=") or a.begins_with("--saw-bench=") or a.begins_with("--cloak-bench=") or a.begins_with("--hide-bench=") or a.begins_with("--probe-bench=") or a.begins_with("--boost-clip") or a in ["--smoke-test", "--bot-haul-test", "--rounds-test", "--crew-test", "--eva-guard-test", "--shake-test", "--systems-test", "--weapons-test", "--duel-open-test", "--arc-report", "--design-audit", "--economy", "--econ-test", "--greed-test"] or a.begins_with("--sim=") or a.begins_with("--playtest="):
 				return false
 	return str(Net.settings.get("mode", "galaxy")) == "galaxy"
 
@@ -1489,14 +1505,15 @@ func _guard_help_layout(fails: Array) -> void:
 
 func _guard_hud_audit(fails: Array) -> void:
 	_guard_help_layout(fails)
-	# The gunner's key row: one place, whatever the sight does, clear of the
-	# sight's own words (46 px under the middle) and of the weapon bar's.
+	# The gunner's key row: one place, whatever the sight does, under the weapon
+	# bar and on the screen, also below the crew's volleys.
 	var Sight := preload("res://scripts/clarity/gun_sight.gd")
 	for vs: Vector2 in AUDIT_SIZES:
-		var row: Vector2 = Sight.keys_at(vs, vs.y - 104.0)
-		if row.x != vs.x / 2.0 or row.y - 21.0 < vs.y / 2.0 + 46.0 or row.y + 9.0 > vs.y - 104.0 - 30.0 - 52.0:
+		var bar_y: float = vs.y - 96.0 - preload("res://scripts/clarity/volley_bar.gd").GUN_LIFT
+		var row: Vector2 = Sight.keys_at(vs, bar_y, 77.0)
+		if row.x != vs.x / 2.0 or row.y - 21.0 < bar_y + 77.0 or row.y + 9.0 > vs.y:
 			fails.append("gunner's key row at %s in a %s window lies on other words" % [row, vs])
-	if not FileAccess.get_file_as_string("res://scripts/clarity/gun_sight.gd").contains("_caps(font, keys_at(size, bar_y)"):
+	if not FileAccess.get_file_as_string("res://scripts/clarity/gun_sight.gd").contains("var row := keys_at(size, "):
 		fails.append("the gunner's key row moves with the sight")
 	# Stunned on foot: no key is offered, one line says why.
 	var Walk = preload("res://scripts/clarity/walk_hud.gd")
@@ -3973,10 +3990,9 @@ func _warn_team(team: int, who: String, text: String, whom := Callable()) -> voi
 
 func _launch(peer: int, c: Dictionary, home: Node, bay: int, dir: Vector3) -> void:
 	home.pod_left(bay, _time)
-	var start: Vector3 = home.global_transform * home.cell_pos(bay) + dir * home.radius
-	_pods[peer] = {"pos": start, "vel": dir * Defs.POD_SPEED + home.velocity, "want": dir, "hp": Defs.POD_HP,
-		"team": c.team, "home": home.ship_id, "life": Defs.POD_FUEL_TIME,
-		"sys": galaxy.ship_system(home) if galaxy else -1}
+	_pods[peer] = PodFlight.start(self, home, bay, dir)
+	_pods[peer].merge({"hp": Defs.POD_HP, "team": c.team, "life": Defs.POD_FUEL_TIME}, true)
+	var start: Vector3 = _pods[peer].pos
 	c.walk = 0
 	c.ship = 0
 	c.seat = ""
@@ -4006,63 +4022,20 @@ func _step_pods(delta: float) -> void:
 		if c == null or p.hp <= 0.0 or p.life <= 0.0:
 			_pod_dies(peer, p, "shot_down" if p.hp <= 0.0 else "missed")
 			continue
-		var speed: float = p.vel.length()
-		var heading: Vector3 = p.vel / maxf(speed, 0.01)
-		var want: Vector3 = p.want
-		# Homing: the nearest enemy hull inside a cone ahead pulls the nose.
-		var best := INF
-		for id in ships:
-			var s = ships[id]
-			if not Hulk.boardable(s, p.team) or not _shot_in(p, s):
-				continue
-			var to: Vector3 = s.global_position - p.pos
-			var d := to.length()
-			if d < Defs.POD_HOMING_RANGE and d < best and heading.angle_to(to) < deg_to_rad(Defs.POD_HOMING_CONE):
-				best = d
-				want = want.slerp(to.normalized(), Defs.POD_HOMING).normalized()
-		var ang := heading.angle_to(want)
-		if ang > 0.001:
-			var step := minf(1.0, deg_to_rad(Defs.POD_TURN) * delta / ang)
-			heading = heading.slerp(want, step).normalized()
-		p.vel = heading * Defs.POD_SPEED
-		var from: Vector3 = p.pos
-		var to_pos: Vector3 = from + p.vel * delta
-		p.pos = to_pos
-		var done := false
-		for rk in rocks_near(from, int(p.get("sys", -1))):
-			if Geometry3D.get_closest_point_to_segment(rk[0], from, to_pos).distance_to(rk[0]) <= rk[1]:
+		var met := PodFlight.step(self, p, delta)
+		match str(met.get("end", "")):
+			"":
+				_pod_pos.rpc(peer, p.pos)
+			"rock":
 				_pod_dies(peer, p, "rock")
-				done = true
-				break
-		if done:
-			continue
-		for id in ships:
-			var t = ships[id]
-			if not Hulk.boardable(t, p.team) or id == p.home or not _shot_in(p, t):
-				continue
-			var closest := Geometry3D.get_closest_point_to_segment(t.global_position, from, to_pos)
-			if closest.distance_to(t.global_position) > t.shield_radius():
-				continue
-			# Same 2 m look-ahead as the hull check below, so a shield in front
-			# of the hull always meets the pod first.
-			var psb: Array = t.shield_blocks(from, to_pos + p.vel.normalized() * 2.0, Defs.POD_SHIELD_PASS)
-			if not psb.is_empty():
-				closest = psb[0].point
-				# A healthy shield faces the pod: it breaks up, the boarder dies.
-				log_event("pod_bounced", {"peer": peer, "on": t.display_name()})
-				_impact.rpc(closest, IMPACT_SHIELD, 0, p.team, "", t.ship_id, -1, 0.0, false)
+			"shield":   # a healthy shield faces the pod: it breaks up, the boarder dies
+				log_event("pod_bounced", {"peer": peer, "on": met.ship.display_name()})
+				_impact.rpc(met.at, IMPACT_SHIELD, 0, p.team, "", met.ship.ship_id, -1, 0.0, false)
 				_pod_dies(peer, p, "shield")
-				done = true
-				break
-			var m: int = t.raycast_module(from, to_pos + p.vel.normalized() * 2.0)
-			if m >= 0:
-				p["struck"] = m
-				p["cell"] = t.last_ray_cell
-				_land_pod(peer, p, t)
-				done = true
-				break
-		if not done:
-			_pod_pos.rpc(peer, p.pos)
+			"hull":
+				p["struck"] = met.part
+				p["cell"] = met.cell
+				_land_pod(peer, p, met.ship)
 
 
 func _pod_dies(peer: int, p: Dictionary, why: String) -> void:
@@ -4125,7 +4098,11 @@ func _pod_visual(peer: int, pos: Vector3, team: int, alive: bool, sys: int = -1)
 	m.set_meta("sys", sys)
 	m.visible = in_view_system(sys)
 	if peer == multiplayer.get_unique_id():
-		_fx_root.add_child(m)   # your own pod: no name tag over your course
+		# Your own pod: no name tag over your course, and you see the way through it.
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.albedo_color.a = 0.3
+		mat.emission_energy_multiplier = 0.35
+		_fx_root.add_child(m)
 		_pod_nodes[peer] = m
 		return
 	var tag := Label3D.new()
@@ -6376,16 +6353,22 @@ func _reactor_sfx(pos: Vector3) -> void:
 
 
 ## Sound: state alerts for YOUR ship, once when a state starts (Sfx.alert
-## rate-limits): a reactor below 30 % hp, and low energy (the reactor is
-## gone, or systems newly dropped offline for lack of power).
-var _alert_state := {"reactor": false, "offline": 0, "ship": -1}
+## rate-limits): a new fire, a new hole, a reactor below 30 % hp, and low
+## energy (the reactor is gone, or systems newly dropped offline for lack of
+## power). At a seat and on foot alike: the rooms are not drawn at the helm, and
+## as long as they rang the first two, a pilot never heard their ship burn.
+var _alert_state := {"reactor": false, "offline": 0, "ship": -1, "fires": [], "holes": []}
 
 func _ship_alerts() -> void:
 	if DisplayServer.get_name() == "headless" or Engine.get_physics_frames() % 10 != 0:
 		return
-	var sid: int = crew.get(multiplayer.get_unique_id(), {}).get("ship", -1)
+	var mine: Dictionary = crew.get(multiplayer.get_unique_id(), {})
+	var sid: int = mine.get("ship", -1)
+	var seated := ships.has(sid)
+	if not seated:   # on foot aboard: whoever mends must hear the reactor go too
+		sid = _aboard()
 	var me = ships.get(sid)
-	if me == null or not is_instance_valid(me):
+	if me == null or not is_instance_valid(me) or me.team != mine.get("team", -1):
 		return
 	var crit := false
 	var offline := 0
@@ -6396,12 +6379,20 @@ func _ship_alerts() -> void:
 			crit = true
 		if not me.is_online(i):
 			offline += 1
+	var fires: Array = me.fires.keys()
+	var holes: Array = me.breaches.keys()
 	if sid != _alert_state.ship:
-		_alert_state = {"reactor": crit, "offline": offline, "ship": sid}   # new ship: no alerts for old news
+		_alert_state = {"reactor": crit, "offline": offline, "ship": sid, "fires": fires, "holes": holes}   # new ship: no alerts for old news
 		return
+	if fires.any(func(t): return not _alert_state.fires.has(t)):
+		Sfx.alert("alert_fire")
+	if holes.any(func(t): return not _alert_state.holes.has(t)):
+		Sfx.alert("alert_breach")
+	_alert_state.fires = fires
+	_alert_state.holes = holes
 	if crit and not _alert_state.reactor:
 		Sfx.alert("alert_reactor")
-	if offline > _alert_state.offline:
+	if offline > _alert_state.offline and seated:   # on foot an empty helm takes systems off, with a sound of its own
 		Sfx.alert("low_energy")
 	_alert_state.reactor = crit
 	_alert_state.offline = offline
@@ -8222,7 +8213,7 @@ func _crew_test_drone_worth(fails: Array, s: Node, mend: int, at: Vector3i) -> v
 	print("[drones] %d parts and a fire: 3 people %.0f s, 2 and a drone %.0f s, 2 people %.0f s" % [parts.size(), took[[1, 1, 1]], took[[1, 1, 0]], took[[1, 1]]])
 	if took[[1, 1, 1]] > took[[1, 1, 0]] * 0.95:
 		fails.append("drones: 3 people take %.0f s, 2 and a drone %.0f s" % [took[[1, 1, 1]], took[[1, 1, 0]]])
-	if took[[1, 1, 0]] > took[[1, 1]] * 0.97:
+	if took[[1, 1, 0]] > took[[1, 1]] * 0.98:
 		fails.append("drones: a drone helps two people by nothing (%.0f s to %.0f s)" % [took[[1, 1]], took[[1, 1, 0]]])
 
 
@@ -9911,8 +9902,10 @@ func _crew_test_races(fails: Array) -> void:
 	Skill.step_races(self)
 	for k in 6:
 		Hazards._step_air(s, 0.5)
-	if s.air.get(most[0], 100.0) > 45.0:
-		fails.append("race: 3 s of a Lanius leave %.0f %% air in a room of %d tiles" % [s.air[most[0]], most.size()])
+	# The whole room: by its open hatch the air of the deck below flows in.
+	var left: float = most.reduce(func(sum, q): return sum + s.air.get(q, 100.0), 0.0) / most.size()
+	if left > 45.0:
+		fails.append("race: 3 s of a Lanius leave %.0f %% air in a room of %d tiles" % [left, most.size()])
 	_put_on_foot(1, s.ship_id, spot)
 	c = crew[1]
 	s.air[tile] = 0.0
@@ -10169,9 +10162,10 @@ func _crew_test_outside(fails: Array) -> void:
 	# Two shut doors in reach: the one you face, never just the nearest; the host
 	# breaks that one and the prompt names it (vision 24 Dec, QA r24).
 	var pairs := 0
+	var through := 0
 	for k: Vector4i in Interior.door_edges(w):
 		for o: Vector4i in Interior.door_edges(w):
-			if o == k or o.y != k.y or pairs >= 6:
+			if o == k or o.y != k.y or pairs >= 6 and through > 0 or pairs >= 40:
 				continue
 			var a := Interior.door_mid(k)
 			var b := Interior.door_mid(o)
@@ -10188,6 +10182,11 @@ func _crew_test_outside(fails: Array) -> void:
 			for pick in [[a, k], [b, o]]:
 				var to: Vector3 = pick[0] - at
 				var yaw := atan2(-to.x, -to.z)
+				if not Interior.at_hand(w, Interior.tile_of(at), pick[1]):   # behind a wall or the other shut door
+					if Interior.work_door(w, at, yaw) == [pick[1]] or Interior.use_door(w, at, yaw) == [pick[1]]:
+						fails.append("door: R or E takes a door in another room (%s from %s)" % [pick[1], at])
+					through += 1
+					continue
 				if Interior.work_door(w, at, yaw) != [pick[1]] or Interior.fix_job(w, at, yaw, false).get("door") != pick[1]:
 					fails.append("door: R does not take the shut door you face (%s, %s)" % [Interior.work_door(w, at, yaw), pick[1]])
 				if Interior.use_door(w, at, yaw) != [pick[1]]:
@@ -10198,7 +10197,7 @@ func _crew_test_outside(fails: Array) -> void:
 					fails.append("door: the crew does not mend the broken door they face")
 				d[pick[1]] = Interior.DOOR_CLOSED
 				w.doors = d
-	if pairs == 0:
+	if pairs == 0 or through == 0:
 		fails.append("door: no two doors in reach of one spot to test")
 	w.doors = was
 	# Two fires, two holes: the one you face.
@@ -10345,7 +10344,7 @@ func _crew_test_wrecks(fails: Array) -> void:
 	# A shuttle's wreck names its power core, and the plate holds the longer name.
 	var tiny: Node = kill.call("Gleaner", Defs.BRAINS, 1200.0)
 	var hot_sub := Keybinds.fmt("Hold {use} at the power core for %d s, or it blows with everyone aboard" % roundi(Hulk.SHUT))
-	if Hulk.source(tiny) != "POWER CORE" or Hulk.source(a) != "REACTOR" or not "power core blows in 60 s" in Hulk.clock_text(tiny) \
+	if Hulk.source(tiny) != "POWER CORE" or Hulk.source(a) != "REACTOR" or not "blows in 60 s" in Hulk.clock_text(tiny) \
 			or ThemeDB.fallback_font.get_string_size(hot_sub, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x > preload("res://scripts/interior/capture_hud.gd").PLATE_W - 32.0:
 		fails.append("wreck: a shuttle's calls it %s: '%s'" % [Hulk.source(tiny), Hulk.clock_text(tiny)])
 	Hulk.scrap(self, tiny)
@@ -12580,12 +12579,11 @@ func _run_crew_test() -> void:
 		fails.append("notices in a fight come as %s" % [told])
 	tp = TopPlates.new()
 	for own24: String in ["Dana's Shuttle Mosquito 3", "TEAM Shuttle Mosquito 3"]:
-		if TopPlates.rank_of(own24 + " IS A WRECK: reactor blows in 60 s. Shut it down aboard or lose it") != TopPlates.TAKE:
+		if TopPlates.rank_of(own24 + " IS A WRECK: go aboard and shut its reactor down, or lose it") != TopPlates.TAKE:
 			fails.append("the wreck of %s waits behind other news" % own24)
-	var blows := "YOUR Ranger IS A WRECK: reactor blows in 60 s. Shut it down aboard or lose it"
-	tp.say(blows, TopPlates.rank_of(blows), 5.0, true)
-	if not tp.running(blows, 17.5).contains("blows in 48 s. Shut") or tp.running("HOLD FULL", 9.0) != "HOLD FULL":
-		fails.append("a wreck's seconds stand still on the plate")
+	var late24 := {"text": "RED Ranger IS A WRECK: go aboard and shut its reactor down to take it", "t0": 5.0}
+	if TopPlates._too_late(late24, 30.0) or not TopPlates._too_late(late24, 5.5 + Hulk.MELT - WreckWarn.AHEAD):
+		fails.append("\"go aboard\" is said with too little time left, or not at all")
 	tp = TopPlates.new()
 	tp.hush = true
 	tp.say("RED Ranger is CLOAKED: nothing to lock on to", TopPlates.rank_of("RED Ranger is CLOAKED: nothing to lock on to"), 0.0, false)

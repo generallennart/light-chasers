@@ -902,7 +902,7 @@ func _npc_hands() -> void:
 func _line_tells_true(what: String, design: Dictionary, bow: Vector3, must: Array, lap: int) -> void:
 	var prey := _spawn(0, "Mosquito", Vector3(0, 400, 0), 0.0)
 	prey.set_meta("bots_gone", true)
-	prey.set_meta("covered", true)   # it lives through the lap
+	prey.set_meta("tutorial_safe", true)   # it lives through the lap
 	var base: Node = arena.ships[arena.spawn_ship_at(Pirates.PIRATE_TEAM, "Base", design, Vector3(0, 400, 300), 0.0)]
 	var told := {}    # gun seat -> last frame it was counted
 	var fired := {}
@@ -910,6 +910,8 @@ func _line_tells_true(what: String, design: Dictionary, bow: Vector3, must: Arra
 	var seen: int = arena._next_proj_id
 	for f in lap:
 		var turn := TAU * f / lap
+		for i in prey.hp.size():
+			prey.hp[i] = prey.max_hp[i]
 		prey.global_position = base.to_global(bow.rotated(Vector3.UP, turn) * 260.0 + Vector3(0, 90.0 * sin(turn * 3.0), 0))
 		for i in Gunnery.guns_facing(base, prey):
 			told[base.seat_of[i]] = f
@@ -919,7 +921,11 @@ func _line_tells_true(what: String, design: Dictionary, bow: Vector3, must: Arra
 			if p.get("owner", 0) != base.ship_id or not Defs.family(p.weapon) in ["laser", "cannon", "rocket"]:
 				continue
 			fired[p.seat] = int(fired.get(p.seat, 0)) + 1
-			if f - int(told.get(p.seat, -1000)) > 60:   # a burst may end just after
+			# At the edge of its arc a hired gunner's aim error lets a gun fire past
+			# a shuttle it cannot reach: only a shot that points at the hull counts.
+			var to: Vector3 = prey.global_position - p.pos
+			var points: bool = (p.vel as Vector3).angle_to(to) < asin(minf(1.0, prey.radius / to.length()))
+			if points and f - int(told.get(p.seat, -1000)) > 60:   # a burst may end just after
 				lies[p.seat] = roundi(rad_to_deg(turn))
 		seen = arena._next_proj_id
 	_check(lies.is_empty() and must.all(func(g): return fired.has(g)), "%s: every gun that fires at a shuttle was counted in the window (shots %s, uncounted at degrees %s)" % [what, fired, lies])
@@ -2414,7 +2420,7 @@ func _warhead_way() -> void:
 			break
 	_check(near > 25.0 and (p.pos as Vector3).distance_to(b.global_position) < b.radius, "in flight it turns away from what stands in its bow")
 	# The moment and the side it strikes, for the plate: against the flight itself, their ship under way.
-	b.velocity = Vector3(9, 0, 9)
+	b.velocity = Vector3(9, 0, 4)   # not along the very edge of its shield: a hair decides there
 	var ends: Dictionary = Warhead.arrival(arena, from, vel, 0.0, b, -1, free)
 	var spot: Vector3 = from
 	var fast: Vector3 = vel

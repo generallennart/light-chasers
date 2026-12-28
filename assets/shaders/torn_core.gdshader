@@ -31,10 +31,12 @@ void fragment() {
 	float open = smoothstep(0.05, 0.13, deep);
 	// Cooled plates float on the melt; cracks run a little way into the crust.
 	float vein = 1.0 - smoothstep(0.0, 0.09, abs(vn(lp * 4.0 + 9.0) - 0.5));
-	float hot = open * (0.35 + 0.65 * smoothstep(0.35, 0.62, n)) + (1.0 - open) * vein * 0.35 * smoothstep(0.0, 0.06, deep + 0.03);
-	ALBEDO = crust * (0.55 + 0.7 * n);
+	// (Mostly plates: before a whole face of open melt no shot, ship or word shows.)
+	float seam = max(1.0 - smoothstep(0.0, 0.075, abs(vn(lp * 6.0 + 2.0) - 0.5)), 0.6 - 0.6 * smoothstep(0.0, 0.06, abs(vn(lp * 17.0 + 5.0) - 0.5)));
+	float hot = open * (0.13 + 0.12 * smoothstep(0.35, 0.62, n) + 0.75 * seam) + (1.0 - open) * vein * 0.35 * smoothstep(0.0, 0.06, deep + 0.03);
+	ALBEDO = crust * (0.55 + 0.7 * n) * mix(1.0, 0.5, open);
 	ROUGHNESS = 1.0;
-	EMISSION = mix(mantle, heart, smoothstep(0.25, 0.6, deep) * n * 1.4) * hot * glow;
+	EMISSION = mix(mantle, heart, smoothstep(0.25, 0.9, deep) * seam * 0.6) * hot * glow * mix(1.0, 2.6, smoothstep(20000.0, 90000.0, length(VERTEX)));   // far off its seams are thinner than a pixel: seen from the gates it must still glow
 }
 
 void light() {
