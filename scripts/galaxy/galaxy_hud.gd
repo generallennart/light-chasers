@@ -1336,6 +1336,8 @@ func _draw_finds(sys_id: int, to_map: Callable) -> void:
 ## ground, on every map from the start, like the worlds themselves.
 func _draw_sites(sys: Dictionary, to_map: Callable) -> void:
 	for si in LandingSites.all(sys):
+		if not galaxy.site_known(_my_team(), sys.id, si):
+			continue
 		var p: Vector2 = to_map.call(si.pos)
 		LandingSites.draw_sign(self, p)
 		_ml_used.append(Rect2(p - Vector2(10, 14), Vector2(20, 18)))
