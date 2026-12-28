@@ -85,7 +85,7 @@ def mouse_words():
 
 # One fact, one wording (vision, 28 Dec): how far a cloud lets anybody see, and
 # no promise that you are hidden. These were said before.
-OLD_WAYS = re.compile(r"hides ships past|nebula · you see only|can't be seen past|unseen · slow|nobody sees you", re.I)
+OLD_WAYS = re.compile(r"hides ships past|nebula · you see only|can't be seen past|unseen · slow|nobody sees you|slow is unseen|hides slow ships", re.I)
 
 
 def old_ways():

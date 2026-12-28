@@ -149,6 +149,7 @@ func _setup(r: String) -> void:
 		"dead":
 			arena.crew[1].merge({"walk": 0, "seat": "", "ship": 0, "dead": 20.0, "hp": 0.0}, true)
 			arena.crew[1].erase("pod")
+			arena.crew[1].erase("eva")
 			arena._sync_crew.rpc(arena.crew)
 		"watch":
 			if not _ctl.watching.on():
@@ -261,7 +262,7 @@ func _tests() -> Dictionary:
 			_by(_me, ["reactor"]); _me.set_module_hp(i, _me.max_hp[i] * 0.4)],
 		"take a battery": [func() -> Variant: return arena.crew[1].get("carry", 0), 1.4, func() -> void: _by(_me, ["reactor"])],
 		"at a door": [func() -> Variant: return [_me.doors.duplicate(), _me.locked_doors.duplicate()], 0.1, door],
-		"in the pod bay": [func() -> Variant: return arena.crew[1].has("pod"), 0.1, _at_pod],
+		"in the pod bay": [func() -> Variant: return arena.crew[1].has("pod"), 2.5, _at_pod],
 		"shoot": [func() -> Variant: return arena.crew[BOARDER].hp if arena.crew.has(BOARDER) else -1.0, 0.2, _face_off],
 		"break the part": [func() -> Variant: return foe.hp.duplicate(), 1.5, func() -> void: _by(foe, ["reactor"])],
 		"fly": [_eva_at, 0.7],
@@ -316,12 +317,16 @@ func _at_wreck() -> void:
 	arena.crew[1].item = {}
 	var at: Vector3 = _me.global_position + Vector3(0, _me.radius + 90.0, 0)
 	arena.evas[1].pos = at
+	arena.evas[1].erase("frame")   # its place beside the ship is reckoned anew
 	arena.evas[1].vel = Vector3.ZERO
 	arena.economy.wrecks[9901] = {"pos": at + Vector3(0, 7, 0), "radius": 3.0, "team": 1, "pool": {"ferrite": 60.0}, "born": arena.economy.time, "value0": 60.0, "sys": int(arena.evas[1].get("sys", -1))}
 
 
 ## Every plate of the hull is hurt, so the one in reach is too.
 func _at_hole() -> void:
+	arena.evas[1].pos = Eva.hatch_outside(_me, arena.crew[1].hatch_at[1])
+	arena.evas[1].erase("frame")
+	arena.evas[1].vel = Vector3.ZERO
 	for i in _me.types.size():
 		if Defs.family(_me.types[i]) in ShipInterior.STRUCTURE:
 			_me.set_module_hp(i, _me.max_hp[i] * 0.5)

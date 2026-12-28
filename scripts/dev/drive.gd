@@ -19,6 +19,7 @@ extends Node
 ##   wound SHARE (your ship keeps that share of every part)
 ##   tally (from now on it counts what I do in a fight; prints it each time)
 ##   look DX DY (the mouse moves, at a gun) | trigger on|off (left button held)
+##   where (my tile, the four beside it, what is shut)
 ##   speed N (the game runs N times as fast; wait counts its seconds)
 
 var dir := ""
@@ -238,6 +239,14 @@ func _do(line: String) -> void:
 					var at := NearEnd.last_of(s, "brain")
 					s.hp[at] = s.max_hp[at] * 0.15
 				a._kill(1, "shot")
+		"where":   # my tile and the four beside it: is there a way, is a door shut
+			for a in get_tree().root.find_children("*", "", true, false).filter(func(q): return q.has_method("eva_step_out")):
+				var s: Node = a.ships[a.crew[1].ship if int(a.crew[1].ship) != 0 else a.crew[1].walk]
+				var at: Vector3 = a.avatar_pos[1][1] if a.avatar_pos.has(1) else Vector3.ZERO
+				var t: Vector3i = ShipInterior.tile_of(at)
+				print("[drive] where ", at, " tile ", t, " of ", s.display_name())
+				for d: Vector3i in [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 0, 1), Vector3i(0, 0, -1)]:
+					print("[drive]   ", d, " ", ShipInterior.room_here(s, ShipInterior.tile_center(t + d)), " walkable ", ShipInterior.walkable(s, t + d), " connected ", ShipInterior.connected(s, t, t + d), " shut ", ShipInterior.door_blocks(s, t, t + d))
 		"speed": Engine.time_scale = n.call(1)
 		"key":
 			await _key(w[1], true)

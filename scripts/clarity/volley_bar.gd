@@ -574,14 +574,14 @@ func _draw() -> void:
 			# Can't bear on the target or reach it: a grey cap and the reason.
 			draw_rect(Rect2(r.position, Vector2(r.size.x, 5.0)), CAP)
 			caps_now[g] = true
-			var rs: String = why_word(why.get(g, "" if far else "far"))
+			var rs: String = "" if dry.has(g) and out_of_battery else why_word(why.get(g, "" if far else "far"))   # the empty battery stands there, it comes first
 			var rw := _font.get_string_size(rs, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
 			draw_string_outline(_font, r.end - Vector2(rw + 5.0, 6.0), rs, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, 4, Color(0, 0, 0, 0.9))
 			draw_string(_font, r.end - Vector2(rw + 5.0, 6.0), rs, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1, 1, 1, 0.9))
 		# Name fitted to the room left by the X / NO ARC marks: long form,
 		# then the plain name, then the family ("LASER"), never cut mid-word.
 		var room := r.size.x - 12.0 - (28.0 if not alive else 0.0)
-		if (why.has(g) or short.has(g) and not far) and alive and on:
+		if (why.has(g) or short.has(g) and not far) and alive and on and not (dry.has(g) and out_of_battery):
 			room -= _font.get_string_size("TOO FAR" if not why.has(g) else "NO ARC", HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 10.0
 		# The whole array is one weapon to its gunner, not its aperture.
 		var full_nm: String = "BEAM ARRAY" if ship.types[g] == "aperture" else Clarity.part_name(ship.types[g]).to_upper()
@@ -601,8 +601,6 @@ func _draw() -> void:
 		var short := ""   # a narrow tile: the target window names the part
 		if probe.size() > 0 and tail.contains(" HACK") or tail.contains("  PROBE ON"):
 			short = "HACKING %d s" % probe[2] if probe[2] > 0 else ("CLICK: HACK" if on and c >= 1.0 else "PROBE IS ON")
-		elif cuts.has(g) and guns.size() > 1:
-			short = ShipSystems.halberd_word(cuts[g])   # the cut line shows which gun it is
 		if alive and not dry.has(g) and not dead.has(g) and not offs.has(g):
 			room -= _low_sign(r, ship, g, _font.get_string_size("NO ARC", HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 10.0 if why.has(g) and on else 0.0)
 		else:

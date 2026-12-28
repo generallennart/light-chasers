@@ -543,7 +543,7 @@ func _systems(s: Node, cam: Camera3D, me: Dictionary) -> void:
 	# that goes, unless your own room burns or a boarder is in it.
 	troubles_said = []
 	if not stunned and not _refuge_arrow(s, cam, pulse):   # who can't move is sent nowhere
-		var troubles := _trouble_arrows(s, cam, pulse, reach, best >= 0) if s.team == me.get("team", -1) else 0
+		var troubles := _trouble_arrows(s, cam, pulse, reach, best >= 0 or PodSight.on) if s.team == me.get("team", -1) else 0
 		if troubles > 0:
 			pass
 		elif best >= 0:
@@ -1184,7 +1184,7 @@ func _next_job(s: Node, cam: Camera3D, low_any: bool, pulse: float, reach: Dicti
 					pick = i
 					word = Keybinds.fmt("TAKE %s: hold {use}") % dry if Interior.in_reach(s, here, i) else "TO THE STORAGE: take %s" % dry
 	# 4. A free station.
-	if pick < 0 and not "job_seat" in quiet and not _foe_near and not Clarity.sheet_no_marks:
+	if pick < 0 and not PodSight.on and not "job_seat" in quiet and not _foe_near and not Clarity.sheet_no_marks:
 		for i in s.types.size():
 			var st: String = "helm" if s.types[i] in Defs.BRAINS else s.seat_of[i]
 			if st == "" or s.hp[i] <= 0.0 or i != Interior.seat_part(s, st) or not st in s.seats() or arena.seat_taken(s.ship_id, st) or not _can_reach(s, i, reach) or _shut(s, s.cells[i]):

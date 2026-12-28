@@ -11,8 +11,8 @@ Both lists are for a person to judge; most lines are right to be silent.
 """
 import collections, json, re, sys
 
-BEFORE, AFTER, RINGS = 0.6, 0.9, 6
-COMMON = re.compile(r"^(sp_|ambient|ship_hum|interior_hum|flight_|thruster|hulk_hum|.*_loop|.*_fire|.*_fire_.*|hit_|explosion|break_|footstep|mine_piece|shield_hit|impact|pd_|missile_launch|missile_ignite|shot_intercept)")
+BEFORE, AFTER, RINGS, FIRST = 0.6, 0.9, 6, 1.0
+COMMON = re.compile(r"^(?!alert_)(sp_|ambient|ship_hum|interior_hum|flight_|thruster|hulk_hum|.*_loop|.*_fire|.*_fire_.*|hit_|explosion|break_|footstep|mine_piece|shield_hit|impact|pd_|missile_launch|missile_ignite|shot_intercept)")
 
 
 def cue(f):
@@ -45,7 +45,10 @@ def main():
             e[0] += 1
             for c in {c for s, c in starts if at - BEFORE <= s <= at + AFTER}:
                 e[3 if COMMON.match(c) else 2][c] += 1
-    print("%.1f minutes, %d different lines" % (total / 60, len(lines)))
+    start = [k for k in lines if lines[k][4] < FIRST and lines[k][0] == 1]
+    for k in start:
+        del lines[k]
+    print("%.1f minutes, %d different lines (%d more stood there from the start)" % (total / 60, len(lines), len(start)))
     for title, silent in (("SILENT", True), ("WITH A SOUND", False)):
         print("\n== %s" % title)
         for k, (n, who, own, common, at, w) in lines.items():

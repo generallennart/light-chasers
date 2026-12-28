@@ -2721,6 +2721,15 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 						half.append(to_map.call((sp.at as Vector3) + sp.side * e * (float(sp.open) + sin(u) * float(sp.body)) + sp.dir * cos(u) * float(sp.body)))
 					draw_colored_polygon(half, Color(0.72, 0.6, 0.5))
 					draw_line(half[0], half[12], Color(1.0, 0.62, 0.3), 2.0)
+				# The way through: a dashed line across the rock with an arrow at both ends.
+				var far: float = float(f.width) * 0.5 + 9000.0
+				var from: Vector2 = to_map.call((sp.at as Vector3) - sp.dir * far)
+				var to: Vector2 = to_map.call((sp.at as Vector3) + sp.dir * far)
+				var along := (to - from).normalized()
+				draw_dashed_line(from, to, Color(0.95, 0.98, 1.0), 2.0, 6.0)
+				for tip: Array in [[from, -along], [to, along]]:
+					var d: Vector2 = tip[1]
+					draw_polyline(PackedVector2Array([tip[0] - d * 7.0 + d.orthogonal() * 6.0, tip[0], tip[0] - d * 7.0 - d.orthogonal() * 6.0]), Color(0.95, 0.98, 1.0), 2.0, true)
 			_:
 				# Dotted outline for soft volumes (nebulae, storms, radiation).
 				# (Standing belts are filled at their true shape already.)
