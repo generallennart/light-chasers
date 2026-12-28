@@ -168,7 +168,9 @@ func _process(_delta: float) -> void:
 
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed:
-		if event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+		if event.button_index in [MOUSE_BUTTON_WHEEL_DOWN, MOUSE_BUTTON_WHEEL_UP] and _take_area.has_point(event.position):
+			_take_scroll += 1 if event.button_index == MOUSE_BUTTON_WHEEL_DOWN else -1   # kept in bounds when drawn
+		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 			_scroll += 1
 		elif event.button_index == MOUSE_BUTTON_WHEEL_UP:
 			_scroll = maxi(0, _scroll - 1)
@@ -657,10 +659,7 @@ func _design_button(b: Rect2, label: String, can: bool, change: String) -> void:
 
 func _draw_take(r: Rect2, me: Dictionary) -> void:
 	var arena: Node = econ().arena
-	var ids: Array = arena.ships.keys()
-	ids.sort()
 	var y := r.position.y + 24
-	var any := false
 	# Its own block, with the ship it goes to by name (vision, r1).
 	var here = arena.ships.get(me.get("ship", 0) if me.get("ship", 0) != 0 else me.get("walk", 0))
 	if here != null and CrewDrones.on(here) and here.team == me.team and CrewDrones.room(here) > 0:
@@ -677,32 +676,95 @@ func _draw_take(r: Rect2, me: Dictionary) -> void:
 			y += 13
 		y += 47
 	_t(Vector2(r.position.x, y - (8 if y > r.position.y + 24 else 10)), "TAKE A SHIP", DIM, 13)
-	for id in ids:
-		var s = arena.ships[id]
-		if not s.alive or s.team != me.team or econ().is_base(s) or me.get("ship", 0) == id:
-			continue
-		var free_seat := ""
-		for seat in s.seats():
-			if not arena.seat_taken(id, seat):
-				free_seat = seat
-				break
-		if free_seat == "":
-			continue
-		if y + 28 > r.end.y:
-			break
-		var parked: bool = id in hud.view.snap.get("parked", [])
+	var rows := take_rows(arena, int(me.team), int(me.get("ship", 0)), hud.view.snap.get("parked", []))
+	if rows.is_empty():
+		_t(Vector2(r.position.x, y + 16), "No free ships or seats right now.", DIM, 13)
+		return
+	# What does not fit is counted, and the wheel brings it (QA 28 Dec: the ship
+	# they had just paid for was the seventh of four rows).
+	var fit := maxi(1, int((r.end.y - y) / TAKE_STEP))
+	_take_area = Rect2(r.position.x, y, r.size.x, r.end.y - y)
+	_take_scroll = clampi(_take_scroll, 0, maxi(0, rows.size() - fit))
+	for row: Dictionary in rows.slice(_take_scroll, _take_scroll + fit):
 		var b := Rect2(r.position.x, y, r.size.x, 26)
 		draw_rect(b, Color(1, 1, 1, 0.05))
 		draw_rect(b, Color(LINE, 0.6), false, 1.0)
-		var txt: String = ("Take the parked spare %s (pilot)" % s.design.name) if parked else ("Join %s as %s" % [s.design.name, DesignLib.SEAT_NAMES.get(free_seat, free_seat)])
+		var end := b.end.x - 10.0
+		if row.ids.size() > 1:
+			var many := "%d there" % row.ids.size()
+			end -= _font.get_string_size(many, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+			_t(Vector2(end, b.position.y + 18), many, DIM, 12)
+		var txt: String = row.text
+		while txt.length() > 4 and _font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x > end - b.position.x - 20.0:
+			txt = txt.trim_suffix("…").left(-1) + "…"
 		_t(b.position + Vector2(10, 18), txt, TEXT, 13)
-		var seat_to := free_seat
-		var sid: int = id
+		var sid: int = row.ids[0]
+		var seat_to: String = row.seat
 		_hits.append([b, func(): arena.request_seat.rpc_id(1, sid, seat_to)])
-		y += 30
-		any = true
-	if not any:
-		_t(Vector2(r.position.x, y + 16), "No free ships or seats right now.", DIM, 13)
+		y += TAKE_STEP
+	var above := _take_scroll
+	var below := rows.size() - fit - _take_scroll
+	if above + below > 0:
+		var parts := PackedStringArray()
+		if below > 0:
+			parts.append("%d more below" % below)
+		if above > 0:
+			parts.append("%d above" % above)
+		var said := ", ".join(parts) + ": mouse wheel"
+		_t(Vector2(r.end.x - _font.get_string_size(said, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x, r.position.y + 14), said, TEXT, 12)
+
+
+static var _worth := {}   # ship id -> value of its design: counted once, the page is drawn every frame
+
+static func _worth_of(s: Node) -> float:
+	if not _worth.has(s.get_instance_id()):
+		_worth[s.get_instance_id()] = EconDefs.design_value(s.design)
+	return _worth[s.get_instance_id()]
+
+
+const TAKE_STEP := 30.0
+var _take_scroll := 0
+var _take_area := Rect2()
+
+## The ships of a team you can board, best first: a seat beside somebody of your
+## team, then ships nobody flies (the newest and dearest first), parked spares
+## last. Ships of one kind that offer the same stand in one row.
+## [{"ids": [int], "seat", "parked", "with", "value", "text"}]
+static func take_rows(arena: Node, team: int, mine: int, parked: Array) -> Array:
+	var rows := {}
+	var ids: Array = arena.ships.keys()
+	ids.sort()
+	ids.reverse()   # the newest first
+	for id in ids:
+		var s = arena.ships[id]
+		if not s.alive or s.team != team or mine == id or Outpost.is_base(s):
+			continue
+		var seat := ""
+		for k in s.seats():
+			if not arena.seat_taken(id, k):
+				seat = k
+				break
+		if seat == "":
+			continue
+		var with := ""
+		for p in arena.crew:
+			if arena.crew[p].ship == id and with == "" and Net.players.has(p):
+				with = SeatSwap.who(p)
+		var spare: bool = id in parked
+		var key := [s.design.name, seat, spare, with if with == "" else str(id)]
+		if rows.has(key):
+			rows[key].ids.append(id)
+			continue
+		var words: String = "Take the parked spare %s (pilot)" % s.design.name if spare \
+			else "Join %s as %s" % [s.design.name, DesignLib.SEAT_NAMES.get(seat, seat)]
+		rows[key] = {"ids": [id], "seat": seat, "parked": spare, "with": with, "value": _worth_of(s),
+			"text": words + (", with %s" % with if with != "" else "")}
+	var out: Array = rows.values()
+	out.sort_custom(func(a, b):
+		var ra := 0 if a.with != "" else 2 if a.parked else 1
+		var rb := 0 if b.with != "" else 2 if b.parked else 1
+		return ra < rb if ra != rb else a.value > b.value if a.value != b.value else a.ids[0] > b.ids[0])
+	return out
 
 
 ## NPC crewmates you hire for the ship you are aboard (CrewDrones).
