@@ -8383,12 +8383,16 @@ func scene_match() -> void:
 		await wait(1.0)
 		for q in there.call():
 			arena.crew[q].team = team
+			var free := 0
 			for id in arena.ships:
 				var o = arena.ships[id]
-				if o.alive and o.team == team and not MatchRules.is_base(o) and not arena.seat_taken(id, "helm"):
-					ec.parked.erase(id)
-					arena._put_in_seat(q, id, "helm")
-					break
+				if free == 0 and o.alive and o.team == team and not MatchRules.is_base(o) and not arena.seat_taken(id, "helm"):
+					free = id
+			if free == 0:   # they joined the other team first: a shuttle of ours at our base, as the start gives everybody
+				var hb = _base_of(team)
+				free = arena.spawn_design(team, "Mosquito", hb.global_position + Vector3(0, hb.radius + 60.0, 0), 0.0, 0, DesignLib.get_design("Mosquito"), hb.system)
+			ec.parked.erase(free)
+			arena._put_in_seat(q, free, "helm")
 		arena._sync_crew.rpc(arena.crew)
 		qa("match_friends", {"n": there.call().size(), "waited_wall": roundi(wall_s() - w0), "crew": arena.crew.keys().map(func(q): return "%d t%d %s" % [q, arena.crew[q].team, arena.crew[q].seat])})
 	elif not multiplayer.is_server():
@@ -9043,3 +9047,54 @@ func scene_fargun() -> void:
 		worst = maxf(worst, rad_to_deg(aim.angle_to(see)))
 		qa("fargun", {"aim": str(aim.snappedf(0.01)), "view": str(see.snappedf(0.01)), "apart_deg": roundi(rad_to_deg(aim.angle_to(see)))})
 	qa("fargun_end", {"seat": me().get("seat", ""), "out": roundi(s.global_position.length()), "worst_deg": roundi(worst)})
+
+
+## One ship looked at as its crew sees it (--galaxy --economy --qa-ship=Lancer):
+## its card at the yard, each seat, and a walk through every room.
+func scene_shiplook() -> void:
+	var d := _qa_opt("ship", "Lancer")
+	if ship() != null:
+		await tap(KEY_Y)
+		await wait(1.0)
+		var p := _yard_panel()
+		if p != null:
+			for cat in p.CATEGORY_ORDER:
+				if d in p._designs(cat):
+					p.category = cat
+					p.selected = d
+					p._user_picked = true
+			await wait(0.6)
+			await shot("card")
+			await tap(KEY_Y)
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	var hb = _base_of(me().team)
+	var at: Vector3 = arena.galaxy.local_of(hb.global_position) + Vector3(0, 60, hb.radius + 260.0)
+	var s = await scene_ship(d, int(hb.system), at, at + Vector3(100, 0, 0))
+	await wait(1.0)
+	await shot("helm")
+	for seat in s.seats():
+		if seat == "helm":
+			continue
+		arena._put_in_seat(multiplayer.get_unique_id(), s.ship_id, seat)
+		arena._sync_crew.rpc(arena.crew)
+		await wait(1.5)
+		await shot("seat_%s" % seat)
+	await tap(Keybinds.key("man"))
+	await wait(1.0)
+	var done := {}
+	var missed := []
+	for i in s.types.size():
+		var ty: String = s.types[i]
+		if done.has(ty) or ty in ["hull", "armor", "corridor"]:
+			continue
+		done[ty] = true
+		var spots := reach_tiles(s, i)
+		if spots.is_empty():
+			missed.append(ty)
+			continue
+		if not await walk_to(spots[0], 40.0, "look"):
+			missed.append(ty)
+			continue
+		await wait(0.6)
+		await shot("room_%s" % ty)
+	qa("shiplook", {"rooms": done.keys(), "no_way": missed, "seats": s.seats()})
