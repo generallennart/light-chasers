@@ -9640,3 +9640,29 @@ func scene_yardcost() -> void:
 	p.set_process(false)
 	await one.call("open, its _process stopped")
 	await shot("yard")
+
+
+## --qa-scene=minerock --qa-ship=Reclaimer: I sit in its cockpit and mine one
+## ferrite rock with real keys; says for every laser whether my seat reaches it.
+func scene_minerock() -> void:
+	get_window().size = Vector2i(1280, 720)
+	await frames(3)
+	var n := _qa_opt("ship", "Forge")
+	var gx = arena.galaxy
+	var home: int = _base_of(int(me().team)).system
+	var nx: int = gx.route(home, 1 if home != 1 else 0)[0]
+	await scene_ship(n, nx, gx.system(nx).jumps.values()[0] * 0.97, Vector3.ZERO)
+	stock_ship(ship())
+	await wait(1.0)
+	var s = ship()
+	for mi in s.types.size():
+		if s.types[mi] == "mining":
+			qa("mining_why", {"i": mi, "cell": str(s.cells[mi]), "online": s.is_online(mi), "manned": ControlLinks.mining_manned(s, mi, arena), "brains": range(s.types.size()).filter(func(h): return s.types[h] in Defs.BRAINS).map(func(h): return "%s %.2f cells" % [s.types[h], (s.cell_pos(mi) - s.cell_pos(h)).length() / s.CELL])})
+	_m_kind = "ferrite"
+	for k in 3:
+		if ship() != s:
+			break
+		await _m_mine(120.0)
+		qa("minerock", {"ship": n, "store": Storage.current.store(s.ship_id), "words": _key_words()})
+		if Storage.current.count(s, "ferrite_ore") >= 40.0:
+			break
