@@ -2823,6 +2823,8 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 		var says: Array = [[s.name, 15], [galaxy.type_name(s.id, team), 12]]
 		for l in wrap_words(_font, str(galaxy.notes(s.id, team).get("tldr", "")), 12, 150.0) if tk else []:
 			says.append([l, 12])
+		if s.has("cool") and not galaxy.visited(team, s.id):
+			says.append(["SOMETHING UNUSUAL", 12])
 		var top := p.y + 32.0
 		for l: Array in says:   # each line as wide as its words, none between them left out
 			var wide: float = _font.get_string_size(l[0], HORIZONTAL_ALIGNMENT_LEFT, -1, l[1]).x
