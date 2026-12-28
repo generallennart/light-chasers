@@ -86,7 +86,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _store, _core_words, _region, _pilot_ore, _one_fight, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _one_word, _calm_seat, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _empty_seats, _news_bright, _gate_named, _gun_window, _gun_tab, _news_names, _lone, _lone_own, _one_page, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _arrives, _jumped, _dies]:   # the ones that move the ship away last
+	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _store, _core_words, _region, _pilot_ore, _one_fight, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _one_word, _calm_seat, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _empty_seats, _news_bright, _gate_named, _gun_window, _gun_tab, _news_names, _lone, _lone_own, _one_page, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _arrives, _jumped, _dies]:   # the ones that move the ship away last
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -5126,6 +5126,51 @@ func _bright_key() -> String:
 
 ## Changing ships: where FLY IT stood the page says why not yet and counts, it does
 ## not close, and the line in flight has its key only when that helps (vision, 28 Dec).
+## What is about to hurt you is read over every page that covers the view
+## (vision, 29 Dec), and INCOMING before what only hurts.
+func _every_page() -> String:
+	var hud: Control = arena.economy.view.hud
+	var gh: Control = arena.match_rules._hud
+	var mb := MatchBuilder.of(arena)
+	var foot: Array = []
+	var pages := {
+		"yard": [func() -> void: hud._yard.open(), func() -> void: hud._yard.visible = false],
+		"exchange": [func() -> void: hud._refresh_panel(); hud._panel.visible = true, func() -> void: hud._panel.visible = false],
+		"system_map": [func() -> void: gh.map_mode = 1, func() -> void: gh.map_mode = 0],
+		"galaxy_map": [func() -> void: gh.map_mode = 2, func() -> void: gh.map_mode = 0],
+		"help": [func() -> void: _ctl._show_help = true, func() -> void: _ctl._show_help = false],
+		"sheet": [func() -> void: foot.append(GlanceSheet.open_in_match(_ctl, "flying")), func() -> void: foot.pop_back()._close()],
+		"builder": [func() -> void: mb.open(), func() -> void: mb.close()]}
+	var out := ""
+	var was: Vector3 = _me.global_position
+	for shot: bool in [false, true]:
+		for name_: String in pages:
+			_me.global_position = was + Vector3(0, 9000, 0)
+			_me.velocity = Vector3.ZERO
+			_ctl._shot_incoming = shot
+			pages[name_][0].call()
+			await _wait(1.0)
+			await _snap("page_%s%s" % [name_, "_incoming" if shot else ""])
+			var said := PageWarn.said
+			var at := PageWarn.said_rect
+			var news := Clarity.notice_now()
+			var under: bool = _ctl._incoming_back.visible
+			pages[name_][1].call()
+			_ctl._shot_incoming = false
+			await _wait(0.4)
+			print("[hints] over the %s: '%s' at %s" % [name_, said, at])
+			if out == "" and not said.begins_with("INCOMING" if shot else "LEAVING THE PLANE"):
+				out = "%s: I read '%s'" % [name_, said]
+			if out == "" and (not get_viewport().get_visible_rect().encloses(at) or under):
+				out = "%s: the line stands at %s, INCOMING behind the page: %s" % [name_, at, under]
+			if out == "" and news.intersects(at):
+				out = "%s: the notice at %s lies on the line at %s" % [name_, news, at]
+			if out == "" and PageWarn.said != "":
+				out = "%s is closed, and its line still stands" % name_
+	_me.global_position = was
+	return out
+
+
 func _change_page() -> String:
 	var econ: Node = arena.economy
 	if econ == null:
@@ -5199,10 +5244,6 @@ func _change_page() -> String:
 			out = "%s: where FLY IT stands the page says '%s'" % [st, said]
 		if out == "" and (row_said == "") != (st == "ready") and st != "it_fights":   # (that row's ship may lie at the base, too)
 			out = "%s: another ship's row says '%s'" % [st, row_said]
-		if st == "it_fights":   # 9 km above the plane: the YOU plate has no room over the page
-			print("[hints] the page's head: '%s'" % page.head_warn)
-			if out == "" and get_viewport().get_visible_rect().size.y <= 720.0 and not page.head_warn.begins_with("LEAVING THE PLANE"):
-				out = "I leave the plane behind the page, and its head says '%s'" % page.head_warn
 		if st == "cool":
 			await _wait(2.0)
 			if out == "" and page.fly_said.get(id, "") == said:

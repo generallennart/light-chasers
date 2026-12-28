@@ -378,6 +378,13 @@ func _ready() -> void:
 	over.layer = 60
 	over.add_child(_help_overlay)
 	add_child(over)
+	var page_layer := CanvasLayer.new()
+	page_layer.layer = 92   # over every page, the builder's strip too
+	page_warn = PageWarn.new()
+	page_warn.controller = self
+	page_warn.arena = arena
+	page_layer.add_child(page_warn)
+	add_child(page_layer)
 	_volley_label = Label.new()
 	_volley_label.add_theme_font_size_override("font_size", 18)
 	_volley_label.add_theme_constant_override("outline_size", 6)
@@ -1663,7 +1670,7 @@ func _lay_notice() -> void:
 	# (vision, 28 Dec: the Exchange cut the line on how to win).
 	var shut_out := false
 	if _notice.text != "" and Clarity.modal_rect.has_area():
-		var over := notice_over(Clarity.modal_rect, Rect2(lo, _notice.offset_top, hi - lo, 0.0), nfont, nfs, _notice.text, extra, nblocks, nvs.x)
+		var over := notice_over(PageWarn.over(Clarity.modal_rect), Rect2(lo, _notice.offset_top, hi - lo, 0.0), nfont, nfs, _notice.text, extra, nblocks, nvs.x)
 		shut_out = not over.has_area()
 		if not shut_out:
 			_notice.offset_top = over.position.y
@@ -4745,7 +4752,7 @@ func _put_incoming() -> void:
 	_incoming_rect = Rect2()
 	if _incoming_back:
 		_incoming_back.visible = false   # no words, no plate
-	if _incoming == null or _incoming.text == "":
+	if _incoming == null or _incoming.text == "" or PageWarn.up():   # a page covers the view: its head says it
 		return
 	var f: Font = _incoming.get_theme_font("font")
 	var vw: float = _incoming.get_viewport_rect().size.x
@@ -4776,6 +4783,7 @@ func _put_incoming() -> void:
 
 
 var _incoming_fs := [26, 18]
+var page_warn: PageWarn   # what is about to hurt you, over every page
 
 ## How wide INCOMING may be, centred, before it meets a window beside it. All of
 ## the screen's middle when a block stands across it (it steps below then).

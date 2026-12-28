@@ -1049,8 +1049,43 @@ static func fog_spot(sz: Vector2, vs: Vector2, keep: Array, last: Rect2, taken: 
 	return out
 
 
+var harm: Array = []   # the YOU lines that cost you something, the worst first (PageWarn)
+
+func _harm_now() -> Array:
+	var out: Array = []
+	if WreckWarn.active:
+		out.append(WreckWarn.line())
+	if SweepWarn.active:
+		out.append(SweepWarn.line())
+	if ShadeWay.line() != "" and not ShadeWay.safe:
+		out.append(ShadeWay.line())
+	if Clarity.walking:
+		return out
+	if _string_line != "":
+		out.append(_string_line)
+	if _in_heat:
+		out.append("STAR HEAT · hull burns, facing shields hold it")
+	if _strange_line != "":
+		out.append(_strange_line)
+	elif _region in ["ion_storm", "radiation", "strangelet", "jet_lobe"]:
+		out.append(REGION_LINES[_region])
+	if _burn_line != "":
+		out.append(_burn_line)
+	if _in_storm:
+		out.append("METEOR FIELD · rocks hit you, shields and point defence stop them")
+	if _edge_plane != 0:
+		out.append(plane_line(_edge_plane))
+	elif _edge_name != "":
+		out.append("LEAVING %s · nothing out here, turn back to its %s" % [_edge_name, _edge_what])
+	return out
+
+
 func _draw_fog() -> void:
 	name_rect = Rect2()
+	harm = _harm_now()
+	if PageWarn.up():   # a page covers the view: its head has the worst of them
+		Clarity.plate_names = []
+		return
 	if Clarity.map_open or (Clarity.walking and ShadeWay.line() == "" and not WreckWarn.active):
 		Clarity.plate_names = []
 		return
@@ -1144,14 +1179,6 @@ func _draw_fog() -> void:
 	if Clarity.target_label_on() and not Clarity.fight_now:   # in a fight the name steps off it
 		keep.append(Clarity.target_label_rect)
 	var box := fog_spot(Vector2(bw, lh * lines.size() + 6.0), size, keep, _fog_last, func(r): return Clarity.under_hud_but(r, _fog_last) or Clarity.notice_now().intersects(r) or Clarity.incoming_keep.intersects(r), TopPlates.STANDS_Y if Clarity.fight_now else -1.0)
-	if Clarity.modal_rect.intersects(box):   # an open window cuts nothing in half: what hurts you stands above it
-		box.position.y = maxf(4.0, Clarity.modal_rect.position.y - box.size.y - 6.0)
-		if Clarity.modal_rect.intersects(box) and not other and Engine.get_process_frames() - Clarity.page_head_frame <= 2:
-			Clarity.page_warn = [lines[0], line_ink(lines[0])]
-			Clarity.page_warn_frame = Engine.get_process_frames()
-			fog_said = lines
-			fog_frame = Clarity.page_warn_frame
-			return
 	_fog_last = box
 	Clarity.you_rect = box
 	Clarity.you_frame = Engine.get_process_frames()
@@ -1303,7 +1330,11 @@ func harmed() -> bool:
 
 
 func now_words() -> String:
-	if Clarity.map_open or Clarity.walking:
+	return "" if Clarity.map_open else deadly()
+
+
+func deadly() -> String:
+	if Clarity.walking:
 		return ""
 	if SweepWarn.active and SweepWarn.eta < NOW_S:
 		return _now_line(SweepWarn.line())
@@ -1329,7 +1360,7 @@ func _draw() -> void:
 	_draw_clear()
 	_draw_wind()
 	_draw_zone_names()
-	if _w.is_empty() or Clarity.map_open:
+	if _w.is_empty() or Clarity.map_open or PageWarn.up():
 		return
 	# Dead: no ship of yours to warn (QA r11: "TURN AWAY" on the killcam).
 	if float(controller.my().get("dead", 0.0)) > 0.0:

@@ -443,8 +443,15 @@ func _draw_strip() -> void:
 	while fs > 10 and font.get_string_size(st.text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > room:
 		fs -= 1
 	var tw := font.get_string_size(st.text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-	_strip.draw_string(font, Vector2(x, 25), st.text, HORIZONTAL_ALIGNMENT_LEFT, room, fs, Color.WHITE)
+	if st.bad or not PageWarn.on():
+		_strip.draw_string(font, Vector2(x, 25), st.text, HORIZONTAL_ALIGNMENT_LEFT, room, fs, Color.WHITE)
 	# Match news (Core, TEAM OUT) beside it, in what is left; else your print.
+	# What is about to hurt you first (PageWarn): in place of where the ship is,
+	# beside the seconds until you are called back.
+	var warn_x := x + tw + 22.0 if st.bad else x
+	PageWarn.page(_strip.get_viewport_rect(), Rect2(warn_x, 7.0, right - warn_x - 8.0, 26.0))
+	if PageWarn.on():
+		return
 	var beside: String = _news[0] if not _news.is_empty() else ("" if st.bad else print_line())
 	if beside != "":
 		var nx := x + tw + 22.0

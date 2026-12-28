@@ -213,18 +213,10 @@ func _draw() -> void:
 	# it launches the ship that stops it (the HUD's plate is behind the yard).
 	var rules = econ().arena.get("match_rules")
 	var dark: Array = rules.dark_lines(int(me.team)) if rules else []
-	Clarity.page_head_frame = Engine.get_process_frames()
-	head_warn = str(Clarity.page_warn[0]) if dark.is_empty() and Engine.get_process_frames() - Clarity.page_warn_frame <= 2 else ""
-	if head_warn != "":   # what hurts you while you read: the YOU plate has no room above this page
-		var fs := 15
-		while fs > 11 and _font.get_string_size(head_warn, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > W - 282.0 - 206.0:
-			fs -= 1
-		draw_rect(Rect2(150, 16, 34, 19), Color("fffbe8"))
-		_t(Vector2(154, 30), "YOU", Color.BLACK, 13)
-		_t(Vector2(194, 31), head_warn, Clarity.page_warn[1], fs)
-	elif dark.is_empty():
+	PageWarn.page(get_global_rect(), Rect2(global_position + Vector2(150, 13), Vector2(W - 282.0 - 160.0, 26)))
+	if not PageWarn.on() and dark.is_empty():
 		_t(Vector2(150, 30), "Parts are paid from your base's storage as the frame grows. Lost ships are gone.", DIM, 13)
-	else:
+	elif not PageWarn.on():
 		_t(Vector2(150, 30), str(dark[0]), Color(1, 0.8, 0.6), 18)
 	_t(Vector2(W - 84, 30), "Y closes", DIM, 13)
 	# Design over the match (MatchBuilder): why not is said before the click.
@@ -776,7 +768,6 @@ func not_yet(sid: int) -> String:
 	return "" if s == null else Respawn.change_word(Respawn.change(arena, multiplayer.get_unique_id(), s))
 
 
-var head_warn := ""   # guard: what the page's head says about you
 var fly_said := {}   # guard: ship id -> what stands where one flies it
 
 static var _worth := {}   # ship id -> value of its design: counted once, the page is drawn every frame
