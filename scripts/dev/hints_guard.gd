@@ -3711,6 +3711,9 @@ func _alarms() -> String:
 	post.alive = true
 	if bad != "":
 		return bad
+	bad = await _long_alarms()
+	if bad != "":
+		return bad
 	# Our Core: stolen, in their vault, back.
 	bad = await _alarm("%s STOLE YOUR CORE: " % red, func() -> void:
 		rules._drop_core(mine, foe.global_position + Vector3(0, 20, 0), "its vault was breached")
@@ -3730,6 +3733,29 @@ func _alarms() -> String:
 	await _wait(2.0)
 	if "HAS YOUR CORE" in _ctl.notice_now():
 		return "our Core is home, and the plate still reads '%s'" % _ctl.notice_now()
+	return ""
+
+
+## The longest names the game takes (a system 24 letters, a ship 40): the warning goes on two rows and
+## touches neither the target window nor the store and the globe (vision, 28 Dec).
+func _long_alarms() -> String:
+	var name := "Wanderer Of Many Moons W"
+	var ship := "The Wanderer Of Many Moons And Wide Worlds".left(40)
+	var at := 0
+	for line: String in ["YELLOW STOLE YOUR CORE: stop the %s 12" % ship, "YELLOW HAS YOUR CORE: take it back within 5 min or your team is out",
+			"YOUR FIELD POST 12 UNDER ATTACK: in %s, marked on the map" % name, "YOUR OUTPOST UNDER ATTACK: in %s" % name]:
+		var bad: String = await _alarm(line, func() -> void: _ctl._show_notice(line), true, "long_%d" % at)
+		at += 1
+		if bad != "":
+			return bad
+		var plate: Rect2 = _ctl._notice.get_global_rect()
+		var rows: int = _ctl._notice.get_line_count()
+		print("  %d rows, %s: %s" % [rows, plate, line])
+		if rows > 2:
+			return "'%s' stands on %d rows" % [line, rows]
+		for b: Rect2 in _ctl._stands_blocks():
+			if b.has_area() and b.grow(8.0).intersects(plate):
+				return "'%s' at %s touches %s" % [line, plate, b]
 	return ""
 
 
