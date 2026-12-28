@@ -4774,7 +4774,7 @@ func _dead_camera_place() -> void:
 		_camera.current = true
 		_camera.global_transform = _watch_xf
 	elif kind == "orbit":
-		var t := Time.get_ticks_msec() / 6000.0
+		var t := Time.get_ticks_msec() / 30000.0   # slow: near rocks that sweep by flicker
 		_camera.global_position = Vector3(cos(t) * 260, 90, sin(t) * 260)
 		_camera.look_at(Vector3.ZERO, Vector3.UP)
 

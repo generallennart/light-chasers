@@ -19,6 +19,7 @@ uniform vec4 hits[12];
 uniform float hit_heat[12];
 uniform vec4 holes[16];      // lost cells: soot on the plates round them, for as long as the hole is there
 uniform int hole_n = 0;
+uniform float coarse = 0.0;   // 1 on Low: plain plates and no teeth, so the rim of a hole is a solid dark band
 const float RING = 5.0;
 const float EMBER = 14.0;
 uniform float density = 2.2;     // cells per part unit
@@ -108,10 +109,10 @@ void fragment() {
 	if (hole_n > 0) {
 		// The ring stays RING pixels of the drawn picture wide, up to half as
 		// wide again: Low draws a coarser one (vision 24 Dec).
-		float far = smoothstep(0.25, 0.6, m_px);
+		float far = max(coarse, smoothstep(0.25, 0.6, m_px));
 		for (int k = 0; k < hole_n; k++) {
 			float w0 = holes[k].w;
-			float dd = length(wp - holes[k].xyz) / clamp(0.55 * w0 + RING * m_px, w0, 1.5 * w0);
+			float dd = length(wp - holes[k].xyz) / clamp(0.55 * w0 + RING * m_px, w0 * (1.0 + 0.35 * coarse), 1.5 * w0);
 			if (dd > 1.3) continue;
 			float rag = (vn(wp * 1.9 + float(k) * 2.7) - 0.5) * 0.5 * (1.0 - 0.7 * far);
 			hs = max(hs, (1.0 - smoothstep(mix(0.55, 0.85, far), 1.0, dd + rag)) * (1.0 + 0.1 * far));
