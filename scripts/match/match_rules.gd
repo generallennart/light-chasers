@@ -3100,6 +3100,9 @@ func run_vault_bench(spec: String) -> void:
 			first_loss = clock - t0
 		if alive == 0 or (vault_at >= 0.0 and not full) or base_at >= 0.0:
 			break
+		if human and not full and is_instance_valid(human) and not range(human.types.size()).any(func(k): return human.hp[k] > 0.0 and Defs.family(human.types[k]) in ["laser", "cannon", "rocket"]):
+			notes.append("NO GUN LEFT %.0f s" % (clock - t0))
+			break
 	var left := 0
 	var hull := 0.0
 	for id in ids:

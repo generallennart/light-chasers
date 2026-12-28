@@ -137,7 +137,9 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 	if (seat == "helm" or FieldPost.is_post(ship)) and not arena._has_human(ship.ship_id):   # a post has no helm: its gunners call the part
 		if (ship.design.get("base", false) or looks_again(target)) and Engine.get_physics_frames() - int(ship.get_meta("staff_look", -100000)) >= STAFF_LOOK * Engine.physics_ticks_per_second:
 			ship.set_meta("staff_look", Engine.get_physics_frames())
-			if not _open_to(ship, target, ship.target_module):
+			# The Outpost's staff take another part with every volley: on one part
+			# until it broke, a raider had no gun left a minute after its shield fell.
+			if not _open_to(ship, target, ship.target_module) or (ship.design.get("base", false) and not FieldPost.is_post(ship)):
 				ship.target_module = -1
 		if dist_to(ship, target) < Saws.SHOOT_IT and not Saws.arms(target).is_empty():
 			ship.target_module = Saws.arms(target)[0]   # with its saw gone it has nothing left up close

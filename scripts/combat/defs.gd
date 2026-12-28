@@ -164,6 +164,9 @@ const MODULES := {
 	"laser_lite": {"hp": 25.0, "fragile": true, "color": Color("e57373"), "weapon": "laser_lite", "family": "laser", "cp": 2},
 	"laser_m": {"hp": 120.0, "color": Color("e53935"), "weapon": "laser_m", "family": "laser", "cp": 5, "size": Vector3i(2, 1, 3)},
 	"laser_l": {"hp": 300.0, "color": Color("c62828"), "weapon": "laser_l", "family": "laser", "cp": 8, "size": Vector3i(2, 1, 4)},
+	# The Outpost's own guns that follow every ship (vision 28 Dec): their bolts
+	# eat shields and only scratch the hull. Base only, not in the builder.
+	"laser_base": {"hp": 120.0, "color": Color("e53935"), "weapon": "laser_base", "family": "laser", "cp": 5, "size": Vector3i(2, 1, 3), "model": "laser_m", "hidden": true, "base_only": true},
 	# The Outpost's roof guns (vision 23 Dec): big barrels that turn too slowly
 	# for anything under frigate size. Base only, not in the builder.
 	"laser_heavy": {"hp": 120.0, "color": Color("c62828"), "weapon": "laser_heavy", "family": "laser", "cp": 5, "size": Vector3i(2, 1, 4), "model": "laser_l", "hidden": true, "base_only": true},
@@ -336,11 +339,17 @@ const WEAPONS := {
 	"laser_m": {"type": Dmg.LASER, "damage": 38.0, "burst": 3, "burst_gap": 0.14, "speed": 480.0,
 		"charge": 5.0, "range": 640.0, "fuel": 1.6, "dmg_vs_shield": 0.5, "splash": 0.0,
 		"battery": 4, "arc": 95.0, "pierce": 0, "barrels": 2, "look": "bolt", "size": [0.22, 7.0], "color": Color("ff5252")},
+	# Gun of an Outpost: with a ship's Laser M in its place raiders had no gun
+	# left after 90 s and no vault was ever opened.
+	"laser_base": {"type": Dmg.LASER, "damage": 3.0, "burst": 3, "burst_gap": 0.14, "speed": 480.0,
+		"charge": 5.0, "range": 640.0, "fuel": 1.6, "dmg_vs_shield": 4.0, "splash": 0.0,
+		"battery": 4, "arc": 95.0, "pierce": 0, "barrels": 2, "look": "bolt", "size": [0.22, 7.0], "color": Color("ff5252")},
 	# Roof gun of a base: "tracks" = the only ship classes it can follow. Two of
 	# them together get through a frigate's shield; at 27 a bolt they killed
-	# every lone frigate, at 20 they broke its guns before the vault opened.
-	"laser_heavy": {"type": Dmg.LASER, "damage": 9.0, "burst": 3, "burst_gap": 0.14, "speed": 480.0,
-		"charge": 5.0, "range": 640.0, "fuel": 1.6, "dmg_vs_shield": 0.5, "splash": 0.0,
+	# every lone frigate, at 7 (with the four laser_base beside them) they broke
+	# its guns within a minute of its shield.
+	"laser_heavy": {"type": Dmg.LASER, "damage": 3.0, "burst": 3, "burst_gap": 0.14, "speed": 480.0,
+		"charge": 5.0, "range": 640.0, "fuel": 1.6, "dmg_vs_shield": 1.5, "splash": 0.0,
 		"battery": 4, "arc": 180.0, "pierce": 0, "barrels": 2, "look": "bolt", "size": [0.4, 9.0], "color": Color("ff5252"),
 		"tracks": ["Frigate", "Juggernaut", "Behemoth"]},
 	# Lance: three heavy bolts that burn through a part each.

@@ -549,6 +549,15 @@ func _run() -> void:
 				var stand: Vector3 = Vector3(sin(deg_to_rad(az)) * cos(deg_to_rad(el)), sin(deg_to_rad(el)), -cos(deg_to_rad(az)) * cos(deg_to_rad(el))) * 110.0
 				if Gunnery.can_bear(op, i, (op.global_basis * (stand - op.cell_pos(i))).normalized()) != "":
 					blind.append(Vector3i(i, az, el))
+	# Its own lasers answer every ship, a corvette too: two were walled in on the
+	# crew deck and never fired at anything level with the base (28 Dec).
+	var few := []
+	for az in range(0, 360, 15):
+		var way := Vector3(sin(deg_to_rad(az)), 0, -cos(deg_to_rad(az))) * 300.0
+		var bear := range(op.types.size()).filter(func(i): return op.types[i] == "laser_base" and Gunnery.can_bear(op, i, (op.global_basis * (way - op.cell_pos(i))).normalized()) == "")
+		if bear.size() < 2:
+			few.append([az, bear.size()])
+	_check(few.is_empty(), "two of the Outpost's lasers bear on a ship level with it, from every side (fewer at %s)" % [few])
 	# Exactly beside the base, level, one hides the other: nowhere else.
 	var bad := blind.filter(func(b): return b.z != 0 or absi(b.y % 180 - 90) > 15)
 	var raider = arena.ships[op_id + 1]

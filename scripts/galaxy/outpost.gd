@@ -26,12 +26,21 @@ const STRUCTURE_HP := 0.35  # vault bench, seed 4/9: 3 Lancers (3.0k) ~3-4 min o
 ## Multiplier on everything else (reactor, command rooms, guns, shield
 ## generators): lobby "outpost_systems".
 const SYSTEMS_HP := 2.5
-## The vault's own multiplier: lobby "outpost_vault". Vision 24 Dec: one frigate
-## opens an undefended vault 3 to 4 min after its first shot and leaves with
-## systems lost, three corvettes in 2 to 3 min, a lone corvette cannot. At 3.6
-## it was open after 100 s, above 5 the frigate runs dry or loses its cannon
-## first. Goes with the roof guns' 9 a bolt. Guard: tools/outpost_guard.sh.
-const VAULT_HP := 4.5
+## The vault's own multiplier: lobby "outpost_vault". Vision 28 Dec: one frigate
+## with a full crew opens an undefended vault in 2 to 3 min and leaves hurt, two
+## in no less than 1, three corvettes in about 2, a lone corvette never. The
+## frigates drawn on 28 Dec had it open after 50 s at 4.5. Goes with the base's
+## bolts (Defs laser_base, laser_heavy): they decide how long a raider keeps its
+## guns. Guard: tools/outpost_guard.sh.
+const VAULT_HP := 8.0
+
+## Dev (--vault-hp=X): the vault bench with another multiplier.
+static func _bench_vault() -> float:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--vault-hp="):
+			return float(a.trim_prefix("--vault-hp="))
+	return VAULT_HP
+
 
 ## A base is wrecked below this share of its hull, the vault not counted (ships:
 ## 0.35): a raid that only came for the vault must not end the whole base
@@ -55,7 +64,7 @@ static func hull_left(base: Node) -> float:
 ## Local letters (base parts): V vault (the Core), G cargo, F refinery,
 ## k dock, Y shipyard. Rows run front (top) to back.
 const CODES := {"h": "hull", "#": "armor", "X": "command", "R": "reactor", "S": "shield",
-	"L": "laser_m", "C": "laser_heavy", "D": "pd", "M": "medbay",
+	"L": "laser_base", "C": "laser_heavy", "D": "pd", "M": "medbay",
 	"V": "vault", "G": "cargo", "F": "refinery", "k": "dock", "Y": "yard"}
 ## The two roof guns ("Cl", "Cr"): seat and facing. Their own seats, because
 ## they fire at other ships than the side guns do (Defs "tracks"). They turn
@@ -164,7 +173,7 @@ static func design() -> Dictionary:
 	_zone_cargo(cells)
 	var sh := float(Net.settings.get("outpost_structure", STRUCTURE_HP))
 	return {"name": NAME, "structure_hp": sh, "systems_hp": float(Net.settings.get("outpost_systems", SYSTEMS_HP)),
-		"vault_hp": float(Net.settings.get("outpost_vault", VAULT_HP)), "note": "Home base: holds the Core, slowly repairs docked friendly ships, one part at a time; shoots a bit.", "cells": cells, "base": true}
+		"vault_hp": float(Net.settings.get("outpost_vault", _bench_vault())), "note": "Home base: holds the Core, slowly repairs docked friendly ships, one part at a time; shoots a bit.", "cells": cells, "base": true}
 
 
 ## Each cargo group on a deck is its own storage room (G Q6: one kind per
