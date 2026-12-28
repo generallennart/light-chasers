@@ -892,6 +892,10 @@ func _draw() -> void:
 		for i in VIEWS:
 			if _rects[i].size.x <= 0.0:
 				continue
+			# Side on, the guns pass the target by: beside it in its own window
+			# the ring belonged to nothing, and the weapon bar says it (vision, 28 Dec).
+			if i > 0 and controller._volley_bar != null and controller._volley_bar.nose_off:
+				continue
 			var np = _project(i, nose)
 			if np != null and _rects[i].has_point(np):
 				# As wide as the bolts scatter there, so what it covers is where they
