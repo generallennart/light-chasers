@@ -16,12 +16,15 @@ jobs:
       max-parallel: 8
       matrix:
         include:
-          - {row: bare, seed: "3 9", ref: 948c5334caf4573cbe8b4d327b55b22e5463be6b}
-          - {row: bare, seed: "11 34", ref: 948c5334caf4573cbe8b4d327b55b22e5463be6b}
-          - {row: bare, seed: "12 14", ref: 948c5334caf4573cbe8b4d327b55b22e5463be6b}
-          - {row: full, seed: "3 9", ref: 948c5334caf4573cbe8b4d327b55b22e5463be6b}
-          - {row: full, seed: "11 34", ref: 948c5334caf4573cbe8b4d327b55b22e5463be6b}
-          - {row: full, seed: "12 14", ref: 948c5334caf4573cbe8b4d327b55b22e5463be6b}
+          - {row: storage, seed: "3 9", ref: 0c2ad4da2b64f0c43ff3846cb05d21b7969dc534}
+          - {row: storage, seed: "11 34", ref: 0c2ad4da2b64f0c43ff3846cb05d21b7969dc534}
+          - {row: storage, seed: "12 14", ref: 0c2ad4da2b64f0c43ff3846cb05d21b7969dc534}
+          - {row: middle, seed: "3 9", ref: 0c2ad4da2b64f0c43ff3846cb05d21b7969dc534}
+          - {row: middle, seed: "11 34", ref: 0c2ad4da2b64f0c43ff3846cb05d21b7969dc534}
+          - {row: middle, seed: "12 14", ref: 0c2ad4da2b64f0c43ff3846cb05d21b7969dc534}
+          - {row: side, seed: "3 9", ref: 0c2ad4da2b64f0c43ff3846cb05d21b7969dc534}
+          - {row: side, seed: "11 34", ref: 0c2ad4da2b64f0c43ff3846cb05d21b7969dc534}
+          - {row: side, seed: "12 14", ref: 0c2ad4da2b64f0c43ff3846cb05d21b7969dc534}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -34,6 +37,6 @@ jobs:
           sudo mv Godot_v${GODOT_VERSION}-stable_linux.x86_64 /usr/local/bin/godot
       - run: godot --headless --path . --import || true
       - run: |
-          [ ${{ matrix.row }} = full ] && X="--outpost-additions --roof-full" || X=""
+          case ${{ matrix.row }} in storage) X=--roof-full=storage;; middle) X=--roof-full=lookout;; side) X="--roof-full=lookout --roof-side";; esac; X="--outpost-additions $X"
           go() { timeout 2400 godot --headless --path . --fixed-fps 20 -- --offline --spectate --pirates=0 --seed=$1 --vault-bench=$2 --vault-stock --vault-full --vault-dist=1000 $3 $X > $1_$4.log 2>&1; echo "$4 $1 ${{ matrix.row }}: $(grep -a '^VAULT BENCH' $1_$4.log | grep -av stocked | tr '\n' ' ' | cut -c1-700)"; }
           for s in ${{ matrix.seed }}; do go $s Ranger:3 --vault-secs=420 T & go $s Vanguard:1 "--vault-human --vault-secs=320" V & done; wait
