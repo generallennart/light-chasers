@@ -572,8 +572,9 @@ static func _pace_twin(s: Dictionary) -> void:
 			var gone := 0.0
 			for k in range(1, pts.size()):
 				gone += (pts[k - 1] as Vector3).distance_to(pts[k])
-				if k < pts.size() - 1 and gone > 30000.0 and rad_to_deg((pts[k] - pts[k - 1]).angle_to(pts[k + 1] - pts[k])) > 50.0:
-					way += 10.0
+				# (A sharp turn at full speed costs; not the last one, into the gate.)
+				if k < pts.size() - 2 and gone > 90000.0 and rad_to_deg((pts[k] - pts[k - 1]).angle_to(pts[k + 1] - pts[k])) > 50.0:
+					way += 6.0
 			way += gone / 11500.0
 			ways.append([Vector2(a.x, a.z), Vector2(b.x, b.z), clampf(gas / (0.82 * (TWIN_COST * way - 19.0 - maxf(km - gas, 0.0) / 10.0)), 0.35, 1.8)])
 	s["lobe_pace"] = 1.0
