@@ -707,7 +707,8 @@ func _step_sling(ship: Node, s: Dictionary, local: Vector3) -> void:
 const CHAIN_GAIN := [1.6, 2.0, 2.4, 2.8, 3.2, 3.6, 4.0]
 const CHAIN_SECS := 15.0
 const CHAIN_THROW := 45.0        # after the fifth tail and on: long enough to go on through the gate
-const CHAIN_KICK := 6000.0       # m/s a sling leaves with at least
+const CHAIN_KICK := [9000.0, 12000.0, 15000.0, 18000.0, 21000.0, 24000.0, 27000.0]   # m/s a sling leaves with at least, and holds to the next tail
+const CHAIN_LEAD := 1.6          # rad/s it bends a cruise towards the next tail before the ship's nose: every turn cost the speed just won
 const CHAIN_TURNS := 0.3         # it turns a ship no further than this (cosine to its nose)
 const CHAIN_GATE := [3000.0, 15000.0]   # m from a gate: no faster than without it .. all of it
 const TAIL_SIGHT := 1500.0       # in the tail or close to its world others see a ship this near
@@ -741,10 +742,15 @@ func sling_now(ship: Node) -> float:
 		return gain
 	var s: Dictionary = galaxy.system(galaxy.ship_system(ship))
 	var local: Vector3 = ship.global_position - s.offset
+	return lerpf(1.0, gain, chain_ease(s, local))
+
+
+## 0 at a gate .. 1 well away from all of them.
+static func chain_ease(s: Dictionary, local: Vector3) -> float:
 	var near := INF
 	for to in s.jumps:
 		near = minf(near, local.distance_to(s.jumps[to]))
-	return lerpf(1.0, gain, clampf((near - CHAIN_GATE[0]) / (CHAIN_GATE[1] - CHAIN_GATE[0]), 0.0, 1.0))
+	return clampf((near - CHAIN_GATE[0]) / (CHAIN_GATE[1] - CHAIN_GATE[0]), 0.0, 1.0)
 
 
 ## Which way a world slings a ship on: to the neighbour's tail that lies before
@@ -772,7 +778,24 @@ static func tail_mark(f: Dictionary, t: float) -> Vector3:
 	return fp + Gen.comet_back(f, fp) * float(f.tail) * 0.4
 
 
+## Between two tails: the speed the last one gave holds, and bends towards the next
+## tail (after the last world the gate) that lies before the nose of a ship that
+## goes on cruising. Look elsewhere or let go of SHIFT and it lets go of you.
+func _lead_chain(ship: Node, s: Dictionary, local: Vector3) -> void:
+	var n := chain_run(ship)
+	var v: Vector3 = ship.velocity
+	if n == 0 or not ship.get("cruise") or v.length() < SLING_SPEED:
+		return
+	var nose: Vector3 = -ship.global_basis.z
+	var to := chain_next(s, int((ship.get_meta("chain_run").been as Array)[-1]), local, nose, clock())
+	if to == nose or v.normalized().dot(to) < -0.9:
+		return
+	var dir := v.normalized().slerp(to, minf(1.0, CHAIN_LEAD * get_physics_process_delta_time() / maxf(v.angle_to(to), 0.001)))
+	ship.velocity = dir * maxf(v.length(), float(CHAIN_KICK[mini(n, CHAIN_KICK.size()) - 1]) * chain_ease(s, local))
+
+
 func _step_chain(ship: Node, s: Dictionary, local: Vector3) -> void:
+	_lead_chain(ship, s, local)
 	var n := tail_near(s, local, clock())
 	if n.is_empty() or not ship.get("cruise") or ship.velocity.length() < SLING_SPEED:
 		return
@@ -783,7 +806,7 @@ func _step_chain(ship: Node, s: Dictionary, local: Vector3) -> void:
 		return
 	_chain_rpc.rpc(int(ship.ship_id), (run.been as Array) + [int(n.f.link)], clock() + (CHAIN_THROW if int(run.n) >= 4 else CHAIN_SECS))
 	# It takes the ship along at once, towards the next tail before its nose.
-	ship.velocity = chain_next(s, int(n.f.link), local, -ship.global_basis.z, clock()) * maxf(ship.velocity.length(), CHAIN_KICK)
+	ship.velocity = chain_next(s, int(n.f.link), local, -ship.global_basis.z, clock()) * maxf(ship.velocity.length(), CHAIN_KICK[int(run.n)] * chain_ease(s, local))
 	arena.log_event("sling", {"ship": ship.display_name(), "gain": CHAIN_GAIN[int(run.n)], "chain": int(run.n) + 1})
 
 
