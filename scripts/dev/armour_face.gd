@@ -8,6 +8,10 @@ extends "res://scripts/dev/whole_fight.gd"
 ##      its strength and another is stronger, a mouse drag to that one
 ##   E  nose on until the bridge is down to 60 % (the screen says so), then the
 ##      side with most before the bridge, to live on
+##   T  nose on as A, until the ARMOUR tile says that side is open: then S and
+##      SHIFT until the shields are back up (20 s at most), again whenever they
+##      are down
+##   L  as T, but leaves for good at the first FRONT OPEN
 ##   F  the attacker: nose on as A, but circles one way without end to get
 ##      round to another side of the enemy (their_side in the report)
 ## Counted from the first hit: what the damage lands on, when the first system
@@ -18,6 +22,8 @@ const CombatShip := preload("res://scripts/combat/combat_ship.gd")
 const WORN := 0.5        # share of a side's first strength at which C turns
 const LAST_STAND := 0.6  # share of the bridge at which E turns
 const HAND := 0.6        # s a drag takes
+const ArmourSides := preload("res://scripts/clarity/armour_sides.gd")
+const SEEN := 0.7        # s until a person has read the tile
 const LOOK := 1.0        # s between C's looks at the ship
 
 var who := "A"
@@ -37,6 +43,9 @@ var _guns := 0
 var _shown := {}         # samples per side shown to the enemy
 var _seen := {}          # samples per side of the enemy the pilot has before it
 var _turned: Array = []
+var _open_at := -1.0     # when the tile first said OPEN
+var _off_at := -1.0      # when the pilot last began to back off
+var _offs: Array = []    # [began, ended, metres then]
 var _parts := {}         # damage per kind of part
 var _brain_hits: Array = []   # [s, damage to a bridge, what stood before it then]
 
@@ -203,6 +212,25 @@ func _drag(k: int, at: float) -> void:
 	_busy = false
 
 
+func _away(at: float, t: Node) -> bool:
+	var s = pt.ship()
+	var k := ArmourSides.side_to(s, t.global_position)
+	if _open_at < 0.0 and ArmourSides.is_open(ArmourSides.left(s)[k]):
+		_open_at = at
+	if not who in ["T", "L"] or _open_at < 0.0 or at < _open_at + SEEN:
+		return false
+	var up: float = s.shield_hp / maxf(s.shield_max, 1.0)
+	if _off_at < 0.0:
+		if who == "L" or _offs.is_empty() or up < 0.1:
+			_off_at = at
+			_offs.append([snappedf(at, 0.1), -1, -1])
+	elif who == "T" and (up > 0.8 or at > _off_at + 20.0):
+		_off_at = -1.0
+		_offs[-1][1] = snappedf(at, 0.1)
+		_offs[-1][2] = roundi(pt.dist())
+	return _off_at >= 0.0
+
+
 func _extra() -> Dictionary:
 	var sum: float = _hits.values().reduce(func(a, b): return a + b, 0.0)
 	var share := {}
@@ -214,7 +242,7 @@ func _extra() -> Dictionary:
 	return {"parts": _parts, "bridge_hits": _brain_hits.slice(0, 12), "pilot": who, "first_hit_s": snappedf(_began, 0.1), "damage": roundi(sum), "damage_on": share, "first_system": _broke.slice(0, 4),
 		"systems_lost": _broke.size(), "guns": _guns, "guns_bear": mean.call(_bear), "guns_whole": mean.call(_whole),
 		"cover0": _side0.map(func(v): return roundi(v)), "shown": _shown, "their_side": _seen,
-		"turned": _turned}
+		"turned": _turned, "open_s": snappedf(_open_at, 0.1), "backed": _offs}
 
 
 ## How long the ship takes for a quarter and a half turn: free with the mouse
