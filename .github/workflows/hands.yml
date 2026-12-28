@@ -16,12 +16,9 @@ jobs:
       max-parallel: 6
       matrix:
         include:
-          - {row: hand, seed: 1, ref: a340683118ae477218ccbe901461a06a885080c7}
-          - {row: hand, seed: 3, ref: a340683118ae477218ccbe901461a06a885080c7}
-          - {row: hand, seed: 4, ref: a340683118ae477218ccbe901461a06a885080c7}
-          - {row: hand, seed: 7, ref: a340683118ae477218ccbe901461a06a885080c7}
-          - {row: hand, seed: 8, ref: a340683118ae477218ccbe901461a06a885080c7}
-          - {row: hand, seed: 9, ref: a340683118ae477218ccbe901461a06a885080c7}
+          - {row: hand, seed: 4, ref: 83ec41fe16949ab65dabb94000c8ab0f50007a5e}
+          - {row: hand, seed: 9, ref: 83ec41fe16949ab65dabb94000c8ab0f50007a5e}
+          - {row: hand, seed: 6, ref: 83ec41fe16949ab65dabb94000c8ab0f50007a5e}
     steps:
       - uses: actions/checkout@v4
         with:
