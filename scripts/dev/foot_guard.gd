@@ -30,6 +30,8 @@ func _physics_process(_d: float) -> void:
 	if not is_instance_valid(_me):
 		return
 	_me.oxygen = 100.0
+	for p in arena.last_input:   # nobody presses a key here: after a minute all would count as away
+		arena.last_input[p] = arena._time
 	if _raider != null and arena.crew.has(RAIDER):
 		arena.avatar_pos[RAIDER] = [_me.ship_id, _raider, 0.0]
 
@@ -927,6 +929,7 @@ func _boarder_breaks() -> String:
 	_me.target_id = 0
 	_me.battle_left = 0.0
 	_me.last_hit = -100.0
+	_me.set_meta("foe_hit_t", -100.0)   # the case before may have left a fight
 	arena._put_on_foot(1, _me.ship_id, ShipInterior.tile_center(at))
 	ctl.walk_hud._i_flew = 0
 	var said := []
@@ -1092,9 +1095,11 @@ func _ladders() -> String:
 				if not over.drone_said.ends_with("up" if up else "down"):
 					return "a bot %s: the arrow says '%s'" % ["above" if up else "below", over.drone_said]
 				# It stands at the ladder, not somewhere beyond it.
-				var rung := RoomSeal.ladder_at(_foe, foot[0], foot[0] + Vector3i(0, 1 if up else -1, 0))
-				var rp: Vector2 = ctl._range.main_cam().unproject_position(_foe.interior.global_transform * (rung + Vector3(0, 0.9 - ShipInterior.BODY_Y, 0)))
-				if off < 1.5 and not Clarity._pointers.is_empty() and Clarity._pointers.all(func(q): return rp.distance_to(rp.clamp(q[1].position, q[1].end)) > 80.0):
+				# The new Vanguard has two that lead up side by side: either will do.
+				var rp: Array = foot.map(func(t: Vector3i) -> Vector2:
+					var rung := RoomSeal.ladder_at(_foe, t, t + Vector3i(0, 1 if up else -1, 0))
+					return ctl._range.main_cam().unproject_position(_foe.interior.global_transform * (rung + Vector3(0, 0.9 - ShipInterior.BODY_Y, 0))))
+				if off < 1.5 and not Clarity._pointers.is_empty() and Clarity._pointers.all(func(q): return rp.all(func(r: Vector2) -> bool: return r.distance_to(r.clamp(q[1].position, q[1].end)) > 80.0)):
 					return "%.1f m from the ladder %s the arrow %s is not at it (%s)" % [off, "up" if up else "down", Clarity._pointers[0][1], rp]
 				if over.arrows_drawn != 1:
 					return "a bot %s, %.1f m from the ladder: %d arrows" % ["above" if up else "below", off, over.arrows_drawn]

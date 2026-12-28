@@ -663,6 +663,7 @@ func _draw_status(vs: Vector2) -> void:
 	var known_cores: Dictionary = rules.cores_for(_my_team())
 	goal_drawn = []
 	core_drawn = []
+	chips_now = []
 	var watch := _watching()
 	var goal: bool = not watch and Clarity.informed and Objectives.told(rules, team) and not arena.controller.in_lesson()
 	if goal:   # the notice with the same words goes meanwhile (_step_goal)
@@ -1022,59 +1023,71 @@ static func map_left_edge(vs: Vector2) -> float:
 	return vs.x * 0.5 - minf(vs.x, vs.y) * 0.41 - 8.0
 
 
-## Too long for the room: the line breaks at a word.
-## `team`: its shape stands at the left in place of the stripe.
 var next_drawn := ""         # guard: the NEXT line of this frame
 var core_drawn: Array = []   # guard: the Core lines of this frame
 var goal_drawn: Array = []   # guard: the goal and the Core lines Tab showed last
+var chips_now: Array[String] = []   # guard: the plates under the globe in this frame
 
+
+## A long line stands on two or three, all of it or none: split first and asked
+## line by line, "is then out." stood alone beside INCOMING (controls, 28 Dec).
+## `team`: its shape stands at the left in place of the stripe.
 func _core_chip(p: Vector2, t: String, col: Color, loud: bool, team := -1) -> float:
 	var tm := TeamSign.SIDE if not TeamSign.points(team).is_empty() else 0.0
-	var room := _under_globe_room() - 12.0 - tm
 	var fs := 16 if loud else 14
-	if _font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > room:
-		var a := ""
-		var rest := ""
-		# At its colon if that does it: no last word alone on a line.
-		var at := t.find(": ") + 1
-		if at > 0 and [t.left(at), t.substr(at + 1)].all(func(w): return _font.get_string_size(w, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x <= room):
-			var up := _core_chip(p, t.left(at), col, loud, team) - 4.0
-			return up + _core_chip(p + Vector2(0, up), t.substr(at + 1), col, loud)
-		for w in t.split(" "):
-			var trial: String = (a + " " + w).strip_edges()
-			if rest != "" or (a != "" and _font.get_string_size(trial, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > room):
-				rest += (" " if rest != "" else "") + w
-			else:
-				a = trial
-		if rest != "":
-			var used := _core_chip(p, a, col, loud, team) - 4.0
-			return used + _core_chip(p + Vector2(0, used), rest, col, loud)
-	var size := 16 if loud else 14
-	var w := _font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
-	var h := maxf(float(size) + 10.0, tm)
-	var top := p.y - float(size) - 2.0
+	var rows: Array[Rect2] = []   # the plates, in my own places
+	var lines := _chip_lines(t, _under_globe_room() - 12.0, tm, fs)
+	var top := p.y - float(fs) - 2.0
+	var y := top
+	for k in lines.size():
+		var side := tm if k == 0 else 0.0   # the team's sign stands on the first
+		var h := maxf(float(fs) + 10.0, side)
+		rows.append(Rect2(p.x - 6.0, y, _font.get_string_size(lines[k], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 18.0 + side, h))
+		y += h
 	var under := 0.0
-	if _on_incoming(Rect2(p.x - 6.0, top, w + 18.0 + tm, h)):
+	if rows.any(_on_incoming):
 		if not loud:
 			return 0.0
 		under = maxf(Clarity.incoming_keep.end.y, Clarity.incoming_now.end.y) + 8.0 - global_position.y - top
-		p.y += under
-		top += under
-	draw_rect(Rect2(p.x - 6.0, top, w + 18.0 + tm, h), Color(0.02, 0.03, 0.06, 0.78))
-	if tm > 0.0:
-		TeamSign.draw(self, Vector2(p.x - 6.0, top) + Vector2.ONE * tm * 0.5, TeamSign.LEAST, team)
-	else:
-		draw_rect(Rect2(p.x - 6.0, top, 4.0, h), col)
-	# A HUD block: world labels step clear of the news (QA r16: DUST CLOUD
-	# touched "BLUE CORE is loose").
-	var block := Rect2(global_position + Vector2(p.x - 6.0, top), Vector2(w + 18.0 + tm, h))
-	Clarity.add_block(block)
-	var now := Engine.get_process_frames()
-	Clarity.core_line_rect = Clarity.core_line_rect.merge(block) if Clarity.core_line_frame == now else block
-	Clarity.core_line_frame = now
-	var txt_col := col.lerp(Color.WHITE, 0.45) if loud else col
-	_text_l(Vector2(p.x + 4.0 + tm, p.y + 2.0), t, size, txt_col)
-	return under + h + 4.0
+	for k in rows.size():
+		var r := Rect2(rows[k].position + Vector2(0, under), rows[k].size)
+		var side := tm if k == 0 else 0.0
+		draw_rect(r, Color(0.02, 0.03, 0.06, 0.78))
+		if side > 0.0:
+			TeamSign.draw(self, r.position + Vector2.ONE * tm * 0.5, TeamSign.LEAST, team)
+		else:
+			draw_rect(Rect2(r.position, Vector2(4.0, r.size.y)), col)
+		# A HUD block: world labels step clear of the news (QA r16: DUST CLOUD
+		# touched "BLUE CORE is loose").
+		var block := Rect2(global_position + r.position, r.size)
+		Clarity.add_block(block)
+		var now := Engine.get_process_frames()
+		Clarity.core_line_rect = Clarity.core_line_rect.merge(block) if Clarity.core_line_frame == now else block
+		Clarity.core_line_frame = now
+		_text_l(Vector2(p.x + 4.0 + side, r.position.y + float(fs) + 4.0), lines[k], fs, col.lerp(Color.WHITE, 0.45) if loud else col)
+		chips_now.append(lines[k])
+	return under + y - top + 4.0
+
+
+## The line as it stands in `room` px, `first` px less on the first one. At its
+## colon if that does it: no last word alone on a line.
+func _chip_lines(t: String, room: float, first: float, fs: int) -> Array[String]:
+	var wide := func(w: String) -> float: return _font.get_string_size(w, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	var out: Array[String] = []
+	var left := room - first
+	while wide.call(t) > left:
+		var cut := t.find(": ") + 1
+		if cut <= 0 or wide.call(t.left(cut)) > left or wide.call(t.substr(cut + 1)) > left:
+			cut = t.find(" ")
+			while cut > 0 and t.find(" ", cut + 1) > 0 and wide.call(t.left(t.find(" ", cut + 1))) <= left:
+				cut = t.find(" ", cut + 1)
+		if cut <= 0:
+			break   # one long word
+		out.append(t.left(cut))
+		t = t.substr(cut + 1)
+		left = room
+	out.append(t)
+	return out
 
 
 ## The clock of a team with no ship and no power, centre top. The dead crew

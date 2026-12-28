@@ -29,6 +29,8 @@ func _ready() -> void:
 func _physics_process(_delta: float) -> void:
 	if _hold.is_valid():
 		_hold.call()
+	for p in arena.last_input if arena != null else {}:   # few keys here: after a minute all would count as away
+		arena.last_input[p] = arena._time
 
 
 ## Fog where there is none: after body_warn, which writes it five times a second.
@@ -141,6 +143,15 @@ func _goal() -> String:
 	await _wait(0.6)
 	var calm: Array = gh.goal_drawn.duplicate()
 	await _snap("goal_tab")
+	# A volley comes in beside it: the whole line stands or none of it.
+	var whole: bool = Objectives.WIN in " ".join(gh.chips_now)
+	_ctl._shot_incoming = true
+	await _wait(0.5)
+	await _snap("goal_incoming")
+	var left: Array = gh.chips_now.filter(func(l: String) -> bool: return l in Objectives.WIN)
+	print("[hints] the goal beside INCOMING: %s" % [left])
+	_ctl._shot_incoming = false
+	await _wait(0.3)
 	core.merge({"state": "carried", "carrier": _me.ship_id, "holder": -1}, true)
 	await _wait(0.3)
 	var stolen: Array = gh.goal_drawn.duplicate()
@@ -149,6 +160,12 @@ func _goal() -> String:
 	await _wait(0.4)
 	if calm.is_empty() or calm[0] != Objectives.WIN or not ("%s CORE: not found yet" % name) in calm:
 		return "Tab does not say how the match is won: %s" % [calm]
+	for room: float in [120.0, 300.0, 520.0]:   # beside a target window it stands on two lines or more, every word of it
+		var rows: Array = gh._chip_lines(Objectives.WIN, room, 20.0, 14)
+		if rows.size() < 2 or " ".join(rows) != Objectives.WIN or rows.any(func(l: String) -> bool: return gh._font.get_string_size(l, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x > room):
+			return "in %d px the goal breaks into %s" % [int(room), rows]
+	if not whole or not (left.is_empty() or " ".join(left) == Objectives.WIN):
+		return "the goal is whole %s, and beside INCOMING there stands %s" % [whole, left]
 	if stolen.any(func(l): return "not found" in l) or not stolen.any(func(l): return l.begins_with("%s CORE aboard your ship" % name)):
 		return "their Core is with us, and Tab says %s" % [stolen]
 	return await _clear_of_marks()
