@@ -19,6 +19,7 @@ extends RefCounted
 ## The part families that are a medbay (medbay, medbay_s).
 const STATIONS := ["medbay"]
 const Interior := preload("res://scripts/interior/interior.gd")
+const SOONER := 3.0   # s: another place is worth naming from here on
 const REBUILD := -1   # rs.to while your own destroyed ship is being rebuilt
 
 
@@ -175,6 +176,45 @@ static func _friend_aboard(arena: Node, s: Node) -> bool:
 	return false
 
 
+## Your last ship is all but lost and nobody aboard can mend it, while the base
+## takes you sooner (specs/respawn-why.md, vision 25 Dec). Once told it stands:
+## the place never changes back by itself.
+static func _gives_up(arena: Node, peer: int, s: Node, all: Array) -> bool:
+	var c: Dictionary = arena.crew[peer]
+	if c.get("gave_up", false):
+		return true
+	if is_base(s) or not NearEnd.weak(s) or _friend_aboard(arena, s) or CrewDrones.alive(s) > 0 or arena._bots_allowed(s.team, s):
+		return false
+	var eta := INF
+	for o in all:
+		if o.id == s.ship_id and _open(o.st):
+			eta = o.eta
+	c["gave_up"] = all.any(func(o): return is_base(arena.ships[o.id]) and _open(o.st) and float(o.eta) + SOONER < eta)
+	return c.gave_up
+
+
+## What you get at ship s, so that a longer wait has its reason on the screen:
+## {"lines": the whole line first, shorter ones after it for long names,
+## "half": for a place in line or a row of the list}.
+static func why(arena: Node, peer: int, s: Node) -> Dictionary:
+	var own: Node = Clarity.my_ship(arena, arena.crew[peer])
+	var mine: String = str(own.design.name) if own != null else ""
+	if is_base(s):
+		if own == null:
+			return {"lines": ["at home"], "half": "at home"}
+		var without := "at home, without your ship"
+		if arena.crew[peer].get("gave_up", false):
+			return {"lines": ["at home: your %s is nearly lost" % mine, "at home: your ship is nearly lost"], "half": without}
+		return {"lines": [without], "half": without}
+	if s == own:
+		var pilot := Clarity.seat_player(arena, s.ship_id, "helm")
+		var then := ", %s flies it" % pilot if pilot != "" else "" if arena.bot_at(s, "helm") else ", NO PILOT till then"
+		return {"lines": ["back aboard your " + mine + then, "back aboard your ship" + then, "back aboard your ship"], "half": "back aboard your ship"}
+	if own == null:
+		return {"lines": ["aboard the " + str(s.design.name), "aboard another ship"], "half": ""}
+	return {"lines": ["aboard the %s, without your ship" % s.design.name, "without your ship"], "half": "without your ship"}
+
+
 ## Where a player who picks nothing goes: their last ship (also its line),
 ## the ship being rebuilt for them (skirmish), the base, any other ship out of
 ## a fight. A last ship whose station is broken is waited for only while a
@@ -186,6 +226,8 @@ static func default_offer(arena: Node, peer: int) -> Dictionary:
 	var held := {}
 	for o in all:
 		if o.id == last:
+			if _gives_up(arena, peer, arena.ships[last], all):
+				continue
 			if _open(o.st) or _friend_aboard(arena, arena.ships[o.id]):
 				return o
 			held = o
@@ -193,7 +235,7 @@ static func default_offer(arena: Node, peer: int) -> Dictionary:
 	if wait > 0.0:
 		return {"id": REBUILD, "st": "rebuild", "eta": wait, "n": 0}
 	for o in all:
-		if _open(o.st):
+		if _open(o.st) and not (o.id == last and c.get("gave_up", false)):
 			return o
 	# Nothing takes you in anywhere. Nobody may be stuck for good (vision,
 	# call 6): out of a fight you still come round by the cockpit, slowly.
@@ -341,7 +383,7 @@ static func _step_lines(arena: Node, lines: Dictionary, delta: float) -> bool:
 
 
 static func _clear(c: Dictionary) -> void:
-	for k in ["rs", "pick", "cool"]:
+	for k in ["rs", "pick", "cool", "gave_up"]:
 		c.erase(k)
 
 
@@ -492,7 +534,7 @@ static func plate(arena: Node, peer: int) -> Array:
 	if s == null:
 		out.append("NO RESPAWN YET  ·  every ship of your team is in a fight")
 	elif st == "queue" and int(r.n) == 1:
-		out.append("RESPAWN  ·  %s  ·  you are next  ·  %d s" % [at, eta])
+		out.append("RESPAWN  ·  %s  ·  %s  ·  %d s" % [at, why(arena, peer, s).lines[0], eta])
 	elif st == "queue":
 		out.append("RESPAWN  ·  %s  ·  %s in line  ·  about %d s" % [at, nth(int(r.n)), eta])
 	elif st == "broken" and _mend(arena, to) >= 0.0:
@@ -504,7 +546,7 @@ static func plate(arena: Node, peer: int) -> Array:
 		out.append("NO RESPAWN  ·  %s has no energy" % at)
 		stuck = true
 	else:
-		out.append("RESPAWN  ·  %s  ·  %d s" % [at, eta])
+		out.append("RESPAWN  ·  %s  ·  %s  ·  %d s" % [at, why(arena, peer, s).lines[0], eta])
 	var best := {}
 	for o in offers(arena, peer):
 		if o.id != to and _open(o.st) and (best.is_empty() or o.eta < best.eta):
@@ -513,7 +555,7 @@ static func plate(arena: Node, peer: int) -> Array:
 		if stuck:
 			out.append("repair it aboard: no other place can take you now")
 		return out
-	if st != "cool" and (stuck or s == null or float(best.eta) + 3.0 < float(r.get("eta", 0.0))):
+	if st != "cool" and (stuck or s == null or float(best.eta) + SOONER < float(r.get("eta", 0.0))):
 		var when := "now" if float(best.eta) <= 0.0 else "in %d s" % _secs(best.eta)
 		out.append("or %s %s  ·  R  pick another place" % [_name(arena, best.id), when])
 	else:
@@ -537,10 +579,13 @@ static func take_race(arena: Node, s: Node, take_left: float) -> String:
 static func row(arena: Node, peer: int, o: Dictionary) -> Array:
 	var s = arena.ships[o.id]
 	var word := ""
+	var get_: String = why(arena, peer, s).half
+	if get_ != "":
+		get_ += "  ·  "
 	match str(o.st):
-		"ready": word = "ready now"
-		"cool": word = "%d s" % _secs(o.eta)
-		"queue": word = "in a fight  ·  %s in line  ·  %s%d s" % [nth(int(o.n)), "about " if int(o.n) > 1 else "", _secs(o.eta)]
+		"ready": word = get_ + "ready now"
+		"cool": word = get_ + "%d s" % _secs(o.eta)
+		"queue": word = "%s%s in line  ·  %s%d s" % [get_, nth(int(o.n)), "about " if int(o.n) > 1 else "", _secs(o.eta)] if int(o.n) > 1 else get_ + "%d s" % _secs(o.eta)
 		"closed": word = "in a fight, you were not aboard"
 		"broken" when _mend(arena, o.id) >= 0.0: word = "medbay back in %d s" % _secs(_mend(arena, o.id))
 		"broken": word = station_word(s).to_lower() + " broken"
