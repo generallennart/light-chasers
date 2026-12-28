@@ -1,0 +1,48 @@
+name: Tank soak
+
+# Bot matches of v0.21 beside the one jump tank (measuring branch, not for merging).
+on:
+  push:
+    branches: [tank-soak]
+env:
+  GODOT_VERSION: 4.7.1
+jobs:
+  soak:
+    name: soak ${{ matrix.row }} ${{ matrix.seed }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 200
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        include:
+          - {row: old, seed: 4, ref: a3ea868855a9f2130830bcdf091d1bd47f98dfdd}
+          - {row: tank, seed: 4, ref: e8a55b1f5d8e705932dab1a4964671295d974742}
+          - {row: old, seed: 6, ref: a3ea868855a9f2130830bcdf091d1bd47f98dfdd}
+          - {row: tank, seed: 6, ref: e8a55b1f5d8e705932dab1a4964671295d974742}
+          - {row: old, seed: 9, ref: a3ea868855a9f2130830bcdf091d1bd47f98dfdd}
+          - {row: tank, seed: 9, ref: e8a55b1f5d8e705932dab1a4964671295d974742}
+          - {row: old, seed: 12, ref: a3ea868855a9f2130830bcdf091d1bd47f98dfdd}
+          - {row: tank, seed: 12, ref: e8a55b1f5d8e705932dab1a4964671295d974742}
+          - {row: old, seed: 15, ref: a3ea868855a9f2130830bcdf091d1bd47f98dfdd}
+          - {row: tank, seed: 15, ref: e8a55b1f5d8e705932dab1a4964671295d974742}
+          - {row: old, seed: 21, ref: a3ea868855a9f2130830bcdf091d1bd47f98dfdd}
+          - {row: tank, seed: 21, ref: e8a55b1f5d8e705932dab1a4964671295d974742}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
+      - name: Install Godot
+        run: |
+          base=https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable
+          curl -sSL -o godot.zip "$base/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          unzip -q godot.zip
+          sudo mv Godot_v${GODOT_VERSION}-stable_linux.x86_64 /usr/local/bin/godot
+      - run: godot --headless --path . --import || true
+      - run: |
+          timeout 11000 godot --headless --fixed-fps 20 --path . -- --offline --spectate --bots=1 --seed=${{ matrix.seed }} --match-soak=45 --soak-debug --teams=4 > soak.log 2>&1 || true
+          grep -aE '"event":"(raid_goes_in|team_out|match_end|core_|ship_destroyed|rock_impact|saves_for_raid|pirate_killed)|SCRIPT ERROR|NEST ATE|NEST DEAD|^  \[raid\]|^\[soak\] |^\[match\]' soak.log | cut -c1-600
+      - uses: actions/upload-artifact@v4
+        with:
+          name: soak-${{ matrix.row }}-${{ matrix.seed }}
+          path: soak.log
