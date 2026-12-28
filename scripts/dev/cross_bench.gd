@@ -194,7 +194,7 @@ func _steer(s: Dictionary, b: Vector3, r: Dictionary) -> void:
 	if hand:
 		to = _by_hand(r, to.normalized())
 	r.me.set_meta("dev_helm", {"pilot": 1, "lock": false, "heading": to.normalized(), "move": Vector3(0, 0, -1), "volley": 0,
-		"cruise": (-r.me.global_basis.z).dot(to.normalized()) > (0.2 if s.features.any(func(f): return f.has("split")) or r.has("chain") else 0.6)})   # (into a gorge and along a chain a pilot holds SHIFT through the turns)
+		"cruise": (-r.me.global_basis.z).dot(to.normalized()) > (0.2 if s.features.any(func(f): return f.has("split") or f.has("trio")) or r.has("chain") else 0.6)})   # (into a gorge, along a chain and through an ore belt's opening a pilot holds SHIFT through the turns)
 
 
 ## What a person does with it (--cross-hand): sees where to go HAND_LATE s late,

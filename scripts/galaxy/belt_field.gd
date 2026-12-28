@@ -71,6 +71,8 @@ func in_band(sys: int, local: Vector3, margin := 0.0) -> bool:
 		var w: float = float(f.radius) - float(f.inner)
 		var rho := Vector2(local.x, local.z).length()
 		var sh := arc_shift(f, local)
+		if f.has("trio"):
+			margin /= arc_wide(f, local)   # a thin band is measured as if it were as wide as a cluster
 		if rho - sh > float(f.inner) - margin and rho - sh < float(f.radius) + margin and absf(local.y) < half_h(f) + margin and arc_k(f, local, margin) > 0.0:
 			return true
 	return false
@@ -111,6 +113,8 @@ func crawl_at(sys: int, local: Vector3) -> float:
 	var f := stand_at(sys, local)
 	if f.has("split"):
 		return split_speed(f, local) / SPLIT_CRUISE
+	if f.has("trio"):
+		return trio_speed(f, local) / SPLIT_CRUISE
 	if f.get("torn", false):
 		return TORN_CRUISE * float(f.get("pace", 1.0))
 	if not f.is_empty():
@@ -269,8 +273,57 @@ static func split_past(f: Dictionary, p: Vector3) -> float:
 	return absf(p.dot(c.side) - float(c.along)) - float(c.open) - maxf(0.0, absf((p - (c.at as Vector3)).dot(c.dir)) - float(c.body) * 0.85) * SPLIT_FUNNEL
 
 
+## An orange dwarf's rock (GalaxyGen._make_trio): three clusters at the corners of a
+## triangle that a giant planet herds, and thin bands from one to the next, bent
+## outward. f.trio = {turn: the first corner's angle, at: how far out the clusters
+## stand, r: a cluster's radius, dip: how far out the middle of each of the three
+## bands runs, band: half their width}. Every way round reads it as a belt that swings in and out and is
+## as wide as a cluster is there: arc_shift and arc_wide say how.
+## [its middle line's distance from the star, half its width] at an angle.
+static func trio_line(f: Dictionary, ang: float) -> Vector2:
+	var c: Dictionary = f.trio
+	var on := fposmod(ang - float(c.turn), TAU) / (TAU / 3.0)
+	var off := minf(fmod(on, 1.0), 1.0 - fmod(on, 1.0)) * TAU / 3.0
+	var across := float(c.at) * sin(off)
+	return Vector2(lerpf(float(c.at), float(c.dip[int(on) % 3]), smoothstep(0.0, 1.0, off / (PI / 3.0))),
+		maxf(sqrt(maxf(0.0, float(c.r) * float(c.r) - across * across)), float(c.band)))
+
+
+## The three clusters' middles.
+static func trio_spots(f: Dictionary) -> Array:
+	return range(3).map(func(k): return Vector3.RIGHT.rotated(Vector3.UP, -(float(f.trio.turn) + TAU * k / 3.0)) * float(f.trio.at))
+
+
+## Which cluster a local point lies in, or -1.
+static func trio_in(f: Dictionary, local: Vector3) -> int:
+	var at := trio_spots(f)
+	for k in 3:
+		if Vector2(local.x - at[k].x, local.z - at[k].z).length() < float(f.trio.r) and absf(local.y) < half_h(f):
+			return k
+	return -1
+
+
+## As split_speed; off every straight way the rock's own pace.
+const TRIO_SPEED := 450.0      # m/s, a Dart's cruise among the ore
+const TRIO_WAY := 5000.0       # m beside a straight way where its speed still counts as much as this
+static func trio_speed(f: Dictionary, local: Vector3) -> float:
+	var p := Vector2(local.x, local.z)
+	var sum := TRIO_SPEED / (TRIO_WAY * TRIO_WAY)
+	var weight := 1.0 / (TRIO_WAY * TRIO_WAY)
+	for w in f.trio.get("ways", []):
+		var d := p.distance_to(Geometry2D.get_closest_point_to_segment(p, w[0], w[1]))
+		var k := 1.0 / (d * d + 500.0 * 500.0)
+		sum += float(w[2]) * k
+		weight += k
+	return sum / weight
+
+
 ## The arc a local angle falls on: its radial shift (m), 0 without arcs.
 static func arc_shift(f: Dictionary, local: Vector3) -> float:
+	if f.has("trio"):
+		var out := Vector2(local.x, local.z).length()
+		var ln := trio_line(f, atan2(local.z, local.x))
+		return out - float(f.mid) - (out - ln.x) * float(f.width) * 0.5 / ln.y
 	if f.has("split"):
 		return Vector2(local.x, local.z).length() - float(f.mid) - split_across(f, local)
 	var ang := fposmod(atan2(local.z, local.x), TAU)
@@ -287,6 +340,8 @@ static func arc_shift(f: Dictionary, local: Vector3) -> float:
 ## How wide a tapering arc (4th number: its end's share of the full width)
 ## is at this angle, 1 at its head and for every other belt.
 static func arc_wide(f: Dictionary, local: Vector3) -> float:
+	if f.has("trio"):
+		return trio_line(f, atan2(local.z, local.x)).y / (float(f.width) * 0.5)
 	var ang := fposmod(atan2(local.z, local.x), TAU)
 	for arc in f.get("arcs", []):
 		var into := fposmod(ang - float(arc[0]), TAU)

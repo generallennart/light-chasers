@@ -506,6 +506,9 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 		if LandingSites.wanted(settings):
 			LandingSites.on_rock(g)
 	_usable_ore(g)
+	for s in g.systems:
+		if s.features.any(func(f): return f.has("trio")):
+			_rich_to_trio(s)
 	_place_finds(g)
 	for s in g.systems:
 		if s.type == "carbon_star" or (SOOT_COST.has(s.type) and s.homes.is_empty()):
@@ -1192,6 +1195,18 @@ static func _hold_band(s: Dictionary, f: Dictionary) -> void:
 		for e: float in [-1.0, 1.0]:   # and the way in and out of the gap
 			s._hold.append([(c.at as Vector3) + c.dir * e * (half + 6000.0), 7000.0])
 		return
+	if f.has("trio"):
+		for c: Vector3 in BeltField.trio_spots(f):
+			s._hold.append([c, float(f.trio.r) + 600.0])
+		for k in 96:
+			var d := Vector3.RIGHT.rotated(Vector3.UP, TAU * k / 96.0)
+			var ln := BeltField.trio_line(f, atan2(d.z, d.x))
+			var open := BeltField.arc_k(f, d * ln.x) <= 0.0
+			s._hold.append([d * ln.x, float(f.trio.band) + 600.0])
+			if open:   # and the way through an opening, before it and behind it
+				for q: float in [-0.08, 0.0, 0.08]:
+					s._hold.append([d * (ln.x + q * radius_of(s)), 7000.0])
+		return
 	for k in 96:
 		var d := Vector3.RIGHT.rotated(Vector3.UP, TAU * k / 96.0) * float(f.mid)
 		if BeltField.arc_k(f, d) > 0.0:
@@ -1326,10 +1341,13 @@ static func _fill_system(s: Dictionary, rng: RandomNumberGenerator, settings: Di
 			_tear_planet(s)
 		elif s.type == "shattered" and _split_planet(s):
 			pass
+		elif s.type == "rich" and not s.has("tangle") and s.jumps.size() < 4:   # (three clusters are never fair to four gates: there it keeps its belt)
+			_make_trio(s, settings, mats)
 		else:
 			_make_belt(s, settings, mats)
 		for f in s.features:
-			_hold_band(s, f)
+			if f.kind == "belt":
+				_hold_band(s, f)
 	# Planets first: big worlds, clear of the star, the gates and each other.
 	var np := rng.randi_range(t.planets[0], t.planets[1])
 	for k in (0 if s.has("chain") else np):
@@ -6133,9 +6151,9 @@ static func way_cost(s: Dictionary) -> float:
 static func _pace_belts(s: Dictionary) -> void:
 	_pace_debris(s)
 	for f in s.features:
-		if f.has("split"):
+		if f.has("split") or f.has("trio"):
 			_pace_bank(s, f)
-	var belts: Array = s.features.filter(func(f): return f.get("stand", false) and not f.get("torn", false) and not f.has("split"))
+	var belts: Array = s.features.filter(func(f): return f.get("stand", false) and not f.get("torn", false) and not f.has("split") and not f.has("trio"))
 	if belts.is_empty() or not s.homes.is_empty():
 		return
 	var gates: Array = s.jumps.values()
@@ -6187,6 +6205,8 @@ static func _pace_belts(s: Dictionary) -> void:
 ## A broken planet's bank is wide, and cut slantwise wider: the speed it lets
 ## ships fly at is set for each way, so that straight takes SPLIT_COST clear ways.
 const SPLIT_COST := 2.6
+const TRIO_COST := 2.45
+const TRIO_CLEAR := 48.0
 const SPLIT_COST_4 := 2.3   # between four gates (four teams): there the shown way is flown quicker than reckoned (3.5, flown 28 Dec)
 static func _pace_bank(s: Dictionary, f: Dictionary) -> void:
 	var gates: Array = s.jumps.values()
@@ -6197,9 +6217,30 @@ static func _pace_bank(s: Dictionary, f: Dictionary) -> void:
 			var a := Vector3(gates[i].x, 0.0, gates[i].z)
 			var b := Vector3(gates[j].x, 0.0, gates[j].z)
 			var rock := 0.0
+			var walls := 0
+			var was := false
 			for k in 400:
-				rock += a.distance_to(b) / 400.0 * float(BeltField.at(f, a.lerp(b, (k + 0.5) / 400.0)))
+				var here := BeltField.at(f, a.lerp(b, (k + 0.5) / 400.0))
+				rock += a.distance_to(b) / 400.0 * float(here)
+				walls += int(here and not was)
+				was = here
 			if rock < 5000.0:
+				continue
+			if f.has("trio"):
+				# An orange dwarf's bands (a Dart's flights on ten ways, 29 Dec): the
+				# clear way takes TRIO_CLEAR s from gate to gate across the system and
+				# less where they stand nearer. Straight takes 43 s in the open and 7 s
+				# more for each band it winds up again after; a band's first 5 km go by
+				# in 4 s while it brakes.
+				var clear := TRIO_CLEAR * a.distance_to(b) / (1.8 * radius_of(s))
+				var way: Array = [a] + clear_way(s, a, b, free)
+				if range(1, way.size() - 1).filter(func(k): return rad_to_deg((way[k] - way[k - 1]).angle_to(way[k + 1] - way[k])) > 50.0).size() > 1:
+					clear += 7.0   # two sharp turns
+				var cloud := 0.0
+				for k in 400:
+					cloud += a.distance_to(b) / 400000.0 * float(cloud_at(s, a.lerp(b, (k + 0.5) / 400.0)))
+				var left := maxf(TRIO_COST * clear - 43.0 - 11.0 * walls - 0.7 * cloud, 10.0)
+				ways.append([Vector2(a.x, a.z), Vector2(b.x, b.z), clampf((rock - 5000.0 * walls) / left, 200.0, 2600.0)])
 				continue
 			# Reckoned from a Dart's flights on eight ways (28 Dec): a clear way takes
 			# 34 s and more for every sharp turn at full speed, straight 36 s in open
@@ -6215,7 +6256,7 @@ static func _pace_bank(s: Dictionary, f: Dictionary) -> void:
 				if gone > 30000.0 and turn > 45.0:
 					way += 2.0 + 10.0 * pow(minf((turn - 45.0) / 25.0, 1.0), 2.0)
 			ways.append([Vector2(a.x, a.z), Vector2(b.x, b.z), clampf(rock / ((SPLIT_COST_4 if gates.size() > 3 else SPLIT_COST) * way - 36.0), 300.0, 1700.0)])
-	f.split["ways"] = ways
+	(f.split if f.has("split") else f.trio)["ways"] = ways
 
 
 ## The same for what never opens on the straight way: a young star's rock ring
@@ -6332,7 +6373,7 @@ static func _stand_belts(s: Dictionary) -> void:
 	for f in s.features.duplicate():
 		if str(f.kind) != "belt" or f.get("disc_ring", false) or f.get("hand", false) or f.get("torn", false):
 			continue
-		if f.has("split"):
+		if f.has("split") or f.has("trio"):
 			if not _belt_open(s):
 				_unstand(f)
 			continue
@@ -6486,6 +6527,147 @@ static func _tear_planet(s: Dictionary) -> void:
 				f.shards.append([c, r])
 				break
 	s.features.append(f)
+
+
+## Orange dwarf (vision 28 Dec, specs/orange-dwarf-plan.md): the rock that a giant
+## planet herds, as Jupiter does the Hilda asteroids: three great clusters at the
+## corners of a triangle, thin bands from one to the next. All the rich ore lies in
+## the clusters, no more in all than before. One stands near each gate, the third
+## as far from both. The openings in the bands lie off the straight ways.
+const TRIO_AT := 0.62          # system radii, where a cluster stands
+const TRIO_R := 0.15           # its radius
+const TRIO_DIP := 0.43         # how far out a band's middle runs at least; where a straight
+                               # way passes farther out, the band bends out across it
+const TRIO_BAND := 0.045       # half a band's width
+const TRIO_OPEN := 0.1         # half an opening's width
+const TRIO_OFF := 0.6          # rad from the straight way to an opening
+const TRIO_GIANT := 0.78       # how far out the planet that herds them goes round
+const TRIO_ORE := 2600.0       # m between two rich fields
+static func _make_trio(s: Dictionary, settings: Dictionary, mats: Dictionary) -> void:
+	var R := radius_of(s)
+	var rng := _srng(s, "trio")
+	var gates: Array = s.jumps.values().map(func(g): return Vector3(g.x, 0.0, g.z))
+	var f := {"kind": "belt", "stand": true, "pos": Vector3.ZERO, "radius": R * (TRIO_AT + TRIO_R), "inner": R * (TRIO_AT - TRIO_R), "mid": R * TRIO_AT,
+		"width": R * TRIO_R * 2.0, "half_h": R * Galaxy.PLANE_H * Galaxy.EDGE_STOP * 1.25,
+		"trio": {"turn": 0.0, "at": R * TRIO_AT, "r": R * TRIO_R, "dip": [R * TRIO_DIP, R * TRIO_DIP, R * TRIO_DIP], "band": R * TRIO_BAND}}
+	# Turned so that every gate has a cluster as near as the next gate has, the one
+	# in the middle is as far from all, and no straight way leads through one.
+	var from := rng.randf_range(0.0, TAU)
+	var best := INF
+	var turn := from
+	for k in 60:
+		f.trio.turn = from + TAU / 3.0 * k / 60.0
+		var at := BeltField.trio_spots(f)
+		var near: Array = gates.map(func(g): return at.map(func(c): return (c as Vector3).distance_to(g)).min())
+		var bad: float = (near.max() - near.min()) / R
+		bad += float(at.map(func(c): var d: Array = gates.map(func(g): return (c as Vector3).distance_to(g)); return d.max() - d.min()).min()) / R
+		for i in gates.size():
+			for j in range(i + 1, gates.size()):
+				for c: Vector3 in at:
+					var gap: float = Geometry3D.get_closest_point_to_segment(c, gates[i], gates[j]).distance_to(c)
+					bad += 4.0 * maxf(0.0, TRIO_R + 0.02 - gap / R)
+		if bad < best - 0.0001:
+			best = bad
+			turn = f.trio.turn
+	f.trio.turn = fposmod(turn, TAU)
+	for i in gates.size():
+		for j in range(i + 1, gates.size()):
+			var c: Vector3 = Geometry3D.get_closest_point_to_segment(Vector3.ZERO, gates[i], gates[j])
+			var on := fposmod(atan2(c.z, c.x) - float(f.trio.turn), TAU) / (TAU / 3.0)
+			if c.length() > R * (TRIO_DIP - 0.1) and c.length() < R * 0.7:   # (farther out they are neighbours: that way stays free)
+				f.trio.dip[int(on) % 3] = maxf(f.trio.dip[int(on) % 3], minf(c.length() + R * 0.09, R * TRIO_GIANT))
+	# An opening in each band, where no straight way crosses it.
+	var straight := []
+	for i in gates.size():
+		for j in range(i + 1, gates.size()):
+			for k in 121:
+				var p: Vector3 = (gates[i] as Vector3).lerp(gates[j], k / 120.0)
+				if BeltField.at(f, p):
+					straight.append(atan2(p.z, p.x))
+	var opens := []
+	for k in 3:
+		var most := -INF
+		var where := 0.0
+		var half: float = TRIO_OPEN * R / float(f.trio.dip[k])
+		var edge := asin(TRIO_R / TRIO_AT) + half * 1.1   # it leaves the clusters whole
+		for q in 21:
+			var a: float = f.trio.turn + TAU / 3.0 * k + lerpf(edge, TAU / 3.0 - edge, q / 20.0)
+			var off := PI
+			for c: float in straight:
+				off = minf(off, absf(angle_difference(a, c)))
+			off = -absf(minf(off, TRIO_OFF + 0.5) - TRIO_OFF)
+			if off > most + 0.001:
+				most = off
+				where = a
+		opens.append([where, half])
+	f["arcs"] = []
+	for k in 3:
+		var to: Array = opens[(k + 1) % 3]
+		f.arcs.append([fposmod(float(opens[k][0]) + float(opens[k][1]), TAU), fposmod(float(to[0]) - float(opens[k][0]), TAU) - float(opens[k][1]) - float(to[1]), 0.0])
+	s.features.append(f)
+	# The planet that herds them: outside the band that has most room beside it.
+	var pd: Dictionary = ST.PLANETS["gas"]
+	var pr := minf(float(pd.r[1]) * Space.planet(str(s.type)), _planet_cap(s, pd.r[1]))
+	var spots := range(3).filter(func(k): return float(f.trio.dip[k]) < R * (TRIO_GIANT - 0.2)).map(func(k): return Vector3.RIGHT.rotated(Vector3.UP, -(float(f.trio.turn) + TAU / 3.0 * (k + 0.5))) * R * TRIO_GIANT)
+	spots.sort_custom(func(x, y): return gates.map(func(g): return (g as Vector3).distance_to(x)).min() > gates.map(func(g): return (g as Vector3).distance_to(y)).min())
+	for p: Vector3 in spots:
+		if is_free(s, p, pr + 1500.0):
+			s.planets.append([p, pr, rng.randi(), "gas"])
+			s.keep.append([p, pr * 1.25 + 200.0])
+			s.features.append({"kind": "rings", "pos": p, "radius": pr * 2.1, "planet": s.planets.size() - 1})   # (bare: no ore more than before)
+			break
+	# The fields a belt has strung along it, as many as before.
+	for k in rng.randi_range(5, 9):
+		var mat := _pick_mat(rng, mats, settings)
+		var a: float = f.trio.turn + TAU * rng.randf()
+		if mat != "":
+			_add_pocket(s, rng, Vector3(cos(a), 0.0, sin(a)) * BeltField.trio_line(f, a).x, mat, rng.randf() < 0.25, rng.randi_range(3, 8), settings, TYPES[s.type])
+
+
+## Every rich field goes into the clusters, the fattest first and always into the
+## one that holds least: the three are worth the same. What belongs to something
+## else that people fly to (a wreck's scrap, a plate's) stays with it.
+static func _rich_to_trio(s: Dictionary) -> void:
+	var f: Dictionary = s.features.filter(func(x): return x.has("trio"))[0]
+	var ore := {}
+	for r in s.rocks:
+		ore[int(r[5])] = float(ore.get(int(r[5]), 0.0)) + float(r[3])
+	var own: Array = []
+	for x in s.features:
+		if x.kind != "belt" and x.kind != "rings":
+			own.append(x.pos)
+			own.append_array(x.get("plates", []).map(func(q): return q.pos * 1.06))
+	var free: Array = range(s.pockets.size()).filter(func(n): return not own.any(func(q): return (q as Vector3).distance_to(s.pockets[n].pos) < 400.0))
+	free.sort_custom(func(x, y): return ore.get(x, 0.0) > ore.get(y, 0.0) or (ore.get(x, 0.0) == ore.get(y, 0.0) and x < y))
+	var go: Array = free.filter(func(n): return s.pockets[n].rich)
+	go.append_array(free.filter(func(n): return not s.pockets[n].rich and str(s.pockets[n].material) != "strange_matter"))
+	var rng := _srng(s, "trio ore")
+	var at := BeltField.trio_spots(f)
+	# A field worth more than all else goes to the cluster that is as far from every gate.
+	var fair := {}
+	for c: Vector3 in at:
+		var d: Array = s.jumps.values().map(func(g): return c.distance_to(g))
+		fair[c] = d.max() - d.min()
+	at.sort_custom(func(x, y): return fair[x] < fair[y])
+	var has := [0.0, 0.0, 0.0]
+	var laid: Array = []
+	for n: int in go:
+		if not s.pockets[n].rich and has.min() > has.max() * 0.6:
+			break   # (plain ore only where a map has too little of the rich)
+		var k := has.find(has.min())
+		has[k] += float(ore.get(n, 0.0)) + 1.0
+		var best: Vector3 = at[k]
+		var most := -INF
+		for t in 24:
+			var p: Vector3 = at[k] + Vector3.RIGHT.rotated(Vector3.UP, rng.randf_range(0.0, TAU)) * float(f.trio.r) * 0.82 * sqrt(rng.randf()) + Vector3.UP * rng.randf_range(-500.0, 500.0)
+			var gap: float = laid.reduce(func(m, q): return minf(m, p.distance_to(q)), INF)
+			if gap > most:
+				most = gap
+				best = p
+			if gap > TRIO_ORE * 1.5:
+				break
+		laid.append(best)
+		_move_pocket(s, n, best - (s.pockets[n].pos as Vector3))
 
 
 ## Shattered belt (vision 25 Dec, "the gorge"): a planet broke in two. Its two
@@ -6785,6 +6967,8 @@ static func _turn_content(s: Dictionary, a: float) -> void:
 			pl.yaw -= a
 		for arc in f.get("arcs", []):
 			arc[0] = fposmod(float(arc[0]) - a, TAU)
+		if f.has("trio"):
+			f.trio.turn = fposmod(float(f.trio.turn) - a, TAU)
 		if f.has("split"):
 			for k in ["dir", "side", "at"]:
 				f.split[k] = b * f.split[k]
