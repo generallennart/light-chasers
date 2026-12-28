@@ -19,13 +19,14 @@ const ADDITIONS := {
 }
 const MENDS := 3
 ## [addition, part, x, y, z, storage room]. On deck 1, clear of what the Outpost
-## has there: the dock's arms over the front edge, the rooms at the back corners.
+## has there: the dock's arms over the front edge, the rooms at the back edge
+## between its two corner lasers.
 const PARTS := [
 	["mend", "mender", -1, 1, -4, ""],
-	["storage", "cargo", 4, 1, 4, "zra"], ["storage", "cargo", 5, 1, 4, "zra"],
-	["storage", "cargo", 4, 1, 5, "zra"], ["storage", "cargo", 5, 1, 5, "zra"],
-	["storage", "cargo", -5, 1, 4, "zrb"], ["storage", "cargo", -4, 1, 4, "zrb"],
-	["storage", "cargo", -5, 1, 5, "zrb"], ["storage", "cargo", -4, 1, 5, "zrb"],
+	["storage", "cargo", 2, 1, 4, "zra"], ["storage", "cargo", 3, 1, 4, "zra"],
+	["storage", "cargo", 2, 1, 5, "zra"], ["storage", "cargo", 3, 1, 5, "zra"],
+	["storage", "cargo", -3, 1, 4, "zrb"], ["storage", "cargo", -2, 1, 4, "zrb"],
+	["storage", "cargo", -3, 1, 5, "zrb"], ["storage", "cargo", -2, 1, 5, "zrb"],
 ]
 
 var econ: Node
