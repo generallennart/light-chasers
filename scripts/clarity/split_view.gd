@@ -273,12 +273,13 @@ func _process(delta: float) -> void:
 	_step_fade(delta)
 	_apply_sight()
 	var me0: Dictionary = controller.my()
-	mine = arena.ships.get(me0.get("ship", 0), arena.ships.get(me0.get("walk", 0)))
+	mine = arena.ships.get(me0.get("ship", 0), arena.ships.get(me0.get("walk", 0), controller.watched()))
 	_auto_state(me0.get("seat", ""))
 	_watch_target_leave()
 	# Only while seated: walking inside, the main camera is in the interior.
 	var was := visible
-	visible = Clarity.split() and controller.my().get("seat", "") != ""
+	var watch: bool = controller.watched() != null
+	visible = Clarity.split() and (watch or controller.my().get("seat", "") != "")
 	if was and not visible:
 		controller.view_closed()
 	if not visible:
@@ -297,7 +298,7 @@ func _process(delta: float) -> void:
 	# Perf: when our views cover the whole screen the main 3D view behind
 	# them is never seen; rendering it anyway cost a full extra frame.
 	_cover_main(idle_rect.size.x <= 0.0 and _rects[0].size.x > 0.0)
-	_place_cameras(delta, me.get("seat", ""))
+	_place_cameras(delta, "helm" if watch else str(me.get("seat", "")))   # a watcher looks from its helm
 	_update_hover(me)
 	queue_redraw()
 
@@ -472,6 +473,8 @@ func _pick_cards() -> void:
 		var score := d
 		if s == locked:
 			score -= 100000.0
+		elif controller.watched() != null:
+			continue   # a watcher's window is the pilot's target and nothing else (vision, 28 Dec)
 		elif controller._fx.shooters.has(id):
 			score -= 10000.0
 		elif d > CARD_RANGE:
@@ -479,6 +482,8 @@ func _pick_cards() -> void:
 		scored.append([score, id])
 	scored.sort()
 	if scored.is_empty():
+		if controller.watched() != null:
+			return
 		# Nothing near: still show the nearest enemy anywhere.
 		var best = null
 		var bd := INF
@@ -1401,7 +1406,7 @@ func _brackets(font: Font) -> void:
 		var p = _project(0, s.global_position)
 		if p == null or not _rects[0].has_point(p):
 			continue
-		var col := Clarity.glow(s.team)
+		var col := Clarity.ship_glow(s)
 		if s == locked:
 			col = Clarity.TARGET
 		var r := maxf(12.0, _tile_px(0, s) * s.radius * 0.8)
@@ -1533,7 +1538,7 @@ func _lost_mark(font: Font, s: Node, a: float) -> void:
 	if not se[1]:
 		return
 	var p: Vector2 = se[0]
-	var col: Color = Clarity.glow(s.team)
+	var col: Color = Clarity.ship_glow(s)
 	col.a = a
 	var r := maxf(14.0, _tile_px(0, s) * s.radius * 0.8)
 	var kk := r * 0.45
@@ -1559,7 +1564,7 @@ var edge_pack := ShipPack.new()   # far enemies off the screen in one direction:
 
 ## `s` = the nearest ship of the pack.
 func _pack_mark(font: Font, s: Node, spot: Dictionary, shooters: Dictionary) -> void:
-	var col: Color = Clarity.glow(s.team)
+	var col: Color = Clarity.ship_glow(s)
 	var box: Rect2 = spot.rect
 	for k in 4:
 		var side := Vector2(1 if k % 2 else -1, 1 if k > 1 else -1)
@@ -1570,7 +1575,7 @@ func _pack_mark(font: Font, s: Node, spot: Dictionary, shooters: Dictionary) -> 
 			draw_line(corner, corner - Vector2(leg.x, 0), col, 2.0)
 			draw_line(corner, corner - Vector2(0, leg.y), col, 2.0)
 	var r := maxf(box.size.x, box.size.y) * 0.5
-	if _mark_label(font, box.get_center(), r, ShipPack.plate(spot, arena.ships), col, 14, true, true, ShipPack.head(spot), s):
+	if _mark_label(font, box.get_center(), r, ShipPack.plate(spot, arena.ships), col, 14, true, true, ShipPack.head(spot) if controller.watched() == null else ShipPack.head(spot).replace(" AT YOU", ""), s):
 		for i: int in spot.ids:
 			if shooters.has(i):
 				fire_marked[i] = true
@@ -1620,7 +1625,7 @@ func _simple_marks(font: Font) -> void:
 				off_dirs[id] = oe[0] - _rects[0].get_center()
 				pack_team[id] = o.team
 				pack_far[id] = o.global_position.distance_to(mine.global_position)
-	TeamSign.see(sides)
+	TeamSign.see(sides if controller.watched() == null else [0, 1])   # a watcher belongs to nobody: always the signs
 	pack.find(pack_marks, pack_far, pack_team, shooters, Defs.game_time())
 	edge_pack.find_edge(off_dirs, pack_far, pack_team, shooters, Defs.game_time())
 	for id in order:
@@ -1655,7 +1660,7 @@ func _simple_marks(font: Font) -> void:
 		var dead: bool = not s.alive
 		if dead and not is_t and s.global_position.distance_to(mine.global_position) > Hulk.MARK_RANGE:
 			continue
-		var col: Color = TARGET_COL if is_t else (Hulk.MARK_COL if dead else Clarity.glow(s.team))
+		var col: Color = TARGET_COL if is_t else (Hulk.MARK_COL if dead else Clarity.ship_glow(s))
 		var hot := Hulk.clock_text(s)
 		var dist := roundi(s.global_position.distance_to(mine.global_position))
 		var far := Clarity.metres(dist) + CloakWords.plate(s)
@@ -1843,7 +1848,7 @@ func _simple_marks(font: Font) -> void:
 				Clarity.target_text = tt
 			elif dead:
 				_mark_label(font, p, r, "WRECK %s · %s%s" % [s.mark_name(), far, hot], col, 14, true, false, "", s)
-			elif firing and _mark_label(font, p, r, "%s · %s" % [s.mark_name(), far], col, 14, true, true, "FIRING AT YOU:  ", s):
+			elif firing and _mark_label(font, p, r, "%s · %s" % [s.mark_name(), far], col, 14, true, true, _at_you() + ":  ", s):
 				# Warning and name on one plate, as on the edge arrows: two
 				# attackers side by side had no room for four plates.
 				fire_marked[id] = true
@@ -1855,7 +1860,7 @@ func _simple_marks(font: Font) -> void:
 			if firing and not fire_marked.has(id):
 				# Placed like a name, after the names: beside the bracket it was
 				# printed through "TARGET  Frigate ..." (frigate still, 23 Dec).
-				if _mark_label(font, p, r, "", Color.WHITE, 15, true, true, "FIRING AT YOU"):
+				if _mark_label(font, p, r, "", Color.WHITE, 15, true, true, _at_you()):
 					fire_marked[id] = true
 		elif not dead or is_t or hot != "":
 			# Off screen: an arrow on the edge pointing at it.
@@ -1871,7 +1876,7 @@ func _simple_marks(font: Font) -> void:
 			var fsz := 18 if is_t else 13
 			# It fires at you: said here, on the plate that already names it
 			# and points at it (vision, 23 Dec), not on the side line.
-			var head := "FIRING AT YOU:  " if firing and named else ""
+			var head := _at_you() + ":  " if firing and named else ""
 			if firing and not is_t:
 				fsz = 15
 			var hw := font.get_string_size(head, HORIZONTAL_ALIGNMENT_LEFT, -1, fsz).x + FIRE_ROOM if head != "" else 0.0
@@ -1976,7 +1981,7 @@ func _gone_card(font: Font, s: Node) -> void:
 		draw_texture_rect(_gone_pic, hr, false, Color(0.42, 0.45, 0.5))
 	draw_rect(Rect2(hr.position, Vector2(hr.size.x, 34.0)), Color(0.02, 0.03, 0.06, 0.9))
 	_card_frame(hr, 0.0, 1.0)
-	_label(font, hr.position + Vector2(12, 24), s.mark_title(), Clarity.glow(s.team), 18)
+	_label(font, hr.position + Vector2(12, 24), s.mark_title(), Clarity.ship_glow(s), 18)
 	_window_words(font, hr, CloakWords.window(s))
 
 
@@ -2031,10 +2036,10 @@ func _simple_card(font: Font) -> void:
 		tfs -= 1
 	if tm > 0.0 and _win_a >= 1.0:
 		TeamSign.draw(self, hr.position + Vector2(18, 17), TeamSign.LEAST, s.team)
-	Clarity.name_dist(self, font, hr.position + Vector2(12 if tm == 0.0 else 37, 24), title, Color(TARGET_COL if locked else Clarity.glow(s.team), _win_a), tfs)
+	Clarity.name_dist(self, font, hr.position + Vector2(12 if tm == 0.0 else 37, 24), title, Color(TARGET_COL if locked else Clarity.ship_glow(s), _win_a), tfs)
 	if _win_a < 1.0:
 		return   # still opening or closing: frame, name and picture only
-	if not locked and Clarity.informed:   # focused HUD: the how-to only on Tab
+	if not locked and Clarity.informed and controller.watched() == null:   # focused HUD: the how-to only on Tab
 		_label(font, hr.position + Vector2(12, hr.size.y - 12), "click the title to make it your target", Color(1, 1, 1, 0.6), 13)
 	# A base says what it takes before the first shot, locked or only looked at;
 	# that is the one line there is room for.
@@ -2217,7 +2222,7 @@ func _card(c: int, font: Font) -> void:
 	var tm := _title_sign(s)
 	if tm > 0.0:
 		TeamSign.draw(self, hr.position + Vector2(20, 17), TeamSign.LEAST, s.team)
-	_label(font, hr.position + Vector2(14 + tm, 24), title, Clarity.TARGET if locked else Clarity.glow(s.team), 20)
+	_label(font, hr.position + Vector2(14 + tm, 24), title, Clarity.TARGET if locked else Clarity.ship_glow(s), 20)
 	if not locked:
 		_label(font, hr.position + Vector2(hr.size.x - 150, 24), "click here: lock", Color(1, 1, 1, 0.55), 13)
 	var dist: float = mine.global_position.distance_to(s.global_position)
@@ -2230,7 +2235,7 @@ func _card(c: int, font: Font) -> void:
 		draw_rect(Rect2(bx, hr.position.y + 52, w * clampf(s.shield_hp / s.shield_max, 0.0, 1.0), 6), Color(0.6, 0.5, 1.0))
 		_label(font, Vector2(bx + w + 8, hr.position.y + 60), "SHIELD" if s.shield_hp > 1.0 else "SHIELD DOWN", Color(0.7, 0.6, 1.0), 12)
 	if firing:
-		_fire_words(font, hr.position + Vector2(hr.size.x - 190, 56), "FIRING AT YOU", 18)
+		_fire_words(font, hr.position + Vector2(hr.size.x - 190, 56), _at_you(), 18)
 	_lane(c, Rect2(hr.position.x + 14, hr.position.y + TITLE_H + 8, hr.size.x - 28, 14))
 	if s.team != mine.team and TakeWords.friends(arena, s, mine.team) > 0:
 		var cat := Vector2(hr.position.x + 14, hr.position.y + TITLE_H + 32)
@@ -2420,7 +2425,7 @@ func _you_marker(i: int, s: Node, font: Font) -> void:
 	var tip := edge
 	var back := edge - dir * 18.0
 	draw_colored_polygon(PackedVector2Array([tip, back + dir.orthogonal() * 10.0, back - dir.orthogonal() * 10.0]), col)
-	var label := "YOU"   # how far stands in the title over it
+	var label: String = "YOU" if controller.watched() == null else mine.mark_name()   # how far stands in the title over it
 	var lw := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
 	# Beside the arrow, never on it: on the inner side, just above.
 	var lp := tip - dir * 30.0 + Vector2(0.0, -14.0) - Vector2(lw / 2.0, 0.0)
@@ -2475,7 +2480,7 @@ func _lane(c: int, r: Rect2) -> void:
 	draw_rect(r, Color(0, 0, 0, 0.55))
 	draw_line(a, b, Color(1, 1, 1, 0.2), 1.5)
 	draw_circle(a, 4.0, Clarity.glow(mine.team))
-	draw_circle(b, 4.0, Clarity.glow(s.team))
+	draw_circle(b, 4.0, Clarity.ship_glow(s))
 	var from: Vector3 = mine.global_position
 	var to: Vector3 = s.global_position
 	var dist := from.distance_to(to)
@@ -2489,8 +2494,13 @@ func _lane(c: int, r: Rect2) -> void:
 		var vel: Vector3 = m.get_meta("vel")
 		var dy := -3.0 if vel.dot(line) > 0.0 else 3.0
 		# Shots may use a shader material (no albedo): colour by relation.
-		var col: Color = Clarity.glow(s.team) if int(m.get_meta("rel", -1)) == arena.REL_ENEMY else Color("fffbe8")
+		var col: Color = Clarity.ship_glow(s) if int(m.get_meta("rel", -1)) == arena.REL_ENEMY else Color("fffbe8")
 		draw_circle(a.lerp(b, clampf(t, 0.0, 1.0)) + Vector2(0, dy), 3.0, col)
+
+
+## A watcher is told what happens, nothing is addressed to them.
+func _at_you() -> String:
+	return "FIRING AT YOU" if controller.watched() == null else "FIRING"
 
 
 const FIRE_PULSE := TAU * 1.7   # FIRING AT YOU: 1.7 soft pulses a second
@@ -2530,7 +2540,7 @@ func _shooters(font: Font) -> void:
 	if "--shot-also-firing" in OS.get_cmdline_user_args():
 		who.append(["Mosquito", "behind"])   # dev still
 	if not who.is_empty():
-		_also_firing(font, side_line(who, not fire_marked.is_empty()))
+		_also_firing(font, side_line(who, not fire_marked.is_empty()).replace("FIRING AT YOU", _at_you()))
 
 
 ## Which way to look for a place seen from the camera (x right, y up, -z ahead).
@@ -2603,7 +2613,7 @@ func _radar(font: Font) -> void:
 		var p := Vector2(rel.dot(right), -rel.dot(fwd)) / RANGE * R
 		if p.length() > R:
 			p = p.normalized() * R
-		var col := Clarity.glow(s.team)
+		var col := Clarity.ship_glow(s)
 		var h := clampf(rel.y / RANGE * R, -R * 0.4, R * 0.4)
 		var at := c + p
 		if absf(h) > 2.0:

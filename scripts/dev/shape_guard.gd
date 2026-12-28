@@ -63,9 +63,9 @@ func _run() -> void:
 	var mine := int(_me.team)
 	# Your own team is never told by its colour.
 	var said := ""
-	for w: Array in [["BLUE Core broke. BLUE is out.", "Your Core broke. Your team is out."], ["RED took the BLUE Core. It shows on every map.", "RED took your Core. It shows on every map."],
-			["BLUE Core is in the RED vault: 90 s to retake it", "Your Core is in the RED vault: 90 s to retake it"], ["The BLUE Core left BLUE Outpost aboard RED Dart", "Your Core left Your Outpost aboard RED Dart"],
-			["BLUE IS OUT", "YOUR TEAM IS OUT"], ["A BLUE boarder has the RED Core inside RED Outpost!", "Your boarder has the RED Core inside RED Outpost!"]]:
+	for w: Array in [["BLUE CORE broke. BLUE is out.", "YOUR CORE broke. Your team is out."], ["RED took the BLUE CORE. It shows on every map.", "RED took YOUR CORE. It shows on every map."],
+			["BLUE CORE is in the RED vault: 90 s to retake it", "YOUR CORE is in the RED vault: 90 s to retake it"], ["The BLUE CORE left BLUE Outpost aboard RED Dart", "YOUR CORE left Your Outpost aboard RED Dart"],
+			["BLUE IS OUT", "YOUR TEAM IS OUT"], ["A BLUE boarder has the RED CORE inside RED Outpost!", "Your boarder has the RED CORE inside RED Outpost!"]]:
 		if arena.match_rules.own_words(w[0], 0) != w[1]:
 			said = "a BLUE player reads '%s'" % arena.match_rules.own_words(w[0], 0)
 	_foe = arena.ships[arena.spawn_ship_at(1 - mine, "Ranger", DesignLib.get_design("Ranger"), _me.global_position + Vector3(0, 0, -260), 0.0, int(_me.system))]
