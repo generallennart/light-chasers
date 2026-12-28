@@ -1331,6 +1331,9 @@ func _looks_guard() -> void:
 			[3, " %d s:" % int(Defs.HACK_TIME)]]:
 		_check(hc[k[0]].contains(k[1]), "HACKER sheet, card %d:%s" % [k[0] + 1, k[1]])
 	_check(str(GlanceSheet.course_by_id("hacker").sheet.foot).contains(" %d s " % int(Defs.HACK_ON_TIME)), "HACKER sheet, the line at its foot")
+	var tc := GlanceSheet.course_by_id("thresher")
+	_check(str(tc.sheet.cards[3][1]).contains(" for %d s " % int(Grinder.CUT)), "THRESHER sheet: how long cutting the line takes")
+	_check(GlanceSheet.listed(tc) == GlanceSheet.buildable("grinder"), "THRESHER sheet is listed only with the grinder")
 	var bc := GlanceSheet.course_by_id("bombs")
 	_check(GlanceSheet.listed(bc) == bc.needs.all(GlanceSheet.buildable), "BOMBS is listed only once its three parts are")
 	_check(says[2].contains(" %d s " % int(Defs.EMP_TIME)), "DISRUPT sheet, card 3 stands alone: %d s off" % int(Defs.EMP_TIME))
