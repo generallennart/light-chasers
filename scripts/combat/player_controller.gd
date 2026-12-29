@@ -2352,8 +2352,8 @@ func _first_break(sh: Node) -> void:
 
 ## What you have lost that changes what you do next, said once in the line for
 ## broken stations (vision, 23 Dec): most urgent first, one after the other.
-const LOSSES := ["o2", "shield", "jump"]
-const LOSS_NAMES := ["O2 GENERATOR ", "SHIELDS ", "JUMP DRIVE "]
+const LOSSES := ["o2", "reactor", "shield", "jump"]
+const LOSS_NAMES := ["O2 GENERATOR ", "REACTOR LOST: ", "REACTOR BROKEN: ", "SHIELDS ", "JUMP DRIVE "]
 
 
 ## The end of a station, as its own seat and the others read it.
@@ -2400,6 +2400,14 @@ func _loss_mine(fam: String) -> bool:
 static func loss_state(sh: Node, fam: String) -> String:
 	var n := 0
 	var gone := 0
+	if fam == "reactor":   # the last one ends the ship: each one before it is told, with how many are left
+		var left := 0
+		for i in sh.types.size():
+			if Defs.family(sh.types[i]) == fam and not (sh.ghost[i] and not sh.part_gone(i)):
+				n += int(sh.hp[i] <= 0.0)
+				left += int(sh.hp[i] > 0.0)
+				gone += int(sh.part_gone(i))
+		return "" if n == 0 or left == 0 else "%s %d" % ["LOST" if gone == n else "BROKEN", left]
 	for i in sh.types.size():
 		if Defs.family(sh.types[i]) != fam or (sh.ghost[i] and not sh.part_gone(i)):
 			continue
@@ -2413,6 +2421,8 @@ static func loss_state(sh: Node, fam: String) -> String:
 static func loss_words(fam: String, state: String) -> String:
 	if fam == "o2":
 		return "O2 GENERATOR LOST: air runs out, suit up or rebuild" if state == "LOST" else "O2 GENERATOR BROKEN: air runs out, go there and hold {fix}"
+	if fam == "reactor":
+		return "REACTOR %s: %s left, all systems have less power%s" % [state.get_slice(" ", 0), state.get_slice(" ", 1), "" if state.begins_with("LOST") else ", go there and hold {fix}"]
 	if fam == "shield":
 		return "SHIELDS LOST: every shot reaches the hull" if state == "LOST" else "SHIELDS BROKEN: every shot reaches the hull, go there and hold {fix}"
 	return "JUMP DRIVE LOST: you cannot jump" if state == "LOST" else "JUMP DRIVE BROKEN: you cannot jump, go there and hold {fix}"

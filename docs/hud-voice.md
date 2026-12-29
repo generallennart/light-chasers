@@ -96,6 +96,7 @@ Words: the pilot room is COCKPIT, BRIDGE or COMMAND DECK (Clarity.brain_word); "
 - Your station torn off: `YOUR STATION IS LOST: GUN 1. Stand up (F) and help aboard`
 - Someone else's station: only in the ship bar (vision, 29 Dec). The bridge is told to all: `BRIDGE LOST` / `BRIDGE BROKEN`. A boarder hears none of the ship they are in
 - All shields: `SHIELDS LOST: every shot reaches the hull` / `SHIELDS BROKEN: every shot reaches the hull, go there and hold R`, once, to all aboard
+- One reactor of several: `REACTOR LOST: 1 left, all systems have less power` / `REACTOR BROKEN: 1 left, all systems have less power, go there and hold R`, to all aboard. The last one ends the ship
 - The last warning (`REACTOR 32 %: lose it and the ship is lost`) stands in a fight for as long as it is true; graver or newer lines take its place for their time, then it comes back
 - Another ship's wreck (`RED Shuttle Mosquito 3 IS A WRECK: go aboard ...`) waits until your own ship's fight is over
 - Dead before your ship was: `YOU DIED: hit outside the ship  ·  then your Frigate Vanguard was destroyed: your REACTOR was lost`

@@ -6492,6 +6492,25 @@ func _loss_told() -> String:
 	for l in arena.galaxy._gate_labels:
 		if out == "" and is_instance_valid(l[0]) and l[0].is_visible_in_tree():
 			out = "in the fight the control room reads '%s'" % l[0].text
+	for w: Array in [["LOST 1", "REACTOR LOST: 1 left, "], ["BROKEN 2", "REACTOR BROKEN: 2 left, "]]:
+		if out == "" and not _ctl.loss_words("reactor", w[0]).begins_with(w[1]):
+			out = "a lost reactor reads '%s'" % _ctl.loss_words("reactor", w[0])
+	var two := 0
+	for n: String in DesignLib.names():   # a ship with a second reactor loses its first
+		var hull: Array = DesignLib.normalize(DesignLib.get_design(n)).cells.filter(func(c: Array) -> bool: return Defs.family(c[0]) == "reactor")
+		if hull.size() < 2 or two > 0:
+			continue
+		var big: Node = arena.ships[arena.spawn_ship_at(int(ship.team), n, DesignLib.get_design(n), from + Vector3(0, 3000, 0), 0.0, int(ship.system))]
+		two = hull.size()
+		var was_ok: String = _ctl.loss_state(big, "reactor")
+		big.hp[range(big.types.size()).filter(func(i: int) -> bool: return Defs.family(big.types[i]) == "reactor")[0]] = 0.0
+		if out == "" and (was_ok != "" or _ctl.loss_state(big, "reactor") != "BROKEN %d" % (two - 1)):
+			out = "%s lost one of %d reactors, and that reads '%s', before it '%s'" % [n, two, _ctl.loss_state(big, "reactor"), was_ok]
+		big.alive = false
+		arena.ships.erase(big.ship_id)
+		big.queue_free()
+	if out == "" and two == 0:
+		out = "no ship has two reactors: nothing was tested"
 	brk.call(ship, "shield")
 	await _wait(0.8)
 	await _snap("loss_shields", true)
