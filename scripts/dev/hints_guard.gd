@@ -90,7 +90,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _dead_base, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _names_wait, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _fires_at_us, _who_holds, _gas_flash, _unheard, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dies, _dock_words, _mast]:
+	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _dead_base, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _names_wait, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _fires_at_us, _fires_at_helm, _who_holds, _gas_flash, _unheard, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dies, _dock_words, _mast]:
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -1616,6 +1616,7 @@ func _dry() -> String:
 	# (QA, 25 Dec: CRUISING at 2 m/s for minutes), and is itself again with a battery.
 	_ctl.goal_read = 99.0   # how to win has been read: it would follow this line at the top
 	_ctl.plates.waiting.clear()
+	_ctl.plates.now = {}   # who I am, at a match's start: cut off by the warning it would come back over it
 	_ctl.plates.drop(Objectives.WIN)
 	var ph: Control = _ctl._pilot_hud
 	for c: Array in [[4.0, "stand up, bring a battery (4 ready)"], [0.0, "a battery is being made"], [-1.0, ""]]:
@@ -7295,7 +7296,7 @@ func _fires_at_us() -> String:
 		for k in 2:
 			foes[k].velocity = Vector3.ZERO
 			if st.hurt[k] > 0.0:
-				m._fire[foes[k].ship_id] = [Defs.game_time(), st.hurt[k]]
+				_ctl._fx.firing[foes[k].ship_id] = [Defs.game_time(), st.hurt[k]]
 		var see: Basis = get_viewport().get_camera_3d().global_basis
 		foes[0].global_position = from + (st.at if st.way == Vector2.ZERO else see * Vector3(st.way.x, -st.way.y, 0.1) * 300.0)
 		foes[1].global_position = from + Vector3(110, 60, -320)
@@ -7376,10 +7377,97 @@ func _fires_at_us() -> String:
 		await _wait(0.5)
 		out = bad.call("Ranger", seat + ", the other one hurts more") if out == "" else out
 		st.hurt = [0.0, 0.0]
-		await _wait(m.FIRE_HELD + 0.6)
+		await _wait(_ctl._fx.FIRE_HELD + 0.6)
 		if out == "" and not m.fire_said.is_empty():
 			out = "%s: nobody fires any more, and it reads %s" % [seat, m.fire_said]
 	arena.crew.erase(950)
+	for o in foes:
+		o.alive = false
+		arena.ships.erase(o.ship_id)
+		o.queue_free()
+	foes.clear()
+	await _leave(was)
+	return out
+
+
+## The pilot reads by the same rule as every other seat (vision, 29 Dec): one ship,
+## the one that hurts most, the others counted; it stays between two volleys; a ship
+## that burns us with a beam array fires at us too, and one that burns past us does not.
+func _fires_at_helm() -> String:
+	var was: int = await _board("Vanguard")
+	var ship: Node = _me
+	arena._put_in_seat(1, ship.ship_id, "helm")
+	arena._sync_crew.rpc(arena.crew)
+	var from: Vector3 = ship.global_position + Vector3(0, 7000, 0)
+	var foes: Array[Node] = []
+	for n: String in ["Vanguard", "Ranger"]:
+		var o: Node = arena.ships[arena.spawn_ship_at(1, n, DesignLib.get_design(n), from + Vector3(0, 0, -300), 0.0, int(ship.system))]
+		o.set_meta("bots_gone", true)
+		foes.append(o)
+	var fx: Node = _ctl._fx
+	var split: Control = _ctl._split
+	var st := {"hurt": [100.0, 0.0], "at": [Vector3(-60, 60, -250), Vector3(110, 40, -320)], "beam": null, "lock": 0}
+	_hold = func() -> void:
+		ship.global_position = from
+		ship.velocity = Vector3.ZERO
+		ship.global_basis = Basis.IDENTITY
+		ship.target_id = st.lock
+		for k in 2:
+			foes[k].velocity = Vector3.ZERO
+			foes[k].global_position = from + st.at[k]
+			if st.hurt[k] > 0.0:
+				fx.firing[foes[k].ship_id] = [Defs.game_time(), st.hurt[k]]
+		if st.beam != null:   # as the host sends it
+			foes[1].array_mod = 0
+			foes[1].array_on = true
+			foes[1].array_end = from + st.beam
+	var out := ""
+	var bad := func(name: String, more: String, where: String) -> String:
+		var who: Node = arena.ships.get(fx.fires_most)
+		var words: Array = split.fire_words_at
+		print("[helm] %s: %s%s, %d words, marked %s, listed %s" % [where, who.mark_name() if who else "nobody", fx.fire_more(), words.size(), split.fire_marked.keys(), split.fire_listed])
+		if name == "":
+			return "" if who == null and words.is_empty() and split.fire_listed.is_empty() else "%s: nobody fires, and the helm reads otherwise" % where
+		if who == null or not name in who.mark_name() or fx.fire_more() != more:
+			return "%s: %s fires%s, and the helm has %s%s" % [where, name, more, who, fx.fire_more()]
+		if split.fire_marked.size() + split.fire_listed.size() != 1 or not (split.fire_marked.has(who.ship_id) or who.ship_id in split.fire_listed):
+			return "%s: the words stand at %s and on the side line for %s" % [where, split.fire_marked.keys(), split.fire_listed]
+		return ""
+	await _wait(1.5)
+	_ctl.plates.now = {}
+	_ctl.plates.waiting = []
+	out = bad.call("Vanguard", "", "one fires")
+	await _snap("helm_one", true)
+	st.hurt = [100.0, 60.0]
+	await _wait(0.4)
+	await _snap("helm_two", true)
+	out = bad.call("Vanguard", " · 1 MORE", "two fire") if out == "" else out
+	st.lock = foes[0].ship_id
+	await _wait(2.0)
+	await _snap("helm_target", true)
+	out = bad.call("Vanguard", " · 1 MORE", "the target fires") if out == "" else out
+	st.at[0] = Vector3(-60, 60, 250)
+	st.lock = 0
+	await _wait(1.5)
+	await _snap("helm_edge", true)
+	out = bad.call("Vanguard", " · 1 MORE", "from behind") if out == "" else out
+	st.hurt = [100.0, 400.0]
+	await _wait(0.4)
+	out = bad.call("Ranger", " · 1 MORE", "the other hurts more") if out == "" else out
+	st.hurt = [0.0, 0.0]
+	await _wait(1.4)
+	out = bad.call("Ranger", " · 1 MORE", "between two volleys") if out == "" else out
+	await _wait(1.4)
+	out = bad.call("", "", "they stopped") if out == "" else out
+	st.beam = Vector3(0, 0, -ship.radius * 0.8)
+	await _wait(0.4)
+	await _snap("helm_beam", true)
+	out = bad.call("Ranger", "", "a beam burns us") if out == "" else out
+	st.beam = Vector3(0, 0, 900)
+	await _wait(fx.FIRE_HELD + 0.6)
+	out = bad.call("", "", "a beam that goes past us") if out == "" else out
+	_hold = Callable()
+	foes[1].array_on = false
 	for o in foes:
 		o.alive = false
 		arena.ships.erase(o.ship_id)
