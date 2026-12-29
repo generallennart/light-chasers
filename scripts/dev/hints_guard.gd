@@ -4465,6 +4465,16 @@ func _ore_names() -> String:
 			out = "a rock with %s is called '%s'" % [econ.rock_info[i].material, said[k][0]]
 		if out == "" and Clarity.own_ship_now().intersects(said[k][1]):
 			out = "'%s' lies on my own ship" % said[k][0]
+	# A pure rock has its name and its way like any other ore.
+	if said.has(f) and not Items.is_rare(econ.rock_info[said[f][2]].material):
+		var pr: Dictionary = econ.rock_info[said[f][2]]
+		pr["pure"] = true
+		await _wait(0.4)
+		await _snap("ore_names_pure")
+		var now := str(gh.ore_said.get(f, [""])[0])
+		if out == "" and now != "PURE %s  %s" % [str(EconDefs.ore_info(pr.material).name).to_upper(), str(said[f][0]).get_slice("  ", 1)]:
+			out = "a pure rock in the field is called '%s'" % now
+		pr.erase("pure")
 	# In a dark cloud what one cannot see there has no name.
 	_fog = 300.0
 	await _wait(0.4)
