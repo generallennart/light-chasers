@@ -73,6 +73,21 @@ func _point_at_ore() -> void:
 	key(KEY_TAB, false)
 
 
+var _was_at := Vector3.ZERO
+
+## For the picture: your ship a little aside, or YOU stands on the merchant's name.
+func _aside() -> void:
+	_was_at = my_ship().global_position
+	var shop: Array = _hud.note_marks.filter(func(m): return m[1] == "MERCHANT" or m[1].ends_with(" EXCHANGE"))
+	if shop.is_empty():
+		push_error("FINDING THINGS: no merchant on the map")
+		return
+	var g: Node = arena.galaxy
+	var at: Vector3 = g.system(g.ship_system(my_ship())).station
+	var per_px: float = Vector2(at.x, at.z).length() / maxf(1.0, _hud.map_middle().distance_to(shop[0][0]))
+	my_ship().global_position += Vector3(-90.0, 0.0, 60.0) * per_px
+
+
 func steps() -> Array:
 	return [
 		{"id": "intro", "card": true, "title": "FINDING THINGS",
@@ -87,7 +102,10 @@ func steps() -> Array:
 		{"id": "sysmap", "text": "Press {M}: the **system map**. The star, worlds, stations, hazards, and you.",
 			"check": func(): return _maps() == 1 and tut._t_step > 2.5,
 			"solve": func(): await _press_map_until(1)},
-		{"id": "note", "sheet_out": [{"box": [370, 250, 865, 605]}], "sheet": 0.5, "sheet_pre": func(): await until(func(): return str(_hud.note_said) != "", 8.0),
+		{"id": "note", "sheet_out": [{"box": [370, 250, 865, 605]}], "sheet": 0.5, "sheet_pre": func():
+				_aside()
+				await until(func(): return str(_hud.note_said) != "", 8.0),
+			"sheet_post": func(): my_ship().global_position = _was_at,
 			"text": "Hold {TAB} and point at one of the **small squares**: a note says what it is and what your team last saw there.",
 			"check": _noted,
 			"hint": "Keep {TAB} held: the pointer comes out. Lay it on a square. Any mark with a note will do.",

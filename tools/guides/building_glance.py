@@ -105,14 +105,14 @@ arrow(d, 500, 46, 412, 124)
 pics.append(p)
 
 # 3 ROOMS, DOORS, ROUTES: a door and a walk route called out.
-p = cover(shot("van.png"), (555, 120, 1005, 359))
+p = cover(shot("van.png"), (555, 131, 1005, 370))
 d = ImageDraw.Draw(p)
-ring(d, 170, 204, 14)
+ring(d, 170, 188, 14)
 label(d, 14, 14, "crew walk route")
-arrow(d, 100, 46, 160, 188)
-ring(d, 370, 152, 14)
+arrow(d, 100, 46, 160, 172)
+ring(d, 370, 136, 14)
 label(d, 570, 14, "door")
-arrow(d, 590, 46, 390, 148)
+arrow(d, 590, 46, 390, 131)
 pics.append(p)
 
 # 4 CHECKS: the mark on the grid, and what the two shapes mean.
