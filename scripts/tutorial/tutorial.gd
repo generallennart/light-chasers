@@ -442,6 +442,16 @@ const COURSES := [
 				["TAKE IT", "{Y} again, then \"Ranger · you fly it\": you sit in its cockpit.", "take"],
 				["CHANGE YOUR SHIP", "Docked at home, out of a fight: {Y}, CHANGE MY SHIP. Swap rooms, then FIT IT TO MY SHIP. Only new parts cost; old ones bring nothing back.", "change"],
 			]}},
+	# No drill either: a sleeping star is part of a system's map, not of a lesson.
+	{"id": "stars", "title": "SLEEPING STARS",
+		"blurb": "Dark balls in a stellar nursery. Shots wake one: a few minutes of light, in the middle of the fog.",
+		"sheet": {"sub": "a light in the fog that anybody can switch on",
+			"cards": [
+				["SHOOT IT AWAKE", "It hides in a STELLAR NURSERY, dark and solid. A few seconds of your guns wake it.", "wake"],
+				["GET OFF IT", "From then on it takes %d s until it burns. Awake it kills on touch: be gone by then." % int(WakeStar.COUNT), "off"],
+				["ITS LIGHT", "For %d minutes the fog is gone around it, and ore is cut twice as fast there. But every team sees who is in the light." % int(WakeStar.BURN / 60.0), "light"],
+				["WHO WAKES IT", "The map shows how long the light still lasts. Whoever flew off to wake it hurries back: the miner is alone until then. Burnt out, it can't be woken for %d minutes." % int(WakeStar.REST / 60.0), "sleep"],
+			]}},
 ]
 
 ## Kept for the menu card (one entry: the scenario).
