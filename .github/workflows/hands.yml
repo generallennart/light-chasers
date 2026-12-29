@@ -16,7 +16,9 @@ jobs:
       max-parallel: 6
       matrix:
         include:
-          - {row: post, seed: 9, ref: 2e8f6454704cfadf8ba7ce3106a7d21597478638, flags: "--hand-post"}
+          - {row: post, seed: 9, ref: 596c4ed896f8bd7ab02a2c6b86731225f4570d23, flags: "--hand-post"}
+          - {row: purepost, seed: 9, ref: 596c4ed896f8bd7ab02a2c6b86731225f4570d23, flags: "--hand-post --pure"}
+          - {row: pureaway, seed: 9, ref: 596c4ed896f8bd7ab02a2c6b86731225f4570d23, flags: "--hand-away --pure"}
     steps:
       - uses: actions/checkout@v4
         with:
