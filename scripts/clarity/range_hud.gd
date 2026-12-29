@@ -90,7 +90,9 @@ func _draw() -> void:
 			var c := area.get_center()
 			var half := area.size * 0.5 - Vector2(34, 34)
 			var s := minf(half.x / maxf(absf(d2.x), 0.001), half.y / maxf(absf(d2.y), 0.001))
-			var at := c + d2 * s
+			var at := clear_edge(c + d2 * s, d2, half.x / maxf(absf(d2.x), 0.001) < half.y / maxf(absf(d2.y), 0.001), area)
+			hit_mark = Rect2(at - Vector2(HIT_MARK, HIT_MARK), Vector2(HIT_MARK, HIT_MARK) * 2.0)
+			hit_mark_frame = Engine.get_process_frames()
 			var k: float = clampf(Clarity.got_hit / 0.45, 0.0, 1.0)
 			var col := Color(Color("ff9a1f"), 0.95 * k)
 			var n := d2.orthogonal()
@@ -101,6 +103,43 @@ func _draw() -> void:
 				draw_polyline(pts, Color(col, col.a * (1.0 - j * 0.25)), 4.0)
 	_draw_jumps(mine)
 	_draw_hooks(mine)
+
+
+const HIT_MARK := 25.0   # px it reaches round its place
+var hit_mark := Rect2()   # guard
+var hit_mark_frame := -10
+
+## Where the hit's arrow stands: at the edge, a little farther in, or along the edge:
+## never over keys, a panel, a window or your own ship (vision, 29 Dec: it lay on
+## "farther"). It points the true way wherever it stands.
+func clear_edge(at: Vector2, d: Vector2, side: bool, area: Rect2) -> Vector2:
+	var along := Vector2(0, 1) if side else Vector2(1, 0)
+	var room := area.grow(-HIT_MARK)
+	for step in range(0, int(maxf(area.size.x, area.size.y)), 10):
+		for off: Vector2 in [-d * step, along * step, -along * step]:
+			if off.dot(-d) > 100.0:
+				continue
+			var p := at + off
+			if not room.has_point(p):
+				continue
+			var r := Rect2(p - Vector2(HIT_MARK, HIT_MARK), Vector2(HIT_MARK, HIT_MARK) * 2.0)
+			if not _taken(r):
+				return p
+	return at
+
+
+func _taken(r: Rect2) -> bool:
+	if Clarity.under_hud(r) or Clarity.own_ship_now().intersects(r) or Clarity.incoming_now.intersects(r) or Clarity.top_plate.intersects(r):
+		return true
+	var ph: Control = controller._pilot_hud
+	var rows: Array = Clarity.card_windows.duplicate()
+	if ph != null and ph.is_visible_in_tree():
+		rows.append_array(ph.small_rows)
+		if Engine.get_process_frames() - ph.way_out_frame <= 2:
+			rows.append(ph.way_out_rect)
+	if Clarity.travel_row_on():
+		rows.append(Clarity.travel_row_rect)
+	return rows.any(func(b: Rect2) -> bool: return b.intersects(r))
 
 
 ## Jump charge cue (G 21:37: FTL-style disengage that is "easily stopped").

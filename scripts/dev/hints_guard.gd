@@ -86,7 +86,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _store, _core_words, _region, _pilot_ore, _one_fight, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _one_word, _calm_seat, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _empty_seats, _news_bright, _gate_named, _gun_window, _gun_tab, _news_names, _lone, _lone_own, _one_page, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _arrives, _jumped, _dies]:   # the ones that move the ship away last
+	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _store, _core_words, _region, _pilot_ore, _one_fight, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _one_word, _calm_seat, _long_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _empty_seats, _news_bright, _gate_named, _gun_window, _gun_tab, _news_names, _lone, _lone_own, _one_page, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _arrives, _jumped, _dies]:   # the ones that move the ship away last
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -5134,6 +5134,102 @@ func _bright_key() -> String:
 			arena.ships.erase(foe.ship_id)
 			foe.queue_free()
 		await _leave(was)
+	return out
+
+
+## Locked on from afar the longest ship stands before you in the middle, not small
+## at the edge beside an enemy that is a dot; close by both are in the picture.
+func _long_ship() -> String:
+	return await _lock_long(_long_views)
+
+func _long_slow() -> String:
+	return await _lock_long(_long_through)
+
+func _long_hit() -> String:
+	return await _lock_long(_long_shot)
+
+
+func _lock_long(part: Callable) -> String:
+	var was: int = await _board("Lighthouse")
+	var s: Node = _me
+	var at: Vector3 = s.global_position
+	var gap := [350.0]
+	var foe: Node = await _foe("Ranger", at + Vector3(0, 0, -350))
+	foe.set_meta("tutorial_safe", true)
+	_hold = func() -> void:
+		s.velocity = Vector3.ZERO
+		s.global_position = at
+		s.global_basis = Basis.IDENTITY
+		foe.velocity = Vector3.ZERO
+		foe.global_position = at + Vector3(0, 0, -gap[0])
+		foe.inputs = {}
+	_ctl._set_heading_from(s)
+	await _wait(0.5)
+	await _right_click()
+	var out: String = await part.call(gap)
+	arena.ships.erase(foe.ship_id)
+	foe.queue_free()
+	await _leave(was)
+	return out
+
+
+func _long_views(gap: Array) -> String:
+	var out := ""
+	for row: Array in [[350.0, false], [200.0, true], [300.0, true], [350.0, false], [600.0, false]]:
+		gap[0] = row[0]
+		await _wait(5.8)   # the dwell and the glide
+		await _snap("long_ship_%d" % row[0])
+		var own: Rect2 = Clarity.own_ship_rect
+		var mid: float = get_viewport().get_visible_rect().size.x * 0.5
+		print("[hints] Lighthouse on a Ranger at %d m: close view %s, ship %s" % [row[0], _ctl._pair, own])
+		if out == "" and (not _ctl.pilot_locked() or _ctl._pair != row[1] or not row[1] and absf(own.get_center().x - mid) > 40.0):
+			out = "the longest ship locked on at %d m: close view %s, it stands at %s" % [row[0], _ctl._pair, own]
+		var head: float = _ctl._volley_bar.global_position.y - 18.0
+		if out == "" and not row[1] and head - own.end.y < 15.0:
+			out = "at %d m the stern stands %.0f px over the weapon bar's head line" % [row[0], head - own.end.y]
+		if out == "" and Clarity.card_windows.is_empty():
+			out = "at %d m the target window is not up" % row[0]
+	return out
+
+
+func _long_through(gap: Array) -> String:
+	var out := ""
+	# Slowly through the two distances and back: one change each way.
+	gap[0] = 200.0
+	await _wait(5.8)
+	for row: Array in [[200.0, 335.0, true], [335.0, 260.0, false]]:
+		var on: bool = _ctl._pair
+		var turns := 0
+		var where := 0.0
+		for k in 50:
+			gap[0] = lerpf(row[0], row[1], k / 49.0)
+			await _wait(0.2)
+			if _ctl._pair != on:
+				on = _ctl._pair
+				turns += 1
+				where = gap[0]
+		print("[hints] Lighthouse from %d to %d m: %d change(s), at %d m" % [row[0], row[1], turns, where])
+		if out == "" and (turns != 1 or on == row[2]):
+			out = "from %d to %d m the view of the longest ship changes %d times" % [row[0], row[1], turns]
+	return out
+
+
+func _long_shot(gap: Array) -> String:
+	var out := ""
+	await _wait(3.0)
+	# Shot from behind: the arrow at the edge lies on no key row and not on my ship.
+	for dir: Vector3 in [Vector3(0, 0, 1), Vector3(1, 0, 0.6), Vector3(-1, 0, 0), Vector3(0, 1, 0), Vector3(0.6, 1, 0)]:
+		gap[0] = 350.0
+		await _wait(0.6)
+		Clarity.got_hit_dir = dir
+		Clarity.got_hit = 1.5
+		await _wait(0.1)
+		var mark: Rect2 = _ctl._range_hud.hit_mark
+		var over: Array = _ctl._pilot_hud.small_rows.filter(func(b: Rect2) -> bool: return b.intersects(mark))
+		print("[hints] hit from %s: arrow %s" % [dir, mark])
+		await _snap("long_ship_hit_%s" % str(dir).validate_filename())
+		if out == "" and (Engine.get_process_frames() - _ctl._range_hud.hit_mark_frame > 30 or not over.is_empty() or mark.intersects(Clarity.own_ship_rect) or Clarity.under_hud(mark)):
+			out = "hit from %s: the arrow %s lies on something: rows %s, ship %s" % [dir, mark, over, Clarity.own_ship_rect]
 	return out
 
 
