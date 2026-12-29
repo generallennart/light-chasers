@@ -69,6 +69,8 @@ static func is_roof(base: Node, i: int) -> bool:
 static func by_hand(base: Node, i: int) -> bool:
 	if not HAND or not is_roof(base, i) or base.arena_node == null:
 		return false
+	if base.has_meta("bench_hand"):   # dev (--vault-hand): as if somebody sat there
+		return true
 	var crew: Dictionary = base.arena_node.crew
 	return crew.values().any(func(c: Dictionary) -> bool: return int(c.get("ship", 0)) == base.ship_id and c.get("seat", "") == base.seat_of[i] and BotBoard.person(c))
 

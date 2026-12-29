@@ -3111,6 +3111,13 @@ func _bench_mend(s: Node, amount: float) -> void:
 		s.heal_module(worst, amount, s.team)
 
 
+## Guns a raider still has; a lost ship has none, but -1 tells it from a disarmed one.
+func _bench_guns(s: Node) -> int:
+	if s == null or not is_instance_valid(s) or not s.alive:
+		return -1
+	return range(s.types.size()).filter(func(k): return s.hp[k] > 0.0 and Defs.family(s.types[k]) in ["laser", "cannon", "rocket"]).size()
+
+
 func run_vault_bench(spec: String) -> void:
 	# Game time, not wall time (like the match soak): run with --fixed-fps 20.
 	Engine.physics_ticks_per_second = 60 if "--vault-60" in OS.get_cmdline_user_args() else 20
@@ -3198,6 +3205,12 @@ func run_vault_bench(spec: String) -> void:
 			hover = Vector3(0, sin(deg_to_rad(hv[1])), cos(deg_to_rad(hv[1]))) * hv[0]
 			if hv.size() == 3:   # X:Y:Z, metres in the base's own directions (right, up, behind)
 				hover = Vector3(hv[0], hv[1], hv[2])
+	# --vault-hand: somebody sits at the roof guns. Told of every raid: the guns each
+	# raider has a minute after the first shot, and its hull once the roof guns are silent.
+	if "--vault-hand" in OS.get_cmdline_user_args():
+		b0.set_meta("bench_hand", true)
+	var minute_said := false
+	var silent_said := false
 	var last_log := 0.0
 	var notes := []   # when the human's ship lost something that matters
 	var aimed := {}   # what the base's crew declared as its target
@@ -3275,6 +3288,12 @@ func run_vault_bench(spec: String) -> void:
 			notes.append("VAULT at hull %d%%" % (roundi(human.health_fraction() * 100) if human and is_instance_valid(human) else -1))
 		if _bench_first < 0.0 and is_instance_valid(b0) and (b0.health_fraction() < 0.999 or _shields_hit(b0)):
 			_bench_first = clock
+		if not minute_said and _bench_first >= 0.0 and clock - _bench_first >= 60.0:
+			minute_said = true
+			print("VAULT BENCH after a minute, guns left: ", " ".join(ids.map(func(id): return str(_bench_guns(arena.ships.get(id))))))
+		if not silent_said and is_instance_valid(b0) and not range(b0.types.size()).any(func(k): return b0.types[k] == BattleStations.GUN and b0.hp[k] > 0.0):
+			silent_said = true
+			print("VAULT BENCH roof guns silent at %.0f s, raiders' hull: %s" % [clock - t0, " ".join(ids.map(func(id): return "%.1f" % (arena.ships[id].health_fraction() * 100.0 if arena.ships.has(id) and arena.ships[id].alive else 0.0)))])
 		if base_at < 0.0 and (not is_instance_valid(b0) or not b0.alive):
 			base_at = clock - t0
 		var alive := 0
