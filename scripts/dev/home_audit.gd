@@ -23,7 +23,7 @@ func _initialize() -> void:
 				var o: Vector3 = s.outposts[t]
 				var gates: Array = s.jumps.values().map(func(p): return o.distance_to(p if p is Vector3 else p[0]) / 1000.0)
 				gates.sort()
-				line += " | T%d gate %.0f km" % [t, gates[0]]
+				line += " | T%d +%d spares gate %.0f km" % [t, int(s.get("home_spares", 0)), gates[0]]
 				for what in [["ferrite", 1500.0], ["volatiles", 500.0]]:
 					var rocks: Array = s.rocks.filter(func(r): return r[2] == what[0]).map(func(r): return [o.distance_to(r[0]), r[3], r[1]])
 					rocks.sort_custom(func(a, b): return a[0] < b[0])
