@@ -8352,7 +8352,7 @@ func _tractor_jump() -> String:
 		["still_held", {}, "", ["JUMP STOPPED", "the Vanguard's tractor · free in "], true, true],
 		["let_go", {"hold": ""}, "", [], false, false],
 		["free", {"rest": 29.0}, "HOLD SPACE", ["JUMP NOW", "you are free · no tractor takes you for 29 s"], false, false],
-		["rest_charging", {"rest": 27.0, "note": "EMERGENCY JUMP to Qutir", "charge": 0.3}, "HOLD S", ["BACK AWAY", "no tractor takes you now · your nose to the Vanguard"], false, false],
+		["rest_charging", {"rest": 27.0, "note": "EMERGENCY JUMP to Qutir", "charge": 0.3}, "HOLD S", ["BACK AWAY", "nose to the Vanguard · a drive hit stops the jump"], false, false],
 		["rest_good", {"v": Vector3(0, 0, 8)}, "", ["good: no tractor takes you before the jump"], true, false],
 		["rest_short", {"rest": 14.0, "note": "", "charge": 0.0, "v": Vector3.ZERO}, "", ["no tractor takes you for 14 s"], true, false],
 		["held_no_jump", {"rest": 0.0, "hold": key}, "", ["The Vanguard's tractor holds you · free in "], true, true],

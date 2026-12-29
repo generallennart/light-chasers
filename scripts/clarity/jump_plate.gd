@@ -136,7 +136,7 @@ func _state(s: Node, delta: float) -> Dictionary:
 			if s.velocity.dot((s.global_position - o.global_position).normalized()) > 2.0:
 				return {"title": "good: no tractor takes you before the jump", "key": "", "sub": "", "small": true, "red": false}
 			var a := way(s, o, arena.ships.get(s.target_id) if controller.pilot_locked() else null)
-			return {"title": a[1], "key": a[0], "sub": "no tractor takes you now · your nose to %s" % name_of(o), "small": false, "red": false}
+			return {"title": a[1], "key": a[0], "sub": "nose to %s · a drive hit stops the jump" % name_of(o), "small": false, "red": false}
 		var mine: float = s.velocity.dot((s.global_position - o.global_position).normalized())
 		if over >= CLEAR and mine > 2.0 and _closing < 1.0:
 			return {"title": "good: %d m clear of its tractor" % roundi(over), "key": "", "sub": "", "small": true, "red": false}
