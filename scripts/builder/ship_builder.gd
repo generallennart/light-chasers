@@ -1715,6 +1715,9 @@ func _cursor_card(ed: Control, font: Font) -> void:
 		keep = _view_rect(_hover)
 		if _hand_empty:
 			rows.append(["Your hand is empty: pick a part on the left.", Color(1, 1, 1, 0.8), 13, ""])
+	var level := _above_below(_hover) if view_axis == 0 and not door_mode else ""
+	if level != "":
+		rows.append([level, Color(1, 1, 1, 0.85), 13, ""])
 	if not looking and not _hover_fine and fit_spots.say() != "":
 		rows.append([fit_spots.say(), Color(1, 1, 1, 0.92), 13, "", true])
 	var bay := _bay_reach()
@@ -5536,6 +5539,7 @@ func _draw_editor_now() -> void:
 					break
 			ed.draw_dashed_line(c - Vector2(0, sz.z * cs * 0.5), Vector2(c.x, 0), Color(BAD_COLOR, 0.8) if blocked else Color(WARN, 0.35), 2.0, 6.0)
 
+	_draw_above_below()
 	_drew_disc = Rect2()
 	_hover_fine = false
 	# Hover: the part you are about to place (blue fits, orange blocked),
@@ -6248,6 +6252,44 @@ func _draw_room_tags() -> void:
 			ed.draw_circle(tag, 8.0, Color(0.02, 0.03, 0.05, 0.95))
 			ed.draw_arc(tag, 8.0, 0, TAU, 16, sc, 1.5)
 			ed.draw_string(font, tag + Vector2(-3.5, 4.5), SEAT_DIGIT.get(e[1], "?"), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, sc)
+
+
+## The room on a neighbouring deck over or under a cell, or null. Grey skin and
+## corridor laid by itself are no room.
+func _room_at(p: Vector3i):
+	var a = _owner.get(p)
+	return null if a == null or _auto.has(a) else a
+
+
+## "Above: Cannon M. Below: nothing." for the cell you point at (vision, 29 Dec).
+## Nothing at all when both are empty.
+func _above_below(p: Vector3i) -> String:
+	var up = _room_at(p + Vector3i.UP)
+	var down = _room_at(p + Vector3i.DOWN)
+	var here = _owner.get(p)   # a room two decks high is not above itself
+	up = null if up == here else up
+	down = null if down == here else down
+	if up == null and down == null:
+		return ""
+	return "Above: %s. Below: %s." % ["nothing" if up == null else _pname(cells[up][0]), "nothing" if down == null else _pname(cells[down][0])]
+
+
+## Only that room gets its outline, while you point: the one above dashed.
+func _draw_above_below() -> void:
+	if not _hover_ok or door_mode:
+		return
+	for up in [false, true]:
+		var a = _room_at(_hover + (Vector3i.UP if up else Vector3i.DOWN))
+		if a == null or a == _owner.get(_hover):
+			continue
+		var r := _cell_rect(Vector3i(a.x, layer, a.z), DesignLib.footprint(cells[a][0], cells[a][3])).grow(1.0)
+		_ed.draw_rect(r, Color(0, 0, 0, 0.8), false, 5.0)
+		if not up:
+			_ed.draw_rect(r, Color(1, 1, 1, 0.9), false, 2.0)
+			continue
+		var cn := [r.position, r.position + Vector2(r.size.x, 0), r.end, r.position + Vector2(0, r.size.y)]
+		for i in 4:
+			_ed.draw_dashed_line(cn[i], cn[(i + 1) % 4], Color(1, 1, 1, 0.95), 2.5, 6.0)
 
 
 ## Ladders stand above the room icons, at the right edge of their cell: an arrow
@@ -7817,6 +7859,10 @@ func _selftest_run6(fails: Array) -> void:
 	_load("Citadel")
 	if layer != 0:
 		fails.append("a ship opens on deck %d" % layer)
+	var gun = cells.keys().filter(func(q): return cells[q][0] == "cannon_m")[0]
+	var over := _above_below(gun + Vector3i.DOWN)
+	if not over.begins_with("Above: Cannon M. Below: ") or _above_below(Vector3i(30, 0, 30)) != "":
+		fails.append("under the Citadel's cannon the card says '%s'" % over)
 	mirror = keep_m
 
 
