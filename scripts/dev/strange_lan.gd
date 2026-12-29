@@ -4,6 +4,9 @@ extends Node
 ## started by tools/strange_lan.sh:
 ##   --strange-lan=host    makes a zone before anyone has joined
 ##   --strange-lan=client  joins later, stalls 5 s, and must have exactly that zone
+## and tools/strange_lan.sh fly:
+##   --strange-lan=flyhost, flyclient  the friend sits in a Shell in the wind: its
+##   shield up, then its battery empty, then no shield; what the friend's plates say
 ## Both print where it is and when it was made (the machine's clock), and when
 ## the strange seed armed on the host's ship goes off.
 
@@ -12,7 +15,15 @@ var role := ""
 
 
 func _ready() -> void:
-	if role == "host":
+	if role.begins_with("carryhost"):
+		_carry_host.call_deferred(role.get_slice(":", 1))
+	elif role == "carryclient":
+		_carry_client.call_deferred()
+	elif role == "flyhost":
+		_fly_host.call_deferred()
+	elif role == "flyclient":
+		_fly_client.call_deferred()
+	elif role == "host":
 		_host.call_deferred()
 	else:
 		_client.call_deferred()
@@ -85,3 +96,117 @@ func _client() -> void:
 	_say_seed("client")
 	_say_wind("client")
 	get_tree().quit()
+
+
+func _fly_host() -> void:
+	var t := 0.0
+	while t < 60.0 and not arena.crew.keys().any(func(p): return p > 1):
+		await _wait(0.5)
+		t += 0.5
+	await _wait(3.0)
+	var peer: int = arena.crew.keys().filter(func(p): return p > 1)[0]
+	var c: Dictionary = arena.crew[peer]
+	var g: Node = arena.galaxy
+	var was: Node = arena.ships[int(c.ship)]
+	var sys: int = was.system
+	var id: int = arena.spawn_ship_at(int(c.team), "Shell", {}, was.global_position + Vector3(0, 400, 0), 0.0, sys)
+	await _wait(1.0)
+	var s: Node = arena.ships[id]
+	c.merge({"ship": id, "seat": "helm", "walk": 0}, true)
+	arena._sync_crew.rpc(arena.crew)
+	g.phenomena.seed_system(sys, 1 - int(c.team))
+	var e: Dictionary = g.phenomena.seeds[sys]
+	e.at = g.phenomena.clock() - float(e.dur) * 0.58   # the star turns in some 13 s
+	g.phenomena.tell_seeds(peer)
+	for part in [["count", 1.0, 6.0, 8.0], ["held", 1.0, 6.0, 9.0], ["low", 1.0, 0.0, 6.0], ["bare", 0.0, 0.0, 60.0]]:
+		print("FLY host %s" % part[0])
+		t = 0.0
+		var bitten := 0.0
+		while t < float(part[3]) and is_instance_valid(s) and s.alive and bitten < 12.0:
+			for i in s.shield_arc_hp.size():
+				s.shield_arc_hp[i] = s.arc_max(i) * float(part[1])
+				s.store[s.shield_mods[i]] = float(part[2])
+			await get_tree().physics_frame
+			t += get_physics_process_delta_time()
+			bitten += get_physics_process_delta_time() if g.phenomena.eaten.has(id) else 0.0
+		if part[0] != "bare" and g.phenomena.eaten.has(id):
+			print("FLY host FAIL: bitten behind its shield")
+	print("FLY host end, eaten %s" % g.phenomena.eaten.has(id))
+	await _wait(3.0)
+	get_tree().quit()
+
+
+func _fly_client() -> void:
+	var ctl: Node = null
+	var last := ""
+	var t := 0.0
+	while t < 130.0 and multiplayer.multiplayer_peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
+		ctl = arena.controller
+		if ctl != null:
+			var now := "%s | %s" % [wind_words(arena), bitten_words(arena)]
+			if now != last:
+				print("FLY client %s" % now)
+				last = now
+			if StrangeWarn.BITTEN in now:   # before the host leaves and takes this game with it
+				break
+		await _wait(0.25)
+		t += 0.25
+	get_tree().quit()
+
+
+## I fly circles, the friend stands beside the shield and carries.
+func _carry_host(ship: String) -> void:
+	var t := 0.0
+	while t < 60.0 and not arena.crew.keys().any(func(p): return p > 1):
+		await _wait(0.5)
+		t += 0.5
+	await _wait(5.0)
+	var peer: int = arena.crew.keys().filter(func(p): return p > 1)[0]
+	var g: Node = arena.galaxy
+	var was: Node = arena.ships[int(arena.crew[1].ship)]
+	var sys: int = was.system
+	var id: int = arena.spawn_ship_at(int(was.team), ship, {}, was.global_position + Vector3(0, 6000, 0), 0.0, sys)
+	await _wait(1.0)
+	var s: Node = arena.ships[id]
+	arena.crew[peer].team = s.team
+	arena._put_in_seat(1, id, "helm")
+	var tile := ShipInterior.seat_tile(s, "helm")
+	arena._put_on_foot(peer, id, ShipInterior.open_spot(s, tile, ShipInterior.tile_center(tile) + Vector3(0.8, 0, 0.8)))
+	arena._sync_crew.rpc(arena.crew)
+	for i in s.shield_arc_hp.size():
+		s.shield_arc_hp[i] = s.arc_max(i)
+	g.phenomena.seed_system(sys, 1 - int(s.team))
+	t = 0.0
+	var next := 0.0
+	while t < 215.0 and is_instance_valid(s) and s.alive and arena.crew.size() > 1:
+		g.phenomena.seeds[sys].at = g.phenomena.clock() - float(g.phenomena.seeds[sys].dur) * 0.97
+		if t >= next:
+			g.phenomena.tell_seeds(peer)
+			next = t + 5.0
+		s.set_meta("dev_helm", {"pilot": 1, "lock": false, "heading": Vector3(cos(t * 0.1), 0, sin(t * 0.1)), "move": Vector3(0, 0, -1), "volley": 0, "cruise": false})
+		await get_tree().physics_frame
+		t += get_physics_process_delta_time()
+	print("CARRY host: %s, eaten %s, others aboard %d" % [ship, g.phenomena.eaten.has(id), arena.crew.size()])
+	get_tree().quit()
+
+
+func _carry_client() -> void:
+	var hands: Node = load("res://scripts/dev/strange_carry.gd").new()
+	hands.arena = arena
+	add_child(hands)
+	await hands.carry()
+	get_tree().quit()
+
+
+## The YOU plate's wind line, from what this game knows (nothing is drawn headless).
+static func wind_words(a: Node) -> String:
+	var g: Node = a.galaxy
+	var s: Node = StrangeWarn.mine(a, a.crew.get(a.multiplayer.get_unique_id(), {}))
+	if s == null or not "strangelets" in g.phenomena.effects(g.system(g.ship_system(s))):
+		return ""
+	return StrangeWarn.wind_line(g.phenomena, s)
+
+
+static func bitten_words(a: Node) -> String:
+	var s: Node = StrangeWarn.mine(a, a.crew.get(a.multiplayer.get_unique_id(), {}))
+	return StrangeWarn.BITTEN if s != null and a.galaxy.phenomena.eaten.has(s.ship_id) else ""
