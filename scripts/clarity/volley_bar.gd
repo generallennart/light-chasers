@@ -504,7 +504,7 @@ func _draw() -> void:
 		for st: String in by:
 			guns.append_array(by[st])
 	var gone := gone_line(ship) if linked else guns_gone(ship, seat) if guns.is_empty() and seat.begins_with("gun") else ""
-	if gone != "" and str(controller.plates.now.get("text", "")).begins_with("YOUR STATION IS LOST"):
+	if gone != "" and str(controller.plates.now.get("text", "")).begins_with("YOUR STATION IS LOST") and not gone.begins_with("CUT OFF"):
 		return   # said at the top just now: it stands here once that has gone
 	if gone != "":
 		shows = true

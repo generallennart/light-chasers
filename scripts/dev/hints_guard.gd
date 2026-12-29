@@ -7967,6 +7967,8 @@ func _dies() -> String:
 		return "%.0f %% of the view jumps in one frame as you die" % (worst * 100.0)
 	if _ctl._cross.visible:
 		return "an aim mark stands before you while you are dead"
+	if not Clarity.fight_seen:
+		return "my ship breaks up, and the names of worlds and dust come up over it"
 	# The yard opened in these first seconds: one line above it, none half under it.
 	if arena.economy != null:
 		var y: Control = arena.economy.view.hud._yard
@@ -8711,10 +8713,23 @@ func _seat_gone() -> String:
 		arena._sync_crew.rpc(arena.crew)
 		await _wait(1.0)
 		var before: String = bar.head_now
+		if c[0] == "gun1":   # broken first, then shot off: nobody is sent to a gun that is gone (film, 29 Dec)
+			for i in ship.types.size():
+				if ship.seat_of[i] == c[0]:
+					ship.hp[i] = 0.0
+			for k in 20:
+				if "YOUR STATION IS BROKEN" in _ctl.notice_now():
+					break
+				await _wait(0.3)
+			print("[seat] broken: '%s'" % _ctl.notice_now())
+			if out == "" and not "YOUR STATION IS BROKEN" in _ctl.notice_now():
+				out = "my gun breaks, and the line says '%s'" % _ctl.notice_now()
 		for i in ship.types.size():
 			if ship.seat_of[i] == c[0]:
 				lose.call(i)
 		await _wait(1.0)
+		if out == "" and "YOUR STATION IS BROKEN" in _ctl.notice_now():
+			out = "%s is gone, and the line still says '%s'" % [c[0], _ctl.notice_now()]
 		if out == "" and bar.head_now == c[1] and "YOUR STATION IS LOST" in _ctl.notice_now():
 			out = "%s: told at the top and over the key row at once" % c[0]
 		for k in 40:
@@ -8924,6 +8939,40 @@ func _shot_off() -> String:
 				out = "no air and no way: the line does not say how long you last: %s" % [hud.air_drawn]
 			if not hud.air_small or hud.air_drawn[2].size.y > 30.0 or hud.air_drawn[2].end.y > 300.0:
 				out = "no air and no way: after 3 s the plate still stands big: %s" % [hud.air_drawn]
+	# A hole in this very room and no air: the way home is the one order (QA, 29 Dec).
+	if out == "":
+		st.fight = true
+		st.rounds = true
+		st.way = true
+		st.air = 3.0
+		var holes: Dictionary = ship.breaches
+		ship.breaches = {tile: 0.0}
+		await _wait(2.0)
+		await _snap("cut_hole", true)
+		print("[cut] a hole here: '%s', air %s" % [bar.head_now, hud.air_drawn])
+		if hud.air_drawn.is_empty() or not "round outside" in str(hud.air_drawn[1][1]):
+			out = "a hole in the room that is cut off: the plate says %s" % [hud.air_drawn]
+		ship.breaches = holes
+		st.air = 100.0
+		await _wait(2.0)
+	# My gun itself comes off in there: nobody to help, no order to.
+	if out == "":
+		var kept := [ship.hp.duplicate(), ship.ghost.duplicate(), ship.lost.duplicate()]
+		for i in ship.types.size():
+			if ship.seat_of[i] == seat and Defs.MODULES[ship.types[i]].has("weapon"):
+				ship.hp[i] = 0.0
+				ship.ghost[i] = 1
+				ship.lost[i] = 1
+		await _wait(1.5)
+		await _snap("cut_gun_gone", true)
+		print("[cut] the gun is gone: '%s', top '%s'" % [bar.head_now, _ctl.notice_now()])
+		if "help aboard" in _ctl.notice_now() or not bar.head_now.begins_with("CUT OFF"):
+			out = "cut off and my gun gone: '%s' at the top, '%s' at the bar" % [_ctl.notice_now(), bar.head_now]
+		for i in ship.types.size():
+			ship.hp[i] = kept[0][i]
+			ship.ghost[i] = kept[1][i]
+			ship.lost[i] = kept[2][i]
+		await _wait(1.0)
 	# Up: the arrow to the hole, then outside the way in, never back into the same room.
 	st.fight = true
 	st.rounds = false
