@@ -212,8 +212,9 @@ func _place() -> void:
 	var wide := (WIDE - RIM * 2.0) / SLATS
 	for k in 2:
 		_frames[k].rotation.z = lerpf(STAND, LIE, down)
-		for q in SLATS:   # edge on while the frame stands: one sees through
-			_slats[k].set_instance_transform(q, Transform3D(Basis(Vector3.BACK, PI * 0.5 * (1.0 - down)), Vector3(RIM + (q + 0.5) * wide, 0, (FROM + TO) * 0.5)))
+		for q in SLATS:   # stacked at the hinge while the frame stands: it plainly covers nothing
+			var x := lerpf(RIM * 0.5 + 0.26 * q, RIM + (q + 0.5) * wide, down)
+			_slats[k].set_instance_transform(q, Transform3D(Basis(Vector3.BACK, PI * 0.5 * (1.0 - down)), Vector3(x, 0, (FROM + TO) * 0.5)))
 	_bars.visible = shut > 1.0
 	_bars.scale.y = clampf(shut - 1.0, 0.01, 1.0)
 	var lit := (1.0 - down) if _whole else 0.0
