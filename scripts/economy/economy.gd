@@ -400,6 +400,9 @@ func _step_mining(delta: float) -> void:
 		if not s.alive or mining_off.has(id) or not s.has_power() or hold_full(s):
 			continue   # (a full hold: the lasers rest, and nothing gives the ship away any more)
 		var hand := HandCut.piece(arena, s)   # what a person at the control room looks at and cuts
+		var nose := HandCut.piece(arena, s, "helm")   # ... and the pilot, who holds the button on something bright
+		if not HandCut.bright(self, nose):
+			nose = []
 		for i in s.types.size():
 			if s.types[i] != "mining" or s.hp[i] <= 0.0 or not s.is_online(i):
 				continue
@@ -420,6 +423,14 @@ func _step_mining(delta: float) -> void:
 						beams.append([id, i, "rock", hand[0], hit])
 						Skill.earn(arena, HandCut.person(s, arena), "station", Skill.PER_CUT * delta / maxf(1.0, HandCut.lasers(s).size()))
 				continue
+			if not nose.is_empty() and ControlLinks.near_helm(s, i):
+				# Out of this laser's reach: it goes on by itself, as ever.
+				var bit = asteroids.cut_piece(s, nose[0], nose[1], from, HandCut.STRENGTH * EconDefs.CUT_RATE * gather_mult() * delta) if nose[0] is int else null
+				var by_hand: bool = bit != null or nose[0] is String and from.distance_to(wrecks[nose[1]].pos) - wrecks[nose[1]].radius < EconDefs.MINING_RANGE and on_mined(s, "wreck", nose[1], HandCut.STRENGTH * rate)
+				if by_hand:
+					s.set_meta("last_mine", Defs.game_time())
+					beams.append([id, i, "rock", nose[0], bit] if bit != null else [id, i, "wreck", nose[1]])
+					continue
 			var t := _mine_target(from, s)
 			if t.is_empty():
 				continue
@@ -512,6 +523,7 @@ func _step_bases(delta: float) -> void:
 			continue
 		var b := docked_base(s)
 		if b == null:
+			_say_unloaded(s)
 			s.remove_meta("dock_load")
 			s.remove_meta("dock_made")
 			s.remove_meta("dock_waits")
@@ -524,11 +536,40 @@ func _step_bases(delta: float) -> void:
 			_dock_did(s, "came")
 		_unload(s, b, delta)
 		_unload_rare(s, b)
+		if time - float(s.get_meta("dock_did", {}).get("unload", time)) > SAY_UNLOADED:
+			_say_unloaded(s)
 		_fuel_at_dock(s)
 		_rearm_at_dock(s)
 		_load_made(s, b)
 		_load_hold(s, delta)
 		_dock_repair(s, b, delta)
+
+
+## What a visit brought, once, when nothing more comes out of the hold (vision, 29
+## Dec: the screen never said what a load was worth). The price is the base's own.
+const SAY_UNLOADED := 1.5   # s without a piece
+const UNLOADED_LEAST := 10.0
+const UNLOADED := "UNLOADED · "
+
+func _say_unloaded(s: Node) -> void:
+	var brought: Dictionary = s.get_meta("dock_brought", {})
+	s.remove_meta("dock_brought")
+	if brought.is_empty() or brought.values().reduce(func(a, n): return a + n, 0.0) < UNLOADED_LEAST:
+		return
+	var words := unloaded_words(brought, home != null)
+	for p in arena.crew:
+		if arena.crew[p].ship == s.ship_id and BotBoard.person(arena.crew[p]):
+			arena.notify_peer(p, words)
+
+
+static func unloaded_words(brought: Dictionary, sold: bool) -> String:
+	var what := []
+	var costs := 0.0
+	for m in EconDefs.MATERIALS:
+		if brought.get(m, 0.0) >= 0.5:
+			what.append("%s %s" % [Items.num(brought[m]), EconDefs.MATERIALS[m].name])
+			costs += roundf(brought[m]) * HomeMarket.price(m, true)
+	return UNLOADED + " and ".join(what) + (" · would cost %s Scrip to buy" % Items.num(costs) if sold else "")
 
 
 ## The dock is unloading, arming or mending this ship right now (every screen
@@ -625,6 +666,9 @@ func _unload(s: Node, b: Node, delta: float) -> void:
 		store().take(s, k, n)
 		s.remove_meta("hold_full")
 		_dock_works(s, "unload")
+		var brought: Dictionary = s.get_meta("dock_brought", {})
+		brought[m] = brought.get(m, 0.0) + n
+		s.set_meta("dock_brought", brought)
 		budget -= n
 		if Items.is_ore(k):
 			_count(s.team, "unloaded", n * EconDefs.MATERIALS[m].value)
