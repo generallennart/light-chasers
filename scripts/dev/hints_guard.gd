@@ -6147,8 +6147,8 @@ func _lone_raid() -> String:
 		return "no place where two guns of the Outpost reach a raider"
 	var out := ""
 	var mates := []
-	# A ship at the dock goes first (vision, 29 Dec): with an enemy aboard it, or
-	# somebody in its seat, there is none.
+	# A gun that reaches a raider goes before the ship at the dock, which is the order
+	# when none does. With an enemy aboard it, or somebody in its seat, there is none.
 	var docked: Array = arena.ships.values().filter(func(o): return o.alive and o.team == b.team and not Respawn.is_base(o) and (arena.economy.is_parked(o.ship_id) or Respawn.at_dock(arena, o, b)))
 	if docked.is_empty():
 		return "no ship at the dock to be sent to"
@@ -6163,17 +6163,17 @@ func _lone_raid() -> String:
 			elif foe_in:
 				arena.crew[60 + k] = {"team": 1 - int(b.team), "ship": 0, "seat": "", "walk": docked[k].ship_id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
 				arena.avatar_pos[60 + k] = [docked[k].ship_id, Vector3.ZERO, 0.0]
-	for what: String in ["ship", "ship, own room", "ship, two", "ship, foe aboard", "reactor", "whole", "holes", "own room", "two", "past", "three", "over"]:
-		free.call(what.begins_with("ship"), what == "ship, foe aboard")
+	for what: String in ["ship", "ship, reactor", "ship, own room", "ship, two", "ship, past", "ship, past, foe aboard", "reactor", "whole", "holes", "own room", "two", "past", "three", "over"]:
+		free.call(what.begins_with("ship"), what.ends_with("foe aboard"))
 		arena.crew[1]["hold"] = 0.0   # I left my ship long ago
 		st.holes = {} if what == "whole" else {away[0]: 0.0}
 		st.fires = {} if what == "whole" else {away[-1]: 0.6}
 		st.broken = [fam.call("cargo")[0]] if what != "whole" else []
-		if what == "reactor" or what.begins_with("ship") and what != "ship, foe aboard":
+		if what.ends_with("reactor"):
 			st.broken.append(core)
 		if what.ends_with("own room"):
 			st.holes[here] = 0.0
-		stands[0] = Vector3(0, -2500, 0) if what in ["past", "three"] else Vector3.ZERO if what == "over" else hit
+		stands[0] = Vector3(0, -2500, 0) if "past" in what or what == "three" else Vector3.ZERO if what == "over" else hit
 		for p in mates:
 			arena.crew.erase(p)
 			arena.avatar_pos.erase(p)
@@ -6190,7 +6190,7 @@ func _lone_raid() -> String:
 				foe.global_position = b.global_position + stands[0]
 				b.set_meta("foe_hit_t", -100.0)
 				b.set_meta("last_action", -100.0)
-		await _wait(4.0 if what in ["past", "over"] else 2.6)
+		await _wait(4.0 if "past" in what or what == "over" else 2.6)
 		b.air[here] = 100.0
 		await _snap("lone_" + what.replace(" ", "_"))
 		var first: String = str(over.troubles_said[0]) if not over.troubles_said.is_empty() else ""
@@ -6200,11 +6200,12 @@ func _lone_raid() -> String:
 		var good := false
 		var fly: bool = not acts.is_empty() and str(acts[0][1]) == "take the %s at the dock" % best.design.name
 		match what:
-			"ship": good = first == "" and over.job_said == "" and fly
+			"ship": good = first == "GUN" and over.job_said.begins_with("TO GUN ") and not fly
+			"ship, reactor": good = first == "BROKEN" and over.job_part == core and not fly
 			"ship, own room": good = first == "HULL BREACH" and not fly
-			"ship, two":   # the one with the smaller number is me: the friend mends the reactor or takes a gun
-				good = first == "" and fly and BaseRaid.flier(arena, b) == 1 and not over.share.has_job(1)
-			"ship, foe aboard": good = first == "GUN" and not fly
+			"ship, two": good = first == "GUN" and over.share.has_job(88) and over.share.job_of(88) != over.job_part and not fly
+			"ship, past": good = first == "" and over.job_said == "" and fly
+			"ship, past, foe aboard": good = first == "" and not fly
 			"whole", "holes": good = first == "GUN" and over.job_said.begins_with("TO GUN ") and not kinds.any(func(k): return k in ["FIRE", "HULL BREACH", "BROKEN"])
 			"reactor": good = first == "BROKEN" and over.job_part == core and "GUN" in kinds
 			"own room": good = first == "HULL BREACH" and ShipInterior.tile_of(ShipInterior.tile_center(over.job_at)) == here
@@ -6223,18 +6224,19 @@ func _lone_raid() -> String:
 		await _snap("lone_here")
 		if _ctl.notice_now() != "YOUR OUTPOST UNDER ATTACK: here":
 			out = "I stand in my Outpost under fire and the news says '%s'" % _ctl.notice_now()
-	# Y is that ship only while its row stands (vision, 29 Dec): it counts down
+	# Y is that ship only while its row stands (vision, 29 Dec), so not while a gun
+	# reaches a raider: it counts down
 	# after a change of ship, and with an enemy aboard the key is the yard again.
 	var yard: Node = arena.economy.view.hud
-	for what: String in ["foe aboard", "cooling", "ready"] if out == "" else []:
+	for what: String in ["gun", "foe aboard", "cooling", "ready"] if out == "" else []:
 		st.holes = {}
 		st.fires = {}
 		st.broken = []
-		stands[0] = hit
+		stands[0] = hit if what == "gun" else Vector3(0, -2500, 0)
 		_hold = raid
 		free.call(true, what == "foe aboard")
 		arena.crew[1]["hold"] = 8.0 if what == "cooling" else 0.0
-		await _wait(1.5)
+		await _wait(1.5 if what == "gun" else 4.0)
 		var row: Array = (_ctl.walk_info.get("acts", []) + [["", ""]])[0]
 		await _snap("dock_" + what.replace(" ", "_"))
 		_press_key(KEY_Y, true)
@@ -6245,7 +6247,7 @@ func _lone_raid() -> String:
 		print("[raid] Y, %s: the row %s, the yard open %s, I am in ship %d seat '%s' (the best is %d)" % [what, row, open, int(at.ship), at.seat, best.ship_id])
 		var good := false
 		match what:
-			"foe aboard": good = open and int(at.ship) != best.ship_id and not str(row[1]).begins_with("take the ")
+			"gun", "foe aboard": good = open and int(at.ship) != best.ship_id and not str(row[1]).begins_with("take the ")
 			"cooling": good = not open and int(at.ship) != best.ship_id and str(row[1]).begins_with("take the %s at the dock IN " % best.design.name)
 			"ready": good = not open and int(at.ship) == best.ship_id and at.seat == "helm"
 		if open:
@@ -6256,6 +6258,7 @@ func _lone_raid() -> String:
 			break
 	# At a gun a crewmate holds: one key takes the seat.
 	if out == "":
+		stands[0] = hit
 		arena._put_on_foot(1, b.ship_id, ShipInterior.tile_center(ShipInterior.nearest_walkable(b, ShipInterior.seat_tile(b, "gun1"))))
 		arena._sync_crew.rpc(arena.crew)
 		await _wait(0.8)
