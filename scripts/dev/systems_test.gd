@@ -1126,8 +1126,8 @@ func _first_match() -> void:
 		leave_line = leave_line.replace(w[0], w[1])
 	_check(help_says in leave_line, "the lesson and the F1 help say how to leave a fight in the same words: %s | %s" % [help_says, leave_line.strip_edges()])
 	_check("Inside %d m their tractor" % int(Defs.WEAPONS.tractor.range) in foot, "FLYING AND FIGHTING: the sheet names the tractor's true reach")
-	var says := [495.0, 999.7, 5631.0, 9960.0, 172456.0].map(func(d): return Clarity.way_off(d))
-	_check(says == ["495 m", "1.0 km", "5.6 km", "10 km", "172 km"], "a far place reads in km: %s" % [says])
+	var says := [495.0, 999.7, 5631.0, 9960.0, 172456.0].map(func(d): return Clarity.metres(d))
+	_check(says == ["495 m", "1.0 km", "5.6 km", "10.0 km", "172.5 km"], "a far place reads in km: %s" % [says])
 	var hud_code := load("res://scripts/tutorial/tutor_hud.gd")
 	var on_it := []
 	for k in 48:

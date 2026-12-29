@@ -775,7 +775,7 @@ func _draw_marker() -> void:
 		if _label != "" and not same_name and not named:
 			lines.append([_label, 18, C_LOOK])
 		if dist > 60.0 and not on_target and not named:
-			lines.append([Clarity.way_off(dist), 15, Color(1, 1, 1, 0.8)])
+			lines.append([Clarity.metres(dist), 15, Color(1, 1, 1, 0.8)])
 		if not lines.is_empty():
 			_words(lines, s, r, tip, skip, _star_boxes(cam))
 		return

@@ -412,6 +412,10 @@ func _ready() -> void:
 		var eg: Node = load("res://scripts/dev/echo_guard.gd").new()
 		eg.rules = match_rules
 		add_child(eg)
+	if "--chain-ram" in OS.get_cmdline_user_args() and match_rules:
+		var ram: Node = load("res://scripts/dev/chain_ram.gd").new()
+		ram.rules = match_rules
+		add_child(ram)
 	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--cross-bench=")) and match_rules:
 		var cb: Node = load("res://scripts/dev/cross_bench.gd").new()
 		cb.rules = match_rules
@@ -1586,8 +1590,9 @@ func _guard_hud_audit(fails: Array) -> void:
 			or Walk.air_act("NO AIR IS COMING: O2 generator is broken", false)[0] != "" \
 			or Walk.air_act("FIRE in this room", false)[0] == "" or Walk.air_act("FIRE in this room", false, false, false) != ["", "step to the fire"]:
 		fails.append("lost air: the plate names the wrong cause")
-	if Clarity.metres(1000.4) != "1,000 m" or Clarity.metres(720.0) != "720 m":
-		fails.append("a distance reads %s" % Clarity.metres(1000.4))
+	for d: Array in [[720.0, "720 m"], [999.4, "999 m"], [999.6, "1.0 km"], [1702.0, "1.7 km"]]:
+		if Clarity.metres(d[0]) != d[1]:
+			fails.append("a distance of %s reads %s" % [d[0], Clarity.metres(d[0])])
 	var Bar := preload("res://scripts/clarity/ship_bar.gd")
 	if Bar.bot_words({"where": "GUN 1", "kind": "seal"}) != "SEALING · GUN 1" or Bar.bots_words([{"away": true}, {}]) != "1, 1 away":
 		fails.append("a bot away from its station: the chip's words")
@@ -2592,6 +2597,9 @@ func _home_rebuild_wait(peer: int) -> float:
 func _put_in_seat(peer: int, ship_id: int, seat: String) -> void:
 	if team_out(int(crew[peer].team)):
 		return   # they watch: no way back into a body
+	if ships.has(ship_id) and ships[ship_id].inputs.has(seat):   # the clicks of whoever sat there are not theirs
+		ships[ship_id].inputs[seat] = ships[ship_id].inputs[seat].duplicate()
+		ships[ship_id].inputs[seat].erase("volley")
 	if ships.has(ship_id) and not ships[ship_id].design.get("base", false):
 		crew[peer]["home"] = ships[ship_id].get_meta("slot", 0)
 		crew[peer]["own"] = ship_id   # the ship you last sat in (yard prints all share slot 0)
@@ -4418,24 +4426,9 @@ func _update_avatars() -> void:
 			walked = 0.0
 			Sfx.play("footstep_metal", a.global_position, -4.0 if peer != multiplayer.get_unique_id() else 0.0)
 		a.set_meta("walked", walked if step < 2.0 else 0.0)
-		# Hands-on sounds: hiss at a fire, power tool on parts and breaches.
-		var loop_name := ""
-		if fixing:
-			var tf := Interior.tile_of(target)
-			var at_fire: bool = s.fires.has(tf)
-			for d in Interior.FLAT:
-				at_fire = at_fire or s.fires.has(tf + d)
-			loop_name = "extinguish_loop" if at_fire else "repair_loop"
-		var tool: AudioStreamPlayer3D = a.get_node_or_null("WorkLoop")
-		if tool != null and (loop_name == "" or str(tool.get_meta("name", "")) != loop_name):
-			tool.name = "WorkLoopOld"
-			tool.queue_free()
-			tool = null
-		if loop_name != "" and tool == null:
-			tool = Sfx.loop(loop_name, a)
-			if tool:
-				tool.name = "WorkLoop"
-				tool.set_meta("name", loop_name)
+		var hands: Dictionary = controller._crew_overlay.action if peer == multiplayer.get_unique_id() and controller and controller._crew_overlay else avatar_job(peer)
+		HandSound.step(self, s, peer, a, Interior.tile_of(target), hands,
+			fixing or peer != multiplayer.get_unique_id() and hands.get("kind", "") in ["repair", "fire", "breach", "sabotage"])
 		a.rotation = Vector3(0, avatar_pos[peer][2], 0)
 		if c.has("bot"):   # a drone's body: nothing in its hands
 			RoomArt.drone_pose(a.get_node("Body"), "work", Time.get_ticks_msec() / 1000.0)
@@ -6349,6 +6342,8 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 			if broke:
 				Sfx.blast_under(weapon, pos, inside)
 			var ok_part: bool = hs != null and is_instance_valid(hs) and module >= 0 and module < hs.types.size()
+			if broke and ok_part and inside >= 0.0:
+				hs.set_meta("heard_break", [module, Defs.game_time()])
 			if broke and not (ok_part and _is_news(hs.types[module])):   # those: part_broke
 				if weapon == "halberd":
 					Sfx.cut_break(hs.types[module] if ok_part else "hull", pos, Defs.HALBERD_SWEEP_TIME)
@@ -6620,16 +6615,18 @@ func _ship_alerts() -> void:
 		_shield_gone = false
 		_alert_state = {"reactor": crit, "offline": offline, "ship": sid, "fires": fires, "holes": holes}   # new ship: no alerts for old news
 		return
-	if fires.any(func(t): return not _alert_state.fires.has(t)):
-		Sfx.alert("alert_fire")
-	if holes.any(func(t): return not _alert_state.holes.has(t)):
-		Sfx.alert("alert_breach")
-	_alert_state.fires = fires
-	_alert_state.holes = holes
+	# Those that come together ring one after the other, in this order.
 	if crit and not _alert_state.reactor:
 		Sfx.alert("alert_reactor")
+	if holes.any(func(t): return not _alert_state.holes.has(t)):
+		Sfx.alert("alert_breach")
+	if fires.any(func(t): return not _alert_state.fires.has(t)):
+		Sfx.alert("alert_fire")
+	_alert_state.fires = fires
+	_alert_state.holes = holes
 	if offline > _alert_state.offline and seated:   # on foot an empty helm takes systems off, with a sound of its own
 		Sfx.alert("low_energy")
+	_works_again(me, "" if not seated else str(mine.get("seat", "")))
 	# Back after it was wholly down, and holding something again: time to turn towards the enemy.
 	if me.shield_max <= 0.0 or not me.shield_up():
 		_shield_gone = me.shield_max > 0.0
@@ -6640,6 +6637,35 @@ func _ship_alerts() -> void:
 			Sfx.ui("shield_back", Sfx.level("shield_back") + 4.0)   # ui() takes 4 off
 	_alert_state.reactor = crit
 	_alert_state.offline = offline
+
+
+## A part that stood at 0 % works again: heard from it by whoever is on foot aboard
+## (letting go of the tool too early sounds like being done), at a seat only for a gun
+## of that seat (vision, 28 Dec). Not for one blown off and built anew, nor when only
+## the power comes and goes.
+var _broken := {}          # part of the ship you are aboard -> true
+var _broken_ship := 0
+var _works_told := -100.0
+const WORKS_GAP := 1.0     # s
+
+func _works_again(s: Node, seat: String) -> void:
+	if _broken_ship != s.ship_id:
+		_broken_ship = s.ship_id
+		_broken.clear()
+	for i in s.types.size():
+		if s.ghost[i]:
+			_broken.erase(i)
+		elif s.hp[i] <= 0.0:
+			if Sfx.break_sound(s.types[i]) not in ["break_hull", "break_armor", "break_storage"]:   # they do nothing that could stop
+				_broken[i] = true
+		elif _broken.has(i) and s.is_online(i):
+			_broken.erase(i)
+			if seat != "" and not (Defs.MODULES[s.types[i]].has("weapon") and ControlLinks.gun_seat(s, i, s.control_guns) == seat):
+				continue
+			if Defs.game_time() - _works_told > WORKS_GAP:
+				_works_told = Defs.game_time()
+				var at: Vector3 = s.to_global(s.cell_pos(i))
+				Sfx.through_hull("works_again", at, maxf(0.0, _inside_dist(s.ship_id, at)), s)
 
 
 ## Sound: the fight boost (synced boosting / boost_rest). Any ship's burst
@@ -10982,6 +11008,15 @@ func _crew_test_drone_returns(s: Node, fails: Array) -> void:
 	_step_drone_returns(s, need)
 	if _bots_allowed(s.team, s) and s.drones_down.size() != n - 1:
 		fails.append("drones: none came back out of a fight (%d of %d down)" % [s.drones_down.size(), n])
+	for i in s.types.size() if controller != null else 0:   # the last cockpit and the last reactor take you with them
+		if s.types[i] in Defs.BRAINS and s.count_brains() == 1 or Defs.family(s.types[i]) == "reactor" and s.count_alive("reactor") == 1:
+			var heart: String = controller.sabotage_why(s, i)
+			if s.hp[i] > 0.0 and heart != ("" if s.design.get("base", false) else "destroys the ship, and you with it"):
+				fails.append("sabotage: the last %s says '%s'" % [s.types[i], heart])
+	var hud := preload("res://scripts/clarity/walk_hud.gd")
+	var rows: Array = hud.deadly_last([["Hold {fix}", "break the REACTOR (100 % left): destroys the ship, " + hud.DEADLY], ["", "3 ENEMY CREW LEFT"], ["CLICK", "shoot"]])
+	if rows.size() != 3 or rows[0][0] != "" or rows[2][0] != "Hold {fix}":
+		fails.append("sabotage: what kills you stands at %s" % [rows])
 	var med: int = -1
 	for i in s.types.size():
 		if Defs.family(s.types[i]) in Respawn.STATIONS:

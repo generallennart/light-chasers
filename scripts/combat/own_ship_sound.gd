@@ -14,6 +14,10 @@ const HUM_SEAT := -33.0      # at a seat; -80 turns the hum off
 const HUM_FOOT := -26.0      # on foot: the same hum, fuller
 const DRIVE := -20.0         # full push
 const CRUISE := -24.0        # steady, only the dark burner
+# Its pitch tells the pace: a cruise that dust or a cloud holds back sinks (vision, 29 Dec).
+const PACE_FULL := 0.9       # as fast as this cruise has been
+const PACE_SLOW := 0.76      # a third of that and less: three semitones, slower but not failing
+const PACE_GLIDE := 0.1      # a second
 const FOOT := -6.0           # the drive heard from the rooms
 const FIGHT_DUCK := -12.0
 const FIGHT_MS := 2000
@@ -34,6 +38,8 @@ var _want := 0.0
 var _top := 1.0              # hardest push seen on this ship, m/s2
 var _duck := 0.0
 var _hum := -80.0
+var _cruise_top := 1.0       # m/s, the fastest of this cruise
+var pace := PACE_FULL        # (dev tools read it)
 var _t := 0.0
 
 
@@ -61,7 +67,15 @@ func _process(delta: float) -> void:
 	var cruising: bool = s != null and s.cruise_state == 2
 	var side := _duck + (FOOT if foot else 0.0)
 	var low := CRUISE if cruising else DRIVE + linear_to_db(maxf(push, 0.0001))
-	_play("flight_low_loop", low + side if s != null else -80.0, 0.9 if cruising else lerpf(0.85, 1.05, push), delta)
+	if not cruising:
+		_cruise_top = 1.0
+		pace = PACE_FULL
+	else:
+		var v := _vel.length()
+		if v < 5.0 * _cruise_top + 2000.0:   # not a leap through a hole
+			_cruise_top = maxf(_cruise_top, v)
+		pace = move_toward(pace, lerpf(PACE_SLOW, PACE_FULL, clampf(inverse_lerp(1.0 / 3.0, 1.0, v / _cruise_top), 0.0, 1.0)), delta * PACE_GLIDE)
+	_play("flight_low_loop", low + side if s != null else -80.0, pace if cruising else lerpf(0.85, 1.05, push), delta)
 	_play("flight_high_loop", DRIVE + linear_to_db(maxf(push * push, 0.0001)) + side if s != null and not cruising else -80.0, lerpf(0.9, 1.1, push), delta)
 	# The hum drifts a little, so it never sits as one flat tone; it dies with the reactor.
 	_t += delta

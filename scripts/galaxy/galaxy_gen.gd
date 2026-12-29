@@ -194,6 +194,8 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 	var x := 0.0
 	for s in g.systems:
 		s["radius"] = ST.radius_m(s.type) * _srng(s, "size").randf_range(0.8, 1.2)
+		if s.type == "red_dwarf" and s.homes.is_empty():
+			s.radius *= CHAIN_SIZE
 		# Room for the nearest orbit (Space.INNER_ORBIT star radii) inside
 		# INNER_SHARE of the disc: a big star gets a big system.
 		var bb: Dictionary = TYPES[s.type].body
@@ -381,10 +383,14 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 					var r1 := maxf(4000.0, inner_orbit(s))
 					s["station"] = _free_point(s, srng, r1, maxf(r1 + 8000.0, radius_of(s) * 0.25), 800.0, 1.0)
 					s.erase("station_planet")
+				if s.has("twin"):   # everybody meets in the street
+					var c: Vector3 = s.twin
+					s["station"] = c.normalized() * radius_of(s) * (WindArm.TWIN_OUT + WindArm.TWIN_AT - float(WindArm.TWIN_2[1])) * 0.5 + Vector3.UP * srng.randf_range(-300.0, 300.0)
+					s.erase("station_planet")
 				if s.has("tangle"):
 					var hub: Dictionary = s.tangle.hollows.filter(func(h): return int(h.gate) < 0)[0]
 					s["station"] = hub.pos + Vector3(0, 0, float(hub.r) * 0.3)
-			if s.type in BELT_TYPES and not s.has("tangle"):
+			if s.type in BELT_TYPES and not s.has("tangle") and not s.has("twin") and not s.has("chain"):
 				_clouds_by_gates(s, Basis(), star_reach(s))
 			if s.type in ["colliding_wind", "binary"]:
 				s.features.append(WindArm.make(s) if s.type == "colliding_wind" else WindArm.make_ring(s))
@@ -508,6 +514,8 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 	for s in g.systems:
 		if s.type == "carbon_star" or (SOOT_COST.has(s.type) and s.homes.is_empty()):
 			_dust_to_soot(s)
+		if s.has("twin"):
+			_pace_twin(s)
 		if CLOUD_COST.has(s.type) and s.homes.is_empty():
 			_pace_cloud(s)
 		s["info"] = _info(g, s)
@@ -554,6 +562,46 @@ static func _pace_cloud(s: Dictionary) -> void:
 	if not paces.is_empty():
 		s["lobe_pace"] = clampf(paces.reduce(func(x, y): return x + y, 0.0) / paces.size(), 0.4, 1.6)
 		s["cloud_stop"] = true
+
+
+## How fast the gas of a wide binary's discs is crossed (times plain cruise), for
+## each straight way of its own, so that every one of them costs TWIN_COST clear
+## ways. Reckoned from a Dart's flights on seven ways (28 Dec).
+const TWIN_COST := 2.5
+static func _pace_twin(s: Dictionary) -> void:
+	var gates: Array = s.jumps.values()
+	var ways := []
+	for i in gates.size():
+		for j in range(i + 1, gates.size()):
+			var a: Vector3 = gates[i]
+			var b: Vector3 = gates[j]
+			var km := a.distance_to(b) / 1000.0
+			var n := 0
+			for k in 300:
+				n += int(_cloud_first(s, a.lerp(b, (k + 0.5) / 300.0)))
+			var gas := km * n / 300.0
+			if gas < 6.0:
+				continue   # two gates beside each other
+			if Geometry3D.get_closest_point_to_segment(Vector3.ZERO, a, b).length() < radius_of(s) * WindArm.TWIN_IN:
+				gas *= 1.35   # it has to go round the sun inside its disc
+			var pts: Array = [a] + clear_way(s, a, b) + [b]
+			var way := 15.0
+			var gone := 0.0
+			for k in range(1, pts.size()):
+				gone += (pts[k - 1] as Vector3).distance_to(pts[k])
+				# (A sharp turn at full speed costs; not the last one, into the gate.)
+				if k < pts.size() - 2 and gone > 90000.0 and rad_to_deg((pts[k] - pts[k - 1]).angle_to(pts[k + 1] - pts[k])) > 50.0:
+					way += 6.0
+			way += gone / 11500.0
+			ways.append([Vector2(a.x, a.z), Vector2(b.x, b.z), clampf(gas / (0.82 * (TWIN_COST * way - 19.0 - maxf(km - gas, 0.0) / 10.0)), 0.35, 1.8)])
+	s["lobe_pace"] = 1.0
+	s["lobe_ways"] = ways
+	s["cloud_stop"] = true
+
+
+## Cruise in this system's gas at a local point, times plain cruise.
+static func lobe_pace(s: Dictionary, local: Vector3) -> float:
+	return BeltField.way_value(s.lobe_ways, local, 1.0) if s.has("lobe_ways") else float(s.lobe_pace)
 
 
 ## A carbon star's clouds are laid by the rules of dust and are soot: slow and
@@ -891,6 +939,9 @@ static func _make_storms(s: Dictionary, rng: RandomNumberGenerator, settings: Di
 				var pr := Vector2(p.x, p.z).length()
 				if pr > float(f.inner) - r - 1000.0 and pr < float(f.radius) + r + 1000.0:
 					ok = false
+		if s.has("twin"):   # not in a sun's gas, where nobody sees it, nor in the street
+			var street: Vector3 = (s.twin as Vector3) * 0.57
+			ok = ok and p.length() > radius_of(s) * WindArm.TWIN_OUT + r and p.distance_to(s.twin) > radius_of(s) * float(WindArm.TWIN_2[1]) + r and p.distance_to(street) > radius_of(s) * 0.3 + r
 		if ok:
 			var rate := STORM_RATE * rng.randf_range(0.7, 1.4) * float(settings.get("meteor_rate", 1.0))
 			s.storms.append({"pos": p, "radius": r, "rate": rate, "drift": rng.randf_range(0.0, TAU)})
@@ -1316,6 +1367,10 @@ static func _fill_system(s: Dictionary, rng: RandomNumberGenerator, settings: Di
 	if s.type == "merging_bh":
 		var gas: Array = WindArm.HOLLOW.map(func(k): return radius_of(s) * float(k))
 		_hold_band(s, {"mid": (gas[0] + gas[1]) * 0.5, "width": gas[1] - gas[0]})
+	if not home and s.type == "wide_binary":
+		_make_twin(s)
+	if not home and s.type == "red_dwarf" and not s.has("tangle"):
+		_make_chain(s)
 	var band_first: bool = not home and s.type in ["rich", "dwarf", "flare", "shattered", RockRing.TYPE]
 	if band_first:
 		if s.type == "dwarf":
@@ -1328,7 +1383,7 @@ static func _fill_system(s: Dictionary, rng: RandomNumberGenerator, settings: Di
 			_hold_band(s, f)
 	# Planets first: big worlds, clear of the star, the gates and each other.
 	var np := rng.randi_range(t.planets[0], t.planets[1])
-	for k in np:
+	for k in (0 if s.has("chain") else np):
 		var kind := _pick_weighted(rng, t.pkinds)
 		if kind == "":
 			break
@@ -1361,6 +1416,8 @@ static func _fill_system(s: Dictionary, rng: RandomNumberGenerator, settings: Di
 		_make_belt(s, settings, mats)
 	elif s.type in ["rich", "flare"]:
 		s.erase("_hold")   # its ore and Exchange may lie in the belt
+	if s.has("twin"):
+		s.erase("_hold")   # its ore lies in the discs
 	# Pockets.
 	for k in n_pockets:
 		var mat := _pick_mat(rng, mats, settings)
@@ -1421,13 +1478,20 @@ static func _fill_system(s: Dictionary, rng: RandomNumberGenerator, settings: Di
 			extra = "derelict"   # a swarm needs a sun to collect
 		var cur: Array = feats.get(extra, [0, 0])
 		feats[extra] = [cur[0] + 1, cur[1] + 1]
+	if s.has("chain"):   # no cloud lies across the chain
+		for kind: String in feats.keys():
+			if CloudShape.is_cloud({"kind": kind}):
+				feats.erase(kind)
 	for kind in feats:
 		var cnt := rng.randi_range(feats[kind][0], feats[kind][1])
 		for k in cnt:
 			_add_feature(s, rng, kind, settings, reach)
 	# Vision ("still full"): every ordinary system shows a large region from
 	# its gates: a belt, or a big cloud. Own rng, so nothing else moves.
-	if s.type in BELT_TYPES and not s.has("tangle") and not _has_region(s):
+	if s.has("twin"):   # no cloud but its own, and no rock across the street
+		s.features = s.features.filter(func(f): return f.has("arm") or not (CloudShape.is_cloud(f) or str(f.kind) in ["ion_storm", "belt", "dyson_plates", "cosmic_string"]))
+		_twin_ore(s)
+	elif s.type in BELT_TYPES and not s.has("tangle") and not _has_region(s):
 		_make_belt(s, settings, mats, true)
 		if not _has_region(s):
 			var rr := RandomNumberGenerator.new()
@@ -1448,7 +1512,7 @@ static func _fill_system(s: Dictionary, rng: RandomNumberGenerator, settings: Di
 		_dominant_region(s, unturn, reach, hash([int(s.get("_gseed", 0)), "home_region", str(s.get("_home_sets", []).map(func(h): return [h.gates, h.io, h.lo, h.R]))]))
 	# Retrograde worlds (G: something that happens in any system, not a
 	# type): rarely, the worlds were captured and orbit backwards.
-	if s.planets.size() >= 2 and rng.randf() < float(settings.get("retrograde_chance", 0.06)) and not s.type in ["devourer"]:
+	if s.planets.size() >= 2 and not s.has("chain") and rng.randf() < float(settings.get("retrograde_chance", 0.06)) and not s.type in ["devourer"]:
 		s["retrograde"] = true
 		for p in s.planets:
 			var pos: Vector3 = p[0]
@@ -1779,6 +1843,8 @@ static func cool_kind(s: Dictionary) -> String:
 static func _cool_of(g: Dictionary, s: Dictionary) -> String:
 	if str(s.type) in COOL_TYPES:
 		return str(ST.T[s.type].name)
+	if s.has("chain"):
+		return "chain of worlds"
 	for names in [COOL_EXTRAS, COOL_ALSO]:
 		for f in s.features:
 			if str(f.kind) == "derelict":
@@ -1873,6 +1939,8 @@ static func _only_in_reach(s: Dictionary) -> void:
 
 ## False (and nothing added) when it has no room to be of use here.
 static func _add_cool(g: Dictionary, s: Dictionary, kind: String, settings: Dictionary) -> bool:
+	if s.has("twin") and kind in ["cosmic_string", "dyson_plates"]:
+		return false   # a string through a sun's gas is a way round the street
 	var had: int = s.features.size()
 	var kept: int = s.keep.size() if s.has("keep") else 0
 	var rng := _srng(s, "cool")
@@ -3387,6 +3455,95 @@ static func _group_ore(s: Dictionary) -> int:
 				rk[0] = (rk[0] as Vector3) + d
 		safe.append(0)
 	return safe.size()
+
+
+## Two suns with a disc of gas each (WindArm.make_twin). The second sun stands
+## where the most of the straight ways between gates run through one of the two
+## discs, as near as may be to the middle between the two gates farthest apart,
+## and well clear of every gate. The long arm closes the far side.
+const TWIN_TLDR := "Two suns in gas discs, an opening between"
+const TWIN_DESC := "Two suns far apart, each in a wide disc of gas, and an opening between them. The gas slows your cruise and lets nobody see past 600 m, but harms nothing: go straight and it takes two to three times as long as by the opening. The first sun's disc winds in two long arms and holds the Ferrite; the second one's lies in broken rings and holds the Volatiles. An Exchange, if there is one, stands in the opening."
+const TWIN_SUN := 2600.0       # m, its radius: a third of the first
+const TWIN_CLEAR := 0.05       # system radii between a gate and gas
+static func _make_twin(s: Dictionary) -> void:
+	var R := radius_of(s)
+	var rng := _srng(s, "twin")
+	var gates: Array = s.jumps.values().map(func(g): return Vector2(g.x, g.z) / R)
+	if gates.is_empty():
+		return
+	if gates.size() == 1:
+		gates.append(-gates[0])
+	var far := [gates[0], gates[1]]
+	for i in gates.size():
+		for j in range(i + 1, gates.size()):
+			if (gates[i] as Vector2).distance_to(gates[j]) > (far[0] as Vector2).distance_to(far[1]):
+				far = [gates[i], gates[j]]
+	var mid: Vector2 = (far[0] as Vector2).normalized() + (far[1] as Vector2).normalized()
+	if mid.length() < 0.35:   # they face each other: either side of the line will do
+		mid = ((far[1] as Vector2) - far[0]).orthogonal() * (1.0 if rng.randf() < 0.5 else -1.0)
+	var out2: float = WindArm.TWIN_2[1]
+	var at := Vector2.ZERO
+	var most := -INF
+	for k in 90:
+		var c := Vector2.from_angle(TAU * k / 90.0) * WindArm.TWIN_AT
+		if gates.any(func(g): return c.distance_to(g) < out2 + TWIN_CLEAR):
+			continue
+		var score := -absf(c.angle_to(mid)) * 0.12
+		for i in gates.size():
+			for j in range(i + 1, gates.size()):
+				var in_gas := 0
+				for q in 40:
+					var p: Vector2 = (gates[i] as Vector2).lerp(gates[j], (q + 0.5) / 40.0)
+					in_gas += int(p.length() < WindArm.TWIN_OUT or p.distance_to(c) < out2)
+				score += minf(in_gas / 40.0, 0.3)
+		if score > most:
+			most = score
+			at = c
+	if most == -INF:
+		return
+	# The arm: opposite the partner, as far out as the gates let it.
+	var arm := {}
+	var second := Vector3(at.x, 0.0, at.y) * R
+	for end: float in [1.02, 0.85, 0.7, 0.55]:
+		for k in 13:
+			var from := (-at).angle() + PI * WindArm.TWIN_WIND + (k + 1) / 2 * (0.12 if k % 2 == 0 else -0.12)
+			var f := WindArm.make_twin(s, second, from, end)
+			var ok := gates.all(func(g): return range(8).all(func(q): return WindArm.at(f.arm, Vector3(g.x, 0.0, g.y) * R + Vector3.RIGHT.rotated(Vector3.UP, TAU * q / 8.0) * R * TWIN_CLEAR, 0.0) <= 0.0))
+			# (it leaves the second disc and the street alone by itself: it lies opposite)
+			if ok:
+				arm = f
+				break
+		if not arm.is_empty():
+			break
+	if arm.is_empty():
+		arm = WindArm.make_twin(s, second, (-at).angle() + 0.3, WindArm.TWIN_OUT)
+	s["twin"] = second
+	s["turns"] = true
+	s.features.append(arm)
+	s["_hold"] = [[Vector3.ZERO, R * WindArm.TWIN_OUT + 600.0], [second, R * out2 + 600.0]]
+	for k in range(-5, 6):   # the street
+		s._hold.append([second.normalized().rotated(Vector3.UP, k * 0.2) * R * (WindArm.TWIN_OUT + WindArm.TWIN_AT - out2) * 0.5, R * 0.06])
+
+
+## Ferrite lies in the first sun's disc, Volatiles in the second's.
+static func _twin_ore(s: Dictionary) -> void:
+	var rng := _srng(s, "twin ore")
+	var R := radius_of(s)
+	for n in s.pockets.size():
+		var second: bool = str(s.pockets[n].material) == "volatiles"
+		for t in 60:
+			var band: Array = WindArm.TWIN_2 if second else [WindArm.TWIN_IN, WindArm.TWIN_OUT]
+			var rho := sqrt(lerpf(pow(float(band[0]) + 0.02, 2.0), pow(float(band[1]) - 0.015, 2.0), rng.randf())) * R
+			var to := (s.twin as Vector3 if second else Vector3.ZERO) + Vector3.RIGHT.rotated(Vector3.UP, rng.randf() * TAU) * rho + Vector3.UP * rng.randf_range(-400.0, 400.0)
+			if is_free(s, to, 900.0) and range(s.pockets.size()).all(func(m): return m == n or to.distance_to(s.pockets[m].pos) > 2200.0):
+				_move_pocket(s, n, to - (s.pockets[n].pos as Vector3))
+				break
+	for g in s.gas:
+		for t in 40:
+			var to: Vector3 = s.twin + Vector3.RIGHT.rotated(Vector3.UP, rng.randf() * TAU) * R * rng.randf_range(float(WindArm.TWIN_2[0]) + 0.03, float(WindArm.TWIN_2[1]) - 0.03)
+			if is_free(s, to, float(g[1]) + 500.0):
+				g[0] = to
+				break
 
 
 const DISC_GATE_SEP := deg_to_rad(100.0)
@@ -5190,6 +5347,14 @@ static func _add_feature(s: Dictionary, rng: RandomNumberGenerator, kind: String
 					f.pos = Vector3(cos(f.phase), 0, sin(f.phase)) * f.orbit
 					if is_free(s, f.pos, f.heat + 1500.0):
 						break
+				if s.has("twin"):
+					var c: Vector3 = s.twin
+					f.phase = atan2(c.z, c.x)
+					f.orbit = c.length()
+					f.pos = c
+					f.radius = TWIN_SUN
+					f.kill = f.radius * 1.15
+					f.heat = f.radius * 2.2
 				s.keep.append([f.pos, f.heat + 1500.0])
 			else:
 				s.keep.append([Vector3.ZERO, f.orbit + f.heat + 500.0])
@@ -5615,13 +5780,89 @@ const COMET_LAG := 0.9           # how far the tail trails behind the way it fli
 ## at the far gates' line of sight and was a dot from there (24 Dec). The art
 ## and the Volatiles skim both use this.
 static func comet_back(f: Dictionary, p: Vector3) -> Vector3:
+	if f.kind == "world_tail":   # behind the world on its orbit, and blown outward by its star
+		var out := Vector3(p.x, 0.0, p.z).normalized()
+		return (out.cross(Vector3.UP) * -signf(float(f.w)) * CHAIN_TAIL_BACK + out * CHAIN_TAIL_OUT).normalized()
 	if p.length() > 1.0:
 		return (p.normalized() - (f.motion.dir as Vector3) * COMET_LAG).normalized() if f.has("motion") else p.normalized()
 	return -(f.motion.dir as Vector3)
 
 
+## A red dwarf's chain of worlds (vision 28 Dec; after TRAPPIST-1, seven worlds
+## close round a red dwarf, and GJ 436 b, whose star strips its air into a tail
+## many times its own size). Seven worlds stand between two gates, each on its
+## own orbit and each with its tail. Who cruises through the tails one after the
+## other is slung on, faster each time (Phenomena._step_chain). They orbit, inner
+## ones quicker: they line up best CHAIN_BEST s into the match and drift apart.
+const CHAIN_TLDR := "A chain of worlds slings you from gate to gate"
+const CHAIN_DESC := "A small red sun with seven worlds, strung out between two gates. Its wind strips their air into long tails. Cruise through the tails one after the other: each world slings you on to the next, faster every time, and the last throws you far enough to go on through the gate. In a tail, or close to a world, others hardly see you. The worlds move, but slowly: the chain holds for the whole match."
+const CHAIN_WORLDS := 7
+const CHAIN_SIZE := 1.9          # a neutral red dwarf's system is this much bigger than a home's
+const CHAIN_R := [950.0, 1300.0] # m, radius of a world
+const CHAIN_ENDS := 0.85         # how far along the way to a gate the outermost tails lie
+const CHAIN_BOW := 0.32          # how far off the star the chain swings, system radii
+const CHAIN_LEAST := 0.27        # and off the straight way at least, where that passes far from the star
+const CHAIN_ROUND := 0.6         # the shape of its swing: the last two tails and the gate lie nearly in one line, and none on the straight way
+const CHAIN_MARK := 0.5          # the part of a tail one steers for, share of its length
+const CHAIN_TURN := 3.0          # degrees an hour, a world at 0.8 of the system (at 12 the end tails had drifted into the gates and out of reach within 20 minutes)
+const CHAIN_BEST := 1800.0
+const CHAIN_TAIL := 0.15         # a tail's length, system radii
+const CHAIN_TAIL_W := 0.04       # half its width at the end
+const CHAIN_TAIL_BACK := 0.75    # how it lies: this much behind the world ...
+const CHAIN_TAIL_OUT := 0.66     # ... and this much away from the star
+const CHAIN_TAIL_ROOT := 1.1     # half its width at the world, in the world's radii
+static func _make_chain(s: Dictionary) -> void:
+	var gates: Array = s.jumps.values()
+	if gates.is_empty():
+		return
+	var rng := _srng(s, "chain")
+	var R := radius_of(s)
+	var a: Vector3 = gates[0]
+	var b: Vector3 = -a   # (a system with one gate: to the far rim)
+	var far := 0.0
+	for i in gates.size():
+		for j in range(i + 1, gates.size()):
+			if (gates[i] as Vector3).distance_to(gates[j]) > far:
+				a = gates[i]
+				b = gates[j]
+				far = a.distance_to(b)
+	var side := (b - a).cross(Vector3.UP).normalized()
+	var mid := (a + b) * 0.5
+	if mid.dot(side) < 0.0 or (absf(mid.dot(side)) < R * 0.02 and rng.randf() < 0.5):
+		side = -side
+	var turn := 1.0 if rng.randf() < 0.5 else -1.0
+	s["chain"] = []
+	for k in CHAIN_WORLDS:
+		# (Pushed along a little, or two worlds would share each orbit.)
+		var u := lerpf(-CHAIN_ENDS, CHAIN_ENDS, k / float(CHAIN_WORLDS - 1)) + 0.06 * cos(k * PI / 6.0 - PI / 2.0)
+		# What stands on the bow is the part of a tail one steers for, not its world:
+		# all tails lie one way round, and by the worlds one end of the chain lay in
+		# its gate and the other 21 km from it (flown by a person's hand, 28 Dec).
+		var q := mid + (b - a) * 0.5 * u + side * maxf(R * CHAIN_BOW - mid.dot(side), R * CHAIN_LEAST) * pow(cos(u * PI / 2.0), CHAIN_ROUND)
+		var p := q
+		for i in 8:
+			p = q - comet_back({"kind": "world_tail", "w": turn}, p) * R * CHAIN_TAIL * CHAIN_MARK
+		var close := inner_orbit(s) + float(CHAIN_R[1]) + 100.0
+		if p.length() < close:   # no world in the star's glare
+			p = p.normalized() * close
+		var r := Vector2(p.x, p.z).length()
+		var w := turn * deg_to_rad(CHAIN_TURN) / 3600.0 * pow(0.8 * R / r, 1.5)
+		var size := rng.randf_range(CHAIN_R[0], CHAIN_R[1])
+		var world := [p, size, rng.randi(), "ice" if r > R * 0.6 else ("lava" if r < R * 0.38 else "rock"),
+			{"r0": r, "r_end": r, "a0": atan2(p.z, p.x) - w * CHAIN_BEST, "w": w, "y": p.y, "t_end": 1.0e9}]
+		world[0] = planet_pos(world, 0.0)
+		s.planets.append(world)
+		s.chain.append(s.planets.size() - 1)
+		for h in 9:   # its way for an hour and a half stays free
+			s.keep.append([planet_pos(world, h * 675.0), size * 1.6 + 800.0])
+		s.features.append({"kind": "world_tail", "pos": world[0], "radius": size, "planet": s.planets.size() - 1, "link": k,
+			"orbit": r, "phase": float(world[4].a0), "w": w, "y": p.y, "tail": R * CHAIN_TAIL, "tail_w": R * CHAIN_TAIL_W})
+
+
 ## How wide a comet's tail is at share u (0 head .. 1 end) of its length.
 static func comet_tail_r(f: Dictionary, u: float) -> float:
+	if f.kind == "world_tail":
+		return lerpf(float(f.radius) * CHAIN_TAIL_ROOT, float(f.tail_w), clampf(u, 0.0, 1.0))
 	return float(f.get("tail_w", 160.0)) * lerpf(0.3, 1.0, clampf(u, 0.0, 1.0))
 
 
@@ -5691,7 +5932,7 @@ static func _pick_solid_planet(s: Dictionary, rng: RandomNumberGenerator) -> int
 	var ok: Array = []
 	for i in s.planets.size():
 		var p: Array = s.planets[i]
-		if ST.PLANETS[p[3]].solid and p[3] != "lava":
+		if ST.PLANETS[p[3]].solid and p[3] != "lava" and not s.has("chain"):   # (those of a chain move on)
 			ok.append(i)
 	if ok.is_empty():
 		return -1
@@ -5723,6 +5964,8 @@ const BELT_TYPES := ["common", "rich", "shattered", "red_dwarf", "wide_binary", 
 ## A belt, or a cloud at least 12% of the system radius (a region that
 ## reads from the gates).
 static func _has_region(s: Dictionary) -> bool:
+	if s.has("chain"):
+		return true
 	for f in s.features:
 		if f.kind == "belt" or (CloudShape.is_cloud(f) and float(f.get("radius", 0.0)) >= radius_of(s) * 0.12):
 			return true
@@ -6177,7 +6420,7 @@ static func _empty_way(s: Dictionary, stood := false) -> bool:
 
 
 static func _make_belt(s: Dictionary, settings: Dictionary, mats: Dictionary, force := false, wide := false) -> void:
-	if not (s.type in BELT_TYPES or s.type == RockRing.TYPE) or s.has("tangle"):
+	if not (s.type in BELT_TYPES or s.type == RockRing.TYPE) or s.has("tangle") or s.has("twin") or s.has("chain"):
 		return
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash([int(s.seed), str(s.type), "belt", force])
@@ -6187,7 +6430,7 @@ static func _make_belt(s: Dictionary, settings: Dictionary, mats: Dictionary, fo
 	# A flare star's rock is the shade its flares ask for: always there too. Two
 	# stars far apart had nothing between them on two maps in seven.
 	# What a white hole has thrown hangs round it as a shell: always.
-	var must: bool = wide or s.type == RockRing.TYPE or (s.type in ["rich", "flare", "wide_binary"] and s.homes.is_empty())
+	var must: bool = wide or s.type == RockRing.TYPE or (s.type in ["rich", "flare"] and s.homes.is_empty())
 	if s.type != "shattered" and not force and not must and rng.randf() > BELT_ODDS:
 		return
 	var R := radius_of(s)
@@ -6883,12 +7126,14 @@ static func _info(g: Dictionary, s: Dictionary) -> Dictionary:
 		seen[f.kind] = true
 		var fd: Dictionary = ST.FEATURES[f.kind]
 		if f.get("wide", false):
-			fd = {"name": "Second sun", "line": "A full star far out with its own heat band and worlds; it does not move."}
+			fd = {"name": "Second sun", "line": "A full star far out with its own heat band; it does not move."}
+		if f.has("arm") and f.arm.has("disc"):
+			fd = {"name": "Gas discs", "line": ST.FEATURES.nebula_emission.line}
 		var cnt := 0
 		for o in s.features:
 			if o.kind == f.kind:
 				cnt += 1
-		feats.append([fd.name + (" x%d" % cnt if cnt > 1 else ""), fd.line])
+		feats.append([fd.name + (" x%d" % cnt if cnt > 1 and f.kind != "world_tail" else ""), fd.line])
 	if s.get("retrograde", false):
 		feats.append([ST.EFFECTS.retrograde.name, ST.EFFECTS.retrograde.line])
 	if not s.get("storms", []).is_empty():
@@ -6919,9 +7164,9 @@ static func _info(g: Dictionary, s: Dictionary) -> Dictionary:
 		if rare_here.has(m):
 			rare_lines.append([ST.RARE_MATTER[m].name, ST.RARE_MATTER[m].line])
 	var lv := int(s.get("level", ST.hostility(s.type)))
-	return {"tldr": str(t.tldr), "level": lv, "base_hazards": base_hazards, "rarity": str(ST.RARITY_WORD[ST.rarity(s.type)]),
+	return {"tldr": TWIN_TLDR if s.has("twin") else CHAIN_TLDR if s.has("chain") else str(t.tldr), "level": lv, "base_hazards": base_hazards, "rarity": str(ST.RARITY_WORD[ST.rarity(s.type)]),
 		"size_km": int(round(radius_of(s) * 2.0 / 1000.0)), "home_boost": float(s.get("home_boost", 0.0)),
-		"type_name": str(t.name), "desc": str(t.desc),
+		"type_name": str(t.name), "desc": TWIN_DESC if s.has("twin") else CHAIN_DESC if s.has("chain") else str(t.desc),
 		"real": str(t.get("real", "")), "rare_matter": rare_lines,
 		"common": common, "uncommon": uncommon, "rare": rare, "amount": AMOUNT_WORDS[amount_lv],
 		"rock_kinds": rock_kinds, "hazards": hazards, "features": feats, "planets": planets,

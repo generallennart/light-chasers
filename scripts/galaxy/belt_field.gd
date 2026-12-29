@@ -122,7 +122,11 @@ func crawl_at(sys: int, local: Vector3) -> float:
 ## straight way through it has its own (GalaxyGen._pace_bank), between two of
 ## them it goes over from one to the other.
 static func split_speed(f: Dictionary, local: Vector3) -> float:
-	var ways: Array = f.split.get("ways", [])   # [[from, to, m/s], ...]
+	return way_value(f.split.get("ways", []), local, float(f.split.speed))
+
+
+## What the straight ways say at a local point: [[from, to, value], ...].
+static func way_value(ways: Array, local: Vector3, none: float) -> float:
 	var p := Vector2(local.x, local.z)
 	var sum := 0.0
 	var weight := 0.0
@@ -131,7 +135,7 @@ static func split_speed(f: Dictionary, local: Vector3) -> float:
 		var k := 1.0 / (d * d + 1000.0 * 1000.0)
 		sum += float(w[2]) * k
 		weight += k
-	return sum / weight if weight > 0.0 else float(f.split.speed)
+	return sum / weight if weight > 0.0 else none
 
 
 ## The standing belt (asteroid or shattered) a local point lies in, or {}.
