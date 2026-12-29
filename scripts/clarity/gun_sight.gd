@@ -316,6 +316,8 @@ func _label(font: Font, p: Vector2, text: String, c: Color, below := 40.0) -> vo
 ## The seat of a mining laser worked by hand (HandCut; vision, 28 Dec,
 ## specs/calm-seat-plan.md): what the piece you look at is, tiles that say TOO FAR
 ## as a gun's do, and HOLD FULL. No mark on any rock: only where you point.
+const BY_HAND := "AIMED BY HAND: cuts faster"   # HandCut.STRENGTH (words: vision, 29 Dec)
+var cuts := false        # the button is held on something to cut
 const LOOK := 0.15       # s between two looks at the rock under the sight
 var cut_now := {}        # guard: {"word": at the sight, "tile": on the tiles, "head": over them}
 var _cut_at := -1.0
@@ -377,7 +379,9 @@ func _cut_seat(cam: Camera3D, ship: Node, seat: String) -> void:
 			var tw := font.get_string_size(tile, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
 			draw_string(font, Vector2(r.end.x - tw - 8.0, r.position.y + 20.0), tile, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color.WHITE)
 	Clarity.add_block(to_global_rect(box))
-	var head := "HOLD FULL" if full else ""
+	# While it cuts: a hand is worth more than nobody's (crew's rule for every ship).
+	cuts = on and not full and not _cut.is_empty() and controller.cut_held()
+	var head := "HOLD FULL" if full else BY_HAND if cuts else ""
 	if head != "":
 		_label(font, Vector2(size.x / 2.0, box.position.y - 12.0), head, SIGHT, 0.0)
 	# The key that cuts, only while there is something to cut.

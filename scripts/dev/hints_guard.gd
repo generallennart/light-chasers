@@ -5474,6 +5474,7 @@ func _cut_words() -> String:
 	await _snap("cut_seat_whole")
 	if sight.cut_now.get("word", "") != name_is:
 		out = "a whole %s rock reads %s" % [name_is, sight.cut_now]
+	var told := ["", ""]   # what stands over the tiles while the button is held, and after it
 	for down in [true, false]:
 		var e := InputEventMouseButton.new()
 		e.button_index = MOUSE_BUTTON_LEFT
@@ -5481,8 +5482,15 @@ func _cut_words() -> String:
 		Input.parse_input_event(e)
 		for _k in 24 if down else 2:   # (a bright piece takes longer, and a loaded machine too)
 			await _wait(0.5)
-			if econ.asteroids._views.has(rk):
+			if down and _k == 1:
+				await _snap("cut_seat_by_hand")
+				told[0] = sight.cut_now.get("head", "")
+			if econ.asteroids._views.has(rk) and _k > 1:
 				break
+	told[1] = sight.cut_now.get("head", "")
+	print("[hints] over the tiles: %s" % [told])
+	if out == "" and told != [sight.BY_HAND, ""]:
+		out = "held and let go, over the tiles stands %s" % [told]
 	if out == "" and not econ.asteroids._views.has(rk):
 		out = "held for 12 s and the rock is still whole"
 	for want in [1, 0]:   # a bright piece, then a grey one

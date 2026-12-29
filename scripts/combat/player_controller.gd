@@ -2677,7 +2677,7 @@ func _physics_process(delta: float) -> void:
 		if seat == "control":
 			input["eye"] = eye_gun(ship, seat)
 			input["reach"] = eye_reach(ship, _turret_pos(ship, seat))
-			if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not designing:
+			if cut_held():
 				input["cut"] = HandCut.under(arena, ship, _camera.global_position, _aim_dir(ship))   # a mining laser by hand
 		# Tractor beam: pulls by default, Q held pushes.
 		input["tractor"] = 1.0 if Input.is_physical_key_pressed(KEY_Q) else -1.0
@@ -5307,6 +5307,11 @@ func _control_line(ship: Node, seat: String) -> String:
 
 
 # --- Pilot ------------------------------------------------------------------------
+
+## The fire button is held at a seat, not over a page.
+func cut_held() -> bool:
+	return Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not designing
+
 
 ## True while the pilot holds a lock-on pose (and the target still exists).
 func pilot_locked() -> bool:
