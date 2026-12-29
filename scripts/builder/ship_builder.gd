@@ -534,6 +534,10 @@ func _ready() -> void:
 			get_tree().quit()
 		elif a == "--builder-selftest":
 			_selftest()
+		elif a == "--draw-together-test":
+			var dt: Node = load("res://scripts/dev/draw_test.gd").new()
+			dt.b = self
+			add_child(dt)
 		elif a == "--builder-coldrun":
 			var cr: Node = load("res://scripts/builder/cold_run.gd").new()
 			cr.set_meta("builder", self)
@@ -2592,7 +2596,7 @@ func _boxed_after(p: Vector3i, sz: Vector3i, f: String) -> String:
 ## THE SKIN NEVER BOXES IN (vision 2026-12-19, cold run 1): an auto-skin
 ## cell between a room or system and the walkable ship turns corridor in the
 ## same step. Hand-placed armour stays armour (that keeps BOXED IN + Fix).
-var dig_all := false    # dev: the old way, every corridor tried (draw_test.gd on branch draw-together compares)
+var dig_all := false    # dev: the old way, every corridor tried (--draw-together-test compares)
 var _dig_depth := 3     # how far _open_skin digs a corridor (FitSpots looks nearer)
 var _skin_opened := 0   # skin cells opened into corridor by the last reskin
 var _skin_open_cells := {}
