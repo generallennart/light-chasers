@@ -10488,6 +10488,9 @@ func scene_cluster() -> void:
 			pick = pool[int(float(_qa_opt("where", "0")) * (pool.size() - 1))]
 		await _cluster_hunt(sys, gate, pool, pick)
 		return
+	if part == "prey":
+		await _cluster_prey(sys, pool)
+		return
 	var s = await scene_ship(_qa_opt("ship", "Gleaner"), sid, gate * 0.985, arena.rocks[pick][0] - gx.system(sid).offset)
 	stock_ship(s)
 	_cluster_log(s, vs)
@@ -10515,6 +10518,94 @@ func scene_cluster() -> void:
 		t0 = now_s()
 		await _m_go(gx.to_world(sid, gate), 400.0, 400.0)
 		qa("cluster_out", {"secs": roundi(now_s() - t0), "hull": snappedf(s.health_fraction(), 0.001)})
+
+
+## --qa-part=prey [--qa-hunter=Ranger] [--qa-react=2.5]: I cut in the Gleaner,
+## a hunter cruises from 9 km at what his team sees of me. Every second time I go on
+## cutting; else I press W away from him REACT s after the line on the screen.
+## Caught = 5 s within his guns' reach (640 m), as in the ore guard.
+func _cluster_prey(sys: Dictionary, pool: Array) -> void:
+	var gx = arena.galaxy
+	var sid: int = int(sys.id)
+	var foe: int = 1 - int(me().team)
+	var hunter := _qa_opt("hunter", "Ranger")
+	var rich: Array = pool.filter(func(i): return float(arena.economy.rock_info[i].amount) > 60.0)
+	for r in int(_qa_opt("rounds", "6")):
+		var leaves := r % 2 == 0
+		var pick: int = rich[(r / 2 * 7 + 3) % rich.size()]
+		var rp: Vector3 = arena.rocks[pick][0]
+		var s = await scene_ship("Gleaner", sid, gx.system(sid).offset * 0.0 + gx.local_of(rp) + Vector3(0, 0, 1) * (arena.rocks[pick][1] + 75.0), gx.local_of(rp))
+		stock_ship(s)
+		_m_rock = pick
+		var state := {"stop": false}
+		var cut := func() -> void:
+			while not state.stop and s.alive:
+				if _m_laser_off(s):
+					await tap(KEY_N)
+				steer_to(rp)
+				await get_tree().physics_frame
+		cut.call()
+		await wait(8.0)
+		var g0 := _m_goods(s)
+		var ang := r * 2.1
+		var id: int = arena.spawn_design(foe, hunter, rp + Vector3(cos(ang), 0.05, sin(ang)) * 9000.0, 0.0, 0, DesignLib.get_design(hunter), sid)
+		var a: Node = arena.ships[id]
+		stock_ship(a)
+		a.set_meta("lab_crew", "hostile")   # else nobody is aboard and its engines go off
+		var know: Vector3 = s.global_position
+		var t0 := now_s()
+		var told := -1.0
+		var words := ""
+		var at := 0.0
+		var under := 0.0
+		var off := -1.0
+		var least := INF
+		var hidden := -1.0     # s after the line until his team no longer sees me
+		var shift_ok := false
+		while now_s() - t0 < 100.0 and under < 5.0 and s.alive and a.alive:
+			var d: float = a.global_position.distance_to(s.global_position)
+			least = minf(least, d)
+			under += 1.0 / 60.0 if d < 640.0 else 0.0
+			var seen: bool = s.ship_id in gx.contacts.get(foe, [])
+			if seen:
+				know = s.global_position + s.velocity * 0.5
+			elif gx.void_marks.has(s.ship_id):
+				know = gx.void_marks[s.ship_id][0]
+			var to: Vector3 = know - a.global_position
+			# as a person: SHIFT until the cruise breaks off near me, then let go and press again = boost
+			if a.cruise_state == 2:
+				off = now_s() + 1.0
+			var shift: bool = to.length() > 300.0 and (a.cruise_state == 2 or now_s() > off + 0.4 or off < 0.0)
+			a.set_meta("dev_helm", {"pilot": 1, "lock": false, "heading": to.normalized(), "move": Vector3(0, 0, -1) if to.length() > 300.0 else Vector3.ZERO, "volley": 0, "cruise": shift})
+			if told < 0.0 and Engine.get_physics_frames() % 6 == 0:
+				var c = ctl().get("closing")
+				var l: String = str(c.line) if c != null else ""
+				if l != "":
+					told = now_s() - t0
+					words = l
+					at = d
+			if leaves and told >= 0.0 and now_s() - t0 > told + float(_qa_opt("react", "2.5")):
+				state.stop = true
+				key(KEY_W, true)
+				if id in gx.contacts.get(int(s.team), []):
+					steer_to(s.global_position + (s.global_position - a.global_position).normalized() * 3000.0)
+				else:
+					steer_to(s.global_position - s.global_basis.z * 3000.0)
+				key(KEY_SHIFT, true)
+				shift_ok = shift_ok or int(s.cruise_state) == 2
+				if not seen and hidden < 0.0:
+					hidden = now_s() - t0 - told
+			if Engine.get_physics_frames() % 300 == 0:
+				qa("prey_5s", {"s": roundi(now_s() - t0), "gap": roundi(d), "he_v": roundi(a.velocity.length()), "me_v": roundi(s.velocity.length()), "he_power": [snappedf(a.velocity.dot(-a.global_basis.z), 0.1), a.cruise_state, a.get("boosting"), s.get("boosting")], "he_nose": roundi(rad_to_deg((-a.global_basis.z).angle_to(to))), "he_sees": seen, "i_see": id in gx.contacts.get(int(s.team), []), "goods": roundi(_m_goods(s) - g0)})
+			if now_s() - t0 > 30.0 and d > 7000.0:
+				break
+			await get_tree().physics_frame
+		state.stop = true
+		key(KEY_W, false)
+		key(KEY_SHIFT, false)
+		qa("prey", {"round": r, "hunter": hunter, "leaves": leaves, "told_s": snappedf(told, 0.1), "told_m": roundi(at), "words": words, "nearest": roundi(least), "caught": under >= 5.0 or not s.alive, "hidden_after_line": snappedf(hidden, 0.1), "cruised": shift_ok, "secs": roundi(now_s() - t0), "hull": snappedf(s.health_fraction(), 0.01) if is_instance_valid(s) else 0.0})
+		a.queue_free()
+		await wait(2.0)
 
 
 ## The plate about being seen: every change with its time.
@@ -10745,8 +10836,28 @@ func scene_wrecks() -> void:
 				if is_instance_valid(foes[0]) and ship() != null:
 					steer_to(foes[0].global_position)
 				await get_tree().physics_frame
+		var seen_wrecks := 0   # every wreck locked by a right click and looked at in the window, while it loses more parts
+		for o in ([] if own else foes):
+			if not is_instance_valid(o) or o.alive:
+				continue
+			var t2 := now_s()
+			var in_window := false
+			while now_s() - t2 < 9.0 and is_instance_valid(o):
+				steer_to(o.global_position)
+				await get_tree().physics_frame
+				var tv = ctl()._target_view
+				in_window = in_window or ctl()._split_on() and o in ctl()._split.cards or tv != null and tv.is_visible_in_tree() and is_instance_valid(tv._shown) and tv._shown == o
+				if target() != o and nose_error_to(o.global_position) < 4.0 and Engine.get_physics_frames() % 40 == 0:
+					await click(MOUSE_BUTTON_RIGHT)
+				if Engine.get_physics_frames() % 20 == 0:
+					for w in foes:
+						if is_instance_valid(w):
+							var left: Array = range(w.types.size()).filter(func(i): return w.hp[i] > 0.0)
+							if left.size() > 6:
+								w.damage_module(left[dice.randi() % left.size()], 400.0, 0.0, arena)
+			seen_wrecks += int(in_window)
 		var lone = ctl().get("lone")
-		qa("wrecks", {"round": r, "locked": locked, "wrecks": wrecks, "still_locked": ctl().pilot_locked(), "window": str(ctl()._target_view._shown.display_name()) if ctl()._target_view != null and is_instance_valid(ctl()._target_view._shown) else "", "moved": lone.moved.size() if lone != null else -1, "moved_most": most, "split": ctl()._split_on()})
+		qa("wrecks", {"round": r, "locked": locked, "wrecks": wrecks, "still_locked": ctl().pilot_locked(), "window": str(ctl()._target_view._shown.display_name()) if ctl()._target_view != null and is_instance_valid(ctl()._target_view._shown) else "", "moved": lone.moved.size() if lone != null else -1, "moved_most": most, "wrecks_in_window": seen_wrecks, "split": ctl()._split_on()})
 		if own:
 			s = await scene_ship(_qa_opt("ship", "Ranger"), home, at + Vector3(0, 0, 3000.0 * (r + 1)), at * 0.5)
 			stock_ship(s)
