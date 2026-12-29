@@ -666,7 +666,7 @@ func _at_gate() -> String:
 	var at: String = warn._plane_near
 	var out := ""
 	if absf(off) < lim * 0.76:
-		place[0] = gate + Vector3(300, signf(off) * lim * 0.8 - off, 0)
+		place[0] = gate + Vector3(300, clampf(signf(off) * lim * 0.8 - off, -warn.GATE_NEAR * 0.9, warn.GATE_NEAR * 0.9), 0)   # still at the gate
 		await _wait(1.0)
 		at += warn._plane_near
 	if at != "":

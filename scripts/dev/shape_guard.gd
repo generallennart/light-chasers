@@ -198,6 +198,9 @@ func _places(mine: int) -> String:
 	for b: Rect2 in Clarity.card_windows + [Clarity.core_line_rect]:
 		if b.intersects(Clarity.notice_now()):
 			bad = "a notice %s lies on %s" % [Clarity.notice_now(), b]
+	var wide: float = arena.galaxy.Gen.radius_of(here) * 0.2   # in a big system 1800 m are no width on its map
+	for t in [mine, foe]:
+		arena.match_rules.cores[t].pos = _me.global_position + Vector3(wide - 2.0 * wide * t, 0, 500)
 	for m in [1, 2]:
 		if bad == "":
 			hud.map_mode = m
