@@ -397,10 +397,22 @@ const LEAN_COSTS := 1.3   # dB the leaning takes from the loudest tenth
 
 ## The thud of a hit on you, from the side the shot came from. Same level as ui().
 static func thud(volume_db: float, from: Vector3) -> void:
-	var p := ui("alarm_hit_on_you", HitThuds.room(volume_db - 4.0) + 4.0)   # ui() takes 4 off
+	if not _ok():
+		return
+	if HitThuds.crowded():
+		HitThuds.later(Engine.get_main_loop(), _thud.bind(volume_db, from, lean))
+	else:
+		_thud(volume_db, from, lean)
+
+
+static func _thud(volume_db: float, from: Vector3, leans: bool) -> void:
+	var db := HitThuds.room(volume_db - 4.0) + 4.0   # ui() takes 4 off
+	if db < volume_db + HitThuds.LOST:
+		return
+	var p := ui("alarm_hit_on_you", db)
 	if p == null:
 		return
-	if not lean:
+	if not leans:
 		HitThuds.add(p)
 		return
 	var q := AudioStreamPlayer3D.new()

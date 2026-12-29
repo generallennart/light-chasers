@@ -4,7 +4,8 @@ extends RefCounted
 ## specs/sound-v025-plan.md, 1): however many land together, their sum stays under
 ## CEILING, and under whatever tells you that the ship itself breaks: an own part's
 ## break, or an alarm of the ship. One thud alone keeps its full level, and nine
-## still sound like more than one: every thud is played, a later one a little softer.
+## still sound like more than one: a later one is a little softer, and only what nobody
+## could hear any more is left out (it would take the voice of the first, the loudest).
 ## The clang, sizzle or blast of the same hits, heard through the hull, ducks with their
 ## number as all sounds do, and makes the same way. Only the heavy missile stands for itself.
 
@@ -13,6 +14,9 @@ const TOP := -10.7         # dB, the recordings' own loudest tenth
 const HITS := {"hit_hull": -13.0, "hit_laser": -10.2, "hit_missile": -13.2}   # the same of the hits
 const FALL := [0.0, -3.4, -5.6, -8.0, -12.5, -22.0, -40.0]   # dB under it, per tenth of a second
 const SHARE := 0.77        # of the room that is left: the next one needs some too
+const LOST := -18.0        # dB under its full level: such a thud is not played
+const APART := 0.045       # s between thuds of the same instant: on top of each other they
+const QUEUE := 2           # would be one bang, so two more follow and the rest are left out
 const UNDER := 1.5         # dB below what must stay above them
 const RINGS := {"alert_breach": -18.4, "alert_fire": -16.7, "alert_reactor": -16.7, "alert_end": -7.7, "low_energy": -20.8}   # dB, loudest tenth of each file
 const BREAK_TOP := -19.0   # dB, of the softest break recording, heard from a ship's length off (that takes 5 dB of its top end)
@@ -20,8 +24,24 @@ const RING_HOLD := 0.4     # s an alarm stays above them
 const BREAK_HOLD := 0.6    # s a break does: some peak late
 
 static var _live: Array = []     # players of thuds still sounding
+static var _waiting := 0
 static var _hits: Array = []     # the same of hits heard through the hull
 static var _above: Array = []    # [player, dB the thuds must stay under, s of it]
+
+
+## A thud has only just begun: the next one of the same instant follows by itself.
+static func crowded() -> bool:
+	return _waiting > 0 or _live.any(func(q): return is_instance_valid(q) and q.playing and q.get_playback_position() < APART * 0.6)
+
+
+## Calls `thud` a moment later, or not at all if two wait already.
+static func later(tree: SceneTree, thud: Callable) -> void:
+	if _waiting >= QUEUE:
+		return
+	_waiting += 1
+	tree.create_timer(APART * _waiting).timeout.connect(func() -> void:
+		_waiting -= 1
+		thud.call())
 
 
 ## The next thud is about to play at `db`: how loud it may be.

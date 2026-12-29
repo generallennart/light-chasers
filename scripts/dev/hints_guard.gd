@@ -7998,6 +7998,18 @@ func _one_thud() -> String:
 				await _wait(row[2])
 				over = over or HitThuds.now_db() > HitThuds._ceiling() + 0.1
 		print("[one thud] %s: loudest %.1f, softest thud at %.1f, over %s, things above them %d" % [row[0], top, softest, over, above])
+		if row[0] == "nine at once":   # two more follow, and nobody takes the voice of the first
+			var first: Node = HitThuds._live[0]
+			var most := 1
+			var kept := true
+			for k in 6:
+				await _wait(0.05)
+				most = maxi(most, HitThuds._live.size())
+				kept = kept and (not is_instance_valid(first) or first.volume_db > -6.5)
+				over = over or HitThuds.now_db() > HitThuds._ceiling() + 0.1
+			print("[one thud] nine at once: %d are heard, the first keeps its level %s" % [most, kept])
+			if most != 3 or not kept or HitThuds._waiting != 0:
+				bad += "nine at once: %d heard, the first whole %s; " % [most, kept]
 		if over or top > HitThuds.CEILING + 0.1:
 			bad += "%s: %.1f dB; " % [row[0], top]
 		if row[1] == 1 and absf(top + 16.7) > 0.3:
