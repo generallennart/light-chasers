@@ -28,8 +28,6 @@ var _held := 0
 var _look: Array = []
 var _find := 0.0
 var _wait := 0.0
-var _phase := ""
-var _since := 0.0
 
 
 func _ready() -> void:
