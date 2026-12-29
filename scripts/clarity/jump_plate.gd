@@ -109,14 +109,12 @@ static func guns_to(o: Node) -> float:
 ## The key that opens the gap to o: [key, order]. Flying on with it behind you loses the
 ## ship: shots into the stern hit the jump drive (controls, 29 Dec). Bow to it, and back.
 static func way(s: Node, o: Node, locked: Node) -> Array:
-	var to: Vector3 = (o.global_position - s.global_position).normalized()
-	var nose: Vector3 = (locked.global_position - s.global_position).normalized() if locked != null else -s.global_basis.z
-	var ahead := nose.dot(to)
-	if ahead > 0.35:
-		return ["HOLD " + KeyWords._caps("S"), "BACK AWAY"]
-	if ahead < -0.35 and locked != null:   # locked on another, and backing off from that one meets it
+	if locked == null:   # wherever the nose is: unlocked it backs off at 6 m/s, locked at 9 (controls)
+		return ["RIGHT CLICK", "LOCK ON, THEN HOLD " + KeyWords._caps("S")]
+	var ahead: float = (locked.global_position - s.global_position).normalized().dot((o.global_position - s.global_position).normalized())
+	if ahead < -0.35:   # locked on another, and backing off from that one meets it
 		return ["HOLD " + KeyWords._caps("W"), "GET AWAY"]
-	return ["RIGHT CLICK", "LOCK ON, THEN HOLD " + KeyWords._caps("S")] if locked == null else ["HOLD " + KeyWords._caps("S"), "BACK AWAY"]
+	return ["HOLD " + KeyWords._caps("S"), "BACK AWAY"]
 
 
 ## What our own beam holds, in words: "RED Ranger, 7 s", "a rock".
