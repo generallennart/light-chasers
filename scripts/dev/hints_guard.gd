@@ -95,7 +95,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _goal_fight, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _dead_base, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _names_wait, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _fires_at_us, _fires_at_helm, _who_holds, _gas_flash, _unheard, _not_yours, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dock_words, _mast, _own_marks, _friend_before, _mate_lost, _called_away, _told_grey, _arc_words, _news_still, _dense_tile, _greets, _dies]:
+	for part: Callable in [_goal, _goal_fight, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _dead_base, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _names_wait, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _fires_at_us, _fires_at_helm, _who_holds, _gas_flash, _unheard, _not_yours, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dock_words, _mast, _own_marks, _friend_before, _mate_lost, _called_away, _told_grey, _arc_words, _news_still, _dense_tile, _greets, _jump_words, _dies]:
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -4968,6 +4968,43 @@ func _leave(was: int) -> void:
 	arena._sync_crew.rpc(arena.crew)
 	_me = arena.ships.get(was)
 	await _wait(0.5)
+
+
+## An enemy who jumps out: the words that say so lie on no ship's name (QA, 29 Dec).
+func _jump_words() -> String:
+	var foe: Node = await _foe("Ranger", _me.global_position + _me.global_basis * Vector3(0, 30, -300))
+	var rh: Control = _ctl.get_tree().root.find_children("*", "Control", true, false).filter(func(c): return "jump_words" in c).front()
+	var was_target: int = _me.target_id
+	var out := ""
+	for row: Array in [["ahead", Vector3(0, 30, -300), false], ["near", Vector3(40, 20, -110), false], ["target", Vector3(0, 30, -300), true], ["target_near", Vector3(40, 20, -110), true], ["low", Vector3(-60, -70, -260), false]]:
+		_hold = func() -> void:
+			foe.jump_charge = 0.4
+			foe.jump_note = "EMERGENCY JUMP"
+			foe.global_position = _me.global_position + _me.global_basis * row[1]
+			_me.target_id = foe.ship_id if row[2] else 0
+		await _wait(1.0)
+		await _snap("jump_words_" + row[0])
+		var said: Array = rh.jump_words.get(foe.ship_id, [])
+		var name: Array = _ctl._split.names_said.get(foe.ship_id, [])
+		print("[hints] jumping out, %s: %s, its name %s, bracket %s" % [row[0], said, name, Clarity.target_bracket if row[2] else Rect2()])
+		if out != "":
+			continue
+		if said.is_empty() or Engine.get_process_frames() - int(said[2]) > 3 or not str(said[0]).begins_with("JUMPING OUT"):
+			out = "%s: nothing says that they jump out (%s)" % [row[0], said]
+		elif not name.is_empty() and Engine.get_process_frames() - int(name[2]) <= 3 and (name[1] as Rect2).intersects(said[1]):
+			out = "%s: '%s' at %s lies on '%s' at %s" % [row[0], said[0], said[1], name[0], name[1]]
+		elif Clarity.own_ship_now().intersects(said[1]):
+			out = "%s: '%s' at %s lies on my own ship %s" % [row[0], said[0], said[1], Clarity.own_ship_now()]
+		elif Clarity.nose_now().intersects(said[1]):
+			out = "%s: '%s' at %s lies across my aim %s" % [row[0], said[0], said[1], Clarity.nose_now()]
+		elif row[2] and Clarity.target_bracket.intersects(said[1]):
+			out = "%s: '%s' at %s lies on the target's bracket %s" % [row[0], said[0], said[1], Clarity.target_bracket]
+	_hold = Callable()
+	_me.target_id = was_target
+	arena.ships.erase(foe.ship_id)
+	foe.queue_free()
+	await _wait(0.5)
+	return out
 
 
 ## Who you are is said of the seat you sit in: it goes when you take another, also
