@@ -1844,7 +1844,9 @@ func _pack_mark(font: Font, s: Node, spot: Dictionary, shooters: Dictionary) -> 
 			draw_line(corner, corner - Vector2(leg.x, 0), col, 2.0)
 			draw_line(corner, corner - Vector2(0, leg.y), col, 2.0)
 	var r := maxf(box.size.x, box.size.y) * 0.5
-	if _mark_label(font, box.get_center(), r, ShipPack.plate(spot, arena.ships), col, 14, true, true, ShipPack.head(spot) if controller.watched() == null else ShipPack.head(spot).replace(" AT YOU", ""), s):
+	var head := ShipPack.head(spot) if spot.ids.any(func(i: int) -> bool: return shooters.has(i)) else ""   # the one that hurts most flies elsewhere: it has the words
+	var more: String = controller._fx.fire_more(spot.firing) if head != "" else ""
+	if _mark_label(font, box.get_center(), r, ShipPack.plate(spot, arena.ships) + more, col, 14, true, true, head if controller.watched() == null else head.replace(" AT YOU", ""), s):
 		for i: int in spot.ids:
 			if shooters.has(i):
 				fire_marked[i] = true
@@ -1950,7 +1952,7 @@ func _simple_marks(font: Font) -> void:
 				pack_far[id] = o.global_position.distance_to(mine.global_position)
 	TeamSign.see(sides if controller.watched() == null else [0, 1])   # a watcher belongs to nobody: always the signs
 	aimed_trader = Sides.aimed_trader(mine.global_position, controller.pilot_heading() if controller.my().get("seat", "") == "helm" else (aim_point - mine.global_position if aim_point != null else -_cams[0].global_basis.z), others_here)
-	pack.find(pack_marks, pack_far, pack_team, shooters, Defs.game_time())
+	pack.find(pack_marks, pack_far, pack_team, shooters if "--shot-firing" in OS.get_cmdline_user_args() else controller._fx.firing, Defs.game_time())
 	edge_pack.find_edge(off_dirs, pack_far, pack_team, shooters, Defs.game_time())
 	for id in order:
 		var s = arena.ships[id]
@@ -2015,7 +2017,7 @@ func _simple_marks(font: Font) -> void:
 			# It fires at you: your own target says it with its corners, thick and
 			# swelling slowly (vision, 24 Dec), and in words with Tab.
 			var thick := clampf(r * 0.2, 5.0, 9.0)
-			if is_t and firing:
+			if is_t and (firing or controller._fx.firing.has(id)):   # also when another hurts more
 				w = thick * (1.0 + 0.33 * sin(Defs.game_time() * TAU * 0.9))
 				kk = r * 0.55
 			var shown := 0
@@ -2041,8 +2043,6 @@ func _simple_marks(font: Font) -> void:
 						continue
 					draw_line(corner, corner - Vector2(cx * kk, 0), col, w)
 					draw_line(corner, corner - Vector2(0, cy * kk), col, w)
-			if is_t and firing and shown >= 2 and not Clarity.informed:
-				fire_marked[id] = true
 			if is_t:
 				_off_target(s, p, r, font)
 				_target_box = Rect2(p - Vector2(r, r), Vector2(r, r) * 2.0).grow(thick)
@@ -2182,7 +2182,7 @@ func _simple_marks(font: Font) -> void:
 					# Low beside your ship there was no room for all of it, and its
 					# last minute went untold (film, 28 Dec): the clock alone.
 					_mark_label(font, p, r, "%s%s" % [Hulk.word(s), hot], col, 14, true, false, "", s)
-			elif firing and _mark_label(font, p, r, "%s · %s" % [s.mark_name(), far], col, 14, true, true, _at_you() + ":  ", s):
+			elif firing and _mark_label(font, p, r, "%s · %s%s" % [s.mark_name(), far, controller._fx.fire_more()], col, 14, true, true, _at_you() + ":  ", s):
 				# Warning and name on one plate, as on the edge arrows: two
 				# attackers side by side had no room for four plates.
 				fire_marked[id] = true
@@ -2195,7 +2195,7 @@ func _simple_marks(font: Font) -> void:
 			if firing and not fire_marked.has(id):
 				# Placed like a name, after the names: beside the bracket it was
 				# printed through "TARGET  Frigate ..." (frigate still, 23 Dec).
-				if _mark_label(font, p, r, "", Color.WHITE, 15, true, true, _at_you()):
+				if _mark_label(font, p, r + (thick + 2.0 if is_t else 0.0), "", Color.WHITE, 15, true, true, _at_you() + controller._fx.fire_more()):
 					fire_marked[id] = true
 		elif not dead or is_t or hot != "":
 			# Off screen: an arrow on the edge pointing at it.
@@ -2212,6 +2212,8 @@ func _simple_marks(font: Font) -> void:
 			# It fires at you: said here, on the plate that already names it
 			# and points at it (vision, 23 Dec), not on the side line.
 			var head := _at_you() + ":  " if firing and named else ""
+			if firing:
+				txt += controller._fx.fire_more()
 			if firing and not is_t:
 				fsz = 15
 			var hw := font.get_string_size(head, HORIZONTAL_ALIGNMENT_LEFT, -1, fsz).x + FIRE_ROOM if head != "" else 0.0
@@ -2607,7 +2609,7 @@ func _card(c: int, font: Font) -> void:
 	var s: Node = cards[c]
 	var hr := _rects[i]
 	var locked: bool = mine.target_id == s.ship_id
-	var firing: bool = controller._fx.shooters.has(s.ship_id)
+	var firing: bool = controller._fx.fires_most == s.ship_id
 	var bg := Color(0.2, 0.19, 0.17, 0.75) if locked else Color(0, 0, 0, 0.6)
 	if hover_card == c:
 		bg = bg.lightened(0.15)
@@ -2935,7 +2937,8 @@ var fire_listed := []   # ship ids on the side line this frame
 var fire_drawn := 0     # frames drawn (guard)
 
 
-## Ship id -> anything: who has shots on the way to you.
+## Ship id -> anything: who FIRING AT YOU names, the one that hurts you most (the
+## same at every seat, clarity_fx.gd _see_fire).
 func _attackers() -> Dictionary:
 	if "--shot-firing" in OS.get_cmdline_user_args():
 		var all := {}   # dev still: every enemy fires at you
@@ -2943,7 +2946,7 @@ func _attackers() -> Dictionary:
 			if arena.ships[id].alive and arena.ships[id].team != mine.team:
 				all[id] = true
 		return all
-	return controller._fx.shooters
+	return {controller._fx.fires_most: true} if controller._fx.fires_most != 0 else {}
 
 
 ## The attackers with no mark of their own, on one line at the left: hidden by
@@ -2964,7 +2967,7 @@ func _shooters(font: Font) -> void:
 	if "--shot-also-firing" in OS.get_cmdline_user_args():
 		who.append(["Mosquito", "behind"])   # dev still
 	if not who.is_empty():
-		_also_firing(font, side_line(who, not fire_marked.is_empty()).replace("FIRING AT YOU", _at_you()))
+		_also_firing(font, side_line(who, not fire_marked.is_empty()).replace("FIRING AT YOU", _at_you()) + controller._fx.fire_more())
 
 
 ## Which way to look for a place seen from the camera (x right, y up, -z ahead).
