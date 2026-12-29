@@ -3116,6 +3116,7 @@ func _update_volley_label() -> void:
 	# A disc in your hull ends the ship, a shot does not (it was hidden behind them).
 	var sawn: bool = ship != null and Saws.price(ship, arena) >= 0
 	if ship != null and ship.alive:
+		_arm_fell = SawOrder.fell(arena, ship)
 		SawOrder.torn_from(arena, ship)   # each frame: it remembers whose saw or line is on us, whatever the plate says
 	if (_incoming.text == "" or (sawn and ram.is_empty() and _warhead_text(ship) == "")) and _dead_since < 0.0:
 		_incoming.text = _saw_text(ship)
@@ -3135,7 +3136,10 @@ func _update_volley_label() -> void:
 		_incoming.text = WreckWarn.line()
 	if _shot_incoming and _dead_since < 0.0:
 		_incoming.text = "INCOMING  1 cheap rocket   1.3 s\n2 lasers S   1 cheap cannon 0.8 s"   # dev still
-	if _incoming.text == "" and _dead_since < 0.0 and _loose_text(ship) != "":
+	if _incoming.text == "" and _dead_since < 0.0 and ship != null and ship.alive and not _arm_fell.is_empty():
+		_incoming.text = "\n".join(_arm_fell)
+		SawOrder.fell_shown(ship)
+	elif _incoming.text == "" and _dead_since < 0.0 and _loose_text(ship) != "":
 		_incoming.text = _loose_text(ship)   # only a fact: after everything that asks for something
 	# On foot nobody dodges: one small line, the room stays in view.
 	if Clarity.walking:
@@ -5383,12 +5387,13 @@ func _pilot_dps(ship: Node) -> float:
 ## The same moment for the saw's own pilot, as large as the plate of who got away: it
 ## was the smallest text on the screen (vision, 29 Dec). A fact, so it has no sign.
 const TORE := "THEY TORE FREE"
+var _arm_fell := []   # SawOrder.fell, this frame
 const TORE_STAY := 5.0   # s, then the SHIELDS row in the ship bar counts on alone
 
 
 ## A plate at NOW that asks for nothing and warns of no blow: no sign, and small news need not wait for it.
 static func is_fact(text: String) -> bool:
-	return text.begins_with(LOOSE) or text.begins_with(TORE)
+	return text.begins_with(LOOSE) or text.begins_with(TORE) or text.begins_with("SAW ARM ")
 
 
 const LOOSE := "FREE · its "   # begins the same as a white fact, where no gun of yours reaches the arm

@@ -40,6 +40,16 @@ static func arms(s: Node) -> Array:
 	return range(s.types.size()).filter(func(i): return s.types[i] == "saw" and s.hp[i] > 0.0 and not s.ghost[i])
 
 
+## Every peer: this ship had a saw arm and has none left (one the yard still builds never was there).
+static func lost(s: Node) -> bool:
+	return arms(s).is_empty() and range(s.types.size()).any(func(i): return s.types[i] == "saw" and not RefitYard.unmade(s, i))
+
+
+## Every peer: a pass took the last of the arm, not a shot. (Weapons fills it in.)
+static func used_up(_s: Node) -> bool:
+	return false
+
+
 ## The disc's middle in the ship's own space (m).
 static func disc(s: Node, i: int) -> Vector3:
 	return Vector3(s.cells[i]) * s.CELL + Vector3(0, 0, -REACH) * s.CELL
@@ -295,7 +305,7 @@ static func bare(s: Node, arm: int, by: Node, arena: Node) -> void:
 ## Every peer: s until the shield over its saw arm may come back, 0 = it is not down.
 static func bare_for(s: Node) -> int:
 	var left := 0
-	for i in arms(s):
+	for i in range(s.types.size()).filter(func(k): return s.types[k] == "saw"):   # the arm may be gone, its shield is down all the same
 		var way: Vector3 = s.cell_pos(i).normalized()
 		for a in mini(s.shield_mods.size(), s.reboot_bytes.size()):
 			if s.arc_dir(a).dot(way) > 0.5:
@@ -389,7 +399,7 @@ static func on_us(s: Node, arena: Node) -> Array:
 static func words(s: Node, arena: Node) -> Array:
 	var all := arms(s)
 	if all.is_empty():
-		return []
+		return [false, "saw: arm gone"] if lost(s) else []
 	if not all.any(func(i): return s.is_online(i)):
 		return [false, "saw off: no Command Points"]
 	for n in range(0, s.saws.size(), 3):
