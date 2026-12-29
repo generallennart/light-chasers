@@ -1475,16 +1475,30 @@ func _boarder_left() -> String:
 	come.call(89)
 	arena._sync_crew.rpc(arena.crew)
 	await _wait(1.2)
+	# Who walks on the deck over mine is cut away with it, a friend like a boarder; up there I see both.
+	var helm: Vector3 = ShipInterior.tile_center(ShipInterior.seat_tile(_me, "helm"))
+	arena.crew[90] = {"team": int(_me.team), "ship": 0, "seat": "", "walk": _me.ship_id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+	for up: bool in [false, true]:
+		var spot: Vector3 = ShipInterior.open_spot(_me, gun, ShipInterior.tile_center(gun)) if up else helm
+		arena._put_on_foot(1, _me.ship_id, spot)
+		arena._sync_crew.rpc(arena.crew)
+		for k in 20:
+			arena.avatar_pos[90] = [_me.ship_id, ShipInterior.tile_center(gun), 0.0]
+			await get_tree().process_frame
+		var seen := [89, 90].map(func(p): return arena._avatars.has(p) and arena._avatars[p].visible)
+		if seen != [up, up]:
+			bad.append(["boarder and friend on deck 2, me on deck %d: seen" % (2 if up else 1), seen])
+		await _snap("friend_over_me_%s" % ("same_deck" if up else "deck_below"))
+	arena.crew.erase(90)
+	arena.avatar_pos.erase(90)
+	arena._put_on_foot(1, _me.ship_id, helm)
+	await _wait(0.5)
 	out.call(RAIDER, false)
 	var log: Array = ctl.plates.waiting.map(func(w): return w.text) + [ctl.plates.now.get("text", "")]
 	if not "1 OF 2 BOARDERS LEFT: out through the hole by the GUN 1 room" in log or not CrewLine.boarded(arena, _me):
 		bad.append(["one of two", log, CrewLine.boarded(arena, _me)])
 	await _wait(0.3)
 	await _snap("boarder_left_one_of_two")
-	# The one still aboard walks on the deck over mine: that deck is cut away, and so is he.
-	var fig: Node3D = arena._avatars.get(89)
-	if fig == null or fig.visible != (gun.y <= ShipInterior.seat_tile(_me, "helm").y):
-		bad.append(["figure on deck %d seen from deck %d" % [gun.y, ShipInterior.seat_tile(_me, "helm").y], fig != null and fig.visible])
 	out.call(89, true)
 	log = ctl.plates.waiting.map(func(w): return w.text) + [ctl.plates.now.get("text", "")]
 	if not "2 BOARDERS LEFT: out through the hatch" in log:
