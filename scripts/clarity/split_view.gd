@@ -1012,6 +1012,9 @@ func _draw() -> void:
 			else:
 				draw_rect(Rect2(p - Vector2(r, r), Vector2(r, r) * 2.0), Color(1, 1, 1), false, 2.0)
 			if i == _aim_view:
+				var boxes := [Rect2(p - Vector2(r, r), Vector2(r, r) * 2.0)]
+				if covered and _project(i, hover_ship.global_transform * hover_ship.cell_pos(hit_tile)) != null:
+					boxes.append(Rect2(_project(i, hover_ship.global_transform * hover_ship.cell_pos(hit_tile)) - Vector2(r, r), Vector2(r, r) * 2.0))
 				var frac: float = hover_ship.hp[hover_tile] / hover_ship.max_hp[hover_tile]
 				var note := "click: fire   right click: declare for crew"
 				if covered:
@@ -1026,11 +1029,15 @@ func _draw() -> void:
 				note_said = note
 				# Keep the text inside the view: flip to the left side if needed.
 				var nw := font.get_string_size(note, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
-				var lx: float = p.x + r + 6.0
-				if lx + nw > _rects[i].end.x - 6.0:
-					lx = maxf(_rects[i].position.x + 6.0, p.x - r - 6.0 - nw)
-				_label(font, Vector2(lx, p.y - r), "%s  %d %%" % [Clarity.part_name(hover_ship.types[hover_tile]).to_upper(), roundi(frac * 100)], Color.WHITE, 18)
-				_label(font, Vector2(lx, p.y - r + 20), note, Color(1, 1, 1, 0.85) if (covered or hit_shield or deep != "") else Color(1, 1, 1, 0.7), 14)
+				# Right of the part, else left of it, else under it: never over the two
+				# boxes that say what you point at and what takes the shot.
+				var head := "%s  %d %%" % [Clarity.part_name(hover_ship.types[hover_tile]).to_upper(), roundi(frac * 100)]
+				note_boxes = boxes
+				note_rect = note_place(Vector2(maxf(nw, font.get_string_size(head, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x), 42.0), boxes, _rects[i])
+				var lx := note_rect.position.x
+				var ly := note_rect.position.y + 17.0
+				_label(font, Vector2(lx, ly), head, Color.WHITE, 18)
+				_label(font, Vector2(lx, ly + 20), note, Color(1, 1, 1, 0.85) if (covered or hit_shield or deep != "") else Color(1, 1, 1, 0.7), 14)
 	# Pilot: where the nose guns point, at the target's distance.
 	window_ring = false
 	if controller.my().get("seat", "") == "helm" and not Clarity.sheet_no_aim:
@@ -2437,6 +2444,24 @@ func _simple_card(font: Font) -> void:
 	_ship_parts(1, s, font)
 	_from_you(1, s, font)
 	_off_card(s, font)
+
+
+var note_rect := Rect2()  # guard: the words at the part you point at ...
+var note_boxes := []      # ... and the boxes on it and on what covers it
+
+## Where the words of the part you point at stand in window `w`: boxes[0] is the part.
+static func note_place(size_: Vector2, boxes: Array, w: Rect2) -> Rect2:
+	var b: Rect2 = boxes[0]
+	var inner := w.grow(-6.0)
+	var all: Rect2 = boxes.reduce(func(x: Rect2, y: Rect2) -> Rect2: return x.merge(y))
+	var x := clampf(b.get_center().x - size_.x * 0.5, inner.position.x, maxf(inner.position.x, inner.end.x - size_.x))
+	var tries := [Vector2(b.end.x + 6.0, b.position.y - 17.0), Vector2(all.end.x + 6.0, b.position.y - 17.0), Vector2(b.position.x - 6.0 - size_.x, b.position.y - 17.0),
+		Vector2(all.position.x - 6.0 - size_.x, b.position.y - 17.0), Vector2(x, all.end.y + 6.0), Vector2(x, all.position.y - 6.0 - size_.y)]
+	for at: Vector2 in tries:
+		var q := Rect2(at, size_)
+		if inner.encloses(q) and not boxes.any(func(o: Rect2) -> bool: return o.grow(2.0).intersects(q)):
+			return q
+	return Rect2(Vector2(x, clampf(all.end.y + 6.0, inner.position.y, inner.end.y - size_.y)), size_)
 
 
 var own_head := Rect2()   # guard: my ship's title and signs in the big view, empty = not there

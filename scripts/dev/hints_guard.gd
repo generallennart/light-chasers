@@ -2921,6 +2921,8 @@ func _deep() -> String:
 				continue
 			var c: Dictionary = PartDepth.cover(foe, part, s.global_position, true)
 			var words: String = split.note_said
+			if out == "" and (split.note_boxes.any(func(o: Rect2) -> bool: return o.intersects(split.note_rect)) or not split._rects[1].encloses(split.note_rect)):
+				out = "the words '%s' at %s lie on the boxes %s of what they speak of" % [words, split.note_rect, split.note_boxes]
 			seen[part] = words
 			if words.contains("DEEP"):
 				deep_seen = true
