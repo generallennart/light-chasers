@@ -1799,6 +1799,12 @@ class SeedPlace extends Node:
 	func ship_system(_s: Node) -> int:
 		return 3
 
+	func system(sys: int) -> Dictionary:
+		return {"id": sys, "name": "Kera"}
+
+	func away_from(_peer: int, _sys: int) -> bool:
+		return false
+
 	func seed_system(sys: int, _team := -1) -> void:
 		seeded = sys
 
