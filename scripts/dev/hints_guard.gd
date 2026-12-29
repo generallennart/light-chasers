@@ -6722,6 +6722,8 @@ func _end_orders() -> String:
 			print("[end] %s, %d %%: '%s'" % [case[0], roundi(shares[k] * 100.0), said.replace("\n", " / ")])
 			if out == "" and case[1] == "helm" and _ctl._split.rings_drawn.any(func(r: Array) -> bool: return r[1] == ship.ship_id and r[2] == part) != (want != null):
 				out = "%s, the reactor at %d %%: line '%s', and the ring on the hull does not go with it" % [case[0], roundi(shares[k] * 100.0), said]
+			if out == "" and NearEnd.is_line(said) and _ctl._board_plate() == said.ends_with(NearEnd.MENDS):
+				out = "%s, the reactor at %d %%: '%s' stands on the %s plate" % [case[0], roundi(shares[k] * 100.0), said, "amber" if _ctl._board_plate() else "white"]
 			if k in [1, 2]:
 				await _snap("end_%s_%d" % [case[0].replace(" ", "_").replace(",", ""), roundi(shares[k] * 100.0)], true)
 			if out == "" and not good:
@@ -6746,6 +6748,22 @@ func _end_orders() -> String:
 		out = "stood up to mend the reactor, and the arrow says '%s'" % over.job_said
 	if out == "" and "\n" in _ctl.notice_now():
 		out = "on foot the line still has an order: '%s'" % _ctl.notice_now()
+	# A fire in the reactor's own room goes first: it eats what you mend (crew, 29 Dec).
+	var burns: Dictionary = ship.fires
+	var keep_st: Callable = _hold
+	_hold = func() -> void:
+		keep_st.call()
+		burns[ship.cells[part]] = 0.5
+	await _wait(2.0)
+	print("[end] on foot, its room burns: '%s'" % over.job_said)
+	await _snap("end_on_foot_fire", true)
+	if out == "" and not "FIRE" in over.job_said:
+		out = "the reactor's own room burns, and the arrow says '%s'" % over.job_said
+	_hold = keep_st
+	burns.clear()
+	await _wait(2.0)
+	if out == "" and not over.job_said.begins_with("MEND"):
+		out = "the fire is out, and the arrow says '%s'" % over.job_said
 	Net.players.erase(951)
 	ship.hp[part] = ship.max_hp[part]
 	foe.alive = false

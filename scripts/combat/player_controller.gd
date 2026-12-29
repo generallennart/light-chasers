@@ -1371,7 +1371,7 @@ func _near_end() -> void:
 	var line := near_end.tell(s, e, "" if _worse_order() else order, sooner)
 	if line != "":
 		_show_notice(line)
-		if e.kind != "heart" or not NearEnd.red(e):   # a reactor that far down rings by itself (arena._ship_alerts)
+		if not NearEnd.in_hand(line) and (e.kind != "heart" or not NearEnd.red(e)):   # a reactor that far down rings by itself (arena._ship_alerts)
 			Sfx.alert("alert_end")
 
 
@@ -1651,7 +1651,7 @@ var _notice_board_was := false
 ## one in grey too (vision, 28 Dec)?
 func _board_plate() -> bool:
 	if not plates.now.is_empty():
-		_notice_board_was = plates.now.rank == TopPlates.BOARD or NearEnd.is_line(plates.now.text) or TopPlates.is_alarm(plates.now.text)
+		_notice_board_was = plates.now.rank == TopPlates.BOARD or NearEnd.is_line(plates.now.text) and not NearEnd.in_hand(plates.now.text) or TopPlates.is_alarm(plates.now.text)
 	_notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT if _notice_board_was else HORIZONTAL_ALIGNMENT_CENTER
 	return _notice_board_was
 

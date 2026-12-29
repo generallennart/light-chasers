@@ -7,6 +7,7 @@ class_name NearEnd
 const PART_AT := 0.6      # the last cockpit or reactor: told from here down
 const EARLY_AT := 0.8     # ... and from here in a fight, to a seat with something to do about it (vision, 29 Dec)
 const MEND_AT := 0.8       # from here one gunner leaves the gun for it (bench: --end-bench --end-mend)
+const FOOT_AT := 0.8       # ... and whoever is on foot in the fight already is led there
 const WHOLE_AT := 0.5     # the whole ship
 const RED_AT := 0.3       # amber above, red with a sign from here down
 const BAD := Color("ff4a2a")
@@ -102,6 +103,11 @@ static func line(e: Dictionary, order := "") -> String:
 	if e.kind == "whole":
 		return "SHIP %s: it breaks up at %d %%" % [share(e), roundi(100.0 * Hulk.HULL_LINE)]
 	return "%s %s: lose it and the ship is lost%s" % [e.word, share(e), "\n" + order if order != "" else ""]
+
+
+## A friend mends it already: good to know, no alarm. White, no sign, no sound (vision, 29 Dec).
+static func in_hand(text: String) -> bool:
+	return is_line(text) and text.ends_with(MENDS)
 
 
 static func is_line(text: String) -> bool:
@@ -237,14 +243,14 @@ static func order_for(arena: Node, s: Node, me: int, seat: String, e: Dictionary
 static var _mending := {}   # ship id -> the part, until it is whole again
 
 ## The last cockpit or reactor that somebody on foot should mend now, -1 = none:
-## from MEND_AT down, and until it is whole, so that nobody turns back at 61 %.
+## from FOOT_AT down, and until it is whole, so that nobody turns back at 61 %.
 static func to_mend(s: Node) -> int:
 	var i := int(_mending.get(s.ship_id, -1))
 	if i >= 0 and i < s.types.size() and s.hp[i] > 0.0 and s.hp[i] < s.max_hp[i] * ShipInterior.REPAIRED_FRAC:
 		return i
 	_mending.erase(s.ship_id)
-	var e := look(s, maxf(MEND_AT, PART_AT))
-	if int(e.get("part", -1)) < 0 or e.f > MEND_AT:
+	var e := look(s, FOOT_AT)
+	if int(e.get("part", -1)) < 0 or e.kind == "whole":
 		return -1
 	_mending[s.ship_id] = e.part
 	return e.part

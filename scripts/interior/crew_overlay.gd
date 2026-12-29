@@ -917,6 +917,9 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, lo
 			add.call(last_part, s.cells[last_part], "BROKEN")
 			if found.has(last_part):
 				found[last_part][0] -= WORTH["BROKEN"]
+				for i in found:   # a fire in its room eats what you mend
+					if found[i][1] == "FIRE" and Hazards.same_room(s, found[last_part][3], found[i][3]):
+						found[last_part][0] = maxf(found[last_part][0], found[i][0] + STICK + 1.0)
 	var raid := BaseRaid.on(arena, s, controller.my().get("team", -1))
 	if raid:
 		BaseRaid.sort_jobs(arena, s, multiplayer.get_unique_id(), found, here, DECK_WAY, reach, mend)
@@ -1012,7 +1015,7 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, lo
 		word = "TO THE %s: fly the ship" % SeatSwap.place(s, "helm")
 	elif kind == "GUN":
 		word = "TO %s: it %s" % [SeatSwap.place(s, s.seat_of[pick]), "reaches them" if raid else "bears again"]
-	elif raid and kind == "BROKEN" and Defs.family(s.types[pick]) == "reactor" and deck == my_deck and not Interior.in_reach(s, here, pick):
+	elif raid and kind == "BROKEN" and s.hp[pick] <= 0.0 and Defs.family(s.types[pick]) == "reactor" and deck == my_deck and not Interior.in_reach(s, here, pick):
 		word = BaseRaid.REACTOR
 	elif kind == "BOARDER":
 		word = word if pick != 0 else kind
