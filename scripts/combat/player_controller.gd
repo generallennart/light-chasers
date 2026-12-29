@@ -894,7 +894,7 @@ var notice_caps: Array[Rect2] = []   # guard: the caps drawn in the notice last
 
 
 ## A team's sign before its name in the lines that say who plays for whom.
-const SIGN_GAP := "\u00a0\u00a0\u00a0\u00a0\u00a0\u2060"   # its room; the name never breaks away from it
+const SIGN_GAP := "\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u2060"   # its room; the name never breaks away from it
 var notice_sign := []   # guard: [team, place] of the sign in the notice
 
 static func sign_text(text: String) -> String:
@@ -908,7 +908,7 @@ func _draw_notice_sign() -> void:
 	if at < 0:
 		return
 	var team := Clarity.TEAM_NAMES.find(_notice.text.substr(at + SIGN_GAP.length()).get_slice(" ", 0))
-	var room := _notice.get_character_bounds(at).merge(_notice.get_character_bounds(at + SIGN_GAP.length() - 2))
+	var room := _notice.get_character_bounds(at).merge(_notice.get_character_bounds(at + SIGN_GAP.length() - 3))   # its last space stays free
 	if team >= 0 and room.has_area():
 		TeamSign.draw(_notice, room.get_center().round(), room.size.x * 0.3, team)
 		notice_sign = [team, room]
