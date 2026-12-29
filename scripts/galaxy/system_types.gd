@@ -494,11 +494,12 @@ static func home_ok(type: String, now := true) -> bool:
 	return (type != "flare" or not now) and hostility(type) <= 3 and rarity(type) in ["common", "uncommon", "rare"] and str(T[type].body.kind) != "hole" and not "tangle" in T[type].effects
 
 
-## The homes of one galaxy are all small or all large (vision 29 Dec 2026): a
-## trip from the Outpost to a gate takes 50 to 60 s in one and 70 to 90 in the other.
-const SMALL_HOMES := ["red_dwarf", "dwarf", "flare", "quiet_nebula", "rogue"]
+## The homes of one galaxy are of one size (vision 29 Dec 2026): a trip to a gate
+## takes about 40 s in a small one, 60 in a middle one and 90 in a giant one.
+const SMALL_HOMES := ["red_dwarf", "dwarf", "flare", "quiet_nebula", "rogue"]                    # 54 to 95 km
+const GIANT_HOMES := ["red_giant", "blue_giant", "brown_dwarf", "carbon_star", "cepheid"]   # 320 km
 static func home_size(type: String) -> String:
-	return "small" if type in SMALL_HOMES else "large"
+	return "small" if type in SMALL_HOMES else "giant" if type in GIANT_HOMES else "middle"
 
 
 const ROCK_KINDS := {

@@ -93,7 +93,7 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 	var home_try := int(settings.get("_home_try", 0))
 	var hrng := RandomNumberGenerator.new()
 	hrng.seed = hash([dice, "homes", home_try])
-	var home_size := ""   # the first home decides: all small or all large
+	var home_size := ""   # the first home decides for all
 	var g := {"seed": seed_value, "teams": teams, "systems": [], "lanes": [], "wormholes": [], "homes_rule": HOMES_RULE if equal else 1}
 
 	# --- Layout: a ring (no dead ends), a line for 3 systems with 2 teams so
@@ -152,7 +152,7 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 		for t in teams:
 			if homes[t] == i:
 				home_of.append(t)
-		var type := _roll_home(hrng if equal else rng, settings) if not home_of.is_empty() else _roll_type(rng, settings, types_used)
+		var type := _roll_home(hrng if equal else rng, settings, equal) if not home_of.is_empty() else _roll_type(rng, settings, types_used)
 		if equal and not home_of.is_empty():
 			for again in 30:
 				if home_size in ["", ST.home_size(type)]:
@@ -719,7 +719,7 @@ static func home_yield(s: Dictionary) -> float:
 const HOMES_RULE := 2
 const HOME_TRIES := 24
 const EVEN_ORE := 1.15     # fields, richest home against poorest
-const EVEN_WORTH := 1.08   # what lies in reach (HomeMarks.worth)
+const EVEN_WORTH := 0.06   # so far from the mean may a home lie, in each material
 
 
 ## Which draw of the homes is the first one that is equal, or the best of all.
@@ -731,14 +731,14 @@ static func _equal_try(seed_value: int, settings: Dictionary, players: int) -> i
 	for k in HOME_TRIES:
 		ask["_home_try"] = k
 		var g := generate(seed_value, ask, players)
-		var m := HomeMarks.layout(g, layout_outposts(g))
+		var m := HomeMarks.ways(g, layout_outposts(g), HomeMarks.straight)
 		if m.size() < 2:
 			return 0
 		var off := maxf(HomeMarks.ratio(m, "gate") / HomeMarks.GATE, HomeMarks.ratio(m, "way") / HomeMarks.WAY)
 		if off < least - 0.001:
 			least = off
 			best = k
-		if off <= 0.99:
+		if off <= 0.96:   # (the real clear ways differ a little more than the layout)
 			break
 	return best
 
@@ -792,31 +792,82 @@ static func _first_fields(s: Dictionary, spot: Vector3, settings: Dictionary) ->
 			return
 
 
-## Then what lies in reach is evened: every rock of a poorer home but the first
-## fields holds more. Nobody loses any.
+## Then what lies in reach is evened, Ferrite and Volatiles each on its own (a
+## home without Volatiles prints nothing): fields of a home that has too much of
+## one hold the other, and the last bit is how much its rocks hold. All homes
+## meet at their mean, so a map has no more ore for it. Not the first fields.
 static func _even_worth(g: Dictionary) -> void:
 	var homes: Array = g.systems.filter(func(s): return not s.homes.is_empty() and s.has("outposts"))
-	var got: Array = []
 	for s in homes:
 		for r in s.rocks:
 			r[2] = _usable(str(r[2]), int(r[5]), true)
-		got.append((s.outposts.values().map(func(o): return HomeMarks.worth(s, o)) as Array).min())
+		for i in s.pockets.size():
+			s.pockets[i].material = _usable(str(s.pockets[i].material), i, true)
 	if homes.size() < 2:
 		return
-	for i in homes.size():
-		var s: Dictionary = homes[i]
-		var lack: float = float(got.max()) / EVEN_WORTH - float(got[i])
-		if lack <= 0.0:
-			continue
-		var firsts := func(r: Array) -> bool: return int(r[5]) >= 0 and s.pockets[int(r[5])].get("first", false)
-		var open := 0.0
-		for r in s.rocks:
-			if not firsts.call(r):
-				open += HomeMarks.ore_worth(str(r[2]), float(r[3]))
-		if open > 0.0:
+	var mean := {}
+	for what in HomeMarks.FIRST_ORE:
+		mean[what] = homes.reduce(func(sum, s): return sum + _held(s, what), 0.0) / homes.size()
+	for s in homes:
+		_trade_fields(s, mean)
+		for what in mean:
+			var own := _held(s, what)
+			var goal := clampf(own, float(mean[what]) * (1.0 - EVEN_WORTH), float(mean[what]) * (1.0 + EVEN_WORTH))
+			var open := 0.0
+			for r in s.rocks + s.gas:
+				if str(r[2]) == what and not _is_first(s, r):
+					open += float(r[3])
+			if open > 0.0 and goal != own:
+				var k := clampf(1.0 + (goal - own) / open, 0.2, 4.0)
+				for r in s.rocks + s.gas:
+					if str(r[2]) == what and not _is_first(s, r):
+						r[3] = roundf(float(r[3]) * k)
+
+
+static func _held(s: Dictionary, what: String) -> float:
+	return HomeMarks.held(s, s.outposts.values()[0], what)
+
+
+static func _is_first(s: Dictionary, r: Array) -> bool:
+	return r.size() > 5 and int(r[5]) >= 0 and s.pockets[int(r[5])].get("first", false)
+
+
+## Fields change what they hold as long as that brings both materials nearer to the mean.
+static func _trade_fields(s: Dictionary, mean: Dictionary) -> void:
+	var have := {"ferrite": _held(s, "ferrite"), "volatiles": _held(s, "volatiles")}
+	var off := func(f: float, v: float) -> float: return absf(f / maxf(mean.ferrite, 1.0) - 1.0) + absf(v / maxf(mean.volatiles, 1.0) - 1.0)
+	for turn in s.pockets.size():
+		var best := -1
+		var least: float = float(off.call(have.ferrite, have.volatiles)) - 0.02
+		var moved := {}
+		for i in s.pockets.size():
+			var p: Dictionary = s.pockets[i]
+			var m := str(p.material)
+			if p.get("first", false) or not have.has(m):
+				continue
+			var n := 0.0
 			for r in s.rocks:
-				if not firsts.call(r) and str(r[2]) != "strange_matter":
-					r[3] = roundf(float(r[3]) * (1.0 + lack / open))
+				if int(r[5]) == i and str(r[2]) == m:
+					n += float(r[3])
+			var to: float = n if m == "ferrite" else -n
+			var now: float = off.call(have.ferrite - to, have.volatiles + to)
+			if now < least:
+				least = now
+				best = i
+				moved = {"ferrite": have.ferrite - to, "volatiles": have.volatiles + to}
+		if best < 0:
+			return
+		have = moved
+		var field: Dictionary = s.pockets[best]
+		var was := str(field.material)
+		var mat := "volatiles" if was == "ferrite" else "ferrite"
+		var kinds: Array = ST.KINDS_FOR[mat]
+		field.material = mat
+		field.kind = kinds[best % kinds.size()]
+		for r in s.rocks:
+			if int(r[5]) == best and str(r[2]) == was:
+				r[2] = mat
+				r[6] = field.kind
 
 
 ## Fair homes (vision: twice the ore decides a match): the richest home has at
@@ -1258,12 +1309,12 @@ static func picked_types(settings: Dictionary) -> Array:
 	return Array(settings.get("system_pick_types", [])).filter(func(t): return TYPES.has(str(t)))
 
 
-static func _roll_home(rng: RandomNumberGenerator, settings: Dictionary) -> String:
+static func _roll_home(rng: RandomNumberGenerator, settings: Dictionary, now := true) -> String:
 	var want := str(settings.get("home_type", ""))
 	if TYPES.has(want):
 		return want
 	var picked := picked_types(settings)
-	var picked_homes := picked.filter(func(t): return ST.home_ok(str(t)))
+	var picked_homes := picked.filter(func(t): return ST.home_ok(str(t), now))
 	if not picked_homes.is_empty():
 		# Ticked types that can be a home: homes roll among them only (a
 		# pick with none falls back to the usual calm homes).
@@ -1277,7 +1328,7 @@ static func _roll_home(rng: RandomNumberGenerator, settings: Dictionary) -> Stri
 	var mult: Dictionary = settings.get("system_weights", {})
 	var w := {}
 	for k in TYPES:
-		if ST.home_ok(k) and not k in bans:
+		if ST.home_ok(k, now) and not k in bans:
 			# Calm homes most often: level 1 x3, level 2 x1.5, level 3 x0.6.
 			w[k] = ST.roll_weight(k) * [0.0, 3.0, 1.5, 0.6][ST.hostility(k)] * float(mult.get(k, 1.0))
 	# Old maps (and tests) keep Common/Rich unless the lobby opens the pool.

@@ -532,6 +532,10 @@ jobs:
           GEN_PART=cool timeout 900 godot --headless --path . -s tools/variety_gen_check.gd
           GEN_PART=sweep GEN_SEEDS=6 timeout 900 godot --headless --path . -s tools/variety_gen_check.gd
           LANE_SEEDS=3 timeout 600 godot --headless --path . -s tools/lanes_check.gd
+          set -o pipefail   # every home of 80 maps an equal start (scripts/galaxy/home_marks.gd)
+          HOME_TEAMS=2 HOME_SEEDS=40 timeout 600 godot --headless --path . -s tools/home_marks.gd | grep "^MARKS"
+          HOME_TEAMS=3 HOME_SEEDS=20 timeout 600 godot --headless --path . -s tools/home_marks.gd | grep "^MARKS"
+          HOME_TEAMS=4 HOME_SEEDS=20 timeout 600 godot --headless --path . -s tools/home_marks.gd | grep "^MARKS"
 
       - name: Yellow stars stay calm (39 maps, going straight costs something and at most 3 times the clear way)
         if: ${{ !cancelled() && matrix.part == 'travel' }}

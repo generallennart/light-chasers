@@ -7,58 +7,40 @@ extends RefCounted
 const GATE := 1.15    # Outpost to its nearest gate
 const FIRST := 1.20   # Outpost to the first ore worth mining
 const WORTH := 1.15   # what lies within NEAR_SECS of home
+const EACH := 1.15    # Ferrite and Volatiles each on its own (economy: no Volatiles, no prints)
 const WAY := 1.15     # own gate to the nearest enemy's Outpost
 const NEAR_SECS := 180.0
 const JUMP_SECS := 60.0
 const FIRST_ORE := {"ferrite": 1500.0, "volatiles": 500.0}   # what a start needs (economy)
 const VOLATILES_WORTH := 2.0   # against Ferrite
 
-## The formula: the climb of a Dart's cruise and pulse, and what charging,
-## turning in and the last stretch by hand take. Fitted to bot flights
-## (--home-times); fit it again when cruise, dust or belts change.
-const FORMULA := "29 Dec 2026, Dart, 160 legs on 22 maps"
-const PLAIN := 30.0        # m/s without cruise
-const CHARGE := 4.0
-const LAST := 1500.0       # m flown by hand
-const LAST_SECS := 15.0
-const STEP := 0.25
+## The formula: seconds of a Dart for the clear way round clouds and star, fitted
+## to bot flights (--home-times): 8 s to get going, then the more slowly the longer,
+## and quicker in a big system, where a cruise climbs higher. Right by size class
+## within 3 %, for one single flight within 13 %. Fit it again when cruise, dust
+## or belts change.
+const FORMULA := "29 Dec 2026, Dart, 216 legs on 18 maps, 8 + 3.15 * km^0.907 * R^-0.449"
+const START := 8.0
+const DETOUR := 1.6        # clear way against straight line, as long as only the layout is known
 
 
-## Seconds a Dart needs for `d` metres in a system of radius `R`.
+## Seconds for a clear way of `d` metres in a system of radius `R` (m).
 static func fly(d: float, R: float) -> float:
-	if d <= LAST:
-		return d / PLAIN
-	return _climb(d - LAST, 400.0, R)[0] + LAST_SECS
+	return START + 3.15 * pow(maxf(d, 1.0) / 1000.0, 0.907) * pow(R / 1000.0, -0.449)
 
 
-## How far a Dart gets from home in `secs`.
+## How long a clear way a Dart covers in `secs`.
 static func reach(secs: float, R: float) -> float:
-	return float(_climb(INF, secs - LAST_SECS, R)[1]) + LAST
+	return 1000.0 * pow(maxf(secs - START, 0.0) / 3.15 * pow(R / 1000.0, 0.449), 1.0 / 0.907)
 
 
-## [seconds, metres] of a cruise until it covers `d` or `secs` are over.
-static func _climb(d: float, secs: float, R: float) -> Array:
-	var big := maxf(1.0, R / 130000.0)
-	var ease := 1.0 - exp(-0.8 * STEP)
-	var t := 0.0
-	var x := 0.0
-	var v := 0.0
-	while x < d and t < secs:
-		var pt := t - CHARGE
-		var m := 0.0
-		if pt >= 0.0:
-			var k := clampf((pt - 3.0) / 4.0, 0.0, 1.0)
-			m = lerpf(8.0, 40.0, k * k)
-			k = clampf((pt - 11.0) / 6.0, 0.0, 1.0)
-			m = lerpf(m, 110.0 * big, k * k)
-		v += (m * PLAIN - v) * ease
-		x += v * STEP
-		t += STEP
-	return [t, x]
+static func straight(_s: Dictionary, a: Vector3, b: Vector3) -> float:
+	return a.distance_to(b) * DETOUR
 
 
-## Per team {gate, way} in seconds, from the layout alone. `at` = team -> Outpost.
-static func layout(g: Dictionary, at: Dictionary) -> Array:
+## Per team {gate, way} in seconds. `at` = team -> Outpost, `length` = how long
+## the clear way is: (system, from, to) -> metres.
+static func ways(g: Dictionary, at: Dictionary, length: Callable) -> Array:
 	var home := {}
 	for s in g.systems:
 		for t in s.homes:
@@ -68,16 +50,16 @@ static func layout(g: Dictionary, at: Dictionary) -> Array:
 		var s: Dictionary = home[t]
 		var gate := INF
 		for j in s.links:
-			gate = minf(gate, fly((at[t] as Vector3).distance_to(s.jumps[j]), s.radius))
+			gate = minf(gate, fly(length.call(s, at[t], s.jumps[j]), s.radius))
 		var way := INF
 		for e in home:
 			if e != t and int(home[e].id) != int(s.id):
-				way = minf(way, _way(g, s, home[e], at[e]))
+				way = minf(way, _way(g, s, home[e], at[e], length))
 		out.append({"team": t, "gate": gate, "way": way, "type": str(s.type), "R": float(s.radius)})
 	return out
 
 
-static func _way(g: Dictionary, a: Dictionary, b: Dictionary, base: Vector3) -> float:
+static func _way(g: Dictionary, a: Dictionary, b: Dictionary, base: Vector3, length: Callable) -> float:
 	var done := {}
 	var todo := []
 	for j in a.links:
@@ -92,11 +74,11 @@ static func _way(g: Dictionary, a: Dictionary, b: Dictionary, base: Vector3) -> 
 		var s: Dictionary = g.systems[c[1]]
 		var from: Vector3 = s.jumps[c[2]]
 		if int(s.id) == int(b.id):
-			least = minf(least, c[0] + fly(from.distance_to(base), s.radius))
+			least = minf(least, c[0] + fly(length.call(s, from, base), s.radius))
 			continue
 		for j in s.links:
 			if int(j) != c[2]:
-				todo.append([c[0] + fly(from.distance_to(s.jumps[j]), s.radius) + JUMP_SECS, int(j), int(s.id)])
+				todo.append([c[0] + fly(length.call(s, from, s.jumps[j]), s.radius) + JUMP_SECS, int(j), int(s.id)])
 	return least
 
 
@@ -105,11 +87,21 @@ static func worth(s: Dictionary, base: Vector3) -> float:
 	var far := reach(NEAR_SECS, s.radius)
 	var sum := 0.0
 	for r in s.rocks:
-		if (r[0] as Vector3).distance_to(base) <= far:
+		if (r[0] as Vector3).distance_to(base) * DETOUR <= far:
 			sum += ore_worth(str(r[2]), float(r[3]))
 	for c in s.gas:
-		if (c[0] as Vector3).distance_to(base) <= far:
+		if (c[0] as Vector3).distance_to(base) * DETOUR <= far:
 			sum += ore_worth(str(c[2]), float(c[3]))
+	return sum
+
+
+## One material alone.
+static func held(s: Dictionary, base: Vector3, what: String) -> float:
+	var far := reach(NEAR_SECS, s.radius)
+	var sum := 0.0
+	for r in s.rocks + s.gas:
+		if str(r[2]) == what and (r[0] as Vector3).distance_to(base) * DETOUR <= far:
+			sum += float(r[3])
 	return sum
 
 
@@ -132,7 +124,7 @@ static func first(s: Dictionary, base: Vector3) -> float:
 			if n <= 0.0:
 				break
 			got += n
-			out += n * fly(r[0], s.radius)
+			out += n * fly(r[0] * DETOUR, s.radius)
 		out += (need - got) * 300.0   # not there at all
 	return out / all
 
