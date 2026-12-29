@@ -1436,6 +1436,19 @@ static func check(d: Dictionary) -> Dictionary:
 				if at.has(p + Vector3i(0, 0, -k)):
 					add.call("pilot_gun_blocked", ADVICE, "LINE BLOCKED", "The pilot's %s is blocked by a part in front of it: pilot guns fire straight ahead." % _plain(c[0]), covered(c) + [p + Vector3i(0, 0, -k)])
 					break
+	# Not one gun can shoot: a fault, not six ticks and a folded tip (cold run
+	# of 29 Dec). One blocked gun among good ones stays a tip.
+	var shooters := cells.filter(func(c): return is_weapon(c[0]) and Defs.WEAPONS.get(Defs.MODULES[c[0]].get("weapon", ""), {}).get("kind", "") != "tractor")
+	if not shooters.is_empty():
+		var stuck := {}
+		for it in issues:
+			if it.kind in ["gun_into_hull", "pilot_gun_blocked"]:
+				stuck[it.cells[0]] = true
+		if shooters.all(func(c): return stuck.has(covered(c)[0])):
+			issues.assign(issues.filter(func(it): return not it.kind in ["gun_into_hull", "pilot_gun_blocked"]))
+			var one: bool = shooters.size() == 1
+			add.call("no_gun_fires", STOP, "NO GUN CAN FIRE", "%s into your own ship. Put one where no part of it stands in front." % ("The only gun shoots" if one else ("Both guns shoot" if shooters.size() == 2 else "All %d guns shoot" % shooters.size())),
+				shooters.reduce(func(acc, c): return acc + covered(c), []))
 	# Cosmoteer: thrusters need clear space behind the nozzle, guns need a
 	# way out of the hull.
 	for c in cells:
@@ -1828,7 +1841,7 @@ static func must_haves(cells: Array, issues: Array) -> Array:
 		["Cockpit", not kinds.has("no_brain") and not cells.is_empty()],
 		["Reactor", not kinds.has("no_reactor") and not cells.is_empty()],
 		["Thrusters", not kinds.has("no_thrust") and not cells.is_empty()],
-		["Hatch", not kinds.has("no_hatch") and not cells.is_empty()],
+		["Hatch", not kinds.has("no_hatch") and cells.any(func(c): return Defs.family(c[0]) == "hatch" and not is_ghost(c))],
 		["Doors", not (kinds.has("no_door") or kinds.has("sealed")) and not cells.is_empty()],
 		["Attached", not kinds.has("loose") and not cells.is_empty()],
 	]

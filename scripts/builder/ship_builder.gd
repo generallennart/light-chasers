@@ -345,6 +345,7 @@ var _class_badge: Label
 var _class_bar: ProgressBar
 var _crew_label: Label   # CREW NEEDED: 3
 var _class_note: Label
+var _class_next: Label   # what is missing for the next class, right under the word
 var _stats: RichTextLabel
 var _bars: Dictionary = {}
 var _guns_more: Label
@@ -536,6 +537,10 @@ func _ready() -> void:
 			get_tree().quit()
 		elif a == "--builder-selftest":
 			_selftest()
+		elif a == "--fix-test":
+			var ft: Node = load("res://scripts/dev/fix_test.gd").new()
+			ft.b = self
+			add_child(ft)
 		elif a == "--draw-together-test":
 			var dt: Node = load("res://scripts/dev/draw_test.gd").new()
 			dt.b = self
@@ -4135,6 +4140,11 @@ func _build_ui() -> void:
 	var edge := Control.new()   # keeps the number off the scroll bar
 	edge.custom_minimum_size.x = 6
 	crow.add_child(edge)
+	_class_next = Label.new()
+	_class_next.add_theme_font_size_override("font_size", 12)
+	_class_next.modulate = Color(1, 1, 1, 0.8)
+	_class_next.mouse_filter = Control.MOUSE_FILTER_STOP
+	rbox.add_child(_class_next)
 	_class_note = Label.new()
 	_class_note.add_theme_font_size_override("font_size", 12)
 	_class_note.modulate = Color(1, 1, 1, 0.65)
@@ -4293,6 +4303,7 @@ func _build_ui() -> void:
 	rbox.move_child(_class_note, at + 2)
 	rbox.move_child(_stats, at + 3)
 	rbox.move_child(_about, at + 4)
+	rbox.move_child(_class_next, _class_badge.get_parent().get_index() + 1)
 
 	# Bottom bar.
 	var bottom := _panel(Vector2.ZERO, Vector2.ZERO)
@@ -5117,6 +5128,17 @@ func _say_crew(need: Dictionary, a_ship: bool, alone: String, people: int) -> vo
 	_class_bar.visible = a_ship and many == ""   # the long line needs its room
 
 
+## "Size 9. CORVETTE from 11: guns and shields add to it." nxt = "Corvette at 11".
+static func class_line(score: int, nxt: String) -> String:
+	if nxt == "":
+		return "Size %d, the biggest class there is." % score
+	return "Size %d. %s from %s: guns and shields add to it." % [score, nxt.get_slice(" at ", 0).to_upper(), nxt.get_slice(" at ", 1)]
+
+
+static func class_why(st: Dictionary) -> String:
+	return "The class comes from size: 1 for each Command Point (CP) your parts need, 1 for each %d power they use in a minute.\nThis ship: %d CP and %d power.\nGuns, shields, control rooms, scanners and mining lasers add to it. Cockpit, reactors, thrusters, storage and corridors do not." % [roundi(1.0 / DesignLib.CLASS_POWER_WEIGHT), st.cp_used, st.power_used]
+
+
 func _refresh_info_now() -> void:
 	_info_dirty = false
 	_ed_dirty = true
@@ -5154,6 +5176,14 @@ func _refresh_info_now() -> void:
 		(" A %s from size %s." % [nxt.get_slice(" at ", 0), nxt.get_slice(" at ", 1)]) if nxt != "" else ""]
 	_class_note.tooltip_text = "Size score %d = power %d per min x %s + Command Points %d. %s" % [st.class_score, st.power_used, str(DesignLib.CLASS_POWER_WEIGHT), st.cp_used, st.class_hint]
 	_class_note.mouse_filter = Control.MOUSE_FILTER_PASS
+	# Under the word, on the first screen: a newcomer built bridge and reactors
+	# and stayed a SHUTTLE without a word why (cold run of 29 Dec).
+	_class_next.visible = lacks.is_empty() and str(st["class"]) != "Base"
+	_class_next.text = class_line(int(st.class_score), nxt)
+	var why := class_why(st)
+	for c: Control in [_class_next, _class_badge, _class_bar]:
+		c.tooltip_text = why
+		c.mouse_filter = Control.MOUSE_FILTER_STOP
 	if _acts != _shown_acts:   # a new change: the bars mark what they showed before it
 		_shown_acts = _acts
 		_was = {} if _undo.is_empty() else _shown.duplicate()
@@ -7437,7 +7467,8 @@ func _issue_what(it: Dictionary) -> String:
 ## What a ship with this fault cannot do, in the question before "Print anyway"
 ## (vision 29 Dec: a ship nobody can fly says so before it is paid).
 const LEADS_TO := {"no_brain": "nobody can fly it", "no_reactor": "has no power", "no_thrust": "can't move",
-	"no_hatch": "crew can't get on or off", "no_deck0": "crew have nowhere to stand"}
+	"no_hatch": "crew can't get on or off", "no_deck0": "crew have nowhere to stand",
+	"no_gun_fires": "can't shoot"}
 
 
 func _ask_fly(stops: Array) -> void:
@@ -8065,7 +8096,7 @@ func _selftest_round3(fails: Array) -> void:
 		if cells.get(Vector3i(0, 0, tip - 1), [""])[0] != "ram":
 			fails.append("round 3: no ram spike before the Ranger's nose")
 		for it in DesignLib.check(_design()).issues:
-			if not it.tag in before and it.tag in ["GUN BLOCKED", "LINE BLOCKED", "BOXED IN", "NO DOOR"]:
+			if not it.tag in before and it.tag in ["GUN BLOCKED", "LINE BLOCKED", "NO GUN CAN FIRE", "BOXED IN", "NO DOOR"]:
 				fails.append("round 3: a ram spike at the nose brought %s" % it.tag)
 		_do_undo()
 	# One card, one direction: the pilot's guns go straight ahead, a gunner's
@@ -8759,7 +8790,7 @@ func _fit_spots_test(fails: Array) -> void:
 			var said := _in_line(ahead, Vector3i.ONE)
 			_place(ahead)
 			_refresh_info_now()
-			if not said or not _issues.any(func(it): return it.tag in ["GUN BLOCKED", "LINE BLOCKED"]):
+			if not said or not _issues.any(func(it): return it.tag in ["GUN BLOCKED", "LINE BLOCKED", "NO GUN CAN FIRE"]):
 				fails.append("hull before the laser at %s: the card warns %s, the checks say %s" % [a, said, _issues.map(func(it): return it.tag)])
 			_do_undo()
 	print("[builder] outlines: %d places, slowest look %.1f ms" % [lit, slow / 1000.0])
@@ -8870,6 +8901,15 @@ func _selftest_round2(fails: Array) -> void:
 	_refresh_info_now()
 	if find.call("no_gun") < 0:
 		fails.append("a ship without a gun has no NO GUN tip")
+	# What the page says about the class is what the size is made of.
+	for t in Defs.MODULES:
+		if DesignLib.is_later(t):
+			continue
+		var adds: bool = DesignLib.power_draw(t) > 0.0 or int(Defs.MODULES[t].get("cp", 0)) > 0
+		if adds != true and (DesignLib.is_weapon(t) or Defs.family(t) in ["shield", "control", "scanner", "mining"]):
+			fails.append("%s adds nothing to the size, the page says it does" % t)
+		if adds and Defs.family(t) in ["helm", "bridge", "command", "reactor", "thruster", "hull", "cargo"]:
+			fails.append("%s adds to the size, the page says it does not" % t)
 	for kind in ["thrust_back", "thrust_side"]:
 		var i: int = find.call(kind)
 		if i < 0 or _issues[i].fix.is_empty():
@@ -10176,7 +10216,7 @@ func _draw_first_steps(ed: Control, font: Font) -> float:
 	var lines := [
 		["1", "Pick a part on the left."],
 		["2", "Click the grid to place it. Right-click removes it."],
-		["3", "Mend what is orange in CHECKS (right). Yellow is advice."],
+		["3", "Mend what has a round orange mark in CHECKS (right). A yellow triangle is only advice."],
 		["4", "Press TEST\u00a0FLIGHT (bottom right)."],
 	]
 	var at := _fs_step()
@@ -10655,12 +10695,64 @@ func _goto_issue(i: int) -> void:
 
 
 ## One-click fix: the doors that let crew in, or the first (free) hatch.
+## Red and orange lines by name, with how much of the ship each covers.
+func _faults() -> Dictionary:
+	var out := {}
+	for it in DesignLib.check(_design()).issues:
+		if it.sev == DesignLib.STOP:
+			out[it.tag] = int(out.get(it.tag, 0)) + maxi(1, it.cells.size())
+	return out
+
+
+var fix_more := 0   # dev: faults a Fix brought and mended itself (--fix-test)
+
+
+## A Fix never leaves a fault that was not there (cold run of 29 Dec): what it
+## brings is mended in the same step; if that fails, nothing is changed and the
+## line says why.
 func _fix_issue(i: int) -> void:
-	var it: Dictionary = _issues[i]
-	if it.fix.is_empty():
+	if _issues[i].fix.is_empty():
 		_goto_issue(i)
 		return
+	var tag: String = _issues[i].tag
+	var before := _faults()
+	var was := _state()
+	var undos := _undo.duplicate()
+	var redos := _redo.duplicate()
 	_snapshot()
+	_apply_fix(_issues[i])
+	var said: String = _status.text
+	var brought := ""
+	for n in 4:
+		brought = ""
+		var after := _faults()
+		for t in after:
+			if after[t] > int(before.get(t, 0)):
+				brought = t
+				break
+		if brought == "" or n == 3:
+			break
+		var k := -1
+		for j in _issues.size():
+			if _issues[j].tag == brought and not _issues[j].fix.is_empty():
+				k = j
+				break
+		if k < 0:
+			break
+		_apply_fix(_issues[k])
+		_say(said)
+		fix_more += 1
+	if brought == "":
+		return
+	_restore(was)
+	_undo = undos
+	_redo = redos
+	_added_t = 0.0
+	_refresh_info_now()
+	_no("Nothing changed: a Fix of %s would bring %s." % [tag, brought])
+
+
+func _apply_fix(it: Dictionary) -> void:
 	var had := {}
 	for q in _owner:
 		had[q] = cells[_owner[q]][0]
@@ -10743,16 +10835,17 @@ func _draw_musts() -> void:
 			y += h + 4.0
 		var r := Rect2(x, y, w, h)
 		var ok: bool = m[1]
-		var col: Color = Color("8ccbff") if ok else BAD_COLOR
-		_must.draw_rect(r, Color(col, 0.18) if ok else Color(0, 0, 0, 0.5))
-		_must.draw_rect(r, col, false, 1.5)
+		# Good ones are outlines, what is missing is a filled box with dark
+		# letters: the fault stands out without colour (seen in grey, 29 Dec).
+		var col: Color = Color("8ccbff", 0.75) if ok else BAD_COLOR.lightened(0.25)
+		_must.draw_rect(r, col, not ok, -1.0 if not ok else 1.5)
 		var c := Vector2(x + 11, y + h * 0.5)
 		if ok:
 			_must.draw_polyline(PackedVector2Array([c + Vector2(-5, 0), c + Vector2(-1.5, 4), c + Vector2(5, -4.5)]), col, 2.5)
 		else:
-			_must.draw_line(c + Vector2(-4.5, -4.5), c + Vector2(4.5, 4.5), col, 2.5)
-			_must.draw_line(c + Vector2(4.5, -4.5), c + Vector2(-4.5, 4.5), col, 2.5)
-		_must.draw_string(font, Vector2(x + 21, y + h * 0.5 + fs * 0.36), m[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(0.9, 0.93, 0.98) if ok else col.lightened(0.3))
+			_must.draw_line(c + Vector2(-4.5, -4.5), c + Vector2(4.5, 4.5), Color(0.05, 0.03, 0.0), 3.0)
+			_must.draw_line(c + Vector2(4.5, -4.5), c + Vector2(-4.5, 4.5), Color(0.05, 0.03, 0.0), 3.0)
+		_must.draw_string(font, Vector2(x + 21, y + h * 0.5 + fs * 0.36), m[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(0.9, 0.93, 0.98) if ok else Color(0.05, 0.03, 0.0))
 		x += w + 4.0
 	var need := y + h
 	if absf(_must.custom_minimum_size.y - need) > 0.5:
