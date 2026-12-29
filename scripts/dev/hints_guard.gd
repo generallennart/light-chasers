@@ -95,7 +95,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _first_ore, _tips_wait, _news_soft, _drive_ring, _goal_fight, _by_myself, _sky, _alone, _own_place, _at_post, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _base_sees, _dead_base, _no_command, _roof_small, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _near_far, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _no_cockpit, _seat_pays, _every_page, _hit_marks, _blocked, _line_gap, _tractor_jump, _empty_seats, _news_bright, _gate_named, _names_wait, _fog_lifts, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _end_orders, _deep_scan, _seat_gone, _dead_waits, _shot_off, _fires_at_us, _fires_at_helm, _who_holds, _gas_flash, _unheard, _let_go, _deck_falls, _yard_lifts, _shell_back, _not_yours, _core_and_seat, _door_drone, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dock_words, _mast, _own_marks, _friend_before, _mate_lost, _called_away, _told_grey, _arc_words, _news_still, _dense_tile, _deck_names, _deck_way, _finds, _vault_shuts, _greets, _jump_words, _dies]:
+	for part: Callable in [_goal, _first_ore, _hand_line, _tips_wait, _news_soft, _drive_ring, _goal_fight, _by_myself, _sky, _alone, _own_place, _at_post, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _base_sees, _dead_base, _no_command, _roof_small, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _near_far, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _no_cockpit, _seat_pays, _every_page, _hit_marks, _blocked, _line_gap, _tractor_jump, _empty_seats, _news_bright, _gate_named, _names_wait, _fog_lifts, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _end_orders, _deep_scan, _seat_gone, _dead_waits, _shot_off, _fires_at_us, _fires_at_helm, _who_holds, _gas_flash, _unheard, _let_go, _deck_falls, _yard_lifts, _shell_back, _not_yours, _core_and_seat, _door_drone, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dock_words, _mast, _own_marks, _friend_before, _mate_lost, _called_away, _told_grey, _arc_words, _news_still, _dense_tile, _deck_names, _deck_way, _finds, _vault_shuts, _greets, _jump_words, _dies]:
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -412,6 +412,66 @@ func _first_ore() -> String:
 	place[0] = wild
 	await _leave(was)
 	return "; ".join(fails)
+
+
+## The pilot's hand at the mining laser (vision, 29 Dec): under the weapon bar, only with
+## a piece that pays under the crosshair and in reach, in a miner without guns as in one with.
+func _hand_line() -> String:
+	var econ: Node = arena.economy
+	var out := ""
+	for name: String in ["Gleaner", "Reclaimer"]:
+		var was: int = await _board(name)
+		var pick := -1
+		for k in econ.rock_info.size():
+			if econ.asteroids.minable(k) and not econ.asteroids.models.has(k) and float(econ.rock_info[k].amount) > 1.0 and int(econ.rock_info[k].get("system", -1)) == int(_me.system) and not _gritty(arena.rocks[k][0]) and (pick < 0 or arena.rocks[k][1] > arena.rocks[pick][1]):
+				pick = k
+		if pick < 0 or HandCut.lasers(_me, "helm").is_empty():
+			print("[hints] %s: no rock, or no laser of the pilot's" % name)
+			await _leave(was)
+			continue
+		var c: Vector3 = arena.rocks[pick][0]
+		var off := [90.0, Basis.IDENTITY, Vector3.ZERO]
+		_hold = func() -> void:
+			_me.velocity = Vector3.ZERO
+			_me.ang_velocity = Vector3.ZERO
+			_me.global_transform = Transform3D(off[1], c + off[2] + Vector3(0, 0, arena.rocks[pick][1] + _me.radius + off[0]))
+		arena.galaxy.place(_me, int(_me.system), c + Vector3(0, 0, arena.rocks[pick][1] + _me.radius + 90.0))
+		_ctl._set_heading_from(_me)
+		await _wait(2.0)
+		var bar: Control = _ctl._volley_bar
+		# The laser has opened it by itself: look for a piece that pays.
+		for k in 60:
+			if HandCut.pilot_state(arena, _me)[0] == "offer":
+				break
+			off[2] = Vector3(sin(k * 2.4), cos(k * 2.4), 0) * arena.rocks[pick][1] * 0.75 * sqrt(k / 60.0)
+			await _wait(0.3)
+		var steps := [["ahead of me", bar.HAND_OFFER, false], ["held", bar.BY_HAND, true], ["let go", bar.HAND_OFFER, false], ["too far", "", false], ["nose away", "", false]]
+		for step: Array in steps:
+			if step[0] == "too far":
+				off[0] = 420.0
+			elif step[0] == "nose away":
+				off[0] = 90.0
+				off[1] = Basis(Vector3.UP, PI * 0.5)
+			if step[2] or step[0] == "let go":
+				var e := InputEventMouseButton.new()
+				e.button_index = MOUSE_BUTTON_LEFT
+				e.position = get_viewport().get_visible_rect().size * 0.5
+				e.pressed = step[2]
+				Input.parse_input_event(e)
+			await _wait(1.0)
+			if step[0] == "let go" and HandCut.pilot_state(arena, _me)[0] == "":
+				step[1] = ""   # that piece is off, and the next one does not pay
+			var said: String = bar.note_now
+			await _snap("hand_%s_%s" % [name.to_lower(), str(step[0]).replace(" ", "_")])
+			print("[hints] %s, %s: '%s', title '%s'" % [name, step[0], said, bar.head_now])
+			if out == "" and step[1] != "" and said != step[1] or out == "" and step[1] == "" and said in [bar.HAND_OFFER, bar.BY_HAND]:
+				out = "%s, a piece %s: '%s' (state %s)" % [name, step[0], said, HandCut.pilot_state(arena, _me)]
+			if out == "" and step[1] != "":
+				var r := Rect2(bar.global_position + bar.note_rect.position, bar.note_rect.size)
+				if r.intersects(Clarity.travel_row_rect) or bar.head_now.contains("CLICK"):
+					out = "%s: the line at %s, the key row at %s, the title '%s'" % [name, r, Clarity.travel_row_rect, bar.head_now]
+		await _leave(was)
+	return out
 
 
 func _goal() -> String:
