@@ -70,6 +70,9 @@ func _ready() -> void:
 	if _mode() == "looks":
 		await _looks()
 		return
+	if _mode() == "today":
+		await _today()
+		return
 	if _mode() == "far-hits":
 		await _far_hits_guard()
 		return
@@ -599,6 +602,104 @@ func _snap(path: String) -> void:
 	await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_png(path + ".png")
 	print("LOOK %s: %d draw calls" % [path.get_file(), RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)])
+
+
+var _eye := [Vector3(0, 500, 0), Vector3.ZERO, 45.0]   # camera, looks at, opening (mode today)
+
+## What a person sees of each weapon in a fight, for judging: it leaves the gun
+## (40 m beside it), flies and hits at the distance people fight at (from behind the
+## shooter's helm, the target 200 m away), hits a sound part and breaks one (60 m).
+## --boost-clip=today --today-out=DIR [--today-weapons=laser,cannon,...] [--today-gap=200]
+func _today() -> void:
+	var out := "/tmp/today"
+	var gap := 200.0
+	var weapons := ["laser_lite", "laser", "laser_m", "laser_l", "cannon_lite", "cannon", "cannon_m", "cannon_l", "rocket_lite", "rocket", "rocket_m", "rocket_l", "ion", "emp", "firebomb", "breachbomb"]
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--today-out="):
+			out = a.trim_prefix("--today-out=")
+		elif a.begins_with("--today-gap="):
+			gap = float(a.trim_prefix("--today-gap="))
+		elif a.begins_with("--today-weapons="):
+			weapons = Array(a.trim_prefix("--today-weapons=").split(","))
+	DirAccess.make_dir_recursive_absolute(out)
+	while LoadingScreen.active != null:
+		await get_tree().process_frame
+	_label.text = ""
+	for n in get_tree().root.find_children("*", "CanvasLayer", true, false):
+		n.visible = false
+	for w: String in weapons:
+		if w == "death":   # the measure: the death of a ship G praised
+			for look: String in ["helm", "near"]:
+				await _clear()
+				_ship = _spawn(1, "Ranger", Vector3(0, 400, 0), 0.6)
+				_hooker = _spawn(0, "Ranger", Vector3(0, 400, gap), 0.0)
+				_eye = [_hooker.global_position + Vector3(3, 11, 30), _ship.global_position, 60.0] if look == "helm" else [_ship.global_position + Vector3(44, 30, 60), _ship.global_position, 50.0]
+				await _frames(8)
+				arena._ship_death_fx(_ship.ship_id, _ship.global_position, _ship.radius)
+				var on: float = Defs.game_time()
+				for k in 6:
+					while Defs.game_time() - on < [0.6, 1.6, 2.6, 3.4, 4.2, 6.0][k]:
+						await _frames(1)
+					await _snap("%s/death_%s_%d" % [out, look, k])
+			continue
+		for look: String in ["gun", "helm", "near", "break"]:
+			await _clear()
+			_ship = _spawn(1, "Vanguard", Vector3(0, 400, 0), 0.6)
+			_hooker = _spawn(0, "Ranger", Vector3(0, 400, gap), 0.0)
+			for s: Node in [_ship, _hooker]:
+				for i in s.types.size():
+					if Defs.family(s.types[i]) == "pd":
+						s.hp[i] = 0.0
+			for a in _ship.shield_arc_hp.size():
+				_ship.shield_arc_hp[a] = 0.0
+				_ship._arc_delay[a] = 90.0
+			await _frames(5)
+			var aim := -1   # the part nearest to the shooter
+			for i in _ship.types.size():
+				if _ship.hp[i] > 0.0 and _ship.types[i] != "hull" and (aim < 0 or _ship.to_global(_ship.cell_pos(i)).z > _ship.to_global(_ship.cell_pos(aim)).z):
+					aim = i
+			if look == "break":
+				_ship.hp[aim] = 1.0
+			var to: Vector3 = _ship.to_global(_ship.cell_pos(aim))
+			var from: Vector3 = _hooker.global_position + (to - _hooker.global_position).normalized() * (_hooker.radius + 1.0)
+			var dir := (to - from).normalized()
+			if look == "gun":
+				_eye = [from + Vector3(30, 14, 16), from + dir * 12.0, 50.0]
+			elif look == "helm":
+				_eye = [_hooker.global_position + Vector3(3, 11, 30), to, 60.0]
+			else:
+				_eye = [to + Vector3(22, 15, 30), to, 50.0]
+			await _frames(3)
+			var d: Dictionary = Defs.WEAPONS[w]
+			var n := int(d.get("burst", 1))
+			var t0 := Engine.get_physics_frames()
+			var shot := 0
+			var hit := -1
+			var snaps := {"gun": [1, 4, 9, 18], "helm": [6], "near": [], "break": []}[look] as Array
+			var after := [1, 6, 14, 30, 90]
+			if look == "gun":
+				after = []
+			var k := 0
+			for f in 900:
+				var now := Engine.get_physics_frames() - t0
+				while shot < n and now >= shot * float(d.get("burst_gap", 0.0)) * 60.0:
+					arena.fire(_hooker, w, from, dir * float(d.speed), "")
+					shot += 1
+				if hit < 0 and shot > 0 and arena._projectiles.size() < shot:
+					hit = now
+				if not snaps.is_empty() and now >= snaps[0]:
+					await _snap("%s/%s_%s_%d" % [out, w, look, k])
+					snaps.pop_front()
+					k += 1
+				elif hit >= 0 and not after.is_empty() and now - hit >= after[0]:
+					await _snap("%s/%s_%s_%d" % [out, w, look, k])
+					after.pop_front()
+					k += 1
+				elif snaps.is_empty() and after.is_empty():
+					break
+				await _frames(1)
+	print("BOOST CLIP DONE")
+	get_tree().quit(0)
 
 
 ## Sound check: ion, EMP, stun EMP, fire and breach bombs and the bomb ward. Real
@@ -1574,6 +1675,10 @@ func _process(_delta: float) -> void:
 		var side: Vector3 = (_ship.global_position - _hooker.global_position).cross(Vector3.UP).normalized()
 		_cam.global_position = mid + side * (gap * 0.9 + 40.0) + Vector3.UP * (gap * 0.3 + 15.0)
 		_cam.look_at(mid, Vector3.UP)
+		return
+	if m == "today":
+		_cam.fov = _eye[2]
+		_cam.look_at_from_position(_eye[0], _eye[1], Vector3.UP)
 		return
 	if m == "looks":
 		_cam.fov = 45.0
