@@ -69,9 +69,11 @@ static func told(arena: Node, s: Node, over: Control, me: Dictionary, peer: int)
 	var helm := ShipInterior.seat_part(s, "helm")
 	if int(me.get("walk", 0)) != s.ship_id:
 		return ["cockpit", "TO THE COCKPIT", [ShipInterior.seat_tile(s, "helm")]] if over._cockpit_empty(s) and JobShare.who_flies(arena, s, over) == peer else []
-	if not over.share.has_job(peer):
-		return []
 	var job: int = over.share.job_of(peer)
+	if not over.share.has_job(peer):
+		if over.jobs.size() != 1:
+			return []
+		job = over.jobs.keys()[0]   # one job aboard is shared out to nobody: every arrow leads there
 	if job == over.door_job and job != 0:
 		return ["door", "TO THE BOARDER", ShipInterior.door_tiles(over._door_seen[0]) if not over._door_seen.is_empty() else []]
 	if not over.jobs.has(job):
