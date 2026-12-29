@@ -113,9 +113,15 @@ func save_copy() -> String:
 	return d.name
 
 
+var _was_guest := false
+
+
 ## What the buttons do for a guest: the ship's name, paint and end are its owner's.
 func _buttons() -> void:
 	var g := guest()
+	if g or _was_guest:
+		_was_guest = g
+		b.pick_back()   # the list names their ship, or mine again
 	b._save_btn.text = "Save copy" if g else "Save"
 	b._save_btn.tooltip_text = "A copy among your own ships. %s's ship stays as it is." % _owner() if g else ""
 	b._delete_btn.modulate.a = 0.4 if g else 1.0

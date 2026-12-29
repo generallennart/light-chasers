@@ -1219,7 +1219,7 @@ func take_ship(d: Dictionary) -> void:
 
 ## The list goes back to the ship that is still on the grid.
 func pick_back() -> void:
-	var i := DesignLib.names().find(design_name)
+	var i := -1 if draw_along.guest() else DesignLib.names().find(design_name)
 	if i >= 0:
 		_load_pick.selected = i
 	else:
@@ -5473,18 +5473,22 @@ func _cell_rect(p: Vector3i, sz := Vector3i.ONE) -> Rect2:
 	return Rect2(o + (Vector2(p.x, p.z) - Vector2(0.5, 0.5)) * _ed_cs, Vector2(sz.x, sz.z) * _ed_cs)
 
 
-## A dark plate behind a line at the foot of the grid, only where a part of the
-## ship lies under it. True when there is one.
-func _foot_plate(ed: Control, font: Font, text: String, size: int, base: float) -> bool:
+## Do parts of the ship or a mark's words lie where these lines at the foot of the
+## grid stand? Then the hints step aside.
+func _foot_taken(font: Font, lines: Array, top: float, foot: float) -> bool:
 	if _ed_cs < 2.0:   # no room for a grid (a game without a window)
 		return false
-	var r := Rect2(6, base - size, font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x + 8, size + 3)
+	var wide := 0.0
+	for l: String in lines:
+		wide = maxf(wide, font.get_string_size(l, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x)
+	var r := Rect2(6, top, wide + 8, foot - top)
+	if Marks.last_tags.values().any(func(t): return r.intersects(t)):
+		return true
 	var a := ((r.position - _ed_origin()) / _ed_cs + Vector2(0.5, 0.5)).floor()
 	var z := ((r.end - _ed_origin()) / _ed_cs + Vector2(0.5, 0.5)).floor()
 	for x in range(int(a.x), int(z.x) + 1):
 		for y in range(int(a.y), int(z.y) + 1):
 			if _owner.has(Vector3i(x, layer, y)):
-				ed.draw_rect(r, Color(0.02, 0.03, 0.05, 0.85))
 				return true
 	return false
 
@@ -5755,13 +5759,15 @@ func _draw_editor_now() -> void:
 		RangeLine.draw(ed, gun, _built_types())
 	if fit_spots.say() != "":
 		lines = [fit_spots.say()]
-	for li in (lines.size() if gun == "" and not (_hover_ok and _card_docked) else 0):
-		var over := _foot_plate(ed, font, lines[li], 11, ed.size.y - 30 - 14 * (lines.size() - 1 - li))
-		ed.draw_string(font, Vector2(10, ed.size.y - 30 - 14 * (lines.size() - 1 - li)), lines[li], HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1, 1, 1, 0.95 if fit_spots.say() != "" else 0.75 if over else 0.4))
+	var foot := gun == "" and not (_hover_ok and _card_docked)
+	var taken := foot and _foot_taken(font, lines, ed.size.y - 30 - 14 * lines.size(), ed.size.y - 6)
+	if taken and fit_spots.say() != "":   # an answer, not a hint: it stays, on a plate
+		ed.draw_rect(Rect2(6, ed.size.y - 42, font.get_string_size(lines[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 8, 16), Color(0.02, 0.03, 0.05, 0.93))
+	for li in (lines.size() if foot and (not taken or fit_spots.say() != "") else 0):
+		ed.draw_string(font, Vector2(10, ed.size.y - 30 - 14 * (lines.size() - 1 - li)), lines[li], HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1, 1, 1, 0.4 if fit_spots.say() == "" else 0.95))
 	# Deck label.
-	if gun == "" and not (_hover_ok and _card_docked):
+	if foot and not taken:
 		var deck := "DECK %d%s   %d x %d m per cell" % [layer, "  (crew deck)" if layer == 0 else "", DesignLib.CELL_M, DesignLib.CELL_M]
-		_foot_plate(ed, font, deck, 12, ed.size.y - 12)
 		ed.draw_string(font, Vector2(10, ed.size.y - 12), deck, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.55, 0.75, 1.0, 0.7))
 	# Neighbour decks key, top right: what the ghosts are (hidden under the
 	# Build School card).
@@ -6901,7 +6907,7 @@ func _clone_line(d: Dictionary) -> String:
 func _unsaved_pick() -> void:
 	if _load_pick:
 		_load_pick.select(-1)
-		_load_pick.text = "%s (new)" % design_name
+		_load_pick.text = design_name if draw_along.guest() else "%s (new)" % design_name
 		_load_pick.custom_minimum_size.x = maxf(170.0, ThemeDB.fallback_font.get_string_size(_load_pick.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 48.0)
 
 
