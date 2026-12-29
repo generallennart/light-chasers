@@ -167,7 +167,7 @@ func _draw_jumps(mine: Node) -> void:
 			_jump_rate[id] = (c - float(last[0])) / (now - float(last[1]))
 			_jump_seen[id] = [c, now]
 		var enemy: bool = mine != null and s.team != mine.team
-		var col := Clarity.ACT if enemy else Clarity.glow(s.team)
+		var col := Clarity.ACT if enemy else Clarity.ship_glow(s)
 		# Rings round the drive parts: the part to shoot.
 		for i in s.types.size():
 			if s.ghost[i] or s.hp[i] <= 0.0 or float(Defs.MODULES.get(s.types[i], {}).get("jump", 0)) <= 0.0:
@@ -193,13 +193,42 @@ func _draw_jumps(mine: Node) -> void:
 		var w := f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
 		var cam: Camera3D = controller._range.main_cam() if controller._range else null
 		var dist: float = cam.global_position.distance_to(s.global_position) if cam else 300.0
-		var at: Vector2 = sp + Vector2(-w / 2.0, 30.0 + clampf(900.0 * s.radius / maxf(dist, 1.0), 10.0, 200.0))
-		var box := Rect2(at + Vector2(-6, -15), Vector2(w + 12, 21))
-		if Clarity.under_hud(box):
+		var r: float = 30.0 + clampf(900.0 * s.radius / maxf(dist, 1.0), 10.0, 200.0)
+		var box := _jump_place(id, sp, w, r)
+		if not box.has_area():
 			continue
+		jump_words[id] = [text, box, Engine.get_process_frames(), box.position - sp]
+		var at := box.position + Vector2(6, 15)
 		Clarity.add_mark(box)
 		draw_rect(box, Color(0, 0, 0, 0.6))
 		draw_string(f, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Clarity.ink(col))
+
+
+var jump_words := {}   # ship -> [the words, their box, the frame, its way from the ship]
+
+## Under the jumping ship, or over it, where they lie on no name, no bracket and not across your aim (QA,
+## 29 Dec: across that ship's own name). They stay where they are while that is free.
+func _jump_place(id: int, sp: Vector2, w: float, r: float) -> Rect2:
+	var last: Array = jump_words.get(id, [])
+	var held: bool = not last.is_empty() and Engine.get_process_frames() - int(last[2]) <= 2
+	var was: Rect2 = last[1] if held else Rect2()
+	var ways := [r - 15.0, r + 9.0, r + 33.0, r + 57.0, -r - 6.0, -r - 30.0, -r - 54.0].map(func(y: float) -> Vector2: return Vector2(-w / 2.0 - 6.0, y))
+	ways.append_array([Vector2(-w - 12.0 - r, -10.0), Vector2(r, -10.0), Vector2(-w - 12.0, r - 15.0), Vector2(0.0, r - 15.0), Vector2(-w - 12.0, -r - 6.0), Vector2(0.0, -r - 6.0)])
+	if held:
+		ways.push_front(last[3])
+	var seen := get_viewport_rect().grow(-4.0)
+	var spare := Rect2()
+	var ring := Clarity.stick_ring if Engine.get_process_frames() - Clarity.stick_ring_frame <= 2 else Rect2()
+	for aim: Rect2 in [ring, Clarity.nose_now()]:   # clear of the whole circle, else at least of its middle
+		for way: Vector2 in ways:
+			var box := Rect2((sp + way).round(), Vector2(w + 12, 21))
+			if Clarity.under_hud(box) or Clarity.card_windows.any(func(c: Rect2) -> bool: return c.grow(4.0).intersects(box)):
+				continue
+			if not spare.has_area():
+				spare = box
+			if seen.encloses(box) and not aim.intersects(box) and not Clarity.under_marks(box, was) and not Clarity.target_bracket.intersects(box) and not Clarity.own_ship_now().intersects(box):
+				return box
+	return spare
 
 
 ## Hook bites (weapons, branch hooks): the tile the harpoon holds is the one
@@ -225,7 +254,7 @@ func _draw_hooks(mine: Node) -> void:
 			continue
 		var ours: bool = mine != null and o == mine
 		var helm: bool = ours and str(controller.my().get("seat", "")) == "helm"
-		var col := Clarity.ACT if ours or (mine and o.team != mine.team) else Clarity.glow(o.team)
+		var col := Clarity.ACT if ours or (mine and o.team != mine.team) else Clarity.ship_glow(o)
 		var r := 9.0
 		for w in [[Color(0, 0, 0, 0.8), 5.0], [col, 2.5]]:
 			draw_rect(Rect2(p - Vector2(r, r), Vector2(r, r) * 2.0), w[0], false, w[1])

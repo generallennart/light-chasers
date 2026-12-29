@@ -46,11 +46,16 @@ const RADIATION_CREW := 3.0        # crew HP/s in rooms with no shield up
 const STRANGE_ROT := 6.0           # HP/s on a strange part, at least...
 const STRANGE_ROT_FRAC := 0.3      # ...this share of its max HP per second (~3 s a part)
 const STRANGE_SPREAD := 3.0        # seconds between the rot creeping one part further (faster as it grows)
+static var WHOLE_SHIP: bool = not "--shield-side" in OS.get_cmdline_user_args()   # see _strangelets; the switch flies the rule of before 29 Dec
 const STRANGE_TOUCH := 0.25        # new rotting parts per second, unshielded, at flux 1
 # Strangelets are charged nuggets: a ship's shield field deflects them, at a
 # cost, before they can touch ordinary matter. No shield facing the flux = contact.
 const STRANGE_FLUX_SHIELD := 10.0  # shield HP/s a cloud (flux 1) costs the facing arc
 const STRANGE_WIND := 0.5          # system-wide flux around a strange quark star
+## Shield HP/s a system's full wind costs a ship, whatever its size (knob): a battery
+## segment holds 100, so 10 is six segments a minute, a trip of four every 40 s:
+## somebody aboard carries for it (vision, 29 Dec; at 5 it was a chore).
+const STRANGE_WIND_DRAIN := 10.0
 const STRANGE_BURST_GAP := [140.0, 320.0]
 const STRANGE_BURST_WARN := 20.0
 const STRANGE_BURST := 420.0       # shield HP a crust burst throws at the star-facing arc
@@ -200,6 +205,10 @@ var _harvest_t: Dictionary = {}
 var _vines_by_sys: Dictionary = {}   # tangled space: system -> per hollow [vine spheres]
 var _storm_t: Dictionary = {}
 var bench_no_wind := false        # variety bench: test clouds without the system wind
+var bare: Dictionary = {}         # ship_id -> [s without a shield in the wind, clock() then, 1 it runs | -1 it runs back, s it has]
+var unheld: Dictionary = {}       # the same for strange matter in its hold that no shield holds
+var strange_field: Dictionary = {}  # {sys, field, rocks {rock -> pieces}}, {} = none yet
+var eaten: Dictionary = {}        # ship_id -> true, every peer: strange matter is in it
 var _strange: Dictionary = {}      # ship_id -> {module: last hp}
 var _strange_t: Dictionary = {}
 var _string_cd: Dictionary = {}
@@ -551,6 +560,10 @@ func _step_seeds() -> void:
 		var teams: Array = []
 		if p >= STAR_TURNS:
 			teams = range(int(galaxy.data.teams)) if not _star_told.has(sys) else []
+			if not _star_told.has(sys) and strange_field.is_empty() and StrangeField.on():
+				var f := StrangeField.pick(self, sys)
+				if not f.is_empty():
+					_sync_field.rpc(f)
 			_star_told[sys] = true
 		else:
 			for ship in _ships_in(s):
@@ -562,10 +575,43 @@ func _step_seeds() -> void:
 				_sync_seed_seen.rpc(key)
 			elif p < STAR_TURNS:
 				continue
-			var text := ("The star of %s has turned to strange matter: the whole system is converting (%d %%)" if p >= STAR_TURNS else "Our ships see %s turning into strange matter (%d %%)") % [s.name, int(p * 100.0)]
+			var text := ("The star of %s has turned to strange matter: its wind eats every ship without a shield" % s.name) if p >= STAR_TURNS else "Our ships see %s turning into strange matter (%d %%)" % [s.name, int(p * 100.0)]
 			for peer in arena.crew:
-				if arena.crew[peer].team == t:
-					arena._tile_notice_to(peer, "STRANGE MATTER", text)
+				if arena.crew[peer].team == t and (p >= STAR_TURNS or away_from(peer, sys)):   # who is there reads the count
+					arena._tile_notice_to(peer, "STRANGE MATTER", text + ("; " + StrangeField.NEWS if int(strange_field.get("sys", -1)) == sys and away_from(peer, sys) else ""))
+
+
+## The ore field that turned with a star, everybody knows it (StrangeField).
+@rpc("authority", "call_local", "reliable")
+func _sync_field(f: Dictionary) -> void:
+	var fresh := strange_field.is_empty()
+	strange_field = f
+	StrangeField.turn(self, f)
+	if fresh and arena.controller != null and not away_from(multiplayer.get_unique_id(), int(f.sys)):
+		arena.controller._show_notice(StrangeField.HEAD + "\n" + StrangeField.WHAT)
+
+
+## Host: this player is not in that system (a base there counts as being there).
+func away_from(peer: int, sys: int) -> bool:
+	var s := StrangeWarn.mine(arena, arena.crew.get(peer, {}))
+	return s == null or galaxy.ship_system(s) != sys
+
+
+## Host: a player who joins later learns of the seeds that went off before.
+func tell_seeds(peer: int) -> void:
+	for sys in seeds:
+		_sync_seed.rpc_id(peer, sys, seeds[sys].at, seeds[sys].dur, seeds[sys].team)
+	for id in eaten:
+		_sync_eaten.rpc_id(peer, id, true)
+	for id in bare:
+		_sync_bare.rpc_id(peer, id, bare[id])
+	for id in unheld:
+		_sync_bare.rpc_id(peer, id, unheld[id], true)
+	for key in seed_seen:
+		_sync_seed_seen.rpc_id(peer, key)
+	if not strange_field.is_empty():
+		_sync_field.rpc_id(peer, strange_field)
+		arena.economy.asteroids.send_state(peer)   # what was cut before: the field has just been made anew there
 
 
 ## The type's effects now (a devoured system gains the deep pull; a seeded
@@ -1526,9 +1572,12 @@ func _tick(ship: Node, s: Dictionary, local: Vector3, dt: float) -> void:
 			arena.board_heard.rpc("hull_wave", ship.ship_id, Vector3.ZERO, 0, 0.0)
 			_hit_random(ship, 3, 70.0)
 			_notice(ship, "SHOCK SHELL", "The supernova's shock front tore through the hull")
-	if "strangelets" in effects(s) and not bench_no_wind and in_strange_wind(s, local):
+	var windy: bool = "strangelets" in effects(s) and not bench_no_wind and in_strange_wind(s, local)
+	if wind_clock() > 0.0 and _step_clock(ship, false, windy, StrangeWarn.bare(ship) == false, clock_in(s)):
+		_infect(ship, s.offset)
+	if windy:
 		var sp := seed_progress(s)
-		_strangelets(ship, s.offset, STRANGE_WIND * (1.0 if sp < 0.0 else clampf((sp - 0.5) * 2.0, 0.2, 1.0)), dt)
+		_strangelets(ship, s.offset, STRANGE_WIND * (1.0 if sp < 0.0 else clampf((sp - 0.5) * 2.0, 0.2, 1.0)), dt, WHOLE_SHIP)
 	if harvest_frac > 0.1 and not harvest.is_empty():
 		_harvest(ship, harvest, harvest_frac)
 	_contain(ship, dt)
@@ -1890,13 +1939,133 @@ func _cut(ship: Node, a: Vector3, b: Vector3) -> void:
 ## deflects them at a shield cost. Only where no shield faces the flux do they
 ## touch the hull; touched parts convert and the conversion creeps to their
 ## neighbours, faster and faster. Repair does not cure it (G: doom).
-func _strangelets(ship: Node, from: Vector3, flux: float, dt: float) -> void:
+func _strangelets(ship: Node, from: Vector3, flux: float, dt: float, whole := false) -> void:
+	if whole:   # a system's wind comes from everywhere: one raised shield keeps the whole ship, the fullest pays
+		var best := -1
+		for a in ship.shield_arc_hp.size():
+			if ship.shield_arc_hp[a] > 0.0 and (best < 0 or ship.shield_arc_hp[a] > ship.shield_arc_hp[best]):
+				best = a
+		if best >= 0:
+			_wind_on(ship, best, wind_drain() * flux / STRANGE_WIND * dt)
+			return
+		if wind_clock() > 0.0:
+			return   # _step_bare counts
 	var arc: int = ship.shield_arc_for(from, 0.0) if ship.has_method("shield_arc_for") else -1
 	if arc >= 0 and arc < ship.shield_arc_hp.size() and ship.shield_arc_hp[arc] > 0.0:
 		ship.damage_shield(STRANGE_FLUX_SHIELD * flux * dt, arc)
 		return
 	if randf() < STRANGE_TOUCH * flux * dt:
 		_infect(ship, from)
+
+
+## The wind on a shield is no hit: it goes on charging (and pays with batteries), and
+## the ship does not count as under fire, which would slow its jump and its repairs.
+func _wind_on(ship: Node, arc: int, amount: float) -> void:
+	var left: float = ship.shield_arc_hp[arc] - amount
+	var gen: int = ship.shield_mods[arc] if arc < ship.shield_mods.size() else -1
+	if left <= 0.0 and gen >= 0 and ship.store[gen] > 0.0:
+		# What it lacks comes straight from its battery (wind_secs counts so). A shield
+		# just rebooted has 1 of its charge: the wind's next step took that, it fell again
+		# with a full battery, and so for good (QA, 29 Dec).
+		var seg: float = Defs.MODULES[ship.types[gen]].get("seg_hp", 100.0)
+		ship.store[gen] = maxf(0.0, ship.store[gen] - (WIND_LEAST - left) / seg)
+		left = WIND_LEAST
+	ship.shield_arc_hp[arc] = maxf(0.0, left)
+	if ship.shield_arc_hp[arc] <= 0.0:
+		ship._arc_delay[arc] = maxf(ship._arc_delay[arc], Defs.SHIELD_REBOOT_TIME)
+	ship.shield_hp = 0.0
+	for v in ship.shield_arc_hp:
+		ship.shield_hp += v
+	if clock() > float(ship.get_meta("wind_glow", -1.0)) + 0.35:
+		ship.set_meta("wind_glow", clock())
+		ship._shield_hit.rpc()   # the bubble glows
+
+
+## A clock instead of luck (vision, 29 Dec): so long without a raised shield in the wind,
+## then it bites. A shield that comes up sets it back; outside the wind it runs back
+## only as fast as it ran. Knob; 0 = by luck, as before.
+const WIND_LEAST := 0.1    # what a shield in the wind keeps while its battery has charge
+const WIND_CLOCK := 30.0   # an emergency jump charges 25
+
+static func wind_clock() -> float:
+	return float(EconDefs.knob("strange_wind_clock", WIND_CLOCK))
+
+
+## A star that is strange from the start: a straight cruise through its wind takes 9 to
+## 15 s and must not be free (vision, 29 Dec; systems.gd stops a cruise before it).
+const STAR_CLOCK := 8.0
+## Strange matter in the hold with no shield to hold it, anywhere. Was by luck, about 3 s.
+const HOLD_CLOCK := 8.0
+
+
+static func clock_in(s: Dictionary) -> float:
+	return minf(wind_clock(), STAR_CLOCK) if Gen.strange_wind(s) > 0.0 else wind_clock()
+
+
+## Seconds this clock has run, every peer reckons it from the last change.
+func _ran(b: Array) -> float:
+	return clampf(float(b[0]) + float(b[2]) * (clock() - float(b[1])), 0.0, float(b[3])) if b else 0.0
+
+
+func bare_secs(id: int) -> float:
+	return _ran(bare.get(id, []))
+
+
+## Seconds until it is bitten, by the wind or by its own hold, -1 = nothing counts down now.
+func bite_in(id: int) -> float:
+	var out := INF
+	for b: Array in [bare.get(id, []), unheld.get(id, [])]:
+		if b and b[2] > 0:
+			out = minf(out, float(b[3]) - _ran(b))
+	return out if out < INF else -1.0
+
+
+## The shorter count is the hold's.
+func hold_first(id: int) -> bool:
+	var b: Array = unheld.get(id, [])
+	return b and b[2] > 0 and float(b[3]) - _ran(b) <= bite_in(id) + 0.001
+
+
+## Host, for every ship: a clock starts, turns, ends. True = it has run out.
+func _step_clock(ship: Node, in_hold: bool, runs: bool, saved: bool, most: float) -> bool:
+	var id: int = ship.ship_id
+	var all: Dictionary = unheld if in_hold else bare
+	if not runs and not all.has(id):
+		return false
+	var b: Array = all.get(id, [])
+	var way := 1 if runs else -1
+	if saved or eaten.has(id) or way < 0 and _ran(b) <= 0.0:
+		if b:
+			_sync_bare.rpc(id, [], in_hold)
+	elif b.is_empty() or b[2] != way:
+		_sync_bare.rpc(id, [_ran(b), clock(), way, most], in_hold)
+	elif way > 0 and _ran(b) >= float(b[3]):
+		_sync_bare.rpc(id, [], in_hold)
+		return true
+	return false
+
+
+@rpc("authority", "call_local", "reliable")
+func _sync_bare(id: int, b: Array, in_hold := false) -> void:
+	var all: Dictionary = unheld if in_hold else bare
+	if b.is_empty():
+		all.erase(id)
+	else:
+		all[id] = b
+
+
+static func wind_drain() -> float:
+	return float(EconDefs.knob("strange_wind_drain", STRANGE_WIND_DRAIN))
+
+
+## Seconds the shields that are up last in a full wind, their batteries counted in.
+static func wind_secs(ship: Node) -> float:
+	var have := 0.0
+	for a in ship.shield_arc_hp.size():
+		if ship.shield_arc_hp[a] > 0.0:
+			var i: int = ship.shield_mods[a]
+			have += ship.shield_arc_hp[a] + (ship.store[i] * float(Defs.MODULES[ship.types[i]].get("seg_hp", 100.0)) if i < ship.store.size() else 0.0)
+	return have / maxf(wind_drain(), 0.01)
 
 
 ## Inside a strange star's wind; around a star that a seed turned it is everywhere.
@@ -1923,6 +2092,7 @@ func _contain(ship: Node, dt: float) -> void:
 		return
 	var n: float = store.count(ship, "strange_matter") + Fabricator.strange_in(ship)
 	if n <= 0.0:
+		_step_clock(ship, true, false, true, HOLD_CLOCK)
 		return
 	var need := minf(STRANGE_HOLD * n, STRANGE_HOLD_MAX) * dt
 	var best := -1
@@ -1932,15 +2102,16 @@ func _contain(ship: Node, dt: float) -> void:
 	if best >= 0:
 		ship.shield_arc_hp[best] -= need
 		ship.set_meta("contain_paid", float(ship.get_meta("contain_paid", 0.0)) + need)
+		_step_clock(ship, true, false, true, HOLD_CLOCK)
 		return
-	if randf() < 0.3 * dt:
+	if _step_clock(ship, true, true, false, HOLD_CLOCK):
 		var bays: Array = []
 		for i in ship.types.size():
 			if ship.hp[i] > 0.0 and (Defs.family(ship.types[i]) == "cargo" or Fabricator.holds_strange(Fabricator.state(ship, i))):
 				bays.append(i)
 		if not bays.is_empty():
 			ship.set_meta("contain_hits", int(ship.get_meta("contain_hits", 0)) + 1)
-			_rot(ship, bays[randi() % bays.size()], "CONTAINMENT LOST", "No shield holds the strange matter: it is eating your ship. Raise a shield or dump it")
+			_rot(ship, bays[randi() % bays.size()], "CONTAINMENT LOST", "No shield held the strange matter in your hold")
 
 
 func _infect(ship: Node, from: Vector3) -> void:
@@ -1953,7 +2124,7 @@ func _infect(ship: Node, from: Vector3) -> void:
 	if scored.is_empty():
 		return
 	scored.sort_custom(func(x, y): return x[0] > y[0])
-	_rot(ship, scored[randi() % mini(scored.size(), 4)][1], "STRANGE MATTER", "No shield faced the strangelets: a part is converting to strange matter and it spreads. Repair cannot stop it; get out and raise shields")
+	_rot(ship, scored[randi() % mini(scored.size(), 4)][1], "STRANGE MATTER", "")
 
 
 func _rot(ship: Node, i: int, title: String, text: String) -> void:
@@ -1966,7 +2137,17 @@ func _rot(ship: Node, i: int, title: String, text: String) -> void:
 	if Defs.family(ship.types[i]) == "cargo":
 		ship.set_meta("strange_hold_hits", int(ship.get_meta("strange_hold_hits", 0)) + 1)
 	if st.size() == 1:
-		_notice(ship, title, text)
+		_sync_eaten.rpc(ship.ship_id, true)   # its crew's plate: StrangeWarn.bitten
+		if text != "":
+			_notice(ship, title, text)
+
+
+@rpc("authority", "call_local", "reliable")
+func _sync_eaten(id: int, on: bool) -> void:
+	if on:
+		eaten[id] = true
+	else:
+		eaten.erase(id)
 
 
 ## Crust burst: a strangelet front sweeps out from the star. Shadow saves you;
@@ -1997,6 +2178,8 @@ func _step_strange(ship: Node, dt: float) -> void:
 	for i in st.keys():
 		if ship.hp[i] <= 0.0:
 			st.erase(i)
+			if st.is_empty():   # the only eaten part broke off before it spread
+				_sync_eaten.rpc(ship.ship_id, false)
 			continue
 		# Repair does not cure it (G: an infected part spells doom): strange
 		# matter converts what touches it, so only losing the part stops it.

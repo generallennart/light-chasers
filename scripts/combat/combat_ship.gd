@@ -359,6 +359,8 @@ func setup(data: Dictionary) -> void:
 		# digs to reach the vault). Systems keep their normal HP.
 		if design.has("structure_hp") and c[0] in STRUCTURE_PARTS:
 			m *= float(design.structure_hp)
+		elif c[0] == "cargo" and design.has("store_hp"):
+			m *= float(design.store_hp)
 		elif c[0] == "vault" and design.has("vault_hp"):
 			m *= float(design.vault_hp)
 		elif design.has("reactor_hp") and Defs.family(c[0]) == "reactor":
@@ -562,7 +564,9 @@ func _no_text() -> String:
 
 
 func mark_name() -> String:
-	return ("Abandoned %s " % Clarity.TEAM_NAMES[team] if left_behind() else "") + str(design.name) + _no_text()
+	if left_behind():
+		return "ABANDONED %s %s" % [Clarity.TEAM_NAMES[team], design.name] + _no_text()
+	return ("ABANDONED " if team == Finds.TEAM and alive else "") + str(design.name) + _no_text()
 
 
 func mark_title() -> String:
@@ -571,6 +575,20 @@ func mark_title() -> String:
 
 func seats() -> Array:
 	return design.seats
+
+
+## Every part of this station is shot away: nobody sits down at it. (The helm of a
+## wreck or a base has its own rules.)
+func seat_gone(seat: String) -> bool:
+	if seat == "helm" or wreck >= 0.0:
+		return false
+	var any := false
+	for i in types.size():
+		if seat_of[i] == seat:
+			if not part_gone(i):
+				return false
+			any = true
+	return any
 
 
 ## Control room (G answer 28): is `kind` ("doors", "cameras", "drones",
@@ -678,6 +696,8 @@ func _build_visuals() -> void:
 	add_child(_win)
 	if Outpost.is_base(self) and "dock" in types:
 		_win.add_child(DockLights.make(self))   # rides with the windows
+	if BattleStations.has(self) and "vault" in types:
+		_win.add_child(VaultLid.make(self))
 	if PostMast.wants(self):
 		add_child(PostMast.make(self))
 	_sign = HullSign.make(self)
@@ -841,13 +861,21 @@ func set_team(t: int) -> void:
 	_view_team = -999   # next set_view_team repaints friend/foe looks
 
 
+## Whose paints it wears: an abandoned find has none left.
+func _paints() -> int:
+	return Art.BARE if team == Finds.TEAM else team
+
+
 func set_view_team(my_team: int) -> void:
 	if my_team == _view_team or _mats.is_empty():
 		return
+	if _take == null and team >= 0 and team != Finds.TEAM and _worn.count(Art.BARE) == _worn.size():
+		TakeLook.claimed(self)   # somebody took it: his colours run out from the cockpit
 	_view_team = my_team
 	if _take == null:
 		for i in _meshes.size():
-			dress(i, team, false)
+			dress(i, _paints(), false)
+	FindLook.see(self)
 	var glow := Clarity.glow(team)
 	# Dark team-hue ink line (art review 2026-12-09): edges and part shapes
 	# read, and the bright glow no longer floods the whole silhouette at range.
@@ -1105,20 +1133,26 @@ func _flash_module(i: int) -> void:
 
 ## "Thrusters 3/5  Guns 4/6 ..." for panels.
 func parts_summary() -> String:
-	var groups := {"Cockpit": Defs.BRAINS, "Reactor": ["reactor"], "Thrusters": ["thruster"],
-		"Guns": ["laser", "cannon", "rocket", "ion", "emp", "stunner", "halberd", "aperture", "tractor", "firebomb", "breachbomb", "probe", "probe2"], "Jump": ["jump", "jump_l"], "Shield": ["shield"], "PD": ["pd"], "Medbay": ["medbay"]}
+	var n := {}   # family -> [working, all]
+	for i in types.size():
+		var c: Array = n.get_or_add(Defs.family(types[i]), [0, 0])
+		c[0] += int(hp[i] > 0.0)
+		c[1] += 1
 	var out := []
-	for g in groups:
-		var total := 0
+	for g in SUMMARY:
 		var ok := 0
-		for i in types.size():
-			if types[i] in groups[g] or Defs.family(types[i]) in groups[g]:
-				total += 1
-				if hp[i] > 0.0:
-					ok += 1
+		var total := 0
+		for f in SUMMARY[g]:
+			if n.has(f):
+				ok += n[f][0]
+				total += n[f][1]
 		if total > 0:
 			out.append("%s %d/%d" % [g, ok, total])
 	return "  ".join(out)
+
+
+const SUMMARY := {"Cockpit": Defs.BRAINS, "Reactor": ["reactor"], "Thrusters": ["thruster"],
+	"Guns": ["laser", "cannon", "rocket", "ion", "emp", "stunner", "halberd", "aperture", "tractor", "firebomb", "breachbomb", "probe", "probe2"], "Jump": ["jump", "jump_l"], "Shield": ["shield"], "PD": ["pd"], "Medbay": ["medbay"]}
 
 
 ## 0..1 charge of the weapons in a seat group (1 = volley ready).
@@ -1279,6 +1313,15 @@ func scan_tier() -> int:
 		if hp[i] > 0.0 and is_online(i):
 			best = maxi(best, int(Defs.MODULES[types[i]].get("scan_tier", 0)))
 	return best
+
+
+## What my scanners see inside t now, my locked enemy: 0 nothing, 1 rooms, 2 people
+## too. One rule for the picture and for the word aboard the ship looked into.
+func looks_inside(t: Node) -> int:
+	if not alive or t == null or not t.alive or t.team == team or target_id != t.ship_id or system != t.system \
+			or global_position.distance_to(t.global_position) > Defs.SCAN_RANGE:
+		return 0
+	return scan_tier()
 
 
 ## Ship-local centre of module i in metres.
@@ -1503,22 +1546,46 @@ func rest_fraction() -> float:
 	return _hull(false)
 
 
+## A ship under work: every room lost counts against at least this share of the
+## finished ship, so with two of 23 rooms standing one storage cell no longer
+## ends it (QA, 29 Dec). But never against more than WORK_LAST times what has
+## stood: when nine tenths of that are gone the ship ends, however little it was
+## (else the yard waits, nobody can end it, and both sides stand there).
+const WORK_HULL := 0.5
+const WORK_LAST := 1.4
+
 func _hull(count_lost: bool) -> float:
 	var total := 0.0
 	var cur := 0.0
+	var gone := 0.0
+	var planned := 0.0   # what the yard still has to build
 	for i in hp.size():
-		if ghost[i] and not (count_lost and part_gone(i)):
-			continue
-		total += max_hp[i]
-		cur += 0.0 if ghost[i] else hp[i]
-	return cur / total if total > 0.0 else 0.0
+		if not ghost[i]:
+			total += max_hp[i]
+			cur += hp[i]
+		elif part_gone(i):
+			gone += max_hp[i]
+		else:
+			planned += max_hp[i]
+	var all := total + gone
+	var share := cur / (all if count_lost else total) if total > 0.0 else 0.0
+	if planned > 0.0:
+		if all <= 0.0:
+			return 1.0   # the yard has not begun yet
+		var of := maxf(all, minf(WORK_HULL * (all + planned), WORK_LAST * all))
+		share = (of - all + cur) / of
+	return share
 
+
+var broke_at := {}   # part -> game time it last broke
+var arm_raised := {}   # broken part -> game time the dock's arm put it back (host)
 
 @rpc("authority", "call_local", "reliable")
 func set_module_hp(i: int, value: float) -> void:
 	var hurt := value < hp[i]
 	if hurt and value <= 0.0 and alive and not ghost[i] and arena_node:
 		arena_node.part_broke(self, i)
+		broke_at[i] = Defs.game_time()
 	hp[i] = value
 	if value > 0.0 and ruin_shown.size() == types.size():
 		ruin_shown[i] = 0
@@ -1526,6 +1593,8 @@ func set_module_hp(i: int, value: float) -> void:
 		ghost[i] = 0  # The crew built it.
 		if i < design.cells.size():
 			design.cells[i][7] = false   # from now on it is part of the design (a medbay counts, Respawn)
+			if design.get("class", "Base") != "Base":
+				design["class"] = DesignLib.class_of(design.cells)   # a grown ship is a FRIGATE when the part that tips it stands
 		if i < lost.size():
 			lost[i] = 0
 	if hurt:
@@ -2297,7 +2366,21 @@ func _pilot(helm: Dictionary, delta: float, accel: float, thrusters: float, mass
 		var detour: Array = get_meta("cruise_detour", [])
 		if cruise and not detour.is_empty() and Engine.get_physics_frames() - int(detour[1]) <= 2 and thrust_dir.dot(detour[0]) < 0.95 * thrust_dir.length():
 			thrust_dir = (detour[0] as Vector3) * thrust_dir.length()
-		_thrust_toward(velocity + thrust_dir.limit_length(1.0) * 1000.0, delta, accel)
+		var goal := velocity + thrust_dir.limit_length(1.0) * 1000.0
+		if not cruise and not _acc_dir.is_empty() and move.length() > 0.05:
+			# The keys say which way: along those the engines push, across them the ship
+			# comes to rest, so it flies where the pilot points; a boost keeps the old way
+			# (who breaks aside before a ram needs it). A push without measure
+			# called for all side thrusters while the nose stood half a degree beside the
+			# aim: with W held it slid 15 to 28 degrees beside its nose (QA, 29 Dec).
+			var most := 0.0
+			for d in _acc_dir:
+				most = maxf(most, _acc_dir[d])
+			var along := want.inverse() * velocity
+			for k in 3:
+				along[k] = along[k] + move[k] * most * delta if absf(move[k]) > 0.05 else along[k] if boosting else 0.0
+			goal = want * along
+		_thrust_toward(goal, delta, accel)
 		velocity = velocity.move_toward(Vector3.ZERO, Defs.DAMPING * delta * velocity.length())
 	# Attitude: turn toward the wanted pose as fast as the ship can and stop
 	# on it without overshoot.
@@ -2422,6 +2505,8 @@ func pack_interior() -> void:
 	for i in charges.size():
 		if _charge_shown(i):
 			cb.append(clampi(roundi(charges[i] * 255.0), 0, 255))
+	if BattleStations.has(self):
+		cb.append(1 if BattleStations.on(self, arena_node) else 0)   # is its vault shut (BattleStations.told)
 	if cb != charge_bytes:
 		charge_bytes = cb
 	var a := PackedByteArray()
@@ -2647,10 +2732,15 @@ func assign_control() -> void:
 	_ctl_key = key
 	online = online_plan(helm)
 	cp_used = control_plan(cp_mode, helm)[0]
+	pack_online()
+
+
+## Host: which parts are on, a bit each.
+func pack_online() -> void:
 	var bits := PackedByteArray()
 	bits.resize((types.size() + 7) / 8)
 	for i in types.size():
-		if online[i] == 1:
+		if i < online.size() and online[i] == 1:
 			bits[i / 8] |= 1 << (i % 8)
 	if bits != online_bits:
 		online_bits = bits
@@ -2770,6 +2860,8 @@ func hull_entry(from: Vector3, to: Vector3):
 	var b: Vector3 = inv * to
 	if last_ray_tank != Vector3.INF:
 		return global_transform * last_ray_tank
+	if last_ray_lid != Vector3.INF:
+		return global_transform * last_ray_lid
 	var box := AABB(Vector3(last_ray_cell) * CELL - Vector3.ONE * CELL * 0.5, Vector3.ONE * CELL)
 	var hit = box.intersects_segment(a, b)
 	if hit == null:
@@ -2819,6 +2911,26 @@ var _tank_solid: Array = []
 var last_ray_tank := Vector3.INF   # the last raycast_module met the clone tank here
 
 
+var last_ray_lid := Vector3.INF   # ... or an Outpost's shut vault lid here
+
+## Where the way a->b (ship space) first meets the shut lid over the vault, 0..1, or
+## 2 = never. What looks solid is solid (vision, 29 Dec): a shot bursts on it and is a
+## hit on the shut vault. Open, the frames stop nothing.
+func _lid_met(a: Vector3, b: Vector3) -> float:
+	if not BattleStations.has(self) or arena_node == null or a.is_equal_approx(b):
+		return 2.0
+	var v := types.find("vault")
+	if v < 0 or ghost[v] or hp[v] <= 0.0:
+		return 2.0
+	var box := AABB(VaultLid.BOX.position + cell_pos(v), VaultLid.BOX.size)
+	if box.has_point(a):
+		return 2.0   # already in it: never stuck there
+	var met = box.intersects_segment(a, b)
+	if met == null or not BattleStations.lid_down(self, arena_node):
+		return 2.0
+	return a.distance_to(met) / a.distance_to(b)
+
+
 ## Finds the alive module cell hit by a segment (world space), or -1.
 func raycast_module(from: Vector3, to: Vector3) -> int:
 	var inv := global_transform.affine_inverse()
@@ -2826,12 +2938,19 @@ func raycast_module(from: Vector3, to: Vector3) -> int:
 	var b := inv * to
 	var tank := _tank_met(a, b)
 	last_ray_tank = Vector3.INF
+	var lid := _lid_met(a, b)
+	last_ray_lid = Vector3.INF
 	var steps := int(ceil(a.distance_to(b) / (0.35 * CELL))) + 1
 	for s in steps + 1:
 		if float(s) / float(steps) >= tank:
 			last_ray_tank = a.lerp(b, tank)
 			last_ray_cell = cells[_tank_solid[0]]
 			return _tank_solid[0]
+		if float(s) / float(steps) >= lid:
+			last_ray_lid = a.lerp(b, lid)
+			var v := types.find("vault")
+			last_ray_cell = cells[v]
+			return v
 		var p := a.lerp(b, float(s) / float(steps))
 		var c := Vector3i(roundi(p.x / CELL), roundi(p.y / CELL), roundi(p.z / CELL))
 		var idx: int = cell_owner.get(c, -1)
@@ -3433,6 +3552,20 @@ func enemy_target() -> Node:
 	return t if t != null and is_instance_valid(t) and t.alive and t.team != team else null
 
 
+## No cockpit or bridge (`brain`), or no reactor, any more. One the yard still
+## has to build in a changed ship is not lost (cold run at the dock, 29 Dec).
+func core_lost(brain: bool) -> bool:
+	if (count_brains() if brain else count_alive("reactor")) > 0:
+		return false
+	var planned := false
+	for i in types.size():
+		if types[i] in Defs.BRAINS if brain else Defs.family(types[i]) == "reactor":
+			if not ghost[i] or part_gone(i):
+				return true
+			planned = true
+	return not planned
+
+
 func _check_destroyed(arena: Node) -> void:
 	if not alive or has_meta("mercy"):
 		return
@@ -3443,7 +3576,7 @@ func _check_destroyed(arena: Node) -> void:
 	# A home base is no ship (vision 23 Dec): losing its reactor or command
 	# room shuts things down, only wrecking the whole structure ends it. A field
 	# post without its reactor is a wreck to take (vision 24 Dec).
-	var heart_gone: bool = count_alive("reactor") == 0 if FieldPost.is_post(self) else (not design.get("base", false) and (count_brains() == 0 or count_alive("reactor") == 0))
+	var heart_gone: bool = count_alive("reactor") == 0 if FieldPost.is_post(self) else (not design.get("base", false) and (core_lost(true) or core_lost(false)))
 	var wrecked: bool = Outpost.hull_left(self) < Outpost.WRECKED_BELOW if design.get("base", false) else rest_fraction() < 0.35
 	if wrecked or heart_gone:
 		alive = false

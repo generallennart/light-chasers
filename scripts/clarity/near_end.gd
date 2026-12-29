@@ -5,6 +5,9 @@ class_name NearEnd
 ## ship bar, the ring on the hull, the plate, and the words after death.
 
 const PART_AT := 0.6      # the last cockpit or reactor: told from here down
+const EARLY_AT := 0.8     # ... and from here in a fight, to a seat with something to do about it (vision, 29 Dec)
+const MEND_AT := 0.8       # from here one gunner leaves the gun for it (96 fights, 29 Dec: mending did not cost wins; not that it helps)
+const FOOT_AT := 0.8       # ... and whoever is on foot in the fight already is led there
 const WHOLE_AT := 0.5     # the whole ship
 const RED_AT := 0.3       # amber above, red with a sign from here down
 const BAD := Color("ff4a2a")
@@ -29,7 +32,22 @@ static func of(s: Node) -> Dictionary:
 	return _memo[s]
 
 
-static func look(s: Node) -> Dictionary:
+## What of() will say soon: the last cockpit or reactor between EARLY_AT and PART_AT.
+static func early(s: Node) -> Dictionary:
+	return look(s, EARLY_AT) if of(s).is_empty() else {}
+
+
+static var early_ship := 0    # the early line stands on this screen: ring and row come with it
+static var early_frame := -10
+
+## What the ring on the hull and the row in the ship bar show: of(), and while the
+## early line stands its part too, or nobody knows which side is "that side".
+static func shown(s: Node) -> Dictionary:
+	var e := of(s)
+	return early(s) if e.is_empty() and s != null and s.ship_id == early_ship and Engine.get_process_frames() - early_frame <= 2 else e
+
+
+static func look(s: Node, at := PART_AT) -> Dictionary:
 	if s == null or not s.alive or s.get("_hulk") != null or s.design.get("base", false) or s.has_meta("tutorial_safe"):
 		return {}
 	var out := {}
@@ -41,8 +59,8 @@ static func look(s: Node) -> Dictionary:
 		if i < 0:
 			continue
 		var f: float = s.hp[i] / s.max_hp[i]
-		if f <= PART_AT and f / PART_AT < near:
-			near = f / PART_AT
+		if f <= at and f / at < near:
+			near = f / at
 			out = {"kind": kind, "part": i, "f": f, "word": word(s, kind)}
 	var whole: float = s.rest_fraction()
 	if whole <= WHOLE_AT and (whole - Hulk.HULL_LINE) / (WHOLE_AT - Hulk.HULL_LINE) < near:
@@ -80,11 +98,16 @@ static func share(e: Dictionary) -> String:
 	return "%d %%" % maxi(1, roundi(100.0 * e.f))
 
 
-## The plate. `turns`: turning that side away puts more of the ship in between.
-static func line(e: Dictionary, turns: bool) -> String:
+## The plate. `order`: the one thing this seat can do about it, "" = none.
+static func line(e: Dictionary, order := "") -> String:
 	if e.kind == "whole":
 		return "SHIP %s: it breaks up at %d %%" % [share(e), roundi(100.0 * Hulk.HULL_LINE)]
-	return "%s %s: lose it and the ship is lost%s" % [e.word, share(e), "\n" + TURN if turns else ""]
+	return "%s %s: lose it and the ship is lost%s" % [e.word, share(e), "\n" + order if order != "" else ""]
+
+
+## A friend mends it already: good to know, no alarm. White, no sign, no sound (vision, 29 Dec).
+static func in_hand(text: String) -> bool:
+	return is_line(text) and text.ends_with(MENDS)
 
 
 static func is_line(text: String) -> bool:
@@ -200,6 +223,109 @@ const SIGN_INK := Color("ffd9cf")   # nearly white: the names are red or blue, a
 
 
 const TURN := "turn that side away"
+const MEND := "stand up ({man}) and mend it"
+const CUT := "no way to it from this room"   # shot off from it: said plainly, or she looks for the key (film, 29 Dec)
+const MENDS := " MENDS IT"   # a friend stands at it: no order, but good to know
+
+## What the person at `seat` of ship s can do about e now, "" = nothing. One gunner
+## goes, the nearest, and nobody while a friend is on foot already; with two aboard
+## only from PART_AT on (vision, 29 Dec). The same on every screen.
+static func order_for(arena: Node, s: Node, me: int, seat: String, e: Dictionary, shooter: Node) -> String:
+	if int(e.get("part", -1)) < 0 or seat == "":
+		return ""
+	if seat == "helm":
+		if shooter != null and turning_helps(s, e.part, shooter.global_position):
+			return TURN
+		return _mender_name(arena, s, me, e.part)
+	var said := _mender_name(arena, s, me, e.part)
+	if said != "" or e.f > MEND_AT or e.f > PART_AT and people(arena, s).size() < 3:
+		return said
+	var who := goes(arena, s, e.part)
+	if who == 0 and JobShare.hands(arena, s, 0).is_empty() and cut_off(s, seat, e.part):
+		return CUT
+	return MEND if who == me else ""
+
+
+static var _cut := {}   # [ship, seat, part] -> [when, answer]
+
+## The way inside from this seat to part i is shot away.
+static func cut_off(s: Node, seat: String, i: int) -> bool:
+	if seat == "" or i < 0 or not (seat in s.seats()):
+		return false
+	var key := [s.ship_id, seat, i]
+	var t := Defs.game_time()
+	var had: Array = _cut.get(key, [])
+	if not had.is_empty() and absf(t - had[0]) < 0.5:
+		return had[1]
+	if _cut.size() > 40:
+		_cut.clear()
+	var cut: bool = not ShipInterior.severed_tiles(s).is_empty() \
+		and not ShipInterior.reachable(s, ShipInterior.seat_tile(s, seat)).has(s.cells[i])
+	_cut[key] = [t, cut]
+	return cut
+
+
+## No living reactor of this ship can be walked to from this seat.
+static func no_battery_way(s: Node, seat: String) -> bool:
+	var any := false
+	for i in s.types.size():
+		if s.hp[i] > 0.0 and not s.ghost[i] and Defs.MODULES.get(s.types[i], {}).has("power_out"):
+			any = true
+			if not cut_off(s, seat, i):
+				return false
+	return any
+
+
+static var _mending := {}   # ship id -> the part, until it is whole again
+
+## The last cockpit or reactor that somebody on foot should mend now, -1 = none:
+## from FOOT_AT down, and until it is whole, so that nobody turns back at 61 %.
+static func to_mend(s: Node) -> int:
+	var i := int(_mending.get(s.ship_id, -1))
+	if i >= 0 and i < s.types.size() and s.hp[i] > 0.0 and s.hp[i] < s.max_hp[i] * ShipInterior.REPAIRED_FRAC:
+		return i
+	_mending.erase(s.ship_id)
+	var e := look(s, FOOT_AT)
+	if int(e.get("part", -1)) < 0 or e.kind == "whole":
+		return -1
+	_mending[s.ship_id] = e.part
+	return e.part
+
+
+## Living people of the ship's own team aboard, no machines.
+static func people(arena: Node, s: Node) -> Array:
+	return arena.crew.keys().filter(func(p): return not BotBoard.is_bot(arena, p) and arena.crew[p].team == s.team and float(arena.crew[p].get("dead", 0.0)) <= 0.0 \
+		and (int(arena.crew[p].get("walk", 0)) == s.ship_id or int(arena.crew[p].get("walk", 0)) == 0 and int(arena.crew[p].get("ship", 0)) == s.ship_id))
+
+
+## Who leaves the seat for part i: the nearest of the seated but the pilot. 0 =
+## nobody (somebody is on foot, or no way there).
+static func goes(arena: Node, s: Node, i: int) -> int:
+	if not JobShare.hands(arena, s, 0).is_empty():
+		return 0
+	var best := 0
+	var near := INF
+	var cut: bool = not ShipInterior.severed_tiles(s).is_empty()
+	for p in people(arena, s):
+		var seat: String = arena.crew[p].get("seat", "")
+		if seat in ["", "helm"]:
+			continue
+		var t: Vector3i = ShipInterior.seat_tile(s, seat)
+		if cut and not ShipInterior.reachable(s, t).has(s.cells[i]):
+			continue
+		var d := ShipInterior.tile_center(t).distance_to(ShipInterior.tile_center(s.cells[i]))
+		if d < near - 0.01 or absf(d - near) <= 0.01 and int(p) < best:
+			near = d
+			best = int(p)
+	return best
+
+
+static func _mender_name(arena: Node, s: Node, me: int, i: int) -> String:
+	for p in people(arena, s):
+		if p != me and int(arena.crew[p].get("walk", 0)) == s.ship_id and arena.crew[p].get("seat", "") == "" and arena.avatar_pos.has(p) \
+				and s.hp[i] < s.max_hp[i] * ShipInterior.REPAIRED_FRAC and ShipInterior.in_reach(s, arena.avatar_pos[p][1], i):
+			return str(Net.players.get(p, "A FRIEND")).to_upper() + MENDS
+	return ""
 
 ## This frame the plate stands and gives its order: no other plate gives one
 ## (vision, 24 Dec: one told the pilot to turn, the other to stand up).
@@ -210,13 +336,13 @@ static var ordering := false
 
 var _ship := 0
 var _kind := ""
-var _step := 0      # 0 nothing told, 1 told at the first step, 2 at the red one
+var _step := 0      # 0 nothing told, 1 told early, 2 at the first step, 3 at the red one
 
 
-## The line to say now, "" for none. `quiet`: something ends the ship sooner; the
-## line waits, and is said if it is still true then.
-func tell(s: Node, shooter: Node, quiet: bool) -> String:
-	var e := of(s)
+## The line to say now with its sound, "" for none. `quiet`: something ends the ship
+## sooner; the line waits, and is said if it is still true then. An early one only
+## stands (standing), without a sound.
+func tell(s: Node, e: Dictionary, order: String, quiet: bool) -> String:
 	if s == null or s.ship_id != _ship:
 		_ship = s.ship_id if s != null else 0
 		_step = 0
@@ -227,24 +353,23 @@ func tell(s: Node, shooter: Node, quiet: bool) -> String:
 	if e.kind != _kind:
 		_kind = e.kind
 		_step = 0
-	var step := 2 if red(e) else 1
+	var step := 3 if red(e) else 1 if e.kind != "whole" and e.f > PART_AT else 2
 	if quiet or step <= _step:
 		return ""
 	_step = step
-	return line(e, shooter != null and e.part >= 0 and turning_helps(s, e.part, shooter.global_position))
+	return line(e, order) if step > 1 else ""
 
 
 ## What stands on after it has been told, "" for nothing: with the share of now, and
-## without the turn, which was true of that one shooter.
-func standing(s: Node) -> String:
-	var e := of(s)
+## the order only while it is true.
+func standing(s: Node, e: Dictionary, order := "") -> String:
 	if _step == 0 or e.is_empty() or s.ship_id != _ship or e.kind != _kind:
 		return ""
-	return line(e, false)
+	return line(e, order)
 
 
 func _healed(s: Node) -> bool:
 	if _kind == "whole":
 		return s.rest_fraction() > WHOLE_AT + AGAIN
 	var i := last_of(s, _kind)
-	return i < 0 or s.hp[i] / s.max_hp[i] > PART_AT + AGAIN
+	return i < 0 or s.hp[i] / s.max_hp[i] > (EARLY_AT if _step == 1 else PART_AT) + AGAIN

@@ -28,7 +28,7 @@ func _blocks() -> PackedByteArray:
 func _run() -> void:
 	var world := Node3D.new()
 	root.add_child(world)
-	WorldArt.build(world, {"mood": "common", "seed": 7, "sun_dir": Vector3(0.5, 0.8, 0.6)})
+	load("res://assets/scripts/world_art.gd").build(world, {"mood": "common", "seed": 7, "sun_dir": Vector3(0.5, 0.8, 0.6)})
 	var sun: DirectionalLight3D = world.find_child("StarLight", true, false)
 	var ship = load("res://scripts/combat/combat_ship.gd").new()   # by path: autoloads are not known yet when this file is read
 	ship.setup({"id": 1, "team": 0, "design": "Vanguard", "pos": Vector3.ZERO})

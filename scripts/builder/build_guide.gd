@@ -221,7 +221,7 @@ func snap(p: Vector3i, step := -1) -> Vector3i:
 func _next_click(st: Dictionary) -> String:
 	var deck := _other_deck()
 	if deck != b.layer:
-		return "The marked spot is on deck %d: press [b]%s[/b]." % [deck, "Deck up (E)" if deck > b.layer else "Deck down (Q)"]
+		return "The marked spot is on %s: press [b]%s[/b]." % [DesignLib.deck_name(deck), "Deck up (E)" if deck > b.layer else "Deck down (Q)"]
 	return str(st.next.call()) if st.has("next") else ""
 
 
@@ -421,7 +421,7 @@ func _steps() -> Array:
 			"enter": func(): b._set_seat("helm"),
 			"cells": func(): return [Vector3i(-1, 0, -2)], "here": "GUN HERE",
 			"check": func(): return _has("laser", func(_p, e): return e[1] == "helm")},
-		{"text": "Ships grow up too. Press [b]Deck up (E)[/b]: deck 0 shows through, shaded, so you can build on top of it.",
+		{"text": "Ships grow up too. Press [b]Deck up (E)[/b]: the CREW DECK shows through, shaded, so you can build on top of it.",
 			"ui": func(): return b._deck_up_btn,
 			"check": func(): return b.layer == 1},
 		{"text": "Pick the [b]Laser S[/b], click [b]1[/b] under WHO FIRES IT (a gunner aims it freely), and place it on the marked spot. A ladder hatch is added by itself.",
@@ -429,7 +429,7 @@ func _steps() -> Array:
 			"cells": func(): return _cells(Vector3i(0, 1, 0), Vector3i(1, 1, 2)), "here": "TURRET HERE",
 			"next": func(): return "This gun is still the pilot's ([b]P[/b]): click [b]1[/b], then click the gun again." if _has("laser", func(p, e): return p.y >= 1 and e[1] == "helm") else "",
 			"check": func(): return _has("laser", func(p, e): return p.y >= 1 and e[1] == "gun1")},
-		{"text": "A [b]triangle[/b] is advice: the ship works, but could be better. Click the [b]tips[/b] in the list to open them, then point at one: the ship shows the place it means. Tips never stop you.",
+		{"text": "An [b]outlined triangle[/b] is advice: the ship works, but could be better. Click the [b]tips[/b] in the list to open them, then point at one: the ship shows the place it means. Tips never stop you.",
 			"ui": func(): return b._checks,
 			"enter": func(): b._set_layer(0),
 			"check": func(): return _hovered_advice()},
@@ -645,7 +645,7 @@ func _left(a: Array) -> Array:
 
 func _fix_steps() -> Array:
 	return [
-		{"text": "This Ranger came back from a fight. The [b]CHECKS[/b] list on the right names what is wrong: an [b]octagon[/b] means it won't work well, a [b]triangle[/b] is advice. Click [b]NO HATCH[/b] in the list to see where.",
+		{"text": "This Ranger came back from a fight. The [b]CHECKS[/b] list on the right names what is wrong: a [b]filled triangle[/b] means it won't work well, an [b]outlined one[/b] is advice. Click [b]NO HATCH[/b] in the list to see where.",
 			"ui": func(): return b._checks,
 			"check": func(): return _has("hatch") or (b._focus_t > 0.0 and b._focus_issue >= 0 and b._focus_issue == _issue("no_hatch"))},
 		{"text": "Crew can't get on or off. Click [b]Fix[/b] next to NO HATCH: the first hatch is free. Fix puts it on the roof, one deck up, where crew can reach it.",
@@ -662,7 +662,7 @@ func _fix_steps() -> Array:
 				_pan_later(b.cells.keys()),
 			"cells": func(): return _left(_ex_blocks), "here": "RIGHT-CLICK",
 			"check": func(): return _issue("exhaust") < 0},
-		{"text": "Triangles next: the ship works, but could be better. [b]LINE BLOCKED[/b] and [b]GUN BLOCKED[/b]: the pilot's lasers fire straight ahead, into armour. Right-click the marked block.",
+		{"text": "Outlined triangles next: the ship works, but could be better. [b]LINE BLOCKED[/b] and [b]GUN BLOCKED[/b]: the pilot's lasers fire straight ahead, into armour. Right-click the marked block.",
 			"enter": func(): _pan_later(b.cells.keys()),
 			"cells": func(): return _left(_line_blocks), "here": "RIGHT-CLICK",
 			"check": func(): return _issue("pilot_gun_blocked") < 0 and _issue("gun_into_hull") < 0},
@@ -672,7 +672,7 @@ func _fix_steps() -> Array:
 			"enter": func(): _pan_later(b.cells.keys()),
 			"cells": func(): return _rev_spots if b.tool == "thruster" and b.facing == "back" else [], "here": "THRUSTER HERE",
 			"check": func(): return _issue("thrust_back") < 0 and not b._issues.any(func(it): return it.sev == DesignLib.STOP)},
-		{"text": "No octagons left: the ship works again. Press [b]TEST FLIGHT[/b] to fly it against a target that holds still.",
+		{"text": "No filled triangles left: the ship works again. Press [b]TEST FLIGHT[/b] to fly it against a target that holds still.",
 			"ui": func(): return b._test_btn,
 			"enter": func(): b._mode_pick.select(1),
 			"check": func(): return false},

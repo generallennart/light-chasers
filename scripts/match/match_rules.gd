@@ -118,6 +118,8 @@ func _request_state() -> void:
 	if multiplayer.is_server():
 		var peer := multiplayer.get_remote_sender_id()
 		_sync.rpc_id(peer, _state(arena.eyes(peer)))
+		if galaxy != null and galaxy.phenomena != null:
+			galaxy.phenomena.tell_seeds(peer)
 
 
 func _peer_team(peer: int) -> int:
@@ -742,6 +744,7 @@ var _hit_said := {}    # team -> [its ships shot at, clock] as its maps were tol
 var _sought := {}      # ship id -> clock of the last hit in a fight it began itself
 const MANNED := 10000  # a ship with people aboard is named before any empty one
 const SHIP_SAFE := 10.0   # s without a hit: the firing has stopped
+var base_sight := SightCall.new()   # it calls when it sees them come
 
 
 ## An Outpost under fire tells the team that owns it, and nobody else: it would
@@ -768,6 +771,8 @@ func _step_base_calls() -> void:
 			continue
 		var n := int(b.get_meta("foe_hit_n", 0))
 		var had: Array = _base_hits.get_or_add(id, [0, -INF])
+		if base_sight != null:
+			base_sight.step(arena, b, clock, clock - float(had[1]) if n == had[0] else 0.0)
 		if n == had[0]:
 			continue
 		if clock - float(had[1]) >= BASE_CALL_AGAIN:
@@ -913,6 +918,11 @@ func _shipless(c: Dictionary) -> bool:
 	return (sh == null or not sh.alive or is_base(sh)) and (wk == null or not wk.alive or is_base(wk))
 
 
+## The wind of a system turned to strange matter blows round this spare's hangar, and it has no shield.
+func _eaten_out_there(s: Node) -> bool:
+	return galaxy != null and StrangeWarn.eats_print(arena, arena.ships.get(int(s.get_meta("hangar_of", -1))), s.design)
+
+
 ## Bot crews respawn too: when a team flown by bots has fewer ships out than
 ## it started with, a bot takes a spare from the base (like a player would).
 func _step_bot_spares() -> void:
@@ -929,6 +939,8 @@ func _step_bot_spares() -> void:
 			var s = arena.ships[id]
 			if s.team != t or not s.alive or is_base(s):
 				continue
+			if spares.has(id) and s.stowed and _eaten_out_there(s):
+				continue   # it stays in: nobody flies a ship without a shield into that wind (vision, 29 Dec)
 			if spares.has(id):
 				spare_id = id
 				n_spares += 1
@@ -1685,18 +1697,42 @@ func _step_repairs(delta: float) -> void:
 				continue
 			if s.global_position.distance_to(b.global_position) > b.radius + s.radius + OutpostDesign.DOCK_GAP:
 				continue
-			for i in worst_parts(s, 1):
-				s.heal_module(i, rate)
+			arm_mends(s, rate)
+
+
+static func arm_mends(s: Node, amount: float) -> void:
+	for i in arm_part(s):
+		var broken: bool = s.hp[i] <= 0.0
+		s.heal_module(i, amount)
+		if broken and s.hp[i] > 0.0:
+			s.arm_raised[i] = Defs.game_time()
+
+
+## Broken again so soon after the arm put it back: that blow hurts nobody in its
+## room (vision, 29 Dec). The arm must never be what kills its own crew.
+static func arm_spares(s: Node, i: int) -> bool:
+	return s.hp[i] <= 0.0 and Defs.game_time() - float(s.arm_raised.get(i, -INF)) < BROKEN_WAITS
+
+
+## What the dock's arm mends next: [part], [] = nothing. A part shot down a moment ago
+## waits: mended by 10 HP at a time it broke again every second, and that killed
+## whoever stood in its room (29 Dec).
+static func arm_part(s: Node) -> Array:
+	var now := Defs.game_time()
+	return worst_parts(s, 1, s.broke_at.keys().filter(func(i: int) -> bool: return s.hp[i] <= 0.0 and now - float(s.broke_at[i]) < BROKEN_WAITS))
+
+
+const BROKEN_WAITS := 10.0   # s the dock's arm leaves a part alone that was just shot down
 
 
 ## The n most damaged parts of a ship, by share of their HP, worst first.
-static func worst_parts(s: Node, n: int) -> Array:
+static func worst_parts(s: Node, n: int, but := []) -> Array:
 	var out := []
 	for k in n:
 		var worst := -1
 		var worst_f := 1.0
 		for i in s.hp.size():
-			if s.max_hp[i] <= 0.0 or s.hp[i] >= s.max_hp[i] or s.ghost[i] or i in out:
+			if s.max_hp[i] <= 0.0 or s.hp[i] >= s.max_hp[i] or s.ghost[i] or i in out or i in but:
 				continue
 			var f: float = s.hp[i] / s.max_hp[i]
 			if f < worst_f:
@@ -2642,7 +2678,10 @@ func _step_saving() -> void:
 		return
 	for t in teams:
 		var v: Dictionary = _saving.get_or_add(t, {"lost": 0, "short": -1.0, "on": false})
-		if out.has(t) or home_base(t) == null or _has_person(t) or not arena._bots_allowed(t):
+		# Nobody left with an Outpost: no raid to save for, the last ships must be found
+		# (a team bought Rangers for half an hour and no deep survey, 29 Dec 2026).
+		var bases := range(teams).any(func(o): return o != t and not out.has(o) and home_base(o) != null)
+		if out.has(t) or not bases or home_base(t) == null or _has_person(t) or not arena._bots_allowed(t):
 			_saving.erase(t)
 			continue
 		if _raid_ready(t, "") or not _beaten(t).is_empty():
@@ -3269,6 +3308,13 @@ func run_vault_bench(spec: String) -> void:
 			for k in human.types.size():
 				if Defs.MODULES[human.types[k]].has("weapon") and human.store_max[k] > 0.0:
 					dry.append("%s %.1f/%d%s" % [human.types[k], human.store[k], human.store_max[k], "" if human.hp[k] > 0.0 else " LOST"])
+			# Why its guns are still: charge of each, who sits there, what is in the way.
+			var idle := []
+			for k in human.types.size():
+				if Defs.MODULES[human.types[k]].has("weapon") and human.hp[k] > 0.0:
+					var at_part: Vector3 = b0.global_transform * b0.cell_pos(vi) - human.global_transform * human.cell_pos(k)
+					idle.append("%s %s %.1f %s %s" % [human.seat_of[k], human.types[k], human.charges[k] if k < human.charges.size() else -1.0, "on" if human.is_online(k) else "OFF", Gunnery.can_bear(human, k, at_part.normalized())])
+			print("VAULT its own guns: %s, reactors %d, crew at %s" % [idle, human.count_alive("reactor"), arena.crew.values().filter(func(c): return int(c.get("ship", 0)) == human.ship_id).map(func(c): return [c.get("seat", ""), c.get("name", "")])])
 			print("VAULT t %.0f s dist %.0f m base %d%% vault %d%% ship %d%% guns %s" % [clock - t0, human.global_position.distance_to(b0.global_position), roundi(b0.health_fraction() * 100), roundi(b0.hp[vi] / b0.max_hp[vi] * 100), roundi(human.health_fraction() * 100), ", ".join(dry)])
 		if vault_at < 0.0 and (not is_instance_valid(b0) or b0.hp[vi] <= 0.0):
 			vault_at = clock - t0
@@ -4989,20 +5035,36 @@ func run_bots_rebuild_test() -> void:
 	print("bots rebuild: shot up, %s, room for %d Ferrite" % [econ.team_refined(0), int(st.room_for(b, "ferrite"))])
 	if not await _bots_rebuild_orders("a shot-up Outpost"):
 		return
+	# Shot up while it saves for a raid: both materials at the top of their rooms, the
+	# rest full of ore that nothing refines (map 8, 29 Dec: not a print for 33 minutes).
+	econ.prints = econ.prints.filter(func(j): return j.team != 0)
+	arena.spawn_ship_at(0, "Ranger", with_jump_drive(DesignLib.get_design("Ranger")), b.global_position + Vector3(-160, 0, 60), 0.0, galaxy.ship_system(b))
+	econ.set_materials(b, {})
+	for r in rooms:
+		for i in r.modules:
+			b.set_module_hp(i, b.max_hp[i])
+	for k in rooms.size():
+		st.put(b, "ferrite" if k == 0 else "volatiles" if k == 1 else Items.ore("ferrite"), 1.0e6 if k > 1 else 1.0)
+	st.put(b, "ferrite", 240.0)
+	st.put(b, "volatiles", 160.0)
+	_saving[0] = {"lost": 2, "short": -1.0, "on": true}
+	print("bots rebuild: saving for a raid, %s, room for %d Ferrite, %d Volatiles" % [econ.team_refined(0), int(st.room_for(b, "ferrite")), int(st.room_for(b, "volatiles"))])
+	if not await _bots_rebuild_orders("saving up with a full store", 200.0):
+		return
 	print("BOTS REBUILD TEST PASSED")
 	get_tree().quit(0)
 
 
-func _bots_rebuild_orders(what: String) -> bool:
+func _bots_rebuild_orders(what: String, most := 120.0) -> bool:
 	var econ = arena.economy
 	var t0 := clock
-	while clock - t0 < 120.0:
+	while clock - t0 < most:
 		await get_tree().physics_frame
 		for j in econ.prints:
 			if j.team == 0 and TeamBot._shoots(DesignLib.get_design(j.design).cells.map(func(c): return c[0])):
 				print("bots rebuild: %s, ordered %s after %.0f s" % [what, j.design, clock - t0])
 				return true
-	print("bots rebuild: %s, nothing armed ordered in 120 s, it says '%s', store %s" % [what, econ.get_meta("team_bot_note", {}).get(0, ""), econ.team_refined(0)])
+	print("bots rebuild: %s, nothing armed ordered in %d s, it says '%s', store %s" % [what, int(most), econ.get_meta("team_bot_note", {}).get(0, ""), econ.team_refined(0)])
 	print("BOTS REBUILD TEST FAILED")
 	get_tree().quit(1)
 	return false
@@ -7858,12 +7920,16 @@ func _clear_way_outposts(s: Node) -> int:
 				if Phenomena.grit_at(sy, s.global_position - sy.offset, clock) or galaxy.belts.in_disc_ring(sid, s.global_position - sy.offset) or not galaxy.belts.stand_at(sid, s.global_position - sy.offset).is_empty():
 					continue
 				ClearWay.shot = "belt"
-				ClearWay.update(arena, s, null, true)
+				for _k in 4000:   # whether going round is quicker is reckoned a slice at a time
+					ClearWay.update(arena, s, null, true)
+					if ClearWay.active or ClearWay.no_way:
+						break
 				ClearWay.shot = ""
 				var said: String = ClearWay.crawl_line()
+				var led: bool = ClearWay.active   # an arrow only where round it is quicker (vision, 29 Dec)
 				ClearWay._seen_in -= 2.0
 				ClearWay.update(arena, s, null, true)
-				if said == "" or not ClearWay.active or ClearWay.crawl_line() != "" or ClearWay.plate().contains("out of"):
+				if said == "" or ClearWay.active != led or ClearWay.crawl_line() != "" or ClearWay.plate().contains("out of"):
 					print("CLEAR WAY out of a belt: '%s' in it, then '%s' with '%s'  FAIL" % [said, ClearWay.crawl_line(), ClearWay.plate()])
 					fails += 1
 				ClearWay.clear()

@@ -64,9 +64,8 @@ func _draw() -> void:
 	draw_rect(card, Color(0.02, 0.03, 0.06, 1.0))
 	draw_rect(card, Color(0.55, 0.75, 1.0, 0.8), false, 2.0)
 	var r := ShipInterior.deck_range(s)
-	var n := r.y - r.x + 1
 	var way := "above" if _deck > _mine else "below"
-	_text(card.position + Vector2(14, 28), "DECK %d of %d  (%s you)" % [_deck - r.x + 1, n, way], 20, Color(1, 1, 1))
+	_text(card.position + Vector2(14, 28), "%s  (%s you)" % [DesignLib.deck_name(_deck), way], 20, Color(1, 1, 1))
 	_text(card.position + Vector2(14, 48), s.display_name(), 13, Color(0.7, 0.85, 1.0, 0.8))
 	# Big deck stack, top right of the card: top deck on top.
 	var trouble := {}
@@ -75,13 +74,13 @@ func _draw() -> void:
 	for t: Vector3i in s.breaches:
 		if not trouble.has(t.y):
 			trouble[t.y] = "icon_crack"
-	var sx := card.end.x - 160.0
+	var sx := card.end.x - 182.0
 	var sy := card.position.y + 14.0
 	for d in range(r.y, r.x - 1, -1):
-		var b := Rect2(Vector2(sx, sy), Vector2(104, 18))
+		var b := Rect2(Vector2(sx, sy), Vector2(126, 18))
 		var lit := d == _mine
 		draw_rect(b, Color(0.85, 0.93, 1.0, 0.95) if lit else Color(0.2, 0.24, 0.3, 0.95))
-		var words := ("DECK %d  YOU" % (d - r.x + 1)) if lit else ("DECK %d" % (d - r.x + 1))
+		var words := DesignLib.deck_name(d) + ("  YOU" if lit else "")
 		if lit:   # dark type on the lit plate, no outline (it smeared)
 			draw_string(_font, b.position + Vector2(6, 14), words, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.05, 0.07, 0.1))
 		else:

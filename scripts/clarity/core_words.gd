@@ -31,7 +31,7 @@ static func stolen(arena: Node, t: int, thief: Node, peer: int, seen: bool) -> A
 			return ["YOU HAVE THE %s CORE" % core, "bring it to your Outpost"]
 		return ["%s HAS THE %s CORE" % [who_flies(arena, thief).to_upper(), core], "keep that ship alive until your Outpost"]
 	if team == t:   # who has it aboard is theirs to find out: only what one of us sees
-		return ["%s STOLE YOUR CORE" % by, "stop the %s" % thief.mark_name() if seen else "stop the thief"]
+		return ["%s STOLE YOUR CORE" % by, "stop the %s" % thief.mark_name().trim_prefix("The ") if seen else "stop the thief"]
 	return ["CORE STOLEN", "%s took the %s CORE. It shows on every map." % [by, core]]
 
 

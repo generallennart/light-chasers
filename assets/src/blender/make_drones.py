@@ -3,6 +3,7 @@ job. One glb per kind, assets/models/crew/drone_<kind>.glb. Axes as in
 make_crew.py (Godot: -Z forward, metres), but every part sits at its own
 joint and WalkerArt puts it in place; limbs hang down (-Y) from their joint and
 their lengths stand in WalkerArt.LIMBS.
+mend and watch roll since 29 Dec: no head, arm or leg (specs/crewmate-look-plan.md).
 Suffixes: "" metal, __p team plate, __g light, __v dark glass.
 Run: python3 assets/src/blender/make_drones.py [mend watch guard fight]
 guard and fight fly outside; FlyerArt puts them together
@@ -23,79 +24,68 @@ def eye(s, p, g, v, r):
 
 
 def mend():
+    """A tool box on two belts, a tank behind, a short nozzle in front."""
     def body(s, p, g, v):
-        sphere(s, 0.34, (0, 0.05, 0.03), 2, SUIT, (0.98, 0.52, 1.12))
-        box(s, (0.6, 0.09, 0.6), (0, 0.0, 0.03), DARKS, 0.035)
-        box(p, (0.17, 0.04, 0.5), (0, 0.222, -0.02), PLATE, 0.012)              # a stripe along the back
-        cyl(s, 0.09, 0.09, 0.44, (0, 0.21, 0.27), "x", 12, SEAM)                # its tank, across
+        box(s, (0.46, 0.3, 0.64), (0, 0, 0), SUIT, 0.03)
+        box(p, (0.48, 0.05, 0.66), (0, 0.07, 0), PLATE, 0.01)
+        box(s, (0.36, 0.03, 0.3), (0, 0.16, -0.12), DARKS, 0.008)                 # its lid
+        cyl(s, 0.09, 0.09, 0.42, (0, 0.23, 0.2), "x", 12, SEAM)                   # its tank, across
         for sx in (-1, 1):
-            cyl(s, 0.1, 0.1, 0.05, (0.13 * sx, 0.21, 0.27), "x", 12, DARKS)
-            sphere(s, 0.088, (0.22 * sx, 0.21, 0.27), 1, SEAM, (0.6, 1, 1))
-        box(g, (0.1, 0.02, 0.03), (0, 0.302, 0.27), 1.0)
+            cyl(s, 0.1, 0.1, 0.05, (0.13 * sx, 0.23, 0.2), "x", 12, DARKS)
+        box(g, (0.1, 0.02, 0.03), (0, 0.325, 0.2), 1.0)
 
-    def thigh(s, p, g, v):
-        limb(s, (0, 0, 0), (0, -0.34, 0), 0.05, 0.042, DARKS)
-        sphere(p, 0.06, (0, -0.34, 0), 1, PLATE)
+    def belt(s, p, g, v):
+        box(s, (0.15, 0.2, 0.76), (0, 0, 0), BLACK, 0.08)
+        box(p, (0.16, 0.05, 0.44), (0, 0.02, 0), PLATE, 0.01)
+        for z in (-0.28, 0.28):
+            cyl(s, 0.055, 0.055, 0.165, (0, 0, z), "x", 8, SEAM)
 
-    def shin(s, p, g, v):
-        limb(s, (0, -0.03, 0), (0, -0.52, 0), 0.05, 0.022, SUIT)
-        sphere(s, 0.036, (0, -0.52, 0), 1, BLACK)
-
-    def upper(s, p, g, v):
-        limb(s, (0, 0, 0), (0, -0.3, 0), 0.045, 0.038, SUIT)
-        sphere(s, 0.052, (0, -0.3, 0), 1, DARKS)
-
-    def fore(s, p, g, v):          # the hand that holds: a two-finger clamp
-        limb(s, (0, 0, 0), (0, -0.24, 0), 0.036, 0.028, SEAM)
-        for sx in (-1, 1):
-            box(s, (0.022, 0.12, 0.04), (0.032 * sx, -0.31, 0), BLACK, rot=eul(0, 0, 0.22 * sx))
-
-    def tool(s, p, g, v):          # the hand that works: a nozzle with a lit tip
-        limb(s, (0, 0, 0), (0, -0.22, 0), 0.036, 0.04, SEAM)
-        cyl(s, 0.03, 0.055, 0.12, (0, -0.28, 0), "-y", 10, BLACK)
+    def tool(s, p, g, v):          # hangs on its joint, points ahead (-Z)
+        sphere(s, 0.065, (0, 0, 0), 1, DARKS)
+        cyl(s, 0.036, 0.036, 0.3, (0, 0, -0.16), "z", 10, SEAM)
+        cyl(s, 0.034, 0.06, 0.13, (0, 0, -0.35), "-z", 10, BLACK)
 
     def tip(s, p, g, v):
         sphere(g, 0.045, (0, 0, 0), 1, 1.0)
 
-    return {"body": body, "eye": lambda *b: eye(*b, 0.115), "thigh": thigh, "shin": shin, "upper": upper, "fore": fore, "tool": tool, "tip": tip}
+    return {"body": body, "eye": lambda *b: eye(*b, 0.095), "belt": belt, "tool": tool, "tip": tip}
 
 
 def watch():
+    """A black wedge with corners on four rollers, a barrel on top. Nothing round
+    and pale: that is a player's helmet, seen from above. Its mark from every
+    side: four horns at its corners, each with a lit tip (vision, 29 Dec)."""
     def body(s, p, g, v):
-        box(s, (0.34, 0.32, 0.56), (0, 0, 0.06), DARKS, 0.06)
-        box(s, (0.24, 0.2, 0.12), (0, 0.0, 0.36), BLACK, 0.03)
-        box(g, (0.24, 0.07, 0.03), (0, 0.05, 0.43), 1.0)                       # a light behind: its eye faces away from you
-        for sx in (-1, 1):                                                      # two shoulder shields, tilted so that they show from above and behind
-            box(p, (0.17, 0.05, 0.58), (0.255 * sx, 0.165, 0.08), PLATE, 0.018, rot=eul(0.0, 0, -0.62 * sx))
-            box(g, (0.032, 0.02, 0.5), (0.185 * sx, 0.232, 0.08), 1.0)          # a lit line on each: found at once in a dark room, also in grey
-            box(p, (0.05, 0.22, 0.46), (0.315 * sx, 0.0, 0.08), PLATE, 0.018)
-            box(p, (0.15, 0.13, 0.05), (0.2 * sx, 0.07, 0.38), PLATE, 0.015, rot=eul(-0.45, 0, 0))
-        cyl(s, 0.11, 0.11, 0.1, (0, 0.18, 0.02), "y", 12, SEAM)
+        dark = 0.2
+        box(s, (0.6, 0.2, 0.82), (0, -0.08, 0), dark, 0.02, seam=dark)
+        box(s, (0.5, 0.2, 0.5), (0, 0.08, 0.14), dark, 0.02, seam=dark)
+        box(s, (0.5, 0.05, 0.36), (0, 0.075, -0.24), DARKS, 0.01, rot=eul(-0.52, 0, 0), seam=DARKS)   # the sloped front
+        for sx in (-1, 1):
+            box(s, (0.07, 0.18, 0.84), (0.32 * sx, -0.05, 0.0), dark, 0.012, seam=dark)
+            box(p, (0.02, 0.06, 0.6), (0.36 * sx, -0.04, 0.0), PLATE, 0.004)
+            for z in (-0.38, 0.38):
+                box(s, (0.075, 0.56, 0.075), (0.33 * sx, 0.24, z), dark, 0.012, seam=dark)
+                box(g, (0.085, 0.1, 0.085), (0.33 * sx, 0.55, z), 1.0, 0.012, seam=1.0)
+        box(g, (0.24, 0.06, 0.03), (0, 0.06, 0.395), 1.0)                                   # a light behind: its eye faces away from you
+        box(s, (0.2, 0.22, 0.2), (0, 0.26, 0.08), DARKS, 0.015, seam=DARKS)                 # the post of its gun
 
     def gun(s, p, g, v):
-        box(s, (0.16, 0.14, 0.34), (0, 0, 0.04), SEAM, 0.03)
-        box(p, (0.07, 0.03, 0.26), (0, 0.075, 0.05), PLATE, 0.01)
+        box(s, (0.24, 0.16, 0.36), (0, 0, 0.04), DARKS, 0.015, seam=DARKS)
+        box(p, (0.1, 0.03, 0.28), (0, 0.085, 0.05), PLATE, 0.008)
         cyl(s, 0.045, 0.045, 0.3, (0, 0, -0.24), "z", 10, BLACK)
 
     def barrel(s, p, g, v):
         cyl(s, 0.06, 0.06, 0.34, (0, 0, -0.17), "z", 10, SEAM)
-        cyl(s, 0.075, 0.075, 0.08, (0, 0, -0.33), "z", 10, BLACK)
+        box(s, (0.15, 0.13, 0.09), (0, 0, -0.33), BLACK, 0.01)
 
     def tip(s, p, g, v):
         cyl(g, 0.05, 0.05, 0.03, (0, 0, 0), "z", 10, 1.0)
 
-    def thigh(s, p, g, v):
-        limb(s, (0, 0, 0), (0, -0.46, 0), 0.075, 0.055, DARKS)
-        sphere(p, 0.078, (0, -0.46, 0), 1, PLATE)
+    def wheel(s, p, g, v):
+        cyl(s, 0.11, 0.11, 0.13, (0, 0, 0), "x", 10, BLACK)
+        box(s, (0.14, 0.05, 0.14), (0, 0, 0), SEAM, 0.01)                                   # a bar across: one sees it turn
 
-    def shin(s, p, g, v):
-        limb(s, (0, -0.03, 0), (0, -0.6, 0), 0.055, 0.036, SEAM)
-
-    def foot(s, p, g, v):
-        box(s, (0.15, 0.07, 0.32), (0, 0.0, -0.05), BLACK, 0.02)
-        box(p, (0.1, 0.03, 0.12), (0, 0.04, -0.13), PLATE, 0.01)
-
-    return {"body": body, "eye": lambda *b: eye(*b, 0.115), "gun": gun, "barrel": barrel, "tip": tip, "thigh": thigh, "shin": shin, "foot": foot}
+    return {"body": body, "eye": lambda *b: eye(*b, 0.115), "gun": gun, "barrel": barrel, "tip": tip, "wheel": wheel}
 
 
 # ---------------------------------------------------------------- outside

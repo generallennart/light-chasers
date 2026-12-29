@@ -35,7 +35,7 @@ static func ruled(t: String) -> bool:
 
 
 func on() -> bool:
-	return ruled(b.tool) and not b._hand_empty and not b.door_mode and not b.array_view.kit and not b.ghost_brush \
+	return ruled(b.tool) and not b._hand_empty and not b.part_move.on() and not b.door_mode and not b.array_view.kit and not b.ghost_brush \
 		and b.view_axis == 0 and not (b._guide != null and b._guide.active()) and not b._owner.is_empty()
 
 
@@ -205,4 +205,4 @@ func say() -> String:
 	var nm: String = b._pname(b.tool)
 	if other == null:
 		return "No deck has a good place for %s: make room first." % nm
-	return "No good place for %s on this deck, but on deck %s (%s)." % [nm, "%+d" % other if other != 0 else "0", "E" if other > b.layer else "Q"]
+	return "No good place for %s on this deck, but on %s (%s)." % [nm, DesignLib.deck_name(other), "E" if other > b.layer else "Q"]
