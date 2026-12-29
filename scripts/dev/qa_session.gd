@@ -1003,6 +1003,8 @@ func phase_travel(secs: float) -> void:
 	var jumps := 0
 	key(KEY_W, true)
 	while now_s() - t0 < secs and alive_on_ship() and ship() != null:
+		if _m_called() and not _m_homing:
+			break
 		if not travel_only and _last_pilot_locked and not _enemies_near(1500.0).is_empty():
 			qa("contact", {"enemies": _enemies_near(1500.0).size(), "system": gx.system_of(ship().global_position)})
 			break
@@ -1275,7 +1277,7 @@ func phase_core(secs: float) -> void:
 	var last_log := -99.0
 	travel_only = true
 	while now_s() - t0 < secs and alive_on_ship() and ship() != null:
-		if _m_called():
+		if _m_called() and not _m_homing:
 			break
 		var c: Dictionary = mr.cores[et]
 		var st := str(c.state)
