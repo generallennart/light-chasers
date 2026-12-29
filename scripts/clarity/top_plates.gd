@@ -211,7 +211,7 @@ const SHIP_HIT := " UNDER FIRE"   # an empty ship of yours (vision, 29 Dec): nev
 const MORE := "  ·  %d MORE"   # as over a page (PageWarn)
 
 static func is_alarm(text: String) -> bool:
-	return not is_people(text) and (text.begins_with("YOUR ") and text.contains(" UNDER ATTACK") or text.contains(SHIP_HIT) and not far_friend(text) or text.contains(" STOLE YOUR CORE") or text.contains(CORE_HELD) or text.contains(Closing.MARK))
+	return not is_people(text) and (text.begins_with("YOUR ") and text.contains(" UNDER ATTACK") or text.contains(SHIP_HIT) and not far_friend(text) or text.contains(" STOLE YOUR CORE") or text.contains(CORE_HELD) or Closing.calls(text))
 
 
 ## "BEN'S GLEANER UNDER FIRE: in Kera": a friend no help reaches in time, a white line.

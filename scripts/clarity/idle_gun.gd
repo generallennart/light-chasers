@@ -32,8 +32,8 @@ static func bears(arena: Node, s: Node, seat: String) -> int:
 		if s.hp[i] <= 0.0 or not Defs.MODULES[s.types[i]].has("weapon") or ControlLinks.gun_seat(s, i, s.get("control_guns") == true) != seat \
 				or not s.is_online(i) or not Supply.can_fire(s, i):
 			continue
-		var reach := Defs.part_reach(s.types[i])
 		for t in foes:
+			var reach := Gunnery.reach_on(s, i, t)
 			if reach > 0.0 and s.global_position.distance_to(t.global_position) > reach:
 				continue
 			any = true
@@ -47,7 +47,7 @@ static func bears(arena: Node, s: Node, seat: String) -> int:
 static func why(s: Node, i: int, t: Node) -> String:
 	if Gunnery.too_slow_for(s, i, t):
 		return "slow"
-	var w := Gunnery.can_bear(s, i, (t.global_position - s.global_transform * s.cell_pos(i)).normalized())
+	var w := Gunnery.can_bear(s, i, (t.global_position - s.global_transform * s.cell_pos(i)).normalized(), BattleStations.is_roof(s, i))
 	return w if w in ["arc", "blocked"] else ""
 
 
