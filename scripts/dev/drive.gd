@@ -27,6 +27,7 @@ extends Node
 ##   where (my tile, the four beside it, what is shut)
 ##   speed N (the game runs N times as fast; wait counts its seconds)
 
+var _spot := Vector3.ZERO   # what `home` last looked at
 var dir := ""
 var _n := 0
 var _busy := false
@@ -565,7 +566,39 @@ func _do(line: String) -> void:
 			me.global_position = b.to_global(off * (b.radius + n.call(1)) + Vector3.UP * (n.call(3) if w.size() > 3 else 0.0))
 			me.global_basis = Basis.looking_at(b.global_position - me.global_position, Vector3.UP)
 			me.velocity = Vector3.ZERO
+			me.system = b.system
+			_spot = b.global_position
 			print("[drive] home r ", b.radius, " windows ", ShipInterior.window_faces(b).size())
+		"bare":   # bare NAME: a still of space alone, no plate, no word
+			for q in get_tree().root.find_children("*", "Control", true, false):
+				if q.get("_subs") is Array and q.get("_holders") is Array:
+					await RenderingServer.frame_post_draw
+					q._subs[0].get_texture().get_image().save_png("%s/%s.png" % [dir, w[1]])
+					print("[drive] bare ", w[1], " at ", q._subs[0].get_camera_3d().unproject_position(_spot))
+		"cost":   # cost NAME: frame time with and without every node whose name begins so, in turns
+			var parts: Array = get_tree().root.find_children(w[1] + "*", "Node3D", true, false)
+			var took := [[], []]   # the middle of many, so one hiccup does not count
+			for round_no in 80:
+				for p: Node3D in parts:
+					if is_instance_valid(p):
+						p.visible = round_no % 2 == 0
+				await get_tree().process_frame
+				for f in 2:
+					var t0 := Time.get_ticks_usec()
+					await get_tree().process_frame
+					took[round_no % 2].append((Time.get_ticks_usec() - t0) / 1000.0)
+			for p: Node3D in parts:
+				if is_instance_valid(p):
+					p.visible = true
+			for t: Array in took:
+				t.sort()
+			var yes: float = took[0][took[0].size() / 2]
+			var no: float = took[1][took[1].size() / 2]
+			print("[drive] cost %s parts %d with %.1f without %.1f ms: %.1f %%" % [w[1], parts.size(), yes, no, (yes / no - 1.0) * 100.0])
+		"shut":   # shut on | off: the shutters over every Outpost's vault, held so
+			for b in _arena().ships.values():
+				if BattleStations.has(b):
+					b.set_meta("battle", {"look": INF, "until": INF if w[1] == "on" else -INF, "shells": {}})
 		"lights":   # what the dock lights of every base show me
 			for s in _arena().ships.values():
 				var l: Node = s.find_child("DockLights", true, false)
