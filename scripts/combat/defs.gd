@@ -486,7 +486,7 @@ const TRACTOR_ACCEL := 10.0      # m/s^2 shared between the two ends by mass
 const TRACTOR_HOLD := 10.0       # seconds before it lets go by itself
 ## Caught is not lost (vision 29 Dec, trial for v0.24): after a full hold no enemy
 ## tractor takes that ship again for this long. One emergency jump (25 s) and 5 s to
-## see that you are free; 20 s helped nobody, with 30 s 17 of 60 got home, today 3.
+## see that you are free. Bots who back off nose on: 11 of 60 home; by hand 4 of 10 (before: held again at once).
 const TRACTOR_REST := 30.0
 ## Grapple hook (PROVISIONAL knobs). The line is as long as the gap when the
 ## harpoon bit; it never stretches past HOOK_SNAP x that, then it snaps.
