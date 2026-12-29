@@ -389,7 +389,7 @@ func status() -> Dictionary:
 		return {"text": "YOU ARE OUT IN SPACE" + (": back in %d s" % ceili(left) if left > 0.0 else ""), "bad": true, "count": left > 0.0}
 	if s == null:
 		return {"text": "You are between ships: you wake at your base.", "bad": false, "count": false}
-	var nm: String = s.display_name().to_upper()
+	var nm := _short_name(s)
 	var bad := trouble(s)
 	if bad != "":
 		if left > 0.0:
@@ -404,9 +404,9 @@ func status() -> Dictionary:
 func where_line(s: Node, m: Dictionary) -> String:
 	if Respawn.is_base(s):
 		return "You are in your base"
-	var nm: String = s.display_name().to_upper()
+	var nm := _short_name(s)
 	if arena.economy and arena.economy.docked_base(s) != null:
-		return "%s is docked at your base" % nm
+		return "%s is %s" % [nm, "in the yard" if RefitYard.in_yard(s) else "docked at your base"]
 	var pilot := ""
 	for p in arena.crew:
 		if p != multiplayer.get_unique_id() and arena.crew[p].get("ship", 0) == s.ship_id and arena.crew[p].get("seat", "") == "helm":
@@ -467,7 +467,7 @@ func _draw_strip() -> void:
 	_strip.draw_rect(Rect2(0, 0, w, STRIP_H), Color(0.42, 0.06, 0.05) if st.bad else Color(0.05, 0.1, 0.16))
 	_strip.draw_line(Vector2(0, STRIP_H - 1), Vector2(w, STRIP_H - 1), Color("ff8a65") if st.bad else Color("56b4e9"), 2.0)
 	var s := ship()
-	var right := _button(w - 10.0, "BACK TO %s  (F10)" % s.display_name().to_upper() if s != null and float(me().get("dead", 0.0)) <= 0.0 and not Respawn.is_base(s) else "BACK TO THE MATCH  (F10)", Color.WHITE, close)
+	var right := _button(w - 10.0, "BACK TO %s  (F10)" % _short_name(s) if s != null and float(me().get("dead", 0.0)) <= 0.0 and not Respawn.is_base(s) else "BACK TO THE MATCH  (F10)", Color.WHITE, close)
 	if st.count:
 		right = _button(right, "Keep designing", Color(1, 1, 1, 0.85), keep_designing)
 	var x := 14.0
@@ -507,3 +507,8 @@ func _draw_strip() -> void:
 				nf -= 1
 			_strip.draw_line(Vector2(nx - 11, 9), Vector2(nx - 11, STRIP_H - 9), Color(1, 1, 1, 0.35), 1.0)
 			_strip.draw_string(font, Vector2(nx, 25), beside, HORIZONTAL_ALIGNMENT_LEFT, nroom, nf, Color("f0e442"))
+
+
+## In the yard its own name is enough: the line beside it says where it is.
+static func _short_name(s: Node) -> String:
+	return str(s.design.name if RefitYard.in_yard(s) else s.display_name()).to_upper()

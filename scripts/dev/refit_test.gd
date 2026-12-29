@@ -3,6 +3,7 @@ extends Node
 ##   --refit-test=time   how long everything stands still when a ship is put in
 ##                       place of another of the same drawing (host, real time)
 ##   --refit-test=same   fit nothing: every value of a used ship is the same after it
+##                       (run it with --seed=3: on a random map a star can stand where its ships are put)
 
 var arena: Node
 
@@ -256,6 +257,15 @@ func _changed() -> void:
 	if seen.map(func(q): return q.get_slice(" ", 0)) != ["lives", "lives", "lives", "ends"]:
 		_bad.append("four rooms stand, shot away one by one: %s" % [seen])
 	say.call("done")
+	var hulk: Dictionary = DesignLib.get_design("Redoubt").duplicate(true)   # abandoned, most of it only planned
+	for i in range(1, hulk.cells.size()):
+		hulk.cells[i][7] = true
+	var left: Node = arena.ships[arena.spawn_design(0, "Redoubt", Vector3(900, FAR + 1100, 300), 0.0, 0, hulk, 0)]
+	for i in 3:
+		left.set_module_hp(i, left.max_hp[i])
+	print("REFIT what is left of a Redoubt is a %s" % left.display_name())
+	if left.display_name() != "Frigate Redoubt":
+		_bad.append("a Redoubt with one room is a %s" % left.display_name())
 	for i in m.types.size():   # and once it stands, a lost cockpit ends it as ever
 		if m.types[i] in Defs.BRAINS:
 			m.set_module_hp(i, 0.0)
