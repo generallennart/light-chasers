@@ -624,6 +624,14 @@ func _me() -> Dictionary:
 
 
 func notice(text: String) -> void:
+	if text.begins_with("CONTRACT DONE: "):
+		var row := done_row(text)
+		var of := ""   # the station that asked for it: another one's page says nothing of it
+		for st in view.snap.get("merchants", {}).get("stations", []):
+			if st[5].any(func(q): return row.begins_with(str(q[2]).get_slice(":", 0))):
+				of = str(st[0])
+				break
+		contracts_done = contracts_done.filter(func(d): return _clock < d[1]) + [[row, _clock + DONE_STAYS, of]]
 	var t = econ().arena.get("tutorial")
 	if t != null and is_instance_valid(t) and t.holds_back(text):
 		return
@@ -771,6 +779,17 @@ func _process(delta: float) -> void:
 			_refresh_panel()
 
 
+const HOLD_EMPTY := "YOUR HOLD IS EMPTY"
+const DONE_STAYS := 10.0      # s
+var contracts_done := []      # [row, until, station]: what my team finished just now
+
+## "CONTRACT DONE: Deliver 45 Ferrite here  +99 Scrip" as its row on the page.
+static func done_row(news: String) -> String:
+	var rest := news.trim_prefix("CONTRACT DONE: ")
+	var cut := rest.rfind("  +")
+	return "%s   ·   DONE: %s" % [rest.left(cut), rest.substr(cut + 2)] if cut > 0 else rest
+
+
 ## Trade at a merchant: what your ship holds, what the station pays and
 ## charges, and its contracts. Bought goods land in your ship's storage.
 func _merchant_panel(me: Dictionary, s: Node, st: Array) -> void:
@@ -785,10 +804,12 @@ func _merchant_panel(me: Dictionary, s: Node, st: Array) -> void:
 	grid.columns = 6
 	grid.add_theme_constant_override("h_separation", 14)
 	grid.add_theme_constant_override("v_separation", 6)
-	for h in ["Goods", "Aboard", "They pay", "They sell", "", ""]:
+	# Nothing aboard at all is said once, not in every row (vision, 29 Dec).
+	var empty: bool = not Merchants.GOODS.any(func(kind): return prices.has(kind) and float(held.get(kind, 0.0)) >= 1.0)
+	for h in ["Goods", "Aboard", "They pay", "They sell", HOLD_EMPTY if empty else "", ""]:
 		var hl := Label.new()
 		hl.text = h
-		hl.add_theme_color_override("font_color", DIM)
+		hl.add_theme_color_override("font_color", TEXT if h == HOLD_EMPTY else DIM)
 		hl.add_theme_font_size_override("font_size", 13)
 		grid.add_child(hl)
 	for kind in Merchants.GOODS:
@@ -818,7 +839,7 @@ func _merchant_panel(me: Dictionary, s: Node, st: Array) -> void:
 			c.custom_minimum_size = Vector2(70, 0)
 			grid.add_child(c)
 		var k1: String = kind
-		grid.add_child(_deal("Sell all", "" if have >= 1.0 else "none aboard", func(): econ().request_trade.rpc_id(1, k1, 1e6, false); _later_refresh()))
+		grid.add_child(_deal("Sell all", "" if have >= 1.0 else " " if empty else "none aboard", func(): econ().request_trade.rpc_id(1, k1, 1e6, false); _later_refresh()))
 		if bp <= 0.0:
 			grid.add_child(Control.new())   # "not sold" stands in the column before
 			continue
@@ -830,6 +851,9 @@ func _merchant_panel(me: Dictionary, s: Node, st: Array) -> void:
 	_list.add_child(grid)
 	_list.add_child(_wrap_label("CONTRACTS   (the first team to finish gets the Scrip)", DIM, 14))
 	var now: float = view.snap.get("t", 0.0)
+	for d: Array in contracts_done:
+		if _clock < d[1] and d[2] in ["", str(st[0])]:   # its row does not just vanish from the page that is open
+			_list.add_child(_wrap_label(d[0]))
 	for q in st[5]:
 		var left := maxf(0.0, float(q[4]) - now)
 		var prog := ""

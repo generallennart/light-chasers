@@ -1077,8 +1077,7 @@ func _first_match() -> void:
 	_check(GlanceSheet.course_by_id("mining:stop,laser,collect").sheet.cards.size() == 3 and GlanceSheet.course_by_id("yard:dock").sheet.cards.size() == 1
 		and GlanceSheet.course_by_id("mining").sheet.cards.size() == 6, "a goal of FIRST MATCH shows only the cards of a sheet that it needs")
 	var yard_words := str(GlanceSheet.course_by_id("yard").sheet.cards)
-	var yard_page := FileAccess.get_file_as_string("res://scripts/economy/shipyard_panel.gd")
-	_check("Join Ranger as %s" % DesignLib.SEAT_NAMES.helm in yard_words and "\"Join %s as %s\"" in yard_page and "PRINT" in yard_words, "THE YARD spells the buttons as the yard's page does")
+	_check(preload("res://scripts/economy/shipyard_panel.gd").take_words("Ranger", "helm") in yard_words and "PRINT" in yard_words, "THE YARD spells the buttons as the yard's page does")
 	# A number and its unit stay on one line, in every card of every lesson.
 	var nb := String.chr(0xa0)
 	_check(GlanceSheet.keep_units("Inside 300 m their 2 guns, 25 s, 5.6 km. 3 ships") == "Inside 300%sm their 2 guns, 25%ss, 5.6%skm. 3 ships" % [nb, nb, nb], "a number and its unit never part on a lesson's card")
