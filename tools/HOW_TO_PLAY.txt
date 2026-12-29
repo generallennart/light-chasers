@@ -45,7 +45,7 @@ FLYING (cockpit)
   SHIFT (hold)   cruise, for long ways. In a fight: a short boost.
   SPACE          tap at a jump gate to jump; hold anywhere for an emergency
                  jump out of the system. Tap again to cancel.
-  N              mining laser on / off
+  N              switch mining off / on
   P              choose what stays on when Command Points run short
   C lay a mine, hold K to set off your charges, I cloak (if the ship has them)
 
