@@ -232,7 +232,9 @@ func _new_quest(k: int, now: float) -> Dictionary:
 	# there was nothing, 28 Dec 2026).
 	var opens: bool = not st.has("opened")
 	st["opened"] = true
-	if _rng.randf() < 0.6 or opens:
+	# And one of its contracts is always a delivery: who came home for the next load
+	# found two surveys on the board and flew empty for ten minutes (29 Dec 2026).
+	if _rng.randf() < 0.6 or opens or not st.quests.any(func(q): return q.kind == "deliver"):
 		var n: float = DELIVERIES[0 if opens else _rng.randi_range(0, DELIVERIES.size() - 1)]
 		var reward := roundf(n * _base_value(st.want) * 2.2)
 		return {"id": id, "kind": "deliver", "item": st.want, "n": n, "reward": reward, "until": now + QUEST_LIFE,
