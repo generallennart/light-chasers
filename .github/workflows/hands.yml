@@ -16,9 +16,9 @@ jobs:
       max-parallel: 6
       matrix:
         include:
-          - {row: hand, seed: 4, ref: 29daf23c4d81cb2bea72a192704a13f42c622946}
-          - {row: hand, seed: 9, ref: 29daf23c4d81cb2bea72a192704a13f42c622946}
-          - {row: hand, seed: 7, ref: 29daf23c4d81cb2bea72a192704a13f42c622946}
+          - {row: hand, seed: 4, ref: d6ead4220b942268a09a16d7a364d20184018416}
+          - {row: hand, seed: 9, ref: d6ead4220b942268a09a16d7a364d20184018416}
+          - {row: hand, seed: 7, ref: d6ead4220b942268a09a16d7a364d20184018416}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -33,7 +33,7 @@ jobs:
       - run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq xvfb libgl1-mesa-dri libglx-mesa0 mesa-utils > /dev/null
           mkdir -p shots
-          timeout 9000 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --audio-driver Dummy --path . --resolution 320x180 -- --offline --galaxy --economy --seed=${{ matrix.seed }} --no-bot-teams --no-loading --quality=0 --playtest=contracts --qa-secs=900 --shots=$PWD/shots/s > hand.log 2>&1 || true
+          timeout 9000 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --audio-driver Dummy --path . --resolution 320x180 -- --offline --galaxy --economy --seed=${{ matrix.seed }} --no-bot-teams --no-loading --quality=0 --playtest=contracts --on=contract_board --qa-secs=900 --shots=$PWD/shots/s > hand.log 2>&1 || true
           grep -aE '^\[hand\]|HAND END|SCRIPT ERROR|ship_destroyed' hand.log | cut -c1-400
       - uses: actions/upload-artifact@v4
         with:
