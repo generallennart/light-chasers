@@ -967,7 +967,7 @@ func _step_goal() -> void:
 	var rules = arena.match_rules
 	if _plate_t < 2.0 or LoadingScreen.active != null or in_lesson() or rules == null or not Objectives.told(rules, int(_my().get("team", -1))):
 		return
-	if Clarity.fight_now or Clarity.map_open or Clarity.dialog_open() or plates.hush or plates.busy or not plates.now.is_empty() or not plates.waiting.is_empty() or not notice_idle():
+	if Clarity.fight_now or Clarity.map_open or Clarity.dialog_open() or plates.hush or plates.busy or plates.alarm or not plates.now.is_empty() or not plates.waiting.is_empty() or not notice_idle():
 		return
 	_show_notice(Objectives.WIN)
 	if plates.now.get("text", "") == Objectives.WIN:
@@ -1002,7 +1002,7 @@ func _step_alone() -> void:
 	if s == null or alone_said.has(s.ship_id) or str(_my().get("seat", "")) != "helm" or in_lesson() or arena.match_rules == null or LoadingScreen.active != null:
 		return
 	if goal_read < GOAL_STAY - 1.0 and Objectives.told(arena.match_rules, int(_my().get("team", -1))) \
-			or Clarity.fight_now or Clarity.map_open or Clarity.informed or Clarity.dialog_open() or plates.hush or plates.busy or not plates.now.is_empty() or not plates.waiting.is_empty() or not notice_idle():
+			or Clarity.fight_now or Clarity.map_open or Clarity.informed or Clarity.dialog_open() or plates.hush or plates.busy or plates.alarm or not plates.now.is_empty() or not plates.waiting.is_empty() or not notice_idle():
 		return
 	var line := alone_words(s)
 	if line == "":
@@ -1050,6 +1050,13 @@ func _danger_now() -> bool:
 		or walk_hud != null and walk_hud.visible and (not walk_hud.air_drawn.is_empty() or walk_hud.run_drawn.has_area())
 
 
+## Something is wrong aboard your own ship that somebody has to go and end. A part that
+## stays broken is no alarm: hints would wait for good.
+func _alarm_on() -> bool:
+	var s = Clarity.me_ship
+	return s != null and is_instance_valid(s) and s.alive and (not s.fires.is_empty() or not s.breaches.is_empty() or arena.boarders_aboard(s) > 0)
+
+
 ## "STRANGE SEED ARMED: in 16 s ...": the same seconds as the plate in its room.
 ## It goes when the seed is off, and where that plate stands.
 const SEED_OFF := "STRANGE SEED: called off"
@@ -1086,6 +1093,7 @@ func _step_notice(delta: float) -> void:
 	plates.tab = Clarity.informed
 	plates.core_out = _core_out()
 	plates.busy = _incoming != null and _incoming.text != ""
+	plates.alarm = _alarm_on()
 	var hint: bool = plates.now.get("rank", -1) == TopPlates.HINT
 	var news: bool = plates.now.get("rank", -1) == TopPlates.NEWS
 	if not plates.now.is_empty() and _notice.modulate.a <= 0.05:
@@ -1100,7 +1108,7 @@ func _step_notice(delta: float) -> void:
 	if plates.step(_plate_t, Clarity.fight_now, _take_stands()):
 		if not plates.now.is_empty():
 			_stand_notice()
-		elif _take_stands() or (hint and (plates.busy or plates.hush or Clarity.fight_now)) or (news and plates.tab):
+		elif _take_stands() or (hint and (plates.busy or plates.hush or plates.alarm or Clarity.fight_now)) or (news and plates.tab):
 			_notice.modulate.a = 0.0
 	elif _fact_only != _one_order() and not plates.now.is_empty() and TopPlates.fact(plates.now.text) != plates.now.text:
 		_stand_notice()

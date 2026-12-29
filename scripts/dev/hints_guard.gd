@@ -86,7 +86,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _store, _core_words, _region, _pilot_ore, _one_fight, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _one_word, _calm_seat, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _gun_window, _gun_tab, _news_names, _lone, _lone_own, _one_page, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _arrives, _jumped, _dies]:   # the ones that move the ship away last
+	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _store, _core_words, _region, _pilot_ore, _one_fight, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _one_word, _calm_seat, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _names_wait, _gun_window, _gun_tab, _news_names, _lone, _lone_own, _one_page, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _arrives, _jumped, _dies]:   # the ones that move the ship away last
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -140,6 +140,42 @@ func _goal() -> String:
 	if told.call():
 		return "the goal is said over a danger"
 	_ctl.plates.hush = false
+	# An alarm aboard, however quiet its plate: it waits, steps back, and comes when the ship is calm.
+	var seat: Vector3i = ShipInterior.seat_tile(_me, "helm")
+	for what: String in ["fire", "hole", "boarder"]:
+		_ctl.goal_read = 0.0
+		t = 0.0
+		while not told.call() and t < 12.0:
+			await _wait(0.2)
+			t += 0.2
+		var calm_says: bool = told.call()
+		_hold = func() -> void:
+			if what == "fire":
+				_me.fires[seat] = 1.0
+			elif what == "hole":
+				_me.breaches[seat] = 0.0
+		if what == "boarder":
+			arena.crew[961] = {"team": 1 - int(_me.team), "ship": 0, "seat": "", "walk": _me.ship_id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+			arena.avatar_pos[961] = [_me.ship_id, ShipInterior.tile_center(seat) + Vector3(0, 0, 9.0), 0.0]
+		await _wait(1.0)
+		var stands := false
+		for _k in 20:
+			await _wait(0.2)
+			stands = stands or told.call()
+		await _snap("goal_%s" % what)
+		_hold = Callable()
+		_me.fires.clear()
+		_me.breaches.clear()
+		_me.air.clear()
+		arena.crew.erase(961)
+		arena.avatar_pos.erase(961)
+		t = 0.0
+		while not told.call() and t < 12.0:
+			await _wait(0.2)
+			t += 0.2
+		print("[hints] the goal: said %s, with a %s aboard %s, after it %s (%.1f s)" % [calm_says, what, stands, told.call(), t])
+		if not calm_says or stands or not told.call():
+			return "with a %s aboard the goal: said before %s, over the alarm %s, after it %s" % [what, calm_says, stands, told.call()]
 	_ctl.goal_read = _ctl.GOAL_STAY
 	var gh: Control = arena.match_rules._hud
 	var rules: Node = arena.match_rules
@@ -1915,6 +1951,58 @@ func _gate_named() -> String:
 	return out if seen > 0 else "no gate here"
 
 
+## In a fight the name of a world that cannot hurt you soon waits for TAB, a near one
+## keeps it, and none ever touches your own ship.
+func _names_wait() -> String:
+	var g: Node = arena.galaxy
+	var at: Vector3 = _me.global_position + Vector3(0, 2500, 0)
+	var foe: Node = await _foe("Dart", at + Vector3(0, 0, -300))
+	foe.set_meta("tutorial_safe", true)
+	var gap := [300.0]
+	_hold = func() -> void:
+		_me.velocity = Vector3.ZERO
+		_me.global_transform = Transform3D(Basis.IDENTITY, at)
+		foe.velocity = Vector3.ZERO
+		foe.global_position = at + Vector3(0, 0, -gap[0])
+	_ctl._set_heading_from(_me)
+	var world := PhenomenaArt.label("GAS GIANT · crushing deep inside", Vector3.ZERO)
+	g._roots[g.view_system].add_child(world)
+	var out := ""
+	for row: Array in [["far, a fight", 30000.0, 300.0, false, false], ["far, a fight, TAB", 30000.0, 300.0, true, true], ["near, a fight", 280.0, 300.0, false, true], ["far, peace", 30000.0, 60000.0, false, true]]:
+		gap[0] = row[2]
+		# Right behind your own ship on the screen, where the name wants to lie on it.
+		await _wait(0.5)
+		var cam: Camera3D = _ctl._split._cams[0] if _ctl._split_on() else get_viewport().get_camera_3d()
+		var to: Vector3 = (_me.global_position - cam.global_position).normalized()
+		world.global_position = cam.global_position + to * float(row[1])
+		world.set_meta("body_local", world.position + Vector3(0, -float(row[1]) * 0.02, 0))
+		_tab(row[3])
+		var said := []
+		for _k in 40:
+			await _wait(0.2)
+			said = g._flat_labels.filter(func(it: Array) -> bool: return str(it[0]).begins_with("GAS GIANT"))
+			if _k > 14 and said.is_empty() != row[4]:
+				break
+		var plate := Rect2()
+		if not said.is_empty():
+			var size: Vector2 = ThemeDB.fallback_font.get_string_size(said[0][0], HORIZONTAL_ALIGNMENT_LEFT, -1, said[0][3]) + Vector2(12, 4)
+			plate = Rect2(said[0][1] - size * 0.5, size)
+		await _snap("names_wait_%s" % str(row[0]).replace(", ", "_").replace(" ", "_").to_lower())
+		_tab(false)
+		var own := Clarity.own_ship_now()
+		print("[hints] a gas giant, %s: soon within %d m, fight %s, named %s at %s, own ship %s" % [row[0], _me.boost_speed() * g.STAR_SOON, Clarity.fight_now, not said.is_empty(), plate, own])
+		if out == "" and said.is_empty() == row[4]:
+			out = "a gas giant, %s: its name stands %s" % [row[0], not said.is_empty()]
+		if out == "" and own.intersects(plate.grow(4.0)):
+			out = "a gas giant, %s: its name at %s touches your own ship at %s" % [row[0], plate, own]
+	world.queue_free()
+	_hold = Callable()
+	arena.ships.erase(foe.ship_id)
+	foe.queue_free()
+	await _wait(0.5)
+	return out
+
+
 ## At a gun nothing from space is written over the target window.
 ## The target window shows its ship alone, whole ships beside it stay in the main
 ## view, and every layer is as before once the window is closed.
@@ -2635,13 +2723,15 @@ func _ore_names() -> String:
 			f = k
 	var was: Vector3 = _me.global_position
 	var rock: Vector3 = arena.rocks[near[f][1]][0]
-	var spot: Vector3 = rock + (was - rock).normalized() * (float(arena.rocks[near[f][1]][1]) + 1500.0)
+	var from := Vector3(was.x - rock.x, 0.0, was.z - rock.z).normalized()   # level: parts before this one leave the ship high above the field
+	var spot: Vector3 = rock + from * (float(arena.rocks[near[f][1]][1]) + 1500.0)
 	arena.galaxy.place(_me, sys, spot)
 	_hold = func() -> void:
 		_me.velocity = Vector3.ZERO
 		_me.ang_velocity = Vector3.ZERO
 		_me.global_position = spot
 		_me.look_at(rock)
+	await _wait(0.2)   # it looks there first: the view took the way it pointed before
 	_ctl._set_heading_from(_me)
 	await _wait(1.5)
 	var out := "" if gh.ore_said.is_empty() else "without TAB: %s" % gh.ore_said
@@ -3077,12 +3167,21 @@ func _one_word() -> String:
 		foe.fires.clear()   # what burns on in it is no hit
 		foe.breaches.clear()
 		await _wait(1.0)
-		foe.last_hit = -100.0
-		_ctl._volley += 1
-		var fired := Defs.game_time()
-		while Defs.game_time() - fired < 6.0:   # its slowest bolt is there or past, on a slow machine too
-			await _wait(0.1)
-		var hit: bool = foe.last_hit > 0.0
+		var hit := false
+		for go in 3 if ready else 1:   # a full machine drops a click or a bolt now and then: only three misses in a row are one
+			for _k in 60:
+				if _ctl.seat_charge(_me, "helm") >= 1.0:
+					break
+				await _wait(0.2)
+			foe.last_hit = -100.0
+			_ctl._volley += 1
+			var fired := Defs.game_time()
+			while Defs.game_time() - fired < 6.0:   # its slowest bolt is there or past, on a slow machine too
+				await _wait(0.1)
+			hit = foe.last_hit > 0.0
+			if hit:
+				break
+			print("[hints] nose %d deg off, volley %d: no hit, loaded %.2f" % [roundi(deg), go + 1, _ctl.seat_charge(_me, "helm")])
 		print("[hints] nose %d deg off: '%s', %d lines, click_hits %s, the volley hit %s" % [roundi(deg), word, lines, clicks, hit])
 		said[deg] = hit
 		if out == "" and (not full or ready != (lines > 0) or ready != clicks or ready != hit):
@@ -5307,8 +5406,9 @@ func _every_page() -> String:
 	var s: Node = _me
 	s.set_meta("tutorial_safe", true)
 	var was: Transform3D = s.global_transform
+	var up := maxf(9000.0, GalaxyGen.radius_of(arena.galaxy.system(int(s.system))) * arena.galaxy.PLANE_H * 1.15)   # above the plane, in a big system too
 	var home: int = s.system
-	var at := [was.origin + Vector3(0, 9000, 0)]
+	var at := [was.origin + Vector3(0, up, 0)]
 	var seat: Vector3i = ShipInterior.seat_tile(s, "helm")
 	var danger := [""]
 	_hold = func() -> void:
@@ -5337,7 +5437,7 @@ func _every_page() -> String:
 			at[0] = st.pos + Vector3(120, 0, 0)
 			arena.galaxy.place(s, int(st.get("sys", 0)), at[0])
 		elif s.system != home:
-			at[0] = was.origin + Vector3(0, 9000, 0)
+			at[0] = was.origin + Vector3(0, up, 0)
 			arena.galaxy.place(s, home, at[0])
 		danger[0] = row[1]
 		if "boarder" in row[1]:   # (not before: with a boarder aboard the builder does not open)
