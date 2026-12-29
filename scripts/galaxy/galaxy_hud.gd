@@ -576,6 +576,14 @@ func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.
 		spots = []
 		for q: Vector2 in Clarity.edge_slots(area, e0):
 			spots.append(q)
+		# News and the Core's line can fill the whole top: then the row below the news
+		# (the arrow lay across "GRAB THE RED CORE", 30 Dec).
+		var news := Clarity.notice_now()
+		if news.has_area() and news.end.y + 45.0 < area.get_center().y:
+			var low := area
+			low.position.y = maxf(area.position.y, news.end.y + 45.0)
+			low.end.y = area.end.y
+			spots.append_array(Clarity.edge_slots(low, Vector2(e0.x, maxf(e0.y, low.position.y))))
 	for tries in spots.size() * 2 + (0 if quiet else 1):
 		var sp: Vector2 = spots[tries % spots.size()]
 		if quiet and sp.x > QUIET_IN:
