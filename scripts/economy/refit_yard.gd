@@ -518,7 +518,7 @@ static func _seats_back(econ: Node, j: Dictionary, s: Node) -> void:
 	for p in j.stood.keys():
 		var seat: String = j.stood[p][0]
 		var part: int = Interior.seat_part(s, seat)
-		if part < 0 or s.hp[part] <= 0.0:
+		if part < 0 or s.hp[part] < minf(j.back.get(part, [s.max_hp[part]])[0], s.max_hp[part]) * 0.98:   # one touch of R is no bridge (QA, 29 Dec)
 			continue
 		var c: Dictionary = arena.crew.get(p, {})
 		var here: bool = int(c.get("walk", 0)) == s.ship_id and float(c.get("dead", 0.0)) <= 0.0 and arena.avatar_pos.has(p) and arena.avatar_pos[p][0] == s.ship_id

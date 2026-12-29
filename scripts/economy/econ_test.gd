@@ -334,6 +334,7 @@ func _refit_checks(b: Node) -> void:
 	now = arena.ships[id]
 	_rounds_kept(b)
 	_goods_stay(b)
+	_doors_of(b)
 	_grown(b)
 	_moved(b)
 	arena.crew = crew_was
@@ -343,6 +344,57 @@ func _refit_checks(b: Node) -> void:
 	now.alive = false
 	arena.ships.erase(id)
 	now.queue_free()
+
+
+## A changed ship has the doors of its drawing and every room can be walked to, as on
+## the same ship printed (QA, 29 Dec: 28 of 51 doors, 24 of 153 tiles).
+func _doors_of(b: Node) -> void:
+	const I := preload("res://scripts/interior/interior.gd")
+	var up: Vector3 = b.global_position + Vector3(0, b.radius + 40.0, 0)
+	var less: Dictionary = DesignLib.get_design("Vanguard").duplicate(true)   # the same ship without three rooms
+	less.cells = less.cells.filter(func(c): return not Defs.family(c[0]) in ["medbay", "o2", "teleporter"])
+	less.erase("doors")
+	for way in [["Ranger", "Vanguard"], ["Vanguard", "Ranger"], ["", "Vanguard"], ["Vanguard", "Citadel"], ["Dart", "Ranger"]]:
+		var to: Dictionary = DesignLib.get_design(way[1])
+		var s: Node = arena.ships[arena.spawn_design(0, "Vanguard" if way[0] == "" else way[0], up, 0.0, 0, less if way[0] == "" else {}, econ.sys_of(b))]
+		var id: int = s.ship_id
+		econ.clear_materials(s)
+		s.set_meta("take_along", {})
+		var keep = null   # a door in both, left open: it stays open
+		var plan := Doorways.of_design(to)
+		for k in s.doors:
+			if keep == null and k in plan:
+				keep = k
+				s.doors[k] = I.DOOR_OPEN
+		arena.crew[990] = {"team": 0, "ship": id, "seat": "helm", "walk": 0, "dead": 0.0}
+		arena.crew[991] = {"team": 0, "ship": 0, "seat": "", "walk": id, "dead": 0.0}
+		arena.avatar_pos[991] = [id, I.tile_center(I.nearest_walkable(s, s.cells[s.types.size() - 1])), 0.0]
+		var why: String = RefitYard.order(econ, 990, id, to)
+		econ.prints[0].aside = RefitYard.quote(econ, s, to).cost
+		var early := -1
+		for k in 900:
+			if econ.prints.is_empty():
+				break
+			econ._step_prints(0.5)
+			if early < 0 and arena.ships[id] != s:
+				early = I.reachable(arena.ships[id], I.tile_of(arena.avatar_pos[991][1])).size()
+				_check(I.can_stand(arena.ships[id], arena.avatar_pos[991][1]), "%s to %s: whoever walked aboard stands on a floor" % way)
+		var now: Node = arena.ships[id]
+		var new: Node = arena.ships[arena.spawn_design(0, way[1], up + Vector3(0, 400, 0), 0.0, 0, to, econ.sys_of(b))]
+		var a: Dictionary = I.reachable(now, I.nearest_walkable(now, now.cells[0]))
+		var p: Dictionary = I.reachable(new, I.nearest_walkable(new, new.cells[0]))
+		var shut: Array = Doorways.unreachable(now.design.cells, now.door_set.keys())
+		var stay: bool = keep == null or now.doors.get(keep, -1) == I.DOOR_OPEN
+		var same: bool = now.door_set.keys().all(func(k): return new.door_set.has(k)) and now.door_set.size() == new.door_set.size() and I.default_doors(new).keys().all(func(k): return now.doors.has(k)) and now.doors.size() == I.default_doors(new).size()
+		_check(why == "" and econ.prints.is_empty() and same and shut.is_empty() and stay and a.size() == p.size() and a.keys().all(func(t): return p.has(t)),
+			"%s to %s: %d of %d doors, %d of %d tiles to walk (%d while it is built), shut off %s, open stays open %s %s" % [way[0], way[1], now.door_set.size(), new.door_set.size(), a.size(), p.size(), early, shut, stay, why])
+		econ.prints.clear()
+		arena.avatar_pos.erase(991)
+		arena.crew.erase(991)
+		for o in [now, new]:
+			o.alive = false
+			arena.ships.erase(o.ship_id)
+			o.queue_free()
 
 
 ## Rockets of a hold that goes, the store full of Ferrite: the change begins, and
