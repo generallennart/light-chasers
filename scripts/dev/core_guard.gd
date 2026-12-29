@@ -22,7 +22,7 @@ func _ready() -> void:
 
 
 func _physics_process(_d: float) -> void:
-	for s in _at:
+	for s in _at.keys():
 		var b: Node = _at[s][0]
 		if is_instance_valid(s) and is_instance_valid(b):
 			s.system = b.system

@@ -82,6 +82,8 @@ func _matchup(a: Array, b: Array) -> void:
 						NpcHands.GUIDE = float(arg.get_slice("=", 1))
 				if t == 1 and "--npc-hands" in OS.get_cmdline_user_args():
 					s.set_meta("npc_hands", true)
+				if t == 1:
+					_point(s)
 				if t == 1 and "--duel-human" in OS.get_cmdline_user_args():
 					sides[t][-1].set_meta("dev_shield_turn", true)
 				if t == 0 and _station > 0:
@@ -321,6 +323,21 @@ func _supply_line(what: String, s: Node) -> void:
 
 
 var _idle := {}   # seat -> {off, all, now, most, n} in seconds
+
+
+## --duel-point=WAY: how side B's people aim at the cockpit. old = all point at
+## it, no mark, the pull of v0.21 (the ship's middle); all = all point, no mark;
+## one = only the first gun does, the rest at the ship; mark = the cockpit is marked.
+static func _point(s: Node) -> void:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--duel-point="):
+			var way := a.get_slice("=", 1)
+			var guns := Array(s.seats()).filter(func(q): return q != "helm")
+			s.set_meta("dev_point_at", guns.slice(0, 1) if way == "one" else guns)
+			if way == "mark":
+				s.set_meta("dev_point_mark", true)
+			if way in ["all", "one"]:
+				s.set_meta("dev_point", guns)
 
 
 static func _off_way() -> String:

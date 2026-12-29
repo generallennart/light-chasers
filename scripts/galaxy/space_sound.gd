@@ -273,6 +273,9 @@ func _warnings(L: Vector3) -> void:
 	var left: float = float(a.until) - Defs.game_time()
 	var key := "%d:%d" % [sys, int(float(a.until) * 10.0)]
 	if left <= WARN_RISE and left > 0.5 and not _warn_done.has(key):
+		# One cloud of the system flashes, nobody knows which: a danger only to who is in one.
+		if str(a.get("kind", "")) == "gasflash" and not Phenomena.in_gas(galaxy.system(sys), L):
+			return
 		_warn_done[key] = true
 		if ph.flare_due(sys) >= 0.0 and ShadeWay.active and not ShadeWay.safe:   # it burns your hull: a danger (vision 24 Dec)
 			var b := Sfx.danger("blast_rise")

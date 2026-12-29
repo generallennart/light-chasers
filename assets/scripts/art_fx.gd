@@ -535,6 +535,7 @@ static func strange_death(parent: Node, ship: Node3D, at: Vector3, secs: float) 
 		var p: Vector3 = ship.cell_pos(i)
 		var real: Node3D = ship._meshes[i]
 		var m := real.duplicate(0) as Node3D   # as it stands, with its damage and paint
+		m.top_level = false   # the hull of a ship that is not drawn stays behind (CombatShip._stay_or_ride)
 		m.visible = true
 		var holder := Node3D.new()             # shrinks round the part's middle
 		holder.position = p

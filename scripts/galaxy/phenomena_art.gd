@@ -1181,7 +1181,7 @@ static func derelict_hulk(size: Vector3, seed: int, plate := false) -> Node3D:
 						if not buckets.has(mesh):
 							buckets[mesh] = []
 						buckets[mesh].append(xf)
-	for mesh in buckets:
+	for mesh in buckets.keys():
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		mm.mesh = mesh

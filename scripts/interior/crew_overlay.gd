@@ -166,10 +166,13 @@ var space_said := []   # guard: [[key, words, place], ...]
 
 func _space_doors(s: Node, cam: Camera3D) -> void:
 	space_said.clear()
-	if s.interior == null or not Hulk.ours(s, int(controller.my().get("team", -1))):
+	if s.interior == null:
 		return
+	var ours := Hulk.ours(s, int(controller.my().get("team", -1)))
 	var here: Vector3 = controller._walk_pos
-	for w: Array in Hazards.space_ways(s, Interior.tile_of(here)):
+	# A boarder is told of the hole to climb out by (the same as the way in).
+	var climb := [] if ours else Eva.climb_out(s, here, 4.5)
+	for w: Array in Hazards.space_ways(s, Interior.tile_of(here)) if ours else ([] if climb.is_empty() else [[Interior.door_key(climb[1], climb[0]), climb[1], false]]):
 		var mid := Interior.door_mid(w[0])
 		if mid.distance_to(here) > 4.5:
 			continue
@@ -1259,6 +1262,8 @@ func _next_job(s: Node, cam: Camera3D, low_any: bool, pulse: float, reach: Dicti
 		for i in s.types.size():
 			if s.hp[i] > 0.0 or Interior.is_structure(s.types[i]) or Defs.family(s.types[i]) == "hull" or not _can_reach(s, i, reach):
 				continue
+			if s.ghost[i] and not s.part_gone(i):
+				continue   # only planned: the yard builds it, nothing broke
 			if s.part_gone(i) and s.battle_left > 0.0 or _shut(s, s.cells[i]) or _breaking(s, i):
 				continue
 			var d := Interior.tile_center(s.cells[i]).distance_to(here)

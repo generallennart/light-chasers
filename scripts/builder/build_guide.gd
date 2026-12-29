@@ -178,6 +178,10 @@ func _go(i: int) -> void:
 		stop()
 		return
 	var st: Dictionary = steps[i]
+	# The hatch goes on the roof: without this the next step asked for a click on
+	# a block that the deck in view does not show (played as a newcomer, 29 Dec).
+	if lesson == "fix" and _other_deck() != b.layer:
+		b._set_layer(_other_deck())
 	if st.has("enter"):
 		st.enter.call()
 	elif lesson == "fix":
@@ -188,6 +192,37 @@ func _go(i: int) -> void:
 	_text.text = st.text
 	if i > 0:
 		b._sfx("build_place")
+
+
+## The deck of the marked spots, when none of them lies on the deck in view.
+func _other_deck() -> int:
+	var spots: Array = steps[index].cells.call() if steps[index].has("cells") else []
+	return b.layer if spots.is_empty() or spots.any(func(q): return q.y == b.layer) else int(spots[0].y)
+
+
+## The marked spot is as big as the part it wants: any cell of it means the whole
+## spot, else a click in its middle puts the part one cell beside it.
+func snap(p: Vector3i, step := -1) -> Vector3i:
+	var st: Dictionary = steps[index if step < 0 else step]
+	if not active() or not st.has("cells") or b._hand_empty:
+		return p
+	var spots: Array = st.cells.call()
+	if spots.size() < 2 or not p in spots:
+		return p
+	var lo: Vector3i = spots[0]
+	var hi := lo
+	for q: Vector3i in spots:
+		lo = lo.min(q)
+		hi = hi.max(q)
+	return lo if hi - lo + Vector3i.ONE == DesignLib.footprint(b.tool, b.rot) else p
+
+
+## The next click, "" when the step's text says it all.
+func _next_click(st: Dictionary) -> String:
+	var deck := _other_deck()
+	if deck != b.layer:
+		return "The marked spot is on deck %d: press [b]%s[/b]." % [deck, "Deck up (E)" if deck > b.layer else "Deck down (Q)"]
+	return str(st.next.call()) if st.has("next") else ""
 
 
 func _plain(t: String) -> String:
@@ -212,10 +247,10 @@ func _process(delta: float) -> void:
 	else:
 		(_card.get_theme_stylebox("panel") as StyleBoxFlat).border_color = MARK
 		# One action at a time: the line under the text names the next click.
-		if st.has("next"):
-			var t: String = st.text + "\n[color=#f0e442]>  " + str(st.next.call()) + "[/color]"
-			if _text.text != t:
-				_text.text = t
+		var click := _next_click(st)
+		var t: String = st.text + ("\n[color=#f0e442]>  " + click + "[/color]" if click != "" else "")
+		if _text.text != t:
+			_text.text = t
 	if _in_side():
 		# Fix this ship: the card takes the side view's place, so the whole
 		# ship and its marks keep the grid (vision 2026-12-18).
@@ -378,7 +413,7 @@ func _steps() -> Array:
 			"ui": func(): return b._door_box if not b.door_mode else null,
 			"door": func(): return Doorways.key(Vector3i(0, 0, -2), Vector3i(0, 0, -1)), "here": "RIGHT-CLICK",
 			"check": func(): return _issue("no_door") >= 0},
-		{"text": "Now part of the ship is [b]hatched[/b]: crew can't walk there. Marks tell you what is missing and where. Click [b]Fix[/b] on it (or left-click the wall), then [b]D[/b] again.",
+		{"text": "Now part of the ship is [b]striped[/b]: crew can't walk there. Marks tell you what is missing and where. Click [b]Fix[/b] on it (or left-click the wall), then [b]D[/b] again.",
 			"ui": func(): return b._checks if _issue("no_door") >= 0 else b._door_box,
 			"check": func(): return _issue("no_door") < 0 and not b.door_mode},
 		{"text": "Add a gun: pick [b]Cheap laser[/b] (Weapons) and click beside the cockpit. [b]P[/b] under WHO FIRES IT means the pilot fires it, straight ahead.",
@@ -392,6 +427,7 @@ func _steps() -> Array:
 		{"text": "Pick the [b]Laser S[/b], click [b]1[/b] under WHO FIRES IT (a gunner aims it freely), and place it on the marked spot. A ladder hatch is added by itself.",
 			"ui": func(): return _part_button("laser") if b.tool != "laser" else (b._seat_buttons.get("gun1") if b.seat != "gun1" else null),
 			"cells": func(): return _cells(Vector3i(0, 1, 0), Vector3i(1, 1, 2)), "here": "TURRET HERE",
+			"next": func(): return "This gun is still the pilot's ([b]P[/b]): click [b]1[/b], then click the gun again." if _has("laser", func(p, e): return p.y >= 1 and e[1] == "helm") else "",
 			"check": func(): return _has("laser", func(p, e): return p.y >= 1 and e[1] == "gun1")},
 		{"text": "A [b]triangle[/b] is advice: the ship works, but could be better. Click the [b]tips[/b] in the list to open them, then point at one: the ship shows the place it means. Tips never stop you.",
 			"ui": func(): return b._checks,
@@ -436,9 +472,25 @@ func run_autoplay() -> void:
 			get_viewport().get_texture().get_image().save_png("%s/guide_%02d.png" % [shots, i + 1])
 		if i == steps.size() - 1:
 			break
+		if lesson == "fix" and steps[i].has("cells"):
+			var deck: int = _other_deck()
+			if deck != b.layer:
+				fails.append("step %d: its spot is on deck %d, the view on deck %d" % [i + 1, deck, b.layer])
+			b._set_layer(b.layer + 1)
+			if not steps[i].cells.call().is_empty() and not "Deck down" in _next_click(steps[i]):
+				fails.append("step %d: on the wrong deck it says '%s'" % [i + 1, _next_click(steps[i])])
+			b._set_layer(deck)
 		var t0 := Time.get_ticks_msec()
 		while index == i and Time.get_ticks_msec() - t0 < 6000:
 			await _solve(i)
+			if steps[i].get("here", "") == "TURRET HERE":   # done as asked it says nothing more
+				var said := _next_click(steps[i])
+				if said.contains("pilot"):
+					fails.append("step %d: the gunner's gun is called the pilot's" % (i + 1))
+			if lesson != "fix" and steps[i].has("cells"):
+				var spots: Array = steps[i].cells.call()
+				if not spots.all(func(q): return snap(q, i) == spots[0]):
+					fails.append("step %d: a click on its spot lands at %s" % [i + 1, spots.map(func(q): return snap(q, i))])
 			# Give the step time to see it (and its 0.7 s "done" flash).
 			var t1 := Time.get_ticks_msec()
 			while index == i and Time.get_ticks_msec() - t1 < 2000:
@@ -596,10 +648,10 @@ func _fix_steps() -> Array:
 		{"text": "This Ranger came back from a fight. The [b]CHECKS[/b] list on the right names what is wrong: an [b]octagon[/b] means it won't work well, a [b]triangle[/b] is advice. Click [b]NO HATCH[/b] in the list to see where.",
 			"ui": func(): return b._checks,
 			"check": func(): return _has("hatch") or (b._focus_t > 0.0 and b._focus_issue >= 0 and b._focus_issue == _issue("no_hatch"))},
-		{"text": "Crew can't get on or off. Click [b]Fix[/b] next to NO HATCH: the first hatch is free, and Fix puts it where crew can reach it.",
+		{"text": "Crew can't get on or off. Click [b]Fix[/b] next to NO HATCH: the first hatch is free. Fix puts it on the roof, one deck up, where crew can reach it.",
 			"ui": func(): return b._checks,
 			"check": func(): return _has("hatch")},
-		{"text": "[b]NO DOOR[/b]: the doors were blown out, so crew can't walk to the hatched rooms. Click [b]Fix[/b]: it adds the doors of the shortest walk.",
+		{"text": "[b]NO DOOR[/b]: the doors were blown out, so crew can't walk to the striped rooms. Click [b]Fix[/b]: it adds the doors of the shortest walk.",
 			"enter": func(): _pan_later(b.cells.keys()),
 			"ui": func(): return b._checks,
 			"check": func(): return _issue("no_door") < 0 and _issue("sealed") < 0},
@@ -634,7 +686,7 @@ func _rev_next() -> String:
 			return "Open the [b]Power & drive[/b] tab (outlined)."
 		return "Pick [b]Thruster[/b] (outlined)."
 	if b.facing != "back":
-		return "Click [b]v[/b] (back) under WHICH WAY IT FACES (outlined)."
+		return "Click [b]v[/b] (back) under %s (outlined)." % str(b._facing_title.text).get_slice("  ", 0)   # its heading, whatever it says
 	return "Click the marked spot."
 
 

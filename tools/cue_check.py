@@ -113,6 +113,11 @@ TOGETHER += [("saw_disc_off", b) for b in ("break_laser", "break_cannon", "break
 # A mended part that works again: not the shield, not a part that goes off, not the boarders' stun that uses the same motor.
 TOGETHER += [("works_again", b) for b in ("shield_back", "power_off", "cell_ready", "man_station", "boost_ready", "plug_in", "gun_mount", "put_down", "door_bolt", "stun_hit", "grinder_jam", "drone_aboard", "drone_turn", "low_energy", "alert_breach", "alert_fire", "hit_hull", "alarm_hit_on_you")]
 CUES += ["works_again"]
+TOGETHER += [("closing", b) for b in ("alert_end", "alert_breach", "alert_fire", "alert_reactor", "alarm_hit_on_you", "ping", "sonar_ping", "ship_bell", "mine_tick", "beam_tick", "drone_turn", "ui_lock", "hand_shot", "jump_arrive", "cruise_wind", "hit_hull", "hit_laser", "core_crack", "low_air")]
+CUES += ["closing"]
+# A crewmate's request is no refused press, no enemies closing, no knock for your station and no alarm.
+TOGETHER += [("crew_call", b) for b in ("build_invalid", "closing", "seat_knock", "alert_end", "alert_breach", "alert_fire", "alert_reactor", "low_energy", "low_air", "alarm_hit_on_you", "ping", "sonar_ping", "ui_lock", "ui_volley_ready", "man_station", "dry_click", "mine_tick", "beam_tick", "door_bolt", "hand_shot")]
+CUES += ["crew_call"]
 TOGETHER += [("view_moves", b) for b in ("man_station", "ui_lock", "dry_click", "ui_volley_ready", "charge_tick", "beam_tick", "ping", "cannon_fire_s", "laser_fire_s")]
 TOGETHER += [(a, b) for a in ("step_out", "step_in") for b in ("eva_out", "eva_in", "footstep_metal", "crew_fall", "hand_hit", "put_down", "pod_land", "spike_hit", "door_bolt")] + [("step_out", "step_in")]
 TOGETHER += [("spill_knock", b) for b in ("rock_hit", "hit_hull", "break_storage", "pod_land", "bin_metal", "bin_stone", "probe_land", "dock_out", "crew_fall")]

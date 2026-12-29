@@ -75,7 +75,7 @@ func _draw() -> void:
 	_brackets.clear()
 	for id in arena.ships:
 		var s = arena.ships[id]
-		if not s.alive or s == my_ship or not s.visible or s == controller.dead_watch:
+		if not s.alive or s == my_ship or not s.visible and not Closing.shown.has(id) or s == controller.dead_watch:
 			continue
 		var dd: float = cam.global_position.distance_to(s.global_position)
 		order.append([-1.0 if id == locked else dd, id])
@@ -95,7 +95,7 @@ func _draw() -> void:
 		# when you float outside (QA r5: 35-75 km markers piled up).
 		var eye: Vector3 = my_ship.global_position if my_ship else cam.global_position
 		var lost := 0.0
-		if not Clarity.fog_sees(eye, s):   # sight radius and nebula cover
+		if not Clarity.fog_sees(eye, s) and not Closing.shown.has(id):   # sight radius and nebula cover
 			# Seen a moment ago and swallowed by the murk: fade out with a note,
 			# never blink out (vision).
 			lost = t_now - float(_seen.get(id, -99.0))
@@ -138,12 +138,16 @@ func _draw() -> void:
 			label = ShipPack.plate(off_pack, arena.ships)
 		if Engine.get_process_frames() - controller.eva_frame <= 2 and s == Clarity.my_ship(arena, controller.my()):
 			label = "YOUR SHIP " + Clarity.metres(shown)   # on a spacewalk there is one ship to go back to
+			Clarity.name_said("YOUR SHIP", s.global_position)
 		if id == locked:
 			label = "%s  %s  %s%s" % [Clarity.target_word(s), Sides.titled(s), Clarity.metres(shown), CloakWords.plate(s)]
 			if Clarity.informed:   # health numbers only on Tab (G)
 				label += "  hull %d %%" % roundi(s.health_fraction() * 100)
-		if label.begins_with("YOUR SHIP") and controller.near_hull(controller._eva_pos(), s):
+		var out_at = controller._eva_pos()   # null for the one frame in which the ship was lost
+		if label.begins_with("YOUR SHIP") and out_at != null and controller.near_hull(out_at, s):
 			continue   # you touch it: nothing to fly to
+		if not off_pack and id != locked and not _off_screen(cam, s.global_position):
+			Clarity.name_said(s.mark_name(), s.global_position)
 		_mark(cam, s.global_position, col, label, maxf(10.0, 900.0 * Saws.frame(s) / maxf(dist, 1.0)), id == locked, font, false, s.team == my_team, Clarity.strength(s), s.team, s if NearEnd.weak(s) else null)
 
 	# Where your team saw a cloaked ship last (the split view draws its own).
@@ -661,7 +665,8 @@ func _draw_eva(cam: Camera3D, font: Font) -> void:
 	if controller.eva_home == null:
 		return
 	var w: Vector3 = controller.eva_home
-	var label := "%s  %s" % [controller.eva_home_word, Clarity.metres(controller.eva_home_d) if controller.eva_home_d < 2000.0 else ("%.1f km" % (controller.eva_home_d / 1000.0))]
+	Clarity.name_said(str(controller.eva_home_word), w)
+	var label := "%s  %s" % [controller.eva_home_word, Clarity.metres(controller.eva_home_d)]
 	var lw := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
 	var inner := Rect2(Vector2(60, 60), size - Vector2(120, 120))
 	var behind := cam.is_position_behind(w)
