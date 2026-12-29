@@ -192,7 +192,7 @@ const COURSES := [
 			"foot": "Raiders come while you mine? Hold {jump} at once, lock one on ({RIGHT CLICK}) and back away with {S} and {cruise} while it charges: a tractor within 300 m stops the jump. No distance is safe standing still.",
 			"cards": [
 				["THE ROCK", "Fly close to a rock and stop: the mining laser reaches 150 m.", "stop"],
-				["THE LASER", "Nose on the rock and it cuts by itself; {N} switches it off and on. Loose ore floats free. Aimed by hand from a control room it cuts faster.", "laser"],
+				["THE LASER", "Nose on the rock and it cuts by itself; {N} switches mining off and on. Loose ore floats free. Aimed by hand from a control room it cuts faster.", "laser"],
 				["THE COLLECTOR", "Ore near your ship is pulled aboard into storage: one kind per room.", "collect"],
 				["ARRIVE", "Stop in the Exchange's ring: a contract whose goods you carry pays out, and you can trade. Docked at your own base, the hold unloads by itself.", "dock"],
 				["TRADING", "{Y} opens the station panel: sell ore, buy what's cheap here. CONTRACTS pay a delivery about %d times its goods, to the first team that brings them. Your yard at home lists them too." % int(Merchants.DELIVER_PAY), "trade"],
