@@ -2,15 +2,13 @@ class_name BaseRaid
 extends RefCounted
 ## Inside your own Outpost while it is shot at (vision, 29 Dec,
 ## specs/lone-defender-plan.md): about one part breaks every two seconds and one
-## person needs five for one, so who mends alone loses. Nor does a person at a gun
-## do more than the crewmate there, but one in a docked Ranger shot down four of five
-## (crew, 29 Dec). So: the ship at the dock, for one person at a time; then the broken
-## reactor, then a gun that reaches a raider; holes, fires elsewhere and broken parts
-## are orders only from the third person on.
+## person needs five for one, so who mends alone loses. So: the broken reactor, then
+## a gun that reaches a raider; the armed ship at the dock when no gun reaches any;
+## holes, fires elsewhere and broken parts are orders only from the third person on.
 
 const LOST := 3.0        # s a raider must be out of a gun's reach before the arrow gives it up
 const LOOK := 0.25
-const SHIP_FIRST := true   # false: the ship only when no gun reaches anybody
+const SHIP_FIRST := false   # true: the ship before reactor and gun, for one person at a time
 const MENDERS_FROM := 3
 const REACTOR := "REACTOR BROKEN: mend it, the guns need it"
 
