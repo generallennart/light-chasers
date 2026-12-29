@@ -10,6 +10,11 @@ LIGHT CHASERS
 To play together: be on the same network. One of you presses SKIRMISH or
 GALAXY MATCH; when the others press either button, they join that game.
 
+NEW IN v0.23.1 (one mend)
+- A ship changed at the dock now gets the doors of its new drawing. In v0.23 it
+  kept the old ship's doors, and most of its rooms could not be reached.
+- The start menu says which version you have. Everyone in a match needs the same.
+
 NEW IN v0.23 (crewmates are people, ships grow at your dock)
 Everybody in a match needs this same version. Start the game once on every
 computer before the party: the first loading is by far the longest.
