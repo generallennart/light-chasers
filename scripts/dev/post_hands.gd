@@ -46,8 +46,10 @@ func _run() -> void:
 	econ.jumps_left[id] = EconDefs.START_JUMPS
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	_phys_frames = 0
+	shift_from = 0.0      # a miner makes 3 m/s without it: the last kilometre is cruised too
+	shift_left = 120.0
 	hand("in a %s, field %s, unloads at %s" % [ship().design.name, g.system(field_sys).name, sink.display_name()])
-	if field.is_finite() and not await _fly(field_sys, func(): return field, 1200.0):
+	if field.is_finite() and not await _fly(field_sys, func(): return field, 2500.0):
 		_done("did not reach the field")
 		return
 	hand("at the field")
@@ -103,7 +105,7 @@ func _fill_up() -> void:
 			hand("no rock left")
 			return
 		hand("to a rock of %d %s, %.1f km off" % [int(econ.rock_info[best].amount), econ.rock_info[best].material, ship().global_position.distance_to(arena.rocks[best][0]) / 1000.0])
-		if ship().global_position.distance_to(arena.rocks[best][0]) > 700.0 and not await _fly(g.ship_system(ship()), func(): return arena.rocks[best][0], arena.rocks[best][1] + 400.0):
+		if ship().global_position.distance_to(arena.rocks[best][0]) > arena.rocks[best][1] + 200.0 and not await _fly(g.ship_system(ship()), func(): return arena.rocks[best][0], arena.rocks[best][1] + 60.0):
 			return
 		await _creep(func(): return arena.rocks[best][0], arena.rocks[best][1] + 28.0,
 			func(): return econ.rock_info[best].amount < 1.0 or econ.used(ship().ship_id) >= econ.capacity(ship()) * 0.95, 240.0)
