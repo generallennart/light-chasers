@@ -420,7 +420,9 @@ static func _balance_stock(econ: Node, t: int, price: Dictionary) -> void:
 		econ.set_meta("team_bot_trade", last)
 		# Value ratio (Volatiles 2, Ferrite 1) plus the haul loss and margins.
 		var ratio: float = float(EconDefs.MATERIALS[want].value) / float(EconDefs.MATERIALS[sell].value) * 1.6
-		var n: float = minf(spare, short * ratio)
+		# At least one full load: ever smaller trades left a team three Ferrite
+		# short of its first warship for minutes.
+		var n: float = minf(spare, maxf(short * ratio, SELL_LEAST / float(EconDefs.MATERIALS[sell].value)))
 		var got: float = econ.merchants.bot_trade(base, sell, n, want)
 		if got > 0.0:
 			_note(econ, t, "traded %d %s for %d %s" % [int(n), sell, int(got), want])
@@ -437,8 +439,19 @@ static func _order_best(econ: Node, t: int, list: Array, full_only: bool) -> voi
 		_try(econ, t, list[0], false)
 
 
+static var _stopped := {}   # design -> has a must-fix fault; presets never change
+
+
+static func stopped(design: String) -> bool:
+	if not _stopped.has(design):
+		_stopped[design] = DesignLib.check(DesignLib.get_design(design)).issues.any(func(it): return it.sev == DesignLib.STOP)
+	return _stopped[design]
+
+
 static func _try(econ: Node, t: int, design: String, need_full: bool) -> bool:
-	if not DesignLib.names().has(design):
+	# Ready-made ships only, and never through a STOP: a person may say "Print
+	# anyway", a bot has nobody to say it (vision 29 Dec).
+	if not DesignLib.is_preset(design) or stopped(design):
 		return false
 	var q: Dictionary = econ.quote(t, design)
 	if not q.ok or (need_full and not q.full):

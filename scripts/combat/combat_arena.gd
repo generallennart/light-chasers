@@ -481,6 +481,10 @@ func _ready() -> void:
 		match_rules.run_core_carry_test()
 	if "--core-chase-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_core_chase_test()
+	if "--home-times" in OS.get_cmdline_user_args() and match_rules:
+		var ht: Node = load("res://scripts/dev/home_times.gd").new()
+		ht.arena = self
+		add_child(ht)
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--slow-ways") and match_rules:
 			var sw: Node = load("res://scripts/dev/slow_ways.gd").new()
@@ -6748,7 +6752,7 @@ func _ship_alerts() -> void:
 		Sfx.alert("alert_fire")
 	_alert_state.fires = fires
 	_alert_state.holes = holes
-	if offline > _alert_state.offline and seated:   # on foot an empty helm takes systems off, with a sound of its own
+	if offline > _alert_state.offline and seated and me.helm_manned:   # an empty helm takes systems off, with a sound of its own (SelfSound)
 		Sfx.alert("low_energy")
 	_works_again(me, "" if not seated else str(mine.get("seat", "")))
 	# Back after it was wholly down, and holding something again: time to turn towards the enemy.

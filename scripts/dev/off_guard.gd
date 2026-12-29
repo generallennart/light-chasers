@@ -72,8 +72,13 @@ func _ready() -> void:
 	var wreck := Node3D.new()
 	arena._fx_root.add_child(wreck)
 	wreck.add_child(tag)
-	arena.request_seat(me.ship_id, "helm")
-	await get_tree().create_timer(0.4).timeout
+	for k in 40:   # the stunner of the last seat still holds you: no seat until then
+		arena.request_seat(me.ship_id, "helm")
+		await get_tree().create_timer(0.4).timeout
+		if str(arena.crew[pid].seat) == "helm":
+			break
+	if str(arena.crew[pid].seat) != "helm":
+		return _end("could not sit at the helm for the names of scrap")
 	var shown := 0
 	for size: Vector2i in SIZES:
 		get_window().size = size

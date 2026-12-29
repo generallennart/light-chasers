@@ -1132,7 +1132,9 @@ func ask_print(design_name: String) -> void:
 
 
 ## Host: a player's own ship, as a ship code. Checked as the builder checks
-## a ship; a refused one is answered with the reason, never dropped silently.
+## a ship's code; a refused one is answered with the reason, never dropped
+## silently. A ship with a STOP is printed: the builder has asked ("Print
+## anyway"), and a warning never blocks (G). It used to be turned down here.
 @rpc("any_peer", "call_local", "reliable")
 func request_print_code(code: String) -> void:
 	if not multiplayer.is_server():
@@ -1143,7 +1145,7 @@ func request_print_code(code: String) -> void:
 	var c = arena.crew.get(peer)
 	if c == null or arena.team_out(int(c.team)):   # a team that is out only watches
 		return
-	var got: Array = DesignLib.from_code_checked(code)
+	var got: Array = DesignLib.from_code_checked(code, true)
 	var d: Dictionary = got[0]
 	if d.is_empty():
 		var why := str(got[1])
