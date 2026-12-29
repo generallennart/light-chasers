@@ -14,6 +14,10 @@ var fails: Array = []
 func _ready() -> void:
 	Net.settings.bots = Net.BOTS_DUMMIES   # crews count for control, nobody fires
 	await _frames(3)
+	if "--lock-free" in OS.get_cmdline_user_args():
+		await _lock_free()
+		get_tree().quit()
+		return
 	if "--own-way" in OS.get_cmdline_user_args():   # that part alone
 		await _keys_own_way()
 	elif "--nose-way" in OS.get_cmdline_user_args():   # that part alone
@@ -3267,3 +3271,45 @@ func _tractor_rest() -> void:
 	var cfg: Array = b.find_children("*", "MultiplayerSynchronizer", true, false)
 	_check(cfg.any(func(y): return y.replication_config.has_property(NodePath(".:hold_left")) and y.replication_config.has_property(NodePath(".:beam_rest"))) and "beam_rest" in Refit.SAME, "both clocks go to every screen")
 	a.tractor_on = ""
+
+
+## --lock-free: how fast each drawing flies ahead, back, sideways and up, with the lock and without.
+func _lock_free() -> void:
+	const DT := 0.05
+	for n in DesignLib.names():
+		var row := []
+		for boost in [false, true]:
+			for dir: Vector3 in [Vector3(0, 0, -1), Vector3(0, 0, 1), Vector3(1, 0, 0), Vector3(0, 1, 0)]:
+				for lock in [true, false]:
+					var two := await _pair(n, "Ranger", 600.0 if dir.z >= 0.0 else 850.0)
+					var s: Node = two[0]
+					var foe: Node = two[1]
+					if s == null or foe == null:
+						continue
+					_occupy(s, "helm")
+					s.manned_seats = PackedStringArray(["helm"])
+					s.helm_manned = true
+					s.target_id = foe.ship_id
+					s.velocity = Vector3.ZERO
+					var top := 0.0
+					var most := 0.0
+					var t90 := 0.0
+					var seen := []
+					for k in 200:
+						var to: Vector3 = s.global_position.direction_to(foe.global_position)
+						s.inputs["helm"] = {"pilot": 1, "lock": lock, "face": Vector3.ZERO, "heading": to, "move": dir, "boost": boost}
+						Supply.charge(s, 1.0)
+						s.assign_control()
+						s.simulate(DT, arena)
+						foe.velocity = Vector3.ZERO
+						if k % 2 == 0:
+							foe.global_position = s.global_position + to * 600.0   # it keeps its distance
+						seen.append(s.velocity.length())
+					top = seen[-1]
+					most = seen.max()
+					for v in seen:
+						t90 += DT
+						if v >= top * 0.9:
+							break
+					row.append("%.1f/%.1f" % [top, t90])
+		print("[lock free] %s | %s" % [n, " | ".join(row)])
