@@ -3463,13 +3463,15 @@ func _declutter_labels() -> void:
 		var on_disc := func(q: Rect2) -> bool: return discs.any(func(dr: Rect2) -> bool: return dr.size.x > 24.0 and disc_hits(dr, q))
 		var no_dot: bool = it[5] == null and hazard and not str(it[1].text).get_slice(" · ", 0) in DISC_NAMES and on_disc.call(Rect2(it[3] - Vector2(3, 3), Vector2(6, 6)))
 		# A plain name on a star's disc reads as that star's name: it hides
-		# until the disc is clear. Only a jump point steps aside instead.
-		if not hazard and not it[1].has_meta("compass") and not str(it[1].text).begins_with("JUMP") and it[1].text != "POINT OF NO RETURN" and on_disc.call(r0):
+		# until the disc is clear. A jump point steps aside instead, and a find
+		# (DERELICT, CACHE): it is told only from near, and you fly right at it.
+		if not hazard and not it[1].has_meta("compass") and not str(it[1].text).begins_with("JUMP") and it[1].text != "POINT OF NO RETURN" and not it[1].has_meta("label_within") and on_disc.call(r0):
 			it[1].visible = false
 			it[1].set_meta("declutter_hidden", true)
 			continue
 		var steps: Array = [Vector2.ZERO]
 		var plain_disc: bool = str(it[1].text).begins_with("JUMP") \
+			or it[1].has_meta("label_within") \
 			or it[1].has_meta("site")   # you often fly right at it: it steps off the aim ring; a gate never loses its name to another place in its direction (28 Dec)
 		if hazard or plain_disc or it[1].has_meta("steps_aside") or it[1].has_meta("label_tab"):   # (a landmark keeps its name when you aim at it, a far star when you ask with TAB)
 			# Nearest first: sideways, then up/down, then both (a crowded
