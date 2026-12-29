@@ -1,30 +1,42 @@
-// The lamps at an Outpost's guns (GunLamps): round, steady, never smaller than a
-// few pixels, so that they can be counted from where a raider flies.
+// The lamps at an Outpost's guns (GunLamps): short pale bars, all level with the
+// base's decks, steady, never smaller than a few pixels, so that they can be told
+// from stars and counted from where a raider flies. (Not along the barrel: a live
+// gun's barrel points at whoever looks, and a bar seen end on is a dot again.)
 shader_type spatial;
 render_mode unshaded, cull_disabled, skip_vertex_transform, shadows_disabled, depth_draw_never;
 
-uniform float pull = 1.6;
-const float LAMP = 0.6;   // m
-const float LEAST = 2.5;  // pixels, its radius
-
+uniform float pull = 2.0;
 const vec3 PALE = vec3(0.80, 0.87, 0.92);
-varying flat float soft;
+const vec2 LAMP = vec2(1.1, 0.34);   // m, half its length and height
+const vec2 LEAST = vec2(3.6, 1.3);   // pixels, the same
+
+varying flat float ratio;   // length by height
+varying flat float soft;    // a pixel, in heights
+varying vec2 at;            // in heights
 
 void vertex() {
 	float on = step(0.5, length(MODEL_MATRIX[0].xyz));
 	vec3 p = (VIEW_MATRIX * vec4(MODEL_MATRIX[3].xyz, 1.0)).xyz;
 	float px = length(p) * 2.0 / (abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y);
-	float r = max(LAMP, LEAST * px) * on;
-	p += vec3(VERTEX.xy * r, 0.0);
-	p -= normalize(p) * (pull + r);   // out of the hull it stands on
-	soft = clamp(px / max(r, 0.001), 0.05, 0.5);
+	vec2 r = max(LAMP, LEAST * px);
+	vec3 to = normalize(p);
+	vec3 up = mat3(VIEW_MATRIX) * MODEL_MATRIX[1].xyz;
+	vec3 side = cross(to, up);
+	// From straight above or below no line is level: the base's own width.
+	side = length(side) > 0.05 ? side : cross(to, mat3(VIEW_MATRIX) * MODEL_MATRIX[2].xyz);
+	side = normalize(side + vec3(1e-5, 0.0, 0.0));
+	vec2 wide = r + px;   // room for its soft edge
+	p += (side * VERTEX.x * wide.x + normalize(cross(side, to)) * VERTEX.y * wide.y) * on;
+	p -= to * (pull + r.x);   // out of the hull it stands on
+	at = VERTEX.xy * wide / r.y;
+	ratio = r.x / r.y;
+	soft = px / r.y;
 	VERTEX = p;
 	NORMAL = vec3(0.0, 0.0, 1.0);
 }
 
 void fragment() {
-	float d = length(UV * 2.0 - 1.0);
-	float heart = 1.0 - smoothstep(0.2, 0.65, d);
-	ALBEDO = mix(PALE * 0.72, vec3(1.0), heart);
-	ALPHA = 1.0 - smoothstep(1.0 - soft, 1.0, d);
+	float d = length(vec2(max(abs(at.x) - ratio + 1.0, 0.0), at.y));
+	ALBEDO = mix(PALE * 0.8, vec3(1.0), 1.0 - smoothstep(0.2, 0.8, d));
+	ALPHA = 1.0 - smoothstep(1.0 - soft * 0.5, 1.0 + soft * 0.5, d);
 }

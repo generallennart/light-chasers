@@ -3,8 +3,8 @@ extends MultiMeshInstance3D
 ## A lamp at every gun of an Outpost that runs, out when the gun is off, broken or
 ## lost: when the command deck falls, a raider counts two lamps where nine were
 ## (vision, 29 Dec: no line on the screen for it). A gun is some four pixels wide
-## from 300 m, so its paint tells nothing there. A plain pale light, bigger than a
-## star of the sky, steady; on exactly while that gun can fire. One mesh, one draw.
+## from 300 m, so its paint tells nothing there. A short pale bar, never
+## a dot like a star; steady; on exactly while that gun can fire. One mesh, one draw.
 
 const POLL := 0.2   # s
 const PULL := 2.0   # m a lamp stands out of its gun, towards who looks
