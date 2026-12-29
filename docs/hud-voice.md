@@ -38,6 +38,14 @@ Words: the pilot room is COCKPIT, BRIDGE or COMMAND DECK (Clarity.brain_word); "
 - Seat line (text form, top left): `Ship  PILOT  F stand up  Tab info  F1 help`
 - First gate notice: `JUMP GATE: tap SPACE to jump to X. It charges a few seconds; tap again to cancel`
 
+## A gun a person sits at comes first, the shields pay only on GUNS FIRST (SeatFirst; vision, 29 Dec; `--no-seat-first`: as before)
+- The row at a gun, only when sitting down switches something off: `[F] MAN GUN 3 · switches off 2 PILOT GUNS`. The pilot's own guns are `PILOT GUNS`, as on the ship bar
+- A gun the shields leave nothing for, amber: `[F] MAN GUN 3 · stays off: SHIELDS FIRST, the pilot's P changes it` (P's choice by its name). On the ship bar it says `SHIELDS FIRST`, not `NO ONE`
+- Whoever sits there anyway: `GUNS OFF: SHIELDS FIRST`, on both bars
+- Everybody aboard, once, when it happens: `GUN 3 ON · 2 PILOT GUNS OFF to pay for it`; the dearest first, shields always by name
+- The pilot's P: its own answer; only while pods pay for a seat `BOARDING, after the guns people sit at`
+- F1 at a gun: `A gun you sit at fires before point defence, pods and the pilot's guns. It takes the shields only on GUNS FIRST`
+
 ## Gun seat (gun_sight, volley_bar)
 - Until the first shot: `[MOUSE] aim  [CLICK] fire  [HOLD RIGHT CLICK] zoom`
 - `T: lock the nearest enemy (shows where to lead)`
@@ -321,6 +329,7 @@ A number is said once: while R is held the bar over your head shows the percent 
 - More: three named groups, VIEW / PLAN / HELPERS, the rare ones behind `More` (`More  (1 on)` when a hidden one is on). A toggle says its state on itself: `Skin (K): ON`. Every switch writes one status line with its key: `Skin off (K): the grey armour stays, new parts get none. K turns it back on.` / `Ghost on (G): new parts are only planned, crew build them later (R).` / `Auto doors on (O): added 2 doors.`
 - Ghosts are a plan, never a part: no skin round them, no check counts them, the grid shows a dashed box with `GHOST`, the sheet lists `Planned (ghosts, not built): 2 laser S`. Placing one: `Planned Laser S and its mirror copy as a ghost: your crew builds it in the field (R).` The only cockpit or reactor a ghost: `ONLY A GHOST`.
 - PAINT sits right under the 3D picture, which never scrolls away. A click closes the hull in the picture until the mouse is back on the grid and says `Paint: dark, stripes. Hull and armour change, your team colour stays.`
+- Games of another version (29 Dec): `Lena's game has v0.23.1, you have v0.24. Both need v0.24.`, the newer one of the two named; before v0.24 a game does not tell its own: `Lena's game has an older version, you have v0.24. Both need v0.24.` Pressed all the same: `... Press again to start your own.` Under the title: `v0.24 · everyone in a match needs the same version`.
 - Codes: `Code of Ranger copied: a friend gets it with Paste code.` No character counts, no `LC1:`. A bad paste says which of three it is: `That is not a ship code. ...` / `This ship code is cut short: its end is missing. ...` / `This ship is from a newer version of the game. ...`
 - Unsaved work: New, Load, Paste, Menu and the lessons ask once, only when the ship changed since its last save: `Ranger has changes you did not save.` Save / Discard / Cancel.
 - Delete asks: `Delete My ship?` `It leaves your saved ships for good.` `It stays open here until you load another one.` Keep it / Delete. Enter and Esc keep it. Not saved: `My ship is not saved, so there is nothing to delete.` Kept: `Kept My ship.`

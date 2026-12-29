@@ -104,6 +104,8 @@ static func lines(r: String, ctl: Node) -> Array:
 					left.append(["CLICK", "mark the enemy part the crew's guns go for", "lock"])
 				right.append(["T", "next enemy", "next"])
 				right.append(["", "No gun is linked to this room", "fire"])
+			if SeatFirst.on and r != "control":
+				right.append(["", "A gun you sit at fires before point defence, pods and the pilot's guns. It takes the shields only on GUNS FIRST", "cp"])
 			right.append([man, "stand up", "walk"])
 		"walk":
 			left = [[_caps("W A S D"), "walk", "walk"], ["MOUSE", "look", "mouse"]]

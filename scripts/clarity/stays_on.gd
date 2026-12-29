@@ -14,7 +14,7 @@ static func name_of(s: Node) -> String:
 
 ## An answer to P: TopPlates shows it at once.
 static func is_line(text: String) -> bool:
-	return WHAT.has(text.get_slice(":", 0))
+	return WHAT.has(text.get_slice(":", 0).get_slice(",", 0))
 
 
 var _ship := 0
@@ -32,6 +32,8 @@ func answer(s: Node, seat: String) -> String:
 	if not new:
 		return ""
 	var name := name_of(s)
+	if SeatFirst.choice(s) != "":
+		return SeatFirst.choice(s)
 	if _told.has(name):
 		return name
 	_told[name] = true
