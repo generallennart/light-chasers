@@ -194,7 +194,7 @@ const COURSES := [
 				["THE ROCK", "Fly close to a rock and stop: the mining laser reaches 150 m.", "stop"],
 				["THE LASER", "Nose on the rock and it cuts by itself; {N} switches it off and on. Loose ore floats free. Aimed by hand from a control room it cuts faster.", "laser"],
 				["THE COLLECTOR", "Ore near your ship is pulled aboard into storage: one kind per room.", "collect"],
-				["DOCKING", "Fly into a station's ring and stop: you're docked. A contract whose goods you carry pays out.", "dock"],
+				["DOCKING", "Fly into a station's ring and stop: you're docked. A contract whose goods you carry pays out. At your own base the hold unloads by itself.", "dock"],
 				["TRADING", "{Y} opens the station panel: sell ore, buy what's cheap here. CONTRACTS pay a delivery about %d times its goods, to the first team that brings them. Your yard at home lists them too." % int(Merchants.DELIVER_PAY), "trade"],
 				["MONEY AT HOME", "Your base earns Scrip by itself, %d a minute, and %d more for each of you who is at home. {Y} there also buys and sells materials, always at a worse price than an Exchange." % [int(HomeMarket.TEAM_PER_MIN), int(HomeMarket.HOME_PER_MIN)], "home", {"needs": "passive_money"}],
 			]}},
