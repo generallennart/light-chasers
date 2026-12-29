@@ -460,6 +460,9 @@ const LOOSE_NEAR := 500.0   # m
 var core_said := ""         # guard: the words on a Core's mark
 
 ## A diamond on the spot, or an arrow at the screen edge pointing to it.
+const LOOSE_SEEN := 5.0   # half its height in pixels
+var loose_px := 0.0
+
 func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.0, quiet := false, core := -1, who := "") -> void:
 	# The world is drawn by the split view's own camera when it is on; the
 	# root viewport camera then sits unused at the origin.
@@ -515,12 +518,24 @@ func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.
 			if Engine.get_process_frames() - Clarity.stick_ring_frame <= 2 and ring.grow(6.0).intersects(tr):
 				tp.y = ring.end.y + 24.0
 				tr.position.y = tp.y - 15.0
-				draw_line(p + Vector2(0, 14), Vector2(p.x, tr.position.y), Color(col, 0.6), 1.2)
-			for piece in Clarity.behind_panels(PackedVector2Array([p + Vector2(0, -d), p + Vector2(d, 0), p + Vector2(0, d), p + Vector2(-d, 0)])):
-				draw_colored_polygon(piece, Color(col, 0.85))
+				if tr.position.y > p.y + 14.0:
+					draw_line(p + Vector2(0, 14), Vector2(p.x, tr.position.y), Color(col, 0.6), 1.2)
+				elif tr.end.y > p.y - 20.0:   # no room under the ring over the mark itself: beside it
+					tr.position.x = p.x + 30.0
+					tp.x = tr.get_center().x
+			# A loose Core is a thing one sees (CoreArt.loose): from where it is a few
+			# pixels big the filled mark over it goes, the ring stands round it.
+			var wide := 14.0
+			if who == "loose":
+				var rise: Vector2 = split._project(0, pos + cam.global_basis.y * 3.0) if split else cam.unproject_position(pos + cam.global_basis.y * 3.0)
+				loose_px = rise.distance_to(p)
+				wide = maxf(wide, loose_px * 1.25)
+			if who != "loose" or loose_px < LOOSE_SEEN:
+				for piece in Clarity.behind_panels(PackedVector2Array([p + Vector2(0, -d), p + Vector2(d, 0), p + Vector2(0, d), p + Vector2(-d, 0)])):
+					draw_colored_polygon(piece, Color(col, 0.85))
 			var ring_pts := PackedVector2Array()
 			for i in 25:
-				ring_pts.append(p + Vector2.from_angle(TAU * i / 24.0) * 14.0)
+				ring_pts.append(p + Vector2.from_angle(TAU * i / 24.0) * wide)
 			var arcs := Clarity.behind_panels(ring_pts, true)
 			for arc in arcs:
 				draw_polyline(arc, Color(0, 0, 0, 0.8), 3.5)
