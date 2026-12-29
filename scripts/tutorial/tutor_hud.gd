@@ -368,7 +368,7 @@ static func cap_text(k: String) -> String:
 	# The game's job keys, wherever they are bound (G: rebindable).
 	var job: String = {"UP": "ladder_up", "DOWN": "ladder_down", "PEEK": "peek_deck"}.get(k, k.to_lower())
 	if Keybinds.ACTIONS.any(func(a): return a[0] == job):
-		return Keybinds.label(job)
+		return Keybinds.label(job).to_upper()   # as the game's own rows of keys write them
 	if k.length() == 1:
 		var phys := OS.find_keycode_from_string(k)
 		if phys != KEY_NONE and DisplayServer.get_name() != "headless":
@@ -389,7 +389,7 @@ func _plain(t: String) -> String:
 
 
 func _fill_line(t: String) -> void:
-	t = GlanceSheet.keep_units(GlanceSheet.when_built(t))
+	t = GlanceSheet.bare_keys(GlanceSheet.keep_units(GlanceSheet.when_built(t)))
 	for c in _line.get_children():
 		c.queue_free()
 	var re := RegEx.create_from_string("\\{[^}]+\\}|\\*\\*[^*]+\\*\\*|[^ \\t\\n{*]+")

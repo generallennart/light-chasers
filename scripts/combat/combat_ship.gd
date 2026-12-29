@@ -841,6 +841,8 @@ func set_cutaway(on: bool, deck := 0) -> void:
 		_set_layers(_sign, Clarity.LAYER_OUTSIDE if on else 1)
 	if _tank:
 		_set_layers(_tank, Clarity.LAYER_OUTSIDE if on else 1)
+	if has_node("PostMast"):   # it stood in the picture of whoever walked in a field post (30 Dec)
+		_set_layers(get_node("PostMast"), Clarity.LAYER_OUTSIDE if on else 1)
 	for big in ["SawArt", "GrinderArt"]:
 		if has_node(big):
 			LineGhost.swap(get_node(big), on)

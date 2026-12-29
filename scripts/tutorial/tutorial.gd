@@ -752,7 +752,7 @@ func _next() -> void:
 		_next_act(act + 1)
 		return
 	var st := step()
-	if st.get("over", false):   # the card stands over the match's own end page (layer 80)
+	if st.get("over") is bool:   # the card stands over the match's own end page (layer 80)
 		_layer.layer = 81
 	if st.has("enter"):
 		(st.enter as Callable).call()
@@ -910,8 +910,23 @@ func _process(delta: float) -> void:
 		Clarity.sound("ui_volley_ready")
 
 
+## The practice enemies of a drill are nobody's: once it is over the bots took
+## them, and they shot at you while you read the last page (BOMBS, 30 Dec).
+func _send_enemies_home() -> void:
+	if course.is_empty() or course.get("whole", false):
+		return
+	var mine: Dictionary = lesson.me() if lesson else {}
+	for s in arena.ships.values():
+		if s == null or not is_instance_valid(s) or not s.alive or s.team == 0 or s.design.get("base", false):
+			continue
+		if (s.has_meta("tutorial_pirate") or s.has_meta("lesson_target")) and int(mine.get("ship", -1)) != s.ship_id and int(mine.get("walk", 0)) != s.ship_id:
+			arena.ships.erase(s.ship_id)
+			s.queue_free()
+
+
 func _finish() -> void:
 	free_play = true
+	_send_enemies_home()
 	mark_done(str(course.get("id", "school")))
 	var total := Time.get_ticks_msec() / 1000.0 - _t0
 	if course.is_empty():

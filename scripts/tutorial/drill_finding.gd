@@ -18,6 +18,16 @@ func _maps() -> int:
 	return int(_hud.get("map_mode")) if _hud else -1
 
 
+## Beside the open map, under the notes on its star: at the top the card lay
+## over the map's name and those notes.
+func _beside_map() -> Rect2:
+	if _maps() <= 0:
+		return Rect2()
+	var vs: Vector2 = _hud.get_viewport_rect().size
+	var x: float = vs.x - _hud.map_left_edge(vs) + 12.0
+	return Rect2(x, vs.y * 0.36, vs.x - 12.0 - x, vs.y * 0.4)
+
+
 func _globe_rect() -> Variant:
 	return hud_rect("_globe")
 
@@ -99,10 +109,10 @@ func steps() -> Array:
 			"hint": "Ahead is the far side of the globe, behind is the near side. Spiky orange = enemy, ball = friend.",
 			"solve": func(): await until(func(): aim_step(_mark("drone")); return _nose_to(_mark("drone")) < 0.2, 30.0),
 			"limit": 60.0},
-		{"id": "sysmap", "text": "Press {M}: the **system map**. The star, worlds, stations, hazards, and you.",
+		{"id": "sysmap", "over": _beside_map, "text": "Press {M}: the **system map**. The star, worlds, stations, hazards, and you.",
 			"check": func(): return _maps() == 1 and tut._t_step > 2.5,
 			"solve": func(): await _press_map_until(1)},
-		{"id": "note", "sheet_out": [{"box": [370, 250, 865, 605]}], "sheet": 0.5, "sheet_pre": func():
+		{"id": "note", "over": _beside_map, "sheet_out": [{"box": [370, 250, 865, 605]}], "sheet": 0.5, "sheet_pre": func():
 				_aside()
 				await until(func(): return str(_hud.note_said) != "", 8.0),
 			"sheet_post": func(): my_ship().global_position = _was_at,
@@ -111,10 +121,10 @@ func steps() -> Array:
 			"hint": "Keep {TAB} held: the pointer comes out. Lay it on a square. Any mark with a note will do.",
 			"solve": _point_at_ore,
 			"limit": 60.0},
-		{"id": "galmap", "sheet_out": [{"box": [358, 310, 916, 560]}], "sheet": 1.5, "text": "{M} again: the **galaxy map**. Every system, and the gates between them.",
+		{"id": "galmap", "over": _beside_map, "sheet_out": [{"box": [358, 310, 916, 560]}], "sheet": 1.5, "text": "{M} again: the **galaxy map**. Every system, and the gates between them.",
 			"check": func(): return _maps() == 2 and tut._t_step > 2.5,
 			"solve": func(): await _press_map_until(2)},
-		{"id": "close", "text": "{M} once more closes the map.",
+		{"id": "close", "over": _beside_map, "text": "{M} once more closes the map.",
 			"check": func(): return _maps() == 0,
 			"solve": func(): await _press_map_until(0)},
 		{"id": "more", "card": true, "title": "WHAT HIDES, AND WHAT'S SHOWN",

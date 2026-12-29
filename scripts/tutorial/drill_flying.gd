@@ -284,8 +284,8 @@ const CHASER_AT := 500.0   # m: far enough to leave, near enough to be a fight
 var _home := -1
 
 const LONE_FIRST := 18.0   # s until its first load: time to lock on and see it shoot
-const AWAY := "**It stopped shooting.** Its pilot is away from the helm, fetching a battery. Close in and fire now: you have about 6 seconds."
-const BACK := "It is back at the helm. The next pause comes in about 20 seconds: stay close, and fire when its shots stop."
+const AWAY := "**It stopped shooting.** Its pilot left the cockpit to fetch a battery. Close in and fire now: you have about 6 seconds."
+const BACK := "It is back in its cockpit. The next pause comes in about 20 seconds: stay close, and fire when its shots stop."
 var _was_away := true
 
 ## One hit while its pilot is away. Too late: the card says so, and it comes again.

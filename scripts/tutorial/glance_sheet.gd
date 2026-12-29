@@ -165,6 +165,12 @@ static func when_built(t: String) -> String:
 	return t
 
 
+## A key is drawn in its own box: round brackets about it only tear the line
+## ("( RIGHT CLICK )", the first of them left alone at a line's end).
+static func bare_keys(t: String) -> String:
+	return RegEx.create_from_string("\\((\\{[^}]+\\})\\)").sub(t, "$1", true)
+
+
 static var _units: RegEx
 
 ## A number and its unit never part at a line's end (vision, 29 Dec: "300 / m").
@@ -176,7 +182,7 @@ static func keep_units(t: String) -> String:
 
 ## {cruise} -> SHIFT, {W} -> W, both as caps ("HOLD" stays a word).
 static func caps(t: String) -> String:
-	t = keep_units(when_built(t)).replace("{SLIDE}", "{%s}" % preload("res://scripts/tutorial/tutor_hud.gd").cap_text("SLIDE"))
+	t = bare_keys(keep_units(when_built(t))).replace("{SLIDE}", "{%s}" % preload("res://scripts/tutorial/tutor_hud.gd").cap_text("SLIDE"))
 	for a in Keybinds.ACTIONS:
 		t = t.replace("{%s}" % a[0], "{%s}" % Keybinds.label(a[0]))
 	var re := RegEx.new()

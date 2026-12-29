@@ -1888,6 +1888,10 @@ func _looks_guard() -> void:
 	post.wreck = 1.0
 	var alone: float = post.max_hp[Hulk.brain(post)] * Hulk.WORKS / (Defs.REPAIR_RATE * Hulk.MEND_OTHERS * FieldPost.mend_worth(post, Hulk.brain(post)))
 	_check(ps[5].contains("alone two minutes") and absf(alone - 120.0) < 8.0, "FIELD POST sheet: rebuilding a silent post's reactor alone takes two minutes (%d s)" % int(alone))
+	post.set_cutaway(true, 0)
+	var mast: Node = post.get_node_or_null("PostMast")
+	_check(mast != null and mast.find_children("*", "VisualInstance3D", true, false).all(func(v): return v.layers == Clarity.LAYER_OUTSIDE), "inside a field post its mast does not stand in the picture")
+	post.set_cutaway(false)
 	arena.ships.erase(post.ship_id)
 	post.queue_free()
 	var earn := GlanceSheet.done_words(GlanceSheet.course_by_id("mining"))
