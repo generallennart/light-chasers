@@ -32,6 +32,13 @@ func _input(e: InputEvent) -> void:
 		return
 	if e is InputEventKey and e.pressed and not e.echo:
 		if e.keycode == KEY_M:
+			var at := get_viewport().gui_get_focus_owner()
+			if at is LineEdit or at is TextEdit:
+				return   # a letter of a name
+			var shop: Control = arena.economy.view.hud if arena.get("economy") != null and arena.economy.view != null else null
+			if shop != null and shop.panel_open():   # it opened behind the yard, and stood there when you closed that (28 Dec)
+				shop.close_panels()
+				map_mode = 0
 			map_mode = (map_mode + 1) % 3
 			queue_redraw()
 		elif e.physical_keycode == Keybinds.key("jump"):
@@ -533,13 +540,17 @@ func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.
 # --- Compass and status --------------------------------------------------------
 
 var compass_box := Rect2()   # guard
+var heading_now := 0.0       # guard
 func _draw_compass(vs: Vector2) -> void:
 	var split: bool = arena.controller != null and arena.controller._split_on()
 	var cam := get_viewport().get_camera_3d()
 	if cam == null:
 		return
+	if split:
+		cam = arena.controller._split._cams[0]   # the picture you see; the other one stands still behind it: "Heading 000°" all match long
 	var f := -cam.global_basis.z
 	var heading := rad_to_deg(atan2(f.x, -f.z))
+	heading_now = heading
 	var pitch := rad_to_deg(asin(clampf(f.y, -1, 1)))
 	# Top of the left (own ship) view, right of the sensor globe, clear of
 	# the ship title on the right of that view.

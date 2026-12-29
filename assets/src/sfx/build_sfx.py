@@ -1070,3 +1070,5 @@ out("load_switch", [[L(F("v22", 267895), start=2.12, dur=0.35, pitch=0.7, hp=220
 out("plate_bolt", [[L(F("v22", 349398), start=t, dur=0.3, pitch=0.85, hp=200, fout=0.08), L(F("v22", 349398), start=t + 0.32, at=0.42, dur=0.45, pitch=0.8, hp=200, fout=0.12)] for t in (0.02, 4.42)], tilt=(0.5, 0.5), peak=-3.0)
 # Your field post falls silent: a hydraulic press is switched off under load and stops dead.
 out("post_silent", [[L(F("v22", 866648), start=24.3, dur=2.6, pitch=0.75, hp=110, fin=0.02, fout=0.5)]], tilt=(0.4, 0.4), peak=-3.0)
+# The last warning before your ship is lost (NearEnd's plate): the stall horn of a real light aeroplane, two blasts.
+out("alert_end", [[L(S("Beechcraft Baron 58 - t12"), start=12.0, at=t, dur=d, hp=250, lp=5000, fin=0.004, fout=0.05) for t, d in ((0.0, 0.26), (0.36, 0.5))]], tilt=(0.5, 0.5))

@@ -1087,6 +1087,7 @@ func _step_notice(delta: float) -> void:
 		_notice.queue_redraw()
 	_boarder_watch(delta)
 	_near_end()
+	RefusedShot.watch(arena.ships.get(int(_my().get("ship", 0))), str(_my().get("seat", "")))
 	_lay_answer()
 
 
@@ -1231,6 +1232,8 @@ func _near_end() -> void:
 	var line := near_end.tell(s, shooter if shooter != null and shooter.alive else null, sooner)
 	if line != "":
 		_show_notice(line)
+		if NearEnd.of(s).kind != "heart" or not NearEnd.red(NearEnd.of(s)):   # a reactor that far down rings by itself (arena._ship_alerts)
+			Sfx.alert("alert_end")
 
 
 ## "No enemy in sight" goes the moment one is: in fog a ship that closes in is
@@ -6029,7 +6032,7 @@ func scanned_target() -> Array:
 ## Screen rects of the HUD panels, for labels that must not hide under them.
 func _publish_hud_blocks() -> void:
 	var out: Array[Rect2] = []
-	for c in [own_panel, ship_bar, supply_bars, _volley_bar, _tgt_panel, _globe]:   # globe: notices kept off it
+	for c in [own_panel, ship_bar, supply_bars, _volley_bar, _tgt_panel, _globe, _target_view]:   # globe: notices kept off it; the target window of a gun: HEAT BAND ran into it
 		# A panel faded out to nothing blocks nothing (the hidden target card
 		# in the gun seat swallowed the target's name and bracket corners).
 		if c != null and is_instance_valid(c) and c.is_visible_in_tree() and c.modulate.a > 0.05:

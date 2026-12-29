@@ -411,6 +411,11 @@ static func under_marks(r: Rect2, but := Rect2()) -> bool:
 	return false
 
 
+## The marks under_marks() asks.
+static func marks_now() -> Array[Rect2]:
+	return _marks + _marks_prev if Engine.get_process_frames() - _marks_frame <= 2 else ([] as Array[Rect2])
+
+
 ## The same for a mark that moves: `mine` = its own places of the last frames.
 static func on_marks(r: Rect2, mine: Array) -> bool:
 	if Engine.get_process_frames() - _marks_frame > 2:
