@@ -2763,6 +2763,8 @@ func request_seat(ship_id: int, seat: String) -> void:
 	var no := Respawn.change_line(Respawn.change(self, peer, s), s)
 	if no != "":
 		notify_peer(peer, no)
+		if economy:
+			economy._answer(peer, "", false)   # it sounds like any refused press
 		_sync_crew.rpc(crew)   # their page did not know it yet
 		return
 	if seat == "crew" and match_rules and match_rules.is_base(s):

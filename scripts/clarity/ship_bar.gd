@@ -1111,6 +1111,7 @@ func _layout_in(vs: Vector2) -> void:
 	_foot = _foot_line()
 	_keys = _key_row()
 	_ask = _ask_rows()
+	_call()
 	_line_chips = false
 	_more = 0
 	_tight = false
@@ -1529,6 +1530,20 @@ func _ask_rows() -> Array:
 	if a.foe.ship_id != _ship.target_id:
 		rows.append("on " + Sides.named(a.foe))
 	return rows
+
+
+## The request calls once, with its words: not again for the same one within CALL_AGAIN,
+## and after an alarm, never over it (vision, 29 Dec).
+const CALL_AGAIN := 20.0
+var calls := 0        # guard
+var _called := {}     # who|what -> game time it last stood there
+func _call() -> void:
+	if _ask.is_empty():
+		return
+	var now := Defs.game_time()
+	if now - float(_called.get(_ask[0], -INF)) < CALL_AGAIN or Sfx.crew_call():
+		calls += int(now - float(_called.get(_ask[0], -INF)) >= CALL_AGAIN)
+		_called[_ask[0]] = now
 
 
 func _head_h() -> float:

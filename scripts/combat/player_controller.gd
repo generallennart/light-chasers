@@ -2132,6 +2132,8 @@ func take_docked() -> bool:
 		return false
 	if take[2]:
 		arena.request_seat.rpc_id(1, take[1], "helm")
+	else:
+		Sfx.refused()   # its row counts down
 	return true
 
 
@@ -2386,12 +2388,16 @@ func _process(delta: float) -> void:
 				_notice.text = ""
 				_notice.modulate.a = 0.0
 				break
-	if seat_snd != _seat_sound and _camera:
-		if _my().get("walk", 0) != 0 or _seat_sound != "":
-			Sfx.play("man_station", Ear.at(self))   # at your own ear
+	if _camera:
+		# Sitting down, standing up, and from helm to helm: always the one sound, not
+		# where a match or a new life only puts you.
+		var sat := "" if _my().is_empty() or float(_my().get("dead", 0.0)) > 0.0 else "%s@%d" % [seat_snd, int(_my().get("ship", 0)) if seat_snd != "" else 0]
+		if sat != _sat and sat != "" and _sat != "":
+			Sfx.play("man_station", Ear.at(self), 0.0, 0.0, Ear.node if is_instance_valid(Ear.node) else null)   # it goes along with your ear to the new place
 			if seat_snd != "" and not _headless:
 				FirstTime.mark("man")   # first-time hints fade (tutorial thread)
-		_seat_sound = seat_snd
+		_sat = sat
+	_seat_sound = seat_snd
 	var fs = arena.ships.get(_my().get("ship", 0))
 	Clarity.fight_now = fs != null and fs.alive and _my().get("seat", "") != "" and float(_my().get("dead", 0.0)) <= 0.0 and ShipSystems.in_fight(fs, arena)
 	_step_arrival()
@@ -3340,7 +3346,8 @@ static func _is_key(event: InputEvent, action: String) -> bool:
 	return ek.physical_keycode == k or (ek.physical_keycode == KEY_NONE and ek.keycode == k)
 var _crew_overlay: Control
 var _dev_action: Dictionary = {}   # review shots only (--shot-bar)
-var _seat_sound := ""   # last seat, for the man_station sound
+var _seat_sound := ""   # last seat
+var _sat := ""          # seat and ship as last heard, "" = none or dead
 var _dev_peek := _dev_peek_arg()   # review shots: --peek-deck[=up]
 static func _dev_peek_arg() -> String:
 	for a in OS.get_cmdline_user_args():
