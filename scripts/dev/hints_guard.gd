@@ -6576,6 +6576,13 @@ func _cut_words() -> String:
 			out = "beside ore the key row has no HOLD CLICK: %s" % [sight.keys_now]
 		if out != "":
 			break
+	var full_now := [false]
+	var stay := _hold
+	_hold = func() -> void:
+		stay.call()
+		var e: Array = econ.view.snap.get("ships", {}).get(s.ship_id, [])
+		if full_now[0] and e.size() > 14:
+			e[14] = true
 	for row: Array in [["beside the rock", 45.0, 1.0, "", false], ["400 m away", 400.0, 0.0, "TOO FAR", false]]:
 		if out != "":
 			break
@@ -6592,6 +6599,28 @@ func _cut_words() -> String:
 		print("[hints] %s: %s, HOLD CLICK %s" % [row[0], sight.cut_now, key])
 		if sight.cut_now.word != "" or sight.cut_now.tile != row[3] or key != row[4]:
 			out = "%s the seat reads %s, HOLD CLICK %s" % [row[0], sight.cut_now, key]
+		# Pressed where no laser can answer: the dry click, and only there.
+		for why: String in ["", "OFF", "HOLD FULL"] if row[2] == 1.0 else [""]:
+			look.call(c)
+			if why == "OFF":
+				for i: int in HandCut.lasers(s):
+					s.ion_t[i] = 4.0
+			full_now[0] = why == "HOLD FULL"
+			await _wait(0.8)
+			var before: int = RefusedShot.refused
+			for down in [true, false]:
+				var e := InputEventMouseButton.new()
+				e.button_index = MOUSE_BUTTON_LEFT
+				e.pressed = down
+				Input.parse_input_event(e)
+				await _wait(0.3)
+			var dry: int = RefusedShot.refused - before
+			print("[hints] pressed %s, %s: %s, %d dry clicks" % [row[0], why, sight.cut_now, dry])
+			if out == "" and dry != int(why != "" or row[2] == 0.0):
+				out = "%s, %s, pressed: %d dry clicks" % [row[0], why, dry]
+			full_now[0] = false
+			for i: int in HandCut.lasers(s):
+				s.ion_t[i] = 0.0
 	# With a gun at the same seat: beside a rock it cuts, with an enemy near it shoots.
 	var t: Node = arena.ships[arena.spawn_ship_at(int(_me.team), "Tandem", DesignLib.get_design("Tandem"), c + Vector3(0, 60, float(arena.rocks[rk][1]) + 60.0), 0.0, int(_me.system))]
 	t.set_meta("tutorial_safe", true)

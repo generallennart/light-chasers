@@ -2099,9 +2099,10 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and _my().get("seat", "") != "":
 		var ship = arena.ships.get(_my().get("ship", 0))
 		if ship != null and not click_cuts(ship, _my().seat, 0.0).is_empty():
+			RefusedShot.cut(ship, _my().seat, _pilot_hud._hold_full(ship))
 			return   # that press cuts, the gun stays still
 		_volley += 1
-		RefusedShot.press(ship, _my().seat)
+		RefusedShot.press(ship, _my().seat, gun_sight != null and gun_sight.cut_now.get("tile", "") == "TOO FAR")
 
 
 func _call(method: String, args: Array = []) -> void:
