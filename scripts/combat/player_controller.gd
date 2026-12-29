@@ -3241,6 +3241,7 @@ func _physics_process(delta: float) -> void:
 		input = dev_input.duplicate()   # dev tools fly a headless run, or pictures (cool_bench); a copy: "by" below must not fill an empty one
 	elif seat == "helm":
 		input = _pilot_input(ship, delta)
+		_step_sits(ship, input, delta)
 		# Space: jump (at a jump point). Shift held: cruise. K held: detonate charges.
 		if _space_down_at >= 0.0:
 			_space_held += minf(delta, 0.1)
@@ -6252,6 +6253,21 @@ func waiting_keys(of: Array) -> String:
 					break
 		out.append(nm.to_upper())
 	return " ".join(out)
+
+
+## Under fire and no key for a while: the one large order (SitsStill). HUD draws sits.order.
+var sits := SitsStill.new()
+var _sits_volley := 0
+
+func _step_sits(ship: Node, input: Dictionary, delta: float) -> void:
+	var acts: bool = not (input.get("move", Vector3.ZERO) as Vector3).is_zero_approx() or _volley != _sits_volley \
+		or Input.is_physical_key_pressed(Keybinds.key("cruise")) or _space_down_at >= 0.0
+	_sits_volley = _volley
+	var foes: Array = _fx.firing.keys().map(func(id: int) -> Node: return arena.ships.get(id)).filter(func(o: Node) -> bool: return is_instance_valid(o) and o.alive) if _fx != null else []
+	# The last warning, a jump and what holds the ship have their own order in that place.
+	var free: bool = not in_lesson() and NearEnd.shown(ship).is_empty() and ship.jump_charge <= 0.0 and not (jump_plate != null and jump_plate.stands()) \
+		and not ShipSystems.stunned(ship, "helm")
+	sits.step(arena, ship, foes, acts, pilot_locked(), free, delta)
 
 
 func _pilot_input(ship: Node, delta: float) -> Dictionary:

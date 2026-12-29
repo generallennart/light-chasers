@@ -95,7 +95,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _tips_wait, _news_soft, _drive_ring, _goal_fight, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _base_sees, _dead_base, _no_command, _roof_small, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _near_far, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _no_cockpit, _seat_pays, _every_page, _hit_marks, _blocked, _line_gap, _tractor_jump, _even_duel, _empty_seats, _news_bright, _gate_named, _names_wait, _fog_lifts, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _end_orders, _deep_scan, _seat_gone, _dead_waits, _shot_off, _fires_at_us, _fires_at_helm, _who_holds, _gas_flash, _unheard, _star_wakes, _let_go, _deck_falls, _yard_lifts, _shell_back, _not_yours, _core_and_seat, _door_drone, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dock_words, _mast, _own_marks, _friend_before, _mate_lost, _called_away, _told_grey, _arc_words, _news_still, _dense_tile, _deck_names, _deck_way, _finds, _vault_shuts, _greets, _jump_words, _dies]:
+	for part: Callable in [_goal, _sits_still, _tips_wait, _news_soft, _drive_ring, _goal_fight, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _base_sees, _dead_base, _no_command, _roof_small, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _near_far, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _no_cockpit, _seat_pays, _every_page, _hit_marks, _blocked, _line_gap, _tractor_jump, _even_duel, _empty_seats, _news_bright, _gate_named, _names_wait, _fog_lifts, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _end_orders, _deep_scan, _seat_gone, _dead_waits, _shot_off, _fires_at_us, _fires_at_helm, _who_holds, _gas_flash, _unheard, _star_wakes, _let_go, _deck_falls, _yard_lifts, _shell_back, _not_yours, _core_and_seat, _door_drone, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dock_words, _mast, _own_marks, _friend_before, _mate_lost, _called_away, _told_grey, _arc_words, _news_still, _dense_tile, _deck_names, _deck_way, _finds, _vault_shuts, _greets, _jump_words, _dies]:
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -9282,6 +9282,70 @@ func _tractor_jump() -> String:
 	s.jump_note = ""
 	arena.ships.erase(foe.ship_id)
 	foe.queue_free()
+	arena._put_in_seat(1, was, "helm")
+	return out
+
+
+## Under fire and nothing done for SitsStill.WAITS s: one order. Lock on against one of
+## our size, leave against more or a bigger one, none beside the last warning, none once
+## something is done, and the lock is told once a match (critic, vision, 30 Dec).
+func _sits_still() -> String:
+	var was: int = await _board("Ranger")
+	var s: Node = _me
+	s.remove_meta("tutorial_safe")
+	var at: Vector3 = s.global_position + Vector3(0, 4000, 0)
+	var small: Node = await _foe("Ranger", at + Vector3(0, 0, -300))
+	var big: Node = await _foe("Vanguard", at + Vector3(200, 0, -300))
+	var brain: int = NearEnd.last_of(s, "brain")
+	var st := {"fire": [], "low": false}
+	for o: Node in [small, big]:
+		o.set_meta("tutorial_safe", true)
+	_hold = func() -> void:
+		s.global_position = at
+		s.global_basis = Basis.IDENTITY
+		s.velocity = Vector3.ZERO
+		arena.economy.jumps_left[s.ship_id] = 2
+		for i in s.types.size():
+			s.hp[i] = s.max_hp[i] * (0.3 if i == brain and st.low else 1.0)
+		small.global_position = at + Vector3(0, 0, -300)
+		big.global_position = at + Vector3(200, 0, -300)
+		small.velocity = Vector3.ZERO
+		big.velocity = Vector3.ZERO
+		_ctl._fx.shooters.clear()
+		_ctl._fx.firing.clear()
+		for o: Node in st.fire:
+			_ctl._fx.shooters[o.ship_id] = 5.0
+			_ctl._fx.firing[o.ship_id] = [Defs.game_time(), 5.0]
+	if _ctl.pilot_locked():
+		await _right_click()
+	_ctl.sits = SitsStill.new()
+	var out := ""
+	for c: Array in [["nobody fires", [], false, 5.0, ""], ["one Ranger, 2 s", [small], false, 2.0, ""], ["one Ranger, 5 s", [small], false, 3.0, "lock"], ["the last warning", [small], true, 1.0, ""],
+			["mended", [small], false, 5.0, "lock"], ["two of them", [small, big], false, 1.0, "leave"], ["a frigate alone", [big], false, 1.0, "leave"], ["it stops", [], false, 0.5, ""],
+			["a key each second", [small], false, -6.0, ""], ["locked", [small], false, 5.0, ""], ["the lock let go", [small], false, 5.0, ""], ["a frigate again", [big], false, 1.0, "leave"]]:
+		st.fire = c[1]
+		st.low = c[2]
+		if c[0] in ["locked", "the lock let go"]:
+			await _right_click()
+			if _ctl.pilot_locked() != (c[0] == "locked"):
+				out = out if out != "" else "the lock did not change at '%s'" % c[0]
+		var t0 := Defs.game_time()
+		var acted := t0
+		while Defs.game_time() - t0 < absf(c[3]):
+			if c[3] < 0.0 and Defs.game_time() - acted > 1.0:
+				acted = Defs.game_time()
+				_ctl._volley += 1
+			await _wait(0.05)
+		var o: Array = _ctl.sits.order
+		print("[sits] %s: %s" % [c[0], o])
+		if out == "" and (o[2] if not o.is_empty() else "") != c[4]:
+			out = "%s: the order is %s" % [c[0], o]
+		if out == "" and not o.is_empty() and not NearEnd.shown(s).is_empty():
+			out = "%s: the order stands beside the last warning" % c[0]
+	_hold = Callable()
+	for o: Node in [small, big]:
+		arena.ships.erase(o.ship_id)
+		o.queue_free()
 	arena._put_in_seat(1, was, "helm")
 	return out
 
