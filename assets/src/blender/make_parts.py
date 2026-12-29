@@ -1658,26 +1658,33 @@ def p_fabricator(b):
         box(bm, (0.7, 0.05, 0.22), (0, -0.1 + k * 0.055, -0.82), STEEL)      # finished plates
 
 
-def p_mender(b):
-    """The Outpost's Repair dock, 4x1x2: three crane arms, one for each part it
-    mends at a time, reach over the front edge (-Z) to whoever docks there."""
-    bm, g = b["body"], b["glow"]
-    saddle(bm, 4, 2, -0.3)
-    box(g, (3.5, 0.04, 0.05), (0, -0.27, -0.9), 1.0)                        # light along the edge
-    for x, out in ((-1.35, -0.4), (0.0, 0.0), (1.35, 0.4)):
-        cyl(bm, 0.4, 0.44, 0.16, (x, -0.22, 0.35), "y", 12, DARK)            # turntable
-        box(bm, (0.5, 0.36, 0.5), (x, 0.02, 0.35), PANEL, bevel=0.06)
-        elbow, wrist = (x + out * 0.4, 1.75, 0.25), (x + out, 1.35, -1.3)
-        pipe(bm, [(x, 0.1, 0.35), elbow, wrist], 0.19, 8, PANEL)
-        cyl(bm, 0.3, 0.3, 0.44, elbow, "x", 10, PANEL)                     # joints
-        cyl(bm, 0.24, 0.24, 0.36, wrist, "x", 10, DARK)
-        pipe(bm, [wrist, (x + out, 0.75, -1.5)], 0.12, 8)
-        cyl(g, 0.06, 0.17, 0.22, (x + out, 0.66, -1.53), "y", 8, 1.0)        # the torch
+def p_lookout(b):
+    """The Outpost's Lookout, 2x1x2: a tall mast on three legs with a wide crossbar
+    that ends in two big round eyes. A T from every side, no barrel, no dish.
+    The head is the barrel mesh, so it can look around."""
+    bm, g, h, hg = b["body"], b["glow"], b["barrel"], b["barrel_glow"]
+    saddle(bm, 2, 2, -0.3)
+    for k in range(3):                                   # legs
+        a = math.pi / 2 + k * math.tau / 3
+        foot = (math.cos(a) * 0.76, -0.28, math.sin(a) * 0.76)
+        pipe(bm, [foot, (0, 1.5, 0)], 0.085, 6, STEEL)
+        cyl(bm, 0.17, 0.2, 0.1, foot, "y", 8, DARK)
+    cyl(bm, 0.12, 0.17, 2.8, (0, 1.1, 0), "y", 8, STEEL)                  # the mast
+    for y in (0.7, 1.5):
+        cyl(bm, 0.25, 0.25, 0.1, (0, y, 0), "y", 8, DARK)
+    cyl(bm, 0.3, 0.3, 0.14, (0, 2.52, 0), "y", 10, DARK)                    # what it turns on
+    box(h, (0.62, 0.44, 0.52), (0, 2.84, 0), PANEL, bevel=0.06)
+    box(h, (2.2, 0.24, 0.24), (0, 2.86, 0), PANEL)                           # crossbar
+    for s in (-1, 1):
+        cyl(h, 0.42, 0.42, 0.54, (s * 1.15, 2.86, 0), "z", 12, PANEL)
+        cyl(h, 0.49, 0.49, 0.12, (s * 1.15, 2.86, -0.27), "z", 12, DARK)
+        cyl(hg, 0.36, 0.36, 0.06, (s * 1.15, 2.86, -0.33), "z", 12, 1.0)      # the eyes
+    sphere(g, 0.07, (0, 1.68, -0.24), 1, 1.0)
 
 
 PARTS.update({"hook": p_hook, "o2": p_o2, "extinguisher": p_extinguisher, "hatch": p_hatch, "booster_s": p_booster_s, "booster": p_booster,
-              "drones_guard": p_drones_guard, "drones_fight": p_drones_fight, "drones_watch": p_drones_watch, "fabricator": p_fabricator, "mender": p_mender})
-FOOTPRINT.update({"hook": (1, 1, 2), "booster": (1, 1, 2), "drones_guard": (2, 1, 2), "drones_fight": (2, 1, 2), "drones_watch": (2, 1, 2), "fabricator": (2, 1, 2), "mender": (4, 1, 2)})
+              "drones_guard": p_drones_guard, "drones_fight": p_drones_fight, "drones_watch": p_drones_watch, "fabricator": p_fabricator, "lookout": p_lookout})
+FOOTPRINT.update({"hook": (1, 1, 2), "booster": (1, 1, 2), "drones_guard": (2, 1, 2), "drones_fight": (2, 1, 2), "drones_watch": (2, 1, 2), "fabricator": (2, 1, 2), "lookout": (2, 1, 2)})
 
 
 def split_paint(bm):

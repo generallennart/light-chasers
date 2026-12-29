@@ -671,7 +671,7 @@ static func _detail_range(n: Node, body: Node, reach: float) -> void:
 ## `deck` are cut away so the camera sees the deck the viewer stands on.
 var _cutaway := -999
 ## Parts whose lamps and shape say at any distance what this ship is (vision 24 Dec).
-const FAR_LAMPS := ["probe", "probe2", "mines", "cloak"]
+const FAR_LAMPS := ["probe", "probe2", "mines", "cloak", "lookout"]
 
 
 ## Those lamps follow the part and the ship's power, never who is aboard or sits
@@ -1111,6 +1111,14 @@ func _process(delta: float) -> void:
 	for i in _barrels.size():
 		var b: Node3D = _barrels[i]
 		if b == null:
+			continue
+		if types[i] == "lookout":   # nobody aims it: it looks left, waits, looks right
+			var sees: bool = hp[i] > 0.0 and is_online(i) and has_power()
+			var eyes: Node3D = b.get_node_or_null("Glow")
+			if eyes:
+				eyes.visible = sees
+			if sees:
+				b.rotation = Vector3(0, 1.0 * clampf(1.5 * sin(Defs.game_time() * 0.45), -1.0, 1.0), 0)
 			continue
 		# A barrel tracks the seat's aim only inside its firing arc; out of arc
 		# it rests along its facing, so it never looks like it can shoot there.
