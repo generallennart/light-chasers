@@ -85,6 +85,9 @@ func _draw() -> void:
 	_placed.clear()
 	_racks.clear()
 	arrow_words = []
+	way_drawn = false
+	way_metres = 0.0
+	_way_end = Vector2.INF
 	_edge_used.clear()   # aboard an enemy it was never emptied: no place was free any more
 	_scene_arrows.clear()
 	job_said = ""
@@ -102,6 +105,8 @@ func _draw() -> void:
 				_charge_arrow(s, cam)
 			if job_said == "":
 				_drone_arrow(s, cam)
+			if job_said == "" and drone_said == "":
+				_bridge_arrow(s, cam)
 			if arena.person_stun(multiplayer.get_unique_id()) <= 0.0:
 				_key_brackets(s, cam)
 				_fix_light(s, cam)
@@ -633,7 +638,7 @@ func _room_names(s: Node, cam: Camera3D) -> void:
 
 ## What a job is worth, in metres of way it is worth more than the next: a fire
 ## next door goes before a boarder three rooms off (vision, 24 Dec; knobs).
-const WORTH := {"BOARDER HERE": -100.0, "BOARDER DOOR": -50.0, "BOARDER BREAKS": -12.0, "FIRE": 0.0, "BOARDER": 4.0, "HULL BREACH": 10.0, "COCKPIT": 14.0, "BROKEN": 30.0}
+const WORTH := {"BOARDER HERE": -100.0, "BOARDER DOOR": -50.0, "BOARDER BREAKS": -12.0, "FIRE": 0.0, "BOARDER": 4.0, "HULL BREACH": 10.0, "COCKPIT": 14.0, "BROKEN": 30.0, "HEAL": -11.0}
 const WORTH_PART := {"reactor": -8.0, "o2": -6.0, "helm": -6.0, "thruster": 4.0}   # among the broken: guns stand at 0
 const AIR_FIRST := 200.0   # with no O2 generator left the other repairs wait, whatever the way (QA r76)
 const WORTH_REST := 8.0     # cargo, jump drive, scanner ...
@@ -1063,10 +1068,27 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, lo
 			if found[i][1] == "BROKEN" and not Interior.in_reach(s, here, i):
 				found[i][0] += 2.0 * SEAT_AT
 		found[seat_at] = [SEAT_AT, "GUN", s.cells[seat_at].y, s.cells[seat_at]]
+	# Weak: to the medbay until you are well. In a fight the empty helm and what ends the
+	# ship go first, else nothing but an enemy in the room (vision, 30 Dec).
+	var bed := heals_at(s, here, reach) if quiet.is_empty() else -1
+	if bed >= 0:
+		var cost := WORTH["HEAL"] as float
+		if ShipSystems.in_fight(s, arena):
+			var ends: int = NearEnd.to_mend(s)
+			for i in found:
+				if found[i][1] == "COCKPIT" or i == ends:
+					cost = maxf(cost, found[i][0] + 0.5)
+		else:
+			cost = WORTH["HEAL"] - 49.0
+		found[bed] = [cost, "HEAL", s.cells[bed].y, s.cells[bed]]
+	if weak and raid:   # what a crewmate holds is no order for who is weak
+		for i in found.keys():
+			if found[i][1] == "GUN" and s.seat_of[i] in arena.drone_seats(s):
+				found.erase(i)
 	var order: Array = found.keys()
 	order.sort_custom(func(a, b): return found[a][0] < found[b][0])
 	if loaded:   # only what is in your own room
-		order = order.filter(func(q): return found[q][1] in ["FIRE", "BOARDER"] and Hazards.same_room(s, Interior.tile_of(here), found[q][3] if found[q][3] is Vector3i else Interior.tile_of(found[q][3])))
+		order = order.filter(func(q): return found[q][1] == "HEAL" and not ShipSystems.in_fight(s, arena) or found[q][1] in ["FIRE", "BOARDER"] and Hazards.same_room(s, Interior.tile_of(here), found[q][3] if found[q][3] is Vector3i else Interior.tile_of(found[q][3])))
 	if s.fires.is_empty():
 		_cab_first = 0
 	if order.is_empty():
@@ -1096,9 +1118,12 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, lo
 	if kind in ["COCKPIT", "GUN"] and int(keys.get("man", -1)) == pick:
 		job_said = ""
 		return 1   # you stand at it: the key says the rest
+	if kind == "HEAL" and arena._medbay_heal_at(s, here) > 0.0:
+		job_said = ""
+		return 1   # it heals: stay, the tag over your head says so
 	var deck: int = found[pick][2]
 	var goal := pick
-	var spot = found[pick][3] if not kind in ["BROKEN", "COCKPIT", "GUN"] else null
+	var spot = found[pick][3] if not kind in ["BROKEN", "COCKPIT", "GUN", "HEAL"] else null
 	# Fire and breach: the arrow points at the burning tile or the hole
 	# itself, not the room's machine (vision: it pointed ~200 px off).
 	var room_name: String = Interior.room_here(s, Interior.tile_center(spot if spot is Vector3i else Interior.tile_of(spot))) if spot != null else Interior.place_name(s.types[pick])
@@ -1107,6 +1132,8 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, lo
 	var word := "%s · %s" % [kind, room_name]
 	if kind == "COCKPIT":
 		word = "TO THE %s: fly the ship" % SeatSwap.place(s, "helm")
+	elif kind == "HEAL":
+		word = "TO THE MEDBAY: heal"
 	elif kind == "GUN":
 		word = "TO %s: it %s" % [SeatSwap.place(s, s.seat_of[pick]), "reaches them" if raid else "bears again"]
 	elif raid and kind == "BROKEN" and s.hp[pick] <= 0.0 and Defs.family(s.types[pick]) == "reactor" and deck == my_deck and not Interior.in_reach(s, here, pick):
@@ -1129,12 +1156,51 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, lo
 			deck = my_deck
 			word = Keybinds.fmt("EXTINGUISHER: press {use}") if Interior.in_reach(s, here, cab) else "EXTINGUISHER: take it first"
 	if deck != my_deck:
-		word = "%s: %s, %s" % ["TO THE " + SeatSwap.place(s, "helm") if kind == "COCKPIT" else "TO " + SeatSwap.place(s, s.seat_of[pick]) + (", it reaches them" if raid else "") if kind == "GUN" else "%s · %s" % ["MEND" if kind == "BROKEN" and s.hp[pick] > 0.0 else kind, room_name], DesignLib.deck_name(deck), "up" if deck > my_deck else "down"]
+		word = "%s: %s, %s" % ["TO THE " + SeatSwap.place(s, "helm") if kind == "COCKPIT" else "TO THE MEDBAY" if kind == "HEAL" else "TO " + SeatSwap.place(s, s.seat_of[pick]) + (", it reaches them" if raid else "") if kind == "GUN" else "%s · %s" % ["MEND" if kind == "BROKEN" and s.hp[pick] > 0.0 else kind, room_name], DesignLib.deck_name(deck), "up" if deck > my_deck else "down"]
 	job_said = word
 	if kind == "COCKPIT" and controller.walk_hud != null and controller.walk_hud.nobody and controller.walk_hud.nearer == 0 and deck == my_deck:
 		word = ""   # the plate says it, the arrow only shows the way (vision, 24 Dec)
 	_arrow_to(s, cam, goal, word, pulse, _ladder_to(s, deck), true, spot)
 	return 1
+
+
+const WELL := 0.9      # of your health: from here on you are no longer led to the medbay
+var weak := false      # under LOW_HEALTH, until WELL
+
+## The medbay who is weak goes to: working, to be reached past no fire and no bad air,
+## the nearest; -1 = none, or you are well.
+func heals_at(s: Node, here: Vector3, reach: Dictionary) -> int:
+	var me: Dictionary = controller.my()
+	var hp := float(me.get("hp", Skill.top_hp(me))) / Skill.top_hp(me)
+	weak = hp < (WELL if weak else LOW_HEALTH)
+	var best := -1
+	if weak:
+		var near := INF
+		for i in s.types.size():
+			if float(Defs.MODULES[s.types[i]].get("heal", 0.0)) <= 0.0 or s.hp[i] <= 0.0 or s.ghost[i] or not _can_reach(s, i, reach) or way_shut(s, i) or _kills(s, s.cells[i]):
+				continue
+			var d := Interior.tile_center(s.cells[i]).distance_to(here) + absf(s.cells[i].y - Interior.tile_of(here).y) * DECK_WAY
+			if d < near:
+				near = d
+				best = i
+	return best
+
+
+## Aboard an enemy: what a ship is taken from, told to every boarder from the first step
+## and always true, so it says nothing about who is left (vision, 30 Dec).
+func _bridge_arrow(s: Node, cam: Camera3D) -> void:
+	if s.design.get("base", false) or controller.in_lesson() or arena.person_stun(multiplayer.get_unique_id()) > 0.0 or controller.walk_hud != null and not controller.walk_hud.air_drawn.is_empty():
+		return
+	var i := Interior.seat_part(s, "helm")
+	var here: Vector3 = controller._walk_pos
+	if i < 0 or s.hp[i] <= 0.0 or Interior.in_reach(s, here, i):
+		return
+	var deck: int = s.cells[i].y
+	var up: bool = deck != Interior.tile_of(here).y
+	job_said = "TO THE %s: a ship is taken from there" % Clarity.brain_word(s)
+	if up:
+		job_said = "TO THE %s, a ship is taken from there%s" % [Clarity.brain_word(s), _stairs(s, deck)]
+	_arrow_to(s, cam, i, job_said, 0.55 + 0.45 * sin(_t * 6.0), _ladder_to(s, deck), up)
 
 
 const DOOR_JOB := JobShare.DOOR_JOB
@@ -1418,6 +1484,8 @@ func _next_job(s: Node, cam: Camera3D, low_any: bool, pulse: float, reach: Dicti
 				continue   # a crewmate sits there, and it fires nothing (vision, 29 Dec)
 			if not bot and st != "helm" and (st in s.crew_jobs or CrewDrones.GONE + st in s.crew_jobs):
 				bot = true   # a hired crewmate is on the way there, or comes back to it: it would turn round (QA, 29 Dec)
+			if bot and weak:
+				continue   # what a crewmate holds is no order for who is weak (vision, 30 Dec)
 			var d := Interior.tile_center(s.cells[i]).distance_to(here) + (1000.0 if bot else 0.0)   # an empty one first
 			if st == "control" and ControlLinks.guns_at(s, st).is_empty():
 				d += 500.0   # it locks doors and fires nothing: a gun nobody sits at goes before it
@@ -1710,7 +1778,8 @@ func _arrow_to(s: Node, cam: Camera3D, i: int, word: String, pulse: float, via =
 		return
 	pointed = via if via != null else (spot if spot is Vector3i else (Interior.tile_of(spot) if spot is Vector3 else s.cells[maxi(i, 0)]))
 	pointed_part = maxi(i, 0) if via == null and spot == null else -1
-	_way_line(s, cam)
+	if WayLine.on:
+		_way_line(s, cam)
 	if spot != null:
 		# Standing on it: your HOLD R row and head tag say it already; an
 		# arrow here would land on your own body (vision: one thing, once).
@@ -1849,6 +1918,7 @@ func _way_line(s: Node, cam: Camera3D) -> void:
 	_way_end = Vector2.INF
 	if way_metres < WayLine.LEAST:
 		return
+	way_drawn = true
 	var xf: Transform3D = s.interior.global_transform
 	var marks := WayLine.marks(way)
 	for k in marks.size():
@@ -1881,6 +1951,7 @@ static func _area(p: PackedVector2Array) -> float:
 
 
 var _way_end := Vector2.INF   # px: the farthest mark in the free part of the picture
+var way_drawn := false   # this frame
 var way_metres := 0.0   # guard: how long the way to the job is
 
 
@@ -2014,7 +2085,7 @@ func _low_words(s: Node, boarding: bool, bad_room: bool) -> String:
 		return "LOW HEALTH: get away from the boarders"
 	for i in s.types.size():
 		if Defs.family(s.types[i]) == "medbay" and s.hp[i] > 0.0 and not s.ghost[i]:
-			return "LOW HEALTH: stand in the MEDBAY to heal"
+			return "LOW HEALTH: the MEDBAY heals you, fly first" if job_said.ends_with("fly the ship") else "LOW HEALTH: stand in the MEDBAY to heal"
 	return "LOW HEALTH: stay out of the fight"
 
 
@@ -2084,7 +2155,7 @@ func _danger(s: Node, cam: Camera3D, me: Dictionary) -> void:
 	_placed.append(r.grow(alarm and 7.0 or 3.0))
 	# Same word as the room chip: NO AIR only below 5 %, else LOW AIR. Numbers
 	# only on Tab (clarity: none in the default view, as hull %).
-	var word := "BURNING" if fire else (("NO AIR" if float(s.air.get(t, 100.0)) < 5.0 else "LOW AIR") if thin else ("LOW HEALTH" if low else "HEALTH"))
+	var word := "BURNING" if fire else (("NO AIR" if float(s.air.get(t, 100.0)) < 5.0 else "LOW AIR") if thin else ("HEALING" if hp < 0.999 and arena._medbay_heal_at(s, here) > 0.0 else "LOW HEALTH" if low else "HEALTH"))
 	var txt: String = "%s  %d %%" % [word, roundi(hp * 100.0)] if Clarity.informed else word
 	var base := Vector2(p.x, r.position.y - 9.0)
 	if not alarm:

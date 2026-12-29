@@ -68,7 +68,7 @@ func _run() -> void:
 		_size = size
 		get_window().size = size
 		await _wait(0.3)
-		for part: Callable in [_dead_ends, _one_name, _wake_no_air, _plate_at_once, _arrows, _over_tip, _way_out, _stays_chosen, _airless_helm, _never_deadly, _way_shut, _fetch_stands, _fetch_rounds, _nobody_flies, _one_order, _two_orders, _one_goal, _shares, _mend_now, _idle_gun, _sits_again, _boarder_down, _boarder_breaks, _ahead, _below, _health_line, _hunted, _rows, _free_gun, _true_ways]:   # the last breaks the ship
+		for part: Callable in [_dead_ends, _weak, _to_bridge, _on_the_floor, _one_name, _wake_no_air, _plate_at_once, _arrows, _over_tip, _way_out, _stays_chosen, _airless_helm, _never_deadly, _way_shut, _fetch_stands, _fetch_rounds, _nobody_flies, _one_order, _two_orders, _one_goal, _shares, _mend_now, _idle_gun, _sits_again, _boarder_down, _boarder_breaks, _ahead, _below, _health_line, _hunted, _rows, _free_gun, _true_ways]:   # the last breaks the ship
 			if part_only != "" and not String(part.get_method()) in part_only.split(",") or part_only == "" and part == _dead_ends:
 				continue
 			if bad == "":
@@ -194,6 +194,114 @@ func _one_name() -> String:
 
 
 ## A spot far from the cockpit and everything on `off`.
+## Weak: to the medbay until you are well; in a fight an empty helm first; never to what a
+## crewmate holds; in the medbay no arrow, the tag says HEALING (vision, 30 Dec).
+func _weak() -> String:
+	var here := _far_spot()
+	var bays: Array = range(_me.types.size()).filter(func(i): return float(Defs.MODULES[_me.types[i]].get("heal", 0.0)) > 0.0)
+	if bays.is_empty():
+		return "no medbay in the test ship"
+	var bay: int = bays[0]
+	var in_bay := here
+	for t: Vector3i in ShipInterior.tiles(_me):
+		if ShipInterior.walkable(_me, t) and arena._medbay_heal_at(_me, ShipInterior.tile_center(t)) > 0.0:
+			in_bay = t
+	var full: float = _me.hp[bay]
+	var was: Vector3 = _foe.global_position
+	var out := ""
+	for c: Array in [   # what, where, health, all seats held, fight, medbay works, the arrow has, has not
+			["well, seats held", here, 1.0, true, false, true, "COCKPIT", "MEDBAY"],
+			["weak, no fight, helm empty", here, 0.3, false, false, true, "TO THE MEDBAY: heal", "COCKPIT"],
+			["better, not well", here, 0.7, true, false, true, "TO THE MEDBAY: heal", "CREWMATE"],
+			["weak, fight, helm empty", here, 0.3, false, true, true, "fly the ship", "MEDBAY"],
+			["weak, fight, helm held", here, 0.3, true, true, true, "TO THE MEDBAY: heal", "CREWMATE"],
+			["in the medbay", in_bay, 0.3, true, false, true, "", "TO "],
+			["weak, medbay broken", here, 0.3, true, false, false, "BROKEN · MEDBAY", "CREWMATE"],
+			["well again", here, 1.0, true, false, true, "COCKPIT", "MEDBAY"]]:
+		arena._put_on_foot(1, _me.ship_id, ShipInterior.tile_center(c[1]))
+		arena._sync_crew.rpc(arena.crew)
+		over._job_at = []
+		for k in 50:
+			_me.set_meta("dev_people", _me.seats() if c[3] else [])
+			_foe.global_position = _me.global_position + Vector3(0, 0, -300.0 if c[4] else -9000.0)
+			_me.battle_left = 5.0 if c[4] else 0.0
+			_me.set_meta("foe_hit_t", Defs.game_time() if c[4] else -100.0)
+			_me.last_hit = Defs.game_time() if c[4] else -100.0
+			_me.hp[bay] = full if c[5] else 0.0
+			arena.crew[1].hp = Skill.top_hp(arena.crew[1]) * float(c[2])
+			await _wait(0.05)
+		var said: String = over.job_said
+		await _snap("weak_" + str(c[0]).replace(" ", "_").replace(",", ""))
+		print("[weak] %s: '%s', the way %.1f m" % [c[0], said, over.way_metres])
+		var want: String = "GUN" if c[6] == "COCKPIT" and said.begins_with("TO GUN") and c[3] else c[6]   # a big ship: the nearest seat is a gun
+		if out == "" and (said != "" if want == "" else not want in said or c[7] in said):
+			out = "%s: the arrow says '%s'" % [c[0], said]
+	_me.hp[bay] = full
+	arena.crew[1].hp = Skill.top_hp(arena.crew[1])
+	_me.remove_meta("dev_people")
+	_foe.global_position = was
+	return out
+
+
+## Aboard an enemy the way to the bridge, from the first step, the same words with its
+## crew alive and with nobody left; at the bridge none.
+func _to_bridge() -> String:
+	var helm := ShipInterior.tile_center(ShipInterior.seat_tile(_foe, "helm"))
+	var spots: Array = ShipInterior.tiles(_foe).keys().filter(func(t): return ShipInterior.walkable(_foe, t) and ShipInterior.can_stand(_foe, ShipInterior.tile_center(t)))
+	spots.sort_custom(func(a, b): return ShipInterior.tile_center(a).distance_squared_to(helm) < ShipInterior.tile_center(b).distance_squared_to(helm))
+	var said := []
+	for c: Array in [["alive", spots[-1], false], ["nobody", spots[-1], true], ["at_it", spots[0], true]]:
+		_foe.set_meta("dev_people", [] if c[2] else _foe.seats())
+		arena._put_on_foot(1, _foe.ship_id, ShipInterior.tile_center(c[1]))
+		arena._sync_crew.rpc(arena.crew)
+		await _wait(1.2)
+		said.append(over.job_said)
+		await _snap("bridge_" + c[0])
+	_foe.remove_meta("dev_people")
+	arena._put_on_foot(1, _me.ship_id, ShipInterior.tile_center(_far_spot()))
+	await _wait(0.3)
+	print("[bridge] %s" % [said])
+	return "" if said[0] == said[1] and "a ship is taken from there" in said[0] and said[2] == "" else "aboard an enemy the arrow says %s" % [said]
+
+
+## The way on the floor: each mark on ground you can stand on, none longer than 8 m, never
+## through a wall, and gone in the frame the order is.
+func _on_the_floor() -> String:
+	var tried := 0
+	var out := ""
+	for t: Vector3i in ShipInterior.tiles(_me):
+		var c := ShipInterior.tile_center(t)
+		if not ShipInterior.walkable(_me, t) or not ShipInterior.can_stand(_me, c):
+			continue
+		for i in _me.types.size():
+			if _me.cells[i].y != t.y or Defs.family(_me.types[i]) in ["hull", "armor"] or ShipInterior.is_structure(_me.types[i]):
+				continue
+			var way := WayLine.look(_me, c, _me.cells[i], i, Time.get_ticks_usec() / 1.0e6 + 1000.0 * tried)
+			if way.is_empty():
+				continue
+			tried += 1
+			var m := WayLine.marks(way)
+			if out == "" and m.size() > ceili(WayLine.AHEAD / WayLine.STEP):
+				out = "%d marks from %s to part %d" % [m.size(), t, i]
+			for k in range(1, way.size()):
+				if out == "" and way[k - 1].distance_to(way[k]) > FloorPlan.SPOT + 0.05 and not ShipInterior.line_of_sight(_me, way[k - 1], way[k]):   # (one step of the crew's own way may lead through a shut door)
+					out = "the way from %s to part %d goes through a wall at %s" % [t, i, way[k]]
+			if out == "" and not ShipInterior.in_reach(_me, way[-1], i):
+				out = "the way from %s ends short of part %d" % [t, i]
+	print("[floor] %d ways looked at" % tried)
+	arena._put_on_foot(1, _me.ship_id, ShipInterior.tile_center(_far_spot()))
+	arena._sync_crew.rpc(arena.crew)
+	_me.remove_meta("dev_people")
+	await _wait(1.0)
+	var there: float = over.way_metres
+	arena._put_on_foot(1, _me.ship_id, ShipInterior.tile_center(_beside(ShipInterior.seat_tile(_me, "helm"))))
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(0.5)
+	if out == "" and (there < WayLine.LEAST or over.way_drawn):
+		out = "to the cockpit %.1f m are drawn, and at it still something: %s" % [there, over.way_drawn]
+	return out if out != "" or tried > 50 else "only %d ways to test with" % tried
+
+
 ## Moments on foot where the way on may be missing: what the screen says, and a picture.
 func _dead_ends() -> String:
 	var here := _far_spot()

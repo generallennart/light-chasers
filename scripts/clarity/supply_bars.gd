@@ -207,7 +207,7 @@ static func making(ship: Node) -> String:
 	for i in ship.types.size():
 		if Defs.MODULES.get(ship.types[i], {}).has("power_out") and ship.hp[i] > 0.0:
 			return "the %s is making one" % source_name(ship)
-	return "the %s is BROKEN, repair it first" % source_name(ship)
+	return "the %s is BROKEN" % source_name(ship)
 
 
 static func source_name(ship: Node) -> String:

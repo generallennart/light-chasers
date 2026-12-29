@@ -9,6 +9,7 @@ const FROM := 1.1       # m from your feet to the first
 const LEAST := 3.0      # m: nearer than this the arrow says it all
 const AGAIN := 0.25     # s
 
+static var on := not "--no-way-line" in OS.get_cmdline_user_args()   # off: the picture before it
 static var _asked := -10.0
 static var _goal: Variant = null
 static var _way := PackedVector3Array()
