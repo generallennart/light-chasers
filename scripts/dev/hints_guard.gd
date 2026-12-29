@@ -95,7 +95,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _goal_fight, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _base_sees, _dead_base, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _near_far, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _names_wait, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _end_orders, _deep_scan, _seat_gone, _dead_waits, _shot_off, _fires_at_us, _fires_at_helm, _who_holds, _gas_flash, _unheard, _not_yours, _core_and_seat, _door_drone, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dock_words, _mast, _own_marks, _friend_before, _mate_lost, _called_away, _told_grey, _arc_words, _news_still, _dense_tile, _deck_names, _deck_way, _finds, _vault_shuts, _greets, _jump_words, _dies]:
+	for part: Callable in [_goal, _tips_wait, _goal_fight, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _base_sees, _dead_base, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _near_far, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _names_wait, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _end_orders, _deep_scan, _seat_gone, _dead_waits, _shot_off, _fires_at_us, _fires_at_helm, _who_holds, _gas_flash, _unheard, _not_yours, _core_and_seat, _door_drone, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dock_words, _mast, _own_marks, _friend_before, _mate_lost, _called_away, _told_grey, _arc_words, _news_still, _dense_tile, _deck_names, _deck_way, _finds, _vault_shuts, _greets, _jump_words, _dies]:
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -104,6 +104,60 @@ func _run() -> void:
 
 ## How a match is won: said at its start until it has been read, never into a
 ## fight, and on Tab above the Cores for as long as the match runs.
+## No tip of the first match over a question, a page, the builder or a ship in the
+## yard (vision, 29 Dec): it goes at once, is not said there, and the goal comes back.
+func _tips_wait() -> String:
+	_hold = Callable()
+	var told := func(tip: String) -> bool: return _ctl._notice.modulate.a > 0.1 and _ctl._notice.text == tip or str(_ctl.plates.now.get("text", "")) == tip
+	var said := []
+	var hear := func(t: String) -> void: said.append(t)
+	_ctl.said.connect(hear)
+	var out := ""
+	for what: String in ["question", "builder", "yard"]:
+		_ctl.plates.waiting.clear()
+		_ctl.plates.now = {}
+		_ctl._notice.text = ""
+		_ctl.goal_read = 0.0
+		var t := 0.0
+		while not told.call(Objectives.WIN) and t < 15.0:
+			await _wait(0.2)
+			t += 0.2
+		if not told.call(Objectives.WIN):
+			out = "before the %s nobody said how to win" % what
+			break
+		match what:
+			"question": _hold = func() -> void: Clarity.dialog_up()
+			"builder": _ctl.designing = true
+			"yard": _hold = func() -> void:
+				var jobs: Array = Economy.current.view.snap.get_or_add("jobs", [])
+				if not jobs.any(func(j): return j.size() > 13 and j[13] == [_me.ship_id, ""]):
+					jobs.append([int(_me.team), "Vanguard", 1, false, 100.0, 145.0, true, 0, 0, 0, "", 0, {}, [_me.ship_id, ""]])
+		await _wait(0.5)
+		said.clear()
+		_ctl._show_notice(TopPlates.YARD_TIP)
+		await _wait(0.5)
+		await _snap("tips_" + what)
+		var over: bool = told.call(Objectives.WIN) or told.call(TopPlates.YARD_TIP) or said.any(func(w): return TopPlates.is_tip(w))
+		await _wait(3.0)
+		over = over or told.call(Objectives.WIN) or told.call(TopPlates.YARD_TIP)
+		_hold = Callable()
+		_ctl.designing = false
+		if Economy.current != null and Economy.current.view != null:
+			Economy.current.view.snap["jobs"] = Economy.current.view.snap.get("jobs", []).filter(func(j): return j.size() <= 13 or j[13] != [_me.ship_id, ""])
+		said.clear()
+		t = 0.0
+		while (not Objectives.WIN in said or what == "question" and not TopPlates.YARD_TIP in said) and t < 25.0:
+			await _wait(0.2)
+			t += 0.2
+		print("[hints] tips and a %s: over it %s, after it %s" % [what, over, said])
+		if over or not Objectives.WIN in said or (TopPlates.YARD_TIP in said) != (what == "question"):
+			out = "a first-match tip and a %s: stands over it %s, after it comes %s" % [what, over, said]
+			break
+	_ctl.said.disconnect(hear)
+	_ctl.plates.drop(TopPlates.YARD_TIP)
+	return out
+
+
 func _goal() -> String:
 	_hold = Callable()
 	var told := func() -> bool: return _ctl._notice.modulate.a > 0.5 and str(_ctl.plates.now.get("text", "")) == Objectives.WIN
