@@ -359,30 +359,32 @@ def capbank(b, p, g, s, k):
 
 
 # Landmarks of the gun rooms (vision, 30 Dec): known from the doorway in grey.
-# Only the slim part is tall (2.4 m, seen over the 1.5 m walls); whatever could
-# hide a person ends at SHOULDER. st: 0 whole, 1 worn (below half), 2 broken.
+# Only the slim part is tall (seen over the 1.5 m walls, but under CEIL: the next
+# deck's floor lies at 2 m); whatever could hide a person ends at SHOULDER. st: 0 whole, 1 worn (below half), 2 broken.
 SHOULDER = 1.15
+CEIL = 1.96
 
 
 def _shell(b, p, k, at, r, st, lean=0.0):
-    """One great shell, point up, 2.4 m to its tip; lean = fallen against the breech."""
+    """One great shell, point up, its tip under CEIL; lean = fallen against the breech."""
     from mathutils import Vector
     x, y0, z = at
     foot = Vector((x, y0, z))
     t = rz(lean)
+    Q = 0.785
     rot = t if lean else None
 
     def on(y):
-        return tuple(foot + t @ Vector((0, y, 0)))
-    cyl(b, r * 1.14, r * 1.14, 0.07, on(0.035), "y", 16, SEAM, rot=rot)                 # rim the hoist holds
-    cyl(b, r * 0.94, r * 0.94, 0.05, on(0.09), "y", 16, DARK, rot=rot)
-    cyl(b, r, r, 1.06, on(0.64), "y", 16, 0.88, rot=rot)                               # case
-    cyl(b, r, r * 0.88, 0.07, on(1.205), "y", 16, SEAM, rot=rot)                       # shoulder
-    cyl(b, r * 0.88, r * 0.88, 0.14, on(1.31), "y", 16, 0.95, rot=rot)                 # the shot itself, bare steel
-    cyl(p, r * 0.92, r * 0.92, 0.07, on(1.415), "y", 16, 1.0, rot=rot)                 # driving band
+        return tuple(foot + t @ Vector((0, y * Q, 0)))
+    cyl(b, r * 1.14, r * 1.14, 0.07 * Q, on(0.035), "y", 16, SEAM, rot=rot)                 # rim the hoist holds
+    cyl(b, r * 0.94, r * 0.94, 0.05 * Q, on(0.09), "y", 16, DARK, rot=rot)
+    cyl(b, r, r, 1.06 * Q, on(0.64), "y", 16, 0.88, rot=rot)                               # case
+    cyl(b, r, r * 0.88, 0.07 * Q, on(1.205), "y", 16, SEAM, rot=rot)                       # shoulder
+    cyl(b, r * 0.88, r * 0.88, 0.14 * Q, on(1.31), "y", 16, 0.95, rot=rot)                 # the shot itself, bare steel
+    cyl(p, r * 0.92, r * 0.92, 0.07 * Q, on(1.415), "y", 16, 1.0, rot=rot)                 # driving band
     for lo, hi, r1, r2 in ((1.45, 1.66, 0.88, 0.80), (1.66, 1.86, 0.80, 0.62), (1.86, 2.02, 0.62, 0.38), (2.02, 2.12, 0.38, 0.14)):
-        cyl(p if lo > 1.6 else b, r * r1 - 0.008, r * r2, hi - lo + 0.02, on((lo + hi) / 2 - 0.01), "y", 16, 1.0 if lo > 1.6 else 0.95, rot=rot)
-    cyl(k, r * 0.14, 0.012, 0.07, on(2.155), "y", 8, 1.0, rot=rot)                      # fuse
+        cyl(p if lo > 1.6 else b, r * r1 - 0.008, r * r2, (hi - lo + 0.02) * Q, on((lo + hi) / 2 - 0.01), "y", 16, 1.0 if lo > 1.6 else 0.95, rot=rot)
+    cyl(k, r * 0.14, 0.012, 0.07 * Q, on(2.155), "y", 8, 1.0, rot=rot)                      # fuse
 
 
 def _breech(b, p, g, s, k, x, z, w, h, d, st):
@@ -514,7 +516,7 @@ def gun_laser(b, p, g, s, k, st=0):
         box(b, (0.07, 0.4, 0.1), (math.sin(q) * 0.44, 0.38, Z + math.cos(q) * 0.44), SEAM, bevel=0.012, rot=ry(q))
     box(k, (0.26, 0.15, 0.03), (0, 0.4, Z + 0.43), 1.0)
     box(s, (0.22, 0.11, 0.01), (0, 0.4, Z + 0.45), 1.0)                                # charge
-    _stack(b, p, g, k, (0, 0, Z), 0.62, 2.24, ((0.80, 0.52), (1.10, 0.42), (1.48, 0.29), (1.84, 0.22)), 0.085, st)
+    _stack(b, p, g, k, (0, 0, Z), 0.62, 1.74, ((0.76, 0.52), (1.0, 0.42), (1.25, 0.29), (1.49, 0.21)), 0.085, st)
     # The barrel: thin, through three lens rings, low enough to look over.
     y = 0.46
     cyl(b, 0.09, 0.09, 1.5, (0, y, -0.55), "z", 12, M, cap_shade=SEAM)
@@ -540,7 +542,7 @@ def gun_laser_s(b, p, g, s, k, st=0):
     box(k, (0.2, 0.13, 0.03), (0, 0.33, 0.245), 1.0)
     box(s, (0.16, 0.09, 0.01), (0, 0.33, 0.265), 1.0)
     cyl(b, 0.055, 0.055, 0.2, (0, 0.36, -0.28), "z", 10, SEAM)
-    _stack(b, p, g, k, (0, 0, 0), 0.52, 2.2, ((0.70, 0.32), (1.03, 0.27), (1.42, 0.21), (1.80, 0.16)), 0.065, st)
+    _stack(b, p, g, k, (0, 0, 0), 0.52, 1.76, ((0.66, 0.32), (0.94, 0.27), (1.22, 0.21), (1.48, 0.155)), 0.065, st)
     if st == 2:
         cyl(b, 0.21, 0.21, 0.04, (0.2, 0.2, 0.3), "y", 20, SEAM, cap_shade=0.6, rot=rx(1.1))
 
@@ -1242,6 +1244,9 @@ def build(name, fn):
         if len(bm.faces) == 0:
             bm.free()
             continue
+        if name.startswith("gun_"):
+            top = max(v.co.y for v in bm.verts)
+            assert top < CEIL, "%s%s pokes through the deck above: %.2f m" % (name, suf, top)
         objs.append(to_object(bm, name + suf))
     export_glb(os.path.join(OUT, name + ".glb"), objs)
 
