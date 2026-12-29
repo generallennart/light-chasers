@@ -1211,6 +1211,7 @@ func _stations_check() -> void:
 		var hurt: Array = Gunnery.pierce_hit(op, m, from, (to - from).normalized(), Defs.WEAPONS.cannon_m, arena).map(func(h): return h[0]) if m == vault else []
 		op.hp[vault] = vault0
 		return [m == vault, hurt == [vault]]
+	_check(BattleStations.lid_since(self) == -BattleStations.LID_FALLS, "a guest, who has no note of the shutters, can look at a shut vault")
 	op.get_meta("battle").since = Defs.game_time() - 1.0
 	op.get_meta("battle").until = Defs.game_time() + 60.0
 	op.get_meta("battle").look = Defs.game_time() + 60.0
