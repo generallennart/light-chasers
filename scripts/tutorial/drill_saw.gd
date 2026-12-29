@@ -220,7 +220,7 @@ func _steps_all() -> Array:
 	return [
 		{"id": "intro", "card": true, "title": "SAW",
 			"text": "A **saw** eats whatever it touches, and it only reaches %d m. You start in a Sawfish." % roundi(Saws.REACH * my_ship().CELL if my_ship() else 6)},
-		{"id": "hook", "enter": _put_raft, "sheet": 0.0, "sheet_out": [{"to": "saw/hook", "box": [386, 14, 984, 349]}], "sheet_hide": ["marks", "aim"], "sheet_pre": _pose_hook, "sheet_post": _thaw_cam,
+		{"id": "hook", "enter": _put_raft, "sheet": 0.0, "sheet_out": [{"to": "saw/hook", "box": [386, 14, 984, 314]}], "sheet_hide": ["marks", "aim"], "sheet_pre": _pose_hook, "sheet_post": _thaw_cam,
 			"text": "You fly a Sawfish. First hold them: point your nose at the hull and click. The **grapple** bites, but never through a raised shield. Theirs is down now.",
 			"check": func(): return _hooked,
 			"marker": _drone_at, "label": "HULL",
