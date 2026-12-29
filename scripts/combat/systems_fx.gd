@@ -18,6 +18,8 @@ func _ready() -> void:
 		set_process(false)
 		return
 	_arena = ship.get_parent().get_parent() if ship.get_parent() else null
+	if _arena != null and not "ships" in _arena:
+		_arena = null
 	# Grapple line: a thin amber cable, a claw where it bites (art may restyle).
 	_hook_line = ShipSystems._beam_mesh(Color("ffb74d"), 0.1)
 	_hook_line.top_level = true
