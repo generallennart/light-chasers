@@ -1885,7 +1885,7 @@ func _refresh_panel() -> void:
 		var state := "ready" if q.full else ("%d ghost parts" % q.ghosts if q.ok else "not enough")
 		b.text = "%s  ·  %d  ·  %d s  ·  Ferrite %d  Volatiles %d  ·  %s" % [n, int(q.value), int(q.time), int(cost.get("ferrite", 0)), int(cost.get("volatiles", 0)), state]
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		b.tooltip_text = DesignLib.get_design(n).get("note", "")
+		b.tooltip_text = AsDesigned.note_of(DesignLib.get_design(n))
 		if not q.ok:
 			b.modulate = Color(0.75, 0.75, 0.75)
 		b.pressed.connect(func(): econ().ask_print(n))

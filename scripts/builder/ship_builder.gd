@@ -5048,7 +5048,7 @@ func _refresh_info_now() -> void:
 	_cp_bar.modulate = WARN if st.cp_cost <= st.cp_supply else BAD_COLOR
 	_fill_systems()
 	if _about:
-		_about.text = note.strip_edges()
+		_about.text = AsDesigned.note_of(d)
 		_about.visible = _about.text != ""
 	var parted := AsDesigned.split(ck.issues, _from)
 	_as_designed = parted[1]
@@ -6964,8 +6964,13 @@ func _as_designed_test() -> Array:
 	_refresh_info_now()
 	if not "As designed: no reverse" in _checks.get_parsed_text() or _issues.any(func(it): return it.kind == "thrust_back"):
 		bad.append("a changed Dart does not say what it had from the start: %s" % _checks.get_parsed_text().left(90))
+	var said: String = AsDesigned.note_of(_design())
+	if not said.begins_with("Made from the Dart.") or "Weakness" in said or not "no reverse" in said:
+		bad.append("the card of a changed Dart says '%s'" % said)
 	cells[back[0]] = lost
 	_rebuild()
+	if AsDesigned.note_of(_design()) != str(DesignLib.get_design("Dart").note):
+		bad.append("the card of a Dart under another name says '%s'" % AsDesigned.note_of(_design()))
 	var copy: Dictionary = DesignLib.read_code(DesignLib.to_code(_design()))[0]
 	if AsDesigned.origin(copy) != "Dart" or AsDesigned.origin({"name": "x", "from": "nonsense"}) != "":
 		bad.append("a copy forgets which ship it began as (%s)" % [copy.get("from", "")])
