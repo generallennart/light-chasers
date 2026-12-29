@@ -54,7 +54,8 @@ static func on(base: Node, arena: Node) -> bool:
 static func _big_near(base: Node, arena: Node) -> bool:
 	for s in arena.ships.values():
 		if s.alive and s.team != base.team and str(s.design.get("class", "")) in Defs.WEAPONS[GUN].tracks \
-				and arena.same_space(base, s) and s.global_position.distance_to(base.global_position) <= reach():
+				and arena.same_space(base, s) and s.global_position.distance_to(base.global_position) <= reach() \
+				and arena.Bot.sees(base, s, arena):   # else its shutters gave a cloaked frigate away (vision, 29 Dec)
 			return true
 	return false
 
