@@ -398,6 +398,8 @@ func _do(line: String) -> void:
 					to = near[0].global_position
 				elif w[1] == "base":
 					to = ctl.arena.match_rules.home_base(s.team).global_position
+				elif w[1] == "find":   # what `give` put there last
+					to = _spot
 				else:
 					var q: PackedFloat64Array = w[1].split_floats(",")
 					to = Vector3(q[0], q[1], q[2])
