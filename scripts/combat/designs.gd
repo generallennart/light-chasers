@@ -226,7 +226,7 @@ const GLEANER := {
 
 const TANDEM := {
 	"name": "Tandem", "category": "Farming", "size": "M",
-	"note": "Mining ship for two: the pilot's cockpit runs two mining lasers, the big control room runs three more. Job: bring home more ore than one miner can. For one pilot the Prospector is the better buy: here three lasers stand still while the control room is empty. Weakness: slow, wide, no shield, and its one gun needs a gunner or the control room. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
+	"note": "Mining ship for two: the pilot's cockpit runs two mining lasers, the big control room runs three more. The hump on its roof is the hold. Job: bring home more ore than one miner can. For one pilot the Prospector is the better buy: here three lasers stand still while the control room is empty. Weakness: slow, wide, no shield, and its one gun needs a gunner or the control room. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
 	"facings": {"-1,1,-5": "front"},
 	"layers": {
 		2: [
@@ -264,8 +264,8 @@ const TANDEM := {
 			"# + + h h h h + + + h + # ",
 			"# h i h h h h + + + h m # ",
 			"Trh h h h h h h h h h h Tl",
-			"+ T T j + h h h h # T T + ",
-			". + + + + # # # # # + + . ",
+			"+ T T j + # # # # # T T + ",
+			". + + + + . . . . . + + . ",
 			". . . . . . . . . . . . . ",
 		],
 		-1: [
