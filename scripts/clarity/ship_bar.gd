@@ -1263,6 +1263,10 @@ func _draw_line() -> void:
 		draw_line(c + Vector2(0, -3), c + Vector2(0, 1.6), Color.BLACK, 1.8)
 		draw_line(c + Vector2(0, 3), c + Vector2(0, 4.6), Color.BLACK, 1.8)
 		x = 25.0
+	# A system named by hand can have 24 letters: the key counts more than the name,
+	# which hangs beside the station too (lessons, 29 Dec).
+	if l[0].ends_with(CrewLine.TRADE) and controller.cap_line_w(f, l[0], 10) > r.size.x - x - 5.0:
+		l[0] = "AT THE EXCHANGE" + CrewLine.TRADE
 	while fs > 10 and controller.cap_line_w(f, l[0], fs) > r.size.x - x - 5.0:
 		fs -= 1
 	line_drawn = [l[0], controller.cap_line_w(f, l[0], fs), r.size.x - x - 5.0]

@@ -1066,7 +1066,7 @@ func _at_post() -> String:
 	return out
 
 
-## At an Exchange: its name beside it, DOCKED with its name, the key to trade.
+## At an Exchange: its name beside it, and in the ship bar with the key to trade.
 func _exchange(to: Array) -> String:
 	var list: Array = arena.economy.merchants.stations
 	if list.is_empty():
@@ -1098,9 +1098,26 @@ func _exchange(to: Array) -> String:
 	elif arena.match_rules.home_base(int(_me.team)).display_name() != "Outpost":
 		out = "an Outpost is called '%s'" % arena.match_rules.home_base(int(_me.team)).display_name()
 	if out == "":
+		out = await _exchange_named(st)
+	if out == "":
 		out = await _exchange_page(int(st.sys))
 	_me.system = sys
 	return out
+
+
+## The longest name the generator makes stays whole; one given by hand (24 letters)
+## gives way to the key, which stands nowhere else (lessons, 29 Dec).
+func _exchange_named(st: Dictionary) -> String:
+	var was: String = st.name
+	var bar: Control = _ctl.ship_bar
+	for n: Array in [["Mormormor Exchange", "AT MORMORMOR EXCHANGE"], ["Wwwwwwwwwwwwwwwwwwwwwwww Exchange", "AT THE EXCHANGE"]]:
+		st.name = n[0]
+		await _wait(1.2)
+		if bar.line_drawn.is_empty() or bar.line_drawn[0] != n[1] + CrewLine.TRADE or bar.line_caps != ["Y"] or bar.line_drawn[1] > bar.line_drawn[2]:
+			st.name = was
+			return "at '%s' the ship bar draws %s with caps %s" % [n[0], bar.line_drawn, bar.line_caps]
+	st.name = was
+	return ""
 
 
 ## Its page: a frame only round what works now, and no window half under it.
