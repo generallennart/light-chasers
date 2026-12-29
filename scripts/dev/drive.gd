@@ -23,6 +23,7 @@ extends Node
 ##   wound SHARE (your ship keeps that share of every part)
 ##   tally (from now on it counts what I do in a fight; prints it each time)
 ##   look DX DY (the mouse moves, at a gun) | trigger on|off (left button held)
+##   duel MY FOE SEAT METRES [SECOND] (a fight in open space seen from SEAT: bots stand in for the other people aboard; SECOND = one more enemy)
 ##   where (my tile, the four beside it, what is shut)
 ##   speed N (the game runs N times as fast; wait counts its seconds)
 
@@ -133,6 +134,73 @@ func _who(a: Node, who: String) -> Node:
 	var all: Array = a.ships.values().filter(func(s: Node) -> bool: return s.alive and s != me and s.team in [0, 1] and (s.team == me.team) == (who == "mate") and a.match_rules._fights(s))
 	all.sort_custom(func(x: Node, y: Node) -> bool: return x.radius > y.radius)
 	return all[0]
+
+
+func _brake(a: Node, far: float, hand: float) -> void:
+	var s := _who(a, "me")
+	var g: Node = a.galaxy
+	var ctl: Node = a.controller
+	var gate: Vector3 = g.system(g.ship_system(s)).jumps[g.nearest_jump(s.global_position, g.ship_system(s))[0]]
+	s.global_position = gate + (g.system(g.ship_system(s)).offset - gate).normalized().rotated(Vector3.UP, 0.4) * far + Vector3(0, far * 0.12, 0)
+	s.global_basis = Basis.looking_at((gate - s.global_position).normalized(), Vector3.UP)
+	s.velocity = Vector3.ZERO
+	RenderingServer.render_loop_enabled = false
+	await _wait(1.0)
+	await _key("Shift", true)
+	var t := 0.0
+	var told := -1.0
+	var up := false
+	var out := {"ship": s.display_name(), "from_km": far / 1000.0, "hand": hand, "least": far}
+	while t < 240.0:
+		await get_tree().physics_frame
+		t += get_physics_process_delta_time()
+		var d: float = s.global_position.distance_to(gate)
+		out.least = minf(out.least, d)
+		if told < 0.0 and str(ctl._pilot_hud.shift_words).begins_with("LET GO"):
+			told = t
+			out.merge({"line_at": roundi(d), "speed": roundi(s.velocity.length()), "after": snappedf(t, 0.1)})
+		if told >= 0.0 and not up and t - told >= hand:
+			up = true
+			out.merge({"let_go_at": roundi(d), "went": roundi(s.velocity.length())})
+			await _key("Shift", false)
+		if up and (t - told > hand + 1.0 and s.velocity.length() < 60.0 or t - told > hand + 12.0):
+			out.merge({"stops_at": roundi(d), "secs": snappedf(t - told - hand, 0.1), "in_reach": d <= Galaxy.JUMP_RANGE})
+			break
+		var rel: Vector2 = ctl.stick_toward(s, gate)
+		if not up and rel.length() >= 0.5:
+			var e := InputEventMouseMotion.new()
+			e.position = get_viewport().get_visible_rect().size / 2.0
+			e.relative = rel.limit_length(120.0)
+			Input.parse_input_event(e)
+			Input.flush_buffered_events()
+	RenderingServer.render_loop_enabled = true
+	await _key("Shift", false)
+	out.least = roundi(out.least)
+	print("[drive] brake ", JSON.stringify(out))
+
+
+func _duel(a: Node, w: PackedStringArray) -> void:
+	var was := _who(a, "me")
+	var c: Vector3 = a.match_rules.galaxy.system(was.system).offset
+	var at: Vector3 = c + (was.global_position - c) * 1.15 + Vector3(0, 2500, 0)
+	var ids := []
+	for q: Array in [[was.team, w[1], Vector3.ZERO, 0.0], [1 - int(was.team), w[2], Vector3(-40, 0, -float(w[4])), PI]] + ([[1 - int(was.team), w[5], Vector3(260, 60, -float(w[4]) - 150.0), PI]] if w.size() > 5 else []):
+		ids.append(a.spawn_ship_at(int(q[0]), q[1], DesignLib.get_design(q[1]), at + q[2], q[3], int(was.system)))
+		if ids.size() == 1:   # seated before anybody is there to fight: later it is refused
+			await _wait(0.3)
+			a.request_seat(ids[0], w[3])
+			await _wait(1.0)
+	for id: int in ids:
+		var s: Node = a.ships[id]
+		s.set_meta("crew_rule", true)
+		s.set_meta("crew_start", 0)
+		s.set_meta("dev_people", ["helm"] + CrewDrones.guns(s))
+		s._ctl_key = []
+	get_tree().physics_frame.connect(func() -> void:
+		for id: int in ids:
+			var to: Node = a.ships.get(ids[1] if id == ids[0] else ids[0])
+			if a.ships.has(id) and to != null and to.alive:
+				a.match_rules._bot_state[id] = {"goal": "raid", "dest": to.global_position, "base": to.ship_id, "sys": int(was.system), "at": 1e9})
 
 
 var _comes_in := 900.0   # m/s of cruise; hunt ... SPEED
@@ -291,6 +359,10 @@ func _do(line: String) -> void:
 		"print":
 			for a in get_tree().root.find_children("*", "", true, false).filter(func(q): return q.get("match_rules") != null and q.has_method("request_seat")):
 				a.economy.prints.append({"team": int(n.call(2)), "design": w[1], "peer": -1, "free": true, "left": 0.0, "total": 0.0, "started": true})
+		"brake":   # brake KM HAND: cruise at my gate from so far off, let SHIFT go HAND seconds after LET GO stands
+			await _brake(_arena(), n.call(1) * 1000.0, n.call(2))
+		"duel":
+			await _duel(_arena(), w)
 		"nose":   # nose gate|base|pirate|X,Y,Z SECONDS: hold the nose on it with the mouse, as a player who sees it does
 			var ctl: Node = null
 			for a in get_tree().root.find_children("*", "", true, false):
@@ -446,6 +518,23 @@ func _do(line: String) -> void:
 		"breaks":
 			_arena().match_rules.cores[int(n.call(1))].countdown = n.call(2)
 			print("[drive] core ", w[1], " is ", _arena().match_rules.cores[int(n.call(1))])
+		"rock":   # rock MATERIAL|rare METRES: my ship so far before the nearest rock of it, nose beside it
+			var a: Node = _arena()
+			var me: Node = _who(a, "me")
+			var best := -1
+			for i in a.rocks.size():
+				var m: String = a.economy.rock_info[i].material
+				if (m == w[1] or w[1] == "rare" and Items.is_rare(m)) and a.rock_nodes[i] != null and a.rock_nodes[i].is_visible_in_tree() and a.rocks[i][1] < 20.0 and (best < 0 or a.rocks[i][1] > a.rocks[best][1]):
+					best = i
+			if best < 0:
+				print("[drive] no rock of ", w[1])
+				return
+			var c: Vector3 = a.rocks[best][0]
+			var to: Vector3 = (c - me.global_position).normalized()
+			me.global_position = c - to * (a.rocks[best][1] + n.call(2))
+			me.global_basis = Basis.looking_at(to.rotated(Vector3.UP, 0.12), Vector3.UP)
+			me.velocity = Vector3.ZERO
+			print("[drive] rock ", best, " ", w[1], " r ", a.rocks[best][1])
 		"shoot":
 			await RenderingServer.frame_post_draw
 			get_viewport().get_texture().get_image().save_png("%s/%s.png" % [dir, w[1]])
