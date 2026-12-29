@@ -34,6 +34,26 @@ static func face(weight := 600, spread := 0) -> Font:
 	return _faces[k]
 
 
+## Bold words inside running text. The engine makes its own bold by fattening an already half bold
+## face until the letters run into each other ("Fix" read as "Flx"): less fat, no joined letters.
+static func mend_bold() -> void:
+	var t := ThemeDB.get_default_theme()
+	for n in ["bold_font", "bold_italics_font"]:
+		var v := t.get_font(n, "RichTextLabel") as FontVariation
+		if v:
+			v = v.duplicate()
+			v.variation_embolden = 0.55
+			v.opentype_features = {"liga": 0}
+			t.set_font(n, "RichTextLabel", v)
+
+
+## An empty tick box: the engine's own is dark on dark and reads as a hole in the row of buttons.
+static func mend_tick_box() -> void:
+	var box := DPITexture.create_from_string('<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect x="1.75" y="1.75" width="12.5" height="12.5" rx="2.5" fill="#0b0f17" stroke="#aab6c9" stroke-width="1.5"/></svg>')
+	for k in ["CheckBox", "PopupMenu"]:
+		ThemeDB.get_default_theme().set_icon("unchecked", k, box)
+
+
 static func box(fill: Color, edge := Color.TRANSPARENT, wide := 0, pad := Vector2(14, 8), round := 4) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()
 	s.bg_color = fill

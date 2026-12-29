@@ -70,6 +70,8 @@ var _games: Dictionary = {}
 
 
 func _ready() -> void:
+	MenuLook.mend_bold()
+	MenuLook.mend_tick_box()
 	if DisplayServer.get_name() != "headless":
 		get_tree().root.size_changed.connect(_fit_ui)
 		_fit_ui()
