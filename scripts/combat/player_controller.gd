@@ -2206,7 +2206,7 @@ func notice_now() -> String:
 
 ## The key row at a free pilot's seat. A base does not fly.
 static func helm_row(ship: Node) -> String:
-	return ("{man}: MAN %s" if ship.design.get("base", false) else "{man}: fly the ship (%s)") % Clarity.brain_word(ship)
+	return ("{man}: MAN %s, choose what the guns hit" if ship.design.get("base", false) else "{man}: fly the ship (%s)") % Clarity.brain_word(ship)
 
 
 const NO_PILOT_GUN_LINE := "NO PILOT GUN: guns here need a person at their seat"
@@ -2359,6 +2359,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		if _my().get("walk", 0) != 0 or _my().get("eva", false):
 			_walk_yaw -= event.relative.x * AIM_SENS
 			_look_pitch = clampf(_look_pitch - event.relative.y * AIM_SENS, -1.2, 1.0)
+		elif seat == "helm" and at_base_helm(arena.ships.get(_my().get("ship", 0))):
+			_base_turn(Vector2(event.relative.x, event.relative.y) * -AIM_SENS * base_lens)
 		elif seat == "helm":
 			if pilot_locked() and spot_edit:
 				spot.x = wrapf(spot.x - event.relative.x * 0.006, -PI, PI)
@@ -2458,6 +2460,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			_lock_target()
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT and _my().get("seat", "") == "helm":
 		_pilot_toggle_lock()
+	elif event is InputEventKey and event.pressed and event.keycode in [KEY_R, KEY_H, KEY_U] and at_base_helm(arena.ships.get(_my().get("ship", 0))):
+		pass   # which side faces it, the nose, the roll: a base does none of it
 	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_R and _my().get("seat", "") == "helm":
 		_face_raw = Vector3.ZERO
 		stance_face = 1
@@ -2494,6 +2498,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		_space_down_at = -1.0
 	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_P and _my().get("seat", "") == "helm":
 		_call("cycle_cp_mode")
+	elif event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN] \
+			and at_base_helm(arena.ships.get(_my().get("ship", 0))):
+		base_lens = clampf(base_lens * (0.8 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.25), 0.16, 1.0)
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_UP:
 		_zoom = clampf(_zoom * 0.88, 0.35, 3.0)
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
@@ -2511,6 +2518,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		_mark_from_control(arena.ships[_my().ship])
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and _my().get("seat", "") != "":
 		var ship = arena.ships.get(_my().get("ship", 0))
+		if at_base_helm(ship):
+			_mark_from_deck(ship)
+			return
 		if ship != null and not click_cuts(ship, _my().seat, 0.0).is_empty():
 			RefusedShot.cut(ship, _my().seat, _pilot_hud._hold_full(ship))
 			return   # that press cuts, the gun stays still
@@ -4735,9 +4745,10 @@ func overlooks(ship: Node, seat: String) -> bool:
 ## one: [ship, part or -1], empty when nobody is near.
 const MARK_BESIDE := 0.07   # rad
 
-func under_sight(ship: Node) -> Array:
-	var from := _camera.global_position
-	var dir := sight_dir()
+func under_sight(ship: Node, from := Vector3.INF, dir := Vector3.ZERO) -> Array:
+	if dir == Vector3.ZERO:
+		from = _camera.global_position
+		dir = sight_dir()
 	var best: Node = null
 	var least := MARK_BESIDE
 	for s: Node in arena.ships.values():
@@ -6230,12 +6241,70 @@ static func face_name(face: Vector3) -> String:
 	return best if bd > 0.97 else best + " (angled)"
 
 
+var _base_seen := 0   # the base whose deck you sit at: its view is set once, when you sit down
+
 func _set_heading_from(ship: Node) -> void:
 	stick = Vector2.ZERO
 	_stick_px = Vector2.ZERO
 	var f: Vector3 = -ship.global_basis.z
+	if at_base_helm(ship) and _base_seen == ship.ship_id:
+		return   # the view stays where it looked
+	_base_seen = ship.ship_id if at_base_helm(ship) else 0
+	base_lens = 1.0
 	_head_yaw = atan2(-f.x, -f.z)
 	_head_pitch = clampf(asin(clampf(f.y, -1.0, 1.0)), -1.35, 1.35)
+
+
+## At the command deck of a base nothing flies: the mouse looks round, and the lock says whom
+## all its guns fire at. The seat showed the pilot's keys, and none of them did anything (30 Dec).
+func at_base_helm(ship: Node) -> bool:
+	return ship != null and bool(ship.design.get("base", false)) and _my().get("seat", "") == "helm"
+
+
+## Looking round goes on while the guns are on somebody: the view follows them and your
+## hand turns it away from there, so another ship or part can be pointed at.
+var _base_off := Vector2.ZERO
+var _base_on := 0
+var base_lens := 1.0   # the wheel: 1 = all round, less = closer. A frigate at 760 m was 40 px wide, no part of it could be pointed at
+
+func _base_turn(by: Vector2) -> void:
+	_base_off += by
+	_head_yaw = wrapf(_head_yaw + by.x, -PI, PI)
+	_head_pitch = clampf(_head_pitch + by.y, -1.2, 1.2)
+
+
+func _base_view(ship: Node) -> void:
+	var t = arena.ships.get(ship.target_id) if pilot_locked() else null
+	if t == null:
+		_base_on = 0
+		return
+	var to: Vector3 = (Smooth.pos(t) - Smooth.pos(ship)).normalized()
+	var yaw := atan2(-to.x, -to.z)
+	var pitch := asin(clampf(to.y, -1.0, 1.0))
+	if _base_on != t.ship_id:
+		_base_on = t.ship_id
+		_base_off = Vector2.ZERO
+	_head_yaw = wrapf(yaw + _base_off.x, -PI, PI)
+	_head_pitch = clampf(pitch + _base_off.y, -1.2, 1.2)
+
+
+## A click at the command deck: all guns on the part you point at, as from the control room.
+func _mark_from_deck(ship: Node) -> void:
+	# The ring lies in your base's direction of view, as far off as what it is on (SplitView).
+	var from: Vector3 = _split._cams[0].global_position if _split_on() else _camera.global_position
+	var near = arena.ships.get(_pilot_pick(ship, true))
+	var far: float = near.global_position.distance_to(ship.global_position) if near != null else 1000.0
+	var hit := under_sight(ship, from, (ship.global_position + pilot_heading() * far - from).normalized())
+	if hit.is_empty():
+		_show_notice("Nobody there to mark: put the ring on an enemy")
+		return
+	var at := Vector2(_head_yaw, _head_pitch)
+	_call("declare_tile", [ship.ship_id, hit[0].ship_id, hit[1]])
+	ship.target_id = hit[0].ship_id
+	_forget_target = false
+	_lock_on = true
+	_base_view(ship)   # the view stays where it is: the next click is meant for the part beside it
+	_base_turn(Vector2(wrapf(at.x - _head_yaw, -PI, PI), at.y - _head_pitch))
 
 
 func pilot_heading() -> Vector3:
@@ -6369,6 +6438,8 @@ func _pilot_input(ship: Node, delta: float) -> Dictionary:
 	# Free flight: the stick (mouse) and A/D turn the heading as fast as the
 	# ship can; the steer point never runs far ahead of the nose, so when the
 	# pull ends the turn ends.
+	if at_base_helm(ship):
+		return {"pilot": 1, "lock": false, "heading": -ship.global_basis.z, "move": Vector3.ZERO, "volley": _volley}
 	stick_ease(delta)
 	_head_yaw = wrapf(_head_yaw - (stick.x * lim.x + side * minf(lim.x, 1.0)) * delta, -PI, PI)
 	_head_pitch = clampf(_head_pitch - stick.y * lim.x * delta, -1.35, 1.35)
@@ -6433,6 +6504,9 @@ func _pilot_toggle_lock() -> void:
 		_lock_on = false
 		_forget_target = true   # letting go: the next lock starts from the nose
 		_set_heading_from(ship)
+		if at_base_helm(ship):   # its crew chooses again, else all guns stay on what you let go of
+			_call("lock_target", [ship.ship_id, 0])
+			ship.target_id = 0
 		return
 	# Vision 19 Dec: RMB locks what the nose points at. A remembered target
 	# (one the crew chose) counts only when no enemy is in front, and never
@@ -6566,6 +6640,8 @@ func pilot_fov(base: float) -> float:
 
 
 func _view_fov(base: float) -> float:
+	if at_base_helm(arena.ships.get(_my().get("ship", 0))):
+		return rad_to_deg(2.0 * atan(tan(deg_to_rad(base) * 0.5) * base_lens))
 	return _lock_fov if _tele > 0.0 else base
 
 
@@ -6843,7 +6919,14 @@ func _under_fire() -> bool:
 func _cam_want(ship: Node, delta: float) -> Transform3D:
 	var t = arena.ships.get(ship.target_id)
 	_look_at = null
-	if pilot_locked() and t != null and t.alive:
+	if at_base_helm(ship):
+		_base_view(ship)
+		_kill_hold = 0.0
+		_framed_id = 0
+		_pair = false
+		_pair_id = 0
+		_look_at = Smooth.pos(ship) + pilot_heading() * 20000.0
+	elif pilot_locked() and t != null and t.alive:
 		if _kill_hold > 0.0:
 			_leave_wreck()
 		elif _framed_id != t.ship_id:
@@ -7061,7 +7144,7 @@ func _chase_cam(ship: Node, delta: float) -> Transform3D:
 	if _look_at != null:
 		# Far lock: the free-flight view turned to the target, so your ship
 		# keeps its size and place, and the target sits above it.
-		var lb: Basis = ship.los_basis(Smooth.pos(ship), _look_at, _pilot_xform.basis.y) * Basis(Vector3.RIGHT, -0.16)
+		var lb: Basis = ship.los_basis(Smooth.pos(ship), _look_at, _pilot_xform.basis.y) * Basis(Vector3.RIGHT, -0.16 * (base_lens if at_base_helm(ship) else 1.0))
 		var kl := clampf(delta * 5.0, 0.0, 1.0) if not snap else 1.0
 		_pilot_xform.basis = _pilot_xform.basis.slerp(lb, kl).orthonormalized()
 		_pilot_xform.origin = Smooth.pos(ship) + _pilot_xform.basis * (Vector3(0, r * 0.55, r * 3.0) * zm)

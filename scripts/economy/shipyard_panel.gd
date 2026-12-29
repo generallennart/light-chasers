@@ -19,11 +19,14 @@ const W := 1040.0
 const MINE_W := 162.0   # CHANGE MY SHIP with its gap
 const H := 640.0
 const CARD := Vector2(278, 150)
-const BG := Color(0.035, 0.045, 0.07, 1.0)
-const LINE := Color("5e7b8c")
-const TEXT := Color("e8e4da")
-const DIM := Color("a09c92")
-const ACCENT := Color("9fd8ff")
+# The look of the start page (menu_look.gd): one ground, thin edges, round corners. A frame means
+# it can be pressed; the one pale plate is the thing to press next.
+const BG := Color(MenuLook.PLATE, 1.0)
+const LINE := MenuLook.EDGE
+const TEXT := MenuLook.WORD
+const DIM := MenuLook.SOFT
+const ACCENT := MenuLook.SKY
+const PANE := Color(0.085, 0.105, 0.155, 1.0)   # a field on the page that is not a button
 const WARN := Color("ffb000")
 const PURPOSE := "Print a new ship, or take one that is here."   # one line, what this page is for (specs/dock-pages-plan.md)
 const SURVEY := "Deep survey"         # not ships: find a beaten or hidden team (deep_survey.gd)
@@ -211,10 +214,9 @@ func _draw() -> void:
 	var me := _me()
 	if me.is_empty():
 		return
-	draw_rect(Rect2(Vector2.ZERO, size), BG)
-	draw_rect(Rect2(Vector2.ZERO, size), LINE, false, 2.0)
+	_plate(Rect2(Vector2.ZERO, size), BG, Color(LINE, 0.45), 1, 6)
 	# Header: title + team store.
-	_t(Vector2(18, 30), "SHIPYARD", TEXT, 22)
+	_title(Vector2(18, 32), "SHIPYARD", 24)
 	# A team with no ship and no power reads its clock here too: this is where
 	# it launches the ship that stops it (the HUD's plate is behind the yard).
 	var rules = econ().arena.get("match_rules")
@@ -259,7 +261,7 @@ func _draw() -> void:
 			_t(Vector2(hx, 57), "+%d a minute" % int(_rate(home)), DIM, 12)
 	var door := _outpost_to_enter(me)
 	if door != null:
-		_button(Rect2(W - 282, 45, 270, 21), "Walk into the Outpost: your Core's vault", _walk_in.bind(door.ship_id))
+		_button(Rect2(W - 282, 45, 270, 21), "WALK INTO THE OUTPOST", _walk_in.bind(door.ship_id))
 	draw_line(Vector2(12, 70), Vector2(W - 12, 70), Color(LINE, 0.6), 1.0)
 	var dy := _draw_dock(Rect2(12, 74, W - 24, DOCK_HIGH), me)   # in a fight the ships at your dock come first
 	_draw_categories(Rect2(12, 80 + dy, 160, 380))
@@ -280,8 +282,7 @@ func _draw() -> void:
 	if Defs.game_time() < _no_till and _no_words(_no_sid) == _no_line:   # gone once it is no longer true
 		var w := _font.get_string_size(_no_line, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 20.0
 		var no := Rect2(clampf(_no_at.position.x, 8.0, maxf(8.0, W - 8.0 - w)), _no_at.end.y + 1.0 if _no_at.position.y < 140.0 else _no_at.position.y - 25.0, w, 24.0)
-		draw_rect(no, Color(0.04, 0.06, 0.09, 0.98))
-		draw_rect(no, Color(LINE, 0.8), false, 1.0)
+		_plate(no, Color(0.04, 0.05, 0.08, 1.0), LINE)
 		_t(no.position + Vector2(10, 17), _no_line, TEXT, 13)
 	_draw_queue(Rect2(424, 478 + dy, W - 436, 150 - dy), me.team)
 
@@ -393,7 +394,7 @@ func _draw_market(r: Rect2, team: int) -> void:
 	var y := r.position.y + 26.0
 	for m: String in HomeMarket.GOODS:
 		var row := Rect2(r.position.x, y, r.size.x, 58)
-		draw_rect(row, Color(1, 1, 1, 0.04))
+		_plate(row, PANE)
 		_icon(row.position + Vector2(24, 28), m, 16)
 		_t(row.position + Vector2(44, 34), Items.label(m), TEXT, 16)
 		_t(row.position + Vector2(160, 34), "%s in store" % Items.num(have.get(m, 0.0)), DIM, 13)
@@ -417,7 +418,7 @@ func _offer(b: Rect2, kind: String, buy: bool, works: bool, purse: float, market
 		var why := "Closed" if not works else (("Market sold out" if buy else "Market is full") if by_market < 5.0 else ("Needs more Scrip" if buy else "None in store"))
 		_choice(b, why, false, Callable())
 		return
-	_choice(b, "%s %s: %s Scrip" % ["Buy" if buy else "Sell", Items.num(n), Items.num(roundf(n * per))], true,
+	_choice(b, "%s %s: %s Scrip" % ["BUY" if buy else "SELL", Items.num(n), Items.num(roundf(n * per))], true,
 		func(): econ().request_home_trade.rpc_id(1, kind, n, buy))
 
 
@@ -426,10 +427,7 @@ func _choice(b: Rect2, label: String, on: bool, f: Callable) -> void:
 	if on:
 		_button(b, label, f)
 		return
-	draw_rect(b, Color(1, 1, 1, 0.04))
-	draw_rect(b, Color(LINE, 0.5), false, 1.0)
-	var tw := _font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
-	_t(b.position + Vector2((b.size.x - tw) * 0.5, b.size.y * 0.5 + 5), label, DIM, 13)
+	_off(b, label)
 
 
 const REST_TOP := 118.0   # from the bottom edge up: PRINT 48, EDIT THIS DESIGN 32, BUY THE REST 32 and the gaps
@@ -503,10 +501,11 @@ func _draw_categories(r: Rect2) -> void:
 	for cat: String in cats:
 		var row := Rect2(r.position.x, y, r.size.x, step - 4.0)
 		var on: bool = cat == category
-		draw_rect(row, Color(0.18, 0.26, 0.34, 0.9) if on else Color(1, 1, 1, 0.04))
+		var over := row.has_point(get_local_mouse_position())
+		_plate(row, MenuLook.KEY_OVER if on else Color(MenuLook.KEY_OVER, 0.6) if over else MenuLook.KEY)
 		if on:
-			draw_rect(Rect2(row.position, Vector2(4, row.size.y)), ACCENT)
-		_t(row.position + Vector2(12, row.size.y * 0.5 + 5.0), cat, TEXT if on else DIM, 15)
+			_plate(Rect2(row.position, Vector2(4, row.size.y)), ACCENT, Color.TRANSPARENT, 0, 2)
+		_t(row.position + Vector2(14, row.size.y * 0.5 + 5.0), cat, TEXT if on or over else DIM, 15)
 		var c: String = cat
 		_hits.append([row, func():
 			category = c
@@ -515,12 +514,14 @@ func _draw_categories(r: Rect2) -> void:
 			var l := _designs(c)
 			selected = l[0] if not l.is_empty() else ""])
 		y += step
-	if later:   # one grey line, no button: nothing to press, no minute named (vision, 29 Dec)
-		_wrap(Vector2(r.position.x + 12, y + 14), SURVEY_LATER, r.size.x - 14, DIM, 12)
+	if later:   # no button: nothing to press yet. A line of its own, and what opens it
+		draw_line(Vector2(r.position.x, y + 4), Vector2(r.end.x, y + 4), Color(LINE, 0.4), 1.0)
+		_t(Vector2(r.position.x + 14, y + 24), SURVEY, DIM, 15)
+		_wrap(Vector2(r.position.x + 14, y + 42), SURVEY_LATER, r.size.x - 14, DIM, 12)
 
 
-const SURVEY_LATER := "Deep survey: finds a team that is beaten or hiding. Not yet."
-const SURVEY_ROOM := 66.0
+const SURVEY_LATER := "Opens once a team is nearly beaten or hides."
+const SURVEY_ROOM := 72.0
 var cats_said := []   # guard: the left column
 
 ## Can a survey be bought, is one running, or was there one? Then it has its page.
@@ -533,12 +534,12 @@ func _survey_open(team: int) -> bool:
 
 ## The field post kit: its picture, what it is for, its price, what is left to do.
 func _draw_kit(r: Rect2, team: int) -> void:
-	draw_rect(r, Color(0.06, 0.08, 0.12, 0.95))
+	_plate(r, PANE)
 	var d := FieldPost.design()
 	silhouette(self, Rect2(r.position + Vector2(20, 20), Vector2(200, 340)), d, [], team)
 	var x := r.position.x + 250.0
 	var y := r.position.y + 34.0
-	_t(Vector2(x, y), "FIELD POST KIT", TEXT, 20)
+	_title(Vector2(x, y), "FIELD POST KIT", 21)
 	y = _wrap(Vector2(x, y + 28), "A small base for open space: a dock that mends and rearms, a refinery, four storages, two lasers and two point defence guns. Your forward base near a fight, or beside ore too far from home. Add to it later.", r.size.x - 270.0, TEXT, 14) + 6
 	var key := Keybinds.label("kit")
 	for l: Array in [["1.  Print it here (%d s)." % int(EconDefs.print_time(FieldPost.KIT_VALUE))],
@@ -577,10 +578,9 @@ func _draw_kit(r: Rect2, team: int) -> void:
 	at_glance = Rect2(x + 312, b2.position.y, 200, 38)
 	_button(at_glance, "AT A GLANCE: pictures", func(): GlanceSheet.open_in_match(self, "post"))
 	if posts + waiting >= FieldPost.MAX_POSTS:
-		draw_rect(b2, Color(LINE, 0.6), false, 1.5)
-		_t(b2.position + Vector2(14, 25), "Your team has all it may have", DIM, 14)
+		_off(b2, "Your team has all it may have")
 	else:
-		_button(b2, "PRINT THE KIT", func(): econ().post_action.rpc_id(1, "print"))
+		_button(b2, "PRINT THE KIT", func(): econ().post_action.rpc_id(1, "print"), ok, 16)
 
 
 ## The Outpost you are docked at or in, from above, and one row per addition.
@@ -613,9 +613,9 @@ func _draw_base(r: Rect2, me: Dictionary) -> void:
 		var row := Rect2(x, y, r.end.x - x, 41 + 17 * says.size())
 		if row.has_point(get_local_mouse_position()):
 			over = what
-		draw_rect(row, Color(1, 1, 1, 0.09 if over == what else 0.04))
+		_plate(row, MenuLook.KEY_OVER if over == what else PANE)
 		if what in mine:
-			draw_rect(Rect2(row.position, Vector2(4, row.size.y)), ACCENT)
+			_plate(Rect2(row.position, Vector2(4, row.size.y)), ACCENT, Color.TRANSPARENT, 0, 2)
 		_t(row.position + Vector2(14, 24), a.name, TEXT, 16)
 		var full: bool = what == "storage" and Storage.current.room_for(b, "ferrite") < 1.0
 		for k in says.size():
@@ -639,9 +639,7 @@ func _draw_base(r: Rect2, me: Dictionary) -> void:
 			var id: int = b.ship_id
 			_button(button, "ADD", func(): econ().add_to_base.rpc_id(1, id, what))
 		else:
-			draw_rect(button, Color(LINE, 0.4), false, 1.0)
-			var ww := _font.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
-			_t(button.position + Vector2((button.size.x - ww) * 0.5, 22), word, DIM, 13)
+			_off(button, word)
 		y += row.size.y + 6.0
 	var waits: bool = not todo.is_empty() and EconDefs.value_of(have) < 20.0
 	_t(Vector2(x, y + 16), "It waits for materials." if waits else "Paid from your base's storage as it grows.", WARN if waits else DIM, 13)
@@ -713,8 +711,7 @@ func _draw_survey(r: Rect2, team: int) -> void:
 			continue
 		var row := Rect2(r.position.x, y, r.size.x, 108)
 		var ok := sv.can_buy(team, on)
-		draw_rect(row, Color(1, 1, 1, 0.07 if ok else 0.03))
-		draw_rect(row, ACCENT if ok else Color(LINE, 0.5), false, 1.0)
+		_plate(row, PANE)
 		draw_rect(Rect2(row.position, Vector2(5, row.size.y)), Color(Clarity.glow(on), 1.0 if ok else 0.45))
 		_t(row.position + Vector2(18, 24), "Survey %s" % Clarity.TEAM_NAMES[on % 4], TEXT if ok else DIM, 17)
 		_t(row.position + Vector2(18, 45), "%s %s.  Price: %s" % ["Next:" if sv.shut_why(team, on) in ["charging", "wait"] else "Shows", sv.stage_words(sv.stage_next(team, on)),
@@ -723,12 +720,9 @@ func _draw_survey(r: Rect2, team: int) -> void:
 		var b := Rect2(row.end.x - 164, row.position.y + 36, 148, 34)
 		if ok:
 			var target: int = on
-			_button(b, "Send survey", func(): sv.request.rpc_id(1, target))
+			_button(b, "SEND SURVEY", func(): sv.request.rpc_id(1, target))
 		else:
-			draw_rect(b, Color(LINE, 0.4), false, 1.0)
-			var word := sv.shut_word(team, on)
-			var ww := _font.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
-			_t(b.position + Vector2((b.size.x - ww) * 0.5, 22), word, DIM, 13)
+			_off(b, sv.shut_word(team, on))
 		y += 116.0
 
 
@@ -802,8 +796,10 @@ func _quote_of(team: int, n: String) -> Dictionary:
 
 func _card(r: Rect2, n: String, team: int) -> void:
 	var on: bool = n == selected
-	draw_rect(r, Color(0.08, 0.11, 0.16, 0.95))
-	draw_rect(r, ACCENT if on else Color(LINE, 0.7), false, 3.0 if on else 1.0)
+	var over := r.has_point(get_local_mouse_position())
+	_plate(r, MenuLook.KEY_OVER if on or over else MenuLook.KEY, LINE)
+	if on:   # chosen, as in the left column; a thick pale frame is kept for YOU
+		_plate(Rect2(r.position, Vector2(4, r.size.y)), ACCENT, Color.TRANSPARENT, 0, 2)
 	var f := _facts_of(n)
 	var d: Dictionary = f.d
 	silhouette(self, Rect2(r.position + Vector2(8, 8), Vector2(96, 96)), d, f.top, team)
@@ -888,7 +884,7 @@ func _thin(n: String) -> bool:
 func _draw_detail(r: Rect2, team: int) -> void:
 	if _sure[0] != selected:
 		_sure = ["", ""]
-	draw_rect(r, Color(0.06, 0.08, 0.12, 0.95))
+	_plate(r, PANE)
 	if selected == "" or not DesignLib.has(selected):
 		_t(r.position + Vector2(12, 24), "Pick a ship", DIM, 14)
 		return
@@ -897,7 +893,7 @@ func _draw_detail(r: Rect2, team: int) -> void:
 	var st: Dictionary = f.stats
 	var q := _quote_of(team, selected)
 	var many := CrewNeed.too_many(st.crew, CrewNeed.people(econ().arena, team))
-	_t(r.position + Vector2(12, 26), selected, TEXT, 20)
+	_title(r.position + Vector2(12, 28), selected, 22)
 	_t(r.position + Vector2(12, 46), str(f["class"]) + ("" if st.crew.n == 0 or many != "" else " · " + CrewNeed.head(st.crew)), ACCENT, 13)
 	silhouette(self, Rect2(r.position + Vector2(75, 52), Vector2(120, 74)), d, f.top, team)
 	var y := r.position.y + 138
@@ -946,8 +942,6 @@ func _draw_detail(r: Rect2, team: int) -> void:
 	# Print button.
 	var b := Rect2(r.position.x + 12, r.end.y - 48, r.size.x - 24, 38)
 	var can: bool = q.ok and not no_ship
-	draw_rect(b, Color(0.16, 0.36, 0.5, 0.95) if can else Color(1, 1, 1, 0.06))
-	draw_rect(b, ACCENT if can else Color(LINE, 0.6), false, 1.5)
 	var label := "PRINT" if q.full else ("PRINT (flies now, rest as paid)" if q.ok else "NEED MORE MATERIALS")
 	if can and _sure[0] == selected:
 		label = "%s: PRINT ANYWAY" % _sure[1]
@@ -957,16 +951,10 @@ func _draw_detail(r: Rect2, team: int) -> void:
 		# What "launch" needs, above the button (vision 2026-12-18: never "core"
 		# for this; CORE is the team's prize).
 		_wrap(Vector2(b.position.x, b.position.y - 46), "Needs at least cockpit, power, thruster", b.size.x, WARN, 12)
-	# Fit the button (vision: no clipped words); shrink, never cut.
-	var fs := 15
-	var tw := _font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-	while tw > b.size.x - 12.0 and fs > 10:
-		fs -= 1
-		tw = _font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-	_t(b.position + Vector2((b.size.x - tw) * 0.5, 25), label, TEXT if can else DIM, fs)
-	if can:
-		var nn := selected
-		_hits.append([b, func(): _press_print(nn)])
+	if can:   # the pale one, unless a ship that stands there is the way back into the match
+		_button(b, label, _press_print.bind(selected), not _way_back, 17)
+	else:
+		_off(b, label, 15)
 	_design_button(Rect2(b.position.x, b.position.y - 32, b.size.x, 25), "EDIT THIS DESIGN", MatchBuilder.of(econ().arena).refusal() == "", selected)
 
 
@@ -992,15 +980,12 @@ func _draw_along(list: Array, end := W - 282.0) -> void:
 ## Opens the builder over the match: `change` = the ship to start from. Grey
 ## while your ship is in trouble.
 func _design_button(b: Rect2, label: String, can: bool, change: String, mine: Node = null) -> void:
-	draw_rect(b, Color(0.16, 0.36, 0.5, 0.95) if can else Color(1, 1, 1, 0.06))
-	draw_rect(b, ACCENT if can else Color(LINE, 0.6), false, 1.5)
-	var fs := 12 if b.size.y < 26.0 else 14
-	var tw := _font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-	_t(b.position + Vector2((b.size.x - tw) * 0.5, b.size.y * 0.5 + 5), label, TEXT if can else DIM, fs)
-	if can:
-		_hits.push_front([b, func():
+	if not can:
+		_off(b, label, 14)
+	else:
+		_button(b, label, func():
 			if MatchBuilder.of(econ().arena).open(change, mine) == "":
-				visible = false])
+				visible = false, false, 14)
 
 
 const DOCK_HIGH := 60.0
@@ -1049,9 +1034,7 @@ func _draw_dock(r: Rect2, me: Dictionary) -> float:
 		if shut:
 			end = ""
 		var b := Rect2(x, r.position.y + 21, wide, 34)
-		draw_rect(b, Color(0.16, 0.36, 0.5, 0.95) if no == "" else Color(1, 1, 1, 0.06))
-		if no == "":
-			draw_rect(b, ACCENT, false, 1.5)
+		_plate(b, PANE if no != "" else MenuLook.KEY_OVER if b.has_point(get_local_mouse_position()) else MenuLook.KEY, TEXT if no == "" else Color.TRANSPARENT)
 		var end_x := b.end.x - 10.0 - _font.get_string_size(end, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
 		_t(Vector2(end_x, b.position.y + 23), end, TEXT, 14)
 		var txt: String = row.text
@@ -1104,9 +1087,9 @@ func _draw_take(r: Rect2, me: Dictionary) -> void:
 	var note := []   # of the row pointed at: [its place, words]
 	# Who has just lost their ship looks for this one: the first free row is the pale one.
 	var lost: bool = int(me.get("ship", 0)) == 0
+	_way_back = false
 	for row: Dictionary in rows.slice(_take_scroll, _take_scroll + fit):
 		var b := Rect2(r.position.x, y, r.size.x, 26)
-		draw_rect(b, Color(1, 1, 1, 0.05))
 		var sid: int = row.ids[0]
 		var free: Array = row.ids.filter(func(id: int) -> bool: return not_yet(id) == "")   # of several alike one that may be had
 		if not free.is_empty():
@@ -1116,9 +1099,8 @@ func _draw_take(r: Rect2, me: Dictionary) -> void:
 		var lit: bool = can and lost and row.seat == "helm"
 		if lit:
 			lost = false
-			draw_rect(b, MenuLook.LIT)
-		elif can:
-			draw_rect(b, Color(LINE, 0.6), false, 1.0)
+			_way_back = true
+		_plate(b, MenuLook.LIT if lit else PANE if not can else MenuLook.KEY_OVER if b.has_point(get_local_mouse_position()) else MenuLook.KEY, LINE if can and not lit else Color.TRANSPARENT)
 		var ink: Color = MenuLook.INK if lit else TEXT
 		var soft: Color = Color(MenuLook.INK, 0.75) if lit else DIM
 		fly_said[sid] = why
@@ -1128,7 +1110,8 @@ func _draw_take(r: Rect2, me: Dictionary) -> void:
 			_t(Vector2(end, b.position.y + 18), why, ink, 13)
 			end -= 14.0
 		if row.ids.size() > 1:
-			var many := "%d there" % row.ids.size()
+			var docked: bool = row.ids.all(func(id: int) -> bool: return econ().docked_base(arena.ships[id]) != null)
+			var many := ("%d at the dock" if docked else "%d of these") % row.ids.size()
 			end -= _font.get_string_size(many, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
 			_t(Vector2(end, b.position.y + 18), many, soft, 12)
 			end -= 14.0
@@ -1150,8 +1133,7 @@ func _draw_take(r: Rect2, me: Dictionary) -> void:
 	if not note.is_empty():
 		var at: Rect2 = note[0]
 		var box := Rect2(at.position - Vector2(0, 23), Vector2(at.size.x, 22))
-		draw_rect(box, Color(0.04, 0.06, 0.09, 0.98))
-		draw_rect(box, Color(LINE, 0.8), false, 1.0)
+		_plate(box, Color(0.04, 0.05, 0.08, 1.0), LINE)
 		_t(box.position + Vector2(10, 16), note[1], TEXT, 13)
 	var above := _take_scroll
 	var below := rows.size() - fit - _take_scroll
@@ -1295,8 +1277,7 @@ static func take_rows(arena: Node, team: int, mine: int, parked: Array, tanks :=
 
 ## NPC crewmates you hire for the ship you are aboard (CrewDrones).
 func _draw_crewmates(b: Rect2, s: Node) -> void:
-	draw_rect(b, Color(1, 1, 1, 0.05))
-	draw_rect(b, Color(LINE, 0.6), false, 1.0)
+	_plate(b, PANE)
 	_t(b.position + Vector2(10, 18), "%s: %d of %d aboard" % [s.design.name, s.crew_drones, CrewDrones.room(s)], TEXT, 13)
 	var why := CrewDrones.refusal(s)
 	var cost := CrewDrones.cost()
@@ -1359,7 +1340,7 @@ func _draw_queue(r: Rect2, team: int) -> void:
 			continue
 		shown += 1
 		var row := Rect2(r.position.x, y, r.size.x, 30)
-		draw_rect(row, Color(ACCENT, 0.18))
+		_plate(row, PANE)
 		var fly := Rect2(row.end.x - QUEUE_BUTTON - 4, y + 3, QUEUE_BUTTON, 24)
 		_t(row.position + Vector2(10, 20), _cut(ready_words(econ().arena.ships[id].design.name), fly.position.x - row.position.x - 18.0), TEXT, 13)
 		var why := not_yet(id)
@@ -1389,7 +1370,7 @@ func _draw_queue(r: Rect2, team: int) -> void:
 		shown += 1
 		var done := 1.0 - float(j[4]) / maxf(float(j[5]), 0.01)
 		var row := Rect2(r.position.x, y, r.size.x, high)
-		draw_rect(row, Color(1, 1, 1, 0.04))
+		_plate(row, PANE)
 		draw_rect(Rect2(row.position, Vector2(row.size.x * clampf(done, 0, 1), row.size.y)), Color(ACCENT, 0.18))
 		var txt: String
 		var ship := str(j[1]) + ordered_by(econ().arena.crew, int(j[2]), team, multiplayer.get_unique_id())
@@ -1423,9 +1404,9 @@ func _draw_queue(r: Rect2, team: int) -> void:
 		var idx := k
 		var b := Rect2(row.end.x - QUEUE_BUTTON - 4, row.position.y + 3, QUEUE_BUTTON, 24)
 		if not j[6]:
-			_button(b, "CALL IT OFF" if not change.is_empty() else "Cancel", func(): econ().cancel_print.rpc_id(1, idx))
+			_button(b, "CALL IT OFF" if not change.is_empty() else "CANCEL", func(): econ().cancel_print.rpc_id(1, idx))
 		elif j[9] and not j[8]:
-			_button(b, "Launch now", func(): econ().launch_print.rpc_id(1, idx))
+			_button(b, "LAUNCH NOW", func(): econ().launch_print.rpc_id(1, idx))
 		if not lack.is_empty():
 			_draw_lack(Rect2(row.position.x, row.position.y + 27, row.size.x, 27), team, idx, str(j[1]), lack, str(j[10]), before)
 			before = before if before != "" else str(j[1])
@@ -1528,12 +1509,40 @@ func _walk_in(base: int) -> void:
 	econ().arena.request_seat.rpc_id(1, base, "crew")
 
 
-func _button(b: Rect2, label: String, f: Callable) -> void:
-	draw_rect(b, Color(0.16, 0.36, 0.5, 0.95))
-	draw_rect(b, ACCENT, false, 1.0)
-	var tw := _font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
-	_t(b.position + Vector2((b.size.x - tw) * 0.5, b.size.y * 0.5 + 5), label, TEXT, 13)
+## `lit`: the one to press next, a pale plate with dark words.
+func _button(b: Rect2, label: String, f: Callable, lit := false, px := 13) -> void:
+	var over := b.has_point(get_local_mouse_position())
+	_plate(b, MenuLook.LIT if lit else MenuLook.KEY_OVER if over else MenuLook.KEY, ACCENT if lit and over else TEXT if over else LINE, 2 if over else 0 if lit else 1)
+	_middle(b, label, MenuLook.INK if lit else TEXT, px)
 	_hits.push_front([b, f])
+
+
+## What cannot be pressed now: its words on a quiet field, no frame.
+func _off(b: Rect2, label: String, px := 13) -> void:
+	_plate(b, Color(1, 1, 1, 0.05))
+	_middle(b, label, DIM, px)
+
+
+## Words in the middle of a button in the menus' face; smaller where they do not fit, never cut.
+func _middle(b: Rect2, label: String, col: Color, px: int) -> void:
+	var f := MenuLook.face(600)
+	while px > 9 and f.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x > b.size.x - 10.0:
+		px -= 1
+	draw_string(f, Vector2(b.position.x, b.get_center().y + (f.get_ascent(px) - f.get_descent(px)) * 0.5), label, HORIZONTAL_ALIGNMENT_CENTER, b.size.x, px, col)
+
+
+func _title(at: Vector2, s: String, px: int) -> void:
+	draw_string(MenuLook.face(650, 1), at, s, HORIZONTAL_ALIGNMENT_LEFT, -1, px, TEXT)
+
+
+static var _plates := {}
+var _way_back := false   # a free ship is shown pale: it is what you press next, not PRINT
+
+func _plate(r: Rect2, fill: Color, edge := Color.TRANSPARENT, wide := 1, round := 4) -> void:
+	var k := [fill, edge, wide, round]
+	if not _plates.has(k):
+		_plates[k] = MenuLook.box(fill, edge, 0 if edge.a == 0.0 else wide, Vector2.ZERO, round)
+	draw_style_box(_plates[k], r)
 
 
 ## A key as a key cap, `at` = the words' baseline; its width.

@@ -620,8 +620,8 @@ func _galaxy_row(opts: GridContainer) -> void:
 	var l2 := Label.new()
 	opts.add_child(l2)
 	var make := Button.new()
-	make.text = "GALAXIES..."
-	make.tooltip_text = "Roll a galaxy, change it, save it and play in it."
+	make.text = "DESIGN A GALAXY..."
+	make.tooltip_text = "Roll one, change its stars, save it and play in it."
 	make.pressed.connect(_open_galaxies)
 	opts.add_child(make)
 

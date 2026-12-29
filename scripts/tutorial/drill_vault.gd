@@ -395,7 +395,7 @@ func steps() -> Array:
 		{"id": "intro", "card": true, "title": "THE VAULT",
 			"text": "Every team's Core sits in a **vault**, in the middle of its Outpost. Whoever stands at it for 5 s can take the Core out: yours or theirs."},
 		{"id": "walk", "sheet": 0.0, "sheet_keep": ["window"], "enter": beat_arm, "sheet_pre": beat_pre, "sheet_post": beat_post, "sheet_out": func(): return [_yard_box()],
-			"text": "You are docked at your Outpost. Press {Y}, then **Walk into the Outpost** at the top.",
+			"text": "You are docked at your Outpost. Press {Y}, then **WALK INTO THE OUTPOST** at the top.",
 			"check": _in_own, "over": _yard_free,
 			"skip": func(): arena.request_seat(_own_base().ship_id, "crew"),
 			"hint": "It is the button at the top right of the yard.",

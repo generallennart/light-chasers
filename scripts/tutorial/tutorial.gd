@@ -219,7 +219,7 @@ const COURSES := [
 		"length": "3 min",
 		"sheet": {"sub": "taking a Core out by hand",
 			"cards": [
-				["WALK IN", "Docked at your Outpost, press {Y} and pick Walk into the Outpost.", "walk"],
+				["WALK IN", "Docked at your Outpost, press {Y} and pick WALK INTO THE OUTPOST.", "walk"],
 				["YOUR CORE ABOARD", "Hold {use} at your vault for 5 s: the Core goes aboard your ship and enemies can't see it there. A choice, never a must.", "own"],
 				["THEIR VAULT", "Get in by a hole or a hatch, hold {use} at their vault for 5 s. The whole match is told.", "grab"],
 				["CARRY IT OUT", "Walk to an outer room or a hole with your ship within 150 m: the Core goes aboard. Then home.", "carry"],
@@ -232,7 +232,7 @@ const COURSES := [
 		"length": "4 min",
 		"sheet": {"sub": "raiders come and you are home alone",
 			"cards": [
-				["GET IN", "Docked at your Outpost, press {Y} and pick Walk into the Outpost. A lone ship at the dock is lost within a minute.", "walk"],
+				["GET IN", "Docked at your Outpost, press {Y} and pick WALK INTO THE OUTPOST. A lone ship at the dock is lost within a minute.", "walk"],
 				["A GUN FIRST", "Follow the arrow: it leads to a gun that reaches a raider now. No arrow? No gun reaches them: wait near one. Command deck lost: shields and most guns go off. A gun you sit at still fires.", "gun"],
 				["THE REACTOR", "What burns or has no air where you stand comes first, then the reactor: the guns need it. The rest waits until they are gone.", "reactor"],
 				["HELP MUST COME", "You gain time, no more. Your friends read YOUR OUTPOST UNDER ATTACK wherever they are: they must come home. If your Core is taken, you have 5 minutes from when it lies in their Outpost.", "home"],

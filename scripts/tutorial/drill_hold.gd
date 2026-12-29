@@ -440,7 +440,7 @@ func steps() -> Array:
 		{"id": "intro", "card": true, "title": "HOLD YOUR OUTPOST",
 			"text": "Raiders come for your Core, and they come in numbers. A lone ship that meets a raid at the dock is lost within a minute. Your Outpost has guns: use them."},
 		{"id": "walk", "sheet": 0.0, "sheet_keep": ["window"], "enter": beat_arm, "sheet_pre": beat_pre, "sheet_post": beat_post, "sheet_out": func(): return [_yard_box()],
-			"text": "You are docked at your Outpost. Press {Y}, then **Walk into the Outpost** at the top.",
+			"text": "You are docked at your Outpost. Press {Y}, then **WALK INTO THE OUTPOST** at the top.",
 			"check": _in_own, "over": _yard_free, "skip": _skip_in,
 			"hint": "It is the button at the top right of the yard.",
 			"solve": _solve_walk_in, "limit": 40.0},
