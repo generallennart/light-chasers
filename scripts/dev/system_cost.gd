@@ -32,6 +32,8 @@ func _ready() -> void:
 		if x.begins_with("--system-cost-look="):
 			_looks = x.trim_prefix("--system-cost-look=")
 			DirAccess.make_dir_recursive_absolute(_looks)
+	if "--system-cost-idle" in OS.get_cmdline_user_args():
+		_idle(g)
 	if "--system-cost-counts" in OS.get_cmdline_user_args():
 		await _census(g, s, want)
 		get_tree().quit(0)
@@ -186,6 +188,11 @@ var _looks := ""
 func _look(name_: String) -> void:
 	var views: Array = get_tree().root.find_children("*", "SubViewport", true, false) + [get_tree().root]
 	var pics: Array = []
+	var specks := {}
+	for root in rules.galaxy._rock_roots:
+		for m: GeometryInstance3D in root.find_children("*", "GeometryInstance3D", true, false):
+			if m.visibility_range_end > 0.0:
+				specks[m] = m.visibility_range_end
 	Engine.time_scale = 0.0
 	get_tree().paused = true
 	for lod in [1.0, 0.0, 1.0]:
@@ -193,6 +200,11 @@ func _look(name_: String) -> void:
 			v.mesh_lod_threshold = lod
 		StoneRanks.whole = lod == 0.0
 		get_tree().call_group("stone_ranks", "deal")
+		StarActivity.whole = lod == 0.0
+		for a in get_tree().root.find_children("Activity", "Node3D", true, false):
+			a._tubes()
+		for m: GeometryInstance3D in specks:
+			m.visibility_range_end = 0.0 if lod == 0.0 else specks[m]
 		for i in 3:
 			await RenderingServer.frame_post_draw
 		pics.append([get_viewport().get_texture().get_image(), _draws().y])
@@ -358,3 +370,16 @@ func _by_stones(g: Node, sy: Dictionary) -> Array:
 		if out.size() > 6:
 			break
 	return out
+
+
+## Whose _process runs in systems nobody looks at?
+func _idle(g: Node) -> void:
+	var by := {}
+	for root in g._roots + g._rock_roots:
+		if root.visible:
+			continue
+		for n in root.find_children("*", "", true, false):
+			if n.is_processing() and n.get_script():
+				var k: String = n.get_script().resource_path.get_file()
+				by[k] = by.get(k, 0) + 1
+	print("SYSTEM IDLE ", by)

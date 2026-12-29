@@ -13,9 +13,13 @@ const SEG := 64
 const RING := 16
 
 static var _mesh: ArrayMesh
+static var _slim: ArrayMesh      # a quarter of the triangles, for a star far away
+const FAR := 40.0                # pixels: a star's radius under which nobody can tell them apart
 ## The synced match clock (galaxy sets it to Phenomena.clock); tools fall
 ## back to engine time.
 static var clock_fn: Callable
+
+static var whole := false        # dev: full tubes at any distance (system_cost.gd)
 
 var sys: Dictionary = {}
 var index := 0
@@ -34,23 +38,27 @@ static func make_for(s: Dictionary, star_index: int, col: Color) -> StarActivity
 
 
 static func tube_mesh() -> ArrayMesh:
-	if _mesh:
-		return _mesh
+	if _mesh == null:
+		_mesh = _tube(SEG, RING)
+	return _mesh
+
+
+static func _tube(along: int, about: int) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for j in SEG + 1:
-		for i in RING + 1:
-			st.set_uv(Vector2(float(i) / RING, float(j) / SEG))
+	for j in along + 1:
+		for i in about + 1:
+			st.set_uv(Vector2(float(i) / about, float(j) / along))
 			st.add_vertex(Vector3(float(i), float(j), 0))
-	for j in SEG:
-		for i in RING:
-			var a := j * (RING + 1) + i
-			var b := a + RING + 1
+	for j in along:
+		for i in about:
+			var a := j * (about + 1) + i
+			var b := a + about + 1
 			st.add_index(a); st.add_index(b); st.add_index(a + 1)
 			st.add_index(a + 1); st.add_index(b); st.add_index(b + 1)
-	_mesh = st.commit()
-	_mesh.custom_aabb = AABB(Vector3(-24, -24, -24), Vector3(48, 48, 48))   # flung arms reach ~15 radii: never culled mid-flight
-	return _mesh
+	var mesh := st.commit()
+	mesh.custom_aabb = AABB(Vector3(-24, -24, -24), Vector3(48, 48, 48))   # flung arms reach ~15 radii: never culled mid-flight
+	return mesh
 
 
 static func now() -> float:
@@ -79,6 +87,9 @@ func _process(_delta: float) -> void:
 	if sys.is_empty():
 		return
 	HeatEdge.tick(self)   # the in-a-prominence edge shimmer (Clarity.prominence_in)
+	if not is_visible_in_tree():
+		return   # another system's star
+	_tubes()
 	var t := now()
 	var list := Phenomena.prominences(sys, t, index)
 	for k in list.size():
@@ -114,3 +125,21 @@ func _process(_delta: float) -> void:
 	for k in range(list.size(), _loops.size()):
 		for m in _loops[k]:
 			m.set_shader_parameter("life", 0.0)
+
+
+## A star far away takes the slim tubes.
+func _tubes() -> void:
+	var cam: Camera3D = PhenomenaArt.main_view(self).get("cam")
+	if cam == null:
+		cam = get_viewport().get_camera_3d()
+	if cam == null:
+		return
+	var px := global_basis.x.length() * cam.get_viewport().get_visible_rect().size.y / (2.0 * tan(deg_to_rad(cam.fov) * 0.5) * maxf(global_position.distance_to(cam.global_position), 1.0))
+	var want := tube_mesh()
+	if px < FAR and not whole:
+		if _slim == null:
+			_slim = _tube(SEG / 2, RING / 2)
+		want = _slim
+	for mi: Node in get_children():
+		if mi is MeshInstance3D and mi.mesh != want:
+			mi.mesh = want
