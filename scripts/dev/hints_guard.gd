@@ -7641,6 +7641,18 @@ func _let_go() -> String:
 	await row.call("one of two lets go", [[1, true, 1.0], [0, false, 2.0]], [])
 	await row.call("the second too", [[1, false, 2.0]], ["held"])
 	await row.call("ours lets go", [[2, true, 2.0], [2, false, 2.0]], ["holder"])
+	if "beam_rest" in ship:   # a whole hold sat out (jump-tractor): no beam takes us now, so at once
+		on[0] = true
+		await _wait(2.0)
+		TractorSound.let_go.clear()
+		on[0] = false
+		ship.set("beam_free", Defs.game_time() + 20.0)
+		ship.set("beam_rest", 20.0)
+		await _wait(0.4)
+		print("[let go] after a whole hold, 0.4 s later: %s" % [TractorSound.let_go])
+		if TractorSound.let_go != ["held"]:
+			bad.append("after a whole hold it rang %s" % [TractorSound.let_go])
+		ship.set("beam_rest", 0.0)
 	# Pressed at nothing: the click, for the one who pressed.
 	ship.target_id = 0
 	var gun: int = range(ship.types.size()).filter(func(i): return Defs.MODULES[ship.types[i]].has("weapon"))[0]

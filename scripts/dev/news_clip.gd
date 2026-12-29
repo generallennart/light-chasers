@@ -19,12 +19,14 @@ extends Node
 ##   deals (the same, drawn: trade, a print and refusals at the yard, the builder's refusals, undo, redo, then an attack that calls you back),
 ##   lost (as load: parts and a shield break at a friend's and at an enemy's; an enemy, a friend, then two friends close together are lost),
 ##   sides (as load: hits from ahead, the right, behind, the left; our shield goes down and comes back),
+##   free (the same: a tractor lets go), command (your Outpost's command deck falls), grow (your ship is changed at the dock),
 ##   fab (the same: a fabricator at work, its tray, the switch, a plate, a strange warhead), people (the same: hole, hatch, a person's steps, the view, a cargo bay breaks).
 
 var arena: Node
 var part := ""
 var _s: Node
 var _at := Vector3.INF
+var _beams := []            # [ship, what its tractor holds], kept so each frame
 var _go_on := Vector3.INF    # held speed, m/s
 
 
@@ -48,6 +50,8 @@ func _say(t: String) -> void:
 
 
 func _physics_process(_d: float) -> void:
+	for b in _beams:
+		b[0].tractor_on = b[1]
 	if _go_on != Vector3.INF and is_instance_valid(_s):
 		_s.velocity = _go_on
 	if _at != Vector3.INF and is_instance_valid(_s):
@@ -459,6 +463,8 @@ func _go() -> void:
 			await _wait(4.0)
 		"post":
 			await _post()
+		"free":
+			await _free()
 		"command":
 			await _command()
 		"grow":
@@ -850,6 +856,35 @@ func _command() -> void:
 				was = on.call()
 				_say("%d guns are on" % was)
 		_say("what stands on the screen: %s" % [HelmLines.lines(arena, own, false).map(func(l): return l[0])])
+
+
+## A tractor takes us and lets go; it slips; ours takes them and lets go; a press at nothing.
+func _free() -> void:
+	arena.request_seat.rpc_id(1, _s.ship_id, "helm")
+	var foe: Node = arena.ships[arena.spawn_ship_at(1 - int(_s.team), "Vanguard", DesignLib.get_design("Vanguard"), _s.global_position + Vector3(150, 0, -300), 0.0, int(_s.system))]
+	foe.set_meta("bots_gone", true)
+	foe.set_meta("tutorial_safe", true)
+	_at = _s.global_position
+	_beams = [[foe, ""], [_s, ""]]
+	await _wait(4.0)
+	for row: Array in [["it takes us", 0, true, 4.0], ["it lets go", 0, false, 4.0], ["it takes us", 0, true, 3.0], ["it slips", 0, false, 0.4], ["and has us again", 0, true, 3.0], ["it lets go", 0, false, 4.0],
+			["we take it", 1, true, 4.0], ["we let go", 1, false, 4.0]]:
+		_say(row[0])
+		_beams[row[1]][1] = "ship:%d" % (_s if row[1] == 0 else foe).ship_id if row[2] else ""
+		await _wait(row[3])
+	_beams = []
+	_say("the tractor pressed at nothing")
+	arena.press_heard(1, arena.EMPTY)
+	await _wait(2.0)
+	_say("with their guns: it takes us, it lets go")
+	_beams = [[foe, "ship:%d" % _s.ship_id]]
+	for k in 60:
+		if k == 30:
+			_say("it lets go")
+			_beams[0][1] = ""
+		if k % 8 == 0:
+			Sfx.weapon("cannon_m", _s.global_position + Vector3(0, 0, -_s.radius - 40.0))
+		await _wait(0.1)
 
 
 ## Your ship grows at the dock (RefitYard): a gun, then a second reactor with its rooms, you at the helm.
