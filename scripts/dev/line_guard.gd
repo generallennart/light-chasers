@@ -346,6 +346,10 @@ func _cuts() -> String:
 			if not ControlLinks.mining_manned(pro, pro.types.find("mining"), arena):
 				return "somebody flies, a person is at the gun, and the mining lasers rest"
 			pro.remove_meta("dev_people")
+			# A long time alone at the gun: what went off meanwhile is no news any more.
+			await _wait(6.0)
+			if not "cut ore" in ctl._volley_bar.tool_now:
+				return "15 s at the gun beside a rock, and under it stands '%s', not how to cut" % ctl._volley_bar.tool_now
 		had[who] = [before - _sum(m), pro.last_fired > 0.0, ctl._volley_bar.tool_now, ctl.crew_line().text, click]
 		await _snap("cut_" + who)
 	_hold = Callable()
