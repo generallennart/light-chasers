@@ -73,6 +73,7 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	_t += delta
+	_look_woke()
 	var info: Dictionary = controller.walk_info
 	var me: Dictionary = controller.my()
 	_seated = me.get("seat", "") != "" and me.get("walk", 0) == 0 and Clarity.compact()
@@ -1120,6 +1121,7 @@ func _air_plate(vs: Vector2, seated: bool) -> void:
 	air_drawn = []
 	air_small = false
 	leaving = false
+	takes_ship = false
 	no_way = false
 	going_round = false
 	nobody = false
@@ -1141,6 +1143,10 @@ func _air_plate(vs: Vector2, seated: bool) -> void:
 			air_drawn = [shot, up, _big_plate(vs, shot, _big_top(), up, _health()), _health()]
 		return
 	if _breath.is_empty():
+		return
+	if not seated and _t - _safe_at < SAFE_SAYS and _breath.back and not _burns:
+		air_small = true
+		air_drawn = [_safe_words(), ["", ""], _small_plate(vs, _safe_words(), false, true), -1.0]
 		return
 	var words := ""
 	var act := []
@@ -1190,6 +1196,9 @@ func _air_plate(vs: Vector2, seated: bool) -> void:
 	# A hole in this very room: with a way home that is the order, one alone (QA, 29 Dec);
 	# without one the hole is still worth closing.
 	var hole_here := why_here.contains("this room")
+	if not foe and not seated and woke and _breath.left >= 0.0:
+		_woke_plate(vs)
+		return
 	if not foe and not (hole_here and why_here.begins_with("FIRE")) and not _burns:
 		var on_ship: Node = arena.ships[controller.my().ship if seated else controller.my().walk]
 		var off := WayRound.cut(on_ship, ShipInterior.seat_tile(on_ship, controller.my().seat) if seated else ShipInterior.tile_of(controller._walk_pos))
@@ -1249,6 +1258,89 @@ func _air_plate(vs: Vector2, seated: bool) -> void:
 	if not seated and act == ["", TO_FIRE] and str(controller._crew_overlay.job_said).begins_with("EXTINGUISHER"):
 		act = ["", ""]
 	air_drawn = [words, act, _big_plate(vs, words, _big_top(), act if act != ["", ""] else [], hp if seated else -1.0), hp if seated else -1.0]
+
+
+## You woke in a room without air (vision, 29 Dec: nobody wakes where they die before
+## they can read): the way to air comes before any work, with the seconds you last. No
+## room has any: the plate says so, and what brings it back; the arrow leads there.
+var woke := false   # since you woke you have not stood in good air
+var _was_dead := false
+
+func _look_woke() -> void:
+	var me: Dictionary = controller.my()
+	if float(me.get("dead", 0.0)) > 0.0:
+		_was_dead = true
+		woke = false
+		return
+	var on = arena.ships.get(int(me.get("walk", 0)))
+	if on == null:
+		woke = false
+		if int(me.get("ship", 0)) != 0:   # woke at a station: its own plate speaks
+			_was_dead = false
+		return
+	var here := ShipInterior.tile_of(controller._walk_pos)
+	if _was_dead:
+		_was_dead = false
+		woke = true
+		_woke_why = ""
+	if not woke:
+		return
+	var air := Hazards.breath(on, here, me)
+	if air.why != "":
+		_woke_why = air.why
+	if Hazards.good_air(on, here) or air.left < 0.0:
+		woke = false
+		if air.back and _woke_why != "":   # mended: from this second the room hurts nobody
+			_safe_at = _t
+
+
+## What brought the air back, once and white, where the plate stood (vision, 29 Dec).
+const SAFE_SAYS := 4.0   # s
+var _woke_why := ""
+var _safe_at := -100.0
+
+func _safe_words() -> String:
+	var what := "AIR BACK"
+	if _woke_why.ends_with("has no power"):
+		what = "POWER BACK"
+	elif _woke_why.begins_with("HULL BREACH"):
+		what = "BREACH SEALED"
+	elif _woke_why.begins_with("FIRE"):
+		what = "FIRE OUT"
+	return what + " · air returns, this room is safe"
+
+
+var takes_ship := false   # the plate sends you to a ship: no arrow leads elsewhere
+const CURE_SPARE := 3.0   # s to spare on the way to the repair that brings the air back
+
+func _woke_plate(vs: Vector2) -> void:
+	var on: Node = arena.ships[controller.my().walk]
+	var last := Hazards.lasts(on, controller._walk_pos, controller.my())
+	var words: String = ("FIRE HERE: you last %d s" if _burns else LAST) % maxi(1, floori(last)) if last < INF else air_words(_breath.air)
+	var act := ["", LEAVE if _health() > DYING else DYING_OUT]
+	leaving = Hazards.refuge(on, controller._walk_pos) != null
+	var why: String = _breath.why
+	if leaving and act[1] == LEAVE and not _burns and why.begins_with("HULL BREACH in this room") and _in_reach("breach"):
+		act = ["", "leave by the arrow, or seal the breach here"]   # the key row offers that (vision)
+	if not leaving:
+		var mend: Array = controller._crew_overlay.cure(on, ShipInterior.tile_of(controller._walk_pos))
+		# Only a repair that fits into the seconds left is an order (vision, 29 Dec).
+		# Too hurt for it the arrow leads nobody there: then it is none either.
+		var fits: bool = not mend.is_empty() and controller._crew_overlay._fit_for(on, mend[2]) and controller._crew_overlay.cure_secs(on, controller._walk_pos, mend) < last - CURE_SPARE
+		var ship_out: String = arena.economy.rejoin_hint(int(controller.my().team)) if not fits and Outpost.is_base(on) and arena.economy else ""
+		if ship_out.begins_with("take") or ship_out.begins_with("join"):   # a ship has air
+			takes_ship = true
+			var cause := "the reactor is " + ("gone" if mend.is_empty() else "broken") if why.ends_with("has no power") else "no room has air"
+			act = ["Y", cause + ": " + ship_out.get_slice(" (", 0).get_slice(" or ", 0)]
+		elif why.begins_with(NO_AIR_MADE) or mend.is_empty():
+			act = air_act(why, false, _at_o2(), true, _source())
+			if act[1] == LEAVE:
+				act = ["", "no room has air"]
+			elif act[0] == "":
+				act = ["", "no room has air. " + act[1]]
+		else:
+			act = ["", "no room has air: " + ("put out the fire" if mend[0] == "FIRE" else "seal the hull breach")]
+	air_drawn = [words, act, _big_plate(vs, words, _big_top(), act), -1.0]
 
 
 const NO_WAY := "cut off, no way out: you will respawn"

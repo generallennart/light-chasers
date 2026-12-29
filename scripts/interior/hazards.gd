@@ -619,9 +619,9 @@ static func air_leak(s: Node, t: Vector3i) -> Array:
 static func no_air_made(s: Node) -> String:
 	var gens := range(s.types.size()).filter(func(i): return s.types[i] == "o2")
 	if not s.has_power():
-		return "%s has no power" % ("the ship" if gens.is_empty() else "O2 generator")
+		return "%s has no power" % (("the Outpost" if Outpost.is_base(s) else "the ship") if gens.is_empty() else "O2 generator")
 	if gens.is_empty():
-		return "the cockpit makes the air and is broken"
+		return "the %s makes the air and is broken" % ("command deck" if Outpost.is_base(s) else "cockpit")
 	if gens.all(func(i): return s.ghost[i]):
 		return "O2 generator is lost"
 	return "O2 generator is broken" if gens.all(func(i): return s.hp[i] <= 0.0) else "O2 generator is switched off"

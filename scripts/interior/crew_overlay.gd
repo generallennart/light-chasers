@@ -582,7 +582,7 @@ func _systems(s: Node, cam: Camera3D, me: Dictionary) -> void:
 	# ship bar still shows all of it. With a load in your arms it leads where
 	# that goes, unless your own room burns or a boarder is in it.
 	troubles_said = []
-	if not stunned and not _refuge_arrow(s, cam, pulse) and not _round_arrow(s, cam, pulse):   # who can't move is sent nowhere
+	if not stunned and not (controller.walk_hud != null and controller.walk_hud.takes_ship) and not _refuge_arrow(s, cam, pulse) and not _round_arrow(s, cam, pulse):   # who can't move is sent nowhere
 		var troubles := _trouble_arrows(s, cam, pulse, reach, best >= 0 or PodSight.on) if s.team == me.get("team", -1) else 0
 		if troubles > 0:
 			pass
@@ -679,11 +679,34 @@ func cure(s: Node, t: Vector3i) -> Array:
 		if why.begins_with("FIRE"):
 			return ["FIRE", on[0], leak[1]]
 	if why.begins_with("NO AIR IS COMING"):
-		for fam in ["reactor", "o2"]:
+		for fam in ["reactor", "o2", "brain"]:
+			if fam == "brain" and "o2" in s.types:   # only without a generator the command seat makes the air
+				break
 			for i in s.types.size():
-				if Defs.family(s.types[i]) == fam and s.hp[i] <= 0.0 and not s.ghost[i] and not s.part_gone(i) and _can_reach(s, i, reach):
+				if (s.types[i] in Defs.BRAINS if fam == "brain" else Defs.family(s.types[i]) == fam) and s.hp[i] <= 0.0 and not s.ghost[i] and not s.part_gone(i) and _can_reach(s, i, reach):
 					return ["BROKEN", i, s.cells[i]]
 	return []
+
+
+## Seconds until cure c has ended the bad air for who walks there from `local` now: the
+## way, and the work. A machine works from the first touch, and a room into which air
+## comes hurts nobody (Hazards.breath). INF = no way there.
+var _secs: Array = []   # [ship, cure, when looked up, seconds]
+
+func cure_secs(s: Node, local: Vector3, c: Array) -> float:
+	var now := Defs.game_time()
+	if not _secs.is_empty() and _secs[0] == s and _secs[1] == c and now >= _secs[2] and now - _secs[2] < 0.5:
+		return _secs[3]
+	var way = BayDrones.way(s, local, func(p: Vector3, u: Vector3i) -> bool: return u == c[2] if c[0] != "BROKEN" else Interior.in_reach(s, p, c[1]))
+	var secs := INF
+	if way != null:
+		secs = Hazards.PATCH_TIME if c[0] == "HULL BREACH" else Hazards.EXTINGUISH_TIME if c[0] == "FIRE" else 0.5
+		var was := local
+		for q: Vector3i in way:
+			secs += BayDrones._pos(q).distance_to(was) / Defs.WALK_SPEED
+			was = BayDrones._pos(q)
+	_secs = [s, c, now, secs]
+	return secs
 
 
 ## In bad air, fit, and a hand can end it: plate and arrow both say that, not
@@ -1953,7 +1976,8 @@ func _danger(s: Node, cam: Camera3D, me: Dictionary) -> void:
 	var here: Vector3 = controller._walk_pos
 	var t := Interior.tile_of(here)
 	var fire: bool = s.fires.has(t)
-	var thin: bool = not Skill.race(me).has("airless") and s.air.get(t, 100.0) < Hazards.O2_DANGER and not (s.wreck >= 0.0 and Hulk.suit(me) > 0.0)
+	var thin: bool = not Skill.race(me).has("airless") and s.air.get(t, 100.0) < Hazards.O2_DANGER and not (s.wreck >= 0.0 and Hulk.suit(me) > 0.0) \
+		and not Hazards.breath(s, t, me).back   # air comes and nothing takes it: it hurts nobody, and the tag said NO AIR beside "this room is safe"
 	var hp: float = clampf(float(me.get("hp", Skill.top_hp(me))) / Skill.top_hp(me), 0.0, 1.0)
 	var boarding: bool = s.team != me.get("team", -1)
 	var low: bool = hp < LOW_HEALTH

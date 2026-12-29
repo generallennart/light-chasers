@@ -95,7 +95,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _tips_wait, _news_soft, _drive_ring, _goal_fight, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _base_sees, _dead_base, _no_command, _roof_small, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _near_far, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _no_cockpit, _seat_pays, _every_page, _hit_marks, _blocked, _line_gap, _tractor_jump, _even_duel, _empty_seats, _news_bright, _gate_named, _names_wait, _fog_lifts, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _end_orders, _deep_scan, _seat_gone, _dead_waits, _shot_off, _fires_at_us, _fires_at_helm, _who_holds, _gas_flash, _unheard, _star_wakes, _let_go, _deck_falls, _yard_lifts, _shell_back, _not_yours, _core_and_seat, _door_drone, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dock_words, _mast, _own_marks, _friend_before, _mate_lost, _called_away, _told_grey, _arc_words, _news_still, _dense_tile, _deck_names, _deck_way, _finds, _vault_shuts, _greets, _jump_words, _dies]:
+	for part: Callable in [_goal, _wakes_home, _gun_no_air, _tips_wait, _news_soft, _drive_ring, _goal_fight, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _base_sees, _dead_base, _no_command, _roof_small, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _near_far, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _no_cockpit, _seat_pays, _every_page, _hit_marks, _blocked, _line_gap, _tractor_jump, _even_duel, _empty_seats, _news_bright, _gate_named, _names_wait, _fog_lifts, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _end_orders, _deep_scan, _seat_gone, _dead_waits, _shot_off, _fires_at_us, _fires_at_helm, _who_holds, _gas_flash, _unheard, _star_wakes, _let_go, _deck_falls, _yard_lifts, _shell_back, _not_yours, _core_and_seat, _door_drone, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dock_words, _mast, _own_marks, _friend_before, _mate_lost, _called_away, _told_grey, _arc_words, _news_still, _dense_tile, _deck_names, _deck_way, _finds, _vault_shuts, _greets, _jump_words, _dies]:
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -8658,6 +8658,150 @@ func _door_drone() -> String:
 	arena._sync_crew.rpc(arena.crew)
 	await _wait(0.5)
 	return bad
+
+## Dead, and awake again in the Outpost's medbay without air: the plate's first order is
+## the way to air; none in the whole base: said, with what brings it back. Prints how
+## long the way takes (vision, 29 Dec: nobody wakes where they die before they can read).
+func _wakes_home() -> String:
+	_hold = Callable()
+	var b: Node = arena.match_rules.home_base(int(_me.team))
+	if b == null:
+		return "there is no Outpost"
+	var over: Control = _ctl._crew_overlay
+	var i: int = range(b.types.size()).filter(func(k): return Defs.family(b.types[k]) == "reactor")[0]
+	var full: float = b.hp[i]
+	var air: Dictionary = b.air.duplicate()
+	var out := ""
+	for what: String in ["hole", "none", "lost", "hurt", "too_long"]:
+		arena.crew[1].merge({"ship": 0, "walk": 0, "seat": "", "dead": 5.0}, true)
+		arena._sync_crew.rpc(arena.crew)
+		await _wait(0.4)
+		preload("res://scripts/combat/respawn.gd").wake(arena, 1, b)
+		arena._sync_crew.rpc(arena.crew)
+		var at: Vector3 = arena.avatar_pos[1][1]
+		var here := ShipInterior.tile_of(at)
+		var hole: Vector3i = ShipInterior.nearest_walkable(b, here)
+		var hp0: float = arena.crew[1].hp
+		for k in 24:
+			if what != "hole":
+				b.hp[i] = 0.0
+			b.ghost[i] = 1 if what == "lost" else 0
+			if what == "hurt":   # too hurt for any work
+				arena.crew[1].hp = Defs.CREW_HP * 0.2
+			if what == "too_long":   # told that way and work take 40 s: in this Outpost no place is farther than 7 s
+				over._secs = [b, over.cure(b, here), Defs.game_time(), 40.0]
+			b.breaches = {hole: 0.0} if what == "hole" else {}
+			for q: Vector3i in ShipInterior.tiles(b):
+				b.air[q] = 3.0 if what != "hole" or Hazards.same_room(b, here, q) else 100.0
+			await _wait(0.05)
+		await _snap("wakes_" + what)
+		var said: Array = _ctl.walk_hud.air_drawn
+		var led: String = over.job_said
+		var goal: Vector3i = b.cells[i]
+		var way = BayDrones.way(b, at, func(p, u): return Hazards.good_air(b, u) if what == "hole" else ShipInterior.in_reach(b, p, i))
+		var far := 0.0
+		if way != null:
+			var was := at
+			for q: Vector3i in way:
+				far += BayDrones._pos(q).distance_to(was)
+				was = BayDrones._pos(q)
+		if what == "none" and way != null:   # done as it says: the real times
+			var t0 := Defs.game_time()
+			while Defs.game_time() - t0 < far / Defs.WALK_SPEED:
+				b.hp[i] = 0.0
+				await _wait(0.05)
+			arena._put_on_foot(1, b.ship_id, BayDrones._pos(way[-1]))
+			arena.crew[1].erase("eyes")
+			arena._sync_crew.rpc(arena.crew)
+			_ctl.bot_keys[Keybinds.key("fix")] = true
+			var at_s := {}
+			var safe := []
+			while Defs.game_time() - t0 < 60.0 and not at_s.has("60 % air"):
+				var t := Defs.game_time() - t0
+				var tile := ShipInterior.tile_of(_ctl._walk_pos)
+				if b.has_power() and safe.is_empty() and t - float(at_s.get("power", [t])[0]) > 0.6:
+					safe = _ctl.walk_hud.air_drawn
+					await _snap("wakes_power_back", true)
+				for m: Array in [["power", b.has_power()], ["no more harm", not Hazards.breath(b, tile, arena.crew[1]).hurts and b.has_power()], ["20 % air", b.air.get(tile, 0.0) >= 20.0], ["60 % air", b.air.get(tile, 0.0) >= 60.0]]:
+					if m[1] and not at_s.has(m[0]):
+						at_s[m[0]] = [snappedf(t, 0.1), roundi(arena.crew[1].hp)]
+				await _wait(0.05)
+			_ctl.bot_keys.erase(Keybinds.key("fix"))
+			if safe.is_empty() or safe[0] != "POWER BACK · air returns, this room is safe":
+				out = "awake at home, the reactor runs again: the plate says %s" % [safe]
+			print("[hints] awake at home, done as told: ", safe, at_s, " reactor ", b.hp[i], " of ", b.max_hp[i], " counted ", over.cure_secs(b, at, ["BROKEN", i, goal]))
+		print("[hints] awake at home, %s: %s | arrow '%s' | way %s, %.0f m, %.0f s; mend %.0f hp; health %.0f to %.0f" % [what, said, led, "none" if way == null else "yes", far, far / Defs.WALK_SPEED, b.max_hp[i], hp0, arena.crew[1].hp])
+		if out == "" and (said.size() != 4 or not str(said[0]).begins_with("NO AIR HERE: you last ")):
+			out = "awake at home without air, %s: the plate says %s" % [what, said]
+		if out == "" and led.begins_with("AIR") != (what == "hole"):
+			out = "awake at home without air, %s: the arrow says '%s'" % [what, led]
+		if out == "" and said[1][0] == "Y" and led != "":
+			out = "awake at home, %s: the plate sends to a ship, the arrow says '%s'" % [what, led]
+		if out == "" and (said[1][0] == "Y") != (what in ["lost", "hurt", "too_long"]):
+			out = "awake at home, no room with air, %s: the order is %s" % [what, said[1]]
+		b.ghost[i] = 0
+		b.hp[i] = full
+		b.breaches = {}
+		b.air = air.duplicate()
+	arena._put_in_seat(1, _me.ship_id, "helm")
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(0.5)
+	return out
+
+## Sitting on at a gun of the Outpost while its room loses the air (QA, 29 Dec: two died
+## so): what the plate says, second by second, and how to get up.
+func _gun_no_air() -> String:
+	_hold = Callable()
+	var b: Node = arena.match_rules.home_base(int(_me.team))
+	var foe: Node = await _foe("Ranger", b.global_position + Vector3(0, 60, -420))
+	foe.set_meta("tutorial_safe", true)
+	var at: Vector3 = foe.global_position
+	_hold = func() -> void:
+		if is_instance_valid(foe):
+			foe.global_position = at
+			foe.velocity = Vector3.ZERO
+	var i: int = range(b.types.size()).filter(func(k): return Defs.family(b.types[k]) == "reactor")[0]
+	var full: float = b.hp[i]
+	var air: Dictionary = b.air.duplicate()
+	var out := ""
+	for what: String in ["hole", "none"]:
+		arena.crew[1].hp = Defs.CREW_HP
+		arena._put_in_seat(1, b.ship_id, "gun1")
+		arena._sync_crew.rpc(arena.crew)
+		await _wait(1.0)
+		var tile := ShipInterior.seat_tile(b, "gun1")
+		if what == "none":   # long without: the staff do not mend it here
+			for q: Vector3i in ShipInterior.tiles(b):
+				b.air[q] = 3.0
+		var t0 := Defs.game_time()
+		var next := 0.0
+		while Defs.game_time() - t0 < 36.0 and float(arena.crew[1].get("dead", 0.0)) <= 0.0:
+			if what == "none":
+				b.hp[i] = 0.0
+			b.breaches = {tile: 0.0} if what == "hole" else {}
+			ShipSystems.mark_foe_hit(b, 1 - int(b.team))
+			var t := Defs.game_time() - t0
+			if t >= next:
+				next += 2.0
+				var d: Array = _ctl.walk_hud.air_drawn
+				print("[gun air] %s %.0f s: air %.0f, health %.0f, %s small %s | '%s'" % [what, t, b.air.get(tile, -1.0), arena.crew[1].hp, d, _ctl.walk_hud.air_small, _ctl._incoming.text.replace("\n", " / ")])
+				if out == "" and t > 1.0 and (d.is_empty() or b.air.get(tile, 100.0) < Hazards.O2_DANGER and (d[1][0] != Keybinds.fmt("{man}").to_upper() or (d[2] as Rect2).size.y < 60.0)):
+					out = "at a gun without air, %s after %.0f s: the plate says %s" % [what, t, d]
+				if int(next) % 8 == 0:
+					await _snap("gunair_%s_%d" % [what, int(next)])
+			await _wait(0.05)
+		b.hp[i] = full
+		b.breaches = {}
+		b.air = air.duplicate()
+	_hold = Callable()
+	arena.ships.erase(foe.ship_id)
+	foe.queue_free()
+	arena.crew[1].hp = Defs.CREW_HP
+	arena._put_in_seat(1, _me.ship_id, "helm")
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(0.5)
+	return out
+
 
 const FORGETS_LINE := 8.0   # s until the line before is gone
 
