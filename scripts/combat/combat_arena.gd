@@ -710,6 +710,10 @@ func _ready() -> void:
 		tour.arena = self
 		tour.name = "RoomTour"
 		add_child(tour)
+	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--inside-guard=")):
+		var ig: Node = load("res://scripts/dev/inside_guard.gd").new()
+		ig.arena = self
+		add_child(ig)
 	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--drone-shots=")):
 		var dr: Node = load("res://scripts/dev/drone_shots.gd").new()
 		dr.arena = self

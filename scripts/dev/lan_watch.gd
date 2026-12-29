@@ -5,7 +5,11 @@ extends Node
 ## tools/lan_fight.sh runs a host and a friend with it and lays the two side by side.
 
 var arena: Node
+## With --lan-pace (a window, nothing drawn, no limit) it says how long a frame takes.
 var _last := 0
+var _pace := "--lan-pace" in OS.get_cmdline_user_args()
+var _f0 := 0
+var _t0 := 0
 
 
 func _physics_process(_d: float) -> void:
@@ -13,6 +17,14 @@ func _physics_process(_d: float) -> void:
 	if beat == _last:
 		return
 	_last = beat
+	if _pace:
+		RenderingServer.render_loop_enabled = false
+		Engine.max_fps = 0
+		var now := Time.get_ticks_usec()
+		var n := Engine.get_process_frames() - _f0
+		print("[pace] %d ships, %.2f ms a frame" % [arena.ships.size(), (now - _t0) / 1000.0 / maxi(n, 1)])
+		_f0 += n
+		_t0 = now
 	var out := {}
 	for id in arena.ships:
 		var s = arena.ships[id]

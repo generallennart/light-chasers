@@ -250,7 +250,7 @@ func _drones(s: Node, cam: Camera3D) -> void:
 		_drone_seen = true
 		m["marked_f"] = Engine.get_process_frames()   # the 3D BOT tag gives way to this mark
 		var fired: bool = _t - float(_drone_fired.get(str(m.seat), -9.0)) < 0.6
-		var wp: Vector3 = (m.drone as Node3D).global_position + Vector3(0, 0.3, 0)
+		var wp: Vector3 = Interior.place_of(m.drone) + Vector3(0, 0.3, 0)
 		var behind := cam.is_position_behind(wp)
 		var p := cam.unproject_position(wp)
 		if not behind and Rect2(Vector2(40, 40), vs - Vector2(80, 80)).has_point(p):
