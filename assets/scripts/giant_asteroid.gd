@@ -121,6 +121,7 @@ static func _boulders(ground: Mesh, like: ShaderMaterial, seed: int) -> MultiMes
 	mi.material_override = stone
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.visibility_range_end = 3500.0
+	StoneRanks.beside(mi)
 	return mi
 
 

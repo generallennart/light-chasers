@@ -33,6 +33,7 @@ uniform float lens = 1.0;
 uniform float tight = 0.0;         // 1 = among gas and dust: only the sky close round the shadow is bent (the screen copy holds no gas, so a wide lens cuts a dark disc into the bank behind)
 uniform float lens_reach = 14.0;   // Phenomena.LENS_REACH, in M          // 1 = bend the background (real lensing)
 global uniform float lc_step_scale;   // Graphics quality: 1 High, larger = fewer ray steps (Quality.gd)
+uniform bool whole = false;        // for measuring: work out every pixel in full, also what adds nothing
 uniform bool white = false;        // white hole: the horizon blazes instead of swallowing     // > 0: faint line at this radius (rs)
 
 varying vec3 v_centre;
@@ -104,15 +105,20 @@ vec3 outflow(vec3 p, float r, float dt) {
 	float lob = vn3s(dir * 1.6 + vec3(seed, TIME * 0.045, -TIME * 0.03));
 	// Clumps live in space and ride outward (no radial spokes): sample a
 	// field carried out along the radius, stretched a little as it speeds up.
-	vec3 q = p - dir * TIME * 1.7;
-	float c1 = vn3s(q * 0.8 + vec3(seed));
-	float c2 = vn3s(q * 2.1 - vec3(0.0, seed, 0.0));
-	// Clumpier close in (fresh ejecta are knots, not a smooth ball).
-	float thr = mix(0.62, 0.5, smoothstep(horizon, horizon * 3.0, r));
-	float dens = smoothstep(thr, thr + 0.25, c1 * 0.6 + c2 * 0.4) * smoothstep(0.42, 0.72, lob);
 	// Ragged outer reach: the plumes run out at different radii (no ball edge).
 	float reach_here = disc_out * (0.35 + 0.65 * lob);
-	dens *= 1.0 - smoothstep(reach_here * 0.5, reach_here, r);
+	float dens = 0.0;
+	if (whole || (lob > 0.42 && r < reach_here)) {   // else no plume here: the clumps need not be asked
+		vec3 q = p - dir * TIME * 1.7;
+		float c1 = vn3s(q * 0.8 + vec3(seed));
+		// Clumpier close in (fresh ejecta are knots, not a smooth ball).
+		float thr = mix(0.62, 0.5, smoothstep(horizon, horizon * 3.0, r));
+		if (whole || c1 * 0.6 + 0.4 > thr) {
+			float c2 = vn3s(q * 2.1 - vec3(0.0, seed, 0.0));
+			dens = smoothstep(thr, thr + 0.25, c1 * 0.6 + c2 * 0.4) * smoothstep(0.42, 0.72, lob);
+			dens *= 1.0 - smoothstep(reach_here * 0.5, reach_here, r);
+		}
+	}
 	// Bursts: a ragged shell every few seconds, in a random direction. It swells
 	// up in half a second: at full light from one frame to the next it flashed.
 	float burst = 0.0;
@@ -120,11 +126,14 @@ vec3 outflow(vec3 p, float r, float dt) {
 		float per = 7.0 + 4.0 * float(k);
 		float te = fract(TIME / per + seed * 0.13 + float(k) * 0.5);
 		float n0 = floor(TIME / per + seed * 0.13 + float(k) * 0.5);
-		vec3 aim = normalize(vec3(h31(vec3(n0, 1.0, float(k))), h31(vec3(n0, 2.0, float(k))), h31(vec3(n0, 3.0, float(k)))) - 0.5);
 		float sr = horizon + te * (disc_out - horizon);
-		float rag = vn3s(p * 0.7 + vec3(n0 * 3.1, 0.0, 0.0));
+		float off = (r - sr) / (0.5 + te * 2.5);
+		if (!whole && off * off > 14.0) continue;   // under a millionth of its light
+		vec3 aim = normalize(vec3(h31(vec3(n0, 1.0, float(k))), h31(vec3(n0, 2.0, float(k))), h31(vec3(n0, 3.0, float(k)))) - 0.5);
 		float side = smoothstep(-0.3, 0.8, dot(dir, aim));
-		burst += exp(-pow((r - sr) / (0.5 + te * 2.5), 2.0)) * (1.0 - te) * smoothstep(0.0, 0.06, te) * smoothstep(0.45, 0.75, rag) * side * (1.0 - smoothstep(0.6, 1.0, r / disc_out));
+		if (!whole && side <= 0.0) continue;
+		float rag = vn3s(p * 0.7 + vec3(n0 * 3.1, 0.0, 0.0));
+		burst += exp(-off * off) * (1.0 - te) * smoothstep(0.0, 0.06, te) * smoothstep(0.45, 0.75, rag) * side * (1.0 - smoothstep(0.6, 1.0, r / disc_out));
 	}
 	float t = clamp(horizon * 1.6 / r, 0.0, 1.0);
 	vec3 col = mix(vec3(0.75, 0.16, 0.06), mix(vec3(1.0, 0.55, 0.25), mix(warm, hot, t), smoothstep(0.35, 0.8, t)), smoothstep(0.1, 0.45, t));
@@ -239,6 +248,9 @@ void fragment() {
 	// 1.6 disc radii, 1 within 0.6): a grown devourer engulfs its gates.
 	vec3 camm = (cam - v_centre) / rs;
 	float near_k = 1.0 - smoothstep(disc_out * 0.6, disc_out * 1.6, length(camm));
+	// Past this nothing bends, glows or hides: a ray out here that comes no
+	// nearer has seen everything.
+	float calm = max(disc_out * 1.2, lens_reach) + 0.1;
 	for (int i = 0; i < 170; i++) {
 		float r = length(p);
 		rmin = min(rmin, r);
@@ -265,6 +277,10 @@ void fragment() {
 		if (travelled > back + reach * 1.6 || alpha > 0.97) {
 			break;
 		}
+		if (!whole && r > calm) {
+			float along = dot(p, d);
+			if (along > 0.0 || r * r - along * along > calm * calm) break;
+		}
 		float dt = clamp(0.1 * r, 0.05, 1.8) * lc_step_scale;
 		// Same bending law as the shots (Phenomena.advance_shot).
 		vec3 L = cross(p, d);
@@ -284,8 +300,8 @@ void fragment() {
 			// shadow, not a hairline (vision, hole approach v3).
 			float hz = dot(p, n);
 			float rp = length(p - n * hz);
-			if (rp > disc_in * 0.95 && rp < disc_out * 1.15) {
-				float H = 0.1 * rp + 0.2;
+			float H = 0.1 * rp + 0.2;
+			if (rp > disc_in * 0.95 && rp < disc_out * 1.15 && (whole || abs(hz) < 3.5 * H)) {   // (higher up: 5 millionths)
 				float v = exp(-(hz * hz) / (H * H));
 				float tn = pow(disc_in / rp, 1.1);
 				float edge_h = smoothstep(disc_in * 0.95, disc_in * 1.15, rp) * (1.0 - smoothstep(disc_out * 0.75, disc_out * 1.15, rp));

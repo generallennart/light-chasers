@@ -517,13 +517,30 @@ func _name_window(ship: Node) -> void:
 		return
 	var hot: bool = " · " in t[0]
 	var f := _window_title.get_theme_font("font")
-	var fs := _window_title.get_theme_font_size("font_size")
-	var words: String = t[0]
-	while words.length() > 8 and f.get_string_size(words + t[1], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > 316.0:
-		words = words.trim_suffix("…").left(-1) + "…"   # the name is cut, never the metres
-	_window_title.text = words + t[1]
+	if not _window_title.has_meta("size"):
+		_window_title.set_meta("size", _window_title.get_theme_font_size("font_size"))
+	var fit := fit_title(f, t[0], t[1], _window_title.get_meta("size"))
+	_window_title.add_theme_font_size_override("font_size", fit[1])
+	_window_title.text = fit[0] + t[1]
 	_window_title.add_theme_color_override("font_color", Color.WHITE if hot else Color("4fc3f7"))
 	_window_style.border_color = FIGHT_RED if hot else Color("4fc3f7")
+
+
+## The title in one line: [words, letter size]. It gives up YOUR first, then some
+## size; the name and the metres stay whole (vision, 29 Dec: "target Mosqui…" named
+## nobody). Only a name nobody could fit is cut.
+const TITLE_W := 316.0
+static func fit_title(f: Font, words: String, tail: String, fs: int) -> Array:
+	var wide := func(w: String, size: int) -> float:   # (as wide as the longest metres: no words change while they count down)
+		return f.get_string_size(w, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x + (0.0 if tail == "" else maxf(f.get_string_size(tail, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x, f.get_string_size(", 9.9 km", HORIZONTAL_ALIGNMENT_LEFT, -1, size).x))
+	if wide.call(words, fs) > TITLE_W and " · " in words:
+		words = words.trim_prefix("YOUR ")
+	for _k in 3:
+		if wide.call(words, fs) > TITLE_W:
+			fs -= 1
+	while words.length() > 8 and wide.call(words, fs) > TITLE_W:
+		words = words.trim_suffix("…").left(-1) + "…"
+	return [words, fs]
 
 
 ## The crew's line for the ship bar (CrewLine), "" for none.
@@ -879,11 +896,18 @@ static func _frame_caps(l: Label) -> Array[Rect2]:
 	return out
 
 
+## You switched the shells: the line that told you how has done its work (vision, 29 Dec).
+func unsay_shells() -> void:
+	for text: String in ([plates.now, plates.aside] + plates.waiting).map(func(e: Dictionary) -> String: return e.get("text", "")):
+		if (text.begins_with(FabGear.SITS) or text.begins_with(Warhead.SITS)) and plates.drop(text) and _notice != null:
+			_notice.modulate.a = 0.0
+
+
 func _show_notice(text: String) -> void:
 	said.emit(text)
 	if _notice == null:
 		return
-	if text.begins_with("YOUR ") and TopPlates.is_alarm(text):
+	if text.begins_with("YOUR ") and TopPlates.is_alarm(text) or text.contains(TopPlates.SHIP_HIT + ": "):
 		_alarm_of[text] = _hit_one(text)
 	_core_clock()   # over in this very moment, it must not send the news of it aside
 	if plates.say(text, TopPlates.rank_of(text), _plate_t, Clarity.fight_now, _take_stands()):
@@ -1139,7 +1163,7 @@ func _step_closing(delta: float) -> void:
 
 
 func _step_alarms() -> void:
-	var lines := ([plates.now] + plates.waiting).filter(func(e): return TopPlates.is_alarm(e.get("text", "")))
+	var lines := ([plates.now] + plates.waiting).filter(func(e): return TopPlates.is_alarm(e.get("text", "")) or e.get("text", "").contains(TopPlates.SHIP_HIT + ": "))
 	if lines.is_empty():
 		_alarm_of.clear()
 		return
@@ -1149,10 +1173,17 @@ func _step_alarms() -> void:
 	for e: Dictionary in lines:
 		var text: String = e.text
 		var over := false
-		if text.begins_with("YOUR "):
+		if text.begins_with("YOUR ") or text.contains(TopPlates.SHIP_HIT + ": "):
 			var id := int(_alarm_of.get(text, 0))
 			var hit: Node = arena.ships.get(id)
 			over = id != 0 and (hit == null or not hit.alive or hit.team != team)
+			if not over and hit != null and e != plates.now and text.contains(TopPlates.SHIP_HIT):   # it waits, and we fly on
+				var cut := text.find(TopPlates.MORE.left(5))
+				var fresh: String = text.get_slice(": ", 0) + ": " + arena.ship_place(hit, multiplayer.get_unique_id()) + ("" if cut < 0 else text.substr(cut))
+				_alarm_of.erase(text)
+				_alarm_of[fresh] = id
+				e.text = fresh
+				continue
 		elif core != "" and not text.contains(Closing.MARK) and _plate_t - float(e.get("since", e.get("t0", _plate_t))) > ALARM_GRACE:
 			over = core != "captured" if text.contains(TopPlates.CORE_HELD) else not core in ["carried", "on_foot"]
 		if over and plates.drop(text):
@@ -1168,7 +1199,7 @@ func _hit_one(text: String) -> int:
 		var base: Node = arena.match_rules.home_base(team) if arena.get("match_rules") != null else null
 		return base.ship_id if base != null else 0
 	for s: Node in arena.ships.values():
-		if s.team == team and s.alive and s.mark_name().to_upper() == name:
+		if s.team == team and s.alive and (s.mark_name().to_upper() == name or text.begins_with(arena.ship_whose(s) + TopPlates.SHIP_HIT)):
 			return s.ship_id
 	return 0
 
@@ -1197,6 +1228,7 @@ func _step_notice(delta: float) -> void:
 	_step_alarms()
 	_step_closing(delta)
 	_step_vault(delta)
+	_hook_again()
 	_core_clock()
 	plates.my_fight = Clarity.fight_now or Clarity.walk_fight
 	if plates.step(_plate_t, Clarity.fight_now, _take_stands()):
@@ -1225,6 +1257,22 @@ func _step_notice(delta: float) -> void:
 	var mine = arena.ships.get(int(_my().get("ship", 0)))
 	RefusedShot.watch_hold(mine != null and str(_my().get("seat", "")) == "control" and _cutting and cut_held(), mine != null and _pilot_hud._hold_full(mine))
 	_lay_answer()
+
+
+## "THEIR HOOK IS OFF" goes when one holds you again, "YOUR HOOK IS OFF" when yours
+## does: it stood beside HOOKED BY WASP (29 Dec).
+func _hook_again() -> void:
+	for e: Dictionary in [plates.now] + plates.waiting:
+		var text := str(e.get("text", ""))
+		# (A guest hears the words a moment before the line itself is gone.)
+		if not text.contains(" HOOK IS OFF") or _plate_t - float(e.get("since", e.get("t0", _plate_t))) < 0.7:
+			continue
+		var s: Node = arena.ships.get(int(_my().get("ship", 0)) if int(_my().get("ship", 0)) != 0 else int(_my().get("walk", 0)))
+		if s == null:
+			return
+		var held: bool = s.hook_on != "" if text.begins_with("YOUR") else arena.ships.values().any(func(o: Node) -> bool: return o != s and o.alive and o.hook_on != "" and ShipSystems.hook_target(o, arena) == s)
+		if held and plates.drop(text):
+			_notice.modulate.a = 0.0
 
 
 ## s in which news goes. Over a second it was a pale line on a pale moon that
@@ -1921,6 +1969,15 @@ static func spawn_line(after_death: bool, seat_name: String, ship_name: String) 
 	return ("BACK IN THE FIGHT: %s of %s" if after_death else "YOU ARE: %s of %s") % [seat_name.to_upper(), ship_name]
 
 
+var _greeted := ""       # who you are, as last said, and the ship and seat it is true for
+var _greeted_at := []
+
+func _greet(me: Dictionary, after_death: bool) -> void:
+	_greeted = spawn_line(after_death, DesignLib.SEAT_NAMES.get(me.seat, me.seat), arena.ships[me.ship].display_name())
+	_greeted_at = [int(me.ship), me.seat]
+	_show_notice(_greeted)
+
+
 ## True when the big notice line shows nothing (a queued line may use it).
 func notice_idle() -> bool:
 	return _notice != null and (_notice.modulate.a <= 0.05 or _notice.text.strip_edges() == "")
@@ -2228,22 +2285,6 @@ var ship_bar: Control
 var _tab_freed := false
 ## Walking in a compact view: what walk_hud.gd draws (status + actions).
 var walk_info := {}
-
-
-## Under fire in your own Outpost Y is the ship at the dock while its row stands
-## (vision, 29 Dec), at any other time the yard. True: the key is used up.
-func take_docked() -> bool:
-	var me := _my()
-	var take: Array = walk_info.get("take", []) if int(me.get("walk", 0)) != 0 and me.get("seat", "") == "" else []
-	if take.is_empty() or arena.ships.get(take[1]) == null:
-		return false
-	if take[2]:
-		arena.request_seat.rpc_id(1, take[1], "helm")
-	else:
-		Sfx.refused()   # its row counts down
-	return true
-
-
 
 
 ## Station broken last frame, per seat of the ship you are on (for banners).
@@ -2856,16 +2897,20 @@ func _physics_process(delta: float) -> void:
 				sh.interior.set_detail(scanned[1])
 			else:
 				sh.set_cutaway(false)
+	if _greeted != "" and _greeted_at != [int(me.get("ship", 0)), me.get("seat", "")]:   # another seat or ship by now
+		if plates.drop(_greeted):
+			_notice.modulate.a = 0.0
+		_greeted = ""
 	if me.get("walk", 0) != 0 or me.get("seat", "") != "":
 		if _dead_since >= 0.0 and me.get("seat", "") != "" and arena.ships.has(me.get("ship", 0)):
 			# Respawned: say where you came back, so the new view makes sense.
 			# "BACK" only after a death (QA r16: a friend who had just joined
 			# over LAN was greeted with it); a first seat says who you are.
-			_show_notice(spawn_line(_was_dead, DesignLib.SEAT_NAMES.get(me.seat, me.seat), arena.ships[me.ship].display_name()))
+			_greet(me, _was_dead)
 			Clarity.hint_t = 0.0   # key hints show again for the new seat
 		elif _dead_since < 0.0 and me.get("seat", "") != "" and changed_ship(_aboard_was, me) and arena.ships.has(me.ship):
 			# Straight into another ship, from the shipyard: it says which one you have.
-			_show_notice(spawn_line(false, DesignLib.SEAT_NAMES.get(me.seat, me.seat), arena.ships[me.ship].display_name()))
+			_greet(me, false)
 			Clarity.hint_t = 0.0
 		elif _dead_since >= 0.0 and arena.ships.has(me.get("walk", 0)):
 			var rs = arena.ships[me.walk]
@@ -4112,7 +4157,6 @@ func _walk_hud(ship: Node, target: int) -> String:
 		# Compact views: the walk HUD draws status chips and key caps at the
 		# screen edges (clarity/walk_hud.gd); the text block stays empty.
 		var acts := []
-		var take := []
 		for k in range(1, lines.size()):
 			var ln: String = lines[k]
 			if ln.begins_with("ALERT:"):
@@ -4127,9 +4171,10 @@ func _walk_hud(ship: Node, target: int) -> String:
 			# With nothing wrong here it is what you want: the first row (vision, 28 Dec).
 			var ways: String = arena.economy.rejoin_hint(int(me.get("team", 0)))
 			var team := int(me.get("team", 0))
-			take = BaseRaid.row(arena, ship, multiplayer.get_unique_id()) if _crew_overlay.troubles_said.is_empty() and BaseRaid.on(arena, ship, team) else []   # sent there, or no gun reaches them
-			acts.insert(0 if not take.is_empty() or _crew_overlay.calm_base(ship) else acts.size(), ["Y", ways if take.is_empty() else take[0]])
-		walk_info = {"ship": ship.ship_id, "friendly": friendly, "hp": me.get("hp", 100.0), "acts": acts, "take": take}
+			acts.insert(0 if _crew_overlay.calm_base(ship) else acts.size(), ["Y", ways])
+			if _crew_overlay.troubles_said.is_empty() and BaseRaid.on(arena, ship, team) and BaseRaid.raided(arena, ship) and BaseRaid.reaching(arena, ship).is_empty():
+				acts.push_front(["", BaseRaid.NO_GUN])   # why the arrow has gone (vision, 29 Dec)
+		walk_info = {"ship": ship.ship_id, "friendly": friendly, "hp": me.get("hp", 100.0), "acts": acts}
 		return ""
 	walk_info = {}
 	return "\n".join(lines).replace("\t", "   ")
@@ -4715,7 +4760,10 @@ func _update_dead_view(me: Dictionary, delta: float) -> void:
 		_kc_hide()
 		# The same place and size as every death line (top left), and the
 		# next thing that happens, so the 3 s are never one stray line.
-		_hud.text = "\n".join([death_head(false, _death_cause(me))] + respawn_lines(me, wait))
+		var said := death_head(false, _death_cause(me))
+		var next := respawn_lines(me, wait)
+		_hud.text = "\n".join([said] + next)
+		_dead_strip(said, next)
 		return
 	if _kc_play(now):
 		# The cause is on the head line (always, QA r17), not here too.
@@ -4770,11 +4818,14 @@ func _update_dead_view(me: Dictionary, delta: float) -> void:
 		head += "  ·  " + then_words(me.then)
 	var lines := respawn_lines(me, wait)
 	_hud.text = "\n".join([head] + lines + ([label] if label != "" else []))
-	# A big panel (shipyard) over the screen: the header moves below it.
-	# A big panel (shipyard) over the screen: one short line in the strip
-	# above it instead of three lines under it (QA r5).
+	_dead_strip(head, lines)
+
+
+## A big panel (shipyard) over the screen: one short line in the strip above it
+## instead of three lines under it (QA r5), also while you still see your ship break up.
+func _dead_strip(head: String, lines: Array) -> void:
 	var mr := Clarity.modal_rect
-	if mr.size.x > 0.0 and mr.position.y < 140.0:
+	if mr.size.x > 0.0 and mr.position.y < 140.0 and not lines.is_empty():
 		_hud.text = head.get_slice("   ", 0) + "   " + str(lines[0])
 		_hud.position = Vector2(20, dead_strip_y(mr.position.y, _hud.get_combined_minimum_size().y))
 

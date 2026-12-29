@@ -370,8 +370,8 @@ static var way_home := ""
 static var way_home_fx := ""
 ## The main goal's piece on screen (diamond or edge arrow + words), from
 ## galaxy_hud._waypoint. It has priority: CLEAR WAY steps off it.
-## The base whose vault holds the Core that the way mark names: the mark is the
-## base's label too, one place has one name (vision, 25 Dec).
+## The base whose vault holds the Core that the way mark names, or the ship that
+## carries it: the mark is its label too, one place has one name (vision, 25 Dec).
 static var core_base := 0
 static var core_base_frame := -10
 
@@ -695,6 +695,7 @@ static func under_hud_row(r: Rect2, skip: Rect2) -> bool:
 ## Written by gun_sight each frame; the weapon bar reads it so it never says
 ## "CLICK TO FIRE" over an OUT OF ARC cross.
 static var gun_bears := true
+static var gun_why := "arc"   # and if not, why: "arc", "blocked", "slow"
 ## Where the gun sight's crosshair is drawn (labels keep off it).
 static var gun_sight_at := Vector2(-999, -999)
 ## The locked target's bracket on screen (markers.gd, each frame it draws).

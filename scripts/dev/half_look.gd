@@ -32,6 +32,48 @@ func _ready() -> void:
 	for sy in g.data.systems:
 		if str(sy.type) != want or not sy.homes.is_empty():
 			continue
+		if "--half-ash" in OS.get_cmdline_user_args():   # a flare star's ash front instead (AshFront)
+			var ph: Node = g.phenomena
+			ph._ash_rpc(int(sy.id), ph.clock() - 95.0, 0)
+			var fr: Dictionary = AshFront.at_time(sy, ph.clock())
+			var out := Vector3(cos(fr.ang), 0.0, sin(fr.ang))
+			var mid := out * float(fr.r)
+			var ag: Vector3 = sy.jumps[int(fr.gate)]
+			if "--half-ash-film" in OS.get_cmdline_user_args():   # 15 s of it coming at the gate, 30 pictures a second (--fixed-fps 30)
+				# From the side, so that it is seen to travel across the things that stand still.
+				var side := out.cross(Vector3.UP)
+				var on := out * (float(fr.r) + float(fr.half))
+				var eye := on + side * float(OS.get_environment("SIDE") if OS.has_environment("SIDE") else "16000") + out * 2500.0 + Vector3.UP * 1500.0
+				g.place(ship, int(sy.id), sy.offset + eye)
+				ph._ash_rpc(int(sy.id), ph.clock() - 85.0, 0)
+				for i in 40 + int(OS.get_environment("FILM") if OS.has_environment("FILM") else "450"):
+					_put(sy, eye, on)
+					await RenderingServer.frame_post_draw
+					if i >= 40:
+						get_tree().root.get_texture().get_image().save_jpg("%s/ash_%03d.jpg" % [dir, i - 40], 0.92)
+				break
+			if "--half-marks" in OS.get_cmdline_user_args():   # an enemy's corners before a bright and a dark sky
+				ph._ash_rpc(int(sy.id), ph.clock() - 9999.0, 0)
+				for way: Array in [["bright", -1.0], ["dark", 1.0]]:
+					var eye: Vector3 = ag.normalized() * float(Gen.star_of(sy).r) * 5.0 + Vector3.UP * 300.0
+					var to: Vector3 = eye + ag.normalized() * float(way[1]) * 400.0
+					var foe: Node = arena.ships[arena.spawn_ship_at(1, "Dart", {}, sy.offset + to + Vector3.UP * 30.0, 0.0, int(sy.id))]
+					foe.set_meta("lab_crew", "hostile")
+					await _still(sy, "marks_" + str(way[0]), eye, to, "now")
+					foe.queue_free()
+				break
+			for age: float in [25.0, 40.0]:   # from its gate: it comes
+				ph._ash_rpc(int(sy.id), ph.clock() - age, 0)
+				await _still(sy, "a_gate%d" % int(age), ag * 0.985 + Vector3.UP * 200.0, Vector3.ZERO, "now")
+			ph._ash_rpc(int(sy.id), ph.clock() - 40.0, 0)
+			await _still(sy, "b_across", -mid * 0.55 + out.cross(Vector3.UP) * mid.length() * 0.35, mid, "now")
+			await _still(sy, "c_side", ag.rotated(Vector3.UP, 0.75) * 1.3 + Vector3.UP * 3000.0, mid * 0.8, "now")
+			ph._ash_rpc(int(sy.id), ph.clock() - 95.0, 0)
+			var red: Node = arena.ships[arena.spawn_ship_at(1, "Dart", {}, sy.offset + mid + out * (float(fr.half) + 3600.0) + out.cross(Vector3.UP) * 60.0, 0.0, int(sy.id))]
+			red.set_meta("lab_crew", "hostile")
+			await _still(sy, "d_edge", mid + out * (float(fr.half) + 4000.0), mid, "now")
+			await _still(sy, "e_in", mid, ag, "now")
+			break
 		# The cloud to fly into: the biggest the main view draws as a volume.
 		var f := {}
 		for q in sy.features:
@@ -51,6 +93,17 @@ func _ready() -> void:
 		var near := maxf(maxf(float(st.heat) * 1.3, float(st.kill) * 3.0), float(st.r) * 2.5)
 		if "--half-others" in OS.get_cmdline_user_args():
 			await _others(sy, gate.normalized() * near)
+			break
+		if Array(OS.get_cmdline_user_args()).any(func(x: String): return x.begins_with("--half-twin")):
+			for x in OS.get_cmdline_user_args():
+				if x.begins_with("--half-move="):
+					await _twin(sy, gate * 0.985 + Vector3.UP * 200.0, x.trim_prefix("--half-move="))
+			break
+		if "--half-edges" in OS.get_cmdline_user_args():
+			await _edges(sy, edge + away * 3000.0, away)
+			break
+		if "--half-fog" in OS.get_cmdline_user_args():
+			await _fog(sy, f.pos + away * f.radius * rim * 0.5, away)
 			break
 		if "--half-guard" in OS.get_cmdline_user_args():
 			await _bright(sy, edge, away, f.pos)
@@ -166,7 +219,8 @@ func _cpu() -> float:
 
 
 ## --half-others: another camera at the same place sees the same clouds, and the
-## graphics level can change in a match (High: full size, back: half again).
+## graphics level can change in a match (the sheet stays), and whole clouds come
+## and go cleanly (-1).
 func _others(sy: Dictionary, at: Vector3) -> void:
 	g.place(ship, int(sy.id), sy.offset + at)
 	var level := Quality.level
@@ -179,8 +233,9 @@ func _others(sy: Dictionary, at: Vector3) -> void:
 	sv.add_child(cam)
 	sv.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	var bad := 0
-	for step in [level, Quality.HIGH, level]:
-		Quality.level = step
+	for step in [level, Quality.LOW if level == Quality.HIGH else Quality.HIGH, -1, level]:
+		CloudHalf.hold = step < 0
+		Quality.level = level if step < 0 else step
 		for i in (30 if step == level else 8):
 			_put(sy, at, Vector3.ZERO)
 			cam.global_transform = main.global_transform
@@ -193,10 +248,10 @@ func _others(sy: Dictionary, at: Vector3) -> void:
 		var off := _off(a, sv.get_texture().get_image(), "copy_%d" % step)
 		a.save_png("%s/others_%d_main.png" % [dir, step])
 		var n: int = CloudHalf._one._halves.size() if CloudHalf._one else 0
-		var ok: bool = (n > 0) == (step < Quality.HIGH) and off < 0.08
+		var ok: bool = (n > 0) == (step >= 0) and off < 0.08
 		bad += int(not ok)
 		print("HALF OTHERS level %d: %d clouds at half size, the other camera differs by %.3f at most  %s" % [step, n, off, "ok" if ok else "FAIL"])
-		if step == Quality.HIGH:
+		if step != level:
 			continue
 		# The game's own other cameras: the window on foot, the last look of the
 		# dead, the pictures the kill camera keeps.
@@ -295,7 +350,9 @@ func _bright(sy: Dictionary, edge: Vector3, away: Vector3, mid: Vector3) -> void
 	soft.resize(shots.whole.get_width(), shots.whole.get_height(), Image.INTERPOLATE_BILINEAR)
 	var got := {"again": _apart(shots.whole, shots.again), "half": _apart(shots.whole, shots.half), "moved": _apart(shots.whole, shots.moved), "soft": _apart(shots.whole, soft)}
 	# Measured 25 Dec: the same twice 2.7 and 43, half size 3.6 and 65, moved 21, soft 53000.
-	var ok: bool = got.half[0] < 8.0 and got.half[1] < 200
+	# Another computer draws a ship's fine edges a little differently each time (240 to
+	# 360 on one of ours): what counts is what half size adds. 29 Dec: 16 to 93.
+	var ok: bool = got.half[0] < 8.0 and got.half[1] - got.again[1] < 150
 	var sees: bool = got.moved[0] >= 8.0 and got.soft[1] >= 200
 	print("HALF BRIGHT [worst 16-pixel block, pixels wrong at hard edges] ", got)
 	print("HALF GUARD ", "PASS" if ok and sees else ("FAIL: a rim moved or a ship has a fringe" if sees else "FAIL: it no longer sees a fault"))
@@ -378,3 +435,147 @@ func _jump(a: Image, b: Image) -> float:
 	for i in 64 * 36:
 		n += int(absi(pa[i] - pb[i]) > 40)
 	return n * 100.0 / (64 * 36)
+
+
+## --half-twin=now|half --half-move=turn|cruise: the same flight in two matches, a
+## picture per frame, whole clouds in one and half-size clouds in the other. (Not
+## both in one match: the sheet is empty in the first frame after a switch, and a
+## sheet that came a frame late would not show.)
+func _twin(sy: Dictionary, at: Vector3, move: String) -> void:
+	const N := 75
+	var how := "now" if "--half-twin=now" in OS.get_cmdline_user_args() else "half"
+	CloudHalf.hold = how == "now"
+	g.place(ship, int(sy.id), sy.offset + at)
+	for i in 40:
+		RenderingServer.render_loop_enabled = i >= 36
+		_put(sy, at, Vector3.ZERO)
+		await get_tree().process_frame
+	if move == "cruise":
+		ship.set_meta("dev_helm", {"pilot": 1, "lock": false, "heading": -at.normalized(), "move": Vector3(0, 0, -1), "volley": 0, "cruise": true})
+	var view := PhenomenaArt.main_view(self).cam.get_viewport() as SubViewport
+	for i in N:
+		if move == "turn":   # 10 degrees a second
+			_put(sy, at, at + (-at).rotated(Vector3.UP, deg_to_rad(i / 3.0)))
+		await RenderingServer.frame_post_draw
+		view.get_texture().get_image().save_png("%s/%s_%s_%03d.png" % [dir, move, how, i])
+	print("HALF TWIN %s %s %s: %d pictures, speed %d" % [sy.type, move, how, N, ship.velocity.length()])
+
+
+## --half-edges: my ship, an Outpost and a far ship before the bright cloud.
+func _edges(sy: Dictionary, at: Vector3, away: Vector3) -> void:
+	var arena: Node = rules.arena
+	var side := away.cross(Vector3.UP).normalized()
+	# All three outside every cloud, the nearest such place to the rim.
+	var free := func(q: Vector3) -> bool:
+		return not sy.features.any(func(f): return f.has("pos") and f.has("radius") and PhenomenaArt.REGION_NAME.has(str(f.kind)) and CloudShape.inside(f, q - f.pos))
+	for step in 400:
+		var q := at + away * 150.0 * step
+		if free.call(q) and free.call(q - away * 700.0 + side * 230.0) and free.call(q - away * 1500.0 - side * 260.0 + Vector3.UP * 120.0):
+			at = q
+			print("HALF EDGES %d m from the rim" % (150 * step + 3000))
+			break
+	g.place(ship, int(sy.id), sy.offset + at)
+	var things := {"my_ship": ship}
+	var spots := {"outpost": at - away * 260.0 + side * 90.0 + Vector3.UP * 40.0, "far_ship": at - away * 600.0 - side * 130.0 + Vector3.UP * 90.0}
+	things.outpost = arena.ships[arena.spawn_design(1, "Outpost", sy.offset + spots.outpost, 0.6, 0, {}, int(sy.id))]
+	things.far_ship = arena.ships[arena.spawn_design(1, "Vanguard", sy.offset + spots.far_ship, 0.6, 0, {}, int(sy.id))]
+	for i in 40:
+		_put(sy, at, at - away * 1000.0)
+		for k in spots:
+			things[k].global_position = sy.offset + spots[k]
+			things[k].velocity = Vector3.ZERO
+			things[k].global_basis = Basis(Vector3.RIGHT, 0.9) * Basis(Vector3.UP, 0.7)   # not edge on
+		await RenderingServer.frame_post_draw
+	Engine.time_scale = 0.0
+	for k in spots:
+		print("HALF EDGES %s was shown: %s, clouds count it in: %s" % [k, things[k].visible, g.system(int(sy.id)).features.any(func(q): return q.has("pos") and CloudShape.inside(q, spots[k] - q.pos))])
+	var show := func() -> void:
+		for k in spots:
+			things[k].visible = true
+	RenderingServer.frame_pre_draw.connect(show)
+	var cam: Camera3D = PhenomenaArt.main_view(self).cam
+	var view := cam.get_viewport() as SubViewport
+	var pics := {}
+	for how in ["now", "again", "half"]:
+		CloudHalf.hold = how != "half"
+		for i in 3:
+			await RenderingServer.frame_post_draw
+		pics[how] = view.get_texture().get_image()
+		pics[how].convert(Image.FORMAT_RGB8)
+		pics[how].save_png("%s/edges_%s.png" % [dir, how])
+	for k in things:
+		var c: Vector2 = cam.unproject_position(things[k].global_position)
+		print("HALF EDGES %s at %d %d, %d m" % [k, c.x, c.y, cam.global_position.distance_to(things[k].global_position)])
+	print("HALF EDGES [worst 16-pixel block, pixels wrong at hard edges] again %s half %s" % [_apart(pics.now, pics.again), _apart(pics.now, pics.half)])
+	RenderingServer.frame_pre_draw.disconnect(show)
+	Engine.time_scale = 1.0
+
+
+## --half-fog: a ship in the thick fog at several distances, with the five layers
+## as they are and with three: how strongly does it stand out from the empty fog?
+func _fog(sy: Dictionary, at: Vector3, away: Vector3) -> void:
+	var arena: Node = rules.arena
+	g.place(ship, int(sy.id), sy.offset + at)
+	var foe: Node = arena.ships[arena.spawn_design(1, "Vanguard", sy.offset + at - away * 300.0, 0.6, 0, {}, int(sy.id))]
+	var side := away.cross(Vector3.UP).normalized()
+	var ways := {"five": [0.26, 0.34, 0.42, 0.7, 1.0], "three_a": [0.0, 0.51, 0.0, 0.83, 1.0], "four": [0.0, 0.51, 0.42, 0.7, 1.0]}
+	for far: float in [100.0, 200.0, 300.0, 400.0, 500.0, 1000.0]:
+		var there := at - away * far + side * far * 0.2 + Vector3.UP * far * 0.12
+		Engine.time_scale = 1.0
+		for i in 46 if far == 100.0 else 8:
+			_put(sy, at, at - away * 1000.0)
+			foe.global_position = sy.offset + there
+			foe.velocity = Vector3.ZERO
+			await RenderingServer.frame_post_draw
+		Engine.time_scale = 0.0
+		var fog: NebulaFog = NebulaFog._owner
+		var view := PhenomenaArt.main_view(self).cam.get_viewport() as SubViewport
+		var line := ""
+		for way in ways:
+			for k in fog._shells.size():
+				fog._shells[k][2] = ways[way][k]
+				fog._shells[k][0].layers = Clarity.LAYER_FAR if ways[way][k] > 0.0 else 0
+			var pics := []
+			for there_is in [true, false]:
+				foe.set_meta("dev_gone", not there_is)
+				var gone := func() -> void: foe.visible = there_is
+				RenderingServer.frame_pre_draw.connect(gone)
+				for i in 3:
+					await RenderingServer.frame_post_draw
+				RenderingServer.frame_pre_draw.disconnect(gone)
+				var im := view.get_texture().get_image()
+				im.convert(Image.FORMAT_RGB8)
+				pics.append(im)
+				if there_is:
+					im.save_png("%s/fog_%d_%s.png" % [dir, far, way])
+			line += " %s=%s" % [way, _stands_out(pics[0], pics[1])]
+		if far == 100.0:
+			var ms := {"five": [], "three_a": [], "four": []}
+			for turn in 11:
+				for way in ms:
+					for k in fog._shells.size():
+						fog._shells[k][2] = ways[way][k]
+						fog._shells[k][0].layers = Clarity.LAYER_FAR if ways[way][k] > 0.0 else 0
+					await RenderingServer.frame_post_draw
+					ms[way].append(await _frame())
+			for way in ms:
+				ms[way].sort()
+			print("HALF FOG ms of processor a picture: five %d, three %d, four %d" % [ms.five[5], ms.three_a[5], ms.four[5]])
+		print("HALF FOG sight %d, ship at %d m [pixels over 8 shades, over 20, mean of the ship's, most]:%s" % [fog.sight, far, line])
+	Engine.time_scale = 1.0
+
+
+func _stands_out(a: Image, b: Image) -> Array:
+	var pa := a.get_data()
+	var pb := b.get_data()
+	var n := [0, 0]
+	var sum := 0.0
+	var most := 0.0
+	for i in range(0, pa.size(), 3):
+		var d := absf((pa[i] - pb[i]) * 0.3 + (pa[i + 1] - pb[i + 1]) * 0.59 + (pa[i + 2] - pb[i + 2]) * 0.11)
+		if d > 8.0:
+			n[0] += 1
+			sum += d
+		n[1] += int(d > 20.0)
+		most = maxf(most, d)
+	return [n[0], n[1], snappedf(sum / maxf(n[0], 1.0), 0.1), roundi(most)]

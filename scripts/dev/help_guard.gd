@@ -200,6 +200,13 @@ func _boxes(r: String, z: Vector2i) -> void:
 		show[k] = spots[k][0]
 		if spots[k][2] != "" and not laid.has("call " + k):
 			_no("%s at %s: no words for the %s" % [r, z, k])
+	for side: String in h.rows:   # no row's words on the next one, or out of their box
+		var said: Array = h.rows[side]
+		for i in said.size():
+			if not (laid[side] as Rect2).encloses(said[i]):
+				_no("%s at %s: row %d on the %s hangs out of its box" % [r, z, i + 1, side])
+			if i > 0 and said[i].position.y < said[i - 1].end.y - 0.5:
+				_no("%s at %s: row %d on the %s lies on the one above it" % [r, z, i + 1, side])
 	show.erase("low")
 	for k in h._lows.size():   # the weapon bar and each key row
 		show["row %d" % k] = h._lows[k]

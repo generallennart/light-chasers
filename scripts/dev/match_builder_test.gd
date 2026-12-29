@@ -279,6 +279,15 @@ func _prints() -> void:
 	b._show_price()
 	_ok("! " in b._price.text and " of " in b._price.text, "a ship too dear: how much there is: %s" % b._price.text)
 	await _snap("11-short")
+	# The dearest words of the line: names to come and loose parts at once.
+	b._load("Vanguard")
+	for i in 12:
+		b.cells[Vector3i(19, 0, i)] = ["hull", "", "", 0, false]
+	b._rebuild_owner()
+	b._rebuild()
+	b._show_price()
+	await _frames(3)
+	_ok(get_viewport().get_visible_rect().encloses(b._test_btn.get_global_rect()) and "FLIES NOW" in b._price.text and "NOT ATTACHED" in b._price.text, "PRINT stays on the screen with loose parts: %s %s" % [b._test_btn.get_global_rect(), b._price.text])
 	b._load("Dart")
 	b.cells[Vector3i(20, 0, 0)] = ["hull", "", "", 0, false]
 	b._rebuild_owner()

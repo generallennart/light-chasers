@@ -596,6 +596,7 @@ static func news(name: String, mood: int) -> void:
 		root.get_tree().create_timer(wait / 1000.0 + 0.02).timeout.connect(news.bind(name, mood))
 		return
 	_news_free_ms = Time.get_ticks_msec() + int(s.get_length() * 700.0)
+	news_rung[take] = int(news_rung.get(take, 0)) + 1
 	var p := AudioStreamPlayer.new()
 	p.stream = s
 	p.volume_db = NEWS_DB - (6.0 if mood == 0 else 0.0)
@@ -612,6 +613,7 @@ static func news(name: String, mood: int) -> void:
 ## One beat of a piece of news that goes on (a ship of yours being taken): on
 ## the news bus like news(), but at once and without a queue, so it can be
 ## timed and stops when the beats stop.
+static var news_rung := {}   # take -> how often it rang, for the guards
 static var news_last := ""   # the last news sound asked for, for the guards
 static var news_last_ms := -100000
 
