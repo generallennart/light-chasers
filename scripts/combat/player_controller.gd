@@ -3285,7 +3285,7 @@ func _physics_process(delta: float) -> void:
 			_cut_press = ""
 		elif _cut_press == "":
 			_cut_press = "cut" if click_is_cut(ship, seat) else "fire"
-		_cutting = _cut_press == "cut" and not pilot_locked() and HandCut.pilot_may(arena, ship, _camera.global_position, sight_dir())
+		_cutting = _cut_press == "cut" and not pilot_locked() and HandCut.pilot_may.callv([arena, ship] + pilot_sight(ship))
 		if _cut_press == "cut" and not _cutting:
 			_cut_press = "fire"   # an enemy came: from here on it is a shot
 		if _cutting:
@@ -4855,20 +4855,30 @@ var _cut_then := -1.0
 
 ## What a click at this seat cuts now (HandCut.click), [] = it fires the guns.
 ## Every word about that button asks here; the button itself asks afresh each tick.
-func click_cuts(ship: Node, seat: String, old := 0.1) -> Array:
+func click_cuts(ship: Node, seat: String, old := 0.1) -> Array:   # (PieceLine and HUD ask it every frame)
 	if not seat in HandCut.SEATS or seat == "helm" and pilot_locked():
 		return []
 	var now := Defs.game_time()
 	if now - _cut_then >= old or now < _cut_then:
 		_cut_then = now
-		var dir := sight_dir() if seat == "helm" else _aim_dir(ship)
-		if seat == "helm" and not HandCut.pilot_may(arena, ship, _camera.global_position, dir):
+		var see: Array = pilot_sight(ship) if seat == "helm" else [_camera.global_position, _aim_dir(ship)]
+		if seat == "helm" and not HandCut.pilot_may(arena, ship, see[0], see[1]):
 			_cut_at = []
 			_cut_far = false
 			return _cut_at
-		_cut_at = HandCut.click(arena, ship, seat, _camera.global_position, dir)
-		_cut_far = _cut_at.is_empty() and HandCut.too_far(arena, ship, seat, _camera.global_position, dir)
+		_cut_at = HandCut.click(arena, ship, seat, see[0], see[1])
+		_cut_far = _cut_at.is_empty() and HandCut.too_far(arena, ship, seat, see[0], see[1])
 	return _cut_at
+
+
+## The pilot's line of sight for cutting: from the eye of the big view through the
+## aim ring, which stands on the nose's line as far out as the split view draws it.
+## [eye, direction]. (The big view has its own camera, _camera rests meanwhile.)
+func pilot_sight(ship: Node) -> Array:
+	var cam: Camera3D = _split._cams[0] if _split_on() else _camera
+	var t = arena.ships.get(ship.target_id)
+	var far: float = ship.global_position.distance_to(t.global_position) if t != null and t.alive else 150.0
+	return [cam.global_position, (ship.global_position - ship.global_basis.z * far - cam.global_position).normalized()]
 
 
 ## Ore under the crosshair that no laser reaches: the click does nothing but say so.

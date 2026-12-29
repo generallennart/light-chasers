@@ -22,12 +22,16 @@ func _process(_delta: float) -> void:
 	var me: Dictionary = controller.my() if controller != null else {}
 	var ship = arena.ships.get(me.get("ship", 0)) if arena != null else null
 	var seat := str(me.get("seat", ""))
-	var cam := get_viewport().get_camera_3d()
+	var split: Control = controller._split if controller != null and controller._split_on() else null
+	var cam: Camera3D = split._cams[0] if split != null else get_viewport().get_camera_3d()
 	if ship != null and cam != null and seat in HandCut.SEATS and int(me.get("walk", 0)) == 0 and arena.economy != null and not Clarity.map_open \
-			and not controller._split_on() and not HandCut.lasers(ship, seat).is_empty():
+			and not HandCut.lasers(ship, seat).is_empty():
 		var at: Array = controller.click_cuts(ship, seat)
 		if at.size() == 2 and at[0] is int and (seat != "helm" or HandCut.bright(arena.economy, at)):
 			_line = arena.economy.asteroids.outline(at[0], at[1], cam)
+			if split != null:   # the big view is a picture of its own size
+				for k in _line.size():
+					_line[k] = split.half_rect(0).position + _line[k] * split.half_rect(0).size / Vector2(split._subs[0].get_visible_rect().size)
 			if not _line.is_empty():
 				said = at
 	if had or not _line.is_empty():
