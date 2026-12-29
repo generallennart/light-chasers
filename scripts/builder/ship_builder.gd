@@ -3066,7 +3066,7 @@ func _draw_side() -> void:
 		var c2 := r.get_center()
 		var dir := -1.0 if i == 0 else 1.0
 		sd.draw_colored_polygon(PackedVector2Array([c2 + Vector2(0, 8 * dir), c2 + Vector2(-8, -5 * dir), c2 + Vector2(8, -5 * dir)]), Color(1, 1, 1, 0.85))
-	sd.draw_string(font, Vector2(bx + 3.0, g.top + 72.0), "E/Q", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1, 0.75))
+	sd.draw_string(font, Vector2(bx + 3.0, 21.0), "E/Q", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1, 0.75))
 
 
 func _side_input(event: InputEvent) -> void:
@@ -5505,8 +5505,6 @@ func _draw_editor_now() -> void:
 			DroneGate.draw(_ed, DroneGate.ahead(_entry(a, cells[a])), layer, func(p: Vector3i) -> Rect2: return _cell_rect(p))
 	_draw_door_spots()   # door mode, either view (the floor-plan view skipped them: QA r16)
 	_draw_room_tags()
-	if not "--no-deck-lines" in OS.get_cmdline_user_args():
-		_draw_deck_lines(base_y, other_y)
 	_draw_ladders()
 	array_view.draw()
 	_draw_find()
@@ -6250,40 +6248,6 @@ func _draw_room_tags() -> void:
 			ed.draw_circle(tag, 8.0, Color(0.02, 0.03, 0.05, 0.95))
 			ed.draw_arc(tag, 8.0, 0, TAU, 16, sc, 1.5)
 			ed.draw_string(font, tag + Vector2(-3.5, 4.5), SEAT_DIGIT.get(e[1], "?"), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, sc)
-
-
-## The rooms on the decks above and below, over the parts of this one: outlines
-## only, dimmer than anything here (vision, 29 Dec). Dashed = the deck away from
-## the crew deck, as its hull is; a plain thin line = the deck you build on.
-func _draw_deck_lines(base_y: int, other_y: int) -> void:
-	for a in cells:
-		var e: Array = cells[a]
-		if _auto.has(a) or e[0] == "hull" or Defs.family(e[0]) == "armor":
-			continue
-		var sz := DesignLib.footprint(e[0], e[3])
-		if layer >= a.y and layer < a.y + sz.y:
-			continue
-		var near: bool = base_y >= a.y and base_y < a.y + sz.y
-		if (near and layer != 0) or (not near and not (other_y >= a.y and other_y < a.y + sz.y)):
-			continue   # off the crew deck, that deck shows through already
-		if not DesignLib.covered(_entry(a, e)).any(func(q): return _owner.has(Vector3i(q.x, layer, q.z))):
-			continue   # nothing over it: the shaded deck already shows it
-		# A dark edge under the line: it stays readable on a light floor and in grey.
-		if e[0] == "cargo":   # a store is one room: its outer edge only
-			if DesignLib.covered(_entry(a, e)).any(func(q): return cells.get(q + Vector3i(-1, 0, 0), [""])[0] == "cargo" or cells.get(q + Vector3i(0, 0, -1), [""])[0] == "cargo"):
-				continue
-			while cells.get(a + Vector3i(sz.x, 0, 0), [""])[0] == "cargo":
-				sz.x += 1
-			while cells.get(a + Vector3i(0, 0, sz.z), [""])[0] == "cargo":
-				sz.z += 1
-		var r := _cell_rect(a, sz).grow(-2.5)
-		_ed.draw_rect(r, Color(0, 0, 0, 0.45), false, 3.0)
-		if near:
-			_ed.draw_rect(r, Color(0.7, 0.82, 1.0, 0.6), false, 1.0)
-			continue
-		var cn := [r.position, r.position + Vector2(r.size.x, 0), r.end, r.position + Vector2(0, r.size.y)]
-		for i in 4:
-			_ed.draw_dashed_line(cn[i], cn[(i + 1) % 4], Color(0.95, 0.85, 0.45, 0.8), 1.5, 4.0)
 
 
 ## Ladders stand above the room icons, at the right edge of their cell: an arrow
