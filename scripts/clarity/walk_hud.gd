@@ -502,7 +502,7 @@ func _chips(ship: Node) -> Array:
 			tractors += 1
 			if puller == null or ship.global_position.distance_to(o.global_position) < ship.global_position.distance_to(puller.global_position):
 				puller = o
-	if tractors > 0:   # one chip however many hold (a row of three lay over the fight)
+	if tractors > 0 and not (controller.jump_plate != null and controller.jump_plate.stands()):   # said there; one chip however many hold (a row of three lay over the fight)
 		chips.append(["held", held_words(tractors, "" if Cloak.on(puller) else Sides.named(puller, puller.mark_name()), ship.global_position.distance_to(puller.global_position))])
 	var eyes := scan_words(arena, ship)
 	if eyes != "":

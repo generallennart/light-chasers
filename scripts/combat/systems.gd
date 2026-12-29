@@ -2666,7 +2666,7 @@ static func _step_emergency_press(s: Node, inp: Dictionary, arena: Node) -> void
 	s.jump_note = ""
 	arena.log_event("emergency_jump_charge", {"ship": s.display_name(), "team": s.team, "to": s.jump_target})
 	if arena.has_method("_warn_team"):
-		arena._warn_team(s.team, "EMERGENCY JUMP", "charging %d s. A hit on the jump drive, a tractor or a docking spike stops it" % int(emergency_secs(s, arena)))
+		arena._warn_team(s.team, "EMERGENCY JUMP", "charging %d s. A hit on the jump drive or a tractor stops it" % int(emergency_secs(s, arena)))
 
 
 ## Host, each tick while an emergency charge runs: false = it did not
@@ -2686,7 +2686,8 @@ static func _step_emergency_charge(s: Node, arena: Node) -> bool:
 		s.jump_charge = 0.0
 		s.remove_meta("jump_emergency")
 		s.remove_meta("ej_drive_hp")
-		s.jump_note = "Emergency jump lost: " + lost
+		s.jump_note = JumpPlate.LOST + lost
+		s.set_meta("jump_stopped", [Defs.game_time(), lost])   # the crew's line tells the others (CrewLine)
 		arena.log_event("emergency_jump_lost", {"ship": s.display_name(), "why": lost})
 		return false
 	if stunned(s, "helm"):

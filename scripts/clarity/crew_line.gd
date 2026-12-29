@@ -13,6 +13,7 @@ const HUD := preload("res://scripts/economy/econ_hud.gd")
 const LOOK := 0.5          # s between two looks
 const YOURS := "YOUR SHIP"   # the picture from outside, on foot
 const READY := 6.0         # s "ready" stands once the dock is done
+const STOPPED := 5.0       # s "JUMP STOPPED" stands
 const HIT := 5.0           # s a hit counts as being shot at
 const WORKED := 1.5        # s the dock's work counts as running
 const BOT_FIGHT := 1500.0  # m: farther off a bot is only on its way to it
@@ -65,6 +66,9 @@ static func state(arena: Node, s: Node) -> Array:
 		if g != null and (to < 0 or not to in g.system(g.ship_system(s)).links):
 			to = g.nearest_jump(s.global_position, g.ship_system(s))[0]
 		return ["jump", to, ceili((1.0 - s.jump_charge) * need)]
+	var stop: Array = s.get_meta("jump_stopped", [])
+	if not stop.is_empty() and Defs.game_time() - float(stop[0]) < STOPPED:
+		return ["jump_off", "TRACTOR" if "tractor" in stop[1] else "HOOK" if "hook" in stop[1] else "DOCKING SPIKE" if "spike" in stop[1] else "DRIVE HIT"]
 	# In the dock's reach a fight keeps its line: the ship is served, so staying has a
 	# use, and once it leaves the line goes (vision, 29 Dec, specs/docked-under-fire-plan.md).
 	if arena.economy != null and arena.economy.docked_base(s) != null and not boarded(arena, s) and ShipSystems.in_fight(s, arena):
@@ -206,6 +210,8 @@ static func words(arena: Node, s: Node) -> Array:
 	match str(l[0]):
 		"jump":
 			return ["JUMP TO %s IN %d s" % [_system(arena, l[1]), l[2]] if int(l[1]) >= 0 else "JUMP IN %d s" % l[2], false]
+		"jump_off":
+			return ["JUMP STOPPED: " + str(l[1]), true]
 		"fight":
 			return ["", false]   # who sits there sees it, the picture from outside says it on foot (clarity)
 		"dock_fight":
