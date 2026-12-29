@@ -223,6 +223,11 @@ func _fuel_in_price(b: Node) -> void:
 	m.scrip[0] = purse
 	h.can_sell[0] = sold
 	var full := "With fuel for 2 jumps: %d Volatiles" % int(bill.fuel)
+	var ink := func(purse: float, market: float) -> String: return panel.tank_words(bill.cost, bill.fuel, {"volatiles": bill.cost.volatiles - bill.fuel}, purse, market)[1]
+	var price: float = bill.fuel * HomeMarket.price("volatiles", true)
+	var worth: float = bill.fuel * EconDefs.MATERIALS.volatiles.value
+	_check(ink.call(price, worth) == "buy" and ink.call(price - 1.0, worth) == "wait" and ink.call(price, worth - 1.0) == "wait" and panel.tank_words(bill.cost, bill.fuel, bill.cost)[1] == "full",
+		"the empty tank is amber only while purse and market can cover it")
 	_check(bill.fuel == 2.0 * ceilf(MatchRules.with_jump_drive(DesignLib.flying(DesignLib.get_design("Ranger"))).cells.size() / 10.0) and got == [[0.0, full, 2], [bill.fuel, full, 2], [bill.fuel, "JUMP TANK EMPTY: %d Volatiles short" % int(bill.fuel), 0]], "fuel for two jumps is in a ship's price, and a short store never holds the order back %s" % [got])
 
 
