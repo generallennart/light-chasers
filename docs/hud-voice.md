@@ -93,7 +93,13 @@ Words: the pilot room is COCKPIT, BRIDGE or COMMAND DECK (Clarity.brain_word); "
 
 ## Stations and alerts
 - Your station broken (volley bar and notice): `YOUR STATION IS BROKEN: stand up (F), walk to it, hold R (or man another seat)`
-- Someone else's: `GUN 1 BROKEN: Anna's station`
+- Your station torn off: `YOUR STATION IS LOST: GUN 1. Stand up (F) and help aboard`
+- Someone else's station: only in the ship bar (vision, 29 Dec). The bridge is told to all: `BRIDGE LOST` / `BRIDGE BROKEN`. A boarder hears none of the ship they are in
+- All shields: `SHIELDS LOST: every shot reaches the hull` / `SHIELDS BROKEN: every shot reaches the hull, go there and hold R`, once, to all aboard
+- One reactor of several: `REACTOR LOST: 1 left, all systems have less power` / `REACTOR BROKEN: 1 left, all systems have less power, go there and hold R`, to all aboard. The last one ends the ship
+- The last warning (`REACTOR 32 %: lose it and the ship is lost`) stands in a fight for as long as it is true; graver or newer lines take its place for their time, then it comes back
+- Another ship's wreck (`RED Shuttle Mosquito 3 IS A WRECK: go aboard ...`) waits until your own ship's fight is over
+- Dead before your ship was: `YOU DIED: hit outside the ship  ·  then your Frigate Vanguard was destroyed: your REACTOR was lost`
 - Lost with it: what you can do next, once, in the same line, oxygen first (vision, 23 Dec): `O2 GENERATOR LOST: air runs out, suit up or rebuild` / `O2 GENERATOR BROKEN: air runs out, go there and hold R`; `JUMP DRIVE LOST: you cannot jump` / `JUMP DRIVE BROKEN: you cannot jump, go there and hold R`. Only when no other one aboard still works.
 - Beam array: `BEAM ARRAY OVERHEATED: hold R at the array to cool it`
 - Supply: `EMPTY: Cockpit`, `Fetch a battery at the POWER CORE (3 ready)`, `THRUSTERS EMPTY: the ship hardly moves. Fetch a battery at the POWER CORE (3 ready)`, `2 of 8 THRUSTERS EMPTY: the ship is slower`, or with none ready `No battery ready yet: the POWER CORE is making one`
@@ -527,7 +533,7 @@ On a small plate beside the bracket of the ship that was hit, never on its hull:
 - An edge arrow slides along its edge and round the corner when a panel is in its way, never toward the middle: what means left stands left, and it always points off the screen. At a gun as at the helm a friend off the screen has none, unless nearly lost.
 - On every plate or label that names a ship, a base or a way mark with its distance, the name has its own colour and the distance is white, or, behind a team's colour, a grey as strong as the name (vision, 28 Dec, before that always white: in grey the name was the dimmer one). One helper: Clarity.name_dist.
 - A ship's name and its distance (24 Dec): ` · ` between them wherever they stand side by side, `Vanguard 2 · 321 m`, `FIRING AT YOU:  Vanguard 1 · 143 m`: ships of one kind carry a number, and "Vanguard 2 321 m" read as one.
-- Tractors that hold your ship: one chip, `TRACTOR HOLDS US`, `3 TRACTORS HOLD US`. The death line says which ship it was: `killed by RED Frigate Vanguard 2`.
+- Tractors that hold your ship: one chip with the nearest one that holds, `TRACTOR HOLDS US · RED Vanguard 1, 312 m`, `3 TRACTORS HOLD US · RED Vanguard 1, 312 m`. The death line says which ship it was: `killed by RED Frigate Vanguard 2`.
 - What ends a ship next (NearEnd, vision, 24 Dec): the last cockpit or the last reactor from 60 % down, or the whole ship from 50 %. Amber plate at STANDS, 4 s, again from 30 %: `COCKPIT 53 %: lose it and the ship is lost`, below it `turn that side away` only at the helm and only when more of the ship would stand in between; `SHIP 48 %: it breaks up at 35 %`. It goes at once when it is no longer so. A warhead, a jet, TURN AWAY and an armed strange seed come first, NO AIR does not. Its row in the ship bar has a thick edge and the share, the part on the hull a ring (red with a sign from 30 %), also in the OUTSIDE picture on foot; an enemy's ring has no number.
 - Nearly lost (vision 24 Dec; NearEnd.before): from the red step on, a small broken ring stands before the ship's name, on its bracket, at the edge arrow and round its sign on the globe; enemies and own team, for everybody who sees the ship, the own team's heavier. No number, no part, nothing moves. Never on a cloaked ship, a base, a wreck, an echo or a remembered place. Locked on, a teammate has a name only while it carries the ring.
 - After it: `YOUR SHIP WAS DESTROYED: killed by RED Frigate Vanguard 2: your COCKPIT was lost` / `your REACTOR was lost` / `too little of the ship was left`. In the replay a ring on that ship: `KILLED YOU: RED Vanguard 2`.

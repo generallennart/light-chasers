@@ -1849,6 +1849,9 @@ func _on_ship_destroyed(ship: Node) -> void:
 			var why := NearEnd.why(ship)   # which part ended it, for the line after death
 			crew[peer]["ended"] = why if crew[peer].team == ship.team and not ship.has_meta("erased") else ""
 			crew[peer]["ended_part"] = NearEnd.word(ship, why)
+		elif float(crew[peer].get("dead", 0.0)) > 0.0 and crew[peer].team == ship.team and int(crew[peer].get("last_ship", 0)) == ship.ship_id and not ship.has_meta("erased"):
+			var end := NearEnd.why(ship)   # its crew that died before it
+			crew[peer]["then"] = [ship.display_name(), end, NearEnd.word(ship, end)]
 	_sync_crew.rpc(crew)
 	if ship.has_meta("lab_crew"):
 		pass   # Test Lab ship: no rebuild, no wreck, no score
@@ -2732,7 +2735,7 @@ func _leave_bodies() -> void:
 		if float(c.dead) <= 0.0:
 			Respawn.died(self, peer)   # notes the ship they were with
 		Respawn._clear(c)
-		for k in ["pod", "eva", "stun", "drone_told", "cause", "ended", "designing"]:
+		for k in ["pod", "eva", "stun", "drone_told", "cause", "ended", "then", "designing"]:
 			c.erase(k)
 		c.merge({"ship": 0, "walk": 0, "seat": "", "carry": 0, "item": {}, "dead": 0.0, "out": true}, true)
 		evas.erase(peer)
@@ -2773,6 +2776,7 @@ func _kill(peer: int, cause := "") -> void:
 	Respawn.died(self, peer)
 	crew[peer].dead = Defs.RESPAWN_TIME
 	crew[peer].erase("ended")
+	crew[peer].erase("then")
 	crew[peer].erase("cause")   # the last death's cause is not this one's (a ship death sets it after this)
 	if cause != "":
 		crew[peer]["cause"] = cause
@@ -13223,6 +13227,34 @@ func _run_crew_test() -> void:
 	te.step(3.0, true)
 	if not NearEnd.is_line(te.now.get("text", "")):
 		fails.append("STANDS: the line about your ship's end gives way to '%s'" % te.now.get("text", ""))
+	# It stands on while it is true: an answer goes to the key row, a loss is read and
+	# it comes back, with the end that near it does not give way (vision, 29 Dec).
+	var ts := TopPlates.new()
+	ts.standing = "REACTOR 40 %: lose it and the ship is lost"
+	ts.my_fight = true
+	var got: Array = []
+	ts.step(0.0, true)
+	got.append(ts.now.get("text", "").left(4))
+	ts.say("TARGET WINDOW: on", TopPlates.REPLY, 0.1, true)
+	ts.say("TEAM Shuttle Mosquito 1 IS A WRECK: go aboard", TopPlates.TAKE, 0.2, true)
+	got.append(ts.now.get("text", "").left(4) + ts.aside.get("text", "").left(4))
+	ts.say("GUN 1 BROKEN", TopPlates.LOSS, 0.3, true)
+	got.append(ts.now.get("text", "").left(4))
+	ts.step(5.0, true)
+	got.append(ts.now.get("text", "").left(4))
+	ts.standing_red = true
+	ts.say("GUN 2 BROKEN", TopPlates.LOSS, 5.1, true)
+	got.append(ts.now.get("text", "").left(4))
+	ts.say("YOUR STATION IS LOST: GUN 1", TopPlates.LOSS, 5.2, true)
+	got.append(ts.now.get("text", "").left(4))
+	ts.step(10.0, true)
+	got.append(ts.now.get("text", "").left(4))
+	ts.standing = ""
+	ts.waiting.clear()
+	ts.step(11.0, true)
+	got.append(ts.now.get("text", "").left(4))
+	if got != ["REAC", "REACTARG", "GUN ", "REAC", "REAC", "YOUR", "REAC", ""]:
+		fails.append("the last warning stands on as %s" % [got])
 	for rk: Array in [["ALARM: an enemy is in your Dart's COCKPIT. It is theirs", TopPlates.TAKE], ["BOARDING POD INCOMING", TopPlates.BOARD], ["GUN 1 BROKEN", TopPlates.LOSS], \
 			["YOUR FIELD POST 1 UNDER ATTACK: in Kera", TopPlates.OWN], ["View: near", TopPlates.REPLY], ["Sensor globe: turns with your heading", TopPlates.REPLY], ["GUN VIEW: move the mouse", TopPlates.REPLY], ["Mara marked: Dart", TopPlates.REPLY], ["FOUND in Kera: a derelict to salvage. Fly there and have a look", TopPlates.NEWS]]:
 		if TopPlates.rank_of(rk[0]) != rk[1]:

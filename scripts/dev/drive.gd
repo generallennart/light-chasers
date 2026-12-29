@@ -580,6 +580,33 @@ func _do(line: String) -> void:
 					them[t].global_position = where.call(t)
 					them[t].velocity = Vector3.ZERO
 				await get_tree().process_frame
+		"foes":   # foes DESIGN N METRES: N of them of the next team before my ship, crewed, and they fight
+			var a := _arena()
+			var s := _who(a, "me")
+			for k in int(n.call(2)):
+				var id: int = a.spawn_ship_at((int(s.team) + 1) % 2, w[1], DesignLib.get_design(w[1]), s.global_position + s.global_basis * Vector3(90.0 * k, 30.0, -n.call(3)), 0.0, int(s.system))
+				print("[drive] foe ", a.ships[id].display_name(), " ", id)
+		"film":   # film SECONDS EVERY NAME: a still every so many seconds, and what the plates say each time
+			if w.size() > 4:   # hands: I play at this seat meanwhile; feet: I work on foot
+				if w[4] == "hands":
+					_fight_on(n.call(1))
+				else:
+					_my_hands().phase_crew(n.call(1))
+			var t := 0.0
+			var k := 0
+			while t < n.call(1):
+				await RenderingServer.frame_post_draw
+				get_viewport().get_texture().get_image().save_png("%s/%s_%02d.png" % [dir, w[3], k])
+				var a := _arena()
+				var c: Dictionary = a.crew[1]
+				var s: Node = a.ships.get(int(c.ship) if int(c.ship) != 0 else int(c.walk))
+				print("[film] %s_%02d %s hull %s | %s | %s | %s" % [w[3], k, c.seat, "gone" if s == null else "%d%%" % roundi(100.0 * s.health_fraction()), a.controller.notice_now(), a.controller._volley_bar.head_now, a.controller.walk_hud.rows_drawn])
+				k += 1
+				RenderingServer.render_loop_enabled = false
+				await _wait(maxf(n.call(2) - 0.4, 0.1))
+				RenderingServer.render_loop_enabled = true
+				await _wait(0.4)
+				t += n.call(2)
 		"outside":   # outside [METRES] [N]: N plates of my ship's back are hurt, and I float in my suit so far over the first, looking at it
 			var a := _arena()
 			var s := _who(a, "me")
