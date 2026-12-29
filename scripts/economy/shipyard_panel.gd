@@ -581,11 +581,11 @@ func _card(r: Rect2, n: String, team: int) -> void:
 	_t(r.position + Vector2(112, 62), CrewNeed.head(st.crew), DIM if CrewNeed.too_many(st.crew, CrewNeed.people(econ().arena, team)) == "" else WARN, 12)
 	_t(r.position + Vector2(112, 80), "%s value · %d s" % [Items.num(q.value), int(q.time)], DIM, 12)
 	# Affordability: a bar of how much of the ship storage pays now.
-	var frac := _paid_share(team, q)
+	var frac := EconDefs.paid_share(q)
 	var bar := Rect2(r.position + Vector2(8, 114), Vector2(r.size.x - 16, 8))
 	draw_rect(bar, Color(1, 1, 1, 0.08))
 	draw_rect(Rect2(bar.position, Vector2(bar.size.x * frac, bar.size.y)), ACCENT if q.full else Color(ACCENT, 0.55))
-	var state := "READY TO PRINT" if q.full else ("FLIES NOW, %d PARTS LATER" % q.ghosts if q.ok else "NEED MORE MATERIALS")
+	var state := "READY TO PRINT" if q.full else ("FLIES NOW, %s" % EconDefs.later(q) if q.ok else "NEED MORE MATERIALS")
 	_t(r.position + Vector2(8, 140), state, TEXT if q.full else (DIM if q.ok else WARN), 12)
 	var miss: Array = f.lacks
 	if not miss.is_empty():
@@ -1056,17 +1056,6 @@ static func seen_from_top(d: Dictionary) -> Array:
 			mn = Vector2i(mini(mn.x, key.x), mini(mn.y, key.y))
 			mx = Vector2i(maxi(mx.x, key.x), maxi(mx.y, key.y))
 	return [top, mn, mx]
-
-
-func _paid_share(team: int, q: Dictionary) -> float:
-	var have: Dictionary = econ().team_refined(team)
-	var need := 0.0
-	var got := 0.0
-	for m in q.cost:
-		var v: float = EconDefs.MATERIALS[m].value
-		need += q.cost[m] * v
-		got += minf(have.get(m, 0.0), q.cost[m]) * v
-	return clampf(got / maxf(need, 1.0), 0.0, 1.0)
 
 
 func _t(at: Vector2, s: String, col: Color, sz: int) -> float:

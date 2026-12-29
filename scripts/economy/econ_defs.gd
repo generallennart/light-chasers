@@ -364,3 +364,25 @@ static func draw_sign(on: CanvasItem, at: Vector2, m: String, size: float) -> vo
 			var c := at + Vector2(0, size * 0.15)
 			on.draw_circle(c, r, col)
 			on.draw_colored_polygon(PackedVector2Array([c + Vector2(-r * 0.92, -r * 0.35), c + Vector2(r * 0.92, -r * 0.35), at + Vector2(0, -size * 0.6)]), col)
+
+
+## How much of the price the team cannot pay yet, in words. A count of parts
+## went up when a big room went out and ten bits of corridor filled the hole.
+static func later(q: Dictionary) -> String:
+	var share := 1.0 - paid_share(q)
+	for w in [[0.07, "a few small parts come later"], [0.18, "about a tenth comes later"], [0.29, "about a quarter comes later"], [0.41, "about a third comes later"],
+			[0.58, "about half comes later"], [0.71, "about two thirds come later"]]:
+		if share < w[0]:
+			return w[1]
+	return "most of it comes later"
+
+
+## 0..1: the part of a price (Economy.quote) that lies in the store.
+static func paid_share(q: Dictionary) -> float:
+	var need := 0.0
+	var got := 0.0
+	for m in q.cost:
+		var v: float = MATERIALS[m].value
+		need += q.cost[m] * v
+		got += minf(q.have.get(m, 0.0), q.cost[m]) * v
+	return clampf(got / maxf(need, 1.0), 0.0, 1.0)
