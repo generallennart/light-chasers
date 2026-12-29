@@ -1300,6 +1300,15 @@ func _ship_rect(ship: Node, v: Array):
 			first = false
 		else:
 			r = r.expand(p)
+	# The clone tank stands on a cockpit like a mast (vision, 29 Dec: CRUISE SLOWED lay across it).
+	var tank = ship.get("_tank")
+	if tank != null and is_instance_valid(tank) and tank.is_inside_tree():
+		var wide := CloneTank.R * 1.3
+		for x: float in [-wide, wide]:
+			for z: float in [-wide, wide]:
+				var p = _project(v, tank.global_transform * Vector3(x, CloneTank.TALL, z))
+				if p != null:
+					r = r.expand(p)
 	# A saw's disc stands out ahead of its hull and is what the pilot must see:
 	# keys and names go round it as round the ship (vision, 24 Dec).
 	for i in Saws.arms(ship) if "saw" in ship.types else []:
