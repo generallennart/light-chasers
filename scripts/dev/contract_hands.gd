@@ -139,9 +139,9 @@ func _fly(to: int, where: Callable, within: float) -> bool:
 			goal = g.jump_point(here, next)
 			reach = g.JUMP_RANGE * 0.7
 		var d: float = ship().global_position.distance_to(goal)
-		if now_s() - said > 30.0:
+		if now_s() - said > 20.0:
 			said = now_s()
-			hand("   %.1f km to go, %d m/s, %d drawn frames" % [d / 1000.0, roundi(ship().velocity.length()), Engine.get_process_frames()])
+			hand("   %.1f km to go, %d m/s, nose off by %.2f, stick %s, Shift %s, %d drawn frames" % [d / 1000.0, roundi(ship().velocity.length()), _off, ctl().stick.snappedf(0.01), _cruising, Engine.get_process_frames()])
 		if d < reach:
 			if next < 0:
 				ok = true
@@ -164,13 +164,13 @@ func _fly(to: int, where: Callable, within: float) -> bool:
 		steer_to(way)
 		# Straight ahead and far out nothing needs a quick hand: a slow machine may
 		# catch up. Turning, the hand has to see what it does.
-		var off: float = (-ship().global_basis.z).angle_to(way - ship().global_position)
-		Engine.max_physics_steps_per_frame = 60 if off < 0.05 and ship().global_position.distance_to(way) > 8000.0 else 8
+		_off = (-ship().global_basis.z).angle_to(way - ship().global_position)
+		Engine.max_physics_steps_per_frame = 60 if _off < 0.05 and ship().global_position.distance_to(way) > 8000.0 else 8
 		var left: float = ship().global_position.distance_to(way) - (reach if way == goal else 0.0)
 		# Past the goal a person turns first and speeds up again when the nose is on it;
 		# this hand kept Shift down in the turn and circled an Exchange for 12 minutes.
-		_shift(left > maxf(300.0, ship().velocity.length() * 1.6) and off < (1.2 if d > 15000.0 else 0.2))   # far out it turns in cruise, as people do
-		var on: bool = off < 0.5 or d > 8000.0
+		_shift(left > maxf(300.0, ship().velocity.length() * 1.6) and _off < (1.2 if d > 15000.0 else 0.2))   # far out it turns in cruise, as people do
+		var on: bool = _off < 0.5 or d > 8000.0
 		if on != _ahead:
 			_ahead = on
 			key(KEY_W, on)
@@ -184,6 +184,7 @@ func _fly(to: int, where: Callable, within: float) -> bool:
 
 
 var _ahead := true
+var _off := 0.0
 
 
 func _shift(on: bool) -> void:
@@ -239,3 +240,24 @@ func _hunt(foe: Node) -> void:
 		hand("pirate destroyed after %d s, hull %d %%, +%d Scrip" % [roundi(now_s() - t0), roundi(ship().health_fraction() * 100.0), roundi(q.reward)])
 	else:
 		hand("the fight ended without the money after %d s, aboard %s" % [roundi(now_s() - t0), alive_on_ship()])
+
+
+## The mouse is a stick (stick_toward): sent as a turn, what is left of an old
+## pull held the nose 15 degrees beside the goal for minutes.
+func steer_to(p: Vector3) -> float:
+	var s = ship()
+	if s == null:
+		return INF
+	if Engine.get_process_frames() != _steer_frame:
+		_steer_frame = Engine.get_process_frames()
+		var e := InputEventMouseMotion.new()
+		# Turn and tilt apart, as the stick does: with stick_toward a goal behind
+		# pulled the nose straight up, and there it stayed.
+		var to: Vector3 = (p - s.global_position).normalized()
+		var nose: Vector3 = -s.global_basis.z
+		var err := Vector2(-wrapf(atan2(-to.x, -to.z) - atan2(-nose.x, -nose.z), -PI, PI), asin(clampf(nose.y, -1.0, 1.0)) - asin(clampf(to.y, -1.0, 1.0)))
+		e.relative = (err / 0.6).limit_length(1.0) * ctl().STICK_PX - ctl()._stick_px
+		# In a small test window the engine scales a mouse's way up by four.
+		e.relative = get_viewport().get_final_transform().basis_xform(e.relative)
+		Input.parse_input_event(e)
+	return s.global_position.distance_to(p)
