@@ -1,36 +1,42 @@
 class_name VaultLid
 extends Node3D
-## The shutters over an Outpost's vault (specs/vault-shutters-plan.md). Open: two
-## leaves stand up beside the court over the vault, and light comes out between them.
-## Shut, while an enemy frigate is near (BattleStations): the leaves lie flat, dark, and
-## three pale bars lie across them, the sign the target window has (VaultWords.bars).
-## Told by outline and by form, in grey too. The light says nothing about the Core: it
-## burns in every vault that is whole.
-## Only looks: a hit is the vault's own, whatever lies over it.
+## The shutters over an Outpost's vault (specs/vault-shutters-plan.md, passed by vision
+## 29 Dec). Open: two frames stand up beside the court over the vault, one sees through
+## them, and a pale cool light stands between. Shut, while an enemy frigate is near
+## (BattleStations): the frames lie down to a low roof, their slats turn flat, and three
+## pale bars lock across it, the sign the target window has (VaultWords.bars).
+## Told by outline, in grey too. The light says nothing about the Core: it burns in
+## every vault that is whole.
+## The frames cover nothing, because no shot and no ship is stopped by them (vision:
+## what looks solid is solid). A hit on the shut vault is seen on the lid (on_lid).
 
 const WIDE := 5.0        # m from the middle to a hinge: the inner edge of the cargo roofs
 const FROM := -3.0       # m along the base, from the vault's middle
 const TO := 5.0
 const HIGH := 3.1        # m over the vault's middle: just over the rooms beside it
-const STAND := 1.75      # rad a leaf turns up: a little past upright
-const THICK := 0.35
-const BARS := [-1.7, 1.0, 3.7]   # m along the base
-const BAR := Vector3(8.6, 0.55, 1.35)
-const FALL := 1.6        # s for the leaves, the bars follow
+const STAND := 1.75      # rad a frame turns up: a little past upright
+const LIE := 0.28        # rad it keeps when shut: a low roof
+const RIM := 0.42        # m, thick enough to be seen at 500 m
+const SLATS := 5
+const BARS := [-2.4, 1.0, 4.4]   # m along the base
+const BAR_WIDE := 1.5
+const FALL := 1.6        # s for the frames, the bars follow
 const LOCK := 0.7        # s for the bars
 const POLL := 0.25
+const COOL := Color(0.86, 0.90, 1.0)
 
 static var _dark: StandardMaterial3D
 static var _pale: StandardMaterial3D
 
 var ship: Node
 var part := -1
-var shut := 0.0          # 0 the leaves stand .. 1 they lie, .. 2 the bars are across
+var shut := 0.0          # 0 the frames stand .. 1 they lie, .. 2 the bars are across
 var _wants := false
 var _whole := true
-var _leaves: Array[Node3D] = []
+var _frames: Array[Node3D] = []
+var _slats: Array[MultiMesh] = []
 var _bars: MeshInstance3D
-var _glow: MeshInstance3D
+var _light: MeshInstance3D
 var _t := 0.0
 
 
@@ -46,70 +52,138 @@ func _ready() -> void:
 	position = ship.cell_pos(part)
 	if _dark == null:
 		_dark = StandardMaterial3D.new()
-		_dark.albedo_color = Color(0.17, 0.175, 0.19)
+		_dark.albedo_color = Color(0.2, 0.205, 0.22)
 		_dark.roughness = 0.6
 		_dark.metallic = 0.3
+		Art.weather(_dark)
 		_pale = StandardMaterial3D.new()
 		_pale.albedo_color = Color(0.86, 0.87, 0.9)
 		_pale.roughness = 0.5
+		Art.weather(_pale)
 		_pale.emission_enabled = true   # read on the night side too
 		_pale.emission = Color(0.8, 0.82, 0.86)
-		_pale.emission_energy_multiplier = 0.22
+		_pale.emission_energy_multiplier = 0.4
+	var rim := _rim()
 	for side: float in [-1.0, 1.0]:
 		var hinge := Node3D.new()
 		hinge.position = Vector3(side * WIDE, HIGH, 0)
+		hinge.scale.x = -side      # both are built reaching out along +x
 		add_child(hinge)
-		var leaf := MeshInstance3D.new()
-		var box := BoxMesh.new()
-		box.size = Vector3(WIDE, THICK, TO - FROM)
-		leaf.mesh = box
-		leaf.material_override = _dark
-		leaf.position = Vector3(-side * WIDE * 0.5, 0, (FROM + TO) * 0.5)
-		hinge.add_child(leaf)
-		_leaves.append(hinge)
+		var turn := Node3D.new()
+		hinge.add_child(turn)
+		var r := MeshInstance3D.new()
+		r.mesh = rim
+		r.material_override = _pale
+		turn.add_child(r)
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		var slat := BoxMesh.new()
+		slat.size = Vector3((WIDE - RIM) / SLATS, 0.1, TO - FROM - RIM)
+		mm.mesh = slat
+		mm.instance_count = SLATS
+		var mi := MultiMeshInstance3D.new()
+		mi.multimesh = mm
+		mi.material_override = _dark
+		turn.add_child(mi)
+		_frames.append(turn)
+		_slats.append(mm)
 	_bars = MeshInstance3D.new()
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var bar := BoxMesh.new()
-	bar.size = BAR
-	for z: float in BARS:
-		st.append_from(bar, 0, Transform3D(Basis(), Vector3(0, 0, z)))
-	_bars.mesh = st.commit()
+	_bars.mesh = _bar_mesh()
 	_bars.material_override = _pale
-	_bars.position.y = HIGH + THICK * 0.5 + BAR.y * 0.5
+	_bars.position.y = HIGH
 	add_child(_bars)
-	_glow = MeshInstance3D.new()
-	_glow.mesh = _light()
-	var m := StandardMaterial3D.new()
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.vertex_color_use_as_albedo = true
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.cull_mode = BaseMaterial3D.CULL_DISABLED
-	_glow.material_override = m
-	_glow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(_glow)
+	_light = MeshInstance3D.new()
+	_light.mesh = _shaft()
+	var m := ShaderMaterial.new()
+	m.shader = preload("res://assets/shaders/vault_light.gdshader")
+	m.set_shader_parameter("tint", COOL)
+	_light.material_override = m
+	_light.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_light)
 	_wants = BattleStations.on(ship, ship.arena_node)
 	shut = 2.0 if _wants else 0.0
 	_place()
 
 
-## The light: the vault's lit roof, and its shine on the inner side of both leaves,
-## strongest at the bottom.
-func _light() -> ArrayMesh:
+static func _boxes(list: Array) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var c := Color(0.93, 0.93, 1.0)
-	var quad := func(a: Vector3, b: Vector3, up: Vector3, low: float, top: float) -> void:
-		var p := [a, b, b + up, a + up]
-		for k: int in [0, 1, 2, 0, 2, 3]:
-			st.set_color(Color(c, low if k < 2 else top))
-			st.add_vertex(p[k])
-	quad.call(Vector3(-1.6, 1.06, -1.6), Vector3(1.6, 1.06, -1.6), Vector3(0, 0, 3.2), 1.0, 1.0)
-	for side: float in [-1.0, 1.0]:
-		var out := Vector3(-side * cos(STAND), sin(STAND), 0) * WIDE
-		var off := Vector3(-side * (THICK * 0.5 + 0.03), 0, 0)
-		quad.call(Vector3(side * WIDE, HIGH, FROM + 0.3) + off, Vector3(side * WIDE, HIGH, TO - 0.3) + off, out, 0.95, 0.25)
+	for e: Array in list:
+		var b := BoxMesh.new()
+		b.size = e[0]
+		st.append_from(b, 0, Transform3D(Basis(), e[1]))
 	return st.commit()
+
+
+## Four beams, reaching from the hinge out along +x.
+static func _rim() -> ArrayMesh:
+	var long := TO - FROM
+	var mid := (FROM + TO) * 0.5
+	var out := []
+	for end: float in [-1.0, 1.0]:
+		out.append([Vector3(WIDE, RIM, RIM), Vector3(WIDE * 0.5, 0, mid + end * (long - RIM) * 0.5)])
+	for x: float in [RIM * 0.5, WIDE - RIM * 0.5]:
+		out.append([Vector3(RIM, RIM, long), Vector3(x, 0, mid)])
+	return _boxes(out)
+
+
+## Three bars that follow the low roof and grip over its edges, solid down to the
+## rooms: seen from the front the first one is a pale gable.
+static func _bar_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var top := RIM * 0.5 + 0.35
+	var out := WIDE + 0.7
+	var ridge := WIDE * tan(LIE) + top
+	var ring := [Vector2(-out, -0.7), Vector2(-out, top), Vector2(0, ridge), Vector2(out, top), Vector2(out, -0.7)]
+	var face := func(a: Vector3, b: Vector3, c: Vector3, n: Vector3) -> void:
+		var p := [a, b, c] if (b - a).cross(c - a).dot(n) < 0.0 else [a, c, b]   # clockwise from outside
+		for q: Vector3 in p:
+			st.set_normal(n)
+			st.add_vertex(q)
+	for z: float in BARS:
+		for e: float in [-1.0, 1.0]:
+			var at := z + e * BAR_WIDE * 0.5
+			for k in [1, 2, 3]:
+				face.call(Vector3(ring[0].x, ring[0].y, at), Vector3(ring[k].x, ring[k].y, at), Vector3(ring[k + 1].x, ring[k + 1].y, at), Vector3(0, 0, e))
+		for k in 4:
+			var a: Vector2 = ring[k]
+			var b: Vector2 = ring[k + 1]
+			var n := Vector3(-(b.y - a.y), b.x - a.x, 0).normalized()
+			var z0 := z - BAR_WIDE * 0.5
+			var z1 := z + BAR_WIDE * 0.5
+			face.call(Vector3(a.x, a.y, z0), Vector3(b.x, b.y, z0), Vector3(b.x, b.y, z1), n)
+			face.call(Vector3(a.x, a.y, z0), Vector3(b.x, b.y, z1), Vector3(a.x, a.y, z1), n)
+	return st.commit()
+
+
+## The light that stands in the court: a soft round shaft, UV.y runs up it.
+static func _shaft() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var seg := 16
+	for k in seg:
+		var a := Vector3(cos(TAU * k / seg), 0, sin(TAU * k / seg))
+		var b := Vector3(cos(TAU * (k + 1) / seg), 0, sin(TAU * (k + 1) / seg))
+		for q: Array in [[a, 0.0], [b, 0.0], [b, 1.0], [a, 0.0], [b, 1.0], [a, 1.0]]:
+			st.set_uv(Vector2(0, q[1]))
+			st.set_normal(q[0])
+			st.add_vertex(q[0] * lerpf(2.6, 3.9, q[1]) + Vector3(0, 1.1 + 7.4 * float(q[1]), 1.0))
+	return st.commit()
+
+
+## Where a hit on the vault from above is seen while the lid is shut: on the lid.
+static func on_lid(s: Node, i: int, pos: Vector3) -> Vector3:
+	if s == null or i < 0 or i >= s.types.size() or s.types[i] != "vault" or not s._win:
+		return pos
+	var lid: VaultLid = s._win.get_node_or_null("VaultLid")
+	if lid == null or lid.shut < 1.0:
+		return pos
+	var at := lid.to_local(pos)
+	if at.y < 0.0:   # from below, through the hull
+		return pos
+	at.x = clampf(at.x, -WIDE, WIDE)
+	return lid.to_global(Vector3(at.x, HIGH + RIM + (WIDE - absf(at.x)) * tan(LIE), clampf(at.z, FROM, TO)))
 
 
 func _process(delta: float) -> void:
@@ -128,9 +202,14 @@ func _process(delta: float) -> void:
 
 
 func _place() -> void:
-	var down := smoothstep(0.0, 1.0, minf(shut, 1.0))
+	var down := pow(minf(shut, 1.0), 2.0)   # they land with speed: the clank (VaultSound.LANDS = FALL)
+	var wide := (WIDE - RIM * 2.0) / SLATS
 	for k in 2:
-		_leaves[k].rotation.z = (-1.0 if k == 1 else 1.0) * STAND * (1.0 - down)
+		_frames[k].rotation.z = lerpf(STAND, LIE, down)
+		for q in SLATS:   # edge on while the frame stands: one sees through
+			_slats[k].set_instance_transform(q, Transform3D(Basis(Vector3.BACK, PI * 0.5 * (1.0 - down)), Vector3(RIM + (q + 0.5) * wide, 0, (FROM + TO) * 0.5)))
 	_bars.visible = shut > 1.0
-	_bars.scale.x = clampf(shut - 1.0, 0.01, 1.0)
-	_glow.visible = _whole and shut < 0.02
+	_bars.scale.y = clampf(shut - 1.0, 0.01, 1.0)
+	var lit := (1.0 - down) if _whole else 0.0
+	_light.visible = lit > 0.0
+	(_light.material_override as ShaderMaterial).set_shader_parameter("lit", lit)

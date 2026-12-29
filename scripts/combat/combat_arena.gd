@@ -6457,6 +6457,8 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 		ShieldHolds.hit(owner, ships[target_ship], pos, kind == IMPACT_SHIELD, dmg)
 	if DisplayServer.get_name() == "headless":
 		return
+	if kind == IMPACT_HULL:
+		pos = VaultLid.on_lid(ships.get(target_ship), module, pos)
 	var rel := relation(owner, team, seat)
 	var col: Color = shot_color(rel, team)
 	var big := 1.5 if rel == REL_ME else 1.0
