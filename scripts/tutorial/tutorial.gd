@@ -888,6 +888,12 @@ func _autoplay() -> void:
 	var fails := []
 	# Guard: no plate sends you to the cockpit while the lesson keeps you on foot.
 	get_tree().process_frame.connect(func():
+		# Guard: at a gun, the lesson holds the ship still: no NOBODY FLIES over it.
+		if step_i >= 0 and step_i < steps.size() and safe() and not lessons.is_empty() and lessons[0].ctl() != null and lessons[0].ctl().walk_hud.nobody:
+			var plate := "%s/%s NOBODY FLIES at a gun" % [acts[act].id, step().get("id", "?")]
+			if lessons[0].seated() and not plate in fails:
+				print("[tutorial] FAIL " + plate)
+				fails.append(plate)
 		if step_i < 0 or step_i >= steps.size() or not "job_seat" in step().get("quiet", []) or lessons.is_empty() or lessons[0].ctl() == null:
 			return
 		var said := "%s/%s told to go to the cockpit" % [acts[act].id, step().get("id", "?")]
