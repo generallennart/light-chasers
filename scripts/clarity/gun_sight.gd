@@ -56,6 +56,7 @@ func _draw() -> void:
 	if guns.is_empty() or controller.digs_now(ship, seat):
 		_cut_seat(cam, ship, seat)
 		return
+	cut_now = {}
 	var dir: Vector3 = controller._aim_dir(ship)
 	var from: Vector3 = controller._turret_pos(ship, seat)
 	var font := ThemeDB.fallback_font
@@ -322,7 +323,7 @@ var cuts := false        # the button is held on something to cut
 const LOOK := 0.15       # s between two looks at the rock under the sight
 var cut_now := {}        # guard: {"word": at the sight, "tile": on the tiles, "head": over them}
 var _cut_at := -1.0
-var _cut := []           # HandCut.under, or [] = nothing to cut there
+var _cut := []           # controller.click_cuts, or [] = nothing to cut there
 var _cut_far := false    # an ore rock under the sight, out of reach
 
 func _cut_seat(cam: Camera3D, ship: Node, seat: String) -> void:
@@ -339,7 +340,7 @@ func _cut_seat(cam: Camera3D, ship: Node, seat: String) -> void:
 	var now := Defs.game_time()
 	if now - _cut_at >= LOOK or now < _cut_at:
 		_cut_at = now
-		_cut = HandCut.under(arena, ship, cam.global_position, dir)
+		_cut = controller.click_cuts(ship, seat)   # what the button does, never another answer
 		_cut_far = false
 		for k in mini(econ.rock_info.size(), arena.rocks.size()):
 			if not GunCut._ore(econ, ship, k):

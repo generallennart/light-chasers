@@ -6607,29 +6607,53 @@ func _cut_words() -> String:
 		t.ang_velocity = Vector3.ZERO
 		t.global_position = at_rock
 		t.global_basis = Basis.IDENTITY
-	for side: float in [0.0, 1.0, -1.0]:   # nobody, an enemy behind and below, one ahead and above
-		var foe_near := side != 0.0
+	# One switch for the button and its words (vision, 29 Dec): ore under the sight is
+	# cut, an enemy there is shot at, also with the rock behind it.
+	var press := func(secs: float) -> int:
+		var before: int = _ctl._volley
+		for down in [true, false]:
+			var e := InputEventMouseButton.new()
+			e.button_index = MOUSE_BUTTON_LEFT
+			e.pressed = down
+			Input.parse_input_event(e)
+			await _wait(secs if down else 0.3)
+		return int(_ctl._volley) - before
+	var over := at_rock + Vector3(0, 60, -200)
+	var under := at_rock + Vector3(0, -90, 180)
+	var ore_at := func() -> Vector3:   # a piece the lasers still have before them
+		var eye: Vector3 = get_viewport().get_camera_3d().global_position
+		for j in m.ore.size():
+			if m.alive[j] == 1 and m.ore[j] == 1 and HandCut.under(arena, t, eye, (econ.asteroids.world_of(rk, j) - eye).normalized()) == [rk, j]:
+				return econ.asteroids.world_of(rk, j)
+		return c
+	for row: Array in [["nobody", null, c, true, true], ["enemy behind and below", under, c, true, true], ["looking at it", under, under, false, false],
+			["enemy ahead and above", over, c, true, true], ["looking at it ahead", over, over, false, true], ["enemy before the rock", at_rock.lerp(c, 0.4), c, false, false]]:
 		if out != "":
 			break
 		var foe: Node = null
-		if foe_near:
-			foe = await _foe("Ranger", at_rock + Vector3(0, -90, 180) if side > 0.0 else at_rock + Vector3(0, 60, -200))
+		if row[1] != null:
+			foe = await _foe("Ranger", row[1])
 			foe.set_meta("tutorial_safe", true)
 		await _wait(1.0)
-		for _k in 10:
-			look.call(c)
+		var spot_at: Vector3 = row[2]
+		for _k in 14:
+			if row[2] == c:
+				spot_at = ore_at.call()
+			look.call(spot_at)
 			await _wait(0.1)
-		await _snap("cut_seat_gun_" + ["ahead", "rock", "behind"][int(side) + 1])
+		await _snap("cut_seat_gun_" + str(row[0]).replace(" ", "_"))
 		var bar: Control = _ctl._volley_bar
-		print("[hints] Tandem, enemy near %s: %s, gun tiles %s, '%s'" % [foe_near, sight.cut_now, bar.tiles_now, bar.head_now])
-		if out == "" and foe_near and bar.head_now.contains("READY - CLICK") != (side < 0.0):
-			out = "Tandem, an enemy %s: the bar says '%s'" % ["behind and below" if side > 0.0 else "ahead", bar.head_now]
-		var click: Array = sight.keys_now.filter(func(k: Array) -> bool: return k[0] == "CLICK")
-		print("[hints] CLICK there: %s" % [click])
-		if out == "" and foe_near and not click.is_empty() and (float(click[0][2]) == 1.0) != (side < 0.0):
-			out = "Tandem, an enemy %s: CLICK fire is lit %s" % ["behind and below" if side > 0.0 else "ahead", click]
-		if foe_near == bar.tiles_now.is_empty() or not foe_near and sight.cut_now.get("word", "") == "":
-			out = "Tandem, enemy near %s: the seat reads %s, gun tiles %s" % [foe_near, sight.cut_now, bar.tiles_now]
+		var keys: Array = sight.keys_now.filter(func(k: Array) -> bool: return k[0].ends_with("CLICK") and not k[0].contains("RIGHT")).map(func(k: Array) -> Array: return [k[1], float(k[2])])
+		var shown := [sight.cut_now.duplicate(), bar.tiles_now.duplicate(), bar.head_now]
+		await _wait(5.0)   # a gun has loaded again
+		look.call(spot_at)
+		var shots: int = await press.call(2.0)
+		print("[hints] Tandem, %s: %s, keys %s, held 2 s: %d volleys" % [row[0], shown, keys, shots])
+		var says_cut: bool = keys.any(func(k: Array) -> bool: return k[0] == "cut")
+		if row[3] != says_cut or row[3] != shown[1].is_empty() or row[3] == (shots > 0 if row[4] else not row[3]):
+			out = "Tandem, %s: keys %s, gun tiles %s, %d volleys" % [row[0], keys, shown[1], shots]
+		elif not row[3] and (shown[2].contains("READY - CLICK") != row[4] or keys.any(func(k: Array) -> bool: return (k[1] == 1.0) != row[4])):
+			out = "Tandem, %s: the bar says '%s', keys %s" % [row[0], shown[2], keys]
 		if foe != null:
 			arena.ships.erase(foe.ship_id)
 			foe.queue_free()

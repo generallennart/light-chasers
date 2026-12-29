@@ -2097,8 +2097,11 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and _my().get("walk", 0) != 0:
 		_fire_pistol()
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and _my().get("seat", "") != "":
+		var ship = arena.ships.get(_my().get("ship", 0))
+		if ship != null and not click_cuts(ship, _my().seat, 0.0).is_empty():
+			return   # that press cuts, the gun stays still
 		_volley += 1
-		RefusedShot.press(arena.ships.get(_my().get("ship", 0)), _my().seat)
+		RefusedShot.press(ship, _my().seat)
 
 
 func _call(method: String, args: Array = []) -> void:
@@ -2809,7 +2812,12 @@ func _physics_process(delta: float) -> void:
 			input["eye"] = eye_gun(ship, seat)
 			input["reach"] = eye_reach(ship, _turret_pos(ship, seat))
 			if cut_held():
-				input["cut"] = HandCut.under(arena, ship, _camera.global_position, _aim_dir(ship))   # a mining laser by hand
+				# A mining laser by hand. Held on from one piece to the next the button
+				# goes on cutting: no volley from the gun in between.
+				input["cut"] = click_cuts(ship, seat, 0.0)
+				_cutting = not input.cut.is_empty() or (_cutting and HandCut.foe(arena, ship, _camera.global_position, _aim_dir(ship)) == 0)
+			else:
+				_cutting = false
 		# Tractor beam: pulls by default, Q held pushes.
 		input["tractor"] = 1.0 if Input.is_physical_key_pressed(KEY_Q) else -1.0
 		# Grapple hook line: Q pays out, E reels in, otherwise it holds.
@@ -2827,7 +2835,7 @@ func _physics_process(delta: float) -> void:
 		_show_notice(NO_PILOT_GUN_LINE)
 	var pressed_now := holding and not _fire_was
 	_fire_was = holding
-	if (pressed_now if Cloak.on(ship) else holding or _autofire.get(seat, false)) and not designing and _auto_wait <= 0.0 and seat_charge(ship, seat) >= 1.0:
+	if (pressed_now if Cloak.on(ship) else holding or _autofire.get(seat, false)) and not designing and not (seat == "control" and _cutting) and _auto_wait <= 0.0 and seat_charge(ship, seat) >= 1.0:
 		_volley += 1
 		_auto_wait = 0.6
 	if multiplayer.is_server():
@@ -4239,11 +4247,36 @@ func _turret_pos(ship: Node, seat: String, smooth := false) -> Vector3:
 	return x * ship.cell_pos(part) if part >= 0 else x.origin
 
 
-## A control room that works mining lasers and has a gun, too: while there is
-## nothing to shoot its seat speaks of cutting, not of the gun (crew, 29 Dec:
-## BLOCKED BY OUR HULL stood over a rock its lasers were cutting).
+## A control room that works mining lasers and has a gun, too: while its click cuts,
+## or there is nothing to shoot, its seat speaks of cutting, not of the gun (crew,
+## 29 Dec: BLOCKED BY OUR HULL stood over a rock its lasers were cutting).
 func digs_now(ship: Node, seat: String) -> bool:
-	return seat == "control" and nothing_to_shoot(ship) and not HandCut.lasers(ship).is_empty()
+	if seat != "control" or HandCut.lasers(ship).is_empty():
+		return false
+	return click_is_cut(ship, seat) or (nothing_to_shoot(ship) and HandCut.foe(arena, ship, _camera.global_position, _aim_dir(ship)) == 0)
+
+
+var _cutting := false      # the button now held at the control room cuts
+var _cut_at := []          # what a click there cuts, looked up at _cut_then
+var _cut_then := -1.0
+
+
+## What a click at this seat cuts now (HandCut.click), [] = it fires the guns.
+## Every word about that button asks here; the button itself asks afresh each tick.
+func click_cuts(ship: Node, seat: String, old := 0.1) -> Array:
+	if seat != "control":
+		return []
+	var now := Defs.game_time()
+	if now - _cut_then >= old or now < _cut_then:
+		_cut_then = now
+		_cut_at = HandCut.click(arena, ship, seat, _camera.global_position, _aim_dir(ship))
+	return _cut_at
+
+
+## Whether that button is for cutting: there is something to cut, or it was
+## pressed on something and is still held. The gun is still then.
+func click_is_cut(ship: Node, seat: String) -> bool:
+	return seat == "control" and (_cutting or not click_cuts(ship, seat).is_empty())
 
 
 func _turret_part(ship: Node, seat: String) -> int:
