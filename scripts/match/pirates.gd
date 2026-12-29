@@ -121,12 +121,12 @@ func _spawn_world() -> void:
 			continue
 		for n in s.get("nests", []):
 			var pos: Vector3 = galaxy.to_world(s.id, n)
-			var id: int = arena.spawn_ship_at(PIRATE_TEAM, NEST_NAME, nest_design(), pos, randf() * TAU, s.id)
+			var id: int = arena.spawn_ship_at(PIRATE_TEAM, NEST_NAME, nest_design(), pos, NestRock.turn_of(n), s.id)
 			_info[id] = {"mode": "nest", "home": pos, "dest": pos, "system": s.id}
 			_fill(arena.ships[id], int(galaxy.data.get("seed", 0)), s.id, n)
 			var guards := 2 + (1 if level() >= 2 else 0)
 			for k in guards:
-				var g := _spawn(s.id, pos + Vector3(randf_range(-150, 150), randf_range(-30, 30), randf_range(-150, 150)), "guard")
+				var g := _spawn(s.id, galaxy.to_world(s.id, NestRock.clear(s, n + Vector3(randf_range(-150, 150), randf_range(-30, 30), randf_range(-150, 150)), 25.0)), "guard")
 				_info[g].home = pos
 		# pirate_odds (set per system type by GalaxyGen): 0 = no roamers start here,
 		# 1 = one group, 2+ = that many groups.

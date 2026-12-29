@@ -566,6 +566,28 @@ func _do(line: String) -> void:
 			me.global_basis = Basis.looking_at(b.global_position - me.global_position, Vector3.UP)
 			me.velocity = Vector3.ZERO
 			print("[drive] home r ", b.radius, " windows ", ShipInterior.window_faces(b).size())
+		"fuel":   # a full jump tank, as the dock gives
+			_arena().economy.jumps_left[_who(_arena(), "me").ship_id] = 2
+		"see":   # see exchange|nest|post METRES TURN: alone before such a place, nose to it
+			var a := _arena()
+			var me := _who(a, "me")
+			var at := Vector3.ZERO
+			if w[1] == "exchange":
+				at = a.economy.merchants.stations[0].pos
+				me.system = int(a.economy.merchants.stations[0].sys)
+			else:
+				for q in a.ships.values():
+					if q.alive and (w[1] == "nest" and str(q.design.get("name", "")).to_lower().contains("nest") or w[1] == "post" and q.display_name().to_lower().contains("post")):
+						at = q.global_position
+						me.system = q.system
+			var way := Vector3(0, 0.12, 1).normalized().rotated(Vector3.UP, deg_to_rad(n.call(3)))
+			me.global_position = at + way * n.call(2)
+			me.global_basis = Basis.looking_at(-way, Vector3.UP).rotated(Vector3.UP, deg_to_rad(n.call(4) if w.size() > 4 else 0.0))
+			me.velocity = Vector3.ZERO
+			print("[drive] see ", w[1], " ", at)
+		"yaw":   # my ship turns by so many degrees
+			_who(_arena(), "me").rotate_y(deg_to_rad(n.call(1)))
+			_who(_arena(), "me").velocity = Vector3.ZERO
 		"lights":   # what the dock lights of every base show me
 			for s in _arena().ships.values():
 				var l: Node = s.find_child("DockLights", true, false)
