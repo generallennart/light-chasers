@@ -1313,7 +1313,7 @@ func _step_notice(delta: float) -> void:
 	_step_strange(delta)
 	_core_clock()
 	plates.my_fight = Clarity.fight_now or Clarity.walk_fight
-	if plates.step(_plate_t, Clarity.fight_now, _take_stands()):
+	if plates.step(_plate_t, Clarity.fight_seen, _take_stands()):
 		if not plates.now.is_empty():
 			_stand_notice()
 		elif _take_stands() or (hint and (plates.busy or plates.hush or plates.alarm or Clarity.fight_now)) or (news and plates.tab):
@@ -1464,12 +1464,32 @@ func _draw_window_ring() -> void:
 		window_ringed = e.part
 		NearEnd.ring(_window_ring, p, 13.0, e, Vector2(-1, -1))
 
+## Dead and waiting: how your ship stands decides where you wake. The fact, white, no
+## order and no sound (vision, 29 Dec).
+func _near_end_waits(s: Node) -> void:
+	plates.waiting = plates.waiting.filter(func(w): return not NearEnd.is_line(w.text))
+	var e := NearEnd.of(s) if ShipSystems.in_fight(s, arena) else {}
+	plates.standing = NearEnd.line(e) if not e.is_empty() else ""
+	plates.standing_red = false
+	if NearEnd.is_line(str(plates.now.get("text", ""))) and plates.now.text != plates.standing:
+		if plates.standing == "":
+			plates.now = {}
+			_notice.modulate.a = 0.0
+		else:
+			plates.now.text = plates.standing
+			_stand_notice()
+
+
 func _near_end() -> void:
 	var me := _my()
 	var id := int(me.get("ship", 0))
 	var s: Node = arena.ships.get(id if id != 0 else int(me.get("walk", 0)))
 	NearEnd.ordering = false
 	plates.standing = ""
+	var waits := waits_at()
+	if waits != null:
+		_near_end_waits(waits)
+		return
 	# With a saw in the hull only its plate speaks (QA round 95: tear free above,
 	# turn away below).
 	var sawn: bool = s != null and not Saws.on_us(s, arena).is_empty()
@@ -1808,7 +1828,7 @@ var _notice_board_was := false
 ## one in grey too (vision, 28 Dec)?
 func _board_plate() -> bool:
 	if not plates.now.is_empty():
-		_notice_board_was = plates.now.rank == TopPlates.BOARD or NearEnd.is_line(plates.now.text) and not NearEnd.in_hand(plates.now.text) or StrangeWarn.amber(plates.now.text) or TopPlates.is_alarm(plates.now.text)
+		_notice_board_was = plates.now.rank == TopPlates.BOARD or NearEnd.is_line(plates.now.text) and not NearEnd.in_hand(plates.now.text) and waits_at() == null or StrangeWarn.amber(plates.now.text) or TopPlates.is_alarm(plates.now.text)
 	_notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT if _notice_board_was else HORIZONTAL_ALIGNMENT_CENTER
 	return _notice_board_was
 
@@ -2577,6 +2597,11 @@ func _loss_alerts(sh: Node) -> void:
 			_loss_queue.append(fam)
 		_loss_seen[fam] = now
 	_loss_queue = LOSSES.filter(func(q): return q in _loss_queue and _loss_seen[q] != "")   # mended meanwhile: nothing to say
+	if _cut_off(sh):   # "go there" is no order for whoever cannot walk there; their own way out stands alone (vision, 29 Dec)
+		_loss_queue = []
+		for fam: String in LOSSES:
+			if _loss_seen.get(fam, "") != "" and plates.drop(loss_words(fam, _loss_seen[fam])):
+				_stand_notice()
 	if _loss_queue.is_empty():
 		return
 	_loss_t += get_process_delta_time()
@@ -2584,6 +2609,14 @@ func _loss_alerts(sh: Node) -> void:
 		_loss_t = 0.0
 		var next: String = _loss_queue.pop_front()
 		_show_notice(loss_words(next, _loss_seen[next]))
+
+
+## I am in a room that is shot off from the rest of ship sh.
+func _cut_off(sh: Node) -> bool:
+	var seat := str(_my().get("seat", ""))
+	if seat == "helm" or int(_my().get("ship" if seat != "" else "walk", 0)) != sh.ship_id:
+		return false
+	return not WayRound.cut(sh, Interior.seat_tile(sh, seat) if seat != "" else Interior.tile_of(_walk_pos)).is_empty()
 
 
 ## The jump drive is the pilot's; the first break has told them of the shields already.
@@ -2704,7 +2737,9 @@ func _process(delta: float) -> void:
 	Clarity.walk_fight = fs == null and aboard != null and aboard.alive and ShipSystems.in_fight(aboard, arena)
 	Clarity.docked_now = aboard != null and aboard.alive and not Clarity.fight_now and arena.economy != null and not ShipSystems.in_fight(aboard, arena) \
 			and (arena.economy.docked_base(aboard) != null or arena.economy.merchants != null and arena.economy.merchants.docked(aboard) >= 0)
-	Clarity.names_wait = Clarity.fight_now or not in_lesson() and (Clarity.docked_now or str(_my().get("seat", "")) not in ["", "helm"])
+	Clarity.wait_ship = waits_at()
+	Clarity.fight_seen = Clarity.fight_now or Clarity.wait_ship != null and ShipSystems.in_fight(Clarity.wait_ship, arena)
+	Clarity.names_wait = Clarity.fight_seen or not in_lesson() and (Clarity.docked_now or str(_my().get("seat", "")) not in ["", "helm"])
 	_step_arrival()
 	_step_goal()
 	_step_alone()
@@ -2735,7 +2770,7 @@ func _process(delta: float) -> void:
 		want = pilot_fov(75.0)
 	if _my().get("walk", 0) != 0 and _my().get("seat", "") == "":
 		want = float(WALK_CAMS[_walk_cam].fov)
-	if room.on():
+	if room.on() or dead_room.on():
 		want = _fov
 	_fov = lerpf(_fov, want, clampf(delta * 10.0, 0.0, 1.0))
 	_camera.fov = _fov
@@ -3558,7 +3593,7 @@ func _update_eva(me: Dictionary, delta: float) -> void:
 		var foe: bool = way.ship.team != me.get("team", -1)
 		var via: String = "hatch" if way.hatch else "hole"
 		if not foe:
-			acts.append([Keybinds.label("use"), "go in (%s)" % via])
+			acts.append([Keybinds.label("use"), "go in (%s)" % via if WayRound.leads_home(way.ship, way.tile) else "back into the room that is cut off"])
 		else:
 			acts.append([Keybinds.label("use"), "%s (%s of %s)" % ["FORCE the hatch, %d s, helpless meanwhile" % ceili(Eva.FORCE_TIME / Skill.rate(me, "fight")) if way.hatch else "climb in, a horrible idea", via, way.ship.display_name()]])
 	elif not Eva.wreck_near(at, arena.my_outside_system()).is_empty():
@@ -3586,13 +3621,14 @@ func _update_eva(me: Dictionary, delta: float) -> void:
 			acts.push_front(["Hold " + Keybinds.label("fix") if go else "", mend + ("   %d HURT IN REACH" % n if n > 1 else "")])
 	eva_acts = acts
 	# The way home: your nearest own hatch, distance and which way.
-	var home := Eva.entries(arena, me.get("team", -1), at, 400.0, arena.my_outside_system()).filter(func(w): return w.hatch and w.ship.team == me.get("team", -1))
+	var home := Eva.entries(arena, me.get("team", -1), at, 400.0, arena.my_outside_system()).filter(func(w): return w.ship.team == me.get("team", -1) and (w.hatch or not Interior.severed_tiles(w.ship).is_empty() and w.pos.distance_to(at) < WayRound.MOST) and WayRound.leads_home(w.ship, w.tile))
 	# For markers.gd: the suit-air bar and the mark on your way home.
 	eva_air = air
 	eva_frame = Engine.get_process_frames()
-	eva_home = home[0].pos if (not home.is_empty() and way.is_empty()) else null   # in reach: the USE line says it
+	var back_in: bool = not way.is_empty() and WayRound.leads_home(way.ship, way.tile)
+	eva_home = home[0].pos if (not home.is_empty() and (way.is_empty() or way.ship.team == me.get("team", -1) and not back_in)) else null   # in reach: the USE line says it
 	eva_home_d = ((home[0].pos as Vector3) - at).length() if not home.is_empty() else 0.0
-	eva_home_word = "YOUR HATCH"
+	eva_home_word = "YOUR HATCH" if home.is_empty() or home[0].hatch else "IN HERE"
 	if home.is_empty() and way.is_empty():
 		# No hatch of yours within sight: the view still points to your own
 		# ship, at any distance (vision r14: a ship that drifted 2.6 km off
@@ -4507,6 +4543,18 @@ const OVER_BACK := 4.7   # radii of the ship behind it
 const OVER_UP := 1.1     # and above it
 
 var room := preload("res://scripts/combat/room_view.gd").new(self)
+## The same view for somebody who is dead and waits (vision, 29 Dec: the enemy's
+## corners and his name lay across our own burning ship).
+var dead_room := preload("res://scripts/combat/room_view.gd").new(self)
+
+## The ship of your own team you look at while you wait to wake; null when you have a
+## body, a pod, or your team is out (Watching has its own rules).
+func waits_at() -> Node:
+	var me := _my()
+	if dead_watch == null or not is_instance_valid(dead_watch) or not dead_watch.alive or dead_watch.team != int(me.get("team", -1)) \
+			or int(me.get("ship", 0)) != 0 or int(me.get("walk", 0)) != 0 or watching.on() or (_kc_rect != null and _kc_rect.visible):
+		return null
+	return dead_watch
 
 ## Where the cross points: in the control room it moves over the picture.
 func sight_dir() -> Vector3:
@@ -4922,7 +4970,7 @@ func _update_dead_view(me: Dictionary, delta: float) -> void:
 			# watching your killer).
 			label = watch_words(watch, Clarity.my_ship(arena, me))
 			if not respawn_picker.plate_on(me) and team_ships.size() > 1:
-				label += "   (Q / E: other ally)"   # else the keys are under the plate
+				label += ("   " if label != "" else "") + "(Q / E: other ally)"   # else the keys are under the plate
 	dead_watch = watch
 	watch_count = team_ships.size()
 	_dead_cam_at = ["watch" if watch else "orbit", weakref(watch), Vector3.ZERO, Engine.get_physics_frames()]
@@ -4945,7 +4993,7 @@ func _update_dead_view(me: Dictionary, delta: float) -> void:
 	if record == "left":
 		head = "RESPAWN ELSEWHERE"   # no death head: you chose it (vision)
 	elif ship_lives:
-		head = death_head(true, _death_cause(me) if record != "" else "") + "  ·  your " + home.display_name() + " flies on"
+		head = death_head(true, _death_cause(me) if record != "" else "") + "  ·  " + ("your %s flies on" if Clarity.seat_player(arena, home.ship_id, "helm") != "" or arena.bot_at(home, "helm") else "nobody flies your %s") % home.display_name()
 	elif me.has("then"):   # it was lost while you waited (vision, 29 Dec: told once how it ended)
 		head += "  ·  " + then_words(me.then)
 	var lines := respawn_lines(me, wait)
@@ -4968,9 +5016,10 @@ static func then_words(then: Array) -> String:
 	return "then your %s was destroyed" % then[0] + ((": " + why) if why != "" else "")
 
 
-## Whose ship a dead player sees: their own is no ally (vision, 25 Dec).
+## Whose ship a dead player sees: their own is no ally (vision, 25 Dec), and the
+## head names it already (HUD, 29 Dec).
 static func watch_words(s: Node, own: Node) -> String:
-	return "WATCHING your " + s.mark_name() if s == own else "WATCHING ally: " + s.mark_title()
+	return "" if s == own else "WATCHING ally: " + s.mark_title()
 
 
 ## Top of the dead player's one line above a panel that starts at `top`.
@@ -5488,6 +5537,12 @@ func _dead_camera_place() -> void:
 	elif kind == "watch" and node and is_instance_valid(node):
 		# The ally's point of view: behind and above their ship, looking the
 		# way it points (their pilot's view).
+		if waits_at() == node:
+			dead_room.first = _fx.fires_most if _fx else 0
+			if dead_room.has_foe(node):
+				dead_room.place(_camera, node, get_process_delta_time())
+				return
+			_camera.fov = lerpf(_camera.fov, 75.0, minf(1.0, get_process_delta_time() * 3.0))
 		var r: float = node.radius
 		var fwd: Vector3 = -node.global_basis.z
 		var up: Vector3 = node.global_basis.y

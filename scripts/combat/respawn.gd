@@ -208,7 +208,7 @@ static func why(arena: Node, peer: int, s: Node) -> Dictionary:
 		return {"lines": [without], "half": without}
 	if s == own:
 		var pilot := Clarity.seat_player(arena, s.ship_id, "helm")
-		var then := ", %s flies it" % pilot if pilot != "" else "" if arena.bot_at(s, "helm") else ", NO PILOT till then"
+		var then := ", %s flies it" % pilot if pilot != "" else ""   # nobody flies it: the head of the death view says so (HUD, 29 Dec)
 		return {"lines": ["back aboard your " + mine + then, "back aboard your ship" + then, "back aboard your ship"], "half": "back aboard your ship"}
 	if own == null:
 		return {"lines": ["aboard the " + str(s.design.name), "aboard another ship"], "half": ""}

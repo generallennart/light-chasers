@@ -3305,7 +3305,7 @@ func _declutter_labels() -> void:
 			continue
 		# Nor a gate's name in a fight for who does not fly: it lay on the control
 		# room's cross (vision, 29 Dec). The pilot may want to leave through it.
-		if Clarity.fight_now and not Clarity.informed and l.text.begins_with("JUMP > ") and str(my_seat.get("seat", "")) != "helm":
+		if Clarity.fight_seen and not Clarity.informed and l.text.begins_with("JUMP > ") and str(my_seat.get("seat", "")) != "helm":
 			l.visible = false
 			l.set_meta("declutter_hidden", true)
 			continue
@@ -3450,14 +3450,15 @@ func _declutter_labels() -> void:
 			continue
 		var r0: Rect2 = it[2]
 		# In peace only dangers wait ("NAME · effect"): a place keeps its name.
-		if (Clarity.fight_now or Clarity.names_wait and " · " in str(it[1].text)) and not Clarity.informed and _waits_in_fight(it[1]):
+		var waiting: bool = Clarity.fight_seen and not Clarity.fight_now   # dead: you can steer clear of nothing and go nowhere
+		if waiting or (Clarity.fight_seen or Clarity.names_wait and " · " in str(it[1].text)) and not Clarity.informed and _waits_in_fight(it[1]):
 			it[1].visible = false
 			it[1].set_meta("declutter_hidden", true)
 			continue
 		# A crowded arrival: one label per kind of hazard in view, the
 		# nearest (vision on QA r10: six stacked world labels). The others
 		# keep their look in space and get their label as you come closer.
-		if (Clarity.fight_now or Clarity.names_wait and not Clarity.informed) and it[1].has_meta("region_f") and not _region_soon(it[1]):
+		if (Clarity.fight_seen or Clarity.names_wait and not Clarity.informed) and it[1].has_meta("region_f") and not _region_soon(it[1]):
 			it[1].visible = false
 			it[1].set_meta("declutter_hidden", true)
 			continue
@@ -3465,7 +3466,7 @@ func _declutter_labels() -> void:
 		# At most three hazard lines at once (vision, QA r11: five piled on
 		# the star at arrival). The nearest three show; the rest join as you
 		# come closer and they become the nearest.
-		if kind != "" and (kinds.has(kind) or hazards_shown >= HAZARD_LINES_MAX or ((Clarity.fight_now or Clarity.names_wait and not Clarity.informed) and it[1].has_meta("star_reach") and not _star_soon(it[1]))):
+		if kind != "" and (kinds.has(kind) or hazards_shown >= HAZARD_LINES_MAX or ((Clarity.fight_seen or Clarity.names_wait and not Clarity.informed) and it[1].has_meta("star_reach") and not _star_soon(it[1]))):
 			it[1].visible = false
 			it[1].set_meta("declutter_hidden", true)
 			continue
