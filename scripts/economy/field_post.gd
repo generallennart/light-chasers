@@ -243,7 +243,7 @@ static func built_to(b: Node) -> String:
 			guns += 1
 	# The two small lasers of a bare kit are no such thing: measured was a post
 	# that bought guns (QA raided it by hand, 28 Dec).
-	return "no guns left" if guns == 0 else "" if guns <= KIT_GUNS else "takes a frigate or three corvettes"
+	return "no guns left" if guns == 0 else "" if guns <= KIT_GUNS else MATCH
 
 
 static var _shot := false   # a shot is on its way through a silent post: counted already
@@ -259,8 +259,21 @@ static func count_done() -> void:
 	_shot = false
 
 
-## The same as the target window writes it, under the base's name: "Takes a
-## frigate or three corvettes" (vision 24 Dec), "" for ships and silent posts.
+## What a base with guns and a frigate are worth, one sentence for both (vision,
+## 29 Dec: "takes" promised too much, three corvettes win 10 of 16).
+const MATCH := "a match for a frigate or three corvettes"
+
+
+## The same for the target window: a base always, an enemy frigate while TAB is held.
+static func match_words(s: Node, own_team: int, tab: bool) -> String:
+	if s.team == own_team or not s.alive:
+		return ""
+	var base := base_words(s)
+	return base if base != "" or not tab or Outpost.is_base(s) or str(s.design.get("class", "")) != "Frigate" else MATCH.left(1).to_upper() + MATCH.substr(1)
+
+
+## The same as the target window writes it, under the base's name: "A match for
+## a frigate or three corvettes" (vision), "" for ships and silent posts.
 static func base_words(b: Node) -> String:
 	var what := built_to(b)
 	return what.left(1).to_upper() + what.substr(1)

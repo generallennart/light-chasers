@@ -85,7 +85,7 @@ func _window(me: Node, foe: Node) -> String:
 		await _snap("window_%s" % ("locked" if locked else "looked_at"))
 		if split.cards.is_empty() or split.cards[0] != foe:
 			return "no target window for the post (%s)" % ("locked" if locked else "looked at")
-		if split.base_said != "Takes a frigate or three corvettes":
+		if split.base_said != "A match for a frigate or three corvettes":
 			return "the post's window says '%s'" % split.base_said
 		if not split._rects[1].grow(-4.0).encloses(split.base_rect):
 			return "its line %s runs out of the window %s" % [split.base_rect, split._rects[1]]

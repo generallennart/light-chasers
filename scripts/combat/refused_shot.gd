@@ -14,14 +14,29 @@ static var _seat := []      # [ship id, seat] watched
 static var _full := false   # it could fire since you sat down or since it was last told
 
 
+static var refused := 0   # guard: presses that clicked
+
 ## A person at `seat` pressed fire.
 static func press(ship: Node, seat: String) -> void:
 	if ship == null or not ship.alive or why(ship, seat) == "":
 		return
+	_refuse()
+
+
+## A person at `seat` pressed on ore or a wreck, to cut it by hand: no laser of theirs
+## can answer (OFF, STUNNED) or nothing more goes aboard (vision, 29 Dec).
+static func cut(ship: Node, seat: String, full: bool) -> void:
+	if not full and not ShipSystems.stunned(ship, seat) and HandCut.lasers(ship).any(func(i: int) -> bool: return ship.is_online(i)):
+		return
+	_refuse()
+
+
+static func _refuse() -> void:
 	var now := Time.get_ticks_msec() / 1000.0
 	if now - _last < AGAIN:
 		return
 	_last = now
+	refused += 1
 	click()
 
 
@@ -45,9 +60,29 @@ static func watch(ship: Node, seat: String) -> bool:
 	if not _full or not out in EMPTY:
 		return false
 	_full = false
-	click(UNASKED)
-	ship.get_tree().create_timer(0.17).timeout.connect(click.bind(UNASKED))
+	_twice()
 	return true
+
+
+static var _room := 0       # this hold of the button: 0 not cutting, 1 cut with room aboard, 2 told
+static var hold_told := 0   # guard
+
+## Each frame: the hold fills while you hold the button on ore. The same two clicks,
+## at that moment and not again until you let go (vision, 29 Dec).
+static func watch_hold(cutting: bool, full: bool) -> void:
+	if not cutting:
+		_room = 0
+	elif _room == 0:
+		_room = 2 if full else 1   # full from the start: the press itself clicked
+	elif _room == 1 and full:
+		_room = 2
+		hold_told += 1
+		_twice()
+
+
+static func _twice() -> void:
+	click(UNASKED)
+	(Engine.get_main_loop() as SceneTree).create_timer(0.17).timeout.connect(click.bind(UNASKED))
 
 
 ## Why no gun of this seat can fire, "" = one can, or there is none.

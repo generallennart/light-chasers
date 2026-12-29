@@ -192,7 +192,7 @@ const PART_HELP := {
 	"scanner": "Sees enemy ships farther away in the galaxy (sensor range x1.3), and looks inside the locked enemy (700 m): rooms and systems. Nebulae still blind it.",
 	"control": "A crew seat for the ship's doors and cameras: open, close and lock down doors from here (only while someone mans it). Cheap.",
 	"control_l": "Big control room: doors, cameras, drones and scanners, and it links nearby guns and mining lasers so one player works them all. Only while manned.",
-	"deep_scanner": "Like the scanner, but sees much farther (sensor range x1.8) and also shows enemy crew, fires and breaches.",
+	"deep_scanner": "Like the scanner, but sees much farther (sensor range x1.8) and also shows enemy crew, fires and breaches. Far from the cockpit nobody mends it in a fight.",
 	"mining": "Cuts asteroid chunks loose and salvages wrecks. At a big control room you aim it by hand, and aimed by hand it cuts faster.",
 	"collector": "Tractor beams pull drifting ore and salvage into storage (150 m, 4 beams).",
 	"cargo": "Holds 4 squares of cargo, each one kind of thing (goods, shells, batteries). Raidable.",
@@ -1928,8 +1928,12 @@ func _remove(p: Vector3i) -> void:
 	var a: Vector3i = _owner[p]
 	var sz := DesignLib.footprint(cells[a][0], cells[a][3])
 	_sfx("build_remove")
+	var kind := str(cells[a][0])
+	var skin: bool = _auto.has(a)
 	for k in _sym(a, sz, ""):
-		if not cells.has(k[0]):
+		# The copy goes with it, never another part that stands there: on the
+		# Vanguard a pod bay taken out took the reactor along (29 Dec).
+		if not cells.has(k[0]) or cells[k[0]][0] != kind or _auto.has(k[0]) != skin:
 			continue
 		# Taking away auto skin keeps the cell clear (suppress).
 		_do_op({"op": "suppress" if _auto.has(k[0]) else "remove", "at": k[0]})
@@ -6638,6 +6642,8 @@ func _load(n: String) -> void:
 		_refit_after_layout.call_deferred()   # the side view may have opened with it
 	var names := DesignLib.names()
 	_load_pick.selected = names.find(n)
+	if not n in names:
+		_load_pick.text = n   # a teammate's ship is not on your own list
 	_home = design_name
 	_rebuild()
 	_mark_saved()
@@ -6776,9 +6782,13 @@ func _save() -> bool:
 		return false
 	var copied := ""
 	var other := ""
+	var theirs := ""
 	if DesignLib.is_preset(d.name):
 		copied = d.name
 		d.name = DesignLib.free_name(d.name + " mk2")
+	elif DesignLib.only_theirs(d.name) and DesignLib.to_code(d) != DesignLib.to_code(DesignLib.get_design(d.name)):
+		theirs = d.name
+		d.name = DesignLib.free_name(d.name)
 	elif d.name != _home and DesignLib.has(d.name):
 		other = d.name   # another saved ship has this name: it is never written over
 		d.name = DesignLib.free_name(d.name)
@@ -6800,6 +6810,8 @@ func _save() -> bool:
 		_say("Saved as %s. Print it with T." % d.name)
 	elif not lacks.is_empty():
 		_say("Saved %s. It can't fly yet: needs %s." % [d.name, ", ".join(lacks)], true)
+	elif theirs != "":
+		_say("Saved as %s: %s stays your teammate's ship." % [d.name, theirs], true)
 	elif other != "":
 		_say("Saved as %s: you already have another ship called %s." % [d.name, other], true)
 	elif copied != "":
@@ -6974,6 +6986,51 @@ func _as_designed_test() -> Array:
 	var copy: Dictionary = DesignLib.read_code(DesignLib.to_code(_design()))[0]
 	if AsDesigned.origin(copy) != "Dart" or AsDesigned.origin({"name": "x", "from": "nonsense"}) != "":
 		bad.append("a copy forgets which ship it began as (%s)" % [copy.get("from", "")])
+	# A teammate's ship: it has a card, and a changed copy leaves theirs alone.
+	copy.name = "Selftest Theirs"
+	copy.erase("note")
+	DesignLib.add_remote(copy)
+	if AsDesigned.note_of(DesignLib.get_design("Selftest Theirs")) == "":
+		bad.append("a teammate's ship has an empty card")
+	_load("Selftest Theirs")
+	var shown := _load_pick.text
+	cells.erase(back[0])
+	_rebuild()
+	var kept := _save()
+	if not kept or design_name == "Selftest Theirs" or shown != "Selftest Theirs" or not DesignLib.only_theirs("Selftest Theirs") \
+			or DesignLib.get_design("Selftest Theirs").cells.size() != DesignLib.normalize(copy).cells.size():
+		bad.append("a changed copy of a teammate's ship: saved %s as %s, the list said %s" % [kept, design_name, shown])
+	if kept and design_name != "Selftest Theirs":
+		DesignLib.delete(design_name)
+	DesignLib._remote.erase("Selftest Theirs")
+	_refresh_lists()
+	# Mirror takes the copy away too, never a different part on the other side.
+	var was_mirror := mirror
+	mirror = true
+	for n in ["Vanguard", "Citadel", "Ranger"]:
+		_load(n)
+		var had := cells.duplicate()
+		for p in had:
+			if not cells.has(p) or had[p][0] in ["armor", "hull"]:
+				continue
+			_remove(p)
+			for q in had:
+				if not cells.has(q) and had[q][0] != had[p][0] and not _auto.has(q) and not had[q][0] in ["armor", "hull"]:
+					bad.append("%s: taking out %s at %s also took %s" % [n, had[p][0], p, had[q][0]])
+					break
+			_apply_design(DesignLib.get_design(n))
+			_rebuild()
+	_load("Dart")
+	var tw := cells.keys().filter(func(q): return cells[q][0].begins_with("thruster") and _mirror_of(q, DesignLib.footprint(cells[q][0], cells[q][3])) != q and cells.has(_mirror_of(q, DesignLib.footprint(cells[q][0], cells[q][3]))))
+	if tw.is_empty():
+		bad.append("no twin thrusters on the Dart to test")
+	else:
+		var other := _mirror_of(tw[0], DesignLib.footprint(cells[tw[0]][0], cells[tw[0]][3]))
+		var same: bool = cells[other][0] == cells[tw[0]][0]
+		_remove(tw[0])
+		if same and cells.has(other) and not _auto.has(other):
+			bad.append("Mirror left the thruster's twin standing")
+	mirror = was_mirror
 	_load("Ranger")   # one that brakes well
 	design_name = "My ranger"
 	for p in cells.keys():

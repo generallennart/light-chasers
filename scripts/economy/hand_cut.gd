@@ -67,6 +67,63 @@ static func under(arena: Node, s: Node, from: Vector3, dir: Vector3) -> Array:
 	return out
 
 
+## The one switch of the button at a control room that has a gun as well (vision,
+## 29 Dec): what a click there cuts, as under(); [] = the click fires the guns.
+## An enemy under the crosshair, or where a shot at it has to go, always counts
+## as an enemy, also with a rock behind it; one the rock hides does not.
+static func click(arena: Node, s: Node, seat: String, from: Vector3, dir: Vector3) -> Array:
+	if seat != "control":
+		return []
+	var at := under(arena, s, from, dir)
+	return [] if not at.is_empty() and foe(arena, s, from, dir) != 0 else at
+
+
+const SEEN := 600.0      # m: as far as the sight says TOO FAR
+
+## Whether ore lies under the crosshair that no laser reaches: still something to
+## cut, so the click fires no gun at it (vision, 29 Dec). An enemy there goes first.
+static func too_far(arena: Node, s: Node, seat: String, from: Vector3, dir: Vector3) -> bool:
+	var econ = arena.economy
+	if seat != "control" or econ == null:
+		return false
+	var mine := lasers(s)
+	if mine.is_empty():
+		return false
+	for k in mini(econ.rock_info.size(), arena.rocks.size()):
+		var c: Vector3 = arena.rocks[k][0]
+		var r: float = arena.rocks[k][1]
+		var off: float = s.global_position.distance_to(c) - r
+		if off < SEEN and GunCut._ore(econ, s, k) and not Geometry3D.segment_intersects_sphere(from, from + dir * (SEEN + 2.0 * r), c, r).is_empty() \
+				and not reach(s, mine, s.global_position.move_toward(c, maxf(0.0, off))):
+			return foe(arena, s, from, dir) == 0
+	return false
+
+
+const NEAR := 3.0        # degrees beside its hull that still count as on it
+const FOE_FAR := 1500.0  # m: farther off no gun of the room is meant for it
+
+## The ship of another team under the crosshair, 0 = none, or no gun to shoot it.
+static func foe(arena: Node, s: Node, from: Vector3, dir: Vector3) -> int:
+	var guns := ControlLinks.guns_at(s, "control").filter(func(i: int) -> bool: return s.hp[i] > 0.0)
+	if guns.is_empty():
+		return 0
+	var speed := maxf(1.0, Clarity.speed(Defs.WEAPONS[Defs.MODULES[s.types[guns[0]]].weapon]))
+	for id: int in arena.ships:
+		var o: Node = arena.ships[id]
+		var d := from.distance_to(o.global_position)
+		if o == s or not o.alive or o.team == s.team or d > FOE_FAR or not arena.same_space(s, o) or Cloak.hides(o, s.team):
+			continue
+		var wide := deg_to_rad(NEAR) + asin(clampf(o.radius / maxf(d, 0.1), 0.0, 1.0))
+		for lead: float in [0.0, 0.5, 1.0]:
+			if dir.angle_to(o.global_position + (o.velocity - s.velocity) * d / speed * lead - from) < wide and not _behind(arena, from, o.global_position):
+				return id
+	return 0
+
+
+static func _behind(arena: Node, from: Vector3, at: Vector3) -> bool:
+	return arena.rocks.any(func(r: Array) -> bool: return not Geometry3D.segment_intersects_sphere(from, at, r[0], float(r[1]) * 0.8).is_empty())
+
+
 ## [id, place, radius] of the wrecks in this ship's system. The host has them in
 ## its books, a joined computer only as what stands in the world.
 static func _wrecks(econ: Node, s: Node) -> Array:
