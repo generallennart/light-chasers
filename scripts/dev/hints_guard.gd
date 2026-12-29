@@ -7891,6 +7891,7 @@ func _called_away() -> String:
 	var was: int = await _board("Vanguard")
 	var s: Node = _me
 	arena._put_in_seat(1, s.ship_id, "gun1")
+	arena.crew[950] = {"team": s.team, "ship": s.ship_id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}   # a friend flies: no NOBODY FLIES
 	arena._sync_crew.rpc(arena.crew)
 	var foe: Node = await _foe("Ranger", s.global_position + Vector3(0, 0, -250))
 	foe.set_meta("tutorial_safe", true)
@@ -7936,6 +7937,7 @@ func _called_away() -> String:
 			out = "at a gun, %s is hurt: the row says '%s'" % [case[0], word]
 		if out == "" and case[1] >= 0 and hurt < 1:
 			out = "%s is broken, and the bar has no mark for it" % case[0]
+	arena.crew.erase(950)
 	s.fires.clear()
 	s.target_id = 0
 	foe.queue_free()
