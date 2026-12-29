@@ -1054,10 +1054,13 @@ var _shared: Array = []               # host: [team, name, maker, peer, code]
 
 
 func _share_design(team: int, key: String, who: String, peer: int) -> void:
+	var row := [team, key, who, peer, DesignLib.to_code(DesignLib.get_design(key))]
 	for x in _shared:
 		if x[0] == team and x[1] == key:
-			return
-	var row := [team, key, who, peer, DesignLib.to_code(DesignLib.get_design(key))]
+			if x[4] == row[4]:
+				return
+			_shared.erase(x)   # the host changed their ship: the team gets the new one too
+			break
 	_shared.append(row)
 	for p in arena.crew:
 		if arena.crew[p].team == team:
@@ -1178,7 +1181,7 @@ func order_print(team: int, design_name: String, peer := -1) -> bool:
 	var total := EconDefs.design_value(d)
 	# At the yard of the base you stand in, else at the oldest.
 	var at = arena.ships.get(int(arena.crew.get(peer, {}).get("walk", 0)))
-	prints.append({"team": team, "yard": at.ship_id if at != null else 0, "design": design_name, "peer": peer, "free": false, "order": order, "costs": costs,
+	prints.append({"team": team, "yard": at.ship_id if at != null else 0, "design": design_name, "data": d, "peer": peer, "free": false, "order": order, "costs": costs,
 		"core": core, "next": 0, "work": 0.0, "paid": 0.0, "value": total, "launch": false,
 		"left": EconDefs.print_time(total), "total": EconDefs.print_time(total), "started": false})
 	_answer(peer, "", true)
@@ -1383,6 +1386,12 @@ func _next_value(j: Dictionary) -> float:
 	return EconDefs.value_of(j.costs[j.next]) if j.next < j.costs.size() else 0.0
 
 
+## The ship as it was ordered. Never by name alone: the host may have saved a
+## changed ship under that name since, and "order" counts this one's parts.
+func _drawn(j: Dictionary) -> Dictionary:
+	return j.data.duplicate(true) if j.has("data") else DesignLib.flying(DesignLib.get_design(j.design))
+
+
 func _finish(j: Dictionary) -> void:
 	var yard := yard_for(j)
 	# The two start places are the arena's; teams 3 and 4 play only with a yard.
@@ -1391,7 +1400,7 @@ func _finish(j: Dictionary) -> void:
 	var yaw: float = arena.TEAM_YAW[j.team % 2]
 	if yard:
 		yaw = yard.rotation.y
-		var d := DesignLib.flying(DesignLib.get_design(j.design))
+		var d := _drawn(j)
 		var r := 6.0
 		for c in d.cells:
 			r = maxf(r, Vector3(c[1], c[2], c[3]).length() * ShipScript.CELL + 4.0)
@@ -1405,7 +1414,7 @@ func _finish(j: Dictionary) -> void:
 			at = yard.global_position + fwd * (yard.radius + r + 12.0) + side * (slot - 6) * (r * 2.0 + 6.0)
 	# Unbuilt parts launch as ghosts (planned, hp 0); a dock or the crew
 	# builds them later.
-	var data := DesignLib.flying(DesignLib.get_design(j.design))
+	var data := _drawn(j)
 	for g in j.get("ghosts", []):
 		if g < 0:
 			continue  # doors are always printed before launch
