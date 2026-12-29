@@ -105,6 +105,10 @@ TOGETHER += [("seat_knock", b) for b in ("spill_knock", "gun_mount", "man_statio
 TOGETHER += [("deal_done", b) for b in ("build_place", "build_remove", "build_invalid", "put_down", "yard_done", "hit_hull", "alarm_hit_on_you", "dock_out", "dock_in", "fab_ready", "door_bolt")]
 TOGETHER += [("build_invalid", b) for b in ("build_place", "build_remove", "alert_fire", "alert_breach", "alert_reactor", "low_energy", "dry_click", "low_air", "alarm_hit_on_you")]
 CUES += ["deal_done", "build_invalid"]
+# The bell for a lost ship is no ping, no crack of the Core and no horn; the shield that is back is no hit on it and no machine that starts.
+TOGETHER += [("ship_bell", b) for b in ("sonar_ping", "ping", "core_crack", "match_win", "alert_end", "ship_ready", "low_air", "break_medbay", "team_out_good", "core_home_good", "hit_hull")]
+TOGETHER += [("shield_back", b) for b in ("shield_down", "hit_shield", "man_station", "boost_ready", "cell_ready", "field_on", "field_off", "power_off", "door_bolt", "ui_volley_ready", "ui_lock", "low_energy", "alarm_hit_on_you", "deal_done")]
+CUES += ["ship_bell", "shield_back"]
 TOGETHER += [("view_moves", b) for b in ("man_station", "ui_lock", "dry_click", "ui_volley_ready", "charge_tick", "beam_tick", "ping", "cannon_fire_s", "laser_fire_s")]
 TOGETHER += [(a, b) for a in ("step_out", "step_in") for b in ("eva_out", "eva_in", "footstep_metal", "crew_fall", "hand_hit", "put_down", "pod_land", "spike_hit", "door_bolt")] + [("step_out", "step_in")]
 TOGETHER += [("spill_knock", b) for b in ("rock_hit", "hit_hull", "break_storage", "pod_land", "bin_metal", "bin_stone", "probe_land", "dock_out", "crew_fall")]
