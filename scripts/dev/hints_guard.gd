@@ -6621,6 +6621,7 @@ func _cut_words() -> String:
 			full_now[0] = false
 			for i: int in HandCut.lasers(s):
 				s.ion_t[i] = 0.0
+	var far_off: Vector3 = spot[0]
 	# With a gun at the same seat: beside a rock it cuts, with an enemy near it shoots.
 	var t: Node = arena.ships[arena.spawn_ship_at(int(_me.team), "Tandem", DesignLib.get_design("Tandem"), c + Vector3(0, 60, float(arena.rocks[rk][1]) + 60.0), 0.0, int(_me.system))]
 	t.set_meta("tutorial_safe", true)
@@ -6686,6 +6687,26 @@ func _cut_words() -> String:
 		if foe != null:
 			arena.ships.erase(foe.ship_id)
 			foe.queue_free()
+	# Ore out of reach is ore all the same: a dry click, no volley. Beside it the gun fires.
+	_hold = func() -> void:
+		t.velocity = Vector3.ZERO
+		t.ang_velocity = Vector3.ZERO
+		t.global_position = far_off
+		t.global_basis = Basis.IDENTITY
+	for at_ore: bool in [true, false]:
+		if out != "":
+			break
+		await _wait(5.0)
+		for _k in 10:
+			look.call(c if at_ore else far_off + Vector3(0, 4000, 0))
+			await _wait(0.1)
+		await _snap("cut_seat_gun_far_" + ("ore" if at_ore else "sky"))
+		var dry: int = RefusedShot.refused
+		var shots: int = await press.call(2.0)
+		dry = RefusedShot.refused - dry
+		print("[hints] Tandem 400 m off, at ore %s: %s, %d volleys, %d dry clicks" % [at_ore, sight.cut_now, shots, dry])
+		if (shots == 0) != at_ore or dry != int(at_ore) or (sight.cut_now.get("tile", "") == "TOO FAR") != at_ore:
+			out = "Tandem 400 m off, at ore %s: %s, %d volleys, %d dry clicks" % [at_ore, sight.cut_now, shots, dry]
 	_hold = Callable()
 	arena.crew.erase(DANA)
 	Net.players.erase(DANA)

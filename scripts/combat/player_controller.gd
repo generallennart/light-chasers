@@ -2101,8 +2101,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		if ship != null and not click_cuts(ship, _my().seat, 0.0).is_empty():
 			RefusedShot.cut(ship, _my().seat, _pilot_hud._hold_full(ship))
 			return   # that press cuts, the gun stays still
+		if ship != null and ore_too_far(ship, _my().seat):
+			RefusedShot._refuse()
+			return   # ore too, only out of reach
 		_volley += 1
-		RefusedShot.press(ship, _my().seat, gun_sight != null and gun_sight.cut_now.get("tile", "") == "TOO FAR")
+		RefusedShot.press(ship, _my().seat)
 
 
 func _call(method: String, args: Array = []) -> void:
@@ -2816,7 +2819,7 @@ func _physics_process(delta: float) -> void:
 				# A mining laser by hand. Held on from one piece to the next the button
 				# goes on cutting: no volley from the gun in between.
 				input["cut"] = click_cuts(ship, seat, 0.0)
-				_cutting = not input.cut.is_empty() or (_cutting and HandCut.foe(arena, ship, _camera.global_position, _aim_dir(ship)) == 0)
+				_cutting = not input.cut.is_empty() or ore_too_far(ship, seat) or (_cutting and HandCut.foe(arena, ship, _camera.global_position, _aim_dir(ship)) == 0)
 			else:
 				_cutting = false
 		# Tractor beam: pulls by default, Q held pushes.
@@ -4259,6 +4262,7 @@ func digs_now(ship: Node, seat: String) -> bool:
 
 var _cutting := false      # the button now held at the control room cuts
 var _cut_at := []          # what a click there cuts, looked up at _cut_then
+var _cut_far := false      # ... and ore there that no laser reaches
 var _cut_then := -1.0
 
 
@@ -4271,13 +4275,19 @@ func click_cuts(ship: Node, seat: String, old := 0.1) -> Array:
 	if now - _cut_then >= old or now < _cut_then:
 		_cut_then = now
 		_cut_at = HandCut.click(arena, ship, seat, _camera.global_position, _aim_dir(ship))
+		_cut_far = _cut_at.is_empty() and HandCut.too_far(arena, ship, seat, _camera.global_position, _aim_dir(ship))
 	return _cut_at
 
 
-## Whether that button is for cutting: there is something to cut, or it was
+## Ore under the crosshair that no laser reaches: the click does nothing but say so.
+func ore_too_far(ship: Node, seat: String) -> bool:
+	return seat == "control" and click_cuts(ship, seat).is_empty() and _cut_far
+
+
+## Whether that button is for cutting: there is something to cut, near or far, or it was
 ## pressed on something and is still held. The gun is still then.
 func click_is_cut(ship: Node, seat: String) -> bool:
-	return seat == "control" and (_cutting or not click_cuts(ship, seat).is_empty())
+	return seat == "control" and (_cutting or not click_cuts(ship, seat).is_empty() or _cut_far)
 
 
 func _turret_part(ship: Node, seat: String) -> int:

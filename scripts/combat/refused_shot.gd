@@ -16,10 +16,9 @@ static var _full := false   # it could fire since you sat down or since it was l
 
 static var refused := 0   # guard: presses that clicked
 
-## A person at `seat` pressed fire. far_ore: their mining lasers read TOO FAR; that is
-## a refusal only where no gun answers the same button.
-static func press(ship: Node, seat: String, far_ore := false) -> void:
-	if ship == null or not ship.alive or why(ship, seat) == "" and not (far_ore and ControlLinks.guns_at(ship, seat).is_empty()):
+## A person at `seat` pressed fire.
+static func press(ship: Node, seat: String) -> void:
+	if ship == null or not ship.alive or why(ship, seat) == "":
 		return
 	_refuse()
 

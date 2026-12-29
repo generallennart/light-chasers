@@ -78,6 +78,27 @@ static func click(arena: Node, s: Node, seat: String, from: Vector3, dir: Vector
 	return [] if not at.is_empty() and foe(arena, s, from, dir) != 0 else at
 
 
+const SEEN := 600.0      # m: as far as the sight says TOO FAR
+
+## Whether ore lies under the crosshair that no laser reaches: still something to
+## cut, so the click fires no gun at it (vision, 29 Dec). An enemy there goes first.
+static func too_far(arena: Node, s: Node, seat: String, from: Vector3, dir: Vector3) -> bool:
+	var econ = arena.economy
+	if seat != "control" or econ == null:
+		return false
+	var mine := lasers(s)
+	if mine.is_empty():
+		return false
+	for k in mini(econ.rock_info.size(), arena.rocks.size()):
+		var c: Vector3 = arena.rocks[k][0]
+		var r: float = arena.rocks[k][1]
+		var off: float = s.global_position.distance_to(c) - r
+		if off < SEEN and GunCut._ore(econ, s, k) and not Geometry3D.segment_intersects_sphere(from, from + dir * (SEEN + 2.0 * r), c, r).is_empty() \
+				and not reach(s, mine, s.global_position.move_toward(c, maxf(0.0, off))):
+			return foe(arena, s, from, dir) == 0
+	return false
+
+
 const NEAR := 3.0        # degrees beside its hull that still count as on it
 const FOE_FAR := 1500.0  # m: farther off no gun of the room is meant for it
 
