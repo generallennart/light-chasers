@@ -140,7 +140,6 @@ void fragment() {
 var glow := 1.0           # emission nebula glows; dark nebula 0.2
 
 static var _owner: NebulaFog = null
-static var _saved: Dictionary = {}
 static var _env_ref: WeakRef = null
 # Inside a sight-limited nebula, once the wall is fully up (alpha 1 at the
 # sight limit) every cloud volume is hidden behind it (their march starts past
@@ -375,6 +374,48 @@ func _star_faces(amount: float) -> void:
 	HullSign.in_the_dark(amount if glow < 1.0 else 0.0)
 
 
+## A bright haze lights what flies in it, from all sides and a little: without that your
+## own hull was a dark shape before it (vision, 29 Dec). As dim as a side away from the star:
+## at 2.4 the hull is as light as the haze and melts into it in grey. None in dark clouds: they hide.
+const HAZE_LIGHT := 1.7
+
+func _haze(env: Environment, amount: float) -> void:
+	var was: Color = env.get_meta(CLEAR).ambient
+	var g := tint.get_luminance()
+	var lit := tint.lerp(Color(g, g, g), 0.6) * HAZE_LIGHT * smoothstep(0.05, 0.2, g)
+	env.ambient_light_energy = 1.0
+	env.ambient_light_color = was.lerp(Color(maxf(was.r, lit.r), maxf(was.g, lit.g), maxf(was.b, lit.b)), amount)
+
+
+## How a space looked before a cloud took it. Kept with that space: each system
+## has its own, and one left inside a cloud must not give its fog to the next.
+const CLEAR := "before_the_cloud"
+
+static func _keep(env: Environment) -> void:
+	if not env.has_meta(CLEAR):
+		env.set_meta(CLEAR, {"on": env.fog_enabled, "mode": env.fog_mode, "density": env.fog_density, "col": env.fog_light_color,
+			"energy": env.fog_light_energy, "sky": env.fog_sky_affect, "begin": env.fog_depth_begin, "end": env.fog_depth_end,
+			"curve": env.fog_depth_curve, "ambient": env.ambient_light_color * env.ambient_light_energy, "light": env.ambient_light_energy, "lit": env.ambient_light_color})
+
+
+static func _give_back(env: Environment) -> void:
+	if not env.has_meta(CLEAR):
+		return
+	var was: Dictionary = env.get_meta(CLEAR)
+	env.fog_enabled = was.on
+	env.fog_mode = was.mode
+	env.fog_density = was.density
+	env.fog_light_color = was.col
+	env.fog_light_energy = was.energy
+	env.fog_sky_affect = was.sky
+	env.fog_depth_begin = was.begin
+	env.fog_depth_end = was.end
+	env.fog_depth_curve = was.curve
+	env.ambient_light_energy = was.light
+	env.ambient_light_color = was.lit
+	env.remove_meta(CLEAR)
+
+
 func seen_from() -> Camera3D:
 	var mv: Dictionary = PhenomenaArt.main_view(self)
 	if mv.get("cam") != null:
@@ -385,7 +426,9 @@ func seen_from() -> Camera3D:
 static func _env(from: Node) -> Environment:
 	if _env_ref != null and _env_ref.get_ref() != null:
 		return (_env_ref.get_ref() as WorldEnvironment).environment
-	var list := from.get_tree().root.find_children("*", "WorldEnvironment", true, false)
+	# The one of this space: the globe has one of its own, and after a jump it came first.
+	var list := from.get_tree().root.find_children("*", "WorldEnvironment", true, false).filter(func(n: Node) -> bool:
+		return n.get_viewport().find_world_3d() == from.get_viewport().find_world_3d())
 	if list.is_empty():
 		return null
 	_env_ref = weakref(list[0])
@@ -453,6 +496,9 @@ func _process(dt: float) -> void:
 	else:
 		k = move_toward(k, want, dt / EASE)
 		k_reg = k
+	if not parent.is_visible_in_tree():   # another system's: none of it comes along through a jump
+		k = 0.0
+		k_reg = 0.0
 	# The cloud caps its brightest cores only while you are inside it.
 	for c in get_tree().get_nodes_in_group("cloud_volumes") if _vols.is_empty() else []:
 		if parent.is_ancestor_of(c):
@@ -493,24 +539,15 @@ func _process(dt: float) -> void:
 	if _owner != self:
 		if _owner != null and is_instance_valid(_owner) and _owner.k > k:
 			return
-		if _owner == null or not is_instance_valid(_owner):
-			_saved = {"on": env.fog_enabled, "mode": env.fog_mode, "density": env.fog_density, "col": env.fog_light_color,
-				"energy": env.fog_light_energy, "sky": env.fog_sky_affect, "begin": env.fog_depth_begin, "end": env.fog_depth_end, "curve": env.fog_depth_curve}
 		_owner = self
 	if k <= 0.0:
-		env.fog_enabled = _saved.get("on", false)
-		env.fog_mode = _saved.get("mode", Environment.FOG_MODE_EXPONENTIAL)
-		env.fog_density = _saved.get("density", 0.0)
-		env.fog_light_color = _saved.get("col", Color.BLACK)
-		env.fog_light_energy = _saved.get("energy", 1.0)
-		env.fog_sky_affect = _saved.get("sky", 1.0)
-		env.fog_depth_begin = _saved.get("begin", 10.0)
-		env.fog_depth_end = _saved.get("end", 100.0)
-		env.fog_depth_curve = _saved.get("curve", 1.0)
+		_give_back(env)
 		_owner = null
 		_star_faces(0.0)
 		return
 	var e := smoothstep(0.0, 1.0, k)
+	_keep(env)
+	_haze(env, e)
 	if sight <= 0.0:
 		# Region cast: nothing within ~450 m is touched (ships in a fight stay
 		# clear); past it everything, sky included, takes the region's hue.
@@ -543,10 +580,6 @@ func _exit_tree() -> void:
 		k = 0.0
 		var env := _env(self)
 		if env:
-			env.fog_enabled = _saved.get("on", false)
-			env.fog_mode = _saved.get("mode", Environment.FOG_MODE_EXPONENTIAL)
-			env.fog_density = _saved.get("density", 0.0)
-			env.fog_light_color = _saved.get("col", Color.BLACK)
-			env.fog_sky_affect = _saved.get("sky", 1.0)
+			_give_back(env)
 		_owner = null
 		_star_faces(0.0)

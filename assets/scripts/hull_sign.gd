@@ -30,10 +30,16 @@ const DEEP := 0.34       # its back, inside the sloped edges, so no gap stands o
 const CLEAR := 3         # cells before it that must be empty
 const FAR := 450.0       # m: past that no screen shows it
 const UNLIT := 0.25      # its light on a ship without power: who hides in the dark is not given away
+const MINE := 0.105      # on the ship you are in, at most this share of the side you see (vision, 29 Dec: a sixth):
+                         # you look at it all match long and know whose it is. Everybody else sees it whole:
+                         # they must tell the shape at 120 m
+const SLANT := 0.07      # of a ship's top, so much shows from the helm: measured on Gleaner, Ranger and Vanguard
+const LEAST := 0.3       # but never smaller than this
 const TILE := 64         # px a shape on the shared picture
 
 var ship: Node
-var _at: Array = []      # [cell, side, part]
+var _at: Array = []      # [cell, side, part, half its plate, how far it is moved, half its plate for who is aboard]
+var _mine := false       # the player here is aboard
 static var _paint_all: ShaderMaterial
 
 
@@ -121,7 +127,7 @@ static func make(s: Node) -> HullSign:
 	h.name = "HullSign"
 	h.ship = s
 	for p in at:
-		h._at.append([p[0], p[1], s.cell_owner[p[0]], p[2], p[3]])
+		h._at.append([p[0], p[1], s.cell_owner[p[0]], p[2], p[3], minf(p[2], _half_mine(s.cell_owner, p[1]))])
 	h._ready_look()
 	h.scale = Vector3.ONE * s.CELL
 	h.redraw()
@@ -134,6 +140,27 @@ static func preview(at: Array, team: int) -> HullSign:
 	h._ready_look()
 	h.mesh = _mesh_of(at.map(func(p): return [p[0], p[1], team, p[2], p[3]]))
 	return h
+
+
+## Half the plate, cells, that covers MINE of what a pilot sees of side d.
+static func _half_mine(owner: Dictionary, d: Vector3i) -> float:
+	var side := {}
+	var top := {}
+	for c: Vector3i in owner:
+		side[Vector2i(c.z if d.x != 0 else c.x, c.y)] = true
+		top[Vector2i(c.x, c.z)] = true
+	return maxf(LEAST, sqrt((side.size() + SLANT * top.size()) * MINE) * 0.5)
+
+
+func _process(_d: float) -> void:
+	if ship == null or (Engine.get_process_frames() + ship.get_instance_id()) % 8 != 0:
+		return
+	var ctl = ship.arena_node.get("controller") if ship.arena_node else null
+	var me: Dictionary = ctl.my() if ctl else {}
+	var now: bool = ship.ship_id in [int(me.get("ship", 0)), int(me.get("walk", 0))]
+	if now != _mine:
+		_mine = now
+		redraw()
 
 
 func _ready_look() -> void:
@@ -161,7 +188,9 @@ func redraw() -> void:
 	for p in _at:
 		var i: int = p[2]
 		if ship.hp[i] > 0.0 and not ship.ghost[i] and ship.wreck < 0.0 and ship.is_online(i):
-			now.append([p[0], p[1], ship._worn[i], p[3], p[4]])
+			var half: float = p[5] if _mine else p[3]
+			var m: Vector3 = p[4]   # a smaller plate needs less room
+			now.append([p[0], p[1], ship._worn[i], half, m.sign() * (m.abs() - Vector3.ONE * (p[3] - half)).max(Vector3.ZERO)])
 	mesh = _mesh_of(now, 1.0 if ship.has_power() else UNLIT)
 
 
