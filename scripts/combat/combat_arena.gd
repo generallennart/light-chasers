@@ -2079,15 +2079,21 @@ func capture_block(s: Node, team: int) -> String:
 		return Hulk.take_line(s, team) if not Hulk.needs(s).is_empty() else ""
 	if s == null or not s.alive or s.team == team or s.design.get("base", false):
 		return "no"
-	if crew_aboard_of(s) > 0:
-		return "ENEMY CREW ABOARD: kill them, then take the %s" % Clarity.brain_word(s)
-	if _bots_allowed(s.team, s) and not drone_seats(s).is_empty():
-		return "ENEMY %s ABOARD: shoot them, then take the %s" % [CrewDrones.several(CrewDrones.word(s)), Clarity.brain_word(s)]
+	# Whether one of them is a player is never told (vision, 29 Dec): the same
+	# words for a player and for crew. Watch drones first: they are seen anyway,
+	# and with a player aboard too the words must be no others.
+	var watch: int = s.house_drones.keys().filter(func(i): return s.house_drones[i].kind == "watch" and BayDrones.running(s, i)).size()
+	if watch > 0:
+		return "ENEMY WATCH DRONE%s ABOARD: shoot %s, then take the %s" % ["" if watch == 1 else "S", "it" if watch == 1 else "them", Clarity.brain_word(s)]
+	if crew_aboard_of(s) > 0 or _bots_allowed(s.team, s) and not drone_seats(s).is_empty() or BayDrones.guards(s) > 0:
+		return STILL_ABOARD
 	if _bots_allowed(s.team, s):
 		return "Not yet: hold on, its crew is leaving"   # same tick as the wipe
-	if BayDrones.guards(s) > 0:
-		return "ENEMY %sS ABOARD: shoot them, then take the %s" % [DronesLeft.guard_word(s), Clarity.brain_word(s)]
 	return ""
+
+
+const STILL_ABOARD := "NOT YET: somebody of theirs is still aboard"
+const ABOARD_AGAIN := "TAKE STOPPED: somebody of theirs is aboard again"
 
 
 # --- Drone bodies: bot crews you can kill (vision, capture rule 3) ------------------
@@ -2479,12 +2485,8 @@ func _step_captures(delta: float) -> void:
 		if why != "":
 			if Hulk.is_wreck(s):
 				_stop_capture(peer, "TAKE STOPPED: " + ("another team is aboard. Kill them, then press {man} again" if others_aboard(s, c.team) > 0 else Hulk.take_line(s, c.team)))
-			elif crew_aboard_of(s) > 0:
-				var how := "came back aboard"
-				for q in crew:
-					if crew[q].team == s.team and crew[q].walk == s.ship_id and _time - float(crew[q].get("woke", -100.0)) < 3.0:
-						how = "woke in the " + Respawn.station_word(s)
-				_stop_capture(peer, "TAKE STOPPED: an owner %s. Kill them, then press {man} again" % how, "your crew is back aboard your %%s. Hold the %s" % Clarity.brain_word(s))
+			elif why == STILL_ABOARD:   # who, and that they woke in the medbay, is not told (vision, 29 Dec)
+				_stop_capture(peer, ABOARD_AGAIN, "your crew is back aboard your %%s. Hold the %s" % Clarity.brain_word(s))
 			else:
 				_stop_capture(peer, why, "your %s is still yours")
 			continue
@@ -11138,7 +11140,10 @@ func _crew_test_capture(fails: Array) -> void:
 	request_sit()
 	if _captures.has(1):
 		fails.append("capture: started while an owner crewman is aboard")
+	var with_player := capture_block(cs, mine)
 	crew[9101].dead = 5.0   # the wipe: the crewman...
+	if with_player != STILL_ABOARD or not drone_seats(cs).is_empty() and capture_block(cs, mine) != with_player:
+		fails.append("capture: the words tell a player from the crew ('%s', '%s')" % [with_player, capture_block(cs, mine)])
 	if not drone_seats(cs).is_empty():
 		request_sit()
 		if _captures.has(1):

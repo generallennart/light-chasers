@@ -8,17 +8,6 @@ extends RefCounted
 ## count, no deck and no arrow. Where people are is the Slug's gift.
 
 
-## What the machines on their feet are called, for "ENEMY WATCH DRONES ABOARD".
-static func guard_word(s: Node) -> String:
-	var kinds := {}
-	for i: int in s.house_drones:
-		if s.house_drones[i].kind in GUARDS and BayDrones.running(s, i):
-			kinds[s.house_drones[i].kind] = true
-	return BayDrones.NAMES[kinds.keys()[0]] if kinds.size() == 1 else "DRONE"
-
-
-const GUARDS := ["watch", "crew"]   # as BayDrones.guards counts them
-
 ## [place in the ship, its name] of each one alive, [] = none, or a person is there.
 static func places(arena: Node, s: Node) -> Array:
 	var out := []

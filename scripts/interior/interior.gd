@@ -746,7 +746,7 @@ static func cabinet_empty(crew: Dictionary, s: Node, module: int) -> bool:
 ## member's entry (carry, item). Hands hold one thing at a time.
 ##   plug      carrying a power cell: into a gun / shield gen / pod bay that wants it
 ##   take_cell empty hands at a working reactor whose banks are not full (hold)
-##   take_ext  empty hands at a stocked extinguisher cabinet
+##   take_ext  empty hands at a stocked extinguisher cabinet, while something burns
 ##   put_ext   carrying an extinguisher: back into its (or any empty) cabinet
 ##   econ_take / econ_put   storage squares and gun magazines (Economy.current)
 static func use_action(s: Node, local: Vector3, c: Dictionary, crew: Dictionary, peer := 0) -> Dictionary:
@@ -812,7 +812,8 @@ static func use_action(s: Node, local: Vector3, c: Dictionary, crew: Dictionary,
 			if econ and econ.can_pick_up(s, i) == holding and econ.has_method("can_take_more") and econ.can_take_more(peer, holding):
 				return {"do": "econ_take", "module": i, "hold": true, "time": quick * Defs.ITEM_TAKE_TIME, "text": "Hold {use}: take more %s" % Items.label(holding)}
 			continue
-		if t == "extinguisher" and ok and not cabinet_empty(crew, s, i) and holding == "":
+		# Only while something burns: without air it read as an order (vision, 29 Dec).
+		if t == "extinguisher" and ok and not cabinet_empty(crew, s, i) and holding == "" and not s.fires.is_empty():
 			return {"do": "take_ext", "module": i, "hold": false, "text": "{use}: take the FIRE EXTINGUISHER ({fix} at a fire is 3x faster with it)"}
 		var source_ok: bool = s.cell_source_ready(i) if s.has_method("cell_source_ready") else (s.fuel < 100.0 or s.shield_power < 100.0 or not s.pod_loaded and s.types.has("pod"))
 		if t == "reactor" and ok and source_ok:

@@ -1844,9 +1844,11 @@ func _hunted() -> String:
 	await _wait(0.4)
 	await _snap("enemy_cockpit")
 	var said := str(ctl.walk_info)
-	if bad == "" and (said.contains("CREW ABOARD") or not said.contains("take this ship") or not arena.capture_block(_foe, arena.crew[1].team).begins_with("ENEMY CREW ABOARD")):
+	if bad == "" and (said.contains("CREW ABOARD") or not said.contains("take this ship") or not arena.capture_block(_foe, arena.crew[1].team).begins_with("ENEMY WATCH DRONE")):
 		bad = "at an enemy cockpit with people aboard it says %s" % said
 	_foe.house_drones = {}
+	if bad == "" and not arena.capture_block(_foe, arena.crew[1].team).begins_with("NOT YET: somebody of theirs"):
+		bad = "no watch drone, people aboard, and the try is told '%s'" % arena.capture_block(_foe, arena.crew[1].team)
 	_foe.types[b] = was
 	arena.set_physics_process(true)
 	for k in 3:
