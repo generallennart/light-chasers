@@ -934,7 +934,21 @@ static func alert(name: String, volume_db := 0.0) -> void:
 	if now - int(_alert_ms.get(name, -100000)) < (15000 if name in ["alert_fire", "alert_breach"] else 6000):
 		return
 	_alert_ms[name] = now
-	alert_last_ms = now
+	# Two in the same half second would ring as one and too loud: the second waits.
+	var wait := maxi(_alert_free - now, 0)
+	_alert_free = now + wait + ALERT_GAP
+	if wait > 0 and _root() != null:
+		_root().get_tree().create_timer(wait / 1000.0).timeout.connect(_ring_alert.bind(name, volume_db))
+	else:
+		_ring_alert(name, volume_db)
+
+
+const ALERT_GAP := 500      # ms (vision, 29 Dec)
+static var _alert_free := 0
+
+
+static func _ring_alert(name: String, volume_db: float) -> void:
+	alert_last_ms = Time.get_ticks_msec()
 	var s := stream(name)
 	var root := _root()
 	if s == null or root == null:

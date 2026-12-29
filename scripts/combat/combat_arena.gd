@@ -6475,14 +6475,15 @@ func _ship_alerts() -> void:
 		_shield_gone = false
 		_alert_state = {"reactor": crit, "offline": offline, "ship": sid, "fires": fires, "holes": holes}   # new ship: no alerts for old news
 		return
-	if fires.any(func(t): return not _alert_state.fires.has(t)):
-		Sfx.alert("alert_fire")
-	if holes.any(func(t): return not _alert_state.holes.has(t)):
-		Sfx.alert("alert_breach")
-	_alert_state.fires = fires
-	_alert_state.holes = holes
+	# Those that come together ring one after the other, in this order.
 	if crit and not _alert_state.reactor:
 		Sfx.alert("alert_reactor")
+	if holes.any(func(t): return not _alert_state.holes.has(t)):
+		Sfx.alert("alert_breach")
+	if fires.any(func(t): return not _alert_state.fires.has(t)):
+		Sfx.alert("alert_fire")
+	_alert_state.fires = fires
+	_alert_state.holes = holes
 	if offline > _alert_state.offline and seated:   # on foot an empty helm takes systems off, with a sound of its own
 		Sfx.alert("low_energy")
 	_works_again(me, "" if not seated else str(mine.get("seat", "")))

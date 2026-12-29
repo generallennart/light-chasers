@@ -788,6 +788,22 @@ func _hands() -> void:
 			await _works(who, t, ear, "")
 	# a bot of the crew at a hole, then at a fire, where the friend stood first
 	_s.set_meta("dev_people", ["gun2"])   # a bot's crew aboard, as on an enemy ship we boarded
+	if "--hands-foe" in OS.get_cmdline_user_args():   # we are a boarder on it: beside the hole, then two rooms away
+		arena.crew[1].team = 1 - int(_s.team)
+		arena._sync_crew.rpc(arena.crew)
+		await _wait(1.0)
+		for t: Vector3i in [spots[0], spots[-1]]:
+			var hole: Vector3i = ShipInterior.tile_of(at.call(t))
+			_s.breaches[hole] = 0.1
+			Hazards._set_fire(_s, hole, 1.0)
+			_say("a boarder, a hole that burns, %.0f m away, %s" % [ear.distance_to(at.call(t)), "in sight" if sees.call(t) else "behind a wall"])
+			await _wait(5.0)
+			_s.breaches.erase(hole)
+			Hazards._set_fire(_s, hole, 0.0)
+			await _wait(3.0)
+		print("NEWS CLIP DONE")
+		get_tree().quit()
+		return
 	for job in ["seal", "fire"]:
 		var hole: Vector3i = ShipInterior.tile_of(at.call(spots[0]))
 		_s.breaches[hole] = 0.1
