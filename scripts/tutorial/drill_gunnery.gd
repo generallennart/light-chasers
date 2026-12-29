@@ -244,7 +244,7 @@ func tick(delta: float) -> void:
 	if s.target_id == d.ship_id and s.target_module >= 0 and d.hp[s.target_module] > 0.0 and Defs.family(d.types[s.target_module]) in PUSH:
 		_engine = s.target_module
 		_marked_engine = true
-	if _marked_engine and ctl().plates.now.get("text", "") == "You marked: %s %s" % [d.design.name, _engine_name()]:
+	if _marked_engine and str(ctl().plates.now.get("text", "")).to_upper().contains(("%s %s" % [d.design.name, _engine_name()]).to_upper()):
 		_named_so = true
 	if not _marked_engine:
 		for i in d.types.size():
