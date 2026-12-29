@@ -182,13 +182,21 @@ func _first_ore() -> String:
 			await _wait(0.2)
 		return line.said
 	var out := ""
-	var on := "First: ore. Your laser mines rocks within 150 m."
-	var off := "First: ore. [N] mines rocks within 150 m."
+	var on := "First: ore. Your laser mines rocks within 150 m · [M] the map shows ore"
+	var off := "First: ore. [N] mines rocks within 150 m · [M] the map shows ore"
 	var yard := "First: ore. [Y] prints a miner."
 	var got: String = await says.call(on)
 	await _snap("first_ore_miner")
 	if got != on or line.rect.size.x <= 0.0:
 		out = "in a Gleaner: '%s' at %s" % [got, line.rect]
+	# The map it names shows the ore, at home on the first day.
+	var gh: Control = arena.match_rules._hud
+	gh.map_mode = 1
+	await _wait(1.2)
+	await _snap("first_ore_map")
+	if out == "" and (not gh.note_marks.any(func(m: Array) -> bool: return str(m[1]).ends_with(" FIELD")) or line.said != ""):
+		out = "the line names the map, and it marks %s; over it stands '%s'" % [gh.note_marks.map(func(m: Array) -> String: return str(m[1])), line.said]
+	gh.map_mode = 0
 	arena.economy.mining_off[_me.ship_id] = true
 	got = await says.call(off)
 	arena.economy.mining_off.erase(_me.ship_id)
