@@ -1853,8 +1853,8 @@ func _hook_words() -> String:
 	return ""
 
 
-func _foe(design: String, at: Vector3) -> Node:
-	var id: int = arena.spawn_ship_at(1 - int(_me.team), design, DesignLib.get_design(design), at, 0.0, int(_me.system))
+func _foe(design: String, at: Vector3, plan := DesignLib.get_design(design)) -> Node:
+	var id: int = arena.spawn_ship_at(1 - int(_me.team), design, plan, at, 0.0, int(_me.system))
 	# A stand-in at its helm: without one its systems switch off.
 	arena.crew[900 + id] = {"team": 1 - int(_me.team), "ship": id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0}
 	await _wait(0.5)
@@ -5472,11 +5472,18 @@ func _drive_ring() -> String:
 	var out := ""
 	var seen := {}
 	for row: Array in [["Ranger", "bow", 0.0, 260.0], ["Ranger", "stern", PI, 260.0], ["Ranger", "side", PI / 2.0, 260.0], ["Vanguard", "bow", 0.0, 320.0], ["Vanguard", "stern", PI, 320.0],
-			["Citadel", "bow", 0.0, 420.0], ["Citadel", "stern", PI, 420.0], ["Ranger", "far", PI, 1050.0]]:
-		var foe: Node = await _foe(row[0], _me.global_position + _me.global_basis * Vector3(0, 30, -row[3]))
+			["Citadel", "bow", 0.0, 420.0], ["Citadel", "stern", PI, 420.0], ["Citadel", "deep", PI, 420.0], ["Ranger", "far", PI, 1050.0]]:
+		var plan: Dictionary = DesignLib.get_design(row[0])
+		if row[1] == "deep":   # no ship of ours has its drive that deep: one somebody built
+			plan.cells = plan.cells.filter(func(c): return c[0] != "jump_l")
+			for c: Array in plan.cells:
+				if c[1] == -2 and c[2] == 0 and c[3] == 1:
+					c[0] = "jump"
+		var foe: Node = await _foe(row[0], _me.global_position + _me.global_basis * Vector3(0, 30, -row[3]), plan)
+		var began := Defs.game_time()
 		var drives := range(foe.types.size()).filter(func(i): return foe.hp[i] > 0.0 and not foe.ghost[i] and float(Defs.MODULES[foe.types[i]].get("jump", 0)) > 0.0)
 		_hold = func() -> void:
-			foe.jump_charge = 0.4
+			foe.jump_charge = 0.2 + (Defs.game_time() - began) / Defs.EMERGENCY_CHARGE
 			foe.jump_note = "EMERGENCY JUMP"
 			foe.global_position = _me.global_position + _me.global_basis * Vector3(0, 30, -row[3])
 			foe.global_basis = _me.global_basis * Basis(Vector3.UP, PI + row[2])   # 0 = nose on
@@ -5495,12 +5502,14 @@ func _drive_ring() -> String:
 		if out == "" and not drives.is_empty():
 			if not said.begins_with("JUMPING OUT"):
 				out = "%s %s: nothing says that they jump out ('%s')" % [row[0], row[1], said]
+			elif RegEx.create_from_string("^JUMPING OUT  \\d+ s").search(said) == null:
+				out = "%s %s: no seconds left in '%s'" % [row[0], row[1], said]
 			elif row[1] == "far":
 				if hit or not rings.is_empty():
 					out = "a drive no gun reaches is marked: '%s' %s" % [said, rings]
 			elif hit != free or shoot != free:
 				out = "%s %s: a shot %s the drive, the screen says '%s' with %s" % [row[0], row[1], "meets" if free else "does not meet", said, rings]
-			elif not free and (not (said.contains("DRIVE COVERED: move and it is free") or said.contains("DRIVE DEEP: covered from ")) or rings.is_empty()):
+			elif not free and (not said.contains("DRIVE DEEP: covered from " if row[1] == "deep" else "DRIVE COVERED: move and it is free") or rings.is_empty()):
 				out = "%s %s: a covered drive is not called so: '%s' with %s" % [row[0], row[1], said, rings]
 		if not drives.is_empty() and row[1] != "far":
 			seen[free] = true
