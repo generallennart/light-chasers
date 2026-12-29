@@ -28,15 +28,15 @@ deck 0:
 . . . . . # Z Z Z # . . . . . 
 . . . . . # Z Z Z # . . . . . 
 . . . . . # Z Z Z # . . . . . 
-. . . . Tb# Y h h # Tb. . . . 
-. . . LpTbi h h h h TbLp. . . 
-. . . Lph h W W W h h Lp. . . 
-SlSl# # h h W W W h h # # SrSr
-SlSlh h h R R h QbQbh h h SrSr
-SlSl# # h R R h QbQbh # # SrSr
+. . . . Tb# Y h h h Tb. . . . 
+. . . LpTbi # # # h TbLp. . . 
+. . . Lph h QcQcQch h Lp. . . 
+SlSl# # h h QcQcQch h # # SrSr
+SlSlh h h M M h QbQbh h h SrSr
+SlSl# # h M M h QbQbh # # SrSr
 . T . # h m h h h h O # . T . 
-. T . # QaQaQaQah h O # . T . 
-. . . TrQaQaQaQah M M Tl. . . 
-. . . TrQaQaQaQah M M Tl. . . 
+. T . # h h # # # h O # . T . 
+. . . Trh W W W h R R Tl. . . 
+. . . Trh W W W h R R Tl. . . 
 . . . T h j j h h h h T . . . 
 . . . T . j j . . ~ . T . . . 
