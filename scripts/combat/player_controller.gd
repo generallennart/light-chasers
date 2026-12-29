@@ -5380,16 +5380,23 @@ func _pilot_dps(ship: Node) -> float:
 	return sum
 
 
-const LOOSE := "FREE · "   # begins the same as a white fact, where no gun of yours reaches the arm
+const LOOSE := "FREE · its "   # begins the same as a white fact, where no gun of yours reaches the arm
 
 ## Torn free, for every seat that can't shoot the arm: how long the saw ship is
 ## slow, which the pilot without a gun on it needs most (vision, 29 Dec).
 func _loose_text(ship: Node) -> String:
 	var saw := SawOrder.torn_from(arena, ship) if ship != null and ship.alive and not Clarity.walking else null
-	return "" if saw == null else LOOSE + "its boost is back in %d s" % ceili(saw.boost_empty)
+	return "" if saw == null else "FREE · " + torn_words(saw)
 
 
-const SAW_OFF := "FREE, "   # begins the plate after tearing free of a saw
+## One count, not two (vision, 29 Dec): its bow shield, down as long as its boost is
+## empty; the boost only for a saw ship without a shield over the arm.
+static func torn_words(saw: Node) -> String:
+	var bare := Saws.bare_for(saw)
+	return "its shield is down for %d s" % bare if bare > 0 else "its boost is back in %d s" % ceili(saw.boost_empty)
+
+
+const SAW_OFF := "FREE · ITS "   # begins the plate after tearing free of a saw
 
 ## A saw's line or its disc on our ship; "" = neither. While its pilot reels us in
 ## a boost tears the line, whichever way we push (ShipSystems.SAW_TEAR). With the
@@ -5436,7 +5443,7 @@ func _saw_text(ship: Node) -> String:
 	if Saws.reeled_by(ship, arena) == null:
 		# Torn free: it comes again when its boost is back. Only to who can shoot the arm.
 		var saw := SawOrder.torn_from(arena, ship)
-		return "" if saw == null or mine == "" else SAW_OFF + "ITS BOOST IS BACK IN %d s\n%s" % [ceili(saw.boost_empty), mine]
+		return "" if saw == null or mine == "" else "FREE · %s\n%s" % [torn_words(saw).to_upper().trim_suffix("S") + "s", mine]
 	var out := mine
 	if boosts and pilot:
 		# Until the disc is in, the way out costs nothing (QA by hand, 29 Dec: 4 of 4).

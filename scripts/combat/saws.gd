@@ -400,10 +400,17 @@ static func words(s: Node, arena: Node) -> Array:
 	if reels(s):
 		return [true, "reel in"]
 	if s.boost_empty > 0.0:
-		return [false, "saw: they tore free, a fifth of the arm broke off"]
+		var bare := bare_for(s)
+		return [false, "saw: they tore free" + (", your shield is down for %d s" % bare if bare > 0 else "") + " · " + passes_words(s)]
 	# "Them" only with somebody there (vision, 28 Dec).
 	var foe = arena.ships.get(s.target_id)
-	return [false, "saw: touch them with the arm"] if foe != null and foe.alive else []
+	return [false, "saw: touch them with the arm · " + passes_words(s)] if foe != null and foe.alive else []
+
+
+## What the arm still stands: each ship that tears free takes a fifth of it (vision, 29 Dec).
+static func passes_words(s: Node) -> String:
+	var n := passes(s)
+	return "last pass" if n <= 1 else "%d passes left" % n
 
 
 # --- Bots ------------------------------------------------------------------------------

@@ -4902,6 +4902,7 @@ func _saw_free() -> String:
 		await get_tree().process_frame
 	foe.saws = PackedInt32Array()
 	foe.boost_empty = 20.0
+	Saws.bare(foe, arm, _me, arena)
 	await _wait(1.0)
 	var free: String = _ctl._saw_text(_me)
 	var signed: Array = SawOrder.marked(arena, _me, "helm", foe)
@@ -4921,11 +4922,11 @@ func _saw_free() -> String:
 	arena.ships.erase(foe.ship_id)
 	if stranger != "" or over != "":
 		return "nothing to say, but a stranger's saw reads '%s', boost back '%s'" % [stranger, over]
-	if not RegEx.create_from_string("^FREE · its boost is back in \\d+ s$").search(far):
+	if not RegEx.create_from_string("^FREE · its shield is down for \\d+ s$").search(far):
 		return "torn free, the arm out of reach: '%s'" % far.replace("\n", " / ")
-	if not RegEx.create_from_string("^FREE, ITS BOOST IS BACK IN \\d+ s\nshoot the saw arm$").search(free) or signed != [arm]:
+	if not RegEx.create_from_string("^FREE · ITS SHIELD IS DOWN FOR \\d+ s\nshoot the saw arm$").search(free) or signed != [arm]:
 		return "torn free the plate reads '%s', signs %s" % [free.replace("\n", " / "), signed]
-	if his.is_empty() or not "tore free" in his[1]:
+	if his.is_empty() or not RegEx.create_from_string("^saw: they tore free, your shield is down for \\d+ s · 5 passes left$").search(his[1]):
 		return "his own saw reads %s" % [his]
 	return ""
 
