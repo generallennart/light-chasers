@@ -231,9 +231,7 @@ func _prominence_gap(g, s: Dictionary, k: int, c: Vector3, rr: float, pos: Vecto
 static func _dist(m: float) -> String:
 	if m < 0.0:
 		return "INSIDE"
-	if m >= 1000.0:
-		return "%.1f km" % (m / 1000.0)
-	return "%d m" % roundi(m)
+	return Clarity.metres(m)
 
 
 ## Inside nebula cover: how far you can see (vision: the HUD says why the
@@ -1401,6 +1399,8 @@ static func _now_line(line: String) -> String:
 func _draw() -> void:
 	Clarity.plate_body = ""
 	_draw_fog()
+	if PageWarn.up():   # its arrows stuck out half covered from under a page (vision, 29 Dec)
+		return
 	_draw_sweep()
 	_draw_warhead()
 	_draw_shade()

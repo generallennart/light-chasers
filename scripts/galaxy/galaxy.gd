@@ -1606,7 +1606,7 @@ func in_fight(ship: Node) -> bool:
 		return true
 	for id in contacts.get(ship.team, []):
 		var e = arena.ships.get(id)
-		if e and fight_foe(ship, e) and e.global_position.distance_to(ship.global_position) < CRUISE_BLOCK_RANGE:
+		if e and fight_foe(ship, e) and e.global_position.distance_to(ship.global_position) < CRUISE_BLOCK_RANGE and not ShipSystems.spent_base(e):
 			return true
 	return false
 
@@ -1696,7 +1696,7 @@ func cruise_mult(ship: Node) -> float:
 		return env
 	for id in contacts.get(ship.team, []):
 		var e = arena.ships.get(id)
-		if e and fight_foe(ship, e) and e.global_position.distance_to(ship.global_position) < CRUISE_BLOCK_RANGE:
+		if e and fight_foe(ship, e) and e.global_position.distance_to(ship.global_position) < CRUISE_BLOCK_RANGE and not ShipSystems.spent_base(e):
 			ship.set_meta("pulse_t", 0.0)
 			ship.set_meta("floor_t", 0.0)
 			return env
@@ -1892,9 +1892,13 @@ static func jump_volatiles(ship: Node) -> int:
 
 func jump_fuel_ok(ship: Node) -> bool:
 	var eco = arena.get_node_or_null("Economy")
-	if eco and eco.has_method("has_fuel"):
-		return eco.has_fuel(ship, jump_volatiles(ship))
-	return true
+	if eco == null or not eco.has_method("has_fuel"):
+		return true
+	if not multiplayer.is_server():
+		# Tanks and stores live on the host: a friend read "60 s" with fuel aboard.
+		var e: Array = eco.view.snap.get("ships", {}).get(ship.ship_id, [])
+		return e.size() < 10 or int(e[9]) > 0 or float(e[3]) >= jump_volatiles(ship)
+	return eco.has_fuel(ship, jump_volatiles(ship))
 
 
 ## Fallback jump charge, used when the hyperdrive part (weapons branch) is
@@ -1991,7 +1995,6 @@ func on_jump(ship: Node, to := -1) -> void:
 	var side := inward.cross(Vector3.UP).normalized()
 	var spread := side * randf_range(-120.0, 120.0) + Vector3(0, randf_range(-40.0, 40.0), 0)
 	var arrive := _clear_arrival(gate + inward * JUMP_ARRIVE_IN + spread, inward, side, ship.radius, to)
-	var old_pos: Vector3 = ship.global_position
 	var old_xf: Transform3D = ship.global_transform
 	place(ship, to, arrive)
 	# Face inward from where place() really put the ship (system-local
@@ -2007,7 +2010,6 @@ func on_jump(ship: Node, to := -1) -> void:
 	ship.ang_velocity = Vector3.ZERO
 	_carry_along(ship, old_xf, from)   # crew on a spacewalk at the hull, as through a wormhole
 	arena.log_event("jump", {"ship": ship.display_name(), "team": ship.team, "from": system(from).name, "to": system(to).name})
-	_jump_flash.rpc(old_pos, arrive)
 	if arena.get("match_rules"):
 		arena.match_rules.on_jump(ship, from, to)
 
@@ -2038,15 +2040,6 @@ func _arrival_free(p: Vector3, inward: Vector3, r: float, sys := -1) -> bool:
 		if is_instance_valid(o) and o.alive and (sys < 0 or int(o.system) == sys) and o.global_position.distance_to(p) < o.radius + r + ARRIVE_CLEAR:
 			return false
 	return true
-
-
-@rpc("authority", "call_local", "unreliable")
-func _jump_flash(a: Vector3, b: Vector3) -> void:
-	if DisplayServer.get_name() == "headless":
-		return
-	if arena.has_method("_flash"):
-		arena._flash(a, Color("9fd8ff"), 40.0, 0.8)
-		arena._flash(b, Color("9fd8ff"), 40.0, 0.8)
 
 
 # --- Meteor fields ----------------------------------------------------------------
@@ -2186,14 +2179,12 @@ func _step_transit(s: Node, now: float) -> void:
 	var sys: int = m.from
 	var to: int = m.to
 	var out_dir: Vector3 = m.dir
-	var old: Vector3 = s.global_position
 	var arrive: Vector3 = to_world(to, m.exit) + out_dir * (WORMHOLE_REACH + s.radius + 60.0)
 	var old_xf: Transform3D = s.global_transform
 	place(s, to, arrive)
 	s.velocity = out_dir * maxf(float(m.speed), 40.0)
 	_carry_along(s, old_xf, sys)
 	arena.log_event("wormhole", {"ship": s.display_name(), "team": s.team, "from": system(sys).name, "to": system(to).name})
-	_jump_flash.rpc(old, arrive)
 	if arena.get("match_rules") and to != sys:
 		arena.match_rules.on_jump(s, sys, to)
 	for peer in arena.crew:
@@ -2229,6 +2220,9 @@ func worm_mouths() -> Array:
 func _worm_fx(ship_id: int, secs: float) -> void:
 	if DisplayServer.get_name() == "headless" or arena.controller == null:
 		return
+	var spin: JumpSpinup = arena.ships[ship_id].get_node_or_null("JumpSpinup") if arena.ships.has(ship_id) else null
+	if spin:
+		spin.expect(secs + 1.0)   # everyone who sees it leave or come out sees the ring
 	var me: Dictionary = arena.controller.my()
 	if me.get("ship", 0) == ship_id or me.get("walk", 0) == ship_id:
 		WormTransitFx.play(arena, secs, arena.ships.get(ship_id))
@@ -2956,6 +2950,7 @@ func _hide_space_labels() -> void:
 const SAME_ROW_GAP := 56.0
 ## Vertical gap a world label keeps from HUD rows (px).
 const LABEL_HUD_GAP_Y := 18.0
+const OWN_AIR := 8.0   # px between a name and your own ship (vision, 29 Dec: none ever touches it)
 
 
 ## In a fight a star's name waits unless your ship could be in it within 10 s
@@ -2967,6 +2962,21 @@ func _star_soon(l: Label3D) -> bool:
 		return true
 	var par: Node3D = l.get_parent()
 	return ship.global_position.distance_to(par.global_position) - float(l.get_meta("star_reach")) < ship.boost_speed() * STAR_SOON
+
+
+## In a fight the name of a world or a place waits for TAB unless it can hurt you
+## soon (vision, 29 Dec: GAS GIANT over your own ship while a Dart shot at it). Jump
+## points are the way out and keep theirs; wrecks and armed zones are no places.
+func _waits_in_fight(l: Label3D) -> bool:
+	var ship = Clarity.me_ship
+	if not is_instance_valid(ship) or l.text.begins_with("JUMP") or l.text.begins_with("WORMHOLE") or l.has_meta("compass") or l.has_meta("label_zone") or l.has_meta("region_f") or l.has_meta("star_reach") or l.is_in_group("world_labels"):
+		return false
+	if l.text != "POINT OF NO RETURN" and not HURTS.any(func(w: String) -> bool: return w in l.text.get_slice(" · ", 1)):
+		return true
+	# Its name stands just over it: the thing is about as big as that is high.
+	var body := _named_at(l)
+	var far: float = minf(ship.global_position.distance_to(body) - l.global_position.distance_to(body), ship.global_position.distance_to(l.global_position))
+	return far > ship.boost_speed() * STAR_SOON
 
 
 ## Is a place (from the region's own middle) inside this cloud, belt or field?
@@ -3178,6 +3188,11 @@ func _declutter_labels() -> void:
 				l.visible = false
 				l.set_meta("declutter_hidden", true)
 			continue
+		# The gate your way leads through: its way mark names it ("NO WAY OUT" stays).
+		if l.text.begins_with("JUMP > %s  (" % Clarity.way_gate) and Engine.get_process_frames() - Clarity.way_gate_frame <= 2:
+			l.visible = false
+			l.set_meta("declutter_hidden", true)
+			continue
 		# The region you are in: the where-you-are plate says it, so its
 		# world labels hide (vision r13; other regions keep theirs).
 		if l.text == Clarity.plate_body or l.text in Clarity.plate_names:
@@ -3298,6 +3313,10 @@ func _declutter_labels() -> void:
 				_bare_dots.append([it[5], it[1].modulate])
 			continue
 		var r0: Rect2 = it[2]
+		if Clarity.fight_now and not Clarity.informed and _waits_in_fight(it[1]):
+			it[1].visible = false
+			it[1].set_meta("declutter_hidden", true)
+			continue
 		# A crowded arrival: one label per kind of hazard in view, the
 		# nearest (vision on QA r10: six stacked world labels). The others
 		# keep their look in space and get their label as you come closer.
@@ -3387,7 +3406,7 @@ func _declutter_labels() -> void:
 			# Never on your own ship (vision r5).
 			# ... locked on too (QA r34: ASTEROID BELT lay across a burning ship).
 			# Whatever it names (vision, 25 Dec: COMET lay across it): no exception.
-			if not clash and own_now.size.x > 0.0 and own_now.intersects(r.grow_individual(6.0, 0.0, 6.0, 0.0)):
+			if not clash and own_now.size.x > 0.0 and own_now.intersects(r.grow_individual(6.0 + OWN_AIR, OWN_AIR, 6.0 + OWN_AIR, OWN_AIR)):
 				clash = true
 			# Cut by the screen edge it reads as nonsense ("GLOWING NEBULA · you"):
 			# show it whole or not at all.
@@ -3476,7 +3495,7 @@ func _gap_steps(r0: Rect2, vs: Vector2, kept: Array[Rect2], discs: Array[Rect2],
 	for b: Rect2 in Clarity.all_blocks() + [Clarity.notice_now(), Clarity.incoming_keep]:
 		if b.size.x > 0.0:
 			taken.append(b.grow_individual(4.0, LABEL_HUD_GAP_Y, 4.0, LABEL_HUD_GAP_Y))
-	for b: Rect2 in Clarity.marks_now() + [own]:
+	for b: Rect2 in Clarity.marks_now() + [own.grow(OWN_AIR) if own.size.x > 0.0 else own]:
 		if b.size.x > 0.0:
 			taken.append(b.grow(6.0))
 	for b in kept:

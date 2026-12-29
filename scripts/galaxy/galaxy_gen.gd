@@ -390,7 +390,7 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 				if s.has("tangle"):
 					var hub: Dictionary = s.tangle.hollows.filter(func(h): return int(h.gate) < 0)[0]
 					s["station"] = hub.pos + Vector3(0, 0, float(hub.r) * 0.3)
-			if s.type in BELT_TYPES and not s.has("tangle") and not s.has("chain") and not s.has("twin"):
+			if s.type in BELT_TYPES and not s.has("tangle") and not s.has("twin") and not s.has("chain"):
 				_clouds_by_gates(s, Basis(), star_reach(s))
 			if s.type in ["colliding_wind", "binary"]:
 				s.features.append(WindArm.make(s) if s.type == "colliding_wind" else WindArm.make_ring(s))
@@ -1382,10 +1382,10 @@ static func _fill_system(s: Dictionary, rng: RandomNumberGenerator, settings: Di
 	if s.type == "merging_bh":
 		var gas: Array = WindArm.HOLLOW.map(func(k): return radius_of(s) * float(k))
 		_hold_band(s, {"mid": (gas[0] + gas[1]) * 0.5, "width": gas[1] - gas[0]})
-	if not home and s.type == "red_dwarf" and not s.has("tangle"):
-		_make_chain(s)
 	if not home and s.type == "wide_binary":
 		_make_twin(s)
+	if not home and s.type == "red_dwarf" and not s.has("tangle"):
+		_make_chain(s)
 	var band_first: bool = not home and s.type in ["rich", "dwarf", "flare", "shattered", RockRing.TYPE]
 	if band_first:
 		if s.type == "dwarf":
@@ -6461,7 +6461,7 @@ static func _empty_way(s: Dictionary, stood := false) -> bool:
 
 
 static func _make_belt(s: Dictionary, settings: Dictionary, mats: Dictionary, force := false, wide := false) -> void:
-	if not (s.type in BELT_TYPES or s.type == RockRing.TYPE) or s.has("tangle") or s.has("chain") or s.has("twin"):
+	if not (s.type in BELT_TYPES or s.type == RockRing.TYPE) or s.has("tangle") or s.has("twin") or s.has("chain"):
 		return
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash([int(s.seed), str(s.type), "belt", force])

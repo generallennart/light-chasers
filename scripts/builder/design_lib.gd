@@ -376,6 +376,12 @@ static func footprint(type: String, rot := 0) -> Vector3i:
 const SIDES := {"the front": Vector3i(0, 0, -1), "the stern": Vector3i(0, 0, 1), "the left": Vector3i(-1, 0, 0), "the right": Vector3i(1, 0, 0)}
 
 
+## A full block of armour. A nose or a wedge has half its hit points: it shapes
+## the hull, it does not hold a line.
+static func is_plate(t: String) -> bool:
+	return Defs.family(t) == "armor" and not Defs.MODULES[t].has("shape")
+
+
 ## The straight ways from outside to a part with no armour and no shield
 ## generator on them, on the level ships fight on:
 ## {"the front": [the cells of the barest line], ...}.
@@ -397,11 +403,40 @@ static func open_lines(cells: Array, occ: Dictionary, e: Array) -> Dictionary:
 			while bare and q == q.clamp(lo, hi):
 				if occ.has(q):
 					line.append(q)
-					bare = not Defs.family(cells[occ[q]][0]) in ["armor", "shield"]
+					bare = not (is_plate(cells[occ[q]][0]) or Defs.family(cells[occ[q]][0]) == "shield")
 				q += SIDES[side]
 			if bare and (not out.has(side) or line.size() < out[side].size()):
 				out[side] = line
 	return out
+
+
+## The armour before each column of a bridge, on its own level: guns from the
+## front drill one column open while the plates beside it stand (controls flew
+## it 28 Dec, 108 hits). {} when no column has two plates fewer than the best,
+## else {"thin": ["left", ...], "least", "most", "cells": what stands before the thin ones}.
+static func thin_columns(cells: Array, occ: Dictionary, e: Array) -> Dictionary:
+	var own := covered(e)
+	var bow := 0
+	var xs := {}   # column -> the front row of the bridge there
+	for q: Vector3i in occ:
+		bow = mini(bow, q.z)
+	for c: Vector3i in own:
+		xs[c.x] = mini(xs.get(c.x, c.z), c.z)
+	var names := ["left", "right"] if xs.size() == 2 else ["left", "middle", "right"]
+	if xs.size() != names.size():
+		return {}
+	var order := xs.keys()
+	order.sort()
+	var plates := []
+	for x: int in order:
+		plates.append(range(bow, xs[x]).filter(func(z): return occ.has(Vector3i(x, e[2], z)) and is_plate(cells[occ[Vector3i(x, e[2], z)]][0])).size())
+	var most: int = plates.max()
+	var out := {"thin": [], "least": plates.min(), "most": most, "cells": []}
+	for i in order.size():
+		if plates[i] <= most - 2:
+			out.thin.append(names[i])
+			out.cells.append_array(range(bow, xs[order[i]]).map(func(z): return Vector3i(order[i], e[2], z)).filter(func(q): return occ.has(q)))
+	return {} if out.thin.is_empty() else out
 
 
 ## Can a ram or a charge be built at all?
@@ -1364,7 +1399,12 @@ static func check(d: Dictionary) -> Dictionary:
 		if c[0] in Defs.BRAINS and not c[7]:
 			var bare: Dictionary = open_lines(cells, occ, c)
 			if bare.has("the front"):
-				add.call("open_line", ADVICE, "OPEN LINE", "A shot from the front meets no armour and no shield on its way to the %s. Put one block of armour in between." % _plain(c[0]).to_lower(), bare["the front"])
+				add.call("open_line", ADVICE, "OPEN LINE", "A shot from the front meets no armour and no shield on its way to the %s. Put one block of armour in between.%s" % [_plain(c[0]).to_lower(), " An armour nose or wedge is too thin to count." if bare["the front"].any(func(q): return Defs.MODULES[cells[occ[q]][0]].has("shape")) else ""], bare["the front"])
+				continue
+			var thin := thin_columns(cells, occ, c)
+			if not thin.is_empty():
+				add.call("thin_column", ADVICE, "THIN COLUMN before the %s" % _plain(c[0]).to_lower(), "The %s %d armour, the best has %d. Shots from the front drill one column at a time. Move one plate over." % [
+					"%s one has" % thin.thin[0] if thin.thin.size() == 1 else "%s ones have" % " and ".join(PackedStringArray(thin.thin)), thin.least, thin.most], thin.cells)
 	# Bricks (vision + weapons sims): one shield arc that guards every gun,
 	# the brain and the reactor leaves no weak side to flank, so fights
 	# stall. A hint, not a block: presets should teach better.

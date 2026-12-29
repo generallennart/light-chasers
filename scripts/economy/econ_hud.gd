@@ -763,7 +763,7 @@ func _process(delta: float) -> void:
 			modal = modal.merge(c.get_global_rect()) if modal.size.x > 0.0 else c.get_global_rect()
 	Clarity.modal_rect = modal
 	if modal.has_area() and not _yard.visible:   # the yard names the place in its head itself
-		PageWarn.page(modal)
+		PageWarn.page(modal, PageWarn.top(get_viewport().get_visible_rect().size) if modal.position.y >= PageWarn.TOP + PageWarn.H + 4.0 else Rect2())   # where it stands over the maps
 	if _panel.visible:
 		_panel_clock += delta
 		if _panel_clock > 0.5 and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):   # a page made anew under a press ate the click
@@ -1074,7 +1074,8 @@ var _aim_giant := INF        # m to the giant asteroid's ground under a miner's 
 ## "RARE · Neutronium" (the spikes say rare from afar, this says which). A miner
 ## that points at the giant asteroid reads TOO BIG TO MINE there.
 func _draw_rock_name(s: Node3D) -> void:
-	if s.target_id != 0 or _point_rock >= 0:
+	rock_named = ""
+	if s.target_id != 0 or _point_rock >= 0 or Clarity.fight_now and not Clarity.informed:
 		return   # a fight: the target's own labels stand there; or the pointer says what a rock is
 	var e := econ()
 	var from: Vector3 = s.global_position
@@ -1127,10 +1128,13 @@ func _draw_rock_name(s: Node3D) -> void:
 	# long as it can, so it does not hop.
 	var aim := cam.unproject_position(from + nose * maxf(from.distance_to(at), 1.0))
 	var spots := [Vector2(64, -36), Vector2(-64 - w, -36), Vector2(64, 30), Vector2(-64 - w, 30), Vector2(-w * 0.5, -80)]
+	# Nor under a line of the HUD (a miner filmed, 29 Dec: the print's progress
+	# lay over "Ferrite").
 	var discs := _body_discs(cam)
+	var blocks: Array = Clarity.all_blocks().filter(func(b: Rect2) -> bool: return b != _rock_box)
 	var free := func(k: int) -> bool:
 		var r := Rect2(aim + spots[k] + Vector2(-6, -16), Vector2(w + 12, 22))
-		return not discs.any(func(d): return Galaxy.disc_hits(d, r))
+		return not blocks.any(func(b: Rect2) -> bool: return b.intersects(r)) and not discs.any(func(d): return Galaxy.disc_hits(d, r))
 	if not free.call(_rock_name_spot):
 		for k in spots.size():
 			if free.call(k):
@@ -1138,12 +1142,16 @@ func _draw_rock_name(s: Node3D) -> void:
 				break
 	var p: Vector2 = aim + spots[_rock_name_spot]
 	var box := Rect2(p + Vector2(-6, -16), Vector2(w + 12, 22))
+	_rock_box = box
+	rock_named = words
 	Clarity.add_block(box)   # region labels step clear
 	draw_rect(box, Color(0.03, 0.04, 0.07, 0.75))
 	_text(p, words, TEXT, 15)
 
 
 var _rock_name_spot := 0
+var _rock_box := Rect2()
+var rock_named := ""   # guard: the words drawn this frame
 
 ## Stars and worlds on screen, as boxes round their discs.
 func _body_discs(cam: Camera3D) -> Array[Rect2]:
@@ -1178,7 +1186,7 @@ func _marker(world: Vector3, label: String, dist: float, col: Color, strong := f
 	var margin := 40.0
 	var behind := cam.is_position_behind(world)
 	var p := cam.unproject_position(world)
-	var txt := "%s  %s" % [label, ("%.1f km" % (dist / 1000.0)) if dist >= 1000.0 else ("%d m" % int(dist))]
+	var txt := "%s  %s" % [label, Clarity.metres(dist)]
 	var a := 1.0 if strong else 0.8
 	if not behind and Rect2(Vector2(margin, margin), vs - Vector2(margin, margin) * 2.0).has_point(p):
 		var r := 9.0
@@ -1262,7 +1270,7 @@ func _row(x: float, y: float, label: String, ref: Dictionary, raw: Dictionary) -
 func _draw() -> void:
 	job_said = []
 	var snap: Dictionary = view.snap
-	if snap.is_empty():
+	if not snap.has("ships"):   # a joined game hears single parts of it before the first whole one
 		return
 	var me := _me()
 	if me.is_empty():
@@ -1558,9 +1566,10 @@ static func scrip_text(scrip: float, tab: bool) -> String:
 
 
 ## In a fight a print's progress goes: it lay across the locked target (a raid
-## filmed on 25 Dec). It is back when the fight is over, and with Tab.
+## filmed on 25 Dec). It is back when the fight is over, and with Tab. It makes
+## room for "2 PIRATES CLOSING" too: that lay half over it and the target window.
 static func print_hushed(yard_open: bool) -> bool:
-	return Clarity.fight_now and not (Clarity.informed or yard_open)
+	return (Clarity.fight_now or not Closing.shown.is_empty()) and not (Clarity.informed or yard_open)
 
 
 ## An order that has not begun and lacks nothing: whose turn it is, as the yard's page says it.

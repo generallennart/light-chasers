@@ -96,6 +96,63 @@ func _mining_shots() -> void:
 		ctl.set_physics_process(true)
 
 
+## Mining lasers at a control room (HandCut): only while a person holds the
+## button, only the piece they look at; the pilot's laser leaves that one alone.
+func _hand_cut_test() -> void:
+	var rk := -1
+	for k in econ.rock_info.size():
+		if econ.asteroids.minable(k) and float(econ.rock_info[k].amount) > 50.0 and econ.asteroids.model(k).ore_left > 3:
+			rk = k
+			break
+	var d := DesignLib.normalize({"name": "HandCut", "layers": {0: ["h h h h ", "h h h h ", "h h h h ", "h h h h ", "h h h h ", "h h h h ", "h h h h ", "h h h h ", "h H h h ", "T R + T ", "+ + + + "]}})
+	d.cells.append(["control_l", 0, 1, 0, "control", "", 0])
+	d.cells.append(["mining", -2, 1, -5, "", "", 0])
+	d.cells.append(["mining", 1, 1, -5, "", "", 0])
+	var home: Vector3 = arena.rocks[rk][0] + Vector3(0, 0, float(arena.rocks[rk][1]) + 45.0)
+	var s = arena.ships[arena.spawn_design(0, "HandCut", home, 0.0, 0, d, econ.rock_sys(rk))]
+	s.set_meta("farm_rock", rk)
+	arena.crew[991] = {"team": 0, "ship": s.ship_id, "seat": "control", "walk": 0, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {}}
+	s.manned_seats = PackedStringArray(["control"])
+	var mine: Array = HandCut.lasers(s)
+	var beams := func() -> Array: return econ.beams.filter(func(b): return b[0] == s.ship_id)
+	_check(mine.size() == 2 and mine.all(func(i): return s.is_online(i)), "a control room has its two mining lasers (%s)" % [mine])
+	s.inputs["control"] = {"aim": Vector3.FORWARD, "volley": 0}
+	econ._step_mining(0.05)
+	_check(beams.call().is_empty(), "nobody holds the button: they rest")
+	_check(mine.all(func(i): return ControlLinks.mining_manned(s, i, arena)), "they count as manned")
+	var m: Dictionary = econ.asteroids.model(rk)
+	var eye: Vector3 = home + Vector3(0, 8, 0)
+	var look: Vector3 = (econ.asteroids.world_of(rk, econ.asteroids.pick_chunk(rk, home)) - eye).normalized()
+	var at: Array = HandCut.under(arena, s, eye, look)
+	_check(at.size() == 2 and at[0] == rk and HandCut.under(arena, s, eye, -look).is_empty(), "the piece under the crosshair, none beside the rock (%s)" % [at])
+	if at.size() == 2:
+		_check(m.left < m.pts.size() or m.ore[at[1]] == 1, "a rock nobody has cut starts at a bright piece")
+		s.inputs["control"]["cut"] = at
+		var was: float = m.hp[at[1]]
+		econ._step_mining(0.05)
+		_check(beams.call().size() == 2 and m.hp[at[1]] < was and beams.call().all(func(b): return b[4] == econ.asteroids.world_of(rk, at[1])), "held: both cut that very piece")
+		_check(absf(was - m.hp[at[1]] - 2.0 * 1.5 * EconDefs.CUT_RATE * econ.gather_mult() * 0.05) < 0.001, "each half again as fast as a pilot's (%.2f)" % (was - m.hp[at[1]]))
+		_check(econ.asteroids.pick_chunk(rk, home, at[1]) != at[1], "the pilot's laser takes another piece")
+		m.hp[at[1]] = 0.001
+		econ._step_mining(0.05)
+		econ._step_mining(0.05)
+		_check(m.alive[at[1]] == 0 and beams.call().is_empty(), "the piece is gone: no beam until the next one is looked at")
+		s.inputs["control"]["cut"] = [rk, 99999]
+		econ._step_mining(0.05)
+		_check(beams.call().is_empty(), "a piece that does not exist is refused")
+	var w: int = econ._next_wreck if "_next_wreck" in econ else 987654
+	econ.wrecks[w] = {"pos": home + Vector3(60, 0, 0), "radius": 8.0, "pool": {"ferrite": 200.0}, "team": 1, "born": econ.time, "sys": econ.rock_sys(rk)}
+	var line: Array = HandCut.under(arena, s, eye, (econ.wrecks[w].pos - eye).normalized())
+	s.inputs["control"]["cut"] = line
+	econ._step_mining(0.05)
+	_check(line == ["wreck", w] and beams.call().size() == 2 and econ.wrecks[w].pool.ferrite < 200.0, "a wreck under the crosshair is cut the same way (%s)" % [line])
+	econ.wrecks.erase(w)
+	arena.crew.erase(991)
+	s.alive = false
+	arena.ships.erase(s.ship_id)
+	s.queue_free()
+
+
 func _check(ok: bool, what: String) -> void:
 	if ok:
 		_notes.append("PASS " + what)
@@ -2034,6 +2091,7 @@ func _econ_test() -> void:
 						if cells.any(func(c): return Defs.family(c[0]) == "mining") and not cells.any(func(c): return Defs.family(c[0]) == "mining" and (CrewNeed._by_pilot(cells, c) or CrewNeed._linked(cells, c, "mining"))):
 							dark.append(n)
 				_check(dark.is_empty(), "somebody can run the lasers of every miner (%s)" % ", ".join(dark))
+				_hand_cut_test()
 				_check(not pick.lacks(gl).is_empty() and pick.lacks(DesignLib.get_design("Wayfarer")).is_empty(), "the yard warns the Gleaner can't fight (%s)" % " / ".join(pick.lacks(gl)))
 				if had:
 					arena.crew[1] = keep

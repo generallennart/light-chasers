@@ -1349,7 +1349,8 @@ static func boost_blocked(s: Node, arena: Node) -> String:
 ## none (QA r94: one click at your own dock took cruise away), and neither is a
 ## cloaked ship we cannot see: Shift turning to boost would give it away (vision
 ## 25 Dec). Seen, or once it hits us, it counts at once. Every peer can ask.
-static func in_fight(s: Node, arena: Node) -> bool:
+## travel = asked for SHIFT alone: a base with no gun left does not keep you from the cruise.
+static func in_fight(s: Node, arena: Node, travel := false) -> bool:
 	var now := Defs.game_time()
 	var mine := now - last_action(s)
 	if mine < Defs.FIGHT_MEMORY and (now - float(s.get_meta("foe_hit_t", -100.0)) < Defs.FIGHT_MEMORY or _aims_at_foe(s, arena)):
@@ -1359,11 +1360,23 @@ static func in_fight(s: Node, arena: Node) -> bool:
 		if not o.alive or o.team == s.team:
 			continue
 		var d: float = o.global_position.distance_to(s.global_position)
-		if d >= maxf(Defs.FIGHT_RANGE, Defs.FIGHT_SIGHT) or not fight_foe(s, o) or Cloak.hides(o, s.team):
+		if d >= maxf(Defs.FIGHT_RANGE, Defs.FIGHT_SIGHT) or not fight_foe(s, o) or Cloak.hides(o, s.team) or travel and spent_base(o):
 			continue   # the cheap question first: most ships are far off
 		if (d < Defs.FIGHT_RANGE or (d < Defs.FIGHT_SIGHT and minf(mine, now - last_action(o)) < Defs.FIGHT_HOLD)) and arena.same_space(s, o):
 			return true
 	return false
+
+
+## A base without one working gun does not keep a ship near it from the cruise (QA,
+## 29 Dec: whoever had emptied an Outpost crawled its first 1500 m home). For the cruise
+## alone (vision): for all else beside it, and for those inside, the fight goes on.
+static func spent_base(o: Node) -> bool:
+	if not Outpost.is_base(o):
+		return false
+	for i in o.types.size():
+		if o.hp[i] > 0.0 and not o.ghost[i] and DesignLib.is_weapon(o.types[i]):
+			return false
+	return true
 
 
 static func _aims_at_foe(s: Node, arena: Node) -> bool:
@@ -2581,6 +2594,13 @@ static func emergency_secs(s: Node, arena: Node) -> float:
 	return Defs.EMERGENCY_CHARGE if fuel_ok else maxf(Defs.EMERGENCY_CHARGE, Defs.JUMP_CHARGE_NO_FUEL)
 
 
+## The same for the key rows, with the reason when it is the long one (vision, 29 Dec:
+## 60 s stood there beside a lesson that says 25).
+static func emergency_words(s: Node, arena: Node, stopped := true) -> String:
+	var secs := emergency_secs(s, arena)
+	return "(%d s%s%s)" % [int(secs), ": no jump fuel" if secs > Defs.EMERGENCY_CHARGE else "", ", can be stopped" if stopped else ""]
+
+
 static func can_jump_size(s: Node) -> String:
 	var reach := 0
 	for i in s.types.size():
@@ -2611,7 +2631,7 @@ static func _fight_why(s: Node, arena: Node) -> String:
 	if now - float(s.get_meta("last_fire", -100.0)) < Defs.FIGHT_MEMORY and _aims_at_foe(s, arena): out += "last_fire "
 	for id in arena.ships:
 		var o = arena.ships[id]
-		if o.alive and fight_foe(s, o) and not Cloak.hides(o, s.team) and o.global_position.distance_to(s.global_position) < Defs.FIGHT_RANGE:
+		if o.alive and fight_foe(s, o) and not Cloak.hides(o, s.team) and o.global_position.distance_to(s.global_position) < Defs.FIGHT_RANGE and not spent_base(o):
 			out += "near:%s/t%d " % [o.display_name(), o.team]
 	var g = arena.get("galaxy")
 	if g and g.in_fight(s): out += "galaxy "
@@ -2625,7 +2645,7 @@ static func shift_fight(s: Node, arena: Node) -> bool:
 	if g == null:
 		return true
 	var now := Defs.game_time()
-	if in_fight(s, arena) or (g.has_method("in_fight") and g.in_fight(s)):
+	if in_fight(s, arena, true) or (g.has_method("in_fight") and g.in_fight(s)):
 		s.set_meta("fight_until", now + FIGHT_LINGER)
 	return now < float(s.get_meta("fight_until", -1.0))
 

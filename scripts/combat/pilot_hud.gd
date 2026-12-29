@@ -1042,7 +1042,7 @@ func _draw_way_out(ship: Node, cx: float, y: float) -> void:
 	if _way_bright:
 		bright_key = "HOLD " + Keybinds.label("jump").to_upper()
 	_way_fixed = true
-	_keycaps(cx, y, [["HOLD " + Keybinds.label("jump").to_upper(), "emergency jump (%d s, can be stopped)" % int(ShipSystems.emergency_secs(ship, arena))]], Color(1, 1, 1, 0.9), true)
+	_keycaps(cx, y, [["HOLD " + Keybinds.label("jump").to_upper(), "emergency jump " + ShipSystems.emergency_words(ship, arena)]], Color(1, 1, 1, 0.9), true)
 	_way_fixed = false
 	way_out_rect = _row_back
 	Clarity.travel_row_rect = _row_back
@@ -1054,7 +1054,7 @@ func _why_no_cruise(ship: Node) -> String:
 	var g = arena.get("galaxy")
 	if g == null:
 		return ""
-	if ShipSystems.in_fight(ship, arena):
+	if ShipSystems.in_fight(ship, arena, true):
 		return " (no cruise in a fight)"
 	return " (no cruise: enemy near)" if g.in_fight(ship) else " (cruise is back in a moment)"
 
@@ -1111,7 +1111,7 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 			whites.append([shift, "BOOSTING" if ship.boosting else "boost" + _why_no_cruise(ship)])
 		else:
 			greys.append([shift, bwhy.substr(0, 52)])
-	elif ship.cruise_state in [1, 2] and ShipSystems.in_fight(ship, arena):
+	elif ship.cruise_state in [1, 2] and ShipSystems.in_fight(ship, arena, true):
 		whites.append([shift, "CRUISING, enemy near: let go, then %s boosts" % Keybinds.label("cruise").to_upper()])
 	elif dust_words(ship, _in_dust(ship)) != "":
 		greys.append([shift, dust_words(ship, _in_dust(ship))])
@@ -1216,7 +1216,7 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 				FirstTime.mark("jump")
 				controller._show_notice("JUMP GATE: tap %s to jump to %s. It charges a few seconds; tap again to cancel" % [space, dest])
 		else:
-			var fighting: bool = ShipSystems.in_fight(ship, arena) or ship.shift_boost   # one row, one fight: SHIFT's words still said so (vision, 28 Dec)
+			var fighting: bool = ShipSystems.in_fight(ship, arena, true) or ship.shift_boost   # one row, one fight: SHIFT's words still said so (vision, 28 Dec)
 			# Away from a jump point SPACE held = emergency jump; say why not
 			# when that is refused too.
 			if controller.lesson_blocks_ejump():
@@ -1230,7 +1230,7 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 				# Names where it goes: the system whose gate the nose points at.
 				var et: int = arena.galaxy.emergency_target(ship)
 				var where: String = (" to %s" % arena.galaxy.system(et).name) if et >= 0 else ""
-				whites.append(["HOLD " + space, "emergency jump%s (%d s%s)" % [where, int(ShipSystems.emergency_secs(ship, arena)), ", can be stopped" if fighting else ""]])
+				whites.append(["HOLD " + space, "emergency jump%s %s" % [where, ShipSystems.emergency_words(ship, arena, fighting)]])
 				if controller.first_break.key_bright(ship, arena, controller._plate_t):
 					bright_key = whites[-1][0]   # the first system broke: from now on leaving is worth a thought
 			else:
