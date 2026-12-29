@@ -3058,6 +3058,8 @@ func _process(delta: float) -> void:
 	_sheet.size = Clarity.tab_sheet.size
 	if _sheet.visible:
 		_sheet.queue_redraw()
+		for r: Rect2 in sheet_parts():   # the world's names give way to it as to each other
+			Clarity.add_block(r)
 	_update_tile_box()
 	_update_volley_label()
 	_place_volley_label()
@@ -5327,11 +5329,24 @@ static func incoming_shown(dead: bool, text: String) -> String:
 
 
 ## Left edge of the Tab info lines (three rows from top y): right of the ship plan.
+## Where TAB's plate steps back: [right edge of the narrow part, foot of the wide one].
+func _sheet_step() -> Vector2:
+	return Vector2(Clarity.under_globe_x - 4.0 - _sheet.position.x, clampf(Clarity.under_globe_next - 19.0 - _sheet.position.y, 0.0, _sheet.size.y))
+
+
+## TAB's one plate as two rects, the wide part and the ship's plan under it.
+func sheet_parts() -> Array[Rect2]:
+	var step := _sheet_step()
+	if _sheet.size.y - step.y < 16.0 or step.x <= 0.0:
+		return [Rect2(_sheet.position, _sheet.size)]
+	return [Rect2(_sheet.position, Vector2(_sheet.size.x, step.y)), Rect2(_sheet.position, Vector2(step.x, _sheet.size.y))]
+
+
 ## TAB's one plate. Under the words beside the plan it ends, so the world's names keep
 ## that room: a plate with a step, one ground, one edge.
 func _draw_sheet() -> void:
 	var all := _sheet.size
-	var step := Vector2(Clarity.under_globe_x - 4.0 - _sheet.position.x, clampf(Clarity.under_globe_next - 19.0 - _sheet.position.y, 0.0, all.y))
+	var step := _sheet_step()
 	if all.y - step.y < 16.0 or step.x <= 0.0:
 		MenuLook.ground(_sheet, Rect2(Vector2.ZERO, all), 0.86)
 		return
