@@ -192,20 +192,27 @@ func _process(_delta: float) -> void:
 
 # --- Mining beams ---------------------------------------------------------------
 
+## The beam itself, 1 m long along its Y axis; "color" on its material is the light's.
+static func beam_look() -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 1.0   # mining_beam.gdshader gives it its width
+	cm.bottom_radius = 1.0
+	cm.height = 1.0
+	cm.radial_segments = 8
+	cm.cap_top = false
+	cm.cap_bottom = false
+	mi.mesh = cm
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://assets/shaders/mining_beam.gdshader")
+	mi.material_override = mat
+	return mi
+
+
 func _draw_beams() -> void:
 	var list: Array = snap.get("beams", [])
 	while _beam_nodes.size() < list.size():
-		var mi := MeshInstance3D.new()
-		var cm := CylinderMesh.new()
-		cm.top_radius = 0.3
-		cm.bottom_radius = 0.3
-		cm.height = 1.0
-		cm.radial_segments = 6
-		mi.mesh = cm
-		var mat := StandardMaterial3D.new()
-		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		mi.material_override = mat
+		var mi := beam_look()
 		# Sparks and grit where the beam bites (world space, so they hang
 		# in place as the rock turns).
 		var fx := CPUParticles3D.new()
@@ -277,8 +284,8 @@ func _beam_one(k: int, mi: MeshInstance3D, list: Array) -> void:
 		return
 	mi.visible = true
 	# Steady, muted, a slow shimmer only: fast flashes mean danger.
-	var mat: StandardMaterial3D = mi.material_override
-	mat.albedo_color = Color(col.lightened(0.35), 0.45 + 0.1 * sin(Time.get_ticks_msec() / 400.0 + k))
+	var mat: ShaderMaterial = mi.material_override
+	mat.set_shader_parameter("color", Color(col.lightened(0.35), 0.45 + 0.1 * sin(Time.get_ticks_msec() / 400.0 + k)))
 	mi.global_position = (from + to) * 0.5
 	var up := (to - from).normalized()
 	var side := up.cross(Vector3.UP if absf(up.y) < 0.95 else Vector3.RIGHT).normalized()
