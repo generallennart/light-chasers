@@ -5565,6 +5565,34 @@ func _crewmate() -> String:
 	return bad
 
 
+## A crewmate has GUN 1 as its job, on the way there or dead and back in a while: the
+## arrow on foot leaves that gun alone, else it turns round for you (QA, 29 Dec).
+func _mates_gun() -> String:
+	var over: Control = _ctl._crew_overlay
+	var gun := ShipInterior.tile_center(ShipInterior.seat_tile(_me, "gun1"))
+	var from: Array = ShipInterior.tiles(_me).keys().map(func(t: Vector3i) -> Vector3: return ShipInterior.tile_center(t)).filter(func(q: Vector3) -> bool:
+		return ShipInterior.can_stand(_me, q) and absf(q.y - gun.y) < 0.5 and q.distance_to(gun) > 3.5)
+	from.sort_custom(func(a: Vector3, b: Vector3) -> bool: return a.distance_to(gun) < b.distance_to(gun))
+	arena._put_on_foot(1, _me.ship_id, from[0])
+	arena._sync_crew.rpc(arena.crew)
+	_me.set_meta("dev_people", ["helm"])
+	var out := ""
+	for job: String in ["", "gun1", CrewDrones.GONE + "gun1"]:
+		var till := Time.get_ticks_msec() + 1200
+		while Time.get_ticks_msec() < till:
+			_me.crew_jobs = PackedStringArray([job if job != "" else "carry", "carry"])
+			await get_tree().process_frame
+		await _snap("mates_gun_%d" % ["", "gun1", CrewDrones.GONE + "gun1"].find(job))
+		print("[hints] near GUN 1, a crewmate's job '%s': the arrow says '%s'" % [job, over.job_said])
+		if out == "" and over.job_said.begins_with("TO GUN 1") != (job == ""):
+			out = "near GUN 1, a crewmate's job '%s': the arrow says '%s'" % [job, over.job_said]
+	_me.remove_meta("dev_people")
+	arena._put_in_seat(1, _me.ship_id, "helm")
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(0.6)
+	return out
+
+
 func _mate_told() -> String:
 	var bar: Control = _ctl.ship_bar
 	var chip := func(n: int) -> Dictionary:
@@ -5615,7 +5643,9 @@ func _mate_told() -> String:
 	await _wait(0.6)
 	await _snap("mate_dead")
 	var dead: String = chip.call(0).get("does", "")
-	return "" if (dead == "DEAD" or dead.begins_with("BACK IN ")) and chip.call(0).has("dead") else "shot at its gun, its chip says %s" % [chip.call(0)]
+	if not (dead == "DEAD" or dead.begins_with("BACK IN ")) or not chip.call(0).has("dead"):
+		return "shot at its gun, its chip says %s" % [chip.call(0)]
+	return await _mates_gun()
 
 
 func _click(at: Vector2) -> void:
@@ -10127,6 +10157,26 @@ func _own_marks() -> String:
 		if split:
 			if out == "" and _ctl._split.own_marks.is_empty():
 				out = "%s: no mark on my own hurt ship" % seat[0]
+			# A name far from its part belongs to nothing (LASER S · BROKEN alone in space, 29 Dec).
+			# On a large window: at 1280 the parts are too small for names.
+			if seat[0] == "helm":
+				s.target_id = 0
+				_ctl._zoom = 0.45   # the ship large in the picture
+				get_window().size = Vector2i(1920, 1080)
+				await _wait(1.0)
+				await _snap("own_marks_helm_1920")
+				print("[hints] on a large window the names are %s, %d marks" % [_ctl._split.own_labels, _ctl._split.own_marks.size()])
+			for word: String in _ctl._split.own_labels:
+				var hurt: Array = range(s.types.size()).filter(func(i: int) -> bool: return s.hp[i] < s.max_hp[i] and word.begins_with(Clarity.part_name(s.types[i]).to_upper()))
+				if out == "" and not hurt.any(func(i: int) -> bool:
+					var q = _ctl._split._project(0, s.global_transform * s.cell_pos(i))
+					return q != null and OwnMarks.near((_ctl._split.own_labels[word] as Rect2).grow(20.0), q)):
+					out = "%s: '%s' stands far from every such part" % [seat[0], word]
+			if seat[0] == "helm":
+				_ctl._zoom = 1.0
+				s.target_id = foe.ship_id
+				get_window().size = Vector2i(1280, 720)
+				await _wait(0.6)
 			if seat[0] == "helm":   # the ring of my nose stands right under the target: its name gives way
 				var ring := Clarity.nose_now()
 				var name: Rect2 = _ctl._split.target_name

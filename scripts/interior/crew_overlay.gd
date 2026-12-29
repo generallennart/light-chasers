@@ -1391,6 +1391,8 @@ func _next_job(s: Node, cam: Camera3D, low_any: bool, pulse: float, reach: Dicti
 			var bot: bool = st in arena.drone_seats(s) and not s.bot_out.has(st)
 			if bot and st == "helm" and s.design.get("base", false):
 				continue   # a crewmate sits there, and it fires nothing (vision, 29 Dec)
+			if not bot and st != "helm" and (st in s.crew_jobs or CrewDrones.GONE + st in s.crew_jobs):
+				bot = true   # a hired crewmate is on the way there, or comes back to it: it would turn round (QA, 29 Dec)
 			var d := Interior.tile_center(s.cells[i]).distance_to(here) + (1000.0 if bot else 0.0)   # an empty one first
 			if st == "control" and ControlLinks.guns_at(s, st).is_empty():
 				d += 500.0   # it locks doors and fires nothing: a gun nobody sits at goes before it
