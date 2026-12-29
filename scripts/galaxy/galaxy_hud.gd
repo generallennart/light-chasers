@@ -306,7 +306,7 @@ static func needs_dock(s: Node) -> bool:
 	return not NearEnd.of(s).is_empty() or range(s.types.size()).any(func(i): return s.part_gone(i))
 
 
-var _own_last := {}   # ship id -> its plate last time: no reason to step off itself
+var _own_last := {}   # ship id -> its plates of the last frames: no reason to step off itself (with one alone it jumped every frame)
 
 ## A place of yours: its name on it while it is in the picture, small or as large
 ## as a goal; the arrow at the edge only while Tab is held. Returns its plate.
@@ -348,11 +348,11 @@ func _name_beside(p: Vector2, half: float, text: String, col: Color, key: Varian
 	var wins := _windows()
 	for o in spots:
 		var r := Rect2(p.x + o.x - tw * 0.5 - 6.0, p.y + o.y, tw + 12.0, 19.0)
-		if view.grow(-6.0).encloses(r) and not wins.any(func(w: Rect2) -> bool: return w.grow(4.0).intersects(r)) and not Clarity.notice_now().intersects(r) and not Clarity.under_hud(r.grow(4.0)) and not Clarity.under_marks(r, _own_last.get(key, Rect2())) and not r.grow(8.0).intersects(Clarity.own_ship_now()) and not ring.intersects(r):
+		if view.grow(-6.0).encloses(r) and not wins.any(func(w: Rect2) -> bool: return w.grow(4.0).intersects(r)) and not Clarity.notice_now().intersects(r) and not Clarity.under_hud(r.grow(4.0)) and not Clarity.on_marks(r, _own_last.get(key, [])) and not r.grow(8.0).intersects(Clarity.own_ship_now()) and not ring.intersects(r):
 			draw_rect(r, Color(0, 0, 0, 0.6))
 			_text_c(Vector2(p.x + o.x, r.position.y + 14.0), text, 13, col, true)
 			Clarity.add_mark(r)
-			_own_last[key] = r
+			_own_last[key] = [r] + _own_last.get(key, []).slice(0, 2)
 			return r
 	return Rect2()
 
