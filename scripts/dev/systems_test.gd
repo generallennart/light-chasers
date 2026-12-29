@@ -23,7 +23,9 @@ func _ready() -> void:
 			print("  FAIL: ", f)
 		get_tree().quit()
 		return
-	if "--own-way" in OS.get_cmdline_user_args():   # that part alone
+	if "--side-never-slower" in OS.get_cmdline_user_args():   # that part alone
+		await _side_never_slower()
+	elif "--own-way" in OS.get_cmdline_user_args():   # that part alone
 		await _keys_own_way()
 	elif "--nose-way" in OS.get_cmdline_user_args():   # that part alone
 		await _nose_way()
@@ -2378,6 +2380,7 @@ func _run() -> void:
 	await _keys_own_way()
 	await _nose_way()
 	await _lock_free(["Dart", "Ranger", "Vanguard"], [false])
+	await _side_never_slower()
 	_lead_tie()
 
 	# --- Beam array: burns, heats, chain blows.
@@ -3324,6 +3327,35 @@ func _lock_free(names := DesignLib.names(), boosts := [false, true]) -> void:
 					elif not boost:
 						_check(top >= (locked if dir.z < 0.0 else minf(locked, Defs.FREE_SIDE_SPEED)) * 0.92, "%s, %s held: %.1f m/s without the lock, %.1f with it" % [n, dir, top, locked])
 		print("[lock free] %s | %s" % [n, " | ".join(row)])
+
+
+## Help for weak side thrusters never makes a drawing slower than it was without it
+## (vision, 29 Dec): S, X and Q held 5 s, no lock.
+func _side_never_slower() -> void:
+	const DT := 0.05
+	var help := Defs.FREE_SIDE_SPEED
+	var lifted := 0
+	for n: String in DesignLib.names():
+		for dir: Vector3 in [Vector3(0, 0, 1), Vector3(1, 0, 0), Vector3(0, 1, 0)]:
+			var went := []
+			for upto: float in [0.0, help]:
+				Defs.FREE_SIDE_SPEED = upto
+				var s: Node = (await _pair(n, "Ranger", 3000.0))[0]
+				_occupy(s, "helm")
+				s.manned_seats = PackedStringArray(["helm"])
+				s.helm_manned = true
+				s.target_id = 0
+				s.velocity = Vector3.ZERO
+				for k in 100:
+					s.inputs["helm"] = {"pilot": 1, "lock": false, "heading": Vector3.FORWARD, "move": dir, "boost": false}
+					Supply.charge(s, 1.0)
+					s.assign_control()
+					s.simulate(DT, arena)
+				went.append(s.velocity.length())
+			lifted += int(went[1] > went[0] + 0.2)
+			_check(went[1] > went[0] - 0.02, "%s, %s held: %.2f m/s, before the help %.2f" % [n, dir, went[1], went[0]])
+	Defs.FREE_SIDE_SPEED = help
+	_check(lifted > 20, "weak side thrusters get help on many drawings (%d)" % lifted)
 
 
 ## --lock-free --stops: how far a ship runs on in free flight: every key let go, S against W, and
