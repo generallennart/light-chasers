@@ -1510,6 +1510,14 @@ func _roof_checks() -> void:
 	b.set_meta("foe_hit_n", int(b.get_meta("foe_hit_n", 0)) + 1)
 	watch.call(1.0)
 	_check(said.size() == 4 and str(said[-1][1]).begins_with("-"), "the line goes when the first shot falls on the Outpost, or when they are gone")
+	var calm := TopPlates.new()   # QA, 29 Dec: it came while ALONE ABOARD stood there
+	calm.say("ALONE ABOARD: you fly. GUN 1 needs a second person", TopPlates.OWN, 10.0, false)
+	var over: bool = calm.say(want, TopPlates.rank_of(want), 11.0, false)
+	var fight := TopPlates.new()
+	fight.say(want, TopPlates.rank_of(want), 10.0, true)
+	fight.step(45.0, true)
+	fight.step(46.0, false)
+	_check(over and calm.now.text == want and fight.now.get("text", "") == want, "RAIDERS AT HOME never waits for ALONE ABOARD, and a fight of your own only puts it off")
 	made[-1].alive = false
 	var mast: int = Roof.parts_of(b, "lookout")[0]
 	var eyes: Vector3 = b.cell_pos(mast) + Vector3.UP * 2.86 * b.CELL

@@ -149,7 +149,7 @@ func say(text: String, rank: int, t: float, fight: bool, blocked := false) -> bo
 		else:
 			waiting.append(e)
 		return false
-	if blocked or (rank == NEWS and core_of(now.get("text", "")) != "") or ((hush or core_out or _yours_stands()) and rank == NEWS) or (rank == HINT and (hush or busy or fight)) or (fight and not _may_cut(e, t)):
+	if blocked or (rank == NEWS and core_of(now.get("text", "")) != "") or ((hush or core_out or _yours_stands(text)) and rank == NEWS) or (rank == HINT and (hush or busy or fight)) or (fight and not _may_cut(e, t)):
 		waiting.append(e)
 		return false
 	_put(e, t)
@@ -157,8 +157,9 @@ func say(text: String, rank: int, t: float, fight: bool, blocked := false) -> bo
 
 
 ## What happened to you or your ship stands: small news comes after it, not over it.
-func _yours_stands() -> bool:
-	return not now.is_empty() and now.rank <= OWN
+## Raiders at home don't wait for the line that explains an empty seat (QA, 29 Dec).
+func _yours_stands(text := "") -> bool:
+	return not now.is_empty() and now.rank <= OWN and not (text.begins_with(Roof.RAIDERS) and now.text.begins_with("ALONE ABOARD"))
 
 
 ## In a fight: taken, boarded and lost cut what is lower, or the same notice again.
@@ -246,7 +247,7 @@ func step(t: float, fight: bool, blocked := false) -> bool:
 
 
 func _step(t: float, fight: bool, blocked: bool) -> bool:
-	waiting = waiting.filter(func(e): return t - e.t0 < ((CORE_WAIT if core_out else NEWS_WAIT) if e.rank == NEWS else INF) and not _too_late(e, t))
+	waiting = waiting.filter(func(e): return t - e.t0 < ((CORE_WAIT if core_out or e.text.begins_with(Roof.RAIDERS) else NEWS_WAIT) if e.rank == NEWS else INF) and not _too_late(e, t))
 	if not aside.is_empty() and t >= aside.until:
 		aside = {}
 	var was: String = now.get("text", "")
@@ -268,7 +269,7 @@ func _step(t: float, fight: bool, blocked: bool) -> bool:
 	for i in waiting.size():
 		if clock_stands() and waiting[i].rank > BOARD:
 			continue
-		if (best < 0 or waiting[i].rank < waiting[best].rank) and not (fight and waiting[i].rank == NEWS) and not ((hush or core_out or _yours_stands()) and waiting[i].rank == NEWS) and not (waiting[i].rank == HINT and (hush or busy or fight)):
+		if (best < 0 or waiting[i].rank < waiting[best].rank) and not (fight and waiting[i].rank == NEWS) and not ((hush or core_out or _yours_stands(waiting[i].text)) and waiting[i].rank == NEWS) and not (waiting[i].rank == HINT and (hush or busy or fight)):
 			best = i
 	if best >= 0 and (now.is_empty() or now.has("clock") or now.rank != ENDS and t - now.since >= LEAST):
 		var e: Dictionary = waiting.pop_at(best)
