@@ -95,7 +95,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _tips_wait, _goal_fight, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _base_sees, _dead_base, _no_command, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _near_far, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _no_cockpit, _every_page, _hit_marks, _blocked, _line_gap, _tractor_jump, _empty_seats, _news_bright, _gate_named, _names_wait, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _end_orders, _deep_scan, _seat_gone, _dead_waits, _shot_off, _fires_at_us, _fires_at_helm, _who_holds, _gas_flash, _unheard, _not_yours, _core_and_seat, _door_drone, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dock_words, _mast, _own_marks, _friend_before, _mate_lost, _called_away, _told_grey, _arc_words, _news_still, _dense_tile, _deck_names, _deck_way, _finds, _vault_shuts, _greets, _jump_words, _dies]:
+	for part: Callable in [_goal, _tips_wait, _drive_ring, _goal_fight, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _base_sees, _dead_base, _no_command, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _near_far, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _no_cockpit, _every_page, _hit_marks, _blocked, _line_gap, _tractor_jump, _empty_seats, _news_bright, _gate_named, _names_wait, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _end_orders, _deep_scan, _seat_gone, _dead_waits, _shot_off, _fires_at_us, _fires_at_helm, _who_holds, _gas_flash, _unheard, _not_yours, _core_and_seat, _door_drone, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dock_words, _mast, _own_marks, _friend_before, _mate_lost, _called_away, _told_grey, _arc_words, _news_still, _dense_tile, _deck_names, _deck_way, _finds, _vault_shuts, _greets, _jump_words, _dies]:
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -5461,6 +5461,56 @@ func _jump_words() -> String:
 	arena.ships.erase(foe.ship_id)
 	foe.queue_free()
 	await _wait(0.5)
+	return out
+
+
+## The ring on a jumping enemy's drive, and the words to hit it, only where a shot from
+## me meets the drive; covered it is the quiet ring and what to do (vision, 29 Dec).
+func _drive_ring() -> String:
+	var rh: Control = _ctl.get_tree().root.find_children("*", "Control", true, false).filter(func(c): return "jump_words" in c).front()
+	var was_target: int = _me.target_id
+	var out := ""
+	var seen := {}
+	for row: Array in [["Ranger", "bow", 0.0, 260.0], ["Ranger", "stern", PI, 260.0], ["Ranger", "side", PI / 2.0, 260.0], ["Vanguard", "bow", 0.0, 320.0], ["Vanguard", "stern", PI, 320.0],
+			["Citadel", "bow", 0.0, 420.0], ["Citadel", "stern", PI, 420.0], ["Ranger", "far", PI, 1050.0]]:
+		var foe: Node = await _foe(row[0], _me.global_position + _me.global_basis * Vector3(0, 30, -row[3]))
+		var drives := range(foe.types.size()).filter(func(i): return foe.hp[i] > 0.0 and not foe.ghost[i] and float(Defs.MODULES[foe.types[i]].get("jump", 0)) > 0.0)
+		_hold = func() -> void:
+			foe.jump_charge = 0.4
+			foe.jump_note = "EMERGENCY JUMP"
+			foe.global_position = _me.global_position + _me.global_basis * Vector3(0, 30, -row[3])
+			foe.global_basis = _me.global_basis * Basis(Vector3.UP, PI + row[2])   # 0 = nose on
+			_me.target_id = foe.ship_id
+		await _wait(1.5)
+		await _snap("drive_%s_%s" % [str(row[0]).to_lower(), row[1]])
+		var said := str((rh.jump_words.get(foe.ship_id, [""]) as Array)[0])
+		var rings: Array = (rh.jump_rings.get(foe.ship_id, [[]]) as Array)[0] if "jump_rings" in rh else drives.map(func(i): return [i, "shoot"])
+		# What a shot meets, tile by tile, from my ship to the drive.
+		var free := drives.any(func(i):
+			var at: Vector3 = foe.global_transform * foe.cell_pos(i)
+			return foe.raycast_module(_me.global_position, at + (at - _me.global_position).normalized() * 0.4 * foe.CELL) == i)
+		print("[hints] drive ring, %s %s (my guns reach %d m): drives %s free %s, said '%s', rings %s" % [row[0], row[1], DriveMark.reach(_me), drives, free, said, rings])
+		var hit := said.contains("HIT THE JUMP DRIVE")
+		var shoot := rings.any(func(r): return r[1] == "shoot")
+		if out == "" and not drives.is_empty():
+			if not said.begins_with("JUMPING OUT"):
+				out = "%s %s: nothing says that they jump out ('%s')" % [row[0], row[1], said]
+			elif row[1] == "far":
+				if hit or not rings.is_empty():
+					out = "a drive no gun reaches is marked: '%s' %s" % [said, rings]
+			elif hit != free or shoot != free:
+				out = "%s %s: a shot %s the drive, the screen says '%s' with %s" % [row[0], row[1], "meets" if free else "does not meet", said, rings]
+			elif not free and (not (said.contains("DRIVE COVERED: move and it is free") or said.contains("DRIVE DEEP: covered from ")) or rings.is_empty()):
+				out = "%s %s: a covered drive is not called so: '%s' with %s" % [row[0], row[1], said, rings]
+		if not drives.is_empty() and row[1] != "far":
+			seen[free] = true
+		_hold = Callable()
+		arena.ships.erase(foe.ship_id)
+		foe.queue_free()
+		await _wait(0.3)
+	_me.target_id = was_target
+	if out == "" and seen.size() < 2:
+		out = "the staging never showed a free and a covered drive (%s)" % [seen]
 	return out
 
 
