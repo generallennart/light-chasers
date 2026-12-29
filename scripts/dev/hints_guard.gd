@@ -95,7 +95,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _tips_wait, _drive_ring, _goal_fight, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _base_sees, _dead_base, _no_command, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _near_far, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _no_cockpit, _seat_pays, _every_page, _hit_marks, _blocked, _line_gap, _tractor_jump, _empty_seats, _news_bright, _gate_named, _names_wait, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _end_orders, _deep_scan, _seat_gone, _dead_waits, _shot_off, _fires_at_us, _fires_at_helm, _who_holds, _gas_flash, _unheard, _not_yours, _core_and_seat, _door_drone, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dock_words, _mast, _own_marks, _friend_before, _mate_lost, _called_away, _told_grey, _arc_words, _news_still, _dense_tile, _deck_names, _deck_way, _finds, _vault_shuts, _greets, _jump_words, _dies, _let_go, _deck_falls, _yard_lifts]:
+	for part: Callable in [_goal, _tips_wait, _drive_ring, _goal_fight, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _base_sees, _dead_base, _no_command, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _near_far, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _no_cockpit, _seat_pays, _every_page, _hit_marks, _blocked, _line_gap, _tractor_jump, _empty_seats, _news_bright, _gate_named, _names_wait, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _saw_free, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _end_orders, _deep_scan, _seat_gone, _dead_waits, _shot_off, _fires_at_us, _fires_at_helm, _who_holds, _gas_flash, _unheard, _not_yours, _core_and_seat, _door_drone, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dock_words, _mast, _own_marks, _friend_before, _mate_lost, _called_away, _told_grey, _arc_words, _news_still, _dense_tile, _deck_names, _deck_way, _finds, _vault_shuts, _greets, _jump_words, _dies, _let_go, _deck_falls, _yard_lifts]:
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -4813,6 +4813,56 @@ func _sawn() -> String:
 		return "with a saw in the hull a second plate says '%s'" % _ctl.notice_now().replace("\n", " / ")
 	if not last.contains("get clear") and not last.ends_with("shoot the saw arm") or "lost" in last:
 		return "with the saw in the last cockpit the plate reads '%s'" % last.replace("\n", " / ")
+	return ""
+
+
+## Torn free: who can shoot the arm is told so while the saw ship's boost is empty,
+## nobody else, and never about a ship that was not on us.
+func _saw_free() -> String:
+	var foe: Node = await _foe("Sawfish", _me.global_position + _me.global_basis * Vector3(0, 0, -150))
+	var arm: int = Saws.arms(foe)[0]
+	var at: Vector3 = _me.global_position
+	var out := [Vector3(0, 0, -150)]
+	_hold = func() -> void:
+		_me.velocity = Vector3.ZERO
+		_me.ang_velocity = Vector3.ZERO
+		_me.global_position = at
+		_me.global_basis = Basis.IDENTITY
+		_me.online.fill(1)
+		foe.velocity = Vector3.ZERO
+		foe.global_position = at + out[0]
+	_me.remove_meta("saw_was")
+	foe.boost_empty = 20.0
+	await _wait(1.0)
+	var stranger: String = _ctl._saw_text(_me)
+	# Its disc in the hull for a moment, seen by the screen itself.
+	var till := Time.get_ticks_msec() + 1500
+	while Time.get_ticks_msec() < till:
+		foe.saws = PackedInt32Array([arm, _me.ship_id, 0])
+		await get_tree().process_frame
+	foe.saws = PackedInt32Array()
+	foe.boost_empty = 20.0
+	await _wait(1.0)
+	var free: String = _ctl._saw_text(_me)
+	var signed: Array = SawOrder.marked(arena, _me, "helm", foe)
+	await _snap("saw_free")
+	var his: Array = Saws.words(foe, arena)
+	out[0] = Vector3(0, 0, -3000)
+	await _wait(3.0)
+	var far: String = _ctl._saw_text(_me)
+	out[0] = Vector3(0, 0, -150)
+	foe.boost_empty = 0.0
+	await _wait(1.0)
+	var over: String = _ctl._saw_text(_me)
+	_hold = Callable()
+	foe.queue_free()   # it stood in the way of the next one's saw
+	arena.ships.erase(foe.ship_id)
+	if stranger != "" or far != "" or over != "":
+		return "nothing to say, but a stranger's saw reads '%s', out of reach '%s', boost back '%s'" % [stranger, far, over]
+	if not RegEx.create_from_string("^FREE, ITS BOOST IS BACK IN \\d+ s\nshoot the saw arm$").search(free) or signed != [arm]:
+		return "torn free the plate reads '%s', signs %s" % [free.replace("\n", " / "), signed]
+	if his.is_empty() or not "tore free" in his[1]:
+		return "his own saw reads %s" % [his]
 	return ""
 
 

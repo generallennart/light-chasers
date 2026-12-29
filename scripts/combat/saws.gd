@@ -364,6 +364,8 @@ static func words(s: Node, arena: Node) -> Array:
 		return [true, "saw"]
 	if reels(s):
 		return [true, "reel in"]
+	if s.boost_empty > 0.0:
+		return [false, "saw: they tore free, a third of the arm broke off"]
 	# "Them" only with somebody there (vision, 28 Dec).
 	var foe = arena.ships.get(s.target_id)
 	return [false, "saw: touch them with the arm"] if foe != null and foe.alive else []
