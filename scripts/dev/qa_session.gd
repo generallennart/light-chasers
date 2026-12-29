@@ -14225,3 +14225,204 @@ func scene_dockarm() -> void:
 		if is_instance_valid(s) and s.alive:
 			s.global_position += Vector3(0, 6000, 0)
 		await wait(35.0 if float(me().get("dead", 0.0)) > 0.0 else 3.0)
+
+
+## Builder's late mends of v0.23 at the dock. --qa-legs=rockets (a Vanguard with 24
+## rockets becomes a Citadel while the store has no room for a rocket), fitit (in a
+## Vanguard: Y, the Wayfarer's card, EDIT THIS DESIGN, then FIT IT, Stay, FIT IT, Fit it).
+func scene_dockmend() -> void:
+	get_window().size = Vector2i(1280, 720)
+	ctl().said.connect(func(t): qa("said", {"leg": _rs_tag, "text": str(t).replace("\n", " / ")}))
+	var ec = arena.economy
+	var gx = arena.galaxy
+	var team: int = int(me().team)
+	var y: Node = ec.yard_of(team)
+	var R = load("res://scripts/economy/refit_yard.gd")
+	var st = Storage.current
+	for tag in _qa_opt("legs", "rockets,fitit").split(","):
+		_rs_tag = tag
+		_rs_seen = {}
+		ec.prints.clear()
+		var s = await scene_ship("Vanguard", int(ec.sys_of(y)), gx.local_of(y.global_position) + Vector3(0, y.radius + 45.0, 0), Vector3.ZERO)
+		var id: int = s.ship_id
+		await wait(2.0)
+		if tag == "rockets":
+			for k in st.store(id).keys():
+				st.take(s, k, 1.0e9)
+			st.put(s, "rocket", 24.0)
+			ec.clear_materials(y)
+			for k in st.store(y.ship_id).keys():
+				st.take(y, k, 1.0e9)
+			var had: float = st.count(s, "rocket")
+			var full := func():
+				for k in ["ferrite", "volatiles", "shell"] + Items.ORDER:
+					if not k in ["rocket", "core"]:
+						st.put(y, k, 1.0e9)
+			full.call()
+			var why: String = R.call("order", ec, multiplayer.get_unique_id(), id, DesignLib.get_design("Citadel").duplicate(true))
+			if not ec.prints.is_empty():
+				ec.prints[0].aside = R.call("quote", ec, s, DesignLib.get_design("Citadel").duplicate(true)).cost   # paid already: the store stays full
+			qa("dm", {"leg": tag, "ordered": why if why != "" else "yes", "rockets_aboard": had, "store": ec.team_refined(team)})
+			var t0 := now_s()
+			var was := ""
+			var rk := 0.0
+			var hold0 := ""
+			var pics := 0
+			while now_s() - t0 < 400.0 and not ec.prints.is_empty():
+				await get_tree().physics_frame
+				var oo = arena.ships.get(id)
+				var hold := "%s in %s" % [st.store(id), st.zones(oo).map(func(z): return z.squares)] if oo != null else ""
+				if oo != null and st.count(oo, "rocket") < rk - 0.01:
+					qa("dm", {"leg": tag, "FEWER_ROCKETS": [rk, st.count(oo, "rocket")], "before": hold0, "now": hold})
+				if oo != null:
+					rk = st.count(oo, "rocket")
+					hold0 = hold
+				if Engine.get_physics_frames() % 60 != 0:
+					continue
+				full.call()   # a team that mines: whatever the yard takes comes in again
+				_rs_words()
+				if ec.prints.is_empty():
+					break
+				var j: Dictionary = ec.prints[0]
+				var o = arena.ships.get(id)
+				var now := "%s | %s | held %s | aboard %.0f in guns %s | store %.0f | owed %s" % [j.wait, j.short, j.get("held", {}), st.count(o, "rocket"), _dm_guns(o), st.count(y, "rocket"), ec.get("held_owed")]
+				if now != was:
+					was = now
+					qa("dm", {"leg": tag, "s": snappedf(now_s() - t0, 0.1), "job": now})
+				if pics < 2 and now_s() - t0 > 6.0 + 20.0 * pics:
+					pics += 1
+					await shot("dm_rockets_%d" % pics)
+			s = arena.ships.get(id)
+			qa("dm", {"leg": tag, "END": "changed" if ec.prints.is_empty() else "STILL WAITS", "s": snappedf(now_s() - t0, 0.1), "ship": s.display_name() if s != null else "gone", "rockets_aboard": st.count(s, "rocket") if s != null else -1, "in_guns": _dm_guns(s) if s != null else "", "in_store": st.count(y, "rocket"), "owed": ec.get("held_owed")})
+			continue
+		ec.set_materials(y, {"ferrite": 3000.0, "volatiles": 900.0})
+		await tap(KEY_Y)
+		await wait(1.0)
+		var p := _yard_panel()
+		if p == null:
+			issue("Y opens no shipyard")
+			return
+		for cat in p.CATEGORY_ORDER:
+			if "Wayfarer" in p._designs(cat):
+				p.category = cat
+				p.selected = "Wayfarer"
+				p._user_picked = true
+				break
+		await wait(0.6)
+		await shot("dm_card")
+		var hit := false
+		for h in p._hits:
+			if is_equal_approx((h[0] as Rect2).size.y, 25.0) and (h[0] as Rect2).position.y > 300.0:
+				await _click_at(p, h[0])
+				hit = true
+				break
+		await wait(2.0)
+		var mb = arena.get_node_or_null("MatchBuilder")
+		if mb == null or not hit:
+			qa("dm", {"leg": tag, "no_builder": true, "clicked": hit, "rects": p._hits.map(func(h): return str(h[0]))})
+			return
+		var bar = mb.builder.refit_bar
+		await shot("dm_builder")
+		qa("dm", {"leg": tag, "drawing": str(mb.builder.design_name), "fit": str(bar.btn.text), "disabled": bar.btn.disabled, "print": str(mb.builder._test_btn.text), "said": str(bar.words.text)})
+		for go in ["stay", "fly"]:
+			await _click_at(bar.btn, Rect2(Vector2.ZERO, bar.btn.size))
+			await wait(1.0)
+			await shot("dm_ask_" + go)
+			var box = mb.builder._fly_box()
+			qa("dm", {"leg": tag, "asks": box.visible, "text": str(box.text).replace("\n", " / "), "prints": ec.prints.size()})
+			if not box.visible:
+				break
+			var bt: Button = box.buttons[go]
+			await _click_at(bt, Rect2(Vector2.ZERO, bt.size))
+			await wait(1.5)
+			s = arena.ships.get(id)
+			qa("dm", {"leg": tag, "answer": go, "prints": ec.prints.size(), "ship": s.display_name(), "parts": s.types.size()})
+			await shot("dm_after_" + go)
+
+
+func _dm_guns(s: Node) -> String:
+	var out := []
+	for i in s.types.size():
+		if str(Defs.MODULES[s.types[i]].get("weapon", "")).contains("rocket") or str(s.types[i]).contains("rocket") or str(s.types[i]).contains("missile"):
+			out.append("%s %s" % [s.types[i], s.store[i] if "store" in s and i < s.store.size() else "?"])
+	return str(out)
+
+
+## I am the last of my team (STAGED: our Outpost is gone at 60 s): my ship stands still far
+## out in a system that is not theirs. Do the bots of the other team look for it, find it,
+## end the match? Needs --bot-teams. --qa-hide=SYS
+func scene_lastship() -> void:
+	get_window().size = Vector2i(1280, 720)
+	ctl().said.connect(func(t): qa("said", {"text": str(t).replace("\n", " / ")}))
+	var team: int = int(me().team)
+	var r = arena.match_rules
+	var gx = arena.galaxy
+	var ec = arena.economy
+	await wait(60.0)
+	var b := _base_of(team)
+	var sys := int(_qa_opt("hide", "-1"))
+	if sys < 0:
+		for k in gx.data.systems.size():
+			if k != int(b.system) and k != int(_base_of(1 - team).system) and not gx.no_entry(k):
+				sys = k
+	for o in arena.ships.values():   # everything else we had is gone
+		if o.team == team and o.alive and o != b and o.ship_id != int(me().ship):
+			o.alive = false
+			arena.ships.erase(o.ship_id)
+			o.queue_free()
+	var s = await scene_ship("Mosquito", sys, gx.system(sys).jumps.values()[0].rotated(Vector3.UP, 2.0) * 0.7, Vector3.ZERO)
+	stock_ship(s)
+	for i in b.types.size():
+		b.set_module_hp(i, 0.0)
+	b._check_destroyed(arena)
+	if _qa_opt("purse", "") != "":
+		ec.merchants.add_scrip(1 - team, float(_qa_opt("purse", "")))
+	await wait(5.0)
+	qa("ls", {"base_alive": is_instance_valid(b) and b.alive, "out": r.out, "hidden_in": gx.system(sys).name, "beaten": r._beaten(1 - team), "teams": arena.team_count()})
+	var last := -99.0
+	while now_s() < qa_secs and int(r.winner) == -2:
+		await get_tree().physics_frame
+		if now_s() - last < 30.0:
+			continue
+		last = now_s()
+		s = ship()
+		var near := 1e9
+		var there := 0
+		var foes := []
+		for o in arena.ships.values():
+			if o.alive and o.team == 1 - team and not ec.is_base(o):
+				foes.append(o.display_name())
+				if s != null and gx.ship_system(o) == gx.ship_system(s):
+					there += 1
+					near = minf(near, o.global_position.distance_to(s.global_position))
+		qa("ls", {"min": snappedf(now_s() / 60.0, 0.1), "me": snappedf(s.health_fraction(), 0.01) if s != null and is_instance_valid(s) else -1, "scrip": roundi(ec.merchants.team_scrip(1 - team)), "saving": r._saving.get(1 - team), "beaten": r._beaten(1 - team), "leads": str(r.survey.leads).left(160), "foes": foes, "in_my_system": there, "nearest": roundi(near) if near < 1e9 else -1})
+	qa("ls", {"END": int(r.winner), "min": snappedf(now_s() / 60.0, 0.1), "out": r.out, "me": team})
+
+
+## Goods pushed out of a hold: a ship of every preset with two storages of unequal size has
+## its biggest one full of A, then ONE unit of B comes aboard. How much of A leaves the ship?
+func scene_holdpush() -> void:
+	var st = Storage.current
+	var team: int = int(me().team)
+	var y: Node = arena.economy.yard_of(team)
+	var n := 0
+	var kinds := ["ferrite", "volatiles", "shell", "rocket"]
+	for d in _qa_opt("ships", "Ranger,Vanguard,Citadel,Prospector,Gleaner,Wayfarer,Mosquito,Dart,Shell,Lancer,Redoubt").split(","):
+		n += 1
+		var s: Node = arena.ships[arena.spawn_design(team, d, y.global_position + Vector3(900 * n, 5000, 0), 0.0, 0, DesignLib.get_design(d), int(y.system))]
+		await wait(0.5)
+		var sizes: Array = st.zones(s).map(func(z): return z.squares)
+		for a in kinds:
+			for b in kinds:
+				if a == b or sizes.size() < 2:
+					continue
+				for k in st.store(s.ship_id).keys():
+					st.take(s, k, 1.0e9)
+				st.put(s, a, float(sizes.max() * Items.per_square(a)))
+				var had: float = st.count(s, a)
+				var got: float = st.put(s, b, 1.0)
+				await wait(0.3)
+				var left: float = st.count(s, a)
+				if left < had - 0.01:
+					qa("hold", {"ship": d, "storages": sizes, "had": "%.0f %s" % [had, a], "took": "%.0f %s" % [got, b], "left": left})
+		qa("hold", {"ship": d, "storages": sizes, "done": true})
