@@ -1842,7 +1842,9 @@ func rejoin_hint(team: int) -> String:
 		var s = arena.ships[id]
 		if not s.alive or s.team != team or is_base(s):
 			continue
-		var p: bool = is_parked(id) or id in snap_parked
+		# A ship with nobody aboard is no crew to join: the yard gives its helm away like a spare's.
+		var empty: bool = not arena.crew.values().any(func(c: Dictionary) -> bool: return int(c.get("ship", 0)) == id or int(c.get("walk", 0)) == id)
+		var p: bool = is_parked(id) or id in snap_parked or empty
 		for st in s.seats():
 			if p and st != "helm":
 				continue
