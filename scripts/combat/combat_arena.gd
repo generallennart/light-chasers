@@ -6878,7 +6878,7 @@ func news_to(team: int, snd: String, times := 1) -> void:
 ## News of a base while you fight: [dB more (over the danger floor of -19), how far the
 ## gunfire steps back, s, s back]. A post is far off, so only a short dip; the Outpost
 ## is the Core's house (vision 28 Dec).
-const BASE_NEWS_IN_FIGHT := {"post_blow": [11.0, -9.0, 0.4, 0.3], "post_silent": [10.0, -9.0, 0.4, 0.3], "base_blow": [5.0, -14.0, 1.4, 0.6]}
+const BASE_NEWS_IN_FIGHT := {"post_blow": [11.0, -9.0, 0.4, 0.3], "post_silent": [10.0, -9.0, 0.4, 0.3], "base_blow": [1.5, -14.0, 1.4, 0.6]}
 
 @rpc("authority", "reliable")
 func _team_news(snd: String, times: int) -> void:
