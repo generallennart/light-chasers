@@ -14916,14 +14916,29 @@ func scene_wakeduo() -> void:
 				await wait(30.0)
 			qa("wd", {"MINER": "lost", "s": roundi(now_s() - t0), "cause": str(me().get("cause", "")), "by": str(me().get("ended", "")), "words": _screen_words().slice(0, 12)})
 		tell.call()
+		var scope := _qa_opt("run", "") == "scope"   # leaves by cruise as soon as an enemy stands on the scopes, not at CLOSING
 		var watch := func() -> void:   # hands off the rock as soon as CLOSING can stand
 			while is_instance_valid(s) and s.alive:
 				await get_tree().physics_frame
-				_m_drop = not _m_threats(2500.0).is_empty()
+				_m_drop = not (_wd_scope(s) if scope else _m_threats(2500.0)).is_empty()
 		watch.call()
 		while now_s() < qa_secs and is_instance_valid(s) and s.alive:
 			await _m_mine(600.0)
 			if not is_instance_valid(s) or not s.alive:
+				break
+			if scope and not _wd_scope(s).is_empty():
+				var f: Node = _wd_scope(s)[0]
+				qa("wd", {"miner": "leaves by cruise", "s": roundi(now_s() - t0), "foe_km": snappedf(f.global_position.distance_to(s.global_position) / 1000.0, 0.1)})
+				await shot("wd_miner_leaves")
+				await wait(1.5)
+				var gates: Array = sy.jumps.values().map(func(q): return sy.offset + q)
+				gates.sort_custom(func(a, b): return (a - s.global_position).normalized().dot((f.global_position - s.global_position).normalized()) < (b - s.global_position).normalized().dot((f.global_position - s.global_position).normalized()))
+				var r1 := now_s()
+				_m_homing = true
+				_m_far = 300.0
+				while now_s() - r1 < 90.0 and is_instance_valid(s) and s.alive and s.global_position.distance_to(gates[0]) > 900.0:
+					await _m_go(gates[0], 800.0, 20.0)
+				qa("wd", {"MINER": "at the gate" if is_instance_valid(s) and s.alive and s.global_position.distance_to(gates[0]) < 1200.0 else "still under way" if is_instance_valid(s) and s.alive else "lost", "after": roundi(now_s() - r1), "hull": snappedf(s.health_fraction(), 0.01) if is_instance_valid(s) else 0.0, "gate_m": roundi(s.global_position.distance_to(gates[0])) if is_instance_valid(s) else -1})
 				break
 			if not _m_threats(2500.0).is_empty():
 				qa("wd", {"miner": "runs", "s": roundi(now_s() - t0), "foe_m": _m_threats(2500.0).map(func(e): return roundi(e.global_position.distance_to(s.global_position)))})
@@ -15013,7 +15028,7 @@ func scene_wakeduo() -> void:
 			came = true
 			var out: Vector3 = (ms.global_position - at).normalized().rotated(Vector3.UP, 1.2)
 			for n in _qa_opt("foes", "Ranger,Dart").split(","):
-				var f: Node = arena.ships[arena.spawn_design(1 - int(me().team), n, ms.global_position + out * (6000.0 + 300.0 * foes.size()), atan2(out.x, out.z), 2, DesignLib.get_design(n), sys)]
+				var f: Node = arena.ships[arena.spawn_design(1 - int(me().team), n, ms.global_position + out * (float(_qa_opt("gap", "6000")) + 300.0 * foes.size()), atan2(out.x, out.z), 2, DesignLib.get_design(n), sys)]
 				stock_ship(f)
 				_foe_people(f, ms)
 				foes.append(f)
@@ -15082,3 +15097,147 @@ func scene_howfast() -> void:
 				key(KEY_W, false)
 				qa("crawl", {"sys": sy.name, "type": sy.type, "at": what, "how": how, "v": v, "normal_top": snappedf(s.normal_top, 0.1), "own_top": snappedf(s.own_top, 0.1), "cruise_state": s.cruise_state, "mode": str(s.helm_mode), "words": str(ctl()._notice.text)})
 				await wait(4.0)
+
+
+## Enemies on my scopes here (every peer).
+func _wd_scope(s: Node) -> Array:
+	if not is_instance_valid(s) or not s.alive:
+		return []
+	var g = arena.galaxy
+	return arena.ships.values().filter(func(e): return is_instance_valid(e) and e.alive and e.team != s.team and e.team < 8 and not MatchRules.is_base(e) and g.ship_system(e) == g.ship_system(s) and e.ship_id in g.contacts.get(s.team, []))
+
+
+## Seat-first: a pilot and a gunner in a big ship whose best bridge is broken, two joined games.
+## --qa-legs=beacon,light,fight. The host flies and presses P, the friend walks to the gun and sits down.
+func scene_seatduo() -> void:
+	get_window().size = Vector2i(1280, 720)
+	var SO = load("res://scripts/clarity/stays_on.gd")
+	var SF = load("res://scripts/combat/seat_first.gd")
+	var host := multiplayer.is_server()
+	var tag := ["-"]
+	ctl().said.connect(func(t): qa("sd", {"leg": tag[0], "SAID": str(t).replace("\n", " / ")}))
+	var here := func() -> Node:
+		return walk_ship() if str(me().get("seat", "")) == "" else ship()
+	var look := func() -> void:   # what runs, and which of the rule's words stand on this screen
+		var was := ""
+		while true:
+			await wait(0.25)
+			var s: Node = here.call()
+			if s == null or not s.alive:
+				continue
+			var on := {}
+			for i in s.types.size():
+				if s.hp[i] > 0.0 and Defs.MODULES[s.types[i]].has("cp"):
+					var k: String = "%s/%s" % [s.seat_of[i], s.types[i]]
+					on[k] = on.get(k, 0) + int(s.is_online(i))
+			var w := _screen_words().filter(func(t): return ["FIRST", "NO ONE", "BALANCED", "NO COMMAND", "TOO FEW", "to pay", "stays off", "switches off", "BOARDING,"].any(func(x): return x in t))
+			var now := str([on, w, s.manned_seats])
+			if now != was:
+				was = now
+				qa("sd", {"leg": tag[0], "runs": on, "words": w, "sit": s.manned_seats, "p": SO.name_of(s)})
+	look.call()
+	if not host:
+		var done := 0
+		while true:
+			await get_tree().physics_frame
+			var s := walk_ship()
+			if s == null or str(me().get("seat", "")) != "" or s.ship_id == done or not s.hp.has(0.0):
+				continue
+			done = s.ship_id
+			tag[0] = str(s.ship_id)
+			await wait(1.0)
+			var gun := "gun3" if s.design_name.contains("Lighthouse") else "gun1"
+			if _qa_opt("gun", "") != "":
+				gun = _qa_opt("gun", "")
+			var t: Vector3i = Interior.seat_tile(s, gun)
+			var near: Array = Interior.reachable(s, my_tile()).keys().filter(func(q): return q.y == t.y and Vector3(q - t).length() < 2.3 and Interior.walkable(s, q))
+			near.sort_custom(func(x, y): return Vector3(x - t).length() < Vector3(y - t).length())
+			qa("sd", {"walks_to": gun, "ways": near.size(), "ship": s.design_name})
+			for q in near:
+				await walk_to(q, 20.0, "sd")
+				var d: Vector3 = Interior.tile_center(t) - ctl()._walk_pos
+				ctl()._walk_yaw = atan2(-d.x, -d.z)
+				await wait(0.7)
+				qa("sd", {"at": str(my_tile()), "seat_tile": str(Interior.seat_tile(s, gun)), "free": arena.nearest_free_seat(s, ctl()._walk_pos), "info": str(ctl().walk_info).left(300)})
+				if arena.nearest_free_seat(s, ctl()._walk_pos) == gun:
+					break
+			qa("sd", {"ROW": str(ctl().walk_info.get("acts", [])).left(400), "price": SF.price(s, gun).map(func(i): return s.types[i]), "dark": SF.dark(s, gun)})
+			await shot("sd_row_%d" % s.ship_id)
+			await tap(Keybinds.key("man"))
+			await wait(0.7)
+			await shot("sd_sat_%d" % s.ship_id)
+			qa("sd", {"seat": me().get("seat", "")})
+			for k in 5:
+				await wait(4.0)
+				await shot("sd_sat_%d_%d" % [s.ship_id, k])
+		return
+	while arena.crew.keys().filter(func(q): return BotBoard.person(arena.crew[q])).size() < 2:
+		await get_tree().physics_frame
+	await wait(18.0)
+	var gx = arena.galaxy
+	var home: int = int(arena.economy.sys_of(_base_of(int(me().team))))
+	var at: Vector3 = gx.system(home).jumps.values()[0] * 0.8
+	var fr: int = arena.crew.keys().filter(func(q): return q != multiplayer.get_unique_id() and BotBoard.person(arena.crew[q]))[0]
+	for leg in _qa_opt("legs", "beacon,light,fight").split(","):
+		tag[0] = leg
+		at += Vector3(0, 1500, 0)
+		var name := "Lighthouse" if leg.begins_with("light") else "Beacon"
+		var gun := "gun3" if name == "Lighthouse" else "gun1"
+		var s = await scene_ship(name, home, at, at * 0.5)
+		stock_ship(s)
+		var brains := range(s.types.size()).filter(func(i): return s.types[i] in Defs.BRAINS)
+		brains.sort_custom(func(a, b): return Defs.MODULES[s.types[a]].cp_supply > Defs.MODULES[s.types[b]].cp_supply)
+		var pal := func() -> void:
+			var t: Vector3i = Interior.seat_tile(s, gun)
+			var sp: Array = Interior.reachable(s, t).keys().filter(func(q): return q.y == t.y and Vector3(q - t).length() > 1.9 and Vector3(q - t).length() < 5.0 and Interior.walkable(s, q))
+			arena._put_on_foot(fr, s.ship_id, Interior.tile_center(sp[-1]))
+			arena._sync_crew.rpc(arena.crew)
+		s.damage_module(brains[0], 99999.0, 0.0, arena)
+		await wait(1.0)
+		for k in 5:
+			if SO.name_of(s).begins_with("SHIELDS"):
+				break
+			await tap(KEY_P)
+			await wait(0.7)
+		qa("sd", {"leg": leg, "ship": name, "p": SO.name_of(s), "seat": me().get("seat", ""), "broken": s.types[brains[0]]})
+		await shot("sd_%s_before" % leg)
+		var foe: Node = null
+		if leg == "fight":
+			foe = arena.ships[arena.spawn_design(1 - int(me().team), "Ranger", s.global_position - s.global_basis.z * 420.0, 0.0, 2, DesignLib.get_design("Ranger"), home)]
+			stock_ship(foe)
+			await wait(2.0)
+		pal.call()
+		var t0 := now_s()
+		var sat := -1.0
+		var pressed := false
+		var pics := 0
+		while now_s() - t0 < 75.0 and s.alive:
+			await get_tree().physics_frame
+			if sat < 0.0 and gun in Array(s.manned_seats):
+				sat = now_s()
+				await wait(0.5)
+				await shot("sd_%s_sat" % leg)
+			if foe != null and is_instance_valid(foe) and foe.alive:
+				ctl().set("_head", null)
+				if Engine.get_physics_frames() % 40 == 0:
+					await click(MOUSE_BUTTON_LEFT)
+			if sat > 0.0 and not pressed and now_s() - sat > 7.0 and leg != "beacon":
+				pressed = true
+				for k in 5:
+					if SO.name_of(s).begins_with("GUNS"):
+						break
+					await tap(KEY_P)
+					await wait(0.7)
+				qa("sd", {"leg": leg, "P_NOW": SO.name_of(s)})
+				await shot("sd_%s_guns" % leg)
+			if sat > 0.0 and now_s() - sat > pics * 4.0 + 2.0 and pics < 5:
+				pics += 1
+				await shot("sd_%s_%d" % [leg, pics])
+			if sat > 0.0 and now_s() - sat > 22.0:
+				break
+		if foe != null and is_instance_valid(foe) and foe.alive:
+			arena.ships.erase(foe.ship_id)
+			foe.alive = false
+			foe.queue_free()
+	qa("sd", {"END": true})
+	await wait(2.0)
