@@ -95,7 +95,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _tips_wait, _news_soft, _drive_ring, _goal_fight, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _base_sees, _dead_base, _no_command, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _near_far, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _no_cockpit, _seat_pays, _every_page, _hit_marks, _blocked, _line_gap, _tractor_jump, _empty_seats, _news_bright, _gate_named, _names_wait, _fog_lifts, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _end_orders, _deep_scan, _seat_gone, _dead_waits, _shot_off, _fires_at_us, _fires_at_helm, _who_holds, _gas_flash, _unheard, _star_wakes, _not_yours, _core_and_seat, _door_drone, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dock_words, _mast, _own_marks, _friend_before, _mate_lost, _called_away, _told_grey, _arc_words, _news_still, _dense_tile, _deck_names, _deck_way, _finds, _vault_shuts, _greets, _jump_words, _dies]:
+	for part: Callable in [_goal, _tips_wait, _news_soft, _drive_ring, _goal_fight, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _base_sees, _dead_base, _no_command, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _near_far, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _no_cockpit, _seat_pays, _every_page, _hit_marks, _blocked, _line_gap, _tractor_jump, _empty_seats, _news_bright, _gate_named, _names_wait, _fog_lifts, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _end_orders, _deep_scan, _seat_gone, _dead_waits, _shot_off, _fires_at_us, _fires_at_helm, _who_holds, _gas_flash, _unheard, _star_wakes, _not_yours, _core_and_seat, _door_drone, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dock_words, _mast, _own_marks, _friend_before, _mate_lost, _called_away, _told_grey, _arc_words, _news_still, _dense_tile, _deck_names, _deck_way, _finds, _vault_shuts, _greets, _jump_words, _dies, _let_go, _deck_falls, _yard_lifts]:
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -6509,6 +6509,7 @@ func _calm() -> String:
 		return "with Tab the hold (%s) or the line '%s' is not whole" % [hud.hold_shown, bar.note_now]
 	# P answers each time, in a fight too: what the choice does once, then its name,
 	# and the calm line keeps it (vision, 29 Dec).
+	var told := {}
 	for k in 8:
 		for down: bool in [true, false]:
 			var e := InputEventKey.new()
@@ -6519,7 +6520,15 @@ func _calm() -> String:
 			await get_tree().process_frame
 		await _wait(0.6)
 		var name := StaysOn.name_of(_me)
-		var want: String = name + (": " + StaysOn.WHAT[name] if k < 4 else "")
+		var had: int = SeatFirst.shields_on(_me, k % 4)
+		var has: int = SeatFirst.shields_on(_me, _me.cp_mode)
+		if not told.has(name) and has == had:
+			told[name] = true
+			name += ": " + StaysOn.WHAT[name]
+		elif has != had:
+			name += " · %d SHIELD%s %s" % [absi(has - had), "" if absi(has - had) == 1 else "S", "ON" if has > had else "OFF"]
+		var want := name
+		name = StaysOn.name_of(_me)
 		var said: Array = [_ctl.plates.now.get("text", ""), _ctl.plates.aside.get("text", "")]
 		print("[hints] P %d: %s, under the bar '%s'" % [k + 1, said, bar.note_now])
 		if k in [1, 5]:
@@ -7876,6 +7885,198 @@ func _gas_flash() -> String:
 	return out
 
 
+## A tractor lets go (specs/sound-v024-plan.md, 4): aboard the ship it held and the one
+## that held; not when it slips, not while another still holds. At nothing: the dry click.
+func _let_go() -> String:
+	if DisplayServer.get_name() == "headless":
+		return "needs a display (xvfb): headless plays no sound, so it would pass whatever the code does"
+	var was: int = await _board("Vanguard")
+	var ship: Node = _me
+	var at: Vector3 = ship.global_position + Vector3(0, 6000, 0)
+	var foes := []
+	for x in [-1, 1]:
+		var o: Node = arena.ships[arena.spawn_ship_at(1 - int(ship.team), "Vanguard", DesignLib.get_design("Vanguard"), at + Vector3(150 * x, 0, -300), 0.0, int(ship.system))]
+		o.set_meta("bots_gone", true)
+		foes.append(o)
+	var on := [false, false, false]   # the two foes' beams on us, ours on the first
+	var me_key := "ship:%d" % ship.ship_id
+	var rest := [0.0]
+	_hold = func() -> void:
+		ship.global_position = at
+		ship.velocity = Vector3.ZERO
+		for k in 2:
+			foes[k].global_position = at + Vector3(300 * k - 150, 0, -300)
+			foes[k].velocity = Vector3.ZERO
+			foes[k].tractor_on = me_key if on[k] else ""
+			foes[k].tractor_time = 5.0   # fresh: no hold here is sat out by itself
+		ship.tractor_on = "ship:%d" % foes[0].ship_id if on[2] else ""
+		ship.tractor_time = 5.0
+		if "beam_rest" in ship:
+			ship.set("beam_held", 0.0)
+			ship.set("beam_free", Defs.game_time() + rest[0])
+			ship.set("beam_rest", rest[0])
+	await _wait(2.5)
+	var bad := []
+	var row := func(what: String, steps: Array, right: Array) -> void:
+		TractorSound.let_go.clear()
+		for st: Array in steps:
+			on[st[0]] = st[1]
+			await _wait(st[2])
+		var got: Array = TractorSound.let_go.duplicate()
+		print("[let go] %s: %s" % [what, got])
+		if got != right:
+			bad.append("%s rang %s, not %s" % [what, got, right])
+		TractorSound.let_go.clear()
+	await row.call("a beam lets go, half a second later", [[0, true, 2.0], [0, false, 0.5]], [])
+	await _wait(2.0)
+	await row.call("and 2 s later", [[0, true, 2.0], [0, false, 2.0]], ["held"])
+	await row.call("it slips and takes us again", [[0, true, 2.0], [0, false, 0.4], [0, true, 2.0]], [])
+	await row.call("one of two lets go", [[1, true, 1.0], [0, false, 2.0]], [])
+	await row.call("the second too", [[1, false, 2.0]], ["held"])
+	await row.call("ours lets go", [[2, true, 2.0], [2, false, 2.0]], ["holder"])
+	if "beam_rest" in ship:   # a whole hold sat out (jump-tractor): no beam takes us now, so at once
+		on[0] = true
+		await _wait(2.0)
+		TractorSound.let_go.clear()
+		on[0] = false
+		rest[0] = 20.0
+		await _wait(0.4)
+		print("[let go] after a whole hold, 0.4 s later: %s" % [TractorSound.let_go])
+		if TractorSound.let_go != ["held"]:
+			bad.append("after a whole hold it rang %s" % [TractorSound.let_go])
+		rest[0] = 0.0
+	# Pressed at nothing: the click, for the one who pressed.
+	ship.target_id = 0
+	var gun: int = range(ship.types.size()).filter(func(i): return Defs.MODULES[ship.types[i]].has("weapon"))[0]
+	for seat: String in [ControlLinks.gun_seat(ship, gun, ship.control_guns), "helm" if ControlLinks.gun_seat(ship, gun, ship.control_guns) != "helm" else "gun1"]:
+		arena._put_in_seat(1, ship.ship_id, seat)
+		arena._sync_crew.rpc(arena.crew)
+		await _wait(0.5)
+		arena.presses_heard.clear()
+		ShipSystems._tractor_grab(ship, gun, Vector3.UP, Defs.WEAPONS.tractor, arena)
+		await _wait(0.3)
+		var mine: bool = seat == ControlLinks.gun_seat(ship, gun, ship.control_guns)
+		print("[let go] pressed at nothing, I sit at %s, the tractor is %s: %s" % [seat, "mine" if mine else "another's", arena.presses_heard])
+		if arena.presses_heard != ([arena.EMPTY] if mine else []):
+			bad.append("a tractor pressed at nothing, at %s: %s" % [seat, arena.presses_heard])
+	await _leave(was)
+	for o in foes:
+		o.global_position += Vector3(0, 30000, 0)
+	return "; ".join(bad)
+
+
+## An Outpost's command deck falls: what goes off for it is heard at a gun, once, and not before.
+func _deck_falls() -> String:
+	if DisplayServer.get_name() == "headless":
+		return "needs a display (xvfb): headless plays no sound, so it would pass whatever the code does"
+	var was: int = _me.ship_id
+	var own: Node = arena.match_rules.home_base(int(_me.team))
+	var deck: int = own.types.find("command")
+	arena._put_in_seat(1, own.ship_id, "gun1")
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(4.0)
+	var on: Callable = func() -> int: return range(own.types.size()).filter(func(i): return own.is_online(i) and own.hp[i] > 0.0).size()
+	Sfx._voices.erase("power_off")
+	var ran: int = on.call()
+	own.set_module_hp.rpc(deck, 0.0)
+	await _wait(Defs.CP_HOLD_SECONDS - 3.0)
+	var early: int = Sfx._voices.get("power_off", []).size()
+	await _wait(5.0)
+	var rang: int = Sfx._voices.get("power_off", []).size()
+	print("[deck] %d parts ran, now %d; the winding down rang %d times before, %d after" % [ran, on.call(), early, rang])
+	var boarder: bool = true
+	arena.crew[1].team = 1 - int(own.team)
+	boarder = SelfSound._deck_lost(arena, own)
+	arena.crew[1].team = own.team
+	own.set_module_hp.rpc(deck, own.max_hp[deck])
+	arena._put_in_seat(1, was, "helm")
+	arena._sync_crew.rpc(arena.crew)
+	if on.call() >= ran:
+		return "nothing went off as the command deck fell: nothing was tested"
+	return "" if early == 0 and rang == 1 and not boarder else "the command deck falls: rang %d times too early, %d in all, a boarder is told %s" % [early, rang, boarder]
+
+
+## A ship is changed at the dock: its old rooms are lifted off once, nothing at all if none
+## go; the last stroke ends it; the bell only for its owner in the same system out of earshot.
+func _yard_lifts() -> String:
+	if DisplayServer.get_name() == "headless":
+		return "needs a display (xvfb): headless plays no sound, so it would pass whatever the code does"
+	var was: int = _me.ship_id
+	var e: Node = arena.economy
+	var base: Node = e.yard_of(int(_me.team))
+	var id: int = arena.spawn_design(int(_me.team), "Ranger", base.global_position + Vector3(0, base.radius + 40.0, 0), 0.0, 0, {}, e.sys_of(base))
+	arena.request_seat.rpc_id(1, id, "helm")
+	await _wait(6.0)
+	var bad := []
+	for n in [1, 2]:
+		e.set_materials(base, {"ferrite": 900.0, "volatiles": 200.0})
+		Sfx._voices.erase("yard_lift")
+		Sfx._voices.erase("yard_done")
+		Sfx.news_rung.erase("ship_ready")
+		var goes: int = RefitYard.diff(arena.ships[id], GrowSteps.drawing(n)).goes.size()
+		var why := RefitYard.order(e, 1, id, GrowSteps.drawing(n))
+		if why != "":
+			bad.append("refused: " + why)
+			break
+		for k in 900:
+			await _wait(0.1)
+			if RefitYard.job_of(e, id) == null:
+				break
+		await _wait(1.5)
+		var got := [Sfx._voices.get("yard_lift", []).size(), Sfx._voices.get("yard_done", []).size(), int(Sfx.news_rung.get("ship_ready", 0))]
+		print("[yard] %s, %d old rooms go: lifted off, last stroke, bell: %s" % [GrowSteps.ADDS[n - 1][0], goes, got])
+		if got != [1 if goes > 0 else 0, 1, 0]:
+			bad.append("%s, %d rooms go, aboard: %s" % [GrowSteps.ADDS[n - 1][0], goes, got])
+	var s: Node = arena.ships[id]
+	arena._put_in_seat(1, was, "helm")
+	arena._sync_crew.rpc(arena.crew)
+	var me: Node = arena.ships[was]
+	var home: Vector3 = me.global_position
+	var sys: int = me.system
+	for row: Array in [["beside the yard", 60.0, int(base.system), 0], ["2 km away", 2000.0, int(base.system), 1], ["in another system", 2000.0, int(base.system) + 1, 0]]:
+		me.system = row[2]
+		me.global_position = base.global_position + Vector3(0, base.radius + row[1], 0)
+		Sfx.news_rung.erase("ship_ready")
+		RefitYard._bell(e, {"peer": 1}, s, base)
+		var rang := int(Sfx.news_rung.get("ship_ready", 0))
+		print("[yard] done while I am %s: the bell rings %d times" % [row[0], rang])
+		if rang != row[3]:
+			bad.append("the bell %s: %d" % [row[0], rang])
+	me.system = sys
+	me.global_position = home
+	# A planned room built by hand is heard as a mend is, on foot aboard; the yard's is not.
+	e.set_materials(base, {"ferrite": 900.0, "volatiles": 200.0})
+	var part: int = range(s.types.size()).filter(func(i): return Defs.family(s.types[i]) in ["shield", "medbay", "oxygen", "reactor", "thruster"])[0]
+	_hold = func() -> void:   # away from the dock, which would build it itself
+		s.global_position = base.global_position + Vector3(0, base.radius + 3000.0, 0)
+		s.velocity = Vector3.ZERO
+	for by: String in ["the yard", "hand"]:
+		e._rebuild_paid[Vector2i(id, part)] = true
+		s.set_module_hp.rpc(part, 0.0)
+		s.ghost[part] = 1
+		arena._put_on_foot(1, id, ShipInterior.tile_center(ShipInterior.nearest_walkable(s, ShipInterior.tile_of(s.cell_pos(part)))))
+		arena._sync_crew.rpc(arena.crew)
+		await _wait(1.0)
+		Sfx._voices.erase("works_again")
+		var held := 0.0
+		if by == "hand":
+			while s.hp[part] < s.max_hp[part] and held < 60.0:
+				arena.work(id, part, 0.1)
+				held += 0.1
+				await _wait(0.1)
+		else:
+			s.set_module_hp.rpc(part, s.max_hp[part])
+		await _wait(0.3)
+		var hand: int = Sfx._voices.get("works_again", []).size()
+		print("[yard] a planned %s built by %s, R held %.1f s, %d of %d: heard %d times" % [s.types[part], by, held, int(s.hp[part]), int(s.max_hp[part]), hand])
+		if hand != int(by == "hand") or s.hp[part] < s.max_hp[part]:
+			bad.append("a planned room built by %s rang %d times" % [by, hand])
+	_hold = Callable()
+	arena._put_in_seat(1, was, "helm")
+	arena._sync_crew.rpc(arena.crew)
+	return "; ".join(bad)
+
+
 ## What had no sound up to v0.21 (specs/sound-count-v022.md): an enemy left as a wreck,
 ## TURN AWAY, a jump into a lone black hole, refused presses at the helm, a lost lock.
 func _unheard() -> String:
@@ -8112,12 +8313,45 @@ func _not_yours() -> String:
 	arena._sync_crew.rpc(arena.crew)
 	await _wait(3.0)
 	Sfx._alert_ms.clear()
-	var ran: int = arena._alert_state.offline
+	var ran: int = arena._alert_state.ran.size()
 	arena.crew.erase(901)
 	arena._sync_crew.rpc(arena.crew)
 	await _wait(Defs.CP_HOLD_SECONDS + 3.0)
-	var off: bool = arena._alert_state.offline > ran
+	var off: bool = arena._alert_state.ran.size() < ran
 	var alarm := Sfx._alert_ms.has("low_energy")
+	# With a pilot: silent for a gun just built that takes the points of another, and for P;
+	# four of the crew gone and something dark for it: the alarm.
+	for p in [901, 902, 903, 904, 905]:
+		arena.crew[p] = {"team": _me.team, "ship": van.ship_id if p == 901 else 0, "seat": "helm" if p == 901 else "", "walk": 0 if p == 901 else van.ship_id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+	for p in [902, 903, 904, 905]:
+		arena.avatar_pos[p] = [van.ship_id, ShipInterior.tile_center(ShipInterior.seat_tile(van, "helm")), 0.0]
+	arena._sync_crew.rpc(arena.crew)
+	var gun: int = range(van.types.size()).filter(func(i): return Defs.MODULES[van.types[i]].has("weapon"))[0]
+	var rows := []
+	var shown := func(what: String, right: bool, act: Callable) -> void:
+		await _wait(2.0)
+		var had: Dictionary = arena._alert_state.ran
+		Sfx._alert_ms.clear()
+		act.call()
+		await _wait(1.5)
+		var lost: bool = had.keys().any(func(i): return van.hp[i] > 0.0 and not arena._alert_state.ran.has(i))
+		rows.append([what, "goes dark %s" % lost, "rings %s" % Sfx._alert_ms.has("low_energy"), Sfx._alert_ms.has("low_energy") == right])
+		print("[not yours] ", rows[-1])
+	await shown.call("four of the crew are gone", true, func() -> void:
+		for p in [902, 903, 904, 905]:
+			arena.crew.erase(p)
+			arena.avatar_pos.erase(p)
+		arena._sync_crew.rpc(arena.crew))
+	# Now they are short, so that both of these take from another.
+	van.hp[gun] = 0.0
+	await shown.call("a gun is built", false, func() -> void: van.hp[gun] = van.max_hp[gun])
+	for k in Defs.CP_MODES.size():
+		await shown.call("P is pressed", false, func() -> void: van.cp_mode = (van.cp_mode + 1) % Defs.CP_MODES.size())
+	if not rows.slice(1).any(func(x): return x[1] == "goes dark true"):
+		return "neither a new gun nor P took anything from another part: this proves nothing"
+	arena.crew.erase(901)
+	if rows.any(func(x): return not x[3]):
+		return "low energy: %s" % [rows.filter(func(x): return not x[3])]
 	arena._put_in_seat(1, _me.ship_id, "helm")
 	arena._sync_crew.rpc(arena.crew)
 	await _wait(0.5)
@@ -10114,6 +10348,7 @@ func _seat_price() -> String:
 	print("[hints] at the gun: %s" % row)
 	if off.is_empty() or not want in row or "COMMAND DECK" in row or "TOO FEW" in row:
 		return "gun 1 costs %s, and the row reads %s" % [off.map(func(i): return s.types[i]), row]
+	Sfx._voices.erase("power_off")
 	arena._put_in_seat(1, s.ship_id, "gun1")
 	arena._sync_crew.rpc(arena.crew)
 	await _wait(0.4)
@@ -10125,6 +10360,10 @@ func _seat_price() -> String:
 	print("[hints] sat down: %s, off %s" % [lines, gone.map(func(i): return s.types[i])])
 	if not guns.all(func(i): return s.is_online(i)) or str(gone) != str(off):
 		return "at gun 1 the guns run %s, off are %s, the row said %s" % [guns.map(func(i): return s.is_online(i)), gone, off]
+	var heard: int = Sfx._voices.get("power_off", []).size()
+	print("[hints] what pays for the seat winds down, heard %d times" % heard)
+	if heard != 1 and DisplayServer.get_name() != "headless":
+		return "sat down, %s went off, and the winding down rang %d times" % [HelmLines.parts(s, off, true), heard]
 	if lines.count("GUN 1 ON · %s OFF to pay for it" % HelmLines.parts(s, off, true)) != 1:
 		return "sat down, and the news was %s" % [lines]
 	stand.call()
@@ -10155,19 +10394,37 @@ func _seat_price() -> String:
 	arena._sync_crew.rpc(arena.crew)
 	await _wait(1.0)
 	lines.clear()
+	var read := {}
 	for k in 4:
 		arena.cycle_cp_mode()
 		await _wait(0.4)
 		var name: String = Defs.CP_MODES[s.cp_mode].name
 		var takes: bool = SeatFirst.choice(s) != ""   # only BOARDING gives up what it put first
-		if "GUNS OFF" in _ctl._volley_bar.head_now and _ctl._volley_bar.head_now != "GUNS OFF: NO COMMAND DECK":
-			return "the bridge is broken, and my guns read '%s'" % _ctl._volley_bar.head_now   # the ship bar's reason
+		var guns_off := range(s.types.size()).filter(func(i): return s.seat_of[i] == "helm" and Defs.MODULES[s.types[i]].has("weapon") and s.hp[i] > 0.0 and not s.is_online(i))
+		var why := "" if guns_off.is_empty() else "GUN 1 FIRST" if guns_off[0] in SeatFirst.toll(s).off else "NO COMMAND DECK"
+		var head: String = _ctl._volley_bar.head_now
+		print("[hints] my own guns off: %d, over the bar '%s'" % [guns_off.size(), head])
+		if "GUNS OFF" in head and head != "GUNS OFF: " + why:
+			return "my guns are off for %s, and the bar reads '%s'" % [why, head]
+		var tile: Dictionary = _ctl.ship_bar._sys.filter(func(g): return str(g.name) == "PILOT GUNS")[0]
+		if "GUNS OFF" in head and tile.word != why:
+			return "over the gun bar '%s', on the ship bar '%s'" % [head, tile.word]
+		read[why] = true
 		if takes:
 			await _snap("seat_choice")
 		print("[hints] P: %s, takes %s, said %s" % [name, takes, lines])
 		if lines.any(func(l): return l.begins_with(name + ", after the guns people sit at")) != takes:
 			return "P chose %s, the gun takes from it: %s, and it says %s" % [name, takes, lines]
 		lines.clear()
+	if not read.has("GUN 1 FIRST"):
+		return "nowhere did the gun at GUN 1 take my guns: %s" % [read.keys()]
+	# Dana stands up: the reason behind it at once.
+	arena.crew[961].seat = ""
+	arena.crew[961].ship = 0
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(0.4)
+	if "FIRST" in _ctl._volley_bar.head_now:
+		return "nobody sits at GUN 1 any more, and the bar reads '%s'" % _ctl._volley_bar.head_now
 	return ""
 
 

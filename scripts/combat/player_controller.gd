@@ -1716,6 +1716,8 @@ func _boarder_watch(delta: float) -> void:
 	var pays := seat_first.news(s if s != null and s.team == int(me.get("team", -1)) else null, str(me.get("seat", "")))
 	if pays != "":
 		_show_notice(pays)
+	if not seat_first.gone_dark.is_empty():   # a friend sat down, and the pilot's shield is gone for it
+		SelfSound.wind_down(arena, s, seat_first.gone_dark)
 	if s == null or not s.alive or s.team != int(me.get("team", -1)) or float(me.get("dead", 0.0)) > 0.0:
 		_board_rooms.clear()
 		_board_breaks.clear()
