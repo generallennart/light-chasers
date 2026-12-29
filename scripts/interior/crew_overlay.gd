@@ -883,6 +883,7 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, lo
 	# behind it: into the cockpit or the reactor it goes before all but what is in
 	# your own room (vision, 28 Dec: one second left there, the arrow led to a hole).
 	door_job = 0
+	var own_fire := {}   # fire in my room -> its price without that
 	var attacked := _vital_door(s)
 	if not attacked.is_empty() and not _foe_near and controller._board_breaks.is_empty():
 		var into: int = attacked[1]
@@ -891,6 +892,7 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, lo
 		door_word = "%s DOOR" % Interior.place_name(s.types[into])
 		for i in found:
 			if found[i][1] == "FIRE" and Hazards.same_room(s, Interior.tile_of(here), found[i][3]):
+				own_fire[i] = found[i][0]
 				found[i][0] = WORTH["BOARDER DOOR"] - 1.0
 	if not "job_seat" in quiet and not _foe_near and _cockpit_empty(s):
 		for i in s.types.size():
@@ -917,10 +919,31 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, lo
 		if fly and found[i][1] == last or fly and last == "COCKPIT" and found[i][1] == "BROKEN" and not _for_the_fight(s, i):
 			found[i][0] += 1000.0
 	jobs = found.duplicate(true)
-	share.look(arena, s, me_id, here, found, _t, DECK_WAY, STICK)
+	var shared := found.duplicate(true)   # as every screen prices it: what is only mine is out
+	if door_job != 0:
+		for i in shared:
+			if own_fire.has(i):
+				shared[i][0] = own_fire[i]
+	if not helm_cure.is_empty() and shared.has(helm_cure[1]) and not shared.has(DOOR_JOB - Interior.seat_part(s, "helm")):
+		shared[helm_cure[1]][0] -= JobShare.ONE_FLIES
+	share.look(arena, s, me_id, here, shared, _t, DECK_WAY, STICK)
 	for i in found:   # an enemy in your own room is everybody's
 		if share.whose(i) != 0 and found[i][0] > WORTH["BOARDER HERE"]:
 			found[i][0] += JobShare.TAKEN
+	# The order for one and for two (vision, 29 Dec): your own air, a boarder at the
+	# reactor's or cockpit's door, a fire that threatens one of them, flying, the rest.
+	var my_job: int = share.job_of(me_id)
+	before_fly = false
+	if not alone:
+		if share.has_job(me_id) and found.has(my_job) and found[my_job][1] != "BROKEN":   # what the friend's screen counts on goes before all but an enemy in the room
+			found[my_job][0] = minf(found[my_job][0], WORTH["BOARDER DOOR"] - 2.0)
+			before_fly = my_job == door_job and door_job != 0 or share.urgent.has(my_job)
+	else:
+		for i in share.urgent:
+			if found.has(i):
+				found[i][0] = minf(found[i][0], WORTH["BOARDER DOOR"] + 1.0 + 0.001 * found[i][0])
+				before_fly = true
+		before_fly = before_fly or door_job != 0
 	# Your gun bears again: back to it once the job in your hands is done or
 	# left. Fire, holes, boarders and an empty helm go first (vision, 28 Dec).
 	var gun: String = controller._volley_bar.idle.back if controller.get("_volley_bar") != null else ""
@@ -941,13 +964,13 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, lo
 		return 0
 	# The plate that nobody flies and the arrow say one thing.
 	var pick: int = order[0]
-	if door_job != 0 and mend.is_empty() and order.has(door_job) and s.types[DOOR_JOB - door_job] in Defs.BRAINS and found[pick][0] >= WORTH["BOARDER DOOR"] - 1.0:
-		pass   # who is to fly comes to that door first: one goal, no change at it
+	if before_fly and mend.is_empty():
+		pass   # flying waits: one goal, no change at it
 	elif controller.walk_hud != null and controller.walk_hud.nobody and controller.walk_hud.nearer == 0:
 		for q in order:
 			pick = q if (found[q][1] == "COCKPIT" if helm_cure.is_empty() else q == helm_cure[1]) else pick
 	elif not mend.is_empty() and found.has(mend[1]) and mend[1] in order:
-		pick = pick if found[pick][0] < WORTH["FIRE"] and pick != door_job else mend[1]   # a boarder in the room first, one at a door only once you can breathe
+		pick = pick if found[pick][0] < WORTH["FIRE"] and pick != door_job and not share.urgent.has(pick) else mend[1]   # a boarder in the room first, one at a door only once you can breathe
 	elif not _job_at.is_empty() and _job_at[0] != pick and found.has(_job_at[0]) and found[_job_at[0]][1] == _job_at[1] and _job_at[0] in order \
 			and found[_job_at[0]][0] < JobShare.TAKEN and (_t - float(_job_at[2]) < JOB_STAYS and not found[pick][1] in ["FIRE", "BOARDER"] or found[_job_at[0]][0] - found[pick][0] < STICK):
 		pick = _job_at[0]
@@ -1000,7 +1023,8 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, lo
 	return 1
 
 
-const DOOR_JOB := -(1 << 40)   # no person's number reaches it: job = this - the part behind the door
+const DOOR_JOB := JobShare.DOOR_JOB
+var before_fly := false  # my job goes before the empty helm
 var door_job := 0        # the cockpit's or reactor's door a boarder breaks now, 0 = none
 var door_word := ""
 
