@@ -8106,7 +8106,7 @@ func _dock_words() -> String:
 	y.open()
 	var out := ""
 	for rich: bool in [false, true]:
-		econ.set_materials(econ.team_bases(_me.team)[0], {"ferrite": 1100.0 if rich else 320.0, "volatiles": 100.0})
+		econ.set_materials(econ.team_bases(_me.team)[0], {"ferrite": 1100.0 if rich else 500.0, "volatiles": 100.0})   # poor: enough for a Dart, not for a Mallet
 		y.category = "Offensive"
 		y._user_picked = true
 		y.selected = y._designs("Offensive")[0]
