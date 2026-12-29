@@ -7,6 +7,9 @@ extends Node3D
 ## says (PartWear): hurt = amber, taller and brighter; broken = the
 ## same, struck through; lost = a hole. No power, no picture. One draw
 ## call. The table itself is RoomArt._hero_monitors.
+## The desk of an Outpost's gun control place is the same table with only the guns
+## on it (guns_from): a gun that answers is light and has a line to the desk, one
+## that is off is dark and has none; worn and lost as on the captain's table.
 
 const TOP := 0.80         # m, the table's glass
 const OVER := 0.04        # m between the glass and the light
@@ -17,12 +20,14 @@ const LOOK := 0.5         # s between two looks at the ship
 const TALL := 0.022       # m, a tile; a hurt one stands three times as tall
 const AMBER := Color(1.0, 0.78, 0.34)
 
-static var _mat: StandardMaterial3D
+static var _mat: ShaderMaterial
 
 var ship: Node
 var reach := 0.5          # m, the glass from its middle to a side
 var count := 0            # parts shown (guard)
 var hurt := 0
+var guns_from := -1       # the gun control place this desk stands in; -1 = the captain's table
+var answers := 0          # guns that answer (guard)
 var _seen := 0
 var _cell := 0.0          # m a cell on the table; 0 = not measured yet
 var _on := []             # per part: its shape on the table, the same with the line round it
@@ -33,20 +38,17 @@ var _v: PackedVector3Array
 var _c: PackedColorArray
 
 
-static func make(s: Node, glass: float) -> ChartTable:
+static func make(s: Node, glass: float, desk := -1) -> ChartTable:
 	var c := ChartTable.new()
 	c.name = "ChartTable"
 	c.ship = s
 	c.reach = glass
+	c.guns_from = desk
 	if _mat == null:
-		_mat = StandardMaterial3D.new()
-		_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		_mat.vertex_color_use_as_albedo = true
-		_mat.vertex_color_is_srgb = true
 		# Painted in the order it is built, far to near: its layers lie
 		# millimetres apart, too close for the depth of a far camera.
-		_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+		_mat = ShaderMaterial.new()
+		_mat.shader = preload("res://assets/shaders/chart_table.gdshader")
 	c._light = MeshInstance3D.new()
 	c._light.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	c.add_child(c._light)
@@ -64,22 +66,32 @@ func _process(dt: float) -> void:
 
 func refresh() -> void:
 	if _plain.size() != ship.types.size():
-		_plain.assign(Array(ship.types).map(PartWear.plain))
+		_plain.assign(Array(ship.types).map(PartWear.plain if guns_from < 0 else func(t: String) -> bool: return not is_gun(t)))
 	var state := PackedByteArray()
 	if ship.has_power():
 		for i in ship.types.size():
 			var w := PartWear.of(ship, i)
 			# The bar has no row for plain hull: there it is only there or gone.
 			state.append(PartWear.FINE if w != PartWear.GONE and _plain[i] else w)
-	var sum := hash(state)
+	var on := PackedByteArray()
+	if guns_from >= 0 and not state.is_empty():
+		for i in state.size():
+			on.append(int(not _plain[i] and state[i] < PartWear.BROKEN and i < ship.online.size() and ship.online[i] == 1))
+	var sum := hash([state, on])
 	if sum == _seen:
 		return
 	_seen = sum
-	_draw(state)
+	_draw(state, on)
 
 
-func _draw(state: PackedByteArray) -> void:
+## A gun the control places run (CombatShip.cp_group): not point defence, not a tractor.
+static func is_gun(type: String) -> bool:
+	return Defs.MODULES[type].has("cp") and Defs.MODULES[type].has("weapon") and Defs.family(type) != "pd"
+
+
+func _draw(state: PackedByteArray, on: PackedByteArray) -> void:
 	count = 0
+	answers = on.count(1)
 	hurt = 0
 	_light.mesh = null
 	if state.is_empty():
@@ -107,6 +119,9 @@ func _draw(state: PackedByteArray) -> void:
 		var wa := state[a] != PartWear.FINE
 		var wb := state[b] != PartWear.FINE
 		return wb if wa != wb else _on[a][0][0].y < _on[b][0][0].y)
+	if guns_from >= 0:
+		_guns(state, on, line, dark, hull.darkened(0.25))
+		there = []
 	for i: int in there:
 		if state[i] == PartWear.FINE:
 			_block(_grown(_on[i][0], -0.11 * k), TALL, tile)
@@ -150,12 +165,13 @@ func _measure() -> void:
 			var q := (p - mid).abs()
 			far = maxf(far, maxf(maxf(q.x, q.y), (q.x + q.y) / CUT))
 	_cell = (reach * FILL - LINE) / far
+	var line := minf(LINE, 0.3 * _cell)   # a hole one cell wide stays a hole
 	_on = []
 	for o in shapes:
 		var at := PackedVector2Array()
 		for p in o:
 			at.append((p - mid) * _cell)
-		_on.append([at, _grown(at, LINE)])
+		_on.append([at, _grown(at, line)])
 
 
 ## Part i from above, in cells: its box, or the slope of a wedge or a nose.
@@ -173,6 +189,52 @@ func _outline(i: int) -> PackedVector2Array:
 	var a := c - Vector2(0.5, 0.5)
 	var z := a + Vector2(ship.sizes[i].x, ship.sizes[i].z)
 	return PackedVector2Array([a, Vector2(z.x, a.y), z, Vector2(a.x, z.y)])
+
+
+## The guns as round stands: light with a line to the desk = answers; dimmer and
+## without one = off; a bare ring = lost; amber, taller = hurt; struck through = broken.
+func _guns(state: PackedByteArray, on: PackedByteArray, line: Color, dark: Color, dim: Color) -> void:
+	var from := _middle(guns_from)
+	var r := 0.92 * _cell
+	var at := {}
+	for i in state.size():
+		if _plain[i]:
+			continue
+		var p := _middle(i)
+		for _try in 5:   # two decks, one place: beside it, towards the middle
+			if not at.values().any(func(o: Vector2) -> bool: return o.distance_to(p) < 2.1 * r):
+				break
+			p.x -= (1.0 if p.x > 0.0 else -1.0) * 0.5 * r
+		at[i] = p
+		if on[i] == 1:
+			var side := (p - from).normalized().orthogonal() * 0.007
+			_flat(PackedVector2Array([from + side, p + side, p - side, from - side]), 0.0, line)
+	var q := Vector2(0.7, 0.7) * _cell
+	_block(PackedVector2Array([from - q, from + Vector2(q.x, -q.y), from + q, from + Vector2(-q.x, q.y)]), TALL, line)
+	for i: int in at:
+		if state[i] == PartWear.GONE:
+			_flat(_disc(at[i], r), 0.0, dim)
+			_flat(_disc(at[i], r * 0.72), 0.0, Color(0.02, 0.03, 0.045))
+		elif state[i] == PartWear.FINE:
+			_block(_disc(at[i], r), TALL * (2.0 if on[i] == 1 else 1.0), line if on[i] == 1 else dim)
+		else:
+			hurt += 1
+			_block(_disc(at[i], r), TALL * 3.0, AMBER)
+			if state[i] == PartWear.BROKEN:
+				var d := Vector2(0.7, 0.7) * r
+				var wide := Vector2(-0.11, 0.11) * r
+				_flat(PackedVector2Array([at[i] - d + wide, at[i] + d + wide, at[i] + d - wide, at[i] - d - wide]), TALL * 3.0, dark)
+
+
+static func _disc(p: Vector2, r: float) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for n in 10:
+		out.append(p + Vector2.from_angle(TAU * n / 10.0) * r)
+	return out
+
+
+func _middle(i: int) -> Vector2:
+	return (_on[i][0][0] + _on[i][0][2]) * 0.5
 
 
 static func _grown(at: PackedVector2Array, by: float) -> PackedVector2Array:

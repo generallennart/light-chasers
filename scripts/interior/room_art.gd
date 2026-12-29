@@ -27,7 +27,7 @@ const ICONS := {"helm": "helm", "bridge": "helm", "command": "helm", "reactor": 
 	"hatch": "hatch", "cargo": "cargo", "jump": "jump", "jump_l": "jump", "vault": "reactor", "control": "control",
 	# r5 (vision passed): every room type its own symbol.
 	"teleporter": "teleporter", "emitter": "emitter", "prism": "prism", "ward": "ward", "dock": "dock",
-	"yard": "yard", "drones": "bay_mend", "drones_watch": "bay_watch", "drones_guard": "bay_guard", "drones_fight": "bay_fight", "charge": "charge", "mines": "mines", "saw": "saw", "grinder": "grinder", "cloak": "cloak", "ram": "ram", "dock_spike": "dock_spike",
+	"yard": "yard", "gun_desk": "gun_desk", "drones": "bay_mend", "drones_watch": "bay_watch", "drones_guard": "bay_guard", "drones_fight": "bay_fight", "charge": "charge", "mines": "mines", "saw": "saw", "grinder": "grinder", "cloak": "cloak", "ram": "ram", "dock_spike": "dock_spike",
 	"collector": "collector", "refinery": "refinery", "fabricator": "fabricator", "mining": "mining", "strange_seeder": "seeder",
 	"tractor": "tractor", "hook": "hook", "booster": "booster", "ion": "ion", "emp": "emp", "stunner": "stunner",
 	"aperture": "aperture", "firebomb": "firebomb", "breachbomb": "breachbomb", "probe": "probe", "probe2": "probe2"}
@@ -879,6 +879,7 @@ const ROOM_KIT := {
 	"dock": [Color(1.0, 0.85, 0.32), "cabinet", "clamp", "clamp", ""],
 	"dock_spike": [Color(1.0, 0.85, 0.32), "cabinet", "clamp", "clamp", ""],
 	"yard": [Color(1.0, 0.85, 0.32), "cabinet", "clamp", "clamp", ""],
+	"gun_desk": [Color(1.0, 0.5, 0.32), "capbank", "", "", ""],   # the guns' red; its desk: _gun_desk
 	"jump": [Color(0.74, 0.6, 1.0), "capbank", "jump_core", "jump_core", "jump_ring"],
 	"jump_l": [Color(0.74, 0.6, 1.0), "capbank", "jump_core", "jump_core", "jump_ring"],
 	"strange_seeder": [Color(0.86, 0.90, 0.96), "capbank", "", "", ""],   # strange matter is black with white cracks: SeedStand
@@ -1649,6 +1650,24 @@ static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: 
 		for c in [Vector2i(0, 0), Vector2i(w - 1, h - 1)]:
 			_wall_unit(b, at.call(c), Vector2i(0, -1 if c.y == 0 else 1) if h > w else Vector2i(-1 if c.x == 0 else 1, 0))
 		b["hero_pos"] = Vector3.ZERO
+		_key_light(b, f, w, h)
+		return b
+	if type == "gun_desk":   # two switch cabinets, a cable from each to the desk that shows the guns (ChartTable, set in by the interior)
+		b["hero_pos"] = at.call(Vector2i(1, 2)) + Vector3(0, 0, -0.10)
+		var desk := {"root": Node3D.new(), "metal": metal, "acc": b.acc, "lights": b.lights}
+		_hero_monitors(desk, Vector2(0.92, 0.92))
+		desk.root.position = b.hero_pos
+		desk.root.set_meta("solid", true)
+		b.root.add_child(desk.root)
+		b["chart_r"] = desk.chart_r
+		var rubber := _mat_flat(Color(0.07, 0.07, 0.08), 0.8)
+		for q: int in [0, 2]:
+			var c: Vector3 = at.call(Vector2i(q, 0))
+			_wall_unit(b, c, Vector2i(q - 1, 0))
+			var to: Vector3 = b.hero_pos + Vector3((q - 1) * 0.30, 0, -0.10)
+			var from := Vector3(c.x + (q - 1) * 0.10, 0, c.z + 0.30)
+			_box(b, Vector3(from.x, 0.03, (from.z + to.z) * 0.5), Vector3(0.09, 0.06, to.z - from.z), rubber)
+			_box(b, Vector3((from.x + to.x) * 0.5, 0.03, to.z), Vector3(absf(from.x - to.x) + 0.09, 0.06, 0.09), rubber)
 		_key_light(b, f, w, h)
 		return b
 	if f == Fabricator.PART:

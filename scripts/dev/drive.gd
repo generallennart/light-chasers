@@ -900,6 +900,29 @@ func _do(line: String) -> void:
 				if c.ship == s:
 					print("[drive] a table at ", s.to_local(c.global_position), " glass ", c.reach, " parts ", c.count)
 					_arena()._put_on_foot(1, s.ship_id, s.to_local(c.global_position) + Vector3(n.call(1), 0, n.call(2)))
+		"tabletop":   # tabletop NAME: every such table near me from close above, a still each
+			var k := 0
+			for c: ChartTable in get_tree().root.find_children("*", "", true, false).filter(func(q: Node) -> bool: return q is ChartTable):
+				print("[drive] table ", c.ship.display_name(), " guns from ", c.guns_from, " seen ", c.is_visible_in_tree(), " answers ", c.answers, " hurt ", c.hurt)
+				if not c.is_visible_in_tree() or "guns" in w and c.guns_from < 0:
+					continue
+				var v := SubViewport.new()
+				v.size = Vector2i(900, 700)
+				v.world_3d = c.get_world_3d()
+				v.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+				var cam := Camera3D.new()
+				cam.fov = 40.0
+				cam.near = 0.02
+				cam.cull_mask = get_viewport().get_camera_3d().cull_mask
+				v.add_child(cam)
+				add_child(v)
+				cam.global_transform = c.global_transform * Transform3D(Basis(Vector3.RIGHT, -1.3), Vector3(0, 0.85 + 1.0, 0.27))
+				cam.current = true
+				for _k in 3:
+					await RenderingServer.frame_post_draw
+				v.get_texture().get_image().save_png("%s/%s%d.png" % [dir, w[1], k])
+				v.queue_free()
+				k += 1
 		"chart":   # chart DESIGN: the captain's table where I stand shows that ship
 			var a := _arena()
 			var s := _who(a, "me")
@@ -970,6 +993,29 @@ func _do(line: String) -> void:
 				var s: Node = a.ships[a.crew[1].ship if int(a.crew[1].ship) != 0 else a.crew[1].walk]
 				for i in s.hp.size():
 					s.hp[i] *= n.call(1)
+		"homehit":   # homehit FAMILY SHARE [n]: such a part of my Outpost (all, or the nth) keeps so much of its strength; below 0 = it is shot off
+			var a := _arena()
+			var b: Node = a.match_rules.home_base(_who(a, "me").team)
+			var these := range(b.types.size()).filter(func(i): return b.types[i] == w[1])
+			for i: int in these if w.size() < 4 else [these[int(n.call(3))]]:
+				if n.call(2) < 0.0:
+					b.damage_module(i, 9999.0, 0.0, a)
+					b.damage_module(i, 9999.0, 0.0, a)
+				else:
+					b.set_module_hp(i, b.max_hp[i] * n.call(2))
+		"homewalk":   # homewalk FAMILY,FAMILY..: I stand in every such room of my Outpost in turn, a still of each
+			var a := _arena()
+			var b: Node = a.match_rules.home_base(_who(a, "me").team)
+			var tour := RoomTour.new()
+			for i: int in b.types.size():
+				if not (b.types[i] in w[1].split(",") or Defs.family(b.types[i]) in w[1].split(",")):
+					continue
+				a._put_on_foot(1, b.ship_id, tour.spot(b, i))
+				a._sync_crew(a.crew)
+				await _wait(1.2)
+				var c: Vector3i = b.cells[i]
+				get_viewport().get_texture().get_image().save_png("%s/%s_%d_%d_%d.png" % [dir, b.types[i], c.y, c.x, c.z])
+			tour.free()
 		"lose", "stand", "cockpit":   # lose/stand FAMILY [n]: that part is shot away / I stand in it; cockpit SHARE: its battery
 			for a in get_tree().root.find_children("*", "", true, false).filter(func(q): return q.has_method("eva_step_out")):
 				var s: Node = a.ships[a.crew[1].ship if int(a.crew[1].ship) != 0 else a.crew[1].walk]

@@ -975,7 +975,7 @@ static func alarm_room(s: Node, tile: Vector3i) -> String:
 
 
 ## Names that are places by themselves; "BOARDERS IN THE LASER" was none (vision, 24 Dec).
-const PLACES := ["CORRIDOR", "COCKPIT", "BRIDGE", "DECK", "MEDBAY", "BAY", "ROOM", "STORAGE", "HATCH", "VAULT", "DOCK"]
+const PLACES := ["CORRIDOR", "COCKPIT", "BRIDGE", "DECK", "MEDBAY", "BAY", "ROOM", "STORAGE", "HATCH", "VAULT", "DOCK", "CONTROL"]
 
 
 ## The room of a part as people say it; walkable hull is a corridor.
@@ -993,7 +993,7 @@ static func module_label(type: String) -> String:
 	if Defs.family(type) != type:
 		# Variants by their own name (cheap laser, M cannon ...), never a blanket "BIG".
 		return Clarity.part_name(type).to_upper()
-	return {"helm": "COCKPIT", "bridge": "BRIDGE", "command": "COMMAND DECK", "reactor": "REACTOR", "thruster": "THRUSTER", "shield": "SHIELD GEN",
+	return {"helm": "COCKPIT", "bridge": "BRIDGE", "command": "COMMAND DECK", "gun_desk": "GUN CONTROL", "reactor": "REACTOR", "thruster": "THRUSTER", "shield": "SHIELD GEN",
 		"laser": "LASER", "cannon": "CANNON", "rocket": "MISSILES", "pd": "POINT DEF",
 		"medbay": "MEDBAY\nstand here to heal", "pod": Keybinds.fmt("BOARDING POD\n{use}: fire it where you look"), "dock_spike": "DOCKING SPIKE", "strange_seeder": "SEEDER", "scanner": "SCANNER", "deep_scanner": "DEEP SCANNER",
 		"hull": "", "armor": "ARMOUR", "spikes": "SPIKE PLATES",
@@ -2046,9 +2046,9 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 		rack.position = node.transform * (machine.hero_pos as Vector3)
 		root.add_child(rack)
 		machine["bay_rack"] = rack
-	if Defs.family(type) in ["bridge", "command"] and machine.has("chart_r"):
+	if machine.has("chart_r") and (Defs.family(type) in ["bridge", "command"] or type == "gun_desk"):
 		var squeeze := node.transform.basis.get_scale()
-		var chart := ChartTable.make(ship, float(machine.chart_r) * minf(squeeze.x, squeeze.z))
+		var chart := ChartTable.make(ship, float(machine.chart_r) * minf(squeeze.x, squeeze.z), i if type == "gun_desk" else -1)
 		chart.position = node.transform * (machine.hero_pos as Vector3)
 		root.add_child(chart)
 		machine["chart"] = chart
