@@ -519,6 +519,10 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 		if CLOUD_COST.has(s.type) and s.homes.is_empty():
 			_pace_cloud(s)
 		s["info"] = _info(g, s)
+	if "--swap-homes" in OS.get_cmdline_user_args() and int(g.teams) == 2:   # measuring: the same galaxy, each team in the other's home
+		for s in g.systems:
+			s.homes = s.homes.map(func(t): return 1 - int(t))
+		print("[soak] HOMES SWAPPED")
 	return g
 
 
