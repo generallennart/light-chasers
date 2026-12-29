@@ -39,6 +39,7 @@ const RING_LEAD := 3.0         # s before thrown rock reaches you that you hear 
 const HURT := 0.6              # an event that hurts your ship is heard at least at this level, however far off it is
 const HALF_KNOWN := 8.0       # s beside a half of the broken planet, then its grinding sinks ...
 const HALF_LOW := 0.3         # ... to this: whoever waits there must hear a cloak or a warhead's doors (vision)
+const TURNS_DB := -4.0        # dB, a star turning to strange matter
 const WARN_RISE := 4.0        # s before a warned event: the rising rumble
 
 static var beds_off: Array = []   # dev (news clip): the same moment without this bed
@@ -55,6 +56,7 @@ var _riders: Array = []           # [one-shot player, direction]
 var _t := 0.0
 var _warn_done: Dictionary = {}   # "sys:until" -> true
 var _sweep_done := -1
+var _turning: Dictionary = {}     # sys -> how far a seeded system had turned a tick ago
 var _infall := [0.0, -9.0]        # [u, ticks s] while our ship falls past a horizon
 
 
@@ -132,6 +134,7 @@ func _process(delta: float) -> void:
 		_level[bed] = cur
 		_drive(bed, cur, L, w[1], w[2])
 	_warnings(L)
+	_star_turns(L)
 	_pulsar(L)
 
 
@@ -260,6 +263,19 @@ func _drive(bed: String, lvl: float, L: Vector3, src: Vector3, pitch: float) -> 
 		p.pitch_scale = pitch
 	if not p.playing:
 		p.play(randf() * maxf(p.stream.get_length() - 0.5, 0.0))
+
+
+## A seeded system's star turns to strange matter: lake ice breaks, once, for
+## everybody in that system and equally loud anywhere in it (vision, 29 Dec): from
+## now on its wind eats ships. Who comes later hears the bed.
+func _star_turns(L: Vector3) -> void:
+	var ph := _ph()
+	for sys: int in ph.seeds:
+		var s: Dictionary = galaxy.system(sys)
+		var p: float = ph.seed_progress(s)
+		if p >= Phenomena.STAR_TURNS and float(_turning.get(sys, 1.0)) < Phenomena.STAR_TURNS and _sys_at(L) == sys:
+			_at("sp_star_turns", L, s.offset, TURNS_DB)
+		_turning[sys] = p
 
 
 ## Warned events (flares, quakes, eruptions, novae, mergers...): a rumble

@@ -473,6 +473,8 @@ func _go() -> void:
 			await _lost()
 		"beaten":
 			await _beaten()
+		"starturn":
+			await _star_turn()
 		"wreck":
 			await _wreck()
 		"yours":
@@ -762,6 +764,26 @@ func _beaten() -> void:
 						Sfx.weapon(_s.types[i], _s.to_global(_s.cell_pos(i)))
 			await _wait(1.0)
 		o.visible = false
+
+
+## The star of this system turns to strange matter: seen from far off, then under our guns.
+func _star_turn() -> void:
+	var ph: Node = arena.galaxy.phenomena
+	var sys := int(_s.system)
+	for guns in [false, true]:
+		ph.seeds.erase(sys)
+		ph._star_told.erase(sys)
+		ph.seed_system(sys, int(_s.team))
+		await _wait(0.5)
+		ph.seeds[sys].at = ph.clock() - float(ph.seeds[sys].dur) * 0.6 + 3.0
+		await _wait(2.5)
+		_say("the star turns, %d km off%s" % [int(_s.global_position.distance_to(arena.galaxy.system(sys).offset) / 1000.0), ", our guns firing" if guns else ""])
+		for k in 7:
+			if guns:
+				for i in _s.types.size():
+					if Defs.MODULES[_s.types[i]].has("weapon"):
+						Sfx.weapon(_s.types[i], _s.to_global(_s.cell_pos(i)))
+			await _wait(1.0)
 
 
 ## On foot: where a fire and a hole are, a part that works again, one that is gone.
