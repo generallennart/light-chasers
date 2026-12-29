@@ -490,7 +490,7 @@ func _run() -> void:
 		# System wind: a shield turned to the star keeps it off; a bare Dart converts.
 		var wl: Vector3 = Vector3(0, 0, Gen.star_reach(sy) + 2500.0)
 		ph.bench_no_wind = true
-		var a := await _spawn("Lancer", sy.offset + wl)
+		var a := await _spawn("Vanguard", sy.offset + wl)   # (the Lancer has no shield any more)
 		var d := await _spawn("Dart", sy.offset + wl + Vector3(400, 0, 0))
 		_shields_up(a)
 		var arc_a := _front_arc(a)
@@ -507,7 +507,7 @@ func _run() -> void:
 				rd = int(d.get_meta("strange_hits", 0))
 			await _wait(1.0)
 		var ra: int = a.get_meta("strange_hits", 0) if _ok(a) else 99
-		_check("strange_wind", ra == 0 and rd > 0, "20 s in the strangelet wind: Lancer shield to the star %d parts touched; unshielded Dart %d" % [ra, rd])
+		_check("strange_wind", ra == 0 and rd > 0, "20 s in the strangelet wind: Vanguard shield to the star %d parts touched; unshielded Dart %d" % [ra, rd])
 		_bare.erase(d.ship_id if _ok(d) else -1)
 		_gone(a)
 		_gone(d)
@@ -1305,6 +1305,199 @@ func _run() -> void:
 			"separation %d -> %d m at 95%%; merged: one hole %s; near ship %d%% -> %d%%, far %d%% -> %d%%; hole 60 s later %d m from centre" % [sep0, sep9, one, hn, _hp(near), hf, _hp(far), int(p1.length())])
 		_gone(near)
 		_gone(far)
+	# One part is eaten and nothing more comes in (shield up, or out of the wind):
+	# how many ships live, and how long the others have.
+	# A home that has turned, full wind: how long a crewed ship lives with its first
+	# shield to the star, and with it turned away.
+	# The field that turns with its star: how long do all six pieces take, and does the miner live?
+	if only == "strange_mine":
+		StrangeField.FLAG = true
+		ph.seed_system(sy.id, 1)
+		ph.seeds[sy.id].at = ph.clock() - float(ph.seeds[sy.id].dur) * 0.97
+		await _wait(1.0)
+		var f: Dictionary = ph.strange_field
+		for n in ["Gleaner", "Prospector", "Reclaimer"]:
+			for i in f.rocks:   # whole again for each
+				arena.rock_info[i].amount = float(f.rocks[i])
+				arena.economy.asteroids.renew(i)
+			var first: Vector3 = arena.rocks[f.rocks.keys()[0]][0]
+			var m := await _spawn(n, first + Vector3(0, 0, 200), false)
+			_shields_up(m)
+			var t0: float = ph.clock()
+			var way := 0.0
+			var at: Vector3 = first
+			var done := []
+			for i in f.rocks:
+				var c: Vector3 = arena.rocks[i][0]
+				way += at.distance_to(c) / maxf(float(m.own_top), 5.0)
+				at = c
+				var t1: float = ph.clock()
+				while _ok(m) and ph.clock() - t1 < 90.0 and Storage.current.count(m, "strange_matter") < done.size() + 1:
+					ph.seeds[sy.id].at = ph.clock() - float(ph.seeds[sy.id].dur) * 0.97
+					m.global_position = c + Vector3(0, 0, float(arena.rocks[i][1]) + m.radius + 25.0)
+					m.global_basis = Basis.IDENTITY
+					m.velocity = Vector3.ZERO
+					await get_tree().physics_frame
+				done.append(roundi(ph.clock() - t1))
+			print("STRANGE MINE %s: %s, seconds a piece %s, %d aboard, all %d s and some %d s of way between the rocks; bitten %s; %d mining lasers" % [n, "whole" if _ok(m) else "LOST", done, Storage.current.count(m, "strange_matter") if _ok(m) else -1, ph.clock() - t0, way, ph.eaten.has(m.ship_id), m.types.count("mining")])
+			if is_instance_valid(m):
+				_gone(m)
+	if only == "wind_jump":   # no shield left in the wind: SPACE held so many seconds after the count began
+		ph.seed_system(int(sy.id), -1)
+		ph.seeds[sy.id].at = ph.clock() - float(ph.seeds[sy.id].dur) * 0.97
+		var fly: Array = []
+		for design: String in DesignLib.names():
+			if fly.size() >= 15:
+				break
+			for press: float in [1.0, 3.0, 4.5]:
+				var s := await _spawn(design, sy.offset + Vector3(Gen.radius_of(sy) * 0.8, 900.0 + fly.size() * 600.0, 0))
+				if ShipSystems.can_jump_size(s) != "" or s.shield_mods.is_empty():
+					_gone(s)
+					break
+				arena.economy.jumps_left[s.ship_id] = 2
+				s.set_meta("dev_helm", {"pilot": 1, "lock": false, "heading": -s.global_basis.z, "move": Vector3(0, 0, -1), "volley": 0, "ejump": 0})
+				fly.append({"s": s, "n": design, "press": press, "began": -1.0, "out": -1.0, "bit": -1.0, "hold": s.global_position, "note": ""})
+		while fly.any(func(p): return p.out < 0.0 and p.bit < 0.0):
+			ph.seeds[sy.id].at = ph.clock() - float(ph.seeds[sy.id].dur) * 0.97
+			await get_tree().physics_frame
+			for p in fly:
+				if p.out >= 0.0 or p.bit >= 0.0:
+					continue
+				var s: Node = p.s
+				if not _ok(s) or ph.eaten.has(s.ship_id):
+					p.bit = ph.clock() - p.began
+					continue
+				if arena.galaxy.ship_system(s) != int(sy.id):
+					p.out = ph.clock() - p.began
+					continue
+				for i in s.shield_arc_hp.size():
+					s.shield_arc_hp[i] = 0.0
+					s._arc_delay[i] = 8.0   # shot down
+				if p.began < 0.0 and ph.bite_in(s.ship_id) >= 0.0:
+					p.began = ph.clock()
+				if p.began >= 0.0 and ph.clock() - p.began >= p.press:
+					s.get_meta("dev_helm").ejump = 1
+				p.note = s.jump_note if s.jump_note != "" else p.note
+		for p in fly:
+			print("WIND JUMP %s, SPACE at %.1f s: %s %s" % [p.n, p.press, "OUT after %.1f s" % p.out if p.out >= 0.0 else "BITTEN after %.1f s" % p.bit, p.note])
+		_check("wind_jump", not fly.is_empty() and fly.all(func(p): return p.out >= 0.0), "%d of %d out of the wind before the bite" % [fly.filter(func(p): return p.out >= 0.0).size(), fly.size()])
+	if only == "wind_reboot":
+		# A shield shot down in the wind with a full battery comes back, whenever it fell
+		# (QA, 29 Dec: 2 of 5 fell again at once, for good).
+		ph.seed_system(int(sy.id), -1)
+		var hit: Array = []
+		for k in 12:
+			var s := await _spawn(["Shell", "Vanguard"][k % 2], sy.offset + Vector3(Gen.radius_of(sy) * 0.8, 900.0, k * 900.0))
+			s.set_meta("lab_crew", "hostile")
+			_face_star(s, sy, 0)
+			_shields_up(s)
+			hit.append({"s": s, "at": s.global_transform, "back": -1.0, "falls": 0, "up": false, "left": 8.0 + k * 0.05})
+		for p in hit:
+			for a in p.s.shield_arc_hp.size():
+				p.s.shield_arc_hp[a] = 0.0
+				p.s._arc_delay[a] = p.left
+		var t0: float = ph.clock()
+		while ph.clock() - t0 < 40.0:
+			ph.seeds[sy.id].at = ph.clock() - float(ph.seeds[sy.id].dur) * 0.97
+			await get_tree().physics_frame
+			for p in hit:
+				if not _ok(p.s):
+					continue
+				p.s.global_transform = p.at
+				var best: float = Array(p.s.shield_arc_hp).max()
+				if p.up and best <= 0.0:
+					p.falls += 1
+				p.up = best > 0.0
+				if p.back < 0.0 and best > 50.0:
+					p.back = ph.clock() - t0
+		_check("wind_reboot", hit.all(func(p): return _ok(p.s) and p.back >= 0.0 and p.back < 12.0 and p.falls == 0), "shot down in the wind, battery full, 12 moments: over 50 HP again after %s s, fell again %s times" % [hit.map(func(p): return snappedf(p.back, 0.1)), hit.map(func(p): return p.falls)])
+		for p in hit:
+			_gone(p.s)
+		ph.seeds.erase(sy.id)
+	if only == "wind_shield":
+		ph.seed_system(int(sy.id), -1)
+		ph.seeds[sy.id].at = ph.clock() - float(ph.seeds[sy.id].dur) * 0.97   # (no burst yet)
+		var all: Array = []
+		for design: String in ["Shell", "Vanguard", "Reclaimer", "Watchtower", "Citadel"]:
+			for away: bool in [false, true]:
+				var s := await _spawn(design, sy.offset + Vector3(Gen.radius_of(sy) * 0.8, 900.0, all.size() * 900.0))
+				s.set_meta("lab_crew", "hostile")   # a whole crew of its own, at the helm nobody turns it
+				_face_star(s, sy, 0)
+				if away:
+					s.global_transform.basis = Basis(Vector3.UP, PI) * s.global_transform.basis
+				_shields_up(s)
+				all.append({"s": s, "at": s.global_transform, "n": "%s, %s" % [design, "turned away" if away else "to the star"], "bit": -1, "low": 1.0e9, "end": -1, "pool": []})
+		var from: float = ph.clock()
+		while ph.clock() - from < 180.0:
+			ph.seeds[sy.id].at = ph.clock() - float(ph.seeds[sy.id].dur) * 0.97
+			await get_tree().physics_frame
+			for p in all:
+				var secs := roundi(ph.clock() - from)
+				if not _ok(p.s):
+					p.end = secs if p.end < 0 else p.end
+					continue
+				p.s.global_transform = p.at
+				p.low = minf(p.low, Array(p.s.shield_arc_hp).max())
+				if secs % 30 == 0 and p.pool.size() <= secs / 30:
+					p.pool.append(Array(p.s.shield_arc_hp).map(func(v): return roundi(v)))
+				if p.bit < 0 and int(p.s.get_meta("strange_hits", 0)) > 0:
+					p.bit = secs
+		_check("wind_shield", all.all(func(p): return _ok(p.s) and p.bit < 0), "five kinds of ship, to the star and turned away, full crew: %d of %d whole after 180 s of full wind" % [all.filter(func(p): return _ok(p.s) and p.bit < 0).size(), all.size()])
+		# Its shield shot down, and one nobody brings a battery to: both are bitten.
+		var down := await _spawn("Shell", sy.offset + Vector3(Gen.radius_of(sy) * 0.8, 3000.0, 0))
+		var dry := await _spawn("Shell", sy.offset + Vector3(Gen.radius_of(sy) * 0.8, 3000.0, 900))
+		_shields_up(down)
+		_shields_up(dry)
+		_bare[down.ship_id] = true
+		var ends := [-1, -1]
+		from = ph.clock()
+		while ph.clock() - from < 120.0 and ends.min() < 0:
+			ph.seeds[sy.id].at = ph.clock() - float(ph.seeds[sy.id].dur) * 0.97
+			await get_tree().physics_frame
+			for k in 2:
+				var s: Node = [down, dry][k]
+				if ends[k] < 0 and (not _ok(s) or int(s.get_meta("strange_hits", 0)) > 0):
+					ends[k] = roundi(ph.clock() - from)
+				if k == 1 and _ok(s):
+					s.store[s.shield_mods[0]] = 0.0
+		_check("wind_bare", ends[0] >= 0 and ends[1] >= 30, "shield down: bitten after %d s; no battery: after %d s" % ends)
+		_gone(down)
+		_gone(dry)
+		# What it costs: battery segments spent in 60 s, whoever refills them.
+		for n in ["Ranger", "Vanguard"]:
+			var c := await _spawn(n, sy.offset + Vector3(Gen.radius_of(sy) * 0.8, 3000.0, 1800))
+			_shields_up(c)
+			var spent := 0.0
+			var was := {}
+			from = ph.clock()
+			while ph.clock() - from < 60.0 and _ok(c):
+				ph.seeds[sy.id].at = ph.clock() - float(ph.seeds[sy.id].dur) * 0.97
+				await get_tree().physics_frame
+				for i in c.shield_mods:
+					spent += maxf(0.0, float(was.get(i, c.store[i])) - c.store[i])
+					was[i] = c.store[i]
+			print("WIND COST %s: %d shields, %.1f battery segments in 60 s, holds %s" % [n, c.shield_mods.size(), spent, str(Array(c.shield_mods).map(func(i): return c.store_max[i]))])
+			_gone(c)
+		for p in all:
+			print("WIND SHIELD %s: bitten %s, lost %s, best arc at least %d, arcs every 30 s %s" % [p.n, "never" if p.bit < 0 else "%d s" % p.bit, "never" if p.end < 0 else "%d s" % p.end, roundi(p.low), p.pool])
+			_gone(p.s)
+		ph.seeds.erase(sy.id)
+	if only == "one_bite":
+		for design: String in ["Dart", "Gleaner", "Ranger", "Shell", "Vanguard"]:
+			var ships: Array = []
+			for k in 8:
+				ships.append(await _spawn(design, sy.offset + Vector3(Gen.radius_of(sy) * 0.8 + k * 400.0, 900.0, 0)))
+			var from: float = ph.clock()
+			for s in ships:
+				ph._infect(s, s.global_position + Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * 5000.0)
+			var ends: Array = []
+			while ph.clock() - from < 150.0:
+				await _wait(1.0)
+				while ends.size() < ships.filter(func(s): return not _ok(s)).size():
+					ends.append(roundi(ph.clock() - from))
+			print("ONE BITE %s: %d of 8 live, hulls %s, the others lost after %s s" % [design, 8 - ends.size(), ships.filter(func(s): return _ok(s)).map(func(s): return _hp(s)), ends])
+			for s in ships:
+				_gone(s)
 	# Strange seed: about 7 minutes; hidden until an ally sees it or the star turns.
 	if _want("seed") and int(galaxy.data.teams) > 0:
 		var other := -1
@@ -1385,7 +1578,7 @@ func _run() -> void:
 				_strange_done = true
 				# Shielded and flying into the flux with a shield ahead: no contact.
 				ph.bench_no_wind = true
-				var s := await _spawn("Lancer", fp)
+				var s := await _spawn("Vanguard", fp)
 				_shields_up(s)
 				var arc := _front_arc(s)
 				var sh0: float = s.shield_hp if _ok(s) else 0.0
@@ -1400,7 +1593,7 @@ func _run() -> void:
 					await _wait(1.0)
 					drained += maxf(before - s.shield_arc_hp[arc], 0.0)
 				var rot: Array = range(int(s.get_meta("strange_hits", 0))) if _ok(s) else ["dead"]
-				_check("strange_shield", arc >= 0 and rot.is_empty() and drained > 50.0, "Lancer 10 s in strangelets behind a shield: %d parts rotting, shield took %d HP (shield %d at start)" % [rot.size(), drained, sh0])
+				_check("strange_shield", arc >= 0 and rot.is_empty() and drained > 50.0, "Vanguard 10 s in strangelets behind a shield: %d parts rotting, shield took %d HP (shield %d at start)" % [rot.size(), drained, sh0])
 				_gone(s)
 				# Same cloud, shields knocked out: parts convert.
 				s = await _spawn("Lancer", fp)

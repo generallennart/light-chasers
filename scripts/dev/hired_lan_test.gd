@@ -76,6 +76,7 @@ func _client() -> void:
 	if not said.contains("crewmate can man it"):
 		await _end("the empty gun says '%s'" % said)
 		return
+	await _wait(2.0)   # a loaded host looks seldom: each state stands long enough to be seen there
 	arena.economy.request_crew_drone.rpc_id(1)
 	if not await _until(func(): return s.crew_drones == 1 and Array(s.crew_jobs) == ["carry"] and s.house_drones.has(-1) and CrewDrones.health(s, 0) == 1.0, 10.0):
 		await _end("I bought one and see %d, told %s, %s" % [s.crew_drones, s.crew_jobs, s.house_drones])
@@ -89,6 +90,7 @@ func _client() -> void:
 	if not await _until(func(): return arena.bot_at(s, guns[0]) and CrewDrones.health(s, 0) == 1.0, 40.0):
 		await _end("I told it %s and see it at %s, told %s" % [guns[0], s.hand_seats, s.crew_jobs])
 		return
+	await _wait(2.0)
 	arena.request_seat.rpc_id(1, s.ship_id, guns[0])
 	if not await _until(func(): return arena.crew[me].seat == guns[0] and s.hand_seats.is_empty(), 10.0):
 		await _end("I ask for %s and sit at '%s' (%s)" % [guns[0], arena.crew[me].seat, s.hand_seats])

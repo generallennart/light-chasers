@@ -9,6 +9,9 @@ extends Node
 ## --soak-hide=MIN: at that minute team 1 is beaten (no Outpost, two ships) and
 ## hides far from everything with its Core aboard; does the match still end?
 ##
+## --soak-turned=MIN: at that minute team 0's home has turned to strange matter; what is
+## printed and flown out there from then on, and what the wind eats, in "[turned]" lines.
+##
 ## Prints "[soak] min N ..." lines and a final "[soak] END ..." line.
 
 var econ: Node
@@ -53,6 +56,8 @@ var _stay_team := 0
 var _next_crew := 0.0
 var _posts := 0
 var _hide_at := -1.0
+var _turn_at := -1.0
+var _turned := {}   # ship id -> its name: at home when it turned, or out of the yard since
 
 
 func _beat_and_hide(rules: Node, t: float) -> void:
@@ -107,6 +112,8 @@ func _ready() -> void:
 		elif a.begins_with("--soak-stay-team="):
 			_stay_team = int(a.get_slice("=", 1))
 	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--soak-turned="):
+			_turn_at = float(arg.trim_prefix("--soak-turned="))
 		if arg.begins_with("--soak-hide="):
 			_hide_at = float(arg.trim_prefix("--soak-hide="))
 		if arg.begins_with("--survey-price="):   # price of the first survey (400), for a quick look
@@ -301,6 +308,8 @@ func _physics_process(_delta: float) -> void:
 		_stage_trip(rules, t)
 		_track_still(rules, t)
 		_track_quiet(rules, t)
+	if _turn_at >= 0.0 and t >= _turn_at * 60.0 and rules != null:
+		_step_turned(t, rules)
 	if _hide_at >= 0.0 and t >= _hide_at * 60.0 and rules != null:
 		_hide_at = -1.0
 		_beat_and_hide(rules, t)
@@ -843,3 +852,27 @@ func _scan_fights(t: float) -> void:
 			_fights.append([t, mini(a, b), maxi(a, b), sy, _place(sh, sy)])
 		elif a == 8 or b == 8:
 			_pirate_fights += 1
+
+
+func _step_turned(t: float, rules: Node) -> void:
+	var base: Node = rules.home_base(0)
+	if base == null:
+		return
+	var ph: Node = arena.galaxy.phenomena
+	var sys: int = arena.galaxy.ship_system(base)
+	if not ph.seeds.has(sys):
+		ph.seed_system(sys, 1)
+		ph.seeds[sys].at = ph.clock() - float(ph.seeds[sys].dur) * Phenomena.STAR_TURNS
+		_turned[-1] = "begun"
+	for s: Node in arena.ships.values():
+		if s.team != 0 or s.design.get("base", false):
+			continue
+		var what := "in the hangar" if s.stowed else "out"
+		var had: Array = _turned.get(s.ship_id, ["", ""])
+		if s.alive and had[1] != what:
+			print("[turned] %.1f %s (%d) %s, %s%s" % [t / 60.0, s.design.name, s.ship_id, what, "no shield" if StrangeWarn.bare_design(s.design) else "shield", "" if had[0] != "" else ", first seen"])
+			_turned[s.ship_id] = [str(s.design.name), what]
+	for id in _turned.keys():
+		if id > 0 and _turned[id][1] != "lost" and (not arena.ships.has(id) or not arena.ships[id].alive):
+			print("[turned] %.1f %s (%d) lost" % [t / 60.0, _turned[id][0], id])
+			_turned[id][1] = "lost"

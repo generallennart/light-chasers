@@ -113,9 +113,10 @@ func _shot_at(s: Node) -> bool:
 	return false
 
 
-## DESIGN A SHIP ("" = your draft) or CHANGE THIS SHIP (a copy of `change`).
+## DESIGN A SHIP ("" = your draft), EDIT THIS DESIGN (a copy of `change`) or
+## CHANGE MY SHIP (`mine`: the ship you sit in, as it flies).
 ## Returns the reason when it does not open.
-func open(change := "") -> String:
+func open(change := "", mine: Node = null) -> String:
 	var why := refusal()
 	if why != "":
 		return why
@@ -138,10 +139,31 @@ func open(change := "") -> String:
 		arena.controller.said.connect(_on_said)
 	arena.controller._call("set_designing", [true, false])
 	_told_edit = false
-	if change != "":
+	builder.to_print = mine == null
+	if mine != null:
+		builder.match_mine(mine)
+	elif change != "":
 		builder.match_change(change)
+	if DrawAlong.on():
+		var line := DrawLine.of(arena)
+		line.opened(builder)
+		if not line.told.is_connected(_line_told):
+			line.told.connect(_line_told)
+			line.changed.connect(_line_changed)
+		_line_changed()
 	_cover(true)
 	return ""
+
+
+func _line_told(text: String) -> void:
+	if builder:
+		builder._say(text)
+
+
+func _line_changed() -> void:
+	if builder:
+		builder.draw_along.refresh(builder._shared_line())
+		builder._ed_dirty = true
 
 
 ## Back to the match. `why` = the trouble that closed it, "" when you did.
@@ -151,6 +173,8 @@ func close(why := "") -> void:
 	is_open = false
 	closed_ms = Time.get_ticks_msec()
 	builder.keep_draft()
+	if DrawAlong.on():
+		DrawLine.of(arena).closed()
 	builder.set_shown(false)
 	builder.process_mode = Node.PROCESS_MODE_DISABLED
 	_strip.get_parent().visible = false
@@ -208,7 +232,7 @@ func _process(_delta: float) -> void:
 		_told_edit = editing
 		arena.controller._call("set_designing", [true, editing])
 	_save_t += delta
-	if _save_t > 10.0:
+	if _save_t > 10.0 and not builder.part_move.held():   # the draft would put the dragged part back
 		_save_t = 0.0
 		builder.keep_draft()
 	if not _news.is_empty():
@@ -264,6 +288,7 @@ func _watch(delta: float) -> void:
 
 var _mine: Array = []             # your jobs in the team's queue, as last seen
 var _done := ""                   # the last ship of yours that came out of the yard
+var _changed := false             # it was a change to a ship at the dock, not a new one
 var _was_in := 0                  # the ship you were in while it was printed
 
 
@@ -281,11 +306,15 @@ func _watch_prints() -> void:
 			continue
 		ahead += maxf(float(j[4]) - float(j[11]), 0.0)
 		if j[2] == multiplayer.get_unique_id():
-			now.append({"name": str(j[1]), "left": ahead, "begun": bool(j[6]), "short": str(j[10]), "after": before})
+			now.append({"name": str(j[1]), "left": ahead, "begun": bool(j[6]), "short": str(j[10]), "after": before,
+				"wait": str(j[13][1]) if j.size() > 13 and not j[13].is_empty() else "", "change": j.size() > 13 and not j[13].is_empty()})
 		before = str(j[1])
 	if now.size() < _mine.size():
 		if _mine[0].begun:
 			_done = _mine[0].name
+			_changed = _mine[0].change
+			if _changed and builder and builder._status.text == builder.ORDERED:
+				builder._say("")
 	elif now.size() > _mine.size():
 		_done = ""
 	_mine = now
@@ -293,16 +322,30 @@ func _watch_prints() -> void:
 		_was_in = ship().ship_id if ship() != null else 0
 
 
+## "is changed" is old news with the next click.
+func _input(event: InputEvent) -> void:
+	if is_open and _changed and _done != "" and event is InputEventMouseButton and event.pressed:
+		_done = ""
+
+
 ## One line about your print, "" when there is none.
 func print_line() -> String:
 	if not _mine.is_empty():
 		var j: Dictionary = _mine[0]
+		for o in _mine:   # the ship you sit in comes before the one you wait for
+			if o.change:
+				j = o
+				break
+		if j.wait != "":
+			return "Your change %s" % RefitBar.plain(j.wait)
 		if j.short != "":
 			return "%s: the yard waits for %s" % [j.name, Items.label(j.short)]
-		return "%s: ready in %d s at your base%s%s" % [j.name, ceili(j.left), (", after %s" % j.after) if j.after != "" else "",
+		return "%s in %d s%s%s" % [(j.name + ": changed") if j.change else (j.name + ": ready"), ceili(j.left), ("" if j.change else " at your base") + ((", after %s" % j.after) if j.after != "" else ""),
 			("   +%d more" % (_mine.size() - 1)) if _mine.size() > 1 else ""]
 	if _done == "":
 		return ""
+	if _changed:
+		return "%s is changed: ready to fly" % _done
 	var s := ship()
 	if s != null and s.ship_id != _was_in and str(s.design.get("name", "")) == _done:
 		return "%s READY: you are aboard" % _done
@@ -412,7 +455,10 @@ func _button(right: float, text: String, col: Color, f: Callable) -> float:
 	return r.position.x - 8.0
 
 
+var burns := false   # guard: the strip shows the triangle
+
 func _draw_strip() -> void:
+	burns = false
 	_btns.clear()
 	var st := status()
 	var font := ThemeDB.fallback_font
@@ -426,11 +472,15 @@ func _draw_strip() -> void:
 	var x := 14.0
 	if st.bad:
 		var c := Vector2(24, STRIP_H * 0.5)
-		var pts := PackedVector2Array()
-		for i in 8:
-			pts.append(c + Vector2.from_angle(PI / 8.0 + i * PI / 4.0) * 12.0)
-		_strip.draw_colored_polygon(pts, Color.WHITE)
-		_strip.draw_string(font, c + Vector2(-3.5, 7), "!", HORIZONTAL_ALIGNMENT_LEFT, -1, 19, Color(0.42, 0.06, 0.05))
+		burns = "IS ON FIRE" in st.text   # you can put it out: the triangle (DangerSign)
+		if burns:
+			DangerSign.triangle(_strip, c, 11.0, Color.WHITE)
+		else:
+			var pts := PackedVector2Array()
+			for i in 8:
+				pts.append(c + Vector2.from_angle(PI / 8.0 + i * PI / 4.0) * 12.0)
+			_strip.draw_colored_polygon(pts, Color.WHITE)
+			_strip.draw_string(font, c + Vector2(-3.5, 7), "!", HORIZONTAL_ALIGNMENT_LEFT, -1, 19, Color(0.42, 0.06, 0.05))
 		x = 46.0
 	var fs := 17 if st.bad else 15
 	var room := right - x - 10.0

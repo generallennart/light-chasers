@@ -34,10 +34,15 @@ move_down={"deadzone": 0.2, "events": [Object(InputEventKey,"resource_local_to_s
 
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
+limits/opengl/max_renderable_lights=256
 
 [shader_globals]
 
 lc_star={
+"type": "vec3",
+"value": Vector3(1, 1, 1)
+}
+lc_day={
 "type": "vec3",
 "value": Vector3(1, 1, 1)
 }

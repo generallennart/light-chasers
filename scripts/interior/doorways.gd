@@ -17,8 +17,6 @@ class_name Doorways
 ## cell_owner and types) both use them, so they always agree.
 
 const DECK_HATCH := 6
-## What one door or deck hatch costs (the economy adds it to the design).
-const COST := {"ferrite": 4, "lumen": 1}
 const HATCH_WEIGHT := 2.0     # auto doors take two doors before one hatch
 const SIX := [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 0, 1), Vector3i(0, 0, -1), Vector3i(0, 1, 0), Vector3i(0, -1, 0)]
 const STEPS := [Vector3i(1, 0, 0), Vector3i(0, 0, 1), Vector3i(0, 1, 0)]

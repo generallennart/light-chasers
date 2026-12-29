@@ -68,13 +68,97 @@ func _run() -> void:
 		_size = size
 		get_window().size = size
 		await _wait(0.3)
-		for part: Callable in [_one_name, _plate_at_once, _arrows, _over_tip, _way_out, _stays_chosen, _airless_helm, _never_deadly, _way_shut, _fetch_stands, _fetch_rounds, _nobody_flies, _one_order, _two_orders, _one_goal, _shares, _idle_gun, _sits_again, _boarder_down, _boarder_breaks, _ahead, _below, _health_line, _hunted, _rows, _free_gun, _true_ways]:   # the last breaks the ship
+		for part: Callable in [_one_name, _plate_at_once, _arrows, _over_tip, _way_out, _stays_chosen, _airless_helm, _never_deadly, _way_shut, _fetch_stands, _fetch_rounds, _nobody_flies, _one_order, _two_orders, _one_goal, _shares, _mend_now, _idle_gun, _sits_again, _boarder_down, _boarder_breaks, _ahead, _below, _health_line, _hunted, _rows, _free_gun, _true_ways]:   # the last breaks the ship
 			if part_only != "" and not String(part.get_method()) in part_only.split(","):
 				continue
 			if bad == "":
 				bad = await part.call()
 	print("FOOT GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
 	get_tree().quit(0 if bad == "" else 1)
+
+
+## While a gun of the seat can hit somebody only what ends the fight or the ship
+## calls its gunner away (MendNow; vision, 29 Dec): each case, and what is none.
+func _mend_now() -> String:
+	if _size.x != 1280:
+		return ""
+	arena._put_in_seat(1, _me.ship_id, "gun1")
+	arena._sync_crew.rpc(arena.crew)
+	_foe.set_meta("dev_people", ["helm"])
+	var put := func(far: float) -> void:
+		_me.global_basis = Basis.IDENTITY
+		_me.velocity = Vector3.ZERO
+		_me.ang_velocity = Vector3.ZERO
+		_foe.velocity = Vector3.ZERO
+		_foe.global_position = _me.global_position + Vector3(0, 0, -far)
+	var part := func(fams: Array, mine: bool) -> int:
+		for i in _me.types.size():
+			if Defs.family(_me.types[i]) in fams and (not mine or _me.seat_of[i] == "gun1"):
+				return i
+		return -1
+	put.call(200.0)
+	await _wait(1.0)
+	put.call(200.0)
+	_me.fires.clear()
+	_me.breaches.clear()
+	_me.oxygen = 100.0
+	var bad := ""
+	var ask := func(what: String, want: String) -> void:
+		MendNow._was.clear()
+		var got: String = MendNow.look(arena, _me, "gun1")
+		print("[mend] %s: '%s'" % [what, got])
+		if bad == "" and got != want:
+			bad = "%s: the gunner is called for '%s', not '%s'" % [what, got, want]
+	ask.call("nothing broken, a target ahead", "")
+	var broken := func(what: String, i: int, want: String) -> void:
+		if i < 0:
+			print("[mend] no %s aboard" % what)
+			return
+		var hp: float = _me.hp[i]
+		_me.hp[i] = 0.0
+		ask.call(what + " broken", want)
+		_me.hp[i] = hp
+	broken.call("a thruster", part.call(["thruster"], false), "")
+	broken.call("a shield, the hull holds", part.call(["shield"], false), "")
+	broken.call("my gun", part.call(["cannon", "laser", "rocket"], true), "gun")
+	var brain := NearEnd.last_of(_me, "brain")
+	if brain >= 0:
+		var hp: float = _me.hp[brain]
+		_me.hp[brain] = _me.max_hp[brain] * 0.5
+		var safe = _me.get_meta("tutorial_safe")
+		_me.remove_meta("tutorial_safe")
+		NearEnd._memo.clear()
+		ask.call("the only bridge at half", "bridge")
+		_me.hp[brain] = hp
+		_me.set_meta("tutorial_safe", safe)
+		NearEnd._memo.clear()
+	var tile: Vector3i = ShipInterior.tiles(_me).keys()[0]
+	_me.fires[tile] = 1.0
+	ask.call("a fire", "fire")
+	_me.fires.clear()
+	_me.breaches[tile] = 0.0
+	ask.call("a breach", "breach")
+	_me.breaches.clear()
+	_me.oxygen = 10.0
+	ask.call("bad air", "air")
+	_me.oxygen = 100.0
+	# The shield while the hull falls: 5 % lost since a moment ago.
+	var sh: int = part.call(["shield"], false)
+	if sh >= 0:
+		var hp: float = _me.hp[sh]
+		_me.hp[sh] = 0.0
+		MendNow._was[_me.ship_id] = [[Defs.game_time() - 5.0, _me.rest_fraction() + 0.05]]
+		var got: String = MendNow.look(arena, _me, "gun1")
+		print("[mend] a shield broken, the hull falls: '%s'" % got)
+		if bad == "" and got != "shield":
+			bad = "a shield while the hull falls calls for '%s'" % got
+		_me.hp[sh] = hp
+	# No shot: anything broken is worth it.
+	_foe.global_position = _me.global_position + Vector3(0, 0, 9000)
+	ask.call("nobody to shoot at", "idle")
+	MendNow._was.clear()
+	_foe.remove_meta("dev_people")   # else a bot sits down in every helm a person leaves in the parts after this (_hunted)
+	return bad
 
 
 ## A room has one name (vision, 24 Dec): the header, your chip and a boarder's in
@@ -1225,7 +1309,7 @@ func _true_ways() -> String:
 			if over.pointed == null:
 				continue
 			seen += 1
-			stairs += int(over.job_said.contains("deck") or what == "battery" and over.pointed_part < 0)
+			stairs += int(over.job_said.contains("DECK") or what == "battery" and over.pointed_part < 0)
 			var reach := ShipInterior.reachable(_me, here)
 			var ok: bool = over._can_reach(_me, over.pointed_part, reach) if over.pointed_part >= 0 else reach.has(over.pointed)
 			if over.pointed.y != here.y or not ok:
@@ -1524,6 +1608,9 @@ func _ahead() -> String:
 ## A notice has its dark plate, cut to its words, from its first frame (it
 ## stood bare over lit walls, vision 24 Dec).
 func _plate_at_once() -> String:
+	if int(arena.crew[1].get("walk", 0)) == 0:   # run alone: at the helm the plate is laid narrower, in two lines
+		arena._put_on_foot(1, _me.ship_id, ShipInterior.open_spot(_me, ShipInterior.seat_tile(_me, "helm"), ShipInterior.tile_center(ShipInterior.seat_tile(_me, "helm"))))
+		await _wait(0.5)
 	for words: String in ["WATCH DRONE has seen you", "A WATCH DRONE SHOOTS AT YOU: [CLICK] the marked one, 6 hits"]:
 		ctl._notice.text = ""
 		await _wait(0.2)
@@ -1558,6 +1645,7 @@ func _ladders() -> String:
 		if not decks.has(goal):
 			continue
 		_foe.drones_down = PackedStringArray(arena.drone_seats(_foe).filter(func(q): return ShipInterior.tile_of(BotFix.spot(_foe, q)).y != goal))
+		_foe.drones_down.append_array(PackedStringArray(arena.drone_seats(_foe).slice(1)))   # an arrow leads only to the last one (vision, 29 Dec)
 		var up: bool = goal > deck
 		var foot: Array = ShipInterior.tiles(_foe).keys().filter(func(t): return t.y == deck and ShipInterior.has_ladder(_foe, t, 1 if up else -1))
 		if foot.is_empty():
@@ -1755,15 +1843,19 @@ func _hunted() -> String:
 		bad = "people aboard, and the key row tells it: '%s'" % clicks[0][1]
 	# At its cockpit: the key as on any ship; that people live aboard is told
 	# only to whoever presses it.
+	_foe.house_drones = {}   # a watch drone is counted, also here (29 Dec): this case is about people alone
+	_foe.set_meta("bots_gone", true)   # nor is a bot to sit down in the seat Cleo leaves
 	arena.crew[9610].seat = "gun2"
 	ctl._walk_pos = ShipInterior.tile_center(ShipInterior.seat_tile(_foe, "helm"))
 	arena.avatar_pos[1] = [_foe.ship_id, ctl._walk_pos, 0.0]
 	await _wait(0.4)
 	await _snap("enemy_cockpit")
 	var said := str(ctl.walk_info)
-	if bad == "" and (said.contains("CREW ABOARD") or not said.contains("take this ship") or not arena.capture_block(_foe, arena.crew[1].team).begins_with("ENEMY CREW ABOARD")):
+	if bad == "" and (said.contains("CREW ABOARD") or not said.contains("take this ship")):
 		bad = "at an enemy cockpit with people aboard it says %s" % said
-	_foe.house_drones = {}
+	if bad == "" and not arena.capture_block(_foe, arena.crew[1].team).begins_with("NOT YET: somebody of theirs"):
+		bad = "no watch drone, people aboard, and the try is told '%s'" % arena.capture_block(_foe, arena.crew[1].team)
+	_foe.remove_meta("bots_gone")
 	_foe.types[b] = was
 	arena.set_physics_process(true)
 	for k in 3:

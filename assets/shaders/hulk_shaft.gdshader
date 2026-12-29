@@ -15,12 +15,18 @@ uniform float min_px = 38.0;      // it never gets shorter than this on screen, 
 varying vec3 v_p;
 varying float far_k;
 
+uniform vec2 fades = vec2(1e7, 2e7);   // m, gone at the second (an abandoned ship's light is no beacon)
+varying float near_k;
+uniform float keep = 1.0;   // this much of its length is drawn, and it widens as much less
+
 void vertex() {
 	v_p = VERTEX;
 	float d = length((MODELVIEW_MATRIX * vec4(VERTEX, 1.0)).xyz);
+	near_k = 1.0 - smoothstep(fades.x, fades.y, d);
 	float px = 2.0 * d / (abs(PROJECTION_MATRIX[1][1]) * (VIEWPORT_SIZE.y / lc_px));
-	VERTEX += NORMAL * px * (1.5 + 3.5 * UV.y) * smoothstep(90.0, 250.0, d);   // never a hairline
-	VERTEX += TANGENT * UV.y * max(0.0, px * min_px - shaft_len);
+	VERTEX += NORMAL * px * (1.5 + 3.5 * UV.y * keep) * smoothstep(90.0, 250.0, d);   // never a hairline
+	VERTEX -= NORMAL * UV.y * 1.6 * (1.0 - keep);
+	VERTEX += TANGENT * UV.y * (max(0.0, px * min_px - shaft_len) - shaft_len * (1.0 - keep));
 	far_k = smoothstep(90.0, 250.0, d);
 }
 
@@ -34,5 +40,5 @@ void fragment() {
 	float along = pow(1.0 - UV.y, mix(1.4, 1.0, far_k)) * smoothstep(0.0, 0.03, UV.y);
 	float dust = 0.88 + 0.12 * wave(v_p * 1.1 - vec3(0.0, TIME * 0.12, 0.0));
 	ALBEDO = warm_white;
-	ALPHA = lit * mix(strength, 1.0, far_k) * soft * along * dust;
+	ALPHA = near_k * lit * mix(strength, 1.0, far_k) * soft * along * dust;
 }

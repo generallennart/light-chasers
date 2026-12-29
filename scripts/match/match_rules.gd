@@ -118,6 +118,8 @@ func _request_state() -> void:
 	if multiplayer.is_server():
 		var peer := multiplayer.get_remote_sender_id()
 		_sync.rpc_id(peer, _state(arena.eyes(peer)))
+		if galaxy != null and galaxy.phenomena != null:
+			galaxy.phenomena.tell_seeds(peer)
 
 
 func _peer_team(peer: int) -> int:
@@ -218,6 +220,15 @@ func _core_sound(t: int, near: String, news := "", good := -1, bad := -1, only :
 			_core_heard.rpc_id(peer, near, c.get("pos", Vector3.ZERO), int(c.get("sys", -1)), news, good, bad)
 
 
+## Host: its owners carry their Core off on foot. had = the team that held it (-1 =
+## none did): to them one was taken, to its owners it is good news (vision, 29 Dec).
+func _got_back(t: int, near: String, had: int) -> void:
+	if had >= 0:
+		_core_sound(t, near, "core_taken", t, had)
+	else:
+		_core_sound(t, near)
+
+
 func _tell_own(t: int, title: String, text: String) -> void:
 	if out.has(t):
 		return   # its people watch: nothing is theirs to do
@@ -243,7 +254,7 @@ func _core_heard(near: String, pos: Vector3, sys: int, news: String, good: int, 
 		var mood := 0
 		if team >= 0 and team == bad:
 			mood = -1
-		elif team >= 0 and (team == good or (news == "team_out" and not out.has(team))):
+		elif team >= 0 and (team == good or (news in ["team_out", "core_loose"] and not out.has(team))):
 			mood = 1
 		Sfx.news(news, mood)
 	# Systems can share coordinates: only what happens in your own system is near.
@@ -561,8 +572,9 @@ func before_simulate(s: Node, delta: float) -> void:
 		s.inputs["helm"] = s.get_meta("dev_helm")
 	if is_base(s):
 		# Base staff: the command room is always manned (2 NPC hands), and
-		# its guns fire on their own. Bases never steer.
-		s.helm_manned = true
+		# its guns fire on their own. Bases never steer. With the command deck
+		# broken or lost nobody commands: the 12 s run, then two guns go on.
+		s.helm_manned = not s.no_command()
 		s.crew_aboard = maxi(s.crew_aboard, 2)
 		s.inputs["helm"] = {}
 		for seat in s.seats():
@@ -727,6 +739,13 @@ const BASE_CALL_AGAIN := 60.0   # s without a hit before the next one is news, a
 var _base_hits := {}   # Outpost's ship id -> [hits counted so far, clock of the last]
 var _told_at := {}     # team -> clock of the last match news it read
 var _base_calls_at := 0.0
+var _ship_calls := {}  # team -> [clock, weight, ship id, its name in the line, somebody aboard] of the last ship of its own it was told about; id 0 = its fire is over
+var _shot_at := {}     # ship id -> when it last fired at an enemy, half a second ago
+var _hit_said := {}    # team -> [its ships shot at, clock] as its maps were told
+var _sought := {}      # ship id -> clock of the last hit in a fight it began itself
+const MANNED := 10000  # a ship with people aboard is named before any empty one
+const SHIP_SAFE := 10.0   # s without a hit: the firing has stopped
+var base_sight := SightCall.new()   # it calls when it sees them come
 
 
 ## An Outpost under fire tells the team that owns it, and nobody else: it would
@@ -736,12 +755,25 @@ func _step_base_calls() -> void:
 	if clock < _base_calls_at or galaxy == null:
 		return
 	_base_calls_at = clock + 0.5
+	for t in _ship_calls:
+		var c: Array = _ship_calls[t]
+		var s = arena.ships.get(int(c[2]))
+		if c[2] != 0 and (s == null or not s.alive or not _fired_on(s, SHIP_SAFE) or not c[4] and arena._crew_aboard(s) > 0):
+			c[2] = 0
+			arena.ship_safe(t, c[3])   # who has not read it yet need not any more
+	_mark_hits()
 	for id in arena.ships:
 		var b = arena.ships[id]
-		if not b.alive or not is_base(b) or FieldPost.is_post(b):
+		if not b.alive or FieldPost.is_post(b):
+			continue
+		if not is_base(b):
+			_ship_call(b)
+			_shot_at[id] = _fired_at_foe(b)
 			continue
 		var n := int(b.get_meta("foe_hit_n", 0))
 		var had: Array = _base_hits.get_or_add(id, [0, -INF])
+		if base_sight != null:
+			base_sight.step(arena, b, clock, clock - float(had[1]) if n == had[0] else 0.0)
 		if n == had[0]:
 			continue
 		if clock - float(had[1]) >= BASE_CALL_AGAIN:
@@ -751,6 +783,76 @@ func _step_base_calls() -> void:
 			arena._warn_base(b, "YOUR OUTPOST UNDER ATTACK", "in %s" % galaxy.system(galaxy.ship_system(b)).name)
 			arena.news_to(b.team, "base_blow")
 		_base_hits[id] = [n, clock]
+
+
+## The ships a line would be about, until 10 s after the last hit, for the ring on
+## the map. Told when it changes, and every 3 s for who joined since.
+func _mark_hits() -> void:
+	var now := {}
+	for s in arena.ships.values():
+		if s.alive and not is_base(s) and not FieldPost.is_post(s):
+			var its: Array = now.get_or_add(s.team, [])
+			if _fired_on(s, SHIP_SAFE) and _call_weight(s) > 0:
+				its.append(s.ship_id)
+	for t in now:
+		var had: Array = _hit_said.get(t, [[], -INF])
+		if now[t] != had[0] or not now[t].is_empty() and clock - float(had[1]) >= 3.0:
+			_hit_said[t] = [now[t], clock]
+			arena.ships_hit(t, now[t])
+
+
+static func _fired_on(s: Node, secs: float) -> bool:
+	return Defs.game_time() - float(s.get_meta("foe_hit_t", -100.0)) < secs
+
+
+## When ship s last fired at an enemy: a shot into a rock is none.
+func _fired_at_foe(s: Node) -> float:
+	var shot := float(s.get_meta("last_fire", -100.0))
+	return maxf(float(s.get_meta("did_hit_t", -100.0)), shot if ShipSystems._aims_at_foe(s, arena) else -100.0)
+
+
+## What a ship's line weighs, 0 = none for it: empty, or somebody caught aboard.
+func _call_weight(s: Node) -> int:
+	if arena._crew_aboard(s) == 0:
+		return s.types.size()
+	return 0 if arena.people_on(s).is_empty() or clock - float(_sought.get(s.ship_id, -INF)) < BASE_CALL_AGAIN else MANNED + s.types.size()
+
+
+## A ship of yours is shot at: the Outpost's own rule (vision, 29 Dec; a new Vanguard
+## was shot to pieces at the dock without a word). An empty one, or one with a friend
+## aboard who was caught: who fired at an enemy in the 25 s before the first hit went
+## looking for it. Whoever is aboard or beside it sees it anyway. Several at once are
+## one line, about the biggest.
+func _ship_call(s: Node) -> void:
+	var n := int(s.get_meta("foe_hit_n", 0))
+	var had: Array = _base_hits.get_or_add(s.ship_id, [0, -INF])
+	if n == had[0]:
+		return
+	var id: int = s.ship_id
+	var fresh: bool = clock - float(had[1]) >= BASE_CALL_AGAIN
+	if arena._crew_aboard(s) > 0 and (clock - float(_sought.get(id, -INF)) < BASE_CALL_AGAIN or fresh and Defs.game_time() - float(_shot_at.get(id, -100.0)) < Defs.FIGHT_HOLD):
+		_sought[id] = clock
+	var weighs := _call_weight(s)
+	if weighs == 0:
+		had[0] = n
+		return
+	var last: Array = _ship_calls.get(s.team, [-INF, 0])
+	if fresh and (clock - float(last[0]) >= BASE_CALL_AGAIN or weighs > int(last[1])):
+		if clock - float(_told_at.get(s.team, -INF)) < 1.5:
+			return
+		for o in arena.ships.values():   # hit in the same moment, and bigger: its turn comes in this step
+			if o != s and o.alive and o.team == s.team and not is_base(o) and not FieldPost.is_post(o) \
+					and int(o.get_meta("foe_hit_n", 0)) != int(_base_hits.get(o.ship_id, [0])[0]) and _call_weight(o) > weighs:
+				had[0] = n
+				return
+		var more := 0
+		for o in arena.ships.values():
+			more += int(o != s and o.alive and o.team == s.team and not is_base(o) and not FieldPost.is_post(o) and _fired_on(o, 3.0) and _call_weight(o) > 0)
+		_ship_calls[s.team] = [clock, weighs, id, arena.ship_whose(s), weighs > MANNED]
+		_told_at[s.team] = clock
+		arena.log_event("ship_called", {"team": s.team, "ship": arena.ship_whose(s), "by": int(s.get_meta("foe_hit_team", -1))})
+		arena.warn_ship(s, more)
+	_base_hits[id] = [n, clock]
 
 
 func step(delta: float) -> void:
@@ -817,6 +919,11 @@ func _shipless(c: Dictionary) -> bool:
 	return (sh == null or not sh.alive or is_base(sh)) and (wk == null or not wk.alive or is_base(wk))
 
 
+## The wind of a system turned to strange matter blows round this spare's hangar, and it has no shield.
+func _eaten_out_there(s: Node) -> bool:
+	return galaxy != null and StrangeWarn.eats_print(arena, arena.ships.get(int(s.get_meta("hangar_of", -1))), s.design)
+
+
 ## Bot crews respawn too: when a team flown by bots has fewer ships out than
 ## it started with, a bot takes a spare from the base (like a player would).
 func _step_bot_spares() -> void:
@@ -833,6 +940,8 @@ func _step_bot_spares() -> void:
 			var s = arena.ships[id]
 			if s.team != t or not s.alive or is_base(s):
 				continue
+			if spares.has(id) and s.stowed and _eaten_out_there(s):
+				continue   # it stays in: nobody flies a ship without a shield into that wind (vision, 29 Dec)
 			if spares.has(id):
 				spare_id = id
 				n_spares += 1
@@ -1088,6 +1197,7 @@ func _step_on_foot(t: int, c: Dictionary) -> void:
 			c.state = "carried"
 			c.carrier = s.ship_id
 			c.base = 0
+			var had := int(c.holder)
 			if cr.team == t:
 				c.holder = -1
 				c.countdown = countdown_time()
@@ -1098,7 +1208,7 @@ func _step_on_foot(t: int, c: Dictionary) -> void:
 				_taker[t] = cr.team
 				_core_sound(t, "core_handoff", "core_taken", cr.team, t)
 			else:
-				_core_sound(t, "core_handoff")
+				_got_back(t, "core_handoff", had)
 			if cr.team != t:
 				_tell_stolen(t, s)
 			else:
@@ -1304,7 +1414,8 @@ func _drop_core(t: int, pos: Vector3, why: String) -> void:
 	if moved != "":
 		why += ", " + moved
 	arena.log_event("core_dropped", {"team": t, "why": why, "was": was})
-	_core_sound(t, "core_drop")
+	# Loose, it is anybody's: every team hears it, once a drop, flat: from beside it the same knock.
+	_core_sound(t, "", "core_loose", -1, t)
 	# One colon, "loose" once (vision, QA r15): "CORE: BLUE CORE knocked loose (its carrier was destroyed)".
 	_announce_all("CORE", "%s CORE knocked loose (%s)" % [Clarity.TEAM_NAMES[t % 4], why])
 
@@ -1380,11 +1491,15 @@ func _step_core_safety(delta: float) -> void:
 		var was: String = c.state
 		var moved := _core_keep_safe(t)
 		if moved != "":
-			_core_sound(t, "core_drop")
+			if was == "dropped":
+				_core_sound(t, "core_drop")
 			var text := "%s CORE %s%s" % [Clarity.TEAM_NAMES[t % 4], moved, " (it was in a vault there)" if was != "dropped" else ""]
 			# A devourer's own "nothing is left" notice lands in the same
 			# moment and would cover this one: say it a few seconds later.
-			get_tree().create_timer(4.0).timeout.connect(func(): _announce_all("CORE", text))
+			get_tree().create_timer(4.0).timeout.connect(func():
+				_announce_all("CORE", text)
+				if was != "dropped" and c.state == "dropped":
+					_core_sound(t, "", "core_loose", -1, t))   # out of a vault: loose only now, and heard with its line
 
 
 func _try_pickup(t: int) -> void:
@@ -1406,12 +1521,17 @@ func _try_pickup(t: int) -> void:
 	if best.team == t:
 		c.state = "carried"
 		c.carrier = best.ship_id
-		_core_sound(t, "core_grab")
-		if c.holder >= 0:
-			for peer in arena.crew:
-				var own: bool = _peer_team(peer) == t
-				arena._tile_notice_to(peer, "CORE", "Your team has its Core back. It is off enemy maps." if own \
-						else "%s retook their Core. It is off your maps." % Clarity.TEAM_NAMES[t % 4])
+		# To whoever had it last one was taken, to its owners it is good news.
+		_core_sound(t, "core_grab", "core_taken", t, int(c.holder) if c.holder >= 0 else int(_taker.get(t, -1)))
+		# Whoever read that it was loose or stolen reads that this is over (vision, 29 Dec).
+		told_all += 1
+		for of in teams:
+			_told_at[of] = clock
+		for peer in arena.crew:
+			var say := CoreWords.back(t, -1 if arena.team_out(_peer_team(peer)) else _peer_team(peer), c.holder >= 0)
+			arena._tile_notice_to(peer, "CORE", say)
+		if arena.crew.is_empty():
+			print("[match] CORE: %s" % CoreWords.back(t, -1, c.holder >= 0))
 		c.holder = -1
 		c.countdown = countdown_time()
 		return
@@ -1578,18 +1698,42 @@ func _step_repairs(delta: float) -> void:
 				continue
 			if s.global_position.distance_to(b.global_position) > b.radius + s.radius + OutpostDesign.DOCK_GAP:
 				continue
-			for i in worst_parts(s, 1):
-				s.heal_module(i, rate)
+			arm_mends(s, rate)
+
+
+static func arm_mends(s: Node, amount: float) -> void:
+	for i in arm_part(s):
+		var broken: bool = s.hp[i] <= 0.0
+		s.heal_module(i, amount)
+		if broken and s.hp[i] > 0.0:
+			s.arm_raised[i] = Defs.game_time()
+
+
+## Broken again so soon after the arm put it back: that blow hurts nobody in its
+## room (vision, 29 Dec). The arm must never be what kills its own crew.
+static func arm_spares(s: Node, i: int) -> bool:
+	return s.hp[i] <= 0.0 and Defs.game_time() - float(s.arm_raised.get(i, -INF)) < BROKEN_WAITS
+
+
+## What the dock's arm mends next: [part], [] = nothing. A part shot down a moment ago
+## waits: mended by 10 HP at a time it broke again every second, and that killed
+## whoever stood in its room (29 Dec).
+static func arm_part(s: Node) -> Array:
+	var now := Defs.game_time()
+	return worst_parts(s, 1, s.broke_at.keys().filter(func(i: int) -> bool: return s.hp[i] <= 0.0 and now - float(s.broke_at[i]) < BROKEN_WAITS))
+
+
+const BROKEN_WAITS := 10.0   # s the dock's arm leaves a part alone that was just shot down
 
 
 ## The n most damaged parts of a ship, by share of their HP, worst first.
-static func worst_parts(s: Node, n: int) -> Array:
+static func worst_parts(s: Node, n: int, but := []) -> Array:
 	var out := []
 	for k in n:
 		var worst := -1
 		var worst_f := 1.0
 		for i in s.hp.size():
-			if s.max_hp[i] <= 0.0 or s.hp[i] >= s.max_hp[i] or s.ghost[i] or i in out:
+			if s.max_hp[i] <= 0.0 or s.hp[i] >= s.max_hp[i] or s.ghost[i] or i in out or i in but:
 				continue
 			var f: float = s.hp[i] / s.max_hp[i]
 			if f < worst_f:
@@ -1915,6 +2059,11 @@ func _raid_aim(s: Node, st: Dictionary) -> void:
 	elif s.global_position.distance_to(b.global_position) < HUNT_RANGE:   # on the way in too: a miner's fight held it there
 		s.target_id = b.ship_id
 		var vi: int = vault_index(b)
+		if s.has_meta("bench_first"):   # the raid bench: these rooms before the vault
+			for k in b.types.size():
+				if b.types[k] in s.get_meta("bench_first") and b.hp[k] > 0.0:
+					vi = k
+					break
 		if vi >= 0 and b.hp[vi] > 0.0:
 			s.target_module = vi
 
@@ -2569,7 +2718,10 @@ func _step_saving() -> void:
 		return
 	for t in teams:
 		var v: Dictionary = _saving.get_or_add(t, {"lost": 0, "short": -1.0, "on": false})
-		if out.has(t) or home_base(t) == null or _has_person(t) or not arena._bots_allowed(t):
+		# Nobody left with an Outpost: no raid to save for, the last ships must be found
+		# (a team bought Rangers for half an hour and no deep survey, 29 Dec 2026).
+		var bases := range(teams).any(func(o): return o != t and not out.has(o) and home_base(o) != null)
+		if out.has(t) or not bases or home_base(t) == null or _has_person(t) or not arena._bots_allowed(t):
 			_saving.erase(t)
 			continue
 		if _raid_ready(t, "") or not _beaten(t).is_empty():
@@ -3100,6 +3252,17 @@ func run_vault_bench(spec: String) -> void:
 	await get_tree().physics_frame
 	for id in ids:
 		_bot_state[id] = {"goal": "raid", "dest": op, "base": b0.ship_id, "sys": galaxy.ship_system(b0), "at": 1e9}
+	# --vault-first=command: the raiders shoot these rooms out before the vault.
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--vault-first="):
+			for id in ids:
+				arena.ships[id].set_meta("bench_first", a.get_slice("=", 1).split(","))
+	# --vault-lost=command,gun_desk: these rooms are broken before anybody arrives.
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--vault-lost="):
+			for i in b0.types.size():
+				if b0.types[i] in a.get_slice("=", 1).split(","):
+					b0._hurt(i, 1e5, arena)
 	if "--vault-parts" in OS.get_cmdline_user_args():
 		var by := {}
 		for i in b0.types.size():
@@ -3229,6 +3392,13 @@ func run_vault_bench(spec: String) -> void:
 			for k in human.types.size():
 				if Defs.MODULES[human.types[k]].has("weapon") and human.store_max[k] > 0.0:
 					dry.append("%s %.1f/%d%s" % [human.types[k], human.store[k], human.store_max[k], "" if human.hp[k] > 0.0 else " LOST"])
+			# Why its guns are still: charge of each, who sits there, what is in the way.
+			var idle := []
+			for k in human.types.size():
+				if Defs.MODULES[human.types[k]].has("weapon") and human.hp[k] > 0.0:
+					var at_part: Vector3 = b0.global_transform * b0.cell_pos(vi) - human.global_transform * human.cell_pos(k)
+					idle.append("%s %s %.1f %s %s" % [human.seat_of[k], human.types[k], human.charges[k] if k < human.charges.size() else -1.0, "on" if human.is_online(k) else "OFF", Gunnery.can_bear(human, k, at_part.normalized())])
+			print("VAULT its own guns: %s, reactors %d, crew at %s" % [idle, human.count_alive("reactor"), arena.crew.values().filter(func(c): return int(c.get("ship", 0)) == human.ship_id).map(func(c): return [c.get("seat", ""), c.get("name", "")])])
 			print("VAULT t %.0f s dist %.0f m base %d%% vault %d%% ship %d%% guns %s" % [clock - t0, human.global_position.distance_to(b0.global_position), roundi(b0.health_fraction() * 100), roundi(b0.hp[vi] / b0.max_hp[vi] * 100), roundi(human.health_fraction() * 100), ", ".join(dry)])
 		if vault_at < 0.0 and (not is_instance_valid(b0) or b0.hp[vi] <= 0.0):
 			vault_at = clock - t0
@@ -4070,10 +4240,13 @@ func run_core_hide_test() -> void:
 	if cores_for(0)[t].state != "dropped" or not reveal_pos.has(t):
 		return fail.call("a loose Core must show to everyone")
 	# Its own team picks it up by touching it: gone from enemy eyes at once.
+	var loose := told_all
 	own.global_position = c.pos
 	await get_tree().create_timer(1.0).timeout
 	if c.state != "carried" or c.carrier != own_id:
 		return fail.call("setup: the owner did not pick it up (%s)" % c.state)
+	if told_all != loose + 2:   # its sound and its line
+		return fail.call("everybody read that the Core was loose, but not that its owners have it back (%d of 2 told)" % (told_all - loose))
 	var until := clock + 65.0   # past the next minute's reveal
 	while clock < until:
 		var leak := _core_leak(0, t)
@@ -4956,8 +5129,8 @@ func run_bots_rebuild_test() -> void:
 			b.set_module_hp(i, b.max_hp[i])
 	for k in rooms.size():
 		st.put(b, "ferrite" if k == 0 else "volatiles" if k == 1 else Items.ore("ferrite"), 1.0e6 if k > 1 else 1.0)
-	st.put(b, "ferrite", 240.0)
-	st.put(b, "volatiles", 160.0)
+	st.put(b, "ferrite", 240.0, true)   # past the room the store keeps for its ore
+	st.put(b, "volatiles", 160.0, true)
 	_saving[0] = {"lost": 2, "short": -1.0, "on": true}
 	print("bots rebuild: saving for a raid, %s, room for %d Ferrite, %d Volatiles" % [econ.team_refined(0), int(st.room_for(b, "ferrite")), int(st.room_for(b, "volatiles"))])
 	if not await _bots_rebuild_orders("saving up with a full store", 200.0):
@@ -7845,12 +8018,16 @@ func _clear_way_outposts(s: Node) -> int:
 				if Phenomena.grit_at(sy, s.global_position - sy.offset, clock) or galaxy.belts.in_disc_ring(sid, s.global_position - sy.offset) or not galaxy.belts.stand_at(sid, s.global_position - sy.offset).is_empty():
 					continue
 				ClearWay.shot = "belt"
-				ClearWay.update(arena, s, null, true)
+				for _k in 4000:   # whether going round is quicker is reckoned a slice at a time
+					ClearWay.update(arena, s, null, true)
+					if ClearWay.active or ClearWay.no_way:
+						break
 				ClearWay.shot = ""
 				var said: String = ClearWay.crawl_line()
+				var led: bool = ClearWay.active   # an arrow only where round it is quicker (vision, 29 Dec)
 				ClearWay._seen_in -= 2.0
 				ClearWay.update(arena, s, null, true)
-				if said == "" or not ClearWay.active or ClearWay.crawl_line() != "" or ClearWay.plate().contains("out of"):
+				if said == "" or ClearWay.active != led or ClearWay.crawl_line() != "" or ClearWay.plate().contains("out of"):
 					print("CLEAR WAY out of a belt: '%s' in it, then '%s' with '%s'  FAIL" % [said, ClearWay.crawl_line(), ClearWay.plate()])
 					fails += 1
 				ClearWay.clear()

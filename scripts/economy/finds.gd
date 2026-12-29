@@ -25,6 +25,7 @@ const HALF_GHOST := Vector2(0.4, 0.7) # share of the other parts left unbuilt
 ## Kept built so a lone newcomer can fly it home: cockpit, one power source,
 ## a few thrusters, the jump drive, hatches.
 const KEEP_THRUSTERS := 3
+const CACHE_ROUND := Vector2(10.0, 14.0)   # m from its middle the pieces float
 const CACHE_NEAR := 400.0             # a cache is gone when nothing floats this close to its place
 const WORDS := {"cache": "a cache of drifting goods", "derelict": "a derelict to salvage", "half_ship": "an abandoned ship"}
 
@@ -127,16 +128,15 @@ func spawn_find(find: Dictionary) -> int:
 func _derelict(pos: Vector3, t: int, rng: RandomNumberGenerator, sys := -1) -> int:
 	var v: float = DERELICT_VALUE[t]
 	var pool := {"ferrite": roundf(v * 0.6), "volatiles": roundf(v * 0.4 / 2.0)}
-	# Its look: a preset of the same size class, broken up (a third missing).
-	var names: Array = HALF_SHIPS[t]
-	var d := DesignLib.get_design(names[rng.randi_range(0, names.size() - 1)])
-	var cells := []
-	for c in d.cells:
-		if rng.randf() > 0.35:
-			cells.append(Vector3i(c[1], c[2], c[3]))
+	# Its look: a preset, a corvette at least, broken in two (BrokenHull).
+	var names: Array = HALF_SHIPS[maxi(t, 1)]   # half a shuttle would be too small to see
+	var was: String = names[rng.randi_range(0, names.size() - 1)]
 	var radius := 10.0 + 8.0 * t
-	return econ.add_wreck(pos, radius, pool, -1, null, true, cells,
-		Basis.from_euler(Vector3(rng.randf_range(-0.6, 0.6), rng.randf() * TAU, rng.randf_range(-0.6, 0.6))), sys)
+	var id: int = econ.add_wreck(pos, radius, pool, -1, null, true, [],
+		Basis.from_euler(Vector3(rng.randf_range(-0.6, 0.6), rng.randf() * TAU, rng.randf_range(-0.6, 0.6))), sys, was)
+	if econ.wrecks.has(id):
+		econ.wrecks[id].born = INF   # it has lain here for ages, as a cache: it stays until it is salvaged (vision, 29 Dec)
+	return id
 
 
 func _cache(pos: Vector3, t: int, rng: RandomNumberGenerator, sys := -1) -> int:
@@ -153,7 +153,9 @@ func _cache(pos: Vector3, t: int, rng: RandomNumberGenerator, sys := -1) -> int:
 		while left > 0.001 and n < 24:
 			var take := minf(left, piece)
 			left -= take
-			var off := Vector3(rng.randf_range(-1, 1), rng.randf_range(-0.4, 0.4), rng.randf_range(-1, 1)) * 18.0
+			# Round the rack it came from (CacheRack), near enough to read as one thing.
+			var way := Vector3(rng.randf_range(-1, 1), rng.randf_range(-0.8, 0.8), rng.randf_range(-1, 1))
+			var off := (way.normalized() if way.length() > 0.05 else Vector3.RIGHT) * rng.randf_range(CACHE_ROUND.x, CACHE_ROUND.y)
 			var piece_id: int = econ.drift.spawn(kind, take, pos + off, Vector3.ZERO, sys)
 			if piece_id != 0:
 				# It has lain here for ages: still there for whoever comes, not

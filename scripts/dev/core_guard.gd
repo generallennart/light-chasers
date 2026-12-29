@@ -170,6 +170,8 @@ func _run() -> void:
 	await _top("robbed", "%s STOLE YOUR CORE: stop the " % red)
 	await _wait(0.6)
 	_mark("with the thief", "YOUR CORE", "with %s" % red, mine)
+	if not Clarity.named_by_core(_foe):
+		_no("the thief and our Core aboard it have two labels")
 	_at[_foe] = [den, Vector3(0, 60, 60)]
 	await _top("they hold it", "%s HAS YOUR CORE" % red)
 	await _wait(0.6)

@@ -7,6 +7,9 @@ class_name KeyWords
 ## places (each slot as wide as the longer of its two wordings).
 const FLY := [["MOUSE", "move to turn"], ["W S", "speed"], ["A D", "turn"], ["Q E", "up / down"], ["RIGHT CLICK", "lock on"]]
 const LOCK := [["MOUSE", "move to turn"], ["W S", "closer / farther"], ["A D", "around it"], ["Q E", "over / under"], ["RIGHT CLICK", "let go"]]
+## What W does without a lock (controls and vision, 29 Dec): the same sentence stands
+## on card 1 of the lesson FLYING.
+const W_WORDS := ["%s flies you where your nose points, %s brakes.", "Ships drift on when you let go: brake with %s to stop."]
 ## The gunner's row under the weapon bar.
 const GUN := [["MOUSE", "aim"], ["CLICK", "fire"], ["HOLD RIGHT CLICK", "zoom"]]
 const CUT := ["HOLD CLICK", "cut"]   # a mining laser worked by hand, in place of CLICK fire
@@ -57,7 +60,9 @@ static func lines(r: String, ctl: Node) -> Array:
 			for k in 4:
 				var words: String = row[k][1] if k != 3 or ship == null else _up_down(ship, row[k][1])
 				if words != "":
-					left.append([_caps(row[k][0]), words, pics[k]])
+					left.append([_caps(row[k][0]), words if k != 1 or r == "pilot_lock" else W_WORDS[0] % [_caps("W"), _caps("S")], pics[k]])
+			if r == "pilot":
+				left.insert(2, ["", W_WORDS[1] % _caps("S"), "updown"])
 			left.append(["HOLD " + Keybinds.label("cruise").to_upper(), "cruise: fast travel. In a fight: boost", "boost"])
 			if ship != null and ctl.arena.get("galaxy") != null:
 				left.append([Keybinds.label("jump").to_upper(), "jump, at a jump gate" + (". HOLD: emergency jump" if ShipSystems.can_jump_size(ship) == "" else ""), "jump"])
@@ -108,6 +113,8 @@ static func lines(r: String, ctl: Node) -> Array:
 			left.append([man, "man the station you stand at", "seat"])
 			right = [[fix, "mend: fire first, then hull holes, then parts", "repair"],
 				["HOLD " + use, "take a battery, plug it in", "battery"], [use, "at a door: open, close. HOLD: lock", "door"]]
+			if ship != null and ship.seats().any(func(st): return str(st).begins_with("gun")):   # vision and crew, 29 Dec
+				right.append(["", "Without a pilot, a gun you sit at always fires. The rest depends on how many are aboard", "seat"])
 			if ship != null and range(ship.types.size()).any(func(i: int) -> bool: return ship.types[i] == "pod" and ship.hp[i] > 0.0):
 				right.append([use, "in the pod bay: fire a boarding pod where you look", "pod"])
 			right.append(["CLICK", "shoot", "fire"])

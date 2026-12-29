@@ -463,6 +463,15 @@ func walk_to(s: Node, i: int, limit := 14.0) -> void:
 			break   # close enough to work it: don't push into its machinery
 		var nxt: Vector3i = path[k]
 		if nxt.y != here.y:
+			if ladder_beat and tut.sheet_shots != "":   # the still: onto the ladder's middle, out of reach of the seat beside it
+				var mid: Vector3 = Interior.tile_center(here)
+				var t1 := Time.get_ticks_msec()
+				while Time.get_ticks_msec() - t1 < 3000:
+					var at = my_local()
+					if at == null or Vector2(mid.x - at.x, mid.z - at.z).length() < 0.25:
+						break
+					ctl()._walk_yaw = atan2(at.x - mid.x, at.z - mid.z)
+					await get_tree().physics_frame
 			key(KEY_W, false)
 			if ladder_beat:
 				await wait(0.4)
@@ -488,6 +497,18 @@ func walk_to(s: Node, i: int, limit := 14.0) -> void:
 		print("[tutorial] (autoplay could not walk to the %s, stepped there: at %s, goal %s, path %s)" % [s.types[i], str(Interior.tile_of(l2)) if l2 != null else "?", str(goal_tile), str(path)])
 		ctl().teleport(Interior.tile_center(goal_tile))
 		await wait(0.4)
+
+
+## The ladder may end in the gun's own room, a step away from its seat.
+func step_to_seat(seat: String) -> void:
+	var there := func() -> bool: return my_local() == null or arena.nearest_free_seat(my_ship(), my_local()) == seat
+	if there.call():
+		return
+	var d: Vector3 = Interior.tile_center(Interior.seat_tile(my_ship(), seat)) - (my_local() as Vector3)
+	ctl()._walk_yaw = atan2(-d.x, -d.z)
+	key(KEY_W, true)
+	await until(there, 4.0)
+	key(KEY_W, false)
 
 
 ## A sheet picture box of w x h screen px centred on p (a world point or a

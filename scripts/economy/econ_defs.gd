@@ -19,104 +19,104 @@ const RECIPES := {
 	"hull":     {"ferrite": 4},
 	"armor":    {"ferrite": 10},
 	"spikes":   {"ferrite": 20},
-	"helm":     {"ferrite": 30, "lumen": 10},
-	"bridge":   {"ferrite": 60, "lumen": 30},
+	"helm":     {"ferrite": 40, "volatiles": 10},
+	"bridge":   {"ferrite": 90, "volatiles": 30},
 	"command":  {"ferrite": 150, "coil": 30, "focus": 5},
-	"reactor":  {"ferrite": 20, "lumen": 20},
+	"reactor":  {"ferrite": 40, "volatiles": 20},
 	"thruster": {"ferrite": 10, "volatiles": 5},
-	"shield":   {"ferrite": 20, "lumen": 20},
-	"reactor_l":  {"ferrite": 60, "lumen": 60},
+	"shield":   {"ferrite": 40, "volatiles": 20},
+	"reactor_l":  {"ferrite": 120, "volatiles": 60},
 	"thruster_l": {"ferrite": 30, "volatiles": 15},
-	"shield_l":   {"ferrite": 60, "lumen": 60},
-	"laser":    {"ferrite": 15, "lumen": 15},
-	"cannon":   {"ferrite": 30, "lumen": 5},
-	"rocket":   {"ferrite": 20, "lumen": 5, "volatiles": 5},
-	"pd":       {"ferrite": 15, "lumen": 5},
+	"shield_l":   {"ferrite": 120, "volatiles": 60},
+	"laser":    {"ferrite": 30, "volatiles": 15},
+	"cannon":   {"ferrite": 35, "volatiles": 5},
+	"rocket":   {"ferrite": 25, "volatiles": 10},
+	"pd":       {"ferrite": 20, "volatiles": 5},
 	# Prototype weapon variants: cheap ~0.6x the S part's value and a bit worse
 	# per value; M ~2.3x value for 2.5x damage, L ~5.5x for 6x (bigger is
 	# better per value, G's rule; scripts/dev/weapons_test.gd checks it).
-	"laser_lite": {"ferrite": 12, "lumen": 11},
-	"laser_rapid": {"ferrite": 30, "lumen": 15},
-	"teleporter": {"ferrite": 60, "lumen": 30},
-	"teleporter_l": {"ferrite": 110, "lumen": 70},
-	"dock_spike": {"ferrite": 75, "lumen": 5},
+	"laser_lite": {"ferrite": 23, "volatiles": 11},
+	"laser_rapid": {"ferrite": 45, "volatiles": 15},
+	"teleporter": {"ferrite": 90, "volatiles": 30},
+	"teleporter_l": {"ferrite": 180, "volatiles": 70},
+	"dock_spike": {"ferrite": 80, "volatiles": 5},
 	"strange_seeder": {"ferrite": 120, "exotics": 90},
-	"strange_launcher": {"ferrite": 140, "lumen": 40, "exotics": 20},
-	"laser_m":  {"ferrite": 42, "lumen": 32},
-	"laser_l":  {"ferrite": 90, "lumen": 80},
-	"laser_base": {"ferrite": 42, "lumen": 32},
-	"laser_heavy": {"ferrite": 60, "lumen": 40},
+	"strange_launcher": {"ferrite": 180, "volatiles": 40, "exotics": 20},
+	"laser_m":  {"ferrite": 74, "volatiles": 32},
+	"laser_l":  {"ferrite": 170, "volatiles": 80},
+	"laser_base": {"ferrite": 74, "volatiles": 32},
+	"laser_heavy": {"ferrite": 100, "volatiles": 40},
+	"gun_desk": {"ferrite": 40, "volatiles": 10},
 	"lookout":  {"ferrite": 210, "volatiles": 70},   # 350, as bought (Roof)
-	"cannon_lite": {"ferrite": 20, "lumen": 4},
-	"cannon_m": {"ferrite": 74, "lumen": 10},
-	"cannon_l": {"ferrite": 182, "lumen": 22},
-	"rocket_lite": {"ferrite": 14, "lumen": 4, "volatiles": 3},
-	"rocket_m": {"ferrite": 50, "lumen": 12, "volatiles": 9},
-	"rocket_l": {"ferrite": 110, "lumen": 30, "volatiles": 24},
-	"pd_l":     {"ferrite": 40, "lumen": 15},
-	"hook":     {"ferrite": 30, "lumen": 5},
-	"tractor":  {"ferrite": 80, "lumen": 20},
+	"cannon_lite": {"ferrite": 24, "volatiles": 4},
+	"cannon_m": {"ferrite": 84, "volatiles": 10},
+	"cannon_l": {"ferrite": 204, "volatiles": 22},
+	"rocket_lite": {"ferrite": 18, "volatiles": 7},
+	"rocket_m": {"ferrite": 62, "volatiles": 21},
+	"rocket_l": {"ferrite": 140, "volatiles": 54},
+	"pd_l":     {"ferrite": 55, "volatiles": 15},
+	"hook":     {"ferrite": 35, "volatiles": 5},
+	"tractor":  {"ferrite": 100, "volatiles": 20},
 	"medbay":   {"ferrite": 20, "biomass": 15},
 	"medbay_s": {"ferrite": 12, "biomass": 9},
-	"o2":       {"ferrite": 20, "lumen": 5},
+	"o2":       {"ferrite": 25, "volatiles": 5},
 	"extinguisher": {"ferrite": 5},
 	"hatch":    {"ferrite": 10},
-	"pod":      {"ferrite": 30, "lumen": 5, "volatiles": 5},
-	"mining":   {"ferrite": 20, "lumen": 10},
-	"collector": {"ferrite": 15, "lumen": 10},
+	"pod":      {"ferrite": 35, "volatiles": 10},
+	"mining":   {"ferrite": 30, "volatiles": 10},
+	"collector": {"ferrite": 25, "volatiles": 10},
 	"cargo":    {"ferrite": 15},
 	"storage_l": {"ferrite": 45},
 	# Shuttle parts (builder, G's sketch): bigger is better per value.
-	"core_s":   {"ferrite": 25, "lumen": 5},
+	"core_s":   {"ferrite": 30, "volatiles": 5},
 	"thruster_s": {"ferrite": 12, "volatiles": 3},
 	"wedge":    {"ferrite": 5},
 	"nose":     {"ferrite": 5},
 	# Doors and deck hatches are built and paid like parts (G, 2026-12-09,
-	# Cosmoteer): Doorways.COST, one entry per door in the design.
-	"door":     {"ferrite": 4, "lumen": 1},
-	"refinery": {"ferrite": 60, "lumen": 20},
+	# Cosmoteer): one entry per door in the design.
+	"door":     {"ferrite": 5, "volatiles": 1},
+	"refinery": {"ferrite": 80, "volatiles": 20},
 	"dock":     {"ferrite": 60},
 	"fabricator": {"ferrite": 150, "volatiles": 50},
-	"yard":     {"ferrite": 200, "lumen": 60, "biomass": 20},
+	"yard":     {"ferrite": 260, "volatiles": 60, "biomass": 20},
 	# The room that holds the Core. It had no recipe, so a lost one came back
 	# for the 10 Ferrite fallback (vision 23 Dec: a fault). Only bases carry it.
 	# Had no recipe before 23 Dec and cost the 10 Ferrite fallback. Values are
 	# the builder's (DesignLib.BIBLE); econ_test holds the two tables together.
-	"control":  {"ferrite": 30, "lumen": 10},
-	"control_l": {"ferrite": 70, "lumen": 30},
-	"scanner":  {"ferrite": 20, "lumen": 10},
-	"deep_scanner": {"ferrite": 30, "lumen": 20},
+	"control":  {"ferrite": 40, "volatiles": 10},
+	"control_l": {"ferrite": 100, "volatiles": 30},
+	"scanner":  {"ferrite": 30, "volatiles": 10},
+	"deep_scanner": {"ferrite": 50, "volatiles": 20},
 	"jump":     {"ferrite": 30, "volatiles": 15},
 	"jump_l":   {"ferrite": 60, "volatiles": 30},
 	"booster_s": {"ferrite": 16, "volatiles": 7},
 	"booster":  {"ferrite": 36, "volatiles": 17},
-	"ion":      {"ferrite": 30, "lumen": 15},
-	"emp":      {"ferrite": 30, "lumen": 15},
-	"stunner":  {"ferrite": 40, "lumen": 15},
-	"halberd":  {"ferrite": 230, "lumen": 70},   # the strongest single gun (vision 23 Dec)
-	"emitter":  {"ferrite": 30, "lumen": 15},
-	"prism":    {"ferrite": 25, "lumen": 20},
-	"aperture": {"ferrite": 30, "lumen": 10},
+	"ion":      {"ferrite": 45, "volatiles": 15},
+	"emp":      {"ferrite": 45, "volatiles": 15},
+	"stunner":  {"ferrite": 55, "volatiles": 15},
+	"halberd":  {"ferrite": 300, "volatiles": 70},   # the strongest single gun (vision 23 Dec)
+	"emitter":  {"ferrite": 45, "volatiles": 15},
+	"prism":    {"ferrite": 45, "volatiles": 20},
+	"aperture": {"ferrite": 40, "volatiles": 10},
 	"firebomb": {"ferrite": 20, "volatiles": 20},
 	"breachbomb": {"ferrite": 40, "volatiles": 10},
-	"probe":    {"ferrite": 30, "lumen": 15},
-	"probe2":   {"ferrite": 50, "lumen": 20},
-	"ward":     {"ferrite": 40, "lumen": 10},
-	"drones":   {"ferrite": 35, "lumen": 10},
-	"drones_watch": {"ferrite": 45, "lumen": 10},
-	"drones_guard": {"ferrite": 40, "lumen": 15},
-	"drones_fight": {"ferrite": 63, "lumen": 25},
+	"probe":    {"ferrite": 45, "volatiles": 15},
+	"probe2":   {"ferrite": 70, "volatiles": 20},
+	"ward":     {"ferrite": 50, "volatiles": 10},
+	"drones":   {"ferrite": 45, "volatiles": 10},
+	"drones_watch": {"ferrite": 55, "volatiles": 10},
+	"drones_guard": {"ferrite": 55, "volatiles": 15},
+	"drones_fight": {"ferrite": 88, "volatiles": 25},
 	"saw":      {"ferrite": 60},
 	"grinder":  {"ferrite": 50},
-	"cloak":    {"ferrite": 60, "lumen": 20},
+	"cloak":    {"ferrite": 80, "volatiles": 20},
 	"mines":    {"ferrite": 40, "volatiles": 15},
 	"charge":   {"ferrite": 4, "volatiles": 3},
 	"ram":      {"ferrite": 20},
-	"vault":    {"ferrite": 200, "lumen": 80, "biomass": 5},
+	"vault":    {"ferrite": 280, "volatiles": 80, "biomass": 5},
 }
-## Value-neutral stand-ins (Lumen 3 = 1 Ferrite + 1 Volatiles, and so on).
+## Value-neutral stand-ins (a Coil 5 = 3 Ferrite + 1 Volatiles, and so on).
 const SUBSTITUTE := {
-	"lumen":   {"ferrite": 1, "volatiles": 1},
 	"biomass": {"volatiles": 1},
 	"exotics": {"ferrite": 4, "volatiles": 3},
 	"alloy":   {"ferrite": 3, "volatiles": 1},
@@ -129,6 +129,44 @@ const SUBSTITUTE := {
 ## parts can always fly.
 const CRITICAL := ["helm", "bridge", "command", "reactor", "thruster", "reactor_l", "thruster_l", "core_s", "thruster_s",
 	"jump", "jump_l"]   # launched early a Vanguard flew 35 km to a gate it could not use (crew, 28 Dec)
+## Then this, whatever order the ship was drawn in: a Vanguard with one room
+## changed used to leave the yard with its corridors and stores and without a
+## gun (29 Dec). Air before guns: a ship without a gun is weak, one without air
+## kills its own crew (vision, 29 Dec). Families; "gun" = whatever fires; what is not named comes
+## before the plates.
+const PRINT_AFTER := ["hull", "hatch", "o2", "gun", "shield", "control", "medbay", "", "armor", "cargo"]
+
+
+## [what is printed when, how many of them a ship needs to fly at all]: indices
+## into d.cells, doors as -1, -2 ... Planned parts are not printed.
+static func print_order(d: Dictionary) -> Array:
+	var first := []
+	var rest := []
+	for i in d.cells.size():
+		if d.cells[i].size() > 7 and d.cells[i][7]:
+			continue
+		if d.cells[i][0] in CRITICAL:
+			first.push_front(i)
+		else:
+			rest.append(i)
+	# Within a family the cheap ones first (the most guns for what is there),
+	# then by name: the yard and the builder tell the same parts for one ship.
+	var rank := func(i: int) -> Array:
+		var t: String = d.cells[i][0]
+		var f: String = t if t == "hatch" else ("gun" if Defs.MODULES[t].has("weapon") else Defs.family(t))
+		var price := 0.0
+		var c := part_cost(t)
+		for m in c:
+			price += c[m]
+		return [PRINT_AFTER.find(f if f in PRINT_AFTER else ""), price, t, i]
+	var turn := {}
+	for i in rest:
+		turn[i] = rank.call(i)
+	rest.sort_custom(func(a, b): return turn[a] < turn[b])
+	# Doors with the parts it flies by: whoever launches early can walk.
+	for n in Doorways.of_design(d).size():
+		first.append(-1 - n)
+	return [first + rest, first.size()]
 
 # --- Gathering ------------------------------------------------------------------
 ## Value per second per mining laser on a good source (45 per minute).
@@ -229,8 +267,7 @@ const SALVAGE_ENEMY := 0.35
 const SALVAGE_DERELICT := 0.6   # galaxy finds: nobody's wreck (vision 2026-12-10)
 
 # --- Ammo -----------------------------------------------------------------------
-## Cost per shot. Rockets are a placeholder in slice materials until Charge
-## and Lumen exist (bible: 2 Charge + 4 Volatiles + 2 Lumen = 24 value).
+## Cost per shot.
 ## Per volley. Bigger guns burn more (Cosmoteer: a deck cannon shell is 10
 ## ammo); Defs.WEAPONS "ammo_mult" is the multiple of the S round.
 const AMMO := {
@@ -366,3 +403,46 @@ static func draw_sign(on: CanvasItem, at: Vector2, m: String, size: float) -> vo
 			var c := at + Vector2(0, size * 0.15)
 			on.draw_circle(c, r, col)
 			on.draw_colored_polygon(PackedVector2Array([c + Vector2(-r * 0.92, -r * 0.35), c + Vector2(r * 0.92, -r * 0.35), at + Vector2(0, -size * 0.6)]), col)
+
+
+## How much of the price the team cannot pay yet, in words. A count of parts
+## went up when a big room went out and ten bits of corridor filled the hole.
+static func later(q: Dictionary) -> String:
+	var share := 1.0 - paid_share(q)
+	for w in LATER:
+		if share < w[0]:
+			return w[1]
+	return LATER[-1][1]
+
+
+## Up to this share of the price: these words (vision, 29 Dec).
+const LATER := [[0.1, "a few parts come later"], [0.3, "about a quarter comes later"], [0.42, "about a third comes later"],
+	[0.6, "about half comes later"], [1.01, "most of it comes later"]]
+
+
+## What of it you would miss, guns first: "Heavy laser M, O2 generator, Control
+## room and more". Corridor, plates and stores have no name here.
+static func later_what(q: Dictionary, most := 3) -> String:
+	var rank := func(t: String) -> int:
+		if Defs.MODULES[t].has("weapon"):
+			return 0
+		return ["o2", "shield", "jump", "control", "medbay"].find(Defs.family(t)) + 1 if Defs.family(t) in ["o2", "shield", "jump", "control", "medbay"] else 9
+	var n := {}
+	for t: String in q.get("later", []):
+		if not Defs.family(t) in ["hull", "armor", "cargo", "spikes"]:
+			n[t] = n.get(t, 0) + 1
+	var kinds: Array = n.keys()
+	kinds.sort_custom(func(a, b): return rank.call(a) < rank.call(b))
+	var said := kinds.slice(0, most).map(func(t): return ("%d " % n[t] if n[t] > 1 else "") + DesignLib._plain(t))
+	return ", ".join(said) + (" and more" if kinds.size() > most else "")
+
+
+## 0..1: the part of a price (Economy.quote) that lies in the store.
+static func paid_share(q: Dictionary) -> float:
+	var need := 0.0
+	var got := 0.0
+	for m in q.cost:
+		var v: float = MATERIALS[m].value
+		need += q.cost[m] * v
+		got += minf(q.have.get(m, 0.0), q.cost[m]) * v
+	return clampf(got / maxf(need, 1.0), 0.0, 1.0)

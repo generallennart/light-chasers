@@ -287,6 +287,9 @@ const MODULES := {
 	"fabricator": {"hp": 300.0, "color": Color("a7a08c"), "cp": 0, "size": Vector3i(2, 1, 2)},
 	"yard":    {"hp": 300.0, "color": Color("7d8a96")},
 	# The Outpost's Repair dock (Roof): bought at the base, not in the builder.
+	# A base's second control place (vision, 29 Dec): its points come on top of the
+	# command deck's and need nobody at the helm. No brain: it flies nothing.
+	"gun_desk": {"hp": 60.0, "color": Color("9fc4d6"), "house_cp": 10, "hidden": true, "base_only": true},
 	"lookout": {"hp": 100.0, "color": Color("8fa3b0"), "cp": 0, "size": Vector3i(2, 1, 2), "hidden": true, "base_only": true},
 }
 
@@ -605,6 +608,11 @@ const POD_SHIELD_PASS := 0.5
 ## is steered onto it (with lead). Radians.
 const AIM_ASSIST := 0.22
 const HELM_AIM_ASSIST := 0.14
+## A person who points just past a ship: their shot goes this far (m) further in than
+## its outermost part there. Bent onto that part itself, half the pilot's scatter flew
+## past the ship: at 320 m 43 % of a corvette's shots landed, with 6 m 76, with 9 m 78
+## (measured, 29 Dec 2026). Whoever points at a part hits that part.
+const AIM_INSIDE := 6.0
 
 ## Helm-linked guns (fired by the pilot) get worse as ships grow, so big
 ## ships want gunners. Spread in radians, added per module in the ship.

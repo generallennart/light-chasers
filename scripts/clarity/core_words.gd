@@ -31,8 +31,16 @@ static func stolen(arena: Node, t: int, thief: Node, peer: int, seen: bool) -> A
 			return ["YOU HAVE THE %s CORE" % core, "bring it to your Outpost"]
 		return ["%s HAS THE %s CORE" % [who_flies(arena, thief).to_upper(), core], "keep that ship alive until your Outpost"]
 	if team == t:   # who has it aboard is theirs to find out: only what one of us sees
-		return ["%s STOLE YOUR CORE" % by, "stop the %s" % thief.mark_name() if seen else "stop the thief"]
+		return ["%s STOLE YOUR CORE" % by, "stop the %s" % thief.mark_name().trim_prefix("The ") if seen else "stop the thief"]
 	return ["CORE STOLEN", "%s took the %s CORE. It shows on every map." % [by, core]]
+
+
+## Its owners picked their loose Core up: as this team reads it (-1: a watcher).
+## `retook`: it had lain in an enemy's vault.
+static func back(t: int, team: int, retook: bool) -> String:
+	if team == t:
+		return "Your team has its Core back. It is off enemy maps."
+	return ("%s retook their Core." if retook else "%s has its Core back.") % Clarity.TEAM_NAMES[t % 4] + (" It is off your maps." if team >= 0 else "")
 
 
 ## The person at the helm, else any person aboard, else the ship.

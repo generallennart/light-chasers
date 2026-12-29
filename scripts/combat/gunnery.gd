@@ -117,14 +117,14 @@ static func roof_gun_words(target: Node, mine: Node) -> String:
 
 const HEAVY_CELLS := 6   # a gun this big is a heavy one: Laser M, Cannon M, Rocket M and up
 
-## The guns of a base that can fire at this ship from where it stands: alive,
+## The guns of a base that can fire at this ship from where it stands: alive, switched on,
 ## inside their arc, not behind their own hull, not too slow for a ship this
 ## size. A base does not turn, so its weak side can be flown to.
 static func guns_facing(b: Node, mine: Node) -> Array[int]:
 	var found: Array[int] = []
 	for i in b.types.size():
 		var t: String = b.types[i]
-		if b.hp[i] <= 0.0 or b.ghost[i] or not Defs.family(t) in ["laser", "cannon", "rocket"] or too_slow_for(b, i, mine):
+		if b.hp[i] <= 0.0 or b.ghost[i] or not b.switched_on(i) or not Defs.family(t) in ["laser", "cannon", "rocket"] or too_slow_for(b, i, mine):
 			continue
 		var dir: Vector3 = mine.global_position - b.to_global(b.cell_pos(i))
 		# Its middle or an edge of it: past its own roof a gun hit a shuttle's
@@ -413,6 +413,8 @@ static func pierce_hit(s: Node, first: int, from: Vector3, vel_dir: Vector3, w: 
 		# Dealt: HP lost, or for a broken part the wear toward destroying it.
 		var dealt: float = before - s.hp[m] if before > 0.0 else deal
 		hits.append([m, dealt, s.hp[m] <= 0.0 and (before > 0.0 or s.ghost[m] != was_ghost), passed])
+		if m == first and s.last_ray_lid != Vector3.INF:
+			break   # it burst on the shut vault's lid, nothing goes on from there
 		if through:
 			dmg *= 1.0 - FabGear.DENSE_HOLE   # what the hole took is missing behind it
 			passed = true

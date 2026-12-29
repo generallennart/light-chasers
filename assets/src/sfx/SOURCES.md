@@ -228,7 +228,8 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | GDC 2015 | Timothy McHugh -  Barefoot on Metal | FOOTSTEP - Metal Plate Land Barefoot Male - 1.wav |
 | GDC 2015 | Timothy McHugh -  Barefoot on Metal | FOOTSTEP - Metal Board Land Barefoot Male - 1.wav |
 | GDC 2018 | UberDuo - The Cabin Audio Playset | Switch,ElectricalPanelBreaker,On.wav |
-| GDC 2017 | SoundHolder -  Metal Contact | contact small metal box lid subtle hits with finger resonate mono.wav |
+| GDC 2016 | Levan Nadashvili - Soldier Footsteps | FS Metal Soldier Walk N01.wav |
+| GDC 2016 | Levan Nadashvili - Soldier Footsteps | FS Metal Soldier Walk N05.wav |
 | GDC 2020 | Badlands Sound - Fishing Tackle Box | Picking Up Metal Tackle Box Onto Wood Table, 01.wav |
 | GDC 2020 | Badlands Sound - Fishing Tackle Box | Lifting Metal Tackle Box From Metal Bucket, 01.wav |
 | GDC 2020 | Blond Panda - Decaying Factory | Fall_Metal_Thing_Distant.wav |
@@ -413,7 +414,6 @@ CC BY-NC sound in it), 177556 (synthesised sounds and files of unknown licence m
 | [549878](https://freesound.org/s/549878/) | therover | etincelle-spark.wav | a Zoltan bursts |
 | [347391](https://freesound.org/s/347391/) | wilhelmsqueek | stone_on_stone_ST.wav | a Crystal closes a room |
 | [69512](https://freesound.org/s/69512/) | audible-edge | Winter wind whistling through window.mp3 | a Lanius draws a room's air out |
-| [322021](https://freesound.org/s/322021/) | Burningmonkey | Servo motor | a hired crew drone comes aboard |
 | [12677](https://freesound.org/s/12677/) | Peter_Gross | Sonar_pings.ogg | somebody searches for you |
 | [870838](https://freesound.org/s/870838/) | CHallSmith | Large Wooden Ratchet | rockets on their way to your ship |
 | [352374](https://freesound.org/s/352374/) | Kinoton | Cruise Ship Horn, 3x | your team wins the match |
@@ -436,3 +436,7 @@ CC BY-NC sound in it), 177556 (synthesised sounds and files of unknown licence m
 | [763483](https://freesound.org/s/763483/) | tt_runscript | KS-20419L1 telephone buzzer | a crewmate asks you for something |
 | [207321](https://freesound.org/s/207321/) | PatrickLieberkind | Machine Shutdown | an enemy ship you beat is a wreck, its machines run down |
 | [829850](https://freesound.org/s/829850/) | V0iDin6 | Industrial light switch | your lock on a target is lost |
+| [737896](https://freesound.org/s/737896/) | Vrymaa | Ice - Lake fractures | a system begins to turn to strange matter, its star has turned |
+| [825860](https://freesound.org/s/825860/) | Vrymaa | Desert sand - Dune atmosphere | a flare star's ash front is over you |
+| [877756](https://freesound.org/s/877756/) | AcousticEel | Rolling Metal Cart/Table | a watch or mending drone rolls by |
+| [214234](https://freesound.org/s/214234/) | kd_jack | Cell door | the shutters over an Outpost's vault land |

@@ -2,7 +2,7 @@ extends Node
 ## Dev: play the game by hand from a shell, for cold runs (--drive=DIR).
 ## Write lines into DIR/cmd; when they are done DIR/shot.png is new and
 ## DIR/done holds how many batches ran. Lines:
-##   move X Y | click X Y | right X Y | double X Y | drag X Y X2 Y2
+##   move X Y | click X Y | right X Y | double X Y | drag X Y X2 Y2 | press X Y | release X Y
 ##   wheel X Y N (up > 0) | key NAME (Ctrl+Z, Escape, T) | hold NAME SECONDS
 ##   down NAME | up NAME (held over several shots) | type TEXT | wait SECONDS
 ##   board SHIP SEAT (of your team, at once; SEAT crew = on foot)
@@ -27,6 +27,7 @@ extends Node
 ##   where (my tile, the four beside it, what is shut)
 ##   speed N (the game runs N times as fast; wait counts its seconds)
 
+var _spot := Vector3.ZERO   # what `home`, `see` or `give` last looked at
 var dir := ""
 var _n := 0
 var _busy := false
@@ -121,6 +122,7 @@ func _key(name: String, down: bool) -> void:
 	await get_tree().process_frame
 
 
+
 func _arena() -> Node:
 	return get_tree().root.find_children("*", "", true, false).filter(func(q): return q.get("match_rules") != null and q.has_method("request_seat"))[0]
 
@@ -136,11 +138,26 @@ func _who(a: Node, who: String) -> Node:
 	return all[0]
 
 
-func _brake(a: Node, far: float, hand: float) -> void:
+func _brake(a: Node, far: float, hand: float, to := "gate", ship := "") -> void:
 	var s := _who(a, "me")
+	if to != "gate":
+		var gg: Node = a.galaxy
+		var there: int = gg.ship_system(s)
+		if to == "Exchange":
+			there = range(gg.system_count()).filter(func(q): return gg.system(q).get("merchant", false) and gg.system(q).has("station"))[0]
+		var own: int = a.spawn_ship_at(int(s.team), ship, DesignLib.get_design(ship), (gg.to_world(there, gg.system(there).station) if to == "Exchange" else s.global_position) + Vector3(0, 1500, 0), 0.0, there)
+		await _wait(0.5)
+		a.request_seat(own, "helm")
+		await _wait(1.0)
+		s = a.ships[own]
 	var g: Node = a.galaxy
 	var ctl: Node = a.controller
 	var gate: Vector3 = g.system(g.ship_system(s)).jumps[g.nearest_jump(s.global_position, g.ship_system(s))[0]]
+	var near: float = Galaxy.JUMP_RANGE
+	for q: Array in g.goals_of(s):
+		if q[1] == to and to != "gate":
+			gate = q[0]
+			near = q[2]
 	s.global_position = gate + (g.system(g.ship_system(s)).offset - gate).normalized().rotated(Vector3.UP, 0.4) * far + Vector3(0, far * 0.12, 0)
 	s.global_basis = Basis.looking_at((gate - s.global_position).normalized(), Vector3.UP)
 	s.velocity = Vector3.ZERO
@@ -163,8 +180,8 @@ func _brake(a: Node, far: float, hand: float) -> void:
 			up = true
 			out.merge({"let_go_at": roundi(d), "went": roundi(s.velocity.length())})
 			await _key("Shift", false)
-		if up and (t - told > hand + 1.0 and s.velocity.length() < 60.0 or t - told > hand + 12.0):
-			out.merge({"stops_at": roundi(d), "secs": snappedf(t - told - hand, 0.1), "in_reach": d <= Galaxy.JUMP_RANGE})
+		if up and (t - told > hand + 0.5 and s.velocity.length() < 60.0 or t - told > hand + 12.0):
+			out.merge({"stops_at": roundi(d), "secs": snappedf(t - told - hand, 0.1), "in_reach": d <= near, "to": to, "brake": not "--no-goal-brake" in OS.get_cmdline_user_args(), "hull": snappedf(s.health_fraction(), 0.01)})
 			break
 		var rel: Vector2 = ctl.stick_toward(s, gate)
 		if not up and rel.length() >= 0.5:
@@ -177,6 +194,142 @@ func _brake(a: Node, far: float, hand: float) -> void:
 	await _key("Shift", false)
 	out.least = roundi(out.least)
 	print("[drive] brake ", JSON.stringify(out))
+
+
+var _chase_sys := -1
+const PACE := [0.0, 144.0, 343.0, 484.0, 583.0, 653.0, 703.0, 737.0, 766.0, 863.0, 1128.0, 1633.0, 2329.0, 2855.0, 3201.0, 3400.0, 3600.0, 3700.0, 3800.0]
+## chase SHIP FOE KM GAP_M HAND: I cruise to a gate and jump, a full enemy cruises
+## behind me by the same rules, shoots when it can.
+func _chase(a: Node, ship: String, foe_name: String, far: float, gap: float, hand: float) -> void:
+	var was := _who(a, "me")
+	var g: Node = a.galaxy
+	if _chase_sys < 0:
+		_chase_sys = g.ship_system(was)
+	var sys: int = _chase_sys
+	var gate: Vector3 = g.system(sys).jumps[g.system(sys).links[0]]
+	var out_dir: Vector3 = ((g.system(sys).offset - gate).normalized().rotated(Vector3.UP, 0.4) + Vector3(0, 0.12, 0)).normalized()
+	var own: int = a.spawn_ship_at(int(was.team), ship, DesignLib.get_design(ship), gate + out_dir * far, 0.0, sys)
+	await _wait(0.5)
+	a.economy.jumps_left[own] = 2
+	a.request_seat(own, "helm")
+	await _wait(1.0)
+	var s: Node = a.ships[own]
+	var ctl: Node = a.controller
+	s.global_position = gate + out_dir * far
+	s.velocity = Vector3.ZERO
+	s.global_basis = Basis.looking_at(-out_dir, Vector3.UP)
+	await _wait(0.3)
+	var id: int = a.spawn_ship_at(1 - int(s.team), foe_name, DesignLib.get_design(foe_name), s.global_position + out_dir * gap if gap > 0.0 else gate - out_dir * 250.0 + Vector3(0, 80, 0), 0.0, sys)
+	var foe: Node = a.ships[id]
+	for q: Node in [s, foe]:
+		q.set_meta("crew_rule", true)
+		q.set_meta("crew_start", 0)
+		q.set_meta("dev_people", (["helm"] if q == foe else []) + CrewDrones.guns(q))
+		q._ctl_key = []
+	RenderingServer.render_loop_enabled = false
+	foe.global_basis = Basis.looking_at(-out_dir, Vector3.UP)
+	await _key("Shift", true)
+	var t := 0.0
+	var t0 := Defs.game_time()
+	var told := -1.0
+	var far_off := gap > 0.0   # gap 0: it waits at the gate
+	var up := false
+	var space := false
+	var hp0: float = s.health_fraction()
+	var from: int = s.system
+	var out := {"ship": ship, "foe": foe_name, "gap": gap, "hand": hand, "brake": not "--no-goal-brake" in OS.get_cmdline_user_args(), "tr": [], "blocked": -1.0, "gap_least": gap}
+	while t < 150.0 and s.alive and foe.alive and s.system == from:
+		a.match_rules._bot_state[id] = {"goal": "raid", "dest": s.global_position, "base": s.ship_id, "sys": s.system, "at": 1e9}
+		foe.target_id = s.ship_id
+		if far_off:   # its cruise: the same pace as mine without a gate, and the same rule
+			var to: Vector3 = (s.global_position - foe.global_position).normalized()
+			var k := t / 1.0
+			var spd: float = lerpf(PACE[mini(int(k), PACE.size() - 1)], PACE[mini(int(k) + 1, PACE.size() - 1)], fposmod(k, 1.0))
+			foe.global_basis = Basis.looking_at(to, Vector3.UP)
+			foe.velocity = to * spd
+			ShipSystems._goal_brake(foe, a, to, spd)
+			if s.global_position.distance_to(foe.global_position) < Galaxy.CRUISE_BLOCK_RANGE:
+				far_off = false
+				foe.cruise_state = 3
+		await get_tree().physics_frame
+		t = Defs.game_time() - t0
+		var d: float = s.global_position.distance_to(gate)
+		var gp: float = s.global_position.distance_to(foe.global_position)
+		out.gap_least = minf(out.gap_least, gp)
+		if Engine.get_physics_frames() % 60 == 0 and out.tr.size() < 60:
+			out.tr.append([roundi(d), roundi(gp), roundi(s.velocity.length()), roundi(foe.velocity.length()), s.cruise_state, foe.cruise_state])
+		if out.blocked < 0.0 and not space and g.in_fight(s):
+			out.blocked = snappedf(d, 1.0)
+		if told < 0.0 and (str(ctl._pilot_hud.shift_words).begins_with("LET GO") or d < 600.0):
+			told = t
+		if told >= 0.0 and not up and t - told >= hand:
+			up = true
+			await _key("Shift", false)
+		if up and not space and d < Galaxy.JUMP_RANGE - 20.0:
+			space = true
+			out["space_at"] = snappedf(t, 0.1)
+			await _key("Space", true)
+		# Not there yet and no longer cruising: W and SHIFT toward it. Past it: turn round.
+		if up and int(t * 60.0) % 6 == 0:
+			_key("W", not space and d > 500.0)
+			_key("Shift", not space and (s.shift_boost or d > 1500.0))
+		var rel: Vector2 = ctl.stick_toward(s, gate)
+		if rel.length() >= 0.5 and not space:
+			var e := InputEventMouseMotion.new()
+			e.position = get_viewport().get_visible_rect().size / 2.0
+			e.relative = rel.limit_length(120.0)
+			Input.parse_input_event(e)
+			Input.flush_buffered_events()
+	RenderingServer.render_loop_enabled = true
+	for k in ["Space", "W", "Shift"]:
+		await _key(k, false)
+	out.merge({"away": s.alive and s.system != from, "alive": s.alive, "end": snappedf(t, 0.1), "hull": snappedf(s.health_fraction() / hp0, 0.01), "gap_least": roundi(out.gap_least), "note": s.jump_note}, true)
+	print("[drive] chase ", JSON.stringify(out))
+	if a.ships.has(id):
+		a.ships.erase(id)
+		foe.queue_free()
+
+
+## flyby KM BESIDE: a cruise that passes a gate BESIDE metres off and goes on 20 km.
+func _flyby(a: Node, far: float, beside: float) -> void:
+	var s := _who(a, "me")
+	var g: Node = a.galaxy
+	var ctl: Node = a.controller
+	var gate: Vector3 = g.system(g.ship_system(s)).jumps[g.nearest_jump(s.global_position, g.ship_system(s))[0]]
+	var dir: Vector3 = -((g.system(g.ship_system(s)).offset - gate).normalized().rotated(Vector3.UP, 0.4) + Vector3(0, 0.12, 0)).normalized()
+	var line: Vector3 = gate + Vector3(0, beside, 0)
+	s.global_position = line - dir * far
+	s.global_basis = Basis.looking_at(dir, Vector3.UP)
+	s.velocity = Vector3.ZERO
+	RenderingServer.render_loop_enabled = false
+	await _wait(1.0)
+	await _key("Shift", true)
+	var t := 0.0
+	var out := {"ship": s.display_name(), "beside": beside, "slowest": 1e9, "t_in": 0.0}
+	while t < 120.0:
+		await get_tree().physics_frame
+		t += get_physics_process_delta_time()
+		var x: float = (s.global_position - line).dot(dir)
+		if Engine.get_physics_frames() % 20 == 0 and x > -9000.0 and out.get("tr", []).size() < 30:
+			out["tr"] = out.get("tr", []) + [[roundi(x), roundi((s.global_position - line - dir * x).length()), roundi(s.velocity.length()), s.cruise_state]]
+		if x < -5000.0:
+			out.t_in = t
+			out["v_in"] = roundi(s.velocity.length())
+		elif x < 8000.0:
+			out.slowest = minf(out.slowest, s.velocity.length())
+		else:
+			break
+		var rel: Vector2 = ctl.stick_toward(s, line + dir * (x + 3500.0))
+		if rel.length() >= 0.5:
+			var e := InputEventMouseMotion.new()
+			e.position = get_viewport().get_visible_rect().size / 2.0
+			e.relative = rel.limit_length(120.0)
+			Input.parse_input_event(e)
+			Input.flush_buffered_events()
+	RenderingServer.render_loop_enabled = true
+	await _key("Shift", false)
+	out.merge({"secs_13km": snappedf(t - out.t_in, 0.1), "slowest": roundi(out.slowest)}, true)
+	print("[drive] flyby ", JSON.stringify(out))
 
 
 func _duel(a: Node, w: PackedStringArray) -> void:
@@ -360,7 +513,7 @@ func _do(line: String) -> void:
 			for a in get_tree().root.find_children("*", "", true, false).filter(func(q): return q.get("match_rules") != null and q.has_method("request_seat")):
 				a.economy.prints.append({"team": int(n.call(2)), "design": w[1], "peer": -1, "free": true, "left": 0.0, "total": 0.0, "started": true})
 		"brake":   # brake KM HAND: cruise at my gate from so far off, let SHIFT go HAND seconds after LET GO stands
-			await _brake(_arena(), n.call(1) * 1000.0, n.call(2))
+			await _brake(_arena(), float(w[1]) * 1000.0, float(w[2]), w[3] if w.size() > 3 else "gate", w[4] if w.size() > 4 else "")
 		"duel":
 			await _duel(_arena(), w)
 		"nose":   # nose gate|base|pirate|X,Y,Z SECONDS: hold the nose on it with the mouse, as a player who sees it does
@@ -394,8 +547,14 @@ func _do(line: String) -> void:
 					if near.is_empty():
 						break
 					to = near[0].global_position
+				elif w[1] == "spot":   # what `home` last looked at
+					to = _spot
+				elif w[1] == "off":   # straight away from it
+					to = s.global_position * 2.0 - _spot
 				elif w[1] == "base":
 					to = ctl.arena.match_rules.home_base(s.team).global_position
+				elif w[1] == "find":   # what `give` put there last
+					to = _spot
 				else:
 					var q: PackedFloat64Array = w[1].split_floats(",")
 					to = Vector3(q[0], q[1], q[2])
@@ -436,6 +595,12 @@ func _do(line: String) -> void:
 			var pc: Node = _arena().controller
 			var ps: Node = _who(_arena(), "me")
 			print("[drive] lock on ", pc._lock_on, " locked ", pc.pilot_locked(), " target ", ps.target_id, " pick ", pc._pilot_pick(ps), " notice ", pc._notice.text, " a ", pc._notice.modulate.a)
+		"least":
+			ShipSystems.GOAL_LEAST = float(w[1])
+		"chase":
+			await _chase(_arena(), w[1], w[2], float(w[3]) * 1000.0, float(w[4]), float(w[5]))
+		"flyby":
+			await _flyby(_arena(), float(w[1]) * 1000.0, float(w[2]))
 		"hunt":
 			_comes_in = float(w[4]) if w.size() > 4 else 900.0
 			await _hunt(_arena(), w[1], float(w[2]), w[3], w[5] if w.size() > 5 else "")
@@ -515,10 +680,60 @@ func _do(line: String) -> void:
 			var s := _who(_arena(), "me")
 			s.global_basis = Basis.from_euler(Vector3(deg_to_rad(n.call(2)), deg_to_rad(n.call(1)), 0.0))
 			s.velocity = Vector3.ZERO
+		"star":   # star PROGRESS R TURN: my system turns to strange matter, so far (0..1); I look at its star from R of its radii off, its crystal turned by TURN degrees
+			var a := _arena()
+			var me := _who(a, "me")
+			var ph: Node = a.galaxy.phenomena
+			var sy: Dictionary = a.galaxy.system(a.galaxy.ship_system(me))
+			if not ph.seeds.has(sy.id):
+				ph.seed_system(sy.id, me.team)
+			ph.seeds[sy.id].at = ph.clock() - float(ph.seeds[sy.id].dur) * n.call(1)
+			if w.size() > 2:
+				var way: Vector3 = (me.global_position - sy.offset).normalized()
+				if w.size() > 3:
+					for q: Node3D in a.galaxy._centre_nodes[sy.id].find_children("Stone", "MeshInstance3D", true, false):
+						q.rotation.y = deg_to_rad(n.call(3))
+				me.global_position = sy.offset + way * float(GalaxyGen.star_of(sy).r) * n.call(2)
+				me.global_basis = Basis.looking_at(-way, Vector3.UP)
+				me.velocity = Vector3.ZERO
+			print("[drive] star ", sy.name, " ", ph.seed_progress(sy), " r ", GalaxyGen.star_of(sy).r, " off ", me.global_position.distance_to(sy.offset))
+		"world":   # world R SIDE: the system's biggest world, from R of its radii off, SIDE degrees round from the star
+			var a := _arena()
+			var me := _who(a, "me")
+			var sy: Dictionary = a.galaxy.system(a.galaxy.ship_system(me))
+			var big: Array = []
+			for p in sy.planets:
+				if big.is_empty() or float(p[1]) > float(big[1]):
+					big = p
+			if not big.is_empty():
+				var at: Vector3 = big[0]
+				var sun: Vector3 = (sy.offset - at).normalized()
+				var way := sun.rotated(Vector3.UP, deg_to_rad(n.call(2)))
+				me.global_position = at + way * float(big[1]) * n.call(1)
+				me.global_basis = Basis.looking_at(-way, Vector3.UP)
+				me.velocity = Vector3.ZERO
+			print("[drive] world ", big)
+		"site":   # site R SIDE: the nearest landing site, from R of its world's radii off, SIDE degrees round from straight above it
+			var a := _arena()
+			var me := _who(a, "me")
+			var sy: Dictionary = a.galaxy.system(a.galaxy.ship_system(me))
+			var best: Dictionary = {}
+			for si: Dictionary in sy.get("sites", []):
+				var c := LandingSites.centre(sy, si)
+				if best.is_empty() or c.distance_to(me.global_position - sy.offset) < LandingSites.centre(sy, best).distance_to(me.global_position - sy.offset):
+					best = si
+			print("[drive] site ", best)
+			if not best.is_empty():
+				var mid: Vector3 = sy.offset + LandingSites.centre(sy, best)
+				var p: Array = sy.planets[int(best.world)]
+				var way: Vector3 = (sy.offset + (best.pos as Vector3) - mid).normalized().rotated(Vector3.UP, deg_to_rad(n.call(2)))
+				me.global_position = mid + way * float(p[1]) * n.call(1)
+				me.global_basis = Basis.looking_at(-way, Vector3.UP)
+				me.velocity = Vector3.ZERO
 		"breaks":
 			_arena().match_rules.cores[int(n.call(1))].countdown = n.call(2)
 			print("[drive] core ", w[1], " is ", _arena().match_rules.cores[int(n.call(1))])
-		"rock":   # rock MATERIAL|rare METRES: my ship so far before the nearest rock of it, nose beside it
+		"rock_of":   # rock_of MATERIAL|rare METRES: my ship so far before the nearest rock of it, nose beside it
 			var a: Node = _arena()
 			var me: Node = _who(a, "me")
 			var best := -1
@@ -526,6 +741,14 @@ func _do(line: String) -> void:
 				var m: String = a.economy.rock_info[i].material
 				if (m == w[1] or w[1] == "rare" and Items.is_rare(m)) and a.rock_nodes[i] != null and a.rock_nodes[i].is_visible_in_tree() and a.rocks[i][1] < 20.0 and (best < 0 or a.rocks[i][1] > a.rocks[best][1]):
 					best = i
+			if best < 0 and Items.is_rare(w[1]):   # none here: a Ferrite rock becomes one, before its first cut
+				for i in a.rocks.size():
+					if a.economy.rock_info[i].material == "ferrite" and a.rock_nodes[i] != null and a.rock_nodes[i].is_visible_in_tree() and a.rocks[i][1] < 20.0 and (best < 0 or a.rocks[i][1] > a.rocks[best][1]):
+						best = i
+				if best >= 0:
+					a.economy.rock_info[best].material = w[1]
+					a.rock_nodes[best].get_node("Studs").free()
+					a.economy.view.dress(a.rock_nodes[best], w[1], a.rocks[best][1], RandomNumberGenerator.new())
 			if best < 0:
 				print("[drive] no rock of ", w[1])
 				return
@@ -549,12 +772,17 @@ func _do(line: String) -> void:
 				for i in a.rocks.size():
 					if a.economy.rock_info[i].material == w[k] and a.rock_nodes[i] != null and (at < 0 or absf(a.rocks[i][1] - 9.0) < absf(a.rocks[at][1] - 9.0)):
 						at = i
-				if at < 0:
-					print("[drive] no rock of ", w[k])
-					continue
+				var made := at < 0   # none in this galaxy: a Ferrite rock with that ore on it
+				if made:
+					for i in a.rocks.size():
+						if a.economy.rock_info[i].material == "ferrite" and a.rock_nodes[i] != null and (at < 0 or absf(a.rocks[i][1] - 9.0) < absf(a.rocks[at][1] - 9.0)):
+							at = i
 				var c: Node3D = a.rock_nodes[at].duplicate()
 				a.add_child(c)
 				c.visible = true
+				if made:
+					c.get_node("Studs").free()
+					a.economy.view.dress(c, w[k], a.rocks[at][1], RandomNumberGenerator.new())
 				c.scale *= 9.0 / a.rocks[at][1]
 				c.global_position = me.global_transform * Vector3((k - (w.size() + 1) * 0.5) * 22.0, 4.0, -(n.call(1) + 9.0 + me.radius))
 				print("[drive] row ", w[k], " r ", a.rocks[at][1])
@@ -565,7 +793,193 @@ func _do(line: String) -> void:
 			me.global_position = b.to_global(off * (b.radius + n.call(1)) + Vector3.UP * (n.call(3) if w.size() > 3 else 0.0))
 			me.global_basis = Basis.looking_at(b.global_position - me.global_position, Vector3.UP)
 			me.velocity = Vector3.ZERO
+			me.system = b.system
+			_spot = b.global_position
 			print("[drive] home r ", b.radius, " windows ", ShipInterior.window_faces(b).size())
+		"bare":   # bare NAME: a still of space alone, no plate, no word
+			for q in get_tree().root.find_children("*", "Control", true, false):
+				if q.get("_subs") is Array and q.get("_holders") is Array:
+					await RenderingServer.frame_post_draw
+					q._subs[0].get_texture().get_image().save_png("%s/%s.png" % [dir, w[1]])
+					print("[drive] bare ", w[1], " at ", q._subs[0].get_camera_3d().unproject_position(_spot))
+		"cost":   # cost NAME: frame time with and without every node whose name begins so, in turns
+			var parts: Array = get_tree().root.find_children(w[1] + "*", "Node3D", true, false)
+			var took := [[], []]   # the middle of many, so one hiccup does not count
+			for round_no in 80:
+				for p: Node3D in parts:
+					if is_instance_valid(p):
+						p.visible = round_no % 2 == 0
+				await get_tree().process_frame
+				for f in 2:
+					var t0 := Time.get_ticks_usec()
+					await get_tree().process_frame
+					took[round_no % 2].append((Time.get_ticks_usec() - t0) / 1000.0)
+			for p: Node3D in parts:
+				if is_instance_valid(p):
+					p.visible = true
+			for t: Array in took:
+				t.sort()
+			var yes: float = took[0][took[0].size() / 2]
+			var no: float = took[1][took[1].size() / 2]
+			print("[drive] cost %s parts %d with %.1f without %.1f ms: %.1f %%" % [w[1], parts.size(), yes, no, (yes / no - 1.0) * 100.0])
+		"fly":   # fly DESIGN: I sit in such a ship where mine was
+			var a := _arena()
+			var s := _who(a, "me")
+			var id: int = a.spawn_ship_at(s.team, w[1], DesignLib.get_design(w[1]), s.global_position, 0.0, int(s.system))
+			a.ships[id].global_transform = s.global_transform
+			a._put_in_seat(1, id, "helm")
+			a._sync_crew.rpc(a.crew)
+			s.global_position.y += 3000.0
+		"lid":   # lid: how far the shutters of the base I looked at are shut, and how far I am from it
+			for v: Node in get_tree().root.find_children("VaultLid", "", true, false):
+				if v.ship.global_position.distance_to(_spot) < 5.0:
+					print("[drive] lid %.2f at %d m, t %.1f, hits count %.3f" % [v.shut, _who(_arena(), "me").global_position.distance_to(_spot), Defs.game_time(), BattleStations.through(v.ship, v.part, _arena())])
+		"shut":   # shut on | off: the shutters over every Outpost's vault, held so
+			for b in _arena().ships.values():
+				if BattleStations.has(b):
+					b.set_meta("battle", {"look": INF, "until": INF if w[1] == "on" else -INF, "shells": {}})
+		"fuel":   # a full jump tank, as the dock gives
+			_arena().economy.jumps_left[_who(_arena(), "me").ship_id] = 2
+		"silence":   # the nearest field post falls silent
+			for q in _arena().ships.values():
+				if FieldPost.is_post(q):
+					q.damage_module(q.types.find("reactor"), 1e6, 0.0, _arena())
+					print("[drive] post wreck ", Hulk.is_wreck(q))
+		"see":   # see exchange|nest|post METRES TURN: alone before such a place, nose to it
+			var a := _arena()
+			var me := _who(a, "me")
+			var at := Vector3.ZERO
+			if w[1] == "exchange":
+				at = a.economy.merchants.stations[0].pos
+				me.system = int(a.economy.merchants.stations[0].sys)
+			else:
+				for q in a.ships.values():
+					if (q.alive or Hulk.is_wreck(q)) and (w[1] == "nest" and str(q.design.get("name", "")).to_lower().contains("nest") or w[1] == "post" and FieldPost.is_post(q) or w[1] == str(q.design.get("name", "")).to_lower()):
+						at = q.global_position
+						me.system = q.system
+			if w[1] == "find":   # see find M TURN YAW KIND: the nearest such find of the map
+				for sy in a.galaxy.system_count():
+					for f in a.galaxy.system(sy).get("finds", []):
+						if f.kind == w[5]:
+							at = a.galaxy.to_world(sy, f.pos)
+							me.system = sy
+				print("[drive] find ", w[5], " ", at, " in ", me.system)
+			var way := Vector3(0, 0.12, 1).normalized().rotated(Vector3.UP, deg_to_rad(n.call(3)))
+			me.global_position = at + way * n.call(2)
+			me.global_basis = Basis.looking_at(-way, Vector3.UP).rotated(Vector3.UP, deg_to_rad(n.call(4) if w.size() > 4 else 0.0))
+			me.velocity = Vector3.ZERO
+			_spot = at
+			print("[drive] see ", w[1], " ", at)
+		"claim":   # somebody of my team has sat down in the abandoned ship
+			for q in _arena().ships.values():
+				if q.team == Finds.TEAM:
+					_arena().economy.finds.claim(q, int(_who(_arena(), "me").team))
+		"give":   # give KIND METRES SIDE [TIER] [SEED]: a find so far before my nose
+			var a := _arena()
+			var me := _who(a, "me")
+			var at: Vector3 = me.global_position + me.global_basis * Vector3(n.call(3), 0, -n.call(2))
+			_spot = at
+			print("[drive] give ", a.economy.spawn_find({"kind": w[1], "tier": int(n.call(4)) if w.size() > 4 else 1, "pos": at, "sys": int(me.system), "seed": int(n.call(5)) if w.size() > 5 else 7}))
+		"rack":   # rack METRES: my ship so far before the rack of a cache the map has, nose to it (the goods are out)
+			var a := _arena()
+			var me := _who(a, "me")
+			for i: int in a.rock_info.size():
+				if a.rock_info[i].get("rock_kind", "") == "rack":
+					_spot = a.rocks[i][0]
+					a.galaxy.place(me, int(a.rock_info[i].system), _spot + Vector3(0, 0, n.call(1)))
+					me.global_basis = Basis.IDENTITY
+					me.velocity = Vector3.ZERO
+					break
+			print("[drive] rack ", _spot)
+		"yaw":   # my ship turns by so many degrees
+			_who(_arena(), "me").rotate_y(deg_to_rad(n.call(1)))
+			_who(_arena(), "me").velocity = Vector3.ZERO
+		"attable":   # attable DX DZ: I stand that far from the captain's table of the ship I am in
+			var s := _who(_arena(), "me")
+			for c: ChartTable in get_tree().root.find_children("*ChartTable*", "", true, false):
+				if c.ship == s:
+					print("[drive] a table at ", s.to_local(c.global_position), " glass ", c.reach, " parts ", c.count)
+					_arena()._put_on_foot(1, s.ship_id, s.to_local(c.global_position) + Vector3(n.call(1), 0, n.call(2)))
+		"tabletop":   # tabletop NAME: every such table near me from close above, a still each
+			var k := 0
+			for c: ChartTable in get_tree().root.find_children("*", "", true, false).filter(func(q: Node) -> bool: return q is ChartTable):
+				print("[drive] table ", c.ship.display_name(), " guns from ", c.guns_from, " seen ", c.is_visible_in_tree(), " answers ", c.answers, " hurt ", c.hurt)
+				if not c.is_visible_in_tree() or "guns" in w and c.guns_from < 0:
+					continue
+				var v := SubViewport.new()
+				v.size = Vector2i(900, 700)
+				v.world_3d = c.get_world_3d()
+				v.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+				var cam := Camera3D.new()
+				cam.fov = 40.0
+				cam.near = 0.02
+				cam.cull_mask = get_viewport().get_camera_3d().cull_mask
+				v.add_child(cam)
+				add_child(v)
+				cam.global_transform = c.global_transform * Transform3D(Basis(Vector3.RIGHT, -1.3), Vector3(0, 0.85 + 1.0, 0.27))
+				cam.current = true
+				for _k in 3:
+					await RenderingServer.frame_post_draw
+				v.get_texture().get_image().save_png("%s/%s%d.png" % [dir, w[1], k])
+				v.queue_free()
+				k += 1
+		"chart":   # chart DESIGN: the captain's table where I stand shows that ship
+			var a := _arena()
+			var s := _who(a, "me")
+			var id: int = a.spawn_ship_at(s.team, w[1], DesignLib.get_design(w[1]), s.global_position + Vector3(0, 4000, 0), 0.0, int(s.system))
+			await _wait(1.0)
+			for c: ChartTable in get_tree().root.find_children("*ChartTable*", "", true, false):
+				if c.ship == s or c.has_meta("lent"):
+					c.set_meta("lent", true)
+					c._plain.clear()
+					c._on = []
+					c.ship = a.ships[id]
+					c.refresh()
+					print("[drive] table shows ", w[1], " parts ", c.count, " hurt ", c.hurt)
+		"tablecost":   # frame time with the captain's tables and without, turn about, middle values
+			var all := get_tree().root.find_children("*ChartTable*", "", true, false)
+			var ms := [[], []]
+			for turn in 40:
+				for c: Node3D in all:
+					c.visible = turn % 2 == 0
+				await get_tree().process_frame
+				await get_tree().process_frame
+				for _k in 6:
+					var t0 := Time.get_ticks_usec()
+					await get_tree().process_frame
+					ms[turn % 2].append((Time.get_ticks_usec() - t0) / 1000.0)
+			for m: Array in ms:
+				m.sort()
+			print("[drive] tables cost: with ", ms[0][120 / 2], " ms, without ", ms[1][120 / 2], " ms")
+		"tables":   # what the captain's tables cost: a look, and a new picture after damage
+			for c: ChartTable in get_tree().root.find_children("*ChartTable*", "", true, false):
+				var t0 := Time.get_ticks_usec()
+				for _k in 20:
+					c.refresh()
+				var t1 := Time.get_ticks_usec()
+				for _k in 20:
+					c._seen = 0
+					c.refresh()
+				print("[drive] table parts ", c.count, " look ", (t1 - t0) / 20, " us, new picture ", (Time.get_ticks_usec() - t1) / 20, " us, corners ", c._v.size())
+		"zero":   # zero FAMILY: for a second every such part of my ship has no strength left, and none breaks off
+			var s := _who(_arena(), "me")
+			s.set_meta("mercy", [])   # without its reactor a ship is a wreck, and I would be out of it
+			for _k in 90:
+				for i in s.types.size():
+					if Defs.family(s.types[i]) == w[1] and not s.ghost[i]:
+						s.hp[i] = 0.0
+				await get_tree().process_frame
+		"smash":   # smash FAMILY: the first such part of my ship is broken, not lost
+			var s := _who(_arena(), "me")
+			for i in s.types.size():
+				if Defs.family(s.types[i]) == w[1] and s.hp[i] > 0.0:
+					s.damage_module(i, 9999.0, 0.0, _arena())
+					break
+		"hurt":   # hurt FAMILY SHARE: every such part of my ship keeps that share
+			var s := _who(_arena(), "me")
+			for i in s.types.size():
+				if Defs.family(s.types[i]) == w[1]:
+					s.hp[i] = s.max_hp[i] * n.call(2)
 		"lights":   # what the dock lights of every base show me
 			for s in _arena().ships.values():
 				var l: Node = s.find_child("DockLights", true, false)
@@ -579,6 +993,29 @@ func _do(line: String) -> void:
 				var s: Node = a.ships[a.crew[1].ship if int(a.crew[1].ship) != 0 else a.crew[1].walk]
 				for i in s.hp.size():
 					s.hp[i] *= n.call(1)
+		"homehit":   # homehit FAMILY SHARE [n] [foe]: such a part of my (the enemy's) Outpost (all, or the nth) keeps so much of its strength; below 0 = it is shot off
+			var a := _arena()
+			var b: Node = a.match_rules.home_base(1 - _who(a, "me").team if "foe" in w else _who(a, "me").team)
+			var these := range(b.types.size()).filter(func(i): return b.types[i] == w[1])
+			for i: int in these if w.size() < 4 or w[3] == "foe" else [these[int(n.call(3))]]:
+				if n.call(2) < 0.0:
+					b.damage_module(i, 9999.0, 0.0, a)
+					b.damage_module(i, 9999.0, 0.0, a)
+				else:
+					b.set_module_hp(i, b.max_hp[i] * n.call(2))
+		"homewalk":   # homewalk FAMILY,FAMILY..: I stand in every such room of my Outpost in turn, a still of each
+			var a := _arena()
+			var b: Node = a.match_rules.home_base(_who(a, "me").team)
+			var tour := RoomTour.new()
+			for i: int in b.types.size():
+				if not (b.types[i] in w[1].split(",") or Defs.family(b.types[i]) in w[1].split(",")):
+					continue
+				a._put_on_foot(1, b.ship_id, tour.spot(b, i))
+				a._sync_crew(a.crew)
+				await _wait(1.2)
+				var c: Vector3i = b.cells[i]
+				get_viewport().get_texture().get_image().save_png("%s/%s_%d_%d_%d.png" % [dir, b.types[i], c.y, c.x, c.z])
+			tour.free()
 		"lose", "stand", "cockpit":   # lose/stand FAMILY [n]: that part is shot away / I stand in it; cockpit SHARE: its battery
 			for a in get_tree().root.find_children("*", "", true, false).filter(func(q): return q.has_method("eva_step_out")):
 				var s: Node = a.ships[a.crew[1].ship if int(a.crew[1].ship) != 0 else a.crew[1].walk]
@@ -619,6 +1056,10 @@ func _do(line: String) -> void:
 					them[t].global_position = where.call(t)
 					them[t].velocity = Vector3.ZERO
 				await get_tree().process_frame
+		"mate":   # mate DESIGN METRES: a crewed ship of ours beside mine, it fights by itself
+			var a := _arena()
+			var s := _who(a, "me")
+			a.spawn_ship_at(int(s.team), w[1], DesignLib.get_design(w[1]), s.global_position + s.global_basis * Vector3(n.call(2), 30.0, 0.0), 0.0, int(s.system))
 		"foes":   # foes DESIGN N METRES: N of them of the next team before my ship, crewed, and they fight
 			var a := _arena()
 			var s := _who(a, "me")
@@ -716,7 +1157,11 @@ func _do(line: String) -> void:
 				return
 			foes.sort_custom(func(q, o): return q.global_position.distance_to(s.global_position) < o.global_position.distance_to(s.global_position))
 			for _k in 20:   # it stays there for the next still
-				foes[0].global_position = get_viewport().get_camera_3d().project_position(Vector2(n.call(1), n.call(2)), n.call(3))
+				var cam := get_viewport().get_camera_3d()
+				var spot := cam.project_position(Vector2(n.call(1), n.call(2)), n.call(3))
+				if cam.global_position.distance_to(s.global_position) > 2000.0:   # drawn round its system's own middle
+					spot += s.global_position - cam.global_position + cam.global_basis.z * 30.0
+				foes[0].global_position = spot
 				foes[0].velocity = Vector3.ZERO
 				await get_tree().process_frame
 		"hit_home":   # a foe hits our Outpost
@@ -755,6 +1200,7 @@ func _do(line: String) -> void:
 				var at: Vector3 = a.avatar_pos[1][1] if a.avatar_pos.has(1) else Vector3.ZERO
 				var t: Vector3i = ShipInterior.tile_of(at)
 				print("[drive] where ", at, " tile ", t, " of ", s.display_name())
+				print("[drive]   ladders up at ", ShipInterior.tiles(s).keys().filter(func(q): return ShipInterior.has_ladder(s, q, 1)))
 				for d: Vector3i in [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 0, 1), Vector3i(0, 0, -1)]:
 					print("[drive]   ", d, " ", ShipInterior.room_here(s, ShipInterior.tile_center(t + d)), " walkable ", ShipInterior.walkable(s, t + d), " connected ", ShipInterior.connected(s, t, t + d), " shut ", ShipInterior.door_blocks(s, t, t + d))
 		"speed": Engine.time_scale = n.call(1)
@@ -800,6 +1246,8 @@ func _do(line: String) -> void:
 					if w[0] == "double":
 						await _mouse(at, b, true, true)
 						await _mouse(at, b, false)
+				"press": await _mouse(at, MOUSE_BUTTON_LEFT, true)
+				"release": await _mouse(at, MOUSE_BUTTON_LEFT, false)
 				"drag":
 					var to := Vector2(n.call(3), n.call(4))
 					await _mouse(at, MOUSE_BUTTON_LEFT, true)

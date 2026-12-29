@@ -65,23 +65,27 @@ static func state(arena: Node, s: Node) -> Array:
 		if g != null and (to < 0 or not to in g.system(g.ship_system(s)).links):
 			to = g.nearest_jump(s.global_position, g.ship_system(s))[0]
 		return ["jump", to, ceili((1.0 - s.jump_charge) * need)]
+	# In the dock's reach a fight keeps its line: the ship is served, so staying has a
+	# use, and once it leaves the line goes (vision, 29 Dec, specs/docked-under-fire-plan.md).
+	if arena.economy != null and arena.economy.docked_base(s) != null and not boarded(arena, s) and ShipSystems.in_fight(s, arena):
+		var runs := served(arena.economy, s)
+		return ["dock_fight", "mending" if runs[0] else "arming" if runs[2] else ""]
 	var on := foe(arena, s)
-	if on != null:
+	if on != null and ShipSystems.fight_foe(s, on):   # a free ship or a trader aimed at is no fight (vision, 29 Dec)
 		return ["fight", on.ship_id]
 	if s.last_hit > Defs.game_time() - HIT or boarded(arena, s):
 		return ["fight", 0]
 	var econ: Node = arena.economy
 	if econ.docked_base(s) != null:
 		var did: Dictionary = s.get_meta("dock_did", {})
-		var runs := []
-		for k in ["mend", "unload", "arm"]:
-			runs.append(int(econ.time - float(did.get(k, -100.0)) < WORKED))
+		var runs := served(econ, s)
 		var share := mending(health(s))
-		if share < 0:
-			runs[0] = 0   # whole: ready, not "repairing"
 		var short: String = str(did.get("short", "")) if econ.time - float(did.get("short_t", -100.0)) < WORKED else ""
-		if runs.max() > 0 or short != "":
-			return ["dock", share if runs[0] else -1, runs[1], runs[2], short]
+		var full: bool = runs[1] == 0 and econ.time - float(did.get("full_t", -100.0)) < WORKED
+		if runs.max() > 0 or short != "" or full:
+			return ["dock", share if runs[0] else -1, runs[1], runs[2], short, full]
+		if g != null and not econ.has_fuel(s):   # else the crew learns it at the gate, a minute a jump (hour for two, 29 Dec)
+			return ["dry"]
 		if econ.time - float(did.get("last", -100.0)) < READY or econ.time - float(did.get("came", -100.0)) < READY:
 			return ["ready"]
 		return ["docked"]   # as long as the dock holds it: home pay runs, the yard is open (it read "IN CORNIMOR")
@@ -107,6 +111,21 @@ static func state(arena: Node, s: Node) -> Array:
 		if GOALS.has(goal):
 			return ["goal", goal, to if to != here else -1, here]
 	return ["here", here]
+
+
+## The hold is not emptied, and what to do about it.
+const FULL := "store full, load stays: spend some"
+
+
+## What the dock did for s a moment ago: [mends, unloads, arms], 0 or 1.
+static func served(econ: Node, s: Node) -> Array:
+	var did: Dictionary = s.get_meta("dock_did", {})
+	var runs := []
+	for k in ["mend", "unload", "arm"]:
+		runs.append(int(econ.time - float(did.get(k, -100.0)) < WORKED))
+	if mending(health(s)) < 0:
+		runs[0] = 0   # whole: ready, not "repairing"
+	return runs
 
 
 static func bot_flies(arena: Node, s: Node) -> bool:
@@ -189,6 +208,8 @@ static func words(arena: Node, s: Node) -> Array:
 			return ["JUMP TO %s IN %d s" % [_system(arena, l[1]), l[2]] if int(l[1]) >= 0 else "JUMP IN %d s" % l[2], false]
 		"fight":
 			return ["", false]   # who sits there sees it, the picture from outside says it on foot (clarity)
+		"dock_fight":
+			return ["FIGHT AT THE DOCK" + ("" if l[1] == "" else " · " + str(l[1])), true]
 		"dock":
 			var bits := ["DOCKED"]
 			if int(l[1]) >= 0:
@@ -199,10 +220,14 @@ static func words(arena: Node, s: Node) -> Array:
 				bits.append("arming")
 			if l[4] != "":
 				bits.append("repair waits for " + Items.label(l[4]))
-			return [" · ".join(bits), l[4] != ""]
+			if l[5]:
+				bits.append(FULL)
+			return [" · ".join(bits), l[4] != "" or l[5]]
 		"shop":
 			var at: Array = arena.economy.view.snap.get("merchants", {}).get("stations", [])
 			return ["DOCKED · " + str(at[int(l[1])][0]) if int(l[1]) < at.size() else "DOCKED", false]
+		"dry":
+			return ["DOCKED · JUMP TANK EMPTY", true]
 		"ready":
 			return ["DOCKED · ready", false]
 		"docked":

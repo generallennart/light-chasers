@@ -9,7 +9,8 @@ extends Control
 
 const H := 26.0
 const YOU := Color("fffbe8")
-const RED := Color(1.0, 0.45, 0.35)
+const RED := Color(1.0, 0.45, 0.35)   # the two rules of the line, never its letters
+const SIGN := 24.0   # what the sign takes before the words
 ## Over a page that leaves the top of the view free (both maps, F1): one place.
 const TOP := 18.0
 
@@ -19,6 +20,8 @@ static var _page_frame := -10
 static var _on_frame := -10
 static var said := ""             # guard: the line on screen, "" = none
 static var said_rect := Rect2()   # guard: where
+static var said_sign := ""        # guard: "octagon", "triangle" or ""
+static var said_at := 0.0         # guard: x where the words begin
 
 var controller: Node
 var arena: Node
@@ -38,6 +41,11 @@ static func page(r: Rect2, head := Rect2()) -> void:
 ## A page covers the view.
 static func up() -> bool:
 	return Engine.get_process_frames() - _page_frame <= 2
+
+
+## The page that covers the view, empty without one.
+static func page_now() -> Rect2:
+	return _page if up() else Rect2()
 
 
 ## The line stands: its place in the page's head is taken.
@@ -61,7 +69,7 @@ func _process(_delta: float) -> void:
 
 
 ## Everything that hurts you or is about to, [words, ink, it is about you (YOU
-## chip)], the deadliest first (vision, 29 Dec): fire and no air where you are,
+## chip), sign (DangerSign)], the deadliest first (vision, 29 Dec): fire and no air where you are,
 ## what kills the ship on touch, shots (at the ship or at you: one thing), then
 ## what only hurts.
 func dangers() -> Array:
@@ -74,25 +82,25 @@ func dangers() -> Array:
 	if on != null and on.alive and on.wreck < 0.0:
 		var t: Vector3i = ShipInterior.tile_of(controller._walk_pos) if walks else ShipInterior.seat_tile(on, me.seat)
 		if controller.walk_hud.room_burns(on, t) and not Skill.race(me).has("fireproof"):
-			out.append(["THIS ROOM: FIRE", RED, true])
+			out.append(["THIS ROOM: FIRE", Color.WHITE, true, "triangle"])
 		var br := Hazards.breath(on, t, me)
 		if br.left >= 0.0:
-			out.append([controller.walk_hud.air_words(br.air), RED, true])
+			out.append([controller.walk_hud.air_words(br.air), Color.WHITE, true, "triangle"])
 	var ship: Node = arena.ships.get(int(me.get("ship", 0)))
 	var coming := ""
 	if ship != null and ship.alive:
 		var body: String = "" if controller.ship_first else controller._body_warn.deadly()
 		if body != "":
-			out.append([one_line(body), RED, false])
+			out.append([one_line(body), Color.WHITE, false, "octagon"])
 		if controller._incoming.text != body:   # in a fight that line takes INCOMING's place
 			coming = one_line(controller._incoming.text)
 	var foe: String = arena.boarder_on_you()
 	if coming != "":
-		out.append([coming, RED, false])
+		out.append([coming, Color.WHITE, false, "octagon"])
 	elif foe != "":
-		out.append([foe + " SHOOTS YOU", RED, true])
+		out.append([foe + " SHOOTS YOU", Color.WHITE, true, "octagon"])
 	for h: String in controller._body_warn.harm:
-		out.append([h, controller._body_warn.line_ink(h), true])
+		out.append([h, controller._body_warn.line_ink(h), true, ""])
 	return out
 
 
@@ -106,6 +114,7 @@ static func one_line(words: String) -> String:
 func _draw() -> void:
 	said = ""
 	said_rect = Rect2()
+	said_sign = ""
 	if not up() or controller == null:
 		return
 	var all := dangers()
@@ -116,7 +125,8 @@ func _draw() -> void:
 	var f := ThemeDB.fallback_font
 	var room := _head if _head.has_area() else Rect2(20.0, maxf(2.0, _page.position.y - H - 6.0), size.x - 40.0, H)
 	var chip: float = f.get_string_size("YOU", HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 8.0
-	var pad := chip + 18.0 if w[2] else 12.0
+	var lead := 8.0 if w[3] == "" else 8.0 + SIGN   # where the chip begins, or the words
+	var pad := lead + chip + 10.0 if w[2] else lead + 4.0
 	var t: String = w[0]
 	var fs := 16
 	while fs > 12 and f.get_string_size(t + more, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > room.size.x - pad - 12.0:
@@ -128,13 +138,21 @@ func _draw() -> void:
 	var x := room.position.x if _head.has_area() and _head.position.x > 0.0 else room.get_center().x - bw * 0.5
 	var r := Rect2(roundf(x), roundf(room.get_center().y - H * 0.5), bw, H)
 	draw_rect(r, Color(0.02, 0.02, 0.03, 0.96))
-	var rule: Color = YOU if w[2] else w[1]
+	var rule: Color = YOU if w[2] else RED
 	draw_rect(Rect2(r.position, Vector2(bw, 2.0)), rule)
 	draw_rect(Rect2(Vector2(r.position.x, r.end.y - 2.0), Vector2(bw, 2.0)), rule)
+	var mid := r.position + Vector2(8.0 + SIGN * 0.5 - 2.0, H * 0.5)
+	if w[3] == "octagon":
+		DangerSign.octagon(self, f, mid, 9.0)
+	elif w[3] == "triangle":
+		DangerSign.triangle(self, mid, 9.0)
 	if w[2]:
-		draw_rect(Rect2(r.position + Vector2(8.0, 4.5), Vector2(chip, 17.0)), YOU)
-		draw_string(f, r.position + Vector2(12.0, 17.5), "YOU", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color.BLACK)
+		draw_rect(Rect2(r.position + Vector2(lead, 4.5), Vector2(chip, 17.0)), YOU)
+		draw_string(f, r.position + Vector2(lead + 4.0, 17.5), "YOU", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color.BLACK)
 	draw_string(f, r.position + Vector2(pad, 18.5), t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, w[1])
 	_on_frame = Engine.get_process_frames()
 	said = t
 	said_rect = r
+	Clarity.add_block(r)   # a ship's name at the edge stuck out from under it (29 Dec)
+	said_sign = w[3]
+	said_at = r.position.x + pad

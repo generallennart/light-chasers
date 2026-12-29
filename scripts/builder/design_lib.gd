@@ -16,6 +16,12 @@ class_name DesignLib
 const SAVE_DIR := "user://designs"
 
 
+## The one name of a deck, in the builder and aboard (vision, 29 Dec): the crew
+## deck is cell row 0. It is a name, so in capitals also inside a sentence.
+static func deck_name(y: int) -> String:
+	return "CREW DECK" if y == 0 else "DECK %+d" % y
+
+
 ## Where saved designs live: SAVE_DIR, or --designs-dir=PATH (dev: two game
 ## instances on one machine with their own saved ships, LAN guard tests).
 static func save_dir() -> String:
@@ -41,6 +47,14 @@ const WEAPONS := ["laser", "cannon", "rocket", "laser_lite", "laser_rapid", "las
 ## A part a crew seat fires: listed above or any Defs entry with "weapon".
 static func is_weapon(t: String) -> bool:
 	return t in WEAPONS or Defs.MODULES.get(t, {}).has("weapon")
+
+
+## Does this gun get wilder with the size of the ship when the pilot fires it?
+static func scatters(t: String) -> bool:
+	if not is_weapon(t):
+		return false
+	var w: Dictionary = Defs.WEAPONS.get(Defs.MODULES[t].get("weapon", ""), {})
+	return w.get("kind", "") == "" and not w.has("homing") and not w.has("straight")
 
 
 ## Out of the prototype: in LATER_PARTS or marked "hidden" in Defs.
@@ -75,7 +89,7 @@ const BIBLE := {
 	"firebomb": {"value": 60, "cp": 3}, "breachbomb": {"value": 60, "cp": 3}, "probe": {"value": 75, "cp": 3},
 	"charge": {"value": 10, "cp": 0}, "mines": {"value": 70, "cp": 2}, "saw": {"value": 60, "cp": 3}, "cloak": {"value": 120, "cp": 4}, "grinder": {"value": 50, "cp": 2}, "ram": {"value": 20, "cp": 0}, "jump": {"value": 60, "cp": 0}, "jump_l": {"value": 120, "cp": 0},
 	"probe2": {"value": 110, "cp": 4}, "ward": {"value": 70, "cp": 2}, "drones": {"value": 65, "cp": 2}, "drones_watch": {"value": 75, "cp": 2}, "drones_guard": {"value": 85, "cp": 2}, "drones_fight": {"value": 138, "cp": 4},
-	"refinery": {"value": 120, "cp": 0}, "dock": {"value": 60, "cp": 0}, "yard": {"value": 420, "cp": 0},
+	"refinery": {"value": 120, "cp": 0}, "dock": {"value": 60, "cp": 0}, "yard": {"value": 420, "cp": 0}, "gun_desk": {"value": 60, "cp": 0},
 	"fabricator": {"value": 250, "cp": 0}, "lookout": {"value": 350, "cp": 0},
 }
 
@@ -1375,7 +1389,7 @@ static func check(d: Dictionary) -> Dictionary:
 		if c[2] == 0 and Defs.family(c[0]) != "armor":
 			deck += 1
 	if deck == 0 and not cells.is_empty():
-		add.call("no_deck0", STOP, "NO CREW DECK", "Nothing on the crew deck (deck 0): crew have nowhere to stand.")
+		add.call("no_deck0", STOP, "NO CREW DECK", "Nothing on the CREW DECK: crew have nowhere to stand.")
 	# Connected to the helm, face to face.
 	var seen_held := held_parts(cells)
 	if not seen_held.is_empty():
@@ -1417,7 +1431,7 @@ static func check(d: Dictionary) -> Dictionary:
 		if c[0] in Defs.BRAINS and not c[7]:
 			var bare: Dictionary = open_lines(cells, occ, c)
 			if bare.has("the front"):
-				add.call("open_line", ADVICE, "OPEN LINE", "A shot from the front meets no armour and no shield on its way to the %s. Put one block of armour in between.%s" % [_plain(c[0]).to_lower(), " An armour nose or wedge is too thin to count." if bare["the front"].any(func(q): return Defs.MODULES[cells[occ[q]][0]].has("shape")) else ""], bare["the front"])
+				add.call("open_line", ADVICE, "OPEN LINE", "A shot from the front meets no armour and no shield on its way to the %s: %s from there can end the ship. Put one block of armour in between.%s" % [_plain(c[0]).to_lower(), "one shell" if float(Defs.MODULES[c[0]].hp) <= 120.0 else "a few shells", " An armour nose or wedge is too thin to count." if bare["the front"].any(func(q): return Defs.MODULES[cells[occ[q]][0]].has("shape")) else ""], bare["the front"])
 				continue
 			var thin := thin_columns(cells, occ, c)
 			if not thin.is_empty():
@@ -1436,6 +1450,19 @@ static func check(d: Dictionary) -> Dictionary:
 				if at.has(p + Vector3i(0, 0, -k)):
 					add.call("pilot_gun_blocked", ADVICE, "LINE BLOCKED", "The pilot's %s is blocked by a part in front of it: pilot guns fire straight ahead." % _plain(c[0]), covered(c) + [p + Vector3i(0, 0, -k)])
 					break
+	# Not one gun can shoot: a fault, not six ticks and a folded tip (cold run
+	# of 29 Dec). One blocked gun among good ones stays a tip.
+	var shooters := cells.filter(func(c): return is_weapon(c[0]) and Defs.WEAPONS.get(Defs.MODULES[c[0]].get("weapon", ""), {}).get("kind", "") != "tractor")
+	if not shooters.is_empty():
+		var stuck := {}
+		for it in issues:
+			if it.kind in ["gun_into_hull", "pilot_gun_blocked"]:
+				stuck[it.cells[0]] = true
+		if shooters.all(func(c): return stuck.has(covered(c)[0])):
+			issues.assign(issues.filter(func(it): return not it.kind in ["gun_into_hull", "pilot_gun_blocked"]))
+			var one: bool = shooters.size() == 1
+			add.call("no_gun_fires", STOP, "NO GUN CAN FIRE", "%s into your own ship. Put one where no part of it stands in front." % ("The only gun shoots" if one else ("Both guns shoot" if shooters.size() == 2 else "All %d guns shoot" % shooters.size())),
+				shooters.reduce(func(acc, c): return acc + covered(c), []))
 	# Cosmoteer: thrusters need clear space behind the nozzle, guns need a
 	# way out of the hull.
 	for c in cells:
@@ -1585,6 +1612,11 @@ static func check(d: Dictionary) -> Dictionary:
 	var real_guns := cells.filter(func(c): return is_weapon(c[0]) and not (c.size() > 7 and c[7]))
 	if not real_guns.is_empty() and pilot_guns.is_empty():
 		add.call("no_pilot_gun", ADVICE, "NO PILOT GUN", "The pilot has no gun: alone, this ship can't shoot. Give one gun to P.")
+	# Every gun is the pilot's on a ship so big that they miss: said on the card
+	# of the gun only, until 0 of 8 shots hit a ship that held still (29 Dec).
+	if not real_guns.is_empty() and pilot_guns.size() == real_guns.size() and pilot_guns.any(func(c): return scatters(c[0])) \
+			and is_equal_approx(Defs.helm_scatter(at.size()), Defs.HELM_SPREAD_MAX) and not d.get("base", false):
+		add.call("pilot_scatter", ADVICE, "PILOT GUNS SCATTER", "On a ship this big they miss far targets. A gunner's guns do not: pick the gun, set WHO FIRES IT to 1, click the old one.", pilot_guns.reduce(func(acc, c): return acc + covered(c), []))
 	# A mining laser without anybody to run it stays dark, and nothing in the
 	# match says why (QA in the Forge, 28 Dec).
 	var idle := [] if d.get("base", false) else cells.filter(func(c): return Defs.family(c[0]) == "mining" and not (c.size() > 7 and c[7]) and CrewNeed.nobody_mines(cells, c))
@@ -1619,7 +1651,7 @@ static func check(d: Dictionary) -> Dictionary:
 	# Must-fix first; then tips one click solves, tips with a place on the
 	# grid, general ones (cold run 6: the only tip with a Fix was the sixth).
 	var sorted := []
-	for want in 4:
+	for want in 5:
 		sorted.append_array(issues.filter(func(it): return issue_rank(it) == want))
 	issues.assign(sorted)
 	var errors := []
@@ -1634,14 +1666,16 @@ static func check(d: Dictionary) -> Dictionary:
 static func issue_rank(it: Dictionary) -> int:
 	if it.sev == STOP:
 		return 0
-	if tip_first(it):
+	if it.kind == "open_line":   # it can cost the ship at one blow: first of the tips (vision, 29 Dec)
 		return 1
-	return 2 if not it.cells.is_empty() else 3
+	if tip_first(it):
+		return 2
+	return 3 if not it.cells.is_empty() else 4
 
 
 ## A tip that shows, with its mark, before anybody opens the tips.
 static func tip_first(it: Dictionary) -> bool:
-	return it.kind == "no_gun" or (not it.fix.is_empty() and not it.fix.has("put"))
+	return it.kind in ["no_gun", "open_line", "storage_small"] or (not it.fix.is_empty() and not it.fix.has("put"))
 
 
 ## Ways out of too few Command Points, the cheapest first, each of them
@@ -1828,7 +1862,7 @@ static func must_haves(cells: Array, issues: Array) -> Array:
 		["Cockpit", not kinds.has("no_brain") and not cells.is_empty()],
 		["Reactor", not kinds.has("no_reactor") and not cells.is_empty()],
 		["Thrusters", not kinds.has("no_thrust") and not cells.is_empty()],
-		["Hatch", not kinds.has("no_hatch") and not cells.is_empty()],
+		["Hatch", not kinds.has("no_hatch") and cells.any(func(c): return Defs.family(c[0]) == "hatch" and not is_ghost(c))],
 		["Doors", not (kinds.has("no_door") or kinds.has("sealed")) and not cells.is_empty()],
 		["Attached", not kinds.has("loose") and not cells.is_empty()],
 	]
@@ -2083,7 +2117,7 @@ const PART_NAMES := {"hull": "Hull (corridor)", "armor": "Armour", "spikes": "Sp
 	"core_s": "Power core", "thruster_s": "Small thruster (2-way)", "wedge": "Armour wedge", "nose": "Armour nose", "storage_l": "Storage block (2x2)",
 	"laser_lite": "Cheap laser", "laser_rapid": "Rapid laser", "laser_m": "Heavy laser M", "laser_heavy": "Slow roof laser", "laser_base": "Outpost laser", "laser_l": "Laser lance L",
 	"cannon_lite": "Cheap cannon", "cannon_m": "Cannon M", "cannon_l": "Deck cannon L",
-	"rocket_lite": "Cheap rockets", "rocket_m": "Missile rack M", "rocket_l": "Heavy missile L", "pd_l": "Flak M", "refinery": "Refinery", "fabricator": "Fabricator", "dock": "Dock", "yard": "Ship yard", "lookout": "Lookout"}
+	"rocket_lite": "Cheap rockets", "rocket_m": "Missile rack M", "rocket_l": "Heavy missile L", "pd_l": "Flak M", "refinery": "Refinery", "fabricator": "Fabricator", "dock": "Dock", "yard": "Ship yard", "lookout": "Lookout", "gun_desk": "Gun control"}
 
 
 ## A part's tile name inside a sentence ("Laser S", "Small thruster"): the

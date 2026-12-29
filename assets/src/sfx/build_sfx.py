@@ -671,6 +671,10 @@ out("core_grab", [[L(S("tiger_ii_t29_var_sfx_hatch_close_slam"), start=5.9, dur=
     L(S("Metal_Chain_Hit_10"), at=0.03, dur=0.5, pitch=0.8, hp=250, gain=-6, fout=0.35, snap=True)]], tilt=(0.5, 0.6))
 out("core_drop", [[L(F("m", 640204), start=0.15, dur=0.8, pitch=0.9, hp=220, fout=0.5, snap=True), L(S("Metal_Plate_Hit_02_06"), at=0.01, dur=0.6, pitch=0.6, hp=250, lp=5000, gain=-1, fout=0.4, snap=True),
     L(F("m", 640204), start=0.15, at=0.38, dur=0.5, pitch=1.1, hp=220, gain=-7, fout=0.35, snap=True)]], tilt=(0.5, 0.6))
+# LOOSE: the same drop as news for everybody, dull and deep for its owners. Its low end is cut:
+# its carrier blows up in that moment, and a blast must not swallow it (cue_check).
+core("core_loose", lambda k, lp: [L(F("m", 640204), start=0.15, dur=0.8, pitch=1.0 * k, hp=1200, lp=lp, fout=0.5, snap=True), L(S("Metal_Plate_Hit_02_06"), at=0.01, dur=0.6, pitch=0.6 * k, hp=900, lp=lp, gain=-1, fout=0.4, snap=True),
+    L(F("m", 640204), start=0.15, at=0.38, dur=0.5, pitch=1.1 * k, hp=220, lp=lp, gain=-7, fout=0.35, snap=True)], sub=-14)
 out("core_handoff", [[L(S("Metal_Chain_Hit_10"), dur=0.35, pitch=0.7, hp=200, gain=-3, fout=0.25, snap=True),
     L(S("tiger_ii_t29_var_sfx_hatch_close_slam"), start=0.4, at=0.28, dur=0.6, pitch=0.85, hp=120, fout=0.4, snap=True)]], tilt=(0.5, 0.6))
 out("core_set", [[L(F("co", 541029), dur=0.9, pitch=1.4, hp=60, lp=3000, gain=-16, fout=0.6, snap=True), L(F("co", 814976), start=2.95, at=0.0, dur=0.8, pitch=0.8, hp=250, fout=0.5, snap=True)]], tilt=(0.5, 0.6))
@@ -915,8 +919,9 @@ out("strange_near_loop", [[L(S("Metal_Dry_Ice_Spoon_14"), start=0.4, dur=7.0, hp
 out("strange_top_loop", [[L(S("Metal_Dry_Ice_Spoon_14"), start=1.0, dur=6.0, pitch=1.2, hp=3000, sat=10, env=[(0.00, 1.0), (0.35, 1.2), (0.70, 3.6), (1.05, 1.7), (1.40, 1.9), (1.75, 3.9), (2.10, 7.2), (2.45, 5.1), (2.80, 3.1), (3.15, 2.3), (3.50, 2.1), (3.85, 2.1), (4.20, 2.0), (4.55, 1.4), (4.90, 1.3)])]], loop=True, tilt=(0.4, 0.3), peak=-2.0)
 # Rockets are on their way to your ship: a wooden alarm rattle, three dry clacks.
 out("rocket_rattle", [[L(F("b", 870838), start=1.33, dur=1.0, pitch=1.5, hp=250, lp=3000, sat=5, fout=0.12, snap=True)]], tilt=(0.6, 0.5))
-# A hired crew drone comes aboard: set down on the deck, then its motor takes up.
-out("drone_aboard", [[L(S("Metal_Plate_Hit_02_06"), dur=0.3, pitch=0.7, hp=200, lp=2500, gain=-4, fout=0.2, snap=True), L(F("dt", 322021), start=0.5, at=0.22, dur=0.9, pitch=0.9, hp=300, fin=0.05, fout=0.3)]], tilt=(0.6, 0.6))
+# A hired crewmate comes aboard: the kit on their back, and two steps in boots.
+out("mate_aboard", [[L(S("foley_soldier_gear_equipment_metal_cloth_heavy"), start=0.08, dur=0.5, pitch=0.9, hp=250, fout=0.2, sat=4, snap=True),
+    L(S("FS Metal Soldier Walk N05"), at=0.42, dur=0.4, pitch=0.95, hp=200, gain=2, fout=0.2), L(S("FS Metal Soldier Walk N01"), at=0.86, dur=0.5, pitch=0.98, hp=200, fout=0.25)]], tilt=(0.5, 0.5), peak=-3.0)
 # A black hole throws you: the hull is pulled long, and a rush.
 out("sling_go", [[L(S("submarine deformation under pressure 07"), start=5.55, dur=1.4, hp=700, fin=0.01, fout=0.6), L(S("Shudder,Very Slow,Aftershock"), start=1.7, at=0.3, dur=1.5, gain=2, hp=250, fin=0.3, fout=0.7)]], tilt=(0.4, 0.4))
 # Somebody searches for you: a real active sonar ping.
@@ -1036,9 +1041,11 @@ out("step_out", [[L(S("Metal Plate Slide Barefoot Male - 11"), dur=0.45, pitch=0
 out("step_in", [[L(S("Metal Plate Land Barefoot Male - 1"), dur=0.5, pitch=0.62, hp=170, lp=5000, fout=0.3, sat=6, snap=True), L(S("Metal Board Land Barefoot Male - 1"), at=0.24, dur=0.4, pitch=0.7, hp=170, gain=-3, fout=0.25, sat=6, snap=True)]], tilt=(0.5, 0.5), peak=-3.0)
 # The control room looks from another gun: a panel breaker, thrown once.
 out("view_moves", [[L(S("Switch,ElectricalPanelBreaker,On"), dur=0.3, pitch=0.75, hp=250, fout=0.2, snap=True)]], tilt=(0.5, 0.5), peak=-3.0)
-# A crewmate walks: a small hard foot on a steel lid.
-LID = S("contact small metal box lid subtle hits with finger")
-out("mate_step", [[L(LID, start=t, dur=0.12, pitch=p, hp=350, fout=0.08, sat=6, snap=True)] for t, p in ((8.57, 1.7), (10.73, 1.6), (0.07, 1.75), (4.37, 1.65))], tilt=(0.4, 0.5), peak=-3.0)
+# A crewmate walks: boots on a steel deck, a person's (G, 29 Dec: crewmates are people).
+BOOT = lambda n: S("FS Metal Soldier Walk N0%d" % n)
+out("mate_step", [[L(BOOT(n), dur=0.3, pitch=p, hp=250, fout=0.15, sat=4, snap=True)] for n, p in ((1, 1.12), (5, 1.08), (1, 1.04), (5, 1.16))], tilt=(0.4, 0.5), peak=-3.0)
+# Another player walks: the same boots, a heavier person in a suit.
+out("player_step", [[L(BOOT(n), dur=0.34, pitch=p, hp=190, lp=3000, fout=0.17, sat=4, snap=True)] for n, p in ((1, 0.9), (5, 0.87), (1, 0.94), (5, 0.92))], tilt=(0.4, 0.5), peak=-3.0)
 # Goods drift out of a broken cargo bay and knock along the hull outside.
 BOX = lambda k: S("Metal Tackle Box " + k)
 out("spill_knock", [[L(BOX("From Metal Bucket, 03"), at=0.27, dur=0.4, pitch=0.7, hp=180, lp=3500, fout=0.2, snap=True), L(BOX("Onto Wood Table, 01"), start=0.58, at=0.0, dur=0.4, pitch=1.1, hp=180, lp=3500, fout=0.2, snap=True),
@@ -1099,3 +1106,15 @@ OFFM = F("v22", 207321) + "#L"
 out("wreck_down", [[L(OFFM, start=0.3, dur=2.8, glide=(1.1, 0.38), hp=230, sat=8, fin=0.01, fout=0.9)]], tilt=(0.4, 0.4), peak=-1.5)
 # Your lock on a target is gone and you did not let go: a breaker drops out, softly.
 out("lock_off", [[L(F("v22", 829850), dur=0.3, pitch=0.7, hp=220, lp=3500, fout=0.2, snap=True)]], tilt=(0.5, 0.5), peak=-3.0)
+# A star turns to strange matter: the ice of a whole lake breaks (the same matter as the strange warhead's ice, far bigger).
+out("sp_star_turns", [[L(F("lake", 737896), start=43.74, dur=4.2, pitch=0.65, hp=230, fin=0.03, fout=1.2)]], tilt=(0.5, 0.5), peak=-1.0)
+# ... and as the system begins to turn: hair cracks in the same ice, high and thin, minutes before it breaks.
+out("sp_star_begins", [[L(F("lake", 737896), start=29.63, dur=1.7, pitch=0.8, hp=230, fin=0.01, fout=0.5, sat=6)]], tilt=(0.5, 0.5), peak=-3.0)
+# A flare star's ash rolls over you: a dune's sand that flows and flows. It hurts nobody, so it is wide and soft beside the grit of sp_dust_loop.
+out("sp_ash_loop", [[L(F("ash", 825860), start=4.0, dur=11.0, pitch=0.8, hp=220, lp=2600, **BED)]], loop=True, tilt=(0.5, 0.5), peak=-4.0)
+# A watch or mending drone drives by on its wheels: an empty steel cart on a concrete floor, made smaller.
+out("drone_roll_loop", [[L(F("roll", 877756), start=13.0, dur=1.9, pitch=1.6, hp=600, fin=0.02, fout=0.02)]], loop=True, tilt=(0.4, 0.5), peak=-3.0)
+# The shutters over an Outpost's vault land: the steel door of a real prison cell slams, slower and bigger than it is.
+# (Its first moment has no low end: nobody may take it for a Core set down or a gun. The weight comes right after.)
+out("vault_shut", [[L(F("vlt", 214234), start=2.9, dur=1.9, pitch=0.66, hp=420, fout=1.0, snap=True),
+    L(F("vlt", 214234), start=10.52, at=0.14, dur=1.35, pitch=0.66, hp=110, lp=500, fin=0.1, gain=2, fout=0.9)]], tilt=(0.4, 0.5))

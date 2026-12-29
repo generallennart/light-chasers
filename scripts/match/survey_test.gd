@@ -41,6 +41,7 @@ func _spawn(t: int, design: String, sys: int, local: Vector3) -> Node:
 ## Buys and follows one survey of team 1 by team 0 to its result.
 func _survey(st: int, price: float) -> Dictionary:
 	var name := "stage %d" % st
+	sv.spent[0] = int(galaxy.survey_data[0])   # no Survey Data: the whole price in Scrip
 	var merch = arena.economy.merchants
 	merch.scrip[0] = 10000.0
 	var why := sv.buy(0, 1)
@@ -123,6 +124,50 @@ func _cooled(st: int) -> bool:
 	sv.ready_at[0] = rules.clock + 1.0
 	await _wait(2.0)
 	return true
+
+
+func _data_checks() -> String:
+	var keep := [sv.uses.duplicate(), sv.spent.duplicate(), sv.ready_at.duplicate(), int(galaxy.survey_data[0]), sv.charges.duplicate(), sv.bought.duplicate()]
+	var merch = arena.economy.merchants
+	var out := ""
+	galaxy.survey_data[0] = 440
+	sv.spent[0] = 0
+	sv.uses[DeepSurvey.key(0, 1)] = 0
+	# found 440: 200 of 400, then the 240 left of 600, then nothing of 1,000
+	for want in [[200, 200.0, "400 · 200 from Survey Data, 200 Scrip"], [240, 360.0, "600 · 240 from Survey Data, 360 Scrip"], [0, 1000.0, "%s Scrip" % Items.num(1000.0)]]:
+		sv.ready_at.erase(0)
+		sv.charges.clear()
+		merch.scrip[0] = want[1] - 1.0
+		if sv.shut_why(0, 1) != "scrip" or not sv.shut_word(0, 1).contains("%d SCRIP" % int(want[1])):
+			out = "1 Scrip short, but the button says '%s'" % sv.shut_word(0, 1)
+		merch.scrip[0] = want[1]
+		var words: String = sv.price_words(0, 1)
+		if words != want[2]:
+			out = "the price reads '%s', not '%s'" % [words, want[2]]
+		var had: int = sv.data_left(0)
+		var no := sv.buy(0, 1)
+		if no != "" or had - sv.data_left(0) != want[0] or absf(merch.team_scrip(0)) > 0.5:
+			out = "a survey for %s took %d Survey Data, %d Scrip left: %s" % [want[2], had - sv.data_left(0), int(merch.team_scrip(0)), no]
+		if out != "":
+			break
+	if out == "" and int(galaxy.survey_data[0]) != 440:
+		out = "paying took Survey Data off the end table: %d" % galaxy.survey_data[0]
+	# A friend's PC gets its own team's number, and no other's.
+	var there := DeepSurvey.new()
+	there.galaxy = galaxy
+	there.apply(sv.snapshot(0))
+	if out == "" and there.data_left(0) != 0:
+		out = "a friend's PC shows %d Survey Data left, not 0" % there.data_left(0)
+	if out == "" and sv.snapshot(1).spent.has(0):
+		out = "the enemy is told what Survey Data paid"
+	there.free()
+	sv.uses = keep[0]
+	sv.spent = keep[1]
+	sv.ready_at = keep[2]
+	galaxy.survey_data[0] = keep[3]
+	sv.charges = keep[4]
+	sv.bought = keep[5]
+	return out
 
 
 func run(r: Node) -> void:
@@ -213,6 +258,12 @@ func run(r: Node) -> void:
 	if prices != [1000.0, 500.0, 400.0, 400.0, 400.0]:
 		return _fail("the exact surveys cost %s" % str(prices))
 
+	# --- Survey Data pays first, never more than half, and stays on the end table ---
+	var why_data := _data_checks()
+	if why_data != "":
+		return _fail(why_data)
+	print("survey: Survey Data pays its part, both parts said, the end table unchanged")
+
 	# --- a Core on a sun-hugger is pointed at, never moved ---
 	var plain := -1
 	for sy in galaxy.data.systems:
@@ -273,6 +324,7 @@ func run(r: Node) -> void:
 	econ.prints.clear()
 	econ.set_materials(base0, {})
 	econ.merchants.scrip[0] = DeepSurvey.PRICES[0] - 100.0
+	galaxy.survey_data[0] = 0
 	var hunter := _spawn(0, "Vanguard", far, spot + Vector3(0, 0, -9000))
 	them.global_position = galaxy.to_world(far, spot + Vector3(0, 0, 9000))
 	set.galaxy_bots = true
@@ -359,8 +411,11 @@ func _shots(prefix: String) -> void:
 	await _wait(1.5)
 	await _shot(prefix + "_yard_short")
 	arena.economy.merchants.scrip[0] = 9000.0
+	sv.uses[DeepSurvey.key(0, 1)] = 1
+	galaxy.survey_data[0] = 240
 	await _wait(1.0)
 	await _shot(prefix + "_yard_open")
+	sv.uses.clear()
 	for st in [1, 2, 3]:
 		sv.ready_at.clear()
 		sv.results.clear()

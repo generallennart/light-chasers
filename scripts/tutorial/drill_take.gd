@@ -483,8 +483,18 @@ func _solve_drones() -> void:
 				await _walk_tile(n)
 				break
 		if tut.sheet_shots != "" and _aboard():   # the picture: a drone at its station, in the sights
-			var to: Vector3 = Interior.tile_center(st) - (my_local() as Vector3)
-			ctl()._walk_yaw = atan2(-to.x, -to.z)
+			# The one in the bigger room, two steps off, and from beside your helmet.
+			var there: Vector3i = Interior.seat_tile(them(), left.back())
+			var from: Variant = null
+			for n: Vector3i in Interior.tiles(them()):
+				if n.y == there.y and absi(n.x - there.x) + absi(n.z - there.z) == 2 and Interior.walkable(them(), n) \
+						and Interior.line_of_sight(them(), Interior.tile_center(n), Interior.tile_center(there)) and (from == null or n.z > (from as Vector3i).z):
+					from = n
+			if from != null:
+				ctl().teleport(Interior.tile_center(from))
+				var to: Vector3 = Interior.tile_center(there) - Interior.tile_center(from)
+				ctl()._walk_yaw = atan2(-to.x, -to.z) + 0.3
+				await wait(0.3)
 			me()["hp"] = Defs.CREW_HP   # no LOW HEALTH plate over the bot
 			await beat()
 		await _shoot_at(func(): return _seat_world(seat), func(): return not seat in _drones_left(), 12.0)
@@ -584,7 +594,7 @@ func steps() -> Array:
 				await _solve_aboard()
 				await _break_way(Interior.seat_tile(them(), "helm")),
 			"limit": 90.0},
-		{"id": "drones", "sheet": 0.0, "sheet_keep": ["keys"], "enter": beat_arm, "sheet_pre": beat_pre, "sheet_post": beat_post, "sheet_out": func(): return [_shot_box(_me_world(), -40.0)],
+		{"id": "drones", "sheet": 0.0, "sheet_keep": ["keys"], "enter": beat_arm, "sheet_pre": beat_pre, "sheet_post": beat_post, "sheet_out": [{"box": [420, 165, 900, 435]}],
 			"text": "Their **crew** at the stations shoots at you. Click to shoot them, 2 hits each.",
 			"check": func(): return _drones_left().is_empty(),
 			"skip": func():
@@ -601,7 +611,7 @@ func steps() -> Array:
 			"progress": _taking_frac,
 			"marker": func(): return _lead(part_world(them(), _helm_part())), "label": func(): return _lead_word("COCKPIT"),
 			"solve": func(): await _solve_sit(func(): return _stopped, 25.0), "limit": 40.0},
-		{"id": "owner", "text": "One of them woke in their **medbay** and stopped you. Shoot them.",
+		{"id": "owner", "text": "Somebody of theirs is **aboard again** and stopped you. Shoot them.",
 			"check": func(): return not _owner_up(),
 			"skip": func():
 				if _owner_up():

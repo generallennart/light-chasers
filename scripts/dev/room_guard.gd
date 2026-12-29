@@ -350,6 +350,25 @@ func _lost_air() -> String:
 	var low: Array = ctl.walk_info.get("acts", []).filter(func(a): return "PUT OUT THE FIRE" in str(a[1]))
 	if low.is_empty() or low[0][0] != "":
 		return "a fire out of reach, and the bottom row offers a key: %s" % [ctl.walk_info.get("acts", [])]
+	# On my way to the extinguisher the arrow gives the order: the plate only says it burns.
+	var decks := []
+	for i in _me.types.size():
+		if _me.types[i] == "extinguisher":
+			decks.append(ShipInterior.tile_of(ShipInterior.tile_center(_me.cells[i])).y)
+	far = _fire_out_of_reach(decks)
+	if far.is_empty():
+		return "no room with a fire out of reach on a deck with an extinguisher (%s)" % [decks]
+	arena._put_on_foot(1, _me.ship_id, ShipInterior.tile_center(far[0]))
+	for k in 8:
+		_me.fires = {far[1]: 0.8}
+		ctl._crew_overlay._cab_first = 1
+		ctl._crew_overlay._cab_deck = far[0].y
+		await _wait(0.05)
+	print("[room] for the extinguisher: arrow '%s', plate %s" % [ctl._crew_overlay.job_said, hud.air_drawn])
+	await _snap("fire_far_cabinet")
+	if not ctl._crew_overlay.job_said.begins_with("EXTINGUISHER") or hud.air_drawn.is_empty() or hud.air_drawn[0] != "THIS ROOM: FIRE" or hud.air_drawn[1] != ["", ""]:
+		return "sent for the extinguisher by '%s', and the plate says %s" % [ctl._crew_overlay.job_said, hud.air_drawn]
+	ctl._crew_overlay._cab_first = 0
 	arena._put_on_foot(1, _me.ship_id, ShipInterior.tile_center(t))
 	_me.fires = {t: 0.8}
 	await _wait(0.4)
@@ -673,10 +692,10 @@ func _drones() -> String:
 
 
 ## [where you stand, a fire of the same room the repair key can't reach] or [].
-func _fire_out_of_reach() -> Array:
+func _fire_out_of_reach(decks := []) -> Array:
 	var keep: Dictionary = _me.fires
 	for a: Vector3i in ShipInterior.tiles(_me):
-		if not ShipInterior.walkable(_me, a):
+		if not ShipInterior.walkable(_me, a) or not decks.is_empty() and not a.y in decks:
 			continue
 		for b: Vector3i in ShipInterior.tiles(_me):
 			_me.fires = {b: 0.8}

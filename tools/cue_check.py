@@ -11,10 +11,10 @@ usage: tools/cue_check.py [assets/sfx]      (standard library only)
 import array, cmath, glob, math, os, re, sys, wave
 
 CUES = ["strange_near", "strange_near_loop", "strange_top_loop", "warhead_doors", "warhead_doors_loop", "warhead_away", "warhead_burn_loop", "warhead_roar_loop", "warhead_roar_near_loop", "warhead_crack", "warhead_blast", "warhead_blast_shield",
-        "rocket_rattle", "base_blow", "sonar_ping", "low_air", "spike_snap", "post_blow", "drone_aboard", "sling_go", "zoltan_burst", "crystal_close", "crystal_open", "airless_loop", "pd_fire", "pd_drone", "crew_fall", "drone_break", "dock_out", "dock_in", "dock_work_loop", "yard_loop", "yard_done",
+        "rocket_rattle", "base_blow", "sonar_ping", "low_air", "spike_snap", "post_blow", "mate_aboard", "sling_go", "zoltan_burst", "crystal_close", "crystal_open", "airless_loop", "pd_fire", "pd_drone", "crew_fall", "drone_break", "dock_out", "dock_in", "dock_work_loop", "yard_loop", "yard_done",
         "mine_rock_loop", "mine_metal_loop", "mine_piece", "bin_stone", "bin_metal", "hold_full",
         "jump_lost", "cloak_go", "cloak_back", "hook_bite", "tractor_grab", "door_broken",
-        "core_grab", "core_drop", "core_handoff", "core_set", "core_break",
+        "core_grab", "core_drop", "core_loose_good", "core_loose_bad", "core_handoff", "core_set", "core_break",
         "tele_out", "tele_in", "pod_launch", "pod_land", "spike_hit", "hatch_force_loop", "eva_out", "eva_in",
         "rock_hit", "rock_crash", "sp_worm_transit", "sp_throat",
         "hand_shot", "hand_shot_drone", "hand_hit", "power_off", "ping", "ship_ready",
@@ -111,13 +111,26 @@ TOGETHER += [("shield_back", b) for b in ("shield_down", "hit_shield", "man_stat
 CUES += ["ship_bell", "shield_back"]
 TOGETHER += [("saw_disc_off", b) for b in ("break_laser", "break_cannon", "break_machine", "break_hull", "hit_hull", "hook_bite", "ship_ram", "saw_cut_loop", "break_armor")]
 # A mended part that works again: not the shield, not a part that goes off, not the boarders' stun that uses the same motor.
-TOGETHER += [("works_again", b) for b in ("shield_back", "power_off", "cell_ready", "man_station", "boost_ready", "plug_in", "gun_mount", "put_down", "door_bolt", "stun_hit", "grinder_jam", "drone_aboard", "drone_turn", "low_energy", "alert_breach", "alert_fire", "hit_hull", "alarm_hit_on_you")]
+TOGETHER += [("works_again", b) for b in ("shield_back", "power_off", "cell_ready", "man_station", "boost_ready", "plug_in", "gun_mount", "put_down", "door_bolt", "stun_hit", "grinder_jam", "mate_aboard", "drone_turn", "low_energy", "alert_breach", "alert_fire", "hit_hull", "alarm_hit_on_you")]
 CUES += ["works_again"]
 TOGETHER += [("closing", b) for b in ("alert_end", "alert_breach", "alert_fire", "alert_reactor", "alarm_hit_on_you", "ping", "sonar_ping", "ship_bell", "mine_tick", "beam_tick", "drone_turn", "ui_lock", "hand_shot", "jump_arrive", "cruise_wind", "hit_hull", "hit_laser", "core_crack", "low_air")]
 CUES += ["closing"]
+TOGETHER += [("drone_roll_loop", b) for b in ("repair_loop", "extinguish_loop", "door_pry_loop", "grinder_loop", "saw_cut_loop", "hatch_force_loop", "fire_loop", "breach_loop", "mate_step", "drone_turn")]
+CUES += ["drone_roll_loop"]
+TOGETHER += [("vault_shut", b) for b in ("base_blow", "hit_hull", "hit_heavy", "part_destroyed", "explosion_small", "explosion_large", "pod_land", "spike_hit", "dock_in", "dock_out", "core_set", "core_grab", "core_taken_good", "core_taken_bad", "door_bolt", "door_broken", "cannon_fire_m", "cannon_fire_l", "wreck_down", "ship_bell", "break_cannon", "break_laser")]
+CUES += ["vault_shut"]
+# A player's step beside you (a crewmate's is the same boots, softer: no pair).
+TOGETHER += [("player_step", b) for b in ("ui_volley_ready", "mine_tick", "charge_tick", "door_bolt", "hand_shot", "hand_hit", "seat_knock", "drone_turn", "drone_roll_loop", "step_in", "step_out", "sp_star_begins", "ui_lock")]
+CUES += ["player_step"]
 # A crewmate's request is no refused press, no enemies closing, no knock for your station and no alarm.
 TOGETHER += [("crew_call", b) for b in ("build_invalid", "closing", "seat_knock", "alert_end", "alert_breach", "alert_fire", "alert_reactor", "low_energy", "low_air", "alarm_hit_on_you", "ping", "sonar_ping", "ui_lock", "ui_volley_ready", "man_station", "dry_click", "mine_tick", "beam_tick", "door_bolt", "hand_shot")]
 CUES += ["crew_call"]
+# A star turning to strange matter is no hit, no strange warhead, no quake and no crack of the Core or the broken planet.
+TOGETHER += [("sp_star_turns", b) for b in ("strange_take", "strange_near", "sp_quake", "sp_flare", "sp_thunder", "sp_broken_crack", "core_crack", "hit_hull", "hull_wave", "reactor_blast", "explosion_large", "base_blow", "ship_bell", "break_hull")]
+TOGETHER += [("sp_star_begins", b) for b in ("sp_star_turns", "strange_take", "strange_near", "sp_broken_crack", "core_crack", "hit_hull", "hand_shot", "hand_hit", "breach_hit", "shield_down", "crystal_open", "ui_lock", "mine_tick", "charge_tick", "footstep_metal")]
+CUES += ["sp_star_turns", "sp_star_begins", "sp_ash_loop"]
+# The ash front hides you and hurts nobody: it is no grit, no shield running down, no air leaving and no fire.
+TOGETHER += [("sp_ash_loop", b) for b in ("sp_dust_loop", "shield_drain_loop", "breach_loop", "airless_loop", "fire_loop", "extinguish_loop", "sp_field_loop", "flight_low_loop", "saw_free_loop")]
 TOGETHER += [("view_moves", b) for b in ("man_station", "ui_lock", "dry_click", "ui_volley_ready", "charge_tick", "beam_tick", "ping", "cannon_fire_s", "laser_fire_s")]
 TOGETHER += [(a, b) for a in ("step_out", "step_in") for b in ("eva_out", "eva_in", "footstep_metal", "crew_fall", "hand_hit", "put_down", "pod_land", "spike_hit", "door_bolt")] + [("step_out", "step_in")]
 TOGETHER += [("spill_knock", b) for b in ("rock_hit", "hit_hull", "break_storage", "pod_land", "bin_metal", "bin_stone", "probe_land", "dock_out", "crew_fall")]
@@ -129,10 +142,11 @@ TOGETHER += [("charge_armed", b) for b in ("charge_tick", "charge_defused", "ui_
 TOGETHER += [("rocket_rattle", b) for b in ("alert_reactor", "alert_fire", "alert_breach", "low_energy", "ui_volley_ready", "ui_lock", "ping", "missile_launch_s", "missile_launch_m", "missile_launch_l", "missile_ignite", "alarm_hit_on_you", "pd_fire", "pd_drone", "shot_intercept", "charge_tick", "mine_tick", "jump_tick", "beam_tick", "wake_tick", "echo_charge", "blast_rise", "hit_hull", "hit_shield", "hit_laser", "hit_missile", "laser_fire_s", "laser_fire_m", "cannon_fire_s", "cannon_fire_m", "door_bolt", "hand_shot", "spike_snap", "boost_ready", "man_station", "cell_ready", "warhead_doors", "warhead_away", "warhead_burn_loop", "warhead_roar_loop", "warhead_roar_near_loop", "warhead_crack", "warhead_blast", "warhead_blast_shield")]
 TOGETHER += [("base_blow", b) for b in ("post_blow", "hit_hull", "hit_heavy", "explosion_small", "explosion_large", "death_wave", "reactor_blast", "ship_taken_bad", "team_out_bad", "core_taken_bad", "core_home_bad", "sonar_ping", "part_destroyed")]
 TOGETHER += [("post_blow", b) for b in ("hit_hull", "hit_heavy", "explosion_small", "explosion_large", "death_wave", "reactor_blast", "ship_taken_bad", "team_out_bad", "core_taken_bad")]
-TOGETHER += [("drone_aboard", b) for b in ("pod_land", "spike_hit", "tele_in", "crew_fall", "drone_break", "put_down", "man_station", "drone_turn", "door_bolt", "dock_in", "dock_out", "probe_land")]
+TOGETHER += [("mate_aboard", b) for b in ("pod_land", "spike_hit", "tele_in", "crew_fall", "drone_break", "put_down", "man_station", "drone_turn", "door_bolt", "dock_in", "dock_out", "probe_land")]
 TOGETHER += [("sling_go", b) for b in ("jump_go", "cruise_engage", "boost_burst", "sp_throat", "sp_horizon", "ship_ram", "rock_crash", "hit_heavy", "tractor_grab")]
 # LOW AIR is the suit speaking, no alarm of the ship.
 TOGETHER += [("low_air", b) for b in ("alert_reactor", "alert_fire", "alert_breach", "shield_drain_loop", "rocket_rattle", "alarm_hit_on_you", "low_energy", "beam_tick", "mine_tick", "charge_tick", "jump_tick", "cell_ready", "ping", "ui_lock", "ui_volley_ready", "wake_tick", "hold_full", "team_out_bad", "ship_taken_bad", "ship_ready", "probe_pulse", "airless_loop")]
+TOGETHER += [(a, b) for a in ("core_loose_good", "core_loose_bad") for b in ("core_taken_good", "core_taken_bad", "core_grab", "core_home_good", "core_delivered_good", "team_out_good", "team_out_bad", "ship_taken_bad", "explosion_large", "part_destroyed", "hit_hull", "hit_heavy", "wreck_down", "power_off", "post_blow", "base_blow", "rocket_rattle")]
 TOGETHER += [("sonar_ping", b) for b in ("low_air", "post_blow", "ping", "probe_pulse", "alert_reactor", "rocket_rattle", "ship_ready", "team_out_bad", "ship_taken_bad", "core_taken_bad", "core_delivered_bad", "sp_pulsar_tick", "cell_ready")]
 # The dock's arm is nobody boarding you; the conveyor and the yard's press are no grinder and no door being forced.
 TOGETHER += [(a, b) for a in ("dock_out", "dock_in") for b in ("pod_land", "spike_hit", "door_bolt", "hook_bite", "tractor_grab", "hold_full", "hit_hull")]

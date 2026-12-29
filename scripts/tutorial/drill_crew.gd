@@ -78,6 +78,19 @@ func _fire_out() -> bool:
 	return me != null and me.fires.is_empty()
 
 
+## For the still: one step back from the flames, so that they show before you.
+func _beside_fire() -> void:
+	var left := func(v: float): return _fire_out() or float(my_ship().fires.values().min()) < v
+	await until(left.bind(0.97), 60.0)
+	for d: Vector3i in Interior.FLAT:
+		var t: Vector3i = _fire_tile + d
+		if not _fire_out() and Interior.walkable(my_ship(), t) and tile_path(my_ship(), t, _fire_tile).size() == 2:
+			ctl().teleport(Interior.tile_center(_fire_tile) + Vector3(d) * (Interior.REACH - 0.3))   # as far as R still reaches
+			ctl()._walk_yaw = atan2(float(d.x), float(d.z))
+			break
+	await until(left.bind(0.72), 20.0)
+
+
 func _open_breach() -> void:
 	var me := my_ship()
 	var i := _part_tile("hull")
@@ -133,19 +146,19 @@ func _steps_all() -> Array:
 		{"id": "stand", "text": "{MAN} stands you up from the cockpit.",
 			"check": walking,
 			"solve": func(): await tap(Keybinds.key("man")); await until(walking, 5.0)},
-		{"id": "broken", "sheet": 1.0, "sheet_scale": 1.5, "sheet_focus": func(): return [[Clarity.head_rect, -1.0]], "text": "A thruster is **BROKEN**. Walk to it ({W}{A}{S}{D}) and hold {FIX}.",
+		{"id": "broken", "sheet": 1.0, "sheet_pre": func(): await until(func(): return my_ship().hp[_thr] > my_ship().max_hp[_thr] * 0.45, 80.0); Engine.time_scale = 0.05, "sheet_post": func(): Engine.time_scale = 1.0, "sheet_scale": 1.5, "sheet_focus": func(): return [[Clarity.head_rect, -1.0]], "text": "A thruster is **BROKEN**. Walk to it ({W}{A}{S}{D}) and hold {FIX}.",
 			"enter": _break_thruster,
 			"check": _thr_fixed,
 			"progress": func(): return my_ship().hp[_thr] / my_ship().max_hp[_thr] if _thr >= 0 else 0.0,
 			"marker": func(): return part_world(my_ship(), _thr) if _thr >= 0 else null, "label": "BROKEN",
 			"hint": "Broken parts stop working but stay in place: hold {FIX} beside them until the bar is full.",
-			"solve": func(): await _hold_fix_at(_thr, _thr_fixed, 30.0), "limit": 60.0},
-		{"id": "fire", "sheet": 1.5, "sheet_scale": 1.5, "sheet_focus": func(): return [[Clarity.head_rect, -1.0]], "text": "**FIRE** in the storage room. Walk in and hold {FIX} to beat it out.",
+			"solve": func(): await _hold_fix_at(_thr, _thr_fixed, 30.0), "limit": 120.0},
+		{"id": "fire", "sheet": 1.0, "sheet_pre": func(): await _beside_fire(); Engine.time_scale = 0.05, "sheet_post": func(): Engine.time_scale = 1.0, "sheet_scale": 1.5, "sheet_focus": func(): return [[Clarity.head_rect, -1.0]], "text": "**FIRE** in the storage room. Walk in and hold {FIX} to beat it out.",
 			"enter": _light_fire,
 			"check": _fire_out,
 			"marker": func(): return _tile_world(_fire_tile) if not _fire_out() else null, "label": "FIRE",
 			"hint": "Fire burns the parts in its room and whoever stands in it. An extinguisher ({USE} at its red cabinet) puts it out three times faster.",
-			"solve": func(): await _hold_fix_at(_tile_part(_fire_tile), _fire_out, 30.0), "limit": 60.0},
+			"solve": func(): await _hold_fix_at(_tile_part(_fire_tile), _fire_out, 30.0), "limit": 120.0},
 		{"id": "breach", "sheet": 1.5, "sheet_out": [{"box": [295, 172, 835, 592]}], "text": "A **HULL BREACH**: air leaks out. Hold {FIX} at the hole to seal it.",
 			"enter": _open_breach,
 			"check": _sealed,
@@ -167,7 +180,7 @@ func _steps_all() -> Array:
 			"marker": func(): return part_world(my_ship(), first_part(my_ship(), "cannon")), "label": "CANNON",
 			"solve": func():
 				await walk_to(my_ship(), first_part(my_ship(), "cannon"), 10.0)
-				await _step_to_seat("gun1")
+				await step_to_seat("gun1")
 				await beat()
 				await tap(Keybinds.key("man"))
 				await until(func(): return seated("gun1"), 5.0)},
@@ -200,15 +213,3 @@ func _friend_leaves() -> void:
 func _bar_box() -> Array:
 	var r: Rect2 = hud_rect("ship_bar")
 	return [r.position.x, r.position.y + 24.0, r.end.x, r.position.y + 210.0]   # who is aboard and the stations, no keys
-
-
-## The ladder may end in the gun's own room, a step away from its seat.
-func _step_to_seat(seat: String) -> void:
-	var there := func() -> bool: return my_local() == null or arena.nearest_free_seat(my_ship(), my_local()) == seat
-	if there.call():
-		return
-	var d: Vector3 = Interior.tile_center(Interior.seat_tile(my_ship(), seat)) - (my_local() as Vector3)
-	ctl()._walk_yaw = atan2(-d.x, -d.z)
-	key(KEY_W, true)
-	await until(there, 4.0)
-	key(KEY_W, false)

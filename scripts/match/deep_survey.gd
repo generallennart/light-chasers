@@ -21,6 +21,7 @@ extends Node
 # exactly within about 20 minutes of the survey opening, out within about 30
 # (a team earns some 75 Scrip a minute; 400/800/1600 took 36).
 const PRICES := [400.0, 600.0, 1000.0]
+const DATA_SHARE := 0.5                  # Survey Data pays, one for one, at most this share of a survey (knob "survey_data_share", 0 = none; vision 29 Dec)
 const REPEAT := 0.5                      # each further exact one costs this share of the last, never below the 1st price (knob "survey_repeat")
 const AREA := [0.5, 0.2, 0.0]            # area radius as a share of the system radius (0 = exact)
 const CHARGE := 20.0                     # s between buying and the result
@@ -52,6 +53,7 @@ var galaxy: Node
 var charges: Array = []        # {"by", "on", "ends", "stage"}
 var results: Array = []        # {"by", "on", "stage", "until", "show", "areas": [{"sys", "c", "r", "core", "n"}], "exact": [[id, pos, sys, hazard it sits in or ""]]}
 var uses: Dictionary = {}      # "by>on" -> surveys bought
+var spent: Dictionary = {}     # team -> Survey Data it paid with; Galaxy.survey_data stays what it found (the end table)
 var ready_at: Dictionary = {}  # team -> clock when it may buy again
 var open: Dictionary = {}      # "by>on" -> "A" | "B" | "C" | ""
 
@@ -96,6 +98,31 @@ func price(by: int, on: int) -> float:
 	if used >= PRICES.size():
 		p = maxf(PRICES[0], p * pow(knob("survey_repeat", REPEAT), used - PRICES.size() + 1))
 	return p * knob("survey_price", PRICES[0]) / PRICES[0]
+
+
+## Survey Data a team has found and not yet paid with.
+func data_left(t: int) -> int:
+	return maxi(0, int(galaxy.survey_data.get(t, 0)) - int(spent.get(t, 0)))
+
+
+## What Survey Data pays of the next survey; it goes first, by itself.
+func data_part(by: int, on: int) -> int:
+	return 0 if no_cost() else mini(data_left(by), int(price(by, on) * clampf(knob("survey_data_share", DATA_SHARE), 0.0, 1.0)))
+
+
+## The rest, in Scrip.
+func scrip_part(by: int, on: int) -> float:
+	return price(by, on) - data_part(by, on)
+
+
+## "600 · 240 from Survey Data, 360 Scrip": both parts, before the press.
+func price_words(by: int, on: int) -> String:
+	if no_cost():
+		return "free"
+	var part := data_part(by, on)
+	if part == 0:
+		return "%s Scrip" % Items.num(price(by, on))
+	return "%s · %d from Survey Data, %s Scrip" % [Items.num(price(by, on)), part, Items.num(scrip_part(by, on))]
 
 
 func stage_next(by: int, on: int) -> int:
@@ -158,7 +185,7 @@ func shut_why(by: int, on: int) -> String:
 		return "wait"
 	if arena.economy and arena.economy.yard_of(by) == null:
 		return "base"
-	return "scrip" if scrip(by) < price(by, on) else ""
+	return "scrip" if scrip(by) < scrip_part(by, on) else ""
 
 
 func card_line(by: int, on: int) -> String:
@@ -178,7 +205,7 @@ func card_line(by: int, on: int) -> String:
 		"base":
 			return "Your team needs its Outpost to send a survey."
 		"scrip":
-			return "You have %d." % int(scrip(by))
+			return "You have %d Scrip." % int(scrip(by))
 	return "Ready: " + {"A": "%s has no Outpost." % tn, "B": "%s is down to its last ships." % tn,
 		"C": "%s is hiding." % tn}.get(str(open[key(by, on)]), "")
 
@@ -195,7 +222,7 @@ func shut_word(by: int, on: int) -> String:
 		"wait":
 			return "WAIT %d s" % _wait_left(by)
 		"scrip":
-			return "NEEDS %d SCRIP" % int(price(by, on))
+			return "NEEDS %d SCRIP" % ceili(scrip_part(by, on))
 	return "NOT YET"
 
 
@@ -231,9 +258,11 @@ func buy(by: int, on: int) -> String:
 	var line := card_line(by, on)
 	if not can_buy(by, on):
 		return line
-	var p := price(by, on)
+	var p := scrip_part(by, on)
+	var data := data_part(by, on)
 	if not no_cost():
 		arena.economy.merchants.add_scrip(by, -p)
+		spent[by] = int(spent.get(by, 0)) + data
 	var st := stage_next(by, on)
 	uses[key(by, on)] = int(uses.get(key(by, on), 0)) + 1
 	ready_at[by] = rules.clock + knob("survey_cooldown", COOLDOWN)
@@ -241,7 +270,7 @@ func buy(by: int, on: int) -> String:
 	charges.append({"by": by, "on": on, "ends": rules.clock + charge, "stage": st})
 	var r := str(open.get(key(by, on), ""))
 	bought.append([rules.clock / 60.0, by, on, r, st])
-	print("[survey] SURVEY T%d->T%d at min %.1f (rule %s, stage %d, %d Scrip)" % [by, on, rules.clock / 60.0, r, st, int(p) if not no_cost() else 0])
+	print("[survey] SURVEY T%d->T%d at min %.1f (rule %s, stage %d, %d Scrip, %d Survey Data)" % [by, on, rules.clock / 60.0, r, st, int(p) if not no_cost() else 0, data])
 	arena.log_event("survey", {"by": by, "on": on, "rule": r, "stage": st})
 	var bn: String = Clarity.TEAM_NAMES[by % 4]
 	var onn: String = Clarity.TEAM_NAMES[on % 4]
@@ -587,7 +616,7 @@ func _wait_goal(s: Node) -> Dictionary:
 	# Paid and on its way: they stay, or they are half way home when it lands.
 	var running := charges.any(func(c): return int(c.by) == s.team and int(c.stage) >= 3)
 	if rules.out.has(on) or not _bot_wants(on) or not running \
-			and (stage_next(s.team, on) < 3 or scrip(s.team) < price(s.team, on) * CLOSE_SHARE):
+			and (stage_next(s.team, on) < 3 or scrip(s.team) < scrip_part(s.team, on) * CLOSE_SHARE):
 		return {}
 	# Spread out: one in the middle, the others round it, so one is near
 	# wherever the exact spot turns up.
@@ -613,7 +642,7 @@ func _bots_buy() -> void:
 		for on in rules.teams:
 			if on == by or not _bot_wants(on) or not can_buy(by, on):
 				continue
-			if not no_cost() and (scrip(by) < price(by, on) or not _close_enough(by, on)):
+			if not no_cost() and (scrip(by) < scrip_part(by, on) or not _close_enough(by, on)):
 				continue
 			buy(by, on)
 			break
@@ -634,7 +663,7 @@ func bot_price(by: int) -> float:
 		return 0.0
 	for on in rules.teams:
 		if on != by and _bot_wants(on) and str(open.get(key(by, on), "")) != "" and not charges.any(func(c): return c.by == by):
-			return price(by, on)
+			return scrip_part(by, on)
 	return 0.0
 
 
@@ -709,13 +738,14 @@ func snapshot(team: int) -> Dictionary:
 		if int(r.by) != team:
 			c.erase("exact")
 		rs.append(c)
-	return {"charges": charges.filter(func(c): return int(c.by) == team or int(c.on) == team), "results": rs, "uses": uses, "ready_at": ready_at, "open": open}
+	return {"charges": charges.filter(func(c): return int(c.by) == team or int(c.on) == team), "results": rs, "uses": uses, "spent": {team: int(spent.get(team, 0))}, "ready_at": ready_at, "open": open}
 
 
 func apply(st: Dictionary) -> void:
 	charges = st.get("charges", [])
 	results = st.get("results", [])
 	uses = st.get("uses", {})
+	spent = st.get("spent", {})
 	ready_at = st.get("ready_at", {})
 	open = st.get("open", {})
 

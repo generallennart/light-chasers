@@ -9,7 +9,8 @@ extends Control
 ## hollow tick down (below).
 
 const Gen := preload("res://scripts/galaxy/galaxy_gen.gd")
-const ICONS := {"ferrite": "square", "lumen": "diamond", "volatiles": "droplet", "biomass": "hexagon", "exotics": "star"}
+const STRANGE_COL := Color(1.0, 0.75, 0.87)   # as its wind's name
+const ICONS := {"ferrite": "square", "lumen": "diamond", "volatiles": "droplet", "biomass": "hexagon", "exotics": "star", "strange_matter": "star"}
 
 var arena: Node
 var galaxy: Node
@@ -96,6 +97,7 @@ func _draw() -> void:
 		return
 	var vs := get_viewport_rect().size
 	Clarity.map_open = map_mode != 0
+	calls_said.clear()
 	var helping: bool = arena.controller != null and arena.controller.get("_show_help") == true
 	if not helping:
 		# F1 help draws its own pictures there; status lines would collide.
@@ -233,6 +235,12 @@ func _draw_goals(vs: Vector2) -> void:
 		if str(held.get("state", "")) == "captured":
 			Clarity.core_base = int(held.get("base", 0))
 			Clarity.core_base_frame = Engine.get_process_frames()
+		elif str(held.get("state", "")) == "carried":
+			# The ship that has it: the Core's words lay across its name (29 Dec).
+			var on: Node = arena.ships.get(int(held.get("carrier", 0)))
+			if on != null and on.global_position.distance_to(g0.pos) < on.radius + 60.0:
+				Clarity.core_base = on.ship_id
+				Clarity.core_base_frame = Engine.get_process_frames()
 		var here: int = galaxy.ship_system(_my_ship()) if _my_ship() else galaxy.view_system
 		var there: int = int(g0.get("sys", -1))
 		if there >= 0 and here >= 0 and there != here:
@@ -331,6 +339,12 @@ func _name_own(vs: Vector2, b: Node, name: String, big: bool, ink := Color.TRANS
 	return plate
 
 
+## The plate about the rock under the pointer, while it stands.
+func _rock_word() -> Rect2:
+	var econ: Node = arena.economy
+	return econ.view.hud.rock_word_box if econ != null and econ.view != null and econ.view.hud != null else Rect2()
+
+
 ## A small name by the thing it names, on the first free place round it; none
 ## free, no name. key: whose place it was last time (see _own_last).
 func _name_beside(p: Vector2, half: float, text: String, col: Color, key: Variant, view: Rect2) -> Rect2:
@@ -348,6 +362,8 @@ func _name_beside(p: Vector2, half: float, text: String, col: Color, key: Varian
 	for o in spots:
 		var r := Rect2(p.x + o.x - tw * 0.5 - 6.0, p.y + o.y, tw + 12.0, 19.0)
 		if view.grow(-6.0).encloses(r) and not wins.any(func(w: Rect2) -> bool: return w.grow(4.0).intersects(r)) and not Clarity.notice_now().intersects(r) and not Clarity.under_hud(r.grow(4.0)) and not Clarity.on_marks(r, _own_last.get(key, [])) and not r.grow(8.0).intersects(Clarity.own_ship_now()) and not ring.intersects(r):
+			if _rock_word().intersects(r):
+				return Rect2()   # you read of the rock you point at: this name waits, it does not hop
 			draw_rect(r, Color(0, 0, 0, 0.6))
 			_text_c(Vector2(p.x + o.x, r.position.y + 14.0), text, 13, col, true)
 			Clarity.add_mark(r)
@@ -746,7 +762,7 @@ func _draw_status(vs: Vector2) -> void:
 	var mins := int(rules.clock) / 60
 	var secs := int(rules.clock) % 60
 	var line := "%d:%02d   %s · %s   Survey Data %d   M: map" % [mins, secs, sys.name, galaxy.type_name(sys.id, team),
-		int(galaxy.survey_data.get(team, 0))]
+		rules.survey.data_left(team) if rules.get("survey") else int(galaxy.survey_data.get(team, 0))]
 	# Beside an open map the column is a few letters wide (one word a line,
 	# 24 Dec): it goes under the globe, as wide as the map leaves.
 	var globe: Control = arena.controller._globe if arena.controller else null
@@ -924,7 +940,7 @@ const CALM_KINDS := ["world_tail", "nebula_emission", "nebula_dark", "nebula_ion
 const FETCH_KINDS := ["derelict", "dyson_plates", "giant_asteroid"]
 const TWICE := 60.0        # px: the same word nearer than this stands once
 const BREATH := [3.0, 2.0] # px of air round a name's box, sideways and up (its box has 2 px of its own: 7 px between two words)
-var _ml_rank := {"PIRATE NEST": FETCH, "MERCHANT": FETCH, "SHADE": HURTS, "CACHE": FETCH, "DERELICT": FETCH, "ABANDONED SHIP": FETCH, LandingSites.WORD: FETCH, "OPENING · turns": FETCH}
+var _ml_rank := {"PIRATE NEST": FETCH, "EXCHANGE": FETCH, "SHADE": HURTS, "CACHE": FETCH, StrangeField.NAME: FETCH, "DERELICT": FETCH, "ABANDONED SHIP": FETCH, LandingSites.WORD: FETCH, "OPENING · turns": FETCH}
 const CHAIN_WORD := "CHAIN OF WORLDS"
 var _ml_alts := {}         # a region's word -> other parts of it where the word may lie
 var _ml_names: Array[Rect2] = []
@@ -975,6 +991,11 @@ func _ml_place(anchor: Vector2, off: float, t: String, size: int, col: Color, mu
 		return false
 	_ml_log.append([t, _ml_used[-1], _on_belt(_ml_used[-1]) if off_belt else -1.0, anchor, rank])
 	_ml_names.append(_ml_used[-1])
+	# Its ring breaks where the word stands: the next dash read as a letter ("SUNS SWING HERE!", 29 Dec).
+	if t == binary_word(false) or t == binary_word(true):
+		draw_rect(_ml_used[-1].grow_individual(7.0, 0.0, 7.0, 0.0), Color(0.08, 0.08, 0.09))
+	# A dark edge, so that no cloud's outline runs into the letters.
+	draw_string_outline(_font, c, t, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 6, Color(0.02, 0.03, 0.06, 0.9))
 	_text_l(c, t, size, col)
 	# A word that found its room only a step away is tied to its mark, or it
 	# names whatever lies beside it (LANDING SITE stood over an ore rock).
@@ -1347,6 +1368,9 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 			if k % 2 == 0:
 				draw_arc(centre, wz, TAU * k / 64.0, TAU * (k + 1) / 64.0, 4, Color(1.0, 0.62, 0.8, 0.9), 1.5, true)
 		_ml(centre, wz + 2.0, PhenomenaArt.STRANGE_WIND_NAME, 12, Color(1.0, 0.75, 0.87, 0.95), true, true)
+	if ph and ph.star_turned(sys):   # everywhere, so its name stands at the rim
+		draw_circle(centre, R * scale, Color(1.0, 0.5, 0.75, 0.12))
+		_ml(centre, R * scale + 2.0, PhenomenaArt.STRANGE_WIND_NAME, 12, Color(1.0, 0.75, 0.87, 0.95), true, true)
 	if Gen.star_of(sys).heat > 0.0:
 		var st0 := Gen.star_of(sys)
 		_ml(centre, st0.heat * scale + 4, "HEAT" if st0.kind != "hole" else "DISC", 12, Color(t.star, 0.8))
@@ -1407,9 +1431,9 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 		if sys.get("merchant", false) and sys.has("station"):
 			draw_circle(to_map.call(sys.station), 6.0, Color("d8d4c8"))
 			_ml_used.append(Rect2(to_map.call(sys.station) - Vector2(6, 6), Vector2(12, 12)))   # no name under the dot
-			_ml(to_map.call(sys.station), 9, "MERCHANT", 12, Color("d8d4c8"))
+			_ml(to_map.call(sys.station), 9, "EXCHANGE", 12, Color("d8d4c8"))
 			var shop: Array = galaxy.shop_known(team, sys_id)
-			_note(to_map.call(sys.station), "MERCHANT" if shop.is_empty() else str(shop[0]).to_upper(), shop_words(shop), Color("d8d4c8"), false)
+			_note(to_map.call(sys.station), "EXCHANGE" if shop.is_empty() else str(shop[0]).to_upper(), shop_words(shop), Color("d8d4c8"), false)
 		_draw_finds(sys_id, to_map)
 		_draw_sites(sys, to_map)
 	else:
@@ -1484,6 +1508,7 @@ var card_of := -1           # guard: whose card stands beside it
 var note_said := ""         # guard: the words on the plate, "" = none
 const SAME_SPOT := 8.0
 var note_names: Array = []  # guard: the names on the plate
+var note_lines: Array = []   # every line on the plate
 var note_old := false       # no ship of yours is there: the plate says so
 var _note_sys := -1         # the system on the map
 const AS_LAST_SEEN := "as last seen"
@@ -1573,6 +1598,7 @@ func _swept(best: Array, at: Vector2) -> Array:
 func _note_plate(frame: Rect2) -> void:
 	note_said = ""
 	note_names.clear()
+	note_lines.clear()
 	note_old = false
 	note_box = Rect2()
 	var at := pointer()
@@ -1601,13 +1627,23 @@ func _note_plate(frame: Rect2) -> void:
 		draw_rect(own, Color.WHITE, false, 1.5)
 	# Two things on one spot (a cache in an ore field): nobody can point at one of
 	# them, so the plate names both.
-	var both: Array = [best] + note_marks.filter(func(m: Array) -> bool: return is_mark and m != best and m[1] != best[1] and (m.size() < 6 or not (m[5] as Rect2).has_area()) \
+	var both: Array = [best] + note_marks.filter(func(m: Array) -> bool: return is_mark and m != best and (m[1] != best[1] or str(m[1]).ends_with(" FIELD")) and (m.size() < 6 or not (m[5] as Rect2).has_area()) \
 		and (m[0] as Vector2).distance_to(best[0]) < SAME_SPOT)
+	# Fields that say the same are one line with their number: a home's five told
+	# the same thing five times (29 Dec).
+	var same := {}
+	for m: Array in both:
+		var says := "%s|%s" % [m[1], m[2]]
+		same[says] = same.get(says, 0) + 1
 	var lines: Array = []
 	var away: bool = not galaxy.watched(_my_team(), _note_sys)
 	note_old = false
 	for m: Array in both:
-		lines.append([m[1], m[3]])
+		var says := "%s|%s" % [m[1], m[2]]
+		if not same.has(says):
+			continue
+		lines.append([m[1] if same[says] == 1 else "%d %sS" % [same[says], m[1]], m[3]])
+		same.erase(says)
 		for l: String in wrap_words(_font, m[2], 14, 260.0):
 			lines.append([l, Color.WHITE])
 		note_names.append(m[1])
@@ -1631,6 +1667,7 @@ func _note_plate(frame: Rect2) -> void:
 		draw_line(from, near, Color(1, 1, 1, 0.7), 1.0, true)
 	draw_rect(note_box, Color(0.02, 0.03, 0.06))
 	draw_rect(note_box, Color(1, 1, 1, 0.7), false, 1.0)
+	note_lines = lines.map(func(l: Array) -> String: return l[0])
 	for k in lines.size():
 		draw_string(_font, note_box.position + Vector2(10.0, 20.0 + 19.0 * k), lines[k][0], HORIZONTAL_ALIGNMENT_LEFT, -1, 14, lines[k][1])
 
@@ -1792,7 +1829,7 @@ func _draw_pockets(sys: Dictionary, to_map: Callable) -> String:
 		var left: float = total if unseen else ore[pi][0]
 		sum_left += left
 		sum_total += total
-		var col: Color = Galaxy.MAT_TINT.get(pk.material, Color.GRAY)
+		var col: Color = Galaxy.MAT_TINT.get(pk.material, STRANGE_COL if pk.material == "strange_matter" else Color.GRAY)
 		var frac := left / total if total > 0.0 else 0.0
 		if frac < 0.1:
 			col = col.darkened(0.6)
@@ -1804,8 +1841,11 @@ func _draw_pockets(sys: Dictionary, to_map: Callable) -> String:
 		else:
 			_icon(p, ICONS.get(pk.material, "square"), 4.0, col)
 		_height_tick(p, pk.pos.y, col)
+		var turned: Dictionary = galaxy.phenomena.strange_field
+		if int(turned.get("sys", -1)) == int(sys.id) and int(turned.get("field", -1)) == pi:   # the one everybody comes for has its name
+			_ml(p, 11, StrangeField.NAME, 12, col)
 		note_marks.append([p, "%s FIELD" % _mat_names([pk.material]).to_upper(),
-			("rich, " if pk.rich else "") + ("not visited: how much is left is unknown" if unseen else "untouched" if frac >= 0.995 else "%d %% left" % roundi(frac * 100.0)), Color.WHITE])
+			("rich, " if pk.rich else "") + ("not visited: how much is left is unknown" if unseen else "untouched" if frac >= 0.995 else "%d %% left" % roundi(frac * 100.0)) + (", " + StrangeField.CREW if pk.material == "strange_matter" and "strangelets" in galaxy.phenomena.effects(sys) and Phenomena.in_strange_wind(sys, pk.pos) else ""), Color.WHITE])
 		# How much is left is in the note, for who points at it; no number stands
 		# beside the field (vision, 25 Dec; G, 9 Dec: information on pointing).
 	# Home running low: point at the richest field this team knows of.
@@ -1858,6 +1898,7 @@ func _draw_ships_on(sys_id: int, team: int, to_map: Callable, _scale: float) -> 
 	if rules.get("survey"):
 		revealed.merge(rules.survey.exact_for(team))
 	_ship_icons.clear()
+	var hit := []   # ships of ours that are shot at (vision, 29 Dec): a ring and the line's own words
 	for id in arena.ships:
 		var s = arena.ships[id]
 		if not s.alive or galaxy.ship_system(s) != sys_id:
@@ -1867,7 +1908,7 @@ func _draw_ships_on(sys_id: int, team: int, to_map: Callable, _scale: float) -> 
 			continue
 		var local: Vector3 = galaxy.local_of(s.global_position)
 		var p: Vector2 = to_map.call(local)
-		var col: Color = Clarity.glow(s.team)
+		var col: Color = Clarity.ship_glow(s)
 		_ship_icons.append(Rect2(p - Vector2(9, 9), Vector2(18, 18)))
 		if s.design.get("base", false):
 			draw_rect(Rect2(p - Vector2(6, 6), Vector2(12, 12)), col, false, 2.0)
@@ -1913,12 +1954,56 @@ func _draw_ships_on(sys_id: int, team: int, to_map: Callable, _scale: float) -> 
 		if s == me:
 			_you_at = p   # drawn last, so its chip steps off every name
 		_height_tick(p, local.y, col)
+		if mine and s != me and s.get_meta("ship_hit", false):
+			hit.append([p, s])
+	# Over every other ship. Those closer than a ring's width share one, or the rings
+	# cover the marks (vision, 29 Dec).
+	var rings := []   # [middle, radius, ships]
+	for h in hit:
+		var into = null
+		for r in rings:
+			if into == null and r[2].any(func(o): return o[0].distance_to(h[0]) < 2.0 * CALL_RING):
+				into = r
+		if into == null:
+			into = [h[0], CALL_RING, []]
+			rings.append(into)
+		into[2].append(h)
+		var box := Rect2(into[2][0][0], Vector2.ZERO)
+		for o in into[2]:
+			box = box.expand(o[0])
+		into[0] = box.get_center()
+		into[1] = box.size.length() * 0.5 + CALL_RING
+	rings_drawn = rings.size()
+	for r in rings:
+		draw_arc(r[0], r[1], 0, TAU, 32, Clarity.AMBER, 2.5, true)
+		_ml_used.append(Rect2(r[0] - Vector2.ONE * (r[1] + 1.0), Vector2.ONE * (2.0 * r[1] + 2.0)))
+	for r in rings:
+		for k in r[2].size():   # the first beside the ring, the others at the one before
+			_ml_place(r[0] if k == 0 else _ml_used[-1].get_center(), r[1] + 4.0 if k == 0 else 9.0, "     " + _ship_call(r[2][k][1]), 12, Clarity.AMBER)
+			_call_sign(Vector2(_ml_used[-1].position.x + 8.0, _ml_used[-1].get_center().y))
 	for l in CloakWords.lost(arena, team):
 		if galaxy.ship_system(l[0]) == sys_id:
 			var q: Vector2 = to_map.call(galaxy.local_of(l[1]))
 			CloakWords.ring(self, q, Vector2(l[2].x, l[2].z), 9.0)
 			_ml_used.append(Rect2(q - Vector2(13, 13), Vector2(26, 26)))
 			_ml_place(q, 16.0, CloakWords.last(l[0], l[3]), 12, CloakWords.INK)
+
+
+const CALL_RING := 16.0   # px round a ship that is shot at
+var rings_drawn := 0   # guard
+var calls_said: Array[int] = []   # guard: ships drawn as shot at, last frame
+
+## "BEN'S GLEANER UNDER FIRE", as in the line at the top.
+func _ship_call(s: Node) -> String:
+	calls_said.append(s.ship_id)
+	return ("%s %s" % [_whose(), s.mark_name().to_upper()] if _watching() else arena.ship_whose(s)) + TopPlates.SHIP_HIT
+
+
+## The small amber triangle before an amber line (vision, 29 Dec: as every amber line has it).
+func _call_sign(c: Vector2) -> void:
+	draw_colored_polygon(PackedVector2Array([c + Vector2(0, -6), c + Vector2(6.5, 5.5), c + Vector2(-6.5, 5.5)]), Clarity.AMBER)
+	draw_line(c + Vector2(0, -2.5), c + Vector2(0, 1.8), Color.BLACK, 1.6)
+	draw_line(c + Vector2(0, 3.0), c + Vector2(0, 4.6), Color.BLACK, 1.6)
 
 
 var posts_said: Array[String] = []   # guard: posts of yours under attack, as told
@@ -2256,7 +2341,7 @@ func place_lines(sys_id: int, team: int) -> Array:
 	if galaxy.is_known(team, sys_id):
 		if sys.get("merchant", false) and sys.has("station"):
 			var shop: Array = galaxy.shop_known(team, sys_id)
-			rows.append(["Merchant" if shop.is_empty() else str(shop[0]), shop_words(shop), "" if shop.is_empty() else old])
+			rows.append(["Exchange" if shop.is_empty() else str(shop[0]), shop_words(shop), "" if shop.is_empty() else old])
 		for n: Array in galaxy.nests_known(team, sys_id):
 			if n.size() >= 3:
 				rows.append(["Pirate nest", Pir.nest_words(n), old])
@@ -2310,7 +2395,10 @@ func card_lines(sys_id: int, my_t: int, full := false) -> Array:
 			lines.append(["Left to eat: scout it to know", 12, _level_col(4)])
 	if ph and ph.seeds.has(sys_id) and ph.seed_seen.has("%d:%d" % [my_t, sys_id]):
 		var sp: float = ph.seed_progress(sysd)
-		lines.append(["Turning to STRANGE MATTER: %d %%%s" % [int(sp * 100.0), " (star converted: strangelet wind)" if sp >= 0.6 else ""], 13, _level_col(5)])
+		var till := StrangeWarn.left(ph, sys_id)
+		lines.append([StrangeWarn.head(till) if till >= 0.0 else "Turning to STRANGE MATTER: %d %%%s" % [int(sp * 100.0), " (star converted: strangelet wind)" if sp >= 0.6 else ""], 13, _level_col(5)])
+		if own_home:
+			lines.append(["   " + StrangeWarn.BASE_SAFE, 12, Color(0.75, 0.8, 0.9)])
 	if galaxy.is_lone_hole(sys_id):
 		lines.append([SystemTypes.LONE_HOLE_LINE, 13, _level_col(5)])
 	if not seen:
@@ -2624,8 +2712,30 @@ func _draw_cloud_regions(sys: Dictionary, to_map: Callable) -> void:
 	var rock := [kinds.find("belt"), kinds.find("burn")].filter(func(i): return i >= 0)
 	if not rock.is_empty():
 		_ml_band = [m, rock, o, ox.x]
-	# Marching squares over the cell centres: smooth filled shape + outline.
-	var P := func(fx: float, fz: float) -> Vector2: return o + ox * (fx + 0.5) + oz * (fz + 0.5)
+	# Drawn as one piece, built when the map or the clouds change (it was thousands of
+	# small ones, worked out anew for every picture: a third of a picture's time).
+	var key := [int(sys.id), int(_mask_at.get(int(sys.id), 0)), o, ox, oz]
+	if _cloud_piece.is_empty() or _cloud_piece[0] != key:
+		_cloud_piece = [key] + _build_cloud_piece(m, kinds, o, ox, oz)
+	if not (_cloud_piece[1] as PackedInt32Array).is_empty():
+		RenderingServer.canvas_item_add_triangle_array(get_canvas_item(), _cloud_piece[1], _cloud_piece[2], _cloud_piece[3])
+
+
+var _cloud_piece := []   # [key, indices, points, colours]
+
+
+## Marching squares over the cell centres: smooth filled shape + outline.
+static func _build_cloud_piece(m: PackedInt32Array, kinds: Array, o: Vector2, ox: Vector2, oz: Vector2) -> Array:
+	var G := CLOUD_MAP_GRID
+	var idx := PackedInt32Array()
+	var pts := PackedVector2Array()
+	var cols := PackedColorArray()
+	var fan := func(shape: PackedVector2Array, tint: PackedColorArray) -> void:
+		var at := pts.size()
+		pts.append_array(shape)
+		cols.append_array(tint)
+		for q in range(1, shape.size() - 1):
+			idx.append_array(PackedInt32Array([at, at + q, at + q + 1]))
 	for iz in G - 1:
 		for ix in G - 1:
 			var v := [m[iz * G + ix], m[iz * G + ix + 1], m[(iz + 1) * G + ix + 1], m[(iz + 1) * G + ix]]
@@ -2638,22 +2748,13 @@ func _draw_cloud_regions(sys: Dictionary, to_map: Callable) -> void:
 			if code == 0:
 				continue
 			var col: Color = CLOUD_MAP_COL.get(kinds[k], Color(0.8, 0.8, 0.9))
-			var x := float(ix)
-			var z := float(iz)
-			var c0: Vector2 = P.call(x, z)
-			var c1: Vector2 = P.call(x + 1, z)
-			var c2: Vector2 = P.call(x + 1, z + 1)
-			var c3: Vector2 = P.call(x, z + 1)
-			var e0: Vector2 = P.call(x + 0.5, z)       # top
-			var e1: Vector2 = P.call(x + 1, z + 0.5)   # right
-			var e2: Vector2 = P.call(x + 0.5, z + 1)   # bottom
-			var e3: Vector2 = P.call(x, z + 0.5)       # left
-			if code == 15:
-				draw_colored_polygon(PackedVector2Array([c0, c1, c2, c3]), Color(col, 0.3))
-				continue
+			var corners := []
+			var edges := []   # edge i lies between corner i and i+1
+			for d: Vector2 in [Vector2(0.5, 0.5), Vector2(1.5, 0.5), Vector2(1.5, 1.5), Vector2(0.5, 1.5)]:
+				corners.append(o + ox * (float(ix) + d.x) + oz * (float(iz) + d.y))
+			for d: Vector2 in [Vector2(1.0, 0.5), Vector2(1.5, 1.0), Vector2(1.0, 1.5), Vector2(0.5, 1.0)]:
+				edges.append(o + ox * (float(ix) + d.x) + oz * (float(iz) + d.y))
 			# Corners inside, walking round the square with edge points between.
-			var corners := [c0, c1, c2, c3]
-			var edges := [e0, e1, e2, e3]   # edge i lies between corner i and i+1
 			var poly := PackedVector2Array()
 			var lines: Array = []
 			for c in 4:
@@ -2664,10 +2765,39 @@ func _draw_cloud_regions(sys: Dictionary, to_map: Callable) -> void:
 				if inside != nxt:
 					poly.append(edges[c])
 					lines.append(edges[c])
-			if poly.size() >= 3:
-				draw_colored_polygon(poly, Color(col, 0.3))
+			var fill := PackedColorArray()
+			fill.resize(poly.size())
+			fill.fill(Color(col, 0.3))
+			fan.call(poly, fill)
 			for li in range(0, lines.size() - 1, 2):
-				draw_line(lines[li], lines[li + 1], Color(col, 0.85), 1.5, true)
+				_soft_line(fan, lines[li], lines[li + 1], Color(col, 0.85), 1.5)
+	return [idx, pts, cols]
+
+
+## The shapes the engine's draw_line() makes of a thin smooth line (up to 2.5 px):
+## the line at half its width and a soft rim round it (canvas_item_add_line, 4.7).
+static func _soft_line(fan: Callable, from: Vector2, to: Vector2, col: Color, wide: float) -> void:
+	var width := wide * 0.5
+	var rim := 1.25 * minf(width, 1.0)
+	var along := (from - to).normalized()
+	var across := (from - to).orthogonal().normalized()
+	var t := across * width * 0.5
+	var bl := from + t
+	var br := from - t
+	var el := to + t
+	var er := to - t
+	var b := across * rim
+	var b2 := along * rim
+	var none := Color(col, 0.0)
+	fan.call(PackedVector2Array([bl, br, er, el]), PackedColorArray([col, col, col, col]))
+	fan.call(PackedVector2Array([bl, bl + b, el + b, el]), PackedColorArray([col, none, none, col]))
+	fan.call(PackedVector2Array([br, br - b, er - b, er]), PackedColorArray([col, none, none, col]))
+	fan.call(PackedVector2Array([bl, bl + b2, br + b2, br]), PackedColorArray([col, none, none, col]))
+	fan.call(PackedVector2Array([el, el - b2, er - b2, er]), PackedColorArray([col, none, none, col]))
+	fan.call(PackedVector2Array([bl, bl + b, bl + b + b2, bl + b2]), PackedColorArray([col, none, none, none]))
+	fan.call(PackedVector2Array([br, br - b, br - b + b2, br + b2]), PackedColorArray([col, none, none, none]))
+	fan.call(PackedVector2Array([el, el + b, el + b - b2, el - b2]), PackedColorArray([col, none, none, none]))
+	fan.call(PackedVector2Array([er, er - b, er - b - b2, er - b2]), PackedColorArray([col, none, none, none]))
 
 
 ## Dev (MAP_ROUTE=1): the measured clear route first gate -> Outpost and
@@ -2773,6 +2903,40 @@ func _draw_twin(a: Dictionary, to_map: Callable, scale: float) -> void:
 	_ml(ends[0] if ends[0].x > ends[1].x else ends[1], 12.0, "OPENING", 12, Color("9fd8ff"))
 
 
+## A flare star's ash front: its true crescent, an arrow outward and its name; the
+## star itself tells which gate the next one takes (vision, 29 Dec).
+func _draw_ash(sys: Dictionary, to_map: Callable, now: float) -> void:
+	if not AshFront.here(sys):
+		return
+	_note(to_map.call(Vector3.ZERO), "FLARE STAR", "the ash of the next flare rolls to the gate to %s" % galaxy.system(AshFront.next_gate(sys)).name, Color(AshFront.COL))
+	var f := AshFront.at_time(sys, now)
+	if f.is_empty():
+		return
+	var pts := PackedVector2Array()
+	var back := PackedVector2Array()
+	for i in 33:
+		var off := deg_to_rad(AshFront.WIDE) * (i / 32.0 - 0.5)
+		var way := Vector3(cos(float(f.ang) + off), 0.0, sin(float(f.ang) + off))
+		var w := AshFront.half_at(f, absf(off))
+		pts.append(to_map.call(way * (float(f.r) + w)))
+		back.append(to_map.call(way * (float(f.r) - w)))
+	back.reverse()
+	pts.append_array(back.slice(1, -1))
+	draw_colored_polygon(pts, Color(AshFront.COL, 0.3))
+	pts.append(pts[0])
+	draw_polyline(pts, Color(AshFront.COL, 0.95), 1.5, true)
+	var out := Vector3(cos(float(f.ang)), 0.0, sin(float(f.ang)))
+	var tip: Vector2 = to_map.call(out * (float(f.r) + float(f.half) + 9000.0))
+	var foot: Vector2 = to_map.call(out * (float(f.r) + float(f.half) + 1500.0))
+	var d := (tip - foot).normalized()
+	draw_line(foot, tip, AshFront.COL, 2.0, true)
+	for sd in [2.5, -2.5]:
+		draw_line(tip, tip + d.rotated(sd) * 6.0, AshFront.COL, 2.0, true)
+	var words := "hides ships, at the gate to %s in %d s" % [galaxy.system(int(f.gate)).name, ceili(f.left)] if float(f.left) > 0.0 else "hides ships, at the gate to %s now" % galaxy.system(int(f.gate)).name
+	_region_notes[AshFront.NAME] = words
+	_ml(to_map.call(out * float(f.r)), 8.0, AshFront.NAME, 12, AshFront.COL)
+
+
 func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float, known := true) -> void:
 	var seen := {}
 	_draw_cloud_regions(sys, to_map)
@@ -2780,6 +2944,7 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 		var er := LightEcho.front(sys, now)
 		if er < Gen.radius_of(sys):   # the ring of light, on its way out
 			draw_arc(to_map.call(Vector3.ZERO), er * scale, 0, TAU, 96, Color(LightEcho.COL, 0.9), 2.5, true)
+	_draw_ash(sys, to_map, now)
 	for fr in RockRing.fronts(sys, now) if known else []:   # thrown rock on its way out, its gaps open
 		var gs: Array = RockRing.gaps(sys, fr[0])
 		for k in gs.size():
@@ -2981,7 +3146,7 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 
 # --- Galaxy map -----------------------------------------------------------------
 
-const MAP_FOOTER := "Hold TAB and point at a system for its notes (with CTRL: full detail). Number in a system: your ships. Shape with a number: ships of that team your sensors see, shape alone: its home. Diamonds: Cores. Skull: pirate nest, with a number: pirates seen. Disc: merchant."
+const MAP_FOOTER := "Hold TAB and point at a system for its notes (with CTRL: full detail). Number in a system: your ships. Ring round it: one of yours is under fire there. Shape with a number: ships of that team your sensors see, shape alone: its home. Diamonds: Cores. Skull: pirate nest, with a number: pirates seen. Disc: EXCHANGE."
 var _map_x := Vector2.ZERO   # left and right end of the galaxy map's words
 
 
@@ -3180,13 +3345,20 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 		if s.homes.size() + int(not seen.is_empty()) > 0:
 			_gm_words.append(Rect2(p - Vector2(68, 30), Vector2(40, 60)))
 	_lane_words(pos)
+	var calls := {}   # system -> lines over it
 	for h in arena.ships.values():
-		if h.alive and h.team == team and h.get_meta("post_hit", false):
+		if h.alive and h.team == team and h != _my_ship() and (h.get_meta("post_hit", false) or h.get_meta("ship_hit", false)):
 			var hp: Vector2 = pos.call(galaxy.system(galaxy.ship_system(h)))
-			draw_arc(hp, 33.0, 0, TAU, 32, Clarity.AMBER, 2.5, true)
-			var call := "%s %s UNDER ATTACK" % [_whose(), h.mark_name().to_upper()]
+			# White: from a jump or two away nobody can put it right now, and amber says they can (vision, 29 Dec).
+			draw_arc(hp, 33.0, 0, TAU, 32, Color.WHITE, 2.5, true)
+			var call := "%s %s UNDER ATTACK" % [_whose(), h.mark_name().to_upper()] if FieldPost.is_post(h) else _ship_call(h)
+			var up: int = calls.get(galaxy.ship_system(h), 0)
+			calls[galaxy.ship_system(h)] = up + 1
 			var half: float = _font.get_string_size(call, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x * 0.5 + 10.0
-			_survey_plate(Vector2(clampf(hp.x, _map_x.x + half, _map_x.y - half), hp.y - 50.0), call, Clarity.AMBER)
+			var at_x: float = clampf(hp.x, _map_x.x + half, _map_x.y - half)
+			if up == 0:   # tied to its system: two of them may be under fire
+				draw_line(hp - Vector2(0, 33), hp - Vector2(0, 45), Color.WHITE, 2.0)
+			_survey_plate(Vector2(at_x, hp.y - 50.0 - 21.0 * up), call, Color.WHITE)
 	var known_cores: Dictionary = rules.cores_for(_my_team())
 	var there := {}   # system -> Cores drawn at it
 	for t in known_cores:
@@ -3201,10 +3373,10 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 		TeamSign.draw(self, p + Vector2(24, 0), TeamSign.LEAST, int(t))
 	if galaxy.type_known(team, card_sys):
 		_draw_info_card(card_sys, Vector2(centre.x + size * 0.5 + 24.0, centre.y - size * 0.5 - 30.0), vs)
-	# Two lines (one line was cut at "Squ" on a 1600 screen; audit 2).
+	# As many lines as it takes: map_fit makes room for them (audit 2, 29 Dec).
 	draw_multiline_string(_font, centre + Vector2(-size * 0.5, size * 0.5 + 8),
-		MAP_FOOTER if not _watching() else MAP_FOOTER.replace("your ships", _whose() + "'s ships").replace("your sensors", "its sensors"),
-		HORIZONTAL_ALIGNMENT_LEFT, size, 12, 3, Color(0.75, 0.8, 0.9))
+		MAP_FOOTER if not _watching() else MAP_FOOTER.replace("your ships", _whose() + "'s ships").replace("one of yours", "one of them").replace("your sensors", "its sensors"),
+		HORIZONTAL_ALIGNMENT_LEFT, size, 12, -1, Color(0.75, 0.8, 0.9))
 
 
 # --- End of match --------------------------------------------------------------

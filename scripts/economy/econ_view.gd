@@ -36,6 +36,9 @@ func _ready() -> void:
 		var col: Color = EconDefs.MATERIALS[m].color
 		_rock_mats[m] = WorldArt.rock_material(Color("6d6258").lerp(col, 0.35), Color.BLACK, false)
 	_dress_rocks.call_deferred()
+	var names := FindTags.new()
+	names.view = self
+	add_child(names)
 
 
 func arena() -> Node:
@@ -45,6 +48,8 @@ func arena() -> Node:
 var _stud_mats := {}     # material -> its look and shape, one for all rocks
 var _stud_meshes := {}
 var _faces := {}        # a rock's mesh -> its faces, to stand the ore on
+const RARE_PIECES := 11  # on a rock of rare matter
+const RARE_BIG := 2.2    # so much bigger than a common stud
 const CLUMPS := 5       # on a common rock
 const CLUMP := 4        # pieces in each
 
@@ -69,49 +74,67 @@ func _dress_rocks() -> void:
 		rock.set_meta("r0", rock.scale)
 		var rng := RandomNumberGenerator.new()
 		rng.seed = 77 + i
-		# Galaxy rocks hold a model with its own size and proportions; elsewhere
-		# the node itself is a unit rock scaled by its radius.
-		var body: Node3D = rock.get_child(0) if rock.get_child_count() > 0 else null
-		var skin: Basis = body.transform.basis if body != null and body.name == "Rock" else Basis.IDENTITY
-		var r: float = maxf(float(arena().rocks[i][1]), 0.1)
-		var unit: float = maxf(rock.scale.x, 0.1)
-		# A rare rock wears a crown of long bright spikes, standing straight out:
-		# its outline alone tells it from a common one with little studs.
-		var rare: bool = Items.is_rare(m)
-		var size := clampf(r * 0.22, 0.8, 3.0) / unit   # in the rock's own space
-		var at: Array[Transform3D] = []
-		if rare:
-			for k in 12:
-				var dir := Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1)).normalized()
-				var spot: Vector3 = skin * dir * 0.9
-				var stand := Basis(Quaternion(Vector3.UP, spot.normalized()))
-				at.append(Transform3D(stand * Basis.from_scale(Vector3(size * 0.8, size * rng.randf_range(2.2, 4.0), size * 0.8)), spot))
-		else:
-			# Ore grows out of the stone in clumps: a big one half sunk in, small
-			# ones leaning out round its foot, the bare stone between them.
-			for k in CLUMPS:
-				var dir := Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1)).normalized()
-				var foot := _ground(body, skin, dir)
-				var up := foot.basis.y
-				var turn := rng.randf() * TAU
-				for q in CLUMP:
-					var a := turn + TAU * q / (CLUMP - 1) + rng.randf_range(-0.4, 0.4)
-					var out := (foot.basis.x * cos(a) + foot.basis.z * sin(a)) * (0.0 if q == 0 else 1.0)
-					var big := size * (1.2 if q == 0 else rng.randf_range(0.45, 0.8))
-					var lean := (up + out * rng.randf_range(0.3, 0.7)).normalized()
-					var stand := Basis(Quaternion(Vector3.UP, lean)) * Basis(Vector3.UP, rng.randf() * TAU)
-					var tall := 1.25 if q == 0 else 1.0
-					at.append(Transform3D(stand * Basis.from_scale(Vector3(big, big * tall, big)), foot.origin + out * size * 1.15 + lean * big * 0.05))
-		rock.add_child(_studs(m, at, size * unit * (4.0 if rare else 1.4)))
+		dress(rock, m, float(arena().rocks[i][1]), rng)
+
+
+## The ore on one rock.
+func dress(rock: Node3D, m: String, radius: float, rng: RandomNumberGenerator) -> void:
+	# Galaxy rocks hold a model with its own size and proportions; elsewhere
+	# the node itself is a unit rock scaled by its radius.
+	var body: Node3D = rock.get_child(0) if rock.get_child_count() > 0 else null
+	var skin: Basis = body.transform.basis if body != null and body.name == "Rock" else Basis.IDENTITY
+	var r: float = maxf(radius, 0.1)
+	var unit: float = maxf(rock.scale.x, 0.1)
+	# A rare rock wears a crown of big bright pieces, standing straight out, each
+	# in the form of its sign in the store (OreForms): its outline alone tells it
+	# from a common one, and from every other rare one.
+	var rare: bool = Items.is_rare(m)
+	var size := clampf(r * 0.22, 0.8, 3.0) / unit   # in the rock's own space
+	var at: Array[Transform3D] = []
+	if rare:
+		# Spread evenly, so from any side some stand on the rim and some face you.
+		var turn := rng.randf() * TAU
+		for k in RARE_PIECES:
+			var h := 1.0 - 2.0 * (k + 0.5) / RARE_PIECES
+			var around := turn + k * 2.39996
+			var spot: Vector3 = skin * Vector3(sqrt(1.0 - h * h) * cos(around), h, sqrt(1.0 - h * h) * sin(around)) * 0.92
+			var stand := Basis(Quaternion(Vector3.UP, spot.normalized())) * Basis(Vector3.UP, rng.randf() * TAU)
+			at.append(Transform3D(stand * Basis.from_scale(Vector3.ONE * size * RARE_BIG * (1.15 if k % 3 == 0 else rng.randf_range(0.7, 0.95))), spot))
+	else:
+		# Ore grows out of the stone in clumps: a big one half sunk in, small
+		# ones leaning out round its foot, the bare stone between them.
+		for k in CLUMPS:
+			var dir := Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1)).normalized()
+			var foot := _ground(body, skin, dir)
+			var up := foot.basis.y
+			var turn := rng.randf() * TAU
+			for q in CLUMP:
+				var a := turn + TAU * q / (CLUMP - 1) + rng.randf_range(-0.4, 0.4)
+				var out := (foot.basis.x * cos(a) + foot.basis.z * sin(a)) * (0.0 if q == 0 else 1.0)
+				var big := size * (1.2 if q == 0 else rng.randf_range(0.45, 0.8))
+				var lean := (up + out * rng.randf_range(0.3, 0.7)).normalized()
+				var stand := Basis(Quaternion(Vector3.UP, lean)) * Basis(Vector3.UP, rng.randf() * TAU)
+				var tall := 1.25 if q == 0 else 1.0
+				at.append(Transform3D(stand * Basis.from_scale(Vector3(big, big * tall, big)), foot.origin + out * size * 1.15 + lean * big * 0.05))
+	rock.add_child(_studs(m, at, size * unit * (4.0 if rare else 1.4)))
 
 
 ## Bright ore, on the uncut rock and in its pieces (Asteroids).
-static func stud_look(m: String) -> StandardMaterial3D:
+static func stud_look(m: String, cut := false) -> Material:
+	if Items.is_rare(m):
+		var c: Color = EconDefs.ore_info(m).color.srgb_to_linear()
+		var rare := ShaderMaterial.new()
+		rare.shader = preload("res://assets/shaders/rare_ore.gdshader")
+		var pale: Color = EconDefs.ore_info(m).color.lightened(0.2).srgb_to_linear()
+		rare.set_shader_parameter("colour", Vector3(pale.r, pale.g, pale.b))
+		rare.set_shader_parameter("glow", Vector3(c.r, c.g, c.b))
+		rare.set_shader_parameter("cut", 1.0 if cut else 0.0)
+		return rare
 	var mat := StandardMaterial3D.new()
-	mat.albedo_color = EconDefs.ore_info(m).color.lightened(0.2 if Items.is_rare(m) else 0.1)
+	mat.albedo_color = EconDefs.ore_info(m).color.lightened(0.1)
 	mat.emission_enabled = true
 	mat.emission = EconDefs.ore_info(m).color
-	mat.emission_energy_multiplier = 1.2 if Items.is_rare(m) else 0.15
+	mat.emission_energy_multiplier = 0.15
 	return mat
 
 
@@ -148,8 +171,7 @@ func _studs(m: String, at: Array[Transform3D], longest: float) -> MultiMeshInsta
 			mesh = BoxMesh.new()
 			mesh.size = Vector3.ONE
 		elif Items.is_rare(m):
-			mesh = PrismMesh.new()
-			mesh.size = Vector3.ONE
+			mesh = OreForms.of(m)
 		else:
 			mesh = SphereMesh.new()
 			mesh.radius = 0.5
@@ -396,8 +418,10 @@ func _draw_bites() -> void:
 # --- Wrecks ----------------------------------------------------------------------
 
 @rpc("authority", "call_local", "reliable")
-func wreck_added(id: int, pos: Vector3, radius: float, cells: Array, basis: Basis) -> void:
-	if _headless:
+func wreck_added(id: int, pos: Vector3, radius: float, cells: Array, basis: Basis, hull := "", sys := -1) -> void:
+	if hull != "":
+		FindBody.add(econ.arena, id, Transform3D(basis, pos), hull, sys)
+	if _headless or _wreck_nodes.has(id):
 		return
 	var root := Node3D.new()
 	root.name = "Wreck%d" % id
@@ -411,6 +435,10 @@ func wreck_added(id: int, pos: Vector3, radius: float, cells: Array, basis: Basi
 	# "ship": nozzles, gun drums, plating.
 	var rng := RandomNumberGenerator.new()
 	rng.seed = id
+	if hull != "":   # a find: the ship it was, in two halves, and a few bits round them
+		root.add_child(BrokenHull.make(hull, id))
+		cells = _bits_round(radius, rng)
+	var whole := 20 if hull == "" else 0   # so many pieces are drawn with all their parts
 	var loose := cells.is_empty()
 	if loose:
 		# No hull given (spilled cargo, drill scrap): a small knot of torn parts.
@@ -432,7 +460,7 @@ func wreck_added(id: int, pos: Vector3, radius: float, cells: Array, basis: Basi
 		# Big wrecks (finds): past 20 pieces each one is a single charred stub
 		# mesh (draw calls), the first 20 already say what it was.
 		var holder: Node3D
-		if n_c > 20:
+		if n_c > whole:
 			var st := MeshInstance3D.new()
 			var ms: Dictionary = Art.meshes(type)
 			st.mesh = ms.wreck if ms.wreck else ms.body
@@ -453,7 +481,7 @@ func wreck_added(id: int, pos: Vector3, radius: float, cells: Array, basis: Basi
 		var nat: Vector3i = Art.native(type)
 		holder.scale = Vector3.ONE * ShipScript.CELL * rng.randf_range(0.85, 1.0) / float(maxi(nat.x, maxi(nat.y, nat.z)))
 		root.add_child(holder)
-		if n_c <= 20 and rng.randf() < 0.45:
+		if n_c <= whole and rng.randf() < 0.45:
 			# A torn hull plate or a bent frame spar hanging off it.
 			var pl := MeshInstance3D.new()
 			var bm := BoxMesh.new()
@@ -476,6 +504,15 @@ func wreck_added(id: int, pos: Vector3, radius: float, cells: Array, basis: Basi
 	_wreck_nodes[id] = root
 
 
+## Cells for a few loose parts round a broken hull, in its own space.
+static func _bits_round(radius: float, rng: RandomNumberGenerator) -> Array:
+	var out := []
+	for k in 3:
+		var way := Vector3(rng.randf_range(-1, 1), rng.randf_range(-0.5, 0.5), rng.randf_range(-1, 1)).normalized()
+		out.append(Vector3i((way * radius * rng.randf_range(0.35, 0.7) / ShipScript.CELL / 1.15).round()))
+	return out
+
+
 ## The wreck's name tag: on the wreck itself (QA r16: high above it, it
 ## stood over your own ship next to it), a world label the galaxy declutter
 ## places clear of ship plates and the HUD like any other.
@@ -489,6 +526,17 @@ static func wreck_tag(radius: float) -> Label3D:
 	tag.text = "SCRAP"   # WRECK = a hull you can take (hud-voice)
 	tag.add_to_group("world_labels")   # galaxy declutter places it (clarity)
 	return tag
+
+
+## The tag of the wreck nearest to a place, null when none is that near.
+func tag_near(at: Vector3, reach: float) -> Label3D:
+	var best: Node3D = null
+	for n: Node3D in _wreck_nodes.values():
+		var d := n.global_position.distance_to(at)
+		if d < reach and n.has_node("Tag"):
+			reach = d
+			best = n
+	return best.get_node("Tag") if best != null else null
 
 
 const SCRAP_MACHINES := ["thruster", "reactor", "cannon", "laser", "rocket", "shield", "pd", "scanner"]
@@ -542,6 +590,7 @@ static func _scorched_metal() -> StandardMaterial3D:
 
 @rpc("authority", "call_local", "reliable")
 func wreck_removed(id: int) -> void:
+	FindBody.drop(econ.arena, id)
 	if not econ.arena.scraps.is_empty():
 		Scrap.drop_wreck(econ.arena, id)
 	if _wreck_nodes.has(id):

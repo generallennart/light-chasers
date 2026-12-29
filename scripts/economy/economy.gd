@@ -604,6 +604,7 @@ const UNLOAD_RESERVE := 2
 func _unload(s: Node, b: Node, delta: float) -> void:
 	var budget := EconDefs.UNLOAD_RATE * delta
 	var st: Dictionary = store().store(s.ship_id)
+	var stays := false
 	for k in Items.ORDER:
 		var m := Items.material(k)
 		if m == "" or not st.has(k) or budget <= 0.0:
@@ -619,6 +620,7 @@ func _unload(s: Node, b: Node, delta: float) -> void:
 				give = minf(give, partial)
 		var n: float = store().put(b, k, give) if give > 0.0 else 0.0
 		if n <= 0.0:
+			stays = stays or st[k] - _along(s, k) >= 1.0
 			continue
 		store().take(s, k, n)
 		s.remove_meta("hold_full")
@@ -626,6 +628,8 @@ func _unload(s: Node, b: Node, delta: float) -> void:
 		budget -= n
 		if Items.is_ore(k):
 			_count(s.team, "unloaded", n * EconDefs.MATERIALS[m].value)
+	if stays:   # a full store takes no more: the crew's line says why the hold stays full
+		_dock_did(s, "full_t")
 
 
 ## The dock fills the jump tank, paid in Volatiles. Before, a ship had fuel for
@@ -766,7 +770,7 @@ func _refine(b: Node, delta: float) -> void:
 			have += pull
 		var n: float = minf(rate, have)
 		if n > 0.0:
-			n = store().put(b, m, n)
+			n = store().put(b, m, n, true)
 			have -= n
 			rate -= n
 			_count(b.team, "refined", n * EconDefs.MATERIALS[m].value)
@@ -786,11 +790,14 @@ func _dock_repair(s: Node, b: Node, delta: float) -> void:
 		if s.hp[i] > 0.0 and s.hp[i] < s.max_hp[i]:
 			s.heal_module(i, EconDefs.DOCK_REPAIR_HP * delta)
 			_dock_works(s, "mend")
+	if RefitYard.at_work(self, s.ship_id):
+		return   # the yard builds its new parts first
 	for i in s.types.size():
 		if s.hp[i] > 0.0:
 			continue
 		var cost := EconDefs.part_cost(s.types[i])
-		if not team_can_pay(s.team, cost):
+		var paid := _rebuild_paid.has(Vector2i(s.ship_id, i))   # by the crew's own start on it, or by a change at the yard
+		if not paid and not team_can_pay(s.team, cost):
 			_dock_did(s, "short", _short_of(s.team, cost))
 			_dock_did(s, "short_t")
 			return
@@ -798,7 +805,8 @@ func _dock_repair(s: Node, b: Node, delta: float) -> void:
 		_dock_work[s.ship_id] = _dock_work.get(s.ship_id, 0.0) + EconDefs.print_rate() * delta
 		if _dock_work[s.ship_id] >= EconDefs.value_of(cost):
 			_dock_work[s.ship_id] = 0.0
-			team_pay(s.team, cost)
+			if not paid:
+				team_pay(s.team, cost)
 			s.set_module_hp.rpc(i, s.max_hp[i])
 		return
 
@@ -1067,54 +1075,64 @@ func quote_design(team: int, d: Dictionary) -> Dictionary:
 func bill_of(d: Dictionary) -> Dictionary:
 	d = DesignLib.flying(d)
 	var cost := EconDefs.design_cost(d)
-	return {"cost": cost, "value": EconDefs.value_of(cost), "parts": _bill_parts(d)}
+	var value := EconDefs.value_of(cost)   # of the parts: what the yard works on
+	var fuel := 0.0
+	if arena.get("galaxy") != null:
+		fuel = float(EconDefs.START_JUMPS * Galaxy.jump_volatiles_of(MatchRules.with_jump_drive(d).cells.size()))
+		EconDefs.add_to(cost, {"volatiles": fuel})
+	return {"cost": cost, "value": value, "parts": _bill_parts(d), "fuel": fuel}
+
+
+## The one wording for a tank the store cannot fill: yard, notice and dock line.
+static func unfilled_words(jumps: int, lack: float) -> String:
+	return "JUMP TANK %s: %d Volatiles short" % ["EMPTY" if jumps <= 0 else "HALF FULL", ceili(lack)]
+
+
+## How a ship of this bill will leave the yard, and what the store lacks for a
+## full jump tank: [jumps, Volatiles]. The tank comes last, after all parts, and
+## never holds an order back (vision, 29 Dec).
+static func tank_of(cost: Dictionary, fuel: float, have: Dictionary) -> Array:
+	var lack := clampf(float(cost.get("volatiles", 0.0)) - float(have.get("volatiles", 0.0)), 0.0, fuel)
+	return [EconDefs.START_JUMPS if lack <= 0.01 else int((fuel - lack) / fuel * EconDefs.START_JUMPS + 0.001), lack]
 
 
 func quote_bill(team: int, bill: Dictionary) -> Dictionary:
 	var plan := _plan_bill(team, bill.parts)
-	return {"have": team_refined(team), "value": bill.value, "time": EconDefs.print_time(bill.value), "cost": bill.cost.duplicate(),
-		"ghosts": plan.ghosts.size(), "ok": plan.ok, "full": plan.ghosts.is_empty() and plan.ok}
+	return {"have": team_refined(team), "value": bill.value, "time": EconDefs.print_time(bill.value), "cost": bill.cost.duplicate(), "fuel": bill.fuel,
+		"ghosts": plan.ghosts.size(), "later": plan.later, "ok": plan.ok, "full": plan.ghosts.is_empty() and plan.ok}
 
 
-## [[cell index or -1 for a door, cost, critical?]], in the order they are paid.
+## [[cell index or -1 for a door, cost, critical?, part]], in the order they are paid.
 func _bill_parts(d: Dictionary) -> Array:
-	var order := []
 	var free_hatch := true   # as in EconDefs.design_cost, or the price shown would not be enough
-	for i in d.cells.size():
-		if d.cells[i].size() > 7 and d.cells[i][7]:
-			continue
-		if d.cells[i][0] == "hatch" and free_hatch:
+	var order: Array = []
+	for i: int in EconDefs.print_order(d)[0]:
+		if i >= 0 and d.cells[i][0] == "hatch" and free_hatch:
 			free_hatch = false
 			continue
-		if d.cells[i][0] in EconDefs.CRITICAL:
-			order.push_front(i)
-		else:
-			order.append(i)
-	# Doors right after the critical parts: crew must be able to walk.
-	var crit := 0
-	for i in order:
-		if d.cells[i][0] in EconDefs.CRITICAL:
-			crit += 1
-	for n in Doorways.of_design(d).size():
-		order.insert(crit, -1 - n)
-	return order.map(func(i): return [-1, EconDefs.part_cost("door"), true] if i < 0 else [i, _part_cost_full(d.cells[i][0]), d.cells[i][0] in EconDefs.CRITICAL])
+		order.append(i)
+	return order.map(func(i): return [-1, EconDefs.part_cost("door"), true, ""] if i < 0 else [i, _part_cost_full(d.cells[i][0]), d.cells[i][0] in EconDefs.CRITICAL, d.cells[i][0]])
 
 
-## Which parts the team can pay, critical ones first. ok = false when even the
-## helm, reactor and thrusters are out of reach.
+## Which parts the team can pay, critical ones first. The yard prints them in
+## this order and waits at the first it cannot pay, so nothing after that one
+## stands on a ship launched now. ok = false when even the helm, reactor and
+## thrusters are out of reach.
 func _plan_bill(team: int, parts: Array) -> Dictionary:
 	var have := team_refined(team)
 	var ghosts := []
+	var later := []
 	var ok := true
 	for p: Array in parts:
-		if can_pay(have, p[1]):
+		if ghosts.is_empty() and ok and can_pay(have, p[1]):
 			for m in p[1]:
 				have[m] -= p[1][m]
 			continue
 		if p[0] >= 0:
 			ghosts.append(p[0])
+			later.append(p[3])
 		ok = ok and not p[2]
-	return {"ghosts": ghosts, "ok": ok}
+	return {"ghosts": ghosts, "ok": ok, "later": later}
 
 
 ## Client or host: ask the team's yard to print a design (every PRINT button
@@ -1265,22 +1283,9 @@ func order_print(team: int, design_name: String, peer := -1) -> bool:
 	if base_design(d):
 		_answer(peer, NO_BASES, false)
 		return false
-	var order := []
-	var core := 0
-	for i in d.cells.size():
-		if d.cells[i].size() > 7 and d.cells[i][7]:
-			continue  # Planned in the builder as a ghost: not printed.
-		if d.cells[i][0] in EconDefs.CRITICAL:
-			order.push_front(i)
-			core += 1
-		else:
-			order.append(i)
-	# Doors are printed with the critical parts (negative entries), so a
-	# ship that launches early can always be walked.
-	var doors: int = Doorways.of_design(d).size()
-	for n in doors:
-		order.insert(core, -1 - n)
-	core += doors
+	var by := EconDefs.print_order(d)
+	var order: Array = by[0]
+	var core: int = by[1]
 	var costs := []
 	var free_hatch := true   # G: the first outer hatch per ship is free (as in EconDefs.design_cost)
 	for i in order:
@@ -1294,9 +1299,38 @@ func order_print(team: int, design_name: String, peer := -1) -> bool:
 	var at = arena.ships.get(int(arena.crew.get(peer, {}).get("walk", 0)))
 	prints.append({"team": team, "yard": at.ship_id if at != null else 0, "design": design_name, "data": d, "peer": peer, "free": false, "order": order, "costs": costs,
 		"core": core, "next": 0, "work": 0.0, "paid": 0.0, "value": total, "launch": false,
-		"left": EconDefs.print_time(total), "total": EconDefs.print_time(total), "started": false})
+		"left": EconDefs.print_time(total), "total": EconDefs.print_time(total), "started": false, "fuel": bill_of(d).fuel})
 	_answer(peer, "", true)
 	return true
+
+
+## The builder's FIT IT TO MY SHIP: the drawing for the ship you sit in (RefitYard).
+@rpc("any_peer", "call_local", "reliable")
+func request_refit(ship_id: int, code: String) -> void:
+	if not multiplayer.is_server():
+		return
+	var peer := multiplayer.get_remote_sender_id()
+	if peer == 0:
+		peer = multiplayer.get_unique_id()
+	var c = arena.crew.get(peer)
+	if c == null or arena.team_out(int(c.team)):   # a team that is out only watches
+		return
+	var got: Array = DesignLib.from_code_checked(code, true)
+	var why := str(got[1]) if got[0].is_empty() else RefitYard.order(self, peer, ship_id, got[0])
+	last_refused = why
+	_answer(peer, "" if why == "" else "The yard can't change your ship. %s" % why, why == "")
+
+
+## CALL IT OFF: a change of the ship that has not begun.
+@rpc("any_peer", "call_local", "reliable")
+func request_refit_off(ship_id: int) -> void:
+	if not multiplayer.is_server():
+		return
+	var peer := multiplayer.get_remote_sender_id()
+	if peer == 0:
+		peer = multiplayer.get_unique_id()
+	var why := RefitYard.call_off(self, peer, ship_id)
+	_answer(peer, why, why == "")
 
 
 ## A FIELD POST KIT: printed in even slices, never launched half done.
@@ -1407,13 +1441,24 @@ func cancel_print(index: int) -> void:
 	if j.team != c.team or j.free or j.started:
 		return  # Parts already built are paid for: no refunds.
 	prints.remove_at(index)
+	if j.has("refit"):
+		RefitYard.give_back(self, j, yard_for(j))
 
 
 ## What each yard is at: ship_id -> [printing (false = its material is short), prints finished].
 var yards_at := {}
 
 
+var held_owed := {}   # team -> {kind: units} a changed ship's old hold left without room anywhere
+var _held_t := 0.0
+
+
 func _step_prints(delta: float) -> void:
+	_held_t += delta
+	if _held_t >= 1.0:
+		_held_t = 0.0
+		if not held_owed.is_empty():
+			RefitYard.pay_held(self)
 	var busy := {}
 	for id in yards_at:
 		yards_at[id][0] = false
@@ -1430,6 +1475,11 @@ func _step_prints(delta: float) -> void:
 		var yard := yard_for(j)
 		if yard == null or busy.has(yard.ship_id):
 			continue   # no working yard: it waits
+		if j.has("refit"):
+			if RefitYard.step(self, j, yard, delta):
+				busy[yard.ship_id] = true
+				yards_at.get_or_add(yard.ship_id, [false, 0])[0] = j.short == ""
+			continue
 		busy[yard.ship_id] = true
 		j.work = minf(j.work + EconDefs.print_rate() * delta, EconDefs.print_rate() * 2.0 + _next_value(j))
 		j.short = ""
@@ -1483,11 +1533,14 @@ func print_lacks() -> Array:
 	for j in prints:
 		var lack := {}
 		if j.has("costs"):
-			if j.get("rest_at", -1) != j.next:   # summed once per part built
+			if j.has("refit"):   # its goods are set aside as they come
+				j["rest"] = RefitYard.rest(self, j)
+			elif j.get("rest_at", -1) != j.next:   # summed once per part built
 				j["rest_at"] = j.next
 				j["rest"] = {}
 				for c in j.costs.slice(j.next):
 					EconDefs.add_to(j.rest, c)
+				EconDefs.add_to(j.rest, {"volatiles": float(j.get("fuel", 0.0))})   # the full jump tank comes last
 			var store_has: Dictionary = have.get_or_add(j.team, team_refined(j.team).duplicate())
 			for m in j.rest:
 				var n := float(j.rest[m]) - float(store_has.get(m, 0.0))
@@ -1516,6 +1569,8 @@ func request_frame_rest(index: int, design: String) -> void:
 
 
 func _next_value(j: Dictionary) -> float:
+	if j.has("works"):   # a change: a moved part is work without a price
+		return j.works[j.next] if j.next < j.works.size() else 0.0
 	return EconDefs.value_of(j.costs[j.next]) if j.next < j.costs.size() else 0.0
 
 
@@ -1605,6 +1660,9 @@ func _finish(j: Dictionary) -> void:
 			arena.notify_peer(j.peer, "%s printed at your base: you fly it now." % j.design)
 		else:
 			arena.notify_peer(j.peer, str(j.design).to_upper() + READY_LINE)
+		var tank := int(jumps_left.get(id, 0))
+		if arena.galaxy != null and tank < EconDefs.START_JUMPS:   # said while it is still at the dock
+			arena.notify_peer(j.peer, unfilled_words(tank, float(EconDefs.START_JUMPS - tank) * _jump_cost(s) - float(team_refined(j.team).get("volatiles", 0.0))))
 
 
 func _crowded(at: Vector3, r: float, sys := -1) -> bool:
@@ -2023,7 +2081,7 @@ func _ship_team(ship_id: int, team: int) -> void:
 
 
 ## Team-less wreck (team < 0): derelicts from galaxy finds.
-func add_wreck(pos: Vector3, radius: float, pool: Dictionary, team: int, from: Node = null, draw := true, cells_override: Array = [], basis_override := Basis.IDENTITY, sys := -1) -> int:
+func add_wreck(pos: Vector3, radius: float, pool: Dictionary, team: int, from: Node = null, draw := true, cells_override: Array = [], basis_override := Basis.IDENTITY, sys := -1, hull := "") -> int:
 	var id := _next_wreck
 	_next_wreck += 1
 	if sys < 0:
@@ -2038,8 +2096,19 @@ func add_wreck(pos: Vector3, radius: float, pool: Dictionary, team: int, from: N
 				cells.append(from.cells[i])
 	arena.log_event("wreck", {"value": snappedf(EconDefs.value_of(pool), 1.0)})
 	if draw:
-		view.wreck_added.rpc(id, pos, radius, cells, basis)
+		view.wreck_added.rpc(id, pos, radius, cells, basis, hull, sys)
+		if hull != "":
+			wrecks[id]["look"] = [basis, hull]   # for whoever joins later
 	return id
+
+
+## Host: the broken ships among the finds, for somebody who joined later: they
+## are solid, so they must be seen.
+func tell_finds(peer: int) -> void:
+	for id in wrecks:
+		var w: Dictionary = wrecks[id]
+		if w.has("look"):
+			view.wreck_added.rpc_id(peer, id, w.pos, w.radius, [], w.look[0], w.look[1], w.sys)
 
 
 func _step_wrecks() -> void:
@@ -2152,7 +2221,7 @@ func request_trade(kind: String, n: float, buy: bool) -> void:
 		return
 	var s = arena.ships.get(c.ship if c.ship != 0 else c.walk)
 	if s == null or not s.alive or s.team != c.team or merchants.docked(s) < 0:
-		_answer(peer, "Dock at a merchant station to trade", false)
+		_answer(peer, "Dock at an Exchange to trade", false)
 		return
 	if buy:
 		var got: float = merchants.buy(s, kind, n)
@@ -2382,7 +2451,8 @@ func _snapshot() -> Dictionary:
 	for j in prints:
 		jobs.append([j.team, j.design, j.peer, j.free, j.left, j.total, j.started,
 			j.order.size() - j.next if j.has("order") else 0, j.get("launch", false), j.next >= j.get("core", 0),
-			j.get("short", ""), minf(j.get("work", 0.0), _next_value(j) if j.has("order") else 0.0) / EconDefs.print_rate(), lacks[jobs.size()]])
+			j.get("short", ""), minf(j.get("work", 0.0), _next_value(j) if j.has("order") else 0.0) / EconDefs.print_rate(), lacks[jobs.size()],
+			[j.refit, j.wait, j.aside.duplicate()] if j.has("refit") else []])
 	var wl := {}
 	for id in wrecks:
 		var w: Dictionary = wrecks[id]

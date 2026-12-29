@@ -103,6 +103,8 @@ func per_min(team: int) -> float:
 func _fights(peer: int) -> bool:
 	var c: Dictionary = econ.arena.crew.get(peer, {})
 	var s = econ.arena.ships.get(int(c.get("ship", 0)), econ.arena.ships.get(int(c.get("walk", 0))))
+	if s == null and float(c.get("dead", 0.0)) > 0.0:   # dead: the ship they wait for (vision, 29 Dec)
+		s = econ.arena.ships.get(int(c.get("last_ship", 0)))
 	return s != null and ShipSystems.in_fight(s, econ.arena)
 
 

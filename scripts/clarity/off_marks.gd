@@ -38,10 +38,18 @@ static func status(ship: Node) -> String:
 			out.append("%d SYSTEMS %s %d s" % [some.size(), word, some.map(func(e): return e[2]).max()])
 	var st := ShipSystems.stun_secs(ship)
 	if st > 0:
-		out.append("%s %d s" % [ShipSystems.stun_who(ship.stun.keys().filter(func(k): return ship.stun[k] > 0.0)), st])
+		out.append("%s %d s" % [ShipSystems.stun_who(ship.stun.keys().filter(func(k): return ship.stun[k] > 0.0)) if crew_told(ship) else STUNNED, st])
 	if ship.array_locked:
 		out.append("BEAM ARRAY OVERHEATED")
 	return "   ".join(out)
+
+
+## An enemy ship never says who sits where, nor how many: one line for the whole
+## ship, so that the shooter learns it worked (vision, 29 Dec).
+const STUNNED := "CREW STUNNED"
+
+static func crew_told(ship: Node) -> bool:
+	return Clarity.me_ship == null or not is_instance_valid(Clarity.me_ship) or ship.team == Clarity.me_ship.team
 
 
 ## [[order, part, seconds, "OFF" or "HACKED"], ...], what you aim at first in front.

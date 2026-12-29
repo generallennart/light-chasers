@@ -228,6 +228,10 @@ jobs:
         if: ${{ !cancelled() && matrix.part == 'wind' }}
         run: timeout 300 godot --headless --fixed-fps 60 --path . -- --offline --galaxy --spectate --pirates=0 --no-bot-teams --systems=3 --seed=1 --system-types=common,rich,common --ore-guard
 
+      - name: A flare star's ash front (rides it to its gate, seen only within 450 m, a shot shows you, gone before the next flare)
+        if: ${{ !cancelled() && matrix.part == 'wind' }}
+        run: timeout 300 godot --headless --fixed-fps 60 --path . -- --offline --galaxy --spectate --pirates=0 --no-bot-teams --systems=3 --seed=1 --system-types=common,flare,common --ash-guard
+
       - name: Magnetar guard (its field kills guns and shield inside, every place says why, outside all comes back)
         if: ${{ !cancelled() && matrix.part == 'wind' }}
         run: timeout 300 godot --headless --fixed-fps 60 --path . -- --offline --galaxy --spectate --pirates=0 --no-bot-teams --systems=3 --seed=1 --system-types=common,magnetar,common --mag-guard
@@ -731,6 +735,9 @@ jobs:
       - name: Buying an addition to the Outpost from the second player's machine
         if: ${{ !cancelled() && matrix.part == 'lan' }}
         run: timeout 240 bash tools/roof_lan.sh godot
+      - name: A guest sees the shutters over a vault shut and open
+        if: ${{ !cancelled() && matrix.part == 'lan' }}
+        run: timeout 240 bash tools/vault_lan.sh godot
 
       - name: Drones outside over LAN (the second player sees and hits them)
         if: ${{ !cancelled() && matrix.part == 'lan' }}
