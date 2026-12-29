@@ -1062,7 +1062,7 @@ func _draw() -> void:
 	window_ring = false
 	if controller.my().get("seat", "") == "helm" and not Clarity.sheet_no_aim:
 		var reach: float = mine.global_position.distance_to(target.global_position) if target else 150.0
-		var nose: Vector3 = mine.global_position - mine.global_basis.z * reach
+		var nose: Vector3 = mine.global_position + (controller.pilot_heading() if controller.at_base_helm(mine) else -mine.global_basis.z) * reach
 		for i in VIEWS:
 			if _rects[i].size.x <= 0.0:
 				continue

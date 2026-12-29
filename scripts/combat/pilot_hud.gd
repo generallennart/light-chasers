@@ -227,6 +227,9 @@ func _draw_simple(ship: Node, v: Array, rect: Rect2, white: Color) -> void:
 		_draw_miner(cx + _fly_w() / 2.0 - nw / 2.0, y)
 		cx -= nw / 2.0   # N is the row's last key
 	bright_key = ""
+	if controller.at_base_helm(ship):
+		_draw_command(ship, tcx, y, v)
+		return
 	row_in = travel_row_in(controller.pilot_locked(), get_process_delta_time())
 	if controller.pilot_locked():
 		if Defs.PREFERRED_SPOT:
@@ -303,6 +306,26 @@ func _draw_simple(ship: Node, v: Array, rect: Rect2, white: Color) -> void:
 				cx += (now[k][0] + maxf(now[k][1], held_to[k][1]) + 28.0 - old) / 2.0
 		if not RefitYard.in_yard(ship):   # speed and turn do nothing there, and nobody said so (vision, 29 Dec)
 			_keycaps(cx, y, row, Color(1, 1, 1, 0.8 if waits else 0.8 * Clarity.hint_alpha()), false, like)
+
+
+## The command deck of a base: it flies nowhere and turns nowhere. What the seat does is
+## choose whom all its guns fire at, and that is what its keys say.
+var command_said := ""   # guard: the line over the keys
+
+func _draw_command(ship: Node, cx: float, y: float, v: Array) -> void:
+	Clarity.travel_row_at = Time.get_ticks_msec() / 1000.0
+	Clarity.travel_row_frame = Engine.get_process_frames()
+	var sr = _ship_rect(ship, v) if not v.is_empty() else null
+	Clarity.own_ship_rect = sr if sr != null else Rect2()
+	var locked: bool = controller.pilot_locked()
+	command_said = ""
+	if locked:
+		var t = arena.ships.get(ship.target_id)
+		command_said = "ALL GUNS ON IT"
+		if t != null and BotBrain.dist_to(ship, t) > Defs.WEAPONS.laser_base.range:
+			command_said += " once it is within %s" % Clarity.metres(Defs.WEAPONS.laser_base.range)
+		_keycaps(cx, y - 34.0, [["", command_said]], Clarity.ACT)
+	_keycaps(cx, y, KeyWords.COMMAND_LOCK if locked else KeyWords.COMMAND, Color(1, 1, 1, 0.8 * Clarity.hint_alpha()))
 
 
 ## Preferred spot around the target: a small pin where you will hold, and

@@ -107,7 +107,7 @@ jobs:
           done
           # The F1 help in every place: nothing lies on what it explains, every key it names does what it says.
           n=0
-          for z in pilot,pilot_lock gunner,window,control walk board,eva,pod,dead,watch; do
+          for z in pilot,pilot_lock gunner,window,control walk,command board,eva,pod,dead,watch; do
             n=$((n+1))
             (timeout 900 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --economy --teams=3 --seed=5 --pirates=0 --no-bot-teams --no-loading --quality=0 --help-guard --help-only=$z > /tmp/help_$n.log 2>&1) &
           done
