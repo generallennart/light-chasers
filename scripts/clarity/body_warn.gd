@@ -44,6 +44,7 @@ func _process(delta: float) -> void:
 	if _scan <= 0.0:
 		_scan = 0.2
 		_w = _pick()
+		_ring()
 		_fog()
 	_clear_way()
 	_sweep()
@@ -51,6 +52,22 @@ func _process(delta: float) -> void:
 	WreckWarn.update(arena, arena.ships.get(arena._aboard()) if float(controller.my().get("dead", 0.0)) <= 0.0 else null)
 	_shade()
 	queue_redraw()
+
+
+var _rung := false    # the horn has rung for what is ahead, until nothing warns any more
+var rings := 0        # guard
+
+## TURN AWAY turns red: the stall horn, once ("do this now or the ship is lost"), for
+## those aboard. Again only after it was clear (vision, 29 Dec).
+func _ring() -> void:
+	var lvl: int = _w.get("level", 0)
+	if lvl == 0:
+		_rung = false
+	elif lvl == 2 and not _rung and float(_w.d) >= 0.0 and not _w.get("land", false) and controller.arena._aboard() != 0 \
+			and float(controller.my().get("dead", 0.0)) <= 0.0:
+		_rung = true
+		rings += 1
+		Sfx.alert("alert_end")
 
 
 func _eye() -> Node:
