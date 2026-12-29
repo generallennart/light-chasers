@@ -233,6 +233,7 @@ var own_top := 0.0  # host: top speed from thrust/mass alone (no cruise, no envi
 var boosting := false
 var shift_boost := false                 # synced: Shift boosts now (a fight), not cruise
 var boost_t := {}
+var boost_empty := 0.0   # synced: s until it can boost again after a ship tore free of its saw (Saws.thrown_off)
 var boost_cd := {}
 ## Synced 0..1: how much of the boosters' rest is left (1 = just burnt out),
 ## so every crew can see "its boosters are resting" (plumes show embers).
@@ -1219,7 +1220,7 @@ func _build_sync() -> void:
 	var sync := MultiplayerSynchronizer.new()
 	var cfg := SceneReplicationConfig.new()
 	for p in [":net_pos", ":net_quat", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":aim_control", ":control_guns", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":store_bytes", ":air_bytes", ":door_bytes", ":door_work", ":pod_loaded", ":pods_out", ":shield_arc_hp", ":reboot_bytes", ":online_bits", ":cp_mode", ":crew_aboard", ":cp_used", ":helm_manned", ":helm_mode", ":helm_face", ":hold_range", ":hold_set",
-			":ion_bytes", ":stun_bytes", ":hacks", ":jump_charge", ":jump_note", ":jump_kind", ":cruise", ":cruise_state", ":boosting", ":shift_boost", ":boost_rest", ":stowed", ":saws", ":cloak", ":cloak_t", ":cloak_seen", ":cloak_by", ":cloak_lock", ":hold_left", ":beam_rest", ":tractor_on", ":tractor_push", ":tractor_mod", ":hook_on", ":hook_mod", ":hook_len", ":reeling", ":hook_strain", ":shield_heat", ":shield_heat_arc", ":array_on", ":array_mod",
+			":ion_bytes", ":stun_bytes", ":hacks", ":jump_charge", ":jump_note", ":jump_kind", ":cruise", ":cruise_state", ":boosting", ":shift_boost", ":boost_rest", ":boost_empty", ":stowed", ":saws", ":cloak", ":cloak_t", ":cloak_seen", ":cloak_by", ":cloak_lock", ":hold_left", ":beam_rest", ":tractor_on", ":tractor_push", ":tractor_mod", ":hook_on", ":hook_mod", ":hook_len", ":reeling", ":hook_strain", ":shield_heat", ":shield_heat_arc", ":array_on", ":array_mod",
 			":array_heat", ":doors_part", ":doors_t", ":doors_bow", ":seed_part", ":seed_t", ":array_locked", ":array_end", ":battle_left", ":loading_in", ":system", ":drones_down", ":wreck", ":charge_hold", ":wind", ":charges_off", ":house_drones", ":drone_rack", ":bot_out", ":shots_saved", ":crew_drones", ":drones_lost", ":hand_seats", ":crew_jobs", ":hand_foe", ":bots_left", ":manned_seats", ":helm_empty_for", ":auto_state", ":auto_lost", ":auto_name", ":crew_hp", ":crew_back"]:
 		cfg.add_property(NodePath("." + p))
 	sync.replication_config = cfg
@@ -2042,6 +2043,7 @@ func can_boost() -> bool:
 
 func _step_boost(helm: Dictionary, delta: float, arena: Node) -> void:
 	# dev_boost: clip tools hold boost from a real pilot seat.
+	boost_empty = maxf(0.0, boost_empty - delta)
 	var want: bool = helm.get("boost", false) or (shift_boost and helm.get("cruise", false)) or bool(get_meta("dev_boost", false))
 	var why := ""
 	if want:

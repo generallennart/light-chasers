@@ -1516,7 +1516,7 @@ const FORGE := {
 
 const SAWFISH := {
 	"name": "Sawfish", "category": "Boarding", "size": "M",
-	"note": "Saw corvette for one: a saw arm on the bow, a grapple beside it, armour and a shield behind, two lasers for the way in. Job: grapple a slow ship and saw through it. Hold the saw key to reel it in, the disc eats shield and armour and all. Weakness: only its bow is shielded, its lasers scatter far out, and the saw reaches 6 m, so a ship that boosts away has won.",
+	"note": "Saw corvette for one: a saw arm on the bow, a grapple beside it, armour and a shield behind, two lasers for the way in. Job: grapple a slow ship and saw through it. Hold the saw key to reel it in, the disc eats shield and armour and all. Weakness: only its bow is shielded, its lasers scatter far out, and the saw reaches 6 m, so a ship that boosts away pulls free. Without its arm it rarely gets away: pull out before the arm is gone.",
 	"layers": {
 		1: [
 			". . . . . . . ",
