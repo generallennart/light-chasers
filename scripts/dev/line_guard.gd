@@ -604,9 +604,11 @@ func _map() -> String:
 	var bad := ""
 	for what: String in ["near", "far", "quiet"]:
 		if what == "far":
-			_me.system = arena.galaxy.system(home).links[0]
+			_me.system = arena.galaxy.system(home).links[0]   # and the empty one in a third system
+			big.system = arena.galaxy.system(_me.system).links.filter(func(l): return l != home)[0]
 		if what == "quiet":
 			_me.system = home
+			big.system = home
 			fire[0] = false
 			await _wait(8.5)
 			if not her.get_meta("ship_hit", false):
@@ -618,7 +620,10 @@ func _map() -> String:
 		var drawn: Array = hud.calls_said.duplicate()
 		await _snap("map_" + what)
 		hud.map_mode = 0
-		print("[map] %s: %s, Ben's is %d" % [what, drawn, her.ship_id])
+		print("[map] %s: %s in %d rings, Ben's is %d" % [what, drawn, hud.rings_drawn, her.ship_id])
+		if what == "near" and hud.rings_drawn != 1:
+			bad = "map: two ships 9 km apart have %d rings" % hud.rings_drawn
+			break
 		drawn.sort()
 		if drawn != ([] if what == "quiet" else [her.ship_id, big.ship_id]) or what == "near" and hud._ship_call(her) != "BEN'S GLEANER UNDER FIRE":
 			bad = "map, %s: it marks ships %s" % [what, drawn]

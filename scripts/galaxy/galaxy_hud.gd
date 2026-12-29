@@ -1917,11 +1917,30 @@ func _draw_ships_on(sys_id: int, team: int, to_map: Callable, _scale: float) -> 
 		_height_tick(p, local.y, col)
 		if mine and s != me and s.get_meta("ship_hit", false):
 			hit.append([p, s])
-	for h in hit:   # over every other ship
-		draw_arc(h[0], 16.0, 0, TAU, 24, Clarity.AMBER, 2.5, true)
-		_ml_used.append(Rect2(h[0] - Vector2(17, 17), Vector2(34, 34)))
+	# Over every other ship. Those closer than a ring's width share one, or the rings
+	# cover the marks (vision, 29 Dec).
+	var rings := []   # [middle, radius, ships]
 	for h in hit:
-		_ml_place(h[0], 20.0, _ship_call(h[1]), 12, Clarity.AMBER)
+		var into = null
+		for r in rings:
+			if into == null and r[2].any(func(o): return o[0].distance_to(h[0]) < 2.0 * CALL_RING):
+				into = r
+		if into == null:
+			into = [h[0], CALL_RING, []]
+			rings.append(into)
+		into[2].append(h)
+		var box := Rect2(into[2][0][0], Vector2.ZERO)
+		for o in into[2]:
+			box = box.expand(o[0])
+		into[0] = box.get_center()
+		into[1] = box.size.length() * 0.5 + CALL_RING
+	rings_drawn = rings.size()
+	for r in rings:
+		draw_arc(r[0], r[1], 0, TAU, 32, Clarity.AMBER, 2.5, true)
+		_ml_used.append(Rect2(r[0] - Vector2.ONE * (r[1] + 1.0), Vector2.ONE * (2.0 * r[1] + 2.0)))
+	for r in rings:
+		for k in r[2].size():   # the first beside the ring, the others at the one before
+			_ml_place(r[0] if k == 0 else _ml_used[-1].get_center(), r[1] + 4.0 if k == 0 else 9.0, _ship_call(r[2][k][1]), 12, Clarity.AMBER)
 	for l in CloakWords.lost(arena, team):
 		if galaxy.ship_system(l[0]) == sys_id:
 			var q: Vector2 = to_map.call(galaxy.local_of(l[1]))
@@ -1930,6 +1949,8 @@ func _draw_ships_on(sys_id: int, team: int, to_map: Callable, _scale: float) -> 
 			_ml_place(q, 16.0, CloakWords.last(l[0], l[3]), 12, CloakWords.INK)
 
 
+const CALL_RING := 16.0   # px round a ship that is shot at
+var rings_drawn := 0   # guard
 var calls_said: Array[int] = []   # guard: ships drawn as shot at, last frame
 
 ## "BEN'S GLEANER UNDER FIRE", as in the line at the top.
@@ -3198,7 +3219,10 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 			var up: int = calls.get(galaxy.ship_system(h), 0)
 			calls[galaxy.ship_system(h)] = up + 1
 			var half: float = _font.get_string_size(call, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x * 0.5 + 10.0
-			_survey_plate(Vector2(clampf(hp.x, _map_x.x + half, _map_x.y - half), hp.y - 50.0 - 21.0 * up), call, Clarity.AMBER)
+			var at_x: float = clampf(hp.x, _map_x.x + half, _map_x.y - half)
+			if up == 0:   # tied to its system: two of them may be under fire
+				draw_line(hp - Vector2(0, 33), hp - Vector2(0, 45), Clarity.AMBER, 2.0)
+			_survey_plate(Vector2(at_x, hp.y - 50.0 - 21.0 * up), call, Clarity.AMBER)
 	var known_cores: Dictionary = rules.cores_for(_my_team())
 	var there := {}   # system -> Cores drawn at it
 	for t in known_cores:
