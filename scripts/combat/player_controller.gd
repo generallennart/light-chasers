@@ -2457,6 +2457,11 @@ func _station_alerts() -> void:
 			# is broken anyway (QA r21: this line hid the reason from its gunner).
 			if (mine or st == "helm") and not notice_now().begins_with(ShipSystems.ARRAY_BLEW):
 				_show_notice(station_words(nm, gone, mine))
+		elif b and _my().get("seat", "") == st and _my().get("ship", 0) == on and Clarity.station_parts(sh, st).all(func(i): return sh.part_gone(i)):
+			# Broken first, then shot off: "hold R" sent you to a gun that is gone (film, 29 Dec).
+			var own_nm: String = _brain_word(sh) if st == "helm" else str(DesignLib.SEAT_NAMES.get(st, st)).replace("GUNNER ", "GUN ")
+			if plates.turn(station_words(own_nm, false, true), station_words(own_nm, true, true)):
+				_stand_notice()
 		_broken_seen[st] = b
 	_loss_alerts(sh)
 
@@ -2656,7 +2661,8 @@ func _process(delta: float) -> void:
 	Clarity.docked_now = aboard != null and aboard.alive and not Clarity.fight_now and arena.economy != null and not ShipSystems.in_fight(aboard, arena) \
 			and (arena.economy.docked_base(aboard) != null or arena.economy.merchants != null and arena.economy.merchants.docked(aboard) >= 0)
 	Clarity.wait_ship = waits_at()
-	Clarity.fight_seen = Clarity.fight_now or Clarity.wait_ship != null and ShipSystems.in_fight(Clarity.wait_ship, arena)
+	Clarity.fight_seen = Clarity.fight_now or Clarity.wait_ship != null and ShipSystems.in_fight(Clarity.wait_ship, arena) \
+			or _dead_hold and float(_my().get("dead", 0.0)) > 0.0   # my ship went down in it: no names over its end (film, 29 Dec)
 	Clarity.names_wait = Clarity.fight_seen or not in_lesson() and (Clarity.docked_now or str(_my().get("seat", "")) not in ["", "helm"])
 	_step_arrival()
 	_step_goal()

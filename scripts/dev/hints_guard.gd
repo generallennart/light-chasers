@@ -7453,6 +7453,8 @@ func _dies() -> String:
 		return "%.0f %% of the view jumps in one frame as you die" % (worst * 100.0)
 	if _ctl._cross.visible:
 		return "an aim mark stands before you while you are dead"
+	if not Clarity.fight_seen:
+		return "my ship breaks up, and the names of worlds and dust come up over it"
 	# The yard opened in these first seconds: one line above it, none half under it.
 	if arena.economy != null:
 		var y: Control = arena.economy.view.hud._yard
@@ -8197,10 +8199,23 @@ func _seat_gone() -> String:
 		arena._sync_crew.rpc(arena.crew)
 		await _wait(1.0)
 		var before: String = bar.head_now
+		if c[0] == "gun1":   # broken first, then shot off: nobody is sent to a gun that is gone (film, 29 Dec)
+			for i in ship.types.size():
+				if ship.seat_of[i] == c[0]:
+					ship.hp[i] = 0.0
+			for k in 20:
+				if "YOUR STATION IS BROKEN" in _ctl.notice_now():
+					break
+				await _wait(0.3)
+			print("[seat] broken: '%s'" % _ctl.notice_now())
+			if out == "" and not "YOUR STATION IS BROKEN" in _ctl.notice_now():
+				out = "my gun breaks, and the line says '%s'" % _ctl.notice_now()
 		for i in ship.types.size():
 			if ship.seat_of[i] == c[0]:
 				lose.call(i)
 		await _wait(1.0)
+		if out == "" and "YOUR STATION IS BROKEN" in _ctl.notice_now():
+			out = "%s is gone, and the line still says '%s'" % [c[0], _ctl.notice_now()]
 		if out == "" and bar.head_now == c[1] and "YOUR STATION IS LOST" in _ctl.notice_now():
 			out = "%s: told at the top and over the key row at once" % c[0]
 		for k in 40:
