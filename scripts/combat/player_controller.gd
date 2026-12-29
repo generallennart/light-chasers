@@ -1342,6 +1342,8 @@ func _near_end() -> void:
 		if NearEnd.is_line(str(plates.now.get("text", ""))):
 			plates.now = {}
 		_notice.modulate.a = 0.0
+	elif NearEnd.is_line(str(plates.now.get("text", ""))) and (gone or not NearEnd.holds(plates.now.text, NearEnd.of(s))):
+		plates.now = {}   # mended or lost in the frame before it came up: there is no share to run along (29 Dec)
 	elif NearEnd.is_line(str(plates.now.get("text", ""))):
 		# The share runs along, the same as in the ship bar's row.
 		var live: String = "%s %s" % [NearEnd.of(s).word, NearEnd.share(NearEnd.of(s))] + plates.now.text.substr(plates.now.text.find(":"))

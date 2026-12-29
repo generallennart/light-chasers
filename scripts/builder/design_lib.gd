@@ -1431,7 +1431,7 @@ static func check(d: Dictionary) -> Dictionary:
 		if c[0] in Defs.BRAINS and not c[7]:
 			var bare: Dictionary = open_lines(cells, occ, c)
 			if bare.has("the front"):
-				add.call("open_line", ADVICE, "OPEN LINE", "A shot from the front meets no armour and no shield on its way to the %s. Put one block of armour in between.%s" % [_plain(c[0]).to_lower(), " An armour nose or wedge is too thin to count." if bare["the front"].any(func(q): return Defs.MODULES[cells[occ[q]][0]].has("shape")) else ""], bare["the front"])
+				add.call("open_line", ADVICE, "OPEN LINE", "A shot from the front meets no armour and no shield on its way to the %s: %s from there can end the ship. Put one block of armour in between.%s" % [_plain(c[0]).to_lower(), "one shell" if float(Defs.MODULES[c[0]].hp) <= 120.0 else "a few shells", " An armour nose or wedge is too thin to count." if bare["the front"].any(func(q): return Defs.MODULES[cells[occ[q]][0]].has("shape")) else ""], bare["the front"])
 				continue
 			var thin := thin_columns(cells, occ, c)
 			if not thin.is_empty():
@@ -1651,7 +1651,7 @@ static func check(d: Dictionary) -> Dictionary:
 	# Must-fix first; then tips one click solves, tips with a place on the
 	# grid, general ones (cold run 6: the only tip with a Fix was the sixth).
 	var sorted := []
-	for want in 4:
+	for want in 5:
 		sorted.append_array(issues.filter(func(it): return issue_rank(it) == want))
 	issues.assign(sorted)
 	var errors := []
@@ -1666,14 +1666,16 @@ static func check(d: Dictionary) -> Dictionary:
 static func issue_rank(it: Dictionary) -> int:
 	if it.sev == STOP:
 		return 0
-	if tip_first(it):
+	if it.kind == "open_line":   # it can cost the ship at one blow: first of the tips (vision, 29 Dec)
 		return 1
-	return 2 if not it.cells.is_empty() else 3
+	if tip_first(it):
+		return 2
+	return 3 if not it.cells.is_empty() else 4
 
 
 ## A tip that shows, with its mark, before anybody opens the tips.
 static func tip_first(it: Dictionary) -> bool:
-	return it.kind == "no_gun" or (not it.fix.is_empty() and not it.fix.has("put"))
+	return it.kind in ["no_gun", "open_line"] or (not it.fix.is_empty() and not it.fix.has("put"))
 
 
 ## Ways out of too few Command Points, the cheapest first, each of them

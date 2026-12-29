@@ -346,6 +346,7 @@ var _class_badge: Label
 var _class_bar: ProgressBar
 var _crew_label: Label   # CREW NEEDED: 3
 var _class_note: Label
+var _class_tip: PanelContainer   # what the class is made of, beside the page: it covers nothing there
 var _class_next: Label   # what is missing for the next class, right under the word
 var _stats: RichTextLabel
 var _bars: Dictionary = {}
@@ -4336,6 +4337,18 @@ func _build_ui() -> void:
 	rbox.move_child(_stats, at + 3)
 	rbox.move_child(_about, at + 4)
 	rbox.move_child(_class_next, _class_badge.get_parent().get_index() + 1)
+	_class_tip = _panel(Vector2.ZERO, Vector2.ZERO)
+	var why := Label.new()
+	why.custom_minimum_size = Vector2(400, 0)
+	why.autowrap_mode = TextServer.AUTOWRAP_WORD
+	why.add_theme_font_size_override("font_size", 14)
+	_class_tip.add_child(why)
+	_class_tip.visible = false
+	_class_tip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for c: Control in [_class_next, _class_badge, _class_bar]:
+		c.mouse_filter = Control.MOUSE_FILTER_STOP
+		c.mouse_entered.connect(_show_class_tip)
+		c.mouse_exited.connect(func(): _class_tip.visible = false)
 
 	# Bottom bar.
 	var bottom := _panel(Vector2.ZERO, Vector2.ZERO)
@@ -5179,6 +5192,14 @@ static func class_line(score: int, nxt: String) -> String:
 	return "Size %d. %s from %s: guns and shields add to it." % [score, nxt.get_slice(" at ", 0).to_upper(), nxt.get_slice(" at ", 1)]
 
 
+func _show_class_tip() -> void:
+	if not _class_next.visible:
+		return
+	_class_tip.visible = true
+	_class_tip.reset_size()
+	_class_tip.global_position = Vector2(_right_panel.get_global_rect().position.x - _class_tip.size.x - 8.0, _class_badge.get_global_rect().position.y)
+
+
 static func class_why(st: Dictionary) -> String:
 	return "The class comes from size: 1 for each Command Point (CP) your parts need, 1 for each %d power they use in a minute.\nThis ship: %d CP and %d power.\nGuns, shields, control rooms, scanners and mining lasers add to it. Cockpit, reactors, thrusters, storage and corridors do not." % [roundi(1.0 / DesignLib.CLASS_POWER_WEIGHT), st.cp_used, st.power_used]
 
@@ -5225,9 +5246,7 @@ func _refresh_info_now() -> void:
 	_class_next.visible = lacks.is_empty() and str(st["class"]) != "Base"
 	_class_next.text = class_line(int(st.class_score), nxt)
 	var why := class_why(st)
-	for c: Control in [_class_next, _class_badge, _class_bar]:
-		c.tooltip_text = why
-		c.mouse_filter = Control.MOUSE_FILTER_STOP
+	(_class_tip.get_child(0) as Label).text = why
 	if _acts != _shown_acts:   # a new change: the bars mark what they showed before it
 		_shown_acts = _acts
 		_was = {} if _undo.is_empty() else _shown.duplicate()
@@ -7321,7 +7340,7 @@ func _as_designed_test() -> Array:
 	cells.erase(back[0])
 	_rebuild()
 	_refresh_info_now()
-	if not "As designed: no reverse" in _checks.get_parsed_text() or _issues.any(func(it): return it.kind == "thrust_back"):
+	if not "As designed: " in _checks.get_parsed_text() or not "no reverse" in _checks.get_parsed_text().get_slice("As designed: ", 1) or _issues.any(func(it): return it.kind == "thrust_back"):
 		bad.append("a changed Dart does not say what it had from the start: %s" % _checks.get_parsed_text().left(90))
 	var said: String = AsDesigned.note_of(_design())
 	if not said.begins_with("Made from the Dart.") or "Weakness" in said or not "no reverse" in said:
