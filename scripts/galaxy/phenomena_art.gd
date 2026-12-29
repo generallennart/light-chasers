@@ -1448,6 +1448,7 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 			tail.material_override.set_shader_parameter("root", float(f.radius) * GalaxyGen.CHAIN_TAIL_ROOT / float(f.tail_w))
 			tail.material_override.set_shader_parameter("energy", 0.55)
 			n.add_child(tail)
+			n.add_child(TailInside.make(f))
 			# Its name stands over the part one steers for, and its leader leads there,
 			# not to the world beside it (QA, 28 Dec).
 			var aim := GalaxyGen.comet_back(f, GalaxyGen.feature_pos(f, 0.0)) * float(f.tail) * GalaxyGen.CHAIN_MARK

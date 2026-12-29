@@ -448,13 +448,18 @@ static func rogue_line(g, ship: Node, s: Dictionary) -> String:
 	return line + " · passes the gate to %s in %s" % [g.system(int(nx[0])).name, "%d min" % ceili(left / 60.0) if left >= 60 else "%d s" % left]
 
 
+static func _keep_held() -> String:
+	return "keep [%s] held through the tails" % Keybinds.label("cruise").to_upper()
+
+
 ## Round a wandering black hole: what a pass here gives, and how long it lasts.
 static func sling_line(g, ship: Node, s: Dictionary) -> String:
 	var sl: Array = g.phenomena.sling(ship)
 	var worlds: int = g.phenomena.chain_run(ship)
 	if worlds > 0:
 		if worlds < GalaxyGen.CHAIN_WORLDS and s.has("chain"):
-			return "SLING · world %d, %.1fx faster for %d s, the next tail adds more" % [worlds, sl[0], ceili(float(sl[1]))]
+			# Once, at the first: who lets go at a tail loses all of it (QA + vision, 29 Dec).
+			return "SLING · world %d, %.1fx faster for %d s, %s" % [worlds, sl[0], ceili(float(sl[1])), _keep_held() if worlds == 1 else "the next tail adds more"]
 		return "SLING · world %d, %.1fx faster for %d s" % [worlds, sl[0], ceili(float(sl[1]))]
 	if float(sl[1]) > 0.0:
 		return "SLING · %.1fx faster for %d s" % [sl[0], ceili(float(sl[1]))]
@@ -462,7 +467,7 @@ static func sling_line(g, ship: Node, s: Dictionary) -> String:
 	if n.is_empty():
 		var tail := Phenomena.tail_near(s, ship.global_position - s.get("offset", Vector3.ZERO), g.phenomena.clock())
 		if not tail.is_empty():
-			return "%s · others see you only within %s, cruise through the tail to be slung" % ["BY A WORLD" if tail.world else "WORLD'S TAIL", _dist(Phenomena.TAIL_SIGHT)]
+			return "%s · others see you only within %s, %s" % ["BY A WORLD" if tail.world else "WORLD'S TAIL", _dist(Phenomena.TAIL_SIGHT), _keep_held()]
 		return rogue_line(g, ship, s)
 	if not ship.get("cruise"):
 		return "BLACK HOLE · pulls you in, cruise past it to be slung"
@@ -1182,7 +1187,24 @@ func _draw_fog() -> void:
 	for i in lines.size():
 		var t: String = lines[i]
 		var col := WreckWarn.COL if t.begins_with("WRECK") else Color("f0c080") if t.begins_with("METEOR") or t.begins_with("LEAVING") or t.begins_with("PLANE LIMIT") or t.begins_with("STAR HEAT") or t.begins_with("JET") or t.begins_with("PULSAR") or (ShadeWay.line() != "" and t.get_slice(" · ", 0) == ShadeWay.line().get_slice(" · ", 0)) or LightEcho.soon(t) or RockRing.soon(t) else Color(0.92, 0.94, 1.0)
-		draw_string(f, Vector2(box.position.x + pad, box.position.y + 3.0 + lh * (i + 1) - 7.0), t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+		_line_with_key(f, Vector2(box.position.x + pad, box.position.y + 3.0 + lh * (i + 1) - 7.0), t, fs, col)
+
+
+## A line of the plate; a [KEY] in it stands in a frame, like the keys below.
+func _line_with_key(f: Font, at: Vector2, t: String, fs: int, col: Color) -> void:
+	var a := t.find("[")
+	var b := t.find("]", a)
+	if a < 0 or b < 0:
+		draw_string(f, at, t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+		return
+	var wide := func(x: String) -> float: return f.get_string_size(x, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	draw_string(f, at, t.left(a), HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+	var x0: float = at.x + wide.call(t.left(a))
+	var full: float = wide.call(t.substr(a, b - a + 1))
+	var key := t.substr(a + 1, b - a - 1)
+	draw_rect(Rect2(x0, at.y - fs + 1.0, full, fs + 3.0), Color("fffbe8"), false, 1.0)
+	draw_string(f, Vector2(x0 + (full - wide.call(key)) * 0.5, at.y), key, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color("fffbe8"))
+	draw_string(f, Vector2(x0 + full, at.y), t.substr(b + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
 
 
 func _seen_ship() -> Node:
@@ -1232,7 +1254,7 @@ static func tell_place(l: Label3D, other: bool) -> void:
 		l.text = l.get_meta("to_you")
 		l.remove_meta("to_you")
 
-const ORDERS := ["   SLOW DOWN", "   TURN AWAY", " · nothing out here", ", cruise past", " · get behind", " · safe here", ": jump out"]
+const ORDERS := ["   SLOW DOWN", "   TURN AWAY", " · nothing out here", ", cruise past", ", keep [", " · get behind", " · safe here", ": jump out"]
 
 
 ## While a notice has STANDS, where you are is only a name beside it: it comes
