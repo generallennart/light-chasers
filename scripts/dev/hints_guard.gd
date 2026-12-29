@@ -3941,7 +3941,9 @@ func _one_word() -> String:
 	var bar: Control = _ctl._volley_bar
 	var out := ""
 	var said := {}
-	for deg: float in [0.0, 6.0, 25.0, 90.0, 180.0, 0.0]:
+	# 5 and not 6 degrees: the game bends up to 8, and on a slow machine the ship
+	# sways a degree or two between two frames of this hold.
+	for deg: float in [0.0, 5.0, 25.0, 90.0, 180.0, 0.0]:
 		turn[0] = deg_to_rad(deg)
 		_ctl._set_heading_from(_me)
 		var full := false
