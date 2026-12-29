@@ -788,6 +788,7 @@ func on_ship_destroyed(s: Node) -> void:
 			_drop_core(pc, s.global_position, "its carrier was destroyed")
 		return
 	_lost_alone(s)
+	_seen_die(s)
 	if stats.has(s.team):
 		stats[s.team].ships_lost += 1
 		stats[s.team].value_lost += int(DesignLib.stats(s.design).value)
@@ -2735,7 +2736,43 @@ func st_prev(s: Node) -> String:
 ## its guns shooting); of one shot up it is as much as was still standing when
 ## this team last saw it (vision 24 Dec).
 func _raid_need(t := -1, ot := -1) -> float:
-	return float(Net.settings.get("bot_raid_value", RAID_VALUE)) * base_stands(t, ot)
+	var full: float = float(Net.settings.get("bot_raid_value", RAID_VALUE))
+	var need: float = full * base_stands(t, ot)
+	return maxf(need - _broken_worth(t, ot), minf(need, full * STANDS_VAULT))
+
+
+## A raid that broke on a bot team's Outpost makes its answer cheaper (vision
+## 29 Dec): the warships it saw die there count off the price of its own next
+## raid on them, never below what the vault itself takes, and less and less while
+## the enemy builds new ones. On map 9 a team saw six ships die and still waited
+## for the last 144 of 2,600. Against people the answer is smaller but never
+## sooner: it counts only after the pause in which they collect themselves.
+const BROKE_NEAR := 4000.0      # m from its Outpost, as far as that senses
+const BROKE_FADES := 600.0      # s until they are built anew
+const BROKE_PAUSE := 480.0      # s against a team with people (GATHER_WAIT: a raid's own longest wait)
+var _broke: Dictionary = {}     # team -> {enemy team: [worth, clock of the last one]}
+
+func _seen_die(s: Node) -> void:
+	if is_base(s) or s.team >= teams or spares.has(s.ship_id) or s.types.is_empty() or not Array(s.types).any(func(ty): return _is_gun(ty)):
+		return
+	for t in teams:
+		var b := home_base(t)
+		if t == s.team or b == null or not arena.same_system(s, b) or s.global_position.distance_to(b.global_position) > BROKE_NEAR:
+			continue
+		var had: Dictionary = _broke.get_or_add(t, {})
+		had[s.team] = [_broken_now(had.get(s.team, [])) + _raid_worth(s), clock]
+		arena.log_event("raider_died_here", {"by": t, "team": s.team, "worth": int(had[s.team][0])})
+
+
+func _broken_now(v: Array) -> float:
+	return v[0] * clampf(1.0 - (clock - v[1]) / BROKE_FADES, 0.0, 1.0) if not v.is_empty() else 0.0
+
+
+func _broken_worth(t: int, ot: int) -> float:
+	var v: Array = _broke.get(t, {}).get(ot, [])
+	if v.is_empty() or (_has_person(ot) and clock - v[1] < BROKE_PAUSE):
+		return 0.0
+	return _broken_now(v)
 
 
 ## [worth of its raiders, worth its easiest enemy asks for]; [0, 0] without one.
@@ -4347,6 +4384,33 @@ func run_bots_ruin_test() -> void:
 	if absf(full - RAID_VALUE) > 1.0 or ruin > RAID_VALUE * 0.6 or absf(later - RAID_VALUE) > 1.0:
 		bad.append("a raid takes %d on a whole Outpost, %d on the ruin, %d ten minutes later" % [int(full), int(ruin), int(later)])
 	print("bots ruin: a raid takes %d on a whole Outpost, %d on this ruin" % [int(full), int(ruin)])
+	# Raiders that died at its own Outpost make the answer cheaper for a while,
+	# never below the vault's own share; miners and ships lost elsewhere don't.
+	_stands[0] = {1: [1.0, clock]}
+	var own := home_base(0)
+	var die := func(design: String, at: Vector3) -> void:
+		var d: Node = arena.ships[arena.spawn_ship_at(1, design, DesignLib.get_design(design), at, 0.0, galaxy.ship_system(own))]
+		on_ship_destroyed(d)
+		arena.ships.erase(d.ship_id)
+		d.queue_free()
+	var asks := []
+	die.call("Gleaner", own.global_position + Vector3(0, 0, 900))
+	die.call("Ranger", own.global_position + Vector3(0, 0, 9000))
+	asks.append(_raid_need(0, 1))
+	die.call("Ranger", own.global_position + Vector3(0, 0, 900))
+	asks.append(_raid_need(0, 1))
+	die.call("Watchtower", own.global_position + Vector3(0, 0, 900))
+	asks.append(_raid_need(0, 1))
+	arena.crew[99] = {"team": 1, "ship": 0, "station": ""}   # a person in the other team: no discount within the pause
+	var folk: bool = _has_person(1)
+	asks.append(_raid_need(0, 1))
+	arena.crew.erase(99)
+	_broke[0][1][1] = clock - BROKE_FADES
+	asks.append(_raid_need(0, 1))
+	_broke.clear()
+	print("bots ruin: after a broken raid the answer takes %s (a miner and a far Ranger, a Ranger, a Watchtower too, the same against people, ten minutes later)" % [asks.map(func(x): return int(x))])
+	if not folk or asks[0] < RAID_VALUE - 1.0 or asks[1] > RAID_VALUE - 900.0 or absf(asks[2] - RAID_VALUE * STANDS_VAULT) > 1.0 or asks[3] < RAID_VALUE - 1.0 or asks[4] < RAID_VALUE - 1.0:
+		bad.append("the answer to a broken raid takes %s" % [asks])
 	# Nothing in the store, a miner with ore and refined goods waits at its rock.
 	var st: Dictionary = econ.store().store(b.ship_id)
 	st.clear()
