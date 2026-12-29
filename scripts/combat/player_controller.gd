@@ -707,7 +707,7 @@ func send_ping(ship_id: int, local: Vector3, label: String) -> void:
 ## Ping whatever is under the crosshair: a module, an asteroid or a spot in space.
 func _ping_crosshair() -> void:
 	var from := _camera.global_position
-	var dir := -_camera.global_basis.z
+	var dir := sight_dir()
 	var best_t := 400.0
 	var hit_ship = null
 	for id in arena.ships:
@@ -2008,7 +2008,7 @@ func _unhandled_input(event: InputEvent) -> void:
 					* Quaternion(Vector3.RIGHT, -event.relative.y * AIM_SENS)).normalized()
 			else:
 				stick_drag(event.relative)
-		else:
+		elif not room.push(event.relative):
 			_gun_turn_t = -1.0   # your hand takes over from the opening turn
 			_aim_yaw -= event.relative.x * AIM_SENS
 			_aim_pitch = clampf(_aim_pitch - event.relative.y * AIM_SENS, -1.3, 1.3)
@@ -2504,6 +2504,8 @@ func _process(delta: float) -> void:
 		want = pilot_fov(75.0)
 	if _my().get("walk", 0) != 0 and _my().get("seat", "") == "":
 		want = float(WALK_CAMS[_walk_cam].fov)
+	if room.on():
+		want = _fov
 	_fov = lerpf(_fov, want, clampf(delta * 10.0, 0.0, 1.0))
 	_camera.fov = _fov
 	_camera.near = Clarity.NEAR_OUTSIDE if _my().get("seat", "") == "helm" else 0.05   # on foot walls come close, over a gun the hull
@@ -2521,6 +2523,10 @@ func _process(delta: float) -> void:
 	_tgt_panel.modulate.a = 0.0 if tp_off else 1.0
 	_tgt_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE if tp_off else Control.MOUSE_FILTER_STOP
 	_cross.visible = _dead_since < 0.0 and not _my().has("pod") and not watching.on() and not _split_on() and (not (Clarity.gun_pov and Clarity.at_gun) or overlooks(arena.ships.get(_my().get("ship", 0)), _my().get("seat", "")))   # gun_sight draws its own
+	if _cross.visible:
+		_cross.position = (get_viewport().get_visible_rect().size - _cross.size) * 0.5 + cross_at()
+	if room.on():
+		Clarity.gun_sight_at = get_viewport().get_visible_rect().size * 0.5 + room.cross
 	var seat_now: String = _my().get("seat", "")
 	if Clarity.split() and seat_now != "" and seat_now != "helm" and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not _freed_once:
 		# Gunners aim with the cursor in the split view.
@@ -4225,13 +4231,7 @@ func _place_camera(ship: Node, seat: String, delta: float) -> void:
 		var dir := _aim_dir(ship)
 		var up: Vector3 = Smooth.xf(ship).basis.y
 		if overlooks(ship, seat):
-			# No gun to look from: the whole ship from outside, the way you look,
-			# not the room's own place under the hull (it filled half the picture).
-			# It lies whole between the sight and the rows, wherever you turn.
-			if absf(dir.dot(up)) < 0.99:
-				var look := Basis.looking_at(dir, up)
-				_camera.global_basis = look
-				_camera.global_position = Smooth.xf(ship).origin - dir * ship.radius * OVER_BACK * maxf(_zoom, 1.0) + look.y * ship.radius * OVER_UP * maxf(_zoom, 1.0)
+			room.place(_camera, ship, delta)
 			return
 		# From just over the gun (G Q30): your eye sits behind and above the
 		# barrel, so the crosshair is where it shoots.
@@ -4256,6 +4256,18 @@ var _room_eye_t := -99.0
 const OVER_BACK := 4.7   # radii of the ship behind it
 const OVER_UP := 1.1     # and above it
 
+var room := preload("res://scripts/combat/room_view.gd").new(self)
+
+## Where the cross points: in the control room it moves over the picture.
+func sight_dir() -> Vector3:
+	return _camera.project_ray_normal(get_viewport().get_visible_rect().size * 0.5 + room.cross) if room.on() else -_camera.global_basis.z
+
+
+## The cross in the picture, px from its middle.
+func cross_at() -> Vector2:
+	return room.cross if room.on() else Vector2.ZERO
+
+
 func overlooks(ship: Node, seat: String) -> bool:
 	return seat == "control" and ship != null and eye_gun(ship, seat) < 0 and ControlLinks.guns_at(ship, seat).is_empty() and HandCut.lasers(ship).is_empty()
 
@@ -4266,7 +4278,7 @@ const MARK_BESIDE := 0.07   # rad
 
 func under_sight(ship: Node) -> Array:
 	var from := _camera.global_position
-	var dir := -_camera.global_basis.z
+	var dir := sight_dir()
 	var best: Node = null
 	var least := MARK_BESIDE
 	for s: Node in arena.ships.values():

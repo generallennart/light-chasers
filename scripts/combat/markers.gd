@@ -320,11 +320,12 @@ func _draw_would_mark(font: Font, my_ship: Node) -> void:
 	if deep != "":
 		would_mark += " · " + deep
 	var w := font.get_string_size(would_mark, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
-	var box := Rect2(size * 0.5 + Vector2(16, 9), Vector2(w + 12.0, 21.0))   # over the cross stand the plates
+	var mid: Vector2 = size * 0.5 + controller.cross_at()
+	var box := Rect2(mid + Vector2(16, 9), Vector2(w + 12.0, 21.0))   # over the cross stand the plates
 	var on: Vector2 = get_viewport().get_camera_3d().unproject_position(t.global_position)
 	for at: Vector2 in [Vector2(16, 9), Vector2(-28.0 - w, 9), Vector2(-w * 0.5 - 6.0, 34), Vector2(-w * 0.5 - 6.0, -40)]:
-		var free := Rect2(size * 0.5 + at, box.size)
-		if not _on_other(free, on) and not _names_placed.any(func(q: Rect2) -> bool: return q.intersects(free)):
+		var free := Rect2(mid + at, box.size)
+		if not Clarity.all_blocks().any(func(b: Rect2) -> bool: return b != would_box and b.intersects(free)) and not _on_other(free, on) and not _names_placed.any(func(q: Rect2) -> bool: return q.intersects(free)):
 			box = free
 			break
 	would_box = box
