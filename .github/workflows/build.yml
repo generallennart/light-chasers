@@ -368,6 +368,9 @@ jobs:
       - name: Voice check (every player line in docs/hud-voice.md is still in the code)
         if: ${{ !cancelled() && matrix.part == 'lan' }}
         run: python3 tools/voice_check.py
+      - name: Node keys (no endless loop over a dictionary whose nodes were freed; QA, 29 Dec)
+        if: ${{ !cancelled() && matrix.part == 'lan' }}
+        run: python3 tools/nodekey_check.py
       - name: Pale rings (no yellow callout in the training sheets' pictures - yellow is only the yellow team)
         run: python3 -m pip install --quiet --break-system-packages pillow && python3 tools/guides/pale_rings.py
 

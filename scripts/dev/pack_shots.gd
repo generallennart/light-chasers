@@ -14,7 +14,7 @@ var _dark: Node = null   # a ship held in its cloak
 
 
 func _physics_process(_d: float) -> void:
-	for s: Node in _hold:
+	for s: Node in _hold.keys():
 		if is_instance_valid(s):
 			s.global_position = ship().global_position + _hold[s]
 			s.velocity = Vector3.ZERO
