@@ -23,6 +23,7 @@ extends Node
 ##   wound SHARE (your ship keeps that share of every part)
 ##   tally (from now on it counts what I do in a fight; prints it each time)
 ##   look DX DY (the mouse moves, at a gun) | trigger on|off (left button held)
+##   duel MY FOE SEAT METRES [SECOND] (a fight in open space seen from SEAT: bots stand in for the other people aboard; SECOND = one more enemy)
 ##   where (my tile, the four beside it, what is shut)
 ##   speed N (the game runs N times as fast; wait counts its seconds)
 
@@ -133,6 +134,30 @@ func _who(a: Node, who: String) -> Node:
 	var all: Array = a.ships.values().filter(func(s: Node) -> bool: return s.alive and s != me and s.team in [0, 1] and (s.team == me.team) == (who == "mate") and a.match_rules._fights(s))
 	all.sort_custom(func(x: Node, y: Node) -> bool: return x.radius > y.radius)
 	return all[0]
+
+
+func _duel(a: Node, w: PackedStringArray) -> void:
+	var was := _who(a, "me")
+	var c: Vector3 = a.match_rules.galaxy.system(was.system).offset
+	var at: Vector3 = c + (was.global_position - c) * 1.15 + Vector3(0, 2500, 0)
+	var ids := []
+	for q: Array in [[was.team, w[1], Vector3.ZERO, 0.0], [1 - int(was.team), w[2], Vector3(-40, 0, -float(w[4])), PI]] + ([[1 - int(was.team), w[5], Vector3(260, 60, -float(w[4]) - 150.0), PI]] if w.size() > 5 else []):
+		ids.append(a.spawn_ship_at(int(q[0]), q[1], DesignLib.get_design(q[1]), at + q[2], q[3], int(was.system)))
+		if ids.size() == 1:   # seated before anybody is there to fight: later it is refused
+			await _wait(0.3)
+			a.request_seat(ids[0], w[3])
+			await _wait(1.0)
+	for id: int in ids:
+		var s: Node = a.ships[id]
+		s.set_meta("crew_rule", true)
+		s.set_meta("crew_start", 0)
+		s.set_meta("dev_people", ["helm"] + CrewDrones.guns(s))
+		s._ctl_key = []
+	get_tree().physics_frame.connect(func() -> void:
+		for id: int in ids:
+			var to: Node = a.ships.get(ids[1] if id == ids[0] else ids[0])
+			if a.ships.has(id) and to != null and to.alive:
+				a.match_rules._bot_state[id] = {"goal": "raid", "dest": to.global_position, "base": to.ship_id, "sys": int(was.system), "at": 1e9})
 
 
 var _comes_in := 900.0   # m/s of cruise; hunt ... SPEED
@@ -291,6 +316,8 @@ func _do(line: String) -> void:
 		"print":
 			for a in get_tree().root.find_children("*", "", true, false).filter(func(q): return q.get("match_rules") != null and q.has_method("request_seat")):
 				a.economy.prints.append({"team": int(n.call(2)), "design": w[1], "peer": -1, "free": true, "left": 0.0, "total": 0.0, "started": true})
+		"duel":
+			await _duel(_arena(), w)
 		"nose":   # nose gate|base|pirate|X,Y,Z SECONDS: hold the nose on it with the mouse, as a player who sees it does
 			var ctl: Node = null
 			for a in get_tree().root.find_children("*", "", true, false):

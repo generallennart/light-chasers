@@ -89,7 +89,7 @@ func _draw() -> void:
 				and (s.team in [0, 1, 2, 3] or TeamSign.OTHERS.has(s.team)):
 			sides.append(s.team)
 		if not cam.is_position_behind(s.global_position):
-			var rr: float = maxf(10.0, 900.0 * Saws.frame(s) / maxf(dd, 1.0))
+			var rr: float = _half(cam, s, dd)
 			_brackets.append(Rect2(cam.unproject_position(s.global_position) - Vector2(rr, rr), Vector2(rr, rr) * 2.0))
 	order.sort_custom(func(a, b): return a[0] < b[0])
 	TeamSign.see(sides)   # at a gun, in the control room and outside too, not only at the helm (29 Dec)
@@ -124,7 +124,7 @@ func _draw() -> void:
 		if lost > 0.0:
 			col.a = 1.0 - lost / Clarity.lost_fade
 			var where := Clarity.lost_where()
-			_mark(cam, s.global_position, col, "LOST IN %s" % where, maxf(10.0, 900.0 * Saws.frame(s) / maxf(dist, 1.0)), false, font, false, s.team == my_team)
+			_mark(cam, s.global_position, col, "LOST IN %s" % where, _half(cam, s, dist), false, font, false, s.team == my_team)
 			continue
 		# Short labels for everyone, full numbers for the locked target.
 		# On a spacewalk, the ship your hatch is on is already pointed at by
@@ -158,7 +158,7 @@ func _draw() -> void:
 			continue   # you touch it: nothing to fly to
 		if not off_pack and id != locked and not _off_screen(cam, s.global_position):
 			Clarity.name_said(s.mark_name(), s.global_position)
-		_mark(cam, s.global_position, col, label, maxf(10.0, 900.0 * Saws.frame(s) / maxf(dist, 1.0)), id == locked, font, false, s.team == my_team, Clarity.strength(s), s.team, s if NearEnd.weak(s) else null)
+		_mark(cam, s.global_position, col, label, _half(cam, s, dist), id == locked, font, false, s.team == my_team, Clarity.strength(s), s.team, s if NearEnd.weak(s) else null)
 
 	# Where your team saw a cloaked ship last (the split view draws its own).
 	if my_team >= 0:
@@ -288,6 +288,13 @@ func _draw() -> void:
 			draw_line(m + d * 8.0, m + d * 16.0, c, 3.0)
 
 
+## Half the width of a ship's corners at this distance from the eye. In the control
+## room the lens changes with the fight, and they with it.
+func _half(cam: Camera3D, s: Node, dist: float) -> float:
+	var far: float = size.y * 0.5 / tan(deg_to_rad(cam.fov) * 0.5) * controller.room.CORNERS if controller.room.on() else 900.0
+	return maxf(10.0, far * Saws.frame(s) / maxf(dist, 1.0))
+
+
 ## Does `r` lie on another ship's bracket than the one round `p`, or on my own ship
 ## seen from outside?
 func _on_other(r: Rect2, p: Vector2) -> bool:
@@ -320,11 +327,12 @@ func _draw_would_mark(font: Font, my_ship: Node) -> void:
 	if deep != "":
 		would_mark += " · " + deep
 	var w := font.get_string_size(would_mark, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
-	var box := Rect2(size * 0.5 + Vector2(16, 9), Vector2(w + 12.0, 21.0))   # over the cross stand the plates
+	var mid: Vector2 = size * 0.5 + controller.cross_at()
+	var box := Rect2(mid + Vector2(16, 9), Vector2(w + 12.0, 21.0))   # over the cross stand the plates
 	var on: Vector2 = get_viewport().get_camera_3d().unproject_position(t.global_position)
 	for at: Vector2 in [Vector2(16, 9), Vector2(-28.0 - w, 9), Vector2(-w * 0.5 - 6.0, 34), Vector2(-w * 0.5 - 6.0, -40)]:
-		var free := Rect2(size * 0.5 + at, box.size)
-		if not _on_other(free, on) and not _names_placed.any(func(q: Rect2) -> bool: return q.intersects(free)):
+		var free := Rect2(mid + at, box.size)
+		if not Clarity.all_blocks().any(func(b: Rect2) -> bool: return b != would_box and b.intersects(free)) and not _on_other(free, on) and not _names_placed.any(func(q: Rect2) -> bool: return q.intersects(free)):
 			box = free
 			break
 	would_box = box

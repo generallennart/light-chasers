@@ -90,7 +90,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _dead_base, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _names_wait, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _lone_raid, _closes, _suit_out, _gas_flash, _unheard, _one_gate, _signs_at_gun, _way_ahead, _arrives, _jumped, _dies, _dock_words, _mast]:
+	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _dead_base, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _names_wait, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _lone_raid, _closes, _suit_out, _gas_flash, _unheard, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dies, _dock_words, _mast]:
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -2760,12 +2760,130 @@ func _news_names() -> String:
 
 
 ## My sight on that ship, from the control room's own camera.
+## A control room without a gun (vision, 29 Dec: the enemy stood behind the own ship
+## for 40 s): however the ship is turned, both are in the picture and he is free.
+func _room_view() -> String:
+	var was: int = await _board("Vanguard")
+	var from: Vector3 = _me.global_position + Vector3(0, 3000, 0)
+	var pose := {"turn": Basis.IDENTITY, "at": Vector3(0, 0, -150), "spin": 0.0, "at2": Vector3(900, 0, 300)}
+	var foe: Node = await _foe("Vanguard", from + pose.at)
+	var two: Node = await _foe("Ranger", from + pose.at2)
+	foe.set_meta("tutorial_safe", true)
+	pose.foes = [foe, two]
+	_hold = func() -> void:
+		pose.at = Basis(Vector3.UP, deg_to_rad(pose.spin) * get_physics_process_delta_time()) * (pose.at as Vector3)
+		for k: Array in [[_me, from]] + ([[pose.foes[0], from + pose.at], [pose.foes[1], from + pose.at2]] if not pose.foes.is_empty() else []):
+			k[0].velocity = Vector3.ZERO
+			k[0].ang_velocity = Vector3.ZERO
+			k[0].global_position = k[1]
+		_me.global_basis = pose.turn
+	arena._put_in_seat(1, _me.ship_id, "control")
+	arena._sync_crew.rpc(arena.crew)
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	await _wait(2.0)
+	var v: RefCounted = _ctl.room
+	var out := ""
+	var side := Basis(Vector3.UP, 1.4)
+	for c: Array in [["ahead", Basis.IDENTITY, Vector3(0, 0, -150)], ["behind", Basis.IDENTITY, Vector3(20, 30, 130)], ["climbs", Basis(Vector3.RIGHT, 1.0), Vector3(0, 0, -160)],
+			["far", Basis.IDENTITY, Vector3(0, 0, -420)], ["far_climbs", Basis(Vector3.RIGHT, 0.9), Vector3(0, 0, -420)], ["far_banks", side * Basis(Vector3.BACK, 1.2), Vector3(0, -120, -400)], ["far_under", Basis.IDENTITY, Vector3(60, -330, -200)], ["near", Basis.IDENTITY, Vector3(0, 0, -105)]]:
+		pose.turn = c[1]
+		pose.at = c[2]
+		await _wait(4.5)
+		await _snap("room_" + c[0])
+		out = _room_shows(foe, c[0]) if out == "" else out
+		if out == "" and (get_viewport().get_visible_rect().size * 0.5 + v.cross).distance_to(get_viewport().get_camera_3d().unproject_position(foe.global_position)) > 8.0:
+			out = "%s: my hand is still, and the cross at %s is not on the enemy" % [c[0], v.cross]
+	# He flies round me, closer than a turn of the whole view can keep up with.
+	pose.turn = Basis.IDENTITY
+	pose.at = Vector3(0, 0, -150)
+	await _wait(3.0)
+	pose.spin = 40.0
+	var away := 0
+	for _k in 90:
+		await get_tree().process_frame
+		var bad := _room_shows(foe, "round me")
+		if bad != "":
+			away += 1
+			print("[room] ", bad)
+	await _snap("room_round")
+	pose.spin = 0.0
+	if out == "" and away > 0:
+		out = "he flies round me and is not free in %d of 90 frames" % away
+	# The cross moves over the picture and a click marks; the edge turns the view on, and it goes back.
+	pose.at = Vector3(0, 0, -150)
+	await _wait(4.0)
+	await _put_sight(foe)
+	var hit: Array = _ctl.under_sight(_me)
+	if out == "" and (hit.is_empty() or hit[0] != foe or hit[1] < 0):
+		out = "the cross stands on the enemy and under it is %s" % [hit]
+	var stood: Basis = get_viewport().get_camera_3d().global_basis
+	v.push(Vector2(2500, 0))
+	await _wait(0.3)
+	var went: float = rad_to_deg((-stood.z).angle_to(-get_viewport().get_camera_3d().global_basis.z))
+	await _snap("room_edge")
+	await _wait(5.0)
+	var back: float = rad_to_deg((-stood.z).angle_to(-get_viewport().get_camera_3d().global_basis.z))
+	print("[room] the edge turns %.0f degrees, afterwards %.1f" % [went, back])
+	if out == "" and (went < 20.0 or back > 3.0):
+		out = "pushed against the edge the view turns %.0f degrees, and 5 s later it is %.1f off" % [went, back]
+	# Another one locked is the one I see; nobody locked and he goes: the next one; nobody at all: the mouse turns the view.
+	_me.target_id = two.ship_id
+	pose.at2 = Vector3(300, 0, 200)
+	await _wait(4.0)
+	await _snap("room_locked")
+	if out == "" and v.foe_id != two.ship_id:
+		out = "ship %d is locked, the view holds %d" % [two.ship_id, v.foe_id]
+	out = _room_shows(two, "locked") if out == "" else out
+	_me.target_id = 0
+	pose.foes = []
+	for o in [foe, two]:
+		arena.ships.erase(o.ship_id)
+		o.queue_free()
+	await _wait(5.0)
+	stood = get_viewport().get_camera_3d().global_basis
+	_ctl._aim_yaw += 0.5
+	await _wait(0.2)
+	went = rad_to_deg((-stood.z).angle_to(-get_viewport().get_camera_3d().global_basis.z))
+	await _snap("room_nobody")
+	if out == "" and (v.foe_id != 0 or v.cross.length() > 2.0 or absf(went - 28.6) > 6.0):
+		out = "nobody there: the view holds %d, the cross %s off the middle, half a radian of the mouse turns %.0f degrees" % [v.foe_id, v.cross, went]
+	await _leave(was)
+	return out
+
+
+## Is this enemy in the picture, whole ships apart, and my own ship over the rows?
+func _room_shows(foe: Node, where: String) -> String:
+	var cam := get_viewport().get_camera_3d()
+	var vs := get_viewport().get_visible_rect().size
+	var p := cam.unproject_position(foe.global_position)
+	var own := Rect2(cam.unproject_position(_me.global_position), Vector2.ZERO)
+	for i in _me.types.size():
+		if not _me.part_gone(i):
+			own = own.expand(cam.unproject_position(_me.global_transform * _me.cell_pos(i)))
+	if cam.is_position_behind(foe.global_position) or not Rect2(Vector2.ZERO, vs).grow(-20.0).has_point(p):
+		return "%s: the enemy stands at %s, not in the picture" % [where, p]
+	if own.has_point(p):
+		return "%s: the enemy at %s stands behind my own ship %s" % [where, p, own]
+	if own.position.x < 0.0 or own.position.y < 0.0 or own.end.x > vs.x or own.end.y > _ctl._volley_bar.global_position.y + 28.0:
+		return "%s: my own ship %s is not whole over the rows at %.0f" % [where, own, _ctl._volley_bar.global_position.y]
+	for b: Rect2 in _ctl._markers._brackets:
+		if b.has_point(p) and Engine.get_process_frames() - Clarity.danger_plate_frame <= 2 and b.intersects(Clarity.danger_plate):
+			return "%s: the plate %s lies on his corners %s" % [where, Clarity.danger_plate, b]
+		if b.has_point(p) and b.intersects(Rect2(360, 148, 560, 66)):   # INCOMING at its widest
+			return "%s: INCOMING would lie on his corners %s" % [where, b]
+	return ""
+
+
 func _put_sight(on: Node) -> void:
 	for _k in 6:
-		var d: Vector3 = _me.global_basis.inverse() * (on.global_position - get_viewport().get_camera_3d().global_position).normalized()
-		_ctl._aim_yaw = atan2(-d.x, -d.z)
-		_ctl._aim_pitch = asin(d.y)
-		_ctl._gun_turn_t = -1.0
+		if _ctl.room.on():   # the cross moves over the picture
+			var vs := get_viewport().get_visible_rect().size
+			_ctl.room.push(get_viewport().get_camera_3d().unproject_position(on.global_position) - vs * 0.5 - _ctl.room.cross)
+		else:
+			var d: Vector3 = _me.global_basis.inverse() * (on.global_position - get_viewport().get_camera_3d().global_position).normalized()
+			_ctl._aim_yaw = atan2(-d.x, -d.z)
+			_ctl._aim_pitch = asin(d.y)
+			_ctl._gun_turn_t = -1.0
 		await _wait(0.1)
 
 
