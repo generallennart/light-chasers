@@ -2728,7 +2728,7 @@ func control_plan(prio: int, helm := helm_manned) -> Array:
 			off.erase(i)
 	var hands: Array = SeatFirst.hands(self)
 	if hands.any(func(i): return off.has(i)):
-		# A gun somebody sits at is paid before the pilot's lasers, point defence and
+		# A gun somebody sits at is paid before the pilot's guns, point defence and
 		# pods; before the shields only on GUNS FIRST (vision, 29 Dec: guns for shields
 		# won nothing and cost one fight in three). Otherwise it has what the shields
 		# leave, and stays dark without. From the top of the order down everything keeps
@@ -2737,8 +2737,7 @@ func control_plan(prio: int, helm := helm_manned) -> Array:
 		used = 0
 		for i in kept:
 			used += int(Defs.MODULES[types[i]].cp)
-		var ran := hands.filter(func(i): return not off.has(i))   # what runs anyway is not lost to a gun that comes
-		for i in ran + hands.filter(func(i): return not i in ran):
+		for i in hands:   # who sat down first comes first: nobody's gun goes dark for another person's
 			var c: int = Defs.MODULES[types[i]].cp
 			if kept.is_empty() or used + c <= budget:   # no shield in its way: on, even where the points do not reach
 				used = mini(budget, used + c)

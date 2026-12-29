@@ -9805,6 +9805,22 @@ func _seat_dark(s: Node, lines: Array) -> String:
 	var gun: int = Array(s.seat_of).find("gun3")
 	arena._put_on_foot(1, s.ship_id, ShipInterior.open_spot(s, s.cells[gun], ShipInterior.tile_center(s.cells[gun])))
 	arena._sync_crew.rpc(arena.crew)
+	# Nobody's gun pays for another person's, whoever sits down in what order.
+	s.cp_mode = 2
+	var guns := ["gun1", "gun2", "gun3", "gun4"]
+	var was: PackedStringArray = s.manned_seats
+	for first in 4:
+		var sat := PackedStringArray(["helm"])
+		var ran := []
+		for k in 4:
+			sat.append(guns[(first * 3 + k * (3 if first % 2 == 1 else 1)) % 4])
+			s.manned_seats = sat
+			var now: Array = SeatFirst.hands(s).filter(func(i): return not SeatFirst._plan(s).has(i))
+			if not ran.all(func(i): return i in now):
+				s.manned_seats = was
+				return "they sat down as %s: %s fired, now %s" % [sat, ran, now]
+			ran = now
+	s.manned_seats = was
 	s.cp_mode = 3
 	arena._put_in_seat(1, s.ship_id, "gun3")
 	arena._sync_crew.rpc(arena.crew)
@@ -9821,10 +9837,13 @@ func _seat_dark(s: Node, lines: Array) -> String:
 		var row: Array = _ctl.walk_info.get("acts", []).filter(func(a): return "MAN GUN 3" in str(a[1]))
 		print("[hints] gun 3, %s: %s" % [StaysOn.name_of(s), row])
 		await _snap("seat_dark" if m == 2 else "seat_guns_first")
-		if row.size() != 1 or (m == 2) != (str(row[0][1]) == "MAN GUN 3 · off: SHIELDS FIRST, the pilot's P changes it"):
+		if row.size() != 1 or (m == 2) != (str(row[0][1]) == "MAN GUN 3 · stays off: SHIELDS FIRST, the pilot's P changes it"):
 			return "%s: at gun 3 the row reads %s" % [StaysOn.name_of(s), row]
-		if (str(row[0][0]) == "") != (m == 2) or preload("res://scripts/clarity/walk_hud.gd").is_warning_row(str(row[0][1])) != (m == 2):
+		if str(row[0][0]) == "" or preload("res://scripts/clarity/walk_hud.gd").is_warning_row(str(row[0][1])) != (m == 2):
 			return "%s: the row's key or colour is wrong: %s" % [StaysOn.name_of(s), row]
+		var tile: Dictionary = _ctl.ship_bar._sys.filter(func(g): return str(g.key) == "gun3")[0]
+		if m == 2 and (tile.word != "SHIELDS FIRST" or _ctl.ship_bar._row_tag(tile) != ""):
+			return "the ship bar's GUN 3 reads '%s' and '%s'" % [tile.word, _ctl.ship_bar._row_tag(tile)]
 		lines.clear()
 		arena._put_in_seat(1, s.ship_id, "gun3")
 		arena._sync_crew.rpc(arena.crew)

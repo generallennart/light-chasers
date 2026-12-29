@@ -1,6 +1,6 @@
 class_name SeatFirst
 extends RefCounted
-## A gun a PERSON sits at fires before the pilot's lasers, point defence and pods, also
+## A gun a PERSON sits at fires before the pilot's guns, point defence and pods, also
 ## with a pilot flying. The shields pay for it only when P stands on GUNS FIRST
 ## (vision, 29 Dec; weapons measured a Beacon without its bridge). A gun the shields
 ## leave nothing for stays dark and says so before you sit down. What stands last in
@@ -10,13 +10,15 @@ extends RefCounted
 static var on := not "--no-seat-first" in OS.get_cmdline_user_args()
 
 
-## The parts that come first: guns with a person at them.
+## The parts that come first: guns with a person at them, whoever sat down first first.
 static func hands(s: Node) -> Array:
 	if not on:
 		return []
 	var sat: Array = Array(s.manned_seats) + s.get_meta("dev_people", [])   # the bench's bots play people
-	return range(s.types.size()).filter(func(i): return s.hp[i] > 0.0 and Defs.MODULES[s.types[i]].has("cp") and s.cp_group(s.types[i]) == "guns" \
+	var out := range(s.types.size()).filter(func(i): return s.hp[i] > 0.0 and Defs.MODULES[s.types[i]].has("cp") and s.cp_group(s.types[i]) == "guns" \
 		and s.seat_of[i] != "helm" and s.seat_of[i] in sat)
+	out.sort_custom(func(a, b): return [sat.find(s.seat_of[a]), a] < [sat.find(s.seat_of[b]), b])
+	return out
 
 
 ## What the seats people sit at cost right now: {guns: [seats that would be dark
@@ -44,17 +46,30 @@ static func price(s: Node, seat: String) -> Array:
 	var without := PackedStringArray(Array(was).filter(func(q): return q != seat))
 	s.manned_seats = without
 	var before: Dictionary = _plan(s)
-	s.manned_seats = without + PackedStringArray([seat])
-	var paid := hands(s).any(func(i): return s.seat_of[i] == seat)
+	s.manned_seats = was if seat in was else without + PackedStringArray([seat])
+	var mine := hands(s)
+	var paid := mine.any(func(i): return s.seat_of[i] == seat)
 	var after: Dictionary = _plan(s)
 	s.manned_seats = was
-	var off: Array = after.keys().filter(func(i): return not before.has(i) and CrewDrones.worked(s, i)) if paid else []
+	# (Several who sit down at once: another person's gun is never the price.)
+	var off: Array = after.keys().filter(func(i): return not before.has(i) and not i in mine and CrewDrones.worked(s, i)) if paid else []
 	off.sort()
 	return off
 
 
+## {part that is off: true}. The bars and rows ask every frame: worked out once for
+## the same parts, people and choice (as CombatShip._ctl_key). Read only.
 static func _plan(s: Node) -> Dictionary:
-	return s.control_plan(s.cp_mode, s.helm_manned or s.helm_empty_for < Defs.CP_HOLD_SECONDS)[1]
+	var helm: bool = s.helm_manned or s.helm_empty_for < Defs.CP_HOLD_SECONDS
+	var key := [s.get_instance_id(), on, helm, s.cp_mode, s.alive_sig(), s.crew_aboard, s.manned_seats, s.types.size(), CrewDrones.points(s), s.hand_seats,
+		CrewDrones.on(s), s.get_meta("dev_people", []), s.house_drones.values().filter(func(d): return d.kind == "watch").size()]
+	if not _plans.has(key):
+		if _plans.size() > 60:
+			_plans.clear()
+		_plans[key] = s.control_plan(s.cp_mode, helm)[1]
+	return _plans[key]
+
+static var _plans := {}
 
 
 ## Would the guns at `seat` stay dark with somebody there? With nobody at the helm
@@ -73,17 +88,17 @@ static func dark(s: Node, seat: String) -> bool:
 
 const WAY_OUT := ", the pilot's P changes it"
 
-## The row at a gun, without its key where the key would do nothing: "{man}: MAN
-## GUN 3 · switches off 2 PILOT GUNS", "MAN GUN 3 · off: SHIELDS FIRST, ...".
+## The row at a gun: "{man}: MAN GUN 3 · switches off 2 PILOT GUNS", amber where it
+## would not fire: "{man}: MAN GUN 3 · stays off: SHIELDS FIRST, ..." (F still seats you).
 static func row(s: Node, seat: String) -> String:
 	var man := "MAN " + SeatSwap.place(s, seat)
 	if dark(s, seat):
-		return man + DARK + StaysOn.name_of(s) + WAY_OUT
+		return "{man}: " + man + DARK + StaysOn.name_of(s) + WAY_OUT
 	var hand := HelmLines.fires_by_hand(s, seat)   # no command room: that line says it all
 	var off := price(s, seat) if hand == "" else []
 	return "{man}: " + man + hand + ("" if off.is_empty() else " · switches off " + HelmLines.parts(s, off, true))
 
-const DARK := " · off: "
+const DARK := " · stays off: "
 
 
 ## Why a gun with a person at it stands still: P's choice keeps the shields. "" = not that.

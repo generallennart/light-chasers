@@ -756,7 +756,8 @@ static func is_warning_row(what: String) -> bool:
 
 
 static func warnings_first(acts: Array) -> Array:
-	return acts.filter(func(a): return is_warning_row(str(a[1]))) + acts.filter(func(a): return not is_warning_row(str(a[1])))
+	var top := func(a): return is_warning_row(str(a[1])) and not SeatFirst.WAY_OUT in str(a[1])   # that one harms nobody
+	return acts.filter(top) + acts.filter(func(a): return not top.call(a))
 
 
 ## What kills you when you do it is never the first row, so never the white one: it
