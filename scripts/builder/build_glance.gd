@@ -120,7 +120,7 @@ func _card(i: int) -> Control:
 	var path := PICS % (i + 1)
 	img.texture = load(path) if ResourceLoader.exists(path) else null
 	img.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	img.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	img.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	img.clip_contents = true
 	img.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	img.custom_minimum_size = Vector2(0, 150)
