@@ -117,6 +117,7 @@ static func war_category(n: int, tier: int) -> String:
 
 
 static func _think(econ: Node, t: int) -> void:
+	_watch_stock(econ, t)
 	if econ.yard_of(t) == null:
 		_note(econ, t, "no yard")
 		return
@@ -402,16 +403,26 @@ static func _fits(zones: Array, need: Dictionary, share: float) -> bool:
 ## Volatiles for 33 minutes, two miners with full holds and the income lost). So
 ## the ship is started with what there is, or the smallest armed one instead,
 ## and the income pays the rest.
+## Only more than there was is hope: the team's own trips take jump fuel out and
+## 20 Volatiles come in again, up and down for ever (v0.23, seed 4).
 const STUCK := 90.0   # s
+const SPENT := 100.0  # gone at one look: something was paid, not a jump tank filled
 static func _stuck(econ: Node, t: int) -> bool:
 	var seen: Dictionary = econ.get_meta("team_bot_stock", {})
+	return seen.has(t) and econ.time - float(seen[t][1]) > STUCK
+
+
+## At every thought: [the stock to beat, since when, the stock at the last look].
+static func _watch_stock(econ: Node, t: int) -> void:
+	var seen: Dictionary = econ.get_meta("team_bot_stock", {})
+	econ.set_meta("team_bot_stock", seen)
 	var have: Dictionary = econ.team_refined(t)
-	var was: Array = seen.get(t, [{}, econ.time])
-	if was[0].is_empty() or have.keys().any(func(k): return absf(float(have[k]) - float(was[0].get(k, 0.0))) > 5.0):
-		seen[t] = [have.duplicate(), econ.time]
-		econ.set_meta("team_bot_stock", seen)
-		return false
-	return econ.time - float(was[1]) > STUCK
+	# A ship being paid for takes all that comes in: the clock starts after it.
+	if not seen.has(t) or econ.prints.any(func(j): return j.team == t and not j.free) \
+			or have.keys().any(func(k): return float(have[k]) - float(seen[t][0].get(k, 0.0)) > 5.0) \
+			or seen[t][2].keys().any(func(k): return float(seen[t][2][k]) - float(have.get(k, 0.0)) > SPENT):
+		seen[t] = [have.duplicate(), econ.time, have.duplicate()]
+	seen[t][2] = have.duplicate()
 
 
 static func _store_full(econ: Node, t: int, need: Dictionary) -> bool:
