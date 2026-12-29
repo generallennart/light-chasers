@@ -935,6 +935,10 @@ func _autoplay() -> void:
 		# frame it moves, the HUD still knows its old place.)
 		if hud and hud.card_fault() != "":
 			await get_tree().create_timer(0.3).timeout
+			for _k in 24:   # it fits itself over some pictures (TutorHud._to_side), and a test machine draws few
+				if hud.card_fault() == "":
+					break
+				await get_tree().process_frame
 			if hud.card_fault() != "":
 				print("[tutorial] card %s at %s %s" % [hud.card_fault(), acts[a].id, st.get("id", "?")])
 				fails.append("%s/%s card covers" % [acts[a].id, st.get("id", "?")])
