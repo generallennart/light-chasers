@@ -3090,6 +3090,30 @@ func _foe_in_sight() -> String:
 		print("[hints] foe at %d m: '%s', fight %s" % [row[0], _ctl._pilot_hud.shift_words, Clarity.fight_now])
 		if out == "" and (_ctl._pilot_hud.shift_words != row[1] or Clarity.fight_now != row[2]):
 			out = "a foe at %d m, fight %s, and SHIFT reads '%s'" % [row[0], Clarity.fight_now, _ctl._pilot_hud.shift_words]
+	# SHIFT held as he comes near: the cruise is gone, and the row says so. Pressed
+	# again beside him it boosts, and says why it is no cruise (flown, 29 Dec).
+	gap[0] = 9000.0
+	await _wait(8.0)
+	_shift(true)
+	for _k in 60:
+		await _wait(0.1)
+		if _me.cruise_state == 2:
+			break
+	var far: String = _ctl._pilot_hud.shift_words
+	gap[0] = 950.0
+	await _wait(1.5)
+	var near: String = _ctl._pilot_hud.shift_words
+	await _snap("sight_held")
+	_shift(false)
+	await _wait(1.5)
+	_shift(true)
+	await _wait(1.0)
+	var again: String = _ctl._pilot_hud.shift_words
+	await _snap("sight_boost")
+	_shift(false)
+	print("[hints] SHIFT held, a foe at 9000 m: '%s', at 950 m: '%s', pressed again: '%s'" % [far, near, again])
+	if out == "" and (not far.begins_with("CRUISING") or not near.begins_with("NO CRUISE, enemy near") or again != "BOOSTING (no cruise: enemy near)"):
+		out = "SHIFT held, a foe at 9000 m: '%s', at 950 m: '%s', pressed again: '%s'" % [far, near, again]
 	_hold = Callable()
 	foe.queue_free()
 	await _wait(0.5)
