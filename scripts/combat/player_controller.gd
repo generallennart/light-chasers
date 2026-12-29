@@ -692,7 +692,7 @@ func on_ping(who: String, label: String) -> void:
 		# pinging: "EMERGENCY JUMP: charging 25 s ..." (one voice).
 		if who == "SCOUTING" and arrival.holds("SCOUTING: " + label, _plate_t, _show_notice):
 			return
-		_show_notice(who if label == "" else ("%s pinged: %s" if is_person(who) else "%s: %s") % [who, label])
+		_show_notice(who if label == "" else ("%s marked: %s" if is_person(who) else "%s: %s") % [who, label])
 
 
 func send_ping(ship_id: int, local: Vector3, label: String) -> void:
@@ -725,7 +725,7 @@ func _ping_crosshair() -> void:
 		var local: Vector3 = hit_ship.global_transform.affine_inverse() * point
 		var m: int = hit_ship.nearest_module(local + Vector3(0, 0.9, 0), 99.0)
 		var verb := "attack" if hit_ship.team != _my().get("team", 0) else "help"
-		send_ping(hit_ship.ship_id, hit_ship.cell_pos(m) if m >= 0 else local, "%s %s %s" % [verb, hit_ship.design.name, hit_ship.types[m] if m >= 0 else ""])
+		send_ping(hit_ship.ship_id, hit_ship.cell_pos(m) if m >= 0 else local, "%s %s %s" % [verb, hit_ship.design.name, Clarity.part_name(hit_ship.types[m]).to_upper() if m >= 0 else ""])
 	else:
 		send_ping(0, point, "asteroid" if hit_rock else "go here")
 

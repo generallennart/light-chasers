@@ -69,7 +69,7 @@ static func rank_of(text: String) -> int:
 		return LOSS
 	if ["SCOUTING: ", "FOUND in ", "FOUND: ", "CONTRACT DONE", "HOME: "].any(func(w): return text.begins_with(w)) or text.contains(" FINDS") or text.get_slice(" ", 1) == "·":   # "KERA · Red giant": where you came in
 		return NEWS
-	if ANSWERS.any(func(w): return text.begins_with(w)) or text.begins_with("WRECK BLEW UP") or text.contains(" pinged: "):
+	if ANSWERS.any(func(w): return text.begins_with(w)) or text.begins_with("WRECK BLEW UP") or text.contains(" marked: "):
 		return REPLY
 	# The team before a ship's name is no call of its own: "RED Ranger is CLOAKED".
 	var first := 1 if text.get_slice(" ", 0) in Clarity.TEAM_NAMES else 0

@@ -4699,15 +4699,15 @@ func declare_tile(ship_id: int, target_id: int, module: int, stepping := false) 
 	s.target_id = target_id
 	s.target_module = module
 	var who := str(Net.players.get(peer, "Crew"))
-	var label: String = ("target %s %s" % [t.design.name, Clarity.part_name(t.types[module])]) if module >= 0 else "target %s" % t.design.name
+	var label: String = ("%s %s" % [t.design.name, Clarity.part_name(t.types[module]).to_upper()]) if module >= 0 else str(t.design.name)
 	for p in crew:
 		if stepping and p == peer:
 			continue   # stepping through with a key: the line under the bar tells them
 		if crew[p].ship == ship_id or crew[p].walk == ship_id:
 			if p == multiplayer.get_unique_id():
-				_tile_notice(who, label)
+				_tile_notice("You" if p == peer else who, label)
 			elif multiplayer.get_peers().has(p):
-				_tile_notice.rpc_id(p, who, label)
+				_tile_notice.rpc_id(p, "You" if p == peer else who, label)
 
 
 var crew_line := []   # what the ship I am aboard is doing: [ship id, CrewLine state]
@@ -4749,7 +4749,7 @@ func _show_ping(ship_id: int, local: Vector3, label: String, who: String, from :
 	pings.append({"ship": ship_id, "local": local, "label": label, "who": who,
 		"until": Time.get_ticks_msec() / 1000.0 + Defs.PING_TIME})
 	if controller:
-		controller.on_ping(who, label)
+		controller.on_ping("You" if from == multiplayer.get_unique_id() else who, label)
 
 
 func ping_world_pos(p: Dictionary) -> Variant:
@@ -13113,7 +13113,7 @@ func _run_crew_test() -> void:
 	if not NearEnd.is_line(te.now.get("text", "")):
 		fails.append("STANDS: the line about your ship's end gives way to '%s'" % te.now.get("text", ""))
 	for rk: Array in [["ALARM: an enemy is in your Dart's COCKPIT. It is theirs", TopPlates.TAKE], ["BOARDING POD INCOMING", TopPlates.BOARD], ["GUN 1 BROKEN", TopPlates.LOSS], \
-			["YOUR FIELD POST 1 UNDER ATTACK: in Kera", TopPlates.OWN], ["View: near", TopPlates.REPLY], ["Sensor globe: turns with your heading", TopPlates.REPLY], ["GUN VIEW: move the mouse", TopPlates.REPLY], ["Mara pinged: target Dart", TopPlates.REPLY], ["FOUND in Kera: a derelict to salvage. Fly there and have a look", TopPlates.NEWS]]:
+			["YOUR FIELD POST 1 UNDER ATTACK: in Kera", TopPlates.OWN], ["View: near", TopPlates.REPLY], ["Sensor globe: turns with your heading", TopPlates.REPLY], ["GUN VIEW: move the mouse", TopPlates.REPLY], ["Mara marked: Dart", TopPlates.REPLY], ["FOUND in Kera: a derelict to salvage. Fly there and have a look", TopPlates.NEWS]]:
 		if TopPlates.rank_of(rk[0]) != rk[1]:
 			fails.append("notice '%s' has rank %d, should be %d" % [rk[0], TopPlates.rank_of(rk[0]), rk[1]])
 	# Guard (clarity, 2026-12-24): on arrival one danger has its name.

@@ -23,7 +23,7 @@ const ANNOUNCE_INTERVAL := 1.0
 const GAME_TIMEOUT := 6.0
 const PROTOCOL := "light-chasers/0"
 
-var player_name := "Pilot"
+var player_name := "Player"
 ## The race picked in the menu (Skill.RACES), and on the host everyone's.
 var race := "human"
 var races: Dictionary = {}
@@ -684,7 +684,7 @@ func _default_name() -> String:
 		var v := OS.get_environment(key)
 		if v != "":
 			return v.left(24)
-	return "Pilot"
+	return "Player"   # never the name of a seat
 
 
 ## Big screens (G 2026-12-18: responsive): every HUD and menu is laid out for
