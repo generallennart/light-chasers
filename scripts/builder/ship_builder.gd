@@ -5903,7 +5903,7 @@ func _draw_editor_now() -> void:
 		["walk", "crew walk routes"],
 		["door", "door (Doors tool: D)"],
 		["ladder", "ladder to the deck above or below"],
-		["stop", "must fix: striped"],
+		["stop", "will not work: striped"],
 		["advice", "advice: dashed"],
 	]
 	if not interior_view:
@@ -10178,27 +10178,29 @@ func _analysis() -> Dictionary:
 	return _ana
 
 
-## Badge shapes, so the kind of problem never rests on colour alone (G is
-## deutan/protan): STOP = octagon, ADVICE = triangle.
+## The badge as a small picture. The kind never rests on colour alone (G is
+## deutan/protan): STOP = a filled triangle, ADVICE = an outline (Marks).
 func _shape_texture(stop: bool) -> Texture2D:
 	var key := "stop" if stop else "advice"
 	if _shape_tex.has(key):
 		return _shape_tex[key]
 	var n := 32
 	var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
-	var poly := Marks.shape_points(stop, Vector2(n, n) * 0.5, n * 0.46)
+	var poly := Marks.shape_points(Vector2(n, n) * 0.5, n * 0.37)
+	var inner := Marks.shape_points(Vector2(n, n) * 0.5, n * 0.17)
 	var col := BAD_COLOR if stop else WARN
 	for y in n:
 		for x in n:
-			if Geometry2D.is_point_in_polygon(Vector2(x + 0.5, y + 0.5), poly):
+			var at := Vector2(x + 0.5, y + 0.5)
+			if Geometry2D.is_point_in_polygon(at, poly) and (stop or not Geometry2D.is_point_in_polygon(at, inner)):
 				img.set_pixel(x, y, col)
-	# White bar (stop) / mark (advice) in the middle.
-	for y in range(int(n * 0.28), int(n * 0.62)):
-		for x in range(int(n * 0.44), int(n * 0.56)):
-			img.set_pixel(x, y, Color(0.02, 0.03, 0.05) if not stop else Color.WHITE)
-	for y in range(int(n * 0.68), int(n * 0.78)):
-		for x in range(int(n * 0.44), int(n * 0.56)):
-			img.set_pixel(x, y, Color(0.02, 0.03, 0.05) if not stop else Color.WHITE)
+	if stop:   # a white "!"
+		for y in range(int(n * 0.36), int(n * 0.6)):
+			for x in range(int(n * 0.44), int(n * 0.56)):
+				img.set_pixel(x, y, Color.WHITE)
+		for y in range(int(n * 0.66), int(n * 0.76)):
+			for x in range(int(n * 0.44), int(n * 0.56)):
+				img.set_pixel(x, y, Color.WHITE)
 	_shape_tex[key] = ImageTexture.create_from_image(img)
 	return _shape_tex[key]
 
@@ -10468,7 +10470,7 @@ func _draw_first_steps(ed: Control, font: Font) -> float:
 	var lines := [
 		["1", "Pick a part on the left."],
 		["2", "Click the grid to place it. Right-click removes it."],
-		["3", "Mend what has a round orange mark in CHECKS (right). A yellow triangle is only advice."],
+		["3", "Mend what has a filled triangle in CHECKS (right). An outlined one is only advice."],
 		["4", "Press TEST\u00a0FLIGHT (bottom right)."],
 	]
 	var at := _fs_step()
