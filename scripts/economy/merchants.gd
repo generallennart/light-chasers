@@ -239,7 +239,7 @@ func _new_quest(k: int, now: float) -> Dictionary:
 	# found two surveys on the board and flew empty for ten minutes (29 Dec 2026).
 	if _rng.randf() < 0.6 or opens or not st.quests.any(func(q): return q.kind == "deliver"):
 		var n: float = DELIVERIES[0 if opens else _rng.randi_range(0, DELIVERIES.size() - 1)]
-		var reward := roundf(n * _base_value(st.want) * DELIVER_PAY)
+		var reward := roundf(n * _base_value(st.want) * float(EconDefs.knob("contract_pay", DELIVER_PAY)))
 		return {"id": id, "kind": "deliver", "item": st.want, "n": n, "reward": reward, "until": now + QUEST_LIFE,
 			"text": "Deliver %d %s here" % [int(n), Items.label(st.want)]}
 	var roll := _rng.randf()
