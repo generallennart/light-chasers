@@ -149,7 +149,7 @@ func _draw() -> void:
 			continue   # the nearest of them holds the arrow
 		if Sides.steps_back(s, locked, aimed):
 			continue
-		if id != locked and Clarity.named_by_core(s):
+		if id != locked and s.design.get("base", false) and Clarity.named_by_core(s):
 			continue   # the mark of the Core in its vault names the place
 		var label := "%s · %s%s" % [s.mark_name(), Clarity.metres(shown), CloakWords.plate(s)]
 		if off_pack:
