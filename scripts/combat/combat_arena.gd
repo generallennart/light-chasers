@@ -13096,6 +13096,7 @@ func _run_crew_test() -> void:
 		_put_in_seat(1, was_ship, was_seat)
 	# Every preset: ladders climb both ways; F at a ladder foot never seats you
 	# on another deck (QA r4, Ranger).
+	var empty_before := {}
 	for dn in DesignLib.names():
 		var lid: int = _next_ship_id
 		_next_ship_id += 1
@@ -13107,6 +13108,11 @@ func _run_crew_test() -> void:
 			fails.append("%s %s" % [dn, p])
 		for p in Interior.sink_audit(ls):
 			fails.append("%s %s" % [dn, p])
+		for i in ls.types.size():   # rooms are laid tile by tile where one can stand: elsewhere no machinery is built
+			if ls.cells_of(i).any(func(t): return Interior.walkable(ls, t)) and not Interior.walkable(ls, Interior.machine_tile(ls, i)):
+				fails.append("%s: the %s room %d stays without its machinery" % [dn, ls.types[i], i])
+			if Interior.walkable(ls, Interior.machine_tile(ls, i)) and not Interior.walkable(ls, ls.cells[i]):
+				empty_before[dn] = empty_before.get(dn, []) + [ls.types[i]]
 		for t in Interior.tiles(ls):
 			if Interior.has_ladder(ls, t, 1):
 				var foot: Vector3 = Interior.tile_center(t) + (Interior.ladder_spot_of(ls, t)[0] as Vector3)
@@ -13115,6 +13121,7 @@ func _run_crew_test() -> void:
 					fails.append("%s ladder %s: F seats you on another deck (%s)" % [dn, str(t), st])
 		ships.erase(lid)
 		ls.queue_free()
+	print("[crew-test] rooms whose machine fills their first cell: ", empty_before)
 	# Guard (HUD thread): on Tab the room names are flat words drawn by
 	# crew_overlay from interior.near_flat, and no world-size room label
 	# shows (vision batch 3; lost once in a merge).

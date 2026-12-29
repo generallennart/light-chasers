@@ -1005,8 +1005,8 @@ static func _key_light(b: Dictionary, f: String, w: int, h: int) -> void:
 	if _key_tex == null:
 		var g := Gradient.new()
 		g.set_color(0, Color(1, 1, 1, 1))
+		g.set_color(1, Color(1, 1, 1, 0))   # before the point between them: after it, 1 is that point
 		g.add_point(0.45, Color(1, 1, 1, 0.45))
-		g.set_color(1, Color(1, 1, 1, 0))
 		_key_tex = GradientTexture2D.new()
 		_key_tex.gradient = g
 		_key_tex.fill = GradientTexture2D.FILL_RADIAL
@@ -1030,7 +1030,7 @@ static func _key_light(b: Dictionary, f: String, w: int, h: int) -> void:
 	decal.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	decal.position = Vector3(pos.x, 0.02, pos.z)
 	(b.root as Node3D).add_child(decal)
-	b["key"] = {"light": light, "mat": dm, "col": col, "energy": energy, "pulse": pulse, "glow_a": (0.22 if Quality.level != Quality.LOW else 0.34) * glow_mul}
+	b["key"] = {"light": light, "mat": dm, "col": col, "energy": energy, "pulse": pulse, "glow_a": (0.36 if Quality.level != Quality.LOW else 0.5) * glow_mul}
 
 
 ## Key light by state: steady (reactor breathes), damaged = stuttering and
@@ -1059,7 +1059,7 @@ static func _drive_key(m: Dictionary, frac: float, online: bool, now: float) -> 
 	if hurt and wisp == null:
 		wisp = _wisp(frac <= 0.0)
 		wisp.name = "Wisp"
-		wisp.position = Vector3(light.position.x, 0.9, light.position.z)
+		wisp.position = Vector3(light.position.x, 1.25, light.position.z)   # out of the top, not inside the machine
 		(m.root as Node3D).add_child(wisp)
 	if wisp != null:
 		wisp.visible = hurt
@@ -1069,22 +1069,28 @@ static func _drive_key(m: Dictionary, frac: float, online: bool, now: float) -> 
 static func _wisp(heavy: bool) -> Node3D:
 	var w := CPUParticles3D.new()
 	w.local_coords = true
-	w.amount = 10 if heavy else 6
+	w.amount = 22 if heavy else 14
 	w.lifetime = 2.6
 	w.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
 	w.emission_sphere_radius = 0.15
 	w.direction = Vector3.UP
 	w.spread = 12.0
 	w.gravity = Vector3(0, 0.35, 0)
-	w.initial_velocity_min = 0.25
-	w.initial_velocity_max = 0.45
-	w.scale_amount_min = 0.35
-	w.scale_amount_max = 0.7 if heavy else 0.5
+	w.initial_velocity_min = 0.2
+	w.initial_velocity_max = 0.35
+	w.scale_amount_min = 1.2 if heavy else 0.9
+	w.scale_amount_max = 2.0 if heavy else 1.5
+	var grow := Curve.new()   # a thread at the machine, wider as it goes up
+	grow.add_point(Vector2(0, 0.4))
+	grow.add_point(Vector2(1, 1.0))
+	w.scale_amount_curve = grow
 	w.mesh = _quad(_soft_mat("smoke_puff", false), 1.0)
+	# Dark: the floors and the machines are pale. It thins out to nothing.
 	var wg := Gradient.new()
-	wg.set_color(0, Color(0.5, 0.52, 0.55, 0.0))
-	wg.add_point(0.2, Color(0.5, 0.52, 0.55, 0.32 if heavy else 0.22))
-	wg.set_color(1, Color(0.6, 0.62, 0.66, 0.0))
+	wg.set_color(0, Color(0.16, 0.16, 0.18, 0.0))
+	wg.set_color(1, Color(0.30, 0.31, 0.34, 0.0))   # first, or it ends in solid white
+	wg.add_point(0.12, Color(0.16, 0.16, 0.18, 0.95))
+	wg.add_point(0.6, Color(0.24, 0.25, 0.28, 0.8))
 	w.color_ramp = wg
 	w.preprocess = 2.0
 	return w
