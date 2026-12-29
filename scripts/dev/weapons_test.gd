@@ -44,6 +44,8 @@ func _ready() -> void:
 		# -- --offline --spectate --weapons-test --galaxy --seed=3: the
 		# system-local cases only (space-local guard "missile_cross").
 		await _galaxy_cases()
+	elif "--only-stations" in OS.get_cmdline_user_args():
+		await _stations_check()
 	else:
 		await _run()
 	print("WEAPONS TEST %s" % ("PASS" if fails.is_empty() else "FAIL"))
@@ -741,6 +743,7 @@ func _run() -> void:
 	_check(not ks.cell_return() and ks.reactor_store <= hold, "a full store refuses it (the crew keeps it)")
 	await _boost_checks()
 	await _crew_note_check()
+	await _stations_check()
 	_check(ks.part_groups().size() == 1, "what is left holds together")
 
 	# --- Strange warhead: erases the ship it reaches, leaves a strangelet cloud.
@@ -1162,6 +1165,45 @@ func _nebula_cases() -> void:
 
 ## A crewed preset flown alone says WHY parts are off and what turns them on
 ## (vision 2026-12-16: Lancer read "OFF, not enough Command Points").
+## Battle stations (scripts/galaxy/battle_stations.gd): an enemy frigate in reach
+## of the heavy roof guns shuts the vault and loads their shells, a corvette or
+## a frigate of the base's own team does not.
+func _stations_check() -> void:
+	var ids := []
+	for e in [["Outpost", 0, Vector3.ZERO], ["Ranger", 1, Vector3(0, 0, -300)], ["Vanguard", 0, Vector3(0, 0, 300)], ["Vanguard", 1, Vector3(5000, 0, 0)]]:
+		ids.append(arena._next_ship_id)
+		arena._next_ship_id += 1
+		arena._spawner.spawn({"id": ids[-1], "team": e[1], "design": e[0], "design_data": Outpost.design() if e[0] == "Outpost" else DesignLib.get_design(e[0]), "slot": 0, "pos": Vector3(0, 2600, 0) + e[2], "yaw": 0.0})
+	await _frames(2)
+	var op = arena.ships[ids[0]]
+	var big = arena.ships[ids[3]]
+	var vault: int = Array(op.types).find("vault")
+	var gun: int = Array(op.types).find("laser_heavy")
+	var state := func() -> Array:
+		op.get_meta("battle", {})["look"] = -1.0
+		return [BattleStations.on(op, arena), BattleStations.weapon(op, gun, arena), snappedf(BattleStations.through(op, vault, arena), 0.01)]
+	BattleStations.on(op, arena)
+	var calm: Array = state.call()
+	_check(calm == [false, "laser_heavy", 1.0], "a corvette and a frigate of its own do not send the Outpost to battle stations (%s)" % [calm])
+	big.global_position = op.global_position + Vector3(400, 0, 0)
+	big.net_pos = big.global_position
+	var up: Array = state.call()
+	_check(up == [true, "laser_shell", 0.56], "an enemy frigate in reach shuts the vault and loads the roof guns' shells (%s)" % [up])
+	var steps := range(BattleStations.SHELLS + 1).map(func(_k): return BattleStations.volley(op, gun, arena))
+	_check(steps.count(1.0) == BattleStations.SHELLS - 1 and steps[-1] == BattleStations.SLOW, "after its %d shells a roof gun fires the odd one only (%s)" % [BattleStations.SHELLS, steps])
+	big.global_position = op.global_position + Vector3(5000, 0, 0)
+	big.net_pos = big.global_position
+	op.get_meta("battle").until = Defs.game_time() + 0.0
+	await _frames(3)
+	var after: Array = state.call()
+	_check(after == calm, "with the frigate gone it stands down (%s)" % [after])
+	for id in ids:
+		var s = arena.ships[id]
+		s.alive = false
+		arena.ships.erase(id)
+		s.queue_free()
+
+
 func _crew_note_check() -> void:
 	var ld := DesignLib.get_design("Lancer")
 	var lid: int = arena._next_ship_id

@@ -64,6 +64,9 @@ for f in "$OUT"/*.log; do
 	[ -z "$dead" ] || { [ -n "$open" ] && [ $((dead - open)) -ge 60 ]; } || bad "$tag: the base died at $dead s, vault ${open:-held}"
 	[ -z "$open" ] || runs=$((runs+1))
 	[ -z "$dead" ] || [ -z "$open" ] || [ $((dead - open)) -ge 120 ] || short=$((short+1))
+	# Shot loose round its heart it once dropped its bigger half, 71 to 106 parts.
+	big=$(grep -o 'broke_off","parts":[0-9]*,"ship":"Outpost"' "$f" | grep -oE '[0-9]+' | sort -n | tail -1)
+	[ "${big:-0}" -le 45 ] || bad "$tag: $big parts of the base broke off in one piece"
 	t=$(after "$f")
 	case $tag in
 	V_*) n=$((n+1))
