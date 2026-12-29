@@ -192,6 +192,18 @@ func _set_state(s: Node, i: int, state: String) -> Callable:
 		j.merge({"work": {"kind": "neutronium", "rare": 2, "ferrite": 0, "left": wait + 12.0}, "strange": {"kind": "strange_matter", "rare": 3, "ferrite": 0},
 			"ready": {"kind": "neutronium", "out": 3}}[state.trim_prefix("fab-")], true)
 		return func(): j.assign(was)
+	if state == "fight":   # the lamps of a ship in a fight
+		var at_it := func(): s.set_meta("foe_hit_t", Defs.game_time())
+		get_tree().physics_frame.connect(at_it)
+		return func(): get_tree().physics_frame.disconnect(at_it)
+	if state in ["air60", "air45", "air25"]:   # thin air, held there
+		var hold := func():
+			for c in s.cells_of(i):
+				s.air[c] = float(state.trim_prefix("air"))
+		get_tree().physics_frame.connect(hold)
+		return func():
+			get_tree().physics_frame.disconnect(hold)
+			s.air = air
 	match state:
 		"out":        # its drone is out: started as by a person
 			print("ROOM TOUR drone started: ", BayDrones.start(arena, s, i), " ", s.house_drones.keys(), " ", BayDrones._off(s, i))
