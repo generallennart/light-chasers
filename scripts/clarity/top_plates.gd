@@ -98,7 +98,7 @@ static func rank_of(text: String) -> int:
 	if text.begins_with(TAKING) or text.begins_with("SHIP LOST") or text.contains(" SHOOTS AT YOU:") \
 			or text.begins_with("LOW HEALTH") or (text.contains(WRECK) and (text.begins_with("YOUR ") or text.ends_with(Hulk.OURS))):
 		return TAKE
-	if text.begins_with("BOARD") or text.begins_with("ALARM"):
+	if text.begins_with("BOARD") or text.begins_with("ALARM") or text == BayDrones.HEARD:
 		return BOARD
 	if text.begins_with("YOUR STATION IS ") or text.contains(" BROKEN") or FirstBreak.is_line(text) or text.begins_with("LAST ") or text.begins_with("EMERGENCY JUMP"):
 		return LOSS
