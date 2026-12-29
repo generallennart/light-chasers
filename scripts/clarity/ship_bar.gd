@@ -520,7 +520,7 @@ func _collect() -> void:
 			# or neither did (film, 25 Dec).
 			if job.is_empty() and p != me_id and not foe and not foreign and local != null and BotBoard.person(c):
 				e["foot"] = e.carry > 0 or s.seats().any(func(q: String) -> bool: return _seat_room(q) == e.where.trim_suffix(" ROOM"))
-				e["way"] = _doing.words(p, s, Interior.tile_of(local), e.carry > 0, Defs.game_time())
+				e["way"] = _doing.words(p, s, Interior.tile_of(local), e.carry > 0, Defs.game_time(), CrewDoing.told(arena, s, controller._crew_overlay, me, p) if s.team == me.get("team", -1) else [])
 		var robot: bool = not BotBoard.person(c)
 		if robot:
 			e["robot"] = true
@@ -746,7 +746,7 @@ func _note_fight(groups: Dictionary, foreign: bool) -> void:
 	var row := func(t: Vector3i) -> String:
 		for i in _tile_parts(t):
 			var key := _group_key(i)
-			if groups.has(key) and i in groups[key].parts:
+			if groups.has(key) and i in groups[key].get("parts", []):
 				return key
 		return "hull"
 	for d in RoomAlarm.doors(arena, _ship, _doors):
@@ -862,6 +862,23 @@ func _why_off(i: int) -> String:
 	if there and _ship.lost_brain() >= 0:
 		return "NO " + ShipInterior.module_label(_ship.types[_ship.lost_brain()])   # no crew can stand in for it
 	return HelmLines.short_of(_ship, i) if there else "NO CREW"
+
+
+## What is wrong at part m of the ship shown here, one word, the first in the
+## row's own order: for its name beside your ship (vision, 28 Dec: POWER CORE
+## stood there while it burned). "" = only damaged.
+func part_word(ship: Node, m: int) -> String:
+	if ship != _ship:
+		return ""
+	for g: Dictionary in _sys:
+		if m in g.parts:
+			match int(g.state):
+				4:
+					return "FIRE"
+				3:
+					return "BREACH"
+			break
+	return "BROKEN" if not ship.ghost[m] and ship.hp[m] <= 0.0 else ""
 
 
 ## One form for every kind of trouble, in front of the name: "FIRE: BRIDGE",
@@ -1480,7 +1497,7 @@ func _ramp(f: float) -> Color:
 func _txt(p: Vector2, s: String, sz: int, col: Color, w := -1.0) -> void:
 	var f := ThemeDB.fallback_font
 	draw_string_outline(f, p, s, HORIZONTAL_ALIGNMENT_LEFT, w, sz, 3, Color(0, 0, 0, 0.9))
-	draw_string(f, p, s, HORIZONTAL_ALIGNMENT_LEFT, w, sz, col)
+	draw_string(f, p, s, HORIZONTAL_ALIGNMENT_LEFT, w, sz, Clarity.ink(col))
 
 
 ## The room a name needs at least: twelve letters of it (vision). Marks beside

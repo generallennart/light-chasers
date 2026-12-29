@@ -95,14 +95,16 @@ func _draw() -> void:
 		var dist: float = ship.global_position.distance_to(t.global_position)
 		var face: Vector3 = controller.pilot_face()
 		_text(Vector2(tx, rect.position.y + 120), "LOCKED ON  %s" % t.display_name(), 22, act)
-		_text(Vector2(tx, rect.position.y + 148), "Showing it your %s    range %s (holding %s)" % [controller.face_name(face), Clarity.metres(dist), Clarity.metres(ship.hold_range if ship.hold_range > 0.0 else dist)], 18, white)
+		var push := Input.get_axis("move_forward", "move_back")
+		var does := "holding %s" % Clarity.metres(ship.hold_range if ship.hold_range > 0.0 else dist) if absf(push) <= 0.1 else "closing" if push < 0.0 else "backing off"
+		_text(Vector2(tx, rect.position.y + 148), "Showing it your %s    range %s (%s)" % [controller.face_name(face), Clarity.metres(dist), does], 18, white)
 		var pose_at := Vector2(rect.position.x + rect.size.x - 70, rect.position.y + 300)
 		if not controller._split_on():
 			pose_at = Vector2(mid.x + 330, mid.y + 60)
 		_draw_pose(pose_at, face)
 		if Defs.PREFERRED_SPOT:
 			_draw_spot(ship, v)
-		_text(Vector2(tx, rect.position.y + 172), "Holding this distance. A/D Q/E fly around it, W/S closer / farther", 15, Color(1, 1, 1, 0.8))
+		_text(Vector2(tx, rect.position.y + 172), "A/D Q/E fly around it, W/S closer / farther, let go: it holds that distance", 15, Color(1, 1, 1, 0.8))
 		_text(Vector2(tx, rect.position.y + 192), "mouse turns your ship   %s roll   R nose to it   right click: let go" % controller._strafe_keys(), 15, Color(1, 1, 1, 0.8))
 	else:
 		_draw_stick(mid)
@@ -139,6 +141,14 @@ func _draw_pose(c: Vector2, face: Vector3) -> void:
 		_text(c + Vector2(0, 6), "UP" if nose.y > 0.0 else "DOWN", 14, col)
 	if r2.length() > 0.2:
 		draw_line(c - r2.normalized() * 12.0, c + r2.normalized() * 12.0, col, 2.0)
+
+
+## What the locked ship does right now: with W or S held it keeps no distance (vision,
+## 28 Dec); let go, it comes to rest at hold_range and keeps that. push: the axis, W = -1.
+static func lock_words(ship: Node, push: float, how: String) -> String:
+	if absf(push) > 0.1:
+		return "LOCKED ON · " + ("closing" if push < 0.0 else "backing off")
+	return "LOCKED ON · keeping %s · %s" % [Clarity.metres(maxf(ship.hold_range, 0.0)), how]
 
 
 ## What the lock's hold does about the target's own moves. A station (or a
@@ -232,20 +242,22 @@ func _draw_simple(ship: Node, v: Array, rect: Rect2, white: Color) -> void:
 		# only the words that changed are marked; the two extras (H side, R
 		# nose) show on Tab and in F1 help. Above it: one state line.
 		var act := Clarity.ACT
-		var state := [["", "LOCKED ON · keeping %s · %s" % [Clarity.metres(hr), how]]]
+		var push := Input.get_axis("move_forward", "move_back")
+		var state := [["", lock_words(ship, push, how)]]
 		var now := Defs.game_time()
 		# Your keys change it, or the target does; the metres alone run on by
 		# themselves while it lets the target close in.
 		var hold := [ship.target_id, how]
-		if _hold_said != hold or Input.get_axis("move_forward", "move_back") != 0.0:
+		if _hold_said != hold or push != 0.0:
 			_hold_said = hold
 			_hold_at = now
 		if Clarity.informed:
 			state = [["H", "SIDE  " + controller.stance_face_name()], ["R", "nose to it"]] + state
 		hold_shown = Clarity.informed or now - _hold_at < HOLD_SAID
-		if hold_shown:
+		if _way_out_stands(ship):   # in the state line's place, for its seconds
+			_draw_way_out(ship, tcx, y - 34.0)
+		elif hold_shown:
 			_keycaps(cx, y - 34.0, state, act)
-		_draw_way_out(ship, tcx, y - 76.0)
 		var ha := 0.8 * Clarity.hint_alpha()
 		var mark := Color(act, ha)
 		_keycaps(cx, y, [LOCK_ROW[0], LOCK_ROW[1] + [mark], LOCK_ROW[2] + [mark], _updown(LOCK_ROW, ship, mark), LOCK_ROW[4] + [mark]], Color(1, 1, 1, ha), false, _wide(FLY_ROW, ship))
@@ -547,7 +559,7 @@ func _keycaps(cx: float, y: float, items: Array, col: Color, big := false, like 
 	# confusing part of v0.15).
 	# total ends with the 22 px gap after the last words: 10 px stay on both sides.
 	var back := Rect2(x - 10.0, y - fs - 8.0, total - 2.0, fs + 18.0)
-	if big:
+	if big and not _way_fixed:
 		# Its real width now known: never over the seat line, another panel,
 		# a target window or your own ship (vision r5; 1280x720 laptops).
 		# Forms, in order: full words; a short form (no brackets); the short
@@ -1008,26 +1020,32 @@ var _ejump_why := ""
 
 static var way_out_frame := -10   # guard, and the text line waits while it stands
 
-## Locked on in a fight the travel row is away: hit lately, its SPACE entry
-## alone comes back in the row's own place and form (vision, 24 Dec: every key
-## stands in a cap; it was a sentence, "HOLD SPACE: emergency jump").
-func _draw_way_out(ship: Node, cx: float, y: float) -> void:
+## Locked on in a fight the travel row is away: hit lately, or when the first
+## system broke (bright), its SPACE entry alone comes back in the row's form
+## (vision, 24 Dec: every key stands in a cap). Never over your own ship, not for
+## these seconds either (vision, 28 Dec): between its stern and the weapon bar a
+## corvette leaves no room, so it has one place, under the bar.
+func _way_out_stands(ship: Node) -> bool:
 	var g = arena.get("galaxy")
-	var bright: bool = controller.first_break.key_bright(ship, arena, controller._plate_t)   # it asks for all that refuses the jump
-	if ship.jump_charge > 0.0 or controller.lesson_blocks_ejump() \
-			or not bright and (g == null or Defs.game_time() - float(ship.last_hit) >= 10.0 or g.emergency_allowed(ship) != "" or ShipSystems.can_jump_size(ship) != ""):
-		return
+	_way_bright = controller.first_break.key_bright(ship, arena, controller._plate_t)   # it asks for all that refuses the jump
+	if ship.jump_charge > 0.0 or controller.lesson_blocks_ejump():
+		return false
+	return _way_bright or g != null and Defs.game_time() - float(ship.last_hit) < 10.0 and g.emergency_allowed(ship) == "" and ShipSystems.can_jump_size(ship) == ""
+
+
+var _way_bright := false
+var _way_fixed := false  # the row keeps the place it was given
+var way_out_rect := Rect2()   # guard
+
+func _draw_way_out(ship: Node, cx: float, y: float) -> void:
 	way_out_frame = Engine.get_process_frames()
-	for i in 6:
-		if not Clarity.under_hud_row(Rect2(cx - 220.0, y - 30.0, 440.0, 46.0), _row_back):
-			break
-		y -= 30.0
-	var sr := Clarity.own_ship_rect
-	if sr.size.x > 0.0:
-		y = minf(y, maxf(sr.end.y + 33.0, sr.get_center().y))
-	if bright:
+	if _way_bright:
 		bright_key = "HOLD " + Keybinds.label("jump").to_upper()
+	_way_fixed = true
 	_keycaps(cx, y, [["HOLD " + Keybinds.label("jump").to_upper(), "emergency jump (%d s, can be stopped)" % int(ShipSystems.emergency_secs(ship, arena))]], Color(1, 1, 1, 0.9), true)
+	_way_fixed = false
+	way_out_rect = _row_back
+	Clarity.travel_row_rect = _row_back
 
 
 ## A fight or not, never both on one screen (vision, 28 Dec): cruise is refused

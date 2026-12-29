@@ -100,6 +100,12 @@ func per_min(team: int) -> float:
 	return TEAM_PER_MIN + soak_rate * (at_home(team).size() + int(extra_home.get(team, 0))) if base_of(team) != null else 0.0
 
 
+func _fights(peer: int) -> bool:
+	var c: Dictionary = econ.arena.crew.get(peer, {})
+	var s = econ.arena.ships.get(int(c.get("ship", 0)), econ.arena.ships.get(int(c.get("walk", 0))))
+	return s != null and ShipSystems.in_fight(s, econ.arena)
+
+
 func step(delta: float) -> void:
 	for p in home_for.keys():
 		if not econ.arena.crew.has(p):
@@ -109,7 +115,7 @@ func step(delta: float) -> void:
 			home_for.erase(p)
 			continue
 		home_for[p] = float(home_for.get(p, 0.0)) + delta
-		if home_for[p] >= HOME_AFTER and not _greeted.has(p):
+		if home_for[p] >= HOME_AFTER and not _greeted.has(p) and not _fights(p):   # not into a raid (vision, 28 Dec)
 			_greeted[p] = true
 			econ._tell(p, "HOME: you earn %d Scrip a minute for your team" % int(HOME_PER_MIN))
 	for t in econ.players_seen.size():

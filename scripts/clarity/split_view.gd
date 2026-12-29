@@ -193,6 +193,8 @@ func _layout(n_cards: int) -> void:
 			# lies under the window's corner, the window drops to the lower
 			# right (and stays there until the upper corner is well clear).
 			var tp = _project(0, target.global_position) if target != null and is_instance_valid(target) else null
+			if target == null and not _blast.is_empty():
+				tp = _project(0, ArtFx.blast_place(_blast))
 			# The full (Tab) window is as big as fits beside the target, in
 			# steps so it does not breathe as the target drifts.
 			if full and not aiming_window and tp != null and tp.y < 12.0 + ch + 120.0:
@@ -309,7 +311,7 @@ func _process(delta: float) -> void:
 	_keep_picture()
 	_fade_window(delta)
 	target = cards[0] if not cards.is_empty() else null
-	_layout(0 if Clarity.sheet_bare else cards.size())
+	_layout(_windows_now())
 	Clarity.card_windows = windows()   # this frame's: whoever draws after us keeps off it at once
 	# Perf: when our views cover the whole screen the main 3D view behind
 	# them is never seen; rendering it anyway cost a full extra frame.
@@ -330,8 +332,12 @@ func _keep_off_own() -> void:
 	if now == null or not _rects[1].intersects(now):
 		return
 	Clarity.own_ship_rect = now
-	_layout(0 if Clarity.sheet_bare else cards.size())
+	_layout(_windows_now())
 	Clarity.card_windows = windows()
+
+
+func _windows_now() -> int:
+	return 0 if Clarity.sheet_bare else maxi(cards.size(), int(not _blast.is_empty()))
 
 
 ## Screen rects of the target windows that are there, also one that is still
@@ -353,6 +359,64 @@ var _win_ship: Node = null
 var _win_alive := false
 var _win_died := false
 var _win_a := 0.0   # 0 closed .. 1 fully there
+
+## The ship you had locked blows up: the window stays on it until the great blast
+## is over (vision, 28 Dec: at 600 m there is nothing else to see it by). Only the
+## picture and the name; a new lock takes the window at once.
+const BLAST_LOOK := 1.5       # s after the blast
+const BLAST_WIDE := 1.35      # times as far away by then, so that the fire fits
+const BLAST_LATE := 0.4       # s the news of the blast may come after the ship's end
+var _blast := {}              # ArtFx.blast_of it, {} = none
+var _blast_id := 0
+var _blast_name := ""
+var _blast_wait := 0.0
+var _blast_out := false       # it is over: the window fades with its last picture
+
+
+## True while the window is taken by a ship that blows up.
+func _on_blast(delta: float, step: float) -> bool:
+	if _blast_id == 0:
+		return false
+	var next = arena.ships.get(mine.target_id) if mine != null else null
+	if next != null and next.alive and next.ship_id != _blast_id:
+		_blast_id = 0
+		_blast = {}
+		return false
+	if not _blast_out:
+		_blast = ArtFx.blast_of(_blast_id)
+		_blast_wait -= delta
+		_blast_out = _blast_wait <= 0.0 if _blast.is_empty() else Defs.game_time() > _blast.blast + BLAST_LOOK
+	if _blast_out:
+		_blast = {}
+		_win_a = maxf(0.0, _win_a - step)
+		if _win_a <= 0.0:
+			_blast_id = 0
+	cards = []
+	_win_ship = null
+	_win_died = false
+	_holders[1].modulate.a = _win_a
+	return true
+
+
+func _place_blast_camera(delta: float) -> void:
+	var line := (ArtFx.blast_place(_blast) - Smooth.pos(mine)).normalized()
+	if _rects[1].size.x <= 0.0 or line == Vector3.ZERO:
+		return
+	var b := _side_basis(1, line, delta)
+	var k := smoothstep(0.0, 1.0, (Defs.game_time() - _blast.since) / maxf(ArtFx.burn_secs(_blast) + 0.4, 0.1))
+	var d := _fit_dist(1, _blast.r) * lerpf(1.0, BLAST_WIDE, k)
+	_cams[1].fov = FOV
+	_cams[1].global_transform = Transform3D(b, ArtFx.blast_place(_blast) + b.z * d)
+	_cams[1].near = maxf(0.05, d - _blast.r * 4.0)
+	_cams[1].far = minf(Clarity.far(), d + maxf(_blast.r * 6.0, 300.0))
+	_cams[1].environment = Clarity.panel_env(get_viewport().world_3d)
+
+
+func _blast_card(font: Font) -> void:
+	var hr := _card_last
+	draw_rect(Rect2(hr.position, Vector2(hr.size.x, 34.0)), Color(0.02, 0.03, 0.06, 0.9 * _win_a))
+	_card_frame(hr, 0.0, _win_a)
+	_label(font, hr.position + Vector2(12, 24), _blast_name, Color(1, 1, 1, _win_a), 18)
 
 func _fade_window(delta: float) -> void:
 	if not Clarity.simple():
@@ -380,6 +444,13 @@ func _fade_window(delta: float) -> void:
 	var step := delta / WINDOW_FADE
 	if _win_ship != null and _win_alive and not _win_ship.alive:
 		_win_died = true   # killed while you looked, wreck or not: it fades, then the next one
+		if _lock_a > 0.5 and _win_a >= 1.0:
+			_blast_id = _win_ship.ship_id
+			_blast_name = _win_ship.mark_title()
+			_blast_wait = BLAST_LATE
+			_blast_out = false
+	if _on_blast(delta, step):
+		return
 	if want != _win_ship:
 		var gone: bool = _win_ship != null and (want == null or _win_died or not (_win_ship.alive or Hulk.is_wreck(_win_ship)))
 		if gone and _win_a > 0.0 and Clarity.here(_win_ship):
@@ -672,6 +743,8 @@ func _place_cameras(delta: float, seat: String) -> void:
 		# a dark ground (no star, world or bright cloud behind it).
 		_cams[i].far = (cd + s.radius * 1.6 + 40.0) if crowded else minf(Clarity.far(), cd + maxf(s.radius * 6.0, 300.0))
 		_cams[i].environment = Clarity.panel_env(get_viewport().world_3d)
+	if not _blast.is_empty():
+		_place_blast_camera(delta)
 	# Your ship.
 	var r: float = mine.radius
 	if Clarity.eff() == Clarity.View.DUEL and seat != "helm":
@@ -885,6 +958,8 @@ func _draw() -> void:
 			_simple_card(font)
 		elif _gone_ship() != null and _win_a > 0.0:
 			_gone_card(font, _gone_ship())
+		elif _blast_id != 0 and _win_a > 0.0:
+			_blast_card(font)
 		elif _win_a > 0.0:
 			_card_frame(_card_last, _lock_a, _win_a)
 	else:
@@ -964,6 +1039,9 @@ func _draw() -> void:
 				var edge = _project(i, nose + _cams[i].global_basis.x * reach * tan(mine.pilot_scatter()))
 				var ring := maxf(6.0, np.distance_to(edge) if edge != null else 0.0)
 				pilot_ring = ring if i == 0 else pilot_ring
+				if i == 0:   # nothing is ever written over where your guns fire (vision, 28 Dec)
+					Clarity.nose_ring = Rect2(global_position + np, Vector2.ZERO).grow(ring + 9.0)
+					Clarity.nose_ring_frame = Engine.get_process_frames()
 				# In a window only where your guns do reach it: below an Outpost it
 				# stood in empty space and read as misplaced (vision, 28 Dec).
 				if i > 0:
@@ -1135,19 +1213,22 @@ func _ship_parts(i: int, ship: Node, font: Font) -> void:
 		own_marks.clear()
 	for m in ship.cells.size():
 		if ship.ghost[m]:
-			if ship.has_method("part_gone") and ship.part_gone(m):
-				# DESTROYED (broken off): an empty dashed square where it was;
-				# a BROKEN part (still there) keeps the white X below.
+			var a: float = ship.lost_mark(m) if ship == mine and ship.part_gone(m) else 0.0
+			if a > 0.0:
+				# DESTROYED (broken off), on your own ship: an empty dashed square
+				# where it was, for a moment. On any other ship the torn hole says
+				# it alone. A BROKEN part (still there) keeps the white X below.
 				var hp_ = _project(i, ship.global_transform * ship.cell_pos(m))
 				if hp_ != null and _rects[i].has_point(hp_) and not (i == 0 and _in_sign(hp_, k)):
 					var q := k * 0.75
 					var rr := Rect2(hp_ - Vector2(q, q), Vector2(q, q) * 2.0)
-					draw_rect(rr, Color(0, 0, 0, 0.55))
+					var col := Color("ffb070", a)
+					draw_rect(rr, Color(0, 0, 0, 0.55 * a))
 					for e in 4:
 						var c0: Vector2 = [rr.position, Vector2(rr.end.x, rr.position.y), rr.end, Vector2(rr.position.x, rr.end.y)][e]
 						var c1: Vector2 = [Vector2(rr.end.x, rr.position.y), rr.end, Vector2(rr.position.x, rr.end.y), rr.position][e]
-						draw_line(c0, c0.lerp(c1, 0.35), Color("ffb070"), 2.0)
-						draw_line(c1, c1.lerp(c0, 0.35), Color("ffb070"), 2.0)
+						draw_line(c0, c0.lerp(c1, 0.35), col, 2.0)
+						draw_line(c1, c1.lerp(c0, 0.35), col, 2.0)
 			continue  # Planned, never built: nothing (it was never there).
 		var frac: float = ship.hp[m] / ship.max_hp[m]
 		var critical: bool = Defs.family(ship.types[m]) == "reactor" or ship.types[m] in Defs.BRAINS   # a frigate's bridge had no mark
@@ -1176,6 +1257,8 @@ func _ship_parts(i: int, ship: Node, font: Font) -> void:
 				var pl := Clarity.part_name(ship.types[m]).to_upper()
 				if Clarity.informed:
 					pl += " %d %%" % roundi(frac * 100)
+				if i == 0:
+					pl += _own_trouble(ship, m)
 				_part_label(font, placed, p + Vector2(-d, -d - 4), pl, cc, 12, i == 0)
 			if frac >= NEAR_BREAK:
 				continue
@@ -1190,7 +1273,7 @@ func _ship_parts(i: int, ship: Node, font: Font) -> void:
 			draw_line(p + Vector2(-k, -k), p + Vector2(k, k), c, 3.0)
 			draw_line(p + Vector2(-k, k), p + Vector2(k, -k), c, 3.0)
 			if not small and ship.types[m] != "hull" and ship.types[m] != "armor" and ship.types[m] != "spikes":
-				_part_label(font, placed, p + Vector2(k + 3, 5), Clarity.part_name(ship.types[m]).to_upper(), c, 13, i == 0)
+				_part_label(font, placed, p + Vector2(k + 3, 5), Clarity.part_name(ship.types[m]).to_upper() + (_own_trouble(ship, m) if i == 0 else ""), c, 13, i == 0)
 		else:
 			# Damaged: a ring; near breaking: cracks too (G: "red or smoking or
 			# cracked tiles"), more of them the closer it is.
@@ -1304,7 +1387,7 @@ func _mark_label(font: Font, p: Vector2, r: float, text: String, col: Color, siz
 		var ring := Clarity.stick_ring if Engine.get_process_frames() - Clarity.stick_ring_frame <= 2 else Rect2()
 		if step_out and ring.grow(30.0).has_point(p):
 			tries = beside_ring(p, w, size, ring) + tries
-		tries = clear_of_ring_first(tries, w, size, ring, _marks_at)
+		tries = clear_of_ring_first(tries, w, size, ring, _marks_at, Rect2(p - Vector2(r, r), Vector2(r, r) * 2.0), _marks_at + _quiet_marks)
 	# Off your target's bracket and bar altogether, else at least off its corners.
 	if ship != null and _target_box.has_area():
 		var off := func(at: Vector2) -> bool: return not _target_box.intersects(Rect2(at + Vector2(-4, -size - 7), Vector2(w + 8, size + 13)))
@@ -1427,16 +1510,49 @@ static func beside_ring(p: Vector2, w: float, size: int, ring: Rect2) -> Array:
 
 
 ## The same places, those whose plate stays clear of the aiming circle and of
-## every ship's bracket first.
-static func clear_of_ring_first(tries: Array, w: float, size: int, ring: Rect2, brackets: Array = []) -> Array:
+## every ship's bracket first; of these the ones that read as `own`'s before any
+## that need a line to it, and last those at another ship or across the circle (four teams in one fight, 28
+## Dec: GREY's name hung on YELLOW's bracket, its line ran through the aim).
+static func clear_of_ring_first(tries: Array, w: float, size: int, ring: Rect2, brackets: Array = [], own := Rect2(), ships: Array = []) -> Array:
 	var c := ring.get_center()
 	var clear := []
+	var far := []
+	var strange := []
 	var on := []
 	for at: Vector2 in tries:
 		var plate := Rect2(at + Vector2(-4, -size - 1), Vector2(w + 8, size + 7))
 		var off: bool = not ring.has_area() or c.distance_to(c.clamp(plate.position, plate.end)) > ring.size.x * 0.5 + 4.0
-		(clear if off and not brackets.any(func(b): return b.intersects(plate)) else on).append(at)
-	return clear + on
+		if not off or brackets.any(func(b): return b.intersects(plate)):
+			on.append(at)
+		elif own.has_area() and (at_another(own, plate, ships) or across_ring(own, plate, ring)):
+			strange.append(at)
+		elif own.has_area() and not tie_line(own, plate).is_empty():
+			far.append(at)
+		else:
+			clear.append(at)
+	return clear + far + strange + on
+
+
+## A plate that stands right at another ship's bracket and nearer to it than to its own.
+const AT_IT := 16.0   # px
+static func at_another(own: Rect2, plate: Rect2, ships: Array) -> bool:
+	var gap := func(b: Rect2) -> float:
+		var to := b.get_center().clamp(plate.position, plate.end)
+		return to.distance_to(to.clamp(b.position, b.end))
+	var mine_far: float = gap.call(own)
+	return ships.any(func(b: Rect2) -> bool:
+		return b.get_center().distance_to(own.get_center()) > 2.0 and gap.call(b) < minf(AT_IT, mine_far + 0.01))
+
+
+## The line from a bracket to its plate would run through the aiming circle. A ship
+## in the circle has no other way out.
+static func across_ring(own: Rect2, plate: Rect2, ring: Rect2) -> bool:
+	var c := ring.get_center()
+	var far := ring.size.x * 0.5
+	if not ring.has_area() or c.distance_to(own.get_center()) < far:
+		return false
+	var l := tie_line(own, plate)
+	return not l.is_empty() and Geometry2D.get_closest_point_to_segment(c, l[0], l[1]).distance_to(c) < far - 2.0
 
 
 ## Your crew went for its medbay: the tile is declared, or one of yours is
@@ -1461,6 +1577,13 @@ var own_labels := {}   # guard: words beside your own ship this frame -> rect
 
 
 ## A part label that is skipped when it would overlap one already drawn.
+## " · FIRE" behind the name of a part of your own ship, in the ship bar's word.
+func _own_trouble(ship: Node, m: int) -> String:
+	var bar = controller.get("ship_bar") if controller != null else null
+	var word: String = bar.part_word(ship, m) if bar != null else ""
+	return " · " + word if word != "" else ""
+
+
 func _part_label(font: Font, placed: Array[Rect2], at: Vector2, text: String, col: Color, size: int, beside := false) -> void:
 	var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 	var own := Clarity.own_ship_now()
@@ -1710,6 +1833,37 @@ func _thread(p: Vector2, plate: Rect2, col: Color) -> void:
 	draw_line(from, to, Color(col, 0.7), 1.2)
 
 
+## The frame in which your target dies changed too much at once (art, 29 Dec:
+## 3.5 % of the picture, limit 3): its corners and its window's frame go within
+## FADE s, not in one frame.
+const FADE := 0.2
+var _bracket: Array = []        # [bar, bar, colour] of each corner, this frame
+var _bracket_of := 0            # whose they were
+var _bracket_gone: Array = []   # those of the target that died
+var target_died := -10.0        # s of the clock
+
+func _fade_corners(locked: Node) -> void:
+	var now := Time.get_ticks_msec() / 1000.0
+	if not _bracket.is_empty() and _bracket_of != 0:
+		var was: Node = arena.ships.get(_bracket_of)
+		if was == null or not was.alive:
+			_bracket_gone = _bracket.duplicate()
+			target_died = now
+	_bracket.clear()
+	_bracket_of = locked.ship_id if locked != null and locked.alive else 0
+	var a := died_ink(now)
+	for q: Array in _bracket_gone if a > 0.0 else []:
+		for k in 2:
+			draw_rect((q[k] as Rect2).grow(1.5), Color(0, 0, 0, a))
+		for k in 2:
+			draw_rect(q[k], Color(q[2], a))
+
+
+## 1 when the target dies, 0 after FADE s.
+func died_ink(now: float) -> float:
+	return clampf(1.0 - (now - target_died) / FADE, 0.0, 1.0)
+
+
 var aimed_trader := 0   # Sides: its name shows in any fight
 func _simple_marks(font: Font) -> void:
 	_names_frame = Engine.get_process_frames()
@@ -1730,8 +1884,10 @@ func _simple_marks(font: Font) -> void:
 		var db: float = -1.0 if sb == locked else sb.global_position.distance_squared_to(mine.global_position)
 		return da < db)
 	_marks_at.clear()
+	_quiet_marks.clear()
 	_target_box = Rect2()
 	_target_corners = []
+	_fade_corners(locked)
 	lock_line = []
 	var pack_marks := {}
 	var pack_far := {}
@@ -1741,6 +1897,11 @@ func _simple_marks(font: Font) -> void:
 	var others_here := []
 	for id in order:
 		var o = arena.ships[id]
+		if not o.alive and o.get("_hulk") != null and Clarity.here(o):
+			var qe := _screen_or_edge(o.global_position, 28.0)
+			if qe[1]:
+				var qr := maxf(14.0, _tile_px(0, o) * o.radius * 0.8)
+				_quiet_marks.append(Rect2(qe[0] - Vector2(qr, qr), Vector2(qr, qr) * 2.0))
 		if o.alive and o.team != mine.team and Clarity.here(o) and Clarity.in_sight(mine, o):
 			if (o.team in [0, 1, 2, 3] or TeamSign.OTHERS.has(o.team)) and not o.team in sides:
 				sides.append(o.team)
@@ -1815,6 +1976,7 @@ func _simple_marks(font: Font) -> void:
 				var cc := p + Vector2(1, 1).rotated(k * PI * 0.5) * fr * 0.6
 				draw_arc(cc, fr * 0.4, k * PI * 0.5, (k + 1) * PI * 0.5, 8, Color(0, 0, 0, 0.75), 4.5)
 				draw_arc(cc, fr * 0.4, k * PI * 0.5, (k + 1) * PI * 0.5, 8, col, 2.0)
+			Clarity.add_mark(Rect2(p - Vector2(fr, fr), Vector2(fr, fr) * 2.0))   # a sun's name lay across it
 			_mark_label(font, p, fr, "%s · %s" % [s.mark_name(), far], col, 14, true, false, "", s)
 			continue
 		if se[1] and not hid:
@@ -1844,6 +2006,7 @@ func _simple_marks(font: Font) -> void:
 							draw_rect(q.grow(1.5), Color.BLACK)
 						for q: Rect2 in [a, b]:
 							draw_rect(q, col)
+						_bracket.append([a, b, col])
 						continue
 					draw_line(corner, corner - Vector2(cx * kk, 0), col, w)
 					draw_line(corner, corner - Vector2(0, cy * kk), col, w)
@@ -1983,7 +2146,10 @@ func _simple_marks(font: Font) -> void:
 				Clarity.target_frame = Engine.get_process_frames()
 				Clarity.target_text = tt
 			elif dead:
-				_mark_label(font, p, r, "%s %s · %s%s" % [Hulk.word(s), s.mark_name(), far, hot], col, 14, true, false, "", s)
+				if not _mark_label(font, p, r, "%s %s · %s%s" % [Hulk.word(s), s.mark_name(), far, hot], col, 14, true, false, "", s) and hot != "":
+					# Low beside your ship there was no room for all of it, and its
+					# last minute went untold (film, 28 Dec): the clock alone.
+					_mark_label(font, p, r, "%s%s" % [Hulk.word(s), hot], col, 14, true, false, "", s)
 			elif firing and _mark_label(font, p, r, "%s · %s" % [s.mark_name(), far], col, 14, true, true, _at_you() + ":  ", s):
 				# Warning and name on one plate, as on the edge arrows: two
 				# attackers side by side had no room for four plates.
@@ -2117,7 +2283,8 @@ func _gone_card(font: Font, s: Node) -> void:
 	if _gone_id == s.ship_id and _gone_pic != null:
 		draw_texture_rect(_gone_pic, hr, false, Color(0.42, 0.45, 0.5))
 	draw_rect(Rect2(hr.position, Vector2(hr.size.x, 34.0)), Color(0.02, 0.03, 0.06, 0.9))
-	_card_frame(hr, 0.0, 1.0)
+	_lock_a = move_toward(_lock_a, 0.0, get_process_delta_time() / FADE)
+	_card_frame(hr, _lock_a, 1.0)
 	_label(font, hr.position + Vector2(12, 24), s.mark_title(), Clarity.ship_glow(s), 18)
 	_window_words(font, hr, CloakWords.window(s))
 
@@ -2374,7 +2541,8 @@ func _card(c: int, font: Font) -> void:
 	if hover_card == c:
 		bg = bg.lightened(0.15)
 	draw_rect(Rect2(hr.position, Vector2(hr.size.x, TITLE_H)), bg)
-	draw_rect(hr, Clarity.TARGET if locked else Color(1, 1, 1, 0.2), false, 3.0 if locked else 1.0)
+	var died := 0.0 if locked else died_ink(Time.get_ticks_msec() / 1000.0)
+	draw_rect(hr, Clarity.TARGET if locked else Color(1, 1, 1, 0.2).lerp(Clarity.TARGET, died), false, 3.0 if locked else 1.0 + 2.0 * died)
 	var title: String = "%d  %s%s" % [c + 1, Clarity.target_word(s) + "  " if locked else "", Sides.titled(s)]
 	var tm := _title_sign(s)
 	if tm > 0.0:
@@ -2678,6 +2846,7 @@ func _at_you() -> String:
 
 const FIRE_PULSE := TAU * 1.7   # FIRING AT YOU: 1.7 soft pulses a second
 var _marks_at := []     # brackets of the ships on screen this frame
+var _quiet_marks := []  # and of wrecks: no other ship's name goes there first
 var fire_marked := {}   # ship id -> true: says FIRING AT YOU itself (ship or edge arrow) this frame
 var fire_edged := {}    # ship id -> plate: says it on its edge arrow this frame
 var fire_listed := []   # ship ids on the side line this frame
@@ -2811,4 +2980,4 @@ func _radar(font: Font) -> void:
 
 func _label(font: Font, pos: Vector2, text: String, col: Color, fs: int) -> void:
 	draw_string_outline(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 5, Color(0, 0, 0, 0.85 * col.a))
-	draw_string(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+	draw_string(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Clarity.ink(col))

@@ -397,9 +397,9 @@ func _draw() -> void:
 	shows = false
 	strip = false
 	head_now = ""
+	click_hits = false
 	head_rect = Rect2()
 	signs_now = 0
-	click_hits = false
 	tiles_now.clear()
 	note_rect = Rect2()
 	note_now = ""

@@ -1429,7 +1429,19 @@ func _announce_team(team: int, text: String) -> void:
 			arena._tile_notice_to(peer, "SCOUTING", text)
 
 
+## The same moment and place gives the same answer: worked out once per ship and
+## step, however many bots and maps ask.
 func sensor_range(s: Node) -> float:
+	var key := [arena._time, phenomena.clock() if phenomena else 0.0, WindArm.clock, s.global_position, ship_system(s)]
+	var had: Array = s.get_meta("sensor_memo", [])
+	if had.size() == 2 and had[0] == key:
+		return had[1]
+	var r := _sensor_range(s)
+	s.set_meta("sensor_memo", [key, r])
+	return r
+
+
+func _sensor_range(s: Node) -> float:
 	var r := BASE_SENSOR_RANGE if s.design.get("base", false) else SENSOR_RANGE
 	# Scanner parts see further (scan_tier 1 scanner, 2 deep scanner; weapons,
 	# vision 2026-12-17: bots and players notice by the same sensors).
@@ -3101,6 +3113,8 @@ func _declutter_labels() -> void:
 		var mid := Gen.star_of(data.systems[view_system])
 		if str(mid.kind) == "star" and float(mid.binary) > 0.0:
 			twin = phenomena.stars(data.systems[view_system]).slice(0, 2)
+	var my_seat: Dictionary = arena.crew.get(multiplayer.get_unique_id(), {}) if arena else {}
+	var in_raid: bool = Clarity.fight_now and BaseRaid.on(arena, arena.ships.get(int(my_seat.get("ship", 0))), int(my_seat.get("team", -1))) if arena else false
 	for l in _label_cache[view_system]:
 		if not is_instance_valid(l):
 			continue
@@ -3126,7 +3140,9 @@ func _declutter_labels() -> void:
 			continue
 		# A far star's name only with Tab: beside "JUMP > Vasni" at the gate it
 		# sent newcomers flying to the star (vision, 24 Dec).
-		if l.has_meta("label_tab") and not Clarity.informed:
+		# Nor what kills on touch, for a gunner in a base under fire: it cannot
+		# fly there (vision, 29 Dec).
+		if (l.has_meta("label_tab") or in_raid and l.text.ends_with("kills on touch")) and not Clarity.informed:
 			l.visible = false
 			l.set_meta("declutter_hidden", true)
 			continue

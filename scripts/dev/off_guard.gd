@@ -93,6 +93,39 @@ func _ready() -> void:
 				return _end("SCRAP at %s lies on its own wreck %s" % [tag.drawn, tag.body])
 		if dir != "":
 			get_viewport().get_texture().get_image().save_png("%s/scrap_%d.png" % [dir, size.x])
+	# Five wrecks in one heap: one name with a count. Side by side: names that keep apart.
+	var heap: Array = [tag]
+	for k in 4:
+		var t2: Label3D = tag.duplicate(0)
+		t2.set_script(preload("res://scripts/combat/scrap_tag.gd"))
+		t2.arena = arena
+		t2.hull = tag.hull
+		t2.text = "SCRAP  Corvette Ranger"
+		var w2 := Node3D.new()
+		arena._fx_root.add_child(w2)
+		w2.add_child(t2)
+		heap.append(t2)
+	foe.global_position = me.global_position + me.global_basis.x * 3000.0
+	for apart: float in [6.0, 22.0, 45.0]:   # m from one to the next
+		for k in heap.size():
+			heap[k].get_parent().global_position = me.global_position - me.global_basis.z * (240.0 + 12.0 * k) + me.global_basis * Vector3((k - 2) * apart, 45.0 + (k % 2) * apart * 0.3, 0)
+		await get_tree().create_timer(0.9).timeout
+		var seen: Array = heap.filter(func(t): return t.drawn.has_area())
+		var spoken := 0
+		for t in heap:
+			spoken += t.heap
+		print("[off] five wrecks %d m apart: %s" % [apart, seen.map(func(t): return t.text)])
+		if dir != "":
+			get_viewport().get_texture().get_image().save_png("%s/heap_%d.png" % [dir, apart])
+		if seen.is_empty() or spoken != 5 or apart == 6.0 and (seen.size() != 1 or seen[0].text != "SCRAP · 5 wrecks"):
+			return _end("five wrecks %d m apart read %s, they speak for %d" % [apart, seen.map(func(t): return t.text), spoken])
+		for i in seen.size():
+			for j in i:
+				if seen[i].drawn.intersects(seen[j].drawn):
+					return _end("two names of scrap lie on each other: %s %s" % [seen[i].drawn, seen[j].drawn])
+	for t in heap:
+		if t != tag:
+			t.get_parent().queue_free()
 	wreck.queue_free()
 	if shown < 3:
 		return _end("the name of scrap was shown %d times only" % shown)

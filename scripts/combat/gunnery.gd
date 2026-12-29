@@ -347,6 +347,25 @@ static func predict_hit(s: Node, i: int, dir: Vector3) -> Dictionary:
 	return out
 
 
+## Would this shot hit a friend? The same answer as predict_hit(...).ally, but
+## where no friend stands along the line (nearly always) nothing else is looked
+## at: neither the rocks nor the enemy. Bots ask it for every gun, 30 times a second.
+static func ally_hit(s: Node, i: int, dir: Vector3) -> bool:
+	if arena == null:
+		return false
+	var muzzle: Vector3 = s.global_transform * s.cell_pos(i)
+	var d := dir.normalized()
+	var rng: float = weapon_of(s, i).get("range", 600.0)
+	for sid in arena.ships:
+		var t = arena.ships[sid]
+		if t == s or t.team != s.team or not t.alive or not arena.same_space(s, t):
+			continue
+		var enter := _ray_sphere(muzzle, d, t.global_position, t.shield_radius())
+		if enter >= 0.0 and enter < rng:
+			return predict_hit(s, i, dir).ally
+	return false
+
+
 ## Distance along a ray to a sphere (or 0 if inside), -1 on a miss.
 static func _ray_sphere(o: Vector3, d: Vector3, c: Vector3, r: float) -> float:
 	var oc := o - c

@@ -213,16 +213,17 @@ func _draw() -> void:
 	# it launches the ship that stops it (the HUD's plate is behind the yard).
 	var rules = econ().arena.get("match_rules")
 	var dark: Array = rules.dark_lines(int(me.team)) if rules else []
-	if dark.is_empty():
+	PageWarn.page(get_global_rect(), Rect2(global_position + Vector2(150, 13), Vector2(W - 282.0 - 160.0, 26)))
+	if not PageWarn.on() and dark.is_empty():
 		_t(Vector2(150, 30), "Parts are paid from your base's storage as the frame grows. Lost ships are gone.", DIM, 13)
-	else:
+	elif not PageWarn.on():
 		_t(Vector2(150, 30), str(dark[0]), Color(1, 0.8, 0.6), 18)
 	_t(Vector2(W - 84, 30), "Y closes", DIM, 13)
 	# Design over the match (MatchBuilder): why not is said before the click.
 	var wait := MatchBuilder.of(econ().arena).refusal()
 	_design_button(Rect2(W - 282, 12, 186, 28), "DESIGN A SHIP", wait == "", "")
 	if wait != "":
-		_wrap(Vector2(W - 282, 58), wait, 270.0, WARN, 12)
+		_wrap(Vector2(W - 282, 58), wait, 270.0, TEXT, 12)   # amber is for what you can mend here
 	var have: Dictionary = econ().team_refined(me.team)
 	var hx := 18.0
 	_icon(Vector2(hx + 7, 52), "ferrite", 13)
@@ -700,7 +701,7 @@ func _draw_take(r: Rect2, me: Dictionary) -> void:
 		for w: Array in words:
 			_t(Vector2(r.position.x + 10, y + 39), w[0], w[1], 12)
 			y += 13
-		y += 47
+		y += 55
 	_t(Vector2(r.position.x, y - (8 if y > r.position.y + 24 else 10)), "TAKE A SHIP", DIM, 13)
 	var rows := take_rows(arena, int(me.team), int(me.get("ship", 0)), hud.view.snap.get("parked", []))
 	if rows.is_empty():

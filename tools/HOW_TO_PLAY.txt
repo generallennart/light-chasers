@@ -101,7 +101,7 @@ NEW IN v0.18 (new weapons, races, taken ships)
 - BOTS have goals now: they raid bases, take the Core out of a broken vault,
   and buy bigger ships. A match against them can be lost.
 - OUTPOSTS: one frigate alone can now open a vault in a few minutes if nobody
-  defends it. A lone corvette cannot.
+  defends it. A lone corvette hardly can.
 - DEEP SURVEY: when an enemy team has lost its base or hides for a long time,
   your shipyard sells a survey that finds it. Matches come to an end.
 - SHIP BUILDER: a test flight brings you back to the builder, deleting a ship
