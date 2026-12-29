@@ -1290,13 +1290,14 @@ func _draw_rock_name(s: Node3D) -> void:
 	var d := _aim_giant
 	if _aim_rock >= 0 and _aim_rock < e.rock_info.size():
 		var m := str(e.rock_info[_aim_rock].material)
+		var pure := EconDefs.is_pure(e.rock_info[_aim_rock])
 		var rare := Items.is_rare(m)
 		var to: Vector3 = e.arena.rocks[_aim_rock][0]
 		var off := maxf(from.distance_to(to) - float(e.arena.rocks[_aim_rock][1]), 0.0)
 		if off < d and (rare or EconDefs.MATERIALS.has(m)):   # a rock before it is what you mine
 			at = to
 			d = off
-			words = ("RARE · %s" if rare else "%s rock") % Items.label(m) + "  " + Clarity.metres(d)
+			words = ("RARE · %s" if rare else "Pure %s rock" if pure else "%s rock") % Items.label(m) + "  " + Clarity.metres(d)
 	if words == "":
 		if _aim_giant == INF:
 			return
@@ -1805,19 +1806,14 @@ static func notice_col(t: String) -> Color:
 	return TEXT if t.begins_with("HOME:") or t.begins_with(Roof.RAIDERS) or t.begins_with("FOUND in") or t.begins_with("CONTRACT DONE") or t.begins_with(GunCut.PILOT_LINE) or t.contains(READY) else WARN
 
 
-## The one line about what finds no room: income that is lost stands before
-## start money that only waits, both end by spending.
+## The one line about what finds no room: income that is lost. Start money that
+## only waits is said in the yard alone, where it is spent (vision, 29 Dec: it
+## was the first line a newcomer read).
 static func waiting_words(snap: Dictionary, team: int) -> String:
 	var lost: Dictionary = snap.get("lost_income", {})
 	if lost.has(team):
 		return "STORE FULL: income is lost until you spend" if lost[team] == "" else "%s FULL: its income is lost until you spend" % Items.label(lost[team]).to_upper()
-	var owed := int(snap.get("owed", {}).get(team, 0.0))
-	return owed_words(owed) if owed > 0 else ""
-
-
-## Start money the full store could not take yet.
-static func owed_words(n: int) -> String:
-	return "+%d start money waits: the store is full, spend some" % n
+	return ""
 
 
 ## The line by the keys says it while such a jump charges: once is enough.
@@ -1940,6 +1936,7 @@ var rock_said := ""        # guard
 var rock_word_box := Rect2()   # its plate; no ore's name lies under it
 var _point_rock := -1
 const CUT_BY := "cut by a mining laser or a gunner's gun"
+const PURE_IS := "comes aboard refined: four times as much fits"   # (vision, 29 Dec)
 const ROCK_SEEN := 3000.0  # m: as far as a ship sees others
 func _draw_rock_word() -> void:
 	rock_said = ""
@@ -1972,8 +1969,9 @@ func _draw_rock_word() -> void:
 		return
 	_point_rock = best
 	if GunCut._ore(econ(), ship, best):
-		var m := str(econ().rock_info[best].material)
-		rock_said = ("RARE · " if Items.is_rare(m) else "") + "%s ORE · %s" % [str(EconDefs.ore_info(m).name).to_upper(), CUT_BY]
+		var info: Dictionary = econ().rock_info[best]
+		var m := str(info.material)
+		rock_said = "%s · %s" % [EconDefs.rock_holds(info).to_upper(), PURE_IS] if EconDefs.is_pure(info) else ("RARE · " if Items.is_rare(m) else "") + "%s ORE · %s" % [str(EconDefs.ore_info(m).name).to_upper(), CUT_BY]
 	else:
 		rock_said = "ROCK · no ore in it"
 	var w := _font.get_string_size(rock_said, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 20.0

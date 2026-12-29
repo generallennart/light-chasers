@@ -2012,10 +2012,13 @@ func _rare_rock_check() -> void:
 	var keep: Dictionary = econ.rock_info[0].duplicate()
 	var keep_rock: Array = arena.rocks[0].duplicate()
 	var out := []
-	for m in ["ferrite", "neutronium", "strange_matter"]:
+	for m in ["ferrite", "neutronium", "strange_matter", "pure"]:
+		var pure: bool = m == "pure"   # between the homes: the same rock, its pieces come aboard refined
+		if pure:
+			m = "ferrite"
 		arena.rocks[0][1] = 14.0
 		var amount: float = GalaxyGen.rare_amount(14.0, m) if m != "ferrite" else GalaxyGen._amount(14.0, false, m, {})
-		econ.rock_info[0].merge({"material": m, "amount": amount, "start": amount, "kind": "rock"}, true)
+		econ.rock_info[0].merge({"material": m, "amount": amount, "start": amount, "kind": "rock", "pure": pure}, true)
 		a.models.erase(0)
 		var mdl := a.model(0)
 		var tough := 0.0
@@ -2031,7 +2034,7 @@ func _rare_rock_check() -> void:
 			if not id in before:
 				got += econ.drift.items[id].n
 				whole = whole and (m == "ferrite" or econ.drift.items[id].n == roundf(econ.drift.items[id].n))
-				whole = whole and econ.drift.items[id].kind == (m if m != "ferrite" else "ferrite_ore")
+				whole = whole and econ.drift.items[id].kind == (m if m != "ferrite" or pure else "ferrite_ore")
 				econ.drift.items.erase(id)
 		out.append([m, amount, got, tough, whole])
 	arena.rocks[0] = keep_rock
@@ -2040,7 +2043,9 @@ func _rare_rock_check() -> void:
 	var ok := true
 	for o in out:
 		ok = ok and o[4] and absf(o[2] - o[1]) <= o[1] * 0.15 + 0.01 and absf(o[3] / out[0][3] - 1.0) < 0.3
-	_check(ok, "a rare rock breaks into whole pieces and takes as long as a Ferrite one %s" % [out])
+	_check(Items.per_square("ferrite") == 4 * Items.per_square("ferrite_ore") and Items.per_square("volatiles") == 4 * Items.per_square("volatiles_ore"),
+		"four times as much of a pure rock fits, as its words say")
+	_check(ok, "a rare or pure rock breaks into whole pieces and takes as long as a Ferrite one %s" % [out])
 
 
 ## A rough home's bigger bank must not lock the base: found 23 Dec, Ferrite took
@@ -3436,16 +3441,16 @@ func _greed_test() -> void:
 		print("[econ] greed: four Prospectors farming; Lighthouse ordered at minute %.1f (paid part by part as income arrives)" % (t / 60.0))
 		return
 	# G (2026-12-08): no fixed target. "Behemoth" is a size/system-power
-	# threshold; an undisturbed greed team can field a small one around
-	# minute 20, a big one realistically around minute 35. The small one is
-	# judged on the team's income (bank + mined), whatever it spends it on.
+	# threshold. The small one comes in minute 25 to 38 (vision, 29 Dec: the
+	# first Vanguard flies about minute 27 to 30). It is judged on the team's
+	# income (bank + mined), whatever it spends it on; the farmers count too.
 	var income0: float = econ.start_bank() + _st("mined")
 	var farmers0: float = EconDefs.design_value(DesignLib.get_design("Prospector")) * FARMERS
 	if _greed.small < 0.0 and income0 >= SMALL_BEHEMOTH + farmers0:
 		_greed.small = t
 		var sl := maxf(t / 60.0, _greed.order / 60.0 + EconDefs.print_time(SMALL_BEHEMOTH) / 60.0)
-		print("[econ] greed: a small Behemoth (%d value) could launch about minute %.1f (G: ~20 when undisturbed)" % [SMALL_BEHEMOTH, sl])
-		_check(sl > 15.0 and sl < 28.0, "greed timing: small Behemoth launches in minute 15-28 (%.1f)" % sl)
+		print("[econ] greed: a small Behemoth (%d value) could launch about minute %.1f " % [SMALL_BEHEMOTH, sl])
+		_check(sl > 25.0 and sl < 38.0, "greed timing: small Behemoth launches in minute 25-38 (%.1f)" % sl)
 	if _greed.launch < 0.0 and _find("Lighthouse") > 0:
 		_greed.launch = t
 		print("[econ] greed: Prospectors printed at minutes %s" % str(_greed.prospectors))

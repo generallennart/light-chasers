@@ -295,6 +295,22 @@ static func ore_info(m: String) -> Dictionary:
 	return {"name": m, "value": 1, "icon": "square", "color": MATERIALS.ferrite.color}
 
 
+## What a rock holds, by its name: "Ferrite", "Pure Ferrite". Pure (info.pure,
+## set where the galaxy places it, never in a home system): what is cut comes
+## aboard refined, in a quarter of the room (specs/pure-metal-plan.md).
+static func rock_holds(info: Dictionary) -> String:
+	return ("Pure " if is_pure(info) else "") + str(ore_info(str(info.material)).name)
+
+
+static func is_pure(info: Dictionary) -> bool:
+	return info.get("pure", false) and MATERIALS.has(info.material)
+
+
+## The kind of goods a piece of this rock is.
+static func rock_goods(info: Dictionary) -> String:
+	return info.material if Items.is_rare(info.material) or is_pure(info) else Items.ore(info.material)
+
+
 static func knob(key: String, fallback):
 	return Net.settings.get(key, fallback)
 
