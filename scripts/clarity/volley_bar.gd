@@ -153,6 +153,8 @@ var _quiet_since := 0.0
 
 ## What a click does with the hook, the tractor or a laser at a rock, its keys
 ## in caps.
+var mark_now := false   # guard: the control room's row "mark" stands
+
 func _tool_row(line: String, y: float, ink := Color(0.86, 0.92, 1.0, 0.95)) -> void:
 	var fs := 13
 	while fs > 10 and controller.cap_line_w(_font, line, fs) > (W if W < W_MAX else W + 200.0):
@@ -311,7 +313,7 @@ func _room_words(ship: Node, names: Array) -> String:
 	if _room_since < 0.0:
 		_room_since = Defs.game_time()
 	if names.is_empty():
-		return "CONTROL ROOM: you lock and open all doors from here"
+		return "CONTROL ROOM: you see the whole fight and mark the target from here"
 	return "CONTROL ROOM: you run %s from here" % (names[0] if names.size() == 1 else ", ".join(names.slice(0, -1)) + " and " + names[-1])
 
 
@@ -441,6 +443,7 @@ func _draw() -> void:
 	capped.clear()
 	caps_now.clear()
 	tool_now = ""
+	mark_now = false
 	var ship := _ship()
 	if ship == null:
 		return
@@ -474,15 +477,19 @@ func _draw() -> void:
 	if guns.is_empty() and seat == "control" and ship.control_manned("doors") and HandCut.lasers(ship).is_empty():   # (at mining lasers the ship bar's key row has it: vision, 29 Dec)
 		# In peace the middle stays empty: the ship bar's key row has the key. What the
 		# seat is for stands there once (vision, 29 Dec).
+		var low := 47.0 if controller.overlooks(ship, seat) and Clarity.gun_pov else 0.0   # under your own ship, never on it
 		if not Clarity.fight_now and not controller._alarm_on() and not controller.in_lesson():
 			if _room_words(ship, []) != "":
 				shows = true
 				head_now = _room_words(ship, [])
-				_bare_line(head_now, 29.0)
+				_bare_line(head_now, 29.0 + low)
 			return
 		shows = true
+		if low > 0.0 and controller.nearest_lockable() != 0:
+			_tool_row("[CLICK] mark what the guns go for", 1.0 + low, READY)
+			mark_now = true
 		head_now = doors_line(ship)
-		_tool_row(head_now, 29.0, READY)
+		_tool_row(head_now, 29.0 + low, READY)
 		return
 	if guns.is_empty():
 		return   # an unarmed seat (a miner's cockpit) needs no volley bar

@@ -44,8 +44,12 @@ func _process(_delta: float) -> void:
 		Clarity.fog_limit = _fog
 
 
-func _snap(what: String) -> void:
+func _snap(what: String, grey := false) -> void:
 	await _view.still("" if _dir == "" else "%s/%s.png" % [_dir, what])
+	if grey and _dir != "":   # as G sees it, without colour
+		var img := Image.load_from_file("%s/%s.png" % [_dir, what])
+		img.convert(Image.FORMAT_L8)
+		img.save_png("%s/%s_grey.png" % [_dir, what])
 
 
 func _shift(down: bool) -> void:
@@ -86,7 +90,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _dead_base, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _names_wait, _gun_window, _deep, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _lone_raid, _closes, _gas_flash, _one_gate, _arrives, _jumped, _dies]:
+	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _dead_base, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _names_wait, _gun_window, _deep, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _lone_raid, _closes, _gas_flash, _one_gate, _signs_at_gun, _arrives, _jumped, _dies]:
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -2338,7 +2342,6 @@ func _names_wait() -> String:
 	return out
 
 
-## At a gun nothing from space is written over the target window.
 ## The target window shows its ship alone, whole ships beside it stay in the main
 ## view, and every layer is as before once the window is closed.
 func _lone() -> String:
@@ -2547,6 +2550,71 @@ func _gun_tab() -> String:
 	_me.target_id = 0
 	foe.queue_free()
 	arena.ships.erase(foe.ship_id)
+## Ships of several enemy teams in sight: each name has its team's sign, at a gun
+## and in the control room too; colour alone told three "Ranger 1" apart there.
+func _signs_at_gun() -> String:
+	var was: int = await _board("Vanguard")
+	var from: Vector3 = _me.global_position + Vector3(0, 1500, 0)   # nobody else beside me
+	var them: Array[Node] = []
+	_hold = func() -> void:
+		_me.velocity = Vector3.ZERO
+		_me.global_position = from
+		_me.global_basis = Basis.IDENTITY
+		for k in them.size():
+			them[k].velocity = Vector3.ZERO
+			them[k].global_position = from + Vector3(-90.0 + 90.0 * k, -40, -300)
+	var out := ""
+	await _wait(4.5)   # what an earlier part had in sight is forgotten
+	for n in [1, 3]:
+		while them.size() < n:
+			var id: int = arena.spawn_ship_at(them.size() + 1, "Ranger", DesignLib.get_design("Ranger"), from + Vector3(0, 0, -300), 0.0, int(_me.system))
+			arena.ships[id].set_meta("bots_gone", true)
+			them.append(arena.ships[id])
+		for seat: String in ["gun1", "control"]:
+			arena._put_in_seat(1, _me.ship_id, seat)
+			arena._sync_crew.rpc(arena.crew)
+			await _wait(1.5)
+			await RenderingServer.frame_post_draw
+			var seen := {}
+			for d: Array in TeamSign.drawn:
+				seen[d[0]] = true
+			await _snap("signs_%s_%d" % [seat, n], true)
+			print("[signs] %d enemy teams, %s: signs of %s" % [n, seat, seen.keys()])
+			if out == "" and (n == 1 and seen.has(1) or n == 3 and not seen.has_all([1, 2, 3])):
+				out = "%d enemy teams in sight from %s, and the signs drawn are %s" % [n, seat, seen.keys()]
+	# From the control room a click marks the ship, or its part, under the sight.
+	await _put_sight(them[1])
+	await _wait(0.5)
+	await _snap("control_marks_before", true)
+	var hit: Array = _ctl.under_sight(_me)
+	var would: String = _ctl._markers.would_mark
+	if out == "" and (hit.is_empty() or not would.begins_with(Clarity.part_name(hit[0].types[hit[1]]).to_upper()) or ("DEEP" in would) != (_ctl._markers._would_deep.said != "")):
+		out = "the cross is on %s, and the word above it is '%s'" % [hit, would]
+	var e := InputEventMouseButton.new()
+	e.button_index = MOUSE_BUTTON_LEFT
+	e.pressed = true
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	_ctl._unhandled_input(e)
+	await _wait(1.0)
+	await _snap("control_marks", true)
+	if out == "" and _ctl._markers.would_mark != "":
+		out = "the marked part is named above the cross a second time: '%s'" % _ctl._markers.would_mark
+	print("[signs] sight on %s, marked ship %d part %d, row %s" % [hit, _me.target_id, _me.target_module, _ctl._volley_bar.mark_now])
+	if out == "" and (_me.target_id != them[1].ship_id or _me.target_module < 0 or not _ctl._volley_bar.mark_now):
+		out = "a click in the control room marks ship %d part %d, row %s" % [_me.target_id, _me.target_module, _ctl._volley_bar.mark_now]
+	# My own ship is whole in the picture, above the rows and below the sight.
+	var cam := get_viewport().get_camera_3d()
+	var vs := get_viewport().get_visible_rect().size
+	for i in _me.types.size():
+		var p := cam.unproject_position(_me.global_transform * _me.cell_pos(i))
+		if out == "" and (p.y > _ctl._volley_bar.global_position.y + 28.0 or p.y < vs.y * 0.5 or p.x < 0.0 or p.x > vs.x):
+			out = "my own ship's part %d stands at %s, the rows begin at %.0f" % [i, p, _ctl._volley_bar.global_position.y]
+	_me.target_id = 0
+	_me.target_module = -1
+	for o in them:
+		arena.ships.erase(o.ship_id)
+		o.queue_free()
+	_hold = Callable()
 	await _leave(was)
 	return out
 
@@ -2600,6 +2668,17 @@ func _news_names() -> String:
 	return out
 
 
+## My sight on that ship, from the control room's own camera.
+func _put_sight(on: Node) -> void:
+	for _k in 6:
+		var d: Vector3 = _me.global_basis.inverse() * (on.global_position - get_viewport().get_camera_3d().global_position).normalized()
+		_ctl._aim_yaw = atan2(-d.x, -d.z)
+		_ctl._aim_pitch = asin(d.y)
+		_ctl._gun_turn_t = -1.0
+		await _wait(0.1)
+
+
+## At a gun nothing from space is written over the target window.
 func _gun_window() -> String:
 	var was: int = await _board("Vanguard")
 	arena._put_in_seat(1, _me.ship_id, "gun1")
