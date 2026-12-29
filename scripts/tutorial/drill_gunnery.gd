@@ -312,7 +312,7 @@ func _steps_all() -> Array:
 				await wait(0.6),
 			"check": func(): return tut._t_step > 5.0,
 			"solve": func(): await until(func(): return tut._t_step > 5.0, 10.0)},
-		{"id": "mark", "text": "Your shot goes to the part you point at. Marked is surer: {RIGHT CLICK} on it in the target window. **Mark one**.",
+		{"id": "mark", "text": "Shots go to the part you point at. Surer: {RIGHT CLICK} **marks one** in the target window.",
 			"enter": func(): my_ship().target_module = -1,
 			"check": _part_marked,
 			"hint": "{Z} opens the target window.",
