@@ -6266,7 +6266,7 @@ func _long_alarms() -> String:
 	var name := "Wanderer Of Many Moons W"
 	var ship := "The Wanderer Of Many Moons And Wide Worlds".left(40)
 	var at := 0
-	for line: String in ["YELLOW STOLE YOUR CORE: stop the %s 12" % ship, "YELLOW HAS YOUR CORE: take it back within 5 min or your team is out",
+	for line: String in ["YELLOW STOLE YOUR CORE: stop the %s 12" % ship.trim_prefix("The "), "YELLOW HAS YOUR CORE: take it back within 5 min or your team is out",
 			"YOUR FIELD POST 12 UNDER ATTACK: in %s, marked on the map" % name, "YOUR OUTPOST UNDER ATTACK: in %s" % name]:
 		var bad: String = await _alarm(line, func() -> void: _ctl._show_notice(line), true, "long_%d" % at)
 		at += 1
