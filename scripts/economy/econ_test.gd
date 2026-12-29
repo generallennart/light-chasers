@@ -170,6 +170,17 @@ func _board_checks(st: Dictionary, m) -> void:
 	econ.jumps_left[s.ship_id] = 2
 	econ.take_fuel(s, per * Defs.EMERGENCY_FUEL_MULT)
 	_check(econ.jumps_left[s.ship_id] == 0, "an emergency jump burns fuel for two")
+	var tanks := []
+	for case in [[false, 100.0], [true, 100.0], [false, 0.0]]:   # bought, free, and a store without Volatiles
+		econ.set_materials(b, {"ferrite": 500.0, "volatiles": case[1]})
+		var before: Array = arena.ships.keys()
+		econ._finish({"team": 0, "yard": b.ship_id, "design": "Dart", "peer": 1, "free": case[0], "seat": true})
+		var fresh = arena.ships[arena.ships.keys().filter(func(id): return not id in before)[0]]
+		tanks.append([int(econ.jumps_left.get(fresh.ship_id, 0)), roundi((case[1] - econ.refined(b.ship_id, "volatiles")) / econ._jump_cost(fresh))])
+		fresh.alive = false
+		arena.ships.erase(fresh.ship_id)
+		fresh.queue_free()
+	_check(tanks == [[2, 2], [2, 2], [0, 0]], "a new ship leaves the yard with a full tank, bought or free, and the store pays; a poor store leaves it empty %s" % [tanks])
 	st.quests.erase(q)
 	m.step(0.0, econ.time)
 	econ._unload(s, b, 100.0)
@@ -1174,6 +1185,7 @@ func _base_room_checks(b: Node) -> void:
 	_check(gone.all(func(g): return g[0] == g[1] and g[0] > 0), "tank and hold give as many jumps as they have fuel for ([told, made, Volatiles]: %s)" % [gone])
 	var words := preload("res://scripts/economy/econ_hud.gd")
 	_check(words.fuel_words(2) == "JUMP FUEL: 2 jumps" and words.fuel_words(1) == "JUMP FUEL: 1 jump" and words.fuel_words(0).begins_with("JUMP FUEL: none"), "jump fuel in jumps")
+	_check(words.unfilled_words(0, 3.2) == "JUMP TANK EMPTY: your store lacks 4 Volatiles" and words.unfilled_words(1, 2.0).begins_with("JUMP TANK HALF FULL"), "a dock whose store is too poor says what the tank lacks")
 	_check(said == ["FERRITE FULL: its income is lost until you spend", "STORE FULL: income is lost until you spend", ""], "the store plate says that income is lost, only while it is (%s)" % [said])
 	econ.clear_materials(b)
 	st.put(b, "ferrite", 99999.0)
