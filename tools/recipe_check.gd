@@ -10,7 +10,7 @@ const Lib := preload("res://scripts/galaxy/galaxy_lib.gd")
 ## Everything a system holds, except what follows from its neighbours.
 func _print_of(s: Dictionary) -> int:
 	var c := s.duplicate()
-	for k in ["info", "home_boost", "home_spares", "home_scout"]:
+	for k in ["info", "home_boost", "home_scout"]:
 		c.erase(k)
 	return hash(var_to_str(c))
 
@@ -160,7 +160,7 @@ func _hands() -> int:
 	# Every rolled world and field taken away: an empty system, nothing left hanging.
 	for k in 4:
 		var r := Gen.to_recipe(Gen.generate(60 + k, {"systems": 3}, 2))
-		var all := range(40)
+		var all := range(60)
 		for x in r.systems:
 			x["places"] = {"no_worlds": all, "no_ore": all}
 		var n := Gen.generate(0, {"recipe": Lib.from_code(Lib.to_code(r))[0]}, 2)

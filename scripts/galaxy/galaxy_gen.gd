@@ -228,8 +228,7 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 			var help: Array = ST.home_help(s.type)
 			var k := float(settings.get("home_boost", 1.0))
 			s["home_boost"] = float(help[0]) * k
-			s["home_spares"] = int(round(float(help[1]) * k))
-			s["home_scout"] = bool(help[2]) and k > 0.0
+			s["home_scout"] = bool(help[1]) and k > 0.0
 	# Laid out on a square grid round the origin (not one long row): space is
 	# Space.SCALE times bigger now, and single-precision floats lose detail
 	# far from the origin (2 m cells must not jitter).
@@ -718,7 +717,6 @@ static func home_yield(s: Dictionary) -> float:
 ## them afterwards.
 const HOMES_RULE := 2
 const HOME_TRIES := 24
-const EVEN_ORE := 1.15     # fields, richest home against poorest
 const EVEN_WORTH := 0.06   # so far from the mean may a home lie, in each material
 
 
@@ -886,7 +884,7 @@ static func _even_ore(g: Dictionary, settings: Dictionary) -> void:
 	var from: Array = best.pockets.filter(func(p): return str(p.material) != "strange_matter")
 	var back := Basis(Vector3.UP, -float(best.get("_turn", 0.0)))
 	for s in homes:
-		var lack := ceili(home_ore(best) / (EVEN_ORE if int(g.get("homes_rule", 1)) >= HOMES_RULE else HOME_ORE)) - home_ore(s)
+		var lack := ceili(home_ore(best) / HOME_ORE) - home_ore(s)
 		if lack <= 0:
 			continue
 		var rng := _srng(s, "even ore")

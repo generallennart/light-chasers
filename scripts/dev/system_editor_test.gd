@@ -65,6 +65,21 @@ func _body(k: int) -> Vector2:
 	return Vector2.ZERO
 
 
+## The first galaxy from 9 on with a neutral protoplanetary system: what lies on
+## a map number changes with the generator.
+var _fresh_seed := 0
+func _fresh() -> Dictionary:
+	if _fresh_seed == 0:
+		_fresh_seed = 9
+		while not _has_disc(GalaxyLib.fresh(_fresh_seed, 4, 2)) and _fresh_seed < 200:
+			_fresh_seed += 1
+	return GalaxyLib.fresh(_fresh_seed, 4, 2)
+
+
+func _has_disc(r: Dictionary) -> bool:
+	return range(r.systems.size()).any(func(i): return not SystemEdit.is_home(r, i) and str(r.systems[i].type) == "protoplanetary")
+
+
 func _open(i: int) -> void:
 	_p.picked = i
 	_p._refresh()
@@ -84,7 +99,7 @@ func run(menu: Control, dir: String) -> void:
 	await _frames(3)
 	seed(5)
 	_p = menu._open_galaxies()
-	_p.open(GalaxyLib.fresh(9, 4, 2))
+	_p.open(_fresh())
 	await _frames(3)
 	if "--part=sites" in OS.get_cmdline_user_args():
 		await _sites()
@@ -105,20 +120,20 @@ func run(menu: Control, dir: String) -> void:
 		await _still("1_open")
 		await _hands()
 		await _homes()
-	_p.open(GalaxyLib.fresh(9, 4, 2))   # each part starts from the same untouched galaxy
+	_p.open(_fresh())   # each part starts from the same untouched galaxy
 	await _frames(3)
 	if part in ["", "tray"]:
 		await _open(free)
 		await _tray()
 		await _key(KEY_ESCAPE)
 		await _frames(3)
-		_p.open(GalaxyLib.fresh(9, 4, 2))
+		_p.open(_fresh())
 	if not part in ["hands", "tray", "fly", "load"]:
 		await _guards(free, part)
 	if part in ["", "load"]:
 		await _under_load()
 	if part in ["", "fly"]:
-		_p.open(GalaxyLib.fresh(9, 4, 2))   # (the parts before leave another one)
+		_p.open(_fresh())   # (the parts before leave another one)
 		await _frames(3)
 		await _flight(free)
 	printerr("SYSTEM EDITOR %s" % ("PASS" if _fails == 0 else "FAIL (%d)" % _fails))

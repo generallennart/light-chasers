@@ -210,7 +210,7 @@ static func clean_shapes(list: Variant) -> Array:
 	return [out, ""]
 
 
-const PLACES_MAX := 40
+const PLACES_MAX := 60
 const MORE_MAX := 8   # worlds, and ore fields, added by hand to one system
 const WORLD_KINDS := ["rock", "ocean", "ice", "lava", "gas", "ice_giant", "iron", "carbon"]
 const ORE_KINDS := ["ferrite", "volatiles"]
