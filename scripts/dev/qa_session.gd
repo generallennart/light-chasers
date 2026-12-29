@@ -10865,3 +10865,52 @@ func scene_wrecks() -> void:
 			s.global_position += side * 3000.0   # on to a clean place, away from all of them at once
 		await wait(1.0)
 	qa("wrecks_end", {"wrecks": wrecks})
+
+
+## --qa-scene=turnline: a system's star turns to strange matter. The host sits in the
+## middle system and seeds it, a friend (same scene, joined) stays at home. Both log
+## when the words STRANGE MATTER stand on their screen.
+func scene_turnline() -> void:
+	get_window().size = Vector2i(1280, 720)
+	var gx = arena.galaxy
+	var ph = gx.phenomena
+	var sys := 0
+	for i in gx.system_count():
+		if gx.system(i).jumps.size() > gx.system(sys).jumps.size():
+			sys = i
+	var host: bool = multiplayer.is_server()
+	if host:
+		var g: Vector3 = gx.system(sys).jumps.values()[0]
+		var s = await scene_ship("Ranger", sys, g * 0.9, Vector3.ZERO)
+		stock_ship(s)
+		await wait(float(_qa_opt("before", "5")))
+	var t0 := now_s()
+	var step := 0
+	var was := {}
+	var counts := {}
+	while now_s() - t0 < float(_qa_opt("watch", "100")):
+		await get_tree().process_frame
+		if host and step == 0:
+			step = 1
+			ph.seed_system(sys, -1)
+			qa("turnline", {"does": "seeded", "sys": gx.system(sys).name, "me_in": gx.system(gx.ship_system(ship())).name if ship() != null else ""})
+		elif host and step == 1 and now_s() - t0 > 12.0:
+			step = 2
+			var d: float = ph.seeds[sys].dur
+			ph._sync_seed.rpc(sys, ph.clock() - d * 0.6 + 20.0, d, -1)
+			qa("turnline", {"does": "star turns in 20 s"})
+		var now := {}
+		for w in _screen_words():
+			if "STRANGE MATTER" in str(w).to_upper():
+				now[str(w)] = true
+		for w in now:
+			if not was.has(w):
+				counts[w] = int(counts.get(w, 0)) + 1
+				qa("turnline", {"on": w, "at": snappedf(now_s() - t0, 0.1), "nth": counts[w]})
+				if str(OS.get_cmdline_user_args()).contains("--shots="):
+					await shot("turnline-%d" % counts.size())
+		for w in was:
+			if not now.has(w):
+				qa("turnline", {"off": w.left(60), "at": snappedf(now_s() - t0, 0.1)})
+		was = now
+	qa("turnline_end", {"lines": counts, "me_in": gx.system(gx.ship_system(ship())).name if ship() != null else "", "hull": snappedf(ship().health_fraction(), 0.01) if ship() != null else -1})
