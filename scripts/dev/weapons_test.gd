@@ -56,6 +56,8 @@ func _ready() -> void:
 		await _holds_check()
 	elif "--only-point" in OS.get_cmdline_user_args():
 		await _point_check()
+	elif "--nose-table" in OS.get_cmdline_user_args():
+		await _nose_table()
 	else:
 		await _run()
 	print("WEAPONS TEST %s" % ("PASS" if fails.is_empty() else "FAIL"))
@@ -1517,6 +1519,61 @@ func _holds_check() -> void:
 	op.queue_free()
 
 
+## Dev, --nose-table: a pilot points the nose at every part that can be seen, a
+## little off (0 or 1 degree). Bolts that hit that part, and that hit the ship at all,
+## with the part asked from each gun (old) and from the nose (new), scatter and all.
+func _nose_table() -> void:
+	for pair: Array in [["Ranger", "Sawfish"], ["Ranger", "Ranger"], ["Ranger", "Vanguard"], ["Sawfish", "Ranger"], ["Lancer", "Ranger"], ["Vanguard", "Ranger"], ["Dart", "Dart"], ["Dart", "Ranger"]]:
+		var two := []
+		for k in 2:
+			two.append(arena._next_ship_id)
+			arena._next_ship_id += 1
+			arena._spawner.spawn({"id": two[k], "team": k, "design": pair[k], "design_data": DesignLib.get_design(pair[k]), "slot": 0, "pos": Vector3(0, 1500, -300.0 * k), "yaw": 0.0})
+		var me = arena.ships[two[0]]
+		var foe = arena.ships[two[1]]
+		await _frames(3)
+		me.target_id = foe.ship_id
+		me.target_module = -1
+		var guns := range(me.types.size()).filter(func(i): return Gunnery.by_nose(me, i) and Defs.WEAPONS.get(Defs.MODULES[me.types[i]].get("weapon", ""), {}).has("speed") and me.types[i] != "hook")
+		for far: float in [75.0, 200.0, 340.0]:
+			for wrong: float in [0.0, 1.0]:
+				var got := {}   # [narrow, new] -> [bolts, on the part, on the ship]
+				for yaw: float in [0.0, 90.0, 180.0]:
+					foe.global_basis = Basis(Vector3.UP, deg_to_rad(yaw))
+					foe.global_position = me.global_position + Vector3(0, 0, -far - foe.radius)
+					var eye: Vector3 = me.global_position
+					for i in foe.cells.size():
+						var at: Vector3 = foe.global_transform * foe.cell_pos(i)
+						if foe.raycast_module(eye, eye + (at - eye) * 1.5) != i:
+							continue
+						var kind: String = "narrow" if Defs.family(foe.types[i]) in ["saw", "thruster", "booster", "laser", "cannon", "rocket", "hook", "shield"] else "other"
+						for k in 6:
+							var d: Vector3 = (at - eye).normalized()
+							d = d.rotated(d.cross(Vector3.UP).normalized().rotated(d, TAU * k / 6.0), deg_to_rad(wrong))
+							for g: int in guns:
+								var gun: Vector3 = me.global_transform * me.cell_pos(g)
+								var w: Dictionary = Defs.WEAPONS[Defs.MODULES[me.types[g]].weapon]
+								for new: bool in [false, true]:
+									var way: Vector3 = me._assist(d, gun, w, Defs.HELM_AIM_ASSIST, arena, "", true, new)
+									var spread: float = float(w.get("spread", 0.0)) + me.helm_scatter()
+									way = (way + way.cross(Vector3.UP).normalized().rotated(way, randf() * TAU) * sqrt(randf()) * spread).normalized()
+									var hit: int = foe.raycast_module(gun, gun + way * (far + foe.radius * 3.0))
+									var e: Array = got.get_or_add([kind, new], [0, 0, 0])
+									e[0] += 1
+									e[1] += int(hit == i)
+									e[2] += int(hit >= 0)
+				var line := "NOSE %s at %s, %d guns, %3.0f m, %.0f deg off" % [pair[0], pair[1], guns.size(), far, wrong]
+				for kind in ["narrow", "other"]:
+					for new in [false, true]:
+						var e: Array = got.get([kind, new], [0, 0, 0])
+						line += " | %s %s part %2.0f %% ship %2.0f %%" % [kind, "new" if new else "old", 100.0 * e[1] / maxf(e[0], 1.0), 100.0 * e[2] / maxf(e[0], 1.0)]
+				print(line)
+		for s in [me, foe]:
+			s.alive = false
+			arena.ships.erase(s.ship_id)
+			s.queue_free()
+
+
 ## A shot goes to the part a person points at, on a target that moves too; a
 ## marked part comes first; hired hands and bots get the ship's middle; a shot
 ## far beside the target stays where it is aimed.
@@ -1549,6 +1606,17 @@ func _point_check() -> void:
 					wrong.append([i, drift.y, ahead, snappedf(on.distance_to(at), 0.1)])
 	_check(wrong.is_empty(), "a person's shot goes to the part they point at (not: %s)" % [wrong.slice(0, 5)])
 	foe.velocity = me.velocity
+	# The nose exactly on a part: a pilot's guns, wherever they sit, all go there.
+	var beside_it := []
+	for i in foe.cells.size():
+		var at: Vector3 = foe.global_transform * foe.cell_pos(i)
+		for side: float in [-6.0, 6.0]:
+			var gun: Vector3 = from + Vector3(side, 0, 0)
+			var got: Vector3 = me._assist((at - from).normalized(), gun, laser, Defs.HELM_AIM_ASSIST, arena, "", true, true)
+			var on: Vector3 = gun + got * gun.distance_to(at)
+			if on.distance_to(at) > foe.CELL * 0.75 and foe.pointed_part(foe, from, at - from, 1000.0) == i:
+				beside_it.append([i, side, snappedf(on.distance_to(at), 0.1)])
+	_check(beside_it.is_empty(), "a pilot's two guns meet at the part the nose points at (not: %s)" % [beside_it.slice(0, 5)])
 	var far: int = range(foe.cells.size()).reduce(func(a, b): return a if foe.cell_pos(a).length() > foe.cell_pos(b).length() else b)
 	var to_far: Vector3 = (foe.global_transform * foe.cell_pos(far) - from).normalized()
 	var middle: Vector3 = (foe.global_position - from).normalized()

@@ -1841,7 +1841,7 @@ func simulate(delta: float, arena: Node) -> void:
 		var dir: Vector3 = Gunnery.fire_dir(self, i, _aim_for(seat).normalized())
 		if seat == "control":
 			dir = ControlLinks.dir_of(self, i, int(inputs[seat].get("eye", -1)), dir, float(inputs[seat].get("reach", 0.0)))
-		dir = _assist(dir, global_transform * muzzle_local, w, Defs.HELM_AIM_ASSIST if seat == "helm" else Defs.AIM_ASSIST, arena, seat if w.has("effect") else "", person_aims(seat, arena))
+		dir = _assist(dir, global_transform * muzzle_local, w, Defs.HELM_AIM_ASSIST if seat == "helm" else Defs.AIM_ASSIST, arena, seat if w.has("effect") else "", person_aims(seat, arena), Gunnery.by_nose(self, i))
 		# Firing arcs (Cosmoteer): out of its cone, or with one of our own
 		# parts in the line of fire, the gun holds its fire and its charge.
 		if Gunnery.can_bear(self, i, dir) != "":
@@ -2462,26 +2462,29 @@ func pilot_scatter() -> float:
 
 ## Aim helper: if the shot points close enough to the declared target tile
 ## (or the locked ship), steer it onto the tile with lead.
-func _assist(dir: Vector3, muzzle: Vector3, w: Dictionary, max_angle: float, arena: Node, seat := "", person := false) -> Vector3:
+func _assist(dir: Vector3, muzzle: Vector3, w: Dictionary, max_angle: float, arena: Node, seat := "", person := false, pilot := false) -> Vector3:
 	var t = arena.ships.get(target_id)
 	if t == null or not (t.alive or t.wreck >= 0.0) or not arena.same_space(self, t):
 		return dir
+	# A pilot points with the nose, from the ship's middle: asked from each gun, two
+	# guns side by side shot past a narrow part left and right (QA by hand, 29 Dec).
+	var eye: Vector3 = global_position if person and pilot else muzzle
 	var point: Vector3 = t.global_position
 	if target_module >= 0 and target_module < t.cells.size() and t.hp[target_module] > 0.0:
 		point = t.global_transform * (t.cell_pos(target_module))
 	elif person:
-		var at := pointed_part(t, muzzle, dir, Clarity.speed(w))
+		var at := pointed_part(t, eye, dir, Clarity.speed(w))
 		if at >= 0:
 			point = t.global_transform * t.cell_pos(at)
-			if points_past(t, muzzle, dir, Clarity.speed(w)):
-				point = inside_edge(t, muzzle, point)
+			if points_past(t, eye, dir, Clarity.speed(w)):
+				point = inside_edge(t, eye, point)
 	var sp: Array = seat_part.get(seat, [])
 	if sp.size() == 3 and sp[0] >= 0 and sp[1] == target_id and Engine.get_physics_frames() - int(sp[2]) < 10 and sp[0] < t.cells.size():
 		point = t.global_transform * t.cell_pos(sp[0])
 	var dist := muzzle.distance_to(point)
 	var lead: Vector3 = point + (t.velocity - velocity) * (dist / Clarity.speed(w))
 	var want := (lead - muzzle).normalized()
-	if dir.angle_to(want) <= max_angle:
+	if dir.angle_to(want if eye == muzzle else lead - eye) <= max_angle:
 		return want
 	return dir
 
