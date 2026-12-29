@@ -8,6 +8,7 @@ facing 3,1,-4: front
 facing 2,-1,1: front
 facing 2,1,-4: front
 facing 0,1,0: front
+door -1,0,-2: up
 deck 1:
 . . . . . . . . . . . . . 
 . . . . . . . . . . . . . 
