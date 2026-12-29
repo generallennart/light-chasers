@@ -1821,7 +1821,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		if _my().get("walk", 0) != 0 and _on_pod_bay() and _my().get("carry", 0) == 0 and arena.ships[_my().walk].pod_ready(_pod_bay()) \
 				and PodSight.shut(arena.ships[_my().walk], _pod_bay()) and not _use_hits_door():   # a door in reach comes first: the row says so
 			arena._tile_notice("POD", PodSight.NO_WAY)
-			RefusedShot.click()
+			Sfx.ui("dry_click", Sfx.level("dry_click") + 4.0)   # the one sound of a refused press (RefusedShot)
 		elif _my().get("walk", 0) != 0 and _on_pod_bay() and _my().get("carry", 0) == 0 and arena.ships[_my().walk].pod_ready(_pod_bay()) \
 				and not PodSight.shut(arena.ships[_my().walk], _pod_bay()):
 			PodSight.at_pod(arena, self, arena.ships[_my().walk], _pod_bay())

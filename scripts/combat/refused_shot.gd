@@ -14,11 +14,6 @@ static var _last := -INF
 static func press(ship: Node, seat: String) -> void:
 	if ship == null or not ship.alive or why(ship, seat) == "":
 		return
-	click()
-
-
-## The sound itself, for a press refused elsewhere too (a pod that has no way out).
-static func click() -> void:
 	var now := Time.get_ticks_msec() / 1000.0
 	if now - _last < AGAIN:
 		return
