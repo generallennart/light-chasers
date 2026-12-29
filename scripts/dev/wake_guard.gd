@@ -456,6 +456,9 @@ func _look(s: Dictionary) -> void:
 				most = absf(lum - was)
 				worst = ph.clock() - float(w.t0)
 			was = lum
+		if most > 0.03:   # vision, 29 Dec: no step above 3 %, at any light added to it
+			_bad += 1
+			print("WAKE GUARD FAIL: its waking flashes")
 		print("WAKE LOOK FLASH %s: the picture changes by %.2f %% of full white a frame at most, %.1f s after the flare; from %.2f to %.2f" % [OS.get_environment("FLASH"), most * 100.0, worst, lo, hi])
 		return
 	if want == "map":
