@@ -66,6 +66,8 @@ func _process(delta: float) -> void:
 	_t += delta
 	var on: bool = ship.get("boosting") == true and ship.get("alive") != false
 	global_transform = Transform3D.IDENTITY
+	if not _pts.is_empty() and _head().distance_to(_pts[0][0]) > 600.0:
+		_pts.clear()   # it jumped: no ribbon across the whole sky
 	if on and _t - _last >= STEP:
 		_pts.push_front([_head(), _t])
 		_last = _t

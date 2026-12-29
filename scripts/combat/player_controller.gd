@@ -2149,6 +2149,8 @@ func take_docked() -> bool:
 		return false
 	if take[2]:
 		arena.request_seat.rpc_id(1, take[1], "helm")
+	else:
+		Sfx.refused()   # its row counts down
 	return true
 
 
@@ -2403,12 +2405,16 @@ func _process(delta: float) -> void:
 				_notice.text = ""
 				_notice.modulate.a = 0.0
 				break
-	if seat_snd != _seat_sound and _camera:
-		if _my().get("walk", 0) != 0 or _seat_sound != "":
-			Sfx.play("man_station", Ear.at(self))   # at your own ear
+	if _camera:
+		# Sitting down, standing up, and from helm to helm: always the one sound, not
+		# where a match or a new life only puts you.
+		var sat := "" if _my().is_empty() or float(_my().get("dead", 0.0)) > 0.0 else "%s@%d" % [seat_snd, int(_my().get("ship", 0)) if seat_snd != "" else 0]
+		if sat != _sat and sat != "" and _sat != "":
+			Sfx.play("man_station", Ear.at(self), 0.0, 0.0, Ear.node if is_instance_valid(Ear.node) else null)   # it goes along with your ear to the new place
 			if seat_snd != "" and not _headless:
 				FirstTime.mark("man")   # first-time hints fade (tutorial thread)
-		_seat_sound = seat_snd
+		_sat = sat
+	_seat_sound = seat_snd
 	var fs = arena.ships.get(_my().get("ship", 0))
 	Clarity.fight_now = fs != null and fs.alive and _my().get("seat", "") != "" and float(_my().get("dead", 0.0)) <= 0.0 and ShipSystems.in_fight(fs, arena)
 	_step_arrival()
@@ -3372,7 +3378,8 @@ static func _is_key(event: InputEvent, action: String) -> bool:
 	return ek.physical_keycode == k or (ek.physical_keycode == KEY_NONE and ek.keycode == k)
 var _crew_overlay: Control
 var _dev_action: Dictionary = {}   # review shots only (--shot-bar)
-var _seat_sound := ""   # last seat, for the man_station sound
+var _seat_sound := ""   # last seat
+var _sat := ""          # seat and ship as last heard, "" = none or dead
 var _dev_peek := _dev_peek_arg()   # review shots: --peek-deck[=up]
 static func _dev_peek_arg() -> String:
 	for a in OS.get_cmdline_user_args():
@@ -6027,6 +6034,8 @@ var _bar_lift := 0.0     # half screen heights your ship is raised by to clear t
 var _back_tele := 0.0
 var _back_want := Quaternion.IDENTITY   # last frame's goal
 var _back_at := Vector3.ZERO   # ... and where it had your ship on screen
+var _chase_in := Vector2i(-1, -1)   # [ship, its system] the view last stood behind
+var _arrive_snap := 0.0
 var _chase_snap := false       # the new view starts at its goal at once: the glide does the easing
 var _out_rot := Quaternion.IDENTITY   # last frame's camera
 var _out_at := Vector3.ZERO
@@ -6322,7 +6331,15 @@ func _chase_cam(ship: Node, delta: float) -> Transform3D:
 	var r: float = ship.radius
 	var want: Transform3D
 	var zm: float = _zoom
-	var snap := _chase_snap
+	# Out of a jump the view stands behind the ship at once: turning there
+	# whipped the whole sky past in a fifth of a second. A client may hear of
+	# the new system a tick before the new heading, so for a moment.
+	var here := Vector2i(ship.ship_id, ship.system)
+	if here.x == _chase_in.x and here.y != _chase_in.y:
+		_arrive_snap = 0.15
+	_chase_in = here
+	_arrive_snap = maxf(0.0, _arrive_snap - delta)
+	var snap := _chase_snap or _arrive_snap > 0.0
 	_chase_snap = false
 	if acro and not pilot_locked():
 		# Free roll: the camera is fixed to the ship, rolls and loops with it.
