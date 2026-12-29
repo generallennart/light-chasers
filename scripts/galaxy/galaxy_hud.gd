@@ -3025,7 +3025,7 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 
 # --- Galaxy map -----------------------------------------------------------------
 
-const MAP_FOOTER := "Hold TAB and point at a system for its notes (with CTRL: full detail). Number in a system: your ships. Shape with a number: ships of that team your sensors see, shape alone: its home. Diamonds: Cores. Skull: pirate nest, with a number: pirates seen. Disc: Exchange."
+const MAP_FOOTER := "Hold TAB and point at a system for its notes (with CTRL: full detail). Number in a system: your ships. Ring round it: one of yours is under fire there. Shape with a number: ships of that team your sensors see, shape alone: its home. Diamonds: Cores. Skull: pirate nest, with a number: pirates seen. Disc: Exchange."
 var _map_x := Vector2.ZERO   # left and right end of the galaxy map's words
 
 
@@ -3251,10 +3251,10 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 		TeamSign.draw(self, p + Vector2(24, 0), TeamSign.LEAST, int(t))
 	if galaxy.type_known(team, card_sys):
 		_draw_info_card(card_sys, Vector2(centre.x + size * 0.5 + 24.0, centre.y - size * 0.5 - 30.0), vs)
-	# Two lines (one line was cut at "Squ" on a 1600 screen; audit 2).
+	# As many lines as it takes: map_fit makes room for them (audit 2, 29 Dec).
 	draw_multiline_string(_font, centre + Vector2(-size * 0.5, size * 0.5 + 8),
-		MAP_FOOTER if not _watching() else MAP_FOOTER.replace("your ships", _whose() + "'s ships").replace("your sensors", "its sensors"),
-		HORIZONTAL_ALIGNMENT_LEFT, size, 12, 3, Color(0.75, 0.8, 0.9))
+		MAP_FOOTER if not _watching() else MAP_FOOTER.replace("your ships", _whose() + "'s ships").replace("one of yours", "one of them").replace("your sensors", "its sensors"),
+		HORIZONTAL_ALIGNMENT_LEFT, size, 12, -1, Color(0.75, 0.8, 0.9))
 
 
 # --- End of match --------------------------------------------------------------
