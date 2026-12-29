@@ -197,8 +197,13 @@ static func steer(ship: Node, arena: Node, dest: Vector3, stop: float) -> Dictio
 	var g = arena.get("galaxy")
 	var ssys: int = g.ship_system(ship) if g != null else -1
 	var info: Array = arena.rock_info if "rock_info" in arena else []
+	var at: Vector3 = ship.global_position
 	for ri in arena.rocks.size():
 		var rk: Array = arena.rocks[ri]
+		# Far off it cannot be in the way: most are, and this is the cheapest question.
+		var near: float = rk[1] + ship.radius + 50.0
+		if at.distance_squared_to(rk[0]) > 2.0 * near * near:
+			continue
 		if ssys >= 0 and ri < info.size() and int(info[ri].get("system", ssys)) != ssys:
 			continue   # space-local: another system's rock is not in the way
 		if rk[0].distance_to(dest) < 1.0:

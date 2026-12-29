@@ -458,12 +458,14 @@ func _mine_target(from: Vector3, s: Node) -> Array:
 			if sc < best_score:
 				best_score = sc
 				best = ["wreck", id]
-	for k in rock_info.size():
-		var r: Dictionary = rock_info[k]
-		if r.amount <= 0.01 or not asteroids.minable(k) or not same_sys(sys, int(r.get("system", -1))):
-			continue
-		var d: float = from.distance_to(arena.rocks[k][0]) - arena.rocks[k][1]
+	# How far first: hundreds of rocks, and a handful within reach.
+	for k in mini(rock_info.size(), arena.rocks.size()):
+		var rk: Array = arena.rocks[k]
+		var d: float = from.distance_to(rk[0]) - rk[1]
 		if d < EconDefs.MINING_RANGE:
+			var r: Dictionary = rock_info[k]
+			if r.amount <= 0.01 or not asteroids.minable(k) or not same_sys(sys, int(r.get("system", -1))):
+				continue
 			var sc := maxf(d, 1.0) * (1.6 - fwd.dot((arena.rocks[k][0] - from).normalized()))
 			if sc < best_score:
 				best_score = sc

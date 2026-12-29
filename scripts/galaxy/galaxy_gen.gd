@@ -1504,7 +1504,19 @@ static func _planet_cap(s: Dictionary, base_max: float) -> float:
 	return INF
 
 
+## A star's sizes and strengths. Asked hundreds of times a step, so each answer is
+## worked out once: it hangs on the type, the size and whether it is a home only.
+static var _stars := {}
 static func star_of(s: Dictionary) -> Dictionary:
+	var key := [s.type, radius_of(s), s.get("homes", []).is_empty()]
+	var known = _stars.get(key)
+	if known == null:
+		known = _star_of(s)
+		_stars[key] = known
+	return known.duplicate()
+
+
+static func _star_of(s: Dictionary) -> Dictionary:
 	var b: Dictionary = TYPES[s.type].body
 	# A binary's pair and their orbit must fit together under the cap.
 	var sc := Space.body(str(s.type), float(b.r) + float(b.get("binary", 0.0)), radius_of(s))

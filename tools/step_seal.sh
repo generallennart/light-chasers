@@ -13,6 +13,9 @@ cd "$2"
 grep -rlE 'Time\.get_ticks_(msec|usec)\(\)' scripts assets --include=*.gd | grep -v step_bench | xargs sed -i -E 's/Time\.get_ticks_msec\(\)/int(Engine.get_physics_frames() * 1000.0 \/ 60.0)/g; s/Time\.get_ticks_usec\(\)/int(Engine.get_physics_frames() * 1000000.0 \/ 60.0)/g'
 printf 'extends RefCounted\nstatic var n := 0\nstatic func make() -> RandomNumberGenerator:\n\tvar r := RandomNumberGenerator.new()\n\tn += 1\n\tr.seed = 1000 + n\n\treturn r\n' > scripts/srng.gd
 grep -rl 'RandomNumberGenerator\.new()' scripts assets --include=*.gd | grep -v srng.gd | xargs sed -i 's/RandomNumberGenerator\.new()/(load("res:\/\/scripts\/srng.gd").make() as RandomNumberGenerator)/g'
+# The loops of a star seed their own dice: they must not count, or a build that works
+# them out less often hands every later die another seed.
+sed -i '/^static func prominences(/,/^static func /s/(load("res:\/\/scripts\/srng.gd").make() as RandomNumberGenerator)/RandomNumberGenerator.new()/' scripts/galaxy/phenomena.gd
 sed -i -E 's/^(\t+)r\.randomize\(\)/\1pass/' scripts/match/pirates.gd scripts/economy/haulers.gd
 python3 -I - <<'P'
 import re

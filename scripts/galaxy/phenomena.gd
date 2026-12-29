@@ -174,6 +174,7 @@ const PROM_KINK_H := 0.35         # star radii: the erupting helix's sideways sw
 const PROM_MAX_REACH := Space.PROM_REACH       # star radii above the surface: no loop, erupting or flung, reaches past this (inside Space.HEAT_REACH, so the heat warning covers it)
 const PROM_PACE_R := 1500.0       # star radius (m) whose loops move at full pace; bigger stars' loops move slower (G v0.15: "wobble too fast")
 const PROM_SAMPLES := 32           # harm samples along a tube (the drawn tube has 64 rings)
+const PROM_WIDEST := 0.5           # star radii: more than any tube's harm reaches from its middle (0.36)
 const PROM_HARM_W := 1.3           # harm reaches a bit past the bright core (the drawn glow)
 const PROM_KILL_SMALL := 1.5       # share of a shuttle's total HP lost per second in a tube (dies almost at once)
 const PROM_MIN_EXPOSE := 0.8      # s: even a fast pass through a tube burns this long
@@ -330,12 +331,12 @@ func movers() -> Array:
 
 
 var _movers_in := {}   # system -> its movers, in the order of _movers
-var _movers_key := Vector3i.ZERO
+var _movers_key := Vector2i(-1, -1)
 
 ## Those of one system (and those that name none), sorted out once a step.
 func movers_in(sys: int) -> Array:
 	var info: Array = arena.rock_info
-	var key := Vector3i(Engine.get_physics_frames(), _movers.size(), info.size())
+	var key := Vector2i(_movers.size(), info.size())   # no rock ever changes its system
 	if key != _movers_key:
 		_movers_key = key
 		_movers_in.clear()
@@ -3173,6 +3174,10 @@ func _touch_prominences(ship: Node, s: Dictionary, dt: float) -> void:
 		var p1: Vector3 = (prev_pos - c) / rr
 		var p2: Vector3 = (cur - c) / rr
 		var pad: float = ship.radius / rr * 0.5
+		# Out of every loop's reach (prom_cap's ceiling and the widest tube): most
+		# ships, and the loops need not be worked out for them.
+		if _seg_point_dist(p1, p2, Vector3.ZERO) > 1.0 + PROM_MAX_REACH + PROM_WIDEST + pad:
+			continue
 		for tube in prominence_tubes(s, si, now):
 			# Bounding sphere first (centre, radius in star radii).
 			if _seg_point_dist(p1, p2, tube.centre) > float(tube.reach) + pad:
