@@ -41,6 +41,13 @@ func _ready() -> void:
 			print("SPEED %-10s %-9s cells %d |%s" % [n, q.design.get("class", ""), q.total_cells, row])
 		get_tree().quit(0)
 		return
+	if _arg("at", "") != "":
+		for ship: String in _arg("bench", "Ranger").split(","):
+			for at: String in _arg("at", "0.4").split(","):
+				await _leavers(ship, float(at))
+		print("HOLD BENCH DONE")
+		get_tree().quit(0)
+		return
 	for ship: String in _arg("bench", "Ranger").split(","):
 		for way: String in _arg("ways", "fight,mark,run,both").split(","):
 			await _tries(ship, way)
@@ -145,3 +152,82 @@ func _try(name: String, way: String, place: String) -> Dictionary:
 			break
 	r.alive = is_instance_valid(s) and s.alive
 	return r
+
+
+## Who leaves a fight against its equal, and when? (vision, 29 Dec: whole 3 in 5 home, under
+## 40 % hull 1 in 5) --hold-at=1.0,0.7,0.4: two of the same ship fight from --hold-gap; the
+## first whose hull falls to that share backs off, SHIFT held, and charges its jump.
+## --hold-aim=drive: the other then points at the jump drive, as somebody who knows would.
+func _leavers(name: String, at: float) -> void:
+	var n := int(_arg("n", "10"))
+	var home := 0
+	var left_n := 0
+	var tally := {"stopped by a drive hit": 0, "held": 0, "drive broken": 0}
+	for k in n:
+		await _clear()
+		arena._projectiles.clear()
+		var gap := float(_arg("gap", "290"))
+		var d: Dictionary = (load("res://scripts/match/match_rules.gd") as GDScript).with_jump_drive(DesignLib.get_design(name))
+		var two := [_spawn_design(k % 2, name, d, Vector3(0, 400, gap * 0.5), 0.0), _spawn_design(1 - k % 2, name, d, Vector3(0, 400, -gap * 0.5), PI)]
+		await _frames(2)
+		var s: Node = null
+		var by: Node = null
+		var t0: float = arena._time
+		var t1 := INF
+		var charge := 0.0
+		var drive := 0.0
+		var stops := {"drive": 0, "held": 0.0, "broken": false}
+		var end := "still there"
+		var hulls := [1.0, 1.0]
+		var seen := [1.0, 1.0]
+		while arena._time - (t0 if s == null else t1) < (300.0 if s == null else 90.0):
+			if s == null:
+				for q in 2:
+					seen[q] = two[q].health_fraction()
+					two[q].set_meta("bot_flee", false)
+					if seen[q] <= at:
+						s = two[q]
+						by = two[1 - q]
+						t1 = arena._time
+						drive = ShipSystems._drive_hp(s)
+						hulls = [s.health_fraction(), by.health_fraction()]
+						left_n += 1
+						break
+			if s != null:
+				s.target_id = by.ship_id
+				s.set_meta("dev_back", true)
+				s.autopilot = {}
+				s.set_meta("dev_boost", true)
+				if _arg("aim", "") == "drive" and charge > 1.0:   # a person needs a moment to see it
+					by.target_id = s.ship_id
+					by.target_module = range(s.types.size()).filter(func(i): return Defs.family(s.types[i]) == "jump").front()
+			await _frames(1)
+			if two.any(func(q): return not is_instance_valid(q) or not q.alive):
+				end = "died before anybody left, last seen at %d%% and %d%%" % [roundi(seen.min() * 100), roundi(seen.max() * 100)] if s == null else ("dead" if not is_instance_valid(s) or not s.alive else "won after all")
+				break
+			if s == null:
+				continue
+			var now := ShipSystems._drive_hp(s)
+			var held: bool = ShipSystems.held_by(s, arena) != ""
+			if held:
+				stops.held += 1.0 / 60.0
+			if now < drive - 0.01 and now > 0.0:
+				stops.drive += 1
+			stops.broken = now <= 0.0
+			charge = 0.0 if held or now <= 0.0 or now < drive - 0.01 else charge + 1.0 / 60.0
+			drive = now
+			if "--hold-story" in OS.get_cmdline_user_args() and int(arena._time * 60) % 300 == 0:
+				var dm: int = range(s.types.size()).filter(func(i): return Defs.family(s.types[i]) == "jump").front()
+				var to: Vector3 = s.global_transform * s.cell_pos(dm)
+				var m: int = s.raycast_module(by.global_position, to + (to - by.global_position).normalized() * 3.0)
+				print("  STORY gap %d | by aims at %s (drive %d, hp %.0f) | first in the line to the drive: %s, shield %d | shield arcs %s" % [s.global_position.distance_to(by.global_position), by.target_module, dm, s.hp[dm], s.types[m] if m >= 0 else "-", s.shield_arc_for(by.global_position), Array(s.shield_arc_hp).map(func(h): return roundi(h))])
+			if charge >= Defs.EMERGENCY_CHARGE:
+				end = "home"
+				break
+		home += int(end == "home")
+		tally["stopped by a drive hit"] += int(stops.drive > 0)
+		tally["held"] += int(stops.held > 0.0)
+		tally["drive broken"] += int(stops.broken)
+		print("LEAVE %s at %d%% #%d | %s | left after %s, own hull %d%%, the other's %d%% | then %.0f s | drive hits %d, broken %s, held %.0f s | gap %d m" % [name, roundi(at * 100), k + 1, end, "%.0f s" % (t1 - t0) if s != null else "-",
+			roundi(hulls[0] * 100), roundi(hulls[1] * 100), arena._time - t1 if s != null else 0.0, stops.drive, stops.broken, stops.held, s.global_position.distance_to(by.global_position) if s != null and is_instance_valid(s) and is_instance_valid(by) else 0.0])
+	print("LEAVES %s at %d%% | home %d of %d who left (%d fights) | %s" % [name, roundi(at * 100), home, left_n, n, tally])
