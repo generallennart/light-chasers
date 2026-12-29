@@ -429,6 +429,11 @@ func _ready() -> void:
 		var ra: Node = load("res://scripts/dev/ring_arrow.gd").new()
 		ra.arena = self
 		add_child(ra)
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--way-time") and match_rules:
+			var wt: Node = load("res://scripts/dev/way_time.gd").new()
+			wt.arena = self
+			add_child(wt)
 	if "--home-way" in OS.get_cmdline_user_args() and match_rules:
 		var hw: Node = load("res://scripts/dev/home_way.gd").new()
 		hw.rules = match_rules
