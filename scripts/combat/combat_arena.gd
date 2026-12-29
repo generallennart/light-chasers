@@ -6748,7 +6748,7 @@ func _ship_alerts() -> void:
 		Sfx.alert("alert_fire")
 	_alert_state.fires = fires
 	_alert_state.holes = holes
-	if offline > _alert_state.offline and seated:   # on foot an empty helm takes systems off, with a sound of its own
+	if offline > _alert_state.offline and seated and me.helm_manned:   # an empty helm takes systems off, with a sound of its own (SelfSound)
 		Sfx.alert("low_energy")
 	_works_again(me, "" if not seated else str(mine.get("seat", "")))
 	# Back after it was wholly down, and holding something again: time to turn towards the enemy.

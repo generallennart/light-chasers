@@ -6471,6 +6471,21 @@ func _unheard() -> String:
 		await _wait(3.0)
 		turns.append(rang.call("sp_star_turns"))
 		ph.seeds.erase(sys)
+	# At a gun while the pilot leaves the helm: what needs a pilot goes off, and that is no lack of energy.
+	var van: Node = arena.ships[arena.spawn_ship_at(int(_me.team), "Vanguard", DesignLib.get_design("Vanguard"), home + Vector3(0, 900, 0), 0.0, int(_me.system))]
+	arena._put_in_seat(1, van.ship_id, "gun1")
+	arena.crew[901] = {"team": _me.team, "ship": van.ship_id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(3.0)
+	Sfx._alert_ms.clear()
+	var ran: int = arena._alert_state.offline
+	arena.crew.erase(901)
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(Defs.CP_HOLD_SECONDS + 3.0)
+	want.call("at a gun, the pilot leaves", [arena._alert_state.offline > ran, Sfx._alert_ms.has("low_energy")], [true, false])
+	arena._put_in_seat(1, _me.ship_id, "helm")
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(0.5)
 	want.call("a star turns: elsewhere, here", turns, [0, [0, 0, true], 0, 1, [0, 1, true], 1])
 	_hold = Callable()
 	return "; ".join(bad)
