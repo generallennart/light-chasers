@@ -166,8 +166,11 @@ func _states() -> String:
 					bad = "HOLD FULL at %s lies on the news at %s" % [big, Clarity.notice_now()]
 				if got != CrewLine.HOLD_FULL or not ctl.crew_line().warn:
 					bad = "at the helm with a full hold the line says '%s', amber %s" % [got, ctl.crew_line().warn]
-			if bad == "":   # a little ore aboard, nobody cuts
+			if bad == "":   # full to the brim, though no pickup was refused: never "320 of 320" (vision, 29 Dec)
 				_me.remove_meta("hold_full")
+				bad = await _look("brim", CrewLine.HOLD_FULL_CREW, false, func(): _at(_me, Vector3(0, 6000, 0)))
+			if bad == "":   # some of it gone, nobody cuts
+				econ.store().take(_me, "ferrite_ore", 30.0)
 				_me.remove_meta("mined_t")
 				bad = await _look("hold", "HOLD · ", false, func(): _at(_me, Vector3(0, 6000, 0)))
 			econ.store().take(_me, "ferrite_ore", 99999.0)
