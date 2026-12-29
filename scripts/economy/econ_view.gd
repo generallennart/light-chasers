@@ -414,6 +414,7 @@ func wreck_added(id: int, pos: Vector3, radius: float, cells: Array, basis: Basi
 	if hull != "":   # a find: the ship it was, in two halves, and a few bits round them
 		root.add_child(BrokenHull.make(hull, id))
 		cells = _bits_round(radius, rng)
+	var whole := 20 if hull == "" else 0   # so many pieces are drawn with all their parts
 	var loose := cells.is_empty()
 	if loose:
 		# No hull given (spilled cargo, drill scrap): a small knot of torn parts.
@@ -435,7 +436,7 @@ func wreck_added(id: int, pos: Vector3, radius: float, cells: Array, basis: Basi
 		# Big wrecks (finds): past 20 pieces each one is a single charred stub
 		# mesh (draw calls), the first 20 already say what it was.
 		var holder: Node3D
-		if n_c > 20:
+		if n_c > whole:
 			var st := MeshInstance3D.new()
 			var ms: Dictionary = Art.meshes(type)
 			st.mesh = ms.wreck if ms.wreck else ms.body
@@ -456,7 +457,7 @@ func wreck_added(id: int, pos: Vector3, radius: float, cells: Array, basis: Basi
 		var nat: Vector3i = Art.native(type)
 		holder.scale = Vector3.ONE * ShipScript.CELL * rng.randf_range(0.85, 1.0) / float(maxi(nat.x, maxi(nat.y, nat.z)))
 		root.add_child(holder)
-		if n_c <= 20 and rng.randf() < 0.45:
+		if n_c <= whole and rng.randf() < 0.45:
 			# A torn hull plate or a bent frame spar hanging off it.
 			var pl := MeshInstance3D.new()
 			var bm := BoxMesh.new()
@@ -482,7 +483,7 @@ func wreck_added(id: int, pos: Vector3, radius: float, cells: Array, basis: Basi
 ## Cells for a few loose parts round a broken hull, in its own space.
 static func _bits_round(radius: float, rng: RandomNumberGenerator) -> Array:
 	var out := []
-	for k in 5:
+	for k in 3:
 		var way := Vector3(rng.randf_range(-1, 1), rng.randf_range(-0.5, 0.5), rng.randf_range(-1, 1)).normalized()
 		out.append(Vector3i((way * radius * rng.randf_range(0.35, 0.7) / ShipScript.CELL / 1.15).round()))
 	return out

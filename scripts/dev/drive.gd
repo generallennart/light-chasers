@@ -610,21 +610,24 @@ func _do(line: String) -> void:
 					print("[drive] bare ", w[1], " at ", q._subs[0].get_camera_3d().unproject_position(_spot))
 		"cost":   # cost NAME: frame time with and without every node whose name begins so, in turns
 			var parts: Array = get_tree().root.find_children(w[1] + "*", "Node3D", true, false)
-			var took := [0.0, 0.0]
-			for round_no in 40:
+			var took := [[], []]   # the middle of many, so one hiccup does not count
+			for round_no in 80:
 				for p: Node3D in parts:
 					if is_instance_valid(p):
 						p.visible = round_no % 2 == 0
-				for skip in 2:
+				await get_tree().process_frame
+				for f in 2:
+					var t0 := Time.get_ticks_usec()
 					await get_tree().process_frame
-				var t0 := Time.get_ticks_usec()
-				for f in 3:
-					await get_tree().process_frame
-				took[round_no % 2] += (Time.get_ticks_usec() - t0) / 60000.0
+					took[round_no % 2].append((Time.get_ticks_usec() - t0) / 1000.0)
 			for p: Node3D in parts:
 				if is_instance_valid(p):
 					p.visible = true
-			print("[drive] cost %s parts %d with %.1f without %.1f ms: %.1f %%" % [w[1], parts.size(), took[0], took[1], (took[0] / took[1] - 1.0) * 100.0])
+			for t: Array in took:
+				t.sort()
+			var yes: float = took[0][took[0].size() / 2]
+			var no: float = took[1][took[1].size() / 2]
+			print("[drive] cost %s parts %d with %.1f without %.1f ms: %.1f %%" % [w[1], parts.size(), yes, no, (yes / no - 1.0) * 100.0])
 		"claim":   # somebody of my team has sat down in the abandoned ship
 			for q in _arena().ships.values():
 				if q.team == Finds.TEAM:
