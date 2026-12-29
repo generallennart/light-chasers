@@ -437,10 +437,19 @@ func _ready() -> void:
 		var eg: Node = load("res://scripts/dev/echo_guard.gd").new()
 		eg.rules = match_rules
 		add_child(eg)
+	if "--early-arrow" in OS.get_cmdline_user_args() and match_rules:
+		var ea: Node = load("res://scripts/dev/early_arrow.gd").new()
+		ea.arena = self
+		add_child(ea)
 	if "--ring-arrow" in OS.get_cmdline_user_args() and match_rules:
 		var ra: Node = load("res://scripts/dev/ring_arrow.gd").new()
 		ra.arena = self
 		add_child(ra)
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--way-time") and match_rules:
+			var wt: Node = load("res://scripts/dev/way_time.gd").new()
+			wt.arena = self
+			add_child(wt)
 	if "--home-way" in OS.get_cmdline_user_args() and match_rules:
 		var hw: Node = load("res://scripts/dev/home_way.gd").new()
 		hw.rules = match_rules

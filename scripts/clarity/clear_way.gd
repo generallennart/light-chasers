@@ -19,7 +19,7 @@ const GATE_COS := 0.82             # nose / heading within ~35 deg of a gate
 const LINGER := 20.0               # s it stays after the key is let go (time to turn)
 const OFF_WAY := 6.0               # s flying another way before it gives up
 const N := 128                     # grid cells across the play disc
-const BUILD_MS := 1.5              # ms of a frame spent on the grid (ready before it is needed)
+static var BUILD_MS := 1.5              # ms of a frame spent on the grid (ready before it is needed)
 const COST_IN := 40.0              # a blocked cell costs this many free ones: only where no way round exists
 const COST_STAR := 60.0            # by the star or between a pair: only to get out of there
 const COST_NEAR := 3.0             # next to a blocked cell: keep a margin where there is room
@@ -75,7 +75,7 @@ static func over_word(up: float) -> String:
 ## Status line while the cruise crawls (the stop has its own note).
 static func crawl_line() -> String:
 	if no_way and Defs.game_time() - _seen_in <= 1.0:
-		return "CRUISE SLOWED: nebula"
+		return "CRUISE SLOWED: " + str(NAME.get(kind, kind))
 	if not active or not crawl or Defs.game_time() - _seen_in > 1.0:
 		return ""   # out of it: the arrow may still lead round, but nothing slows you
 	return "CRUISE SLOWED: %s. Clear way: follow the arrow" % NAME.get(kind, kind)
@@ -152,7 +152,10 @@ static func _still_following(ship: Node, now: float) -> bool:
 	var flat := Vector3(1, 0, 1) if _over.is_empty() else Vector3.ONE   # over a ring it goes straight up or down
 	var to: Vector3 = (point - ship.global_position) * flat
 	var v: Vector3 = (ship.velocity as Vector3) * flat
-	if v.length() < 20.0 or v.normalized().dot(to.normalized()) > 0.5:
+	# A heavy ship swings its nose round long before its flight follows: turning to
+	# the arrow is following it (a Vanguard lost it every time it came out of a cloud).
+	var nose: Vector3 = (-ship.global_basis.z * flat).normalized()
+	if v.length() < 20.0 or v.normalized().dot(to.normalized()) > 0.5 or nose.dot(to.normalized()) > 0.7:
 		_off_t = -1.0
 	elif _off_t < 0.0:
 		_off_t = now
@@ -204,6 +207,7 @@ static func update(arena: Node, ship: Node, hud = null, force := false) -> void:
 	if not _over.is_empty():
 		_over["up"] = ship.global_basis.y.y * signf(_over.h)
 	var w: Array = why(g, ship)
+	var compared := false
 	if lesson_words != "":
 		kind = str(w[0]) if w[0] != "" else "lesson"
 		crawl = w[0] != "" and w[1]
@@ -224,8 +228,22 @@ static func update(arena: Node, ship: Node, hud = null, force := false) -> void:
 		_seen = now
 		_seen_in = now
 		_off_t = -1.0
-	elif active and sys_id == sid0 and _still_following(ship, now):
-		w = [kind, crawl]
+	elif active and sys_id == sid0 and (_still_following(ship, now) or now - _up_t < SHOWN and ship.get("cruise")):
+		w = [kind, crawl]   # once up it stays a moment: no blinking as the nose swings over a cloud's edge
+	elif early and ready:
+		var run := _paper if not active else {}
+		if active and _off_t >= 0.0 and now - _off_t >= OFF_WAY:   # you saw it and fly on: not again for the same goal
+			_passed_at = _early_led
+			_passed_t = now
+		clear()
+		_paper = run
+		var k := _look_ahead(g, ship, sid0, sy0, hud, now)
+		if k == "":
+			return
+		w = [k, false]
+		compared = true
+		_seen = now
+		_off_t = -1.0
 	else:
 		clear()
 		return
@@ -244,7 +262,7 @@ static func update(arena: Node, ship: Node, hud = null, force := false) -> void:
 			_next = 0.0
 		if now < _next:
 			return
-	var comparing: bool = not _paper.is_empty() and not _paper.has("leads") and _paper.get("sys") == sid and w[0] == "nebula"
+	var comparing: bool = not _paper.is_empty() and not _paper.has("leads") and _paper.get("sys") == sid and w[1]
 	if comparing and not _compare(g, sid, sy, BUILD_MS):
 		return
 	_next = now + EVERY
@@ -257,6 +275,9 @@ static func update(arena: Node, ship: Node, hud = null, force := false) -> void:
 	inside = (crawl and _seen_in == now) or blocked(g, kind, sy, sid, local, t)
 	# The goal.
 	var gl = _goal_of(g, ship, sid, sy, hud)
+	if not kept and now - _led_at < STILL_THERE and _led_sys == sid \
+			and (gl == null or gl[1] == "gate" and _led.distance_to(ship.global_position) < (gl[0] as Vector3).distance_to(ship.global_position)):
+		gl = [_led, "gate"]   # held once more short of where it was led: on there, not to a gate far behind or just "out"
 	var gpos: Vector3
 	if kept and (gl == null or gl[1] != "goal"):
 		gpos = goal - off
@@ -279,12 +300,13 @@ static func update(arena: Node, ship: Node, hud = null, force := false) -> void:
 		return
 	if pts.is_empty():
 		pts = _route(g, sid, sy, local, gpos, t)
-	# A nebula may be crossed on purpose (nobody sees far in it), and often it is
-	# the quicker way: an arrow only where going round saves time.
-	var worth := kind != "nebula" or active
+	# What only slows is often crossed quicker than flown round (and in a nebula
+	# nobody sees far): an arrow only where going round saves time. The way out of
+	# a soot cloud led back to where the ship came from, again and again (map 11).
+	var worth := not crawl or active or compared
 	if not worth:
 		if not comparing:
-			_begin(sy, pts)
+			_begin(sy, pts, kind)
 			_paper["sys"] = sid
 			if not _compare(g, sid, sy, BUILD_MS):
 				_next = 0.0
@@ -293,8 +315,9 @@ static func update(arena: Node, ship: Node, hud = null, force := false) -> void:
 		_paper = {}
 	if not worth and inside:
 		var seen_in := _seen_in
+		var held := kind
 		clear()
-		kind = "nebula"
+		kind = held
 		sys_id = sid
 		_seen_in = seen_in
 		no_way = true
@@ -305,10 +328,116 @@ static func update(arena: Node, ship: Node, hud = null, force := false) -> void:
 	if (pts[1] as Vector3).distance_to(local) < NEXT_M and pts.size() > 2:
 		best = 2
 	point = (pts[best] as Vector3) + off
+	if goal_kind == "gate":
+		_led = gl[0] if gl != null and not kept else goal
+		_led_at = now
+		_led_sys = sid
 	path = [ship.global_position]
 	for i in range(best, pts.size()):
 		path.append((pts[i] as Vector3) + off)
+	if not active:
+		_up_t = now
 	active = true
+
+
+## Before anything holds the cruise: a pilot who cruises at a gate or an Outpost
+## through a region that will hold it sees the way round at once, not at its edge
+## (29 Dec 2026: flying up to it and back again cost 20 to 50 s in every system).
+const EARLY_COS := 0.94            # the nose within 20 deg of where it goes
+const EARLY_FAR := 12000.0         # m: nearer than this just fly
+static var early := true
+const SHOWN := 4.0                 # s an arrow stays at least, while you cruise
+static var _up_t := -1000.0
+const PASSED := 45.0               # s without an early arrow to a goal after you flew on past one
+static var _passed_at := Vector3.INF
+static var _passed_t := -1000.0
+const STILL_THERE := 60.0          # s after an arrow in which its goal, if nearer, counts before what the nose is on
+static var _led := Vector3.INF
+static var _led_at := -1000.0
+static var _led_sys := -1              # places of all systems share one origin: a place means nothing without it
+const EARLY_OTHER := 5.0           # s of flying at another place than the one it led to, before it speaks again
+static var _early_next := 0.0
+static var _early_led := Vector3.INF   # where the last early arrow led
+static var _early_at := Vector3.INF    # what the nose is on, and since when
+static var _early_t := 0.0
+static var _early_sys := -1
+static func _look_ahead(g, ship: Node, sid: int, sy: Dictionary, hud, now: float) -> String:
+	if not ship.get("cruise") or ship.cruise_state != 2 or ShipSystems.in_fight(ship, g.arena):
+		_paper = {}
+		return ""
+	if _paper.get("early", "") == "":
+		_paper = {}
+		if now < _early_next:
+			return ""
+		_early_next = now + 1.0
+		var gl = _goal_of(g, ship, sid, sy, hud)
+		if gl == null or _arriving(g, ship, sid, sy):
+			return ""
+		var a: Vector3 = (ship.global_position - sy.offset) * Vector3(1, 0, 1)
+		var b: Vector3 = (gl[0] - sy.offset) * Vector3(1, 0, 1)
+		var nose: Vector3 = (-ship.global_basis.z * Vector3(1, 0, 1)).normalized()
+		if a.distance_to(b) < EARLY_FAR or nose.dot(a.direction_to(b)) < EARLY_COS:
+			return ""
+		if _early_at.distance_to(gl[0]) > 5000.0:
+			_early_at = gl[0]
+			_early_t = now
+		if _early_sys == sid and _early_led.distance_to(gl[0]) > 5000.0 and now - _early_t < EARLY_OTHER:
+			return ""   # turning past another gate is not flying at it
+		if now - _passed_t < PASSED and _passed_at.distance_to(gl[0]) < 5000.0:
+			return ""
+		var k := _first_held(g, sid, sy, a, b)
+		if k == "":
+			return ""
+		var pts := _route(g, sid, sy, a, b, g.phenomena.clock() if g.get("phenomena") else 0.0)
+		if pts.size() <= 2:
+			return ""
+		_begin(sy, pts, k)
+		_paper["early"] = k
+		_paper["sys"] = sid
+		if k == "dust":
+			_paper["leads"] = true   # it stops the cruise: there is no other way
+	if not _compare(g, sid, sy, BUILD_MS):
+		return ""
+	var kind_: String = _paper.early if _paper.leads else ""
+	_paper = {}
+	if kind_ == "":
+		_early_next = now + 4.0
+	else:
+		_early_led = _early_at
+		_early_sys = sid
+	return kind_
+
+
+## Coming up to a gate or an Outpost: the nose may cross another one far behind it.
+static func _arriving(g, ship: Node, sid: int, sy: Dictionary) -> bool:
+	var at: Array = sy.get("links", []).filter(func(to): return sy.jumps.has(to)).map(func(to): return (sy.jumps[to] as Vector3) + sy.offset)
+	for b in g.arena.ships.values():
+		if is_instance_valid(b) and b.alive and b != ship and MatchRules.is_base(b) and g.ship_system(b) == sid:
+			at.append(b.global_position)
+	for p: Vector3 in at:
+		var to: Vector3 = p - ship.global_position
+		if to.length() < EARLY_FAR and to.dot(ship.velocity) > 0.0:
+			return true
+	return false
+
+
+## What holds a cruise first on the straight line ("" = nothing does).
+static func _first_held(g, sid: int, sy: Dictionary, a: Vector3, b: Vector3) -> String:
+	var t: float = g.phenomena.clock() if g.get("phenomena") else 0.0
+	var n := maxi(int(a.distance_to(b) / _cell(sy) * 2.0), 1)
+	var first := ""
+	for i in range(1, n):
+		var p := a.lerp(b, float(i) / n)
+		var c := _to_cell(sy, p)
+		if _mask[c.y * N + c.x] == 0 or _mask[c.y * N + c.x] == 2:
+			continue
+		for k: String in _kinds:
+			if blocked(g, k, sy, sid, p, t):
+				if k == "dust":
+					return k   # dust anywhere on it stops you: that counts most
+				if first == "":
+					first = k
+	return first
 
 
 ## Roughly how long a way takes: slow through what holds a cruise; in the open as
@@ -320,8 +449,8 @@ static func saves(sy: Dictionary, pts: Array) -> bool:
 
 ## No arrow may lead to a slower way (vision 29 Dec 2026): before it comes up,
 ## both ways are flown on paper through all that slows a ship, not nebulae alone.
-static func leads(g, sid: int, sy: Dictionary, pts: Array) -> bool:
-	_begin(sy, pts)
+static func leads(g, sid: int, sy: Dictionary, pts: Array, ahead := "nebula") -> bool:
+	_begin(sy, pts, ahead)
 	while not _compare(g, sid, sy, 1000.0):
 		pass
 	return _paper.leads
@@ -330,10 +459,10 @@ static func leads(g, sid: int, sy: Dictionary, pts: Array) -> bool:
 ## The comparison runs a little per frame, like the grid (whole it takes 25 ms).
 const PAPER_TOP := 22.0   # m/s
 static var _paper := {}   # {pts, runs: [round, straight], leads}
-static func _begin(sy: Dictionary, pts: Array) -> void:
+static func _begin(sy: Dictionary, pts: Array, ahead := "nebula") -> void:
 	var run := func(way: Array) -> Dictionary: return {"way": way, "t": 0.0, "v": PAPER_TOP * 8.0, "pulse": 0.0, "seg": 0, "x": 0.0, "done": false}
 	_paper = {"pts": pts, "runs": [run.call(pts), run.call([pts[0], pts[-1]])]}
-	if not saves(sy, pts):
+	if ahead == "nebula" and not saves(sy, pts):   # (the quick guess knows clouds only: a belt is far slower)
 		_paper["leads"] = false
 
 
