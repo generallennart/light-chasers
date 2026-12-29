@@ -86,7 +86,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _store, _core_words, _region, _pilot_ore, _one_fight, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _one_word, _calm_seat, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _gun_window, _gun_tab, _news_names, _lone, _lone_own, _one_page, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _arrives, _jumped, _dies]:   # the ones that move the ship away last
+	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _store, _core_words, _region, _pilot_ore, _one_fight, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _one_word, _calm_seat, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _gun_window, _gun_tab, _news_names, _lone, _lone_own, _one_page, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _arrives, _jumped, _dies]:   # the ones that move the ship away last
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -2642,6 +2642,7 @@ func _ore_names() -> String:
 		_me.ang_velocity = Vector3.ZERO
 		_me.global_position = spot
 		_me.look_at(rock)
+	await _wait(0.2)   # it looks there first: the view took the way it pointed before
 	_ctl._set_heading_from(_me)
 	await _wait(1.5)
 	var out := "" if gh.ore_said.is_empty() else "without TAB: %s" % gh.ore_said
@@ -4585,6 +4586,63 @@ func _calm() -> String:
 	return ""
 
 
+## Only a click fires. A pilot who clicked before and stands up, sits down again, or
+## takes the helm of the next ship looses no volley with it (29 Dec: each of them did).
+func _sits_quiet() -> String:
+	var first: Node = _me
+	var was: Vector3 = _me.global_position
+	var seat: Vector3i = ShipInterior.seat_tile(_me, "helm")
+	var gun: int = range(_me.types.size()).filter(func(i): return _me.seat_of[i] == "helm" and Defs.MODULES[_me.types[i]].has("weapon"))[0]
+	arena.galaxy.place(_me, int(_me.system), was + Vector3(0, 3000, 0))
+	var full := func() -> bool:
+		for _k in 100:
+			await _wait(0.1)
+			if _me.charges[gun] >= 1.0:
+				return true
+		return false
+	var kept := func() -> bool:   # nothing left the gun for a second
+		var least := 1.0
+		for _k in 10:
+			await _wait(0.1)
+			least = minf(least, _me.charges[gun])
+		return least >= 0.98
+	var out := "" if await full.call() else "the pilot's gun never loads"
+	_ctl._volley += 1
+	if out == "" and await kept.call():
+		out = "a click fires nothing: nothing was tested"
+	if not await full.call() and out == "":
+		out = "the gun does not load again"
+	var says := []
+	arena._put_on_foot(1, _me.ship_id, ShipInterior.tile_center(seat))
+	arena._sync_crew.rpc(arena.crew)
+	says.append(["stands up", await kept.call()])
+	await full.call()
+	arena._put_in_seat(1, _me.ship_id, "helm")
+	arena._sync_crew.rpc(arena.crew)
+	says.append(["sits down again", await kept.call()])
+	var id: int = arena.spawn_ship_at(int(first.team), "Sawfish", DesignLib.get_design("Sawfish"), first.global_position + Vector3(0, 900, 0), 0.0, int(first.system))
+	await _wait(0.5)
+	_me = arena.ships.get(id)
+	await full.call()
+	arena._put_in_seat(1, id, "helm")
+	arena._sync_crew.rpc(arena.crew)
+	says.append(["takes the helm of the next ship", await kept.call()])
+	_ctl._volley += 1
+	var fires: bool = not await kept.call()
+	print("[hints] quiet when one %s, a click there fires %s" % [says, fires])
+	for row: Array in says:
+		if out == "" and not row[1]:
+			out = "who %s looses a volley nobody clicked" % row[0]
+	if out == "" and not fires:
+		out = "in the next ship the first click fires nothing"
+	arena._put_in_seat(1, first.ship_id, "helm")
+	arena._sync_crew.rpc(arena.crew)
+	_me = first
+	arena.galaxy.place(_me, int(_me.system), was)
+	await _wait(0.5)
+	return out
+
+
 ## A Thresher at a hot wreck, then biting one: told in place of the hook's words.
 func _grinds() -> String:
 	_hold = Callable()
@@ -5304,9 +5362,10 @@ func _every_page() -> String:
 		"builder": [func() -> void: mb.open(), func() -> void: mb.close()]}
 	var out := ""
 	var was: Vector3 = _me.global_position
+	var up := maxf(9000.0, GalaxyGen.radius_of(arena.galaxy.system(int(_me.system))) * arena.galaxy.PLANE_H * 1.15)   # above the plane, in a big system too
 	for shot: bool in [false, true]:
 		for name_: String in pages:
-			_me.global_position = was + Vector3(0, 9000, 0)
+			_me.global_position = was + Vector3(0, up, 0)
 			_me.velocity = Vector3.ZERO
 			_ctl._shot_incoming = shot
 			pages[name_][0].call()

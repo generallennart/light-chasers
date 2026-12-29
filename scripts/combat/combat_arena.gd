@@ -2545,6 +2545,9 @@ func _home_rebuild_wait(peer: int) -> float:
 func _put_in_seat(peer: int, ship_id: int, seat: String) -> void:
 	if team_out(int(crew[peer].team)):
 		return   # they watch: no way back into a body
+	if ships.has(ship_id) and ships[ship_id].inputs.has(seat):   # the clicks of whoever sat there are not theirs
+		ships[ship_id].inputs[seat] = ships[ship_id].inputs[seat].duplicate()
+		ships[ship_id].inputs[seat].erase("volley")
 	if ships.has(ship_id) and not ships[ship_id].design.get("base", false):
 		crew[peer]["home"] = ships[ship_id].get_meta("slot", 0)
 		crew[peer]["own"] = ship_id   # the ship you last sat in (yard prints all share slot 0)
