@@ -54,7 +54,10 @@ func mark(kind: String, last: bool) -> void:
 	if not last:
 		_t["_" + kind] = now
 	elif _t.has("_" + kind):
-		_t.get_or_add(kind, []).append((now - int(_t["_" + kind])) / 1000.0)
+		var all: Array = _t.get_or_add(kind, [])
+		if kind == "phys" and all.size() % 600 == 0:
+			_t.get_or_add("ships", []).append([_alive().size(), _alive().reduce(func(c, s): return c + s.types.size(), 0)])
+		all.append((now - int(_t["_" + kind])) / 1000.0)
 
 
 func _ready() -> void:
@@ -155,7 +158,9 @@ func _run() -> void:
 	# A long one, stretch by stretch: does it get dearer?
 	var all: Array = _t.get("phys", [])
 	for k in all.size() / 7200:
-		print("[step] minutes %d to %d: %s" % [k * 2, k * 2 + 2, _say(all.slice(k * 7200, (k + 1) * 7200))])
+		var up2: Array = _t.ships.slice(k * 12, (k + 1) * 12)
+		print("[step] minutes %d to %d: %s, ships %.1f, parts %d" % [k * 2, k * 2 + 2, _say(all.slice(k * 7200, (k + 1) * 7200)),
+			up2.reduce(func(c, e): return c + e[0], 0.0) / up2.size(), up2.reduce(func(c, e): return c + e[1], 0) / up2.size()])
 	get_tree().quit()
 
 
@@ -304,8 +309,9 @@ func _floor(s: Node, k: int) -> Vector3:
 func _say(a: Array) -> String:
 	if a.is_empty():
 		return "-"
+	a = a.duplicate()   # the caller reads it in the order it happened
 	a.sort()
-	return "mean %.1f median %.1f p95 %.1f ms" % [a.reduce(func(c, x): return c + x, 0.0) / a.size(), a[a.size() / 2], a[int(a.size() * 0.95)]]
+	return "mean %.1f median %.1f p95 %.1f longest %.0f ms" % [a.reduce(func(c, x): return c + x, 0.0) / a.size(), a[a.size() / 2], a[int(a.size() * 0.95)], a[-1]]
 
 
 func _mend() -> void:

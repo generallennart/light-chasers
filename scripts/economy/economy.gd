@@ -1080,6 +1080,22 @@ func quote_design(team: int, d: Dictionary) -> Dictionary:
 ## What a design costs, part by part: never changes while the design does not.
 ## The yard keeps it, so asking what the store pays of it is cheap.
 func bill_of(d: Dictionary) -> Dictionary:
+	# Kept: every bot team asks for every warship's bill each few seconds, and all
+	# of that fell into one step.
+	var key := [hash(d.cells), d.cells.size(), hash(d.doors) if d.has("doors") else -1, Supply.store_mult, arena.get("galaxy") != null]
+	if not _bills.has(key):
+		if _bills.size() >= EconDefs.BILLS_KEPT:
+			_bills.clear()
+		_bills[key] = _bill_of(d)
+	var bill: Dictionary = _bills[key].duplicate()
+	bill.cost = bill.cost.duplicate()
+	return bill
+
+
+var _bills := {}
+
+
+func _bill_of(d: Dictionary) -> Dictionary:
 	d = DesignLib.flying(d)
 	var cost := EconDefs.design_cost(d)
 	var value := EconDefs.value_of(cost)   # of the parts: what the yard works on
