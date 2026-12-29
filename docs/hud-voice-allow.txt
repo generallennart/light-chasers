@@ -39,3 +39,5 @@ HELD by the Vanguard's tractor · free in 9 s	jump_plate.gd puts the ship's name
 nose to the Vanguard · a drive hit stops the jump	jump_plate.gd puts the ship's name in
 Lena's game has v0.23.1, you have v0.24. Both need v0.24.	net.gd puts the host's name in
 Lena's game has an older version, you have v0.24. Both need v0.24.	net.gd puts the host's name in
+the REACTOR is making one	SupplyBars.making writes it after "NO BATTERY: "
+the REACTOR is BROKEN	SupplyBars.making writes it after "NO BATTERY: "

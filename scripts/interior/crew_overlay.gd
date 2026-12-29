@@ -1933,10 +1933,10 @@ func _way_line(s: Node, cam: Camera3D) -> void:
 			pts.append(cam.unproject_position(w))
 		if behind or absf(_area(pts)) < 4.0:
 			continue
-		var run := 0.55 + 0.45 * maxf(0.0, cos(TAU * (_t * 0.9 - k * 0.16)))   # the light runs along it, away from you
+		var run := 0.8 + 0.2 * maxf(0.0, cos(TAU * (_t * 0.9 - k * 0.16)))   # the light runs along it, away from you
 		var rim := pts.duplicate()
 		rim.append(pts[0])
-		draw_polyline(rim, Color(0, 0, 0, 0.85), 4.0, true)
+		draw_polyline(rim, Color(0, 0, 0, 0.95), 6.0, true)
 		draw_colored_polygon(pts, Color(WANT, run))
 		var mid := cam.unproject_position(xf * at)
 		if get_viewport_rect().grow(-50.0).has_point(mid) and mid.y > 130.0 and not Clarity.under_hud(Rect2(mid - Vector2(60, 50), Vector2(120, 60))):
