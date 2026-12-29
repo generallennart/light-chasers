@@ -108,10 +108,11 @@ static func nest_design() -> Dictionary:
 				part = "hull"
 			cells.append([part, col - 2, 0, r - 2, "", ""])
 	# Three heavy guns look out over the bow, two on the roof and one under the
-	# hull, and one small one looks back, where its goods lie: which side you
-	# come from is up to you (vision, 28 Dec; specs/nest-danger-plan.md). On the
+	# hull, and one looks back, where its goods lie: which side you come from is
+	# up to you, but nobody leaves unhurt (vision, 28 and 29 Dec; specs/nest-danger-plan.md,
+	# nest-hurts-plan.md: a lone Ranger with three aboard goes home with about 82 % hull). On the
 	# roof, not in the hull: walled in they never bore on a ship level with it.
-	var guns := [["laser_m", 0, 0, 1, "front"], ["laser_m", 3, 0, 1, "front"], ["laser", 2, 3, 1, "back"], ["laser_m", 1, 0, -1, "front"]]   # part, column, row, deck, where it looks
+	var guns := [["laser_m", 0, 0, 1, "front"], ["laser_m", 3, 0, 1, "front"], ["laser_m", 2, 3, 1, "back"], ["laser_m", 1, 0, -1, "front"]]   # part, column, row, deck, where it looks
 	for n in guns.size():
 		var g: Array = guns[n]
 		cells.append([g[0], g[1] - 2, g[3], g[2] - 2, "gun%d" % (n + 1), g[4]])
@@ -183,7 +184,7 @@ func nests() -> Array:
 	return out
 
 
-## "Holds 160 Volatiles, 16 Neutronium. Heavy guns to the front, open from behind. Two guards.", for who points at it on
+## "Holds 160 Volatiles, 16 Neutronium. Heavy guns: three to the front, one behind. Two guards.", for who points at it on
 ## the map and has scouted its system.
 static func nest_words(n: Array) -> String:
 	var goods := PackedStringArray()
@@ -191,7 +192,7 @@ static func nest_words(n: Array) -> String:
 		if n[2][kind] >= 1.0:
 			goods.append("%d %s" % [int(n[2][kind]), Items.KINDS[kind].name])
 	return ("Holds %s. " % ", ".join(goods) if not goods.is_empty() else "") \
-		+ "Heavy guns to the front, open from behind. " + ["No guards.", "One guard.", "Two guards.", "Three guards."][clampi(n[3], 0, 3)]
+		+ "Heavy guns: three to the front, one behind. " + ["No guards.", "One guard.", "Two guards.", "Three guards."][clampi(n[3], 0, 3)]
 
 
 ## Where in this run of four groups the led one comes: by chance, so that
