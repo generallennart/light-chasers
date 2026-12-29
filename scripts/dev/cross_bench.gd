@@ -81,6 +81,19 @@ func _ready() -> void:
 					if chain:
 						r["chain"] = 0
 					slung.append(r)
+		var ore: Array = s.features.filter(func(f): return f.has("trio"))
+		if hand and not ore.is_empty():
+			for k in ([int(OS.get_environment("ORE_ONE"))] if OS.has_environment("ORE_ONE") else [0, 1, 2]):   # each cluster from each gate, on to the other one
+				var best: Array = s.pockets.filter(func(p): return p.rich and BeltField.trio_in(ore[0], p.pos) == k)
+				if best.is_empty():
+					continue
+				best.sort_custom(func(x, y): return (x.pos as Vector3).distance_to(BeltField.trio_spots(ore[0])[k]) < (y.pos as Vector3).distance_to(BeltField.trio_spots(ore[0])[k]))
+				for back in [false, true]:
+					var a: Vector3 = s.jumps.values()[gates[int(back)]]
+					var b: Vector3 = s.jumps.values()[gates[1 - int(back)]]
+					var r := _start(s, a, best[0].pos, ship, 40.0 * k)
+					r.merge({"who": ship, "way": false, "s": s, "b": b, "far": a.distance_to(b), "back": back, "ore": best[0].pos, "from": a, "k": k, "phase": 0, "in": 0.0, "wait": 0.0}, true)
+					slung.append(r)
 	if hand:
 		runs.clear()   # both flights by the same hand, no others
 	runs.append_array(slung)
@@ -94,6 +107,10 @@ func _ready() -> void:
 			_count(r.s, r.b, r, t)
 	for r in slung:
 		runs.erase(r)
+		if r.has("ore"):
+			print("CROSS ORE %s seed %d %s%s cluster %d: %.0f km to its ore in %.0f s, on to the other gate %.0f s, hull lost %.0f%%%s" % ["ok  " if r.done and not r.died and r.hp_now > r.hp * 0.9 else "OVER", int(g.data.seed), r.who, " back" if r.back else "", r.k,
+				(r.from as Vector3).distance_to(r.ore) / 1000.0, r.in, r.t - r.in - 10.0, 100.0 * (1.0 - r.hp_now / r.hp), "; " + str(r.harm) if r.has("harm") else ""])
+			continue
 		if not r.has("chain"):
 			continue
 		if hand:
@@ -158,6 +175,9 @@ func _start(s: Dictionary, a: Vector3, b: Vector3, ship: String, up: float) -> D
 func _steer(s: Dictionary, b: Vector3, r: Dictionary) -> void:
 	if r.done or not is_instance_valid(r.me) or not r.me.alive:
 		return
+	if r.has("ore"):
+		_mine_trip(s, b, r)
+		return
 	if drop > 0 and r.has("chain") and (r.has("drop") or rules.galaxy.phenomena.chain_run(r.me) >= drop):
 		_let_go(s, r)
 		return
@@ -200,6 +220,33 @@ func _steer(s: Dictionary, b: Vector3, r: Dictionary) -> void:
 		to = _by_hand(r, to.normalized())
 	r.me.set_meta("dev_helm", {"pilot": 1, "lock": false, "heading": to.normalized(), "move": Vector3(0, 0, -1), "volley": 0,
 		"cruise": (-r.me.global_basis.z).dot(to.normalized()) > (0.2 if s.features.any(func(f): return f.has("split") or f.has("trio")) or r.has("chain") else 0.6)})   # (into a gorge, along a chain and through an ore belt's opening a pilot holds SHIFT through the turns)
+
+
+## Into an ore cluster by hand: the nose at a rich field deep in it, SHIFT held
+## until close, W to it, 10 s there, then SHIFT with the nose at the other gate.
+func _mine_trip(s: Dictionary, b: Vector3, r: Dictionary) -> void:
+	var goal: Vector3 = s.offset + (r.ore if r.phase < 2 else b)
+	if r.phase != 1 and OS.has_environment("ORE_WAY"):   # the clear way in and out instead of straight
+		goal = rules.galaxy.way_round(r.me, goal)
+	var way: Vector3 = goal - r.me.global_position
+	var v: float = r.me.velocity.length()
+	if OS.has_environment("CROSS_TRACE") and Engine.get_physics_frames() % 600 == 0:
+		print("MINE %d%s %.0f s phase %d: %.1f km off, v %.0f, nose off %.0f, cruise %d, hull %.0f%%" % [r.k, " back" if r.back else "", r.t, r.phase, way.length() / 1000.0, v, rad_to_deg((-r.me.global_basis.z).angle_to(way)), r.me.cruise_state, 100.0 * rules._hp_sum(r.me) / r.hp])
+	var go := Vector3(0, 0, -1)
+	var shift := true
+	if r.phase == 0:
+		shift = way.length() > v * 2.5 + 900.0
+		go = go if way.length() > 900.0 or v < 60.0 else Vector3.ZERO
+		if way.length() < 1200.0:
+			r.phase = 1
+			r.in = r.t
+	if r.phase == 1:
+		shift = false
+		go = Vector3.ZERO
+		if r.t - r.in > 10.0:
+			r.phase = 2
+	var to: Vector3 = _by_hand(r, way.normalized())
+	r.me.set_meta("dev_helm", {"pilot": 1, "lock": false, "heading": to, "move": go, "volley": 0, "cruise": shift and (-r.me.global_basis.z).dot(to) > 0.2})
 
 
 ## --cross-drop=N: after the Nth sling the hand lets SHIFT go, W held and the

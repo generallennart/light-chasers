@@ -54,6 +54,14 @@ func _ready() -> void:
 	g.place(a, s.id, s.offset + out + Vector3(0, 0, 2000))
 	await _hold([a, b], 1.5)
 	_check(id in g.contacts[0] or g.phenomena.sight_limit(b.global_position, int(s.id)) < 2000.0, "outside the cluster it is seen 2 km off")
+	# On arrival its name comes first, until a danger is the nearer thing on the course.
+	var ore := PhenomenaArt.ORE_LINE
+	var gas := "GAS GIANT · crushing deep inside"
+	var on := Vector3.FORWARD
+	_check(Galaxy.first_danger([[gas, Vector3(20000, 0, 0)], [ore, on * 80000.0]], Vector3.ZERO, Vector3.ZERO) == ore, "standing still the cluster has the name")
+	_check(Galaxy.first_danger([[gas, on * 20000.0], [ore, on * 80000.0]], Vector3.ZERO, on * 500.0) == gas, "a nearer danger on the course takes it")
+	_check(Galaxy.first_danger([[gas, on * 40000.0], [ore, on * 20000.0]], Vector3.ZERO, on * 500.0) == ore, "a danger behind the cluster does not")
+	_check(Galaxy.first_danger([[gas, Vector3(20000, 0, 0)]], Vector3.ZERO, Vector3.ZERO) == gas, "without clusters all is as before")
 	print("ORE GUARD %s" % ("PASS" if _bad == 0 else "FAIL (%d)" % _bad))
 	get_tree().quit(int(_bad > 0))
 

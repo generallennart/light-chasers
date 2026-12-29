@@ -315,7 +315,7 @@ static func in_ore(s: Dictionary, local: Vector3) -> bool:
 
 
 ## As split_speed; off every straight way the rock's own pace.
-const TRIO_SPEED := 450.0      # m/s, a Dart's cruise among the ore
+const TRIO_SPEED := 900.0      # m/s, a Dart's cruise among the ore
 const TRIO_WAY := 5000.0       # m beside a straight way where its speed still counts as much as this
 static func trio_speed(f: Dictionary, local: Vector3) -> float:
 	var p := Vector2(local.x, local.z)
