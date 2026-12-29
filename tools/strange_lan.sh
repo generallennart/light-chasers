@@ -3,6 +3,7 @@
 # the seconds that are really left, and the clock of an armed strange seed. Host and client on this machine, headless,
 # in a galaxy match. Usage: tools/strange_lan.sh [godot-binary]
 set -uo pipefail
+LC_TAG=${LC_TAG:-}   # several at once: LC_TAG=n unshare -rn bash -c "lo up; tools/strange_lan.sh ..."
 GODOT="${1:-godot}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 if [[ "${2:-}" == fly ]]; then   # the friend rides through the wind
@@ -31,8 +32,8 @@ if [[ "${2:-}" == field ]]; then   # one ore field turns with the star; who join
   echo "STRANGE LAN TEST FAILED (field)"; exit 1
 fi
 if [[ "${2:-}" == carry ]]; then   # one flies, one carries batteries for three minutes in the wind
-  H=/tmp/lc_carry_host.log; C=/tmp/lc_carry_client.log
-  "$GODOT" --headless --path "$ROOT" -- --host --galaxy --bots=0 --name=HostBot "--strange-lan=carryhost:${3:-Vanguard}:${4:-}" > $H 2>&1 &
+  H=/tmp/lc_carry_host$LC_TAG.log; C=/tmp/lc_carry_client$LC_TAG.log
+  "$GODOT" --headless --path "$ROOT" -- --host --galaxy --bots=0 --name=HostBot "--strange-lan=carryhost:${3:-Vanguard}:${4:-}:${5:-}" > $H 2>&1 &
   HOST=$!; sleep 12
   timeout 250 "$GODOT" --headless --path "$ROOT" -- --join=127.0.0.1 --name=ClientBot --strange-lan=carryclient > $C 2>&1
   for _ in $(seq 8); do kill -0 $HOST 2>/dev/null || break; sleep 1; done; kill $HOST 2>/dev/null; wait $HOST 2>/dev/null

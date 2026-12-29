@@ -1385,7 +1385,7 @@ func _near_end() -> void:
 	# turn away below).
 	var sawn: bool = s != null and not Saws.on_us(s, arena).is_empty()
 	var eaten := StrangeWarn.bitten(arena, StrangeWarn.mine(arena, me)) if not in_lesson() else ""
-	if eaten != "" and _eaten_was == "":
+	if eaten != "" and eaten.left(9) != _eaten_was.left(9):   # the count begins, then the bite
 		Sfx.alert("alert_end")
 	_eaten_was = eaten
 	var gone: bool = eaten != "" or sawn or s == null or s.team != me.get("team", -1) or float(me.get("dead", 0.0)) > 0.0

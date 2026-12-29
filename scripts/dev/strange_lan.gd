@@ -20,7 +20,7 @@ func _ready() -> void:
 	elif role == "fieldclient":
 		_field_client.call_deferred()
 	elif role.begins_with("carryhost"):
-		_carry_host.call_deferred(role.get_slice(":", 1), role.get_slice(":", 2) if role.get_slice_count(":") > 2 else "")
+		_carry_host.call_deferred(role.get_slice(":", 1), role.get_slice(":", 2) if role.get_slice_count(":") > 2 else "", not role.ends_with(":stay"))
 	elif role == "carryclient":
 		_carry_client.call_deferred()
 	elif role == "flyhost":
@@ -159,7 +159,7 @@ func _fly_client() -> void:
 
 
 ## I fly circles, the friend stands beside the shield and carries.
-func _carry_host(ship: String, foe: String) -> void:
+func _carry_host(ship: String, foe: String, breaks: bool) -> void:
 	var t := 0.0
 	while t < 60.0 and not arena.crew.keys().any(func(p): return p > 1):
 		await _wait(0.5)
@@ -184,21 +184,35 @@ func _carry_host(ship: String, foe: String) -> void:
 	if foe != "":
 		enemy = arena.ships[arena.spawn_ship_at(1 - int(s.team), foe, {}, s.global_position + Vector3(0, 0, 700), 0.0, sys)]
 		enemy.set_meta("lab_crew", "hostile")
+	if enemy != null:   # hired hands at the other guns, as in a match: both sides shoot
+		s.set_meta("dev_people", s.seats().filter(func(q): return q.begins_with("gun") and q != "gun1"))
 	t = 0.0
+	var worst := 99.0   # the clock's least, and how often I had to break off
+	var offs := 0
+	var runs := []
+	var off := false
 	var next := 0.0
 	while t < 215.0 and is_instance_valid(s) and s.alive and arena.crew.size() > 1:
 		g.phenomena.seeds[sys].at = g.phenomena.clock() - float(g.phenomena.seeds[sys].dur) * 0.97
-		if enemy != null and is_instance_valid(enemy) and enemy.alive:   # the wind is mine to look at, not its end
-			for i in enemy.shield_arc_hp.size():
-				enemy.shield_arc_hp[i] = enemy.arc_max(i)
-			g.phenomena.eaten.erase(enemy.ship_id)
 		if t >= next:
 			g.phenomena.tell_seeds(peer)
 			next = t + 5.0
-		s.set_meta("dev_helm", {"pilot": 1, "lock": false, "heading": Vector3(cos(t * 0.1), 0, sin(t * 0.1)), "move": Vector3(0, 0, -1), "volley": 0, "cruise": false})
+		var left: float = g.phenomena.bite_in(id)
+		if left >= 0.0:
+			worst = minf(worst, left)
+			if left > 19.5 and (runs.is_empty() or t - float(runs[-1][0]) > 1.0):
+				runs.append([roundi(t), "shield part %d" % Array(s.shield_mods).map(func(i): return s.hp[i]).max(), "%d m" % (enemy.global_position.distance_to(s.global_position) if enemy != null and is_instance_valid(enemy) else 0.0)])
+		var run: bool = breaks and enemy != null and is_instance_valid(enemy) and (left >= 0.0 or off and Array(s.shield_arc_hp).max() < s.arc_max(0) * 0.9)
+		offs += int(run and not off)
+		off = run
+		var way: Vector3 = (s.global_position - enemy.global_position).normalized() if run else Vector3(cos(t * 0.1), 0, sin(t * 0.1))
+		s.set_meta("dev_helm", {"pilot": 1, "lock": false, "heading": way, "move": Vector3(0, 0, -1), "volley": 0, "cruise": run and (-s.global_basis.z).dot(way) > 0.9})
 		await get_tree().physics_frame
 		t += get_physics_process_delta_time()
-	print("CARRY host: hull %.0f %%, foe %s" % [100.0 * s.health_fraction() if is_instance_valid(s) else 0.0, "none" if enemy == null else "alive" if is_instance_valid(enemy) and enemy.alive else "lost"])
+	if is_instance_valid(s):
+		print("CARRY host: shield parts %s, shields %s, reboot %s, battery %s; clock ran %s" % [Array(s.shield_mods).map(func(i): return roundi(s.hp[i])), Array(s.shield_arc_hp).map(func(v): return roundi(v)), Array(s._arc_delay).map(func(v): return roundi(v)), Array(s.shield_mods).map(func(i): return snappedf(s.store[i], 0.1)), runs])
+	print("CARRY host: %.0f s, broke off %d times, the clock's least %.0f s" % [t, offs, worst])
+	print("CARRY host: %s, foe %s; hull %.0f %%, foe %s" % ["ALIVE" if is_instance_valid(s) and s.alive else "LOST", "none" if enemy == null else "never bitten" if not is_instance_valid(enemy) or not g.phenomena.eaten.has(enemy.ship_id) else "BITTEN too", 100.0 * s.health_fraction() if is_instance_valid(s) else 0.0, "none" if enemy == null else "alive" if is_instance_valid(enemy) and enemy.alive else "lost"])
 	print("CARRY host: %s, eaten %s, others aboard %d" % [ship, g.phenomena.eaten.has(id), arena.crew.size()])
 	get_tree().quit()
 
@@ -215,14 +229,14 @@ func _carry_client() -> void:
 static func wind_words(a: Node) -> String:
 	var g: Node = a.galaxy
 	var s: Node = StrangeWarn.mine(a, a.crew.get(a.multiplayer.get_unique_id(), {}))
-	if s == null or not "strangelets" in g.phenomena.effects(g.system(g.ship_system(s))):
+	if s == null or g.phenomena == null or not "strangelets" in g.phenomena.effects(g.system(g.ship_system(s))):
 		return ""
 	return StrangeWarn.wind_line(g.phenomena, s)
 
 
 static func bitten_words(a: Node) -> String:
 	var s: Node = StrangeWarn.mine(a, a.crew.get(a.multiplayer.get_unique_id(), {}))
-	return StrangeWarn.BITTEN if s != null and a.galaxy.phenomena.eaten.has(s.ship_id) else ""
+	return StrangeWarn.bitten(a, s).get_slice("\n", 0)
 
 
 ## What this game holds of the field that turned: the same in both, also for who joins later.

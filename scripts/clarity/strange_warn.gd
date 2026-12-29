@@ -19,6 +19,8 @@ const LOW_PART := 0.25  # or the shots of a fight have left this little of it
 const EATEN := "strange matter eats it outside without a shield"
 const BASE_SAFE := "the Outpost and the vault are safe"
 
+const NAKED := "NO SHIELD IN THE WIND · eaten in "   # the wind's clock, from its first second
+
 const BITTEN := "YOUR SHIP IS BEING EATEN: "
 const OFF := "get off it"
 const NO_WAY := "nothing stops it"      # with nowhere to go: only the fact, in white
@@ -154,8 +156,11 @@ func _end() -> String:
 ## other system too (G; vision, 29 Dec). For everybody aboard, as long as it is so.
 static func bitten(arena: Node, s: Node) -> String:
 	var g = arena.get("galaxy")
-	if g == null or s == null or not s.alive or s.design.get("base", false) or not g.phenomena.eaten.has(s.ship_id):
+	if g == null or g.phenomena == null or s == null or not s.alive or s.design.get("base", false):
 		return ""
+	if not g.phenomena.eaten.has(s.ship_id):
+		var secs: float = g.phenomena.bite_in(s.ship_id)
+		return NAKED + "%d s" % maxi(1, ceili(secs)) if secs >= 0.0 else ""
 	var rules = arena.get("match_rules")
 	if rules != null and rules.cores_for(s.team).values().any(func(c): return str(c.state) == "carried" and int(c.carrier) == s.ship_id):
 		return BITTEN + OFF + "\n" + CORE_STAYS
@@ -170,7 +175,7 @@ static func two_sizes(text: String) -> bool:
 
 
 static func amber(text: String) -> bool:
-	return is_line(text) or text.begins_with(StrangeField.HEAD) or text.begins_with(BITTEN) and not text.contains(NO_WAY)
+	return is_line(text) or text.begins_with(StrangeField.HEAD) or text.begins_with(NAKED) or text.begins_with(BITTEN) and not text.contains(NO_WAY)
 
 
 static func low(ship: Node) -> bool:
