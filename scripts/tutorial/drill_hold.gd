@@ -15,9 +15,9 @@ const RISE := 0.5            # they circle above the crew deck's plane
 const COME_FROM := 720.0     # m: within reach by the time you are at the first ladder
 const FAR := 850.0           # m: no gun reaches (640), and the fight still goes on (FIGHT_SIGHT)
 const DASH := 150.0          # m/s in and out
-const STROLL := 11.0         # m/s round the ring
+const STROLL := 5.0          # m/s round the ring: slow, so that a shot straight at one hits (first raider down in under a minute)
 const AWAY_FOR := 9.0        # s out there once the row has been on the screen
-const SOFT := 0.5            # of their cockpit, core and nose: one gun by hand gets one down in half a minute
+const SOFT := 0.43           # of every part of theirs: one gun by hand gets one down in under a minute
 const HOLDS := 0.5           # the least their shots leave of the vault, the reactor and you
 
 var _here := false           # the raid is on
@@ -29,6 +29,7 @@ var _downs := 0
 var _prey: Node = null
 var _reactor := -1
 var _hole = null             # Vector3i: the hole left to mend
+var _friends := {}            # your team's other ships: id -> where they were
 var _pictured := false
 var _lied := 0.0             # guard: s the arrow named a gun while the card said none reaches
 var _heard := {}             # guard: the game's own orders that were on the screen
@@ -44,6 +45,10 @@ func _put_back() -> void:
 		if o != null:
 			arena.ships.erase(o.ship_id)
 			o.queue_free()
+	for id in _friends:
+		var o = arena.ships.get(id)
+		if o != null and is_instance_valid(o):
+			place(o, _friends[id])
 	if b != null:
 		b.remove_meta("tutorial_safe")
 		b.fires = {}
@@ -62,6 +67,13 @@ func _raid_comes() -> void:
 	if _here or b == null:
 		return
 	_here = true
+	# You are alone: the team's other ships are away, or one circles between your marks.
+	for o in arena.ships.values():
+		if o.team == b.team and o != b and o != my_ship() and o.alive and arena.same_space(b, o):
+			_friends[o.ship_id] = o.global_position
+			var off: Vector3 = o.global_position - b.global_position
+			off.y = 0.0
+			place(o, b.global_position + (off.normalized() if off.length() > 1.0 else Vector3.BACK) * AWAY)
 	b.set_meta("tutorial_safe", true)   # what breaks stays where it is
 	var k := 0
 	for r in RAIDERS:
@@ -84,7 +96,7 @@ func _raiders() -> Array:
 func seat_input(s: Node, seat: String) -> bool:
 	if tut.free_play or tut.lesson != self:
 		return false
-	if s == my_ship() or s == ship_of("friend"):
+	if s == my_ship() or s == ship_of("friend") or _friends.has(s.ship_id):
 		s.inputs[seat] = {}   # it lies at the dock, and the friend is a picture
 		return true
 	return false
@@ -92,7 +104,7 @@ func seat_input(s: Node, seat: String) -> bool:
 
 func before_simulate(s: Node) -> void:
 	super.before_simulate(s)
-	if s == ship_of("friend"):
+	if s == ship_of("friend") or _friends.has(s.ship_id) and not tut.free_play:
 		s.velocity = Vector3.ZERO
 		s.ang_velocity = Vector3.ZERO
 	if tut.free_play or not s.has_meta("ring") or not s.alive:
@@ -139,7 +151,7 @@ func tick(delta: float) -> void:
 		else:
 			s.set_meta("tutorial_safe", true)
 			for i in s.types.size():
-				var full: float = s.max_hp[i] * (SOFT if Defs.family(s.types[i]) in ["helm", "reactor", "armor"] else 1.0)
+				var full: float = s.max_hp[i] * SOFT
 				if not s.ghost[i] and s.hp[i] != full:
 					s.hp[i] = full
 	if tut.step().get("id", "") == "reactor" and walking():
@@ -456,5 +468,5 @@ func steps() -> Array:
 				_pictured = true, "sheet_out": func(): return [{"box": [330, 215, 858, 512]}],
 			"check": func(): return _pictured, "limit": 40.0},
 		{"id": "end", "card": true, "title": "YOU GAIN TIME, NO MORE",
-			"text": "Friends who come home in time save the Outpost. If raiders get your Core all the same: you have 5 minutes from when it lies in **their** Outpost to bring it back."},
+			"text": "Your friends read YOUR OUTPOST UNDER ATTACK wherever they are, and save it if they come home in time. If raiders get your Core all the same: you have 5 minutes from when it lies in **their** Outpost to bring it back."},
 	].filter(func(st): return not st.get("sheet_only", false) or tut.sheet_shots != "")
