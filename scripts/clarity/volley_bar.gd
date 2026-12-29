@@ -372,6 +372,9 @@ func dry_head(ship: Node, empty: Array) -> String:
 		return friend
 	var src := SupplyBars.source_name(ship)
 	if NearEnd.no_battery_way(ship, str(controller.my().get("seat", ""))):
+		var cut := _cut_line(ship, str(controller.my().get("seat", "")), empty)
+		if cut != "":
+			return cut
 		return "NO BATTERY: no way to the %s from this room" % src
 	var ready = ship.get("reactor_store")
 	if ready != null and float(ready) < 1.0:
@@ -385,7 +388,19 @@ func gone_line(ship: Node) -> String:
 	var i := ShipInterior.seat_part(ship, "control")
 	if i < 0 or ship.hp[i] > 0.0:
 		return ""
+	var cut := WayRound.line(ship, "control", Clarity.fight_now, not _air_orders())
+	if cut != "":
+		return cut
 	return "CONTROL ROOM %s" % ("LOST" if ship.part_gone(i) else "BROKEN") + ("" if _air_orders() else Keybinds.fmt(": [{man}] stand up"))
+
+
+## Shot off from the ship with nothing left to fire: the way round outside with its
+## price, or that staying is right (vision, 29 Dec). "" = not so. `empty`: dry guns.
+func _cut_line(ship: Node, seat: String, empty: Array) -> String:
+	for i in ship.types.size():
+		if ship.seat_of[i] == seat and Defs.MODULES[ship.types[i]].has("weapon") and ship.hp[i] > 0.0 and not ship.ghost[i] and not i in empty:
+			return ""   # it still fires
+	return WayRound.line(ship, seat, Clarity.fight_now, not _air_orders())
 
 
 ## A gunner's seat whose guns all broke off, "" = it has one, or never had any.
@@ -393,6 +408,9 @@ func guns_gone(ship: Node, seat: String) -> String:
 	var mine: Array = range(ship.types.size()).filter(func(i: int) -> bool: return ship.seat_of[i] == seat and Defs.MODULES[ship.types[i]].has("weapon"))
 	if mine.is_empty() or not mine.all(func(i: int) -> bool: return ship.part_gone(i)):
 		return ""
+	var cut := _cut_line(ship, seat, [])
+	if cut != "":
+		return cut
 	return "ALL GUNS HERE LOST" + ("" if _air_orders() else Keybinds.fmt(": [{man}] stand up"))
 
 
@@ -799,6 +817,9 @@ func _draw() -> void:
 			head = w0 + ": " + _carry(w0.trim_prefix("NO ").to_lower())
 		else:
 			head = "NOTHING LOADED AT THIS SEAT"
+		if NearEnd.no_battery_way(ship, seat):
+			var cut := _cut_line(ship, seat, dry.keys())
+			head = cut if cut != "" else head
 	elif can_fire.is_empty() and not offs.is_empty():
 		head = off_head(offs.size(), ShipSystems.off_cause(ship, offs.keys()[0]))
 	elif far:

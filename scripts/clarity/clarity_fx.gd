@@ -734,6 +734,9 @@ func _update_incoming() -> void:
 	incoming.clear()
 	shooters.clear()
 	var mine := _my_ship()
+	var waits: bool = mine == null   # dead: who fires at the ship you wait for, no more
+	if waits:
+		mine = controller.waits_at()
 	if mine == null or not mine.alive or not Clarity.incoming:
 		return
 	var started := false
@@ -764,6 +767,8 @@ func _update_incoming() -> void:
 			continue
 		incoming.append([t, ("DENSE " if m.get_meta("dense", false) else "") + Clarity.part_name(str(m.get_meta("weapon"))), str(m.get_meta("weapon"))])
 		_hurts(int(m.get_meta("owner", 0)), str(m.get_meta("weapon")))
+		if waits:
+			continue
 		last_shooter = int(m.get_meta("owner", 0))
 		if int(m.get_meta("target", 0)) == mine.ship_id and rattles(str(m.get_meta("weapon"))):
 			_announce(m, t)
@@ -780,10 +785,12 @@ func _update_incoming() -> void:
 			incoming.append([float(o.wind[0]), Clarity.part_name("halberd"), "halberd"])
 			_can_shield = Array(mine.shield_arc_hp).any(func(v): return v > Defs.SHIELD_LAYER)
 			_hurts(id, "halberd")
-			last_shooter = id
+			last_shooter = last_shooter if waits else id
 		if burns(o, mine):
 			_harm(id, ShipSystems.array_dps(o, o.array_mod))
-			last_shooter = id
+			last_shooter = last_shooter if waits else id
+	if waits:
+		incoming.clear()
 	incoming.sort()
 
 
@@ -820,6 +827,8 @@ var _fire_t := 0.0
 
 func _see_fire() -> void:
 	var ship := _my_ship()
+	if ship == null:
+		ship = controller.waits_at()
 	var now := Defs.game_time()
 	var fade := exp(-maxf(now - _fire_t, 0.0) / 3.0)
 	_fire_t = now

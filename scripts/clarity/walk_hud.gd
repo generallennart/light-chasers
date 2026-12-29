@@ -283,6 +283,7 @@ func _draw_all() -> void:
 	if ship.charge_hold > 0.0 and enemy or charge_alarm(ship, controller._walk_pos):
 		air_drawn = []
 		leaving = false
+		going_round = false
 		nobody = false   # RUN has the plate, not the empty helm
 		_run_plate(vs, charge_words(ship, enemy), charge_act(ship, controller._walk_pos) if enemy else [])
 	else:
@@ -1062,6 +1063,7 @@ func _air_plate(vs: Vector2, seated: bool) -> void:
 	air_drawn = []
 	air_small = false
 	leaving = false
+	going_round = false
 	nobody = false
 	nearer = 0
 	if controller.my().get("dead", 0.0) > 0.0:
@@ -1085,6 +1087,7 @@ func _air_plate(vs: Vector2, seated: bool) -> void:
 	var words := ""
 	var act := []
 	var ends := -1.0
+	var why_here := ""
 	if seated:
 		var ship: Node = arena.ships[controller.my().ship]
 		ends = Hazards.air_ends(ship, ShipInterior.seat_tile(ship, controller.my().seat), controller.my())
@@ -1094,10 +1097,12 @@ func _air_plate(vs: Vector2, seated: bool) -> void:
 	elif seated and ends > 0.0:
 		# From the first hole on: the clock the pilot is on (vision, 24 Dec).
 		words = "NO AIR HERE IN %d s" % ceili(ends)
+		why_here = Hazards._why_cached(arena.ships[controller.my().ship], ShipInterior.seat_tile(arena.ships[controller.my().ship], controller.my().seat))
 		act = air_act(Hazards._why_cached(arena.ships[controller.my().ship], ShipInterior.seat_tile(arena.ships[controller.my().ship], controller.my().seat)), true, false, true, _source())
 	elif _breath.left >= 0.0:
 		words = air_words(_breath.air)
 		var why: String = _breath.why
+		why_here = why
 		var mend := ""
 		if not seated:
 			var ship: Node = arena.ships[controller.my().walk]
@@ -1123,6 +1128,17 @@ func _air_plate(vs: Vector2, seated: bool) -> void:
 	var foe: bool = not seated and arena.ships.has(controller.my().walk) and not Hulk.ours(arena.ships[controller.my().walk], int(controller.my().team))
 	if foe:
 		act = ["", LEAVE]
+	# Cut off from the ship: nothing to mend from here, staying kills (vision, 29 Dec).
+	if not foe and not why_here.contains("this room") and not _burns:
+		var on_ship: Node = arena.ships[controller.my().ship if seated else controller.my().walk]
+		var off := WayRound.cut(on_ship, ShipInterior.seat_tile(on_ship, controller.my().seat) if seated else ShipInterior.tile_of(controller._walk_pos))
+		if not off.is_empty() and (seated or Hazards.refuge(on_ship, controller._walk_pos) == null):
+			var price: String = WayRound.PRICE if ShipSystems.in_fight(on_ship, arena) else ""
+			going_round = not seated and not off.way.is_empty()
+			act = ["", NO_WAY] if off.way.is_empty() else [Keybinds.fmt("{man}").to_upper(), "stand up, %s round outside%s" % [WayRound.metres(off.way), price]] if seated \
+				else ["", "go %s round outside%s" % [WayRound.metres(off.way), price]]
+			air_drawn = [words, act, _big_plate(vs, words, _big_top(), act, _health() if seated else -1.0), _health() if seated else -1.0]
+			return
 	var hp := _health()
 	# In your seat the seconds you last say it, where they can be counted (vision, 24 Dec).
 	if (hp <= DYING if not seated or controller.life_left == INF else controller.way_out_first):
@@ -1158,6 +1174,8 @@ func _air_plate(vs: Vector2, seated: bool) -> void:
 	air_drawn = [words, act, _big_plate(vs, words, _big_top(), act, hp if seated else -1.0), hp if seated else -1.0]
 
 
+const NO_WAY := "cut off, no way out: you will respawn"
+var going_round := false   # on foot: the plate sends you round outside, the arrow leads there
 const AIR_BIG := 3.0    # s the plate stands big, then it is one line: it lay on the target for half a minute (vision, 29 Dec)
 const AIR_LAST := 10.0  # s before the end it is big again
 var _air_from := -1.0   # when this count began, and when it last stood

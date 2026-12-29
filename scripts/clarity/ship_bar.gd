@@ -1454,11 +1454,11 @@ func _foot_line() -> String:
 						elif rounds == "":
 							rounds = str(p[2])
 		var bar: Control = controller._volley_bar
-		if (batt or rounds == "") and bar != null and bar.is_visible_in_tree() and bar.head_now.begins_with("NO BATTERY: "):
+		if (batt or rounds == "") and bar != null and bar.is_visible_in_tree() and (bar.head_now.begins_with("NO BATTERY: ") or bar.head_now.begins_with("CUT OFF")):
 			pass   # said once, over the guns (vision, 25 Dec)
 		elif (batt or rounds == "") and _friend_fetches() != "":
 			out.append(_friend_fetches())   # a pilot without guns has no such line over them
-		elif (batt or rounds == "") and NearEnd.no_battery_way(_ship, str(controller.my().get("seat", ""))):
+		elif (batt or rounds == "") and (NearEnd.no_battery_way(_ship, str(controller.my().get("seat", ""))) or Clarity.walking and not WayRound.cut(_ship, ShipInterior.tile_of(controller._walk_pos)).is_empty()):
 			out.append("No way to the %s from this room" % SupplyBars.source_name(_ship))
 		elif batt or rounds == "":
 			# No order to fetch what is not there (vision, 24 Dec).

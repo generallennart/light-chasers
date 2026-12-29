@@ -202,9 +202,11 @@ func _space_doors(s: Node, cam: Camera3D) -> void:
 	# The same words once, at the nearest: a room shot open on two sides said them twice (film, 29 Dec).
 	ways.sort_custom(func(a: Array, b: Array) -> bool: return Interior.door_mid(a[0]).distance_to(here) < Interior.door_mid(b[0]).distance_to(here))
 	space_beside = ways.any(func(q: Array) -> bool: return Interior.door_mid(q[0]).distance_to(here) <= SPACE_NEAR)
-	for w: Array in ways.filter(func(q: Array) -> bool: return q[2] or _comes_near(q[0], Interior.door_mid(q[0]).distance_to(here))):
+	var round_by = _round_by(s) if ours else null
+	for w: Array in ways.filter(func(q: Array) -> bool: return round_by == q[1] or q[2] or _comes_near(q[0], Interior.door_mid(q[0]).distance_to(here))):
 		if space_said.any(func(q: Array) -> bool: return q[1] == SPACE_WORDS[w[2]]):
 			continue
+		var words: String = SPACE_WORDS[w[2]] if round_by != w[1] else "FROM HERE %s round outside" % WayRound.metres(_round.way) + (WayRound.PRICE if ShipSystems.in_fight(s, arena) else "")
 		var mid := Interior.door_mid(w[0])
 		if mid.distance_to(here) > SPACE_NEAR:
 			continue
@@ -217,9 +219,9 @@ func _space_doors(s: Node, cam: Camera3D) -> void:
 		if not cam.is_position_behind(over):
 			var to := cam.unproject_position(over) - p
 			if absf(to.x) > absf(to.y):
-				p.x += signf(to.x) * (_cap_width(SPACE_WORDS[w[2]], 17) / 2.0 + 12.0)
-		_label(p, SPACE_WORDS[w[2]], 17, WANT, 4, false, Callable(), true, true)
-		space_said.append([w[0], SPACE_WORDS[w[2]], p])
+				p.x += signf(to.x) * (_cap_width(words, 17) / 2.0 + 12.0)
+		_label(p, words, 17, WANT, 4, false, Callable(), true, true)
+		space_said.append([w[0], words, p])
 
 
 ## Fire can jump through this open door (crew lift 1; wording clarity's):
@@ -579,7 +581,7 @@ func _systems(s: Node, cam: Camera3D, me: Dictionary) -> void:
 	# ship bar still shows all of it. With a load in your arms it leads where
 	# that goes, unless your own room burns or a boarder is in it.
 	troubles_said = []
-	if not stunned and not _refuge_arrow(s, cam, pulse):   # who can't move is sent nowhere
+	if not stunned and not _refuge_arrow(s, cam, pulse) and not _round_arrow(s, cam, pulse):   # who can't move is sent nowhere
 		var troubles := _trouble_arrows(s, cam, pulse, reach, best >= 0 or PodSight.on) if s.team == me.get("team", -1) else 0
 		if troubles > 0:
 			pass
@@ -773,7 +775,7 @@ func _breaking(s: Node, i: int) -> bool:
 func _refuge_arrow(s: Node, cam: Camera3D, pulse: float) -> bool:
 	if controller.walk_hud == null or not controller.walk_hud.leaving:
 		_out_to = null
-		return false
+		return controller.walk_hud != null and controller.walk_hud.going_round and _round_arrow(s, cam, pulse)
 	_job_at = []
 	if _out_to == null or not Hazards.good_air(s, _out_to[0]) or not Hazards.way_to(s, controller._walk_pos, _out_to[0]):
 		var near = Hazards.refuge(s, controller._walk_pos)
@@ -783,6 +785,40 @@ func _refuge_arrow(s: Node, cam: Camera3D, pulse: float) -> bool:
 		_out_to = [near, "AIR" if there == Interior.room_here(s, controller._walk_pos) else "AIR · " + there]   # the next cargo hold is no new name
 	var to: Vector3i = _out_to[0]
 	job_said = _out_to[1]
+	_arrow_to(s, cam, Interior.tiles(s)[to][0], job_said, pulse, _ladder_to(s, to.y), true, to)
+	return true
+
+
+var _round := {}   # WayRound.cut, while it sends me out
+
+## The hole or hatch it sends me out by, null = it does not.
+func _round_by(s: Node) -> Variant:
+	_round = {}
+	if s.team != controller.my().get("team", -1) or controller.walk_hud == null or arena.crew.get(multiplayer.get_unique_id(), {}).get("walk", 0) != s.ship_id:
+		return null
+	var from := Interior.tile_of(controller._walk_pos)
+	if s.fires.keys().any(func(t: Vector3i) -> bool: return Hazards.same_room(s, from, t)):
+		return null   # you would stand in it: the fire first (crew, 29 Dec)
+	var e := WayRound.cut(s, from)
+	if e.is_empty() or e.way.is_empty() or not controller.walk_hud.going_round and WayRound.gun_left(s, Interior.reachable(s, from)):
+		return null
+	_round = e
+	return e.way.out[1]
+
+
+## Cut off from the ship on foot, with no gun here that still fires (or no air): to the
+## hole that leads round outside, with its price (vision, 29 Dec).
+func _round_arrow(s: Node, cam: Camera3D, pulse: float) -> bool:
+	if _round_by(s) == null:
+		return false
+	var e := _round
+	var to: Vector3i = e.way.out[0]
+	var fight: bool = ShipSystems.in_fight(s, arena)
+	if to == Interior.tile_of(controller._walk_pos) and not s.cell_owner.has(e.way.out[1]):   # at the hatch: a hole has its words at its place (_space_doors)
+		var at: Vector3 = s.interior.global_transform * (Interior.tile_center(to) + Vector3(0, FIRE_SPREAD_UP, 0))
+		if not cam.is_position_behind(at):
+			_label(cam.unproject_position(at), "FROM HERE %s round outside" % WayRound.metres(e.way) + (WayRound.PRICE if fight else ""), 17, WANT, 4, false, Callable(), true, true)
+	job_said = "TO THE %s: %s round outside" % ["HOLE" if s.cell_owner.has(e.way.out[1]) else "HATCH", WayRound.metres(e.way)] + (WayRound.PRICE if fight else "")
 	_arrow_to(s, cam, Interior.tiles(s)[to][0], job_said, pulse, _ladder_to(s, to.y), true, to)
 	return true
 

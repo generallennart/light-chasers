@@ -215,6 +215,8 @@ static var side_notices: Array = []
 ## You sit in a ship that is in a fight: the top middle has its two fixed
 ## plates, NOW (INCOMING's place) and STANDS (TopPlates).
 static var fight_now := false
+static var fight_seen := false   # fight_now, or you are dead and the ship you wait for fights: names wait
+static var wait_ship: Node = null  # that ship: metres are counted from it
 static var walk_fight := false   # I walk in a ship that is in a fight
 static var suit_fight := false   # I float outside in my suit and the ship I left is in a fight
 ## Your ship is docked and nobody fights it.
@@ -878,6 +880,8 @@ static var me_ship: Node3D = null
 static func range_to(p: Vector3, cam: Node3D = null) -> float:
 	if me_ship != null and is_instance_valid(me_ship) and me_ship.is_inside_tree():
 		return me_ship.global_position.distance_to(p)
+	if wait_ship != null and is_instance_valid(wait_ship) and wait_ship.is_inside_tree():
+		return wait_ship.global_position.distance_to(p)
 	if cam != null and is_instance_valid(cam):
 		return cam.global_position.distance_to(p)
 	return 0.0
