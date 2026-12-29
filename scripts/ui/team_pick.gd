@@ -61,7 +61,7 @@ func fill(arena: Node) -> void:
 	if now == _shown:
 		return
 	_shown = now
-	_line.text = join_line(teams, mine, me, arena.crew[me].get("back", false))
+	_line.text = join_line(teams, mine, me, arena.crew[me].get("back", false)) + ("  ·  click a team to change" if free else "")
 	for c in _row.get_children():
 		_row.remove_child(c)
 		c.queue_free()

@@ -2079,7 +2079,7 @@ func _add_crew(peer: int) -> void:
 ## Somebody comes in for this team; `old` = the place they left, {} = new.
 func _bring_in(peer: int, team: int, old: Dictionary) -> void:
 	crew[peer] = {"team": team, "ship": 0, "seat": "", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
-	crew[peer]["covered"] = _under_cover(peer)
+	crew[peer]["asleep"] = _under_cover(peer)   # until their loading cover lifts, however long it takes
 	if not old.is_empty():
 		crew[peer]["back"] = true   # no choice of team: they know where this one lives
 	crew[peer]["race"] = str(Net.races.get(peer, "human"))
@@ -2101,14 +2101,13 @@ func _bring_in(peer: int, team: int, old: Dictionary) -> void:
 func _under_cover(peer: int) -> bool:
 	if peer == 1:
 		return LoadingScreen.active != null and is_instance_valid(LoadingScreen.active) and not LoadingScreen.active._fading
-	return not _covers_off.has(peer) and _time - float(_joined_at.get(peer, _time)) < COVER_MAX
+	return not _covers_off.has(peer)
 
 
 ## May this person still pick their team? Read on every screen (the cover shows it).
 func may_choose_team(peer: int) -> bool:
 	var c: Dictionary = crew.get(peer, {})
-	var under: bool = _under_cover(peer) if multiplayer.is_server() else c.get("covered", false)
-	return match_rules != null and tutorial == null and not c.is_empty() and under and not c.get("back", false)
+	return match_rules != null and tutorial == null and c.get("asleep", false) and not c.get("back", false)
 
 
 @rpc("any_peer", "call_local", "reliable")
@@ -14642,8 +14641,13 @@ func _take_screenshots(prefix: String) -> void:
 func _peer_cover_off() -> void:
 	var peer := multiplayer.get_remote_sender_id()
 	_covers_off[peer] = true
+	wakes(peer)
+
+
+## Their cover is off: the team stands, and now the others hear of them (WhoPlays).
+func wakes(peer: int) -> void:
 	if crew.has(peer):
-		crew[peer]["covered"] = false   # awake: now the others hear of them (WhoPlays)
+		crew[peer]["asleep"] = false
 		_sync_crew.rpc(crew)
 
 

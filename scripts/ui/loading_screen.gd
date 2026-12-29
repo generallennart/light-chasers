@@ -327,6 +327,8 @@ func _hold_match(on: bool) -> void:
 		if sc and sc.has_method("_peer_cover_off"):
 			sc._peer_cover_off.rpc_id(1)
 	else:
+		if sc and sc.has_method("wakes"):
+			sc.wakes(1)
 		if sc and sc.get("_time") != null:   # a match scene (the settings test has none)
 			var moved := float(sc.get("_time")) - float(sc.get_meta("held_at", 0.0))
 			print("[loading] match held: time %.2f -> %.2f under the cover" % [float(sc.get_meta("held_at", 0.0)), float(sc.get("_time"))])

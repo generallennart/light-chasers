@@ -77,7 +77,7 @@ func _process(delta: float) -> void:
 	var here := {}
 	for t in teams.size():
 		for p in teams[t]:
-			if p[0] == me or not arena.crew[p[0]].get("covered", false):   # still choosing on their cover
+			if p[0] == me or not arena.crew[p[0]].get("asleep", false):   # still choosing on their cover
 				here[p[0]] = [p[1], t]
 	if not here.has(me):
 		return
