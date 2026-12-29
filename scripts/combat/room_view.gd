@@ -21,8 +21,8 @@ const FLOOR := 0.62       # share of the half picture under the middle your ship
 ## Where the plates come (INCOMING, NOBODY FLIES), covered ground like your own ship
 ## (vision, 29 Dec: he stood under one when this seat mattered most). In half
 ## pictures from the middle, up and to the left.
-const PLATES_LOW := 0.12     # their lower edge, with a gap: he stands below it ...
-const PLATES_LEFT := 0.5     # ... or, side by side, left of them
+const PLATES_LOW := 0.11     # their lower edge, with a gap: he stands below it ...
+const PLATES_LEFT := 0.51     # ... or, side by side, left of them
 const PLATES_WIDE := 0.36    # ... but no higher than under INCOMING, which can grow as wide
 const BAR_RIGHT := 0.955     # and right of the ship bar
 const CORNERS := 1.03        # his corners stand so much wider than he is
@@ -236,7 +236,7 @@ func _beside_plates(xf: Transform3D, fov: float) -> Array:
 	var tn := tan(deg_to_rad(fov) * 0.5)
 	var room := BAR_RIGHT - PLATES_LEFT
 	var wide := _foe_r * CORNERS
-	tn *= clampf(wide * 2.0 / z / tn / room, 1.0, 1.4)
+	tn *= clampf(wide * 2.0 / z / tn / room, 1.0, 1.7)
 	var x := q.x / z / tn
 	var half := wide / z / tn
 	var to := minf(x, -PLATES_LEFT - half)
