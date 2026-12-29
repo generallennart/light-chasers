@@ -5288,6 +5288,8 @@ func _hit_marks() -> String:
 ## What is about to hurt you is read over every page that covers the view
 ## (vision, 29 Dec), and INCOMING before what only hurts.
 func _every_page() -> String:
+	if arena.economy == null:
+		return "no yard in this run" if "--economy" in OS.get_cmdline_user_args() else ""
 	var hud: Control = arena.economy.view.hud
 	var gh: Control = arena.match_rules._hud
 	var mb := MatchBuilder.of(arena)
