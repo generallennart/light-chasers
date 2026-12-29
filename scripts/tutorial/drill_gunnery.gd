@@ -159,7 +159,10 @@ const HULL := "Lancer"
 const PUSH := ["thruster", "booster"]
 var _engine := -1
 var _marked_engine := false
+const FRIEND := 9600             # at your helm for the last target, as in a match
+const HULL_UP := 6.0            # m over you: before the pilot's fixed guns too
 var _joined := 0
+var _nose_shots := 0            # shots of the pilot's guns that followed the mark
 
 func _spawn_hull() -> void:
 	var s := my_ship()
@@ -170,7 +173,10 @@ func _spawn_hull() -> void:
 		place(old, old.global_position + f.normalized() * 4000.0)
 	s.target_id = 0
 	s.target_module = -1
-	var p: Vector3 = s.global_position + f.normalized() * DRONE_DIST + Vector3.UP * 25.0
+	Net.players[FRIEND] = "Anna"
+	arena.crew[FRIEND] = {"team": s.team, "ship": s.ship_id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+	arena._sync_crew.rpc(arena.crew)
+	var p: Vector3 = s.global_position + f.normalized() * DRONE_DIST + Vector3.UP * HULL_UP
 	var d := spawn("hull", PIRATE, HULL, p, _face_me(p) + PI, true)
 	if d == null:
 		return
@@ -181,6 +187,11 @@ func _spawn_hull() -> void:
 		d.shield_arc_hp[i] = 0.0
 	_engine = tail_engine(d)
 	_marked_engine = false
+
+
+func _exit_tree() -> void:
+	if arena.crew.erase(FRIEND):
+		Net.players.erase(FRIEND)
 
 
 ## The living engine at a ship's tail, the one nearest its middle line.
@@ -226,6 +237,9 @@ func tick(delta: float) -> void:
 				d.hp[i] = d.max_hp[i]
 	elif ctl()._volley > 0 and s.target_module == _engine:
 		_joined = ctl()._volley
+	for i in s.types.size():
+		if s.seat_of[i] == "helm" and Defs.MODULES.get(s.types[i], {}).has("weapon") and s.cooldown[i] > 0.0:
+			_nose_shots += 1
 
 
 func end_faults() -> PackedStringArray:
@@ -234,6 +248,8 @@ func end_faults() -> PackedStringArray:
 		out.append("end/the drone was dead before you were asked to break it")
 	if not _marked_engine or not _engine_gone():
 		out.append("end/the marked engine did not go")
+	if _nose_shots == 0:
+		out.append("end/the pilot's guns did not follow the mark")
 	return out
 
 
@@ -408,7 +424,7 @@ func _steps_all() -> Array:
 				await _fire_until(func(): return _dead("drone"), _lead_point, 80.0),
 			"limit": 100.0},
 		{"id": "part", "enter": _spawn_hull,
-			"text": "A real ship. **Mark a thruster**: {RIGHT CLICK} in the target window. Then fire: every gun follows the mark.",
+			"text": "A real ship, and Anna flies. **Mark a thruster**: {RIGHT CLICK} in the target window. Then fire: every gun follows the mark.",
 			"check": _engine_gone,
 			"progress": func(): return 1.0 - ship_of("hull").hp[_engine] / ship_of("hull").max_hp[_engine] if ship_of("hull") != null and _engine >= 0 else 1.0,
 			"marker": _engine_at, "label": "THRUSTER",
