@@ -74,6 +74,10 @@ def covered(rest):
     return np.maximum(mask, 10 ** (FLOOR / 10))
 
 
+def db_of(r, name, gains):
+    return r[3] + r[4] + gains.get(name, 0.0) + gains.get(name + (" near" if r[7] < NEAR else " far"), 0.0)
+
+
 def main():
     probe, sfx = sys.argv[1], sys.argv[2]
     steps = [json.loads(l) for l in open(probe) if l.strip().endswith("}")]
@@ -87,12 +91,12 @@ def main():
         rows = []
         for pid, file, at, db, bus, cut, pitch, dist, damp, *mine in st["p"]:
             name = file.split(".")[0].split("~")[0]
-            pw = power(sfx, file, at, db + bus + gains.get(name, 0.0) + gains.get(name + (" near" if dist < NEAR else " far"), 0.0), cut, pitch, damp)
+            pw = power(sfx, file, at, db_of([pid, file, at, db, bus, cut, pitch, dist], name, gains), cut, pitch, damp)
             if pw is None:
                 continue
-            rows.append((pid, name, at, pw, dist))
+            rows.append((pid, name, at, pw, dist, file))
         total = sum(r[3] for r in rows) if rows else 0
-        for k, (pid, name, at, pw, dist) in enumerate(rows):
+        for k, (pid, name, at, pw, dist, file) in enumerate(rows):
             # a volley of one weapon is one thing to hear, not many hiding each other
             rest = np.maximum(total - sum(r[3] for r in rows if r[1] == name), 1e-12)
             m = 10 * np.log10(np.maximum(pw, 1e-12) / covered(rest))
@@ -100,6 +104,15 @@ def main():
             j = int(np.argmax(m))
             others = [(r[3][j], r[1]) for r in rows if r[1] != name]
             top = max(others)[1] if others else "-"
+            # A slow machine writes a sound down only some tenths after it began, and what
+            # tells you what it is was over by then: its first tenths are held against what sounds now.
+            if not c["rows"] and not name.endswith("_loop"):
+                r = next(q for q in st["p"] if q[0] == pid)
+                for q in range(min(int(at / STEP), 5)):
+                    was = power(sfx, file, q * STEP + 0.01, db_of(r, name, gains), r[5], r[6], r[8])
+                    if was is not None:
+                        w = 10 * np.log10(np.maximum(was, 1e-12) / covered(rest))
+                        c["rows"].append((float(w.max()), 10 * np.log10(was.sum() + 1e-12), top, 10 * np.log10(rest.sum() + 1e-12)))
             c["rows"].append((float(m.max()), 10 * np.log10(pw.sum() + 1e-12), top, 10 * np.log10(rest.sum() + 1e-12)))
     by = collections.defaultdict(list)
     for c in sorted(cues.values(), key=lambda c: c["t0"]):
