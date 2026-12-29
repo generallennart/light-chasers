@@ -786,6 +786,8 @@ func _dock_repair(s: Node, b: Node, delta: float) -> void:
 		if s.hp[i] > 0.0 and s.hp[i] < s.max_hp[i]:
 			s.heal_module(i, EconDefs.DOCK_REPAIR_HP * delta)
 			_dock_works(s, "mend")
+	if RefitYard.at_work(self, s.ship_id):
+		return   # the yard builds its new parts first
 	for i in s.types.size():
 		if s.hp[i] > 0.0:
 			continue
@@ -1067,12 +1069,30 @@ func quote_design(team: int, d: Dictionary) -> Dictionary:
 func bill_of(d: Dictionary) -> Dictionary:
 	d = DesignLib.flying(d)
 	var cost := EconDefs.design_cost(d)
-	return {"cost": cost, "value": EconDefs.value_of(cost), "parts": _bill_parts(d)}
+	var value := EconDefs.value_of(cost)   # of the parts: what the yard works on
+	var fuel := 0.0
+	if arena.get("galaxy") != null:
+		fuel = float(EconDefs.START_JUMPS * Galaxy.jump_volatiles_of(MatchRules.with_jump_drive(d).cells.size()))
+		EconDefs.add_to(cost, {"volatiles": fuel})
+	return {"cost": cost, "value": value, "parts": _bill_parts(d), "fuel": fuel}
+
+
+## The one wording for a tank the store cannot fill: yard, notice and dock line.
+static func unfilled_words(jumps: int, lack: float) -> String:
+	return "JUMP TANK %s: %d Volatiles short" % ["EMPTY" if jumps <= 0 else "HALF FULL", ceili(lack)]
+
+
+## How a ship of this bill will leave the yard, and what the store lacks for a
+## full jump tank: [jumps, Volatiles]. The tank comes last, after all parts, and
+## never holds an order back (vision, 29 Dec).
+static func tank_of(cost: Dictionary, fuel: float, have: Dictionary) -> Array:
+	var lack := clampf(float(cost.get("volatiles", 0.0)) - float(have.get("volatiles", 0.0)), 0.0, fuel)
+	return [EconDefs.START_JUMPS if lack <= 0.01 else int((fuel - lack) / fuel * EconDefs.START_JUMPS + 0.001), lack]
 
 
 func quote_bill(team: int, bill: Dictionary) -> Dictionary:
 	var plan := _plan_bill(team, bill.parts)
-	return {"have": team_refined(team), "value": bill.value, "time": EconDefs.print_time(bill.value), "cost": bill.cost.duplicate(),
+	return {"have": team_refined(team), "value": bill.value, "time": EconDefs.print_time(bill.value), "cost": bill.cost.duplicate(), "fuel": bill.fuel,
 		"ghosts": plan.ghosts.size(), "later": plan.later, "ok": plan.ok, "full": plan.ghosts.is_empty() and plan.ok}
 
 
@@ -1273,9 +1293,26 @@ func order_print(team: int, design_name: String, peer := -1) -> bool:
 	var at = arena.ships.get(int(arena.crew.get(peer, {}).get("walk", 0)))
 	prints.append({"team": team, "yard": at.ship_id if at != null else 0, "design": design_name, "data": d, "peer": peer, "free": false, "order": order, "costs": costs,
 		"core": core, "next": 0, "work": 0.0, "paid": 0.0, "value": total, "launch": false,
-		"left": EconDefs.print_time(total), "total": EconDefs.print_time(total), "started": false})
+		"left": EconDefs.print_time(total), "total": EconDefs.print_time(total), "started": false, "fuel": bill_of(d).fuel})
 	_answer(peer, "", true)
 	return true
+
+
+## The builder's FIT IT TO MY SHIP: the drawing for the ship you sit in (RefitYard).
+@rpc("any_peer", "call_local", "reliable")
+func request_refit(ship_id: int, code: String) -> void:
+	if not multiplayer.is_server():
+		return
+	var peer := multiplayer.get_remote_sender_id()
+	if peer == 0:
+		peer = multiplayer.get_unique_id()
+	var c = arena.crew.get(peer)
+	if c == null or arena.team_out(int(c.team)):   # a team that is out only watches
+		return
+	var got: Array = DesignLib.from_code_checked(code, true)
+	var why := str(got[1]) if got[0].is_empty() else RefitYard.order(self, peer, ship_id, got[0])
+	last_refused = why
+	_answer(peer, "" if why == "" else "The yard can't change your ship. %s" % why, why == "")
 
 
 ## A FIELD POST KIT: printed in even slices, never launched half done.
@@ -1409,6 +1446,11 @@ func _step_prints(delta: float) -> void:
 		var yard := yard_for(j)
 		if yard == null or busy.has(yard.ship_id):
 			continue   # no working yard: it waits
+		if j.has("refit"):
+			if RefitYard.step(self, j, yard, delta):
+				busy[yard.ship_id] = true
+				yards_at.get_or_add(yard.ship_id, [false, 0])[0] = j.short == ""
+			continue
 		busy[yard.ship_id] = true
 		j.work = minf(j.work + EconDefs.print_rate() * delta, EconDefs.print_rate() * 2.0 + _next_value(j))
 		j.short = ""
@@ -1467,6 +1509,7 @@ func print_lacks() -> Array:
 				j["rest"] = {}
 				for c in j.costs.slice(j.next):
 					EconDefs.add_to(j.rest, c)
+				EconDefs.add_to(j.rest, {"volatiles": float(j.get("fuel", 0.0))})   # the full jump tank comes last
 			var store_has: Dictionary = have.get_or_add(j.team, team_refined(j.team).duplicate())
 			for m in j.rest:
 				var n := float(j.rest[m]) - float(store_has.get(m, 0.0))
@@ -1584,6 +1627,9 @@ func _finish(j: Dictionary) -> void:
 			arena.notify_peer(j.peer, "%s printed at your base: you fly it now." % j.design)
 		else:
 			arena.notify_peer(j.peer, str(j.design).to_upper() + READY_LINE)
+		var tank := int(jumps_left.get(id, 0))
+		if arena.galaxy != null and tank < EconDefs.START_JUMPS:   # said while it is still at the dock
+			arena.notify_peer(j.peer, unfilled_words(tank, float(EconDefs.START_JUMPS - tank) * _jump_cost(s) - float(team_refined(j.team).get("volatiles", 0.0))))
 
 
 func _crowded(at: Vector3, r: float, sys := -1) -> bool:
@@ -2361,7 +2407,8 @@ func _snapshot() -> Dictionary:
 	for j in prints:
 		jobs.append([j.team, j.design, j.peer, j.free, j.left, j.total, j.started,
 			j.order.size() - j.next if j.has("order") else 0, j.get("launch", false), j.next >= j.get("core", 0),
-			j.get("short", ""), minf(j.get("work", 0.0), _next_value(j) if j.has("order") else 0.0) / EconDefs.print_rate(), lacks[jobs.size()]])
+			j.get("short", ""), minf(j.get("work", 0.0), _next_value(j) if j.has("order") else 0.0) / EconDefs.print_rate(), lacks[jobs.size()],
+			[j.refit, j.wait] if j.has("refit") else []])
 	var wl := {}
 	for id in wrecks:
 		var w: Dictionary = wrecks[id]

@@ -1949,7 +1949,11 @@ func is_lone_hole(sys: int) -> bool:
 ## Jump fuel (bible): Volatiles = tiles / 10 from cargo. The economy pays it
 ## when it exists; without fuel a jump still works, it just charges for 60 s.
 static func jump_volatiles(ship: Node) -> int:
-	return ceili(ship.types.size() / 10.0)
+	return jump_volatiles_of(ship.types.size())
+
+
+static func jump_volatiles_of(parts: int) -> int:
+	return ceili(parts / 10.0)
 
 
 func jump_fuel_ok(ship: Node) -> bool:
