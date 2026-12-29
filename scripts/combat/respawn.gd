@@ -528,6 +528,13 @@ static func same_dock(arena: Node, one: Node, two: Node, team: int) -> Node:
 	return base if base != null and base.alive and base.team == team and arena.economy.docked_base(two) == base else null
 
 
+## Does s lie at the dock where you are: in the Outpost, or in a ship docked at it?
+static func at_my_dock(arena: Node, from: Node, s: Node) -> bool:
+	if from == null or s == null:
+		return false
+	return at_dock(arena, s, from) if is_base(from) else same_dock(arena, from, s, from.team) != null
+
+
 ## Host: out of your ship and into the Outpost, on the way to seat `seat` of s.
 static func go_over(arena: Node, peer: int, s: Node, seat: String) -> void:
 	var base := same_dock(arena, aboard(arena, peer), s, int(arena.crew[peer].team))

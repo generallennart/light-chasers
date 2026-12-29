@@ -981,6 +981,12 @@ func _draw_take(r: Rect2, me: Dictionary) -> void:
 	_t(Vector2(r.position.x, y - (8 if y > r.position.y + 24 else 10)), TAKE_HEAD, DIM, 13)
 	var rows := take_rows(arena, int(me.team), int(me.get("ship", 0)), hud.view.snap.get("parked", []),
 		hud.view.snap.get("ships", {}) if arena.get("galaxy") != null else {})
+	# In a fight only a ship at the dock you lie at can be had: it stands on top.
+	if not me.get("fights", []).is_empty():
+		var from: Node = Respawn.aboard(arena, multiplayer.get_unique_id())
+		var here := func(row: Dictionary) -> bool:
+			return row.ids.any(func(id: int) -> bool: return Respawn.at_my_dock(arena, from, arena.ships.get(id)))
+		rows = rows.filter(here) + rows.filter(func(row: Dictionary) -> bool: return not here.call(row))
 	if rows.is_empty():
 		_t(Vector2(r.position.x, y + 16), "No free ships or seats right now.", DIM, 13)
 		return
