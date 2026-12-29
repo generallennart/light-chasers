@@ -142,7 +142,8 @@ func _ready() -> void:
 
 	Net.session_failed.connect(func(_r): get_tree().change_scene_to_file("res://scenes/main_menu.tscn"))
 	if multiplayer.is_server():
-		_open_log()
+		if not FirstStart.running:
+			_open_log()
 		if match_rules:
 			match_rules.setup_host()
 			if tutorial:
@@ -3394,6 +3395,7 @@ func work(ship_id: int, module: int, delta: float, hold := 0) -> void:
 		return
 	var had: float = s.hp[module]
 	if ours:
+		fix *= RefitYard.hand(s, module, peer)
 		s.heal_module(module, Defs.REPAIR_RATE * delta * fix * Hulk.mend_rate(s, c.team), c.team)
 		Skill.earn_mend(self, peer, s, module, had, minf(Defs.REPAIR_RATE * delta * fix * Hulk.mend_rate(s, c.team), s.max_hp[module]), delta)
 	else:

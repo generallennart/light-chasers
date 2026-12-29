@@ -4207,10 +4207,12 @@ func _walk_hud(ship: Node, target: int) -> String:
 			lines.append("{man}: take the %s (%d s)" % [ship.display_name(), roundi(Defs.CAPTURE_HOLD)] if at_helm and Hulk.needs(ship).is_empty() else tl)
 	# "Leave: follow the arrow" stands over you: no key here may say stay (QA r54).
 	var out: bool = friendly and not hulk and walk_hud != null and walk_hud.leaving
+	var seat_told := false   # the key says how its guns that are off come on
 	if friendly and not hulk and not out:
 		var st: String = arena.nearest_free_seat(ship, _walk_pos)
 		if st != "":
-			lines.append(helm_row(ship) if st == "helm" else SeatFirst.row(ship, st))
+			lines.append(helm_row(ship) if st == "helm" else SeatFirst.row(ship, st) + HelmLines.fires_by_hand(ship, st))
+			seat_told = st != "helm" and HelmLines.fires_by_hand(ship, st) != ""
 		else:
 			var ask_row := SeatSwap.row(arena, multiplayer.get_unique_id(), ship, _walk_pos)
 			if ask_row != "":
@@ -4250,7 +4252,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 		vault = "Hold {use}: keep holding: the Core comes loose"
 	if vault != "":
 		lines.append(vault)
-	var off_line := _off_line(ship) if friendly else ""
+	var off_line := _off_line(ship) if friendly and not seat_told else ""
 	if not use.is_empty() and not (off_line != "" and use.has("bay")):   # the room's cause is said once
 		lines.append(use.text)
 	if off_line != "":
