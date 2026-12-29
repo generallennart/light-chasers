@@ -132,6 +132,10 @@ def glyph(name, ringed=True):
         d.rectangle([.28 * S, .3 * S, .72 * S, .7 * S], outline=W, width=int(.05 * S))
         line(d, [(.28, .3), (.72, .7)], .04)
         line(d, [(.72, .3), (.28, .7)], .04)
+    elif name == "vault":         # the Core's crystal between two claws
+        poly(d, [(.5, .19), (.63, .43), (.63, .53), (.5, .72), (.37, .53), (.37, .43)])
+        poly(d, [(.5, .24), (.525, .44), (.5, .66), (.475, .44)], fill=(0, 0, 0, 0))
+        line(d, [(.27, .46), (.27, .66), (.38, .78), (.62, .78), (.73, .66), (.73, .46)], .055)
     elif name == "jump":          # warp ring
         circ(d, .5, .5, .22, fill=None, outline=W, width=int(.06 * S))
         circ(d, .5, .5, .1, fill=None, outline=W, width=int(.035 * S))
@@ -372,7 +376,7 @@ def soft(name, noise=0.0, seed=1):
 
 
 OLD_ROOMS = ["helm", "reactor", "engine", "shield", "laser", "cannon", "rocket", "pd", "medbay", "clone", "pod",
-             "o2", "scanner", "control", "extinguisher", "hatch", "cargo", "jump"]
+             "o2", "scanner", "control", "extinguisher", "hatch", "cargo", "jump", "vault"]
 NEW_R5 = ["teleporter", "emitter", "prism", "ward", "dock", "yard", "drones", "charge", "ram", "dock_spike",
           "collector", "refinery", "mining", "seeder", "tractor", "hook", "ion", "emp", "stunner", "aperture",
           "firebomb", "breachbomb", "probe", "probe2", "booster", "fabricator"]
@@ -405,7 +409,7 @@ if __name__ == "__main__":
         print("ok r5")
         sys.exit(0)
     for g in ["helm", "reactor", "engine", "shield", "laser", "cannon", "rocket", "pd", "medbay", "clone", "pod",
-              "o2", "o2_2", "o2_1", "o2_0", "scanner", "control", "extinguisher", "hatch", "cargo", "jump", "gear"] + NEW_R5 + BAYS + MELEE + ["wrench", "flame", "crack"]:
+              "o2", "o2_2", "o2_1", "o2_0", "scanner", "control", "extinguisher", "hatch", "cargo", "jump", "vault", "gear"] + NEW_R5 + BAYS + MELEE + ["wrench", "flame", "crack"]:
         save(glyph(g), "icon_" + g)
     save(disc(), "disc")
     soft("soft_glow")
