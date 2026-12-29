@@ -32,6 +32,7 @@ jobs:
           godot --headless --path . --import > /dev/null 2>&1 || true
           bash tools/step_seal.sh "$PWD" /tmp/new_seal
           git checkout -q $OLD -- scripts/economy scripts/combat scripts/galaxy scripts/interior scripts/match scripts/ui
+          git checkout -q $OLD -- scripts/builder
           bash tools/step_seal.sh "$PWD" /tmp/old_seal
           diff -rq /tmp/old_seal/scripts /tmp/new_seal/scripts || true
       - name: Fly both
