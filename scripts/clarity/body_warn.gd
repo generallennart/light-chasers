@@ -365,7 +365,9 @@ func _fog() -> void:
 			_near_line = rad_near_line(bs, ms.global_position - bs.get("offset", Vector3.ZERO), g.phenomena.clock())
 	_void_line = VoidSight.line(g, arena.get("match_rules"), ms) if ms and ms.alive and not ms.get("stowed") else ""
 	if _void_line == "" and ms and ms.alive and not ms.get("stowed"):
-		_void_line = LightEcho.line(g, arena.get("match_rules"), ms)
+		_void_line = WakeStar.line(g, ms)
+		if _void_line == "":
+			_void_line = LightEcho.line(g, arena.get("match_rules"), ms)
 		if _void_line == "":
 			_void_line = RockRing.line(g, ms)
 		if _void_line == "":

@@ -17,6 +17,7 @@ const OPEN := 4.0           # s the light takes to spread
 const BURN := 300.0         # s from the flare until the fog is back ...
 const CLOSE := 40.0         # ... of which it closes, from the rim inward
 const REST := 240.0
+const BET_NEAR := 2500.0    # m: who comes this near reads the bet
 const FLARE_REACH := 1500.0 # m: shields go, hull never
 const ASLEEP := -1.0e6
 static var on := not "--no-wake" in OS.get_cmdline_user_args()
@@ -109,6 +110,13 @@ static func lit_ship(g: Node, ship: Node) -> bool:
 	return lit(s, ship.global_position - s.offset, g.phenomena.clock())
 
 
+## How much faster ore is cut where this ship is (V883 Orionis: an outburst drives the
+## line where ice melts outward). 1 = as everywhere.
+static var ore_k := _num("--wake-ore=", 2.0)
+static func thaw(g: Node, ship: Node) -> float:
+	return ore_k if g != null and g.phenomena != null and lit_ship(g, ship) else 1.0
+
+
 static func sleeps(w: Dictionary, t: float) -> bool:
 	return t > float(w.t0) + BURN + REST
 
@@ -124,7 +132,7 @@ static func label(w: Dictionary, t: float) -> String:
 		return "A STAR WAKES in %d s" % ceili(counting(w, t))
 	if reach(w, t) > 0.0:
 		return "AWAKE · the fog is back in %s" % left(w, t)
-	return "SLEEPING STAR · shoot it and it flares for 5 minutes" if sleeps(w, t) else "BURNT OUT · sleeps again in %s" % _min(float(w.t0) + BURN + REST - t)
+	return "SLEEPING STAR · shots wake it for 5 minutes" if sleeps(w, t) else "BURNT OUT · sleeps again in %s" % _min(float(w.t0) + BURN + REST - t)
 
 
 static func left(w: Dictionary, t: float) -> String:
@@ -145,8 +153,16 @@ static func line(g: Node, ship: Node) -> String:
 			return "A STAR WAKES in %d s · takes shields within %s" % [ceili(counting(w, t)), Clarity.metres(FLARE_REACH)]
 	for w in s.get("wake", []):
 		if local.distance_to(w.at) < reach(w, t):
-			return "STARLIGHT · the fog comes back in %s" % left(w, t) if t - float(w.t0) > BURN - CLOSE else "STARLIGHT · you see far, and everybody sees you"
+			return "STARLIGHT · the fog comes back in %s" % left(w, t) if t - float(w.t0) > BURN - CLOSE else "STARLIGHT · ore is cut %s, everybody sees you" % times()
+	# The bet, before the first shot: what it gives, for how long, and its price.
+	for w in s.get("wake", []):
+		if sleeps(w, t) and local.distance_to(w.at) < BET_NEAR:
+			return "SLEEPING STAR · shots wake it: 5 min of light, ore is cut %s, every team here sees you" % times()
 	return ""
+
+
+static func times() -> String:
+	return "twice as fast" if ore_k == 2.0 else "%s times as fast" % String.num(ore_k, 1).trim_suffix(".0")
 
 
 # --- Host ------------------------------------------------------------------------------
@@ -176,4 +192,4 @@ static func step(ph: Node, s: Dictionary, t: float) -> void:
 		for ship in ph._ships_in(s):
 			if ship.global_position.distance_to(s.offset + w.at) < FLARE_REACH + ship.radius:
 				ph._strip_shields(ship)
-		ph._announce(s, "STARLIGHT", "A star has woken: no fog round it for 5 minutes, and all see who is in its light")
+		ph._announce(s, "STARLIGHT", "A star has woken for 5 minutes: ore in its light is cut %s, and all see who is there" % times())

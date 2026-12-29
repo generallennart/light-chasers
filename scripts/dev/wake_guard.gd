@@ -22,7 +22,11 @@ func _ready() -> void:
 		get_tree().quit(1)
 		return
 	var s: Dictionary = list[0]
-	if "--wake-hunt" in OS.get_cmdline_user_args():   # (run it with --fixed-fps 20: three times as quick)
+	if "--wake-bet" in OS.get_cmdline_user_args():
+		Engine.physics_ticks_per_second = 30
+		DT = 1.0 / 30.0
+		await _bet(s)
+	elif "--wake-hunt" in OS.get_cmdline_user_args():   # (run it with --fixed-fps 20: three times as quick)
 		Engine.physics_ticks_per_second = 20
 		DT = 0.05
 		await _hunt(s)
@@ -174,9 +178,7 @@ func _hunt(s: Dictionary) -> void:
 					else:
 						goal = s.offset + todo.reduce(func(x, y): return x if h.global_position.distance_to(s.offset + x) < h.global_position.distance_to(s.offset + y) else y)
 				var to: Vector3 = g.way_round(h, goal) - h.global_position
-				if m.ship_id in g.contacts[0] and d < 700.0:
-					_hand(h, {})   # his own pilot shoots
-				else:
+				if not (m.ship_id in g.contacts[0] and d < 1000.0 and _fight(h, m)):
 					_hand(h, {"pilot": 1, "lock": false, "heading": to.normalized(), "move": Vector3(0, 0, -1), "volley": 0, "cruise": (-h.global_basis.z).dot(to.normalized()) > 0.6 and h.global_position.distance_to(goal) > h.velocity.length() * 1.2 + (300.0 if goal == m.global_position else 100.0)})
 				if OS.has_environment("TRACE") and int(t / DT) % 100 == 0:
 					print("  %.0f s: %.1f km apart, hunter %.0f m/s (cruise %d), miner %.0f m/s, fields left %d" % [t, d / 1000.0, h.velocity.length(), h.cruise_state, m.velocity.length(), todo.size()] + " at %s nose off %.0f, alive %s hull %.0f harm %s wreck %s" % [(h.global_position - s.offset).round(), rad_to_deg((-h.global_basis.z).angle_to(to)), h.alive, 100.0 * h.health_fraction(), h.get_meta("last_harm", ""), h.get("wreck")])
@@ -190,6 +192,140 @@ func _hunt(s: Dictionary) -> void:
 				if is_instance_valid(x):
 					x.queue_free()
 			await _hold([], 0.5)
+
+
+## --wake-bet: the miner really cuts, for as long as the light lasts, a hunter in the
+## system; alone or (GUARD=Ranger) with a friend beside. What is in the hold of a miner
+## who lives counts. A miner alone leaves REACT s after seeing the hunter; with a guard
+## when 15 % of the hull are gone, or when the guard is lost. env STAR, ONLY, TRY (another start), NEAR=1, HUNTER=none.
+func _bet(s: Dictionary) -> void:
+	var ph: Node = g.phenomena
+	var arena: Node = rules.arena
+	var i := int(OS.get_environment("STAR"))
+	var light := OS.get_environment("ONLY") == "light"
+	var who := OS.get_environment("GUARD")
+	var foe := OS.get_environment("HUNTER") if OS.has_environment("HUNTER") else "Ranger"
+	seed(int(OS.get_environment("TRY")) + 7)
+	var at: Vector3 = s.wake[i].at
+	var gates: Array = s.jumps.values()
+	var ok := func(k: int) -> bool: return arena.economy.asteroids.minable(k) and int(arena.rock_info[k].get("system", -1)) == int(s.id) and float(arena.rock_info[k].amount) > 0.01
+	var rocks: Array = range(arena.rocks.size()).filter(func(k): return ok.call(k) and (arena.rocks[k][0] - s.offset).distance_to(at) < 14000.0 and GalaxyGen.cloud_at(s, arena.rocks[k][0] - s.offset))
+	if rocks.is_empty():
+		print("WAKE BET star %d: no ore in its light" % i)
+		return
+	var near_ore := func(from: Vector3) -> int:
+		var best := -1
+		for k in rocks:
+			if ok.call(k) and (best < 0 or from.distance_to(arena.rocks[k][0]) < from.distance_to(arena.rocks[best][0])):
+				best = k
+		return best
+	var rock: int = near_ore.call(s.offset + at)
+	var spot: Vector3 = arena.rocks[rock][0]
+	var beside := func(k: int, m: Node) -> Vector3: return arena.rocks[k][0] + Vector3(0, 0, float(arena.rocks[k][1]) + m.radius + 25.0)
+	var far: Vector3 = gates.reduce(func(x, y): return x if (s.offset + x).distance_to(spot) > (s.offset + y).distance_to(spot) else y)
+	var home: Vector3 = gates.reduce(func(x, y): return x if (s.offset + x).distance_to(spot) < (s.offset + y).distance_to(spot) else y)
+	if OS.get_environment("NEAR") == "1":   # he comes by the nearer gate, the miner's own way home
+		far = home
+	var m: Node = _ship(s, spot - s.offset + Vector3(0, 0, 60), 1, OS.get_environment("MINER") if OS.has_environment("MINER") else "Gleaner")
+	var h: Node = _ship(s, far * (0.97 - 0.02 * int(OS.get_environment("TRY"))), 0, "Ranger" if foe == "none" else foe)
+	var b: Node = _ship(s, spot - s.offset + Vector3(150, 40, 60), 1, who) if who != "" else null
+	for x in [m, h, b]:
+		if x:
+			x.set_meta("lab_crew", "hostile")
+	if light:
+		ph.wake_rpc.rpc(int(s.id), i, ph.clock() - WakeStar.OPEN - 1.0)
+	var aboard := func() -> float:
+		var v := 0.0
+		for mat: String in EconDefs.MATERIALS:
+			v += (Storage.current.count(m, Items.ore(mat)) + Storage.current.count(m, mat)) * float(EconDefs.ore_info(mat).value)
+		return v
+	var start: float = aboard.call()
+	var todo: Array = s.pockets.map(func(p): return s.offset + p.pos)
+	var t := 0.0
+	var hop := 0.0
+	var saw := -1.0
+	var goes := false
+	var why := "to the end"
+	var got := 0.0
+	var way := Vector3.ZERO
+	var whole: float = m.health_fraction()
+	var looked := false
+	while t < WakeStar.BURN - WakeStar.CLOSE + 60.0 and m.alive:
+		var hunts: bool = foe != "none" and is_instance_valid(h) and h.alive
+		var d: float = h.global_position.distance_to(m.global_position) if hunts else INF
+		var told: bool = hunts and h.ship_id in g.contacts[1]
+		if told and saw < 0.0:
+			saw = t
+		var guarded: bool = b != null and is_instance_valid(b) and b.alive
+		if not goes and (t >= WakeStar.BURN - WakeStar.CLOSE or arena.economy.hold_full(m) or (m.health_fraction() < whole - 0.15 if guarded else saw >= 0.0 and t > saw + 2.0 and hunts)):
+			goes = true
+			why = "hold full" if arena.economy.hold_full(m) else "to the end" if t >= WakeStar.BURN - WakeStar.CLOSE else "hit" if guarded else "saw him" if b == null else "guard lost"
+			got = t
+		if goes:
+			var to_home: Vector3 = (s.offset + home - m.global_position).normalized()
+			var off: Vector3 = (m.global_position - h.global_position).normalized() if hunts else to_home
+			if told or way == Vector3.ZERO:
+				way = to_home if to_home.dot(off) > -0.2 else off
+			_hand(m, {"pilot": 1, "lock": false, "heading": way, "move": Vector3(0, 0, -1), "volley": 0, "cruise": (-m.global_basis.z).dot(way) > 0.6})
+			if t > got + 60.0 and not m.ship_id in g.contacts[0]:
+				break
+		else:
+			if not ok.call(rock) and hop <= 0.0:
+				var next: int = near_ore.call(m.global_position)
+				if next < 0:
+					hop = INF
+				else:
+					hop = m.global_position.distance_to(arena.rocks[next][0]) / maxf(float(m.own_top), 10.0)
+					rock = next
+			hop -= DT
+			if hop <= 0.0:
+				m.set_meta("farm_rock", rock)
+				m.global_position = beside.call(rock, m)
+				m.global_basis = Basis.IDENTITY
+			m.velocity = Vector3.ZERO
+			_hand(m, {"pilot": 1, "lock": false, "heading": -m.global_basis.z, "move": Vector3.ZERO, "volley": 0, "cruise": false})
+		if hunts:
+			var goal: Vector3
+			var glow: Array = s.wake.filter(func(w): return WakeStar.reach(w, ph.clock()) > 0.0)
+			if m.ship_id in g.contacts[0]:
+				goal = m.global_position
+			elif not glow.is_empty() and not looked:
+				goal = s.offset + glow[0].at
+				looked = h.global_position.distance_to(goal) < 2000.0
+			else:
+				todo = todo.filter(func(p): return h.global_position.distance_to(p) > 700.0)
+				if todo.is_empty():
+					todo = s.pockets.map(func(p): return s.offset + p.pos)   # once more round
+				goal = todo.reduce(func(x, y): return x if h.global_position.distance_to(x) < h.global_position.distance_to(y) else y)
+			var by: float = h.global_position.distance_to(b.global_position) if guarded else INF
+			# The miner is what he came for; the guard only while that one is out of reach.
+			if not (m.ship_id in g.contacts[0] and d < 1000.0 and _fight(h, m) or by < 1000.0 and b.ship_id in g.contacts[0] and (d > 2500.0 or not m.ship_id in g.contacts[0]) and _fight(h, b)):
+				var to: Vector3 = g.way_round(h, goal) - h.global_position
+				_hand(h, {"pilot": 1, "lock": false, "heading": to.normalized(), "move": Vector3(0, 0, -1), "volley": 0, "cruise": (-h.global_basis.z).dot(to.normalized()) > 0.6 and h.global_position.distance_to(goal) > h.velocity.length() * 1.2 + 300.0})
+			if guarded:
+				if not (by < 1200.0 and h.ship_id in g.contacts[1] and _fight(b, h)):   # stays between: a few hundred metres on the hunter's side
+					var post: Vector3 = m.global_position + ((h.global_position - m.global_position).normalized() * 300.0 if told else Vector3(150, 40, 0))
+					var bt: Vector3 = post - b.global_position
+					_hand(b, {"pilot": 1, "lock": false, "heading": bt.normalized() if bt.length() > 60.0 else -b.global_basis.z, "move": Vector3(0, 0, -1) if bt.length() > 60.0 else Vector3.ZERO, "volley": 0, "cruise": false})
+		elif guarded:
+			_hand(b, {})
+		if OS.has_environment("TRACE") and int(t / DT) % 300 == 0 and hunts:
+			print("  %.0f s: miner %.0f%%, hunter %.1f km off, hull %.0f%%, shot %.0f s ago%s" % [t, 100.0 * m.health_fraction(), d / 1000.0, 100.0 * h.health_fraction(), Defs.game_time() - float(h.get_meta("last_fire", -999.0)), "" if not guarded else "; guard %.1f km from him, hull %.0f%%, shot %.0f s ago" % [b.global_position.distance_to(h.global_position) / 1000.0, 100.0 * b.health_fraction(), Defs.game_time() - float(b.get_meta("last_fire", -999.0))]])
+		await get_tree().physics_frame
+		t += DT
+	var have: float = aboard.call() - start if m.alive else 0.0
+	print("WAKE BET" + (" NEAR GATE" if OS.get_environment("NEAR") == "1" else "") + " seed %d star %d try %s %s, %s: ore home %.0f, cut for %.0f s (%s), saw him after %.0f s, miner %s hull %.0f %%, hunter %s%s" % [int(g.data.seed), i, OS.get_environment("TRY"), "LIGHT x%s" % String.num(WakeStar.ore_k, 1) if light else "DARK", "guard " + who if who != "" else "alone", have, got if goes else t, why, saw, "lives" if m.alive else "LOST", 100.0 * m.health_fraction() if m.alive else 0.0, "none" if foe == "none" else "lives" if is_instance_valid(h) and h.alive else "LOST", "" if b == null else ", guard " + ("lives" if is_instance_valid(b) and b.alive else "LOST")])
+
+
+## The bots' own fighting hand, and nothing else of theirs: left to itself a bot flew
+## off on an errand of its team's in the middle of the fight (29 Dec).
+func _fight(s: Node, foe: Node) -> bool:
+	s.target_id = foe.ship_id
+	var helm: Dictionary = BotBrain.think(s, "helm", rules.arena)
+	if helm.is_empty():
+		return false
+	_hand(s, helm)
+	return true
 
 
 ## Both marks: one mans the ship, the other keeps the bots' own errands off its helm.
