@@ -66,7 +66,7 @@ static func state(arena: Node, s: Node) -> Array:
 			to = g.nearest_jump(s.global_position, g.ship_system(s))[0]
 		return ["jump", to, ceili((1.0 - s.jump_charge) * need)]
 	var on := foe(arena, s)
-	if on != null:
+	if on != null and ShipSystems.fight_foe(s, on):   # a free ship or a trader aimed at is no fight (vision, 29 Dec)
 		return ["fight", on.ship_id]
 	if s.last_hit > Defs.game_time() - HIT or boarded(arena, s):
 		return ["fight", 0]

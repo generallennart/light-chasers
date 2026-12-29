@@ -1073,7 +1073,7 @@ func _draw() -> void:
 				# In a window only what lies on its picture: it crossed the title
 				# and the line about its clone cockpit.
 				var words := 26 if target != null and target.cloak == Cloak.FADING else 0   # they stand under the title
-				var pic := _rects[i] if i == 0 else Rect2(_rects[i].position + Vector2(3, 35 + words), _rects[i].size - Vector2(6, 38 + words + (0 if station_said == "" else 26)))
+				var pic := _rects[i] if i == 0 else Rect2(_rects[i].position + Vector2(3, 35 + words), _rects[i].size - Vector2(6, 38 + words + (0 if station_said == "" else 36)))
 				for w in [[Color(0, 0, 0, 0.75), 5.0, 1.5], [Color(0.75, 0.95, 1.0, 0.95), 2.0, 0.0]]:
 					if pic.encloses(Rect2(np, Vector2.ZERO).grow(ring + 8.0)):
 						draw_arc(np, ring, 0, TAU, 48, w[0], w[1])

@@ -8981,6 +8981,8 @@ func _finds() -> String:
 		out = "locked, it has %d corners" % corners.call()
 	if out == "" and (Clarity.target_word(free) != "ABANDONED" or "ABANDONED" in Sides.titled(free).to_upper() or split.station_said != StationMark.FREE):
 		out = "its window says %s %s, '%s'" % [Clarity.target_word(free), Sides.titled(free), split.station_said]
+	if out == "" and CrewLine.state(arena, s)[0] == "fight":
+		out = "nobody's ship is locked and the crew's line reads it as a fight"
 	# An enemy farther off goes first.
 	s.target_id = 0
 	var foe: Node = await _foe("Ranger", at + Vector3(-20, 30, -420))
