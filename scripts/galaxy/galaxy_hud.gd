@@ -338,6 +338,12 @@ func _name_own(vs: Vector2, b: Node, name: String, big: bool, ink := Color.TRANS
 	return plate
 
 
+## The plate about the rock under the pointer, while it stands.
+func _rock_word() -> Rect2:
+	var econ: Node = arena.economy
+	return econ.view.hud.rock_word_box if econ != null and econ.view != null and econ.view.hud != null else Rect2()
+
+
 ## A small name by the thing it names, on the first free place round it; none
 ## free, no name. key: whose place it was last time (see _own_last).
 func _name_beside(p: Vector2, half: float, text: String, col: Color, key: Variant, view: Rect2) -> Rect2:
@@ -355,6 +361,8 @@ func _name_beside(p: Vector2, half: float, text: String, col: Color, key: Varian
 	for o in spots:
 		var r := Rect2(p.x + o.x - tw * 0.5 - 6.0, p.y + o.y, tw + 12.0, 19.0)
 		if view.grow(-6.0).encloses(r) and not wins.any(func(w: Rect2) -> bool: return w.grow(4.0).intersects(r)) and not Clarity.notice_now().intersects(r) and not Clarity.under_hud(r.grow(4.0)) and not Clarity.on_marks(r, _own_last.get(key, [])) and not r.grow(8.0).intersects(Clarity.own_ship_now()) and not ring.intersects(r):
+			if _rock_word().intersects(r):
+				return Rect2()   # you read of the rock you point at: this name waits, it does not hop
 			draw_rect(r, Color(0, 0, 0, 0.6))
 			_text_c(Vector2(p.x + o.x, r.position.y + 14.0), text, 13, col, true)
 			Clarity.add_mark(r)
