@@ -1412,16 +1412,25 @@ func _arrives() -> String:
 	return ""
 
 
+## Whether dust lies within 3 km ahead of or behind a place: there SHIFT's row speaks of the dust.
+func _gritty(at: Vector3) -> bool:
+	var sys: Dictionary = arena.galaxy.system(int(_me.system))
+	for k in range(-15, 16):
+		if Phenomena.grit_at(sys, at + Vector3(0, 0, k * 200.0) - sys.get("offset", Vector3.ZERO), arena.galaxy.phenomena.clock()):
+			return true
+	return false
+
+
 ## Held before a real rock for four seconds: the line stands the whole time.
 func _rock() -> String:
 	var at := Vector3.INF
 	var r := 0.0
 	for i in arena.rocks.size():
-		if i < arena.rock_info.size() and int(arena.rock_info[i].get("system", -1)) == int(_me.system) and arena.rocks[i][1] > maxf(r, 25.0):
+		if i < arena.rock_info.size() and int(arena.rock_info[i].get("system", -1)) == int(_me.system) and arena.rocks[i][1] > maxf(r, 25.0) and not _gritty(arena.rocks[i][0]):
 			at = arena.rocks[i][0]
 			r = arena.rocks[i][1]
 	if at == Vector3.INF:
-		return "no rock in this system"
+		return "no rock clear of dust in this system"
 	var spot := at + Vector3(0, 0, r + _me.radius + 8.0)
 	var place := [spot]
 	arena.galaxy.place(_me, int(_me.system), spot)
