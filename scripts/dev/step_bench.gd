@@ -152,6 +152,10 @@ func _run() -> void:
 	print("[step] ships %d (%d in the fight), parts %d, shots %d, steps %d, fires %s" % [up.size(), _near.filter(func(o): return is_instance_valid(o) and o.alive).size(), up.reduce(func(c, s): return c + s.types.size(), 0), arena._projectiles.size(), n, str(_near.map(func(s): return s._last_volley.size() if is_instance_valid(s) else -1))])
 	print("[step] parts broken %d, ships lost %d, shots in all %d" % [up.reduce(func(c, s): return c + Array(s.hp).count(0.0), 0), _near.filter(func(o): return not is_instance_valid(o) or not o.alive or o.wreck >= 0.0).size(), arena._next_proj_id])
 	print("[step] a step and its frame %.1f ms; steps %s; frames %s" % [(Time.get_ticks_usec() - w0) / 1000.0 / n, _say(_t.get("phys", [])), _say(_t.get("proc", []))])
+	# A long one, stretch by stretch: does it get dearer?
+	var all: Array = _t.get("phys", [])
+	for k in all.size() / 7200:
+		print("[step] minutes %d to %d: %s" % [k * 2, k * 2 + 2, _say(all.slice(k * 7200, (k + 1) * 7200))])
 	get_tree().quit()
 
 
