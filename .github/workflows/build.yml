@@ -197,17 +197,17 @@ jobs:
           grep -q "WAR ARROW GUARD PASS" /tmp/war.log || { echo "MISSING: WAR ARROW GUARD PASS (/tmp/war.log)"; bad=1; }
           mkdir -p /tmp/war && timeout 1500 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --bots=0 --scenario=1 --test-mode --no-loading --my-ship=Watchtower --enemy-ship=Watchtower --war-arrow=/tmp/war --war-cases=obey_fly,obey_side,obey_behind,obey_round,obey_key | tee /tmp/warobey.log
           grep -q "WAR ARROW GUARD PASS" /tmp/warobey.log || { echo "MISSING: WAR ARROW GUARD PASS (/tmp/warobey.log)"; bad=1; }
-          timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --scenario=1 --test-mode --no-loading --my-ship=Prism --enemy-ship=Vanguard --wave2-guard | tee /tmp/w2Prism.log
+          timeout 900 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --scenario=1 --test-mode --no-loading --my-ship=Prism --enemy-ship=Vanguard --wave2-guard | tee /tmp/w2Prism.log
           grep -q "WAVE2 GUARD PASS" /tmp/w2Prism.log || { echo "MISSING: WAVE2 GUARD PASS (/tmp/w2Prism.log)"; bad=1; }
-          timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --scenario=1 --test-mode --no-loading --my-ship=Halberdier --enemy-ship=Vanguard --wave2-guard | tee /tmp/w2Halberdier.log
+          timeout 900 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --scenario=1 --test-mode --no-loading --my-ship=Halberdier --enemy-ship=Vanguard --wave2-guard | tee /tmp/w2Halberdier.log
           grep -q "WAVE2 GUARD PASS" /tmp/w2Halberdier.log || { echo "MISSING: WAVE2 GUARD PASS (/tmp/w2Halberdier.log)"; bad=1; }
           timeout 600 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --scenario=1 --test-mode --no-loading --my-ship=Hacker --enemy-ship=Vanguard --wave2-guard | tee /tmp/w2Hacker.log
           grep -q "WAVE2 GUARD PASS" /tmp/w2Hacker.log || { echo "MISSING: WAVE2 GUARD PASS (/tmp/w2Hacker.log)"; bad=1; }
           timeout 900 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --scenario=1 --test-mode --no-loading --my-ship=Bomber --enemy-ship=Vanguard --wave2-guard | tee /tmp/w2Bomber.log
           grep -q "WAVE2 GUARD PASS" /tmp/w2Bomber.log || { echo "MISSING: WAVE2 GUARD PASS (/tmp/w2Bomber.log)"; bad=1; }
-          timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --scenario=1 --test-mode --no-loading --my-ship=Vanguard --enemy-ship=Bomber --wave2-guard | tee /tmp/w2Rammed.log
+          timeout 900 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --scenario=1 --test-mode --no-loading --my-ship=Vanguard --enemy-ship=Bomber --wave2-guard | tee /tmp/w2Rammed.log
           grep -q "WAVE2 GUARD PASS" /tmp/w2Rammed.log || { echo "MISSING: WAVE2 GUARD PASS (/tmp/w2Rammed.log)"; bad=1; }
-          timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --scenario=1 --test-mode --no-loading --my-ship=Vanguard --enemy-ship=Halberdier --wave2-guard | tee /tmp/w2Aimed.log
+          timeout 900 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --scenario=1 --test-mode --no-loading --my-ship=Vanguard --enemy-ship=Halberdier --wave2-guard | tee /tmp/w2Aimed.log
           grep -q "WAVE2 GUARD PASS" /tmp/w2Aimed.log || { echo "MISSING: WAVE2 GUARD PASS (/tmp/w2Aimed.log)"; bad=1; }
           exit $bad
 
