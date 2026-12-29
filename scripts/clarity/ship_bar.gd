@@ -879,6 +879,8 @@ func _why_off(i: int) -> String:
 	var there: bool = seat in bots or arena.seat_taken(_ship.ship_id, seat) if seat != "" else not bots.is_empty() or arena.crew_aboard_of(_ship) > 0
 	if there and SeatFirst.why_dark(_ship, i) != "":
 		return SeatFirst.why_dark(_ship, i)
+	if there and SeatFirst.taken(_ship, i) != "":
+		return SeatFirst.taken(_ship, i)
 	if there and _ship.lost_brain() >= 0:
 		return "NO " + ShipInterior.module_label(_ship.types[_ship.lost_brain()])   # no crew can stand in for it
 	return HelmLines.short_of(_ship, i) if there else "NO CREW"
@@ -932,7 +934,7 @@ func _trouble_word(g: Dictionary) -> String:
 		return g.why
 	if g.zap > 0:
 		return g.why   # one of several: the row adds how many
-	if g.off > 0 and (g.why in ["TOO FEW CREW", "NO COMMAND"] or g.why == "NO PILOT" and not Clarity.docked_now):
+	if g.off > 0 and (g.why in ["TOO FEW CREW", "NO COMMAND"] or SeatFirst.is_reason(g.why) or g.why == "NO PILOT" and not Clarity.docked_now):
 		return g.why   # some of them: the row says how many
 	if int(g.get("probes", 0)) > 0:
 		return "PROBE"   # it works now, and goes off again until somebody tears it off
@@ -2035,7 +2037,7 @@ func _draw_sys(r: Rect2, g: Dictionary, hot: bool, pulse: float, foreign := fals
 			word = "%d of %d LOST" % [g.gone, n]
 		elif word == "PROBE":
 			word = Keybinds.fmt("PROBE: hold {fix}")
-		elif word in ["TOO FEW CREW", "NO PILOT", "NO COMMAND"] and g.off > 0 and g.off < n - g.broken - g.gone:
+		elif (word in ["TOO FEW CREW", "NO PILOT", "NO COMMAND"] or SeatFirst.is_reason(word)) and g.off > 0 and g.off < n - g.broken - g.gone:
 			word = "%d of %d OFF" % [g.off, n]
 		elif word in ["OFF", "HACKED"]:
 			word = off_row(word, g.zap, n, g.off_s, g.off_by)
@@ -2650,6 +2652,8 @@ func _sys_lines(g: Dictionary) -> Array:
 		var brain: int = _ship.lost_brain() if _ship.helm_manned else -1
 		if brain >= 0:
 			cure = "the %s is %s" % [ShipInterior.module_label(_ship.types[brain]), "LOST" if _ship.part_gone(brain) else "BROKEN"]
+		if g.parts.any(func(i): return SeatFirst.taken(_ship, i) == g.why):
+			cure = "somebody sits at a gun, that one comes first"
 		var rest: int = g.off - (g.zap if g.off_s > 0 else 0)
 		if g.off_s > 0 and g.why == "HACKED":
 			out.append(["%sHACKED for %d s, again and again until the probe is off" % ["%d of %d " % [g.zap, n] if n > 1 else "", g.off_s], WARN])
