@@ -1785,7 +1785,7 @@ func _cursor_card(ed: Control, font: Font) -> void:
 			# A Bridge held over the Cockpit: say why it does not just take its place.
 			var stop := _why_not(_hover, DesignLib.footprint(tool, rot), _way(_hover)).trim_prefix("X  ").get_slice(" (right-click", 0)
 			if stop != "":
-				rows.append(["No room for %s here, %s." % [_pname(tool), stop], WARN, 13, ""])
+				rows.insert(1, ["No room for %s here, %s." % [_pname(tool), stop], WARN, 13, ""])
 		if looking and not _hand_empty:
 			rows.append(["Right-click removes it.", Color(1, 1, 1, 0.75), 13, ""])
 		if _auto.has(ho) and not he[4] and not rows.any(func(w): return w[3] == "no"):   # never beside "X is in the way"

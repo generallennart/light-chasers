@@ -689,6 +689,7 @@ func _do(line: String) -> void:
 				var at: Vector3 = a.avatar_pos[1][1] if a.avatar_pos.has(1) else Vector3.ZERO
 				var t: Vector3i = ShipInterior.tile_of(at)
 				print("[drive] where ", at, " tile ", t, " of ", s.display_name())
+				print("[drive]   ladders up at ", ShipInterior.tiles(s).keys().filter(func(q): return ShipInterior.has_ladder(s, q, 1)))
 				for d: Vector3i in [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 0, 1), Vector3i(0, 0, -1)]:
 					print("[drive]   ", d, " ", ShipInterior.room_here(s, ShipInterior.tile_center(t + d)), " walkable ", ShipInterior.walkable(s, t + d), " connected ", ShipInterior.connected(s, t, t + d), " shut ", ShipInterior.door_blocks(s, t, t + d))
 		"speed": Engine.time_scale = n.call(1)
