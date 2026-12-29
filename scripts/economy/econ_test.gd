@@ -231,6 +231,236 @@ func _fuel_in_price(b: Node) -> void:
 	_check(bill.fuel == 2.0 * ceilf(MatchRules.with_jump_drive(DesignLib.flying(DesignLib.get_design("Ranger"))).cells.size() / 10.0) and got == [[0.0, full, 2], [bill.fuel, full, 2], [bill.fuel, "JUMP TANK EMPTY: %d Volatiles short" % int(bill.fuel), 0]], "fuel for two jumps is in a ship's price, and a short store never holds the order back %s" % [got])
 
 
+## A docked Vanguard's medbay becomes a big hold (RefitYard): nothing goes
+## before the new rooms can be paid, then the price, the time, the goods and the people.
+func _refit_checks(b: Node) -> void:
+	var waiting: Array = econ.prints.duplicate()
+	econ.prints.clear()
+	var crew_was: Dictionary = arena.crew.duplicate(true)
+	var s: Node = arena.ships[arena.spawn_design(0, "Vanguard", b.global_position + Vector3(0, b.radius + 40.0, 0), 0.0, 0, {}, econ.sys_of(b))]
+	var id: int = s.ship_id
+	econ.clear_materials(s)
+	var med: int = s.types.find("medbay")
+	var at: Vector3i = s.cells[med]
+	var hurt: int = s.types.size() - 1 if s.types.size() - 1 != med else s.types.size() - 2
+	var hurt_at: Vector3i = s.cells[hurt]
+	s.hp[hurt] = s.max_hp[hurt] * 0.5
+	for p in [990, 991, 992]:
+		arena.crew[p] = {"team": 0, "ship": id if p != 991 else 0, "seat": {990: "helm", 992: "gun1"}.get(p, ""), "walk": id if p == 991 else 0, "dead": 0.0}
+	arena.avatar_pos[991] = [id, preload("res://scripts/interior/interior.gd").tile_center(at), 0.0]
+	var d: Dictionary = s.design.duplicate(true)
+	var none: String = RefitYard.order(econ, 990, id, d)
+	d.cells = d.cells.filter(func(c): return Vector3i(c[1], c[2], c[3]) != at)
+	d.cells.append(["storage_l", at.x, at.y, at.z, "", "", 0, false])
+	d.erase("doors")
+	var x: Dictionary = RefitYard.quote(econ, s, d)
+	econ.set_materials(b, {"ferrite": 5.0, "volatiles": 5.0})
+	var gunner: String = RefitYard.order(econ, 992, id, d)
+	var yes: String = RefitYard.order(econ, 990, id, d)
+	var twice: String = RefitYard.order(econ, 990, id, d)
+	econ._step_prints(1.0)
+	var held: bool = arena.ships[id] == s and s.hp[med] > 0.0
+	var says: String = econ.prints[0].wait
+	_check(none.begins_with("This is the ship") and gunner.begins_with("Only the pilot") and yes == "" and twice.begins_with("The yard is changing"),
+		"only the pilot changes the ship, once at a time, and only if something changes %s" % [[none, gunner, yes, twice]])
+	_check(held and says.begins_with("waits for "), "the medbay stays until the store can pay what comes in its place (%s)" % says)
+	_check(econ.team_refined(0).get("ferrite", 0.0) == 0.0 and econ.prints[0].aside.get("ferrite", 0.0) == 5.0, "what comes in is set aside for the change that waits %s" % [econ.prints[0].aside])
+	var at_dock: Vector3 = s.global_position
+	s.global_position += Vector3(0, 9000, 0)
+	econ._step_prints(1.0)
+	_check(econ.team_refined(0).get("ferrite", 0.0) == 5.0 and econ.prints[0].wait == "waits until the ship is docked" and s.hp[med] > 0.0, "a ship that undocks has its change wait, and the store has its goods back")
+	s.global_position = at_dock
+	econ._step_prints(1.0)
+	var crew_me = arena.crew.get(1)
+	arena.crew[1] = {"team": 0, "ship": 0, "seat": "", "walk": b.ship_id, "dead": 0.0}
+	var off: Array = econ.print_lacks()
+	econ.cancel_print(0)
+	if crew_me == null:
+		arena.crew.erase(1)
+	else:
+		arena.crew[1] = crew_me
+	_check(econ.prints.is_empty() and econ.team_refined(0).get("ferrite", 0.0) == 5.0 and arena.ships[id] == s and s.hp[med] > 0.0, "a change that waits can be called off: all goods back, the ship as it was")
+	_check(absf(float(off[0].get("ferrite", 0.0)) - (ceilf(x.cost.ferrite) - 5.0)) <= 1.0, "what it lacks leaves out what is set aside %s of %s" % [off[0], x.cost])
+	RefitYard.order(econ, 990, id, d)
+	econ._step_prints(1.0)
+	_check(RefitYard.call_off(econ, 990, id) == "" and econ.prints.is_empty() and econ.team_refined(0).get("ferrite", 0.0) == 5.0, "so does the builder's CALL IT OFF")
+	RefitYard.order(econ, 990, id, d)
+	econ.set_materials(b, {"ferrite": 500.0, "volatiles": 300.0})
+	var have: Dictionary = econ.team_refined(0).duplicate()
+	var steps := 0
+	var after := {}
+	while not econ.prints.is_empty() and steps < 200:
+		econ._step_prints(0.5)
+		if steps == 0:
+			var fresh: Node = arena.ships[id]
+			_check(fresh != s and fresh.types.count("medbay") == 0 and range(fresh.types.size()).filter(func(i): return fresh.types[i] == "storage_l" and fresh.hp[i] <= 0.0).size() == 1, "the old room goes first, the new one stands there as a planned part")
+			after = econ.team_refined(0).duplicate()
+			_check(RefitYard.call_off(econ, 990, id).begins_with("Too late") and econ.print_lacks()[0].is_empty(), "a change that has begun is not called off, and lacks nothing")
+			econ.set_materials(b, {})   # somebody spends all the rest: what replaces the old room is paid already
+		steps += 1
+	var now: Node = arena.ships[id]
+	var spent := {}
+	for m in have:
+		if have[m] - after.get(m, 0.0) > 0.01:
+			spent[m] = have[m] - after.get(m, 0.0)
+	var built: Array = range(now.types.size()).filter(func(i): return now.types[i] == "storage_l" and now.hp[i] == now.max_hp[i])
+	_check(built.size() == 1 and x.words == "Goes: Medbay. Nothing back for it." and EconDefs.value_of(spent) == x.value and absf(steps * 0.5 - x.time) <= 1.0,
+		"the new rooms stand after %.1f s (%.1f) for exactly their price %s, %s" % [steps * 0.5, x.time, spent, x.words])
+	var same: int = now.cell_owner[hurt_at]
+	_check(is_equal_approx(now.hp[same], now.max_hp[same] * 0.5), "what stays keeps its damage")
+	var room: GDScript = preload("res://scripts/interior/interior.gd")
+	_check(arena.crew[990].seat == "helm" and arena.crew[992].seat == "gun1" and arena.crew[991].walk == id and room.can_stand(now, arena.avatar_pos[991][1]),
+		"pilot and gunner stay seated, and whoever stood in the medbay stands on a floor")
+	# A hold that goes: its goods go into the store, or it stays.
+	econ.clear_materials(now)
+	now.set_meta("take_along", {})
+	var holds: Array = range(now.types.size()).filter(func(i): return Defs.family(now.types[i]) == "cargo")
+	Storage.current.put(now, "ferrite", 200.0)
+	var full: float = Storage.current.count(now, "ferrite")
+	d = now.design.duplicate(true)
+	var gone: Array = holds.map(func(i): return now.cells[i])
+	d.cells = d.cells.filter(func(c): return not Vector3i(c[1], c[2], c[3]) in gone)
+	econ.set_materials(b, {"ferrite": 1.0e6, "volatiles": 1.0e6})
+	_check(RefitYard.order(econ, 990, id, d) == "", "a ship may lose its hold")
+	econ._step_prints(1.0)
+	says = econ.prints[0].wait if not econ.prints.is_empty() else ""
+	var stays: bool = arena.ships[id] == now
+	econ.set_materials(b, {"ferrite": 0.0, "volatiles": 50.0})
+	var doors: float = RefitYard.quote(econ, now, d).cost.get("ferrite", 0.0)   # the walls stand elsewhere: a few new doors
+	for k in 10:
+		econ._step_prints(1.0)
+	_check(full > 0.0 and stays and "the store is full" in says and econ.refined(b.ship_id, "ferrite") == full - doors and econ.prints.is_empty(),
+		"a hold goes only when the store has room for its goods (%.0f of %.0f, %s, %s)" % [econ.refined(b.ship_id, "ferrite"), full, says, econ.prints.map(func(j): return j.wait)])
+	now = arena.ships[id]
+	_grown(b)
+	_moved(b)
+	arena.crew = crew_was
+	arena.avatar_pos.erase(991)
+	arena.avatar_pos.erase(992)
+	econ.prints = waiting
+	now.alive = false
+	arena.ships.erase(id)
+	now.queue_free()
+
+
+## A part that only moves costs the yard's time: it keeps its damage and its load.
+## Shot before the yard begins it is made new and paid; mended before that it moves.
+func _moved(b: Node) -> void:
+	for how in ["whole", "shot", "mended"]:
+		var s: Node = arena.ships[arena.spawn_design(0, "Vanguard", b.global_position + Vector3(0, b.radius + 40.0, 0), 0.0, 0, {}, econ.sys_of(b))]
+		var id: int = s.ship_id
+		econ.clear_materials(s)
+		arena.crew[990] = {"team": 0, "ship": id, "seat": "helm", "walk": 0, "dead": 0.0}
+		var gun: int = range(s.types.size()).filter(func(i): return s.store_max[i] > 0.0 and Array(s.types).count(s.types[i]) == 1 or Defs.family(s.types[i]) == "laser")[0]
+		var kind: String = s.types[gun]
+		var d: Dictionary = s.design.duplicate(true)
+		d.erase("doors")
+		var c: Array = d.cells.filter(func(e): return Vector3i(e[1], e[2], e[3]) == s.cells[gun])[0]
+		var to := Vector3i.ZERO
+		for n in 1000:   # the first free place on the hull that does not touch the old one
+			to = Vector3i(n % 10 - 5, n / 100 - 4, n / 10 % 10 - 5)
+			c[1] = to.x
+			c[2] = to.y
+			c[3] = to.z
+			if not DesignLib.covered(c).any(func(e): return s.cell_owner.has(e)) and DesignLib.loose_count(d) == 0:
+				break
+		var price: float = EconDefs.value_of(econ._part_cost_full(kind))
+		var hurt: float = s.max_hp[gun] * 0.5
+		s.hp[gun] = 0.0 if how == "mended" else hurt
+		s.store[gun] = s.store_max[gun] * 0.25
+		var q: Dictionary = RefitYard.quote(econ, s, d)
+		var yes: String = RefitYard.order(econ, 990, id, d)
+		s.hp[gun] = 0.0 if how == "shot" else hurt
+		econ.set_materials(b, {"ferrite": 900.0, "volatiles": 900.0})
+		var had: float = EconDefs.value_of(econ.team_refined(0))
+		var steps := 0
+		while not econ.prints.is_empty() and steps < 200:
+			econ._step_prints(0.5)
+			steps += 1
+		var paid: float = had - EconDefs.value_of(econ.team_refined(0))
+		var now: Node = arena.ships[id]
+		var there: Array = range(now.types.size()).filter(func(i): return now.types[i] == kind and now.cells[i] == to)
+		var free: bool = how != "shot"
+		var doors: float = EconDefs.value_of(q.cost) - (price if how == "mended" else 0.0)
+		_check(yes == "" and there.size() == 1 and absf(paid - doors - (0.0 if free else price)) < 0.5 and q.value >= price
+			and is_equal_approx(now.hp[there[0]], now.max_hp[there[0]] * (0.5 if free else 1.0)) and (not free or absf(now.store[there[0]] - now.store_max[there[0]] * 0.25) < 0.05 * maxf(1.0, now.store_max[there[0]])),
+			"a %s that moves, %s: paid %.0f of %.0f, doors %.0f, %.1f s, part %s, %s" % [kind, how, paid, price, doors, steps * 0.5, there.map(func(i): return [now.hp[i], now.max_hp[i], now.store[i], now.store_max[i]]), yes])
+		now.alive = false
+		arena.ships.erase(id)
+		now.queue_free()
+
+
+## A ship may grow into a bigger class, but never for less than the recipe of what it
+## becomes (vision, 29 Dec), and it is a FRIGATE when the part that tips it stands.
+func _grown(b: Node) -> void:
+	var cheap := []
+	var worth := func(n: String) -> float: return EconDefs.design_value(DesignLib.flying(DesignLib.get_design(n)))
+	var tips := []
+	for n in ["Wayfarer", "Dart", "Ranger", "Lancer"]:
+		var s: Node = arena.ships[arena.spawn_design(0, n, b.global_position + Vector3(0, b.radius + 40.0, 0), 0.0, 0, {}, econ.sys_of(b))]
+		var id: int = s.ship_id
+		for to in ["Ranger", "Vanguard", "Citadel"]:   # what stays has its worth, what comes its whole price, rounds and doors too
+			var q: Dictionary = RefitYard.quote(econ, s, DesignLib.get_design(to))
+			var stays: float = EconDefs.value_of(EconDefs.part_cost("door")) * Doorways.of_design(s.design).filter(func(k): return k in Doorways.of_design(q.design)).size()
+			for i in q.kept:
+				stays += EconDefs.value_of(econ._part_cost_full(s.types[i]))
+			if stays + q.value < worth.call(to) - 0.01:
+				cheap.append([n, to, stays + q.value, worth.call(to)])
+		if n == "Ranger":
+			var plain: Dictionary = RefitYard.quote(econ, s, DesignLib.get_design("Vanguard"))
+			Net.settings["refit_class_more"] = 0.25
+			var dear: Dictionary = RefitYard.quote(econ, s, DesignLib.get_design("Vanguard"))
+			var same: Dictionary = RefitYard.quote(econ, s, DesignLib.get_design("Lancer"))
+			Net.settings.erase("refit_class_more")
+			_check(absf(dear.value - plain.value * 1.25) < 1.0 and same.value == RefitYard.quote(econ, s, DesignLib.get_design("Lancer")).value and plain.keeps == 10 and plain.of == s.types.size(),
+				"the knob for a bigger class asks more only for a bigger class, and is off (%.0f, %.0f); keeps %d of %d parts" % [plain.value, dear.value, plain.keeps, plain.of])
+			# Step by step: another room, then the whole of a Vanguard around it.
+			var paid: float = worth.call(n)
+			var d: Dictionary = s.design.duplicate(true)
+			var right := 0
+			for p in s.cell_owner:
+				right = maxi(right, p.x)
+			var first := d.duplicate(true)
+			first.erase("doors")
+			var drive := 0.0   # the yard's free gift to every printed ship
+			for c in d.cells:
+				if Defs.family(c[0]) == "jump":
+					drive += EconDefs.value_of(EconDefs.part_cost(c[0]))
+			var recipe := 0.0
+			for k in 3:   # a second Ranger beside the first, in two steps; then a Vanguard
+				if k < 2:
+					var add: Array = d.cells.filter(func(c): return k == 1 or Defs.family(c[0]) in ["hull", "armor"]).duplicate(true)
+					for c in add:
+						c[1] += right * 2 + 1
+					first.cells = d.cells.duplicate(true) + add
+				else:
+					recipe = EconDefs.design_value(DesignLib.normalize(first))
+					_check(paid + drive >= recipe - 0.01 and s.hp.count(0.0) == 0, "a ship grown in two steps paid %.0f, its recipe is %.0f with a drive of %.0f that is free, %d parts missing" % [paid, recipe, drive, s.hp.count(0.0)])
+					first = DesignLib.get_design("Vanguard")
+				var q2: Dictionary = RefitYard.quote(econ, s, first)
+				paid += q2.value
+				arena.crew[990] = {"team": 0, "ship": id, "seat": "helm", "walk": 0, "dead": 0.0}
+				econ.prints.clear()
+				econ.set_materials(b, {"ferrite": 3000.0, "volatiles": 900.0})
+				var why: String = RefitYard.order(econ, 990, id, first)
+				tips.append([q2.becomes, str(arena.ships[id].design["class"]), why])
+				for i in 400:
+					if econ.prints.is_empty():
+						break
+					if i % 20 == 0:
+						econ.set_materials(b, {"ferrite": 900.0, "volatiles": 400.0})
+					econ._step_prints(1.0)
+					var word := str(arena.ships[id].design["class"])
+					if i == 0 or word != tips[-1][1]:
+						tips[-1].insert(1, word)
+				s = arena.ships[id]
+			_check(tips[2][0] == "Frigate" and "Corvette" in tips[2] and s.design["class"] == "Frigate" and s.display_name() == "Frigate Ranger", "it keeps its name and changes its class when the part that tips it stands: %s" % [tips])
+		s.alive = false
+		arena.ships.erase(id)
+		s.queue_free()
+	_check(cheap.is_empty(), "a grown ship never costs less than its last drawing %s" % [cheap])
+
+
 ## The shipyard's board of contracts: goods go aboard at the dock, stay there,
 ## are not burnt as jump fuel, and are plain cargo again when the contract is over.
 func _board_checks(st: Dictionary, m) -> void:
@@ -285,6 +515,7 @@ func _board_checks(st: Dictionary, m) -> void:
 		fresh.queue_free()
 	_check(tanks == [[2, 2], [2, 2], [0, 0]], "a new ship leaves the yard with a full tank, bought or free, and the store pays; a poor store leaves it empty %s" % [tanks])
 	_fuel_in_price(b)
+	_refit_checks(b)
 	st.quests.erase(q)
 	m.step(0.0, econ.time)
 	econ._unload(s, b, 100.0)
@@ -955,7 +1186,7 @@ func _let_out_checks(s: Node) -> void:
 	got = fresh.call()
 	var bare: String = Pir.nest_words(pir.nests()[0])
 	nest.alive = false
-	_check(says.begins_with("Holds 160 Volatiles, ") and says.ends_with(". One guard.") and alone.ends_with(". No guards.") and bare == "Heavy guns to the front. No guards." and pir.nests().is_empty(),
+	_check(says.begins_with("Holds 160 Volatiles, ") and says.ends_with(". One guard.") and alone.ends_with(". No guards.") and bare == "Heavy guns: three to the front, one behind. No guards." and pir.nests().is_empty(),
 		"the map's line is true or absent: '%s' '%s' '%s'" % [says, alone, bare])
 	_check(hold.keys().all(func(k2): return absf(got.get(k2, 0.0) - hold[k2]) < 0.01) and got.pieces <= 16, "the nest dies: all of it drifts out, in %d pieces" % got.pieces)
 	arena.ships.erase(nest.ship_id)
@@ -1391,6 +1622,28 @@ func _base_room_checks(b: Node) -> void:
 	econ.clear_materials(b)
 	st.put(b, "ferrite", 99999.0)
 	_check(st.room_for(b, "volatiles") > 100.0, "a base stuffed with Ferrite still takes Volatiles (%d)" % int(st.room_for(b, "volatiles")))
+	# Holds of ore into an ever fuller store: all of it is refined, nothing stands still (29 Dec 2026).
+	var stuck := []
+	var was_buf: Dictionary = b.get_meta("refine_buf", {})
+	for full: float in [580.0, 880.0, 1180.0]:
+		for mix: Array in [[260.0, 0.0], [0.0, 260.0], [130.0, 130.0]]:
+			econ.clear_materials(b)
+			b.set_meta("refine_buf", {})
+			st.put(b, "ferrite", full, true)
+			st.put(b, "volatiles", 152.0, true)
+			for hold in 3:
+				var left := {"ferrite_ore": mix[0], "volatiles_ore": mix[1]}
+				for k in 1200:
+					for o in left:
+						left[o] -= st.put(b, o, minf(left[o], EconDefs.UNLOAD_RATE * 0.1))
+					econ._refine(b, 0.1)
+				st.put(b, "ferrite", 40.0)   # bought between two holds
+			for k in 1200:
+				econ._refine(b, 0.1)
+			if st.count(b, "ferrite_ore") + st.count(b, "volatiles_ore") > 0.01:
+				stuck.append([full, mix, st.store(b.ship_id).duplicate()])
+	_check(stuck.is_empty(), "a store filling up with ore never stops its refinery (%s)" % [stuck])
+	b.set_meta("refine_buf", was_buf)
 	econ.clear_materials(b)
 	for k in saved:
 		st.store(b.ship_id)[k] = saved[k]

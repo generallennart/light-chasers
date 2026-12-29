@@ -1112,3 +1112,7 @@ out("sp_star_begins", [[L(F("lake", 737896), start=29.63, dur=1.7, pitch=0.8, hp
 out("sp_ash_loop", [[L(F("ash", 825860), start=4.0, dur=11.0, pitch=0.8, hp=220, lp=2600, **BED)]], loop=True, tilt=(0.5, 0.5), peak=-4.0)
 # A watch or mending drone drives by on its wheels: an empty steel cart on a concrete floor, made smaller.
 out("drone_roll_loop", [[L(F("roll", 877756), start=13.0, dur=1.9, pitch=1.6, hp=600, fin=0.02, fout=0.02)]], loop=True, tilt=(0.4, 0.5), peak=-3.0)
+# The shutters over an Outpost's vault land: the steel door of a real prison cell slams, slower and bigger than it is.
+# (Its first moment has no low end: nobody may take it for a Core set down or a gun. The weight comes right after.)
+out("vault_shut", [[L(F("vlt", 214234), start=2.9, dur=1.9, pitch=0.66, hp=420, fout=1.0, snap=True),
+    L(F("vlt", 214234), start=10.52, at=0.14, dur=1.35, pitch=0.66, hp=110, lp=500, fin=0.1, gain=2, fout=0.9)]], tilt=(0.4, 0.5))

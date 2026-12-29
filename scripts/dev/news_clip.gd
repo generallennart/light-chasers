@@ -483,6 +483,10 @@ func _go() -> void:
 			await _loose()
 		"mates":
 			await _mates()
+		"vault":
+			await _vault()
+		"lid":
+			await _lid()
 		"yours":
 			await _yours()
 		"aboard":
@@ -1148,5 +1152,64 @@ func _mates() -> void:
 	_say("a watch drone breaks")
 	arena.bay_drone_gone.rpc(van.ship_id, beside)
 	await _wait(3.0)
+	print("NEWS CLIP DONE")
+	get_tree().quit()
+
+
+## An Outpost's vault shuts as a frigate comes: once as the raider beside it, once as
+## who stands inside their own.
+func _vault() -> void:
+	var mine := int(_s.team)
+	for inside: bool in [false, true]:
+		var base: Node = arena.match_rules.home_base(mine if inside else 1 - mine)
+		var out_way: Vector3 = (base.global_position - (arena.galaxy.system(base.system).offset as Vector3)).normalized()
+		var side := out_way.cross(Vector3.UP).normalized()
+		if inside:
+			arena._put_on_foot(1, base.ship_id, ShipInterior.tile_center(ShipInterior.nearest_walkable(base, base.cells[base.types.find("vault")])))
+			arena._sync_crew.rpc(arena.crew)
+		else:
+			_s.set_meta("tutorial_safe", true)
+			arena.galaxy.place(_s, int(base.system), base.global_position + side * (base.radius + _s.radius + 220.0))
+			_at = _s.global_position
+			_s.global_basis = Basis.looking_at((base.global_position - _at).normalized(), Vector3.UP)
+			_s.target_id = base.ship_id
+			_s.target_module = base.types.find("vault")
+		await _wait(5.0)
+		var id: int = arena.spawn_ship_at(1 - int(base.team), "Vanguard", DesignLib.get_design("Vanguard"), base.global_position + side * 420.0 + Vector3(0, 60, 150), 0.0, int(base.system))
+		arena.ships[id].set_meta("tutorial_safe", true)
+		_say("a frigate stands 450 m from %s Outpost, which can see it" % ("our" if inside else "their"))
+		await _wait(8.0)
+		arena.ships[id].global_position += side * 9000.0
+		_say("it leaves; the vault opens 20 s later")
+		await _wait(23.0)
+		_say("open: %s" % [not BattleStations.on(base, arena)])
+	print("NEWS CLIP DONE")
+	get_tree().quit()
+
+
+## The same from close by: the frames of the shutters meet, and the clank.
+func _lid() -> void:
+	var base: Node = arena.match_rules.home_base(1 - int(_s.team))
+	var vault: Vector3 = base.to_global(base.cell_pos(base.types.find("vault")))
+	var up: Vector3 = base.global_basis.y
+	_s.set_meta("tutorial_safe", true)
+	arena.galaxy.place(_s, int(base.system), vault + up * 45.0 + base.global_basis.z * 60.0)
+	_at = _s.global_position
+	var cam := Camera3D.new()
+	arena.controller._split._subs[0].add_child(cam)
+	cam.global_position = vault + up * 24.0 + base.global_basis.z * 34.0
+	cam.look_at(vault, up)
+	for c: Camera3D in cam.get_parent().find_children("*", "Camera3D", true, false):
+		c.fov = 28.0   # the ship's own camera wins: closer by the lens
+	cam.current = true
+	var lid: Node = base._win.get_node("VaultLid")
+	await _wait(5.0)
+	var id: int = arena.spawn_ship_at(int(_s.team), "Vanguard", DesignLib.get_design("Vanguard"), vault + base.global_basis.x * 500.0, 0.0, int(base.system))
+	arena.ships[id].set_meta("tutorial_safe", true)
+	_say("a frigate stands 500 m off")
+	while lid.shut < 1.0:
+		await get_tree().process_frame
+	_say("the frames meet, movie frame %d" % Engine.get_frames_drawn())
+	await _wait(5.0)
 	print("NEWS CLIP DONE")
 	get_tree().quit()

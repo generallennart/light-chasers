@@ -16,6 +16,7 @@ var _scroll := 0
 var _font: Font
 
 const W := 1040.0
+const MINE_W := 162.0   # CHANGE MY SHIP with its gap
 const H := 640.0
 const CARD := Vector2(278, 150)
 const BG := Color(0.035, 0.045, 0.07, 1.0)
@@ -218,10 +219,13 @@ func _draw() -> void:
 	# it launches the ship that stops it (the HUD's plate is behind the yard).
 	var rules = econ().arena.get("match_rules")
 	var dark: Array = rules.dark_lines(int(me.team)) if rules else []
-	PageWarn.page(get_global_rect(), Rect2(global_position + Vector2(150, 13), Vector2(W - 282.0 - 160.0, 26)))
+	var mine := RefitBar.my_ship(econ().arena)   # docked, and you are its pilot
+	var away := _own_away() if mine == null else false
+	var head_end := W - 282.0 - (MINE_W if mine != null or away else 0.0)
+	PageWarn.page(get_global_rect(), Rect2(global_position + Vector2(150, 13), Vector2(head_end - 160.0, 26)))
 	var along: Array = DrawLine.of(econ().arena).to_join() if DrawAlong.on() and MatchBuilder.of(econ().arena).refusal() == "" else []
 	if not PageWarn.on() and dark.is_empty() and not along.is_empty():
-		_draw_along(along)
+		_draw_along(along, head_end)
 	elif not PageWarn.on() and dark.is_empty():
 		_t(Vector2(150, 30), PURPOSE, DIM, 13)
 	elif not PageWarn.on():
@@ -230,6 +234,11 @@ func _draw() -> void:
 	# Design over the match (MatchBuilder): why not is said before the click.
 	var wait := MatchBuilder.of(econ().arena).refusal()
 	_design_button(Rect2(W - 282, 10, 186, 28), "DESIGN A SHIP", wait == "", "")
+	if mine != null:
+		_design_button(Rect2(W - 282 - MINE_W, 10, MINE_W - 8, 28), "CHANGE MY SHIP", wait == "", "", mine)
+	elif away:   # not simply missing (cold run, 29 Dec)
+		_design_button(Rect2(W - 282 - MINE_W, 10, MINE_W - 8, 28), "CHANGE MY SHIP", false, "")
+		_t(Vector2(W - 282 - MINE_W, 52), "dock to change your ship", DIM, 12)
 	if wait != "":
 		_wrap(Vector2(W - 282, 58), wait, 270.0, TEXT, 12)   # amber is for what you can mend here
 	var have: Dictionary = econ().team_refined(me.team)
@@ -423,7 +432,7 @@ func _choice(b: Rect2, label: String, on: bool, f: Callable) -> void:
 	_t(b.position + Vector2((b.size.x - tw) * 0.5, b.size.y * 0.5 + 5), label, DIM, 13)
 
 
-const REST_TOP := 118.0   # from the bottom edge up: PRINT 48, CHANGE THIS SHIP 32, BUY THE REST 32 and the gaps
+const REST_TOP := 118.0   # from the bottom edge up: PRINT 48, EDIT THIS DESIGN 32, BUY THE REST 32 and the gaps
 
 ## BUY THE REST: what the store still lacks for this ship, in one click, with
 ## the reason and the wait when not all of it can be had. Returns the block's height.
@@ -451,7 +460,7 @@ func _draw_rest(r: Rect2, team: int, design: String, cost: Dictionary, top: floa
 			var wait := _wait((rest.scrip - purse) / maxf(rate, 1.0) * 60.0)
 			why = "The rest costs %d Scrip, you have %d. You earn that in %s." % [int(rest.scrip), int(purse), wait]
 			short = "You earn the rest in %s." % wait
-	# Above CHANGE THIS SHIP and PRINT.
+	# Above EDIT THIS DESIGN and PRINT.
 	var b := Rect2(r.position.x + 12, r.end.y - REST_TOP, r.size.x - 24, 32)
 	var label := "BUY THE REST: %d SCRIP" % int(rest.scrip) if whole else (("BUY WHAT %s: %d SCRIP" % ["IT HAS" if by_market < by_scrip else "YOU CAN", int(got * HomeMarket.BUY_AT)]) if got >= 10.0 else "BUY THE REST: %d SCRIP" % int(rest.scrip))
 	_choice(b, label, got >= 10.0, func(): econ().request_home_trade.rpc_id(1, "", 0.0, true, design))
@@ -598,7 +607,8 @@ func _draw_base(r: Rect2, me: Dictionary) -> void:
 	var have: Dictionary = econ().team_refined(b.team)
 	for what: String in Roof.ADDITIONS:
 		var a: Dictionary = Roof.ADDITIONS[what]
-		var row := Rect2(x, y, r.end.x - x, 58)
+		var says: PackedStringArray = str(a.line).split("\n")
+		var row := Rect2(x, y, r.end.x - x, 41 + 17 * says.size())
 		if row.has_point(get_local_mouse_position()):
 			over = what
 		draw_rect(row, Color(1, 1, 1, 0.09 if over == what else 0.04))
@@ -606,7 +616,8 @@ func _draw_base(r: Rect2, me: Dictionary) -> void:
 			draw_rect(Rect2(row.position, Vector2(4, row.size.y)), ACCENT)
 		_t(row.position + Vector2(14, 24), a.name, TEXT, 16)
 		var full: bool = what == "storage" and Storage.current.room_for(b, "ferrite") < 1.0
-		_t(row.position + Vector2(14, 45), a.line + (". Your store is full." if full else ""), TEXT if full else DIM, 13)   # why now, as a fact
+		for k in says.size():
+			_t(row.position + Vector2(14, 45 + 17 * k), says[k] + (". Your store is full." if full and k == says.size() - 1 else ""), TEXT if full else DIM, 13)   # why now, as a fact
 		var cost := FieldPost.cost_of(float(a.price))
 		var cx := row.end.x - 236.0
 		for m in cost:
@@ -629,7 +640,7 @@ func _draw_base(r: Rect2, me: Dictionary) -> void:
 			draw_rect(button, Color(LINE, 0.4), false, 1.0)
 			var ww := _font.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
 			_t(button.position + Vector2((button.size.x - ww) * 0.5, 22), word, DIM, 13)
-		y += 64.0
+		y += row.size.y + 6.0
 	var waits: bool = not todo.is_empty() and EconDefs.value_of(have) < 20.0
 	_t(Vector2(x, y + 16), "It waits for materials." if waits else "Paid from your base's storage as it grows.", WARN if waits else DIM, 13)
 	_draw_roof(plan, b, mine, over)
@@ -695,8 +706,8 @@ func _draw_survey(r: Rect2, team: int) -> void:
 		draw_rect(row, ACCENT if ok else Color(LINE, 0.5), false, 1.0)
 		draw_rect(Rect2(row.position, Vector2(5, row.size.y)), Color(Clarity.glow(on), 1.0 if ok else 0.45))
 		_t(row.position + Vector2(18, 24), "Survey %s" % Clarity.TEAM_NAMES[on % 4], TEXT if ok else DIM, 17)
-		_t(row.position + Vector2(18, 45), "%s %s · %s" % ["Next:" if sv.shut_why(team, on) in ["charging", "wait"] else "Shows", sv.stage_words(sv.stage_next(team, on)),
-			"free" if sv.no_cost() else "%s Scrip" % Items.num(sv.price(team, on))], TEXT if ok else DIM, 14)
+		_t(row.position + Vector2(18, 45), "%s %s.  Price: %s" % ["Next:" if sv.shut_why(team, on) in ["charging", "wait"] else "Shows", sv.stage_words(sv.stage_next(team, on)),
+			sv.price_words(team, on)], TEXT if ok else DIM, 14)
 		_wrap(row.position + Vector2(18, 68), sv.card_line(team, on), row.size.x - 210.0, TEXT if ok else DIM, 13)
 		var b := Rect2(row.end.x - 164, row.position.y + 36, 148, 34)
 		if ok:
@@ -925,15 +936,15 @@ func _draw_detail(r: Rect2, team: int) -> void:
 	if can:
 		var nn := selected
 		_hits.append([b, func(): _press_print(nn)])
-	_design_button(Rect2(b.position.x, b.position.y - 32, b.size.x, 25), "CHANGE THIS SHIP", MatchBuilder.of(econ().arena).refusal() == "", selected)
+	_design_button(Rect2(b.position.x, b.position.y - 32, b.size.x, 25), "EDIT THIS DESIGN", MatchBuilder.of(econ().arena).refusal() == "", selected)
 
 
 ## A teammate is drawing: one line left of DESIGN A SHIP, where the page's own
 ## sentence stands else. A second drawing takes the line below.
-func _draw_along(list: Array) -> void:
+func _draw_along(list: Array, end := W - 282.0) -> void:
 	for k in mini(list.size(), 2):
 		var o: Array = list[k]
-		var b := Rect2(W - 282 - 122, 14 + k * 26, 112, 24)
+		var b := Rect2(end - 122, 14 + k * 26, 112, 24)
 		var who: String = DrawAlong.names(o[2])
 		var says := "%s %s drawing " % [who, "is" if o[2].size() == 1 else "are"]
 		var from := 150.0 if k == 0 else 330.0
@@ -949,7 +960,7 @@ func _draw_along(list: Array) -> void:
 
 ## Opens the builder over the match: `change` = the ship to start from. Grey
 ## while your ship is in trouble.
-func _design_button(b: Rect2, label: String, can: bool, change: String) -> void:
+func _design_button(b: Rect2, label: String, can: bool, change: String, mine: Node = null) -> void:
 	draw_rect(b, Color(0.16, 0.36, 0.5, 0.95) if can else Color(1, 1, 1, 0.06))
 	draw_rect(b, ACCENT if can else Color(LINE, 0.6), false, 1.5)
 	var fs := 12 if b.size.y < 26.0 else 14
@@ -957,7 +968,7 @@ func _design_button(b: Rect2, label: String, can: bool, change: String) -> void:
 	_t(b.position + Vector2((b.size.x - tw) * 0.5, b.size.y * 0.5 + 5), label, TEXT if can else DIM, fs)
 	if can:
 		_hits.push_front([b, func():
-			if MatchBuilder.of(econ().arena).open(change) == "":
+			if MatchBuilder.of(econ().arena).open(change, mine) == "":
 				visible = false])
 
 
@@ -1275,6 +1286,17 @@ static func ordered_by(crew: Dictionary, peer: int, team: int, me: int) -> Strin
 	return " for you" if peer == me else " for %s" % Net.players[peer]
 
 
+func my_change(j: Array) -> bool:
+	return j.size() > 13 and not j[13].is_empty() and j[2] == multiplayer.get_unique_id()
+
+
+## I fly a ship that no yard holds: a change needs the dock.
+func _own_away() -> bool:
+	var me: Dictionary = econ().arena.crew.get(multiplayer.get_unique_id(), {})
+	var s = econ().arena.ships.get(int(me.get("ship", 0)))
+	return s != null and s.alive and me.get("seat", "") == "helm" and s.team == me.get("team", -1) and not s.design.get("base", false)
+
+
 func _draw_queue(r: Rect2, team: int) -> void:
 	var queue_w := _t(r.position + Vector2(0, 14), "PRINT QUEUE", DIM, 13)
 	var jobs: Array = hud.view.snap.get("jobs", [])
@@ -1304,7 +1326,10 @@ func _draw_queue(r: Rect2, team: int) -> void:
 			_t(Vector2(fly.end.x - 8.0 - _font.get_string_size(why, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x, row.position.y + 20), why, TEXT, 13)
 			_hits.append([row, _press_no.bind(row, id)])
 		y += 34.0
-	for k in jobs.size():
+	# My own change stands first: its row, with CALL IT OFF, was "1 more" (cold run, 29 Dec).
+	var rows := range(jobs.size())
+	var own := rows.filter(func(k): return my_change(jobs[k]))
+	for k: int in own + rows.filter(func(k): return not k in own):
 		var j: Array = jobs[k]
 		if j[0] != team or j[3]:
 			continue
@@ -1323,11 +1348,18 @@ func _draw_queue(r: Rect2, team: int) -> void:
 		draw_rect(Rect2(row.position, Vector2(row.size.x * clampf(done, 0, 1), row.size.y)), Color(ACCENT, 0.18))
 		var txt: String
 		var ship := str(j[1]) + ordered_by(econ().arena.crew, int(j[2]), team, multiplayer.get_unique_id())
+		var change: Array = j[13] if j.size() > 13 else []   # a change to a ship at the dock (RefitYard)
+		if not change.is_empty():
+			ship = "Change: " + ship
 		if econ().yard_of(team) == null:
 			txt = "%s  ·  waits for a working yard" % ship
+		elif not change.is_empty() and str(change[1]) != "":
+			txt = "%s  ·  %s" % [ship, change[1]]
 		elif not j[6]:
 			# Whose turn it is, or that the frame starts; what it lacks stands below.
 			txt = ship if not lack.is_empty() else "%s  ·  %s" % [ship, "next" if shown > 1 else "starting"]
+		elif not change.is_empty():
+			txt = "%s  ·  %d %%  ·  %d s left" % [ship, int(done * 100.0), ceili(float(j[4]))]
 		else:
 			txt = "%s  ·  %d %%  ·  %d parts to go%s" % [ship, int(done * 100.0), int(j[7]), "  ·  launching" if j[8] else ""]
 		if not j[6] or (j[9] and not j[8]):   # a button stands at the end of the row
@@ -1338,13 +1370,13 @@ func _draw_queue(r: Rect2, team: int) -> void:
 			var says := txt.substr(ship.length())
 			room -= _font.get_string_size(says, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
 			if _cut(ship, room) != ship:   # who ordered it goes first, then the end of its name
-				ship = str(j[1])
+				ship = ("" if change.is_empty() else "Change: ") + str(j[1])
 			txt = _cut(ship, room) + says
 		_t(row.position + Vector2(10, 20), txt, TEXT, 13)
 		var idx := k
 		var b := Rect2(row.end.x - QUEUE_BUTTON - 4, row.position.y + 3, QUEUE_BUTTON, 24)
 		if not j[6]:
-			_button(b, "Cancel", func(): econ().cancel_print.rpc_id(1, idx))
+			_button(b, "CALL IT OFF" if not change.is_empty() else "Cancel", func(): econ().cancel_print.rpc_id(1, idx))
 		elif j[9] and not j[8]:
 			_button(b, "Launch now", func(): econ().launch_print.rpc_id(1, idx))
 		if not lack.is_empty():
@@ -1530,11 +1562,11 @@ func _need(at: Vector2, s: String, short: bool, sz: int, col := TEXT) -> float:
 
 
 ## The sentences of a ship's description that fit above the buttons: its
-## weakness first, then its job, then the others from the start, in the order
-## they were written.
+## weakness first, then its job, then how to meet a certain enemy ("Against a
+## Lancer ..."), then the others from the start, in the order they were written.
 static func brief(note: String, font: Font, width: float, room: float) -> String:
 	var all := Array(note.trim_suffix(".").split(". ", false))
-	var first := func(s: String) -> int: return 0 if s.begins_with("Weakness:") else 1 if s.begins_with("Job:") else 2
+	var first := func(s: String) -> int: return 0 if s.begins_with("Weakness:") else 1 if s.begins_with("Job:") else 2 if s.begins_with("Against ") else 3
 	var order := range(all.size())
 	order.sort_custom(func(a, b): return first.call(all[a]) * 100 + a < first.call(all[b]) * 100 + b)
 	var kept := []
@@ -1546,7 +1578,7 @@ static func brief(note: String, font: Font, width: float, room: float) -> String
 		if note_lines(longer, font, width) * 16.0 - 4.0 <= room:   # _wrap's step at size 12
 			kept = more
 			text = longer
-		elif first.call(all[i]) == 2:
+		elif first.call(all[i]) == 3:
 			break   # a later sentence alone would hang in the air
 	return text
 

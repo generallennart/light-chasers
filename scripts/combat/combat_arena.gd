@@ -184,6 +184,10 @@ func _ready() -> void:
 			var rl: Node = load("res://scripts/dev/roof_lan_test.gd").new()
 			rl.arena = self
 			add_child(rl)
+		if a.begins_with("--vault-lan="):
+			var vl: Node = load("res://scripts/dev/vault_lan_test.gd").new()
+			vl.arena = self
+			add_child(vl)
 		if a.begins_with("--nest-lan="):
 			var nl: Node = load("res://scripts/dev/nest_lan_test.gd").new()
 			nl.arena = self
@@ -273,6 +277,18 @@ func _ready() -> void:
 			var dl: Node = load("res://scripts/dev/draw_lan_test.gd").new()
 			dl.arena = self
 			add_child(dl)
+		if a.begins_with("--refit-lan="):
+			var rl: Node = load("res://scripts/dev/refit_lan_test.gd").new()
+			rl.arena = self
+			add_child(rl)
+		if a.begins_with("--refit-play="):
+			var rp: Node = load("res://scripts/dev/refit_play_test.gd").new()
+			rp.arena = self
+			add_child(rp)
+		if a.begins_with("--refit-test"):
+			var rt: Node = load("res://scripts/dev/refit_test.gd").new()
+			rt.arena = self
+			add_child(rt)
 		if a.begins_with("--carry-test="):
 			var ct: Node = load("res://scripts/dev/carry_test.gd").new()
 			ct.arena = self
@@ -285,6 +301,10 @@ func _ready() -> void:
 			var wt: Node = load("res://scripts/dev/war_test.gd").new()
 			wt.arena = self
 			add_child(wt)
+		if a.begins_with("--end-test="):
+			var et: Node = load("res://scripts/dev/end_lan_test.gd").new()
+			et.arena = self
+			add_child(et)
 		if a.begins_with("--post-test="):
 			var ft: Node = load("res://scripts/dev/post_test.gd").new()
 			ft.arena = self
@@ -441,10 +461,19 @@ func _ready() -> void:
 		var eg: Node = load("res://scripts/dev/echo_guard.gd").new()
 		eg.rules = match_rules
 		add_child(eg)
+	if "--early-arrow" in OS.get_cmdline_user_args() and match_rules:
+		var ea: Node = load("res://scripts/dev/early_arrow.gd").new()
+		ea.arena = self
+		add_child(ea)
 	if "--ring-arrow" in OS.get_cmdline_user_args() and match_rules:
 		var ra: Node = load("res://scripts/dev/ring_arrow.gd").new()
 		ra.arena = self
 		add_child(ra)
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--way-time") and match_rules:
+			var wt: Node = load("res://scripts/dev/way_time.gd").new()
+			wt.arena = self
+			add_child(wt)
 	if "--home-way" in OS.get_cmdline_user_args() and match_rules:
 		var hw: Node = load("res://scripts/dev/home_way.gd").new()
 		hw.rules = match_rules
@@ -1462,6 +1491,7 @@ func env_thrust_mult(ship: Node) -> float:
 
 func _make_ship(data: Dictionary) -> Node:
 	var ship := CombatShip.new()
+	var was = ships.get(int(data.id)) if data.has("refit") else null
 	ship.setup(data)
 	ship.system = int(data.get("sys", -1))
 	ship.name_no = int(data.get("no", 0))
@@ -1478,10 +1508,17 @@ func _make_ship(data: Dictionary) -> Node:
 	ship.interior = inside
 	ship.arena_node = self
 	ship.add_child.call_deferred(inside)
-	ship.tree_exiting.connect(func(): ships.erase(ship.ship_id))
+	ship.tree_exiting.connect(func():
+		if ships.get(ship.ship_id) == ship:   # a changed ship stands in its place already (Refit)
+			ships.erase(ship.ship_id))
 	if multiplayer.is_server():
 		ship.destroyed.connect(_on_ship_destroyed)
 		ship.doors = Interior.default_doors(ship)
+	if data.has("refit"):
+		ship.name = "Ship%d_%d" % [ship.ship_id, data.refit]   # the old one is still there for a moment
+		if was != null:
+			Refit.give(ship, Refit.keep(was))
+			was.visible = false
 	return ship
 
 
@@ -6603,6 +6640,8 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 		ShieldHolds.hit(owner, ships[target_ship], pos, kind == IMPACT_SHIELD, dmg)
 	if DisplayServer.get_name() == "headless":
 		return
+	if kind == IMPACT_HULL:
+		pos = VaultLid.on_lid(ships.get(target_ship), module, pos)
 	var rel := relation(owner, team, seat)
 	var col: Color = shot_color(rel, team)
 	var big := 1.5 if rel == REL_ME else 1.0
@@ -7025,6 +7064,7 @@ func _boost_sounds() -> void:
 	_cruise_sounds(mine)
 	_jump_sounds(mine)
 	_cloak_sounds()
+	VaultSound.step(self, get_physics_process_delta_time())
 	WarheadSound.step(self)
 	WarheadArt.step(self)
 	WorkSound.step(self, get_physics_process_delta_time())
@@ -13139,6 +13179,7 @@ func _run_crew_test() -> void:
 		_put_in_seat(1, was_ship, was_seat)
 	# Every preset: ladders climb both ways; F at a ladder foot never seats you
 	# on another deck (QA r4, Ranger).
+	var empty_before := {}
 	for dn in DesignLib.names():
 		var lid: int = _next_ship_id
 		_next_ship_id += 1
@@ -13150,6 +13191,11 @@ func _run_crew_test() -> void:
 			fails.append("%s %s" % [dn, p])
 		for p in Interior.sink_audit(ls):
 			fails.append("%s %s" % [dn, p])
+		for i in ls.types.size():   # rooms are laid tile by tile where one can stand: elsewhere no machinery is built
+			if ls.cells_of(i).any(func(t): return Interior.walkable(ls, t)) and not Interior.walkable(ls, Interior.machine_tile(ls, i)):
+				fails.append("%s: the %s room %d stays without its machinery" % [dn, ls.types[i], i])
+			if Interior.walkable(ls, Interior.machine_tile(ls, i)) and not Interior.walkable(ls, ls.cells[i]):
+				empty_before[dn] = empty_before.get(dn, []) + [ls.types[i]]
 		for t in Interior.tiles(ls):
 			if Interior.has_ladder(ls, t, 1):
 				var foot: Vector3 = Interior.tile_center(t) + (Interior.ladder_spot_of(ls, t)[0] as Vector3)
@@ -13158,6 +13204,7 @@ func _run_crew_test() -> void:
 					fails.append("%s ladder %s: F seats you on another deck (%s)" % [dn, str(t), st])
 		ships.erase(lid)
 		ls.queue_free()
+	print("[crew-test] rooms whose machine fills their first cell: ", empty_before)
 	# Guard (HUD thread): on Tab the room names are flat words drawn by
 	# crew_overlay from interior.near_flat, and no world-size room label
 	# shows (vision batch 3; lost once in a merge).

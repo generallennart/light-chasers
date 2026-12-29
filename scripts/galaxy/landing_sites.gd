@@ -246,7 +246,7 @@ static func _dwarf(g: Dictionary) -> void:
 		for tight in [false, true]:
 			for ring in 12:
 				for k in 48:
-					var at := Vector3.RIGHT.rotated(Vector3.UP, TAU * k / 48.0) * Gen.radius_of(s) * (0.3 + 0.05 * ring)
+					var at := Vector3.RIGHT.rotated(Vector3.UP, TAU * k / 48.0) * maxf(Gen.radius_of(s) * (0.3 + 0.05 * ring), Gen.inner_orbit(s) + DWARF_R)   # all of it outside the star's glare
 					var ds: Array = gates.values().map(func(j): return at.distance_to(j))
 					var score: float = 0.0 if ds.is_empty() else (ds.max() - ds.min()) + ds.max() * 0.1
 					if (best.is_empty() or score < best[0]) and _room(s, at, DWARF_R, ways, tight):

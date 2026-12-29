@@ -1466,6 +1466,8 @@ func _foot_line() -> String:
 			pass   # said once, over the guns (vision, 25 Dec)
 		elif (batt or rounds == "") and _friend_fetches() != "":
 			out.append(_friend_fetches())   # a pilot without guns has no such line over them
+		elif (batt or rounds == "") and NearEnd.no_battery_way(_ship, str(controller.my().get("seat", ""))):
+			out.append("No way to the %s from this room" % SupplyBars.source_name(_ship))
 		elif batt or rounds == "":
 			# No order to fetch what is not there (vision, 24 Dec).
 			out.append("Fetch a battery at the %s%s" % [SupplyBars.source_name(_ship), ("  (%d ready)" % int(ready)) if ready != null else ""] if ready == null or float(ready) >= 1.0
@@ -1939,7 +1941,7 @@ func _draw_sys(r: Rect2, g: Dictionary, hot: bool, pulse: float, foreign := fals
 		draw_rect(r, PALE, false, 1.5)
 	else:
 		draw_rect(r, Color(1, 1, 1, 0.22), false, 1.0)
-	var ending := NearEnd.of(_ship)
+	var ending := NearEnd.shown(_ship)
 	var ends: bool = int(ending.get("part", -1)) in g.parts
 	if ends:   # the row that ends the ship stands out from every other trouble
 		draw_rect(r.grow(1.5), Color(NearEnd.colour(ending), 0.8 + 0.2 * pulse), false, 4.0)
