@@ -953,9 +953,32 @@ func _own_place() -> String:
 	full[0] = true
 	await _wait(0.6)
 	ph._full_at = Time.get_ticks_msec() / 1000.0   # (the still takes its time)
-	if not gh.home_big or ph.full_plate.size.x <= 0.0 or ph.full_centre.size.x <= 0.0:
+	await _wait(0.2)
+	if not gh.home_big or ph.full_plate.has_area() or ph.full_centre.size.x <= 0.0:
 		return "the hold is full: name large %s, plate %s, centre %s" % [gh.home_big, ph.full_plate, ph.full_centre]
 	await _snap("home_full")
+	# Behind me too, without Tab, as Tab shows it; and with room again only in the picture.
+	var fore: Vector3 = to[1]
+	to[1] = to[0] * 2.0 - fore
+	await _wait(0.6)
+	_ctl._set_heading_from(_me)
+	await _wait(1.5)
+	await _snap("home_full_behind")
+	var behind: Rect2 = gh.home_rect
+	full[0] = false
+	await _wait(0.6)
+	var gone: Rect2 = gh.home_rect
+	full[0] = true
+	to[1] = fore
+	await _wait(0.6)
+	_ctl._set_heading_from(_me)
+	await _wait(1.5)
+	if not behind.has_area() or gone.has_area():
+		return "my Outpost is behind me: with a full hold its mark is %s, with room again %s" % [behind, gone]
+	ph._full_at = -100.0   # the large plate has had its time: now the small one
+	await _wait(0.3)
+	if not ph.full_plate.has_area() or ph.full_centre.has_area():
+		return "3 s after the hold filled: small %s, large %s" % [ph.full_plate, ph.full_centre]
 	# Pointed at with TAB it says where to empty it.
 	if ph.full_said != "":
 		return "nobody points at HOLD FULL, and it says '%s'" % ph.full_said
@@ -985,6 +1008,7 @@ func _own_place() -> String:
 		return bad_home
 	_me.set_meta("foe_hit_t", -100.0)
 	to[1] = base.global_position + Vector3(0, 0, 9000.0)   # behind me
+	full[0] = false   # room again: only a full hold keeps its mark
 	await _wait(0.3)
 	_ctl._set_heading_from(_me)
 	await _wait(1.5)
@@ -995,7 +1019,6 @@ func _own_place() -> String:
 	var arrow: Rect2 = gh.home_rect
 	await _snap("home_behind_tab")
 	_tab(false)
-	full[0] = false
 	await _wait(0.4)
 	if arrow.size.x <= 0.0:
 		return "my Outpost lies behind me, and Tab shows no way to it"
