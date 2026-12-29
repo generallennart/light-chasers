@@ -427,7 +427,7 @@ func _steps() -> Array:
 		{"text": "Ships grow up too. Press [b]Deck up (E)[/b]: the CREW DECK shows through, shaded, so you can build on top of it.",
 			"ui": func(): return b._deck_up_btn,
 			"check": func(): return b.layer == 1},
-		{"text": "Pick the [b]Laser S[/b], click [b]1[/b] under WHO FIRES IT (a gunner aims it freely), and place it on the marked spot. A ladder hatch is added by itself.",
+		{"text": "Pick the [b]Laser S[/b], click [b]1[/b] beside WHO FIRES IT (a gunner aims it freely), and place it on the marked spot. A ladder hatch is added by itself.",
 			"ui": func(): return _part_button("laser") if b.tool != "laser" else (b._seat_buttons.get("gun1") if b.seat != "gun1" else null),
 			"cells": func(): return _cells(Vector3i(0, 1, 0), Vector3i(1, 1, 2)), "here": "TURRET HERE",
 			"next": func(): return "This gun is still the pilot's ([b]P[/b]): click [b]1[/b], then click the gun again." if _has("laser", func(p, e): return p.y >= 1 and e[1] == "helm") else "",
@@ -689,7 +689,7 @@ func _rev_next() -> String:
 			return "Open the [b]Power & drive[/b] tab (outlined)."
 		return "Pick [b]Thruster[/b] (outlined)."
 	if b.facing != "back":
-		return "Click [b]v[/b] (back) under %s (outlined)." % str(b._facing_title.text).get_slice("  ", 0)   # its heading, whatever it says
+		return "Click [b]v[/b] (back) beside %s (outlined)." % str(b._facing_title.text).replace("\n", " ").get_slice(" (", 0)   # its heading, whatever it says
 	return "Click the marked spot."
 
 

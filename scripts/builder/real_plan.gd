@@ -115,6 +115,6 @@ func aim(px: Vector2, cell: float, middle: Vector2, layer: int) -> void:
 		return   # nothing moved: the last picture stands
 	_aimed = now
 	size = Vector2i(px).max(Vector2i(8, 8))
-	_cam.size = px.y / cell
+	_cam.size = maxf(px.y / maxf(cell, 0.001), 0.01)   # no window, no plan
 	_cam.position = Vector3(middle.x, layer + OVER, middle.y)
 	render_target_update_mode = SubViewport.UPDATE_ONCE

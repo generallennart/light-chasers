@@ -3888,7 +3888,7 @@ func _build_ui() -> void:
 	var card := HBoxContainer.new()
 	held.add_child(card)
 	_tool_icon = TextureRect.new()
-	_tool_icon.custom_minimum_size = Vector2(64, 64)
+	_tool_icon.custom_minimum_size = Vector2(56, 56)
 	_tool_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_tool_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	card.add_child(_tool_icon)
@@ -3902,17 +3902,21 @@ func _build_ui() -> void:
 	_tool_card.add_theme_font_size_override("bold_font_size", 15)
 	card.add_child(_tool_card)
 
-	_seat_title = _title(lbox, "WHO FIRES IT  (Tab)")
+	# The words stand beside their buttons: over them they took two more rows from
+	# the list, and with a gun in the hand it showed four parts (cold run, 29 Dec).
 	var srow := HBoxContainer.new()
 	_seat_row = srow
 	lbox.add_child(srow)
+	_seat_title = _title(srow, "WHO FIRES IT\n(Tab)")
+	_seat_title.custom_minimum_size.x = 88
+	_seat_title.add_theme_constant_override("line_spacing", -3)
 	for s in DesignLib.SEAT_ORDER:
 		if s == "control":
 			continue   # the control room's seat comes with the room, not with guns
 		var b := Button.new()
 		b.text = SEAT_DIGIT[s]
 		b.toggle_mode = true
-		b.custom_minimum_size = Vector2(44, 0)
+		b.custom_minimum_size = Vector2(40, 0)
 		b.add_theme_color_override("font_color", SEAT_COLORS[s])
 		b.add_theme_color_override("font_pressed_color", SEAT_COLORS[s])
 		b.tooltip_text = DesignLib.SEAT_NAMES[s] + (" (fires straight ahead)\nPilot guns scatter more the bigger the ship. Big ships want gunner seats." if s == "helm" else " (aims freely)")
@@ -3923,15 +3927,23 @@ func _build_ui() -> void:
 	_seat_say.add_theme_font_size_override("font_size", 12)
 	_seat_say.add_theme_color_override("font_color", Color(0.75, 0.82, 0.92))
 	lbox.add_child(_seat_say)
-	_facing_title = _title(lbox, "WHICH WAY IT FACES  (F)")
 	var frow := HBoxContainer.new()
 	_facing_row = frow
 	lbox.add_child(frow)
+	_facing_title = _title(frow, "IT FACES\n(F)")
+	_facing_title.custom_minimum_size.x = 70
+	_facing_title.add_theme_constant_override("line_spacing", -3)
 	for f in DesignLib.WEAPON_FACINGS:
 		var b := Button.new()
 		b.text = {"": "Auto", "front": "^", "right": ">", "back": "v", "left": "<", "up": "Up", "down": "Dn"}[f]
 		b.toggle_mode = true
-		b.custom_minimum_size = Vector2(38, 0)
+		b.custom_minimum_size = Vector2(29, 0)
+		b.add_theme_font_size_override("font_size", 14)
+		for st in ["normal", "hover", "pressed", "hover_pressed"]:   # seven beside their name
+			var sb: StyleBox = b.get_theme_stylebox(st).duplicate()
+			sb.content_margin_left = 4.0
+			sb.content_margin_right = 4.0
+			b.add_theme_stylebox_override(st, sb)
 		b.tooltip_text = "In the middle: forward, or the nearest free way. At the sides: outward. Pilot guns: forward." if f == "" else "Faces " + f
 		b.pressed.connect(_set_facing.bind(f))
 		frow.add_child(b)
@@ -4792,6 +4804,12 @@ static func elsewhere(tab: String) -> Array:
 	return out
 
 
+## On a low screen a gun's card needs the place: the list itself comes first.
+func _show_elsewhere() -> void:
+	var low := get_viewport().get_visible_rect().size.y < 850.0
+	_elsewhere.visible = _elsewhere.get_child_count() > 0 and not (low and _seat_row != null and _seat_row.visible)
+
+
 ## Under the list, always in sight: "Bombs, in Disrupt". A click goes there.
 ## Nothing stands here for parts that are kept back.
 func _fill_elsewhere(tab: String) -> void:
@@ -4830,7 +4848,7 @@ func _fill_elsewhere(tab: String) -> void:
 			tv.add_child(l)
 		b.set_meta("to", e[1])
 		_elsewhere.add_child(b)
-	_elsewhere.visible = _elsewhere.get_child_count() > 0
+	_show_elsewhere()
 
 
 var _ship_list: ShipList
@@ -4910,6 +4928,7 @@ func _set_tool(t: String) -> void:
 	if _seat_row:
 		_seat_title.visible = gun
 		_seat_row.visible = gun
+		_show_elsewhere()
 		_seat_say.visible = gun
 		_say_seat()
 		_name_facing(t)
@@ -4941,6 +4960,7 @@ func _show_hand() -> void:
 		_part_buttons[k].button_pressed = false
 	_tool_icon.visible = false
 	_tool_card.text = "[b]Doors[/b]\nClick a wall for a door, the middle of a room for a ladder hatch. Right-click removes. D: back to parts."
+	_show_elsewhere.call_deferred()
 	for n in [_seat_title, _seat_row, _seat_say, _facing_title, _facing_row]:
 		if n:
 			n.visible = false
@@ -5018,6 +5038,8 @@ func _card_say(t: String) -> void:
 		facts.append("%d CP" % def.cp)
 	if DesignLib.power_draw(t) > 0.0:
 		facts.append("power\u00a0%.0f\u00a0per\u00a0min" % DesignLib.power_draw(t))
+	if sz == Vector3i.ONE and facts.size() > 4:   # one cell shows on the grid; the line stays one line
+		facts.pop_front()
 	# Short screens: the help text's first sentence only (the tile says what
 	# it is best for, the tooltip has the rest), so a whole tab of tiles fits.
 	var help := _help(t)
@@ -5031,14 +5053,14 @@ func _card_say(t: String) -> void:
 		help = "%s\n[color=#%s]%s[/color]" % [use_line(t), WARN.to_html(false), beats_line(t)]
 	elif beats_line(t) != "":
 		help = (help + "\n" if help != "" else "") + "[color=#%s]%s[/color]" % [WARN.to_html(false), beats_line(t)]
-	_tool_card.text = "[b]%s[/b]\n[color=#9aa6b8]%s[/color]\n%s%s" % [_pname(t), "   ".join(facts), _weapon_facts(t, seat) if use_line(t) == "" else _weapon_facts(t, seat).replace("#f0e442", "#e8edf5"), help]
+	_tool_card.text = "[b]%s[/b]\n[color=#9aa6b8]%s[/color]\n%s%s" % [_pname(t), "  ".join(facts), _weapon_facts(t, seat) if use_line(t) == "" else _weapon_facts(t, seat).replace("#f0e442", "#e8edf5"), help]
 
 
 ## A thruster's arrows are the way it pushes, not the way its nozzle points.
 func _name_facing(t: String) -> void:
 	var small: bool = Defs.MODULES[t].get("side_nozzle", false)
 	var push: bool = DesignLib.has_nozzle(t) and not small
-	_facing_title.text = "WHICH WAY IT PUSHES YOU  (F)" if push else ("ITS SIDE NOZZLE  (F)" if small else "WHICH WAY IT FACES  (F)")
+	_facing_title.text = "IT PUSHES\nYOU (F)" if push else ("ITS SIDE\nNOZZLE (F)" if small else "IT FACES\n(F)")
 	for f in _facing_buttons:
 		_facing_buttons[f].tooltip_text = ("Pushes the ship " + {"": "forward", "front": "forward", "back": "back"}.get(f, f)) if push else (
 			"In the middle: forward, or the nearest free way. At the sides: outward. Pilot guns: forward." if f == "" else "Faces " + f)
@@ -10769,6 +10791,7 @@ func _leave_lesson() -> bool:
 	if _guide == null or not _guide.active():
 		return false
 	_guide.stop()
+	_refit_after_layout.call_deferred()   # its card is gone: the plan is higher now
 	return true
 
 
