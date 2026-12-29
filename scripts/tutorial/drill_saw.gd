@@ -145,7 +145,7 @@ func _watch_free(s: Node) -> void:
 func end_faults() -> PackedStringArray:
 	var out := PackedStringArray()
 	if not _hooked:
-		out.append("end/the grapple held nothing")
+		out.append("end/the hook held nothing")
 	if not _sawn:
 		out.append("end/your saw cut no room out behind a raised shield")
 	if not _free:
@@ -221,7 +221,7 @@ func _steps_all() -> Array:
 		{"id": "intro", "card": true, "title": "SAW",
 			"text": "A **saw** eats whatever it touches, and it only reaches %d m. You start in a Sawfish." % roundi(Saws.REACH * my_ship().CELL if my_ship() else 6)},
 		{"id": "hook", "enter": _put_raft, "sheet": 0.0, "sheet_out": [{"to": "saw/hook", "box": [386, 14, 984, 314]}], "sheet_hide": ["marks", "aim"], "sheet_pre": _pose_hook, "sheet_post": _thaw_cam,
-			"text": "You fly a Sawfish. First hold them: point your nose at the hull and click. The **grapple** bites, but never through a raised shield. Theirs is down now.",
+			"text": "You fly a Sawfish. First hold them: point your nose at the hull and click. The **hook** bites, but never through a raised shield. Theirs is down now.",
 			"check": func(): return _hooked,
 			"marker": _drone_at, "label": "HULL",
 			"solve": _hook_solve, "limit": 60.0},
@@ -233,10 +233,10 @@ func _steps_all() -> Array:
 			"solve": _saw_solve, "limit": 90.0},
 		{"id": "onyou", "enter": _put_sawyer, "sheet": 0.0, "sheet_out": [{"to": "saw/onyou", "box": [330, 140, 883, 540]}], "sheet_hide": ["marks", "aim"],
 			"sheet_pre": _pose_onyou, "sheet_post": _thaw_cam,
-			"text": "One of theirs saws at your bow. This lesson mends what it eats until you answer. Hold {S} and {CRUISE}: a **boost** away from the arm within a second or two, and you are free. You lose the part it is in and the part behind.",
+			"text": "One of theirs saws at your bow. This lesson mends what it eats until you answer. Its disc is in, so tearing free costs that part and the one behind: hold {S} and {CRUISE}, a **boost** away from the arm. Boost while it only pulls you in, and you lose nothing.",
 			"check": func(): return _free and Defs.game_time() - _look_t > 2.0,
 			"marker": func(): return _mark("foe"), "label": "SAWFISH",
 			"solve": _free_solve, "limit": 60.0},
 		{"id": "end", "card": true, "title": "SAW",
-			"text": "A saw wins only while they stay: hold them first, and never sit still when one touches you. A Sawfish without its arm rarely gets away: pull out before you lose it."},
+			"text": "A saw wins only while they stay: hold them first, and never sit still when one touches you. Whoever tears free takes a third of your arm along, and your boost for %d s. Without the arm a Sawfish rarely gets away." % int(Saws.BOOST_REST)},
 	]

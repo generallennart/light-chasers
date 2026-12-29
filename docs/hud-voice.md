@@ -504,7 +504,7 @@ On a small plate beside the bracket of the ship that was hit, never on its hull:
 ## MINES, and SAW (two lessons with a sheet each, vision 24 Dec: mines may show before the saw)
 - Cards of MINES: LAY A MINE, WHAT IT DOES, MINE AHEAD. Of SAW: GET CLOSE, SAW, SAW IN YOUR SHIP. The keys come from the key settings, never typed in.
 - What the lesson makes easier it says: `This lesson refills your rack at once, in a match the next one takes 20 s.` Point defence stands on the card only: the lesson's ship has none.
-- SAW IN YOUR SHIP (vision, after QA round 44): the saw is nearly always at your bow, so the card and the lesson teach boosting back: `Boost away from the arm to tear free. When it is ahead of you, that is S and SHIFT. You lose the part it is in and the part behind.`
+- SAW IN YOUR SHIP (vision, after QA round 44): the saw is nearly always at your bow, so the card and the lesson teach boosting back: `Boost away from the arm at the first warning, while it only pulls you in, and you lose nothing. Once the disc is in, tearing free costs that part and the one behind. Arm ahead of you? S and SHIFT.`
 - A lesson whose parts are still hidden is never named as the next one.
 
 ## Range line in the builder (vision 23 Dec: for every weapon in the hand or pointed at)
