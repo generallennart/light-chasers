@@ -10499,12 +10499,12 @@ func _dense_tile() -> String:
 	var foe: Node = await _foe("Ranger", s.global_position + Vector3(0, 30, -300))
 	foe.set_meta("tutorial_safe", true)
 	s.target_id = foe.ship_id
-	for i: int in guns:
-		FabGear.load_dense(s, i, 9)
 	arena._put_in_seat(1, s.ship_id, s.seat_of[guns[0]])
 	arena._sync_crew.rpc(arena.crew)
 	var bar: Control = _ctl._volley_bar
-	var out := ""
+	var out: String = await _low_names(s, foe, s.seat_of[guns[0]])
+	for i: int in guns:
+		FabGear.load_dense(s, i, 9)
 	for on: bool in [false, true]:
 		if on:
 			arena.switch_shells()
@@ -10526,6 +10526,41 @@ func _dense_tile() -> String:
 	arena._sync_crew.rpc(arena.crew)
 	_me = arena.ships.get(was)
 	await _wait(0.5)
+	return out
+
+
+## Two shots left in every gun of the seat: the sign stands and the gun keeps its
+## whole name, ahead and out of its arc (clarity's film, 29 Dec: "CA", "LAS").
+## In the fight no line tells the gunner what lacks crew elsewhere.
+func _low_names(s: Node, foe: Node, seat: String) -> String:
+	var bar: Control = _ctl._volley_bar
+	var mine: Array = range(s.types.size()).filter(func(i: int) -> bool: return s.seat_of[i] == seat and Supply.kind(s.types[i]) != "")
+	var out := ""
+	var pods: Array = range(s.types.size()).filter(func(i: int) -> bool: return Defs.family(s.types[i]) == "pod")
+	for where: Array in [["ahead", Vector3(0, 30, -300)], ["behind", Vector3(0, 0, 300)]]:
+		foe.global_position = s.global_position + s.global_basis * where[1]
+		foe.velocity = Vector3.ZERO
+		s.last_hit = Defs.game_time()
+		var till := Time.get_ticks_msec() + 1600
+		while Time.get_ticks_msec() < till:
+			for i: int in mine:
+				s.store[i] = Supply.capacity(s.types[i]) if Supply.shots_left(s, i).y <= 3 else 2.0
+			for i: int in pods:
+				s.online[i] = 0   # its pod bay lacks crew
+			await get_tree().process_frame
+		await _snap("low_names_" + where[0])
+		print("[hints] two shots left, the enemy %s: signs %s, names %s, too wide %s, line '%s', needs %d of %d, manned %s, off %s, a fight %s" % [where[0], bar.lows, bar.tiles_now, bar.cut_now, bar.note_now, s.cp_needed(), s.cp_supply(), s.helm_manned, s.offline_parts("control").size(), Clarity.fight_now])
+		if out != "":
+			continue
+		if bar.lows.is_empty():
+			out = "two shots left and no sign of it"
+		elif not bar.cut_now.is_empty() or mine.any(func(i: int) -> bool: return bar.tiles_now.get(i, "") == ""):
+			out = "two shots left, the enemy %s: names %s, no room for %s" % [where[0], bar.tiles_now, bar.cut_now]
+		elif not Clarity.fight_now or s.offline_parts("control").is_empty():
+			out = "no fight here, or nothing off: the case is not staged"
+		elif bar.note_now.begins_with("OFF") or bar.tool_now.contains("OFF"):
+			out = "a gunner in a fight reads '%s%s'" % [bar.note_now, bar.tool_now]
+	foe.global_position = s.global_position + Vector3(0, 30, -300)
 	return out
 
 
