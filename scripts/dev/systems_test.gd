@@ -4,6 +4,7 @@ extends Node
 ## Prints SYSTEMS TEST PASS or the list of failures and quits.
 
 const Pirates := preload("res://scripts/match/pirates.gd")
+const Supply := preload("res://scripts/combat/supply.gd")
 const Interior := preload("res://scripts/interior/interior.gd")
 
 var arena: Node
@@ -13,7 +14,10 @@ var fails: Array = []
 func _ready() -> void:
 	Net.settings.bots = Net.BOTS_DUMMIES   # crews count for control, nobody fires
 	await _frames(3)
-	await _run()
+	if "--own-way" in OS.get_cmdline_user_args():   # that part alone
+		await _keys_own_way()
+	else:
+		await _run()
 	print("SYSTEMS TEST %s" % ("PASS" if fails.is_empty() else "FAIL"))
 	for f in fails:
 		print("  FAIL: ", f)
@@ -1285,6 +1289,49 @@ func _ram_rules() -> void:
 ## A big ship's pilot scatters more, but never beyond the cap, and every bolt
 ## stays inside the ring the pilot sees (vision 23 Dec: a Vanguard hit a still
 ## ship at 75 m with 44 of 100). Prints the share of hits for four ships.
+## Locked on, W never flies my ship back and S never ahead, however the enemy flies
+## (vision, 28 Dec). A fast enemy on a straight line; the keys are held 12 s, then let go.
+func _keys_own_way() -> void:
+	const DT := 0.05
+	var one: Node = (await _pair("Ranger", "Ranger", 300.0))[0]
+	one.hold_range = 300.0
+	var said := [-1.0, 1.0, 0.0].map(func(push): return preload("res://scripts/combat/pilot_hud.gd").lock_words(one, push, "lets it come closer"))
+	_check(said == ["LOCKED ON · closing", "LOCKED ON · backing off", "LOCKED ON · keeping 300 m · lets it come closer"], "the lock's line with W, S and no key: %s" % [said])
+	for who: String in ["Vanguard", "Ranger"]:
+		for way: float in [15.0, -15.0, 4.0, -4.0, 0.0]:   # m/s towards me
+			for from: float in [-600.0, -160.0, 250.0]:   # W from afar and from near, S
+				var push := signf(from)
+				var two := await _pair(who, "Ranger", absf(from))
+				var s: Node = two[0]
+				var foe: Node = two[1]
+				_occupy(s, "helm")
+				s.manned_seats = PackedStringArray(["helm"])
+				s.helm_manned = true
+				s.target_id = foe.ship_id
+				s.velocity = Vector3.ZERO
+				var worst := 0.0     # m/s the wrong way
+				var best := 0.0      # the right way
+				var first := -1.0    # s until the guns reach
+				for k in 240:
+					s.inputs["helm"] = {"pilot": 1, "lock": true, "face": Vector3.ZERO, "move": Vector3(0, 0, push)}
+					Supply.charge(s, 1.0)
+					s.assign_control()
+					s.simulate(DT, arena)
+					var away: Vector3 = foe.global_position.direction_to(s.global_position)
+					var gap: float = foe.global_position.distance_to(s.global_position)
+					foe.velocity = away * way if gap > s.radius + foe.radius + 12.0 or way < 0.0 else Vector3.ZERO
+					foe.global_position += foe.velocity * DT
+					var own: float = s.velocity.dot(away) * push
+					worst = minf(worst, own)
+					best = maxf(best, own)
+					if first < 0.0 and gap <= s.weapon_reach():
+						first = (k + 1) * DT
+				var tag := "%s, %s held from %.0f m, the enemy at %+.0f m/s" % [who, "W" if push < 0.0 else "S", absf(from), way]
+				print("[own way] %s: right way up to %.1f, wrong way %.1f m/s, in reach after %.1f s" % [tag, best, worst, first])
+				_check(worst > -0.3, "%s: my ship flies the other way at %.1f m/s" % [tag, -worst])
+				_check(best > 1.0 or from == -160.0 and way > 0.0, "%s: my ship does not move" % tag)
+
+
 func _pilot_scatter() -> void:
 	var share := {}
 	var added := {}   # ship -> scatter its size adds
@@ -1389,7 +1436,8 @@ func _looks_guard() -> void:
 			[5, "stay %d s." % int(Defs.CAPTURE_HOLD)]]:
 		_check(ps[k[0]].contains(k[1]), "FIELD POST sheet, card %d:%s" % [k[0] + 1, k[1]])
 	var post = arena.ships[arena.spawn_design(1, FieldPost.NAME, Vector3(0, 90000, 0), 0.0, 0, FieldPost.design())]
-	var alone: float = post.max_hp[Hulk.brain(post)] * Hulk.WORKS / (Defs.REPAIR_RATE * Hulk.MEND_OTHERS)
+	post.wreck = 1.0
+	var alone: float = post.max_hp[Hulk.brain(post)] * Hulk.WORKS / (Defs.REPAIR_RATE * Hulk.MEND_OTHERS * FieldPost.mend_worth(post, Hulk.brain(post)))
 	_check(ps[5].contains("alone two minutes") and absf(alone - 120.0) < 8.0, "FIELD POST sheet: rebuilding a silent post's reactor alone takes two minutes (%d s)" % int(alone))
 	arena.ships.erase(post.ship_id)
 	post.queue_free()
@@ -1849,6 +1897,7 @@ func _run() -> void:
 	_check(fair and not open_.is_empty() and not shut.is_empty(), "only the parts outside the shield are cut (%d cut, %d behind it)" % [open_.size(), shut.size()])
 
 	await _pilot_scatter()
+	await _keys_own_way()
 	_lead_tie()
 
 	# --- Beam array: burns, heats, chain blows.

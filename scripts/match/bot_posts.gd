@@ -146,6 +146,10 @@ func first(s: Node, outpost: Node) -> Dictionary:
 ## take, in one of these systems (none given: anywhere).
 func _join(t: int, s: Node, before: bool, systems: Array) -> Dictionary:
 	var r: Dictionary = raids.get(t, {})
+	var stands = arena.ships.get(int(r.get("base", 0)))
+	if stands != null and arena.team_out(stands.team):
+		raids.erase(t)
+		r = {}
 	if r.is_empty():
 		var id := _best(t, s, systems)
 		if id < 0:
@@ -301,7 +305,7 @@ func _step_call(p: Node) -> void:
 	if rules.clock - last < CALL_AGAIN:
 		return
 	arena.log_event("post_called", {"team": p.team, "by": int(p.get_meta("foe_hit_team", -1))})
-	arena._warn_team(p.team, "YOUR %s UNDER ATTACK" % p.mark_name().to_upper(), "in %s, marked on the map" % rules.galaxy.system(rules.galaxy.ship_system(p)).name)
+	arena._warn_base(p, "YOUR %s UNDER ATTACK" % p.mark_name().to_upper(), "in %s, marked on the map" % rules.galaxy.system(rules.galaxy.ship_system(p)).name)
 	arena.news_to(p.team, "post_blow")
 
 
@@ -317,7 +321,7 @@ func _help(s: Node) -> Dictionary:
 		var foe = null
 		for e_id in rules.galaxy.contacts.get(s.team, []):
 			var e = arena.ships.get(e_id)
-			if e != null and e.alive and e.team != s.team and not Outpost.is_base(e) and arena.same_system(e, p) and e.global_position.distance_to(p.global_position) < FOE_NEAR \
+			if e != null and e.alive and e.team != s.team and not arena.team_out(e.team) and not Outpost.is_base(e) and arena.same_system(e, p) and e.global_position.distance_to(p.global_position) < FOE_NEAR \
 					and (foe == null or e.global_position.distance_to(p.global_position) < foe.global_position.distance_to(p.global_position)):
 				foe = e
 		if foe != null and not rules._outmatched(s, foe):

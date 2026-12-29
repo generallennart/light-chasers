@@ -1,20 +1,29 @@
 #!/usr/bin/env bash
 # Guard: an undefended Outpost holds long enough, hurts big raiders and does
 # not swat a lone corvette (vision 23 Dec 2026). Usage: outpost_guard.sh [godot] [seeds]
+# What v0.21 ships, flown by people (vision 28 Dec): a full frigate has the vault
+# 75 to 105 s after its first shot, three Rangers with two people each after 5.5
+# to 8 min with nobody lost, one Ranger never. The bots here have somebody at
+# every seat of every ship, so their frigates take a third longer than people
+# and their Rangers half as long: the marks below are the bots' own.
 #   (one ship: a person at every seat and one who carries, who works for free no more)
-#   one Vanguard   vault no sooner than 120 s after its first shot; over five
+#   one Vanguard   vault 95 to 200 s after its first shot on average (118 and 155 measured 28 Dec, single maps 86 to 218); over five
 #                  maps it leaves 20 % of the vault at most and opens some
 #                  (games must end, vision 24 Dec), and loses two systems or
 #                  more in all. Counted over all maps, never per map: one map
 #                  in four goes either way, and a count of three said FAIL
 #                  every fourth time with nothing changed
-#   three Rangers  vault 80 to 330 s after their first shot
-#   one Ranger     alive after 2.5 min (it fell at 173 s once in three), vault not broken
-#   base crew      never aim at the bridge or reactor
+#   one Citadel    the same marks as the Vanguard (vision 28 Dec)
+#   two Vanguards  not under a minute
+#   three Rangers  vault 120 to 340 s after their first shot (176 to 268 measured 28 Dec)
+#   one Ranger     alive after 100 s (nobody mends here: 139 to 221 measured; with
+#                  somebody mending it lives on), vault not broken after ten (one with two
+#                  people had it after 490 s, unhurt, while the Outpost's lasers were walled in)
+#   base crew      never aim at the bridge, the reactor or a gun
 #   the base       never dies of a lost reactor; shot at without a pause it
 #                  stands a minute after its vault broke on every map, and
 #                  two minutes on at least half (time to fetch the Core)
-# Runs four at a time; about 5 min on four cores. REPLAY=dir judges old logs.
+# Runs four at a time; about 12 min on four cores. REPLAY=dir judges old logs.
 set -u
 GODOT=${1:-godot}
 SEEDS=${2:-"5 7 34"}
@@ -28,11 +37,13 @@ run() { # tag spec seed extra
 export -f run; export GODOT OUT
 for s in $SEEDS; do
 	echo "V_$s Vanguard:1 $s '--vault-human --vault-secs=320'"
-	echo "T_$s Ranger:3 $s '--vault-secs=380'"
+	echo "T_$s Ranger:3 $s '--vault-secs=420'"
 done > "$OUT/jobs"
 for s in $MORE; do echo "V_$s Vanguard:1 $s '--vault-human --vault-secs=320'"; done >> "$OUT/jobs"
 for s in $(echo $SEEDS | cut -d' ' -f1-2); do
-	echo "R_$s Ranger:1 $s '--vault-human --vault-secs=215'" >> "$OUT/jobs"
+	echo "R_$s Ranger:1 $s '--vault-human --vault-secs=600'" >> "$OUT/jobs"
+	echo "V_c$s Citadel:1 $s '--vault-human --vault-secs=320'" >> "$OUT/jobs"
+	echo "P_$s Vanguard:2 $s '--vault-human --vault-secs=260'" >> "$OUT/jobs"
 done
 [ -n "${REPLAY:-}" ] || xargs -P4 -L1 bash -c 'run "$@"' _ < "$OUT/jobs"
 
@@ -45,7 +56,7 @@ for f in "$OUT"/*.log; do
 	echo "$tag | $res | $(grep '^VAULT BENCH story' "$f" | cut -c13-200)"
 	[ -n "$res" ] || { bad "$tag printed no result"; continue; }
 	grep -q 'SCRIPT ERROR' "$f" && { bad "$tag has script errors"; grep -m3 -A6 'SCRIPT ERROR' "$f"; }
-	grep '^VAULT BENCH base crew' "$f" | grep -qE 'helm|bridge|command|reactor' && bad "$tag: base crew aimed at the bridge or reactor"
+	grep '^VAULT BENCH base crew' "$f" | grep -qE 'helm|bridge|command|reactor|laser|cannon|rocket' && bad "$tag: base crew aimed at the bridge, the reactor or a gun"
 	# Taking the vault must not end the base; three ships that go on shooting
 	# at the ruin for minutes may (or a match could never end).
 	dead=$(echo "$res" | sed -nE 's/.*base dead at ([0-9]+) s.*/\1/p')
@@ -62,20 +73,21 @@ for f in "$OUT"/*.log; do
 		hurt=$((hurt+$(grep '^VAULT BENCH story' "$f" | grep -oE '(laser|cannon|rocket|thruster|shield|reactor|helm|bridge)[a-z_]* [0-9]+ s' | wc -l)))
 		if [ -n "$t" ]; then
 			times=$((times+t)); timed=$((timed+1))
-			[ "$t" -ge 90 ] || bad "$tag: vault gone after $t s"
+			[ "$t" -ge 80 ] || bad "$tag: vault gone after $t s"
 			grep '^VAULT BENCH story' "$f" | grep -q 'VAULT at hull 0%' && bad "$tag: frigate dead at the vault"
 		fi ;;
-	T_*) { [ -n "$t" ] && [ "$t" -ge 80 ] && [ "$t" -le 330 ]; } || bad "$tag: three corvettes took ${t:-over 330} s" ;;
+	T_*) { [ -n "$t" ] && [ "$t" -ge 120 ] && [ "$t" -le 340 ]; } || bad "$tag: three corvettes took ${t:-too many} s" ;;
+	P_*) [ -z "$t" ] || [ "$t" -ge 60 ] || bad "$tag: two frigates took $t s" ;;
 	R_*) [ -z "$t" ] || bad "$tag: one corvette broke the vault"
 		loss=$(echo "$res" | sed -nE 's/.*first loss ([0-9]+) s.*/\1/p')
-		[ -z "$loss" ] || [ "$loss" -ge 150 ] || bad "$tag: corvette dead after $loss s" ;;
+		[ -z "$loss" ] || [ "$loss" -ge 100 ] || bad "$tag: corvette dead after $loss s" ;;
 	esac
 done
 [ $n = 0 ] || [ $bit -ge 1 ] || bad "a stocked frigate opened the vault on none of $n maps"
 [ $n = 0 ] || [ $((left_all/n)) -le 20 ] || bad "a stocked frigate left $((left_all/n)) % of the vault on average"
 # An average of two is chance (one map runs from 110 to 210 s with nothing
 # changed), and a vault that mostly holds is not too weak: three or more.
-[ $timed -lt 3 ] || [ $((times/timed)) -ge 130 ] || bad "a lone frigate opens the vault in $((times/timed)) s on average"
+[ $timed -lt 3 ] || { [ $((times/timed)) -ge 95 ] && [ $((times/timed)) -le 200 ]; } || bad "a lone frigate opens the vault in $((times/timed)) s on average"
 [ $((short*2)) -le $runs ] || bad "on $short of $runs maps the base died within two minutes of its vault"
 [ $n -lt 3 ] || [ $hurt -ge 2 ] || bad "the frigates lost only $hurt systems on $n maps"
 echo "lone frigate: vault opened on $bit of $n maps, $((n ? left_all/n : 0)) % left on average, $((timed ? times/timed : 0)) s when it opened, $hurt systems lost"
