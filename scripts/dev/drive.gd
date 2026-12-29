@@ -290,6 +290,23 @@ func _do(line: String) -> void:
 		"breaks":
 			_arena().match_rules.cores[int(n.call(1))].countdown = n.call(2)
 			print("[drive] core ", w[1], " is ", _arena().match_rules.cores[int(n.call(1))])
+		"rock":   # rock MATERIAL|rare METRES: my ship so far before the nearest rock of it, nose beside it
+			var a: Node = _arena()
+			var me: Node = _who(a, "me")
+			var best := -1
+			for i in a.rocks.size():
+				var m: String = a.economy.rock_info[i].material
+				if (m == w[1] or w[1] == "rare" and Items.is_rare(m)) and a.rock_nodes[i] != null and a.rock_nodes[i].is_visible_in_tree() and a.rocks[i][1] < 20.0 and (best < 0 or a.rocks[i][1] > a.rocks[best][1]):
+					best = i
+			if best < 0:
+				print("[drive] no rock of ", w[1])
+				return
+			var c: Vector3 = a.rocks[best][0]
+			var to: Vector3 = (c - me.global_position).normalized()
+			me.global_position = c - to * (a.rocks[best][1] + n.call(2))
+			me.global_basis = Basis.looking_at(to.rotated(Vector3.UP, 0.12), Vector3.UP)
+			me.velocity = Vector3.ZERO
+			print("[drive] rock ", best, " ", w[1], " r ", a.rocks[best][1])
 		"shoot":
 			await RenderingServer.frame_post_draw
 			get_viewport().get_texture().get_image().save_png("%s/%s.png" % [dir, w[1]])
