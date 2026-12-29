@@ -6938,6 +6938,19 @@ func _core_and_seat() -> String:
 		want.call(row[0], [rang.size(), Sfx._voices.get(row[3], []).size()], [1, 0])
 		loud[row[0]] = rang[0].volume_db if rang.size() > 0 else 0.0
 		await _wait(1.2)
+	# A watch drone rolls: heard while it drives, silent when it stands.
+	var f := Node3D.new()
+	van.interior.add_child(f)
+	f.position = here
+	var d := {"at": here, "kind": "watch"}
+	var rolling := []
+	for made: float in [0.05, 0.0]:
+		for k in 40:
+			MateSound.rolls(van, f, d, made, 0.05)
+			await get_tree().process_frame
+		rolling.append(f.has_node("Roll"))
+	f.queue_free()
+	want.call("a watch drone drives, stands", rolling, [true, false])
 	print("[core and seat] levels ", loud)
 	if loud["a crewmate falls on their feet"] > loud["a player falls"] - 5.0:
 		bad.append("a crewmate falls as loud as a player")

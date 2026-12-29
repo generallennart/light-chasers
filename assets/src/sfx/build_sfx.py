@@ -1110,3 +1110,5 @@ out("sp_star_turns", [[L(F("lake", 737896), start=43.74, dur=4.2, pitch=0.65, hp
 out("sp_star_begins", [[L(F("lake", 737896), start=29.63, dur=1.7, pitch=0.8, hp=230, fin=0.01, fout=0.5, sat=6)]], tilt=(0.5, 0.5), peak=-3.0)
 # A flare star's ash rolls over you: a dune's sand that flows and flows. It hurts nobody, so it is wide and soft beside the grit of sp_dust_loop.
 out("sp_ash_loop", [[L(F("ash", 825860), start=4.0, dur=11.0, pitch=0.8, hp=220, lp=2600, **BED)]], loop=True, tilt=(0.5, 0.5), peak=-4.0)
+# A watch or mending drone drives by on its wheels: an empty steel cart on a concrete floor, made smaller.
+out("drone_roll_loop", [[L(F("roll", 877756), start=13.0, dur=1.9, pitch=1.6, hp=600, fin=0.02, fout=0.02)]], loop=True, tilt=(0.4, 0.5), peak=-3.0)

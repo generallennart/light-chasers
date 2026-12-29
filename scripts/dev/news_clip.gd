@@ -1110,6 +1110,24 @@ func _mates() -> void:
 	_say("one dies on their feet beside me")
 	arena.bay_drone_gone.rpc(van.ship_id, beside, true)
 	await _wait(3.0)
+	_say("a watch drone rolls by, ours")
+	var f := RoomArt.drone_figure(mine)
+	van.interior.add_child(f)
+	for of: int in [mine, 1 - mine]:
+		if of != mine:
+			_say("the same as a boarder hears an enemy's")
+			arena.crew[1].team = of
+		var secs := 0.0
+		while secs < 5.0:
+			var dt := get_process_delta_time()
+			secs += dt
+			var was := f.position
+			f.position = beside + Vector3(lerpf(-4.0, 4.0, secs / 5.0), 0, 1.0)
+			MateSound.rolls(van, f, {"at": f.position, "kind": "watch"}, was.distance_to(f.position), dt)
+			await get_tree().process_frame
+		arena.crew[1].team = mine
+	f.queue_free()
+	await _wait(1.0)
 	for machine: bool in [false, true]:
 		_say("a watch drone shoots twice" if machine else "a crewmate shoots twice")
 		for k in 2:

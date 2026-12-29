@@ -24,6 +24,32 @@ static func step(s: Node, f: Node3D, d: Dictionary, made: float) -> void:
 		_play(s, "pickup" if has > 0 else ("plug_in" if had == 1 else "put_down"), f.global_position, d.at, SOFTER)
 
 
+## A watch or mending drone drives by on its wheels: heard only while it rolls. An
+## enemy's, to a boarder, in full: it shoots.
+static func rolls(s: Node, f: Node3D, d: Dictionary, made: float, delta: float) -> void:
+	var arena: Node = s.arena_node
+	if delta <= 0.0 or arena == null or DisplayServer.get_name() == "headless":
+		return
+	var pace := minf(made / delta, 3.0) if made < 3.0 else 0.0   # set down elsewhere: no drive
+	pace = lerpf(f.get_meta("pace", 0.0), pace, 1.0 - exp(-8.0 * delta))
+	f.set_meta("pace", pace)
+	var ours: bool = int(arena.crew.get(arena.multiplayer.get_unique_id(), {}).get("team", s.team)) == s.team
+	var db := HandSound.others(arena, s, d.at, "drone_roll_loop") if pace > 0.15 else HandSound.OFF
+	var p: AudioStreamPlayer3D = f.get_node_or_null("Roll")
+	if db <= HandSound.OFF:
+		if p != null:
+			p.queue_free()
+			p.name = "RollOld"
+		return
+	if p == null:
+		p = Sfx.loop("drone_roll_loop", f)
+		if p == null:
+			return
+		p.name = "Roll"
+	p.volume_db = Sfx.level("drone_roll_loop") + db - (0.0 if ours else SOFTER) + linear_to_db(clampf(pace / 1.2, 0.1, 1.0))
+	p.pitch_scale = clampf(0.85 + 0.12 * pace, 0.85, 1.15)
+
+
 static func sits(s: Node, seat: String) -> void:
 	var at := ShipInterior.tile_center(ShipInterior.seat_tile(s, seat))
 	_play(s, "man_station", s.interior.global_transform * at if s.interior and s.interior.is_inside_tree() else s.to_global(at), at, SOFTER)
