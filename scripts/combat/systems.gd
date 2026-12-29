@@ -2099,6 +2099,14 @@ static func _on_plate(s: Node, from: Vector3, to: Vector3) -> bool:
 
 const CRASH := 40.0   # m/s: such a crash with a cruising ship is counted in the log
 
+## A ship that touches its own team's Outpost or field post: that never hurts either of
+## them (whoever held W all the way home in the first ship was killed by the crash,
+## 29 Dec). Only a crash at cruise speed still does, so it is no way to brake.
+static func at_home(a: Node, b: Node, closing: float) -> bool:
+	return a.team == b.team and a.alive and b.alive and a.design.get("base", false) != b.design.get("base", false) \
+			and not (closing > CRASH and (a.cruise_state >= 2 or b.cruise_state >= 2))
+
+
 static func _collide_pair(a: Node, b: Node, arena: Node) -> void:
 	if not arena.same_space(a, b):
 		return
@@ -2160,6 +2168,10 @@ static func _collide_pair(a: Node, b: Node, arena: Node) -> void:
 	a.global_position -= n * overlap * give_a
 	b.global_position += n * overlap * (1.0 - give_a)
 	if closing <= 0.0:
+		return
+	if at_home(a, b, closing):
+		var guest: Node = b if a.design.get("base", false) else a
+		guest.velocity -= n * n.dot(guest.velocity)   # it stops against it, no blow and no bounce
 		return
 	var a_came: bool = a.velocity.dot(n) >= -b.velocity.dot(n)   # who flew into whom
 	var j_imp := closing * 1.3   # a little bounce

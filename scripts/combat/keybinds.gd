@@ -228,6 +228,16 @@ static func _letter(k: int) -> int:
 	return _printed[k]
 
 
+## A German keyboard has its Y on the spot that slides left. At the helm that key
+## does both: held it slides, a short press opens the yard (EconHud).
+static func yard_on_slide() -> bool:
+	return _letter(KEY_Z) == KEY_Y
+
+
+static func fixed_words(row: Array) -> String:
+	return row[3] + (" (at the helm: a short press)" if row[1] == LETTER and row[2] == [KEY_Y] and yard_on_slide() else "")
+
+
 ## The fixed key an action would meet on this spot, [] when none.
 static func fixed_at(action: String, k: int) -> Array:
 	for row in FIXED:
