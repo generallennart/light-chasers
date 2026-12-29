@@ -2309,6 +2309,7 @@ static func _cruise_avoid(s: Node, arena: Node, coasting := false) -> void:
 	spd = _goal_brake(s, arena, dir, spd)
 	var near := []          # [sideways offset, room it needs] of every rock ahead
 	var first := INF        # m to the nearest one in the way
+	var what := "an asteroid"
 	for rk in arena.rocks_near(s.global_position, int(s.system)):
 		var rel: Vector3 = rk[0] - s.global_position
 		var ahead: float = rel.dot(dir)
@@ -2318,10 +2319,10 @@ static func _cruise_avoid(s: Node, arena: Node, coasting := false) -> void:
 		var clear: float = rk[1] + s.radius + 6.0
 		if side.length() < clear + CRUISE_DODGE_FAR:
 			near.append([side, clear])
-		if side.length() < clear:
-			first = minf(first, maxf(ahead - rk[1] - s.radius, 1.0))
+		if side.length() < clear and maxf(ahead - rk[1] - s.radius, 1.0) < first:
+			first = maxf(ahead - rk[1] - s.radius, 1.0)
+			what = FindBody.word(arena, rk)
 	var pace := 0.0   # what a ship in the way makes along our line
-	var what := "an asteroid"
 	if not arena.seat_taken(s.ship_id, "helm") and not "--old-ships-ahead" in OS.get_cmdline_user_args():
 		for q in _ships_ahead(s, arena):
 			near.append([q[0], q[1]])
@@ -2788,10 +2789,29 @@ const DUST_BRAKE := 2.5           # per second (exponential): 900 m/s to 36 in ~
 const DUST_LOOK := 0.9            # s of flight checked ahead (at least DUST_LOOK_MIN)
 const DUST_HOLD := 1.5           # s clear of dust before the drop-out lets go
 const DUST_LOOK_MIN := 2500.0  # a cruise from rest gets fast within this
+## The same before a strange star's wind for a ship without a raised shield (vision,
+## 29 Dec): who only holds the cruise key is never carried into it.
+const WIND_NOTE := "CRUISE STOPPED: strange wind ahead, no shield up. Clear way: follow the arrow"
+const WIND_IN := "NO CRUISE IN THE STRANGE WIND: raise a shield"
 static func dust_note() -> String:
 	return DUST_NOTE
 static func is_dust_note(n: String) -> bool:
-	return n == DUST_NOTE
+	return n == DUST_NOTE or is_wind_note(n)
+static func is_wind_note(n: String) -> bool:
+	return n == WIND_NOTE or n == WIND_IN
+static func wind_ahead(g, s: Node) -> int:
+	# As dust_ahead. 2 only for a cruise that would start in it: one that runs goes on, stopping there would kill.
+	var sys: Dictionary = g.system(g.ship_system(s))
+	var r: float = GalaxyGen.strange_wind(sys)
+	if r <= 0.0 or not StrangeWarn.bare(s):
+		return 0
+	var local: Vector3 = s.global_position - sys.offset
+	if local.length() < r:
+		return 2 if s.cruise_state != 2 and not s.has_meta("dust_brake") else 0
+	var spd: float = s.velocity.length()
+	var dir: Vector3 = s.velocity / spd if spd > DUST_SAFE + 4.0 else -s.global_basis.z
+	var look: float = maxf(spd * DUST_LOOK, DUST_LOOK_MIN) + spd / DUST_BRAKE
+	return 1 if Geometry3D.get_closest_point_to_segment(Vector3.ZERO, local, local + dir * look).length() < r else 0
 static func dust_ahead(g, s: Node, t: float) -> int:
 	# 0 clear, 1 dust within the brake distance ahead, 2 inside dust.
 	var sys: Dictionary = g.system(g.ship_system(s))
@@ -2819,6 +2839,11 @@ static func _step_dust(s: Node, arena: Node, held: bool, delta: float) -> bool:
 			s.jump_note = ""
 		return false
 	var d := dust_ahead(g, s, t) if g.get("phenomena") == null or not g.phenomena.carried(s) else 0   # on a cosmic string or slung, dust does not stop it
+	var note := dust_note()
+	if d == 0 and g.get("phenomena") != null:
+		d = wind_ahead(g, s)
+		if d != 0 or is_wind_note(s.jump_note):
+			note = WIND_IN if d == 2 else WIND_NOTE
 	var now: float = arena._time
 	if d != 0:
 		s.set_meta("dust_seen", now)
@@ -2845,7 +2870,7 @@ static func _step_dust(s: Node, arena: Node, held: bool, delta: float) -> bool:
 		elif d == 0:
 			s.remove_meta("dust_brake")
 	if s.jump_note == "" or is_dust_note(s.jump_note) or s.jump_note.begins_with("Steering") or s.jump_note.begins_with("DANGER"):
-		s.jump_note = dust_note()
+		s.jump_note = note
 	return true
 
 

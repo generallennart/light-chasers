@@ -9,7 +9,8 @@ extends Control
 ## hollow tick down (below).
 
 const Gen := preload("res://scripts/galaxy/galaxy_gen.gd")
-const ICONS := {"ferrite": "square", "lumen": "diamond", "volatiles": "droplet", "biomass": "hexagon", "exotics": "star"}
+const STRANGE_COL := Color(1.0, 0.75, 0.87)   # as its wind's name
+const ICONS := {"ferrite": "square", "lumen": "diamond", "volatiles": "droplet", "biomass": "hexagon", "exotics": "star", "strange_matter": "star"}
 
 var arena: Node
 var galaxy: Node
@@ -761,7 +762,7 @@ func _draw_status(vs: Vector2) -> void:
 	var mins := int(rules.clock) / 60
 	var secs := int(rules.clock) % 60
 	var line := "%d:%02d   %s · %s   Survey Data %d   M: map" % [mins, secs, sys.name, galaxy.type_name(sys.id, team),
-		int(galaxy.survey_data.get(team, 0))]
+		rules.survey.data_left(team) if rules.get("survey") else int(galaxy.survey_data.get(team, 0))]
 	# Beside an open map the column is a few letters wide (one word a line,
 	# 24 Dec): it goes under the globe, as wide as the map leaves.
 	var globe: Control = arena.controller._globe if arena.controller else null
@@ -939,7 +940,7 @@ const CALM_KINDS := ["world_tail", "nebula_emission", "nebula_dark", "nebula_ion
 const FETCH_KINDS := ["derelict", "dyson_plates", "giant_asteroid"]
 const TWICE := 60.0        # px: the same word nearer than this stands once
 const BREATH := [3.0, 2.0] # px of air round a name's box, sideways and up (its box has 2 px of its own: 7 px between two words)
-var _ml_rank := {"PIRATE NEST": FETCH, "EXCHANGE": FETCH, "SHADE": HURTS, "CACHE": FETCH, "DERELICT": FETCH, "ABANDONED SHIP": FETCH, LandingSites.WORD: FETCH, "OPENING · turns": FETCH}
+var _ml_rank := {"PIRATE NEST": FETCH, "EXCHANGE": FETCH, "SHADE": HURTS, "CACHE": FETCH, StrangeField.NAME: FETCH, "DERELICT": FETCH, "ABANDONED SHIP": FETCH, LandingSites.WORD: FETCH, "OPENING · turns": FETCH}
 const CHAIN_WORD := "CHAIN OF WORLDS"
 var _ml_alts := {}         # a region's word -> other parts of it where the word may lie
 var _ml_names: Array[Rect2] = []
@@ -1828,7 +1829,7 @@ func _draw_pockets(sys: Dictionary, to_map: Callable) -> String:
 		var left: float = total if unseen else ore[pi][0]
 		sum_left += left
 		sum_total += total
-		var col: Color = Galaxy.MAT_TINT.get(pk.material, Color.GRAY)
+		var col: Color = Galaxy.MAT_TINT.get(pk.material, STRANGE_COL if pk.material == "strange_matter" else Color.GRAY)
 		var frac := left / total if total > 0.0 else 0.0
 		if frac < 0.1:
 			col = col.darkened(0.6)
@@ -1840,8 +1841,11 @@ func _draw_pockets(sys: Dictionary, to_map: Callable) -> String:
 		else:
 			_icon(p, ICONS.get(pk.material, "square"), 4.0, col)
 		_height_tick(p, pk.pos.y, col)
+		var turned: Dictionary = galaxy.phenomena.strange_field
+		if int(turned.get("sys", -1)) == int(sys.id) and int(turned.get("field", -1)) == pi:   # the one everybody comes for has its name
+			_ml(p, 11, StrangeField.NAME, 12, col)
 		note_marks.append([p, "%s FIELD" % _mat_names([pk.material]).to_upper(),
-			("rich, " if pk.rich else "") + ("not visited: how much is left is unknown" if unseen else "untouched" if frac >= 0.995 else "%d %% left" % roundi(frac * 100.0)), Color.WHITE])
+			("rich, " if pk.rich else "") + ("not visited: how much is left is unknown" if unseen else "untouched" if frac >= 0.995 else "%d %% left" % roundi(frac * 100.0)) + (", " + StrangeField.CREW if pk.material == "strange_matter" and "strangelets" in galaxy.phenomena.effects(sys) and Phenomena.in_strange_wind(sys, pk.pos) else ""), Color.WHITE])
 		# How much is left is in the note, for who points at it; no number stands
 		# beside the field (vision, 25 Dec; G, 9 Dec: information on pointing).
 	# Home running low: point at the richest field this team knows of.
@@ -2391,7 +2395,10 @@ func card_lines(sys_id: int, my_t: int, full := false) -> Array:
 			lines.append(["Left to eat: scout it to know", 12, _level_col(4)])
 	if ph and ph.seeds.has(sys_id) and ph.seed_seen.has("%d:%d" % [my_t, sys_id]):
 		var sp: float = ph.seed_progress(sysd)
-		lines.append(["Turning to STRANGE MATTER: %d %%%s" % [int(sp * 100.0), " (star converted: strangelet wind)" if sp >= 0.6 else ""], 13, _level_col(5)])
+		var till := StrangeWarn.left(ph, sys_id)
+		lines.append([StrangeWarn.head(till) if till >= 0.0 else "Turning to STRANGE MATTER: %d %%%s" % [int(sp * 100.0), " (star converted: strangelet wind)" if sp >= 0.6 else ""], 13, _level_col(5)])
+		if own_home:
+			lines.append(["   " + StrangeWarn.BASE_SAFE, 12, Color(0.75, 0.8, 0.9)])
 	if galaxy.is_lone_hole(sys_id):
 		lines.append([SystemTypes.LONE_HOLE_LINE, 13, _level_col(5)])
 	if not seen:
@@ -2705,8 +2712,30 @@ func _draw_cloud_regions(sys: Dictionary, to_map: Callable) -> void:
 	var rock := [kinds.find("belt"), kinds.find("burn")].filter(func(i): return i >= 0)
 	if not rock.is_empty():
 		_ml_band = [m, rock, o, ox.x]
-	# Marching squares over the cell centres: smooth filled shape + outline.
-	var P := func(fx: float, fz: float) -> Vector2: return o + ox * (fx + 0.5) + oz * (fz + 0.5)
+	# Drawn as one piece, built when the map or the clouds change (it was thousands of
+	# small ones, worked out anew for every picture: a third of a picture's time).
+	var key := [int(sys.id), int(_mask_at.get(int(sys.id), 0)), o, ox, oz]
+	if _cloud_piece.is_empty() or _cloud_piece[0] != key:
+		_cloud_piece = [key] + _build_cloud_piece(m, kinds, o, ox, oz)
+	if not (_cloud_piece[1] as PackedInt32Array).is_empty():
+		RenderingServer.canvas_item_add_triangle_array(get_canvas_item(), _cloud_piece[1], _cloud_piece[2], _cloud_piece[3])
+
+
+var _cloud_piece := []   # [key, indices, points, colours]
+
+
+## Marching squares over the cell centres: smooth filled shape + outline.
+static func _build_cloud_piece(m: PackedInt32Array, kinds: Array, o: Vector2, ox: Vector2, oz: Vector2) -> Array:
+	var G := CLOUD_MAP_GRID
+	var idx := PackedInt32Array()
+	var pts := PackedVector2Array()
+	var cols := PackedColorArray()
+	var fan := func(shape: PackedVector2Array, tint: PackedColorArray) -> void:
+		var at := pts.size()
+		pts.append_array(shape)
+		cols.append_array(tint)
+		for q in range(1, shape.size() - 1):
+			idx.append_array(PackedInt32Array([at, at + q, at + q + 1]))
 	for iz in G - 1:
 		for ix in G - 1:
 			var v := [m[iz * G + ix], m[iz * G + ix + 1], m[(iz + 1) * G + ix + 1], m[(iz + 1) * G + ix]]
@@ -2719,22 +2748,13 @@ func _draw_cloud_regions(sys: Dictionary, to_map: Callable) -> void:
 			if code == 0:
 				continue
 			var col: Color = CLOUD_MAP_COL.get(kinds[k], Color(0.8, 0.8, 0.9))
-			var x := float(ix)
-			var z := float(iz)
-			var c0: Vector2 = P.call(x, z)
-			var c1: Vector2 = P.call(x + 1, z)
-			var c2: Vector2 = P.call(x + 1, z + 1)
-			var c3: Vector2 = P.call(x, z + 1)
-			var e0: Vector2 = P.call(x + 0.5, z)       # top
-			var e1: Vector2 = P.call(x + 1, z + 0.5)   # right
-			var e2: Vector2 = P.call(x + 0.5, z + 1)   # bottom
-			var e3: Vector2 = P.call(x, z + 0.5)       # left
-			if code == 15:
-				draw_colored_polygon(PackedVector2Array([c0, c1, c2, c3]), Color(col, 0.3))
-				continue
+			var corners := []
+			var edges := []   # edge i lies between corner i and i+1
+			for d: Vector2 in [Vector2(0.5, 0.5), Vector2(1.5, 0.5), Vector2(1.5, 1.5), Vector2(0.5, 1.5)]:
+				corners.append(o + ox * (float(ix) + d.x) + oz * (float(iz) + d.y))
+			for d: Vector2 in [Vector2(1.0, 0.5), Vector2(1.5, 1.0), Vector2(1.0, 1.5), Vector2(0.5, 1.0)]:
+				edges.append(o + ox * (float(ix) + d.x) + oz * (float(iz) + d.y))
 			# Corners inside, walking round the square with edge points between.
-			var corners := [c0, c1, c2, c3]
-			var edges := [e0, e1, e2, e3]   # edge i lies between corner i and i+1
 			var poly := PackedVector2Array()
 			var lines: Array = []
 			for c in 4:
@@ -2745,10 +2765,39 @@ func _draw_cloud_regions(sys: Dictionary, to_map: Callable) -> void:
 				if inside != nxt:
 					poly.append(edges[c])
 					lines.append(edges[c])
-			if poly.size() >= 3:
-				draw_colored_polygon(poly, Color(col, 0.3))
+			var fill := PackedColorArray()
+			fill.resize(poly.size())
+			fill.fill(Color(col, 0.3))
+			fan.call(poly, fill)
 			for li in range(0, lines.size() - 1, 2):
-				draw_line(lines[li], lines[li + 1], Color(col, 0.85), 1.5, true)
+				_soft_line(fan, lines[li], lines[li + 1], Color(col, 0.85), 1.5)
+	return [idx, pts, cols]
+
+
+## The shapes the engine's draw_line() makes of a thin smooth line (up to 2.5 px):
+## the line at half its width and a soft rim round it (canvas_item_add_line, 4.7).
+static func _soft_line(fan: Callable, from: Vector2, to: Vector2, col: Color, wide: float) -> void:
+	var width := wide * 0.5
+	var rim := 1.25 * minf(width, 1.0)
+	var along := (from - to).normalized()
+	var across := (from - to).orthogonal().normalized()
+	var t := across * width * 0.5
+	var bl := from + t
+	var br := from - t
+	var el := to + t
+	var er := to - t
+	var b := across * rim
+	var b2 := along * rim
+	var none := Color(col, 0.0)
+	fan.call(PackedVector2Array([bl, br, er, el]), PackedColorArray([col, col, col, col]))
+	fan.call(PackedVector2Array([bl, bl + b, el + b, el]), PackedColorArray([col, none, none, col]))
+	fan.call(PackedVector2Array([br, br - b, er - b, er]), PackedColorArray([col, none, none, col]))
+	fan.call(PackedVector2Array([bl, bl + b2, br + b2, br]), PackedColorArray([col, none, none, col]))
+	fan.call(PackedVector2Array([el, el - b2, er - b2, er]), PackedColorArray([col, none, none, col]))
+	fan.call(PackedVector2Array([bl, bl + b, bl + b + b2, bl + b2]), PackedColorArray([col, none, none, none]))
+	fan.call(PackedVector2Array([br, br - b, br - b + b2, br + b2]), PackedColorArray([col, none, none, none]))
+	fan.call(PackedVector2Array([el, el + b, el + b - b2, el - b2]), PackedColorArray([col, none, none, none]))
+	fan.call(PackedVector2Array([er, er - b, er - b - b2, er - b2]), PackedColorArray([col, none, none, none]))
 
 
 ## Dev (MAP_ROUTE=1): the measured clear route first gate -> Outpost and

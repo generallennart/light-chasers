@@ -215,6 +215,8 @@ static var side_notices: Array = []
 ## You sit in a ship that is in a fight: the top middle has its two fixed
 ## plates, NOW (INCOMING's place) and STANDS (TopPlates).
 static var fight_now := false
+static var fight_seen := false   # fight_now, or you are dead and the ship you wait for fights: names wait
+static var wait_ship: Node = null  # that ship: metres are counted from it
 static var walk_fight := false   # I walk in a ship that is in a fight
 static var suit_fight := false   # I float outside in my suit and the ship I left is in a fight
 ## Your ship is docked and nobody fights it.
@@ -313,6 +315,9 @@ const NPC_GLOW := Color("2ee8b0")   # bright mint glow (clarity, colourblind-che
 ## Render layer for things only the OUTSIDE window may see (your hull
 ## while you walk inside it). Main cameras leave it out then.
 const LAYER_OUTSIDE := 1 << 10
+## Render layer of the rooms you walk in: the OUTSIDE window leaves them out, they
+## are inside the closed hull there (and stuck out of it).
+const LAYER_ROOMS := 1 << 12
 ## Render layer only the main view draws (target cards leave it out): shot
 ## tracer ribbons, which the cards don't need since bolts streak there.
 const LAYER_FAR := 1 << 11
@@ -623,6 +628,17 @@ static func extra_blocks() -> Array[Rect2]:
 	return []
 
 
+## The boxes under_hud() asks, as they stand now.
+static func under_hud_blocks() -> Array[Rect2]:
+	var out: Array[Rect2] = hud_blocks.duplicate()
+	var f := Engine.get_process_frames()
+	if f - _extra_frame <= 1:
+		out.append_array(_extra)
+	if f - _extra_prev_frame <= 2:
+		out.append_array(_extra_prev)
+	return out
+
+
 ## True if a label at r would sit under a HUD panel or another screen mark.
 static func under_hud(r: Rect2) -> bool:
 	for b in hud_blocks:
@@ -883,6 +899,8 @@ static var me_ship: Node3D = null
 static func range_to(p: Vector3, cam: Node3D = null) -> float:
 	if me_ship != null and is_instance_valid(me_ship) and me_ship.is_inside_tree():
 		return me_ship.global_position.distance_to(p)
+	if wait_ship != null and is_instance_valid(wait_ship) and wait_ship.is_inside_tree():
+		return wait_ship.global_position.distance_to(p)
 	if cam != null and is_instance_valid(cam):
 		return cam.global_position.distance_to(p)
 	return 0.0

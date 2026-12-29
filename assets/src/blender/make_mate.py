@@ -25,45 +25,45 @@ def box(bm, size, at, shade, bevel=0.0):
 def torso(s, p, g, v):
     sphere(s, 0.19, (0, 0.17, 0), 2, CLOTH, squash=(1.0, 1.15, 0.66))          # chest
     sphere(s, 0.165, (0, -0.1, 0), 2, CLOTH, squash=(1.0, 0.75, 0.8))          # hips
-    cyl(s, 0.15, 0.15, 0.05, (0, -0.02, 0), "y", 14, DARKS)                    # belt
+    cyl(s, 0.15, 0.15, 0.05, (0, -0.02, 0), "y", 12, DARKS, cap1=False, cap2=False)                    # belt
     for x in (-0.13, 0.13):
-        box(s, (0.07, 0.1, 0.06), (x, -0.07, 0.07), DARKS, bevel=0.015)        # pouches
+        box(s, (0.07, 0.1, 0.06), (x, -0.07, 0.07), DARKS)                     # pouches
     for x in (-0.085, 0.085):                                                  # braces, over the shoulders
-        box(p, (0.045, 0.3, 0.015), (x, 0.17, -0.128), 1.0, bevel=0.005)
-        box(p, (0.045, 0.3, 0.015), (x, 0.17, 0.128), 1.0, bevel=0.005)
-        box(p, (0.045, 0.02, 0.2), (x, 0.355, 0), 1.0, bevel=0.005)
+        box(p, (0.045, 0.3, 0.015), (x, 0.17, -0.128), 1.0)
+        box(p, (0.045, 0.3, 0.015), (x, 0.17, 0.128), 1.0)
+        box(p, (0.045, 0.02, 0.2), (x, 0.355, 0), 1.0)
     torus(s, 0.075, 0.03, (0, 0.375, 0), "y", 12, 4, SEAM)                     # collar
-    cyl(s, 0.05, 0.05, 0.08, (0, 0.4, 0), "y", 10, SKIN)
+    cyl(s, 0.05, 0.05, 0.08, (0, 0.4, 0), "y", 8, SKIN, cap1=False, cap2=False)
     sphere(s, 0.122, (0, 0.515, 0), 2, SKIN, squash=(0.92, 1.05, 1.0))         # head
     sphere(s, 0.126, (0, 0.53, 0.022), 2, HAIR, squash=(0.95, 0.95, 0.95))     # hair, behind and at the sides
     sphere(s, 0.024, (0, 0.5, -0.122), 1, SKIN)                                # nose
     for x in (-0.042, 0.042):
         sphere(s, 0.014, (x, 0.53, -0.112), 1, BLACK)
         sphere(s, 0.026, (x * 2.8, 0.51, 0.0), 1, SKIN)                        # ears
-    cyl(p, 0.14, 0.125, 0.075, (0, 0.6, 0.015), "y", 16, 1.0, cap_shade=1.0)   # a soft flat cap
-    cyl(p, 0.1, 0.14, 0.02, (0, 0.645, 0.015), "y", 16, 1.0)
-    box(s, (0.17, 0.018, 0.11), (0, 0.572, -0.15), DARKS, bevel=0.008)         # its peak
+    cyl(p, 0.14, 0.125, 0.075, (0, 0.6, 0.015), "y", 12, 1.0)   # a soft flat cap
+    cyl(p, 0.1, 0.14, 0.02, (0, 0.645, 0.015), "y", 12, 1.0)
+    box(s, (0.17, 0.018, 0.11), (0, 0.572, -0.15), DARKS)                      # its peak
 
 
 def arm(s, p, g, sx):
     sphere(s, 0.07, (0, -0.015, 0), 1, CLOTH)
-    cyl(s, 0.052, 0.048, 0.23, (0, -0.13, 0), "y", 10, CLOTH)
+    cyl(s, 0.052, 0.048, 0.23, (0, -0.13, 0), "y", 8, CLOTH, cap1=False, cap2=False)
 
 
 def fore(s, p, g, sx):
     sphere(s, 0.05, (0, 0, 0), 1, SEAM)
     cyl(s, 0.05, 0.052, 0.07, (0, -0.03, 0), "y", 10, CLOTH)                   # sleeves rolled up
-    cyl(s, 0.036, 0.04, 0.2, (0, -0.15, 0), "y", 10, SKIN)
+    cyl(s, 0.036, 0.04, 0.2, (0, -0.15, 0), "y", 8, SKIN, cap1=False, cap2=False)
     sphere(s, 0.052, (0, -0.29, -0.01), 1, DARKS, squash=(0.9, 1.1, 1.1))      # glove
 
 
 def leg(s, p, g, sx):
-    cyl(s, 0.075, 0.066, 0.36, (0, -0.16, 0), "y", 10, CLOTH)
+    cyl(s, 0.075, 0.066, 0.36, (0, -0.16, 0), "y", 8, CLOTH)
 
 
 def shin(s, p, g, sx):
     sphere(s, 0.066, (0, 0, 0), 1, SEAM)
-    cyl(s, 0.066, 0.062, 0.24, (0, -0.12, 0), "y", 10, CLOTH)
+    cyl(s, 0.066, 0.062, 0.24, (0, -0.12, 0), "y", 8, CLOTH)
     box(s, (0.12, 0.1, 0.22), (0, -0.3, -0.03), BLACK, bevel=0.035)            # low shoes
 
 

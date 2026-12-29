@@ -34,6 +34,8 @@ func add(at: Vector3, text: String, col: Color) -> void:
 				best = id
 	if best == 0:
 		return
+	if not OffMarks.crew_told(arena.ships[best]):
+		text = "\n".join(Array(text.split("\n")).map(func(t: String) -> String: return OffMarks.STUNNED if t.ends_with(" STUNNED") else t))
 	if not _rows.has(best):   # a plate that is up does not change sides
 		_hits[best] = arena.ships[best].to_local(at)
 	_rows[best] = put(_rows.get(best, []), text, col, Defs.game_time())

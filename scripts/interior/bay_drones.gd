@@ -707,6 +707,7 @@ static func look(s: Node) -> void:
 			MateSound.step(s, f, d, made)
 			_crewmate(f, d, made / delta if delta > 0.0 else 0.0, now)
 			continue
+		MateSound.rolls(s, f, d, made, delta)
 		var going: bool = made > 0.25 * delta and delta > 0.0
 		var state: String = d.job if not d.job in ["", "carry"] else ("walk" if going else "stand")
 		if d.job == "aim" and f.get_meta("job", "") != "aim":

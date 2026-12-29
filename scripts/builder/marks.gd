@@ -1,11 +1,13 @@
 class_name Marks
 extends RefCounted
-## Numbered problem marks on a drawing: an octagon must be fixed, a triangle
-## is advice, two words beside it say what it is. The ship builder and the
+## Numbered problem marks on a drawing, always triangles (something you can put
+## right; the octagon is only for what is done to you, DangerSign): filled = it
+## will not work, an outline = advice (vision, 29 Dec). Two words beside it say what it is. The ship builder and the
 ## galaxy designer draw the same ones, so a player learns them once.
 
 const STOP_COLOR := Color(0.9, 0.42, 0.0)
 const ADVICE_COLOR := Color("f0e442")
+const HOLLOW := Color(0.05, 0.07, 0.11)   # inside an outline
 
 static var last_tags := {}   # words -> where they stand, as drawn last (guard)
 
@@ -137,27 +139,24 @@ static func draw(on: CanvasItem, homes: Array[Vector2], marks: Array, top: float
 
 
 static func badge(on: CanvasItem, c: Vector2, stop: bool, num: int, r: float) -> void:
-	var pts := shape_points(stop, c, r)
-	on.draw_colored_polygon(pts, STOP_COLOR if stop else ADVICE_COLOR)
+	var pts := shape_points(c, r)
+	on.draw_colored_polygon(pts, STOP_COLOR if stop else HOLLOW)
 	pts.append(pts[0])
-	on.draw_polyline(pts, Color(0, 0, 0, 0.9), 2.0)
+	on.draw_polyline(pts, Color(0, 0, 0, 0.9), 2.0 if stop else 5.0, true)
+	if not stop:
+		on.draw_polyline(pts, ADVICE_COLOR, 2.0, true)
 	var font := ThemeDB.fallback_font
-	var fs := int(clampf(r * 1.15, 10, 18))
+	var fs := int(clampf(r * (1.15 if num < 10 else 0.95), 9, 18))   # two figures fit inside too
 	var t := str(num)
 	var w := font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-	on.draw_string(font, c + Vector2(-w * 0.5, fs * 0.36 + (r * 0.12 if not stop else 0.0)), t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE if stop else Color(0.02, 0.03, 0.05))
+	on.draw_string(font, c + Vector2(-w * 0.5, fs * 0.36 + r * 0.16), t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE)
 
 
-static func shape_points(stop: bool, c: Vector2, r: float) -> PackedVector2Array:
+static func shape_points(c: Vector2, r: float) -> PackedVector2Array:
 	var pts := PackedVector2Array()
-	if stop:
-		for i in 8:
-			var a := TAU * (i + 0.5) / 8.0
-			pts.append(c + Vector2(cos(a), sin(a)) * r)
-	else:
-		for i in 3:
-			var a := -PI * 0.5 + TAU * i / 3.0
-			pts.append(c + Vector2(cos(a), sin(a)) * r * 1.15 + Vector2(0, r * 0.18))
+	for i in 3:
+		var a := -PI * 0.5 + TAU * i / 3.0
+		pts.append(c + Vector2(cos(a), sin(a)) * r * 1.3 + Vector2(0, r * 0.2))
 	return pts
 
 

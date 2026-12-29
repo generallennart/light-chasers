@@ -33,13 +33,15 @@ static func places(arena: Node, s: Node) -> Array:
 
 
 ## The way to the last of them, "" = more than one is left, or none.
+## Short: the row names the deck, and beside your own figure at the ladder there is
+## room for no more (foot guard _below, 29 Dec).
 static func last(arena: Node, s: Node, here: Vector3) -> String:
 	var all := places(arena, s)
 	if all.size() != 1:
 		return ""
 	var deck: int = ShipInterior.tile_of(all[0][0]).y
 	var mine := ShipInterior.tile_of(here).y
-	return LAST if deck == mine else "%s: %s, %s" % [LAST, DesignLib.deck_name(deck), "up" if deck > mine else "down"]
+	return LAST if deck == mine else "%s, %s" % [LAST, "up" if deck > mine else "down"]
 
 
 const LAST := "LAST OF THE CREW"
