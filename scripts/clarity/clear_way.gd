@@ -62,6 +62,8 @@ static func plate() -> String:
 		return ""
 	if lesson_words != "":
 		return "CLEAR WAY · " + lesson_words
+	if not _over.is_empty():
+		return "CLEAR WAY · %s the dust" % ("over" if _over.h > 0.0 else "under")
 	return "CLEAR WAY · " + str((OUT if inside or goal_kind == "out" else ROUND).get(kind, "around it"))
 
 
@@ -80,6 +82,8 @@ static func clear() -> void:
 	crawl = false
 	no_way = false
 	_paper = {}
+	_over = {}
+	_try = {}
 	path = []
 
 
@@ -140,8 +144,9 @@ static func _still_following(ship: Node, now: float) -> bool:
 		_off_t = -1.0
 		return now - _seen < LINGER
 	_seen = now
-	var to: Vector3 = (point - ship.global_position) * Vector3(1, 0, 1)
-	var v: Vector3 = (ship.velocity as Vector3) * Vector3(1, 0, 1)
+	var flat := Vector3(1, 0, 1) if _over.is_empty() else Vector3.ONE   # over a ring it goes straight up or down
+	var to: Vector3 = (point - ship.global_position) * flat
+	var v: Vector3 = (ship.velocity as Vector3) * flat
 	if v.length() < 20.0 or v.normalized().dot(to.normalized()) > 0.5:
 		_off_t = -1.0
 	elif _off_t < 0.0:
@@ -261,7 +266,12 @@ static func update(arena: Node, ship: Node, hud = null, force := false) -> void:
 	if active and kind == "nebula" and (gpos + off - goal).length() > 5000.0:
 		active = false   # another goal: is round quicker there too?
 	goal = gpos + off
-	var pts := _route(g, sid, sy, local, gpos, t)
+	var pts := _way_over(g, sid, sy, local, gpos, t) if kind == "dust" else []
+	if pts.size() == 1:
+		_next = 0.0
+		return
+	if pts.is_empty():
+		pts = _route(g, sid, sy, local, gpos, t)
 	# A nebula may be crossed on purpose (nobody sees far in it), and often it is
 	# the quicker way: an arrow only where going round saves time.
 	var worth := kind != "nebula" or active
@@ -370,6 +380,10 @@ static var _mask := PackedByteArray()
 static var _grid_i := 0
 static var _rim := PackedInt32Array()   # free by their middle, but a corner lies in a region
 static var _kinds: Array = []
+static var _dust := PackedByteArray()
+static var _shut := {}                 # cells inside a closed dust ring: nobody cruises in or out in the plane
+static var _shut_r := 0.0
+static var _over := {}                 # the way out of one: {side, h, to}
 static var _grid: AStarGrid2D = null
 
 
@@ -421,6 +435,12 @@ static func build(g, sid: int, sy: Dictionary, t: float, ms: float) -> bool:
 		_grid_key = key
 		_mask.resize(N * N)
 		_mask.fill(0)
+		_dust.resize(N * N)
+		_dust.fill(0)
+		_shut.clear()
+		_try = {}
+		_shut_r = 0.0
+		_over = {}
 		_grid_i = 0
 		_rim.clear()
 		_grid = null
@@ -432,6 +452,7 @@ static func build(g, sid: int, sy: Dictionary, t: float, ms: float) -> bool:
 		var p := _at_cell(sy, Vector2i(_grid_i % N, _grid_i / N))
 		if _in_any(g, sid, sy, p, t):
 			_mask[_grid_i] = 1
+			_dust[_grid_i] = int("dust" in _kinds and blocked(g, "dust", sy, sid, p, t))
 		_grid_i += 1
 		if _grid_i % 16 == 0 and Time.get_ticks_usec() - t0 > ms * 1000.0:
 			return false
@@ -451,6 +472,9 @@ static func build(g, sid: int, sy: Dictionary, t: float, ms: float) -> bool:
 		if _grid_i % 16 == 0 and Time.get_ticks_usec() - t0 > ms * 1000.0:
 			return false
 	for i in _rim:
+		_mask[i] = 1
+	_find_shut(sy)
+	for i: int in _shut:
 		_mask[i] = 1
 	var R := GalaxyGen.radius_of(sy)
 	# Clear of the star, a hole or a pair of them, and of their heat.
@@ -485,6 +509,142 @@ static func build(g, sid: int, sy: Dictionary, t: float, ms: float) -> bool:
 						_grid.set_point_weight_scale(c, COST_NEAR)
 						_mask[z * N + x] = 2
 						break
+	return true
+
+
+## Cells the dust shuts in: no way in the plane leads there from outside. (Not a
+## large part of the system, nor one with a gate, an Outpost or an Exchange in it:
+## people go there and the way in is theirs to find.)
+const SHUT_MOST := 0.12
+static func _find_shut(sy: Dictionary) -> void:
+	if not "dust" in _kinds:
+		return
+	var seen := _dust.duplicate()
+	_flood(seen, 0)
+	var places: Array = sy.get("jumps", {}).values() + sy.get("outposts", {}).values()
+	if sy.has("station"):
+		places.append(sy.station)
+	var used := {}
+	for p: Vector3 in places:
+		var c := _to_cell(sy, p)
+		used[c.y * N + c.x] = true
+	for i in N * N:
+		if seen[i] != 0:
+			continue
+		var part := _flood(seen, i)
+		if part.size() < N * N * SHUT_MOST and not used.keys().any(func(u): return part.has(u)):
+			for k in part:
+				_shut[k] = true
+				_shut_r = maxf(_shut_r, _at_cell(sy, Vector2i(k % N, k / N)).length() + _cell(sy) * 3.0)
+
+
+static func _flood(seen: PackedByteArray, from: int) -> PackedInt32Array:
+	var part := PackedInt32Array([from])
+	seen[from] = 1
+	var at := 0
+	while at < part.size():
+		var i := part[at]
+		at += 1
+		for d: int in [1, -1, N, -N]:
+			var j := i + d
+			if j < 0 or j >= N * N or (absi(d) == 1 and j / N != i / N) or seen[j] != 0:
+				continue
+			seen[j] = 1
+			part.append(j)
+	return part
+
+
+## Caught inside a closed dust ring (flown over its rim, seed 9): the way out is
+## over or under it, where the cruise starts at once (vision, 29 Dec: the arrow
+## never leads into the ring). [] = not caught.
+static func _way_over(g, sid: int, sy: Dictionary, a: Vector3, b: Vector3, t: float) -> Array:
+	var ca := _to_cell(sy, a)
+	var cb := _to_cell(sy, b)
+	if _shut.is_empty() or _shut.has(cb.y * N + cb.x):
+		_over = {}
+		return []
+	var caught: bool = _shut.has(ca.y * N + ca.x) or _dust[ca.y * N + ca.x] != 0 and Vector2(a.x, a.z).length() < _shut_r and not blocked(g, "dust", sy, sid, a, t)   # in it, or over its rim
+	if _over.is_empty():
+		if not caught:
+			return []
+		if not _search_over(g, sid, sy, a, b, t, BUILD_MS * 2.0):
+			return [a]   # still looking
+		if _over.is_empty():
+			return []
+	var to: Vector3 = _over.to
+	if not caught and (_mask[ca.y * N + ca.x] != 1 or Vector2(a.x - to.x, a.z - to.z).length() < 2000.0):
+		_over = {}   # past it
+		return []
+	var out: Array = [a]
+	if absf(float(_over.h) - a.y) > 400.0 and caught and (float(_over.h) - a.y) * signf(_over.h) > 0.0:
+		out.append(Vector3(a.x, _over.h, a.z))
+	out.append(to)
+	var rest := _route(g, sid, sy, to, b, t)
+	return out + rest.slice(1)
+
+
+## Looks for the way over a few points per frame (whole it takes up to 0.2 s): at
+## its own height if that is over the dust, else the nearest one that is, towards
+## the goal, else to either side of it. True when done; _over is empty if none is.
+static var _try := {}
+static func _search_over(g, sid: int, sy: Dictionary, a: Vector3, b: Vector3, t: float, ms: float) -> bool:
+	if _try.is_empty() or (_try.a as Vector3).distance_to(a) > 1500.0 or Vector2(_try.b.x - b.x, _try.b.z - b.z).length() > 5000.0:
+		# (The cruise wants the next kilometres free, so the climb has to go on that far.)
+		var top := GalaxyGen.radius_of(sy) * Galaxy.PLANE_H * 1.15
+		var ends := [a.y, a.y]
+		for k in 2:
+			var up := 1.0 if k == 0 else -1.0
+			while absf(ends[k]) < top + ShipSystems.DUST_LOOK_MIN and not blocked(g, "dust", sy, sid, Vector3(a.x, ends[k] + up * 500.0, a.z), t):
+				ends[k] += up * 500.0
+		var heights: Array = [a.y]
+		for k in range(1, int(top / 1000.0) + 1):
+			for h: float in [k * 1000.0, k * -1000.0]:
+				if h > a.y and h <= ends[0] and ends[0] - a.y >= ShipSystems.DUST_LOOK_MIN or h < a.y and h >= ends[1] and a.y - ends[1] >= ShipSystems.DUST_LOOK_MIN:
+					heights.append(h)
+		heights.sort_custom(func(x, y): return absf(x - a.y) < absf(y - a.y))
+		_try = {"a": a, "b": b, "h": heights, "i": 0}
+	var t0 := Time.get_ticks_usec()
+	var from: Vector3 = _try.a
+	var line: Vector3 = (_try.b as Vector3) - from
+	while _try.i < _try.h.size() * TURNS.size():
+		var h: float = _try.h[int(_try.i) % int(_try.h.size())]
+		var turn: float = TURNS[int(_try.i) / int(_try.h.size())]
+		_try.i += 1
+		var to := _past_ring(sy, from, from + line.rotated(Vector3.UP, turn), h)
+		if _dust_free(g, sid, sy, Vector3(from.x, h, from.z), to, t):
+			_over = {"h": h, "to": to}
+			_try = {}
+			return true
+		if Time.get_ticks_usec() - t0 > ms * 1000.0:
+			return false
+	_try = {}
+	return true
+
+
+const TURNS := [0.0, 0.8, -0.8, 1.6, -1.6, 2.4, -2.4, PI]
+
+
+## Where the line a -> b has left the ring, a cell of margin added.
+static func _past_ring(sy: Dictionary, a: Vector3, b: Vector3, h: float) -> Vector3:
+	var flat := Vector3(b.x - a.x, 0, b.z - a.z)
+	var n := maxi(int(flat.length() / _cell(sy) * 2.0), 1)
+	var from := Vector3(a.x, h, a.z)
+	var crossed := false
+	for i in n:
+		var p := from + flat * float(i) / n
+		var c := _to_cell(sy, p)
+		if _mask[c.y * N + c.x] == 1:
+			crossed = true
+		elif crossed:
+			return from + flat * minf(float(i + 2) / n, 1.0)
+	return from + flat
+
+
+static func _dust_free(g, sid: int, sy: Dictionary, a: Vector3, b: Vector3, t: float) -> bool:
+	var n := maxi(int(a.distance_to(b) / 500.0), 1)
+	for i in range(1, n + 1):
+		if blocked(g, "dust", sy, sid, a.lerp(b, float(i) / n), t):
+			return false
 	return true
 
 

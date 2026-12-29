@@ -8332,7 +8332,8 @@ func _shot_place(what: String) -> void:
 
 ## --shot-clear-way=dust|ring|disc|wind[,out][,turn]: the CLEAR WAY arrow at
 ## a region of that kind (clarity stills): nose on a gate behind it, or with
-## "out" where no gate lies ahead; "turn" looks away so the edge arrow shows.
+## "out" where no gate lies ahead, with "caught" inside a closed dust ring;
+## "turn" looks away so the edge arrow shows.
 func _shot_clear_way(what: String) -> void:
 	var opts := what.split(",")
 	var k: String = opts[0]
@@ -8386,6 +8387,18 @@ func _shot_clear_way(what: String) -> void:
 					break
 			if spot != Vector3.INF:
 				break
+		if "caught" in opts:   # inside a closed dust ring, flown over its rim
+			while not ClearWay.build(galaxy, sid, sy, clock, 50.0):
+				pass
+			spot = Vector3.INF
+			for i: int in ClearWay._shut:
+				var c: Vector3 = ClearWay._at_cell(sy, Vector2i(i % ClearWay.N, i / ClearWay.N)) + Vector3(0, -2450, 0)
+				var home: Vector3 = (sy.outposts.values()[0] if not sy.outposts.is_empty() else Vector3.ZERO)
+				var to: Vector3 = ((home - c) * Vector3(1, 0, 1)).normalized()
+				if ClearWay.blocked(galaxy, k, sy, sid, c + to * 1800.0, clock) and not ClearWay.blocked(galaxy, k, sy, sid, c, clock):
+					spot = c
+					aim = c + to * 10000.0
+					break
 		if spot == Vector3.INF:
 			continue
 		if "turn" in opts:
