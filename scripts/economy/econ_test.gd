@@ -1379,9 +1379,7 @@ func _base_checks() -> void:
 	var kinds: Array = turns.call(van)
 	var gun_at := kinds.find_custom(func(k): return Defs.MODULES.get(k, {}).has("weapon"))
 	_check(gun_at > 0 and gun_at < kinds.find("armor") and gun_at < kinds.find("cargo"), "the yard prints guns before plates and stores")
-	var rank := func(k: Array) -> Array: return k.map(func(t): return "gun" if Defs.MODULES.get(t, {}).has("weapon") else t)
-	var guns := func(k: Array) -> Array: return range(k.size()).filter(func(i): return rank.call(k)[i] == "gun")
-	_check(guns.call(kinds) == guns.call(turns.call(turned)), "and in the same order however the ship was drawn")
+	_check(kinds == turns.call(turned), "and in the same order however the ship was drawn")
 	# The host saves a changed ship under the same name while the first is printing.
 	var as_ordered := DesignLib._named(DesignLib.get_design("Ranger"), "Order Test")
 	DesignLib.add_remote(as_ordered)

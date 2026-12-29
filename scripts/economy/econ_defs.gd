@@ -146,11 +146,20 @@ static func print_order(d: Dictionary) -> Array:
 			first.push_front(i)
 		else:
 			rest.append(i)
-	var rank := func(i: int) -> int:
+	# Within a family the cheap ones first (the most guns for what is there),
+	# then by name: the yard and the builder tell the same parts for one ship.
+	var rank := func(i: int) -> Array:
 		var t: String = d.cells[i][0]
 		var f: String = t if t == "hatch" else ("gun" if Defs.MODULES[t].has("weapon") else Defs.family(t))
-		return PRINT_AFTER.find(f if f in PRINT_AFTER else "")
-	rest.sort_custom(func(a, b): return a < b if rank.call(a) == rank.call(b) else rank.call(a) < rank.call(b))
+		var price := 0.0
+		var c := part_cost(t)
+		for m in c:
+			price += c[m]
+		return [PRINT_AFTER.find(f if f in PRINT_AFTER else ""), price, t, i]
+	var turn := {}
+	for i in rest:
+		turn[i] = rank.call(i)
+	rest.sort_custom(func(a, b): return turn[a] < turn[b])
 	# Doors with the parts it flies by: whoever launches early can walk.
 	for n in Doorways.of_design(d).size():
 		first.append(-1 - n)
