@@ -629,12 +629,12 @@ func _do(line: String) -> void:
 			for q in _arena().ships.values():
 				if q.team == Finds.TEAM:
 					_arena().economy.finds.claim(q, int(_who(_arena(), "me").team))
-		"give":   # give KIND METRES SIDE [TIER]: a find so far before my nose
+		"give":   # give KIND METRES SIDE [TIER] [SEED]: a find so far before my nose
 			var a := _arena()
 			var me := _who(a, "me")
 			var at: Vector3 = me.global_position + me.global_basis * Vector3(n.call(3), 0, -n.call(2))
 			_spot = at
-			print("[drive] give ", a.economy.spawn_find({"kind": w[1], "tier": int(n.call(4)) if w.size() > 4 else 1, "pos": at, "sys": int(me.system), "seed": 7}))
+			print("[drive] give ", a.economy.spawn_find({"kind": w[1], "tier": int(n.call(4)) if w.size() > 4 else 1, "pos": at, "sys": int(me.system), "seed": int(n.call(5)) if w.size() > 5 else 7}))
 		"yaw":   # my ship turns by so many degrees
 			_who(_arena(), "me").rotate_y(deg_to_rad(n.call(1)))
 			_who(_arena(), "me").velocity = Vector3.ZERO
