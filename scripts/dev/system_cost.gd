@@ -205,11 +205,11 @@ var _looks := ""
 
 func _look(name_: String) -> void:
 	var pics: Array = []
-	var specks := {}
+	var specks := []   # [mesh, its range]
 	for root in rules.galaxy._rock_roots:
 		for m: GeometryInstance3D in root.find_children("*", "GeometryInstance3D", true, false):
 			if m.visibility_range_end > 0.0:
-				specks[m] = m.visibility_range_end
+				specks.append([m, m.visibility_range_end])
 	Engine.time_scale = 0.0
 	get_tree().paused = true
 	if "--system-cost-worth" in OS.get_cmdline_user_args():
@@ -249,7 +249,7 @@ func _look(name_: String) -> void:
 var _made: Array = []
 
 ## With --system-cost-ring too: only the shaders that leave out what adds nothing (far rock ring, holes, dust arm).
-func _whole(on: bool, specks: Dictionary) -> void:
+func _whole(on: bool, specks: Array) -> void:
 	RingField.whole = on
 	for r: MeshInstance3D in get_tree().root.find_children("RingField*", "RingField", true, false):
 		(r.material_override as ShaderMaterial).set_shader_parameter("free_r", 0.0 if on else r.get_meta("free", 0.0))
@@ -272,12 +272,12 @@ func _whole(on: bool, specks: Dictionary) -> void:
 	StarActivity.whole = on
 	for a in get_tree().root.find_children("Activity", "Node3D", true, false):
 		a._tubes()
-	for m: GeometryInstance3D in specks:
-		m.visibility_range_end = 0.0 if on else specks[m]
+	for m: Array in specks:
+		m[0].visibility_range_end = 0.0 if on else m[1]
 
 
 ## --system-cost-worth with it: what the coarser models save, turn by turn.
-func _worth(name_: String, specks: Dictionary) -> void:
+func _worth(name_: String, specks: Array) -> void:
 	_made.clear()
 	var took: Array = [[], []]
 	var counts := [Vector2i.ZERO, Vector2i.ZERO]

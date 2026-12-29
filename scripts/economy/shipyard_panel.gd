@@ -550,7 +550,7 @@ func _draw_kit(r: Rect2, team: int) -> void:
 	var q: Dictionary = {"cost": cost, "value": FieldPost.KIT_VALUE, "full": ok}
 	var bar := Rect2(x, y + 14.0, 300.0, 8.0)
 	draw_rect(bar, Color(1, 1, 1, 0.08))
-	draw_rect(Rect2(bar.position, Vector2(bar.size.x * _paid_share(team, q), bar.size.y)), ACCENT if ok else Color(ACCENT, 0.55))
+	draw_rect(Rect2(bar.position, Vector2(bar.size.x * EconDefs.paid_share(q), bar.size.y)), ACCENT if ok else Color(ACCENT, 0.55))
 	_t(Vector2(x, y + 40.0), "READY TO PRINT" if ok else "It prints as far as your store reaches, then waits.", TEXT if ok else DIM, 13)
 	var b2 := Rect2(x, r.end.y - 54, 300, 38)
 	at_glance = Rect2(x + 312, b2.position.y, 200, 38)
