@@ -132,3 +132,27 @@ static func first(s: Dictionary, base: Vector3) -> float:
 static func ratio(m: Array, what: String) -> float:
 	var v: Array = m.map(func(x): return float(x[what]))
 	return float(v.max()) / maxf(float(v.min()), 0.001) if v.max() < INF else 1.0
+
+
+## Too egregious (G, 29 Dec 2026: "Homes may begin [with] some advantages if they
+## arent too egregious"; vision's numbers, provisional): one home better than
+## another by more than a quarter in any one of the three, or by more than 15 % in
+## all three at once. Below that homes may differ. `m` = per team {gate, first,
+## worth}; "" = fine, else what is wrong.
+const TOO_MUCH := 1.25
+const TOO_MUCH_ALL := 1.15
+
+static func egregious(m: Array) -> String:
+	for a in m:
+		for b in m:
+			var by := {"gate": lead(b.gate, a.gate), "first ore": lead(b.first, a.first), "ore near": lead(a.worth, b.worth)}
+			for k in by:
+				if by[k] > TOO_MUCH:
+					return "team %d is %d %% better than team %d in %s" % [a.team, roundi((by[k] - 1.0) * 100.0), b.team, k]
+			if by.values().all(func(x): return x > TOO_MUCH_ALL):
+				return "team %d is over 15 %% better than team %d in all three" % [a.team, b.team]
+	return ""
+
+
+static func lead(more: float, less: float) -> float:
+	return 1.0 if more == less else more / maxf(less, 0.001)
