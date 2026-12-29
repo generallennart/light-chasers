@@ -22,7 +22,7 @@ func _ready() -> void:
 	Net.settings.bots = 1
 	await _frames(3)
 	if "--hold-speeds" in OS.get_cmdline_user_args():
-		for n: String in ["Dart", "Mosquito", "Ranger", "Lancer", "Wasp", "Tandem", "Vanguard", "Redoubt", "Beacon", "Lighthouse", "Ravager", "Citadel"]:
+		for n: String in ["Dart", "Mosquito", "Ranger", "Lancer", "Wasp", "Sawfish", "Prospector", "Tandem", "Vanguard", "Redoubt", "Beacon", "Lighthouse", "Ravager", "Citadel"]:
 			await _clear()
 			var q: Node = _spawn_design(1, n, (load("res://scripts/match/match_rules.gd") as GDScript).with_jump_drive(DesignLib.get_design(n)), Vector3(0, 400, 0), 0.0)
 			if q == null:

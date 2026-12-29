@@ -19,14 +19,17 @@ const EAT := 120.0         # damage per second
 const BEAT := 0.25         # s between two bites
 const PULL := 0.6          # s of boosting away from the arm that pull the disc out, at the price of the part it is in (vision 24 Dec)
 const PLAIN := 0.25        # so much slower without a boost to give
-const OFF := 7.0           # m/s that throws each of the two hulls back then
-const FREE := 4.0          # s in which that saw cannot bite the same ship again
+static var OFF := 14.0           # m/s that throws each of the two hulls back then
+static var FREE := 4.0          # s in which that saw cannot bite the same ship again
 const GRIP := 4.0          # m/s2 it holds two hulls together with
 const LEAP := 45.0         # m from which a bot boosts in when the gap does not close
 const BACKS := 3.0         # m/s: it backs off this fast
-const TORN := 6.0          # s after it last touched a hull in which a bot does not leap again: a boost tears free
+static var TORN := 6.0          # s after it last touched a hull in which a bot does not leap again: a boost tears free
 const HOOK_AT := 150.0      # m from which a bot fires its hook on the way in
 const HOOK_REST := 20.0     # s after a line came off in which a bot does not fire the next
+static var LINE_REST := 20.0   # s the hook rests once a ship has torn free of it (vision, 29 Dec: else they cling for a minute and nobody wins)
+static var BOOST_REST := 20.0  # s until the one who was torn off can boost again
+static var TEETH := 0.34       # share of the arm that breaks off each time
 const SLOW := 4.0          # s after which the slowest bot pilot answers a saw
 const SHOOT_IT := 250.0    # m from which bots aim at an enemy's saw arm
 const TOLD := 20.0         # m: bots start their saw this close
@@ -230,11 +233,8 @@ static func _tear_out(s: Node, o: Node, k: int, arena: Node) -> void:
 	o.set_meta("saw_free", free)
 	s.set_meta("saw_bit", Defs.game_time())
 	if s.hook_on.begins_with("ship:%d:" % o.ship_id):
-		ShipSystems.hook_release(s, arena, "torn free")
-	var off: Vector3 = -s.global_basis.z * OFF
-	var both: Vector3 = (s.velocity + o.velocity) * 0.5
-	o.velocity = both + off
-	s.velocity = both - off
+		ShipSystems.hook_release(s, arena, "let go")
+	thrown_off(s, o, arena)
 	var gone := [k]
 	if not vital(o, k) and behind(o, k, s) >= 0:
 		gone.append(behind(o, k, s))
@@ -250,6 +250,25 @@ static func _tear_out(s: Node, o: Node, k: int, arena: Node) -> void:
 			o._ruin(n, o.max_hp[n] * Defs.RUIN_SHARE, arena)
 	if o.alive:
 		o._check_destroyed(arena)
+
+
+## A ship has torn free of s (vision, 29 Dec): the blow throws both apart, the boost of
+## s is empty and fills again, its hooks rest, and the disc loses teeth: three passes
+## that fail end the hunt. The controls stay. Without all this the Sawfish, faster
+## than all it hunts, hung on them for a minute (QA).
+static func thrown_off(s: Node, o: Node, arena: Node) -> void:
+	if not "saw" in s.types:
+		return
+	var off: Vector3 = s.global_position.direction_to(o.global_position) * OFF
+	var both: Vector3 = (s.velocity + o.velocity) * 0.5
+	o.velocity = both + off
+	s.velocity = both - off
+	s.boost_empty = BOOST_REST
+	for i in s.types.size():
+		if s.types[i] == "hook":
+			s.cooldown[i] = maxf(s.cooldown[i], LINE_REST)
+	for i in arms(s):
+		s._hurt(i, s.max_hp[i] * TEETH, arena)
 
 
 ## Every peer, for the plate: the part this ship loses if it tears free now, -1 = none.
@@ -378,7 +397,7 @@ static func bot_think(s: Node, target: Node, arena: Node) -> Dictionary:
 		line += (target.velocity - s.velocity) * line.length() / Clarity.speed(Defs.WEAPONS.hook)
 	var nose: Vector3 = (s.global_basis.inverse() * line).normalized()
 	var want: Vector3 = target.velocity + (goal - at).normalized() * minf(best * 0.35, 25.0)
-	var push: Vector3 = (s.global_basis.inverse() * (want - s.velocity)) * 0.3
+	var push: Vector3 = s.global_basis.inverse() * ((want - s.velocity) * 0.3 + target.velocity / maxf(s.fwd_accel / Defs.DAMPING, 1.0))   # what holds their speed, and the rest to close in
 	var turn := Vector3(clampf(nose.y * 2.5, -1, 1), clampf(-nose.x * 2.5, -1, 1), 0.0)
 	if nose.z > 0.0:
 		turn.y = 1.0 if nose.x <= 0.0 else -1.0
