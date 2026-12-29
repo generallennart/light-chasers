@@ -807,6 +807,7 @@ func _run_tools() -> void:
 		b._rscroll.scroll_vertical = 0
 	await _wait(1.0)
 	# SHARE: Copy code, New, Paste code
+	await _press("Ship ...")
 	await _press("Copy code")
 	await _wait(2.0)
 	_log("Copy code: status '%s'; clipboard starts '%s'" % [_status(), DisplayServer.clipboard_get().left(12)])
@@ -815,10 +816,12 @@ func _run_tools() -> void:
 	await _answer_unsaved("save")
 	await _wait(1.5)
 	_log("New: status '%s'; name '%s'" % [_status(), b._name_edit.text])
+	await _press("Ship ...")
 	await _press("Paste code")
 	await _wait(2.0)
 	_log("Paste code: status '%s'; name '%s', %d parts" % [_status(), b._name_edit.text, b.cells.size()])
 	DisplayServer.clipboard_set("hey check out my ship lol")
+	await _press("Ship ...")
 	await _press("Paste code")
 	await _wait(2.0)
 	_log("Paste code with chat text: status '%s'" % _status())

@@ -124,7 +124,10 @@ func _best_for(t: String) -> String:
 	return " ".join(words.slice(0, 3))
 
 
-const NO_MODEL := ["o2", "hatch", "extinguisher", "fabricator", "booster", "booster_s", "hook", "drones", "drones_watch", "drones_guard", "drones_fight"]
+## Rooms you know by what stands in them: their picture is the room itself, cut
+## open as on the plan. As closed blocks they were all the same blue slab.
+const AS_ROOM := ["helm", "bridge", "command", "control", "control_l", "gun_desk", "core_s", "reactor", "reactor_l", "medbay_s", "medbay", "o2", "extinguisher", "cargo", "scanner"]
+const NO_MODEL := ["hatch", "fabricator", "booster", "booster_s", "hook", "drones", "drones_watch", "drones_guard", "drones_fight"]
 
 ## What stops a special part, on its card (vision 24 Dec). Plain guns carry
 ## none: a line on every card is read by nobody. {ward} = Defs.WARD_RECHARGE.
@@ -344,6 +347,9 @@ var _layer_label: Label
 var _name_edit: LineEdit
 var _save_btn: Button
 var _delete_btn: Button
+const HINT_PX := 14        # the key hints at the foot of the plan
+var _ship_btn: Button      # "Ship ...": code and Delete
+var _ship_menu: Control
 var _class_badge: Label
 var _class_bar: ProgressBar
 var _crew_label: Label   # CREW NEEDED: 3
@@ -4401,18 +4407,45 @@ func _build_ui() -> void:
 	var bbox := HBoxContainer.new()
 	bbox.add_theme_constant_override("separation", 6)
 	bottom.add_child(bbox)
-	_button(bbox, "New", func(): _ask_unsaved("Start a new ship", _new))
+	_button(bbox, "New", func(): _ask_unsaved("Start a new ship", func():
+		_leave_lesson()
+		_new()))
 	_load_pick = OptionButton.new()
 	_load_pick.custom_minimum_size = Vector2(170, 0)
 	bbox.add_child(_load_pick)
 	_list_button(_load_pick, "Open a ship", func(n):
 		_ask_unsaved("Load %s" % n, func():
+			var lesson := _leave_lesson()
 			_load(n)
-			_empty_hand()))
+			_empty_hand()
+			if lesson:
+				_say("Loaded %s. Build School waits under Learn." % n)))
 	_save_btn = _button(bbox, "Save", _save_pressed)
-	_button(bbox, "Copy code", _copy_code)
-	_button(bbox, "Paste code", _paste_code)
-	_delete_btn = _button(bbox, "Delete", _delete)
+	for look in [["normal", Color(0.12, 0.16, 0.24)], ["hover", Color(0.18, 0.24, 0.35)]]:   # beside TEST FLIGHT the one to find
+		var f := StyleBoxFlat.new()
+		f.bg_color = look[1]
+		f.border_color = Color(0.8, 0.88, 1.0, 0.85)
+		f.set_border_width_all(2)
+		f.set_corner_radius_all(4)
+		f.set_content_margin_all(6)
+		f.content_margin_left = 14.0
+		f.content_margin_right = 14.0
+		_save_btn.add_theme_stylebox_override(look[0], f)
+	# What you want once in an hour waits behind one button (29 Dec).
+	_ship_btn = _button(bbox, "Ship ...", func(): _open_ship_menu(not _ship_menu.visible))
+	_ship_btn.tooltip_text = "Give the ship to a friend as text, take one from a friend, or delete it."
+	_ship_menu = _panel(Vector2.ZERO, Vector2.ZERO)
+	_ship_menu.visible = false
+	_ship_menu.z_index = 5
+	var sm := VBoxContainer.new()
+	sm.add_theme_constant_override("separation", 4)
+	_ship_menu.add_child(sm)
+	_button(sm, "Copy code", _copy_code).tooltip_text = "The whole ship as text, to send to a friend."
+	_button(sm, "Paste code", _paste_code).tooltip_text = "Opens the ship whose code you copied."
+	_delete_btn = _button(sm, "Delete", _delete)
+	for b: Button in sm.get_children():
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.pressed.connect(func(): _open_ship_menu(false))
 	_status = Label.new()
 	_status.clip_text = false
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -4453,6 +4486,8 @@ func _build_ui() -> void:
 	tb.add_theme_color_override("font_color", WARN)
 	tb.pressed.connect(_test)
 	_test_btn = tb
+	if not in_match:
+		main_button(tb, true)
 	bbox.add_child(tb)
 	if in_match:
 		_enemy_pick.visible = false
@@ -4670,7 +4705,7 @@ func _set_category(i: int) -> void:
 		# best for. Two columns: a whole tab fits at 1280 x 720.
 		var b := Button.new()
 		b.toggle_mode = true
-		b.custom_minimum_size = Vector2(150, 40)
+		b.custom_minimum_size = Vector2(150, 50)
 		b.tooltip_text = "%s\n%s" % [_pname(t), _tip(t)]
 		b.pressed.connect(func():
 			if t == tool and not _hand_empty and not door_mode and not array_view.kit:   # pressed again: back on the shelf
@@ -4684,12 +4719,12 @@ func _set_category(i: int) -> void:
 		var row := HBoxContainer.new()
 		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		row.offset_left = 3
+		row.offset_left = 1
 		row.offset_right = -3
 		row.add_theme_constant_override("separation", 4)
 		b.add_child(row)
 		var ib := Control.new()
-		ib.custom_minimum_size = Vector2(38, 38)
+		ib.custom_minimum_size = Vector2(48, 48)
 		ib.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		ib.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		row.add_child(ib)
@@ -4712,7 +4747,7 @@ func _set_category(i: int) -> void:
 		sst.content_margin_left = 3
 		sst.content_margin_right = 3
 		sl.add_theme_stylebox_override("normal", sst)
-		sl.position = Vector2(0, 24)
+		sl.position = Vector2(0, 33)
 		sl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		ib.add_child(sl)
 		var tv := VBoxContainer.new()
@@ -4737,7 +4772,7 @@ func _set_category(i: int) -> void:
 		# Never cut: a long name or line steps its font down to fit.
 		for lab: Label in [nl, bl]:
 			var fs := lab.get_theme_font_size("font_size")
-			while fs > 9 and ThemeDB.fallback_font.get_string_size(lab.text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > 100.0:
+			while fs > 9 and ThemeDB.fallback_font.get_string_size(lab.text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > 92.0:
 				fs -= 1
 			lab.add_theme_font_size_override("font_size", fs)
 		b.set_meta("part", t)
@@ -4815,7 +4850,7 @@ func _list_button(pick: OptionButton, title: String, take: Callable) -> void:
 			_ui.add_child(_ship_list)
 			_ship_list.picked.connect(func(n): _list_take.call(n))
 		_list_take = take
-		_ship_list.open(title, pick, pick.text))
+		_ship_list.open(title, pick, pick.text, _design() if pick == _load_pick else {}))
 	pick.focus_mode = Control.FOCUS_NONE
 	pick.add_child(b)
 
@@ -5656,7 +5691,7 @@ func _foot_taken(font: Font, lines: Array, top: float, foot: float) -> bool:
 		return false
 	var wide := 0.0
 	for l: String in lines:
-		wide = maxf(wide, font.get_string_size(l, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x)
+		wide = maxf(wide, font.get_string_size(l, HORIZONTAL_ALIGNMENT_LEFT, -1, HINT_PX).x)
 	var r := Rect2(6, top, wide + 8, foot - top)
 	if Marks.last_tags.values().any(func(t): return r.intersects(t)):
 		return true
@@ -5975,12 +6010,13 @@ func _draw_editor_now() -> void:
 	_first_steps_bottom = _draw_first_steps(ed, font)
 	_draw_fit_offer(ed, font)
 	# Key legend.
-	var legend := ("DOORS (D): left-click a wall for a door, a room's middle for a ladder hatch   Right-click removes   D back to parts" if door_mode else ("Drag a part to move it   Right-click remove   Wheel zoom   Middle-drag pan   Hover a mark to read it" if _hand_empty or part_move.on() else "Left-click place   Right-click remove, beside the ship: empty hand   R turn   Shift+drag fill a box   Wheel zoom   Middle-drag pan   Hover a mark to read it"))
+	# Two that nobody guesses, at reading size; all keys stand under Learn (29 Dec).
+	var legend := ("Click a wall for a door   Right-click removes" if door_mode else ("Drag a part to move it   Right-click removes" if _hand_empty or part_move.on() else "Right-click removes   R turns the part"))
 	# Wrapped at the key groups so narrow screens never cut a word.
 	var lines := [""]
 	for part in legend.split("   "):
 		var cand: String = part if lines[-1] == "" else lines[-1] + "   " + part
-		if lines[-1] != "" and font.get_string_size(cand, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x > ed.size.x - 20:
+		if lines[-1] != "" and font.get_string_size(cand, HORIZONTAL_ALIGNMENT_LEFT, -1, HINT_PX).x > ed.size.x - 20:
 			lines.append(part)
 		else:
 			lines[-1] = cand
@@ -5990,11 +6026,11 @@ func _draw_editor_now() -> void:
 	if fit_spots.say() != "":
 		lines = [fit_spots.say()]
 	var foot := gun == "" and not (_hover_ok and _card_docked)
-	var taken := foot and _foot_taken(font, lines, ed.size.y - 30 - 14 * lines.size(), ed.size.y - 6)
+	var taken := foot and _foot_taken(font, lines, ed.size.y - 30 - 17 * lines.size(), ed.size.y - 6)
 	if taken and fit_spots.say() != "":   # an answer, not a hint: it stays, on a plate
-		ed.draw_rect(Rect2(6, ed.size.y - 42, font.get_string_size(lines[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 8, 16), Color(0.02, 0.03, 0.05, 0.93))
+		ed.draw_rect(Rect2(6, ed.size.y - 44, font.get_string_size(lines[0], HORIZONTAL_ALIGNMENT_LEFT, -1, HINT_PX).x + 8, 19), Color(0.02, 0.03, 0.05, 0.93))
 	for li in (lines.size() if foot and (not taken or fit_spots.say() != "") else 0):
-		ed.draw_string(font, Vector2(10, ed.size.y - 30 - 14 * (lines.size() - 1 - li)), lines[li], HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1, 1, 1, 0.4 if fit_spots.say() == "" else 0.95))
+		ed.draw_string(font, Vector2(10, ed.size.y - 30 - 17 * (lines.size() - 1 - li)), lines[li], HORIZONTAL_ALIGNMENT_LEFT, -1, HINT_PX, Color(1, 1, 1, 0.7 if fit_spots.say() == "" else 0.95))
 	# Deck label.
 	if foot and not taken:
 		var deck := "%s   %d x %d m per cell" % [DesignLib.deck_name(layer), DesignLib.CELL_M, DesignLib.CELL_M]
@@ -6063,7 +6099,8 @@ func _draw_editor_now() -> void:
 				ed.draw_line(Vector2(kx + 11, y), Vector2(kx + 11, y + 14), WALL_LINE, 3.0)
 				ed.draw_rect(Rect2(kx + 8, y + 3, 6, 8), DOOR_COLOR)
 			"ladder":
-				_ladder_mark(Rect2(kx - 18, y - 1, 32, 32), true)
+				_plates.clear()   # in the key it dodges nothing
+				_ladder_mark(Rect2(kx - 13, y - 2, 32, 32), true)
 			"stop":
 				ed.draw_rect(sw, Color(0, 0, 0, 0.5))
 				_crosses(sw, BAD_COLOR)
@@ -6420,6 +6457,7 @@ func _open_glance() -> void:
 		_cfg_set("first_steps_done", false)
 		_set_fs(false, 0)
 		_fs_fresh = true
+		_fs_moved = false
 		if view_axis != 0:
 			_set_view(0)
 		_parts_mode()
@@ -6978,21 +7016,22 @@ func _fan(o: Vector2, dir: Vector2, half: float, radius: float, c: Color, rim :=
 ## Renders every part's model once into a small picture for the catalogue.
 func _render_icons() -> void:
 	var vp := SubViewport.new()
-	vp.size = Vector2i(128, 128)
+	vp.size = Vector2i(256, 256)
 	vp.own_world_3d = true
 	vp.transparent_bg = true
+	vp.msaa_3d = Viewport.MSAA_4X
 	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	add_child(vp)
 	var we := WorldEnvironment.new()
 	var env := Environment.new()
 	env.background_mode = Environment.BG_CLEAR_COLOR
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.5, 0.55, 0.65)
+	env.ambient_light_color = Color(0.72, 0.77, 0.86)   # small and on a dark tile: brighter than in space
 	we.environment = env
 	vp.add_child(we)
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-50, 35, 0)
-	sun.light_energy = 1.2
+	sun.light_energy = 1.7
 	vp.add_child(sun)
 	var cam := Camera3D.new()
 	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
@@ -7002,26 +7041,32 @@ func _render_icons() -> void:
 	cam.current = true
 	var holder := Node3D.new()
 	vp.add_child(holder)
-	# The open tab's parts first: they are the ones you look at.
+	# The open tab's parts first, also when you change tabs meanwhile.
 	var turn: Array = _cat_parts(_cat).duplicate()
 	for t in Defs.MODULES:
 		if not t in turn and not t in HIDDEN_PARTS:
 			turn.append(t)
-	for t in turn:
+	while not turn.is_empty():
+		var here: Array = turn.filter(func(p): return _part_buttons.has(p))
+		var t: String = turn[0] if here.is_empty() else here[0]
+		turn.erase(t)
 		for c in holder.get_children():
 			c.free()
 		var sz := DesignLib.footprint(t)
 		var col := Clarity.hull(TEAM).lerp(Defs.MODULES[t].color, 0.08 if t in ["hull", "armor", "spikes"] else 0.35)
-		var part := Art.make_part(t, TEAM, Art.body_material(col), Vector3.ZERO, Vector3i.ONE, false)
-		part.root.scale = Vector3(sz)
-		holder.add_child(part.root)
-		cam.size = maxf(1.9, float(maxi(sz.x, maxi(sz.y, sz.z))) * 1.75)
+		if t in AS_ROOM:
+			holder.add_child(BuilderArt.cutaway(t, TEAM, Vector3.ZERO, sz))
+		else:
+			var part := Art.make_part(t, TEAM, Art.body_material(col), Vector3.ZERO, Vector3i.ONE, false)
+			part.root.scale = Vector3(sz)
+			holder.add_child(part.root)
+		cam.size = maxf(1.9, float(maxi(sz.x, maxi(sz.y, sz.z))) * 1.75) * 1.4
 		await RenderingServer.frame_post_draw
 		await RenderingServer.frame_post_draw
 		var img := vp.get_texture().get_image()
 		# No model of its own yet: the sign its room carries aboard, not one
 		# more blue box (first-timer round, 24 Dec).
-		_icons[t] = RoomArt.bar_icon(t) if t in NO_MODEL else ImageTexture.create_from_image(img)
+		_icons[t] = RoomArt.bar_icon(t) if t in NO_MODEL else ImageTexture.create_from_image(_filled(img))
 		if _part_buttons.has(t) and is_instance_valid(_part_buttons[t]):
 			(_part_buttons[t].get_meta("icon_rect") as TextureRect).texture = _icons[t]
 		if t == tool:
@@ -7033,6 +7078,19 @@ func _render_icons() -> void:
 			for t in _icons:
 				_icons[t].get_image().save_png("%s/tile_%s.png" % [a.trim_prefix("--save-icons="), t])
 			get_tree().quit(0)
+
+
+## The part fills its picture: half of every tile was empty (29 Dec).
+static func _filled(img: Image) -> Image:
+	var u := img.get_used_rect()
+	if u.size.x < 4 or u.size.y < 4:
+		return img
+	var side := maxi(u.size.x, u.size.y) + 4
+	var out := Image.create(side, side, false, img.get_format())
+	out.blit_rect(img, u, Vector2i((side - u.size.x) / 2, (side - u.size.y) / 2))
+	out.resize(128, 128, Image.INTERPOLATE_LANCZOS)
+	out.generate_mipmaps()
+	return out
 
 
 ## Vision, 24 Dec: Auto looks forward from the middle columns unless the ship
@@ -7298,6 +7356,7 @@ func _new() -> void:
 	_parts_mode()
 	from_new = true
 	_fs_fresh = true
+	_fs_moved = false
 	_snapshot()
 	_shown.clear()   # another ship: the bars have nothing to compare with
 	_one_told.clear()
@@ -7429,6 +7488,28 @@ func _delete_answer(a: String) -> void:
 	_say("Deleted %s from your saved designs (still open here)." % _delete_what)
 
 
+func _open_ship_menu(on: bool) -> void:
+	_ship_menu.visible = on
+	if not on:
+		return
+	_ship_menu.move_to_front()
+	_ship_menu.reset_size()
+	var r := _ship_btn.get_global_rect()
+	_ship_menu.global_position = Vector2(r.position.x, r.position.y - _ship_menu.size.y - 10.0)
+
+
+## A click beside it closes the small menu, and does what it does.
+func _input(event: InputEvent) -> void:
+	if _ship_menu == null or not _ship_menu.visible:
+		return
+	if event is InputEventMouseButton and event.pressed:
+		if not _ship_menu.get_global_rect().has_point(event.position) and not _ship_btn.get_global_rect().has_point(event.position):
+			_open_ship_menu(false)
+	elif event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
+		_open_ship_menu(false)
+		get_viewport().set_input_as_handled()
+
+
 func _copy_code() -> void:
 	var code := DesignLib.to_code(_design())
 	DisplayServer.clipboard_set(code)
@@ -7456,6 +7537,7 @@ func _paste_text(text: String) -> void:
 
 
 func _paste_design(d: Dictionary) -> void:
+	_leave_lesson()
 	_snapshot()
 	_apply_design(d)
 	_unsaved_pick()
@@ -10655,7 +10737,23 @@ func _cfg_set(k: String, v) -> void:
 	cf.save(BuildGuide.SEEN_FILE)
 
 
+## Another ship on the plan ends the lesson: its marks and its yellow frame meant
+## the ship that is gone (cold run of 29 Dec).
+func _leave_lesson() -> bool:
+	if _guide == null or not _guide.active():
+		return false
+	_guide.stop()
+	return true
+
+
+## START HERE has done its work once you build on without it: a fourth part, another
+## deck, a saved ship.
+var _fs_moved := false
+
 func _first_steps_left() -> int:
+	if _fs_moved or _placed_by_hand >= 4 or (layer != 0 and _fs_fresh) or _home != "":
+		_fs_moved = _fs_fresh
+		return 0
 	# Only over a ship you are starting, never over a finished one.
 	if in_match or bool(_cfg_get_cached("first_steps_done")) or not _fs_fresh or (_guide and _guide.active()) or door_mode or view_axis != 0:
 		return 0

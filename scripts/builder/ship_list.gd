@@ -28,6 +28,11 @@ var _now := ""           # the ship that is open: shown until you point at one
 var _said := {}          # what the card draws, worked out once per ship
 
 
+## Nothing of the builder peeks out beside the page.
+func _draw() -> void:
+	draw_rect(Rect2(Vector2.ZERO, size), Color(0.01, 0.015, 0.03, 0.95))
+
+
 func _init() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
@@ -60,11 +65,15 @@ func _init() -> void:
 	v.add_child(card)
 
 
-## Opens above the button `by`; `now` is marked.
-func open(title: String, by: Control, now: String) -> void:
+## Opens above the button `by`; `now` is marked. `drawn` is the ship on the plan:
+## with nothing pointed at the page shows it, saved or not.
+func open(title: String, by: Control, now: String, drawn := {}) -> void:
 	_title.text = title
 	_now = now if DesignLib.names().has(now) else ""
 	_show(_now)
+	if not drawn.is_empty():
+		showing = str(drawn.get("name", ""))
+		_tell(drawn)
 	for c in _cols.get_children():
 		_cols.remove_child(c)
 		c.queue_free()
@@ -150,7 +159,8 @@ func _group(col: VBoxContainer, head: String, names: Array, now: String) -> void
 		pic.position = Vector2(3, 1)
 		pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		var from_top: Array = ShipyardPanel.seen_from_top(DesignLib.get_design(n))
-		pic.draw.connect(func(): outline(pic, Rect2(Vector2.ZERO, pic.size), from_top))
+		var big := size_of(n)   # how large a ship is shows before you read its class
+		pic.draw.connect(func(): outline(pic, Rect2(pic.size * (1.0 - big) * 0.5, pic.size * big), from_top))
 		b.add_child(pic)
 		b.pressed.connect(func():
 			visible = false
@@ -178,7 +188,12 @@ func _show(n: String) -> void:
 	showing = n
 	_said = {}
 	if n != "":
-		var d := DesignLib.get_design(n)
+		_tell(DesignLib.get_design(n))
+	card.queue_redraw()
+
+
+func _tell(d: Dictionary) -> void:
+	if not d.get("cells", []).is_empty():
 		var fl := DesignLib.flying(d)
 		var st := DesignLib.stats(fl)
 		var gun := GunSum.of(fl.cells)
@@ -187,6 +202,10 @@ func _show(n: String) -> void:
 				"Shields %s HP, hull %s HP" % [Items.num(roundi(st.shield)), Items.num(roundi(st.hp))], "Guns " + GunSum.head(gun) + (", plus " + ", ".join(PackedStringArray(gun.plus)) if not gun.plus.is_empty() else "")]}
 		_said.facts = lines(_said.facts)
 	card.queue_redraw()
+
+
+static func size_of(n: String) -> float:
+	return {"Pod": 0.55, "Shuttle": 0.62, "Corvette": 0.8}.get(DesignLib.class_of(DesignLib.get_design(n).cells).capitalize(), 1.0)
 
 
 ## "Corvette · crew 2": the class and how many people the ship asks for.
@@ -230,7 +249,7 @@ static func outline(on: CanvasItem, r: Rect2, from_top: Array) -> void:
 		return
 	var mn: Vector2i = from_top[1]
 	var n := Vector2(from_top[2] - mn + Vector2i.ONE)
-	var px := minf(minf(r.size.x / n.x, r.size.y / n.y), r.size.y / 7.0)   # a shuttle stays smaller than a frigate
+	var px := minf(r.size.x / n.x, r.size.y / n.y)
 	var origin := r.position + (r.size - n * px) * 0.5
 	for key in top:
 		if not top[key][2]:
