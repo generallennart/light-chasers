@@ -1152,11 +1152,9 @@ func _ready() -> void:
 		# Walls on edges that face no walkable tile, and partition walls
 		# between parts with no door (Doorways), drawn once from the -x/-z side.
 		for d: Vector3i in FLAT:
-			if walkable(ship, t + d) and (d.x < 0 or d.z < 0 or connected(ship, t, t + d)):
+			if not wall_at(ship, t, d):
 				continue
 			if walkable(ship, t + d):
-				if one_room(ship, t, t + d):
-					continue   # what stops one there is its machine, not a wall through it
 				_walls[_edge(t, d)] = _partition(c, d, root)
 				RoomLook.ao_strip(root, c, d, TILE)
 				RoomLook.ao_strip(root, c + Vector3(d.x, 0, d.z) * TILE, -d, TILE)
@@ -1946,13 +1944,22 @@ static func _in_block(s: Node, t: Vector3i, q: Vector2i) -> bool:
 	return true
 
 
+## Does tile t get a wall towards d? Between two rooms only from the one at -x/-z.
+static func wall_at(s: Node, t: Vector3i, d: Vector3i) -> bool:
+	if not walkable(s, t + d):
+		return true
+	if d.x < 0 or d.z < 0 or connected(s, t, t + d):
+		return false
+	return not one_room(s, t, t + d)   # what stops one there is its machine, not a wall through it
+
+
 static func one_room(s: Node, a: Vector3i, b: Vector3i) -> bool:
 	var l := tiles(s)
 	return l.has(a) and l.has(b) and l[a][0] == l[b][0]
 
 
 ## Vision, 29 Dec: no big machine stands on a ladder, in a door's way or on a
-## seat. Returns what does.
+## seat, and no wall runs through one. Returns what does.
 static func machine_audit(s: Node) -> Array:
 	var out := []
 	var plan := FloorPlan.of_ship(s)
@@ -1963,6 +1970,9 @@ static func machine_audit(s: Node) -> Array:
 			for up in 2:
 				if _in_block(s, t + Vector3i(0, up, 0), q):
 					out.append("%s: a machine stands on the ladder at %s" % [s.types[tiles(s)[t + Vector3i(0, up, 0)][0]], t])
+		for d: Vector3i in FLAT:
+			if walkable(s, t) and walkable(s, t + d) and one_room(s, t, t + d) and wall_at(s, t, d):
+				out.append("%s: a wall runs through the room between %s and %s" % [s.types[tiles(s)[t][0]], t, t + d])
 	for k: Vector4i in door_edges(s):
 		if is_hatch(k):
 			continue
