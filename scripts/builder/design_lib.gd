@@ -16,14 +16,14 @@ class_name DesignLib
 const SAVE_DIR := "user://designs"
 
 
-## Where saved designs live: SAVE_DIR, or --designs-dir=PATH (dev: two game
-## instances on one machine with their own saved ships, LAN guard tests).
 ## The one name of a deck, in the builder and aboard (vision, 29 Dec): the crew
 ## deck is cell row 0. It is a name, so in capitals also inside a sentence.
 static func deck_name(y: int) -> String:
 	return "CREW DECK" if y == 0 else "DECK %+d" % y
 
 
+## Where saved designs live: SAVE_DIR, or --designs-dir=PATH (dev: two game
+## instances on one machine with their own saved ships, LAN guard tests).
 static func save_dir() -> String:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--designs-dir="):
@@ -1381,7 +1381,7 @@ static func check(d: Dictionary) -> Dictionary:
 		if c[2] == 0 and Defs.family(c[0]) != "armor":
 			deck += 1
 	if deck == 0 and not cells.is_empty():
-		add.call("no_deck0", STOP, "NO CREW DECK", "Nothing on the crew deck (deck 0): crew have nowhere to stand.")
+		add.call("no_deck0", STOP, "NO CREW DECK", "Nothing on the CREW DECK: crew have nowhere to stand.")
 	# Connected to the helm, face to face.
 	var seen_held := held_parts(cells)
 	if not seen_held.is_empty():

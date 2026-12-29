@@ -221,7 +221,7 @@ func snap(p: Vector3i, step := -1) -> Vector3i:
 func _next_click(st: Dictionary) -> String:
 	var deck := _other_deck()
 	if deck != b.layer:
-		return "The marked spot is on deck %d: press [b]%s[/b]." % [deck, "Deck up (E)" if deck > b.layer else "Deck down (Q)"]
+		return "The marked spot is on %s: press [b]%s[/b]." % [DesignLib.deck_name(deck), "Deck up (E)" if deck > b.layer else "Deck down (Q)"]
 	return str(st.next.call()) if st.has("next") else ""
 
 
@@ -421,7 +421,7 @@ func _steps() -> Array:
 			"enter": func(): b._set_seat("helm"),
 			"cells": func(): return [Vector3i(-1, 0, -2)], "here": "GUN HERE",
 			"check": func(): return _has("laser", func(_p, e): return e[1] == "helm")},
-		{"text": "Ships grow up too. Press [b]Deck up (E)[/b]: deck 0 shows through, shaded, so you can build on top of it.",
+		{"text": "Ships grow up too. Press [b]Deck up (E)[/b]: the CREW DECK shows through, shaded, so you can build on top of it.",
 			"ui": func(): return b._deck_up_btn,
 			"check": func(): return b.layer == 1},
 		{"text": "Pick the [b]Laser S[/b], click [b]1[/b] under WHO FIRES IT (a gunner aims it freely), and place it on the marked spot. A ladder hatch is added by itself.",

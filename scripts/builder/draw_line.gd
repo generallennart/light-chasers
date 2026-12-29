@@ -143,6 +143,7 @@ func _alone() -> void:
 
 
 func _wipe() -> void:
+	_waits.clear()
 	hands.clear()
 	flashes.clear()
 	_mine.clear()
@@ -200,6 +201,8 @@ func _process(delta: float) -> void:
 		_tell_host()
 	if _desk == null:
 		return
+	while not _waits.is_empty() and _desk != null and not builder.part_move.on():
+		_hear(_waits.pop_front())
 	_flush()
 	if owner_id == 0 or _desk == null:   # another ship on my grid: I have left
 		return
@@ -220,10 +223,13 @@ func _process(delta: float) -> void:
 				_say.rpc_id(p, "sum", [_table.seq, s])
 
 
+var _waits := []   # steps heard while a part hung on my mouse
+
+
 ## What I did since the last look goes to the table. Whatever tool made it:
 ## the grid before and after are compared.
 func _flush() -> void:
-	if builder._rev == _rev:
+	if builder._rev == _rev or builder.part_move.on():   # a part hangs on the mouse: told once it stands
 		return
 	_rev = builder._rev
 	if builder._ship_no != _ship_no:   # New, Load, Paste: another ship altogether
@@ -291,6 +297,9 @@ func _whole(to: int, anew := false) -> void:
 
 func _hear(r: Dictionary) -> void:
 	if _desk == null:
+		return
+	if builder.part_move.on():   # waits, as on a slow line, until mine is let go
+		_waits.append(r)
 		return
 	_flush()   # what I did in this very frame counts as done before
 	if _desk == null:
