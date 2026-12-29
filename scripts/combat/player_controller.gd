@@ -539,6 +539,7 @@ static func outside_at(vs: Vector2) -> Vector2:
 
 
 func _place_volley_label() -> void:
+	_volley_label.visible = not PageWarn.up()   # under a page's edge it stuck out half covered (vision, 29 Dec)
 	var vs := get_viewport().get_visible_rect().size
 	if _split and _split_on() and Clarity.simple():
 		# SIMPLE: centred under your ship, above the one-line pilot hints.
