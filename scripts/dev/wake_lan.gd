@@ -12,11 +12,28 @@ var volley := 0
 var _shot := 0.0
 
 
+var _ear := {}   # sound -> its player, already told
+
+
 func _ready() -> void:
 	if role.begins_with("host"):
 		_host.call_deferred()
 	else:
 		_friend.call_deferred()
+
+
+## What this game hears of the star, by the wall's clock, which both games share (needs a display).
+func _process(_d: float) -> void:
+	for q: String in ["sp_wake_count", "sp_wake_swell"]:
+		for p in Sfx._voices.get(q, []):
+			if not is_instance_valid(p) or _ear.get(q, []).has(p.get_instance_id()):
+				continue
+			_ear[q] = _ear.get(q, []) + [p.get_instance_id()]
+			var ph: Node = arena.galaxy.phenomena
+			var s := mine()
+			var sy: Dictionary = arena.galaxy.system(arena.galaxy.ship_system(s))
+			var w: Dictionary = sy.wake.filter(func(x): return float(x.t0) > WakeStar.ASLEEP)[0]
+			print("WAKE EAR %s hears %s no. %d at %.2f, flare in %.2f s by its clock, %.1f km off" % ["host" if role.begins_with("host") else "friend", q, _ear[q].size(), fmod(Time.get_unix_time_from_system(), 10000.0), float(w.t0) - ph.clock(), s.global_position.distance_to(sy.offset + w.at) / 1000.0])
 
 
 func _wait(s: float) -> void:
