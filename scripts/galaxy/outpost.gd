@@ -34,7 +34,7 @@ const SYSTEMS_HP := 2.5
 ## guns. Guard: tools/outpost_guard.sh.
 const VAULT_HP := 8.0
 
-## Dev (--outpost-without=guns,shield,plates): the base without what lies below.
+## Dev (--outpost-without=guns,waist): the base without what lies below.
 static func _bench_out() -> Array:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--outpost-without="):
@@ -45,7 +45,7 @@ static func _bench_out() -> Array:
 static func _bench_without() -> Array:
 	var codes := []
 	for what in _bench_out():
-		codes.append_array({"guns": ["L6", "L7"], "shield": ["Sd"], "plates": ["# "]}.get(what, []))
+		codes.append_array({"guns": ["L6", "L7"], "waist": ["h "]}.get(what, []))
 	return codes
 
 
@@ -94,9 +94,10 @@ const GUN_SIDES := {"l": ["gun3", "front"], "r": ["gun4", "front"]}
 ## frigate and no three corvettes came through. Until then there were two, walled
 ## in on the crew deck, and level with the base neither bore on anybody. The two
 ## under its middle look straight down and swing less (Defs "arc_down"): with two
-## guns on it, a lone corvette that mends sat 200 m below unhurt (QA, 28 Dec).
+## guns on it, a lone corvette that mends sat 200 m below unhurt (QA, 28 Dec). The layer of hull there holds the halves
+## together when the crew deck is shot through beside the vault (crew, 29 Dec).
 const HEAVY := {"1": ["gun1", "front"], "2": ["gun2", "front"], "3": ["gun1", "back"], "4": ["gun2", "back"], "5": ["gun2", "back"], "6": ["gun1", "down"], "7": ["gun2", "down"]}
-const FACINGS := {"f": "front", "b": "back", "l": "left", "r": "right", "d": "down", "u": "up"}
+const FACINGS := {"f": "front", "b": "back", "l": "left", "r": "right"}
 
 ## Deck 0 is the walkable crew deck. The vault sits in the middle, behind
 ## doors and the command room, so a raid has to dig in (FTL home turf).
@@ -104,10 +105,10 @@ const LAYERS := {
 	-1: [
 		". . . h h h h h h h . . L2. ",
 		". . . h h h h h h h . . . . ",
-		". . . . . . # # . . . . . . ",
-		". . . . L6. # # L7. . . . . ",
-		". . . . . . # # . . . . . . ",
-		". . . . . . Sd# . . . . . . ",
+		". . . . . . h h . . . . . . ",
+		". . . . L6. h h L7. . . . . ",
+		". . . . . . h h . . . . . . ",
+		". . . . . . h h . . . . . . ",
 		". . . h h h h h h h . . . . ",
 		". . . h h h h h h h . . L4. ",
 		". . . h h h h h h h . . . . ",
@@ -130,8 +131,8 @@ const LAYERS := {
 		". . . . . . . . . . . . . . ",
 		". . G G . G G . G G . . . . ",
 		". . . . . . Sf. . . . . . . ",
-		"# . G G . . # # . G G . . # ",
-		". Sl. . . . # # . . . . Sr. ",
+		"# . G G . . . . . G G . . # ",
+		". Sl. . . . . . . . . . Sr. ",
 		". . G G . . . . . G G . . . ",
 		"L3. . . . . Sb. . . . . L5. ",
 		". . . . . . . . . . . . . . ",
@@ -163,7 +164,7 @@ static func design() -> Dictionary:
 			for col in width:
 				var code := (row.substr(col * 2, 2) + "  ").left(2)
 				var part: String = CODES.get(code[0], "")
-				if part == "" or y < 0 and code in _bench_without() or y == 1 and code == "# " and col in [6, 7] and "plates" in _bench_out():
+				if part == "" or y < 0 and code in _bench_without():
 					continue
 				# Lobby "outpost_vault_armor" off: inner armour (around the
 				# vault and command) is plain hull. Outer skin stays armour.
