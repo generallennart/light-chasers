@@ -74,7 +74,7 @@ func _draw() -> void:
 	_brackets.clear()
 	for id in arena.ships:
 		var s = arena.ships[id]
-		if not s.alive or s == my_ship or not s.visible or s == controller.dead_watch:
+		if not s.alive or s == my_ship or not s.visible and not Closing.shown.has(id) or s == controller.dead_watch:
 			continue
 		var dd: float = cam.global_position.distance_to(s.global_position)
 		order.append([-1.0 if id == locked else dd, id])
@@ -94,7 +94,7 @@ func _draw() -> void:
 		# when you float outside (QA r5: 35-75 km markers piled up).
 		var eye: Vector3 = my_ship.global_position if my_ship else cam.global_position
 		var lost := 0.0
-		if not Clarity.fog_sees(eye, s):   # sight radius and nebula cover
+		if not Clarity.fog_sees(eye, s) and not Closing.shown.has(id):   # sight radius and nebula cover
 			# Seen a moment ago and swallowed by the murk: fade out with a note,
 			# never blink out (vision).
 			lost = t_now - float(_seen.get(id, -99.0))

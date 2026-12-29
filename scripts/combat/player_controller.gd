@@ -1013,6 +1013,25 @@ func _run_seed_line() -> void:
 ## something can still be done (vision, 28 Dec).
 var _alarm_of := {}   # line -> ship id of the base or post it is about, 0 = not known here
 
+var closing := Closing.new()
+
+func _step_closing(delta: float) -> void:
+	if arena.get("galaxy") == null or in_lesson():
+		return
+	match closing.step(arena, Closing.mine(arena, _my()), delta):
+		"new":   # sound's call hangs here: once per meeting, with the line
+			_show_notice(closing.line)
+			for e: Dictionary in [plates.now] + plates.waiting:
+				if e.get("text", "") == closing.line and e.has("until"):
+					e.until = _plate_t + Closing.STAY + 1.0   # it takes itself down
+		"turn":
+			if plates.turn(closing.was, closing.line):
+				_stand_notice()
+		"over":
+			if plates.drop(closing.was):
+				_notice.modulate.a = 0.0
+
+
 func _step_alarms() -> void:
 	var lines := ([plates.now] + plates.waiting).filter(func(e): return TopPlates.is_alarm(e.get("text", "")))
 	if lines.is_empty():
@@ -1028,7 +1047,7 @@ func _step_alarms() -> void:
 			var id := int(_alarm_of.get(text, 0))
 			var hit: Node = arena.ships.get(id)
 			over = id != 0 and (hit == null or not hit.alive or hit.team != team)
-		elif core != "" and _plate_t - float(e.get("since", e.get("t0", _plate_t))) > ALARM_GRACE:
+		elif core != "" and not text.contains(Closing.MARK) and _plate_t - float(e.get("since", e.get("t0", _plate_t))) > ALARM_GRACE:
 			over = core != "captured" if text.contains(TopPlates.CORE_HELD) else not core in ["carried", "on_foot"]
 		if over and plates.drop(text):
 			_notice.modulate.a = 0.0
@@ -1066,6 +1085,7 @@ func _step_notice(delta: float) -> void:
 			_notice.modulate.a = 0.0   # at once: the order is the other one now
 	_step_no_lock()
 	_step_alarms()
+	_step_closing(delta)
 	_core_clock()
 	if plates.step(_plate_t, Clarity.fight_now, _take_stands()):
 		if not plates.now.is_empty():

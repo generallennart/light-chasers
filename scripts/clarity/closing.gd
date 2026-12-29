@@ -1,0 +1,116 @@
+class_name Closing
+extends RefCounted
+## Armed enemies your team sees come at you in peace (vision, 29 Dec, from sound's
+## flight with eyes closed: two pirates came from 4.9 km to 280 m in four seconds
+## and nothing named them before their first hit). One rule for the line and for the
+## call sound hangs on it: once per meeting, one for a group, never in a fight.
+
+const NEAR := 2000.0      # m: they are told of
+const FAR := 4000.0       # m: a meeting is over after AGAIN s with none this near
+const AGAIN := 30.0
+const COMES := 5.0        # m/s of their own way towards you: who stands still does not close in
+const LOOK := 0.25        # s between two looks, and between two numbers
+const STAY := 5.0
+const LEAST := 3.0        # s it can be read, also when the fight starts at once
+const MARK := " CLOSING · "
+
+## The ships the line tells of: past the sight radius too they have the edge arrow or
+## the corners every enemy has, for as long as it stands.
+static var shown := {}
+
+var line := ""            # as it stands now, "" = none
+var told := 0             # meetings told so far
+var _met := false
+var _gone := 0.0          # s with none within FAR
+var _since := 0.0
+var _t := 0.0
+var _next := 0.0
+
+
+## The ship you are aboard while it is one of your team's, at a seat or on foot.
+static func mine(arena: Node, me: Dictionary) -> Node:
+	if me.is_empty() or float(me.get("dead", 0.0)) > 0.0 or me.get("eva", false) or me.has("pod"):
+		return null
+	var s: Node = arena.ships.get(int(me.get("ship", 0)) if int(me.get("ship", 0)) != 0 else int(me.get("walk", 0)))
+	return s if s != null and s.alive and s.team == me.team else null
+
+
+## Armed enemies in this place that my team sees, nearest first. No base, no post
+## and no miner.
+static func foes(arena: Node, s: Node, within: float) -> Array:
+	var out: Array = arena.ships.values().filter(func(o: Node) -> bool:
+		return o.alive and ShipSystems.fight_foe(s, o) and not o.design.get("base", false) and not Hulk.is_wreck(o) and arena.same_space(s, o) \
+			and o.global_position.distance_to(s.global_position) < within and o.count_alive("mining") == 0 and BaseRaid.armed(o) and BotBrain.sees(s, o, arena))
+	out.sort_custom(func(a, b): return a.global_position.distance_to(s.global_position) < b.global_position.distance_to(s.global_position))
+	return out
+
+
+static func comes(s: Node, o: Node) -> bool:
+	return o.velocity.dot((s.global_position - o.global_position).normalized()) > COMES
+
+
+## "2 PIRATES CLOSING · 1.8 km", "RED RANGER CLOSING · 900 m": who, and the nearest.
+static func words(s: Node, them: Array) -> String:
+	var teams := {}
+	for o: Node in them:
+		teams[o.team] = true
+	var team: int = them[0].team
+	var who := "ENEMIES"
+	if teams.size() == 1:
+		var side: String = Clarity.TEAM_NAMES[team] if team < Clarity.TEAM_NAMES.size() else ""
+		if them.size() == 1:
+			who = "PIRATE" if side == "" else "%s %s" % [side, str(them[0].design.get("name", "SHIP")).to_upper()]
+		else:
+			who = "PIRATES" if side == "" else side + " SHIPS"
+	var d: float = them[0].global_position.distance_to(s.global_position)
+	return "%s%s%s%s" % ["%d " % them.size() if them.size() > 1 else "", who, MARK, "%.1f km" % (d / 1000.0) if d >= 1000.0 else Clarity.metres(snappedf(d, 10.0))]
+
+
+## Every frame. "" = nothing changed, "new" = `line` is to be said, "turn" = it
+## reads otherwise now (`was` before), "over" = it goes.
+var was := ""
+
+func step(arena: Node, s: Node, delta: float) -> String:
+	_t += delta
+	if s == null:
+		return _end() if line != "" else ""
+	if _t < _next:
+		return ""
+	var past := LOOK + _t - _next
+	_next = _t + LOOK
+	var fight := ShipSystems.in_fight(s, arena)
+	var all := foes(arena, s, FAR)
+	_gone = 0.0 if not all.is_empty() or fight else _gone + past
+	if _gone >= AGAIN:
+		_met = false
+	if fight:
+		_met = true   # met without a word: what fires at you needs none
+	var near := all.filter(func(o): return o.global_position.distance_to(s.global_position) < NEAR and comes(s, o))
+	if line == "":
+		if _met or near.is_empty():
+			return ""
+		_met = true
+		told += 1
+		_since = _t
+		line = words(s, near)
+		_show(near)
+		return "new"
+	if _t - _since >= (LEAST if fight else STAY) or all.is_empty():
+		return _end()
+	was = line
+	line = words(s, near if not near.is_empty() else all)
+	_show(near if not near.is_empty() else all)
+	return "turn" if line != was else ""
+
+
+func _show(them: Array) -> void:
+	shown = {}
+	for o: Node in them:
+		shown[o.ship_id] = true
+
+
+func _end() -> String:
+	shown = {}
+	was = line
+	line = ""
+	return "over"

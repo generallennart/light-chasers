@@ -104,11 +104,12 @@ static func stay_of(rank: int, text := "") -> float:
 
 
 ## Something of yours is hit or taken and can still be saved: these lines have the
-## boarders' plate (vision, 28 Dec). Kept to these four, so that it stays rare.
+## boarders' plate (vision, 28 Dec), and armed enemies that come at you in peace
+## (29 Dec). Kept to these five, so that it stays rare.
 const CORE_HELD := " HAS YOUR CORE"
 
 static func is_alarm(text: String) -> bool:
-	return text.begins_with("YOUR ") and text.contains(" UNDER ATTACK") or text.contains(" STOLE YOUR CORE") or text.contains(CORE_HELD)
+	return text.begins_with("YOUR ") and text.contains(" UNDER ATTACK") or text.contains(" STOLE YOUR CORE") or text.contains(CORE_HELD) or text.contains(Closing.MARK)
 
 
 const WRECK := " IS A WRECK"

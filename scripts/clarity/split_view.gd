@@ -1757,7 +1757,7 @@ func _simple_marks(font: Font) -> void:
 			if qe[1]:
 				var qr := maxf(14.0, _tile_px(0, o) * o.radius * 0.8)
 				_quiet_marks.append(Rect2(qe[0] - Vector2(qr, qr), Vector2(qr, qr) * 2.0))
-		if o.alive and o.team != mine.team and Clarity.here(o) and Clarity.in_sight(mine, o):
+		if o.alive and o.team != mine.team and Clarity.here(o) and (Clarity.in_sight(mine, o) or Closing.shown.has(id)):
 			if (o.team in [0, 1, 2, 3] or TeamSign.OTHERS.has(o.team)) and not o.team in sides:
 				sides.append(o.team)
 			others_here.append(o)
@@ -1784,7 +1784,7 @@ func _simple_marks(font: Font) -> void:
 			continue
 		if not (s.alive or Hulk.is_wreck(s)) or s == mine:
 			continue
-		if not Clarity.in_sight(mine, s):
+		if not Clarity.in_sight(mine, s) and not Closing.shown.has(id):
 			# Swallowed by nebula murk a moment ago: fade out with a note,
 			# never blink out (vision). Plain sight radius: gone at once.
 			var lost: float = now_s - float(_fog_seen.get(id, -99.0))
