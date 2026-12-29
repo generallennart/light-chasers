@@ -1641,6 +1641,7 @@ func _ladders() -> String:
 		if not decks.has(goal):
 			continue
 		_foe.drones_down = PackedStringArray(arena.drone_seats(_foe).filter(func(q): return ShipInterior.tile_of(BotFix.spot(_foe, q)).y != goal))
+		_foe.drones_down.append_array(PackedStringArray(arena.drone_seats(_foe).slice(1)))   # an arrow leads only to the last one (vision, 29 Dec)
 		var up: bool = goal > deck
 		var foot: Array = ShipInterior.tiles(_foe).keys().filter(func(t): return t.y == deck and ShipInterior.has_ladder(_foe, t, 1 if up else -1))
 		if foot.is_empty():

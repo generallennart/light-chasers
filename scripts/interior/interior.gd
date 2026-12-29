@@ -2176,11 +2176,18 @@ var _emerg_mat: StandardMaterial3D
 var dev_off := {}
 
 
+## Does it run, as whoever looks may know it (ShipSystems.seen_online)?
+func _seen_on(i: int) -> bool:
+	if not ship.has_method("is_online") or ship.is_online(i):
+		return true
+	return ship.arena_node != null and ShipSystems.seen_online(ship, i, int(_crew().get(multiplayer.get_unique_id(), {}).get("team", ship.team)))
+
+
 ## A room without power: built, not broken, not online (ship bar "off").
 func room_off(i: int) -> bool:
 	if ship.wreck >= 0.0 and Defs.family(ship.types[i]) == "reactor":
 		return false   # the one thing still running aboard a wreck
-	return ship.hp[i] > 0.0 and (not ship.is_online(i) or dev_off.has(i))
+	return ship.hp[i] > 0.0 and (not _seen_on(i) or dev_off.has(i))
 
 
 ## The lamp multiplier for this frame (fight dimming x hit dip); drives the
@@ -2655,7 +2662,7 @@ func _process(delta: float) -> void:
 		if m == null:
 			continue
 		var frac: float = ship.hp[i] / ship.max_hp[i]
-		var online: bool = (ship.is_online(i) if ship.has_method("is_online") else true) and not dev_off.has(i)
+		var online: bool = _seen_on(i) and not dev_off.has(i)
 		var burning: bool = ship.wreck >= 0.0 and not room_off(i) and frac > 0.0
 		RoomArt.set_working(m.machine, frac, online or burning, now)
 		if ship.types[i] == "cloak" and ship.get("_cloak_look"):

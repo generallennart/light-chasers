@@ -1174,7 +1174,7 @@ static func hazard_word(s: Node, here: Vector3, kind: String, fix: String, part 
 	return "%s: hold %s" % [kind, fix]
 
 
-## No living drone in sight: the way to the nearest (DronesLeft). What saves
+## The last of their crew is not in sight: the way there (DronesLeft). What saves
 ## your life goes before it.
 var _drone_seen := false   # one was marked last frame
 var drone_said := ""       # guard: the arrow's words, "" = no arrow
@@ -1185,15 +1185,14 @@ func _drone_arrow(s: Node, cam: Camera3D) -> void:
 	if _drone_seen or s.charge_hold > 0.0 or arena.person_stun(multiplayer.get_unique_id()) > 0.0 or hud != null and not hud.air_drawn.is_empty():
 		return
 	var here: Vector3 = controller._walk_pos
-	var one = DronesLeft.nearest(DronesLeft.places(arena, s), here)
-	if one == null:
+	var way := DronesLeft.last(arena, s, here)
+	if way == "":
 		return
-	var t := Interior.tile_of(one[0])
+	var t := Interior.tile_of(DronesLeft.places(arena, s)[0][0])
 	var on: Array = Interior.tiles(s).get(t, [])
 	if on.is_empty():
 		return
-	var deck: int = Interior.tile_of(here).y
-	drone_said = one[1] if t.y == deck else "%s: %s, %s" % [one[1], DesignLib.deck_name(t.y), "up" if t.y > deck else "down"]
+	drone_said = way
 	_arrow_to(s, cam, on[0], drone_said, 0.5 + 0.5 * sin(_t * 5.0), _ladder_to(s, t.y), true, t)
 
 

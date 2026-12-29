@@ -289,7 +289,7 @@ func _draw() -> void:
 			var col := Clarity.wear(frac)
 			if frac <= 0.0:
 				col = Color(0.15, 0.12, 0.12)
-			var off: bool = frac > 0.0 and not _ship.is_online(i)
+			var off: bool = frac > 0.0 and not ShipSystems.seen_online(_ship, i, int(controller.my().get("team", _ship.team)) if controller != null else _ship.team)
 			if off:
 				# OFFLINE (no control): dark tile, diagonal hatching.
 				draw_rect(r, Color(0.13, 0.14, 0.17))

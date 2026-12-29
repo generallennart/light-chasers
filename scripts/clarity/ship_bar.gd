@@ -314,7 +314,7 @@ func _collect() -> void:
 			g.broken += 1
 		elif not foreign and ShipSystems.probed(s, i):
 			g["probes"] = int(g.get("probes", 0)) + 1
-		if not gone and frac > 0.0 and not s.is_online(i):
+		if not gone and frac > 0.0 and not ShipSystems.seen_online(s, i, int(controller.my().get("team", -1))):
 			g.off += 1
 			var why := _why_off(i) if not ShipSystems.mag_dead(s, i) else "OFF · " + MagField.CAUSE
 			if why in ["OFF", "HACKED"]:
@@ -2488,6 +2488,27 @@ static func brain_behind(s: Node, i: int) -> bool:
 	return false
 
 
+## An enemy's system, for a boarder: its state and no more. Nothing to mend here (the
+## plate said "BROKEN: go there, hold R"), and nothing of who is at it (vision, 29 Dec).
+func _theirs(g: Dictionary, n: int) -> Array:
+	var out := []
+	var of := func(k: int, word: String) -> String: return "%d of %d %s" % [k, n, word] if n > 1 else word
+	if g.fires > 0:
+		out.append(["FIRE", BAD.lightened(0.3)])
+	if g.breaches > 0:
+		out.append(["HULL BREACH", WARN])
+	if g.gone > 0:
+		out.append([of.call(g.gone, "LOST"), Color(1, 1, 1, 0.85)])
+	if g.broken > 0:
+		out.append([of.call(g.broken, "BROKEN"), Color(1, 1, 1, 0.85)])
+	if g.off > 0 and g.off_s > 0:
+		out.append(["%s for %d s" % [of.call(g.zap, "OFF"), g.off_s], Color(1, 1, 1, 0.85)])
+	if out.is_empty() and not g.pips.is_empty():
+		var worst: float = g.pips.min()
+		out.append(["Working" if worst >= 0.6 else "Damaged, still working (%d %%)" % roundi(worst * 100), Color(1, 1, 1, 0.85)])
+	return out
+
+
 func _sys_lines(g: Dictionary) -> Array:
 	var out := []   # [text, colour]
 	var n: int = g.parts.size()
@@ -2504,6 +2525,9 @@ func _sys_lines(g: Dictionary) -> Array:
 				same = false
 		if dk != "":
 			out.append([dk if same else "on several decks", Color(1, 1, 1, 0.8)])
+	if _ship.team != int(controller.my().get("team", -1)) and _ship.team != Finds.TEAM and _ship.wreck < 0.0:
+		out.append_array(_theirs(g, n))
+		return out
 	if g.has("seat"):
 		if g.you:
 			out.append(["You are at this station", PALE])
