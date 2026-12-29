@@ -190,6 +190,12 @@ const NEIGHBOURS: Array[Vector3i] = [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vect
 ## Tiles a crew member at `from` can walk to (own crew pass closed doors).
 ## `past` (tile, next tile -> bool) false = no step from the one to the other.
 static func reachable(s: Node, from: Vector3i, past := Callable()) -> Dictionary:
+	# Kept with walkable()'s answers, until a part is lost or built (the empty
+	# helm's plate asks in every picture).
+	var kept := _walk_cache(s)
+	var ask := [from, links(s).size()]
+	if not past.is_valid() and kept.has(ask):
+		return kept[ask].duplicate()
 	var seen := {from: true}
 	var todo := [from]
 	while not todo.is_empty():
@@ -199,6 +205,8 @@ static func reachable(s: Node, from: Vector3i, past := Callable()) -> Dictionary
 			if not seen.has(n) and walkable(s, n) and connected(s, t, n) and (not past.is_valid() or past.call(t, n)):
 				seen[n] = true
 				todo.append(n)
+	if not past.is_valid():
+		kept[ask] = seen.duplicate()
 	return seen
 
 

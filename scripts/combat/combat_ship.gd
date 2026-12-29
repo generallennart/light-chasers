@@ -1105,20 +1105,26 @@ func _flash_module(i: int) -> void:
 
 ## "Thrusters 3/5  Guns 4/6 ..." for panels.
 func parts_summary() -> String:
-	var groups := {"Cockpit": Defs.BRAINS, "Reactor": ["reactor"], "Thrusters": ["thruster"],
-		"Guns": ["laser", "cannon", "rocket", "ion", "emp", "stunner", "halberd", "aperture", "tractor", "firebomb", "breachbomb", "probe", "probe2"], "Jump": ["jump", "jump_l"], "Shield": ["shield"], "PD": ["pd"], "Medbay": ["medbay"]}
+	var n := {}   # family -> [working, all]
+	for i in types.size():
+		var c: Array = n.get_or_add(Defs.family(types[i]), [0, 0])
+		c[0] += int(hp[i] > 0.0)
+		c[1] += 1
 	var out := []
-	for g in groups:
-		var total := 0
+	for g in SUMMARY:
 		var ok := 0
-		for i in types.size():
-			if types[i] in groups[g] or Defs.family(types[i]) in groups[g]:
-				total += 1
-				if hp[i] > 0.0:
-					ok += 1
+		var total := 0
+		for f in SUMMARY[g]:
+			if n.has(f):
+				ok += n[f][0]
+				total += n[f][1]
 		if total > 0:
 			out.append("%s %d/%d" % [g, ok, total])
 	return "  ".join(out)
+
+
+const SUMMARY := {"Cockpit": Defs.BRAINS, "Reactor": ["reactor"], "Thrusters": ["thruster"],
+	"Guns": ["laser", "cannon", "rocket", "ion", "emp", "stunner", "halberd", "aperture", "tractor", "firebomb", "breachbomb", "probe", "probe2"], "Jump": ["jump", "jump_l"], "Shield": ["shield"], "PD": ["pd"], "Medbay": ["medbay"]}
 
 
 ## 0..1 charge of the weapons in a seat group (1 = volley ready).

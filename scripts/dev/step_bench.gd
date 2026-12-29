@@ -8,6 +8,7 @@ extends Node
 ##     [--step-moment=helm|foot|board|gun|map|map2|tab]  with --step-scene=raid: the fight is at
 ##         your own Outpost, and you fly, walk inside it, have two boarders in your
 ##         Vanguard, sit at its gun, or look at the map or the TAB page
+##     [--step-friend=gun1]  a joined friend sits there (time that side with --lan-pace)
 ##     [--step-views]  the moment stands still, and each view that is drawn (main view,
 ##         windows, globe) is switched off in turn: what it costs, its pieces, triangles
 ##     [--step-nodraw]  with a window: all that a picture needs is there, nothing is drawn
@@ -123,6 +124,9 @@ func _run() -> void:
 		mend.start(1.0)
 	if moment != "":
 		_be_there()
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--step-friend="):
+			_seat_friend(a.trim_prefix("--step-friend="))
 	await get_tree().create_timer(warm).timeout
 	if moment != "":
 		var c: Dictionary = arena.crew[1]
@@ -216,6 +220,21 @@ func _be_there() -> void:
 			ev.physical_keycode = KEY_TAB
 			ev.pressed = true
 			Input.parse_input_event(ev)
+	arena._sync_crew.rpc(arena.crew)
+
+
+## --step-friend=gun1: who has joined sits there in the biggest ship of the scene.
+func _seat_friend(seat: String) -> void:
+	for id: int in multiplayer.get_peers():
+		var c: Dictionary = arena.crew.get(id, {})
+		var mine := _near.filter(func(s): return s.alive and s.team == int(c.get("team", -1)) and s.seats().has(seat))
+		mine.sort_custom(func(a, b): return a.hp.size() > b.hp.size())
+		if mine.is_empty():
+			print("[step] friend %d: no ship of theirs has a %s (team %s, there %s)" % [id, seat, c.get("team"), _near.map(func(s): return [s.team, s.design.name])])
+		else:
+			mine[0].set_meta("dev_people", [seat])
+			arena._put_in_seat(id, mine[0].ship_id, seat)
+			print("[step] friend %d at %s of %s" % [id, seat, mine[0].design.name])
 	arena._sync_crew.rpc(arena.crew)
 
 
