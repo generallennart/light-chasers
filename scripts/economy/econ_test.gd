@@ -750,7 +750,16 @@ func _fab_gear_checks() -> void:
 	_check(not bare and FabGear.armed(s, g), "a bot gunner takes dense shells only against armour")
 	FabGear.person_sits(s, s.seat_of[g], 901, arena)
 	_check(not FabGear.armed(s, g) and FabGear.dense(s, g) > 0, "a person who sits down starts on normal shells")
+	var ctl = arena.controller
+	ctl.plates.say("%sJ for dense, 2 left" % FabGear.SITS, TopPlates.rank_of(FabGear.SITS), 0.0, false)
+	var stood: bool = ctl.plates.now.get("text", "").begins_with(FabGear.SITS) or ctl.plates.waiting.any(func(e): return e.text.begins_with(FabGear.SITS))
 	FabGear.switch_seat(s, s.seat_of[g])
+	arena._shells_switched(s.ship_id, FabGear.pack(s), multiplayer.get_unique_id())
+	_check(stood and not ctl.plates.now.get("text", "").begins_with(FabGear.SITS) and not ctl.plates.waiting.any(func(e): return e.text.begins_with(FabGear.SITS)),
+		"the line about the key goes the moment the shells are switched")
+	ctl.plates.aside = {"text": FabGear.SITS + "J for dense, 2 left", "until": INF}   # where "YOU ARE: GUNNER 1" sends it in a match
+	arena._shells_switched(s.ship_id, FabGear.pack(s), multiplayer.get_unique_id())
+	_check(ctl.plates.aside.is_empty(), "it goes from the key row too")
 	while FabGear.spend(s, g):
 		pass
 	# Through bare armour into what is behind; a plate stops it like any shell.
@@ -2269,6 +2278,23 @@ func _trade_test() -> void:
 		_check(marks == [there.size(), 0, 0], "the map marks them for a team that has been there, and for no other (%s)" % [marks])
 		econ.finds.step()
 		_check(econ.finds.snapshot().filter(func(p): return p[2] == spot).size() == there.size(), "and they stay on the list while they are there")
+		# A derelict outlasts the wrecks of fights, and its mark goes with the last of it.
+		econ.finds.open({"kind": "derelict", "pos": fp - arena.galaxy.system(arena.galaxy.ship_system(s)).offset, "tier": 1, "seed": 9}, arena.galaxy.system(arena.galaxy.ship_system(s)), 0)
+		var hulk: Array = econ.finds.placed.filter(func(p): return p.kind == "derelict")
+		var fought: int = econ.add_wreck(fp + Vector3(0, 900, 0), 5.0, {"ferrite": 50.0}, 1, null, false, [], Basis(), arena.galaxy.ship_system(s))
+		var clock: float = econ.time
+		econ.time += EconDefs.WRECK_LIFE + 60.0
+		econ._step_wrecks()
+		econ.finds.step()
+		var stays: bool = not hulk.is_empty() and hulk.all(func(p): return econ.wrecks.has(p.id) and p in econ.finds.placed)
+		var faded: bool = not econ.wrecks.has(fought)
+		econ.time = clock
+		for p in hulk:
+			econ.drift.items.erase(p.get("piece", 0))
+			econ.wrecks[p.id].pool = {"ferrite": 0.2}
+		econ._step_wrecks()
+		econ.finds.step()
+		_check(stays and faded and not hulk.any(func(p): return p in econ.finds.placed), "a derelict stays past 20 minutes, a wreck of a fight does not, and its mark goes when it is used up")
 		for p in econ.finds.placed:
 			if p.kind == "half_ship":
 				econ.finds.ships.erase(p.id)

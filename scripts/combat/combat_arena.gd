@@ -429,6 +429,10 @@ func _ready() -> void:
 		var og: Node = load("res://scripts/dev/ore_guard.gd").new()
 		og.rules = match_rules
 		add_child(og)
+	if "--ash-guard" in OS.get_cmdline_user_args() and match_rules:
+		var ag: Node = load("res://scripts/dev/ash_guard.gd").new()
+		ag.rules = match_rules
+		add_child(ag)
 	if "--void-guard" in OS.get_cmdline_user_args() and match_rules:
 		var vg: Node = load("res://scripts/dev/void_guard.gd").new()
 		vg.rules = match_rules
@@ -441,6 +445,14 @@ func _ready() -> void:
 		var eg: Node = load("res://scripts/dev/echo_guard.gd").new()
 		eg.rules = match_rules
 		add_child(eg)
+	if "--ring-arrow" in OS.get_cmdline_user_args() and match_rules:
+		var ra: Node = load("res://scripts/dev/ring_arrow.gd").new()
+		ra.arena = self
+		add_child(ra)
+	if "--home-way" in OS.get_cmdline_user_args() and match_rules:
+		var hw: Node = load("res://scripts/dev/home_way.gd").new()
+		hw.rules = match_rules
+		add_child(hw)
 	if "--chain-ram" in OS.get_cmdline_user_args() and match_rules:
 		var ram: Node = load("res://scripts/dev/chain_ram.gd").new()
 		ram.rules = match_rules
@@ -2248,7 +2260,7 @@ func hurt_drone(s: Node, seat: String, damage: float, by := 0) -> void:
 	var key := [s.ship_id, seat]
 	_drone_hp[key] = float(_drone_hp.get(key, Defs.DRONE_HP)) - damage
 	if _drone_hp[key] <= 0.0:
-		_floor_heard.rpc("drone_break", s.ship_id, Interior.tile_center(Interior.seat_tile(s, seat)))   # as one on its feet
+		_floor_heard.rpc("drone_break", s.ship_id, Interior.tile_center(Interior.seat_tile(s, seat)), true)
 		drone_down(s, seat, by)
 
 
@@ -2804,6 +2816,10 @@ func _kill(peer: int, cause := "") -> void:
 	if fell != null and fell.alive and avatar_pos.has(peer) and avatar_pos[peer][0] == fell.ship_id and not fell.has_meta("erased") \
 			and not Skill.race(crew[peer]).has("blast"):   # a Zoltan leaves only light
 		_floor_heard.rpc("crew_fall", fell.ship_id, avatar_pos[peer][1])
+	var sat = ships.get(int(crew[peer].get("ship", 0)))
+	if sat != null and sat.alive and fell == null and crew[peer].get("seat", "") != "" and cause != "left" and not sat.has_meta("erased") \
+			and not Skill.race(crew[peer]).has("blast"):   # at a station as on foot (vision, 29 Dec)
+		_floor_heard.rpc("crew_fall", sat.ship_id, Interior.tile_center(Interior.seat_tile(sat, crew[peer].seat)), true)
 	Respawn.died(self, peer)
 	crew[peer].dead = Defs.RESPAWN_TIME
 	crew[peer].erase("ended")
@@ -3619,6 +3635,8 @@ func _shells_switched(ship_id: int, gear: Array, by: int) -> void:
 	if not multiplayer.is_server():
 		FabGear.unpack(s, gear)   # at once, not with the next snapshot
 	if by == multiplayer.get_unique_id():
+		if controller:
+			controller.unsay_shells()
 		Sfx.ui("load_switch", Sfx.level("load_switch") + 4.0)   # ui() takes 4 off
 
 
@@ -7027,16 +7045,20 @@ const FLOOR_HEAR := 25.0
 const FLOOR_WALL := 8.0   # m a wall adds
 
 @rpc("authority", "call_local", "reliable")
-func _floor_heard(snd: String, ship_id: int, local: Vector3) -> void:
+func _floor_heard(snd: String, ship_id: int, local: Vector3, seated := false) -> void:
 	var s = ships.get(ship_id)
 	if DisplayServer.get_name() == "headless" or s == null or _aboard() != ship_id:
 		return
 	var ear := _ear_in(s)
+	var ours: bool = int(crew.get(multiplayer.get_unique_id(), {}).get("team", s.team)) == s.team
+	if seated and not ours and not Hazards.same_room(s, Interior.tile_of(ear), Interior.tile_of(local)):
+		return   # who sits where must not reach a boarder through a wall
+	var db := MateSound.SOFTER if snd == "drone_break" and ours else 0.0   # one of our hired ones: softer than a person
 	var d := ear.distance_to(local)
 	if not Interior.line_of_sight(s, ear, local):
 		d += FLOOR_WALL
 	if d < FLOOR_HEAR:
-		Sfx.through_hull(snd, s.global_transform * local, d, null, linear_to_db(sqrt(clampf((FLOOR_HEAR - d) / (FLOOR_HEAR - 3.0) * 3.0 / maxf(d, 3.0), 0.0001, 1.0))))
+		Sfx.through_hull(snd, s.global_transform * local, d, null, linear_to_db(sqrt(clampf((FLOOR_HEAR - d) / (FLOOR_HEAR - 3.0) * 3.0 / maxf(d, 3.0), 0.0001, 1.0))) + db)
 
 
 ## Point defence at `a` fires at `b`: what saves you is heard (vision 24 Dec).
@@ -13347,7 +13369,7 @@ func _run_crew_test() -> void:
 	tp.say("KERA · Red giant", TopPlates.NEWS, 0.8, false)
 	if TopPlates.core_of(tp.now.get("text", "")) == "":
 		fails.append("the name of a place pushes the Core's order away")
-	for core26: Array in [["RED HAS YOUR CORE: take it back within 5 min or your team is out", "YOUR"], ["CORE: Your team has its Core back. It is off enemy maps.", "YOUR"], ["CORE: RED retook their Core. It is off your maps.", "RED"], ["CORE: The vault is empty: RED hid its Core somewhere else", ""], ["GUN 1 BROKEN", ""]]:
+	for core26: Array in [["RED HAS YOUR CORE: take it back within 5 min or your team is out", "YOUR"], ["CORE: Your team has its Core back. It is off enemy maps.", "YOUR"], ["CORE: RED retook their Core. It is off your maps.", "RED"], ["CORE: " + CoreWords.back(1, 0, false), "RED"], ["CORE: " + CoreWords.back(1, 1, false), "YOUR"], ["CORE: The vault is empty: RED hid its Core somewhere else", ""], ["GUN 1 BROKEN", ""]]:
 		if TopPlates.core_of(core26[0]) != core26[1]:
 			fails.append("'%s' is taken for news of the Core '%s'" % [core26[0], TopPlates.core_of(core26[0])])
 	# What ends your ship stands over all of it, in one piece (clarity, 24 Dec).

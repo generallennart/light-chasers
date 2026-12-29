@@ -678,6 +678,8 @@ func _build_visuals() -> void:
 	add_child(_win)
 	if Outpost.is_base(self) and "dock" in types:
 		_win.add_child(DockLights.make(self))   # rides with the windows
+	if PostMast.wants(self):
+		add_child(PostMast.make(self))
 	_sign = HullSign.make(self)
 	if _sign:
 		add_child(_sign)
@@ -2354,6 +2356,8 @@ func _assist(dir: Vector3, muzzle: Vector3, w: Dictionary, max_angle: float, are
 		var at := pointed_part(t, muzzle, dir, Clarity.speed(w))
 		if at >= 0:
 			point = t.global_transform * t.cell_pos(at)
+			if points_past(t, muzzle, dir, Clarity.speed(w)):
+				point = inside_edge(t, muzzle, point)
 	var sp: Array = seat_part.get(seat, [])
 	if sp.size() == 3 and sp[0] >= 0 and sp[1] == target_id and Engine.get_physics_frames() - int(sp[2]) < 10 and sp[0] < t.cells.size():
 		point = t.global_transform * t.cell_pos(sp[0])
@@ -2387,6 +2391,21 @@ func pointed_part(t: Node, from: Vector3, dir: Vector3, speed: float) -> int:
 			least = off
 			best = i
 	return best
+
+
+## A place on ship t beside the point, Defs.AIM_INSIDE nearer to its middle as seen
+## from "from", and never beyond the middle.
+static func inside_edge(t: Node, from: Vector3, point: Vector3) -> Vector3:
+	var rel: Vector3 = point - t.global_position
+	return point - rel.slide((t.global_position - from).normalized()).limit_length(Defs.AIM_INSIDE)
+
+
+## Does the line along dir miss ship t altogether, where it is seen now and where
+## a shot would meet it?
+func points_past(t: Node, from: Vector3, dir: Vector3, speed: float) -> bool:
+	var far: Vector3 = dir.normalized() * (from.distance_to(t.global_position) + t.radius * 2.0)
+	var drift: Vector3 = (t.velocity - velocity) * (from.distance_to(t.global_position) / speed)
+	return t.raycast_module(from, from + far) < 0 and t.raycast_module(from - drift, from - drift + far) < 0
 
 
 ## Returns true if the point (world space) is inside the shield bubble.
@@ -3344,6 +3363,8 @@ func _shed_shard(i: int) -> void:
 
 ## A dying reactor explodes and wrecks what is around it.
 func _reactor_blast(i: int, arena: Node) -> void:
+	if count_alive("reactor") == 0 and count_brains() > 0:
+		set_meta("heart_first", true)   # NearEnd.why
 	arena.reactor_exploded(self, i)
 	var d0: Dictionary = Defs.MODULES[types[i]]
 	_blast(i, d0.get("blast_radius", Defs.REACTOR_BLAST_RADIUS), d0.get("blast_damage", Defs.REACTOR_BLAST_DAMAGE), arena)

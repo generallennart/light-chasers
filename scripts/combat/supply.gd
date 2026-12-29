@@ -377,7 +377,9 @@ static func step(s: Node, delta: float, arena: Node) -> void:
 			make += float(d.power_out)
 			hold += float(d.get("power_store", REACTOR_STORE))
 	s.reactor_store = minf(hold, s.reactor_store + make * delta)
-	if bot and not CrewDrones.on(s):   # bought crew carries on foot (CrewDrones.work)
+	# A base's staff go on carrying when one of its team is at home: until 29 Dec
+	# all of them stopped then, and its guns ran dry in a raid.
+	if (bot or s.design.get("base", false)) and not CrewDrones.on(s):   # bought crew carries on foot (CrewDrones.work)
 		_bot_haul(s, delta)
 	_clone_drain(s, delta, arena)
 	_helm_drain(s, delta)

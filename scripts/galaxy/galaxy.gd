@@ -639,6 +639,8 @@ static func _rock_seed(r: Array) -> int:
 	return int(absf(r[0].x) * 13.0 + absf(r[0].z) * 7.0 + absf(r[0].y) * 3.0)
 
 
+const SPECK := 2800.0   # so many times its radius away a rock is half a pixel wide, and each is a draw of its own
+
 ## A rock's look by kind (system_types ROCK_KINDS): shape first (round,
 ## slab, shard, spire, lumpy), then brightness, then a muted tint (G is
 ## colourblind: colour is never the only cue). Sculpted models from the art.
@@ -651,6 +653,8 @@ func _rock_node(r: Array, kind: String) -> Node3D:
 	var model := WorldArt.rock(r[1], rs, tint, rk.crystals)
 	model.basis = rock_skin(r, kind)
 	holder.add_child(model)
+	for m: GeometryInstance3D in model.get_children():
+		m.visibility_range_end = maxf(float(r[1]) * SPECK, 4000.0)
 	return holder
 
 
@@ -1027,6 +1031,7 @@ func _apply_mood(sys: int) -> void:
 		WorldArt.set_mood(arena if arena else get_parent(), ma[0], ma[1], Vector3.ZERO, ma[2])
 	var t: Dictionary = Gen.TYPES[s.type]
 	WorldArt.paint_light(_sun, t.star, float(t.get("light", 1.1)))
+	WorldArt.paint_day(1.0 if s.type == "strange" else 0.0)
 	for r in _roots.size():
 		_roots[r].visible = r == sys
 		_rock_roots[r].visible = r == sys
@@ -1107,6 +1112,18 @@ static func gate_far(m: float) -> String:
 	return "%d km" % roundi(m / 1000.0) if m >= 9950.0 else "%.1f km" % (m / 1000.0) if m >= 1000.0 else "%d m" % (roundi(m / 10.0) * 10)
 
 
+## Where a cruise of this ship can end: [place, its word, how near is there].
+func goals_of(ship: Node) -> Array:
+	var sys := ship_system(ship)
+	var goals: Array = system(sys).links.map(func(to): return [jump_point(sys, to), "gate", JUMP_RANGE])
+	if system(sys).get("merchant", false) and system(sys).has("station"):
+		goals.append([to_world(sys, system(sys).station), "Exchange", STATION_NEAR])
+	var home: Node = arena.match_rules.home_base(ship.team) if arena.match_rules else null
+	if home != null and home.alive and ship_system(home) == sys:
+		goals.append([home.global_position, "Outpost", STATION_NEAR])
+	return goals
+
+
 ## What this ship flies toward: [name, metres, how near counts as there], or
 ## ["", 0.0, 0.0] when neither a gate, an Exchange nor its own Outpost lies on
 ## its way. Speed counts, not the nose; standing still there is no way.
@@ -1116,13 +1133,7 @@ func goal_ahead(ship: Node) -> Array:
 	var v: Vector3 = ship.velocity
 	if v.length() < 5.0:
 		return out
-	var sys := ship_system(ship)
-	var goals: Array = system(sys).links.map(func(to): return [jump_point(sys, to), "gate", JUMP_RANGE])
-	if system(sys).get("merchant", false) and system(sys).has("station"):
-		goals.append([to_world(sys, system(sys).station), "Exchange", STATION_NEAR])
-	var home: Node = arena.match_rules.home_base(ship.team) if arena.match_rules else null
-	if home != null and home.alive and ship_system(home) == sys:
-		goals.append([home.global_position, "Outpost", STATION_NEAR])
+	var goals := goals_of(ship)
 	var best := ON_THE_WAY
 	for g in goals:
 		var d: Vector3 = g[0] - ship.global_position
@@ -1223,11 +1234,25 @@ func _process(delta: float) -> void:
 		var cn: Node3D = _centre_nodes[sid]
 		if phenomena and "pulsating" in SystemTypes.T[cs.type].effects:
 			cn.scale = Vector3.ONE * phenomena.pulse_scale(cs)
+		if phenomena and phenomena.seeds.has(sid) and _roots[sid].visible:
+			var shut := clampf(phenomena.seed_progress(cs) / Phenomena.STAR_TURNS, 0.0, 1.0)
+			StarTurn.show_on(cn, shut)
+			if sid == view_system:   # its light turns with it, into a strange star's
+				var was: Dictionary = SystemTypes.T[cs.type]
+				var to: Dictionary = SystemTypes.T["strange"]
+				WorldArt.paint_light(_sun, (was.star as Color).lerp(to.star, shut), lerpf(float(was.get("light", 1.1)), float(to.get("light", 1.1)), shut))
+				WorldArt.paint_day(shut)
 		if phenomena and "jets" in SystemTypes.T[cs.type].effects:
 			PhenomenaArt.set_jets(cn, cs, phenomena.clock(), Gen.radius_of(cs))
 	var vs := system(view_system)
 	if LightEcho.here(vs) and phenomena:
 		LightEcho.shade(_roots[view_system], vs, phenomena.clock())
+	if vs.has("ash") and phenomena and DisplayServer.get_name() != "headless":
+		var af := _roots[view_system].get_node_or_null("AshFront") as AshFront
+		if af == null:
+			af = AshFront.make(vs)
+			_roots[view_system].add_child(af)
+		af.update(self, phenomena.clock())
 	if RockRing.here(vs) and phenomena and DisplayServer.get_name() != "headless":
 		RockRingArt.show_in(_roots[view_system], vs, phenomena.clock())
 	if vs.get("turns", false) and _centre_nodes.has(view_system):
@@ -1599,7 +1624,7 @@ func _update_void() -> void:
 	var shots := {}
 	var renew: bool = Defs.game_time() >= _void_next
 	for s in arena.ships.values():
-		if not s.alive or s.stowed or s.design.get("base", false) or not (VoidSight.here(system(ship_system(s))) or VoidSight.in_ore(self, s)):
+		if not s.alive or s.stowed or s.design.get("base", false) or not (VoidSight.here(system(ship_system(s))) or VoidSight.in_cover(self, s)):
 			continue
 		var left := VoidSight.shot_left(self, s)
 		if left > 0.0:
@@ -1657,14 +1682,15 @@ func request_jump(ship_id: int) -> void:
 ## Cruise (bible: hold Space, about 8x): only with no detected enemy within
 ## 1.5 km, and it drops when hit.
 ## In a fight (v0.15 flight-keys): hit by a foe in the last 3 s or a detected enemy
-## within CRUISE_BLOCK_RANGE; only a foe's hit counts (foe_hit_t), never a rock,
+## within CRUISE_BLOCK_RANGE (ShipSystems.cruise_room: less when it is busy with
+## somebody else); only a foe's hit counts (foe_hit_t), never a rock,
 ## a fire aboard or a hazard. Cruise gives nothing then, so Shift boosts.
 func in_fight(ship: Node) -> bool:
 	if Defs.game_time() - float(ship.get_meta("foe_hit_t", -100.0)) < 3.0:
 		return true
 	for id in contacts.get(ship.team, []):
 		var e = arena.ships.get(id)
-		if e and fight_foe(ship, e) and e.global_position.distance_to(ship.global_position) < CRUISE_BLOCK_RANGE and not ShipSystems.spent_base(e):
+		if e and fight_foe(ship, e) and e.global_position.distance_to(ship.global_position) < ShipSystems.cruise_room(ship, e) and not ShipSystems.spent_base(e):
 			return true
 	return false
 
@@ -1758,7 +1784,7 @@ func cruise_mult(ship: Node) -> float:
 		return env
 	for id in contacts.get(ship.team, []):
 		var e = arena.ships.get(id)
-		if e and fight_foe(ship, e) and e.global_position.distance_to(ship.global_position) < CRUISE_BLOCK_RANGE and not ShipSystems.spent_base(e):
+		if e and fight_foe(ship, e) and e.global_position.distance_to(ship.global_position) < ShipSystems.cruise_room(ship, e) and not ShipSystems.spent_base(e):
 			ship.set_meta("pulse_t", 0.0)
 			ship.set_meta("floor_t", 0.0)
 			return env

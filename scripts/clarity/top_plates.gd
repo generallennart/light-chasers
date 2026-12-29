@@ -137,9 +137,9 @@ static func core_of(text: String) -> String:
 	var up := text.to_upper()
 	if ANSWERS.any(func(w): return text.begins_with(w)) or not (text.begins_with("CORE") or CORE_NEWS.any(func(w): return up.contains(w))):
 		return ""
-	if up.contains(" HAS ITS CORE BACK"):
+	if up.contains("YOUR TEAM HAS ITS CORE BACK"):
 		return "YOUR"
-	if up.contains(" RETOOK THEIR CORE"):
+	if up.contains(" RETOOK THEIR CORE") or up.contains(" HAS ITS CORE BACK"):
 		return up.trim_prefix("CORE: ").get_slice(" ", 0)
 	for w: String in ["YOUR"] + Clarity.TEAM_NAMES:
 		if up.contains(w + " CORE"):

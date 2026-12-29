@@ -664,6 +664,12 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 		for k in 4:
 			for x: float in [-r, -lw * 0.5, r - lw]:
 				spots.append(Vector2(p.x + x, _own.position.y - 16.0 - 26.0 * k))
+	if fires:   # over the corners, higher if need be, before it goes under them (vision, 29 Dec)
+		var over := []
+		for k in 6:
+			for x: float in [-r, r - lw, -lw * 0.5, r - lw - 40.0, -r + 40.0]:
+				over.append(p + Vector2(x, -reach.x - 6.0 - 20.0 * k))
+		spots = over + spots
 	if before.has_area():
 		var y := clampf(p.y + 5.0, before.position.y + 16.0, before.end.y)
 		spots.clear()
@@ -671,12 +677,6 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 			spots.append(Vector2(before.end.x + 14.0, y + dy))
 			spots.append(Vector2(before.position.x - 14.0 - lw, y + dy))
 	var named := false
-	if fires:   # over the corners, higher if need be, before it goes under them (vision, 29 Dec)
-		var over := []
-		for k in 6:
-			for x: float in [-r, r - lw, -lw * 0.5, r - lw - 40.0, -r + 40.0]:
-				over.append(p + Vector2(x, -reach.x - 6.0 - 20.0 * k))
-		spots = over + spots
 	for lp: Vector2 in spots:
 		var lr := Rect2(lp + Vector2(0, -13), Vector2(lw, 16))
 		if sign_w > 0.0:   # as high as the sign, and as much farther from the bracket

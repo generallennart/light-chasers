@@ -218,6 +218,15 @@ func _core_sound(t: int, near: String, news := "", good := -1, bad := -1, only :
 			_core_heard.rpc_id(peer, near, c.get("pos", Vector3.ZERO), int(c.get("sys", -1)), news, good, bad)
 
 
+## Host: its owners carry their Core off on foot. had = the team that held it (-1 =
+## none did): to them one was taken, to its owners it is good news (vision, 29 Dec).
+func _got_back(t: int, near: String, had: int) -> void:
+	if had >= 0:
+		_core_sound(t, near, "core_taken", t, had)
+	else:
+		_core_sound(t, near)
+
+
 func _tell_own(t: int, title: String, text: String) -> void:
 	if out.has(t):
 		return   # its people watch: nothing is theirs to do
@@ -243,7 +252,7 @@ func _core_heard(near: String, pos: Vector3, sys: int, news: String, good: int, 
 		var mood := 0
 		if team >= 0 and team == bad:
 			mood = -1
-		elif team >= 0 and (team == good or (news == "team_out" and not out.has(team))):
+		elif team >= 0 and (team == good or (news in ["team_out", "core_loose"] and not out.has(team))):
 			mood = 1
 		Sfx.news(news, mood)
 	# Systems can share coordinates: only what happens in your own system is near.
@@ -1175,6 +1184,7 @@ func _step_on_foot(t: int, c: Dictionary) -> void:
 			c.state = "carried"
 			c.carrier = s.ship_id
 			c.base = 0
+			var had := int(c.holder)
 			if cr.team == t:
 				c.holder = -1
 				c.countdown = countdown_time()
@@ -1185,7 +1195,7 @@ func _step_on_foot(t: int, c: Dictionary) -> void:
 				_taker[t] = cr.team
 				_core_sound(t, "core_handoff", "core_taken", cr.team, t)
 			else:
-				_core_sound(t, "core_handoff")
+				_got_back(t, "core_handoff", had)
 			if cr.team != t:
 				_tell_stolen(t, s)
 			else:
@@ -1391,7 +1401,8 @@ func _drop_core(t: int, pos: Vector3, why: String) -> void:
 	if moved != "":
 		why += ", " + moved
 	arena.log_event("core_dropped", {"team": t, "why": why, "was": was})
-	_core_sound(t, "core_drop")
+	# Loose, it is anybody's: every team hears it, once a drop, flat: from beside it the same knock.
+	_core_sound(t, "", "core_loose", -1, t)
 	# One colon, "loose" once (vision, QA r15): "CORE: BLUE CORE knocked loose (its carrier was destroyed)".
 	_announce_all("CORE", "%s CORE knocked loose (%s)" % [Clarity.TEAM_NAMES[t % 4], why])
 
@@ -1467,11 +1478,15 @@ func _step_core_safety(delta: float) -> void:
 		var was: String = c.state
 		var moved := _core_keep_safe(t)
 		if moved != "":
-			_core_sound(t, "core_drop")
+			if was == "dropped":
+				_core_sound(t, "core_drop")
 			var text := "%s CORE %s%s" % [Clarity.TEAM_NAMES[t % 4], moved, " (it was in a vault there)" if was != "dropped" else ""]
 			# A devourer's own "nothing is left" notice lands in the same
 			# moment and would cover this one: say it a few seconds later.
-			get_tree().create_timer(4.0).timeout.connect(func(): _announce_all("CORE", text))
+			get_tree().create_timer(4.0).timeout.connect(func():
+				_announce_all("CORE", text)
+				if was != "dropped" and c.state == "dropped":
+					_core_sound(t, "", "core_loose", -1, t))   # out of a vault: loose only now, and heard with its line
 
 
 func _try_pickup(t: int) -> void:
@@ -1493,12 +1508,17 @@ func _try_pickup(t: int) -> void:
 	if best.team == t:
 		c.state = "carried"
 		c.carrier = best.ship_id
-		_core_sound(t, "core_grab")
-		if c.holder >= 0:
-			for peer in arena.crew:
-				var own: bool = _peer_team(peer) == t
-				arena._tile_notice_to(peer, "CORE", "Your team has its Core back. It is off enemy maps." if own \
-						else "%s retook their Core. It is off your maps." % Clarity.TEAM_NAMES[t % 4])
+		# To whoever had it last one was taken, to its owners it is good news.
+		_core_sound(t, "core_grab", "core_taken", t, int(c.holder) if c.holder >= 0 else int(_taker.get(t, -1)))
+		# Whoever read that it was loose or stolen reads that this is over (vision, 29 Dec).
+		told_all += 1
+		for of in teams:
+			_told_at[of] = clock
+		for peer in arena.crew:
+			var say := CoreWords.back(t, -1 if arena.team_out(_peer_team(peer)) else _peer_team(peer), c.holder >= 0)
+			arena._tile_notice_to(peer, "CORE", say)
+		if arena.crew.is_empty():
+			print("[match] CORE: %s" % CoreWords.back(t, -1, c.holder >= 0))
 		c.holder = -1
 		c.countdown = countdown_time()
 		return
@@ -4090,10 +4110,13 @@ func run_core_hide_test() -> void:
 	if cores_for(0)[t].state != "dropped" or not reveal_pos.has(t):
 		return fail.call("a loose Core must show to everyone")
 	# Its own team picks it up by touching it: gone from enemy eyes at once.
+	var loose := told_all
 	own.global_position = c.pos
 	await get_tree().create_timer(1.0).timeout
 	if c.state != "carried" or c.carrier != own_id:
 		return fail.call("setup: the owner did not pick it up (%s)" % c.state)
+	if told_all != loose + 2:   # its sound and its line
+		return fail.call("everybody read that the Core was loose, but not that its owners have it back (%d of 2 told)" % (told_all - loose))
 	var until := clock + 65.0   # past the next minute's reveal
 	while clock < until:
 		var leak := _core_leak(0, t)
@@ -8419,7 +8442,8 @@ func _shot_place(what: String) -> void:
 
 ## --shot-clear-way=dust|ring|disc|wind[,out][,turn]: the CLEAR WAY arrow at
 ## a region of that kind (clarity stills): nose on a gate behind it, or with
-## "out" where no gate lies ahead; "turn" looks away so the edge arrow shows.
+## "out" where no gate lies ahead, with "caught" inside a closed dust ring;
+## "turn" looks away so the edge arrow shows.
 func _shot_clear_way(what: String) -> void:
 	var opts := what.split(",")
 	var k: String = opts[0]
@@ -8473,6 +8497,18 @@ func _shot_clear_way(what: String) -> void:
 					break
 			if spot != Vector3.INF:
 				break
+		if "caught" in opts:   # inside a closed dust ring, flown over its rim
+			while not ClearWay.build(galaxy, sid, sy, clock, 50.0):
+				pass
+			spot = Vector3.INF
+			for i: int in ClearWay._shut:
+				var c: Vector3 = ClearWay._at_cell(sy, Vector2i(i % ClearWay.N, i / ClearWay.N)) + Vector3(0, -2450, 0)
+				var home: Vector3 = (sy.outposts.values()[0] if not sy.outposts.is_empty() else Vector3.ZERO)
+				var to: Vector3 = ((home - c) * Vector3(1, 0, 1)).normalized()
+				if ClearWay.blocked(galaxy, k, sy, sid, c + to * 1800.0, clock) and not ClearWay.blocked(galaxy, k, sy, sid, c, clock):
+					spot = c
+					aim = c + to * 10000.0
+					break
 		if spot == Vector3.INF:
 			continue
 		if "turn" in opts:

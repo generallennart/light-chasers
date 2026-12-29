@@ -20,6 +20,7 @@ uniform vec3 col_c : source_color = vec3(0.15, 0.2, 0.3);
 uniform float seed = 0.0;
 uniform float spin = 0.01;
 uniform vec3 light_dir = vec3(0.0, 0.0, 1.0);
+global uniform vec3 lc_day;   // what is left of the star's daylight (WorldArt.paint_day): 1 = all of it
 
 uniform vec4 lumps[2];     // kind 7: middle and radius of its two lumps, in radii: one takes the light from the other
 uniform float unit = 1.0;   // kind 7: metres of its mesh that count as one radius
@@ -424,7 +425,7 @@ void fragment() {
 		float slope = dot(normalize((MODEL_MATRIX * vec4(bump, 0.0)).xyz), L) - ndl;   // towards the star or away from it
 		day *= clamp(1.0 + slope * 1.25, 0.4, 1.4);
 	}
-	ALBEDO = (alb * (sky + 1.05 * day) + vec3(spec * 0.5)) * limb + back + night_glow;
+	ALBEDO = (alb * (sky + 1.05 * day * lc_day) + spec * 0.5 * lc_day) * limb + back + night_glow;
 	if (kind == 5) {
 		// No sun: two faint lights from the sky, the wider the paler, so relief
 		// reads all round and one side is plainly the brighter one.
@@ -451,6 +452,6 @@ void fragment() {
 			fill *= 1.0 + 1.5 * dim;
 			back = vec3(0.30, 0.31, 0.34) * pow(1.0 - mu, 2.5) * 0.30 * dim;
 		}
-		ALBEDO = alb * (1.15 * sun + vec3(0.22, 0.25, 0.3) * (0.5 + 1.1 * fill)) * mix(0.8, 1.0, limb) + (kind == 7 ? back : vec3(0.0));
+		ALBEDO = alb * (1.15 * sun * lc_day + vec3(0.22, 0.25, 0.3) * (0.5 + 1.1 * fill)) * mix(0.8, 1.0, limb) + (kind == 7 ? back : vec3(0.0));
 	}
 }
