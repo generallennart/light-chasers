@@ -2618,7 +2618,7 @@ func _update_volley_label() -> void:
 		_incoming.text = _incoming.text.get_slice("\n", 0)
 	_place_incoming()
 	var ready: bool = lines.size() > 0 and lines[0].begins_with("VOLLEY READY")
-	if ready and not _was_ready:
+	if ready and not _was_ready and not designing:   # nobody fires from the builder
 		Clarity.sound("ui_volley_ready")
 	_was_ready = ready
 	_volley_label.modulate = Color.WHITE if ready else Color(1, 1, 1, 0.75)   # never blue on an orange star

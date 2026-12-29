@@ -215,6 +215,7 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | GDC 2020 | PMSFX - Shattering Bricks | PM_SB_SOURCE_16 Impact brick rock dirt gravel single hit.wav, PM_SB_SOURCE_61 Impact brick rock dirt gravel single hit.wav |
 | GDC 2024 | BluezoneCorp - Stone Impact | Bluezone_BC0297_stone_impact_hammer_015.wav |
 | GDC 2024 | Pole Position - Beechcraft Baron 58 1969 | Beechcraft Baron 58 - t12 - VAR SFX - Stall Warning - MS Decoded - RSM191.wav |
+| GDC 2024 | Mechanical Wave - Cardboard and Paper | OBJPack_Big Cardboard Box Impact_ 02_MWSFX_CDAP.wav |
 | GDC 2017 | Gamemaster Audio -  Explosion Sound Pack | explosion_med_long_tail_01.wav |
 | GDC 2018 | SoundMorph - STEAMPUNK WEAPONS | Steampunk Weapons - Firestorm Flamer - set_1.wav |
 | GDC 2017 | Fascinated Sound - Scene Shop Tool Box | Compressed Air 06 Hiss and Spurt.wav |
@@ -228,7 +229,6 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | GDC 2015 | Timothy McHugh -  Barefoot on Metal | FOOTSTEP - Metal Board Land Barefoot Male - 1.wav |
 | GDC 2018 | UberDuo - The Cabin Audio Playset | Switch,ElectricalPanelBreaker,On.wav |
 | GDC 2017 | SoundHolder -  Metal Contact | contact small metal box lid subtle hits with finger resonate mono.wav |
-| GDC 2020 | Badlands Sound - Fishing Tackle Box | Setting Down Metal Tackle Box From Metal Bucket, 03.wav |
 | GDC 2020 | Badlands Sound - Fishing Tackle Box | Picking Up Metal Tackle Box Onto Wood Table, 01.wav |
 | GDC 2020 | Badlands Sound - Fishing Tackle Box | Lifting Metal Tackle Box From Metal Bucket, 01.wav |
 | GDC 2017 | Hammer & Spark Audio Production - Warrior IFV Custom Vehicle Recording | WR_INT_Turret Movements_Short_Troop Area POV_Mono.wav |

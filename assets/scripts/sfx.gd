@@ -25,7 +25,7 @@ const MIX := {
 	"door_close": [-8.0, 12.0], "hatch": [-6.0, 14.0], "footstep_metal": [-13.0, 6.0], "interior_hum_loop": [-14.0, 10.0],
 	"pickup": [-8.0, 6.0], "put_down": [-8.0, 8.0], "plug_in": [-6.0, 8.0], "charge_loop": [-12.0, 5.0],
 	"cell_ready": [-8.0, 8.0], "power_off": [-7.0, 14.0], "man_station": [-8.0, 6.0], "extinguish_loop": [-8.0, 8.0],
-	"build_place": [-6.0, 0.0], "build_remove": [-6.0, 0.0], "build_invalid": [-6.0, 0.0],
+	"build_place": [-6.0, 0.0], "build_remove": [-6.0, 0.0], "build_invalid": [-6.0, 0.0], "deal_done": [-9.0, 0.0],
 	"ui_hover": [-10.0, 0.0], "ui_back": [-6.0, 0.0],
 	"ion_fire": [-6.0, 55.0], "missile_ignite": [-6.0, 70.0], "shot_intercept": [-6.0, 60.0],
 	# v4: every part family breaks with its own sound; ship deaths in beats.
@@ -125,7 +125,7 @@ const WORK := ["mine_rock_loop", "mine_metal_loop", "mine_piece", "bin_stone", "
 	"dock_out", "dock_in", "dock_work_loop", "yard_loop", "yard_done",
 	"kit_aboard", "post_unfold_loop", "post_part", "post_stands", "fab_press", "fab_ready", "load_switch", "plate_bolt"]
 ## UI clicks and building sounds count as crew & interface.
-const CREW_EXTRA := ["seat_knock", "gun_mount", "step_out", "step_in", "view_moves", "mate_step", "spill_knock", "drone_aboard", "crew_fall", "zoltan_burst", "crystal_close", "crystal_open", "airless_loop", "drone_break", "hand_shot", "hand_shot_drone", "wake_medbay", "wake_clone", "wake_tick", "take_throw", "take_drop", "door_bolt", "door_unbolt", "door_pry_loop", "tele_out", "tele_in", "pod_launch", "pod_land", "spike_hit", "hatch_force_loop", "eva_out", "eva_in", "ui_hover", "ui_back", "ui_click", "build_place", "build_remove", "build_invalid"]
+const CREW_EXTRA := ["seat_knock", "gun_mount", "step_out", "step_in", "view_moves", "mate_step", "spill_knock", "drone_aboard", "crew_fall", "zoltan_burst", "crystal_close", "crystal_open", "airless_loop", "drone_break", "hand_shot", "hand_shot_drone", "wake_medbay", "wake_clone", "wake_tick", "take_throw", "take_drop", "door_bolt", "door_unbolt", "door_pry_loop", "tele_out", "tele_in", "pod_launch", "pod_land", "spike_hit", "hatch_force_loop", "eva_out", "eva_in", "ui_hover", "ui_back", "ui_click", "build_place", "build_remove", "build_invalid", "deal_done"]
 ## A short sound per category for the Settings test button.
 const TEST_SOUND := {"master": "explosion_small", "combat": "cannon_fire_m", "space": "sp_thunder", "alerts": "alert_fire", "crew": "door"}
 static var _vol: Dictionary = {}       # category or "master" -> dB
@@ -387,6 +387,17 @@ static func play(name: String, pos: Vector3, volume_db := 0.0, pitch_var := 0.06
 	return p
 
 
+## A press of yours was refused, wherever you pressed: always this one sound,
+## and a hand that presses again at once hears it once.
+static var _refused_ms := -1000
+
+static func refused() -> void:
+	if Time.get_ticks_msec() - _refused_ms < 300:
+		return
+	_refused_ms = Time.get_ticks_msec()
+	ui("build_invalid")
+
+
 ## A flat sound for the HUD (alarms, ready chimes, clicks).
 ## Set while a ship of yours is being taken: the regular "guns ready" tick
 ## steps back, so the breaker throws are the only pulse you hear (vision).
@@ -558,10 +569,12 @@ static func news(name: String, mood: int) -> void:
 ## the news bus like news(), but at once and without a queue, so it can be
 ## timed and stops when the beats stop.
 static var news_last := ""   # the last news sound asked for, for the guards
+static var news_last_ms := -100000
 
 
 static func news_beat(name: String, db := 0.0) -> void:
 	news_last = name
+	news_last_ms = Time.get_ticks_msec()
 	if not _ok():
 		return
 	var s := stream(name)

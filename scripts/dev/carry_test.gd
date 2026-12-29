@@ -77,6 +77,11 @@ func _client() -> void:
 				print("CARRY FAIL: over the match: open %s, refusal on the strip %s, team design %s" % [mb.is_open, told, arena.economy.team_designs])
 				get_tree().quit(1)
 				return
+			var ans: Array = arena.economy.view.answers
+			if not (true in ans and false in ans):   # the order taken, the broken ship refused: a sound for each
+				print("CARRY FAIL: the client was answered %s, not one yes and one no" % [ans])
+				get_tree().quit(1)
+				return
 			mb.close()
 			print("CARRY CLIENT PASS: sees %s with %d cells after %.0f s, from the builder over the match" % [SHIP, want, t])
 			await _wait(14.0)
@@ -163,6 +168,8 @@ func _host() -> void:
 					print("CARRY FAIL: the host never heard that the client designs")
 				print("CARRY PASS: %s afloat for team %d after %.0f s; broken ship refused: %s" % [SHIP, s.team, t, arena.economy.last_refused])
 				await _wait(10.0)   # the client checks its side, then closes the builder
+				if not arena.economy.view.answers.is_empty():
+					print("CARRY FAIL: the host hears the answer to a press of the client: %s" % [arena.economy.view.answers])
 				if arena.crew.values().any(func(c): return c.get("designing", false)):
 					print("CARRY FAIL: still 'designing' after the client closed the builder")
 				get_tree().quit(0)
