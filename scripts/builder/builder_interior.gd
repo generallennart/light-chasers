@@ -19,8 +19,9 @@ const FOUR := [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 0, 1), Vector3
 ## doors: Doorways keys built (Dictionary or Array); cell_rect: Callable(
 ## Vector3i cell, Vector3i size) -> Rect2 on the editor.
 ## lay: a cached analyse() result (the builder keeps one per edit); times:
-## walk seconds beside each station.
-static func draw(ed: Control, entries: Array, layer: int, cell_rect: Callable, doors = {}, lay := {}, times := true) -> void:
+## walk seconds beside each station; real: the rooms themselves lie under it;
+## walk: the ways too (true = all, a cell = only the way to that room).
+static func draw(ed: Control, entries: Array, layer: int, cell_rect: Callable, doors = {}, lay := {}, times := true, real := false, walk = true) -> void:
 	if lay.is_empty():
 		lay = analyse(entries, doors)
 	var plan: Dictionary = lay.plan
@@ -32,7 +33,7 @@ static func draw(ed: Control, entries: Array, layer: int, cell_rect: Callable, d
 	var font := ThemeDB.fallback_font
 	# 1) Floor plans.
 	for s: Vector3i in plan:
-		if s.y != layer:
+		if s.y != layer or real:
 			continue
 		var r := _spot_rect(s, cell_rect, sp)
 		var c := Vector3i(_div(s.x), s.y, _div(s.z))
@@ -80,7 +81,7 @@ static func draw(ed: Control, entries: Array, layer: int, cell_rect: Callable, d
 	var prev: Dictionary = lay.prev
 	for s: Vector3i in prev:
 		var p: Vector3i = prev[s]
-		if p == s or (s.y != layer and p.y != layer):
+		if walk is not bool or not walk or p == s or (s.y != layer and p.y != layer):
 			continue
 		if s.y != p.y:
 			continue   # ladders: drawn with the deck hatch
@@ -92,6 +93,8 @@ static func draw(ed: Control, entries: Array, layer: int, cell_rect: Callable, d
 		if s.y != layer:
 			continue
 		var r := _spot_rect(s, cell_rect, sp)
+		if lay.time.has(s) and not _asked(walk, Vector3i(_div(s.x), s.y, _div(s.z))):
+			continue
 		if lay.time.has(s):
 			# The route to this station, bright.
 			var q: Vector3i = s
@@ -225,6 +228,11 @@ static func _speed(s: Vector3i, at: Dictionary, types: Array) -> float:
 
 
 ## Cell index of a spot coordinate (spots -1..1 around 3 * cell).
+## Is the way to this station asked for: all of them, or one room's cells.
+static func _asked(walk, cell: Vector3i) -> bool:
+	return walk if walk is bool else (walk as Array).has(cell)
+
+
 static func _div(v: int) -> int:
 	return int(floor((v + 1) / 3.0))
 

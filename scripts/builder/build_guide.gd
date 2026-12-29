@@ -409,7 +409,7 @@ func _steps() -> Array:
 		{"text": "See the marks on the ship and the list on the right: [b]NO HATCH[/b]. Crew need a way on and off. Click [b]Fix[/b] in the list, or place a Hatch on the dashed spot.",
 			"ui": func(): return b._checks,
 			"check": func(): return _has("hatch")},
-		{"text": "The blue lines are where your crew walk; the orange gaps are [b]doors[/b], added by themselves. Press [b]Doors (D)[/b] and [b]right-click[/b] the orange door next to the cockpit.",
+		{"walk": true, "text": "The blue lines are where your crew walk; the orange gaps are [b]doors[/b], added by themselves. Press [b]Doors (D)[/b] and [b]right-click[/b] the orange door next to the cockpit.",
 			"ui": func(): return b._door_box if not b.door_mode else null,
 			"door": func(): return Doorways.key(Vector3i(0, 0, -2), Vector3i(0, 0, -1)), "here": "RIGHT-CLICK",
 			"check": func(): return _issue("no_door") >= 0},

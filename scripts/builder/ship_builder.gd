@@ -263,7 +263,11 @@ var _hover_door = null               # Vector4i under the cursor in door mode
 var _door_box: CheckBox
 var _lay: Dictionary = {}            # cached door layout, cleared when cells change
 var _auto_door_box: CheckBox
-var show_all := false
+var show_all := true               # the picture shows the finished ship, closed (vision, 29 Dec); H opens it
+var _turning := true               # it turns slowly until you touch it
+const TURN := 0.12                 # rad/s
+var _look_note: Label              # names the key, on the picture
+var _point_box: MeshInstance3D     # the part you point at in the plan
 var bounds := MIN_BOUNDS
 
 var _undo: Array = []
@@ -286,8 +290,6 @@ var _caps_root: Node3D   # shield bubbles (Cosmoteer caps) of the placed generat
 const CAP_COLOR := Color(0.62, 0.5, 1.0, 0.16)
 var _preview_root: Node3D
 var _preview_sig := ""
-var _decal_l: Label3D
-var _decal_r: Label3D
 var _sign: HullSign = null
 var _sign_at := []   # [[cell, side], ...] of the signs it shows
 var _hover := Vector3i(0, 0, 0)
@@ -672,6 +674,9 @@ func _process(delta: float) -> void:
 		_redraw_t = 0.0
 	_focus_t = maxf(0.0, _focus_t - delta)
 	_added_t = maxf(0.0, _added_t - delta)
+	if _turning and _whole() and not _orbit_down:
+		_cam_yaw += delta * TURN
+	_show_pointed()
 	# Smooth camera.
 	var k := 1.0 - exp(-delta * 12.0)
 	_cam_target = _cam_target.lerp(_cam_goal_target, k)
@@ -717,20 +722,6 @@ func _build_world() -> void:
 	w.add_child(_caps_root)
 	_preview_root = Node3D.new()
 	w.add_child(_preview_root)
-	for side in [-1, 1]:
-		var d := Label3D.new()
-		d.font_size = 72
-		d.pixel_size = 0.012
-		d.outline_size = 0
-		d.modulate = Color(1, 1, 1, 0.55)
-		d.double_sided = false
-		d.no_depth_test = false
-		d.rotation_degrees = Vector3(0, 90 * -side, 0)
-		w.add_child(d)
-		if side < 0:
-			_decal_l = d
-		else:
-			_decal_r = d
 	_place_camera(true)
 
 
@@ -746,7 +737,7 @@ func _place_camera(snap := false) -> void:
 func _apply_camera() -> void:
 	if _camera == null:
 		return
-	var t := _cam_target + Vector3(0, layer, 0)
+	var t := _cam_target + Vector3(0, _ship_mid if _whole() else float(layer), 0)
 	var off := Vector3(sin(_cam_yaw) * cos(_cam_pitch), sin(_cam_pitch), cos(_cam_yaw) * cos(_cam_pitch)) * _cam_dist
 	_camera.position = t + off
 	_camera.look_at(t, Vector3.UP)
@@ -779,8 +770,12 @@ func _part_color(type: String, p: Vector3i) -> Color:
 
 ## 0 = on the deck you edit (or all decks shown), 1 = above (hidden),
 ## 2 = below (dimmed).
+func _whole() -> bool:
+	return _paint_peek or show_all and not build3d and view_axis == 0
+
+
 func _deck_state(p: Vector3i, sz: Vector3i) -> int:
-	if show_all or _paint_peek or (attach3d and build3d):
+	if _whole() or (attach3d and build3d):
 		return 0
 	if view_axis == 1:
 		if slice_z >= p.z and slice_z < p.z + sz.z:
@@ -862,6 +857,7 @@ func _dim(node: Node) -> void:
 
 func _rebuild() -> void:
 	_ed_dirty = true
+	_plan_stale = true
 	if _ship_root == null:
 		return
 	_rebuild_owner()
@@ -873,7 +869,7 @@ func _rebuild() -> void:
 		var e: Array = cells[p]
 		var sz := DesignLib.footprint(e[0], e[3])
 		var state := _deck_state(p, sz)
-		var inside: bool = show_inside and state != 1 and not show_all and not _paint_peek and not e[4] and view_axis == 0 and not (attach3d and build3d)
+		var inside: bool = show_inside and state != 1 and not _whole() and not e[4] and view_axis == 0 and not (attach3d and build3d)
 		var cone := ""
 		if DesignLib.has_nozzle(e[0]) and state == 0 and not e[4]:
 			cone = str(_exhaust_blocked_any(p, e))
@@ -914,8 +910,14 @@ func _rebuild() -> void:
 			_nodes.erase(p)
 	_draw_deck()
 	_draw_arcs()
+	var whole := _whole()
+	_frame_ship()
+	for n in [_deck_plane, _grid, _labels_root]:
+		n.visible = not whole
+	if _look_note:
+		_look_note.visible = not build3d and view_axis == 0
+		_look_note.text = "H  look inside" if whole else "H  close the ship"
 	_place_signs()
-	_place_decals()
 	_refresh_info()
 	_refresh_decks()
 
@@ -1131,36 +1133,9 @@ func _place_signs() -> void:
 	if not HullSign.wears(_design()):
 		return
 	var at := HullSign.places(_owner, func(o: Vector3i) -> String: return cells[o][0])
-	_sign_at = at.filter(func(p): return not cells[_owner[p[0]]][4] and (show_all or _paint_peek or p[0].y <= layer))
+	_sign_at = at.filter(func(p): return not cells[_owner[p[0]]][4] and (_whole() or p[0].y <= layer))
 	_sign = HullSign.preview(_sign_at, TEAM)
 	_ship_root.add_child(_sign)
-
-
-## The ship's name on both flanks of the main deck, in the paint.
-func _place_decals() -> void:
-	var lo := Vector3i(1 << 20, 0, 1 << 20)
-	var hi := -lo
-	for p in _owner:
-		lo = Vector3i(mini(lo.x, p.x), 0, mini(lo.z, p.z))
-		hi = Vector3i(maxi(hi.x, p.x), 0, maxi(hi.z, p.z))
-	var show: bool = hi.x >= lo.x and design_name.strip_edges() != "" and (show_all or _paint_peek or (layer == 0 and not show_inside))
-	for d in [_decal_l, _decal_r]:
-		d.visible = show
-		d.text = design_name.to_upper()
-	if not show:
-		return
-	var mid := (lo.z + hi.z) * 0.5
-	var len := float(hi.z - lo.z + 1)
-	var fs := clampi(int(len * 9.0), 28, 96)
-	for d in [_decal_l, _decal_r]:
-		var side := -1 if d == _decal_l else 1
-		var room := Vector2(lo.z - 0.5, hi.z + 0.5)
-		for p in _sign_at:   # beside the team's shape, on the longer half
-			if p[1].x == side and p[0].y == 0:
-				var z: float = p[0].z + p[3].z
-				room = Vector2(room.x, z - p[2] - 0.1) if z > mid else Vector2(z + p[2] + 0.1, room.y)
-		d.font_size = mini(fs, maxi(16, int((room.y - room.x) * 100.0 / (0.7 * maxf(d.text.length(), 1.0)))))
-		d.position = Vector3(lo.x - 0.53 if side < 0 else hi.x + 0.53, 0.0, (room.x + room.y) * 0.5)
 
 
 func _fit_bounds() -> void:
@@ -2906,6 +2881,33 @@ func _unhandled_input(event: InputEvent) -> void:
 			_key(event)
 
 
+## The room you point at in the plan lights up on the ship in the picture.
+func _show_pointed() -> void:
+	if _point_box == null:
+		_point_box = MeshInstance3D.new()
+		_point_box.mesh = BoxMesh.new()
+		var m := StandardMaterial3D.new()
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.no_depth_test = true
+		m.albedo_color = Color(1, 1, 1, 0.42)
+		_point_box.material_override = m
+		_vp3d.add_child(_point_box)
+	var on: bool = _whole() and _hand_empty and _hover_ok and _owner.has(_hover) and not _auto.has(_owner[_hover])
+	_point_box.visible = on
+	if on:
+		var a: Vector3i = _owner[_hover]
+		var sz := DesignLib.footprint(cells[a][0], cells[a][3])
+		(_point_box.mesh as BoxMesh).size = Vector3(sz) + Vector3.ONE * 0.08
+		_point_box.position = _center(a, sz)
+
+
+func _set_whole(on: bool) -> void:
+	show_all = on
+	_rebuild()
+	_say("Look inside off (H): the 3D picture shows the finished ship." if on else "Look inside on (H): the 3D picture is cut open at your deck.")
+
+
 ## 3D preview: drag orbits, wheel zooms.
 func _preview_input(event: InputEvent) -> void:
 	_ed_dirty = true
@@ -2913,6 +2915,7 @@ func _preview_input(event: InputEvent) -> void:
 		_build3d_input(event)
 		return
 	if event is InputEventMouseButton:
+		_turning = false
 		if event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
 			_orbit_down = event.pressed
 		elif event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_UP:
@@ -2952,7 +2955,7 @@ func _set_build3d(on: bool) -> void:
 		_pin_box.move_child(_vp3d_box, 0)
 		_vp3d_box.set_anchors_preset(Control.PRESET_TOP_LEFT)
 		_vp3d_box.custom_minimum_size = Vector2(360, 250)
-		_vp3d_box.tooltip_text = "Live 3D preview. Drag to turn, wheel to zoom, H shows all decks."
+		_vp3d_box.tooltip_text = "Live 3D preview. Drag to turn, wheel to zoom, H looks inside or closes the ship."
 		_ed.visible = true
 		_say("3D build off (B): back to the deck grid.")
 	_hover_ok = false
@@ -3259,7 +3262,7 @@ func _key(event: InputEventKey) -> void:
 	elif k == KEY_K:
 		_auto_box.button_pressed = not auto_skin
 	elif k == KEY_H:
-		_all_box.button_pressed = not show_all
+		_all_box.button_pressed = show_all
 	elif k == KEY_R:
 		rot = 1 - rot
 		var sz := DesignLib.footprint(tool, rot)
@@ -3276,7 +3279,6 @@ func _key(event: InputEventKey) -> void:
 		interior_view = show_inside
 		_say("Inside view on: the deck you edit is cut open." if show_inside else "Inside view off: closed hull.")
 		_rebuild()
-		_place_decals()
 	elif k == KEY_O:
 		_auto_door_box.button_pressed = not auto_doors
 	elif k == KEY_TAB:
@@ -3307,6 +3309,24 @@ func _key(event: InputEventKey) -> void:
 	_place_camera()
 
 
+## The whole ship fills the picture, also while it grows, until you turn it yourself.
+func _frame_ship() -> void:
+	if not _whole() or not _turning or _owner.is_empty():
+		return
+	var lo := Vector3(INF, INF, INF)
+	var hi := -lo
+	for p in _owner:
+		lo = lo.min(Vector3(p) - Vector3.ONE * 0.5)
+		hi = hi.max(Vector3(p) + Vector3.ONE * 0.5)
+	var mid := (lo + hi) * 0.5
+	var far := 0.0   # the cell farthest from the middle, seen from above: it swings by as the ship turns
+	for p in _owner:
+		far = maxf(far, Vector2(p.x - mid.x, p.z - mid.z).length() + 0.6)
+	_ship_mid = mid.y
+	_cam_goal_target = Vector3(mid.x, 0, mid.z)
+	_cam_goal_dist = clampf(far * 1.68 + (hi.y - lo.y) * 0.5 + 1.6, 6.0, 220.0)
+
+
 func _focus() -> void:
 	var r := 3.0
 	var c := Vector3.ZERO
@@ -3314,6 +3334,8 @@ func _focus() -> void:
 		r = maxf(r, Vector3(p).length())
 	_cam_goal_target = c
 	_cam_goal_dist = maxf(14.0, r * 2.6)
+	_turning = true
+	_frame_ship()
 	_ed_fit()
 
 
@@ -4048,7 +4070,7 @@ func _build_ui() -> void:
 	_rare_btn = Button.new()
 	_rare_btn.toggle_mode = true
 	_rare_btn.focus_mode = Control.FOCUS_NONE
-	_rare_btn.tooltip_text = "Rarely needed: Attach, All decks, Walk times."
+	_rare_btn.tooltip_text = "Rarely needed: Attach, Look inside, Walk times."
 	_rare_btn.add_theme_font_size_override("font_size", 13)
 	mflow.add_child(_rare_btn)
 	_rare_row = HFlowContainer.new()
@@ -4062,8 +4084,8 @@ func _build_ui() -> void:
 		_rebuild()
 		_say("Attach on (X): in 3D, click any face of the ship to build on the cell next to it. Right-click removes the part you point at." if on else "Attach off (X): 3D build places on the deck slice."))
 	_attach_box.tooltip_text = "3D attach mode: parts snap onto the face you click, like bricks. Works on every deck at once."
-	_all_box = _toggle(_rare_row, "All decks (H)", show_all, func(on): show_all = on; _rebuild(); _say("All decks on (H): the 3D picture shows the whole ship." if on else "All decks off (H): the 3D picture is cut open at your deck."))
-	_all_box.tooltip_text = "The 3D preview shows every deck instead of cutting above the one you edit."
+	_all_box = _toggle(_rare_row, "Look inside (H)", not show_all, func(on): _set_whole(not on))
+	_all_box.tooltip_text = "The 3D picture is cut open at the deck you edit. Off: the finished ship from outside."
 	_times_box = _toggle(_rare_row, "Walk times", show_times, func(on): show_times = on; _say("Walk times on: seconds on foot from the cockpit to each station." if on else "Walk times off."))
 	_times_box.tooltip_text = "Seconds a crew member walks from the cockpit to each station."
 	for row in [tbox, mflow, _rare_row]:
@@ -4148,11 +4170,20 @@ func _build_ui() -> void:
 	_vp3d_box.reparent(_pin_box)
 	_vp3d_box.custom_minimum_size = Vector2(360, 250)
 	_vp3d_box.gui_input.connect(_preview_input)
-	_vp3d_box.tooltip_text = "Live 3D preview. Drag to turn, wheel to zoom, H shows all decks."
+	_look_note = Label.new()
+	_look_note.add_theme_font_size_override("font_size", 13)
+	_look_note.position = Vector2(8, 6)
+	_look_note.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var ln := StyleBoxFlat.new()
+	ln.bg_color = Color(0.02, 0.03, 0.055, 0.8)
+	ln.set_content_margin_all(4)
+	_look_note.add_theme_stylebox_override("normal", ln)
+	_vp3d_box.add_child(_look_note)
+	_vp3d_box.tooltip_text = "Live 3D preview. Drag to turn, wheel to zoom, H looks inside or closes the ship."
 	_name_edit = LineEdit.new()
 	_name_edit.placeholder_text = "Ship name"
 	_name_edit.add_theme_font_size_override("font_size", 20)
-	_name_edit.text_changed.connect(func(t): _do_op({"op": "name", "name": t}); _place_decals(); _refresh_info())
+	_name_edit.text_changed.connect(func(t): _do_op({"op": "name", "name": t}); _refresh_info())
 	rbox.add_child(_name_edit)
 	draw_along.build_row(rbox)
 	var crow := HBoxContainer.new()
@@ -4990,6 +5021,7 @@ func _set_layer(l: int) -> void:
 ## hull so you see it, and opens again once the mouse is back on the grid
 ## (the cut-open picture showed almost none of it, 2026-12-23).
 var _paint_peek := false
+var _ship_mid := 0.0
 
 
 func _set_peek(on: bool) -> void:
@@ -4997,7 +5029,6 @@ func _set_peek(on: bool) -> void:
 		return
 	_paint_peek = on
 	_rebuild()
-	_place_decals()
 
 
 func _refuse(at: Vector3i) -> void:
@@ -5615,6 +5646,47 @@ func _foot_taken(font: Font, lines: Array, top: float, foot: float) -> bool:
 
 
 var _draw_us := 0
+var _plan: RealPlan              # the ship's own rooms, under the signs
+var _plan_stale := true
+var _plan_deck := 0
+
+
+## Is the ground of the plan the ship itself? Not for the front and side sheets.
+func _real() -> bool:
+	return show_inside and view_axis == 0 and _ed_cs >= 2.0
+
+
+## Whose walking lines the plan shows (vision, 29 Dec; before that all, always):
+## every one while Doors or Walk times is on and in the lesson that speaks of
+## them, else only the room you point at.
+func _walk_shown():
+	if not _real() or door_mode or show_times or (_guide != null and _guide.active() and _guide.steps[_guide.index].get("walk", false)):
+		return true
+	if not _hover_ok or not _owner.has(_hover):
+		return false
+	return DesignLib.covered(_entry(_owner[_hover], cells[_owner[_hover]]))
+
+
+func _plan_ground() -> void:
+	if _plan == null:
+		_plan = RealPlan.new(ED_BG)
+		add_child(_plan)
+	_plan.aim(_ed.size, _ed_cs, -_ed_pan / _ed_cs, layer)
+	if not _plan_stale and _plan_deck == layer:
+		return
+	_plan_stale = false
+	_plan_deck = layer
+	var rooms := {}
+	for p in cells:
+		var e: Array = cells[p]
+		if e[4] or p.y > layer:
+			continue
+		var sz := DesignLib.footprint(e[0], e[3])
+		var plate: bool = Defs.family(e[0]) == "armor" or e[0] in ["wedge", "nose"]
+		var facing := _part_facing(p, e)
+		rooms[p] = {"what": "%s|%s|%s|%s" % [e[0], facing, sz, [paint.shade, paint.pattern] if plate else ""], "type": e[0], "sz": sz, "team": TEAM,
+			"at": _center(p, sz), "facing": facing, "mat": _mat(e[0], 0, false, p) if plate else null}
+	_plan.show_rooms(rooms, layer)
 
 
 func _draw_editor() -> void:
@@ -5631,6 +5703,10 @@ func _draw_editor_now() -> void:
 	var cs := _ed_cs
 	var o := _ed_origin()
 	ed.draw_rect(Rect2(Vector2.ZERO, ed.size), ED_BG)
+	var real := _real()
+	if real:
+		_plan_ground()
+		ed.draw_texture_rect(_plan.get_texture(), Rect2(Vector2.ZERO, ed.size), false)
 	# Blueprint grid: fine lines every cell, stronger every 5, axis brightest.
 	var x0 := int(floor((-o.x) / cs)) - 1
 	var x1 := int(ceil((ed.size.x - o.x) / cs)) + 1
@@ -5642,6 +5718,11 @@ func _draw_editor_now() -> void:
 	for z in range(z0, z1 + 1):
 		var sy := o.y + (z - 0.5) * cs
 		ed.draw_line(Vector2(0, sy), Vector2(ed.size.x, sy), ED_LINE5 if posmod(z, 5) == 0 else ED_LINE, 1.0)
+	if real and not _hand_empty and _hover_ok:   # a part in hand: the cells it may take, clear on the floors too
+		for x in range(_hover.x - 4, _hover.x + 6):
+			ed.draw_line(o + Vector2(x - 0.5, _hover.z - 4.5) * cs, o + Vector2(x - 0.5, _hover.z + 4.5) * cs, Color(0.6, 0.78, 1.0, 0.3), 1.0)
+		for z in range(_hover.z - 4, _hover.z + 6):
+			ed.draw_line(o + Vector2(_hover.x - 4.5, z - 0.5) * cs, o + Vector2(_hover.x + 4.5, z - 0.5) * cs, Color(0.6, 0.78, 1.0, 0.3), 1.0)
 	if mirror:
 		ed.draw_line(Vector2(o.x, 0), Vector2(o.x, ed.size.y), Color(OK_COLOR, 0.35), 2.0)
 	if mirror_fb:
@@ -5668,6 +5749,8 @@ func _draw_editor_now() -> void:
 		var e: Array = cells[a]
 		var sz := DesignLib.footprint(e[0], e[3])
 		if base_y >= a.y and base_y < a.y + sz.y:
+			if real and base_y < layer:
+				continue   # it lies there itself, under a dark veil
 			var r := _cell_rect(a, sz).grow(-1)
 			ed.draw_rect(r, below_col)
 			# The same flat room icon the deck itself uses, in its job colour.
@@ -5717,7 +5800,7 @@ func _draw_editor_now() -> void:
 		_draw_part(a, e, sz, 1.0)
 
 	if interior_view:
-		BuilderInterior.draw(_ed, _built(), layer, func(p: Vector3i, sz: Vector3i) -> Rect2: return _cell_rect(p, sz), doors, _analysis(), show_times)
+		BuilderInterior.draw(_ed, _built(), layer, func(p: Vector3i, sz: Vector3i) -> Rect2: return _cell_rect(p, sz), doors, _analysis(), show_times, real, _walk_shown())
 		for a in cells:   # planned parts have no floor plan yet: outline and name
 			var gz := DesignLib.footprint(cells[a][0], cells[a][3])
 			if cells[a][4] and layer >= a.y and layer < a.y + gz.y:
@@ -6470,7 +6553,7 @@ func _draw_room_tags() -> void:
 			continue
 		var r := _cell_rect(a, sz).grow(-1.0)
 		var acc: Color = _hue(t)
-		ed.draw_rect(r, Color(acc, 0.16 if interior_view else 0.0))
+		ed.draw_rect(r, Color(acc, 0.0 if not interior_view else 0.13 if _real() else 0.16))
 		ed.draw_rect(r, Color(acc, 0.8), false, 2.0 if minf(sz.x, sz.z) > 1 else 1.5)
 		if t in BeamArray.PIECES or not interior_view or t == "cargo":   # the array draws its own symbols
 			continue   # the part tile already shows its icon; storage rooms get one tag per room
@@ -6582,6 +6665,9 @@ func _tag(r: Rect2, t: String, name: String, col := Color(0.95, 0.97, 1.0)) -> v
 		var show_name := big and tw + 4.0 <= r.size.x
 		var c := r.get_center() - Vector2(0, (fs * 0.6) if show_name else 0.0)
 		var br := Rect2(c - Vector2(side, side) * 0.5, Vector2(side, side))
+		if _real():   # icon and name on one dark plate at the room's foot: the machine stays free
+			_foot_plate(r, t, name, col, acc, show_name, tw, fs)
+			return
 		ed.draw_rect(br.grow(2.0), Color(0.02, 0.03, 0.05, 0.85))
 		ed.draw_rect(br.grow(2.0), Color(acc, 0.9), false, 1.5)
 		var ic: Texture2D = RoomArt.tex("icon_" + RoomArt.icon_name(t))
@@ -6591,6 +6677,25 @@ func _tag(r: Rect2, t: String, name: String, col := Color(0.95, 0.97, 1.0)) -> v
 			var p := Vector2(r.get_center().x - tw * 0.5, br.end.y + fs + 3.0)
 			ed.draw_string_outline(font, p, name, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 4, Color(0, 0, 0, 0.9))
 			ed.draw_string(font, p, name, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+
+
+func _foot_plate(r: Rect2, t: String, name: String, col: Color, acc: Color, show_name: bool, tw: float, fs: int) -> void:
+	var font := ThemeDB.fallback_font
+	var side := clampf(_ed_cs * 0.56, 11.0, 26.0)
+	var wide := side + (tw + 5.0 if show_name else 0.0)
+	var apart := show_name and wide + 4.0 > r.size.x   # no room beside it: the icon in the corner, the name at the foot
+	var plates := [Rect2(r.position + Vector2(4, 4), Vector2(side, side)), Rect2(r.get_center().x - tw * 0.5 - 2.0, r.end.y - fs - 6.0, tw + 4.0, fs + 3.0)] if apart \
+		else [Rect2(r.get_center().x - wide * 0.5, r.end.y - side - 3.0, wide, side)]
+	for q: Rect2 in plates:
+		_ed.draw_rect(q.grow(1.5), Color(0.02, 0.03, 0.05, 0.88))
+		_ed.draw_rect(q.grow(1.5), Color(acc, 0.75), false, 1.0)
+	var ic: Texture2D = RoomArt.tex("icon_" + RoomArt.icon_name(t))
+	if ic:
+		_ed.draw_texture_rect(ic, Rect2(plates[0].position, Vector2(side, side)).grow(-side * 0.06), false, acc.lightened(0.3))
+	if show_name:
+		var foot: Rect2 = plates.back()
+		var p := Vector2(foot.position.x + 2.0, foot.end.y - 3.5) if apart else Vector2(foot.position.x + side + 2.0, foot.get_center().y + fs * 0.36)
+		_ed.draw_string(font, p, name, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
 
 
 func _built_types() -> Array:
@@ -6683,7 +6788,9 @@ func _draw_part(a: Vector3i, e: Array, sz: Vector3i, alpha: float) -> void:
 			ed.draw_string_outline(gf, Vector2(r.get_center().x - gw * 0.5, r.end.y - 3.0), "GHOST", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, 4, Color(0.02, 0.03, 0.05))
 			ed.draw_string(gf, Vector2(r.get_center().x - gw * 0.5, r.end.y - 3.0), "GHOST", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(0.85, 0.9, 1.0))
 		return
-	match t:
+	match "real" if _real() and alpha == 1.0 else t:
+		"real":
+			pass   # it stands there itself
 		"hull":
 			ed.draw_rect(r, Color(0.13, 0.16, 0.22, alpha))
 			ed.draw_rect(r.grow(-_ed_cs * 0.18), Color(0.17, 0.21, 0.29, alpha))
@@ -11169,6 +11276,11 @@ func _start_guide(lesson := "school") -> void:
 func _bench() -> void:
 	for i in 10:
 		await get_tree().process_frame
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--builder="):   # the lesson of a first visit may have put its own ship there
+			_load(a.trim_prefix("--builder="))
+	for i in 20:
+		await get_tree().process_frame
 	var t := Time.get_ticks_usec()
 	_refresh_info_now()
 	var t_check := (Time.get_ticks_usec() - t) / 1000.0
@@ -11182,5 +11294,12 @@ func _bench() -> void:
 	for i in 60:
 		await get_tree().process_frame
 	var t_frame := (Time.get_ticks_usec() - t) / 60000.0
+	_draw_us = 0
+	var d0 := 0
+	for i in 40:   # the mouse wanders over the plan: drawn anew every frame
+		_ed_dirty = true
+		await get_tree().process_frame
+		d0 = maxi(d0, int(RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)))
+	print("BUILDER BENCH moving: grid drawing %.1f ms a frame, up to %d draw calls" % [_draw_us / 40000.0, d0])
 	print("BUILDER BENCH %s: %d parts, check %.1f ms, place %.1f ms, frame %.1f ms (grid drawing %.1f ms)" % [design_name, cells.size(), t_check, t_place, t_frame, _draw_us / 60000.0])
 	get_tree().quit()

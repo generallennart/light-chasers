@@ -79,6 +79,7 @@ static func cutaway(type: String, team: int, facing := Vector3.ZERO, footprint :
 		node.scale = Vector3.ONE * 1.12
 	inner.add_child(node)
 	var icon: Dictionary = RoomArt.floor_icon(type, 1.25 if fx * fz == 1 else 2.0)
+	icon.root.name = "FloorSign"
 	icon.root.position = Vector3(-T * 0.18 * fx, y0 + 0.02, T * 0.22 * fz)
 	inner.add_child(icon.root)
 	return root
