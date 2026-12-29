@@ -32,6 +32,7 @@ func _run() -> void:
 	await get_tree().create_timer(2.0).timeout
 	var econ: Node = arena.economy
 	var rules: Node = arena.match_rules
+	Net.settings["bot_raid_value"] = 10000.0   # its one frigate is nearly a raid, and then a corvette comes before a warhead
 	econ.team_bots_on = false
 	econ.prints.clear()
 	for id in arena.ships.keys():
