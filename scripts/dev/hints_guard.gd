@@ -5569,7 +5569,8 @@ func _calm() -> String:
 		return "a person and a bot aboard read %s" % [names]
 	if not shape:
 		return "the two boarders' chips do not both show their team's shape (%s)" % [TeamSign.drawn]
-	if _ctl.ship_bar._keys[0][1] != "stand up and fix" or _ctl.ship_bar._foot.contains("stand up"):
+	# A broken medbay does not call the pilot out of a fight (vision, 29 Dec), in peace it does.
+	if _ctl.ship_bar._keys[0][1] != ("stand up" if ShipSystems.in_fight(_me, arena) else "stand up and fix") or _ctl.ship_bar._foot.contains("stand up"):
 		return "with a broken medbay F reads %s, the foot '%s'" % [_ctl.ship_bar._keys[0], _ctl.ship_bar._foot]
 	var chip: Rect2 = _ctl.ship_bar.foe_chip
 	var ink := get_viewport().get_texture().get_image().get_pixelv(Vector2i(chip.end - Vector2(10, 10)))
