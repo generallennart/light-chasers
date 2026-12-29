@@ -6257,14 +6257,14 @@ func _calm() -> String:
 		return "after the lock (%s) the hold is not told" % _ctl.pilot_locked()
 	if not _me.bots_left or bar.seats_now.has("gun2") or str(bar.seats_now.get("gun1", "NO ONE")).contains("NO ONE"):   # only guns somebody can fire
 		return "with the bots gone (%s) the crew's volleys read %s" % [_me.bots_left, bar.seats_now]
-	if not bar.note_now.begins_with("OFF: ") or not bar.note_now.contains("[P] choose what stays on"):
+	if not bar.note_now.begins_with("OFF: ") or not bar.note_now.contains("BALANCED   [P] change"):
 		return "at first the line about what is off reads '%s'" % bar.note_now
 	if _ctl.ship_bar._keys[0][1] != "stand up":
 		return "with nothing broken F reads '%s'" % [_ctl.ship_bar._keys[0]]
 	await _snap("calm_first")
 	await _wait(bar.OFF_WHOLE + 0.5)
 	var off: int = _me.offline_parts("control").size()
-	if hud.hold_shown or bar.note_now != "[P] %d system%s OFF" % [off, "" if off == 1 else "s"]:
+	if hud.hold_shown or bar.note_now != "%d system%s OFF   BALANCED   [P] change" % [off, "" if off == 1 else "s"]:
 		return "later the hold still stands (%s), the line reads '%s'" % [hud.hold_shown, bar.note_now]
 	# Tab brings both back whole.
 	_ctl._shot_info = true
@@ -6273,6 +6273,29 @@ func _calm() -> String:
 	_ctl._shot_info = false
 	if not whole:
 		return "with Tab the hold (%s) or the line '%s' is not whole" % [hud.hold_shown, bar.note_now]
+	# P answers each time, in a fight too: what the choice does once, then its name,
+	# and the calm line keeps it (vision, 29 Dec).
+	for k in 8:
+		for down: bool in [true, false]:
+			var e := InputEventKey.new()
+			e.keycode = KEY_P
+			e.physical_keycode = KEY_P
+			e.pressed = down
+			Input.parse_input_event(e)
+			await get_tree().process_frame
+		await _wait(0.6)
+		var name := StaysOn.name_of(_me)
+		var want: String = name + (": " + StaysOn.WHAT[name] if k < 4 else "")
+		var said: Array = [_ctl.plates.now.get("text", ""), _ctl.plates.aside.get("text", "")]
+		print("[hints] P %d: %s, under the bar '%s'" % [k + 1, said, bar.note_now])
+		if k in [1, 5]:
+			await _snap("p_answer_%d" % k)
+		if not _me.offline_parts("control").is_empty() and not "%s   [P] change" % name in bar.note_now:
+			return "%s is on, and P's hint reads '%s'" % [name, bar.note_now]
+		if said.filter(func(l): return StaysOn.is_line(l)).size() > 1:
+			return "P pressed again, and the old answer still stands: %s" % [said]
+		if not want in said or name != Defs.CP_MODES[(k + 1) % 4].name:
+			return "P pressed %d times: the choice is %s and the screen says %s" % [k + 1, name, said]
 	# Something burns and somebody is aboard.
 	for i in _me.types.size():
 		if Defs.family(_me.types[i]) == "medbay":
