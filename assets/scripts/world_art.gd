@@ -228,6 +228,13 @@ static func paint_light(light: DirectionalLight3D, star: Color, energy: float) -
 	RenderingServer.global_shader_parameter_set("lc_star", full)
 
 
+## The daylight on worlds, their air and their rings, which are lit by hand: all of
+## it from a burning star, a dim violet from one shut in crystal (turned 0..1).
+static func paint_day(turned: float) -> void:
+	var c := Vector3.ONE.lerp(Vector3(0.44, 0.33, 0.52), clampf(turned, 0.0, 1.0))
+	RenderingServer.global_shader_parameter_set("lc_day", c)
+
+
 ## Rim + two side fills (lighting that keeps hulls readable from any side).
 static func _fills(parent: Node, sun_dir: Vector3) -> void:
 	# Soft rim light from the far side so the dark side of hulls keeps its shape.

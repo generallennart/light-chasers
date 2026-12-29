@@ -672,10 +672,60 @@ func _do(line: String) -> void:
 			var s := _who(_arena(), "me")
 			s.global_basis = Basis.from_euler(Vector3(deg_to_rad(n.call(2)), deg_to_rad(n.call(1)), 0.0))
 			s.velocity = Vector3.ZERO
+		"star":   # star PROGRESS R TURN: my system turns to strange matter, so far (0..1); I look at its star from R of its radii off, its crystal turned by TURN degrees
+			var a := _arena()
+			var me := _who(a, "me")
+			var ph: Node = a.galaxy.phenomena
+			var sy: Dictionary = a.galaxy.system(a.galaxy.ship_system(me))
+			if not ph.seeds.has(sy.id):
+				ph.seed_system(sy.id, me.team)
+			ph.seeds[sy.id].at = ph.clock() - float(ph.seeds[sy.id].dur) * n.call(1)
+			if w.size() > 2:
+				var way: Vector3 = (me.global_position - sy.offset).normalized()
+				if w.size() > 3:
+					for q: Node3D in a.galaxy._centre_nodes[sy.id].find_children("Stone", "MeshInstance3D", true, false):
+						q.rotation.y = deg_to_rad(n.call(3))
+				me.global_position = sy.offset + way * float(GalaxyGen.star_of(sy).r) * n.call(2)
+				me.global_basis = Basis.looking_at(-way, Vector3.UP)
+				me.velocity = Vector3.ZERO
+			print("[drive] star ", sy.name, " ", ph.seed_progress(sy), " r ", GalaxyGen.star_of(sy).r, " off ", me.global_position.distance_to(sy.offset))
+		"world":   # world R SIDE: the system's biggest world, from R of its radii off, SIDE degrees round from the star
+			var a := _arena()
+			var me := _who(a, "me")
+			var sy: Dictionary = a.galaxy.system(a.galaxy.ship_system(me))
+			var big: Array = []
+			for p in sy.planets:
+				if big.is_empty() or float(p[1]) > float(big[1]):
+					big = p
+			if not big.is_empty():
+				var at: Vector3 = big[0]
+				var sun: Vector3 = (sy.offset - at).normalized()
+				var way := sun.rotated(Vector3.UP, deg_to_rad(n.call(2)))
+				me.global_position = at + way * float(big[1]) * n.call(1)
+				me.global_basis = Basis.looking_at(-way, Vector3.UP)
+				me.velocity = Vector3.ZERO
+			print("[drive] world ", big)
+		"site":   # site R SIDE: the nearest landing site, from R of its world's radii off, SIDE degrees round from straight above it
+			var a := _arena()
+			var me := _who(a, "me")
+			var sy: Dictionary = a.galaxy.system(a.galaxy.ship_system(me))
+			var best: Dictionary = {}
+			for si: Dictionary in sy.get("sites", []):
+				var c := LandingSites.centre(sy, si)
+				if best.is_empty() or c.distance_to(me.global_position - sy.offset) < LandingSites.centre(sy, best).distance_to(me.global_position - sy.offset):
+					best = si
+			print("[drive] site ", best)
+			if not best.is_empty():
+				var mid: Vector3 = sy.offset + LandingSites.centre(sy, best)
+				var p: Array = sy.planets[int(best.world)]
+				var way: Vector3 = (sy.offset + (best.pos as Vector3) - mid).normalized().rotated(Vector3.UP, deg_to_rad(n.call(2)))
+				me.global_position = mid + way * float(p[1]) * n.call(1)
+				me.global_basis = Basis.looking_at(-way, Vector3.UP)
+				me.velocity = Vector3.ZERO
 		"breaks":
 			_arena().match_rules.cores[int(n.call(1))].countdown = n.call(2)
 			print("[drive] core ", w[1], " is ", _arena().match_rules.cores[int(n.call(1))])
-		"rock":   # rock MATERIAL|rare METRES: my ship so far before the nearest rock of it, nose beside it
+		"rock_of":   # rock_of MATERIAL|rare METRES: my ship so far before the nearest rock of it, nose beside it
 			var a: Node = _arena()
 			var me: Node = _who(a, "me")
 			var best := -1
@@ -918,7 +968,11 @@ func _do(line: String) -> void:
 				return
 			foes.sort_custom(func(q, o): return q.global_position.distance_to(s.global_position) < o.global_position.distance_to(s.global_position))
 			for _k in 20:   # it stays there for the next still
-				foes[0].global_position = get_viewport().get_camera_3d().project_position(Vector2(n.call(1), n.call(2)), n.call(3))
+				var cam := get_viewport().get_camera_3d()
+				var spot := cam.project_position(Vector2(n.call(1), n.call(2)), n.call(3))
+				if cam.global_position.distance_to(s.global_position) > 2000.0:   # drawn round its system's own middle
+					spot += s.global_position - cam.global_position + cam.global_basis.z * 30.0
+				foes[0].global_position = spot
 				foes[0].velocity = Vector3.ZERO
 				await get_tree().process_frame
 		"hit_home":   # a foe hits our Outpost
