@@ -93,6 +93,8 @@ static func avatar(team: int, race := "human") -> Dictionary:
 	suit.vertex_color_use_as_albedo = true
 	suit.albedo_color = Color(0.6, 0.6, 0.6).lerp(Clarity.hull(team), 0.18)
 	suit.roughness = 0.8
+	if race == "mate":   # its cloth and skin as they are; the team shows in cap, braces and sign
+		suit.albedo_color = Color.WHITE
 	var plates := Art.body_material(Clarity.hull(team))
 	var glow := Art.glow_material(team)
 	var glass := StandardMaterial3D.new()
@@ -135,6 +137,8 @@ static func avatar(team: int, race := "human") -> Dictionary:
 				_outline(mi, ink)
 	if race in LONG_ARMS:
 		_add_guides(out)
+	if race == "mate":
+		_mate_sign(out.torso, team)
 	# Old names (avatar v1 callers bob these): torso = plates, visor = glow.
 	out["torso_metal"] = out.torso
 	out["visor"] = out.torso
@@ -177,6 +181,22 @@ static func avatar(team: int, race := "human") -> Dictionary:
 		(out.torso as Node3D).add_child(fr)
 		out["frame"] = fr
 	return out
+
+
+## The team's shape on the cap, where the room's camera looks, and on the back.
+static func _mate_sign(torso: Node3D, team: int) -> void:
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.albedo_color = TeamSign.PALE
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	for on_cap in [true, false]:
+		var q := MeshInstance3D.new()
+		q.name = "sign"
+		q.mesh = TeamSign.mesh(team, 0.085 if on_cap else 0.075)
+		q.material_override = m
+		q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		q.transform = Transform3D(Basis(Vector3.RIGHT, -PI / 2.0), Vector3(0, 0.66, 0.015)) if on_cap else Transform3D(Basis.IDENTITY, Vector3(0, 0.2, 0.145))
+		torso.add_child(q)
 
 
 ## phase: radians, advance by speed * delta * 7 (also drives work motions).
