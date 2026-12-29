@@ -161,6 +161,7 @@ const HULL := "Lancer"
 const PUSH := ["thruster", "booster"]
 var _engine := -1
 var _marked_engine := false
+var _named_so := false              # the news named the part you marked
 const FRIEND := 9600             # at your helm for the last target, as in a match
 const HULL_UP := 6.0            # m over you: before the pilot's fixed guns too
 var _joined := 0
@@ -192,6 +193,7 @@ func _spawn_hull() -> void:
 		d.shield_arc_hp[i] = 0.0
 	_engine = tail_engine(d)
 	_marked_engine = false
+	_named_so = false
 
 
 func _exit_tree() -> void:
@@ -210,6 +212,12 @@ static func tail_engine(d: Node) -> int:
 
 func _engine_at() -> Variant:
 	return part_world(ship_of("hull"), _engine)
+
+
+## The part that is truly marked, in the same word as the news and the bar.
+func _engine_name() -> String:
+	var d := ship_of("hull")
+	return Clarity.part_name(d.types[_engine]).to_upper() if d != null and _engine >= 0 else "THRUSTER"
 
 
 func _engine_gone() -> bool:
@@ -236,6 +244,8 @@ func tick(delta: float) -> void:
 	if s.target_id == d.ship_id and s.target_module >= 0 and d.hp[s.target_module] > 0.0 and Defs.family(d.types[s.target_module]) in PUSH:
 		_engine = s.target_module
 		_marked_engine = true
+	if _marked_engine and ctl().plates.now.get("text", "") == "You marked: %s %s" % [d.design.name, _engine_name()]:
+		_named_so = true
 	if not _marked_engine:
 		for i in d.types.size():
 			if Defs.family(d.types[i]) in PUSH:
@@ -254,6 +264,8 @@ func end_faults() -> PackedStringArray:
 		out.append("end/the drone was dead before you were asked to break it")
 	if not _marked_engine or not _engine_gone():
 		out.append("end/the marked engine did not go")
+	if not _named_so:
+		out.append("end/the news did not name the part you marked: %s" % _engine_name())
 	if _nose_shots == 0:
 		out.append("end/the pilot's guns did not follow the mark")
 	return out
@@ -433,7 +445,7 @@ func _steps_all() -> Array:
 			"text": "A real ship, and Anna flies. **Mark a thruster**: {RIGHT CLICK} in the target window. Then fire: every gun follows the mark.",
 			"check": _engine_gone,
 			"progress": func(): return 1.0 - ship_of("hull").hp[_engine] / ship_of("hull").max_hp[_engine] if ship_of("hull") != null and _engine >= 0 else 1.0,
-			"marker": _engine_at, "label": "THRUSTER",
+			"marker": _engine_at, "label": _engine_name,
 			"hint": "{T} takes the ship as your target, {Z} opens the target window.",
 			"solve": func():
 				await until(func(): return ship_of("hull") != null and _engine >= 0, 5.0)
