@@ -43,7 +43,8 @@ func _look() -> void:   # after the drawing: every plate is this frame's
 		if not r.has_area():
 			continue
 		if absf(_at.get_or_add(k, r.position.y) - r.position.y) > 1.0:
-			_fail("%s moved from y %d to %d" % [k, _at[k], r.position.y])
+			_fail("%s moved from y %d to %d: %s, there stood %s, the notice %s '%s' at %.2f, what is held %s" % [k, _at[k], r.position.y, r,
+				Clarity.all_blocks().filter(func(b: Rect2) -> bool: return b.intersects(Rect2(r.position.x, _at[k], r.size.x, r.size.y)) and b != r), Clarity.notice_now(), ctl._notice.text, ctl._notice.modulate.a, Clarity.incoming_keep])
 		for o: String in all:
 			if o != k and (all[o] as Rect2).has_area() and r.intersects(all[o]):
 				_fail("%s %s and %s %s touch" % [k, r, o, all[o]])

@@ -658,10 +658,10 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 		if sign_w > 0.0:   # as high as the sign, and as much farther from the bracket
 			lp.y += -5.0 if lp.y < p.y else 5.0
 			lr = Rect2(lp + Vector2(0, -18), Vector2(lw, TeamSign.SIDE))
-		if lr.grow(10.0).intersects(_own) or fires and near_rings(lr.grow_individual(5.0, 2.0, 5.0, 1.0), _own_rings) < 9.0 or Clarity.under_hud(lr) or on_incoming(lr) or _on_window(lr) or lr.position.x < 4.0 or lr.end.x > size.x - 4.0 or lr.position.y < 4.0 or lr.end.y > size.y - 4.0:
+		var plate := lr.grow_individual(5.0, 2.0, 5.0, 1.0)   # the dark plate, not the letters, keeps clear of the lines
+		if lr.grow(10.0).intersects(_own) or fires and near_rings(lr.grow_individual(5.0, 2.0, 5.0, 1.0), _own_rings) < 9.0 or Clarity.under_hud(plate) or on_incoming(lr) or _on_window(lr) or lr.position.x < 4.0 or lr.end.x > size.x - 4.0 or lr.position.y < 4.0 or lr.end.y > size.y - 4.0:
 			continue
 		# Names never pile up: each takes a free place this frame (vision r11).
-		var plate := lr.grow_individual(5.0, 2.0, 5.0, 1.0)
 		var taken := false
 		for q in _names_placed:
 			if q.intersects(plate):
