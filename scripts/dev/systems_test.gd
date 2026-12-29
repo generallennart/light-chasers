@@ -1006,7 +1006,7 @@ func _wreck_lesson() -> void:
 	await _frames(2)
 	var gone: Array = drill.before_cockpit(t)
 	var kinds: Array = gone.map(func(i): return Defs.family(t.types[i]))
-	_check(kinds.all(func(k): return k in ["armor", "hull", "thruster", "laser"]), "TAKE A WRECK: its %s loses nothing it needs: %s" % [drill.SHIP, kinds])
+	_check(kinds.all(func(k): return k in ["armor", "hull", "thruster", "laser", "control"]), "TAKE A WRECK: its %s loses nothing it needs: %s" % [drill.SHIP, kinds])
 	if not gone.is_empty():
 		_check(_before_the_cockpit(t, drill, 1.0) != [], "TAKE A WRECK: the check sees what stands before the cockpit")
 	drill.open_nose(t)

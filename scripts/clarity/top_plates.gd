@@ -29,6 +29,9 @@ var core_out := false
 ## Any plate at NOW: a hint about the settings (HINT) waits for as long as it takes, and
 ## one that stands goes at once (vision, 24 Dec: it stood over a warhead).
 var busy := false
+## Your own ship has an alarm on (boarders, fire, a hole): hints wait for that as well
+## (QA, 29 Dec: how the match is won took the top row with a boarder still aboard).
+var alarm := false
 ## Tab is held: the screen is full of what was asked for, small news waits, and one
 ## that stands steps back for so long (28 Dec: a survey's line lay on two ships). Then
 ## they come in their order, each for its full time (vision).
@@ -176,7 +179,7 @@ func say(text: String, rank: int, t: float, fight: bool, blocked := false) -> bo
 			waiting.append(e)
 		return false
 	var in_line: bool = rank == NEWS and now.get("rank", -1) == NEWS and now.text != text   # one after another
-	if blocked or in_line or (rank == NEWS and core_of(now.get("text", "")) != "") or ((hush or tab or core_out or _yours_stands()) and rank == NEWS) or (rank == HINT and (hush or busy or fight)) or (fight and not _may_cut(e, t)):
+	if blocked or in_line or (rank == NEWS and core_of(now.get("text", "")) != "") or ((hush or tab or core_out or _yours_stands()) and rank == NEWS) or (rank == HINT and (hush or busy or alarm or fight)) or (fight and not _may_cut(e, t)):
 		waiting.append(e)
 		return false
 	_put(e, t)
@@ -289,7 +292,7 @@ func _step(t: float, fight: bool, blocked: bool) -> bool:
 	if now.get("rank", -1) == NEWS and tab:
 		waiting.push_front({"text": now.text, "rank": NEWS, "t0": t, "left": stay_of(NEWS, now.text)})
 		now = {}
-	if now.get("rank", -1) == HINT and (hush or busy or fight):
+	if now.get("rank", -1) == HINT and (hush or busy or alarm or fight):
 		waiting.append({"text": now.text, "rank": HINT, "t0": t, "left": STAY})
 		now = {}
 	if blocked:
@@ -303,7 +306,7 @@ func _step(t: float, fight: bool, blocked: bool) -> bool:
 	for i in waiting.size():
 		if clock_stands() and waiting[i].rank > BOARD:
 			continue
-		if (best < 0 or waiting[i].rank < waiting[best].rank) and not (fight and waiting[i].rank == NEWS) and not ((hush or tab or core_out or _yours_stands()) and waiting[i].rank == NEWS) and not (waiting[i].rank == HINT and (hush or busy or fight)):
+		if (best < 0 or waiting[i].rank < waiting[best].rank) and not (fight and waiting[i].rank == NEWS) and not ((hush or tab or core_out or _yours_stands()) and waiting[i].rank == NEWS) and not (waiting[i].rank == HINT and (hush or busy or alarm or fight)):
 			best = i
 	if best >= 0 and waiting[best].rank == NEWS and now.get("rank", -1) == NEWS:
 		best = -1

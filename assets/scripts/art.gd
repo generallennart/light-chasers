@@ -760,7 +760,7 @@ static func set_damage(holder: Node3D, frac: float, doom := -1.0, ship: Node3D =
 			heat = snappedf(0.25 * (1.0 - frac / 0.3), 0.05)
 	elif frac >= 1.0 and ship and ship.get_node_or_null("HullDamage"):
 		# Fully repaired: wash the hit soot off this part.
-		HullDamage.of(ship).heal(holder.global_position, float(ship.get("CELL") if ship.get("CELL") != null else 2.0) * 0.8)
+		HullDamage.of(ship).heal(ship.global_transform * holder.position, float(ship.get("CELL") if ship.get("CELL") != null else 2.0) * 0.8)
 	# Quantised to a few shared materials per ship (no instance uniforms:
 	# Compatibility caps them at 4096 slots and big break-ups blew past it).
 	amount = snappedf(amount, 0.125)

@@ -401,6 +401,7 @@ On a small plate beside the bracket of the ship that was hit, never on its hull:
 - Maps: `RED SHIPS AND CORE · survey`, `RED SEES THIS · your ships and Core`. A colon only before a key or a reason, ` · ` between a name and its effect, every number says what it counts.
 
 ## Cool things a crew can use (variety, 23 Dec)
+- A red dwarf's chain of worlds: `WORLD'S TAIL · cruise through it: it slings you on` in the world, `CHAIN OF WORLDS` on the map; the YOU plate `WORLD'S TAIL · others see you only within 1.5 km, keep [SHIFT] held through the tails` (`BY A WORLD · ...` close to one), and once slung `SLING · world 3, 1.4x faster for 12 s, the next tail adds more` (at the first world instead `keep [SHIFT] held through the tails`).
 - World labels, name · what it does: `COSMIC STRING · ...`, `WANDERING BLACK HOLE · cruise past it close: it slings you, inside the pale ring it kills`, `ROGUE PLANET · hides ships close to it and carries them across`, `DYSON PLATE · still works, fills the batteries of ships close to it`, `COMET · the head kills on touch, the tail hides you`, `ANTIMATTER TRAP · do not shoot, tow it or empty it by hand` (`EMPTY TRAP · harmless`).
 - The YOU plate says when it works, how much, and when it ends: `COSMIC STRING · carries you, 1.5x faster` / `· ends in 12 km`; `BLACK HOLE · this close it slings you 2.6x faster`; `ROGUE PLANET · carries you, others see you only within 1,500 m · passes the gate to Kadra in 4 min` / `· lets you go at the rim`; `DYSON PLATE · come within 1500 m: it fills your batteries` / `· fills your batteries, 62 %` / `· batteries full`; `COMET TAIL · others see you only within 400 m`.
 - With a trap on your own tractor beam, on the YOU plate: `ANTIMATTER TRAP · on your tractor beam, a shot at it blasts all within 450 m` / `EMPTY TRAP · on your tractor beam, harmless`.
@@ -541,6 +542,7 @@ On a small plate beside the bracket of the ship that was hit, never on its hull:
 - One gate has one name: while `YOUR OUTPOST via Vasni · gate 172.3 km` stands on it (home with a Core, or TAB), its own `JUMP > Vasni  (6.7 ly)` goes; `NO WAY OUT` always stays, and so do the names of all other gates (29 Dec).
 - A print's progress goes while `2 PIRATES CLOSING` marks somebody, as in a fight: the warning lay half over it (29 Dec).
 - Beside a gate SPACE is the gate's jump, tapped or held (29 Dec: held, it began the 25 s emergency jump beside the open gate). With a Core aboard the mark leads home, also while another enemy Core lies in your vault.
+- The name of the rock at your nose (`Ferrite rock  90 m`) stands beside the aim where no HUD line lies, and in a fight only with TAB (29 Dec: the print's line lay over it).
 - Far stars carry their system's name only while Tab is held: beside `JUMP > Vasni` at the gate a second VASNI in the sky sent newcomers to the star (vision, 24 Dec)
 - Boarders, and nobody aboard but the pilot can meet them: under `BOARDERS IN THE REACTOR ROOM` stands `[F] stand up and fight: the shield stays on for 12 s` (`the autopilot flies on` when nothing goes off) (vision, 24 Dec)
 
