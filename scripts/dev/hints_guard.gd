@@ -95,7 +95,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _tips_wait, _news_soft, _drive_ring, _goal_fight, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _base_sees, _dead_base, _no_command, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _near_far, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _no_cockpit, _seat_pays, _every_page, _hit_marks, _blocked, _line_gap, _tractor_jump, _empty_seats, _news_bright, _gate_named, _names_wait, _fog_lifts, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _end_orders, _deep_scan, _seat_gone, _dead_waits, _shot_off, _fires_at_us, _fires_at_helm, _who_holds, _gas_flash, _unheard, _not_yours, _core_and_seat, _door_drone, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dock_words, _mast, _own_marks, _friend_before, _mate_lost, _called_away, _told_grey, _arc_words, _news_still, _dense_tile, _deck_names, _deck_way, _finds, _vault_shuts, _greets, _jump_words, _dies, _let_go, _deck_falls, _yard_lifts]:
+	for part: Callable in [_goal, _tips_wait, _news_soft, _people_news, _drive_ring, _goal_fight, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _base_sees, _dead_base, _no_command, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _near_far, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _no_cockpit, _seat_pays, _every_page, _hit_marks, _blocked, _line_gap, _tractor_jump, _empty_seats, _news_bright, _gate_named, _names_wait, _fog_lifts, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _end_orders, _deep_scan, _seat_gone, _dead_waits, _shot_off, _fires_at_us, _fires_at_helm, _who_holds, _gas_flash, _unheard, _not_yours, _core_and_seat, _door_drone, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dock_words, _mast, _own_marks, _friend_before, _mate_lost, _called_away, _told_grey, _arc_words, _news_still, _dense_tile, _deck_names, _deck_way, _finds, _vault_shuts, _greets, _jump_words, _dies, _let_go, _deck_falls, _yard_lifts]:
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -5521,6 +5521,53 @@ func _jump_words() -> String:
 	arena.ships.erase(foe.ship_id)
 	foe.queue_free()
 	await _wait(0.5)
+	return out
+
+
+## Who plays for whom: white news after every warning, the team's sign before its name;
+## who left is told after the fight, and not at all if already back (vision, 29 Dec).
+func _people_news() -> String:
+	_hold = func() -> void:
+		_me.velocity = Vector3.ZERO
+	var n: Label = _ctl._notice
+	var out := ""
+	var clear := func() -> void:
+		_ctl.plates = TopPlates.new()
+		n.text = ""
+		n.modulate.a = 0.0
+	for row: Array in [["YOU PLAY FOR RED with Mia · against Dana", 1], ["Sam plays for GREY", 3], ["SAM left the game", -1], ["GUN 1 is back", -1], ["YOU PLAY FOR YELLOW with Alexandra and Maximilian · against Bartholomew and Christopher", 2]]:
+		clear.call()
+		await _wait(0.3)
+		_ctl._show_notice(row[0])
+		await _wait(0.7)
+		await _snap("people_%s" % str(row[0]).left(14).replace(" ", "_").to_lower())
+		var sign: Array = _ctl.notice_sign
+		print("[hints] '%s' stands as '%s', rank %d, sign %s, plate %s" % [row[0], n.text, _ctl.plates.now.get("rank", -1), sign, n.get_global_rect()])
+		if out == "" and (int(_ctl.plates.now.get("rank", -1)) != TopPlates.NEWS or n.modulate.a * n.self_modulate.a < 0.99):
+			out = "'%s' has rank %d, strength %.2f" % [row[0], _ctl.plates.now.get("rank", -1), n.modulate.a * n.self_modulate.a]
+		if out == "" and (int(sign[0]) if not sign.is_empty() else -1) != row[1]:
+			out = "'%s' has the sign %s" % [row[0], sign]
+		if out == "" and not Rect2(Vector2.ZERO, n.get_viewport_rect().size).encloses(n.get_global_rect()):
+			out = "'%s' does not fit the screen: %s" % [row[0], n.get_global_rect()]
+	clear.call()
+	var p := TopPlates.new()
+	var say := func(w: String, t: float, fight: bool) -> void: p.say(w, TopPlates.rank_of(w), t, fight)
+	say.call("GUN 1 BROKEN", 0.0, true)
+	say.call("Sam left the game", 0.1, true)
+	for k in 1200:   # two minutes of fight
+		p.step(k * 0.1, true)
+		if out == "" and p.now.get("text", "") == "Sam left the game":
+			out = "in a fight it says who left"
+	p.step(120.1, false)
+	if out == "" and p.now.get("text", "") != "Sam left the game":
+		out = "after a long fight the top says '%s', not who left" % p.now.get("text", "")
+	p = TopPlates.new()
+	say.call("GUN 1 BROKEN", 0.0, true)
+	say.call("Sam left the game", 0.1, true)
+	say.call("Sam is back", 9.0, true)
+	if out == "" and not p.waiting.is_empty():
+		out = "Sam left and is back in one fight, and still waits: %s" % [p.waiting]
+	_hold = Callable()
 	return out
 
 

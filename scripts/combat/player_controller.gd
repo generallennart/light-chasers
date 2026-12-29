@@ -893,8 +893,30 @@ func _draw_notice_small() -> void:
 var notice_caps: Array[Rect2] = []   # guard: the caps drawn in the notice last
 
 
+## A team's sign before its name in the lines that say who plays for whom.
+const SIGN_GAP := "\u00a0\u00a0\u00a0\u00a0\u00a0\u2060"   # its room; the name never breaks away from it
+var notice_sign := []   # guard: [team, place] of the sign in the notice
+
+static func sign_text(text: String) -> String:
+	var at := TopPlates.team_at(text)
+	return text if at < 0 or not text.substr(at).get_slice(" ", 0) in Clarity.TEAM_NAMES else text.insert(at, SIGN_GAP)
+
+
+func _draw_notice_sign() -> void:
+	notice_sign = []
+	var at := _notice.text.find(SIGN_GAP)
+	if at < 0:
+		return
+	var team := Clarity.TEAM_NAMES.find(_notice.text.substr(at + SIGN_GAP.length()).get_slice(" ", 0))
+	var room := _notice.get_character_bounds(at).merge(_notice.get_character_bounds(at + SIGN_GAP.length() - 2))
+	if team >= 0 and room.has_area():
+		TeamSign.draw(_notice, room.get_center().round(), room.size.x * 0.3, team)
+		notice_sign = [team, room]
+
+
 func _draw_notice_caps() -> void:
 	notice_caps.clear()
+	_draw_notice_sign()
 	if _notice.get_theme_stylebox("normal") == _notice_board:
 		var m := Vector2(19.0, _notice.size.y * 0.5 + 1.0)
 		_notice.draw_colored_polygon(PackedVector2Array([m + Vector2(0, -11), m + Vector2(12, 9), m + Vector2(-12, 9)]), Clarity.AMBER)
@@ -1141,7 +1163,7 @@ func _stand_notice() -> void:
 		_leave_softly()
 	_fight_said = _fight_tail()
 	_fact_only = _one_order()
-	_notice.text = whole_brackets(cap_text(Keybinds.fmt((TopPlates.fact(plates.now.text) if _fact_only else plates.now.text) + _fight_said)))
+	_notice.text = whole_brackets(cap_text(Keybinds.fmt((TopPlates.fact(plates.now.text) if _fact_only else sign_text(plates.now.text)) + _fight_said)))
 	_notice_small = []
 	if StrangeWarn.two_sizes(_notice.text):   # what is safe stands smaller under the count (vision, 29 Dec)
 		_notice_small = _notice.text.split("\n").slice(1)
