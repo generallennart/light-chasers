@@ -162,6 +162,7 @@ var _marked_engine := false
 const FRIEND := 9600             # at your helm for the last target, as in a match
 const HULL_UP := 6.0            # m over you: before the pilot's fixed guns too
 var _joined := 0
+var _fired := 0                 # your volleys before the mark
 var _nose_shots := 0            # shots of the pilot's guns that followed the mark
 
 func _spawn_hull() -> void:
@@ -241,10 +242,11 @@ func tick(delta: float) -> void:
 		for i in d.types.size():
 			if Defs.family(d.types[i]) in PUSH:
 				d.hp[i] = d.max_hp[i]
-	elif ctl()._volley > 0 and s.target_module == _engine:
-		_joined = ctl()._volley
+		_fired = ctl()._volley
+	elif s.target_module == _engine and (_joined > 0 or ctl()._volley > _fired):
+		_joined = int(Defs.game_time())   # from your first shot on Anna fires too, as fast as her guns charge
 	for i in s.types.size():
-		if s.seat_of[i] == "helm" and Defs.MODULES.get(s.types[i], {}).has("weapon") and s.cooldown[i] > 0.0:
+		if s.seat_of[i] == "helm" and Defs.MODULES.get(s.types[i], {}).has("weapon") and _joined > 0 and s.cooldown[i] > 0.0:
 			_nose_shots += 1
 
 
