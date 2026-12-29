@@ -2413,6 +2413,11 @@ func _gun_turn(delta: float) -> void:
 const SEAT_NOTICES := ["No enemy to lock", "Facing the target", "Holding this spot", "FREE ROLL", "Level flight", "GUN VIEW", "TARGET WINDOW", "TARGET DESTROYED", "WRECK BLEW UP", "LOCK LOST:", "THE SHIP DRIFTED:"]
 
 
+## Broken, and not only planned: the yard builds a new one there (cold run, 29 Dec).
+func _station_down(sh: Node, st: String) -> bool:
+	return Clarity.station_broken(sh, st) and not Clarity.station_parts(sh, st).all(func(i): return sh.ghost[i] and not sh.part_gone(i))
+
+
 ## Who mans what, when it breaks: one loud line for the whole crew.
 func _station_alerts() -> void:
 	var on: int = _my().get("ship", 0) if _my().get("ship", 0) != 0 else _my().get("walk", 0)
@@ -2423,11 +2428,11 @@ func _station_alerts() -> void:
 		_broken_ship = on
 		_broken_seen = {}
 		for st in sh.seats():
-			_broken_seen[st] = Clarity.station_broken(sh, st)
+			_broken_seen[st] = _station_down(sh, st)
 		return
 	_first_break(sh)
 	for st in sh.seats():
-		var b: bool = Clarity.station_broken(sh, st)
+		var b := _station_down(sh, st)
 		if b and not _broken_seen.get(st, false) and _my().get("seat", "") == "helm" and st != "helm" and first_break.covers(st, _plate_t):
 			pass   # the line of the first break has it
 		elif b and not _broken_seen.get(st, false):

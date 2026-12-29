@@ -9191,6 +9191,96 @@ func _deck_way() -> String:
 	return out
 
 
+## News near a star, with a line on the YOU plate: the plates take their places
+## once and stay. They gave way to each other in turn, 40 times in 8 s, and
+## what stood beside them hopped along (art's film, 29 Dec).
+func _news_still() -> String:
+	var g: Node = arena.galaxy
+	var sys: Dictionary = g.system(g.ship_system(_me))
+	var star: Array = g.phenomena.stars(sys)[0]
+	var r: float = star[1].r
+	_me.set_meta("tutorial_safe", true)
+	var was: Transform3D = _me.global_transform
+	var place := [was]
+	var sway := [0.0]   # m: the ship drifts to the star and back, as a flown one does
+	_hold = func() -> void:
+		_me.velocity = Vector3.ZERO
+		_me.global_transform = place[0].translated(Vector3(0, 0, sway[0] * (1.0 if Engine.get_physics_frames() / 6 % 2 == 0 else -1.0)))
+	var wide := func() -> float: return g._star_discs(_ctl._split._cams[0] if _ctl._split_on() else get_viewport().get_camera_3d(), _ctl._split if _ctl._split_on() else null).map(func(d: Rect2) -> float: return d.size.x).reduce(func(a: float, b: float) -> float: return maxf(a, b), 0.0) / get_viewport().get_visible_rect().size.x
+	var out := ""
+	var bad := 0
+	var all := 0
+	var unread: Array = []
+	var news := ["STRANGE MATTER: The star of %s has turned to strange matter: the whole system is converting (60 %%)" % sys.name, "Ranger printed: take it at the Outpost"]
+	for far: float in [0.0, 4.0]:   # radii; 0 = where the star is just too wide to keep off
+		for tilt: float in [0.0, -0.18]:
+			var at := func(k: float) -> void:
+				var from: Vector3 = star[0] + Vector3(0.0, r * 0.3, r * k)
+				place[0] = Transform3D(Basis.looking_at(star[0] - from, Vector3.UP) * Basis(Vector3.RIGHT, tilt), from)
+			sway[0] = 0.0
+			at.call(maxf(far, 4.0))
+			await _wait(0.6)
+			if far == 0.0:
+				var lo := 1.5
+				var hi := 12.0
+				for _k in 9:
+					at.call((lo + hi) * 0.5)
+					await _wait(0.4)
+					if wide.call() > 0.35:
+						lo = (lo + hi) * 0.5
+					else:
+						hi = (lo + hi) * 0.5
+				at.call((lo + hi) * 0.5)
+				sway[0] = r * (lo + hi) * 0.01
+				await _wait(0.4)
+				print("[still] the star is %.3f of the view wide at %.2f radii, split %s, %s" % [wide.call(), (lo + hi) * 0.5, _ctl._split_on(), _ctl._star_edges(get_viewport().get_visible_rect().size)])
+			for you: String in ["", "ION NEBULA · shields recharge slower"]:
+				_you_line = you
+				for text: String in news:
+					_ctl.plates = TopPlates.new()   # what stood or waits is gone
+					_ctl._notice.text = ""
+					await _wait(0.3)
+					_ctl._show_notice(text)
+					await _wait(0.8)
+					var last: Array = []
+					var hops := [0, 0, 0]
+					var seen := {}
+					var across := false
+					for _k in 40:
+						await get_tree().process_frame
+						if not _ctl._notice.text.begins_with(text.left(12)):   # other news, or it is over
+							last = []
+							continue
+						var now := [Clarity.notice_now(), Clarity.you_now(), Clarity.travel_row_rect]
+						if (now[0] as Rect2).intersects(_ctl._globe.get_global_rect()):
+							across = true
+						for i in 3 if not last.is_empty() else 0:
+							if now[i].has_area() and last[i].has_area() and (now[i] as Rect2).position.distance_to(last[i].position) > 6.0:
+								hops[i] += 1
+						last = now
+						seen[now[0]] = true
+					if seen.is_empty():
+						unread.append([text.left(9), _ctl._notice.text.left(30)])
+					all += 1
+					if hops[0] + hops[1] + hops[2] > 2 or across:
+						bad += 1
+						print("[still] star at %.0f radii, tilt %.2f, YOU '%s', news '%s': hops news %d, YOU %d, keys %d, over the globe %s; news at %s" % [far, tilt, you.left(9), text.left(9), hops[0], hops[1], hops[2], across, seen.keys().slice(0, 3)])
+						if bad < 4:
+							await _snap("still_%d_a" % bad)
+							await get_tree().process_frame
+							await _snap("still_%d_b" % bad)
+						out = "%d of %d places near a star: the plates hop %s or lie on the globe (%s)" % [bad, all, hops, across]
+	print("[still] %d of %d places hop or lie on the globe, not shown: %s" % [bad, all, unread])
+	if out == "" and unread.size() > all / 4:
+		out = "%d of %d lines never came: %s" % [unread.size(), all, unread]
+	_you_line = ""
+	_ctl._show_notice("")
+	place[0] = was
+	await _wait(0.3)
+	_hold = Callable()
+	return out
+
+
 ## The same hurt ship from every seat: the helm's marks, no ring, and from far only a
 ## few crosses for what the ship bar names (vision, 29 Dec).
 func _own_marks() -> String:
@@ -9592,96 +9682,6 @@ func _arc_words() -> String:
 	arena._sync_crew.rpc(arena.crew)
 	_me = arena.ships.get(was)
 	await _wait(0.5)
-	return out
-
-
-## News near a star, with a line on the YOU plate: the plates take their places
-## once and stay. They gave way to each other in turn, 40 times in 8 s, and
-## what stood beside them hopped along (art's film, 29 Dec).
-func _news_still() -> String:
-	var g: Node = arena.galaxy
-	var sys: Dictionary = g.system(g.ship_system(_me))
-	var star: Array = g.phenomena.stars(sys)[0]
-	var r: float = star[1].r
-	_me.set_meta("tutorial_safe", true)
-	var was: Transform3D = _me.global_transform
-	var place := [was]
-	var sway := [0.0]   # m: the ship drifts to the star and back, as a flown one does
-	_hold = func() -> void:
-		_me.velocity = Vector3.ZERO
-		_me.global_transform = place[0].translated(Vector3(0, 0, sway[0] * (1.0 if Engine.get_physics_frames() / 6 % 2 == 0 else -1.0)))
-	var wide := func() -> float: return g._star_discs(_ctl._split._cams[0] if _ctl._split_on() else get_viewport().get_camera_3d(), _ctl._split if _ctl._split_on() else null).map(func(d: Rect2) -> float: return d.size.x).reduce(func(a: float, b: float) -> float: return maxf(a, b), 0.0) / get_viewport().get_visible_rect().size.x
-	var out := ""
-	var bad := 0
-	var all := 0
-	var unread: Array = []
-	var news := ["STRANGE MATTER: The star of %s has turned to strange matter: the whole system is converting (60 %%)" % sys.name, "Ranger printed: take it at the Outpost"]
-	for far: float in [0.0, 4.0]:   # radii; 0 = where the star is just too wide to keep off
-		for tilt: float in [0.0, -0.18]:
-			var at := func(k: float) -> void:
-				var from: Vector3 = star[0] + Vector3(0.0, r * 0.3, r * k)
-				place[0] = Transform3D(Basis.looking_at(star[0] - from, Vector3.UP) * Basis(Vector3.RIGHT, tilt), from)
-			sway[0] = 0.0
-			at.call(maxf(far, 4.0))
-			await _wait(0.6)
-			if far == 0.0:
-				var lo := 1.5
-				var hi := 12.0
-				for _k in 9:
-					at.call((lo + hi) * 0.5)
-					await _wait(0.4)
-					if wide.call() > 0.35:
-						lo = (lo + hi) * 0.5
-					else:
-						hi = (lo + hi) * 0.5
-				at.call((lo + hi) * 0.5)
-				sway[0] = r * (lo + hi) * 0.01
-				await _wait(0.4)
-				print("[still] the star is %.3f of the view wide at %.2f radii, split %s, %s" % [wide.call(), (lo + hi) * 0.5, _ctl._split_on(), _ctl._star_edges(get_viewport().get_visible_rect().size)])
-			for you: String in ["", "ION NEBULA · shields recharge slower"]:
-				_you_line = you
-				for text: String in news:
-					_ctl.plates = TopPlates.new()   # what stood or waits is gone
-					_ctl._notice.text = ""
-					await _wait(0.3)
-					_ctl._show_notice(text)
-					await _wait(0.8)
-					var last: Array = []
-					var hops := [0, 0, 0]
-					var seen := {}
-					var across := false
-					for _k in 40:
-						await get_tree().process_frame
-						if not _ctl._notice.text.begins_with(text.left(12)):   # other news, or it is over
-							last = []
-							continue
-						var now := [Clarity.notice_now(), Clarity.you_now(), Clarity.travel_row_rect]
-						if (now[0] as Rect2).intersects(_ctl._globe.get_global_rect()):
-							across = true
-						for i in 3 if not last.is_empty() else 0:
-							if now[i].has_area() and last[i].has_area() and (now[i] as Rect2).position.distance_to(last[i].position) > 6.0:
-								hops[i] += 1
-						last = now
-						seen[now[0]] = true
-					if seen.is_empty():
-						unread.append([text.left(9), _ctl._notice.text.left(30)])
-					all += 1
-					if hops[0] + hops[1] + hops[2] > 2 or across:
-						bad += 1
-						print("[still] star at %.0f radii, tilt %.2f, YOU '%s', news '%s': hops news %d, YOU %d, keys %d, over the globe %s; news at %s" % [far, tilt, you.left(9), text.left(9), hops[0], hops[1], hops[2], across, seen.keys().slice(0, 3)])
-						if bad < 4:
-							await _snap("still_%d_a" % bad)
-							await get_tree().process_frame
-							await _snap("still_%d_b" % bad)
-						out = "%d of %d places near a star: the plates hop %s or lie on the globe (%s)" % [bad, all, hops, across]
-	print("[still] %d of %d places hop or lie on the globe, not shown: %s" % [bad, all, unread])
-	if out == "" and unread.size() > all / 4:
-		out = "%d of %d lines never came: %s" % [unread.size(), all, unread]
-	_you_line = ""
-	_ctl._show_notice("")
-	place[0] = was
-	await _wait(0.3)
-	_hold = Callable()
 	return out
 
 

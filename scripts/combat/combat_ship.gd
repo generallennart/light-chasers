@@ -1523,15 +1523,30 @@ func rest_fraction() -> float:
 	return _hull(false)
 
 
+## A ship under work is reckoned as at least this share of the finished ship:
+## with two of 23 rooms standing one shell said 42 %, and one storage cell more
+## ended it (QA, 29 Dec). Weaker than a whole ship, but no small room ends it.
+const WORK_HULL := 0.5
+
 func _hull(count_lost: bool) -> float:
 	var total := 0.0
 	var cur := 0.0
+	var gone := 0.0
+	var planned := 0.0   # what the yard still has to build
 	for i in hp.size():
-		if ghost[i] and not (count_lost and part_gone(i)):
-			continue
-		total += max_hp[i]
-		cur += 0.0 if ghost[i] else hp[i]
-	return cur / total if total > 0.0 else 0.0
+		if not ghost[i]:
+			total += max_hp[i]
+			cur += hp[i]
+		elif part_gone(i):
+			gone += max_hp[i]
+		else:
+			planned += max_hp[i]
+	var all := total + gone
+	var share := cur / (all if count_lost else total) if total > 0.0 else 0.0
+	if planned > 0.0:
+		var of := maxf(all, WORK_HULL * (all + planned))
+		share = maxf(share, (of - all + cur) / of)
+	return share
 
 
 @rpc("authority", "call_local", "reliable")
@@ -1546,6 +1561,8 @@ func set_module_hp(i: int, value: float) -> void:
 		ghost[i] = 0  # The crew built it.
 		if i < design.cells.size():
 			design.cells[i][7] = false   # from now on it is part of the design (a medbay counts, Respawn)
+			if design.get("class", "Base") != "Base":
+				design["class"] = DesignLib.class_of(design.cells)   # a grown ship is a FRIGATE when the part that tips it stands
 		if i < lost.size():
 			lost[i] = 0
 	if hurt:
@@ -2683,10 +2700,15 @@ func assign_control() -> void:
 	_ctl_key = key
 	online = online_plan(helm)
 	cp_used = control_plan(cp_mode, helm)[0]
+	pack_online()
+
+
+## Host: which parts are on, a bit each.
+func pack_online() -> void:
 	var bits := PackedByteArray()
 	bits.resize((types.size() + 7) / 8)
 	for i in types.size():
-		if online[i] == 1:
+		if i < online.size() and online[i] == 1:
 			bits[i / 8] |= 1 << (i % 8)
 	if bits != online_bits:
 		online_bits = bits
@@ -3498,6 +3520,20 @@ func enemy_target() -> Node:
 	return t if t != null and is_instance_valid(t) and t.alive and t.team != team else null
 
 
+## No cockpit or bridge (`brain`), or no reactor, any more. One the yard still
+## has to build in a changed ship is not lost (cold run at the dock, 29 Dec).
+func core_lost(brain: bool) -> bool:
+	if (count_brains() if brain else count_alive("reactor")) > 0:
+		return false
+	var planned := false
+	for i in types.size():
+		if types[i] in Defs.BRAINS if brain else Defs.family(types[i]) == "reactor":
+			if not ghost[i] or part_gone(i):
+				return true
+			planned = true
+	return not planned
+
+
 func _check_destroyed(arena: Node) -> void:
 	if not alive or has_meta("mercy"):
 		return
@@ -3508,7 +3544,7 @@ func _check_destroyed(arena: Node) -> void:
 	# A home base is no ship (vision 23 Dec): losing its reactor or command
 	# room shuts things down, only wrecking the whole structure ends it. A field
 	# post without its reactor is a wreck to take (vision 24 Dec).
-	var heart_gone: bool = count_alive("reactor") == 0 if FieldPost.is_post(self) else (not design.get("base", false) and (count_brains() == 0 or count_alive("reactor") == 0))
+	var heart_gone: bool = count_alive("reactor") == 0 if FieldPost.is_post(self) else (not design.get("base", false) and (core_lost(true) or core_lost(false)))
 	var wrecked: bool = Outpost.hull_left(self) < Outpost.WRECKED_BELOW if design.get("base", false) else rest_fraction() < 0.35
 	if wrecked or heart_gone:
 		alive = false

@@ -120,6 +120,8 @@ static func _think(econ: Node, t: int) -> void:
 	if econ.yard_of(t) == null:
 		_note(econ, t, "no yard")
 		return
+	if GrowBench.on() and GrowBench.think(econ, t):
+		return
 	var kept := _think_warhead(econ, t)
 	# One paid print at a time; a stalled one launches with ghosts.
 	for j in econ.prints:

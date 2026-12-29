@@ -277,6 +277,18 @@ func _ready() -> void:
 			var dl: Node = load("res://scripts/dev/draw_lan_test.gd").new()
 			dl.arena = self
 			add_child(dl)
+		if a.begins_with("--refit-lan="):
+			var rl: Node = load("res://scripts/dev/refit_lan_test.gd").new()
+			rl.arena = self
+			add_child(rl)
+		if a.begins_with("--refit-play="):
+			var rp: Node = load("res://scripts/dev/refit_play_test.gd").new()
+			rp.arena = self
+			add_child(rp)
+		if a.begins_with("--refit-test"):
+			var rt: Node = load("res://scripts/dev/refit_test.gd").new()
+			rt.arena = self
+			add_child(rt)
 		if a.begins_with("--carry-test="):
 			var ct: Node = load("res://scripts/dev/carry_test.gd").new()
 			ct.arena = self
@@ -1479,6 +1491,7 @@ func env_thrust_mult(ship: Node) -> float:
 
 func _make_ship(data: Dictionary) -> Node:
 	var ship := CombatShip.new()
+	var was = ships.get(int(data.id)) if data.has("refit") else null
 	ship.setup(data)
 	ship.system = int(data.get("sys", -1))
 	ship.name_no = int(data.get("no", 0))
@@ -1495,10 +1508,17 @@ func _make_ship(data: Dictionary) -> Node:
 	ship.interior = inside
 	ship.arena_node = self
 	ship.add_child.call_deferred(inside)
-	ship.tree_exiting.connect(func(): ships.erase(ship.ship_id))
+	ship.tree_exiting.connect(func():
+		if ships.get(ship.ship_id) == ship:   # a changed ship stands in its place already (Refit)
+			ships.erase(ship.ship_id))
 	if multiplayer.is_server():
 		ship.destroyed.connect(_on_ship_destroyed)
 		ship.doors = Interior.default_doors(ship)
+	if data.has("refit"):
+		ship.name = "Ship%d_%d" % [ship.ship_id, data.refit]   # the old one is still there for a moment
+		if was != null:
+			Refit.give(ship, Refit.keep(was))
+			was.visible = false
 	return ship
 
 

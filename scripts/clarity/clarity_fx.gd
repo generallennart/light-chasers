@@ -323,7 +323,7 @@ func _update_lights() -> void:
 			_lights.erase(id)
 	for id in arena.ships:
 		var s = arena.ships[id]
-		var l: OmniLight3D = _lights.get(id)
+		var l = _lights.get(id)   # untyped: gone with a ship the yard has changed (Refit.swap)
 		if l == null or not is_instance_valid(l):
 			l = OmniLight3D.new()
 			l.omni_range = s.radius * 2.6
