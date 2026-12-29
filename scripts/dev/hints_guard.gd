@@ -2512,6 +2512,7 @@ func _window_true(split: Control) -> String:
 
 ## Drawn things of a ship that a camera with this mask sees.
 func _pieces(n: Node, mask: int) -> int:
+	# (A notifier only tells whether its ship is on the screen, it draws nothing.)
 	var c := int(n is VisualInstance3D and not n is Light3D and not n is VisibleOnScreenNotifier3D and n.is_visible_in_tree() and n.layers & mask != 0)
 	for k in n.get_children():
 		c += _pieces(k, mask)
@@ -6929,6 +6930,13 @@ func _cut_words() -> String:
 			out = "beside ore the key row has no HOLD CLICK: %s" % [sight.keys_now]
 		if out != "":
 			break
+	var full_now := [false]
+	var stay := _hold
+	_hold = func() -> void:
+		stay.call()
+		var e: Array = econ.view.snap.get("ships", {}).get(s.ship_id, [])
+		if full_now[0] and e.size() > 14:
+			e[14] = true
 	for row: Array in [["beside the rock", 45.0, 1.0, "", false], ["400 m away", 400.0, 0.0, "TOO FAR", false]]:
 		if out != "":
 			break
@@ -6945,6 +6953,47 @@ func _cut_words() -> String:
 		print("[hints] %s: %s, HOLD CLICK %s" % [row[0], sight.cut_now, key])
 		if sight.cut_now.word != "" or sight.cut_now.tile != row[3] or key != row[4]:
 			out = "%s the seat reads %s, HOLD CLICK %s" % [row[0], sight.cut_now, key]
+		# Pressed where no laser can answer: the dry click, and only there.
+		for why: String in ["", "OFF", "HOLD FULL"] if row[2] == 1.0 else [""]:
+			look.call(c)
+			if why == "OFF":
+				for i: int in HandCut.lasers(s):
+					s.ion_t[i] = 4.0
+			full_now[0] = why == "HOLD FULL"
+			await _wait(0.8)
+			var before: int = RefusedShot.refused
+			for down in [true, false]:
+				var e := InputEventMouseButton.new()
+				e.button_index = MOUSE_BUTTON_LEFT
+				e.pressed = down
+				Input.parse_input_event(e)
+				await _wait(0.3)
+			var dry: int = RefusedShot.refused - before
+			print("[hints] pressed %s, %s: %s, %d dry clicks" % [row[0], why, sight.cut_now, dry])
+			if out == "" and dry != int(why != "" or row[2] == 0.0):
+				out = "%s, %s, pressed: %d dry clicks" % [row[0], why, dry]
+			full_now[0] = false
+			for i: int in HandCut.lasers(s):
+				s.ion_t[i] = 0.0
+			if why == "" and row[2] == 1.0:   # the hold fills under a held button, twice in one hold
+				look.call(c)
+				await _wait(0.8)
+				var rung: int = RefusedShot.hold_told
+				before = RefusedShot.refused
+				var counts := []
+				for step: Array in [[true, false], [true, true], [true, false], [true, true], [false, true], [false, false]]:
+					var e := InputEventMouseButton.new()
+					e.button_index = MOUSE_BUTTON_LEFT
+					e.pressed = step[0]
+					if step[0] != Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+						Input.parse_input_event(e)
+					full_now[0] = step[1]
+					await _wait(0.5)
+					counts.append(RefusedShot.hold_told - rung)
+				print("[hints] the hold fills while held: told %s, dry clicks %d" % [counts, RefusedShot.refused - before])
+				if out == "" and (counts != [0, 1, 1, 1, 1, 1] or RefusedShot.refused != before):
+					out = "the hold fills while held: told %s" % [counts]
+	var far_off: Vector3 = spot[0]
 	# With a gun at the same seat: beside a rock it cuts, with an enemy near it shoots.
 	var t: Node = arena.ships[arena.spawn_ship_at(int(_me.team), "Tandem", DesignLib.get_design("Tandem"), c + Vector3(0, 60, float(arena.rocks[rk][1]) + 60.0), 0.0, int(_me.system))]
 	t.set_meta("tutorial_safe", true)
@@ -6960,32 +7009,76 @@ func _cut_words() -> String:
 		t.ang_velocity = Vector3.ZERO
 		t.global_position = at_rock
 		t.global_basis = Basis.IDENTITY
-	for side: float in [0.0, 1.0, -1.0]:   # nobody, an enemy behind and below, one ahead and above
-		var foe_near := side != 0.0
+	# One switch for the button and its words (vision, 29 Dec): ore under the sight is
+	# cut, an enemy there is shot at, also with the rock behind it.
+	var press := func(secs: float) -> int:
+		var before: int = _ctl._volley
+		for down in [true, false]:
+			var e := InputEventMouseButton.new()
+			e.button_index = MOUSE_BUTTON_LEFT
+			e.pressed = down
+			Input.parse_input_event(e)
+			await _wait(secs if down else 0.3)
+		return int(_ctl._volley) - before
+	var over := at_rock + Vector3(0, 60, -200)
+	var under := at_rock + Vector3(0, -90, 180)
+	var ore_at := func() -> Vector3:   # a piece the lasers still have before them
+		var eye: Vector3 = get_viewport().get_camera_3d().global_position
+		for j in m.ore.size():
+			if m.alive[j] == 1 and m.ore[j] == 1 and HandCut.under(arena, t, eye, (econ.asteroids.world_of(rk, j) - eye).normalized()) == [rk, j]:
+				return econ.asteroids.world_of(rk, j)
+		return c
+	for row: Array in [["nobody", null, c, true, true], ["enemy behind and below", under, c, true, true], ["looking at it", under, under, false, false],
+			["enemy ahead and above", over, c, true, true], ["looking at it ahead", over, over, false, true], ["enemy before the rock", at_rock.lerp(c, 0.4), c, false, false]]:
 		if out != "":
 			break
 		var foe: Node = null
-		if foe_near:
-			foe = await _foe("Ranger", at_rock + Vector3(0, -90, 180) if side > 0.0 else at_rock + Vector3(0, 60, -200))
+		if row[1] != null:
+			foe = await _foe("Ranger", row[1])
 			foe.set_meta("tutorial_safe", true)
 		await _wait(1.0)
-		for _k in 10:
-			look.call(c)
+		var spot_at: Vector3 = row[2]
+		for _k in 14:
+			if row[2] == c:
+				spot_at = ore_at.call()
+			look.call(spot_at)
 			await _wait(0.1)
-		await _snap("cut_seat_gun_" + ["ahead", "rock", "behind"][int(side) + 1])
+		await _snap("cut_seat_gun_" + str(row[0]).replace(" ", "_"))
 		var bar: Control = _ctl._volley_bar
-		print("[hints] Tandem, enemy near %s: %s, gun tiles %s, '%s'" % [foe_near, sight.cut_now, bar.tiles_now, bar.head_now])
-		if out == "" and foe_near and bar.head_now.contains("READY - CLICK") != (side < 0.0):
-			out = "Tandem, an enemy %s: the bar says '%s'" % ["behind and below" if side > 0.0 else "ahead", bar.head_now]
-		var click: Array = sight.keys_now.filter(func(k: Array) -> bool: return k[0] == "CLICK")
-		print("[hints] CLICK there: %s" % [click])
-		if out == "" and foe_near and not click.is_empty() and (float(click[0][2]) == 1.0) != (side < 0.0):
-			out = "Tandem, an enemy %s: CLICK fire is lit %s" % ["behind and below" if side > 0.0 else "ahead", click]
-		if foe_near == bar.tiles_now.is_empty() or not foe_near and sight.cut_now.get("word", "") == "":
-			out = "Tandem, enemy near %s: the seat reads %s, gun tiles %s" % [foe_near, sight.cut_now, bar.tiles_now]
+		var keys: Array = sight.keys_now.filter(func(k: Array) -> bool: return k[0].ends_with("CLICK") and not k[0].contains("RIGHT")).map(func(k: Array) -> Array: return [k[1], float(k[2])])
+		var shown := [sight.cut_now.duplicate(), bar.tiles_now.duplicate(), bar.head_now]
+		await _wait(5.0)   # a gun has loaded again
+		look.call(spot_at)
+		var shots: int = await press.call(2.0)
+		print("[hints] Tandem, %s: %s, keys %s, held 2 s: %d volleys" % [row[0], shown, keys, shots])
+		var says_cut: bool = keys.any(func(k: Array) -> bool: return k[0] == "cut")
+		if row[3] != says_cut or row[3] != shown[1].is_empty() or row[3] == (shots > 0 if row[4] else not row[3]):
+			out = "Tandem, %s: keys %s, gun tiles %s, %d volleys" % [row[0], keys, shown[1], shots]
+		elif not row[3] and (shown[2].contains("READY - CLICK") != row[4] or keys.any(func(k: Array) -> bool: return (k[1] == 1.0) != row[4])):
+			out = "Tandem, %s: the bar says '%s', keys %s" % [row[0], shown[2], keys]
 		if foe != null:
 			arena.ships.erase(foe.ship_id)
 			foe.queue_free()
+	# Ore out of reach is ore all the same: a dry click, no volley. Beside it the gun fires.
+	_hold = func() -> void:
+		t.velocity = Vector3.ZERO
+		t.ang_velocity = Vector3.ZERO
+		t.global_position = far_off
+		t.global_basis = Basis.IDENTITY
+	for at_ore: bool in [true, false]:
+		if out != "":
+			break
+		await _wait(5.0)
+		for _k in 10:
+			look.call(c if at_ore else far_off + Vector3(0, 4000, 0))
+			await _wait(0.1)
+		await _snap("cut_seat_gun_far_" + ("ore" if at_ore else "sky"))
+		var dry: int = RefusedShot.refused
+		var shots: int = await press.call(2.0)
+		dry = RefusedShot.refused - dry
+		print("[hints] Tandem 400 m off, at ore %s: %s, %d volleys, %d dry clicks" % [at_ore, sight.cut_now, shots, dry])
+		if (shots == 0) != at_ore or dry != int(at_ore) or (sight.cut_now.get("tile", "") == "TOO FAR") != at_ore:
+			out = "Tandem 400 m off, at ore %s: %s, %d volleys, %d dry clicks" % [at_ore, sight.cut_now, shots, dry]
 	_hold = Callable()
 	arena.crew.erase(DANA)
 	Net.players.erase(DANA)
