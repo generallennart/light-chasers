@@ -90,7 +90,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _dead_base, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _names_wait, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _fires_at_us, _gas_flash, _unheard, _not_yours, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dies, _dock_words, _mast]:
+	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _dead_base, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _names_wait, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _fires_at_us, _gas_flash, _unheard, _not_yours, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dies, _dock_words, _mast, _deck_way]:
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -8054,4 +8054,55 @@ func _mast() -> String:
 	arena.ships.erase(id)
 	s.queue_free()
 	await _wait(0.5)
+	return out
+
+
+## A deck has the builder's name aboard too: CREW DECK, DECK +1, DECK -1, on
+## the ladder's row, the list of decks, the card you peek at and the arrow.
+func _deck_way() -> String:
+	var out := ""
+	var seen := {}
+	var what := "Citadel"
+	var was: int = await _board(what)
+	var spot: Vector3 = _me.global_position
+	_hold = func() -> void:
+		_me.velocity = Vector3.ZERO
+		_me.global_position = spot
+	for t: Vector3i in ShipInterior.tiles(_me):
+		var up: bool = ShipInterior.has_ladder(_me, t, 1)
+		var down: bool = ShipInterior.has_ladder(_me, t, -1)
+		if not ShipInterior.walkable(_me, t) or not (up or down) or seen.has([t.y, up, down]):
+			continue
+		seen[[t.y, up, down]] = true
+		arena._put_on_foot(1, _me.ship_id, ShipInterior.tile_center(t))
+		arena._sync_crew.rpc(arena.crew)
+		await _wait(1.5)
+		await _snap("deck_%s_%d_%d%d" % [what.to_lower(), t.y, int(up), int(down)])
+		var rows := " ".join(_ctl.walk_hud.rows_drawn.map(func(r): return str(r[0])))
+		print("[hints] deck names: %s at %s: %s | %s" % [what, t, rows, _ctl.own_panel.deck_words()])
+		for way: Array in ([["up to ", 1]] if up else []) + ([["down to ", -1]] if down else []):
+			if not (way[0] + DesignLib.deck_name(t.y + int(way[1]))) in rows:
+				out = "%s: at the ladder of %s the rows read %s" % [what, DesignLib.deck_name(t.y), rows]
+		if _ctl.own_panel.deck_words() != DesignLib.deck_name(t.y):
+			out = "%s: on %s the ship's card says '%s'" % [what, DesignLib.deck_name(t.y), _ctl.own_panel.deck_words()]
+		for key: Array in ([["peek_up", 1]] if up else []) + ([["peek_deck", -1]] if down else []):
+			_press(key[0], true)
+			await _wait(1.0)
+			await _snap("deck_%s_%d_%s" % [what.to_lower(), t.y, key[0]])
+			if _ctl.own_panel.deck_words() != "SHOWING %s (%s)" % [DesignLib.deck_name(t.y + int(key[1])), "above" if key[1] > 0 else "below"]:
+				out = "%s: looking from %s with %s the card says '%s'" % [what, DesignLib.deck_name(t.y), key[0], _ctl.own_panel.deck_words()]
+			_press(key[0], false)
+			await _wait(0.5)
+		# A fire one deck away: the arrow names that deck.
+		var far: Array = ShipInterior.tiles(_me).keys().filter(func(o): return o.y != t.y and ShipInterior.walkable(_me, o))
+		if not far.is_empty() and out == "":
+			_me.fires[far[0]] = 1.0
+			await _wait(1.0)
+			if not (": %s, %s" % [DesignLib.deck_name(far[0].y), "up" if far[0].y > t.y else "down"]) in _ctl._crew_overlay.job_said:
+				out = "%s: a fire on %s, the arrow says '%s'" % [what, DesignLib.deck_name(far[0].y), _ctl._crew_overlay.job_said]
+			await _snap("deck_%s_%d_fire" % [what.to_lower(), t.y])
+			_me.fires.clear()
+	if out == "" and not seen.keys().any(func(k): return k[0] < 0):
+		out = "no ladder on a deck below the crew deck was looked at: %s" % [seen.keys()]
+	_leave(was)
 	return out

@@ -1663,7 +1663,7 @@ func _guard_hud_audit(fails: Array) -> void:
 		fails.append("lost air: the plate's words")
 	own.breaches = keep_holes
 	own.air = keep_air
-	# Tab on foot: the numbers give way to "DECK 1 of 2" on the same line.
+	# Tab on foot: the numbers give way to the deck's name on the same line.
 	var Card := preload("res://scripts/combat/ship_panel.gd")
 	var full := "Hull 100 %   Gun power 80 %   Reactor OK"
 	if Card.fit_line2(ThemeDB.fallback_font, full, 900.0) != full or Card.fit_line2(ThemeDB.fallback_font, full, 160.0).contains("Reactor") \
@@ -8445,7 +8445,7 @@ func _crew_test_take_wreck(fails: Array, w: Node) -> void:
 		var at: Vector3 = Interior.tile_center(tl)
 		var job: Array = overlay.wreck_job(w, at)
 		var off: bool = tl.y != w.cells[brain].y
-		if Interior.in_reach(w, at, brain) != job.is_empty() or (not job.is_empty() and (job[0] != brain or ("deck" in job[1]) != off)) or ("deck" in Hulk.take_line(w, mine, at)) != off:
+		if Interior.in_reach(w, at, brain) != job.is_empty() or (not job.is_empty() and (job[0] != brain or ("DECK" in job[1]) != off)) or ("DECK" in Hulk.take_line(w, mine, at)) != off:
 			fails.append("wreck take: from %s the way to the cockpit reads %s, '%s'" % [tl, job, Hulk.take_line(w, mine, at)])
 			break
 	# R beside it mends the cockpit, not whatever is worse next to it.

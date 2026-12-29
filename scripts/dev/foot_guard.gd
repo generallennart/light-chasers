@@ -1225,7 +1225,7 @@ func _true_ways() -> String:
 			if over.pointed == null:
 				continue
 			seen += 1
-			stairs += int(over.job_said.contains("deck") or what == "battery" and over.pointed_part < 0)
+			stairs += int(over.job_said.contains("DECK") or what == "battery" and over.pointed_part < 0)
 			var reach := ShipInterior.reachable(_me, here)
 			var ok: bool = over._can_reach(_me, over.pointed_part, reach) if over.pointed_part >= 0 else reach.has(over.pointed)
 			if over.pointed.y != here.y or not ok:
