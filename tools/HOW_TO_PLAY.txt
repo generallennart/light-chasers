@@ -24,9 +24,12 @@ has another one.
   from a faster enemy no longer works: turn, hide or jump.
 - CAUGHT BY A TRACTOR: after its hold of 10 s no enemy tractor takes you for
   30 s. The screen says how to jump away.
+- Ships, rocks and bases are lit from where the star really stands.
 - Friends in a fight have thin round corners; square ones are an enemy's.
 - Goods stay where they lie: loading something else no longer throws rockets out
   of the hold.
+- When Command Points are short, a gun SOMEBODY SITS AT fires before the pilot's
+  guns, point defence and pods.
 - P chooses what stays on when the crew is short; each press now says which
   choice is on.
 - New lesson: HOLD YOUR OUTPOST (TRAINING).
