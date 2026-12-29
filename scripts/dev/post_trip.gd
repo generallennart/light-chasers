@@ -90,6 +90,14 @@ func _start() -> void:
 			for sys in g.data.systems:
 				print("PTSYS %d %s %s homes %s links %s" % [int(sys.id), sys.name, sys.get("type", "?"), sys.homes, sys.links])
 			print("PTRIP field worth %d in system %d, %d m from the gate home" % [int(sp[0]), field_sys, 0 if field_sys == home_sys else int(field.distance_to(g.jump_point(field_sys, home_sys)))])
+	for sys in g.data.systems:   # how long the ore lasts
+		var near := 0.0
+		var all := 0.0
+		for sp in _spots(int(sys.id)):
+			all += sp[0]
+			if int(sys.id) == home_sys and sp[1].distance_to(b.global_position) < 30000.0:
+				near += sp[0]
+		print("PTORE %s homes %s: %d value a laser can cut, %d of it within 30 km of the own Outpost" % [sys.get("type", "?"), sys.homes, int(all), int(near)])
 	econ.clear_materials(b)
 	econ.set_materials(b, {"volatiles": KEEP})
 	for k in many:
