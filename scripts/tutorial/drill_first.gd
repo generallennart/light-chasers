@@ -356,6 +356,8 @@ func _solve_print() -> void:
 		yard.visible = false
 	if got[0] != null:   # the yard's own button: "Take the parked spare"
 		arena.request_seat(got[0].ship_id, "helm")
+		if _yard_shots() != "":
+			await _snap_yard("aboard", 4.0)
 
 
 ## Off from your Outpost before you cruise: through it is a crash.
