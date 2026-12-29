@@ -1079,6 +1079,8 @@ out("seat_knock", [[L(F("v22", 661640), start=0.17, dur=0.42, pitch=1.25, hp=600
 out("deal_done", [[L(S("Big Cardboard Box Impact_ 02"), start=0.24, dur=0.4, hp=260, fout=0.12)]], tilt=(0.5, 0.5))
 # A ship of your team is lost: one stroke of a real ship's bell, lower than it is.
 out("ship_bell", [[L(F("v22", 353233), start=0.08, dur=2.6, pitch=0.6, hp=220, fout=1.2, snap=True)]], tilt=(0.5, 0.5))
+# A mended part works again: an electric mower is switched on and its motor runs up.
+out("works_again", [[L(S("Electric_Mower_Engine_Isolated_running_turn_on_off"), start=0.05, dur=1.1, pitch=1.6, hp=240, sat=8, fout=0.3, snap=True, env=[(0, 0.3), (0.06, 0.3), (0.14, 1.0), (1.1, 1.0)])]], tilt=(0.5, 0.5))
 # Your shield is back: a real switch closes and the current behind it holds.
 out("shield_back", [[L(S("Electric, Switch ON OFF, power, turn-on, medium frequency"), start=0.08, dur=1.1, pitch=1.45, hp=220, sat=6, fout=0.45, snap=True, env=[(0, 0.35), (0.07, 0.35), (0.16, 1.0), (1.1, 1.0)])]], tilt=(0.5, 0.5))
 # ==== after v0.21: a saw's arm is shot off (28 Dec, specs/saw-look-plan.md) ==========================

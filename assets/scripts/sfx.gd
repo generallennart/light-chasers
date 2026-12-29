@@ -25,7 +25,7 @@ const MIX := {
 	"door_close": [-8.0, 12.0], "hatch": [-6.0, 14.0], "footstep_metal": [-13.0, 6.0], "interior_hum_loop": [-14.0, 10.0],
 	"pickup": [-8.0, 6.0], "put_down": [-8.0, 8.0], "plug_in": [-6.0, 8.0], "charge_loop": [-12.0, 5.0],
 	"cell_ready": [-8.0, 8.0], "power_off": [-7.0, 14.0], "man_station": [-8.0, 6.0], "extinguish_loop": [-8.0, 8.0],
-	"build_place": [-6.0, 0.0], "build_remove": [-6.0, 0.0], "build_invalid": [-6.0, 0.0], "deal_done": [-9.0, 0.0], "ship_bell": [-6.0, 0.0], "shield_back": [-12.0, 0.0],
+	"build_place": [-6.0, 0.0], "build_remove": [-6.0, 0.0], "build_invalid": [-6.0, 0.0], "deal_done": [-9.0, 0.0], "ship_bell": [-6.0, 0.0], "shield_back": [-12.0, 0.0], "works_again": [-7.0, 14.0],
 	"ui_hover": [-10.0, 0.0], "ui_back": [-6.0, 0.0],
 	"ion_fire": [-6.0, 55.0], "missile_ignite": [-6.0, 70.0], "shot_intercept": [-6.0, 60.0],
 	# v4: every part family breaks with its own sound; ship deaths in beats.
@@ -86,7 +86,7 @@ static var enabled := true
 static var muffle := 1.0
 ## Sounds that happen inside a ship: never muffled.
 const INSIDE := ["airless_loop", "door", "door_close", "door_broken", "hatch", "footstep_metal", "fire_loop", "breach_loop", "repair_loop", "interior_hum_loop",
-	"pickup", "put_down", "plug_in", "charge_loop", "cell_ready", "power_off", "man_station", "extinguish_loop", "drone_turn"]
+	"pickup", "put_down", "plug_in", "charge_loop", "cell_ready", "power_off", "works_again", "man_station", "extinguish_loop", "drone_turn"]
 const NEWS_DB := -3.0
 const BUS_OUT := "SfxOutside"
 const BUS_IN := "SfxInside"
@@ -934,7 +934,21 @@ static func alert(name: String, volume_db := 0.0) -> void:
 	if now - int(_alert_ms.get(name, -100000)) < (15000 if name in ["alert_fire", "alert_breach"] else 6000):
 		return
 	_alert_ms[name] = now
-	alert_last_ms = now
+	# Two in the same half second would ring as one and too loud: the second waits.
+	var wait := maxi(_alert_free - now, 0)
+	_alert_free = now + wait + ALERT_GAP
+	if wait > 0 and _root() != null:
+		_root().get_tree().create_timer(wait / 1000.0).timeout.connect(_ring_alert.bind(name, volume_db))
+	else:
+		_ring_alert(name, volume_db)
+
+
+const ALERT_GAP := 500      # ms (vision, 29 Dec)
+static var _alert_free := 0
+
+
+static func _ring_alert(name: String, volume_db: float) -> void:
+	alert_last_ms = Time.get_ticks_msec()
 	var s := stream(name)
 	var root := _root()
 	if s == null or root == null:

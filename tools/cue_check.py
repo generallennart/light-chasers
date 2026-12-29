@@ -110,6 +110,9 @@ TOGETHER += [("ship_bell", b) for b in ("sonar_ping", "ping", "core_crack", "mat
 TOGETHER += [("shield_back", b) for b in ("shield_down", "hit_shield", "man_station", "boost_ready", "cell_ready", "field_on", "field_off", "power_off", "door_bolt", "ui_volley_ready", "ui_lock", "low_energy", "alarm_hit_on_you", "deal_done")]
 CUES += ["ship_bell", "shield_back"]
 TOGETHER += [("saw_disc_off", b) for b in ("break_laser", "break_cannon", "break_machine", "break_hull", "hit_hull", "hook_bite", "ship_ram", "saw_cut_loop", "break_armor")]
+# A mended part that works again: not the shield, not a part that goes off, not the boarders' stun that uses the same motor.
+TOGETHER += [("works_again", b) for b in ("shield_back", "power_off", "cell_ready", "man_station", "boost_ready", "plug_in", "gun_mount", "put_down", "door_bolt", "stun_hit", "grinder_jam", "drone_aboard", "drone_turn", "low_energy", "alert_breach", "alert_fire", "hit_hull", "alarm_hit_on_you")]
+CUES += ["works_again"]
 TOGETHER += [("view_moves", b) for b in ("man_station", "ui_lock", "dry_click", "ui_volley_ready", "charge_tick", "beam_tick", "ping", "cannon_fire_s", "laser_fire_s")]
 TOGETHER += [(a, b) for a in ("step_out", "step_in") for b in ("eva_out", "eva_in", "footstep_metal", "crew_fall", "hand_hit", "put_down", "pod_land", "spike_hit", "door_bolt")] + [("step_out", "step_in")]
 TOGETHER += [("spill_knock", b) for b in ("rock_hit", "hit_hull", "break_storage", "pod_land", "bin_metal", "bin_stone", "probe_land", "dock_out", "crew_fall")]
