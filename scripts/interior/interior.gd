@@ -141,6 +141,38 @@ static func _walk_cache(s: Node) -> Dictionary:
 	return fresh
 
 
+## The tiles of the ship you can walk on, in the order of tiles(). Kept with
+## walkable()'s answers: the air asks for all of them 20 times a second.
+static func floors(s: Node) -> Array:
+	var kept := _walk_cache(s)
+	var layout := tiles(s)
+	var had = kept.get("floors")
+	if had != null and is_same(had[0], layout):
+		return had[1]
+	var out := layout.keys().filter(func(t: Vector3i) -> bool: return walkable(s, t))
+	kept["floors"] = [layout, out]
+	return out
+
+
+## Steps from a floor into a hole: [[Doorways key, the floor, the hole], ...].
+## Kept like floors(): a ship shot to pieces has hundreds of them, and in a long
+## match every second ship is one.
+static func lost_steps(s: Node) -> Array:
+	var kept := _walk_cache(s)
+	var ways := links(s)
+	var had = kept.get("lost")
+	if had != null and is_same(had[0], ways):
+		return had[1]
+	var out := []
+	for h: Vector3i in severed_tiles(s):
+		for d: Vector3i in NEIGHBOURS:
+			var t := h + d
+			if walkable(s, t) and ways.has(Doorways.key(h, t)):
+				out.append([Doorways.key(h, t), t, h])
+	kept["lost"] = [ways, out]
+	return out
+
+
 static func _walkable_raw(s: Node, t: Vector3i) -> bool:
 	var col: Array = tiles(s).get(t, [])
 	return not col.is_empty() and Defs.family(s.types[col[0]]) != "armor" and FloorPlan.cell_open(FloorPlan.of_ship(s), t)

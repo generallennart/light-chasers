@@ -106,12 +106,12 @@ func step(delta: float) -> void:
 	var pulling := {}      # ship id -> pickups it pulls now
 	var changed := []
 	# Who pulls what: the nearest ship with a free beam in range.
-	var ships := []
+	var ships := []   # [ship, its system, place, radius]: none of it changes in here, and every piece asks every ship
 	var beams := {}   # ship -> its beams, counted once a step: nothing in here breaks or switches off a collector
 	for id in arena.ships:
 		var s = arena.ships[id]
 		if s.alive:
-			ships.append(s)
+			ships.append([s, econ.sys_of(s), s.global_position, s.radius])
 			beams[s] = _beams_of(s)
 	for id in items.keys():
 		var it: Dictionary = items[id]
@@ -121,13 +121,13 @@ func step(delta: float) -> void:
 		var best = null
 		var best_d := INF
 		var isys: int = int(it.get("sys", -1))
-		for s in ships:
-			if not Economy.same_sys(isys, econ.sys_of(s)):
+		for e: Array in ships:
+			if isys >= 0 and e[1] >= 0 and e[1] != isys:   # Economy.same_sys
 				continue
-			var d: float = s.global_position.distance_to(it.pos) - s.radius
-			if d < EconDefs.COLLECT_RANGE and d < best_d and pulling.get(s.ship_id, 0) < beams[s]:
+			var d: float = e[2].distance_to(it.pos) - e[3]
+			if d < EconDefs.COLLECT_RANGE and d < best_d and pulling.get(e[0].ship_id, 0) < beams[e[0]]:
 				best_d = d
-				best = s
+				best = e[0]
 		var by: int = best.ship_id if best != null else 0
 		if best != null:
 			pulling[by] = pulling.get(by, 0) + 1
@@ -148,8 +148,11 @@ func step(delta: float) -> void:
 		else:
 			it.vel *= pow(0.9, delta)
 			# Hull scoop: a ship with no collector touching a pickup slowly.
-			for s in ships:
-				if beams[s] == 0 and Economy.same_sys(isys, econ.sys_of(s)) and s.global_position.distance_to(it.pos) < s.radius * 0.85 \
+			for e: Array in ships:
+				if e[2].distance_to(it.pos) >= e[3] * 0.85:
+					continue
+				var s = e[0]
+				if beams[s] == 0 and Economy.same_sys(isys, e[1]) \
 						and (s.velocity - it.vel).length() < EconDefs.SCOOP_SPEED:
 					if _try_store(s, id):
 						break

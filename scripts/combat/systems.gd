@@ -2108,6 +2108,16 @@ static func _collide_pair(a: Node, b: Node, arena: Node) -> void:
 	var first := INF
 	var ia := -1
 	var ib := -1
+	# A's living parts, looked up once and not again for each part of B.
+	var near2: float = a.CELL * a.CELL
+	var places := PackedVector3Array()
+	var which := PackedInt32Array()
+	var spike := PackedByteArray()
+	for k in a.cells.size():
+		if a.hp[k] > 0.0:
+			places.append(a.cell_pos(k))
+			which.append(k)
+			spike.append(int(Defs.MODULES[a.types[k]].get("ram", false)))
 	for j in b.cells.size():
 		if b.hp[j] <= 0.0:
 			continue
@@ -2115,19 +2125,19 @@ static func _collide_pair(a: Node, b: Node, arena: Node) -> void:
 		var pb: Vector3 = inv * (b.global_transform * b.cell_pos(j))
 		if pb.length() > a.radius + a.CELL:
 			continue
-		for k in a.cells.size():
-			if a.hp[k] <= 0.0:
-				continue
-			var dd: float = pb.distance_squared_to(a.cell_pos(k))
+		for k in places.size():
+			var dd: float = pb.distance_squared_to(places[k])
+			if dd > near2:
+				continue   # parts closer than one cell = touching
 			var rank := dd
-			if dd <= a.CELL * a.CELL and (b_spike or Defs.MODULES[a.types[k]].get("ram", false)):
-				rank -= a.CELL * a.CELL
+			if b_spike or spike[k] == 1:
+				rank -= near2
 			if rank < first:
 				first = rank
 				best = dd
-				ia = k
+				ia = which[k]
 				ib = j
-	if ia < 0 or best > a.CELL * a.CELL:   # parts closer than one cell = touching
+	if ia < 0:
 		return
 	Cloak.end(a, arena, "it touched a ship")
 	Cloak.end(b, arena, "a ship touched it")
