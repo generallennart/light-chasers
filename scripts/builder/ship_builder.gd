@@ -1240,7 +1240,7 @@ func _mirror_fb_of(p: Vector3i, sz := Vector3i.ONE) -> Vector3i:
 func _name_mirror() -> void:
 	if _mirror_box == null or _more_btn == null:
 		return
-	_mirror_box.text = "Mirror (M)" if not mirror_fb else ("Mirror (M) + front/back" if mirror else "Only front/back (N)")
+	_mirror_box.text = "Mirror (M)" if not mirror_fb else ("Mirror + front/back" if mirror else "Only front/back (N)")
 	# The row must not grow a second line: the ship would jump under the mouse.
 	_more_btn.text = "More" if mirror_fb else "More tools"
 	_learn_btn.text = "Learn" if mirror_fb else "Learn (F1)"
@@ -8393,7 +8393,7 @@ func _selftest_reading(fails: Array) -> void:
 		fails.append("a click on a title does not open the text")
 	_set_view(0)
 	_do_undo()
-	var tall := _top_panel.get_combined_minimum_size().y
+	var row: Control = _mirror_box.get_parent()
 	for on in [true, false]:
 		_mirror_box.button_pressed = on
 		_mirror_fb_box.button_pressed = true
@@ -8401,14 +8401,14 @@ func _selftest_reading(fails: Array) -> void:
 			fails.append("front/back mirror is on and the Mirror button does not say so")
 		for i in 3:
 			await get_tree().process_frame
-		if _top_panel.get_combined_minimum_size().y > tall + 1.0:
+		if row.get_children().any(func(c): return c.visible and absf(c.position.y - _mirror_box.position.y) > 12.0):
 			fails.append("front/back mirror on: the tool row grew a second line")
 	_mirror_box.button_pressed = true
 	_mirror_fb_box.button_pressed = false
 	if _mirror_box.text != "Mirror (M)":
 		fails.append("the Mirror button reads '%s' with front/back off" % _mirror_box.text)
 	for w in [[0.5, "half"], [0.02, "few"], [0.33, "third"], [0.95, "most"]]:
-		if not EconDefs.later({"owed": w[0], "value": 1.0}).contains(w[1]):
+		if not EconDefs.later({"cost": {"ferrite": 100.0}, "have": {"ferrite": 100.0 * (1.0 - w[0])}}).contains(w[1]):
 			fails.append("%.2f of the price does not say %s" % w)
 
 

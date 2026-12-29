@@ -355,7 +355,7 @@ On a small plate beside the bracket of the ship that was hit, never on its hull:
 
 ## Reading a ship in the builder (builder-run6, vision 23 Dec)
 - Pointing at a room names it first, calmly, white: `Medbay S` / `Crew wake, heals.` / `Right-click removes it.` Orange (`X  Medbay S is in the way (right-click removes it)`, `X  The corridor is in the way (right-click removes it)`) only after a click there was refused.
-- A room taken out and nothing in its place yet: the checks show only their titles until the next part or a click on one. While the front/back mirror is on, the button reads `Mirror (M) + front/back`, or `Only front/back (N)`.
+- A room taken out and nothing in its place yet: the checks show only their titles until the next part or a click on one. While the front/back mirror is on, the button reads `Mirror + front/back`, or `Only front/back (N)`.
 - Loading a ship empties the hand: `IN YOUR HAND: Nothing. Pick a part above to build. Point at a room to read what it is.` A click then says `Your hand is empty: pick a part on the left.`
 - Tips order: with a Fix, with a place on the grid, general. Folded, tips with a Fix still show: `7 more tips (click to open)`. First click: three, then `5 more tips`; second click: all. The count is always what is hidden. Must-fix past eight: `... and 3 more to fix`. Only while a ram or a charge can be built: `A RAM OR CHARGE REACHES THIS`, `Cockpit and Reactor: in the first 2 rooms from the front, as deep as either breaks. Put one more room or armour in front.`
 - `OPEN LINE` (vision, 24 Dec): `A shot from the front meets no armour and no shield on its way to the bridge. Put one block of armour in between.` Quiet like the ram line: no mark on the grid until the tips are open.
