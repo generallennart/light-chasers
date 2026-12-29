@@ -90,7 +90,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _dead_base, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _names_wait, _gun_window, _deep, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _lone_raid, _closes, _gas_flash, _one_gate, _signs_at_gun, _arrives, _jumped, _dies]:
+	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _dead_base, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _names_wait, _gun_window, _deep, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _lone_raid, _closes, _suit_out, _gas_flash, _one_gate, _signs_at_gun, _arrives, _jumped, _dies]:
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -1828,7 +1828,7 @@ func _cloaked() -> String:
 		await _wait(0.5)
 		_ctl._notice.text = ""
 		await _right_click()
-		if _ctl._notice.text != "%s is CLOAKED: nothing to lock on to" % Sides.named(foe):
+		if _ctl._notice.text != "%s is CLOAKED: nothing to lock on to" % Sides.opens(foe):
 			return "turned by %d degrees a right click reads '%s' (cloak %d, %.0f s left, lost lock %d, locked %s)" % [roundi(rad_to_deg(turn)), _ctl._notice.text, foe.cloak, foe.cloak_t, _me.cloak_lock, _ctl.pilot_locked()]
 		if turn == 0.0:
 			await _snap("cloaked_right_click")
@@ -5978,6 +5978,69 @@ func _closes() -> String:
 	if not first.begins_with("RED RANGER CLOSING · ") or seen < 2.4 or seen > 4.5 or not fight:
 		return "a fast one: '%s' stood %.1f s, a fight %s" % [first, seen, fight]
 	return ""
+
+
+## In my suit outside: the lines about the base stand under the suit's air, never on
+## my own body, and pirates that come at the ship I left are told there too. In that
+## fight a print's progress goes.
+func _suit_out() -> String:
+	var ship: Node = _me
+	var from: Vector3 = ship.global_position + Vector3(0, 4000, 0)
+	var st := {"m": 2600.0, "v": 0.0, "t": Defs.game_time()}
+	var them: Array[Node] = []
+	_hold = func() -> void:
+		ship.global_position = from
+		ship.velocity = Vector3.ZERO
+		st.m = maxf(st.m - st.v * (Defs.game_time() - st.t), 300.0)
+		st.t = Defs.game_time()
+		for k in them.size():
+			them[k].global_position = from + Vector3(80.0 * k, 0, -st.m)
+			them[k].velocity = Vector3(0, 0, st.v)
+	await _wait(1.0)
+	_ctl.closing._met = false
+	arena.eva_start(1, from + Vector3(0, ship.radius + 3.0, 0), Vector3.ZERO, ship)
+	await _wait(1.5)
+	await _snap("suit_calm", true)
+	var body := Rect2(get_viewport().get_visible_rect().size * 0.5 - Vector2(60, 100), Vector2(120, 200))
+	var lines := Rect2(Clarity.under_globe_x, Clarity.under_globe - 18.0, 420, 60)
+	var out := "" if not lines.intersects(body) and not lines.intersects(Clarity.top_plate) else "outside, the lines about the base stand at %s, my body at %s, the air at %s" % [lines, body, Clarity.top_plate]
+	if out == "" and preload("res://scripts/economy/econ_hud.gd").print_hushed(false):
+		out = "in peace outside, a print's progress is gone"
+	for k in 2:
+		var o: Node = arena.ships[arena.spawn_ship_at(8, "Mosquito", DesignLib.get_design("Mosquito"), from + Vector3(80.0 * k, 0, -2600), 0.0, int(ship.system))]
+		o.set_meta("bots_gone", true)
+		them.append(o)
+	st.v = 200.0
+	var t := 0.0
+	while not Closing.MARK in _ctl.notice_now() and t < 6.0:
+		await _wait(0.1)
+		t += 0.1
+	var said: String = _ctl.notice_now()
+	await _snap("suit_closing", true)
+	st.m = 320.0
+	await _wait(1.0)
+	var hushed: bool = preload("res://scripts/economy/econ_hud.gd").print_hushed(false)
+	await _wait(3.0)
+	await _snap("suit_fight", true)
+	print("[suit] lines at %s, '%s' after %.1f s, a print is quiet in the fight %s" % [lines, said, t, hushed])
+	if out == "" and not said.begins_with("2 PIRATES CLOSING · "):
+		out = "outside, two pirates come at my ship, and the plate says '%s'" % said
+	if out == "" and not hushed:
+		out = "outside in a fight, a print's progress still stands"
+	for o in them:
+		o.alive = false
+		arena.ships.erase(o.ship_id)
+		o.queue_free()
+	them.clear()
+	_hold = Callable()
+	arena.evas.erase(1)   # the hatch is out of reach from here
+	arena.crew[1].erase("eva")
+	arena._put_in_seat(1, ship.ship_id, "helm")
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(1.0)
+	if out == "" and (Clarity.suit_fight or arena.crew[1].get("eva", false)):
+		out = "back at the helm, and it still counts me as outside"
+	return out
 
 
 ## A gas flash is told to who is in a cloud, and to nobody else (vision, 29 Dec).
