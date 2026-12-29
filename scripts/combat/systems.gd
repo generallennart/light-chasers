@@ -779,7 +779,7 @@ static func _step_wind(s: Node, delta: float, arena: Node) -> void:
 		var seat := ControlLinks.gun_seat(s, i, s.control_guns)
 		var w: Dictionary = Defs.WEAPONS.halberd
 		var dir: Vector3 = Gunnery.fire_dir(s, i, s._aim_for(seat).normalized())
-		dir = s._assist(dir, s.global_transform * s.cell_pos(i), w, Defs.HELM_AIM_ASSIST if seat == "helm" else Defs.AIM_ASSIST, arena)
+		dir = s._assist(dir, s.global_transform * s.cell_pos(i), w, Defs.HELM_AIM_ASSIST if seat == "helm" else Defs.AIM_ASSIST, arena, "", s.person_aims(seat, arena))
 		if not s.alive or s.hp[i] <= 0.0 or not s.is_online(i) or not s.has_power() or disabled(s, i) or stunned(s, seat) or Gunnery.can_bear(s, i, dir) != "":
 			s._wind_t.erase(i)
 			continue
@@ -1004,7 +1004,7 @@ static func _step_array(s: Node, delta: float, arena: Node) -> void:
 	var dir: Vector3 = -s.global_basis.z if seat == "helm" else s._aim_for(seat).normalized()
 	var w: Dictionary = Defs.WEAPONS.array
 	var muzzle: Vector3 = s.global_transform * s.cell_pos(i) + dir * 1.2 * s.CELL
-	dir = s._assist(dir, muzzle, {"speed": w.speed}, Defs.AIM_ASSIST, arena)
+	dir = s._assist(dir, muzzle, {"speed": w.speed}, Defs.AIM_ASSIST, arena, "", s.person_aims(seat, arena))
 	var dps := BeamArray.dps(ep.x, ep.y)
 	s.fuel = maxf(0.0, s.fuel - Defs.ARRAY_FUEL_PER_EMITTER * ep.x * delta)
 	s.array_heat = minf(100.0, s.array_heat + BeamArray.heat(ep.x, ep.y) * delta)
@@ -2592,6 +2592,13 @@ static func refresh_jump_note(s: Node, arena: Node) -> void:
 static func emergency_secs(s: Node, arena: Node) -> float:
 	var fuel_ok: bool = not arena.has_method("jump_fuel_ok") or arena.jump_fuel_ok(s)
 	return Defs.EMERGENCY_CHARGE if fuel_ok else maxf(Defs.EMERGENCY_CHARGE, Defs.JUMP_CHARGE_NO_FUEL)
+
+
+## The same for the key rows, with the reason when it is the long one (vision, 29 Dec:
+## 60 s stood there beside a lesson that says 25).
+static func emergency_words(s: Node, arena: Node, stopped := true) -> String:
+	var secs := emergency_secs(s, arena)
+	return "(%d s%s%s)" % [int(secs), ": no jump fuel" if secs > Defs.EMERGENCY_CHARGE else "", ", can be stopped" if stopped else ""]
 
 
 static func can_jump_size(s: Node) -> String:

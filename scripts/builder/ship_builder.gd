@@ -193,7 +193,7 @@ const PART_HELP := {
 	"control": "A crew seat for the ship's doors and cameras: open, close and lock down doors from here (only while someone mans it). Cheap.",
 	"control_l": "Big control room: doors, cameras, drones and scanners, and it links nearby guns and mining lasers so one player works them all. Only while manned.",
 	"deep_scanner": "Like the scanner, but sees much farther (sensor range x1.8) and also shows enemy crew, fires and breaches.",
-	"mining": "Cuts asteroid chunks loose and salvages wrecks.",
+	"mining": "Cuts asteroid chunks loose and salvages wrecks. At a big control room you aim it by hand, and aimed by hand it cuts faster.",
 	"collector": "Tractor beams pull drifting ore and salvage into storage (150 m, 4 beams).",
 	"cargo": "Holds 4 squares of cargo, each one kind of thing (goods, shells, batteries). Raidable.",
 	"ion": "Strips shields and switches parts off: 2 bolts every 7 s, each takes a shield layer or a part for 5 s.",
@@ -1474,7 +1474,7 @@ func _exhaust_conflict(p: Vector3i, t: String, f: String, r: int, gone = null) -
 			continue
 		for q in DesignLib.exhaust_ray(_entry(a, e)):
 			if mine.has(q):
-				return "IN AN EXHAUST: that spot is in a thruster's exhaust (hatched). Keep it clear."
+				return "IN AN EXHAUST: that spot is in a thruster's exhaust (striped). Keep it clear."
 	return ""
 
 
@@ -3149,6 +3149,8 @@ func _update_hover(mouse: Vector2) -> void:
 		var p := _view_cell(g)
 		if _in_bounds(p):
 			p = _snap_swap(p)
+			if _guide != null and _guide.active() and not door_mode and _ed_drag == 0:
+				p = _guide.snap(p)
 			_hover = p
 			if p != _refused:
 				_refused = Vector3i(999, 999, 999)
@@ -5046,7 +5048,7 @@ func _refresh_info_now() -> void:
 	_cp_bar.modulate = WARN if st.cp_cost <= st.cp_supply else BAD_COLOR
 	_fill_systems()
 	if _about:
-		_about.text = note.strip_edges()
+		_about.text = AsDesigned.note_of(d)
 		_about.visible = _about.text != ""
 	var parted := AsDesigned.split(ck.issues, _from)
 	_as_designed = parted[1]
@@ -5603,11 +5605,11 @@ func _draw_editor_now() -> void:
 	var rows := [
 		["below", ("deck %d below, shaded  (Q)" % (layer - 1)) if layer >= 0 else ("deck %d above, shaded  (E)" % (layer + 1))],
 		["above", ("deck %d above, dashed  (E)" % (layer + 1)) if layer >= 0 else ("deck %d below, dashed  (Q)" % (layer - 1))],
-		["skin", "grey hatched: auto skin, build over it"],
+		["skin", "grey stripes: auto skin, build over it"],
 		["plate", "bolted plate: armour you placed"],
 		["walk", "crew walk routes"],
 		["door", "door (Doors tool: D)"],
-		["stop", "must fix: hatched"],
+		["stop", "must fix: striped"],
 		["advice", "advice: dashed"],
 	]
 	if not interior_view:
@@ -6962,8 +6964,13 @@ func _as_designed_test() -> Array:
 	_refresh_info_now()
 	if not "As designed: no reverse" in _checks.get_parsed_text() or _issues.any(func(it): return it.kind == "thrust_back"):
 		bad.append("a changed Dart does not say what it had from the start: %s" % _checks.get_parsed_text().left(90))
+	var said: String = AsDesigned.note_of(_design())
+	if not said.begins_with("Made from the Dart.") or "Weakness" in said or not "no reverse" in said:
+		bad.append("the card of a changed Dart says '%s'" % said)
 	cells[back[0]] = lost
 	_rebuild()
+	if AsDesigned.note_of(_design()) != str(DesignLib.get_design("Dart").note):
+		bad.append("the card of a Dart under another name says '%s'" % AsDesigned.note_of(_design()))
 	var copy: Dictionary = DesignLib.read_code(DesignLib.to_code(_design()))[0]
 	if AsDesigned.origin(copy) != "Dart" or AsDesigned.origin({"name": "x", "from": "nonsense"}) != "":
 		bad.append("a copy forgets which ship it began as (%s)" % [copy.get("from", "")])
@@ -7860,19 +7867,39 @@ func _selftest_hidden_wave(fails: Array) -> void:
 	if tags.call("no_way_out").is_empty() or not "mine" in tags.call("no_way_out")[0].text:
 		fails.append("hidden wave: a boxed-in mine rack: %s" % [tags.call("no_way_out").map(func(it): return it.text)])
 	# A pod leaves through the roof, else the floor, else an outer long wall. With
-	# none of them free only its room looks different: CHECKS says nothing of it
-	# (vision 24 Dec: a yellow line that warns of nothing teaches to skip them).
+	# none of them free it is a red fault, as with a drone bay (28 Dec); a bay
+	# with any of them free is never named.
 	hull.call()
 	put.call("pod", Vector3i(0, 0, 3))
 	var ways := []
 	for y in [1, -1, 0]:
 		ways.append(DesignLib.pod_way(DesignLib.covered(["pod", 0, 0, 3, "", "", 0]), func(q): return _owner.has(q))[0])
+		var said: Array = tags.call("no_way_out")
+		if said.is_empty() != (ways[-1] != "none") or not said.all(func(it): return "pod" in it.text and it.sev == DesignLib.STOP and it.fix.is_empty()):
+			fails.append("pod room: its way out is %s, CHECKS says %s" % [ways[-1], said.map(func(it): return it.text)])
+		# The game says the same of the ship that flies: skin or not, closed in or open.
+		var ship = load("res://scripts/combat/combat_ship.gd").new()
+		ship.setup({"id": 95, "team": 0, "design": "x", "design_data": _design(), "pos": Vector3.ZERO})
+		if OutDrones.pod_shut(ship, ship.types.find("pod")) != (ways[-1] == "none"):
+			fails.append("pod room: the builder's way out is %s, in play it is %s" % [ways[-1], "closed" if ways[-1] != "none" else "open"])
+		ship.free()
 		if y != 0:
-			put.call("hull", Vector3i(0, y, 3))
+			for z in [3, 4]:
+				put.call("hull", Vector3i(0, y, z))
 	if ways != ["up", "down", "none"]:
 		fails.append("pod room: its ways out are %s, not up, down, none" % [ways])
-	if DesignLib.check(_design()).issues.any(func(it): return "POD" in it.tag):
-		fails.append("pod room: CHECKS warns of a pod that launches all the same")
+	# Under two plates alone its Fix takes them away again.
+	for z in [3, 4]:
+		_do_op({"op": "remove", "at": Vector3i(0, 1, z)})
+		put.call("armor", Vector3i(0, 1, z))
+	_refresh_info_now()
+	var shut := range(_issues.size()).filter(func(k): return _issues[k].kind == "no_way_out")
+	if shut.size() != 1 or not _issues[shut[0]].fix.has("clear"):
+		fails.append("pod room: no Fix for the plates over it")
+	else:
+		_fix_issue(shut[0])
+		if not tags.call("no_way_out").is_empty() or _owner.has(Vector3i(0, 1, 3)) or _owner.has(Vector3i(0, 1, 4)):
+			fails.append("pod room: the Fix leaves it closed in")
 	# The two ships that carry them stay without a fault of these.
 	for n in ["Minelayer", "Sawfish"]:
 		_apply_design(DesignLib.get_design(n))
@@ -8180,6 +8207,22 @@ func _selftest_run3(fails: Array) -> void:
 		fails.append("run3 guard ship not slow enough (%.1f m/s): pick heavier parts" % st.top_speed)
 	if not _card_hold:
 		fails.append("cursor card not held after a placement")
+	# One column before the bridge with two plates fewer than the others is named.
+	var thin := DesignLib.get_design("Vanguard").duplicate(true)
+	var at_bridge: Array = thin.cells.filter(func(c): return c[0] in Defs.BRAINS)[0]
+	var plates: Array = thin.cells.filter(func(c): return DesignLib.is_plate(c[0]) and c[1] == at_bridge[1] and c[2] == 0 and c[3] < at_bridge[3])
+	thin.cells.erase(plates[0])
+	var hint: Array = DesignLib.check(thin).issues.filter(func(it): return it.kind == "thin_column")
+	if hint.size() != 1 or not hint[0].text.contains("The left one has 1") or DesignLib.check(DesignLib.get_design("Vanguard")).issues.any(func(it): return it.kind == "thin_column"):
+		fails.append("THIN COLUMN: %s" % [hint])
+	# A nose is no plate: with noses in place of its plates a bridge lies open.
+	var noses := DesignLib.get_design("Siege Barge").duplicate(true)
+	for c in noses.cells:
+		if c[0] == "armor":
+			c[0] = "nose"
+	var open_front: Array = DesignLib.check(noses).issues.filter(func(it): return it.kind == "open_line")
+	if open_front.size() != 1 or not open_front[0].text.contains("too thin to count"):
+		fails.append("noses in front of a bridge: %s" % [open_front])
 	# A mining laser the pilot cannot reach: said, and not on a ship that can mine.
 	for far in [0, 9]:
 		var miner := DesignLib.get_design("Prospector").duplicate(true)
@@ -8195,6 +8238,16 @@ func _selftest_run3(fails: Array) -> void:
 			fails.append("%s: NO SPARE ROUNDS on our own ship" % n)
 	fails.append_array(PresetAudit.faults())
 	# The range line and the pilot guns' number (vision 23 Dec).
+	for n in Designs.ALL:   # names on the ruler never run into each other, on no ship of ours
+		var font := ThemeDB.fallback_font
+		var types: Array = DesignLib.get_design(n).cells.map(func(c): return c[0])
+		var said := RangeLine.place(font, RangeLine.others(types, "laser").map(func(o): return [o[0], 16.0 + minf(o[1], 1000.0) * 0.47]), 10.0, Vector2(74.0, 135.0), 510.0)
+		if said.size() != RangeLine.others(types, "laser").size():
+			fails.append("range line of %s: marks share a name: %s" % [n, said])
+		for i in said.size():
+			if said[i][1] < (144.0 if said[i][3] == 0 else 9.0) or said[i][2] > 511.0 or range(i).any(func(j): return said[j][3] == said[i][3] and said[i][1] < said[j][2] + RangeLine.APART - 0.5):
+				fails.append("range line of %s: names touch or share a mark: %s" % [n, said])
+				break
 	if RangeLine.others(["laser", "laser", "cannon", "hull", "rocket_l"], "cannon") != [["Laser S", 560.0], [DesignLib._plain("rocket_l"), 1000.0]]:
 		fails.append("range line: %s" % [RangeLine.others(["laser", "laser", "cannon", "hull", "rocket_l"], "cannon")])
 	if DesignLib.pilot_volleys(DesignLib.get_design("Ranger").cells) <= 0 or DesignLib.pilot_volleys(DesignLib.get_design("Prospector").cells) != 0:
@@ -8301,7 +8354,7 @@ func _fit_spots_test(fails: Array) -> void:
 ## trace, any cell of a gun stands for it, and the bars mark what was.
 func _change_test(fails: Array) -> void:
 	var keep := [_state(), tool, seat, rot, facing, mirror]
-	_load("Frame M")
+	_load("Ranger")
 	mirror = true
 	rot = 0
 	_set_facing("")
@@ -8311,7 +8364,7 @@ func _change_test(fails: Array) -> void:
 		if cells[a][0] == "laser":
 			gun = a
 	if gun == null:
-		fails.append("Frame M has no Laser S to swap")
+		fails.append("Ranger has no Laser S to swap")
 		return
 	var said := {}
 	for t in ["laser_rapid", "laser_lite", "cannon_lite", "laser"]:

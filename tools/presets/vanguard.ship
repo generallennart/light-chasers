@@ -2,7 +2,7 @@ name: Vanguard
 const: VANGUARD
 category: Allrounder
 size: L
-note: Allrounder frigate: bridge, a front shield, every weapon type, a tractor beam on top and a teleporter. Job: the team's backbone; the tractor stops a fleeing ship's jump, the teleporter puts you aboard. Weakness: slow, and flanks and stern are bare. Flown alone, part of it stays off: each crew member aboard adds Command Points.
+note: Allrounder frigate: bridge, a front shield, every weapon type, a tractor beam on top and a teleporter. Job: the team's backbone; the tractor stops a ship's jump, the teleporter puts you aboard. Weakness: slow, bare flanks and stern, its reactor is the soft spot. Flown alone, part of it stays off: each crew member aboard adds Command Points.
 facing -3,1,-4: front
 facing 3,1,-4: front
 facing 2,-1,1: front
@@ -27,11 +27,11 @@ deck 0:
 . . . TbLp# # # LpTb. . . 
 . . h h h h # h SfSf# . . 
 . ~ h h h h h h SfSfh # . 
-D h h R R h h h SfSfh h D 
-# h h R R W W W @ @ h h # 
+D h h M M h h h SfSfh h D 
+# h h M M W W W @ @ h h # 
 # h m h 9 W W W @ @ i h # 
-# h M M h QcQch h h O h # 
-# h M M h QcQch h h O h # 
+# h R R h QcQch h h O h # 
+# h R R h QcQch h h O h # 
 # h h QaQaQah QbQbQbh h # 
 # h h QaQaQah QbQbQbh h # 
 TrT T h h j j h h h T T Tl

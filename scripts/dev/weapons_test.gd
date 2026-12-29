@@ -46,6 +46,8 @@ func _ready() -> void:
 		await _galaxy_cases()
 	elif "--only-stations" in OS.get_cmdline_user_args():
 		await _stations_check()
+	elif "--only-point" in OS.get_cmdline_user_args():
+		await _point_check()
 	else:
 		await _run()
 	print("WEAPONS TEST %s" % ("PASS" if fails.is_empty() else "FAIL"))
@@ -744,6 +746,7 @@ func _run() -> void:
 	await _boost_checks()
 	await _crew_note_check()
 	await _stations_check()
+	await _point_check()
 	_check(ks.part_groups().size() == 1, "what is left holds together")
 
 	# --- Strange warhead: erases the ship it reaches, leaves a strangelet cloud.
@@ -788,7 +791,7 @@ func _run() -> void:
 	arena.crew[991].seat = "control"
 	await _frames(2)
 	_check(cs.control_guns and ControlLinks.gun_seat(cs, lz, true) == "control", "the control room takes over an unmanned linked gun")
-	_check(ControlLinks.mining_manned(cs, mz, arena), "the control room mans a linked mining laser")
+	_check(not ControlLinks.mining_manned(cs, mz, arena), "a mining laser beside the cockpit is the pilot's alone, not the control room's")
 	arena._projectiles.clear()
 	cs.cooldown[lz] = 0.0
 	cs.inputs["control"] = {"aim": -cs.global_basis.z, "volley": 1}
@@ -1163,8 +1166,6 @@ func _nebula_cases() -> void:
 	_check(ph.nebula_at(a.global_position, sys) == "" and BotBrain.sees(b, a, arena), "outside the nebula a bot sees a ship 900 m away")
 
 
-## A crewed preset flown alone says WHY parts are off and what turns them on
-## (vision 2026-12-16: Lancer read "OFF, not enough Command Points").
 ## Battle stations (scripts/galaxy/battle_stations.gd): an enemy frigate in reach
 ## of the heavy roof guns shuts the vault and loads their shells, a corvette or
 ## a frigate of the base's own team does not.
@@ -1204,6 +1205,56 @@ func _stations_check() -> void:
 		s.queue_free()
 
 
+## A shot goes to the part a person points at, on a target that moves too; a
+## marked part comes first; hired hands and bots get the ship's middle; a shot
+## far beside the target stays where it is aimed.
+func _point_check() -> void:
+	var two := []
+	for k in 2:
+		var name: String = ["Vanguard", "Lancer"][k]
+		two.append(arena._next_ship_id)
+		arena._next_ship_id += 1
+		arena._spawner.spawn({"id": two[k], "team": k, "design": name, "design_data": DesignLib.get_design(name), "slot": 0, "pos": Vector3(0, 1500, -300.0 * k), "yaw": 0.0})
+	var me = arena.ships[two[0]]
+	var foe = arena.ships[two[1]]
+	await _frames(3)
+	_occupy(me, "helm")
+	me.target_id = foe.ship_id
+	me.target_module = -1
+	var laser: Dictionary = Defs.WEAPONS.laser
+	var from: Vector3 = me.global_position
+	var wrong := []
+	for drift: Vector3 in [Vector3.ZERO, Vector3(0, 60, 0)]:
+		foe.velocity = me.velocity + drift
+		var lead: Vector3 = drift * (from.distance_to(foe.global_position) / Clarity.speed(laser))
+		for i in foe.cells.size():
+			var at: Vector3 = foe.global_transform * foe.cell_pos(i)
+			for ahead: bool in [false, true]:   # some point at the ship, some ahead of it
+				var got: Vector3 = me._assist((at + (lead if ahead else Vector3.ZERO) - from).normalized(), from, laser, Defs.AIM_ASSIST, arena, "", true)
+				# Parts behind one another lie on one line: any of them is right.
+				var on: Vector3 = from + got * from.distance_to(at + lead) - lead
+				if on.distance_to(at) > foe.CELL * 0.75:
+					wrong.append([i, drift.y, ahead, snappedf(on.distance_to(at), 0.1)])
+	_check(wrong.is_empty(), "a person's shot goes to the part they point at (not: %s)" % [wrong.slice(0, 5)])
+	foe.velocity = me.velocity
+	var far: int = range(foe.cells.size()).reduce(func(a, b): return a if foe.cell_pos(a).length() > foe.cell_pos(b).length() else b)
+	var to_far: Vector3 = (foe.global_transform * foe.cell_pos(far) - from).normalized()
+	var middle: Vector3 = (foe.global_position - from).normalized()
+	_check(me._assist(to_far, from, laser, Defs.AIM_ASSIST, arena).angle_to(middle) < 0.001 and to_far.angle_to(middle) > 0.01, "hired hands and bots still shoot at the ship's middle")
+	me.target_module = far
+	_check(me._assist(middle, from, laser, Defs.AIM_ASSIST, arena, "", true).angle_to(to_far) < 0.001, "a marked part comes before the one pointed at")
+	me.target_module = -1
+	var beside := middle.rotated(Vector3.UP, 0.6)
+	_check(me._assist(beside, from, laser, Defs.AIM_ASSIST, arena, "", true).angle_to(beside) < 0.001, "a shot far beside the target stays where it is aimed")
+	_check(me.person_aims("helm", arena) and not me.person_aims("gun4", arena), "only a seat with a person in it gets the part they point at")
+	for s in [me, foe]:
+		s.alive = false
+		arena.ships.erase(s.ship_id)
+		s.queue_free()
+
+
+## A crewed preset flown alone says WHY parts are off and what turns them on
+## (vision 2026-12-16: Lancer read "OFF, not enough Command Points").
 func _crew_note_check() -> void:
 	var ld := DesignLib.get_design("Lancer")
 	var lid: int = arena._next_ship_id

@@ -73,6 +73,18 @@ static func hole_ways(s: Node, holes: Array) -> Dictionary:
 	return out
 
 
+## Aboard a ship that is not yours: the hole you stand in front of and can climb
+## out by, the same ones you can climb in by. [tile, hole] or [].
+static func climb_out(s: Node, local: Vector3, reach := Hazards.STEP_OUT) -> Array:
+	var t := Interior.tile_of(local)
+	var ways := hole_ways(s, Interior.severed_tiles(s))
+	for h: Vector3i in ways:
+		var mid := (Interior.tile_center(h) + Interior.tile_center(ways[h])) * 0.5
+		if ways[h] == t and Vector2(mid.x - local.x, mid.z - local.z).length() <= reach:
+			return [t, h]
+	return []
+
+
 ## A gun bay, a thruster or bare corridor: a pocket of only these is a trap, not a way in.
 static func _nothing_there(s: Node, t: Vector3i) -> bool:
 	var parts: Array = Interior.tiles(s).get(t, [])

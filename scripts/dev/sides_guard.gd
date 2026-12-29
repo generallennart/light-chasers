@@ -20,7 +20,7 @@ func _ready() -> void:
 
 
 func _physics_process(_d: float) -> void:
-	for s: Node in _at:
+	for s: Node in _at.keys():
 		if is_instance_valid(s) and s.alive:
 			var dir := Vector3.FORWARD.rotated(Vector3.RIGHT, deg_to_rad(_at[s][1])).rotated(Vector3.UP, -deg_to_rad(_at[s][0]))
 			s.global_position = _me.global_position + _me.global_basis * dir * float(_at[s][2])

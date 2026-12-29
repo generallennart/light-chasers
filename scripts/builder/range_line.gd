@@ -46,14 +46,20 @@ static func others(types: Array, held: String) -> Array:
 ## Draws it along the bottom of c.
 static func draw(c: Control, held: String, types: Array) -> void:
 	var font := ThemeDB.fallback_font
-	var box := Rect2(4, c.size.y - H - 4, c.size.x - 8, H)
+	var wide := c.size.x - 8 - (CUT_W if held == "halberd" else 0.0)
+	var x0 := 16.0
+	var k := (wide - 40.0) / FULL
+	var mid := x0 + (FIGHT.x + FIGHT.y) * 0.5 * k
+	var marks := others(types, held).map(func(o): return [o[0], x0 + minf(o[1], FULL) * k])
+	var half := _wide(font, FIGHTS) * 0.5
+	var names := place(font, marks, x0 - 6.0, Vector2(mid - half, mid + half), wide)
+	var high := H + (ROW if names.any(func(l): return l[3] > 0) else 0.0)
+	var box := Rect2(4, c.size.y - high - 4, c.size.x - 8, high)
 	c.draw_rect(box, Color(0.02, 0.03, 0.05, 0.93))
 	c.draw_rect(box, Color(0.45, 0.65, 1.0, 0.35), false, 1.0)
 	if held == "halberd":   # its cut has a size worth seeing: a picture beside the line
-		_draw_cut(c, Rect2(box.end.x - CUT_W, box.position.y, CUT_W, H))
+		_draw_cut(c, Rect2(box.end.x - CUT_W, box.end.y - H, CUT_W, H))
 		box.size.x -= CUT_W
-	var x0 := box.position.x + 12.0
-	var k := (box.size.x - 40.0) / FULL
 	var axis := box.end.y - 17.0
 	c.draw_rect(Rect2(x0 + FIGHT.x * k, box.position.y + 2, (FIGHT.y - FIGHT.x) * k, axis - box.position.y - 2), Color(PALE, 0.16))
 	c.draw_line(Vector2(x0, axis), Vector2(x0 + FULL * k, axis), Color(PALE, 0.7), 1.0)
@@ -72,23 +78,73 @@ static func draw(c: Control, held: String, types: Array) -> void:
 		c.draw_string(font, Vector2(end + 6.0, box.position.y + 16), say, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, HELD)
 	else:   # no room behind it: dark on the bar
 		c.draw_string(font, Vector2(end - sw - 6.0, box.position.y + 16), say, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.05, 0.06, 0.09))
-	# Marks of the other guns; neighbours whose names would touch share one.
-	var y := axis - 6.0
-	var free := _name(c, font, "most fights", x0 + (FIGHT.x + FIGHT.y) * 0.5 * k, y, box.position.x + 4.0, box.end.x, Color(PALE, 0.85)) + 10.0
-	var last := []   # [names, first x, last x]
-	var groups := []
-	for o in others(types, held):
-		var x: float = x0 + minf(o[1], FULL) * k
-		c.draw_colored_polygon(PackedVector2Array([Vector2(x, axis), Vector2(x - 4, axis - 6), Vector2(x + 4, axis - 6)]), Color.WHITE)
-		var w := font.get_string_size(o[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
-		if not last.is_empty() and x - w * 0.5 < (last[1] + last[2]) * 0.5 + font.get_string_size(_label(last[0]), HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x * 0.5 + 8.0:
-			last[0].append(o[0])
-			last[2] = x
-		else:
-			last = [[o[0]], x, x]
-			groups.append(last)
-	for g in groups:
-		_name(c, font, _label(g[0]), (g[1] + g[2]) * 0.5, y - 3.0, free, box.end.x, Color.WHITE)
+	# The other guns: every mark has its own name, on two rows where one is too short.
+	var y := axis - 9.0
+	_name(c, font, FIGHTS, mid, axis - 6.0, box.position.x + 4.0, box.end.x, Color(PALE, 0.85))
+	for m in marks:
+		c.draw_colored_polygon(PackedVector2Array([Vector2(m[1], axis), Vector2(m[1] - 4, axis - 6), Vector2(m[1] + 4, axis - 6)]), Color.WHITE)
+	for l in names:
+		if l[3] > 0:   # a thin line up to it, past the names below
+			c.draw_line(Vector2(l[4], axis - 6), Vector2(l[4], y - ROW + 3), Color(1, 1, 1, 0.55), 1.0)
+		c.draw_string(font, Vector2(l[1], y - ROW * l[3]), l[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color.WHITE)
+
+
+const FIGHTS := "most fights"
+const APART := 10.0
+const ROW := 13.0
+
+
+## Where the names of the marks go: [[words, left x, right x, row, mark x], ...]
+## from left to right, row 0 = next to the line, 1 = above it. A name stands over
+## its mark, and none touches another or the line up to one. When there is no
+## room for all, the two nearest marks share a name.
+## marks = [[name, x], ...] from left to right; taken = the words that stand in
+## row 0 already.
+static func place(font: Font, marks: Array, from: float, taken: Vector2, to: float) -> Array:
+	var all := marks.map(func(m): return [m[0], m[1], _wide(font, m[0])])
+	while true:
+		var best := []
+		var least := INF
+		for rows in 1 << mini(all.size(), 10):
+			var got := _try(all, rows, from, taken, to)
+			if got[1] < least:
+				best = got[0]
+				least = got[1]
+		if least < INF or all.size() < 2:
+			return best
+		var near := 1
+		for i in range(1, all.size()):
+			if all[i][1] - all[i - 1][1] < all[near][1] - all[near - 1][1]:
+				near = i
+		var both := "%s, %s" % [all[near - 1][0], all[near][0]]
+		all[near - 1] = [both, (all[near - 1][1] + all[near][1]) * 0.5, _wide(font, both)]
+		all.remove_at(near)
+	return []
+
+
+## One way to do it: bit i of rows = mark i's name goes up. [names, how far they
+## stand off their marks], INF = they do not fit.
+static func _try(all: Array, rows: int, from: float, taken: Vector2, to: float) -> Array:
+	var out := []
+	var free := [taken.y + APART, from]
+	var off := 0.0
+	for i in all.size():
+		var x: float = all[i][1]
+		var w: float = all[i][2]
+		var row := rows >> i & 1
+		var at := maxf(free[row], minf(x - w * 0.5, to - w))
+		if at + w > to + 0.5 or row == 1 and (x < free[0] - APART * 0.5 and x > taken.x - 0.5 or x < at - 1.0):
+			return [[], INF]
+		out.append([all[i][0], at, at + w, row, x])
+		free[row] = at + w + APART
+		if row == 1:   # the line up to it passes through row 0
+			free[0] = maxf(free[0], x + APART * 0.5)
+		off += absf(at + w * 0.5 - x) + row * 20.0 + (0.0 if x > at - 1.0 and x < at + w + 1.0 else 60.0)
+	return [out, off]
+
+
+static func _wide(font: Font, s: String) -> float:
+	return font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
 
 
 ## The words at the bar: what a drone does at its end is part of the number.
@@ -133,10 +189,6 @@ static func _draw_cut(c: Control, r: Rect2) -> void:
 	var say := "cuts %d m, %d cells across" % [roundi(Defs.HALBERD_SWEEP), roundi(cut_cells())]
 	var sw := font.get_string_size(say, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
 	c.draw_string(font, Vector2(r.get_center().x - sw * 0.5, r.end.y - 7.0), say, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, HELD)
-
-
-static func _label(names: Array) -> String:
-	return ", ".join(PackedStringArray(names)) if names.size() <= 2 else "%s and %d more" % [names[0], names.size() - 1]
 
 
 ## The same in one row, for when the cursor's card needs the strip: bar, number,

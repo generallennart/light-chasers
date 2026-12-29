@@ -2,20 +2,24 @@
 # One fight seen from both computers: a host with ships that shoot each other to
 # pieces (step_bench.gd, brawl) and a joined friend on this machine, both headless.
 # Every half second both write down each ship (lan_watch.gd); the two lists must
-# agree. Run it alone. Usage: tools/lan_fight.sh [godot] [seconds] [seed]
+# agree, and on both every part must wear the paint its state asks for
+# (paint_guard.gd). Run it alone. Usage: tools/lan_fight.sh [godot] [seconds] [seed]
+# JOIN=20: the friend comes in the middle of the fight.
 set -uo pipefail
 GODOT="${1:-godot}"; SECS="${2:-40}"; SEED="${3:-3}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 D=$(mktemp -d); PIDS=()
 trap 'kill -9 "${PIDS[@]}" 2>/dev/null; rm -rf "$D"' EXIT
 "$GODOT" --headless --path "$ROOT" -- --host --galaxy --economy --bot-teams --bots=2 --quality=0 --no-loading --seed="$SEED" --name=Hanna \
-	--step-bench=12 --step-scene=brawl --step-warm=12 --step-secs="$SECS" --lan-watch > "$D/host.log" 2>&1 & HOST=$!; PIDS+=($HOST)
-sleep 4
-"$GODOT" --headless --path "$ROOT" -- --join=127.0.0.1 --name=Bob --lan-watch > "$D/friend.log" 2>&1 & PIDS+=($!)
+	--step-bench=12 --step-scene=brawl --step-warm=12 --step-secs="$SECS" --lan-watch --paint-guard > "$D/host.log" 2>&1 & HOST=$!; PIDS+=($HOST)
+sleep "${JOIN:-4}"
+"$GODOT" --headless --path "$ROOT" -- --join=127.0.0.1 --name=Bob --lan-watch --paint-guard > "$D/friend.log" 2>&1 & PIDS+=($!)
 for _ in $(seq $((SECS + 90))); do kill -0 $HOST 2>/dev/null || break; sleep 1; done
 grep -h '"event":"join"' "$D/host.log" | tail -2 | cut -c1-160
 grep -h '\[step\] \(ships\|parts\|a step\)' "$D/host.log"
 grep -ah "SCRIPT ERROR" -A2 "$D"/*.log | head -8
+grep -ah "^\[paint\] FAULT" "$D"/*.log | head -8 | cut -c1-240
+for f in "$D"/*.log; do grep -a "^\[paint\] [0-9]" "$f" | tail -1 | grep -v " 0 parts" | grep -q " 0 faults" || { echo "LAN FIGHT FAILED: paint"; exit 1; }; done
 [ -n "${KEEP:-}" ] && cp "$D"/*.log "$KEEP"/
 python3 -I - "$D" <<'P' && echo "LAN FIGHT PASSED" || { echo "LAN FIGHT FAILED"; exit 1; }
 import json, sys

@@ -216,7 +216,7 @@ func steps() -> Array:
 			"limit": 80.0},
 		{"id": "ejump", "text": "Far from any gate, hold {JUMP} to start an **emergency jump**.",
 			"check": func(): return _charging(2),
-			"hint": "It jumps toward the gate your nose points at, but takes 25 s, and anyone who hits your jump drive stops it.",
+			"hint": "It jumps toward the gate your nose points at, but takes 25 s, without jump fuel 60 s. Anyone who hits your jump drive stops it.",
 			"solve": func():
 				key(Keybinds.key("jump"), true)
 				await until(func(): return _charging(2), 8.0)

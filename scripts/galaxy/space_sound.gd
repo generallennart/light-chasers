@@ -274,7 +274,7 @@ func _warnings(L: Vector3) -> void:
 	var key := "%d:%d" % [sys, int(float(a.until) * 10.0)]
 	if left <= WARN_RISE and left > 0.5 and not _warn_done.has(key):
 		# One cloud of the system flashes, nobody knows which: a danger only to who is in one.
-		if str(a.get("kind", "")) == "gasflash" and not _in_gas(sys, L):
+		if str(a.get("kind", "")) == "gasflash" and not Phenomena.in_gas(galaxy.system(sys), L):
 			return
 		_warn_done[key] = true
 		if ph.flare_due(sys) >= 0.0 and ShadeWay.active and not ShadeWay.safe:   # it burns your hull: a danger (vision 24 Dec)
@@ -287,13 +287,6 @@ func _warnings(L: Vector3) -> void:
 			p.unit_size = 30.0
 			p.pitch_scale = 4.0 / maxf(left, 1.0) * p.pitch_scale   # its peak lands on the event
 			_ride(p, Vector3.UP)
-
-
-const GAS_EDGE := 150.0   # m round a cloud that count as in it
-
-func _in_gas(sys: int, at: Vector3) -> bool:
-	var s: Dictionary = galaxy.system(sys)
-	return s.get("gas", []).any(func(g): return at.distance_to(s.offset + g[0]) < float(g[1]) + GAS_EDGE)
 
 
 ## Pulsar beam: a whoosh that peaks as the beam sweeps over the listener.

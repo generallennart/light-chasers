@@ -20,4 +20,7 @@ grep -h "^\[galaxy\] built" "$T"/*.log
 # The merchants live on the host: a friend's shipyard once showed -9223372036854775808 Scrip.
 P=$(sed -n 's/^\[survey\] purse //p' "$T/late.log" | head -1)
 case "$P" in ""|*[!0-9]*) echo "GALAXY LAN FAIL: the friend's shipyard shows '$P' Scrip (logs in $T)"; exit 1;; esac
+# A friend once read 60 s, no jump fuel, with two free jumps in the tanks.
+J=$(sed -n 's/^\[survey\] jump //p' "$T/late.log" | head -1)
+[ "$J" = "25 s" ] || { echo "GALAXY LAN FAIL: a full ship's emergency jump takes '$J' on the friend's screen (logs in $T)"; exit 1; }
 if [ -n "$A" ] && [ "$A" = "$B" ]; then echo "GALAXY LAN PASS (map $A on both)"; else echo "GALAXY LAN FAIL: host '$A', friend '$B' (logs in $T)"; exit 1; fi
