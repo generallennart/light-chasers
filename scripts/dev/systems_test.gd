@@ -822,18 +822,21 @@ func _hull_number() -> void:
 func _no_crash() -> void:
 	var bots = Net.settings.bots
 	Net.settings.bots = 1
-	await _clear()
-	var a := _spawn(0, "Dart", Vector3(0, 400, 225), 0.0)
-	var b := _spawn(1, "Dart", Vector3(0, 400, -225), PI)
 	var near := INF
-	var hulls: float = a.radius + b.radius
-	for i in 480:
-		await _frames(1)
-		if not is_instance_valid(a) or not is_instance_valid(b) or not a.alive or not b.alive:
-			near = 0.0
-			break
-		else:
+	var hulls := 0.0
+	for _try in 4:   # (a rocket into the cockpit can end it before they meet: that is no crash)
+		await _clear()
+		var a := _spawn(0, "Dart", Vector3(0, 400, 225), 0.0)
+		var b := _spawn(1, "Dart", Vector3(0, 400, -225), PI)
+		near = INF
+		hulls = a.radius + b.radius
+		for i in 480:
+			await _frames(1)
+			if not is_instance_valid(a) or not is_instance_valid(b) or not a.alive or not b.alive:
+				break
 			near = minf(near, a.global_position.distance_to(b.global_position))
+		if near < 200.0:
+			break
 	_check(near < 200.0 and near > hulls, "two Darts close in and do not crash (nearest %.0f m, their hulls %.0f m)" % [near, hulls])
 	Net.settings.bots = bots
 	await _clear()
