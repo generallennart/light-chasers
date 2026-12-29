@@ -425,6 +425,10 @@ func _ready() -> void:
 		var eg: Node = load("res://scripts/dev/echo_guard.gd").new()
 		eg.rules = match_rules
 		add_child(eg)
+	if "--early-arrow" in OS.get_cmdline_user_args() and match_rules:
+		var ea: Node = load("res://scripts/dev/early_arrow.gd").new()
+		ea.arena = self
+		add_child(ea)
 	if "--ring-arrow" in OS.get_cmdline_user_args() and match_rules:
 		var ra: Node = load("res://scripts/dev/ring_arrow.gd").new()
 		ra.arena = self

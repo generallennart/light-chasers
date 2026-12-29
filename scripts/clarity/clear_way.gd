@@ -228,10 +228,13 @@ static func update(arena: Node, ship: Node, hud = null, force := false) -> void:
 		_seen = now
 		_seen_in = now
 		_off_t = -1.0
-	elif active and sys_id == sid0 and _still_following(ship, now):
-		w = [kind, crawl]
+	elif active and sys_id == sid0 and (_still_following(ship, now) or now - _up_t < SHOWN and ship.get("cruise")):
+		w = [kind, crawl]   # once up it stays a moment: no blinking as the nose swings over a cloud's edge
 	elif early and ready:
 		var run := _paper if not active else {}
+		if active and _off_t >= 0.0 and now - _off_t >= OFF_WAY:   # you saw it and fly on: not again for the same goal
+			_passed_at = _early_led
+			_passed_t = now
 		clear()
 		_paper = run
 		var k := _look_ahead(g, ship, sid0, sy0, hud, now)
@@ -332,6 +335,8 @@ static func update(arena: Node, ship: Node, hud = null, force := false) -> void:
 	path = [ship.global_position]
 	for i in range(best, pts.size()):
 		path.append((pts[i] as Vector3) + off)
+	if not active:
+		_up_t = now
 	active = true
 
 
@@ -341,6 +346,11 @@ static func update(arena: Node, ship: Node, hud = null, force := false) -> void:
 const EARLY_COS := 0.94            # the nose within 20 deg of where it goes
 const EARLY_FAR := 12000.0         # m: nearer than this just fly
 static var early := true
+const SHOWN := 4.0                 # s an arrow stays at least, while you cruise
+static var _up_t := -1000.0
+const PASSED := 45.0               # s without an early arrow to a goal after you flew on past one
+static var _passed_at := Vector3.INF
+static var _passed_t := -1000.0
 const STILL_THERE := 60.0          # s after an arrow in which its goal, if nearer, counts before what the nose is on
 static var _led := Vector3.INF
 static var _led_at := -1000.0
@@ -373,6 +383,8 @@ static func _look_ahead(g, ship: Node, sid: int, sy: Dictionary, hud, now: float
 			_early_t = now
 		if _early_sys == sid and _early_led.distance_to(gl[0]) > 5000.0 and now - _early_t < EARLY_OTHER:
 			return ""   # turning past another gate is not flying at it
+		if now - _passed_t < PASSED and _passed_at.distance_to(gl[0]) < 5000.0:
+			return ""
 		var k := _first_held(g, sid, sy, a, b)
 		if k == "":
 			return ""
