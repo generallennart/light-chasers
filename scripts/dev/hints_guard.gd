@@ -8425,6 +8425,40 @@ func _shot_off() -> String:
 				out = "no air and no way: the line does not say how long you last: %s" % [hud.air_drawn]
 			if not hud.air_small or hud.air_drawn[2].size.y > 30.0 or hud.air_drawn[2].end.y > 300.0:
 				out = "no air and no way: after 3 s the plate still stands big: %s" % [hud.air_drawn]
+	# A hole in this very room and no air: the way home is the one order (QA, 29 Dec).
+	if out == "":
+		st.fight = true
+		st.rounds = true
+		st.way = true
+		st.air = 3.0
+		var holes: Dictionary = ship.breaches
+		ship.breaches = {tile: 0.0}
+		await _wait(2.0)
+		await _snap("cut_hole", true)
+		print("[cut] a hole here: '%s', air %s" % [bar.head_now, hud.air_drawn])
+		if hud.air_drawn.is_empty() or not "round outside" in str(hud.air_drawn[1][1]):
+			out = "a hole in the room that is cut off: the plate says %s" % [hud.air_drawn]
+		ship.breaches = holes
+		st.air = 100.0
+		await _wait(2.0)
+	# My gun itself comes off in there: nobody to help, no order to.
+	if out == "":
+		var kept := [ship.hp.duplicate(), ship.ghost.duplicate(), ship.lost.duplicate()]
+		for i in ship.types.size():
+			if ship.seat_of[i] == seat and Defs.MODULES[ship.types[i]].has("weapon"):
+				ship.hp[i] = 0.0
+				ship.ghost[i] = 1
+				ship.lost[i] = 1
+		await _wait(1.5)
+		await _snap("cut_gun_gone", true)
+		print("[cut] the gun is gone: '%s', top '%s'" % [bar.head_now, _ctl.notice_now()])
+		if "help aboard" in _ctl.notice_now() or not bar.head_now.begins_with("CUT OFF"):
+			out = "cut off and my gun gone: '%s' at the top, '%s' at the bar" % [_ctl.notice_now(), bar.head_now]
+		for i in ship.types.size():
+			ship.hp[i] = kept[0][i]
+			ship.ghost[i] = kept[1][i]
+			ship.lost[i] = kept[2][i]
+		await _wait(1.0)
 	# Up: the arrow to the hole, then outside the way in, never back into the same room.
 	st.fight = true
 	st.rounds = false

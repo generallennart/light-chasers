@@ -2456,12 +2456,14 @@ func _station_alerts() -> void:
 			# Why the array is gone is said once; the strip below says the station
 			# is broken anyway (QA r21: this line hid the reason from its gunner).
 			if (mine or st == "helm") and not notice_now().begins_with(ShipSystems.ARRAY_BLEW):
-				_show_notice(station_words(nm, gone, mine))
+				_show_notice(station_words(nm, gone, mine, gone and mine and _cut_off(sh)))
 		elif b and _my().get("seat", "") == st and _my().get("ship", 0) == on and Clarity.station_parts(sh, st).all(func(i): return sh.part_gone(i)):
 			# Broken first, then shot off: "hold R" sent you to a gun that is gone (film, 29 Dec).
 			var own_nm: String = _brain_word(sh) if st == "helm" else str(DesignLib.SEAT_NAMES.get(st, st)).replace("GUNNER ", "GUN ")
-			if plates.turn(station_words(own_nm, false, true), station_words(own_nm, true, true)):
-				_stand_notice()
+			var off := _cut_off(sh)
+			for was: String in [station_words(own_nm, false, true), station_words(own_nm, true, true)]:
+				if was != station_words(own_nm, true, true, off) and plates.turn(was, station_words(own_nm, true, true, off)):
+					_stand_notice()
 		_broken_seen[st] = b
 	_loss_alerts(sh)
 
@@ -2497,7 +2499,10 @@ const LOSS_NAMES := ["O2 GENERATOR ", "REACTOR LOST: ", "REACTOR BROKEN: ", "SHI
 
 
 ## The end of a station, as its own seat and the others read it.
-static func station_words(nm: String, gone: bool, mine: bool) -> String:
+## Cut off from the ship there is nobody to help: the fact alone, the bar has the order (QA, 29 Dec).
+static func station_words(nm: String, gone: bool, mine: bool, cut := false) -> String:
+	if cut:
+		return "YOUR STATION IS LOST: " + nm
 	if not mine:
 		return "%s %s" % [nm, "LOST" if gone else "BROKEN"]
 	return ("YOUR STATION IS LOST: %s. Stand up ({man}) and help aboard" if gone else "YOUR STATION IS BROKEN: %s. Stand up ({man}), walk to it, hold {fix}") % nm
