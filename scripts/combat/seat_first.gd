@@ -60,16 +60,20 @@ static func price(s: Node, seat: String) -> Array:
 ## {part that is off: true}. The bars and rows ask every frame: worked out once for
 ## the same parts, people and choice (as CombatShip._ctl_key). Read only.
 static func _plan(s: Node) -> Dictionary:
-	var helm: bool = s.helm_manned or s.helm_empty_for < Defs.CP_HOLD_SECONDS
-	var key := [s.get_instance_id(), on, helm, s.cp_mode, s.alive_sig(), s.crew_aboard, s.manned_seats, s.types.size(), CrewDrones.points(s), s.hand_seats,
-		CrewDrones.on(s), s.get_meta("dev_people", []), s.house_drones.values().filter(func(d): return d.kind == "watch").size()]
+	var key := _key(s)
 	if not _plans.has(key):
 		if _plans.size() > 60:
 			_plans.clear()
-		_plans[key] = s.control_plan(s.cp_mode, helm)[1]
+		_plans[key] = s.control_plan(s.cp_mode, key[2])[1]
 	return _plans[key]
 
 static var _plans := {}
+
+
+static func _key(s: Node) -> Array:
+	var helm: bool = s.helm_manned or s.helm_empty_for < Defs.CP_HOLD_SECONDS
+	return [s.get_instance_id(), on, helm, s.cp_mode, s.alive_sig(), s.crew_aboard, s.manned_seats, s.types.size(), CrewDrones.points(s), s.hand_seats,
+		CrewDrones.on(s), s.get_meta("dev_people", []), s.house_drones.values().filter(func(d): return d.kind == "watch").size()]
 
 
 ## Would the guns at `seat` stay dark with somebody there? With nobody at the helm
@@ -104,6 +108,39 @@ const DARK := " · stays off: "
 ## Why a gun with a person at it stands still: P's choice keeps the shields. "" = not that.
 static func why_dark(s: Node, i: int) -> String:
 	return StaysOn.name_of(s) if on and s.helm_manned and s.seat_of[i] in s.manned_seats and s.seat_of[i] != "helm" and i in hands(s) and _plan(s).has(i) else ""
+
+
+## Why part i stands still, if it does only for a gun somebody sits at: "GUN 1
+## FIRST", for several seats "MANNED GUNS FIRST" (QA: a pilot who missed the news read
+## NO COMMAND DECK, and P would have given the guns back). "" = not that.
+static func taken(s: Node, i: int) -> String:
+	if not on or s.manned_seats.is_empty():
+		return ""
+	var key := _key(s)
+	if key != _toll_key:
+		_toll_key = key
+		_toll = toll(s)
+	if not i in _toll.off:
+		return ""
+	return (SeatSwap.place(s, _toll.guns[0]) if _toll.guns.size() == 1 else "MANNED GUNS") + TAKEN
+
+const TAKEN := " FIRST"
+
+## Is that word one of why_dark or taken?
+static func is_reason(word: String) -> bool:
+	return word.ends_with(TAKEN) or StaysOn.WHAT.has(word)
+
+static var _toll_key := []
+static var _toll := {}
+
+
+## Shields that P's choice `mode` leaves on, with everybody where they sit now.
+static func shields_on(s: Node, mode: int) -> int:
+	var was: int = s.cp_mode
+	s.cp_mode = mode
+	var off: Dictionary = _plan(s)
+	s.cp_mode = was
+	return range(s.types.size()).filter(func(i): return s.hp[i] > 0.0 and Defs.family(s.types[i]) == "shield" and Defs.MODULES[s.types[i]].has("cp") and not off.has(i)).size()
 
 
 ## The seats come before what P put first: BOARDING gives up pods for them. Else

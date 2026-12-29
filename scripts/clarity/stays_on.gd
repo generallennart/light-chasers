@@ -14,7 +14,7 @@ static func name_of(s: Node) -> String:
 
 ## An answer to P: TopPlates shows it at once.
 static func is_line(text: String) -> bool:
-	return WHAT.has(text.get_slice(":", 0).get_slice(",", 0))
+	return WHAT.has(text.get_slice(":", 0).get_slice(",", 0).get_slice(" · ", 0))
 
 
 var _ship := 0
@@ -27,11 +27,17 @@ func answer(s: Node, seat: String) -> String:
 		_ship = 0
 		return ""
 	var new: bool = _ship == s.ship_id and _mode != s.cp_mode
+	var before := SeatFirst.shields_on(s, _mode) if new else 0
 	_ship = s.ship_id
 	_mode = s.cp_mode
 	if not new:
 		return ""
 	var name := name_of(s)
+	# The dearest thing P moves is said each time it moves (QA: six shields went to one
+	# without a word; vision: shields only).
+	var more := SeatFirst.shields_on(s, s.cp_mode) - before
+	if more != 0:
+		return "%s · %d SHIELD%s %s" % [name, absi(more), "" if absi(more) == 1 else "S", "ON" if more > 0 else "OFF"]
 	if SeatFirst.choice(s) != "":
 		return SeatFirst.choice(s)
 	if _told.has(name):
