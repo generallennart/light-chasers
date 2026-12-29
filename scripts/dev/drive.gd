@@ -993,11 +993,11 @@ func _do(line: String) -> void:
 				var s: Node = a.ships[a.crew[1].ship if int(a.crew[1].ship) != 0 else a.crew[1].walk]
 				for i in s.hp.size():
 					s.hp[i] *= n.call(1)
-		"homehit":   # homehit FAMILY SHARE [n]: such a part of my Outpost (all, or the nth) keeps so much of its strength; below 0 = it is shot off
+		"homehit":   # homehit FAMILY SHARE [n] [foe]: such a part of my (the enemy's) Outpost (all, or the nth) keeps so much of its strength; below 0 = it is shot off
 			var a := _arena()
-			var b: Node = a.match_rules.home_base(_who(a, "me").team)
+			var b: Node = a.match_rules.home_base(1 - _who(a, "me").team if "foe" in w else _who(a, "me").team)
 			var these := range(b.types.size()).filter(func(i): return b.types[i] == w[1])
-			for i: int in these if w.size() < 4 else [these[int(n.call(3))]]:
+			for i: int in these if w.size() < 4 or w[3] == "foe" else [these[int(n.call(3))]]:
 				if n.call(2) < 0.0:
 					b.damage_module(i, 9999.0, 0.0, a)
 					b.damage_module(i, 9999.0, 0.0, a)
