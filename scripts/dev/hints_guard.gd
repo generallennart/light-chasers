@@ -666,7 +666,7 @@ func _at_gate() -> String:
 	var at: String = warn._plane_near
 	var out := ""
 	if absf(off) < lim * 0.76:
-		place[0] = gate + Vector3(300, signf(off) * lim * 0.8 - off, 0)
+		place[0] = gate + Vector3(300, clampf(signf(off) * lim * 0.8 - off, -warn.GATE_NEAR * 0.9, warn.GATE_NEAR * 0.9), 0)   # still at the gate
 		await _wait(1.0)
 		at += warn._plane_near
 	if at != "":
@@ -1412,16 +1412,25 @@ func _arrives() -> String:
 	return ""
 
 
+## Whether dust lies within 3 km ahead of or behind a place: there SHIFT's row speaks of the dust.
+func _gritty(at: Vector3) -> bool:
+	var sys: Dictionary = arena.galaxy.system(int(_me.system))
+	for k in range(-15, 16):
+		if Phenomena.grit_at(sys, at + Vector3(0, 0, k * 200.0) - sys.get("offset", Vector3.ZERO), arena.galaxy.phenomena.clock()):
+			return true
+	return false
+
+
 ## Held before a real rock for four seconds: the line stands the whole time.
 func _rock() -> String:
 	var at := Vector3.INF
 	var r := 0.0
 	for i in arena.rocks.size():
-		if i < arena.rock_info.size() and int(arena.rock_info[i].get("system", -1)) == int(_me.system) and arena.rocks[i][1] > maxf(r, 25.0):
+		if i < arena.rock_info.size() and int(arena.rock_info[i].get("system", -1)) == int(_me.system) and arena.rocks[i][1] > maxf(r, 25.0) and not _gritty(arena.rocks[i][0]):
 			at = arena.rocks[i][0]
 			r = arena.rocks[i][1]
 	if at == Vector3.INF:
-		return "no rock in this system"
+		return "no rock clear of dust in this system"
 	var spot := at + Vector3(0, 0, r + _me.radius + 8.0)
 	var place := [spot]
 	arena.galaxy.place(_me, int(_me.system), spot)
@@ -5164,7 +5173,8 @@ func _nest() -> String:
 	var g = arena.galaxy
 	var pir: Node = arena.get_node("Pirates")
 	var sys: int = range(g.system_count()).filter(func(k): return k != int(_me.system) and g.system(k).homes.is_empty())[0]   # nobody of ours is there
-	var at: Vector3 = g.to_world(sys, Vector3(GalaxyGen.radius_of(g.system(sys)) * 0.4, 0, -GalaxyGen.radius_of(g.system(sys)) * 0.3))
+	# (South-west: on map 5 the north-east is so full of marks that no place for its plate is free.)
+	var at: Vector3 = g.to_world(sys, Vector3(-GalaxyGen.radius_of(g.system(sys)) * 0.4, 0, GalaxyGen.radius_of(g.system(sys)) * 0.3))
 	var nest: Node = arena.ships[arena.spawn_ship_at(Pir.PIRATE_TEAM, Pir.NEST_NAME, Pir.nest_design(), at, 0.0, sys)]
 	var guard: Node = arena.ships[arena.spawn_ship_at(Pir.PIRATE_TEAM, "Dart", DesignLib.get_design("Dart"), at + Vector3(0, 200, 0), 0.0, sys)]
 	pir._info[nest.ship_id] = {"mode": "nest", "home": at, "dest": at, "system": sys}
@@ -5607,7 +5617,7 @@ func _nest_pointed(gh: Control, nest: Node, guard: Node, sys: int) -> String:
 		return wrong
 	g.known[_me.team][sys] = 0
 	await _wait(0.4)
-	var afar := ["GATE TO", "WORMHOLE", "LANDING", "HEAT", "DISC", "RADIATION"]   # known from afar, like the card
+	var afar := ["GATE TO", "WORMHOLE", "LANDING", "HEAT", "SUNS SWING", "OPENING", "DISC", "RADIATION"]   # known from afar, like the card
 	if gh.note_said != "" or gh.note_marks.any(func(m): return not afar.any(func(w): return str(m[1]).begins_with(w))):
 		return "nobody scouted here, and the map says '%s' of %s" % [gh.note_said, gh.note_marks.map(func(m): return m[1])]
 	g.known[_me.team][sys] = 2

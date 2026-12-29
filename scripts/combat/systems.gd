@@ -2725,9 +2725,9 @@ static func dust_ahead(g, s: Node, t: float) -> int:
 	if Phenomena.grit_at(sys, local, t):
 		return 2
 	var spd: float = s.velocity.length()
-	# Slow (about to start a cruise): look along the nose, since a cruise
+	# Slow (under the brake target, about to start a cruise): look along the nose, not the drift (a stopped ship drifts on toward the dust it just avoided), since a cruise
 	# from rest reaches hundreds of m/s within DUST_LOOK_MIN.
-	var dir: Vector3 = s.velocity / spd if spd > 5.0 else -s.global_basis.z
+	var dir: Vector3 = s.velocity / spd if spd > DUST_SAFE + 4.0 else -s.global_basis.z
 	var look: float = maxf(spd * DUST_LOOK, DUST_LOOK_MIN) + spd / DUST_BRAKE
 	var n := clampi(int(look / 400.0), 4, 24)
 	for i in range(1, n + 1):

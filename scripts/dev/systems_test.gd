@@ -1205,6 +1205,7 @@ func _first_match() -> void:
 		arena.avatar_pos[1] = [base.ship_id, by_hole if near else Interior.tile_center(inside + (inside - hole))]
 		arena.eva_step_out()
 		_check(arena.evas.has(1) == near, "a boarder %s the hole %s out" % ["at" if near else "away from", "climbs" if near else "does not get"])
+	await _staff_go_on(inside)
 	# Not when stunned, and not with their Core in your arms.
 	var rules = arena.match_rules
 	for why: String in ["stunned", "carrying their Core"]:
@@ -3123,3 +3124,25 @@ func _warhead_rules() -> void:
 	_check(not Warhead.bot_wants(a, b, arena), "not from 800 m")
 	pr = await _pair("Watchtower", "Ranger", 400.0)
 	_check(not Warhead.bot_wants(pr[0], pr[1], arena), "not at a corvette")
+
+
+## A base's staff carry with one of its team at home as they do
+## without. Until 29 Dec they stopped, and a raided base shot half as often. A
+## ship's crew is the people aboard: there nothing loads by itself.
+func _staff_go_on(tile: Vector3i) -> void:
+	var keep: Dictionary = arena.crew.duplicate(true)
+	for name: String in ["Outpost", "Ranger"]:
+		var s := _spawn_design(0, name, load("res://scripts/galaxy/outpost.gd").design() if name == "Outpost" else DesignLib.get_design(name), Vector3(0, 1500, 0), 0.0)
+		await _frames(2)
+		arena.crew = {1: {"team": 0, "ship": 0, "seat": "", "walk": s.ship_id, "carry": 0, "hp": 100.0, "dead": 0.0}}
+		arena.avatar_pos[1] = [s.ship_id, Interior.tile_center(tile)]
+		_check(arena._has_human(s.ship_id), "%s: somebody of its team is aboard" % name)
+		var gun: int = range(s.types.size()).filter(func(i): return Defs.MODULES[s.types[i]].has("weapon") and Supply.kind(s.types[i]) == "energy")[0]
+		s.store[gun] = 0.0
+		s.reactor_store = 1.0
+		for n in 40:
+			Supply.step(s, 1.0, arena)
+		_check((s.store[gun] > 0.0) == (name == "Outpost"), "%s with one of its team aboard: an empty gun %s" % [name, "is loaded by the staff" if name == "Outpost" else "waits for a hand"])
+		s.queue_free()
+		arena.ships.erase(s.ship_id)
+	arena.crew = keep
