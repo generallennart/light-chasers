@@ -55,7 +55,7 @@ H=/tmp/lc_strange_host.log; C=/tmp/lc_strange_client.log
 "$GODOT" --headless --path "$ROOT" -- --host --galaxy --name=HostBot --strange-lan=host > $H 2>&1 &
 HOST=$!
 for _ in $(seq 60); do grep -q "^STRANGE host sys" $H && break; sleep 1; done
-timeout 60 "$GODOT" --headless --path "$ROOT" -- --play --name=ClientBot --strange-lan=client > $C 2>&1
+timeout 60 "$GODOT" --headless --path "$ROOT" -- --join=127.0.0.1 --name=ClientBot --strange-lan=client > $C 2>&1
 for _ in $(seq 10); do kill -0 $HOST 2>/dev/null || break; sleep 1; done; kill $HOST 2>/dev/null; wait $HOST 2>/dev/null
 tail -qn 1 <(grep "^STRANGE host" $H) <(grep "^STRANGE client" $C)
 grep -ah "SCRIPT ERROR" -A2 $H $C | head -12
