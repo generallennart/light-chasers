@@ -7614,6 +7614,7 @@ func _let_go() -> String:
 		foes.append(o)
 	var on := [false, false, false]   # the two foes' beams on us, ours on the first
 	var me_key := "ship:%d" % ship.ship_id
+	var rest := [0.0]
 	_hold = func() -> void:
 		ship.global_position = at
 		ship.velocity = Vector3.ZERO
@@ -7621,7 +7622,13 @@ func _let_go() -> String:
 			foes[k].global_position = at + Vector3(300 * k - 150, 0, -300)
 			foes[k].velocity = Vector3.ZERO
 			foes[k].tractor_on = me_key if on[k] else ""
+			foes[k].tractor_time = 5.0   # fresh: no hold here is sat out by itself
 		ship.tractor_on = "ship:%d" % foes[0].ship_id if on[2] else ""
+		ship.tractor_time = 5.0
+		if "beam_rest" in ship:
+			ship.set("beam_held", 0.0)
+			ship.set("beam_free", Defs.game_time() + rest[0])
+			ship.set("beam_rest", rest[0])
 	await _wait(2.5)
 	var bad := []
 	var row := func(what: String, steps: Array, right: Array) -> void:
@@ -7646,13 +7653,12 @@ func _let_go() -> String:
 		await _wait(2.0)
 		TractorSound.let_go.clear()
 		on[0] = false
-		ship.set("beam_free", Defs.game_time() + 20.0)
-		ship.set("beam_rest", 20.0)
+		rest[0] = 20.0
 		await _wait(0.4)
 		print("[let go] after a whole hold, 0.4 s later: %s" % [TractorSound.let_go])
 		if TractorSound.let_go != ["held"]:
 			bad.append("after a whole hold it rang %s" % [TractorSound.let_go])
-		ship.set("beam_rest", 0.0)
+		rest[0] = 0.0
 	# Pressed at nothing: the click, for the one who pressed.
 	ship.target_id = 0
 	var gun: int = range(ship.types.size()).filter(func(i): return Defs.MODULES[ship.types[i]].has("weapon"))[0]
