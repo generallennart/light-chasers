@@ -519,17 +519,28 @@ func _name_window(ship: Node) -> void:
 	var f := _window_title.get_theme_font("font")
 	if not _window_title.has_meta("size"):
 		_window_title.set_meta("size", _window_title.get_theme_font_size("font_size"))
-	var fs: int = _window_title.get_meta("size")
-	var words: String = t[0]
-	for _k in 3:   # smaller first: "YOUR OUTPOST · target Vangu…" named nobody (29 Dec)
-		if f.get_string_size(words + t[1], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > 316.0:
-			fs -= 1
-	_window_title.add_theme_font_size_override("font_size", fs)
-	while words.length() > 8 and f.get_string_size(words + t[1], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > 316.0:
-		words = words.trim_suffix("…").left(-1) + "…"   # the name is cut, never the metres
-	_window_title.text = words + t[1]
+	var fit := fit_title(f, t[0], t[1], _window_title.get_meta("size"))
+	_window_title.add_theme_font_size_override("font_size", fit[1])
+	_window_title.text = fit[0] + t[1]
 	_window_title.add_theme_color_override("font_color", Color.WHITE if hot else Color("4fc3f7"))
 	_window_style.border_color = FIGHT_RED if hot else Color("4fc3f7")
+
+
+## The title in one line: [words, letter size]. It gives up YOUR first, then some
+## size; the name and the metres stay whole (vision, 29 Dec: "target Mosqui…" named
+## nobody). Only a name nobody could fit is cut.
+const TITLE_W := 316.0
+static func fit_title(f: Font, words: String, tail: String, fs: int) -> Array:
+	var wide := func(w: String, size: int) -> float:   # (as wide as the longest metres: no words change while they count down)
+		return f.get_string_size(w, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x + (0.0 if tail == "" else maxf(f.get_string_size(tail, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x, f.get_string_size(", 9.9 km", HORIZONTAL_ALIGNMENT_LEFT, -1, size).x))
+	if wide.call(words, fs) > TITLE_W and " · " in words:
+		words = words.trim_prefix("YOUR ")
+	for _k in 3:
+		if wide.call(words, fs) > TITLE_W:
+			fs -= 1
+	while words.length() > 8 and wide.call(words, fs) > TITLE_W:
+		words = words.trim_suffix("…").left(-1) + "…"
+	return [words, fs]
 
 
 ## The crew's line for the ship bar (CrewLine), "" for none.
