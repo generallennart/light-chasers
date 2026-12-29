@@ -61,7 +61,7 @@ func _tell_losses(t: float) -> void:
 	losses = losses.filter(func(e: Dictionary) -> bool: return t - e.t0 < LOST_WAIT)
 	if losses.is_empty() or not aside.is_empty() or hush or busy or not now.is_empty() and now.rank <= BOARD:
 		return
-	aside = {"text": losses.pop_front().text, "until": t + LOST_STAY}
+	aside = {"text": losses.pop_front().text, "until": t + LOST_STAY, "bare": true}
 
 
 func clock_stands() -> bool:

@@ -7736,6 +7736,13 @@ func _own_marks() -> String:
 		if split:
 			if out == "" and _ctl._split.own_marks.is_empty():
 				out = "%s: no mark on my own hurt ship" % seat[0]
+			if seat[0] == "helm":   # the ring of my nose stands right under the target: its name gives way
+				var ring := Clarity.nose_now()
+				var name: Rect2 = _ctl._split.target_name
+				name.position += _ctl._split.global_position
+				print("[hints] nose ring %s, the target's name %s" % [ring, name])
+				if out == "" and (not ring.has_area() or not name.has_area() or ring.intersects(name)):
+					out = "the ring of my nose %s lies on the target's name %s" % [ring, name]
 			continue
 		for d: Array in drawn:
 			var f: float = s.hp[d[0]] / s.max_hp[d[0]]
@@ -7856,6 +7863,8 @@ func _mate_lost() -> String:
 		for _k in 20:
 			await _wait(0.1)
 			var t: String = _ctl.plates.aside.get("text", "")
+			if t.ends_with(" is lost") and not _ctl.plates.aside.has("bare"):
+				out = "the line of a lost ship has a frame, like something to click"
 			if t.ends_with(" is lost") and not t in heard:
 				heard.append(t)
 				await _snap("mate_lost_%d" % case[1], true)
@@ -7936,8 +7945,42 @@ func _called_away() -> String:
 		print("[hints] at gun 1, %s: '%s' (%s), broken in the bar %d" % [case[0], word, MendNow.why(arena, s, "gun1"), hurt])
 		if out == "" and word != case[2]:
 			out = "at a gun, %s is hurt: the row says '%s'" % [case[0], word]
+		if out == "" and (bar._keys.back() != ["F1", "help"] or bar.keys_end > bar.size.x / bar._scale - bar.PAD + 0.5):
+			out = "%s: the key row is %s and ends at %.0f of %.0f" % [case[0], bar._keys, bar.keys_end, bar.size.x / bar._scale]
 		if out == "" and case[1] >= 0 and hurt < 1:
 			out = "%s is broken, and the bar has no mark for it" % case[0]
+	# The pilot, alone: in a fight only fire, bad air and the bridge call them away.
+	arena.crew.erase(950)
+	arena._put_in_seat(1, s.ship_id, "helm")
+	arena._sync_crew.rpc(arena.crew)
+	near[0] = true
+	air[0] = 100.0
+	s.fires.clear()
+	for case: Array in [["a thruster", of.call("thruster"), "stand up", true], ["a gun", mine, "stand up", true], ["the reactor", of.call("reactor"), "stand up", true], ["bad air", of.call("thruster"), "stand up and fix", true], ["fire", -1, "stand up and fix", true], ["a thruster in peace", of.call("thruster"), "stand up and fix", false]]:
+		down.clear()
+		if case[1] >= 0:
+			down[case[1]] = true
+		air[0] = 10.0 if case[0] == "bad air" else 100.0
+		s.fires.clear()
+		if case[0] == "fire":
+			s.fires[Vector3i(s.cells[of.call("medbay")])] = 1.0   # not in the pilot's own room: there the big plate gives the order
+		s.target_id = foe.ship_id if case[3] else 0
+		var t := 0.0
+		while t < (1.2 if case[3] else 25.0) and (case[3] or ShipSystems.in_fight(s, arena) or t < 1.0):
+			if case[3]:
+				ShipSystems.mark_foe_hit(s, 1 - int(s.team))
+			else:
+				near[0] = false
+			await _wait(0.2)
+			t += 0.2
+		await _wait(0.4)
+		var word: String = _ctl.ship_bar._keys[0][1]
+		var bar: Control = _ctl.ship_bar
+		print("[hints] at the helm, %s: '%s' (%s), fight %s, plate %s, in the bar %s" % [case[0], word, MendNow.why(arena, s, "helm"), ShipSystems.in_fight(s, arena), _ctl.walk_hud.air_drawn, bar._sys.filter(func(q: Dictionary) -> bool: return q.fires > 0 or q.broken > 0).map(func(q: Dictionary) -> String: return q.key)])
+		if case[0] in ["a thruster", "fire"]:
+			await _snap("away_helm_" + case[0].replace(" ", "_"), true)
+		if out == "" and word != case[2]:
+			out = "at the helm, %s: the row says '%s'" % [case[0], word]
 	arena.crew.erase(950)
 	s.fires.clear()
 	s.target_id = 0

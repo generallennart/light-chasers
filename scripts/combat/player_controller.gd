@@ -1411,7 +1411,8 @@ func _lay_answer() -> void:
 func _draw_answer() -> void:
 	if plates.aside.is_empty():
 		return
-	_answer.draw_style_box(_incoming_plate, Rect2(Vector2.ZERO, _answer.size))
+	# News of a lost ship answers no key: bare, for a frame looks like something to click (vision, 29 Dec).
+	_answer.draw_style_box(_notice_plate if plates.aside.has("bare") else _incoming_plate, Rect2(Vector2.ZERO, _answer.size))
 	draw_caps(_answer, _notice.get_theme_font("font"), Vector2(12.0, 21.0), Keybinds.fmt(plates.aside.text), 17, Color.WHITE)
 
 

@@ -17,10 +17,11 @@ static var _said := {}  # "ship seat" -> [time, answer]
 
 
 ## What calls the person at `seat` of ship s away from it now, a key of LEFT_BY, or
-## "idle": anything broken is worth it, for no gun here has a shot. "" = stay. Asks
-## nothing about the pilot's seat. Every peer can ask, about its own ship.
+## "idle": anything broken is worth it, for no gun here has a shot, or the pilot is in
+## no fight. "" = stay. In a fight only fire, bad air and the bridge call the pilot:
+## nobody else flies (vision, 29 Dec). Every peer can ask, about its own ship.
 static func why(arena: Node, s: Node, seat: String) -> String:
-	if s == null or not s.alive or seat in ["", "helm"]:
+	if s == null or not s.alive or seat == "":
 		return "idle"
 	var now := Defs.game_time()
 	var key := "%d %s" % [s.ship_id, seat]
@@ -35,11 +36,15 @@ static func look(arena: Node, s: Node, seat: String) -> String:
 	var fast := falls_fast(s)   # (kept up to date also while nobody shoots)
 	if not s.fires.is_empty():
 		return "fire"
-	if s.breaches.values().any(func(shut) -> bool: return float(shut) < 1.0):
+	if seat != "helm" and s.breaches.values().any(func(shut) -> bool: return float(shut) < 1.0):
 		return "breach"
 	if s.oxygen < Hazards.O2_DANGER:
 		return "air"
 	var near := NearEnd.of(s)
+	if seat == "helm":
+		if not ShipSystems.in_fight(s, arena):
+			return "idle"
+		return "bridge" if near.get("kind", "") == "brain" or range(s.types.size()).any(func(i: int) -> bool: return s.types[i] in Defs.BRAINS and s.hp[i] <= 0.0 and not s.ghost[i]) else ""
 	if near.get("kind", "") in ["brain", "heart"]:
 		return "bridge" if near.kind == "brain" else "reactor"
 	for i in s.types.size():

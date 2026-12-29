@@ -1374,8 +1374,7 @@ func _key_row() -> Array:
 		if seat == "control" and _ship.has_method("control_manned") and _ship.control_manned("doors"):
 			out.append([Keybinds.fmt("{lockdown}").to_upper(), "doors"])
 	out.append(["HOLD TAB", "point"])
-	if not (out[0][1] == "stand up and fix" and out.size() > 2):   # a gunner's row is full then
-		out.append(["F1", "help"])
+	out.append(["F1", "help"])   # it never goes because a neighbour got longer (vision, 29 Dec): the row closes up
 	return out
 
 
@@ -1389,19 +1388,34 @@ func _needs_hands() -> bool:
 		and MendNow.why(controller.arena, _ship, me.seat) != ""
 
 
+## [room inside a key, after it, after its word]: the loose row, or closed up.
+const KEY_GAPS := [[10.0, 4.0, 7.0], [6.0, 3.0, 4.0]]
+
+func _keys_wide(gaps: Array) -> float:
+	var f := ThemeDB.fallback_font
+	var w := -float(gaps[2])
+	for kc in _keys:
+		w += maxf(16.0, f.get_string_size(kc[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x + gaps[0]) + gaps[1] + f.get_string_size(kc[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + gaps[2]
+	return w
+
+
+var keys_end := 0.0   # guard: the row's right end, in the bar's own px
+
 func _draw_keys() -> void:
 	var f := ThemeDB.fallback_font
 	var x := PAD
+	var gaps: Array = KEY_GAPS[0] if PAD + _keys_wide(KEY_GAPS[0]) <= size.x / _scale - PAD else KEY_GAPS[1]
 	var y := _top
 	for kc in _keys:
-		var cw: float = maxf(16.0, f.get_string_size(kc[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x + 10.0)
+		var cw: float = maxf(16.0, f.get_string_size(kc[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x + gaps[0])
 		var cr := Rect2(x, y, cw, 14.0)
 		draw_rect(cr, Color(0.05, 0.07, 0.12, 0.95))
 		draw_rect(cr, Color(1, 1, 1, 0.85), false, 1.0)
 		Clarity.key_string(self, f, Vector2(x + (cw - f.get_string_size(kc[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x) * 0.5, y + 10.5), kc[0], 9, Color.WHITE)
-		x += cw + 4.0
+		x += cw + gaps[1]
 		_txt(Vector2(x, y + 11.0), kc[1], 10, Clarity.ACT if kc[1] == "stand up and fix" else Color(1, 1, 1, 0.85))
-		x += f.get_string_size(kc[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 7.0
+		x += f.get_string_size(kc[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + gaps[2]
+	keys_end = x - gaps[2]
 
 
 ## "Ben brings a battery" and the like, "" = nobody does (BatteryRun).
