@@ -192,7 +192,7 @@ func steps() -> Array:
 			"marker": rock_pos, "label": "FERRITE ROCK",
 			"hint": "The nose follows the mouse. W pushes you forward, S backward, Q and E up and down.",
 			"solve": _solve_fly, "limit": 30.0},
-		{"id": "stop", "sheet_out": [{"to": "mining/stop", "box": [370, 238, 728, 538]}], "sheet": 0.8, "sheet_keep": ["labels"], "sheet_focus": func(): return [[rock_pos(), 60.0], [my_ship().global_position, -60.0]], "text": "Let go of {W} and your ship slows to a **stop**. {S} brakes harder.",
+		{"id": "stop", "sheet_out": [{"to": "mining/stop", "box": [468, 238, 826, 538]}], "sheet": 0.8, "sheet_keep": ["labels"], "sheet_focus": func(): return [[rock_pos(), 60.0], [my_ship().global_position, -60.0]], "text": "Let go of {W} and your ship slows to a **stop**. {S} brakes harder.",
 			"check": func(): return _speed() < STOP_SPEED and _rock_gap() < 115.0,
 			"progress": func(): return clampf(1.0 - (_speed() - STOP_SPEED) / 60.0, 0.0, 1.0),
 			"marker": rock_pos, "label": "FERRITE ROCK",

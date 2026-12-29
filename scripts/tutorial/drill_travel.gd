@@ -237,10 +237,10 @@ func _cruise_box() -> Array:
 	var r: Rect2 = Clarity.travel_row_rect
 	if r.size.x < 1.0:
 		return [{"box": [250, 300, 1010, 560]}]
-	var w := maxf(740.0, r.size.x + 24.0)
+	var w := maxf(670.0, r.size.x + 24.0)   # the ship whole: the row alone would cut its top
 	var x0 := clampf(r.get_center().x - w * 0.5, 0.0, maxf(0.0, 1280.0 - w))
 	var y1 := clampf(r.end.y + 24.0, 260.0, 720.0)
-	var h := w * 260.0 / 760.0
+	var h := w * 0.42
 	return [{"box": [int(x0), int(maxf(0.0, y1 - h)), int(minf(1280.0, x0 + w)), int(y1)]}]
 
 
