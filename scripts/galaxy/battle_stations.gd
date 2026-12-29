@@ -17,7 +17,7 @@ const REFILL := 5.0               # s per volley put back while nobody big is ne
 const HAND := true                # a person at a roof gun: see by_hand
 const HAND_REACH := 640.0         # m: a small ship further off than this dodges even a person's shells
 const HAND_FAR := HAND_REACH / 0.98   # where that ends: the weapon bar counts a gun as reaching from 0.98 of it (VolleyBar.EDGE), so all say 640
-const FAR_SCATTER := 0.03         # rad each way past HAND_REACH: the shells find the ship, no part of it
+const FAR_SCATTER := 0.006         # rad each way past HAND_REACH: the shells find the ship, seldom the part. 0.03, 0.012: a frigate at 690 m went unhurt; 0: it lost every gun on its way in
 const OPEN_HP := 3.0              # the vault's multiplier with the shutters open (Outpost.VAULT_HP with them shut)
 
 
