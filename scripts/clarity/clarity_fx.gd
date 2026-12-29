@@ -83,6 +83,7 @@ func _process(delta: float) -> void:
 		_update_lights()
 	_update_trails()
 	_update_incoming()
+	_see_fire()
 	_update_arcs()
 
 
@@ -780,12 +781,73 @@ func _update_incoming() -> void:
 			_can_shield = Array(mine.shield_arc_hp).any(func(v): return v > Defs.SHIELD_LAYER)
 			_hurts(id, "halberd")
 			last_shooter = id
+		if burns(o, mine):
+			_harm(id, ShipSystems.array_dps(o, o.array_mod))
+			last_shooter = id
 	incoming.sort()
 
 
 ## Whose shots are on the way to us, with the damage they carry.
 func _hurts(id: int, weapon: String) -> void:
-	shooters[id] = float(shooters.get(id, 0.0)) + maxf(float(Defs.WEAPONS.get(weapon, {}).get("damage", 1.0)), 1.0)
+	_harm(id, float(Defs.WEAPONS.get(weapon, {}).get("damage", 1.0)))
+
+
+func _harm(id: int, damage: float) -> void:
+	shooters[id] = float(shooters.get(id, 0.0)) + maxf(damage, 1.0)
+
+
+## A beam array sends no shots: does it burn this ship now? Its end lies on our
+## hull or shield, and on nobody else's nearer (QA, 29 Dec: it fired in silence).
+func burns(o: Node, mine: Node) -> bool:
+	if not (o.alive and o.array_on and o.team != mine.team and Clarity.here(o)) or o.array_mod < 0 or o.array_mod >= o.types.size():
+		return false
+	var off: float = o.array_end.distance_to(mine.global_position) - mine.radius
+	if off > BURN_NEAR:
+		return false
+	return not arena.ships.values().any(func(s: Node) -> bool: return s != mine and s != o and s.alive and Clarity.here(s) and o.array_end.distance_to(s.global_position) - s.radius < minf(off, 0.0))
+const BURN_NEAR := 6.0   # m its end may lie off our hull's ball: the shield
+
+
+## Who fires at us, one rule for every seat (vision, 29 Dec): only the ship that
+## hurts us most is named, the others are counted. FIRE_HELD bridges two volleys.
+const FIRE_HELD := 2.0   # s after its last shot was on the way
+const WORSE := 1.4       # another must hurt so much more to take the words
+const NAME_HELD := 1.5   # s a name stands before another ship may take it (QA, 29 Dec: seven names in 30 s, one gone after 0.7 s)
+var firing := {}         # ship id -> [game time of its last shot on the way, damage on the way, fading]
+var fires_most := 0      # ship id, 0 = nobody
+var _fires_since := -99.0   # when that name came up
+var _fire_t := 0.0
+
+func _see_fire() -> void:
+	var ship := _my_ship()
+	var now := Defs.game_time()
+	var fade := exp(-maxf(now - _fire_t, 0.0) / 3.0)
+	_fire_t = now
+	for id: int in firing.keys():
+		firing[id][1] *= fade
+		var o: Node = arena.ships.get(id)
+		if now - firing[id][0] > FIRE_HELD or now < firing[id][0] or o == null or not o.alive or ship == null or o.team == ship.team:
+			firing.erase(id)
+	for id: int in shooters:
+		if ship != null and arena.ships.has(id) and arena.ships[id].alive and arena.ships[id].team != ship.team:
+			firing[id] = [now, maxf(float(shooters[id]), firing[id][1] if firing.has(id) else 0.0)]
+	if not firing.has(fires_most):
+		fires_most = 0
+	if fires_most != 0 and now - _fires_since < NAME_HELD and now >= _fires_since:
+		return
+	var most := fires_most
+	for id: int in firing:
+		if most == 0 or firing[id][1] > firing[most][1] * WORSE:
+			most = id
+	if most != fires_most:
+		fires_most = most
+		_fires_since = now
+
+
+## " · 1 MORE" when others than the `named` ones fire too.
+func fire_more(named := 1) -> String:
+	var n := firing.size() - named
+	return " · %d MORE" % n if n > 0 else ""
 
 
 ## One warning line from the shot to where it strikes, fading out on the way

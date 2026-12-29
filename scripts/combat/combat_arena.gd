@@ -110,6 +110,10 @@ func _ready() -> void:
 		# A joining player builds the world once the host's settings say
 		# whether this is a galaxy match or a test fight.
 		Net.settings_changed.connect(func(_n): _build_for_mode(), CONNECT_ONE_SHOT)
+	var draw_line := DrawLine.new()   # two people on one drawing
+	draw_line.name = "DrawLine"
+	draw_line.arena = self
+	add_child(draw_line)
 	_ships_root = Node3D.new()
 	_ships_root.name = "Ships"
 	add_child(_ships_root)
@@ -261,6 +265,10 @@ func _ready() -> void:
 			var ss: Node = load("res://scripts/dev/seat_shots.gd").new()
 			ss.arena = self
 			add_child(ss)
+		if a.begins_with("--draw-lan="):
+			var dl: Node = load("res://scripts/dev/draw_lan_test.gd").new()
+			dl.arena = self
+			add_child(dl)
 		if a.begins_with("--carry-test="):
 			var ct: Node = load("res://scripts/dev/carry_test.gd").new()
 			ct.arena = self
@@ -1675,7 +1683,7 @@ func _guard_hud_audit(fails: Array) -> void:
 		fails.append("lost air: the plate's words")
 	own.breaches = keep_holes
 	own.air = keep_air
-	# Tab on foot: the numbers give way to "DECK 1 of 2" on the same line.
+	# Tab on foot: the numbers give way to the deck's name on the same line.
 	var Card := preload("res://scripts/combat/ship_panel.gd")
 	var full := "Hull 100 %   Gun power 80 %   Reactor OK"
 	if Card.fit_line2(ThemeDB.fallback_font, full, 900.0) != full or Card.fit_line2(ThemeDB.fallback_font, full, 160.0).contains("Reactor") \
@@ -4791,7 +4799,7 @@ func _tag_word(peer: int) -> String:
 	if int(c.get("team", mine)) == mine:
 		return "CREW" if bot else str(Net.players.get(peer, "Crew"))
 	var s = ships.get(int(c.get("walk", 0)))
-	return "BOARDER" if s != null and Hulk.ours(s, mine) else "ENEMY CREW" if bot else str(Net.players.get(peer, "ENEMY"))
+	return "BOARDER" if s != null and Hulk.ours(s, mine) else (CrewDrones.tag(s, mine) if s != null else "ENEMY CREW") if bot else str(Net.players.get(peer, "ENEMY"))
 
 
 func _make_avatar(peer: int, team: int) -> Node3D:
@@ -5668,7 +5676,7 @@ func _nearest_enemy(team: int, pos: Vector3, sys: int = -1) -> int:
 	for s in ships_in(sys):
 		var id: int = s.ship_id
 		if s.team != team and s.alive and not Cloak.hides(s, team):
-			var d: float = s.global_position.distance_squared_to(pos) + (1e12 if Sides.is_trader(s) else 0.0)   # any foe before a trader
+			var d: float = s.global_position.distance_squared_to(pos) + (1e12 if Sides.harmless(s) else 0.0)   # any foe before a trader
 			if d < best_d:
 				best_d = d
 				best = id
@@ -8496,7 +8504,7 @@ func _crew_test_take_wreck(fails: Array, w: Node) -> void:
 		var at: Vector3 = Interior.tile_center(tl)
 		var job: Array = overlay.wreck_job(w, at)
 		var off: bool = tl.y != w.cells[brain].y
-		if Interior.in_reach(w, at, brain) != job.is_empty() or (not job.is_empty() and (job[0] != brain or ("deck" in job[1]) != off)) or ("deck" in Hulk.take_line(w, mine, at)) != off:
+		if Interior.in_reach(w, at, brain) != job.is_empty() or (not job.is_empty() and (job[0] != brain or ("DECK" in job[1]) != off)) or ("DECK" in Hulk.take_line(w, mine, at)) != off:
 			fails.append("wreck take: from %s the way to the cockpit reads %s, '%s'" % [tl, job, Hulk.take_line(w, mine, at)])
 			break
 	# R beside it mends the cockpit, not whatever is worse next to it.
@@ -13205,7 +13213,7 @@ func _run_crew_test() -> void:
 	if not pcs16.changed_ship(3, {"ship": 5}) or pcs16.changed_ship(5, {"ship": 5}) or pcs16.changed_ship(0, {"ship": 5}) or not pc15.contains("changed_ship(_aboard_was, me)"):
 		fails.append("spawn line: a ship taken from the shipyard is not named, or the one you sat in is")
 	if pcs16.spawn_line(false, "Pilot", "Shuttle Dart") != "YOU ARE: PILOT of Shuttle Dart" or not pcs16.spawn_line(true, "Pilot", "X").begins_with("BACK IN THE FIGHT") \
-			or not pc15.contains("_show_notice(spawn_line(_was_dead,"):
+			or not pc15.contains("_greeted = spawn_line(after_death,"):
 		fails.append("spawn line: a first seat says YOU ARE: ..., BACK IN THE FIGHT only after a death")
 	var vbs16 = load("res://scripts/clarity/volley_bar.gd")
 	var w16: String = vbs16.wrap_items(ThemeDB.fallback_font, "LAST VOLLEY  2/2 HIT   COCKPIT LOST   POWER CORE LOST", 330.0, 13)
@@ -13583,7 +13591,7 @@ func _run_crew_test() -> void:
 	if sys18.contains("_label_to_crew(arena, s, \"TRACTOR: nothing"):
 		fails.append("tractor notice: a failed try goes to its own seat, not to the whole crew")
 	var sv18: String = FileAccess.get_file_as_string("res://scripts/clarity/split_view.gd")
-	if not sv18.contains("_mark_label(font, p, r, \"\", Color.WHITE, 15, true, true, _at_you())"):
+	if not sv18.contains("_mark_label(font, p, r + (thick + 2.0 if is_t else 0.0), \"\", Color.WHITE, 15, true, true, _at_you() + controller._fx.fire_more())"):
 		fails.append("FIRING AT YOU: placed clear of the TARGET name")
 	# Two attackers left and right of the aiming circle, and one inside it: the
 	# warning stands beside the circle whenever a place there is on offer.

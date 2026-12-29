@@ -2349,6 +2349,10 @@ func _run() -> void:
 	for v in b.hp:
 		hp1 += v
 	_check(a.array_on and hp0 - hp1 > 50.0 and a.array_heat > 0.0, "beam array burns: %.0f damage in 1 s, heat %.0f" % [hp0 - hp1, a.array_heat])
+	var eye: Node = (load("res://scripts/clarity/clarity_fx.gd") as GDScript).new()   # not in the tree: only its rule is asked
+	eye.arena = arena
+	_check(eye.burns(a, b) and not eye.burns(b, a), "a beam array that burns us fires at us")
+	eye.free()
 	var met = b.hull_entry(a.global_position, a.array_end + (a.array_end - a.global_position).normalized() * 0.5)
 	_check(met != null and met.distance_to(a.array_end) < 1.5, "the array's beam ends on the near side of the hull")
 	var em: int = _find(a, "emitter")

@@ -53,7 +53,7 @@ const COURSES := [
 			"cards": [
 				["SPEED AND STOP", "{W} speeds up, {S} brakes. Ships drift on when you let go: brake with {S} to stop.", "speed"],
 				["STEER", "Move the {MOUSE} the way you want to turn and hold it there. Back to the middle stops the turn. To climb, point the nose up and fly; {Q} {E} only drift up / down slowly.", "turn"],
-				["LOCK ON", "{RIGHT CLICK} on a ship locks on: your nose stays on it. {RIGHT CLICK} again lets go. Thick corners: it fires at you. Any other ship that does says FIRING AT YOU.", "lock"],
+				["LOCK ON", "{RIGHT CLICK} on a ship locks on: your nose stays on it. {RIGHT CLICK} again lets go. Every ship that fires at you says FIRING AT YOU, your target too.", "lock"],
 				["CIRCLE", "Locked on, {A} {D} fly you round it, {W} {S} closer / farther. Shields and guns often face one way: go for the back.", "circle"],
 				["BOOST", "In a fight, hold {cruise} to boost: dodge or close in fast. It burns thruster power. Outside a fight the same key cruises.", "boost"],
 				["FIRE", "{CLICK}: your guns fire where your nose points; hold it to keep firing. The bar at the bottom fills until the next volley is ready.", "fire"],
@@ -206,7 +206,7 @@ const COURSES := [
 			"cards": [
 				["YOUR OUTPOST", "Your team's base: repairs ships close by, keeps spare ships, and holds your Core in its vault.[?lookout Docked there, {Y}, page Your base, sells a Lookout: it tells your team when raiders come.]", "outpost"],
 				["THE CORE", "A loose Core is marked in space and on every map. Touch it to take it aboard and fly it to your Outpost. It slows the ship carrying it.", "loose"],
-				["THE VAULT", "Every Outpost keeps its Core in a vault. Break an enemy vault: their Core drops loose. Or board, hold {use} at it for 5 s and carry it off.", "vault"],
+				["THE VAULT", "Every Outpost keeps its Core in a vault. Break an enemy vault: their Core drops loose. Bring a frigate and it shuts, hits count about a third: corvettes alone find it open. Or board, hold {use} at it for 5 s and carry it off.", "vault"],
 				["TAKING THEIRS", "Bring their Core to your Outpost: they get 5 minutes to take it back, or they're out. " + RESPAWN_LINE, "steal"],
 				["HOW IT ENDS", "A team is out when an enemy holds its Core at home for 5 minutes, or after 5 minutes with no ship and no Outpost with a working yard. Last team standing wins.", "end"],
 				["WHO DOES WHAT", "One flies. Others man the guns: one seat can fire several. Somebody carries batteries and shells and mends. Alone in a ship for two? Lock on, stand up: the autopilot holds the distance while you fire the big gun yourself.", "who"],

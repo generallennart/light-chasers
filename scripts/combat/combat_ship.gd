@@ -562,7 +562,9 @@ func _no_text() -> String:
 
 
 func mark_name() -> String:
-	return ("Abandoned %s " % Clarity.TEAM_NAMES[team] if left_behind() else "") + str(design.name) + _no_text()
+	if left_behind():
+		return "ABANDONED %s %s" % [Clarity.TEAM_NAMES[team], design.name] + _no_text()
+	return ("ABANDONED " if team == Finds.TEAM and alive else "") + str(design.name) + _no_text()
 
 
 func mark_title() -> String:
@@ -841,13 +843,21 @@ func set_team(t: int) -> void:
 	_view_team = -999   # next set_view_team repaints friend/foe looks
 
 
+## Whose paints it wears: an abandoned find has none left.
+func _paints() -> int:
+	return Art.BARE if team == Finds.TEAM else team
+
+
 func set_view_team(my_team: int) -> void:
 	if my_team == _view_team or _mats.is_empty():
 		return
+	if _take == null and team >= 0 and team != Finds.TEAM and _worn.count(Art.BARE) == _worn.size():
+		TakeLook.claimed(self)   # somebody took it: his colours run out from the cockpit
 	_view_team = my_team
 	if _take == null:
 		for i in _meshes.size():
-			dress(i, team, false)
+			dress(i, _paints(), false)
+	FindLook.see(self)
 	var glow := Clarity.glow(team)
 	# Dark team-hue ink line (art review 2026-12-09): edges and part shapes
 	# read, and the bright glow no longer floods the whole silhouette at range.
@@ -2422,6 +2432,8 @@ func pack_interior() -> void:
 	for i in charges.size():
 		if _charge_shown(i):
 			cb.append(clampi(roundi(charges[i] * 255.0), 0, 255))
+	if BattleStations.has(self):
+		cb.append(1 if BattleStations.on(self, arena_node) else 0)   # is its vault shut (BattleStations.told)
 	if cb != charge_bytes:
 		charge_bytes = cb
 	var a := PackedByteArray()

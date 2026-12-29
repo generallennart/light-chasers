@@ -140,8 +140,26 @@ func open(change := "") -> String:
 	_told_edit = false
 	if change != "":
 		builder.match_change(change)
+	if DrawAlong.on():
+		var line := DrawLine.of(arena)
+		line.opened(builder)
+		if not line.told.is_connected(_line_told):
+			line.told.connect(_line_told)
+			line.changed.connect(_line_changed)
+		_line_changed()
 	_cover(true)
 	return ""
+
+
+func _line_told(text: String) -> void:
+	if builder:
+		builder._say(text)
+
+
+func _line_changed() -> void:
+	if builder:
+		builder.draw_along.refresh(builder._shared_line())
+		builder._ed_dirty = true
 
 
 ## Back to the match. `why` = the trouble that closed it, "" when you did.
@@ -151,6 +169,8 @@ func close(why := "") -> void:
 	is_open = false
 	closed_ms = Time.get_ticks_msec()
 	builder.keep_draft()
+	if DrawAlong.on():
+		DrawLine.of(arena).closed()
 	builder.set_shown(false)
 	builder.process_mode = Node.PROCESS_MODE_DISABLED
 	_strip.get_parent().visible = false

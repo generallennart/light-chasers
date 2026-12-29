@@ -37,6 +37,20 @@ static func hold(s: Node, frac: float) -> void:
 		s._take.bare = clampf(frac, 0.0, 1.0)
 
 
+## An abandoned find that somebody has just sat down in: it was bare already.
+static func claimed(s: Node) -> void:
+	if s.wreck >= 0.0:
+		return
+	var t := TakeLook.new()
+	t.name = "TakeLook"
+	t.ship = s
+	t._team = Finds.TEAM
+	t.bare = 1.0
+	t._line_up()
+	s._take = t
+	s.add_child(t)
+
+
 func _line_up() -> void:
 	var from := Vector3.ZERO
 	for i in ship.types.size():
