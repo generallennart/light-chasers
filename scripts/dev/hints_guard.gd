@@ -8987,6 +8987,8 @@ func _vault_shuts() -> String:
 		out = "the raider hears %s" % [heard]
 	if out == "" and VaultWords.whose(big[0], big[0]) != "your Vanguard":
 		out = "aboard the frigate it is %s" % VaultWords.whose(big[0], big[0])
+	if out == "" and not BattleStations.told(base):
+		out = "a guest is not told that the vault is shut"
 	# Who is inside the Outpost.
 	var inside := VaultWords.new().news(arena, base)
 	if out == "" and inside != "VAULT SHUT: a frigate is near, the big guns fire":
@@ -9003,6 +9005,8 @@ func _vault_shuts() -> String:
 	await _wait(6.0)
 	if out == "" and reads.call() != ["VAULT · OPEN", ""]:
 		out = "20 s after the frigate it still reads %s" % [reads.call()]
+	if out == "" and BattleStations.told(base):
+		out = "a guest still reads SHUT"
 	if out == "" and heard.size() != 1:
 		out = "one raid, told %d times" % heard.size()
 	_ctl.said.disconnect(hear)

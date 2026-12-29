@@ -1194,6 +1194,11 @@ func _stations_check() -> void:
 	_check(calm == [false, "laser_heavy", 1.0], "a corvette and a frigate of its own do not send the Outpost to battle stations (%s)" % [calm])
 	big.global_position = op.global_position + Vector3(400, 0, 0)
 	big.net_pos = big.global_position
+	big.cloak = Cloak.HIDDEN
+	big.cloak_seen = 0
+	var hidden: Array = state.call()
+	_check(Cloak.hides(big, op.team) and hidden == calm, "a cloaked enemy frigate in reach changes nothing at the Outpost, or its shutters gave it away (%s)" % [hidden])
+	big.cloak = Cloak.OFF
 	var up: Array = state.call()
 	_check(up == [true, "laser_shell", snappedf(BattleStations.OPEN_HP / Outpost.VAULT_HP, 0.01)], "an enemy frigate in reach shuts the vault and loads the roof guns' shells (%s)" % [up])
 	var steps := range(BattleStations.SHELLS + 1).map(func(_k): return BattleStations.volley(op, gun, arena))
