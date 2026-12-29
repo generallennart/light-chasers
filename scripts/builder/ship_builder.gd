@@ -6261,35 +6261,47 @@ func _room_at(p: Vector3i):
 	return null if a == null or _auto.has(a) else a
 
 
-## "Above: Cannon M. Below: nothing." for the cell you point at (vision, 29 Dec).
-## Nothing at all when both are empty.
+## The rooms on the deck above (or below) the cells you point at: one cell with
+## an empty hand, all that the part in your hand would cover.
+func _rooms_level(p: Vector3i, up: bool) -> Array:
+	var spots := [p]
+	if not _hand_empty and not _just_looking(_held_why(p)):
+		spots = DesignLib.covered([tool, p.x, p.y, p.z, "", "", rot])
+	var out := []
+	for q in spots:
+		var a = _room_at(q + (Vector3i.UP if up else Vector3i.DOWN))
+		if a != null and a != _owner.get(q) and not a in out and not (q + (Vector3i.UP if up else Vector3i.DOWN)) in spots:
+			out.append(a)
+	return out
+
+
+## "Above: Cannon M. Below: nothing." (vision, 29 Dec). Nothing at all when
+## both are empty.
 func _above_below(p: Vector3i) -> String:
-	var up = _room_at(p + Vector3i.UP)
-	var down = _room_at(p + Vector3i.DOWN)
-	var here = _owner.get(p)   # a room two decks high is not above itself
-	up = null if up == here else up
-	down = null if down == here else down
-	if up == null and down == null:
-		return ""
-	return "Above: %s. Below: %s." % ["nothing" if up == null else _pname(cells[up][0]), "nothing" if down == null else _pname(cells[down][0])]
+	var said := []
+	for up in [true, false]:
+		var names := []
+		for a in _rooms_level(p, up):
+			if not _pname(cells[a][0]) in names:
+				names.append(_pname(cells[a][0]))
+		said.append("nothing" if names.is_empty() else ", ".join(names))
+	return "" if said == ["nothing", "nothing"] else "Above: %s. Below: %s." % said
 
 
-## Only that room gets its outline, while you point: the one above dashed.
+## Only those rooms get an outline, only while you point: the ones above dashed.
 func _draw_above_below() -> void:
 	if not _hover_ok or door_mode:
 		return
 	for up in [false, true]:
-		var a = _room_at(_hover + (Vector3i.UP if up else Vector3i.DOWN))
-		if a == null or a == _owner.get(_hover):
-			continue
-		var r := _cell_rect(Vector3i(a.x, layer, a.z), DesignLib.footprint(cells[a][0], cells[a][3])).grow(1.0)
-		_ed.draw_rect(r, Color(0, 0, 0, 0.8), false, 5.0)
-		if not up:
-			_ed.draw_rect(r, Color(1, 1, 1, 0.9), false, 2.0)
-			continue
-		var cn := [r.position, r.position + Vector2(r.size.x, 0), r.end, r.position + Vector2(0, r.size.y)]
-		for i in 4:
-			_ed.draw_dashed_line(cn[i], cn[(i + 1) % 4], Color(1, 1, 1, 0.95), 2.5, 6.0)
+		for a in _rooms_level(_hover, up):
+			var r := _cell_rect(Vector3i(a.x, layer, a.z), DesignLib.footprint(cells[a][0], cells[a][3])).grow(1.0)
+			_ed.draw_rect(r, Color(0, 0, 0, 0.8), false, 5.0)
+			if not up:
+				_ed.draw_rect(r, Color(1, 1, 1, 0.9), false, 2.0)
+				continue
+			var cn := [r.position, r.position + Vector2(r.size.x, 0), r.end, r.position + Vector2(0, r.size.y)]
+			for i in 4:
+				_ed.draw_dashed_line(cn[i], cn[(i + 1) % 4], Color(1, 1, 1, 0.95), 2.5, 6.0)
 
 
 ## Ladders stand above the room icons, at the right edge of their cell: an arrow
@@ -7860,6 +7872,18 @@ func _selftest_run6(fails: Array) -> void:
 	if layer != 0:
 		fails.append("a ship opens on deck %d" % layer)
 	var gun = cells.keys().filter(func(q): return cells[q][0] == "cannon_m")[0]
+	_hand_empty = true
+	var beside: Vector3i = gun + Vector3i(DesignLib.footprint("cannon_m", 0).x, -1, 0)   # the next cell: the gun is gone from the card
+	if gun in _rooms_level(beside, true):
+		fails.append("the outline of the cannon stays when the pointer is off it")
+	_apply_design({"name": "Two decks", "cells": [["cannon_m", 0, 1, 0, "gun1", "", 0, false], ["hull", 0, 0, 0, "", "", 0, false]]})
+	_set_tool("medbay")
+	_hand_empty = false
+	if not Vector3i(0, 1, 0) in _rooms_level(Vector3i(-1, 0, 1), true) or Vector3i(0, 1, 0) in _rooms_level(Vector3i(-3, 0, 1), true):
+		fails.append("a part in the hand does not show the room above its second cell")
+	_hand_empty = true
+	_load("Citadel")
+	gun = cells.keys().filter(func(q): return cells[q][0] == "cannon_m")[0]
 	var over := _above_below(gun + Vector3i.DOWN)
 	if not over.begins_with("Above: Cannon M. Below: ") or _above_below(Vector3i(30, 0, 30)) != "":
 		fails.append("under the Citadel's cannon the card says '%s'" % over)
