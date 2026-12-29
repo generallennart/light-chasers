@@ -30,6 +30,7 @@ const STRING_HOLD := 1500.0   # Phenomena.STRING_REACH: where it takes hold
 const RAD_ZONE_LINE := "RADIATION · drains shields, then hurts crew"
 const RAD_ZONE_NAME := "RADIATION"
 const STRANGE_WIND_NAME := "STRANGELET WIND"
+const STAR_LINE := "STAR · burns close, kills on touch"
 const STRANGE_WIND_LINE := "STRANGELET WIND · rots ships without shields"
 ## A belt's one name and its world line (label, map word; vision: one name
 ## for one thing). A disc's outer ring (variety disc pattern) is whole rock,
@@ -286,7 +287,7 @@ static func centre(s: Dictionary) -> Node3D:
 		root.add_child(ZoneEdge.make(GalaxyGen.strange_wind(s), float(st.kill), float(st.r), 2, disc_seed(s)))
 	if st.kind == "star":
 		# Under the star (the heat band's label sits above): what it does.
-		var stl := label("STAR · burns close, kills on touch", Vector3(0, maxf(float(st.r), float(st.kill)) * 1.05, 0), Color(1.0, 0.85, 0.6))
+		var stl := label(STAR_LINE, Vector3(0, maxf(float(st.r), float(st.kill)) * 1.05, 0), Color(1.0, 0.85, 0.6))
 		stl.set_meta("no_leader", true)   # sits on the disc it names
 		stl.set_meta("star_reach", float(st.kill))
 		stl.set_meta("label_first", true)   # the thing that kills always keeps its label
@@ -850,22 +851,14 @@ static func _spark_tex() -> ImageTexture:
 	return _spark
 
 
-const STRANGE_SURFACE := preload("res://assets/shaders/strange_surface.gdshader")
-
-
-## A strange quark star: a blazing crystal, not a ball of gas (no corona
-## rays, no boiling, a hard limb); a tight cold-white glow; the space round
-## it bends like round any star.
-static func _strange_star(n: Node3D, body: MeshInstance3D, st: Dictionary, col: Color, seed: int, sys: Dictionary, star_index: int) -> Node3D:
+## A strange quark star: no gas and no fire, the dark cracked crystal a star
+## becomes that a strange seed has turned (StarTurn): one sight, one danger.
+static func _strange_star(n: Node3D, body: MeshInstance3D, st: Dictionary, _col: Color, seed: int, sys: Dictionary, star_index: int) -> Node3D:
 	var r := float(st.r)
-	var m := ShaderMaterial.new()
-	m.shader = STRANGE_SURFACE
-	m.set_shader_parameter("tint", Vector3(0.92, 0.88, 1.0))
-	m.set_shader_parameter("seed", float(seed % 37))
-	body.material_override = m
-	body.scale = Vector3.ONE * r
-	body.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	n.add_child(body)
+	body.free()
+	var stone := StarTurn.make(r)
+	stone.rotation.y = seed
+	n.add_child(stone)
 	n.add_child(lens_warp(r, r * 3.2, r * 0.4))
 	if not sys.is_empty():
 		var act := StarActivity.make_for(sys, star_index, Color(0.85, 0.75, 1.0))

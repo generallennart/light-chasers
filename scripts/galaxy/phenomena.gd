@@ -508,6 +508,11 @@ func seed_progress(s: Dictionary) -> float:
 	return clampf((clock() - float(sd.at)) / float(sd.dur), 0.0, 1.0)
 
 
+## Has a seed turned this star, so that its wind eats ships all over the system?
+func star_turned(s: Dictionary) -> bool:
+	return seed_progress(s) >= STAR_TURNS
+
+
 ## Host: a strange seed went off in a system (the item's weapon calls this).
 func seed_system(sys: int, team := -1) -> void:
 	if not multiplayer.is_server() or seeds.has(sys):
