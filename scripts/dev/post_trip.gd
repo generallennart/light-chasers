@@ -106,6 +106,23 @@ func _start() -> void:
 		for info in econ.rock_info:
 			if not int(info.get("system", -1)) in homes and EconDefs.MATERIALS.has(info.material):
 				info["pure"] = true
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--home-ore="):   # trial: the share of today's ore a home holds
+			for info in econ.rock_info:
+				if int(info.get("system", -1)) == home_sys and EconDefs.MATERIALS.has(info.material):
+					info.amount *= float(a.get_slice("=", 1))
+					info["start"] = info.amount
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--mined="):   # ... and what a match has taken by now, the nearest rocks first
+			var gone := float(a.get_slice("=", 1))
+			var near := range(econ.rock_info.size()).filter(func(k): return int(econ.rock_info[k].get("system", -1)) == home_sys and econ.asteroids.minable(k) and EconDefs.MATERIALS.has(econ.rock_info[k].material))
+			near.sort_custom(func(x, y): return arena.rocks[x][0].distance_to(b.global_position) < arena.rocks[y][0].distance_to(b.global_position))
+			for k in near:
+				if gone <= 0.0:
+					break
+				gone -= econ.rock_info[k].amount * float(EconDefs.MATERIALS[econ.rock_info[k].material].value)
+				econ.rock_info[k].amount = 0.0
+			print("PTORE taken, %d left to take" % int(maxf(0.0, gone)))
 	var at_field: bool = "--trip-there" in OS.get_cmdline_user_args() and field.is_finite()   # the post stands and the ships are there: only the work counts
 	if at_field:
 		post_at = 0.0
