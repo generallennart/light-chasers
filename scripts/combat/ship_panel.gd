@@ -105,7 +105,7 @@ func _process(_delta: float) -> void:
 		if _beside:
 			room = (get_viewport().get_visible_rect().size.y - Clarity.bar_h - 16.0 - 12.0 - Clarity.top_reserved) / maxf(Clarity.panel_scale(), 0.1)
 		want.y = clampf(want.y, 150.0, maxf(150.0, room))
-		if _beside and Clarity.informed:
+		if _beside and Clarity.informed and not Clarity.tab_split:
 			want.x = 240.0   # beside it on TAB's one plate stand the clock, the goal and the Cores
 	# Vision v15: while a deck peek is held the card grows to about a third of
 	# the screen (same corner) so the other deck's rooms read; back on release.
@@ -166,6 +166,8 @@ func view_deck() -> int:
 
 ## Numbers are three spaces apart: whole ones go from the end until it fits; a
 ## source that is DOWN goes last.
+var line2_w := 0.0    # guard: how wide its second line and its title are
+var title_w := 0.0
 static func fit_line2(font: Font, line: String, room: float) -> String:
 	var bits := Array(line.split("   ", false))
 	while not bits.is_empty() and font.get_string_size("   ".join(bits), HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x > room:
@@ -220,7 +222,14 @@ func _draw() -> void:
 		if title_col.get_luminance() < 0.55:
 			title_col = title_col.lightened(0.5)
 		draw_string_outline(font, Vector2(10, 21), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, 4, Color(0, 0, 0, 0.95))
-	draw_string(font, Vector2(10, 20 + (1 if foe else 0)), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, title_col)
+	# A long name on the narrower plan: "YOUR SHIP" goes first, then size, never the name.
+	var tfs := 15
+	if font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, tfs).x > _base.x - 16.0:
+		title = title.trim_prefix("YOUR SHIP  ")
+	while tfs > 11 and font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, tfs).x > _base.x - 16.0:
+		tfs -= 1
+	title_w = font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, tfs).x
+	draw_string(font, Vector2(10, 20 + (1 if foe else 0)), title, HORIZONTAL_ALIGNMENT_LEFT, -1, tfs, title_col)
 	var dk := deck_words()
 	if dk != "":
 		# Second line, right edge: which deck the plan below shows.
@@ -239,6 +248,10 @@ func _draw() -> void:
 		# The deck stands on this line too: say less, never one over the other
 		# ("Reactor OK" lay on the deck, builder's find 23 Dec).
 		line2 = fit_line2(font, line2, _base.x - 20.0 - 14.0 - font.get_string_size(dk, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x)
+	# Beside the words of TAB's one plate it is narrower: say less, never half a word.
+	if font.get_string_size(line2, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x > _base.x - 16.0:
+		line2 = fit_line2(font, line2.replace("Gun power", "Guns"), _base.x - 16.0)
+	line2_w = font.get_string_size(line2, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
 	draw_string(font, Vector2(10, 38), line2, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.85, 0.85, 0.9))
 	# The ship bar says SHIP AIR already; the card says it only without a bar
 	# and never under the deck words.

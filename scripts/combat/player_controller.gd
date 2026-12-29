@@ -1393,7 +1393,7 @@ func _hit_one(text: String) -> int:
 func _step_notice(delta: float) -> void:
 	_plate_t += delta
 	_step_lone()
-	if _notice_waits and not plates.now.is_empty():   # its seconds wait with it
+	if (_notice_waits or _show_help) and not plates.now.is_empty():   # its seconds wait with it
 		plates.now.until += delta
 	_run_seed_line()
 	plates.hush = _danger_now()
@@ -1503,7 +1503,7 @@ func _lay_core_clock() -> bool:
 			box.position.x = maxf(box.position.x, b.end.x + 8.0)
 	if blocks.any(func(b: Rect2) -> bool: return b.has_area() and b.intersects(box)):
 		return false
-	_notice.visible = not Clarity.map_open
+	_notice.visible = not Clarity.map_open and not _show_help
 	_notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_notice.add_theme_font_size_override("font_size", fs)
 	_notice.add_theme_color_override("font_color", Color.WHITE)
@@ -1923,7 +1923,7 @@ func _lay_stands() -> bool:
 			else:
 				fs -= 1
 	var lo := clampf((vs.x - w) * 0.5, span.x, span.y - w)
-	_notice.visible = not Clarity.map_open
+	_notice.visible = not Clarity.map_open and not _show_help
 	_notice.add_theme_font_size_override("font_size", fs)
 	_notice.add_theme_stylebox_override("normal", _notice_none if words == "" else _notice_board if board else _notice_plate)
 	_notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -2179,7 +2179,7 @@ func _lay_notice() -> void:
 			lo = over.position.x
 			hi = over.end.x
 	# Under an open map a notice shows through as ghost words: it waits.
-	_notice.visible = not Clarity.map_open
+	_notice.visible = not Clarity.map_open and not _show_help
 	# Nor on Net's HOST NOT RESPONDING lines (they are drawn over everything).
 	if _notice.text != "":
 		_notice.offset_top = notice_below(_notice.offset_top, lo, maxf(1.0, hi - lo), 2.0 * nfs + 12.0, Net.quiet_rect())
@@ -3049,7 +3049,7 @@ func _process(delta: float) -> void:
 	if own_panel != null and own_panel.over_globe() > 0.0:
 		var plan := Rect2(Vector2(16.0, 12.0 + Clarity.top_reserved), own_panel.size)
 		Clarity.under_globe_x = info_x(Clarity.under_globe_x, Clarity.under_globe, plan)
-		if Clarity.informed and own_panel.over_globe() > 0.5 and not Clarity.walking and not Clarity.map_open and Engine.get_process_frames() - Clarity.store_frame <= 2:
+		if not Clarity.tab_split and Clarity.informed and own_panel.over_globe() > 0.5 and not Clarity.walking and not Clarity.map_open and Engine.get_process_frames() - Clarity.store_frame <= 2:
 			Clarity.tab_sheet = Rect2(Clarity.store_plate.position, Vector2(clampf(plan.end.x + 8.0 + Clarity.SHEET_SIDE, Clarity.store_plate.end.x, maxf(Clarity.store_plate.end.x, get_viewport().get_visible_rect().size.x * 0.5 - Clarity.SHEET_CLEAR)) - Clarity.store_plate.position.x, plan.end.y + 6.0 - Clarity.store_plate.position.y))
 			Clarity.tab_sheet_frame = Engine.get_process_frames()
 			Clarity.under_globe_x = plan.end.x + 8.0
@@ -5331,7 +5331,7 @@ static func incoming_shown(dead: bool, text: String) -> String:
 ## that room: a plate with a step, one ground, one edge.
 func _draw_sheet() -> void:
 	var all := _sheet.size
-	var step := Vector2(Clarity.under_globe_x - 4.0 - _sheet.position.x, clampf(Clarity.under_globe_next - 15.0 - _sheet.position.y, 0.0, all.y))
+	var step := Vector2(Clarity.under_globe_x - 4.0 - _sheet.position.x, clampf(Clarity.under_globe_next - 19.0 - _sheet.position.y, 0.0, all.y))
 	if all.y - step.y < 16.0 or step.x <= 0.0:
 		MenuLook.ground(_sheet, Rect2(Vector2.ZERO, all), 0.86)
 		return

@@ -95,7 +95,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _one_face, _tips_wait, _news_soft, _people_news, _drive_ring, _goal_fight, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _base_sees, _dead_base, _no_command, _roof_small, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _near_far, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _no_cockpit, _seat_pays, _every_page, _hit_marks, _blocked, _line_gap, _tractor_jump, _even_duel, _empty_seats, _news_bright, _gate_named, _names_wait, _fog_lifts, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _end_orders, _deep_scan, _seat_gone, _dead_waits, _shot_off, _fires_at_us, _fires_at_helm, _who_holds, _gas_flash, _unheard, _star_wakes, _let_go, _deck_falls, _yard_lifts, _shell_back, _not_yours, _core_and_seat, _door_drone, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dock_words, _mast, _own_marks, _friend_before, _mate_lost, _called_away, _told_grey, _arc_words, _news_still, _dense_tile, _deck_names, _deck_way, _finds, _vault_shuts, _greets, _jump_words, _dies]:
+	for part: Callable in [_goal, _one_face, _tab_plate, _tips_wait, _news_soft, _people_news, _drive_ring, _goal_fight, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _base_sees, _dead_base, _no_command, _roof_small, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _near_far, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _no_cockpit, _seat_pays, _every_page, _hit_marks, _blocked, _line_gap, _tractor_jump, _even_duel, _empty_seats, _news_bright, _gate_named, _names_wait, _fog_lifts, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _end_orders, _deep_scan, _seat_gone, _dead_waits, _shot_off, _fires_at_us, _fires_at_helm, _who_holds, _gas_flash, _unheard, _star_wakes, _let_go, _deck_falls, _yard_lifts, _shell_back, _not_yours, _core_and_seat, _door_drone, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dock_words, _mast, _own_marks, _friend_before, _mate_lost, _called_away, _told_grey, _arc_words, _news_still, _dense_tile, _deck_names, _deck_way, _finds, _vault_shuts, _greets, _jump_words, _dies]:
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -158,6 +158,70 @@ func _tips_wait() -> String:
 	return out
 
 
+## TAB's one plate at the left (vision, 30 Dec): clear of the aim ring, the goal in two
+## lines, and in the same still, with eight ships in it, not one name fewer than beside six plates.
+func _tab_plate() -> String:
+	var was: int = await _board("Ranger")
+	var at: Vector3 = _me.global_position
+	var ships: Array[Node] = []
+	for k in 8:
+		var id: int = arena.spawn_ship_at(1 - int(_me.team), "Dart", DesignLib.get_design("Dart"), at + Vector3(0, 0, 900), 0.0, int(_me.system))
+		ships.append(arena.ships[id])
+		arena.crew[900 + id] = {"team": 1 - int(_me.team), "ship": id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0}
+	_hold = func() -> void:
+		_me.global_transform = Transform3D(Basis.IDENTITY, at)
+		_me.velocity = Vector3.ZERO
+		_me.ang_velocity = Vector3.ZERO
+		_ctl.plates.waiting.clear()   # no news in one still and not in the other
+		_ctl.plates.now = {}
+		_ctl._notice.text = ""
+		for k in ships.size():
+			if is_instance_valid(ships[k]):
+				ships[k].velocity = Vector3.ZERO
+				ships[k].global_position = at + Vector3(-640.0 + 160.0 * (k % 4), 60.0 - 165.0 * (k / 4) - 65.0 * (k % 2), -930.0)
+	_ctl._set_heading_from(_me)
+	var out := ""
+	var win: Vector2i = get_window().size
+	for size: Vector2i in [Vector2i(1280, 720), Vector2i(1366, 768), Vector2i(1920, 1080)]:
+		get_window().size = size
+		var got := []
+		for split: bool in [true, false]:
+			Clarity.tab_split = split
+			_tab(true)
+			await _wait(1.5)
+			var half: float = _ctl.get_viewport().get_visible_rect().size.x * 0.5
+			var gh: Control = arena.match_rules._hud
+			var names: Array = _ctl._split._names_placed.duplicate() + gh.ore_said.values().map(func(o: Array) -> Rect2: return o[1])
+			got.append(names.filter(func(r: Rect2) -> bool: return r.get_center().x < half).size())
+			await _snap("tab_%s_%d" % ["six" if split else "one", size.x])
+			if not split:
+				var sheet: Rect2 = Clarity.sheet_now()
+				var goal: int = gh.chips_now.filter(func(l: String) -> bool: return l in Objectives.WIN).size()
+				print("[hints] TAB at %s: plate %s of %.0f, the goal in %d lines, names in the left half %s" % [size, sheet, half, goal, got])
+				if out == "" and (not sheet.has_area() or sheet.end.x > half - 70.0 or goal != 2 or Clarity.core_line_rect.end.x > sheet.end.x):
+					out = "at %s TAB's plate is %s, the aim ring's middle at %.0f, the goal has %d lines, the Cores end at %s" % [size, sheet, half, goal, Clarity.core_line_rect.end]
+				elif out == "" and maxf(_ctl.own_panel.title_w, _ctl.own_panel.line2_w) > _ctl.own_panel._base.x - 14.0:
+					out = "at %s the ship's own words are %.0f and %.0f wide, its picture %.0f" % [size, _ctl.own_panel.title_w, _ctl.own_panel.line2_w, _ctl.own_panel._base.x]
+				elif out == "" and got[1] < got[0]:
+					out = "at %s one plate shows %d names in the left half, six showed %d" % [size, got[1], got[0]]
+				elif out == "" and got[0] < 3:
+					out = "at %s only %d names stand in the left half: nothing compared" % [size, got[0]]
+			_tab(false)
+			await _wait(0.4)
+	Clarity.tab_split = false
+	get_window().size = win
+	_hold = Callable()
+	for f in ships:
+		if is_instance_valid(f):
+			arena.crew.erase(900 + f.ship_id)
+			arena.ships.erase(f.ship_id)
+	await _wait(0.5)   # the target window lets go of it first
+	for f in ships:
+		f.queue_free()
+	await _leave(was)
+	return out
+
+
 ## One face (vision, 29 Dec): the same ship calm, and with a room on fire and one broken.
 ## Trouble has its sign and the thick edge, YOU the one pale thick frame, the rest none.
 func _one_face() -> String:
@@ -185,12 +249,6 @@ func _one_face() -> String:
 	await _snap("face_trouble_tab")
 	var out := "" if room[0] != null else "no room to burn"
 	var half: float = _ctl.get_viewport().get_visible_rect().size.x * 0.5
-	var sheet: Variant = load("res://scripts/clarity/clarity.gd").get("tab_sheet")
-	if sheet != null:   # one plate: clear of the aim ring, the goal in two lines
-		var goal: int = arena.match_rules._hud.chips_now.filter(func(l: String) -> bool: return l in Objectives.WIN).size()
-		print("[hints] TAB: plate %s, the goal in %d lines" % [sheet, goal])
-		if out == "" and (sheet.end.x > half - 70.0 or goal != 2):
-			out = "TAB's plate %s reaches the aim ring, or the goal has %d lines" % [sheet, goal]
 	_tab(false)
 	await _wait(0.4)
 	# The room you are in is the one that burns: YOU, and in trouble.
@@ -903,8 +961,12 @@ func _help_esc() -> String:
 			Input.parse_input_event(e)
 		await _wait(0.4)
 	var seen := []
+	_ctl._show_notice("YOU ARE: PILOT of Corvette Sawfish")
+	await _wait(0.5)
 	await tap.call(KEY_F1)
 	await _snap("help")
+	if _ctl._notice.visible and _ctl._notice.text != "":
+		return "F1 is open, and '%s' shows through behind it" % _ctl._notice.text
 	for k in 4:
 		seen.append([_ctl._show_help, menu.is_open()])
 		await tap.call(KEY_ESCAPE)
