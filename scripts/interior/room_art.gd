@@ -205,6 +205,12 @@ static func _flat_sprite(t: Texture2D, size_m: float) -> Sprite3D:
 
 ## Show a room's state on its icon. state: "ok", "damaged", "broken", "fire", "breach".
 static func set_icon_state(icon: Dictionary, state: String, now: float) -> void:
+	# All is well, as last time: only the marks' ink again (it is faded under a panel).
+	if state == "ok" and icon.has("well"):
+		for w: Array in icon.well:
+			if is_instance_valid(w[0]):
+				(w[0] as Sprite3D).modulate = w[1]
+		return
 	var g: Sprite3D = icon.glyph
 	var want := "icon_" + icon_name(icon.type)
 	var col: Color = accent(icon.type).lightened(0.25)
@@ -236,6 +242,9 @@ static func set_icon_state(icon: Dictionary, state: String, now: float) -> void:
 	(icon.root as Node3D).visible = not icon.has("mark") and state != "ok"
 	for key in ["mark", "mark2"]:
 		_mark_state(icon, icon.get(key), state)
+	icon.erase("well")
+	if state == "ok":
+		icon["well"] = ["mark", "mark2"].filter(func(k: String) -> bool: return icon.get(k) is Sprite3D and is_instance_valid(icon[k])).map(func(k: String) -> Array: return [icon[k], icon[k].modulate])
 
 
 static func _mark_state(icon: Dictionary, mk, state: String) -> void:

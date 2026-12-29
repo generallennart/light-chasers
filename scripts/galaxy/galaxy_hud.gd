@@ -2616,8 +2616,30 @@ func _draw_cloud_regions(sys: Dictionary, to_map: Callable) -> void:
 	var rock := [kinds.find("belt"), kinds.find("burn")].filter(func(i): return i >= 0)
 	if not rock.is_empty():
 		_ml_band = [m, rock, o, ox.x]
-	# Marching squares over the cell centres: smooth filled shape + outline.
-	var P := func(fx: float, fz: float) -> Vector2: return o + ox * (fx + 0.5) + oz * (fz + 0.5)
+	# Drawn as one piece, built when the map or the clouds change (it was thousands of
+	# small ones, worked out anew for every picture: a third of a picture's time).
+	var key := [int(sys.id), int(_mask_at.get(int(sys.id), 0)), o, ox, oz]
+	if _cloud_piece.is_empty() or _cloud_piece[0] != key:
+		_cloud_piece = [key] + _build_cloud_piece(m, kinds, o, ox, oz)
+	if not (_cloud_piece[1] as PackedInt32Array).is_empty():
+		RenderingServer.canvas_item_add_triangle_array(get_canvas_item(), _cloud_piece[1], _cloud_piece[2], _cloud_piece[3])
+
+
+var _cloud_piece := []   # [key, indices, points, colours]
+
+
+## Marching squares over the cell centres: smooth filled shape + outline.
+static func _build_cloud_piece(m: PackedInt32Array, kinds: Array, o: Vector2, ox: Vector2, oz: Vector2) -> Array:
+	var G := CLOUD_MAP_GRID
+	var idx := PackedInt32Array()
+	var pts := PackedVector2Array()
+	var cols := PackedColorArray()
+	var fan := func(shape: PackedVector2Array, tint: PackedColorArray) -> void:
+		var at := pts.size()
+		pts.append_array(shape)
+		cols.append_array(tint)
+		for q in range(1, shape.size() - 1):
+			idx.append_array(PackedInt32Array([at, at + q, at + q + 1]))
 	for iz in G - 1:
 		for ix in G - 1:
 			var v := [m[iz * G + ix], m[iz * G + ix + 1], m[(iz + 1) * G + ix + 1], m[(iz + 1) * G + ix]]
@@ -2630,22 +2652,13 @@ func _draw_cloud_regions(sys: Dictionary, to_map: Callable) -> void:
 			if code == 0:
 				continue
 			var col: Color = CLOUD_MAP_COL.get(kinds[k], Color(0.8, 0.8, 0.9))
-			var x := float(ix)
-			var z := float(iz)
-			var c0: Vector2 = P.call(x, z)
-			var c1: Vector2 = P.call(x + 1, z)
-			var c2: Vector2 = P.call(x + 1, z + 1)
-			var c3: Vector2 = P.call(x, z + 1)
-			var e0: Vector2 = P.call(x + 0.5, z)       # top
-			var e1: Vector2 = P.call(x + 1, z + 0.5)   # right
-			var e2: Vector2 = P.call(x + 0.5, z + 1)   # bottom
-			var e3: Vector2 = P.call(x, z + 0.5)       # left
-			if code == 15:
-				draw_colored_polygon(PackedVector2Array([c0, c1, c2, c3]), Color(col, 0.3))
-				continue
+			var corners := []
+			var edges := []   # edge i lies between corner i and i+1
+			for d: Vector2 in [Vector2(0.5, 0.5), Vector2(1.5, 0.5), Vector2(1.5, 1.5), Vector2(0.5, 1.5)]:
+				corners.append(o + ox * (float(ix) + d.x) + oz * (float(iz) + d.y))
+			for d: Vector2 in [Vector2(1.0, 0.5), Vector2(1.5, 1.0), Vector2(1.0, 1.5), Vector2(0.5, 1.0)]:
+				edges.append(o + ox * (float(ix) + d.x) + oz * (float(iz) + d.y))
 			# Corners inside, walking round the square with edge points between.
-			var corners := [c0, c1, c2, c3]
-			var edges := [e0, e1, e2, e3]   # edge i lies between corner i and i+1
 			var poly := PackedVector2Array()
 			var lines: Array = []
 			for c in 4:
@@ -2656,10 +2669,39 @@ func _draw_cloud_regions(sys: Dictionary, to_map: Callable) -> void:
 				if inside != nxt:
 					poly.append(edges[c])
 					lines.append(edges[c])
-			if poly.size() >= 3:
-				draw_colored_polygon(poly, Color(col, 0.3))
+			var fill := PackedColorArray()
+			fill.resize(poly.size())
+			fill.fill(Color(col, 0.3))
+			fan.call(poly, fill)
 			for li in range(0, lines.size() - 1, 2):
-				draw_line(lines[li], lines[li + 1], Color(col, 0.85), 1.5, true)
+				_soft_line(fan, lines[li], lines[li + 1], Color(col, 0.85), 1.5)
+	return [idx, pts, cols]
+
+
+## The shapes the engine's draw_line() makes of a thin smooth line (up to 2.5 px):
+## the line at half its width and a soft rim round it (canvas_item_add_line, 4.7).
+static func _soft_line(fan: Callable, from: Vector2, to: Vector2, col: Color, wide: float) -> void:
+	var width := wide * 0.5
+	var rim := 1.25 * minf(width, 1.0)
+	var along := (from - to).normalized()
+	var across := (from - to).orthogonal().normalized()
+	var t := across * width * 0.5
+	var bl := from + t
+	var br := from - t
+	var el := to + t
+	var er := to - t
+	var b := across * rim
+	var b2 := along * rim
+	var none := Color(col, 0.0)
+	fan.call(PackedVector2Array([bl, br, er, el]), PackedColorArray([col, col, col, col]))
+	fan.call(PackedVector2Array([bl, bl + b, el + b, el]), PackedColorArray([col, none, none, col]))
+	fan.call(PackedVector2Array([br, br - b, er - b, er]), PackedColorArray([col, none, none, col]))
+	fan.call(PackedVector2Array([bl, bl + b2, br + b2, br]), PackedColorArray([col, none, none, col]))
+	fan.call(PackedVector2Array([el, el - b2, er - b2, er]), PackedColorArray([col, none, none, col]))
+	fan.call(PackedVector2Array([bl, bl + b, bl + b + b2, bl + b2]), PackedColorArray([col, none, none, none]))
+	fan.call(PackedVector2Array([br, br - b, br - b + b2, br + b2]), PackedColorArray([col, none, none, none]))
+	fan.call(PackedVector2Array([el, el + b, el + b - b2, el - b2]), PackedColorArray([col, none, none, none]))
+	fan.call(PackedVector2Array([er, er - b, er - b - b2, er - b2]), PackedColorArray([col, none, none, none]))
 
 
 ## Dev (MAP_ROUTE=1): the measured clear route first gate -> Outpost and

@@ -623,6 +623,17 @@ static func extra_blocks() -> Array[Rect2]:
 	return []
 
 
+## The boxes under_hud() asks, as they stand now.
+static func under_hud_blocks() -> Array[Rect2]:
+	var out: Array[Rect2] = hud_blocks.duplicate()
+	var f := Engine.get_process_frames()
+	if f - _extra_frame <= 1:
+		out.append_array(_extra)
+	if f - _extra_prev_frame <= 2:
+		out.append_array(_extra_prev)
+	return out
+
+
 ## True if a label at r would sit under a HUD panel or another screen mark.
 static func under_hud(r: Rect2) -> bool:
 	for b in hud_blocks:

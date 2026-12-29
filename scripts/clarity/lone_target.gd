@@ -49,11 +49,14 @@ func _joined(n: Node, id: int) -> void:
 
 
 func _away(n: Node, was: Dictionary) -> void:
-	if n is VisualInstance3D and not n is Light3D and not n is VisibleOnScreenNotifier3D and n.layers & 1:   # (that one draws nothing)
-		was[n.get_instance_id()] = n.layers
-		n.layers = n.layers & ~1 | Clarity.LAYER_FAR
-	for c in n.get_children():
-		_away(c, was)
+	# The engine looks through the ship: node by node in script it was 12 ms, twice a second.
+	var all: Array[Node] = n.find_children("*", "VisualInstance3D", true, false)
+	if n is VisualInstance3D:
+		all.append(n)
+	for v: VisualInstance3D in all:
+		if v.layers & 1 and not v is Light3D and not v is VisibleOnScreenNotifier3D:   # (that one draws nothing)
+			was[v.get_instance_id()] = v.layers
+			v.layers = v.layers & ~1 | Clarity.LAYER_FAR
 
 
 func _back(id: int) -> void:

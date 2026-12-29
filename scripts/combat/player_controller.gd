@@ -2570,6 +2570,8 @@ func _process(delta: float) -> void:
 		_target_view.visible = _target_view.visible and tg != null and (tg.alive or tg.wreck >= 0.0)
 	# The target cards replace the target panel in the split views.
 	var tp_off: bool = _split_on() or (Clarity.gun_pov and Clarity.at_gun)   # gun view: the window is enough
+	if _tgt_panel.modulate.a <= 0.0 and not tp_off:
+		_tgt_panel.queue_redraw()   # not drawn while it was away
 	_tgt_panel.modulate.a = 0.0 if tp_off else 1.0
 	_tgt_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE if tp_off else Control.MOUSE_FILTER_STOP
 	_cross.visible = _dead_since < 0.0 and not _my().has("pod") and not watching.on() and not _split_on() and (not (Clarity.gun_pov and Clarity.at_gun) or overlooks(arena.ships.get(_my().get("ship", 0)), _my().get("seat", "")))   # gun_sight draws its own

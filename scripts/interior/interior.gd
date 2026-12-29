@@ -655,6 +655,23 @@ static func in_reach(s: Node, local: Vector3, module: int) -> bool:
 	return _reach_dist(s, local, module) <= REACH
 
 
+static var _near := []   # [ship, spot, types, floor plan, parts]
+
+
+## The parts within reach of this spot, lowest number first. Asked again and again
+## for the same spot; only another spot or other parts change it.
+static func near_parts(s: Node, local: Vector3) -> PackedInt32Array:
+	var plan := FloorPlan.of_ship(s)
+	var key: int = hash(s.types) ^ hash(s.cells)
+	if _near.is_empty() or _near[0] != s.get_instance_id() or _near[1] != local or _near[2] != key or not is_same(_near[3], plan):
+		var out := PackedInt32Array()
+		for i in s.cells.size():
+			if in_reach(s, local, i):
+				out.append(i)
+		_near = [s.get_instance_id(), local, key, plan, out]
+	return _near[4]
+
+
 ## Flat distance from a body to the nearest cell of a module on its deck.
 static func _reach_dist(s: Node, local: Vector3, module: int) -> float:
 	var deck := tile_of(local).y
@@ -712,9 +729,7 @@ static func work_target(s: Node, local: Vector3, friendly: bool, _carrying := fa
 			return need[1]
 	var best := -1
 	var best_score := INF
-	for i in s.cells.size():
-		if not in_reach(s, local, i):
-			continue
+	for i in near_parts(s, local):
 		var frac: float = s.hp[i] / s.max_hp[i]
 		var d := _reach_dist(s, local, i)
 		var score := INF
@@ -763,9 +778,8 @@ static func use_action(s: Node, local: Vector3, c: Dictionary, crew: Dictionary,
 	var order := []
 	var broken_sink := -1
 	var bay := {}   # a drone bay that can only say why not
-	for i in s.cells.size():
-		if in_reach(s, local, i):
-			order.append([_reach_dist(s, local, i), i])
+	for i in near_parts(s, local):
+		order.append([_reach_dist(s, local, i), i])
 	order.sort()
 	for e in order:
 		var i: int = e[1]
@@ -2599,6 +2613,11 @@ func _process(delta: float) -> void:
 		var pw := 0.0 if off else (power_rise(main0, t) if not is_structure(ship.types[main0]) else (WRECK_WAY if ship.wreck >= 0.0 else 1.0))
 		# Aboard a wreck only the reactor still burns: its room swells with it.
 		var mood_t := mood * (_wreck_glow() if ship.wreck >= 0.0 and not off else 1.0)
+		# A quiet room looks as it did in the last picture.
+		var quiet: Array = [] if broken or flash > 0.0 or a < AIR_PULSE else [a, pw, mood_t, t.y == _peek_deck, detail]
+		if not quiet.is_empty() and n.get("quiet") == quiet:
+			continue
+		n["quiet"] = quiet
 		var fm: StandardMaterial3D = n.floor
 		if not n.has("albedo"):
 			n["albedo"] = fm.albedo_color
