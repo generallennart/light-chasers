@@ -602,6 +602,8 @@ func _build_visuals() -> void:
 	# Room windows seen from outside (art; crew decides where they are).
 	_win = WindowSlots.make(self)
 	add_child(_win)
+	if Outpost.is_base(self) and "dock" in types:
+		_win.add_child(DockLights.make(self))   # rides with the windows
 	_sign = HullSign.make(self)
 	if _sign:
 		add_child(_sign)

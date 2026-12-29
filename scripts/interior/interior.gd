@@ -3841,7 +3841,32 @@ static func window_faces(s: Node) -> Array:
 		done[i] = true
 		var powered: bool = s.hp[i] > 0.0 and (s.is_online(i) if s.has_method("is_online") else true)
 		out.append([best[0], best[1], powered, best[2], i])
+	if Outpost.is_base(s):
+		_more_windows(s, occ, hatch_faces, out)
 	return out
+
+
+## A base is a house, not a ship: every second free outer wall of its passages
+## and stores has a window, so home looks lived in (art, 29 Dec).
+static func _more_windows(s: Node, occ: Dictionary, hatch_faces: Dictionary, out: Array) -> void:
+	var had := {}
+	for w in out:
+		had[[w[0], w[1]]] = true
+		had[w[0]] = true
+	for i in s.types.size():
+		if not Defs.family(s.types[i]) in ["hull", "cargo", "medbay", "refinery", "yard"] or s.has_method("part_gone") and s.part_gone(i):
+			continue
+		for c: Vector3i in s.cells_of(i):
+			for di in _WIN_DIRS:
+				var d: Vector3i = HullSkin.DIRS[di]
+				var along := Vector3i(absi(d.z), 0, absi(d.x))
+				if occ.has(c + d) or posmod(c.x * along.x + c.z * along.z, 2) == 1 or hatch_faces.has([c, d]) or HullSign.stands(s, c, d):
+					continue
+				if had.has(c) or had.has([c + along, di]) or had.has([c - along, di]):
+					continue
+				var on: bool = s.is_online(i) if s.has_method("is_online") else true
+				had[c] = true   # one to a cell: a room is no glass house
+				out.append([c, di, on, c, i])
 
 
 var _win_mat: ShaderMaterial = null
