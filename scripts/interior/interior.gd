@@ -2697,7 +2697,7 @@ func _process(delta: float) -> void:
 		var fm: StandardMaterial3D = n.floor
 		if not n.has("albedo"):
 			n["albedo"] = fm.albedo_color
-		fm.albedo_color = (n.albedo as Color).darkened(minf(0.85, AIR_FLOOR_DIM * dk + (PLAN_FLOOR_DIM if t.y == _peek_deck else 0.0) + OFF_FLOOR_DIM * (1.0 - pw)))
+		fm.albedo_color = (n.albedo as Color).darkened(minf(0.85, air_floor(dk) + (PLAN_FLOOR_DIM if t.y == _peek_deck else 0.0) + OFF_FLOOR_DIM * (1.0 - pw)))
 		fm.emission = Color(1.0, 0.9, 0.8) * flash * 0.35 + (FAKE_LIGHT * (1.0 - dk) * mood_t * lerpf(OFF_LAMP, 1.0, pw) if _fake_light else Color.BLACK)
 		var breathe := (0.7 + 0.3 * sin(now * 2.2)) if a < AIR_PULSE else 1.0
 		# FTL: an airless room is STRIPED, a shape and not only a tint (vision,
@@ -2754,10 +2754,10 @@ func _process(delta: float) -> void:
 		var online: bool = (ship.is_online(i) if ship.has_method("is_online") else true) and not dev_off.has(i)
 		var burning: bool = ship.wreck >= 0.0 and not room_off(i) and frac > 0.0
 		# (Not the short dip of a hit: that stays with the lamps.)
-		m.machine["room_light"] = (1.0 - ALERT_DIM * _alert) * (1.0 - AIR_LAMP_DIM * air_dark(ship.air.get(m.tile, 100.0)))
+		m.machine["room_light"] = (1.0 - ALERT_DIM * _alert)
 		RoomArt.set_working(m.machine, frac, online or burning, now)
 		for over: Dictionary in (m.machine as Dictionary).get("decks", []):
-			over["room_light"] = m.machine.room_light
+			over["room_light"] = float(m.machine.room_light) * pow(1.0 - AIR_LAMP_DIM * air_dark(ship.air.get(m.tile + Vector3i.UP, 100.0)), 2.0)
 			RoomArt.set_working(over, frac, online or burning, now)
 		if ship.types[i] == "cloak" and ship.get("_cloak_look"):
 			RoomArt.set_veil(m.machine, ship._cloak_look._lit)
@@ -2814,12 +2814,13 @@ func _process(delta: float) -> void:
 		# so an airless room is one clear step darker than its neighbours.
 		var mk: Dictionary = m.machine
 		if mk.has("key"):
-			var adk := air_dark(float(ship.air.get(ship.cells[i], 100.0)))
+			var adk := air_dark(float(ship.air.get(m.tile, 100.0)))   # where it stands, not at a nozzle
 			if adk > 0.0:
 				var kd: Dictionary = mk.key
-				(kd.light as OmniLight3D).light_energy *= 1.0 - AIR_LAMP_DIM * adk
-				var km := kd.mat as StandardMaterial3D
-				km.albedo_color.a *= 1.0 - AIR_LAMP_DIM * adk
+				# Twice as hard as the lamps: it is most of the light on the floor.
+				var left := pow(1.0 - AIR_LAMP_DIM * adk, 2.0)
+				(kd.light as OmniLight3D).light_energy *= left
+				(kd.mat as StandardMaterial3D).albedo_color.a *= left
 		var was_on: bool = m.get("on", online and frac > 0.0)   # first seen dark: it is not going off now
 		var on_now: bool = online and frac > 0.0
 		if was_on and not on_now and detail >= 2 and not SelfSound.says_off(ship) and not _blown_off(i):
@@ -3115,7 +3116,14 @@ const AIR_PULSE := 30.0
 # plus the screen grey). Dim it a clear step, keep it readable; the
 # stripes, chip and breathing say NO AIR.
 const AIR_LAMP_DIM := 0.55
-const AIR_FLOOR_DIM := 0.55
+## The floor's own darkening, one for each step of air_dark. Below half of its
+## air a room must be a fifth darker than a healthy one, any room (vision,
+## 29 Dec); the last steps have their stripes and stay readable.
+const AIR_FLOOR_DIM := [0.0, 0.18, 0.46, 0.52, 0.55]
+static func air_floor(dk: float) -> float:
+	return AIR_FLOOR_DIM[roundi(dk * AIR_STEPS.size())]
+
+
 static func air_dark(a: float) -> float:
 	var k := 0
 	for v: float in AIR_STEPS:
