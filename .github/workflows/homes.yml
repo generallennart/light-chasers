@@ -1,9 +1,9 @@
-name: Homes soak
+name: Homes soak, no help
 
 # Two-team bot matches, and the same with the homes swapped (measuring branch, not for merging).
 on:
   push:
-    branches: [home-fair]
+    branches: [home-nohelp]
 env:
   GODOT_VERSION: 4.7.1
 jobs:
@@ -16,30 +16,18 @@ jobs:
       max-parallel: 6
       matrix:
         include:
-          - {row: as-is, seed: 3, arg: "", ref: 4340adcfe323760744ff4f55177a3e605ae687b1}
-          - {row: swapped, seed: 3, arg: "--swap-homes", ref: 4340adcfe323760744ff4f55177a3e605ae687b1}
-          - {row: as-is, seed: 4, arg: "", ref: 4340adcfe323760744ff4f55177a3e605ae687b1}
-          - {row: swapped, seed: 4, arg: "--swap-homes", ref: 4340adcfe323760744ff4f55177a3e605ae687b1}
-          - {row: as-is, seed: 5, arg: "", ref: 4340adcfe323760744ff4f55177a3e605ae687b1}
-          - {row: swapped, seed: 5, arg: "--swap-homes", ref: 4340adcfe323760744ff4f55177a3e605ae687b1}
-          - {row: as-is, seed: 7, arg: "", ref: 4340adcfe323760744ff4f55177a3e605ae687b1}
-          - {row: swapped, seed: 7, arg: "--swap-homes", ref: 4340adcfe323760744ff4f55177a3e605ae687b1}
-          - {row: as-is, seed: 9, arg: "", ref: 4340adcfe323760744ff4f55177a3e605ae687b1}
-          - {row: swapped, seed: 9, arg: "--swap-homes", ref: 4340adcfe323760744ff4f55177a3e605ae687b1}
-          - {row: as-is, seed: 15, arg: "", ref: 4340adcfe323760744ff4f55177a3e605ae687b1}
-          - {row: swapped, seed: 15, arg: "--swap-homes", ref: 4340adcfe323760744ff4f55177a3e605ae687b1}
-          - {row: as-is, seed: 2, arg: "", ref: 4340adcfe323760744ff4f55177a3e605ae687b1}
-          - {row: swapped, seed: 2, arg: "--swap-homes", ref: 4340adcfe323760744ff4f55177a3e605ae687b1}
-          - {row: as-is, seed: 8, arg: "", ref: 4340adcfe323760744ff4f55177a3e605ae687b1}
-          - {row: swapped, seed: 8, arg: "--swap-homes", ref: 4340adcfe323760744ff4f55177a3e605ae687b1}
-          - {row: as-is, seed: 14, arg: "", ref: 4340adcfe323760744ff4f55177a3e605ae687b1}
-          - {row: swapped, seed: 14, arg: "--swap-homes", ref: 4340adcfe323760744ff4f55177a3e605ae687b1}
-          - {row: as-is, seed: 16, arg: "", ref: 4340adcfe323760744ff4f55177a3e605ae687b1}
-          - {row: swapped, seed: 16, arg: "--swap-homes", ref: 4340adcfe323760744ff4f55177a3e605ae687b1}
-          - {row: as-is, seed: 17, arg: "", ref: 4340adcfe323760744ff4f55177a3e605ae687b1}
-          - {row: swapped, seed: 17, arg: "--swap-homes", ref: 4340adcfe323760744ff4f55177a3e605ae687b1}
-          - {row: as-is, seed: 18, arg: "", ref: 4340adcfe323760744ff4f55177a3e605ae687b1}
-          - {row: swapped, seed: 18, arg: "--swap-homes", ref: 4340adcfe323760744ff4f55177a3e605ae687b1}
+          - {row: nohelp, seed: 3, arg: "--no-home-help", ref: e4e5c6c2c4a28e0513f22a14acc6ce5b170ed8ec}
+          - {row: nohelp, seed: 4, arg: "--no-home-help", ref: e4e5c6c2c4a28e0513f22a14acc6ce5b170ed8ec}
+          - {row: nohelp, seed: 5, arg: "--no-home-help", ref: e4e5c6c2c4a28e0513f22a14acc6ce5b170ed8ec}
+          - {row: nohelp, seed: 7, arg: "--no-home-help", ref: e4e5c6c2c4a28e0513f22a14acc6ce5b170ed8ec}
+          - {row: nohelp, seed: 9, arg: "--no-home-help", ref: e4e5c6c2c4a28e0513f22a14acc6ce5b170ed8ec}
+          - {row: nohelp, seed: 15, arg: "--no-home-help", ref: e4e5c6c2c4a28e0513f22a14acc6ce5b170ed8ec}
+          - {row: nohelp, seed: 2, arg: "--no-home-help", ref: e4e5c6c2c4a28e0513f22a14acc6ce5b170ed8ec}
+          - {row: nohelp, seed: 8, arg: "--no-home-help", ref: e4e5c6c2c4a28e0513f22a14acc6ce5b170ed8ec}
+          - {row: nohelp, seed: 14, arg: "--no-home-help", ref: e4e5c6c2c4a28e0513f22a14acc6ce5b170ed8ec}
+          - {row: nohelp, seed: 16, arg: "--no-home-help", ref: e4e5c6c2c4a28e0513f22a14acc6ce5b170ed8ec}
+          - {row: nohelp, seed: 17, arg: "--no-home-help", ref: e4e5c6c2c4a28e0513f22a14acc6ce5b170ed8ec}
+          - {row: nohelp, seed: 18, arg: "--no-home-help", ref: e4e5c6c2c4a28e0513f22a14acc6ce5b170ed8ec}
     steps:
       - uses: actions/checkout@v4
         with:
