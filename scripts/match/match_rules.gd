@@ -2022,6 +2022,11 @@ func _raid_aim(s: Node, st: Dictionary) -> void:
 	elif s.global_position.distance_to(b.global_position) < HUNT_RANGE:   # on the way in too: a miner's fight held it there
 		s.target_id = b.ship_id
 		var vi: int = vault_index(b)
+		if s.has_meta("bench_first"):   # the raid bench: these rooms before the vault
+			for k in b.types.size():
+				if b.types[k] in s.get_meta("bench_first") and b.hp[k] > 0.0:
+					vi = k
+					break
 		if vi >= 0 and b.hp[vi] > 0.0:
 			s.target_module = vi
 
@@ -3140,6 +3145,17 @@ func run_vault_bench(spec: String) -> void:
 	await get_tree().physics_frame
 	for id in ids:
 		_bot_state[id] = {"goal": "raid", "dest": op, "base": b0.ship_id, "sys": galaxy.ship_system(b0), "at": 1e9}
+	# --vault-first=command: the raiders shoot these rooms out before the vault.
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--vault-first="):
+			for id in ids:
+				arena.ships[id].set_meta("bench_first", a.get_slice("=", 1).split(","))
+	# --vault-lost=command,gun_desk: these rooms are broken before anybody arrives.
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--vault-lost="):
+			for i in b0.types.size():
+				if b0.types[i] in a.get_slice("=", 1).split(","):
+					b0._hurt(i, 1e5, arena)
 	if "--vault-parts" in OS.get_cmdline_user_args():
 		var by := {}
 		for i in b0.types.size():
