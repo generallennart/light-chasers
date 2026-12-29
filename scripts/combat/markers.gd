@@ -64,6 +64,11 @@ func _draw() -> void:
 		_draw_mouths(cam, font, me.get("team", 0))
 	var my_team: int = me.get("team", 0)
 	var my_ship = arena.ships.get(me.get("ship", 0), arena.ships.get(me.get("walk", 0)))
+	_own = _own_box(cam, my_ship) if my_ship and controller.overlooks(my_ship, str(me.get("seat", ""))) else Rect2()
+	if _own.has_area():
+		Clarity.own_ship_rect = _own   # a world's name keeps off it too
+		Clarity.own_ship_frame = Engine.get_process_frames()
+	names_said.clear()
 	var locked: int = my_ship.target_id if my_ship else 0
 	var t_now := Time.get_ticks_msec() / 1000.0
 	var tgt_seen := false
@@ -336,6 +341,26 @@ func _edge_taken(r: Rect2, words: bool) -> bool:
 	return Clarity.under_hud(r) or words and (on_line(_pulls, r) or on_incoming(r) or _on_window(r)) or _edge_used.any(func(u: Rect2) -> bool: return u.grow(EDGE_APART).intersects(r))
 
 
+## My own ship as the control room without a gun sees it: whole, no name lies on it
+## (vision, 29 Dec). Empty at every other seat.
+var _own := Rect2()
+var names_said: Array[Rect2] = []   # guard: the ships' names of this frame
+
+func _own_box(cam: Camera3D, ship: Node) -> Rect2:
+	var out := Rect2()
+	for i in ship.types.size():
+		if ship.part_gone(i):
+			continue
+		var half := Vector3(ship.sizes[i]) * Unit.CELL * 0.5
+		for k in 8:
+			var at: Vector3 = ship.global_transform * (ship.cell_pos(i) + half * Vector3(1 if k & 1 else -1, 1 if k & 2 else -1, 1 if k & 4 else -1))
+			if cam.is_position_behind(at):
+				continue
+			var q := cam.unproject_position(at)
+			out = Rect2(q, Vector2.ONE) if not out.has_area() else out.expand(q)
+	return out
+
+
 ## Which far enemies share an arrow at the edge (ShipPack.find_edge).
 func _find_edge_packs(cam: Camera3D, me: Node, order: Array) -> void:
 	var dirs := {}
@@ -537,12 +562,17 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 	# (Under the bracket it steps below the Tab health bar, never across it.)
 	# In the gun view it also steps clear of the sight's arms (vision 23 Dec).
 	var reach := name_reach(p, r, Clarity.gun_sight_at if Clarity.gun_pov and Clarity.at_gun else Vector2.INF)
-	for lp: Vector2 in name_spots(p, r, reach, lw, health >= 0.0):
+	var spots := name_spots(p, r, reach, lw, health >= 0.0)
+	if _own.has_area():   # first over your own ship, else under it, with a line to its bracket
+		for k in 4:
+			for x: float in [-r, -lw * 0.5, r - lw]:
+				spots.append(Vector2(p.x + x, _own.position.y - 12.0 - 26.0 * k))
+	for lp: Vector2 in spots:
 		var lr := Rect2(lp + Vector2(0, -13), Vector2(lw, 16))
 		if sign_w > 0.0:   # as high as the sign, and as much farther from the bracket
 			lp.y += -5.0 if lp.y < p.y else 5.0
 			lr = Rect2(lp + Vector2(0, -18), Vector2(lw, TeamSign.SIDE))
-		if Clarity.under_hud(lr) or on_incoming(lr) or _on_window(lr) or lr.position.x < 4.0 or lr.end.x > size.x - 4.0 or lr.position.y < 4.0 or lr.end.y > size.y - 4.0:
+		if lr.grow(3.0).intersects(_own) or Clarity.under_hud(lr) or on_incoming(lr) or _on_window(lr) or lr.position.x < 4.0 or lr.end.x > size.x - 4.0 or lr.position.y < 4.0 or lr.end.y > size.y - 4.0:
 			continue
 		# Names never pile up: each takes a free place this frame (vision r11).
 		var plate := lr.grow_individual(5.0, 2.0, 5.0, 1.0)
@@ -558,6 +588,7 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 		if taken:
 			continue
 		_names_placed.append(plate)
+		names_said.append(plate)
 		Clarity.add_mark(plate)   # world labels and their leaders keep off it
 		# Every name stands on a plate (an edge alone is weak over a star or a
 		# bright cloud), near-black so it melts into dark sky; the target stands

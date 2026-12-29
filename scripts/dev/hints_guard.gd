@@ -2592,6 +2592,11 @@ func _signs_at_gun() -> String:
 			print("[signs] %d enemy teams, %s: signs of %s" % [n, seat, seen.keys()])
 			if out == "" and (n == 1 and seen.has(1) or n == 3 and not seen.has_all([1, 2, 3])):
 				out = "%d enemy teams in sight from %s, and the signs drawn are %s" % [n, seat, seen.keys()]
+	# Behind my own ship in the picture: every name is there, and none lies on it.
+	var m: Control = _ctl._markers
+	print("[signs] own ship %s, names %s" % [m._own, m.names_said])
+	if out == "" and (not m._own.has_area() or m.names_said.size() < 3 or m.names_said.any(func(q: Rect2) -> bool: return q.intersects(m._own))):
+		out = "in the control room my own ship stands at %s and the names of three ships at %s" % [m._own, m.names_said]
 	# From the control room a click marks the ship, or its part, under the sight.
 	await _put_sight(them[1])
 	await _wait(0.5)
@@ -6001,6 +6006,7 @@ func _suit_out() -> String:
 	arena.eva_start(1, from + Vector3(0, ship.radius + 3.0, 0), Vector3.ZERO, ship)
 	await _wait(1.5)
 	await _snap("suit_calm", true)
+	var plate: Rect2 = Clarity.top_plate
 	var body := Rect2(get_viewport().get_visible_rect().size * 0.5 - Vector2(60, 100), Vector2(120, 200))
 	var lines := Rect2(Clarity.under_globe_x, Clarity.under_globe - 18.0, 420, 60)
 	var out := "" if not lines.intersects(body) and not lines.intersects(Clarity.top_plate) else "outside, the lines about the base stand at %s, my body at %s, the air at %s" % [lines, body, Clarity.top_plate]
@@ -6021,10 +6027,13 @@ func _suit_out() -> String:
 	await _wait(1.0)
 	var hushed: bool = preload("res://scripts/economy/econ_hud.gd").print_hushed(false)
 	await _wait(3.0)
+	var wide: float = Clarity.top_plate.size.x
 	await _snap("suit_fight", true)
 	print("[suit] lines at %s, '%s' after %.1f s, a print is quiet in the fight %s" % [lines, said, t, hushed])
 	if out == "" and not said.begins_with("2 PIRATES CLOSING · "):
 		out = "outside, two pirates come at my ship, and the plate says '%s'" % said
+	if out == "" and (wide <= plate.size.x or Clarity.top_plate.size.y != plate.size.y):
+		out = "outside in a fight the plate is %s, in peace %s: no warning, or it grew down" % [Clarity.top_plate, plate]
 	if out == "" and not hushed:
 		out = "outside in a fight, a print's progress still stands"
 	for o in them:
