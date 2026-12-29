@@ -82,8 +82,9 @@ static func state(arena: Node, s: Node) -> Array:
 		var share := mending(health(s))
 		var short: String = str(did.get("short", "")) if econ.time - float(did.get("short_t", -100.0)) < WORKED else ""
 		var full: bool = runs[1] == 0 and econ.time - float(did.get("full_t", -100.0)) < WORKED
-		if runs.max() > 0 or short != "" or full:
-			return ["dock", (YARD if RefitYard.in_yard(s) else share) if runs[0] else -1, runs[1], runs[2], short, full]
+		var yard := RefitYard.in_yard(s)   # also while no part goes in this second: it read "ready"
+		if yard or runs.max() > 0 or short != "" or full:
+			return ["dock", YARD if yard else share if runs[0] else -1, runs[1], runs[2], short, full]
 		if g != null and not econ.has_fuel(s):   # else the crew learns it at the gate, a minute a jump (hour for two, 29 Dec)
 			return ["dry"]
 		if econ.time - float(did.get("last", -100.0)) < READY or econ.time - float(did.get("came", -100.0)) < READY:

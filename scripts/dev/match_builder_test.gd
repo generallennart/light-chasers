@@ -646,6 +646,8 @@ func _refits_grow(b, bar: RefitBar, id: int, base: Node) -> void:
 	_ok(j.next > n and j.left <= left - gives * 0.4, "a room built by hand: %.1f s left, before %.1f, the room is %.1f" % [j.left, left, gives])
 	mb.close()
 	await _frames(20)
+	var row: Array = CrewLine.state(arena, grows)
+	_ok(row[0] == "dock" and row[1] == CrewLine.YARD, "the ship's bar: %s" % [row])
 	await _snap("r6f-outside")
 	for k in 3:
 		await _wall(4.0)
