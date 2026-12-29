@@ -11,6 +11,9 @@ extends Node
 ##   raid TEAM ENEMY METRES (all its armed ships beside the enemy Outpost)
 ##   trade METRES (everybody armed round a merchant's station, two haulers among them)
 ##   pirates METRES (three of them beside your ship)
+##   nose gate|exchange|base|foe|X,Y,Z SECONDS [letgo] (the mouse holds the nose there; letgo = until the row says LET GO)
+##   hunt DESIGN METRES jump|away|stay [ITS_CRUISE_M_S] [MY_SHIP] (a full enemy ship comes at mine in peace; at its CLOSING line
+##     the pilot starts the emergency jump, away = also backs off locked on; prints how it ends)
 ##   core TEAM me|mate|foe (that ship carries this team's Core now)
 ##   beside TEAM METRES [me|mate|foe] (that ship beside this team's Outpost)
 ##   turn YAW PITCH (your ship stands so, in degrees)
@@ -43,8 +46,12 @@ func _process(dt: float) -> void:
 	DirAccess.remove_absolute(dir + "/cmd")
 	for l in lines:
 		await _do(l.strip_edges())
-	await _wait(0.4)
-	await RenderingServer.frame_post_draw
+	get_tree().root.scaling_3d_scale = 0.4
+	RenderingServer.render_loop_enabled = false
+	await _wait(0.3)
+	RenderingServer.render_loop_enabled = true
+	for i in 2:
+		await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_png(dir + "/shot.png")
 	_n += 1
 	var f := FileAccess.open(dir + "/done", FileAccess.WRITE)
@@ -153,6 +160,83 @@ func _duel(a: Node, w: PackedStringArray) -> void:
 				a.match_rules._bot_state[id] = {"goal": "raid", "dest": to.global_position, "base": to.ship_id, "sys": int(was.system), "at": 1e9})
 
 
+var _comes_in := 900.0   # m/s of cruise; hunt ... SPEED
+func _hunt(a: Node, design: String, gap: float, what: String, ship := "") -> void:
+	var me := _who(a, "me")
+	if ship != "":
+		var own: int = a.spawn_ship_at(int(me.team), ship, DesignLib.get_design(ship), me.global_position + Vector3(0, 400, 0), 0.0, int(me.system))
+		await _wait(0.5)
+		a.economy.jumps_left[own] = 2   # it left the dock with a full tank
+		a.request_seat(own, "helm")
+		await _wait(1.0)
+		me = _who(a, "me")
+	var g = a.match_rules.galaxy
+	var c: Vector3 = g.system(me.system).offset
+	# Empty space, well off the plane's things.
+	me.global_position = c + (me.global_position - c) * 1.15 + Vector3(0, 2500, 0)
+	me.velocity = Vector3.ZERO
+	me.set_meta("dev_people", Array(me.seats()).filter(func(q): return q != "helm"))
+	var dir := Vector3(cos(gap), 0.05, sin(gap)).normalized()
+	me.global_basis = Basis.looking_at(dir.rotated(Vector3.UP, 0.6), Vector3.UP)
+	await _wait(3.0)
+	var id: int = a.spawn_ship_at(1 - int(me.team), design, DesignLib.get_design(design), me.global_position + dir * gap, 0.0, int(me.system))
+	var foe: Node = a.ships[id]
+	for q: Array in [[foe, true], [me, false]]:
+		q[0].set_meta("crew_rule", true)
+		q[0].set_meta("crew_start", 0)
+		q[0].set_meta("dev_people", (["helm"] if q[1] else []) + CrewDrones.guns(q[0]))
+		q[0]._ctl_key = []
+	var ctl: Node = a.controller
+	var t := 0.0
+	var said := -1.0
+	var said_m := 0.0
+	var hp0: float = me.health_fraction()
+	var from: int = me.system
+	var out := {"foe": design, "what": what, "hits_from": -1.0, "broke": -1.0, "nearest": gap, "dist": []}
+	var up: Array = range(me.types.size()).filter(func(i): return me.hp[i] > 0.0)
+	RenderingServer.render_loop_enabled = false
+	var keys := false
+	var far := gap > Galaxy.CRUISE_BLOCK_RANGE
+	while t < 150.0 and me.alive and foe.alive and me.system == from:
+		a.match_rules._bot_state[id] = {"goal": "raid", "dest": me.global_position, "base": me.ship_id, "sys": me.system, "at": 1e9}
+		foe.target_id = me.ship_id
+		# It cruises in as a raider does, until the cruise is refused near a ship it sees.
+		if far:
+			var to: Vector3 = me.global_position - foe.global_position
+			foe.global_basis = Basis.looking_at(to.normalized(), Vector3.UP)
+			foe.velocity = to.normalized() * _comes_in
+			if to.length() < Galaxy.CRUISE_BLOCK_RANGE:
+				far = false
+				foe.cruise_state = 3
+		await get_tree().physics_frame
+		t += get_physics_process_delta_time()
+		var d: float = me.global_position.distance_to(foe.global_position)
+		out.nearest = minf(out.nearest, d)
+		if Engine.get_physics_frames() % 120 == 0:
+			out.dist.append(roundi(d))
+		if out.hits_from < 0.0 and me.health_fraction() < hp0 - 0.001:
+			out.hits_from = snappedf(t, 0.1)
+		if out.broke < 0.0 and up.any(func(i): return me.hp[i] <= 0.0 and Defs.family(me.types[i]) != "armor"):
+			out.broke = snappedf(t, 0.1)
+		if said < 0.0 and (ctl.closing.line != "" or d < 450.0):
+			said = t
+			said_m = d
+			out["line"] = ctl.closing.line
+		if said >= 0.0 and t - said > 1.0 and not keys and what != "stay":
+			keys = true
+			_key("Space", true)
+			if what == "away":
+				await _mouse(Vector2(640, 300), MOUSE_BUTTON_RIGHT, true)
+				await _mouse(Vector2(640, 300), MOUSE_BUTTON_RIGHT, false)
+				_key("S", true)
+				_key("Shift", true)
+	RenderingServer.render_loop_enabled = true
+	for k in ["Space", "S", "Shift"]:
+		await _key(k, false)
+	out.merge({"said_at": snappedf(said, 0.1), "said_m": roundi(said_m), "ship": me.display_name(), "comes_in": _comes_in, "charge": ShipSystems.emergency_secs(me, a), "end": snappedf(t, 0.1), "alive": me.alive, "away": me.alive and me.system != from, "hull": snappedf(me.health_fraction(), 0.01), "note": me.jump_note})
+	print("[drive] hunt ", JSON.stringify(out))
+
+
 var _hands: Node = null
 
 func _my_hands() -> Node:
@@ -216,7 +300,10 @@ func _do(line: String) -> void:
 		return
 	var n := func(k: int) -> float: return float(w[k])
 	match w[0]:
-		"wait": await _wait(n.call(1))
+		"wait":
+			RenderingServer.render_loop_enabled = false
+			await _wait(n.call(1))
+			RenderingServer.render_loop_enabled = true
 		"tally":
 			_on = true
 			print("[drive] tally ", _sums)
@@ -231,6 +318,52 @@ func _do(line: String) -> void:
 				a.economy.prints.append({"team": int(n.call(2)), "design": w[1], "peer": -1, "free": true, "left": 0.0, "total": 0.0, "started": true})
 		"duel":
 			await _duel(_arena(), w)
+		"nose":   # nose gate|base|pirate|X,Y,Z SECONDS: hold the nose on it with the mouse, as a player who sees it does
+			var ctl: Node = null
+			for a in get_tree().root.find_children("*", "", true, false):
+				if a.get("match_rules") != null and a.has_method("request_seat"):
+					ctl = a.controller
+			var gx = ctl.arena.match_rules.galaxy
+			var till := 0.0
+			RenderingServer.render_loop_enabled = false
+			while till < float(w[2]):
+				await get_tree().physics_frame
+				if w.size() > 3 and w[3] == "letgo" and str(ctl._pilot_hud.shift_words).begins_with("LET GO"):
+					break
+				till += get_physics_process_delta_time()
+				var s = ctl.arena.ships.get(int(ctl.my().get("ship", 0)))
+				if s == null or not s.alive:
+					break
+				var to: Vector3 = Vector3.ZERO
+				if w[1] == "gate":
+					var sy: Dictionary = gx.system(gx.ship_system(s))
+					var nj: Array = gx.nearest_jump(s.global_position, gx.ship_system(s))
+					if int(nj[0]) < 0:
+						break
+					to = sy.jumps[nj[0]]
+				elif w[1] == "exchange":
+					to = gx.to_world(gx.ship_system(s), gx.system(gx.ship_system(s)).station)
+				elif w[1] == "foe":   # the nearest enemy or pirate in sight
+					var near: Array = ctl.arena.ships.values().filter(func(o): return o.alive and o.team != s.team and ctl.arena.ships.has(o.ship_id))
+					near.sort_custom(func(a1, b1): return a1.global_position.distance_to(s.global_position) < b1.global_position.distance_to(s.global_position))
+					if near.is_empty():
+						break
+					to = near[0].global_position
+				elif w[1] == "base":
+					to = ctl.arena.match_rules.home_base(s.team).global_position
+				else:
+					var q: PackedFloat64Array = w[1].split_floats(",")
+					to = Vector3(q[0], q[1], q[2])
+				var rel: Vector2 = ctl.stick_toward(s, to)
+				if rel.length() >= 0.5:
+					var e := InputEventMouseMotion.new()
+					e.position = get_viewport().get_visible_rect().size / 2.0
+					e.relative = rel.limit_length(120.0)
+					Input.parse_input_event(e)
+					Input.flush_buffered_events()
+				if till >= float(w[2]) or Engine.get_physics_frames() % 300 == 0:
+					print("[drive] nose ", w[1], " ", roundi(s.global_position.distance_to(to)), " m, speed ", roundi(s.linear_velocity.length() if "linear_velocity" in s else -1.0), " at ", s.global_position)
+			RenderingServer.render_loop_enabled = true
 		"skip":
 			RenderingServer.render_loop_enabled = false
 			await _wait(n.call(1))
@@ -253,6 +386,14 @@ func _do(line: String) -> void:
 				for i in ids:
 					a.ships[i].global_position = me.global_position + Vector3(n.call(1), 80, 60 * (i % 3))
 				print("[drive] pirates ", ids)
+		"mouse":
+			print("[drive] mouse mode ", Input.mouse_mode, ", window has focus ", DisplayServer.window_is_focused())
+			var pc: Node = _arena().controller
+			var ps: Node = _who(_arena(), "me")
+			print("[drive] lock on ", pc._lock_on, " locked ", pc.pilot_locked(), " target ", ps.target_id, " pick ", pc._pilot_pick(ps), " notice ", pc._notice.text, " a ", pc._notice.modulate.a)
+		"hunt":
+			_comes_in = float(w[4]) if w.size() > 4 else 900.0
+			await _hunt(_arena(), w[1], float(w[2]), w[3], w[5] if w.size() > 5 else "")
 		"trade":
 			var a := _arena()
 			var st: Dictionary = a.economy.merchants.stations[0]
@@ -494,7 +635,9 @@ func _do(line: String) -> void:
 			await _key(w[1], false)
 		"hold":
 			await _key(w[1], true)
+			RenderingServer.render_loop_enabled = false
 			await _wait(n.call(2))
+			RenderingServer.render_loop_enabled = true
 			await _key(w[1], false)
 		"look":   # look DX DY: the mouse moves so far (a gun's sight)
 			var e := InputEventMouseMotion.new()

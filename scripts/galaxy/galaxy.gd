@@ -1088,20 +1088,81 @@ func _swallow_gates() -> void:
 var _gate_labels: Array = []   # [Label3D, to, normal text]
 var _gate_label_t := 0.0
 
-func gate_label(to: int, normal: String) -> String:
-	return ("JUMP > %s · LONE BLACK HOLE, NO WAY OUT" % system(to).name) if no_entry(to) else normal
+## The gate's name carries how far the gate is, not how long the lane behind it:
+## a newcomer read "(6.9 ly)" as the way there and cruised 80 km past the gate
+## (29 Dec). The light-years stand on the galaxy map.
+func gate_label(to: int, normal: String, far := -1.0) -> String:
+	if no_entry(to):
+		return "JUMP > %s · LONE BLACK HOLE, NO WAY OUT" % system(to).name
+	return normal if far < 0.0 else "JUMP > %s  (%s)" % [system(to).name, gate_far(far)]
+
+
+## Whole kilometres from 10 km on: tenths only flicker at cruise speed.
+static func gate_far(m: float) -> String:
+	return "%d km" % roundi(m / 1000.0) if m >= 9950.0 else "%.1f km" % (m / 1000.0) if m >= 1000.0 else "%d m" % (roundi(m / 10.0) * 10)
+
+
+## What this ship flies toward: [name, metres, how near counts as there], or
+## ["", 0.0, 0.0] when neither a gate, an Exchange nor its own Outpost lies on
+## its way. Speed counts, not the nose; standing still there is no way.
+const ON_THE_WAY := 0.985   # cosine, about 10 degrees
+func goal_ahead(ship: Node) -> Array:
+	var out := ["", 0.0, 0.0]
+	var v: Vector3 = ship.velocity
+	if v.length() < 5.0:
+		return out
+	var sys := ship_system(ship)
+	var goals: Array = system(sys).links.map(func(to): return [jump_point(sys, to), "gate", JUMP_RANGE])
+	if system(sys).get("merchant", false) and system(sys).has("station"):
+		goals.append([to_world(sys, system(sys).station), "Exchange", STATION_NEAR])
+	var home: Node = arena.match_rules.home_base(ship.team) if arena.match_rules else null
+	if home != null and home.alive and ship_system(home) == sys:
+		goals.append([home.global_position, "Outpost", STATION_NEAR])
+	var best := ON_THE_WAY
+	for g in goals:
+		var d: Vector3 = g[0] - ship.global_position
+		var c := v.normalized().dot(d.normalized())
+		if c > best:
+			best = c
+			out = [g[1], d.length(), g[2]]
+	return out
+
+
+const STATION_NEAR := 900.0
+
+
+## The number that stands on a gate's mark just now, for a gate about `m` away: the
+## cruise words say the same one (at 3.6 km/s they read 6.5 beside 7.0 km).
+var _marked_far: PackedFloat64Array = []
+func far_on_mark(m: float) -> float:
+	var best := m
+	var off := 2000.0
+	for f in _marked_far:
+		if absf(f - m) < off:
+			off = absf(f - m)
+			best = f
+	return best
 
 
 func _refresh_gate_labels(delta: float) -> void:
 	_gate_label_t -= delta
 	if _gate_label_t > 0.0:
 		return
-	_gate_label_t = 1.0
+	_gate_label_t = 0.25
+	var mine: Node = null
+	if arena != null and arena.controller != null:
+		var me: Dictionary = arena.crew.get(multiplayer.get_unique_id(), {})
+		mine = arena.ships.get(int(me.get("ship", 0)) if int(me.get("ship", 0)) != 0 else int(me.get("walk", 0)))
+	_marked_far.clear()
 	for g in _gate_labels:
 		var lbl = g[0]
 		if not is_instance_valid(lbl):
 			continue
-		var txt := gate_label(int(g[1]), str(g[2]))
+		var far := -1.0
+		if mine != null and lbl.is_visible_in_tree() or mine != null and lbl.has_meta("declutter_hidden"):
+			far = mine.global_position.distance_to((lbl.get_parent() as Node3D).to_global(lbl.get_meta("body_local")))
+			_marked_far.append(far)
+		var txt := gate_label(int(g[1]), str(g[2]), far)
 		if lbl.text != txt:
 			lbl.text = txt
 			lbl.modulate = Color("ff6a4a") if no_entry(int(g[1])) else Color("9fd8ff")
@@ -3081,6 +3142,8 @@ static func first_danger(things: Array, at: Vector3, vel: Vector3) -> String:
 	return best if best != "" else near_deadly[0] if near_deadly[0] != "" else near[0]
 
 
+const STAND_PX := 120.0
+
 func _declutter_labels() -> void:
 	if view_system >= _roots.size():
 		return
@@ -3193,7 +3256,9 @@ func _declutter_labels() -> void:
 			continue
 		# Inside nebula cover, names of things past the sight limit stay hidden
 		# with the things themselves (art fogs them; vision r3).
-		if Clarity.fog_limit < INF:
+		# A gate keeps its name: it stands on the chart, and without it a pilot
+		# cruised half a minute through a cloud with nothing to steer by (29 Dec).
+		if Clarity.fog_limit < INF and not l.text.begins_with("JUMP > "):
 			var bpar: Node3D = l.get_parent() as Node3D
 			var bpos: Vector3 = bpar.to_global(l.get_meta("body_local")) if l.has_meta("body_local") and bpar else l.global_position
 			if cam.global_position.distance_to(bpos) > Clarity.fog_limit:
@@ -3358,10 +3423,16 @@ func _declutter_labels() -> void:
 			# quarter width sideways and its leader hung off one end, where
 			# a row up would have kept it over its spot). Stable: up before down.
 			steps.sort_custom(func(a: Vector2, b: Vector2): return a.length() < b.length() - 0.5 or (absf(a.length() - b.length()) <= 0.5 and a.y < b.y))
+		# A gate's name stays where it stood until the view has turned on: on a full
+		# screen it jumped between two places as other names came and went (29 Dec).
+		var stays: bool = str(it[1].text).begins_with("JUMP")
+		if stays and it[1].has_meta("stood") and (it[1].get_meta("stood")[0] as Vector2).distance_to(it[3]) < STAND_PX:
+			steps.push_front(it[1].get_meta("stood")[1])
+		var from: Vector2 = it[3]
 		var r: Rect2 = r0
 		var clash := true
 		var plain_dv = null   # first spot whose only fault is its leader
-		var kills: bool = kind in ["STAR", "SECOND SUN", "COMPANION STAR", "JET"] or "kill" in str(it[1].text)
+		var kills: bool = kind in ["STAR", "SECOND SUN", "COMPANION STAR", "JET"] or "kill" in str(it[1].text) or str(it[1].text).begins_with("JUMP")   # nor a gate its own: it blinked away for single frames (29 Dec)
 		var near_steps := steps.size()
 		if kills:   # what can kill you never loses its name (vision, 24 Dec): any free place will do
 			steps.append_array(_far_steps())
@@ -3464,6 +3535,8 @@ func _declutter_labels() -> void:
 		# Drawn flat either way (see _flat_labels): the 3D one always hides.
 		it[1].visible = false
 		it[1].set_meta("declutter_hidden", true)
+		if stays and not clash and it[5] != null and not (it[1].has_meta("stood") and it[1].get_meta("stood")[1] == r.position - r0.position and (it[1].get_meta("stood")[0] as Vector2).distance_to(from) < STAND_PX):
+			it[1].set_meta("stood", [from, r.position - r0.position])
 		if not clash:
 			kept.append(r)
 			if it[5] != null:
