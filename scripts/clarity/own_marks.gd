@@ -45,6 +45,16 @@ static func in_bar(type: String) -> bool:
 	return type in Defs.BRAINS or Defs.family(type) in ["reactor", "shield", "thruster"] or Defs.WEAPONS.has(type)
 
 
+## May this name stand for the part at p? It stands beside the ship, so on a big one it
+## is far from its part and belongs to nothing (vision, 29 Dec: LASER S · BROKEN alone
+## in space): then none, the cross and the ship bar have it.
+static func near(name_at: Rect2, p: Vector2) -> bool:
+	return maxf(name_at.position.x - p.x, p.x - name_at.end.x) <= NEAR_NAME
+
+
+const NEAR_NAME := 110.0   # px
+
+
 # --- Your own ship, from a gun, a room or outside ------------------------------------
 
 var drawn := []        # guard: [part, "hole" | "crack" | "cross" | "diamond"] of this frame
@@ -127,7 +137,7 @@ func _name(ci: Control, p: Vector2, k: float, text: String, col: Color) -> void:
 	for dy: float in [0.0, 18.0, -18.0, 36.0]:
 		for x: float in sides:
 			var q := Rect2(x, p.y - 8.0 + dy, w, 17.0)
-			if Rect2(Vector2.ZERO, ci.size).encloses(q) and not Clarity.under_hud(q) and not said.values().any(func(o: Rect2) -> bool: return o.intersects(q)):
+			if near(q, p) and Rect2(Vector2.ZERO, ci.size).encloses(q) and not Clarity.under_hud(q) and not said.values().any(func(o: Rect2) -> bool: return o.intersects(q)):
 				if said.has(text):
 					return   # two of one kind: one name
 				said[text] = q

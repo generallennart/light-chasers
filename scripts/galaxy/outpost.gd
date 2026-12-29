@@ -80,7 +80,7 @@ static func hull_left(base: Node) -> float:
 ## k dock, Y shipyard. Rows run front (top) to back.
 const CODES := {"h": "hull", "#": "armor", "X": "command", "R": "reactor", "S": "shield",
 	"L": "laser_base", "C": "laser_heavy", "D": "pd", "M": "medbay",
-	"V": "vault", "G": "cargo", "F": "refinery", "k": "dock", "Y": "yard"}
+	"V": "vault", "G": "cargo", "F": "refinery", "k": "dock", "Y": "yard", "H": "gun_desk"}
 ## The two roof guns ("Cl", "Cr"): seat and facing. ONE seat of their own (vision, 29
 ## Dec: a gunner whose gun was shot out sat at the other ten seconds later, so going for
 ## the guns bought raiders nothing), not the side guns', because
@@ -110,8 +110,8 @@ const LAYERS := {
 		". . . . . . . . . . . . L2. ",
 		". . . h h h h h h h . . . . ",
 		". . . . h h h h h h . . . . ",
-		". . . . L6. h h L7. . . . . ",
-		". . . . . . h h . . . . . . ",
+		". . L6. h h h h h h L7. . . ",
+		". . . . h h h h h h . . . . ",
 		". . . . h h h h h h . . . . ",
 		". . . h h h h h h h . . . . ",
 		". . . h h h h h h h . . L4. ",
@@ -119,26 +119,26 @@ const LAYERS := {
 		". . . . . . . . . . . . . . ",
 	],
 	0: [
-		"# # # # k h h h h h k # # # # ",
-		"# D h h h h h h h h h h D # ",
-		"# h M M h F F h M M h h h # ",
+		"# # # # k h h h h h k # # # ",
+		"# D M . h h h h M . h h D # ",
+		"# h . . h h h h . . h h h # ",
 		"k h h h h h h h h h h h h k ",
-		"# h G G h # V # h G G h h # ",
-		"# h h h h X R X h h h h h # ",
-		"# h G G h # h # h G G h h # ",
-		"# h h h h h h h h h h h h # ",
-		"# h M M h Y Y Y h G G G h # ",
+		"# h h F F # V # h h h h h # ",
+		"# h X . . . # R . h h G G # ",
+		"# h . . . . h . . h h G G # ",
+		"# h . . . . h h h h h h h # ",
+		"# h . . . . h h Y Y Y H h # ",
 		"# # # # # # # # # # # # # # ",
 	],
 	1: [
 		"L1. . . . . . . . . . . . . ",
-		". . . . . . . . . . . . . . ",
-		". . G G . G G . G G . . . . ",
-		". . . . . . Sf. . . . . . . ",
-		"# . G G . . . . . G G . . # ",
-		". Sl. . . . . . . . . . Sr. ",
+		". . . . . G G . . . . . . . ",
+		". . G G . G G . . G G . . . ",
+		"# h G G . h Sf. . G G h h # ",
+		"Sl. h . . . . . . . h . Sr. ",
 		". . G G . . . . . G G . . . ",
-		"L3. . . . . Sb. . . . . L5. ",
+		". . G G . . h . . G G . . . ",
+		"L3. G G . . Sb. . . . . L5. ",
 		". . . . . . . . . . . . . . ",
 		". . . . . . . . . . . . . . ",
 	],
@@ -155,6 +155,59 @@ const LAYERS := {
 		". . . . . . . . . . . . . . ",
 	],
 }
+
+
+## Every ladder of the Outpost, by the cell it stands in below: always a corridor on
+## the crew deck, never the command deck, the reactor or a shield's room (vision, 29
+## Dec). On the deck above, six small landings lead on through doors, so a broken
+## ladder cuts nobody off from a shield or a roof gun.
+const LADDERS := [
+	Vector3i(-5, 0, -1), Vector3i(-5, 1, -1),   # left landing: shield, corner gun, and on to the left roof gun
+	Vector3i(6, 0, -1), Vector3i(6, 1, -1),     # right landing: shield, and on to the right roof gun
+	Vector3i(-4, 0, 0), Vector3i(4, 0, 0),      # the storage rooms, left and right
+	Vector3i(0, 0, 2), Vector3i(-1, 0, -1),     # front and back shield, one at each end
+	Vector3i(-5, 0, 3), Vector3i(6, 0, 3),      # the corner guns at the back
+	Vector3i(4, 0, -3),                         # the Lookout, once bought
+	Vector3i(-1, -1, -2), Vector3i(1, -1, 3),   # the hull below, one near each end: two guns hang on it
+	Vector3i(6, -1, -2), Vector3i(6, -1, 4),    # the corner guns below
+]
+## Doors that must be there besides the fewest that reach every room: [cell, neighbour].
+const WAYS := [
+	[Vector3i(-5, 0, 3), Vector3i(-4, 0, 3)], [Vector3i(-1, 0, 3), Vector3i(0, 0, 3)],   # through the command deck: the second way from front to back
+	[Vector3i(0, 0, 2), Vector3i(1, 0, 2)], [Vector3i(2, 0, 1), Vector3i(3, 0, 1)],      # the reactor, to two corridors
+	[Vector3i(-3, 0, -3), Vector3i(-2, 0, -3)], [Vector3i(-4, 0, -2), Vector3i(-4, 0, -1)],
+	[Vector3i(1, 0, -3), Vector3i(2, 0, -3)], [Vector3i(3, 0, -2), Vector3i(3, 0, -1)],  # both medbays, two each
+	[Vector3i(-5, 1, -1), Vector3i(-5, 1, 0)], [Vector3i(-5, 1, 0), Vector3i(-4, 1, 0)], [Vector3i(-5, 1, 2), Vector3i(-5, 1, 3)],   # left shield
+	[Vector3i(-4, 1, -1), Vector3i(-4, 1, 0)], [Vector3i(-4, 1, 0), Vector3i(-4, 1, 1)],   # storage on the left
+	[Vector3i(0, 1, 1), Vector3i(0, 1, 2)], [Vector3i(-1, 1, -1), Vector3i(0, 1, -1)], [Vector3i(4, 1, -2), Vector3i(4, 1, -1)],    # front shield; storage on the right, never only through a Lookout nobody bought
+	[Vector3i(4, 1, -1), Vector3i(5, 1, -1)], [Vector3i(5, 1, -1), Vector3i(6, 1, -1)],   # the second way to the storage on the right (builder: nine rooms hung on one ladder)
+	[Vector3i(4, 1, -1), Vector3i(4, 1, 0)],   # joins the two: without it each ladder had its own half
+	[Vector3i(6, 1, -1), Vector3i(6, 1, 0)], [Vector3i(6, 1, 2), Vector3i(6, 1, 3)],     # right shield
+]
+
+
+## Where a door may never stand (art): in front of the command deck's desks, and at
+## the healing bed (front wall, right half of a medbay).
+static func _no_door(at: Dictionary, types: Array, k: Vector4i) -> bool:
+	var ab := Doorways.cells_of(k)
+	if Doorways.is_deck_hatch(k):
+		return not ab[0] in LADDERS
+	if k.w != 1 or not at.has(ab[1]) or at.get(ab[0], -1) == at[ab[1]]:
+		return false
+	var i: int = at[ab[1]]   # the part behind this wall
+	return types[i] == "command" or types[i] == "medbay" and at.get(ab[1] + Vector3i(1, 0, 0), -1) != i
+
+
+## The Outpost's doors and ladders, written into the design. Again after Roof.on.
+static func lay_ways(d: Dictionary) -> void:
+	var at := DesignLib.owners(d.cells)
+	var types: Array = d.cells.map(func(c): return str(c[0]))
+	var keep := []
+	for c: Vector3i in LADDERS:
+		keep.append(Doorways.key(c, c + Vector3i(0, 1, 0)))
+	for w in WAYS:
+		keep.append(Doorways.key(w[0], w[1]))
+	d["doors"] = Doorways.to_list(Doorways.complete(d.cells, keep, Doorways.every_spot(d.cells).filter(func(k): return _no_door(at, types, k))))
 
 
 static func design() -> Dictionary:
@@ -195,35 +248,32 @@ static func design() -> Dictionary:
 				cells.append([part, col - (width - 1) / 2, int(y), r - (depth - 1) / 2, seat, facing])
 	_zone_cargo(cells)
 	var sh := float(Net.settings.get("outpost_structure", STRUCTURE_HP))
-	return {"name": NAME, "structure_hp": sh, "systems_hp": float(Net.settings.get("outpost_systems", SYSTEMS_HP)),
+	var d := {"name": NAME, "structure_hp": sh, "systems_hp": float(Net.settings.get("outpost_systems", SYSTEMS_HP)),
 		"battle_stations": BattleStations.wanted(),
 		"vault_hp": float(Net.settings.get("outpost_vault", _bench_vault())), "note": "Home base: holds the Core, slowly repairs docked friendly ships, one part at a time; shoots a bit.", "cells": cells, "base": true}
+	lay_ways(d)
+	return d
 
 
-## Each cargo group on a deck is its own storage room (G Q6: one kind per
-## storage), so the base can hold ore, refined goods and ammo side by side.
-## Zone ids go in the seat field ("z" + letter), as the builder writes them.
+## Every two cells of cargo side by side are a storage of their own (one kind each,
+## G Q6), so the base holds ore, refined goods and ammo and still has several left
+## for Ferrite: with 6 storages of 4 a full base kept 320, too little for any ship
+## (economy, 29 Dec). Zone ids go in the seat field ("z" + letter), as the builder
+## writes them.
 static func _zone_cargo(cells: Array) -> void:
 	var at := {}
 	for k in cells.size():
 		if cells[k][0] == "cargo":
 			at[Vector3i(cells[k][1], cells[k][2], cells[k][3])] = k
 	var letter := 0
-	var done := {}
-	for p in at:
-		if done.has(p):
+	for p: Vector3i in at:
+		if cells[at[p]][4] != "":
 			continue
 		var zid := "z" + String.chr(97 + letter % 26) + ("" if letter < 26 else str(letter / 26))
 		letter += 1
-		var todo := [p]
-		done[p] = true
-		while not todo.is_empty():
-			var c: Vector3i = todo.pop_back()
-			cells[at[c]][4] = zid
-			for d in [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 0, 1), Vector3i(0, 0, -1)]:
-				if at.has(c + d) and not done.has(c + d):
-					done[c + d] = true
-					todo.append(c + d)
+		for c: Vector3i in [p, p + Vector3i(1, 0, 0)]:
+			if at.has(c):
+				cells[at[c]][4] = zid
 
 
 ## What bot staff aim at on a raider: never its guns. When they did, a raider

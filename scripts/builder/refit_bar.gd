@@ -147,7 +147,7 @@ func _say(arena: Node, s: Node, d: Dictionary) -> void:
 	state = ("works" if j[6] else "waits") if not j.is_empty() else ("same" if q.same else "")
 	btn.disabled = state in ["same", "works"]
 	btn.text = "  FIT IT TO MY SHIP%s  " % ("" if q.becomes == "" or q.same or state == "works" else " · becomes a %s, crew needed %d" % [str(q.becomes).to_upper(), q.crew])
-	b.main_button(btn, state == "" and not q.same)
+	b.main_button(btn, state == "" and not q.same and not b.to_print)
 	price.text = ""
 	if state == "works":
 		words.text = "The yard is at work on your ship. If you leave now, the dock builds the rest when you come back."

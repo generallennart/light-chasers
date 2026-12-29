@@ -142,7 +142,8 @@ func _ready() -> void:
 
 	Net.session_failed.connect(func(_r): get_tree().change_scene_to_file("res://scenes/main_menu.tscn"))
 	if multiplayer.is_server():
-		_open_log()
+		if not FirstStart.running:
+			_open_log()
 		if match_rules:
 			match_rules.setup_host()
 			if tutorial:
