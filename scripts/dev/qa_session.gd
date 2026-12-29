@@ -11758,7 +11758,7 @@ func scene_drawduo() -> void:
 		return
 	await shot("duo_%s_yard" % _duo_me)
 	var w: float = p.W
-	await _duo_mouse(p.get_global_transform_with_canvas() * (Rect2(w - 282, 12, 186, 28) if own else Rect2(w - 404, 14, 112, 24)).get_center(), MOUSE_BUTTON_LEFT)
+	await _duo_mouse(p.get_global_transform_with_canvas() * (Rect2(w - 282, 12, 186, 28) if own else Rect2(w - 404 - (162.0 if ResourceLoader.exists("res://scripts/builder/refit_bar.gd") and ship() != null and arena.economy.docked_base(ship()) != null else 0.0), 14, 112, 24)).get_center(), MOUSE_BUTTON_LEFT)
 	await _wall(2.5)
 	var mb = arena.get_node_or_null("MatchBuilder")
 	if mb == null or mb.builder == null:
@@ -12731,8 +12731,11 @@ func _wind_watch(tag: String, s: Node, secs: float, each: Callable, stop: Callab
 		await get_tree().physics_frame
 		if Engine.get_physics_frames() % 15 == 0:
 			var w := " | ".join(_wind_words().map(func(x): return str(x).replace("\n", " / ").left(150)))
+			w += " # " + str(s.jump_note).replace("\n", " / ") + " # " + ClearWay.plate().replace("\n", " / ") + " " + str(ClearWay.active)
+			if ResourceLoader.exists("res://scripts/clarity/strange_warn.gd") and "strangelets" in ph.effects(arena.galaxy.system(arena.galaxy.ship_system(s))):
+				w += " # " + str((load("res://scripts/clarity/strange_warn.gd") as GDScript).call("wind_line", ph, s))
 			var key_ := RegEx.create_from_string("[0-9][0-9.,]*").sub(w, "#", true)
-			if key_ != was:
+			if key_ != was or Engine.get_physics_frames() % 300 == 0:
 				was = key_
 				qa("wind", {"in": tag, "s": snappedf(now_s() - t0, 0.1), "says": w, "bite_in": snappedf(ph.bite_in(s.ship_id), 0.1), "shield": roundi(Array(s.shield_arc_hp).max() if s.shield_arc_hp.size() > 0 else 0.0), "eaten": ph.eaten.has(s.ship_id), "v": roundi(s.velocity.length()), "km": snappedf(arena.galaxy.local_of(s.global_position).length() / 1000.0, 0.1)})
 	qa("wind_end", {"in": tag, "s": snappedf(now_s() - t0, 0.1), "alive": is_instance_valid(s) and s.alive, "eaten": is_instance_valid(s) and ph.eaten.has(s.ship_id), "sys": arena.galaxy.system(arena.galaxy.ship_system(s)).name if is_instance_valid(s) and s.alive else "", "hull": snappedf(s.health_fraction(), 0.01) if is_instance_valid(s) and s.alive else 0.0})
@@ -12774,9 +12777,10 @@ func scene_strangewind() -> void:
 		ph._sync_seed.rpc(home, ph.clock() - d, d, -1)
 		var s = await scene_ship("Vanguard", home, gate * 0.6, gate)
 		stock_ship(s)
-		await _wind_watch("home, one shield up", s, 40.0, none, never)
+		var quick: bool = "quick" in legs   # only the Dart
+		await _wind_watch("home, one shield up", s, 0.1 if quick else 40.0, none, never)
 		await shot("wind_home_shield")
-		await _wind_watch("home, shield shot down, back after 12 s", s, 30.0, func(t: float) -> void:
+		await _wind_watch("home, shield shot down, back after 12 s", s, 0.1 if quick else 30.0, func(t: float) -> void:
 			for i in s.shield_arc_hp.size():
 				if t < 12.0:
 					s.shield_arc_hp[i] = 0.0
@@ -12785,10 +12789,14 @@ func scene_strangewind() -> void:
 		var dart = await scene_ship("Dart", home, gate * 0.6, gate)
 		stock_ship(dart)
 		var press := {"at": -1.0}
+		if "jumps_left" in arena.economy:
+			arena.economy.jumps_left[dart.ship_id] = 2
+		qa("wind_jump", {"size": ShipSystems.can_jump_size(dart), "allowed": gx.emergency_allowed(dart), "secs": ShipSystems.emergency_secs(dart, arena), "charge": dart.jump_charge, "seat": str(me().get("seat", "")), "fuel": arena.economy.jumps_left.get(dart.ship_id) if "jumps_left" in arena.economy else null})
 		await _wind_watch("home, a Dart without a shield, SPACE when it says so", dart, 45.0, func(t: float) -> void:
-			if press.at < 0.0 and str(_wind_words()).contains("jump out"):
+			if press.at < 0.0 and str(_wind_words()).contains("NO SHIELD IN THE WIND"):
 				press.at = t
-			if press.at >= 0.0 and t > press.at + 1.5:
+			if press.at >= 0.0 and t > press.at + 1.5 and not press.has("down"):
+				press["down"] = true
 				key(KEY_SPACE, true), func() -> bool: return gx.ship_system(dart) != home)
 		key(KEY_SPACE, false)
 		await wait(3.0)
@@ -12811,7 +12819,7 @@ func scene_strangewind() -> void:
 			key(KEY_W, true)
 			key(KEY_SHIFT, true)
 			await _wind_watch("SHIFT straight at the star" if straight else "gate to gate after CLEAR WAY", s, 60.0 if straight else 240.0, func(_t: float) -> void:
-				steer_to(goal if straight else nav_to(goal)), func() -> bool: return not straight and s.global_position.distance_to(goal) < 5000.0)
+				steer_to(ClearWay.point if ClearWay.active and not straight else goal), func() -> bool: return not straight and s.global_position.distance_to(goal) < 5000.0)
 			key(KEY_SHIFT, false)
 			key(KEY_W, false)
 			await shot("wind_star_%s" % ("straight" if straight else "round"))
@@ -12832,3 +12840,175 @@ func scene_strangewind() -> void:
 			key(KEY_SHIFT, false)
 			key(KEY_W, false)
 			await wait(3.0)
+
+
+# --- A ship shot at in the middle of a change at the dock (refit-mends 72e90938) -----
+
+var _rs_seen := {}
+var _rs_tag := ""
+
+
+## Every line that was not on the screen before goes to the log once per leg.
+func _rs_words() -> void:
+	var all := _screen_words()
+	for n in get_tree().root.find_children("*", "RichTextLabel", true, false):
+		if n.is_visible_in_tree() and n.get_parsed_text() != "":
+			all.append(n.get_parsed_text().replace("\n", " / ").left(140))
+	for w in all:
+		var key_ := RegEx.create_from_string("[0-9.,%]+").sub(str(w), "#", true)
+		if key_.length() > 4 and not _rs_seen.has(key_):
+			_rs_seen[key_] = true
+			qa("rs_word", {"leg": _rs_tag, "w": w})
+
+
+func _rs_state(s: Node, what: String) -> void:
+	var brains := []
+	for i in s.types.size():
+		if s.types[i] in Defs.BRAINS or Defs.family(s.types[i]) == "reactor":
+			brains.append("%s hp %d%s%s" % [s.types[i], int(s.hp[i]), " planned" if s.ghost[i] else "", " shot" if s.part_gone(i) else ""])
+	qa("rs", {"leg": _rs_tag, "at": what, "alive": s.alive, "hull": snappedf(s.health_fraction(), 0.01), "stands": snappedf(s.rest_fraction(), 0.01), "planned": Array(s.ghost).count(1) + Array(s.ghost).count(true), "of": s.types.size(), "hearts": brains, "seat": me().get("seat", ""), "walk": me().get("walk", 0)})
+
+
+## One change: `from` lies at the dock and becomes `to` (a preset, or "+cargo"). foe: an
+## enemy with people aboard comes when the yard has begun, stays `foe_s` seconds and goes.
+## kill: what happens to the cockpit: "" nothing, "old" shot away before the yard begins to
+## set up, "new" shot away as soon as the new one stands.
+func _rs_leg(tag: String, from: String, to: String, foe_s: float, kill: String) -> void:
+	_rs_tag = tag
+	_rs_seen = {}
+	var ec = arena.economy
+	var gx = arena.galaxy
+	var y: Node = ec.yard_of(int(me().team))
+	ec.set_materials(y, {"ferrite": 2500.0, "volatiles": 700.0})
+	ec.prints.clear()
+	var s = await scene_ship(from, int(ec.sys_of(y)), gx.local_of(y.global_position) + Vector3(0, y.radius + 45.0, 0), Vector3.ZERO)
+	var id: int = s.ship_id
+	stock_ship(s)
+	await wait(3.0)
+	_rs_words()
+	_rs_state(s, "docked %s" % str(ec.docked_base(s) != null))
+	var d: Dictionary
+	if to == "+cargo":
+		d = DesignLib.normalize(s.design.duplicate(true))
+		var own := {}
+		for c in d.cells:
+			for p in DesignLib.covered(c):
+				own[p] = true
+		var n := 0
+		for p: Vector3i in own.keys():
+			var q := p + Vector3i(1, 0, 0)
+			if n < 10 and p.y == 0 and not own.has(q) and p.x > 0:
+				var c: Array = (d.cells[0] as Array).duplicate(true)
+				c[0] = "cargo"
+				c[1] = q.x
+				c[2] = q.y
+				c[3] = q.z
+				d.cells.append(c)
+				n += 1
+	elif to != "":
+		d = DesignLib.get_design(to).duplicate(true)
+	var why: String = "" if to == "" else (load("res://scripts/economy/refit_yard.gd") as GDScript).call("order", ec, multiplayer.get_unique_id(), id, d)
+	qa("rs", {"leg": tag, "ordered": why if why != "" else "yes"})
+	if why != "":
+		return
+	var t0 := now_s()
+	var last := -9.0
+	var foe: Node = null
+	var foe_t := -1.0
+	var killed := false
+	var pics := 0
+	var hp_was := 0.0
+	var hits := 0
+	var body := 0
+	var came := false
+	while now_s() - t0 < 150.0:
+		await get_tree().physics_frame
+		s = arena.ships.get(id)
+		if s == null or not is_instance_valid(s) or not s.alive:
+			qa("rs", {"leg": tag, "LOST_after_s": snappedf(now_s() - t0, 0.1), "pilot": str(me()).left(200)})
+			break
+		var planned: int = Array(s.ghost).filter(func(g): return bool(g)).size()
+		var sum := 0.0
+		for i in s.hp.size():
+			sum += s.hp[i]
+		if s.get_instance_id() != body:   # the yard swapped it: not a hit
+			body = s.get_instance_id()
+			hp_was = 0.0
+		if sum < hp_was - 0.5 and (planned > 0 or to == ""):
+			hits += 1
+			if hits in [1, 2, 3, 4, 5, 8]:
+				_rs_state(s, "hit %d" % hits)
+				hp_was = sum
+				await shot("rs_%s_hit%d" % [tag, hits])
+				continue
+		hp_was = sum
+		if (planned > 0 or to == "") and not came and foe_s > 0.0:
+			came = true
+			var at: Vector3 = s.global_position + Vector3(0, 90, 160)
+			foe = arena.ships[arena.spawn_design(1 - int(me().team), "Ranger", at, 0.0, 2, DesignLib.get_design("Ranger"), int(s.system))]
+			stock_ship(foe)
+			_foe_people(foe, s)
+			foe_t = now_s()
+		if foe != null and is_instance_valid(foe) and foe.alive and (now_s() - foe_t > 60.0 or hits >= int(foe_s)):
+			qa("rs", {"leg": tag, "foe": "gone after", "s": snappedf(now_s() - foe_t, 0.1), "hits": hits})
+			arena.ships.erase(foe.ship_id)
+			foe.alive = false
+			foe.queue_free()
+		elif foe != null and is_instance_valid(foe) and foe.alive:   # it lives through my Outpost's guns, my shield is down
+			for i in foe.hp.size():
+				foe.hp[i] = foe.max_hp[i]
+			for i in s.shield_arc_hp.size():
+				s.shield_arc_hp[i] = 0.0
+			if arena.match_rules._bot_state.has(foe.ship_id):
+				arena.match_rules._bot_state[foe.ship_id].merge({"goal": "raid", "dest": s.global_position, "base": id, "at": 1e9}, true)
+		if kill != "" and not killed:
+			for i in s.types.size():
+				if s.types[i] in Defs.BRAINS and s.hp[i] > 0.0 and (kill == "new" and planned > 0 and now_s() - t0 > 4.0):
+					killed = true
+					_rs_state(s, "cockpit is shot now")
+					s.damage_module(i, 9999.0, 0.0, arena)
+					break
+		if now_s() - last > 1.0:
+			last = now_s()
+			_rs_words()
+			if pics < 7 and int(now_s() - t0) % 4 == 0:
+				pics += 1
+				_rs_state(s, "%d s" % int(now_s() - t0))
+				await shot("rs_%s_%d" % [tag, pics])
+				continue
+		if planned == 0 and to != "" and now_s() - t0 > 8.0 and ec.view.snap.get("jobs", []).is_empty():
+			_rs_state(s, "finished")
+			break
+	for k in 6:
+		await wait(0.5)
+		_rs_words()
+	await shot("rs_%s_end" % tag)
+	s = arena.ships.get(id) if arena.ships.has(id) else null
+	if s != null and is_instance_valid(s):
+		_rs_state(s, "end")
+	if foe != null and is_instance_valid(foe):
+		foe.queue_free()
+	if s != null and is_instance_valid(s) and s.alive:   # room for the next one
+		s.global_position += Vector3(0, 4000, 0)
+	await wait(2.0)
+
+
+## --qa-scene=refitshot --qa-legs=calm,whole,grow,cockpit,cockpit2
+func scene_refitshot() -> void:
+	ctl().said.connect(func(t): qa("said", {"leg": _rs_tag, "text": str(t).replace("\n", " / ")}))
+	var legs := _qa_opt("legs", "calm,whole,grow,cockpit,cockpit2").split(",")
+	if "calm" in legs:
+		await _rs_leg("calm", "Dart", "Wayfarer", 0.0, "")
+	if "whole" in legs:
+		await _rs_leg("whole", "Dart", "Wayfarer", 3.0, "")
+	if "long" in legs:   # the enemy stays: how many shells does it take?
+		await _rs_leg("long", "Dart", "Wayfarer", 40.0, "")
+	if "still" in legs:   # the same Dart under the same fire, nothing ordered
+		await _rs_leg("still", "Dart", "", 40.0, "")
+	if "grow" in legs:
+		await _rs_leg("grow", "Ranger", "+cargo", 6.0, "")
+	if "cockpit" in legs:
+		await _rs_leg("cockpit", "Ranger", "+cargo", 0.0, "new")
+	if "cockpit2" in legs:
+		await _rs_leg("cockpit2", "Dart", "Wayfarer", 0.0, "new")
+	qa("rs_end", {})
