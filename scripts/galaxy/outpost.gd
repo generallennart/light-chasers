@@ -132,10 +132,10 @@ const LAYERS := {
 		"L1. . . . . . . . . . . . . ",
 		". . . . . . . . . . . . . . ",
 		". . G G . G G . . G G . . . ",
-		"# . G G . . Sf. . G G . . # ",
-		"Sl. . . . . . . . . . . Sr. ",
+		"# h G G . h Sf. . G G . h # ",
+		"Sl. h . . . . . . . h . Sr. ",
 		". . G G . . . . . G G . . . ",
-		". . G G . . . . . G G . . . ",
+		". . G G . . h . . G G . . . ",
 		"L3. . . . . Sb. . . . . L5. ",
 		". . . . . . . . . . . . . . ",
 		". . . . . . . . . . . . . . ",
@@ -153,6 +153,57 @@ const LAYERS := {
 		". . . . . . . . . . . . . . ",
 	],
 }
+
+
+## Every ladder of the Outpost, by the cell it stands in below: always a corridor on
+## the crew deck, never the command deck, the reactor or a shield's room (vision, 29
+## Dec). On the deck above, six small landings lead on through doors, so a broken
+## ladder cuts nobody off from a shield or a roof gun.
+const LADDERS := [
+	Vector3i(-5, 0, -1), Vector3i(-5, 1, -1),   # left landing: shield, corner gun, and on to the left roof gun
+	Vector3i(6, 0, -1), Vector3i(6, 1, -1),     # right landing: shield, and on to the right roof gun
+	Vector3i(-4, 0, 0), Vector3i(4, 0, 0),      # the storage rooms, left and right
+	Vector3i(0, 0, 2), Vector3i(-1, 0, -1),     # front and back shield, one at each end
+	Vector3i(-5, 0, 3), Vector3i(6, 0, 3),      # the corner guns at the back
+	Vector3i(4, 0, -3),                         # the Lookout, once bought
+	Vector3i(-1, -1, -2), Vector3i(1, -1, 3),   # the hull below, one near each end: two guns hang on it
+	Vector3i(6, -1, -2), Vector3i(6, -1, 4),    # the corner guns below
+]
+## Doors that must be there besides the fewest that reach every room: [cell, neighbour].
+const WAYS := [
+	[Vector3i(-5, 0, 3), Vector3i(-4, 0, 3)], [Vector3i(-1, 0, 3), Vector3i(0, 0, 3)],   # through the command deck: the second way from front to back
+	[Vector3i(0, 0, 2), Vector3i(1, 0, 2)], [Vector3i(2, 0, 1), Vector3i(3, 0, 1)],      # the reactor, to two corridors
+	[Vector3i(-3, 0, -3), Vector3i(-2, 0, -3)], [Vector3i(-4, 0, -2), Vector3i(-4, 0, -1)],
+	[Vector3i(1, 0, -3), Vector3i(2, 0, -3)], [Vector3i(3, 0, -2), Vector3i(3, 0, -1)],  # both medbays, two each
+	[Vector3i(-5, 1, -1), Vector3i(-5, 1, 0)], [Vector3i(-5, 1, 0), Vector3i(-4, 1, 0)], [Vector3i(-5, 1, 2), Vector3i(-5, 1, 3)],   # left shield
+	[Vector3i(-4, 1, -1), Vector3i(-4, 1, 0)], [Vector3i(-4, 1, 0), Vector3i(-4, 1, 1)],   # storage on the left
+	[Vector3i(0, 1, 1), Vector3i(0, 1, 2)], [Vector3i(-1, 1, -1), Vector3i(0, 1, -1)], [Vector3i(4, 1, -2), Vector3i(4, 1, -1)],    # front shield; storage on the right, never only through a Lookout nobody bought
+	[Vector3i(6, 1, -1), Vector3i(6, 1, 0)], [Vector3i(6, 1, 2), Vector3i(6, 1, 3)],     # right shield
+]
+
+
+## Where a door may never stand (art): in front of the command deck's desks, and at
+## the healing bed (front wall, right half of a medbay).
+static func _no_door(at: Dictionary, types: Array, k: Vector4i) -> bool:
+	var ab := Doorways.cells_of(k)
+	if Doorways.is_deck_hatch(k):
+		return not ab[0] in LADDERS
+	if k.w != 1 or not at.has(ab[1]) or at.get(ab[0], -1) == at[ab[1]]:
+		return false
+	var i: int = at[ab[1]]   # the part behind this wall
+	return types[i] == "command" or types[i] == "medbay" and at.get(ab[1] + Vector3i(1, 0, 0), -1) != i
+
+
+## The Outpost's doors and ladders, written into the design. Again after Roof.on.
+static func lay_ways(d: Dictionary) -> void:
+	var at := DesignLib.owners(d.cells)
+	var types: Array = d.cells.map(func(c): return str(c[0]))
+	var keep := []
+	for c: Vector3i in LADDERS:
+		keep.append(Doorways.key(c, c + Vector3i(0, 1, 0)))
+	for w in WAYS:
+		keep.append(Doorways.key(w[0], w[1]))
+	d["doors"] = Doorways.to_list(Doorways.complete(d.cells, keep, Doorways.every_spot(d.cells).filter(func(k): return _no_door(at, types, k))))
 
 
 static func design() -> Dictionary:
@@ -193,9 +244,11 @@ static func design() -> Dictionary:
 				cells.append([part, col - (width - 1) / 2, int(y), r - (depth - 1) / 2, seat, facing])
 	_zone_cargo(cells)
 	var sh := float(Net.settings.get("outpost_structure", STRUCTURE_HP))
-	return {"name": NAME, "structure_hp": sh, "systems_hp": float(Net.settings.get("outpost_systems", SYSTEMS_HP)),
+	var d := {"name": NAME, "structure_hp": sh, "systems_hp": float(Net.settings.get("outpost_systems", SYSTEMS_HP)),
 		"battle_stations": BattleStations.wanted(),
 		"vault_hp": float(Net.settings.get("outpost_vault", _bench_vault())), "note": "Home base: holds the Core, slowly repairs docked friendly ships, one part at a time; shoots a bit.", "cells": cells, "base": true}
+	lay_ways(d)
+	return d
 
 
 ## Each cargo group on a deck is its own storage room (G Q6: one kind per
