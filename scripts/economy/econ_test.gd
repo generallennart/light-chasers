@@ -333,6 +333,8 @@ func _refit_checks(b: Node) -> void:
 	_check(absf(econ.refined(b.ship_id, "ferrite") - out) < 0.1 and econ.held_owed.is_empty(), "it comes in as soon as there is room (%.0f)" % econ.refined(b.ship_id, "ferrite"))
 	now = arena.ships[id]
 	_rounds_kept(b)
+	_goods_stay(b)
+	_doors_of(b)
 	_grown(b)
 	_moved(b)
 	arena.crew = crew_was
@@ -342,6 +344,57 @@ func _refit_checks(b: Node) -> void:
 	now.alive = false
 	arena.ships.erase(id)
 	now.queue_free()
+
+
+## A changed ship has the doors of its drawing and every room can be walked to, as on
+## the same ship printed (QA, 29 Dec: 28 of 51 doors, 24 of 153 tiles).
+func _doors_of(b: Node) -> void:
+	const I := preload("res://scripts/interior/interior.gd")
+	var up: Vector3 = b.global_position + Vector3(0, b.radius + 40.0, 0)
+	var less: Dictionary = DesignLib.get_design("Vanguard").duplicate(true)   # the same ship without three rooms
+	less.cells = less.cells.filter(func(c): return not Defs.family(c[0]) in ["medbay", "o2", "teleporter"])
+	less.erase("doors")
+	for way in [["Ranger", "Vanguard"], ["Vanguard", "Ranger"], ["", "Vanguard"], ["Vanguard", "Citadel"], ["Dart", "Ranger"]]:
+		var to: Dictionary = DesignLib.get_design(way[1])
+		var s: Node = arena.ships[arena.spawn_design(0, "Vanguard" if way[0] == "" else way[0], up, 0.0, 0, less if way[0] == "" else {}, econ.sys_of(b))]
+		var id: int = s.ship_id
+		econ.clear_materials(s)
+		s.set_meta("take_along", {})
+		var keep = null   # a door in both, left open: it stays open
+		var plan := Doorways.of_design(to)
+		for k in s.doors:
+			if keep == null and k in plan:
+				keep = k
+				s.doors[k] = I.DOOR_OPEN
+		arena.crew[990] = {"team": 0, "ship": id, "seat": "helm", "walk": 0, "dead": 0.0}
+		arena.crew[991] = {"team": 0, "ship": 0, "seat": "", "walk": id, "dead": 0.0}
+		arena.avatar_pos[991] = [id, I.tile_center(I.nearest_walkable(s, s.cells[s.types.size() - 1])), 0.0]
+		var why: String = RefitYard.order(econ, 990, id, to)
+		econ.prints[0].aside = RefitYard.quote(econ, s, to).cost
+		var early := -1
+		for k in 900:
+			if econ.prints.is_empty():
+				break
+			econ._step_prints(0.5)
+			if early < 0 and arena.ships[id] != s:
+				early = I.reachable(arena.ships[id], I.tile_of(arena.avatar_pos[991][1])).size()
+				_check(I.can_stand(arena.ships[id], arena.avatar_pos[991][1]), "%s to %s: whoever walked aboard stands on a floor" % way)
+		var now: Node = arena.ships[id]
+		var new: Node = arena.ships[arena.spawn_design(0, way[1], up + Vector3(0, 400, 0), 0.0, 0, to, econ.sys_of(b))]
+		var a: Dictionary = I.reachable(now, I.nearest_walkable(now, now.cells[0]))
+		var p: Dictionary = I.reachable(new, I.nearest_walkable(new, new.cells[0]))
+		var shut: Array = Doorways.unreachable(now.design.cells, now.door_set.keys())
+		var stay: bool = keep == null or now.doors.get(keep, -1) == I.DOOR_OPEN
+		var same: bool = now.door_set.keys().all(func(k): return new.door_set.has(k)) and now.door_set.size() == new.door_set.size() and I.default_doors(new).keys().all(func(k): return now.doors.has(k)) and now.doors.size() == I.default_doors(new).size()
+		_check(why == "" and econ.prints.is_empty() and same and shut.is_empty() and stay and a.size() == p.size() and a.keys().all(func(t): return p.has(t)),
+			"%s to %s: %d of %d doors, %d of %d tiles to walk (%d while it is built), shut off %s, open stays open %s %s" % [way[0], way[1], now.door_set.size(), new.door_set.size(), a.size(), p.size(), early, shut, stay, why])
+		econ.prints.clear()
+		arena.avatar_pos.erase(991)
+		arena.crew.erase(991)
+		for o in [now, new]:
+			o.alive = false
+			arena.ships.erase(o.ship_id)
+			o.queue_free()
 
 
 ## Rockets of a hold that goes, the store full of Ferrite: the change begins, and
@@ -403,6 +456,65 @@ func _rounds_kept(b: Node) -> void:
 		s.alive = false
 		arena.ships.erase(id)
 		s.queue_free()
+
+
+## Whatever comes aboard, nothing that lies there loses its place (QA, 29 Dec: one
+## shell threw 8 of 12 rockets out). Storages of any size, goods in any order.
+func _goods_stay(b: Node) -> void:
+	var zones_of := func(sizes: Array) -> Array:
+		var zs := []
+		for k in sizes.size():
+			zs.append({"cells": range(sizes[k]).map(func(c): return Vector3i(k * 9, 0, c)), "squares": sizes[k]})
+		return zs
+	var at_of := func(lay: Dictionary) -> Dictionary:
+		var at := {}
+		for kind in lay.taken:
+			at[kind] = lay.taken[kind].map(func(zi): return lay.zones[zi].cells[0])
+		return at
+	var qa: Array = zones_of.call([6, 2])
+	var was: Dictionary = Storage.lay_out(qa, {"rocket": 12.0})
+	var now: Dictionary = Storage.lay_out(qa, {"rocket": 12.0, "shell": 1.0}, at_of.call(was))
+	_check(was.taken.rocket == [0] and now.taken == {"shell": [1], "rocket": [0]} and now.short.is_empty(), "one shell takes the small storage beside the rockets, not theirs %s" % [now.taken])
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 29
+	var kinds: Array = Items.ORDER.filter(func(k): return k != "core")
+	var bad := []
+	for round in 300:
+		var sizes: Array = range(rng.randi_range(1, 7)).map(func(_i): return rng.randi_range(1, 9))
+		sizes.sort()
+		sizes.reverse()
+		var zs: Array = zones_of.call(sizes)
+		var st := {}
+		var lies := {}
+		for turn in 25:
+			var kind: String = kinds[rng.randi() % kinds.size()]
+			var lay: Dictionary = Storage.lay_out(zs, st, lies)
+			if not lay.short.is_empty():
+				bad.append([sizes, st.duplicate(), lay.short])
+				break
+			lies = at_of.call(lay)
+			var had: float = st.get(kind, 0.0)
+			if rng.randf() < 0.4:
+				st[kind] = had * rng.randf()   # some of it is used
+				continue
+			var sq := 0   # as room_for
+			for zi in lay.taken.get(kind, []) + lay.free:
+				sq += zs[zi].squares
+			st[kind] = had + (sq * Items.per_square(kind) - had) * (1.0 if rng.randf() < 0.5 else rng.randf())
+	_check(bad.is_empty(), "nothing that lies aboard loses its place, 300 ships with any storages %s" % [bad.slice(0, 2)])
+	# Our own ships leave the yard with what they are given, and a real one keeps it.
+	var s: Node = arena.ships[arena.spawn_design(0, "Vanguard", b.global_position + Vector3(0, b.radius + 40.0, 0), 0.0, 0, {}, econ.sys_of(b))]
+	var st: Storage = Storage.current
+	st.store(s.ship_id).clear()
+	st.put(s, "rocket", 6.0)
+	st.put(s, "ferrite", 1.0e6)
+	var full: Dictionary = st.store(s.ship_id).duplicate()
+	st.put(s, "shell", 1.0)
+	st._spill_over(s)
+	_check(full.ferrite > 0.0 and range(2).all(func(k): return st.count(s, ["rocket", "ferrite"][k]) == full[["rocket", "ferrite"][k]]), "a full Vanguard keeps all of it when shells are offered %s" % [st.store(s.ship_id)])
+	s.alive = false
+	arena.ships.erase(s.ship_id)
+	s.queue_free()
 
 
 ## A part that only moves costs the yard's time: it keeps its damage and its load.

@@ -12,6 +12,7 @@ const PATH := "user://prepared.cfg"
 const LINE := "Preparing the game: once on this computer, later starts are quick"
 const LINE_NEW := "Preparing the new version: once on this computer, later starts are quick"
 const SKIP_LINE := "Esc skips this. Your first match then loads much longer, and a match with friends may start without you."
+const SLOW_LINE := "This step takes a moment."
 const SECS := 900.0       # never trapped behind it either
 ## The match that is loaded: kinds of system that bring the most looks along.
 const KINDS := ["common", "nebula", "merging_bh", "rich", "wolf_rayet"]
@@ -19,6 +20,7 @@ const KINDS := ["common", "nebula", "merging_bh", "rich", "wolf_rayet"]
 static var running := false
 static var _asked := false      # once in a session: whoever skips is not asked at every return
 static var _before := {}
+static var slow := false        # the next picture may stand for many seconds
 static var share := 0.0         # of the bar, before the match's world stands
 static var _kept := []
 static var _looks := {}        # look -> [[piece, its layers], ...] still to be shown
@@ -96,6 +98,11 @@ static func begin(tree: SceneTree) -> void:
 	Net.settings.merge({"mode": "galaxy", "galaxy_seed": 1, "systems": KINDS.size(),
 		"system_types": KINDS, "teams": 2, "bots": 1, "galaxy_bots": true}, true)
 	Net.start_offline()
+	slow = true
+	await tree.process_frame
+	await RenderingServer.frame_post_draw   # the line is read before the picture stands
+	if not running:
+		return
 	tree.change_scene_to_file(ARENA)
 	await tree.scene_changed
 	if running:
@@ -123,6 +130,7 @@ static func reveal() -> bool:
 			if is_instance_valid(row[0]):
 				row[0].layers = row[1]
 		_looks.erase(k)
+	slow = _looks.is_empty()   # the effects come next
 	share = lerpf(0.28, 0.18, float(_looks.size()) / _looks_all)
 	return _looks.is_empty()
 
@@ -130,6 +138,7 @@ static func reveal() -> bool:
 ## The settings as they were, no match, and the menu.
 static func end(tree: SceneTree) -> void:
 	running = false
+	slow = false
 	_kept.clear()
 	_looks.clear()
 	Net.settings = _before

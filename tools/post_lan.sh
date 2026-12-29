@@ -7,7 +7,8 @@ GODOT="${1:-godot}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 "$GODOT" --headless --path "$ROOT" -- --host --galaxy --name=HostBot --post-test=host > /tmp/lc_post_host.log 2>&1 &
 HOST=$!
-sleep 3
+# The host listens itself until its match runs: a friend who starts sooner cannot find it.
+for _ in $(seq 120); do grep -q '"event":"join"' /tmp/lc_post_host.log && break; sleep 0.5; done; sleep 1
 timeout 200 "$GODOT" --headless --path "$ROOT" -- --play --name=ClientBot --post-test=client > /tmp/lc_post_client.log 2>&1
 kill $HOST 2>/dev/null; wait $HOST 2>/dev/null
 grep -h "POST" /tmp/lc_post_client.log

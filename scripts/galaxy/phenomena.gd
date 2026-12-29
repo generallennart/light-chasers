@@ -2889,7 +2889,7 @@ func advance_shot(pos: Vector3, vel: Vector3, delta: float, in_sys := -1) -> Arr
 ## Can the local camera see a shot at `pos`? Not if it is past a black
 ## hole's horizon and the camera is outside that horizon (nothing gets out).
 func shot_visible(pos: Vector3, in_sys := -1) -> bool:
-	var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
+	var cam: Camera3D = galaxy.eye() if is_inside_tree() else null
 	for h in holes_cached(galaxy.system_of(pos) if in_sys < 0 else in_sys):
 		if h.white or h.get("solid", false):
 			continue
