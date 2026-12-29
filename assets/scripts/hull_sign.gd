@@ -30,10 +30,17 @@ const DEEP := 0.34       # its back, inside the sloped edges, so no gap stands o
 const CLEAR := 3         # cells before it that must be empty
 const FAR := 450.0       # m: past that no screen shows it
 const UNLIT := 0.25      # its light on a ship without power: who hides in the dark is not given away
+const MINE := 0.105      # on the ship you are in, at most this share of the side you see (vision, 29 Dec: a sixth):
+                         # you look at it all match long and know whose it is. Everybody else sees it whole:
+                         # they must tell the shape at 120 m
+const SLANT := 0.07      # of a ship's top, so much shows from the helm: measured on Gleaner, Ranger and Vanguard
+const LEAST := 0.3       # but never smaller than this
 const TILE := 64         # px a shape on the shared picture
 
 var ship: Node
-var _at: Array = []      # [cell, side, part]
+var _at: Array = []      # [cell, side, part, half its plate, how far it is moved, half its plate for who is aboard]
+var _age := 0            # frames since it was made: until it is seen it may change
+var _mine := false       # the player here is aboard, or watches it
 static var _paint_all: ShaderMaterial
 
 
@@ -121,7 +128,7 @@ static func make(s: Node) -> HullSign:
 	h.name = "HullSign"
 	h.ship = s
 	for p in at:
-		h._at.append([p[0], p[1], s.cell_owner[p[0]], p[2], p[3]])
+		h._at.append([p[0], p[1], s.cell_owner[p[0]], p[2], p[3], minf(p[2], _half_mine(s.cell_owner, p[1]))])
 	h._ready_look()
 	h.scale = Vector3.ONE * s.CELL
 	h.redraw()
@@ -134,6 +141,76 @@ static func preview(at: Array, team: int) -> HullSign:
 	h._ready_look()
 	h.mesh = _mesh_of(at.map(func(p): return [p[0], p[1], team, p[2], p[3]]))
 	return h
+
+
+## Half the plate, cells, that covers MINE of what a pilot sees of side d.
+static func _half_mine(owner: Dictionary, d: Vector3i) -> float:
+	var side := {}
+	var top := {}
+	for c: Vector3i in owner:
+		side[Vector2i(c.z if d.x != 0 else c.x, c.y)] = true
+		top[Vector2i(c.x, c.z)] = true
+	return maxf(LEAST, sqrt((side.size() + SLANT * top.size()) * MINE) * 0.5)
+
+
+## The ship whose people you see with: yours, or the one you watch while you are dead or a
+## spectator. With none (in a suit, a pod, the hold after death) the last one stands: a sign
+## never changes its size while you look at it, only with the cut to another ship.
+static var _of := [-1, 0]   # [frame, ship id]
+
+static func _aboard(ctl: Node) -> int:
+	if _of[0] != Engine.get_process_frames():
+		_of[0] = Engine.get_process_frames()
+		var me: Dictionary = ctl.my()
+		var id := maxi(int(me.get("ship", 0)), int(me.get("walk", 0)))
+		var seen = ctl.dead_watch
+		if id == 0 and seen != null and is_instance_valid(seen):
+			id = seen.ship_id
+		elif id != 0 and id != _of[1]:
+			_cut = _of[0]   # another ship under you: the picture jumps, however near it lies
+		if id != 0:
+			_of[1] = id
+	return _of[1]
+
+
+func _process(_d: float) -> void:
+	var ctl = ship.arena_node.get("controller") if ship and ship.arena_node else null
+	if ctl == null:
+		return
+	var now: bool = _aboard(ctl) == ship.ship_id
+	_look()
+	if now != _mine and (_age < 3 or not _in_sight()):
+		_mine = now
+		redraw()
+	_age += 1
+
+
+## Where the picture is drawn from, once a frame, and when it last jumped.
+static var _eye: Camera3D
+static var _stood := Vector3.ZERO
+static var _looked := -1
+static var _cut := -9
+const CUT := 15.0   # m in one frame
+
+func _look() -> void:
+	var f := Engine.get_process_frames()
+	if _looked == f:
+		return
+	_looked = f
+	var cam: Camera3D = PhenomenaArt.main_view(self).get("cam")
+	if cam == null:
+		cam = get_viewport().get_camera_3d()
+	if cam != _eye or cam != null and cam.global_position.distance_to(_stood) > CUT:
+		_cut = f
+	_eye = cam
+	_stood = cam.global_position if cam else Vector3.ZERO
+
+
+## Does anybody see it change? Not under a cut, not from inside, not out of the picture.
+func _in_sight() -> bool:
+	if _eye == null or Engine.get_process_frames() - _cut <= 2 or _eye.cull_mask & layers == 0:
+		return false
+	return _eye.get_frustum().all(func(p: Plane) -> bool: return p.distance_to(ship.global_position) < ship.radius)
 
 
 func _ready_look() -> void:
@@ -161,7 +238,9 @@ func redraw() -> void:
 	for p in _at:
 		var i: int = p[2]
 		if ship.hp[i] > 0.0 and not ship.ghost[i] and ship.wreck < 0.0 and ship.is_online(i):
-			now.append([p[0], p[1], ship._worn[i], p[3], p[4]])
+			var half: float = p[5] if _mine else p[3]
+			var m: Vector3 = p[4]   # a smaller plate needs less room
+			now.append([p[0], p[1], ship._worn[i], half, m.sign() * (m.abs() - Vector3.ONE * (p[3] - half)).max(Vector3.ZERO)])
 	mesh = _mesh_of(now, 1.0 if ship.has_power() else UNLIT)
 
 
