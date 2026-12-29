@@ -7950,6 +7950,10 @@ func _m_armed(s: Node) -> bool:
 
 
 ## To a place in this system with the real keys, and stand still there.
+var _m_far := 0.0    # m: from here on I cruise (0 = the match pilot's own numbers)
+var _m_rock := -1    # this rock and no other
+
+
 func _m_go(p: Vector3, stop: float, secs: float) -> bool:
 	var t0 := now_s()
 	while now_s() - t0 < secs and ship() != null and alive_on_ship():
@@ -7977,7 +7981,7 @@ func _m_go(p: Vector3, stop: float, secs: float) -> bool:
 		if now_s() - _last_travel_log > 20.0:
 			_last_travel_log = now_s()
 			qa("match_leg", {"gap_m": roundi(d), "v": roundi(s.velocity.length()), "cruising": _cruising, "nose": roundi(nose_error_to(p)), "nose_wp": roundi(nose_error_to(nav_to(p))), "wp_m": roundi(s.global_position.distance_to(nav_to(p))), "stop": roundi(stop)})
-		if d > stop + (2500.0 if _m_kind == "" else 950.0):
+		if d > stop + (_m_far if _m_far > 0.0 else 2500.0 if _m_kind == "" else 950.0):
 			cruise_toward(p)
 			continue
 		cruise_off()
@@ -8027,6 +8031,8 @@ func _m_mine(secs: float) -> void:
 		if d < best:
 			best = d
 			pick = i
+	if _m_rock >= 0:
+		pick = _m_rock
 	if pick < 0:
 		qa("match_mine", {"none": true})
 		await wait(5.0)
@@ -9591,9 +9597,10 @@ func scene_tails() -> void:
 	if _qa_opt("chased", "") != "":   # RED comes through the same gate and is after me
 		var hn := _qa_opt("chased", "")
 		var out := (a - b).normalized()
-		hunter = arena.ships[arena.spawn_design(1 - int(me().team), hn, gx.to_world(int(sy.id), a * 0.985 + out * 900.0), atan2(out.x, out.z), 2, DesignLib.get_design(hn), int(sy.id))]
+		hunter = arena.ships[arena.spawn_design(1 - int(me().team), hn, gx.to_world(int(sy.id), a * 0.985 + out * float(_qa_opt("back", "900"))), atan2(out.x, out.z), 2, DesignLib.get_design(hn), int(sy.id))]
 		stock_ship(hunter)
-		_foe_people(hunter, s)
+		if float(_qa_opt("back", "900")) < 2000.0:   # from farther off the game's own pilot has to fly it
+			_foe_people(hunter, s)
 		_hunt_log(hunter, s, sy)
 	var t0 := now_s()
 	var left := tails.duplicate()
@@ -9887,7 +9894,8 @@ func scene_tickwho() -> void:
 
 func _hunt_log(foe, s, sy: Dictionary) -> void:
 	while is_instance_valid(foe) and foe.alive and is_instance_valid(s) and s.alive:
-		arena.match_rules._bot_state[foe.ship_id] = {"goal": "raid", "dest": s.global_position, "base": s.ship_id, "sys": int(sy.id), "at": 1e9}
+		Net.settings["galaxy_bots"] = true   # else nobody flies a ship of a team without people
+		arena.match_rules._bot_state[foe.ship_id] = {"goal": "hunt", "dest": s.global_position, "sys": int(sy.id), "at": 1e9}
 		qa("hunter", {"gap_km": snappedf(foe.global_position.distance_to(s.global_position) / 1000.0, 0.1), "v": roundi(foe.velocity.length()), "mine": roundi(s.velocity.length()),
 			"slung": (foe.get_meta("chain_run", {}) as Dictionary).get("been", []).size(), "me_hp": snappedf(s.health_fraction(), 0.01)})
 		await wait(5.0)
@@ -9933,7 +9941,7 @@ var _fm_note := ""
 
 func scene_firstmatch() -> void:
 	var tut: Node = arena.tutorial
-	while tut.lesson == null or tut.step_i < 0 or not tut.step().get("card", false):
+	while tut.lesson == null or tut.step_i < 0 or not (tut.step().get("card", false) or Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--tutorial-step="))):
 		await get_tree().physics_frame
 	var les: Node = tut.lesson
 	var sheets: bool = not "--qa-no-sheets" in OS.get_cmdline_user_args()
@@ -9941,7 +9949,9 @@ func scene_firstmatch() -> void:
 		get_window().size = Vector2i(1280, 720)
 	var t0 := now_s()
 	_fm_watch(tut)
+	_m_far = 250.0
 	var last := -1
+	var seen := []
 	var table := []
 	while now_s() - t0 < 3600.0 and tut.step_i < tut.steps.size() and not tut.free_play:
 		if tut.step_i < 0 or tut.step_i == last:
@@ -9970,11 +9980,15 @@ func scene_firstmatch() -> void:
 			await wait(1.0)
 			var got := _screen_words().filter(func(w): return not w in before)
 			var n := 0
+			for r in get_tree().root.find_children("*", "RichTextLabel", true, false):
+				if r.is_visible_in_tree() and not str(st.text).left(20) in str(r.text):
+					n += r.get_parsed_text().split(" ", false).size()
 			for w in got:
 				n += w.split(" ", false).size()
 			await shot("fm_%d_%s_sheet" % [last, id])
 			qa("fm_sheet", {"goal": id, "words": n, "head": got.slice(0, 3)})
-			await wait(minf(75.0, n / 2.5))
+			await wait(8.0 if st.glance in seen else minf(75.0, n / 2.5))   # a sheet read before: a look
+			seen.append(st.glance)
 			await tap(KEY_ESCAPE)
 			await wait(0.5)
 			read = now_s() - g0
@@ -10001,6 +10015,10 @@ func scene_firstmatch() -> void:
 	await shot("fm_end")
 
 
+func tut_rock(les: Node) -> int:
+	return int(les.tut.lessons[1]._rock)
+
+
 func _fm_play(id: String, les: Node) -> void:
 	if float(me().get("dead", 0.0)) > 0.0 or not alive_on_ship() and not me().get("eva", false):
 		_fm_note = "dead"
@@ -10012,6 +10030,7 @@ func _fm_play(id: String, les: Node) -> void:
 	match id:
 		"ore":
 			_fm_note = "mining"
+			_m_rock = tut_rock(les)
 			await _m_mine(420.0)
 			if _jobs(ship()).size() > 0 and les._full() < 1.0:
 				await phase_crew(20.0)
@@ -10021,7 +10040,10 @@ func _fm_play(id: String, les: Node) -> void:
 			await _m_dock()
 		"print":
 			_fm_note = "yard"
-			var there: Array = arena.ships.values().filter(func(o): return o.alive and o.team == me().team and str(o.design.get("name", "")) == "Ranger" and not arena.seat_taken(o.ship_id, "helm") and arena.economy.parked.has(o.ship_id))
+			var there: Array = arena.ships.values().filter(func(o): return o.alive and o.team == me().team and str(o.design.get("name", "")) == "Ranger" and not arena.seat_taken(o.ship_id, "helm"))
+			if ship() != null and arena.economy.docked_base(ship()) == null:
+				await _m_dock()
+				return
 			if not there.is_empty():
 				await _m_take(there[0].ship_id)
 				return
@@ -10101,3 +10123,141 @@ func _fm_watch(tut: Node) -> void:
 		qa("fm_5s", {"goal": st.get("id", ""), "do": _fm_note, "seat": me().get("seat", ""), "eva": me().get("eva", false), "v": roundi(s.velocity.length()) if s != null else -1,
 			"to_mark": roundi((s.global_position if s != null else ctl().global_position).distance_to(mk)) if mk is Vector3 and s != null else -1,
 			"hold": snappedf(tut.lesson._full(), 0.01), "hull": snappedf(s.health_fraction(), 0.01) if s != null else -1.0, "new_words": fresh.slice(0, 6)})
+
+
+## A RED boarder aboard my Ranger climbs out again by the hole it came in by: what
+## the defender sees, --qa-from=helm (in the cockpit) or room (on foot near it).
+func scene_climbout() -> void:
+	get_window().size = Vector2i(1280, 720)
+	var hb = _base_of(me().team)
+	var at: Vector3 = arena.galaxy.local_of(hb.global_position) + Vector3(0, 500, hb.radius + 1500.0)
+	var s = await scene_ship("Ranger", int(hb.system), at, at + Vector3(100, 0, 0))
+	stock_ship(s)
+	var hole := Vector3i(999, 0, 0)
+	var stand := Vector3i.ZERO
+	for i in s.types.size():   # the first lost room that a person can climb through
+		if s.ghost[i] or Defs.family(s.types[i]) in ["helm", "cockpit", "bridge", "reactor", "hull", "control", "corridor"]:
+			continue
+		var was: float = s.hp[i]
+		s._destroy_part(i)
+		await wait(0.5)
+		var ways := Eva.hole_ways(s, Interior.severed_tiles(s))
+		if not ways.is_empty():
+			hole = ways.keys()[0]
+			stand = ways[hole]
+			qa("hole", {"part": s.types[i], "tile": str(hole), "stand": str(stand), "was_hp": was})
+			break
+	if hole.x == 999:
+		issue("no hole to climb by")
+		return
+	var id := -77
+	arena.crew[id] = arena.crew[1].duplicate(true)
+	arena.crew[id].merge({"team": 1 - int(me().team), "bot": [0, ""], "name": "Red", "who": "Red", "ship": 0, "seat": "", "walk": 0, "carry": 0, "hp": 100.0, "dead": 0.0}, true)
+	if _qa_opt("from", "helm") == "room":
+		var far: Array = Interior.reachable(s, stand).keys().filter(func(t): return t.y == stand.y and Vector3(t - stand).length() in [2.0, 3.0] and Interior.walkable(s, t))
+		far.sort_custom(func(a, b): return Vector3(a - stand).length() < Vector3(b - stand).length())
+		await tap(Keybinds.key("man"))
+		await wait(0.6)
+		if not far.is_empty():
+			await walk_to(far[0], 20.0, "to_room")
+		var d: Vector3 = Interior.tile_center(hole) - ctl()._walk_pos
+		ctl()._walk_yaw = atan2(-d.x, -d.z)
+	await wait(1.0)
+	var said := {}
+	for w in _screen_words():
+		said[w] = true
+	arena.evas[id] = {"pos": s.global_transform * (s.interior.transform * Interior.tile_center(hole)), "vel": s.velocity, "want": Vector3.ZERO, "air": 60.0, "team": 1 - int(me().team), "sys": s.system, "from": 0}
+	arena.crew[id]["eva"] = true
+	arena._sync_crew.rpc(arena.crew)
+	await wait(1.0)
+	await shot("outside_first")
+	arena.eva_enter_as(id)
+	var t0 := now_s()
+	qa("climb", {"in": int(arena.crew[id].get("walk", 0)) == s.ship_id})
+	var out := false
+	var n := 0
+	while now_s() - t0 < 26.0:
+		await wait(0.5)
+		n += 1
+		var fresh := _screen_words().filter(func(w): return not said.has(w))
+		for w in fresh:
+			said[w] = true
+		if not fresh.is_empty():
+			qa("climb_words", {"at": snappedf(now_s() - t0, 0.1), "out": out, "new": fresh.slice(0, 8), "big": str(ctl()._incoming.text)})
+		if not out and now_s() - t0 > 8.0:   # what eva_step_out does for a person
+			out = true
+			var p: Vector3 = Interior.tile_center(hole) + Vector3(0, Interior.BODY_Y, 0)
+			arena.board_heard.rpc("step_out", s.ship_id, arena.avatar_pos[id][1], id, 0.0)
+			arena.eva_start(id, s.global_transform * (s.interior.transform * p), s.velocity, s)
+			qa("climb", {"out_at": snappedf(now_s() - t0, 0.1)})
+		if out and arena.evas.has(id):
+			arena.evas[id].want = ((s.global_transform * (s.interior.transform * Interior.tile_center(hole))) - (s.global_transform * (s.interior.transform * Interior.tile_center(stand)))).normalized()
+		if n % 4 == 0 or out and now_s() - t0 < 11.0:
+			await shot("climb_%s_%02d" % ["out" if out else "in", roundi(now_s() - t0)])
+	qa("climb_end", {"eva": arena.evas.has(id), "m": roundi(arena.evas[id].pos.distance_to(s.global_position)) if arena.evas.has(id) else -1})
+
+
+## The new Ranger from inside, alone, under fire: how long from the cockpit to
+## every station and back; then its control room breaks while I sit and fly:
+## what I see and when.
+func scene_rangerwalk() -> void:
+	get_window().size = Vector2i(1280, 720)
+	var hb = _base_of(me().team)
+	var at: Vector3 = arena.galaxy.local_of(hb.global_position) + Vector3(0, 900, hb.radius + 2500.0)
+	var s = await scene_ship(_qa_opt("ship", "Ranger"), int(hb.system), at, at + Vector3(500, 0, 0))
+	stock_ship(s)
+	await shot("rw_seat")
+	var calm := "--qa-calm" in OS.get_cmdline_user_args()   # no enemy, no walk: only the control room breaks
+	var foe = arena.ships[arena.spawn_design(1 - int(me().team), "Ranger", s.global_position + Vector3(9000 if calm else 420, 0, 0), 0.0, 2, DesignLib.get_design("Ranger"), s.system)]
+	stock_ship(foe)
+	if not calm:
+		_foe_people(foe, s)
+	await wait(1.0)
+	await click(MOUSE_BUTTON_RIGHT)
+	await wait(1.0)
+	await shot("rw_fight")
+	var seen := {}
+	for i in s.types.size():
+		var fam: String = Defs.family(s.types[i])
+		if calm or s.ghost[i] or fam in ["hull", "corridor", "thruster", "helm", "cockpit"] or seen.has(s.types[i]) or not is_instance_valid(s) or not s.alive:
+			continue
+		seen[s.types[i]] = true
+		var tiles: Array = reach_tiles(s, i)
+		tiles = tiles.filter(func(t): return not path_to(s, Interior.seat_tile(s, "helm"), t).is_empty())
+		if tiles.is_empty():
+			qa("rw", {"to": s.types[i], "no_way": true})
+			continue
+		if me().get("seat", "") != "":
+			await tap(Keybinds.key("man"))
+			await wait(0.5)
+		var t0 := now_s()
+		var n: int = path_to(s, my_tile(), tiles[0]).size()
+		var ok := await walk_to(tiles[0], 25.0, "rw")
+		var there := now_s() - t0
+		await shot("rw_%s" % s.types[i])
+		var ok2 := await go_sit("helm")
+		qa("rw", {"to": s.types[i], "tiles": n, "there_s": snappedf(there, 0.1), "round_s": snappedf(now_s() - t0, 0.1), "ok": ok and ok2, "hull": snappedf(s.health_fraction(), 0.01)})
+	if me().get("seat", "") != "helm":
+		await go_sit("helm")
+	var c := range(s.types.size()).filter(func(i): return "control" in s.types[i])
+	qa("rw_control", {"offline": s.offline_parts("control").map(func(q): return s.types[q]), "parts": c.map(func(i): return s.types[i]), "alive": s.alive})
+	if c.is_empty():
+		return
+	var said := {}
+	for w in _screen_words():
+		said[w] = true
+	await shot("rw_before_control")
+	for i in c:
+		s.damage_module(i, 9999.0, 0.0, arena)
+	var t1 := now_s()
+	var pics := [0.3, 1.0, 3.0, 8.0]
+	while now_s() - t1 < 14.0 and s.alive:
+		await wait(0.2)
+		var fresh := _screen_words().filter(func(w): return not said.has(w))
+		for w in fresh:
+			said[w] = true
+		if not fresh.is_empty():
+			qa("rw_words", {"after": snappedf(now_s() - t1, 0.1), "new": fresh.slice(0, 8)})
+		if not pics.is_empty() and now_s() - t1 >= pics[0]:
+			await shot("rw_control_%s" % str(pics.pop_front()).replace(".", "p"))
+	qa("rw_end", {"alive": s.alive, "offline": s.offline_parts("control").map(func(q): return s.types[q])})
