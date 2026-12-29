@@ -158,6 +158,7 @@ const VANGUARD := {
 	"name": "Vanguard", "category": "Allrounder", "size": "L",
 	"note": "Allrounder frigate: bridge, a front shield, every weapon type, a tractor beam on top and a teleporter. Job: the team's backbone; the tractor stops a ship's jump, the teleporter puts you aboard. Weakness: slow, bare flanks and stern, its reactor is the soft spot. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
 	"facings": {"-3,1,-4": "front", "0,1,0": "front", "2,-1,1": "front", "2,1,-4": "front", "3,1,-4": "front"},
+	"more_doors": [[-1, 0, -2, 6]],
 	"layers": {
 		1: [
 			". . . . . . . . . . . . . ",

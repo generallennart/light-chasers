@@ -8,6 +8,7 @@ extends Control
 const NEAR := 600.0     # m: from here a frigate is at you before 25 s are over
 const CLEAR := 10.0     # m beyond the beam's reach that count as clear
 const BIG := 4.0        # s "JUMP STOPPED" stands big
+const BIG_HELD := 2.5   # s of it while a beam holds: then its order stands in this place
 const LEAST := 1.0      # s one wording stands at least
 const LOST := "Emergency jump lost: "
 
@@ -113,6 +114,18 @@ static func name_of(o: Node) -> String:
 	return ("" if nm.right(1).is_valid_int() else "the ") + nm
 
 
+## The beam holds: what the pilot does until it lets go. Told only that it holds, 0 of 9
+## got away; locked on and backing off from the first second, 4 of 10 (controls, 29 Dec).
+## {} = its ship is not to be seen, or a hook or spike holds, and backing off frees nobody.
+func _held_order(s: Node, held: Array) -> Dictionary:
+	if held[0] != "tractor" or s.hold_left <= 0.0 or not BotBrain.sees(s, held[1], arena) or Cloak.on(held[1]):
+		return {}
+	var w := ["RIGHT CLICK", "LOCK ON, THEN HOLD " + KeyWords._caps("S")]   # the beam turns the ship: the nose stays on it only when locked
+	if controller.pilot_locked():
+		w = way(s, held[1], arena.ships.get(s.target_id))
+	return {"title": w[1], "key": w[0], "sub": "%s tractor · free in %d s" % [whose(held[1]), ceili(s.hold_left)], "small": false, "red": false}
+
+
 ## What is to be said now: {title, key, sub, small, red}, {} = nothing.
 func _state(s: Node, delta: float) -> Dictionary:
 	var now := Defs.game_time()
@@ -134,7 +147,7 @@ func _state(s: Node, delta: float) -> Dictionary:
 		if s.beam_rest > 0.0 and s.beam_rest >= left:
 			# No beam takes it before the jump: what is left are the shots at its stern.
 			if s.velocity.dot((s.global_position - o.global_position).normalized()) > 2.0:
-				return {"title": "good: no tractor takes you before the jump", "key": "", "sub": "", "small": true, "red": false}
+				return {"title": "keep going: no tractor takes you before the jump", "key": "", "sub": "", "small": true, "red": false}
 			var a := way(s, o, arena.ships.get(s.target_id) if controller.pilot_locked() else null)
 			return {"title": a[1], "key": a[0], "sub": "nose to %s · a drive hit stops the jump" % name_of(o), "small": false, "red": false}
 		var mine: float = s.velocity.dot((s.global_position - o.global_position).normalized())
@@ -158,6 +171,9 @@ func _state(s: Node, delta: float) -> Dictionary:
 		_stopped_at = -100.0
 		if held.is_empty() or s.hold_left <= 0.0:
 			return {}
+		var do := _held_order(s, held)
+		if not do.is_empty():
+			return do
 		return {"title": "%s %s holds you · free in %d s" % [whose(held[1]).left(1).to_upper() + whose(held[1]).substr(1), held[0], ceili(s.hold_left)], "key": "", "sub": "", "small": true, "red": true}
 	if _stopped_at < 0.0:
 		_stopped_at = now
@@ -165,12 +181,16 @@ func _state(s: Node, delta: float) -> Dictionary:
 	if held.is_empty() and not big:
 		return {}
 	var why := "your jump drive was hit"
+	if not held.is_empty() and now - _stopped_at >= BIG_HELD:
+		var do := _held_order(s, held)
+		if not do.is_empty():
+			return do
 	if not held.is_empty():
 		why = "%s %s holds you" % [whose(held[1]), held[0]]
 		if s.hold_left > 0.0:   # it ends by itself: time to turn the nose and the shield to it
 			why = "%s %s · free in %d s" % [whose(held[1]), held[0], ceili(s.hold_left)]
-			if big and way(s, held[1], null)[0] == "RIGHT CLICK" and not controller.pilot_locked():
-				why += " · {RIGHT CLICK} your nose to it"
+			if big and not controller.pilot_locked() and not _held_order(s, held).is_empty():
+				why = "a tractor · free in %d s · {RIGHT CLICK} lock on" % ceili(s.hold_left)   # short: it keeps its place beside my ship
 	elif "tractor" in note or "hook" in note or "spike" in note:
 		return {}   # it has let go: the key row offers the jump again
 	elif FirstBreak.can_leave(s, arena):

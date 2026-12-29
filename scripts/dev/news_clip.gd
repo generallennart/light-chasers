@@ -1276,31 +1276,35 @@ func _steps() -> void:
 					me = ShipInterior.tile_center(t2[1])
 		var hide: Array = all.filter(func(q: Vector3i) -> bool: return q.y != ShipInterior.tile_of(stands).y)
 		arena._put_on_foot(1, foe.ship_id, ShipInterior.tile_center(hide[-1]))
-		await _wait(0.5)
-		BayDrones._put(foe, bay, {"kind": "watch", "hp": BayDrones.HP.watch, "at": stands, "yaw": 0.0, "job": ""})
-		var t := 0.0
-		if door != Vector4i.ZERO:
-			while t < 1.5:
-				t += get_physics_process_delta_time()
-				foe.door_work = {door: [40.0, true]}
-				foe.house_drones[bay].at = stands   # it waits there
-				await get_tree().physics_frame
-			foe.door_work = {}
-			foe.doors[door] = ShipInterior.DOOR_BROKEN
-		print("NEWS drone at %s, mind %s" % [foe.house_drones.get(bay, {}).get("at"), BayDrones._minds(foe).get(bay)])
-		arena._put_on_foot(1, foe.ship_id, me)
-		_say("a watch drone: %s" % how)
+		await _wait(1.0)
+		var opens := door == Vector4i.ZERO
+		if not opens:
+			arena._set_door(foe, door, ShipInterior.DOOR_CLOSED)
+			arena._put_on_foot(1, foe.ship_id, me)
+			await _wait(1.0)
+			_say("I break a door, a watch drone behind it")
 		for q in ["drone_turn", "hand_shot_drone"]:
 			Sfx._voices.erase(q)
+		BayDrones._put(foe, bay, {"kind": "watch", "hp": BayDrones.HP.watch, "at": stands, "yaw": 0.0, "job": ""})
+		if opens:
+			arena._put_on_foot(1, foe.ship_id, me)
+			_say("a watch drone: %s" % how)
 		var at := {}
-		t = 0.0
-		while t < 3.0 and at.size() < 2:
-			await get_tree().process_frame
-			t += get_process_delta_time()
+		var t := 0.0
+		while t < 8.0 and not at.has("hand_shot_drone"):
+			var step := get_physics_process_delta_time()
+			t += step
+			if not opens:
+				foe.house_drones[bay].at = stands   # it waits there
+				arena._work_door(arena.crew[1], foe, door, me, step)
+				if foe.doors[door] == ShipInterior.DOOR_BROKEN:
+					opens = true
+					at["the door gives"] = t
+			await get_tree().physics_frame
 			for q in ["drone_turn", "hand_shot_drone"]:
 				if not at.has(q) and not Sfx._voices.get(q, []).is_empty():
 					at[q] = t
-		print("NEWS drone %s: %s" % [how, at])
+		print("NEWS drone %s: %s, the line '%s'" % [how, at, arena.controller.notice_now()])
 		await _wait(1.5)
 	print("NEWS CLIP DONE")
 	get_tree().quit()
