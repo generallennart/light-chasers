@@ -1638,6 +1638,12 @@ func _dry() -> String:
 	var full: PackedFloat32Array = _me.store_max.duplicate()
 	var drives: Array = range(_me.types.size()).filter(func(i): return Defs.family(_me.types[i]) == "thruster")
 	var brain: Array = range(_me.types.size()).filter(func(i): return _me.types[i] in Defs.BRAINS)
+	_hold = Callable()   # what an earlier part left empty is no part of this one, nor is its warning
+	_me.store = full.duplicate()
+	await _wait(1.0)
+	_ctl.plates.waiting.clear()
+	_ctl.plates.now = {}
+	_ctl._notice.text = ""
 	for c: Array in [[drives.slice(0, 1), "1 of %d THRUSTERS EMPTY: the ship is slower" % drives.size(), true],
 			[drives, "THRUSTERS EMPTY: the ship hardly moves", false], [drives + brain, "THRUSTERS EMPTY: the ship hardly moves", false]]:
 		_ctl.supply_bars._crit_told = ""
@@ -7098,7 +7104,10 @@ func _calm_base() -> String:
 				for p in [88, 89]:
 					arena.crew.erase(p)
 					arena.avatar_pos.erase(p)
-			"attacked":
+			"attacked":   # and whoever did it is gone (an earlier part's enemy near here would be a raider)
+				for o: Node in arena.ships.values().filter(func(o: Node) -> bool: return o.team != b.team and o.global_position.distance_to(b.global_position) < 2.0 * BaseRaid.NEAR):
+					arena.ships.erase(o.ship_id)
+					o.queue_free()
 				ShipSystems.mark_foe_hit(b, 1 - int(b.team))
 				b.set_meta("last_action", Defs.game_time())
 		await _wait(0.8)
