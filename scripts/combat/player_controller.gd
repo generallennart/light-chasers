@@ -1101,6 +1101,20 @@ var _alarm_of := {}   # line -> ship id of the base or post it is about, 0 = not
 
 var closing := Closing.new()
 
+var vault_words := VaultWords.new()
+var _vault_t := 0.0
+
+## The vault that shuts, once per raid: to who aims at that Outpost or is inside it.
+func _step_vault(delta: float) -> void:
+	_vault_t -= delta
+	if _vault_t > 0.0 or arena.get("galaxy") == null:
+		return
+	_vault_t = 0.5
+	var line := vault_words.news(arena, Closing.mine(arena, _my()))
+	if line != "":
+		_show_notice(line)
+
+
 func _step_closing(delta: float) -> void:
 	if arena.get("galaxy") == null or in_lesson():
 		return
@@ -1189,6 +1203,7 @@ func _step_notice(delta: float) -> void:
 	_step_no_lock()
 	_step_alarms()
 	_step_closing(delta)
+	_step_vault(delta)
 	_core_clock()
 	plates.my_fight = Clarity.fight_now or Clarity.walk_fight
 	if plates.step(_plate_t, Clarity.fight_now, _take_stands()):

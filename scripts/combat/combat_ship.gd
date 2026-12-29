@@ -2405,6 +2405,8 @@ func pack_interior() -> void:
 	for i in charges.size():
 		if _charge_shown(i):
 			cb.append(clampi(roundi(charges[i] * 255.0), 0, 255))
+	if BattleStations.has(self):
+		cb.append(1 if BattleStations.on(self, arena_node) else 0)   # is its vault shut (BattleStations.told)
 	if cb != charge_bytes:
 		charge_bytes = cb
 	var a := PackedByteArray()
@@ -3339,6 +3341,8 @@ func _shed_shard(i: int) -> void:
 
 ## A dying reactor explodes and wrecks what is around it.
 func _reactor_blast(i: int, arena: Node) -> void:
+	if count_alive("reactor") == 0 and count_brains() > 0:
+		set_meta("heart_first", true)   # NearEnd.why
 	arena.reactor_exploded(self, i)
 	var d0: Dictionary = Defs.MODULES[types[i]]
 	_blast(i, d0.get("blast_radius", Defs.REACTOR_BLAST_RADIUS), d0.get("blast_damage", Defs.REACTOR_BLAST_DAMAGE), arena)

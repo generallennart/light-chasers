@@ -36,6 +36,8 @@ static func reach() -> float:
 static func on(base: Node, arena: Node) -> bool:
 	if not has(base):
 		return false
+	if not arena.multiplayer.is_server():
+		return told(base)   # a guest's own look would miss what only the base's team sees
 	var st: Dictionary = base.get_meta("battle", {})
 	if st.is_empty():
 		st = {"look": -1.0, "until": -INF, "shells": {}}
@@ -52,11 +54,22 @@ static func on(base: Node, arena: Node) -> bool:
 
 
 static func _big_near(base: Node, arena: Node) -> bool:
-	for s in arena.ships.values():
-		if s.alive and s.team != base.team and str(s.design.get("class", "")) in Defs.WEAPONS[GUN].tracks \
-				and arena.same_space(base, s) and s.global_position.distance_to(base.global_position) <= reach():
-			return true
-	return false
+	return not big_near(base, arena).is_empty()
+
+
+## What a guest is told: the last byte of the base's charges (CombatShip.pack_interior).
+static func told(base: Node) -> bool:
+	return not base.charge_bytes.is_empty() and base.charge_bytes[-1] == 1
+
+
+## The enemies near that are big enough to shut the vault. A guest does not know what
+## the base's team sees.
+static func big_near(base: Node, arena: Node) -> Array:
+	var knows: bool = arena.multiplayer.is_server()
+	return arena.ships.values().filter(func(s: Node) -> bool:
+		return s.alive and s.team != base.team and str(s.design.get("class", "")) in Defs.WEAPONS[GUN].tracks \
+				and arena.same_space(base, s) and s.global_position.distance_to(base.global_position) <= reach() \
+				and (not knows or arena.Bot.sees(base, s, arena)))   # else its shutters gave a cloaked frigate away (vision, 29 Dec)
 
 
 ## A volley of part i leaves: how many charges until the next one.

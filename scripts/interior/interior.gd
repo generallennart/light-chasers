@@ -3389,10 +3389,8 @@ func _root_cam() -> Camera3D:
 	if f != _rc_frame or not is_instance_valid(_rc):
 		_rc_frame = f
 		_rc = get_viewport().get_camera_3d() if is_inside_tree() else null
-		if is_inside_tree():
-			for c0 in get_tree().root.find_children("*", "Camera3D", true, false):
-				if c0.current and c0.get_viewport() == get_tree().root:
-					_rc = c0
+		if is_inside_tree() and get_tree().root.get_camera_3d() != null:   # asked, not searched for: the search took a third of a frame on foot in a base (QA, 29 Dec)
+			_rc = get_tree().root.get_camera_3d()
 	return _rc
 
 
