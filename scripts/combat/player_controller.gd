@@ -2206,7 +2206,7 @@ func notice_now() -> String:
 
 ## The key row at a free pilot's seat. A base does not fly.
 static func helm_row(ship: Node) -> String:
-	return ("{man}: MAN %s" if ship.design.get("base", false) else "{man}: fly the ship (%s)") % Clarity.brain_word(ship)
+	return ("{man}: MAN %s, choose what the guns hit" if ship.design.get("base", false) else "{man}: fly the ship (%s)") % Clarity.brain_word(ship)
 
 
 const NO_PILOT_GUN_LINE := "NO PILOT GUN: guns here need a person at their seat"
@@ -2374,6 +2374,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			elif acro:
 				_acro_q = (_acro_q * Quaternion(Vector3.UP, -event.relative.x * AIM_SENS) \
 					* Quaternion(Vector3.RIGHT, -event.relative.y * AIM_SENS)).normalized()
+			elif at_base_helm(arena.ships.get(_my().get("ship", 0))):
+				_head_yaw = wrapf(_head_yaw - event.relative.x * AIM_SENS, -PI, PI)
+				_head_pitch = clampf(_head_pitch - event.relative.y * AIM_SENS, -1.2, 1.2)
 			else:
 				stick_drag(event.relative)
 		elif not room.push(event.relative):
@@ -2458,6 +2461,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			_lock_target()
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT and _my().get("seat", "") == "helm":
 		_pilot_toggle_lock()
+	elif event is InputEventKey and event.pressed and event.keycode in [KEY_R, KEY_H, KEY_U] and at_base_helm(arena.ships.get(_my().get("ship", 0))):
+		pass   # which side faces it, the nose, the roll: a base does none of it
 	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_R and _my().get("seat", "") == "helm":
 		_face_raw = Vector3.ZERO
 		stance_face = 1
@@ -6234,8 +6239,17 @@ func _set_heading_from(ship: Node) -> void:
 	stick = Vector2.ZERO
 	_stick_px = Vector2.ZERO
 	var f: Vector3 = -ship.global_basis.z
+	var t = arena.ships.get(ship.target_id)
+	if t != null and at_base_helm(ship):
+		f = (t.global_position - ship.global_position).normalized()   # the view stays where it looked
 	_head_yaw = atan2(-f.x, -f.z)
 	_head_pitch = clampf(asin(clampf(f.y, -1.0, 1.0)), -1.35, 1.35)
+
+
+## At the command deck of a base nothing flies: the mouse looks round, and the lock says whom
+## all its guns fire at. The seat showed the pilot's keys, and none of them did anything (30 Dec).
+func at_base_helm(ship: Node) -> bool:
+	return ship != null and bool(ship.design.get("base", false)) and _my().get("seat", "") == "helm"
 
 
 func pilot_heading() -> Vector3:
@@ -6369,6 +6383,8 @@ func _pilot_input(ship: Node, delta: float) -> Dictionary:
 	# Free flight: the stick (mouse) and A/D turn the heading as fast as the
 	# ship can; the steer point never runs far ahead of the nose, so when the
 	# pull ends the turn ends.
+	if at_base_helm(ship):
+		return {"pilot": 1, "lock": false, "heading": -ship.global_basis.z, "move": Vector3.ZERO, "volley": _volley}
 	stick_ease(delta)
 	_head_yaw = wrapf(_head_yaw - (stick.x * lim.x + side * minf(lim.x, 1.0)) * delta, -PI, PI)
 	_head_pitch = clampf(_head_pitch - stick.y * lim.x * delta, -1.35, 1.35)
@@ -6433,6 +6449,9 @@ func _pilot_toggle_lock() -> void:
 		_lock_on = false
 		_forget_target = true   # letting go: the next lock starts from the nose
 		_set_heading_from(ship)
+		if at_base_helm(ship):   # its crew chooses again, else all guns stay on what you let go of
+			_call("lock_target", [ship.ship_id, 0])
+			ship.target_id = 0
 		return
 	# Vision 19 Dec: RMB locks what the nose points at. A remembered target
 	# (one the crew chose) counts only when no enemy is in front, and never
@@ -6882,6 +6901,8 @@ func _cam_want(ship: Node, delta: float) -> Transform3D:
 		else:
 			_pair = false
 			_pair_id = 0
+			if at_base_helm(ship):
+				_look_at = Smooth.pos(ship) + pilot_heading() * 20000.0
 	var tele := 1.0 if _pair and not acro else 0.0
 	if tele != _tele:
 		_glide()

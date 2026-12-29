@@ -7,6 +7,9 @@ class_name KeyWords
 ## places (each slot as wide as the longer of its two wordings).
 const FLY := [["MOUSE", "move to turn"], ["W S", "speed"], ["A D", "turn"], ["Q E", "up / down"], ["RIGHT CLICK", "lock on"]]
 const LOCK := [["MOUSE", "move to turn"], ["W S", "closer / farther"], ["A D", "around it"], ["Q E", "over / under"], ["RIGHT CLICK", "let go"]]
+## The command deck of a base.
+const COMMAND := [["MOUSE", "look round"], ["RIGHT CLICK", "all guns on the enemy you point at"], ["T", "next enemy"], ["Y", "shipyard"]]
+const COMMAND_LOCK := [["RIGHT CLICK", "let the crew choose"], ["T", "next enemy"]]
 ## What W does without a lock (controls and vision, 29 Dec): the same sentence stands
 ## on card 1 of the lesson FLYING.
 const W_WORDS := ["%s flies you where your nose points, %s brakes.", "Ships drift on when you let go: brake with %s to stop."]
@@ -14,7 +17,7 @@ const W_WORDS := ["%s flies you where your nose points, %s brakes.", "Ships drif
 const GUN := [["MOUSE", "aim"], ["CLICK", "fire"], ["HOLD RIGHT CLICK", "zoom"]]
 const CUT := ["HOLD CLICK", "cut"]   # a mining laser worked by hand, in place of CLICK fire
 
-const ROLES := {"pilot": "YOU FLY THE SHIP", "pilot_lock": "YOU FLY THE SHIP: LOCKED ON", "gunner": "YOU RUN THE GUNS",
+const ROLES := {"pilot": "YOU FLY THE SHIP", "pilot_lock": "YOU FLY THE SHIP: LOCKED ON", "command": "YOU COMMAND THE BASE", "gunner": "YOU RUN THE GUNS",
 	"window": "YOU RUN THE GUNS: TARGET WINDOW", "control": "YOU SIT IN THE CONTROL ROOM", "walk": "YOU ARE INSIDE YOUR SHIP",
 	"board": "YOU ARE ABOARD AN ENEMY SHIP", "eva": "YOU ARE OUTSIDE, IN YOUR SUIT", "pod": "YOU RIDE A BOARDING POD",
 	"dead": "YOU ARE DEAD", "watch": "YOUR TEAM IS OUT: YOU WATCH", "none": "HELP"}
@@ -33,6 +36,8 @@ static func role(ctl: Node) -> String:
 		var s = ctl.arena.ships.get(me.walk)
 		return "board" if s and s.team != me.get("team", -1) else "walk"
 	var seat: String = me.get("seat", "")
+	if seat == "helm" and ctl.at_base_helm(ctl.arena.ships.get(me.get("ship", 0))):
+		return "command"
 	if seat == "helm":
 		return "pilot_lock" if ctl.pilot_locked() else "pilot"
 	if seat != "":
@@ -54,6 +59,11 @@ static func lines(r: String, ctl: Node) -> Array:
 	var left := []
 	var right := []
 	match r:
+		"command":
+			left = [[COMMAND[0][0], COMMAND[0][1], "mouse"], ["RIGHT CLICK", "all guns fire at the enemy you point at. Again: the crew chooses", "lock"], ["T", "next enemy", "next"],
+				["", "With nobody at this seat the crew chooses", "fire"]]
+			right.append(["P", "choose what stays on when crew is short" + (", now " + StaysOn.name_of(ship) if ship != null else ""), "cp"])
+			right.append([man, "stand up", "walk"])
 		"pilot", "pilot_lock":
 			var row := LOCK if r == "pilot_lock" else FLY
 			var pics := ["mouse", "range", "orbit", "climb", "lock"] if r == "pilot_lock" else ["mouse", "updown", "turn", "climb", "lock"]
@@ -147,7 +157,7 @@ static func lines(r: String, ctl: Node) -> Array:
 	if ctl.arena.get("galaxy") != null and r not in ["none", "pod", "dead"]:
 		(left if r in ["pilot", "pilot_lock"] else right).append(["M", "map", "map"])
 	# A match with a shipyard: its key, found again any time (cold run 4).
-	if ctl.arena.get("economy") != null and r in ["pilot", "walk"]:
+	if ctl.arena.get("economy") != null and r in ["pilot", "walk", "command"]:
 		right.append(["Y", "shipyard: print your ships", "pod"])
 	return [left, right]
 

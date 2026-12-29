@@ -418,7 +418,7 @@ func _offer(b: Rect2, kind: String, buy: bool, works: bool, purse: float, market
 		var why := "Closed" if not works else (("Market sold out" if buy else "Market is full") if by_market < 5.0 else ("Needs more Scrip" if buy else "None in store"))
 		_choice(b, why, false, Callable())
 		return
-	_choice(b, "%s %s: %s Scrip" % ["Buy" if buy else "Sell", Items.num(n), Items.num(roundf(n * per))], true,
+	_choice(b, "%s %s: %s Scrip" % ["BUY" if buy else "SELL", Items.num(n), Items.num(roundf(n * per))], true,
 		func(): econ().request_home_trade.rpc_id(1, kind, n, buy))
 
 
