@@ -4094,6 +4094,12 @@ func _fit_left_column() -> void:
 	_last_ug = Clarity.under_globe
 
 
+## What a hurt part of your own ship means, " · no thrust", as the ship bar says it.
+func part_trouble(ship: Node, m: int) -> String:
+	var word: String = ship_bar.part_word(ship, m) if ship_bar != null else ""
+	return " · " + word if word != "" else ""
+
+
 func _split_on() -> bool:
 	return _split != null and _split.visible
 
