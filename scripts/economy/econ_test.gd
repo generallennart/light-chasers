@@ -264,6 +264,7 @@ func _refit_checks(b: Node) -> void:
 	_check(none.begins_with("This is the ship") and gunner.begins_with("Only the pilot") and yes == "" and twice.begins_with("The yard is changing"),
 		"only the pilot changes the ship, once at a time, and only if something changes %s" % [[none, gunner, yes, twice]])
 	_check(held and says.begins_with("waits for "), "the medbay stays until the store can pay what comes in its place (%s)" % says)
+	_check(RefitYard.call_off(econ, 990, id) == "" and econ.prints.is_empty() and arena.ships[id] == s and RefitYard.order(econ, 990, id, d) == "", "a change that waits is called off, and ordered again")
 	econ.set_materials(b, {"ferrite": 500.0, "volatiles": 300.0})
 	var have: Dictionary = econ.team_refined(0).duplicate()
 	var steps := 0
@@ -272,16 +273,16 @@ func _refit_checks(b: Node) -> void:
 		if steps == 0:
 			var fresh: Node = arena.ships[id]
 			_check(fresh != s and fresh.types.count("medbay") == 0 and range(fresh.types.size()).filter(func(i): return fresh.types[i] == "storage_l" and fresh.hp[i] <= 0.0).size() == 1, "the old room goes first, the new one stands there as a planned part")
+			var left: Dictionary = econ.team_refined(0).duplicate()
+			_check(RefitYard.call_off(econ, 990, id).begins_with("Too late"), "a change that has begun is not called off")
+			_check(EconDefs.value_of(have) - EconDefs.value_of(left) == x.value and econ.print_lacks()[0].is_empty(), "all of it is paid when the old room goes")
+			econ.set_materials(b, {"ferrite": 0.0, "volatiles": 0.0})   # somebody spends the rest: the ship is finished all the same
 		steps += 1
 	var now: Node = arena.ships[id]
 	var after: Dictionary = econ.team_refined(0)
-	var spent := {}
-	for m in have:
-		if have[m] - after.get(m, 0.0) > 0.01:
-			spent[m] = have[m] - after.get(m, 0.0)
 	var built: Array = range(now.types.size()).filter(func(i): return now.types[i] == "storage_l" and now.hp[i] == now.max_hp[i])
-	_check(built.size() == 1 and x.words == "Goes: Medbay. Nothing back for it." and EconDefs.value_of(spent) == x.value and absf(steps * 0.5 - x.time) <= 1.0,
-		"the new rooms stand after %.1f s (%.1f) for exactly their price %s, %s" % [steps * 0.5, x.time, spent, x.words])
+	_check(built.size() == 1 and x.words == "Goes: Medbay. Nothing back for it." and EconDefs.value_of(after) == 0.0 and absf(steps * 0.5 - x.time) <= 1.0,
+		"the new rooms stand after %.1f s (%.1f) though the store was emptied meanwhile, %s" % [steps * 0.5, x.time, x.words])
 	var same: int = now.cell_owner[hurt_at]
 	_check(is_equal_approx(now.hp[same], now.max_hp[same] * 0.5), "what stays keeps its damage")
 	var room: GDScript = preload("res://scripts/interior/interior.gd")

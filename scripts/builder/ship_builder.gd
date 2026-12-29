@@ -7458,7 +7458,7 @@ func _load_draft() -> bool:
 	return true
 
 
-## CHANGE THIS SHIP in the yard.
+## EDIT THIS DESIGN in the yard.
 func match_change(n: String) -> void:
 	if n == design_name and not _is_unsaved():
 		return
@@ -7502,11 +7502,22 @@ func fit_to_ship(anyway := false) -> void:
 	_say("The yard is asked.")
 	econ.view.answered.connect(func(done: bool, why: String):
 		if done:
-			_say("The yard changes your ship: stay docked. The line at the top says when it is done.")
+			_say("Ordered: the line at the top says how far your change is.")
 		else:
 			_say(why if why != "" else "The yard did not take the order.")
 		refit_bar.refresh(), CONNECT_ONE_SHOT)
 	econ.request_refit.rpc_id(1, s.ship_id, DesignLib.to_code(_design()))
+
+
+## CALL IT OFF: the change that still waits in the yard's queue.
+func fit_off() -> void:
+	var s := RefitBar.my_ship(in_match.arena)
+	if s == null:
+		return
+	in_match.arena.economy.view.answered.connect(func(done: bool, why: String):
+		_say("Called off: your ship stays as it is." if done else why)
+		refit_bar.refresh(), CONNECT_ONE_SHOT)
+	in_match.arena.economy.request_refit_off.rpc_id(1, s.ship_id)
 
 
 ## A ship with a STOP is asked about once more, never refused (G). true = asked.

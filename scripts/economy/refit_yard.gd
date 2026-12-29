@@ -6,15 +6,15 @@ extends RefCounted
 ## ship itself is Refit.swap.
 ##
 ## A change is a print like any other, with "refit": the ship's number. Until
-## its turn comes, and until the store can pay for what stands in the place of
-## the rooms that go, the ship stays as it is. Then all old rooms go at once and
-## the new ones stand there as planned parts, paid and built one after the other.
+## its turn comes, and until the store can pay for all of it, the ship stays as
+## it is. Then it is paid, all old rooms go at once and the new ones stand there as
+## planned parts, built one after the other. A change that takes nothing off is
+## paid as it grows.
 ## Nothing comes back for what goes (G: no refund).
 
 const Interior := preload("res://scripts/interior/interior.gd")
 const MIN_TIME := 5.0        # s, the quickest change
 const SMALL := 200.0         # value (10 s of the yard): goes next, before ships that wait
-const AHEAD := 600.0         # value the store must hold before a room goes, at most
 const PLAIN := ["hull", "armor", "spikes"]
 const STATIONS := ["medbay", "medbay_s"]
 
@@ -171,6 +171,38 @@ static func order(econ: Node, peer: int, ship_id: int, design: Dictionary) -> St
 	return ""
 
 
+## A change that takes rooms off lies in the store whole before it begins. What the
+## store could never hold says so, before the press too; "" = it could.
+static func too_big(econ: Node, team: int, need: Dictionary) -> String:
+	for m in need:
+		var most: float = econ.team_refined(team).get(m, 0.0)
+		for b in econ.team_bases(team):
+			most += econ.store().room_for(b, m)
+		if float(need[m]) > most + 0.5:
+			return "your store holds only %s %s. Change fewer rooms at once, or print it as a new ship" % [Items.num(floorf(most)), Items.label(m)]
+	return ""
+
+
+## The whole price of a change, of the parts not built yet.
+static func bill(j: Dictionary) -> Dictionary:
+	var out := {}
+	for c in j.costs.slice(j.next):
+		EconDefs.add_to(out, c)
+	return out
+
+
+## Host: "" = the change is off. Only while the ship still stands as it was.
+static func call_off(econ: Node, peer: int, ship_id: int) -> String:
+	var j = job_of(econ, ship_id)
+	var c: Dictionary = econ.arena.crew.get(peer, {})
+	if j == null or c.is_empty() or int(c.team) != j.team:
+		return "There is no change to call off."
+	if j.swapped:
+		return "Too late: the old rooms are gone."
+	econ.prints.erase(j)
+	return ""
+
+
 static func aboard(arena: Node, ship_id: int) -> Array:
 	return arena.crew.keys().filter(func(p): return int(arena.crew[p].get("ship", 0)) == ship_id or int(arena.crew[p].get("walk", 0)) == ship_id)
 
@@ -198,7 +230,15 @@ static func step(econ: Node, j: Dictionary, yard: Node, delta: float) -> bool:
 		j.wait = _not_yet(econ, j, s, yard)
 		if j.wait != "":
 			return false
+		var strips: bool = not diff(s, j.data).goes.is_empty()
+		if strips:
+			econ.team_pay(j.team, bill(j))
 		s = _swap(econ, j, s, yard)
+		if strips:   # whoever builds them now, yard, dock or crew: they are paid
+			j["prepaid"] = true
+			for i in j.order:
+				if i >= 0:
+					econ._rebuild_paid[Vector2i(s.ship_id, i)] = true
 	j.work = minf(j.work + maxf(j.value, 0.01) / maxf(j.total, 0.01) * delta, EconDefs.print_rate() * 2.0 + econ._next_value(j))
 	while j.next < j.order.size():
 		var i: int = j.order[j.next]
@@ -208,7 +248,7 @@ static func step(econ: Node, j: Dictionary, yard: Node, delta: float) -> bool:
 		if not there:
 			if j.work < v:
 				break
-			if not (i >= 0 and econ._rebuild_paid.has(Vector2i(s.ship_id, i))):
+			if not (j.get("prepaid", false) or i >= 0 and econ._rebuild_paid.has(Vector2i(s.ship_id, i))):
 				if not econ.team_can_pay(j.team, c):
 					j.short = econ._short_of(j.team, c)
 					break
@@ -239,19 +279,17 @@ static func _not_yet(econ: Node, j: Dictionary, s: Node, yard: Node) -> String:
 				var c: Dictionary = econ.arena.crew[p]
 				if float(c.get("dead", 0.0)) > 0.0 and int(c.get("rs", {}).get("to", 0)) == s.ship_id:
 					return "waits: somebody wakes up in the medbay"
-	# The old part goes only when the new one can be paid (economy's answer 1).
-	var need := {}
-	var gone := {}
-	for i in x.goes:
-		for cell in s.cells_of(i):
-			gone[cell] = true
-	for k in j.order.size():
-		if j.order[k] >= 0 and EconDefs.value_of(need) < AHEAD and DesignLib.covered(j.data.cells[j.order[k]]).any(func(p): return gone.has(p)):
-			EconDefs.add_to(need, j.costs[k])
-	if not econ.team_can_pay(j.team, need):
-		j.short = econ._short_of(j.team, need)
-		var lack: float = float(need[j.short]) - float(econ.team_refined(j.team).get(j.short, 0.0))
-		return "waits for %s %s, stays as it is until then" % [Items.num(ceilf(lack)), Items.label(j.short)]
+	# No part comes off before the whole change lies in the store (vision, 29 Dec): a
+	# ship is never stripped and left waiting. Only additions are paid as they grow.
+	if not x.goes.is_empty():
+		var need := bill(j)
+		if not econ.team_can_pay(j.team, need):
+			j.short = econ._short_of(j.team, need)
+			var has: float = econ.team_refined(j.team).get(j.short, 0.0)
+			var big := too_big(econ, j.team, need)
+			if big != "":
+				return "waits: " + big
+			return "waits for %s %s, stays as it is until then" % [Items.num(ceilf(float(need[j.short]) - has)), Items.label(j.short)]
 	var over := homeless(econ, s, x.goes)
 	for kind in over:
 		if over[kind] > float(econ.store().count(s, kind)) - econ._along(s, kind) + 0.01:

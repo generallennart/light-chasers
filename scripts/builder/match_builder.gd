@@ -113,7 +113,7 @@ func _shot_at(s: Node) -> bool:
 	return false
 
 
-## DESIGN A SHIP ("" = your draft), CHANGE THIS SHIP (a copy of `change`) or
+## DESIGN A SHIP ("" = your draft), EDIT THIS DESIGN (a copy of `change`) or
 ## CHANGE MY SHIP (`mine`: the ship you sit in, as it flies).
 ## Returns the reason when it does not open.
 func open(change := "", mine: Node = null) -> String:

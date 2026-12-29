@@ -421,7 +421,7 @@ func _choice(b: Rect2, label: String, on: bool, f: Callable) -> void:
 	_t(b.position + Vector2((b.size.x - tw) * 0.5, b.size.y * 0.5 + 5), label, DIM, 13)
 
 
-const REST_TOP := 118.0   # from the bottom edge up: PRINT 48, CHANGE THIS SHIP 32, BUY THE REST 32 and the gaps
+const REST_TOP := 118.0   # from the bottom edge up: PRINT 48, EDIT THIS DESIGN 32, BUY THE REST 32 and the gaps
 
 ## BUY THE REST: what the store still lacks for this ship, in one click, with
 ## the reason and the wait when not all of it can be had. Returns the block's height.
@@ -449,7 +449,7 @@ func _draw_rest(r: Rect2, team: int, design: String, cost: Dictionary, top: floa
 			var wait := _wait((rest.scrip - purse) / maxf(rate, 1.0) * 60.0)
 			why = "The rest costs %d Scrip, you have %d. You earn that in %s." % [int(rest.scrip), int(purse), wait]
 			short = "You earn the rest in %s." % wait
-	# Above CHANGE THIS SHIP and PRINT.
+	# Above EDIT THIS DESIGN and PRINT.
 	var b := Rect2(r.position.x + 12, r.end.y - REST_TOP, r.size.x - 24, 32)
 	var label := "BUY THE REST: %d SCRIP" % int(rest.scrip) if whole else (("BUY WHAT %s: %d SCRIP" % ["IT HAS" if by_market < by_scrip else "YOU CAN", int(got * HomeMarket.BUY_AT)]) if got >= 10.0 else "BUY THE REST: %d SCRIP" % int(rest.scrip))
 	_choice(b, label, got >= 10.0, func(): econ().request_home_trade.rpc_id(1, "", 0.0, true, design))
@@ -923,7 +923,7 @@ func _draw_detail(r: Rect2, team: int) -> void:
 	if can:
 		var nn := selected
 		_hits.append([b, func(): _press_print(nn)])
-	_design_button(Rect2(b.position.x, b.position.y - 32, b.size.x, 25), "CHANGE THIS SHIP", MatchBuilder.of(econ().arena).refusal() == "", selected)
+	_design_button(Rect2(b.position.x, b.position.y - 32, b.size.x, 25), "EDIT THIS DESIGN", MatchBuilder.of(econ().arena).refusal() == "", selected)
 
 
 ## A teammate is drawing: one line left of DESIGN A SHIP, where the page's own

@@ -13,6 +13,7 @@ var btn: Button
 var price: RichTextLabel
 var words: Label
 var q := {}              # the yard's quote for the drawing as it stands
+var state := ""          # "" = may be ordered, "same", "waits" = ordered, nothing taken off yet, "works"
 var _key := []
 
 
@@ -27,7 +28,7 @@ func _init(builder) -> void:
 	row.add_theme_constant_override("v_separation", 2)
 	box.add_child(row)
 	btn = Button.new()
-	btn.pressed.connect(func(): b.fit_to_ship())
+	btn.pressed.connect(func(): b.fit_to_ship() if state != "waits" else b.fit_off())
 	row.add_child(btn)
 	price = RichTextLabel.new()
 	price.bbcode_enabled = true
@@ -59,9 +60,16 @@ static func my_ship(arena: Node) -> Node:
 	return s if dock != null and not FieldPost.is_post(dock) and dock.count_alive("yard") > 0 else null
 
 
-## A change of this ship is in the yard's queue (every peer reads it there).
+## This ship's change in the yard's queue, [] = none (every peer reads it there).
+static func job(arena: Node, ship_id: int) -> Array:
+	for j in arena.economy.view.snap.get("jobs", []):
+		if j.size() > 13 and not j[13].is_empty() and int(j[13][0]) == ship_id:
+			return j
+	return []
+
+
 static func in_queue(arena: Node, ship_id: int) -> bool:
-	return arena.economy.view.snap.get("jobs", []).any(func(j): return j.size() > 13 and not j[13].is_empty() and int(j[13][0]) == ship_id)
+	return not job(arena, ship_id).is_empty()
 
 
 static func short(kind: String, has: float, needs: float) -> bool:
@@ -85,13 +93,19 @@ func refresh() -> void:
 
 
 func _say(arena: Node, s: Node) -> void:
-	var busy := in_queue(arena, s.ship_id)
-	btn.disabled = busy or q.same
+	var j := job(arena, s.ship_id)
+	state = ("works" if j[6] else "waits") if not j.is_empty() else ("same" if q.same else "")
+	btn.disabled = state in ["same", "works"]
 	btn.text = "  FIT IT TO MY SHIP%s  " % ("" if q.becomes == "" else " · becomes a %s, crew needed %d" % [str(q.becomes).to_upper(), q.crew])
 	btn.add_theme_color_override("font_color", b.WARN)
 	price.text = ""
-	if busy:
-		words.text = "The yard is at work on your ship. When it is done, you can change it again."
+	if state == "works":
+		words.text = "The yard is at work on your ship, all of it is paid. If you leave now, the dock builds the rest when you come back." if j[12].is_empty() \
+			else "The yard is at work on your ship. If you leave now, the dock builds the rest when you come back."
+	elif state == "waits":
+		btn.text = "  CALL IT OFF  "
+		var why := str(j[13][1]).trim_suffix(", stays as it is until then")
+		words.text = "Your change %s. Nothing has been taken off. Leave and it waits for you." % (why if why != "" else "is next in the yard")
 	elif q.same:
 		words.text = "This is your ship as it flies. Change it here, then the yard fits the change to it."
 	else:
@@ -107,5 +121,8 @@ func _say(arena: Node, s: Node) -> void:
 			all.append("costs nothing")
 		all.append("%d s" % ceili(maxf(q.time, RefitYard.MIN_TIME)))
 		price.text = " · ".join(all)
-		var goes := RefitYard.goes_words(s, q.goes, MOST)
+		var big := "" if q.goes.is_empty() else RefitYard.too_big(arena.economy, s.team, q.cost)
+		var goes := RefitYard.goes_words(s, q.goes, MOST if big == "" else 1)
 		words.text = ("Keeps all %d parts." % q.of if q.keeps == q.of else "Keeps %d of %d parts." % [q.keeps, q.of]) + ("" if goes == "" else " " + goes)
+		if big != "":
+			price.text += "\n[color=#%s]! %s.[/color]" % [b.WARN.to_html(false), big.left(1).to_upper() + big.substr(1).replace(". ", ".\n")]

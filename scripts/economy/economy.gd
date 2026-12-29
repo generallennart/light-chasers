@@ -1315,6 +1315,18 @@ func request_refit(ship_id: int, code: String) -> void:
 	_answer(peer, "" if why == "" else "The yard can't change your ship. %s" % why, why == "")
 
 
+## CALL IT OFF: a change of the ship that has not begun.
+@rpc("any_peer", "call_local", "reliable")
+func request_refit_off(ship_id: int) -> void:
+	if not multiplayer.is_server():
+		return
+	var peer := multiplayer.get_remote_sender_id()
+	if peer == 0:
+		peer = multiplayer.get_unique_id()
+	var why := RefitYard.call_off(self, peer, ship_id)
+	_answer(peer, why, why == "")
+
+
 ## A FIELD POST KIT: printed in even slices, never launched half done.
 func order_kit(team: int, peer := -1) -> bool:
 	if posts == null or yard_of(team) == null:
@@ -1504,7 +1516,10 @@ func print_lacks() -> Array:
 	for j in prints:
 		var lack := {}
 		if j.has("costs"):
-			if j.get("rest_at", -1) != j.next:   # summed once per part built
+			if j.get("prepaid", false):   # a change that is paid whole when it begins (RefitYard)
+				j["rest"] = {}
+				j["rest_at"] = j.next
+			elif j.get("rest_at", -1) != j.next:   # summed once per part built
 				j["rest_at"] = j.next
 				j["rest"] = {}
 				for c in j.costs.slice(j.next):
