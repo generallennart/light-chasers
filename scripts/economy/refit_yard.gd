@@ -202,11 +202,12 @@ static func unmade(s: Node, i: int) -> bool:
 
 ## How much faster a hand builds a room of the new drawing in the yard than it mends
 ## (vision, 29 Dec: worth choosing, one person 95 to 100 s where the yard alone takes
-## 145, three 70 to 75; at 1.0 QA measured 119 and 94). In a fight it only mends.
-const HAND := 2.5
+## 145, three 70 to 75). First for one person, then for each of several. QA with a real
+## walk: 1.0 gave 119 and 94 s, 2.5 gave 113 and 66. In a fight it only mends.
+const HAND := [4.0, 2.1]
 ## No change is done sooner than this share of the yard's own time, however fast the
 ## hands (an Engi mends for two): one person, more than one. Ahead of it a hand is slow.
-const SOONEST := [0.5, 0.36]
+const SOONEST := [0.5, 0.42]
 const AHEAD := 0.1
 
 ## Host: for `peer` who builds part i of s now.
@@ -217,7 +218,8 @@ static func hand(s: Node, i: int, peer: int) -> float:
 	if j == null or not j.swapped or j.total <= 0.0:
 		return 1.0
 	j.hands[peer] = true
-	return AHEAD if j.done > 0.08 + 0.92 * j.clock / (j.total * SOONEST[0 if j.hands.size() == 1 else 1]) else HAND
+	var n := 0 if j.hands.size() == 1 else 1
+	return AHEAD if j.done > 0.08 + 0.92 * j.clock / (j.total * SOONEST[n]) else HAND[n]
 
 
 ## The share of a change that stands, by whoever.
