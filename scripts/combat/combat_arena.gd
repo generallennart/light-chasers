@@ -3399,9 +3399,9 @@ func work(ship_id: int, module: int, delta: float, hold := 0) -> void:
 		return
 	var had: float = s.hp[module]
 	if ours:
-		fix *= RefitYard.hand(s, module, peer)
 		var anew: bool = s.ghost[module]
 		var whole: bool = s.hp[module] >= s.max_hp[module]
+		fix *= RefitYard.hand(s, module, peer)
 		s.heal_module(module, Defs.REPAIR_RATE * delta * fix * Hulk.mend_rate(s, c.team), c.team)
 		if anew and not s.ghost[module]:
 			_by_hand[Vector2i(s.ship_id, module)] = true

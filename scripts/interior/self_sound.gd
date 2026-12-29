@@ -55,7 +55,12 @@ static func _helm_off(arena: Node, look: bool) -> void:
 	if _off_ship == 0:
 		return
 	_off_ship = 0
-	var gone := _off.filter(func(i): return i < s.types.size() and s.hp[i] > 0.0)
+	wind_down(arena, s, _off)
+
+
+## These parts go off: heard from the nearest of them, once, in every seat.
+static func wind_down(arena: Node, s: Node, off: Array) -> void:
+	var gone := off.filter(func(i): return i < s.types.size() and s.hp[i] > 0.0)
 	if gone.is_empty():
 		return
 	var ear: Vector3 = arena._ear_in(s)

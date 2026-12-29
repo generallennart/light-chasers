@@ -73,6 +73,7 @@ func _ready() -> void:
 	if DisplayServer.get_name() != "headless":
 		get_tree().root.size_changed.connect(_fit_ui)
 		_fit_ui()
+		add_child(WindowMode.new())
 	player_name = _default_name()
 	race = RacePanel.saved()
 	for a in OS.get_cmdline_user_args():

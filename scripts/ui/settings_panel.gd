@@ -119,6 +119,14 @@ func _note(text: String) -> void:
 
 func _graphics() -> void:
 	_section("GRAPHICS")
+	var whole := CheckBox.new()
+	whole.name = "FullScreen"
+	whole.text = "Full screen  (F11 or Alt+Enter changes it anywhere)"
+	whole.set_pressed_no_signal(WindowMode.full())
+	whole.toggled.connect(func(on): WindowMode.choose(on))
+	if WindowMode.one:
+		WindowMode.one.changed.connect(func(): whole.set_pressed_no_signal(WindowMode.full()))
+	_box.add_child(whole)
 	var row := HBoxContainer.new()
 	var gfx := OptionButton.new()
 	gfx.name = "Graphics"

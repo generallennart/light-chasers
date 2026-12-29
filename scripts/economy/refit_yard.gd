@@ -554,9 +554,9 @@ static func _swap(econ: Node, j: Dictionary, s: Node, yard: Node) -> Node:
 	_mates(now, j)
 	j.swapped = true
 	j.started = true
-	j.design = now.design.name   # a ship that took a whole one from the list is called so in the row too
 	if not x.goes.is_empty():
 		econ.yards_at.get_or_add(yard.ship_id, [false, 0, 0])[2] += 1   # heard once: they go all at once (DockSound)
+	j.design = now.design.name   # a ship that took a whole one from the list is called so in the row too
 	arena.log_event("refit_started", {"team": j.team, "design": j.design, "value": snappedf(j.value, 1.0), "goes": x.goes.size(), "comes": x.comes.size()})
 	return now
 

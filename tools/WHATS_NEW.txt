@@ -1,0 +1,171 @@
+LIGHT CHASERS: WHAT IS NEW
+
+NEW IN v0.24 (the Outpost is redrawn inside, build your own ship by hand)
+Everybody in a match needs this same version; the game now says so if a friend
+has another one.
+- YOUR OUTPOST is redrawn inside: every room has its true size and can be walked
+  to, with more ladders. Where rooms lie has changed; the outside and the vault
+  have not. Without its command deck two guns still fire if somebody sits there.
+- A lamp on every base gun shows whether it can fire. The gun control desk shows
+  all of them at a glance.
+- CHANGING A SHIP AT THE DOCK: build its new rooms by hand beside the yard (hold
+  R), and it is ready sooner. A room is paid once, whoever builds it.
+- LOCKED ON, no ship flies faster than its own engines any more. Backing away
+  from a faster enemy no longer works: turn, hide or jump.
+- CAUGHT BY A TRACTOR: after its hold of 10 s no enemy tractor takes you for
+  30 s. The screen says how to jump away.
+- Ships, rocks and bases are lit from where the star really stands.
+- Friends in a fight have thin round corners; square ones are an enemy's.
+- Goods stay where they lie: loading something else no longer throws rockets out
+  of the hold.
+- When Command Points are short, a gun SOMEBODY SITS AT fires before the pilot's
+  guns, point defence and pods.
+- P chooses what stays on when the crew is short; each press now says which
+  choice is on.
+- New lesson: HOLD YOUR OUTPOST (TRAINING).
+- The very first start prepares the game for a few minutes, once. The first jump
+  no longer stops the picture.
+
+NEW IN v0.23.1 (one mend)
+- A ship changed at the dock now gets the doors of its new drawing. In v0.23 it
+  kept the old ship's doors, and most of its rooms could not be reached.
+- The start menu says which version you have. Everyone in a match needs the same.
+
+NEW IN v0.23 (crewmates are people, ships grow at your dock)
+Everybody in a match needs this same version. Start the game once on every
+computer before the party: the first loading is by far the longest.
+- W FLIES WHERE YOUR NOSE POINTS, exactly, as long as you hold no lock.
+- YOUR SHIP CAN GROW: draw the changed ship in the yard and FIT IT TO MY SHIP. You
+  pay the new parts only. The ship is weaker until the yard is done.
+- CHANGE SHIPS IN A FIGHT at your own dock: 10 seconds on foot.
+- HIRED CREWMATES are people. You hear others walk beside you, and a watch drone
+  behind a door you break warns you before it shoots.
+- CONTRACTS on the shipyard's page: load goods at your dock, fly them to the
+  nearest Exchange, get paid.
+- THE CRUISE slows down by itself before a gate, an Exchange and your Outpost, and
+  CLEAR WAY shows the way round dust as soon as you cruise at it.
+- THE VAULT of an Outpost has shutters: you see and hear when it is shut.
+- STRANGE MATTER: one raised shield keeps the whole ship in its wind, but costs
+  batteries. Without one a count of 30 seconds runs.
+- THE LAST WARNING before your ship is lost says what still saves it.
+- PIRATE NESTS look like nests, and have a gun behind.
+
+NEW IN v0.22 (bases that defend themselves, a miner for two, fairer homes)
+- EVERY MAP NUMBER GIVES A NEW MAP, once: the homes of all teams are much more
+  equal now, and every galaxy has an Exchange. Galaxies you saved yourself stay.
+- BATTLE STATIONS: an Outpost shuts its vault when an enemy frigate or bigger
+  comes, and its roof guns fire hard shells. Corvettes find the vault open.
+- YOUR OUTPOST IS RAIDED and you stand in it: one key takes the ship at the dock.
+- THE LOOKOUT, sold at your Outpost on the page Your base, tells your team when
+  raiders come, and at which gate.
+- FIRING AT YOU names the ship that shoots at you.
+- THE TANDEM, a mining ship for two: one flies, one aims the laser by hand, which
+  cuts faster.
+- TWO NEW KINDS OF SYSTEM: a wide double star and a chain of worlds. Some orange
+  dwarfs have great ore clusters that hide whoever is in them.
+- A NEW SHIP leaves the yard with a full jump tank, if your store has the
+  Volatiles for it.
+- SHOTS GO WHERE YOU POINT: at the part under your crosshair, not at the ship's
+  middle.
+- THE CONTROL ROOM sees your own ship and the enemy side by side.
+- PRINT ANYWAY prints: the builder warns, it never forbids.
+- YOU HEAR your own hits, a seat taken, a lost lock and an enemy left as a wreck.
+- MINING looks right: the rock glows where the beam cuts.
+
+NEW IN v0.21 (your base grows, ships look like ships)
+- TOGETHER AGAINST BOTS: in the menu, "Players" puts all friends on one team and
+  bots fly the others. Before, two friends always landed on opposite teams.
+- ALONE? Switch Bot teams on, or RED has nobody.
+- NEW SHIP LOOK: sloped edges, grey metal, team plates, and your team's shape
+  (moon, star, bell, tower) on every hull. Eleven ships are new or redrawn.
+- TEAM INCOME: every team earns 60 Scrip a minute by itself, and 25 more for each
+  person at home. Flying out always brings more than sitting there.
+- FIELD POSTS: buy a kit at your shipyard and unfold a small base of your own
+  beside a far ore field, or on a landing site of a world.
+- THE FABRICATOR, a room you build in, turns rare matter you carry to it into
+  special shells, a plate of double strength or a strange warhead.
+- A TEAM THAT IS OUT WATCHES. It no longer flies on, and it sees the fights first.
+- PIRATE NESTS shoot back now. An escort stays with a stolen Core.
+- FAIRER MAPS for three and four teams.
+- THE WEAPON BAR says when no gun can reach, and which key turns your nose.
+- YOU HEAR IT when your ship burns, has a hole, or is about to be lost.
+- A BOARDING POD says where it lands and warns before a deadly shot.
+- NEW LESSONS: DISRUPT, HACKER, and how to aim at one part of a ship.
+- THE MAP has a note for every mark. The match ends with a page of who did what.
+- NETWORK: a slow host no longer drops friends.
+
+NEW IN v0.20 (nobody works by themselves)
+- NO AUTOMATION: an empty station on your ship stays empty. You fly, shoot,
+  carry and mend yourselves. Alone in a ship for two? Stand up, do it, sit down.
+- LEAVE THE HELM and the ship holds its course or its distance to the target
+  while the cockpit has energy. What the pilot runs goes off after 12 seconds.
+- CREWMATES: you may hire one, but it is dear and worse than a friend. It
+  carries, or sits at the gun you give it. It never flies or mends.
+- THE BIG CONTROL ROOM is a gunner's seat now: one click fires every gun linked
+  to it that can reach your aim.
+- NEW PARTS: ion and EMP guns that switch systems off, a hacking probe (Hacker),
+  a grinder for ore and wrecks (Thresher), and the antimatter warhead, sold at
+  your base's yard: it kills a big ship, and everybody sees it coming.
+- BATTERIES AND SHELLS last half as long again.
+- A NEW RANGER with armour in front of its cockpit.
+- A DOOR ONTO A HOLE says so. You can step out through it and come in elsewhere.
+- E OPENS THE DOOR YOU FACE, not the nearest one.
+- THE MAP: hold TAB and point at a mark. Ore, pirate nests and what they hold
+  are shown as your team last saw them.
+- PIRATE NESTS have two full storage rooms. Pirates shoot worse than you.
+- A LOST SHIP lets its whole cargo drift out.
+- CLEARER FIGHTS: names in team colours, one arrow for far ships that stand
+  together, hits glow on the hull.
+- BOT TEAMS bring most matches to an end.
+- THREE OR FOUR TEAMS: teams 3 and 4 now get the ships they pay for.
+
+NEW IN v0.19 (big dangers, new tricks, bots that board)
+- NEW PARTS, all in the ship builder: the ram and explosive charges (Bomber),
+  mines (Minelayer), the cloak (Shade), spike plates that hurt whoever rams you
+  (Shell), and drone bays for guard and fighting drones (Hive).
+- THREE NEW DRILLS under Training: RAM AND CHARGES, MINES, DRONES OUTSIDE.
+- BIG DANGERS in space: a pulsar's beams, a magnetar that switches lasers and
+  shields off, a star that lights up everyone hiding in its soot, a black widow,
+  a strange star and more. Each has its own way through.
+- NEW WORLDS up close, rocky and icy, and new stars with glowing winds.
+- BOTS BOARD YOU now, and defend their own ship against you. You are told when
+  one is aboard, where it is, and when it shoots at you.
+- A CORE GETS HOME: a ship that carries a Core cruises at half its speed. Before
+  it hardly cruised at all.
+- YOUR OUTPOST CALLS when somebody attacks it.
+- ON FOOT every room looks different, so you know where you stand. Your ship's
+  cargo shows as boxes, one for each storage room.
+- FEWER WORDS in a fight: one warning at a time, the one that matters.
+- SHIPS SAY what they are good at and which side has no shield.
+- NETWORK: if your game crashes, start it again and join: you get your team,
+  your ship and your seat back.
+- Many new sounds: mining, docking, the shipyard, every danger in space.
+
+NEW IN v0.18 (new weapons, races, taken ships)
+- NEW WEAPONS, all in the ship builder and the shipyard: the Halberd (one beam
+  that cuts a line of rooms), the beam array (a gun built from pieces), fire
+  bombs, breach bombs, and the bomb ward that stops them.
+- EIGHT RACES: pick yours beside your name in the menu. Each one plays
+  differently, and everybody gets better at what they do.
+- TAKE A SHIP: go aboard an enemy ship without a crew, or rebuild a wreck from
+  inside, and it is yours.
+- You come back at a medbay or at a clone tank in the cockpit. Doors can be
+  locked, and you can mend a ship from outside.
+- CREW: ask a friend for a seat. Nobody mans an empty station for you; your base
+  hires out NPC crewmates, but they are dear and worse than a friend.
+- DRONE BAY: a watch drone hunts boarders, once somebody starts it.
+- FIVE NEW DRILLS under Training: TAKE A SHIP, TAKE A WRECK, THE VAULT, BEAMS
+  and BOMBS.
+- GALAXIES: roll a galaxy, change it, open a star system and move things by
+  hand, save it and play a match on it.
+- SPACE: colliding winds with a turning dust arm, new rings and rare matter,
+  and six cool things to find and use, such as a comet and a rogue planet.
+- BOTS have goals now: they raid bases, take the Core out of a broken vault,
+  and buy bigger ships. A match against them can be lost.
+- OUTPOSTS: one frigate alone can now open a vault in a few minutes if nobody
+  defends it. A lone corvette hardly can.
+- DEEP SURVEY: when an enemy team has lost its base or hides for a long time,
+  your shipyard sells a survey that finds it. Matches come to an end.
+- SHIP BUILDER: a test flight brings you back to the builder, deleting a ship
+  asks first, and many ships are drawn better. The Citadel and the Redoubt keep
+  their bridge deep inside.
