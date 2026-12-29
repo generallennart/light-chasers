@@ -44,7 +44,7 @@ static func bears(arena: Node, s: Node, seat: String) -> int:
 
 ## What keeps gun i from ship t: "arc", "blocked", or "".
 static func why(s: Node, i: int, t: Node) -> String:
-	var w := Gunnery.can_bear(s, i, (t.global_position - s.global_transform * s.cell_pos(i)).normalized())
+	var w := Gunnery.can_bear(s, i, (t.global_position - s.global_transform * s.cell_pos(i)).normalized(), BattleStations.is_roof(s, i))
 	return w if w in ["arc", "blocked"] else ""
 
 

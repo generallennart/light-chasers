@@ -14,6 +14,7 @@ const SHELLS := 16                # volleys ready in each gun: 80 s
 const SLOW := 16.0                # charges per volley once they are gone: the odd shell
 const STAY := 20.0                # s until it stands down after the last big ship left
 const REFILL := 5.0               # s per volley put back while nobody big is near
+const HAND := true                # a person at a roof gun: see by_hand
 const OPEN_HP := 3.0              # the vault's multiplier with the shutters open (Outpost.VAULT_HP with them shut)
 
 
@@ -42,13 +43,29 @@ static func on(base: Node, arena: Node) -> bool:
 		base.set_meta("battle", st)
 	var now := Defs.game_time()
 	if now >= st.look:
+		if now > st.until:   # it is calm: the crew fills the guns nobody shoots with
+			for i in st.shells:
+				if not by_hand(base, i):
+					st.shells[i] = minf(SHELLS, st.shells[i] + maxf(now - float(st.get("fed", now)), 0.0) / REFILL)
+		st["fed"] = now
 		st.look = now + 0.5
 		if _big_near(base, arena):
-			if now > st.until:   # it was calm: the crew has filled the guns since
-				for i in st.shells:
-					st.shells[i] = minf(SHELLS, st.shells[i] + (now - st.until) / REFILL)
 			st.until = now + STAY
 	return now <= st.until
+
+
+static func is_roof(base: Node, i: int) -> bool:
+	return base.types[i] == GUN and has(base)
+
+
+## A person sits at this roof gun: by hand it follows any ship and fires its hard
+## shells at it (vision, 29 Dec, a trial, specs/base-buys-time-plan.md). The staff
+## stay too slow for a small one, so this is what somebody at home adds.
+static func by_hand(base: Node, i: int) -> bool:
+	if not HAND or not is_roof(base, i) or base.arena_node == null:
+		return false
+	var crew: Dictionary = base.arena_node.crew
+	return crew.values().any(func(c: Dictionary) -> bool: return int(c.get("ship", 0)) == base.ship_id and c.get("seat", "") == base.seat_of[i] and BotBoard.person(c))
 
 
 static func _big_near(base: Node, arena: Node) -> bool:
@@ -62,7 +79,7 @@ static func _big_near(base: Node, arena: Node) -> bool:
 
 ## A volley of part i leaves: how many charges until the next one.
 static func volley(base: Node, i: int, arena: Node) -> float:
-	if base.types[i] != GUN or not on(base, arena):
+	if base.types[i] != GUN or not (on(base, arena) or by_hand(base, i)):
 		return 1.0
 	var shells: Dictionary = base.get_meta("battle").shells
 	shells[i] = maxf(0.0, float(shells.get(i, SHELLS)) - 1.0)
@@ -71,7 +88,7 @@ static func volley(base: Node, i: int, arena: Node) -> float:
 
 ## The weapon part i fires with just now.
 static func weapon(base: Node, i: int, arena: Node) -> String:
-	return SHELL if base.types[i] == GUN and on(base, arena) else str(Defs.MODULES[base.types[i]].weapon)
+	return SHELL if base.types[i] == GUN and (on(base, arena) or by_hand(base, i)) else str(Defs.MODULES[base.types[i]].weapon)
 
 
 ## Share of a hit on the vault that gets through the shutters.

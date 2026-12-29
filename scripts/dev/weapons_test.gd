@@ -1209,6 +1209,32 @@ func _stations_check() -> void:
 	await _frames(3)
 	var after: Array = state.call()
 	_check(after == calm, "with the frigate gone it stands down (%s)" % [after])
+	# A person at a roof gun: it follows a small ship and fires its shells, the one the staff have does not.
+	var small = arena.ships[ids[1]]
+	var roof: Array = range(op.types.size()).filter(func(i): return op.types[i] == "laser_heavy")
+	var keep: Dictionary = arena.crew.duplicate(true)
+	op.target_id = small.ship_id
+	var slow := func() -> Array: return roof.map(func(i): return [Gunnery.too_slow_for(op, i, small), BattleStations.weapon(op, i, arena)])
+	arena.crew = {1: {"team": 0, "ship": op.ship_id, "seat": op.seat_of[roof[0]], "walk": 0, "carry": 0, "hp": 100.0, "dead": 0.0}}
+	var hand: Array = slow.call()
+	_check(roof.size() == 2 and hand == [[false, "laser_shell"], [true, "laser_heavy"]], "a person at a roof gun hits small ships with its shells, the staff at the other don't (%s)" % [hand])
+	_check(Gunnery.roof_gun_words(op, small).ends_with("can hit a ship your size"), "the small ship reads that a roof gun can hit it (%s)" % Gunnery.roof_gun_words(op, small))
+	for k in BattleStations.SHELLS:
+		BattleStations.volley(op, roof[0], arena)
+	var fed := func(secs: float) -> float:
+		op.get_meta("battle").until = Defs.game_time() - 1.0
+		op.get_meta("battle").fed = Defs.game_time() - secs
+		op.get_meta("battle").look = -1.0
+		BattleStations.on(op, arena)
+		return snappedf(op.get_meta("battle").shells[roof[0]], 0.1)
+	var held: float = fed.call(20.0)
+	arena.crew[1] = {"team": 0, "ship": 0, "seat": "", "walk": op.ship_id, "carry": 0, "hp": 100.0, "dead": 0.0}
+	var left: float = fed.call(20.0)
+	_check(held == 0.0 and left == snappedf(20.0 / BattleStations.REFILL, 0.1), "its shells come back once nobody sits there: %.1f, then %.1f after 20 s" % [held, left])
+	hand = slow.call()
+	_check(hand == [[true, "laser_heavy"], [true, "laser_heavy"]], "left to the staff both are too slow again (%s)" % [hand])
+	arena.crew = keep
+	op.target_id = 0
 	for id in ids:
 		var s = arena.ships[id]
 		s.alive = false

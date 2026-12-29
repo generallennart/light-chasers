@@ -96,12 +96,13 @@ static func blocker(s: Node, i: int, dir: Vector3) -> int:
 	return -1
 
 
-## A gun with "tracks" turns too slowly for ships of any other class. Never
+## A gun with "tracks" turns too slowly for ships of any other class, unless a
+## person sits at it (the Outpost's roof guns, BattleStations.by_hand). Never
 ## true without a target: a gunner may still shoot into the open.
 static func too_slow_for(s: Node, i: int, target: Node) -> bool:
 	var tracks: Array = Defs.WEAPONS.get(Defs.MODULES[s.types[i]].get("weapon", ""), {}).get("tracks", [])
 	return target != null and not tracks.is_empty() and not target.design.get("base", false) \
-		and not str(target.design.get("class", "")) in tracks
+		and not str(target.design.get("class", "")) in tracks and not BattleStations.by_hand(s, i)
 
 
 ## A base's slow roof lasers: do they shoot at us? Players must see why a
@@ -109,10 +110,10 @@ static func too_slow_for(s: Node, i: int, target: Node) -> bool:
 static func roof_gun_words(target: Node, mine: Node) -> String:
 	if target == null or mine == null or not target.alive:   # a silent post shoots at nobody
 		return ""
-	for i in target.types.size():
-		if target.types[i] == "laser_heavy" and target.hp[i] > 0.0:
-			return "ROOF LASERS: too slow to hit a ship this small" if too_slow_for(target, i, mine) else "ROOF LASERS: can hit a ship your size"
-	return ""
+	var up := range(target.types.size()).filter(func(i: int) -> bool: return target.types[i] == "laser_heavy" and target.hp[i] > 0.0)
+	if up.is_empty():
+		return ""
+	return "ROOF LASERS: too slow to hit a ship this small" if up.all(func(i: int) -> bool: return too_slow_for(target, i, mine)) else "ROOF LASERS: can hit a ship your size"
 
 
 const HEAVY_CELLS := 6   # a gun this big is a heavy one: Laser M, Cannon M, Rocket M and up
@@ -149,10 +150,11 @@ static func facing_words(b: Node, mine: Node) -> String:
 
 ## "" = gun i can fire along dir; "slow" = can't follow a target this small; "arc" = outside its cone; "blocked" = one of
 ## our own parts is in the way (Cosmoteer: guns never shoot through you).
-static func can_bear(s: Node, i: int, dir: Vector3) -> String:
+## hand: asked for a person who would sit down at it.
+static func can_bear(s: Node, i: int, dir: Vector3, hand := false) -> String:
 	if dir.length() < 0.0001:
 		return "arc"
-	if too_slow_for(s, i, s.enemy_target()):
+	if not hand and too_slow_for(s, i, s.enemy_target()):
 		return "slow"
 	if not in_arc(s, i, dir):
 		return "arc"

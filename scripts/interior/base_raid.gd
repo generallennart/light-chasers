@@ -10,6 +10,7 @@ const LOST := 3.0        # s a raider must be out of a gun's reach before the ar
 const LOOK := 0.25
 const SHIP_FIRST := false   # true: the ship before reactor and gun, for one person at a time
 const MENDERS_FROM := 3
+const ROOF_FIRST := 80.0   # m a roof gun may be farther off: only a person aims those at a small ship
 const REACTOR := "REACTOR BROKEN: mend it, the guns need it"
 
 static var _good := {}   # [ship id, seat] -> when that gun last reached a raider
@@ -122,4 +123,4 @@ static func sort_jobs(arena: Node, s: Node, me: int, found: Dictionary, here: Ve
 		if found.has(i) or not reach.is_empty() and not reach.has(s.cells[i]):
 			continue
 		var c := ShipInterior.tile_center(s.cells[i])
-		found[i] = [c.distance_to(here) + absf(s.cells[i].y - at.y) * deck_way + 100.0, "GUN", s.cells[i].y, s.cells[i]]
+		found[i] = [c.distance_to(here) + absf(s.cells[i].y - at.y) * deck_way + 100.0 - (ROOF_FIRST if BattleStations.is_roof(s, i) else 0.0), "GUN", s.cells[i].y, s.cells[i]]
