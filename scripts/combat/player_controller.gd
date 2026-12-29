@@ -1202,6 +1202,8 @@ func _step_notice(delta: float) -> void:
 	_boarder_watch(delta)
 	_near_end()
 	RefusedShot.watch(arena.ships.get(int(_my().get("ship", 0))), str(_my().get("seat", "")))
+	var mine = arena.ships.get(int(_my().get("ship", 0)))
+	RefusedShot.watch_hold(mine != null and str(_my().get("seat", "")) == "control" and _cutting and cut_held(), mine != null and _pilot_hud._hold_full(mine))
 	_lay_answer()
 
 
