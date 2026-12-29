@@ -65,6 +65,15 @@ const ADDITIONS := {
 }
 
 
+## Trial (specs/forward-yard-plan.md, step 0; both players start with --post-yard): every
+## post comes with a yard, for free. Only the oldest post of a team prints.
+const YARD_FOE := 1500.0                 # m: with an enemy this near its yard waits
+const TOO_BIG := ["Frigate", "Juggernaut", "Behemoth"]   # never printed here
+
+static func yards() -> bool:
+	return "--post-yard" in OS.get_cmdline_user_args()
+
+
 static func switched_on() -> bool:
 	return bool(Net.settings.get("field_posts", true))
 
@@ -117,6 +126,9 @@ static func _parts() -> Array:
 	out.append(["shield2", "shield_l", -1, -1, 4, "", "back", 0])
 	out.append(["", "refinery", 1, 0, 6, "", "", 0])
 	out.append(["medbay", "medbay", -2, 0, 6, "", "", 0])
+	if yards():
+		out.append(["", "yard", 1, 0, 8, "", "", 0])
+		out.append(["", "yard", -1, 0, 8, "", "", 0])
 	return out
 
 

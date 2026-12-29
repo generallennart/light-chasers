@@ -1020,9 +1020,41 @@ func ammo_summary(s: Node) -> Vector2i:
 ## The team's shipyard: a base with a working yard.
 func yard_of(team: int) -> Node:
 	for b in team_bases(team):
-		if b.count_alive("yard") > 0:
+		if b.count_alive("yard") > 0 and not FieldPost.is_post(b):
 			return b
 	return null
+
+
+## Trial: the yard of a team's field post, null without one.
+func post_yard(team: int) -> Node:
+	for b in team_bases(team):
+		if FieldPost.is_post(b) and b.count_alive("yard") > 0 and not b.get_meta("post", {}).get("kit", false):
+			return b
+	return null
+
+
+## The yard an order of this player goes to: the one of the base they stand in or
+## are docked at, 0 = the oldest.
+func _yard_here(peer: int, d: Dictionary) -> int:
+	var c: Dictionary = arena.crew.get(peer, {})
+	var at = arena.ships.get(int(c.get("walk", 0)))
+	if at == null or not is_base(at):
+		var s = arena.ships.get(int(c.get("ship", 0)))
+		at = s if s == null or is_base(s) else docked_base(s)
+	if at == null:
+		return 0
+	if FieldPost.is_post(at):
+		if at != post_yard(int(c.team)):
+			return 0
+		if DesignLib.class_of(d.cells) in FieldPost.TOO_BIG:
+			_tell(peer, "A post's yard prints corvettes and smaller: this one is printed at your Outpost.")
+			return 0
+		_tell(peer, "Printed here, at your field post")
+	return at.ship_id
+
+
+func _foe_near(b: Node, r: float) -> bool:
+	return arena.ships.values().any(func(s): return s.alive and s.team != b.team and same_sys(sys_of(s), sys_of(b)) and s.global_position.distance_to(b.global_position) < r)
 
 
 ## The yard a job is printed at. Each yard builds one ship at a time; a job
@@ -1235,7 +1267,7 @@ const NO_BASES := "A yard prints ships, not bases: this design has a dock and no
 ## would never fit in the bays at once. "Launch now" flies it as soon as the
 ## helm, reactor and thrusters exist; the rest stay ghost parts.
 func order_print(team: int, design_name: String, peer := -1) -> bool:
-	if yard_of(team) == null:
+	if yard_of(team) == null and post_yard(team) == null:
 		_tell(peer, "No shipyard: your team needs a base with a yard.")
 		return false
 	var d := DesignLib.flying(DesignLib.get_design(design_name))
@@ -1267,9 +1299,8 @@ func order_print(team: int, design_name: String, peer := -1) -> bool:
 			continue
 		costs.append(EconDefs.part_cost("door") if i < 0 else _part_cost_full(d.cells[i][0]))
 	var total := EconDefs.design_value(d)
-	# At the yard of the base you stand in, else at the oldest.
-	var at = arena.ships.get(int(arena.crew.get(peer, {}).get("walk", 0)))
-	prints.append({"team": team, "yard": at.ship_id if at != null else 0, "design": design_name, "peer": peer, "free": false, "order": order, "costs": costs,
+	# At the yard of the base you stand in or are docked at, else at the oldest.
+	prints.append({"team": team, "yard": _yard_here(peer, d), "design": design_name, "peer": peer, "free": false, "order": order, "costs": costs,
 		"core": core, "next": 0, "work": 0.0, "paid": 0.0, "value": total, "launch": false,
 		"left": EconDefs.print_time(total), "total": EconDefs.print_time(total), "started": false})
 	return true
@@ -1383,6 +1414,12 @@ func _step_prints(delta: float) -> void:
 		var yard := yard_for(j)
 		if yard == null or busy.has(yard.ship_id):
 			continue   # no working yard: it waits
+		if FieldPost.is_post(yard) and _foe_near(yard, FieldPost.YARD_FOE):
+			busy[yard.ship_id] = true
+			if not j.get("foe_told", false):
+				j["foe_told"] = true
+				_tell(int(j.peer), "An enemy is near your field post: its yard waits")
+			continue
 		busy[yard.ship_id] = true
 		j.work = minf(j.work + EconDefs.print_rate() * delta, EconDefs.print_rate() * 2.0 + _next_value(j))
 		j.short = ""

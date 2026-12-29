@@ -1509,6 +1509,8 @@ func _post_checks() -> void:
 	paid += had - EconDefs.value_of(econ.team_refined(0))
 	var want := 2.0 * FieldPost.price("guns") + 2.0 * FieldPost.price("shield") + FieldPost.price("medbay")
 	_check(ok and absf(paid - want) < 1.0 and p.count_alive("medbay") == 1 and p.count_alive("laser") == 8 and p.count_alive("refinery") == 1, "five places, paid part by part (%d of %d)" % [int(paid), int(want)])
+	if FieldPost.yards():
+		_post_yard_checks(p, home)
 	p.lost.resize(p.types.size())
 	for i in FieldPost.parts_of(p.design, "medbay"):
 		p.hp[i] = 0.0
@@ -2368,6 +2370,43 @@ func _rocks_left() -> float:
 		a += r.amount
 		b += r.start
 	return a / maxf(b, 1.0)
+
+
+## Trial --post-yard: what a yard at a post prints, and where.
+func _post_yard_checks(p: Node, home: Node) -> void:
+	var keep: Variant = arena.crew.get(950)
+	var kept: Array = econ.prints.duplicate()
+	econ.prints.clear()
+	econ.set_materials(home, {"ferrite": 2500.0, "volatiles": 800.0})
+	arena.crew[950] = {"team": 0, "ship": 0, "seat": "", "walk": p.ship_id, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {}}
+	econ.order_print(0, "Ranger", 950)
+	econ.order_print(0, "Vanguard", 950)
+	arena.crew[950].walk = home.ship_id
+	econ.order_print(0, "Dart", 950)
+	var at: Array = econ.prints.map(func(j): return econ.yard_for(j).ship_id)
+	_check(at == [p.ship_id, home.ship_id, home.ship_id], "a post's yard prints the Ranger ordered there; a Vanguard, and what is ordered at home, comes from the Outpost")
+	econ.prints = econ.prints.slice(0, 1)
+	var foe = arena.ships[arena.spawn_design(1, "Dart", p.global_position + Vector3(0, 1200, 0), 0.0, 0, {}, econ.sys_of(p))]
+	for k in 100:
+		econ._step_prints(0.1)
+	var waits: bool = econ.prints.size() == 1 and econ.prints[0].next == 0
+	foe.alive = false
+	arena.ships.erase(foe.ship_id)
+	foe.queue_free()
+	var before: Array = arena.ships.keys()
+	for k in 1200:
+		econ._step_prints(0.1)
+	var fresh: Array = arena.ships.keys().filter(func(id): return not id in before)
+	_check(waits and fresh.size() == 1 and arena.ships[fresh[0]].global_position.distance_to(p.global_position) < 400.0 and econ.sys_of(arena.ships[fresh[0]]) == econ.sys_of(p),
+		"with an enemy 1.2 km off the post's yard waits, then the ship lies beside the post")
+	for id in fresh:
+		arena.ships[id].alive = false
+		arena.ships[id].queue_free()
+		arena.ships.erase(id)
+	econ.prints = kept
+	arena.crew.erase(950)
+	if keep != null:
+		arena.crew[950] = keep
 
 
 class HudErrors extends Logger:

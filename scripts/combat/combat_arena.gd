@@ -422,6 +422,10 @@ func _ready() -> void:
 		var ct := preload("res://scripts/dev/contract_trip.gd").new()
 		ct.rules = match_rules
 		add_child(ct)
+	if match_rules and "--yard-trip" in OS.get_cmdline_user_args():
+		var yt := preload("res://scripts/dev/yard_trip.gd").new()
+		yt.rules = match_rules
+		add_child(yt)
 	if match_rules and "--fab-trip" in OS.get_cmdline_user_args():
 		var ft := preload("res://scripts/dev/fab_trip.gd").new()
 		ft.rules = match_rules
