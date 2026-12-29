@@ -9,6 +9,7 @@ extends Node3D
 const HULLS := ["Dart", "Mosquito"]
 const CELL := 2.0
 const CABLE := 0.16     # half its thickness, m
+const SITS := 1.2     # m: the middle of a dead hull over the face it lies on
 const SHOWN := 1600.0   # m: farther off the rock alone says it
 const POLL := 0.5
 
@@ -20,7 +21,35 @@ var _t := 0.0
 
 
 ## `at` and `rock` in the world.
-static func make(on: Node, nest_at: Vector3, rock_at: Vector3, r: float, turn: float, system: int) -> NestMoor:
+## The stone's faces in its own place, turn and size: [faces, turn and size].
+static func _skin_of(stone: Node3D) -> Array:
+	var m := stone.find_children("*", "MeshInstance3D", true, false)
+	if stone is MeshInstance3D:
+		m = [stone]
+	if m.is_empty():
+		return []
+	var tr := Transform3D()
+	var q: Node = m[0]
+	while q != stone:
+		tr = (q as Node3D).transform * tr
+		q = q.get_parent()
+	return [(m[0] as MeshInstance3D).mesh.generate_triangle_mesh(), tr]
+
+
+## Where the stone's face is that way from its middle, and which way it looks.
+## The models are longer than wide: without this a hull hangs beside the stone.
+static func _on(skin: Array, way: Vector3, r: float) -> Array:
+	if not skin.is_empty():
+		var back: Transform3D = skin[1].affine_inverse()
+		var from := back * (way * r * 2.0)
+		var hit: Dictionary = (skin[0] as TriangleMesh).intersect_ray(from, (back.basis * -way).normalized())
+		if not hit.is_empty():
+			var face: Vector3 = (back.basis.transposed() * (hit.normal as Vector3)).normalized()
+			return [skin[1] * (hit.position as Vector3), face if face.dot(way) > 0.0 else -face]
+	return [way * r * 0.85, way]
+
+
+static func make(on: Node, nest_at: Vector3, rock_at: Vector3, r: float, turn: float, system: int, stone: Node3D) -> NestMoor:
 	var m := NestMoor.new()
 	m.name = "NestMoor"
 	m.arena = on
@@ -32,11 +61,12 @@ static func make(on: Node, nest_at: Vector3, rock_at: Vector3, r: float, turn: f
 	var side := stands.x
 	var ahead := -stands.z
 	var hub := nest_at - rock_at
+	var skin := _skin_of(stone)
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for k in 4:
 		var way: Vector3 = (side * [1.0, 1.0, -1.0, -1.0][k] + ahead * [1.0, -1.0, 1.0, -1.0][k]).normalized()
-		_line(st, hub + way * 4.2 - up * 1.0, (way * 0.85 + up * 0.5).normalized() * r * 0.8)
+		_line(st, hub + way * 4.2 - up * 1.0, _on(skin, (way * 0.85 + up * 0.5).normalized(), r)[0] * 0.98)
 	m._cables = _show(m, st)
 	var dead := SurfaceTool.new()
 	dead.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -44,11 +74,13 @@ static func make(on: Node, nest_at: Vector3, rock_at: Vector3, r: float, turn: f
 	tied.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for k in HULLS.size():
 		var out: Vector3 = (side * (1.0 if k == 0 else -1.0) + up * (0.3 if k == 0 else -0.05) + ahead * (0.35 if k == 0 else 0.6)).normalized()
+		var spot_on := _on(skin, out, r)
+		out = spot_on[1]   # it lies as the stone lies there
 		var along := out.cross(up).normalized().rotated(out, 0.5 - 1.3 * k)
-		var lies := Transform3D(Basis(along, out, along.cross(out)).orthonormalized(), out * r * 0.93)
+		var lies := Transform3D(Basis(along, out, along.cross(out)).orthonormalized(), spot_on[0] + out * SITS)
 		_dead_ship(dead, HULLS[k], lies, 40 + k)
 		for e in [-1.0, 1.0]:
-			_line(tied, lies * Vector3(e * 5.0, 1.2, 0), (out + along * e * 0.62).normalized() * r * 0.8)
+			_line(tied, lies * Vector3(e * 5.0, 1.2, 0), _on(skin, (spot_on[0] + along * e * r * 0.55).normalized(), r)[0] * 0.98)
 	_show(m, tied)
 	var wreck := MeshInstance3D.new()
 	wreck.mesh = dead.commit()
