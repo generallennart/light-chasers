@@ -10,6 +10,7 @@ const SOON := 60.0        # s: the time turns amber
 const FIRST := ["THRUSTER", "GUN", "PILOT GUN", "POINT DEFENCE", "SHIELD"]   # from the last to the first
 const OFF_BY := 0.15      # share: farther off than this, today's distance is said too
 const KINDS := 2          # so many kinds of part are named, the rest counted
+const BIG := 3            # Command Points: a part that dear is never one of the MORE
 
 
 static func clock(secs: float) -> String:
@@ -122,19 +123,33 @@ static func off_then(s: Node) -> Array:
 
 
 ## "SHIELD", "2 SHIELDS AND 1 POINT DEFENCE", "2 SHIELDS, 1 GUN AND 3 MORE".
-static func parts(s: Node, which: Array) -> String:
+## `price`: what a seat takes from others (SeatFirst; vision, 29 Dec): the dearest
+## first, shields always named, and only small things are counted as MORE.
+static func parts(s: Node, which: Array, price := false) -> String:
 	var n := {}
+	var cost := {}    # Command Points of each kind, and of its dearest part
+	var one_of := {}
 	for i: int in which:
 		var f := Defs.family(s.types[i])
 		var one: String = {"shield": "SHIELD", "pd": "POINT DEFENCE", "thruster": "THRUSTER", "medbay": "MEDBAY"}.get(f, ("PILOT GUN" if s.seat_of[i] == "helm" else "GUN") if Defs.MODULES[s.types[i]].has("weapon") else ShipInterior.part_name(s.types[i]))
 		n[one] = int(n.get(one, 0)) + 1
+		var c := int(Defs.MODULES[s.types[i]].get("cp", 0))
+		cost[one] = int(cost.get(one, 0)) + c
+		one_of[one] = maxi(int(one_of.get(one, 0)), c)
 	var said := n.keys()
 	said.sort_custom(func(a, b): return FIRST.find(a) > FIRST.find(b))   # what saves you first
+	var named := KINDS
+	if price:
+		var safe := said.duplicate()   # the same price: what saves you first
+		said.sort_custom(func(a, b): return [one_of[a], cost[a], -safe.find(a)] > [one_of[b], cost[b], -safe.find(b)])
+		var must := said.filter(func(k): return said.find(k) < KINDS or k == "SHIELD" or one_of[k] >= BIG)
+		named = must.size()
+		said = must + said.filter(func(k): return not k in must)
 	if said.size() == 1 and n[said[0]] == 1:
 		return said[0]
-	var bits: Array = said.slice(0, KINDS).map(func(k): return "%d %s%s" % [n[k], k, "" if n[k] == 1 or k == "POINT DEFENCE" or k.ends_with("S") else "S"])
+	var bits: Array = said.slice(0, named).map(func(k): return "%d %s%s" % [n[k], k, "" if n[k] == 1 or k == "POINT DEFENCE" or k.ends_with("S") else "S"])
 	var more := 0
-	for k: String in said.slice(KINDS):
+	for k: String in said.slice(named):
 		more += n[k]
 	if more > 0:
 		bits.append("%d MORE" % more)

@@ -59,7 +59,7 @@ static func _plan(s: Node) -> Dictionary:
 ## The row at a gun: "MAN GUN 3 · switches off 2 SHIELDS", "" = nothing.
 static func row(s: Node, seat: String) -> String:
 	var off := price(s, seat)
-	return "" if off.is_empty() else " · switches off " + HelmLines.parts(s, off)
+	return "" if off.is_empty() else " · switches off " + HelmLines.parts(s, off, true)
 
 
 ## P's choice, said only while a seat really takes from it.
@@ -103,4 +103,4 @@ func news(s: Node, seat: String) -> String:
 static func _line(s: Node, guns: Array, off: Array) -> String:
 	if guns.is_empty() or off.is_empty():
 		return ""
-	return "%s ON · %s OFF to pay for it" % [" AND ".join(guns.map(func(q): return SeatSwap.place(s, q))), HelmLines.parts(s, off)]
+	return "%s ON · %s OFF to pay for it" % [" AND ".join(guns.map(func(q): return SeatSwap.place(s, q))), HelmLines.parts(s, off, true)]

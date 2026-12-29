@@ -9578,7 +9578,7 @@ func _seat_price() -> String:
 	var row := str(_ctl.walk_info.get("acts", []))
 	var off := SeatFirst.price(s, "gun1")
 	await _snap("seat_price")
-	var want := "MAN GUN 1 · switches off " + HelmLines.parts(s, off)
+	var want := "MAN GUN 1 · switches off " + HelmLines.parts(s, off, true)
 	print("[hints] at the gun: %s" % row)
 	if off.is_empty() or not want in row or "COMMAND DECK" in row or "TOO FEW" in row:
 		return "gun 1 costs %s, and the row reads %s" % [off.map(func(i): return s.types[i]), row]
@@ -9593,12 +9593,18 @@ func _seat_price() -> String:
 	print("[hints] sat down: %s, off %s" % [lines, gone.map(func(i): return s.types[i])])
 	if not guns.all(func(i): return s.is_online(i)) or str(gone) != str(off):
 		return "at gun 1 the guns run %s, off are %s, the row said %s" % [guns.map(func(i): return s.is_online(i)), gone, off]
-	if lines.count("GUN 1 ON · %s OFF to pay for it" % HelmLines.parts(s, off)) != 1:
+	if lines.count("GUN 1 ON · %s OFF to pay for it" % HelmLines.parts(s, off, true)) != 1:
 		return "sat down, and the news was %s" % [lines]
 	stand.call()
 	await _wait(0.4)
 	if str(on.call()) != str(before):
 		return "stood up, and it is not as before: %s, %s" % [on.call(), before]
+	# The dearest first, shields always named, only small things under MORE (vision).
+	var kind := func(fams: Array, n: int) -> Array: return range(s.types.size()).filter(func(i): return s.types[i] in fams and (s.types[i] != "laser" or s.seat_of[i] == "helm")).slice(0, n)
+	for c: Array in [[kind.call(["shield"], 1) + kind.call(["pd"], 4) + kind.call(["laser"], 1) + kind.call(["control"], 1), "1 PILOT GUN, 1 SHIELD AND 5 MORE"],
+			[kind.call(["shield"], 4) + kind.call(["pd"], 3), "4 SHIELDS AND 3 POINT DEFENCE"], [kind.call(["shield"], 1), "SHIELD"]]:
+		if HelmLines.parts(s, c[0], true) != c[1]:
+			return "the price of %s reads '%s', not '%s'" % [c[0].map(func(i): return s.types[i]), HelmLines.parts(s, c[0], true), c[1]]
 	# Dana takes the gun, I fly: P says what comes before its choice, only while it does.
 	arena.crew[961].seat = "gun1"
 	arena._put_in_seat(1, s.ship_id, "helm")
