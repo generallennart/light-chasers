@@ -9,6 +9,7 @@ extends Control
 static var FILE := "user://seen.cfg"   # kept over versions: nothing of the version stands in it
 const SECTION := "match"
 const KEY := "mined"
+const YARD := "First: ore. [Y] prints a miner."
 const AFTER := 1.0     # s the row must have been free: it does not flicker between two news
 const FADE := 0.2
 const FS := 20
@@ -47,6 +48,12 @@ func _aboard() -> Node:
 	return null if me.is_empty() else arena.ships.get(int(me.get("ship", 0)) if int(me.get("ship", 0)) != 0 else int(me.get("walk", 0)))
 
 
+## Whether the line that sends me to the yard stands now: the yard opens on its miners.
+static func stands(arena: Node) -> bool:
+	var line = arena.controller.get("first_ore") if arena != null and arena.get("controller") != null else null
+	return line != null and line.said == YARD
+
+
 ## Every peer: has it cut rock or wreck, with a beam, a grinder or its guns?
 func _mined(s: Node) -> bool:
 	var snap: Dictionary = arena.economy.view.snap
@@ -69,7 +76,7 @@ static func words(arena: Node, s: Node) -> String:
 		# Its laser is on from the start, and N would switch it off: the key only when that helps.
 		return "First: ore. %s mines rocks within %d m." % ["[N]" if off else "Your laser", int(EconDefs.MINING_RANGE)]
 	var b = arena.economy.docked_base(s)
-	return "First: ore. [Y] prints a miner." if b != null and b.count_alive("yard") > 0 else ""
+	return YARD if b != null and b.count_alive("yard") > 0 else ""
 
 
 ## Nothing else has a word to say, and nobody needs his eyes elsewhere.

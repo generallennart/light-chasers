@@ -222,6 +222,24 @@ func _first_ore() -> String:
 		out = "docked without a miner: '%s' at %s" % [got, line.rect]
 	if out == "" and FirstOre.known():
 		out = "nobody has mined, and it is remembered"
+	# While it stands the yard opens on a miner, and not once it is gone.
+	var page: Control = arena.economy.view.hud._yard if out == "" else null
+	for asks: bool in [true, false] if page != null else []:
+		page._user_picked = true
+		page.category = "Offensive"
+		page.selected = "Ranger"
+		if not asks:
+			line.said = ""
+		page.open()
+		var mines: bool = page.category == "Farming" and DesignLib.get_design(page.selected).cells.any(func(c): return c[0] == "mining")
+		if asks:
+			await _snap("first_ore_yard")
+		page.visible = false
+		page._user_picked = false
+		if out == "" and mines != asks:
+			out = "the line stands %s, and the yard opens on %s, %s" % [asks, page.category, page.selected]
+		await _wait(0.5)
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	# Somebody's laser bites a rock: mine does not count until I am aboard.
 	for id: int in [gleaner.ship_id, _me.ship_id]:
 		for k in 20:
@@ -10655,7 +10673,7 @@ func _change_over(page: Control, yard: Node, id: int) -> String:
 	arena.crew[960].walk = _me.ship_id   # now in the ship I sit in
 	await _wait(1.0)
 	await _snap("change_over_here")
-	if out == "" and (page.dock_head != "A BOARDER IS ABOARD YOUR SHIP: shoot them, then change" or page.take_said.get(id, "") != "Gleaner · you fly it"):
+	if out == "" and (page.dock_head != "A BOARDER IS ABOARD YOUR SHIP: shoot them, then change" or page.take_said.get(id, "") != "Gleaner · take the helm"):
 		out = "a boarder aboard my own ship: heading '%s', row '%s'" % [page.dock_head, page.take_said.get(id, "")]
 	arena.crew.erase(960)
 	await _wait(1.0)
