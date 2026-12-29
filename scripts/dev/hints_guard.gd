@@ -435,8 +435,10 @@ func _docked() -> String:
 		_me.velocity = Vector3.ZERO
 		_me.global_position = place[0]
 	await _wait(1.0)
-	for k in 60:   # the part before this one ends in a staged fight
-		if not Clarity.fight_now and not _me.shift_boost:   # (that one holds some seconds longer)
+	var calm := 0
+	for k in 80:   # the part before this one ends in a staged fight
+		calm = 0 if Clarity.fight_now or _me.shift_boost or ShipSystems.in_fight(_me, arena, true) else calm + 1
+		if calm > 6:
 			break
 		await _wait(0.5)
 	var out := ""
@@ -560,8 +562,13 @@ func _calm_dock() -> String:
 	var free: int = arena.economy.jumps_left.get(_me.ship_id, 0)
 	arena.economy.jumps_left[_me.ship_id] = 2
 	# The dock fills the tank from the store: without Volatiles the used jump stays used.
-	for b: Node in arena.economy.team_bases(_me.team):
-		arena.economy.store().take(b, "volatiles", arena.economy.store().count(b, "volatiles"))
+	var dry := func() -> void:
+		for b: Node in arena.economy.team_bases(_me.team):
+			arena.economy.store().take(b, "volatiles", arena.economy.store().count(b, "volatiles"))
+	var stay := _hold
+	_hold = func() -> void:   # all the while: a team mate may unload some
+		stay.call()
+		dry.call()
 	await _wait(1.0)
 	var out := ""
 	var danger := func() -> Array: return g._flat_labels.map(func(it: Array) -> String: return str(it[0])).filter(func(t: String) -> bool: return " · " in t)
@@ -2088,9 +2095,9 @@ func _shift_alone() -> String:
 	var sd: Dictionary = g.system(sys)
 	var ways := [["edge", sd.offset + Vector3(1, 0, 0) * (g.Gen.radius_of(sd) * g.EDGE_STOP - 1500.0), Vector3(1, 0, 0), "no cruise: leaving"]]
 	var clock: float = g.phenomena.clock()
-	for k in 720:   # the first dust with 3 km of free way before it
-		var from2 := Vector3.RIGHT.rotated(Vector3.UP, TAU * (k % 24) / 24.0) * float(g.Gen.radius_of(sd)) * (0.05 + 0.03 * (k / 24))
-		var way := Vector3.RIGHT.rotated(Vector3.UP, TAU * ((k * 7) % 24) / 24.0)
+	for k in 24 * 30 * 8:   # the first dust with 3 km of free way before it
+		var from2 := Vector3.RIGHT.rotated(Vector3.UP, TAU * (k % 24) / 24.0) * float(g.Gen.radius_of(sd)) * (0.05 + 0.03 * (k / 24 % 30))
+		var way := Vector3.RIGHT.rotated(Vector3.UP, TAU * ((k * 7 + k / 720 * 3) % 24) / 24.0)
 		if Phenomena.grit_at(sd, from2 + way * 3000.0, clock) and range(29).all(func(m): return not Phenomena.grit_at(sd, from2 + way * 100.0 * m, clock)):
 			ways.append(["dust", sd.offset + from2, way, "cruise stopped"])
 			break
@@ -7554,6 +7561,11 @@ func _every_page() -> String:
 		if row[0] == "exchange":
 			var st: Dictionary = econ.merchants.stations[0]
 			at[0] = st.pos + Vector3(120, 0, 0)
+			var on: int = int(arena.galaxy.system(int(st.get("sys", 0))).get("station_planet", -1))
+			if on >= 0:   # it stands on a world: over it, away from the ground
+				var sy: Dictionary = arena.galaxy.system(int(st.sys))
+				var under: Vector3 = sy.offset + arena.galaxy.Gen.planet_pos(sy.planets[on], arena.galaxy.phenomena.clock())
+				at[0] = st.pos + (st.pos - under).normalized() * 150.0
 			arena.galaxy.place(s, int(st.get("sys", 0)), at[0])
 		elif s.system != home:
 			at[0] = was.origin + Vector3(0, up, 0)

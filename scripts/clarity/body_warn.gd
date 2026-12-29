@@ -198,6 +198,8 @@ func _pick() -> Dictionary:
 			var land: bool = str(e[3]) == "surface" and LandingSites.over(s, pos - s.offset, e[5] - s.offset)
 			if land and d >= 0.0:
 				level = 2 if secs < LAND_S and close > LAND_SLOW else 0
+			elif level > 0 and str(e[3]) == "surface" and close < LAND_SLOW and _docked():
+				level = 0   # an Exchange may stand on a world: who lies at its dock is told nothing of the ground
 			best = {"kind": e[1], "name": e[2], "line": e[3], "d": d, "secs": secs, "level": level, "pos": e[5], "deadly": e[6], "land": land}
 	_prev_d = seen
 	# Art's edge heat shimmer: the nearest prominence's gap right now.
