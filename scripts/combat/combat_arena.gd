@@ -507,6 +507,10 @@ func _ready() -> void:
 		var bw: Node = load("res://scripts/dev/bots_warhead_test.gd").new()
 		bw.arena = self
 		add_child(bw)
+	if "--bots-look-test" in OS.get_cmdline_user_args() and match_rules:
+		var bl: Node = load("res://scripts/dev/bots_look_test.gd").new()
+		bl.arena = self
+		add_child(bl)
 	if "--bots-ruin-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_bots_ruin_test()
 	if "--bots-theft-test" in OS.get_cmdline_user_args() and match_rules:

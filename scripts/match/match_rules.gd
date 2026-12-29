@@ -2366,6 +2366,8 @@ func _patrol(s: Node, home: Node) -> Dictionary:
 	if fleet.find(s.ship_id) < home_guard(fleet.size()):
 		return {}
 	var leg := int(clock / PATROL_LEG)
+	if leg % 4 == 3 or _look_on(s.team):
+		leg = leg - leg % 4 + 3   # a look goes on until somebody has looked
 	if saves_up(s.team) and leg % 4 != 3:
 		return {}   # only the look at the enemy's Outpost is left: it may be beaten
 	var beside := _beside(s)
@@ -2400,6 +2402,8 @@ func _patrol(s: Node, home: Node) -> Dictionary:
 		if arena.same_system(s, them):
 			sight = minf(sight, galaxy.sensor_range(s))
 		var far := clampf(sight * 0.8, them.radius + HOME_GUNS + 200.0, PATROL_LOOK)
+		if not _looks_out.has(s.team):
+			_looks_out[s.team] = {"on": them.team, "from": clock}
 		return {"goal": "look", "dest": them.global_position + off.normalized() * far + beside, "sys": galaxy.ship_system(them)}
 	var mid: int = way[(way.size() - 1) / 2] if way.size() > 1 else galaxy.ship_system(home)
 	var places := bot_places(mid)
@@ -2417,6 +2421,28 @@ func _patrol(s: Node, home: Node) -> Dictionary:
 		round = (s.global_position - places[0]) * Vector3(1, 0, 1)   # always a bit ahead of the ship, so it keeps its speed
 		round = (round if round.length() > 1.0 else Vector3.BACK).normalized().rotated(Vector3.UP, LOOK_AHEAD) * LOOK_ROUND
 	return {"goal": "patrol", "dest": galaxy.inside(mid, places[stop] + beside + round), "sys": mid, "round": round != Vector3.ZERO}
+
+
+## A trip lasts 4 minutes, the way to an enemy's Outpost 5 to 8: every look was
+## called home before it got there. Nobody ever learnt that an enemy had no guns
+## and no armed ship left, and a team saved up for a whole Outpost while a ruin
+## stood there (29 Dec 2026, map 7, minutes 78 to 120).
+const LOOK_MOST := 900.0   # s a look may take, there and all
+var _looks_out: Dictionary = {}   # team -> {"on": enemy team, "from": clock it set out}
+static var _short_look := "--old-look" in OS.get_cmdline_user_args()   # dev: the old way
+
+func _look_on(t: int) -> bool:
+	var l: Dictionary = _looks_out.get(t, {})
+	if l.is_empty() or _short_look:
+		return false
+	var seen: Array = _stands.get(t, {}).get(l.on, [0.0, -1.0])
+	if seen[1] > l.from and not l.has("seen"):
+		l["seen"] = clock
+	if out.has(l.on) or clock - l.from > LOOK_MOST or l.has("seen") and clock - l.seen > BEATEN_LOOK + 5.0:
+		if clock / PATROL_LEG - floorf(clock / PATROL_LEG / 4.0) * 4.0 < 3.0:   # not twice in one turn
+			_looks_out.erase(t)
+		return false
+	return true
 
 
 ## The team still owes its look round the Exchange of this turn. From home it is
