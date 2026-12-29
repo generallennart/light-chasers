@@ -7965,6 +7965,10 @@ var _m_in_range := false
 func ec_base(o: Node) -> bool:
 	return arena.economy != null and arena.economy.is_base(o)
 
+var _m_body := 0
+var _m_body_hp := 1.0
+
+
 func _m_look_home() -> void:
 	if not "--qa-defend" in OS.get_cmdline_user_args():
 		return
@@ -7981,6 +7985,15 @@ func _m_look_home() -> void:
 		_m_first_hit = t
 	_m_sum = sum
 	var body := mine_now()
+	if _qa_opt("role", "") == "home" and body != null and not ec_base(body):   # the game says it too: YOUR SHIP UNDER FIRE: at the dock
+		if body.ship_id == _m_body and body.health_fraction() < _m_body_hp - 0.005 and not _m_threats(1500.0).is_empty():
+			if t - _m_call_at > 60.0:
+				qa("defend_call_ship", {"min": snappedf(t / 60.0, 0.1), "in": body.display_name(), "hp": snappedf(body.health_fraction(), 0.01)})
+			_m_call_at = t
+		_m_body = body.ship_id
+		_m_body_hp = body.health_fraction()
+	if _qa_opt("role", "") == "home" and t - _m_call_at < 40.0 and arena.ships.values().any(func(o): return is_instance_valid(o) and o.alive and o.team != b.team and o.team != 9 and arena.same_space(b, o) and o.global_position.distance_to(b.global_position) < 900.0):
+		_m_call_at = t   # they are still here: whoever sits at the gun goes on shooting
 	if _m_first_hit >= 0.0 and not _m_in_range and body != null and not ec_base(body) and _m_threats(450.0).size() > 0 and _m_armed(body):
 		_m_in_range = true
 		qa("defend_range", {"after_call": roundi(t - _m_first_hit), "in": body.display_name(), "base": snappedf(b.health_fraction(), 0.01)})
@@ -8445,7 +8458,11 @@ func _m_home(want: Array) -> void:
 		var t := now_s()
 		while now_s() - t < 30.0 and not _m_called():
 			await _m_tick()
-		if not alive_on_ship() or await _m_defend(team):
+		if not alive_on_ship():   # dead during a call: the loop above does not wait then
+			await _m_tick()
+			continue
+		if await _m_defend(team):
+			await _m_tick()
 			continue
 		if _m_short(team) != "":
 			await _m_market(_m_short(team))
@@ -13848,8 +13865,16 @@ func scene_contracts() -> void:
 					var o = arena.ships[id]
 					if o.alive and arena.get_node("Pirates")._info.has(id) and arena.economy.sys_of(o) == sys and (foe == null or o.global_position.distance_to(s.global_position) < foe.global_position.distance_to(s.global_position)):
 						foe = o
+				if foe == null and Engine.get_physics_frames() % 60 == 0:   # they flew on: STAGED, a lone one comes by
+					qa("ct_pirate", {"staged": arena.get_node("Pirates").spawn_lone(sys, s.global_position + Vector3(0, 60, 1300))})
 				if foe != null:
 					goal = foe.global_position
+					if not _m_threats(1500.0).is_empty():
+						for k in [KEY_W, KEY_S]:
+							key(k, false)
+						cruise_off()
+						await _m_fight(60.0)
+						continue
 			if leg != "survey":
 				cruise_toward(goal)
 				var d: float = s.global_position.distance_to(goal)
