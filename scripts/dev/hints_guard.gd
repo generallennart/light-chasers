@@ -9596,7 +9596,7 @@ func _vault_shuts() -> String:
 	var heard := []
 	var hear := func(t: String) -> void:
 		if "VAULT SHUT" in t:
-			heard.append(t.replace("Vanguard 2 ", "Vanguard "))   # an earlier check may have left one
+			heard.append(RegEx.create_from_string("Vanguard \\d+ ").sub(t, "Vanguard "))   # an earlier check may have left one
 	_ctl.said.connect(hear)
 	var reads := func() -> Array:
 		return [VaultWords.part_name(base, vault, arena), VaultWords.line(base, vault, arena, int(s.team))]

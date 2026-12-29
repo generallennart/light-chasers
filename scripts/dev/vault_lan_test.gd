@@ -66,6 +66,11 @@ func _client() -> void:
 	if not await _until(func(): return _lid(b).shut == 2.0, 60.0):
 		await _end("the vault never shuts here (told: %s)" % BattleStations.told(b))
 		return
+	var v: Vector3 = b.global_transform * b.cell_pos(Array(b.types).find("vault"))
+	var part: int = b.raycast_module(v + b.global_basis.y * 60.0, v)   # a sight from above meets the lid
+	if part < 0 or b.types[part] != "vault" or b.last_ray_lid == Vector3.INF:
+		await _end("a sight from above meets part %d, lid %s" % [part, b.last_ray_lid])
+		return
 	if not await _until(func(): return _lid(b).shut == 0.0, 45.0):
 		await _end("the vault never opens here")
 		return
