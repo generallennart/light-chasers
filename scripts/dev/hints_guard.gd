@@ -1004,6 +1004,7 @@ func _own_place() -> String:
 		return bad_home
 	_me.set_meta("foe_hit_t", -100.0)
 	to[1] = base.global_position + Vector3(0, 0, 9000.0)   # behind me
+	full[0] = false   # room again: only a full hold keeps its mark
 	await _wait(0.3)
 	_ctl._set_heading_from(_me)
 	await _wait(1.5)
@@ -1014,7 +1015,6 @@ func _own_place() -> String:
 	var arrow: Rect2 = gh.home_rect
 	await _snap("home_behind_tab")
 	_tab(false)
-	full[0] = false
 	await _wait(0.4)
 	if arrow.size.x <= 0.0:
 		return "my Outpost lies behind me, and Tab shows no way to it"
