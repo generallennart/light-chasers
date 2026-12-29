@@ -466,6 +466,8 @@ func _go() -> void:
 			await _wait(4.0)
 		"post":
 			await _post()
+		"reward":
+			await _reward()
 		"bed":
 			await _bed()
 		"piled":
@@ -988,6 +990,41 @@ func _roof() -> void:
 			break
 ## A tractor takes us and lets go; it slips; ours takes them and lets go; a press at nothing.
 ## The ship's hum in quiet flight, and over it the softest things that are news.
+func _reward() -> void:   # the dock has you, crates cross over, the ship you save for turns solid
+	var base: Node = arena.economy.yard_of(int(_s.team))
+	_s.system = base.system
+	_at = base.global_position + Vector3(0, base.radius + 900.0, 0)
+	await _wait(3.0)
+	_say("the dock has us")
+	_at = base.global_position + Vector3(0, base.radius + 60.0, 0)
+	await _wait(4.0)
+	_say("the arm")
+	Sfx.through_hull("dock_out", _s.global_position, 0.0, _s)
+	await _wait(3.0)
+	_say("the conveyor alone")
+	var work := Sfx.loop("dock_work_loop", _s)
+	Sfx.set_hull(work, Sfx.level("dock_work_loop"), 0.0)
+	await _wait(3.0)
+	for k in 6:
+		_say("crate %d" % (k + 1))
+		DockSound.crate(arena, _s, base, base.global_position, k == 5)
+		Sfx.set_hull(work, Sfx.level("dock_work_loop") + DockSound.CRATE_ROOM, 0.0)
+		await _wait(1.0)
+	Sfx._fade_out(work, 0.2)
+	await _wait(2.0)
+	_say("five parts are paid")
+	DockSound.paid(arena, 5, 1.0)
+	await _wait(3.0)
+	_say("the last eight parts, the ship is paid")
+	DockSound.paid(arena, 8, 1.2, true)
+	arena._ship_ready_heard()
+	await _wait(6.0)
+	var foe: Node = arena.ships.values().filter(func(o): return o.team != _s.team)[0]
+	_say("a hit")
+	arena._impact(_s.global_position, arena.IMPACT_HULL, foe.ship_id, int(foe.team), "gun1", _s.ship_id, 0, 12.0, false, "cannon")
+	await _wait(3.0)
+
+
 func _bed() -> void:
 	_at = _s.global_position
 	var flat := func(snd: String, db: float) -> void:   # a loop from outside, at the level it has in the game
