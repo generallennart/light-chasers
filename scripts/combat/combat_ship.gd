@@ -1856,6 +1856,8 @@ func simulate(delta: float, arena: Node) -> void:
 			if probe == ShipSystems.PULSED:
 				cooldown[i] = w.charge
 			continue
+		if w.get("effect", "") == "hook" and hook_on == "" and Saws.spent(self):
+			continue   # the arm is gone: the click that fires its lasers must not tie it to the enemy it runs from
 		# A hook already biting: a player's next shot lets go (bots hold on).
 		if w.get("effect", "") == "hook" and hook_on != "":
 			if arena._has_human(ship_id):
@@ -2050,9 +2052,6 @@ func _step_boost(helm: Dictionary, delta: float, arena: Node) -> void:
 	boost_empty = maxf(0.0, boost_empty - delta)
 	if boost_empty > 0.0 and Saws.arms(self).is_empty():
 		boost_empty = 0.0   # the hunt is over: it may run home
-		for i in types.size():
-			if types[i] == "hook":
-				cooldown[i] = minf(cooldown[i], 1.0)
 	var want: bool = helm.get("boost", false) or (shift_boost and helm.get("cruise", false)) or bool(get_meta("dev_boost", false))
 	var why := ""
 	if want:

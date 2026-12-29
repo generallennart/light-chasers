@@ -1416,6 +1416,20 @@ func _reel_rules() -> void:
 	b.target_id = a.ship_id
 	b.target_module = arm
 	var used: bool = Saws.used_up(a)
+	_check(not "HOOK" in load("res://scripts/combat/player_controller.gd").tool_line(a, "helm").to_upper(), "and nobody is told to fire its hook any more")
+	var shot := []
+	for whole: bool in [false, true]:   # one click of its pilot, without the arm and with it
+		a.hp[arm] = a.max_hp[arm] if whole else 0.0
+		a.hp[hk] = a.max_hp[hk]
+		a.cooldown.fill(0.0)
+		a.store = a.store_max.duplicate()
+		a.online.fill(1)
+		a.inputs = {"helm": {"volley": int(a._last_volley.get("helm", 0)) + 1}}
+		a.simulate(1.0 / 60.0, arena)
+		shot.append([a.cooldown[hk] > 0.0, range(a.types.size()).any(func(i): return Defs.family(a.types[i]) == "laser" and a.cooldown[i] > 0.0)])
+	a.hp[arm] = 0.0
+	a.inputs = {}
+	_check(shot == [[false, true], [true, true]], "its click fires the lasers and leaves the hook in, with the arm it throws both %s" % [shot])
 	Saws.step(a, 1.0 / 60.0, arena)
 	a.battle_left = 10.0
 	a.heal_module(arm, 50.0, a.team)

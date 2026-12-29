@@ -6142,6 +6142,8 @@ static func tool_line(ship: Node, seat: String, offer := true) -> String:
 		elif w == "tractor" and ShipSystems.beam_refused(ship, ship.arena_node.ships.get(ship.target_id)) > 0.0:
 			# A fact of the seat, white: it sat out a whole hold (vision, 29 Dec).
 			out.append("TRACTOR: just held, cannot catch it for %d s" % ceili(ShipSystems.beam_refused(ship, ship.arena_node.ships.get(ship.target_id))))
+		elif w == "hook" and Saws.spent(ship):
+			pass   # without its saw arm it no longer throws the hook
 		elif w == "hook" and ship.boost_empty > 0.0:   # it rests as long as the boost (Saws.thrown_off): no order that does nothing
 			out.append("HOOK: rests %d s" % ceili(ship.boost_empty))
 		elif idle and offer:
