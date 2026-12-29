@@ -352,7 +352,7 @@ func _break(i: int, j: int, by: Node = null) -> void:
 				while left > 0.01:
 					var part := minf(left, EconDefs.ORE_PER_CHUNK * 2.0)
 					var jitter := Vector3(sin(k * 2.4), cos(k * 1.7), sin(k * 3.1)) * 0.8 * minf(k, 1)
-					econ.drift.spawn(info.material if Items.is_rare(info.material) else Items.ore(info.material), part, at + jitter * m.c * 0.4, push + jitter, int(info.get("system", -1)))
+					econ.drift.spawn(EconDefs.rock_goods(info), part, at + jitter * m.c * 0.4, push + jitter, int(info.get("system", -1)))
 					left -= part
 					k += 1
 				econ.on_rock_mined(by, info.material, n)
@@ -483,44 +483,56 @@ static func ore_mesh(material: String, lump := Color(0.42, 0.42, 0.42), split :=
 	# Vertex colour = shade: the lump stays rock-dark, the studs take the
 	# material's full colour and glow (see _mat).
 	var rare := Items.is_rare(material)
-	_append_shaded(st, chunk_mesh(), Transform3D.IDENTITY, lump.darkened(0.45) if rare else lump)
+	# The stone of an ore piece is darker than any rock and its studs are pale:
+	# one or the other stands out, on a bright rock and on a dark one.
+	_append_shaded(st, chunk_mesh(), Transform3D.IDENTITY, lump.darkened(0.65 if split else 0.45 if rare else 0.0))
 	var mesh := ArrayMesh.new()
 	if split:
 		st.generate_normals()
 		st.commit(mesh)
 		st = SurfaceTool.new()
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	st.set_smooth_group(0 if material == "volatiles" else -1)   # droplets stay round
+	st.set_smooth_group(-1)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 31
-	var stud: Mesh
-	match material:
-		"volatiles":
-			var sm := SphereMesh.new()
-			sm.radius = 0.24
-			sm.height = 0.52
-			sm.radial_segments = 6
-			sm.rings = 3
-			stud = sm
-		_:
-			var bm := BoxMesh.new()
-			bm.size = Vector3.ONE * 0.42
-			stud = bm
-	var many := 12
 	if rare:
-		stud = OreForms.of(material, true)   # the outline it has on the uncut rock
-		var faces: int = stud.surface_get_arrays(0)[Mesh.ARRAY_VERTEX].size() / 3
-		many = clampi(150 / faces, 5, 9)   # a cut rock has hundreds of pieces: Low counts the faces
-	for k in many:
-		var d := Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1)).normalized()
-		var tr := Transform3D(Basis.from_euler(Vector3(rng.randf() * TAU, rng.randf() * TAU, 0)), d * 0.76)   # half out of the stone
-		if rare:
-			tr = Transform3D(Basis(Quaternion(Vector3.UP, d)) * Basis(Vector3.UP, rng.randf() * TAU) * Basis.from_scale(Vector3.ONE * rng.randf_range(0.65, 0.9) * (1.0 + 0.04 * (9 - many))), d * 0.76)
-		_append_shaded(st, stud, tr, Color.WHITE)
+		var form: Mesh = OreForms.of(material, true)   # the outline it has on the uncut rock
+		var faces: int = form.surface_get_arrays(0)[Mesh.ARRAY_VERTEX].size() / 3
+		var many := clampi(150 / faces, 5, 9)   # a cut rock has hundreds of pieces: Low counts the faces
+		for k in many:
+			var d := Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1)).normalized()
+			_append_shaded(st, form, Transform3D(Basis(Quaternion(Vector3.UP, d)) * Basis(Vector3.UP, rng.randf() * TAU) * Basis.from_scale(Vector3.ONE * rng.randf_range(0.65, 0.9) * (1.0 + 0.04 * (9 - many))), d * 0.76), Color.WHITE)
+	else:
+		for k in STUDS:   # evenly round the piece
+			var y := 1.0 - (2.0 * k + 1.0) / STUDS
+			var d := Vector3(sqrt(1.0 - y * y) * cos(k * 2.4), y, sqrt(1.0 - y * y) * sin(k * 2.4))
+			_stud(st, Transform3D(Basis(Quaternion(Vector3.UP, d)) * Basis(Vector3.UP, rng.randf() * TAU), d * 1.1), 8 if material == "volatiles" else 4)
 	st.generate_normals()
 	st.commit(mesh)
 	_ore_meshes[key] = mesh
 	return mesh
+
+
+const STUDS := 7
+
+## What can be cut by hand carries these: studs with a pale top and dark sides, standing
+## out of the stone. Square for Ferrite, round for Volatiles, as their signs are.
+static func _stud(st: SurfaceTool, at: Transform3D, corners: int) -> void:
+	var low: Array = []
+	var top: Array = []
+	for k in corners:
+		var out := Vector3(cos(k * TAU / corners), 0.0, -sin(k * TAU / corners)) * (0.5 if corners == 4 else 0.42)
+		low.append(at * (out * 1.18 + Vector3.DOWN * 0.45))
+		top.append(at * out)
+	for k in corners:
+		var n := (k + 1) % corners
+		for v: Vector3 in [low[k], top[n], low[n], low[k], top[k], top[n]]:
+			st.set_color(Color(0.2, 0.2, 0.2))
+			st.add_vertex(v)
+		if k > 0 and n > 0:
+			for v: Vector3 in [top[0], top[n], top[k]]:
+				st.set_color(Color.WHITE)
+				st.add_vertex(v)
 
 
 static func _append_shaded(st: SurfaceTool, mesh: Mesh, tr: Transform3D, shade: Color) -> void:
@@ -620,6 +632,37 @@ func _ensure_view(i: int) -> void:
 	if node != null and is_instance_valid(node):
 		node.visible = false
 		node.set_meta("chunked", true)
+
+
+## The outline of piece j on the screen of cam, closed; empty while the rock is
+## in one piece still, or the piece is gone or behind the eye.
+func outline(i: int, j: int, cam: Camera3D) -> PackedVector2Array:
+	var m := model(i)
+	if not _views.has(i) or j < 0 or j >= m.pts.size() or m.alive[j] == 0:
+		return PackedVector2Array()
+	var mmi: MultiMeshInstance3D = _views[i][1 if m.ore[j] == 1 else 0]
+	var q: int = mmi.get_meta("idx").find(j)
+	if q < 0:
+		return PackedVector2Array()
+	var tr: Transform3D = mmi.global_transform * mmi.multimesh.get_instance_transform(q)
+	var flat := PackedVector2Array()
+	for v in _corners():
+		var at := tr * v
+		if cam.is_position_behind(at):
+			return PackedVector2Array()
+		flat.append(cam.unproject_position(at))
+	return Geometry2D.convex_hull(flat)
+
+
+static var _corner := PackedVector3Array()
+
+static func _corners() -> PackedVector3Array:
+	if _corner.is_empty():
+		var seen := {}
+		for v in chunk_mesh().get_faces():
+			seen[v] = true
+		_corner = PackedVector3Array(seen.keys())
+	return _corner
 
 
 func _show_break(i: int, j: int) -> void:
