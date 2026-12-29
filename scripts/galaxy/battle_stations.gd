@@ -14,7 +14,7 @@ const SHELLS := 16                # volleys ready in each gun: 80 s
 const SLOW := 16.0                # charges per volley once they are gone: the odd shell
 const STAY := 20.0                # s until it stands down after the last big ship left
 const REFILL := 5.0               # s per volley put back while nobody big is near
-const OPEN_HP := 4.5              # the vault's multiplier with the shutters open (Outpost.VAULT_HP with them shut)
+const OPEN_HP := 3.0              # the vault's multiplier with the shutters open (Outpost.VAULT_HP with them shut)
 
 
 static func has(base: Node) -> bool:

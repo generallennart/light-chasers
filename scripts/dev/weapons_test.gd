@@ -1188,7 +1188,7 @@ func _stations_check() -> void:
 	big.global_position = op.global_position + Vector3(400, 0, 0)
 	big.net_pos = big.global_position
 	var up: Array = state.call()
-	_check(up == [true, "laser_shell", 0.56], "an enemy frigate in reach shuts the vault and loads the roof guns' shells (%s)" % [up])
+	_check(up == [true, "laser_shell", snappedf(BattleStations.OPEN_HP / Outpost.VAULT_HP, 0.01)], "an enemy frigate in reach shuts the vault and loads the roof guns' shells (%s)" % [up])
 	var steps := range(BattleStations.SHELLS + 1).map(func(_k): return BattleStations.volley(op, gun, arena))
 	_check(steps.count(1.0) == BattleStations.SHELLS - 1 and steps[-1] == BattleStations.SLOW, "after its %d shells a roof gun fires the odd one only (%s)" % [BattleStations.SHELLS, steps])
 	big.global_position = op.global_position + Vector3(5000, 0, 0)
