@@ -4729,7 +4729,7 @@ func under_sight(ship: Node) -> Array:
 		return []
 	var part := -1
 	var near := Unit.CELL * 2.0
-	for i: int in best.types.size() if least <= 0.0 else 0:
+	for i: int in best.types.size() if least <= 0.0 and not BattleStations.no_part(ship, best) else 0:
 		if best.part_gone(i):
 			continue
 		var to: Vector3 = best.global_transform * best.cell_pos(i) - from

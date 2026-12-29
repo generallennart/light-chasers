@@ -78,19 +78,13 @@ func _miner() -> String:
 	await _wait(hud.FULL_SAID + 0.5)
 	if hud.full_centre.size.x > 0.0:
 		return "HOLD FULL stays at the centre"
-	var r: Rect2 = hud.full_plate
-	if hud._miner != [true, true] or r.size.x <= 0.0:
-		return "a full hold is not said (%s, %s)" % [hud._miner, r]
-	if not hud.get_viewport_rect().encloses(r):
-		return "HOLD FULL leaves the screen: %s" % r
-	for b: Rect2 in Clarity.hud_blocks + [Clarity.travel_row_rect, Clarity.status_block, Clarity.own_ship_rect]:
-		if b.intersects(r):
-			return "HOLD FULL at %s lies on %s" % [r, b]
+	if hud._miner != [true, true]:   # the ship bar's line has it from here on (vision, 29 Dec: said once)
+		return "a full hold does not stay on N (%s)" % [hud._miner]
 	econ.store().take(_me, "ferrite_ore", 1e6)
 	hud._full_at = -100.0
 	Clarity.hint_t = 0.0
 	await _wait(0.8)
 	await _snap("hold_free")
-	if hud._miner != [true, false] or hud.full_plate.size.x > 0.0:
+	if hud._miner != [true, false]:
 		return "there is room again, and HOLD FULL stays"
 	return ""

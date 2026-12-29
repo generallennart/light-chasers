@@ -130,6 +130,12 @@ func _draw() -> void:
 	Clarity.gun_sight_at = p
 	# No region's name lies across what you aim at.
 	Clarity.add_mark(to_global_rect(Rect2(p - Vector2(24, 24), Vector2(48, 48))))
+	far_said = far_words(arena, ship, guns, tgt) if alive > 0 else ""
+	if far_said != "":   # under the word at the cross, whether they bear or not
+		_label(font, p + Vector2(0, 20 if ok == 0 else 0), far_said, Color(1, 1, 1, 0.9))
+	shells_said = BattleStations.shell_words(ship, guns) if alive > 0 and BattleStations.has(ship) else ""
+	if shells_said != "":
+		_label(font, p + Vector2(0, (20 if ok == 0 else 0) + (20 if far_said != "" else 0)), shells_said, Color(1, 1, 1, 0.9))
 	if alive == 0:
 		_x(p, BAD)   # the big line and the tiles have the word (vision, 28 Dec: said seven times)
 	elif ok == 0:
@@ -145,7 +151,8 @@ func _draw() -> void:
 				aim_word = ("AIM RIGHT" if av.x > 0.0 else "AIM LEFT") if absf(av.x) >= absf(av.y) else ("AIM DOWN" if av.y > 0.0 else "AIM UP")
 		var turn := _turn_word(ship, g, dir).to_lower().replace("turn ", "turns ").replace("nose ", "noses ")
 		if why == "slow":
-			_label(font, p, "TOO SLOW TO FOLLOW A SHIP THIS SMALL", BAD)
+			var by_hand: bool = guns.any(func(i: int) -> bool: return BattleStations.by_hand(ship, i))
+			_label(font, p, "SHIPS THIS SMALL: WITHIN %d m" % int(BattleStations.HAND_REACH) if by_hand else "TOO SLOW TO FOLLOW A SHIP THIS SMALL", BAD)
 			return
 		var still: bool = ship.design.get("base", false)   # a base turns for nobody
 		_label(font, p, blocked_words("" if still else clears(ship, g, ControlLinks.dir_of(ship, g, eye, dir, reach))) if why == "blocked" \
@@ -167,6 +174,21 @@ func _draw() -> void:
 		# Counted once: with a target, or many guns, the bar's head word has it.
 		if ok < alive and eye < 0 and not (tgt and tgt.alive):
 			_label(font, p, "%d OF %d GUNS BEAR" % [ok, alive], SIGHT)
+
+
+var shells_said := ""   # guard: what the roof guns have left, as written
+var far_said := ""   # guard: the line about far shots, as written
+
+## At an Outpost's roof guns, a part chosen, and nobody near enough to hit one
+## (BattleStations.scatter; vision, 29 Dec: the seat says the truth).
+static func far_words(arena_: Node, ship: Node, guns: Array, t: Node) -> String:
+	if t != null and t.alive and BattleStations.no_part(ship, t):
+		# Farther out nothing hits it at all, and the lines above say so (QA, 29 Dec).
+		return BattleStations.SMALL_WORDS if ship.global_position.distance_to(t.global_position) <= BattleStations.HAND_REACH else ""
+	if t == null or not t.alive or ship.target_module < 0 or not guns.any(func(i: int) -> bool: return ship.hp[i] > 0.0 and BattleStations.scatter(ship, i, arena_) > 0.0 \
+			and ship.global_position.distance_to(t.global_position) <= Gunnery.reach_on(ship, i, t)):
+		return ""
+	return "FAR SHOTS HIT THE SHIP, NOT THE MARKED PART"
 
 
 var arc_said := ""   # guard: the line past the edge of the arc, "" = not said

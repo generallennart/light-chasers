@@ -248,7 +248,7 @@ func _seat_short(ship: Node, st: String, t: Node) -> bool:
 	var far := 0.0
 	for g in ship.types.size():
 		if ship.hp[g] > 0.0 and Defs.MODULES[ship.types[g]].has("weapon") and ControlLinks.gun_seat(ship, g, ship.control_guns) == st:
-			far = maxf(far, Defs.part_reach(ship.types[g]))
+			far = maxf(far, Gunnery.reach_on(ship, g, t))
 	return far > 0.0 and Clarity.range_to(t.global_position) > far
 
 
@@ -629,14 +629,16 @@ func _draw() -> void:
 	# the one range source, reach = the longest gun that can fire.
 	var reach := 0.0
 	for gi in can_fire:
-		reach = maxf(reach, Defs.part_reach(ship.types[gi]))
+		reach = maxf(reach, Gunnery.reach_on(ship, gi, t))
 	var t_dist: float = Clarity.range_to(t.global_position) if (t != null and t.alive) else 0.0
 	# A gun that does not reach your target is not ready either (vision, 28 Dec):
 	# its tile stays dark under the grey cap. All of them: the head says so.
 	for g in guns:
-		var own_reach := Defs.part_reach(ship.types[g])
+		var own_reach := Gunnery.reach_on(ship, g, t)
 		if t != null and t.alive and own_reach > 0.0 and t_dist > own_reach * (EDGE if short.has(g) else 1.0):
 			short[g] = true
+			if why.get(g, "") == "slow":   # by hand it is the way, not the turning (roof guns)
+				why.erase(g)
 		else:
 			short.erase(g)
 	var far: bool = reach > 0.0 and can_fire.all(func(gi): return short.has(gi) or Defs.part_reach(ship.types[gi]) <= 0.0)
@@ -1012,6 +1014,17 @@ func _draw() -> void:
 	var tool: String = controller.tool_words(ship, seat)
 	if tool == "" and ore:
 		tool = GunCut.cue(controller.arena, ship, controller._turret_pos(ship, seat), controller._aim_dir(ship))
+	# Who mines reads how to cut. What goes off, or is off, is news to them for a
+	# moment; the ship bar keeps it.
+	if ore and tool != "" and (note.begins_with("OFF:") or note != "" and note == HelmLines.goes_off(ship)):
+		var what_off := note.get_slice(" IN ", 0)
+		if what_off != _ore_told:
+			_ore_told = what_off
+			_ore_at = Defs.game_time()
+		if Defs.game_time() - _ore_at > ORE_NEWS:
+			note = ""
+	elif not ore:
+		_ore_told = ""
 	if note == "" or ((tool.contains(" HOLD") or Grinder.is_meal(tool)) and (note.begins_with("OFF") or ink != READY)):
 		note = ""
 		tool_now = tool
@@ -1083,6 +1096,9 @@ static func _others_off(ship: Node, seat: String) -> bool:
 ## with Tab; after that how much, and the key (clutter plan, 14).
 const OFF_WHOLE := 6.0   # s
 var _off_told := ""
+const ORE_NEWS := 3.0   # s
+var _ore_told := ""
+var _ore_at := -100.0
 var _off_at := -100.0
 
 
