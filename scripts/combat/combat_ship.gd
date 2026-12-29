@@ -359,6 +359,8 @@ func setup(data: Dictionary) -> void:
 		# digs to reach the vault). Systems keep their normal HP.
 		if design.has("structure_hp") and c[0] in STRUCTURE_PARTS:
 			m *= float(design.structure_hp)
+		elif c[0] == "cargo" and design.has("store_hp"):
+			m *= float(design.store_hp)
 		elif c[0] == "vault" and design.has("vault_hp"):
 			m *= float(design.vault_hp)
 		elif design.has("reactor_hp") and Defs.family(c[0]) == "reactor":

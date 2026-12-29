@@ -23,6 +23,9 @@ const GATE_REACH := 150.0
 const ROAM_RESPAWN := 300.0
 const LEASH := 2200.0            # guards turn back this far from their nest
 const NEST_NAME := "Pirate Nest"
+## A nest's storage rooms take this many times what a ship's do. From behind nothing
+## stands in front of them: at 1 two Rangers had them open 17 to 22 s after the first hit.
+const NEST_STORE_HP := 8.0
 const SHIPS := ["Dart", "Mosquito"]
 ## The hard group (vision 25 Dec, specs/npc-hands-plan.md): one in every four is
 ## led by one Mallet, never more. Its rocket steers itself, whoever fires it, so
@@ -112,7 +115,7 @@ static func nest_design() -> Dictionary:
 	for n in guns.size():
 		var g: Array = guns[n]
 		cells.append([g[0], g[1] - 2, g[3], g[2] - 2, "gun%d" % (n + 1), g[4]])
-	return {"name": NEST_NAME, "note": "Pirate nest: a small base with its guards.", "cells": cells, "base": true, "pirate": true}
+	return {"name": NEST_NAME, "note": "Pirate nest: a small base with its guards.", "cells": cells, "base": true, "pirate": true, "store_hp": NEST_STORE_HP}
 
 
 func _spawn_world() -> void:
@@ -180,7 +183,7 @@ func nests() -> Array:
 	return out
 
 
-## "Holds 160 Volatiles, 16 Neutronium. Heavy guns to the front. Two guards.", for who points at it on
+## "Holds 160 Volatiles, 16 Neutronium. Heavy guns to the front, open from behind. Two guards.", for who points at it on
 ## the map and has scouted its system.
 static func nest_words(n: Array) -> String:
 	var goods := PackedStringArray()
@@ -188,7 +191,7 @@ static func nest_words(n: Array) -> String:
 		if n[2][kind] >= 1.0:
 			goods.append("%d %s" % [int(n[2][kind]), Items.KINDS[kind].name])
 	return ("Holds %s. " % ", ".join(goods) if not goods.is_empty() else "") \
-		+ "Heavy guns to the front. " + ["No guards.", "One guard.", "Two guards.", "Three guards."][clampi(n[3], 0, 3)]
+		+ "Heavy guns to the front, open from behind. " + ["No guards.", "One guard.", "Two guards.", "Three guards."][clampi(n[3], 0, 3)]
 
 
 ## Where in this run of four groups the led one comes: by chance, so that
