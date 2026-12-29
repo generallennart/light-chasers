@@ -65,6 +65,8 @@ static func _ink(team: int) -> StandardMaterial3D:
 	ink.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	ink.cull_mode = BaseMaterial3D.CULL_BACK   # create_outline flips winding
 	ink.albedo_color = Clarity.hull(team).darkened(0.7)
+	if RoomLook.calm:   # pale: the suit is a middle grey and so is many a floor, this line is lighter than either
+		ink.albedo_color = Clarity.hull(team).lerp(Color.WHITE, 0.7)
 	return ink
 
 

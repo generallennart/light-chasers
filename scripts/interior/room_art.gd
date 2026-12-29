@@ -1010,6 +1010,8 @@ static func _key_light(b: Dictionary, f: String, w: int, h: int) -> void:
 	light.name = "Key"
 	light.position = pos
 	light.light_color = col
+	if RoomLook.calm:   # the floor has a light of its own: people must not bleach in this one
+		energy *= 0.7
 	light.light_energy = energy
 	light.omni_range = rng
 	light.omni_attenuation = 1.4

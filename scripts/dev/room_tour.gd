@@ -8,7 +8,7 @@ extends Node
 ## @shell:23 (any storable kind): that is all the ship has in its hold.
 ## @out: the bay's drone is started. @battery, @hold-ferrite: in my hands.
 ## @run: a saw turns. @forming-20: somebody is coming back since 20 s. --tour-film=N: N pictures in a row instead of one.
-## @seen: people in the four nearest rooms, no air in the fifth. @gasp: no air in the nearest.
+## @seen: people in the four nearest rooms, no air in the fifth; measures whether they stand out (STANDS OUT PASS). @gasp: no air in the nearest.
 ## --tour-round: as QA stands (vision's rule, 24 Dec): from the first step inside
 ## and from the middle, looking four ways: eight stills, _d0.._d3 and _m0.._m3.
 ## --tour-shift=X,Z: metres off the room's middle. --tour-secs=N: wait per room.
@@ -90,6 +90,8 @@ func _ready() -> void:
 			await tree.process_frame
 		var ms := (Time.get_ticks_usec() - t0) / 1000.0 / PERF_FRAMES
 		get_viewport().get_texture().get_image().save_png("%s%s.png" % [prefix, r.replace("@", "_").replace(":", "_")])
+		if state == "seen":
+			await _stands_out(r)
 		for k in film:
 			if state == "run":
 				_set_state(s, i, state)
@@ -103,7 +105,60 @@ func _ready() -> void:
 			ms])
 		if state != "":
 			undo.call()
+	if _judged > 0:
+		print("STANDS OUT %s (%d figures)" % ["PASS" if _pale == 0 else "FAIL: %d of them" % _pale, _judged])
 	tree.quit(0)
+
+
+## Vision, 29 Dec: a person is at least 20 grey steps (of 255) from the floor they
+## stand on, whatever room they are in. @seen measures it: one picture with the
+## figure, one without; its middle grey against the floor under its lower half.
+const STAND_OUT := 20.0
+var _seen := []   # [figure, the room it stands in]
+var _judged := 0
+var _pale := 0
+
+func _stands_out(from: String) -> void:
+	var cam := get_viewport().get_camera_3d()
+	for q: Array in _seen:
+		var f: Node3D = q[0]
+		var at: Vector3 = f.global_position
+		if cam.is_position_behind(at):
+			continue
+		var mid := cam.unproject_position(at)
+		var far := cam.unproject_position(at + cam.global_basis.y * f.global_basis.y.length() * 0.8).distance_to(mid)
+		var size := get_viewport().get_visible_rect().size
+		var pic: Array[Image] = []
+		for show in [true, false]:
+			f.visible = show
+			for k in 3:
+				await get_tree().process_frame
+			await RenderingServer.frame_post_draw
+			pic.append(get_viewport().get_texture().get_image())
+		f.visible = true
+		var scale := pic[0].get_width() / size.x
+		var on := []
+		var under := []
+		for y in range(maxi(0, int((mid.y - far) * scale)), mini(pic[0].get_height(), int((mid.y + far) * scale))):
+			for x in range(maxi(0, int((mid.x - far) * scale)), mini(pic[0].get_width(), int((mid.x + far) * scale))):
+				var a := pic[0].get_pixel(x, y)
+				var b := pic[1].get_pixel(x, y)
+				if absf(a.r - b.r) + absf(a.g - b.g) + absf(a.b - b.b) < 0.06:
+					continue
+				on.append((a.r * 0.299 + a.g * 0.587 + a.b * 0.114) * 255.0)
+				if y > mid.y * scale:
+					under.append((b.r * 0.299 + b.g * 0.587 + b.b * 0.114) * 255.0)
+		if on.size() < 300 or under.size() < 60:
+			continue   # hidden by a wall or a plate
+		on.sort()
+		under.sort()
+		# Its middle grey, or the line round it (the lightest tenth), whichever stands off.
+		var floor_grey: float = under[under.size() / 2]
+		var gap: float = maxf(absf(on[on.size() / 2] - floor_grey), absf(on[on.size() * 9 / 10] - floor_grey))
+		_judged += 1
+		if absf(gap) < STAND_OUT:
+			_pale += 1
+		print("STANDS OUT %s: %s in %s is %.0f, its line %.0f, its floor %.0f, %s" % [from, q[2], q[1], on[on.size() / 2], on[on.size() * 9 / 10], floor_grey, "ok" if absf(gap) >= STAND_OUT else "TOO CLOSE"])
 
 
 func _look_round(s: Node, i: int, me: int, name: String) -> void:
@@ -278,11 +333,27 @@ func _set_state(s: Node, i: int, state: String) -> Callable:
 				f.position = s.interior._deck(rooms_by[near[k]][1].y).transform.affine_inverse() * ShipInterior.tile_center(rooms_by[near[k]][1])
 				f.rotation.y = 2.4
 				figs.append(f)
+				_seen.append([f, s.types[near[k]], ["teammate", "boarder", "crewmate", "watch drone"][k]])
 				print("ROOM TOUR seen: ", s.types[near[k]])
+			var hall := []   # and a boarder in the nearest corridor and in this very room
+			for t: Vector3i in ShipInterior.tiles(s):
+				if t.y == s.cells[i].y and ShipInterior.is_structure(s.types[ShipInterior.tiles(s)[t][0]]) and ShipInterior.walkable(s, t):
+					hall.append(t)
+			hall.sort_custom(func(a, b): return ShipInterior.tile_center(a).distance_to(spot(s, i)) < ShipInterior.tile_center(b).distance_to(spot(s, i)))
+			for q in [["corridor", ShipInterior.tile_center(hall[0]) if not hall.is_empty() else Vector3.INF], ["own room", spot(s, i) + Vector3(0.75, 0, 0.5)]]:
+				if q[1] != Vector3.INF:
+					var f := RoomArt.crew_figure(1 - s.team, "human")
+					var dk: Node3D = s.interior._deck(s.cells[i].y)
+					dk.add_child(f)
+					f.position = dk.transform.affine_inverse() * q[1]
+					f.rotation.y = 2.4
+					figs.append(f)
+					_seen.append([f, q[0], "boarder"])
 			if near.size() > 4:
 				for c in s.cells_of(near[4]):
 					s.air[c] = 0.0
 			return func():
+				_seen.clear()
 				for f in figs:
 					f.queue_free()
 		"air0":
