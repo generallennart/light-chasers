@@ -18,6 +18,8 @@ var q := {}              # the yard's quote for the drawing as it stands
 var state := ""          # "" = may be ordered, "same", "waits" = ordered, nothing taken off yet, "works"
 var _key := []
 
+const BY_HAND := "Done sooner if you hold %s in a room not built yet."
+
 
 func _init(builder) -> void:
 	b = builder
@@ -150,10 +152,10 @@ func _say(arena: Node, s: Node, d: Dictionary) -> void:
 	b.main_button(btn, state == "" and not q.same and not b.to_print)
 	price.text = ""
 	if state == "works":
-		words.text = "The yard is at work on your ship. If you leave now, the dock builds the rest when you come back."
+		words.text = "The yard is at work on your ship. If you leave now, the dock builds the rest when you come back. " + BY_HAND % Keybinds.label("fix")
 		var me: Dictionary = arena.crew.get(arena.multiplayer.get_unique_id(), {})
 		if me.get("seat", "") == "" and s.count_brains() == 0:
-			words.text = "The yard is at work on your ship. Your old cockpit is off: you stand, and sit again when the new one is there."
+			words.text = "The yard is at work on your ship. Your old cockpit is off: you stand, and sit again when the new one is there. " + BY_HAND % Keybinds.label("fix")
 	elif state == "waits":
 		btn.text = "  CALL IT OFF  "
 		words.text = "Your change %s. Nothing has been taken off. Leave and it waits for you." % (plain(j[13][1]) if str(j[13][1]) != "" else before(arena, s.ship_id))
@@ -165,7 +167,7 @@ func _say(arena: Node, s: Node, d: Dictionary) -> void:
 		if not kept.is_empty():
 			words.text += "\nThe yard has set aside %s for it from your store. They come back if you leave or call it off." % " and ".join(kept)
 	elif q.same:
-		words.text = "This is your ship as it flies. Change it here, then the yard fits the change to it."
+		words.text = "This is your ship as it flies. Change it here, then the yard fits the change to it. Or pick a bigger ship from the list below: the yard grows yours into it."
 	else:
 		var have: Dictionary = arena.economy.team_refined(s.team)
 		var all := []

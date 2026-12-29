@@ -93,6 +93,8 @@ const ANSWERS := ["TARGET ", "No enemy in sight", "GUN VIEW", "FREE ROLL", "NO P
 static func rank_of(text: String) -> int:
 	if text.begins_with("Running slow") or text == Objectives.WIN:   # how the match is won waits while a danger stands (vision, 28 Dec: it stood over SAW IN YOUR SAW ARM)
 		return HINT
+	if StaysOn.is_line(text):
+		return REPLY
 	if NearEnd.is_line(text):
 		return ENDS   # it waited 7 s behind GUN 1 BROKEN and an ally's wreck
 	if text.begins_with(TAKING) or text.begins_with("SHIP LOST") or text.contains(" SHOOTS AT YOU:") \
@@ -210,6 +212,11 @@ func say(text: String, rank: int, t: float, fight: bool, blocked := false) -> bo
 		now = {}   # they are not there any more: a wrong room helps nobody
 	if blocked and text.begins_with(TAKING):
 		return false
+	if StaysOn.is_line(text):   # P again: the last answer is not true any more
+		if StaysOn.is_line(now.get("text", "")):
+			now = {}
+		if StaysOn.is_line(aside.get("text", "")):
+			aside = {}
 	var e := {"text": text, "rank": rank, "t0": t, "left": stay_of(rank, text)}
 	if rank == REPLY and (blocked or hush or (fight and not _may_cut(e, t))):
 		aside = {"text": text, "until": t + ASIDE_STAY}
@@ -323,6 +330,14 @@ func drop_all(tail: String) -> bool:
 
 func holds(text: String) -> bool:
 	return text in [now.get("text", ""), aside.get("text", "")] or waiting.any(func(w): return w.text == text)
+
+
+## What a first match teaches: nobody needs it this second, so it never stands over a
+## question, a page or the yard (vision, 29 Dec: PlayerController.tips_shut).
+const YARD_TIP := "Your saved ships print at the shipyard: Y (also in F1)."
+
+static func is_tip(text: String) -> bool:
+	return text == Objectives.WIN or text == YARD_TIP
 
 
 ## Per frame. True when another notice stands than before (or none).
