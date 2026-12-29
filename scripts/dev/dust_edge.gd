@@ -91,17 +91,6 @@ func _run() -> void:
 			for r in runs:
 				var s = arena.ships.get(r.id)
 				if r.t < 0.0 and s:
-					if s.cruise_state == 0 and arena._time - t0 > 20.0:
-						var sd: Dictionary = r.sys
-						var w: Vector3 = g.way_round(s, r.to)
-						var lp: Vector3 = s.global_position - sd.offset
-						var free := []
-						for j in 16:
-							var dd := Vector3.FORWARD.rotated(Vector3.UP, TAU * j / 16.0)
-							var far := 0
-							while far < 5000 and not Phenomena.grit_at(sd, lp + dd * far, g.phenomena.clock()):
-								far += 250
-							free.append(far / 1000.0)
 					print("EDGE t %.0f #%d left %.1f km v %.0f cruise %d '%s'" % [arena._time - t0, r.id, s.global_position.distance_to(r.to) / 1000.0, s.velocity.length(), s.cruise_state, s.jump_note])
 	for r in runs:
 		var s = arena.ships.get(r.id)
