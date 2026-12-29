@@ -1055,12 +1055,15 @@ func _air_plate(vs: Vector2, seated: bool) -> void:
 
 ## A friend wants my station (SeatSwap): once and small, over the weapon bar.
 ## What saves you goes before it, and it covers nothing that is there.
+var _knocked := {}       # the question that was heard
 var asked_drawn := []   # guard: [words, rect] of the row last frame, [] = none
 
 func _asked_row(vs: Vector2) -> void:
 	var was: Rect2 = asked_drawn[1] if not asked_drawn.is_empty() else Rect2()
 	asked_drawn = []
 	var a: Dictionary = controller.my().get("asked", {})
+	if a.is_empty():
+		_knocked = {}
 	if a.is_empty() or not air_drawn.is_empty() or controller._incoming.text != "" or Clarity.dialog_open() or arena.person_stun(multiplayer.get_unique_id()) > 0.0:
 		return
 	var who := SeatSwap.who(a.by)
@@ -1089,6 +1092,9 @@ func _asked_row(vs: Vector2) -> void:
 	Clarity.key_string(self, _font, kr.position + Vector2(8.0, 17.5), cap, 15, Clarity.ACT)
 	_text(Vector2(kr.end.x + 8.0, r.position.y + 23.0), act, 16, Clarity.ACT)
 	asked_drawn = ["%s: %s %s" % [words, cap, act], r]
+	if _knocked != a:   # with the row, once for each time they ask
+		_knocked = a.duplicate()
+		Sfx.ui("seat_knock", Sfx.level("seat_knock") + 4.0)   # ui() takes 4 off
 
 
 ## A fire anywhere in the room of tile t: it is at you in seconds.

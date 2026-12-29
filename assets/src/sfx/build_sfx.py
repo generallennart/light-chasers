@@ -1072,3 +1072,6 @@ out("plate_bolt", [[L(F("v22", 349398), start=t, dur=0.3, pitch=0.85, hp=200, fo
 out("post_silent", [[L(F("v22", 866648), start=24.3, dur=2.6, pitch=0.75, hp=110, fin=0.02, fout=0.5)]], tilt=(0.4, 0.4), peak=-3.0)
 # The last warning before your ship is lost (NearEnd's plate): the stall horn of a real light aeroplane, two blasts.
 out("alert_end", [[L(S("Beechcraft Baron 58 - t12"), start=12.0, at=t, dur=d, hp=250, lp=5000, fin=0.004, fout=0.05) for t, d in ((0.0, 0.26), (0.36, 0.5))]], tilt=(0.5, 0.5))
+# ==== after v0.21: a friend stands at your station and wants it (28 Dec) ============================
+# Knuckles on a metal door, one quick knocking. A tap on the hull (damage) is one dull blow, this is two light ones.
+out("seat_knock", [[L(F("v22", 661640), start=0.17, dur=0.42, pitch=1.25, hp=600, fout=0.12, snap=True)]], tilt=(0.5, 0.5))
