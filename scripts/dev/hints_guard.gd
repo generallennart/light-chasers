@@ -9903,6 +9903,7 @@ func _vault_shuts() -> String:
 	big[0] = arena.ships.get(id)
 	big[0].set_meta("flew", 977)
 	big[1] = true
+	Sfx._voices.erase("vault_shut")
 	await _wait(1.6)
 	r = reads.call()
 	await _snap("vault_shut", true)
@@ -9923,6 +9924,10 @@ func _vault_shuts() -> String:
 	if out == "" and inside != "VAULT SHUT: a frigate is near, the big guns fire":
 		out = "the defender reads '%s'" % inside
 	# A ship they cannot see is never the reason.
+	await _wait(1.5)
+	var clanks := func() -> int: return Sfx._voices.get("vault_shut", []).size()
+	if out == "" and clanks.call() != 1:
+		out = "the shutters land with %d clanks, not 1 (guards with sound need xvfb)" % clanks.call()
 	big[0].cloak = Cloak.HIDDEN
 	if out == "" and (not Cloak.hides(big[0], int(base.team)) or VaultWords.new().news(arena, base) != "VAULT SHUT: the big guns fire"):
 		out = "a cloaked frigate is given away: '%s'" % VaultWords.new().news(arena, base)
@@ -9936,6 +9941,11 @@ func _vault_shuts() -> String:
 		out = "20 s after the frigate it still reads %s" % [reads.call()]
 	if out == "" and BattleStations.told(base):
 		out = "a guest still reads SHUT"
+	# Opening is silent, and shut again in the same raid it has been heard.
+	big[1] = true
+	await _wait(3.5)
+	if out == "" and clanks.call() != 1:
+		out = "opened and shut again in one raid: %d clanks, not 1" % clanks.call()
 	if out == "" and heard.size() != 1:
 		out = "one raid, told %d times" % heard.size()
 	_ctl.said.disconnect(hear)
