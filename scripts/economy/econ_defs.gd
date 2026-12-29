@@ -185,9 +185,11 @@ const ABUNDANCE := {"absent": 0.0, "scarce": 0.5, "normal": 1.0, "rich": 2.0}
 # https://claude.ai/artifact/DTz48HamP6TQDZtjCFaf9t) -----------------------------
 ## Chunk edge in metres; rocks bigger than 6 chunks across use bigger chunks.
 const CHUNK := 6.0
-## Ore one chunk holds: small enough that a laser breaks one loose every
-## ~12 s (toughness ORE_TOUGH_PER_VALUE per value), so cutting reads.
-const ORE_PER_CHUNK := 4.0
+## Ore one piece holds. Few and large pieces read as a rock, and a mouse stays on
+## them (vision, 30 Dec; it was 4 until then): the rock holds the same ore.
+const ORE_PER_CHUNK := 10.0
+const PIECE_PICKUP := 8.0      # at most this much floats free in one crate: two storage squares
+const RARE_PER_CHUNK := 4.0   # rare matter keeps small pieces: few units, whole ones
 ## Refined material one salvage pickup holds (cut loose from a wreck).
 const SALVAGE_PICKUP := 8.0
 ## Toughness a mining laser cuts per second, and what chunks take: a rock

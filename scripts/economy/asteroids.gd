@@ -58,11 +58,11 @@ static func ore_share(r: float) -> float:
 ## shows progress every few seconds and every pickup fits a hold. Capped at
 ## about MAX_CHUNKS per rock; barren rock keeps the plain 6 m lattice.
 const MAX_CHUNKS := 900.0
-static func chunk_size(r: float, amount: float = 0.0) -> float:
+static func chunk_size(r: float, amount: float = 0.0, per_piece := EconDefs.ORE_PER_CHUNK) -> float:
 	var vol := 4.19 * r * r * r
 	if amount <= 0.0:
 		return maxf(EconDefs.CHUNK, r / 6.0)
-	var total := maxf(1.0, amount / EconDefs.ORE_PER_CHUNK / ore_share(r))
+	var total := maxf(1.0, amount / per_piece / ore_share(r))
 	var c := pow(vol / total, 1.0 / 3.0)
 	c = maxf(c, pow(vol / MAX_CHUNKS, 1.0 / 3.0))
 	return clampf(c, 1.5, maxf(1.5, r))
@@ -86,7 +86,7 @@ func model(i: int) -> Dictionary:
 	var rare := Items.is_rare(info.material)
 	# Rare matter: chunks and cutting time of the Ferrite rock it replaces.
 	var worth: float = float(EconDefs.ore_info(info.material).value) / (EconDefs.RARE_ROCK_WORTH if rare else 1.0)
-	var c := chunk_size(r0, float(info.get("start", info.get("amount", 0.0))) * (worth if rare else 1.0) if minable(i) else 0.0)
+	var c := chunk_size(r0, float(info.get("start", info.get("amount", 0.0))) * (worth if rare else 1.0) if minable(i) else 0.0, EconDefs.RARE_PER_CHUNK if rare else EconDefs.ORE_PER_CHUNK)
 	var rng := RandomNumberGenerator.new()
 	var centre: Vector3 = arena.rocks[i][0]
 	rng.seed = hash(Vector3i(roundi(centre.x), roundi(centre.y), roundi(centre.z))) + i * 7919
@@ -345,12 +345,14 @@ func _break(i: int, j: int, by: Node = null) -> void:
 				var push: Vector3 = out * 2.5
 				if by != null:
 					push += (by.global_position - at).normalized() * 1.5
-				# Big rocks hold more per chunk: it breaks into several
-				# pickups of at most two squares each.
+				# It breaks into pickups of at most two squares each, all alike.
+				var share := n / ceilf(n / EconDefs.PIECE_PICKUP)
+				if Items.is_rare(info.material):
+					share = EconDefs.PIECE_PICKUP   # whole units
 				var left := n
 				var k := 0
 				while left > 0.01:
-					var part := minf(left, EconDefs.ORE_PER_CHUNK * 2.0)
+					var part := minf(left, share)
 					var jitter := Vector3(sin(k * 2.4), cos(k * 1.7), sin(k * 3.1)) * 0.8 * minf(k, 1)
 					econ.drift.spawn(EconDefs.rock_goods(info), part, at + jitter * m.c * 0.4, push + jitter, int(info.get("system", -1)))
 					left -= part

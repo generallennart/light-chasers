@@ -121,8 +121,30 @@ static func under(arena: Node, s: Node, from: Vector3, dir: Vector3, seat := "co
 static func click(arena: Node, s: Node, seat: String, from: Vector3, dir: Vector3) -> Array:
 	if not seat in SEATS:
 		return []
-	var at := under(arena, s, from, dir, seat)
+	var at := _bright_near(arena, s, from, dir, seat, under(arena, s, from, dir, seat))
 	return [] if not at.is_empty() and foe(arena, s, from, dir, seat) != 0 else at
+
+
+## Grey under the crosshair, ore close beside it: the click means the ore. A mouse
+## need not be exact, and where no ore can be seen near by the grey is cut as before.
+const SNAP := 5.0   # degrees
+
+static func _bright_near(arena: Node, s: Node, from: Vector3, dir: Vector3, seat: String, at: Array) -> Array:
+	if at.is_empty() or bright(arena.economy, at):
+		return at
+	var a = arena.economy.asteroids
+	var m: Dictionary = a.model(at[0])
+	var near_by := []
+	for j in m.pts.size():
+		if m.ore[j] == 1 and m.alive[j] == 1:
+			var off := dir.angle_to(a.world_of(at[0], j) - from)
+			if off < deg_to_rad(SNAP):
+				near_by.append([off, j])
+	near_by.sort()
+	for e: Array in near_by.slice(0, 4):   # the first of them that can be seen
+		if under(arena, s, from, (a.world_of(at[0], e[1]) - from).normalized(), seat) == [at[0], e[1]]:
+			return [at[0], e[1]]
+	return at
 
 
 const SEATS := ["control", "helm"]
