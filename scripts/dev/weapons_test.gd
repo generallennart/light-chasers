@@ -676,6 +676,13 @@ func _run() -> void:
 	op.target_id = 0
 	op.target_module = -1
 	think.call()
+	_check(op.target_id != 0 and op.target_module == -1, "the Outpost's staff mark no part of a small ship either")
+	var both: Array = arena.ships.values().filter(func(q): return q.team == raider.team and q.alive)
+	var classes: Array = both.map(func(q): return q.design.get("class", ""))
+	for q in both:
+		q.design["class"] = "Frigate"   # parts are marked on these only (BattleStations.no_part)
+	op.target_id = 0
+	think.call()
 	_check(op.target_module >= 0, "with a person at one gun the Outpost's staff still call a part to shoot at")
 	var helm := range(raider.types.size()).filter(func(i): return Defs.family(raider.types[i]) in ["helm", "bridge", "command"])[0] as int
 	op.target_id = raider.ship_id
@@ -687,6 +694,8 @@ func _run() -> void:
 	BaseBot.person_called(op)
 	think.call()
 	_check(op.target_id == raider.ship_id and op.target_module >= 0, "the ship a person picked stays picked, the staff call its parts")
+	for k in both.size():
+		both[k].design["class"] = classes[k]
 	arena.crew.erase(991)
 	_check(roofs.size() == 2 and bad.is_empty() and blind.size() <= 6, "both roof guns of the Outpost reach a frigate all round (guns %s, blind: %s)" % [roofs, blind.slice(0, 8)])
 
@@ -1307,8 +1316,30 @@ func _stations_check() -> void:
 	BattleStations.on(op, arena)
 	var calm: Array = state.call()
 	_check(calm == [false, "laser_heavy", 1.0], "a corvette and a frigate of its own do not send the Outpost to battle stations (%s)" % [calm])
-	big.global_position = op.global_position + Vector3(400, 0, 0)
+	big.global_position = op.global_position + Vector3(890, 0, 0)   # as far as its missiles fly
 	big.net_pos = big.global_position
+	var longest := ""   # what a raider can have that flies further than the roof guns
+	for t in Defs.MODULES:
+		var w: String = str(Defs.MODULES[t].get("weapon", ""))
+		if w != "" and not Defs.MODULES[t].get("hidden", false) and float(Defs.WEAPONS[w].get("damage", 0.0)) > 0.0 and Defs.WEAPONS[w].range >= BattleStations.reach():
+			longest += t + " "
+	var strays := [BattleStations.scatter(op, gun, arena)]
+	arena.ships[ids[1]].global_position += Vector3(0, 5000, 0)
+	strays.append(BattleStations.scatter(op, gun, arena))
+	strays.append(BattleStations.scatter(op, Array(op.types).find("laser_base"), arena))
+	var sight: GDScript = load("res://scripts/clarity/gun_sight.gd")
+	op.target_module = -1
+	var far := [sight.far_words(arena, op, [gun], big)]
+	op.target_module = 3
+	far.append(sight.far_words(arena, op, [gun], big))
+	big.global_position = op.global_position + Vector3(600, 0, 0)
+	far.append(sight.far_words(arena, op, [gun], big))
+	big.global_position = op.global_position + Vector3(890, 0, 0)
+	op.target_module = -1
+	_check(far == ["", "FAR SHOTS HIT THE SHIP, NOT THE MARKED PART", ""], "who marked a part reads past 640 m that far shots do not find it (%s)" % [far])
+	arena.ships[ids[1]].global_position -= Vector3(0, 5000, 0)
+	_check(strays == [0.0, BattleStations.FAR_SCATTER, 0.0], "with nobody nearer than 640 m the roof guns hit a ship, not a part of it (%s)" % [strays])
+	_check(longest == "rocket_l ", "no gun but the slow large missile outreaches an Outpost's roof guns (%s)" % [longest])
 	big.cloak = Cloak.HIDDEN
 	big.cloak_seen = 0
 	var hidden: Array = state.call()
@@ -1347,6 +1378,86 @@ func _stations_check() -> void:
 	await _frames(3)
 	var after: Array = state.call()
 	_check(after == calm, "with the frigate gone it stands down (%s)" % [after])
+	# A person at a roof gun: it follows a small ship and fires its shells, the one the staff have does not.
+	var small = arena.ships[ids[1]]
+	var roof: Array = range(op.types.size()).filter(func(i): return op.types[i] == "laser_heavy")
+	var keep: Dictionary = arena.crew.duplicate(true)
+	op.target_id = small.ship_id
+	var slow := func() -> Array: return roof.map(func(i): return [Gunnery.too_slow_for(op, i, small), BattleStations.weapon(op, i, arena)])
+	arena.crew = {1: {"team": 0, "ship": op.ship_id, "seat": op.seat_of[roof[0]], "walk": 0, "carry": 0, "hp": 100.0, "dead": 0.0}}
+	var hand: Array = slow.call()
+	var small_at: Vector3 = small.global_position
+	small.global_position = op.global_position + Vector3(0, 0, -700)
+	_check(slow.call().all(func(s): return s[0]) and roundf(Gunnery.reach_on(op, roof[0], small) * 0.98) == 640.0 and Gunnery.reach_on(op, roof[0], big) == 960.0, "by hand the roof guns reach a small ship to 640 m, a frigate to 960 m")
+	arena.crew[1].seat = "gun1"
+	_check(roundf(Gunnery.reach_on(op, roof[0], small) * 0.98) == 640.0, "nobody is sent to the roof guns for a small ship past 640 m")
+	small.global_position = small_at
+	var beside: Array = slow.call()
+	arena.crew[1].seat = op.seat_of[roof[0]]
+	const STAFF := [[true, "laser_heavy"], [true, "laser_heavy"]]
+	_check(roof.size() == 2 and hand == [[false, "laser_shell"], [false, "laser_shell"]] and beside == STAFF, "a person at the roof guns hits small ships with the shells of both, the staff there don't (%s, %s)" % [hand, beside])
+	var edge: int = range(small.types.size()).reduce(func(x, y): return x if absf(small.cell_pos(x).x) >= absf(small.cell_pos(y).x) else y)
+	small.global_position = op.global_position + Vector3(0, 0, -400)
+	arena.declare_tile(op.ship_id, small.ship_id, edge)
+	var marked := [op.target_id == small.ship_id, op.target_module]
+	var bow: Vector3 = (small.global_transform * small.cell_pos(edge) - op.global_position).normalized()
+	var w_roof: Dictionary = Defs.WEAPONS.laser_heavy
+	var places := {}
+	for v in 24:   # a volley each: always the hull, engines or shields, never the gun or the bridge pointed at
+		op.remove_meta("small_place")
+		var way: Vector3 = op._assist(bow, op.global_position, w_roof, 0.2, arena, "", true)
+		var at: int = op.get_meta("small_place")[1]
+		places[at] = way.angle_to(small.global_transform * small.cell_pos(at) - op.global_position) < 0.005 and Defs.family(small.types[at]) in Outpost.STAFF_AIM
+	var words: String = load("res://scripts/clarity/gun_sight.gd").far_words(arena, op, roof, small)
+	small.global_position = op.global_position + Vector3(0, 0, -900)
+	words += load("res://scripts/clarity/gun_sight.gd").far_words(arena, op, roof, small)   # nothing hits it there: not a word about parts
+	big.global_position = op.global_position + Vector3(400, 0, 0)
+	arena.declare_tile(op.ship_id, big.ship_id, edge)
+	var big_at: Vector3 = big.global_transform * big.cell_pos(edge) - op.global_position
+	var to_part: float = op._assist(big_at, op.global_position, w_roof, 0.2, arena, "", true).angle_to(big_at)
+	var big_mark: int = op.target_module
+	big.global_position = op.global_position + Vector3(5000, 0, 0)
+	op.target_id = small.ship_id
+	small.global_position = small_at
+	op.target_module = -1
+	_check(marked == [true, -1] and places.size() >= 3 and places.values().all(func(v): return v) and words == BattleStations.SMALL_WORDS,
+		"no part of a small ship can be marked at an Outpost's guns, every volley goes to another place on its hull (%s, %s, %s)" % [marked, places, words])
+	_check(big_mark == edge and to_part < 0.005, "a frigate's part they hit as marked (%s, %s)" % [big_mark, to_part])
+	op.hp[roof[0]] = 0.0   # one shot out: the same seat goes on with the other, there is no second to run to
+	_check(ShipInterior.seat_part(op, op.seat_of[roof[0]]) == roof[1] and op.seat_of.count(op.seat_of[roof[0]]) == 2, "both roof guns are one seat, it goes on with the one that is left")
+	op.hp[roof[0]] = op.max_hp[roof[0]]
+	var told := func() -> Array: return [Gunnery.roof_gun_words(op, small).get_slice(": ", 1), Gunnery.roof_seen_words(op, small) != ""]
+	var before: Array = told.call()
+	big.global_position = op.global_position + Vector3(1500, 0, 0)
+	var warned := [Gunnery.roof_seen_words(op, big)]
+	big.global_position = op.global_position + Vector3(5000, 0, 0)
+	warned.append(Gunnery.roof_seen_words(op, big))
+	_check(warned == ["ROOF LASERS reach you to 960 m", ""], "a frigate reads how far the roof guns reach before it is there (%s)" % [warned])
+	var at: Vector3 = op.to_global(op.cell_pos(roof[0]))
+	var shoots := func(at_it: Vector3) -> Array:
+		arena._spawn_proj_visual(-77, "laser_shell", at, (at_it - at).normalized() * 200.0, small.ship_id, op.ship_id, 0, op.seat_of[roof[0]])
+		arena._end_proj_visual(-77)
+		return told.call()
+	var wide: Array = shoots.call(small.global_position + Vector3(0, 200, 0))
+	var fired: Array = shoots.call(small.global_position)
+	const SPARED := ["too slow to hit a ship this small", false]
+	_check(before == SPARED and wide == SPARED and fired == ["can hit a ship your size to 640 m", true], "raiders read that a roof gun follows them once it has fired at one, not when somebody sits down (%s, %s, %s)" % [before, wide, fired])
+	for k in BattleStations.SHELLS:
+		BattleStations.volley(op, roof[0], arena)
+	var fed := func(secs: float) -> float:
+		op.get_meta("battle").until = Defs.game_time() - 1.0
+		op.get_meta("battle").fed = Defs.game_time() - secs
+		op.get_meta("battle").look = -1.0
+		BattleStations.on(op, arena)
+		return snappedf(op.get_meta("battle").shells[roof[0]], 0.1)
+	var held: float = fed.call(20.0)
+	arena.crew[1] = {"team": 0, "ship": 0, "seat": "", "walk": op.ship_id, "carry": 0, "hp": 100.0, "dead": 0.0}
+	var left: float = fed.call(20.0)
+	_check(held == 0.0 and left == snappedf(20.0 / BattleStations.REFILL, 0.1), "its shells come back once nobody sits there: %.1f, then %.1f after 20 s" % [held, left])
+	hand = slow.call()
+	_check(hand == [[true, "laser_heavy"], [true, "laser_heavy"]], "left to the staff both are too slow again (%s)" % [hand])
+	arena.crew = keep
+	op.target_id = 0
 	for id in ids:
 		var s = arena.ships[id]
 		s.alive = false

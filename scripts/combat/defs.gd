@@ -352,13 +352,15 @@ const WEAPONS := {
 	# Roof gun of a base: "tracks" = the only ship classes it can follow. Two of
 	# them together get through a frigate's shield; at 27 a bolt they killed
 	# every lone frigate, at 20 they broke its guns before the vault opened.
+	# Further than a frigate's missiles (900 m): at 640 m it stood at 690 m and
+	# opened the vault without a scratch (specs/base-outreached-plan.md).
 	"laser_heavy": {"type": Dmg.LASER, "damage": 9.0, "burst": 3, "burst_gap": 0.14, "speed": 480.0,
-		"charge": 5.0, "range": 640.0, "fuel": 1.6, "dmg_vs_shield": 0.5, "splash": 0.0,
+		"charge": 5.0, "range": 960.0, "fuel": 1.6, "dmg_vs_shield": 0.5, "splash": 0.0,
 		"battery": 4, "arc": 180.0, "pierce": 0, "barrels": 2, "look": "bolt", "size": [0.4, 9.0], "color": Color("ff5252"),
 		"tracks": ["Frigate", "Juggernaut", "Behemoth"]},
 	# What it fires at battle stations (BattleStations), while its shells last.
 	"laser_shell": {"type": Dmg.LASER, "damage": 36.0, "burst": 3, "burst_gap": 0.14, "speed": 480.0,
-		"charge": 5.0, "range": 640.0, "fuel": 1.6, "dmg_vs_shield": 0.5, "splash": 0.0,
+		"charge": 5.0, "range": 960.0, "fuel": 1.6, "dmg_vs_shield": 0.5, "splash": 0.0,
 		"battery": 4, "arc": 180.0, "pierce": 0, "barrels": 2, "look": "bolt", "size": [0.5, 10.0], "color": Color("ffb74d"),
 		"tracks": ["Frigate", "Juggernaut", "Behemoth"]},
 	# Lance: three heavy bolts that burn through a part each.

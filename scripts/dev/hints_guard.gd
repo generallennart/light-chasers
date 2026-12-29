@@ -95,7 +95,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _goal_fight, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _base_sees, _dead_base, _no_command, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _near_far, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _names_wait, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _end_orders, _deep_scan, _seat_gone, _dead_waits, _shot_off, _fires_at_us, _fires_at_helm, _who_holds, _gas_flash, _unheard, _not_yours, _core_and_seat, _door_drone, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dock_words, _mast, _own_marks, _friend_before, _mate_lost, _called_away, _told_grey, _arc_words, _news_still, _dense_tile, _deck_names, _deck_way, _finds, _vault_shuts, _greets, _jump_words, _dies]:
+	for part: Callable in [_goal, _goal_fight, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _base_sees, _dead_base, _roof_small, _no_command, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _near_far, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _names_wait, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _end_orders, _deep_scan, _seat_gone, _dead_waits, _shot_off, _fires_at_us, _fires_at_helm, _who_holds, _gas_flash, _unheard, _not_yours, _core_and_seat, _door_drone, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dock_words, _mast, _own_marks, _friend_before, _mate_lost, _called_away, _told_grey, _arc_words, _news_still, _dense_tile, _deck_names, _deck_way, _finds, _vault_shuts, _greets, _jump_words, _dies]:
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -3474,6 +3474,43 @@ func _foe_in_sight() -> String:
 
 ## Near is never slower than far (vision, 29 Dec): an enemy busy with somebody else
 ## lets a ship on its way there cruise until 480 m, and nobody in the fight out of it.
+## At an Outpost's gun with a small ship as target: the seat says at once, in white,
+## that no part of it can be chosen, and none can be marked. A frigate's can (vision, 29 Dec).
+func _roof_small() -> String:
+	var was: int = _me.ship_id
+	var base: Node = arena.economy.team_bases(int(_me.team))[0]
+	var out := ""
+	for row: Array in [["Ranger", BattleStations.SMALL_WORDS, -1], ["Vanguard", "", 0]]:
+		var away: Vector3 = base.global_basis * Vector3(0, 260, 340)
+		var foe: Node = await _foe(row[0], base.global_position + away)
+		foe.set_meta("tutorial_safe", true)
+		_hold = func() -> void:
+			foe.velocity = Vector3.ZERO
+			foe.inputs = {}
+			foe.global_position = base.global_position + away
+		var roof: int = Array(base.types).find(BattleStations.GUN)
+		arena._put_in_seat(1, base.ship_id, base.seat_of[roof])
+		arena._sync_crew.rpc(arena.crew)
+		arena.lock_target(base.ship_id, foe.ship_id)
+		await _wait(1.5)
+		var sights: Array = _ctl.find_children("*", "Control", true, false).filter(func(c): return "far_said" in c)
+		var sight: Control = sights[0] if not sights.is_empty() else null
+		var said: String = sight.far_said if sight != null else "no sight"
+		await _snap("roof_%s" % row[0].to_lower())
+		arena.declare_tile(base.ship_id, foe.ship_id, 0)
+		await _wait(0.3)
+		print("[hints] at the roof guns, %s: '%s', part marked %d" % [row[0], said, base.target_module])
+		if out == "" and (said != row[1] or base.target_module != row[2]):
+			out = "at the roof guns a %s reads '%s', marked part %d" % [row[0], said, base.target_module]
+		_hold = Callable()
+		foe.alive = false
+		arena.ships.erase(foe.ship_id)
+		foe.queue_free()
+		await _wait(0.3)
+	await _leave(was)
+	return out
+
+
 func _near_far() -> String:
 	var at: Vector3 = _me.global_position + Vector3(0, 4500, 0)
 	var st := {"gap": 1400.0, "mine": 100.0, "its": 100.0, "locks": -1}   # s since either was in action
