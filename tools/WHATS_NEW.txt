@@ -8,6 +8,9 @@ has another one.
   have not. Without its command deck two guns still fire if somebody sits there.
 - A lamp on every base gun shows whether it can fire. The gun control desk shows
   all of them at a glance.
+- THE OUTPOST'S ROOF GUNS are aimed by hand if you sit down at them, at small
+  ships too: 16 hard shells each, then weaker bolts. The shells come back when
+  the guns rest.
 - CHANGING A SHIP AT THE DOCK: build its new rooms by hand beside the yard (hold
   R), and it is ready sooner. A room is paid once, whoever builds it.
 - LOCKED ON, no ship flies faster than its own engines any more. Backing away
