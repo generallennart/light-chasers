@@ -324,7 +324,7 @@ func print_line() -> String:
 	if not _mine.is_empty():
 		var j: Dictionary = _mine[0]
 		if j.wait != "":
-			return "Your change %s" % str(j.wait).trim_suffix(", stays as it is until then")
+			return "Your change %s" % RefitBar.plain(j.wait)
 		if j.short != "":
 			return "%s: the yard waits for %s" % [j.name, Items.label(j.short)]
 		return "%s in %d s%s%s" % [(j.name + ": changed") if j.change else (j.name + ": ready"), ceili(j.left), ("" if j.change else " at your base") + ((", after %s" % j.after) if j.after != "" else ""),

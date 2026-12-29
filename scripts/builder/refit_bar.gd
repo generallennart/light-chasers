@@ -72,6 +72,11 @@ static func in_queue(arena: Node, ship_id: int) -> bool:
 	return not job(arena, ship_id).is_empty()
 
 
+## Why a change waits, without what this page says in its own words.
+static func plain(wait: String) -> String:
+	return wait.get_slice(", stays as", 0) if not "set aside" in wait else wait.get_slice(", ", 0)
+
+
 static func short(kind: String, has: float, needs: float) -> bool:
 	return has + 0.5 < needs
 
@@ -100,12 +105,17 @@ func _say(arena: Node, s: Node) -> void:
 	btn.add_theme_color_override("font_color", b.WARN)
 	price.text = ""
 	if state == "works":
-		words.text = "The yard is at work on your ship, all of it is paid. If you leave now, the dock builds the rest when you come back." if j[12].is_empty() \
-			else "The yard is at work on your ship. If you leave now, the dock builds the rest when you come back."
+		words.text = "The yard is at work on your ship. If you leave now, the dock builds the rest when you come back."
 	elif state == "waits":
 		btn.text = "  CALL IT OFF  "
-		var why := str(j[13][1]).trim_suffix(", stays as it is until then")
-		words.text = "Your change %s. Nothing has been taken off. Leave and it waits for you." % (why if why != "" else "is next in the yard")
+		words.text = "Your change %s. Nothing has been taken off. Leave and it waits for you." % plain(j[13][1] if str(j[13][1]) != "" else "is next in the yard")
+		# The store goes down meanwhile: said, or it reads as a fault (economy, 29 Dec).
+		var kept := []
+		for m in j[13][2]:
+			if j[13][2][m] >= 1.0:
+				kept.append("%s %s" % [Items.num(floorf(j[13][2][m])), Items.label(m)])
+		if not kept.is_empty():
+			words.text += "\nThe yard has set aside %s for it from your store. They come back if you leave or call it off." % " and ".join(kept)
 	elif q.same:
 		words.text = "This is your ship as it flies. Change it here, then the yard fits the change to it."
 	else:
@@ -121,8 +131,5 @@ func _say(arena: Node, s: Node) -> void:
 			all.append("costs nothing")
 		all.append("%d s" % ceili(maxf(q.time, RefitYard.MIN_TIME)))
 		price.text = " · ".join(all)
-		var big := "" if q.goes.is_empty() else RefitYard.too_big(arena.economy, s.team, q.cost)
-		var goes := RefitYard.goes_words(s, q.goes, MOST if big == "" else 1)
+		var goes := RefitYard.goes_words(s, q.goes, MOST)
 		words.text = ("Keeps all %d parts." % q.of if q.keeps == q.of else "Keeps %d of %d parts." % [q.keeps, q.of]) + ("" if goes == "" else " " + goes)
-		if big != "":
-			price.text += "\n[color=#%s]! %s.[/color]" % [b.WARN.to_html(false), big.left(1).to_upper() + big.substr(1).replace(". ", ".\n")]

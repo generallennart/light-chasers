@@ -264,25 +264,48 @@ func _refit_checks(b: Node) -> void:
 	_check(none.begins_with("This is the ship") and gunner.begins_with("Only the pilot") and yes == "" and twice.begins_with("The yard is changing"),
 		"only the pilot changes the ship, once at a time, and only if something changes %s" % [[none, gunner, yes, twice]])
 	_check(held and says.begins_with("waits for "), "the medbay stays until the store can pay what comes in its place (%s)" % says)
-	_check(RefitYard.call_off(econ, 990, id) == "" and econ.prints.is_empty() and arena.ships[id] == s and RefitYard.order(econ, 990, id, d) == "", "a change that waits is called off, and ordered again")
+	_check(econ.team_refined(0).get("ferrite", 0.0) == 0.0 and econ.prints[0].aside.get("ferrite", 0.0) == 5.0, "what comes in is set aside for the change that waits %s" % [econ.prints[0].aside])
+	var at_dock: Vector3 = s.global_position
+	s.global_position += Vector3(0, 9000, 0)
+	econ._step_prints(1.0)
+	_check(econ.team_refined(0).get("ferrite", 0.0) == 5.0 and econ.prints[0].wait == "waits until the ship is docked" and s.hp[med] > 0.0, "a ship that undocks has its change wait, and the store has its goods back")
+	s.global_position = at_dock
+	econ._step_prints(1.0)
+	var crew_me = arena.crew.get(1)
+	arena.crew[1] = {"team": 0, "ship": 0, "seat": "", "walk": b.ship_id, "dead": 0.0}
+	var off: Array = econ.print_lacks()
+	econ.cancel_print(0)
+	if crew_me == null:
+		arena.crew.erase(1)
+	else:
+		arena.crew[1] = crew_me
+	_check(econ.prints.is_empty() and econ.team_refined(0).get("ferrite", 0.0) == 5.0 and arena.ships[id] == s and s.hp[med] > 0.0, "a change that waits can be called off: all goods back, the ship as it was")
+	_check(absf(float(off[0].get("ferrite", 0.0)) - (ceilf(x.cost.ferrite) - 5.0)) <= 1.0, "what it lacks leaves out what is set aside %s of %s" % [off[0], x.cost])
+	RefitYard.order(econ, 990, id, d)
+	econ._step_prints(1.0)
+	_check(RefitYard.call_off(econ, 990, id) == "" and econ.prints.is_empty() and econ.team_refined(0).get("ferrite", 0.0) == 5.0, "so does the builder's CALL IT OFF")
+	RefitYard.order(econ, 990, id, d)
 	econ.set_materials(b, {"ferrite": 500.0, "volatiles": 300.0})
 	var have: Dictionary = econ.team_refined(0).duplicate()
 	var steps := 0
+	var after := {}
 	while not econ.prints.is_empty() and steps < 200:
 		econ._step_prints(0.5)
 		if steps == 0:
 			var fresh: Node = arena.ships[id]
 			_check(fresh != s and fresh.types.count("medbay") == 0 and range(fresh.types.size()).filter(func(i): return fresh.types[i] == "storage_l" and fresh.hp[i] <= 0.0).size() == 1, "the old room goes first, the new one stands there as a planned part")
-			var left: Dictionary = econ.team_refined(0).duplicate()
-			_check(RefitYard.call_off(econ, 990, id).begins_with("Too late"), "a change that has begun is not called off")
-			_check(EconDefs.value_of(have) - EconDefs.value_of(left) == x.value and econ.print_lacks()[0].is_empty(), "all of it is paid when the old room goes")
-			econ.set_materials(b, {"ferrite": 0.0, "volatiles": 0.0})   # somebody spends the rest: the ship is finished all the same
+			after = econ.team_refined(0).duplicate()
+			_check(RefitYard.call_off(econ, 990, id).begins_with("Too late") and econ.print_lacks()[0].is_empty(), "a change that has begun is not called off, and lacks nothing")
+			econ.set_materials(b, {})   # somebody spends all the rest: what replaces the old room is paid already
 		steps += 1
 	var now: Node = arena.ships[id]
-	var after: Dictionary = econ.team_refined(0)
+	var spent := {}
+	for m in have:
+		if have[m] - after.get(m, 0.0) > 0.01:
+			spent[m] = have[m] - after.get(m, 0.0)
 	var built: Array = range(now.types.size()).filter(func(i): return now.types[i] == "storage_l" and now.hp[i] == now.max_hp[i])
-	_check(built.size() == 1 and x.words == "Goes: Medbay. Nothing back for it." and EconDefs.value_of(after) == 0.0 and absf(steps * 0.5 - x.time) <= 1.0,
-		"the new rooms stand after %.1f s (%.1f) though the store was emptied meanwhile, %s" % [steps * 0.5, x.time, x.words])
+	_check(built.size() == 1 and x.words == "Goes: Medbay. Nothing back for it." and EconDefs.value_of(spent) == x.value and absf(steps * 0.5 - x.time) <= 1.0,
+		"the new rooms stand after %.1f s (%.1f) for exactly their price %s, %s" % [steps * 0.5, x.time, spent, x.words])
 	var same: int = now.cell_owner[hurt_at]
 	_check(is_equal_approx(now.hp[same], now.max_hp[same] * 0.5), "what stays keeps its damage")
 	var room: GDScript = preload("res://scripts/interior/interior.gd")
