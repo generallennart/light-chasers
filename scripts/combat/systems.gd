@@ -1107,6 +1107,8 @@ static func _traps(arena: Node) -> Traps:
 	return g.phenomena.traps if g and g.phenomena else null
 
 
+static var tractor_rest := 0.0   # s nobody's beam takes a ship again that sat out the whole hold (bench: --hold-pause)
+
 static func _tractor_grab(s: Node, i: int, dir: Vector3, w: Dictionary, arena: Node) -> bool:
 	if s.has_meta("let_go") and not arena._has_human(s.ship_id):
 		return false   # bots on the way with a Core, or to one (match_rules)
@@ -1144,6 +1146,8 @@ static func _tractor_grab(s: Node, i: int, dir: Vector3, w: Dictionary, arena: N
 		# Only to the person who pressed: a bot's failed try, over and over,
 		# kept this line on the pilot's screen (QA r18b, 40 s).
 		_label_to_seat(arena, s, ControlLinks.gun_seat(s, i, s.control_guns), "TRACTOR: nothing in reach (%d m)" % int(w.range))
+		return false
+	if best.begins_with("ship:") and Defs.game_time() < float(arena.ships[int(best.get_slice(":", 1))].get_meta("beam_free", -INF)):
 		return false
 	s.tractor_on = best
 	s.tractor_mod = i
@@ -1192,6 +1196,8 @@ static func _step_tractor(s: Node, delta: float, arena: Node) -> void:
 	var w: Dictionary = Defs.WEAPONS.tractor
 	if end.is_empty() or i < 0 or s.hp[i] <= 0.0 or not s.is_online(i) or s.tractor_time <= 0.0 \
 			or s.global_position.distance_to(end[0]) > w.range * 1.25 + (60.0 if trap != "" else 0.0) or not s.has_power():
+		if s.tractor_time <= 0.0 and not end.is_empty() and end[2] != null:
+			end[2].set_meta("beam_free", Defs.game_time() + tractor_rest)
 		s.tractor_on = ""
 		return
 	var seat: String = s.seat_of[i]
