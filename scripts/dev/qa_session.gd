@@ -14243,7 +14243,7 @@ func scene_dockmend() -> void:
 		_rs_tag = tag
 		_rs_seen = {}
 		ec.prints.clear()
-		var s = await scene_ship("Vanguard", int(ec.sys_of(y)), gx.local_of(y.global_position) + Vector3(0, y.radius + 45.0, 0), Vector3.ZERO)
+		var s = await scene_ship("Ranger" if tag.begins_with("short") else "Vanguard", int(ec.sys_of(y)), gx.local_of(y.global_position) + Vector3(0, y.radius + 45.0, 0), Vector3.ZERO)
 		var id: int = s.ship_id
 		await wait(2.0)
 		if tag == "rockets":
@@ -14295,7 +14295,8 @@ func scene_dockmend() -> void:
 			s = arena.ships.get(id)
 			qa("dm", {"leg": tag, "END": "changed" if ec.prints.is_empty() else "STILL WAITS", "s": snappedf(now_s() - t0, 0.1), "ship": s.display_name() if s != null else "gone", "rockets_aboard": st.count(s, "rocket") if s != null else -1, "in_guns": _dm_guns(s) if s != null else "", "in_store": st.count(y, "rocket"), "owed": ec.get("held_owed")})
 			continue
-		ec.set_materials(y, {"ferrite": 3000.0, "volatiles": 900.0})
+		var want := "Vanguard" if tag.begins_with("short") else "Wayfarer"
+		ec.set_materials(y, {"ferrite": 700.0, "volatiles": 60.0} if tag.begins_with("short") else {"ferrite": 3000.0, "volatiles": 900.0})
 		await tap(KEY_Y)
 		await wait(1.0)
 		var p := _yard_panel()
@@ -14303,9 +14304,9 @@ func scene_dockmend() -> void:
 			issue("Y opens no shipyard")
 			return
 		for cat in p.CATEGORY_ORDER:
-			if "Wayfarer" in p._designs(cat):
+			if want in p._designs(cat):
 				p.category = cat
-				p.selected = "Wayfarer"
+				p.selected = want
 				p._user_picked = true
 				break
 		await wait(0.6)
@@ -14324,7 +14325,7 @@ func scene_dockmend() -> void:
 		var bar = mb.builder.refit_bar
 		await shot("dm_builder")
 		qa("dm", {"leg": tag, "drawing": str(mb.builder.design_name), "fit": str(bar.btn.text), "disabled": bar.btn.disabled, "print": str(mb.builder._test_btn.text), "said": str(bar.words.text)})
-		for go in ["stay", "fly"]:
+		for go in {"short": ["stay", "now"], "shortall": ["all"]}.get(tag, ["stay", "fly"]):
 			await _click_at(bar.btn, Rect2(Vector2.ZERO, bar.btn.size))
 			await wait(1.0)
 			await shot("dm_ask_" + go)
@@ -14338,6 +14339,19 @@ func scene_dockmend() -> void:
 			s = arena.ships.get(id)
 			qa("dm", {"leg": tag, "answer": go, "prints": ec.prints.size(), "ship": s.display_name(), "parts": s.types.size()})
 			await shot("dm_after_" + go)
+		if tag.begins_with("short"):
+			for step in 6:
+				await wait(10.0)
+				s = arena.ships.get(id)
+				var j: Dictionary = {} if ec.prints.is_empty() else ec.prints[0]
+				qa("dm", {"leg": tag, "step": step, "words": str(bar.words.text), "fit": str(bar.btn.text), "wait": j.get("wait"), "short": j.get("short"), "left": j.get("left"), "swapped": j.get("swapped"), "ship": s.display_name(), "parts": s.types.size(), "ghosts": Array(s.ghost).count(1), "store": ec.team_refined(team)})
+				await shot("dm_%s_%d" % [tag, step])
+				if step == 2:
+					await tap(KEY_F10)   # out of the builder: what the pilot sees
+				if step >= 3:   # goods come in, as much as the store takes
+					st.put(y, "ferrite", 900.0)
+					st.put(y, "volatiles", 400.0)
+			_rs_words()
 
 
 func _dm_guns(s: Node) -> String:
@@ -14662,6 +14676,7 @@ func _hb_all(id: int, tag: String, t0: float, ec: Node) -> void:
 
 
 ## Doors after a change at the dock (v0.23 kept the old ship's only): --qa-legs=grow,shrink,few,back.
+## --qa-legs=crewgrow,crewshrink: two hired crewmates aboard (scene_hbcrew).
 ## Each time the changed ship is held against the same drawing as printed; then every room is walked
 ## to with real keys. A joined friend stands aboard, looks at their own copy and walks too.
 func scene_hbdoors() -> void:
@@ -14748,13 +14763,86 @@ func _hb_rooms(tag: String) -> void:
 	var all := rooms.size()
 	var miss := []
 	var t0 := now_s()
-	while not rooms.is_empty() and walk_ship() == s:
+	while not rooms.is_empty() and is_instance_valid(s) and walk_ship() == s:
 		var here := my_tile()
 		rooms.sort_custom(func(a, b): return Vector3(s.cells[a] - here).length() < Vector3(s.cells[b] - here).length())
 		var i: int = rooms.pop_front()
 		if path_to(s, my_tile(), s.cells[i]).is_empty() or not await walk_to(s.cells[i], 25.0, "hb_rooms"):
 			miss.append("%s %s" % [s.types[i], s.cells[i]])
-	qa("doors", {"leg": tag, "WALKED_TO": all - miss.size() - rooms.size(), "of": all, "not_reached": miss, "s": snappedf(now_s() - t0, 0.1), "same_ship": walk_ship() == s})
+		elif is_instance_valid(s) and s.types[i] in ["medbay", "o2", "teleporter", "shield", "reactor"]:
+			await shot("hb_room_%s_%s" % [tag, s.types[i]])
+	qa("doors", {"leg": tag, "WALKED_TO": all - miss.size() - rooms.size(), "of": all, "not_reached": miss, "s": snappedf(now_s() - t0, 0.1), "same_ship": is_instance_valid(s) and walk_ship() == s})
+
+
+## Two hired crewmates aboard while the yard changes the ship: do they keep their seats or walk
+## to a new one through the new doors, and do they ever stand where nobody can?
+func scene_hbcrew() -> void:
+	var ec = arena.economy
+	var y: Node = ec.yard_of(int(me().team))
+	ctl().said.connect(func(t): qa("said", {"text": str(t).replace("\n", " / ")}))
+	var up := 0.0
+	for tag in _qa_opt("legs", "grow,shrink").split(","):
+		var from := "Ranger" if tag == "grow" else "Vanguard"
+		var to := "Vanguard" if tag == "grow" else "Ranger"
+		ec.prints.clear()
+		ec.set_materials(y, {"ferrite": 1800.0, "volatiles": 700.0})
+		var id: int = arena.spawn_design(int(me().team), from, y.global_position + Vector3(0, y.radius + 45.0, 0), 0.0, 0, DesignLib.get_design(from).duplicate(true), ec.sys_of(y))
+		await wait(1.0)
+		arena._put_in_seat(multiplayer.get_unique_id(), id, "helm")
+		arena._sync_crew.rpc(arena.crew)
+		var s: Node = arena.ships[id]
+		s.crew_drones = 2
+		await wait(0.5)
+		var g: Array = CrewDrones.guns(s)
+		qa("hbcrew", {"leg": tag, "guns": g, "give": [CrewDrones.give(arena, s, 0, g[0]), CrewDrones.give(arena, s, 1, g[-1]) if g.size() > 1 else "-"]})
+		await _hb_mates(id, tag + " before", 20.0)
+		var R = load("res://scripts/economy/refit_yard.gd")
+		var a := [ec, multiplayer.get_unique_id(), id, DesignLib.get_design(to).duplicate(true)]
+		if R.get_script_method_list().filter(func(m): return m.name == "order")[0].args.size() > 4:
+			a.append_array([false, true])
+		qa("hbcrew", {"leg": tag, "ordered": R.callv("order", a)})
+		await _hb_mates(id, tag + " under work", 25.0)
+		for k in 400:
+			Storage.current.put(y, "ferrite", 1.0e5)
+			Storage.current.put(y, "volatiles", 1.0e5)
+			ec._step_prints(0.5)
+			if ec.prints.is_empty():
+				break
+		s = arena.ships[id]
+		await _hb_mates(id, tag + " done", 15.0)
+		g = CrewDrones.guns(s)
+		for q in g:   # to every gun once
+			if arena.seat_taken(id, q):
+				continue
+			var why: String = CrewDrones.give(arena, s, 0, q)
+			var t0 := now_s()
+			var bad := 0
+			while now_s() - t0 < 60.0 and s.crew_sits[0] != q:
+				await get_tree().physics_frame
+				bad += _hb_bad(s)
+			qa("hbcrew", {"leg": tag, "to": q, "why": why, "SITS": s.crew_sits[0] == q, "s": snappedf(now_s() - t0, 0.1), "ticks_in_a_wall": bad, "at": str(s.house_drones.get(-1, {}).get("at", "")) if s.crew_sits[0] != q else ""})
+		s.global_position += Vector3(0, 6000 + up, 0)
+		up += 300.0
+
+
+## Crewmates on their feet that stand where nobody can.
+func _hb_bad(s: Node) -> int:
+	return s.house_drones.keys().filter(func(i): return i < 0 and not Interior.can_stand(s, s.house_drones[i].at)).size()
+
+
+func _hb_mates(id: int, what: String, secs: float) -> void:
+	var t0 := now_s()
+	var bad := 0
+	var was := ""
+	while now_s() - t0 < secs:
+		await get_tree().physics_frame
+		var s: Node = arena.ships[id]
+		bad += _hb_bad(s)
+		var now := "jobs %s sits %s hand %s lost %d walking %s" % [s.crew_jobs, s.crew_sits, s.hand_seats, s.drones_lost, s.house_drones.keys().filter(func(i): return i < 0)]
+		if now != was:
+			was = now
+			qa("hbcrew", {"what": what, "s": snappedf(now_s() - t0, 0.1), "state": now, "tiles": s.house_drones.keys().filter(func(i): return i < 0).map(func(i): return str(Interior.tile_of(s.house_drones[i].at)))})
+	qa("hbcrew", {"what": what, "END": true, "ticks_in_a_wall": bad, "health": Array(arena.ships[id].crew_hp)})
 
 
 func _hb_doors(what: String, s: Node) -> Array:
