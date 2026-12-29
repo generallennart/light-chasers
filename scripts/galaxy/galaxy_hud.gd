@@ -305,7 +305,7 @@ static func needs_dock(s: Node) -> bool:
 	return not NearEnd.of(s).is_empty() or range(s.types.size()).any(func(i): return s.part_gone(i))
 
 
-var _own_last := {}   # ship id -> its plate last time: no reason to step off itself
+var _own_last := {}   # ship id -> its plates of the last frames: no reason to step off itself (with one alone it jumped every frame)
 
 ## A place of yours: its name on it while it is in the picture, small or as large
 ## as a goal; the arrow at the edge only while Tab is held. Returns its plate.
@@ -347,11 +347,11 @@ func _name_beside(p: Vector2, half: float, text: String, col: Color, key: Varian
 	var wins := _windows()
 	for o in spots:
 		var r := Rect2(p.x + o.x - tw * 0.5 - 6.0, p.y + o.y, tw + 12.0, 19.0)
-		if view.grow(-6.0).encloses(r) and not wins.any(func(w: Rect2) -> bool: return w.grow(4.0).intersects(r)) and not Clarity.notice_now().intersects(r) and not Clarity.under_hud(r.grow(4.0)) and not Clarity.under_marks(r, _own_last.get(key, Rect2())) and not r.grow(8.0).intersects(Clarity.own_ship_now()) and not ring.intersects(r):
+		if view.grow(-6.0).encloses(r) and not wins.any(func(w: Rect2) -> bool: return w.grow(4.0).intersects(r)) and not Clarity.notice_now().intersects(r) and not Clarity.under_hud(r.grow(4.0)) and not Clarity.on_marks(r, _own_last.get(key, [])) and not r.grow(8.0).intersects(Clarity.own_ship_now()) and not ring.intersects(r):
 			draw_rect(r, Color(0, 0, 0, 0.6))
 			_text_c(Vector2(p.x + o.x, r.position.y + 14.0), text, 13, col, true)
 			Clarity.add_mark(r)
-			_own_last[key] = r
+			_own_last[key] = [r] + _own_last.get(key, []).slice(0, 2)
 			return r
 	return Rect2()
 
@@ -2129,10 +2129,18 @@ func _draw_cores_on(sys_id: int, team: int, to_map: Callable) -> void:
 		# Outpost, or two Cores side by side (guard, 24 Dec).
 		var ww := TeamSign.ROOM + _font.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 4.0
 		var spot := Vector2(12, -4)   # its top left corner from p
+		var least := INF
 		if c.state != "home":
-			for q: Vector2 in [Vector2(12, -4), Vector2(12, 24), Vector2(12, -34), Vector2(-12 - ww, -4), Vector2(-12 - ww, 24), Vector2(-12 - ww, -34), Vector2(12, 54), Vector2(-12 - ww, 54), Vector2(12, -64), Vector2(-12 - ww, -64)]:
-				if not (_ml_used + _ship_icons).any(func(u: Rect2) -> bool: return u.intersects(Rect2(p + q, Vector2(ww, TeamSign.SIDE)))):
+			for q: Vector2 in [Vector2(12, -4), Vector2(12, 24), Vector2(12, -34), Vector2(-12 - ww, -4), Vector2(-12 - ww, 24), Vector2(-12 - ww, -34), Vector2(12, 54), Vector2(-12 - ww, 54), Vector2(12, -64), Vector2(-12 - ww, -64), Vector2(12, 84), Vector2(-12 - ww, 84), Vector2(12, -94), Vector2(-12 - ww, -94)]:
+				# None quite free (ore and wrecks all round an Outpost): where it covers
+				# least. It took the first then, on the Outpost's own sign (29 Dec).
+				var on := 0.0
+				for u: Rect2 in _ml_used + _ship_icons:
+					on += u.intersection(Rect2(p + q, Vector2(ww, TeamSign.SIDE))).get_area()
+				if on < least:
+					least = on
 					spot = q
+				if on <= 0.0:
 					break
 			if absf(spot.y + 4.0) > 1.0:   # not beside it: a line says whose words they are
 				draw_line(p, p + spot + Vector2(0.0 if spot.x > 0.0 else ww, TeamSign.SIDE * 0.5), Clarity.glow(int(t)), 1.0)

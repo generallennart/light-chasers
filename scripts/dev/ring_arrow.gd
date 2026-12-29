@@ -13,6 +13,11 @@ func _ready() -> void:
 	var t: float = g.phenomena.clock()
 	var bad := 0
 	var rings := 0
+	# The words follow the pilot's own up and down, upright, on the back and on the side.
+	var words: Array = [1.0, -1.0, 0.0].map(func(u: float) -> String: return ClearWay.over_word(u))
+	if words != ["over", "under", "out of"]:
+		bad += 1
+		print("RING ARROW BAD  words %s" % [words])
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 5
 	for sy: Dictionary in g.data.systems:

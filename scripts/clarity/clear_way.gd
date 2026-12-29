@@ -63,8 +63,13 @@ static func plate() -> String:
 	if lesson_words != "":
 		return "CLEAR WAY · " + lesson_words
 	if not _over.is_empty():
-		return "CLEAR WAY · %s the dust" % ("over" if _over.h > 0.0 else "under")
+		return "CLEAR WAY · %s the dust" % over_word(float(_over.get("up", signf(_over.h))))
 	return "CLEAR WAY · " + str((OUT if inside or goal_kind == "out" else ROUND).get(kind, "around it"))
+
+
+## As the pilot sees it, whose view rolls with the ship: 1 = towards their own up.
+static func over_word(up: float) -> String:
+	return "over" if up > 0.5 else "under" if up < -0.5 else "out of"
 
 
 ## Status line while the cruise crawls (the stop has its own note).
@@ -199,6 +204,8 @@ static func update(arena: Node, ship: Node, hud = null, force := false) -> void:
 	if sy0.is_empty() or not sy0.has("features") or str(sy0.get("type", "")) == "":   # nowhere yet: a friend who has just joined
 		clear()
 		return
+	if not _over.is_empty():
+		_over["up"] = ship.global_basis.y.y * signf(_over.h)
 	var w: Array = why(g, ship)
 	var compared := false
 	if lesson_words != "":
@@ -278,8 +285,8 @@ static func update(arena: Node, ship: Node, hud = null, force := false) -> void:
 		gpos = _far_side(g, ship, sid, sy, local, t)
 		goal_kind = "out"
 	# The ways are open in the system's plane, and a gate lies up to some kilometres off
-	# it: there a cloud can close what is free below (seed 9, 29 Dec: led through dust
-	# at 9 m/s for 6 minutes). So the way comes down to the plane at its first corner.
+	# it: there a cloud can close what is free below (seed 5: a Vanguard 9 km up was led
+	# into dust and crept there for good). So the way comes down at its first corner.
 	gpos.y = 0.0
 	if active and kind == "nebula" and (gpos + off - goal).length() > 5000.0:
 		active = false   # another goal: is round quicker there too?
@@ -611,7 +618,7 @@ static func build(g, sid: int, sy: Dictionary, t: float, ms: float) -> bool:
 				# a ship walled in there got a straight line through the dust.
 				# Dust in here still counts as dust (a ship beside a cloud was
 				# led along its edge and held there, seed 1).
-				_grid.set_point_weight_scale(c, COST_STAR * (COST_IN if _mask[z * N + x] == 1 else 1.0))   # (plus COST_IN only, the way cut through dust that stops a cruise: 6 minutes at 9 m/s, seed 9)
+				_grid.set_point_weight_scale(c, COST_STAR * (COST_IN if _mask[z * N + x] == 1 else 1.0))   # (plus COST_IN only, the way cut through dust that stops a cruise, seed 9)
 				_mask[z * N + x] = 3
 			elif rho > R * 1.08:
 				_grid.set_point_weight_scale(c, COST_NEAR)
@@ -788,6 +795,36 @@ static func _route(g, sid: int, sy: Dictionary, a: Vector3, b: Vector3, t: float
 	for k in range(1, ids.size() - 1):
 		raw.append(_at_cell(sy, ids[k]))
 	raw.append(b)
+	return _level(sy, _straighten(g, sid, sy, a, b, t, raw), t)
+
+
+## The way lies in the plane, the ship may not: where coming down to the first corner
+## would lead through dust, that corner is flown at the ship's height, or half of it.
+static func _level(sy: Dictionary, pts: Array, t: float) -> Array:
+	var a: Vector3 = pts[0]
+	if absf(a.y) < 500.0 or pts.size() < 2 or not "dust" in _kinds or Phenomena.grit_at(sy, a, t):
+		return pts
+	var c: Vector3 = pts[1]
+	for to: Vector3 in [c, Vector3(c.x, a.y * 0.5, c.z), Vector3(c.x, a.y, c.z)]:
+		if _no_dust(sy, a, to, t):
+			pts[1] = to
+			return pts
+	for k: float in [0.15, 0.3, 0.5, 0.7]:   # down first, then along
+		var m := a.lerp(c, k) * Vector3(1, 0, 1)
+		if _no_dust(sy, a, m, t) and _no_dust(sy, m, c, t):
+			pts.insert(1, m)
+			break
+	return pts
+
+
+static func _no_dust(sy: Dictionary, a: Vector3, b: Vector3, t: float) -> bool:
+	for i in range(1, 61):
+		if Phenomena.grit_at(sy, a.lerp(b, i / 60.0), t):
+			return false
+	return true
+
+
+static func _straighten(g, sid: int, sy: Dictionary, a: Vector3, b: Vector3, t: float, raw: Array) -> Array:
 	var out: Array = [a]
 	var at := 0
 	if _in_any(g, sid, sy, a, t):

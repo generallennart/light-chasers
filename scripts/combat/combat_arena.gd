@@ -4431,7 +4431,9 @@ func _place_name_tag(a: Node3D) -> void:
 	var f: Font = tag.font if tag.font else ThemeDB.fallback_font
 	var fw := f.get_string_size(tag.text, HORIZONTAL_ALIGNMENT_LEFT, -1, tag.font_size).x
 	var at := cam.unproject_position(tag.global_position)
-	var per_px := cam.unproject_position(tag.global_position + cam.global_basis.x * tag.pixel_size * tag.global_basis.get_scale().x).x - at.x
+	# Over 4 m, not over one of its pixels: far from the middle of the map that step
+	# is too small for the numbers, and names lay on each other (29 Dec).
+	var per_px := (cam.unproject_position(tag.global_position + cam.global_basis.x * 4.0).x - at.x) / 4.0 * tag.pixel_size * tag.global_basis.get_scale().x
 	if per_px <= 0.0:
 		return
 	var size := Vector2(fw, tag.font_size * 1.2) * per_px
@@ -4943,6 +4945,8 @@ func _physics_process(delta: float) -> void:
 		return
 	SeatSwap.step(self)
 	_time += delta
+	if Engine.get_physics_frames() % 6 == 0:
+		Net.fit_room(ships)
 	_step_covers()
 	_step_lab_drill(delta)
 	for id in ships:
