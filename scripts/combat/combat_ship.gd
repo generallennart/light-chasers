@@ -2738,6 +2738,32 @@ func control_plan(prio: int, helm := helm_manned) -> Array:
 		if used + c <= budget:
 			used += c
 			off.erase(i)
+	var hands: Array = SeatFirst.hands(self)
+	if hands.any(func(i): return off.has(i)):
+		# A gun somebody sits at is paid before the pilot's guns, point defence and
+		# pods; before the shields only on GUNS FIRST (vision, 29 Dec: guns for shields
+		# won nothing and cost one fight in three). Otherwise it has what the shields
+		# leave, and stays dark without. From the top of the order down everything keeps
+		# its place while the points last; nothing new comes on.
+		var kept := [] if mode.order[0] == "guns" else order.filter(func(i): return Defs.family(types[i]) == "shield" and not off.has(i))
+		used = 0
+		for i in kept:
+			used += int(Defs.MODULES[types[i]].cp)
+		for i in hands:   # who sat down first comes first: nobody's gun goes dark for another person's
+			var c: int = Defs.MODULES[types[i]].cp
+			if kept.is_empty() or used + c <= budget:   # no shield in its way: on, even where the points do not reach
+				used = mini(budget, used + c)
+				off.erase(i)
+			else:
+				off[i] = true
+		for i in order:
+			var c: int = Defs.MODULES[types[i]].cp
+			if i in hands or i in kept or off.has(i):
+				continue
+			if used + c <= budget:
+				used += c
+			else:
+				off[i] = true
 	return [used, off]
 
 
@@ -2793,7 +2819,7 @@ func assign_control() -> void:
 		helm = true
 	# Perf: same parts alive, same crew, same mode as last tick: same answer.
 	var watch := house_drones.keys().filter(func(b): return house_drones[b].kind == "watch")
-	var key := [alive_sig(), cp_mode, helm, crew_aboard, manned_seats, types.size(), watch, CrewDrones.points(self), hand_seats, CrewDrones.on(self)]
+	var key := [alive_sig(), cp_mode, helm, crew_aboard, manned_seats, types.size(), watch, CrewDrones.points(self), hand_seats, CrewDrones.on(self), SeatFirst.on]
 	if key == _ctl_key and online.size() == types.size():
 		return
 	_ctl_key = key
@@ -2887,6 +2913,8 @@ func offline_note(seat: String = "") -> String:
 
 
 func _unpack_air() -> void:
+	if air_bytes.is_empty():   # just spawned, the host's numbers come a frame later
+		return
 	var out := {}
 	var n := 0
 	for t in _Interior.tiles(self):
@@ -2898,6 +2926,8 @@ func _unpack_air() -> void:
 
 
 func _unpack_doors() -> void:
+	if door_bytes.is_empty():   # a changed ship had no doors for a frame or two on a friend's screen
+		return
 	var out := {}
 	var lk := {}
 	var edges: Array = _Interior.door_edges(self)

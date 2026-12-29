@@ -168,17 +168,26 @@ func _draw_jumps(mine: Node) -> void:
 			_jump_seen[id] = [c, now]
 		var enemy: bool = mine != null and s.team != mine.team
 		var col := Clarity.ACT if enemy else Clarity.ship_glow(s)
-		# Rings round the drive parts: the part to shoot.
-		for i in s.types.size():
-			if s.ghost[i] or s.hp[i] <= 0.0 or float(Defs.MODULES.get(s.types[i], {}).get("jump", 0)) <= 0.0:
-				continue
+		# Rings round the drive parts: the part to shoot, on an enemy only where a shot meets it.
+		var order := DriveMark.words(mine, s) if enemy else ""
+		var rings := []
+		var drives := DriveMark.drives(s)
+		for i: int in drives:
 			var p = _screen(s.global_transform * s.cell_pos(i))
-			if p == null:
+			if p == null or enemy and order == "":
 				continue
+			if enemy and order != DriveMark.FREE:
+				DriveMark.quiet(self, p, 13.0)
+				rings.append([i, "quiet"])
+				continue
+			if enemy and drives.size() > 1 and not DriveMark.meets(s, i, mine.global_position):
+				continue
+			rings.append([i, "shoot"])
 			var r := 13.0 + 2.0 * sin(now * 6.0)
 			draw_arc(p, r, 0.0, TAU, 32, Color(0, 0, 0, 0.7), 5.0)
 			draw_arc(p, r, 0.0, TAU, 32, Color(col, 0.3), 2.0)
 			draw_arc(p, r, -PI / 2.0, -PI / 2.0 + TAU * c, 32, col, 2.5)
+		jump_rings[id] = [rings, Engine.get_process_frames()]
 		if s == mine:
 			continue   # your own crew gets the team warning and the HUD line
 		var sp = _screen(s.global_position)
@@ -188,8 +197,8 @@ func _draw_jumps(mine: Node) -> void:
 		var left := "" if rate <= 0.001 else "  %d s" % ceili((1.0 - c) / rate)
 		var out: bool = str(s.get("jump_note")).begins_with("EMERGENCY")
 		var text := ("JUMPING OUT" if out else "JUMPING") + left
-		if enemy:
-			text += "   HIT THE JUMP DRIVE"
+		if order != "":
+			text += "   " + order
 		var w := f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
 		var cam: Camera3D = controller._range.main_cam() if controller._range else null
 		var dist: float = cam.global_position.distance_to(s.global_position) if cam else 300.0
@@ -204,6 +213,7 @@ func _draw_jumps(mine: Node) -> void:
 		draw_string(f, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Clarity.ink(col))
 
 
+var jump_rings := {}   # ship -> [[part, "shoot" or "quiet"], the frame] (guard)
 var jump_words := {}   # ship -> [the words, their box, the frame, its way from the ship]
 
 ## Under the jumping ship, or over it, where they lie on no name, no bracket and not across your aim (QA,
