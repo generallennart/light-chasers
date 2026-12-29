@@ -2373,6 +2373,8 @@ func _lone() -> String:
 		var card: int = split._cams[1].cull_mask
 		var view: int = split._cams[0].cull_mask
 		for o in near:
+			if out == "" and _pieces(o, card) > 0:   # a piece born just now follows within LoneTarget.AGAIN
+				await _wait(LoneTarget.AGAIN + 0.3)
 			if out == "" and _pieces(o, card) > 0:
 				out = "%d pieces of %s stand in the window of %s" % [_pieces(o, card), o.design.name, foe.design.name]
 			if out == "" and _pieces(o, view) < 1:
