@@ -94,6 +94,18 @@ func _guard(s: Dictionary) -> void:
 			calls.append(ear.line)
 		await _hold([a, far, other], DT)
 	_check(calls == ["%s DART IN SIGHT · 8.6 km" % Clarity.TEAM_NAMES[1]] and TopPlates.is_alarm(calls[0]), "an armed enemy in sight is called once in the light: %s" % [calls])
+	# One more comes into sight while the first one's line stands: it is told too.
+	ear.line = "x" + Closing.MARK + "1 m"
+	ear._met = true
+	ear._since = ear._t
+	var late: Node = _ship(s, w.at + Vector3(9000, 0, 0), 1, "Ranger")
+	calls = []
+	for k in 480:
+		if ear.step(rules.arena, a, DT) == "new":
+			calls.append(ear.line)
+		await _hold([a, far, other, late], DT)
+	_check(calls.size() == 1 and calls[0].contains("RANGER IN SIGHT"), "one that comes while another's line stands is called after it: %s" % [calls])
+	late.queue_free()
 	var dark := Closing.new()
 	_check(dark.step(rules.arena, other, DT) == "" and dark.line == "", "nobody calls in the fog")
 	print("  line: %s" % WakeStar.line(g, a))

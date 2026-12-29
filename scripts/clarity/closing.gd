@@ -154,6 +154,8 @@ func _in_light(arena: Node, s: Node, fight: bool) -> Array:
 	for o: Node in foes(arena, s, INF):
 		if _t - float(_called.get(o.ship_id, -INF)) > AGAIN and not fight:
 			out.append(o)
+			if line != "" and not _sight:
+				continue   # another's CLOSING stands: it is called as soon as that goes
 		_called[o.ship_id] = _t
 	return out
 
