@@ -24,8 +24,13 @@ func _run() -> void:
 	field_sys = home_sys
 	econ.team_bots_on = false
 	econ.bank_owed.erase(team)
-	econ.set_materials(base, {"volatiles": 200.0})
+	econ.set_materials(base, {"volatiles": 200.0, "ferrite": 400.0})   # the dock pays for lost parts out of it
 	sink = base
+	if "--pure" in args:
+		var homes := range(econ.stats.size()).map(func(k): return g.home_system(k))
+		for info in econ.rock_info:
+			if not int(info.get("system", -1)) in homes and EconDefs.MATERIALS.has(info.material):
+				info["pure"] = true
 	if not "--hand-home" in args:
 		field_sys = int(g.system(home_sys).links[0])
 		var worth := {}
@@ -84,8 +89,8 @@ func _take() -> void:
 				got += float(had[k]) * float(EconDefs.MATERIALS[m].value)
 		econ.clear_materials(b)
 		if b == base:
-			econ.set_materials(b, {"volatiles": 200.0})
-			got -= 200.0 * float(EconDefs.MATERIALS.volatiles.value)
+			econ.set_materials(b, {"volatiles": 200.0, "ferrite": 400.0})
+			got -= 400.0 + 200.0 * float(EconDefs.MATERIALS.volatiles.value)
 
 
 ## The nearest rock of a hold's worth, up to it, and stay until the hold is full.

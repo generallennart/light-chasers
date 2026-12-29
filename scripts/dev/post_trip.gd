@@ -102,6 +102,10 @@ func _start() -> void:
 		print("PTORE %s homes %s: %d value a laser can cut, %d of it within 30 km of the own Outpost" % [sys.get("type", "?"), sys.homes, int(all), int(near)])
 	econ.clear_materials(b)
 	econ.set_materials(b, {"volatiles": KEEP})
+	if "--pure" in OS.get_cmdline_user_args():   # trial: what lies outside the homes is metal, not ore
+		for info in econ.rock_info:
+			if not int(info.get("system", -1)) in homes and EconDefs.MATERIALS.has(info.material):
+				info["pure"] = true
 	var at_field: bool = "--trip-there" in OS.get_cmdline_user_args() and field.is_finite()   # the post stands and the ships are there: only the work counts
 	if at_field:
 		post_at = 0.0

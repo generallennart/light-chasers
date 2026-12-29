@@ -352,7 +352,7 @@ func _break(i: int, j: int, by: Node = null) -> void:
 				while left > 0.01:
 					var part := minf(left, EconDefs.ORE_PER_CHUNK * 2.0)
 					var jitter := Vector3(sin(k * 2.4), cos(k * 1.7), sin(k * 3.1)) * 0.8 * minf(k, 1)
-					econ.drift.spawn(info.material if Items.is_rare(info.material) else Items.ore(info.material), part, at + jitter * m.c * 0.4, push + jitter, int(info.get("system", -1)))
+					econ.drift.spawn(info.material if Items.is_rare(info.material) or info.get("pure", false) else Items.ore(info.material), part, at + jitter * m.c * 0.4, push + jitter, int(info.get("system", -1)))
 					left -= part
 					k += 1
 				econ.on_rock_mined(by, info.material, n)
