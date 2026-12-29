@@ -8064,6 +8064,8 @@ func _m_defend(team: int) -> bool:
 		await _m_fight(90.0)
 	elif s != null and _m_armed(s):
 		await _m_go(b.global_position + Vector3(0, 0, b.radius + 500.0), 150.0, 30.0)
+	elif at_home and await _m_base_gun(b):
+		pass
 	else:
 		if now_s() - _m_no_ship > 20.0:
 			_m_no_ship = now_s()
@@ -8071,6 +8073,70 @@ func _m_defend(team: int) -> bool:
 		_m_homing = false
 		return false
 	_m_homing = false
+	return true
+
+
+## No ship to fight with: through the shipyard into the Outpost, to the gun that
+## the game's arrow would name, and shoot (ahead of the target) for half a minute.
+func _m_base_gun(b: Node) -> bool:
+	var good: Array = _reaching(b)
+	if good.is_empty() and str(me().get("seat", "")).begins_with("gun") == false:
+		return false
+	if int(me().get("walk", 0)) != b.ship_id and not (int(me().get("ship", 0)) == b.ship_id and str(me().get("seat", "")).begins_with("gun")):
+		await tap(KEY_Y)
+		await wait(1.0)
+		var y := _yard_panel()
+		if y != null:
+			for h in y._hits:
+				if (h[0] as Rect2).position.y < 60.0 and (h[0] as Rect2).size.x > 250.0:
+					await _click_at(y, h[0])
+					break
+		await wait(1.0)
+		if y != null and y.visible:
+			await tap(KEY_Y)
+			await wait(0.5)
+		qa("defend_in", {"walk": int(me().get("walk", 0)) == b.ship_id, "after_call": roundi(now_s() - _m_call_at)})
+		return true
+	var seat := str(me().get("seat", ""))
+	if not seat in good:
+		if good.is_empty():
+			await wait(1.0)
+			return true
+		if seat != "":
+			await tap(Keybinds.key("man"))
+			await wait(0.6)
+		if not await go_sit(str(good[0])):
+			return true
+		seat = str(good[0])
+		qa("defend_gun", {"seat": seat, "after_call": roundi(now_s() - _m_call_at), "base": snappedf(b.health_fraction(), 0.01)})
+	var t0 := now_s()
+	var v0: int = ctl()._volley
+	var drawn := -1
+	var ticks := 0
+	key_mouse(true)
+	while now_s() - t0 < 25.0 and str(me().get("seat", "")) == seat and seat in _reaching(b):
+		await get_tree().physics_frame
+		await _m_tick()
+		var foes: Array = arena.ships.values().filter(func(o): return is_instance_valid(o) and o.alive and o.team != b.team and arena.same_space(b, o) \
+			and range(b.types.size()).any(func(i): return b.seat_of[i] == seat and b.hp[i] > 0.0 and Defs.MODULES[b.types[i]].has("weapon") and IdleGun.why(b, i, o) == ""))
+		if foes.is_empty():
+			continue
+		foes.sort_custom(func(x, z): return x.health_fraction() < z.health_fraction())
+		var turret: Vector3 = ctl()._turret_pos(b, seat)
+		var foe = foes[0]
+		var p: Vector3 = foe.global_position + foe.velocity * (turret.distance_to(foe.global_position) / 480.0)
+		var ld: Vector3 = (b.global_basis.inverse() * (p - turret)).normalized()
+		var dy := wrapf(atan2(-ld.x, -ld.z) - ctl()._aim_yaw, -PI, PI)
+		var dp: float = asin(clampf(ld.y, -1.0, 1.0)) - ctl()._aim_pitch
+		ticks += 1
+		if Engine.get_process_frames() != drawn:
+			drawn = Engine.get_process_frames()
+			var e := InputEventMouseMotion.new()
+			e.relative = Vector2(-dy / ctl().AIM_SENS, -dp / ctl().AIM_SENS).limit_length(8.0 * ticks)
+			Input.parse_input_event(e)
+			ticks = 0
+	key_mouse(false)
+	qa("defend_gun_shot", {"seat": seat, "secs": snappedf(now_s() - t0, 0.1), "volleys": ctl()._volley - v0, "base": snappedf(b.health_fraction(), 0.01)})
 	return true
 
 
@@ -12771,8 +12837,8 @@ func scene_strangewind() -> void:
 		await _wind_watch("hold, shield down for good", s, 14.0, func(_t: float) -> void:
 			for i in s.shield_arc_hp.size():
 				s.shield_arc_hp[i] = 0.0   # held down as a shot does
-			s._arc_delay = 8.0, never)
-		s._arc_delay = 0.0
+			s._arc_delay.fill(8.0), never)
+		s._arc_delay.fill(0.0)
 		await _wind_watch("hold, shield free again", s, 20.0, none, never)
 	if "home" in legs:
 		ph.seed_system(home, -1)
@@ -13186,7 +13252,7 @@ func _ho_play(id: String, les: Node) -> void:
 
 func _ho_shoot(les: Node, limit: float) -> void:
 	var b = les._own_base()
-	if not str(me().get("seat", "")).begins_with("gun") or BaseRaid.reaching(arena, b).find(str(me().seat)) < 0:
+	if not str(me().get("seat", "")).begins_with("gun") or _reaching(b).find(str(me().seat)) < 0:
 		await _ho_gun(les)
 		if not str(me().get("seat", "")).begins_with("gun"):
 			return
@@ -13223,9 +13289,9 @@ func _ho_shoot(les: Node, limit: float) -> void:
 			on += get_physics_process_delta_time()
 		if now_s() - pic > 6.0:
 			pic = now_s()
-			qa("ho_aim", {"seat": seat, "off": snappedf(absf(dy) + absf(dp), 0.01), "gap": roundi(turret.distance_to(p)), "volleys": ctl()._volley - v0, "foe": snappedf(foe.health_fraction(), 0.02), "reach": BaseRaid.reaching(arena, b).has(seat)})
+			qa("ho_aim", {"seat": seat, "off": snappedf(absf(dy) + absf(dp), 0.01), "gap": roundi(turret.distance_to(p)), "volleys": ctl()._volley - v0, "foe": snappedf(foe.health_fraction(), 0.02), "reach": _reaching(b).has(seat)})
 			await shot("ho_shoot")
-		if BaseRaid.reaching(arena, b).find(seat) < 0:
+		if _reaching(b).find(seat) < 0:
 			qa("ho_passed", {"seat": seat})
 			break
 	key_mouse(false)
@@ -13239,3 +13305,17 @@ func key_mouse(down: bool) -> void:
 	e.position = get_viewport().get_visible_rect().size * 0.5
 	e.global_position = e.position
 	Input.parse_input_event(e)
+
+
+## The gun seats of a base that bear on an enemy now (own reckoning: older heads have no BaseRaid.reaching).
+func _reaching(b: Node) -> Array:
+	var out := []
+	for i in b.types.size():
+		var seat := str(b.seat_of[i])
+		if not seat.begins_with("gun") or seat in out or b.hp[i] <= 0.0 or not Defs.MODULES[b.types[i]].has("weapon"):
+			continue
+		for o in arena.ships.values():
+			if is_instance_valid(o) and o.alive and o.team != b.team and arena.same_space(b, o) and o.global_position.distance_to(b.global_position) < 1500.0 and IdleGun.why(b, i, o) == "":
+				out.append(seat)
+				break
+	return out
