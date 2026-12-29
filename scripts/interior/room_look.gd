@@ -10,6 +10,8 @@ const DIR := "res://assets/textures/rooms/"
 const AO_W := 0.42          # contact shadow strip width (m, interior units)
 const AO_ALPHA := 0.42      # how dark it gets right at the wall
 
+static var calm := "--calm-inside" in OS.get_cmdline_user_args()   # v0.25 trial: one calm floor, your room in the light
+
 static var _tex: Dictionary = {}
 static var _ao_batches: Dictionary = {}
 static var _ao_mat: StandardMaterial3D

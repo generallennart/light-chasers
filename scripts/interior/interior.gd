@@ -1054,6 +1054,9 @@ func _ready() -> void:
 	armor_top.emission = Color(0.56, 0.57, 0.6)
 	armor_top.emission_energy_multiplier = 0.12   # reads from the close camera even in a dark corner
 	RoomLook.lid(armor_top, TILE)
+	if RoomLook.calm:   # plating nobody walks on: it steps back behind the rooms
+		armor_top.albedo_color = Color(0.2, 0.21, 0.23)
+		armor_top.emission_enabled = false
 	var layout := tiles(ship)
 	var corridor_tiles := []
 	_machines.resize(ship.types.size())
@@ -1079,7 +1082,7 @@ func _ready() -> void:
 			cap.material_override = armor_top
 			cap.position = c + Vector3(0, WALL_H + 0.03, 0)
 			root.add_child(cap)
-			for sx in [-1.0, 1.0]:
+			for sx in ([] if RoomLook.calm else [-1.0, 1.0]):
 				var tr := MeshInstance3D.new()
 				var tb := BoxMesh.new()
 				tb.size = Vector3(0.05, 0.07, TILE * 0.86)
@@ -1099,7 +1102,8 @@ func _ready() -> void:
 		floor_mat.metallic = 0.3
 		floor_mat.emission_enabled = true
 		floor_mat.emission = Color.BLACK
-		RoomLook.deck(floor_mat, TILE)
+		if not RoomLook.calm:
+			RoomLook.deck(floor_mat, TILE)
 		var fl := MeshInstance3D.new()
 		# Corridors (vision r5): solid deck plating along the walls, grating
 		# down the walk, so wide corridor fields get a border and a lane.
@@ -1110,6 +1114,8 @@ func _ready() -> void:
 					edge = true
 					break
 		fl.mesh = InteriorSkin.floor_plates(TILE, absi(t.x + t.z)) if (room or edge) else InteriorSkin.floor_grate(TILE)
+		if RoomLook.calm:
+			fl.mesh = InteriorSkin.floor_calm(TILE)
 		fl.material_override = floor_mat
 		fl.position = c
 		root.add_child(fl)
@@ -1132,7 +1138,7 @@ func _ready() -> void:
 			corridor_tiles.append([t, c, root])
 		# Calm pool of the room's system colour on the deck (FTL room tint),
 		# there even when nothing happens; corridors stay neutral.
-		if room:
+		if room and not RoomLook.calm:
 			var pool := MeshInstance3D.new()
 			pool.mesh = _pool_mesh()
 			pool.material_override = _pool_mat(RoomArt.accent(ship.types[main]))
@@ -1185,6 +1191,8 @@ func _ready() -> void:
 ## side's tile middle, and the room's name stencilled on the floor beside
 ## the door, inside the room. Paths are batched (RoomLook.scuff_flush).
 func _door_wear(k: Vector4i, mid: Vector3, along_x: bool, root: Node3D) -> void:
+	if RoomLook.calm:
+		return
 	var layout := tiles(ship)
 	for t: Vector3i in door_tiles(k):
 		if not layout.has(t):
@@ -1220,8 +1228,9 @@ func _door_wear(k: Vector4i, mid: Vector3, along_x: bool, root: Node3D) -> void:
 ## with arrows naming the first room down each branch. Walk lines stay.
 func _dress_corridors(list: Array) -> void:
 	var layout := tiles(ship)
-	_walk_lines(list, layout)
-	var hue := Clarity.glow(ship.team).darkened(0.35)
+	if not RoomLook.calm:
+		_walk_lines(list, layout)
+	var hue := Color(0.3, 0.31, 0.34) if RoomLook.calm else Clarity.glow(ship.team).darkened(0.35)
 	var marked := []
 	for e in list:
 		var t: Vector3i = e[0]
@@ -1233,13 +1242,13 @@ func _dress_corridors(list: Array) -> void:
 			if walkable(ship, n) and connected(ship, t, n):
 				open.append(d)
 				var nm: int = layout[n][0]
-				if is_structure(ship.types[nm]) and (d.x > 0 or d.z > 0):
+				if not RoomLook.calm and is_structure(ship.types[nm]) and (d.x > 0 or d.z > 0):
 					RoomLook.scuff(root, c, Vector3(n.x * TILE, c.y, n.z * TILE))
 			elif not walkable(ship, n):
 				RoomLook.conduit(root, c, d, TILE, hue)
 		# Junction marks only where a corridor really forks, and spaced out
 		# (open corridor fields would otherwise stencil every tile).
-		if open.size() >= 3 and open.size() < 4 and Quality.level != Quality.LOW and _far_from_marks(t, marked):
+		if not RoomLook.calm and open.size() >= 3 and open.size() < 4 and Quality.level != Quality.LOW and _far_from_marks(t, marked):
 			marked.append(t)
 			_junction_marks(t, c, open, root, layout)
 
@@ -1475,6 +1484,7 @@ static func near_walls(s: Node, t: Vector3i, to_cam: Vector3) -> Array:
 
 ## Called every tick by the player who walks this ship.
 func show_room(t: Vector3i, to_cam: Vector3) -> void:
+	_shade_for = t
 	_wall_want.clear()
 	_wall_want_at = Time.get_ticks_msec()
 	for k: Vector4i in near_walls(ship, t, to_cam.normalized()):
@@ -1482,6 +1492,58 @@ func show_room(t: Vector3i, to_cam: Vector3) -> void:
 			_wall_want[k] = true
 			if not _wall_sunk.has(k):
 				_wall_sunk[k] = 0.0
+
+
+## Light says where you are: every other room lies under a dark pane at the height of
+## its walls. One MultiMesh, so it costs one piece on every graphics level. A room in
+## trouble is never shaded.
+const SIGN_M := 1.1   # m, a room's sign on the calm floor
+const SHADE := 0.5
+const SHADE_RATE := 4.0
+var _shade: MultiMeshInstance3D
+var _shade_tiles := []   # tile, how dark it is now
+var _shade_for := Vector3i.ZERO
+
+
+func _step_shade(delta: float) -> void:
+	if not RoomLook.calm:
+		return
+	if _shade == null:
+		for t: Vector3i in _tile_nodes:
+			if not is_structure(ship.types[tiles(ship)[t][0]]):
+				_shade_tiles.append([t, 0.0])
+		var q := QuadMesh.new()
+		q.size = Vector2(TILE, TILE)
+		q.orientation = PlaneMesh.FACE_Y
+		var m := StandardMaterial3D.new()
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.vertex_color_use_as_albedo = true
+		m.render_priority = 4
+		q.material = m
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_colors = true
+		mm.mesh = q
+		mm.instance_count = _shade_tiles.size()
+		_shade = MultiMeshInstance3D.new()
+		_shade.multimesh = mm
+		_shade.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		for k in _shade_tiles.size():
+			var t: Vector3i = _shade_tiles[k][0]
+			mm.set_instance_transform(k, Transform3D(Basis(), Vector3(t.x * TILE, floor_y(t.y) + WALL_H, t.z * TILE)))
+			mm.set_instance_color(k, Color(0.02, 0.025, 0.035, 0.0))
+		add_child(_shade)
+	var layout := tiles(ship)
+	var asked := Time.get_ticks_msec() - _wall_want_at < 1500 and layout.has(_shade_for)
+	var mine: int = layout[_shade_for][0] if asked else -1
+	for k in _shade_tiles.size():
+		var t: Vector3i = _shade_tiles[k][0]
+		var i: int = layout[t][0] if layout.has(t) else -1
+		var want := SHADE if asked and i != mine and t.y <= _shade_for.y and ship.hp[i] > 0.0 and not ship.fires.has(t) else 0.0
+		if _shade_tiles[k][1] != want:
+			_shade_tiles[k][1] = move_toward(_shade_tiles[k][1], want, delta * SHADE_RATE)
+			_shade.multimesh.set_instance_color(k, Color(0.02, 0.025, 0.035, _shade_tiles[k][1]))
 
 
 func _step_walls(delta: float) -> void:
@@ -2120,6 +2182,10 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 		if best.x < INF:
 			icon.root.position = floor_center + Vector3(best.x, 0, best.y)
 		icon.root.scale = Vector3.ONE * (0.8 if foot.x * foot.y == 1 else 0.6)
+		if RoomLook.calm and best.x < INF and bay == "" and not type in ["pod", "strange_seeder"]:
+			# One sign a room, small, on free floor, never half under a machine.
+			mark.position = Vector3(floor_center.x + best.x, mark.position.y, floor_center.z + best.y)
+			mark.pixel_size = minf(mark.pixel_size, SIGN_M / 128.0)
 	root.add_child(icon.root)
 	icon["mark"] = mark
 	if mark.has_meta("twin"):
@@ -2707,6 +2773,7 @@ func _process(delta: float) -> void:
 	_keep_rooms_in()
 	_follow_bar_pointer()
 	_step_walls(delta)
+	_step_shade(delta)
 	var now := Time.get_ticks_msec() / 1000.0
 	var layout := tiles(ship)
 	var mood := _ship_mood(now, delta)
@@ -2747,7 +2814,7 @@ func _process(delta: float) -> void:
 		if not n.has("albedo"):
 			n["albedo"] = fm.albedo_color
 		fm.albedo_color = (n.albedo as Color).darkened(minf(0.85, air_floor(dk) + (PLAN_FLOOR_DIM if t.y == _peek_deck else 0.0) + OFF_FLOOR_DIM * (1.0 - pw)))
-		fm.emission = Color(1.0, 0.9, 0.8) * flash * 0.35 + (FAKE_LIGHT * (1.0 - dk) * mood_t * lerpf(OFF_LAMP, 1.0, pw) if _fake_light else Color.BLACK)
+		fm.emission = Color(1.0, 0.9, 0.8) * flash * 0.35 + (FAKE_LIGHT * (0.35 if RoomLook.calm and is_structure(ship.types[main0]) else 1.0) * (1.0 - dk) * mood_t * lerpf(OFF_LAMP, 1.0, pw) if _fake_light else Color.BLACK)
 		var breathe := (0.7 + 0.3 * sin(now * 2.2)) if a < AIR_PULSE else 1.0
 		# FTL: an airless room is STRIPED, a shape and not only a tint (vision,
 		# G colourblind): faint hatch below AIR_PULSE, stronger below the last step.

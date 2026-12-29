@@ -40,7 +40,7 @@ static func _mat(kind: String) -> Material:
 			m.roughness = 0.45
 		"leaf":
 			m.vertex_color_use_as_albedo = true
-			m.albedo_color = Color(0.5, 0.5, 0.48)   # rooms are lit bright: a mid-grey bar reads as a solid bar, never a white slab
+			m.albedo_color = Color(0.3, 0.31, 0.33) if RoomLook.calm else Color(0.5, 0.5, 0.48)   # rooms are lit bright: a mid-grey bar reads as a solid bar, never a white slab
 			m.metallic = 0.3
 			m.roughness = 0.5
 		"leaf_broken":
@@ -114,7 +114,8 @@ static func make(opening: float, h: float, hatch := false, skip := 0) -> Node3D:
 			if skip & (1 if s < 0 else 2):
 				continue
 			for f in [-1, 1]:
-				InteriorSkin._cube(st, Vector3(s * (half + 0.04), h * 0.5, f * (POST_D / 2.0 + 0.005)), Vector3(0.04, h * 0.7, 0.02), 1.0, 1.0, 1.0)
+				# v0.25: a short lamp at the foot. Tall bars on every post ruled the picture.
+				InteriorSkin._cube(st, Vector3(s * (half + 0.04), h * (0.17 if RoomLook.calm else 0.5), f * (POST_D / 2.0 + 0.005)), Vector3(0.04, h * (0.2 if RoomLook.calm else 0.7), 0.02), 1.0, 1.0, 1.0)
 			if s > 0:
 				InteriorSkin._cube(st, Vector3(s * (half + pw / 2.0), h + 0.004, 0), Vector3(0.14, 0.01, 0.14), 1.0, 1.0, 1.0)
 		, "glow:" + K), _mat("glow"), "Glow", root)
@@ -130,8 +131,8 @@ static func make(opening: float, h: float, hatch := false, skip := 0) -> Node3D:
 	# Floor strip across the doorway: pale with dark chevrons pointing through.
 	var stripes := hatch
 	_mi(_mesh(func(st):
-		InteriorSkin._cube(st, Vector3(0, 0.012, 0), Vector3(opening, 0.024, STRIP_D * 2.0 + POST_D), 0.42, 0.3)
-		for f in [-1, 1]:
+		InteriorSkin._cube(st, Vector3(0, 0.012, 0), Vector3(opening, 0.024, STRIP_D * (0.6 if RoomLook.calm else 2.0) + POST_D), 0.2 if RoomLook.calm else 0.42, 0.3)
+		for f in ([] if RoomLook.calm else [-1, 1]):
 			for k in 3:
 				var z: float = f * (POST_D / 2.0 + 0.12 + k * 0.14)
 				InteriorSkin._cube(st, Vector3(0, 0.026, z), Vector3(opening * 0.7, 0.006, 0.05), 0.12, 0.12)
