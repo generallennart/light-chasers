@@ -233,7 +233,7 @@ const COURSES := [
 		"blurb": "Man a cannon turret: aim, fire, lock a moving target and lead it, zoom, gun view and target window.",
 		"done": "You can aim a turret, fire, lock a target and lead it. Next: BEAMS.",
 		"acts": [{"id": "drill_gunnery", "title": "GUNNERY", "script": "res://scripts/tutorial/drill_gunnery.gd"}],
-		"length": "1 min",
+		"length": "2 min",
 		"sheet": {"sub": "manning a gun station: everything the gunner does",
 			"cards": [
 				["AIM", "Move the {MOUSE}: the gun turns with it. The dashed edge is as far as it turns; past it the sight says OUT OF ARC and which way the pilot should turn.", "aim"],

@@ -4,8 +4,9 @@ extends "res://scripts/tutorial/act_fight.gd"
 ## station); nobody flies, so the ship holds still. A practice drone: aim
 ## with the mouse, fire, then it starts to move: T locks it and shows where
 ## to lead, hold RMB to zoom, Z swaps gun view and target window, and when it
-## goes behind the hull or out of the turret's arc the sight says so.
-## About one minute (reading pace).
+## goes behind the hull or out of the turret's arc the sight says so. Last a real
+## ship that lies still: mark its engine and see every gun break that one part.
+## About two minutes (reading pace).
 
 const SHIP := "Ranger"
 const SEAT := "gun1"
@@ -123,21 +124,21 @@ func _part_marked() -> bool:
 	return s != null and d != null and s.target_id == d.ship_id and s.target_module >= 0
 
 
-func _mark_one() -> void:
+func _mark_one(role := "drone", spot := _drone_at, done := _part_marked) -> void:
 	if Clarity.gun_pov:
 		await tap(KEY_Z)
 	var split: Control = ctl()._split
 	await until(func(): return not Clarity.gun_pov and split.cursor_aims("gun1"), 5.0)
 	for _k in 4:
 		await until(func():
-			var at = split._project(1, _drone_at())
+			var at = split._project(1, spot.call())
 			if at != null:
 				get_viewport().warp_mouse(at)
-			return split.hover_ship == ship_of("drone"), 5.0)
+			return split.hover_ship == ship_of(role), 5.0)
 		free_button(MOUSE_BUTTON_RIGHT, true)
 		await wait(0.2)
 		free_button(MOUSE_BUTTON_RIGHT, false)
-		if await until(_part_marked, 2.0):
+		if await until(done, 2.0):
 			return
 
 
@@ -151,10 +152,88 @@ func _drone_breaks() -> void:
 		d.remove_meta("tutorial_safe")
 
 
+## The last target is a real ship: a Lancer lies still, its tail to you, and does
+## not fire. One of its engines goes in two shots (weapons' bench: 9 s; at the
+## ship's middle not in 90 s). Until it is marked nothing breaks it.
+const HULL := "Lancer"
+const PUSH := ["thruster", "booster"]
+var _engine := -1
+var _marked_engine := false
+var _volleys := 0
+
+func _spawn_hull() -> void:
+	var s := my_ship()
+	var f: Vector3 = -s.global_basis.z
+	f.y = 0.0
+	var old := ship_of("drone")
+	if old != null:   # what is left of the drone goes out of the picture
+		place(old, old.global_position + f.normalized() * 4000.0)
+	s.target_id = 0
+	s.target_module = -1
+	var p: Vector3 = s.global_position + f.normalized() * DRONE_DIST + Vector3.UP * 25.0
+	var d := spawn("hull", PIRATE, HULL, p, _face_me(p) + PI, true)
+	if d == null:
+		return
+	d.velocity = Vector3.ZERO
+	d.set_meta("lesson_target", true)   # your team's shuttle leaves it to you
+	d.drones_down = PackedStringArray(d.seats())
+	for i in d.shield_arc_hp.size():
+		d.shield_arc_hp[i] = 0.0
+	_engine = tail_engine(d)
+	_marked_engine = false
+
+
+## The living engine at a ship's tail, the one nearest its middle line.
+static func tail_engine(d: Node) -> int:
+	var best := -1
+	for i in d.types.size():
+		if d.types[i] == "thruster" and d.hp[i] > 0.0 and (best < 0 or d.cell_pos(i).z - absf(d.cell_pos(i).x) * 0.1 > d.cell_pos(best).z - absf(d.cell_pos(best).x) * 0.1):
+			best = i
+	return best
+
+
+func _engine_at() -> Variant:
+	return part_world(ship_of("hull"), _engine)
+
+
+func _engine_gone() -> bool:
+	var d := ship_of("hull")
+	return d == null or not d.alive or (_engine >= 0 and d.hp[_engine] <= 0.0)
+
+
+## With the mark set your ship's pilot guns join in: every gun follows it.
+func seat_input(s: Node, seat: String) -> bool:
+	if s == my_ship() and seat == "helm" and tut.lesson == self and not tut.free_play and tut.step().get("id", "") == "part":
+		s.inputs[seat] = {"volley": _volleys}
+		return true
+	return super.seat_input(s, seat)
+
+
+func tick(delta: float) -> void:
+	super.tick(delta)
+	var d := ship_of("hull")
+	var s := my_ship()
+	if d == null or s == null or tut.lesson != self or tut.step().get("id", "") != "part":
+		return
+	d.velocity = Vector3.ZERO
+	# Any of them will do: a booster sits right before each thruster.
+	if s.target_id == d.ship_id and s.target_module >= 0 and d.hp[s.target_module] > 0.0 and Defs.family(d.types[s.target_module]) in PUSH:
+		_engine = s.target_module
+		_marked_engine = true
+	if not _marked_engine:
+		for i in d.types.size():
+			if Defs.family(d.types[i]) in PUSH:
+				d.hp[i] = d.max_hp[i]
+	elif ctl()._volley > 0 and s.target_module == _engine:
+		_volleys = ctl()._volley
+
+
 func end_faults() -> PackedStringArray:
 	var out := PackedStringArray()
 	if not _alive_at_kill:
 		out.append("end/the drone was dead before you were asked to break it")
+	if not _marked_engine or not _engine_gone():
+		out.append("end/the marked engine did not go")
 	return out
 
 
@@ -315,7 +394,7 @@ func _steps_all() -> Array:
 		{"id": "mark", "text": "Shots go to the part you point at. **Mark one**: {RIGHT CLICK} in the target window.",
 			"enter": func(): my_ship().target_module = -1,
 			"check": _part_marked,
-			"hint": "Marked, every shot goes to it, the quicker way. {Z} opens the target window.",
+			"hint": "Marked, every gun's shots go to it. {Z} opens the target window.",
 			"solve": _mark_one, "limit": 40.0},
 		{"id": "kill", "enter": _drone_breaks, "sheet_out": [{"box": [470, 270, 810, 460], "ring": [640, 366, 44]}], "sheet": 0.3,
 			"sheet_pre": func(): await until(func(): return _health("drone") < 0.55 or _dead("drone"), 30.0), "sheet_focus": func(): return [[_lead_point(), 22.0], [_drone_at(), -40.0]], "text": "Lead it and break the drone.",
@@ -328,6 +407,19 @@ func _steps_all() -> Array:
 					await tap(KEY_Z)   # back to the view you started in
 				await _fire_until(func(): return _dead("drone"), _lead_point, 80.0),
 			"limit": 100.0},
+		{"id": "part", "enter": _spawn_hull,
+			"text": "A real ship. **Mark a thruster**: {RIGHT CLICK} in the target window. Then fire: every gun follows the mark.",
+			"check": _engine_gone,
+			"progress": func(): return 1.0 - ship_of("hull").hp[_engine] / ship_of("hull").max_hp[_engine] if ship_of("hull") != null and _engine >= 0 else 1.0,
+			"marker": _engine_at, "label": "THRUSTER",
+			"hint": "{T} takes the ship as your target, {Z} opens the target window.",
+			"solve": func():
+				await until(func(): return ship_of("hull") != null and _engine >= 0, 5.0)
+				await beat()
+				await tap(KEY_T)
+				await _mark_one("hull", _engine_at, func(): return _marked_engine)
+				await _fire_until(_engine_gone, _engine_at, 60.0),
+			"limit": 90.0},
 		{"id": "scan", "sheet_only": true, "sheet": 0.1, "text": "",
 			"sheet_out": _scan_box,
 			"sheet_pre": func():
