@@ -8486,6 +8486,8 @@ func _star_wakes() -> String:
 			var hum: Array = Sfx._voices.get("sp_wake_count", [])
 			if from < 0.0 and not hum.is_empty() and is_instance_valid(hum[0]) and hum[0].get_playback_position() > 0.0:
 				from = hum[0].get_playback_position()
+		if SpaceSound.star_counts != (row[4] == 1):   # the ship's own hum makes room for it
+			bad += "%s: our own hum steps back %s; " % [row[0], SpaceSound.star_counts]
 		await _wait(maxf(0.0, float(row[3])) + 3.0)
 		var got := [Sfx._voices.get("sp_wake_count", []).size(), Sfx._voices.get("sp_wake_swell", []).size()]
 		print("[star wakes] %s: hum and swell %s, the hum at %.1f s of it" % [row[0], got, from])
@@ -8517,6 +8519,8 @@ func _star_wakes() -> String:
 	sy.erase("wake")
 	stand[0] = home
 	await _wait(0.3)
+	if SpaceSound.star_counts:
+		bad += "our own hum never comes back; "
 	_hold = Callable()
 	return bad
 
