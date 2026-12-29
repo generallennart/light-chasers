@@ -16,7 +16,7 @@ func _ready() -> void:
 	_g = arena.galaxy
 	ClearWay.early = true
 	var rules: Node = arena.match_rules
-	var sum := [0, 0, 0]   # arrows, first legs through dust, ways into a ring
+	var sum := [0, 0, 0]   # arrows, ways through dust, ways into a ring
 	var tried: Array = []
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 5
@@ -29,6 +29,7 @@ func _ready() -> void:
 			pass
 		var R := GalaxyGen.radius_of(sy)
 		var n := [0, 0, 0]
+		var steep: Array = []   # degrees up or down on the last leg to the gate
 		for k in EACH * 20:
 			if n[0] >= EACH:
 				break
@@ -47,10 +48,18 @@ func _ready() -> void:
 			var turn: float = ((ClearWay.point - sy.offset - a) * Vector3(1, 0, 1)).normalized().dot(((b - a) * Vector3(1, 0, 1)).normalized())
 			if turn < 0.45:   # who flies straight on does not follow by chance
 				tried.append([sid, a, b, ClearWay.kind])
+			for q in 100:   # the climb to the gate is looked at a little per frame
+				ClearWay.update(arena, _s, null)
+				if ClearWay._climb_todo.is_empty() and q > 0:
+					break
+			ClearWay.update(arena, _s, null)
 			var pts: Array = ClearWay.path.map(func(p): return p - sy.offset)
 			var hit := false
-			for q in 200:
-				hit = hit or Phenomena.grit_at(sy, a.lerp(pts[1], q / 200.0), t)
+			for leg in range(1, pts.size()):
+				for q in 200:
+					hit = hit or Phenomena.grit_at(sy, (pts[leg - 1] as Vector3).lerp(pts[leg], q / 200.0), t)
+			var last: Vector3 = b - pts[-2]
+			steep.append(rad_to_deg(absf(asin(last.normalized().y))))
 			n[1] += int(hit)
 			var ring := false
 			for q in range(1, pts.size()):
@@ -60,7 +69,7 @@ func _ready() -> void:
 			n[2] += int(ring)
 			if hit or ring:
 				print("  %s from %s to %s: %s%s" % [sy.name, (a / 1000.0).round(), (b / 1000.0).round(), pts.slice(1).map(func(p): return (p / 1000.0).round()), " RING" if ring else ""])
-		print("EARLY %s (%s): %d arrows, %d first legs through dust, %d into a closed ring (%d cells shut)" % [sy.name, sy.type, n[0], n[1], n[2], ClearWay._shut.size()])
+		print("EARLY %s (%s): %d arrows, %d through dust, %d into a closed ring (%d cells shut), steepest last leg %.0f deg" % [sy.name, sy.type, n[0], n[1], n[2], ClearWay._shut.size(), steep.max() if not steep.is_empty() else 0.0])
 		for q in 3:
 			sum[q] += n[q]
 		_bad += n[1] + n[2]

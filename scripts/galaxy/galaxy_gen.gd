@@ -534,6 +534,8 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 		GiantAsteroid.place(g)
 		if LandingSites.wanted(settings):
 			LandingSites.on_rock(g)
+	for s in g.systems:
+		_stop_worlds(s)
 	_usable_ore(g)
 	for s in g.systems:
 		if s.features.any(func(f): return f.has("trio")):
@@ -548,6 +550,30 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 			_pace_cloud(s)
 		s["info"] = _info(g, s)
 	return g
+
+
+## A world on the move (retrograde) leaves behind what was built on it, and may run
+## into what stands on its way: such a world stands still (29 Dec 2026: an Exchange
+## hung in the void, and a world ran over it). The others go on.
+const STOP_ROOM := 400.0   # m between its ground and a place
+static func _stop_worlds(s: Dictionary) -> void:
+	if not s.get("retrograde", false):
+		return
+	var spots: Array = s.jumps.values() + s.get("outposts", {}).values() + s.get("nests", []) \
+			+ s.get("sites", []).map(func(x): return x.pos)
+	for k in ["station", "rock_site"]:
+		if s.has(k):
+			spots.append(s[k] if s[k] is Vector3 else s[k].pos)
+	for p: Array in s.planets:
+		if p.size() < 5:
+			continue
+		var r0 := float(p[4].r0)
+		for at: Vector3 in spots:   # its circle, and not where on it: it comes round in 8 to 15 minutes
+			if Vector2(Vector2(at.x, at.z).length() - r0, at.y - float(p[4].y)).length() < float(p[1]) + STOP_ROOM:
+				p.resize(4)
+				break
+	if not s.planets.any(func(p): return p.size() >= 5):
+		s.erase("retrograde")
 
 
 static func _cloud_first(s: Dictionary, p: Vector3) -> bool:
