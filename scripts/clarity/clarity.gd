@@ -316,14 +316,11 @@ const LAYER_OUTSIDE := 1 << 10
 ## Render layer only the main view draws (target cards leave it out): shot
 ## tracer ribbons, which the cards don't need since bolts streak there.
 const LAYER_FAR := 1 << 11
-## Hit confirm / got-hit cues on/off (provisional knob).
+## Hit confirm cues on/off (provisional knob).
 static var knob_range_fx := true
-## Seconds left on the hit confirm (your volley landed) and on the "you were
-## hit" cue; markers / pilot camera read them.
+## Seconds left on the hit confirm (your volley landed); markers / pilot camera read it.
 static var hit_confirm := 0.0
 static var hit_confirm_broke := false
-static var got_hit := 0.0
-static var got_hit_dir := Vector3.ZERO
 ## Your ship's misses: [ship_id, local point of the closest pass, seconds left].
 static var misses: Array = []
 ## Screen rects of this frame's combat marks (target bracket + its label,

@@ -183,7 +183,7 @@ const PART_HELP := {
 	"o2": "Makes air for every room while it works. Without one only the cockpit makes a little air, so breaches and fire choke the crew.",
 	"extinguisher": "Cabinet with a fire extinguisher: take it with {use}, then hold {fix} at a fire to put it out 3x faster.",
 	"hatch": "The way on and off the ship. {door} opens it, and the room's air vents to space: that starves a fire and chokes anyone inside.",
-	"pod": "Launches a boarding pod at a declared room.",
+	"pod": "Launches a boarding pod at the marked room.",
 	"teleporter": "Stand on it, press use: beams you into the targeted room if no shield covers the line of sight. Needs a battery.",
 	"teleporter_l": "Like the teleporter, longer range, and it gets through one small shield (not a big one or two).",
 	"dock_spike": "Makes a way into an enemy ship. It points forward: get close and use it, it pierces the hull and opens a passage both ways for 3 s.",
