@@ -156,7 +156,7 @@ var stands_frame := -10   # the small plate stood in this frame: the notices wai
 func _small_plate(r: Rect2, title: String, sub: String, frac: float, left: float, col: Color) -> void:
 	var w := r.size.x
 	Clarity.add_block(r)
-	draw_rect(r, Color(0.02, 0.03, 0.06, 0.92))
+	MenuLook.ground(self, r, 0.92)
 	draw_rect(r, col.lerp(Color.WHITE, 0.35 + 0.35 * sin(_t * 7.0)), false, 3.0)
 	var fit := func(words: String, fs: int) -> int:
 		while fs > 11 and _font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > w - 24.0:
@@ -194,7 +194,7 @@ func _plate(c: Vector2, title: String, sub: String, frac: float, left: float, co
 	var r := Rect2(c - Vector2(PLATE_W / 2.0, 0.0), Vector2(PLATE_W, PLATE_H))
 	Clarity.add_block(r)
 	plates = plates.merge(r) if plates.has_area() else r
-	draw_rect(r, Color(0.02, 0.03, 0.06, 0.88))
+	MenuLook.ground(self, r, 0.88)
 	var edge := col
 	if alarm:
 		# Owners: the frame pulses (shape + motion, not colour alone).

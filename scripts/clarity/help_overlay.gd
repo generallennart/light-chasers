@@ -92,8 +92,7 @@ func _draw() -> void:
 	PageWarn.page(Rect2(Vector2.ZERO, vs), PageWarn.top(vs))
 	if line != "" and not PageWarn.on():
 		var r: Rect2 = laid.plate
-		draw_rect(r, PANEL)
-		draw_rect(r, Color(ACCENT, 0.6), false, 1.5)
+		draw_style_box(MenuLook.box(MenuLook.KEY, MenuLook.EDGE, 1, Vector2.ZERO), r)   # it can be pressed
 		_text(Vector2(r.get_center().x, r.position.y + 23.0), line, 16, ACCENT, true)
 
 
@@ -267,9 +266,8 @@ func _dim(vs: Vector2, holes: Array) -> void:
 
 
 func _column(items: Array, box: Rect2, right: bool, title: String) -> void:
-	draw_rect(box, PANEL)
-	draw_rect(box, Color(1, 1, 1, 0.12), false, 1.0)
-	draw_string(_font, box.position + Vector2(14.0, 20.0 if right else 26.0), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 18 if not right else 13,
+	MenuLook.ground(self, box, 0.94)
+	draw_string(_font if right else MenuLook.face(700), box.position + Vector2(14.0, 20.0 if right else 26.0), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 18 if not right else 13,
 		ACCENT if not right else Color(1, 1, 1, 0.6))
 	var head := HEAD_R if right else HEAD_H
 	var needs := _needs(items, box.size.x)
@@ -444,8 +442,7 @@ func _callout(box: Rect2, point: Vector2, words: String) -> void:
 	draw_line(point.clamp(box.position, box.end), point, ACCENT, 2.0)
 	draw_circle(point, 5.5, Color(0, 0, 0, 0.8))
 	draw_circle(point, 4.0, ACCENT)
-	draw_rect(box, Color(PANEL, 0.95))
-	draw_rect(box, Color(ACCENT, 0.7), false, 1.5)
+	MenuLook.ground(self, box, 0.96)
 	var ls := _lines(words, CALL_W, CALL_FS)
 	for k in ls.size():
 		draw_string(_font, box.position + Vector2(8.0, 19.0 + k * 17.0), ls[k], HORIZONTAL_ALIGNMENT_LEFT, -1, CALL_FS, Color(1, 1, 1, 0.92))

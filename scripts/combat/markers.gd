@@ -357,7 +357,7 @@ func _draw_would_mark(font: Font, my_ship: Node) -> void:
 			box = free
 			break
 	would_box = box
-	draw_rect(box, Color(0.02, 0.03, 0.06, 0.82))
+	MenuLook.ground(self, box, 0.82)
 	draw_string(font, box.position + Vector2(6, 15), would_mark, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color.WHITE)
 	Clarity.add_mark(box)
 
@@ -820,7 +820,7 @@ func _draw_eva_job(cam: Camera3D, font: Font) -> void:
 	var f: float = 0.0 if s.ghost[i] else clampf(s.hp[i] / maxf(s.max_hp[i], 1.0), 0.0, 1.0)
 	var p := cam.unproject_position(a.global_position + cam.global_basis.y * 1.5)
 	var r := Rect2(p.x - 75.0, p.y - 26.0, 150.0, 12.0)
-	draw_rect(r.grow(3.0), Color(0.02, 0.03, 0.06, 0.85))
+	MenuLook.ground(self, r.grow(3.0), 0.85)
 	draw_rect(Rect2(r.position, Vector2(r.size.x * f, r.size.y)), Color("fffbe8"))
 	draw_rect(r, Color(1, 1, 1, 0.8), false, 1.0)
 	var t := "%d %%" % roundi(f * 100.0)
@@ -851,7 +851,7 @@ func _draw_mouths(cam: Camera3D, font: Font, team: int) -> void:
 				_names_placed.append(box)
 				Clarity.add_mark(box)
 				mouth_said = box
-				draw_rect(box, Color(0.02, 0.03, 0.06, 0.86))
+				MenuLook.ground(self, box, 0.86)
 				draw_string_outline(font, lp, words, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 4, Color(0, 0, 0, 0.8))
 				draw_string(font, lp, words, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Clarity.AMBER)
 				break
@@ -885,7 +885,7 @@ func _draw_eva(cam: Camera3D, font: Font) -> void:
 		var lp := p + Vector2(r + 8.0, 5.0)
 		if lp.x + lw > size.x - 8.0 or Clarity.under_hud(Rect2(lp + Vector2(0, -13), Vector2(lw, 17))):
 			lp = p + Vector2(-r - 8.0 - lw, 5.0)
-		draw_rect(Rect2(lp + Vector2(-5, -15), Vector2(lw + 10.0, 20.0)), Color(0.02, 0.03, 0.06, 0.8))
+		MenuLook.ground(self, Rect2(lp + Vector2(-5, -15), Vector2(lw + 10.0, 20.0)), 0.8)
 		Clarity.name_dist(self, font, lp, label, own, 14)
 		Clarity.add_mark(Rect2(p - Vector2(r, r), Vector2(r * 2.0, r * 2.0)))
 		Clarity.add_mark(Rect2(lp + Vector2(-5, -15), Vector2(lw + 10.0, 20.0)))   # a place's name keeps off the words too
@@ -919,7 +919,7 @@ func _draw_eva(cam: Camera3D, font: Font) -> void:
 	var tp := Vector2(at.x - lw * 0.5, at.y - signf(d.y) * 34.0 + 5.0)
 	if absf(d.x) > absf(d.y):
 		tp = Vector2(at.x - 22.0 - lw if d.x > 0.0 else at.x + 22.0, at.y + 5.0)
-	draw_rect(Rect2(tp + Vector2(-5, -15), Vector2(lw + 10.0, 20.0)), Color(0.02, 0.03, 0.06, 0.8))
+	MenuLook.ground(self, Rect2(tp + Vector2(-5, -15), Vector2(lw + 10.0, 20.0)), 0.8)
 	Clarity.name_dist(self, font, tp, label, own, 14)
 	# Taken ground: other edge arrows and their names keep off it, and the
 	# ship it points into gets no second arrow (QA r16 EVA pile-up).

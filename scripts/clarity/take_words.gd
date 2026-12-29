@@ -119,7 +119,7 @@ func _plate(id: int, box: Rect2, t: Dictionary) -> void:
 		if t.crew == 0:
 			return   # no room: the ship itself still shows it
 		at = Rect2(Vector2(clampf(c.x - sz.x * 0.5, 6.0, size.x - sz.x - 6.0), clampf(box.end.y - sz.y - 6.0, 6.0, size.y * 0.6)), sz)
-	draw_rect(at, Color(0.02, 0.03, 0.06, 0.9))
+	MenuLook.ground(self, at, 0.9)
 	# A pale edge, so the plate shows on black sky too; stronger when it is
 	# about your own people.
 	draw_rect(at, Color(INK, 0.9 if t.crew > 0 else 0.4), false, 1.5 if t.crew > 0 else 1.0)

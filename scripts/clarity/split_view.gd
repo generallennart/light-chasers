@@ -995,7 +995,7 @@ func _draw() -> void:
 		Outside.signs(self, func(w): return _project(0, w), _rects[0], arena, mine)
 	if idle_rect.size.x > 0.0 and arena.get("galaxy") == null:
 		var c := idle_rect.get_center()
-		draw_rect(idle_rect, Color(0.02, 0.03, 0.06, 0.6))
+		MenuLook.ground(self, idle_rect, 0.6)
 		for k in 3:
 			var t: String = ["NO CONTACTS", "No enemy in sensor range (%.1f km)." % (Globe.SENSOR_RANGE / 1000.0), "Enemies appear here as cards when they come close or shoot at you."][k]
 			var fs: int = [22, 15, 15][k]
@@ -1448,7 +1448,7 @@ func _mark_label(font: Font, p: Vector2, r: float, text: String, col: Color, siz
 		# white, its heavier bracket and the word TARGET, not plate strength.
 		if ship != null:
 			_tie(Rect2(p - Vector2(r, r), Vector2(r, r) * 2.0), plate, col)
-		draw_rect(plate, Color(0.02, 0.03, 0.06, 0.86))
+		MenuLook.ground(self, plate, 0.86)
 		if tm > 0.0:
 			TeamSign.before(self, at, size, ship.team)
 		if weak:
@@ -1465,7 +1465,7 @@ func _mark_label(font: Font, p: Vector2, r: float, text: String, col: Color, siz
 			if plate_free(small) and not _target_corners.any(func(q: Rect2) -> bool: return q.grow(4.0).intersects(small)):
 				_names_placed.append(small)
 				Clarity.add_mark(small)
-				draw_rect(small, Color(0.02, 0.03, 0.06, 0.86))
+				MenuLook.ground(self, small, 0.86)
 				NearEnd.before(self, at, size, ship, ship.team == mine.team)
 				break
 	return false
@@ -2187,7 +2187,7 @@ func _simple_marks(font: Font) -> void:
 									lp.x = bb.end.x + 8.0
 				if told:
 					# On a dark plate: an edge alone is weak over a bright sky.
-					draw_rect(Rect2(lp - Vector2(6, 20), Vector2(tw + 12.0, 27)), Color(0.02, 0.03, 0.06, 0.78))
+					MenuLook.ground(self, Rect2(lp - Vector2(6, 20), Vector2(tw + 12.0, 27)), 0.78)
 					_names_placed.append(Rect2(lp - Vector2(6, 20), Vector2(tw + 12.0, 27)))
 					_label(font, lp + Vector2(tm, 0), tt, WreckWarn.COL if s == WreckWarn.ship else TARGET_COL, 20)
 					if team_w > 0.0:
@@ -2270,7 +2270,7 @@ func _simple_marks(font: Font) -> void:
 				if tm > 0.0:
 					pr = Rect2(lp + Vector2(-5, -21), Vector2(tw + 10, 28))
 					lp.y -= 2.0
-				draw_rect(pr, Color(0.02, 0.03, 0.06, 0.86))
+				MenuLook.ground(self, pr, 0.86)
 				if tm > 0.0:
 					TeamSign.before(self, lp, fsz, s.team)
 				if weak:
@@ -2306,7 +2306,7 @@ func _last_seen(font: Font) -> void:
 				var pr := Rect2(spot[1] + Vector2(-5, -14), Vector2(tw + 10, 21))
 				_names_placed.append(pr)
 				Clarity.add_mark(pr)
-				draw_rect(pr, Color(0.02, 0.03, 0.06, 0.86))
+				MenuLook.ground(self, pr, 0.86)
 				_label(font, spot[1], words, CloakWords.INK, 13)
 		CloakWords.drawn.append([l[0].ship_id, words, se[1]])
 
@@ -2342,10 +2342,10 @@ func _keep_picture() -> void:
 
 func _gone_card(font: Font, s: Node) -> void:
 	var hr := _card_last
-	draw_rect(hr, Color(0.02, 0.03, 0.06, 0.92))
+	MenuLook.ground(self, hr, 0.92)
 	if _gone_id == s.ship_id and _gone_pic != null:
 		draw_texture_rect(_gone_pic, hr, false, Color(0.42, 0.45, 0.5))
-	draw_rect(Rect2(hr.position, Vector2(hr.size.x, 34.0)), Color(0.02, 0.03, 0.06, 0.9))
+	MenuLook.ground(self, Rect2(hr.position, Vector2(hr.size.x, 34.0)), 0.9)
 	_lock_a = move_toward(_lock_a, 0.0, get_process_delta_time() / FADE)
 	_card_frame(hr, _lock_a, 1.0)
 	_label(font, hr.position + Vector2(12, 24), s.mark_title(), Clarity.ship_glow(s), 18)
@@ -2593,7 +2593,7 @@ func _parts_icons(at: Vector2, ship: Node, font: Font) -> void:
 	var now := Time.get_ticks_msec() / 1000.0
 	for g in _part_groups(ship):
 		var r := Rect2(x, at.y, _chip_w(g), 24.0)
-		draw_rect(r, Color(0.02, 0.03, 0.06, 0.8))
+		MenuLook.ground(self, r, 0.8)
 		# Just lost one: the chip flashes and pulses for a moment, so a loss
 		# is seen when it happens (G clip 03: "damage is badly shown").
 		var key: String = "%d:%s" % [ship.ship_id, g[0]]
@@ -2675,7 +2675,7 @@ func _card(c: int, font: Font) -> void:
 	_lane(c, Rect2(hr.position.x + 14, hr.position.y + TITLE_H + 8, hr.size.x - 28, 14))
 	if s.team != mine.team and TakeWords.friends(arena, s, mine.team) > 0:
 		var cat := Vector2(hr.position.x + 14, hr.position.y + TITLE_H + 32)
-		draw_rect(Rect2(cat, Vector2(330.0, 24.0)), Color(0.02, 0.03, 0.06, 0.86))
+		MenuLook.ground(self, Rect2(cat, Vector2(330.0, 24.0)), 0.86)
 		TakeWords.figure(self, cat + Vector2(12, 4), 16.0)
 		_label(font, cat + Vector2(24, 17), "YOUR CREW ABOARD: " + TakeWords.WARN, TakeWords.INK, 14)
 	_ship_parts(i, s, font)
@@ -3054,7 +3054,7 @@ func _also_firing(font: Font, text: String) -> void:
 			break
 	also_rect = plate
 	var at := plate.position + Vector2(8, 20)
-	draw_rect(plate, Color(0.02, 0.03, 0.06, 0.86))
+	MenuLook.ground(self, plate, 0.86)
 	_label(font, at, text, Color(1.0, 0.3, 0.2), 18)
 	Clarity.add_block(Rect2(global_position + plate.position, plate.size))
 

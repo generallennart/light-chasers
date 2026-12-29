@@ -163,7 +163,7 @@ func _tool_row(line: String, y: float, ink := Color(0.86, 0.92, 1.0, 0.95)) -> v
 	var x := (W - w) / 2.0
 	note_rect = Rect2(x - 7.0, y - _font.get_ascent(fs) - 4.0, w + 14.0, _font.get_height(fs) + 8.0)
 	note_now = line
-	draw_rect(note_rect, Color(0.02, 0.03, 0.06, 0.82))
+	MenuLook.ground(self, note_rect, 0.82)
 	for r: Array in controller.cap_runs(line):
 		var tw := _font.get_string_size(r[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 		if r[1]:
@@ -433,7 +433,7 @@ func _order_head(line: String, low := 0.0) -> void:
 	var x := (W - w) / 2.0
 	var plate := Rect2(x - 8.0, low - 17.0, w + 16.0, 24.0)
 	head_rect = plate
-	draw_rect(plate, Color(0.02, 0.03, 0.06, 0.82))
+	MenuLook.ground(self, plate, 0.82)
 	Clarity.add_block(Rect2(global_position + plate.position, plate.size))
 	for r: Array in controller.cap_runs(line):
 		var tw := _font.get_string_size(r[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
@@ -895,7 +895,7 @@ func _draw() -> void:
 	# Dark plate under the title (over a white-hot star the outline alone
 	# was thin; first-timer audit).
 	if head != "":
-		draw_rect(Rect2((W - hw) / 2.0 - 8.0, -14.0, hw + 16.0, 21.0), Color(0.02, 0.03, 0.06, 0.82))
+		MenuLook.ground(self, Rect2((W - hw) / 2.0 - 8.0, -14.0, hw + 16.0, 21.0), 0.82)
 		# The title stands above the bar's own rect: marks keep off it too.
 		Clarity.add_block(Rect2(global_position + Vector2((W - hw) / 2.0 - 6.0, -16.0), Vector2(hw + 12.0, 22.0)))
 	var hf := MenuLook.face(700)
@@ -933,7 +933,7 @@ func _draw() -> void:
 			var o1 := "" if Clarity.station_broken(ship, st1) else seat_out(ship, st1)
 			if o1 != "" and o1 != "NO ONE" and _font.get_string_size(str(SEAT_NAMES.get(st1, st1.to_upper())) + "  " + o1, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x > cw:
 				note_dy = 13.0   # a second caption line: the note below moves down
-		draw_rect(Rect2(-6.0, 43.0, W + 12.0, 33.0 + note_dy), Color(0.02, 0.03, 0.06, 0.82))
+		MenuLook.ground(self, Rect2(-6.0, 43.0, W + 12.0, 33.0 + note_dy), 0.82)
 		for k in seats.size():
 			var st: String = seats[k]
 			var out := seat_out(ship, st)
@@ -1079,7 +1079,7 @@ func _draw() -> void:
 		# through it at a gun (vision, 23 Dec).
 		var nh := _font.get_multiline_string_size(note, HORIZONTAL_ALIGNMENT_CENTER, nw + 1.0, 13, 2).y
 		note_rect = Rect2(nx - 7.0, 90.0 + note_dy - _font.get_ascent(13) - 2.0, nw + 14.0, nh + 4.0)
-		draw_rect(note_rect, Color(0.02, 0.03, 0.06, 0.82))
+		MenuLook.ground(self, note_rect, 0.82)
 		# Wraps to a second line instead of running into the next pane.
 		draw_multiline_string_outline(_font, Vector2(nx, 90 + note_dy), note, HORIZONTAL_ALIGNMENT_CENTER, nw, 13, 2, 5, Color(0, 0, 0, 0.9))
 		draw_multiline_string(_font, Vector2(nx, 90 + note_dy), note, HORIZONTAL_ALIGNMENT_CENTER, nw, 13, 2, ink)
@@ -1191,7 +1191,7 @@ func _detonate_plate(ship: Node, held: float) -> void:
 	var kw := _font.get_string_size(key, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 14.0
 	var hw := kw + 8.0 + _font.get_string_size(head_now, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
 	var x := (W - hw) / 2.0
-	draw_rect(Rect2(x - 8.0, -22.0, hw + 16.0, 27.0), Color(0.02, 0.03, 0.06, 0.86))
+	MenuLook.ground(self, Rect2(x - 8.0, -22.0, hw + 16.0, 27.0), 0.86)
 	draw_rect(Rect2(x, -18.0, kw, 21.0), READY, false, 2.0)
 	Clarity.key_string(self, _font, Vector2(x + 7.0, -1.5), key, 16, READY)
 	draw_string(_font, Vector2(x + kw + 8.0, -1.0), head_now, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, READY)
@@ -1209,7 +1209,7 @@ func _stunned_plate(secs: float) -> void:
 	head_now = t
 	var w := _font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x
 	var r := Rect2((W - w) / 2.0 - 12.0, 6.0, w + 24.0, 32.0)
-	draw_rect(r, Color(0.02, 0.03, 0.06, 0.86))
+	MenuLook.ground(self, r, 0.86)
 	draw_rect(r, READY, false, 2.0)
 	draw_string(_font, Vector2((W - w) / 2.0, 29.0), t, HORIZONTAL_ALIGNMENT_LEFT, -1, 20, READY)
 	Clarity.add_block(Rect2(global_position + r.position, r.size))

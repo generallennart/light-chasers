@@ -482,7 +482,7 @@ func _draw_full(x: float, y: float, joined: bool) -> void:
 			if tip.intersects(b):
 				tip.position.y = b.position.y - 30.0
 		full_tip = tip
-		draw_rect(tip, Color(0.02, 0.03, 0.06, 0.95))
+		MenuLook.ground(self, tip, 0.95)
 		draw_rect(tip, Color.WHITE, false, 1.5)
 		draw_string(_font, tip.position + Vector2(10.0, 18.0), FULL_NEXT, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color.WHITE)
 		Clarity.add_block(tip)

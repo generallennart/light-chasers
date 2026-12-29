@@ -68,6 +68,17 @@ static func box(fill: Color, edge := Color.TRANSPARENT, wide := 0, pad := Vector
 	return s
 
 
+static var _grounds := {}
+
+## The ground of a plate in a match: one colour, round corners, an edge fainter than any
+## frame on it (vision, 29 Dec: a plate's own edge is only ground).
+static func ground(ci: CanvasItem, r: Rect2, solid := 0.82) -> void:
+	var k := roundi(solid * 50.0)
+	if not _grounds.has(k):
+		_grounds[k] = box(Color(PLATE.darkened(0.35), k / 50.0), Color(EDGE, 0.28), 1, Vector2.ZERO, 4)
+	ci.draw_style_box(_grounds[k], r)
+
+
 static func theme() -> Theme:
 	if _theme:
 		return _theme

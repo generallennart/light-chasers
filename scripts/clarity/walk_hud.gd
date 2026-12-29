@@ -131,7 +131,7 @@ func _boarder_down() -> void:
 		var r := Rect2(mid + Vector2(30.0, dy - 17.0), Vector2(w + 14.0, 24.0))
 		if Clarity.all_blocks().any(func(b): return b.intersects(r)) or not air_drawn.is_empty() and (air_drawn[2] as Rect2).intersects(r):
 			continue
-		draw_rect(r, Color(0.02, 0.03, 0.06, 0.85))
+		MenuLook.ground(self, r, 0.85)
 		_text(r.position + Vector2(7.0, 17.0), DOWN, 16, Color.WHITE)
 		Clarity.add_mark(r)
 		down_drawn = r
@@ -578,7 +578,7 @@ func _deck_stack(ship: Node, p: Vector2) -> float:
 		box = Rect2(Vector2(at.x - 8.0, _plate_end - 4.0), Vector2(w + 42.0, box.end.y - _plate_end + 4.0))
 		draw_style_box(_plate_box(), box)
 	else:
-		draw_rect(box, Color(0.02, 0.03, 0.06, 0.82))
+		MenuLook.ground(self, box, 0.82)
 	_text(at + Vector2(0, 12), "DECKS", 12, Color(1, 1, 1, 0.7))
 	var y := at.y + 18.0
 	for d in range(r.y, r.x - 1, -1):
@@ -639,7 +639,7 @@ func _chip(p: Vector2, kind: String, words: String, two := false) -> float:
 	var r := Rect2(p, Vector2(w, 6.0 + 20.0 * rows.size()))
 	var col: Color = COL[kind]
 	var pulse := 0.55 + 0.45 * sin(_t * 6.0)
-	draw_rect(r, Color(0.03, 0.04, 0.07, 0.88))
+	MenuLook.ground(self, r, 0.88)
 	draw_rect(r, Color(col, pulse), false, 1.5)
 	if _tex.has(kind):
 		draw_texture_rect(_tex[kind], Rect2(p + Vector2(5, 3), Vector2(20, 20)), false, col)
@@ -1300,7 +1300,7 @@ func _asked_row(vs: Vector2) -> void:
 			break
 		r.position.y = minf(r.position.y - 4.0, (hit[0] as Rect2).position.y - r.size.y - 4.0)
 	Clarity.add_block(r)
-	draw_rect(r, Color(0.02, 0.03, 0.06, 0.9))
+	MenuLook.ground(self, r, 0.9)
 	draw_rect(r, Color(1, 1, 1, 0.75), false, 1.5)
 	_text(r.position + Vector2(12.0, 23.0), words, 16, Color.WHITE)
 	var kr := Rect2(r.position + Vector2(12.0 + w1 + 16.0, 5.0), Vector2(kw, 24.0))
@@ -1417,7 +1417,7 @@ func _action(cx: float, y: float, key: String, what: String, first: bool, lo := 
 		elif _tex.has("fire"):
 			draw_texture_rect(_tex.fire, Rect2(bg.position + Vector2(6, 5), Vector2(21, 21)), false, Color.WHITE)
 	else:
-		draw_rect(bg, Color(0.02, 0.03, 0.06, 0.88))
+		MenuLook.ground(self, bg, 0.88)
 	rows_drawn.append([what, bg])
 	Clarity.add_block(bg)   # station key caps (crew_overlay) keep out of prompts
 	var col := Color("fffbe8") if first else Color(1, 1, 1, 0.8)
