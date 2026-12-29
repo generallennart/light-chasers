@@ -14,13 +14,21 @@ static func _counts(s: Node) -> bool:
 	return s != null and s.alive and s.wreck < 0.0 and not s.design.get("base", false)
 
 
+## Their stations as if no player sat at any: where a bot gave up its seat to a
+## player the number would else drop by one, and tell (vision, 30 Dec).
+static func _seats(arena: Node, s: Node) -> Array:
+	if not arena._bots_allowed(s.team, s):
+		return []
+	return Array(s.seats()).filter(func(q): return arena.bot_at(s, q) and (q != "helm" or s.has_family("thruster")))
+
+
 ## [place in the ship, whose crew: "RED CREW", "PIRATE"] of each one alive.
 static func places(arena: Node, s: Node) -> Array:
 	var out := []
 	if not _counts(s):
 		return out
 	var who := CrewDrones.tag(s, int(arena.crew.get(arena.multiplayer.get_unique_id(), {}).get("team", -1)))
-	for seat: String in arena.drone_seats(s):
+	for seat: String in _seats(arena, s):
 		out.append([BotFix.spot(s, seat), who])
 	for i: int in s.house_drones:
 		if s.house_drones[i].kind == "crew" and BayDrones.running(s, i):

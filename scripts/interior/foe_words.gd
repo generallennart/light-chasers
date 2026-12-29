@@ -3,8 +3,8 @@ class_name FoeWords
 ## only the word made anybody certain"): BOARDER on your ship, RED CREW on theirs,
 ## PIRATE, a player's name with its team. Where the figure is drawn the word is
 ## drawn; where a wall or a shut door hides the figure there is none. Dark letters
-## on a light plate: only an enemy has a plate, your own people's names stand in
-## plain letters. It reads what the picture shows and decides nothing.
+## on a light plate: only an enemy has a plate, your own people's names (ours) stand
+## in plain letters. It reads what the picture shows and decides nothing.
 
 const HEAD := 1.25     # m over the floor, a head
 const BELLY := 0.7
@@ -13,7 +13,8 @@ const FONT := 18
 
 static var dolls := []    # room tour: [figure, word, team], people who are only drawn
 static var quiet := false # room tour: measures the figures without them
-static var said := []     # guard: [figure, word, plate on the screen] of this frame
+static var friends := []  # room tour: the same for your own
+static var said := []     # [figure, word, plate on the screen, an enemy's] of this frame
 
 
 ## [figure, word, team] of everybody not of team `mine` who is drawn in `s`;
@@ -23,7 +24,7 @@ static func foes(arena: Node, s: Node, mine: int, named := {}) -> Array:
 	for peer: int in arena._avatars:
 		var a = arena._avatars[peer]
 		if is_instance_valid(a) and a.get_parent() == s.interior and arena.crew.has(peer) and int(arena.crew[peer].team) != mine:
-			out.append([a, arena._tag_word(peer), int(arena.crew[peer].team)])
+			out.append([a, _named(arena, s, peer, mine), int(arena.crew[peer].team)])
 	if s.team != mine:
 		var word := CrewDrones.tag(s, mine)
 		for m in s.interior._machines:
@@ -32,7 +33,7 @@ static func foes(arena: Node, s: Node, mine: int, named := {}) -> Array:
 			if m.get("drone") != null and m.get("drone_live", false):
 				out.append([m.drone, word, s.team])
 			if m.get("sitter") != null and (m.sitter as Node3D).visible:
-				out.append([m.sitter, str((m.sitter.get_node("Tag") as Label3D).text), s.team])
+				out.append([m.sitter, "%s · %s" % [side(s, mine), (m.sitter.get_node("Tag") as Label3D).text], s.team])
 		var figs: Dictionary = s.interior.get_meta("bay_figs", {})
 		for i in figs:
 			if is_instance_valid(figs[i]) and s.house_drones.has(i) and not named.has(i):
@@ -40,6 +41,43 @@ static func foes(arena: Node, s: Node, mine: int, named := {}) -> Array:
 				out.append([figs[i], word if kind == "crew" else str(BayDrones.NAMES[kind]), s.team])
 	for d: Array in dolls:
 		if is_instance_valid(d[0]) and d[2] != mine:
+			out.append(d)
+	return out.filter(func(f): return (f[0] as Node3D).is_visible_in_tree())
+
+
+## Whose they are, before a player's name: BOARDER on your ship, RED on theirs.
+static func side(s: Node, mine: int) -> String:
+	return "BOARDER" if s.team == mine else CrewDrones.tag(s, mine).trim_suffix(" CREW")
+
+
+static func _named(arena: Node, s: Node, peer: int, mine: int) -> String:
+	if BotBoard.is_bot(arena, peer):
+		return arena._tag_word(peer)
+	return "%s · %s" % [side(s, mine), str(Net.players.get(peer, "ENEMY"))]
+
+
+## [figure, word, team] of your own people in `s`, but not you: names and CREWMATE,
+## in plain letters. As large from afar as from near (vision, 30 Dec).
+static func ours(arena: Node, s: Node, mine: int) -> Array:
+	var out := []
+	for peer: int in arena._avatars:
+		var a = arena._avatars[peer]
+		if is_instance_valid(a) and peer != arena.multiplayer.get_unique_id() and a.get_parent() == s.interior and arena.crew.has(peer) and int(arena.crew[peer].team) == mine:
+			out.append([a, arena._tag_word(peer), mine])
+	if s.team == mine:
+		for m in s.interior._machines:
+			if m == null:
+				continue
+			if m.get("drone") != null and m.get("drone_live", false):
+				out.append([m.drone, CrewDrones.word(s), mine])
+			if m.get("sitter") != null and (m.sitter as Node3D).visible:
+				out.append([m.sitter, str((m.sitter.get_node("Tag") as Label3D).text), mine])
+		var figs: Dictionary = s.interior.get_meta("bay_figs", {})
+		for i in figs:
+			if is_instance_valid(figs[i]) and s.house_drones.has(i) and s.house_drones[i].kind == "crew":
+				out.append([figs[i], CrewDrones.word(s), mine])
+	for d: Array in friends:
+		if is_instance_valid(d[0]) and d[2] == mine:
 			out.append(d)
 	return out.filter(func(f): return (f[0] as Node3D).is_visible_in_tree())
 
@@ -106,7 +144,7 @@ static func _beside_panels(r: Rect2, view: Rect2) -> Rect2:
 
 
 ## Draws them; `keep_off`: your own figure on the screen, `deck`: yours (the floor hides who is under you). Returns the plates.
-static func draw(on: CanvasItem, s: Node, cam: Camera3D, list: Array, font: Font, keep_off: Rect2, deck: int) -> Array[Rect2]:
+static func draw(on: CanvasItem, s: Node, cam: Camera3D, list: Array, font: Font, keep_off: Rect2, deck: int, mine: int) -> Array[Rect2]:
 	var plates: Array[Rect2] = []
 	if quiet:
 		return plates
@@ -137,9 +175,14 @@ static func draw(on: CanvasItem, s: Node, cam: Camera3D, list: Array, font: Font
 		if not r.has_area():
 			continue
 		var tint := Clarity.glow(f[2]).lerp(Color.WHITE, 0.8)
-		on.draw_rect(r.grow(2.0), Color(0, 0, 0, 0.9))
-		on.draw_rect(r, tint)
-		on.draw_string(font, Vector2(r.position.x + 6.0, r.position.y + 18.0), f[1], HORIZONTAL_ALIGNMENT_LEFT, -1, FONT, Color(0.03, 0.03, 0.05))
+		var base := Vector2(r.position.x + 6.0, r.position.y + 18.0)
+		if f[2] == mine:
+			on.draw_string_outline(font, base, f[1], HORIZONTAL_ALIGNMENT_LEFT, -1, FONT, 6, Color(0, 0, 0, 0.9))
+			on.draw_string(font, base, f[1], HORIZONTAL_ALIGNMENT_LEFT, -1, FONT, tint)
+		else:
+			on.draw_rect(r.grow(2.0), Color(0, 0, 0, 0.9))
+			on.draw_rect(r, tint)
+			on.draw_string(font, base, f[1], HORIZONTAL_ALIGNMENT_LEFT, -1, FONT, Color(0.03, 0.03, 0.05))
 		plates.append(r)
-		said.append([f[0], f[1], r])
+		said.append([f[0], f[1], r, f[2] != mine])
 	return plates

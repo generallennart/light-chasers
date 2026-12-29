@@ -3257,10 +3257,10 @@ func _since_hit(m: Dictionary, i: int) -> float:
 	return _clock - float(m.get("flinch_at", -100.0))
 
 
-## I walk about in an enemy's ship: FoeWords names everybody at a station.
+## I walk about in this ship: FoeWords names everybody at a station.
 func _foe_words() -> bool:
 	var arena := _arena()
-	return arena != null and ship.team != int(arena.crew.get(multiplayer.get_unique_id(), {}).get("team", -1)) and FoeWords.on_my_ship(arena, self)
+	return arena != null and FoeWords.on_my_ship(arena, self)
 
 
 func _tag_clear(tag: Label3D, who: String) -> bool:

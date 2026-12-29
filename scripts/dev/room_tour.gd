@@ -123,7 +123,7 @@ var _unnamed := 0   # an enemy to be seen without a word, or a word over nobody 
 
 func _stands_out(from: String) -> void:
 	var cam := get_viewport().get_camera_3d()
-	var named := FoeWords.said.map(func(w): return w[0])
+	var named := FoeWords.said.filter(func(w): return w[3]).map(func(w): return w[0])
 	FoeWords.quiet = true
 	for q: Array in _seen:
 		var f: Node3D = q[0]
@@ -345,8 +345,7 @@ func _set_state(s: Node, i: int, state: String) -> Callable:
 				dk.add_child(f)
 				f.position = dk.transform.affine_inverse() * ShipInterior.tile_center(rooms_by[near[1 if near.size() > 1 else 0]][1])
 				f.rotation.y = 2.4
-				if not ours:
-					FoeWords.dolls.append([f, "BOARDER", 1 - s.team])
+				(FoeWords.friends if ours else FoeWords.dolls).append([f, "CREWMATE" if ours else "BOARDER", s.team if ours else 1 - s.team])
 				var zoom: float = arena.controller._zoom
 				if state.ends_with("far"):
 					arena.controller._zoom = zoom * 2.2
