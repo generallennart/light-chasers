@@ -1,7 +1,7 @@
 extends "res://scripts/dev/hired_shots.gd"
 ## Dev: people without a player in the game: a crewmate at the gun, one who
 ## carries, one shot at the gun and one on foot, a bot team's gunner, a boarder.
-##   -- --offline --bots=0 --scenario=1 --my-ship=Vanguard --enemy-ship=Ranger --mate-shots=DIR
+##   -- --offline --bots=1 --scenario=1 --my-ship=Vanguard --enemy-ship=Ranger --mate-shots=DIR [--mate-foe]   (only the enemy's)
 
 
 func _ready() -> void:
@@ -34,6 +34,13 @@ func _go() -> void:
 	s.set_meta("crew_rule", true)
 	s.crew_drones = 2
 	await _wait(1.5)
+	if not "--mate-foe" in OS.get_cmdline_user_args():
+		await _ours(s)
+	await _theirs(s, foe)
+	get_tree().quit()
+
+
+func _ours(s: Node) -> void:
 	var gun: String = CrewDrones.guns(s)[0]
 	print("[race] ", CrewDrones.give(arena, s, 0, gun), s.crew_jobs, s.crew_drones)
 	for k in 80:
@@ -57,6 +64,7 @@ func _go() -> void:
 		await _by(s, s.house_drones[w[0]].at)
 		await _still("2_carries")
 		await _by(s, s.house_drones[w[0]].at)
+		w = CrewDrones._walkers(s)
 		BayDrones.hurt(arena, s, w[0], 999.0, 0)
 		await _falling("3_falls_on_foot")
 	if not s.hand_seats.is_empty():
@@ -64,6 +72,10 @@ func _go() -> void:
 		await _by(s, ShipInterior.tile_center(ShipInterior.seat_tile(s, gun)))
 		arena.hurt_drone(s, gun, 999.0)
 		await _falling("4_falls_at_the_gun")
+
+
+func _theirs(s: Node, foe: Node) -> void:
+	var gun: String = CrewDrones.guns(s)[0]
 	await _by(foe, ShipInterior.tile_center(ShipInterior.seat_tile(foe, arena.drone_seats(foe)[-1])))
 	await _still("5_bot_team")
 	arena.hurt_drone(foe, arena.drone_seats(foe)[-1], 999.0)
@@ -78,4 +90,3 @@ func _go() -> void:
 	await _still("7_boarder")
 	arena._kill(id, "test")
 	await _falling("8_boarder_falls")
-	get_tree().quit()
