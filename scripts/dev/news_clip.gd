@@ -473,6 +473,8 @@ func _go() -> void:
 			await _lost()
 		"beaten":
 			await _beaten()
+		"ash":
+			await _ash(ph)
 		"starturn":
 			await _star_turn()
 		"wreck":
@@ -766,24 +768,71 @@ func _beaten() -> void:
 		o.visible = false
 
 
-## The star of this system turns to strange matter: seen from far off, then under our guns.
+## A flare star's ash rolls over us: from 18 s before it is here until it has gone;
+## in the middle our guns fire, then grit on the hull to compare.
+func _ash(ph: Node) -> void:
+	var sys: Dictionary = arena.galaxy.data.systems.filter(func(x): return AshFront.here(x))[0]   # --system-types=common,flare,common
+	arena.galaxy.place(_s, int(sys.id), sys.offset + Vector3(0, 9000, 0))
+	await _wait(1.0)
+	ph._events["%d:flare" % sys.id] = {"next": INF, "warned": false}
+	ph.blow_ash(sys)
+	var t0: float = float(sys.ash.t0) - 60.0   # it is well out already
+	ph._ash_rpc.rpc(int(sys.id), t0, int(sys.ash.n))
+	var f := AshFront.at_time(sys, ph.clock())
+	var out := Vector3(cos(f.ang), 0.0, sin(f.ang))
+	var w: float = 0.9 * float(f.half)
+	_at = sys.offset + out * (float(f.r) + w + 18.0 * float(f.speed))
+	_s.look_at(_at - out * 1000.0, Vector3.UP)
+	_say("the ash is 18 s off, it lasts %.0f s over us" % (2.0 * w / float(f.speed)))
+	await _wait(18.0)
+	_say("it is here")
+	await _wait(5.0)
+	_say("our guns fire in it")
+	for k in 6:
+		for i in _s.types.size():
+			if Defs.MODULES[_s.types[i]].has("weapon"):
+				Sfx.weapon(_s.types[i], _s.to_global(_s.cell_pos(i)))
+		await _wait(1.0)
+	_say("quiet again")
+	await _wait(4.0)
+	ph._ash_rpc.rpc(int(sys.id), float(sys.ash.t0) - (AshFront.passes_in(sys, _at - sys.offset, ph.clock()) - 22.0), int(sys.ash.n))
+	_say("22 s until it has rolled past: %s" % AshFront.plate(arena.galaxy, _s))
+	await _wait(24.0)
+	_say("it is gone")
+	await _wait(3.0)
+	var grit := AudioStreamPlayer.new()
+	grit.stream = Sfx.stream("sp_dust_loop")
+	grit.bus = Sfx.cat_bus("space", Sfx.BUS_OUT)
+	grit.volume_db = float(SpaceSound.BEDS.sp_dust_loop) + 20.0 * log(30.0 / SpaceSound.NEAR) / log(10.0) - 3.0   # as SpaceSound._drive; a plain player is 3 dB louder on two channels
+	add_child(grit)
+	grit.play()
+	_say("to compare: the grit of a dust cloud at its loudest")
+	await _wait(5.0)
+	grit.queue_free()
+
+
+## This system begins to turn to strange matter, then its star has turned: from far off, then under our guns.
 func _star_turn() -> void:
 	var ph: Node = arena.galaxy.phenomena
 	var sys := int(_s.system)
-	for guns in [false, true]:
-		ph.seeds.erase(sys)
-		ph._star_told.erase(sys)
-		ph.seed_system(sys, int(_s.team))
-		await _wait(0.5)
-		ph.seeds[sys].at = ph.clock() - float(ph.seeds[sys].dur) * 0.6 + 3.0
-		await _wait(2.5)
-		_say("the star turns, %d km off%s" % [int(_s.global_position.distance_to(arena.galaxy.system(sys).offset) / 1000.0), ", our guns firing" if guns else ""])
-		for k in 7:
+	var shoot := func(secs: int, guns: bool) -> void:
+		for k in secs:
 			if guns:
 				for i in _s.types.size():
 					if Defs.MODULES[_s.types[i]].has("weapon"):
 						Sfx.weapon(_s.types[i], _s.to_global(_s.cell_pos(i)))
 			await _wait(1.0)
+	for guns in [false, true]:
+		ph.seeds.erase(sys)
+		ph._star_told.erase(sys)
+		SpaceSound._inst._turning.erase(sys)
+		await shoot.call(2, guns)
+		_say("the system begins to turn%s" % (", our guns firing" if guns else ""))
+		ph.seed_system(sys, -1)
+		await shoot.call(4, guns)
+		ph.seeds[sys].at = ph.clock() - float(ph.seeds[sys].dur) * 0.6
+		_say("minutes later: its star has turned, %d km off" % int(_s.global_position.distance_to(arena.galaxy.system(sys).offset) / 1000.0))
+		await shoot.call(6, guns)
 
 
 ## On foot: where a fire and a hole are, a part that works again, one that is gone.

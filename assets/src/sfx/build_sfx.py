@@ -1101,3 +1101,7 @@ out("wreck_down", [[L(OFFM, start=0.3, dur=2.8, glide=(1.1, 0.38), hp=230, sat=8
 out("lock_off", [[L(F("v22", 829850), dur=0.3, pitch=0.7, hp=220, lp=3500, fout=0.2, snap=True)]], tilt=(0.5, 0.5), peak=-3.0)
 # A star turns to strange matter: the ice of a whole lake breaks (the same matter as the strange warhead's ice, far bigger).
 out("sp_star_turns", [[L(F("lake", 737896), start=43.74, dur=4.2, pitch=0.65, hp=230, fin=0.03, fout=1.2)]], tilt=(0.5, 0.5), peak=-1.0)
+# ... and as the system begins to turn: hair cracks in the same ice, high and thin, minutes before it breaks.
+out("sp_star_begins", [[L(F("lake", 737896), start=29.63, dur=1.7, pitch=0.8, hp=230, fin=0.01, fout=0.5, sat=6)]], tilt=(0.5, 0.5), peak=-3.0)
+# A flare star's ash rolls over you: a dune's sand that flows and flows. It hurts nobody, so it is wide and soft beside the grit of sp_dust_loop.
+out("sp_ash_loop", [[L(F("ash", 825860), start=4.0, dur=11.0, pitch=0.8, hp=220, lp=2600, **BED)]], loop=True, tilt=(0.5, 0.5), peak=-4.0)

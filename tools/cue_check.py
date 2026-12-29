@@ -120,7 +120,10 @@ TOGETHER += [("crew_call", b) for b in ("build_invalid", "closing", "seat_knock"
 CUES += ["crew_call"]
 # A star turning to strange matter is no hit, no strange warhead, no quake and no crack of the Core or the broken planet.
 TOGETHER += [("sp_star_turns", b) for b in ("strange_take", "strange_near", "sp_quake", "sp_flare", "sp_thunder", "sp_broken_crack", "core_crack", "hit_hull", "hull_wave", "reactor_blast", "explosion_large", "base_blow", "ship_bell", "break_hull")]
-CUES += ["sp_star_turns"]
+TOGETHER += [("sp_star_begins", b) for b in ("sp_star_turns", "strange_take", "strange_near", "sp_broken_crack", "core_crack", "hit_hull", "hand_shot", "hand_hit", "breach_hit", "shield_down", "crystal_open", "ui_lock", "mine_tick", "charge_tick", "footstep_metal")]
+CUES += ["sp_star_turns", "sp_star_begins", "sp_ash_loop"]
+# The ash front hides you and hurts nobody: it is no grit, no shield running down, no air leaving and no fire.
+TOGETHER += [("sp_ash_loop", b) for b in ("sp_dust_loop", "shield_drain_loop", "breach_loop", "airless_loop", "fire_loop", "extinguish_loop", "sp_field_loop", "flight_low_loop", "saw_free_loop")]
 TOGETHER += [("view_moves", b) for b in ("man_station", "ui_lock", "dry_click", "ui_volley_ready", "charge_tick", "beam_tick", "ping", "cannon_fire_s", "laser_fire_s")]
 TOGETHER += [(a, b) for a in ("step_out", "step_in") for b in ("eva_out", "eva_in", "footstep_metal", "crew_fall", "hand_hit", "put_down", "pod_land", "spike_hit", "door_bolt")] + [("step_out", "step_in")]
 TOGETHER += [("spill_knock", b) for b in ("rock_hit", "hit_hull", "break_storage", "pod_land", "bin_metal", "bin_stone", "probe_land", "dock_out", "crew_fall")]

@@ -56,6 +56,15 @@ func _ready() -> void:
 	var gate: Vector3 = s.jumps[int(f.gate)]
 	_check(AshFront.at(s, gate, float(s.ash.t0) + AshFront.OUT_S) > 0.9, "at %.0f s its middle is at the gate" % AshFront.OUT_S)
 	_check(AshFront.at_time(s, float(s.ash.t0) + 238.0).is_empty(), "gone before the next flare can come (240 s)")
+	# What is heard at a place it rolls over: from the star's side, all round, off to the rim, nothing.
+	var place := Vector3(cos(f.ang), 0.0, sin(f.ang)) * float(f.r)
+	var t1: float = ph.clock()
+	var w1 := 0.9 * float(f.half) / float(f.speed)
+	var heard := []
+	for before: float in [w1 + 16.0, w1 + 5.0, 0.0, 10.0 - w1, -w1 - 1.0]:   # s until its middle is here
+		var a1: Array = SpaceSound.ash_over(s, place + place.normalized() * before * float(f.speed), t1)
+		heard.append([snappedf(a1[0], 0.1), snappedf((a1[1] as Vector3).normalized().dot(place.normalized()), 0.1)])
+	_check(heard[0][0] == 0.0 and heard[1][0] > 0.5 and heard[1][1] < -0.6 and heard[2] == [1.0, 0.0] and heard[3][0] == 0.5 and heard[3][1] > 0.6 and heard[4][0] == 0.0, "heard as it comes, is here and goes: %s" % [heard])
 	print("ASH GUARD %s (front at %.0f m/s)" % ["PASS" if _bad == 0 else "FAIL (%d)" % _bad, f.speed])
 	get_tree().quit(int(_bad > 0))
 

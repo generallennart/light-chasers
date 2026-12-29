@@ -6459,8 +6459,10 @@ func _unheard() -> String:
 	var turns := []
 	for sys: int in [to, int(_me.system)]:
 		Sfx._voices.erase("sp_star_turns")
+		Sfx._voices.erase("sp_star_begins")
 		ph.seed_system(sys, -1)
-		await _wait(0.5)
+		await _wait(1.0)
+		turns.append(rang.call("sp_star_begins"))
 		ph.seeds[sys].at = ph.clock() - float(ph.seeds[sys].dur) * 0.6 + 1.0   # it turns in a second
 		await _wait(0.6)
 		var early: int = rang.call("sp_star_turns")
@@ -6469,7 +6471,7 @@ func _unheard() -> String:
 		await _wait(3.0)
 		turns.append(rang.call("sp_star_turns"))
 		ph.seeds.erase(sys)
-	want.call("a star turns: elsewhere, here", turns, [[0, 0, true], 0, [0, 1, true], 1])
+	want.call("a star turns: elsewhere, here", turns, [0, [0, 0, true], 0, 1, [0, 1, true], 1])
 	_hold = Callable()
 	return "; ".join(bad)
 

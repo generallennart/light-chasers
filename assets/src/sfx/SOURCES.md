@@ -436,4 +436,5 @@ CC BY-NC sound in it), 177556 (synthesised sounds and files of unknown licence m
 | [763483](https://freesound.org/s/763483/) | tt_runscript | KS-20419L1 telephone buzzer | a crewmate asks you for something |
 | [207321](https://freesound.org/s/207321/) | PatrickLieberkind | Machine Shutdown | an enemy ship you beat is a wreck, its machines run down |
 | [829850](https://freesound.org/s/829850/) | V0iDin6 | Industrial light switch | your lock on a target is lost |
-| [737896](https://freesound.org/s/737896/) | Vrymaa | Ice - Lake fractures | a star turns to strange matter |
+| [737896](https://freesound.org/s/737896/) | Vrymaa | Ice - Lake fractures | a system begins to turn to strange matter, its star has turned |
+| [825860](https://freesound.org/s/825860/) | Vrymaa | Desert sand - Dune atmosphere | a flare star's ash front is over you |
