@@ -447,10 +447,11 @@ const COURSES := [
 		"blurb": "Dark balls in a stellar nursery. Shots wake one: a few minutes of light, in the middle of the fog.",
 		"sheet": {"sub": "a light in the fog that anybody can switch on",
 			"cards": [
-				["SHOOT IT AWAKE", "It hides in a STELLAR NURSERY, dark and solid. A few seconds of your guns wake it.", "wake"],
+				["SHOOT IT AWAKE", "It hides in a STELLAR NURSERY, dark and solid. Hold your guns on it: STAR WARMS counts the seconds.", "wake"],
 				["GET OFF IT", "From then on it takes %d s until it burns. Awake it kills on touch: be gone by then." % int(WakeStar.COUNT), "off"],
 				["ITS LIGHT", "For %d minutes the fog is gone around it, and ore is cut twice as fast there. But every team sees who is in the light." % int(WakeStar.BURN / 60.0), "light"],
-				["WHO WAKES IT", "The map shows how long the light still lasts. Waking it takes a ship with guns. Until that ship is back, the miner works alone in the light. Burnt out, it can't be woken for %d minutes." % int(WakeStar.REST / 60.0), "sleep"],
+				["WHO IS ALONE", "Waking it takes a ship with guns. Until that ship is back, the miner works alone in the light. An armed enemy is called at first sight: a miner who leaves then mostly gets home.", "call"],
+				["HOW LONG", "The map shows how long the light still lasts. Burnt out, it can't be woken for %d minutes." % int(WakeStar.REST / 60.0), "sleep"],
 			]}},
 ]
 
