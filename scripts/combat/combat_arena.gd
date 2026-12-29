@@ -4678,7 +4678,10 @@ func _update_avatars() -> void:
 			walked = maxf(walked, STRIDE * 0.7)   # the first step comes soon
 		if walked > STRIDE:
 			walked = 0.0
-			Sfx.play("footstep_metal", a.global_position, -4.0 if peer != multiplayer.get_unique_id() else 0.0)
+			if peer == multiplayer.get_unique_id():
+				Sfx.play("footstep_metal", a.global_position)
+			else:
+				MateSound.foot(s, "mate_step" if c.has("bot") else "player_step", a.global_position, target)
 		a.set_meta("walked", walked if step < 2.0 else 0.0)
 		var hands: Dictionary = controller._crew_overlay.action if peer == multiplayer.get_unique_id() and controller and controller._crew_overlay else avatar_job(peer)
 		HandSound.step(self, s, peer, a, Interior.tile_of(target), hands,

@@ -7745,9 +7745,27 @@ func _core_and_seat() -> String:
 		rolling.append(f.has_node("Roll"))
 	f.queue_free()
 	want.call("a watch drone drives, stands", rolling, [true, false])
+	# Everybody's steps by one rule: clear beside you, nothing behind a wall or a deck away, never at a seat.
+	var shut: Array = ShipInterior.tiles(van).keys().filter(func(q: Vector3i) -> bool: return ShipInterior.walkable(van, q) and not ShipInterior.line_of_sight(van, here, ShipInterior.tile_center(q)))
+	var worst := -INF
+	for q: Vector3i in shut:
+		worst = maxf(worst, MateSound.foot_db(van, ShipInterior.tile_center(q)))
+	want.call("steps beside me, behind a wall or a deck away (%d places)" % shut.size(), [MateSound.foot_db(van, here) > -1.0, worst < -15.0], [true, true])
+	want.call("a player's step is a little louder than a crewmate's", Sfx.level("player_step") - Sfx.level("mate_step"), 4.0)
+	var enemy: int = arena.crew[1].team
+	arena.crew[902] = {"team": 1 - enemy, "ship": 0, "seat": "", "walk": van.ship_id, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {}}
+	Sfx._voices.erase("player_step")
+	for k in 40:
+		arena.avatar_pos[902] = [van.ship_id, here + Vector3(0.12 * k - 2.4, 0, 0), 0.0, ""]
+		await get_tree().process_frame
+	want.call("an enemy boarder walks by, heard", Sfx._voices.get("player_step", []).size() > 0, true)
+	arena.crew.erase(902)
+	arena.avatar_pos.erase(902)
 	print("[core and seat] levels ", loud)
 	if loud["a crewmate falls on their feet"] > loud["a player falls"] - 5.0:
 		bad.append("a crewmate falls as loud as a player")
+	arena._put_in_seat(1, van.ship_id, "gun1")
+	want.call("at a seat no steps", MateSound.foot_db(van, here), HandSound.OFF)
 	arena._put_in_seat(1, _me.ship_id, "helm")
 	arena._sync_crew.rpc(arena.crew)
 	await _wait(0.5)
