@@ -1698,18 +1698,42 @@ func _step_repairs(delta: float) -> void:
 				continue
 			if s.global_position.distance_to(b.global_position) > b.radius + s.radius + OutpostDesign.DOCK_GAP:
 				continue
-			for i in worst_parts(s, 1):
-				s.heal_module(i, rate)
+			arm_mends(s, rate)
+
+
+static func arm_mends(s: Node, amount: float) -> void:
+	for i in arm_part(s):
+		var broken: bool = s.hp[i] <= 0.0
+		s.heal_module(i, amount)
+		if broken and s.hp[i] > 0.0:
+			s.arm_raised[i] = Defs.game_time()
+
+
+## Broken again so soon after the arm put it back: that blow hurts nobody in its
+## room (vision, 29 Dec). The arm must never be what kills its own crew.
+static func arm_spares(s: Node, i: int) -> bool:
+	return s.hp[i] <= 0.0 and Defs.game_time() - float(s.arm_raised.get(i, -INF)) < BROKEN_WAITS
+
+
+## What the dock's arm mends next: [part], [] = nothing. A part shot down a moment ago
+## waits: mended by 10 HP at a time it broke again every second, and that killed
+## whoever stood in its room (29 Dec).
+static func arm_part(s: Node) -> Array:
+	var now := Defs.game_time()
+	return worst_parts(s, 1, s.broke_at.keys().filter(func(i: int) -> bool: return s.hp[i] <= 0.0 and now - float(s.broke_at[i]) < BROKEN_WAITS))
+
+
+const BROKEN_WAITS := 10.0   # s the dock's arm leaves a part alone that was just shot down
 
 
 ## The n most damaged parts of a ship, by share of their HP, worst first.
-static func worst_parts(s: Node, n: int) -> Array:
+static func worst_parts(s: Node, n: int, but := []) -> Array:
 	var out := []
 	for k in n:
 		var worst := -1
 		var worst_f := 1.0
 		for i in s.hp.size():
-			if s.max_hp[i] <= 0.0 or s.hp[i] >= s.max_hp[i] or s.ghost[i] or i in out:
+			if s.max_hp[i] <= 0.0 or s.hp[i] >= s.max_hp[i] or s.ghost[i] or i in out or i in but:
 				continue
 			var f: float = s.hp[i] / s.max_hp[i]
 			if f < worst_f:

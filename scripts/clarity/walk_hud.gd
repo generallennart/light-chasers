@@ -1144,10 +1144,13 @@ func _air_plate(vs: Vector2, seated: bool) -> void:
 	if foe:
 		act = ["", LEAVE]
 	# Cut off from the ship: nothing to mend from here, staying kills (vision, 29 Dec).
-	if not foe and not why_here.contains("this room") and not _burns:
+	# A hole in this very room: with a way home that is the order, one alone (QA, 29 Dec);
+	# without one the hole is still worth closing.
+	var hole_here := why_here.contains("this room")
+	if not foe and not (hole_here and why_here.begins_with("FIRE")) and not _burns:
 		var on_ship: Node = arena.ships[controller.my().ship if seated else controller.my().walk]
 		var off := WayRound.cut(on_ship, ShipInterior.seat_tile(on_ship, controller.my().seat) if seated else ShipInterior.tile_of(controller._walk_pos))
-		if not off.is_empty() and (seated or Hazards.refuge(on_ship, controller._walk_pos) == null):
+		if not off.is_empty() and not (hole_here and off.way.is_empty()) and (seated or Hazards.refuge(on_ship, controller._walk_pos) == null):
 			var price: String = WayRound.PRICE if ShipSystems.in_fight(on_ship, arena) else ""
 			var left := _health() if seated else -1.0
 			if off.way.is_empty():

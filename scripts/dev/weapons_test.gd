@@ -555,6 +555,48 @@ func _run() -> void:
 	var drawn: Array = Outpost.design().cells
 	var twice := _cells_twice(drawn + Roof.PARTS.map(func(p): return [p[1], p[2], p[3], p[4]]))
 	_check(_cells_twice([["medbay", 0, 0, 0], ["medbay", 1, 0, 0]]).size() == 2 and twice.is_empty(), "no cell of the Outpost belongs to two rooms (%s)" % [twice])
+	# Its ladders and doors (vision, 29 Dec): every ladder has a corridor at one end and
+	# never ends in the command deck, the reactor or a shield; every room is walked,
+	# with a full roof too; no one ladder cuts a shield off; the reactor opens to two sides.
+	for roofed in [false, true]:
+		var plan := Outpost.design()
+		if roofed and not plan.has("roof"):
+			for p in Roof.PARTS:
+				plan.cells.append([p[1], p[2], p[3], p[4], p[5], "", 0, true])
+			Outpost.lay_ways(plan)
+		var ways: Array = Doorways.of_design(plan)
+		var own := DesignLib.owners(plan.cells)
+		var type := func(c: Vector3i) -> String: return plan.cells[own[c]][0]
+		var ladders := ways.filter(Doorways.is_deck_hatch)
+		var wrong := ladders.filter(func(k):
+			var two: Array = Doorways.cells_of(k).map(type)
+			return not "hull" in two or two.any(func(t): return t in ["command", "reactor", "shield", "shield_l"]))
+		var shut: Array = Doorways.unreachable(plan.cells, ways).map(func(i): return plan.cells[i][0])
+		var thin := ladders.filter(func(k): return Doorways.unreachable(plan.cells, ways.filter(func(q): return q != k)).any(func(i): return plan.cells[i][0] in ["shield", "shield_l"]))
+		_check(ladders.size() == Outpost.LADDERS.size() - (0 if roofed or plan.has("roof") else 1) and wrong.is_empty() and shut.is_empty() and thin.is_empty(),
+			"the Outpost's %d ladders stand in corridors (%s), every room is walked (%s), no single one cuts a shield off (%s)" % [ladders.size(), wrong, shut, thin])
+		var sides := func(what: String) -> Array:
+			return ways.filter(func(k): return not Doorways.is_deck_hatch(k) and what in Doorways.cells_of(k).map(type))
+		_check(sides.call("reactor").size() >= 2 and sides.call("command").size() >= 2 and sides.call("command").all(func(k): return k.w == 0),
+			"the Outpost's reactor has two doors (%s), its command deck one on each side and none at the desks (%s)" % [sides.call("reactor"), sides.call("command")])
+	var climbs: Array = ShipInterior.ladder_audit(op) + ShipInterior.sink_audit(op)
+	_check(climbs.is_empty(), "every ladder of the Outpost climbs both ways, every battery can be put in (%s)" % [climbs])
+	# Walked, not only drawn: a body goes from the bed to every station, step by step.
+	var stuck := []
+	var far := {}
+	var bed: Vector3 = ShipInterior.open_spot(op, ShipInterior.tile_of(op.cell_pos(op.types.find("medbay"))), op.cell_pos(op.types.find("medbay")))
+	for i in op.types.size():
+		if Defs.family(op.types[i]) == "armor":
+			continue
+		var there := _walk_to(op, bed, i)
+		if there < 0.0:
+			stuck.append(op.cells[i])
+		elif not op.types[i] in ["hull", "cargo"]:
+			far["%s %s" % [op.types[i], op.cells[i]]] = snappedf(there, 0.1)
+	_check(stuck.is_empty(), "on foot from the bed to every room of the Outpost (not: %s; metres %s)" % [stuck, far])
+	var stores: Array = DesignLib.storage_zones(drawn)
+	var goods: int = drawn.filter(func(c): return c[0] == "cargo").size()
+	_check(stores.size() >= 12 and goods >= 25, "the Outpost has at least 12 storages and 25 cells of cargo, so six kinds of goods leave room for a ship's Ferrite (%d, %d)" % [stores.size(), goods])
 	# Its command deck lost: the gun control place keeps two guns, that lost too none.
 	op.cp_mode = 0
 	op._ctl_key = []
@@ -1721,6 +1763,28 @@ func _stores() -> void:
 			off.append(t)
 	_check(off.is_empty() and Supply.capacity("helm") == 9.0 and Supply.capacity("rocket_l") == 1.0, "every battery and magazine holds 1.5 times as much and fits its sync byte %s" % [off])
 	_check(DesignLib.pilot_volleys(DesignLib.get_design("Sparrow").cells) == int(Supply.capacity("helm")), "the builder counts the pilot's volleys from the same number")
+
+
+## Walks a body from `from` to where part i is in reach, as a person walks: metres, -1 = stuck.
+func _walk_to(s: Node, from: Vector3, i: int) -> float:
+	var path = BayDrones.way(s, from, func(p, _t): return ShipInterior.in_reach(s, p, i))
+	if path == null:
+		return -1.0
+	var at := from
+	var gone := 0.0
+	for q: Vector3i in path:
+		var p: Vector3 = BayDrones._pos(q)
+		if ShipInterior.tile_of(p).y != ShipInterior.tile_of(at).y:
+			at = ShipInterior.climb(s, at, signi(ShipInterior.tile_of(p).y - ShipInterior.tile_of(at).y))
+			gone += ShipInterior.TILE
+		for k in 80:
+			var step := Vector3(p.x - at.x, 0, p.z - at.z).limit_length(0.1)
+			if step.length() < 0.02:
+				break
+			var on := ShipInterior.move(s, at, step)
+			gone += on.distance_to(at)
+			at = on
+	return gone if ShipInterior.in_reach(s, at, i) else -1.0
 
 
 ## Cells that more than one part of a drawing fills.

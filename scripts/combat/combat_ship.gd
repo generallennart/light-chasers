@@ -1577,11 +1577,15 @@ func _hull(count_lost: bool) -> float:
 	return share
 
 
+var broke_at := {}   # part -> game time it last broke
+var arm_raised := {}   # broken part -> game time the dock's arm put it back (host)
+
 @rpc("authority", "call_local", "reliable")
 func set_module_hp(i: int, value: float) -> void:
 	var hurt := value < hp[i]
 	if hurt and value <= 0.0 and alive and not ghost[i] and arena_node:
 		arena_node.part_broke(self, i)
+		broke_at[i] = Defs.game_time()
 	hp[i] = value
 	if value > 0.0 and ruin_shown.size() == types.size():
 		ruin_shown[i] = 0
@@ -2325,7 +2329,7 @@ func _pilot(helm: Dictionary, delta: float, accel: float, thrusters: float, mass
 			var d := off.length()
 			var sp := minf(top, minf(sqrt(2.0 * accel * d) * 0.8, d * 1.5))
 			var v_goal: Vector3 = t.velocity + (off / maxf(d, 0.001)) * sp
-			v_goal = _rock_avoid(arena, top, v_goal)
+			v_goal = _rock_avoid(arena, top, v_goal.limit_length(top))
 			_thrust_toward(v_goal, delta, accel)
 			if accel < 0.01:
 				velocity = velocity.move_toward(Vector3.ZERO, Defs.DAMPING * delta * velocity.length())
@@ -2337,7 +2341,7 @@ func _pilot(helm: Dictionary, delta: float, accel: float, thrusters: float, mass
 			elif absf(move.z) > 0.1:
 				t_vel -= f.z * _own_way(t_vel.dot(f.z), radial, dist - min_range, accel)
 			var v_want: Vector3 = t_vel + f.x * side.x + f.y * side.y + f.z * radial
-			v_want = _rock_avoid(arena, top, v_want)
+			v_want = _rock_avoid(arena, top, v_want.limit_length(top))   # a lock lends nobody the enemy's speed
 			_thrust_toward(v_want, delta, accel)
 			if accel < 0.01:
 				velocity = velocity.move_toward(Vector3.ZERO, Defs.DAMPING * delta * velocity.length())
@@ -2677,13 +2681,6 @@ func control_plan(prio: int, helm := helm_manned) -> Array:
 		# is away. A mode picked with [P] stands (vision, 24 Dec).
 		var pds: Array = groups.defence.filter(func(i): return Defs.family(types[i]) == "pd")
 		order = pds + order.filter(func(i): return not i in pds)
-	# A base that lost its command deck: the gun control place holds two guns, the
-	# first and the one farthest from it, so that they see all round (vision, 29 Dec).
-	if not helm and count_brains() == 0 and house_cp() > 0 and not groups.guns.is_empty():
-		var one: int = groups.guns[0]
-		var far: Array = groups.guns.duplicate()
-		far.sort_custom(func(a, b): return cell_pos(a).distance_squared_to(cell_pos(one)) > cell_pos(b).distance_squared_to(cell_pos(one)))
-		order = far.slice(0, 1) + [one] + order.filter(func(i): return i != one and i != far[0])
 	# A gun nobody can fire comes last of all: a ship never switches off what its
 	# people can use to feed what nobody sits at (vision, 24 Dec).
 	if CrewDrones.on(self):
@@ -2695,6 +2692,14 @@ func control_plan(prio: int, helm := helm_manned) -> Array:
 		if "control" in manned_seats:
 			var desk := order.filter(func(i): return Defs.family(types[i]) == "control")
 			order = desk + order.filter(func(i): return not i in desk)
+	# A base that lost its command deck: the gun control place holds two guns, the
+	# first and the one farthest from it, so that they see all round (vision, 29 Dec),
+	# whoever sits where: this comes last.
+	if not helm and count_brains() == 0 and house_cp() > 0 and not groups.guns.is_empty():
+		var one: int = groups.guns[0]
+		var far: Array = groups.guns.duplicate()
+		far.sort_custom(func(a, b): return cell_pos(a).distance_squared_to(cell_pos(one)) > cell_pos(b).distance_squared_to(cell_pos(one)))
+		order = far.slice(0, 1) + [one] + order.filter(func(i): return i != one and i != far[0])
 	var budget := cp_supply(helm)
 	var used := 0
 	for i in order:
