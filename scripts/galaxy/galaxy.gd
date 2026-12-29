@@ -1657,14 +1657,15 @@ func request_jump(ship_id: int) -> void:
 ## Cruise (bible: hold Space, about 8x): only with no detected enemy within
 ## 1.5 km, and it drops when hit.
 ## In a fight (v0.15 flight-keys): hit by a foe in the last 3 s or a detected enemy
-## within CRUISE_BLOCK_RANGE; only a foe's hit counts (foe_hit_t), never a rock,
+## within CRUISE_BLOCK_RANGE (ShipSystems.cruise_room: less when it is busy with
+## somebody else); only a foe's hit counts (foe_hit_t), never a rock,
 ## a fire aboard or a hazard. Cruise gives nothing then, so Shift boosts.
 func in_fight(ship: Node) -> bool:
 	if Defs.game_time() - float(ship.get_meta("foe_hit_t", -100.0)) < 3.0:
 		return true
 	for id in contacts.get(ship.team, []):
 		var e = arena.ships.get(id)
-		if e and fight_foe(ship, e) and e.global_position.distance_to(ship.global_position) < CRUISE_BLOCK_RANGE and not ShipSystems.spent_base(e):
+		if e and fight_foe(ship, e) and e.global_position.distance_to(ship.global_position) < ShipSystems.cruise_room(ship, e) and not ShipSystems.spent_base(e):
 			return true
 	return false
 
@@ -1758,7 +1759,7 @@ func cruise_mult(ship: Node) -> float:
 		return env
 	for id in contacts.get(ship.team, []):
 		var e = arena.ships.get(id)
-		if e and fight_foe(ship, e) and e.global_position.distance_to(ship.global_position) < CRUISE_BLOCK_RANGE and not ShipSystems.spent_base(e):
+		if e and fight_foe(ship, e) and e.global_position.distance_to(ship.global_position) < ShipSystems.cruise_room(ship, e) and not ShipSystems.spent_base(e):
 			ship.set_meta("pulse_t", 0.0)
 			ship.set_meta("floor_t", 0.0)
 			return env

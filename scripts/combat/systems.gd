@@ -1362,9 +1362,24 @@ static func in_fight(s: Node, arena: Node, travel := false) -> bool:
 		var d: float = o.global_position.distance_to(s.global_position)
 		if d >= maxf(Defs.FIGHT_RANGE, Defs.FIGHT_SIGHT) or not fight_foe(s, o) or Cloak.hides(o, s.team) or travel and spent_base(o):
 			continue   # the cheap question first: most ships are far off
+		if travel and d >= cruise_room(s, o):
+			continue   # it fights somebody else, and we are only on our way there
 		if (d < Defs.FIGHT_RANGE or (d < Defs.FIGHT_SIGHT and minf(mine, now - last_action(o)) < Defs.FIGHT_HOLD)) and arena.same_space(s, o):
 			return true
 	return false
+
+
+## How far enemy o keeps ship s from cruising, m. Near is never slower than far (vision,
+## 29 Dec): a friend 1.5 km from a fight crawled there for up to 50 s, one 12 km off
+## needed 14. An enemy busy with somebody else keeps only the middle of its fight free,
+## for friend and raider alike. Whoever is in the fight itself never gets out by it: hit
+## or shooting in the last FIGHT_HOLD s, or locked by o. A base has guns for everybody.
+static func cruise_room(s: Node, o: Node) -> float:
+	var now := Defs.game_time()
+	if "--near-slow" in OS.get_cmdline_user_args() or now - last_action(s) < Defs.FIGHT_HOLD or now - last_action(o) >= Defs.FIGHT_HOLD \
+			or o.target_id == s.ship_id or Outpost.is_base(o):
+		return Galaxy.CRUISE_BLOCK_RANGE
+	return Defs.FIGHT_RANGE
 
 
 ## A base without one working gun does not keep a ship near it from the cruise (QA,
