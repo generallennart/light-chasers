@@ -4,7 +4,8 @@ extends Node
 ##   --no-bot-teams --systems=3 --seed=1 --system-types=common,nebula,common --wake-guard
 ## --wake-hunt: a miner cuts ore in the fog, a hunter comes from a gate and looks for it,
 ## with a star awake over the miner and without; who sees whom first, and how it ends.
-## env ROUNDS, MINER, HUNTER, ONLY=light|dark, REACT (s until the miner leaves).
+## env HE_WAKES=1, FOUND=1, STAR,
+## ROUNDS, MINER, HUNTER, ONLY=light|dark, REACT (s until the miner leaves).
 
 var rules: Node
 var g: Node
@@ -109,6 +110,12 @@ func _hunt(s: Dictionary) -> void:
 			var sees := {"hunter": -1.0, "miner": -1.0}
 			var from := {"hunter": 0.0, "miner": 0.0}
 			var near := INF
+			var wakes: bool = OS.get_environment("HE_WAKES") == "1"
+			var found: bool = OS.get_environment("FOUND") == "1"   # dark: his search leads him to the right field
+			var wake_i := -1
+			var been: Array = []
+			var shoots := 0.0
+			var looked := false
 			var shot := -1.0
 			var way := Vector3.FORWARD
 			var cut := 0.0
@@ -142,7 +149,30 @@ func _hunt(s: Dictionary) -> void:
 					todo = todo.filter(func(p): return h.global_position.distance_to(s.offset + p) > 700.0)
 					if todo.is_empty():
 						break
-					goal = s.offset + todo.reduce(func(x, y): return x if h.global_position.distance_to(s.offset + x) < h.global_position.distance_to(s.offset + y) else y)
+					var glow: Array = s.wake.filter(func(w): return WakeStar.reach(w, ph.clock()) > 0.0)
+					if wakes and wake_i < 0 and t > 1.0:   # he makes light himself, star by star, the nearest first
+						var left: Array = range(s.wake.size()).filter(func(i): return not i in been)
+						if left.is_empty():
+							break
+						wake_i = left.reduce(func(x, y): return x if h.global_position.distance_to(s.offset + s.wake[x].at) < h.global_position.distance_to(s.offset + s.wake[y].at) else y)
+						been.append(wake_i)
+						shoots = 0.0
+					if wakes and wake_i >= 0:
+						goal = s.offset + s.wake[wake_i].at
+						if h.global_position.distance_to(goal) < 900.0:
+							h.velocity = Vector3.ZERO
+							shoots += DT
+							if shoots > 9.3 and float(s.wake[wake_i].t0) <= WakeStar.ASLEEP:
+								ph.wake_rpc.rpc(int(s.id), wake_i, ph.clock() + WakeStar.COUNT)
+							if shoots > 9.3 + WakeStar.COUNT + WakeStar.OPEN + 1.0:
+								wake_i = -1
+					elif not glow.is_empty() and not looked:   # he read the news: somebody woke a star; he goes there first
+						goal = s.offset + glow[0].at
+						looked = h.global_position.distance_to(goal) < 2000.0
+					elif found:
+						goal = m.global_position
+					else:
+						goal = s.offset + todo.reduce(func(x, y): return x if h.global_position.distance_to(s.offset + x) < h.global_position.distance_to(s.offset + y) else y)
 				var to: Vector3 = g.way_round(h, goal) - h.global_position
 				if m.ship_id in g.contacts[0] and d < 700.0:
 					_hand(h, {})   # his own pilot shoots
@@ -155,7 +185,7 @@ func _hunt(s: Dictionary) -> void:
 					break
 				await get_tree().physics_frame
 				t += DT
-			print("WAKE HUNT star %d %s: hunter sees it after %.0f s at %.1f km, miner sees him after %.0f s at %.1f km; mined %.0f s; nearest %.0f m, first shot %.0f s; %s after %.0f s, %.1f km apart, hull %.0f %%" % [sp[0], "LIGHT %.0f km" % (WakeStar.light / 1000.0) if light else "DARK", sees.hunter, from.hunter / 1000.0, sees.miner, from.miner / 1000.0, cut, near, shot, "miner LOST" if not m.alive else "hunter lost" if not h.alive else "miner lives", t, last_d / 1000.0, 100.0 * m.health_fraction() if m.alive else 0.0])
+			print("WAKE HUNT seed %d star %s %s: hunter sees it after %.0f s at %.1f km, miner sees him after %.0f s at %.1f km; mined %.0f s; nearest %.0f m, first shot %.0f s; %s after %.0f s, %.1f km apart, hull %.0f %%" % [int(g.data.seed), str(sp[0]) + (" he wakes them (%d)" % been.size() if wakes else " led there" if found else ""), "LIGHT %.0f km" % (WakeStar.light / 1000.0) if light else "DARK", sees.hunter, from.hunter / 1000.0, sees.miner, from.miner / 1000.0, cut, near, shot, "miner LOST" if not m.alive else "hunter lost" if not h.alive else "miner lives", t, last_d / 1000.0, 100.0 * m.health_fraction() if m.alive else 0.0])
 			for x in [h, m]:
 				if is_instance_valid(x):
 					x.queue_free()

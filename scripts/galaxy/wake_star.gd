@@ -38,7 +38,7 @@ static func setup(s: Dictionary) -> void:
 		return
 	s["wake"] = []
 	for at in places(s):
-		s.wake.append({"at": at, "t0": ASLEEP, "hurt": 0.0, "hit_t": -100.0})
+		s.wake.append({"at": at, "t0": -OPEN if s.wake.size() < _num("--wake-awake=", 0.0) else ASLEEP, "hurt": 0.0, "hit_t": -100.0})   # (dev: the first N shine from the start)
 	for f in s.features:
 		if CloudShape.is_cloud(f) and str(f.kind).begins_with("nebula_"):
 			f["holes"] = s.wake
