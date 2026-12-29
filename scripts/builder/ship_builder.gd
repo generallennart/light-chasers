@@ -7844,19 +7844,33 @@ func _selftest_hidden_wave(fails: Array) -> void:
 	if tags.call("no_way_out").is_empty() or not "mine" in tags.call("no_way_out")[0].text:
 		fails.append("hidden wave: a boxed-in mine rack: %s" % [tags.call("no_way_out").map(func(it): return it.text)])
 	# A pod leaves through the roof, else the floor, else an outer long wall. With
-	# none of them free only its room looks different: CHECKS says nothing of it
-	# (vision 24 Dec: a yellow line that warns of nothing teaches to skip them).
+	# none of them free it is a red fault, as with a drone bay (28 Dec); a bay
+	# with any of them free is never named.
 	hull.call()
 	put.call("pod", Vector3i(0, 0, 3))
 	var ways := []
 	for y in [1, -1, 0]:
 		ways.append(DesignLib.pod_way(DesignLib.covered(["pod", 0, 0, 3, "", "", 0]), func(q): return _owner.has(q))[0])
+		var said: Array = tags.call("no_way_out")
+		if said.is_empty() != (ways[-1] != "none") or not said.all(func(it): return "pod" in it.text and it.sev == DesignLib.STOP and it.fix.is_empty()):
+			fails.append("pod room: its way out is %s, CHECKS says %s" % [ways[-1], said.map(func(it): return it.text)])
 		if y != 0:
-			put.call("hull", Vector3i(0, y, 3))
+			for z in [3, 4]:
+				put.call("hull", Vector3i(0, y, z))
 	if ways != ["up", "down", "none"]:
 		fails.append("pod room: its ways out are %s, not up, down, none" % [ways])
-	if DesignLib.check(_design()).issues.any(func(it): return "POD" in it.tag):
-		fails.append("pod room: CHECKS warns of a pod that launches all the same")
+	# Under two plates alone its Fix takes them away again.
+	for z in [3, 4]:
+		_do_op({"op": "remove", "at": Vector3i(0, 1, z)})
+		put.call("armor", Vector3i(0, 1, z))
+	_refresh_info_now()
+	var shut := range(_issues.size()).filter(func(k): return _issues[k].kind == "no_way_out")
+	if shut.size() != 1 or not _issues[shut[0]].fix.has("clear"):
+		fails.append("pod room: no Fix for the plates over it")
+	else:
+		_fix_issue(shut[0])
+		if not tags.call("no_way_out").is_empty() or _owner.has(Vector3i(0, 1, 3)) or _owner.has(Vector3i(0, 1, 4)):
+			fails.append("pod room: the Fix leaves it closed in")
 	# The two ships that carry them stay without a fault of these.
 	for n in ["Minelayer", "Sawfish"]:
 		_apply_design(DesignLib.get_design(n))
