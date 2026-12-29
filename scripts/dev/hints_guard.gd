@@ -4746,6 +4746,8 @@ func _saw_keys() -> String:
 		out = "the row reads '%s' before and '%s' at the bite" % [said, ph.row_words]
 	elif absf(now.position.x - before.position.x) > 1.0 or absf(now.position.y - before.position.y) > 1.0:
 		out = "the keys moved: %s before, %s at the bite" % [before, now]
+	elif _ctl._volley_bar.head_now.contains("2/2 GUNS"):
+		out = "every gun can hit it, and the title counts them: '%s'" % _ctl._volley_bar.head_now
 	_me.target_id = 0
 	foe.queue_free()
 	arena.ships.erase(foe.ship_id)
@@ -8130,6 +8132,7 @@ func _every_page() -> String:
 		await RenderingServer.frame_post_draw
 		var ink := _grey_light(get_viewport().get_texture().get_image(), Rect2(PageWarn.said_at, r.position.y + 4.0, r.end.x - PageWarn.said_at - 8.0, r.size.y - 8.0))
 		var news := Clarity.notice_now()
+		var cut: Array = _ctl.walk_hud.chips_at.filter(func(q: Rect2) -> bool: return q.intersects(PageWarn.page_now())) + (_ctl._markers.names_said + _ctl._markers.edge_words.map(func(e: Array) -> Rect2: return e[1])).filter(func(q: Rect2) -> bool: return q.intersects(r))
 		var under: Array = [_ctl._incoming_back, _ctl._volley_label].filter(func(c: Control) -> bool: return c.is_visible_in_tree() and (not c is Label or c.text != ""))
 		pages[row[0]][1].call()
 		danger[0] = ""
@@ -8144,7 +8147,9 @@ func _every_page() -> String:
 		print("[hints] %s: '%s' at %s" % [what, said, r])
 		if out != "":
 			continue
-		if not said.begins_with(row[2]) or (" MORE" in said) != row[3]:
+		if not cut.is_empty():
+			out = "%s: words stick out from under the page or its line at %s" % [what, cut]
+		elif not said.begins_with(row[2]) or (" MORE" in said) != row[3]:
 			out = "%s: I read '%s'" % [what, said]
 		elif form != ("" if row[1] == "" else "triangle" if row[2].begins_with("THIS ROOM") else "octagon"):
 			out = "%s: the sign before '%s' is '%s'" % [what, said, form]
