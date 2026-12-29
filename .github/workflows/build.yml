@@ -556,6 +556,12 @@ jobs:
           timeout 900 godot --headless --fixed-fps 20 --path . -- --offline --galaxy --spectate --bots=1 --no-bot-teams --pirates=0 --seed=3 --slow-ways=common,rich,quiet_nebula,rogue,blue_giant,shattered,red_giant,brown_dwarf,wolf_rayet --slow-seeds=2 2>&1 | tee /tmp/slow_ways.log | grep "^ARROW\|^SLOW DONE\|LED WRONG\|SAYS NO"
           grep -q "^SLOW DONE: .* arrows, 0 wrong," /tmp/slow_ways.log
 
+      - name: No moving world runs into a gate, an Outpost or an Exchange (20 maps)
+        if: ${{ !cancelled() && matrix.part == 'travel' }}
+        run: |
+          DRIFT_TEAMS=2 DRIFT_SYSTEMS=5 DRIFT_FROM=6 DRIFT_SEEDS=10 timeout 300 godot --headless --path . -s tools/drift_check.gd
+          DRIFT_TEAMS=4 DRIFT_FROM=18 DRIFT_SEEDS=10 timeout 300 godot --headless --path . -s tools/drift_check.gd
+
       - name: The arrow from the start of the cruise, never into dust or a closed ring, no blinking (maps 5, 9)
         if: ${{ !cancelled() && matrix.part == 'travel' }}
         run: |
