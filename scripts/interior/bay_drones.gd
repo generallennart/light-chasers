@@ -516,8 +516,13 @@ static func _watch(arena: Node, s: Node, d: Dictionary, m: Dictionary, delta: fl
 	var f: int = sees.call(d.at, Defs.PISTOL_RANGE)
 	# It aims at a door of its room that somebody breaks: they are heard for 3 s,
 	# and the seat behind that door may lie one step away (new Prospector, 28 Dec).
-	var heard: bool = f == 0 and s.door_work.keys().any(func(k): return s.door_work[k][1] and k.y == ShipInterior.tile_of(d.at).y \
+	var at_doors: Array = [] if f != 0 else s.door_work.keys().filter(func(k): return s.door_work[k][1] and k.y == ShipInterior.tile_of(d.at).y \
 		and ShipInterior.door_mid(k).distance_to(d.at) <= Defs.PISTOL_RANGE and ShipInterior.door_tiles(k).any(func(t): return ShipInterior.line_of_sight(s, d.at, ShipInterior.tile_center(t))))
+	var heard: bool = not at_doors.is_empty()
+	m["rung"] = maxf(0.0, float(m.get("rung", 0.0)) - delta)
+	if heard and float(m.get("heard", 0.0)) <= 0.0 and m.rung <= 0.0:   # whoever stands at that door hears it turn
+		m["rung"] = FORGETS
+		arena.bay_drone_hears.rpc(s.ship_id, int(m.get("me", -1)), at_doors[0])
 	if heard:
 		m["heard"] = minf(AIM, float(m.get("heard", 0.0)) + delta)
 	elif f != 0 or float(m.get("unseen", 0.0)) > FORGETS:
@@ -529,6 +534,7 @@ static func _watch(arena: Node, s: Node, d: Dictionary, m: Dictionary, delta: fl
 		m["fired"] = false
 		d["foe"] = f
 	if f != 0:
+		m.shot = maxf(m.shot, m.rung - (FORGETS - AIM))   # never sooner than AIM after that sound (vision, 29 Dec)
 		var at: Vector3 = arena.avatar_pos[f][1]
 		d.yaw = atan2(d.at.x - at.x, d.at.z - at.z)
 		d.job = "shoot" if m.get("fired", false) else "aim"
@@ -650,12 +656,33 @@ static func turn_db(arena: Node, s: Node, d: Dictionary, me: int) -> float:
 	return -8.0 if far <= NEAR or far <= Defs.PISTOL_RANGE and ShipInterior.line_of_sight(s, a[1], d.at) else -INF
 
 
+## Every peer: drone `i` has heard somebody break door `k` and aims at it. It rings at
+## the door, in the ship, for anybody there of either side; who breaks it reads it too.
+const HEARD := "WATCH DRONE has heard you"
+const DOOR_NEAR := 4.0      # m from the door: heard in full
+
+static func hears(arena: Node, s: Node, i: int, k: Vector4i, me: int) -> void:
+	var a: Array = arena.avatar_pos.get(me, [])
+	var c: Dictionary = arena.crew.get(me, {})
+	if a.is_empty() or a[0] != s.ship_id or int(c.get("walk", 0)) != s.ship_id or float(c.get("dead", 0.0)) > 0.0 \
+			or ShipInterior.tile_of(a[1]).y != k.y or s.interior == null:
+		return
+	var at := ShipInterior.door_mid(k)
+	var far: float = (a[1] as Vector3).distance_to(at)
+	if far > NEAR:
+		return
+	turn_due(s, i, 0, Defs.game_time())   # it does not ring again as the door gives
+	Sfx.drone_turn(s.interior.global_transform * (at + Vector3(0, 1, 0)), 0.0 if far <= DOOR_NEAR else -8.0)
+	if c.team != s.team and far < 2.5 and arena.controller != null:
+		arena.controller._show_notice(HEARD)
+
+
 ## False while the turn of drone `i` on the same person is still sounding: at a door
 ## frame it loses them for a blink and aims on. Kept on the ship, a body may be made anew.
 static func turn_due(s: Node, i: int, foe: int, now: float) -> bool:
 	var told: Dictionary = s.get_meta("drone_turns", {})
 	var last: Array = told.get(i, [0, -INF])
-	if last[0] == foe and now - float(last[1]) < AIM and now >= float(last[1]):
+	if last[0] in [foe, 0] and now - float(last[1]) < AIM and now >= float(last[1]):
 		return false
 	told[i] = [foe, now]
 	s.set_meta("drone_turns", told)
