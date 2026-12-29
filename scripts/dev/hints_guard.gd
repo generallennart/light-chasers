@@ -86,7 +86,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _gun_window, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _lone_raid, _closes, _arrives, _jumped, _dies]:
+	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _gun_window, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _lone_raid, _closes, _gas_flash, _arrives, _jumped, _dies]:
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -5323,6 +5323,29 @@ func _closes() -> String:
 	if not first.begins_with("RED RANGER CLOSING · ") or seen < 2.4 or seen > 4.5 or not fight:
 		return "a fast one: '%s' stood %.1f s, a fight %s" % [first, seen, fight]
 	return ""
+
+
+## A gas flash is told to who is in a cloud, and to nobody else (vision, 29 Dec).
+func _gas_flash() -> String:
+	_hold = Callable()
+	var ph: Node = arena.galaxy.phenomena
+	var s: Dictionary = arena.galaxy.system(int(_me.system))
+	var was: Array = s.get("gas", [])
+	var out := ""
+	for far: float in [9000.0, 0.0]:
+		s["gas"] = [[_me.global_position - s.offset + Vector3(far, 0, 0), 600.0]]
+		ph._events["%d:gasflash" % s.id] = {"next": arena._time + 3.0, "warned": false}
+		_ctl.plates.now = {}
+		_ctl.plates.waiting = []
+		ph._event(s, "gasflash", arena._time, [500.0, 600.0], 4.0, "GAS FLASH", "A gas cloud is about to flash (%d s): leave the clouds")
+		await _wait(0.6)
+		var told: bool = "GAS FLASH" in _ctl.notice_now()
+		print("[gas] a cloud %d m away: '%s'" % [int(far), _ctl.notice_now()])
+		if told != (far == 0.0) and out == "":
+			out = "a gas flash, the cloud %d m away, and I read '%s'" % [int(far), _ctl.notice_now()]
+	s["gas"] = was
+	ph._events.erase("%d:gasflash" % s.id)
+	return out
 
 
 ## On foot in your own Outpost: with nothing wrong no arrow, and the way to a
