@@ -1117,6 +1117,20 @@ func _first_match() -> void:
 			if box.intersects(Rect2(582, 382, 36, 36)) or (box.get_center() - Vector2(600, 400)).dot(dir) > 0.0:
 				on_it.append([k, w])
 	_check(on_it.is_empty(), "a lesson's edge arrow never lies on its own words: %s" % [on_it])
+	# QA's round with a clock (29 Dec): the load buys the fighter, nobody is told
+	# there that the team is too small, and a goal's page is short.
+	var price: Dictionary = EconDefs.design_cost(DesignLib.flying(DesignLib.get_design(drill.FIGHTER)))
+	var bank: float = drill.short_of(price, 160.0)
+	_check(bank < price.ferrite and bank + 160.0 > price.ferrite and drill.short_of(price, 9999.0) == 0.0, "FIRST MATCH: the bank lacks just your load for the %s (%d of %d Ferrite)" % [drill.FIGHTER, bank, price.ferrite])
+	var teacher := GDScript.new()
+	teacher.source_code = "extends Node\nvar lesson := true\nvar crew := {1: {\"team\": 0}}\nvar controller = self\nfunc in_lesson() -> bool:\n\treturn lesson\n"
+	teacher.reload()
+	var class_room: Node = teacher.new()
+	var alone := CrewNeed.people(class_room, 0)
+	class_room.lesson = false
+	_check(alone == 0 and CrewNeed.people(class_room, 0) == 1, "a lesson's yard never says that your team is too small, a match's does")
+	class_room.free()
+	_check(ids.filter(func(id): return ":" in id).size() == 7 and ids.all(func(id): return not ":" in id or GlanceSheet.course_by_id(id).sheet.cards.size() == id.count(",") + 1), "FIRST MATCH: a goal's page holds only the cards it needs %s" % [ids])
 	_check(ids.size() == 9 - 1 and ids.all(func(id): return not GlanceSheet.course_by_id(id).is_empty()), "FIRST MATCH: every goal has its sheet %s" % [ids])
 	await _clear()
 	var base := _spawn_design(1, "Outpost", load("res://scripts/galaxy/outpost.gd").design(), Vector3(0, 400, 0), 0.0)

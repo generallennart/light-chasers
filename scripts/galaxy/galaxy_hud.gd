@@ -3100,10 +3100,16 @@ func show_end() -> void:
 			if k == 0:
 				l.add_theme_color_override("font_color", Clarity.glow(t))
 			grid.add_child(l)
-	box.add_child(_keep_row())
+	var lesson: bool = arena.controller.in_lesson()
+	if not lesson:   # FIRST MATCH's galaxy is nothing to keep
+		box.add_child(_keep_row())
 	var leave := Button.new()
-	leave.text = "Back to the menu"
+	leave.name = "Leave"
+	leave.text = "Close this page" if lesson else "Back to the menu"
 	leave.pressed.connect(func():
+		if lesson:   # its own last page comes then: one page at a time (vision, 29 Dec)
+			_end.hide()
+			return
 		Net.leave()
 		get_tree().change_scene_to_file("res://scenes/main_menu.tscn"))
 	box.add_child(leave)
@@ -3113,6 +3119,8 @@ func show_end() -> void:
 	over.add_child(middle)
 	_end.custom_minimum_size = Vector2(600, 0)
 	middle.add_child(_end)
+	if lesson:
+		leave.grab_focus.call_deferred()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 

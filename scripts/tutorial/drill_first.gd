@@ -21,7 +21,8 @@ var _ship0 := 0                # the ship you flew then
 var _silent := false
 var _lost := 0                 # ships of yours lost on the way
 var _mine_id := 0
-var _end_t := 0.0
+var _price := {}               # what the fighter costs
+var _paid_in := false          # your ore has reached your Outpost: the bank is your own from here
 
 
 ## Your ship is the one you are in: a printed one, or the next after a loss.
@@ -158,6 +159,7 @@ func tick(delta: float) -> void:
 	if s != null and s.ship_id != _mine_id:
 		if arena.ships.get(_mine_id) == null or not arena.ships[_mine_id].alive:
 			_lost += 1
+			_pay_again()
 		_mine_id = s.ship_id
 		# Two jumps in its tanks, as in the ships a match begins with: a print
 		# has none and would stand 60 s at each gate.
@@ -176,8 +178,47 @@ func tick(delta: float) -> void:
 			if s != null and arena.galaxy.ship_system(s) == arena.galaxy.ship_system(o) and s.global_position.distance_to(at) < COMES:
 				at = s.global_position   # it comes to meet you
 			r._bot_state[o.ship_id] = {"goal": "guard", "dest": at, "sys": arena.galaxy.ship_system(o), "at": r.clock + 5.0}
-	if r.winner != -2:
-		_end_t += delta
+	_short_bank()
+
+
+## Until your load is in, your Outpost is short of just that load for the
+## fighter: your ore buys it (QA, 29 Dec: the bank paid it from the first second).
+func _short_bank() -> void:
+	var b := _own_base()
+	if _paid_in or b == null or tut.lesson != self:
+		return
+	if tut.step().get("id", "") not in ["intro", "ore", "home"] or _in_own_dock():
+		_paid_in = true
+		return
+	if _price.is_empty():
+		_price = EconDefs.design_cost(DesignLib.flying(DesignLib.get_design(FIGHTER)))
+	var over: float = arena.economy.team_refined(b.team).get("ferrite", 0.0) - short_of(_price, _load())
+	if over > 0.0:
+		Storage.current.take(b, "ferrite", over)
+
+
+## What the bank holds then: the price without nine tenths of a load.
+static func short_of(cost: Dictionary, hold: float) -> float:
+	return maxf(0.0, float(cost.get("ferrite", 0)) - 0.9 * hold)
+
+
+## A full hold of the ship you mine with, in ore.
+func _load() -> float:
+	var s := my_ship()
+	return 0.0 if s == null else Storage.current.count(s, Mine.ORE) + Storage.current.room_for(s, Mine.ORE)
+
+
+func _in_own_dock() -> bool:
+	return my_ship() != null and Economy.current.docked_base(my_ship()) == _own_base()
+
+
+## A fighter lost on the way: the bank can pay the next one at once.
+func _pay_again() -> void:
+	var b := _own_base()
+	var have: Dictionary = arena.economy.team_refined(b.team)
+	var cost: Dictionary = EconDefs.design_cost(DesignLib.flying(DesignLib.get_design(FIGHTER)))
+	for m in cost:
+		Storage.current.put(b, m, maxf(0.0, float(cost[m]) - float(have.get(m, 0.0))))
 
 
 # --- What the goals ask ------------------------------------------------------------
@@ -235,7 +276,8 @@ func _way_home() -> Variant:
 	if my_ship() == null:
 		return null
 	if not _aboard_own():
-		return my_ship().global_position
+		# Beside the hole its own words lead you out; then your ship.
+		return my_ship().global_position if ctl()._crew_overlay.space_said.is_empty() else null
 	return _gate(false) if _in_their_sys() else _own_base().global_position
 
 
@@ -245,6 +287,15 @@ func _aboard_own() -> bool:
 
 func _minutes() -> int:
 	return int(_rules().CORE_COUNTDOWN / 60.0)
+
+
+## The match's own end page, null before it stands.
+func _end_page() -> Control:
+	return _rules()._hud._end if _rules()._hud != null else null
+
+
+func _page_closed() -> bool:
+	return _end_page() != null and not _end_page().visible
 
 
 func end_faults() -> PackedStringArray:
@@ -333,6 +384,8 @@ func _solve_print() -> void:
 		yard._user_picked = true
 		yard.open()
 		await _snap_yard("pick", 1.0)
+	await until(func(): return arena.economy.quote(int(me().team), FIGHTER).full, 90.0)   # your ore is refined first
+	print("[first] the yard can print, clock %.0f s" % _rules().clock)
 	arena.economy.ask_print(FIGHTER)
 	if _yard_shots() != "":
 		await _snap_yard("wait", 9.0)
@@ -503,7 +556,7 @@ func steps() -> Array:
 	var mine_act: Node = tut.lessons[1]
 	return [
 		{"id": "intro", "card": true, "title": "FIRST MATCH",
-			"text": "A whole match, only shorter: one goal after another. You win when their Core has been in your vault long enough. If you don't know how, press F1, then Enter: a page of pictures shows it."},
+			"text": "A whole match, only shorter, about 20 minutes: one goal after another. You win when their Core has been in your vault long enough. If you don't know how, press F1, then Enter: a page of pictures shows it."},
 		{"id": "ore", "enter": _half_hold, "glance": "mining:stop,laser,collect", "text": "**#n  Fill your hold with ore.** Half of it is full already. Everything your team builds is paid with ore.",
 			"check": func(): return _full() >= 1.0, "progress": _full,
 			"marker": mine_act.rock_pos, "label": "ORE",
@@ -513,28 +566,29 @@ func steps() -> Array:
 			"marker": func(): return _own_base().global_position, "label": "YOUR OUTPOST",
 			"solve": _solve_unload, "limit": 60.0},
 		{"id": "print", "glance": "yard", "enter": func(): _worth0 = _worth(); _ship0 = my_ship().ship_id if my_ship() != null else 0,
-			"text": "**#n  Spend it at your yard.** It prints ships: a %s takes %d s. Then fly it." % [FIGHTER, roundi(EconDefs.print_time(EconDefs.design_value(DesignLib.get_design(FIGHTER))))],
+			"text": "**#n  Spend it at your yard.** It prints ships: a %s takes %d s. Then fly it, alone is fine here." % [FIGHTER, int(EconDefs.print_time(EconDefs.design_value(DesignLib.get_design(FIGHTER))))],
 			"check": _armed,
 			"solve": _solve_print, "limit": 60.0},
-		{"id": "gate", "glance": "travel", "text": "**#n  Fly to their system.** Their Core is there.",
+		{"id": "gate", "glance": "travel:cruise,arrive,jump", "text": "**#n  Fly to their system.** Their Core is there.",
 			"check": _in_their_sys,
 			"marker": func(): return _gate(true) if not _in_their_sys() else null, "label": "JUMP GATE",
 			"solve": func(): await _solve_jump(true), "limit": 60.0},
-		{"id": "guard", "glance": "flying", "enter": _send_guard, "text": "**#n  One ship guards it.** Break it, or get past it.",
+		{"id": "guard", "glance": "flying:lock,circle,fire", "enter": _send_guard, "text": "**#n  One ship guards it.** Break it, or get past it.",
 			"check": _past_guard,
 			"marker": func(): return them().global_position if _in_their_sys() else _gate(true), "label": func(): return "THEIR OUTPOST" if _in_their_sys() else "JUMP GATE",
 			"solve": _solve_past, "limit": 60.0},
-		{"id": "core", "glance": "vault", "text": "**#n  Take their Core.** This Outpost is SILENT: friends raided it. Alone you can't break one.",
+		{"id": "core", "glance": "vault:grab,carry", "text": "**#n  Take their Core.** This Outpost is SILENT: friends raided it. Alone you can't break one.",
 			"check": func(): return _theirs() == "carried",
 			"marker": func(): return part_world(them(), _vault(them())) if _in_their_sys() else _gate(true), "label": func(): return "THEIR VAULT" if _in_their_sys() else "JUMP GATE",
 			"solve": _solve_core, "limit": 90.0},
-		{"id": "carry", "glance": "match", "text": "**#n  Carry it home.** Your ship took it over at the hole: climb back aboard. It slows you, and everyone knows who has it.",
+		{"id": "carry", "glance": "match:loose,steal", "text": "**#n  Carry it home.** Your ship took it over at the hole: climb back aboard. It slows you, and everyone knows who has it.",
 			"check": func(): return _theirs() == "captured",
 			"marker": _way_home, "label": func(): return "YOUR SHIP" if not _aboard_own() else "JUMP GATE" if _in_their_sys() else "YOUR OUTPOST",
 			"solve": _solve_home, "limit": 90.0},
-		{"id": "hold", "glance": "match", "enter": _send_back, "text": "**#n  Keep it for %d s.** In a real match it is %d minutes. A red ship comes to take it back." % [int(HOLD), _minutes()],
+		{"id": "hold", "glance": "match:steal,end", "enter": _send_back, "text": "**#n  Keep it for %d s.** In a real match it is %d minutes. A red ship comes to take it back." % [int(HOLD), _minutes()],
 			"check": func(): return _rules().winner != -2,
 			"solve": func(): await until(func(): return _rules().winner != -2, HOLD + 20.0), "limit": 60.0},
 		{"id": "won", "over": true, "text": "**You won.** In a real match nobody gives you goals, and their Outpost shoots back.",
-			"check": func(): return _end_t > 12.0, "limit": 40.0},
+			"check": _page_closed,
+			"solve": func(): await wait(3.0); _end_page().find_child("Leave", true, false).pressed.emit(), "limit": 40.0},
 	]
