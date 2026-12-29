@@ -11,7 +11,7 @@ jobs:
   proof:
     name: map ${{ matrix.seed }}, ${{ matrix.teams }} teams
     runs-on: ubuntu-latest
-    timeout-minutes: 170
+    timeout-minutes: 340
     strategy:
       fail-fast: false
       matrix:
@@ -38,8 +38,8 @@ jobs:
         run: |
           mkdir -p out
           for d in old new; do
-            timeout 9600 godot --headless --fixed-fps 60 --path /tmp/${d}_seal -- --offline --galaxy --economy --no-loading --bot-teams --bots=2 --quality=0 \
-              --teams=${{ matrix.teams }} --systems=5 --seed=${{ matrix.seed }} --step-bench=16 --step-scene=as-is --step-warm=6 --step-secs=2400 --step-trace > out/$d.log 2>&1 &
+            timeout 19000 godot --headless --fixed-fps 60 --path /tmp/${d}_seal -- --offline --galaxy --economy --no-loading --bot-teams --bots=2 --quality=0 \
+              --teams=${{ matrix.teams }} --systems=5 --seed=${{ matrix.seed }} --step-bench=16 --step-scene=as-is --step-warm=6 --step-secs=4200 --step-trace > out/$d.log 2>&1 &
           done
           wait
           for d in old new; do grep -a '^\[trace' out/$d.log > out/$d.trace; wc -l out/$d.trace; grep -a '^\[step' out/$d.log; done
