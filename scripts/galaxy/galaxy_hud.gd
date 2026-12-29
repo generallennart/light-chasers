@@ -990,6 +990,11 @@ func _ml_place(anchor: Vector2, off: float, t: String, size: int, col: Color, mu
 		return false
 	_ml_log.append([t, _ml_used[-1], _on_belt(_ml_used[-1]) if off_belt else -1.0, anchor, rank])
 	_ml_names.append(_ml_used[-1])
+	# Its ring breaks where the word stands: the next dash read as a letter ("SUNS SWING HERE!", 29 Dec).
+	if t == binary_word(false) or t == binary_word(true):
+		draw_rect(_ml_used[-1].grow_individual(7.0, 0.0, 7.0, 0.0), Color(0.08, 0.08, 0.09))
+	# A dark edge, so that no cloud's outline runs into the letters.
+	draw_string_outline(_font, c, t, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 6, Color(0.02, 0.03, 0.06, 0.9))
 	_text_l(c, t, size, col)
 	# A word that found its room only a step away is tied to its mark, or it
 	# names whatever lies beside it (LANDING SITE stood over an ore rock).

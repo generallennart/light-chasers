@@ -796,7 +796,7 @@ func _draw() -> void:
 	if dazed > 0.0:
 		head = stun_words(dazed)
 	var hit: int = shoots.filter(func(gi): return not why.has(gi) and not short.has(gi)).size()   # broken, dry and switched-off guns hit nothing (QA)
-	if (not why.is_empty() or shoots.any(func(gi): return short.has(gi)) or linked and hit < real.size()) and not far and dazed <= 0.0 and not shoots.is_empty() and not no_cp and not nose_off and not off_aim and not no_foe and not (no_arc and real.size() == 1):   # one gun, and its reason stands here already
+	if hit < real.size() and (not why.is_empty() or shoots.any(func(gi): return short.has(gi)) or linked) and not far and dazed <= 0.0 and not shoots.is_empty() and not no_cp and not nose_off and not off_aim and not no_foe and not (no_arc and real.size() == 1):   # one gun, and its reason stands here already
 		head += "    %d/%d GUNS CAN HIT IT" % [hit, real.size()]
 	if controller._autofire.get(seat, false) or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 		# Vision 19 Dec: "HOLDING FIRE" read as "not firing" while the button
