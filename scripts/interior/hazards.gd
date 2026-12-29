@@ -111,11 +111,8 @@ static func step(s: Node, delta: float, arena: Node, air_every := 0.05) -> void:
 ## this side, a whole door is shut]}. Any peer.
 static func lost_ways(s: Node) -> Dictionary:
 	var out := {}
-	for h: Vector3i in Interior.severed_tiles(s):
-		for d: Vector3i in Interior.NEIGHBOURS:
-			var t := h + d
-			if Interior.walkable(s, t) and Interior.links(s).has(Doorways.key(h, t)):
-				out[Doorways.key(h, t)] = [t, Interior.door_blocks(s, h, t)]
+	for w: Array in Interior.lost_steps(s):
+		out[w[0]] = [w[1], Interior.door_blocks(s, w[2], w[1])]
 	return out
 
 
@@ -196,9 +193,8 @@ static func _step_air(s: Node, delta: float) -> void:
 		return
 	var air: Dictionary = s.air.duplicate()
 	var layout: Dictionary = Interior.tiles(s)
-	for t in layout:
-		if not Interior.walkable(s, t):
-			continue
+	var floors: Array = Interior.floors(s)   # those of the layout you can walk on
+	for t in floors:
 		var v: float = air.get(t, 100.0)
 		v += refill * delta
 		if s.breaches.has(t) and s.breaches[t] < 1.0:
@@ -209,9 +205,7 @@ static func _step_air(s: Node, delta: float) -> void:
 		if s.fires.has(t):
 			v -= O2_FIRE_USE * delta
 		air[t] = clampf(v, 0.0, 100.0)
-	for t in layout:
-		if not Interior.walkable(s, t):
-			continue
+	for t in floors:
 		for d in [Vector3i(1, 0, 0), Vector3i(0, 0, 1), Vector3i(0, 1, 0)]:
 			var n: Vector3i = t + d
 			if air.has(n) and Interior.edge_open(s, t, n):
