@@ -415,7 +415,6 @@ func _ready() -> void:
 	_incoming.add_theme_font_size_override("font_size", 26)
 	_incoming.add_theme_constant_override("outline_size", 8)
 	_incoming.add_theme_color_override("font_outline_color", Color.BLACK)
-	_incoming.add_theme_color_override("font_color", Color(1.0, 0.25, 0.15))
 	_incoming.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_incoming.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	_incoming.custom_minimum_size = Vector2(700, 0)
@@ -884,7 +883,7 @@ func _show_notice(text: String) -> void:
 	said.emit(text)
 	if _notice == null:
 		return
-	if text.begins_with("YOUR ") and TopPlates.is_alarm(text):
+	if text.begins_with("YOUR ") and TopPlates.is_alarm(text) or text.contains(TopPlates.SHIP_HIT + ": "):
 		_alarm_of[text] = _hit_one(text)
 	_core_clock()   # over in this very moment, it must not send the news of it aside
 	if plates.say(text, TopPlates.rank_of(text), _plate_t, Clarity.fight_now, _take_stands()):
@@ -1126,7 +1125,7 @@ func _step_closing(delta: float) -> void:
 
 
 func _step_alarms() -> void:
-	var lines := ([plates.now] + plates.waiting).filter(func(e): return TopPlates.is_alarm(e.get("text", "")))
+	var lines := ([plates.now] + plates.waiting).filter(func(e): return TopPlates.is_alarm(e.get("text", "")) or e.get("text", "").contains(TopPlates.SHIP_HIT + ": "))
 	if lines.is_empty():
 		_alarm_of.clear()
 		return
@@ -1136,10 +1135,17 @@ func _step_alarms() -> void:
 	for e: Dictionary in lines:
 		var text: String = e.text
 		var over := false
-		if text.begins_with("YOUR "):
+		if text.begins_with("YOUR ") or text.contains(TopPlates.SHIP_HIT + ": "):
 			var id := int(_alarm_of.get(text, 0))
 			var hit: Node = arena.ships.get(id)
 			over = id != 0 and (hit == null or not hit.alive or hit.team != team)
+			if not over and hit != null and e != plates.now and text.contains(TopPlates.SHIP_HIT):   # it waits, and we fly on
+				var cut := text.find(TopPlates.MORE.left(5))
+				var fresh: String = text.get_slice(": ", 0) + ": " + arena.ship_place(hit, multiplayer.get_unique_id()) + ("" if cut < 0 else text.substr(cut))
+				_alarm_of.erase(text)
+				_alarm_of[fresh] = id
+				e.text = fresh
+				continue
 		elif core != "" and not text.contains(Closing.MARK) and _plate_t - float(e.get("since", e.get("t0", _plate_t))) > ALARM_GRACE:
 			over = core != "captured" if text.contains(TopPlates.CORE_HELD) else not core in ["carried", "on_foot"]
 		if over and plates.drop(text):
@@ -1155,7 +1161,7 @@ func _hit_one(text: String) -> int:
 		var base: Node = arena.match_rules.home_base(team) if arena.get("match_rules") != null else null
 		return base.ship_id if base != null else 0
 	for s: Node in arena.ships.values():
-		if s.team == team and s.alive and s.mark_name().to_upper() == name:
+		if s.team == team and s.alive and (s.mark_name().to_upper() == name or text.begins_with(arena.ship_whose(s) + TopPlates.SHIP_HIT)):
 			return s.ship_id
 	return 0
 
@@ -1184,6 +1190,7 @@ func _step_notice(delta: float) -> void:
 	_step_alarms()
 	_step_closing(delta)
 	_core_clock()
+	plates.my_fight = Clarity.fight_now or Clarity.walk_fight
 	if plates.step(_plate_t, Clarity.fight_now, _take_stands()):
 		if not plates.now.is_empty():
 			_stand_notice()
@@ -1324,6 +1331,7 @@ func _near_end() -> void:
 	var id := int(me.get("ship", 0))
 	var s: Node = arena.ships.get(id if id != 0 else int(me.get("walk", 0)))
 	NearEnd.ordering = false
+	plates.standing = ""
 	# With a saw in the hull only its plate speaks (QA round 95: tear free above,
 	# turn away below).
 	var sawn: bool = s != null and not Saws.on_us(s, arena).is_empty()
@@ -1347,6 +1355,9 @@ func _near_end() -> void:
 		_window_ring.queue_redraw()
 	if gone:
 		return
+	if Clarity.fight_now or Clarity.walk_fight:
+		plates.standing = near_end.standing(s)
+		plates.standing_red = plates.standing != "" and NearEnd.red(NearEnd.of(s))
 	var sooner: bool = WarheadWarn.active or (_body_warn != null and _body_warn.now_words() != "") \
 		or str(plates.now.get("text", "")).begins_with("STRANGE SEED ARMED")
 	var shooter: Node = arena.ships.get(_fx.last_shooter) if _fx and Clarity.fight_now and str(me.get("seat", "")) == "helm" and not _worse_order() else null
@@ -1411,7 +1422,8 @@ func _lay_answer() -> void:
 func _draw_answer() -> void:
 	if plates.aside.is_empty():
 		return
-	_answer.draw_style_box(_incoming_plate, Rect2(Vector2.ZERO, _answer.size))
+	# News of a lost ship answers no key: bare, for a frame looks like something to click (vision, 29 Dec).
+	_answer.draw_style_box(_notice_plate if plates.aside.has("bare") else _incoming_plate, Rect2(Vector2.ZERO, _answer.size))
 	draw_caps(_answer, _notice.get_theme_font("font"), Vector2(12.0, 21.0), Keybinds.fmt(plates.aside.text), 17, Color.WHITE)
 
 
@@ -1671,6 +1683,9 @@ func _star_edges(vs: Vector2) -> Array[Rect2]:
 	return out
 
 
+var _news_text := ""   # the line whose place is settled, and the stars it keeps off
+var _news_stars: Array[Rect2] = []
+
 ## Where the big notice stands, and its dark plate: every frame, and as soon as
 ## one is said (its first frame had no plate, vision 24 Dec).
 func _lay_notice() -> void:
@@ -1706,9 +1721,6 @@ func _lay_notice() -> void:
 	# it and covered "YOU 141 m").
 	if _target_view and is_instance_valid(_target_view) and _target_view.is_visible_in_tree() and _target_view.modulate.a > 0.05:
 		nblocks.append(_target_view.get_global_rect())
-	# A gap to the star's bright edge (vision, 29 Dec: "Ranger printed ..." touched it).
-	if _notice.text != "":
-		nblocks.append_array(_star_edges(nvs))
 	# The on-foot title plate (QA r13: "_COUTING: Survey ..." ran under the
 	# INSIDE title and the AIR bar).
 	if Engine.get_process_frames() - Clarity.top_plate_frame <= 2 and Clarity.top_plate.size.x > 0.0:
@@ -1743,11 +1755,27 @@ func _lay_notice() -> void:
 			if info[0].end.y + 8.0 > _notice.offset_top:
 				tops.append(info[0].end.y + 8.0)
 	tops.sort()
-	var spans := tops.map(func(top: float) -> Vector2: return notice_span(top, line_h, words_w, nvs.x, nblocks, sights))
-	var best := -1
-	for k in tops.size():
-		if best < 0 and spans[k].y - spans[k].x >= need:
-			best = k
+	var measure := func(blocks: Array[Rect2]) -> Array: return tops.map(func(top: float) -> Vector2: return notice_span(top, line_h, words_w, nvs.x, blocks, sights))
+	var fits := func(all: Array) -> int:
+		for k in all.size():
+			if all[k].y - all[k].x >= need:
+				return k
+		return -1
+	# A gap to the star's bright edge (vision, 29 Dec: "Ranger printed ..." touched it),
+	# where one line still has room. Settled once for each line: with the star in the
+	# middle the news went over the globe, and hopped from side to side (29 Dec).
+	if _notice.text != _news_text:
+		_news_text = _notice.text
+		_news_stars.clear()
+		if _news_text != "":
+			_news_stars.append_array(_star_edges(nvs))
+	var spans: Array = measure.call(nblocks + _news_stars)
+	var best: int = fits.call(spans)
+	if best < 0 and not _news_stars.is_empty():
+		_news_stars.clear()
+		spans = measure.call(nblocks)
+		best = fits.call(spans)
+	nblocks.append_array(_news_stars)
 	if best < 0:   # nowhere on one line: the first place wide enough to wrap in
 		for k in tops.size():
 			if best < 0 and spans[k].y - spans[k].x >= minf(need, 260.0):
@@ -2192,22 +2220,6 @@ var _tab_freed := false
 var walk_info := {}
 
 
-## Under fire in your own Outpost Y is the ship at the dock while its row stands
-## (vision, 29 Dec), at any other time the yard. True: the key is used up.
-func take_docked() -> bool:
-	var me := _my()
-	var take: Array = walk_info.get("take", []) if int(me.get("walk", 0)) != 0 and me.get("seat", "") == "" else []
-	if take.is_empty() or arena.ships.get(take[1]) == null:
-		return false
-	if take[2]:
-		arena.request_seat.rpc_id(1, take[1], "helm")
-	else:
-		Sfx.refused()   # its row counts down
-	return true
-
-
-
-
 ## Station broken last frame, per seat of the ship you are on (for banners).
 var _broken_seen := {}
 var _broken_ship := 0
@@ -2292,7 +2304,7 @@ const SEAT_NOTICES := ["No enemy to lock", "Facing the target", "Holding this sp
 func _station_alerts() -> void:
 	var on: int = _my().get("ship", 0) if _my().get("ship", 0) != 0 else _my().get("walk", 0)
 	var sh = arena.ships.get(on)
-	if sh == null or not sh.alive:
+	if sh == null or not sh.alive or sh.team != _my().get("team", -1):   # a boarder hears none of it
 		return
 	if _broken_ship != on:
 		_broken_ship = on
@@ -2306,16 +2318,17 @@ func _station_alerts() -> void:
 		if b and not _broken_seen.get(st, false) and _my().get("seat", "") == "helm" and st != "helm" and first_break.covers(st, _plate_t):
 			pass   # the line of the first break has it
 		elif b and not _broken_seen.get(st, false):
-			var who: String = Clarity.seat_player(arena, on, st)
 			var mine: bool = _my().get("seat", "") == st and _my().get("ship", 0) == on
 			# The broken thing is the station, not the person: "GUN 1", and the
 			# pilot room by its own name (matches the volley strip; audit 2).
 			var nm: String = _brain_word(sh) if st == "helm" else str(DesignLib.SEAT_NAMES.get(st, st)).replace("GUNNER ", "GUN ")
+			# Your own station, to you; the bridge, to all. Everybody else's is in the
+			# ship bar only (vision, 29 Dec).
+			var gone: bool = Clarity.station_parts(sh, st).all(func(i): return sh.part_gone(i))
 			# Why the array is gone is said once; the strip below says the station
 			# is broken anyway (QA r21: this line hid the reason from its gunner).
-			if not notice_now().begins_with(ShipSystems.ARRAY_BLEW):
-				_show_notice(("YOUR STATION IS BROKEN: %s. Stand up ({man}), walk to it, hold {fix}" % nm) if mine
-					else ("%s BROKEN%s" % [nm, (": " + who + "'s station") if who != "" else ""]))
+			if (mine or st == "helm") and not notice_now().begins_with(ShipSystems.ARRAY_BLEW):
+				_show_notice(station_words(nm, gone, mine))
 		_broken_seen[st] = b
 	_loss_alerts(sh)
 
@@ -2346,7 +2359,15 @@ func _first_break(sh: Node) -> void:
 
 ## What you have lost that changes what you do next, said once in the line for
 ## broken stations (vision, 23 Dec): most urgent first, one after the other.
-const LOSSES := ["o2", "jump"]
+const LOSSES := ["o2", "reactor", "shield", "jump"]
+const LOSS_NAMES := ["O2 GENERATOR ", "REACTOR LOST: ", "REACTOR BROKEN: ", "SHIELDS ", "JUMP DRIVE "]
+
+
+## The end of a station, as its own seat and the others read it.
+static func station_words(nm: String, gone: bool, mine: bool) -> String:
+	if not mine:
+		return "%s %s" % [nm, "LOST" if gone else "BROKEN"]
+	return ("YOUR STATION IS LOST: %s. Stand up ({man}) and help aboard" if gone else "YOUR STATION IS BROKEN: %s. Stand up ({man}), walk to it, hold {fix}") % nm
 const LOSS_WAIT := 2.0      # s it lets the notice before it stand
 var _loss_seen := {}        # family -> last state
 var _loss_ship := 0
@@ -2360,7 +2381,7 @@ func _loss_alerts(sh: Node) -> void:
 		_loss_queue = []
 	for fam: String in LOSSES:
 		var now := loss_state(sh, fam)
-		if not fresh and now != "" and now != _loss_seen.get(fam, "") and not fam in _loss_queue:
+		if not fresh and _loss_mine(fam) and now != "" and now != _loss_seen.get(fam, "") and not fam in _loss_queue:
 			if _loss_queue.is_empty():
 				_loss_t = 0.0
 			_loss_queue.append(fam)
@@ -2375,11 +2396,25 @@ func _loss_alerts(sh: Node) -> void:
 		_show_notice(loss_words(next, _loss_seen[next]))
 
 
+## The jump drive is the pilot's; the first break has told them of the shields already.
+func _loss_mine(fam: String) -> bool:
+	var helm: bool = _my().get("seat", "") == "helm"
+	return helm if fam == "jump" else not (helm and first_break.has_told(fam, _plate_t))
+
+
 ## "" = one of them works, or the ship never had one; BROKEN = a hand can mend
 ## it; LOST = every one has broken off.
 static func loss_state(sh: Node, fam: String) -> String:
 	var n := 0
 	var gone := 0
+	if fam == "reactor":   # the last one ends the ship: each one before it is told, with how many are left
+		var left := 0
+		for i in sh.types.size():
+			if Defs.family(sh.types[i]) == fam and not (sh.ghost[i] and not sh.part_gone(i)):
+				n += int(sh.hp[i] <= 0.0)
+				left += int(sh.hp[i] > 0.0)
+				gone += int(sh.part_gone(i))
+		return "" if n == 0 or left == 0 else "%s %d" % ["LOST" if gone == n else "BROKEN", left]
 	for i in sh.types.size():
 		if Defs.family(sh.types[i]) != fam or (sh.ghost[i] and not sh.part_gone(i)):
 			continue
@@ -2393,6 +2428,10 @@ static func loss_state(sh: Node, fam: String) -> String:
 static func loss_words(fam: String, state: String) -> String:
 	if fam == "o2":
 		return "O2 GENERATOR LOST: air runs out, suit up or rebuild" if state == "LOST" else "O2 GENERATOR BROKEN: air runs out, go there and hold {fix}"
+	if fam == "reactor":
+		return "REACTOR %s: %s left, all systems have less power%s" % [state.get_slice(" ", 0), state.get_slice(" ", 1), "" if state.begins_with("LOST") else ", go there and hold {fix}"]
+	if fam == "shield":
+		return "SHIELDS LOST: every shot reaches the hull" if state == "LOST" else "SHIELDS BROKEN: every shot reaches the hull, go there and hold {fix}"
 	return "JUMP DRIVE LOST: you cannot jump" if state == "LOST" else "JUMP DRIVE BROKEN: you cannot jump, go there and hold {fix}"
 
 
@@ -2472,6 +2511,7 @@ func _process(delta: float) -> void:
 	var left: Node = Closing.mine(arena, _my()) if _my().get("eva", false) else null
 	Clarity.suit_fight = left != null and ShipSystems.in_fight(left, arena)
 	var aboard = fs if fs != null else arena.ships.get(_my().get("walk", 0))
+	Clarity.walk_fight = fs == null and aboard != null and aboard.alive and ShipSystems.in_fight(aboard, arena)
 	Clarity.docked_now = aboard != null and aboard.alive and not Clarity.fight_now and arena.economy != null and not ShipSystems.in_fight(aboard, arena) \
 			and (arena.economy.docked_base(aboard) != null or arena.economy.merchants != null and arena.economy.merchants.docked(aboard) >= 0)
 	Clarity.names_wait = Clarity.fight_now or not in_lesson() and (Clarity.docked_now or str(_my().get("seat", "")) not in ["", "helm"])
@@ -3875,14 +3915,13 @@ func _walk_hud(ship: Node, target: int) -> String:
 			if ask_row != "":
 				lines.append(ask_row)
 	# At a ladder: one row naming where each key takes you (G split F from
-	# the ladders; vision: "[SPACE] up to DECK 3   [C] down to DECK 1").
+	# the ladders; vision: "[SPACE] up to DECK +1   [C] down to DECK -1").
 	var lt := Interior.tile_of(_walk_pos)
-	var dr: Vector2i = Interior.deck_range(ship)
 	var lad := []
 	if Interior.has_ladder(ship, lt, 1):
-		lad.append(["{ladder_up}", "up to DECK %d" % (lt.y + 1 - dr.x + 1)])
+		lad.append(["{ladder_up}", "up to " + DesignLib.deck_name(lt.y + 1)])
 	if Interior.has_ladder(ship, lt, -1):
-		lad.append(["{ladder_down}", "down to DECK %d" % (lt.y - 1 - dr.x + 1)])
+		lad.append(["{ladder_down}", "down to " + DesignLib.deck_name(lt.y - 1)])
 	if not lad.is_empty():
 		var row: String = lad[0][0] + ": " + lad[0][1]
 		if lad.size() > 1:
@@ -4046,7 +4085,6 @@ func _walk_hud(ship: Node, target: int) -> String:
 		# Compact views: the walk HUD draws status chips and key caps at the
 		# screen edges (clarity/walk_hud.gd); the text block stays empty.
 		var acts := []
-		var take := []
 		for k in range(1, lines.size()):
 			var ln: String = lines[k]
 			if ln.begins_with("ALERT:"):
@@ -4061,9 +4099,10 @@ func _walk_hud(ship: Node, target: int) -> String:
 			# With nothing wrong here it is what you want: the first row (vision, 28 Dec).
 			var ways: String = arena.economy.rejoin_hint(int(me.get("team", 0)))
 			var team := int(me.get("team", 0))
-			take = BaseRaid.row(arena, ship, multiplayer.get_unique_id()) if _crew_overlay.troubles_said.is_empty() and BaseRaid.on(arena, ship, team) else []   # sent there, or no gun reaches them
-			acts.insert(0 if not take.is_empty() or _crew_overlay.calm_base(ship) else acts.size(), ["Y", ways if take.is_empty() else take[0]])
-		walk_info = {"ship": ship.ship_id, "friendly": friendly, "hp": me.get("hp", 100.0), "acts": acts, "take": take}
+			acts.insert(0 if _crew_overlay.calm_base(ship) else acts.size(), ["Y", ways])
+			if _crew_overlay.troubles_said.is_empty() and BaseRaid.on(arena, ship, team) and BaseRaid.reaching(arena, ship).is_empty():
+				acts.push_front(["", BaseRaid.NO_GUN])   # why the arrow has gone (vision, 29 Dec)
+		walk_info = {"ship": ship.ship_id, "friendly": friendly, "hp": me.get("hp", 100.0), "acts": acts}
 		return ""
 	walk_info = {}
 	return "\n".join(lines).replace("\t", "   ")
@@ -4105,6 +4144,12 @@ func _fit_left_column() -> void:
 		Clarity.under_globe = y2 + 14.0
 		Clarity.under_globe_x = x2 + 8.0
 	_last_ug = Clarity.under_globe
+
+
+## What a hurt part of your own ship means, " · no thrust", as the ship bar says it.
+func part_trouble(ship: Node, m: int) -> String:
+	var word: String = ship_bar.part_word(ship, m) if ship_bar != null else ""
+	return " · " + word if word != "" else ""
 
 
 func _split_on() -> bool:
@@ -4605,6 +4650,12 @@ func _update_dead_view(me: Dictionary, delta: float) -> void:
 		_dead_since = now
 		if plates.drop_all(Hulk.OURS):
 			_notice.modulate.a = 0.0   # you can shut no reactor down now
+		# What your ship lost is over with it (29 Dec: "O2 GENERATOR LOST" stood over its blast).
+		_loss_queue = []
+		var of_ship := func(e: Dictionary) -> bool: return e.get("rank", -1) in [TopPlates.ENDS, TopPlates.BOARD, TopPlates.LOSS] or LOSS_NAMES.any(func(w): return str(e.get("text", "")).begins_with(w))
+		plates.waiting = plates.waiting.filter(func(e): return not of_ship.call(e))
+		if of_ship.call(plates.now):
+			plates.now = {}
 		if _was_dead and not (_death_fade != null and _death_fade.visible):
 			_fade_from_life()
 		_watch_i = 0
@@ -4688,6 +4739,8 @@ func _update_dead_view(me: Dictionary, delta: float) -> void:
 		head = "RESPAWN ELSEWHERE"   # no death head: you chose it (vision)
 	elif ship_lives:
 		head = death_head(true, _death_cause(me) if record != "" else "") + "  ·  your " + home.display_name() + " flies on"
+	elif me.has("then"):   # it was lost while you waited (vision, 29 Dec: told once how it ended)
+		head += "  ·  " + then_words(me.then)
 	var lines := respawn_lines(me, wait)
 	_hud.text = "\n".join([head] + lines + ([label] if label != "" else []))
 	# A big panel (shipyard) over the screen: the header moves below it.
@@ -4697,6 +4750,12 @@ func _update_dead_view(me: Dictionary, delta: float) -> void:
 	if mr.size.x > 0.0 and mr.position.y < 140.0:
 		_hud.text = head.get_slice("   ", 0) + "   " + str(lines[0])
 		_hud.position = Vector2(20, dead_strip_y(mr.position.y, _hud.get_combined_minimum_size().y))
+
+
+## `then` = [the ship's name, which part ended it, that part's name] (the host's record).
+static func then_words(then: Array) -> String:
+	var why := NearEnd.ended(str(then[1]), str(then[2]))
+	return "then your %s was destroyed" % then[0] + ((": " + why) if why != "" else "")
 
 
 ## Whose ship a dead player sees: their own is no ally (vision, 25 Dec).
@@ -5119,10 +5178,10 @@ func _put_incoming() -> void:
 	var w := 0.0
 	for k in lines.size():
 		var fs: int = 17 if Clarity.walking else [26, 18][k]
-		while fs > [18, 13][k] and cap_line_w(f, lines[k], fs) > room:
+		while fs > [18, 13][k] and incoming_w(f, lines[k], fs, k) > room:
 			fs -= 1
 		_incoming_fs[k] = fs
-		w = maxf(w, cap_line_w(f, lines[k], fs))
+		w = maxf(w, incoming_w(f, lines[k], fs, k))
 	var at := incoming_place(w, h, vw, INCOMING_Y, blocks)
 	incoming_put(_incoming, at, w)
 	_incoming_rect = Rect2(at.x - 10.0, at.y - 2.0, w + 20.0, h)
@@ -5133,6 +5192,17 @@ func _put_incoming() -> void:
 
 
 var _incoming_fs := [26, 18]
+var incoming_sign := Rect2()   # guard: the sign before the first line, on the plate
+
+## A line of INCOMING; the first one has the danger sign before it.
+static func incoming_w(f: Font, line: String, fs: int, k: int) -> float:
+	return cap_line_w(f, line, fs) + (sign_room(fs) if k == 0 else 0.0)
+
+
+static func sign_room(fs: int) -> float:
+	return fs + 10.0
+
+
 var page_warn: PageWarn   # what is about to hurt you, over every page
 
 ## How wide INCOMING may be, centred, before it meets a window beside it. All of
@@ -5154,8 +5224,14 @@ func _draw_incoming() -> void:
 	var lines := _incoming.text.split("\n")
 	for k in mini(lines.size(), 2):
 		var fs: int = _incoming_fs[k]
-		var at := Vector2((c.size.x - cap_line_w(f, lines[k], fs)) * 0.5, 20.0 if Clarity.walking else [28.0, 53.0][k])
-		draw_caps(c, f, at, lines[k], fs, Color(1.0, 0.25, 0.15) if k == 0 else Color.WHITE)
+		var at := Vector2((c.size.x - incoming_w(f, lines[k], fs, k)) * 0.5, 20.0 if Clarity.walking else [28.0, 53.0][k])
+		if k == 0:   # red letters were the dimmest on the screen without colour (vision, 29 Dec)
+			var r := fs * 0.5
+			var mid := Vector2(at.x + r + 1.0, at.y - fs * 0.36)
+			DangerSign.octagon(c, f, mid, r)
+			incoming_sign = Rect2(mid - Vector2(r, r), Vector2(r, r) * 2.0)
+			at.x += sign_room(fs)
+		draw_caps(c, f, at, lines[k], fs, Color.WHITE)
 
 
 ## A line with its keys, "[A] turn away", drawn as caps (cap_runs).

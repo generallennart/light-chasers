@@ -2903,7 +2903,7 @@ static func disc_hits(dr: Rect2, r: Rect2) -> bool:
 ## What stands in the middle of a system, for the way back: a starless void
 ## has no star to turn back to (label sweep, 23 Dec).
 func middle_word(sid: int) -> String:
-	if not system(sid).has("type"):
+	if str(system(sid).get("type", "")) == "":
 		return "middle"   # a guest's map has not arrived yet
 	return {"star": "star", "gas": "brown dwarf", "hole": "black hole", "white_hole": "white hole"}.get(str(Gen.star_of(system(sid)).kind), "middle")
 
@@ -3250,6 +3250,12 @@ func _declutter_labels() -> void:
 		# Nor what kills on touch, for a gunner in a base under fire: it cannot
 		# fly there (vision, 29 Dec).
 		if (l.has_meta("label_tab") or in_raid and l.text.ends_with("kills on touch")) and not Clarity.informed:
+			l.visible = false
+			l.set_meta("declutter_hidden", true)
+			continue
+		# Nor a gate's name in a fight for who does not fly: it lay on the control
+		# room's cross (vision, 29 Dec). The pilot may want to leave through it.
+		if Clarity.fight_now and not Clarity.informed and l.text.begins_with("JUMP > ") and str(my_seat.get("seat", "")) != "helm":
 			l.visible = false
 			l.set_meta("declutter_hidden", true)
 			continue

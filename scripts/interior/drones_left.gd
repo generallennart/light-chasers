@@ -59,9 +59,9 @@ static func row(arena: Node, s: Node, here: Vector3) -> String:
 	if decks.x != decks.y:
 		# Beside a watch drone the place says whose it is: never the drone's.
 		var whose: String = str(nearest(all, here)[1]).to_lower() + " " if watch > 0 else ""
-		where = ", %son %s" % [("nearest " if all.size() > 1 else ("the " if watch > 0 else "")) + whose, "this deck" if deck == ShipInterior.tile_of(here).y else "DECK %d" % (deck - decks.x + 1)]
-	# "3 ENEMY CREW LEFT, nearest on DECK 3"; a watch drone only by its number:
-	# "3 ENEMY CREW and 1 WATCH DRONE LEFT, nearest crew on DECK 3".
+		where = ", %son %s" % [("nearest " if all.size() > 1 else ("the " if watch > 0 else "")) + whose, "this deck" if deck == ShipInterior.tile_of(here).y else DesignLib.deck_name(deck)]
+	# "3 ENEMY CREW LEFT, nearest on DECK +1"; a watch drone only by its number:
+	# "3 ENEMY CREW and 1 WATCH DRONE LEFT, nearest crew on DECK +1".
 	var n := {}
 	for one: Array in all:
 		n[one[1]] = int(n.get(one[1], 0)) + 1

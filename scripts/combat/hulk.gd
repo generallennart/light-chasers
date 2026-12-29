@@ -135,6 +135,14 @@ static func whose(s: Node, peer: int) -> String:
 	return "%s's %s" % [Net.players[by], s.mark_title()]
 
 
+## The small line for the rest of the team: no order, no place (vision, 29 Dec).
+static func lost_words(s: Node, peer: int) -> String:
+	var by := int(s.get_meta("flew", 0))
+	if by == peer:
+		return "Your %s is lost" % s.mark_name()   # left somewhere, and shot there
+	return "%s is lost" % (s.mark_name() if by == 0 or not Net.players.has(by) else "%s's %s" % [Net.players[by], s.mark_name()])
+
+
 static func aboard(arena: Node, s: Node) -> Array:
 	return arena.crew.keys().filter(func(p): return arena.crew[p].get("dead", 0.0) <= 0.0 and arena.crew[p].walk == s.ship_id)
 
@@ -210,13 +218,13 @@ static func brain(s: Node) -> int:
 	return -1
 
 
-## " (deck 2, up)" when part i is not on the deck of `near`.
+## " (DECK +1, up)" when part i is not on the deck of `near`.
 static func where(s: Node, i: int, near) -> String:
 	if near == null or i < 0:
 		return ""
 	var from: int = ShipInterior.tile_of(near).y
 	var to: int = s.cells[i].y
-	return "" if to == from else " (deck %d, %s)" % [to - ShipInterior.deck_range(s).x + 1, "up" if to > from else "down"]
+	return "" if to == from else " (%s, %s)" % [DesignLib.deck_name(to), "up" if to > from else "down"]
 
 
 ## Host: the hold at the cockpit is done. It is a living ship again, with no

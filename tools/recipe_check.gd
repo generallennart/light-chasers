@@ -168,7 +168,7 @@ func _hands() -> int:
 	# Every rolled world and field taken away: an empty system, nothing left hanging.
 	for k in 4:
 		var r := Gen.to_recipe(Gen.generate(60 + k, {"systems": 3}, 2))
-		var all := range(40)
+		var all := range(60)
 		for x in r.systems:
 			x["places"] = {"no_worlds": all, "no_ore": all}
 		var n := Gen.generate(0, {"recipe": Lib.from_code(Lib.to_code(r))[0]}, 2)
@@ -189,6 +189,11 @@ func _hands() -> int:
 			print("FAIL shapes %s were taken" % str(p)); bad += 1
 	print("HANDS %d fails" % bad)
 	return bad
+
+
+## What a galaxy has once, in the system that suits best.
+func _shared(s: Dictionary) -> Array:
+	return [s.get("sites", []).map(func(q): return q.get("best", false)), var_to_str(s.get("rock_site")), s.features.filter(func(f): return str(f.kind) == "giant_asteroid").size()]
 
 
 func _init() -> void:
@@ -241,6 +246,9 @@ func _init() -> void:
 				var but: Array = ["sites", "rock_site", "pockets", "rocks"] if tops[0] != tops[1] and int(s.id) in tops else []
 				# (The promised rare source moves when the change brings or takes one.)
 				if int(s.id) in [int(g.get("rare_put", -1)), int(g3.get("rare_put", -1))] and g.get("rare_put", -1) != g3.get("rare_put", -1):
+					continue
+				# (So do the one best landing site and the giant asteroid.)
+				if _shared(s) != _shared(g3.systems[int(s.id)]):
 					continue
 				if int(s.id) != pick and g.wormholes.is_empty() and g3.cool.size() + int(pick in g.cool) >= g.cool.size() and not (g.cool == [pick]) and _print_of(s, but) != _print_of(g3.systems[int(s.id)], but):
 					fails += 1

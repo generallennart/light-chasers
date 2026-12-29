@@ -285,7 +285,7 @@ func run(r: Node) -> void:
 	econ.prints.clear()
 	econ.set_materials(base0, {"ferrite": 900.0})
 	var t0: float = rules.clock
-	while sv.charges.is_empty() and rules.clock - t0 < 60.0:
+	while sv.charges.is_empty() and rules.clock - t0 < 100.0:   # with the Exchange some jumps away one sale is not enough, the next comes 30 s later
 		await _wait(0.5)
 		econ.prints = econ.prints.filter(func(j): return j.team != 0)
 	if sv.charges.is_empty():

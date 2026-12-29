@@ -1326,7 +1326,7 @@ func _far_from_marks(t: Vector3i, marked: Array) -> bool:
 
 func _junction_marks(t: Vector3i, c: Vector3, open: Array, root: Node3D, layout: Dictionary) -> void:
 	var ink := Color(0.08, 0.08, 0.1, 0.55)
-	_stencil("DECK %d" % (t.y - deck_range(ship).x + 1), c + Vector3(0.0, 0.014, 0.0), 34, ink, root)
+	_stencil(DesignLib.deck_name(t.y), c + Vector3(0.0, 0.014, -0.32), 34, ink, root)   # clear of the words to the left and right
 	for d: Vector3i in open:
 		# Walk the branch to the first room tile; name it.
 		var p := t + d
@@ -1682,14 +1682,13 @@ func _update_plan(now: float) -> void:
 	var mp: Vector3 = me
 	var t := tile_of(mp)
 	var other := peek_target()
-	var r := deck_range(ship)
 	var above := Vector3i(t.x, other, t.z)
 	var what := "open space"
 	var col: Array = tiles(ship).get(above, [])
 	if not col.is_empty():
 		var ty: String = ship.types[col[0]]
 		what = "hull" if is_structure(ty) else room_here(ship, tile_center(above))
-	label.text = "DECK %d: %s %s" % [other - r.x + 1, what, "above" if other > _peek_deck else "below"]
+	label.text = "%s: %s %s" % [DesignLib.deck_name(other), what, "above" if other > _peek_deck else "below"]
 	label.position = Vector3(mp.x, floor_y(_peek_deck) + 2.35, mp.z)
 	var cam := get_viewport().get_camera_3d()
 	if cam and not cam.is_position_behind(label.global_position):
@@ -3913,7 +3912,32 @@ static func window_faces(s: Node) -> Array:
 		done[i] = true
 		var powered: bool = s.hp[i] > 0.0 and (s.is_online(i) if s.has_method("is_online") else true)
 		out.append([best[0], best[1], powered, best[2], i])
+	if Outpost.is_base(s):
+		_more_windows(s, occ, hatch_faces, out)
 	return out
+
+
+## A base is a house, not a ship: every second free outer wall of its passages
+## and stores has a window, so home looks lived in (art, 29 Dec).
+static func _more_windows(s: Node, occ: Dictionary, hatch_faces: Dictionary, out: Array) -> void:
+	var had := {}
+	for w in out:
+		had[[w[0], w[1]]] = true
+		had[w[0]] = true
+	for i in s.types.size():
+		if not Defs.family(s.types[i]) in ["hull", "cargo", "medbay", "refinery", "yard"] or s.has_method("part_gone") and s.part_gone(i):
+			continue
+		for c: Vector3i in s.cells_of(i):
+			for di in _WIN_DIRS:
+				var d: Vector3i = HullSkin.DIRS[di]
+				var along := Vector3i(absi(d.z), 0, absi(d.x))
+				if occ.has(c + d) or posmod(c.x * along.x + c.z * along.z, 2) == 1 or hatch_faces.has([c, d]) or HullSign.stands(s, c, d):
+					continue
+				if had.has(c) or had.has([c + along, di]) or had.has([c - along, di]):
+					continue
+				var on: bool = s.is_online(i) if s.has_method("is_online") else true
+				had[c] = true   # one to a cell: a room is no glass house
+				out.append([c, di, on, c, i])
 
 
 var _win_mat: ShaderMaterial = null

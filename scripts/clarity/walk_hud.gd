@@ -91,8 +91,10 @@ func _process(delta: float) -> void:
 
 
 ## One chip, however many tractors hold: three in a row lay over the fight.
-static func held_words(n: int) -> String:
-	return "TRACTOR HOLDS US" if n == 1 else "%d TRACTORS HOLD US" % n
+## With who holds us and how far that is (vision, 29 Dec: one pulled a ship from 490 m
+## to 83 m unseen); of several, the nearest.
+static func held_words(n: int, who := "", m := 0.0) -> String:
+	return ("TRACTOR HOLDS US" if n == 1 else "%d TRACTORS HOLD US" % n) + ("" if who == "" else " · %s, %s" % [who, Clarity.metres(m)])
 
 
 static func plural(n: int, one: String, many: String) -> String:
@@ -371,7 +373,11 @@ func _draw_outside() -> void:
 
 ## Seated (compact views): only the trouble chips, stacked above the supply
 ## strip on the left, with what to do about it.
+var held_said := ""    # guard: the chip about who holds us, and where it stands
+var held_box := Rect2()
+
 func _draw_seated() -> void:
+	held_said = ""
 	_room_air = 100.0
 	var ship = arena.ships.get(controller.my().get("ship", 0))
 	if ship == null:
@@ -402,12 +408,20 @@ func _draw_seated() -> void:
 	var g: Control = controller.get("_globe")
 	if g and g.visible and g.get_global_rect().intersects(Rect2(x, y, 420.0, 26.0)):
 		y = minf(y, g.get_global_rect().position.y - 32.0)
+		if y < 4.0:   # no room above it either (a long ship bar): beside its foot
+			x = g.get_global_rect().end.x + 8.0
+			y = g.get_global_rect().end.y - 28.0
 	var fixable := false
 	for c in chips:
+		var from := x
 		x += _chip(Vector2(x, y), c[0], c[1]) + 6.0
+		if c[0] == "held":
+			held_said = c[1]
+			held_box = Rect2(global_position + Vector2(from, y), Vector2(x - from - 6.0, 26.0))
 		fixable = fixable or not (c[0] in ["held", "holding"] or c[1].begins_with("AIR RETURNING"))
 	# Standing up fixes fires and broken parts, not a hook.
-	if fixable and air_drawn.is_empty():
+	var my: Dictionary = controller.my()
+	if fixable and air_drawn.is_empty() and MendNow.why(controller.arena, controller.arena.ships.get(int(my.get("ship", 0))), str(my.get("seat", ""))) != "":
 		var key := Keybinds.fmt("{man}").to_upper()
 		var kw := ThemeDB.fallback_font.get_string_size(key, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 12.0
 		draw_rect(Rect2(x + 4.0, y + 3.0, kw, 20.0), Color(0.05, 0.07, 0.12, 0.95))
@@ -442,6 +456,7 @@ func _chips(ship: Node) -> Array:
 	# Hooks and tractor beams (weapons, branch hooks): who holds whom.
 	var key := "ship:%d" % ship.ship_id
 	var tractors := 0
+	var puller: Node = null
 	for id in arena.ships:
 		var o = arena.ships[id]
 		if not Clarity.here(o):
@@ -453,8 +468,10 @@ func _chips(ship: Node) -> Array:
 				chips.append(["held", "HOOKED BY " + Sides.named(o, o.display_name()).to_upper()])
 		elif str(o.get("tractor_on")) == key:
 			tractors += 1
+			if puller == null or ship.global_position.distance_to(o.global_position) < ship.global_position.distance_to(puller.global_position):
+				puller = o
 	if tractors > 0:   # one chip however many hold (a row of three lay over the fight)
-		chips.append(["held", held_words(tractors)])
+		chips.append(["held", held_words(tractors, "" if Cloak.on(puller) else Sides.named(puller, puller.mark_name()), ship.global_position.distance_to(puller.global_position))])
 	var hk := str(ship.get("hook_on"))
 	if hk.begins_with("ship:"):
 		var o = arena.ships.get(int(hk.get_slice(":", 1)))
@@ -480,7 +497,7 @@ func _deck_stack(ship: Node, p: Vector2) -> float:
 	## The ship's decks as stacked plates, top deck on top, standing beside the
 	## ship card (which shows the deck you peek at): yours lit with YOU, the
 	## peeked one outlined with SEEING, fire/breach icons per deck. The words
-	## "DECK 2 of 3" sit in the card's title.
+	## "DECK +1" sit in the card's title.
 	var r := ShipInterior.deck_range(ship)
 	var n := r.y - r.x + 1
 	if n <= 1:
@@ -517,7 +534,7 @@ func _deck_stack(ship: Node, p: Vector2) -> float:
 		var b := Rect2(Vector2(at.x, y), Vector2(w, h))
 		var lit := d == mine
 		draw_rect(b, Color(0.85, 0.93, 1.0, 0.95) if lit else Color(0.2, 0.24, 0.3, 0.9))
-		var words := "DECK %d" % (d - r.x + 1)
+		var words := DesignLib.deck_name(d)
 		if lit:
 			words += "  YOU"
 		elif d == peek:
@@ -1177,7 +1194,7 @@ func _action(cx: float, y: float, key: String, what: String, first: bool, lo := 
 	if is_danger_row(what) or is_warning_row(what):
 		lo += DANGER_ICON   # the sign stands before the key, on the plate (vision: half behind the ship bar)
 	# One row may hold several keys: "text\tKEY2\ttext2" (the ladder row:
-	# "[SPACE] up to DECK 3   [C] down to DECK 1").
+	# "[SPACE] up to DECK +1   [C] down to DECK -1").
 	var bits := what.split("\t")
 	var segs := [[key, bits[0]]]
 	var k := 1
