@@ -183,7 +183,7 @@ const COURSES := [
 				["THE CORE", "If your Core is lost, a marker shows where it is, through gates too.", "core"],
 			]}},
 	{"id": "mining", "title": "MINING AND TRADE", "prefix": 1,
-		"blurb": "Take a job at the Exchange, mine ore from a rock, swap a battery on the way, dock and trade.",
+		"blurb": "Take a contract at the Exchange, mine ore from a rock, swap a battery on the way, dock and trade.",
 		"done": "You can earn: mine, carry, dock, sell and buy.[?field_post Ore far from home? Your team can put a FIELD POST beside it: see its sheet.] Next: THE MATCH.",
 		"acts": [{"id": "mine", "title": "THE JOB", "script": "res://scripts/tutorial/act_mine.gd"},
 			{"id": "trade", "title": "THE EXCHANGE", "script": "res://scripts/tutorial/act_trade.gd"}],
@@ -194,8 +194,8 @@ const COURSES := [
 				["THE ROCK", "Fly close to a rock and stop: the mining laser reaches 150 m.", "stop"],
 				["THE LASER", "Nose on the rock, {N} turns the mining laser on. Loose ore floats free. Aimed by hand from a control room it cuts faster.", "laser"],
 				["THE COLLECTOR", "Ore near your ship is pulled aboard into storage: one kind per room.", "collect"],
-				["DOCKING", "Fly into a station's ring and stop: you're docked. Jobs you finished pay out.", "dock"],
-				["TRADING", "{Y} opens the station panel: sell ore, buy what's cheap here. {Y} closes it.", "trade"],
+				["DOCKING", "Fly into a station's ring and stop: you're docked. A contract whose goods you carry pays out.", "dock"],
+				["TRADING", "{Y} opens the station panel: sell ore, buy what's cheap here. CONTRACTS pay a delivery about %d times its goods, to the first team that brings them. Your yard at home lists them too." % int(Merchants.DELIVER_PAY), "trade"],
 				["MONEY AT HOME", "Your base earns Scrip by itself, %d a minute, and %d more for each of you who is at home. {Y} there also buys and sells materials, always at a worse price than an Exchange." % [int(HomeMarket.TEAM_PER_MIN), int(HomeMarket.HOME_PER_MIN)], "home", {"needs": "passive_money"}],
 			]}},
 	{"id": "match", "title": "THE MATCH", "prefix": 4,
@@ -440,6 +440,7 @@ const COURSES := [
 				["PICK AND PRINT", "{Y} opens the yard. Pick a ship: at the right stands what it costs. Then press PRINT.", "pick"],
 				["WAIT", "The yard builds while you fly. A line under the globe says how long it still takes.", "wait"],
 				["TAKE IT", "{Y} again, then \"Ranger · you fly it\": you sit in its cockpit.", "take"],
+				["CHANGE YOUR SHIP", "Docked at home, out of a fight: {Y}, CHANGE MY SHIP. Swap rooms, then FIT IT TO MY SHIP. Only new parts cost; old ones bring nothing back.", "change"],
 			]}},
 ]
 
