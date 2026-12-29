@@ -68,6 +68,9 @@ func _ready() -> void:
 	box.add_child(_stats)
 
 
+var deep_words := DeepWords.new()
+
+
 func _process(delta: float) -> void:
 	# In a fight the window is about half its area; hold Tab for the full one.
 	# The full window only where it keeps a clear gap to the target's bracket.
@@ -116,6 +119,9 @@ func _process(delta: float) -> void:
 	var tile := ""
 	if mine.target_module >= 0 and mine.target_module < t.types.size():
 		tile = "   " + Clarity.target_part_words(t.types[mine.target_module])
+		var deep := deep_words.of(t, mine.target_module, mine.global_position) if t.team != mine.team else ""
+		if deep != "":
+			tile += "\n" + deep
 	# Numbers only on Tab (G: no winning bar; damage reads from the tiles).
 	if Clarity.informed and _grow > 0.5:   # the numbers need the full window's width
 		_stats.text = "Hull %d %%   Shield %d / %d   Power %s%s\nWorking: %s" % [

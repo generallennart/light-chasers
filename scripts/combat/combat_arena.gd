@@ -4685,6 +4685,10 @@ func declare_tile(ship_id: int, target_id: int, module: int, stepping := false) 
 	s.target_module = module
 	var who := str(Net.players.get(peer, "Crew"))
 	var label: String = ("target %s %s" % [t.design.name, Clarity.part_name(t.types[module])]) if module >= 0 else "target %s" % t.design.name
+	# Everybody aboard reads that it lies deep, nobody has to point again.
+	var deep := DeepWords.words(PartDepth.cover(t, module, s.global_position)) if module >= 0 and t.team != s.team else ""
+	if deep != "":
+		label += " · " + deep
 	for p in crew:
 		if stepping and p == peer:
 			continue   # stepping through with a key: the line under the bar tells them

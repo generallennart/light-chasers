@@ -86,7 +86,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _dead_base, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _names_wait, _gun_window, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _lone_raid, _closes, _arrives, _jumped, _dies]:
+	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _dead_base, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _names_wait, _gun_window, _deep, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _lone_raid, _closes, _arrives, _jumped, _dies]:
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -2675,6 +2675,120 @@ func _foe_in_sight() -> String:
 			out = "a foe at %d m, fight %s, and SHIFT reads '%s'" % [row[0], Clarity.fight_now, _ctl._pilot_hud.shift_words]
 	_hold = Callable()
 	foe.queue_free()
+	await _wait(0.5)
+	return out
+
+
+## DEEP under the part you point at when moving round does not free it, never
+## together with COVERED, and on the crew's line when it is marked (vision, 29 Dec).
+func _deep() -> String:
+	var was: int = await _board("Ranger")
+	var s: Node = _me
+	var at: Vector3 = s.global_position
+	arena._put_in_seat(1, s.ship_id, "gun1")
+	arena._sync_crew.rpc(arena.crew)
+	var foe: Node = await _foe("Vanguard", at + Vector3(0, 0, -220))
+	foe.set_meta("tutorial_safe", true)
+	var turn := [Basis.IDENTITY]
+	_hold = func() -> void:
+		s.velocity = Vector3.ZERO
+		s.ang_velocity = Vector3.ZERO
+		s.global_transform = Transform3D(Basis.IDENTITY, at)
+		foe.velocity = Vector3.ZERO
+		foe.inputs = {}
+		foe.global_transform = Transform3D(turn[0], at + Vector3(0, 0, -220))
+	s.target_id = foe.ship_id
+	s.target_module = -1
+	await _wait(2.0)
+	Clarity.gun_pov = false   # [Z]: the ship from outside, the pointer aims
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	await _wait(1.0)
+	var split: Control = _ctl._split
+	if split._holders[1].modulate.a < 1.0:
+		return "outside view at a gun: the target's picture is see-through (%.1f), its ship is not there" % split._holders[1].modulate.a
+	var bridge: int = range(foe.types.size()).filter(func(i: int) -> bool: return foe.types[i] in Defs.BRAINS)[0]
+	var seen := {}   # part -> words, over all sides
+	var deep_seen := false
+	var out := ""
+	for k in 12:
+		turn[0] = Basis.from_euler(Vector3([0.0, 0.5, -0.5][k % 3], TAU * k / 12.0, 0.0))
+		await _wait(0.6)
+		# Where in the window the bridge shows, and one gun beside it.
+		var spots := {}
+		var w: Rect2 = split._rects[1]
+		for gx in 40:
+			for gy in 30:
+				var q: Vector2 = w.position + Vector2((gx + 0.5) / 40.0, (gy + 0.5) / 30.0) * w.size
+				if split._view_at(q) != 1 or q.y - w.position.y < 40.0:
+					continue
+				var local: Vector2 = (q - w.position) * (Vector2(split._subs[1].size) / w.size)
+				var hit: Array = split.ray_tile(foe, split._cams[1].project_ray_origin(local), split._cams[1].project_ray_normal(local))
+				if not hit.is_empty() and (hit[0] == bridge or foe.types[hit[0]] in ["cannon_s", "turret", "engine"] or str(foe.seat_of[hit[0]]).begins_with("gun")):
+					spots[hit[0]] = q
+		for part: int in spots:
+			get_viewport().warp_mouse(spots[part])
+			await _wait(0.7)
+			if split.hover_tile != part:
+				continue
+			var c: Dictionary = PartDepth.cover(foe, part, s.global_position, true)
+			var words: String = split.note_said
+			seen[part] = words
+			if words.contains("DEEP"):
+				deep_seen = true
+				await _snap("deep_%s" % foe.types[part])
+			if out == "" and words.contains("DEEP") and (words.contains("COVERED") or c.share < PartDepth.SHARE):
+				out = "%s reads '%s', and %d hit points in front, %d %% of all sides" % [foe.types[part], words, c.here, roundi(c.share * 100.0)]
+			if out == "" and not words.contains("DEEP") and c.here >= PartDepth.COVER and c.share >= PartDepth.SHARE:
+				out = "%s lies deep and reads '%s'" % [foe.types[part], words]
+	print("[hints] a Vanguard from 12 sides: %s, its bridge covered from %d %%" % [seen, roundi(PartDepth.share(foe, bridge) * 100.0)])
+	if out == "" and seen.is_empty():
+		out = "no part could be pointed at"
+	# At the border it does not flip: on at COVER, off only below LEAVE.
+	var w0 := DeepWords.new()
+	if out == "" and (DeepWords.words({"deep": true, "every": true}) != "DEEP: covered from every side" or DeepWords.words({"deep": true, "every": false}) != "DEEP: covered from most sides" or DeepWords.words({"deep": false, "every": true}) != ""):
+		out = "the two wordings are mixed up"
+	var changes := 0
+	var last := ""
+	for k in 60:
+		var a := TAU * k / 60.0
+		var t := w0.of(foe, bridge, foe.global_position + Vector3(sin(a), 0.2, cos(a)) * 200.0, k * 0.5)   # once round in 30 s
+		changes += int(k > 0 and t != last)
+		last = t
+	print("[hints] once round it the bridge changes its word %d times" % changes)
+	if out == "" and changes > 4:
+		out = "once round a Vanguard its bridge changes between DEEP and not %d times" % changes
+	# Marked, the crew's line says it to everybody aboard, and the gunner's window.
+	Clarity.gun_pov = true
+	var heard := []
+	var hear := func(t: String) -> void: heard.append(t)
+	_ctl.said.connect(hear)
+	for deep: bool in [true, false]:
+		var side: Array = range(60).map(func(k: int) -> Basis: return Basis(Vector3.UP, TAU * k / 60.0)).filter(func(b: Basis) -> bool:
+			foe.global_transform = Transform3D(b, at + Vector3(0, 0, -220))
+			return PartDepth.deep(foe, bridge, s.global_position) == deep)
+		if side.is_empty():
+			continue
+		turn[0] = side[side.size() / 2]
+		await _wait(0.5)
+		_ctl.plates.now = {}
+		_ctl.plates.waiting.clear()
+		heard.clear()
+		arena.declare_tile(s.ship_id, foe.ship_id, bridge)
+		await _wait(0.8)
+		await _snap("deep_marked_%s" % deep)
+		var line: String = heard.filter(func(t: String) -> bool: return " target " in t).back() if heard.any(func(t: String) -> bool: return " target " in t) else ""
+		print("[hints] the bridge is marked, deep %s: '%s'" % [deep, line])
+		if out == "" and line.contains("DEEP") != deep:
+			out = "the bridge is marked, deep %s, and the crew reads '%s'" % [deep, line]
+		if out == "" and _ctl._target_view._stats.text.contains("DEEP") != deep:
+			out = "the bridge is marked, deep %s, and the gunner's window reads '%s'" % [deep, _ctl._target_view._stats.text]
+	_ctl.said.disconnect(hear)
+	_hold = Callable()
+	arena.ships.erase(foe.ship_id)
+	foe.queue_free()
+	arena._put_in_seat(1, was, "helm")
+	arena._sync_crew.rpc(arena.crew)
+	_me = arena.ships.get(was)
 	await _wait(0.5)
 	return out
 
