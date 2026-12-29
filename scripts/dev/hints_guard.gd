@@ -7308,6 +7308,7 @@ func _fires_at_us() -> String:
 			if b.has_area() and b.intersects(r):
 				return "%s: the words at %s lie on %s" % [where, r, b]
 		return "" if get_viewport().get_visible_rect().encloses(r) else "%s: the words at %s leave the picture" % [where, r]
+	arena.crew[950] = {"team": ship.team, "ship": ship.ship_id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
 	for seat: String in ["gun1", "control"]:
 		arena._put_in_seat(1, ship.ship_id, seat)
 		arena._sync_crew.rpc(arena.crew)
@@ -7316,6 +7317,10 @@ func _fires_at_us() -> String:
 		_ctl._aim_yaw = 0.0
 		_ctl._aim_pitch = 0.1
 		await _wait(2.5)
+		_ctl.plates.now = {}   # who I am has been read
+		_ctl.plates.waiting = []
+		_ctl._notice.modulate.a = 0.0
+		await _wait(0.2)
 		await _snap("fires_%s" % seat, true)
 		out = bad.call("Vanguard", seat) if out == "" else out
 		if seat == "gun1":
@@ -7335,6 +7340,7 @@ func _fires_at_us() -> String:
 		await _wait(m.FIRE_HELD + 0.6)
 		if out == "" and not m.fire_said.is_empty():
 			out = "%s: nobody fires any more, and it reads %s" % [seat, m.fire_said]
+	arena.crew.erase(950)
 	for o in foes:
 		o.alive = false
 		arena.ships.erase(o.ship_id)

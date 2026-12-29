@@ -366,6 +366,7 @@ static func on_corner(r: Rect2, bracket: Rect2) -> bool:
 ## Who fires at the ship I am in: the one that hurts us most, never a list (vision,
 ## 29 Dec), told at its own mark or at its arrow. FIRE_HELD bridges two volleys.
 const FIRES := "FIRING AT YOU: "
+const FIRES_SIZE := 15    # in white with a white edge: the stronger line in grey too
 const FIRE_HELD := 2.0   # s after its last shot was on the way
 const WORSE := 1.4       # another must hurt so much more to take the words
 var _fire := {}          # ship id -> [game time of its last shot on the way, damage on the way, fading]
@@ -392,6 +393,16 @@ func _see_fire(ship: Node) -> void:
 	for id: int in _fire:
 		if fires_most == 0 or _fire[id][1] > _fire[fires_most][1] * WORSE:
 			fires_most = id
+
+
+## A ship's words, with the warning before its name in white.
+func _name_words(font: Font, at: Vector2, words: String, col: Color, fs: int) -> void:
+	if words.begins_with(FIRES):
+		draw_string_outline(font, at, FIRES, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 4, Color(0, 0, 0, 0.8))
+		draw_string(font, at, FIRES, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE)
+		at.x += font.get_string_size(FIRES, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		words = words.trim_prefix(FIRES)
+	Clarity.name_dist(self, font, at, words, col, fs, 4, 0.8)
 
 
 ## Is this ground at the edge taken: by a panel, another arrow or its words,
@@ -512,13 +523,17 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 		# r4: the locked target sat behind the ship bar): it slides along its
 		# edge, or beside the panel that covers its ship, until it is clear.
 		var txt := label.get_slice("  ", 0)
-		var w := sign_w + ring_w + font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+		var fires := label.begins_with(FIRES)
+		var fs := FIRES_SIZE if fires else 12
+		var w := sign_w + ring_w + font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 		var down := 17.0 if sign_w > 0.0 else 12.0   # box top to the words' baseline
-		var high := TeamSign.SIDE if sign_w > 0.0 else 15.0
+		var high := TeamSign.SIDE if sign_w > 0.0 else 18.0 if fires else 15.0
+		if fires:
+			down = maxf(down, 14.0)
 		var slots := [e] if covered else Clarity.edge_slots(rect, e)
 		var box := Rect2()   # the words; none = no room for them near any place of the arrow
 		var spot := Vector2.INF
-		for inset: float in range(0, 480 if covered else 72, 12):
+		for inset: float in range(0, 480 if covered else 240 if fires else 72, 12):
 			for slot: Vector2 in slots:
 				if spot != Vector2.INF and slot.distance_to(e) > 420.0:
 					break   # far from where it points: rather the arrow alone, near
@@ -573,7 +588,9 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 		if weak:
 			NearEnd.before(self, box.position + Vector2(sign_w, down), 12, weak, friendly)
 		sign_w += ring_w
-		Clarity.name_dist(self, font, box.position + Vector2(sign_w, down), txt, col, 12, 4, 0.8)
+		if fires:
+			draw_rect(box.grow_individual(4.0, 1.0, 4.0, 1.0), Color.WHITE, false, 1.5)
+		_name_words(font, box.position + Vector2(sign_w, down), txt, col, fs)
 		return
 	# Every mark is drawn twice: a dark under-stroke, then the colour, so it
 	# reads on a white or orange star disc as well as on black space.
@@ -616,7 +633,9 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 				draw_line(corner, corner - Vector2(0, cy * k), cdark, 4.5 if not locked else 6.0)
 				draw_line(corner, corner - Vector2(cx * k, 0), ccol, 2.0 if not locked else 3.5)
 				draw_line(corner, corner - Vector2(0, cy * k), ccol, 2.0 if not locked else 3.5)
-	var lw := sign_w + ring_w + font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+	var fires := label.begins_with(FIRES)
+	var fs := FIRES_SIZE if fires else 13
+	var lw := sign_w + ring_w + font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 	if locked:
 		# The target window reads this to keep a clear gap to the bracket.
 		Clarity.target_bracket = Rect2(p - Vector2(r, r + 20.0), Vector2(r * 2.0, r * 2.0 + 20.0))
@@ -672,7 +691,9 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 		if weak:
 			NearEnd.before(self, lp, 13, weak, friendly)
 			lp.x += ring_w
-		Clarity.name_dist(self, font, lp, label, col, 13, 4, 0.8)
+		if fires:
+			draw_rect(plate, Color.WHITE, false, 1.5)
+		_name_words(font, lp, label, col, fs)
 		break
 	if health >= 0.0:
 		Clarity.health_bar(self, p + Vector2(0, r + 7.0), maxf(36.0, r * 2.0), health)
