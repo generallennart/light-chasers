@@ -2114,7 +2114,7 @@ const PART_NAMES := {"hull": "Hull (corridor)", "armor": "Armour", "spikes": "Sp
 	"ion": "Ion pulser", "emp": "EMP launcher", "stunner": "Stun EMP", "halberd": "Halberd beam", "emitter": "Beam emitter",
 	"prism": "Focus prism", "aperture": "Beam muzzle", "array_kit": "Ready-made array", "tractor": "Tractor beam", "booster_s": "Small booster", "booster": "Booster", "hook": "Grapple hook", "firebomb": "Fire bombs",
 	"breachbomb": "Breach bombs", "probe": "Hacking probes", "charge": "Explosive charge", "mines": "Mine rack", "saw": "Saw arm", "cloak": "Cloak generator", "grinder": "Grinder", "ram": "Ram spike",
-	"jump": "Jump drive S", "jump_l": "Jump drive L", "probe2": "Hacking probes II", "ward": "Bomb ward", "drones": "Mending drone", "drones_watch": "Watch drone", "drones_guard": "Guard drone", "drones_fight": "Fighting drone",
+	"jump": "Jump drive S", "jump_l": "Jump drive L", "probe2": "Hacking probes II", "ward": "Bomb ward", "drones": "Mending drone", "drones_watch": "Watch drone", "drones_guard": "Point defence drone", "drones_fight": "Fighting drone",
 	"reactor_l": "Reactor L", "thruster_l": "Thruster L", "shield_l": "Shield L",
 	"core_s": "Power core", "thruster_s": "Small thruster (2-way)", "wedge": "Armour wedge", "nose": "Armour nose", "storage_l": "Storage block (2x2)",
 	"laser_lite": "Cheap laser", "laser_rapid": "Rapid laser", "laser_m": "Heavy laser M", "laser_heavy": "Slow roof laser", "laser_base": "Outpost laser", "laser_l": "Laser lance L",

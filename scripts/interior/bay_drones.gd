@@ -21,7 +21,7 @@ static var HP := {"mend": 40.0, "watch": 120.0, "guard": 40.0, "fight": 40.0, "c
 const THINK := 0.5
 const RETHINK := 2.0        # after finding no way
 const COST := {"ferrite": 40, "volatiles": 10}   # a body, at a dock
-const NAMES := {"mend": "MENDING DRONE", "watch": "WATCH DRONE", "guard": "GUARD DRONE", "fight": "FIGHTING DRONE", "crew": "CREWMATE"}
+const NAMES := {"mend": "MENDING DRONE", "watch": "WATCH DRONE", "guard": "POINT DEFENCE DRONE", "fight": "FIGHTING DRONE", "crew": "CREWMATE"}
 ## Bays that no longer start (vision 25 Dec, G: "using drones to automate stuff is
 ## NOT what you do"): nobody's hands are replaced by a machine that mends. A saved
 ## ship keeps the part, it only stands there. --all-parts and tests bring it back.

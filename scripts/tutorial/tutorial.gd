@@ -348,7 +348,7 @@ const COURSES := [
 				["WHAT BEATS IT", "Shoot it, 6 hits, two people do it easily. Or break its bay, or cut the ship's power.", "beat"],
 			]}},
 	{"id": "hive", "title": "DRONES OUTSIDE", "prefix": 4, "needs": ["drones_guard", "drones_fight"], "whole": true,
-		"blurb": "Fly the Hive: its guard drone shoots missiles, your lock sends its fighting drone, then you shoot an enemy one down.",
+		"blurb": "Fly the Hive: its point defence drone shoots missiles, your lock sends its fighting drone, then you shoot an enemy one down.",
 		"done": "You know who a fighting drone goes for, how far, and how to shoot one down. Next: DISRUPT.",
 		"acts": [{"id": "drill_hive", "title": "DRONES OUTSIDE", "script": "res://scripts/tutorial/drill_hive.gd"}],
 		"length": "3 min",
@@ -356,7 +356,7 @@ const COURSES := [
 			"cards": [
 				["THE WAY OUT", "The bay's open side needs a clear line out to space. A wall in front of it keeps the drone inside.", "way"],
 				["START IT", "Carry a battery to the bay and hold {use} for %d s. One drone per bay flies at a time." % int(BayDrones.START), "start"],
-				["GUARD DRONE", "Flies round your ship and shoots missiles, bombs, pods and enemy drones. It never shoots at ships.", "guard"],
+				["POINT DEFENCE DRONE", "Flies round your ship and shoots missiles, bombs, pods and enemy drones. It never shoots at ships.", "guard"],
 				["FIGHTING DRONE", "Goes for the ship your pilot locks on to. Without a lock: the nearest enemy that fired at you, never a neutral.", "fight"],
 				["%d M" % int(OutDrones.REACH), "Farther away it waits at your ship and says so. Fly closer: it goes by itself.", "far"],
 				["WHAT BEATS IT", "Any gun, or point defence. A new one costs %d Ferrite and %d Volatiles at a dock." % [BayDrones.COST.ferrite, BayDrones.COST.volatiles], "beat"],

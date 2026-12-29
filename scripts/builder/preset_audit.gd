@@ -39,13 +39,13 @@ const FEW_PARTS := ["Redoubt", "Anvil"]
 
 ## Parts a description may promise, in its words, and the families that keep it.
 const NAMES := {"point defence": ["pd"], "medbay": ["medbay"], "shield": ["shield"], "bomb ward": ["ward"], "cargo": ["cargo"],
-	"harpoon": ["hook"], "tractor": ["tractor"], "booster": ["booster"], "scanner": ["scanner"], "collector": ["collector"], "guard bay": ["drones_guard"], "fighting bay": ["drones_fight"]}
+	"harpoon": ["hook"], "tractor": ["tractor"], "booster": ["booster"], "scanner": ["scanner"], "collector": ["collector"], "pd drone": ["drones_guard"], "fighting bay": ["drones_fight"]}
 
 
 ## Parts the ship is said to carry. What stands after "Weakness:" is about its
 ## enemies or what it lacks, and so is a part after "no", "without", "past" or "whose".
 static func named(note: String) -> Array:
-	var own := note.get_slice("Weakness:", 0).to_lower()
+	var own := note.get_slice("Weakness:", 0).to_lower().replace("point defence drone", "pd drone")   # its bay, not the gun
 	var lacks := RegEx.create_from_string("(no|without|through|past|enemy|their|whose) [a-z ]*$")
 	return NAMES.keys().filter(func(part): return range(own.get_slice_count(part) - 1).any(func(k): return lacks.search(own.get_slice(part, k).right(24)) == null))
 
