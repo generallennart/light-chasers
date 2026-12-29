@@ -1953,7 +1953,16 @@ func _strangelets(ship: Node, from: Vector3, flux: float, dt: float, whole := fa
 ## The wind on a shield is no hit: it goes on charging (and pays with batteries), and
 ## the ship does not count as under fire, which would slow its jump and its repairs.
 func _wind_on(ship: Node, arc: int, amount: float) -> void:
-	ship.shield_arc_hp[arc] = maxf(0.0, ship.shield_arc_hp[arc] - amount)
+	var left: float = ship.shield_arc_hp[arc] - amount
+	var gen: int = ship.shield_mods[arc] if arc < ship.shield_mods.size() else -1
+	if left <= 0.0 and gen >= 0 and ship.store[gen] > 0.0:
+		# What it lacks comes straight from its battery (wind_secs counts so). A shield
+		# just rebooted has 1 of its charge: the wind's next step took that, it fell again
+		# with a full battery, and so for good (QA, 29 Dec).
+		var seg: float = Defs.MODULES[ship.types[gen]].get("seg_hp", 100.0)
+		ship.store[gen] = maxf(0.0, ship.store[gen] - (WIND_LEAST - left) / seg)
+		left = WIND_LEAST
+	ship.shield_arc_hp[arc] = maxf(0.0, left)
 	if ship.shield_arc_hp[arc] <= 0.0:
 		ship._arc_delay[arc] = maxf(ship._arc_delay[arc], Defs.SHIELD_REBOOT_TIME)
 	ship.shield_hp = 0.0
@@ -1967,6 +1976,7 @@ func _wind_on(ship: Node, arc: int, amount: float) -> void:
 ## A clock instead of luck (vision, 29 Dec): so long without a raised shield in the wind,
 ## then it bites. A shield that comes up sets it back; outside the wind it runs back
 ## only as fast as it ran. Knob; 0 = by luck, as before.
+const WIND_LEAST := 0.1    # what a shield in the wind keeps while its battery has charge
 const WIND_CLOCK := 30.0   # an emergency jump charges 25
 
 static func wind_clock() -> float:

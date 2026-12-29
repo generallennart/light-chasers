@@ -450,6 +450,8 @@ func _draw_rest(r: Rect2, team: int, design: String, cost: Dictionary, top: floa
 	if b.position.y - 6.0 - _lines(why, r.size.x - 24, 12) * 16.0 < top:
 		why = short
 	var lines := _lines(why, r.size.x - 24, 12)
+	if b.position.y - 6.0 - lines * 16.0 < top - 4.0:   # no room left under the warnings: they go first
+		return REST_TOP + 6.0
 	_wrap(Vector2(b.position.x, b.position.y - 6 - (lines - 1) * 16), why, b.size.x, DIM, 12)
 	return REST_TOP + 6.0 + lines * 16.0
 

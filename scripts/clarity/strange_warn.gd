@@ -14,6 +14,7 @@ const SAFE := "safe: in the hangar, behind a shield"
 const HOME := "move your ships; " + BASE_SAFE
 const HELD := " · your shield holds it off"
 const LOW := "SHIELD LOW IN THE WIND · bring it a battery"
+const BURST := "STRANGELET BURST in %d s · out of the wind or behind a planet"
 const LOW_SECS := 45.0  # s of shield and battery left: time enough to fetch one
 const LOW_PART := 0.25  # or the shots of a fight have left this little of it
 const EATEN := "strange matter eats it outside without a shield"
@@ -209,6 +210,11 @@ static func low(ship: Node) -> bool:
 static func wind_line(ph: Node, ship: Node) -> String:
 	if ph.eaten.has(ship.ship_id):
 		return PhenomenaArt.STRANGE_WIND_LINE
+	# A burst is announced once; who flies in later reads it here, and "holds it off" is
+	# not true of it (QA, 29 Dec).
+	var burst: Dictionary = ph.alert(ph.galaxy.ship_system(ship))
+	if str(burst.get("kind", "")) == "sburst" and float(burst.until) > Defs.game_time():
+		return BURST % maxi(1, ceili(float(burst.until) - Defs.game_time()))
 	if not bare(ship):
 		return LOW if low(ship) else PhenomenaArt.STRANGE_WIND_NAME + HELD + (" · " + ONE if one_shield(ship.design) else "")
 	return PhenomenaArt.STRANGE_WIND_NAME + (" · leave, you have no shield" if bare_design(ship.design) else " · raise shields or leave")

@@ -1361,6 +1361,7 @@ func _star_line() -> String:
 	var bare := func() -> void:
 		for i in _me.shield_arc_hp.size():
 			_me.shield_arc_hp[i] = 0.0
+			_me._arc_delay[i] = 8.0   # shot down, not only empty: its battery would hold it up
 	_hold = bare
 	await watch.call(2.0)
 	await _snap("strange_last", true)
@@ -1403,6 +1404,7 @@ func _strange_bite(sys: int) -> String:
 	_hold = func() -> void:
 		for i in _me.shield_arc_hp.size():
 			_me.shield_arc_hp[i] = 0.0
+			_me._arc_delay[i] = 8.0   # shot down, not only empty: its battery would hold it up
 	await _wait(1.0)
 	await _snap("strange_wind", true)
 	if you.call() != "STRANGELET WIND · raise shields or leave":
@@ -1412,6 +1414,15 @@ func _strange_bite(sys: int) -> String:
 			_me.shield_arc_hp[i] = _me.arc_max(i) * part
 			_me.store[_me.shield_mods[i]] = seg
 	_hold = full.bind(1.0, 4.0)
+	await _wait(0.7)
+	# Who flies in while a burst runs is told by the same line.
+	ph._alerts[sys] = {"kind": "sburst", "until": Defs.game_time() + 15.0}
+	await _wait(0.7)
+	await _snap("strange_burst", true)
+	var burst: String = you.call()
+	ph._alerts.erase(sys)
+	if not burst.begins_with("STRANGELET BURST in 1") or not burst.ends_with("out of the wind or behind a planet"):
+		return "a burst runs, behind a shield: '%s'" % burst
 	await _wait(0.6)
 	var held: String = you.call()
 	_hold = full.bind(1.0, 0.0)
@@ -1424,6 +1435,7 @@ func _strange_bite(sys: int) -> String:
 	_hold = func() -> void:
 		for i in _me.shield_arc_hp.size():
 			_me.shield_arc_hp[i] = 0.0
+			_me._arc_delay[i] = 8.0   # shot down, not only empty: its battery would hold it up
 	if not held.begins_with(PhenomenaArt.STRANGE_WIND_NAME + StrangeWarn.HELD) or held.contains(StrangeWarn.ONE) != StrangeWarn.one_shield(_me.design) or dry != StrangeWarn.LOW or shot != StrangeWarn.LOW:
 		return "in the wind behind a shield '%s', its battery empty '%s', shot low '%s'" % [held, dry, shot]
 	if arena.economy != null:   # a dry tank takes 60 s: no order then
@@ -1459,6 +1471,7 @@ func _strange_bite(sys: int) -> String:
 	_hold = func() -> void:
 		for i in _me.shield_arc_hp.size():
 			_me.shield_arc_hp[i] = 0.0
+			_me._arc_delay[i] = 8.0   # shot down, not only empty: its battery would hold it up
 	ph.eaten[_me.ship_id] = true
 	for _i in 60:   # what stood has its time: a friend's wreck goes before it
 		await _wait(0.25)
@@ -1554,6 +1567,15 @@ func _strange_yard() -> String:
 	page._press_print("Shell")
 	await _wait(0.3)
 	await _snap("strange_yard_one", true)
+	# A dear one short of money: the warnings and "you earn the rest in" share the room.
+	var purse: float = econ.arena.match_rules.team_scrip(team) if econ.arena.match_rules.has_method("team_scrip") else -1.0
+	econ.set_materials(econ.yard_of(team), {"ferrite": 100.0, "volatiles": 20.0})
+	page.selected = "Vanguard"
+	await _wait(0.5)
+	await _snap("strange_yard_dear", true)
+	print("  the yard short of money: purse %.0f" % purse)
+	econ.set_materials(econ.yard_of(team), {"ferrite": 5000.0, "volatiles": 2000.0})
+	page.selected = "Shell"
 	var shielded: bool = econ.prints.size() == 1
 	econ.prints.clear()
 	print("  a bot's Shell: ", TeamBot._lives(econ, team, "Shell"), " ", TeamBot.stopped("Shell"), " ", econ.quote(team, "Shell"))

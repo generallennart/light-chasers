@@ -1372,6 +1372,7 @@ func _run() -> void:
 					continue
 				for i in s.shield_arc_hp.size():
 					s.shield_arc_hp[i] = 0.0
+					s._arc_delay[i] = 8.0   # shot down
 				if p.began < 0.0 and ph.bite_in(s.ship_id) >= 0.0:
 					p.began = ph.clock()
 				if p.began >= 0.0 and ph.clock() - p.began >= p.press:
@@ -1380,6 +1381,39 @@ func _run() -> void:
 		for p in fly:
 			print("WIND JUMP %s, SPACE at %.1f s: %s %s" % [p.n, p.press, "OUT after %.1f s" % p.out if p.out >= 0.0 else "BITTEN after %.1f s" % p.bit, p.note])
 		_check("wind_jump", not fly.is_empty() and fly.all(func(p): return p.out >= 0.0), "%d of %d out of the wind before the bite" % [fly.filter(func(p): return p.out >= 0.0).size(), fly.size()])
+	if only == "wind_reboot":
+		# A shield shot down in the wind with a full battery comes back, whenever it fell
+		# (QA, 29 Dec: 2 of 5 fell again at once, for good).
+		ph.seed_system(int(sy.id), -1)
+		var hit: Array = []
+		for k in 12:
+			var s := await _spawn(["Shell", "Vanguard"][k % 2], sy.offset + Vector3(Gen.radius_of(sy) * 0.8, 900.0, k * 900.0))
+			s.set_meta("lab_crew", "hostile")
+			_face_star(s, sy, 0)
+			_shields_up(s)
+			hit.append({"s": s, "at": s.global_transform, "back": -1.0, "falls": 0, "up": false, "left": 8.0 + k * 0.05})
+		for p in hit:
+			for a in p.s.shield_arc_hp.size():
+				p.s.shield_arc_hp[a] = 0.0
+				p.s._arc_delay[a] = p.left
+		var t0: float = ph.clock()
+		while ph.clock() - t0 < 40.0:
+			ph.seeds[sy.id].at = ph.clock() - float(ph.seeds[sy.id].dur) * 0.97
+			await get_tree().physics_frame
+			for p in hit:
+				if not _ok(p.s):
+					continue
+				p.s.global_transform = p.at
+				var best: float = Array(p.s.shield_arc_hp).max()
+				if p.up and best <= 0.0:
+					p.falls += 1
+				p.up = best > 0.0
+				if p.back < 0.0 and best > 50.0:
+					p.back = ph.clock() - t0
+		_check("wind_reboot", hit.all(func(p): return _ok(p.s) and p.back >= 0.0 and p.back < 12.0 and p.falls == 0), "shot down in the wind, battery full, 12 moments: over 50 HP again after %s s, fell again %s times" % [hit.map(func(p): return snappedf(p.back, 0.1)), hit.map(func(p): return p.falls)])
+		for p in hit:
+			_gone(p.s)
+		ph.seeds.erase(sy.id)
 	if only == "wind_shield":
 		ph.seed_system(int(sy.id), -1)
 		ph.seeds[sy.id].at = ph.clock() - float(ph.seeds[sy.id].dur) * 0.97   # (no burst yet)
