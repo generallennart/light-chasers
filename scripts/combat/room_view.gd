@@ -25,7 +25,7 @@ const PLATES_LOW := 0.12     # their lower edge, with a gap: he stands below it 
 const PLATES_LEFT := 0.5     # ... or, side by side, left of them
 const PLATES_WIDE := 0.36    # ... but no higher than under INCOMING, which can grow as wide
 const BAR_RIGHT := 0.955     # and right of the ship bar
-const CORNERS := 1.17        # his corners stand so much wider than he is
+const CORNERS := 1.03        # his corners stand so much wider than he is
 const GAP := 0.05         # tan of the air between your ship and the enemy over it
 
 var ctl: Node
@@ -123,7 +123,7 @@ func place(cam: Camera3D, ship: Node, delta: float) -> void:
 		new_foe = foe.ship_id != foe_id
 		foe_id = foe.ship_id
 		_foe_at = Smooth.pos(foe)
-		_foe_r = float(foe.radius)
+		_foe_r = Saws.frame(foe)
 		var part: int = ship.target_module if ship.target_id == foe_id and ship.target_module >= 0 and ship.target_module < foe.types.size() and not foe.part_gone(ship.target_module) else -1
 		_new_part = part != _part
 		_part = part
