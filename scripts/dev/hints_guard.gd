@@ -90,7 +90,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _dead_base, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _names_wait, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _gas_flash, _unheard, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dies, _dock_words, _mast]:
+	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _dead_base, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _names_wait, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _fires_at_us, _gas_flash, _unheard, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dies, _dock_words, _mast]:
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -7271,6 +7271,77 @@ func _blocked() -> String:
 		s.queue_free()
 	print("[hints] blocked guns and what frees them: %s" % [seen])
 	return out if out != "" or seen.size() > 1 else "no gun is blocked: %s" % [seen]
+
+
+## Who fires at us (vision, 29 Dec): one line at the ship that hurts us most, at its
+## mark or at its arrow, on nothing one reads; gone when it stops.
+func _fires_at_us() -> String:
+	var was: int = await _board("Vanguard")
+	var ship: Node = _me
+	var from: Vector3 = ship.global_position + Vector3(0, 7000, 0)
+	var foes: Array[Node] = []
+	for n: String in ["Vanguard", "Ranger"]:
+		var o: Node = arena.ships[arena.spawn_ship_at(1, n, DesignLib.get_design(n), from + Vector3(0, 0, -300), 0.0, int(ship.system))]
+		o.set_meta("bots_gone", true)
+		foes.append(o)
+	var m: Control = _ctl._markers
+	var st := {"way": Vector2.ZERO, "hurt": [100.0, 30.0], "at": []}
+	_hold = func() -> void:
+		ship.global_position = from
+		ship.velocity = Vector3.ZERO
+		ship.global_basis = Basis.IDENTITY
+		for k in 2:
+			foes[k].velocity = Vector3.ZERO
+			if st.hurt[k] > 0.0:
+				m._fire[foes[k].ship_id] = [Defs.game_time(), st.hurt[k]]
+		var see: Basis = get_viewport().get_camera_3d().global_basis
+		foes[0].global_position = from + (Vector3(0, 40, -300) if st.way == Vector2.ZERO else see * Vector3(st.way.x, -st.way.y, 0.1) * 300.0)
+		foes[1].global_position = from + Vector3(110, 60, -320)
+	var out := ""
+	var bad := func(name: String, where: String) -> String:
+		var said: Array = m.fire_said
+		print("[fires] %s: %s" % [where, said])
+		if said.size() != 1 or not name in str(said[0][0]):
+			return "%s: the %s fires at us, and the words are %s" % [where, name, said]
+		var r: Rect2 = said[0][1]
+		for b: Rect2 in Clarity.card_windows + [Clarity.incoming_now, Clarity.own_ship_now()]:
+			if b.has_area() and b.intersects(r):
+				return "%s: the words at %s lie on %s" % [where, r, b]
+		return "" if get_viewport().get_visible_rect().encloses(r) else "%s: the words at %s leave the picture" % [where, r]
+	for seat: String in ["gun1", "control"]:
+		arena._put_in_seat(1, ship.ship_id, seat)
+		arena._sync_crew.rpc(arena.crew)
+		st.way = Vector2.ZERO
+		st.hurt = [100.0, 30.0]
+		_ctl._aim_yaw = 0.0
+		_ctl._aim_pitch = 0.1
+		await _wait(2.5)
+		await _snap("fires_%s" % seat, true)
+		out = bad.call("Vanguard", seat) if out == "" else out
+		if seat == "gun1":
+			ship.target_id = foes[1].ship_id   # with the target window up
+			for k in 16:
+				st.way = Vector2.from_angle(TAU * k / 16.0)
+				await _wait(0.3)
+				if k == 0:
+					await _snap("fires_edge", true)
+				out = bad.call("Vanguard", "%s, off the picture to %s" % [seat, st.way]) if out == "" else out
+			ship.target_id = 0
+			st.way = Vector2.ZERO
+		st.hurt = [100.0, 400.0]
+		await _wait(0.5)
+		out = bad.call("Ranger", seat + ", the other one hurts more") if out == "" else out
+		st.hurt = [0.0, 0.0]
+		await _wait(m.FIRE_HELD + 0.6)
+		if out == "" and not m.fire_said.is_empty():
+			out = "%s: nobody fires any more, and it reads %s" % [seat, m.fire_said]
+	for o in foes:
+		o.alive = false
+		arena.ships.erase(o.ship_id)
+		o.queue_free()
+	foes.clear()
+	await _leave(was)
+	return out
 
 
 ## An arrow at the edge lies on no window and no bar, whichever
