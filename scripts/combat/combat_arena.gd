@@ -7861,6 +7861,8 @@ func _grab_sounds() -> void:
 			if end != null and (told[0] != beam or Defs.game_time() - told[1] >= GRAB_AGAIN):
 				s.set_meta("snd_grab", [beam, Defs.game_time()])
 				_play_near("tractor_grab", end, 0.04, null)
+		if hook != str(s.get_meta("snd_hook", "")) and hook != "":
+			s.set_meta("hook_since", Defs.game_time())
 		s.set_meta("snd_hook", hook)
 		s.set_meta("snd_beam", beam)
 
@@ -8000,9 +8002,34 @@ func _hulk_hums() -> void:
 
 
 ## A hook torn out (or its line snapping): one clear crack at the bite, heard near.
-func _hook_tear_sound(_ship_id: int, _from: Vector3, to: Vector3, why: int) -> void:
+func _hook_tear_sound(ship_id: int, _from: Vector3, to: Vector3, why: int) -> void:
 	if why == ShipSystems.HookFree.TORN or why == ShipSystems.HookFree.SNAPPED:
 		_play_near("hook_tear", to, 0.05, null)
+	elif why != ShipSystems.HookFree.GONE:
+		_line_slack(ship_id)
+
+
+## The line of a hook comes off without a crack: let go, or what it bit or hung on broke.
+## Heard aboard the ship it held, for whom it is the moment to run, and softer aboard its
+## own (as a tractor that lets go, TractorSound). Not for a line that held a moment only,
+## nor while another line still holds.
+const SLACK_LEAST := 1.0   # s
+const SLACK_OWN := -2.0    # dB aboard the ship whose hook it is
+var slack_heard := []      # guard: "held" or "holder"
+
+func _line_slack(ship_id: int) -> void:
+	var s = ships.get(ship_id)
+	if s == null or not is_instance_valid(s) or Defs.game_time() - float(s.get_meta("hook_since", INF)) < SLACK_LEAST:
+		return
+	var bit: PackedStringArray = str(s.get_meta("snd_hook", "")).split(":")
+	var me := _aboard()
+	var held: bool = bit.size() == 3 and bit[0] == "ship" and int(bit[1]) == me
+	if not held and me != ship_id:
+		return
+	if held and ships.values().any(func(o) -> bool: return o != null and is_instance_valid(o) and o != s and o.alive and o.hook_on.begins_with("ship:%d:" % me)):
+		return
+	slack_heard.append("held" if held else "holder")
+	Sfx.ui("hook_free", Sfx.level("hook_free") + 4.0 + (0.0 if held else SLACK_OWN))   # ui() takes 4 off
 
 
 ## A near-only sound (vision: quiet space): fades out over the last 30 % of

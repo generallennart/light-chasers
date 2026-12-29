@@ -63,6 +63,7 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | GDC 2017 | Mindful Audio - Elements - Ice | thick ice hits impacts debris bright 03.wav |
 | GDC 2017 | Mattia Cellotto - Glacier Ice | Ice,Impact,Medium,Slide_04.wav |
 | GDC 2018 | Olivier Girardot - Guns & Explosions | Explosion 8.wav |
+| GDC 2023 | InspectorJ - Essentials 04 Chains | CHAINImpt_InsJ_Chains_Metal_Dropping_Close_01-03.wav |
 | GDC 2023 | 344 Audio - Epic Impacts Vol. 1 | Impact 021.wav |
 | GDC 2023 | 344 Audio - Epic Impacts Vol. 1 | Impact 038.wav |
 | GDC 2023 | 344 Audio - Epic Impacts Vol. 1 | Impact 045.wav |

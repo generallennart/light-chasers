@@ -95,7 +95,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _tips_wait, _drive_ring, _goal_fight, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _base_sees, _dead_base, _no_command, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _near_far, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _no_cockpit, _seat_pays, _every_page, _hit_marks, _blocked, _line_gap, _tractor_jump, _empty_seats, _news_bright, _gate_named, _names_wait, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _end_orders, _deep_scan, _seat_gone, _dead_waits, _shot_off, _fires_at_us, _fires_at_helm, _who_holds, _gas_flash, _unheard, _not_yours, _core_and_seat, _door_drone, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dock_words, _mast, _own_marks, _friend_before, _mate_lost, _called_away, _told_grey, _arc_words, _news_still, _dense_tile, _deck_names, _deck_way, _finds, _vault_shuts, _greets, _jump_words, _dies, _let_go, _deck_falls, _yard_lifts]:
+	for part: Callable in [_goal, _tips_wait, _drive_ring, _goal_fight, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _base_sees, _dead_base, _no_command, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _near_far, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _no_cockpit, _seat_pays, _every_page, _hit_marks, _blocked, _line_gap, _tractor_jump, _empty_seats, _news_bright, _gate_named, _names_wait, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _end_orders, _deep_scan, _seat_gone, _dead_waits, _shot_off, _fires_at_us, _fires_at_helm, _who_holds, _gas_flash, _unheard, _not_yours, _core_and_seat, _door_drone, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dock_words, _mast, _own_marks, _friend_before, _mate_lost, _called_away, _told_grey, _arc_words, _news_still, _dense_tile, _deck_names, _deck_way, _finds, _vault_shuts, _greets, _jump_words, _dies, _let_go, _line_off, _deck_falls, _yard_lifts]:
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -7839,6 +7839,56 @@ func _let_go() -> String:
 	for o in foes:
 		o.global_position += Vector3(0, 30000, 0)
 	return "; ".join(bad)
+
+
+## The line of a hook comes off: heard once aboard the ship it held and aboard its own, not when it
+## tore (that has its crack), nor after a mere moment, nor while another line holds.
+func _line_off() -> String:
+	if DisplayServer.get_name() == "headless":
+		return "needs a display (xvfb): headless plays no sound, so it would pass whatever the code does"
+	var was: int = await _board("Sawfish")
+	var ship: Node = _me
+	var at: Vector3 = ship.global_position + Vector3(0, 6000, 0)
+	var foes := []
+	for x in [-1, 1]:
+		var o: Node = arena.ships[arena.spawn_ship_at(1 - int(ship.team), "Sawfish", DesignLib.get_design("Sawfish"), at + Vector3(60 * x, 0, -60), 0.0, int(ship.system))]
+		o.set_meta("bots_gone", true)
+		foes.append(o)
+	_hold = func() -> void:
+		ship.global_position = at
+		ship.velocity = Vector3.ZERO
+		for k in 2:
+			foes[k].global_position = at + Vector3(120 * k - 60, 0, -60)
+			foes[k].velocity = Vector3.ZERO
+	await _wait(1.0)
+	var bad := ""
+	var hooks := func(by: Node, on: Node) -> void:
+		ShipSystems.hook_latch(by, "", on, range(on.types.size()).filter(func(i): return on.hp[i] > 0.0)[0], arena)
+	#            who hooks whom, how long, why it comes off, what rings
+	for row: Array in [[foes[0], ship, 2.0, "let go", ["held"]], [foes[0], ship, 2.0, "the hooked part broke", ["held"]], [foes[0], ship, 0.4, "let go", []],
+			[foes[0], ship, 2.0, "torn free", []], [ship, foes[0], 2.0, "let go", ["holder"]], [foes[0], foes[1], 2.0, "let go", []]]:
+		arena.slack_heard.clear()
+		hooks.call(row[0], row[1])
+		await _wait(row[2])
+		ShipSystems.hook_release(row[0], arena, row[3])
+		await _wait(0.5)
+		print("[line off] %s after %.1f s: %s" % [row[3], row[2], arena.slack_heard])
+		if arena.slack_heard != row[4]:
+			bad += "%s after %.1f s rang %s, not %s; " % [row[3], row[2], arena.slack_heard, row[4]]
+	arena.slack_heard.clear()
+	for o in foes:
+		hooks.call(o, ship)
+	await _wait(2.0)
+	for k in 2:
+		ShipSystems.hook_release(foes[k], arena, "let go")
+		await _wait(0.5)
+		print("[line off] line %d of two: %s" % [k + 1, arena.slack_heard])
+		if arena.slack_heard != ([] if k == 0 else ["held"]):
+			bad += "line %d of two rang %s; " % [k + 1, arena.slack_heard]
+	await _leave(was)
+	for o in foes:
+		o.global_position += Vector3(0, 30000, 0)
+	return bad
 
 
 ## An Outpost's command deck falls: what goes off for it is heard at a gun, once, and not before.

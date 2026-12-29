@@ -127,6 +127,8 @@ TOGETHER += [("yard_lift", b) for b in ("yard_done", "dock_in", "dock_out", "hit
 TOGETHER += [("shell_home", b) for b in ("dry_click", "gun_mount", "load_switch", "man_station", "ui_volley_ready", "cell_ready", "door_bolt", "hit_hull", "warhead_load", "seat_knock", "boost_ready", "ui_lock", "tractor_free", "vault_shut")]
 TOGETHER += [("tractor_free", b) for b in ("tractor_grab", "jump_lost", "jump_tick", "jump_go", "hook_bite", "hook_tear", "shield_back", "shield_down", "ui_lock", "lock_off", "hit_hull", "hit_shield", "hit_laser", "part_destroyed", "closing", "alert_end", "low_energy", "boost_ready", "boost_burst", "cruise_engage", "spike_snap", "power_off")]
 CUES += ["yard_lift", "shell_home", "tractor_free"]
+TOGETHER += [("hook_free", b) for b in ("hook_bite", "hook_tear", "tractor_grab", "tractor_free", "break_machine", "break_armor", "break_hull", "hit_hull", "saw_free_loop", "saw_cut_loop", "saw_disc_off", "boost_ready", "ui_lock", "lock_off")]
+CUES += ["hook_free"]
 # A crewmate's request is no refused press, no enemies closing, no knock for your station and no alarm.
 TOGETHER += [("crew_call", b) for b in ("build_invalid", "closing", "seat_knock", "alert_end", "alert_breach", "alert_fire", "alert_reactor", "low_energy", "low_air", "alarm_hit_on_you", "ping", "sonar_ping", "ui_lock", "ui_volley_ready", "man_station", "dry_click", "mine_tick", "beam_tick", "door_bolt", "hand_shot")]
 CUES += ["crew_call"]
