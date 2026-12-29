@@ -461,6 +461,10 @@ func _collect() -> void:
 			g["word"] = "DOWN, CLOAKED"   # not a fault: they come back when it ends
 		elif g.key == "shield" and g.word == "" and not foreign and Cloak.shields_due(_ship) > 0.0:
 			g["word"] = "BACK IN %d s" % ceili(Cloak.shields_due(_ship))   # the last of them
+		elif g.key == "shield" and g.word == "" and not foreign and Saws.bare_for(_ship) > 0:
+			g["down"] = Saws.bare_for(_ship)   # a ship tore free of our saw: the plate at NOW goes, this counts on (vision, 29 Dec)
+			g["word"] = down_word(_ship, g.down)
+			g["state"] = maxi(int(g.state), 1)
 		# A Crystal closed the room: a state, white and still, and only while
 		# nothing is wrong in it (vision's words, the same as at its doors).
 		for i in g.parts:
@@ -479,9 +483,11 @@ func _collect() -> void:
 		# A new trouble pulses its row once: a new word, or one more part
 		# broken under the same word (QA r11: a hit must catch the eye).
 		var nb: int = int(g.broken) + int(g.gone)
-		var worse: bool = g.word != "" and (str(_words.get(g.key, "")) != str(g.word) or nb > int(_nbroke.get(g.key, 0)))
+		var worse: bool = g.word != "" and (str(_words.get(g.key, "")) != str(g.word) and not (g.has("down") and _downs) or nb > int(_nbroke.get(g.key, 0)))
 		_words[g.key] = g.word
 		_nbroke[g.key] = nb
+		if g.key == "shield":
+			_downs = g.has("down")   # its seconds run: one trouble, one pulse
 		if worse:
 			if true:
 				_since[g.key] = Time.get_ticks_msec() / 1000.0
@@ -1012,6 +1018,16 @@ func _note_empty(groups: Dictionary) -> void:
 	room["idle"] = idle
 	room["could"] = could
 	room["gunroom"] = room.parts.any(func(i): return "guns" in Defs.MODULES[_ship.types[i]].get("controls", []))
+
+
+var _downs := false   # the SHIELDS row counted already at the last look
+
+## "DOWN · 19 s"; with other shields still up, how many of them are down.
+static func down_word(s: Node, secs: int) -> String:
+	var gone := 0
+	for a in s.shield_arc_hp.size():
+		gone += int(s.shield_arc_hp[a] <= 0.0)
+	return "%sDOWN · %d s" % ["" if gone >= s.shield_arc_hp.size() else "%d of %d " % [gone, s.shield_arc_hp.size()], secs]
 
 
 ## The control room's second line: the guns it fires now; with none on, that
@@ -1988,7 +2004,7 @@ func _draw_sys(r: Rect2, g: Dictionary, hot: bool, pulse: float, foreign := fals
 		_icon(g.icon, ir, col)
 		if str(g.name).ends_with(" · SHUT"):
 			VaultWords.bars(self, ir)
-		if all_off:
+		if all_off or g.has("down"):
 			# Switched off: hatched, like the ship card.
 			for o in [5.0, 11.0, 17.0]:
 				draw_line(ir.position + Vector2(o - 5.0, 22.0), ir.position + Vector2(o + 5.0, 0.0), Color(0.8, 0.82, 0.88, 0.85), 1.5)
@@ -2635,6 +2651,8 @@ func _sys_lines(g: Dictionary) -> Array:
 		out.append(["ENEMY PROBE on it: go there, hold %s to tear it off" % fix, WARN])
 	if g.get("hot", false):
 		out.append(["OVERHEATED: go to the beam array, hold %s for %d s" % [fix, ceili(_ship.array_heat / Defs.ARRAY_VENT_RATE)], WARN])
+	if g.has("down"):
+		out.append(["DOWN: they tore free of your saw, back in %d s" % g.down, WARN])
 	if int(g.get("sun", 0)) > 0:
 		var spct: int = roundi(Clarity.sun_heat_arc_frac(_ship) * 100.0)
 		if g.sun == 4:

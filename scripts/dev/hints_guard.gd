@@ -4956,8 +4956,16 @@ func _saw_tore() -> String:
 	var saw := Saws.words(_me, arena)
 	var boost: String = _ctl._pilot_hud.no_boost_words(ShipSystems.boost_blocked(_me, arena))
 	var box: Rect2 = _ctl._incoming_rect
+	var tile := func() -> String: return " / ".join(_ctl.ship_bar._sys.filter(func(g): return g.key == "shield").map(func(g): return str(g.word)))
+	var down: String = tile.call()
+	await _wait(_ctl.TORE_STAY)
+	await _snap("saw_tore_later")
+	var later := [_ctl._incoming.text, tile.call()]
 	_me.boost_empty = 0.0
-	await _wait(0.6)
+	for a in _me._arc_delay.size():
+		_me._arc_delay[a] = 0.0
+	await _wait(1.5)
+	var up: String = tile.call()
 	var after: String = _ctl._incoming.text
 	foe.queue_free()
 	arena.ships.erase(foe.ship_id)
@@ -4967,6 +4975,9 @@ func _saw_tore() -> String:
 		return "they tore free, and the saw's pilot reads '%s' at %s px" % [plate.replace("\n", " / "), sizes]
 	if before.begins_with("THEY TORE") or after.begins_with("THEY TORE"):
 		return "nobody tore free (any more), and the plate reads '%s' / '%s'" % [before, after]
+	var says := RegEx.create_from_string("^DOWN · \\d+ s$")
+	if not says.search(down) or later[0] != "" or not says.search(later[1]) or up != "":
+		return "the SHIELDS row reads '%s', after 5 s '%s' under the plate '%s', back up '%s'" % [down, later[1], later[0], up]
 	if saw != [false, "saw: 4 passes left"] or not RegEx.create_from_string("^no boost: back in \\d+ s$").search(boost):
 		return "at the keys: saw %s, boost '%s'" % [saw, boost]
 	return ""

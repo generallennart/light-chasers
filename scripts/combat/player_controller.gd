@@ -5383,6 +5383,7 @@ func _pilot_dps(ship: Node) -> float:
 ## The same moment for the saw's own pilot, as large as the plate of who got away: it
 ## was the smallest text on the screen (vision, 29 Dec). A fact, so it has no sign.
 const TORE := "THEY TORE FREE"
+const TORE_STAY := 5.0   # s, then the SHIELDS row in the ship bar counts on alone
 
 
 ## A plate at NOW that asks for nothing and warns of no blow: no sign, and small news need not wait for it.
@@ -5395,7 +5396,7 @@ const LOOSE := "FREE · its "   # begins the same as a white fact, where no gun 
 ## Torn free, for every seat that can't shoot the arm: how long the saw ship is
 ## slow, which the pilot without a gun on it needs most (vision, 29 Dec).
 func _loose_text(ship: Node) -> String:
-	if ship != null and ship.alive and not Clarity.walking and str(_my().get("seat", "")) == "helm" and ship.boost_empty > 0.0 and not Saws.arms(ship).is_empty():
+	if ship != null and ship.alive and not Clarity.walking and str(_my().get("seat", "")) == "helm" and ship.boost_empty > Saws.BOOST_REST - TORE_STAY and not Saws.arms(ship).is_empty():
 		var bare := Saws.bare_for(ship)
 		return TORE + ("\nyour shield is down for %d s" % bare if bare > 0 else "")
 	var saw := SawOrder.torn_from(arena, ship) if ship != null and ship.alive and not Clarity.walking else null
