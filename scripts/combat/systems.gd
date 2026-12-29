@@ -1143,7 +1143,7 @@ static func _tractor_grab(s: Node, i: int, dir: Vector3, w: Dictionary, arena: N
 	if best == "":
 		# Only to the person who pressed: a bot's failed try, over and over,
 		# kept this line on the pilot's screen (QA r18b, 40 s).
-		_label_to_seat(arena, s, ControlLinks.gun_seat(s, i, s.control_guns), "TRACTOR: nothing in reach (%d m)" % int(w.range))
+		_press_empty(arena, _label_to_seat(arena, s, ControlLinks.gun_seat(s, i, s.control_guns), "TRACTOR: nothing in reach (%d m)" % int(w.range)))
 		return false
 	s.tractor_on = best
 	s.tractor_mod = i
@@ -3050,6 +3050,13 @@ static func _label_to_seat(arena: Node, s: Node, seat: String, text: String) -> 
 			else:
 				arena.sys_fx.rpc_id(peer, Fx.NOTICE, [text])
 	return told
+
+
+## A tractor pressed at nothing, or at a ship it cannot catch: the dry click of a refused
+## shot, for those who pressed (vision, 29 Dec).
+static func _press_empty(arena: Node, told: Array) -> void:
+	for peer: int in told:
+		arena.press_heard(peer, arena.EMPTY)
 
 
 # --- Client visuals -------------------------------------------------------------------------

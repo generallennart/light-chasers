@@ -1118,3 +1118,12 @@ out("drone_roll_loop", [[L(F("roll", 877756), start=13.0, dur=1.9, pitch=1.6, hp
 # (Its first moment has no low end: nobody may take it for a Core set down or a gun. The weight comes right after.)
 out("vault_shut", [[L(F("vlt", 214234), start=2.9, dur=1.9, pitch=0.66, hp=420, fout=1.0, snap=True),
     L(F("vlt", 214234), start=10.52, at=0.14, dur=1.35, pitch=0.66, hp=110, lp=500, fin=0.1, gain=2, fout=0.9)]], tilt=(0.4, 0.5))
+
+# ---- v0.24: the dock, the roof guns, the tractor (specs/sound-v024-plan.md) ---------------------
+# The yard takes the old rooms off your ship: a scrapyard's magnet crane grips a load of steel and lifts it.
+out("yard_lift", [[L(F("ev", 529698), start=71.75, dur=2.2, pitch=0.72, hp=180, fin=0.01, fout=1.2)]], tilt=(0.4, 0.5))
+# A roof gun has a hard shell again: a mortar shell slides home, and a steel bolt shuts behind it.
+out("shell_home", [[L(F("ev", 854481), dur=0.6, pitch=0.8, hp=220, sat=14, fout=0.12), L(S("Metal_Barrel_Bolt_Lock_Loose_Handling_03"), start=1.2, at=0.62, dur=0.3, pitch=0.6, hp=220, gain=-3, fout=0.15, snap=True)]], tilt=(0.5, 0.5))
+# A tractor lets go: a crossbow let loose, slowed, and long steel strings under load that swing free. The opposite of the clamp that took you.
+out("tractor_free", [[L(S("crossbow1,carbonbolt,atbow"), dur=0.6, pitch=0.42, hp=190, lp=1500, sat=8, fout=0.7, snap=True),
+    L(S("piano 1805 gesture strings impact heavy metal bar 02"), start=0.0, at=0.03, dur=1.2, pitch=0.8, hp=200, lp=3500, gain=-5, fout=0.9, snap=True)]], tilt=(0.5, 0.5))

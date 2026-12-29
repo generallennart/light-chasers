@@ -3395,7 +3395,13 @@ func work(ship_id: int, module: int, delta: float, hold := 0) -> void:
 		return
 	var had: float = s.hp[module]
 	if ours:
+		var anew: bool = s.ghost[module]
+		var whole: bool = s.hp[module] >= s.max_hp[module]
 		s.heal_module(module, Defs.REPAIR_RATE * delta * fix * Hulk.mend_rate(s, c.team), c.team)
+		if anew and not s.ghost[module]:
+			_by_hand[Vector2i(s.ship_id, module)] = true
+		if not whole and s.hp[module] >= s.max_hp[module] and _by_hand.erase(Vector2i(s.ship_id, module)):
+			_hand_built.rpc(s.ship_id, module)
 		Skill.earn_mend(self, peer, s, module, had, minf(Defs.REPAIR_RATE * delta * fix * Hulk.mend_rate(s, c.team), s.max_hp[module]), delta)
 	else:
 		s.damage_module(module, Defs.SABOTAGE_RATE * delta * Skill.rate(c, "fight"), 0.0, self)
@@ -5453,6 +5459,14 @@ func ship_ready(id: int, peer: int) -> void:
 			_ship_ready_heard.rpc_id(p)
 
 
+## Host: the bell of a ship that is ready, for one person.
+func ready_bell(peer: int) -> void:
+	if peer == multiplayer.get_unique_id():
+		_ship_ready_heard()
+	elif multiplayer.get_peers().has(peer):
+		_ship_ready_heard.rpc_id(peer)
+
+
 ## Whoever ordered it; the whole team when it is the only ship they have (they
 ## were all waiting for it).
 func ready_ears(id: int, peer: int) -> Array:
@@ -7046,6 +7060,22 @@ func _works_again(s: Node, seat: String) -> void:
 				Sfx.through_hull("works_again", at, maxf(0.0, _inside_dist(s.ship_id, at)), s)
 
 
+var _by_hand := {}   # host: parts somebody began to build by hand where nothing stood
+
+## A room that was planned or lost stands, and a hand built it: without this, being done
+## sounded like letting go too early. What the dock or the yard builds stays silent
+## (vision, 29 Dec). For those on foot aboard, as a mend is.
+@rpc("authority", "call_local", "reliable")
+func _hand_built(ship_id: int, part: int) -> void:
+	var s = ships.get(ship_id)
+	if DisplayServer.get_name() == "headless" or s == null or _aboard() != ship_id or str(crew.get(multiplayer.get_unique_id(), {}).get("seat", "")) != "":
+		return
+	if Defs.game_time() - _works_told > WORKS_GAP:
+		_works_told = Defs.game_time()
+		var at: Vector3 = s.to_global(s.cell_pos(part))
+		Sfx.through_hull("works_again", at, maxf(0.0, _inside_dist(ship_id, at)), s)
+
+
 ## Sound: the fight boost (synced boosting / boost_rest). Any ship's burst
 ## as Shift kicks in, heard only near (BOOST_HEAR m); your OWN ship's
 ## resting boosters tick as they cool (fading as they recharge) and relight
@@ -7101,6 +7131,7 @@ func _boost_sounds() -> void:
 	RaceSound.step(self, get_physics_process_delta_time())
 	SelfSound.step(self, get_physics_process_delta_time())
 	_grab_sounds()
+	TractorSound.step(self)
 	_hatch_force_sound()
 	_door_pry_sound()
 	_wake_sounds()
