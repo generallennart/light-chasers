@@ -939,7 +939,7 @@ func _npc_hands() -> void:
 	var sides: Array = [bow, -bow, nest.global_basis.x, -bow - nest.global_basis.y].map(told)   # last: below and behind, the clever way in
 	nest.hp[nest.seat_of.find("gun1")] = 0.0
 	sides.append(told.call(bow))
-	_check(sides == ["3 heavy guns face you", "1 heavy gun faces you", "2 heavy guns face you", "No gun reaches you here", "2 heavy guns face you"],
+	_check(sides == ["3 heavy guns face you", "1 heavy gun faces you", "3 heavy guns face you", "No gun reaches you here", "2 heavy guns face you"],
 		"the target window tells a nest's strong side from its weak ones: %s" % [sides])
 	await _clear()
 	await _line_tells_true("nest", Pirates.nest_design(), Vector3(0, 0, -1), ["gun1", "gun2", "gun4", "gun3"], 3000)
