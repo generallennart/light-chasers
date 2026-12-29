@@ -340,7 +340,8 @@ func on_rock_mined(by: Node, material: String, units: float) -> void:
 ## Nothing more goes in: the last pickup was refused and no square came free
 ## since. (All squares in use alone is not it: a half-filled one takes more.)
 func hold_full(s: Node) -> bool:
-	return s.has_meta("hold_full") and capacity(s) > 0.0 and store().squares_used(s) >= capacity(s)
+	var fits := capacity(s)
+	return fits > 0.0 and store().squares_used(s) >= fits and (s.has_meta("hold_full") or used(s.ship_id) >= fits - 0.001)   # a pickup was refused, or it is full to the brim: never "320 of 320"
 
 
 ## A collector or the hull took a pickup aboard.
