@@ -240,7 +240,7 @@ jobs:
         run: |
           timeout 600 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 640x360 -- --offline --galaxy --quality=low --seed=5 --systems=3 --pirates=0 --no-bot-teams --site-guard | tee /tmp/site_guard.log
           grep -q "SITE GUARD PASS" /tmp/site_guard.log
-          for seed in 1 8; do   # the giant asteroid's two level places
+          for seed in 2 8; do   # the giant asteroid's two level places
             timeout 600 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 640x360 -- --offline --galaxy --quality=low --seed=$seed --site-rock --systems=3 --pirates=0 --no-bot-teams --site-guard | tee /tmp/site_guard.log
             grep -q "SITE GUARD PASS" /tmp/site_guard.log
           done
@@ -532,6 +532,10 @@ jobs:
           GEN_PART=cool timeout 900 godot --headless --path . -s tools/variety_gen_check.gd
           GEN_PART=sweep GEN_SEEDS=6 timeout 900 godot --headless --path . -s tools/variety_gen_check.gd
           LANE_SEEDS=3 timeout 600 godot --headless --path . -s tools/lanes_check.gd
+          set -o pipefail   # every home of 80 maps an equal start (scripts/galaxy/home_marks.gd)
+          HOME_TEAMS=2 HOME_SEEDS=40 timeout 600 godot --headless --path . -s tools/home_marks.gd | grep "^MARKS"
+          HOME_TEAMS=3 HOME_SEEDS=20 timeout 600 godot --headless --path . -s tools/home_marks.gd | grep "^MARKS"
+          HOME_TEAMS=4 HOME_SEEDS=20 timeout 600 godot --headless --path . -s tools/home_marks.gd | grep "^MARKS"
 
       - name: The arrow leads round a nebula where that is quicker (nine system types on paper)
         if: ${{ !cancelled() && matrix.part == 'travel' }}

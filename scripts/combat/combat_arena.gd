@@ -412,6 +412,10 @@ func _ready() -> void:
 		var eg: Node = load("res://scripts/dev/echo_guard.gd").new()
 		eg.rules = match_rules
 		add_child(eg)
+	if "--home-way" in OS.get_cmdline_user_args() and match_rules:
+		var hw: Node = load("res://scripts/dev/home_way.gd").new()
+		hw.rules = match_rules
+		add_child(hw)
 	if "--chain-ram" in OS.get_cmdline_user_args() and match_rules:
 		var ram: Node = load("res://scripts/dev/chain_ram.gd").new()
 		ram.rules = match_rules
@@ -470,6 +474,10 @@ func _ready() -> void:
 			sw.arena = self
 			sw.only = a.trim_prefix("--slow-ways").trim_prefix("=")
 			add_child(sw)
+	if "--home-times" in OS.get_cmdline_user_args() and match_rules:
+		var ht: Node = load("res://scripts/dev/home_times.gd").new()
+		ht.arena = self
+		add_child(ht)
 	if "--bots-warhead-test" in OS.get_cmdline_user_args() and match_rules:
 		var bw: Node = load("res://scripts/dev/bots_warhead_test.gd").new()
 		bw.arena = self

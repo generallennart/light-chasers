@@ -65,6 +65,21 @@ func _body(k: int) -> Vector2:
 	return Vector2.ZERO
 
 
+## The first galaxy from 9 on with a neutral protoplanetary system: what lies on
+## a map number changes with the generator.
+var _fresh_seed := 0
+func _fresh() -> Dictionary:
+	if _fresh_seed == 0:
+		_fresh_seed = 9
+		while not _has_disc(GalaxyLib.fresh(_fresh_seed, 4, 2)) and _fresh_seed < 200:
+			_fresh_seed += 1
+	return GalaxyLib.fresh(_fresh_seed, 4, 2)
+
+
+func _has_disc(r: Dictionary) -> bool:
+	return range(r.systems.size()).any(func(i): return not SystemEdit.is_home(r, i) and str(r.systems[i].type) == "protoplanetary")
+
+
 func _open(i: int) -> void:
 	_p.picked = i
 	_p._refresh()
@@ -84,7 +99,7 @@ func run(menu: Control, dir: String) -> void:
 	await _frames(3)
 	seed(5)
 	_p = menu._open_galaxies()
-	_p.open(GalaxyLib.fresh(9, 4, 2))
+	_p.open(_fresh())
 	await _frames(3)
 	if "--part=sites" in OS.get_cmdline_user_args():
 		await _sites()
@@ -105,20 +120,20 @@ func run(menu: Control, dir: String) -> void:
 		await _still("1_open")
 		await _hands()
 		await _homes()
-	_p.open(GalaxyLib.fresh(9, 4, 2))   # each part starts from the same untouched galaxy
+	_p.open(_fresh())   # each part starts from the same untouched galaxy
 	await _frames(3)
 	if part in ["", "tray"]:
 		await _open(free)
 		await _tray()
 		await _key(KEY_ESCAPE)
 		await _frames(3)
-		_p.open(GalaxyLib.fresh(9, 4, 2))
+		_p.open(_fresh())
 	if not part in ["hands", "tray", "fly", "load"]:
 		await _guards(free, part)
 	if part in ["", "load"]:
 		await _under_load()
 	if part in ["", "fly"]:
-		_p.open(GalaxyLib.fresh(9, 4, 2))   # (the parts before leave another one)
+		_p.open(_fresh())   # (the parts before leave another one)
 		await _frames(3)
 		await _flight(free)
 	printerr("SYSTEM EDITOR %s" % ("PASS" if _fails == 0 else "FAIL (%d)" % _fails))
@@ -274,14 +289,17 @@ func _tray() -> void:
 	await _click(_at(Vector2(0.0, -0.8)))
 	await _wait()
 	_ok("a new rock ring", _e.shapes.size() == 2 and str(_e.shapes[1].kind) == "belt" and absf(_e.shapes[1].r - 0.8) < 0.02)
-	var worlds: int = _e.s.planets.size()
+	# (A system without a world to stand on gets a dwarf planet for the landing
+	# site; it goes when a better world is there, so only these are counted.)
+	var oceans := func() -> int: return _e.s.planets.filter(func(q): return str(q[3]) == "ocean").size()
+	var worlds: int = oceans.call()
 	_e.held = []
 	await _key(KEY_3)
 	await _click(_at(Vector2(0.4, 0.3)))
 	await _wait()
 	await _button("world_ocean")
 	await _wait()
-	_ok("a new ocean world", _e.s.planets.size() == worlds + 1 and str(_e.s.planets[-1][3]) == "ocean" and _e.held == ["more_world", 0])
+	_ok("a new ocean world", oceans.call() == worlds + 1 and _e.held == ["more_world", 0])
 	await _still("8_world")
 	await _drag(_at(Vector2(0.4, 0.3)), _at(Vector2(0.3, 0.45)))
 	await _wait()
@@ -466,7 +484,7 @@ func _sites() -> void:
 	await _still("sites_7_home")
 	await _key(KEY_ESCAPE)
 	await _frames(3)
-	_p.open(GalaxyLib.fresh(12, 4, 2))   # a magnetar without worlds: a dwarf planet stands in
+	_p.open(GalaxyLib.fresh(58, 4, 2))   # a magnetar without worlds: a dwarf planet stands in
 	await _frames(3)
 	await _open(3)
 	_ok("the dwarf planet is no piece of its own", str(_e.s.planets[-1][3]) == "dwarf" and _e.pieces_of_worlds().size() == _e._world_ids().size() and _e._site_world(0).is_empty())
