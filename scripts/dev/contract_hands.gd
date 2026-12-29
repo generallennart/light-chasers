@@ -169,7 +169,7 @@ func _fly(to: int, where: Callable, within: float) -> bool:
 		var left: float = ship().global_position.distance_to(way) - (reach if way == goal else 0.0)
 		# Past the goal a person turns first and speeds up again when the nose is on it;
 		# this hand kept Shift down in the turn and circled an Exchange for 12 minutes.
-		_shift(left > maxf(300.0, ship().velocity.length() * 1.6) and off < 0.2)
+		_shift(left > maxf(300.0, ship().velocity.length() * 1.6) and off < (1.2 if d > 15000.0 else 0.2))   # far out it turns in cruise, as people do
 		var on: bool = off < 0.5 or d > 8000.0
 		if on != _ahead:
 			_ahead = on

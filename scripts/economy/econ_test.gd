@@ -2067,6 +2067,7 @@ func _econ_test() -> void:
 			if f and (econ.used(f.ship_id) >= econ.capacity(f) * 0.9 or f.has_meta("hold_full")):
 				_check(true, "the Gleaner mines until its hold is full (%.0fs, %d storage squares)" % [t, int(econ.capacity(f))])
 				_ids.unloaded0 = _st("unloaded")
+				_hud_before_the_books(f.ship_id)
 				_phase = 2
 		2:
 			if _st("unloaded") > _ids.unloaded0 + 20.0:
@@ -2461,3 +2462,59 @@ func _rocks_left() -> float:
 		a += r.amount
 		b += r.start
 	return a / maxf(b, 1.0)
+
+
+class HudErrors extends Logger:
+	var said: Array[String] = []
+	func _log_error(_function: String, file: String, line: int, code: String, _rationale: String, _notify: bool, type: int, _back: Array[ScriptBacktrace]) -> void:
+		if type == ERROR_TYPE_SCRIPT:
+			said.append("%s:%d %s" % [file.get_file(), line, code])
+
+
+## A friend's first seconds: the host sends single parts of its books before the
+## first whole one. The display has to stand every order they come in: nothing
+## yet, one part alone, one part missing.
+var _hud_guard := ""   # "" = still drawing
+func _hud_before_the_books(ship_id: int) -> void:
+	var view := FakeView.new()
+	view.econ = econ
+	var whole: Dictionary = econ._snapshot()
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	var hud = preload("res://scripts/economy/econ_hud.gd").new()
+	hud.view = view
+	hud.set_process(false)
+	hud.set_process_input(false)
+	hud.set_process_unhandled_input(false)
+	hud.set_process_unhandled_key_input(false)
+	layer.add_child(hud)
+	var cases := [{}, whole]
+	for k in whole:
+		cases.append({k: whole[k]})
+		var less := whole.duplicate()
+		less.erase(k)
+		cases.append(less)
+	var drawn := [0]
+	hud.draw.connect(func(): drawn[0] += 1)
+	var log := HudErrors.new()
+	OS.add_logger(log)
+	for c in cases:
+		view.snap = c
+		var had: Variant = arena.crew.get(1)
+		arena.crew[1] = {"team": 0, "ship": ship_id, "seat": "helm", "walk": 0, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {}}
+		hud.queue_redraw()
+		await get_tree().process_frame
+		await get_tree().process_frame
+		if had == null:
+			arena.crew.erase(1)
+		else:
+			arena.crew[1] = had
+	OS.remove_logger(log)
+	layer.queue_free()
+	_hud_guard = "%d of %d pictures, errors: %s" % [drawn[0], cases.size(), log.said]
+	_check(drawn[0] >= cases.size() and log.said.is_empty(), "the display stands a joined friend's first seconds, whatever part of the host's books is missing (%s)" % _hud_guard)
+
+
+class FakeView extends Node:
+	var snap := {}
+	var econ: Node

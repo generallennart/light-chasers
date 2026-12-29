@@ -1634,7 +1634,7 @@ static func print_hushed(yard_open: bool) -> bool:
 func _draw_jobs_and_notices(snap: Dictionary, team: int) -> void:
 	# Prints in progress for my team.
 	var py := Clarity.under_globe_next  # under the globe and galaxy status
-	var jobs: Array = snap.jobs
+	var jobs: Array = snap.get("jobs", [])
 	if "--shot-print" in OS.get_cmdline_user_args():   # dev still: one print under way
 		jobs = jobs + [[team, "Carrier Test", 0, false, 16.0, 38.0, true, 19, false]]
 	if print_hushed(Clarity.map_open or _panel.visible):
