@@ -1188,6 +1188,7 @@ func _step_notice(delta: float) -> void:
 	_step_no_lock()
 	_step_alarms()
 	_step_closing(delta)
+	_hook_again()
 	_core_clock()
 	plates.my_fight = Clarity.fight_now or Clarity.walk_fight
 	if plates.step(_plate_t, Clarity.fight_now, _take_stands()):
@@ -1216,6 +1217,22 @@ func _step_notice(delta: float) -> void:
 	var mine = arena.ships.get(int(_my().get("ship", 0)))
 	RefusedShot.watch_hold(mine != null and str(_my().get("seat", "")) == "control" and _cutting and cut_held(), mine != null and _pilot_hud._hold_full(mine))
 	_lay_answer()
+
+
+## "THEIR HOOK IS OFF" goes when one holds you again, "YOUR HOOK IS OFF" when yours
+## does: it stood beside HOOKED BY WASP (29 Dec).
+func _hook_again() -> void:
+	for e: Dictionary in [plates.now] + plates.waiting:
+		var text := str(e.get("text", ""))
+		# (A guest hears the words a moment before the line itself is gone.)
+		if not text.contains(" HOOK IS OFF") or _plate_t - float(e.get("since", e.get("t0", _plate_t))) < 0.7:
+			continue
+		var s: Node = arena.ships.get(int(_my().get("ship", 0)) if int(_my().get("ship", 0)) != 0 else int(_my().get("walk", 0)))
+		if s == null:
+			return
+		var held: bool = s.hook_on != "" if text.begins_with("YOUR") else arena.ships.values().any(func(o: Node) -> bool: return o != s and o.alive and o.hook_on != "" and ShipSystems.hook_target(o, arena) == s)
+		if held and plates.drop(text):
+			_notice.modulate.a = 0.0
 
 
 ## s in which news goes. Over a second it was a pale line on a pale moon that
