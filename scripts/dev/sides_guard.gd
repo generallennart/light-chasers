@@ -110,6 +110,16 @@ func _run() -> void:
 		_no("the lock steps through the sides %s" % [got])
 	if ctl.nearest_lockable() != grey.ship_id or arena._nearest_enemy(_me.team, _me.global_position, int(_me.system)) != grey.ship_id:
 		_no("the nearest to lock is not the nearest foe")
+	near = _at.duplicate()
+	for s: Node in [grey, red, pirate]:   # the same foes at 700 m, the traders nearer
+		_at[s] = [near[s][0], near[s][1], 700.0]
+	_me.target_id = 0
+	await _wait(1.5)
+	if ctl._split.cards.is_empty() or Sides.is_trader(ctl._split.cards[0]):
+		_no("foes at 700 m, and the window shows a trader")
+	for s: Node in [grey, red, pirate]:
+		_at[s] = near[s]
+	await _wait(0.6)
 	for s: Node in [trader, pirate]:
 		_me.target_id = s.ship_id
 		await _wait(1.2)
@@ -119,6 +129,8 @@ func _run() -> void:
 	var said := [Sides.titled(trader), Sides.titled(pirate), Sides.named(red), ctl._side_name(trader, ctl.my()), ctl._side_name(pirate, ctl.my())]
 	if said != ["TRADER " + trader.mark_title(), "PIRATE " + pirate.mark_title(), "RED " + red.mark_name(), "trader " + trader.mark_title(), "pirate " + pirate.mark_title()]:
 		_no("the words are %s" % [said])
+	if Sides.opens(pirate) != "Pirate " + pirate.mark_name() or Sides.opens(red) != "RED " + red.mark_name():
+		_no("a line begins with %s, %s" % [Sides.opens(pirate), Sides.opens(red)])
 	if Clarity.glow(Sides.TRADER) == Clarity.glow(Sides.PIRATE):
 		_no("traders and pirates share a colour")
 	print("SIDES GUARD ", "PASS" if _bad.is_empty() else "FAIL: %s" % "; ".join(_bad))
@@ -135,7 +147,7 @@ func _marks(what: String, s: Node, sign_there: bool, corners: bool) -> void:
 	var p = split._project(0, s.global_position)
 	if p == null:
 		return _no("%s: %s is not in the picture" % [what, Sides.titled(s)])
-	var near := func(r: Rect2) -> bool: return r.get_center().distance_to(p) < (240.0 if what == "under your aim" else 130.0)
+	var near := func(r: Rect2) -> bool: return r.get_center().distance_to(p) < (240.0 if what == "under your aim" else 180.0)   # a name may step aside, with a line to its ship
 	var sign: bool = TeamSign.drawn.any(func(d: Array) -> bool: return d[0] == s.team and near.call(d[1]))
 	var c: int = split.corners_drawn.filter(func(r: Rect2) -> bool: return r.get_center().distance_to(p) < 45.0).size()
 	if sign != sign_there:

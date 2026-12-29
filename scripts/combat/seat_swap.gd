@@ -82,11 +82,11 @@ static func ask(arena: Node, me: int, s: Node, local: Vector3) -> void:
 		return
 	if o.has("asked"):
 		if o.asked.by != me:
-			arena.notify_peer(me, "%s has already asked %s" % [who(o.asked.by), who(n.peer)])
+			arena.refuse_peer(me, "%s has already asked %s" % [who(o.asked.by), who(n.peer)])
 		return
 	var again: float = AGAIN - (arena._time - float(arena.seat_asks.get([me, n.peer], -AGAIN)))
 	if again > 0.0:
-		arena.notify_peer(me, "%s keeps %s. Ask again in %d s" % [who(n.peer), place(s, n.seat), ceili(again)])
+		arena.refuse_peer(me, "%s keeps %s. Ask again in %d s" % [who(n.peer), place(s, n.seat), ceili(again)])
 		return
 	arena.seat_asks[[me, n.peer]] = arena._time
 	o["asked"] = {"by": me, "seat": n.seat}

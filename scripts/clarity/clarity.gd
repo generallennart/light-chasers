@@ -215,6 +215,7 @@ static var side_notices: Array = []
 ## You sit in a ship that is in a fight: the top middle has its two fixed
 ## plates, NOW (INCOMING's place) and STANDS (TopPlates).
 static var fight_now := false
+static var suit_fight := false   # I float outside in my suit and the ship I left is in a fight
 ## Your ship is docked and nobody fights it.
 static var docked_now := false
 ## Names of worlds and dangers wait for TAB: in a fight, docked, and at a seat that
@@ -268,9 +269,10 @@ static func fog_sees(eye: Vector3, s: Node, team := -2) -> bool:
 		return false
 	var lim: float = fog_limit
 	if fog_phen != null and is_instance_valid(fog_phen) and d > minf(lim, 300.0):
-		lim = minf(lim, fog_phen.sight_limit(s.global_position, int(s.system) if "system" in s else -1))
-		if "design" in s:
-			lim = minf(lim, VoidSight.limit(fog_phen.galaxy, s))
+		if not "design" in s:
+			lim = minf(lim, fog_phen.sight_limit(s.global_position, int(s.system) if "system" in s else -1))
+		else:
+			lim = minf(lim, VoidSight.reach(fog_phen.galaxy, s))
 			if LightEcho.lit(fog_phen.galaxy, s):
 				lim = fog_limit   # the ring of light is on it
 	return d <= lim

@@ -1236,6 +1236,20 @@ func _mirror_fb_of(p: Vector3i, sz := Vector3i.ONE) -> Vector3i:
 ## All anchors a placement at p makes under the symmetry settings, each with
 ## its mirrored shield facing.
 func _sym(p: Vector3i, sz: Vector3i, f: String) -> Array:
+	return [[p, f]] if _once() else _twins(p, sz, f)
+
+
+## A part a ship needs only once is never doubled by Mirror (vision, 29 Dec).
+func _once() -> bool:
+	return ONE_IS_ENOUGH.has(Defs.family(tool))
+
+
+func _no_double() -> String:
+	var one: String = ONE_IS_ENOUGH[Defs.family(tool)]
+	return "Mirror does not double %s %s." % ["an" if one[0].to_lower() in "aeiou" else "a", one]
+
+
+func _twins(p: Vector3i, sz: Vector3i, f: String) -> Array:
 	var out := [[p, f]]
 	if mirror:
 		out.append([_mirror_of(p, sz), DesignLib.mirror_facing(tool, f, true)])
@@ -1590,7 +1604,10 @@ func _cursor_card(ed: Control, font: Font) -> void:
 					cp_no = w2
 				elif _swap_at(k[0], sz) != null:
 					cp_swap += 1
-			if mirror and _sym(_hover, sz, f).size() == 1 and _mirror_of(_hover, sz) != _hover:
+			if _once():
+				if _twins(_hover, sz, f).size() > 1:
+					rows.append([_no_double(), Color(1, 1, 1, 0.85), 13, ""])
+			elif mirror and _sym(_hover, sz, f).size() == 1 and _mirror_of(_hover, sz) != _hover:
 				rows.append(["On the middle line: one part, no mirror copy.", Color(1, 1, 1, 0.85), 13, ""])
 			if cp_no != "":
 				rows.append(["Mirror copy left out (%s)" % cp_no.get_slice(" (", 0).get_slice(": ", 0), WARN, 13, ""])
@@ -1896,23 +1913,46 @@ func _place(p: Vector3i) -> void:
 	# card waits until the mouse moves (vision cold run 3).
 	_card_hold = true
 	_card_hold_at = _ed.get_local_mouse_position() if _ed else Vector2.ZERO
-	if placed > 1 and not ghost_brush and ONE_IS_ENOUGH.has(Defs.family(tool)) and not _one_told.has(Defs.family(tool)):
+	_last_put = p
+	if _side:
+		_side.queue_redraw()
+	var way_up := _ladder_line(p)
+	if _once() and _twins(p, sz, f).size() > 1 and not _one_told.has(Defs.family(tool)):
 		_one_told[Defs.family(tool)] = true
-		_say("One %s is enough: right-click the second to save its cost." % ONE_IS_ENOUGH[Defs.family(tool)])
-		return
+		way_up += " " + _no_double()
 	var newly := _skin_open_cells.keys().filter(func(q): return not open_before.has(q)).size()
 	if newly > 0 and tool != "hull" and tool != "armor":
-		_say("%s %s%s.%s Skin opened into a corridor to reach it." % ["Swapped in" if not swapped.is_empty() else "Placed", ("a ghost " if ghost_brush else ""), _pname(tool),
-			(" Mirror copy too." if placed > 1 else "")])
+		_say("%s %s%s.%s Skin opened into a corridor to reach it.%s" % ["Swapped in" if not swapped.is_empty() else "Placed", ("a ghost " if ghost_brush else ""), _pname(tool),
+			(" Mirror copy too." if placed > 1 else ""), way_up])
 	elif ghost_brush:
 		_say("Planned %s%s as a ghost: your crew builds it in the field (R)." % [_pname(tool), " and its mirror copy" if placed == 2 else (" and %d copies" % (placed - 1) if placed > 1 else "")])
 	elif tool != "hull" and tool != "armor":
 		_say("%s %s%s on deck %d%s.%s" % ["Swapped in" if not swapped.is_empty() else "Placed", ("a ghost " if ghost_brush else ""), _pname(tool), layer,
 			(" and %d mirror cop%s" % [placed - 1, "y" if placed == 2 else "ies"]) if placed > 1 else "",
-			(" Fired by: %s." % DesignLib.SEAT_NAMES.get(s, "").to_lower()) if DesignLib.is_weapon(tool) else ""])
+			(" Fired by: %s." % DesignLib.SEAT_NAMES.get(s, "").to_lower()) if DesignLib.is_weapon(tool) else ""] + way_up)
 		if auto_skin and not _skin_told:
 			_skin_told = true
 			_say(_status.tooltip_text + " The grey armour around it is laid by itself (Skin, under More tools).")
+
+
+var _last_put = null   # where the last part went: it wins its slice in the side view
+
+
+## How the crew gets to a room on another deck: the ladder lays itself, so the
+## line says where it starts (first-timer run on two decks, 29 Dec).
+func _ladder_line(p: Vector3i) -> String:
+	if layer == 0 or not _owner.has(p) or not Doorways.walkable_type(tool):
+		return ""
+	for k: Vector4i in doors:
+		if not Doorways.is_deck_hatch(k):
+			continue
+		var ab := Doorways.cells_of(k)
+		for i in 2:
+			if _owner.get(ab[i]) != _owner[p] or not _owner.has(ab[1 - i]):
+				continue
+			var from: String = cells[_owner[ab[1 - i]]][0]
+			return " Its ladder comes %s from the %s." % ["up" if ab[1 - i].y < ab[i].y else "down", "corridor" if from == "hull" else _pname(from)]
+	return ""
 
 
 ## Place one part, first taking out the part it swaps (gone: its anchor).
@@ -1930,7 +1970,7 @@ func _remove(p: Vector3i) -> void:
 	_sfx("build_remove")
 	var kind := str(cells[a][0])
 	var skin: bool = _auto.has(a)
-	for k in _sym(a, sz, ""):
+	for k in _twins(a, sz, ""):
 		# The copy goes with it, never another part that stands there: on the
 		# Vanguard a pod bay taken out took the reactor along (29 Dec).
 		if not cells.has(k[0]) or cells[k[0]][0] != kind or _auto.has(k[0]) != skin:
@@ -2957,6 +2997,24 @@ func _side_geom() -> Dictionary:
 	return {"lo": span.x, "hi": span.y, "z0": z0, "z1": z1, "cw": cw, "left": left, "top": 30.0, "rows": rows}
 
 
+func _side_cells() -> Dictionary:
+	var col_of := {}
+	var at_mouse = _owner.get(_hover) if _hover_ok else null
+	var placed = _owner.get(_last_put) if _last_put != null else null
+	for p in _owner:
+		var a: Vector3i = _owner[p]
+		var t: String = cells[a][0]
+		var k := Vector2i(p.y, p.z)
+		var rank := 0 if t == "hull" else (1 if Defs.family(t) == "armor" else 2)
+		if a == at_mouse:
+			rank = 4   # the room you point at, then the one you just placed
+		elif a == placed:
+			rank = 3
+		if not col_of.has(k) or col_of[k][0] < rank:
+			col_of[k] = [rank, t, cells[a][4]]
+	return col_of
+
+
 func _draw_side() -> void:
 	var sd := _side
 	var g := _side_geom()
@@ -2972,14 +3030,7 @@ func _draw_side() -> void:
 	sd.draw_string(font, Vector2(10, 21), "SIDE VIEW  (click a deck)", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.7, 0.85, 1.0, 1.0))
 	sd.draw_string(font, Vector2(250, 21), "< FRONT", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.95, 0.9, 0.5, 0.95))
 	# What each (deck, column) holds, seen from the side: the most important part wins.
-	var col_of := {}
-	for p in _owner:
-		var a: Vector3i = _owner[p]
-		var t: String = cells[a][0]
-		var k := Vector2i(p.y, p.z)
-		var rank := 0 if t == "hull" else (1 if Defs.family(t) == "armor" else 2)
-		if not col_of.has(k) or col_of[k][0] < rank:
-			col_of[k] = [rank, t, cells[a][4]]
+	var col_of := _side_cells()
 	for y in range(g.hi, g.lo - 1, -1):
 		var ry: float = g.top + (g.hi - y) * _side_row
 		var row := Rect2(4, ry, sd.size.x - 8, _side_row - 2)
@@ -3015,7 +3066,7 @@ func _draw_side() -> void:
 		var c2 := r.get_center()
 		var dir := -1.0 if i == 0 else 1.0
 		sd.draw_colored_polygon(PackedVector2Array([c2 + Vector2(0, 8 * dir), c2 + Vector2(-8, -5 * dir), c2 + Vector2(8, -5 * dir)]), Color(1, 1, 1, 0.85))
-	sd.draw_string(font, Vector2(bx - 30.0, g.top + 33.0), "E/Q", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1, 0.75))
+	sd.draw_string(font, Vector2(bx + 3.0, 21.0), "E/Q", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1, 0.75))
 
 
 func _side_input(event: InputEvent) -> void:
@@ -5454,6 +5505,7 @@ func _draw_editor_now() -> void:
 			DroneGate.draw(_ed, DroneGate.ahead(_entry(a, cells[a])), layer, func(p: Vector3i) -> Rect2: return _cell_rect(p))
 	_draw_door_spots()   # door mode, either view (the floor-plan view skipped them: QA r16)
 	_draw_room_tags()
+	_draw_ladders()
 	array_view.draw()
 	_draw_find()
 	_draw_storage_rooms()
@@ -5613,6 +5665,7 @@ func _draw_editor_now() -> void:
 		["plate", "bolted plate: armour you placed"],
 		["walk", "crew walk routes"],
 		["door", "door (Doors tool: D)"],
+		["ladder", "ladder to the deck above or below"],
 		["stop", "must fix: striped"],
 		["advice", "advice: dashed"],
 	]
@@ -5668,6 +5721,8 @@ func _draw_editor_now() -> void:
 			"door":
 				ed.draw_line(Vector2(kx + 11, y), Vector2(kx + 11, y + 14), WALL_LINE, 3.0)
 				ed.draw_rect(Rect2(kx + 8, y + 3, 6, 8), DOOR_COLOR)
+			"ladder":
+				_ladder_mark(Rect2(kx - 18, y - 1, 32, 32), true)
 			"stop":
 				ed.draw_rect(sw, Color(0, 0, 0, 0.5))
 				_hatch(sw, Color(BAD_COLOR, 0.8))
@@ -5895,11 +5950,6 @@ func _draw_doors() -> void:
 				var a := r.position + (Vector2(r.size.x, 0) if d.x == 1 else Vector2(0, r.size.y))
 				var b := r.end
 				_ed.draw_line(a, b, WALL_LINE, maxf(2.0, _ed_cs * 0.1))
-	for k: Vector4i in doors:
-		if Doorways.is_deck_hatch(k) and (k.y == layer or k.y == layer - 1):
-			_draw_door_mark(k, DOOR_COLOR, false)
-
-
 
 func _draw_door_spots() -> void:
 	var lay := _layout()
@@ -6198,6 +6248,33 @@ func _draw_room_tags() -> void:
 			ed.draw_circle(tag, 8.0, Color(0.02, 0.03, 0.05, 0.95))
 			ed.draw_arc(tag, 8.0, 0, TAU, 16, sc, 1.5)
 			ed.draw_string(font, tag + Vector2(-3.5, 4.5), SEAT_DIGIT.get(e[1], "?"), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, sc)
+
+
+## Ladders stand above the room icons, at the right edge of their cell: an arrow
+## up or down. Under a small room's icon nobody saw them (29 Dec).
+func _draw_ladders() -> void:
+	if door_mode:
+		return
+	for k: Vector4i in doors:
+		if not Doorways.is_deck_hatch(k) or (k.y != layer and k.y != layer - 1):
+			continue
+		var at := Vector3i(k.x, layer, k.z)
+		var r := _cell_rect(at)
+		var a = _owner.get(at)
+		if a != null and DesignLib.is_weapon(cells[a][0]):   # clear of the sign that says who fires it
+			var all := _cell_rect(a, DesignLib.footprint(cells[a][0], cells[a][3]))
+			r = Rect2(all.end - r.size, r.size)
+		_ladder_mark(r, k.y == layer)
+
+
+func _ladder_mark(r: Rect2, up: bool) -> void:
+	var side := clampf(r.size.x * 0.46, 8.0, 18.0)
+	var box := Rect2(r.end.x - side, r.position.y if up else r.end.y - side, side, side)
+	_ed.draw_rect(box, Color(0.02, 0.03, 0.05, 0.95))
+	_ed.draw_rect(box, DOOR_COLOR, false, 1.0)
+	var c := box.get_center()
+	var h := side * (0.28 if up else -0.28)
+	_ed.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -h), c + Vector2(-side * 0.32, h), c + Vector2(side * 0.32, h)]), DOOR_COLOR)
 
 
 ## One room tag: FTL icon on a dark badge, name under it if it fits.
@@ -6631,6 +6708,9 @@ func _load(n: String) -> void:
 	_fs_fresh = false
 	_one_told.clear()
 	var d := DesignLib.get_design(n)
+	_last_put = null
+	if layer != 0:
+		_set_layer(0)   # not on the deck the last ship was left on
 	_side_open = false
 	_fold_last = null
 	_apply_design(d)
@@ -7713,17 +7793,30 @@ func _selftest_run6(fails: Array) -> void:
 			break
 	if _added.size() != 2 or _added_t <= 0.0 or not _added.all(func(q): return cells[_owner[q]][0] == "medbay_s"):
 		fails.append("the medbay Fix marks %s" % [_added])
-	# Mirror: the second medbay is explained, once.
+	# Mirror never doubles what a ship needs once, and says so, once.
 	_new()
 	var keep_m := mirror
 	mirror = true
 	_set_tool("medbay_s")
 	_place(Vector3i(4, 0, 0))
-	if not _status.tooltip_text.begins_with("One medbay is enough"):
-		fails.append("two mirrored medbays, status: " + _status.tooltip_text)
+	if not _status.tooltip_text.contains("Mirror does not double a medbay.") or cells.values().filter(func(e): return e[0] == "medbay_s").size() != 1:
+		fails.append("a medbay placed with Mirror on, status: " + _status.tooltip_text)
 	_place(Vector3i(8, 0, 0))
-	if _status.tooltip_text.begins_with("One medbay"):
+	if _status.tooltip_text.contains("Mirror does not"):
 		fails.append("the medbay line is said twice")
+	# A second deck: the ladder is named, the new room is seen from the side,
+	# and the next ship opens on the crew deck.
+	_load("Vanguard")
+	_set_layer(1)
+	_set_tool("medbay_s")
+	_place(Vector3i(-4, 1, 0))
+	if not _status.tooltip_text.contains("Its ladder comes up from the "):
+		fails.append("a room on deck +1 does not say how to get there: " + _status.tooltip_text)
+	if _side_cells()[Vector2i(1, 0)][1] != "medbay_s":
+		fails.append("the side view hides the room just placed behind a %s" % _side_cells()[Vector2i(1, 0)][1])
+	_load("Citadel")
+	if layer != 0:
+		fails.append("a ship opens on deck %d" % layer)
 	mirror = keep_m
 
 

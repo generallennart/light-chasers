@@ -471,6 +471,8 @@ func _go() -> void:
 			await _deals()
 		"lost":
 			await _lost()
+		"beaten":
+			await _beaten()
 		"wreck":
 			await _wreck()
 		"yours":
@@ -739,6 +741,27 @@ func _wreck() -> void:
 		else:
 			_say("no wreck of %s" % row[0])
 		await _wait(8.0)
+
+
+## An enemy you beat stays as a wreck: its machines run down, near, farther off, under
+## your guns; and a friend's beside them, which has its bell instead.
+func _beaten() -> void:
+	var c: Vector3 = _s.global_position
+	var f: Vector3 = -_s.global_basis.z
+	var r: Vector3 = _s.global_basis.x
+	var foes := 1 - int(_s.team)
+	for row in [["an ENEMY 300 m off", foes, 300.0, false], ["an ENEMY 700 m off", foes, 700.0, false], ["an ENEMY 300 m off, our guns firing", foes, 300.0, true], ["a FRIEND 300 m off", int(_s.team), 300.0, false]]:
+		var o := _spawn(row[1], c + f * row[2] + r * 40.0)
+		await _wait(2.0)
+		_say("%s becomes a wreck" % row[0])
+		_no_bridge(o)
+		for k in 6:
+			if row[3]:
+				for i in _s.types.size():
+					if Defs.MODULES[_s.types[i]].has("weapon"):
+						Sfx.weapon(_s.types[i], _s.to_global(_s.cell_pos(i)))
+			await _wait(1.0)
+		o.visible = false
 
 
 ## On foot: where a fire and a hole are, a part that works again, one that is gone.
