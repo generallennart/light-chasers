@@ -355,7 +355,13 @@ func _draw() -> void:
 			roof = Gunnery.roof_gun_words(_ship, mine)
 		if roof != "":
 			draw_string(font, Vector2(10, _base.y - 36), roof, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.85, 0.85, 0.9))
-		draw_string(font, Vector2(10, _base.y - 8), "Alt frees the mouse: click a part: it is the TARGET PART", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.7, 0.7, 0.8))
+		# The part under the pointer, before the click: does it lie deep?
+		var part := _part_at(get_local_mouse_position() / _scale) if mine and _ship.team != mine.team else -1
+		var deep := deep_words.of(_ship, part, mine.global_position) if part >= 0 else ""
+		if deep != "":
+			draw_string(font, Vector2(10, _base.y - 8), "%s · %s" % [Clarity.part_name(_ship.types[part]).to_upper(), deep], HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color.WHITE)
+		else:
+			draw_string(font, Vector2(10, _base.y - 8), "Alt frees the mouse: click a part: it is the TARGET PART", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.7, 0.7, 0.8))
 	elif _door_control():
 		_draw_doors(font)
 	else:
@@ -526,17 +532,26 @@ func _gui_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		var pos: Vector2 = event.position / _scale
-		var best := -1
-		for i in _ship.cells.size():
-			if _ship.hp[i] > 0.0 and _part_rect(i).grow(2).has_point(pos):
-				if best < 0 or _ship.cells[i].y > _ship.cells[best].y:
-					best = i
+		var best := _part_at(pos)
 		if best >= 0:
 			var me: Dictionary = controller.my()
 			var mine = arena.ships.get(me.get("ship", 0), arena.ships.get(me.get("walk", 0)))
 			# Clicking the declared tile again clears it.
 			controller.declare_tile(_ship.ship_id, -1 if mine and mine.target_module == best else best)
 			accept_event()
+
+
+var deep_words := DeepWords.new()
+
+
+## The part under this place of the plan, -1 = none; of two the upper one.
+func _part_at(pos: Vector2) -> int:
+	var best := -1
+	for i in _ship.cells.size():
+		if _ship.hp[i] > 0.0 and _part_rect(i).grow(2).has_point(pos):
+			if best < 0 or _ship.cells[i].y > _ship.cells[best].y:
+				best = i
+	return best
 
 
 ## Control room (G answer 28): seated there with the room's door control

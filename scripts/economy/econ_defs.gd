@@ -46,6 +46,7 @@ const RECIPES := {
 	"laser_l":  {"ferrite": 90, "lumen": 80},
 	"laser_base": {"ferrite": 42, "lumen": 32},
 	"laser_heavy": {"ferrite": 60, "lumen": 40},
+	"lookout":  {"ferrite": 210, "volatiles": 70},   # 350, as bought (Roof)
 	"cannon_lite": {"ferrite": 20, "lumen": 4},
 	"cannon_m": {"ferrite": 74, "lumen": 10},
 	"cannon_l": {"ferrite": 182, "lumen": 22},
@@ -126,7 +127,8 @@ const SUBSTITUTE := {
 }
 ## Built first when a print cannot be paid in full, so a ship with ghost
 ## parts can always fly.
-const CRITICAL := ["helm", "bridge", "command", "reactor", "thruster", "reactor_l", "thruster_l", "core_s", "thruster_s"]
+const CRITICAL := ["helm", "bridge", "command", "reactor", "thruster", "reactor_l", "thruster_l", "core_s", "thruster_s",
+	"jump", "jump_l"]   # launched early a Vanguard flew 35 km to a gate it could not use (crew, 28 Dec)
 
 # --- Gathering ------------------------------------------------------------------
 ## Value per second per mining laser on a good source (45 per minute).

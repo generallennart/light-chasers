@@ -74,6 +74,7 @@ var _was_at: Dictionary = {}   # host: team -> {system: true}, the step before
 var surveyed: Dictionary = {}
 ## Synced: team -> Survey Data (the research counter).
 var survey_data: Dictionary = {}
+var _data_told := {}   # team -> its first survey line said what the number is for
 ## Synced: team -> Array of enemy ship ids that team's sensors see now.
 var contacts: Dictionary = {}
 var wrecks_seen: Dictionary = {}   # team -> ids of the wrecks its sensors see now (every peer; no memory, like ships)
@@ -1261,7 +1262,9 @@ func step(delta: float) -> void:
 				if surveyed[team][sys] >= SURVEY_TIME:
 					survey_data[team] += SURVEY_FULL
 					changed = true
-					_announce_team(team, "Survey of %s complete (+%d Survey Data)" % [system(sys).name, SURVEY_FULL])
+					if sys != home_system(team):   # your own home is no news (vision, 29 Dec)
+						_announce_team(team, "Survey of %s complete (+%d Survey Data%s)" % [system(sys).name, SURVEY_FULL, "" if _data_told.has(team) else ": counts on the end table"])
+						_data_told[team] = true
 	for team in _was_at:   # the last ship leaves or is lost: this is what the team saw
 		for sys in _was_at[team]:
 			if not present.get(team, {}).has(sys):
@@ -2690,11 +2693,17 @@ func _label_blocked(r: Rect2, gy: float = 4.0) -> bool:
 	return Clarity.notice_now().size.x > 0.0 and Clarity.notice_now().intersects(g)
 
 
+## The small news: a leader may pass behind it (it is drawn over names).
+static func _is_news(b: Rect2) -> bool:
+	return b in Clarity.side_notices or Clarity.notice_now().size.x > 0.0 and Clarity.notice_now().encloses(b.grow(-2.0))
+
+
 func _line_under_hud(a: Vector2, b: Vector2) -> bool:
+	var huds: Array = Clarity.all_blocks().filter(func(r: Rect2) -> bool: return not _is_news(r)) + Clarity.card_windows
 	var n := maxi(1, int(a.distance_to(b) / 6.0))
 	for i in n + 1:
 		var q := a.lerp(b, float(i) / n)
-		if _label_blocked(Rect2(q - Vector2(2, 2), Vector2(4, 4))) or Clarity.under_marks(Rect2(q - Vector2(2, 2), Vector2(4, 4))):
+		if huds.any(func(r: Rect2) -> bool: return r.intersects(Rect2(q, Vector2.ZERO).grow(6.0))) or Clarity.under_marks(Rect2(q - Vector2(2, 2), Vector2(4, 4))):
 			return true
 	return false
 
@@ -3277,7 +3286,8 @@ func _declutter_labels() -> void:
 	var kinds := {}   # hazard kind -> shown already (the nearest one)
 	var hazards_shown := 0   # at most HAZARD_LINES_MAX hazard lines at once
 	var discs := _star_discs(cam, split)
-	var huds: Array[Rect2] = Clarity.all_blocks()
+	# Leaders may pass behind small news, or a name would jump when a line comes.
+	var huds: Array[Rect2] = Clarity.all_blocks().filter(func(b: Rect2) -> bool: return not _is_news(b))
 	var own_now := Clarity.own_ship_now()
 	_flat_layer()
 	var arriving := Clarity.since_arrival < ARRIVE_ONE
@@ -3307,14 +3317,15 @@ func _declutter_labels() -> void:
 				_bare_dots.append([it[5], it[1].modulate])
 			continue
 		var r0: Rect2 = it[2]
-		if Clarity.fight_now and not Clarity.informed and _waits_in_fight(it[1]):
+		# In peace only dangers wait ("NAME · effect"): a place keeps its name.
+		if (Clarity.fight_now or Clarity.names_wait and " · " in str(it[1].text)) and not Clarity.informed and _waits_in_fight(it[1]):
 			it[1].visible = false
 			it[1].set_meta("declutter_hidden", true)
 			continue
 		# A crowded arrival: one label per kind of hazard in view, the
 		# nearest (vision on QA r10: six stacked world labels). The others
 		# keep their look in space and get their label as you come closer.
-		if Clarity.fight_now and it[1].has_meta("region_f") and not _region_soon(it[1]):
+		if (Clarity.fight_now or Clarity.names_wait and not Clarity.informed) and it[1].has_meta("region_f") and not _region_soon(it[1]):
 			it[1].visible = false
 			it[1].set_meta("declutter_hidden", true)
 			continue
@@ -3322,7 +3333,7 @@ func _declutter_labels() -> void:
 		# At most three hazard lines at once (vision, QA r11: five piled on
 		# the star at arrival). The nearest three show; the rest join as you
 		# come closer and they become the nearest.
-		if kind != "" and (kinds.has(kind) or hazards_shown >= HAZARD_LINES_MAX or (Clarity.fight_now and it[1].has_meta("star_reach") and not _star_soon(it[1]))):
+		if kind != "" and (kinds.has(kind) or hazards_shown >= HAZARD_LINES_MAX or ((Clarity.fight_now or Clarity.names_wait and not Clarity.informed) and it[1].has_meta("star_reach") and not _star_soon(it[1]))):
 			it[1].visible = false
 			it[1].set_meta("declutter_hidden", true)
 			continue
@@ -3348,7 +3359,7 @@ func _declutter_labels() -> void:
 		var steps: Array = [Vector2.ZERO]
 		var plain_disc: bool = str(it[1].text).begins_with("JUMP") \
 			or it[1].has_meta("site")   # you often fly right at it: it steps off the aim ring; a gate never loses its name to another place in its direction (28 Dec)
-		if hazard or plain_disc or it[1].has_meta("steps_aside"):   # (a landmark keeps its name when you aim at it)
+		if hazard or plain_disc or it[1].has_meta("steps_aside") or it[1].has_meta("label_tab"):   # (a landmark keeps its name when you aim at it, a far star when you ask with TAB)
 			# Nearest first: sideways, then up/down, then both (a crowded
 			# 1280x720 sun view lost the meteor label: vision sun-shield r2).
 			for kk in range(0, 7):
@@ -3384,7 +3395,7 @@ func _declutter_labels() -> void:
 			r = Rect2(r0.position + dv, r0.size)
 			# A full row clear above/below HUD rows (vision, WR stills: the
 			# belt line sat 12 px over the key row and read as part of it).
-			clash = _label_blocked(r, LABEL_HUD_GAP_Y) or Clarity.under_marks(r.grow(6.0))   # combat marks win, and the plate is drawn 6 px wider
+			clash = _label_blocked(r, LABEL_HUD_GAP_Y) or Clarity.news_now().intersects(r.grow_individual(4.0, LABEL_HUD_GAP_Y, 4.0, LABEL_HUD_GAP_Y)) or Clarity.under_marks(r.grow(6.0))   # combat marks win, and the plate is drawn 6 px wider
 			if not clash and Clarity.incoming_keep.size.x > 0.0 and Clarity.incoming_keep.grow_individual(4.0, LABEL_HUD_GAP_Y, 4.0, LABEL_HUD_GAP_Y).intersects(r):
 				clash = true
 			# Never on the aim ring (vision, WR gap still: the belt line's

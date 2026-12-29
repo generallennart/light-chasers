@@ -56,7 +56,7 @@ const FIXED := [
 	["", LETTER, [KEY_T], "Lock on to the next enemy"],
 	["", LETTER, [KEY_M], "Map (hold CTRL there: more about a system)"],
 	["", LETTER, [KEY_Y], "Trade, shipyard, base"],
-	["", LETTER, [KEY_V], "Ping what you point at (or middle click)"],
+	["", LETTER, [KEY_V], "Mark what you point at (or middle click)"],
 	["", LETTER, [KEY_ALT], "Free the mouse"],
 	["", LETTER, [KEY_B], "Bots on ships without a player (host)"],
 	["", LETTER, [KEY_F1], "Help, then ENTER: the one-page sheet"],
