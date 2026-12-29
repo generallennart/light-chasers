@@ -8504,7 +8504,7 @@ func _wakes_home() -> String:
 	var full: float = b.hp[i]
 	var air: Dictionary = b.air.duplicate()
 	var out := ""
-	for what: String in ["hole", "none", "lost"]:
+	for what: String in ["hole", "none", "lost", "hurt", "too_long"]:
 		arena.crew[1].merge({"ship": 0, "walk": 0, "seat": "", "dead": 5.0}, true)
 		arena._sync_crew.rpc(arena.crew)
 		await _wait(0.4)
@@ -8518,6 +8518,10 @@ func _wakes_home() -> String:
 			if what != "hole":
 				b.hp[i] = 0.0
 			b.ghost[i] = 1 if what == "lost" else 0
+			if what == "hurt":   # too hurt for any work
+				arena.crew[1].hp = Defs.CREW_HP * 0.2
+			if what == "too_long":   # told that way and work take 40 s: in this Outpost no place is farther than 7 s
+				over._secs = [b, over.cure(b, here), Defs.game_time(), 40.0]
 			b.breaches = {hole: 0.0} if what == "hole" else {}
 			for q: Vector3i in ShipInterior.tiles(b):
 				b.air[q] = 3.0 if what != "hole" or Hazards.same_room(b, here, q) else 100.0
@@ -8543,21 +8547,27 @@ func _wakes_home() -> String:
 			arena._sync_crew.rpc(arena.crew)
 			_ctl.bot_keys[Keybinds.key("fix")] = true
 			var at_s := {}
+			var safe := []
 			while Defs.game_time() - t0 < 60.0 and not at_s.has("60 % air"):
 				var t := Defs.game_time() - t0
 				var tile := ShipInterior.tile_of(_ctl._walk_pos)
+				if b.has_power() and safe.is_empty() and t - float(at_s.get("power", [t])[0]) > 0.6:
+					safe = _ctl.walk_hud.air_drawn
+					await _snap("wakes_power_back", true)
 				for m: Array in [["power", b.has_power()], ["no more harm", not Hazards.breath(b, tile, arena.crew[1]).hurts and b.has_power()], ["20 % air", b.air.get(tile, 0.0) >= 20.0], ["60 % air", b.air.get(tile, 0.0) >= 60.0]]:
 					if m[1] and not at_s.has(m[0]):
 						at_s[m[0]] = [snappedf(t, 0.1), roundi(arena.crew[1].hp)]
 				await _wait(0.05)
 			_ctl.bot_keys.erase(Keybinds.key("fix"))
-			print("[hints] awake at home, done as told: ", at_s, " reactor ", b.hp[i], " of ", b.max_hp[i], " counted ", over.cure_secs(b, at, ["BROKEN", i, goal]))
+			if safe.is_empty() or safe[0] != "POWER BACK · air returns, this room is safe":
+				out = "awake at home, the reactor runs again: the plate says %s" % [safe]
+			print("[hints] awake at home, done as told: ", safe, at_s, " reactor ", b.hp[i], " of ", b.max_hp[i], " counted ", over.cure_secs(b, at, ["BROKEN", i, goal]))
 		print("[hints] awake at home, %s: %s | arrow '%s' | way %s, %.0f m, %.0f s; mend %.0f hp; health %.0f to %.0f" % [what, said, led, "none" if way == null else "yes", far, far / Defs.WALK_SPEED, b.max_hp[i], hp0, arena.crew[1].hp])
 		if out == "" and (said.size() != 4 or not str(said[0]).begins_with("NO AIR HERE: you last ")):
 			out = "awake at home without air, %s: the plate says %s" % [what, said]
 		if out == "" and led.begins_with("AIR") != (what == "hole"):
 			out = "awake at home without air, %s: the arrow says '%s'" % [what, led]
-		if out == "" and (said[1][0] == "Y") != (what == "lost"):
+		if out == "" and (said[1][0] == "Y") != (what in ["lost", "hurt", "too_long"]):
 			out = "awake at home, no room with air, %s: the order is %s" % [what, said[1]]
 		b.ghost[i] = 0
 		b.hp[i] = full

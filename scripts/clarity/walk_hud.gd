@@ -1143,6 +1143,10 @@ func _air_plate(vs: Vector2, seated: bool) -> void:
 		return
 	if _breath.is_empty():
 		return
+	if not seated and _t - _safe_at < SAFE_SAYS and _breath.back and not _burns:
+		air_small = true
+		air_drawn = [_safe_words(), ["", ""], _small_plate(vs, _safe_words(), false, true), -1.0]
+		return
 	var words := ""
 	var act := []
 	var ends := -1.0
@@ -1277,8 +1281,32 @@ func _look_woke() -> void:
 	if _was_dead:
 		_was_dead = false
 		woke = true
-	if woke and (Hazards.good_air(on, here) or Hazards.breath(on, here, me).left < 0.0):
+		_woke_why = ""
+	if not woke:
+		return
+	var air := Hazards.breath(on, here, me)
+	if air.why != "":
+		_woke_why = air.why
+	if Hazards.good_air(on, here) or air.left < 0.0:
 		woke = false
+		if air.back and _woke_why != "":   # mended: from this second the room hurts nobody
+			_safe_at = _t
+
+
+## What brought the air back, once and white, where the plate stood (vision, 29 Dec).
+const SAFE_SAYS := 4.0   # s
+var _woke_why := ""
+var _safe_at := -100.0
+
+func _safe_words() -> String:
+	var what := "AIR BACK"
+	if _woke_why.ends_with("has no power"):
+		what = "POWER BACK"
+	elif _woke_why.begins_with("HULL BREACH"):
+		what = "BREACH SEALED"
+	elif _woke_why.begins_with("FIRE"):
+		what = "FIRE OUT"
+	return what + " · air returns, this room is safe"
 
 
 const CURE_SPARE := 3.0   # s to spare on the way to the repair that brings the air back
@@ -1295,7 +1323,8 @@ func _woke_plate(vs: Vector2) -> void:
 	if not leaving:
 		var mend: Array = controller._crew_overlay.cure(on, ShipInterior.tile_of(controller._walk_pos))
 		# Only a repair that fits into the seconds left is an order (vision, 29 Dec).
-		var fits: bool = not mend.is_empty() and controller._crew_overlay.cure_secs(on, controller._walk_pos, mend) < last - CURE_SPARE
+		# Too hurt for it the arrow leads nobody there: then it is none either.
+		var fits: bool = not mend.is_empty() and controller._crew_overlay._fit_for(on, mend[2]) and controller._crew_overlay.cure_secs(on, controller._walk_pos, mend) < last - CURE_SPARE
 		var ship_out: String = arena.economy.rejoin_hint(int(controller.my().team)) if not fits and Outpost.is_base(on) and arena.economy else ""
 		if ship_out.begins_with("take") or ship_out.begins_with("join"):   # a ship has air
 			var cause := "the reactor is " + ("gone" if mend.is_empty() else "broken") if why.ends_with("has no power") else "no room has air"
