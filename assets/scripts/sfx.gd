@@ -47,7 +47,7 @@ const MIX := {
 	"warhead_load": [-7.0, 40.0], "warhead_doors": [-2.0, 150.0], "warhead_doors_loop": [-10.0, 60.0], "warhead_away": [-3.0, 150.0], "warhead_burn_loop": [-4.0, 60.0],
 	"warhead_roar_loop": [-6.0, 0.0], "strange_near": [-11.0, 0.0], "strange_near_loop": [-3.5, 0.0], "strange_top_loop": [-10.0, 0.0], "warhead_roar_near_loop": [-12.0, 0.0], "warhead_crack": [-7.0, 80.0], "warhead_blast": [-1.0, 250.0], "warhead_blast_shield": [-7.0, 250.0],
 	"mine_rock_loop": [-13.0, 20.0], "mine_metal_loop": [-13.0, 20.0], "mine_piece": [-12.0, 25.0], "bin_stone": [-18.0, 20.0], "bin_metal": [-14.0, 20.0], "hold_full": [-11.0, 40.0],
-	"dock_out": [-9.0, 20.0], "dock_in": [-10.5, 20.0], "dock_work_loop": [-12.0, 20.0], "yard_loop": [-12.0, 60.0], "yard_done": [-10.5, 70.0],
+	"dock_out": [-9.0, 20.0], "dock_in": [-10.5, 20.0], "dock_work_loop": [-12.0, 20.0], "dock_has": [-14.0, 20.0], "crate_down": [-14.0, 20.0], "crate_last": [-15.0, 20.0], "part_paid": [-12.5, 0.0], "ship_paid": [-6.5, 0.0], "yard_loop": [-12.0, 60.0], "yard_done": [-10.5, 70.0],
 	"grinder_loop": [-3.0, 35.0], "grinder_jam": [-2.0, 40.0],
 	"jump_lost": [-3.0, 150.0], "hook_bite": [-7.0, 60.0], "tractor_grab": [-1.0, 60.0], "door_broken": [-4.0, 14.0],
 	# At the Core itself (near): lifted out, knocked loose, passed to a ship, set down in a vault, breaking.
@@ -128,7 +128,7 @@ const COUNT_HEARD := -55.0   # dB at the ear: softer, and it is too far off to c
 const COUNT_HOLD := 5000     # ms: counts that follow each other are one, the hum goes down once and comes back once (vision)
 ## Work is no fight, and space goes on sounding under it (WorkSound).
 const WORK := ["mine_rock_loop", "mine_metal_loop", "mine_piece", "bin_stone", "bin_metal", "hold_full",
-	"dock_out", "dock_in", "dock_work_loop", "yard_loop", "yard_done", "yard_lift",
+	"dock_has", "crate_down", "crate_last", "part_paid", "ship_paid", "dock_out", "dock_in", "dock_work_loop", "yard_loop", "yard_done", "yard_lift",
 	"kit_aboard", "post_unfold_loop", "post_part", "post_stands", "fab_press", "fab_ready", "load_switch", "plate_bolt"]
 ## UI clicks and building sounds count as crew & interface.
 const CREW_EXTRA := ["shell_home", "drone_roll_loop", "player_step", "lock_off", "seat_knock", "crew_call", "gun_mount", "step_out", "step_in", "view_moves", "mate_step", "spill_knock", "mate_aboard", "crew_fall", "zoltan_burst", "crystal_close", "crystal_open", "airless_loop", "drone_break", "hand_shot", "hand_shot_drone", "wake_medbay", "wake_clone", "wake_tick", "take_throw", "take_drop", "door_bolt", "door_unbolt", "door_pry_loop", "tele_out", "tele_in", "pod_launch", "pod_land", "spike_hit", "hatch_force_loop", "eva_out", "eva_in", "ui_hover", "ui_back", "ui_click", "build_place", "build_remove", "build_invalid", "deal_done", "shield_back"]

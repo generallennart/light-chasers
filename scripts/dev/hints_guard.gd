@@ -95,7 +95,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _tips_wait, _news_soft, _drive_ring, _goal_fight, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _base_sees, _dead_base, _no_command, _roof_small, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _near_far, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _no_cockpit, _seat_pays, _every_page, _hit_marks, _blocked, _line_gap, _tractor_jump, _even_duel, _empty_seats, _news_bright, _gate_named, _names_wait, _fog_lifts, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _end_orders, _deep_scan, _seat_gone, _dead_waits, _shot_off, _fires_at_us, _fires_at_helm, _who_holds, _gas_flash, _unheard, _star_wakes, _let_go, _one_thud, _near_voice, _count_room, _long_rock, _deck_falls, _yard_lifts, _shell_back, _not_yours, _core_and_seat, _door_drone, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dock_words, _mast, _own_marks, _friend_before, _mate_lost, _called_away, _told_grey, _arc_words, _news_still, _dense_tile, _deck_names, _deck_way, _finds, _vault_shuts, _greets, _jump_words, _dies]:
+	for part: Callable in [_goal, _tips_wait, _news_soft, _drive_ring, _goal_fight, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _base_sees, _dead_base, _no_command, _roof_small, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _near_far, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _no_cockpit, _seat_pays, _every_page, _hit_marks, _blocked, _line_gap, _tractor_jump, _even_duel, _empty_seats, _news_bright, _gate_named, _names_wait, _fog_lifts, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _end_orders, _deep_scan, _seat_gone, _dead_waits, _shot_off, _fires_at_us, _fires_at_helm, _who_holds, _gas_flash, _unheard, _star_wakes, _let_go, _one_thud, _near_voice, _count_room, _long_rock, _dock_reward, _deck_falls, _yard_lifts, _shell_back, _not_yours, _core_and_seat, _door_drone, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dock_words, _mast, _own_marks, _friend_before, _mate_lost, _called_away, _told_grey, _arc_words, _news_still, _dense_tile, _deck_names, _deck_way, _finds, _vault_shuts, _greets, _jump_words, _dies]:
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -8220,6 +8220,92 @@ func _count_room() -> String:
 		near.queue_free()
 	here.queue_free()
 	await _leave(was)
+	return bad
+
+
+## The dock has you: one clack as you come in, none when you begin there. Of many crates at
+## most six are heard, the last one always, the conveyor steps back meanwhile. A part paid
+## is one sound, a whole ship ends in the hatch, and the bell of a ship comes after it.
+func _dock_reward() -> String:
+	if DisplayServer.get_name() == "headless":
+		return "needs a display (xvfb): headless plays no sound, so it would pass whatever the code does"
+	var bad := ""
+	var e: Node = arena.economy
+	var base: Node = e.yard_of(int(_me.team))
+	var home: Vector3 = _me.global_position
+	var sys: int = _me.system
+	var rang := func(n: String) -> int: return Sfx._voices.get(n, []).size()
+	_me.system = base.system
+	var out: Vector3 = base.global_position + Vector3(0, base.radius + 900.0, 0)
+	var dock: Vector3 = base.global_position + Vector3(0, base.radius + 60.0, 0)
+	var got := []
+	for spot: Vector3 in [out, dock, out, dock]:   # in, out and in again at once: one clack
+		Sfx._voices.erase("dock_has")
+		for k in 30:
+			_me.global_position = spot
+			_me.velocity = Vector3.ZERO
+			await _wait(0.1)
+		got.append(rang.call("dock_has"))
+	print("[dock reward] clacks out, in, out, in: ", got)
+	if got != [0, 1, 0, 0]:
+		bad += "clacks out, in, out, in %s; " % [got]
+	Sfx._voices.erase("dock_has")
+	DockSound._has_t = -100.0
+	for k in 26:   # flies past at 60 m/s: in reach for 0.6 s
+		_me.global_position = dock if k >= 14 and k < 20 else out
+		_me.velocity = Vector3(60, 0, 0)
+		await _wait(0.1)
+	if rang.call("dock_has") != 0:
+		bad += "a clack for a ship that only flies past; "
+	Sfx._voices.erase("dock_has")
+	DockSound._ship = 0   # as if you came aboard here
+	for k in 20:
+		_me.global_position = dock
+		await _wait(0.1)
+	if rang.call("dock_has") != 0:
+		bad += "a clack for a ship that lay there already; "
+	DockSound._crates = 0
+	var heard := 0
+	var least := 0.0
+	for k in 14:
+		if DockSound.crate(arena, _me, base, base.global_position, k == 13):
+			heard += 1
+		await _wait(0.4)
+		least = minf(least, DockSound._room)
+	print("[dock reward] of 14 crates %d heard, the conveyor %.1f dB" % [heard, least])
+	if heard != 6 or least > -5.9:
+		bad += "of 14 crates %d heard, conveyor %.1f dB; " % [heard, least]
+	if DockSound.crate(arena, null, base, base.global_position, true):
+		bad += "a crate of somebody else is heard aboard your ship; "
+	await _wait(3.0)
+	if DockSound._room < -0.1:
+		bad += "the conveyor stays down; "
+	for n in ["ui:part_paid", "ui:ship_paid"]:
+		Sfx._voices.erase(n)
+	Sfx.news_rung.erase("ship_ready")
+	DockSound.paid(arena, 4, 0.6, true)
+	arena._ship_ready_heard()
+	var seen := {}   # a part's sound is over before the sweep is: count each as it comes
+	var early := 0
+	for k in 18:
+		await _wait(0.05)
+		for n in ["ui:part_paid", "ui:ship_paid"]:
+			for p in Sfx._voices.get(n, []):
+				if is_instance_valid(p):
+					seen.get_or_add(n, {})[p.get_instance_id()] = true
+		if k == 10:
+			early = int(Sfx.news_rung.get("ship_ready", 0))
+	var row := [seen.get("ui:part_paid", {}).size(), seen.get("ui:ship_paid", {}).size(), early]
+	for k in 60:
+		await _wait(0.1)
+		if int(Sfx.news_rung.get("ship_ready", 0)) > 0:
+			break
+	row.append(int(Sfx.news_rung.get("ship_ready", 0)))
+	print("[dock reward] parts, hatch, bell too early, bell: ", row)
+	if row != [4, 1, 0, 1]:
+		bad += "parts, hatch, bell too early, bell: %s; " % [row]
+	_me.system = sys
+	_me.global_position = home
 	return bad
 
 

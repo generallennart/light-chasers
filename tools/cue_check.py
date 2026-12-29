@@ -11,7 +11,7 @@ usage: tools/cue_check.py [assets/sfx]      (standard library only)
 import array, cmath, glob, math, os, re, sys, wave
 
 CUES = ["strange_near", "strange_near_loop", "strange_top_loop", "warhead_doors", "warhead_doors_loop", "warhead_away", "warhead_burn_loop", "warhead_roar_loop", "warhead_roar_near_loop", "warhead_crack", "warhead_blast", "warhead_blast_shield",
-        "rocket_rattle", "base_blow", "sonar_ping", "low_air", "spike_snap", "post_blow", "mate_aboard", "sling_go", "zoltan_burst", "crystal_close", "crystal_open", "airless_loop", "pd_fire", "pd_drone", "crew_fall", "drone_break", "dock_out", "dock_in", "dock_work_loop", "yard_loop", "yard_done",
+        "rocket_rattle", "base_blow", "sonar_ping", "low_air", "spike_snap", "post_blow", "mate_aboard", "sling_go", "zoltan_burst", "crystal_close", "crystal_open", "airless_loop", "pd_fire", "pd_drone", "crew_fall", "drone_break", "dock_has", "crate_down", "crate_last", "part_paid", "ship_paid", "dock_out", "dock_in", "dock_work_loop", "yard_loop", "yard_done",
         "mine_rock_loop", "mine_metal_loop", "mine_piece", "bin_stone", "bin_metal", "hold_full",
         "jump_lost", "cloak_go", "cloak_back", "hook_bite", "tractor_grab", "door_broken",
         "core_grab", "core_drop", "core_loose_good", "core_loose_bad", "core_handoff", "core_set", "core_break",
@@ -174,6 +174,10 @@ TOGETHER += [("post_silent", b) for b in ("post_blow", "base_blow", "team_out_ba
 TOGETHER += [(a, b) for a in ("post_blow", "post_silent", "base_blow") for b in ("rocket_rattle", "shield_down", "alarm_hit_on_you", "alert_breach", "alert_reactor")]
 TOGETHER += [("fab_press", b) for b in DANGER_LOOPS + ["yard_loop", "door_bolt", "door_close", "hit_hull", "footstep_metal", "fab_ready"]]
 TOGETHER += [("fab_ready", b) for b in ("dock_out", "dock_in", "door", "door_close", "door_bolt", "spike_hit", "put_down")]
+# The reward at the dock (v0.25).
+TOGETHER += [("dock_has", b) for b in ("dock_out", "dock_in", "man_station", "view_moves", "put_down", "seat_knock", "hit_hull", "door_bolt", "crate_down", "gun_mount", "lock_off")]
+TOGETHER += [(a, b) for a in ("crate_down", "crate_last") for b in ("dock_out", "dock_in", "bin_stone", "bin_metal", "hit_hull", "part_paid", "ship_paid", "yard_done", "hold_full", "put_down", "door_bolt", "spike_hit", "pod_land")]
+TOGETHER += [(a, b) for a in ("part_paid", "ship_paid") for b in ("yard_done", "yard_lift", "ship_ready", "deal_done", "hit_hull", "plate_bolt", "vault_shut", "door_bolt", "spike_hit", "pod_land", "hand_shot", "dock_out")] + [("part_paid", "ship_paid")]
 TOGETHER += [("load_switch", b) for b in ("dry_click", "ui_lock", "man_station", "view_moves", "beam_tick", "charge_armed")]
 TOGETHER += [("plate_bolt", b) for b in ("hand_shot", "hand_shot_drone", "saw_cut_loop", "door_pry_loop", "hatch_force_loop", "repair_loop", "put_down", "grinder_loop")]
 TOGETHER += [("dock_work_loop", "yard_loop"), ("yard_done", "hit_heavy"), ("yard_done", "hit_hull"), ("yard_done", "spike_hit"), ("yard_done", "explosion_small")]

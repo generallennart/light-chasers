@@ -1135,3 +1135,16 @@ out("shell_home", [[L(F("ev", 854481), dur=0.6, pitch=0.8, hp=220, sat=14, fout=
 # A tractor lets go: a crossbow let loose, slowed, and long steel strings under load that swing free. The opposite of the clamp that took you.
 out("tractor_free", [[L(S("crossbow1,carbonbolt,atbow"), dur=0.6, pitch=0.42, hp=190, lp=1500, sat=8, fout=0.7, snap=True),
     L(S("piano 1805 gesture strings impact heavy metal bar 02"), start=0.0, at=0.03, dur=1.2, pitch=0.8, hp=200, lp=3500, gain=-5, fout=0.9, snap=True)]], tilt=(0.5, 0.5))
+
+# ---- v0.25: the reward at the dock (specs/sound-reward-plan.md) ---------------------------------
+# A crate from your hold is set down in the Outpost: a full steel toolbox set down on a floor, made bigger and duller. The last one is fuller.
+BOX = S("Metal Hit Sweeteners Library/Toolbox - DROP")
+out("crate_down", [[L(BOX, start=t, dur=0.42, pitch=0.7, hp=170, lp=3200, fout=0.25)] for t in (0.10, 3.62, 5.32, 7.24, 8.90, 12.38, 15.86)], tilt=(0.4, 0.4), peak=-3.0)
+out("crate_last", [[L(BOX, start=t, dur=0.75, pitch=0.55, hp=140, lp=3200, sat=4, fout=0.45)] for t in (1.89, 14.13)], tilt=(0.4, 0.4), peak=-3.0)
+# A part of the ship your team saves for is paid: a steel bar slides back into its steel stand, slowed. It must not ring: no slot machine.
+GYMB = S("Barbell steel bar, place back in metal stand")
+out("part_paid", [[L(GYMB, start=t, dur=0.42, pitch=0.6, hp=190, lp=4200, sat=6, fin=0.05, fout=0.22)] for t in (1.10, 4.12, 8.24, 11.46, 16.61, 20.05)], tilt=(0.4, 0.4), peak=-3.0)
+# ... and the whole ship is paid: a tank's hatch falls shut.
+out("ship_paid", [[L(S("Cromwell_t9_Var_SFX_Loaders_Hatch"), start=1.13, dur=1.0, pitch=0.85, hp=130, sat=5, fout=0.5)]], tilt=(0.5, 0.5), peak=-3.0)
+# Your dock has you: a hard case set down, slow and dull, one soft clack.
+out("dock_has", [[L(S("OBJLug_CaseDown_Concrete12"), start=0.02, dur=0.35, pitch=0.6, hp=170, lp=900, sat=6, fout=0.25, fin=0.012)]], tilt=(0.5, 0.5), peak=-3.0)

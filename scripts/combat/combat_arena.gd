@@ -5501,6 +5501,9 @@ func ready_ears(id: int, peer: int) -> Array:
 
 @rpc("authority", "reliable")
 func _ship_ready_heard() -> void:
+	var after: int = DockSound._paid_ms + 1200 - Time.get_ticks_msec()   # the hatch first, then the bell (vision)
+	if after > 0 and after < 3000:
+		await get_tree().create_timer(after / 1000.0, false).timeout
 	Sfx.news("ship_ready", 1)
 
 
