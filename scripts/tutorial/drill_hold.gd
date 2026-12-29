@@ -458,7 +458,7 @@ func steps() -> Array:
 			"solve": func(): await _shoot_until(func(): return _raiders().size() < RAIDERS.size(), 100.0), "limit": 130.0},
 		{"id": "reactor", "enter": func():
 				beat_arm()
-				_break_reactor(), "sheet": 0.0, "sheet_keep": ["labels"], "sheet_pre": beat_pre, "sheet_post": beat_post, "sheet_out": func(): return [_shot_box(_me_at(_own_base()), -60.0, 610.0)],
+				_break_reactor(), "sheet": 0.0, "sheet_keep": ["labels"], "sheet_pre": beat_pre, "sheet_post": beat_post, "sheet_out": func(): return [_shot_box(((_me_at(_own_base()) as Vector3) + _own_base().global_transform * _own_base().cell_pos(_heart())) * 0.5, 38.0, 760.0)],
 			"text": "One down, but your **reactor** broke: no power for the guns. Stand up with {MAN}, go there and hold {FIX}.",
 			"check": _reactor_up, "skip": func(): _own_base().set_module_hp.rpc(_reactor, _own_base().max_hp[_reactor]),
 			"progress": func(): return _own_base().hp[_reactor] / (_own_base().max_hp[_reactor] * RUNS) if _reactor >= 0 else 0.0,
