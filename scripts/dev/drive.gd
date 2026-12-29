@@ -683,6 +683,14 @@ func _do(line: String) -> void:
 				var m: String = a.economy.rock_info[i].material
 				if (m == w[1] or w[1] == "rare" and Items.is_rare(m)) and a.rock_nodes[i] != null and a.rock_nodes[i].is_visible_in_tree() and a.rocks[i][1] < 20.0 and (best < 0 or a.rocks[i][1] > a.rocks[best][1]):
 					best = i
+			if best < 0 and Items.is_rare(w[1]):   # none here: a Ferrite rock becomes one, before its first cut
+				for i in a.rocks.size():
+					if a.economy.rock_info[i].material == "ferrite" and a.rock_nodes[i] != null and a.rock_nodes[i].is_visible_in_tree() and a.rocks[i][1] < 20.0 and (best < 0 or a.rocks[i][1] > a.rocks[best][1]):
+						best = i
+				if best >= 0:
+					a.economy.rock_info[best].material = w[1]
+					a.rock_nodes[best].get_node("Studs").free()
+					a.economy.view.dress(a.rock_nodes[best], w[1], a.rocks[best][1], RandomNumberGenerator.new())
 			if best < 0:
 				print("[drive] no rock of ", w[1])
 				return
@@ -706,12 +714,17 @@ func _do(line: String) -> void:
 				for i in a.rocks.size():
 					if a.economy.rock_info[i].material == w[k] and a.rock_nodes[i] != null and (at < 0 or absf(a.rocks[i][1] - 9.0) < absf(a.rocks[at][1] - 9.0)):
 						at = i
-				if at < 0:
-					print("[drive] no rock of ", w[k])
-					continue
+				var made := at < 0   # none in this galaxy: a Ferrite rock with that ore on it
+				if made:
+					for i in a.rocks.size():
+						if a.economy.rock_info[i].material == "ferrite" and a.rock_nodes[i] != null and (at < 0 or absf(a.rocks[i][1] - 9.0) < absf(a.rocks[at][1] - 9.0)):
+							at = i
 				var c: Node3D = a.rock_nodes[at].duplicate()
 				a.add_child(c)
 				c.visible = true
+				if made:
+					c.get_node("Studs").free()
+					a.economy.view.dress(c, w[k], a.rocks[at][1], RandomNumberGenerator.new())
 				c.scale *= 9.0 / a.rocks[at][1]
 				c.global_position = me.global_transform * Vector3((k - (w.size() + 1) * 0.5) * 22.0, 4.0, -(n.call(1) + 9.0 + me.radius))
 				print("[drive] row ", w[k], " r ", a.rocks[at][1])
