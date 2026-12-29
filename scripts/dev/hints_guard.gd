@@ -1298,28 +1298,292 @@ func _seeds() -> String:
 	return out
 
 
-## Your system turns to strange matter: who has seen it begin is told again, once,
-## when its star has turned (before v0.22 only who knew nothing of it was told).
+## Your system turns to strange matter (vision, 29 Dec): everybody in it reads the
+## count, large, then small on the YOU plate, the card the same; whoever comes in
+## later too; the last minute once more only without a shield; then that it has turned.
 func _star_line() -> String:
 	var ph: Node = arena.galaxy.phenomena
+	var g = arena.galaxy
 	var sys := int(_me.system)
+	var team := int(_me.team)
+	var plate := func() -> String: return str(_ctl.plates.now.get("text", "")) if _ctl._notice.modulate.a > 0.5 and _ctl._notice.visible else ""
 	var read := []
 	var watch := func(secs: float) -> void:
 		var till: float = arena._time + secs
 		while arena._time < till:
-			var t: String = _ctl._notice.text if _ctl._notice.modulate.a > 0.5 else ""
-			if ("turning into strange" in t or "has turned to strange" in t) and (read.is_empty() or read[-1] != t):
-				read.append(t)
+			var now: String = plate.call()
+			if ("STRANGE MATTER" in now or "to strange" in now or "into strange" in now) and (read.is_empty() or read[-1] != now):
+				read.append(now)
 			await _wait(0.1)
+	var card := func() -> String:
+		for l: Array in arena.match_rules._hud.card_lines(sys, team):
+			if "STRANGE MATTER" in str(l[0]):
+				return str(l[0])
+		return ""
+	var small := func() -> String: return _ctl._body_warn._seed_line
+	var large := func() -> bool: return str(plate.call()).begins_with(StrangeWarn.NAME)
+	var out := ""
+	_calm_own()
 	ph.seed_system(sys, -1)
+	await watch.call(2.0)
+	await _snap("strange_begins", true)
+	if read.size() != 1 or not read[0].begins_with("STRANGE MATTER IN 6 min · leave this system\n" + StrangeWarn.SAFE) or not StrangeWarn.HOME in read[0]:
+		out = "a seed goes off at home: %s" % [read]
+	await watch.call(4.0)
+	if out == "" and not large.call():
+		out = "after 6 s '%s' stands in its place" % plate.call()
+	await watch.call(5.0)
+	await _snap("strange_runs", true)
+	if out == "" and (read.size() != 1 or large.call() or not "STRANGE MATTER IN 6 min" in Clarity.plate_names or small.call() != "STRANGE MATTER IN 6 min" + StrangeWarn.HELD or card.call() != "STRANGE MATTER IN 6 min"):
+		out = "8 s later: large %s, you '%s' %s, card '%s'" % [read, small.call(), Clarity.plate_names, card.call()]
+	var other: int = g.system(sys).links[0]
+	if out == "" and (not ph.away_from(1, other) or ph.away_from(1, sys) or StrangeWarn.you(ph, other, _me) != ""):
+		out = "who is not there counts as there, or the other way round"
+	# Off to the next system and back at 40 %: read again on arrival.
+	var home: Vector3 = _me.global_position
+	g.place(_me, other, g.to_world(other, Vector3(0, 600, 0) + g.system(other).get("finds", [{"pos": Vector3(9000, 0, 0)}])[0].pos))
+	read.clear()
+	await watch.call(3.0)
+	if out == "" and (not read.is_empty() or small.call() != ""):
+		out = "outside the system the count is read: %s '%s'" % [read, small.call()]
+	ph.seeds[sys].at = ph.clock() - float(ph.seeds[sys].dur) * 0.4
+	g.place(_me, sys, home)
+	await watch.call(4.0)
+	if out == "" and (read.size() != 1 or not read[0].begins_with("STRANGE MATTER IN 2 min")):
+		out = "whoever comes in at 40 %% reads %s" % [read]
 	await watch.call(8.0)
-	ph.seeds[sys].at = ph.clock() - float(ph.seeds[sys].dur) * 0.6 + 1.0   # it turns in a second
+	# The last minute, with a shield: nothing large. Without: once more.
+	read.clear()
+	ph.seeds[sys].at = ph.clock() - float(ph.seeds[sys].dur) * 0.6 + 58.0
+	await watch.call(2.0)
+	if out == "" and (not read.is_empty() or not small.call().begins_with("STRANGE MATTER IN 5")):
+		out = "behind a shield the last minute says %s, you '%s'" % [read, small.call()]
+	var bare := func() -> void:
+		for i in _me.shield_arc_hp.size():
+			_me.shield_arc_hp[i] = 0.0
+			_me._arc_delay[i] = 8.0   # shot down, not only empty: its battery would hold it up
+	_hold = bare
+	await watch.call(2.0)
+	await _snap("strange_last", true)
+	if out == "" and (read.is_empty() or not read[0].begins_with("STRANGE MATTER IN 5") or not " s · leave this system" in read[0]):
+		out = "without a shield the last minute says %s" % [read]
+	await watch.call(8.0)
+	for _i in 20:   # its 8 s run by the screen's time, a slow machine's are longer
+		if large.call():
+			await _wait(0.25)
+	if out == "" and (large.call() or not small.call().ends_with(StrangeWarn.ORDER)):
+		out = "the last plate stays '%s', you '%s'" % [plate.call(), small.call()]
+	_hold = func() -> void:   # else its wind eats the ship the next parts fly
+		for i in _me.shield_arc_hp.size():
+			_me.shield_arc_hp[i] = _me.arc_max(i)
+	# It turns: who has read all that is told too, once.
+	read.clear()
+	ph.seeds[sys].at = ph.clock() - float(ph.seeds[sys].dur) * 0.6 + 1.0
 	await watch.call(16.0)
+	if out == "" and (read.filter(func(l): return "has turned" in l).size() != 1 or small.call() != ""):
+		out = "its star turns: %s, you '%s'" % [read, small.call()]
+	if out == "":
+		out = await _strange_bite(sys)
+	if out == "":
+		out = await _strange_yard()
+	if out == "":
+		out = await _strange_note(sys)
 	ph.seeds.erase(sys)
 	ph._star_told.erase(sys)
-	print("  its star turns: ", read)
-	if read.size() != 2 or not "turning into" in read[0] or not "has turned" in read[1]:
-		return "a system turning to strange matter tells its crew %s" % [read]
+	_hold = Callable()
+	return out
+
+
+## The wind before the first bite and after it: one true order each time.
+func _strange_bite(sys: int) -> String:
+	var ph: Node = arena.galaxy.phenomena
+	var you := func() -> String: return _ctl._body_warn._burn_line
+	var top := func() -> String: return str(_ctl.plates.now.get("text", "")) if _ctl._notice.visible and _ctl._notice.modulate.a > 0.5 else ""
+	var keep := _hold
+	ph.bench_no_wind = true   # no bite but mine
+	_hold = func() -> void:
+		for i in _me.shield_arc_hp.size():
+			_me.shield_arc_hp[i] = 0.0
+			_me._arc_delay[i] = 8.0   # shot down, not only empty: its battery would hold it up
+	await _wait(1.0)
+	await _snap("strange_wind", true)
+	if you.call() != "STRANGELET WIND · raise shields or leave":
+		return "in the wind without a shield up: '%s'" % you.call()
+	var full := func(part: float, seg: float) -> void:
+		for i in _me.shield_arc_hp.size():
+			_me.shield_arc_hp[i] = _me.arc_max(i) * part
+			_me.store[_me.shield_mods[i]] = seg
+	_hold = full.bind(1.0, 4.0)
+	await _wait(0.7)
+	# Who flies in while a burst runs is told by the same line.
+	ph._alerts[sys] = {"kind": "sburst", "until": Defs.game_time() + 15.0}
+	await _wait(0.7)
+	await _snap("strange_burst", true)
+	var burst: String = you.call()
+	ph._alerts.erase(sys)
+	if not burst.begins_with("STRANGELET BURST in 1") or not burst.ends_with("out of the wind or behind a planet"):
+		return "a burst runs, behind a shield: '%s'" % burst
+	await _wait(0.6)
+	var held: String = you.call()
+	_hold = full.bind(1.0, 0.0)
+	await _wait(0.6)
+	await _snap("strange_low", true)
+	var dry: String = you.call()
+	_hold = full.bind(0.2, 4.0)
+	await _wait(0.6)
+	var shot: String = you.call()
+	_hold = func() -> void:
+		for i in _me.shield_arc_hp.size():
+			_me.shield_arc_hp[i] = 0.0
+			_me._arc_delay[i] = 8.0   # shot down, not only empty: its battery would hold it up
+	if not held.begins_with(PhenomenaArt.STRANGE_WIND_NAME + StrangeWarn.HELD) or held.contains(StrangeWarn.ONE) != StrangeWarn.one_shield(_me.design) or dry != StrangeWarn.LOW or shot != StrangeWarn.LOW:
+		return "in the wind behind a shield '%s', its battery empty '%s', shot low '%s'" % [held, dry, shot]
+	if arena.economy != null:   # a dry tank takes 60 s: no order then
+		arena.economy.jumps_left[_me.ship_id] = 2
+	# The wind's clock: it counts for all aboard, and a shield that comes up ends it.
+	ph.bench_no_wind = false
+	for _i in 16:
+		await _wait(0.5)
+		if top.call().begins_with(StrangeWarn.NAKED):
+			break
+	await _snap("strange_clock", true)
+	var clock: String = top.call()
+	_hold = full.bind(1.0, 4.0)
+	await _wait(1.0)
+	var back: String = top.call()
+	ph.bench_no_wind = true
+	# Strange matter aboard and no shield: its own count, out of the wind too.
+	_hold = full.bind(0.0, 0.0)
+	Storage.current.store(_me.ship_id)["strange_matter"] = 2.0
+	for _i in 12:
+		await _wait(0.5)
+		if top.call().begins_with(StrangeWarn.UNHELD):
+			break
+	var unheld: String = top.call()
+	await _snap("strange_unheld", true)
+	Storage.current.store(_me.ship_id).erase("strange_matter")
+	await _wait(1.0)
+	if not unheld.begins_with(StrangeWarn.UNHELD) or top.call().begins_with(StrangeWarn.UNHELD) or ph.eaten.has(_me.ship_id):
+		return "strange matter in the hold and no shield '%s', the hold empty again '%s', eaten %s" % [unheld, top.call(), ph.eaten.has(_me.ship_id)]
+	print("  a clock '%s'" % clock)
+	if not clock.begins_with(StrangeWarn.NAKED) or clock.contains("jump out") != (ShipSystems.can_jump_size(_me) == "") or back.begins_with(StrangeWarn.NAKED):
+		return "the wind's clock without a shield '%s', with one up again '%s'" % [clock, back]
+	_hold = func() -> void:
+		for i in _me.shield_arc_hp.size():
+			_me.shield_arc_hp[i] = 0.0
+			_me._arc_delay[i] = 8.0   # shot down, not only empty: its battery would hold it up
+	ph.eaten[_me.ship_id] = true
+	for _i in 60:   # what stood has its time: a friend's wreck goes before it
+		await _wait(0.25)
+		if top.call().begins_with(StrangeWarn.BITTEN):
+			break
+	await _snap("strange_bitten", true)
+	var bit: String = top.call()
+	var near: Vector3 = _me.global_position
+	arena.galaxy.place(_me, sys, near + Vector3(0, 9000, 0))   # nobody near
+	await _wait(1.0)
+	await _snap("strange_alone", true)
+	var alone: String = top.call()
+	var c: Dictionary = arena.match_rules.cores[int(_me.team)]
+	var was := c.duplicate()
+	c.merge({"state": "carried", "carrier": _me.ship_id}, true)
+	await _wait(1.0)
+	await _snap("strange_core", true)
+	var core: String = top.call()
+	c.clear()
+	c.merge(was)
+	arena.galaxy.place(_me, sys, near)
+	ph.eaten.erase(_me.ship_id)
+	_hold = keep
+	await _wait(1.0)
+	var over: String = top.call()
+	if over.contains(TopPlates.WRECK):
+		over = ""
+	ph.bench_no_wind = false
+	if bit != StrangeWarn.BITTEN + StrangeWarn.OFF + "\n" + StrangeWarn.CREEPS or alone != StrangeWarn.BITTEN + StrangeWarn.NO_WAY or not StrangeWarn.CORE_STAYS in core or StrangeWarn.BITTEN in over:
+		return "being eaten: near a friend '%s', alone '%s', with the Core '%s', whole again '%s'" % [bit, alone, core, over]
+	return ""
+
+
+## What an earlier part broke or shot at would speak meanwhile.
+func _calm_own() -> void:
+	_hold = Callable()
+	_me.set_meta("foe_hit_t", -100.0)
+	_me.set_meta("last_fire", -100.0)
+	for i in _me.types.size():
+		_me.set_module_hp(i, _me.max_hp[i])
+	for i in _me.shield_arc_hp.size():
+		_me.shield_arc_hp[i] = _me.arc_max(i)
+
+
+## The field that turned says on the map what it asks of a crew, before anybody flies in.
+func _strange_note(sys: int) -> String:
+	var ph: Node = arena.galaxy.phenomena
+	var f: Dictionary = StrangeField.pick(ph, sys)
+	if f.is_empty():
+		return "no field to turn"
+	StrangeField.turn(ph, f)
+	ph.strange_field = f
+	var gh: Control = arena.match_rules._hud
+	gh.map_mode = 1
+	_tab(true)
+	await _wait(0.6)
+	for m: Array in gh.note_marks:
+		if m[1] == "STRANGE MATTER FIELD":
+			get_viewport().warp_mouse(m[0])
+	await _wait(0.5)
+	await _snap("strange_note", true)
+	var said: String = gh.note_said
+	var named: bool = gh._ml_log.any(func(l): return l[0] == StrangeField.NAME)
+	_tab(false)
+	gh.map_mode = 0
+	ph.strange_field = {}
+	if not named:
+		return "the field that turned has no name on the map"
+	return "" if said.ends_with(StrangeField.CREW) else "the field that turned says '%s'" % said
+
+
+## The yard of a home that has turned asks once more before a ship without a shield;
+## a bot never prints one.
+func _strange_yard() -> String:
+	var econ: Node = arena.economy
+	if econ == null:
+		return ""
+	var team := int(_me.team)
+	var page: Control = econ.view.hud._yard
+	econ.prints.clear()
+	econ.set_materials(econ.yard_of(team), {"ferrite": 5000.0, "volatiles": 2000.0})
+	page.open()
+	page.selected = "Dart"
+	page._press_print("Dart")
+	await _wait(0.5)
+	await _snap("strange_yard", true)
+	var asked: bool = econ.prints.is_empty() and page._sure == ["Dart", "NO SHIELD"]
+	page._press_print("Dart")
+	await _wait(0.3)
+	var done: bool = econ.prints.size() == 1
+	econ.prints.clear()
+	page.selected = "Shell"
+	page._press_print("Shell")
+	await _wait(0.3)
+	await _snap("strange_yard_one", true)
+	# A dear one short of money: the warnings and "you earn the rest in" share the room.
+	var purse: float = econ.arena.match_rules.team_scrip(team) if econ.arena.match_rules.has_method("team_scrip") else -1.0
+	econ.set_materials(econ.yard_of(team), {"ferrite": 100.0, "volatiles": 20.0})
+	page.selected = "Vanguard"
+	await _wait(0.5)
+	await _snap("strange_yard_dear", true)
+	print("  the yard short of money: purse %.0f" % purse)
+	econ.set_materials(econ.yard_of(team), {"ferrite": 5000.0, "volatiles": 2000.0})
+	page.selected = "Shell"
+	var shielded: bool = econ.prints.size() == 1
+	econ.prints.clear()
+	print("  a bot's Shell: ", TeamBot._lives(econ, team, "Shell"), " ", TeamBot.stopped("Shell"), " ", econ.quote(team, "Shell"))
+	var bot: Array = [TeamBot._try(econ, team, "Dart", false), TeamBot._try(econ, team, "Shell", false), TeamBot._living(econ, team, Designs.CATEGORIES.Farming)]
+	econ.prints.clear()
+	page.visible = false
+	if not asked or not done or not shielded or bot != [false, true, ["Reclaimer"]]:
+		return "the yard of a turned home: asks %s, prints then %s, one with a shield at once %s, a bot [Dart, Shell, farmers] %s" % [asked, done, shielded, bot]
 	return ""
 
 

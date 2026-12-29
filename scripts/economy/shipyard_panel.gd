@@ -469,6 +469,8 @@ func _draw_rest(r: Rect2, team: int, design: String, cost: Dictionary, top: floa
 	if b.position.y - 6.0 - _lines(why, r.size.x - 24, 12) * 16.0 < top:
 		why = short
 	var lines := _lines(why, r.size.x - 24, 12)
+	if b.position.y - 6.0 - lines * 16.0 < top - 4.0:   # no room left under the warnings: they go first
+		return REST_TOP + 6.0
 	_wrap(Vector2(b.position.x, b.position.y - 6 - (lines - 1) * 16), why, b.size.x, DIM, 12)
 	return REST_TOP + 6.0 + lines * 16.0
 
@@ -820,7 +822,7 @@ func _card(r: Rect2, n: String, team: int) -> void:
 		x += 13 + _need(Vector2(x + 13, py), Items.num(need), short, 12) + 8
 	_t(Vector2(x, py), "%d s" % int(q.time), DIM, 12)
 	price_said[n] = [said, x + 34.0 <= r.end.x]
-	if n == cheapest():
+	if n == cheapest() and not _eaten(n) and not _thin(n) and f.lacks.is_empty():   # a warning takes its place
 		_t(r.position + Vector2(112, 96), CHEAPEST[0], TEXT, 11)
 		_t(r.position + Vector2(112, 108), CHEAPEST[1], TEXT, 11)
 	# Affordability: a bar of how much of the ship storage pays now.
@@ -830,7 +832,7 @@ func _card(r: Rect2, n: String, team: int) -> void:
 	draw_rect(Rect2(bar.position, Vector2(bar.size.x * frac, bar.size.y)), ACCENT if q.full else Color(ACCENT, 0.55))
 	var state := "READY TO PRINT" if q.full else ("FLIES NOW, %s" % EconDefs.later(q) if q.ok else "NEED MORE MATERIALS")
 	_t(r.position + Vector2(8, 140), state, TEXT if q.full else (DIM if q.ok else WARN), 12)
-	var miss: Array = f.lacks
+	var miss: Array = (["NO SHIELD"] if _eaten(n) else ["ONE SHIELD"] if _thin(n) else []) + f.lacks
 	if not miss.is_empty():
 		var short := []
 		for m in miss:
@@ -854,8 +856,24 @@ func _press_print(n: String) -> void:
 			if it.sev == DesignLib.STOP:
 				_sure = [n, str(it.tag)]
 				return
+	if _sure[0] != n and _eaten(n):
+		_sure = [n, "NO SHIELD"]
+		return
 	_sure = ["", ""]
 	econ().ask_print(n)
+
+
+## Your yard's system has turned to strange matter, or has when this one is done.
+func _eaten(n: String) -> bool:
+	var team: int = econ().arena.crew.get(multiplayer.get_unique_id(), {}).get("team", -1)
+	var f := _facts_of(n)
+	return StrangeWarn.eats_print(econ().arena, econ().yard_of(team), f.d, float(_quote_of(team, n).time))
+
+
+func _thin(n: String) -> bool:
+	var team: int = econ().arena.crew.get(multiplayer.get_unique_id(), {}).get("team", -1)
+	var f := _facts_of(n)
+	return StrangeWarn.one_print(econ().arena, econ().yard_of(team), f.d, float(_quote_of(team, n).time))
 
 
 func _draw_detail(r: Rect2, team: int) -> void:
@@ -903,6 +921,10 @@ func _draw_detail(r: Rect2, team: int) -> void:
 	if many != "":
 		_t(Vector2(r.position.x + 12, y + 8), "! " + many, WARN, 13)
 		y += 18
+	if _eaten(selected):
+		y = _wrap(Vector2(r.position.x + 12, y + 8), "! " + StrangeWarn.EATEN, r.size.x - 24, WARN, 13) + 2
+	elif _thin(selected):
+		y = _wrap(Vector2(r.position.x + 12, y + 8), "! strange wind outside, " + StrangeWarn.ONE, r.size.x - 24, WARN, 13) + 2
 	for m in f.lacks:
 		_t(Vector2(r.position.x + 12, y + 8), "! " + m, WARN, 13)
 		y += 18
