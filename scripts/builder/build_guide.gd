@@ -200,6 +200,23 @@ func _other_deck() -> int:
 	return b.layer if spots.is_empty() or spots.any(func(q): return q.y == b.layer) else int(spots[0].y)
 
 
+## The marked spot is as big as the part it wants: any cell of it means the whole
+## spot, else a click in its middle puts the part one cell beside it.
+func snap(p: Vector3i, step := -1) -> Vector3i:
+	var st: Dictionary = steps[index if step < 0 else step]
+	if not active() or not st.has("cells") or b._hand_empty:
+		return p
+	var spots: Array = st.cells.call()
+	if spots.size() < 2 or not p in spots:
+		return p
+	var lo: Vector3i = spots[0]
+	var hi := lo
+	for q: Vector3i in spots:
+		lo = lo.min(q)
+		hi = hi.max(q)
+	return lo if hi - lo + Vector3i.ONE == DesignLib.footprint(b.tool, b.rot) else p
+
+
 ## The next click, "" when the step's text says it all.
 func _next_click(st: Dictionary) -> String:
 	var deck := _other_deck()
@@ -410,6 +427,7 @@ func _steps() -> Array:
 		{"text": "Pick the [b]Laser S[/b], click [b]1[/b] under WHO FIRES IT (a gunner aims it freely), and place it on the marked spot. A ladder hatch is added by itself.",
 			"ui": func(): return _part_button("laser") if b.tool != "laser" else (b._seat_buttons.get("gun1") if b.seat != "gun1" else null),
 			"cells": func(): return _cells(Vector3i(0, 1, 0), Vector3i(1, 1, 2)), "here": "TURRET HERE",
+			"next": func(): return "This gun is still the pilot's ([b]P[/b]): click [b]1[/b], then click the gun again." if _has("laser", func(p, e): return p.y >= 1 and e[1] == "helm") else "",
 			"check": func(): return _has("laser", func(p, e): return p.y >= 1 and e[1] == "gun1")},
 		{"text": "A [b]triangle[/b] is advice: the ship works, but could be better. Click the [b]tips[/b] in the list to open them, then point at one: the ship shows the place it means. Tips never stop you.",
 			"ui": func(): return b._checks,
@@ -465,6 +483,14 @@ func run_autoplay() -> void:
 		var t0 := Time.get_ticks_msec()
 		while index == i and Time.get_ticks_msec() - t0 < 6000:
 			await _solve(i)
+			if steps[i].get("here", "") == "TURRET HERE":   # done as asked it says nothing more
+				var said := _next_click(steps[i])
+				if said.contains("pilot"):
+					fails.append("step %d: the gunner's gun is called the pilot's" % (i + 1))
+			if lesson != "fix" and steps[i].has("cells"):
+				var spots: Array = steps[i].cells.call()
+				if not spots.all(func(q): return snap(q, i) == spots[0]):
+					fails.append("step %d: a click on its spot lands at %s" % [i + 1, spots.map(func(q): return snap(q, i))])
 			# Give the step time to see it (and its 0.7 s "done" flash).
 			var t1 := Time.get_ticks_msec()
 			while index == i and Time.get_ticks_msec() - t1 < 2000:

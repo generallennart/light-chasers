@@ -3140,6 +3140,8 @@ func _update_hover(mouse: Vector2) -> void:
 		var p := _view_cell(g)
 		if _in_bounds(p):
 			p = _snap_swap(p)
+			if _guide != null and _guide.active() and not door_mode and _ed_drag == 0:
+				p = _guide.snap(p)
 			_hover = p
 			if p != _refused:
 				_refused = Vector3i(999, 999, 999)

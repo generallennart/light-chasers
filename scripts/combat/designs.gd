@@ -338,7 +338,7 @@ const PATHFINDER := {
 
 const WATCHTOWER := {
 	"name": "Watchtower", "category": "Scouting", "size": "L",
-	"note": "Crew scout: deep scanner and scanner, one huge long-range missile, side shields. Job: sees the fight first. Weakness: nose and stern have no shield, and light guns up close; jump away while a frigate killer is still far off. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
+	"note": "Crew scout: deep scanner and scanner, one huge long-range missile, side shields. Job: sees the fight first. Weakness: no shield at nose and stern; its deep scanner cannot be mended in a fight; jump away while a frigate killer is still far off. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
 	"facings": {"-1,1,-3": "front", "-3,1,3": "left", "3,1,3": "right"},
 	"layers": {
 		1: [
@@ -453,7 +453,7 @@ const REDOUBT := {
 
 const CITADEL := {
 	"name": "Citadel", "category": "Defensive", "size": "L",
-	"note": "Fortress: three shields, heavy armour, cannons on top and two lasers below the bow, a bridge deep inside, a big control room where one player fires every gun linked to it while somebody flies. Job: holds a point nobody can take. Weakness: slow, and the stern has no shield: armour alone holds shots off the bridge there. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
+	"note": "Fortress: three shields, heavy armour, cannons on top and two lasers below the bow, a bridge deep inside, a big control room where one player fires every gun linked to it while somebody flies. Job: holds a point. Weakness: slow, and the stern has no shield: armour alone holds shots off the bridge there. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
 	"facings": {"-1,-1,-3": "front", "-5,1,-1": "front", "1,-1,-3": "front", "3,1,-1": "front"},
 	"more_doors": [[-4, 0, -2, 0], [-1, 0, -3, 0]],
 	"layers": {
