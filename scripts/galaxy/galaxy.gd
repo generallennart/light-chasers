@@ -1265,6 +1265,12 @@ func _process(delta: float) -> void:
 			af = AshFront.make(vs)
 			_roots[view_system].add_child(af)
 		af.update(self, phenomena.clock())
+	if vs.has("wake") and phenomena and DisplayServer.get_name() != "headless":
+		var wa := _roots[view_system].get_node_or_null("WakeArt") as WakeArt
+		if wa == null:
+			wa = WakeArt.make(vs)
+			_roots[view_system].add_child(wa)
+		wa.update(vs, phenomena.clock())
 	if RockRing.here(vs) and phenomena and DisplayServer.get_name() != "headless":
 		RockRingArt.show_in(_roots[view_system], vs, phenomena.clock())
 	if vs.get("turns", false) and _centre_nodes.has(view_system):
@@ -1584,6 +1590,7 @@ func _update_contacts() -> void:
 		hulks[t] = []
 	var list: Array = arena.ships.values()
 	var echo_lit: Array = list.filter(func(e): return e.alive and LightEcho.lit(self, e)).map(func(e): return e.ship_id)
+	var starlit: Array = list.filter(func(e): return e.alive and WakeStar.lit_ship(self, e)).map(func(e): return e.ship_id) if phenomena else []
 	for s in list:
 		if not s.alive or not out.has(s.team):
 			continue
@@ -1605,6 +1612,9 @@ func _update_contacts() -> void:
 				continue
 			if phenomena and phenomena.in_lens(e):
 				out[s.team].append(e.ship_id)   # who sits in the lens shows to all
+				continue
+			if e.ship_id in starlit and s.global_position.distance_to(e.global_position) <= WakeStar.shown:
+				out[s.team].append(e.ship_id)   # it stands in a woken star's light
 				continue
 			if e.ship_id in echo_lit:
 				out[s.team].append(e.ship_id)   # the cepheid's ring of light passes over it

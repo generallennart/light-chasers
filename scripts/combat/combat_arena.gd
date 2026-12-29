@@ -338,6 +338,11 @@ func _ready() -> void:
 			sl.arena = self
 			sl.role = a.trim_prefix("--strange-lan=")
 			add_child(sl)
+		if a.begins_with("--wake-lan="):
+			var wk: Node = load("res://scripts/dev/wake_lan.gd").new()
+			wk.arena = self
+			wk.role = a.trim_prefix("--wake-lan=")
+			add_child(wk)
 		if a.begins_with("--wind-look="):
 			var wl: Node = load("res://scripts/dev/wind_look.gd").new()
 			wl.arena = self
@@ -441,6 +446,10 @@ func _ready() -> void:
 		var gg: Node = load("res://scripts/dev/giant_guard.gd").new()
 		gg.rules = match_rules
 		add_child(gg)
+	if "--wake-guard" in OS.get_cmdline_user_args() and match_rules:
+		var wg: Node = load("res://scripts/dev/wake_guard.gd").new()
+		wg.rules = match_rules
+		add_child(wg)
 	if "--ore-guard" in OS.get_cmdline_user_args() and match_rules:
 		var og: Node = load("res://scripts/dev/ore_guard.gd").new()
 		og.rules = match_rules
@@ -5954,7 +5963,7 @@ func _step_projectiles(delta: float) -> void:
 			var c := Geometry3D.get_closest_point_to_segment(rk[0], from, to)
 			if c.distance_to(rk[0]) <= rk[1]:
 				if rk.size() > 2 and galaxy and galaxy.phenomena:
-					galaxy.phenomena.body_shot(rk, c)
+					galaxy.phenomena.body_shot(rk, c, float(w.get("damage", 0.0)), int(p.owner))
 				_impact.rpc(c, IMPACT_ROCK, p.owner, p.team, p.seat, 0, -1, 0.0, false)
 				sim_rock_hits += 1
 				hit = true
