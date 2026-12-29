@@ -37,6 +37,9 @@ var home: HomeMarket = null      # passive Scrip and the base's own market (off 
 var haulers: Haulers = null      # galaxy matches: NPC haulers between Exchanges (host)
 var war: WarheadDock = null      # antimatter warheads bought at the dock (off by default, see warhead_dock.gd)
 var finds: Finds = null          # galaxy matches: derelicts, caches, abandoned ships (host)
+const READY_LINE := " IS READY at your base: [Y] and FLY IT"
+const READY_BARE := " IS READY at your base"   # while you cannot change to it: a framed key works now
+var ready_for: Dictionary = {}   # ship_id -> peer whose order it is, until somebody sits at its helm
 var jumps_left: Dictionary = {}  # ship_id -> free jumps still in the tanks (starting ships)
 var mining_off: Dictionary = {}  # ship_id -> true when the pilot switched miners off
 var beams: Array = []            # [ship_id, module, kind, index] mining right now
@@ -1434,16 +1437,17 @@ func _finish(j: Dictionary) -> void:
 		arena._put_in_seat(j.peer, id, "helm")
 		c.dead = 0.0
 		arena._sync_crew.rpc(arena.crew)
-	# One notice says where it is and how to board it (cold run 4: the only
-	# way was a row in the yard's bottom list). The big centre notice: the
-	# yard's small job lines were missed in the LAN clip.
+	# One notice says where it is and how to board it, in the words of the
+	# yard's page. It goes with its reason: player_controller._ready_lines().
 	if c != null and not j.free:
+		if not arena.seat_taken(id, "helm"):
+			ready_for[id] = j.peer
 		if arena.has_method("ship_ready"):
 			arena.ship_ready(id, j.peer)
 		if c.get("ship", -1) == id:
 			arena.notify_peer(j.peer, "%s printed at your base: you fly it now." % j.design)
 		else:
-			arena.notify_peer(j.peer, "%s printed at your base. Board it: Y, then Join %s as PILOT." % [j.design, j.design])
+			arena.notify_peer(j.peer, str(j.design).to_upper() + READY_LINE)
 
 
 func _crowded(at: Vector3, r: float, sys := -1) -> bool:
@@ -2101,6 +2105,9 @@ func step(delta: float) -> void:
 	for id in parked.keys():
 		if not arena.ships.has(id) or arena.seat_taken(id, "helm"):
 			parked.erase(id)
+	for id in ready_for.keys():
+		if not arena.ships.has(id) or not arena.ships[id].alive or arena.seat_taken(id, "helm"):
+			ready_for.erase(id)
 	_spill_clock += delta
 	if _spill_clock > 1.0:
 		_spill_clock = 0.0
@@ -2190,7 +2197,7 @@ func _snapshot() -> Dictionary:
 	for id in _mend:
 		mend[id] = _mend_time() - _mend[id]
 	return {"t": time, "mend": mend, "paid": _rebuild_paid.keys(), "ships": ships, "fabs": fabs, "gear": gear, "jobs": jobs, "yards": yards_at.duplicate(true), "beams": beams.duplicate(), "rocks": rock_amounts(),
-		"wrecks": wl, "meals": Grinder.meals(self), "parked": arena.ships.keys().filter(func(id): return is_parked(id)),
+		"wrecks": wl, "meals": Grinder.meals(self), "parked": arena.ships.keys().filter(func(id): return is_parked(id)), "ready": ready_for.duplicate(),
 		"merchants": merchants.snapshot() if merchants else {},
 		"finds": finds.snapshot() if finds else [],
 		"nests": arena.get_node("Pirates").nests() if arena.has_node("Pirates") else [],

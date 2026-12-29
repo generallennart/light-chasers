@@ -378,6 +378,13 @@ func _ready() -> void:
 	over.layer = 60
 	over.add_child(_help_overlay)
 	add_child(over)
+	var page_layer := CanvasLayer.new()
+	page_layer.layer = 92   # over every page, the builder's strip too
+	page_warn = PageWarn.new()
+	page_warn.controller = self
+	page_warn.arena = arena
+	page_layer.add_child(page_warn)
+	add_child(page_layer)
 	_volley_label = Label.new()
 	_volley_label.add_theme_font_size_override("font_size", 18)
 	_volley_label.add_theme_constant_override("outline_size", 6)
@@ -590,7 +597,7 @@ func _place_volley_label() -> void:
 		var pw: float = minf(tw + 24.0, 640.0)
 		var plate := Rect2(Vector2(vs.x / 2.0 - pw / 2.0, _volley_label.position.y), Vector2(pw, lsz.y))
 		var sr: Rect2 = Clarity.own_ship_now()
-		var hull := sr.grow_individual(-sr.size.x * 0.1, -sr.size.y * 0.1, -sr.size.x * 0.1, 2.0) if sr.size.x > 0.0 else Rect2()
+		var hull := sr.grow(preload("res://scripts/clarity/ship_bar.gd").OWN_GAP) if sr.size.x > 0.0 else Rect2()   # the gap every note keeps (vision, 29 Dec: EMERGENCY JUMP touched it)
 		var row: Rect2 = Clarity.travel_row_rect if Clarity.travel_row_on() or Engine.get_process_frames() - PilotHud.way_out_frame <= 2 else Rect2()
 		# ...nor on the TARGET name line or its bracket (a gunless Bomber's
 		# "HOLD K: detonate" lay across "TARGET Corvette Ranger").
@@ -609,8 +616,8 @@ func _place_volley_label() -> void:
 				tries.append(row.end.y + 4.0)
 				tries.append(row.position.y - 4.0 - lsz.y)
 			if hull.size.x > 0.0:
-				tries.append(hull.end.y + 8.0)
-				tries.append(hull.position.y - 6.0 - lsz.y)
+				tries.append(hull.end.y + 1.0)
+				tries.append(hull.position.y - 1.0 - lsz.y)
 				if row.size.x > 0.0:
 					tries.append(minf(hull.position.y, row.position.y) - 6.0 - lsz.y)
 			# Any free height: down from where it stood first, then up.
@@ -876,7 +883,53 @@ var plates := TopPlates.new()
 var _plate_t := 0.0
 var arrival := Arrival.new()   # what a new place says, one line at a time
 
+const YardPage := preload("res://scripts/economy/shipyard_panel.gd")
+var _ready_told := {}   # the line of a finished ship -> the latest moment it may stand without its ship
+
+## "GLEANER IS READY at your base: [Y] and FLY IT" goes the moment somebody sits in
+## that ship, also while it still waits, and is not said again after the yard's
+## page has said it (vision, 28 Dec: it came to a pilot who flew the ship already).
+func _ready_lines() -> void:
+	var view = arena.economy.view if arena.economy != null else null
+	var lines: Array = ([plates.now] + plates.waiting).map(func(e): return str(e.get("text", ""))).filter(func(t): return t.ends_with(Economy.READY_LINE) or t.ends_with(Economy.READY_BARE))
+	if view == null or lines.is_empty():
+		_ready_told.clear()
+		return
+	var me := multiplayer.get_unique_id()
+	var mine := {}   # name -> the ship of that name I would sit in first
+	for id in YardPage.ready_ships(arena, view.snap.get("ready", {}), me):
+		mine.get_or_add(str(arena.ships[id].design.name).to_upper(), arena.ships[id])
+	for t: String in lines:
+		var ship_name := t.trim_suffix(Economy.READY_LINE).trim_suffix(Economy.READY_BARE)
+		if not _ready_told.has(ship_name):
+			_ready_told[ship_name] = _plate_t + 1.5   # it may be here before the news of the ship
+		var there: bool = mine.has(ship_name)
+		if there:
+			_ready_told[ship_name] = _plate_t
+		if there and view.hud._yard.visible or not there and _plate_t > _ready_told[ship_name]:
+			if plates.drop(t):
+				_notice.modulate.a = 0.0
+		elif there:   # the key only while it helps: ready, or in a few seconds (vision, 28 Dec)
+			var says: String = ship_name + (Economy.READY_LINE if Respawn.change(arena, me, mine[ship_name]).st in ["ready", "cool"] else Economy.READY_BARE)
+			if says != t and plates.turn(t, says):
+				_stand_notice()
+
+
+var lone := LoneTarget.new()
+
+func _step_lone() -> void:
+	if _headless:
+		return
+	var shown: Array = []
+	if _split_on():
+		shown = _split.cards.filter(func(s): return is_instance_valid(s))
+	elif _target_view != null and _target_view.is_visible_in_tree() and is_instance_valid(_target_view._shown):
+		shown = [_target_view._shown]
+	lone.step(arena, shown, _plate_t)
+
+
 func _step_arrival() -> void:
+	_ready_lines()
 	Clarity.since_arrival = _plate_t - arrival.at
 	if not arrival.say.is_valid():
 		arrival.say = func(text: String, secs: float) -> void:
@@ -964,10 +1017,22 @@ func _step_alone() -> void:
 
 func _stand_notice() -> void:
 	_fight_said = _fight_tail()
-	_notice.text = whole_brackets(cap_text(Keybinds.fmt(plates.now.text + _fight_said)))
+	_fact_only = _one_order()
+	_notice.text = whole_brackets(cap_text(Keybinds.fmt((TopPlates.fact(plates.now.text) if _fact_only else plates.now.text) + _fight_said)))
 	_notice.modulate.a = 1.0
 	if _notice.is_inside_tree():
 		_lay_notice()
+
+
+var _fact_only := false   # the line stands without its order
+var _order_at := -INF     # when NOW last had one
+
+## NOW has an order for your seat (on foot its plate has none), or had one a second ago:
+## INCOMING comes and goes with every volley, the line must not change with it.
+func _one_order() -> bool:
+	if plates.busy and not Clarity.walking:
+		_order_at = _plate_t
+	return not Clarity.walking and _plate_t - _order_at < 1.0
 
 
 ## The owners' plate (capture_hud) has the notices' place.
@@ -1050,13 +1115,16 @@ func _hit_one(text: String) -> int:
 
 func _step_notice(delta: float) -> void:
 	_plate_t += delta
+	_step_lone()
 	if _notice_waits and not plates.now.is_empty():   # its seconds wait with it
 		plates.now.until += delta
 	_run_seed_line()
 	plates.hush = _danger_now()
+	plates.tab = Clarity.informed
 	plates.core_out = _core_out()
 	plates.busy = _incoming != null and _incoming.text != ""
 	var hint: bool = plates.now.get("rank", -1) == TopPlates.HINT
+	var news: bool = plates.now.get("rank", -1) == TopPlates.NEWS
 	if not plates.now.is_empty() and _notice.modulate.a <= 0.05:
 		plates.now = {}   # somebody took it down (its reason is gone)
 	if WreckWarn.active:
@@ -1070,8 +1138,10 @@ func _step_notice(delta: float) -> void:
 	if plates.step(_plate_t, Clarity.fight_now, _take_stands()):
 		if not plates.now.is_empty():
 			_stand_notice()
-		elif _take_stands() or (hint and (plates.busy or plates.hush or Clarity.fight_now)):
+		elif _take_stands() or (hint and (plates.busy or plates.hush or Clarity.fight_now)) or (news and plates.tab):
 			_notice.modulate.a = 0.0
+	elif _fact_only != _one_order() and not plates.now.is_empty() and TopPlates.fact(plates.now.text) != plates.now.text:
+		_stand_notice()
 	if plates.now.is_empty():
 		_notice.modulate.a = move_toward(_notice.modulate.a, 0.0, delta / NEWS_LEAVES)
 	if plates.clock_stands():
@@ -1647,7 +1717,7 @@ func _lay_notice() -> void:
 	# (vision, 28 Dec: the Exchange cut the line on how to win).
 	var shut_out := false
 	if _notice.text != "" and Clarity.modal_rect.has_area():
-		var over := notice_over(Clarity.modal_rect, Rect2(lo, _notice.offset_top, hi - lo, 0.0), nfont, nfs, _notice.text, extra, nblocks, nvs.x)
+		var over := notice_over(PageWarn.over(Clarity.modal_rect), Rect2(lo, _notice.offset_top, hi - lo, 0.0), nfont, nfs, _notice.text, extra, nblocks, nvs.x)
 		shut_out = not over.has_area()
 		if not shut_out:
 			_notice.offset_top = over.position.y
@@ -2099,9 +2169,12 @@ func _station_alerts() -> void:
 		for st in sh.seats():
 			_broken_seen[st] = Clarity.station_broken(sh, st)
 		return
+	_first_break(sh)
 	for st in sh.seats():
 		var b: bool = Clarity.station_broken(sh, st)
-		if b and not _broken_seen.get(st, false):
+		if b and not _broken_seen.get(st, false) and _my().get("seat", "") == "helm" and st != "helm" and first_break.covers(st, _plate_t):
+			pass   # the line of the first break has it
+		elif b and not _broken_seen.get(st, false):
 			var who: String = Clarity.seat_player(arena, on, st)
 			var mine: bool = _my().get("seat", "") == st and _my().get("ship", 0) == on
 			# The broken thing is the station, not the person: "GUN 1", and the
@@ -2114,6 +2187,30 @@ func _station_alerts() -> void:
 					else ("%s BROKEN%s" % [nm, (": " + who + "'s station") if who != "" else ""]))
 		_broken_seen[st] = b
 	_loss_alerts(sh)
+
+
+var first_break := FirstBreak.new()
+var _first_wait := -1.0   # since when its line waits behind a graver one
+
+## The first system that breaks in a fight, for the pilot alone.
+func _first_break(sh: Node) -> void:
+	if _my().get("seat", "") != "helm":
+		first_break.ship_id = 0
+		return
+	if first_break.line != "" and _first_wait >= 0.0:
+		if plates.now.get("text", "") == first_break.line:
+			_first_wait = -1.0
+		elif _plate_t - _first_wait > FirstBreak.WAITS:
+			plates.drop(first_break.line)
+			_first_wait = -1.0
+	var said := first_break.step(sh, ShipSystems.in_fight(sh, arena), _plate_t)
+	if said.has("turn") and plates.turn(said.turn[0], said.turn[1]):
+		_stand_notice()
+	if said.has("sound"):
+		arena.first_break_heard(sh, said.sound)
+	if said.get("say", "") != "":
+		_first_wait = _plate_t
+		_show_notice(said.say)
 
 
 ## What you have lost that changes what you do next, said once in the line for
@@ -2783,6 +2880,9 @@ func _walk(ship: Node, delta: float) -> void:
 		_walk_pos = Interior.tile_center(Interior.nearest_walkable(ship, Interior.tile_of(_walk_pos)))
 	var a: Dictionary = _crew_overlay.action if _crew_overlay else {}
 	var job := "" if a.is_empty() else "%s|%s|%.2f" % [a.get("kind", ""), a.get("label", ""), float(a.get("frac", 0.0))]
+	var asks := BoarderNeeds.job(delta)
+	if job == "":
+		job = asks
 	if multiplayer.is_server():
 		arena.avatar_state(ship.ship_id, _walk_pos, _face_yaw, job)
 	else:
@@ -4527,6 +4627,10 @@ func _saw_text(ship: Node) -> String:
 		return ""
 	var on := Saws.on_us(ship, arena)
 	var pilot: bool = _my().get("seat", "") == "helm" and int(_my().get("walk", 0)) == 0
+	# At a gun: that gun's own order while it reaches the part, else the title alone,
+	# never the pilot's (vision, 28 Dec).
+	var shoot := SawOrder.of(arena, ship, "" if int(_my().get("walk", 0)) != 0 else str(_my().get("seat", "")))
+	var mine: String = "" if shoot.is_empty() else shoot[2]
 	var boosts: bool = ship.can_boost() and ShipSystems.boost_blocked(ship, arena) == ""
 	var lost := Saws.price(ship, arena)
 	if lost >= 0 and lost < ship.types.size() and Saws.vital(ship, lost):
@@ -4535,11 +4639,11 @@ func _saw_text(ship: Node) -> String:
 		# costs nothing while the teeth only scrape.
 		var scrapes := Saws.scrapes(ship, lost, on[1])
 		var title := "SAW %s YOUR %s\n" % ["AT" if scrapes else "IN", Clarity.part_name(ship.types[lost]).to_upper()]
-		if not scrapes and pilot and Saws.back_off(ship, on[1]) and _pilot_dps(ship) * ship.hp[lost] / Saws.EAT > Saws.arms(on[1]).reduce(func(a, i): return maxf(a, on[1].hp[i]), 0.0):
-			return title + "shoot the saw arm"
-		var free := "get clear" + (", it only scrapes yet" if scrapes else "")
+		if mine != "":
+			return title + mine
 		if not pilot:
-			return title + "pilot: " + free
+			return title.strip_edges()
+		var free := "get clear" + (", it only scrapes yet" if scrapes else "")
 		var k0 := Keybinds.key_name(KEY_S if Saws.back_off(ship, on[1]) else KEY_W)
 		return title + ("[%s] + [HOLD %s]  " % [k0, Keybinds.label("cruise").to_upper()] if boosts else "[HOLD %s]  " % k0) + free
 	if lost >= 0 and lost < ship.types.size():
@@ -4549,19 +4653,19 @@ func _saw_text(ship: Node) -> String:
 		var after := Saws.ends_next(ship, lost, on[1])   # the last moment at which it helps
 		var both := " and the part behind" if Saws.price_behind(ship, arena) >= 0 and after < 0 else ""
 		var costs := ": you lose it" + both if after < 0 else " now: you lose only it"   # never as if it cost the cockpit (QA round 97)
-		var way := "pilot: tear free" + costs.replace(":", ",")   # one colon a line
+		var way := mine
 		if pilot:
 			var key := Keybinds.key_name(KEY_S if Saws.back_off(ship, on[1]) else KEY_W)
 			way = ("[%s] + [HOLD %s]  " % [key, Keybinds.label("cruise").to_upper()]) if boosts else "[HOLD %s]  " % key
 			way += "tear free" + costs
 		var next := ", %s NEXT" % Clarity.part_name(ship.types[after]).to_upper() if after >= 0 else ""
-		return "SAW IN YOUR %s%s\n%s" % [Clarity.part_name(ship.types[lost]).to_upper(), next, way]
+		return ("SAW IN YOUR %s%s\n%s" % [Clarity.part_name(ship.types[lost]).to_upper(), next, way]).strip_edges()
 	if Saws.reeled_by(ship, arena) == null:
 		return ""
-	var out := "shoot its hook launcher"
-	if boosts:
-		out = "[HOLD %s]  boost, it tears the line" % Keybinds.label("cruise").to_upper() if pilot else "pilot: boost, it tears the line"
-	return "SAW PULLS YOU IN\n" + out
+	var out := mine
+	if boosts and pilot:
+		out = "[HOLD %s]  boost, it tears the line" % Keybinds.label("cruise").to_upper()
+	return ("SAW PULLS YOU IN\n" + out).strip_edges()
 
 
 ## An enemy mine in our way (Mines.ahead), for the pilot; "" = none.
@@ -4687,7 +4791,7 @@ func _put_incoming() -> void:
 	_incoming_rect = Rect2()
 	if _incoming_back:
 		_incoming_back.visible = false   # no words, no plate
-	if _incoming == null or _incoming.text == "":
+	if _incoming == null or _incoming.text == "" or PageWarn.up():   # a page covers the view: its head says it
 		return
 	var f: Font = _incoming.get_theme_font("font")
 	var vw: float = _incoming.get_viewport_rect().size.x
@@ -4718,6 +4822,7 @@ func _put_incoming() -> void:
 
 
 var _incoming_fs := [26, 18]
+var page_warn: PageWarn   # what is about to hurt you, over every page
 
 ## How wide INCOMING may be, centred, before it meets a window beside it. All of
 ## the screen's middle when a block stands across it (it steps below then).

@@ -4,15 +4,18 @@ extends Node3D
 ## front of the part and a toothed disc, 8 m across, at its end. This is the
 ## goofy weapon (G), so it must be what the eye goes to (vision 24 Dec): the
 ## disc stands tilted, so a pilot behind it, a ship beside it and its victim all
-## see its face; a painted spiral shows that it turns; where it eats it throws
-## a long tail of sparks off the rim. No camera shake.
+## see its face; a dark painted spiral shows that it turns; a pale line inside
+## the teeth says that it cuts now (vision 28 Dec: steady, and never on a saw
+## that cannot); where it eats it throws a long tail of sparks off the rim. Shot
+## off, the disc sails away, dark and harmless. No camera shake.
 
 const OWN_LOWER := 8.0     # dB: your own saw under one that eats you
 const R := 4.0             # m to the tips of the teeth. Saws.TOUCH follows it
 const SPIN := 14.0         # rad/s, 2.2 turns a second: under 3, so nothing flashes
 const WIND_UP := 0.5       # s to full speed
 const TEETH := 16
-const TILT := Vector2(0.62, 0.4)   # rad, towards the pilot behind it and to the side
+const FACE := Vector3(0.42, 0.42, 0.8)   # where its face looks, +z = the pilot behind it: at least a third of it shows from every side
+const SAIL := 2.6          # s a disc that was shot off sails on
 
 var ship: Node3D
 var _arms := {}            # part -> {arm, disc, speed, mat, tail, chips, spot, lamp}
@@ -42,14 +45,15 @@ func _ready() -> void:
 		arm.position = Saws.disc(ship, i)
 		add_child(arm)
 		var long: float = Saws.REACH * ship.CELL   # back to the part's middle
-		var lie := Basis(Vector3.BACK, -TILT.y) * Basis(Vector3.RIGHT, TILT.x)
+		var lie := Basis(Quaternion(Vector3.UP, FACE.normalized()))
 		var n := lie.y
+		var across := n.cross(Vector3.RIGHT).normalized()
 		# The motor on the part's front, the fork, the axle.
 		_box(arm, Vector3(1.9, 1.9, 1.3), Vector3(0, 0, long - ship.CELL * 0.5), dark)
 		_box(arm, Vector3(2.1, 0.5, 0.7), Vector3(0, 0, long - ship.CELL * 0.5 - 0.5), paint)
 		for side in [1.0, -1.0]:
 			var root := Vector3(0, 0.75 * side, long - ship.CELL * 0.5 - 0.3)
-			var tip: Vector3 = n * 0.95 * side
+			var tip: Vector3 = n * 0.6 + across * 0.45 * side   # both on the near side: nothing goes through the disc
 			_rod(arm, root, tip, 0.34, paint)
 			_rod(arm, root + Vector3(0.55, 0, 0), root.lerp(tip, 0.6), 0.16, steel)
 			_rod(arm, root - Vector3(0.55, 0, 0), root.lerp(tip, 0.6), 0.16, steel)
@@ -68,7 +72,7 @@ func _ready() -> void:
 		lines.basis = lie
 		var fork := []
 		for side in [1.0, -1.0]:
-			fork.append([Vector3(0, 0.75 * side, long - ship.CELL * 0.5 - 0.3), n * 0.95 * side])
+			fork.append([Vector3(0, 0.75 * side, long - ship.CELL * 0.5 - 0.3), n * 0.6 + across * 0.45 * side])
 		LineGhost.node(arm, LineGhost.mesh(fork, 0.07), LineGhost.STEEL)
 		_arms[i] = {"lines": lines, "arm": arm, "disc": disc, "lie": lie, "turn": 0.0, "speed": 0.0, "heat": 0.0, "mat": mat}
 
@@ -159,11 +163,11 @@ func _fire(a: Dictionary) -> void:
 		_streak_mat.distance_fade_min_distance = 4.0
 		_streak_mat.distance_fade_max_distance = 36.0
 	var low := Quality.low()
-	a.tail = _emitter(110 if low else 240, 1.3, 14.0, 42.0, 15.0, 1.15)     # off the rim, one long tail
-	a.spray = _emitter(60 if low else 130, 0.8, 8.0, 30.0, 60.0, 0.9)      # and all round the bite
+	a.tail = _emitter(90 if low else 180, 1.3, 14.0, 42.0, 15.0, 1.15)     # off the rim, one long tail
+	a.spray = _emitter(40 if low else 80, 0.8, 8.0, 30.0, 60.0, 0.9)      # and all round the bite
 	var ball := SphereMesh.new()
-	ball.radius = 0.75
-	ball.height = 1.5
+	ball.radius = 0.55
+	ball.height = 1.1
 	ball.radial_segments = 12
 	ball.rings = 6
 	var hot := StandardMaterial3D.new()
@@ -206,6 +210,41 @@ func _emitter(count: int, life: float, slow: float, fast: float, spread: float, 
 	return p
 
 
+## The arm is shot off: its disc leaves the axle and sails away, still turning.
+## It is dark at once and touches nobody (vision 28 Dec: it must look harmless).
+func _sail(a: Dictionary) -> void:
+	var disc: MeshInstance3D = a.disc
+	if not is_visible_in_tree() or ship.get_parent() == null:
+		return
+	var free := MeshInstance3D.new()
+	free.mesh = disc.mesh
+	free.layers = disc.layers
+	var mat: ShaderMaterial = a.mat.duplicate()
+	mat.set_shader_parameter("heat", 0.0)
+	mat.set_shader_parameter("on", 0.0)
+	free.material_override = mat
+	ship.get_parent().add_child(free)
+	var from: Transform3D = (a.arm as Node3D).global_transform.orthonormalized()
+	var way: Vector3 = ship.velocity + from.basis * Vector3(3.5, 6.0, -2.5)
+	var lie: Basis = a.lie
+	var turn: float = a.turn
+	var spin: float = maxf(a.speed, SPIN * 0.5)
+	var move := func(t: float) -> void:
+		var small := 1.0 - smoothstep(SAIL - 0.5, SAIL, t)
+		var turned := turn - spin * t * (1.0 - 0.12 * t)
+		var lean := Basis(Vector3.RIGHT, 0.5 * t)
+		free.global_transform = Transform3D(from.basis * lean * lie * Basis(Vector3.UP, turned) * Basis.from_scale(Vector3(R, 1.0, R) * maxf(small, 0.01)), from.origin + way * t)
+	move.call(0.0)
+	Sfx.play("saw_disc_off", from.origin, 0.0, 0.03, free)
+	if _loop != null and ship.saws.size() <= 3:   # no other arm turns: cut off with the disc, not faded
+		_loop.queue_free()
+		_loop = null
+		_playing = ""
+	var tw := free.create_tween()
+	tw.tween_method(move, 0.0, SAIL, SAIL)
+	tw.tween_callback(free.queue_free)
+
+
 ## Where the disc bites (world), and which way its rim runs there.
 func _bite(a: Dictionary, victim: Node3D, part: int) -> Array:
 	var mid: Vector3 = (a.arm as Node3D).global_position
@@ -227,7 +266,11 @@ func _process(delta: float) -> void:
 		turning[ship.saws[n]] = [ship.saws[n + 1], ship.saws[n + 2]]
 	for i in _arms:
 		var a: Dictionary = _arms[i]
-		a.arm.visible = ship.hp[i] > 0.0 and not ship.ghost[i]
+		var whole: bool = ship.hp[i] > 0.0 and not ship.ghost[i]
+		if a.arm.visible and not whole and a.has("seen"):
+			_sail(a)
+		a.arm.visible = whole
+		a.seen = true
 		a.speed = move_toward(a.speed, SPIN if turning.has(i) else 0.0, SPIN * delta / WIND_UP)
 		if a.speed > 0.0:
 			a.turn = fposmod(a.turn - a.speed * delta, TAU)
@@ -237,6 +280,9 @@ func _process(delta: float) -> void:
 		if eats != (a.heat > 0.0) or eats:
 			a.heat = move_toward(a.heat, 1.0 if eats else 0.0, delta * (3.0 if eats else 0.8))
 			a.mat.set_shader_parameter("heat", a.heat)
+		if a.get("on", false) != turning.has(i):
+			a.on = turning.has(i)   # ship.saws holds only arms with power, crew and the key held
+			a.mat.set_shader_parameter("on", 1.0 if a.on else 0.0)
 		if eats and not a.has("tail"):
 			_fire(a)
 		if a.has("tail"):

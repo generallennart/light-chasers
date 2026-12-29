@@ -572,6 +572,17 @@ func _home_shots(prefix: String) -> void:
 		e.home.can_sell[team] = 600.0
 		await get_tree().create_timer(0.3).timeout
 		get_viewport().get_texture().get_image().save_png("%s_%s.png" % [prefix, q[0]])
+	# Done while its owner looks on: the finished ship first, the rest behind it.
+	e.prints.clear()
+	e.set_materials(yard, {"ferrite": 3000.0, "volatiles": 900.0})
+	for design in ["Gleaner", "Siege Barge", "Citadel"]:
+		e.order_print(team, design, multiplayer.get_unique_id())
+	for i in 60:
+		if not e.ready_for.is_empty():
+			break
+		e._step_prints(1.0)
+	await get_tree().create_timer(0.8).timeout
+	get_viewport().get_texture().get_image().save_png("%s_ready.png" % prefix)
 	e.prints.clear()
 	_yard.visible = false
 	var me: int = multiplayer.get_unique_id()
@@ -732,6 +743,8 @@ func _process(delta: float) -> void:
 	_clock += delta
 	queue_redraw()
 	_step_kit(delta)
+	if econ().arena.get("controller") != null:
+		calm.step(econ().arena, econ().arena.controller, delta)
 	if panel_open() and _out():   # it was open when the team went out
 		for c: Control in [_yard, _panel, _post]:
 			c.visible = false
@@ -745,6 +758,8 @@ func _process(delta: float) -> void:
 		if c != null and c.is_visible_in_tree():
 			modal = modal.merge(c.get_global_rect()) if modal.size.x > 0.0 else c.get_global_rect()
 	Clarity.modal_rect = modal
+	if modal.has_area() and not _yard.visible:   # the yard names the place in its head itself
+		PageWarn.page(modal)
 	if _panel.visible:
 		_panel_clock += delta
 		if _panel_clock > 0.5 and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):   # a page made anew under a press ate the click
@@ -1241,6 +1256,7 @@ func _row(x: float, y: float, label: String, ref: Dictionary, raw: Dictionary) -
 
 
 func _draw() -> void:
+	job_said = []
 	var snap: Dictionary = view.snap
 	if snap.is_empty():
 		return
@@ -1543,6 +1559,14 @@ static func print_hushed(yard_open: bool) -> bool:
 	return Clarity.fight_now and not (Clarity.informed or yard_open)
 
 
+## An order that has not begun and lacks nothing: whose turn it is, as the yard's page says it.
+static func queued_words(ship: String, yard: bool, first: bool) -> String:
+	return ship + (" waits for a working yard" if not yard else " starts" if first else " comes next")
+
+
+var calm := CalmSeat.new()   # am I the one with nothing to do?
+var job_said: Array[String] = []   # guard: the orders' plates of this frame
+
 func _draw_jobs_and_notices(snap: Dictionary, team: int) -> void:
 	# Prints in progress for my team.
 	var py := Clarity.under_globe_next  # under the globe and galaxy status
@@ -1551,31 +1575,46 @@ func _draw_jobs_and_notices(snap: Dictionary, team: int) -> void:
 		jobs = jobs + [[team, "Carrier Test", 0, false, 16.0, 38.0, true, 19, false]]
 	if print_hushed(Clarity.map_open or _panel.visible):
 		jobs = []
+	var ahead := 0
 	for j in jobs:
 		if j[0] != team:
 			continue
 		var label: String
+		var key := false   # [Y] helps now, and you are free to press it
 		if j[3]:
 			continue
-		elif j[6] and str(j[10] if j.size() > 10 else "") != "":
+		ahead += 1
+		if str(j[10] if j.size() > 10 else "") != "" and (j[6] or econ().yard_of(team) != null):
 			# The clock stands while the yard has nothing to print with (24 Dec: "6 s left" for two minutes).
+			# An order that has not begun names its material as well (28 Dec).
 			var gap := float(j[12].get(j[10], 0.0)) if j.size() > 12 else 0.0
-			label = "Printing %s  %d %%  ·  waits for %s%s" % [j[1], int(100.0 * (1.0 - j[4] / maxf(j[5], 0.01))), Items.num(gap) + " " if gap > 0.0 else "", Items.label(j[10])]
-			label += HomeMarket.offer_words(str(j[10]), gap, float(snap.get("merchants", {}).get("scrip", {}).get(team, 0.0)), snap.get("home", {}).get(team, []))
+			label = "Printing %s  %d %%  ·  waits" % [j[1], int(100.0 * (1.0 - j[4] / maxf(j[5], 0.01)))] if j[6] else "%s waits" % j[1]
+			label += " for %s%s" % [Items.num(gap) + " " if gap > 0.0 else "", Items.label(j[10])]
+			var offer := HomeMarket.offer_words(str(j[10]), gap, float(snap.get("merchants", {}).get("scrip", {}).get(team, 0.0)), snap.get("home", {}).get(team, []))
+			label += offer
+			key = offer != "" and calm.idle and not (Clarity.map_open or panel_open())
 		elif j[6]:
 			label = "Printing %s  %d %%  about %d s of work left, %d parts to go%s" % [j[1], int(100.0 * (1.0 - j[4] / maxf(j[5], 0.01))), ceili(j[4]), j[7], "  (launching)" if j[8] else ""]
 		else:
-			label = "Queued %s: waiting for materials" % j[1]
+			label = queued_words(str(j[1]), econ().yard_of(team) != null, ahead == 1)
+		job_said.append(label)
 		# The weight of the other lines about your own side (the Core chip):
 		# a dark plate with your team's stripe, light text (QA r16: small grey
 		# text was weak for the ship you are waiting for).
 		var lw := _font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, PRINT_SIZE).x
 		# Whole on the screen: on foot it stands at the right and ran off the edge at 1280.
-		var px := minf(Clarity.under_globe_x, get_viewport_rect().size.x - lw - 22.0)
-		var plate := Rect2(px - 6.0, py - PRINT_SIZE - 2.0, lw + 18.0, PRINT_SIZE + 10.0)
+		var kw := 32.0 if key else 0.0
+		var px := minf(Clarity.under_globe_x, get_viewport_rect().size.x - lw - kw - 22.0)
+		var plate := Rect2(px - 6.0, py - PRINT_SIZE - 2.0, lw + kw + 18.0, PRINT_SIZE + 10.0)
 		draw_rect(plate, Color(0.02, 0.03, 0.06, 0.78))
 		draw_rect(Rect2(plate.position, Vector2(4.0, plate.size.y)), Clarity.glow(team))
 		_text(Vector2(px + 4.0, py + 2.0), label, Clarity.glow(team).lerp(Color.WHITE, 0.45) if j[6] else TEXT, PRINT_SIZE)
+		if key:
+			var cap := Rect2(px + 4.0 + lw + 10.0, plate.position.y + 2.0, 22.0, plate.size.y - 4.0)
+			draw_rect(cap, Color(0.02, 0.03, 0.06, 0.9))
+			draw_rect(cap, Color.WHITE, false, 1.5)
+			Clarity.key_string(self, _font, Vector2(cap.get_center().x - _font.get_string_size("Y", HORIZONTAL_ALIGNMENT_LEFT, -1, PRINT_SIZE).x * 0.5, py + 2.0), "Y", PRINT_SIZE, Color.WHITE)
+			job_said[-1] += " [Y]"
 		Clarity.add_block(Rect2(global_position + plate.position, plate.size))
 		py += plate.size.y + 4.0
 	_draw_notices()
@@ -1646,8 +1685,8 @@ func _draw_notices() -> void:
 		for n in _notices:
 			econ().arena.controller._show_notice(str(n[0]))
 		_notices = []
-	elif not _notices.is_empty() and econ().arena.controller.plates.core_out:
-		# While a Core is out small news waits, with what waits for the big plate.
+	elif not _notices.is_empty() and (econ().arena.controller.plates.core_out or Clarity.informed):
+		# While a Core is out or TAB is held small news waits, with what waits for the big plate.
 		for n in _notices.filter(func(m): return TopPlates.rank_of(str(m[0])) == TopPlates.NEWS):
 			econ().arena.controller._show_notice(str(n[0]))
 			_notices.erase(n)
@@ -1656,7 +1695,7 @@ func _draw_notices() -> void:
 	var ny := maxf(60.0, Clarity.top_reserved + 36.0)
 	# Over an open panel there is less room: from the top of the screen, and what
 	# would run behind the panel waits until it is closed (vision, 24 Dec).
-	var modal := Clarity.modal_rect
+	var modal := PageWarn.over(Clarity.modal_rect)
 	if modal.has_area():
 		ny = 25.0
 	var rects: Array = []
@@ -1809,7 +1848,12 @@ func _refresh_panel() -> void:
 		b.text = ("Take spare %s (pilot)" if parked else ("Join %s as crew on foot (repair, carry, board, scavenge)" if free_seat == "crew" else "Join %s as %s")) % ([s.design.name] if parked else ([s.design.name] if free_seat == "crew" else [s.design.name, DesignLib.SEAT_NAMES.get(free_seat, free_seat)]))
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		var seat_to := free_seat
-		b.pressed.connect(func(): arena.request_seat.rpc_id(1, id, seat_to))
+		var why := Respawn.change_word(Respawn.change(arena, multiplayer.get_unique_id(), s))
+		if why == "":
+			b.pressed.connect(func(): arena.request_seat.rpc_id(1, id, seat_to))
+		else:   # not now: words without a frame
+			b.text += "  ·  " + why
+			b.flat = true
 		_list.add_child(b)
 	var paid_title := Label.new()
 	paid_title.text = "\nPRINT  (value · time · cost · storage now)  Parts are paid as the frame grows."

@@ -60,6 +60,9 @@ static func lines(r: String, ctl: Node) -> Array:
 			left.append(["HOLD " + Keybinds.label("cruise").to_upper(), "cruise: fast travel. In a fight: boost", "boost"])
 			if ship != null and ctl.arena.get("galaxy") != null:
 				left.append([Keybinds.label("jump").to_upper(), "jump, at a jump gate" + (". HOLD: emergency jump" if ShipSystems.can_jump_size(ship) == "" else ""), "jump"])
+			if ship != null and ctl.arena.get("galaxy") != null and ShipSystems.can_jump_size(ship) == "":
+				for k in 2:
+					left.append(["", leave_words()[k], ["jump", "range"][k]])
 			right.append([row[4][0], row[4][1] + (" to the ship you point at" if r == "pilot" else " of the lock"), "lock"])
 			right.append(["T", "next enemy", "next"])
 			if ship != null and not ControlLinks.guns_at(ship, "helm").is_empty():
@@ -134,6 +137,13 @@ static func lines(r: String, ctl: Node) -> Array:
 	if ctl.arena.get("economy") != null and r in ["pilot", "walk"]:
 		right.append(["Y", "shipyard: print your ships", "pod"])
 	return [left, right]
+
+
+## How to get out of a fight you lose, in vision's words (28 Dec; flown by controls:
+## close up nobody flies away). The lesson FLYING AND FIGHTING says the same two.
+static func leave_words() -> Array[String]:
+	return ["Losing? Leave when your first system breaks: hold %s, with %s and %s." % [Keybinds.label("jump").to_upper(), _caps("S"), Keybinds.label("cruise").to_upper()],
+		"Inside 300 m their tractor holds you. Then it is too late."]
 
 
 ## When and where you come back: the respawn plate's own words, never a second count.

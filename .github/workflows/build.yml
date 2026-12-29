@@ -159,6 +159,8 @@ jobs:
           grep -q "WRECK GUARD PASS" /tmp/wreck.log || { echo "MISSING: WRECK GUARD PASS (/tmp/wreck.log)"; bad=1; }
           timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --no-loading --bots=0 --scenario=1 --my-ship=Wasp --enemy-ship=Vanguard --quality=0 --pod-guard | tee /tmp/pod.log
           grep -q "POD GUARD PASS" /tmp/pod.log || { echo "MISSING: POD GUARD PASS (/tmp/pod.log)"; bad=1; }
+          timeout 300 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --no-loading --bots=0 --scenario=1 --my-ship=Wasp --enemy-ship=Vanguard --quality=0 --needs-guard | tee /tmp/needs.log
+          grep -q "NEEDS GUARD PASS" /tmp/needs.log || { echo "MISSING: NEEDS GUARD PASS (/tmp/needs.log)"; bad=1; }
           timeout 400 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --teams=3 --seed=5 --pirates=0 --no-bot-teams --no-loading --system-pick=rogue --quality=0 --watch-guard | tee /tmp/watch.log
           grep -q "WATCH GUARD PASS" /tmp/watch.log || { echo "MISSING: WATCH GUARD PASS (/tmp/watch.log)"; bad=1; }
           mkdir -p /tmp/clutter && timeout 400 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=5 --system-types=,blue_giant,blue_giant,blue_giant --pirates=0 --no-bot-teams --no-loading --my-ship=Vanguard --shot-rad-zone=in --quality=0 --galaxy-shot=/tmp/clutter/z --clutter-audit=/tmp/clutter | tee /tmp/clutter.log
@@ -177,7 +179,7 @@ jobs:
           bad=0   # all of them run, the ones that fail are named at the end
           timeout 4200 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=5 --pirates=0 --no-bot-teams --no-loading --hints-guard --hints-not=_empty_helm,_key_row | tee /tmp/hints.log
           grep -q "HINTS GUARD PASS" /tmp/hints.log || { echo "MISSING: HINTS GUARD PASS (/tmp/hints.log)"; bad=1; }
-          timeout 420 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --economy --seed=3 --pirates=0 --no-bot-teams --no-loading --hints-guard --hints-only=_own_place,_rock_word | tee /tmp/hints_trade.log
+          timeout 900 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --economy --seed=3 --pirates=0 --no-bot-teams --no-loading --hints-guard --hints-only=_own_place,_rock_word,_ore_names,_ship_ready,_change_page,_every_page | tee /tmp/hints_trade.log
           grep -q "HINTS GUARD PASS" /tmp/hints_trade.log || { echo "MISSING: HINTS GUARD PASS (/tmp/hints_trade.log)"; bad=1; }
           timeout 900 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --galaxy --seed=5 --pirates=0 --no-bot-teams --no-loading --hints-guard --hints-only=_key_row | tee /tmp/hints_row.log
           grep -q "HINTS GUARD PASS" /tmp/hints_row.log || { echo "MISSING: HINTS GUARD PASS (/tmp/hints_row.log)"; bad=1; }
