@@ -562,7 +562,9 @@ func _no_text() -> String:
 
 
 func mark_name() -> String:
-	return ("Abandoned %s " % Clarity.TEAM_NAMES[team] if left_behind() else "") + str(design.name) + _no_text()
+	if left_behind():
+		return "ABANDONED %s %s" % [Clarity.TEAM_NAMES[team], design.name] + _no_text()
+	return ("ABANDONED " if team == Finds.TEAM and alive else "") + str(design.name) + _no_text()
 
 
 func mark_title() -> String:

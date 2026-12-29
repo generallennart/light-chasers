@@ -5664,7 +5664,7 @@ func _nearest_enemy(team: int, pos: Vector3, sys: int = -1) -> int:
 	for s in ships_in(sys):
 		var id: int = s.ship_id
 		if s.team != team and s.alive and not Cloak.hides(s, team):
-			var d: float = s.global_position.distance_squared_to(pos) + (1e12 if Sides.is_trader(s) else 0.0)   # any foe before a trader
+			var d: float = s.global_position.distance_squared_to(pos) + (1e12 if Sides.harmless(s) else 0.0)   # any foe before a trader
 			if d < best_d:
 				best_d = d
 				best = id

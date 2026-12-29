@@ -36,6 +36,9 @@ func _ready() -> void:
 		var col: Color = EconDefs.MATERIALS[m].color
 		_rock_mats[m] = WorldArt.rock_material(Color("6d6258").lerp(col, 0.35), Color.BLACK, false)
 	_dress_rocks.call_deferred()
+	var names := FindTags.new()
+	names.view = self
+	add_child(names)
 
 
 func arena() -> Node:
@@ -489,6 +492,17 @@ static func wreck_tag(radius: float) -> Label3D:
 	tag.text = "SCRAP"   # WRECK = a hull you can take (hud-voice)
 	tag.add_to_group("world_labels")   # galaxy declutter places it (clarity)
 	return tag
+
+
+## The tag of the wreck nearest to a place, null when none is that near.
+func tag_near(at: Vector3, reach: float) -> Label3D:
+	var best: Node3D = null
+	for n: Node3D in _wreck_nodes.values():
+		var d := n.global_position.distance_to(at)
+		if d < reach and n.has_node("Tag"):
+			reach = d
+			best = n
+	return best.get_node("Tag") if best != null else null
 
 
 const SCRAP_MACHINES := ["thruster", "reactor", "cannon", "laser", "rocket", "shield", "pd", "scanner"]
