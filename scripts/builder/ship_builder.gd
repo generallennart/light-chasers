@@ -4730,6 +4730,9 @@ func _set_category(i: int) -> void:
 		row.add_child(ib)
 		var ic := TextureRect.new()
 		ic.texture = _icons.get(t) if t != ArrayView.KIT else RoomArt.tex(ArrayView.KIT)
+		if ic.texture == null:   # its room's sign, faint, until the picture is taken: never a bare tile
+			ic.texture = _sign_of(t)
+			ic.modulate.a = 0.35
 		ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		ic.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -7013,8 +7016,30 @@ func _fan(o: Vector2, dir: Vector2, half: float, radius: float, c: Color, rim :=
 
 # --- Part icons ------------------------------------------------------------------------
 
+static var _icon_store := {}   # colour of the hull -> the parts' pictures
+
+
+func _give_picture(t: String) -> void:
+	var ic: TextureRect = _part_buttons[t].get_meta("icon_rect")
+	ic.texture = _icons[t]
+	ic.modulate.a = 1.0
+
+
+static func _sign_of(t: String) -> Texture2D:
+	return RoomArt.bar_icon(t) if ResourceLoader.exists(RoomArt.ICON_DIR + "icon_" + RoomArt.icon_name(t) + ".png") else null
+
+
 ## Renders every part's model once into a small picture for the catalogue.
 func _render_icons() -> void:
+	var of_team := Clarity.hull(TEAM).to_html()
+	if _icon_store.has(of_team):   # taken before: the builder opened a second time
+		_icons = _icon_store[of_team]
+		for t in _part_buttons:
+			if _icons.has(t):
+				_give_picture(t)
+		_tool_icon.texture = _icons.get(tool)
+		_icons_done = true
+		return
 	var vp := SubViewport.new()
 	vp.size = Vector2i(256, 256)
 	vp.own_world_3d = true
@@ -7068,10 +7093,11 @@ func _render_icons() -> void:
 		# more blue box (first-timer round, 24 Dec).
 		_icons[t] = RoomArt.bar_icon(t) if t in NO_MODEL else ImageTexture.create_from_image(_filled(img))
 		if _part_buttons.has(t) and is_instance_valid(_part_buttons[t]):
-			(_part_buttons[t].get_meta("icon_rect") as TextureRect).texture = _icons[t]
+			_give_picture(t)
 		if t == tool:
 			_tool_icon.texture = _icons[t]
 	vp.queue_free()
+	_icon_store[of_team] = _icons
 	_icons_done = true
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--save-icons="):   # dev: the tiles as files, for the learn sheets
@@ -10746,13 +10772,15 @@ func _leave_lesson() -> bool:
 	return true
 
 
-## START HERE has done its work once you build on without it: a fourth part, another
-## deck, a saved ship.
+## START HERE has done its work once you build on without it: a fourth part or
+## a saved ship (vision, 29 Dec).
 var _fs_moved := false
 
 func _first_steps_left() -> int:
-	if _fs_moved or _placed_by_hand >= 4 or (layer != 0 and _fs_fresh) or _home != "":
+	if _fs_moved or _placed_by_hand >= 4 or _home != "":
 		_fs_moved = _fs_fresh
+		return 0
+	if layer != 0:   # Q and E are pressed by accident: back on the crew deck it is there again
 		return 0
 	# Only over a ship you are starting, never over a finished one.
 	if in_match or bool(_cfg_get_cached("first_steps_done")) or not _fs_fresh or (_guide and _guide.active()) or door_mode or view_axis != 0:
