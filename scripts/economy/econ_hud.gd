@@ -331,7 +331,7 @@ func _yard_shots(prefix: String) -> void:
 	get_tree().quit(0)
 
 
-## Dev (--outpost-additions): the yard's page Your base before, while and after
+## Dev: the yard's page Your base before, while and after
 ## something is bought, and the roof from outside.
 func _roof_shots(prefix: String) -> void:
 	var snap := func(what: String, wait := 1.2):

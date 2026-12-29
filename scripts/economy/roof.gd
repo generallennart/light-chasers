@@ -8,14 +8,14 @@ extends RefCounted
 ## THE RULE: an addition makes the base do more, it never makes the vault harder
 ## to open. No guns, no shields, no armour here (tools/outpost_guard.sh).
 ##
-## Off unless Net.settings.outpost_additions or --outpost-additions. An Outpost
-## without it has none of these parts at all.
+## Net.settings.outpost_additions = false or --off=outpost_additions switches them off. An Outpost
+## without them has none of these parts at all.
 
 const PLACES := 3                  # additions a team may have at a time
 ## name, line, price. The Lookout is thin on purpose: the first shuttle can shoot it
 ## off, and then the team is told nothing (vision, 28 Dec, outpost-first-addition-plan.md).
 const ADDITIONS := {
-	"lookout": {"name": "Lookout", "line": "Tells you of raiders at the gate", "price": 350.0},
+	"lookout": {"name": "Lookout", "line": "Tells you of raiders, and at which gate", "price": 350.0},
 	"storage": {"name": "Storage", "line": "Two more storage rooms", "price": 130.0},
 }
 const LOOK_EVERY := 0.5      # s between two looks
@@ -45,7 +45,7 @@ func _init(the_econ: Node) -> void:
 
 
 static func switched_on() -> bool:
-	return bool(Net.settings.get("outpost_additions", false)) or "--outpost-additions" in OS.get_cmdline_user_args()
+	return bool(Net.settings.get("outpost_additions", true))
 
 
 ## The Outpost's design with a roof to build on: design.roof = the addition each

@@ -4,7 +4,7 @@
 set -uo pipefail
 GODOT="${1:-godot}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-"$GODOT" --headless --path "$ROOT" -- --host --galaxy --seed=3 --bots=0 --pirates=0 --outpost-additions --name=HostBot --roof-lan=host > /tmp/lc_roof_host.log 2>&1 &
+"$GODOT" --headless --path "$ROOT" -- --host --galaxy --seed=3 --bots=0 --pirates=0 --name=HostBot --roof-lan=host > /tmp/lc_roof_host.log 2>&1 &
 HOST=$!
 for _ in $(seq 60); do grep -q "economy on" /tmp/lc_roof_host.log && break; sleep 0.5; done; sleep 2
 timeout 120 "$GODOT" --headless --path "$ROOT" -- --play --name=ClientBot --roof-lan=client > /tmp/lc_roof_client.log 2>&1

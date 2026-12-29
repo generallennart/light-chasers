@@ -3,7 +3,7 @@ extends "res://scripts/dev/capture_lan_test.gd"
 ## second player sees an empty roof, buys the Repair dock from their own machine,
 ## sees it grow and stand, cannot buy it twice or from far away, and sees it gone
 ## when it is shot off. tools/roof_lan.sh:
-##   host:   --host --galaxy --seed=3 --bots=0 --outpost-additions --roof-lan=host
+##   host:   --host --galaxy --seed=3 --bots=0 --roof-lan=host
 ##   client: --play --roof-lan=client   (told nothing about the switch)
 
 

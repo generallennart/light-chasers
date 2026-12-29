@@ -23,7 +23,7 @@
 #   the base       never dies of a lost reactor; shot at without a pause it
 #                  stands a minute after its vault broke on every map, and
 #                  two minutes on at least half (time to fetch the Core)
-# ROOF="--outpost-additions --roof-full" = the same with every addition on the roof.
+# ROOF="--roof-full" = the same with every addition on the roof.
 # Runs four at a time; about 12 min on four cores. REPLAY=dir judges old logs.
 set -u
 GODOT=${1:-godot}
