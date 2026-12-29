@@ -49,7 +49,7 @@ const COURSES := [
 		"acts": [{"id": "drill_flying", "title": "FLYING AND FIGHTING", "script": "res://scripts/tutorial/drill_flying.gd"}],
 		"length": "4 min",
 		"sheet": {"sub": "everything about flying your ship and fighting from the cockpit",
-			"foot": "Losing? Leave when your first system breaks, with fuel in the tank: hold {jump}, with {S} and {cruise}. Inside 300 m their tractor holds you. Then it is too late. Two ships against a bigger one: the one it aims at backs off and does not stop until the jump.",
+			"foot": "Losing? Leave when your first system breaks, with fuel in the tank: hold {jump}, with {S} and {cruise}. Inside 300 m their tractor holds you. Then it is too late. Two ships against a bigger one: whoever reads FIRING AT YOU backs off and does not stop until the jump. The other keeps shooting.",
 			"cards": [
 				["SPEED AND STOP", "{W} flies you where your nose points, {S} brakes. Ships drift on when you let go: brake with {S} to stop.", "speed"],
 				["STEER", "Move the {MOUSE} the way you want to turn and hold it there. Back to the middle stops the turn. To climb, point the nose up and fly; {Q} {E} only drift up / down slowly.", "turn"],
