@@ -782,7 +782,7 @@ static func _wants_flee(ship: Node, target: Node, dist: float, arena: Node) -> b
 	if ship.get_meta("bot_flee", false):
 		# Safe and armed again (crew fixed the guns): think again. A ship
 		# with no working guns stays away.
-		if not target.alive or (dist > FLEE_SAFE and firepower(ship) > 0.0):
+		if not target.alive or (dist > FLEE_SAFE and firepower(ship) > 0.0 and not Saws.spent(ship)):   # nor one whose saw is gone: it changed its mind sixty times a second
 			ship.set_meta("bot_flee", false)
 		return ship.get_meta("bot_flee", false)
 	var mine := firepower(ship)
