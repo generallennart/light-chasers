@@ -63,7 +63,7 @@ var _ann_mutex := Mutex.new()
 var _ann_msg := PackedByteArray()
 var _ann_run := false
 ## Written under the title of the start menu, so friends can see who has which one.
-const VERSION := "v0.24"
+const VERSION := "v0.25"
 var version := VERSION   # dev: --as-version= plays an older copy (tools/version_lan.sh)
 ## "ip:port" -> {ip, port, name, players, seen}
 var _games: Dictionary = {}
