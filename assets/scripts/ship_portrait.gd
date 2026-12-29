@@ -81,6 +81,53 @@ static func bake() -> void:
 	print("SHIP PICTURES written: %d in 4 colours" % names.size())
 
 
+## How far apart two pictures are: the worst eighth by eighth of them, so that a team
+## sign or an engine drawn anew counts and not only a new hull. 0 = the same.
+static func apart(one: Texture2D, two: Texture2D) -> float:
+	var pics := []
+	for t: Texture2D in [one, two]:
+		var im: Image = t.get_image().duplicate()
+		if im.is_compressed():
+			im.decompress()
+		im.clear_mipmaps()
+		im.convert(Image.FORMAT_RGBA8)
+		im.premultiply_alpha()
+		im.resize(64, 64, Image.INTERPOLATE_LANCZOS)
+		pics.append(im.get_data())
+	var sum := PackedInt32Array()
+	sum.resize(64)
+	for i in 64 * 64:
+		var into := (i % 64) / 8 + i / 512 * 8
+		for k in 4:
+			sum[into] += absi(pics[0][i * 4 + k] - pics[1][i * 4 + k])
+	return Array(sum).max() / (64.0 * 4.0 * 255.0)
+
+
+const STALE := 0.05
+
+
+## Dev (--ships-check): takes every ship of ours anew and says which look different now.
+static func check() -> bool:
+	var old := _brought(0)
+	_with_game = {0: {}, 1: {}, 2: {}, 3: {}}
+	var off := []
+	var worst := 0.0
+	for n: String in Designs.ALL:
+		var d: Dictionary = DesignLib.get_design(n)
+		if not old.has(_key(d)):
+			off.append(n + " (its design changed)")
+			continue
+		while of(d) == null:
+			await me().taken
+		var far := apart(of(d), old[_key(d)])
+		if far > STALE:
+			off.append("%s %.3f" % [n, far])
+		else:
+			worst = maxf(worst, far)
+	print("SHIP PICTURES %s %s (the others up to %.3f of %.2f)" % ["PASS" if off.is_empty() else "FAIL, run tools/part_pictures.sh:", ", ".join(off), worst, STALE])
+	return off.is_empty()
+
+
 static func of(design: Dictionary, team := 0) -> Texture2D:
 	if DisplayServer.get_name() == "headless" or design.get("cells", []).is_empty():
 		return null

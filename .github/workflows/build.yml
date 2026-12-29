@@ -49,6 +49,10 @@ jobs:
         run: |
           tools/firstdraw_check.sh godot
 
+      - name: Pictures of parts and ships still look like the game (else run tools/part_pictures.sh; xvfb)
+        if: ${{ !cancelled() && matrix.part == 'screen' }}
+        run: tools/part_pictures.sh check
+
       - name: Loading cover guard (the match clock never moves under the cover; xvfb)
         if: ${{ !cancelled() && matrix.part == 'screen' }}
         run: timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --play --offline --bots=1 --loading-guard

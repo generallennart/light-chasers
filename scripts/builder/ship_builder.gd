@@ -545,8 +545,8 @@ func _ready() -> void:
 			_screenshot(a.trim_prefix("--shot="))
 		elif a == "--interior":
 			interior_view = true
-		elif a == "--bake-ships":
-			_bake_ships.call_deferred()
+		elif a == "--bake-ships" or a == "--ships-check":
+			_bake_ships.call_deferred(a == "--bake-ships")
 		elif a == "--preset-audit":
 			PresetAudit.report()
 			get_tree().quit()
@@ -7128,9 +7128,10 @@ static func _baked() -> Dictionary:
 	return out
 
 
-func _bake_ships() -> void:
-	await ShipPortrait.bake()
-	get_tree().quit(0)
+func _bake_ships(write: bool) -> void:
+	if write:
+		await ShipPortrait.bake()
+	get_tree().quit(0 if write or await ShipPortrait.check() else 1)
 
 
 ## Dev: writes that file, or says which pictures no longer look like the part.
@@ -7151,27 +7152,19 @@ func _bake_icons(write: bool) -> void:
 	else:
 		var old := _baked()
 		var off := []
+		var worst := 0.0
 		for t in names:
 			if not old.has(t):
 				off.append(t + " missing")
 				continue
-			var a: Image = _icons[t].get_image()
-			var b: Image = old[t].get_image()
-			for im: Image in [a, b]:
-				if im.is_compressed():
-					im.decompress()
-				im.clear_mipmaps()
-				im.convert(Image.FORMAT_RGBA8)
-				im.resize(16, 16, Image.INTERPOLATE_BILINEAR)
-			var d := 0.0
-			for x in 16:
-				for y in 16:
-					var p := a.get_pixel(x, y)
-					var q := b.get_pixel(x, y)
-					d += absf(p.r * p.a - q.r * q.a) + absf(p.g * p.a - q.g * q.a) + absf(p.b * p.a - q.b * q.a) + absf(p.a - q.a)
-			if d / 1024.0 > 0.02:
-				off.append("%s %.3f" % [t, d / 1024.0])
-		print("PART PICTURES %s %s" % ["PASS" if off.is_empty() else "FAIL: run tools/part_pictures.sh", ", ".join(off)])
+			var far := ShipPortrait.apart(_icons[t], old[t])
+			if far > ShipPortrait.STALE * (3.0 if t in ["helm", "gun_desk", "bridge", "command"] else 1.0):   # their screens move
+				off.append("%s %.3f" % [t, far])
+			else:
+				worst = maxf(worst, far)
+		print("PART PICTURES %s %s (the others up to %.3f of %.2f)" % ["PASS" if off.is_empty() else "FAIL, run tools/part_pictures.sh:", ", ".join(off), worst, ShipPortrait.STALE])
+		get_tree().quit(0 if off.is_empty() else 1)
+		return
 	get_tree().quit(0)
 
 
@@ -10091,7 +10084,7 @@ func _selftest_handplay(fails: Array) -> void:
 	if not none or not ShipPortrait._dark(black) or Designs.ALL.keys().any(func(n): return ShipPortrait._dark(ShipPortrait._brought(0)[ShipPortrait._key(DesignLib.get_design(n))].get_image())):
 		fails.append("an empty or black picture of a ship passes for a picture, or a good one does not")
 	if not bare.is_empty():
-		fails.append("no picture comes with the game for %s: run tools/part_pictures.sh (and with 'ships')" % ", ".join(bare))
+		fails.append("no picture comes with the game for %s: run tools/part_pictures.sh" % ", ".join(bare))
 	if _ship_list._mark != DesignLib.names().all(func(n): return DesignLib.is_preset(n)):
 		fails.append("ship list: START HERE stands there although you have ships of your own, or is missing")
 	var lr := _ship_list._box.get_global_rect()
