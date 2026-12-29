@@ -8843,6 +8843,11 @@ func _change_page() -> String:
 			out = "%s: pressed, and I sit in ship %d" % [st, arena.crew[me].ship]
 		page.visible = false
 		await _wait(0.3)
+	if foe != null:
+		arena.ships.erase(foe.ship_id)
+		foe.queue_free()
+	if out == "":
+		out = await _change_over(page, yard, id)
 	econ.prints.clear()
 	arena.crew[me]["hold"] = 0.0
 	arena.crew[me]["fights"] = []
@@ -8851,6 +8856,62 @@ func _change_page() -> String:
 	arena._put_in_seat(1, was, "helm")
 	arena._sync_crew.rpc(arena.crew)
 	_me = arena.ships.get(was)
+	return out
+
+
+## In a fight at your own dock (vision, 29 Dec): the page says what the way costs,
+## a row refused says why and what works, and on foot the seconds stand at the top.
+func _change_over(page: Control, yard: Node, id: int) -> String:
+	var me: int = multiplayer.get_unique_id()
+	arena._put_in_seat(1, _me.ship_id, "helm")
+	_me.global_position = arena.ships[id].global_position + (arena.ships[id].global_position - yard.global_position).normalized() * 45.0
+	_me.velocity = Vector3.ZERO
+	var foe: Node = await _foe("Ranger", _me.global_position + Vector3(0, 0, -400))
+	for o in [foe, _me, arena.ships[id]]:
+		o.set_meta("tutorial_safe", true)
+	arena.crew[960] = {"team": foe.team, "ship": 0, "seat": "", "walk": id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+	await _wait(1.5)
+	page.fly_said.clear()
+	page.open()
+	await _wait(0.8)
+	var out := ""
+	for k in 8:   # the wheel, down to its row
+		if page.fly_said.has(id):
+			break
+		page._take_scroll += 1
+		await _wait(0.3)
+	if page.fly_said.get(id, "") != "A BOARDER IS ABOARD IT":
+		out = "a boarder aboard the ship at the dock, and its row says '%s'" % page.fly_said.get(id, "")
+	var hit: Array = page._hits.filter(func(h: Array) -> bool:
+		return h[1] is Callable and h[1].get_method() == &"_press_no" and h[1].get_bound_arguments().back() == id)
+	if out == "" and hit.is_empty():
+		out = "in a fight the ship at your dock is not in the list one sees"
+	if not hit.is_empty():
+		hit[0][1].call()
+	await _wait(0.4)
+	await _snap("change_over_refused")
+	if out == "" and not page._no_line.contains("Shoot them, then change"):
+		out = "refused, and the page says '%s'" % page._no_line
+	arena.crew.erase(960)
+	await _wait(1.0)
+	await _snap("change_over_page")
+	if out == "" and not str(page.fly_said.get(id, "")).ends_with("10 s ON FOOT"):
+		out = "at the dock in a fight the page says '%s'" % page.fly_said.get(id, "")
+	if out == "" and page._no_words(page._no_sid) == page._no_line:
+		out = "the boarder is gone, and the page still says '%s'" % page._no_line
+	if out == "" and (not id in page._dock_ids or not page._hits.any(func(h: Array) -> bool: return h[0].position.y < 140.0 and h[1] is Callable and h[1].get_method() == &"_fly" and id in h[1].get_bound_arguments())):
+		out = "in a fight the ship at your dock does not stand on top of the page"
+	page._fly(id, "helm")
+	await _wait(1.5)
+	await _snap("change_over_on_foot")
+	print("[hints] over: %s" % [_ctl.walk_info])
+	if out == "" and (page.visible or int(arena.crew[me].walk) != yard.ship_id or not str(_ctl.walk_info).contains("TO YOUR GLEANER IN ")):
+		out = "pressed at the dock, and on foot the screen says %s" % [_ctl.walk_info]
+	await _wait(10.0)
+	if out == "" and int(arena.crew[me].ship) != id:
+		out = "after the way on foot I sit in %d" % arena.crew[me].ship
+	arena.ships.erase(foe.ship_id)
+	foe.queue_free()
 	return out
 
 

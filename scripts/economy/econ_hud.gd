@@ -2162,8 +2162,10 @@ func _refresh_panel() -> void:
 		b.text = ("Take spare %s (pilot)" if parked else ("Join %s as crew on foot (repair, carry, board, scavenge)" if free_seat == "crew" else "Join %s as %s")) % ([s.design.name] if parked else ([s.design.name] if free_seat == "crew" else [s.design.name, DesignLib.SEAT_NAMES.get(free_seat, free_seat)]))
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		var seat_to := free_seat
-		var why := Respawn.change_word(Respawn.change(arena, multiplayer.get_unique_id(), s))
-		if why == "":
+		var may := Respawn.change(arena, multiplayer.get_unique_id(), s)
+		var why := Respawn.change_word(may)
+		if why == "" or may.st == "walk":
+			b.text += "" if why == "" else "  ·  " + why
 			b.pressed.connect(func(): arena.request_seat.rpc_id(1, id, seat_to))
 		else:   # not now: words without a frame
 			b.text += "  ·  " + why

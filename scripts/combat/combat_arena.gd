@@ -2912,9 +2912,13 @@ func request_seat(ship_id: int, seat: String) -> void:
 	var s = ships.get(ship_id)
 	if s == null or not s.alive or s.team != crew[peer].team:
 		return
-	var was := Respawn.aboard(self, peer)
 	Respawn.look(self)
-	var no := Respawn.change_line(Respawn.change(self, peer, s), s)
+	var may := Respawn.change(self, peer, s)
+	if may.st == "walk":
+		Respawn.go_over(self, peer, s, seat)
+		_sync_crew.rpc(crew)
+		return
+	var no := Respawn.change_line(may, s)
 	if no != "":
 		refuse_peer(peer, no)
 		_sync_crew.rpc(crew)   # their page did not know it yet
@@ -2925,6 +2929,13 @@ func request_seat(ship_id: int, seat: String) -> void:
 		if not match_rules.can_walk_in(from, s):
 			refuse_peer(peer, "Dock at your Outpost to walk in.")
 			return
+	take_place(peer, s, seat)
+
+
+## Host: peer is in ship s now, at that seat or on foot ("crew").
+func take_place(peer: int, s: Node, seat: String) -> void:
+	var ship_id: int = s.ship_id
+	var was := Respawn.aboard(self, peer)
 	if seat == "crew":
 		# G 2026-12-10: an extra player is never a downside. With every seat
 		# taken (a one-seat shuttle) you still come aboard on foot: repair,

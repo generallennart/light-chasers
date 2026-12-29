@@ -4009,6 +4009,8 @@ func _walk_hud(ship: Node, target: int) -> String:
 		lines.append("INSIDE  %s %s   Your health %d" % ["your" if friendly else "ENEMY SHIP (boarding)", ship.display_name(), roundi(me.hp)])
 	if not brief: lines.append("Hull %d %%   Shield %d   Reactor %s   Oxygen %d %%%s" % [roundi(ship.health_fraction() * 100), roundi(ship.shield_hp), "OK" if ship.has_power() else "DOWN",
 		roundi(ship.oxygen), "  LOW AIR!" if ship.oxygen < Hazards.O2_DANGER else ""])
+	if me.has("over") and arena.ships.has(int(me.over[0])):   # on the way to another ship at the dock
+		lines.append("TO YOUR %s IN %d s: walk away to stay here" % [str(arena.ships[int(me.over[0])].design.name).to_upper(), maxi(1, ceili(float(me.get("hold", 0.0)) - arena.crew_age()))])
 	if not ship.fires.is_empty() or not ship.breaches.is_empty():
 		lines.append("ALERT: %d fire(s), %d hull breach(es)" % [ship.fires.size(), ship.breaches.size()])
 	# One key per kind of job (G): man, use, hold fix (Keybinds).
