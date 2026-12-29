@@ -12,6 +12,7 @@ extends RefCounted
 const HUD := preload("res://scripts/economy/econ_hud.gd")
 const LOOK := 0.5          # s between two looks
 const YOURS := "YOUR SHIP"   # the picture from outside, on foot
+const DRY_AFTER := 2.0
 const READY := 6.0         # s "ready" stands once the dock is done
 const STOPPED := 5.0       # s "JUMP STOPPED" stands
 const HIT := 5.0           # s a hit counts as being shot at
@@ -89,8 +90,9 @@ static func state(arena: Node, s: Node) -> Array:
 		var yard := RefitYard.in_yard(s)   # also while no part goes in this second: it read "ready"
 		if yard or runs.max() > 0 or short != "" or full:
 			return ["dock", YARD if yard else share if runs[0] else -1, runs[1], runs[2], short, full]
+		# The dock fills it in the first moments: told only when it stays empty (controls' flight, 30 Dec).
 		if g != null and not econ.has_fuel(s):   # else the crew learns it at the gate, a minute a jump (hour for two, 29 Dec)
-			return ["dry"]
+			return ["dry"] if econ.time - float(did.get("came", -100.0)) > DRY_AFTER else ["docked"]
 		if econ.time - float(did.get("last", -100.0)) < READY or econ.time - float(did.get("came", -100.0)) < READY:
 			return ["ready"]
 		return ["docked"]   # as long as the dock holds it: home pay runs, the yard is open (it read "IN CORNIMOR")
@@ -122,6 +124,7 @@ static func state(arena: Node, s: Node) -> Array:
 	return ["here", here]
 
 
+const TRADE := " · [Y] trade"   # said at an Exchange, and nowhere else
 const YARD := -2   # in place of the share: a change at the dock, nothing was broken
 
 ## The hold is not emptied, and what to do about it.
@@ -132,6 +135,7 @@ const FULL := "store full, load stays: spend some"
 ## The order is the pilot's, who can fly home; everybody else aboard reads the fact.
 const HOLD_FULL := "HOLD FULL: fly home, it unloads by itself"
 const HOLD_FULL_CREW := "HOLD FULL · it unloads at home"
+const HOLD_FULL_NEXT := "Unload at your Outpost, or sell at an Exchange"   # for who points at the line
 
 
 static func at_helm(arena: Node, s: Node) -> bool:
@@ -271,7 +275,11 @@ static func words(arena: Node, s: Node) -> Array:
 			return [" · ".join(bits), l[4] != "" or l[5]]
 		"shop":
 			var at: Array = arena.economy.view.snap.get("merchants", {}).get("stations", [])
-			return ["DOCKED · " + str(at[int(l[1])][0]) if int(l[1]) < at.size() else "DOCKED", false]
+			# You trade by being near: nothing holds the ship there and nothing mends it, so
+			# it is not docked (critic, 29 Dec: said of a ship in open space).
+			# What being there is for, with its key while that opens trade (a team that is out watches).
+			var opens := "" if arena.team_out(s.team) else TRADE
+			return [("AT " + str(at[int(l[1])][0]).to_upper() if int(l[1]) < at.size() else "AT AN EXCHANGE") + opens, false]
 		"dry":
 			return ["DOCKED · JUMP TANK EMPTY", true]
 		"ready":
