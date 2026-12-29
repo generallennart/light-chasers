@@ -534,6 +534,8 @@ func _collect() -> void:
 				e.job = ""
 				e.kind = ""
 		_crew.append(e)
+	if not foreign and "left_boarders" in controller:   # not in the menu's stand-in
+		_crew.append_array(BoarderLeft.chips(arena, controller.left_boarders, s, Defs.game_time()))
 	# Who went out from here (vision, 23 Dec): still your crew, with their air.
 	if not foreign:
 		for o in Outside.crew_of(arena, s):
@@ -2000,8 +2002,10 @@ func _draw_crew(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
 	var team_col: Color = Clarity.glow(_ship.team if not e.foe else (1 - _ship.team if _ship.team < 2 else 0))
 	var gone: bool = e.get("dead", false)
 	var hurt: bool = e.hp < 0.4 and not gone
-	draw_rect(r, Color(0.05, 0.07, 0.11, 0.92) if not e.foe else ALARM_FILL)
-	if e.foe:
+	draw_rect(r, Color(0.05, 0.07, 0.11, 0.92) if not e.foe or e.has("left") else ALARM_FILL)
+	if e.has("left"):
+		_dashed(r, Color(1, 1, 1, 0.5))   # still an enemy, no alarm any more
+	elif e.foe:
 		foe_chip = Rect2(global_position + r.position * _scale, r.size * _scale)
 		# Boarder: filled like a row on fire, for it carries the alarm once the
 		# plate has gone (clutter plan); dashed = enemy everywhere in this HUD.
@@ -2501,6 +2505,8 @@ func _crew_lines(e: Dictionary) -> Array:
 		out.append(["CLICK gives it another job", WARN])
 		return out
 	var where: String = e.where if e.where != "" else "somewhere aboard"
+	if e.has("left"):
+		return [["Climbed out of your ship alive", Color(1, 1, 1, 0.85)]]
 	if e.foe and e.tile == null:
 		return [["In the %s, but nobody sees them" % where if e.where != "" else "Somewhere aboard", Color(1, 1, 1, 0.85)], ["ENEMY aboard: shoot them or lock the doors", BAD.lightened(0.3)]]
 	var dk := _deck_word(e.tile)

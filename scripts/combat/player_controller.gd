@@ -681,6 +681,19 @@ func on_ping(who: String, label: String) -> void:
 		_show_notice(who if label == "" else ("%s pinged: %s" if is_person(who) else "%s: %s") % [who, label])
 
 
+## Boarders who went outside alive: peer -> {ship, until}; the ship bar keeps their chip.
+var left_boarders := {}
+
+func boarder_left(who: int, ship_id: int, line: String, way: String) -> void:
+	left_boarders[who] = {"ship": ship_id, "until": Defs.game_time() + BoarderLeft.STAY}
+	_board_rooms.erase(who)
+	_board_breaks.erase(who)
+	var up: String = plates.now.get("text", "")
+	if not line.contains(" OF ") and (up.begins_with(TopPlates.ROOMS) or up.begins_with("BOARDER BREAKING")):
+		plates.now = {}   # nobody is in there any more
+	on_ping(line, way)
+
+
 func send_ping(ship_id: int, local: Vector3, label: String) -> void:
 	_call("ping", [ship_id, local, label])
 

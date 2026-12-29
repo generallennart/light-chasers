@@ -68,7 +68,7 @@ func _run() -> void:
 		_size = size
 		get_window().size = size
 		await _wait(0.3)
-		for part: Callable in [_one_name, _plate_at_once, _arrows, _over_tip, _way_out, _stays_chosen, _airless_helm, _never_deadly, _way_shut, _fetch_stands, _fetch_rounds, _nobody_flies, _one_order, _two_orders, _one_goal, _shares, _idle_gun, _sits_again, _boarder_down, _boarder_breaks, _ahead, _below, _health_line, _hunted, _rows, _free_gun, _true_ways]:   # the last breaks the ship
+		for part: Callable in [_one_name, _plate_at_once, _arrows, _over_tip, _way_out, _stays_chosen, _airless_helm, _never_deadly, _way_shut, _fetch_stands, _fetch_rounds, _nobody_flies, _one_order, _two_orders, _one_goal, _shares, _idle_gun, _sits_again, _boarder_down, _boarder_breaks, _boarder_left, _ahead, _below, _health_line, _hunted, _rows, _free_gun, _true_ways]:   # the last breaks the ship
 			if part_only != "" and not String(part.get_method()) in part_only.split(","):
 				continue
 			if bad == "":
@@ -1418,6 +1418,74 @@ func _boarder_breaks() -> String:
 	if hurt != ["LOW HEALTH: get away from the boarders", "LOW HEALTH: stand in the MEDBAY to heal"]:
 		return "low health with a boarder aboard, then without: %s" % [hurt]
 	return ""
+
+
+## A boarder who climbs out alive is not dead (BoarderLeft): who left and which
+## way at the top, the chip says OUTSIDE for 4 s, then it goes.
+func _boarder_left() -> String:
+	_me.battle_left = 0.0
+	_foe.global_position = _me.global_position + Vector3(0, 0, -9000)
+	var tiles: Array = ShipInterior.tiles(_me).keys().filter(func(t): return ShipInterior.walkable(_me, t))
+	tiles.sort()
+	arena._put_on_foot(1, _me.ship_id, ShipInterior.tile_center(ShipInterior.seat_tile(_me, "helm")))
+	var gun: Vector3i = tiles.filter(func(t): return ShipInterior.alarm_room(_me, t) == "GUN 1 ROOM")[0]
+	var come := func(p: int) -> void:
+		arena.crew[p] = {"team": 1 - int(_me.team), "ship": 0, "seat": "", "walk": _me.ship_id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+		arena.avatar_pos[p] = [_me.ship_id, ShipInterior.tile_center(gun), 0.0]
+	var outs := func() -> int: return ctl.ship_bar._crew.filter(func(e): return e.has("left") and e.where == "OUTSIDE").size()
+	var out := func(p: int, hatch: bool) -> void:
+		if hatch:
+			arena.crew[p]["hatch_at"] = [_me.ship_id, Vector4i.ZERO, arena._time]
+		arena.eva_start(p, _me.global_position + Vector3(0, 60, 0), Vector3.ZERO, _me)
+	var bad := []
+	for case: Array in [["hole", false, "THE BOARDER LEFT: out through the hole by the GUN 1 room"], ["hatch", true, "THE BOARDER LEFT: out through the hatch"]]:
+		ctl.plates.now = {}
+		ctl.plates.waiting.clear()
+		come.call(RAIDER)
+		arena._sync_crew.rpc(arena.crew)
+		await _wait(1.2)
+		out.call(RAIDER, case[1])
+		await _wait(0.3)
+		if ctl.plates.now.get("text", "") != case[2] or outs.call() != 1:
+			bad.append([case[0], ctl.plates.now.get("text", ""), outs.call()])
+		await _snap("boarder_left_" + case[0])
+		await _wait(4.4)
+		if ctl.plates.now.get("text", "") == case[2] or outs.call() != 0:
+			bad.append([case[0] + ", 5 s later", ctl.plates.now.get("text", ""), outs.call()])
+		arena.evas.erase(RAIDER)
+		arena.crew.erase(RAIDER)
+	# One of two, then the other: both have left.
+	come.call(RAIDER)
+	come.call(89)
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(1.2)
+	out.call(RAIDER, false)
+	var log: Array = ctl.plates.waiting.map(func(w): return w.text) + [ctl.plates.now.get("text", "")]
+	if not "1 OF 2 BOARDERS LEFT: out through the hole by the GUN 1 room" in log or not CrewLine.boarded(arena, _me):
+		bad.append(["one of two", log, CrewLine.boarded(arena, _me)])
+	await _wait(0.3)
+	await _snap("boarder_left_one_of_two")
+	out.call(89, true)
+	log = ctl.plates.waiting.map(func(w): return w.text) + [ctl.plates.now.get("text", "")]
+	if not "2 BOARDERS LEFT: out through the hatch" in log:
+		bad.append(["both", log])
+	for p in [RAIDER, 89]:
+		arena.evas.erase(p)
+		arena.crew.erase(p)
+	await _wait(4.5)
+	# One who dies aboard has not left.
+	ctl.plates.now = {}
+	ctl.plates.waiting.clear()
+	come.call(RAIDER)
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(0.8)
+	arena._kill(RAIDER, "shot")
+	await _wait(0.3)
+	if str(ctl.plates.now.get("text", "")).contains("LEFT") or outs.call() != 0:
+		bad.append(["died aboard", ctl.plates.now.get("text", ""), outs.call()])
+	arena.crew.erase(RAIDER)
+	arena.avatar_pos.erase(RAIDER)
+	return "" if bad.is_empty() else "a boarder leaves: %s" % [bad]
 
 
 ## In a fight no row offers to mend a scratch; where batteries are handed out

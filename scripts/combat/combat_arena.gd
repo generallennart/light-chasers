@@ -3635,6 +3635,7 @@ func eva_start(peer: int, pos: Vector3, vel: Vector3, from: Node = null) -> void
 	var c = crew.get(peer)
 	if c == null:
 		return
+	BoarderLeft.tell(self, peer, from)
 	var suit := Hulk.suit(c) if Hulk.is_wreck(from) else Eva.AIR_SECS   # no fresh air aboard a wreck
 	c.erase("suit")
 	c.walk = 0
@@ -4670,6 +4671,13 @@ func _crew_line_news(news: Array) -> void:
 func _tile_notice(who: String, label: String) -> void:
 	if controller:
 		controller.on_ping(who, Keybinds.fmt(label))   # your key, not the host's
+
+
+## A boarder left the ship I am in (BoarderLeft).
+@rpc("authority", "reliable")
+func _boarder_left(who: int, ship_id: int, line: String, way: String) -> void:
+	if controller:
+		controller.boarder_left(who, ship_id, line, way)
 
 
 ## A ping marks a spot, a ship or one module for the whole team for 8 s.
