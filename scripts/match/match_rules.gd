@@ -62,6 +62,7 @@ var revealed_until: Dictionary = {}
 var reveal_pos: Dictionary = {}
 var stats: Dictionary = {}        # team -> {...}
 var _next_reveal: Dictionary = {}
+var _reveal_heard := {}   # team -> true: told by ear during this theft
 var _bot_state: Dictionary = {}   # ship_id -> {"goal", "at"}
 var _shop_looks := {}    # team -> {"turn", "since"}: this turn's flight round the Exchange
 var bot_posts: BotPosts = null    # what bot teams do about field posts
@@ -1504,11 +1505,16 @@ func _step_reveals() -> void:
 		if not lost:
 			revealed_until.erase(t)
 			reveal_pos.erase(t)
+			if cores[t].state in ["home", "broken"]:
+				_reveal_heard.erase(t)
 			continue
 		if clock >= _next_reveal.get(t, 0.0):
 			_next_reveal[t] = clock + REVEAL_EVERY
 			revealed_until[t] = clock + REVEAL_FOR
 			_announce_all("%s SHIPS REVEALED for %d s" % [Clarity.TEAM_NAMES[t % 4], int(REVEAL_FOR)], "")
+			if not _reveal_heard.has(t):   # they hear once for each theft that they are seen, as after a deep survey; every minute would nag (vision, 28 Dec)
+				_reveal_heard[t] = true
+				arena.news_to(t, "sonar_ping", 2)
 		if clock < revealed_until.get(t, 0.0):
 			var list := []
 			for id in arena.ships:

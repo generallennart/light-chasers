@@ -107,6 +107,7 @@ func _draw() -> void:
 			_draw_status(vs)
 			_draw_goals(vs)
 			_draw_home(vs)
+			_draw_ore_names(vs)
 		if map_mode == 0:
 			_draw_survey_marks(vs)
 			_draw_post_calls(vs)
@@ -323,11 +324,15 @@ func _name_own(vs: Vector2, b: Node, name: String, big: bool, ink := Color.TRANS
 		return Clarity.goal_rect if Clarity.goal_rect_frame == Engine.get_process_frames() else Rect2()
 	if not there:
 		return Rect2()
-	var p: Vector2 = at
 	var half := clampf(vs.y / (2.0 * tan(deg_to_rad(cam.fov) * 0.5)) * b.radius * 0.5 / maxf(cam.global_position.distance_to(b.global_position), 1.0), 6.0, 120.0)
-	var ring: Rect2 = Clarity.stick_ring if Engine.get_process_frames() - Clarity.stick_ring_frame <= 2 else Rect2()
-	var text := "%s  %s" % [name, _far(s.global_position.distance_to(b.global_position))]
+	return _name_beside(at, half, "%s  %s" % [name, _far(s.global_position.distance_to(b.global_position))], Color(col, 0.9), b.ship_id, view)
+
+
+## A small name by the thing it names, on the first free place round it; none
+## free, no name. key: whose place it was last time (see _own_last).
+func _name_beside(p: Vector2, half: float, text: String, col: Color, key: Variant, view: Rect2) -> Rect2:
 	var tw := _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+	var ring: Rect2 = Clarity.stick_ring if Engine.get_process_frames() - Clarity.stick_ring_frame <= 2 else Rect2()
 	var spots: Array[Vector2] = []
 	for y: float in [half + 8.0, -half - 26.0, half + 32.0, -half - 50.0, half + 56.0]:
 		spots.append(Vector2(0, y))
@@ -336,15 +341,67 @@ func _name_own(vs: Vector2, b: Node, name: String, big: bool, ink := Color.TRANS
 	for y: float in [-9.0, -33.0, 15.0, -57.0]:
 		spots.append(Vector2(side, y))
 		spots.append(Vector2(-side, y))
+	var wins := _windows()
 	for o in spots:
 		var r := Rect2(p.x + o.x - tw * 0.5 - 6.0, p.y + o.y, tw + 12.0, 19.0)
-		if view.grow(-6.0).encloses(r) and not Clarity.under_hud(r.grow(4.0)) and not Clarity.under_marks(r, _own_last.get(b.ship_id, Rect2())) and not r.grow(8.0).intersects(Clarity.own_ship_now()) and not ring.intersects(r):
+		if view.grow(-6.0).encloses(r) and not wins.any(func(w: Rect2) -> bool: return w.grow(4.0).intersects(r)) and not Clarity.notice_now().intersects(r) and not Clarity.under_hud(r.grow(4.0)) and not Clarity.under_marks(r, _own_last.get(key, Rect2())) and not r.grow(8.0).intersects(Clarity.own_ship_now()) and not ring.intersects(r):
 			draw_rect(r, Color(0, 0, 0, 0.6))
-			_text_c(Vector2(p.x + o.x, r.position.y + 14.0), text, 13, Color(col, 0.9), true)
+			_text_c(Vector2(p.x + o.x, r.position.y + 14.0), text, 13, col, true)
 			Clarity.add_mark(r)
-			_own_last[b.ship_id] = r
+			_own_last[key] = r
 			return r
 	return Rect2()
+
+
+## The ore your map knows, on the rocks themselves while Tab is held (vision,
+## 28 Dec): the nearest rock of a field says the field's ore and how far it is.
+## Only what is in the picture, three at most, no arrow (G, 9 Dec: no waypoints)
+## and not in a fight. A system you fly in is watched, so what stands there is
+## what is there now; an empty field is silent. In a cloud only what one sees
+## there has its name (vision, 28 Dec); the map keeps all of it.
+const ORE_NAMES := 3
+var ore_said := {}     # guard: field -> [words, plate, rock]
+var _ore_rock := {}    # field -> the rock that carries its name
+
+func _draw_ore_names(vs: Vector2) -> void:
+	ore_said = {}
+	var s := _my_ship()
+	var econ: Node = arena.economy
+	if s == null or econ == null or not Clarity.informed or map_mode != 0 or Clarity.walking or Clarity.fight_now or str(_me().get("seat", "")) != "helm" or arena.controller.in_lesson():
+		return
+	var split: Control = arena.controller._split if arena.controller._split_on() else null
+	var cam: Camera3D = split._cams[0] if split else get_viewport().get_camera_3d()
+	if cam == null:
+		return
+	var view: Rect2 = (split.half_rect(0) if split else Rect2(Vector2.ZERO, vs)).grow(-24.0)
+	var sys: int = galaxy.ship_system(s)
+	var best := {}   # field -> [metres, rock]
+	for i in mini(econ.rock_info.size(), arena.rocks.size()):
+		var info: Dictionary = econ.rock_info[i]
+		if int(info.system) != sys or int(info.get("pocket", -1)) < 0 or float(info.amount) <= 0.01 or not econ.asteroids.minable(i):
+			continue
+		var d: float = maxf(s.global_position.distance_to(arena.rocks[i][0]) - float(arena.rocks[i][1]), 0.0)
+		# The rock that had the name keeps it until another is clearly nearer.
+		var w: float = d * (0.8 if _ore_rock.get(info.pocket, -1) == i else 1.0)
+		if w < best.get(info.pocket, [INF])[0]:
+			best[info.pocket] = [w, i, d]
+	var solids: Array = galaxy._solids()
+	var fields: Array = best.keys()
+	fields.sort_custom(func(a, b) -> bool: return best[a][0] < best[b][0])
+	for f in fields:
+		var i: int = best[f][1]
+		_ore_rock[f] = i
+		var c: Vector3 = arena.rocks[i][0]
+		if ore_said.size() >= ORE_NAMES or cam.is_position_behind(c) or best[f][2] > Clarity.fog_limit or econ.view != null and econ.view.hud != null and econ.view.hud._point_rock == i or galaxy.hidden_behind(cam.global_position, c, solids):
+			continue   # (the rock under the pointer says more than its name)
+		var at = split._project(0, c) if split else cam.unproject_position(c)
+		if at == null or not view.has_point(at):
+			continue
+		var half := clampf(vs.y / (2.0 * tan(deg_to_rad(cam.fov) * 0.5)) * float(arena.rocks[i][1]) / maxf(cam.global_position.distance_to(c), 1.0), 6.0, 120.0)
+		var text := "%s ORE  %s" % [_mat_names([econ.rock_info[i].material]).to_upper(), _far(best[f][2])]
+		var r := _name_beside(at, half, text, Color.WHITE, "ore%d" % f, view.grow(24.0))
+		if r.has_area():
+			ore_said[f] = [text, r, i]
 
 
 ## Something to bring home: nothing more goes in, or no round is left.
@@ -573,7 +630,7 @@ func _draw_compass(vs: Vector2) -> void:
 		x0 = Clarity.top_plate.end.x + 12.0
 		cx = x0 + w * 0.5
 	# Beside a target window, never under its edge (with TAB it is wide).
-	for win: Rect2 in Clarity.card_windows:
+	for win: Rect2 in _windows():
 		if win.position.y < y0 + 30.0 and win.position.x > x0 and win.position.x < x0 + w + 8.0:
 			w = win.position.x - 8.0 - x0
 			cx = x0 + w * 0.5
@@ -1049,10 +1106,20 @@ func _under_globe_room() -> float:
 	if map_mode != 0 and Clarity.under_globe_x < map_left:
 		right = map_left
 	# Nor over a target picture, which grows with Tab.
-	for win: Rect2 in Clarity.card_windows:
+	for win: Rect2 in _windows():
 		if win.position.x > global_position.x + Clarity.under_globe_x + 200.0 and not Clarity.walking:
 			right = minf(right, win.position.x - global_position.x)
 	return right - Clarity.under_globe_x - 14.0
+
+
+## The target windows, the one of a gun seat too, which is no card (28 Dec: with
+## TAB at a gun the line on how to win ran across it, and the compass under it).
+func _windows() -> Array[Rect2]:
+	var out: Array[Rect2] = Clarity.card_windows.duplicate()
+	var seat_win: Control = arena.controller._target_view if arena.controller != null else null
+	if seat_win != null and seat_win.is_visible_in_tree() and seat_win.modulate.a > 0.05:
+		out.append(seat_win.get_global_rect())
+	return out
 
 
 ## Where an open map (system or galaxy) begins on a screen this big.
@@ -1182,6 +1249,8 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 	var R: float = Gen.radius_of(sys)
 	var scale := size * 0.5 / (R * 1.08)
 	draw_rect(Rect2(centre - Vector2(size, size) * 0.5 - Vector2(8, 30), Vector2(size + 16, size + 46)), Color(0.02, 0.03, 0.06, 1.0 if area.size.x <= 0.0 else 0.97))   # no words shine through a map
+	if area.size.x <= 0.0 and map_only.is_empty():
+		PageWarn.page(Rect2(centre - Vector2(size, size) * 0.5 - Vector2(8, 30), Vector2(size + 16, size + 46)))
 	var title := "%s · %s   SYSTEM MAP" % [sys.name, galaxy.type_name(sys_id, team)]
 	if area.size.x > 0.0:
 		title = "NO CONTACTS IN SENSOR RANGE   ·   %s · %s" % [sys.name, galaxy.type_name(sys_id, team)]
@@ -1236,7 +1305,7 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 		# Map words keep off the star discs (SUNS SWING HERE sat on a sun).
 		var dr: float = maxf(4.0, st.kill * scale) + 2.0
 		_ml_used.append(Rect2(c - Vector2(dr, dr), Vector2(dr, dr) * 2.0))
-	if centres.size() > 1 and Gen.star_reach(sys) * scale > 24.0:   # a tight pair reads as one star
+	if centres.size() > 1 and str(sys.type) != "wide_binary" and Gen.star_reach(sys) * scale > 24.0:   # a tight pair reads as one star
 		# Two suns swing round each other: the whole ring they sweep is the
 		# hazard the routes keep out of (drawn = measured, vision).
 		var sr := Gen.star_reach(sys) * scale
@@ -2640,6 +2709,48 @@ func _draw_turning(a: Dictionary, to_map: Callable, now: float) -> void:
 		_ml(at, -_font.get_string_size(w, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x * 0.5, w, 11, col)
 
 
+## A wide binary's two discs, told apart without colour as on the sky: two winding
+## arms round the first sun, broken rings round the second.
+## A way through, straight and open: a dashed line with an arrow at both ends. Its
+## name comes only to who points at it, like a dust ring's openings (not at its
+## tips: a gate may lie there).
+func _draw_opening(from: Vector2, to: Vector2, wide: float) -> void:
+	var along := (to - from).normalized()
+	draw_dashed_line(from, to, Color(0.95, 0.98, 1.0), 2.0, 6.0)
+	for tip: Array in [[from, -along], [to, along]]:
+		var d: Vector2 = tip[1]
+		draw_polyline(PackedVector2Array([tip[0] - d * 7.0 + d.orthogonal() * 6.0, tip[0], tip[0] - d * 7.0 - d.orthogonal() * 6.0]), Color(0.95, 0.98, 1.0), 2.0, true)
+	for k: float in [0.2, 0.5, 0.8]:
+		_note(from.lerp(to, k), "OPENING", "%d km wide" % roundi(wide / 1000.0), Color("9fd8ff"))
+
+
+func _draw_twin(a: Dictionary, to_map: Callable, scale: float) -> void:
+	for k in 2:
+		var pts := PackedVector2Array()
+		for i in 25:
+			var u := i / 24.0
+			var rho := lerpf(float(a.disc[0]) * 1.12, float(a.disc[1]) * 0.94, u)
+			pts.append(to_map.call(Vector3.RIGHT.rotated(Vector3.UP, PI * k - float(a.phase) + log(rho / float(a.disc[1])) * 2.5) * rho))
+		draw_polyline(pts, Color(1.0, 0.82, 0.66, 0.85), 3.0, true)
+	var c: Vector2 = to_map.call(Vector3(a.second.x, 0.0, a.second.y))
+	for ring in 3:
+		var rr := lerpf(a.second.z, a.second.w, (ring + 0.55) / 3.0) * scale
+		for k in 2:
+			var from := 1.1 + ring * 2.3 + PI * k + 0.3
+			draw_arc(c, rr, from, from + PI - 0.6, 20, Color(0.74, 0.92, 1.0, 0.85), 2.0, true)
+	# The opening between the two. Its name is printed: the card speaks of it.
+	var second := Vector3(a.second.x, 0.0, a.second.y)
+	var out := second.normalized()
+	var wide: float = second.length() - float(a.second.w) - float(a.disc[1])
+	var mid := out * (float(a.disc[1]) + wide * 0.5)
+	var side := out.cross(Vector3.UP) * float(a.disc[1]) * 1.1
+	var ends: Array = [to_map.call(mid - side), to_map.call(mid + side)]
+	_draw_opening(ends[0], ends[1], wide)
+	_ml_keep_line(PackedVector2Array(ends))
+	_ml_rank["OPENING"] = FETCH
+	_ml(ends[0] if ends[0].x > ends[1].x else ends[1], 12.0, "OPENING", 12, Color("9fd8ff"))
+
+
 func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float, known := true) -> void:
 	var seen := {}
 	_draw_cloud_regions(sys, to_map)
@@ -2657,6 +2768,8 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 	for f in sys.features:
 		if f.kind in ["rings", "gas_flash", "consumed", "lagrange"]:
 			continue
+		if f.has("arm") and f.arm.has("disc"):
+			_draw_twin(f.arm, to_map, scale)
 		if f.has("arm") and f.arm.has("ring"):
 			_draw_turning(f.arm, to_map, now)
 			var stay: int = f.arm.holes.size()
@@ -2683,6 +2796,8 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 				var word: String = PhenomenaArt.region_name(str(f.kind), str(sys.type), big.get("shell", false))
 				if word == "":
 					word = nm.to_upper()
+				if f.has("arm") and f.arm.has("disc"):
+					word = PhenomenaArt.TWIN_WORD
 				if known:   # from afar the card is silent about it, too
 					_region_notes[word] = SystemTypes.feature_note(str(f.kind))
 				# Centred on its deepest spot, so the word lies on the band.
@@ -2707,7 +2822,8 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 				continue
 			"companion":
 				draw_circle(c, maxf(3.0, f.radius * scale), Color("ffb070"))
-				draw_line(c, to_map.call(Vector3.ZERO), Color(1.0, 0.7, 0.45, 0.5), 1.0)
+				if not f.get("wide", false):   # its gas streams over
+					draw_line(c, to_map.call(Vector3.ZERO), Color(1.0, 0.7, 0.45, 0.5), 1.0)
 			"radiation_belt":
 				# Its measured shape (vision 19 Dec): the torus's footprint round
 				# its world, filled like every other region, edges drawn.
@@ -2780,14 +2896,7 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 				var far: float = float(f.width) * 0.5 + 9000.0
 				var from: Vector2 = to_map.call((sp.at as Vector3) - sp.dir * far)
 				var to: Vector2 = to_map.call((sp.at as Vector3) + sp.dir * far)
-				var along := (to - from).normalized()
-				draw_dashed_line(from, to, Color(0.95, 0.98, 1.0), 2.0, 6.0)
-				for tip: Array in [[from, -along], [to, along]]:
-					var d: Vector2 = tip[1]
-					draw_polyline(PackedVector2Array([tip[0] - d * 7.0 + d.orthogonal() * 6.0, tip[0], tip[0] - d * 7.0 - d.orthogonal() * 6.0]), Color(0.95, 0.98, 1.0), 2.0, true)
-				# Its name comes only to who points at it, like a dust ring's openings (not at its tips: a gate may lie there).
-				for k: float in [0.2, 0.5, 0.8]:
-					_note(from.lerp(to, k), "OPENING", "%d km wide" % roundi(float(sp.open) * 2.0 / 1000.0), Color("9fd8ff"))
+				_draw_opening(from, to, float(sp.open) * 2.0)
 			_:
 				# Dotted outline for soft volumes (nebulae, storms, radiation).
 				# (Standing belts are filled at their true shape already.)
@@ -2798,8 +2907,10 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 		# A belt's map word is its world name (ROCK RING, SHATTERED BELT).
 		if str(f.kind) in ["belt", "burn_ring"]:
 			name = PhenomenaArt.belt_name(f)
+		if f.get("wide", false):
+			name = "Second sun"
 		if known:
-			_region_notes[name.to_upper()] = SystemTypes.feature_note(str(f.kind))
+			_region_notes[name.to_upper()] = SystemTypes.feature_note(str(f.kind)) if not f.get("wide", false) else "Burns you close by and kills on touch."
 		_ml_rank[name.to_upper()] = rank_of_kind(str(f.kind))
 		if f.has("trio"):   # by the middle of one of its bands
 			var turn: float = float(f.trio.turn) + PI / 3.0
@@ -2933,6 +3044,7 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 	var fit := map_fit(_font, vs)
 	var size := fit.x
 	draw_rect(Rect2(centre - Vector2(size, size) * 0.5 - Vector2(8, 30), Vector2(size + 16, 30 + size + fit.y)), Color(0.02, 0.03, 0.06))
+	PageWarn.page(Rect2(centre - Vector2(size, size) * 0.5 - Vector2(8, 30), Vector2(size + 16, 30 + size + fit.y)))
 	_map_x = Vector2(centre.x - size * 0.5 - 2.0, centre.x + size * 0.5 + 2.0)
 	_text_c(centre + Vector2(0, -size * 0.5 - 10), "GALAXY  (light-years; M: close)", 16, Color(0.85, 0.9, 1.0))
 	var span := 1.0

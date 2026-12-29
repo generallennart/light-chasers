@@ -363,6 +363,10 @@ func _do(line: String) -> void:
 				await get_tree().process_frame
 		"hit_home":   # a foe hits our Outpost
 			ShipSystems.mark_foe_hit(_arena().match_rules.home_base(0), 1)
+		"news":   # news WORDS: said at the top, as the game says it
+			_arena().controller._show_notice(line.substr(5))
+			await _wait(0.3)
+			print("[drive] news at ", Clarity.notice_rect, ", aim ring ", Clarity.stick_ring, ", sights ", Clarity.sights())
 		"breach", "fire":   # breach/fire FAMILY [n]: a hole or a fire beside that part of my ship
 			var s := _who(_arena(), "me")
 			var these := range(s.types.size()).filter(func(i): return Defs.family(s.types[i]) == w[1] and s.hp[i] > 0.0)

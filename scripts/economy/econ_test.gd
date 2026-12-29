@@ -806,6 +806,10 @@ func _take_checks(base: Node) -> void:
 		"the print queue names who ordered a ship once two people share the yard")
 	if not had:
 		Net.players.erase(me)
+	# A finished order of mine stays in the queue until somebody sits at its helm.
+	var mine_ready: Dictionary = {made[1]: me, made[0]: 78, -5: me}
+	_check(panel.ready_ships(arena, mine_ready, me) == [made[1]] and panel.ready_words("Gleaner") == "GLEANER IS READY",
+		"the queue keeps my finished ship, not a friend's and not a lost one")
 	# The view travels in parts: all of it to begin with, then only what changed.
 	var whole: Dictionary = econ._snapshot()
 	econ._view_told.clear()
