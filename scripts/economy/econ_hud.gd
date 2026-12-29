@@ -1666,7 +1666,7 @@ func _draw_calm(d: Dictionary) -> void:
 			if econ().arena.get("galaxy") != null and e.size() > 9 and e[9] < EconDefs.START_JUMPS and not _slow_jump(s):
 				var jumps := int(e[9])   # the tank alone counts
 				var gate: bool = jumps <= 0 and _at_gate(s)
-				var t := "JUMP FUEL: %s" % ("none" if jumps <= 0 else "%d jump%s" % [jumps, "" if jumps == 1 else "s"])
+				var t := "JUMP TANK EMPTY" if jumps <= 0 else "JUMP FUEL: %d jump%s" % [jumps, "" if jumps == 1 else "s"]
 				xs += _text(Vector2(xs, y), t, WARN if gate else TEXT, 13) + 14
 				inks_now["fuel"] = gate
 				calm_said.append(t)
@@ -1732,13 +1732,13 @@ static func filled_words(jumps: int) -> String:
 
 ## At the dock, whose store cannot pay for the rest of the tank.
 static func unfilled_words(jumps: int, lack: float) -> String:
-	return "JUMP TANK %s: your store lacks %d Volatiles" % ["EMPTY" if jumps <= 0 else "HALF FULL", ceili(lack)]
+	return Economy.unfilled_words(jumps, lack)
 
 
 ## How many jumps the ship has fuel for; without any it still jumps, slowly.
 static func fuel_words(jumps: int) -> String:
 	if jumps <= 0:
-		return "JUMP FUEL: none, a jump takes %d s: your dock fills the tank" % roundi(Defs.JUMP_CHARGE_NO_FUEL)
+		return "JUMP TANK EMPTY: a jump takes %d s, your dock fills it" % roundi(Defs.JUMP_CHARGE_NO_FUEL)
 	return "JUMP FUEL: %d jump%s" % [jumps, "" if jumps == 1 else "s"]   # the dock fills the tank: nothing is free any more
 
 

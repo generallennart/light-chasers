@@ -814,6 +814,11 @@ func _draw_detail(r: Rect2, team: int) -> void:
 		var short: bool = have.get(m, 0.0) + 0.5 < cost.get(m, 0.0)
 		cx += 18 + _need(Vector2(cx + 18, y + 7), Items.num(cost.get(m, 0.0)), short, 14) + 14
 	y += 22
+	# Two full jumps are in the price; what is short of them is said, never a reason to wait.
+	if q.fuel > 0.0:
+		tank_said = tank_words(q.cost, q.fuel, have)
+		_t(Vector2(r.position.x + 12, y + 8), tank_said[0], WARN if tank_said[1] else DIM, 12)
+		y += 18
 	# The yard fits a jump drive to a design without one (galaxy matches):
 	# say so before the click, and that it is free (cold run 4).
 	if f.fit != "":
@@ -890,7 +895,8 @@ func _draw_take(r: Rect2, me: Dictionary) -> void:
 			y += 13
 		y += 55
 	_t(Vector2(r.position.x, y - (8 if y > r.position.y + 24 else 10)), TAKE_HEAD, DIM, 13)
-	var rows := take_rows(arena, int(me.team), int(me.get("ship", 0)), hud.view.snap.get("parked", []))
+	var rows := take_rows(arena, int(me.team), int(me.get("ship", 0)), hud.view.snap.get("parked", []),
+		hud.view.snap.get("ships", {}) if arena.get("galaxy") != null else {})
 	if rows.is_empty():
 		_t(Vector2(r.position.x, y + 16), "No free ships or seats right now.", DIM, 13)
 		return
@@ -919,6 +925,11 @@ func _draw_take(r: Rect2, me: Dictionary) -> void:
 			var many := "%d there" % row.ids.size()
 			end -= _font.get_string_size(many, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
 			_t(Vector2(end, b.position.y + 18), many, DIM, 12)
+			end -= 14.0
+		if row.jumps >= 0:
+			var fuel := row_fuel(row.jumps)
+			end -= _font.get_string_size(fuel, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+			_t(Vector2(end, b.position.y + 18), fuel, WARN if row.jumps == 0 else DIM, 12)
 		var txt: String = row.text
 		while txt.length() > 4 and _font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x > end - b.position.x - 20.0:
 			txt = txt.trim_suffix("…").left(-1) + "…"
@@ -931,10 +942,10 @@ func _draw_take(r: Rect2, me: Dictionary) -> void:
 	if above + below > 0:
 		var parts := PackedStringArray()
 		if below > 0:
-			parts.append("%d more below" % below)
+			parts.append("%d below" % below)
 		if above > 0:
 			parts.append("%d above" % above)
-		var said := ", ".join(parts) + ": mouse wheel"
+		var said := ", ".join(parts) + (": mouse wheel" if above == 0 else "")   # the head stands left of it
 		_t(Vector2(r.end.x - _font.get_string_size(said, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x, r.position.y + 14), said, TEXT, 12)
 
 
@@ -966,6 +977,10 @@ static func _worth_of(s: Node) -> float:
 	return _worth[s.get_instance_id()]
 
 
+static func row_fuel(jumps: int) -> String:
+	return "JUMP TANK EMPTY" if jumps <= 0 else "1 jump" if jumps == 1 else "%d jumps" % jumps
+
+
 const TAKE_HEAD := "TAKE A SHIP: here already, costs nothing"   # (vision, 29 Dec: the free choice did not say it is free)
 const TAKE_STEP := 30.0
 var _take_scroll := 0
@@ -982,7 +997,7 @@ static func take_words(design: String, seat: String) -> String:
 ## team, then ships nobody flies (the newest and dearest first), parked spares
 ## last. Ships of one kind that offer the same stand in one row.
 ## [{"ids": [int], "seat", "parked", "with", "value", "text"}]
-static func take_rows(arena: Node, team: int, mine: int, parked: Array) -> Array:
+static func take_rows(arena: Node, team: int, mine: int, parked: Array, tanks := {}) -> Array:
 	var rows := {}
 	var ids: Array = arena.ships.keys()
 	ids.sort()
@@ -1003,13 +1018,16 @@ static func take_rows(arena: Node, team: int, mine: int, parked: Array) -> Array
 			if arena.crew[p].ship == id and with == "" and Net.players.has(p):
 				with = SeatSwap.who(p)
 		var spare: bool = id in parked
-		var key := [s.design.name, seat, with if with == "" else str(id)]
+		var jumps := -1   # what it leaves with; -1 = no galaxy, nothing to say
+		if tanks.has(id) and tanks[id].size() > 9 and with == "":
+			jumps = int(tanks[id][9])
+		var key := [s.design.name, seat, with if with == "" else str(id), jumps]
 		if rows.has(key):
 			rows[key].ids.append(id)
 			rows[key].parked = rows[key].parked and spare
 			continue
 		var words := take_words(s.design.name, seat)
-		rows[key] = {"ids": [id], "seat": seat, "parked": spare, "with": with, "value": _worth_of(s),
+		rows[key] = {"ids": [id], "seat": seat, "parked": spare, "with": with, "value": _worth_of(s), "jumps": jumps,
 			"text": words + (", with %s" % with if with != "" else "")}
 	var out: Array = rows.values()
 	out.sort_custom(func(a, b):
@@ -1137,6 +1155,13 @@ func _draw_queue(r: Rect2, team: int) -> void:
 
 
 const QUEUE_BUTTON := 150.0
+var tank_said := ["", false]   # guard
+
+
+## The bill's line for the jump tank: [words, it will be short].
+static func tank_words(cost: Dictionary, fuel: float, have: Dictionary) -> Array:
+	var t: Array = Economy.tank_of(cost, fuel, have)
+	return [Economy.unfilled_words(t[0], t[1]), true] if t[1] > 0.01 else ["With fuel for %d jumps: %d Volatiles" % [EconDefs.START_JUMPS, int(fuel)], false]
 
 
 ## My finished orders that wait for their pilot, the newest first.
