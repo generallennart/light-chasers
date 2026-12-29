@@ -727,7 +727,8 @@ const BASE_CALL_AGAIN := 60.0   # s without a hit before the next one is news, a
 var _base_hits := {}   # Outpost's ship id -> [hits counted so far, clock of the last]
 var _told_at := {}     # team -> clock of the last match news it read
 var _base_calls_at := 0.0
-var _ship_calls := {}  # team -> [clock, parts] of the last ship of its own it was told about
+var _ship_calls := {}  # team -> [clock, parts, ship id, name] of the last ship of its own it was told about; id 0 = its fire is over
+const SHIP_SAFE := 10.0   # s without a hit: the firing has stopped
 
 
 ## An Outpost under fire tells the team that owns it, and nobody else: it would
@@ -737,6 +738,12 @@ func _step_base_calls() -> void:
 	if clock < _base_calls_at or galaxy == null:
 		return
 	_base_calls_at = clock + 0.5
+	for t in _ship_calls:
+		var c: Array = _ship_calls[t]
+		var s = arena.ships.get(int(c[2]))
+		if c[2] != 0 and (s == null or not s.alive or not _fired_on(s, SHIP_SAFE) or arena._crew_aboard(s) > 0):
+			c[2] = 0
+			arena.ship_safe(t, c[3])   # who has not read it yet need not any more
 	for id in arena.ships:
 		var b = arena.ships[id]
 		if not b.alive or FieldPost.is_post(b):
@@ -755,6 +762,10 @@ func _step_base_calls() -> void:
 			arena._warn_base(b, "YOUR OUTPOST UNDER ATTACK", "in %s" % galaxy.system(galaxy.ship_system(b)).name)
 			arena.news_to(b.team, "base_blow")
 		_base_hits[id] = [n, clock]
+
+
+static func _fired_on(s: Node, secs: float) -> bool:
+	return Defs.game_time() - float(s.get_meta("foe_hit_t", -100.0)) < secs
 
 
 ## A ship of yours that stands empty and is shot at: the Outpost's own rule (vision,
@@ -777,10 +788,13 @@ func _ship_call(s: Node) -> void:
 					and int(o.get_meta("foe_hit_n", 0)) != int(_base_hits.get(o.ship_id, [0])[0]) and arena._crew_aboard(o) == 0:
 				had[0] = n
 				return
-		_ship_calls[s.team] = [clock, s.types.size()]
+		var more := 0
+		for o in arena.ships.values():
+			more += int(o != s and o.alive and o.team == s.team and not is_base(o) and not FieldPost.is_post(o) and _fired_on(o, 3.0) and arena._crew_aboard(o) == 0)
+		_ship_calls[s.team] = [clock, s.types.size(), s.ship_id, s.mark_name().to_upper()]
 		_told_at[s.team] = clock
 		arena.log_event("ship_called", {"team": s.team, "ship": s.display_name(), "by": int(s.get_meta("foe_hit_team", -1))})
-		arena.warn_ship(s, "in %s" % galaxy.system(galaxy.ship_system(s)).name)
+		arena.warn_ship(s, more)
 		arena.news_to(s.team, "base_blow")
 	_base_hits[s.ship_id] = [n, clock]
 

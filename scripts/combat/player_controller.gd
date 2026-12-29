@@ -1140,6 +1140,13 @@ func _step_alarms() -> void:
 			var id := int(_alarm_of.get(text, 0))
 			var hit: Node = arena.ships.get(id)
 			over = id != 0 and (hit == null or not hit.alive or hit.team != team)
+			if not over and hit != null and e != plates.now and text.contains(TopPlates.SHIP_HIT):   # it waits, and we fly on
+				var cut := text.find(TopPlates.MORE.left(5))
+				var fresh: String = text.get_slice(": ", 0) + ": " + arena.ship_place(hit, multiplayer.get_unique_id()) + ("" if cut < 0 else text.substr(cut))
+				_alarm_of.erase(text)
+				_alarm_of[fresh] = id
+				e.text = fresh
+				continue
 		elif core != "" and not text.contains(Closing.MARK) and _plate_t - float(e.get("since", e.get("t0", _plate_t))) > ALARM_GRACE:
 			over = core != "captured" if text.contains(TopPlates.CORE_HELD) else not core in ["carried", "on_foot"]
 		if over and plates.drop(text):

@@ -4171,20 +4171,40 @@ func _warn_base(b: Node, who: String, away: String) -> void:
 		_warn_team(b.team, who, "here, " + Clarity.metres(s.global_position.distance_to(b.global_position)) if near else "here" if s == b else away, func(p): return p == q)
 
 
-## An empty ship of the team is shot at: where it is, for each of its people.
-func warn_ship(s: Node, away: String) -> void:
-	var base: Node = economy.docked_base(s)
+## An empty ship of the team is shot at, and `more` others beside it.
+func warn_ship(s: Node, more := 0) -> void:
 	for q in crew:
-		var c: Dictionary = crew[q]
-		if c.team != s.team:
-			continue
-		var on: Node = ships.get(int(c.get("ship", 0)), ships.get(int(c.get("walk", 0))))
-		var at := "at the dock" if base != null else "here"
-		if on == null or not same_system(on, s):
-			at = "at the dock " + away if base != null else away
-		elif on != base or base == null:
-			at += ", " + Clarity.metres(on.global_position.distance_to(s.global_position))
-		_warn_team(s.team, "YOUR %s%s" % [s.mark_name().to_upper(), TopPlates.SHIP_HIT], at, func(p): return p == q)
+		if crew[q].team == s.team:
+			_warn_team(s.team, "YOUR %s%s" % [s.mark_name().to_upper(), TopPlates.SHIP_HIT],
+				ship_place(s, q) + ("" if more == 0 else TopPlates.MORE % more), func(p): return p == q)
+
+
+## Where ship s is, for person q of its team. Every peer.
+func ship_place(s: Node, q: int) -> String:
+	var base: Node = economy.docked_base(s)
+	var c: Dictionary = crew.get(q, {})
+	var on: Node = ships.get(int(c.get("ship", 0)), ships.get(int(c.get("walk", 0))))
+	var at := "at the dock" if base != null else "here"
+	if on == null or not same_system(on, s):
+		var away: String = "in %s" % galaxy.system(galaxy.ship_system(s)).name
+		return at + " " + away if base != null else away
+	return at if on == base else at + ", " + Clarity.metres(on.global_position.distance_to(s.global_position))
+
+
+## Nobody shoots at it any more: the line goes for whoever has not read it yet.
+func ship_safe(team: int, ship: String) -> void:
+	for q in crew:
+		if crew[q].team == team:
+			if q == multiplayer.get_unique_id():
+				_ship_safe(ship)
+			elif multiplayer.get_peers().has(q):
+				_ship_safe.rpc_id(q, ship)
+
+
+@rpc("authority", "reliable")
+func _ship_safe(ship: String) -> void:
+	if controller:
+		controller.plates.unsay_ship(ship)
 
 
 func _warn_team(team: int, who: String, text: String, whom := Callable()) -> void:

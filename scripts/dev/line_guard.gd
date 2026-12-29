@@ -426,22 +426,59 @@ func _ships() -> String:
 	arena.crew.erase(91)
 	if not got.is_empty():
 		return "ships: somebody is aboard her, and we read %s" % [got]
-	# In a fight of our own it never cuts the line that stands, and comes once the fight is over.
+	# Two at once: one line, about the bigger, and how many more.
 	await _wait(5.0)
-	_hold = func():
+	var small: Node = _spawn(_me.team, "Dart", Vector3(0, 0, -base.radius - 40.0))
+	small.set_meta("bots_gone", true)
+	var stay := func() -> void:
 		_at(_me, Vector3(900, 0, 0))
 		_at(her, Vector3(0, 0, base.radius + her.radius + 20.0))
-		_at(_foe, Vector3(900, 0, 400))
+		_at(small, Vector3(0, 0, -base.radius - small.radius - 20.0))
+	_hold = func():
+		stay.call()
+		_at(_foe, Vector3(0, 6000, -30000))
+	await _wait(0.5)
+	ago.call()
+	_shell(small)
+	_shell(her)
+	got = await _news(3.0)
+	if got.is_empty() or not got[-1].begins_with(want) or not got[-1].ends_with("  ·  1 MORE"):
+		return "ships: two are hit at once, and we read %s" % [got]
+	await _snap("ship_fire_two")
+	await _wait(5.0)
+	# In a fight of our own it never cuts the line that stands. That one stands for 40 s
+	# and she is still shot at: ours comes when the place is free, with today's metres.
+	var x := [900.0]
+	_hold = func():
+		stay.call()
+		_at(_me, Vector3(x[0], 0, 0))
+		_at(_foe, Vector3(x[0], 0, 400))
 		_me.last_hit = Defs.game_time()
 	await _wait(1.0)
 	if not Clarity.fight_now:
 		return "ships: a foe at 400 m and no fight"
-	ctl._show_notice("GUN 1 BROKEN")
-	var stands: String = ctl.notice_now()
-	ctl.plates.now.until += 10.0
-	_shell(her)
-	got = await _news(3.0)
-	if got.size() != 1 or ctl.notice_now() != stands:
-		return "ships: in our own fight we heard %s and '%s' stands over '%s'" % [got, ctl.notice_now(), stands]
+	for again in 2:   # the second time the firing stops after 5 s
+		ago.call()
+		ctl._show_notice("GUN 1 BROKEN" if again == 0 else "GUN 2 BROKEN")
+		var stands: String = ctl.notice_now()
+		ctl.plates.now.until += 36.0
+		x[0] = 900.0
+		var seen := ""
+		for k in 47:
+			if k % 4 == 1 and (again == 0 or k < 5):
+				_shell(her)
+			await _wait(1.0)
+			x[0] = 900.0 + 5.0 * k
+			var top: String = ctl.notice_now()
+			if k < 38 and top != stands:
+				return "ships: in our own fight '%s' stands over '%s' after %d s" % [top, stands, k]
+			if top.begins_with(want):
+				seen = top
+				break
+		if not Clarity.fight_now or (seen != "") != (again == 0):
+			return "ships: our own line stood for 40 s, %s, and then we read '%s'" % ["she is still shot at" if again == 0 else "the firing has stopped", seen]
+		if again == 0 and float(seen.trim_prefix(want)) < 1040.0 and not seen.contains(" km"):
+			return "ships: she is 1.1 km away by now, and we read '%s'" % seen
+		await _wait(6.0)
 	_hold = Callable()
 	return ""
