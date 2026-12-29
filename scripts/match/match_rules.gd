@@ -5509,7 +5509,7 @@ func run_bots_gather_test() -> void:
 	# One armed ship at the Outpost, so that it does not count as beaten.
 	arena.spawn_ship_at(1, "Dart", DesignLib.get_design("Dart"), b.global_position + Vector3(0, 0, 400), 0.0, sys)
 	var t0 := clock
-	while clock - t0 < 400.0:
+	while clock - t0 < 120.0:
 		await get_tree().physics_frame
 		var d := fleet.map(func(o): return o.global_position.distance_to(b.global_position) if is_instance_valid(o) and o.alive else INF)
 		if d.min() < 3000.0:
@@ -7062,13 +7062,10 @@ func _led_group_check(verbose := false) -> String:
 	var pir: Node = arena.get_node_or_null("Pirates")
 	if pir == null:
 		return ""
-	var sid := -1
-	for sy in galaxy.data.systems:
-		if not galaxy.no_entry(sy.id) and not sy.has("tangle"):
-			sid = sy.id
-			break
-	if sid < 0:
+	var open: Array = galaxy.data.systems.filter(func(sy): return not galaxy.no_entry(sy.id) and not sy.has("tangle")).map(func(sy): return int(sy.id))
+	if open.is_empty():
 		return ""
+	var sid: int = open[0]
 	var at: Vector3 = galaxy.to_world(sid, Vector3(3500, 300, 0))
 	var prey = arena.ships.get(arena.spawn_design(0, "Vanguard", at, 0.0, 0, {}, sid))
 	prey.set_meta("bots_gone", true)
@@ -7079,12 +7076,14 @@ func _led_group_check(verbose := false) -> String:
 	# Somewhere with a straight way in: no cloud, star or rock to go round.
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7
-	for k in 400:
+	for k in 400 * open.size():   # some homes are cloud from rim to rim
+		sid = open[k / 400]
 		at = galaxy.to_world(sid, GalaxyGen._disc_point(rng, 1500.0, GalaxyGen.radius_of(galaxy.system(sid)) * 0.8))
 		var from := at + Vector3(0, 0, 2000)
 		galaxy.place(arena.ships[ids[0]], sid, from)
 		if galaxy.way_round(arena.ships[ids[0]], at) == at and galaxy.safe_detour(from, at, 400.0, sid) == at and galaxy.nearest_jump(at, sid)[1] > 5000.0 \
-				and arena.rocks_near(at, sid).is_empty() and arena.rocks_near(from, sid).is_empty():
+				and arena.rocks_near(at, sid).is_empty() and arena.rocks_near(from, sid).is_empty() \
+				and not galaxy._in_cloud_region(arena.ships[ids[0]]) and galaxy.phenomena.thrust_mult(arena.ships[ids[0]]) >= 1.0:
 			break
 	galaxy.place(prey, sid, at)
 	prey.velocity = Vector3.ZERO

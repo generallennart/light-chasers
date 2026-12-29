@@ -413,7 +413,9 @@ static func _balance_stock(econ: Node, t: int, price: Dictionary) -> void:
 		econ.set_meta("team_bot_trade", last)
 		# Value ratio (Volatiles 2, Ferrite 1) plus the haul loss and margins.
 		var ratio: float = float(EconDefs.MATERIALS[want].value) / float(EconDefs.MATERIALS[sell].value) * 1.6
-		var n: float = minf(spare, short * ratio)
+		# At least one full load: ever smaller trades left a team three Ferrite
+		# short of its first warship for minutes.
+		var n: float = minf(spare, maxf(short * ratio, SELL_LEAST / float(EconDefs.MATERIALS[sell].value)))
 		var got: float = econ.merchants.bot_trade(base, sell, n, want)
 		if got > 0.0:
 			_note(econ, t, "traded %d %s for %d %s" % [int(n), sell, int(got), want])
