@@ -296,8 +296,22 @@ static func add_to(into: Dictionary, cost: Dictionary, times := 1.0) -> void:
 		into[m] = into.get(m, 0.0) + cost[m] * times
 
 
-## Whole design, including guns' full built-in ammo stores.
+## Whole design, including guns' full built-in ammo stores. Finding the doors of
+## a big ship takes tens of milliseconds, so the bill is kept until the design's
+## parts or doors change. The caller gets its own copy.
+const BILLS_KEPT := 256
+static var _bills := {}
+
 static func design_cost(d: Dictionary) -> Dictionary:
+	var key := [hash(d.cells), d.cells.size(), hash(d.doors) if d.has("doors") else -1, Supply.store_mult]
+	if not _bills.has(key):
+		if _bills.size() >= BILLS_KEPT:
+			_bills.clear()
+		_bills[key] = _design_cost(d)
+	return _bills[key].duplicate()
+
+
+static func _design_cost(d: Dictionary) -> Dictionary:
 	var out := {}
 	var free_hatch := true
 	for c in d.cells:

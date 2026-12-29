@@ -1429,7 +1429,19 @@ func _announce_team(team: int, text: String) -> void:
 			arena._tile_notice_to(peer, "SCOUTING", text)
 
 
+## The same moment and place gives the same answer: worked out once per ship and
+## step, however many bots and maps ask.
 func sensor_range(s: Node) -> float:
+	var key := [arena._time, phenomena.clock() if phenomena else 0.0, WindArm.clock, s.global_position, ship_system(s)]
+	var had: Array = s.get_meta("sensor_memo", [])
+	if had.size() == 2 and had[0] == key:
+		return had[1]
+	var r := _sensor_range(s)
+	s.set_meta("sensor_memo", [key, r])
+	return r
+
+
+func _sensor_range(s: Node) -> float:
 	var r := BASE_SENSOR_RANGE if s.design.get("base", false) else SENSOR_RANGE
 	# Scanner parts see further (scan_tier 1 scanner, 2 deep scanner; weapons,
 	# vision 2026-12-17: bots and players notice by the same sensors).
@@ -3317,7 +3329,15 @@ func _declutter_labels() -> void:
 		var near_steps := steps.size()
 		if kills:   # what can kill you never loses its name (vision, 24 Dec): any free place will do
 			steps.append_array(_far_steps())
-		for si in steps.size():
+		var gaps := false
+		var si := -1
+		while si + 1 < steps.size() or kills and not gaps and plain_dv == null:
+			si += 1
+			if si >= steps.size():   # a very full screen: the places above are a net with holes, so ask for the gaps themselves
+				gaps = true
+				steps.append_array(_gap_steps(r0, vs, kept, discs, own_now))
+				if si >= steps.size():
+					break
 			if si >= near_steps and plain_dv != null:
 				break
 			var dv: Vector2 = steps[si]
@@ -3420,6 +3440,55 @@ func _declutter_labels() -> void:
 	_flat_labels = flat
 	if _flat_ctl:
 		_flat_ctl.queue_redraw()
+
+## Where a line of this size fits between everything that is on the screen: in
+## every row the free place nearest to where it wants to be, the nearest first.
+## (28 Dec: a comet lost its name on a full screen though a gap was there.)
+func _gap_steps(r0: Rect2, vs: Vector2, kept: Array[Rect2], discs: Array[Rect2], own: Rect2) -> Array:
+	var taken: Array[Rect2] = []
+	for b: Rect2 in Clarity.all_blocks() + [Clarity.notice_now(), Clarity.incoming_keep]:
+		if b.size.x > 0.0:
+			taken.append(b.grow_individual(4.0, LABEL_HUD_GAP_Y, 4.0, LABEL_HUD_GAP_Y))
+	for b: Rect2 in Clarity.marks_now() + [own]:
+		if b.size.x > 0.0:
+			taken.append(b.grow(6.0))
+	for b in kept:
+		taken.append(b.grow_individual(SAME_ROW_GAP, 0.0, SAME_ROW_GAP, 0.0))
+	var f := Engine.get_process_frames()
+	if f - Clarity.stick_ring_frame <= 2:
+		taken.append(Clarity.stick_ring.grow(6.0))
+	if f - Clarity.way_ring_frame <= 2:
+		taken.append(Clarity.way_ring)
+	var out: Array = []
+	var y := 6.0
+	while y + r0.size.y < vs.y - 6.0:
+		var shut: Array[Vector2] = []   # left edges that touch something, [from, to]
+		for b in taken:
+			if b.position.y < y + r0.size.y and b.end.y > y:
+				shut.append(Vector2(b.position.x - r0.size.x - 1.0, b.end.x + 1.0))
+		for d in discs:   # as wide as the disc is in this row
+			var h := d.size * 0.5
+			var off := maxf(absf(y + r0.size.y * 0.5 - d.get_center().y) - r0.size.y * 0.5, 0.0) / maxf(h.y, 1.0)
+			if off < 1.0:
+				var x := h.x * sqrt(1.0 - off * off)
+				shut.append(Vector2(d.get_center().x - x - r0.size.x - 1.0, d.get_center().x + x + 1.0))
+		shut.sort_custom(func(a: Vector2, b: Vector2) -> bool: return a.x < b.x)
+		var best := INF
+		var from := 6.0
+		var last := vs.x - 6.0 - r0.size.x
+		for q: Vector2 in shut + [Vector2(last, INF)]:
+			var to := minf(q.x, last)
+			if to >= from:
+				var x := clampf(r0.position.x, from, to)
+				if absf(x - r0.position.x) < absf(best - r0.position.x):
+					best = x
+			from = maxf(from, q.y)
+		if best < INF:
+			out.append(Vector2(best, y) - r0.position)
+		y += 10.0
+	out.sort_custom(func(a: Vector2, b: Vector2) -> bool: return a.length() < b.length())
+	return out
+
 
 ## Places up to a screen away, the nearest first.
 static var _far: Array = []
