@@ -548,7 +548,7 @@ func _grinder_rules() -> void:
 		if a.hook_on != "":
 			break
 	_check(a.hook_on == "man:77" and arena.evas.has(77), "a harpoon close by takes hold of a person, it does not kill (%s)" % a.hook_on)
-	_check(arena._projectiles.values().filter(func(p): return p.weapon == "hook").all(func(p): return p.life <= 0.0) and ShipSystems.hook_ends(a, arena).size() == 2, "the harpoon is spent and the line shows")
+	_check(arena._projectiles.values().filter(func(p): return p.weapon == "hook").all(func(p): return p.life <= 0.0) and ShipSystems.hook_ends(a, arena).size() == 2, "the harpoon is spent and the line shows %s" % [[arena._projectiles.values().filter(func(p): return p.weapon == "hook").map(func(p): return [p.owner == a.ship_id, p.life]), ShipSystems.hook_ends(a, arena).size()]])
 	if not arena.evas.has(77) or a.hook_on == "":
 		return
 	var secs := 0.0
