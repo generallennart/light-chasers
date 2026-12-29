@@ -90,7 +90,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _dead_base, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _names_wait, _gun_window, _deep, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _lone_raid, _closes, _gas_flash, _one_gate, _signs_at_gun, _arrives, _jumped, _dies]:
+	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _dead_base, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _names_wait, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _lone_raid, _closes, _gas_flash, _one_gate, _signs_at_gun, _arrives, _jumped, _dies]:
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -2376,8 +2376,6 @@ func _lone() -> String:
 		var card: int = split._cams[1].cull_mask
 		var view: int = split._cams[0].cull_mask
 		for o in near:
-			if out == "" and _pieces(o, card) > 0:   # a piece born just now follows within LoneTarget.AGAIN
-				await _wait(LoneTarget.AGAIN + 0.3)
 			if out == "" and _pieces(o, card) > 0:
 				out = "%d pieces of %s stand in the window of %s" % [_pieces(o, card), o.design.name, foe.design.name]
 			if out == "" and _pieces(o, view) < 1:
@@ -2872,6 +2870,158 @@ func _foe_in_sight() -> String:
 
 ## DEEP under the part you point at when moving round does not free it, never
 ## together with COVERED, and on the crew's line when it is marked (vision, 29 Dec).
+## SHIELD HOLDS stands in every target window while your fire ends on one side's
+## shield, on its line, whole, inside the window; it goes when you stop.
+func _shield_holds() -> String:
+	var was: int = await _board("Ranger")
+	var s: Node = _me
+	var at: Vector3 = s.global_position
+	arena._put_in_seat(1, s.ship_id, "gun1")
+	arena._sync_crew.rpc(arena.crew)
+	var foe: Node = await _foe("Vanguard", at + Vector3(0, 0, -220))
+	foe.set_meta("tutorial_safe", true)
+	_hold = func() -> void:
+		s.velocity = Vector3.ZERO
+		s.ang_velocity = Vector3.ZERO
+		s.global_transform = Transform3D(Basis.IDENTITY, at)
+		foe.velocity = Vector3.ZERO
+		foe.inputs = {}
+		foe.global_transform = Transform3D(Basis.IDENTITY, at + Vector3(0, 0, -220))
+	s.target_id = foe.ship_id
+	s.target_module = -1
+	await _wait(1.5)
+	var split: Control = _ctl._split
+	var out := ""
+	var hit := func(shield: bool) -> void:
+		ShieldHolds.hit(s.ship_id, foe, foe.to_global(foe.arc_dir(0) * 40.0), shield, 100.0)
+	for who: String in ["gun", "outside", "pilot"]:   # the gunner's small window, the big one with [Z], the pilot's
+		var pov := who == "gun"
+		foe.remove_meta("shield_holds")
+		Clarity.gun_pov = pov
+		if who == "pilot":
+			Clarity.gun_pov = true
+			arena._put_in_seat(1, s.ship_id, "helm")
+			arena._sync_crew.rpc(arena.crew)
+		await _wait(1.0)
+		var said := func() -> String: return _ctl._target_view._stats.text.replace("\n", " ") if pov else split.shield_said
+		for k in 3:
+			hit.call(true)
+		await _wait(0.6)
+		if out == "" and said.call().contains("SHIELD HOLDS"):
+			out = "the first shells on a full shield, and the window says '%s'" % said.call()
+		foe.get_meta("shield_holds")[s.ship_id].since = Defs.game_time() - 25.0
+		hit.call(true)
+		await _wait(0.6)
+		await _snap("shield_holds_%s" % who)
+		if out == "" and not said.call().contains(ShieldWords.HOLDS):
+			out = "20 s of fire on its shield, and the window (%s) says '%s'" % [who, said.call()]
+		if out == "" and who == "outside" and ThemeDB.fallback_font.get_string_size(ShieldWords.HOLDS, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 182.0 > split._rects[1].size.x:
+			out = "the shield's words run out of the big window"
+		foe.get_meta("shield_holds")[s.ship_id].last -= ShieldWords.QUIET + 1.0
+		await _wait(0.6)
+		if out == "" and said.call().contains("SHIELD HOLDS"):
+			out = "I stopped shooting, and the window still says '%s'" % said.call()
+	_hold = Callable()
+	arena.ships.erase(foe.ship_id)
+	foe.queue_free()
+	arena._put_in_seat(1, was, "helm")
+	arena._sync_crew.rpc(arena.crew)
+	_me = arena.ships.get(was)
+	await _wait(0.5)
+	return out
+
+
+## A mark says who made it, "You" for your own; no name is a seat's name; and the plate
+## NOBODY FLIES never lies on a corner round the target (vision, 29 Dec).
+func _marked() -> String:
+	var was: int = await _board("Ranger")
+	var s: Node = _me
+	var at: Vector3 = s.global_position
+	arena._put_in_seat(1, s.ship_id, "gun1")
+	arena._sync_crew.rpc(arena.crew)
+	var foe: Node = await _foe("Vanguard", at + Vector3(0, 0, -220))
+	foe.set_meta("tutorial_safe", true)
+	var off := [Vector3(0, 0, -220)]
+	_hold = func() -> void:
+		s.velocity = Vector3.ZERO
+		s.ang_velocity = Vector3.ZERO
+		s.global_transform = Transform3D(Basis.IDENTITY, at)
+		foe.velocity = Vector3.ZERO
+		foe.inputs = {}
+		foe.global_transform = Transform3D(Basis.IDENTITY, at + off[0])
+	s.target_id = foe.ship_id
+	s.target_module = -1
+	await _wait(2.0)
+	Clarity.gun_pov = false
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	await _wait(1.0)
+	var out := ""
+	var split: Control = _ctl._split
+	var hud: Control = _ctl.walk_hud
+	var drew_in := 0
+	for k in 4:
+		off[0] = Vector3(0, 0, -[220.0, 120.0, 160.0, 320.0][k])
+		await _wait(0.5)
+		if not hud.nobody or hud.air_drawn.is_empty():
+			out = "nobody flies, and no plate says so"
+			break
+		var plate: Rect2 = hud.air_drawn[2]
+		var corners: Array = split.framed[1]
+		var hit: Array = corners.filter(func(q: Rect2) -> bool: return q.intersects(plate))
+		var full: Rect2 = split.framed[0]
+		drew_in += int(full.intersects(plate) and corners.size() == 4)
+		print("[hints] target %s: plate %s, box %s, %d corners" % [off[0], plate, full, corners.size()])
+		if k == 0:
+			await _snap("marked_plate")
+		if not hit.is_empty():
+			out = "NOBODY FLIES %s lies on a corner of the target %s" % [plate, hit]
+			break
+	if out == "" and drew_in == 0:
+		out = "the plate never came near the target: this checks nothing"
+	if out == "":
+		off[0] = Vector3(0, 0, -220)
+		var before: String = split.match_said
+		if not split.own_head.has_area():
+			out = "without TAB the big view does not say which ship is mine"
+		_tab(true)
+		await _wait(0.8)
+		await _snap("marked_tab")
+		if split.own_head.has_area():
+			out = "with TAB my ship's title stands over the plan's own at %s" % split.own_head
+		elif before != "" or split.match_said != "A match for a frigate or three corvettes":
+			out = "a frigate's window says '%s', with TAB '%s'" % [before, split.match_said]
+		_tab(false)
+		await _wait(0.4)
+	if out == "":
+		var heard := []
+		var hear := func(t: String) -> void: heard.append(t)
+		_ctl.said.connect(hear)
+		var bridge: int = range(foe.types.size()).filter(func(i: int) -> bool: return foe.types[i] in Defs.BRAINS)[0]
+		arena.declare_tile(s.ship_id, foe.ship_id, bridge)
+		await _wait(0.4)
+		await _snap("marked_mine")
+		_ctl.on_ping("Mara", "Dart")
+		await _wait(0.3)
+		_ctl.said.disconnect(hear)
+		var mine: String = heard[0] if heard.size() > 0 else ""
+		var hers: String = heard[1] if heard.size() > 1 else ""
+		var names := []
+		for typed: String in ["", "Player", "Mara", ""]:
+			names.append(Net.free_name(typed, names))
+		if not mine.begins_with("You marked: Vanguard BRIDGE") or hers != "Mara marked: Dart":
+			out = "my mark reads '%s', Mara's '%s'" % [mine, hers]
+		elif names != ["Player", "Player 2", "Mara", "Player 3"]:
+			out = "four people, three without a name, are called %s" % [names]
+	_hold = Callable()
+	arena.ships.erase(foe.ship_id)
+	foe.queue_free()
+	arena._put_in_seat(1, was, "helm")
+	arena._sync_crew.rpc(arena.crew)
+	_me = arena.ships.get(was)
+	await _wait(0.5)
+	return out
+
+
 func _deep() -> String:
 	var was: int = await _board("Ranger")
 	var s: Node = _me
@@ -2923,6 +3073,8 @@ func _deep() -> String:
 				continue
 			var c: Dictionary = PartDepth.cover(foe, part, s.global_position, true)
 			var words: String = split.note_said
+			if out == "" and (split.note_boxes.any(func(o: Rect2) -> bool: return o.intersects(split.note_rect)) or not split._rects[1].encloses(split.note_rect)):
+				out = "the words '%s' at %s lie on the boxes %s of what they speak of" % [words, split.note_rect, split.note_boxes]
 			seen[part] = words
 			if words.contains("DEEP"):
 				deep_seen = true
@@ -2967,7 +3119,7 @@ func _deep() -> String:
 		arena.declare_tile(s.ship_id, foe.ship_id, bridge)
 		await _wait(0.8)
 		await _snap("deep_marked_%s" % deep)
-		var line: String = heard.filter(func(t: String) -> bool: return " target " in t).back() if heard.any(func(t: String) -> bool: return " target " in t) else ""
+		var line: String = heard.filter(func(t: String) -> bool: return " marked: " in t).back() if heard.any(func(t: String) -> bool: return " marked: " in t) else ""
 		print("[hints] the bridge is marked, deep %s: '%s'" % [deep, line])
 		if out == "" and line.contains("DEEP") != deep:
 			out = "the bridge is marked, deep %s, and the crew reads '%s'" % [deep, line]
@@ -4208,7 +4360,7 @@ func _shot_at(id: int, bot: int) -> String:
 	return ""
 
 
-## Shot at on foot; and the title of a warning is nobody who pinged.
+## Shot at on foot; and the title of a warning is nobody who marks.
 func _titles() -> String:
 	# On foot the shooter is told in the one row at the bottom, over no figure.
 	var I := preload("res://scripts/interior/interior.gd")
@@ -4271,7 +4423,7 @@ func _titles() -> String:
 	_ctl._incoming.text = line
 	if tops.size() != 1:
 		return "in a fight the big plate stands at %s, by what comes in" % [tops.keys()]
-	return "a warning's title counts as a person who pinged" \
+	return "a warning's title counts as a person who marks" \
 		if _ctl.is_person("YOUR Mosquito IS A WRECK") or not _ctl.is_person("Mara") or _ctl.is_person("EMERGENCY JUMP") else ""
 
 

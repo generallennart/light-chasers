@@ -1808,7 +1808,7 @@ func _post_gunners(p: Node) -> void:
 func _post_wreck_checks(p: Node) -> void:
 	var r: int = p.types.find("reactor")
 	_check(FieldPosts.own_here(arena, arena.ships.values().filter(func(q): return q.team == p.team and q.alive and q.system == p.system)[0])[0] == p, "the way to your own post is known to the HUD")
-	_check(FieldPost.built_to(p) == "takes a frigate or three corvettes", "a post with guns says what it takes (%s)" % FieldPost.built_to(p))
+	_check(FieldPost.built_to(p) == FieldPost.MATCH, "a post with guns says what it takes (%s)" % FieldPost.built_to(p))
 	p.set_module_hp(r, 0.0)
 	p._check_destroyed(arena)
 	_check(FieldPost.built_to(p) == "" and StationMark.line(arena, p, false) == "REBUILD ITS REACTOR to take it, or shoot it apart", "a silent one says how to take it (%s)" % StationMark.line(arena, p, false))

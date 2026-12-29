@@ -1146,7 +1146,7 @@ func request_print_code(code: String) -> void:
 		last_refused = "The yard can't print this ship. %s%s" % [why[0].to_upper() + why.substr(1), "" if why.ends_with(".") else "."]
 		_answer(peer, last_refused, false)
 		return
-	var who := str(Net.players.get(peer, "Pilot %d" % peer))
+	var who := str(Net.players.get(peer, Net.NAMELESS))
 	var key := DesignLib.take_remote(d, who)
 	if order_print(c.team, key, peer) and not DesignLib.is_preset(key):
 		_share_design(int(c.team), key, who, peer)

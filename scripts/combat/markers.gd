@@ -272,7 +272,7 @@ func _draw() -> void:
 		if w == null:
 			continue
 		var pulse := 10.0 + 4.0 * sin(now * 8.0)
-		_mark(cam, w, PING, "%s: %s" % [pg.who, pg.label], pulse, false, font, true)
+		_mark(cam, w, PING, "%s: %s" % ["You" if pg.get("mine", false) else pg.who, pg.label], pulse, false, font, true)
 
 	# Hit marker around the crosshair.
 	if now < _hit_until:
@@ -511,10 +511,11 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 				draw_arc(cc, k, a - PI * 0.25, a + PI * 0.25, 8, dark, 4.5)
 				draw_arc(cc, k, a - PI * 0.25, a + PI * 0.25, 8, col, 2.0)
 	else:
-		var k := r * 0.4
-		for cx in [-1, 1]:
+		var box := Clarity.off_plate(Rect2(p - Vector2(r, r), Vector2(r, r) * 2.0))
+		var k := minf(r, minf(box.size.x, box.size.y) * 0.5) * 0.4
+		for cx in [-1, 1] if box.has_area() else []:
 			for cy in [-1, 1]:
-				var corner := p + Vector2(cx * r, cy * r)
+				var corner := Vector2(box.end.x if cx > 0 else box.position.x, box.end.y if cy > 0 else box.position.y)
 				var arm := Rect2(corner, Vector2.ZERO).grow(3.0).expand(corner - Vector2(cx * k, 0)).expand(corner - Vector2(0, cy * k))
 				if Clarity.corner_covered(corner, corner - Vector2(cx * k, cy * k)):
 					continue
