@@ -3095,9 +3095,9 @@ func _foe_in_sight() -> String:
 	gap[0] = 9000.0
 	await _wait(8.0)
 	_shift(true)
-	for _k in 60:
+	for _k in 150:   # (few frames a second: the cruise starts late)
 		await _wait(0.1)
-		if _me.cruise_state == 2:
+		if _ctl._pilot_hud.shift_words.begins_with("CRUISING"):
 			break
 	var far: String = _ctl._pilot_hud.shift_words
 	gap[0] = 950.0
