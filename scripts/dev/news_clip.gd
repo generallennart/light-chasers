@@ -992,24 +992,26 @@ func _roof() -> void:
 ## The ship's hum in quiet flight, and over it the softest things that are news.
 func _reward() -> void:   # the dock has you, crates cross over, the ship you save for turns solid
 	var base: Node = arena.economy.yard_of(int(_s.team))
-	_s.system = base.system
-	_at = base.global_position + Vector3(0, base.radius + 900.0, 0)
+	var id: int = arena.spawn_design(int(_s.team), "Prospector", base.global_position + Vector3(0, -25, base.radius + 900.0), 0.0, 0, {}, base.system)
+	arena.request_seat.rpc_id(1, id, "helm")
+	_s = arena.ships[id]
+	_at = base.global_position + Vector3(0, -25, base.radius + 900.0)
 	await _wait(3.0)
 	_say("the dock has us")
-	_at = base.global_position + Vector3(0, base.radius + 60.0, 0)
+	_at = base.global_position + Vector3(30, -25, base.radius + 60.0)   # it lies before us, the crates cross over in sight
 	await _wait(4.0)
-	_say("the arm")
-	Sfx.through_hull("dock_out", _s.global_position, 0.0, _s)
-	await _wait(3.0)
 	_say("the conveyor alone")
 	var work := Sfx.loop("dock_work_loop", _s)
 	Sfx.set_hull(work, Sfx.level("dock_work_loop"), 0.0)
 	await _wait(3.0)
-	for k in 6:
-		_say("crate %d" % (k + 1))
-		DockSound.crate(arena, _s, base, base.global_position, k == 5)
-		Sfx.set_hull(work, Sfx.level("dock_work_loop") + DockSound.CRATE_ROOM, 0.0)
-		await _wait(1.0)
+	var n := [0]
+	var run := CrateRun.start(_s, base, "ferrite")
+	run.landed.connect(func(_c):
+		n[0] += 1
+		_say("crate %d" % n[0]))
+	while is_instance_valid(run):
+		Sfx.set_hull(work, Sfx.level("dock_work_loop") + (DockSound.CRATE_ROOM if n[0] > 0 else 0.0), 0.0)
+		await _wait(0.1)
 	Sfx._fade_out(work, 0.2)
 	await _wait(2.0)
 	_say("five parts are paid")
