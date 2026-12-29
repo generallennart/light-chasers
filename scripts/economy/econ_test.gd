@@ -128,6 +128,70 @@ func _rock_near(team: int) -> Vector3:
 
 
 ## Passive Scrip, who counts as home, and the base's market (home_market.gd).
+## The shipyard's board of contracts: goods go aboard at the dock, stay there,
+## are not burnt as jump fuel, and are plain cargo again when the contract is over.
+func _board_checks(st: Dictionary, m) -> void:
+	var b: Node = econ.team_bases(0)[0]
+	var s: Node = arena.ships[arena.spawn_design(0, "Wayfarer", b.global_position + Vector3(0, b.radius + 40.0, 0), 0.0, 0, {}, econ.sys_of(b))]
+	econ.clear_materials(s)
+	econ.set_materials(b, {"ferrite": 500.0, "volatiles": 300.0})
+	var q := {"id": 996, "kind": "deliver", "item": "volatiles", "n": 90.0, "reward": 396.0, "until": econ.time + 300.0, "text": "Deliver 90 Volatiles here"}
+	st.quests.append(q)
+	var can: String = econ.load_why(s, "volatiles", 90.0)
+	econ.load_for(s, q)
+	var got: float = Storage.current.count(s, "volatiles")
+	var q2 := {"id": 995, "kind": "deliver", "item": "volatiles", "n": 45.0, "reward": 198.0, "until": econ.time + 300.0, "text": "Deliver 45 Volatiles here"}
+	st.quests.append(q2)
+	econ.load_for(s, q2)
+	var both: float = Storage.current.count(s, "volatiles")
+	st.quests.erase(q2)
+	econ.count_along(s)
+	econ._unload(s, b, 100.0)
+	_check(both == 135.0 and s.get_meta("take_along_for", []) == [996], "goods for two contracts lie side by side, and one that is over gives its own back (%.0f)" % both)
+	econ._unload(s, b, 100.0)
+	econ.jumps_left[s.ship_id] = 0
+	econ._fuel_from_hold(s)
+	var fuel: bool = econ.has_fuel(s)
+	_check(can == "" and got == 90.0 and Storage.current.count(s, "volatiles") == 90.0 and not fuel and econ.refined(b.ship_id, "volatiles") == 210.0,
+		"a contract's goods go from the base into the hold and stay there: not unloaded, not burnt (%s, %.0f)" % [can, got])
+	econ._fuel_at_dock(s)
+	econ._fuel_at_dock(s)
+	econ._fuel_at_dock(s)
+	_check(econ.jumps_left[s.ship_id] == EconDefs.START_JUMPS, "the dock fills the jump tank for %d jumps and no more" % econ.jumps_left[s.ship_id])
+	var paid: Array = s.get_meta("dock_fuel", [])
+	var per: float = econ._jump_cost(s)
+	econ.jumps_left[s.ship_id] = 0
+	s.remove_meta("dock_fuel")
+	econ.set_materials(b, {"ferrite": 500.0, "volatiles": per + 1.0})
+	for i in 3:
+		econ._fuel_at_dock(s)
+	_check(paid == [2, 2.0 * per] and econ.jumps_left[s.ship_id] == 1 and s.get_meta("dock_fuel") == [1, per] and econ.refined(b.ship_id, "volatiles") == 1.0,
+		"the dock's bill is what it took (%s), and a poor store fills the tank for one jump" % [paid])
+	econ.jumps_left[s.ship_id] = 2
+	econ.take_fuel(s, per * Defs.EMERGENCY_FUEL_MULT)
+	_check(econ.jumps_left[s.ship_id] == 0, "an emergency jump burns fuel for two")
+	var tanks := []
+	for case in [[false, 100.0], [true, 100.0], [false, 0.0]]:   # bought, free, and a store without Volatiles
+		econ.set_materials(b, {"ferrite": 500.0, "volatiles": case[1]})
+		var before: Array = arena.ships.keys()
+		econ._finish({"team": 0, "yard": b.ship_id, "design": "Dart", "peer": 1, "free": case[0], "seat": true})
+		var fresh = arena.ships[arena.ships.keys().filter(func(id): return not id in before)[0]]
+		tanks.append([int(econ.jumps_left.get(fresh.ship_id, 0)), roundi((case[1] - econ.refined(b.ship_id, "volatiles")) / econ._jump_cost(fresh))])
+		fresh.alive = false
+		arena.ships.erase(fresh.ship_id)
+		fresh.queue_free()
+	_check(tanks == [[2, 2], [2, 2], [0, 0]], "a new ship leaves the yard with a full tank, bought or free, and the store pays; a poor store leaves it empty %s" % [tanks])
+	st.quests.erase(q)
+	m.step(0.0, econ.time)
+	econ._unload(s, b, 100.0)
+	_check(Storage.current.count(s, "volatiles") == 0.0 and econ.load_why(s, "volatiles", 9000.0) != "", "a contract that is over leaves plain cargo: the dock takes it back")
+	_check(Merchants.short_words("Deliver 90 Ferrite here") == "Deliver 90 Ferrite" and Merchants.short_words("Survey Nyil: keep a ship there for 20 s") == "Survey Nyil"
+		and Merchants.short_words("Destroy 1 pirate ship in Nyil") == "Destroy 1 pirate ship", "the board uses the Exchange's own first words")
+	s.alive = false
+	arena.ships.erase(s.ship_id)
+	s.queue_free()
+
+
 func _home_checks() -> void:
 	var h: HomeMarket = econ.home
 	var m: Merchants = econ.merchants
@@ -167,6 +231,16 @@ func _home_checks() -> void:
 	b.battle_left = 5.0
 	var raided := h.is_home(71) or h.is_home(73)
 	b.battle_left = 0.0
+	# The quick mending is for calm (vision, 28 Dec): in a fight it is the dock's one arm.
+	var quick := []
+	for f in [[5.0, 0.0], [0.0, 5.0], [0.0, 0.0]]:
+		s.battle_left = f[0]
+		b.battle_left = f[1]
+		s.set_module_hp(0, s.max_hp[0] * 0.5)
+		econ._dock_repair(s, b, 0.5)
+		quick.append(s.hp[0] > s.max_hp[0] * 0.5 + 1.0)
+	s.set_module_hp(0, s.max_hp[0])
+	_check(quick == [false, false, true], "the dock mends every part at once in calm, not while ship or base is in a fight %s" % [quick])
 	_check(not in_fight and not out and not raided and h.is_home(72), "nobody is home in a fight, out flying, or while the base is attacked")
 	# Prices: always a loss, and an Exchange is always better.
 	m.scrip[0] = 1000.0
@@ -794,6 +868,14 @@ func _take_checks(base: Node) -> void:
 	_check(at.call(made[4]) < at.call(made[3]) and at.call(made[3]) < at.call(made[2]) and at.call(made[2]) < at.call(made[0])
 		and spares.ids.has(made[1]) and spares.parked and made.slice(0, 5).all(func(id): return at.call(id) >= 0),
 		"every ship to take is listed, the dearest first, spares last and in one row (%s)" % [rows.map(func(q): return "%s x%d" % [q.text, q.ids.size()])])
+	# Launched early, a ship can still leave the system.
+	var stuck := []
+	for n in DesignLib.names():
+		var cells: Array = DesignLib.get_design(n).cells
+		if DesignLib.is_preset(n) and cells.any(func(c): return str(c[0]).begins_with("jump")) \
+				and not econ._bill_parts(DesignLib.get_design(n)).any(func(p): return p[0] >= 0 and p[2] and str(cells[p[0]][0]).begins_with("jump")):
+			stuck.append(n)
+	_check(stuck.is_empty(), "every preset launched early has its jump drive (%s)" % [stuck])
 	# Two friends at one yard: the queue says whose ship is on the frame.
 	var me := multiplayer.get_unique_id()
 	var had: bool = Net.players.has(me)
@@ -1092,15 +1174,18 @@ func _base_room_checks(b: Node) -> void:
 		econ.jumps_left[flier.ship_id] = free
 		st.put(flier, "volatiles", need * 2.5)
 		var held: float = econ.refined(flier.ship_id, "volatiles")
-		var told: int = Economy.fuel_jumps(free, held, need)
+		var told: int = free + 2   # the hold has Volatiles for two and a half
 		var made := 0
-		while econ.has_fuel(flier, need) and made < 20:
+		econ._fuel_from_hold(flier)
+		while econ.has_fuel(flier) and made < 20:
 			made += 1 if econ.take_fuel(flier, need) else 100
+			econ._fuel_from_hold(flier)
 		gone.append([told, made, held])
 	flier.alive = false
-	_check(gone.all(func(g): return g[0] == g[1] and g[0] > 0), "the store plate promises as many jumps as the fuel gives ([told, made, Volatiles]: %s)" % [gone])
+	_check(gone.all(func(g): return g[0] == g[1] and g[0] > 0), "tank and hold give as many jumps as they have fuel for ([told, made, Volatiles]: %s)" % [gone])
 	var words := preload("res://scripts/economy/econ_hud.gd")
-	_check(words.fuel_words(7, 2) == "JUMP FUEL: 7 jumps" and words.fuel_words(2, 2) == "JUMP FUEL: 2 free jumps" and words.fuel_words(1, 0) == "JUMP FUEL: 1 jump" and words.fuel_words(0, 0).begins_with("JUMP FUEL: none"), "jump fuel in jumps")
+	_check(words.fuel_words(2) == "JUMP FUEL: 2 jumps" and words.fuel_words(1) == "JUMP FUEL: 1 jump" and words.fuel_words(0).begins_with("JUMP FUEL: none"), "jump fuel in jumps")
+	_check(words.unfilled_words(0, 3.2) == "JUMP TANK EMPTY: your store lacks 4 Volatiles" and words.unfilled_words(1, 2.0).begins_with("JUMP TANK HALF FULL"), "a dock whose store is too poor says what the tank lacks")
 	_check(said == ["FERRITE FULL: its income is lost until you spend", "STORE FULL: income is lost until you spend", ""], "the store plate says that income is lost, only while it is (%s)" % [said])
 	econ.clear_materials(b)
 	st.put(b, "ferrite", 99999.0)
@@ -1622,6 +1707,12 @@ func _trade_test() -> void:
 				var offer: Dictionary = m._new_quest(k, econ.time)
 				if offer.kind == "deliver" and m.buy_price(k, offer.item) > 0.0:
 					counter.append(offer.text)
+		var opening := 0
+		for n in 20:
+			st.erase("opened")
+			var first: Dictionary = m._new_quest(0, econ.time)
+			opening += int(first.kind == "deliver" and first.n == Merchants.DELIVERIES[0])
+		_check(opening == 20, "an Exchange opens with a small delivery (%d of 20)" % opening)
 		m.add_scrip(0, 1000.0)
 		_check(counter.is_empty() and m.buy(s, want, 10) == 0.0, "no Exchange sells what its own contracts ask for (%s)" % [counter])
 		m.add_scrip(0, -1000.0)
@@ -1658,6 +1749,7 @@ func _trade_test() -> void:
 		Storage.current.put(s, want, 20)
 		m.auto_turn_in()
 		_check(st.quests.is_empty() and m.team_scrip(0) >= 100.0 and Storage.current.count(s, want) == 0.0, "docking with the goods completes a delivery contract (+100 Scrip)")
+		_board_checks(st, m)
 		# Survey contract: a scanner ship sitting in the target system earns it.
 		var g = arena.galaxy
 		var scout = null
@@ -1881,6 +1973,7 @@ func _econ_test() -> void:
 			if f and (econ.used(f.ship_id) >= econ.capacity(f) * 0.9 or f.has_meta("hold_full")):
 				_check(true, "the Gleaner mines until its hold is full (%.0fs, %d storage squares)" % [t, int(econ.capacity(f))])
 				_ids.unloaded0 = _st("unloaded")
+				_hud_before_the_books(f.ship_id)
 				_phase = 2
 		2:
 			if _st("unloaded") > _ids.unloaded0 + 20.0:
@@ -1905,7 +1998,7 @@ func _econ_test() -> void:
 				_ids.prospector = pid
 				# Empty most of the storage, then order a Vanguard: ghost parts
 				# (the bank covers helm, reactor, thrusters and the doors).
-				econ.set_materials(econ.yard_of(0), {"ferrite": 520.0, "volatiles": 170.0})   # Vanguard core now has 8 thrusters
+				econ.set_materials(econ.yard_of(0), {"ferrite": 580.0, "volatiles": 230.0})   # Vanguard core now has 8 thrusters and the jump drive
 				var q: Dictionary = econ.quote(0, "Vanguard")
 				_check(q.ok and q.ghosts > 0, "a short bank can pay a Vanguard's flying core but not %d parts" % q.ghosts)
 				econ.order_print(0, "Vanguard")
@@ -2275,3 +2368,59 @@ func _rocks_left() -> float:
 		a += r.amount
 		b += r.start
 	return a / maxf(b, 1.0)
+
+
+class HudErrors extends Logger:
+	var said: Array[String] = []
+	func _log_error(_function: String, file: String, line: int, code: String, _rationale: String, _notify: bool, type: int, _back: Array[ScriptBacktrace]) -> void:
+		if type == ERROR_TYPE_SCRIPT:
+			said.append("%s:%d %s" % [file.get_file(), line, code])
+
+
+## A friend's first seconds: the host sends single parts of its books before the
+## first whole one. The display has to stand every order they come in: nothing
+## yet, one part alone, one part missing.
+var _hud_guard := ""   # "" = still drawing
+func _hud_before_the_books(ship_id: int) -> void:
+	var view := FakeView.new()
+	view.econ = econ
+	var whole: Dictionary = econ._snapshot()
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	var hud = preload("res://scripts/economy/econ_hud.gd").new()
+	hud.view = view
+	hud.set_process(false)
+	hud.set_process_input(false)
+	hud.set_process_unhandled_input(false)
+	hud.set_process_unhandled_key_input(false)
+	layer.add_child(hud)
+	var cases := [{}, whole]
+	for k in whole:
+		cases.append({k: whole[k]})
+		var less := whole.duplicate()
+		less.erase(k)
+		cases.append(less)
+	var drawn := [0]
+	hud.draw.connect(func(): drawn[0] += 1)
+	var log := HudErrors.new()
+	OS.add_logger(log)
+	for c in cases:
+		view.snap = c
+		var had: Variant = arena.crew.get(1)
+		arena.crew[1] = {"team": 0, "ship": ship_id, "seat": "helm", "walk": 0, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {}}
+		hud.queue_redraw()
+		await get_tree().process_frame
+		await get_tree().process_frame
+		if had == null:
+			arena.crew.erase(1)
+		else:
+			arena.crew[1] = had
+	OS.remove_logger(log)
+	layer.queue_free()
+	_hud_guard = "%d of %d pictures, errors: %s" % [drawn[0], cases.size(), log.said]
+	_check(drawn[0] >= cases.size() and log.said.is_empty(), "the display stands a joined friend's first seconds, whatever part of the host's books is missing (%s)" % _hud_guard)
+
+
+class FakeView extends Node:
+	var snap := {}
+	var econ: Node

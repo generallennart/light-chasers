@@ -250,6 +250,7 @@ func _draw() -> void:
 	else:
 		_draw_cards(Rect2(182, 80 + o, 2 * (CARD.x + 8), 380), me.team)
 		_draw_detail(Rect2(W - 282, 80 + o, 270, 380), me.team)
+		_draw_board(Rect2(182, 80 + o + 344, 2 * CARD.x + 8, 40), me)
 	draw_line(Vector2(12, 470 + o), Vector2(W - 12, 470 + o), Color(LINE, 0.6), 1.0)
 	_draw_take(Rect2(12, 478 + o, 400, 150), me)
 	if _survey() != null:
@@ -257,6 +258,49 @@ func _draw() -> void:
 		_draw_survey_box(Rect2(766, 478 + o, W - 778, 150), me.team)
 	else:
 		_draw_queue(Rect2(424, 478 + o, W - 436, 150), me.team)
+
+
+## What the nearest Exchange pays for just now (vision 28 Dec): a notice board,
+## not an order. Its own short words, no mark on any map, and only here.
+func _draw_board(r: Rect2, me: Dictionary) -> void:
+	var near := nearest_exchange(hud.view.snap.get("merchants", {}).get("stations", []), econ().team_bases(int(me.team)), econ())
+	if near.is_empty():
+		return
+	var st: Array = near[0]
+	var x := r.position.x + _t(r.position + Vector2(0, 13), "CONTRACTS", DIM, 13) + 10.0
+	_t(Vector2(x, r.position.y + 13), "%s, %s" % [st[0], "in your system" if near[1] == 0 else "%d jump%s away" % [near[1], "" if near[1] == 1 else "s"]], TEXT, 13)
+	if st[5].is_empty():
+		_t(r.position + Vector2(0, 33), "None open just now.", DIM, 13)
+		return
+	var mine: Array = hud.view.snap.get("ships", {}).get(int(me.get("ship", 0)), [])
+	var wide := r.size.x / Merchants.MAX_QUESTS
+	for i in mini(st[5].size(), Merchants.MAX_QUESTS):
+		var q: Array = st[5][i]
+		var at := Vector2(r.position.x + i * wide, r.position.y + 33)
+		var pays := "%s Scrip" % Items.num(q[3])
+		at.x += _t(at, Merchants.short_words(q[2]), TEXT, 13) + 8.0
+		at.x += _t(at, pays, ACCENT, 13) + 8.0
+		if q[1] != "deliver":
+			continue
+		if mine.size() > 18 and int(q[0]) in mine[18]:
+			_t(at, "ABOARD", TEXT, 13)
+		elif econ().load_why(econ().arena.ships.get(int(me.get("ship", 0))), q[6], float(q[7])) == "":
+			var qid := int(q[0])
+			_button(Rect2(at.x, at.y - 15, 52, 21), "LOAD", func(): econ().request_contract_load.rpc_id(1, qid))
+
+
+## [station row, jumps] of the Exchange nearest to a team's first base, or [].
+static func nearest_exchange(stations: Array, bases: Array, e: Node) -> Array:
+	var g = e.arena.get("galaxy")
+	if g == null or bases.is_empty():
+		return []
+	var home: int = e.sys_of(bases[0])
+	var best := []
+	for st in stations:
+		var way: Array = [] if int(st[6]) == home else g.route(home, int(st[6]))
+		if (int(st[6]) == home or not way.is_empty()) and (best.is_empty() or way.size() < best[1]):
+			best = [st, way.size()]
+	return best
 
 
 ## Your Outpost, when you are docked at it and not inside it yet.

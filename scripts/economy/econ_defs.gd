@@ -126,7 +126,8 @@ const SUBSTITUTE := {
 }
 ## Built first when a print cannot be paid in full, so a ship with ghost
 ## parts can always fly.
-const CRITICAL := ["helm", "bridge", "command", "reactor", "thruster", "reactor_l", "thruster_l", "core_s", "thruster_s"]
+const CRITICAL := ["helm", "bridge", "command", "reactor", "thruster", "reactor_l", "thruster_l", "core_s", "thruster_s",
+	"jump", "jump_l"]   # launched early a Vanguard flew 35 km to a gate it could not use (crew, 28 Dec)
 
 # --- Gathering ------------------------------------------------------------------
 ## Value per second per mining laser on a good source (45 per minute).

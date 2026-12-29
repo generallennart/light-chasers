@@ -564,7 +564,7 @@ func _home_shots(prefix: String) -> void:
 	e.order_print(team, "Wayfarer", multiplayer.get_unique_id())
 	for i in 15:
 		e._step_prints(1.0)   # the clock is slow on a machine without a graphics card
-	for q in [["frame", 3000.0], ["frame_some", 90.0], ["frame_poor", 0.0]]:
+	for q in [] if "--home-board" in OS.get_cmdline_user_args() else [["frame", 3000.0], ["frame_some", 90.0], ["frame_poor", 0.0]]:
 		e.set_materials(yard, {"ferrite": 3000.0, "volatiles": 0.0})
 		for i in 200:
 			e._step_prints(1.0)
@@ -591,6 +591,26 @@ func _home_shots(prefix: String) -> void:
 	e.arena.galaxy.place(mine, e.arena.galaxy.ship_system(yard), yard.global_position + yard.global_basis.x * (yard.radius + 20.0))
 	mine.velocity = Vector3.ZERO
 	await get_tree().create_timer(1.0).timeout
+	# The board of contracts: a delivery to load, then loaded.
+	if not e.merchants.stations.is_empty() and e.arena.ships.size() > 0:
+		var st: Dictionary = e.merchants.stations[0]
+		var till: float = e.time + 400.0
+		e.set_materials(yard, {"ferrite": 700, "volatiles": 300})
+		st.quests = [{"id": 901, "kind": "deliver", "item": "volatiles", "n": 90.0, "reward": 396.0, "until": till, "text": "Deliver 90 Volatiles here"},
+			{"id": 902, "kind": "bounty", "n": 1.0, "done": {}, "reward": 120.0, "until": till, "text": "Destroy 1 pirate ship in %s" % e.arena.galaxy.system(st.sys).name}]
+		var ferry: Node = e.arena.ships[e.arena.spawn_design(team, "Wayfarer", yard.global_position + Vector3(0, yard.radius + 30.0, 0), 0.0, 0, {}, e.arena.galaxy.ship_system(yard))]
+		e.arena.request_seat.rpc_id(1, ferry.ship_id, "helm")
+		await get_tree().create_timer(1.5).timeout
+		_yard.open()
+		await get_tree().create_timer(0.8).timeout
+		get_viewport().get_texture().get_image().save_png("%s_board.png" % prefix)
+		e.request_contract_load.rpc_id(1, 901)
+		await get_tree().create_timer(1.0).timeout
+		get_viewport().get_texture().get_image().save_png("%s_aboard.png" % prefix)
+		_yard.visible = false
+	if "--home-board" in OS.get_cmdline_user_args():
+		get_tree().quit(0)
+		return
 	e.arena.request_seat.rpc_id(1, yard.ship_id, "crew")
 	var with := []
 	for n in ["", "Mara", "Kim", "Tom"]:
@@ -1262,7 +1282,7 @@ func _row(x: float, y: float, label: String, ref: Dictionary, raw: Dictionary) -
 func _draw() -> void:
 	job_said = []
 	var snap: Dictionary = view.snap
-	if snap.is_empty():
+	if not snap.has("ships"):   # a friend's first seconds: the host's first full message is still on its way
 		return
 	var me := _me()
 	if me.is_empty():
@@ -1445,10 +1465,19 @@ func _draw() -> void:
 			y += 19
 			xs = x
 		if econ().arena.get("galaxy") != null and e.size() > 9:
-			var jumps := Economy.fuel_jumps(e[9], e[3], Galaxy.jump_volatiles(s)) if s else int(e[9])
+			var jumps := int(e[9])
+			var filled: Array = e[19] if is_docked and e.size() > 19 else []
 			if jumps > 0 or not _slow_jump(s):
 				var at_gate: bool = jumps <= 0 and s != null and _at_gate(s)
-				xs += _text(Vector2(xs, y), fuel_words(jumps, e[9]), WARN if at_gate else DIM, 13) + 14
+				var lack: float = econ()._jump_cost(s) - float(ref.get("volatiles", 0.0)) if is_docked and s != null and jumps < EconDefs.START_JUMPS else 0.0
+				if lack > 0.0:
+					xs += _text(Vector2(xs, y), unfilled_words(jumps, lack), WARN, 13) + 14
+				elif filled.is_empty():
+					xs += _text(Vector2(xs, y), fuel_words(jumps), WARN if at_gate else DIM, 13) + 14
+				else:   # what the dock was paid for it, like the spare rounds
+					xs += _text(Vector2(xs, y), filled_words(jumps), DIM, 13) + 6
+					_kind_icon(Vector2(xs + 6, y - 5), "volatiles", 12.0, self)
+					xs += 16 + _text(Vector2(xs + 16, y), Items.num(filled[1]), DIM, 13) + 14
 				inks_now["fuel"] = at_gate
 		if s and "mining" in s.types:
 			_text(Vector2(xs, y), "MINING %s (N)" % ("OFF" if e[7] else "ON"), DIM, 13)
@@ -1529,11 +1558,20 @@ static func _slow_jump(s: Node) -> bool:
 	return s != null and s.jump_charge > 0.0 and str(s.jump_note).contains("no jump fuel")
 
 
+static func filled_words(jumps: int) -> String:
+	return "%s loaded for" % fuel_words(jumps)
+
+
+## At the dock, whose store cannot pay for the rest of the tank.
+static func unfilled_words(jumps: int, lack: float) -> String:
+	return "JUMP TANK %s: your store lacks %d Volatiles" % ["EMPTY" if jumps <= 0 else "HALF FULL", ceili(lack)]
+
+
 ## How many jumps the ship has fuel for; without any it still jumps, slowly.
-static func fuel_words(jumps: int, free: int) -> String:
+static func fuel_words(jumps: int) -> String:
 	if jumps <= 0:
-		return "JUMP FUEL: none, a jump takes %d s: take Volatiles aboard" % roundi(Defs.JUMP_CHARGE_NO_FUEL)
-	return "JUMP FUEL: %d %sjump%s" % [jumps, "free " if jumps == free else "", "" if jumps == 1 else "s"]
+		return "JUMP FUEL: none, a jump takes %d s: your dock fills the tank" % roundi(Defs.JUMP_CHARGE_NO_FUEL)
+	return "JUMP FUEL: %d jump%s" % [jumps, "" if jumps == 1 else "s"]   # the dock fills the tank: nothing is free any more
 
 
 ## What comes in by itself, and from whom: ["+145 a minute:  +110 team, +35 Mara
@@ -1574,7 +1612,7 @@ var job_said: Array[String] = []   # guard: the orders' plates of this frame
 func _draw_jobs_and_notices(snap: Dictionary, team: int) -> void:
 	# Prints in progress for my team.
 	var py := Clarity.under_globe_next  # under the globe and galaxy status
-	var jobs: Array = snap.jobs
+	var jobs: Array = snap.get("jobs", [])
 	if "--shot-print" in OS.get_cmdline_user_args():   # dev still: one print under way
 		jobs = jobs + [[team, "Carrier Test", 0, false, 16.0, 38.0, true, 19, false]]
 	if print_hushed(Clarity.map_open or _panel.visible):
