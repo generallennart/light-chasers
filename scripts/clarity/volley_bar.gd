@@ -438,7 +438,7 @@ func _draw() -> void:
 	if guns.is_empty() and seat == "control" and ship.control_manned("doors"):
 		shows = true
 		head_now = doors_line(ship)
-		_tool_row(head_now, 29.0, READY)
+		_tool_row(head_now, 29.0 if HandCut.lasers(ship).is_empty() else GUN_NOTE_Y, READY)   # over the tiles of the lasers it works (GunSight)
 		return
 	if guns.is_empty():
 		return   # an unarmed seat (a miner's cockpit) needs no volley bar

@@ -10,6 +10,7 @@ extends Control
 ##    OUT OF ARC and an arrow back toward the cone; when our own hull is in
 ##    the way, BLOCKED (shape + word, never colour alone).
 
+const Bar := preload("res://scripts/clarity/volley_bar.gd")
 const SIGHT := Color("fffbe8")   # your own shots' colour (clarity rule)
 const BAD := Clarity.ACT
 const FAR := 600.0               # crosshair distance with no target
@@ -53,6 +54,7 @@ func _draw() -> void:
 	var guns := ControlLinks.guns_at(ship, seat)
 	var eye: int = controller.eye_gun(ship, seat)   # the control room looks from this one
 	if guns.is_empty():
+		_cut_seat(cam, ship, seat)
 		return
 	var dir: Vector3 = controller._aim_dir(ship)
 	var from: Vector3 = controller._turret_pos(ship, seat)
@@ -310,6 +312,85 @@ func _label(font: Font, p: Vector2, text: String, c: Color, below := 40.0) -> vo
 	draw_rect(lback, Color(0, 0, 0, 0.55))
 	Clarity.add_block(to_global_rect(lback))
 	draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, c)
+
+
+## The seat of a mining laser worked by hand (HandCut; vision, 28 Dec,
+## specs/calm-seat-plan.md): what the piece you look at is, tiles that say TOO FAR
+## as a gun's do, and HOLD FULL. No mark on any rock: only where you point.
+const LOOK := 0.15       # s between two looks at the rock under the sight
+var cut_now := {}        # guard: {"word": at the sight, "tile": on the tiles, "head": over them}
+var _cut_at := -1.0
+var _cut := []           # HandCut.under, or [] = nothing to cut there
+var _cut_far := false    # an ore rock under the sight, out of reach
+var _cut_near := false   # an ore rock in the lasers' reach, wherever you look
+
+func _cut_seat(cam: Camera3D, ship: Node, seat: String) -> void:
+	cut_now = {}
+	keys_now = []
+	keys_box = Rect2()
+	if seat != "control":
+		return
+	var mine: Array = HandCut.lasers(ship)
+	if mine.is_empty():
+		return
+	var econ: Node = arena.economy
+	var dir: Vector3 = controller._aim_dir(ship)
+	var now := Defs.game_time()
+	if now - _cut_at >= LOOK or now < _cut_at:
+		_cut_at = now
+		_cut = HandCut.under(arena, ship, cam.global_position, dir)
+		_cut_near = false
+		_cut_far = false
+		for k in mini(econ.rock_info.size(), arena.rocks.size()):
+			if not GunCut._ore(econ, ship, k):
+				continue
+			var c: Vector3 = arena.rocks[k][0]
+			var r: float = arena.rocks[k][1]
+			if HandCut.reach(ship, mine, ship.global_position.move_toward(c, maxf(0.0, ship.global_position.distance_to(c) - r))):
+				_cut_near = true
+			elif _cut.is_empty() and ship.global_position.distance_to(c) - r < FAR and not Geometry3D.segment_intersects_sphere(cam.global_position, cam.global_position + dir * (FAR + 2.0 * r), c, r).is_empty():
+				_cut_far = true
+	var font := ThemeDB.fallback_font
+	var full: bool = controller._pilot_hud._hold_full(ship)
+	var on: bool = mine.any(func(i: int) -> bool: return ship.is_online(i))
+	# The word at the sight.
+	var p := cam.unproject_position(cam.global_position + dir * FAR)
+	Clarity.gun_sight_at = p
+	Clarity.add_mark(to_global_rect(Rect2(p - Vector2(24, 24), Vector2(48, 48))))
+	_cross(p, SIGHT)
+	var word := ""
+	if _cut.size() == 2 and _cut[0] < econ.rock_info.size():
+		var ore: PackedByteArray = econ.asteroids.model(_cut[0]).ore
+		if _cut[1] < ore.size():
+			# (A rock nobody has cut yet stands in one piece: there the word is the rock's.)
+			word = str(EconDefs.ore_info(str(econ.rock_info[_cut[0]].material)).name).to_upper() if ore[_cut[1]] == 1 or not econ.asteroids._views.has(_cut[0]) else "no ore"
+	if word != "":
+		_label(font, p, word, SIGHT if word != "no ore" else Color(1, 1, 1, 0.75))
+	# One tile a laser, where every other seat has its guns.
+	var tile := "OFF" if not on else "" if full or not _cut.is_empty() or not _cut_far else "TOO FAR"
+	var ready := on and not full and not _cut.is_empty()
+	var w := minf(230.0, 460.0 / mine.size())
+	var box := Rect2(size.x / 2.0 - w * mine.size() / 2.0, size.y - 118.0, w * mine.size(), 32.0)
+	for k in mine.size():
+		var r := Rect2(box.position.x + k * w, box.position.y, w - 2.0, box.size.y)
+		draw_rect(r, Bar.READY if ready else Color(0.05, 0.07, 0.11, 0.92))
+		draw_rect(r, Color(0, 0, 0, 0.8) if ready else Color(1, 1, 1, 0.45), false, 1.5)
+		draw_string(font, r.position + Vector2(8, 21), "MINING LASER", HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 12.0, 13, Color(0.04, 0.05, 0.08) if ready else Color.WHITE)
+		if tile != "":
+			var tw := font.get_string_size(tile, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
+			draw_string(font, Vector2(r.end.x - tw - 8.0, r.position.y + 20.0), tile, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color.WHITE)
+	Clarity.add_block(to_global_rect(box))
+	var head := "HOLD FULL" if full else ""
+	if head != "":
+		_label(font, Vector2(size.x / 2.0, box.position.y - 12.0), head, SIGHT, 0.0)
+	# The key that cuts, only while there is something to cut.
+	var row: Array = [KeyWords.GUN[0] + [1.0], KeyWords.GUN[2] + [1.0]]
+	if on and not full and _cut_near:
+		row.insert(1, KeyWords.CUT + [1.0])
+	keys_now = row
+	_caps(font, Vector2(size.x / 2.0, box.end.y + 29.0), row, SIGHT)
+	keys_box = _caps_box
+	cut_now = {"word": word, "tile": tile, "head": head, "ready": ready}
 
 
 ## The gun's cone, drawn as a dashed ring of directions at the arc angle

@@ -10869,6 +10869,12 @@ func _crew_test_capture(fails: Array) -> void:
 	var ht := Interior.seat_tile(cs, "helm")
 	_put_on_foot(1, cid, Interior.tile_center(ht))
 	# Hand guns by ear: full in your room, 12 dB down at the part farthest from you.
+	# Heard from the stern: a cockpit amidships has nothing that far away.
+	var stern: Vector3i = cs.cells[0]
+	for c: Vector3i in cs.cells:
+		if c.y == 0 and c.z > stern.z:
+			stern = c
+	_put_on_foot(1, cid, Interior.tile_center(Interior.nearest_walkable(cs, stern)))
 	var ear := _ear_in(cs)
 	var falls := [0.0, 0.0]
 	for i in cs.types.size():
@@ -10876,6 +10882,7 @@ func _crew_test_capture(fails: Array) -> void:
 	falls[0] = Sfx.hull_db(_hand_reach(cs, ear + Vector3(0, 0, 3)))
 	if falls[0] < -0.5 or falls[1] > -11.5:
 		fails.append("hand guns by ear: %.1f dB in your room, %.1f at the far end (want 0 and -12)" % falls)
+	_put_on_foot(1, cid, Interior.tile_center(ht))
 	_update_bots_gone(cs)
 	request_sit()
 	if _captures.has(1):

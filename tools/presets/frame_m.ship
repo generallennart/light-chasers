@@ -2,29 +2,30 @@ name: Frame M
 const: FRAME_M
 category: Frame
 size: M
-note: Adaptable corvette for a pilot and a gunner: two pilot lasers, a cannon turret on top, side shields, a small medbay. Job: learn crewing together. Weakness: nose and stern have no shield, slow, no specialty, average at everything. Flown alone, part of it stays off: each crew member aboard adds Command Points.
-facing -1,1,-1: front
+note: Adaptable corvette for a pilot and a gunner: a light pilot laser, two cannon turrets on top, side shields, a small medbay. Job: learn crewing together. Weakness: nose and stern have no shield, no specialty, average at everything. Flown alone, part of it stays off: each crew member aboard adds Command Points.
+facing -2,1,-1: front
+facing 1,1,-1: front
 deck 1:
 . . . . . . . . . 
 . . . . . . . . . 
+. . . . # . . . . 
+. . . . . . . . . 
+. . C1C1. C1C1. . 
+. . C1C1. C1C1. . 
 . . . . . . . . . 
 . . . . . . . . . 
-. . . C1C1. . . . 
-. . . C1C1. . . . 
 . . . . . . . . . 
-. . . . . . . . . 
-. . . . . . . . . 
-. . . j j . . . . 
-. . . j j . . . . 
+. . . . . j j . . 
+. . . . . j j . . 
 deck 0:
-. . LpTb# TbLp. . 
-. . LpTb# TbLp. . 
+. . lpTb# Tb# . . 
+. . h Tb# Tb# . . 
 . ~ h h H h h # . 
 SlSlh R R h m SrSr
 SlSlh R R h i SrSr
 SlSlh @ @ h B SrSr
 # h h @ @ h B h # 
 TrQaQah h QbQbh Tl
-TrQaQah h QbQbh Tl
-. T h j j h h T . 
-. T . j j . . T . 
+TrQaQat t QbQbh Tl
+. T h t t j j T . 
+. T . t t j j T . 
