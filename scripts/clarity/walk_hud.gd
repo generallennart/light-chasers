@@ -226,7 +226,10 @@ func _draw_all() -> void:
 	_bar(Vector2(x if stack else x + 190.0, y), "SUIT AIR" if hulk else "AIR", air, Color("7fd0ff"), air < 0.25 if hulk else air < 0.3 and not _breath.get("back", false))
 	y += 26.0
 	for l: Array in helm_drawn:
-		if l[1]:   # little or no energy: the battery's sign, never the colour alone
+		if l.size() > 2:   # there is something to do: the triangle, once
+			if l == helm_drawn[0]:
+				DangerSign.triangle(self, Vector2(x + 8.0, y + 2.0), 6.0)
+		elif l[1]:   # little or no energy: the battery's sign, never the colour alone
 			var b := Rect2(x + 1.0, y - 3.0, 14.0, 9.0)
 			draw_rect(b, Clarity.AMBER, false, 1.5)
 			draw_rect(Rect2(b.end.x, b.position.y + 2.5, 2.0, 4.0), Clarity.AMBER)
