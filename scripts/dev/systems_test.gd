@@ -888,6 +888,9 @@ func _npc_hands() -> void:
 	await _frames(1100)
 	var looks := func(seat: String, way: Vector3) -> bool: return Gunnery.can_bear(nest, nest.seat_of.find(seat), way) == ""
 	var bow: Vector3 = -nest.global_basis.z
+	var rooms: Array = nest.parts_of("cargo")
+	_check(rooms.size() == 4 and rooms.all(func(i): return nest.hp[i] == Defs.part_hp("cargo") * Pirates.NEST_STORE_HP) and nest.max_hp[nest.types.find("hull")] == Defs.part_hp("hull"),
+		"a nest's store is tough, the rest of it is not (%s)" % [rooms.map(func(i): return nest.hp[i])])
 	_check(["gun1", "gun2", "gun4"].all(func(g): return looks.call(g, bow) and not looks.call(g, -bow)) and looks.call("gun3", -bow) and not looks.call("gun3", bow), "a nest looks out over its bow with three heavy guns, back with one small one")
 	_check(NpcHands.on(nest) and nest.has_meta("crew_ready_gun1") and ["gun1", "gun2", "gun4"].all(func(g): return int(nest.get_meta("bot_volley_" + g, 0)) > 0),
 		"a nest's gunners shoot, with the hired crewmate's hands")
