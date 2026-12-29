@@ -381,6 +381,13 @@ func _ready() -> void:
 	over.layer = 60
 	over.add_child(_help_overlay)
 	add_child(over)
+	var page_layer := CanvasLayer.new()
+	page_layer.layer = 92   # over every page, the builder's strip too
+	page_warn = PageWarn.new()
+	page_warn.controller = self
+	page_warn.arena = arena
+	page_layer.add_child(page_warn)
+	add_child(page_layer)
 	_volley_label = Label.new()
 	_volley_label.add_theme_font_size_override("font_size", 18)
 	_volley_label.add_theme_constant_override("outline_size", 6)
@@ -593,7 +600,7 @@ func _place_volley_label() -> void:
 		var pw: float = minf(tw + 24.0, 640.0)
 		var plate := Rect2(Vector2(vs.x / 2.0 - pw / 2.0, _volley_label.position.y), Vector2(pw, lsz.y))
 		var sr: Rect2 = Clarity.own_ship_now()
-		var hull := sr.grow_individual(-sr.size.x * 0.1, -sr.size.y * 0.1, -sr.size.x * 0.1, 2.0) if sr.size.x > 0.0 else Rect2()
+		var hull := sr.grow(preload("res://scripts/clarity/ship_bar.gd").OWN_GAP) if sr.size.x > 0.0 else Rect2()   # the gap every note keeps (vision, 29 Dec: EMERGENCY JUMP touched it)
 		var row: Rect2 = Clarity.travel_row_rect if Clarity.travel_row_on() or Engine.get_process_frames() - PilotHud.way_out_frame <= 2 else Rect2()
 		# ...nor on the TARGET name line or its bracket (a gunless Bomber's
 		# "HOLD K: detonate" lay across "TARGET Corvette Ranger").
@@ -612,8 +619,8 @@ func _place_volley_label() -> void:
 				tries.append(row.end.y + 4.0)
 				tries.append(row.position.y - 4.0 - lsz.y)
 			if hull.size.x > 0.0:
-				tries.append(hull.end.y + 8.0)
-				tries.append(hull.position.y - 6.0 - lsz.y)
+				tries.append(hull.end.y + 1.0)
+				tries.append(hull.position.y - 1.0 - lsz.y)
 				if row.size.x > 0.0:
 					tries.append(minf(hull.position.y, row.position.y) - 6.0 - lsz.y)
 			# Any free height: down from where it stood first, then up.
@@ -1666,7 +1673,7 @@ func _lay_notice() -> void:
 	# (vision, 28 Dec: the Exchange cut the line on how to win).
 	var shut_out := false
 	if _notice.text != "" and Clarity.modal_rect.has_area():
-		var over := notice_over(Clarity.modal_rect, Rect2(lo, _notice.offset_top, hi - lo, 0.0), nfont, nfs, _notice.text, extra, nblocks, nvs.x)
+		var over := notice_over(PageWarn.over(Clarity.modal_rect), Rect2(lo, _notice.offset_top, hi - lo, 0.0), nfont, nfs, _notice.text, extra, nblocks, nvs.x)
 		shut_out = not over.has_area()
 		if not shut_out:
 			_notice.offset_top = over.position.y
@@ -4748,7 +4755,7 @@ func _put_incoming() -> void:
 	_incoming_rect = Rect2()
 	if _incoming_back:
 		_incoming_back.visible = false   # no words, no plate
-	if _incoming == null or _incoming.text == "":
+	if _incoming == null or _incoming.text == "" or PageWarn.up():   # a page covers the view: its head says it
 		return
 	var f: Font = _incoming.get_theme_font("font")
 	var vw: float = _incoming.get_viewport_rect().size.x
@@ -4779,6 +4786,7 @@ func _put_incoming() -> void:
 
 
 var _incoming_fs := [26, 18]
+var page_warn: PageWarn   # what is about to hurt you, over every page
 
 ## How wide INCOMING may be, centred, before it meets a window beside it. All of
 ## the screen's middle when a block stands across it (it steps below then).

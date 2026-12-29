@@ -1710,6 +1710,37 @@ func _thread(p: Vector2, plate: Rect2, col: Color) -> void:
 	draw_line(from, to, Color(col, 0.7), 1.2)
 
 
+## The frame in which your target dies changed too much at once (art, 29 Dec:
+## 3.5 % of the picture, limit 3): its corners and its window's frame go within
+## FADE s, not in one frame.
+const FADE := 0.2
+var _bracket: Array = []        # [bar, bar, colour] of each corner, this frame
+var _bracket_of := 0            # whose they were
+var _bracket_gone: Array = []   # those of the target that died
+var target_died := -10.0        # s of the clock
+
+func _fade_corners(locked: Node) -> void:
+	var now := Time.get_ticks_msec() / 1000.0
+	if not _bracket.is_empty() and _bracket_of != 0:
+		var was: Node = arena.ships.get(_bracket_of)
+		if was == null or not was.alive:
+			_bracket_gone = _bracket.duplicate()
+			target_died = now
+	_bracket.clear()
+	_bracket_of = locked.ship_id if locked != null and locked.alive else 0
+	var a := died_ink(now)
+	for q: Array in _bracket_gone if a > 0.0 else []:
+		for k in 2:
+			draw_rect((q[k] as Rect2).grow(1.5), Color(0, 0, 0, a))
+		for k in 2:
+			draw_rect(q[k], Color(q[2], a))
+
+
+## 1 when the target dies, 0 after FADE s.
+func died_ink(now: float) -> float:
+	return clampf(1.0 - (now - target_died) / FADE, 0.0, 1.0)
+
+
 var aimed_trader := 0   # Sides: its name shows in any fight
 func _simple_marks(font: Font) -> void:
 	_names_frame = Engine.get_process_frames()
@@ -1732,6 +1763,7 @@ func _simple_marks(font: Font) -> void:
 	_marks_at.clear()
 	_target_box = Rect2()
 	_target_corners = []
+	_fade_corners(locked)
 	lock_line = []
 	var pack_marks := {}
 	var pack_far := {}
@@ -1844,6 +1876,7 @@ func _simple_marks(font: Font) -> void:
 							draw_rect(q.grow(1.5), Color.BLACK)
 						for q: Rect2 in [a, b]:
 							draw_rect(q, col)
+						_bracket.append([a, b, col])
 						continue
 					draw_line(corner, corner - Vector2(cx * kk, 0), col, w)
 					draw_line(corner, corner - Vector2(0, cy * kk), col, w)
@@ -2117,7 +2150,8 @@ func _gone_card(font: Font, s: Node) -> void:
 	if _gone_id == s.ship_id and _gone_pic != null:
 		draw_texture_rect(_gone_pic, hr, false, Color(0.42, 0.45, 0.5))
 	draw_rect(Rect2(hr.position, Vector2(hr.size.x, 34.0)), Color(0.02, 0.03, 0.06, 0.9))
-	_card_frame(hr, 0.0, 1.0)
+	_lock_a = move_toward(_lock_a, 0.0, get_process_delta_time() / FADE)
+	_card_frame(hr, _lock_a, 1.0)
 	_label(font, hr.position + Vector2(12, 24), s.mark_title(), Clarity.ship_glow(s), 18)
 	_window_words(font, hr, CloakWords.window(s))
 
@@ -2374,7 +2408,8 @@ func _card(c: int, font: Font) -> void:
 	if hover_card == c:
 		bg = bg.lightened(0.15)
 	draw_rect(Rect2(hr.position, Vector2(hr.size.x, TITLE_H)), bg)
-	draw_rect(hr, Clarity.TARGET if locked else Color(1, 1, 1, 0.2), false, 3.0 if locked else 1.0)
+	var died := 0.0 if locked else died_ink(Time.get_ticks_msec() / 1000.0)
+	draw_rect(hr, Clarity.TARGET if locked else Color(1, 1, 1, 0.2).lerp(Clarity.TARGET, died), false, 3.0 if locked else 1.0 + 2.0 * died)
 	var title: String = "%d  %s%s" % [c + 1, Clarity.target_word(s) + "  " if locked else "", Sides.titled(s)]
 	var tm := _title_sign(s)
 	if tm > 0.0:

@@ -90,9 +90,9 @@ func _draw() -> void:
 			var c := area.get_center()
 			var half := area.size * 0.5 - Vector2(34, 34)
 			var s := minf(half.x / maxf(absf(d2.x), 0.001), half.y / maxf(absf(d2.y), 0.001))
-			var at := clear_edge(c + d2 * s, d2, half.x / maxf(absf(d2.x), 0.001) < half.y / maxf(absf(d2.y), 0.001), area)
-			hit_mark = Rect2(at - Vector2(HIT_MARK, HIT_MARK), Vector2(HIT_MARK, HIT_MARK) * 2.0)
-			hit_mark_frame = Engine.get_process_frames()
+			var at := hit_spot(c, d2, s, area)
+			hit_at = Rect2(at, Vector2.ZERO).grow(HIT_R)
+			hit_frame = Engine.get_process_frames()
 			var k: float = clampf(Clarity.got_hit / 0.45, 0.0, 1.0)
 			var col := Color(Color("ff9a1f"), 0.95 * k)
 			var n := d2.orthogonal()
@@ -105,41 +105,45 @@ func _draw() -> void:
 	_draw_hooks(mine)
 
 
-const HIT_MARK := 25.0   # px it reaches round its place
-var hit_mark := Rect2()   # guard
-var hit_mark_frame := -10
+const HIT_R := 28.0          # the three chevrons with their edge
+var hit_at := Rect2()        # guard: where they stand
+var hit_frame := -10
 
-## Where the hit's arrow stands: at the edge, a little farther in, or along the edge:
-## never over keys, a panel, a window or your own ship (vision, 29 Dec: it lay on
-## "farther"). It points the true way wherever it stands.
-func clear_edge(at: Vector2, d: Vector2, side: bool, area: Rect2) -> Vector2:
-	var along := Vector2(0, 1) if side else Vector2(1, 0)
-	var room := area.grow(-HIT_MARK)
-	for step in range(0, int(maxf(area.size.x, area.size.y)), 10):
-		for off: Vector2 in [-d * step, along * step, -along * step]:
-			if off.dot(-d) > 100.0:
-				continue
-			var p := at + off
-			if not room.has_point(p):
-				continue
-			var r := Rect2(p - Vector2(HIT_MARK, HIT_MARK), Vector2(HIT_MARK, HIT_MARK) * 2.0)
-			if not _taken(r):
+## The chevrons' place, the one rule for it: out towards the hit as far as the edge,
+## or as far as something to read lets them (vision, 29 Dec: they lay across the
+## target's name and across "farther"); no room on that way, so round the edge to the
+## free place nearest to its side. Never on your own ship. They point the true way everywhere.
+func hit_spot(c: Vector2, way: Vector2, edge: float, area: Rect2) -> Vector2:
+	var out := edge
+	while out > 90.0:
+		if not _taken(c + way * out):
+			return c + way * out
+		out -= 6.0
+	var half := area.size * 0.5 - Vector2(34, 34)
+	for step in range(1, 45):
+		for turn: float in [step * 0.05, step * -0.05]:   # rad: the free place nearest to its side
+			var w := way.rotated(turn)
+			var p := c + w * minf(half.x / maxf(absf(w.x), 0.001), half.y / maxf(absf(w.y), 0.001))
+			if not _taken(p):
 				return p
-	return at
+	return c + way * edge
 
 
-func _taken(r: Rect2) -> bool:
-	if Clarity.under_hud(r) or Clarity.own_ship_now().intersects(r) or Clarity.incoming_now.intersects(r) or Clarity.top_plate.intersects(r):
-		return true
+func _taken(p: Vector2) -> bool:
+	var r := Rect2(p, Vector2.ZERO).grow(HIT_R)
+	var rows: Array = Clarity.card_windows + Clarity.all_blocks()
+	rows.append_array([Clarity.own_ship_now(), Clarity.incoming_now, Clarity.top_plate])
+	var vb: Control = controller._volley_bar
+	if vb != null and vb.is_visible_in_tree() and vb.shows:
+		rows.append(vb.get_global_rect())
 	var ph: Control = controller._pilot_hud
-	var rows: Array = Clarity.card_windows.duplicate()
 	if ph != null and ph.is_visible_in_tree():
 		rows.append_array(ph.small_rows)
 		if Engine.get_process_frames() - ph.way_out_frame <= 2:
 			rows.append(ph.way_out_rect)
 	if Clarity.travel_row_on():
 		rows.append(Clarity.travel_row_rect)
-	return rows.any(func(b: Rect2) -> bool: return b.intersects(r))
+	return Clarity.under_hud(r) or rows.any(func(b: Rect2) -> bool: return b.has_area() and b.intersects(r))
 
 
 ## Jump charge cue (G 21:37: FTL-style disengage that is "easily stopped").
