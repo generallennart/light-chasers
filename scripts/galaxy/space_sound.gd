@@ -194,6 +194,7 @@ func _measure(L: Vector3) -> Dictionary:
 	# Features: ion storms, nebulae, strangelets.
 	var local: Vector3 = L - s.offset
 	var now: float = ph.clock()
+	var gas := 0.0 if WakeStar.lit(s, local, now) else 1.0   # no gas where a woken star shines
 	for f in s.features:
 		var fp: Vector3 = Gen.feature_pos(f, now)
 		var r := float(f.get("radius", 0.0))
@@ -210,9 +211,9 @@ func _measure(L: Vector3) -> Dictionary:
 			_:
 				if f.has("arm"):   # a ring or streams through the whole system: heard in the gas, not beside it
 					if str(f.kind).begins_with("nebula_"):
-						take.call("sp_nebula_loop", WindArm.at(f.arm, local, WindArm.clock), L + Vector3.UP, 1.0)
+						take.call("sp_nebula_loop", gas * WindArm.at(f.arm, local, WindArm.clock), L + Vector3.UP, 1.0)
 				elif str(f.kind).begins_with("nebula_"):
-					take.call("sp_nebula_loop", near(d, r * 0.6, r + 400.0), s.offset + fp, 1.0)
+					take.call("sp_nebula_loop", gas * near(d, r * 0.6, r + 400.0), s.offset + fp, 1.0)
 	# Grit along your own hull while you fly through dust: the pilot's own (vision 24 Dec).
 	var me: Dictionary = galaxy.arena.crew.get(multiplayer.get_unique_id(), {})
 	var mine = galaxy.arena.ships.get(int(me.get("ship", 0))) if me.get("seat", "") == "helm" and int(me.get("walk", 0)) == 0 else null
