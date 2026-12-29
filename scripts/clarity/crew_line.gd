@@ -83,6 +83,8 @@ static func state(arena: Node, s: Node) -> Array:
 		var short: String = str(did.get("short", "")) if econ.time - float(did.get("short_t", -100.0)) < WORKED else ""
 		if runs.max() > 0 or short != "":
 			return ["dock", share if runs[0] else -1, runs[1], runs[2], short]
+		if g != null and not econ.has_fuel(s):   # else the crew learns it at the gate, a minute a jump (hour for two, 29 Dec)
+			return ["dry"]
 		if econ.time - float(did.get("last", -100.0)) < READY or econ.time - float(did.get("came", -100.0)) < READY:
 			return ["ready"]
 		return ["docked"]   # as long as the dock holds it: home pay runs, the yard is open (it read "IN CORNIMOR")
@@ -217,6 +219,8 @@ static func words(arena: Node, s: Node) -> Array:
 		"shop":
 			var at: Array = arena.economy.view.snap.get("merchants", {}).get("stations", [])
 			return ["DOCKED · " + str(at[int(l[1])][0]) if int(l[1]) < at.size() else "DOCKED", false]
+		"dry":
+			return ["DOCKED · JUMP TANK EMPTY", true]
 		"ready":
 			return ["DOCKED · ready", false]
 		"docked":

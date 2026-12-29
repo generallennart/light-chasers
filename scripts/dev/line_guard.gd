@@ -72,6 +72,7 @@ func _run() -> void:
 			design = a.get_slice("=", 1)
 	_me = _spawn(team, design, Vector3(0, 6000, 0))
 	_foe = _spawn(1 - team, "Ranger", Vector3(0, 6000, -30000))
+	econ.jumps_left[_me.ship_id] = EconDefs.START_JUMPS
 	_foe.set_meta("tutorial_safe", true)   # our gunners shoot at it: it has to last
 	var bad := ""
 	for size: Vector2i in SIZES:
@@ -172,6 +173,13 @@ func _states() -> String:
 				did[k] = -100.0)
 		if bad == "" and ctl.crew_line().text != "DOCKED":
 			bad = "docked for long with nothing to do: the line says '%s'" % ctl.crew_line().text
+	if bad == "":   # a store without Volatiles, as after a big print: everybody aboard reads it before the gate does
+		econ.bank_owed.erase(int(_me.team))   # start money that waits would fill the store again
+		var had: float = econ.store().take(base, "volatiles", econ.store().count(base, "volatiles"))
+		econ.jumps_left[_me.ship_id] = 0
+		bad = await _look("dry", "DOCKED · JUMP TANK EMPTY", true, _hold)
+		econ.store().put(base, "volatiles", had)
+		econ.jumps_left[_me.ship_id] = EconDefs.START_JUMPS
 	if bad == "":
 		bad = await _look("waits", "DOCKED · repair", true, func():
 			_at(_me, dock)
