@@ -915,6 +915,11 @@ func _row_free(r: Rect2) -> bool:
 ## line ran "...pull: no jump can").
 func _no_jump_words(why: String) -> String:
 	var w: String = why.strip_edges().trim_suffix(".")
+	# Held, no jump point helps: that is the reason, before any other (vision, 29 Dec).
+	var mine: Node = arena.ships.get(controller.my().get("ship", 0))
+	var held := JumpPlate.holder(mine, arena) if mine != null else []
+	if not held.is_empty():
+		return "a %s holds you" % held[0]
 	if w == "No working jump drive":
 		# One line on the row (vision 23 Dec).
 		var me: Node = arena.ships.get(controller.my().get("ship", 0))

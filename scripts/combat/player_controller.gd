@@ -378,6 +378,10 @@ func _ready() -> void:
 	vb.arena = arena
 	layer.add_child(vb)
 	_volley_bar = vb
+	jump_plate = JumpPlate.new()
+	jump_plate.controller = self
+	jump_plate.arena = arena
+	layer.add_child(jump_plate)
 	# Over the store and the names of stars and worlds, which are layers of their
 	# own: they lay across its boxes (24 Dec).
 	var over := CanvasLayer.new()
@@ -1077,6 +1081,8 @@ static func orders_seat(text: String, helm: bool) -> bool:
 
 func _at_now_orders() -> bool:
 	var me := _my()
+	if jump_plate != null and jump_plate.orders():
+		return true
 	return _incoming != null and orders_seat(_incoming.text, str(me.get("seat", "")) == "helm" and int(me.get("walk", 0)) == 0)
 
 
@@ -2469,6 +2475,7 @@ func _station_alerts() -> void:
 
 
 var first_break := FirstBreak.new()
+var jump_plate: JumpPlate = null   # an emergency jump against a tractor, at the helm
 var _first_wait := -1.0   # since when its line waits behind a graver one
 
 ## The first system that breaks in a fight, for the pilot alone.
@@ -2920,6 +2927,8 @@ func _update_volley_label() -> void:
 	var ram: Array = ShipSystems.ram_coming(ship, arena) if ship and ship.alive else []
 	_incoming.text = incoming_shown(_dead_since >= 0.0, "INCOMING RAM   %d s
 %s" % [maxi(1, ceili(ram[0])), _ram_words(ship, ram)] if not ram.is_empty() else _fx.incoming_text(dodge_words(ship)))
+	if ram.is_empty() and jump_plate != null and jump_plate.orders() and not Clarity.walking:
+		_incoming.text = _incoming.text.get_slice("\n", 0)   # shots: the fact, the order is to get away
 	if _dead_since < 0.0 and _warhead_text(ship) != "":
 		_incoming.text = _warhead_text(ship)   # the biggest blow there is
 	# A disc in your hull ends the ship, a shot does not (it was hidden behind them).
@@ -5776,7 +5785,11 @@ func _pod_hint(ship: Node) -> String:
 func _systems_line(ship: Node, seat: String) -> String:
 	var out := []
 	if seat == "helm":
-		if ship.jump_charge > 0.0:
+		if jump_plate != null and jump_plate.stands():
+			pass   # said there, once
+		elif ship.jump_note.begins_with(JumpPlate.LOST):
+			pass   # it was said, big, when it happened: over now, the key row has what works
+		elif ship.jump_charge > 0.0:
 			# The travel row already says "SPACE cancel the jump".
 			# Two whole lines, never one that wraps mid-thought (QA r10 read
 			# "...slow charge," as cut): how far and how long, then why.
