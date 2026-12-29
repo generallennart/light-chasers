@@ -97,7 +97,7 @@ func steps() -> Array:
 			"marker": _station_pos, "label": "EXCHANGE",
 			"hint": "Hold {CRUISE} for a moment while flying: the ship winds up, then races ahead. Cruise doesn't work in a fight.",
 			"solve": _solve_cruise, "limit": 30.0},
-		{"id": "fly", "text": "Let go of {CRUISE} near the Exchange to slow down, then fly in. Docking hands in the contract.",
+		{"id": "fly", "text": "Let go of {CRUISE} near the Exchange to slow down, then stop in its ring. That hands in the contract.",
 			"enter": func(): _scrip0 = _merchants().team_scrip(0) if _merchants() else 0.0,
 			"check": func(): return _docked() and _contract_done(),
 			"progress": func(): var s := my_ship(); var p = _station_pos(); return 0.0 if s == null or p == null else clampf(1.0 - (s.global_position.distance_to(p) - 200.0) / 900.0, 0.0, 1.0),
