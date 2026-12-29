@@ -211,6 +211,7 @@ static func avatar(team: int, race := "human") -> Dictionary:
 		fr.visible = false
 		(out.torso as Node3D).add_child(fr)
 		out["frame"] = fr
+	RoomLook.in_shade_too(root)
 	return out
 
 

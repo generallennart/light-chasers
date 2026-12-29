@@ -322,6 +322,9 @@ const LAYER_OUTSIDE := 1 << 10
 ## Render layer of the rooms you walk in: the OUTSIDE window leaves them out, they
 ## are inside the closed hull there (and stuck out of it).
 const LAYER_ROOMS := 1 << 12
+## Render layer of the calm floors inside: the lamps over each tile leave them out (an
+## engine that lights a piece with eight lamps at most drew them in patches).
+const LAYER_FLOORS := 1 << 13
 ## Render layer only the main view draws (target cards leave it out): shot
 ## tracer ribbons, which the cards don't need since bolts streak there.
 const LAYER_FAR := 1 << 11

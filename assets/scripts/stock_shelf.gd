@@ -39,6 +39,8 @@ static func rack(at: Vector3, paint: Color, glow: Color, squeeze: float) -> Stoc
 
 
 static func bins(spots: Array, paint: Color, glow: Color, squeeze: float) -> StockShelf:
+	if RoomLook.calm:   # an empty bin is no wall and no news: what lies in it is
+		paint = paint.darkened(0.6)
 	var r := _new(Vector3.ZERO, squeeze)
 	for p: Vector3 in spots:
 		var at := Vector3(p.x / squeeze, 0, p.z / squeeze)

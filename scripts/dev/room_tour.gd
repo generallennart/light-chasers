@@ -8,6 +8,7 @@ extends Node
 ## @shell:23 (any storable kind): that is all the ship has in its hold.
 ## @out: the bay's drone is started. @battery, @hold-ferrite: in my hands.
 ## @run: a saw turns. @forming-20: somebody is coming back since 20 s. --tour-film=N: N pictures in a row instead of one.
+## @seen: people in the four nearest rooms, no air in the fifth. @gasp: no air in the nearest.
 ## --tour-round: as QA stands (vision's rule, 24 Dec): from the first step inside
 ## and from the middle, looking four ways: eight stills, _d0.._d3 and _m0.._m3.
 ## --tour-shift=X,Z: metres off the room's middle. --tour-secs=N: wait per room.
@@ -250,6 +251,40 @@ func _set_state(s: Node, i: int, state: String) -> Callable:
 			s.fires[s.cells[i]] = 1.0
 		"breach":
 			s.breaches[s.cells[i]] = 0.15
+		"seen", "gasp":   # in the four nearest rooms: a teammate, a boarder, a hired crewmate and a watch drone of the enemy; a fifth without air
+			var rooms_by := {}
+			for t: Vector3i in ShipInterior.tiles(s):
+				var q: int = ShipInterior.tiles(s)[t][0]
+				if t.y == s.cells[i].y and q != i and not ShipInterior.is_structure(s.types[q]) and ShipInterior.walkable(s, t):
+					var d := ShipInterior.tile_center(t).distance_to(spot(s, i))
+					if not rooms_by.has(q) or d < rooms_by[q][0]:
+						rooms_by[q] = [d, t]
+			var near := rooms_by.keys()
+			if state == "gasp":   # only: no air next door, as long as I look
+				near.sort_custom(func(a, b): return rooms_by[a][0] < rooms_by[b][0])
+				var t := Timer.new()
+				t.wait_time = 0.05
+				t.autostart = true
+				t.timeout.connect(func():
+					for c in s.cells_of(near[0]):
+						s.air[c] = 0.0)
+				add_child(t)
+				return t.queue_free
+			near.sort_custom(func(a, b): return rooms_by[a][0] < rooms_by[b][0])
+			var figs := []
+			for k in mini(4, near.size()):
+				var f: Node3D = [RoomArt.crew_figure.bind(s.team, "human"), RoomArt.crew_figure.bind(1 - s.team, "human"), RoomArt.crew_figure.bind(s.team, "mate"), WalkerArt.figure.bind(1 - s.team, "watch")][k].call()
+				s.interior._deck(rooms_by[near[k]][1].y).add_child(f)
+				f.position = s.interior._deck(rooms_by[near[k]][1].y).transform.affine_inverse() * ShipInterior.tile_center(rooms_by[near[k]][1])
+				f.rotation.y = 2.4
+				figs.append(f)
+				print("ROOM TOUR seen: ", s.types[near[k]])
+			if near.size() > 4:
+				for c in s.cells_of(near[4]):
+					s.air[c] = 0.0
+			return func():
+				for f in figs:
+					f.queue_free()
 		"air0":
 			for c in s.cells_of(i):
 				s.air[c] = 0.0

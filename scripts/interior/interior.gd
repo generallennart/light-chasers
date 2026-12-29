@@ -44,6 +44,8 @@ var _hl_node: Node3D
 var _hl_mat: StandardMaterial3D
 ## Graphics Low fakes the room lamps (see _ready / the floor update).
 var _fake_light := Quality.level == Quality.LOW
+const CALM_ROOM := 0.6   # light of a calm floor's own, times its colour
+const CALM_HALL := 0.8
 const FAKE_LIGHT := Color(0.2, 0.19, 0.17)
 var _fire_fx: Dictionary = {}        # Vector3i -> Node3D
 var _door_nodes: Dictionary = {}     # Vector4i -> MeshInstance3D
@@ -1116,6 +1118,7 @@ func _ready() -> void:
 		fl.mesh = InteriorSkin.floor_plates(TILE, absi(t.x + t.z)) if (room or edge) else InteriorSkin.floor_grate(TILE)
 		if RoomLook.calm:
 			fl.mesh = InteriorSkin.floor_calm(TILE)
+			fl.layers = Clarity.LAYER_FLOORS
 		fl.material_override = floor_mat
 		fl.position = c
 		root.add_child(fl)
@@ -1132,6 +1135,8 @@ func _ready() -> void:
 		# Graphics Low: no per-tile lamps (each one is an extra pass in GL
 		# Compatibility); the floor glows a little instead (_fake_light).
 		light.visible = not _fake_light
+		if RoomLook.calm:
+			light.light_cull_mask = 0xFFFFF & ~Clarity.LAYER_FLOORS
 		root.add_child(light)
 		_tile_nodes[t] = {"floor": floor_mat, "light": light, "floor_mi": fl, "stripe": stripe_mi}
 		if not room:
@@ -1190,6 +1195,38 @@ func _ready() -> void:
 ## Wear at a door (vision r2): a scuffed path from the doorway into each
 ## side's tile middle, and the room's name stencilled on the floor beside
 ## the door, inside the room. Paths are batched (RoomLook.scuff_flush).
+var _sign_of := []   # sign, the part it names, the part it is read from (-1 = a corridor)
+
+## The sign of the room you would enter, on the wall at your right hand, on your side
+## of the door: a door between two rooms carries both, each for who stands outside.
+func _door_signs(k: Vector4i, mid: Vector3, ax: Vector3, root: Node3D) -> void:
+	var layout := tiles(ship)
+	for t: Vector3i in door_tiles(k):
+		if not layout.has(t) or is_structure(ship.types[layout[t][0]]):
+			continue
+		var into := Vector3(t.x * TILE, mid.y, t.z * TILE) - mid
+		into = into.normalized()
+		var right := into.cross(Vector3.UP)
+		var sign := RoomLook.door_sign(ship.types[layout[t][0]])
+		var at := Vector3(mid.x, floor_y(t.y) + WALL_H + 0.075, mid.z) - into * 0.16
+		var aside := right * (0.65 + DoorArt.POST_W + 0.12)
+		var ts := door_tiles(k)
+		var out: Vector3i = ts[1] if ts[0] == t else ts[0]
+		var from: int = -1 if not layout.has(out) or is_structure(ship.types[layout[out][0]]) else layout[out][0]
+		# Not on another door's sign that is read from the same place; rather on a
+		# corridor's, that one steps back (_show_signs).
+		var worst := [0, 0]
+		for k2 in 2:
+			for q: Array in _sign_of:
+				if q[0].position.distance_to(at + aside * (1 - 2 * k2)) < RoomLook.SIGN * 1.3:
+					worst[k2] += 10 if q[2] == from else (1 if q[2] < 0 or from < 0 else 0)
+		if worst[1] < worst[0]:
+			aside = -aside
+		sign.position = at + aside
+		_sign_of.append([sign, layout[t][0], from])
+		root.add_child(sign)
+
+
 func _door_wear(k: Vector4i, mid: Vector3, along_x: bool, root: Node3D) -> void:
 	if RoomLook.calm:
 		return
@@ -1503,6 +1540,21 @@ const SHADE_RATE := 4.0
 var _shade: MultiMeshInstance3D
 var _shade_tiles := []   # tile, how dark it is now
 var _shade_for := Vector3i.ZERO
+var _shade_was := Vector3i.ZERO
+var _shade_asked := false
+var _signs_for := -2
+
+
+## What a corridor's doors lead to, and your own room's; where two would touch, yours.
+func _show_signs(mine: int) -> void:
+	var own := []
+	for q: Array in _sign_of:
+		q[0].visible = q[2] == mine and q[1] != mine and mine >= 0
+		if q[0].visible:
+			own.append(q[0].position)
+	for q: Array in _sign_of:
+		if q[2] < 0 and q[1] != mine:
+			q[0].visible = not own.any(func(p: Vector3) -> bool: return p.distance_to(q[0].position) < RoomLook.SIGN * 1.3)
 
 
 func _step_shade(delta: float) -> void:
@@ -1519,7 +1571,11 @@ func _step_shade(delta: float) -> void:
 		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		m.vertex_color_use_as_albedo = true
-		m.render_priority = 4
+		m.render_priority = -10   # signs, names and flames in there are drawn over it
+		m.stencil_mode = BaseMaterial3D.STENCIL_MODE_CUSTOM
+		m.stencil_flags = BaseMaterial3D.STENCIL_FLAG_READ
+		m.stencil_compare = BaseMaterial3D.STENCIL_COMPARE_NOT_EQUAL
+		m.stencil_reference = RoomLook.STENCIL
 		q.material = m
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
@@ -1537,12 +1593,20 @@ func _step_shade(delta: float) -> void:
 	var layout := tiles(ship)
 	var asked := Time.get_ticks_msec() - _wall_want_at < 1500 and layout.has(_shade_for)
 	var mine: int = layout[_shade_for][0] if asked else -1
+	# After any cut (woke up, a ladder, another ship) your room is lit at once.
+	var cut: bool = asked and (not _shade_asked or _shade_for.y != _shade_was.y or (_shade_for - _shade_was).length_squared() > 2)
+	_shade_asked = asked
+	if mine != _signs_for:
+		_signs_for = mine
+		_show_signs(mine)
+	if asked:
+		_shade_was = _shade_for
 	for k in _shade_tiles.size():
 		var t: Vector3i = _shade_tiles[k][0]
 		var i: int = layout[t][0] if layout.has(t) else -1
-		var want := SHADE if asked and i != mine and t.y <= _shade_for.y and ship.hp[i] > 0.0 and not ship.fires.has(t) else 0.0
+		var want := SHADE if asked and i != mine and t.y <= _shade_for.y and ship.hp[i] > 0.0 and not ship.fires.has(t) and float(ship.air.get(t, 100.0)) >= AIR_PULSE else 0.0
 		if _shade_tiles[k][1] != want:
-			_shade_tiles[k][1] = move_toward(_shade_tiles[k][1], want, delta * SHADE_RATE)
+			_shade_tiles[k][1] = want if cut else move_toward(_shade_tiles[k][1], want, delta * SHADE_RATE)
 			_shade.multimesh.set_instance_color(k, Color(0.02, 0.025, 0.035, _shade_tiles[k][1]))
 
 
@@ -2806,7 +2870,7 @@ func _process(delta: float) -> void:
 		# Aboard a wreck only the reactor still burns: its room swells with it.
 		var mood_t := mood * (_wreck_glow() if ship.wreck >= 0.0 and not off else 1.0)
 		# A quiet room looks as it did in the last picture.
-		var quiet: Array = [] if broken or flash > 0.0 or a < AIR_PULSE else [a, pw, mood_t, t.y == _peek_deck, detail]
+		var quiet: Array = [] if broken or flash > 0.0 or a < AIR_PULSE else [a, pw, mood_t, t.y == _peek_deck, detail, main0 == _signs_for]
 		if not quiet.is_empty() and n.get("quiet") == quiet:
 			continue
 		n["quiet"] = quiet
@@ -2814,7 +2878,15 @@ func _process(delta: float) -> void:
 		if not n.has("albedo"):
 			n["albedo"] = fm.albedo_color
 		fm.albedo_color = (n.albedo as Color).darkened(minf(0.85, air_floor(dk) + (PLAN_FLOOR_DIM if t.y == _peek_deck else 0.0) + OFF_FLOOR_DIM * (1.0 - pw)))
-		fm.emission = Color(1.0, 0.9, 0.8) * flash * 0.35 + (FAKE_LIGHT * (0.35 if RoomLook.calm and is_structure(ship.types[main0]) else 1.0) * (1.0 - dk) * mood_t * lerpf(OFF_LAMP, 1.0, pw) if _fake_light else Color.BLACK)
+		var lit := (1.0 - dk) * mood_t * lerpf(OFF_LAMP, 1.0, pw)
+		if RoomLook.calm:   # the floor's own light, the same on every graphics level
+			if main0 == _signs_for:   # you see where you stand, also with the power off
+				lit = maxf(lit, 0.5 * (1.0 - dk))
+			if broken:
+				lit *= 0.4 if fmod(now * 7.0 + t.x * 0.3 + t.z * 0.7, 1.0) < 0.3 else 1.0
+			fm.emission = Color(1.0, 0.9, 0.8) * flash * 0.35 + fm.albedo_color * (CALM_HALL if is_structure(ship.types[main0]) else CALM_ROOM) * lit
+		else:
+			fm.emission = Color(1.0, 0.9, 0.8) * flash * 0.35 + (FAKE_LIGHT * lit if _fake_light else Color.BLACK)
 		var breathe := (0.7 + 0.3 * sin(now * 2.2)) if a < AIR_PULSE else 1.0
 		# FTL: an airless room is STRIPED, a shape and not only a tint (vision,
 		# G colourblind): faint hatch below AIR_PULSE, stronger below the last step.
@@ -4737,6 +4809,8 @@ func _build_doors() -> void:
 		posts[k.y] = placed
 		if not hatch:
 			_door_wear(k, mid, along_x, root)
+			if RoomLook.calm:
+				_door_signs(k, mid, ax, root)
 		var d := DoorArt.make(opening, WALL_H, hatch, skip)
 		d.position = mid
 		if not along_x:

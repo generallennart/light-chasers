@@ -96,6 +96,7 @@ static func figure(team: int, kind: String) -> Node3D:
 	root.set_meta("lit", true)
 	root.set_meta("now", {})
 	pose(root, "stand", 0.0, 0.0, 1.0)
+	RoomLook.in_shade_too(root)
 	return root
 
 

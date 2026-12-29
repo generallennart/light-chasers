@@ -138,7 +138,7 @@ static var pale_floors := not "--dark-floors" in OS.get_cmdline_user_args()
 
 static func floor_color(type: String, room := true) -> Color:
 	if RoomLook.calm:
-		return Color(0.44, 0.44, 0.45).lerp(accent(type), 0.12) if room else Color(0.13, 0.135, 0.15)
+		return Color(0.44, 0.44, 0.45).lerp(accent(type), 0.12) if room else Color(0.17, 0.175, 0.19)
 	if pale_floors:
 		return Color(0.56, 0.55, 0.53).lerp(accent(type), 0.06) if room else Color(0.4, 0.41, 0.43)
 	return Color(0.36, 0.35, 0.33).lerp(accent(type), 0.14) if room else Color(0.38, 0.39, 0.41)
@@ -1306,7 +1306,9 @@ static func crew_fall(fig: Node3D, floor_y: float, aside := Vector3.ZERO) -> voi
 ## An NPC crew drone (not a person; art DroneArt): same origin and facing
 ## as crew_figure, for the seat. drone_pose(fig, "work"|"broken", t).
 static func drone_figure(team: int) -> Node3D:
-	return DroneArt.figure(team)
+	var f := DroneArt.figure(team)
+	RoomLook.in_shade_too(f)
+	return f
 
 
 static func drone_pose(fig: Node3D, state: String, t: float) -> void:
