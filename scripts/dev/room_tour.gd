@@ -260,6 +260,17 @@ func _line(s: Node, i: int, state: String) -> void:
 			b.rotation.y = dice.randf() * TAU
 			RoomArt.crew_pose(b, ["idle", "walk", "work", "carry"][dice.randi() % 4], 2.0, dice.randf())
 		print("BLIND KEY ", key)
+	elif state.ends_with("drones"):   # six to count: watch or mending, turned every way
+		row = []
+		var key := ""
+		for k in 6:
+			var kind := "watch" if k in [1, 2, 5] else "mend"
+			key += kind + " "
+			var d := WalkerArt.figure(s.team, kind)
+			into.add_child(d)
+			d.position = from + (Vector3([1.2, 3.5, 5.3][k], 0, 0.1) if k < 3 else Vector3(0.2 + 1.7 * (k - 3), 0, 1.5))
+			d.rotation.y = [0.0, 0.2, 2.6, 1.3, -2.0, -1.2][k]
+		print("DRONE KEY ", key)
 	elif not state.ends_with("old"):   # what it does: carries, mends, walks, sits, lies
 		var k := 0
 		for pose: String in ["carry", "work", "walk", "sit", "lie"]:

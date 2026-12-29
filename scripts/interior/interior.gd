@@ -1173,7 +1173,13 @@ func _door_wear(k: Vector4i, mid: Vector3, along_x: bool, root: Node3D) -> void:
 			continue
 		# A step in from the door and to its side (clear of the doorway and of
 		# the room symbol).
-		_stencil(Clarity.part_name(ship.types[main]).to_upper(), mid + into * 0.42 + side * 0.95 + Vector3(0, 0.014, 0), 30, Color(0.08, 0.08, 0.1, 0.5), root)
+		# A word stands there whole or not at all (vision, 29 Dec): a long one
+		# starts past the door's plate, and in a drone bay the nest would hide
+		# half of it; that room has its sign on the floor twice.
+		if Defs.MODULES[ship.types[main]].get("bay", "") != "":
+			continue
+		var word := Clarity.part_name(ship.types[main]).to_upper()
+		_stencil(word, mid + into * 0.42 + side * maxf(0.95, 0.7 + 0.045 * word.length()) + Vector3(0, 0.014, 0), 30, Color(0.08, 0.08, 0.1, 0.5), root)
 
 
 ## Corridors (vision r5): worn walk paths between corridor tiles, wall
@@ -1326,7 +1332,8 @@ func _far_from_marks(t: Vector3i, marked: Array) -> bool:
 
 func _junction_marks(t: Vector3i, c: Vector3, open: Array, root: Node3D, layout: Dictionary) -> void:
 	var ink := Color(0.08, 0.08, 0.1, 0.55)
-	_stencil("DECK %d" % (t.y - deck_range(ship).x + 1), c + Vector3(0.0, 0.014, 0.0), 34, ink, root)
+	# A line of its own, above the names to its left and right.
+	_stencil("DECK %d" % (t.y - deck_range(ship).x + 1), c + Vector3(0.0, 0.014, -0.42), 34, ink, root)
 	for d: Vector3i in open:
 		# Walk the branch to the first room tile; name it.
 		var p := t + d

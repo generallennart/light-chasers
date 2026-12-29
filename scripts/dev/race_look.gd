@@ -105,12 +105,12 @@ func _film(root: Node3D, team: int) -> void:
 	var figs := [WalkerArt.figure(team, "mend"), WalkerArt.figure(team, "watch")]
 	for k in 2:
 		root.add_child(figs[k])
-		figs[k].rotation.y = -PI / 2.0
+		figs[k].rotation.y = PI
 	var mates := []   # a crewmate, a pirate and a player beside them; the two small ones fall
 	for k in 3:
 		var m := RoomArt.crew_figure([team, Sides.PIRATE, team][k], "mate" if k < 2 else "human")
 		root.add_child(m)
-		m.rotation.y = -PI / 2.0
+		m.rotation.y = PI
 		mates.append(m)
 	var gone := 0.0
 	for f in 330:
@@ -122,7 +122,7 @@ func _film(root: Node3D, team: int) -> void:
 			if f == 240:
 				WalkerArt.fall_apart(figs[k])
 			elif state != "gone":
-				figs[k].position = Vector3(gone - 5.5, 0.9, -1.7 + 3.4 * k)
+				figs[k].position = Vector3(2.6 + 2.0 * k, 0.9, gone - 7.0)
 				WalkerArt.pose(figs[k], ["mend", "aim"][k] if state == "work" else state, t, gone, 1.0 / 30.0)
 				if k == 1 and f in [110, 140]:
 					WalkerArt.fired(figs[k], t)
@@ -130,7 +130,7 @@ func _film(root: Node3D, team: int) -> void:
 			if f == 240 and k < 2:
 				RoomArt.crew_fall(mates[k], 0.0)
 			elif f < 240 or k == 2:
-				mates[k].position = Vector3(gone - 5.5, 0.9, [-3.4, 0.0, 3.4][k])
+				mates[k].position = Vector3([-3.2, -0.2, -5.4][k], 0.9, gone - 7.0)
 				var idle := state in ["off", "stand", "gone"]
 				RoomArt.crew_pose(mates[k], "idle" if idle else state, BayDrones.PACE if state == "walk" else 0.0, t)
 		await get_tree().process_frame
