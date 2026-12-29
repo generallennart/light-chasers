@@ -6,6 +6,8 @@ extends "res://scripts/dev/capture_lan_test.gd"
 ##   host:   --host --galaxy --seed=3 --bots=0 --roof-lan=host
 ##   client: --play --roof-lan=client   (told nothing about the switch)
 
+const BURNS := 70   # places
+
 
 func _ready() -> void:
 	host = "--roof-lan=host" in OS.get_cmdline_user_args()
@@ -63,7 +65,18 @@ func _host() -> void:
 		return
 	b.damage_module(Roof.parts_of(b, "lookout")[0], 1.0e5, 0.0, arena)
 	await _wait(6.0)
-	await _end("" if not "lookout" in econ.roof.own(b) else "shot off and still owned")
+	if "lookout" in econ.roof.own(b):
+		await _end("shot off and still owned")
+		return
+	# The whole base burns: its state must still fit into what is sent (Net.fit_room).
+	var t := 0.0
+	while t < 9.0:
+		for k in mini(BURNS, b.cells.size()):
+			b.fires[b.cells[k * b.cells.size() / BURNS]] = 1.0
+		await get_tree().physics_frame
+		t += get_physics_process_delta_time()
+	print("ROOF %d fires on the host, room for %d bytes" % [b.fires.size(), (multiplayer as SceneMultiplayer).max_sync_packet_size])
+	await _end("")
 
 
 func _client() -> void:
@@ -103,5 +116,8 @@ func _client() -> void:
 	print("ROOF I see it stand")
 	if not await _until(func(): return not _stands(b), 20.0):
 		await _end("shot off, and I still see it")
+		return
+	if not await _until(func(): return b.fires.size() >= BURNS * 0.9, 14.0):
+		await _end("my Outpost burns in %d places, and I see %d" % [BURNS, b.fires.size()])
 		return
 	await _end("")
