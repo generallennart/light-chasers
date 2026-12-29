@@ -1339,6 +1339,7 @@ func _fog_name(names: Array) -> void:
 		if box.position.x < span.x:
 			return
 	name_rect = box
+	_fog_last = box   # the long plate that comes back takes its place: it stepped 30 px down off this one (29 Dec)
 	Clarity.add_block(box)
 	var you := Color("fffbe8")
 	draw_rect(box, Color(0, 0, 0, 0.72))
