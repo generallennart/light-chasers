@@ -114,7 +114,12 @@ func gather_mult() -> float:
 
 
 func start_bank() -> float:
-	return float(EconDefs.knob("econ_bank", EconDefs.START_BANK))
+	var bank := float(EconDefs.knob("econ_bank", EconDefs.START_BANK))
+	return maxf(0.0, bank - EconDefs.START_MINER_PRICE) if arena.get("galaxy") != null and start_miner() else bank
+
+
+static func start_miner() -> bool:
+	return bool(EconDefs.knob("start_miner", true))
 
 
 func abundance(material: String) -> float:
@@ -1738,7 +1743,7 @@ var bank_owed := {}   # team -> value of the starting bank that did not fit yet
 
 ## The starting bank sits in the Outpost's cargo bays.
 func _fill_bank(b: Node) -> void:
-	var bank := start_bank() * (1.0 + home_boost(b.team))
+	var bank := start_bank() + float(EconDefs.knob("econ_bank", EconDefs.START_BANK)) * home_boost(b.team)
 	clear_materials(b)
 	bank_owed[b.team] = bank
 	_pay_bank(b)

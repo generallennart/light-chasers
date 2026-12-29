@@ -292,6 +292,8 @@ func _spawn_teams() -> void:
 		for k in per_team if not fly else (1 if t == 0 else 0):
 			var d: String = STARTERS[k % STARTERS.size()] if not fly else str(Net.settings.get("my_ship", STARTERS[0]))
 			row.append(arena.spawn_ship_at(t, d, with_jump_drive(DesignLib.get_design(d)), op + inward * 300.0, yaw, sys))
+		if bool(Net.settings.get("economy", true)) and Economy.start_miner() and not fly:   # last, so nobody is put into it: it waits for whoever takes it
+			row.append(arena.spawn_ship_at(t, EconDefs.START_MINER, with_jump_drive(DesignLib.get_design(EconDefs.START_MINER)), op + inward * 300.0, yaw, sys))
 		_lay_out(row, op, inward, side, base_r, 1.0)
 		var n_spare := spare_count(per_team) + int(galaxy.system(sys).get("home_spares", 0)) if not fly else 0   # rough home help
 		var parked := []

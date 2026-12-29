@@ -232,6 +232,12 @@ const SPARE_SHARE := 0.51
 const START_SHIPS := ["Gleaner", "Wayfarer"]
 ## Was 1500 until every part had a real price (23 Dec 2026, vision).
 const START_BANK := 1750
+## One miner stands at every team's own dock from the start, nobody aboard, so the
+## first thing the screen asks for (ore) is possible at once. Most of its price (556)
+## comes out of the start money, before a rough home's help. What is left has to pay for
+## the cheapest ship that fights with a full jump tank and a little more (vision, 30 Dec).
+const START_MINER := "Gleaner"
+const START_MINER_PRICE := 500
 ## Share of the base's storage the starting bank may fill. Rough homes get up to
 ## twice the bank, more than an Outpost holds; the rest follows as room frees up.
 const BANK_FILL := 0.75
