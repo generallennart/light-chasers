@@ -123,9 +123,10 @@ func _buttons() -> void:
 	b._name_edit.editable = not g
 	b._name_edit.tooltip_text = not_mine("name it") if g else ""
 	b._paint_row.modulate.a = 0.4 if g else 1.0
+	b._paint_row.tooltip_text = not_mine("paint it") if g else ""
 	b._test_btn.tooltip_text = "Your team's store pays, whoever of you presses it." if b._shared_line() else ""
 	for c in b._shade_buttons + b._pattern_buttons:
-		c.disabled = g
+		c.mouse_filter = Control.MOUSE_FILTER_IGNORE if g else Control.MOUSE_FILTER_STOP   # disabled would take the colours away
 
 
 func refresh(line: DrawLine) -> void:
