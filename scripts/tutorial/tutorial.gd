@@ -233,7 +233,7 @@ const COURSES := [
 		"sheet": {"sub": "raiders come and you are home alone",
 			"cards": [
 				["GET IN", "Docked at your Outpost, press {Y} and pick Walk into the Outpost. A lone ship at the dock is lost within a minute.", "walk"],
-				["A GUN FIRST", "Follow the arrow: it leads to a gun that reaches a raider now. No arrow? No gun reaches them: wait near one.", "gun"],
+				["A GUN FIRST", "Follow the arrow: it leads to a gun that reaches a raider now. No arrow? No gun reaches them: wait near one. Command deck lost: shields and most guns go off. A gun you sit at still fires.", "gun"],
 				["THE REACTOR", "What burns or has no air where you stand comes first, then the reactor: the guns need it. The rest waits until they are gone.", "reactor"],
 				["HELP MUST COME", "You gain time, no more. Your friends read YOUR OUTPOST UNDER ATTACK wherever they are: they must come home. If your Core is taken, you have 5 minutes from when it lies in their Outpost.", "home"],
 			]}},
