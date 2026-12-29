@@ -2286,6 +2286,8 @@ func gather_at(t: int, target: Vector3, there: int) -> Vector3:
 	return galaxy.inside(there, target + dir.normalized() * GATHER_OUT)
 
 
+static var _half_raids := "--half-raids" in OS.get_cmdline_user_args()   # dev: the old way
+
 func _raid_together(s: Node, b: Node) -> bool:
 	if "--no-gather" in OS.get_cmdline_user_args():
 		return true   # the old way, to show that --bots-gather-test catches it
@@ -2328,7 +2330,11 @@ func _raid_together(s: Node, b: Node) -> bool:
 	# alone while the rest of its fleet was hunting (soak 24 Dec).
 	var waited: bool = r.since >= 0.0 and clock - float(r.since) > GATHER_WAIT
 	var need := _raid_need(s.team, b.team)
-	r.go = there >= maxf(all * GATHER_SHARE, need) or waited and there >= need * 0.5
+	r.go = there >= maxf(all * GATHER_SHARE, need) or waited and there >= (need * 0.5 if _half_raids else need)
+	if waited and not r.go and not _half_raids:
+		_off[s.team] = clock
+		r.since = -1.0
+		arena.log_event("raid_called_off", {"team": s.team, "worth": int(there), "need": int(need)})
 	if r.go:
 		r["went"] = clock
 		arena.log_event("raid_goes_in", {"team": s.team, "worth": int(there), "of": int(all), "waited": int(clock - float(r.since))})
@@ -2751,7 +2757,18 @@ func _raid_ready(t: int, prev: String, ot := -1) -> bool:
 		return false
 	var need := _raid_need(t, ot)
 	var have := _armed_value(t)
-	return have >= (need * 0.5 if prev in ["raid", "gather"] else need)
+	return have >= (need * 0.5 if prev in ["raid", "gather"] and not _called_off(t) else need)
+
+
+## A fleet that waited GATHER_WAIT and still is not worth the raid flies home.
+## The team sets out again once it has the whole price, after CALLED_OFF at the
+## soonest. Of 39 visits below the price one broke a vault, from it on 8 of 12
+## (specs/raids-whole-or-not-plan.md, 29 Dec 2026).
+const CALLED_OFF := 120.0
+var _off: Dictionary = {}   # team -> clock its last raid was called off
+
+func _called_off(t: int) -> bool:
+	return clock - float(_off.get(t, -INF)) < CALLED_OFF
 
 
 ## Share of an enemy's Outpost that stands as far as team `t` knows: half for
@@ -5562,6 +5579,20 @@ func run_bots_gather_test() -> void:
 	var strong := _raid_together(lone, b)
 	_raids.clear()
 	var worth := _armed_value(0)
+	# Two thirds of the price, and it has waited as long as it may: home, not in.
+	Net.settings["bot_raid_value"] = worth * 1.5
+	_raid_together(lone, b)
+	clock += GATHER_WAIT + 1.0
+	var went := _raid_together(lone, b)
+	var still := _raid_ready(0, "gather")
+	clock -= GATHER_WAIT + 1.0
+	_raids.clear()
+	_off.clear()
+	Net.settings["bot_raid_value"] = 200.0
+	if went or still:
+		print("BOTS GATHER TEST FAILED: two thirds of a raid went in after the wait: %s, and gathers on after it was called off: %s" % [went, still])
+		get_tree().quit(1)
+		return
 	for i in lone.types.size():
 		if Defs.family(lone.types[i]) == "thruster":
 			lone.hp[i] = 0.0
