@@ -25,6 +25,8 @@ func _ready() -> void:
 		return
 	if "--side-never-slower" in OS.get_cmdline_user_args():   # that part alone
 		await _side_never_slower()
+	elif "--dock-catch" in OS.get_cmdline_user_args():
+		await _dock_catch()
 	elif "--home-touch" in OS.get_cmdline_user_args():   # that part alone
 		await _home_touch()
 	elif "--own-way" in OS.get_cmdline_user_args():   # that part alone
@@ -1638,6 +1640,62 @@ func _keys_own_way() -> void:
 				_check(best > 1.0 or from == -160.0 and way > 0.0, "%s: my ship does not move" % tag)
 
 
+## W held from 300 m: the dock of your own base slows the ship so that it touches at 4 m/s
+## at most and hardly later; nothing of it with SHIFT, an enemy near, W let go, or flying past.
+func _dock_catch() -> void:
+	const DT := 1.0 / 60.0
+	for n: String in ["Mosquito", "Dart", "Gleaner", "Ranger", "Vanguard"]:
+		var took := {}
+		for how: String in ["today", "home", "SHIFT", "enemy near", "past", "bot"]:
+			var two := await _at_base(n)
+			var s: Node = two[0]
+			var b: Node = two[1]
+			b.team = s.team if how != "today" else 1
+			DockCatch.bench = b
+			var foe: Node = _spawn(1, "Ranger", b.global_position + Vector3(0, 300, 150), 0.0) if how == "enemy near" else null
+			if foe != null:
+				await _frames(3)
+			if how != "bot":
+				_occupy(s, "helm")
+				s.set_meta("dev_point", ["helm"])
+			s.manned_seats = PackedStringArray(["helm"])
+			s.helm_manned = true
+			s.target_id = 0
+			var side := Vector3(b.radius + s.radius + 15.0, 0, 0) if how == "past" else Vector3.ZERO
+			s.global_transform = Transform3D(Basis.IDENTITY, b.global_position + Vector3(0, 0, 300) + side)
+			s.velocity = Vector3.FORWARD * Defs.PILOT_SPEED_FRAC * s.fwd_accel / Defs.DAMPING
+			var top: float = s.velocity.length()
+			var least := INF
+			var caught := false
+			var t := 0.0
+			var hit := -1.0
+			while t < 260.0:
+				t += DT
+				s.inputs["helm"] = {"pilot": 1, "lock": false, "heading": Vector3.FORWARD, "move": Vector3.FORWARD, "boost": how == "SHIFT"}
+				Supply.charge(s, 1.0)
+				s.assign_control()
+				caught = caught or DockCatch.acts(s, Vector3.FORWARD, arena)
+				s.simulate(DT, arena)
+				var z: float = s.global_position.z - b.global_position.z
+				if absf(z) < 100.0:
+					least = minf(least, s.velocity.length())
+				if _parts_gap(s, b) <= s.CELL:
+					hit = s.velocity.length()
+					break
+				if z < -100.0:
+					break
+			took[how] = t
+			var tag := "%s, %s: %.1f s, touches at %.1f m/s" % [n, how, t, hit]
+			match how:
+				"today":
+					pass
+				"home":
+					_check(caught and hit >= 0.0 and hit <= 4.0 and t <= took.today + 6.0 or top <= 4.0, tag + " (%.1f s without)" % took.today)
+				_:
+					_check(not caught and least > top * 0.8 and (hit < 0.0) == (how == "past"), tag + ", never slower than %.1f of %.1f" % [least, top])
+	DockCatch.bench = null
+
+
 ## W held into a base: the own one stops the ship and hurts nobody, however fast it came;
 ## an enemy's, a friend's ship and a crash at cruise speed hurt as ever.
 func _home_touch() -> void:
@@ -2471,6 +2529,7 @@ func _run() -> void:
 	await _keys_own_way()
 	await _nose_way()
 	await _home_touch()
+	await _dock_catch()
 	await _lock_free(["Dart", "Ranger", "Vanguard"], [false])
 	await _side_never_slower()
 	_lead_tie()

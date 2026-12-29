@@ -7,15 +7,15 @@ extends RefCounted
 
 const PULL := 8.0      # m/s2 the dock slows a ship by
 const TOUCH := 3.0     # m/s left when it lies against the hull
-const SAYS := "the dock is catching you"
+static var bench: Node = null   # systems test: this base has the dock, no match runs there
 
 
 ## The fastest ship s may still fly along its nose there, m/s; INF = nobody catches it.
 static func limit(s: Node, move: Vector3, arena: Node) -> float:
-	if move.z >= -0.05 or s.cruise or s.boosting or arena.economy == null or not s.person_aims("helm", arena):
+	if move.z >= -0.05 or s.cruise or s.boosting or not s.person_aims("helm", arena):
 		return INF
-	var b: Node = arena.economy.docked_base(s)
-	if b == null or ShipSystems.shift_fight(s, arena):
+	var b: Node = arena.economy.docked_base(s) if arena.economy != null else bench if bench != null and bench.team == s.team else null
+	if b == null or (ShipSystems.in_fight(s, arena, true) if b == bench else ShipSystems.shift_fight(s, arena)):
 		return INF
 	var d := way_to(s, b, s.velocity if s.velocity.length() > 1.0 else -s.global_basis.z)
 	return INF if d == INF else sqrt(TOUCH * TOUCH + 2.0 * PULL * d)
