@@ -6073,7 +6073,7 @@ const LOBE_AT := 0.5         # of the way from the middle to the gate
 const LOBE_R := 0.19          # system radii, to the middle of its wall
 const LOBE_WALL := 0.155      # one cloud of it
 const LOBE_CLOUDS := 5
-const LOBE_WAY := 130000.0    # m of it crossed at plain pace
+const LOBE_WAY := 112000.0    # m of it crossed at plain pace (130 km: the same map gave 2.8 to 3.4, by where the eruption caught the ship)
 static func _two_lobes(s: Dictionary) -> void:
 	var R := radius_of(s)
 	var ways: Array = s.jumps.values()
@@ -6098,7 +6098,7 @@ static func _two_lobes(s: Dictionary) -> void:
 	for k in 400:
 		var p: Vector3 = (ways[0] as Vector3).lerp(ways[1], (k + 0.5) / 400.0)
 		n += int(s.features.any(func(f): return f.get("lobe", false) and CloudShape.inside(f, p - (f.pos as Vector3))))
-	s["lobe_pace"] = clampf((ways[0] as Vector3).distance_to(ways[1]) * n / 400.0 / LOBE_WAY, 1.0, 1.5)
+	s["lobe_pace"] = clampf((ways[0] as Vector3).distance_to(ways[1]) * n / 400.0 / LOBE_WAY, 1.0, 1.7)
 
 
 ## A cepheid's two broken shells of soot (vision 24 Dec, RS Puppis): the straight
