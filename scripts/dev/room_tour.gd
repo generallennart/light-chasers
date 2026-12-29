@@ -68,7 +68,8 @@ func _ready() -> void:
 			if state != "":
 				undo.call()
 			continue
-		arena._put_on_foot(me, s.ship_id, spot(s, i))
+		var up := Vector3.UP * (ShipInterior.tile_center(s.cells_of(i)[0] + Vector3i.UP).y - ShipInterior.tile_center(s.cells_of(i)[0]).y) if state == "up" else Vector3.ZERO
+		arena._put_on_foot(me, s.ship_id, spot(s, i) + up)   # @up: the upper deck of a high part
 		arena._sync_crew(arena.crew)
 		await tree.create_timer(wait).timeout
 		if cost > 0:   # --tour-cost=N: the middle of N frames, walking to and fro; run it alone

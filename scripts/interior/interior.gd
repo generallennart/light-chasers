@@ -1953,6 +1953,17 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 		node.scale = Vector3(k, 1.0, k)
 	root.add_child(node)
 	_add_solids(node, ship.cells[i].y)
+	# A part of several decks has its machines on every one of them: the floor
+	# plan stops you there too, and used to do it with nothing to be seen.
+	for up in range(1, size.y if not plan.is_empty() else 1):
+		var over: Dictionary = RoomArt.plan_machine(type, plan, size.x * FloorPlan.SPOTS, size.z * FloorPlan.SPOTS, RoomArt.metal(ship.team), Clarity.hull(ship.team), false)
+		over.root.position = floor_center + Vector3.UP * (tile_center(ship.cells[i] + Vector3i.UP * up).y - tile_center(ship.cells[i]).y)
+		over.root.scale = node.scale
+		_deck(ship.cells[i].y + up).add_child(over.root)
+		var sign := RoomArt.floor_mark(type, TILE * minf(foot.x, foot.y) * 0.62)
+		sign.position += over.root.position
+		_deck(ship.cells[i].y + up).add_child(sign)
+		machine["decks"] = machine.get("decks", []) + [over]
 	if type in Defs.BRAINS and i == CloneTank.brain(ship) and Respawn.clone_cockpit(ship):
 		# People come back here: the hull's tank, seen from inside, behind the
 		# first seat in the corner nearest you, so it hides no desk. Its cable
@@ -2127,7 +2138,7 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 		drone.visible = false
 		root.add_child(drone)
 	_machines[i] = {"node": node, "label": label, "col": col, "machine": machine, "icon": icon, "sparks": spark, "sitter": sitter,
-		"drone": drone, "seat": "helm" if type in Defs.BRAINS else seat}
+		"drone": drone, "seat": "helm" if type in Defs.BRAINS else seat, "tile": machine_tile(ship, i)}
 
 
 ## Light as ship state (rooms-alive, vision 18 Dec). In a fight the work
@@ -2668,7 +2679,12 @@ func _process(delta: float) -> void:
 		var frac: float = ship.hp[i] / ship.max_hp[i]
 		var online: bool = (ship.is_online(i) if ship.has_method("is_online") else true) and not dev_off.has(i)
 		var burning: bool = ship.wreck >= 0.0 and not room_off(i) and frac > 0.0
+		# (Not the short dip of a hit: that stays with the lamps.)
+		m.machine["room_light"] = (1.0 - ALERT_DIM * _alert) * (1.0 - AIR_LAMP_DIM * air_dark(ship.air.get(m.tile, 100.0)))
 		RoomArt.set_working(m.machine, frac, online or burning, now)
+		for over: Dictionary in (m.machine as Dictionary).get("decks", []):
+			over["room_light"] = m.machine.room_light
+			RoomArt.set_working(over, frac, online or burning, now)
 		if ship.types[i] == "cloak" and ship.get("_cloak_look"):
 			RoomArt.set_veil(m.machine, ship._cloak_look._lit)
 		if burning:   # a wreck's reactor: its glow is the clock you can see

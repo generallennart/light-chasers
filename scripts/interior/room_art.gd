@@ -1050,6 +1050,9 @@ static func _drive_key(m: Dictionary, frac: float, online: bool, now: float) -> 
 		p = 0.08 if r < 0.25 else (0.35 if r < 0.4 else 0.6)
 	else:
 		p = 1.0 + float(k.pulse) * sin(now * 1.6)
+	# The machine's own light sinks with the room's lamps: a ship in a fight,
+	# thin air. It is most of the light on a floor, and used to hide both.
+	p *= float(m.get("room_light", 1.0))
 	light.light_energy = float(k.energy) * p
 	var c: Color = k.col
 	(k.mat as StandardMaterial3D).albedo_color = Color(c.r, c.g, c.b, float(k.glow_a) * clampf(p, 0.0, 1.3))
