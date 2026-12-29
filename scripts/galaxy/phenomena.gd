@@ -723,6 +723,7 @@ const CHAIN_GAIN := [1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.7]
 const CHAIN_SECS := 15.0
 const CHAIN_THROW := 45.0        # after the fifth tail and on: long enough to go on through the gate
 const CHAIN_KICK := [12000.0, 15000.0, 18000.0, 20000.0, 20000.0, 20000.0, 20000.0]   # m/s a sling leaves with at least, and holds to the next tail
+const CHAIN_PITCH := 1.04         # the sling rings this much higher with each world of a run (vision, 29 Dec)
 const CHAIN_LEAD := 1.6          # rad/s it bends a cruise towards the next tail before the ship's nose: every turn cost the speed just won
 const CHAIN_LOOK := 0.86         # you look at a tail: cosine of its place to your nose (30 degrees). It never chains by itself (vision, 28 Dec)
 const CHAIN_LOOK_GATE := 0.5     # at a gate after the last tail (60 degrees): you still look at that tail when it throws you
@@ -983,7 +984,9 @@ func _sling_rpc(id: int, gain: float, until: float) -> void:
 		return
 	ship.set_meta("sling", [gain, until])
 	if gain > 1.0 and arena._aboard() == id:
-		Sfx.through_hull("sling_go", ship.global_position, 0.0, ship)
+		var p := Sfx.through_hull("sling_go", ship.global_position, 0.0, ship)
+		if p:
+			p.pitch_scale = pow(CHAIN_PITCH, maxi(chain_run(ship) - 1, 0))
 
 
 func riding(ship: Node) -> Dictionary:
@@ -2128,7 +2131,12 @@ func _event(s: Dictionary, kind: String, now: float, gap: Array, warn: float, ti
 		_events[key] = e
 	if not e.warned and now >= e.next - warn:
 		e.warned = true
-		_announce(s, title, text % int(warn))
+		if kind == "gasflash":   # it burns only who is in a cloud: nobody else is told (vision, 29 Dec)
+			for ship in _ships_in(s):
+				if in_gas(s, ship.global_position):
+					_notice(ship, title, text % int(warn))
+		else:
+			_announce(s, title, text % int(warn))
 		_alert.rpc(s.id, kind, warn)
 	if now >= e.next:
 		e.next = now + randf_range(gap[0], gap[1])
@@ -2434,6 +2442,13 @@ func _torn_apart(s: Dictionary, at: Vector3, r: float, text: String) -> void:
 			var kind: String = ["ferrite_ore", "volatiles_ore", "ferrite", "volatiles"][randi() % 4]
 			if Items.KINDS.has(kind):
 				econ.drift.spawn(kind, randf_range(10.0, 30.0), at + dir * (r + randf_range(200.0, 1500.0)), dir * 8.0, int(s.id))
+
+
+const GAS_EDGE := 150.0   # m round a cloud that count as in it
+
+## The one question of the words and of the rumble: could a gas flash reach me here?
+static func in_gas(s: Dictionary, at: Vector3) -> bool:
+	return s.get("gas", []).any(func(g): return at.distance_to(s.offset + g[0]) < float(g[1]) + GAS_EDGE)
 
 
 func _gas_flash(s: Dictionary) -> void:

@@ -193,7 +193,7 @@ const PART_HELP := {
 	"control": "A crew seat for the ship's doors and cameras: open, close and lock down doors from here (only while someone mans it). Cheap.",
 	"control_l": "Big control room: doors, cameras, drones and scanners, and it links nearby guns and mining lasers so one player works them all. Only while manned.",
 	"deep_scanner": "Like the scanner, but sees much farther (sensor range x1.8) and also shows enemy crew, fires and breaches.",
-	"mining": "Cuts asteroid chunks loose and salvages wrecks.",
+	"mining": "Cuts asteroid chunks loose and salvages wrecks. At a big control room you aim it by hand, and aimed by hand it cuts faster.",
 	"collector": "Tractor beams pull drifting ore and salvage into storage (150 m, 4 beams).",
 	"cargo": "Holds 4 squares of cargo, each one kind of thing (goods, shells, batteries). Raidable.",
 	"ion": "Strips shields and switches parts off: 2 bolts every 7 s, each takes a shield layer or a part for 5 s.",
@@ -8180,6 +8180,22 @@ func _selftest_run3(fails: Array) -> void:
 		fails.append("run3 guard ship not slow enough (%.1f m/s): pick heavier parts" % st.top_speed)
 	if not _card_hold:
 		fails.append("cursor card not held after a placement")
+	# One column before the bridge with two plates fewer than the others is named.
+	var thin := DesignLib.get_design("Vanguard").duplicate(true)
+	var at_bridge: Array = thin.cells.filter(func(c): return c[0] in Defs.BRAINS)[0]
+	var plates: Array = thin.cells.filter(func(c): return DesignLib.is_plate(c[0]) and c[1] == at_bridge[1] and c[2] == 0 and c[3] < at_bridge[3])
+	thin.cells.erase(plates[0])
+	var hint: Array = DesignLib.check(thin).issues.filter(func(it): return it.kind == "thin_column")
+	if hint.size() != 1 or not hint[0].text.contains("The left one has 1") or DesignLib.check(DesignLib.get_design("Vanguard")).issues.any(func(it): return it.kind == "thin_column"):
+		fails.append("THIN COLUMN: %s" % [hint])
+	# A nose is no plate: with noses in place of its plates a bridge lies open.
+	var noses := DesignLib.get_design("Siege Barge").duplicate(true)
+	for c in noses.cells:
+		if c[0] == "armor":
+			c[0] = "nose"
+	var open_front: Array = DesignLib.check(noses).issues.filter(func(it): return it.kind == "open_line")
+	if open_front.size() != 1 or not open_front[0].text.contains("too thin to count"):
+		fails.append("noses in front of a bridge: %s" % [open_front])
 	# A mining laser the pilot cannot reach: said, and not on a ship that can mine.
 	for far in [0, 9]:
 		var miner := DesignLib.get_design("Prospector").duplicate(true)
@@ -8195,6 +8211,16 @@ func _selftest_run3(fails: Array) -> void:
 			fails.append("%s: NO SPARE ROUNDS on our own ship" % n)
 	fails.append_array(PresetAudit.faults())
 	# The range line and the pilot guns' number (vision 23 Dec).
+	for n in Designs.ALL:   # names on the ruler never run into each other, on no ship of ours
+		var font := ThemeDB.fallback_font
+		var types: Array = DesignLib.get_design(n).cells.map(func(c): return c[0])
+		var said := RangeLine.place(font, RangeLine.others(types, "laser").map(func(o): return [o[0], 16.0 + minf(o[1], 1000.0) * 0.47]), 10.0, Vector2(74.0, 135.0), 510.0)
+		if said.size() != RangeLine.others(types, "laser").size():
+			fails.append("range line of %s: marks share a name: %s" % [n, said])
+		for i in said.size():
+			if said[i][1] < (144.0 if said[i][3] == 0 else 9.0) or said[i][2] > 511.0 or range(i).any(func(j): return said[j][3] == said[i][3] and said[i][1] < said[j][2] + RangeLine.APART - 0.5):
+				fails.append("range line of %s: names touch or share a mark: %s" % [n, said])
+				break
 	if RangeLine.others(["laser", "laser", "cannon", "hull", "rocket_l"], "cannon") != [["Laser S", 560.0], [DesignLib._plain("rocket_l"), 1000.0]]:
 		fails.append("range line: %s" % [RangeLine.others(["laser", "laser", "cannon", "hull", "rocket_l"], "cannon")])
 	if DesignLib.pilot_volleys(DesignLib.get_design("Ranger").cells) <= 0 or DesignLib.pilot_volleys(DesignLib.get_design("Prospector").cells) != 0:
@@ -8301,7 +8327,7 @@ func _fit_spots_test(fails: Array) -> void:
 ## trace, any cell of a gun stands for it, and the bars mark what was.
 func _change_test(fails: Array) -> void:
 	var keep := [_state(), tool, seat, rot, facing, mirror]
-	_load("Frame M")
+	_load("Ranger")
 	mirror = true
 	rot = 0
 	_set_facing("")
@@ -8311,7 +8337,7 @@ func _change_test(fails: Array) -> void:
 		if cells[a][0] == "laser":
 			gun = a
 	if gun == null:
-		fails.append("Frame M has no Laser S to swap")
+		fails.append("Ranger has no Laser S to swap")
 		return
 	var said := {}
 	for t in ["laser_rapid", "laser_lite", "cannon_lite", "laser"]:

@@ -15,6 +15,7 @@ var _sources: Array = []   # Node3D nozzles
 var _pts: Array = []       # [pos: Vector3, t: float]
 var _t := 0.0
 var _last := -1.0
+var _drawn := false
 var _im := ImmediateMesh.new()
 var _mat := ShaderMaterial.new()
 
@@ -65,6 +66,8 @@ func _process(delta: float) -> void:
 	_t += delta
 	var on: bool = ship.get("boosting") == true and ship.get("alive") != false
 	global_transform = Transform3D.IDENTITY
+	if not _pts.is_empty() and _head().distance_to(_pts[0][0]) > 600.0:
+		_pts.clear()   # it jumped: no ribbon across the whole sky
 	if on and _t - _last >= STEP:
 		_pts.push_front([_head(), _t])
 		_last = _t
@@ -72,13 +75,18 @@ func _process(delta: float) -> void:
 			_pts.pop_back()
 	while not _pts.is_empty() and _t - float(_pts[-1][1]) > LIFE:
 		_pts.pop_back()
-	_im.clear_surfaces()
+	if not _pts.is_empty() or _drawn:
+		_im.clear_surfaces()
+		_drawn = false
+	if not on and _pts.is_empty() or not is_visible_in_tree():
+		return
 	var pts: Array = []
 	if on:
 		pts.append([_head(), _t])   # the live head stays on the nozzles
 	pts.append_array(_pts)
 	if pts.size() < 2:
 		return
+	_drawn = true
 	_im.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP, _mat)
 	for i in pts.size():
 		var p: Vector3 = pts[i][0]

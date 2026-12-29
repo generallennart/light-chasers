@@ -94,9 +94,7 @@ var online_bits: PackedByteArray = []:
 		online_bits = v
 		if not multiplayer.is_server():
 			_unpack_online()
-		# Offline parts look powered down (repaint only when this changes).
-		for i in _mats.size():
-			_paint(i)
+		_look_again()   # offline parts look powered down
 ## Pilot's priority preset (index into Defs.CP_MODES), synced.
 var cp_mode := 0
 ## Host: players and seat bots aboard (the arena sets it every tick). Synced.
@@ -184,7 +182,11 @@ var door_bytes: PackedByteArray = []:
 			_unpack_doors()
 
 # Workstream D (scripts/combat/systems.gd). Host state, synced where noted.
-var mag_dead := false                   # stands in a magnetar's field (MagField, every peer): what it kills is off
+var mag_dead := false:                  # stands in a magnetar's field (MagField, every peer): what it kills is off
+	set(v):
+		if v != mag_dead:
+			mag_dead = v
+			_look_again()
 var ion_t: PackedFloat32Array = []      # seconds each part stays switched off
 var ion_free: PackedFloat32Array = []   # host: game time from which a shot can switch it off again
 var ion_emp: PackedByteArray = []       # what did it: ShipSystems.OFF_BY
@@ -193,8 +195,7 @@ var ion_bytes: PackedByteArray = []:    # synced: ion_t in tenths of a second
 		ion_bytes = v
 		if is_inside_tree() and not multiplayer.is_server():
 			_unpack_ion()
-		else:
-			_repaint_all()
+		_look_again()
 ## synced: attach part -> [tile, tear-off progress, age, part, owner id, [cluster parts], seconds on]
 var hacks: Dictionary = {}:
 	set(v):
@@ -385,6 +386,78 @@ func setup(data: Dictionary) -> void:
 	JumpSpinup.attach(self)   # art: the drive spinning up shows on the ship
 	RcsPuffs.attach(self)     # art: manoeuvring jets puff when strafing/braking/turning
 	_build_sync()
+
+
+func _ready() -> void:
+	if not multiplayer.is_server():
+		_ask_parts.rpc_id(1)
+
+
+## In another system, in a hangar or out of sight in a cloud (split view's
+## _apply_sight) the ship is not drawn: then its hull does not follow it, each
+## move would go through hundreds of nodes. Its parts keep their numbers and
+## stand on the ship again in the same call that shows it. So on a ship that is
+## not drawn never ask a part where it is in the world: ask cell_pos.
+var _hull_left := false
+static var hull_rides := "--hull-rides" in OS.get_cmdline_user_args()   # dev: the old way, to compare
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_VISIBILITY_CHANGED or what == NOTIFICATION_ENTER_TREE:
+		var left := not hull_rides and not is_visible_in_tree()
+		if left != _hull_left:
+			_hull_left = left
+			for n in _meshes:
+				_stay_or_ride(n, left)
+
+
+## Does any camera (the window, a target's card, the replay) have it in the
+## picture, or nearly? What only shows on it may rest while none has.
+func seen() -> bool:
+	return _eye != null and _eye.is_on_screen()
+
+
+var _eye: VisibleOnScreenNotifier3D
+
+
+static func _stay_or_ride(n: Node3D, left: bool) -> void:
+	if left == n.top_level or (left and not n.find_children("*", "AudioStreamPlayer3D", true, false).is_empty()):
+		return   # what sounds is heard where the ship is
+	var at := n.transform
+	n.top_level = left
+	n.transform = at
+
+
+## A loose copy of part i as it looks now, free of the ship.
+func copy_part(i: int) -> Node3D:
+	var c: Node3D = _meshes[i].duplicate()
+	c.top_level = false
+	return c
+
+
+## A friend who comes in the middle of a match gets every ship as it was built.
+## What was shot, lost, rebuilt or taken since is told ship by ship.
+@rpc("any_peer", "reliable")
+func _ask_parts() -> void:
+	if multiplayer.is_server():
+		_tell_parts.rpc_id(multiplayer.get_remote_sender_id(), hp, ghost, lost, ruin_shown, team, int(get_meta("built_by", -1)))
+
+
+@rpc("authority", "reliable")
+func _tell_parts(h: PackedFloat32Array, holes: PackedByteArray, gone: PackedByteArray, ruin: PackedByteArray, t: int, built: int) -> void:
+	if h.size() != types.size():
+		return
+	for i in types.size():
+		if ghost[i] and not holes[i] and i < design.cells.size():
+			design.cells[i][7] = false   # the crew built it (set_module_hp)
+	hp = h
+	ghost = holes
+	lost = gone
+	ruin_shown = ruin
+	if built >= 0:
+		set_meta("built_by", built)
+	set_team(t)
+	_look_again()
 
 
 ## Economy's carry layer: how many rounds gun i still takes, and loading them.
@@ -620,6 +693,11 @@ func _build_visuals() -> void:
 		GrinderArt.add(self)
 	if "cloak" in types:
 		CloakArt.add(self)
+
+	_eye = VisibleOnScreenNotifier3D.new()
+	_eye.aabb = AABB(Vector3.ONE * -(radius * 1.5 + 30.0), Vector3.ONE * (radius * 3.0 + 60.0))
+	_eye.layers = 0xFFFFF   # whichever layers the camera looks at
+	add_child(_eye)
 
 	_shield_mesh = MeshInstance3D.new()
 	var sm := SphereMesh.new()
@@ -876,9 +954,45 @@ func _pad_paint(hull: Color, t: int) -> StandardMaterial3D:
 	return _pad_mats[hull]
 
 
+## What part i's look hangs on: all that _paint, the sign and the far hull read.
+func _look_of(i: int) -> int:
+	return hash([hp[i], ghost[i], ruin_frac(i), _worn[i], team, _view_team, _view_mine, types[i], _hides(i),
+		wreck >= 0.0, ShipSystems.disabled(self, i), is_online(i)])
+
+
+var _looks: PackedInt64Array = []   # part -> _look_of when it was last painted
+var _look_key := 0
+
+
+## State has come: paint the parts that look different from what was painted
+## last. A friend's computer gets the state 30 times a second, nearly always
+## the same. What _paint reads belongs in _look_of and in the key here.
+func _look_again() -> void:
+	var n := mini(_mats.size(), types.size())
+	if n == 0:
+		return
+	for k in hacks:   # their seconds run in place
+		for i in hacks[k][5]:
+			if i < n and hp[i] > 0.0 and not ghost[i] and ShipSystems.disabled(self, i):
+				OffLines.of(self).mark(i)
+	var key := hash([online_bits, ion_bytes, hp, ghost, lost, ruin_shown, _worn, team, _view_team, mag_dead, wreck >= 0.0, types, _hacks_shown])
+	if key == _look_key and _looks.size() == _mats.size():
+		return
+	_look_key = key
+	for i in n:
+		if i >= _looks.size() or _looks[i] != _look_of(i):
+			_paint(i)
+		elif hp[i] > 0.0 and not ghost[i] and ShipSystems.disabled(self, i):
+			OffLines.of(self).mark(i)   # a second hit made it longer
+	_far_lamps_follow_power()
+
+
 ## One module's look: team colour, darker when damaged, a black crumpled
 ## wreck when broken (it stays visible so everyone sees what was lost).
 func _paint(i: int) -> void:
+	if _looks.size() != _mats.size():
+		_looks.resize(_mats.size())
+	_looks[i] = _look_of(i)
 	if _far_hull:
 		_far_hull.mark(i)
 	if _sign:
@@ -1116,9 +1230,10 @@ func _process(delta: float) -> void:
 		_shield_mesh.visible = bubble
 	if shield_max > 0.0:
 		_shield_mat.albedo_color.a = 0.02 + 0.06 * shield_hp / shield_max
+	var on_view := seen()
 	for i in _barrels.size():
 		var b: Node3D = _barrels[i]
-		if b == null:
+		if b == null or not on_view:
 			continue
 		# A barrel tracks the seat's aim only inside its firing arc; out of arc
 		# it rests along its facing, so it never looks like it can shoot there.
@@ -1551,19 +1666,15 @@ func simulate(delta: float, arena: Node) -> void:
 	var spread := helm_scatter()
 	# Seats that clicked since last tick fire every charged weapon they own.
 	var volley_seats := []
-	var hands := {}
-	if arena.get("crew") != null:
-		for peer in arena.crew:
-			if arena.crew[peer].get("ship", 0) == ship_id:
-				hands[arena.crew[peer].get("seat", "")] = peer
 	for seat in seats():
 		var inp: Dictionary = inputs.get(seat, {})
 		if not inp.has("volley") or ShipSystems.stunned(self, seat):
 			continue   # nobody clicks here; or the click waits until the stun wears off
 		var v: int = inp.volley
-		var hand: int = hands.get(seat, 0)   # 0 = a bot
+		var hand: int = inp.get("by", 0)   # whose clicks these are (submit_input), 0 = a bot's
 		# Who sits down brings the count of their last seat along: that is no click.
-		if v != (_last_volley.get(seat, 0) if hand == 0 else _clicks.get(hand, 0)):
+		# (A count that fell belongs to a new match.)
+		if v != _last_volley.get(seat, 0) if hand == 0 else v > int(_clicks.get(hand, 0)):
 			volley_seats.append(seat)
 		if hand == 0:
 			_last_volley[seat] = v
@@ -2321,8 +2432,6 @@ func _unpack_ion() -> void:
 	for i in n:
 		ion_t[i] = ion_bytes[i] / 10.0 if i < ion_bytes.size() else 0.0
 		ion_emp[i] = ion_bytes[n + i / 4] >> (i % 4 * 2) & 3 if n + i / 4 < ion_bytes.size() else 0
-	for i in mini(_mats.size(), types.size()):
-		_paint(i)
 
 
 ## Working command parts (helm, bridge, command deck).
@@ -3130,7 +3239,7 @@ func _break_away(g: PackedInt32Array, wid: int, vel: Vector3, spin: Vector3) -> 
 		arena_node._fx_root.add_child(chunk)
 		chunk.global_transform = global_transform * Transform3D(Basis.IDENTITY, centre)
 		for j in g:
-			var piece: Node3D = _meshes[j].duplicate()
+			var piece: Node3D = copy_part(j)
 			piece.position = cell_pos(j) - centre
 			FarHull.keep_detail(piece)
 			chunk.add_child(piece)
@@ -3162,8 +3271,8 @@ func _shed_shard(i: int) -> void:
 		return
 	var shard := WreckChunk.new()
 	arena_node._fx_root.add_child(shard)
-	shard.global_transform = _meshes[i].global_transform
-	var piece: Node3D = _meshes[i].duplicate()
+	shard.global_transform = global_transform * _meshes[i].transform
+	var piece: Node3D = copy_part(i)
 	piece.transform = Transform3D.IDENTITY
 	piece.scale = Vector3.ONE * 0.8
 	FarHull.keep_detail(piece)
