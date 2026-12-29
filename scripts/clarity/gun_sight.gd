@@ -65,6 +65,7 @@ func _draw() -> void:
 	# At a rock the bar below says "[CLICK] cut ore": one key, one meaning.
 	var ore: bool = controller.nothing_to_shoot(ship) and GunCut.offered(arena, ship, seat)
 	var tgt = arena.ships.get(ship.target_id)
+	_look_at_target(cam, ship, guns, from, tgt)
 	if tgt and tgt.alive:
 		reach = clampf(from.distance_to(tgt.global_position), 40.0, 2000.0)
 	elif not ore and (_seat_t < 12.0 or Clarity.informed) and controller.nearest_lockable() != 0:
@@ -155,6 +156,12 @@ func _draw() -> void:
 			_label(font, p, "SHIPS THIS SMALL: WITHIN %d m" % int(BattleStations.HAND_REACH) if by_hand else "TOO SLOW TO FOLLOW A SHIP THIS SMALL", BAD)
 			return
 		var still: bool = ship.design.get("base", false)   # a base turns for nobody
+		if why == "arc" and target_from != "":
+			# To the target there is one way, and only one thing sends you there (critic, 30 Dec:
+			# "aim elsewhere" beside the arrow TARGET). No arrow of the cone's beside it.
+			arc_said = target_words(target_from, target_off, "" if still else _turn_word(ship, g, (tgt.global_position - from).normalized()).to_lower())
+			_label(font, p, arc_said, BAD)
+			return
 		_label(font, p, blocked_words("" if still else clears(ship, g, ControlLinks.dir_of(ship, g, eye, dir, reach))) if why == "blocked" \
 			else arc_words(aim_word, "" if still else turn), BAD)
 		if why == "arc":
@@ -171,6 +178,10 @@ func _draw() -> void:
 				draw_line(tip, tip - d.rotated(-0.5) * 9.0, BAD, 2.5)
 	else:
 		_cross(p, SIGHT)
+		if target_from == "ship" and target_off:   # no arrow leads to it: this is why
+			arc_said = target_words(target_from, target_off, "" if ship.design.get("base", false) else _turn_word(ship, g, (tgt.global_position - from).normalized()).to_lower())
+			_label(font, p, arc_said, SIGHT)
+			return
 		# Counted once: with a target, or many guns, the bar's head word has it.
 		if ok < alive and eye < 0 and not (tgt and tgt.alive):
 			_label(font, p, "%d OF %d GUNS BEAR" % [ok, alive], SIGHT)
@@ -189,6 +200,34 @@ static func far_words(arena_: Node, ship: Node, guns: Array, t: Node) -> String:
 			and ship.global_position.distance_to(t.global_position) <= Gunnery.reach_on(ship, i, t)):
 		return ""
 	return "FAR SHOTS HIT THE SHIP, NOT THE MARKED PART"
+
+
+const SIDE_HELD := 0.5   # s before what is said of the target changes: at the edge it would blink
+var target_from := ""     # "gun": a gun of yours can turn to the target; "ship": only the ship can; "" = no target
+var target_off := false   # it is off the screen
+var _side_next := ""
+var _side_since := 0.0
+
+## Who can bring a gun of this seat to bear on the target: you or the pilot.
+func _look_at_target(cam: Camera3D, ship: Node, guns: Array, from: Vector3, tgt: Node) -> void:
+	var is_now := ""
+	if tgt != null and tgt.alive and not guns.all(func(i: int) -> bool: return ship.hp[i] <= 0.0):
+		var to: Vector3 = (tgt.global_position - from).normalized()
+		is_now = "gun" if guns.any(func(i: int) -> bool: return ship.hp[i] > 0.0 and Gunnery.in_arc(ship, i, to)) else "ship"
+		target_off = cam.is_position_behind(tgt.global_position) or not Rect2(Vector2.ZERO, size).grow(-24.0).has_point(cam.unproject_position(tgt.global_position))
+	if is_now != _side_next:
+		_side_next = is_now
+		_side_since = _seat_t
+	if target_from == "" or is_now == "" or _seat_t - _side_since >= SIDE_HELD or _seat_t < _side_since:
+		target_from = is_now
+	Clarity.target_cut = tgt.ship_id if target_from == "ship" else 0
+	Clarity.target_cut_frame = Engine.get_process_frames()
+
+
+static func target_words(who: String, off: bool, turn: String) -> String:
+	if who == "gun":
+		return "OUT OF ARC: follow the arrow to your target" if off else "OUT OF ARC: aim at your target"
+	return "NO GUN HERE REACHES YOUR TARGET" + ("" if turn == "" else ": the pilot must " + turn.replace("nose up", "bring the nose up").replace("nose down", "bring the nose down"))
 
 
 var arc_said := ""   # guard: the line past the edge of the arc, "" = not said

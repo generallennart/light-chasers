@@ -13,6 +13,7 @@ var controller: Node
 var _hit_until := 0.0
 var _hit_kind := 0
 var _edge_used: Array[Rect2] = []
+var edge_said: Array[String] = []   # guard: and their words
 var edge_arrows: Array[Rect2] = []   # guard: this frame's arrows at the edge
 var edge_words: Array = []           # guard: [words, box]
 var _hatch_arrow_frame := -1   # the suit's YOUR HATCH arrow drew this frame
@@ -54,6 +55,7 @@ func _draw() -> void:
 	var font := ThemeDB.fallback_font
 	_edge_used.clear()
 	edge_arrows.clear()
+	edge_said.clear()
 	edge_words.clear()
 	mates_said.clear()
 	mate_corners.clear()
@@ -175,6 +177,10 @@ func _draw() -> void:
 				continue
 			words = FriendMark.named(s, from.global_position, -cam.global_basis.z)
 		var out_at = controller._eva_pos()   # null for the one frame in which the ship was lost
+		if id == Clarity.target_cut and Engine.get_process_frames() - Clarity.target_cut_frame <= 2 and _off_screen(cam, s.global_position):
+			if id != fires_most:
+				continue   # no gun of this seat gets there: no arrow says "that way" (critic, 30 Dec)
+			col = Clarity.ship_glow(s)
 		if id == fires_most:   # as the pilot reads it (vision, 29 Dec: INCOMING never said whose)
 			label = (FIRES if my_ship else FIRES_SHIP) + ("%s · %s" % [s.mark_name(), Clarity.metres(shown)] if _off_screen(cam, s.global_position) else label) + controller._fx.fire_more()
 		if label.begins_with("YOUR SHIP") and out_at != null and controller.near_hull(out_at, s):
@@ -588,6 +594,7 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 		var arrow := Rect2(tri[0], Vector2.ZERO).expand(tri[1]).expand(tri[2]).grow(2.0)
 		_edge_used.append(arrow)
 		edge_arrows.append(arrow)
+		edge_said.append(label)
 		if not box.has_area():
 			return   # no room left on that edge: the arrow alone, never a pile of text
 		_edge_used.append(box)

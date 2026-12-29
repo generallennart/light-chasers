@@ -714,6 +714,8 @@ static func under_hud_row(r: Rect2, skip: Rect2) -> bool:
 ## Gun view: can any gun of your seat fire where you point right now?
 ## Written by gun_sight each frame; the weapon bar reads it so it never says
 ## "CLICK TO FIRE" over an OUT OF ARC cross.
+static var target_cut := 0           # the target no gun of my seat can be turned to (GunSight), 0 = none
+static var target_cut_frame := -10
 static var gun_bears := true
 static var gun_why := "arc"   # and if not, why: "arc", "blocked", "slow"
 ## Where the gun sight's crosshair is drawn (labels keep off it).

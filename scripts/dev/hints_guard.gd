@@ -95,7 +95,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _tips_wait, _news_soft, _drive_ring, _goal_fight, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _base_sees, _dead_base, _no_command, _roof_small, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _near_far, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _no_cockpit, _seat_pays, _every_page, _hit_marks, _blocked, _line_gap, _tractor_jump, _even_duel, _empty_seats, _news_bright, _gate_named, _names_wait, _fog_lifts, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _end_orders, _deep_scan, _seat_gone, _dead_waits, _shot_off, _fires_at_us, _fires_at_helm, _who_holds, _gas_flash, _unheard, _star_wakes, _let_go, _deck_falls, _yard_lifts, _shell_back, _not_yours, _core_and_seat, _door_drone, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dock_words, _mast, _own_marks, _friend_before, _mate_lost, _called_away, _told_grey, _arc_words, _news_still, _dense_tile, _deck_names, _deck_way, _finds, _vault_shuts, _greets, _jump_words, _dies]:
+	for part: Callable in [_goal, _one_way_to_aim, _tips_wait, _news_soft, _drive_ring, _goal_fight, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _base_sees, _dead_base, _no_command, _roof_small, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _near_far, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _no_cockpit, _seat_pays, _every_page, _hit_marks, _blocked, _line_gap, _tractor_jump, _even_duel, _empty_seats, _news_bright, _gate_named, _names_wait, _fog_lifts, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _end_orders, _deep_scan, _seat_gone, _dead_waits, _shot_off, _fires_at_us, _fires_at_helm, _who_holds, _gas_flash, _unheard, _star_wakes, _let_go, _deck_falls, _yard_lifts, _shell_back, _not_yours, _core_and_seat, _door_drone, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dock_words, _mast, _own_marks, _friend_before, _mate_lost, _called_away, _told_grey, _arc_words, _news_still, _dense_tile, _deck_names, _deck_way, _finds, _vault_shuts, _greets, _jump_words, _dies]:
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -11865,6 +11865,59 @@ func _grey_light(img: Image, r: Rect2) -> float:
 			all.append(img.get_pixel(x, y).get_luminance())
 	all.sort()
 	return all[all.size() * 49 / 50] if not all.is_empty() else 0.0
+
+
+## At a gun: the arrow TARGET stands only when a gun of the seat can be turned there, else
+## the sight says that the pilot must turn; never "aim elsewhere" beside it (critic, 30 Dec).
+func _one_way_to_aim() -> String:
+	var was: int = await _board("Ranger")
+	arena._put_in_seat(1, _me.ship_id, "gun1")
+	arena._sync_crew.rpc(arena.crew)
+	var gun: int = ControlLinks.guns_at(_me, "gun1")[0]
+	var face: Vector3 = Gunnery.gun_dir(_me, gun)
+	var from: Vector3 = _me.global_position + Vector3(0, 4000, 0)
+	var foe: Node = await _foe("Ranger", from + Vector3(0, 0, -400))
+	foe.set_meta("tutorial_safe", true)
+	var st := {"to": Vector3.FORWARD, "yaw": 0.0}
+	_hold = func() -> void:
+		_me.velocity = Vector3.ZERO
+		_me.ang_velocity = Vector3.ZERO
+		_me.global_position = from
+		_me.global_basis = Basis.IDENTITY
+		_me.target_id = foe.ship_id
+		foe.velocity = Vector3.ZERO
+		foe.global_position = from + (st.to as Vector3) * 400.0
+		_ctl._aim_yaw = st.yaw
+		_ctl._aim_pitch = 0.0
+		_ctl._gun_turn_t = -1.0
+	var out := ""
+	var seen := {}
+	print("[arc] the gun looks %s, its arc %.0f" % [face, Gunnery.arc_deg(_me.types[gun])])
+	for t in 8:
+		st.to = Vector3.FORWARD.rotated(Vector3.UP, TAU * t / 8.0)
+		var can: bool = Gunnery.in_arc(_me, gun, st.to)
+		for k in 8:
+			st.yaw = TAU * k / 8.0
+			await _wait(1.6 if k == 0 else 0.4)   # (what is said of a target holds for half a second)
+			var line: String = _ctl.gun_sight.arc_said
+			var off: bool = _ctl.gun_sight.target_off
+			var arrow: bool = _ctl._markers.edge_said.any(func(w: String) -> bool: return w.begins_with("TARGET"))
+			var kind := "%s, %s, %s" % ["gun reaches it" if can else "only the ship", "off" if off else "on screen", line]
+			if not seen.has(kind):
+				seen[kind] = arrow
+				await _snap("one_way_%d" % seen.size(), true)
+			if out == "" and ("elsewhere" in line or not can and off and (arrow or not "NO GUN HERE" in line) or can and "NO GUN HERE" in line or can and off and not arrow):
+				out = "target %d/8, sight %d/8 (%s): '%s', arrow TARGET %s" % [t, k, kind, line, arrow]
+	for k: String in seen:
+		print("[arc] %s, arrow %s" % [k, seen[k]])
+	_hold = Callable()
+	arena.ships.erase(foe.ship_id)
+	foe.queue_free()
+	arena._put_in_seat(1, was, "helm")
+	arena._sync_crew.rpc(arena.crew)
+	_me = arena.ships.get(was)
+	await _wait(0.5)
+	return out if out != "" or seen.size() >= 3 else "only %s seen" % [seen]
 
 
 ## OUT OF ARC is a whole sentence whichever way the gun is aimed: "or the pilot
