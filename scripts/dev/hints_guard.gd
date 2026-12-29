@@ -5823,8 +5823,8 @@ func _sits_quiet() -> String:
 	var id: int = arena.spawn_ship_at(int(first.team), "Sawfish", DesignLib.get_design("Sawfish"), first.global_position + Vector3(0, 900, 0), 0.0, int(first.system))
 	await _wait(0.5)
 	_me = arena.ships.get(id)
-	if not await full.call() and out == "":
-		out = "the next ship's gun is never loaded: nothing was tested"
+	_me.cooldown[gun] = 0.0   # with nobody aboard its guns lose their charge: loaded by hand, or a slow machine tests nothing
+	_me.charges[gun] = 1.0
 	arena._put_in_seat(1, id, "helm")
 	arena._sync_crew.rpc(arena.crew)
 	says.append(["takes the helm of the next ship", await kept.call()])
