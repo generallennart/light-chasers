@@ -335,7 +335,11 @@ func _draw_outside() -> void:
 	var title := "OUTSIDE   any shot close by kills"
 	var tw := _font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
 	var plate := Rect2(at - Vector2(8.0, 4.0), Vector2(tw + 16.0, 54.0))
-	draw_style_box(_plate_box(), plate)
+	if Clarity.suit_fight:   # a warning while there is somebody to fire that shot
+		draw_rect(plate, DANGER_PLATE)
+		draw_rect(plate, COL.fire, false, 3.0)
+	else:
+		draw_style_box(_plate_box(), plate)
 	Clarity.add_block(plate)
 	Clarity.top_plate = plate
 	Clarity.top_plate_frame = Engine.get_process_frames()
