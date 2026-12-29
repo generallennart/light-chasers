@@ -71,6 +71,8 @@ func _run() -> void:
 		await _creep(func(): return sink.global_position, sink.radius + 40.0, func(): return econ.used(ship().ship_id) < 1.0, 60.0)
 		_take()
 		trips += 1
+		if aims:
+			print("[hand] AIM so far: %d pieces, at the rock %d s, on a bright piece %d %%" % [_pieces, int(_at_rock), int(100.0 * _on / maxf(_at_rock, 1.0))])
 		hand("LOAD %d: cutting and way out %d s, way back and unloading %d s, in all %d value" % [trips, full - last, now_s() - full, got])
 		await shot("load%d" % trips)
 		last = now_s()
@@ -198,7 +200,9 @@ func _aim(k: int, middle: Vector3) -> void:
 		_hold(false)
 		steer_to(middle)
 		return
-	_steer(see[1], (a.world_of(k, _piece) - see[0]).normalized())
+	# An outline stands: it cuts, no need to move. None: on to the next one.
+	var cuts: Array = ctl().click_cuts(s, "helm", 0.0)
+	_steer(see[1], see[1] if _held and cuts.size() == 2 and HandCut.bright(econ, cuts) else (a.world_of(k, _piece) - see[0]).normalized())
 	_hold(true)
 	if ctl()._cutting and HandCut.bright(econ, ctl().click_cuts(s, "helm")):
 		_on += dt

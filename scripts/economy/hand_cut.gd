@@ -127,7 +127,7 @@ static func click(arena: Node, s: Node, seat: String, from: Vector3, dir: Vector
 
 ## Grey under the crosshair, ore close beside it: the click means the ore. A mouse
 ## need not be exact, and where no ore can be seen near by the grey is cut as before.
-const SNAP := 5.0   # degrees
+const SNAP := 8.0   # degrees: about a quarter of the picture's height across
 
 static func _bright_near(arena: Node, s: Node, from: Vector3, dir: Vector3, seat: String, at: Array) -> Array:
 	if at.is_empty() or bright(arena.economy, at):
