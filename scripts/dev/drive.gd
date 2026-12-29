@@ -858,6 +858,17 @@ func _do(line: String) -> void:
 			var at: Vector3 = me.global_position + me.global_basis * Vector3(n.call(3), 0, -n.call(2))
 			_spot = at
 			print("[drive] give ", a.economy.spawn_find({"kind": w[1], "tier": int(n.call(4)) if w.size() > 4 else 1, "pos": at, "sys": int(me.system), "seed": int(n.call(5)) if w.size() > 5 else 7}))
+		"rack":   # rack METRES: my ship so far before the rack of a cache the map has, nose to it (the goods are out)
+			var a := _arena()
+			var me := _who(a, "me")
+			for i: int in a.rock_info.size():
+				if a.rock_info[i].get("rock_kind", "") == "rack":
+					_spot = a.rocks[i][0]
+					a.galaxy.place(me, int(a.rock_info[i].system), _spot + Vector3(0, 0, n.call(1)))
+					me.global_basis = Basis.IDENTITY
+					me.velocity = Vector3.ZERO
+					break
+			print("[drive] rack ", _spot)
 		"yaw":   # my ship turns by so many degrees
 			_who(_arena(), "me").rotate_y(deg_to_rad(n.call(1)))
 			_who(_arena(), "me").velocity = Vector3.ZERO
