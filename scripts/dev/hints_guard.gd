@@ -7571,14 +7571,16 @@ func _who_holds() -> String:
 		if not Defs.family(ship.types[i]) in ["hull", "armor", "reactor", "guns", "control"] and not ship.types[i] in Defs.BRAINS:
 			ship.hp[i] = 0.0
 	var from: Vector3 = ship.global_position
+	var st := {"at": Vector3(-60, 20, -150)}
 	_hold = func() -> void:
 		ship.global_position = from
 		ship.velocity = Vector3.ZERO
-		foe.global_position = from + Vector3(-60, 20, -150)
+		foe.global_position = from + st.at
 		foe.velocity = Vector3.ZERO
 		foe.tractor_on = "ship:%d" % ship.ship_id
 	var out := ""
 	var beside := 0
+	var names := 0   # frames in which his name stood too
 	for seat: String in ["gun1", "control"]:
 		arena._put_in_seat(1, ship.ship_id, seat)
 		arena._sync_crew.rpc(arena.crew)
@@ -7595,9 +7597,21 @@ func _who_holds() -> String:
 		for b: Rect2 in [plate, globe, _ctl.ship_bar.get_global_rect(), Clarity.incoming_now]:
 			if out == "" and b.has_area() and b.intersects(held):
 				out = "%s: '%s' at %s lies on %s" % [seat, hud.held_said, held, b]
-		for q: Rect2 in _ctl._markers.names_said:
-			if out == "" and q.intersects(held):
-				out = "%s: '%s' at %s lies on the name %s" % [seat, hud.held_said, held, q]
+		# His own name and the chip never lie on each other, wherever he stands (vision, 29 Dec).
+		for at: Vector3 in [Vector3(-60, 20, -150), Vector3(-60, 45, -150), Vector3(-60, 70, -150), Vector3(-45, 90, -150), Vector3(-80, 60, -150), Vector3(-100, 100, -200), Vector3(-30, 60, -150)]:
+			st.at = at
+			await _wait(0.8)
+			held = hud.held_box
+			print("[holds] %s, he at %s: chip %s, names %s" % [seat, at, held, _ctl._markers.names_said])
+			for q: Rect2 in _ctl._markers.names_said:
+				names += 1
+				if out == "" and q.intersects(held):
+					out = "%s, he at %s: '%s' at %s lies on the name %s" % [seat, at, hud.held_said, held, q]
+			if at.y == 70.0:
+				await _snap("who_holds_high_" + seat, true)
+		st.at = Vector3(-60, 20, -150)
+	if out == "" and names < 8:
+		out = "his name stood only %d times: the chip was not tested against it" % names
 	if out == "" and beside == 0:
 		out = "the ship bar never reached the globe: the narrow place was not tested"
 	arena.ships.erase(foe.ship_id)
