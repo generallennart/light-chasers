@@ -14,6 +14,10 @@ const SHELLS := 16                # volleys ready in each gun: 80 s
 const SLOW := 16.0                # charges per volley once they are gone: the odd shell
 const STAY := 20.0                # s until it stands down after the last big ship left
 const REFILL := 5.0               # s per volley put back while nobody big is near
+const HAND := true                # a person at a roof gun: see by_hand
+const HAND_REACH := 640.0         # m: a small ship further off than this dodges even a person's shells
+const HAND_FAR := HAND_REACH / 0.98   # where that ends: the weapon bar counts a gun as reaching from 0.98 of it (VolleyBar.EDGE), so all say 640
+const FAR_SCATTER := 0.03         # rad each way past HAND_REACH: the shells find the ship, no part of it
 const OPEN_HP := 3.0              # the vault's multiplier with the shutters open (Outpost.VAULT_HP with them shut)
 
 
@@ -44,13 +48,15 @@ static func on(base: Node, arena: Node) -> bool:
 		base.set_meta("battle", st)
 	var now := Defs.game_time()
 	if now >= st.look:
+		if now > st.until:   # it is calm: the crew fills the guns nobody shoots with
+			for i in st.shells:
+				if not by_hand(base, i):
+					st.shells[i] = minf(SHELLS, st.shells[i] + maxf(now - float(st.get("fed", now)), 0.0) / REFILL)
+		st["fed"] = now
 		st.look = now + 0.5
 		if _big_near(base, arena):
 			if now > st.until:
 				st["since"] = now
-			if now > st.until:   # it was calm: the crew has filled the guns since
-				for i in st.shells:
-					st.shells[i] = minf(SHELLS, st.shells[i] + (now - st.until) / REFILL)
 			st.until = now + STAY
 	return now <= st.until
 
@@ -60,6 +66,42 @@ const LID_FALLS := 2.0            # s until the shutters lie (VaultLid.FALL and 
 ## Do the shutters lie over the vault, so that a shot bursts on them?
 static func lid_down(base: Node, arena: Node) -> bool:
 	return on(base, arena) and Defs.game_time() - float(base.get_meta("battle").get("since", 0.0)) >= LID_FALLS
+
+
+static func is_roof(base: Node, i: int) -> bool:
+	return base.types[i] == GUN and has(base)
+
+
+## A person sits at this roof gun: by hand it follows any ship and fires its hard
+## shells at it (vision, 29 Dec, a trial, specs/base-buys-time-plan.md). The staff
+## stay too slow for a small one, so this is what somebody at home adds.
+static func by_hand(base: Node, i: int) -> bool:
+	if not HAND or not is_roof(base, i) or base.arena_node == null:
+		return false
+	var crew: Dictionary = base.arena_node.crew
+	return crew.values().any(func(c: Dictionary) -> bool: return int(c.get("ship", 0)) == base.ship_id and c.get("seat", "") == base.seat_of[i] and BotBoard.person(c))
+
+
+const SEEN := 60.0                # s raiders read that a roof gun follows small ships, after its last shot at one
+
+## A bolt leaves base `b` (every peer): a shell that flies at a small enemy ship shows
+## that somebody turns this gun by hand. Raiders are told what they could see, never
+## who sits where (vision, 29 Dec).
+static func saw_shot(arena: Node, b: Node, weapon: String, pos: Vector3, vel: Vector3, seat: String) -> void:
+	if weapon != SHELL or b == null or not has(b) or on(b, arena):   # with a frigate about, the staff fire them too
+		return
+	for s in arena.ships.values():
+		var way: Vector3 = s.global_position - pos
+		if s.alive and s.team != b.team and arena.same_space(b, s) and not str(s.design.get("class", "")) in Defs.WEAPONS[GUN].tracks \
+				and way.length() < reach() * 1.5 and vel.normalized().cross(way).length() < s.radius * 2.0 and vel.dot(way) > 0.0:
+			var seen: Dictionary = b.get_meta("by_hand_seen", {})
+			seen[seat] = Defs.game_time()
+			b.set_meta("by_hand_seen", seen)
+			return
+
+
+static func hand_seen(b: Node, i: int) -> bool:
+	return HAND and is_roof(b, i) and Defs.game_time() - float(b.get_meta("by_hand_seen", {}).get(b.seat_of[i], -INF)) < SEEN
 
 
 static func _big_near(base: Node, arena: Node) -> bool:
@@ -81,9 +123,21 @@ static func big_near(base: Node, arena: Node) -> Array:
 				and (not knows or arena.Bot.sees(base, s, arena)))   # else its shutters gave a cloaked frigate away (vision, 29 Dec)
 
 
+## How much a roof gun's shells stray: past HAND_REACH they fly at the ship, not at the
+## part somebody marked. With a sure aim a person broke a frigate's guns one by one on
+## its way in, 960 to 640 m, before one of them reached (controls, 29 Dec: 0 of 7).
+static func scatter(base: Node, i: int, arena: Node) -> float:
+	if not is_roof(base, i):
+		return 0.0
+	for s in arena.ships.values():
+		if s.alive and s.team != base.team and arena.same_space(base, s) and s.global_position.distance_to(base.global_position) <= HAND_FAR:
+			return 0.0
+	return FAR_SCATTER
+
+
 ## A volley of part i leaves: how many charges until the next one.
 static func volley(base: Node, i: int, arena: Node) -> float:
-	if base.types[i] != GUN or not on(base, arena):
+	if base.types[i] != GUN or not (on(base, arena) or by_hand(base, i)):
 		return 1.0
 	var shells: Dictionary = base.get_meta("battle").shells
 	shells[i] = maxf(0.0, float(shells.get(i, SHELLS)) - 1.0)
@@ -92,7 +146,7 @@ static func volley(base: Node, i: int, arena: Node) -> float:
 
 ## The weapon part i fires with just now.
 static func weapon(base: Node, i: int, arena: Node) -> String:
-	return SHELL if base.types[i] == GUN and on(base, arena) else str(Defs.MODULES[base.types[i]].weapon)
+	return SHELL if base.types[i] == GUN and (on(base, arena) or by_hand(base, i)) else str(Defs.MODULES[base.types[i]].weapon)
 
 
 ## Share of a hit on the vault that gets through the shutters.

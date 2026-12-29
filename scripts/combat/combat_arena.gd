@@ -6294,6 +6294,7 @@ func point_defense(ship: Node, module: int, spot = null) -> float:
 
 @rpc("authority", "call_local", "reliable")
 func _spawn_proj_visual(id: int, weapon: String, pos: Vector3, vel: Vector3, target: int, owner: int, team: int, seat: String, module := -1, sys := -1, dense := false) -> void:
+	BattleStations.saw_shot(self, ships.get(owner), weapon, pos, vel, seat)
 	if DisplayServer.get_name() == "headless":
 		return
 	# Colour says WHO fired: you (yellow, biggest), your ship's crew (white),

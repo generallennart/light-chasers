@@ -2413,7 +2413,8 @@ func _simple_card(font: Font) -> void:
 	# that is the one line there is room for.
 	base_said = FieldPost.base_words(s) if s.team != mine.team else ""
 	match_said = FieldPost.match_words(s, mine.team, Clarity.informed)
-	var roof := match_said if match_said != "" else (Gunnery.roof_gun_words(s, mine) if locked else "")
+	var seen := Gunnery.roof_seen_words(s, mine)   # how far it reaches a frigate; that it has fired at a ship as small as mine
+	var roof := seen if seen != "" else match_said if match_said != "" else (Gunnery.roof_gun_words(s, mine) if locked else "")
 	if roof != "":
 		var rfs := 14
 		while rfs > 11 and font.get_string_size(roof, HORIZONTAL_ALIGNMENT_LEFT, -1, rfs).x > hr.size.x - 22.0:

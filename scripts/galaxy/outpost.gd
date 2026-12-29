@@ -81,11 +81,13 @@ static func hull_left(base: Node) -> float:
 const CODES := {"h": "hull", "#": "armor", "X": "command", "R": "reactor", "S": "shield",
 	"L": "laser_base", "C": "laser_heavy", "D": "pd", "M": "medbay",
 	"V": "vault", "G": "cargo", "F": "refinery", "k": "dock", "Y": "yard"}
-## The two roof guns ("Cl", "Cr"): seat and facing. Their own seats, because
+## The two roof guns ("Cl", "Cr"): seat and facing. ONE seat of their own (vision, 29
+## Dec: a gunner whose gun was shot out sat at the other ten seconds later, so going for
+## the guns bought raiders nothing), not the side guns', because
 ## they fire at other ships than the side guns do (Defs "tracks"). They turn
 ## all round and stand a deck above everything else, left and right, so only
 ## exactly beside the base does one hide the other.
-const GUN_SIDES := {"l": ["gun3", "front"], "r": ["gun4", "front"]}
+const GUN_SIDES := {"l": ["gun3", "front"], "r": ["gun3", "front"]}
 ## Seven heavy lasers: five stand outside the hull at the corners: in front one on
 ## the roof and one under the belly, at the back one on each edge of the roof (its
 ## middle is for additions) and one under the belly. From behind and above one
