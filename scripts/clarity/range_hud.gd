@@ -75,44 +75,16 @@ func _draw() -> void:
 		var f := ThemeDB.fallback_font
 		draw_string_outline(f, mp + Vector2(11, 5), word, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 4, Color(0, 0, 0, 0.8 * ka))
 		draw_string(f, mp + Vector2(11, 5), word, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, mc)
-	# --- You were hit: chevrons on the screen edge facing the hit ----------------
-	if Clarity.got_hit > 0.0:
-		var cam: Camera3D = controller._range.main_cam() if controller._range else null
-		if cam:
-			var dv: Vector3 = cam.global_basis.inverse() * Clarity.got_hit_dir
-			var d2 := Vector2(dv.x, -dv.y)
-			if d2.length() < 0.15:
-				d2 = Vector2(0, 1) if dv.z < 0.0 else Vector2(0, -1)   # straight ahead/behind: top / bottom
-			d2 = d2.normalized()
-			var area := Rect2(Vector2.ZERO, size)
-			if controller._split_on() and controller._split:
-				area = controller._split._rects[0]
-			var c := area.get_center()
-			var half := area.size * 0.5 - Vector2(34, 34)
-			var s := minf(half.x / maxf(absf(d2.x), 0.001), half.y / maxf(absf(d2.y), 0.001))
-			var at := hit_spot(c, d2, s, area)
-			hit_at = Rect2(at, Vector2.ZERO).grow(HIT_R)
-			hit_frame = Engine.get_process_frames()
-			var k: float = clampf(Clarity.got_hit / 0.45, 0.0, 1.0)
-			var col := Color(Color("ff9a1f"), 0.95 * k)
-			var n := d2.orthogonal()
-			for j in 3:
-				var tip := at + d2 * (j * 9.0 - 6.0)
-				var pts := PackedVector2Array([tip - d2 * 12.0 + n * 16.0, tip, tip - d2 * 12.0 - n * 16.0])
-				draw_polyline(pts, Color(0, 0, 0, 0.85 * k), 7.0)
-				draw_polyline(pts, Color(col, col.a * (1.0 - j * 0.25)), 4.0)
 	_draw_jumps(mine)
 	_draw_hooks(mine)
 
 
-const HIT_R := 28.0          # the three chevrons with their edge
-var hit_at := Rect2()        # guard: where they stand
-var hit_frame := -10
+const HIT_R := 28.0   # room for an arrow with its edge
 
-## The chevrons' place, the one rule for it: out towards the hit as far as the edge,
-## or as far as something to read lets them (vision, 29 Dec: they lay across the
-## target's name and across "farther"); no room on that way, so round the edge to the
-## free place nearest to its side. Never on your own ship. They point the true way everywhere.
+## The place of an arrow that must not go missing (who fires at us): out towards it as
+## far as the edge, or as far as something to read lets it (vision, 29 Dec); no room on
+## that way, so round the edge to the free place nearest to its side. Never on your own
+## ship. It points the true way everywhere.
 func hit_spot(c: Vector2, way: Vector2, edge: float, area: Rect2) -> Vector2:
 	var out := edge
 	while out > 90.0:

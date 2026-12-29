@@ -40,6 +40,9 @@ var _brackets: Array[Rect2] = []
 var part_rect := Rect2()   # the words TARGET PART this frame
 var _pulls := []   # beams and cables on the screen this frame (pull_lines)
 var edge_pack := ShipPack.new()   # far enemies off the screen in one direction: one arrow
+var own_hurt := OwnMarks.new()   # the hurt parts of your own ship
+var mates_said := []    # guard: [name, its plate, the bracket it steps aside for] of this frame
+var mate_corners := []  # guard: a friend's round corners
 var pod_marks := []   # guard: the parts marked to shoot off for a boarder
 var off_drawn := []   # guard: the off signs on the target this frame
 
@@ -51,6 +54,8 @@ func _draw() -> void:
 	_edge_used.clear()
 	edge_arrows.clear()
 	edge_words.clear()
+	mates_said.clear()
+	mate_corners.clear()
 	_names_placed.clear()
 	mouth_said = Rect2()
 	_pulls = pull_lines(cam)
@@ -183,27 +188,13 @@ func _draw() -> void:
 	if my_ship and me.get("seat", "") != "":
 		Outside.signs(self, func(w): return null if cam.is_position_behind(w) else cam.unproject_position(w), Rect2(Vector2.ZERO, size), arena, my_ship)
 
-	# Damaged parts of your own ship: pale under 60%, red under 25%, X when broken.
-	if my_ship:
-		for i in my_ship.types.size():
-			if my_ship.ghost[i]:
-				continue  # Planned part: nothing to mark.
-			var frac: float = my_ship.hp[i] / my_ship.max_hp[i]
-			if frac >= 0.6:
-				continue
-			var world: Vector3 = my_ship.global_transform * my_ship.cell_pos(i)
-			if cam.is_position_behind(world):
-				continue
-			var p := cam.unproject_position(world)
-			var c := Color("d55e00") if frac < 0.25 else Clarity.WORN
-			if frac <= 0.0:
-				draw_line(p + Vector2(-6, -6), p + Vector2(6, 6), c, 2.0)
-				draw_line(p + Vector2(-6, 6), p + Vector2(6, -6), c, 2.0)
-			else:
-				draw_arc(p, 6.0, 0, TAU, 12, c, 2.0)
-			var pn := Clarity.part_name(my_ship.types[i])
-			if me.get("walk", 0) != 0 and not Clarity.under_hud(Rect2(p + Vector2(9, -10), Vector2(8.0 * pn.length(), 16))):
-				draw_string(font, p + Vector2(9, 4), pn, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, c)
+	# Hurt parts of your own ship: the helm's marks (OwnMarks), no rings.
+	if my_ship and my_ship.alive:
+		var middle := cam.unproject_position(my_ship.global_position)
+		var tile := middle.distance_to(cam.unproject_position(my_ship.global_position + cam.global_basis.x * my_ship.CELL))
+		own_hurt.draw(self, my_ship, func(m: int):
+			var w: Vector3 = my_ship.global_transform * my_ship.cell_pos(m)
+			return null if cam.is_position_behind(w) else cam.unproject_position(w), tile, controller.part_trouble)
 
 	# Declared target tile: pulsing gold square on screen, and a lead circle
 	# showing where to point so a shot meets it.
@@ -522,6 +513,8 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 				break
 		if spot != Vector2.INF:
 			e = spot
+		elif label.begins_with("FIRING") and controller._range_hud:   # this one is never drawn under a panel
+			e = controller._range_hud.hit_spot(center, dir, t, Rect2(Vector2.ZERO, size))
 		var side := dir.orthogonal() * 7.0
 		var tri := PackedVector2Array([e + dir * 10.0, e + side, e - side])
 		if friendly:
@@ -564,14 +557,7 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 	elif team == Sides.TRADER and not locked:
 		pass   # no threat, no corners
 	elif friendly and not locked:
-		# Rounded corners, same footprint as the square brackets.
-		var k := r * 0.4
-		for cx in [-1, 1]:
-			for cy in [-1, 1]:
-				var cc := p + Vector2(cx * (r - k), cy * (r - k))
-				var a := Vector2(cx, cy).angle()
-				draw_arc(cc, k, a - PI * 0.25, a + PI * 0.25, 8, dark, 4.5)
-				draw_arc(cc, k, a - PI * 0.25, a + PI * 0.25, 8, col, 2.0)
+		pass   # round corners, once its name has a place: the two never come alone
 	else:
 		var box := Clarity.off_plate(Rect2(p - Vector2(r, r), Vector2(r, r) * 2.0))
 		var k := minf(r, minf(box.size.x, box.size.y) * 0.5) * 0.4
@@ -600,11 +586,24 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 	# (Under the bracket it steps below the Tab health bar, never across it.)
 	# In the gun view it also steps clear of the sight's arms (vision 23 Dec).
 	var reach := name_reach(p, r, Clarity.gun_sight_at if Clarity.gun_pov and Clarity.at_gun else Vector2.INF)
+	# A friend before your target: the target's bracket never gives way, so the
+	# friend's corners go and its name stands beside that bracket (vision, 29 Dec).
+	var mate := friendly and not locked and not diamond
+	var before := Clarity.bracket_now() if mate else Rect2()
+	if before.has_area() and not before.intersects(Rect2(p - Vector2(r, r), Vector2(r, r) * 2.0)):
+		before = Rect2()
 	var spots := name_spots(p, r, reach, lw, health >= 0.0)
 	if _own.has_area():   # first over your own ship, else under it, with a line to its bracket
 		for k in 4:
 			for x: float in [-r, -lw * 0.5, r - lw]:
 				spots.append(Vector2(p.x + x, _own.position.y - 12.0 - 26.0 * k))
+	if before.has_area():
+		var y := clampf(p.y + 5.0, before.position.y + 16.0, before.end.y)
+		spots.clear()
+		for dy: float in [0.0, 22.0, -22.0, 44.0]:
+			spots.append(Vector2(before.end.x + 14.0, y + dy))
+			spots.append(Vector2(before.position.x - 14.0 - lw, y + dy))
+	var named := false
 	for lp: Vector2 in spots:
 		var lr := Rect2(lp + Vector2(0, -13), Vector2(lw, 16))
 		if sign_w > 0.0:   # as high as the sign, and as much farther from the bracket
@@ -643,8 +642,20 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 			NearEnd.before(self, lp, 13, weak, friendly)
 			lp.x += ring_w
 		Clarity.name_dist(self, font, lp, label, col, 13, 4, 0.8)
+		named = true
+		if mate:
+			mates_said.append([label, plate, before])
 		break
-	if health >= 0.0:
+	if mate and named and not before.has_area():
+		var k := r * 0.4   # rounded corners, same footprint as the square brackets
+		for cx in [-1, 1]:
+			for cy in [-1, 1]:
+				var cc := p + Vector2(cx * (r - k), cy * (r - k))
+				var a := Vector2(cx, cy).angle()
+				draw_arc(cc, k, a - PI * 0.25, a + PI * 0.25, 8, dark, 4.5)
+				draw_arc(cc, k, a - PI * 0.25, a + PI * 0.25, 8, col, 2.0)
+		mate_corners.append(Rect2(p - Vector2(r, r), Vector2(r, r) * 2.0))
+	if health >= 0.0 and not before.has_area():
 		Clarity.health_bar(self, p + Vector2(0, r + 7.0), maxf(36.0, r * 2.0), health)
 
 

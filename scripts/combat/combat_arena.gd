@@ -1840,9 +1840,11 @@ func _on_ship_destroyed(ship: Node) -> void:
 	var stays := Hulk.stays(self, ship)
 	if stays:
 		_wreck_fx.rpc(ship.ship_id)
+	var told := []   # who was aboard has the story of their own
 	for peer in crew:
 		if crew[peer].ship == ship.ship_id or crew[peer].walk == ship.ship_id:
 			_kill(peer)
+			told.append(peer)
 			crew[peer]["cause"] = str(ship.get_meta("last_harm", ""))
 			if crew[peer]["cause"] == ShipSystems.CHARGE_HARM and crew[peer].team != ship.team:
 				crew[peer]["cause"] = "charge_ship"   # a boarder: it was not their ship
@@ -1864,6 +1866,7 @@ func _on_ship_destroyed(ship: Node) -> void:
 			economy.ship_lost(ship)   # parts and cargo stay aboard the wreck
 	elif not match_rules and not tutorial and not _slot_left(ship.team, ship.get_meta("slot", 0)):
 		_rebuild_queue.append({"team": ship.team, "design": ship.design_name, "slot": ship.get_meta("slot", 0), "at": _time + Defs.SHIP_REBUILD_TIME, "was": ship.ship_id})
+	_tell_lost(ship, told, stays)
 	if stays:
 		Hulk.start(self, ship)
 		return
@@ -5263,6 +5266,26 @@ func _notice(text: String) -> void:
 		controller._show_notice(text.replace("{shells}", Keybinds.label("shells")))   # your key, not the host's
 
 
+## A ship of the team is lost: told once to everybody of it who was not aboard and
+## cannot save the wreck (those read IS A WRECK), with the name of who flew it.
+func _tell_lost(s: Node, told: Array, stays: bool) -> void:
+	if s.has_meta("lab_crew") or s.has_meta("post") or Respawn.is_base(s) or team_out(s.team):
+		return
+	for p: int in crew:
+		if crew[p].team == s.team and not p in told and BotBoard.person(crew[p]) and not (stays and Hulk.can_reach(self, p, s)):
+			var text := Hulk.lost_words(s, p)
+			if p == multiplayer.get_unique_id():
+				_ship_lost(text)
+			elif multiplayer.get_peers().has(p):
+				_ship_lost.rpc_id(p, text)
+
+
+@rpc("authority", "reliable")
+func _ship_lost(text: String) -> void:
+	if controller:
+		controller.plates.lost(text, controller._plate_t)
+
+
 ## The small white line under the news: nothing you must act on.
 @rpc("authority", "reliable")
 func _small(text: String) -> void:
@@ -6526,17 +6549,14 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 		controller.on_my_impact(kind, text)
 	if controller and controller._fx:
 		controller._fx.on_impact(pos, kind, rel, col, target_ship, module, dmg, broke, weapon, through)
-	# Range cues + hit confirm / got-hit (clarity: readable in the main view).
+	# Range cues + hit confirm (clarity: readable in the main view).
 	if controller and kind != IMPACT_MISS:
 		if rel == REL_ME or rel == REL_CREW:
 			Clarity.hit_confirm = 0.32
 			Clarity.hit_confirm_broke = broke
 		var mine_s = ships.get(controller.my().get("ship", 0))
-		if mine_s and target_ship == mine_s.ship_id and rel == REL_ENEMY:
-			Clarity.got_hit = 0.45 if not broke else 0.7
-			Clarity.got_hit_dir = (pos - mine_s.global_position).normalized()
-			if broke:
-				CameraShake.request(pos, 0.4, 12.0, "broke")
+		if mine_s and target_ship == mine_s.ship_id and rel == REL_ENEMY and broke:
+			CameraShake.request(pos, 0.4, 12.0, "broke")
 
 
 var _float_stack := {}
