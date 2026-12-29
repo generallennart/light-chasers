@@ -334,6 +334,7 @@ func _refit_checks(b: Node) -> void:
 	now = arena.ships[id]
 	_rounds_kept(b)
 	_grown(b)
+	_tank_waits(b)
 	_moved(b)
 	arena.crew = crew_was
 	arena.avatar_pos.erase(991)
@@ -450,6 +451,46 @@ func _moved(b: Node) -> void:
 		now.alive = false
 		arena.ships.erase(id)
 		now.queue_free()
+
+
+## Until its medbay stands a growing ship is one without a medbay: its bridge must
+## not pay for the respawn tank meanwhile (cold run, 29 Dec: 3 of 12 batteries left).
+## Launched before that, away from the yard, it pays like any other.
+func _tank_waits(b: Node) -> void:
+	var id: int = arena.spawn_design(0, "Ranger", b.global_position + Vector3(0, b.radius + 40.0, 0), 0.0, 0, {}, econ.sys_of(b))
+	arena.crew[990] = {"team": 0, "ship": id, "seat": "helm", "walk": 0, "dead": 0.0}
+	econ.prints.clear()
+	econ.set_materials(b, {"ferrite": 3000.0, "volatiles": 900.0})
+	var why: String = RefitYard.order(econ, 990, id, DesignLib.get_design("Vanguard"))
+	econ._step_prints(0.01)
+	var s: Node = arena.ships[id]
+	var j: Dictionary = econ.prints[0] if not econ.prints.is_empty() else {"order": []}
+	var last: int = range(j.order.size()).filter(func(k): return j.order[k] >= 0 and Defs.family(s.types[j.order[k]]) in Respawn.STATIONS).pop_back() if why == "" else -1
+	for list in ["order", "costs", "works"]:   # the medbay comes last
+		j[list].append(j[list].pop_at(last))
+	for i in 400:
+		if j.next >= j.order.size() - 1:
+			break
+		if i % 20 == 0:
+			econ.set_materials(b, {"ferrite": 900.0, "volatiles": 400.0})
+		j.work = minf(j.work, j.works[j.next])   # one part at a time: not the medbay in the same step
+		econ._step_prints(1.0)
+	var c: int = Supply.cockpit_of(s)
+	var tank := func() -> float:
+		var was: float = s.store[c]
+		for i in 100:
+			Supply._clone_drain(s, 1.0, arena)
+		return was - s.store[c]
+	var waits: float = tank.call()
+	var full: bool = is_equal_approx(s.store[c], s.store_max[c])
+	var there: String = Respawn.station(s).why
+	econ.prints.clear()   # it leaves the yard with the medbay only planned
+	var left: float = tank.call()
+	_check(why == "" and Respawn.clone_cockpit(s) and waits == 0.0 and full and there == "" and left > 1.0,
+		"the bridge stays full while the yard has the medbay left to build, and you can wake up there; away from the yard the tank takes %.1f in 100 s (in the yard %.1f, %.1f of %.0f, %s)" % [left, waits, s.store[c] + left, s.store_max[c], [why, there]])
+	s.alive = false
+	arena.ships.erase(id)
+	s.queue_free()
 
 
 ## A ship may grow into a bigger class, but never for less than the recipe of what it
