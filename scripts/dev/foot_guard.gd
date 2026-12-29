@@ -879,6 +879,10 @@ func _stays_chosen() -> String:
 	spots.sort_custom(func(a, b): return absf(a.distance_to(f) - a.distance_to(c)) < absf(b.distance_to(f) - b.distance_to(c)))
 	var words := {}
 	for k in 12:
+		_foe.global_position = _me.global_position + Vector3(0, 0, -9000)   # no fight: the empty cockpit is no order then
+		_me.battle_left = 0.0
+		_me.set_meta("foe_hit_t", -100.0)
+		_me.last_hit = -100.0
 		_me.fires = {f: 0.6}
 		ctl._walk_pos = ShipInterior.tile_center(spots[k % mini(3, spots.size())])
 		await _wait(0.1)
