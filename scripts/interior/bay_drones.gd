@@ -161,7 +161,7 @@ static func hurt(arena: Node, s: Node, i: int, damage: float, by: int) -> void:
 		CrewDrones.died(s, "", i)
 	s.remove_meta("bay_want_%d" % i)
 	arena.log_event("bay_drone_killed", {"ship": s.display_name(), "kind": d.kind, "by": by})
-	arena.bay_drone_gone.rpc(s.ship_id, s.global_transform.affine_inverse() * OutDrones.world(s, d) if OutDrones.is_out(d.kind) else d.at)
+	arena.bay_drone_gone.rpc(s.ship_id, s.global_transform.affine_inverse() * OutDrones.world(s, d) if OutDrones.is_out(d.kind) else d.at, d.kind == "crew")
 
 
 ## A docked ship buys missing bodies (economy, like spare rounds).
@@ -673,6 +673,8 @@ static func look(s: Node) -> void:
 		elif not s.house_drones.has(i):
 			if figs[i].get_meta("home", false) or not s.alive:
 				figs[i].queue_free()
+			elif figs[i].has_meta("race"):   # a person falls, a machine comes apart
+				RoomArt.crew_fall(figs[i], figs[i].position.y - ShipInterior.BODY_Y)
 			else:
 				WalkerArt.fall_apart(figs[i])
 			figs.erase(i)
@@ -683,8 +685,11 @@ static func look(s: Node) -> void:
 			continue
 		var f: Node3D = figs.get(i)
 		if f == null:
-			f = WalkerArt.figure(s.team, "mend" if d.kind == "crew" else d.kind)
-			f.get_meta("now")["off"] = 1.0       # it unfolds
+			if d.kind == "crew":
+				f = RoomArt.crew_figure(s.team, "mate")
+			else:
+				f = WalkerArt.figure(s.team, d.kind)
+				f.get_meta("now")["off"] = 1.0       # it unfolds
 			f.position = d.at
 			f.rotation.y = d.yaw
 			s.interior.add_child(f)
@@ -700,6 +705,8 @@ static func look(s: Node) -> void:
 		f.set_meta("gone", float(f.get_meta("gone", 0.0)) + made)
 		if d.kind == "crew":
 			MateSound.step(s, f, d, made)
+			_crewmate(f, d, made / delta if delta > 0.0 else 0.0, now)
+			continue
 		var going: bool = made > 0.25 * delta and delta > 0.0
 		var state: String = d.job if not d.job in ["", "carry"] else ("walk" if going else "stand")
 		if d.job == "aim" and f.get_meta("job", "") != "aim":
@@ -711,6 +718,17 @@ static func look(s: Node) -> void:
 		if delta > 0.0:
 			WalkerArt.pose(f, state, now, f.get_meta("gone"), delta, going)
 	s.interior.set_meta("bay_figs", figs)
+
+
+## A hired crewmate on foot: walks, stands, and what it carries is in its arms.
+static func _crewmate(f: Node3D, d: Dictionary, speed: float, now: float) -> void:
+	var spd: float = lerpf(float(f.get_meta("spd", 0.0)), speed, 0.2)
+	f.set_meta("spd", spd)
+	var has: String = ["", "cell", "shell"][int(d.get("has", 0))]
+	if str(f.get_meta("holds", "")) != has:
+		f.set_meta("holds", has)
+		RoomArt.crew_hold(f, CrewProps.make_stack(has, 1) if has != "" else null, "carry")
+	RoomArt.crew_pose(f, "carry" if has != "" else ("walk" if spd > 0.3 else "idle"), spd, now)
 
 
 ## Every peer: a hand shot left `from`; if a watch drone stands there, it was its own.

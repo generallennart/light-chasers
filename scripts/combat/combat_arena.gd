@@ -204,6 +204,10 @@ func _ready() -> void:
 			var hs: Node = load("res://scripts/dev/hired_shots.gd").new()
 			hs.arena = self
 			add_child(hs)
+		if a.begins_with("--mate-shots="):
+			var hm: Node = load("res://scripts/dev/mate_shots.gd").new()
+			hm.arena = self
+			add_child(hm)
 		if a.begins_with("--cut-bench="):
 			var cb: Node = load("res://scripts/dev/cut_bench.gd").new()
 			cb.arena = self
@@ -2280,10 +2284,23 @@ func bay_drone_shoots(s: Node, from: Vector3, p: int) -> void:
 	_drone_hits(s, from + Vector3(0, 0.4, 0), p, BayDrones.WATCH_DAMAGE, "WATCH DRONE", ceili(BayDrones.HP.watch / Defs.PISTOL_DAMAGE))
 
 
-## Every peer: a drone out of a bay burst.
+## Every peer: a drone out of a bay burst, or a person without a player fell.
 @rpc("authority", "call_local", "reliable")
-func bay_drone_gone(ship_id: int, at: Vector3) -> void:
+func bay_drone_gone(ship_id: int, at: Vector3, person := false) -> void:
 	var s = ships.get(ship_id)
+	if person:   # no sparks and no metal: they fall (a boarder's figure here, a crewmate's in BayDrones.look)
+		for p in _avatars.keys():
+			var a = _avatars[p]
+			if is_instance_valid(a) and a.has_meta("bot") and s != null and a.get_parent() == s.interior and a.position.distance_to(at) < 2.0:
+				_avatars.erase(p)
+				a.get_node("NameTag").visible = false
+				var body: Node3D = a.get_node("Body")
+				FoeGhost.put(body, false, Color.WHITE)
+				body.reparent(s.interior)
+				a.queue_free()
+				RoomArt.crew_fall(body, at.y - Interior.BODY_Y)
+				break
+		return
 	if s != null and s.alive and at.length() <= s.radius:
 		_floor_heard("drone_break", ship_id, at)
 	elif s != null and s.alive and DisplayServer.get_name() != "headless" and _seen_by_ear(s):
@@ -4610,8 +4627,8 @@ func _update_avatars() -> void:
 		HandSound.step(self, s, peer, a, Interior.tile_of(target), hands,
 			fixing or peer != multiplayer.get_unique_id() and hands.get("kind", "") in ["repair", "fire", "breach", "sabotage"])
 		a.rotation = Vector3(0, avatar_pos[peer][2], 0)
-		if c.has("bot"):   # a drone's body: nothing in its hands
-			RoomArt.drone_pose(a.get_node("Body"), "work", Time.get_ticks_msec() / 1000.0)
+		if c.has("bot"):   # nothing in their hands
+			RoomArt.crew_pose(a.get_node("Body"), "walk" if spd > 0.3 else "idle", spd, Time.get_ticks_msec() / 1000.0)
 			a.visible = inside.detail >= 2
 			var own: Array = avatar_pos.get(multiplayer.get_unique_id(), [0, Vector3.ZERO])
 			FoeGhost.put(a.get_node("Body"), own[0] == c.walk and c.team != crew[multiplayer.get_unique_id()].team and FoeGhost.shows(own[1], target), Clarity.glow(c.team))
@@ -4787,7 +4804,13 @@ static func _wear_core(body: Node3D, team: int) -> void:
 
 
 func _other_race(a: Node3D, peer: int) -> bool:
-	return crew.has(peer) and str(a.get_node("Body").get_meta("race", "human")) != str(crew[peer].get("race", "human"))
+	return crew.has(peer) and str(a.get_node("Body").get_meta("race", "human")) != _race_of(peer)
+
+
+## A boarder without a player: as at the station it came from (CrewDrones.body).
+func _race_of(peer: int) -> String:
+	var c: Dictionary = crew.get(peer, {})
+	return "mate" if c.has("bot") and int(c.get("team", 0)) > 3 else str(c.get("race", "human"))
 
 
 ## The word over somebody aboard: an enemy is never called crew (vision, 24 Dec);
@@ -4806,10 +4829,10 @@ func _make_avatar(peer: int, team: int) -> Node3D:
 	var a := Node3D.new()
 	a.set_meta("team", team)
 	var bot := BotBoard.is_bot(self, peer)
-	var body := RoomArt.drone_figure(team) if bot else RoomArt.crew_figure(team, str(crew.get(peer, {}).get("race", "human")))
+	var body := RoomArt.crew_figure(team, _race_of(peer))
 	body.name = "Body"
 	if bot:
-		body.position.y = BotBoard.STANDS
+		a.set_meta("bot", true)
 	a.add_child(body)
 	var tag := Label3D.new()
 	tag.text = _tag_word(peer)
