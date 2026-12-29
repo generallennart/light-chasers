@@ -355,6 +355,12 @@ const WEAPONS := {
 		"charge": 5.0, "range": 960.0, "fuel": 1.6, "dmg_vs_shield": 0.5, "splash": 0.0,
 		"battery": 4, "arc": 180.0, "pierce": 0, "barrels": 2, "look": "bolt", "size": [0.4, 9.0], "color": Color("ff5252"),
 		"tracks": ["Frigate", "Juggernaut", "Behemoth"]},
+	# What a person's roof gun goes on with once its hard shells are gone (BattleStations.PLAIN).
+	# With 9 a bolt three Rangers by hand opened 0 of 3 vaults, with nothing 5 of 8 (controls, 29 Dec).
+	"laser_plain": {"type": Dmg.LASER, "damage": 3.0, "burst": 3, "burst_gap": 0.14, "speed": 480.0,
+		"charge": 5.0, "range": 960.0, "fuel": 1.6, "dmg_vs_shield": 0.5, "splash": 0.0,
+		"battery": 4, "arc": 180.0, "pierce": 0, "barrels": 2, "look": "bolt", "size": [0.3, 7.0], "color": Color("ff5252"),
+		"tracks": ["Frigate", "Juggernaut", "Behemoth"]},
 	# What it fires at battle stations (BattleStations), while its shells last.
 	"laser_shell": {"type": Dmg.LASER, "damage": 36.0, "burst": 3, "burst_gap": 0.14, "speed": 480.0,
 		"charge": 5.0, "range": 960.0, "fuel": 1.6, "dmg_vs_shield": 0.5, "splash": 0.0,

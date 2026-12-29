@@ -1270,7 +1270,7 @@ func _stations_check() -> void:
 	op.remove_meta("bench_hand")
 	op.get_meta("battle").shells = shells0
 	op.get_meta("battle").plain.clear()
-	_check(by_hand == [["", 1.0, "laser_shell", 1], ["HARD SHELLS LEFT: 10", 1.0, "laser_shell", 1], ["HARD SHELLS LEFT: 2", 1.0, "laser_shell", 1], ["HARD SHELLS GONE, PLAIN BOLTS: NEW ONES ONCE THE BIG SHIP IS GONE", 1.0, "laser_heavy", 1]],
+	_check(by_hand == [["", 1.0, "laser_shell", 1], ["HARD SHELLS LEFT: 10", 1.0, "laser_shell", 1], ["HARD SHELLS LEFT: 2", 1.0, "laser_shell", 1], ["HARD SHELLS GONE, WEAK BOLTS: NEW ONES ONCE THE BIG SHIP IS GONE", 1.0, "laser_plain", 1]],
 		"a person at the roof guns reads what shells are left and goes on with plain bolts (%s)" % [by_hand])
 	big.global_position = op.global_position + Vector3(5000, 0, 0)
 	big.net_pos = big.global_position
@@ -1357,7 +1357,7 @@ func _stations_check() -> void:
 		op.get_meta("battle").shells[r] = 0.0
 	op.get_meta("battle").until = Defs.game_time() - 1.0
 	var gone_words := BattleStations.shell_words(op, roof)
-	_check(gone_words == "HARD SHELLS GONE, PLAIN BOLTS: REST THE GUN 20 s FOR NEW ONES", "with no big ship near the seat says how hard shells come back (%s)" % gone_words)
+	_check(gone_words == "HARD SHELLS GONE, WEAK BOLTS: REST THE GUN 20 s FOR NEW ONES", "with no big ship near the seat says how hard shells come back (%s)" % gone_words)
 	arena.crew[1] = {"team": 0, "ship": 0, "seat": "", "walk": op.ship_id, "carry": 0, "hp": 100.0, "dead": 0.0}
 	var left: float = fed.call(20.0)
 	_check(held == 0.0 and rested == snappedf(20.0 / BattleStations.REFILL, 0.1) and left == rested, "its shells come back once nobody sits there or the gun has rested 20 s: firing %.1f, resting %.1f, empty seat %.1f after 20 s" % [held, rested, left])

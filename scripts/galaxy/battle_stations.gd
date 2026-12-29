@@ -10,6 +10,7 @@ class_name BattleStations
 
 const GUN := "laser_heavy"        # the part; its "tracks" are the classes that count, its "range" the reach
 const SHELL := "laser_shell"      # what it fires at battle stations
+const BOLT := "laser_plain"       # what a person's gun goes on with after them
 const SHELLS := 16                # volleys ready in each gun: 80 s
 const SLOW := 16.0                # charges per volley once they are gone: the odd shell
 const STAY := 20.0                # s until it stands down after the last big ship left
@@ -98,7 +99,7 @@ const SEEN := 60.0                # s raiders read that a roof gun follows small
 ## that somebody turns this gun by hand. Raiders are told what they could see, never
 ## who sits where (vision, 29 Dec).
 static func saw_shot(arena: Node, b: Node, weapon: String, pos: Vector3, vel: Vector3, seat: String) -> void:
-	if not weapon in [SHELL, GUN] or b == null or not has(b) or on(b, arena):   # with a frigate about, the staff fire them too
+	if not weapon in [SHELL, BOLT] or b == null or not has(b) or on(b, arena):   # with a frigate about, the staff fire them too
 		return
 	for s in arena.ships.values():
 		var way: Vector3 = s.global_position - pos
@@ -207,12 +208,14 @@ static func shell_words(base: Node, guns: Array) -> String:
 	if left > 0:
 		return "HARD SHELLS LEFT: %d" % left
 	# How they come back (vision, 29 Dec). Both roof guns are one seat: there is no other to change to.
-	return "HARD SHELLS GONE, PLAIN BOLTS: " + ("NEW ONES ONCE THE BIG SHIP IS GONE" if on(base, base.arena_node) else "REST THE GUN %d s FOR NEW ONES" % int(STAY))
+	return "HARD SHELLS GONE, WEAK BOLTS: " + ("NEW ONES ONCE THE BIG SHIP IS GONE" if on(base, base.arena_node) else "REST THE GUN %d s FOR NEW ONES" % int(STAY))
 
 
 ## The weapon part i fires with just now.
 static func weapon(base: Node, i: int, arena: Node) -> String:
-	return SHELL if base.types[i] == GUN and not base.get_meta("battle", {}).get("plain", {}).get(i, false) and (on(base, arena) or by_hand(base, i)) else str(Defs.MODULES[base.types[i]].weapon)
+	if base.types[i] == GUN and base.get_meta("battle", {}).get("plain", {}).get(i, false) and by_hand(base, i):
+		return BOLT
+	return SHELL if base.types[i] == GUN and (on(base, arena) or by_hand(base, i)) else str(Defs.MODULES[base.types[i]].weapon)
 
 
 ## Share of a hit on the vault that gets through the shutters.
