@@ -86,7 +86,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _gun_window, _gun_tab, _news_names, _lone, _lone_own, _one_page, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _arrives, _jumped, _dies]:   # the ones that move the ship away last
+	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _gun_window, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _lone_raid, _arrives, _jumped, _dies]:
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -5031,6 +5031,175 @@ func _alarm(words: String, cause: Callable, warning: bool, still: String) -> Str
 	return "" if on == warning and ink == Color.WHITE else "in a fight '%s' stands on the %s plate, its words %s" % [words, "warning" if on else "plain", ink]
 
 
+## Alone in your own Outpost while it is shot at (vision, 29 Dec): the broken
+## reactor, then a gun that reaches a raider, then your ship. Holes, fires and
+## broken parts elsewhere are orders only from the third person on.
+func _lone_raid() -> String:
+	var b: Node = arena.match_rules.home_base(int(_me.team))
+	var over: Control = _ctl._crew_overlay
+	var fam := func(f: String) -> Array: return range(b.types.size()).filter(func(k): return Defs.family(b.types[k]) == f)
+	var core: int = fam.call("reactor")[0]
+	var tiles: Array = ShipInterior.reachable(b, ShipInterior.nearest_walkable(b, b.cells[core])).keys().filter(func(t): return ShipInterior.walkable(b, t))
+	var gun_at: Array = b.seats().map(func(q): return ShipInterior.seat_tile(b, q))
+	# I stand where no gun is, the hole and the fire are rooms away.
+	var apart := func(t: Vector3i, from: Array) -> bool: return from.all(func(q): return not Hazards.same_room(b, t, q) and Vector3(t - q).length() > 2.5)
+	var here: Vector3i = tiles.filter(func(t): return apart.call(t, gun_at + [b.cells[core]]))[0]
+	var away: Array = tiles.filter(func(t): return apart.call(t, gun_at + [b.cells[core], here]))
+	var foe: Node = await _foe("Vanguard", b.global_position + Vector3(0, 0, -300))
+	foe.system = b.system
+	foe.set_meta("tutorial_safe", true)
+	b.set_meta("tutorial_safe", true)
+	var stands := [Vector3(0, 0, -300)]
+	var st := {"holes": {}, "fires": {}, "broken": []}
+	var was: PackedFloat32Array = b.hp.duplicate()
+	_hold = func() -> void:
+		if is_instance_valid(foe):
+			foe.global_position = b.global_position + stands[0]
+			foe.velocity = Vector3.ZERO
+		for i in b.hp.size():
+			b.hp[i] = 0.0 if i in st.broken else was[i]
+		b.fires = st.fires.duplicate()
+		b.breaches = st.holes.duplicate()
+		for q: Vector3i in tiles:   # the words are looked at, not the air
+			b.air[q] = 100.0
+		if stands[0] != Vector3.ZERO:
+			ShipSystems.mark_foe_hit(b, 1 - int(b.team))
+			b.set_meta("last_action", Defs.game_time())
+	var raid := _hold
+	arena._put_on_foot(1, b.ship_id, ShipInterior.tile_center(here))
+	arena._sync_crew.rpc(arena.crew)
+	# From which side do guns reach it, and where is it past them all?
+	var hit := Vector3.ZERO
+	for d: Vector3 in [Vector3(0, 0, -300), Vector3(0, 0, 300), Vector3(300, 0, 0), Vector3(-300, 0, 0), Vector3(0, 250, 0), Vector3(200, 100, 200)]:
+		stands[0] = d
+		await _wait(0.6)
+		var reach: Array = b.seats().filter(func(q): return q.begins_with("gun") and IdleGun.bears(arena, b, q) == 1)
+		print("[raid] a raider at %s: %s reach it" % [d, reach])
+		if reach.size() >= 2:
+			hit = d
+			break
+	if hit == Vector3.ZERO:
+		return "no place where two guns of the Outpost reach a raider"
+	var out := ""
+	var mates := []
+	# A ship at the dock goes first (vision, 29 Dec): with an enemy aboard it, or
+	# somebody in its seat, there is none.
+	var docked: Array = arena.ships.values().filter(func(o): return o.alive and o.team == b.team and not Respawn.is_base(o) and (arena.economy.is_parked(o.ship_id) or Respawn.at_dock(arena, o, b)))
+	if docked.is_empty():
+		return "no ship at the dock to be sent to"
+	docked.sort_custom(func(x, y): return [BaseRaid.worth(x), x.ship_id] > [BaseRaid.worth(y), y.ship_id])
+	var best: Node = docked[0]
+	var free := func(yes: bool, foe_in: bool) -> void:
+		for k in docked.size():
+			arena.crew.erase(60 + k)
+			arena.avatar_pos.erase(60 + k)
+			if not yes:
+				arena.crew[60 + k] = {"team": int(b.team), "ship": docked[k].ship_id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+			elif foe_in:
+				arena.crew[60 + k] = {"team": 1 - int(b.team), "ship": 0, "seat": "", "walk": docked[k].ship_id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+				arena.avatar_pos[60 + k] = [docked[k].ship_id, Vector3.ZERO, 0.0]
+	for what: String in ["ship", "ship, own room", "ship, two", "ship, foe aboard", "reactor", "whole", "holes", "own room", "two", "past", "three", "over"]:
+		free.call(what.begins_with("ship"), what == "ship, foe aboard")
+		arena.crew[1]["hold"] = 0.0   # I left my ship long ago
+		st.holes = {} if what == "whole" else {away[0]: 0.0}
+		st.fires = {} if what == "whole" else {away[-1]: 0.6}
+		st.broken = [fam.call("cargo")[0]] if what != "whole" else []
+		if what == "reactor" or what.begins_with("ship") and what != "ship, foe aboard":
+			st.broken.append(core)
+		if what.ends_with("own room"):
+			st.holes[here] = 0.0
+		stands[0] = Vector3(0, -2500, 0) if what in ["past", "three"] else Vector3.ZERO if what == "over" else hit
+		for p in mates:
+			arena.crew.erase(p)
+			arena.avatar_pos.erase(p)
+		mates = [88] if what.ends_with("two") else [88, 89] if what == "three" else []
+		for k in mates.size():
+			arena.crew[mates[k]] = {"team": int(b.team), "ship": 0, "seat": "", "walk": b.ship_id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+			arena.avatar_pos[mates[k]] = [b.ship_id, ShipInterior.tile_center(away[(k + 1) * away.size() / 3]), 0.0]
+		if what == "over":
+			foe.global_position = b.global_position + Vector3(0, 20000, 0)
+			stands[0] = Vector3(0, 20000, 0)
+			_hold = func() -> void:
+				b.breaches = st.holes.duplicate()
+				b.fires = st.fires.duplicate()
+				foe.global_position = b.global_position + stands[0]
+				b.set_meta("foe_hit_t", -100.0)
+				b.set_meta("last_action", -100.0)
+		await _wait(4.0 if what in ["past", "over"] else 2.6)
+		b.air[here] = 100.0
+		await _snap("lone_" + what.replace(" ", "_"))
+		var first: String = str(over.troubles_said[0]) if not over.troubles_said.is_empty() else ""
+		var acts: Array = _ctl.walk_info.get("acts", [])
+		var kinds: Array = over.jobs.values().map(func(j): return j[1])
+		print("[raid] %s: arrow %s '%s', jobs %s, first row %s" % [what, first, over.job_said, kinds, acts.slice(0, 1)])
+		var good := false
+		var fly: bool = not acts.is_empty() and str(acts[0][1]) == "take the %s at the dock" % best.design.name
+		match what:
+			"ship": good = first == "" and over.job_said == "" and fly
+			"ship, own room": good = first == "HULL BREACH" and not fly
+			"ship, two":   # the one with the smaller number is me: the friend mends the reactor or takes a gun
+				good = first == "" and fly and BaseRaid.flier(arena, b) == 1 and not over.share.has_job(1)
+			"ship, foe aboard": good = first == "GUN" and not fly
+			"whole", "holes": good = first == "GUN" and over.job_said.begins_with("TO GUN ") and not kinds.any(func(k): return k in ["FIRE", "HULL BREACH", "BROKEN"])
+			"reactor": good = first == "BROKEN" and over.job_part == core and "GUN" in kinds
+			"own room": good = first == "HULL BREACH" and ShipInterior.tile_of(ShipInterior.tile_center(over.job_at)) == here
+			"two": good = first == "GUN" and over.share.has_job(88) and over.share.job_of(88) != over.job_part and over.jobs[over.share.job_of(88)][1] == "GUN"
+			"past": good = first == "" and over.job_said == "" and not fly
+			"three": good = kinds.size() == 1
+			"over": good = first in ["FIRE", "HULL BREACH"]
+		if not good:
+			out = "a raid on my Outpost, %s: the arrow says %s '%s', jobs %s, rows %s" % [what, first, over.job_said, kinds, acts]
+			break
+	free.call(true, false)
+	if out == "":
+		await _wait(6.5)   # the news of the raid before it has gone
+		arena._warn_base(b, "YOUR OUTPOST UNDER ATTACK", "in Sentir")
+		await _wait(0.6)
+		await _snap("lone_here")
+		if _ctl.notice_now() != "YOUR OUTPOST UNDER ATTACK: here":
+			out = "I stand in my Outpost under fire and the news says '%s'" % _ctl.notice_now()
+	# Y is that ship only while its row stands (vision, 29 Dec): it counts down
+	# after a change of ship, and with an enemy aboard the key is the yard again.
+	var yard: Node = arena.economy.view.hud
+	for what: String in ["foe aboard", "cooling", "ready"] if out == "" else []:
+		st.holes = {}
+		st.fires = {}
+		st.broken = []
+		stands[0] = hit
+		_hold = raid
+		free.call(true, what == "foe aboard")
+		arena.crew[1]["hold"] = 8.0 if what == "cooling" else 0.0
+		await _wait(1.5)
+		var row: Array = (_ctl.walk_info.get("acts", []) + [["", ""]])[0]
+		await _snap("dock_" + what.replace(" ", "_"))
+		_press_key(KEY_Y, true)
+		_press_key(KEY_Y, false)
+		await _wait(0.9)
+		var at: Dictionary = arena.crew[1]
+		var open: bool = yard.panel_open()
+		print("[raid] Y, %s: the row %s, the yard open %s, I am in ship %d seat '%s' (the best is %d)" % [what, row, open, int(at.ship), at.seat, best.ship_id])
+		var good := false
+		match what:
+			"foe aboard": good = open and int(at.ship) != best.ship_id and not str(row[1]).begins_with("take the ")
+			"cooling": good = not open and int(at.ship) != best.ship_id and str(row[1]).begins_with("take the %s at the dock IN " % best.design.name)
+			"ready": good = not open and int(at.ship) == best.ship_id and at.seat == "helm"
+		if open:
+			_press_key(KEY_Y, true)
+			_press_key(KEY_Y, false)
+		if not good:
+			out = "Y under fire, %s: the row says %s, the yard is open %s, I sit in ship %d '%s'" % [what, row, open, int(at.ship), at.seat]
+			break
+	# At a gun a crewmate holds: one key takes the seat.
+	if out == "":
+		arena._put_on_foot(1, b.ship_id, ShipInterior.tile_center(ShipInterior.nearest_walkable(b, ShipInterior.seat_tile(b, "gun1"))))
+		arena._sync_crew.rpc(arena.crew)
+		await _wait(0.8)
+		if not "gun1" in arena.drone_seats(b) or not _ctl.walk_info.get("acts", []).any(func(a): return str(a[1]).begins_with("MAN GUN")):
+			out = "a crewmate at gun 1 (%s), and I read %s" % [arena.drone_seats(b), _ctl.walk_info.get("acts", [])]
+	_hold = Callable()
+	return out
+
+
 ## On foot in your own Outpost: with nothing wrong no arrow, and the way to a
 ## ship is the first row; a fire, a broken machine or an attack brings the
 ## arrow back (vision, 28 Dec).
@@ -5075,7 +5244,7 @@ func _calm_base() -> String:
 		await _snap("base_" + what.replace(" ", "_"))
 		var acts: Array = _ctl.walk_info.get("acts", [])
 		var first: bool = not acts.is_empty() and acts[0][0] == "Y"
-		var calm: bool = what in ["calm", "calm again", "mended", "sealed", "boarder gone"]
+		var calm: bool = what in ["calm", "calm again", "mended", "sealed", "boarder gone", "attacked"]   # attacked, and no gun reaches anybody: your ship first (vision, 29 Dec)
 		print("[hints] Outpost %s: arrow '%s', troubles %s, rows %s" % [what, over.job_said, over.troubles_said, acts])
 		if calm != first or calm != (over.job_said == "" and over.troubles_said.is_empty()):
 			out = "in the Outpost, %s: the arrow says '%s' %s, the rows are %s" % [what, over.job_said, over.troubles_said, acts]

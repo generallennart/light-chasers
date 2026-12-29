@@ -2097,6 +2097,20 @@ var _tab_freed := false
 var walk_info := {}
 
 
+## Under fire in your own Outpost Y is the ship at the dock while its row stands
+## (vision, 29 Dec), at any other time the yard. True: the key is used up.
+func take_docked() -> bool:
+	var me := _my()
+	var take: Array = walk_info.get("take", []) if int(me.get("walk", 0)) != 0 and me.get("seat", "") == "" else []
+	if take.is_empty() or arena.ships.get(take[1]) == null:
+		return false
+	if take[2]:
+		arena.request_seat.rpc_id(1, take[1], "helm")
+	return true
+
+
+
+
 ## Station broken last frame, per seat of the ship you are on (for banners).
 var _broken_seen := {}
 var _broken_ship := 0
@@ -3882,6 +3896,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 		# Compact views: the walk HUD draws status chips and key caps at the
 		# screen edges (clarity/walk_hud.gd); the text block stays empty.
 		var acts := []
+		var take := []
 		for k in range(1, lines.size()):
 			var ln: String = lines[k]
 			if ln.begins_with("ALERT:"):
@@ -3894,8 +3909,11 @@ func _walk_hud(ship: Node, target: int) -> String:
 		if friendly and ship.design.get("base", false) and arena.economy:
 			# Respawned at base (G: no free ship): the way back into the fight.
 			# With nothing wrong here it is what you want: the first row (vision, 28 Dec).
-			acts.insert(0 if _crew_overlay.calm_base(ship) else acts.size(), ["Y", arena.economy.rejoin_hint(int(me.get("team", 0)))])
-		walk_info = {"ship": ship.ship_id, "friendly": friendly, "hp": me.get("hp", 100.0), "acts": acts}
+			var ways: String = arena.economy.rejoin_hint(int(me.get("team", 0)))
+			var team := int(me.get("team", 0))
+			take = BaseRaid.row(arena, ship, multiplayer.get_unique_id()) if _crew_overlay.troubles_said.is_empty() and BaseRaid.on(arena, ship, team) else []   # sent there, or no gun reaches them
+			acts.insert(0 if not take.is_empty() or _crew_overlay.calm_base(ship) else acts.size(), ["Y", ways if take.is_empty() else take[0]])
+		walk_info = {"ship": ship.ship_id, "friendly": friendly, "hp": me.get("hp", 100.0), "acts": acts, "take": take}
 		return ""
 	walk_info = {}
 	return "\n".join(lines).replace("\t", "   ")
