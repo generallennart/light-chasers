@@ -41,6 +41,11 @@ func _ready() -> void:
 	add_child(names)
 
 
+## What the team's store is short of for the next ship that fights (NextShip).
+func next_ship(team: int) -> Dictionary:
+	return NextShip.told(snap, team)
+
+
 func arena() -> Node:
 	return econ.arena
 

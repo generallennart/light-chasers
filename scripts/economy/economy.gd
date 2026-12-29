@@ -561,6 +561,7 @@ func _say_unloaded(s: Node) -> void:
 	s.remove_meta("dock_brought")
 	if brought.is_empty() or brought.values().reduce(func(a, n): return a + n, 0.0) < UNLOADED_LEAST:
 		return
+	NextShip.unloaded(self, s.team, brought)
 	var words := unloaded_words(brought, home != null)
 	for p in arena.crew:
 		if arena.crew[p].ship == s.ship_id and BotBoard.person(arena.crew[p]):
@@ -1782,6 +1783,8 @@ func home_boost(team: int) -> float:
 	return float(g.system(g.home_system(team)).get("home_boost", 0.0))
 
 
+var next_for := {}    # team -> [loads, short kind, the store then] since the last empty hold (NextShip)
+var next_seen := {}   # team -> when that was
 var income_lost := {}   # team -> the material whose income finds no room right now, "" = both: gone, not owed
 var bank_owed := {}   # team -> value of the starting bank that did not fit yet
 
@@ -2527,6 +2530,7 @@ func _snapshot() -> Dictionary:
 		"nests": arena.get_node("Pirates").nests() if arena.has_node("Pirates") else [],
 		"roofs": roof.snapshot() if roof else {}, "posts": posts.snapshot() if posts else {}, "silent": posts.silent() if posts else {}, "ruins": PostGround.ruins(arena), "kits": posts.kits.duplicate() if posts else {}, "kit_lines": posts.helm_lines() if posts else {},
 		"home": home.snapshot() if home else {},
+		"next": NextShip.snapshot(self),
 		"lost_income": income_lost.duplicate(),
 		"war": war.snapshot(),
 		"owed": bank_owed.duplicate()}   # team -> value of start money waiting for room in the store

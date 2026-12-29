@@ -191,6 +191,10 @@ func _pilot_cut_test(rk: int, home: Vector3) -> void:
 	p.alive = false
 	arena.ships.erase(p.ship_id)
 	p.queue_free()
+	var ns := func(have: Dictionary, brought: Dictionary) -> Array: return NextShip.count({"ferrite": 715.0, "volatiles": 188.0}, have, brought, {"ferrite": 90.0, "volatiles": 30.0})
+	_check(NextShip.ship() == "Ranger" and ns.call({"ferrite": 300.0, "volatiles": 200.0}, {"ferrite": 130.0}) == [2, "ferrite"] \
+		and ns.call({"ferrite": 715.0, "volatiles": 190.0}, {"ferrite": 130.0}) == [] and ns.call({"ferrite": 700.0, "volatiles": 20.0}, {"ferrite": 130.0}) == [0, "volatiles"] \
+		and ns.call({"ferrite": 0.0, "volatiles": 200.0}, {"ferrite": 10.0}) == [0, "ferrite"], "the store is about 2 loads short of a Ranger; no number when the short kind never came or it is over 5")
 	_check(Economy.unloaded_words({"ferrite": 160.0}, true) == "UNLOADED · 160 Ferrite · would cost 240 Scrip to buy", "what a load would cost: '%s'" % Economy.unloaded_words({"ferrite": 160.0}, true))
 	_check(Economy.unloaded_words({"ferrite": 1200.0, "volatiles": 30.0}, false) == "UNLOADED · 1,200 Ferrite and 30 Volatiles", "no price where nothing is sold: '%s'" % Economy.unloaded_words({"ferrite": 1200.0, "volatiles": 30.0}, false))
 
