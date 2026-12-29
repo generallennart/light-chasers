@@ -10,6 +10,7 @@ extends Node3D
 ## off, the disc sails away, dark and harmless. No camera shake.
 
 const OWN_LOWER := 8.0     # dB: your own saw under one that eats you
+const THROUGH_DIP := 10.0   # dB
 const R := 4.0             # m to the tips of the teeth. Saws.TOUCH follows it
 const SPIN := 14.0         # rad/s, 2.2 turns a second: under 3, so nothing flashes
 const WIND_UP := 0.5       # s to full speed
@@ -322,6 +323,9 @@ func _sound(cuts: bool, turning: Dictionary) -> void:
 		return
 	var mine: int = arena._aboard()
 	var base := Sfx.level(want)
+	if cuts:   # a room is through: the teeth run light for a moment, so its break stands out of the cut
+		var since := Defs.game_time() - float(ship.get_meta("saw_through", -100.0))
+		base -= THROUGH_DIP * (1.0 - smoothstep(0.4, 0.8, since))
 	var hull := false
 	for i in turning:
 		var o = arena.ships.get(turning[i][0])

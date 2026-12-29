@@ -7361,6 +7361,30 @@ func part_broke(s: Node, i: int) -> void:
 		Sfx.part_break(s.types[i], s.to_global(s.cell_pos(i)), _break_db(s, -1.0, false))
 
 
+## Every peer (from Saws): the disc went through part i of ship `id`. No shot broke it,
+## so no hit tells of it; the parts above ring by themselves (part_broke).
+const OWN_SAWN := -6.0   # dB for the crew that saws, as their cut is lower too
+
+@rpc("authority", "call_local", "reliable")
+func sawn_off(by: int, id: int, i: int) -> void:
+	var s = ships.get(id)
+	if DisplayServer.get_name() == "headless" or s == null or not is_instance_valid(s) or i < 0 or i >= s.types.size():
+		return
+	if ships.has(by):
+		ships[by].set_meta("saw_through", Defs.game_time())   # SawArt: for a moment the teeth have nothing in them
+	if _is_news(s.types[i]):
+		return
+	var at: Vector3 = s.to_global(s.cell_pos(i))
+	var snd := Sfx.break_sound(s.types[i])
+	if _aboard() == id:
+		s.set_meta("heard_break", [i, Defs.game_time()])
+		Sfx.through_hull(snd, at, _ear_in(s).distance_to(s.cell_pos(i)) * 0.4, null)   # 0.4 as the cut itself (SawArt)
+	elif _aboard() == by:
+		Sfx.through_hull(snd, at, 0.0, null, OWN_SAWN)
+	elif in_view_system(galaxy.ship_system(s) if galaxy else -1):
+		Sfx.part_break(s.types[i], at, _break_db(s, -1.0, false))
+
+
 ## The pilot's first broken system in a fight: as loud as the news above, whatever
 ## part it is. Those are heard already.
 func first_break_heard(s: Node, type: String) -> void:
@@ -7826,7 +7850,10 @@ func _grab_sounds() -> void:
 				_play_near("hook_bite", man, 0.05, null)
 			var o = ships.get(int(bit[1])) if bit.size() == 3 else null
 			if o != null and is_instance_valid(o) and int(bit[2]) < o.types.size():
-				_play_near("hook_bite", o.global_transform * o.cell_pos(int(bit[2])), 0.05, o)
+				if _aboard() == s.ship_id:   # our own hook: it bites far off, but it is our work and we wait for it
+					Sfx.through_hull("hook_bite", s.global_position, 0.0, null)
+				else:
+					_play_near("hook_bite", o.global_transform * o.cell_pos(int(bit[2])), 0.05, o)
 		if beam != "" and str(s.get_meta("snd_beam", beam)) != beam:
 			# A beam that slips and takes the same thing again is no news (vision, 28 Dec).
 			var told: Array = s.get_meta("snd_grab", ["", 0.0])
