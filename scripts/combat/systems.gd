@@ -2184,7 +2184,7 @@ const ROCK_NOTE := "ROCK AHEAD: steer round it"   # as long as it does (vision, 
 ## farther off than its reach is not slowed.
 const GOAL_BRAKE := 0.9    # m/s at most per metre left
 const GOAL_COAST := 0.95   # m a cruise let go runs on per m/s
-const GOAL_LEAST := 60.0   # m/s
+static var GOAL_LEAST := 60.0   # m/s
 
 static func _goal_brake(s: Node, arena: Node, dir: Vector3, spd: float) -> float:
 	var g = arena.get("galaxy")
@@ -2195,11 +2195,24 @@ static func _goal_brake(s: Node, arena: Node, dir: Vector3, spd: float) -> float
 		var ahead := rel.dot(dir)
 		if ahead <= 0.0 or (rel - dir * ahead).length() > q[2]:
 			continue
+		if not "--goal-brake-blind" in OS.get_cmdline_user_args() and _foe_waits(s, g, q[0], dir):
+			continue
 		var most := maxf(ahead * GOAL_BRAKE, GOAL_LEAST)
 		if spd > most:
 			s.velocity = dir * most
 			spd = most
 	return spd
+
+
+## Does an enemy we see stand at the goal, ahead of us? Then the cruise carries us
+## through at full speed as ever, and nobody is set down before its guns (a Ranger that
+## stopped before a waiting Vanguard was lost in 3 of 6 flights, 29 Dec).
+static func _foe_waits(s: Node, g: Node, goal: Vector3, dir: Vector3) -> bool:
+	for id in g.contacts.get(s.team, []):
+		var e = g.arena.ships.get(id)
+		if e != null and fight_foe(s, e) and e.alive and e.global_position.distance_to(goal) < g.CRUISE_BLOCK_RANGE and (e.global_position - s.global_position).dot(dir) > 0.0:
+			return true
+	return false
 
 
 ## Is a rock so close before the nose that a cruise may not go faster than ROCK_HOLDS?
