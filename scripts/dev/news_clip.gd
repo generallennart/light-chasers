@@ -783,9 +783,31 @@ func _hands() -> void:
 	var open: Array = rooms.filter(sees)
 	var shut: Array = rooms.filter(func(t): return not sees.call(t))
 	var spots: Array = ([open[0], open[-1]] if not open.is_empty() else []) + [shut[0], shut[-1]]
-	for who in [[902, int(_s.team), "repair|REPAIRING THE %s|0.3"], [903, 1 - int(_s.team), "sabotage|BREAKING THE %s|0.3"]]:
+	for who in [] if "--hands-bot" in OS.get_cmdline_user_args() else [[902, int(_s.team), "repair|REPAIRING THE %s|0.3"], [903, 1 - int(_s.team), "sabotage|BREAKING THE %s|0.3"]]:
 		for t: Vector3i in spots:
 			await _works(who, t, ear, "")
+	# a bot of the crew at a hole, then at a fire, where the friend stood first
+	_s.set_meta("dev_people", ["gun2"])   # a bot's crew aboard, as on an enemy ship we boarded
+	for job in ["seal", "fire"]:
+		var hole: Vector3i = ShipInterior.tile_of(at.call(spots[0]))
+		(_s.breaches if job == "seal" else _s.fires)[hole] = 0.1 if job == "seal" else 1.0
+		var told := false
+		for k in 1500:
+			await get_tree().physics_frame
+			var o: Dictionary = _s.bot_out.get("gun2", {})
+			if not told and o.get("job", "") == job and k > 20:
+				told = true
+				await _wait(0.3)
+				var lp: Node = null
+				for m in _s.interior._machines:
+					if m != null and m.get("drone") != null and lp == null:
+						lp = (m.drone as Node).get_node_or_null("WorkLoop")
+				_say("a bot of the crew, job %s, %.0f m, %s: rings %s" % [job, ear.distance_to(o.at), "in sight" if ShipInterior.line_of_sight(_s, ear, o.at) else "behind a wall", lp.get_meta("name") if lp != null else "nothing"])
+			if told and o.get("job", "") != job:
+				break
+		_s.breaches.erase(hole)
+		_s.fires.erase(hole)
+		await _wait(3.0)
 	arena._put_in_seat(1, _s.ship_id, "helm")
 	await _wait(1.0)
 	await _works([903, 1 - int(_s.team), "sabotage|BREAKING THE %s|0.3"], spots[0], ear, ", we sit at the helm")

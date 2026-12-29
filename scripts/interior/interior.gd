@@ -2754,6 +2754,7 @@ func _bot_on_feet(m: Dictionary, dr: Node3D, i: int) -> void:
 		if m.has("chair"):
 			dr.transform = m.chair
 			m.erase("chair")
+			HandSound.mate(ship, dr, {})
 		return
 	if not i in tiles(ship).get(seat_tile(ship, m.seat), []):
 		dr.visible = false   # one body, not one at each of its guns
@@ -2763,6 +2764,8 @@ func _bot_on_feet(m: Dictionary, dr: Node3D, i: int) -> void:
 		dr.global_position = up
 	dr.global_position = dr.global_position.lerp(up, 0.25)
 	dr.rotation.y = lerp_angle(dr.rotation.y, float(o.yaw), 0.2)
+	if dr.visible:
+		HandSound.mate(ship, dr, o)
 
 
 ## Seated figure: the player in that seat (name), else a seat bot (BOT)

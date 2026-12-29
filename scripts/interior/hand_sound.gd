@@ -21,8 +21,8 @@ static func loop_of(s: Node, tile: Vector3i, act: Dictionary, works: bool) -> St
 	var label := str(act.get("label", ""))
 	if label == "":   # the door just gave way: no tool for the blink before the next job
 		return ""
-	if label.begins_with("BREAKING THE"):
-		return "" if label in ["BREAKING THE DOOR", "BREAKING THE LOCKED DOOR"] else "door_pry_loop"
+	if label.begins_with("BREAKING "):   # a door also "THE LOCKED DOOR", "A DOOR" (bots)
+		return "" if label.ends_with("DOOR") else "door_pry_loop"
 	if s.fires.has(tile) or ShipInterior.FLAT.any(func(d): return s.fires.has(tile + d)):
 		return "extinguish_loop"
 	return "repair_loop"
@@ -45,6 +45,20 @@ static func step(arena: Node, s: Node, peer: int, a: Node3D, tile: Vector3i, act
 	var own: bool = peer == arena.multiplayer.get_unique_id()
 	var snd := loop_of(s, tile, act, works)
 	var db := 0.0 if own or snd == "" else others(arena, s, arena.avatar_pos[peer][1], snd)
+	_ring(a, snd, db, 1.0 if own else Sfx.LEAN)
+
+
+## A bot of the ship's crew that puts out a fire or seals a hole (BotFix), body `f`: the
+## same work, softer than a person's by the step a crewmate is softer everywhere (vision,
+## 29 Dec). Hired crewmates never mend.
+static func mate(s: Node, f: Node3D, d: Dictionary) -> void:
+	var snd: String = {"seal": "repair_loop", "fire": "extinguish_loop"}.get(d.get("job", ""), "")
+	var arena: Node = s.arena_node
+	var db: float = others(arena, s, d.at, snd) if snd != "" and arena != null else OFF
+	_ring(f, snd, db + MateSound.SOFTER if db > OFF else OFF, Sfx.LEAN)
+
+
+static func _ring(a: Node3D, snd: String, db: float, lean: float) -> void:
 	if db <= OFF:
 		snd = ""
 	var tool: AudioStreamPlayer3D = a.get_node_or_null("WorkLoop")
@@ -64,5 +78,5 @@ static func step(arena: Node, s: Node, peer: int, a: Node3D, tile: Vector3i, act
 			tool.unit_size = PRY_SIZE
 			tool.volume_db += PRY_DB
 		tool.set_meta("db", tool.volume_db)
-		tool.panning_strength = 1.0 if own else Sfx.LEAN
+		tool.panning_strength = lean
 	tool.volume_db = float(tool.get_meta("db")) + db
