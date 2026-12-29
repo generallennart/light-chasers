@@ -7683,8 +7683,10 @@ func _fires_at_us() -> String:
 		o.set_meta("bots_gone", true)
 		foes.append(o)
 	var m: Control = _ctl._markers
-	var st := {"way": Vector2.ZERO, "hurt": [100.0, 30.0], "at": Vector3(0, 40, -300), "turn": Basis.IDENTITY, "pull": ""}
+	var st := {"way": Vector2.ZERO, "hurt": [100.0, 30.0], "at": Vector3(0, 40, -300), "turn": Basis.IDENTITY, "pull": "", "tall": false}
 	_hold = func() -> void:
+		if st.tall:
+			Clarity.add_block(Rect2(15, 255, 320, 460))
 		ship.global_position = from
 		ship.velocity = Vector3.ZERO
 		ship.global_basis = st.turn
@@ -7744,6 +7746,15 @@ func _fires_at_us() -> String:
 					await _snap("fires_edge", true)
 				out = bad.call("Vanguard", "%s, off the picture to %s" % [seat, st.way]) if out == "" else out
 			ship.target_id = 0
+			# A ship much hurt: its bar has grown up to the globe (QA, 29 Dec: only the arrow stood).
+			st.tall = true
+			for k in 7:
+				st.way = Vector2.from_angle(PI * 0.75 + PI * 0.5 * k / 6.0)
+				await _wait(0.4)
+				if k == 2:
+					await _snap("fires_tall", true)
+				out = bad.call("Vanguard", "%s, a tall ship bar, off the picture to %s" % [seat, st.way]) if out == "" else out
+			st.tall = false
 			st.way = Vector2.ZERO
 		# Every way he can stand to a turning ship, with the two plates of the middle.
 		for also: String in ["", ", INCOMING", ", NOBODY FLIES"]:
@@ -7849,6 +7860,20 @@ func _fires_at_helm() -> String:
 	st.hurt = [100.0, 400.0]
 	await _wait(0.4)
 	out = bad.call("Ranger", " · 1 MORE", "the other hurts more") if out == "" else out
+	# Three alike in turn: a name can be read before the next one comes (QA, 29 Dec).
+	var names := []
+	for k in 24:
+		st.hurt = [900.0, 100.0] if k % 4 < 2 else [100.0, 900.0]
+		fx.firing.clear()
+		await _wait(0.25)
+		if names.is_empty() or names[-1][0] != fx.fires_most:
+			names.append([fx.fires_most, Defs.game_time()])
+	for k in range(1, names.size() - 1):
+		if out == "" and names[k + 1][1] - names[k][1] < fx.NAME_HELD - 0.3:
+			out = "a name stands only %.1f s" % (names[k + 1][1] - names[k][1])
+	print("[helm] in turn: %d names in 6 s" % names.size())
+	st.hurt = [100.0, 900.0]
+	await _wait(2.5)
 	st.hurt = [0.0, 0.0]
 	await _wait(1.4)
 	out = bad.call("Ranger", " · 1 MORE", "between two volleys") if out == "" else out
