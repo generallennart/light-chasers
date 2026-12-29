@@ -10931,10 +10931,17 @@ func scene_cloakhits() -> void:
 	var id: int = arena.spawn_design(1 - int(me().team), "Shade", s.global_position + f * float(_qa_opt("gap", "170")), 0.0, 0, DesignLib.get_design("Shade"), home)
 	var foe: Node = arena.ships[id]
 	foe.set_meta("coast", true)
+	foe.set_meta("lab_crew", "hostile")   # else its power goes off with nobody aboard
 	stock_ship(foe)
 	await wait(1.0)
 	var forced := "--qa-forced" in OS.get_cmdline_user_args()
 	var fx = arena.find_children("*", "", true, false).filter(func(n): return n.has_method("_pin") and n.has_method("_update_lights"))
+	var own := "--qa-mine" in OS.get_cmdline_user_args()   # I sit in the Shade and press I myself, twice a round
+	if own:
+		foe.set_meta("coast", true)
+		s = await scene_ship("Shade", home, at + Vector3(0, 900, 0), at * 0.5)
+		stock_ship(s)
+		foe = s
 	var backs := 0
 	var most := 0
 	var hits := 0
@@ -10947,23 +10954,29 @@ func scene_cloakhits() -> void:
 		foe.cloak = Cloak.OFF
 		foe.velocity = Vector3.ZERO
 		s.velocity = Vector3.ZERO
-		if not ctl().pilot_locked():
+		if own:
+			foe.cloak_t = 0.0
+			await tap(KEY_I)
+			await wait(0.3)
+		elif not ctl().pilot_locked():
 			steer_to(foe.global_position)
 			await wait(0.4)
 			await click(MOUSE_BUTTON_RIGHT)
 		var h0: float = foe.health_fraction()
 		var t := now_s()
-		while now_s() - t < 3.0:
+		while not own and now_s() - t < 3.0:
 			steer_to(foe.global_position)
 			await click(MOUSE_BUTTON_LEFT)
 			await get_tree().physics_frame
-		await wait(1.2)   # my last shots land
-		if foe.cloak == Cloak.OFF:
+		if not own:
+			await wait(1.2)   # my last shots land
+		if not own and foe.cloak == Cloak.OFF:
 			Cloak.start(foe, arena)
 		t = now_s()
 		var hidden := false
 		while now_s() - t < 16.0 and Cloak.on(foe):
-			steer_to(foe.global_position)
+			if not own:
+				steer_to(foe.global_position)
 			hidden = hidden or foe.cloak == Cloak.HIDDEN
 			if foe._cloak_look != null:
 				most = maxi(most, foe._cloak_look._put_out.size())
@@ -10975,7 +10988,10 @@ func scene_cloakhits() -> void:
 					fx[0]._pin(foe, foe.cell_pos(randi() % foe.hp.size()), Color.ORANGE, false)
 			await get_tree().physics_frame
 			if hidden and now_s() - t > 10.0:   # now I shoot at the place where it is
-				await click(MOUSE_BUTTON_LEFT)
+				if own:
+					await tap(KEY_I)
+				else:
+					await click(MOUSE_BUTTON_LEFT)
 		backs += int(hidden and not Cloak.on(foe))
 		hits += int(h0 > foe.health_fraction())
 		await wait(2.5)
@@ -10983,3 +10999,149 @@ func scene_cloakhits() -> void:
 		if r == 0:
 			await shot("cloak_back")
 	qa("cloakhits_end", {"backs": backs, "hit_rounds": hits, "most": most})
+
+
+## --qa-scene=fireat: two enemies with full crews shoot at my Vanguard, one ahead,
+## one to the side. I sit at the helm, at a gun and in the control room, and look
+## whether FIRING AT YOU stands at the one that fires, and when it goes.
+func scene_fireat() -> void:
+	get_window().size = Vector2i(1280, 720)
+	var gx = arena.galaxy
+	var mr = arena.match_rules
+	var home: int = _base_of(int(me().team)).system
+	var at: Vector3 = gx.system(home).jumps.values()[0] * 0.9
+	var s = await scene_ship("Vanguard", home, at, at * 0.5)
+	stock_ship(s)
+	var f: Vector3 = -s.global_basis.z
+	var side: Vector3 = s.global_basis.x
+	_raid = {"haul": [], "ships": [], "fetch": []}
+	var foes := []
+	for q in [["Vanguard", f * 330.0], ["Ranger", side * 300.0 - f * 60.0]]:
+		var way: Vector3 = -q[1].normalized()
+		var id: int = arena.spawn_design(1 - int(me().team), q[0], s.global_position + q[1], atan2(-way.x, -way.z), 0, DesignLib.get_design(q[0]), home)
+		var o: Node = arena.ships[id]
+		stock_ship(o)
+		_raid_people(o, true, 9, 1.0)
+		mr._bot_state[id] = {"goal": "raid", "dest": s.global_position, "base": s.ship_id, "sys": home, "at": 1e9}
+		foes.append(o)
+	get_tree().physics_frame.connect(_raid_haul)
+	var aim := func() -> void:
+		for o in foes:
+			if is_instance_valid(o) and o.alive and mr._bot_state.has(o.ship_id):
+				mr._raid_aim(o, mr._bot_state[o.ship_id])
+	get_tree().physics_frame.connect(aim)
+	var m = ctl()._markers
+	var free_gun: Array = s.seats().filter(func(x): return str(x).begins_with("gun"))
+	var sp = ctl()._split   # the pilot's words are drawn by the split view, the others' by the markers
+	var said_now := func() -> Array:
+		var out: Array = m.fire_said.duplicate()
+		if me().get("seat", "") == "helm":
+			for r in sp.fire_words_at:
+				out.append([" + ".join(sp.fire_marked.keys().map(func(id): return arena.ships[id].display_name() if arena.ships.has(id) else "?")), r])
+		return out
+	for seat in (["helm"] if "--qa-helm" in OS.get_cmdline_user_args() else ["helm", free_gun[0], "control"]):
+		for i in s.hp.size():   # I live through all of it
+			if not s.part_gone(i):
+				s.hp[i] = Defs.MODULES[s.types[i]].hp
+		if seat != "helm":
+			arena._put_in_seat(multiplayer.get_unique_id(), s.ship_id, seat)
+			arena._sync_crew.rpc(arena.crew)
+		await wait(1.5)
+		var t0 := now_s()
+		var last := {}      # foe id -> its last shot on the way to me
+		var fires := 0.0
+		var said := 0.0
+		var wrong := {}
+		var words := {}
+		var over := {}
+		var shot_at := [2.0, 9.0]
+		while now_s() - t0 < 16.0 and s.alive:
+			var b := now_s()
+			await RenderingServer.frame_post_draw
+			var dt := now_s() - b
+			for id in ctl()._fx.shooters:
+				last[id] = now_s()
+			var firing: Array = last.keys().filter(func(id): return now_s() - last[id] <= 2.3)
+			fires += dt if not firing.is_empty() else 0.0
+			said += dt if not said_now.call().is_empty() else 0.0
+			for q in said_now.call():
+				var txt := str(q[0])
+				words[txt.get_slice("·", 0)] = int(words.get(txt.get_slice("·", 0), 0)) + 1
+				var named: bool = firing.any(func(id): return arena.ships.has(id) and str(arena.ships[id].display_name()).get_slice(" ", 1) in txt)
+				if not named:
+					wrong[txt] = int(wrong.get(txt, 0)) + 1
+				var r: Rect2 = q[1]
+				if ctl()._incoming_rect.has_area() and ctl()._incoming_rect.intersects(r):
+					over["incoming"] = int(over.get("incoming", 0)) + 1
+				var tv = ctl()._target_view
+				if tv != null and tv.is_visible_in_tree() and tv.get_global_rect().intersects(r):
+					over["window"] = int(over.get("window", 0)) + 1
+				if m._own.has_area() and m._own.grow(-4.0).intersects(r):
+					over["own ship"] = int(over.get("own ship", 0)) + 1
+				if not Rect2(Vector2.ZERO, Vector2(1280, 720)).encloses(r):
+					over["edge"] = int(over.get("edge", 0)) + 1
+			if said_now.call().size() > 1:
+				over["two at once"] = int(over.get("two at once", 0)) + 1
+			if not shot_at.is_empty() and now_s() - t0 > shot_at[0] and not said_now.call().is_empty():
+				await shot("fire_%s_%d" % [seat, shot_at[0]])
+				shot_at.pop_front()
+		for o in foes:   # they stop: how long do the words stand?
+			o.set_meta("dev_people", ["helm"])
+			o._ctl_key = []
+		var t1 := now_s()
+		var lastfire := now_s()
+		var gone := -1.0
+		while now_s() - t1 < 12.0:
+			await RenderingServer.frame_post_draw
+			if not ctl()._fx.shooters.is_empty():
+				lastfire = now_s()
+				gone = -1.0
+			elif gone < 0.0 and said_now.call().is_empty():
+				gone = now_s() - lastfire
+		await shot("fire_%s_after" % seat)
+		qa("fireat", {"seat": seat, "real": me().get("seat", ""), "fires_s": roundi(fires), "said_s": roundi(said), "words": words, "wrong": wrong, "over": over, "gone_after": snappedf(gone, 0.1), "hull": snappedf(s.health_fraction(), 0.01)})
+		for o in foes:
+			o.set_meta("dev_people", ["helm"] + CrewDrones.guns(o).slice(0, 9))
+			o._ctl_key = []
+	qa("fireat_end", {})
+
+
+## --qa-scene=leftalone, two joined games: I at a gun, my friend at the helm, no
+## enemy near. After 10 s the friend stands up (F). What is heard at the gun after?
+## (Sfx.alert and power_off print themselves in a local patch.)
+func scene_leftalone() -> void:
+	get_window().size = Vector2i(1280, 720)
+	if multiplayer.is_server():
+		var there := func(): return arena.crew.keys().filter(func(q): return q != 1 and BotBoard.person(arena.crew[q]))
+		var w0 := wall_s()
+		while there.call().is_empty() and wall_s() - w0 < 200.0:
+			await get_tree().physics_frame
+		await wait(3.0)
+		var gx = arena.galaxy
+		var home: int = _base_of(int(me().team)).system
+		var at: Vector3 = gx.system(home).jumps.values()[0] * 0.6
+		var s = await scene_ship("Vanguard", home, at, Vector3.ZERO)
+		stock_ship(s)
+		var q: int = there.call()[0]
+		arena.crew[q].team = me().team
+		arena._put_in_seat(1, s.ship_id, s.seats().filter(func(x): return str(x).begins_with("gun"))[0])
+		arena._put_in_seat(q, s.ship_id, "helm")
+		arena._sync_crew.rpc(arena.crew)
+		var t0 := now_s()
+		var left := -1.0
+		var line := 0.0
+		while now_s() - t0 < 60.0:
+			await get_tree().physics_frame
+			if left < 0.0 and now_s() - t0 > 3.0 and not arena.seat_taken(s.ship_id, "helm"):
+				left = now_s()
+				qa("leftalone", {"helm": "empty", "at": snappedf(now_s() - t0, 0.1)})
+			if now_s() > line:
+				line = now_s() + 4.0
+				qa("leftalone", {"since": snappedf(now_s() - left, 0.1) if left > 0.0 else -1.0, "seat": me().get("seat", ""), "power": s.has_power(), "online": range(s.types.size()).filter(func(i): return s.is_online(i)).size(), "of": s.types.size()})
+	else:
+		while me().get("seat", "") != "helm" or ship() == null or not "Vanguard" in ship().display_name():
+			await get_tree().physics_frame
+		await wait(10.0)
+		await tap(KEY_F)
+		qa("leftalone", {"friend": "stood up", "seat": me().get("seat", "")})
+		await wait(60.0)
