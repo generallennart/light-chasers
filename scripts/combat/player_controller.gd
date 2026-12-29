@@ -1393,7 +1393,7 @@ func _near_end() -> void:
 		if _worse_order():   # only one order on the screen, the one that saves you sooner
 			live = live.get_slice("\n", 0)
 		else:   # its order comes and goes as it is true; once it only stands, one at NOW goes before it
-			live = live.get_slice("\n", 0) + ("" if order == "" or plates.now.has("rest") and _one_order() else "\n" + order)
+			live = live.get_slice("\n", 0) + ("" if order == "" or plates.now.has("rest") and _one_order() and not order.ends_with(NearEnd.MENDS) else "\n" + order)
 		if live != plates.now.text:
 			plates.now.text = live
 			_stand_notice()
@@ -1403,7 +1403,7 @@ func _near_end() -> void:
 	if gone:
 		return
 	if Clarity.fight_now or Clarity.walk_fight:
-		plates.standing = near_end.standing(s, e, "" if _worse_order() or _one_order() else order)
+		plates.standing = near_end.standing(s, e, "" if _worse_order() or _one_order() and not order.ends_with(NearEnd.MENDS) else order)   # a friend at it is no order
 		plates.standing_red = plates.standing != "" and NearEnd.red(e)
 	var sooner: bool = WarheadWarn.active or (_body_warn != null and _body_warn.now_words() != "") \
 		or str(plates.now.get("text", "")).begins_with("STRANGE SEED ARMED")
