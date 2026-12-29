@@ -281,12 +281,12 @@ func _draw() -> void:
 
 ## What the nearest Exchange pays for just now (vision 28 Dec): a notice board,
 ## not an order. Its own short words, no mark on any map, and only here.
-## OFF in v0.22: three flights by hand earned 2, 24 and 25 Scrip a minute, the
-## mark is 30 to 40. Net.settings.contract_board = true or --on=contract_board
-## shows it; the Exchange's own page has the contracts either way.
+## On from v0.23, when a delivery pays 3 times its goods (vision, 29 Dec).
+## Net.settings.contract_board = false or --off=contract_board hides it; the
+## Exchange's own page has the contracts either way.
 func _draw_board(r: Rect2, me: Dictionary) -> void:
 	load_said.clear()
-	if not bool(Net.settings.get("contract_board", false)):
+	if not bool(Net.settings.get("contract_board", true)):
 		return
 	var near := nearest_exchange(hud.view.snap.get("merchants", {}).get("stations", []), econ().team_bases(int(me.team)), econ())
 	if near.is_empty():

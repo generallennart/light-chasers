@@ -9004,8 +9004,8 @@ func _dock_words() -> String:
 	await _wait(2.0)
 	var near: Array = y.nearest_exchange(hud.view.snap.get("merchants", {}).get("stations", []), econ.team_bases(int(_me.team)), econ)
 	if not near.is_empty():   # the board beside the ships, docked: LOAD, or why not
-		var on = Net.settings.get("contract_board", false)
-		Net.settings.contract_board = true   # (off in v0.22: it does not pay enough yet)
+		var on = Net.settings.get("contract_board", true)
+		Net.settings.contract_board = true
 		for st: Dictionary in econ.merchants.stations:
 			if st.name == near[0][0]:
 				st.quests = [{"id": 900, "kind": "deliver", "item": "ferrite", "n": 90.0, "reward": 198.0, "until": econ.time + 300.0, "text": "Deliver 90 Ferrite here"}]
