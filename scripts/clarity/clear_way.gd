@@ -63,8 +63,13 @@ static func plate() -> String:
 	if lesson_words != "":
 		return "CLEAR WAY · " + lesson_words
 	if not _over.is_empty():
-		return "CLEAR WAY · %s the dust" % ("over" if _over.h > 0.0 else "under")
+		return "CLEAR WAY · %s the dust" % over_word(float(_over.get("up", signf(_over.h))))
 	return "CLEAR WAY · " + str((OUT if inside or goal_kind == "out" else ROUND).get(kind, "around it"))
+
+
+## As the pilot sees it, whose view rolls with the ship: 1 = towards their own up.
+static func over_word(up: float) -> String:
+	return "over" if up > 0.5 else "under" if up < -0.5 else "out of"
 
 
 ## Status line while the cruise crawls (the stop has its own note).
@@ -196,6 +201,8 @@ static func update(arena: Node, ship: Node, hud = null, force := false) -> void:
 	if sy0.is_empty() or not sy0.has("features") or str(sy0.get("type", "")) == "":   # nowhere yet: a friend who has just joined
 		clear()
 		return
+	if not _over.is_empty():
+		_over["up"] = ship.global_basis.y.y * signf(_over.h)
 	var w: Array = why(g, ship)
 	if lesson_words != "":
 		kind = str(w[0]) if w[0] != "" else "lesson"
