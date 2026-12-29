@@ -90,7 +90,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _dead_base, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _names_wait, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _lone_raid, _closes, _suit_out, _gas_flash, _unheard, _one_gate, _signs_at_gun, _way_ahead, _arrives, _jumped, _dies, _dock_words]:
+	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _dead_base, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _names_wait, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _lone_raid, _closes, _suit_out, _gas_flash, _unheard, _one_gate, _signs_at_gun, _way_ahead, _arrives, _jumped, _dies, _dock_words, _mast]:
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -7639,4 +7639,55 @@ func _dock_words() -> String:
 	Input.mouse_mode = was
 	arena.galaxy.place(_me, sys, from.origin)
 	_me.global_transform = from
+	return out
+
+
+## A line of the cruise keeps 8 px from your own ship, the clone tank on its
+## cockpit too, in either state of the way out (vision, 29 Dec).
+func _mast() -> String:
+	var was: Vector3 = _me.global_position
+	var up: Vector3 = was + Vector3(0, 9000, 0)
+	var id: int = arena.spawn_design(int(_me.team), "Dart", up, 0.0, 0, {}, int(_me.system))
+	var s: Node = arena.ships[id]
+	var old: int = _me.ship_id
+	var out := ""
+	if s.get("_tank") == null:
+		return "a Dart without its clone tank proves nothing"
+	arena._put_in_seat(1, id, "helm")
+	arena._sync_crew.rpc(arena.crew)
+	_me = s
+	_me.set_meta("tutorial_safe", true)
+	_hold = func() -> void:
+		s.velocity = Vector3.ZERO
+		s.global_position = up
+		s.cruise = true
+		s.cruise_state = 2
+		ClearWay.active = true
+		ClearWay.crawl = true
+		ClearWay.kind = "nebula"
+		ClearWay._seen_in = Defs.game_time()
+	await _wait(3.0)
+	await _snap("mast", true)
+	var l: Control = _ctl._volley_label
+	var own := Clarity.own_ship_now()
+	var cam: Camera3D = _ctl._split._cams[0]
+	var top: Vector2 = _ctl._split._project(0, s._tank.global_transform * Vector3(0, CloneTank.TALL, 0))
+	var line := Rect2(l.global_position, l.size)
+	print("[hints] the line '%s' %s, own ship %s, top of its tank %s" % [l.text, line, own, top])
+	if not "CRUISE SLOWED" in l.text:
+		out = "the line about the slowed cruise is missing: '%s'" % l.text
+	elif not own.grow(1.0).has_point(top):
+		out = "the box of my own ship %s ends below its clone tank %s" % [own, top]
+	elif own.grow(7.5).intersects(line):
+		out = "'%s' %s touches my own ship %s" % [l.text, line, own]
+	_hold = Callable()
+	ClearWay.clear()
+	s.cruise = false
+	_me = arena.ships[old]
+	arena._put_in_seat(1, old, "helm")
+	arena._sync_crew.rpc(arena.crew)
+	s.alive = false
+	arena.ships.erase(id)
+	s.queue_free()
+	await _wait(0.5)
 	return out
