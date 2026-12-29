@@ -16,10 +16,10 @@ jobs:
       max-parallel: 6
       matrix:
         include:
-          - {row: purepost, seed: 5, ref: bbce97eb6409d285c85efa1cdd64481dfabc2bd9, flags: "--hand-post --pure"}
-          - {row: home, seed: 5, ref: bbce97eb6409d285c85efa1cdd64481dfabc2bd9, flags: "--hand-home"}
-          - {row: purepost, seed: 7, ref: bbce97eb6409d285c85efa1cdd64481dfabc2bd9, flags: "--hand-post --pure"}
-          - {row: home, seed: 7, ref: bbce97eb6409d285c85efa1cdd64481dfabc2bd9, flags: "--hand-home"}
+          - {row: purepost, seed: 3, ref: 4950d590d748aa76424ddfeda56ff438286c9d37, flags: "--hand-post --pure --hand-there"}
+          - {row: purepost, seed: 5, ref: 4950d590d748aa76424ddfeda56ff438286c9d37, flags: "--hand-post --pure --hand-there"}
+          - {row: purepost, seed: 7, ref: 4950d590d748aa76424ddfeda56ff438286c9d37, flags: "--hand-post --pure --hand-there"}
+          - {row: home, seed: 3, ref: 4950d590d748aa76424ddfeda56ff438286c9d37, flags: "--hand-home"}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -34,7 +34,7 @@ jobs:
       - run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq xvfb libgl1-mesa-dri libglx-mesa0 mesa-utils > /dev/null
           mkdir -p shots
-          timeout 9000 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --audio-driver Dummy --path . --resolution 320x180 -- --offline --galaxy --economy --seed=${{ matrix.seed }} --no-bot-teams --no-loading --quality=0 --pirates=0 --playtest=postmine ${{ matrix.flags }} --qa-secs=900 --shots=$PWD/shots/s > hand.log 2>&1 || true
+          timeout 9000 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --audio-driver Dummy --path . --resolution 320x180 -- --offline --galaxy --economy --seed=${{ matrix.seed }} --no-bot-teams --no-loading --quality=0 --pirates=0 --playtest=postmine ${{ matrix.flags }} --qa-secs=1200 --shots=$PWD/shots/s > hand.log 2>&1 || true
           grep -aE '^\[hand\]|HAND END|HAND HOLD|SCRIPT ERROR|ship_destroyed' hand.log | cut -c1-400
       - uses: actions/upload-artifact@v4
         with:
