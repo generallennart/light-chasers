@@ -2,12 +2,16 @@ extends Node
 ## Changing a docked ship (specs/refit-at-dock-plan.md, step 1).
 ##   --refit-test=time   how long everything stands still when a ship is put in
 ##                       place of another of the same drawing (host, real time)
+##   --refit-test=same   fit nothing: every value of a used ship is the same after it
 
 var arena: Node
 
 
 func _ready() -> void:
 	await get_tree().create_timer(4.0).timeout
+	if "--refit-test=same" in OS.get_cmdline_user_args():
+		await _same()
+		return
 	for n in ["Sparrow", "Ranger", "Vanguard", "Citadel"]:
 		await _time(n)
 	get_tree().quit()
@@ -32,6 +36,171 @@ func _time(n: String) -> void:
 			await get_tree().process_frame
 			frames.append(snappedf((Time.get_ticks_usec() - b) / 1000.0, 0.1))
 		t0 = Time.get_ticks_usec()
+		var sw := Time.get_ticks_usec()
+		Refit.swap(arena, id, arena.ships[id].design.duplicate(true))
+		print("REFIT SWAP %s: %.1f ms" % [n, (Time.get_ticks_usec() - sw) / 1000.0])
+		t0 = Time.get_ticks_usec()
 		arena.ships[id].free()
 		ms.append([snappedf(made, 0.1), frames, snappedf(base[3], 0.1), snappedf((Time.get_ticks_usec() - t0) / 1000.0, 0.1)])
 	print("REFIT TIME %s %d parts: [made, next frames, a usual frame, taken away] %s" % [n, data.cells.size(), ms])
+
+
+var _bad := []
+
+
+func _vars(s: Node) -> Dictionary:
+	var out := {}
+	for p in s.get_script().get_script_property_list():
+		if p.usage & PROPERTY_USAGE_SCRIPT_VARIABLE:
+			out[p.name] = s.get(p.name)
+	return out
+
+
+func _same() -> void:
+	var named := {}
+	for list: Array in [Refit.DRAWN, Refit.OWN, Refit.EACH_PART, Refit.PART_KEYS, Refit.ONE_PART, Refit.EACH_SHIELD, Refit.TILES, Refit.SAME]:
+		for v: String in list:
+			if named.has(v):
+				_bad.append("%s is named twice in refit.gd" % v)
+			named[v] = true
+	var probe: Node = arena.ships.values()[0]
+	for v: String in _vars(probe):
+		if not named.erase(v):
+			_bad.append("CombatShip.%s: say in refit.gd how it goes over" % v)
+	for v: String in named:
+		_bad.append("refit.gd names %s, no such variable" % v)
+	for n in ["Ranger", "Vanguard", "Citadel"]:
+		await _used(n)
+	_odd()
+	await _changed()
+	for b in _bad:
+		print("  REFIT: ", b)
+	print("REFIT SAME %s" % ("PASS" if _bad.is_empty() else "FAIL"))
+	get_tree().quit(0 if _bad.is_empty() else 1)
+
+
+## A ship with a life behind it, then nothing is fitted to it.
+func _used(n: String) -> void:
+	var id: int = arena.spawn_design(0, n, Vector3(900, 700, 300), 0.7, 0, DesignLib.get_design(n), 0)
+	await get_tree().create_timer(1.0).timeout
+	var s: Node = arena.ships[id]
+	for i in s.types.size():
+		if i % 5 == 1:
+			s.set_module_hp(i, s.max_hp[i] * 0.4)
+		if s.store[i] > 1.0:
+			s.store[i] -= 1.0 + i % 2
+	s.damage_module(s.seat_of.find("gun1"), 9999.0, 0.0, arena)   # broken, then torn off
+	s.damage_module(s.seat_of.find("gun1"), 9999.0, 0.0, arena)
+	var tiles: Array = s.cell_owner.keys()
+	s.fires[tiles[2]] = 0.6
+	s.breaches[tiles[7]] = 0.5
+	s.set_meta("dense", 7)
+	await get_tree().create_timer(1.0).timeout
+	var before := _vars(s).duplicate(true)
+	var metas := {}
+	for m in s.get_meta_list():
+		if not s.get_meta(m) is Object and not String(m) in Refit.MEMOS:
+			metas[String(m)] = str(s.get_meta(m))
+	var xf: Transform3D = s.transform
+	var fresh: Node = Refit.swap(arena, id, s.design.duplicate(true))
+	if fresh == s or arena.ships.get(id) != fresh or s.is_inside_tree():
+		_bad.append("%s: no new ship in its place (%s)" % [n, fresh.name])
+	if not fresh.transform.is_equal_approx(xf):
+		_bad.append("%s stands elsewhere" % n)
+	var after := _vars(fresh)
+	for v: String in before:
+		if not v in Refit.OWN and var_to_str(before[v]) != var_to_str(after[v]):
+			_bad.append("%s.%s was %s, is %s" % [n, v, str(before[v]).left(150), str(after[v]).left(150)])
+	for m: String in metas:
+		if str(fresh.get_meta(m, null)) != metas[m]:
+			_bad.append("%s meta %s was %s, is %s" % [n, m, metas[m].left(100), str(fresh.get_meta(m, null)).left(100)])
+	print("REFIT %s: %d values, %d metas compared" % [n, before.size() - Refit.OWN.size(), metas.size()])
+	await get_tree().create_timer(3.0).timeout   # it lives on without an error
+	if not arena.ships.has(id) or arena.ships[id].interior.get_parent() != fresh:
+		_bad.append("%s is gone or without its inside three seconds later" % n)
+
+
+## Every value that goes over set to something it never is by itself: what
+## stands at its beginning cannot show that it was forgotten.
+func _odd() -> void:
+	var id: int = arena.spawn_design(0, "Citadel", Vector3(-900, 700, 300), 0.7, 0, DesignLib.get_design("Citadel"), 0)
+	var s: Node = arena.ships[id]
+	var tiles: Array = s.cell_owner.keys()
+	var set_to := {}
+	var fresh_vars := _vars(s).duplicate(true)
+	for list: Array in [Refit.EACH_PART, Refit.PART_KEYS, Refit.ONE_PART, Refit.EACH_SHIELD, Refit.TILES, Refit.SAME]:
+		for v: String in list:
+			if v in ["ghost", "alive", "hacks", "team"]:
+				continue
+			var now = s.get(v)
+			if list == Refit.PART_KEYS:
+				now = {4: 0.5, 9: 0.25}
+			elif list == Refit.TILES:
+				now = {tiles[3]: 5} if v == "sealed" else ({Vector4i(tiles[3].x, tiles[3].y, tiles[3].z, 1): true} if "door" in v else {tiles[3]: 0.5})
+			elif list == Refit.EACH_PART and now.is_empty():
+				now.resize(s.types.size())
+			if now is PackedFloat32Array or now is PackedInt32Array or now is PackedByteArray:
+				if v == "pods_out" or v == "saws" or now.is_empty():
+					now = type_convert([5, 7], typeof(now))
+				else:
+					for i in now.size():
+						now[i] += 1 + i % 3
+			elif now is PackedStringArray:
+				now = PackedStringArray(["odd"])
+			elif now is bool:
+				now = not now
+			elif now is int or now is float:
+				now += 3
+			elif now is Vector3:
+				now += Vector3(0.1, 0.2, 0.3)
+			elif now is Quaternion:
+				now = Quaternion(Vector3.UP, 0.4)
+			elif now is String:
+				now = "odd"
+			elif now is Array and now.is_empty():
+				now = [1, 2]
+			elif now is Dictionary and now.is_empty():
+				now = {"odd": 1}
+			set_to[v] = now
+	for v: String in set_to:
+		s.set(v, set_to[v])
+	var before := _vars(s).duplicate(true)
+	for v: String in set_to:
+		if var_to_str(before[v]) == var_to_str(fresh_vars[v]):
+			_bad.append("odd: %s stayed as it was, nothing is proved" % v)
+	var after := _vars(Refit.swap(arena, id, s.design.duplicate(true)))
+	for v: String in before:
+		if not v in Refit.OWN and var_to_str(before[v]) != var_to_str(after[v]):
+			_bad.append("odd %s was %s, is %s" % [v, str(before[v]).left(120), str(after[v]).left(120)])
+	print("REFIT odd values: %d set" % set_to.size())
+	arena.ships[id].free()
+
+
+## A changed room: the parts that stay keep what they had, on new numbers.
+func _changed() -> void:
+	var d := DesignLib.get_design("Vanguard").duplicate(true)
+	var id: int = arena.spawn_design(0, "Vanguard", Vector3(-900, 900, 300), 0.7, 0, d, 0)
+	await get_tree().create_timer(1.0).timeout
+	var s: Node = arena.ships[id]
+	var bay: int = s.types.find("medbay")
+	var was := {}
+	for i in s.types.size():
+		if i % 3 == 0:
+			s.set_module_hp(i, s.max_hp[i] * 0.5)
+		s.store[i] *= 0.5
+		was[s.cells[i]] = [s.types[i], s.hp[i], s.store[i]]
+	s.boost_cd = {bay: 1.0, s.types.size() - 1: 2.0}
+	var last: Vector3i = s.cells[s.types.size() - 1]
+	s.fires[s.cells[bay]] = 0.5
+	var next: Dictionary = s.design.duplicate(true)
+	next.cells.remove_at(bay)   # every later part gets another number
+	var n: Node = Refit.swap(arena, id, next)
+	if n.types.size() != s.types.size() - 1 or "medbay" in n.types:
+		_bad.append("changed: %d parts after %d" % [n.types.size(), s.types.size()])
+	for i in n.types.size():
+		if was.get(n.cells[i]) != [n.types[i], n.hp[i], n.store[i]]:
+			_bad.append("changed: %s was %s, is %s" % [n.types[i], was.get(n.cells[i]), [n.hp[i], n.store[i]]])
+	if n.boost_cd != {n.cells.find(last): 2.0} or not n.fires.is_empty():
+		_bad.append("changed: what hung on the room that went is still there (%s, %s)" % [n.boost_cd, n.fires])
+	print("REFIT changed: %d parts compared" % n.types.size())
+	await get_tree().create_timer(3.0).timeout
