@@ -328,6 +328,15 @@ func _yard_shots(prefix: String) -> void:
 		var path := "%s_%s.png" % [prefix, st]
 		get_viewport().get_texture().get_image().save_png(path)
 		print("yard shot: ", path, " ", e.quote(int(me.team), design))
+	if "--yard-ships" in OS.get_cmdline_user_args():   # pointing at the second free ship, whose tank is empty
+		var over := InputEventMouseMotion.new()
+		over.position = _yard.get_global_transform_with_canvas() * (_yard._take_area.position + Vector2(60, _yard.TAKE_STEP * 1.4))
+		over.global_position = over.position
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		Input.warp_mouse(over.position)
+		Input.parse_input_event(over)
+		await get_tree().create_timer(0.8).timeout
+		get_viewport().get_texture().get_image().save_png(prefix + "_point.png")
 	get_tree().quit(0)
 
 
@@ -1782,7 +1791,7 @@ static func filled_words(jumps: int) -> String:
 
 ## At the dock, whose store cannot pay for the rest of the tank.
 static func unfilled_words(jumps: int, lack: float) -> String:
-	return "JUMP TANK %s: your store lacks %d Volatiles" % ["EMPTY" if jumps <= 0 else "HALF FULL", ceili(lack)]
+	return Economy.unfilled_words(jumps, lack)
 
 
 ## How many jumps the ship has fuel for; without any it still jumps, slowly.

@@ -48,6 +48,8 @@ func arena() -> Node:
 var _stud_mats := {}     # material -> its look and shape, one for all rocks
 var _stud_meshes := {}
 var _faces := {}        # a rock's mesh -> its faces, to stand the ore on
+const RARE_PIECES := 11  # on a rock of rare matter
+const RARE_BIG := 2.2    # so much bigger than a common stud
 const CLUMPS := 5       # on a common rock
 const CLUMP := 4        # pieces in each
 
@@ -72,49 +74,67 @@ func _dress_rocks() -> void:
 		rock.set_meta("r0", rock.scale)
 		var rng := RandomNumberGenerator.new()
 		rng.seed = 77 + i
-		# Galaxy rocks hold a model with its own size and proportions; elsewhere
-		# the node itself is a unit rock scaled by its radius.
-		var body: Node3D = rock.get_child(0) if rock.get_child_count() > 0 else null
-		var skin: Basis = body.transform.basis if body != null and body.name == "Rock" else Basis.IDENTITY
-		var r: float = maxf(float(arena().rocks[i][1]), 0.1)
-		var unit: float = maxf(rock.scale.x, 0.1)
-		# A rare rock wears a crown of long bright spikes, standing straight out:
-		# its outline alone tells it from a common one with little studs.
-		var rare: bool = Items.is_rare(m)
-		var size := clampf(r * 0.22, 0.8, 3.0) / unit   # in the rock's own space
-		var at: Array[Transform3D] = []
-		if rare:
-			for k in 12:
-				var dir := Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1)).normalized()
-				var spot: Vector3 = skin * dir * 0.9
-				var stand := Basis(Quaternion(Vector3.UP, spot.normalized()))
-				at.append(Transform3D(stand * Basis.from_scale(Vector3(size * 0.8, size * rng.randf_range(2.2, 4.0), size * 0.8)), spot))
-		else:
-			# Ore grows out of the stone in clumps: a big one half sunk in, small
-			# ones leaning out round its foot, the bare stone between them.
-			for k in CLUMPS:
-				var dir := Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1)).normalized()
-				var foot := _ground(body, skin, dir)
-				var up := foot.basis.y
-				var turn := rng.randf() * TAU
-				for q in CLUMP:
-					var a := turn + TAU * q / (CLUMP - 1) + rng.randf_range(-0.4, 0.4)
-					var out := (foot.basis.x * cos(a) + foot.basis.z * sin(a)) * (0.0 if q == 0 else 1.0)
-					var big := size * (1.2 if q == 0 else rng.randf_range(0.45, 0.8))
-					var lean := (up + out * rng.randf_range(0.3, 0.7)).normalized()
-					var stand := Basis(Quaternion(Vector3.UP, lean)) * Basis(Vector3.UP, rng.randf() * TAU)
-					var tall := 1.25 if q == 0 else 1.0
-					at.append(Transform3D(stand * Basis.from_scale(Vector3(big, big * tall, big)), foot.origin + out * size * 1.15 + lean * big * 0.05))
-		rock.add_child(_studs(m, at, size * unit * (4.0 if rare else 1.4)))
+		dress(rock, m, float(arena().rocks[i][1]), rng)
+
+
+## The ore on one rock.
+func dress(rock: Node3D, m: String, radius: float, rng: RandomNumberGenerator) -> void:
+	# Galaxy rocks hold a model with its own size and proportions; elsewhere
+	# the node itself is a unit rock scaled by its radius.
+	var body: Node3D = rock.get_child(0) if rock.get_child_count() > 0 else null
+	var skin: Basis = body.transform.basis if body != null and body.name == "Rock" else Basis.IDENTITY
+	var r: float = maxf(radius, 0.1)
+	var unit: float = maxf(rock.scale.x, 0.1)
+	# A rare rock wears a crown of big bright pieces, standing straight out, each
+	# in the form of its sign in the store (OreForms): its outline alone tells it
+	# from a common one, and from every other rare one.
+	var rare: bool = Items.is_rare(m)
+	var size := clampf(r * 0.22, 0.8, 3.0) / unit   # in the rock's own space
+	var at: Array[Transform3D] = []
+	if rare:
+		# Spread evenly, so from any side some stand on the rim and some face you.
+		var turn := rng.randf() * TAU
+		for k in RARE_PIECES:
+			var h := 1.0 - 2.0 * (k + 0.5) / RARE_PIECES
+			var around := turn + k * 2.39996
+			var spot: Vector3 = skin * Vector3(sqrt(1.0 - h * h) * cos(around), h, sqrt(1.0 - h * h) * sin(around)) * 0.92
+			var stand := Basis(Quaternion(Vector3.UP, spot.normalized())) * Basis(Vector3.UP, rng.randf() * TAU)
+			at.append(Transform3D(stand * Basis.from_scale(Vector3.ONE * size * RARE_BIG * (1.15 if k % 3 == 0 else rng.randf_range(0.7, 0.95))), spot))
+	else:
+		# Ore grows out of the stone in clumps: a big one half sunk in, small
+		# ones leaning out round its foot, the bare stone between them.
+		for k in CLUMPS:
+			var dir := Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1)).normalized()
+			var foot := _ground(body, skin, dir)
+			var up := foot.basis.y
+			var turn := rng.randf() * TAU
+			for q in CLUMP:
+				var a := turn + TAU * q / (CLUMP - 1) + rng.randf_range(-0.4, 0.4)
+				var out := (foot.basis.x * cos(a) + foot.basis.z * sin(a)) * (0.0 if q == 0 else 1.0)
+				var big := size * (1.2 if q == 0 else rng.randf_range(0.45, 0.8))
+				var lean := (up + out * rng.randf_range(0.3, 0.7)).normalized()
+				var stand := Basis(Quaternion(Vector3.UP, lean)) * Basis(Vector3.UP, rng.randf() * TAU)
+				var tall := 1.25 if q == 0 else 1.0
+				at.append(Transform3D(stand * Basis.from_scale(Vector3(big, big * tall, big)), foot.origin + out * size * 1.15 + lean * big * 0.05))
+	rock.add_child(_studs(m, at, size * unit * (4.0 if rare else 1.4)))
 
 
 ## Bright ore, on the uncut rock and in its pieces (Asteroids).
-static func stud_look(m: String) -> StandardMaterial3D:
+static func stud_look(m: String, cut := false) -> Material:
+	if Items.is_rare(m):
+		var c: Color = EconDefs.ore_info(m).color.srgb_to_linear()
+		var rare := ShaderMaterial.new()
+		rare.shader = preload("res://assets/shaders/rare_ore.gdshader")
+		var pale: Color = EconDefs.ore_info(m).color.lightened(0.2).srgb_to_linear()
+		rare.set_shader_parameter("colour", Vector3(pale.r, pale.g, pale.b))
+		rare.set_shader_parameter("glow", Vector3(c.r, c.g, c.b))
+		rare.set_shader_parameter("cut", 1.0 if cut else 0.0)
+		return rare
 	var mat := StandardMaterial3D.new()
-	mat.albedo_color = EconDefs.ore_info(m).color.lightened(0.2 if Items.is_rare(m) else 0.1)
+	mat.albedo_color = EconDefs.ore_info(m).color.lightened(0.1)
 	mat.emission_enabled = true
 	mat.emission = EconDefs.ore_info(m).color
-	mat.emission_energy_multiplier = 1.2 if Items.is_rare(m) else 0.15
+	mat.emission_energy_multiplier = 0.15
 	return mat
 
 
@@ -151,8 +171,7 @@ func _studs(m: String, at: Array[Transform3D], longest: float) -> MultiMeshInsta
 			mesh = BoxMesh.new()
 			mesh.size = Vector3.ONE
 		elif Items.is_rare(m):
-			mesh = PrismMesh.new()
-			mesh.size = Vector3.ONE
+			mesh = OreForms.of(m)
 		else:
 			mesh = SphereMesh.new()
 			mesh.radius = 0.5

@@ -499,6 +499,18 @@ func walk_to(s: Node, i: int, limit := 14.0) -> void:
 		await wait(0.4)
 
 
+## The ladder may end in the gun's own room, a step away from its seat.
+func step_to_seat(seat: String) -> void:
+	var there := func() -> bool: return my_local() == null or arena.nearest_free_seat(my_ship(), my_local()) == seat
+	if there.call():
+		return
+	var d: Vector3 = Interior.tile_center(Interior.seat_tile(my_ship(), seat)) - (my_local() as Vector3)
+	ctl()._walk_yaw = atan2(-d.x, -d.z)
+	key(KEY_W, true)
+	await until(there, 4.0)
+	key(KEY_W, false)
+
+
 ## A sheet picture box of w x h screen px centred on p (a world point or a
 ## screen Vector2), kept on screen; ring_r > 0 adds a callout ring there.
 ## For "sheet_out" Callables: boxes that follow what moves.

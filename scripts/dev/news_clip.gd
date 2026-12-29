@@ -473,8 +473,14 @@ func _go() -> void:
 			await _lost()
 		"beaten":
 			await _beaten()
+		"ash":
+			await _ash(ph)
+		"starturn":
+			await _star_turn()
 		"wreck":
 			await _wreck()
+		"loose":
+			await _loose()
 		"yours":
 			await _yours()
 		"aboard":
@@ -764,6 +770,73 @@ func _beaten() -> void:
 		o.visible = false
 
 
+## A flare star's ash rolls over us: from 18 s before it is here until it has gone;
+## in the middle our guns fire, then grit on the hull to compare.
+func _ash(ph: Node) -> void:
+	var sys: Dictionary = arena.galaxy.data.systems.filter(func(x): return AshFront.here(x))[0]   # --system-types=common,flare,common
+	arena.galaxy.place(_s, int(sys.id), sys.offset + Vector3(0, 9000, 0))
+	await _wait(1.0)
+	ph._events["%d:flare" % sys.id] = {"next": INF, "warned": false}
+	ph.blow_ash(sys)
+	var t0: float = float(sys.ash.t0) - 60.0   # it is well out already
+	ph._ash_rpc.rpc(int(sys.id), t0, int(sys.ash.n))
+	var f := AshFront.at_time(sys, ph.clock())
+	var out := Vector3(cos(f.ang), 0.0, sin(f.ang))
+	var w: float = 0.9 * float(f.half)
+	_at = sys.offset + out * (float(f.r) + w + 18.0 * float(f.speed))
+	_s.look_at(_at - out * 1000.0, Vector3.UP)
+	_say("the ash is 18 s off, it lasts %.0f s over us" % (2.0 * w / float(f.speed)))
+	await _wait(18.0)
+	_say("it is here")
+	await _wait(5.0)
+	_say("our guns fire in it")
+	for k in 6:
+		for i in _s.types.size():
+			if Defs.MODULES[_s.types[i]].has("weapon"):
+				Sfx.weapon(_s.types[i], _s.to_global(_s.cell_pos(i)))
+		await _wait(1.0)
+	_say("quiet again")
+	await _wait(4.0)
+	ph._ash_rpc.rpc(int(sys.id), float(sys.ash.t0) - (AshFront.passes_in(sys, _at - sys.offset, ph.clock()) - 22.0), int(sys.ash.n))
+	_say("22 s until it has rolled past: %s" % AshFront.plate(arena.galaxy, _s))
+	await _wait(24.0)
+	_say("it is gone")
+	await _wait(3.0)
+	var grit := AudioStreamPlayer.new()
+	grit.stream = Sfx.stream("sp_dust_loop")
+	grit.bus = Sfx.cat_bus("space", Sfx.BUS_OUT)
+	grit.volume_db = float(SpaceSound.BEDS.sp_dust_loop) + 20.0 * log(30.0 / SpaceSound.NEAR) / log(10.0) - 3.0   # as SpaceSound._drive; a plain player is 3 dB louder on two channels
+	add_child(grit)
+	grit.play()
+	_say("to compare: the grit of a dust cloud at its loudest")
+	await _wait(5.0)
+	grit.queue_free()
+
+
+## This system begins to turn to strange matter, then its star has turned: from far off, then under our guns.
+func _star_turn() -> void:
+	var ph: Node = arena.galaxy.phenomena
+	var sys := int(_s.system)
+	var shoot := func(secs: int, guns: bool) -> void:
+		for k in secs:
+			if guns:
+				for i in _s.types.size():
+					if Defs.MODULES[_s.types[i]].has("weapon"):
+						Sfx.weapon(_s.types[i], _s.to_global(_s.cell_pos(i)))
+			await _wait(1.0)
+	for guns in [false, true]:
+		ph.seeds.erase(sys)
+		ph._star_told.erase(sys)
+		SpaceSound._inst._turning.erase(sys)
+		await shoot.call(2, guns)
+		_say("the system begins to turn%s" % (", our guns firing" if guns else ""))
+		ph.seed_system(sys, -1)
+		await shoot.call(4, guns)
+		ph.seeds[sys].at = ph.clock() - float(ph.seeds[sys].dur) * 0.6
+		_say("minutes later: its star has turned, %d km off" % int(_s.global_position.distance_to(arena.galaxy.system(sys).offset) / 1000.0))
+		await shoot.call(6, guns)
+
+
 ## On foot: where a fire and a hole are, a part that works again, one that is gone.
 func _on_foot() -> void:
 	arena._put_on_foot(1, _s.ship_id, ShipInterior.tile_center(ShipInterior.seat_tile(_s, "helm")))
@@ -949,3 +1022,55 @@ func _sides() -> void:
 		t += 0.1
 	_say("our shield is back after %.1f s" % t)
 	await _wait(4.0)
+
+
+## A Core loose in space and back with its owners, both sides; then a pilot, and a
+## hired gunner, who die at their seats while I am on foot in their ship.
+func _loose() -> void:
+	var rules = arena.match_rules
+	var mine := int(_s.team)
+	_at = _s.global_position + Vector3(0, 9000, 0)   # not at home, or it goes straight into the vault
+	await _wait(2.0)
+	for t: int in [mine, 1 - mine]:
+		var whose := "our" if t == mine else "their"
+		var id: int = arena.spawn_ship_at(1 - t, "Ranger", DesignLib.get_design("Ranger"), _at + Vector3(0, 60, -500), 0.0, int(_s.system))
+		var c: Dictionary = rules.cores[t]
+		c.merge({"state": "carried", "carrier": id, "holder": 1 - t, "countdown": 200.0}, true)
+		await _wait(2.0)
+		_say("the ship that carries %s Core blows up 500 m off: %s Core is loose" % [whose, whose])
+		var gone: Node = arena.ships[id]
+		for i in gone.types.size():
+			if gone.types[i] == "reactor":
+				gone.hp[i] = 0.0
+		gone._check_destroyed(arena)
+		await _wait(5.0)
+		c.state = "dropped"
+		var ship: Node = _s
+		if t != mine:
+			ship = arena.ships[arena.spawn_ship_at(t, "Ranger", DesignLib.get_design("Ranger"), _at + Vector3(0, 3000, 0), 0.0, int(_s.system))]
+		c.sys = int(_s.system)
+		c.pos = ship.global_position
+		_say("%s Core is back with its owners" % whose)
+		await _wait(5.0)
+	var van: Node = arena.ships[arena.spawn_ship_at(mine, "Vanguard", DesignLib.get_design("Vanguard"), _at + Vector3(0, -900, 0), 0.0, int(_s.system))]
+	van.crew_drones = 2
+	arena.crew[901] = {"team": mine, "ship": van.ship_id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+	arena._put_on_foot(1, van.ship_id, ShipInterior.tile_center(ShipInterior.nearest_walkable(van, ShipInterior.seat_tile(van, "helm"))))
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(2.0)
+	CrewDrones.give(arena, van, 0, CrewDrones.guns(van)[0])
+	await _wait(12.0)
+	_say("on foot beside our pilot: they die at the helm")
+	arena._kill(901, "fire")
+	await _wait(3.0)
+	var guns: Array = Array(van.hand_seats)
+	if guns.is_empty():
+		_say("NO HIRED GUNNER")
+	else:
+		arena._put_on_foot(1, van.ship_id, ShipInterior.tile_center(ShipInterior.nearest_walkable(van, ShipInterior.seat_tile(van, guns[0]))))
+		await _wait(2.0)
+		_say("beside the hired gunner: they die at the gun")
+		arena.hurt_drone(van, guns[0], 999.0)
+	await _wait(3.0)
+	print("NEWS CLIP DONE")
+	get_tree().quit()

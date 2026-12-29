@@ -135,8 +135,11 @@ func _derelict(pos: Vector3, t: int, rng: RandomNumberGenerator, sys := -1) -> i
 		if rng.randf() > 0.35:
 			cells.append(Vector3i(c[1], c[2], c[3]))
 	var radius := 10.0 + 8.0 * t
-	return econ.add_wreck(pos, radius, pool, -1, null, true, cells,
+	var id: int = econ.add_wreck(pos, radius, pool, -1, null, true, cells,
 		Basis.from_euler(Vector3(rng.randf_range(-0.6, 0.6), rng.randf() * TAU, rng.randf_range(-0.6, 0.6))), sys)
+	if econ.wrecks.has(id):
+		econ.wrecks[id].born = INF   # it has lain here for ages, as a cache: it stays until it is salvaged (vision, 29 Dec)
+	return id
 
 
 func _cache(pos: Vector3, t: int, rng: RandomNumberGenerator, sys := -1) -> int:

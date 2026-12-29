@@ -1072,8 +1072,15 @@ func cruise_words(ship: Node) -> String:
 	var ahead: Array = g.goal_ahead(ship)
 	if ahead[0] == "":
 		return "CRUISING"
-	var near: bool = float(ahead[1]) < maxf(ship.velocity.length() * LET_GO, ahead[2])
-	return ("LET GO: %s %s" if near else "CRUISING · %s %s") % [ahead[0], g.gate_far(g.far_on_mark(ahead[1]) if ahead[0] == "gate" else ahead[1])]
+	# Let go now and it ends well inside; from here on it is never too late. A goal
+	# that doesn't slow the cruise (an enemy waits there) leaves only a moment.
+	var free := "off" if "--no-goal-brake" in OS.get_cmdline_user_args() else ""
+	for q: Array in g.goals_of(ship):
+		if free == "" and q[1] == ahead[0] and absf(ship.global_position.distance_to(q[0]) - float(ahead[1])) < 1.0:
+			free = ShipSystems.goal_free(ship, g, q, ship.velocity.normalized())
+	var near: bool = float(ahead[1]) < maxf(ship.velocity.length() * (LET_GO if free != "" else ShipSystems.GOAL_COAST) + ahead[2] * 0.8, ahead[2])
+	return ("LET GO: %s %s" if near else "CRUISING · %s %s") % [ahead[0], g.gate_far(g.far_on_mark(ahead[1]) if ahead[0] == "gate" else ahead[1])] \
+		+ (" · enemy at the %s, no slowing" % ahead[0] if free == "foe" else "")
 
 
 ## Beside a gate the held key is the gate's own jump (controller.gate_takes).

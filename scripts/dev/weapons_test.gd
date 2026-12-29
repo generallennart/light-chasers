@@ -1338,6 +1338,29 @@ func _point_check() -> void:
 	var to_far: Vector3 = (foe.global_transform * foe.cell_pos(far) - from).normalized()
 	var middle: Vector3 = (foe.global_position - from).normalized()
 	_check(me._assist(to_far, from, laser, Defs.AIM_ASSIST, arena).angle_to(middle) < 0.001 and to_far.angle_to(middle) > 0.01, "hired hands and bots still shoot at the ship's middle")
+	# Just past the ship: two cells further in than its outermost part there, never
+	# beyond its middle; most of a corvette pilot's scatter then lands.
+	var spread := Defs.helm_scatter(40) + Defs.GUN_SPREAD
+	var landed := [0, 0, 0]   # at the edge, a little inside it, at the middle
+	var past := []
+	for r in 12:
+		var out: Vector3 = middle.rotated(Vector3.UP.rotated(middle, TAU * r / 12.0), deg_to_rad(7.0))
+		if not me.points_past(foe, from, out, Clarity.speed(laser)):
+			continue
+		var edge: Vector3 = foe.global_transform * foe.cell_pos(me.pointed_part(foe, from, out, Clarity.speed(laser)))
+		var went: Vector3 = me._assist(out, from, laser, Defs.AIM_ASSIST, arena, "", true)
+		var off: Vector3 = (edge - foe.global_position).slide(middle)   # how far beside the middle, as seen from here
+		var at: Vector3 = (from + went * from.distance_to(edge) - foe.global_position).slide(middle)
+		past.append(absf(at.length() - maxf(off.length() - Defs.AIM_INSIDE, 0.0)) < 0.3 and (off.length() < 0.5 or at.length() < off.length() - 0.4) and at.dot(off) > -0.3)
+		if me._assist(out, from, laser, Defs.AIM_ASSIST, arena).angle_to(middle) > 0.001:
+			past.append("a bot too")
+		for way in 3:
+			var d: Vector3 = [(edge - from).normalized(), went, middle][way]
+			for k in 100:
+				var bolt: Vector3 = (d + Vector3.RIGHT.rotated(Vector3.FORWARD, randf() * TAU) * sqrt(randf()) * spread).normalized()
+				landed[way] += int(foe.raycast_module(from, from + bolt * from.distance_to(foe.global_position) * 1.3) >= 0)
+	_check(past.size() >= 8 and past.all(func(p): return p is bool and p), "a person's shot just past the ship goes a little inside its edge, a bot's to the middle as ever (%s)" % [past])
+	_check(landed[1] > landed[0] * 1.3, "and more of a corvette pilot's scatter lands there (edge, inside, middle: %s of %d)" % [landed, past.size() * 100])
 	me.target_module = far
 	_check(me._assist(middle, from, laser, Defs.AIM_ASSIST, arena, "", true).angle_to(to_far) < 0.001, "a marked part comes before the one pointed at")
 	me.target_module = -1

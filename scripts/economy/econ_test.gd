@@ -185,6 +185,52 @@ func _rock_near(team: int) -> Vector3:
 
 
 ## Passive Scrip, who counts as home, and the base's market (home_market.gd).
+## Two full jumps are part of a ship's price (vision, 29 Dec): the store has
+## enough; it is short and BUY THE REST buys them along; neither suffices, and
+## the ship is printed all the same, with an empty tank that is said.
+func _fuel_in_price(b: Node) -> void:
+	var m = econ.merchants
+	var h = econ.home
+	var panel: GDScript = preload("res://scripts/economy/shipyard_panel.gd")
+	var waiting: Array = econ.prints.duplicate()
+	var purse: float = m.team_scrip(0)
+	var sold: float = h.can_sell.get(0, 0.0)
+	var parts := EconDefs.design_cost(DesignLib.flying(DesignLib.get_design("Ranger")))
+	var bill: Dictionary = econ.quote(0, "Ranger")
+	var got := []
+	for case in [["enough", bill.fuel, 0.0], ["money", 0.0, 500.0], ["neither", 0.0, 0.0]]:
+		econ.prints.clear()
+		econ.set_materials(b, {"ferrite": parts.ferrite + 1.0, "volatiles": parts.volatiles + case[1]})
+		m.scrip[0] = case[2]
+		h.can_sell[0] = 600.0
+		econ.order_print(0, "Ranger")
+		var lacks: Dictionary = econ.print_lacks()[0]
+		h.buy_rest(0, "Ranger")
+		var words: Array = panel.tank_words(bill.cost, bill.fuel, econ.team_refined(0))
+		var before: Array = arena.ships.keys()
+		for k in 4000:
+			if econ.prints.is_empty():
+				break
+			econ._step_prints(1.0)
+		var made: Array = arena.ships.keys().filter(func(id): return not id in before)
+		got.append([lacks.get("volatiles", 0.0), words[0], int(econ.jumps_left.get(made[0], 0)) if not made.is_empty() else -1])
+		for id in made:
+			var s = arena.ships[id]
+			s.alive = false
+			arena.ships.erase(id)
+			s.queue_free()
+	econ.prints = waiting
+	m.scrip[0] = purse
+	h.can_sell[0] = sold
+	var full := "With fuel for 2 jumps: %d Volatiles" % int(bill.fuel)
+	var ink := func(purse: float, market: float) -> String: return panel.tank_words(bill.cost, bill.fuel, {"volatiles": bill.cost.volatiles - bill.fuel}, purse, market)[1]
+	var price: float = bill.fuel * HomeMarket.price("volatiles", true)
+	var worth: float = bill.fuel * EconDefs.MATERIALS.volatiles.value
+	_check(ink.call(price, worth) == "buy" and ink.call(price - 1.0, worth) == "wait" and ink.call(price, worth - 1.0) == "wait" and panel.tank_words(bill.cost, bill.fuel, bill.cost)[1] == "full",
+		"the empty tank is amber only while purse and market can cover it")
+	_check(bill.fuel == 2.0 * ceilf(MatchRules.with_jump_drive(DesignLib.flying(DesignLib.get_design("Ranger"))).cells.size() / 10.0) and got == [[0.0, full, 2], [bill.fuel, full, 2], [bill.fuel, "JUMP TANK EMPTY: %d Volatiles short" % int(bill.fuel), 0]], "fuel for two jumps is in a ship's price, and a short store never holds the order back %s" % [got])
+
+
 ## The shipyard's board of contracts: goods go aboard at the dock, stay there,
 ## are not burnt as jump fuel, and are plain cargo again when the contract is over.
 func _board_checks(st: Dictionary, m) -> void:
@@ -238,6 +284,7 @@ func _board_checks(st: Dictionary, m) -> void:
 		arena.ships.erase(fresh.ship_id)
 		fresh.queue_free()
 	_check(tanks == [[2, 2], [2, 2], [0, 0]], "a new ship leaves the yard with a full tank, bought or free, and the store pays; a poor store leaves it empty %s" % [tanks])
+	_fuel_in_price(b)
 	st.quests.erase(q)
 	m.step(0.0, econ.time)
 	econ._unload(s, b, 100.0)
@@ -349,6 +396,7 @@ func _home_checks() -> void:
 	var need := {}
 	for c0 in econ.prints[0].costs:
 		EconDefs.add_to(need, c0)
+	need.volatiles += econ.prints[0].fuel   # the jump tank is in the price
 	econ.set_materials(b, {"ferrite": need.ferrite + 20.0, "volatiles": need.volatiles - 40.0})
 	var lacks: Array = econ.print_lacks()
 	var first_ok: bool = lacks[0].size() == 1 and lacks[0].get("volatiles", 0.0) == 40.0 and lacks[1].has("ferrite") and lacks[1].has("volatiles")
@@ -543,7 +591,16 @@ func _fab_gear_checks() -> void:
 	_check(not bare and FabGear.armed(s, g), "a bot gunner takes dense shells only against armour")
 	FabGear.person_sits(s, s.seat_of[g], 901, arena)
 	_check(not FabGear.armed(s, g) and FabGear.dense(s, g) > 0, "a person who sits down starts on normal shells")
+	var ctl = arena.controller
+	ctl.plates.say("%sJ for dense, 2 left" % FabGear.SITS, TopPlates.rank_of(FabGear.SITS), 0.0, false)
+	var stood: bool = ctl.plates.now.get("text", "").begins_with(FabGear.SITS) or ctl.plates.waiting.any(func(e): return e.text.begins_with(FabGear.SITS))
 	FabGear.switch_seat(s, s.seat_of[g])
+	arena._shells_switched(s.ship_id, FabGear.pack(s), multiplayer.get_unique_id())
+	_check(stood and not ctl.plates.now.get("text", "").begins_with(FabGear.SITS) and not ctl.plates.waiting.any(func(e): return e.text.begins_with(FabGear.SITS)),
+		"the line about the key goes the moment the shells are switched")
+	ctl.plates.aside = {"text": FabGear.SITS + "J for dense, 2 left", "until": INF}   # where "YOU ARE: GUNNER 1" sends it in a match
+	arena._shells_switched(s.ship_id, FabGear.pack(s), multiplayer.get_unique_id())
+	_check(ctl.plates.aside.is_empty(), "it goes from the key row too")
 	while FabGear.spend(s, g):
 		pass
 	# Through bare armour into what is behind; a plate stops it like any shell.
@@ -1241,8 +1298,8 @@ func _base_room_checks(b: Node) -> void:
 	flier.alive = false
 	_check(gone.all(func(g): return g[0] == g[1] and g[0] > 0), "tank and hold give as many jumps as they have fuel for ([told, made, Volatiles]: %s)" % [gone])
 	var words := preload("res://scripts/economy/econ_hud.gd")
-	_check(words.fuel_words(2) == "JUMP FUEL: 2 jumps" and words.fuel_words(1) == "JUMP FUEL: 1 jump" and words.fuel_words(0).begins_with("JUMP TANK EMPTY: "), "jump fuel in jumps")
-	_check(words.unfilled_words(0, 3.2) == "JUMP TANK EMPTY: your store lacks 4 Volatiles" and words.unfilled_words(1, 2.0).begins_with("JUMP TANK HALF FULL"), "a dock whose store is too poor says what the tank lacks")
+	_check(words.fuel_words(2) == "JUMP FUEL: 2 jumps" and words.fuel_words(1) == "JUMP FUEL: 1 jump" and words.fuel_words(0).begins_with("JUMP TANK EMPTY"), "jump fuel in jumps")
+	_check(words.unfilled_words(0, 3.2) == "JUMP TANK EMPTY: 4 Volatiles short" and words.unfilled_words(1, 2.0).begins_with("JUMP TANK HALF FULL"), "a dock whose store is too poor says what the tank lacks")
 	_check(said == ["FERRITE FULL: its income is lost until you spend", "STORE FULL: income is lost until you spend", ""], "the store plate says that income is lost, only while it is (%s)" % [said])
 	econ.clear_materials(b)
 	st.put(b, "ferrite", 99999.0)
@@ -2062,6 +2119,23 @@ func _trade_test() -> void:
 		_check(marks == [there.size(), 0, 0], "the map marks them for a team that has been there, and for no other (%s)" % [marks])
 		econ.finds.step()
 		_check(econ.finds.snapshot().filter(func(p): return p[2] == spot).size() == there.size(), "and they stay on the list while they are there")
+		# A derelict outlasts the wrecks of fights, and its mark goes with the last of it.
+		econ.finds.open({"kind": "derelict", "pos": fp - arena.galaxy.system(arena.galaxy.ship_system(s)).offset, "tier": 1, "seed": 9}, arena.galaxy.system(arena.galaxy.ship_system(s)), 0)
+		var hulk: Array = econ.finds.placed.filter(func(p): return p.kind == "derelict")
+		var fought: int = econ.add_wreck(fp + Vector3(0, 900, 0), 5.0, {"ferrite": 50.0}, 1, null, false, [], Basis(), arena.galaxy.ship_system(s))
+		var clock: float = econ.time
+		econ.time += EconDefs.WRECK_LIFE + 60.0
+		econ._step_wrecks()
+		econ.finds.step()
+		var stays: bool = not hulk.is_empty() and hulk.all(func(p): return econ.wrecks.has(p.id) and p in econ.finds.placed)
+		var faded: bool = not econ.wrecks.has(fought)
+		econ.time = clock
+		for p in hulk:
+			econ.drift.items.erase(p.get("piece", 0))
+			econ.wrecks[p.id].pool = {"ferrite": 0.2}
+		econ._step_wrecks()
+		econ.finds.step()
+		_check(stays and faded and not hulk.any(func(p): return p in econ.finds.placed), "a derelict stays past 20 minutes, a wreck of a fight does not, and its mark goes when it is used up")
 		for p in econ.finds.placed:
 			if p.kind == "half_ship":
 				econ.finds.ships.erase(p.id)
