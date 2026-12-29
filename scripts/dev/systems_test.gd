@@ -19,6 +19,8 @@ func _ready() -> void:
 			await _lock_free_stops()
 		else:
 			await _lock_free()
+		for f in fails:
+			print("  FAIL: ", f)
 		get_tree().quit()
 		return
 	if "--own-way" in OS.get_cmdline_user_args():   # that part alone
@@ -2375,6 +2377,7 @@ func _run() -> void:
 	await _pilot_scatter()
 	await _keys_own_way()
 	await _nose_way()
+	await _lock_free(["Dart", "Ranger", "Vanguard"], [false])
 	_lead_tie()
 
 	# --- Beam array: burns, heats, chain blows.
@@ -3277,11 +3280,12 @@ func _tractor_rest() -> void:
 
 
 ## --lock-free: how fast each drawing flies ahead, back, sideways and up, with the lock and without.
-func _lock_free() -> void:
+func _lock_free(names := DesignLib.names(), boosts := [false, true]) -> void:
 	const DT := 0.05
-	for n in DesignLib.names():
+	for n: String in names:
 		var row := []
-		for boost in [false, true]:
+		var locked := 0.0
+		for boost: bool in boosts:
 			for dir: Vector3 in [Vector3(0, 0, -1), Vector3(0, 0, 1), Vector3(1, 0, 0), Vector3(0, 1, 0)]:
 				for lock in [true, false]:
 					var two := await _pair(n, "Ranger", 600.0 if dir.z >= 0.0 else 850.0)
@@ -3315,6 +3319,10 @@ func _lock_free() -> void:
 						if v >= top * 0.9:
 							break
 					row.append("%.1f/%.1f" % [top, t90])
+					if lock:
+						locked = top
+					elif not boost:
+						_check(top > locked * 0.92, "%s, %s held: %.1f m/s without the lock, %.1f with it" % [n, dir, top, locked])
 		print("[lock free] %s | %s" % [n, " | ".join(row)])
 
 
