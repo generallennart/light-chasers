@@ -1039,6 +1039,9 @@ func _draw() -> void:
 				var edge = _project(i, nose + _cams[i].global_basis.x * reach * tan(mine.pilot_scatter()))
 				var ring := maxf(6.0, np.distance_to(edge) if edge != null else 0.0)
 				pilot_ring = ring if i == 0 else pilot_ring
+				if i == 0:   # nothing is ever written over where your guns fire (vision, 28 Dec)
+					Clarity.nose_ring = Rect2(global_position + np, Vector2.ZERO).grow(ring + 9.0)
+					Clarity.nose_ring_frame = Engine.get_process_frames()
 				# In a window only where your guns do reach it: below an Outpost it
 				# stood in empty space and read as misplaced (vision, 28 Dec).
 				if i > 0:

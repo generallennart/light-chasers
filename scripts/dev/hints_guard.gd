@@ -86,7 +86,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _one_word, _calm_seat, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _gun_window, _gun_tab, _news_names, _lone, _lone_own, _one_page, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _arrives, _jumped, _dies]:   # the ones that move the ship away last
+	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _gun_window, _gun_tab, _news_names, _lone, _lone_own, _one_page, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _arrives, _jumped, _dies]:   # the ones that move the ship away last
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -221,6 +221,56 @@ func _alone_told() -> String:
 	arena.crew.erase(950)
 	_ctl.alone_said[_me.ship_id] = true
 	return "" if not stale else "a second person is aboard and ALONE ABOARD still stands"
+
+
+## The nose far up: the ring where your guns fire comes near the top edge, and neither
+## the news nor the YOU plate is ever written over it, calm and in a fight (vision, 28 Dec).
+func _ring_free() -> String:
+	var up := [0.0]
+	var fight := [false]
+	var at: Vector3 = _me.global_position
+	var bad := []
+	var seen := 0
+	_hold = func() -> void:
+		_me.global_position = at
+		_me.velocity = Vector3.ZERO
+		_me.ang_velocity = Vector3.ZERO
+		_me.global_basis = Basis.from_euler(Vector3(deg_to_rad(up[0]), 0.0, 0.0))
+		_ctl._head_pitch = deg_to_rad(up[0])
+		_ctl._head_yaw = 0.0
+		if fight[0]:
+			_me.set_meta("foe_hit_t", Defs.game_time())
+	for f: bool in [false, true]:
+		fight[0] = f
+		for words: String in ["CONTRACT DONE: 40 Ferrite", "Bring an enemy Core to your Outpost and hold it there until it breaks. That team is then out."]:
+			for deg: float in [30.0, 40.0, 48.0, 54.0, 60.0, 66.0, 72.0]:
+				up[0] = deg
+				_ctl.plates.now = {}
+				_ctl.plates.waiting.clear()
+				_ctl._show_notice(words)
+				await _wait(0.5)
+				_ctl._body_warn._region = "ion_storm"   # a line for the YOU plate
+				await _wait(0.1)
+				var ring := Clarity.nose_now()
+				if not ring.has_area():
+					continue
+				var shown: Rect2 = Clarity.notice_rect if Engine.get_process_frames() - Clarity.notice_frame <= 2 else Rect2()
+				var you: Rect2 = _ctl._body_warn._fog_last if Engine.get_process_frames() - _ctl._body_warn.fog_frame <= 2 else Rect2()
+				seen += int(shown.has_area() and ring.end.y < 160.0)
+				print("[hints] nose %d up%s: ring %s, news %s, YOU %s" % [deg, ", in a fight" if f else "", ring, shown, you])
+				if shown.grow(-4.0).intersects(ring) or you.intersects(ring):
+					bad.append("nose %d up%s: over the aim ring %s stands the news %s or the YOU plate %s" % [deg, ", in a fight" if f else "", ring, shown, you])
+					await _snap("ring_free_bad_%d" % deg)
+				elif deg in [54.0, 60.0]:
+					await _snap("ring_free_%d%s_%d" % [deg, "_fight" if f else "", words.length()])
+	_hold = Callable()
+	_me.set_meta("foe_hit_t", -100.0)
+	_me.global_basis = Basis.IDENTITY
+	_ctl._set_heading_from(_me)
+	await _wait(1.0)
+	if not bad.is_empty():
+		return bad[0] + " (%d in all)" % bad.size()
+	return "" if seen >= 3 else "the ring never came near the news"
 
 
 ## News never lies on the aim or on a Core's mark: beside it, or it waits and
