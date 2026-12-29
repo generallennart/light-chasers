@@ -909,7 +909,7 @@ func _draw_queue(r: Rect2, team: int) -> void:
 			txt = "%s  ·  waits for a working yard" % ship
 		elif not j[6]:
 			# Whose turn it is, or that the frame starts; what it lacks stands below.
-			txt = ship if not lack.is_empty() else "%s  ·  %s" % [ship, "comes next" if shown > 1 else "starting"]
+			txt = ship if not lack.is_empty() else "%s  ·  %s" % [ship, "next" if shown > 1 else "starting"]
 		else:
 			txt = "%s  ·  %d %%  ·  %d parts to go%s" % [ship, int(done * 100.0), int(j[7]), "  ·  launching" if j[8] else ""]
 		if not j[6] or (j[9] and not j[8]):   # a button stands at the end of the row
@@ -918,7 +918,10 @@ func _draw_queue(r: Rect2, team: int) -> void:
 				txt = "%s  ·  %d %%" % [ship, int(done * 100.0)]
 			# The ship's name gives way, never what the row says about it.
 			var says := txt.substr(ship.length())
-			txt = _cut(ship, room - _font.get_string_size(says, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x) + says
+			room -= _font.get_string_size(says, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+			if _cut(ship, room) != ship:   # who ordered it goes first, then the end of its name
+				ship = str(j[1])
+			txt = _cut(ship, room) + says
 		_t(row.position + Vector2(10, 20), txt, TEXT, 13)
 		var idx := k
 		var b := Rect2(row.end.x - QUEUE_BUTTON - 4, row.position.y + 3, QUEUE_BUTTON, 24)
