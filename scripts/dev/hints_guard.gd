@@ -192,7 +192,9 @@ func _tab_plate() -> String:
 			var half: float = _ctl.get_viewport().get_visible_rect().size.x * 0.5
 			var gh: Control = arena.match_rules._hud
 			var names: Array = _ctl._split._names_placed.duplicate() + gh.ore_said.values().map(func(o: Array) -> Rect2: return o[1])
-			got.append(names.filter(func(r: Rect2) -> bool: return r.get_center().x < half).size())
+			# Only a name wholly clear of every plate and every other name can be read.
+			var plates: Array = Clarity.all_blocks() + Clarity.card_windows + Clarity.side_notices
+			got.append(names.filter(func(r: Rect2) -> bool: return r.get_center().x < half and not plates.any(func(q: Rect2) -> bool: return q != r and not q.encloses(Rect2(Vector2.ZERO, Vector2(half, half))) and q.grow(-1.0).intersects(r.grow(-1.0)))).size())
 			await _snap("tab_%s_%d" % ["six" if split else "one", size.x])
 			if not split:
 				var sheet: Rect2 = Clarity.sheet_now()

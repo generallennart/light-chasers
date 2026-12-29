@@ -29,6 +29,8 @@ func _process(_delta: float) -> void:
 		_low_for = ""
 
 
+const COL_NARROW := 380.0   # beside the gunner's big window, or where a wide column would lie on what it explains
+static var _wide := true
 const COL_W := 456.0       # wide rows are low rows: the goal and the callouts need the room above them
 const ROW_H := 54.0
 const HEAD_H := 48.0
@@ -93,7 +95,14 @@ func _draw() -> void:
 	var key := str([_lows, vs, needs, show, plate, least, calls])
 	if key != _calls_for:
 		_calls_for = key
-		laid = layout(vs, cols[0].size(), cols[1].size(), show, plate, calls, _lows, least, needs.map(_sum))
+		for wide: bool in [true, false]:
+			_wide = wide
+			w = col_w(vs, show)
+			needs = [_needs(cols[0], w), _needs(cols[1], w - ASIDE)]
+			laid = layout(vs, cols[0].size(), cols[1].size(), show, plate, calls, _lows, least, needs.map(_sum))
+			if not show.values().any(func(b: Rect2) -> bool: return b.intersects(laid.left) or b.intersects(laid.right)):
+				break
+		_calls_for = str([_lows, vs, needs, show, plate, least, calls])
 	_column(cols[0], laid.left, false, KeyWords.ROLES[role], not gc.is_empty())
 	_column(cols[1], laid.right, true, "F1 or Esc closes this help")
 	for k: String in spots:
@@ -182,7 +191,7 @@ func role_dead() -> bool:
 ## How wide one column is.
 static func col_w(vs: Vector2, show: Dictionary) -> float:
 	var x0 := (show.bar as Rect2).end.x + 12.0 if show.has("bar") else 24.0
-	return minf(COL_W, (vs.x - 24.0 - x0 - 12.0) / 2.0)
+	return minf(COL_W if _wide else COL_NARROW, (vs.x - 24.0 - x0 - 12.0) / 2.0)
 
 
 static func _sum(a: Array) -> float:

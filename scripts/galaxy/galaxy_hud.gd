@@ -714,8 +714,6 @@ func _draw_compass(vs: Vector2) -> void:
 	if SeenWords.tab_row(s) != "":
 		hl += "   " + SeenWords.tab_row(s)
 	var hp := Vector2(Clarity.under_globe_x, Clarity.under_globe + 20.0)
-	if Clarity.sheet_now().has_area():
-		hp.y += 18.0
 	if _on_incoming(Rect2(hp + Vector2(-4, -15), Vector2(_font.get_string_size(hl, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 8.0, 20))):
 		return
 	if Clarity.walking and Engine.get_process_frames() - Clarity.tab_info_frame <= 2:   # a plate as under the lines below: a lit room swallowed both bare lines
@@ -784,14 +782,15 @@ func _draw_status(vs: Vector2) -> void:
 	var y := y0
 	if Clarity.informed:
 		var sheet: bool = Clarity.sheet_now().has_area()
-		if sheet:   # beside the plan the clock's line is two
-			var cut := line.find("   Survey")
-			_text_l(Vector2(Clarity.under_globe_x, y0), line.left(cut), 14, Color(0.85, 0.9, 1.0))
-			_text_l(Vector2(Clarity.under_globe_x, y0 + 19.0), line.substr(cut).strip_edges(), 14, Color(0.85, 0.9, 1.0))
-			line = line.left(cut)
+		if sheet:   # its own width: a long name of a system goes one size down, then the clock's spaces
+			line = line.replace("   ", "  ") if _font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x > _under_globe_room() else line
+			var fs := 13
+			while fs > 10 and _font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > _under_globe_room():
+				fs -= 1
+			_text_l(Vector2(Clarity.under_globe_x, y0), line, fs, Color(0.85, 0.9, 1.0))
 		else:
 			_text_l(Vector2(Clarity.under_globe_x, y0), line, 14, Color(0.85, 0.9, 1.0))
-		y = y0 + (64.0 if sheet else 42.0)
+		y = y0 + 42.0
 		# The Tab info lines (this one and the heading line under it) as one
 		# rect: the big notice steps below them (QA r14).
 		var iw: float = maxf(_font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x, 380.0) if not sheet else Clarity.SHEET_SIDE - 8.0
@@ -1200,7 +1199,7 @@ func _core_chip(p: Vector2, t: String, col: Color, loud: bool, team := -1) -> fl
 	var y := top
 	for k in lines.size():
 		var side := tm if k == 0 else 0.0   # the team's sign stands on the first
-		var h := maxf(float(fs) + 10.0, side)
+		var h := maxf(float(fs) + (7.0 if Clarity.sheet_now().has_area() else 10.0), side)
 		rows.append(Rect2(p.x - 6.0, y, _font.get_string_size(lines[k], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 18.0 + side, h))
 		y += h
 	var under := 0.0
