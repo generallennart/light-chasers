@@ -6268,6 +6268,17 @@ func _loss_told() -> String:
 	print("[loss] warning '%s', chip '%s' at %s, globe %s" % [stood, hud.held_said, hud.held_box, _ctl._globe.get_global_rect()])
 	if out == "" and (not hud.held_said.contains(Sides.named(foe, foe.mark_name())) or not hud.held_said.contains(" m") or not get_viewport().get_visible_rect().encloses(hud.held_box)):
 		out = "a tractor holds us, and the chip reads '%s' at %s" % [hud.held_said, hud.held_box]
+	# Who fires says so at its mark, and beside its arrow once it is behind me.
+	for k in 2:
+		var end := Defs.game_time() + 1.5
+		_ctl._aim_yaw = PI * k
+		while Defs.game_time() < end:
+			_ctl._markers._fire_at[foe.ship_id] = Defs.game_time()
+			await get_tree().process_frame
+		await _snap("loss_fires_%d" % k, true)
+		if out == "" and (not _ctl._markers.fire_said.has(foe.ship_id) or k == 1 and not _ctl._markers.edge_words.any(func(w: Array) -> bool: return str(w[0]).begins_with("FIRING AT YOU: Vanguard"))):
+			out = "the RED Vanguard fires at us, and view %d of the gun reads %s, at the edge %s" % [k, _ctl._markers.fire_said, _ctl._markers.edge_words]
+	_ctl._aim_yaw = 0.0
 	brk.call(ship, "gun1")
 	await _wait(0.8)
 	var mine: String = _ctl.notice_now()

@@ -93,6 +93,7 @@ Words: the pilot room is COCKPIT, BRIDGE or COMMAND DECK (Clarity.brain_word); "
 
 ## Stations and alerts
 - Your station broken (volley bar and notice): `YOUR STATION IS BROKEN: stand up (F), walk to it, hold R (or man another seat)`
+- Who fires at the ship you are in, at a gun, in the control room and in the pilot's view: `FIRING AT YOU: Vanguard 1 · 312 m`, at its bracket or its arrow at the edge
 - Your station torn off: `YOUR STATION IS LOST: GUN 1. Stand up (F) and help aboard`
 - Someone else's station: only in the ship bar (vision, 29 Dec). The bridge is told to all: `BRIDGE LOST` / `BRIDGE BROKEN`. A boarder hears none of the ship they are in
 - All shields: `SHIELDS LOST: every shot reaches the hull` / `SHIELDS BROKEN: every shot reaches the hull, go there and hold R`, once, to all aboard

@@ -64,6 +64,7 @@ func _draw() -> void:
 		_draw_mouths(cam, font, me.get("team", 0))
 	var my_team: int = me.get("team", 0)
 	var my_ship = arena.ships.get(me.get("ship", 0), arena.ships.get(me.get("walk", 0)))
+	_see_fire()
 	_own = _own_box(cam, my_ship) if my_ship and controller.overlooks(my_ship, str(me.get("seat", ""))) else Rect2()
 	if _own.has_area():
 		Clarity.own_ship_rect = _own   # a world's name keeps off it too
@@ -84,7 +85,7 @@ func _draw() -> void:
 		if not s.alive or s == my_ship or not s.visible and not Closing.shown.has(id) or s == controller.dead_watch:
 			continue
 		var dd: float = cam.global_position.distance_to(s.global_position)
-		order.append([-1.0 if id == locked else dd, id])
+		order.append([-1.0 if id == locked else -0.5 if my_ship and s.team != my_team and _fires(id) else dd, id])   # who fires has its words first
 		if s.team != my_team and not s.team in sides and (Closing.shown.has(id) or Clarity.fog_sees(my_ship.global_position if my_ship else cam.global_position, s)) \
 				and (s.team in [0, 1, 2, 3] or TeamSign.OTHERS.has(s.team)):
 			sides.append(s.team)
@@ -154,6 +155,9 @@ func _draw() -> void:
 			if Clarity.informed:   # health numbers only on Tab (G)
 				label += "  hull %d %%" % roundi(s.health_fraction() * 100)
 		var out_at = controller._eva_pos()   # null for the one frame in which the ship was lost
+		if s.team != my_team and my_ship and _fires(id):   # as the pilot reads it (vision, 29 Dec: INCOMING never said whose)
+			label = "FIRING AT YOU: " + label
+			fire_said[id] = true
 		if label.begins_with("YOUR SHIP") and out_at != null and controller.near_hull(out_at, s):
 			continue   # you touch it: nothing to fly to
 		if not off_pack and id != locked and not _off_screen(cam, s.global_position):
@@ -350,6 +354,26 @@ static func on_corner(r: Rect2, bracket: Rect2) -> bool:
 ## for words also by a beam or a cable?
 const EDGE_APART := 14.0   # px between two arrows with their names, or nobody knows whose is whose (vision, 28 Dec)
 
+## Who fires at the ship I am in, a moment longer than the shots are seen: between
+## two volleys the words would come and go.
+const FIRE_HELD := 2.0   # s
+var _fire_at := {}       # ship id -> game time of its last shot on the way
+var fire_said := {}      # guard: whose mark says so in this frame
+
+func _see_fire() -> void:
+	fire_said = {}
+	var now := Defs.game_time()
+	for id: int in (controller._fx.shooters if controller._fx else {}):
+		_fire_at[id] = now
+	for id: int in _fire_at.keys():
+		if now - _fire_at[id] > FIRE_HELD or now < _fire_at[id]:
+			_fire_at.erase(id)
+
+
+func _fires(id: int) -> bool:
+	return _fire_at.has(id)
+
+
 func _edge_taken(r: Rect2, words: bool) -> bool:
 	return Clarity.under_hud(r) or words and (on_line(_pulls, r) or on_incoming(r) or _on_window(r)) or _edge_used.any(func(u: Rect2) -> bool: return u.grow(EDGE_APART).intersects(r))
 
@@ -388,7 +412,7 @@ func _find_edge_packs(cam: Camera3D, me: Node, order: Array) -> void:
 		dirs[o[1]] = Vector2(at.x, -at.y)
 		metres[o[1]] = Clarity.range_to(s.global_position, cam)
 		teams[o[1]] = s.team
-	edge_pack.find_edge(dirs, metres, teams, {}, Defs.game_time())
+	edge_pack.find_edge(dirs, metres, teams, _fire_at, Defs.game_time())
 
 
 ## Tractor beams and hook cables on the screen, each as [from, to]: a beam

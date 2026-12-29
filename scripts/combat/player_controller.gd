@@ -4247,13 +4247,15 @@ func _place_camera(ship: Node, seat: String, delta: float) -> void:
 		var dir := _aim_dir(ship)
 		var up: Vector3 = Smooth.xf(ship).basis.y
 		if overlooks(ship, seat):
-			# No gun to look from: the whole ship from outside, the way you look,
-			# not the room's own place under the hull (it filled half the picture).
-			# It lies whole between the sight and the rows, wherever you turn.
-			if absf(dir.dot(up)) < 0.99:
-				var look := Basis.looking_at(dir, up)
-				_camera.global_basis = look
-				_camera.global_position = Smooth.xf(ship).origin - dir * ship.radius * OVER_BACK * maxf(_zoom, 1.0) + look.y * ship.radius * OVER_UP * maxf(_zoom, 1.0)
+			# No gun to look from: the whole fight from outside (OverView), not the
+			# room's own place under the hull (it filled half the picture).
+			var turned := Vector2(angle_difference(_over_aim.x, _aim_yaw), _aim_pitch - _over_aim.y)
+			_camera.global_transform = over_view.step(arena, ship, Smooth.xf(ship), dir, turned, _zoom, Clarity.fight_now, delta)
+			var local: Vector3 = (ship.global_basis.inverse() * -_camera.global_basis.z).normalized()
+			if over_view.foe_id != 0 and not over_view.free:
+				_aim_yaw = atan2(-local.x, -local.z)
+				_aim_pitch = asin(clampf(local.y, -1.0, 1.0))
+			_over_aim = Vector2(_aim_yaw, _aim_pitch)
 			return
 		# From just over the gun (G Q30): your eye sits behind and above the
 		# barrel, so the crosshair is where it shoots.
@@ -4275,8 +4277,8 @@ var _room_eye_t := -99.0
 
 ## A control room that runs no gun and no mining laser sees the whole fight from outside its ship, and
 ## a click marks what the crew's guns go for (vision, 29 Dec).
-const OVER_BACK := 4.7   # radii of the ship behind it
-const OVER_UP := 1.1     # and above it
+var over_view := OverView.new()
+var _over_aim := Vector2.ZERO   # yaw and pitch as the view left them
 
 func overlooks(ship: Node, seat: String) -> bool:
 	return seat == "control" and ship != null and eye_gun(ship, seat) < 0 and ControlLinks.guns_at(ship, seat).is_empty() and HandCut.lasers(ship).is_empty()
