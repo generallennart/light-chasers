@@ -5148,7 +5148,8 @@ func _nest() -> String:
 	var g = arena.galaxy
 	var pir: Node = arena.get_node("Pirates")
 	var sys: int = range(g.system_count()).filter(func(k): return k != int(_me.system) and g.system(k).homes.is_empty())[0]   # nobody of ours is there
-	var at: Vector3 = g.to_world(sys, Vector3(GalaxyGen.radius_of(g.system(sys)) * 0.4, 0, -GalaxyGen.radius_of(g.system(sys)) * 0.3))
+	# (South-west: on map 5 the north-east is so full of marks that no place for its plate is free.)
+	var at: Vector3 = g.to_world(sys, Vector3(-GalaxyGen.radius_of(g.system(sys)) * 0.4, 0, GalaxyGen.radius_of(g.system(sys)) * 0.3))
 	var nest: Node = arena.ships[arena.spawn_ship_at(Pir.PIRATE_TEAM, Pir.NEST_NAME, Pir.nest_design(), at, 0.0, sys)]
 	var guard: Node = arena.ships[arena.spawn_ship_at(Pir.PIRATE_TEAM, "Dart", DesignLib.get_design("Dart"), at + Vector3(0, 200, 0), 0.0, sys)]
 	pir._info[nest.ship_id] = {"mode": "nest", "home": at, "dest": at, "system": sys}
