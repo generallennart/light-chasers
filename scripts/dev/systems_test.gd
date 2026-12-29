@@ -1965,6 +1965,9 @@ func _looks_guard() -> void:
 
 
 func _run() -> void:
+	if "--only-runner" in OS.get_cmdline_user_args():
+		await _runner_drive()
+		return
 	if "--only-rest" in OS.get_cmdline_user_args():
 		await _tractor_rest()
 		return
@@ -2454,6 +2457,7 @@ func _run() -> void:
 	_check(a.tractor_push and told, "a pushing tractor says so to everybody")
 
 	await _tractor_rest()
+	await _runner_drive()
 
 	# --- Grapple hook: bites a tile, holds a runner, lets go when that tile breaks.
 	pr = await _pair("HookTest", "Ranger", 90.0)
@@ -3201,6 +3205,23 @@ func _staff_go_on(tile: Vector3i) -> void:
 		s.queue_free()
 		arena.ships.erase(s.ship_id)
 	arena.crew = keep
+
+
+## A bot after a runner points at the charging jump drive only where a shot meets it.
+func _runner_drive() -> void:
+	await _clear()
+	var hunter := _spawn(0, "Vanguard", Vector3(0, 400, 0), 0.0)
+	var d: Dictionary = (load("res://scripts/match/match_rules.gd") as GDScript).with_jump_drive(DesignLib.get_design("Ranger"))
+	var runner := _spawn_design(1, "Ranger", d, Vector3(0, 400, -200), 0.0)   # its stern to the hunter
+	await _frames(2)
+	var kinds := []
+	for way in [[0.0, 0.0], [0.0, 0.4], [PI, 0.4], [0.0, 0.4]]:   # turned to, how far its jump is
+		runner.global_basis = Basis(Vector3.UP, way[0])
+		runner.jump_charge = way[1]
+		BotBrain._stop_runner(hunter, runner)
+		kinds.append(Defs.family(runner.types[hunter.target_module]) if hunter.target_module >= 0 else "-")
+	runner.jump_charge = 0.0
+	_check(kinds == ["thruster", "jump", "thruster", "jump"], "a bot shoots at a runner's thrusters, and at its charging jump drive only from where it can hit it (%s)" % [kinds])
 
 
 ## Caught is not lost (vision, 29 Dec): after a whole hold no enemy tractor takes that

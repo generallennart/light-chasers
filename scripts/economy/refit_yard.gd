@@ -202,11 +202,12 @@ static func unmade(s: Node, i: int) -> bool:
 
 ## How much faster a hand builds a room of the new drawing in the yard than it mends
 ## (vision, 29 Dec: worth choosing, one person 95 to 100 s where the yard alone takes
-## 145, three 70 to 75; at 1.0 QA measured 119 and 94). In a fight it only mends.
-const HAND := 2.5
+## 145, three 70 to 75). First for one person, then for each of several. QA with a real
+## walk: 1.0 gave 119 and 94 s, 2.5 gave 113 and 66. In a fight it only mends.
+const HAND := [4.0, 2.1]
 ## No change is done sooner than this share of the yard's own time, however fast the
 ## hands (an Engi mends for two): one person, more than one. Ahead of it a hand is slow.
-const SOONEST := [0.5, 0.36]
+const SOONEST := [0.5, 0.42]
 const AHEAD := 0.1
 
 ## Host: for `peer` who builds part i of s now.
@@ -217,7 +218,8 @@ static func hand(s: Node, i: int, peer: int) -> float:
 	if j == null or not j.swapped or j.total <= 0.0:
 		return 1.0
 	j.hands[peer] = true
-	return AHEAD if j.done > 0.08 + 0.92 * j.clock / (j.total * SOONEST[0 if j.hands.size() == 1 else 1]) else HAND
+	var n := 0 if j.hands.size() == 1 else 1
+	return AHEAD if j.done > 0.08 + 0.92 * j.clock / (j.total * SOONEST[n]) else HAND[n]
 
 
 ## The share of a change that stands, by whoever.
@@ -326,9 +328,25 @@ static func step(econ: Node, j: Dictionary, yard: Node, delta: float) -> bool:
 	if j.next >= j.order.size():
 		_held_back(econ, j, s, yard)
 		econ.prints.erase(j)
+		econ.yards_at.get_or_add(yard.ship_id, [false, 0, 0])[1] += 1   # finished, as a print is: its last stroke is heard (DockSound)
+		_bell(econ, j, s, yard)
 		econ.arena.log_event("refitted", {"team": j.team, "design": j.design, "value": snappedf(j.value, 1.0)})
 		econ._tell(j.peer, "%s is changed." % j.design)
 	return true
+
+
+## The change is done and whoever ordered it is neither aboard nor near enough to hear the
+## last stroke: the bell of a printed ship, in the same system only. Farther away the
+## line alone says it (vision, 29 Dec).
+static func _bell(econ: Node, j: Dictionary, s: Node, yard: Node) -> void:
+	var c: Dictionary = econ.arena.crew.get(j.peer, {})
+	var at: Node = null
+	for id in [int(c.get("walk", 0)), int(c.get("ship", 0))]:
+		if at == null:
+			at = econ.arena.ships.get(id)
+	if at == null or at == s or at == yard or int(at.system) != int(yard.system) or at.global_position.distance_to(yard.global_position) < DockSound.YARD_HEAR + yard.radius:
+		return
+	econ.arena.ready_bell(j.peer)
 
 
 ## What still keeps the old rooms where they are, "" = nothing.
@@ -536,6 +554,8 @@ static func _swap(econ: Node, j: Dictionary, s: Node, yard: Node) -> Node:
 	_mates(now, j)
 	j.swapped = true
 	j.started = true
+	if not x.goes.is_empty():
+		econ.yards_at.get_or_add(yard.ship_id, [false, 0, 0])[2] += 1   # heard once: they go all at once (DockSound)
 	j.design = now.design.name   # a ship that took a whole one from the list is called so in the row too
 	arena.log_event("refit_started", {"team": j.team, "design": j.design, "value": snappedf(j.value, 1.0), "goes": x.goes.size(), "comes": x.comes.size()})
 	return now

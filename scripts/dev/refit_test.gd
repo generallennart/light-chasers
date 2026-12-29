@@ -157,7 +157,7 @@ func _odd() -> void:
 			elif now is bool:
 				now = not now
 			elif now is int or now is float:
-				now += 3
+				now = 3.0 if now is float and not is_finite(now) else now + 3   # "never" is -INF
 			elif now is Vector3:
 				now += Vector3(0.1, 0.2, 0.3)
 			elif now is Quaternion:
