@@ -12987,6 +12987,8 @@ func _run_crew_test() -> void:
 		fails.append("pilot fire button: with no pilot gun it must answer, not do nothing")
 	# Guard (HUD thread, QA r16).
 	var pcs16 = load("res://scripts/combat/player_controller.gd")
+	if not pcs16.changed_ship(3, {"ship": 5}) or pcs16.changed_ship(5, {"ship": 5}) or pcs16.changed_ship(0, {"ship": 5}) or not pc15.contains("changed_ship(_aboard_was, me)"):
+		fails.append("spawn line: a ship taken from the shipyard is not named, or the one you sat in is")
 	if pcs16.spawn_line(false, "Pilot", "Shuttle Dart") != "YOU ARE: PILOT of Shuttle Dart" or not pcs16.spawn_line(true, "Pilot", "X").begins_with("BACK IN THE FIGHT") \
 			or not pc15.contains("_show_notice(spawn_line(_was_dead,"):
 		fails.append("spawn line: a first seat says YOU ARE: ..., BACK IN THE FIGHT only after a death")
