@@ -9340,6 +9340,17 @@ func _sits_still() -> String:
 		print("[sits] %s: %s" % [c[0], o])
 		if out == "" and (o[2] if not o.is_empty() else "") != c[4]:
 			out = "%s: the order is %s" % [c[0], o]
+		var ph: Control = _ctl._pilot_hud
+		await get_tree().process_frame
+		if not o.is_empty():
+			await _snap("sits_" + str(c[0]).replace(" ", "_").replace(",", ""))
+		if out == "" and ph.sits_drawn.slice(0, 2) != o.slice(0, 2):
+			out = "%s: the order is %s, the screen says %s" % [c[0], o, ph.sits_drawn]
+		if out == "" and not o.is_empty():
+			var r: Rect2 = ph.sits_drawn[2]
+			if r.end.x > 1272.0 or r.position.x < 8.0 or absf(r.position.y - float(st.get("top", r.position.y))) > 1.0:
+				out = "%s: the plate stands at %s, before at %s" % [c[0], r, st.get("top")]
+			st.top = r.position.y
 		if out == "" and not o.is_empty() and not NearEnd.shown(s).is_empty():
 			out = "%s: the order stands beside the last warning" % c[0]
 	_hold = Callable()

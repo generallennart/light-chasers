@@ -46,5 +46,6 @@ static func which(arena: Node, s: Node, foes: Array, had_lock: bool) -> Array:
 			return ["HOLD " + Keybinds.label("jump").to_upper(), "jump out of here, %d s" % ceili(ShipSystems.emergency_secs(s, arena)), "leave"]
 		foes.sort_custom(func(a: Node, b: Node) -> bool: return a.global_position.distance_squared_to(s.global_position) < b.global_position.distance_squared_to(s.global_position))
 		var w := JumpPlate.way(s, foes[0], null)
-		return [w[0], str(w[1]).to_lower(), "leave"]
+		var hold := KeyWords._caps("S")
+		return [w[0], str(w[1]).to_lower().replace("hold " + hold.to_lower(), "hold " + hold), "leave"]   # a key keeps its capital
 	return [] if had_lock else ["RIGHT CLICK", "lock on: your nose turns to them", "lock"]
