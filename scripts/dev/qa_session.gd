@@ -8032,6 +8032,11 @@ func _m_stage_raid(at: float, team: int) -> void:
 		k += 1
 	var t0 := now_s()
 	qa("staged_raid", {"at": roundi(t0), "raiders": k})
+	if "--qa-hostmend" in OS.get_cmdline_user_args():   # STAGED: I am at home already, on foot beside the medbay
+		_mend_on = true
+		var bed: Array = range(b.types.size()).filter(func(i): return b.types[i] == "medbay")
+		arena._put_on_foot(multiplayer.get_unique_id(), b.ship_id, Interior.tile_center(tile_of_module(b, bed[0])))
+		arena._sync_crew.rpc(arena.crew)
 	while is_instance_valid(b) and b.alive and now_s() - t0 < 900.0 and int(arena.match_rules.winner) == -2:
 		var foes: Array = arena.ships.values().filter(func(o): return is_instance_valid(o) and o.alive and o.team == 1 - team and o.global_position.distance_to(b.global_position) < 4000.0)
 		var ours: Array = arena.ships.values().filter(func(o): return is_instance_valid(o) and o.alive and o.team == team and o != b)
@@ -8046,6 +8051,8 @@ func _m_stage_raid(at: float, team: int) -> void:
 
 ## Home, into the best warship at the dock, and at them. True = I did something.
 func _m_defend(team: int) -> bool:
+	if _mend_on and alive_on_ship():
+		return await _m_mend_base(_base_of(team))
 	if not _m_called() or not alive_on_ship():
 		return false
 	var b = _base_of(team)
@@ -8711,6 +8718,13 @@ func scene_match() -> void:
 		return
 	if _qa_opt("raid-at", "") != "" and multiplayer.is_server():
 		_m_stage_raid(float(_qa_opt("raid-at", "0")), team)
+		while "--qa-hostmend" in OS.get_cmdline_user_args() and now_s() < qa_secs:   # I am the one who mends, nothing else
+			await _m_tick()
+			if _mend_on:
+				if alive_on_ship():
+					await _m_defend(team)
+				else:
+					await wait(0.5)
 	var n := 0
 	var raids := 0
 	qa("match", {"team": team, "ship": ship().display_name(), "home": _base_of(team).system, "teams": arena.team_count(), "bank": ec.team_refined(team), "my_ships": arena.ships.values().filter(func(o): return o.team == team).map(func(o): return "%s%s" % [o.display_name(), " parked" if ec.is_parked(o.ship_id) else ""]),
@@ -15869,3 +15883,66 @@ func scene_wakeair() -> void:
 		while float(me().get("dead", 0.0)) > 0.0:
 			await get_tree().physics_frame
 		await wait(2.0)
+
+
+## The second person at home during a raid: on foot, mends what matters most, fires and holes
+## where it stands first. One job a call. Counts what it did.
+var _mend_on := false
+var _mended := {}
+func _m_mend_base(b: Node) -> bool:
+	if b == null or not b.alive:
+		return false
+	_m_do("defending")
+	if walk_ship() != b:
+		if str(me().get("seat", "")) != "":
+			await tap(Keybinds.key("man"))
+			await wait(0.6)
+		if walk_ship() != b:   # my own ship: home the usual way
+			return await _m_base_gun(b)
+	var RANK := {"reactor": 0, "laser_heavy": 1, "shield": 2, "battery": 3, "command": 3, "bridge": 3}
+	var want: Array = range(b.types.size()).filter(func(i): return b.hp[i] < b.max_hp[i] * 0.7 and not b.ghost[i] and not b.types[i] in ["hull", "armor", "wedge", "door"] and not str(b.types[i]).begins_with("armor") and not _mend_skip.has(i))
+	want.sort_custom(func(x, y):
+		var rx: int = RANK.get(str(b.types[x]).trim_suffix("_s"), 5)
+		var ry: int = RANK.get(str(b.types[y]).trim_suffix("_s"), 5)
+		return rx < ry if rx != ry else Vector3(tile_of_module(b, x) - my_tile()).length() < Vector3(tile_of_module(b, y) - my_tile()).length())
+	if now_s() - _mend_said > 10.0:
+		_mend_said = now_s()
+		qa("mend", {"broken": want.map(func(i): return "%s %.2f" % [b.types[i], b.hp[i] / b.max_hp[i]]).slice(0, 8), "fires": b.fires.size(), "holes": b.breaches.size(), "hp": roundi(float(me().hp)), "done": _mended, "base": snappedf(b.health_fraction(), 0.01)})
+	if want.is_empty():
+		var spots: Array = b.fires.keys() + b.breaches.keys()
+		if spots.is_empty() or _mend_skip.has(str(spots[0])):
+			await wait(1.0)
+			await _m_tick()
+			return true
+		var sp: Vector3i = spots[0]
+		if await walk_to(sp, 15.0, "to_hole") or my_tile() == sp:
+			key(Keybinds.key("fix"), true)
+			var t1 := now_s()
+			while now_s() - t1 < 12.0 and alive_on_ship() and (b.fires.has(sp) or b.breaches.has(sp)):
+				await get_tree().physics_frame
+				await _m_tick()
+			key(Keybinds.key("fix"), false)
+			_mended["holes and fires"] = int(_mended.get("holes and fires", 0)) + 1
+		else:
+			_mend_skip[str(sp)] = 1
+		return true
+	var i: int = want[0]
+	var had: float = b.hp[i]
+	var t := tile_of_module(b, i)
+	if t.x > 900 or not await walk_to(t, 20.0, "to_mend") and my_tile() != t:
+		_mend_skip[i] = 1
+		return true
+	var t2 := now_s()
+	key(Keybinds.key("fix"), true)
+	while now_s() - t2 < 15.0 and alive_on_ship() and b.hp[i] < b.max_hp[i] * 0.95 and float(me().hp) > 25.0:
+		await get_tree().physics_frame
+		await _m_tick()
+	key(Keybinds.key("fix"), false)
+	if b.hp[i] <= had:
+		_mend_skip[i] = 1
+		qa("mend", {"NO_USE": b.types[i], "secs": snappedf(now_s() - t2, 0.1), "tile": str(t), "me": str(my_tile()), "acts": _key_words().slice(0, 5)})
+	else:
+		_mended[b.types[i]] = int(_mended.get(b.types[i], 0)) + roundi(b.hp[i] - had)
+	return true
+var _mend_said := -99.0
+var _mend_skip := {}
