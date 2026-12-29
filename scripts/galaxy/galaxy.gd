@@ -1568,6 +1568,7 @@ func _update_contacts() -> void:
 		hulks[t] = []
 	var list: Array = arena.ships.values()
 	var echo_lit: Array = list.filter(func(e): return e.alive and LightEcho.lit(self, e)).map(func(e): return e.ship_id)
+	var starlit: Array = list.filter(func(e): return e.alive and WakeStar.lit_ship(self, e)).map(func(e): return e.ship_id) if phenomena else []
 	for s in list:
 		if not s.alive or not out.has(s.team):
 			continue
@@ -1589,6 +1590,9 @@ func _update_contacts() -> void:
 				continue
 			if phenomena and phenomena.in_lens(e):
 				out[s.team].append(e.ship_id)   # who sits in the lens shows to all
+				continue
+			if e.ship_id in starlit and s.global_position.distance_to(e.global_position) <= WakeStar.shown:
+				out[s.team].append(e.ship_id)   # it stands in a woken star's light
 				continue
 			if e.ship_id in echo_lit:
 				out[s.team].append(e.ship_id)   # the cepheid's ring of light passes over it
