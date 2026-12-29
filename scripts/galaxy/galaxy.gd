@@ -1273,6 +1273,12 @@ func _process(delta: float) -> void:
 			af = AshFront.make(vs)
 			_roots[view_system].add_child(af)
 		af.update(self, phenomena.clock())
+	if vs.has("wake") and phenomena and DisplayServer.get_name() != "headless":
+		var wa := _roots[view_system].get_node_or_null("WakeArt") as WakeArt
+		if wa == null:
+			wa = WakeArt.make(vs)
+			_roots[view_system].add_child(wa)
+		wa.update(vs, phenomena.clock())
 	if RockRing.here(vs) and phenomena and DisplayServer.get_name() != "headless":
 		RockRingArt.show_in(_roots[view_system], vs, phenomena.clock())
 	if vs.get("turns", false) and _centre_nodes.has(view_system):
@@ -1592,6 +1598,7 @@ func _update_contacts() -> void:
 		hulks[t] = []
 	var list: Array = arena.ships.values()
 	var echo_lit: Array = list.filter(func(e): return e.alive and LightEcho.lit(self, e)).map(func(e): return e.ship_id)
+	var starlit: Array = list.filter(func(e): return e.alive and WakeStar.lit_ship(self, e)).map(func(e): return e.ship_id) if phenomena else []
 	for s in list:
 		if not s.alive or not out.has(s.team):
 			continue
@@ -1613,6 +1620,9 @@ func _update_contacts() -> void:
 				continue
 			if phenomena and phenomena.in_lens(e):
 				out[s.team].append(e.ship_id)   # who sits in the lens shows to all
+				continue
+			if e.ship_id in starlit and s.global_position.distance_to(e.global_position) <= WakeStar.shown:
+				out[s.team].append(e.ship_id)   # it stands in a woken star's light
 				continue
 			if e.ship_id in echo_lit:
 				out[s.team].append(e.ship_id)   # the cepheid's ring of light passes over it
@@ -3324,6 +3334,8 @@ func _declutter_labels() -> void:
 			twin = phenomena.stars(data.systems[view_system]).slice(0, 2)
 	var my_seat: Dictionary = arena.crew.get(multiplayer.get_unique_id(), {}) if arena else {}
 	var in_raid: bool = Clarity.fight_now and BaseRaid.on(arena, arena.ships.get(int(my_seat.get("ship", 0))), int(my_seat.get("team", -1))) if arena else false
+	var flown: Node = arena.ships.get(int(my_seat.get("ship", 0))) if arena else null
+	var in_light: bool = phenomena != null and flown != null and flown.alive and WakeStar.lit_ship(self, flown)
 	for l in _label_cache[view_system]:
 		if not is_instance_valid(l):
 			continue
@@ -3383,7 +3395,8 @@ func _declutter_labels() -> void:
 			l.visible = false   # its distance plate has the name
 			l.set_meta("declutter_hidden", true)
 			continue
-		if not Clarity.plate_names.is_empty() and " · " in l.text and l.text.get_slice(" · ", 0) in Clarity.plate_names:
+		# (Not a sleeping star: the plate tells the bet, the name says WHICH dark lump it is.)
+		if not Clarity.plate_names.is_empty() and not l.has_meta("reads_from") and " · " in l.text and l.text.get_slice(" · ", 0) in Clarity.plate_names:
 			l.visible = false
 			l.set_meta("declutter_hidden", true)
 			continue
@@ -3394,7 +3407,7 @@ func _declutter_labels() -> void:
 		if Clarity.fog_limit < INF and not l.text.begins_with("JUMP > "):
 			var bpar: Node3D = l.get_parent() as Node3D
 			var bpos: Vector3 = bpar.to_global(l.get_meta("body_local")) if l.has_meta("body_local") and bpar else l.global_position
-			if cam.global_position.distance_to(bpos) > Clarity.fog_limit:
+			if cam.global_position.distance_to(bpos) > maxf(Clarity.fog_limit, float(l.get_meta("reads_from", 0.0))):   # a sleeping star: as far as your guns
 				if _flat_by.has(l):   # it stood here a moment ago: softly gone
 					_going.append([_flat_by[l], now_f])
 				FogNames.hide(l)
@@ -3402,6 +3415,12 @@ func _declutter_labels() -> void:
 				l.visible = false
 				l.set_meta("declutter_hidden", true)
 				continue
+		# In a woken star's light the fog is gone: "nobody sees past 600 m" beside
+		# "everybody sees you" was no help (QA round 72).
+		if in_light and l.text.begins_with(PhenomenaArt.REGION_NAME["nebula_emission"]):
+			l.visible = false
+			l.set_meta("declutter_hidden", true)
+			continue
 		# A landing site your team has not seen has no name yet.
 		if l.has_meta("site") and arena and not site_known(int(arena.crew.get(multiplayer.get_unique_id(), {}).get("team", -1)), view_system, l.get_meta("site")[3]):
 			l.visible = false
@@ -3517,7 +3536,7 @@ func _declutter_labels() -> void:
 			said[name_of] = true
 			inks[i[1]] = FogNames.ink(i[1], now_f, Clarity.informed or name_of in ["STAR", "SECOND SUN", "COMPANION STAR", "JET"] or "kill" in words or i[1].has_meta("first_out"))   # (a sleeping star a gun can reach: its label sets it)
 	for it in items:
-		if arriving and " · " in it[1].text and it[1].text != _first and it[1].text != aimed:
+		if arriving and " · " in it[1].text and it[1].text != _first and it[1].text != aimed and not it[1].has_meta("first_out"):
 			it[1].visible = false
 			it[1].set_meta("declutter_hidden", true)
 			if it[5] != null:
@@ -3612,7 +3631,7 @@ func _declutter_labels() -> void:
 		var r: Rect2 = r0
 		var clash := true
 		var plain_dv = null   # first spot whose only fault is its leader
-		var kills: bool = kind in ["STAR", "SECOND SUN", "COMPANION STAR", "JET"] or "kill" in str(it[1].text) or str(it[1].text).begins_with("JUMP")   # nor a gate its own: it blinked away for single frames (29 Dec)
+		var kills: bool = kind in ["STAR", "SECOND SUN", "COMPANION STAR", "JET"] or "kill" in str(it[1].text) or str(it[1].text).begins_with("JUMP") or it[1].has_meta("first_out") or it[1].has_meta("label_zone")   # (a strange warhead's zone eats the ship: its long line found no place at 1 km) nor a gate its own: it blinked away for single frames (29 Dec); nor a star your guns can wake
 		var near_steps := steps.size()
 		if kills:   # what can kill you never loses its name (vision, 24 Dec): any free place will do
 			steps.append_array(_far_steps())

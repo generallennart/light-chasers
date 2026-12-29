@@ -91,7 +91,7 @@ func _block(col: VBoxContainer, heading: String, place: String) -> void:
 			l.add_theme_font_size_override("font_size", 14)
 			l.add_theme_color_override("font_color", GREY)
 			_fixed.append(l)
-			_row(col, f[3], GREY, l)
+			_row(col, Keybinds.fixed_words(f), GREY, l)
 
 
 func _button(action: String) -> Button:

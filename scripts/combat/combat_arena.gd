@@ -339,6 +339,11 @@ func _ready() -> void:
 			sl.arena = self
 			sl.role = a.trim_prefix("--strange-lan=")
 			add_child(sl)
+		if a.begins_with("--wake-lan="):
+			var wk: Node = load("res://scripts/dev/wake_lan.gd").new()
+			wk.arena = self
+			wk.role = a.trim_prefix("--wake-lan=")
+			add_child(wk)
 		if a.begins_with("--wind-look="):
 			var wl: Node = load("res://scripts/dev/wind_look.gd").new()
 			wl.arena = self
@@ -442,6 +447,10 @@ func _ready() -> void:
 		var gg: Node = load("res://scripts/dev/giant_guard.gd").new()
 		gg.rules = match_rules
 		add_child(gg)
+	if "--wake-guard" in OS.get_cmdline_user_args() and match_rules:
+		var wg: Node = load("res://scripts/dev/wake_guard.gd").new()
+		wg.rules = match_rules
+		add_child(wg)
 	if "--ore-guard" in OS.get_cmdline_user_args() and match_rules:
 		var og: Node = load("res://scripts/dev/ore_guard.gd").new()
 		og.rules = match_rules
@@ -5642,7 +5651,7 @@ func _collide_rocks(s: Node) -> void:
 			continue
 		var n := away / d
 		var scrap := not scraps.is_empty() and Scrap.owns(self, rk)
-		if rk.size() > 3 and rk[3] == "star" and galaxy and galaxy.phenomena:
+		if rk.size() > 3 and galaxy and galaxy.phenomena and (rk[3] == "star" or WakeStar.deadly_body(galaxy.phenomena, rk)):
 			# A sun is plasma, not a wall (G 19:03): no bounce, you burn up in it.
 			galaxy.phenomena.body_impact(s, rk, 0.0)
 			continue
@@ -5982,7 +5991,7 @@ func _step_projectiles(delta: float) -> void:
 			var c := Geometry3D.get_closest_point_to_segment(rk[0], from, to)
 			if c.distance_to(rk[0]) <= rk[1]:
 				if rk.size() > 2 and galaxy and galaxy.phenomena:
-					galaxy.phenomena.body_shot(rk, c)
+					galaxy.phenomena.body_shot(rk, c, float(w.get("damage", 0.0)), int(p.owner))
 				_impact.rpc(c, IMPACT_ROCK, p.owner, p.team, p.seat, 0, -1, 0.0, false)
 				sim_rock_hits += 1
 				hit = true
@@ -13829,10 +13838,8 @@ func _run_crew_test() -> void:
 			[110.0, ["A", "B", "C"], "+215 a minute:  +110 team, +105 for 3 at home"], [110.0, [], "+110 a minute"], [0.0, ["Mara"], "+0 a minute:  your base has no working dock"]]:
 		if eh23.income_words(c23[0], c23[1], 35.0, 400.0, f23)[0] != c23[2]:
 			fails.append("store plate, money row: %s, not %s" % [c23[2], eh23.income_words(c23[0], c23[1], 35.0, 400.0, f23)[0]])
-	if eh23.owed_words(662) != "+662 start money waits: the store is full, spend some":
-		fails.append("store plate: the start money line reads '%s'" % eh23.owed_words(662))
-	if f23.get_string_size(eh23.owed_words(99999), HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x > eh23.STORE_W - 24.0:
-		fails.append("store plate: the start money line runs past the plate")
+	if eh23.waiting_words({"owed": {0: 662.0}}, 0) != "" or eh23.waiting_words({"owed": {0: 662.0}, "lost_income": {0: ""}}, 0) == "":
+		fails.append("store plate: start money that waits belongs to the yard, lost income on the plate")
 	if eh23.notice_col("HOME: you earn 35 Scrip") == eh23.WARN or eh23.notice_col("NOT ENOUGH") != eh23.WARN:
 		fails.append("good news from home shares the warning's yellow")
 	var pc23 = load("res://scripts/combat/player_controller.gd")

@@ -231,6 +231,17 @@ func _panel_rect() -> Variant:
 	if h == null or not h._panel.visible:
 		return null
 	var vp := get_viewport().get_visible_rect().size
+	if vp.x - h._panel.size.x - 36.0 < 360.0:
+		# A small screen has no room beside it (critic, 29 Dec: at 1280 the page lay on the
+		# card and nobody could read what to sell): the page goes under the card, lower than usual.
+		var card: Rect2 = tut.hud._card.get_global_rect()
+		var top := maxf(card.end.y, 120.0) + 10.0
+		h._panel.custom_minimum_size.y = minf(h.PANEL_H, vp.y - top - 10.0)
+		for roll in h._panel.find_children("*", "ScrollContainer", true, false):
+			(roll as Control).custom_minimum_size.y = h._panel.custom_minimum_size.y - 36.0
+		h._panel.size.y = h._panel.custom_minimum_size.y
+		h._panel.position = Vector2(12.0, top)
+		return null
 	h._panel.position = Vector2(12.0, clampf((vp.y - h._panel.size.y) * 0.5, 12.0, 120.0))
 	return Rect2(h._panel.position, h._panel.size)
 

@@ -25,6 +25,9 @@ has another one.
   guns, point defence and pods.
 - P chooses what stays on when the crew is short; each press now says which
   choice is on.
+- SLEEPING STARS: a small ember in some nebulae can be shot awake. For 5 minutes
+  ore near it is cut twice as fast, but everybody sees who is there. Touching it
+  while it is awake kills.
 - FULL SCREEN from the start. F11 or Alt+Enter changes to a window and back.
 - An emergency jump that charges leaves your boost alone: run while it charges.
 - Names in space come out of a fog one after another, dangers first. News at the

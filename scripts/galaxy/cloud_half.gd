@@ -20,7 +20,7 @@ const PART := 0.5             # of the picture's width and height
 const PAD := 2.0              # sheet pixels round a cloud, for the smoothing
 const MOST_ROWS := 12.0       # the sheet holds at most so many rows of two half-size views; what finds no room is marched at full size
 ## Set on the clouds while they are flown through; copied to the half each frame.
-const LIVE: Array[StringName] = [&"inside_k", &"inside_cap", &"inside_alpha", &"fade", &"gone", &"echo_r", &"echo_w", &"echo_col", &"steps", &"max_steps", &"lean"]
+const LIVE: Array[StringName] = [&"inside_k", &"inside_cap", &"inside_alpha", &"fade", &"gone", &"echo_r", &"echo_w", &"echo_col", &"steps", &"max_steps", &"lean", &"hole_n", &"hole"]
 
 static var hold := false   # dev: whole size for now (pairs of pictures)
 static var _one: CloudHalf
