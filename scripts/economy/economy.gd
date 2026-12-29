@@ -426,7 +426,7 @@ func _step_mining(delta: float) -> void:
 			if t[0] == "rock":
 				# Cosmoteer: the laser breaks chunks; ore floats free and a
 				# collector (or the hull) brings it aboard.
-				var at = asteroids.cut(s, i, t[1], from, EconDefs.CUT_RATE * gather_mult() * delta, hand[1] if hand.size() == 2 and hand[0] is int and hand[0] == t[1] else -1)
+				var at = asteroids.cut(s, i, t[1], from, _trial_cut * EconDefs.CUT_RATE * gather_mult() * delta, hand[1] if hand.size() == 2 and hand[0] is int and hand[0] == t[1] else -1)
 				if at != null:
 					s.set_meta("last_mine", Defs.game_time())   # it shows in an ore cluster (VoidSight)
 					beams.append([id, i, "rock", t[1], at])
@@ -1723,6 +1723,11 @@ func home_boost(team: int) -> float:
 
 
 var income_lost := {}   # team -> the material whose income finds no room right now, "" = both: gone, not owed
+var _trial_cut: float = (func() -> float:   # trial: the pilot aims by hand
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--cut-by="):
+			return float(a.get_slice("=", 1))
+	return 1.0).call()
 var bank_owed := {}   # team -> value of the starting bank that did not fit yet
 
 ## The starting bank sits in the Outpost's cargo bays.

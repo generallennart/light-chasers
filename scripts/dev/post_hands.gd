@@ -55,7 +55,10 @@ func _run() -> void:
 	shift_from = 0.0      # a miner makes 3 m/s without it: the last kilometre is cruised too
 	shift_left = 120.0
 	hand("in a %s, field %s, unloads at %s" % [ship().design.name, g.system(field_sys).name, sink.display_name()])
-	if field.is_finite() and not await _fly(field_sys, func(): return field, 2500.0):
+	if "--hand-there" in args and field.is_finite():   # the way is not the question: it starts beside the post
+		g.place(ship(), field_sys, sink.global_position + Vector3(0, sink.radius + 150.0, 0))
+		await wait(1.0)
+	elif field.is_finite() and not await _fly(field_sys, func(): return field, 2500.0):
 		_done("did not reach the field")
 		return
 	hand("at the field")
