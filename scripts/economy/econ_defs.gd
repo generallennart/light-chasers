@@ -46,6 +46,7 @@ const RECIPES := {
 	"laser_l":  {"ferrite": 170, "volatiles": 80},
 	"laser_base": {"ferrite": 74, "volatiles": 32},
 	"laser_heavy": {"ferrite": 100, "volatiles": 40},
+	"gun_desk": {"ferrite": 40, "volatiles": 10},
 	"lookout":  {"ferrite": 210, "volatiles": 70},   # 350, as bought (Roof)
 	"cannon_lite": {"ferrite": 24, "volatiles": 4},
 	"cannon_m": {"ferrite": 84, "volatiles": 10},

@@ -57,6 +57,7 @@ const PLANS := {
 	"pod": ["x..", ".s.", "x.x", "x.x", "...", "..x"],   # the pod on one side of the middle, its battery post on the other (PodStand)
 	"deep_scanner": ["x.x", ".s.", "...", "...", "x.x", "x.x"],
 	"o2": ["x..", ".s.", "..."],
+	"gun_desk": ["x.x", "...", ".x."],   # one stands at its desk, whose back is to the wall; no seat (vision, 29 Dec)
 	# The press in the middle, IN and OUT in two opposite corners: whichever way
 	# you look you see the press and one of them before you.
 	"fabricator": ["x.....", "......", "..xx..", "..xx..", "......", ".....x"],

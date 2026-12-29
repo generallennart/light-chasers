@@ -1616,7 +1616,7 @@ func _part_label(font: Font, placed: Array[Rect2], at: Vector2, text: String, co
 		for dy in [0.0, 18.0, -18.0, 36.0]:
 			for x: float in sides:
 				var q := Rect2(x, at.y - size + dy, w, size + 4)
-				if Rect2(Vector2.ZERO, self.size).encloses(q) and not Clarity.under_hud(q) and not placed.any(func(o): return o.intersects(q)):
+				if OwnMarks.near(q, at) and Rect2(Vector2.ZERO, self.size).encloses(q) and not Clarity.under_hud(q) and not placed.any(func(o): return o.intersects(q)):
 					placed.append(q)
 					own_labels[text] = q
 					_label(font, q.position + Vector2(0, size), text, col, size)
