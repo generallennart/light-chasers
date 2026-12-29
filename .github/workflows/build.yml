@@ -533,6 +533,12 @@ jobs:
           GEN_PART=sweep GEN_SEEDS=6 timeout 900 godot --headless --path . -s tools/variety_gen_check.gd
           LANE_SEEDS=3 timeout 600 godot --headless --path . -s tools/lanes_check.gd
 
+      - name: The arrow leads round a nebula where that is quicker (nine system types on paper)
+        if: ${{ !cancelled() && matrix.part == 'travel' }}
+        run: |
+          timeout 900 godot --headless --fixed-fps 20 --path . -- --offline --galaxy --spectate --bots=1 --no-bot-teams --pirates=0 --seed=3 --slow-ways=common,rich,quiet_nebula,rogue,blue_giant,shattered,red_giant,brown_dwarf,wolf_rayet --slow-seeds=2 2>&1 | tee /tmp/slow_ways.log | grep "^ARROW\|^SLOW DONE\|LED WRONG\|SAYS NO"
+          grep -q "^SLOW DONE: .* [0-2] wrong, [0-9] wrongly silent" /tmp/slow_ways.log
+
       - name: Yellow stars stay calm (39 maps, going straight costs something and at most 3 times the clear way)
         if: ${{ !cancelled() && matrix.part == 'travel' }}
         run: timeout 600 godot --headless --path . -s tools/calm_check.gd
