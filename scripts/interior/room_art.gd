@@ -205,6 +205,12 @@ static func _flat_sprite(t: Texture2D, size_m: float) -> Sprite3D:
 
 ## Show a room's state on its icon. state: "ok", "damaged", "broken", "fire", "breach".
 static func set_icon_state(icon: Dictionary, state: String, now: float) -> void:
+	# All is well, as last time: only the marks' ink again (it is faded under a panel).
+	if state == "ok" and icon.has("well"):
+		for w: Array in icon.well:
+			if is_instance_valid(w[0]):
+				(w[0] as Sprite3D).modulate = w[1]
+		return
 	var g: Sprite3D = icon.glyph
 	var want := "icon_" + icon_name(icon.type)
 	var col: Color = accent(icon.type).lightened(0.25)
@@ -236,6 +242,9 @@ static func set_icon_state(icon: Dictionary, state: String, now: float) -> void:
 	(icon.root as Node3D).visible = not icon.has("mark") and state != "ok"
 	for key in ["mark", "mark2"]:
 		_mark_state(icon, icon.get(key), state)
+	icon.erase("well")
+	if state == "ok":
+		icon["well"] = ["mark", "mark2"].filter(func(k: String) -> bool: return icon.get(k) is Sprite3D and is_instance_valid(icon[k])).map(func(k: String) -> Array: return [icon[k], icon[k].modulate])
 
 
 static func _mark_state(icon: Dictionary, mk, state: String) -> void:
@@ -1005,8 +1014,8 @@ static func _key_light(b: Dictionary, f: String, w: int, h: int) -> void:
 	if _key_tex == null:
 		var g := Gradient.new()
 		g.set_color(0, Color(1, 1, 1, 1))
+		g.set_color(1, Color(1, 1, 1, 0))   # before the point between them: after it, 1 is that point
 		g.add_point(0.45, Color(1, 1, 1, 0.45))
-		g.set_color(1, Color(1, 1, 1, 0))
 		_key_tex = GradientTexture2D.new()
 		_key_tex.gradient = g
 		_key_tex.fill = GradientTexture2D.FILL_RADIAL
@@ -1030,7 +1039,7 @@ static func _key_light(b: Dictionary, f: String, w: int, h: int) -> void:
 	decal.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	decal.position = Vector3(pos.x, 0.02, pos.z)
 	(b.root as Node3D).add_child(decal)
-	b["key"] = {"light": light, "mat": dm, "col": col, "energy": energy, "pulse": pulse, "glow_a": (0.22 if Quality.level != Quality.LOW else 0.34) * glow_mul}
+	b["key"] = {"light": light, "mat": dm, "col": col, "energy": energy, "pulse": pulse, "glow_a": (0.36 if Quality.level != Quality.LOW else 0.5) * glow_mul}
 
 
 ## Key light by state: steady (reactor breathes), damaged = stuttering and
@@ -1050,16 +1059,26 @@ static func _drive_key(m: Dictionary, frac: float, online: bool, now: float) -> 
 		p = 0.08 if r < 0.25 else (0.35 if r < 0.4 else 0.6)
 	else:
 		p = 1.0 + float(k.pulse) * sin(now * 1.6)
+	# The machine's own light sinks with the room's lamps: a ship in a fight,
+	# thin air. It is most of the light on a floor, and used to hide both.
+	p *= float(m.get("room_light", 1.0))
 	light.light_energy = float(k.energy) * p
 	var c: Color = k.col
 	(k.mat as StandardMaterial3D).albedo_color = Color(c.r, c.g, c.b, float(k.glow_a) * clampf(p, 0.0, 1.3))
 	# Smoke wisp over the hero while damaged or broken.
 	var hurt := frac < 0.5
 	var wisp: Node3D = (m.root as Node3D).get_node_or_null("Wisp")
+	if hurt and wisp != null and wisp.get_meta("heavy") != (frac <= 0.0):
+		wisp.name = "OldWisp"   # damaged first, broken now: it kept the thin one
+		wisp.queue_free()
+		wisp = null
 	if hurt and wisp == null:
 		wisp = _wisp(frac <= 0.0)
 		wisp.name = "Wisp"
-		wisp.position = Vector3(light.position.x, 0.9, light.position.z)
+		wisp.set_meta("heavy", frac <= 0.0)
+		# Out of the top, not inside the machine; a damaged one's beside the
+		# plate and the bar over it, which would hide so little smoke.
+		wisp.position = Vector3(light.position.x + (0.0 if frac <= 0.0 else 0.75), 1.25, light.position.z)
 		(m.root as Node3D).add_child(wisp)
 	if wisp != null:
 		wisp.visible = hurt
@@ -1069,22 +1088,28 @@ static func _drive_key(m: Dictionary, frac: float, online: bool, now: float) -> 
 static func _wisp(heavy: bool) -> Node3D:
 	var w := CPUParticles3D.new()
 	w.local_coords = true
-	w.amount = 10 if heavy else 6
+	w.amount = 22 if heavy else 18
 	w.lifetime = 2.6
 	w.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
 	w.emission_sphere_radius = 0.15
 	w.direction = Vector3.UP
 	w.spread = 12.0
 	w.gravity = Vector3(0, 0.35, 0)
-	w.initial_velocity_min = 0.25
-	w.initial_velocity_max = 0.45
-	w.scale_amount_min = 0.35
-	w.scale_amount_max = 0.7 if heavy else 0.5
+	w.initial_velocity_min = 0.2
+	w.initial_velocity_max = 0.35
+	w.scale_amount_min = 1.2 if heavy else 1.0
+	w.scale_amount_max = 2.0 if heavy else 1.6
+	var grow := Curve.new()   # a thread at the machine, wider as it goes up
+	grow.add_point(Vector2(0, 0.4))
+	grow.add_point(Vector2(1, 1.0))
+	w.scale_amount_curve = grow
 	w.mesh = _quad(_soft_mat("smoke_puff", false), 1.0)
+	# Dark: the floors and the machines are pale. It thins out to nothing.
 	var wg := Gradient.new()
-	wg.set_color(0, Color(0.5, 0.52, 0.55, 0.0))
-	wg.add_point(0.2, Color(0.5, 0.52, 0.55, 0.32 if heavy else 0.22))
-	wg.set_color(1, Color(0.6, 0.62, 0.66, 0.0))
+	wg.set_color(0, Color(0.16, 0.16, 0.18, 0.0))
+	wg.set_color(1, Color(0.30, 0.31, 0.34, 0.0))   # first, or it ends in solid white
+	wg.add_point(0.12, Color(0.16, 0.16, 0.18, 0.95))
+	wg.add_point(0.6, Color(0.24, 0.25, 0.28, 0.8))
 	w.color_ramp = wg
 	w.preprocess = 2.0
 	return w
@@ -1268,6 +1293,11 @@ static func figure_race(fig: Node3D, team: int, race: String) -> void:
 	fig.set_meta("av", av)
 	fig.set_meta("race", race)
 	now.free()
+
+
+## The figure's last move: down on its side, then gone (it frees itself).
+static func crew_fall(fig: Node3D, floor_y: float, aside := Vector3.ZERO) -> void:
+	CrewArt.fall(fig, floor_y, aside)
 
 
 ## An NPC crew drone (not a person; art DroneArt): same origin and facing
@@ -1582,7 +1612,7 @@ static func wake_spot(ship: Node, part: int) -> Vector3:
 
 ## manned = somebody can sit at it: a gun the pilot fires has no seat, so it gets
 ## no chair and no lit stand either.
-static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: Material, team_col: Color, manned := true) -> Dictionary:
+static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: Material, team_col: Color, manned := true, ladders: Array[Vector2i] = []) -> Dictionary:
 	var b := {"root": Node3D.new(), "lights": [], "models": [], "metal": metal, "team": team_col, "acc": accent(type), "type": type}
 	b.root.name = "Machinery"
 	var f := Defs.family(type)
@@ -1674,6 +1704,14 @@ static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: 
 		var cl2: Array = clusters[k]
 		if not works and cl2.size() >= 3 and (hero < 0 or cl2.size() > (clusters[hero] as Array).size()):
 			hero = k
+	if f in ["bridge", "command"] and hero >= 0:
+		# The captain's table stands clear of a ladder, whose rails hid its bow.
+		var clear := func(k: int) -> bool: return not ladders.any(func(c: Vector2i) -> bool: return c in clusters[k])
+		if not clear.call(hero):
+			for k in clusters.size():
+				if (clusters[k] as Array).size() == (clusters[hero] as Array).size() and clear.call(k):
+					hero = k
+					break
 	if f == "rocket" and hero >= 0:
 		# Several as big: the one nearest the middle, where the rounds are lifted.
 		var off := func(k: int) -> float:
@@ -1771,6 +1809,8 @@ static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: 
 					best_d = d
 			b2["wall_yaw"] = atan2(-float(best_d.x), -float(best_d.y))
 			_hero(b2, f, type, Vector2((i1 - i0 + 1) * SPOT, (k1 - k0 + 1) * SPOT), cl3, Vector2i(i0, k0), at)
+			if b2.has("chart_r"):
+				b["chart_r"] = b2.chart_r
 			continue
 		for c: Vector2i in cl3:
 			if used.has(c):
@@ -2120,13 +2160,39 @@ static func _hero_crates(b: Dictionary, span: Vector2) -> void:
 
 
 ## A desk of screens across the cluster (bridges, control rooms).
+## The captain's table: a square with its corners cut, so a ship from above
+## fills it, on a foot and lit round its glass. The ship that lies on it as light
+## is ChartTable, set in by the interior.
 static func _hero_monitors(b: Dictionary, span: Vector2) -> void:
-	_box(b, Vector3(0, 0.45, 0), Vector3(span.x - 0.15, 0.9, span.y - 0.15))
-	var n := maxi(1, int(span.x / SPOT))
-	for k in n:
-		var x := (k + 0.5) * span.x / n - span.x * 0.5
-		_box(b, Vector3(x, 1.12, 0), Vector3(span.x / n - 0.12, 0.44, 0.06), _mat_flat(Color(0.1, 0.12, 0.15)))
-		_box(b, Vector3(x, 1.12, 0.035), Vector3(span.x / n - 0.22, 0.34, 0.02), _light(b, Color("56b4e9") if k % 2 == 0 else b.acc, 0.7))
+	var r := minf(span.x, span.y) * 0.5
+	var dark := _mat_flat(Color(0.12, 0.13, 0.155), 0.5)
+	_cut_block(b, 0.0, 0.10, r * 0.66, r * 0.60, dark)
+	_cut_block(b, 0.10, 0.65, r * 0.40, r * 0.46, b.metal)
+	_cut_block(b, 0.65, 0.75, r * 0.80, r, b.metal)
+	_cut_block(b, 0.75, 0.78, r, r, _light(b, b.acc, 0.8))
+	_cut_block(b, 0.78, 0.80, r * 0.95, r * 0.95, _mat_flat(Color(0.045, 0.07, 0.10), 0.25))
+	b["chart_r"] = r * 0.95
+
+
+## A block from y0 to y1, half as wide as low below and as high above, seen from
+## above a square with its corners cut (ChartTable.CUT). No bottom.
+static func _cut_block(b: Dictionary, y0: float, y1: float, low: float, high: float, mat: Material) -> void:
+	var c := ChartTable.CUT - 1.0
+	var ring := [Vector2(-c, -1), Vector2(c, -1), Vector2(1, -c), Vector2(1, c), Vector2(c, 1), Vector2(-c, 1), Vector2(-1, c), Vector2(-1, -c)]
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_smooth_group(-1)
+	var at := func(n: int, up: bool) -> Vector3:
+		var p: Vector2 = ring[n % 8] * (high if up else low)
+		return Vector3(p.x, y1 if up else y0, p.y)
+	for n in 8:
+		for v: Vector3 in [at.call(n, true), at.call(n + 1, true), at.call(n, false), at.call(n + 1, true), at.call(n + 1, false), at.call(n, false)]:
+			st.add_vertex(v)
+		if n > 1:
+			for v: Vector3 in [at.call(0, true), at.call(n - 1, true), at.call(n, true)]:
+				st.add_vertex(v)
+	st.generate_normals()
+	_mesh(b, st.commit(), Vector3.ZERO, mat)
 
 
 static func _hero_block(b: Dictionary, span: Vector2, col: Color, orb: bool) -> void:

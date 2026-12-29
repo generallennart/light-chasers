@@ -125,7 +125,7 @@ const WAYFARER := {
 
 const RANGER := {
 	"name": "Ranger", "category": "Allrounder", "size": "M",
-	"note": "Two-player corvette: a pilot laser on each flank, a gunner's cannon turret on top, the control room and a block of armour before the cockpit. A small medbay. Job: the first real crew ship. Weakness: a ram breaks its bow, no shield.",
+	"note": "Two-player corvette: a pilot laser on each flank, a gunner's cannon turret on top, the control room and a block of armour before the cockpit. A small medbay. Job: the first real crew ship. Weakness: a ram breaks its bow, no shield. Against a Lancer keep 340 m off, nose on it, and mark its cockpit.",
 	"facings": {"0,1,-1": "front"},
 	"more_doors": [[-1, 0, 0, 1], [0, 0, 1, 0], [1, 0, 0, 1], [1, 0, 0, 6], [1, 0, 1, 1], [2, 0, -2, 1]],
 	"layers": {
@@ -962,7 +962,7 @@ const LIGHTHOUSE := {
 
 const MALLET := {
 	"name": "Mallet", "category": "Offensive", "size": "M",
-	"note": "Gun corvette: two pilot cannons and a rocket. Job: hit hard in the first pass. No medbay on purpose: a CLONE COCKPIT. Weakness: no shield, and its crew come back slowly.",
+	"note": "Gun corvette: two pilot cannons and a rocket. Job: hit hard in the first pass. No medbay on purpose: a CLONE COCKPIT. Weakness: no shield, guns that scatter far out, and its crew come back slowly.",
 	"layers": {
 		1: [
 			". . . . . . . . ",
@@ -1380,7 +1380,7 @@ const HIVE := {
 
 const MINELAYER := {
 	"name": "Minelayer", "category": "Offensive", "size": "M",
-	"note": "Mine corvette for one. It guards a place, it does not hunt. Job: lay mines where others must pass. Each one stays behind you, and whoever flies into it loses a room. Six stay out at most. Two racks behind the stern on a forked tail, two lasers and a cheap one in front, a shield at the bow. Weakness: light guns, only its nose is shielded, and mines that are seen can be shot.",
+	"note": "Mine corvette for one. It guards a place, it does not hunt. Job: lay mines where others must pass. Each one stays behind you, and whoever flies into it loses a room. Six stay out at most. Two racks behind the stern on a forked tail, two lasers and a cheap one in front, a shield at the bow. Weakness: light guns that scatter far out, only its nose is shielded, and mines that are seen can be shot.",
 	"layers": {
 		1: [
 			". . . . . . . ",
@@ -1515,7 +1515,7 @@ const FORGE := {
 
 const SAWFISH := {
 	"name": "Sawfish", "category": "Boarding", "size": "M",
-	"note": "Saw corvette for one: a saw arm on the bow, a grapple beside it, armour and a shield behind, two lasers for the way in. Job: grapple a slow ship and saw through it. Hold the saw key to reel it in, the disc eats shield and armour and all. Weakness: only its bow is shielded, and the saw reaches 6 m, so a ship that boosts away has won.",
+	"note": "Saw corvette for one: a saw arm on the bow, a grapple beside it, armour and a shield behind, two lasers for the way in. Job: grapple a slow ship and saw through it. Hold the saw key to reel it in, the disc eats shield and armour and all. Weakness: only its bow is shielded, its lasers scatter far out, and the saw reaches 6 m, so a ship that boosts away has won.",
 	"layers": {
 		1: [
 			". . . . . . . ",

@@ -75,12 +75,12 @@ func _point_at_ore() -> void:
 
 var _was_at := Vector3.ZERO
 
-## For the picture: your ship a little aside, or YOU stands on the merchant's name.
+## For the picture: your ship a little aside, or YOU stands on the Exchange's name.
 func _aside() -> void:
 	_was_at = my_ship().global_position
-	var shop: Array = _hud.note_marks.filter(func(m): return m[1] == "MERCHANT" or m[1].ends_with(" EXCHANGE"))
+	var shop: Array = _hud.note_marks.filter(func(m): return m[1].ends_with("EXCHANGE"))
 	if shop.is_empty():
-		push_error("FINDING THINGS: no merchant on the map")
+		push_error("FINDING THINGS: no Exchange on the map")
 		return
 	var g: Node = arena.galaxy
 	var at: Vector3 = g.system(g.ship_system(my_ship())).station

@@ -394,7 +394,6 @@ static func wake(arena: Node, peer: int, s: Node) -> void:
 	var at := wake_spot(s, i, _people(arena, s))
 	c.dead = 0.0
 	c.hp = Skill.top_hp(c)
-	c["woke"] = arena._time
 	_clear(c)
 	arena._put_on_foot(peer, s.ship_id, at)
 	arena.log_event("respawned", {"peer": peer, "ship": s.display_name(), "part": s.types[i] if i >= 0 else "none"})

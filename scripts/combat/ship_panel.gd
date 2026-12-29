@@ -127,7 +127,9 @@ func _process(_delta: float) -> void:
 		position.x = 16.0
 		if _beside and Clarity.bar_h > 0.0:
 			position = Vector2(16.0, 12.0 + Clarity.top_reserved)
-	queue_redraw()
+	# Folded away it is drawn now and then only, for what the drawing itself notes (_hatch_seen).
+	if modulate.a > 0.0 or Engine.get_process_frames() % 30 == 0:
+		queue_redraw()
 
 
 ## Walking aboard this ship: the deck you stand on; -999 otherwise.
@@ -172,7 +174,7 @@ static func fit_line2(font: Font, line: String, room: float) -> String:
 	return "   ".join(bits)
 
 
-## "DECK 2 of 3", or "SEEING DECK 1 (below)" while peeking; "" on one deck.
+## "DECK +1", or "SHOWING CREW DECK (below)" while peeking; "" on one deck.
 func deck_words() -> String:
 	var m := _my_deck()
 	if m == -999:
@@ -182,8 +184,8 @@ func deck_words() -> String:
 		return ""
 	var pk := _peek()
 	if pk != -999:
-		return "SHOWING DECK %d (%s)" % [pk - r.x + 1, "above" if pk > m else "below"]
-	return "DECK %d of %d" % [m - r.x + 1, r.y - r.x + 1]
+		return "SHOWING %s (%s)" % [DesignLib.deck_name(pk), "above" if pk > m else "below"]
+	return DesignLib.deck_name(m)
 
 
 func _draw() -> void:
@@ -192,7 +194,7 @@ func _draw() -> void:
 	var font := ThemeDB.fallback_font
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE * _scale)
 	draw_rect(Rect2(Vector2.ZERO, _base), Color(0.02, 0.03, 0.06, 0.78))
-	var title_col := Clarity.TARGET if show_target else (Clarity.ink(Clarity.glow(_ship.team)) if _ship != null else Color("4fc3f7"))
+	var title_col := Clarity.TARGET if show_target else (Clarity.ink(Clarity.ship_glow(_ship)) if _ship != null else Color("4fc3f7"))
 	var title: String = (Clarity.target_word(_ship) + "  " + Sides.titled(_ship)) if show_target else "YOUR SHIP  " + _ship.display_name()
 	# Boarding (capture review r1): the ship you walk is someone else's until
 	# it is taken. Say whose (clarity's words), in their colour, with a
@@ -232,7 +234,7 @@ func _draw() -> void:
 		line2 = "%s DOWN" % src.to_upper()   # the one thing worth saying unasked
 	if _dk_line2 and dk != "":
 		# The deck stands on this line too: say less, never one over the other
-		# ("Reactor OK" lay on "DECK 1 of 2", builder's find 23 Dec).
+		# ("Reactor OK" lay on the deck, builder's find 23 Dec).
 		line2 = fit_line2(font, line2, _base.x - 20.0 - 14.0 - font.get_string_size(dk, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x)
 	draw_string(font, Vector2(10, 38), line2, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.85, 0.85, 0.9))
 	# The ship bar says SHIP AIR already; the card says it only without a bar
@@ -289,7 +291,7 @@ func _draw() -> void:
 			var col := Clarity.wear(frac)
 			if frac <= 0.0:
 				col = Color(0.15, 0.12, 0.12)
-			var off: bool = frac > 0.0 and not _ship.is_online(i)
+			var off: bool = frac > 0.0 and not ShipSystems.seen_online(_ship, i, int(controller.my().get("team", _ship.team)) if controller != null else _ship.team)
 			if off:
 				# OFFLINE (no control): dark tile, diagonal hatching.
 				draw_rect(r, Color(0.13, 0.14, 0.17))
@@ -348,7 +350,7 @@ func _draw() -> void:
 		draw_rect(r, Color(Clarity.TARGET, 0.3 + 0.25 * pulse))
 		draw_rect(r.grow(1.5), Color(0, 0, 0, 0.9), false, 5.0)
 		draw_rect(r, Clarity.TARGET, false, 3.0)
-		draw_string(font, Vector2(10, _base.y - 22), (Clarity.target_part_words(_ship.types[mine.target_module]) + "  (all guns aim here)") if _ship.hp[mine.target_module] > 0.0 else ("TARGET PART %s: click another" % ("LOST" if _ship.part_gone(mine.target_module) else "BROKEN")), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Clarity.TARGET)
+		draw_string(font, Vector2(10, _base.y - 22), (Clarity.target_part_words(_ship, mine.target_module, _ship.arena_node) + "  (all guns aim here)") if _ship.hp[mine.target_module] > 0.0 else ("TARGET PART %s: click another" % ("LOST" if _ship.part_gone(mine.target_module) else "BROKEN")), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Clarity.TARGET)
 	if show_target:
 		var roof := FieldPost.base_words(_ship) if mine and _ship.team != mine.team else ""
 		if roof == "":
@@ -358,6 +360,8 @@ func _draw() -> void:
 		# The part under the pointer, before the click: does it lie deep?
 		var part := _part_at(get_local_mouse_position() / _scale) if mine and _ship.team != mine.team else -1
 		var deep := deep_words.of(_ship, part, mine.global_position) if part >= 0 else ""
+		if deep == "" and part >= 0:
+			deep = VaultWords.line(_ship, part, _ship.arena_node, mine.team)
 		if deep != "":
 			draw_string(font, Vector2(10, _base.y - 8), "%s · %s" % [Clarity.part_name(_ship.types[part]).to_upper(), deep], HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color.WHITE)
 		else:
