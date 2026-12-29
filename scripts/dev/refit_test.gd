@@ -3,6 +3,7 @@ extends Node
 ##   --refit-test=time   how long everything stands still when a ship is put in
 ##                       place of another of the same drawing (host, real time)
 ##   --refit-test=same   fit nothing: every value of a used ship is the same after it
+##                       (run it with --seed=3: on a random map a star can stand where its ships are put)
 
 var arena: Node
 
@@ -128,6 +129,10 @@ func _odd() -> void:
 	var id: int = arena.spawn_design(0, "Citadel", Vector3(-900, FAR, 300), 0.7, 0, DesignLib.get_design("Citadel"), 0)
 	var s: Node = arena.ships[id]
 	var tiles: Array = s.cell_owner.keys()
+	# A door is only what the drawing has: every one stays, one of them broken, locked, half pried.
+	var doors_as := func(v: String) -> Dictionary:
+		var some: Array = s.door_set.keys().filter(func(k): return s.doors.has(k))
+		return s.doors.merged({some[0]: 2, some[1]: 0}, true) if v == "doors" else {some[2]: true}
 	var set_to := {}
 	var fresh_vars := _vars(s).duplicate(true)
 	for list: Array in [Refit.EACH_PART, Refit.PART_KEYS, Refit.ONE_PART, Refit.EACH_SHIELD, Refit.TILES, Refit.SAME]:
@@ -138,7 +143,7 @@ func _odd() -> void:
 			if list == Refit.PART_KEYS:
 				now = {4: 0.5, 9: 0.25}
 			elif list == Refit.TILES:
-				now = {tiles[3]: 5} if v == "sealed" else ({Vector4i(tiles[3].x, tiles[3].y, tiles[3].z, 1): true} if "door" in v else {tiles[3]: 0.5})
+				now = {tiles[3]: 5} if v == "sealed" else (doors_as.call(v) if "door" in v else {tiles[3]: 0.5})
 			elif list == Refit.EACH_PART and now.is_empty():
 				now.resize(s.types.size())
 			if now is PackedFloat32Array or now is PackedInt32Array or now is PackedByteArray:
@@ -152,7 +157,7 @@ func _odd() -> void:
 			elif now is bool:
 				now = not now
 			elif now is int or now is float:
-				now += 3
+				now = 3.0 if now is float and not is_finite(now) else now + 3   # "never" is -INF
 			elif now is Vector3:
 				now += Vector3(0.1, 0.2, 0.3)
 			elif now is Quaternion:
@@ -256,6 +261,15 @@ func _changed() -> void:
 	if seen.map(func(q): return q.get_slice(" ", 0)) != ["lives", "lives", "lives", "ends"]:
 		_bad.append("four rooms stand, shot away one by one: %s" % [seen])
 	say.call("done")
+	var hulk: Dictionary = DesignLib.get_design("Redoubt").duplicate(true)   # abandoned, most of it only planned
+	for i in range(1, hulk.cells.size()):
+		hulk.cells[i][7] = true
+	var left: Node = arena.ships[arena.spawn_design(0, "Redoubt", Vector3(900, FAR + 1100, 300), 0.0, 0, hulk, 0)]
+	for i in 3:
+		left.set_module_hp(i, left.max_hp[i])
+	print("REFIT what is left of a Redoubt is a %s" % left.display_name())
+	if left.display_name() != "Frigate Redoubt":
+		_bad.append("a Redoubt with one room is a %s" % left.display_name())
 	for i in m.types.size():   # and once it stands, a lost cockpit ends it as ever
 		if m.types[i] in Defs.BRAINS:
 			m.set_module_hp(i, 0.0)

@@ -10,7 +10,7 @@ for H in ${2:-owner guest}; do
   A=$(mktemp -d); B=$(mktemp -d)
   XDG_DATA_HOME="$A" "$GODOT" --headless --path "$ROOT" -- --host --galaxy --together --draw-along --name=Anna --designs-dir="$A" --draw-lan=$H > /tmp/lc_draw_host.log 2>&1 &
   HOST=$!
-  sleep 3
+  sleep ${LAN_WAIT:-3}   # the host is up (a busy machine needs more)
   XDG_DATA_HOME="$B" timeout 150 "$GODOT" --headless --path "$ROOT" -- --play --draw-along --name=Ben --designs-dir="$B" --draw-lan=$C --draw-late=0.2 > /tmp/lc_draw_client.log 2>&1
   for _ in $(seq 40); do kill -0 $HOST 2>/dev/null || break; sleep 1; done; kill $HOST 2>/dev/null; wait $HOST 2>/dev/null
   echo "the host is the $H:"

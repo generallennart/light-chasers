@@ -79,7 +79,7 @@ static func lines(r: String, ctl: Node) -> Array:
 			else:
 				if ctl._pilot_hud != null and ship != null and not ctl._pilot_hud._miner_of(ship).is_empty():
 					left.append(["N", "mining laser on, off", "fire"])
-				right.append(["P", "choose what stays on", "cp"])
+				right.append(["P", "choose what stays on when crew is short" + (", now " + StaysOn.name_of(ship) if ship != null else ""), "cp"])
 			right.append([man, "stand up", "walk"])
 		"gunner", "window", "control":
 			if r == "gunner":
@@ -104,6 +104,8 @@ static func lines(r: String, ctl: Node) -> Array:
 					left.append(["CLICK", "mark the enemy part the crew's guns go for", "lock"])
 				right.append(["T", "next enemy", "next"])
 				right.append(["", "No gun is linked to this room", "fire"])
+			if SeatFirst.on and r != "control":
+				right.append(["", "A gun you sit at fires before point defence, pods and the pilot's guns. It takes the shields only on GUNS FIRST", "cp"])
 			right.append([man, "stand up", "walk"])
 		"walk":
 			left = [[_caps("W A S D"), "walk", "walk"], ["MOUSE", "look", "mouse"]]

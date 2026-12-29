@@ -95,7 +95,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _goal_fight, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _base_sees, _dead_base, _no_command, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _near_far, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _line_gap, _tractor_jump, _empty_seats, _news_bright, _gate_named, _names_wait, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _end_orders, _deep_scan, _seat_gone, _dead_waits, _shot_off, _fires_at_us, _fires_at_helm, _who_holds, _gas_flash, _unheard, _not_yours, _core_and_seat, _door_drone, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dock_words, _mast, _own_marks, _friend_before, _mate_lost, _called_away, _told_grey, _arc_words, _news_still, _dense_tile, _deck_names, _deck_way, _finds, _vault_shuts, _greets, _jump_words, _dies]:
+	for part: Callable in [_goal, _tips_wait, _goal_fight, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _base_sees, _dead_base, _no_command, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _near_far, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _no_cockpit, _seat_pays, _every_page, _hit_marks, _blocked, _line_gap, _tractor_jump, _empty_seats, _news_bright, _gate_named, _names_wait, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _end_orders, _deep_scan, _seat_gone, _dead_waits, _shot_off, _fires_at_us, _fires_at_helm, _who_holds, _gas_flash, _unheard, _not_yours, _core_and_seat, _door_drone, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dock_words, _mast, _own_marks, _friend_before, _mate_lost, _called_away, _told_grey, _arc_words, _news_still, _dense_tile, _deck_names, _deck_way, _finds, _vault_shuts, _greets, _jump_words, _dies]:
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -104,6 +104,60 @@ func _run() -> void:
 
 ## How a match is won: said at its start until it has been read, never into a
 ## fight, and on Tab above the Cores for as long as the match runs.
+## No tip of the first match over a question, a page, the builder or a ship in the
+## yard (vision, 29 Dec): it goes at once, is not said there, and the goal comes back.
+func _tips_wait() -> String:
+	_hold = Callable()
+	var told := func(tip: String) -> bool: return _ctl._notice.modulate.a > 0.1 and _ctl._notice.text == tip or str(_ctl.plates.now.get("text", "")) == tip
+	var said := []
+	var hear := func(t: String) -> void: said.append(t)
+	_ctl.said.connect(hear)
+	var out := ""
+	for what: String in ["question", "builder", "yard"]:
+		_ctl.plates.waiting.clear()
+		_ctl.plates.now = {}
+		_ctl._notice.text = ""
+		_ctl.goal_read = 0.0
+		var t := 0.0
+		while not told.call(Objectives.WIN) and t < 15.0:
+			await _wait(0.2)
+			t += 0.2
+		if not told.call(Objectives.WIN):
+			out = "before the %s nobody said how to win" % what
+			break
+		match what:
+			"question": _hold = func() -> void: Clarity.dialog_up()
+			"builder": _ctl.designing = true
+			"yard": _hold = func() -> void:
+				var jobs: Array = Economy.current.view.snap.get_or_add("jobs", [])
+				if not jobs.any(func(j): return j.size() > 13 and j[13] == [_me.ship_id, ""]):
+					jobs.append([int(_me.team), "Vanguard", 1, false, 100.0, 145.0, true, 0, 0, 0, "", 0, {}, [_me.ship_id, ""]])
+		await _wait(0.5)
+		said.clear()
+		_ctl._show_notice(TopPlates.YARD_TIP)
+		await _wait(0.5)
+		await _snap("tips_" + what)
+		var over: bool = told.call(Objectives.WIN) or told.call(TopPlates.YARD_TIP) or said.any(func(w): return TopPlates.is_tip(w))
+		await _wait(3.0)
+		over = over or told.call(Objectives.WIN) or told.call(TopPlates.YARD_TIP)
+		_hold = Callable()
+		_ctl.designing = false
+		if Economy.current != null and Economy.current.view != null:
+			Economy.current.view.snap["jobs"] = Economy.current.view.snap.get("jobs", []).filter(func(j): return j.size() <= 13 or j[13] != [_me.ship_id, ""])
+		said.clear()
+		t = 0.0
+		while (not Objectives.WIN in said or what == "question" and not TopPlates.YARD_TIP in said) and t < 25.0:
+			await _wait(0.2)
+			t += 0.2
+		print("[hints] tips and a %s: over it %s, after it %s" % [what, over, said])
+		if over or not Objectives.WIN in said or (TopPlates.YARD_TIP in said) != (what == "question"):
+			out = "a first-match tip and a %s: stands over it %s, after it comes %s" % [what, over, said]
+			break
+	_ctl.said.disconnect(hear)
+	_ctl.plates.drop(TopPlates.YARD_TIP)
+	return out
+
+
 func _goal() -> String:
 	_hold = Callable()
 	var told := func() -> bool: return _ctl._notice.modulate.a > 0.5 and str(_ctl.plates.now.get("text", "")) == Objectives.WIN
@@ -131,6 +185,23 @@ func _goal() -> String:
 	await _wait(0.2)
 	if twice:
 		return "with Tab the goal stands twice, or not in the list"
+	# A danger goes, and news that waited comes a frame later: the goal does not flash before it.
+	_ctl._shot_incoming = true
+	await _wait(1.0)
+	_ctl.plates.now = {}
+	_ctl._notice.text = ""
+	_ctl.goal_read = 0.0
+	_ctl._shot_incoming = false
+	var flash := false
+	for k in 6:
+		await get_tree().process_frame
+		flash = flash or str(_ctl.plates.now.get("text", "")) == Objectives.WIN
+	if flash:
+		return "a danger went, and the goal stood there in the very next frames, before the news"
+	t = 0.0
+	while not told.call() and t < 6.0:
+		await _wait(0.2)
+		t += 0.2
 	_ctl._show_notice("CONTRACT DONE: 40 Ferrite")   # cut off: it comes again
 	await _wait(0.5)
 	var cut: bool = told.call()
@@ -6237,14 +6308,14 @@ func _calm() -> String:
 		return "after the lock (%s) the hold is not told" % _ctl.pilot_locked()
 	if not _me.bots_left or bar.seats_now.has("gun2") or str(bar.seats_now.get("gun1", "NO ONE")).contains("NO ONE"):   # only guns somebody can fire
 		return "with the bots gone (%s) the crew's volleys read %s" % [_me.bots_left, bar.seats_now]
-	if not bar.note_now.begins_with("OFF: ") or not bar.note_now.contains("[P] choose what stays on"):
+	if not bar.note_now.begins_with("OFF: ") or not bar.note_now.contains("BALANCED   [P] change"):
 		return "at first the line about what is off reads '%s'" % bar.note_now
 	if _ctl.ship_bar._keys[0][1] != "stand up":
 		return "with nothing broken F reads '%s'" % [_ctl.ship_bar._keys[0]]
 	await _snap("calm_first")
 	await _wait(bar.OFF_WHOLE + 0.5)
 	var off: int = _me.offline_parts("control").size()
-	if hud.hold_shown or bar.note_now != "[P] %d system%s OFF" % [off, "" if off == 1 else "s"]:
+	if hud.hold_shown or bar.note_now != "%d system%s OFF   BALANCED   [P] change" % [off, "" if off == 1 else "s"]:
 		return "later the hold still stands (%s), the line reads '%s'" % [hud.hold_shown, bar.note_now]
 	# Tab brings both back whole.
 	_ctl._shot_info = true
@@ -6253,6 +6324,29 @@ func _calm() -> String:
 	_ctl._shot_info = false
 	if not whole:
 		return "with Tab the hold (%s) or the line '%s' is not whole" % [hud.hold_shown, bar.note_now]
+	# P answers each time, in a fight too: what the choice does once, then its name,
+	# and the calm line keeps it (vision, 29 Dec).
+	for k in 8:
+		for down: bool in [true, false]:
+			var e := InputEventKey.new()
+			e.keycode = KEY_P
+			e.physical_keycode = KEY_P
+			e.pressed = down
+			Input.parse_input_event(e)
+			await get_tree().process_frame
+		await _wait(0.6)
+		var name := StaysOn.name_of(_me)
+		var want: String = name + (": " + StaysOn.WHAT[name] if k < 4 else "")
+		var said: Array = [_ctl.plates.now.get("text", ""), _ctl.plates.aside.get("text", "")]
+		print("[hints] P %d: %s, under the bar '%s'" % [k + 1, said, bar.note_now])
+		if k in [1, 5]:
+			await _snap("p_answer_%d" % k)
+		if not _me.offline_parts("control").is_empty() and not "%s   [P] change" % name in bar.note_now:
+			return "%s is on, and P's hint reads '%s'" % [name, bar.note_now]
+		if said.filter(func(l): return StaysOn.is_line(l)).size() > 1:
+			return "P pressed again, and the old answer still stands: %s" % [said]
+		if not want in said or name != Defs.CP_MODES[(k + 1) % 4].name:
+			return "P pressed %d times: the choice is %s and the screen says %s" % [k + 1, name, said]
 	# Something burns and somebody is aboard.
 	for i in _me.types.size():
 		if Defs.family(_me.types[i]) == "medbay":
@@ -9645,6 +9739,236 @@ func _every_page() -> String:
 	arena.galaxy.place(s, home, was.origin)
 	s.global_transform = was
 	return out
+
+
+## A cockpit that is only planned: nobody is sent to it (QA, 29 Dec). On foot and at
+## a gun, in the yard and away from it; one that was shot keeps its own words.
+func _no_cockpit() -> String:
+	var econ: Node = arena.economy
+	if econ == null:
+		return ""
+	var hud: Control = _ctl.walk_hud
+	var me: int = multiplayer.get_unique_id()
+	var yard: Node = econ.yard_of(int(_me.team))
+	var was: int = await _board("Ranger")
+	var id: int = _me.ship_id
+	_me.global_position = yard.global_position + Vector3(0, yard.radius + 40.0, 0)
+	_me.velocity = Vector3.ZERO
+	econ.prints.clear()
+	econ.set_materials(yard, {"ferrite": 3000.0, "volatiles": 900.0})
+	var why: String = RefitYard.order(econ, me, id, DesignLib.get_design("Vanguard"))
+	econ._step_prints(0.01)
+	_me = arena.ships[id]
+	_me.set_meta("tutorial_safe", true)
+	if why != "" or not RefitYard.at_work(econ, id):
+		return "the yard does not begin: %s, %s" % [why, econ.prints.map(func(j): return j.wait)]
+	var helm := ShipInterior.seat_part(_me, "helm")
+	for i in _me.types.size():   # all but the bridge stands
+		if i != helm:
+			_me.set_module_hp(i, _me.max_hp[i])
+	var foe: Node = await _foe("Ranger", _me.global_position + Vector3(0, 0, -300))
+	foe.set_meta("tutorial_safe", true)
+	var out := ""
+	var place: String = SeatSwap.place(_me, "helm").to_lower()
+	var spot: Vector3 = ShipInterior.open_spot(_me, _me.cells[_me.seat_of.find("gun1")], ShipInterior.tile_center(_me.cells[_me.seat_of.find("gun1")]))
+	for row: Array in [["yard", "the yard builds the %s when the shooting stops" % place], ["away", "no %s yet · a dock builds it" % place], ["shot", ""]]:
+		if row[0] == "away":
+			econ.prints.clear()
+			_me.global_position += Vector3(0, 6000, 0)
+			foe.global_position = _me.global_position + Vector3(0, 0, -300)
+		elif row[0] == "shot":
+			_me.set_module_hp(helm, _me.max_hp[helm])
+			_me.set_module_hp(helm, 0.0)
+		for seat: String in ["foot", "gun"]:
+			if seat == "foot":
+				arena._put_on_foot(me, id, spot)
+			else:
+				arena._put_in_seat(me, id, "gun1")
+			arena._sync_crew.rpc(arena.crew)
+			# Whoever sits down at a gun has it, whatever else is off (vision, 29 Dec).
+			var mine := range(_me.types.size()).filter(func(i): return _me.seat_of[i] == "gun1" and _me.hp[i] > 0.0)
+			var after := 0.0
+			while seat == "gun" and after < 14.0 and not mine.all(func(i): return _me.is_online(i)):
+				await _wait(0.1)
+				after += 0.1
+			if seat == "gun":
+				print("[hints] %s: my guns run %.1f s after I sat down, %.1f s without a pilot" % [row[0], after, _me.helm_empty_for])
+				if out == "" and after > 0.35:
+					out = "%s: I sit at a gun, and it stays off for %.1f s" % [row[0], after]
+			await _wait(2.4)
+			await _snap("no_cockpit_%s_%s_big" % [row[0], seat])
+			await _wait(3.0)
+			await _snap("no_cockpit_%s_%s" % [row[0], seat])
+			var act: String = hud.air_drawn[1][1] if hud.nobody else "?"
+			print("[hints] %s, %s: '%s' (planned %d, in fight %s)" % [row[0], seat, act, _me.ghost[helm], ShipSystems.in_fight(_me, arena)])
+			if out == "" and row[1] != "" and hud.nobody and hud.air_drawn[2].size.y > 30.0:
+				out = "%s, %s: the plate stays big over the aim" % [row[0], seat]
+			if out == "" and row[1] != "" and _me.offline_note("gun1") != "":
+				out = "%s, %s: no bridge, and I read '%s'" % [row[0], seat, _me.offline_note("gun1")]
+			if out == "" and row[1] != "" and act != row[1]:
+				out = "%s, %s: nobody flies and I read '%s'" % [row[0], seat, act]
+			if out == "" and row[1] == "" and ("yet" in act or "builds" in act):
+				out = "shot, %s: it stood, and I read '%s'" % [seat, act]
+	econ.prints.clear()
+	arena.ships.erase(foe.ship_id)
+	foe.queue_free()
+	await _leave(was)
+	return out
+
+
+## A gun a person sits at always fires (SeatFirst): a Beacon whose command deck is
+## broken. The price stands at the key, the news once, standing up gives it back.
+func _seat_pays() -> String:
+	var had := SeatFirst.on
+	SeatFirst.on = true
+	var was: int = await _board("Beacon")
+	var out := await _seat_price()
+	arena.crew.erase(961)
+	Net.players.erase(961)
+	SeatFirst.on = had
+	await _leave(was)
+	return out
+
+
+func _seat_price() -> String:
+	var s: Node = _me
+	var brains := range(s.types.size()).filter(func(i): return s.types[i] in Defs.BRAINS)
+	brains.sort_custom(func(a, b): return Defs.MODULES[s.types[a]].cp_supply > Defs.MODULES[s.types[b]].cp_supply)
+	s.set_module_hp(brains[0], 0.0)
+	s.cp_mode = 2
+	Net.players[961] = "Dana"
+	arena.crew[961] = {"team": s.team, "ship": s.ship_id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+	var gun: int = Array(s.seat_of).find("gun1")
+	var stand := func() -> void:
+		arena._put_on_foot(1, s.ship_id, ShipInterior.open_spot(s, s.cells[gun], ShipInterior.tile_center(s.cells[gun])))
+		arena._sync_crew.rpc(arena.crew)
+	stand.call()
+	await _wait(1.0)
+	var lines := []
+	_ctl.said.connect(func(t: String) -> void: lines.append(t))
+	var on := func() -> Array: return range(s.types.size()).filter(func(i): return s.hp[i] > 0.0 and s.is_online(i) and CrewDrones.worked(s, i))
+	var before: Array = on.call()
+	var row := str(_ctl.walk_info.get("acts", []))
+	var off := SeatFirst.price(s, "gun1")
+	await _snap("seat_price")
+	var want := "MAN GUN 1 · switches off " + HelmLines.parts(s, off, true)
+	print("[hints] at the gun: %s" % row)
+	if off.is_empty() or not want in row or "COMMAND DECK" in row or "TOO FEW" in row:
+		return "gun 1 costs %s, and the row reads %s" % [off.map(func(i): return s.types[i]), row]
+	arena._put_in_seat(1, s.ship_id, "gun1")
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(0.4)
+	var after: Array = on.call()
+	var gone := before.filter(func(i): return not i in after)
+	var guns := range(s.types.size()).filter(func(i): return s.seat_of[i] == "gun1" and s.hp[i] > 0.0)
+	await _wait(0.6)
+	await _snap("seat_pays")
+	print("[hints] sat down: %s, off %s" % [lines, gone.map(func(i): return s.types[i])])
+	if not guns.all(func(i): return s.is_online(i)) or str(gone) != str(off):
+		return "at gun 1 the guns run %s, off are %s, the row said %s" % [guns.map(func(i): return s.is_online(i)), gone, off]
+	if lines.count("GUN 1 ON · %s OFF to pay for it" % HelmLines.parts(s, off, true)) != 1:
+		return "sat down, and the news was %s" % [lines]
+	stand.call()
+	await _wait(0.4)
+	if str(on.call()) != str(before):
+		return "stood up, and it is not as before: %s, %s" % [on.call(), before]
+	# The dearest first, shields always named, only small things under MORE (vision).
+	var kind := func(fams: Array, n: int) -> Array: return range(s.types.size()).filter(func(i): return s.types[i] in fams and (s.types[i] != "laser" or s.seat_of[i] == "helm")).slice(0, n)
+	for c: Array in [[kind.call(["shield"], 1) + kind.call(["pd"], 4) + kind.call(["laser"], 1) + kind.call(["control"], 1), "1 PILOT GUN, 1 SHIELD AND 5 MORE"],
+			[kind.call(["shield"], 4) + kind.call(["pd"], 3), "4 SHIELDS AND 3 POINT DEFENCE"], [kind.call(["shield"], 1), "SHIELD"]]:
+		if HelmLines.parts(s, c[0], true) != c[1]:
+			return "the price of %s reads '%s', not '%s'" % [c[0].map(func(i): return s.types[i]), HelmLines.parts(s, c[0], true), c[1]]
+	# The shields leave nothing for all four seats: gun 3 stays dark, and says so in
+	# amber with the way out, before anybody sits down. GUNS FIRST has it run.
+	for k in 3:
+		Net.players[962 + k] = ["Eli", "Fay", "Gus"][k]
+		arena.crew[962 + k] = {"team": s.team, "ship": s.ship_id, "seat": ["gun1", "gun2", "gun4"][k], "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+	var out := await _seat_dark(s, lines)
+	for k in 3:
+		arena.crew.erase(962 + k)
+		Net.players.erase(962 + k)
+	if out != "":
+		return out
+	s.cp_mode = 2
+	# Dana takes the gun, I fly: P says what comes before its choice, only while it does.
+	arena.crew[961].seat = "gun1"
+	arena._put_in_seat(1, s.ship_id, "helm")
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(1.0)
+	lines.clear()
+	for k in 4:
+		arena.cycle_cp_mode()
+		await _wait(0.4)
+		var name: String = Defs.CP_MODES[s.cp_mode].name
+		var takes: bool = SeatFirst.choice(s) != ""   # only BOARDING gives up what it put first
+		if "GUNS OFF" in _ctl._volley_bar.head_now and _ctl._volley_bar.head_now != "GUNS OFF: NO COMMAND DECK":
+			return "the bridge is broken, and my guns read '%s'" % _ctl._volley_bar.head_now   # the ship bar's reason
+		if takes:
+			await _snap("seat_choice")
+		print("[hints] P: %s, takes %s, said %s" % [name, takes, lines])
+		if lines.any(func(l): return l.begins_with(name + ", after the guns people sit at")) != takes:
+			return "P chose %s, the gun takes from it: %s, and it says %s" % [name, takes, lines]
+		lines.clear()
+	return ""
+
+
+func _seat_dark(s: Node, lines: Array) -> String:
+	var gun: int = Array(s.seat_of).find("gun3")
+	arena._put_on_foot(1, s.ship_id, ShipInterior.open_spot(s, s.cells[gun], ShipInterior.tile_center(s.cells[gun])))
+	arena._sync_crew.rpc(arena.crew)
+	# Nobody's gun pays for another person's, whoever sits down in what order.
+	s.cp_mode = 2
+	var guns := ["gun1", "gun2", "gun3", "gun4"]
+	var was: PackedStringArray = s.manned_seats
+	for first in 4:
+		var sat := PackedStringArray(["helm"])
+		var ran := []
+		for k in 4:
+			sat.append(guns[(first * 3 + k * (3 if first % 2 == 1 else 1)) % 4])
+			s.manned_seats = sat
+			var now: Array = SeatFirst.hands(s).filter(func(i): return not SeatFirst._plan(s).has(i))
+			if not ran.all(func(i): return i in now):
+				s.manned_seats = was
+				return "they sat down as %s: %s fired, now %s" % [sat, ran, now]
+			ran = now
+	s.manned_seats = was
+	s.cp_mode = 3
+	arena._put_in_seat(1, s.ship_id, "gun3")
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(0.5)
+	if SeatFirst.choice(s) != "BOARDING, after the guns people sit at":   # pods pay, too
+		return "BOARDING with four gunners: P says '%s', off are %s" % [SeatFirst.choice(s), SeatFirst.toll(s).off.map(func(i): return s.types[i])]
+	arena._put_on_foot(1, s.ship_id, ShipInterior.open_spot(s, s.cells[gun], ShipInterior.tile_center(s.cells[gun])))
+	arena._sync_crew.rpc(arena.crew)
+	for m in [2, 1]:
+		s.cp_mode = m
+		await _wait(1.0)
+		var shields := func() -> Array: return range(s.types.size()).filter(func(i): return Defs.family(s.types[i]) == "shield" and s.is_online(i))
+		var up: Array = shields.call()
+		var row: Array = _ctl.walk_info.get("acts", []).filter(func(a): return "MAN GUN 3" in str(a[1]))
+		print("[hints] gun 3, %s: %s" % [StaysOn.name_of(s), row])
+		await _snap("seat_dark" if m == 2 else "seat_guns_first")
+		if row.size() != 1 or (m == 2) != (str(row[0][1]) == "MAN GUN 3 · stays off: SHIELDS FIRST, the pilot's P changes it"):
+			return "%s: at gun 3 the row reads %s" % [StaysOn.name_of(s), row]
+		if str(row[0][0]) == "" or preload("res://scripts/clarity/walk_hud.gd").is_warning_row(str(row[0][1])) != (m == 2):
+			return "%s: the row's key or colour is wrong: %s" % [StaysOn.name_of(s), row]
+		var tile: Dictionary = _ctl.ship_bar._sys.filter(func(g): return str(g.key) == "gun3")[0]
+		if m == 2 and (tile.word != "SHIELDS FIRST" or _ctl.ship_bar._row_tag(tile) != ""):
+			return "the ship bar's GUN 3 reads '%s' and '%s'" % [tile.word, _ctl.ship_bar._row_tag(tile)]
+		lines.clear()
+		arena._put_in_seat(1, s.ship_id, "gun3")
+		arena._sync_crew.rpc(arena.crew)
+		await _wait(1.0)
+		await _snap("seat_dark_sat" if m == 2 else "seat_guns_first_sat")
+		var runs := range(s.types.size()).filter(func(i): return s.seat_of[i] == "gun3" and s.hp[i] > 0.0).map(func(i): return s.is_online(i))
+		print("[hints] at gun 3, %s: runs %s, bar '%s', said %s" % [StaysOn.name_of(s), runs, _ctl._volley_bar.head_now, lines])
+		if runs.has(m == 2) or runs.is_empty():
+			return "%s: the guns of gun 3 run: %s" % [StaysOn.name_of(s), runs]
+		if m == 2 and (shields.call() != up or not "SHIELDS FIRST" in _ctl._volley_bar.head_now or lines.any(func(l): return l.begins_with("GUN 3 ON"))):
+			return "SHIELDS FIRST: shields %s, then %s; the bar says '%s', the news %s" % [up, shields.call(), _ctl._volley_bar.head_now, lines]
+		arena._put_on_foot(1, s.ship_id, ShipInterior.open_spot(s, s.cells[gun], ShipInterior.tile_center(s.cells[gun])))
+		arena._sync_crew.rpc(arena.crew)
+	return ""
 
 
 func _change_page() -> String:

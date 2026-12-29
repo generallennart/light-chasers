@@ -549,6 +549,8 @@ func display_name() -> String:
 		return design.name   # a lesson's target: "Pod Practice ship" named two sizes (QA r84)
 	if design["class"] == "Base":
 		return design.name   # "Outpost", never "Base Outpost"
+	if RefitYard.in_yard(self):   # neither the old class nor the new one yet (vision, 29 Dec: "Pod Ranger")
+		return "%s, in the yard" % design.name
 	return "%s %s" % [design["class"], design.name]
 
 
@@ -704,6 +706,8 @@ func _build_visuals() -> void:
 	add_child(_win)
 	if Outpost.is_base(self) and "dock" in types:
 		_win.add_child(DockLights.make(self))   # rides with the windows
+	if BattleStations.has(self):
+		_win.add_child(GunLamps.make(self))
 	if BattleStations.has(self) and "vault" in types:
 		_win.add_child(VaultLid.make(self))
 	if PostMast.wants(self):
@@ -1100,6 +1104,8 @@ func _paint(i: int) -> void:
 		if _parts[i].glow:
 			_parts[i].glow.visible = _far_lamp_lit(i)   # lights out
 		m.next_pass = _ink
+		if Outpost.is_base(self) and ChartTable.is_gun(types[i]):   # plainly dark: a raider sees which guns are left
+			Art.set_off(_parts[i], true)
 		m.albedo_color = hull.lerp(Color(0.3, 0.31, 0.34), 0.75).darkened(0.35)
 		m.emission_enabled = false
 		return
@@ -1593,6 +1599,7 @@ func _hull(count_lost: bool) -> float:
 	return share
 
 
+var raising := {}    # part that never stood and is not whole yet: no alarm for it while the yard builds
 var broke_at := {}   # part -> game time it last broke
 var arm_raised := {}   # broken part -> game time the dock's arm put it back (host)
 
@@ -1603,14 +1610,16 @@ func set_module_hp(i: int, value: float) -> void:
 		arena_node.part_broke(self, i)
 		broke_at[i] = Defs.game_time()
 	hp[i] = value
+	if hurt or value >= max_hp[i]:
+		raising.erase(i)
 	if value > 0.0 and ruin_shown.size() == types.size():
 		ruin_shown[i] = 0
 	if value > 0.0 and ghost[i]:
 		ghost[i] = 0  # The crew built it.
+		if value < max_hp[i] and not (i < lost.size() and lost[i]):
+			raising[i] = true
 		if i < design.cells.size():
 			design.cells[i][7] = false   # from now on it is part of the design (a medbay counts, Respawn)
-			if design.get("class", "Base") != "Base":
-				design["class"] = DesignLib.class_of(design.cells)   # a grown ship is a FRIGATE when the part that tips it stands
 		if i < lost.size():
 			lost[i] = 0
 	if hurt:
@@ -2729,6 +2738,32 @@ func control_plan(prio: int, helm := helm_manned) -> Array:
 		if used + c <= budget:
 			used += c
 			off.erase(i)
+	var hands: Array = SeatFirst.hands(self)
+	if hands.any(func(i): return off.has(i)):
+		# A gun somebody sits at is paid before the pilot's guns, point defence and
+		# pods; before the shields only on GUNS FIRST (vision, 29 Dec: guns for shields
+		# won nothing and cost one fight in three). Otherwise it has what the shields
+		# leave, and stays dark without. From the top of the order down everything keeps
+		# its place while the points last; nothing new comes on.
+		var kept := [] if mode.order[0] == "guns" else order.filter(func(i): return Defs.family(types[i]) == "shield" and not off.has(i))
+		used = 0
+		for i in kept:
+			used += int(Defs.MODULES[types[i]].cp)
+		for i in hands:   # who sat down first comes first: nobody's gun goes dark for another person's
+			var c: int = Defs.MODULES[types[i]].cp
+			if kept.is_empty() or used + c <= budget:   # no shield in its way: on, even where the points do not reach
+				used = mini(budget, used + c)
+				off.erase(i)
+			else:
+				off[i] = true
+		for i in order:
+			var c: int = Defs.MODULES[types[i]].cp
+			if i in hands or i in kept or off.has(i):
+				continue
+			if used + c <= budget:
+				used += c
+			else:
+				off[i] = true
 	return [used, off]
 
 
@@ -2741,10 +2776,7 @@ func online_plan(helm: bool) -> PackedByteArray:
 	for i in types.size():
 		on[i] = 0 if off.has(i) else 1
 	if not helm and Defs.SOLO_STATION_STAYS_ON:
-		# The station a player physically mans keeps working (vision knob).
-		for i in types.size():
-			if hp[i] > 0.0 and seat_of[i] in manned_seats:
-				on[i] = 1
+		_man_stations(on)
 	if not helm and crew_aboard > 0:
 		# Everybody up and fighting a fire: the drones inside still help (vision).
 		for i in types.size():
@@ -2756,6 +2788,17 @@ func online_plan(helm: bool) -> PackedByteArray:
 		if i >= 0 and i < types.size() and hp[i] > 0.0:
 			on[i] = 1
 	return on
+
+
+## The station a player physically mans keeps working (vision knob). True = one came on.
+func _man_stations(on: PackedByteArray) -> bool:
+	var more := false
+	if Defs.SOLO_STATION_STAYS_ON:
+		for i in types.size():
+			if hp[i] > 0.0 and seat_of[i] in manned_seats and on[i] == 0:
+				on[i] = 1
+				more = true
+	return more
 
 
 ## Host: switch systems on in the pilot's priority order until the budget
@@ -2770,15 +2813,19 @@ func assign_control() -> void:
 		# a gun they sit down at goes on. A lost cockpit: what was on runs on.
 		helm_empty_for += get_physics_process_delta_time()
 		if count_brains() == 0:
+			if _man_stations(online):
+				pack_online()
 			return
 		helm = true
 	# Perf: same parts alive, same crew, same mode as last tick: same answer.
 	var watch := house_drones.keys().filter(func(b): return house_drones[b].kind == "watch")
-	var key := [alive_sig(), cp_mode, helm, crew_aboard, manned_seats, types.size(), watch, CrewDrones.points(self), hand_seats, CrewDrones.on(self)]
+	var key := [alive_sig(), cp_mode, helm, crew_aboard, manned_seats, types.size(), watch, CrewDrones.points(self), hand_seats, CrewDrones.on(self), SeatFirst.on]
 	if key == _ctl_key and online.size() == types.size():
 		return
 	_ctl_key = key
 	online = online_plan(helm)
+	if not helm_manned:   # also in those first seconds (vision, 29 Dec: at a gun, and it said TOO FEW CREW)
+		_man_stations(online)
 	cp_used = control_plan(cp_mode, helm)[0]
 	pack_online()
 
@@ -2844,6 +2891,8 @@ func offline_note(seat: String = "") -> String:
 		if hit != "":
 			return Keybinds.fmt("HACKED: %s, hold {fix} at the probe") % hit
 		return ""
+	if not helm_manned and preload("res://scripts/clarity/walk_hud.gd").no_cockpit(self) != "":
+		return ""   # a pilot in a bridge that was never built: the plate says why nobody flies
 	if no_command():
 		var dark := offline_parts("control").size()
 		return "OFF: %d system%s, the COMMAND DECK is %s" % [dark, "" if dark == 1 else "s", HelmLines.command_state(self)]
@@ -2864,6 +2913,8 @@ func offline_note(seat: String = "") -> String:
 
 
 func _unpack_air() -> void:
+	if air_bytes.is_empty():   # just spawned, the host's numbers come a frame later
+		return
 	var out := {}
 	var n := 0
 	for t in _Interior.tiles(self):
@@ -2875,6 +2926,8 @@ func _unpack_air() -> void:
 
 
 func _unpack_doors() -> void:
+	if door_bytes.is_empty():   # a changed ship had no doors for a frame or two on a friend's screen
+		return
 	var out := {}
 	var lk := {}
 	var edges: Array = _Interior.door_edges(self)
