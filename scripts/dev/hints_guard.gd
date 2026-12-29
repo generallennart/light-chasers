@@ -6395,8 +6395,37 @@ func _closes() -> String:
 		print("[closing] %s: '%s'" % [quiet[0], _ctl.closing.line])
 		if _ctl.closing.line != "" or stands.call() != "":
 			return "%s, and the plate says '%s'" % [quiet[0], stands.call()]
-	# Two pirates come.
+	# One comes slowly: from the word on the way out stands in the key row, also after
+	# the line went and long before the fight (QA's miner, 29 Dec: it came 0.7 s late).
 	clear.call()
+	await _wait(0.5)
+	var way := func() -> bool: return _ctl._pilot_hud.space_words.begins_with("emergency jump")
+	if way.call():
+		return "in peace the row says '%s'" % _ctl._pilot_hud.space_words
+	st.m = 2060.0
+	st.v = 12.0
+	spawn.call("Mosquito", 8)
+	st.m = 2060.0
+	var wait := 0.0
+	while _ctl.closing.line == "" and wait < 15.0:
+		if way.call():
+			return "nobody is told of yet, and the row says '%s'" % _ctl._pilot_hud.space_words
+		await _wait(0.1)
+		wait += 0.1
+	await _wait(0.1)
+	if _ctl.closing.line == "" or not way.call():
+		return "'%s' stands, and the row says '%s'" % [_ctl.closing.line, _ctl._pilot_hud.space_words]
+	var row: String = _ctl._pilot_hud.space_words
+	await _snap("closing_slow")
+	await _wait(7.0)
+	print("[closing] slow: '%s', %d m, line '%s', then '%s'" % [row, int(st.m), _ctl.closing.line, _ctl._pilot_hud.space_words])
+	if _ctl.closing.line != "" or ShipSystems.in_fight(_me, arena) or _ctl._pilot_hud.space_words != row:
+		return "the line went at %d m (fight %s) and the row turned from '%s' to '%s'" % [int(st.m), ShipSystems.in_fight(_me, arena), row, _ctl._pilot_hud.space_words]
+	clear.call()
+	await _wait(0.8)
+	if way.call():
+		return "the slow one is gone, and the row still says '%s'" % _ctl._pilot_hud.space_words
+	# Two pirates come.
 	var n: int = _ctl.closing.told
 	st.m = 2300.0
 	st.v = 150.0
