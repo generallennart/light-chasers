@@ -19,6 +19,7 @@ extends Node
 ##   deals (the same, drawn: trade, a print and refusals at the yard, the builder's refusals, undo, redo, then an attack that calls you back),
 ##   lost (as load: parts and a shield break at a friend's and at an enemy's; an enemy, a friend, then two friends close together are lost),
 ##   sides (as load: hits from ahead, the right, behind, the left; our shield goes down and comes back),
+##   roof (the same: at an Outpost's roof guns, the last hard shells, weak bolts, a shell is back), command, grow,
 ##   fab (the same: a fabricator at work, its tray, the switch, a plate, a strange warhead), people (the same: hole, hatch, a person's steps, the view, a cargo bay breaks).
 
 var arena: Node
@@ -461,6 +462,8 @@ func _go() -> void:
 			await _post()
 		"command":
 			await _command()
+		"roof":
+			await _roof()
 		"grow":
 			await _grow()
 		"fab":
@@ -850,6 +853,45 @@ func _command() -> void:
 				was = on.call()
 				_say("%d guns are on" % was)
 		_say("what stands on the screen: %s" % [HelmLines.lines(arena, own, false).map(func(l): return l[0])])
+
+
+## You at an Outpost's roof guns: the last hard shells, weak bolts, the guns rest, a shell is back.
+func _roof() -> void:
+	var own: Node = arena.match_rules.home_base(int(_s.team))
+	var guns: Array = range(own.types.size()).filter(func(i): return BattleStations.is_roof(own, i))
+	var seat: String = own.seat_of[guns[0]]
+	var foe: Node = arena.ships[arena.spawn_ship_at(1 - int(own.team), "Vanguard", DesignLib.get_design("Vanguard"), own.global_position + own.global_basis * Vector3(0, 260, 500), 0.0, int(own.system))]
+	foe.set_meta("tutorial_safe", true)
+	foe.set_meta("bots_gone", true)
+	arena._put_in_seat(1, own.ship_id, seat)
+	arena._sync_crew.rpc(arena.crew)
+	arena.lock_target(own.ship_id, foe.ship_id)
+	await _wait(5.0)
+	BattleStations.on(own, arena)
+	own.get_meta("battle").shells = {}
+	for i in guns:
+		own.get_meta("battle").shells[i] = 2.0
+	var ctl: Node = arena.get_node("Controller")
+	_say("at %s, %d hard shells left, a Vanguard at 560 m; I fire" % [seat, BattleStations.shells_left(own)])
+	ctl._autofire[seat] = true
+	var said := ""
+	for k in 300:
+		await _wait(0.1)
+		var now := "%d hard shells, the seat reads '%s'" % [BattleStations.shells_left(own), BattleStations.shell_words(own, guns)]
+		if now != said:
+			said = now
+			_say(now)
+	ctl._autofire[seat] = false
+	_say("the Vanguard is gone, the guns rest")
+	foe.global_position += Vector3(0, 40000, 0)
+	for k in 700:
+		await _wait(0.1)
+		var now := "%d hard shells, the seat reads '%s'" % [BattleStations.shells_left(own), BattleStations.shell_words(own, guns)]
+		if now != said:
+			said = now
+			_say(now)
+		if BattleStations.shells_left(own) >= 6:
+			break
 
 
 ## Your ship grows at the dock (RefitYard): a gun, then a second reactor with its rooms, you at the helm.

@@ -4962,6 +4962,8 @@ func declare_tile(ship_id: int, target_id: int, module: int, stepping := false) 
 	var t = ships[target_id]
 	if module >= t.types.size() or (module >= 0 and t.part_gone(module)) or Cloak.hides(t, c.team) or not same_space(s, t):
 		return
+	if BattleStations.no_part(s, t):
+		module = -1
 	s.target_id = target_id
 	s.target_module = module
 	Bot.person_called(s)
@@ -6411,6 +6413,7 @@ func point_defense(ship: Node, module: int, spot = null) -> float:
 
 @rpc("authority", "call_local", "reliable")
 func _spawn_proj_visual(id: int, weapon: String, pos: Vector3, vel: Vector3, target: int, owner: int, team: int, seat: String, module := -1, sys := -1, dense := false) -> void:
+	BattleStations.saw_shot(self, ships.get(owner), weapon, pos, vel, seat)
 	if DisplayServer.get_name() == "headless":
 		return
 	# Colour says WHO fired: you (yellow, biggest), your ship's crew (white),
@@ -7132,6 +7135,7 @@ func _boost_sounds() -> void:
 	SelfSound.step(self, get_physics_process_delta_time())
 	_grab_sounds()
 	TractorSound.step(self)
+	ShellSound.step(self)
 	_hatch_force_sound()
 	_door_pry_sound()
 	_wake_sounds()
