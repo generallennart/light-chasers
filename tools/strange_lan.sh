@@ -25,4 +25,11 @@ GA=$(sed -n 's/^SEED host ship.* goes //p' $H | tail -1); GB=$(sed -n 's/^SEED c
 if [[ -z "$SA" || "$SA" != "$SB" || -z "$GB" ]] || (( GA - GB > 3 || GB - GA > 3 )); then
   echo "STRANGE LAN TEST FAILED: the armed seed"; exit 1
 fi
+# The seed that went off before they joined: same system, same end (within 3 s).
+grep -h "^WIND client" $C
+WA=$(sed -n 's/^WIND host \(sys [0-9]*\) .*/\1/p' $H | tail -1); WB=$(sed -n 's/^WIND client \(sys [0-9]*\) .*/\1/p' $C)
+TA=$(sed -n 's/^WIND host sys.* at //p' $H | tail -1); TB=$(sed -n 's/^WIND client sys.* at //p' $C)
+if [[ -z "$WA" || "$WA" != "$WB" || -z "$TB" ]] || (( TA - TB > 3 || TB - TA > 3 )); then
+  echo "STRANGE LAN TEST FAILED: the system that turns"; exit 1
+fi
 echo "STRANGE LAN TEST PASSED"

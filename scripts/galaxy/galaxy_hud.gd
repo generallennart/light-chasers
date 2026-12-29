@@ -2304,6 +2304,8 @@ func card_lines(sys_id: int, my_t: int, full := false) -> Array:
 		var sp: float = ph.seed_progress(sysd)
 		var till := StrangeWarn.left(ph, sys_id)
 		lines.append([StrangeWarn.head(till) if till >= 0.0 else "Turning to STRANGE MATTER: %d %%%s" % [int(sp * 100.0), " (star converted: strangelet wind)" if sp >= 0.6 else ""], 13, _level_col(5)])
+		if own_home:
+			lines.append(["   " + StrangeWarn.BASE_SAFE, 12, Color(0.75, 0.8, 0.9)])
 	if galaxy.is_lone_hole(sys_id):
 		lines.append([SystemTypes.LONE_HOLE_LINE, 13, _level_col(5)])
 	if not seen:

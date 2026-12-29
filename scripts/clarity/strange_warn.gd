@@ -11,9 +11,10 @@ const LOOK := 0.25      # s between two looks
 const NAME := "STRANGE MATTER IN "
 const ORDER := " · leave this system"
 const SAFE := "safe: in the hangar, behind a shield"
-const HOME := "move your ships; the Outpost and the vault are safe"
+const HOME := "move your ships; " + BASE_SAFE
 const HELD := " · your shield holds it off"
-const EATEN := "eaten outside without a shield"
+const EATEN := "strange matter eats it outside without a shield"
+const BASE_SAFE := "the Outpost and the vault are safe"
 
 ## The large plate stands: the YOU plate leaves it the word.
 static var large := false

@@ -756,7 +756,7 @@ func _card(r: Rect2, n: String, team: int) -> void:
 	draw_rect(Rect2(bar.position, Vector2(bar.size.x * frac, bar.size.y)), ACCENT if q.full else Color(ACCENT, 0.55))
 	var state := "READY TO PRINT" if q.full else ("FLIES NOW, %d PARTS LATER" % q.ghosts if q.ok else "NEED MORE MATERIALS")
 	_t(r.position + Vector2(8, 140), state, TEXT if q.full else (DIM if q.ok else WARN), 12)
-	var miss: Array = f.lacks
+	var miss: Array = (["NO SHIELD"] if _eaten(n) else []) + f.lacks
 	if not miss.is_empty():
 		var short := []
 		for m in miss:
@@ -831,7 +831,9 @@ func _draw_detail(r: Rect2, team: int) -> void:
 	if many != "":
 		_t(Vector2(r.position.x + 12, y + 8), "! " + many, WARN, 13)
 		y += 18
-	for m in ([StrangeWarn.EATEN] if _eaten(selected) else []) + f.lacks:
+	if _eaten(selected):
+		y = _wrap(Vector2(r.position.x + 12, y + 8), "! " + StrangeWarn.EATEN, r.size.x - 24, WARN, 13) + 2
+	for m in f.lacks:
 		_t(Vector2(r.position.x + 12, y + 8), "! " + m, WARN, 13)
 		y += 18
 	# Buying what is missing goes before the ship's description when both don't fit.
