@@ -11,7 +11,7 @@ const HomeMarks := preload("res://scripts/galaxy/home_marks.gd")
 const Gen := preload("res://scripts/galaxy/galaxy_gen.gd")
 const TITLES := {"no_way_out": "NO WAY OUT", "no_way_in": "NO WAY IN", "long_way": "LONG WAY IN", "in_burn": "TOO CLOSE TO THE STAR",
 	"overlap": "ON TOP OF EACH OTHER", "region_small": "TOO LITTLE COVER", "region_big": "TOO MUCH COVER",
-	"homes_way": "HOMES FAR APART", "homes_ore": "HOMES FAR APART",
+	"homes_way": "HOMES DIFFER A LOT", "homes_ore": "HOMES DIFFER A LOT",
 	"site_lost": "NO BASE HERE ANY MORE", "homes_site": "HOMES WITHOUT A SITE"}
 const NO_FIX := ["homes_site"]   # the player's own call
 const GAP := 0.14             # half width of a new gap, radians
@@ -53,11 +53,11 @@ static func homes_apart(g: Dictionary) -> Array:
 			"first": "%s is %d s from its first ore, %s %d s" % [lo, roundi(m[0].first), hi, roundi(m[-1].first)],
 			"worth": "%s has %d %% of the ore %s has near home" % [lo, roundi(100.0 * m[0].worth / m[-1].worth), hi]}[k]
 	if said.has("gate"):
-		SystemCheck._add(out, "homes_way", false, Vector3.ZERO, "HOMES FAR APART: %s." % said.gate)
+		SystemCheck._add(out, "homes_way", false, Vector3.ZERO, "HOMES DIFFER A LOT: %s." % said.gate)
 	if said.has("first") or said.has("worth"):
-		SystemCheck._add(out, "homes_ore", false, Vector3.ZERO, "HOMES FAR APART: %s." % said.get("worth", said.get("first")))
+		SystemCheck._add(out, "homes_ore", false, Vector3.ZERO, "HOMES DIFFER A LOT: %s." % said.get("worth", said.get("first")))
 	if said.is_empty() and HomeMarks.egregious(m) != "":
-		SystemCheck._add(out, "homes_way", false, Vector3.ZERO, "HOMES FAR APART: one is better placed for gate and ore at once.")
+		SystemCheck._add(out, "homes_way", false, Vector3.ZERO, "HOMES DIFFER A LOT: one is better placed for gate and ore at once.")
 	return out
 
 

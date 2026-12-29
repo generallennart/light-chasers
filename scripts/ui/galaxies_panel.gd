@@ -473,6 +473,54 @@ func _words(c: Vector2, t: String, size: int, col: Color) -> void:
 	map.draw_string(_font, c + Vector2(-140, 0), t, HORIZONTAL_ALIGNMENT_CENTER, 280, size, col)
 
 
+func _line(i: int) -> String:
+	var type := str(recipe.systems[i].type)
+	return "%s · hostility %d" % [Gen.TYPES[type].name, ST.hostility(type)]
+
+
+## Where the words under a system stand.
+func label_box(i: int, at_side: Vector2) -> Rect2:   # x aside, y 1 = kind and hostility on two lines
+	var line := _line(i) if at_side.y == 0.0 else _line(i).get_slice(" · ", 0)
+	var wide := maxf(_font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x, _font.get_string_size(str(recipe.systems[i].name), HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x + 40.0) + 10.0
+	return Rect2(at(i) + Vector2(at_side.x - wide * 0.5, DISC + 4), Vector2(wide, (52 if _pic(i).get("cool", "") != "" else 38) + 16.0 * at_side.y))
+
+
+## What no other system's words may lie on: its disc, and its teams' plates.
+func solid(i: int) -> Array:
+	var c := at(i)
+	var teams: int = recipe.homes.filter(func(h): return int(h) == i).size()
+	return [Rect2(c - Vector2(DISC, DISC) * 0.9, Vector2(DISC, DISC) * 1.8), Rect2(c + Vector2(-DISC * 0.5, -DISC), Vector2(DISC, DISC)), Rect2(c + Vector2(-31, -DISC - 4 - 20 * teams), Vector2(62, 20 * teams))]
+
+
+## How far each system's words step aside so that they lie on nothing (vision, 29 Dec).
+func label_sides() -> Array:
+	var out: Array = []
+	var taken: Array = []
+	for i in recipe.systems.size():
+		var best := Vector2.ZERO
+		var least := INF
+		for k in 74:   # aside first, then on two lines
+			var by := Vector2(6.0 * ceili((k % 37) * 0.5) * (1.0 if k % 2 == 0 else -1.0), k / 37)
+			var box := label_box(i, by)
+			var bad := 0.0
+			for o in recipe.systems.size():
+				if o != i:
+					for r: Rect2 in solid(o):
+						bad += box.intersection(r).get_area()
+			for r: Rect2 in taken:
+				bad += box.intersection(r).get_area()
+			if box.position.x < 2.0 or box.end.x > map.size.x - 2.0:
+				bad += 500.0
+			if bad < least - 1.0:
+				least = bad
+				best = by
+			if bad == 0.0:
+				break
+		out.append(best)
+		taken.append(label_box(i, best))
+	return out
+
+
 func _draw_map() -> void:
 	map.draw_rect(Rect2(Vector2.ZERO, map.size), Color(0.015, 0.022, 0.045))
 	var over := _system_under(_mouse)
@@ -487,6 +535,7 @@ func _draw_map() -> void:
 	if _drag_from >= 0 and over != _drag_from:
 		map.draw_line(at(_drag_from), at(over) if over >= 0 else _mouse, PALE, 3.0, true)
 	var off: Array = GalaxyLib.cut_off(recipe)[0]
+	var sides := label_sides()
 	for i in recipe.systems.size():
 		var c := at(i)
 		var s: Dictionary = recipe.systems[i]
@@ -503,18 +552,20 @@ func _draw_map() -> void:
 				map.draw_rect(Rect2(q, Vector2(w, 18)), Clarity.TEAM_GLOW[h], false, 1.5)
 				map.draw_string(_font, q + Vector2(0, 14), Clarity.TEAM_NAMES[h], HORIZONTAL_ALIGNMENT_CENTER, w, 13, Color.WHITE)
 				n += 1
-		_words(c + Vector2(0, DISC + 19), str(s.name), 17, Color.WHITE)
-		var lv := ST.hostility(s.type)
-		var line := "%s · hostility %d" % [t.name, lv]
-		var wide := _font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 10.0
-		map.draw_rect(Rect2(c + Vector2(-wide * 0.5, DISC + 24), Vector2(wide, 16)), Color(0.015, 0.022, 0.045, 0.9))   # no lane through the words
-		_words(c + Vector2(0, DISC + 36), line, 13, Color(0.78, 0.83, 0.92))
+		var w: Vector2 = c + Vector2(sides[i].x, DISC)
+		_words(w + Vector2(0, 19), str(s.name), 17, Color.WHITE)
+		var y := 36.0
+		for line in (Array(_line(i).split(" · ")) if sides[i].y > 0.0 else [_line(i)]):
+			var wide := _font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 10.0
+			map.draw_rect(Rect2(w + Vector2(-wide * 0.5, y - 12.0), Vector2(wide, 16)), Color(0.015, 0.022, 0.045, 0.9))   # no lane through the words
+			_words(w + Vector2(0, y), line, 13, Color(0.78, 0.83, 0.92))
+			y += 16.0
 		var cool: String = _pic(i).get("cool", "")
 		if cool != "" and cool != str(t.name):
-			_words(c + Vector2(0, DISC + 52), cool, 13, PALE)
+			_words(w + Vector2(0, y), cool, 13, PALE)
 		if kept.has(i) and not _handy(i):   # kept: a small lock before the name
 			var x := _font.get_string_size(str(s.name), HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x * 0.5 + 12.0
-			_draw_bow(c + Vector2(-x, DISC + 14), 0.75, true, PALE)
+			_draw_bow(w + Vector2(-x, 14), 0.75, true, PALE)
 	for i in recipe.systems.size():   # over everything else
 		if _handy(i):
 			_draw_dice(dice_at(i))

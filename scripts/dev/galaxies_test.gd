@@ -162,6 +162,18 @@ func _told() -> void:
 	_ok("a mild one keeps its type: '%s'" % _p.status, "all homes have the same clouds" in _p.status)
 	await _press("teams2")
 	_ok("  and its own clouds come back as said", SystemEdit.is_home(_p.recipe, free[0]) or clouds.call() == own)
+	# Nobody's words lie on another system or its team's plate.
+	var on := 0
+	for n in 60:
+		_p.recipe = GalaxyLib.fresh(900 + n, 3 + n % 3, 2 if n % 2 == 0 else mini(3 + n % 3, 4))
+		var sides := _p.label_sides()
+		for i in _p.recipe.systems.size():
+			for o in _p.recipe.systems.size():
+				if o != i and _p.solid(o).any(func(r): return r.intersects(_p.label_box(i, sides[i]))):
+					on += 1
+	_ok("words on another system: %d in 60 galaxies (one has no room at all)" % on, on <= 1)
+	_p.open(GalaxyLib.fresh(4711, 4, 4))
+	await _pics()
 	var bots: bool = Net.settings.get("galaxy_bots", false)
 	Net.settings.galaxy_bots = false
 	_p._refresh()
@@ -176,7 +188,7 @@ func _told() -> void:
 	var g := GalaxyLib.fresh(4711, 4, 2)
 	_p.open(SystemEdit.with_place(g, int(g.homes[0]), "more_ore", "", ore))
 	await _pics()
-	_ok("eight rich fields more: advice, '%s'" % _p._fact_l.text, _p._sign.visible and _p._fact_l.text.begins_with("HOMES FAR APART") and not _p.buttons.play.disabled)
+	_ok("eight rich fields more: advice, '%s'" % _p._fact_l.text, _p._sign.visible and _p._fact_l.text.begins_with("HOMES DIFFER A LOT") and not _p.buttons.play.disabled)
 	await _shot("12_apart")
 
 
