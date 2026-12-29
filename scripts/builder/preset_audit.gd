@@ -88,9 +88,9 @@ const YARD_TEXT := Vector2(246, 60)   # px for a description, with the least roo
 const RAM_WORD := "a ram breaks its bow, "
 
 
-## Lines the shipyard needs for the two sentences of a card that always show.
+## Lines the shipyard needs for the sentences of a card that always show.
 static func shop_lines(note: String) -> int:
-	return Yard.note_lines(". ".join(Array(note.split(". ")).filter(func(s): return s.begins_with("Job:") or s.begins_with("Weakness:"))), ThemeDB.fallback_font, YARD_TEXT.x)
+	return Yard.note_lines(". ".join(Array(note.split(". ")).filter(func(s): return s.begins_with("Job:") or s.begins_with("Weakness:") or s.begins_with("Against "))), ThemeDB.fallback_font, YARD_TEXT.x)
 
 
 static func faults() -> Array:
@@ -103,7 +103,7 @@ static func faults() -> Array:
 			var shown: String = Yard.brief(r.note, ThemeDB.fallback_font, YARD_TEXT.x, YARD_TEXT.y)
 			if not "Job:" in r.note:
 				out.append("%s: its description names no job" % n)
-			elif not "Job:" in shown or not "Weakness:" in shown:
+			elif not "Job:" in shown or not "Weakness:" in shown or "Against " in r.note and not "Against " in shown:
 				out.append("%s: job and weakness together are too long for the shipyard (%d lines, room for 4)" % [n, shop_lines(r.note)])
 		if r.stats.get("class", "") == "Shuttle" and float(r.stats.hp) < SHUTTLE_HULL and not "dies fast" in r.note and r.category != "Test":
 			out.append("%s: a shuttle's description says that it dies fast" % n)

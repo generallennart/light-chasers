@@ -125,7 +125,7 @@ const WAYFARER := {
 
 const RANGER := {
 	"name": "Ranger", "category": "Allrounder", "size": "M",
-	"note": "Two-player corvette: a pilot laser on each flank, a gunner's cannon turret on top, the control room and a block of armour before the cockpit. A small medbay. Job: the first real crew ship. Weakness: a ram breaks its bow, no shield; against a Lancer keep 340 m off, nose on it, and mark its cockpit.",
+	"note": "Two-player corvette: a pilot laser on each flank, a gunner's cannon turret on top, the control room and a block of armour before the cockpit. A small medbay. Job: the first real crew ship. Weakness: a ram breaks its bow, no shield. Against a Lancer keep 340 m off, nose on it, and mark its cockpit.",
 	"facings": {"0,1,-1": "front"},
 	"more_doors": [[-1, 0, 0, 1], [0, 0, 1, 0], [1, 0, 0, 1], [1, 0, 0, 6], [1, 0, 1, 1], [2, 0, -2, 1]],
 	"layers": {

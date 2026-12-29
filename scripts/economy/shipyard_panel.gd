@@ -1403,11 +1403,11 @@ func _need(at: Vector2, s: String, short: bool, sz: int, col := TEXT) -> float:
 
 
 ## The sentences of a ship's description that fit above the buttons: its
-## weakness first, then its job, then the others from the start, in the order
-## they were written.
+## weakness first, then its job, then how to meet a certain enemy ("Against a
+## Lancer ..."), then the others from the start, in the order they were written.
 static func brief(note: String, font: Font, width: float, room: float) -> String:
 	var all := Array(note.trim_suffix(".").split(". ", false))
-	var first := func(s: String) -> int: return 0 if s.begins_with("Weakness:") else 1 if s.begins_with("Job:") else 2
+	var first := func(s: String) -> int: return 0 if s.begins_with("Weakness:") else 1 if s.begins_with("Job:") else 2 if s.begins_with("Against ") else 3
 	var order := range(all.size())
 	order.sort_custom(func(a, b): return first.call(all[a]) * 100 + a < first.call(all[b]) * 100 + b)
 	var kept := []
@@ -1419,7 +1419,7 @@ static func brief(note: String, font: Font, width: float, room: float) -> String
 		if note_lines(longer, font, width) * 16.0 - 4.0 <= room:   # _wrap's step at size 12
 			kept = more
 			text = longer
-		elif first.call(all[i]) == 2:
+		elif first.call(all[i]) == 3:
 			break   # a later sentence alone would hang in the air
 	return text
 
