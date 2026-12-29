@@ -9298,7 +9298,13 @@ func _shot_off() -> String:
 		st.way = c[2]
 		st.air = c[3]
 		st.fight = c[4]
-		await _wait(2.0 if st.fight else 14.0)
+		if c[0] == "no_air_no_way":   # it stands big for 3 s only: look while it stands, a slow machine came too late
+			for k in 20:
+				await _wait(0.1)
+				if hud.no_way == true and not hud.air_drawn.is_empty():
+					break
+		else:
+			await _wait(2.0 if st.fight else 14.0)
 		var m: String = WayRound.metres(way)
 		var want: String = c[5] % [Keybinds.label("man").to_upper(), m] if "%s" in c[5] else c[5]
 		var act: String = c[6] % m if "%s" in c[6] else c[6]
@@ -9313,7 +9319,11 @@ func _shot_off() -> String:
 		elif c[0].begins_with("no_air_no_way") and hud.no_way != true:
 			out = "%s: the air's plate does not know that there is no way" % c[0]
 		if out == "" and c[0] == "no_air_no_way":   # then it is one line to the end, off the target
-			await _wait(2.5)
+			await _wait(2.0)
+			for k in 20:   # by the plate itself, not by the clock: the look before may have come early
+				if hud.air_small and "you last" in str(hud.air_drawn):
+					break
+				await _wait(0.1)
 			await _snap("cut_no_air_no_way_line", true)
 			print("[cut] later: air %s, small %s" % [hud.air_drawn, hud.air_small])
 			if not "you last" in str(hud.air_drawn[0]):
