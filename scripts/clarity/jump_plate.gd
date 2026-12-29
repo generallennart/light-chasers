@@ -258,10 +258,13 @@ func _draw() -> void:
 	drawn = [_said.title, key, _said.sub, r, small, red]
 
 
-## Over my own ship, clear of it, of the target's marks and of every plate.
+## Right beside my own ship: over it the plate lay on the enemy's corners, and locked on
+## it sprang about (29 Dec). A ship too wide for that: over it, clear of every mark.
 func _place(box: Vector2) -> Vector2:
 	var vs := get_viewport_rect().size
 	var own: Rect2 = Clarity.own_ship_now()
+	if own.size.x > 0.0 and own.end.x + 20.0 + box.x < vs.x - 8.0:
+		return Vector2(own.end.x + 20.0, clampf(own.get_center().y - box.y * 0.5, 60.0, vs.y - 82.0 - box.y))
 	var x := (vs.x - box.x) * 0.5
 	var from := own.position.y - 12.0 - box.y if own.size.x > 0.0 else vs.y * 0.5
 	var fr := Engine.get_process_frames()
