@@ -241,6 +241,20 @@ func _changed() -> void:
 		_bad.append("a ship under work takes 40 %% of the finished ship and stands at %.2f" % m.rest_fraction())
 	for i in m.types.size():
 		m.set_module_hp(i, m.max_hp[i])
+	# QA, 29 Dec: few rooms stand and the yard waits, so enough hits must end it.
+	var few: Node = Refit.swap(arena, arena.spawn_design(0, "Dart", Vector3(900, FAR + 700, 300), 0.0, 0, DesignLib.get_design("Dart").duplicate(true), 0), plan)
+	few._check_destroyed(arena)
+	var cells: Array = range(few.types.size()).filter(func(i): return few.types[i] == "hull").slice(0, 4)
+	for i in cells:
+		few.set_module_hp(i, few.max_hp[i])
+	var seen := []
+	for i in cells:
+		few.set_module_hp(i, 0.0)
+		few._check_destroyed(arena)
+		seen.append("%s %.2f" % ["lives" if few.alive else "ends", few.rest_fraction()])
+	print("REFIT four rooms stand, one after another shot away: %s" % [seen])
+	if seen.map(func(q): return q.get_slice(" ", 0)) != ["lives", "lives", "lives", "ends"]:
+		_bad.append("four rooms stand, shot away one by one: %s" % [seen])
 	say.call("done")
 	for i in m.types.size():   # and once it stands, a lost cockpit ends it as ever
 		if m.types[i] in Defs.BRAINS:
