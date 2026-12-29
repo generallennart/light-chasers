@@ -10,8 +10,8 @@ extends RefCounted
 ## Which piece a person at the control room of ship s works on: their computer
 ## says it in its input ("cut": [rock, piece]), the host checks it.
 
-## A laser aimed by hand cuts half again as fast, ore and wrecks alike: two people
-## on the Tandem bring home 1.8 to 2 Prospectors' loads (vision and economy, 29 Dec).
+## Every mining laser a person aims from a seat, on every ship, cuts this many
+## times as fast as one nobody aims, ore and wrecks alike (vision, 29 Dec).
 const STRENGTH := 1.5
 
 
