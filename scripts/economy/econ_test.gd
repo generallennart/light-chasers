@@ -1274,6 +1274,42 @@ func _over_checks(base: Node) -> void:
 	_check(first == [arm[1]] and MatchRules.arm_part(s2) == [arm[0]], "the dock's arm leaves a part alone that was just shot down (%s), later it is first again (%s)" % [first, MatchRules.arm_part(s2)])
 	for k in 2:
 		s2.set_module_hp(arm[k], was_hp[k])
+	# Put back by the arm and broken again at once: nobody in its room is hurt. Later it hurts as ever.
+	var floor_at := Vector3i(-999, 0, 0)
+	for t: Vector3i in ShipInterior.tiles(s2):
+		if s2.cell_owner.has(t) and ShipInterior.walkable(s2, t) and s2.hp[s2.cell_owner[t]] > 0.0 and not ShipInterior.is_structure(s2.types[s2.cell_owner[t]]):
+			floor_at = t
+			break
+	var room: int = s2.cell_owner.get(floor_at, -1)
+	_check(room >= 0, "a part with a floor to stand on, for the arm's check")
+	if room >= 0:
+		var was: Dictionary = arena.crew[1].duplicate(true)
+		var was_at: Variant = arena.avatar_pos.get(1)
+		var full: float = s2.hp[room]
+		var hurt := []
+		for late in [false, true]:
+			s2.set_module_hp(room, 0.0)
+			s2.broke_at[room] = Defs.game_time() - MatchRules.BROKEN_WAITS - 1.0
+			for k in 40:   # the arm takes the worst part first: until it is this one's turn
+				if s2.hp[room] <= 0.0:
+					MatchRules.arm_mends(s2, 10.0)
+			var back: bool = s2.hp[room] > 0.0
+			if late:
+				s2.arm_raised[room] = Defs.game_time() - MatchRules.BROKEN_WAITS - 1.0
+			arena.crew[1].merge({"walk": s2.ship_id, "hp": 100.0, "dead": 0.0}, true)
+			arena.crew[1].erase("covered")
+			arena.avatar_pos[1] = [s2.ship_id, ShipInterior.tile_center(floor_at), 0.0, ""]
+			s2.set_module_hp(room, 0.0)
+			arena.crew_impact(s2, room)
+			hurt.append([back, 100.0 - float(arena.crew[1].hp)])
+		_check(hurt == [[true, 0.0], [true, Defs.CREW_IMPACT_DAMAGE]], "a part the arm has just put back breaks again and hurts nobody, later it does: %s" % [hurt])
+		s2.set_module_hp(room, full)
+		s2.arm_raised.clear()
+		arena.crew[1] = was
+		if was_at == null:
+			arena.avatar_pos.erase(1)
+		else:
+			arena.avatar_pos[1] = was_at
 	# Away from the dock nothing changes.
 	for k in 2:
 		sit.call()

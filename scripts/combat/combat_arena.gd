@@ -3737,7 +3737,7 @@ var _pickup_key: Dictionary = {}   # peer -> "do:module" of the hold in progress
 ## Host: a hit on part `module` hurts everyone standing in it (G 2026-12-10,
 ## FTL: even when the part holds). PROVISIONAL amount Defs.CREW_IMPACT_DAMAGE.
 func crew_impact(s: Node, module: int) -> void:
-	if not multiplayer.is_server():
+	if not multiplayer.is_server() or MatchRules.arm_spares(s, module):
 		return
 	var cells: Array = s.cells_of(module)
 	for peer in crew.keys():

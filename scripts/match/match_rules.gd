@@ -1688,8 +1688,21 @@ func _step_repairs(delta: float) -> void:
 				continue
 			if s.global_position.distance_to(b.global_position) > b.radius + s.radius + OutpostDesign.DOCK_GAP:
 				continue
-			for i in arm_part(s):
-				s.heal_module(i, rate)
+			arm_mends(s, rate)
+
+
+static func arm_mends(s: Node, amount: float) -> void:
+	for i in arm_part(s):
+		var broken: bool = s.hp[i] <= 0.0
+		s.heal_module(i, amount)
+		if broken and s.hp[i] > 0.0:
+			s.arm_raised[i] = Defs.game_time()
+
+
+## Broken again so soon after the arm put it back: that blow hurts nobody in its
+## room (vision, 29 Dec). The arm must never be what kills its own crew.
+static func arm_spares(s: Node, i: int) -> bool:
+	return s.hp[i] <= 0.0 and Defs.game_time() - float(s.arm_raised.get(i, -INF)) < BROKEN_WAITS
 
 
 ## What the dock's arm mends next: [part], [] = nothing. A part shot down a moment ago

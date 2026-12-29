@@ -1550,6 +1550,7 @@ func _hull(count_lost: bool) -> float:
 
 
 var broke_at := {}   # part -> game time it last broke
+var arm_raised := {}   # broken part -> game time the dock's arm put it back (host)
 
 @rpc("authority", "call_local", "reliable")
 func set_module_hp(i: int, value: float) -> void:
