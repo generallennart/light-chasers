@@ -661,7 +661,7 @@ func _draw() -> void:
 	var bar := Rect2(0, 8, W, 30)
 	# Its dark ground reaches past the pale frame, so the bar keeps an edge in
 	# front of a bright star (vision, 23 Dec).
-	draw_rect(bar.grow(6), Color(0.0, 0.0, 0.0, 0.85))
+	draw_style_box(MenuLook.box(Color(MenuLook.GROUND, 0.88), Color.TRANSPARENT, 0, Vector2.ZERO, 5), bar.grow(6))
 	# Every gun that still stands waits for a battery: the title says it once, each
 	# tile only shows an empty battery (vision, 25 Dec).
 	var out_of_battery: bool = shoots.is_empty() and dead.is_empty() and offs.is_empty() and not dry.is_empty() and dry.values().all(func(w): return w == "NO BATTERY")
@@ -694,8 +694,7 @@ func _draw() -> void:
 			draw_rect(Rect2(r.position, Vector2(r.size.x * clampf(_fill[g], 0, 1), r.size.y)), FILL.darkened(0.6 if (linked or nose_off or no_side or no_shot) and why.has(g) or short.has(g) else 0.25))
 			draw_rect(r, Color(READY, _white[g]))
 			if _calm_a > 0.0 and full_on:   # loaded, and nobody about: its name in a pale edge
-				draw_rect(r, Color(0.05, 0.07, 0.11, _calm_a))
-				draw_rect(r.grow(-1.0), Color(READY, 0.6 * _calm_a), false, 1.5)
+				draw_rect(r, Color(0.13, 0.165, 0.24, _calm_a))
 		elif alive and (not hot.has(g) or ship.array_locked):
 			# Off (no Command Points) or shut down: hatched.
 			for x in range(0, int(r.size.x), 8):
@@ -899,8 +898,10 @@ func _draw() -> void:
 		draw_rect(Rect2((W - hw) / 2.0 - 8.0, -14.0, hw + 16.0, 21.0), Color(0.02, 0.03, 0.06, 0.82))
 		# The title stands above the bar's own rect: marks keep off it too.
 		Clarity.add_block(Rect2(global_position + Vector2((W - hw) / 2.0 - 6.0, -16.0), Vector2(hw + 12.0, 22.0)))
-	draw_string_outline(_font, Vector2((W - hw) / 2.0, 2), head, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, 6, Color(0, 0, 0, 0.9))
-	draw_string(_font, Vector2((W - hw) / 2.0, 2), head, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, READY if ready else Color(1, 1, 1, 0.85))
+	var hf := MenuLook.face(700)
+	hw = hf.get_string_size(head, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
+	draw_string_outline(hf, Vector2((W - hw) / 2.0, 2), head, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, 6, Color(0, 0, 0, 0.9))
+	draw_string(hf, Vector2((W - hw) / 2.0, 2), head, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, READY if ready else Color(1, 1, 1, 0.85))
 	# Crew strip: the other gun seats' charge, so you can fire together.
 	# Titled, only seats that have guns, and only while someone else (a bot
 	# counts) mans one of them (vision batch 3 D: three bare bars said nothing).
