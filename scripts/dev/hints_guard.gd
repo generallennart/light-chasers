@@ -2137,6 +2137,30 @@ func _one_gate() -> String:
 			out = "the way home has no mark on its gate"
 		elif out == "" and named != (link != to):
 			out = "the gate to %s: own name %s, home leads through %s" % [g.system(link).name, named, g.system(to).name]
+	# With one Core in our vault and another aboard, my way is home, not to the first.
+	var mine: Dictionary = rules.cores[1 - team]
+	rules.cores.erase(1 - team)
+	rules.cores[3] = was.merged({"state": "captured", "holder": team, "base": 0, "countdown": 200.0}, true)
+	rules.cores[1 - team] = mine
+	var goals: Array = load("res://scripts/galaxy/objectives.gd").compute(arena, g, rules, team, _me).map(func(q): return q.text)
+	rules.cores.erase(3)
+	print("[gate] two Cores: %s" % [goals])
+	if out == "" and (goals.size() != 2 or not str(goals[0]).begins_with("CARRY THE ")):
+		out = "a Core aboard and one in our vault, and the goals are %s" % [goals]
+	# Beside the gate SPACE is the gate's jump, held or tapped.
+	place[0] = Transform3D(Basis.IDENTITY, g.jump_point(sys, to) + Vector3(0, 0, 300))
+	await _wait(1.5)
+	for held: float in [1.2, 0.15]:
+		_press("jump", true)
+		await _wait(held)
+		_press("jump", false)
+		await _wait(0.5)
+		print("[gate] SPACE for %.2f s: charge %.3f, emergency %s" % [held, _me.jump_charge, _me.has_meta("jump_emergency")])
+		if out == "" and (_me.jump_charge <= 0.0 or _me.has_meta("jump_emergency")):
+			out = "beside the gate SPACE held %.2f s gives charge %.3f, emergency %s" % [held, _me.jump_charge, _me.has_meta("jump_emergency")]
+		_press("jump", true)   # a tap ends it
+		_press("jump", false)
+		await _wait(0.6)
 	rules.cores[1 - team] = was
 	_hold = Callable()
 	return out
@@ -2825,6 +2849,20 @@ func _rock_word() -> String:
 	_ctl._set_heading_from(_me)
 	await _wait(1.5)
 	var out := "" if econ.view.hud.rock_said == "" else "without TAB it says '%s'" % econ.view.hud.rock_said
+	# Its name at the nose: whole, also beside a print's long line, and not in a fight.
+	var eh: Control = econ.view.hud
+	var job := {"team": int(_me.team), "design": "Prospector", "peer": -1, "yard": 0, "free": false, "order": range(40), "costs": range(40).map(func(_k): return {"ferrite": 25.0}),
+		"core": 1, "next": 0, "work": 0.0, "paid": 0.0, "value": 1000.0, "launch": false, "left": 60.0, "total": 60.0, "started": true}
+	econ.prints.append(job)
+	for off: float in [64.0, 0.0]:
+		eh._rock_name_spot = 1 if off == 0.0 else 0
+		await _wait(1.0)
+		var under: Array = Clarity.all_blocks().filter(func(b: Rect2) -> bool: return b != eh._rock_box and b.intersects(eh._rock_box))
+		print("[rock] '%s' at %s, under %s, place %d" % [eh.rock_named, eh._rock_box, under, eh._rock_name_spot])
+		if out == "" and (not " rock  " in eh.rock_named or not under.is_empty()):
+			out = "the rock's name '%s' at %s, under %s" % [eh.rock_named, eh._rock_box, under]
+	await _snap("rock_name")
+	econ.prints.erase(job)
 	_tab(true)
 	await _wait(0.8)
 	var split: Control = _ctl._split

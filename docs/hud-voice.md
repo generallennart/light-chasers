@@ -541,6 +541,8 @@ On a small plate beside the bracket of the ship that was hit, never on its hull:
 - How a match is won, once at its start (7 s, after the news, never into a fight) and on Tab above the Core lines for the whole match: `Bring an enemy Core to your Outpost and hold it there until it breaks. That team is then out.` Under it each enemy team: `RED CORE: not found yet`, with a deep survey on it `RED CORE: in its vault in KERA` (vision, 24 Dec)
 - One gate has one name: while `YOUR OUTPOST via Vasni · gate 172.3 km` stands on it (home with a Core, or TAB), its own `JUMP > Vasni  (6.7 ly)` goes; `NO WAY OUT` always stays, and so do the names of all other gates (29 Dec).
 - A print's progress goes while `2 PIRATES CLOSING` marks somebody, as in a fight: the warning lay half over it (29 Dec).
+- Beside a gate SPACE is the gate's jump, tapped or held (29 Dec: held, it began the 25 s emergency jump beside the open gate). With a Core aboard the mark leads home, also while another enemy Core lies in your vault.
+- The name of the rock at your nose (`Ferrite rock  90 m`) stands beside the aim where no HUD line lies, and in a fight only with TAB (29 Dec: the print's line lay over it).
 - Far stars carry their system's name only while Tab is held: beside `JUMP > Vasni` at the gate a second VASNI in the sky sent newcomers to the star (vision, 24 Dec)
 - Boarders, and nobody aboard but the pilot can meet them: under `BOARDERS IN THE REACTOR ROOM` stands `[F] stand up and fight: the shield stays on for 12 s` (`the autopilot flies on` when nothing goes off) (vision, 24 Dec)
 
