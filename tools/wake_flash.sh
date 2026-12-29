@@ -1,8 +1,7 @@
 #!/bin/bash
 # A sleeping star's flare must not flash (vision: at most 3 % of the screen jumps in
 # one frame, the ruler of tools/flash_check.py). Films its waking and its falling
-# asleep, with the names in space, without the line of news and hints
-# (PLATES=1: with it), from near it and from inside its light.
+# asleep, with all that stands on the screen, from near it and from inside its light.
 # tools/wake_flash.sh GODOT [near|in|rim|gate|cloud ...]   (cloud: no star, a flight out of the nebula and back in)
 #   (about 2 min a place, two at a time)
 G=${1:-godot}; shift

@@ -492,9 +492,7 @@ func _look(s: Dictionary) -> void:
 					away = d
 			edge = w.at + away * best
 			print("WAKE LOOK the cloud's edge is %.1f km from the star" % (best / 1000.0))
-		# Names in space count (FogNames brings them softly). The line of news and hints is
-		# left out: a wide one is 3 % of the screen by itself, wherever it comes. PLATES=1 films it too.
-		var bare := OS.get_environment("PLATES") != "1"
+		# Names in space count (FogNames brings them softly), and so does the line of news.
 		for part: Array in [["wake", -2.5, WakeStar.OPEN + 1.0], ["sleep", WakeStar.BURN - 3.0, WakeStar.BURN + WakeStar.SHUT + 1.0]]:
 			w["t0"] = ph.clock() - part[1] + 1.6   # (first the fog closes, or opens)
 			w["told"] = w.t0
@@ -510,8 +508,6 @@ func _look(s: Dictionary) -> void:
 					var fly := away * (1.0 if part[0] == "wake" else -1.0)
 					me.global_position = s.offset + edge + fly * 400.0 * (ph.clock() - from - (part[2] - part[1]) * 0.5)
 					me.look_at(me.global_position + fly, Vector3.UP)
-				if bare:
-					rules.arena.controller._notice.self_modulate.a = 0.0
 				await RenderingServer.frame_post_draw
 				if ph.clock() >= from:
 					get_viewport().get_texture().get_image().save_jpg("%s/%s_%04d.jpg" % [dir, part[0], n], 0.95)
