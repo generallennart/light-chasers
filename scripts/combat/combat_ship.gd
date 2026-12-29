@@ -2517,7 +2517,7 @@ func hull_entry(from: Vector3, to: Vector3):
 
 
 ## The clone tank on this hull as a body: [cockpit part, foot, top, radius] in the
-## ship's space, [] without one. A hit on it is a hit on the cockpit (vision, 23 Dec).
+## ship's space, [] without one; at an Outpost the eyes of its Lookout. A hit on it is a hit on the cockpit (vision, 23 Dec).
 func _tank_body() -> Array:
 	if _tank_for != types.size():
 		_tank_for = types.size()
@@ -2530,6 +2530,12 @@ func _tank_body() -> Array:
 			if absf(up.y) < 0.5:
 				up = Vector3.UP   # on a side it stands upright in its bracket
 			_tank_solid = [int(at.part), foot + up * r, foot + up * (CloneTank.TALL * float(at.scale) - r), r]
+		# The Lookout's mast stands three cells over the roof, its part is one high:
+		# whoever aims at the eyes hits it (art, 29 Dec).
+		for i in types.size():
+			if types[i] == "lookout":
+				var eyes: Vector3 = cell_pos(i) + Vector3.UP * 2.86 * CELL
+				_tank_solid = [i, eyes - Vector3(1.15, 0, 0) * CELL, eyes + Vector3(1.15, 0, 0) * CELL, 0.5 * CELL]
 	return _tank_solid
 
 

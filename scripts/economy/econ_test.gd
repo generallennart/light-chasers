@@ -1499,7 +1499,12 @@ func _roof_checks() -> void:
 	watch.call(1.0)
 	_check(said.size() == 4 and str(said[-1][1]).begins_with("-"), "the line goes when the first shot falls on the Outpost, or when they are gone")
 	made[-1].alive = false
-	b.damage_module(Roof.parts_of(b, "lookout")[0], 99999.0, 0.0, arena)
+	var mast: int = Roof.parts_of(b, "lookout")[0]
+	var eyes: Vector3 = b.cell_pos(mast) + Vector3.UP * 2.86 * b.CELL
+	var shot := func(at: Vector3) -> int: return b.raycast_module(b.global_transform * (at + Vector3(0, 0, -20)), b.global_transform * (at + Vector3(0, 0, 5)))
+	_check(shot.call(eyes) == mast and shot.call(eyes + Vector3.RIGHT * b.CELL) == mast and shot.call(eyes + Vector3.UP * b.CELL) == -1, "a shot at the Lookout's eyes hits it, one over them flies on")
+	b.damage_module(mast, 99999.0, 0.0, arena)
+	_check(shot.call(eyes) != mast, "a Lookout shot off stops no shot")
 	watch.call(62.0)
 	made.append(come.call(1, 0.0))
 	watch.call(5.0)
