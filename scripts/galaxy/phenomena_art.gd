@@ -2,6 +2,8 @@ class_name PhenomenaArt
 
 ## One name per region kind: world label, where-you-are plate and map word
 ## all read it (vision: one name for one thing; docs/hud-voice.md table).
+const TWIN_WORD := "GAS DISC"
+const TWIN_LINE := TWIN_WORD + " · slows you, nobody sees past 600 m"
 const REGION_NAME := {"nebula_emission": "GLOWING NEBULA", "nebula_dark": "DARK NEBULA", "nebula_ion": "ION NEBULA", "dust": "DUST CLOUD", "soot": "SOOT", "jet_lobe": "JET LOBE", "boson_cloud": "BOSON CLOUD", "ion_storm": "ION STORM"}
 
 
@@ -256,6 +258,10 @@ static func centre(s: Dictionary) -> Node3D:
 		bs.scale = Vector3.ONE * Phenomena.BOSON_R
 		bs.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(bs)
+	if s.has("twin"):
+		root.add_child(WindPair.make(s))
+		var tw: Dictionary = WindArm.of(s).arm
+		root.add_child(_of_region(ring_label(TWIN_LINE, float(tw.disc[1]) * 0.75, float(tw.disc[1]) * 0.5, Color(0.98, 0.8, 0.62)), WindArm.of(s)))
 	if s.type in ["black_widow", "devourer"] and not WindArm.of(s).is_empty():
 		root.add_child(WindPair.make(s))
 		var ta: Dictionary = WindArm.of(s).arm
@@ -1441,6 +1447,20 @@ static func feature(f: Dictionary, sys_id: int) -> Node3D:
 			head.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			n.add_child(head)
 			n.add_child(label("COMET · the head kills on touch, the tail hides you", Vector3(0, f.radius + 120.0, 0), Color(0.85, 0.92, 1.0)))
+		"world_tail":
+			# The world itself is drawn with the worlds; this is its air, blown off.
+			var tail := CometTail.make(f)
+			tail.material_override.set_shader_parameter("width_m", float(f.tail_w))
+			tail.material_override.set_shader_parameter("root", float(f.radius) * GalaxyGen.CHAIN_TAIL_ROOT / float(f.tail_w))
+			tail.material_override.set_shader_parameter("energy", 0.55)
+			n.add_child(tail)
+			n.add_child(TailInside.make(f))
+			# Its name stands over the part one steers for, and its leader leads there,
+			# not to the world beside it (QA, 28 Dec).
+			var aim := GalaxyGen.comet_back(f, GalaxyGen.feature_pos(f, 0.0)) * float(f.tail) * GalaxyGen.CHAIN_MARK
+			var word := label("WORLD'S TAIL · cruise through it: it slings you on", aim + Vector3.UP * float(f.tail_w) * 0.5, Color(0.8, 0.92, 1.0))
+			word.set_meta("body_local", aim)
+			n.add_child(word)
 		"antimatter":
 			var ball := MeshInstance3D.new()
 			ball.mesh = _sphere_mesh()

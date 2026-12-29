@@ -14,6 +14,16 @@ func open() -> void:
 	visible = true
 	size = Vector2(PW, PH)
 	position = ((get_viewport_rect().size - size) * 0.5).floor()
+	_keep_under_card()
+
+
+## Under a lesson's card, as far as the screen allows; the card's words change
+## while the plate is open.
+func _keep_under_card() -> void:
+	var card := Clarity.card_rect()
+	if card.has_area():
+		var mid := floorf((get_viewport_rect().size.y - size.y) * 0.5)
+		position.y = clampf(card.end.y + 8.0, mid, maxf(mid, get_viewport_rect().size.y - size.y - 8.0))
 
 
 ## The post you stand in or are docked at (null = none).
@@ -29,6 +39,7 @@ func post() -> Node:
 
 func _draw() -> void:
 	_hits.clear()
+	_keep_under_card()
 	var p := post()
 	if p == null:
 		visible = false   # it was lost, or you left

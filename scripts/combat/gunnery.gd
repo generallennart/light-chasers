@@ -200,6 +200,70 @@ static func fire_dir(s: Node, i: int, aim: Vector3) -> Vector3:
 	return s.global_basis * gun_dir(s, i)
 
 
+static var _on := {}     # this frame's answers
+static var _on_frame := -1
+
+
+## THE answer to "would a click hit it": does gun i, fired along dir now, come to
+## ship t, where it is or where it will be when the shot arrives? The weapon bar,
+## the aim lines and the ring in the target window all ask here, so they never say
+## opposite things (vision, 28 Dec). Reach, arc and own hull are part_reach and
+## can_bear; click_hits has it all. keep: rad taken off, for whoever has said no.
+static func on_target(s: Node, i: int, t: Node, dir: Vector3, keep := 0.0) -> bool:
+	var w := weapon_of(s, i)
+	if w.has("homing"):
+		return true
+	var now := Engine.get_process_frames()
+	if now != _on_frame:
+		_on_frame = now
+		_on.clear()
+	var key := [s.ship_id, i, t.ship_id, dir, keep]
+	if not _on.has(key):
+		_on[key] = _comes_to(s, i, t, dir.normalized(), w, keep)
+	return _on[key]
+
+
+static func _comes_to(s: Node, i: int, t: Node, dir: Vector3, w: Dictionary, keep: float) -> bool:
+	var m: Vector3 = s.global_transform * s.cell_pos(i)
+	var to: Vector3 = t.global_position - m
+	if t.ship_id == s.target_id and dir.angle_to(shot_dir(s, i, dir, keep)) > 0.0001:
+		return true   # bent onto it
+	var speed: float = Clarity.speed(w) if w.has("speed") else 0.0
+	var lead: Vector3 = (t.velocity - s.velocity) * (to.length() / speed) if speed > 0.0 else Vector3.ZERO
+	var c := to + lead
+	var wide := tan((s.pilot_scatter() if s.seat_of[i] == "helm" else 0.0) - keep)
+	if c.dot(dir) < -t.radius or c.cross(dir).length() > maxf(t.radius, t.shield_radius()) + CELL + maxf(c.dot(dir), 0.0) * maxf(wide, 0.0):
+		return false
+	for k in t.types.size():
+		if t.ghost[k]:
+			continue
+		var at: Vector3 = t.global_transform * t.cell_pos(k) + lead - m
+		var ahead := at.dot(dir)
+		if ahead > 0.0 and at.cross(dir).length() < Vector3(t.sizes[k]).length() * CELL * 0.5 + ahead * wide:
+			return true
+	return t.shield_max > 0.0 and not t.shield_blocks(m - lead, m - lead + dir * (c.length() + t.shield_radius()), ShipSystems.shield_min_frac(w)).is_empty()
+
+
+## Where gun i's shot really goes when its seat aims along dir: near the locked
+## target it is bent onto the place the target will be at (combat_ship._assist).
+static func shot_dir(s: Node, i: int, dir: Vector3, keep := 0.0) -> Vector3:
+	var w := weapon_of(s, i)
+	if w.is_empty() or not w.has("speed") or arena == null:
+		return dir
+	return s._assist(dir, s.global_transform * s.cell_pos(i), w, (Defs.HELM_AIM_ASSIST if s.seat_of[i] == "helm" else Defs.AIM_ASSIST) - keep, arena)
+
+
+## All of it for one gun at its seat's aim: it stands, reaches t, bears and is on it.
+## (Loaded or not is the caller's question.)
+static func click_hits(s: Node, i: int, t: Node, aim: Vector3) -> bool:
+	if t == null or not t.alive or s.hp[i] <= 0.0 or not arena.same_space(s, t):
+		return false
+	var m: Vector3 = s.global_transform * s.cell_pos(i)
+	var reach := Defs.part_reach(s.types[i])
+	var dir := fire_dir(s, i, aim)
+	return (reach <= 0.0 or m.distance_to(t.global_position) <= reach + t.radius) and can_bear(s, i, shot_dir(s, i, dir)) == "" and on_target(s, i, t, dir)
+
+
 ## Where a shot from gun i along dir would land if nothing moved: the aim
 ## line and the ally warning. Straight line, the gun's full range.
 static func predict_hit(s: Node, i: int, dir: Vector3) -> Dictionary:
@@ -283,6 +347,25 @@ static func predict_hit(s: Node, i: int, dir: Vector3) -> Dictionary:
 		out.enemy = t.team != s.team
 		out.point = p if arc >= 0 else t.global_transform * t.cell_pos(m)
 	return out
+
+
+## Would this shot hit a friend? The same answer as predict_hit(...).ally, but
+## where no friend stands along the line (nearly always) nothing else is looked
+## at: neither the rocks nor the enemy. Bots ask it for every gun, 30 times a second.
+static func ally_hit(s: Node, i: int, dir: Vector3) -> bool:
+	if arena == null:
+		return false
+	var muzzle: Vector3 = s.global_transform * s.cell_pos(i)
+	var d := dir.normalized()
+	var rng: float = weapon_of(s, i).get("range", 600.0)
+	for sid in arena.ships:
+		var t = arena.ships[sid]
+		if t == s or t.team != s.team or not t.alive or not arena.same_space(s, t):
+			continue
+		var enter := _ray_sphere(muzzle, d, t.global_position, t.shield_radius())
+		if enter >= 0.0 and enter < rng:
+			return predict_hit(s, i, dir).ally
+	return false
 
 
 ## Distance along a ray to a sphere (or 0 if inside), -1 on a miss.
