@@ -98,6 +98,16 @@ def old_ways():
                     yield "%s:%d `%s`" % (p.relative_to(ROOT), n, m.group(0))
 
 
+def old_drone():
+    """The drone outside is the POINT DEFENCE DRONE (vision, v0.25): GUARD was taken for the WATCH DRONE."""
+    for p in sorted((ROOT / "scripts").rglob("*.gd")):
+        if "dev" in p.parts or p.name.endswith("_test.gd"):
+            continue
+        for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1):
+            if any(re.search(r"guard\W* (?:drone|bay)", t, re.I) for t in LITERAL.findall(line.split(" #")[0])):
+                yield "%s:%d" % (p.relative_to(ROOT), n)
+
+
 def other_cores():
     for d in ("scripts/galaxy", "scripts/clarity"):
         for p in (ROOT / d).rglob("*.gd"):
@@ -216,7 +226,10 @@ def main():
     mice = list(mouse_words())
     for m in mice:
         print("%s  another name for a mouse button: CLICK, RIGHT CLICK, MIDDLE CLICK" % m)
-    off = len(mice) + len(bad) + len(raw) + len(hard) + len(bots) + len(cores) + len(old)
+    drones = list(old_drone())
+    for d in drones:
+        print("%s  says guard drone: it is the POINT DEFENCE DRONE" % d)
+    off = len(drones) + len(mice) + len(bad) + len(raw) + len(hard) + len(bots) + len(cores) + len(old)
     print("VOICE CHECK %s (%d lines, %d off)" % ("FAIL" if off else "PASS", seen, off))
     return 1 if off else 0
 

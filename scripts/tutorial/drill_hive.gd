@@ -189,7 +189,7 @@ func _watch_missiles(delta: float) -> void:
 func end_faults() -> PackedStringArray:
 	var out := PackedStringArray()
 	if _stops < STOPS:
-		out.append("end/the guard drone stopped %d missiles, not %d" % [_stops, STOPS])
+		out.append("end/the drone stopped %d missiles, not %d" % [_stops, STOPS])
 	if not _hit_it:
 		out.append("end/the fighting drone did not fire at the ship you locked")
 	if not _waited or not _went:
@@ -351,7 +351,7 @@ func _steps_all() -> Array:
 		_still({"id": "guard", "enter": _put_boat,
 			"text": "A boat fires **missiles** at you. Hands off: the point defence drone flies to that side and shoots them down. It never shoots at ships.",
 			"check": func(): return _stops >= STOPS,
-			"marker": func(): return _out(my_ship(), "drones_guard"), "label": "POINT DEFENCE DRONE",
+			"marker": func(): return _out(my_ship(), "drones_guard"), "label": "POINT DEF DRONE",
 			"solve": func(): await until(func(): return _stops >= STOPS, 60.0), "limit": 90.0},
 			"guard", [296, 280, 790, 626], _pose_guard),
 		_still({"id": "send", "enter": func(): _put_prey(NEAR),

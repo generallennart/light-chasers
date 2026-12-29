@@ -4684,7 +4684,7 @@ func _set_category(i: int) -> void:
 		row.add_child(tv)
 		var nl := Label.new()
 		# The tile drops the name's "(...)" part: the line under it says it.
-		nl.text = ("%s %s" % [str((j + 1) % 10) if j < 10 else "", _pname(t).get_slice(" (", 0)]).strip_edges()
+		nl.text = ("%s %s" % [str((j + 1) % 10) if j < 10 else "", _pname(t).get_slice(" (", 0).replace("defence drone", "def drone")]).strip_edges()
 		nl.add_theme_font_size_override("font_size", 12)
 		nl.add_theme_color_override("font_color", Color(0.92, 0.94, 0.98))
 		nl.mouse_filter = Control.MOUSE_FILTER_IGNORE

@@ -667,6 +667,11 @@ func _drones() -> String:
 			await _snap("drones_fly")
 			if bar.drones_drawn.is_empty() or bar.drones_drawn[0][0] != "GUARDING · OUTSIDE" or not bar.bays_drawn.has("drones_guard"):
 				bad = "a guard drone flies, the bar shows %s, %s" % [bar.drones_drawn, bar.bays_drawn]
+			_me.house_drones[a].job = ""   # its name while it has nothing to do: never GUARD, that was taken for the WATCH DRONE (vision)
+			await _wait(0.4)
+			await _snap("drones_point_def")
+			if bad == "" and (bar.drones_drawn.is_empty() or bar.drones_drawn[0][0] != "POINT DEF · OUTSIDE"):
+				bad = "a point defence drone with nothing to do, the bar shows %s" % [bar.drones_drawn]
 			_me.types[a] = "drones"
 			_me.house_drones = mend.call({"job": "mend"})
 			await _wait(0.4)

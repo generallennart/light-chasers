@@ -492,7 +492,7 @@ On a small plate beside the bracket of the ship that was hit, never on its hull:
 - Once spike plates can be built, TWO ROOMS DEEP ends: `Spike plates in front give half of the blow back to the one who rams.`
 
 ## DRONE BAYS (lesson and sheet, vision 24 Dec)
-- Names (vision, 29 Dec, for v0.25): the drone outside that shoots missiles is `POINT DEFENCE DRONE`, `POINT DEF DRONE` where the space is tight, never GUARD DRONE: people took it for the `WATCH DRONE`, the one inside against boarders.
+- Names (vision, 29 Dec, for v0.25): the drone outside that shoots missiles is `POINT DEFENCE DRONE`, `POINT DEF DRONE` where the space is tight (the ship bar, where its chip says `POINT DEF · OUTSIDE`, the builder's tile, a mark in space), never GUARD DRONE: people took it for the `WATCH DRONE`, the one inside against boarders.
 - Words are the bay's own: `START the MENDING DRONE (1 battery)`, `WATCH DRONE has seen you`, `WATCH DRONE: HUNTS YOU`. The lesson gives its one second as a number, never "it might".
 - Cards: THE BAY, START IT, MENDING DRONE, WATCH DRONE, IT TURNS TO YOU, BEATS IT. BEATS IT always has a card of its own.
 - `Running past does not work, it is faster.` stands on the card and in the last step.

@@ -275,7 +275,7 @@ func _group_name(key: String, t: String) -> String:
 	if key == "vault":
 		return VaultWords.part_name(_ship, _ship.types.find(t), arena)   # shut while a frigate raids
 	var n := Interior.part_name(Defs.family(t))
-	return {"THRUSTER": "THRUSTERS", "SHIELD GEN": "SHIELDS", "MISSILES": "MISSILES"}.get(n, n).trim_suffix(" DRONE BAY") + (" DRONE" if key in BAYS else "")
+	return {"THRUSTER": "THRUSTERS", "SHIELD GEN": "SHIELDS", "MISSILES": "MISSILES"}.get(n, n).trim_suffix(" DRONE BAY").replace("POINT DEFENCE", "POINT DEF" if key in BAYS else "POINT DEFENCE") + (" DRONE" if key in BAYS else "")
 
 
 func _tile_parts(t: Vector3i) -> Array:
@@ -744,7 +744,7 @@ static func drone_words(d: Dictionary, w: float) -> String:
 		return "NO POWER"
 	if d.home and not DRONE_JOB.has(d.job):
 		return "GOING HOME"
-	var first: String = DRONE_JOB.get(d.job, str(d.kind).to_upper())
+	var first: String = DRONE_JOB.get(d.job, "POINT DEF" if d.kind == "guard" else str(d.kind).to_upper())
 	var where: String = str(d.where).replace("COMMAND DECK", "COMMAND")
 	var both := "%s · %s" % [first, where]
 	return both if where != "" and ThemeDB.fallback_font.get_string_size(both, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x <= w else first
