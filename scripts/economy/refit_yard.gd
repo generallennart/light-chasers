@@ -200,6 +200,36 @@ static func unmade(s: Node, i: int) -> bool:
 	return s.ghost[i] == 1 and not s.part_gone(i) or s.raising.has(i) and in_yard(s)
 
 
+## How much faster a hand builds a room of the new drawing in the yard than it mends
+## (vision, 29 Dec: worth choosing, one person 95 to 100 s where the yard alone takes
+## 145, three 70 to 75; at 1.0 QA measured 119 and 94). In a fight it only mends.
+const HAND := 2.5
+## No change is done sooner than this share of the yard's own time, however fast the
+## hands (an Engi mends for two): one person, more than one. Ahead of it a hand is slow.
+const SOONEST := [0.5, 0.36]
+const AHEAD := 0.1
+
+## Host: for `peer` who builds part i of s now.
+static func hand(s: Node, i: int, peer: int) -> float:
+	if s.battle_left > 0.0 or not (s.ghost[i] == 1 and not s.part_gone(i) or s.raising.has(i)):
+		return 1.0
+	var j = job_of(Economy.current, s.ship_id) if Economy.current != null else null
+	if j == null or not j.swapped or j.total <= 0.0:
+		return 1.0
+	j.hands[peer] = true
+	return AHEAD if j.done > 0.08 + 0.92 * j.clock / (j.total * SOONEST[0 if j.hands.size() == 1 else 1]) else HAND
+
+
+## The share of a change that stands, by whoever.
+static func _done(j: Dictionary, s: Node) -> float:
+	var n: float = j.paid + clampf(j.work, 0.0, j.works[j.next] if j.next < j.works.size() else 0.0)
+	for k in range(j.next, j.order.size()):
+		var i: int = j.order[k]
+		if i >= 0:
+			n += j.works[k] * clampf(s.hp[i] / s.max_hp[i], 0.0, 1.0)
+	return n / maxf(j.value, 0.01)
+
+
 ## Host: "" = it is in the queue, else why not.
 ## all = the ship stays whole until everything lies there; renamed = the drawing is a
 ## whole one from the list, and the ship takes its name (vision, 29 Dec).
@@ -213,7 +243,7 @@ static func order(econ: Node, peer: int, ship_id: int, design: Dictionary, all :
 		return why
 	if not renamed or str(design.get("name", "")) == "":
 		q.design.name = s.design.name   # a changed ship keeps its name; a saved drawing has its own
-	var j := {"refit": ship_id, "all": all, "works": q.works, "moves": q.moved.values(), "back": {}, "stood": {}, "swapped": false, "wait": "", "team": s.team, "yard": econ.docked_base(s).ship_id, "design": s.design_name,
+	var j := {"refit": ship_id, "all": all, "works": q.works, "moves": q.moved.values(), "back": {}, "stood": {}, "swapped": false, "clock": 0.0, "done": 0.0, "hands": {}, "wait": "", "team": s.team, "yard": econ.docked_base(s).ship_id, "design": s.design_name,
 		"data": q.design, "peer": peer, "free": false, "order": q.order, "costs": q.costs, "core": q.order.size() + 1, "next": 0,
 		"work": 0.0, "paid": 0.0, "value": q.value, "launch": false, "left": q.time, "total": q.time, "started": false, "fuel": 0.0, "short": "", "aside": {}, "held": {}}
 	var at: int = econ.prints.size()
@@ -263,6 +293,8 @@ static func step(econ: Node, j: Dictionary, yard: Node, delta: float) -> bool:
 		if j.wait != "":
 			return false
 		s = _swap(econ, j, s, yard)
+	j.clock += delta
+	j.done = _done(j, s)
 	j.work = minf(j.work + maxf(j.value, 0.01) / maxf(j.total, 0.01) * delta, EconDefs.print_rate() * 2.0 + econ._next_value(j))
 	while j.next < j.order.size():
 		var i: int = j.order[j.next]
@@ -554,7 +586,7 @@ static func _seats_back(econ: Node, j: Dictionary, s: Node) -> void:
 	for p in j.stood.keys():
 		var seat: String = j.stood[p][0]
 		var part: int = Interior.seat_part(s, seat)
-		if part < 0 or s.hp[part] <= 0.0:
+		if part < 0 or s.hp[part] < minf(j.back.get(part, [s.max_hp[part]])[0], s.max_hp[part]) * 0.98:   # one touch of R is no bridge (QA, 29 Dec)
 			continue
 		var c: Dictionary = arena.crew.get(p, {})
 		var here: bool = int(c.get("walk", 0)) == s.ship_id and float(c.get("dead", 0.0)) <= 0.0 and arena.avatar_pos.has(p) and arena.avatar_pos[p][0] == s.ship_id

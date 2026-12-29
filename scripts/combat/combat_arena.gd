@@ -3395,6 +3395,7 @@ func work(ship_id: int, module: int, delta: float, hold := 0) -> void:
 		return
 	var had: float = s.hp[module]
 	if ours:
+		fix *= RefitYard.hand(s, module, peer)
 		s.heal_module(module, Defs.REPAIR_RATE * delta * fix * Hulk.mend_rate(s, c.team), c.team)
 		Skill.earn_mend(self, peer, s, module, had, minf(Defs.REPAIR_RATE * delta * fix * Hulk.mend_rate(s, c.team), s.max_hp[module]), delta)
 	else:
