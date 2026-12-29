@@ -376,21 +376,6 @@ func _bet(s: Dictionary) -> void:
 	print("WAKE BET" + (" NEAR GATE" if OS.get_environment("NEAR") == "1" else "") + " seed %d star %d try %s %s, %s: ore home %.0f, cut for %.0f s (%s), saw him after %.0f s, miner %s hull %.0f %%, hunter %s%s" % [int(g.data.seed), i, OS.get_environment("TRY"), "LIGHT x%s" % String.num(WakeStar.ore_k, 1) if light else "DARK", "guard " + who if who != "" else "alone", have, got if goes else t, why, saw, "lives" if m.alive else "LOST", 100.0 * m.health_fraction() if m.alive else 0.0, "none" if foe == "none" else "lives" if is_instance_valid(h) and h.alive else "LOST", "" if b == null else ", guard " + ("lives" if is_instance_valid(b) and b.alive else "LOST")] + ("" if not wakes else ", light after %.0f s" % shone))
 
 
-## The names in space and the lines at the top gone; the view itself and the ship's bars stay.
-func _no_plates(n: Node) -> void:
-	for c in n.get_children():
-		if c is CanvasLayer:
-			continue
-		if c is SubViewportContainer or c is TextureRect and (c as TextureRect).texture is ViewportTexture:
-			continue
-		if not c.find_children("*", "SubViewportContainer", true, false).is_empty() or c.find_children("*", "TextureRect", true, false).any(func(r: Node) -> bool: return (r as TextureRect).texture is ViewportTexture):
-			_no_plates(c)
-			if c is CanvasItem:
-				(c as CanvasItem).self_modulate.a = 0.0
-		elif c is CanvasItem:
-			(c as CanvasItem).visible = false
-
-
 ## The bots' own fighting hand, and nothing else of theirs: left to itself a bot flew
 ## off on an errand of its team's in the middle of the fight (29 Dec).
 func _fight(s: Node, foe: Node) -> bool:
@@ -461,26 +446,48 @@ func _look(s: Dictionary) -> void:
 		"high": [w.at + out * 10000.0 + Vector3.UP * 70000.0, w.at]}
 	var want := OS.get_environment("SPOTS")
 	if OS.get_environment("FLASH") != "":   # its waking and its falling asleep, frame by frame, for tools/wake_flash.sh (--fixed-fps 30)
-		var at: Array = spots[OS.get_environment("FLASH")]
-		# The star alone, without the plates: when its light reaches you every name out
-		# there comes at once (6 % of the screen), as on leaving any nebula. PLATES=1 films them too.
+		# FLASH=cloud: no star wakes; the ship flies out of the nebula at 400 m/s, and back in.
+		var cloud := OS.get_environment("FLASH") == "cloud"
+		var at: Array = spots["near" if cloud else OS.get_environment("FLASH")]
+		var edge: Vector3 = w.at
+		var away := out
+		if cloud:
+			var best := INF
+			for k in 24:   # the nearest way out with 3 km of open space behind it
+				var d := out.rotated(Vector3.UP, TAU * k / 24.0)
+				var last := 0.0
+				for x in range(0, 60000, 100):
+					if GalaxyGen.cloud_at(s, w.at + d * x):
+						last = x
+					elif x - last > 3000.0:
+						break
+				if last < best:
+					best = last
+					away = d
+			edge = w.at + away * best
+			print("WAKE LOOK the cloud's edge is %.1f km from the star" % (best / 1000.0))
+		# Names in space count (FogNames brings them softly). The line of news and hints is
+		# left out: a wide one is 3 % of the screen by itself, wherever it comes. PLATES=1 films it too.
 		var bare := OS.get_environment("PLATES") != "1"
 		for part: Array in [["wake", -2.5, WakeStar.OPEN + 1.0], ["sleep", WakeStar.BURN - 3.0, WakeStar.BURN + WakeStar.SHUT + 1.0]]:
 			w["t0"] = ph.clock() - part[1] + 1.6   # (first the fog closes, or opens)
 			w["told"] = w.t0
 			var n := 0
-			while ph.clock() - float(w.t0) < part[2]:
+			var from: float = float(w.t0) + part[1]
+			while ph.clock() - from < part[2] - part[1]:
 				me.global_position = s.offset + at[0]
 				me.velocity = Vector3.ZERO
 				me.look_at(s.offset + at[1], Vector3.UP)
 				me.hp = me.max_hp.duplicate()
+				if cloud:
+					w["t0"] = WakeStar.ASLEEP
+					var fly := away * (1.0 if part[0] == "wake" else -1.0)
+					me.global_position = s.offset + edge + fly * 400.0 * (ph.clock() - from - (part[2] - part[1]) * 0.5)
+					me.look_at(me.global_position + fly, Vector3.UP)
 				if bare:
-					await get_tree().process_frame
-					for c in get_tree().root.find_children("*", "CanvasLayer", true, false):
-						_no_plates(c)
-					rules.arena.controller._notice.self_modulate.a = 0.0   # (hints and news)
+					rules.arena.controller._notice.self_modulate.a = 0.0
 				await RenderingServer.frame_post_draw
-				if ph.clock() - float(w.t0) >= part[1]:
+				if ph.clock() >= from:
 					get_viewport().get_texture().get_image().save_jpg("%s/%s_%04d.jpg" % [dir, part[0], n], 0.95)
 					n += 1
 		return
