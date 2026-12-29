@@ -571,6 +571,9 @@ jobs:
       - name: A bot team too poor for a raid keeps its ships and saves up, early scouts start no fight
         if: ${{ !cancelled() && matrix.part == 'core' }}
         run: timeout 120 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --bots-save-test --seed=3 | tee /tmp/bsv.log; grep -q "BOTS SAVE TEST PASSED" /tmp/bsv.log && ! grep -q "SCRIPT ERROR" /tmp/bsv.log
+      - name: A crippled bot ship goes home to its dock
+        if: ${{ !cancelled() && matrix.part == 'core' }}
+        run: timeout 400 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --bots-cripple-test --seed=3 | tee /tmp/bcr.log; grep -q "BOTS CRIPPLE TEST PASSED" /tmp/bcr.log && ! grep -q "SCRIPT ERROR" /tmp/bcr.log
 
       - name: A crippled Core thief hands the Core to a sound friend, not with an enemy or a person there
         if: ${{ !cancelled() && matrix.part == 'core' }}

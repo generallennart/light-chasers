@@ -116,11 +116,30 @@ static func war_category(n: int, tier: int) -> String:
 	return WAR_CATEGORIES[n % WAR_CATEGORIES.size()]
 
 
+## Three quarters of a raid are together: the one corvette that makes it whole
+## comes before any frigate or warhead (vision 29 Dec). A team saved 13 minutes
+## for a frigate of 2,500 while a Ranger of 1,000 would have sent its fleet
+## off (map 9). Its name, or "" when it is not that far or already a raid.
+const NEARLY := 0.75
+static func _nearly_a_raid(econ: Node, t: int) -> String:
+	var rules = econ.arena.get("match_rules")
+	if rules == null or not rules.has_method("raid_short") or econ.time < float(Net.settings.get("bot_raid_minute", 12.0)) * 60.0:
+		return ""
+	var short: Array = rules.raid_short(t)   # [worth together, worth needed]
+	if short[0] >= short[1] or short[0] < short[1] * NEARLY:
+		return ""
+	return cheapest_armed(econ, t, true)
+
+
 static func _think(econ: Node, t: int) -> void:
 	if econ.yard_of(t) == null:
 		_note(econ, t, "no yard")
 		return
-	var kept := _think_warhead(econ, t)
+	# With most of a raid together no money goes into a warhead (below).
+	var last_one := _nearly_a_raid(econ, t)
+	var kept := false if last_one != "" else _think_warhead(econ, t)
+	if last_one != "" and not econ.war.orders.has(t):
+		econ.get_meta("bot_war", {}).erase(t)
 	# One paid print at a time; a stalled one launches with ghosts.
 	for j in econ.prints:
 		if j.team != t or j.free:
@@ -166,6 +185,12 @@ static func _think(econ: Node, t: int) -> void:
 		var price: Dictionary = econ.quote(t, next).cost
 		_note(econ, t, "saving up for a raid: " + next)
 		if not _try(econ, t, next, not _store_full(econ, t, price)):
+			_balance_stock(econ, t, price)
+		return
+	if last_one != "" and farmers > 0:
+		var price: Dictionary = econ.quote(t, last_one).cost
+		_note(econ, t, "one %s short of a raid" % last_one)
+		if not _try(econ, t, last_one, not _store_full(econ, t, price)):
 			_balance_stock(econ, t, price)
 		return
 	if armed >= MIN_WARSHIPS:
