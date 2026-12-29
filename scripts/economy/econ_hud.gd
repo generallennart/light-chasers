@@ -1505,7 +1505,10 @@ func _draw() -> void:
 			var filled: Array = e[19] if is_docked and e.size() > 19 else []
 			if jumps > 0 or not _slow_jump(s):
 				var at_gate: bool = jumps <= 0 and s != null and _at_gate(s)
-				if filled.is_empty():
+				var lack: float = econ()._jump_cost(s) - float(ref.get("volatiles", 0.0)) if is_docked and s != null and jumps < EconDefs.START_JUMPS else 0.0
+				if lack > 0.0:
+					xs += _text(Vector2(xs, y), unfilled_words(jumps, lack), WARN, 13) + 14
+				elif filled.is_empty():
 					xs += _text(Vector2(xs, y), fuel_words(jumps), WARN if at_gate else DIM, 13) + 14
 				else:   # what the dock was paid for it, like the spare rounds
 					xs += _text(Vector2(xs, y), filled_words(jumps), DIM, 13) + 6
@@ -1595,6 +1598,11 @@ static func _slow_jump(s: Node) -> bool:
 
 static func filled_words(jumps: int) -> String:
 	return "%s loaded for" % fuel_words(jumps)
+
+
+## At the dock, whose store cannot pay for the rest of the tank.
+static func unfilled_words(jumps: int, lack: float) -> String:
+	return "JUMP TANK %s: your store lacks %d Volatiles" % ["EMPTY" if jumps <= 0 else "HALF FULL", ceili(lack)]
 
 
 ## How many jumps the ship has fuel for; without any it still jumps, slowly.

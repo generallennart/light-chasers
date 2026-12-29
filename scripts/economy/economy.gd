@@ -1545,8 +1545,10 @@ func _finish(j: Dictionary) -> void:
 	owner_of[id] = j.peer
 	if not j.free:
 		s.set_meta("crew_paid", true)   # CrewDrones: a paid ship may come without crew
-	if j.free:
-		jumps_left[id] = EconDefs.START_JUMPS
+	# It lies at the dock, so the dock fills it and the team pays (vision, 29 Dec);
+	# also where a camped yard puts it out of the dock's reach.
+	for k in EconDefs.START_JUMPS:
+		_fuel_at_dock(s)
 	if j.free and not j.get("seat", false):
 		parked[id] = true
 	arena.log_event("printed", {"team": j.team, "design": j.design, "free": j.free, "ghosts": j.get("ghosts", []).size(), "minute": snappedf(time / 60.0, 0.01)})
