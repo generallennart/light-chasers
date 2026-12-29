@@ -2663,6 +2663,13 @@ class FakeView extends Node:
 ## Vision, 29 Dec: what looks solid among the finds is solid, and a blow costs
 ## what the rule for hulls says, by speed and weight.
 func _find_bodies(s: Node, wid: int) -> void:
+	# Any ship of ours can be the one that broke, also one with a gun of no set side.
+	var whole := 0
+	for name: String in DesignLib.names():
+		var h := BrokenHull.make(name, 5)
+		whole += int(h.get_child_count() >= 2)
+		h.free()
+	_check(whole == DesignLib.names().size(), "every ship design can lie there broken (%d of %d)" % [whole, DesignLib.names().size()])
 	var mine: Array = arena.find_bodies.filter(func(b): return b.wid == wid)
 	_check(mine.size() == 2 and mine.all(func(b): return b.weight >= 6), "a broken ship is two solid halves (%s parts)" % [mine.map(func(b): return b.weight)])
 	if mine.size() != 2:
