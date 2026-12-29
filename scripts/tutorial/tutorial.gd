@@ -49,7 +49,7 @@ const COURSES := [
 		"acts": [{"id": "drill_flying", "title": "FLYING AND FIGHTING", "script": "res://scripts/tutorial/drill_flying.gd"}],
 		"length": "4 min",
 		"sheet": {"sub": "everything about flying your ship and fighting from the cockpit",
-			"foot": "Losing? Leave when your first system breaks: hold {jump}, with {S} and {cruise}. Inside 300 m their tractor holds you. Then it is too late. Also: {SLIDE} slide sideways, locked on they roll. {U} is free roll: loops and rolls, {U} again levels out.",
+			"foot": "Losing? Leave when your first system breaks, with fuel in the tank: hold {jump}, with {S} and {cruise}. Inside 300 m their tractor holds you. Then it is too late. Also: {SLIDE} slide sideways, locked on they roll. {U} is free roll: loops and rolls, {U} again levels out.",
 			"cards": [
 				["SPEED AND STOP", "{W} speeds up, {S} brakes. Ships drift on when you let go: brake with {S} to stop.", "speed"],
 				["STEER", "Drag the {MOUSE} the way you want to turn and hold it there. Back to the middle stops the turn. To climb, point the nose up and fly; {Q} {E} only drift up / down slowly.", "turn"],
@@ -68,7 +68,7 @@ const COURSES := [
 				["CRUISE", "Point your nose first, then hold {W} and {cruise}: fast travel inside a system. Cruise turns wide and won't start in a fight.", "cruise"],
 				["SLOW DOWN", "Let go of {cruise} early: cruise ends a few seconds later. {S} brakes.", "arrive"],
 				["JUMP GATES", "Near a gate, tap {jump} to jump to the next system. It charges a few seconds; tap again to cancel.", "jump"],
-				["EMERGENCY JUMP", "Anywhere else, hold {jump}: it takes 25 s and goes toward the gate your nose points at. Tap {jump} to cancel; a hit on your jump drive stops it too.", "cancel"],
+				["EMERGENCY JUMP", "Anywhere else, hold {jump}: it goes toward the gate your nose points at. With jump fuel it takes 25 s, without 60 s. Tap {jump} to cancel; a hit on your jump drive stops it too.", "cancel"],
 			]}},
 	{"id": "power", "title": "POWER AND SUPPLY", "prefix": 4,
 		"blurb": "Run a battery flat, fetch a new one from the reactor, plug it in, carry shells from storage to the cannon.",

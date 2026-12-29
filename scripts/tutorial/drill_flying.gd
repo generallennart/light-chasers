@@ -399,7 +399,7 @@ func _steps_all() -> Array:
 		# Vision's words (28 Dec), the same as in F1; never a hull number: ships
 		# were lost with 90 % on the screen.
 		{"id": "leave", "enter": _spawn_chaser,
-			"text": "**Losing?** Leave when your first system breaks: hold {JUMP}, with {S} and {CRUISE}. Inside %d m their tractor holds you. Then it is too late." % int(Defs.WEAPONS.tractor.range),
+			"text": "**Losing?** Leave when your first system breaks, with fuel in the tank: hold {JUMP}, with {S} and {CRUISE}. Inside %d m their tractor holds you. Then it is too late." % int(Defs.WEAPONS.tractor.range),
 			"check": _got_away,
 			"progress": func(): return float(my_ship().jump_charge) if my_ship() != null else 0.0,
 			"hint": "It takes %d s and goes toward the gate your nose points at. A hit on your jump drive stops it: hold {JUMP} again." % int(Defs.EMERGENCY_CHARGE),

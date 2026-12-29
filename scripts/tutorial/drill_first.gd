@@ -379,13 +379,14 @@ func _solve_print() -> void:
 	var yard: Control = arena.economy.view.hud._yard
 	if _yard_shots() != "":
 		await _snap_yard("dock", 0.6)
+	await until(func(): return arena.economy.quote(int(me().team), FIGHTER).full, 90.0)   # your ore is refined first
+	print("[first] the yard can print, clock %.0f s" % _rules().clock)
+	if _yard_shots() != "":
 		yard.category = "Allrounder"
 		yard.selected = FIGHTER
 		yard._user_picked = true
 		yard.open()
 		await _snap_yard("pick", 1.0)
-	await until(func(): return arena.economy.quote(int(me().team), FIGHTER).full, 90.0)   # your ore is refined first
-	print("[first] the yard can print, clock %.0f s" % _rules().clock)
 	arena.economy.ask_print(FIGHTER)
 	if _yard_shots() != "":
 		await _snap_yard("wait", 9.0)

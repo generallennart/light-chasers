@@ -1111,6 +1111,10 @@ func _first_match() -> void:
 	_check(way_code.count("_way_text(") == way_code.count("_way_named(") and "_way_named(" in way_code, "a goal line counts as naming its place where its words are drawn, and only there")
 	_check(hud_named.one_spot(Vector3(8, 0, -443), Vector3(0, 0, -495), Vector3.ZERO) and not hud_named.one_spot(Vector3(80, 0, -443), Vector3(0, 0, -495), Vector3.ZERO), "two rocks in one line get one name and one distance, two apart keep theirs")
 	var foot := str(GlanceSheet.course_by_id("flying").sheet.foot)
+	# How long an emergency jump takes: with jump fuel, and without (vision, 29 Dec).
+	var jump_words := ["%d s" % int(Defs.EMERGENCY_CHARGE), "%d s" % int(Defs.JUMP_CHARGE_NO_FUEL)]
+	for said_by: String in [str(GlanceSheet.course_by_id("travel:cancel").sheet.cards), FileAccess.get_file_as_string("res://scripts/tutorial/drill_travel.gd").get_slice("It jumps toward the gate", 1).get_slice("\n", 0)]:
+		_check(jump_words.all(func(w): return w in said_by) and "jump fuel" in said_by, "an emergency jump is never promised in 25 s to a dry ship: %s" % said_by)
 	# The F1 help says how to leave a lost fight in the same words.
 	var leave_steps: Array = FileAccess.get_file_as_string("res://scripts/tutorial/drill_flying.gd").split("\n")
 	var leave_line := ""
