@@ -173,7 +173,7 @@ func _arrows() -> String:
 			bad = "the arrow stands for %s, wanted %s first" % [over.troubles_said, c[3]]
 		elif over.arrows_drawn != 1:
 			bad = "%d arrows on the screen for %s" % [over.arrows_drawn, c[3]]
-		elif not over.job_said.begins_with(c[4] if c[4] != "" else first + " · ") and not over.job_said.begins_with("EXTINGUISHER: "):
+		elif not over.job_said.begins_with(c[4] if c[4] != "" else "TO THE %s: " % SeatSwap.place(_me, "helm") if first == "COCKPIT" else first + " · ") and not over.job_said.begins_with("EXTINGUISHER: "):
 			bad = "the arrow to %s says '%s'" % [first, over.job_said]
 		if bad != "":
 			break
