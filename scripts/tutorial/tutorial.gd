@@ -406,6 +406,16 @@ const COURSES := [
 	{"id": "fixship", "title": "FIX THIS SHIP", "builder": "fix",
 		"blurb": "Repair a broken Ranger with the checks list, then fly it. Plays in the builder.",
 		"length": "3 min"},
+	# A sheet without a drill: goal 3 of FIRST MATCH opens it.
+	{"id": "yard", "title": "THE YARD",
+		"blurb": "Your Outpost prints ships for the whole team, paid with your ore.",
+		"sheet": {"sub": "how your team gets another ship",
+			"cards": [
+				["AT YOUR OUTPOST", "Stop beside it: you dock, and your ore goes into the team's store. Printing is paid from there.", "dock"],
+				["PICK AND PRINT", "{Y} opens the yard. Pick a ship: at the right stands what it costs. Then press PRINT.", "pick"],
+				["WAIT", "The yard builds while you fly. A line under the globe says how long it still takes.", "wait"],
+				["TAKE IT", "{Y} again, then \"Join Ranger as PILOT\": you sit in it at once.", "take"],
+			]}},
 	# A sheet without a drill; not listed while its parts are hidden ("needs").
 	{"id": "fabricator", "title": "FABRICATOR", "needs": ["fabricator"], "whole": true,
 		"blurb": "A room that turns rare matter into armour plates, dense shells and warheads.",

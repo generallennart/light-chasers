@@ -215,6 +215,18 @@ func set_chapter(i: int, title: String, steps: int) -> void:
 	_steps = maxi(1, steps)
 
 
+## [the count at the card's head, its words] for step `i`. Where goals are
+## numbered ("#n" in their words), head and words both count goals; the start
+## and the end are none (vision, 29 Dec: "8" in the words, "9 / 10" at the head).
+static func with_count(steps: Array, i: int, total: int) -> Array:
+	var words := str(steps[i].get("text", "")) if i < steps.size() else ""
+	var goals := range(steps.size()).filter(func(k): return "#n" in str(steps[k].get("text", "")))
+	if goals.is_empty():
+		return ["%d / %d" % [i + 1, total], words]
+	var n := goals.find(i) + 1
+	return ["%d / %d" % [n, goals.size()] if n > 0 else "", words.replace("#n", str(n))]
+
+
 func show_step(i: int, st: Dictionary) -> void:
 	_index = i
 	_progress = -1.0
@@ -227,7 +239,8 @@ func show_step(i: int, st: Dictionary) -> void:
 	_hint_text = _plain(str(st.get("hint", "")))
 	_hint.visible = false
 	_hint.text = _hint_text
-	_count.text = "%d / %d" % [i + 1, _steps]
+	var said := with_count(tut.steps if tut else [], i, _steps)
+	_count.text = said[0]
 	var is_card: bool = st.get("card", false)
 	_why.visible = is_card
 	_card.visible = not is_card
@@ -237,7 +250,7 @@ func show_step(i: int, st: Dictionary) -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		_why_btn.grab_focus.call_deferred()
 	else:
-		_fill_line(str(st.text))
+		_fill_line(said[1])
 		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and not _menu.visible:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	_ring.visible = st.has("progress")
@@ -341,17 +354,8 @@ static func cap_text(k: String) -> String:
 	return k
 
 
-static var _units: RegEx
-
-## A number and its unit never part at a line's end (vision, 29 Dec: "300 / m").
-static func keep_units(t: String) -> String:
-	if _units == null:
-		_units = RegEx.create_from_string("(\\d) (m/s|km|ly|min|minutes?|seconds?|degrees|m|s|h|%)(?![A-Za-z0-9])")
-	return _units.sub(t, "$1\u00a0$2", true)
-
-
 func _plain(t: String) -> String:
-	var out := keep_units(GlanceSheet.when_built(t)).replace("**", "")
+	var out := GlanceSheet.keep_units(GlanceSheet.when_built(t)).replace("**", "")
 	for k in CAPS:
 		out = out.replace("{%s}" % k, CAPS[k])
 	var re := RegEx.create_from_string("\\{([^}]+)\\}")
@@ -361,7 +365,7 @@ func _plain(t: String) -> String:
 
 
 func _fill_line(t: String) -> void:
-	t = keep_units(GlanceSheet.when_built(t))
+	t = GlanceSheet.keep_units(GlanceSheet.when_built(t))
 	for c in _line.get_children():
 		c.queue_free()
 	var re := RegEx.create_from_string("\\{[^}]+\\}|\\*\\*[^*]+\\*\\*|[^ \\t\\n{*]+")
@@ -503,7 +507,7 @@ func _process(delta: float) -> void:
 		_card.scale = Vector2.ONE
 	_to_side(vp, under)
 	var hs := 13 if _side else 15   # the lesson's name and the count keep to the narrow column
-	var hint := roundi(_side_hint / _side_k) if _side else HINT_FS
+	var hint := roundi(_side_hint / _side_k) if _side or _flat else HINT_FS
 	if _hint.get_theme_font_size("font_size") != hint:
 		_hint.add_theme_font_size_override("font_size", hint)
 	if _header.get_theme_font_size("font_size") != hs:
@@ -572,21 +576,38 @@ const SIDE_FLOOR := 84.0   # the row of keys at the bottom
 ## the step or the fight lasts, so it does not hop.
 func _to_side(vp: Vector2, under: float) -> void:
 	var keep := never_covered()
-	var step := "%s/%s" % [_header.text, _count.text]
+	var step := "%s/%s/%d" % [_header.text, _count.text, _index]
 	if step != _side_step:
 		_side_step = step
 		_side_k = 1.0
 		_side_hint = HINT_FS
 		_side = _side and Clarity.incoming_keep.has_area()
-	if not _side:
-		_side = _card.visible and covers(_card.get_global_rect(), keep)
+		_flat = _flat and Clarity.incoming_keep.has_area()
+	if not _side and not _flat:
 		_side_y = 0.0
 		_side_k = 1.0
-	if not _side:
-		return
+		if not _card.visible or not covers(_card.get_global_rect(), keep):
+			_toast.visible = true
+			return
+		_side = true
 	_side_y = maxf(_side_y, under)   # a lock that comes and goes does not move it
 	var hgt := _card.get_combined_minimum_size().y
 	var room := vp.y - SIDE_FLOOR - _side_y
+	var r := side_rect(vp, _side_y, hgt, _side_k, keep)
+	if not r.has_area():
+		# A gunner's window fills the right half: the card stays at the top, flat
+		# enough to end above them.
+		_side = false
+		_flat = true
+		var x := _card.position.x   # as wide as there is room beside the globe
+		var globe = tut.arena.controller.get("_globe") if tut and tut.arena and tut.arena.controller else null
+		if globe and (globe as Control).is_visible_in_tree():
+			x = minf(x, (globe as Control).get_global_rect().end.x + 10.0)
+		r = Rect2(x, _card.position.y, _card.position.x + _card.size.x - x, 0)
+		room = flat_room(r, keep)
+	else:
+		_flat = false
+	_toast.visible = not _flat
 	# Smaller letters also need fewer lines, hence the root. The new height is
 	# known only some pictures later, and a hint that comes up is at first counted
 	# far too tall: only a height that lasts counts.
@@ -597,13 +618,20 @@ func _to_side(vp: Vector2, under: float) -> void:
 			_side_hint = HINT_MIN
 		else:
 			_side_k = clampf(_side_k * sqrt(room / (hgt * _side_k)) - 0.01, 0.72, 1.0)
-	var r := side_rect(vp, _side_y, hgt, _side_k, keep)
-	if not r.has_area():
-		_side = false
-		return
 	_card.scale = Vector2(_side_k, _side_k)
 	_card.size = Vector2(r.size.x / _side_k, 0)
 	_card.position = r.position
+
+
+var _flat := false   # at the top, but no lower than INCOMING
+
+## How high a card at `at` may be before it meets one of `keep`.
+static func flat_room(at: Rect2, keep: Array[Rect2]) -> float:
+	var end := 1000.0
+	for b in keep:
+		if b.position.x < at.end.x and b.end.x > at.position.x:
+			end = minf(end, b.position.y - 6.0)
+	return maxf(end - at.position.y, 40.0)
 
 
 func _draw_ring() -> void:

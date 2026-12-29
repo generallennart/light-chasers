@@ -693,9 +693,9 @@ func _glance_dev(id: String, args: PackedStringArray) -> void:
 	if id == "training":
 		_open_training()
 	else:
-		for c in load("res://scripts/tutorial/tutorial.gd").COURSES:
-			if c.id == id:
-				_open_sheet(c, func(): pass)
+		var c := GlanceSheet.course_by_id(id)
+		if not c.is_empty():
+			_open_sheet(c, func(): pass)
 	var out := ""
 	for a in args:
 		if a.begins_with("--glance-shot="):
