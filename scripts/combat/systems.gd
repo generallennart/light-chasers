@@ -1393,7 +1393,7 @@ static func boost_blocked(s: Node, arena: Node) -> String:
 	if s.jump_charge > 0.0 and s.jump_kind != 2:
 		return "not while a jump charges"
 	if s.boost_empty > 0.0:
-		return "empty: they tore free. Back in %d s" % ceili(s.boost_empty)
+		return "they tore free, back in %d s" % ceili(s.boost_empty)
 	for d in arena.get("docks") if arena.get("docks") != null else []:
 		if int(d.get("a", -1)) == s.ship_id or int(d.get("b", -1)) == s.ship_id:
 			return "not while docked"
