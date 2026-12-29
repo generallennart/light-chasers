@@ -21,7 +21,7 @@ const ANNOUNCE_INTERVAL := 1.0
 ## (galaxy generation, a weak laptop) keeps announcing; the margin covers a
 ## few lost broadcast packets.
 const GAME_TIMEOUT := 6.0
-const PROTOCOL := "light-chasers/0"
+const PROTOCOL := "light-chasers/1"   # /0: up to v0.23.1, without a version in it
 
 ## Nobody typed a name and the computer knows none. Never the name of a seat:
 ## "Pilot marked: ..." while nobody flies (vision, 29 Dec).
@@ -63,7 +63,8 @@ var _ann_mutex := Mutex.new()
 var _ann_msg := PackedByteArray()
 var _ann_run := false
 ## Written under the title of the start menu, so friends can see who has which one.
-const VERSION := "v0.23.1"
+const VERSION := "v0.24"
+var version := VERSION   # dev: --as-version= plays an older copy (tools/version_lan.sh)
 ## "ip:port" -> {ip, port, name, players, seen}
 var _games: Dictionary = {}
 
@@ -77,6 +78,8 @@ func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--race=") and Skill.RACES.has(a.trim_prefix("--race=")):
 			race = a.trim_prefix("--race=")
+		if a.begins_with("--as-version="):
+			version = a.trim_prefix("--as-version=")
 		if a.begins_with("--off="):   # dev: a match without these (passive_money,...); the host's word reaches every client
 			for k in a.trim_prefix("--off=").split(",", false):
 				settings[k] = false
@@ -493,7 +496,17 @@ func is_offline_session() -> bool:
 
 
 func games() -> Array:
-	return _games.values()
+	return _games.values().filter(func(g): return g.version == version)
+
+
+## Games on the network this copy cannot join: another version. What one of the
+## two does not know the other draws wrong (a changed ship's doors, v0.23).
+func other_games() -> Array:
+	return _games.values().filter(func(g): return g.version != version)
+
+
+func other_version(g: Dictionary) -> String:
+	return "%s has %s, you have %s. Everyone needs the same version." % [g.name, g.version, version]
 
 
 # --- Player list ------------------------------------------------------------
@@ -507,7 +520,7 @@ func _on_connected_to_server() -> void:
 	# ENet's 30 s default (QA r17). Not sooner: a host generating a big galaxy
 	# stalls up to ~10 s and must not lose its players.
 	_last_beat = Time.get_ticks_msec()
-	_register.rpc_id(1, player_name, race)
+	_register.rpc_id(1, player_name, race, version)
 	session_started.emit()
 
 
@@ -543,10 +556,14 @@ static func free_name(typed: String, taken: Array) -> String:
 
 
 @rpc("any_peer", "reliable")
-func _register(name: String, picked := "human") -> void:
+func _register(name: String, picked := "human", theirs := "") -> void:
 	if not multiplayer.is_server():
 		return
 	var id := multiplayer.get_remote_sender_id()
+	if theirs != version:   # joined by a typed address: the list does not offer such a game
+		_refused.rpc_id(id, {"name": "This game", "version": version})
+		return
+	print("VERSION let in %s" % name)
 	_drop_silent(name.strip_edges().left(24), id)
 	players[id] = free_name(name.strip_edges().left(24), players.values())
 	races[id] = picked if Skill.RACES.has(picked) else "human"
@@ -555,6 +572,12 @@ func _register(name: String, picked := "human") -> void:
 	names[id] = players[id]
 	friend_in.emit(id)
 	players_changed.emit()
+
+
+@rpc("authority", "reliable")
+func _refused(g: Dictionary) -> void:
+	print("VERSION refused: ", other_version(g))
+	_fail(other_version(g))
 
 
 ## Host: whoever ever joined, by id; kept after they leave, so a friend who
@@ -605,6 +628,7 @@ func start_listening() -> void:
 func _announce() -> void:
 	var msg := JSON.stringify({
 		"p": PROTOCOL,
+		"v": version,
 		"name": "%s's game" % player_name,
 		"port": GAME_PORT,
 		"players": players.size(),
@@ -676,7 +700,7 @@ func _poll_discovery() -> void:
 		var data := _listener.get_packet().get_string_from_utf8()
 		var ip := _listener.get_packet_ip()
 		var msg = JSON.parse_string(data)
-		if typeof(msg) != TYPE_DICTIONARY or msg.get("p") != PROTOCOL:
+		if typeof(msg) != TYPE_DICTIONARY or not str(msg.get("p", "")).begins_with("light-chasers/"):
 			continue
 		var key := "%s:%d" % [ip, int(msg.get("port", GAME_PORT))]
 		if not _games.has(key):
@@ -687,6 +711,7 @@ func _poll_discovery() -> void:
 			"name": str(msg.get("name", "Game")),
 			"players": int(msg.get("players", 0)),
 			"mode": str(msg.get("mode", "test")),
+			"version": str(msg.get("v", "an older version")),
 			"seen": now,
 		}
 	for key in _games.keys():

@@ -101,7 +101,7 @@ func _build_ui() -> void:
 	box.add_child(title)
 	var version := Label.new()
 	version.name = "Version"
-	version.text = "%s · everyone in a match needs the same version" % Net.VERSION
+	version.text = "%s · everyone in a match needs the same version" % Net.version
 	version.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	version.add_theme_font_size_override("font_size", 15)
 	version.modulate = Color(1, 1, 1, 0.7)
@@ -1013,6 +1013,11 @@ func _refresh_games(games: Array) -> void:
 		_refresh_fleet()
 	for c in _game_list.get_children():
 		c.queue_free()
+	for g in Net.other_games():
+		var other := Label.new()
+		other.text = Net.other_version(g)
+		other.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_game_list.add_child(other)
 	if games.is_empty():
 		var none := Label.new()
 		none.text = "None yet. SKIRMISH or GALAXY MATCH starts one."
@@ -1026,6 +1031,9 @@ func _refresh_games(games: Array) -> void:
 		_game_list.add_child(b)
 
 
+var _told_version := false   # once; the second press starts a game of your own
+
+
 func _on_play() -> void:
 	_set_buttons(false)
 	var games := Net.games()
@@ -1033,7 +1041,11 @@ func _on_play() -> void:
 		_set_status("Looking for games...")
 		await get_tree().create_timer(SEARCH_TIME).timeout
 		games = Net.games()
-	if games.is_empty():
+	if games.is_empty() and not Net.other_games().is_empty() and not _told_version:
+		_told_version = true
+		_set_status(Net.other_version(Net.other_games()[0]) + " Press again to start your own.")
+		_set_buttons(true)
+	elif games.is_empty():
 		_start_host()
 	else:
 		_start_join(games[0].ip, games[0].port)
