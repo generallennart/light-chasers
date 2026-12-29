@@ -3066,6 +3066,14 @@ static func first_danger(things: Array, at: Vector3, vel: Vector3) -> String:
 		if vel.length() > 20.0 and vel.angle_to(way) < deg_to_rad(35.0) and d / vel.length() < best_t:
 			best = t[0]
 			best_t = d / vel.length()
+	# Three ore clusters are what an orange dwarf is about: their name comes first,
+	# until a danger is the nearer thing on your course (vision, 29 Dec).
+	var ore := INF
+	for t: Array in things:
+		if t[0] == PhenomenaArt.ORE_LINE:
+			ore = minf(ore, at.distance_to(t[1]))
+	if ore < INF and (best == "" or best_t * vel.length() > ore):
+		return PhenomenaArt.ORE_LINE
 	return best if best != "" else near_deadly[0] if near_deadly[0] != "" else near[0]
 
 
@@ -3265,7 +3273,7 @@ func _declutter_labels() -> void:
 	else:
 		var flies: Node3D = Clarity.me_ship if is_instance_valid(Clarity.me_ship) else null
 		var things: Array = items.filter(func(i: Array) -> bool: return " · " in i[1].text).map(func(i: Array) -> Array: return [i[1].text, _named_at(i[1])])
-		if not items.any(func(i: Array) -> bool: return i[1].text == _first):
+		if _first == PhenomenaArt.ORE_LINE or not items.any(func(i: Array) -> bool: return i[1].text == _first):
 			_first = first_danger(things, cam.global_position, flies.velocity if flies else Vector3.ZERO)
 		if flies:
 			var nose: Vector3 = -flies.global_basis.z
