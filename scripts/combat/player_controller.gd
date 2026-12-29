@@ -3928,9 +3928,9 @@ func _walk_hud(ship: Node, target: int) -> String:
 	var lt := Interior.tile_of(_walk_pos)
 	var lad := []
 	if Interior.has_ladder(ship, lt, 1):
-		lad.append(["{ladder_up}", "up to " + Clarity.deck_name(lt.y + 1)])
+		lad.append(["{ladder_up}", "up to " + DesignLib.deck_name(lt.y + 1)])
 	if Interior.has_ladder(ship, lt, -1):
-		lad.append(["{ladder_down}", "down to " + Clarity.deck_name(lt.y - 1)])
+		lad.append(["{ladder_down}", "down to " + DesignLib.deck_name(lt.y - 1)])
 	if not lad.is_empty():
 		var row: String = lad[0][0] + ": " + lad[0][1]
 		if lad.size() > 1:

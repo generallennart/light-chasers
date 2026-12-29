@@ -34,12 +34,6 @@ static var view_far := 0.0
 
 ## A distance as every sign writes it: "720 m", and from a kilometre on
 ## "1.7 km", on every plate and label (vision, 29 Dec).
-## The one name of a deck, in the builder and aboard (vision, 29 Dec: 0 and +1 there,
-## DECK 1 and 2 here): the crew deck is the one the ship is built around. y as in a tile.
-static func deck_name(y: int) -> String:
-	return "CREW DECK" if y == 0 else "DECK %+d" % y
-
-
 static func metres(d: float) -> String:
 	return "%.1f km" % (d / 1000.0) if roundf(d) >= 1000.0 else "%d m" % roundi(d)
 

@@ -2377,7 +2377,7 @@ func _deck_word(t) -> String:
 	var r := Interior.deck_range(_ship)
 	if r.y <= r.x:
 		return ""
-	return Clarity.deck_name(t.y)
+	return DesignLib.deck_name(t.y)
 
 
 ## What is empty, by name (vision r12: "EMPTY must say what is empty"):

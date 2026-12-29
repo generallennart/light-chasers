@@ -182,8 +182,8 @@ func deck_words() -> String:
 		return ""
 	var pk := _peek()
 	if pk != -999:
-		return "SHOWING %s (%s)" % [Clarity.deck_name(pk), "above" if pk > m else "below"]
-	return Clarity.deck_name(m)
+		return "SHOWING %s (%s)" % [DesignLib.deck_name(pk), "above" if pk > m else "below"]
+	return DesignLib.deck_name(m)
 
 
 func _draw() -> void:

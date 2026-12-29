@@ -534,7 +534,7 @@ func _deck_stack(ship: Node, p: Vector2) -> float:
 		var b := Rect2(Vector2(at.x, y), Vector2(w, h))
 		var lit := d == mine
 		draw_rect(b, Color(0.85, 0.93, 1.0, 0.95) if lit else Color(0.2, 0.24, 0.3, 0.9))
-		var words := Clarity.deck_name(d)
+		var words := DesignLib.deck_name(d)
 		if lit:
 			words += "  YOU"
 		elif d == peek:
