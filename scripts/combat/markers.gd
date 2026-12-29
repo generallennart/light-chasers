@@ -64,6 +64,11 @@ func _draw() -> void:
 		_draw_mouths(cam, font, me.get("team", 0))
 	var my_team: int = me.get("team", 0)
 	var my_ship = arena.ships.get(me.get("ship", 0), arena.ships.get(me.get("walk", 0)))
+	_own = _own_box(cam, my_ship) if my_ship and controller.overlooks(my_ship, str(me.get("seat", ""))) else Rect2()
+	if _own.has_area():
+		Clarity.own_ship_rect = _own   # a world's name keeps off it too
+		Clarity.own_ship_frame = Engine.get_process_frames()
+	names_said.clear()
 	var locked: int = my_ship.target_id if my_ship else 0
 	var t_now := Time.get_ticks_msec() / 1000.0
 	var tgt_seen := false
@@ -244,12 +249,13 @@ func _draw() -> void:
 			var at := tp + Vector2(off, 4)
 			var bk := Clarity.bracket_now()   # its top 20 px are the name's
 			for cand: Vector2 in [tp + Vector2(off, 4), tp + Vector2(-off - tw, 4), tp + Vector2(-tw * 0.5, off + 14.0), tp + Vector2(-tw * 0.5, -off - 4.0), tp + Vector2(-tw * 0.5, off + 34.0), tp + Vector2(-tw * 0.5, -off - 24.0), tp + Vector2(-tw * 0.5, off + 54.0), tp + Vector2(off + 44.0, 4), tp + Vector2(-off - tw - 44.0, 4),
-					Vector2(bk.get_center().x - tw * 0.5, bk.end.y + 18.0), Vector2(bk.end.x + 10.0, tp.y + 4.0), Vector2(bk.position.x - tw - 10.0, tp.y + 4.0)]:
+					Vector2(bk.get_center().x - tw * 0.5, bk.end.y + 18.0), Vector2(bk.end.x + 10.0, tp.y + 4.0), Vector2(bk.position.x - tw - 10.0, tp.y + 4.0),
+					Vector2(bk.get_center().x - tw * 0.5, bk.end.y + 44.0), Vector2(bk.get_center().x - tw * 0.5, bk.position.y - 8.0)]:
 				var cr := Rect2(cand + Vector2(-2, -13), Vector2(tw + 4.0, 17.0))
-				if on_corner(cr, bk):
-					continue   # never across the bracket's corners (vision 25 Dec)
+				if on_corner(cr, bk) or _on_other(cr, cam.unproject_position(tgt.global_position)):
+					continue   # never across the bracket's corners (vision 25 Dec), nor a mark of the ship beside it (29 Dec)
 				# Gun view: the sight sits at screen centre; keep the name off it.
-				var sight := Clarity.gun_pov and Clarity.at_gun and cr.grow(28.0).has_point(Clarity.gun_sight_at)
+				var sight := Clarity.gun_pov and Clarity.at_gun and cr.grow(6.0 if _own.has_area() else 28.0).has_point(Clarity.gun_sight_at)
 				if not sight and not _on_window(cr) and not _names_placed.any(func(n: Rect2) -> bool: return n.intersects(cr)) and not cr.grow(9.0).has_point(lead_p) and not Clarity.under_hud(cr) and Rect2(Vector2.ZERO, size).encloses(cr):
 					at = cand
 					break
@@ -282,6 +288,12 @@ func _draw() -> void:
 			draw_line(m + d * 8.0, m + d * 16.0, c, 3.0)
 
 
+## Does `r` lie on another ship's bracket than the one round `p`, or on my own ship
+## seen from outside?
+func _on_other(r: Rect2, p: Vector2) -> bool:
+	return r.intersects(_own) or _brackets.any(func(b: Rect2) -> bool: return b.get_center().distance_to(p) > 1.0 and b.grow(3.0).intersects(r))
+
+
 ## In a control room without a gun: the part a click would mark, right of the cross,
 ## and whether it lies DEEP (weapons, 29 Dec: a marked bridge behind everything
 ## wasted all of a base's guns).
@@ -309,6 +321,12 @@ func _draw_would_mark(font: Font, my_ship: Node) -> void:
 		would_mark += " · " + deep
 	var w := font.get_string_size(would_mark, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
 	var box := Rect2(size * 0.5 + Vector2(16, 9), Vector2(w + 12.0, 21.0))   # over the cross stand the plates
+	var on: Vector2 = get_viewport().get_camera_3d().unproject_position(t.global_position)
+	for at: Vector2 in [Vector2(16, 9), Vector2(-28.0 - w, 9), Vector2(-w * 0.5 - 6.0, 34), Vector2(-w * 0.5 - 6.0, -40)]:
+		var free := Rect2(size * 0.5 + at, box.size)
+		if not _on_other(free, on) and not _names_placed.any(func(q: Rect2) -> bool: return q.intersects(free)):
+			box = free
+			break
 	would_box = box
 	draw_rect(box, Color(0.02, 0.03, 0.06, 0.82))
 	draw_string(font, box.position + Vector2(6, 15), would_mark, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color.WHITE)
@@ -334,6 +352,26 @@ const EDGE_APART := 14.0   # px between two arrows with their names, or nobody k
 
 func _edge_taken(r: Rect2, words: bool) -> bool:
 	return Clarity.under_hud(r) or words and (on_line(_pulls, r) or on_incoming(r) or _on_window(r)) or _edge_used.any(func(u: Rect2) -> bool: return u.grow(EDGE_APART).intersects(r))
+
+
+## My own ship as the control room without a gun sees it: whole, no name lies on it
+## (vision, 29 Dec). Empty at every other seat.
+var _own := Rect2()
+var names_said: Array[Rect2] = []   # guard: the ships' names of this frame
+
+func _own_box(cam: Camera3D, ship: Node) -> Rect2:
+	var out := Rect2()
+	for i in ship.types.size():
+		if ship.part_gone(i):
+			continue
+		var half := Vector3(ship.sizes[i]) * Unit.CELL * 0.5
+		for k in 8:
+			var at: Vector3 = ship.global_transform * (ship.cell_pos(i) + half * Vector3(1 if k & 1 else -1, 1 if k & 2 else -1, 1 if k & 4 else -1))
+			if cam.is_position_behind(at):
+				continue
+			var q := cam.unproject_position(at)
+			out = Rect2(q, Vector2.ONE) if not out.has_area() else out.expand(q)
+	return out
 
 
 ## Which far enemies share an arrow at the edge (ShipPack.find_edge).
@@ -538,12 +576,17 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 	# (Under the bracket it steps below the Tab health bar, never across it.)
 	# In the gun view it also steps clear of the sight's arms (vision 23 Dec).
 	var reach := name_reach(p, r, Clarity.gun_sight_at if Clarity.gun_pov and Clarity.at_gun else Vector2.INF)
-	for lp: Vector2 in name_spots(p, r, reach, lw, health >= 0.0):
+	var spots := name_spots(p, r, reach, lw, health >= 0.0)
+	if _own.has_area():   # first over your own ship, else under it, with a line to its bracket
+		for k in 4:
+			for x: float in [-r, -lw * 0.5, r - lw]:
+				spots.append(Vector2(p.x + x, _own.position.y - 12.0 - 26.0 * k))
+	for lp: Vector2 in spots:
 		var lr := Rect2(lp + Vector2(0, -13), Vector2(lw, 16))
 		if sign_w > 0.0:   # as high as the sign, and as much farther from the bracket
 			lp.y += -5.0 if lp.y < p.y else 5.0
 			lr = Rect2(lp + Vector2(0, -18), Vector2(lw, TeamSign.SIDE))
-		if Clarity.under_hud(lr) or on_incoming(lr) or _on_window(lr) or lr.position.x < 4.0 or lr.end.x > size.x - 4.0 or lr.position.y < 4.0 or lr.end.y > size.y - 4.0:
+		if lr.grow(3.0).intersects(_own) or Clarity.under_hud(lr) or on_incoming(lr) or _on_window(lr) or lr.position.x < 4.0 or lr.end.x > size.x - 4.0 or lr.position.y < 4.0 or lr.end.y > size.y - 4.0:
 			continue
 		# Names never pile up: each takes a free place this frame (vision r11).
 		var plate := lr.grow_individual(5.0, 2.0, 5.0, 1.0)
@@ -559,6 +602,7 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 		if taken:
 			continue
 		_names_placed.append(plate)
+		names_said.append(plate)
 		Clarity.add_mark(plate)   # world labels and their leaders keep off it
 		# Every name stands on a plate (an edge alone is weak over a star or a
 		# bright cloud), near-black so it melts into dark sky; the target stands

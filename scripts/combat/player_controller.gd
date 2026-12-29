@@ -2468,6 +2468,8 @@ func _process(delta: float) -> void:
 	_seat_sound = seat_snd
 	var fs = arena.ships.get(_my().get("ship", 0))
 	Clarity.fight_now = fs != null and fs.alive and _my().get("seat", "") != "" and float(_my().get("dead", 0.0)) <= 0.0 and ShipSystems.in_fight(fs, arena)
+	var left: Node = Closing.mine(arena, _my()) if _my().get("eva", false) else null
+	Clarity.suit_fight = left != null and ShipSystems.in_fight(left, arena)
 	var aboard = fs if fs != null else arena.ships.get(_my().get("walk", 0))
 	Clarity.docked_now = aboard != null and aboard.alive and not Clarity.fight_now and arena.economy != null and not ShipSystems.in_fight(aboard, arena) \
 			and (arena.economy.docked_base(aboard) != null or arena.economy.merchants != null and arena.economy.merchants.docked(aboard) >= 0)
@@ -2545,6 +2547,10 @@ func _process(delta: float) -> void:
 	elif _dead_since >= 0.0:
 		# Dead: status lines sit right under the death text, top left.
 		Clarity.under_globe = _hud.position.y + _hud.get_minimum_size().y + 22.0
+		Clarity.under_globe_x = 20.0
+	elif _my().get("eva", false):
+		# Outside: under the suit's air, top left; the middle is your own body.
+		Clarity.under_globe = 92.0 + Clarity.top_reserved
 		Clarity.under_globe_x = 20.0
 	elif _my().get("walk", 0) != 0:
 		# Walking inside: the room view owns the middle; status lines go to
@@ -4245,13 +4251,13 @@ var _room_eye := -1
 var _room_eye_ship := 0
 var _room_eye_t := -99.0
 
-## A control room that runs no gun sees the whole fight from outside its ship, and
+## A control room that runs no gun and no mining laser sees the whole fight from outside its ship, and
 ## a click marks what the crew's guns go for (vision, 29 Dec).
 const OVER_BACK := 4.7   # radii of the ship behind it
 const OVER_UP := 1.1     # and above it
 
 func overlooks(ship: Node, seat: String) -> bool:
-	return seat == "control" and ship != null and eye_gun(ship, seat) < 0 and ControlLinks.guns_at(ship, seat).is_empty()
+	return seat == "control" and ship != null and eye_gun(ship, seat) < 0 and ControlLinks.guns_at(ship, seat).is_empty() and HandCut.lasers(ship).is_empty()
 
 
 ## The part under the sight, or the ship nearest to it when the sight is beside

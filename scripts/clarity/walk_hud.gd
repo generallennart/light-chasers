@@ -334,12 +334,21 @@ func _draw_outside() -> void:
 	var at := Vector2(18.0, 14.0 + Clarity.top_reserved)
 	var title := "OUTSIDE   any shot close by kills"
 	var tw := _font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
-	var plate := Rect2(at - Vector2(8.0, 4.0), Vector2(tw + 16.0, 54.0))
-	draw_style_box(_plate_box(), plate)
+	var warn := 28.0 if Clarity.suit_fight else 0.0   # room for the triangle: the plate grows to the right, the air stays where it is
+	var plate := Rect2(at - Vector2(8.0, 4.0), Vector2(tw + 16.0 + warn, 54.0))
+	if Clarity.suit_fight:   # a warning while there is somebody to fire that shot
+		draw_rect(plate, DANGER_PLATE)
+		draw_rect(plate, COL.fire, false, 3.0)
+		var m := at + Vector2(11.0, 10.0)
+		draw_colored_polygon(PackedVector2Array([m + Vector2(0, -11), m + Vector2(11, 8), m + Vector2(-11, 8)]), COL.fire)
+		draw_line(m + Vector2(0, -4.5), m + Vector2(0, 2.5), Color.BLACK, 2.5)
+		draw_circle(m + Vector2(0, 5.5), 1.5, Color.BLACK)
+	else:
+		draw_style_box(_plate_box(), plate)
 	Clarity.add_block(plate)
 	Clarity.top_plate = plate
 	Clarity.top_plate_frame = Engine.get_process_frames()
-	_text(at + Vector2(0, 16.0), title, 18, Color(0.85, 0.93, 1.0))
+	_text(at + Vector2(warn, 16.0), title, 18, Color(0.85, 0.93, 1.0))
 	_bar(at + Vector2(0, 26.0), "SUIT AIR", air / Eva.AIR_SECS, Color("8ccbff"), low)
 	_text(at + Vector2(176.0, 40.0), "%d s" % ceili(air), 15, Outside.AMBER if low else Color.WHITE)
 	# What saves your life stands where the eye is, large, at INCOMING's height
