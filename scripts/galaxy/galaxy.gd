@@ -1872,7 +1872,7 @@ func jump_fuel_ok(ship: Node) -> bool:
 	if not multiplayer.is_server():
 		# Tanks and stores live on the host: a friend read "60 s" with fuel aboard.
 		var e: Array = eco.view.snap.get("ships", {}).get(ship.ship_id, [])
-		return e.size() < 10 or Economy.fuel_jumps(int(e[9]), float(e[3]), jump_volatiles(ship)) > 0
+		return e.size() < 10 or int(e[9]) > 0 or float(e[3]) >= jump_volatiles(ship)
 	return eco.has_fuel(ship, jump_volatiles(ship))
 
 
