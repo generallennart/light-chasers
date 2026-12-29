@@ -273,6 +273,10 @@ func _ready() -> void:
 			var rl: Node = load("res://scripts/dev/refit_lan_test.gd").new()
 			rl.arena = self
 			add_child(rl)
+		if a.begins_with("--refit-play="):
+			var rp: Node = load("res://scripts/dev/refit_play_test.gd").new()
+			rp.arena = self
+			add_child(rp)
 		if a.begins_with("--refit-test"):
 			var rt: Node = load("res://scripts/dev/refit_test.gd").new()
 			rt.arena = self

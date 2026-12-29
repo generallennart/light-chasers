@@ -81,7 +81,7 @@ func _same() -> void:
 
 ## A ship with a life behind it, then nothing is fitted to it.
 func _used(n: String) -> void:
-	var id: int = arena.spawn_design(0, n, Vector3(900, 700, 300), 0.7, 0, DesignLib.get_design(n), 0)
+	var id: int = arena.spawn_design(0, n, Vector3(900, 700 + 400 * ["Ranger", "Vanguard", "Citadel"].find(n), 300), 0.7, 0, DesignLib.get_design(n), 0)
 	await get_tree().create_timer(1.0).timeout
 	var s: Node = arena.ships[id]
 	for i in s.types.size():
