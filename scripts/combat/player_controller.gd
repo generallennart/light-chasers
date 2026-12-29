@@ -2067,6 +2067,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif _is_key(event, "race") and _my().get("walk", 0) != 0 and Skill.race(_my()).has("seal"):
 		if arena.seal_wait > 0.0:
 			arena._tile_notice("CRYSTAL", "you can close a room again in %d s" % ceili(arena.seal_wait))
+			Sfx.refused()
 		else:
 			_call("close_room", [])
 	elif (_is_key(event, "ladder_up") or _is_key(event, "ladder_down")) and _my().get("walk", 0) != 0:
@@ -5782,6 +5783,7 @@ func _pilot_input(ship: Node, delta: float) -> Dictionary:
 		else:
 			var why: String = arena.galaxy.lock_lost_words(ship, gone) if arena.galaxy else ""
 			_show_notice(why if why != "" else "Lock lost: back to free flight (right click locks again)")
+			Sfx.ui("lock_off", Sfx.level("lock_off") + 4.0)   # ui() takes 4 off
 	if _lock_on:
 		_lock_was = ship.target_id
 	for h in held_keys.keys():
@@ -5903,6 +5905,7 @@ func _pilot_toggle_lock() -> void:
 	if pick == 0:
 		_no_lock = CloakWords.no_lock(ship, arena)
 		_show_notice(_no_lock)
+		Sfx.refused()
 		return
 	if pick != ship.target_id:
 		_call("lock_target", [ship.ship_id, pick])

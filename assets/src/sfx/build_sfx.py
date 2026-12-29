@@ -8,8 +8,10 @@ SR = 44100
 LIB = sys.argv[1]; OUT = sys.argv[2]; ONLY = set(sys.argv[3:])
 
 def load(rel):
-    p = os.path.join(LIB, rel)
-    r = subprocess.run(["ffmpeg", "-v", "quiet", "-i", p, "-ac", "1", "-ar", str(SR), "-f", "f32le", "-"], capture_output=True)
+    # "file.mp3#L" = its left channel alone, for a recording whose two sides cancel each other out in mono
+    one = rel.endswith("#L")
+    p = os.path.join(LIB, rel.removesuffix("#L"))
+    r = subprocess.run(["ffmpeg", "-v", "quiet", "-i", p] + (["-af", "pan=mono|c0=c0"] if one else ["-ac", "1"]) + ["-ar", str(SR), "-f", "f32le", "-"], capture_output=True)
     x = np.frombuffer(r.stdout, dtype=np.float32).astype(np.float64)
     if len(x) == 0:
         raise SystemExit("empty: " + rel)
@@ -1090,3 +1092,5 @@ out("shield_back", [[L(S("Electric, Switch ON OFF, power, turn-on, medium freque
 # ==== after v0.21: a saw's arm is shot off (28 Dec, specs/saw-look-plan.md) ==========================
 # Its disc comes off the axle and sails away: metal lets go (a hubcap), and the free saw's own whirr falls and thins out.
 out("saw_disc_off", [[L(S("EFX INT Metal Impact Hubcap Rolling Ring Out 03 C"), dur=0.5, pitch=p, hp=220, fout=0.35, sat=6, snap=True), L(F("dg", 512992), start=15.0, at=0.06, dur=1.5, glide=(0.95, 0.32), hp=250, gain=-3, env=[(0, 1.0), (0.5, 0.9), (1.5, 0.15)], fin=0.02, fout=0.4, notch=(398.0,))] for p in (1.0, 0.92)], tilt=(0.4, 0.5), peak=-3.0)
+# Your lock on a target is gone and you did not let go: a breaker drops out, softly.
+out("lock_off", [[L(F("v22", 829850), dur=0.3, pitch=0.7, hp=220, lp=3500, fout=0.2, snap=True)]], tilt=(0.5, 0.5), peak=-3.0)
