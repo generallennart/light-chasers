@@ -365,7 +365,7 @@ func _ship(s: Dictionary, local: Vector3, team: int, design: String) -> Node:
 
 
 ## --wake-look=DIR (needs a screen, no --spectate, --fixed-fps 20): the same view asleep
-## and awake, a picture and the time of a frame each. env STAR, SPOTS=in,rim,fog,gate.
+## and awake, a picture and the time of a frame each. env STAR, SPOTS=near,mid,far,in,rim,gate,map,steps.
 func _look(s: Dictionary) -> void:
 	var dir := ""
 	for x in OS.get_cmdline_user_args():
@@ -427,6 +427,18 @@ func _look(s: Dictionary) -> void:
 			rules._hud.map_mode = 1
 			await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png("%s/map.png" % dir)
+		return
+	if want == "steps":   # its waking, seen from near, in seconds from the flare
+		for a: float in [-20.0, -5.0, -1.0, 0.8, 1.6, 2.4, 4.5, 280.0]:
+			for k in 12:
+				w["t0"] = ph.clock() - a
+				w["told"] = w.t0
+				me.global_position = s.offset + spots.near[0]
+				me.velocity = Vector3.ZERO
+				me.look_at(s.offset + w.at, Vector3.UP)
+				me.hp = me.max_hp.duplicate()
+				await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png("%s/step_%05.1f.png" % [dir, a + 20.0])
 		return
 	for name_ in spots:
 		if want != "" and not name_ in want.split(","):

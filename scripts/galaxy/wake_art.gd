@@ -1,7 +1,7 @@
 class_name WakeArt
 extends Node3D
-## How a nursery's sleeping stars look (WakeStar says when they wake): a lump of soot
-## with embers in its cracks, awake a small pale sun with its light round it.
+## How a nursery's sleeping stars look (WakeStar says when they wake): a young star
+## wound up in dust, awake a small warm sun with its light round it.
 
 const BODY := preload("res://assets/shaders/wake_star.gdshader")
 const GLOW := preload("res://assets/shaders/wake_glow.gdshader")
@@ -18,8 +18,8 @@ static func make(s: Dictionary) -> WakeArt:
 		var sm := SphereMesh.new()
 		sm.radius = 1.0
 		sm.height = 2.0
-		sm.radial_segments = 48
-		sm.rings = 24
+		sm.radial_segments = 96
+		sm.rings = 48
 		ball.mesh = sm
 		ball.scale = Vector3.ONE * WakeStar.R
 		ball.position = w.at
@@ -57,7 +57,7 @@ func update(s: Dictionary, t: float) -> void:
 		var h := WakeStar.heat(w, t)
 		var p: Array = _stars[i]
 		p[0].set_shader_parameter("heat", h)
-		p[0].set_shader_parameter("ember", 1.0 if WakeStar.sleeps(w, t) else 0.2)
+		p[0].set_shader_parameter("ember", 0.2 if t > float(w.t0) + WakeStar.BURN and not WakeStar.sleeps(w, t) else 1.0)
 		p[1].set_shader_parameter("heat", h)
 		p[2].visible = h > 0.0
 		p[3].text = WakeStar.label(w, t)
