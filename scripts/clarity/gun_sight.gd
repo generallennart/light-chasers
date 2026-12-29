@@ -178,6 +178,8 @@ var far_said := ""   # guard: the line about far shots, as written
 ## At an Outpost's roof guns, a part chosen, and nobody near enough to hit one
 ## (BattleStations.scatter; vision, 29 Dec: the seat says the truth).
 static func far_words(arena_: Node, ship: Node, guns: Array, t: Node) -> String:
+	if t != null and t.alive and ship.target_module >= 0 and BattleStations.no_part(ship, t):
+		return "SMALL SHIP: SHOTS HIT IT, NOT THE PART YOU CHOSE"
 	if t == null or not t.alive or ship.target_module < 0 or not guns.any(func(i: int) -> bool: return ship.hp[i] > 0.0 and BattleStations.scatter(ship, i, arena_) > 0.0 \
 			and ship.global_position.distance_to(t.global_position) <= Gunnery.reach_on(ship, i, t)):
 		return ""

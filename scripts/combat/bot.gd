@@ -425,6 +425,12 @@ static func _aim_part(ship: Node, seat: String, weapon: String, target: Node, ar
 	var m := -1
 	if not (arena._has_human(ship.ship_id) and ship.target_module >= 0):
 		m = BotAim.part_for(ship, seat, BotAim.effect_gun(ship, seat, weapon), target, arena)
+	elif BattleStations.no_part(ship, target):   # a person's mark: the staff keep to a part of their own
+		var own: Array = ship.get_meta("own_" + seat, [-1, 0])
+		if own[1] != target.ship_id or own[0] < 0 or target.hp[own[0]] <= 0.0:
+			own = [_staff_part(ship, target), target.ship_id]
+			ship.set_meta("own_" + seat, own)
+		m = own[0]
 	ship.seat_part[seat] = [m, target.ship_id, Engine.get_physics_frames()]
 	return m
 
