@@ -273,7 +273,7 @@ static func leave_asks(free: bool, host: bool, others: int) -> String:
 		return ""
 	if host and others > 0:
 		return "Click again: it ends for everybody (%d)" % (others + 1)
-	return "Click again: this match is over" if host else "Click again to leave your team"
+	return "Click again: this match is over" if host else "Click again: the others play on"
 
 
 ## One wrong click used to end the evening of everybody in the match: a match
