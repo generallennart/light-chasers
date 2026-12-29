@@ -21,6 +21,14 @@ func _ready() -> void:
 		_field_client.call_deferred()
 	elif role.begins_with("carryhost"):
 		_carry_host.call_deferred(role.get_slice(":", 1), role.get_slice(":", 2) if role.get_slice_count(":") > 2 else "", not role.ends_with(":stay"))
+	elif role.begins_with("fight"):   # fighthost:MY SHIP:THEIR SHIP, fightclient
+		var hand: Node = load("res://scripts/dev/strange_fight.gd").new()
+		hand.arena = arena
+		hand.who = "team 0" if role.begins_with("fighthost") else "team 1"
+		add_child(hand)
+		if role.begins_with("fighthost"):
+			hand.stage.call_deferred(role.get_slice(":", 1), role.get_slice(":", 2))
+		hand.fly.call_deferred()
 	elif role == "carryclient":
 		_carry_client.call_deferred()
 	elif role == "flyhost":

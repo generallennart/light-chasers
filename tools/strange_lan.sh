@@ -31,6 +31,16 @@ if [[ "${2:-}" == field ]]; then   # one ore field turns with the star; who join
   [[ -n "$A" && "$A" == "$B" ]] && { echo "STRANGE LAN TEST PASSED (field)"; exit 0; }
   echo "STRANGE LAN TEST FAILED (field)"; exit 1
 fi
+if [[ "${2:-}" == fight ]]; then   # two people of two teams over the field that turned
+  H=/tmp/lc_fight_host$LC_TAG.log; C=/tmp/lc_fight_client$LC_TAG.log
+  "$GODOT" --headless --path "$ROOT" -- --host --galaxy --bots=0 --pirates=0 --name=HostBot "--strange-lan=fighthost:${3:-Reclaimer}:${4:-Vanguard}" > $H 2>&1 &
+  HOST=$!; sleep 12
+  timeout 330 "$GODOT" --headless --path "$ROOT" -- --join=127.0.0.1 --name=ClientBot --strange-lan=fightclient > $C 2>&1 & CL=$!
+  for _ in $(seq 340); do kill -0 $HOST 2>/dev/null || break; grep -aqE "SCRIPT ERROR: [^C]" $H $C && break; sleep 1; done; sleep 1; kill $HOST $CL 2>/dev/null; wait 2>/dev/null
+  grep -ah "^FIGHT" $H; echo "-- the friend's game"; grep -ah "^FIGHT" $C; grep -ah "SCRIPT ERROR" -A2 $H $C | head -12
+  grep -q "^FIGHT END" $H && { echo "STRANGE LAN TEST PASSED (fight)"; exit 0; }
+  echo "STRANGE LAN TEST FAILED (fight)"; exit 1
+fi
 if [[ "${2:-}" == carry ]]; then   # one flies, one carries batteries for three minutes in the wind
   H=/tmp/lc_carry_host$LC_TAG.log; C=/tmp/lc_carry_client$LC_TAG.log
   "$GODOT" --headless --path "$ROOT" -- --host --galaxy --bots=0 --name=HostBot "--strange-lan=carryhost:${3:-Vanguard}:${4:-}:${5:-}" > $H 2>&1 &

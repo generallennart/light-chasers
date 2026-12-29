@@ -121,7 +121,7 @@ func _ready() -> void:
 	var bad := 0
 	for r in runs:
 		print("CROSS %s seed %d %s %s: %s in %.0f s, %.0f km apart, flew %.0f km, top %.0f m/s, slow %.0f s, hull lost %.0f%%, in %s" % [r.s.type, int(g.data.seed), r.who, "clear way" if r.way else "straight",
-			"DIED" if r.died else ("there" if r.done else "NOT THERE"), r.t, r.far / 1000.0, r.path / 1000.0, r.top, r.slow, 100.0 * (1.0 - r.hp_now / r.hp), r.zone] + ("; first hurt: " + r.harm if r.has("harm") else ""))
+			"DIED" if r.died else ("there" if r.done else "NOT THERE"), r.t, r.far / 1000.0, r.path / 1000.0, r.top, r.slow, 100.0 * (1.0 - r.hp_now / r.hp), r.zone] + ("; first hurt: " + r.harm if r.has("harm") else "") + ("; %.0f s of the wind's clock" % r.bare if r.get("bare", 0.0) > 0.0 else ""))
 	for k in range(0, runs.size(), 2):
 		var x: Dictionary = runs[k]
 		var y: Dictionary = runs[k + 1]
@@ -175,6 +175,7 @@ func _start(s: Dictionary, a: Vector3, b: Vector3, ship: String, up: float) -> D
 func _steer(s: Dictionary, b: Vector3, r: Dictionary) -> void:
 	if r.done or not is_instance_valid(r.me) or not r.me.alive:
 		return
+	r["bare"] = maxf(float(r.get("bare", 0.0)), rules.galaxy.phenomena.bare_secs(r.me.ship_id))   # the strange wind's clock
 	if r.has("ore"):
 		_mine_trip(s, b, r)
 		return
