@@ -206,7 +206,7 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 		if not s.homes.is_empty():
 			# Start help by home type (SystemTypes.HOME_HELP; lobby scale).
 			var help: Array = ST.home_help(s.type)
-			var k := float(settings.get("home_boost", 1.0))
+			var k := 0.0 if "--no-home-help" in OS.get_cmdline_user_args() else float(settings.get("home_boost", 1.0))
 			s["home_boost"] = float(help[0]) * k
 			s["home_spares"] = int(round(float(help[1]) * k))
 			s["home_scout"] = bool(help[2]) and k > 0.0
