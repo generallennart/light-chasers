@@ -5975,6 +5975,8 @@ var _bar_lift := 0.0     # half screen heights your ship is raised by to clear t
 var _back_tele := 0.0
 var _back_want := Quaternion.IDENTITY   # last frame's goal
 var _back_at := Vector3.ZERO   # ... and where it had your ship on screen
+var _chase_in := Vector2i(-1, -1)   # [ship, its system] the view last stood behind
+var _arrive_snap := 0.0
 var _chase_snap := false       # the new view starts at its goal at once: the glide does the easing
 var _out_rot := Quaternion.IDENTITY   # last frame's camera
 var _out_at := Vector3.ZERO
@@ -6269,7 +6271,15 @@ func _chase_cam(ship: Node, delta: float) -> Transform3D:
 	var r: float = ship.radius
 	var want: Transform3D
 	var zm: float = _zoom
-	var snap := _chase_snap
+	# Out of a jump the view stands behind the ship at once: turning there
+	# whipped the whole sky past in a fifth of a second. A client may hear of
+	# the new system a tick before the new heading, so for a moment.
+	var here := Vector2i(ship.ship_id, ship.system)
+	if here.x == _chase_in.x and here.y != _chase_in.y:
+		_arrive_snap = 0.15
+	_chase_in = here
+	_arrive_snap = maxf(0.0, _arrive_snap - delta)
+	var snap := _chase_snap or _arrive_snap > 0.0
 	_chase_snap = false
 	if acro and not pilot_locked():
 		# Free roll: the camera is fixed to the ship, rolls and loops with it.

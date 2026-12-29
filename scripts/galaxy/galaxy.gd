@@ -1978,7 +1978,6 @@ func on_jump(ship: Node, to := -1) -> void:
 	var side := inward.cross(Vector3.UP).normalized()
 	var spread := side * randf_range(-120.0, 120.0) + Vector3(0, randf_range(-40.0, 40.0), 0)
 	var arrive := _clear_arrival(gate + inward * JUMP_ARRIVE_IN + spread, inward, side, ship.radius, to)
-	var old_pos: Vector3 = ship.global_position
 	var old_xf: Transform3D = ship.global_transform
 	place(ship, to, arrive)
 	# Face inward from where place() really put the ship (system-local
@@ -1994,7 +1993,6 @@ func on_jump(ship: Node, to := -1) -> void:
 	ship.ang_velocity = Vector3.ZERO
 	_carry_along(ship, old_xf, from)   # crew on a spacewalk at the hull, as through a wormhole
 	arena.log_event("jump", {"ship": ship.display_name(), "team": ship.team, "from": system(from).name, "to": system(to).name})
-	_jump_flash.rpc(old_pos, arrive)
 	if arena.get("match_rules"):
 		arena.match_rules.on_jump(ship, from, to)
 
@@ -2025,15 +2023,6 @@ func _arrival_free(p: Vector3, inward: Vector3, r: float, sys := -1) -> bool:
 		if is_instance_valid(o) and o.alive and (sys < 0 or int(o.system) == sys) and o.global_position.distance_to(p) < o.radius + r + ARRIVE_CLEAR:
 			return false
 	return true
-
-
-@rpc("authority", "call_local", "unreliable")
-func _jump_flash(a: Vector3, b: Vector3) -> void:
-	if DisplayServer.get_name() == "headless":
-		return
-	if arena.has_method("_flash"):
-		arena._flash(a, Color("9fd8ff"), 40.0, 0.8)
-		arena._flash(b, Color("9fd8ff"), 40.0, 0.8)
 
 
 # --- Meteor fields ----------------------------------------------------------------
@@ -2173,14 +2162,12 @@ func _step_transit(s: Node, now: float) -> void:
 	var sys: int = m.from
 	var to: int = m.to
 	var out_dir: Vector3 = m.dir
-	var old: Vector3 = s.global_position
 	var arrive: Vector3 = to_world(to, m.exit) + out_dir * (WORMHOLE_REACH + s.radius + 60.0)
 	var old_xf: Transform3D = s.global_transform
 	place(s, to, arrive)
 	s.velocity = out_dir * maxf(float(m.speed), 40.0)
 	_carry_along(s, old_xf, sys)
 	arena.log_event("wormhole", {"ship": s.display_name(), "team": s.team, "from": system(sys).name, "to": system(to).name})
-	_jump_flash.rpc(old, arrive)
 	if arena.get("match_rules") and to != sys:
 		arena.match_rules.on_jump(s, sys, to)
 	for peer in arena.crew:
@@ -2216,6 +2203,9 @@ func worm_mouths() -> Array:
 func _worm_fx(ship_id: int, secs: float) -> void:
 	if DisplayServer.get_name() == "headless" or arena.controller == null:
 		return
+	var spin: JumpSpinup = arena.ships[ship_id].get_node_or_null("JumpSpinup") if arena.ships.has(ship_id) else null
+	if spin:
+		spin.expect(secs + 1.0)   # everyone who sees it leave or come out sees the ring
 	var me: Dictionary = arena.controller.my()
 	if me.get("ship", 0) == ship_id or me.get("walk", 0) == ship_id:
 		WormTransitFx.play(arena, secs, arena.ships.get(ship_id))
