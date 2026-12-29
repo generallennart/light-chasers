@@ -47,9 +47,8 @@ func _draw() -> void:
 		return
 	var info: Dictionary = hud.view.snap.get("posts", {}).get(p.ship_id, {})
 	var own: Array = info.get("own", [])
-	draw_rect(Rect2(Vector2.ZERO, size), BG)
-	draw_rect(Rect2(Vector2.ZERO, size), LINE, false, 2.0)
-	_t(Vector2(18, 30), p.mark_name().to_upper(), TEXT, 22)
+	_plate(Rect2(Vector2.ZERO, size), BG, Color(LINE, 0.45), 1, 6)
+	_title(Vector2(18, 32), p.mark_name().to_upper(), 24)
 	_t(Vector2(PW - 84, 30), "Y closes", DIM, 13)
 	var have: Dictionary = econ().team_refined(p.team)
 	var hx := 18.0
@@ -83,9 +82,9 @@ func _draw_row(r: Rect2, p: Node, what: String, own: Array, kit: bool) -> void:
 	var at := FieldPost.places(p, what)
 	var mine: Array = at.filter(func(pl): return pl in own)
 	var busy: bool = mine.any(func(pl): return _missing(p, pl) > 0)
-	draw_rect(r, Color(1, 1, 1, 0.09 if _over == what else 0.04))
+	_plate(r, MenuLook.KEY_OVER if _over == what else PANE)
 	if not mine.is_empty():
-		draw_rect(Rect2(r.position, Vector2(4, r.size.y)), ACCENT)
+		_plate(Rect2(r.position, Vector2(4, r.size.y)), ACCENT, Color.TRANSPARENT, 0, 2)
 	var title: String = a.name
 	if at.size() > 1 and not mine.is_empty():
 		title += "  %d of %d" % [mine.size(), at.size()]
@@ -109,9 +108,7 @@ func _draw_row(r: Rect2, p: Node, what: String, own: Array, kit: bool) -> void:
 	if word == "":
 		_button(b, "ADD", func(): econ().post_action.rpc_id(1, "buy", p.ship_id, what))
 	else:
-		draw_rect(b, Color(LINE, 0.4), false, 1.0)
-		var ww := _font.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
-		_t(b.position + Vector2((b.size.x - ww) * 0.5, 21), word, DIM, 13)
+		_off(b, word)
 
 
 func _work_line(p: Node, info: Dictionary) -> String:
