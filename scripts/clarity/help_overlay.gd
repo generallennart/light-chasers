@@ -97,6 +97,10 @@ func _draw() -> void:
 		_text(Vector2(r.get_center().x, r.position.y + 23.0), line, 16, ACCENT, true)
 
 
+func arena_ship() -> Node:
+	return controller.arena.ships.get(controller.my().get("ship", 0))
+
+
 ## The parts of the screen the help talks about: name -> [its rect, the point
 ## the line goes to, the words].
 func _spots(role: String) -> Dictionary:
@@ -110,7 +114,7 @@ func _spots(role: String) -> Dictionary:
 	var bar: Control = controller.get("ship_bar")
 	if bar and bar.visible:
 		var r := Rect2(bar.position, bar.size)
-		out["bar"] = [r, Vector2(r.end.x - 4.0, r.position.y + 14.0), "YOUR SHIP: who is aboard and every system. Trouble gets a bright frame. Hold TAB and point at one for details."]
+		out["bar"] = [r, Vector2(r.end.x - 4.0, r.position.y + 14.0), ("YOUR SHIP" if role != "command" else "YOUR BASE" if FieldPost.is_post(arena_ship()) else "YOUR OUTPOST") + ": who is aboard and every system. Trouble gets a bright frame. Hold TAB and point at one for details."]
 	var g: Control = controller._globe
 	if g and g.visible:
 		var r := Rect2(g.position, g.size)

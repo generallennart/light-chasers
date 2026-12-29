@@ -321,11 +321,20 @@ func _draw_command(ship: Node, cx: float, y: float, v: Array) -> void:
 	command_said = ""
 	if locked:
 		var t = arena.ships.get(ship.target_id)
+		var part: int = ship.target_module
+		var near: float = Defs.WEAPONS.laser_base.range
 		command_said = "ALL GUNS ON IT"
-		if t != null and BotBrain.dist_to(ship, t) > Defs.WEAPONS.laser_base.range:
-			command_said += " once it is within %s" % Clarity.metres(Defs.WEAPONS.laser_base.range)
-		_keycaps(cx, y - 34.0, [["", command_said]], Clarity.ACT)
-	_keycaps(cx, y, KeyWords.COMMAND_LOCK if locked else KeyWords.COMMAND, Color(1, 1, 1, 0.8 * Clarity.hint_alpha()))
+		if t != null and BotBrain.dist_to(ship, t) > near:   # its big roof guns reach further, at big ships only, and find no part there
+			var big: bool = BattleStations.has(ship) and not BattleStations.no_part(ship, t) and t.global_position.distance_to(ship.global_position) <= BattleStations.reach()
+			command_said = ("BIG GUNS ON IT, the others within %s" if big else "ALL GUNS ON IT once it is within %s") % Clarity.metres(near)
+		elif t != null and part >= 0 and part < t.types.size() and not t.part_gone(part):
+			command_said = "ALL GUNS ON ITS %s" % Clarity.part_name(t.types[part]).to_upper()
+		_keycaps(cx, y - 38.0, [["", command_said]], Color.WHITE, true)
+	var row: Array = KeyWords.COMMAND_LOCK if locked else KeyWords.COMMAND
+	if locked and BattleStations.no_part(ship, arena.ships.get(ship.target_id)):
+		row = [row[0]] + row.slice(2)
+	cx = maxf(cx, _left_end() + 22.0 + float(_row_parts(row, 14)[1]) / 2.0)
+	_keycaps(cx, y, row, Color(1, 1, 1, 0.8 * Clarity.hint_alpha()))
 
 
 ## Preferred spot around the target: a small pin where you will hold, and
