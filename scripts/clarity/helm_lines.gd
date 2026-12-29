@@ -154,6 +154,18 @@ static func staying(s: Node) -> String:
 	return (bits[0] if bits.size() == 1 else ", ".join(bits.slice(0, -1)) + " and " + bits[-1]) + (" stays" if guns.size() == 1 else " stay")
 
 
+## Beside a gun seat of an Outpost without its command deck, behind MAN GUN 1: its
+## guns that are off fire for whoever sits down (Defs.SOLO_STATION_STAYS_ON, the
+## rule of every ship); "" = all of them fire already.
+static func fires_by_hand(s: Node, seat: String) -> String:
+	if not no_command(s) or not Defs.SOLO_STATION_STAYS_ON or Autopilot.off_in(s) > 0.0:
+		return ""   # until they go off the count at the top has it
+	var guns: Array = range(s.types.size()).filter(func(i): return s.seat_of[i] == seat and s.hp[i] > 0.0 and Defs.MODULES[s.types[i]].has("weapon"))
+	if guns.all(func(i): return s.is_online(i)):
+		return ""
+	return ", it fires while you sit at it" if guns.size() == 1 else ", all %d guns fire while you sit there" % guns.size()
+
+
 ## One of the guns that stay has nobody at it: somebody aboard can still do something.
 static func hands_wanted(s: Node) -> bool:
 	return staying_guns(s).any(func(i): return not CrewDrones.worked(s, i))

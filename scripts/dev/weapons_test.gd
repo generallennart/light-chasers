@@ -44,6 +44,8 @@ func _ready() -> void:
 		# -- --offline --spectate --weapons-test --galaxy --seed=3: the
 		# system-local cases only (space-local guard "missile_cross").
 		await _galaxy_cases()
+	elif "--only-reactor" in OS.get_cmdline_user_args():
+		await _reactor_check()
 	elif "--only-stations" in OS.get_cmdline_user_args():
 		await _stations_check()
 	elif "--only-depth" in OS.get_cmdline_user_args():
@@ -813,6 +815,7 @@ func _run() -> void:
 	await _boost_checks()
 	await _crew_note_check()
 	await _stations_check()
+	await _reactor_check()
 	await _depth_check()
 	await _holds_check()
 	await _point_check()
@@ -1233,6 +1236,55 @@ func _nebula_cases() -> void:
 	g.place(a, sys, out1 + dir * 900.0)
 	await _frames(60)
 	_check(ph.nebula_at(a.global_position, sys) == "" and BotBrain.sees(b, a, arena), "outside the nebula a bot sees a ship 900 m away")
+
+
+## A base never breaks in two by its own reactor (vision, 29 Dec): shot whole and with
+## a hole of some parts dug from a random side, the blast alone splits off no half.
+func _reactor_check() -> void:
+	var worst := []
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var rows := []
+	for n in (72 if "--only-reactor" in OS.get_cmdline_user_args() else 18):
+		var id: int = arena._next_ship_id
+		arena._next_ship_id += 1
+		arena._spawner.spawn({"id": id, "team": 0, "design": "Outpost", "design_data": Outpost.design(), "slot": 0, "pos": Vector3(0, 6000, 0), "yaw": 0.0})
+		await _frames(1)
+		var op: Node = arena.ships[id]
+		var heart: int = op.types.find("reactor")
+		var dug: int = [45, 0, 12, 6, 30, 20][n % 6]
+		var side := Vector3(rng.randf_range(-1, 1), rng.randf_range(-0.6, 0.6), rng.randf_range(-1, 1)).normalized()
+		var from: Vector3 = op.cell_pos(heart) + side * 20.0
+		var order: Array = range(op.types.size()).filter(func(i): return i != heart)
+		# Every second time a tunnel straight to the reactor, else a crater in the outside.
+		var far := func(i: int) -> float:
+			var q: Vector3 = op.cell_pos(i)
+			return q.distance_to(Geometry3D.get_closest_point_to_segment(q, op.cell_pos(heart), op.cell_pos(heart) + side * 60.0) if n / 6 % 2 == 0 else from)
+		order.sort_custom(func(x, y): return far.call(x) < far.call(y))
+		for i in order.slice(0, dug):
+			if not op.ghost[i]:
+				op._hurt(i, 1e5, arena)
+		# In a fight the parts round it are worn too: whole, half and a fifth of their health.
+		var wear: float = [1.0, 0.5, 0.2][(n / 6 + n) % 3]
+		for i in op.types.size():
+			if i != heart and op.hp[i] > 0.0:
+				op.hp[i] *= wear
+		await _frames(1)
+		# What the blast itself reaches may go; nothing beyond it may break away.
+		var beyond := func() -> int: return range(op.types.size()).filter(func(i): return op._holds(i) and op.cell_gap(heart, i) > 3.0).size()
+		var had: int = beyond.call()
+		if op.hp[heart] > 0.0:
+			op._hurt(heart, op.hp[heart] + 1.0, arena)
+		await _frames(1)
+		var has: int = beyond.call()
+		rows.append([dug, had, has, wear])
+		if had - has > 12:
+			worst.append([dug, had, has, wear])
+		arena.ships.erase(id)
+		op.queue_free()
+	for d in [0, 6, 12, 20, 30, 45]:
+		print("REACTOR %d parts dug: parts lost by its blast %s" % [d, rows.filter(func(r): return r[0] == d).map(func(r): return [r[3], r[1] - r[2]])])
+	_check(worst.is_empty(), "the Outpost's own reactor never breaks it in two (%s)" % [worst])
 
 
 ## Battle stations (scripts/galaxy/battle_stations.gd): an enemy frigate in reach
