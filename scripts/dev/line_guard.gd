@@ -3,7 +3,7 @@ extends "res://scripts/dev/lock_shots.gd"
 ## ship bar; the picture from outside names the fight; a gunner's laser cuts ore
 ## and nothing else does (specs/crew-line-plan.md). Needs a display (xvfb):
 ##   --offline --galaxy --seed=5 --pirates=0 --no-bot-teams --no-loading --line-guard[=DIR]
-## [--line-size=1280|1920] [--line-part=states|cuts|ships|friend] [--line-ship=Lighthouse]
+## [--line-size=1280|1920] [--line-part=states|cuts|ships|friend|map] [--line-ship=Lighthouse]
 
 const SIZES := [Vector2i(1280, 720), Vector2i(1920, 1080)]
 
@@ -79,13 +79,16 @@ func _run() -> void:
 			_size = size
 			get_window().size = size
 			await _wait(0.5)
-			bad = await _states()
+			if _part in ["", "states"]:
+				bad = await _states()
 	if bad == "" and _part in ["", "cuts"]:
 		bad = await _cuts()
 	if bad == "" and _part in ["", "ships"]:
 		bad = await _ships()
 	if bad == "" and _part in ["", "friend"]:
 		bad = await _friend()
+	if bad == "" and _part in ["", "map"]:
+		bad = await _map()
 	print("LINE GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
 	get_tree().quit(0 if bad == "" else 1)
 
@@ -514,6 +517,10 @@ func _friend() -> String:
 		["Ben shot at an enemy first", 2500.0, false, true, "", true],
 		["and is hit again in that fight", 2500.0, false, false, "", true],
 		["caught, me 900 m beside", 100.0, false, false, "", true]]
+	for k in 200:   # what a match begins with has been read
+		if ctl.notice_now() == "":
+			break
+		await _wait(0.1)
 	var bad := ""
 	var home: int = _me.system
 	for row: Array in plan:
@@ -570,3 +577,55 @@ func _friend() -> String:
 	arena._sync_crew.rpc(arena.crew)
 	rules._sought.clear()
 	return "friend: " + bad if bad != "" else ""
+
+
+## The map says it too: a ring round each ship of ours that is shot at and the
+## line's own words, until 10 s after the last hit; on the galaxy map round its system.
+func _map() -> String:
+	var hud: Control = arena.match_rules._hud
+	var rules: Node = arena.match_rules
+	var home: int = _me.system
+	var her: Node = _spawn(_me.team, "Gleaner", Vector3(0, 0, 60000))
+	var big: Node = _spawn(_me.team, "Vanguard", Vector3(9000, 0, 60000))
+	for s in [her, big]:
+		s.set_meta("bots_gone", true)
+	Net.players[91] = "Ben"
+	arena.crew[91] = {"team": her.team, "ship": her.ship_id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+	_sit("gun1")
+	arena._sync_crew.rpc(arena.crew)
+	var fire := [true]
+	_hold = func():
+		_at(_me, Vector3(2500, 0, 0))
+		_at(her, Vector3(0, 0, 60000))
+		_at(big, Vector3(9000, 0, 60000))
+		_at(_foe, Vector3(0, 60000, -30000))
+		for s in [her, big] if fire[0] else []:
+			ShipSystems.mark_foe_hit(s, _foe.team)
+	var bad := ""
+	for what: String in ["near", "far", "quiet"]:
+		if what == "far":
+			_me.system = arena.galaxy.system(home).links[0]
+		if what == "quiet":
+			_me.system = home
+			fire[0] = false
+			await _wait(8.5)
+			if not her.get_meta("ship_hit", false):
+				bad = "map: 8 s without a hit and the ring is gone already"
+				break
+			await _wait(3.0)
+		hud.map_mode = 2 if what == "far" else 1
+		await _wait(2.0)
+		var drawn: Array = hud.calls_said.duplicate()
+		await _snap("map_" + what)
+		hud.map_mode = 0
+		print("[map] %s: %s, Ben's is %d" % [what, drawn, her.ship_id])
+		drawn.sort()
+		if drawn != ([] if what == "quiet" else [her.ship_id, big.ship_id]) or what == "near" and hud._ship_call(her) != "BEN'S GLEANER UNDER FIRE":
+			bad = "map, %s: it marks ships %s" % [what, drawn]
+			break
+	arena.crew.erase(91)
+	Net.players.erase(91)
+	arena._sync_crew.rpc(arena.crew)
+	_me.system = home
+	_hold = Callable()
+	return bad

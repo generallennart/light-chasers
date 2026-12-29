@@ -4233,6 +4233,22 @@ func _ship_safe(ship: String) -> void:
 		controller.plates.unsay_ship(ship)
 
 
+## For the maps of its team: which of its ships are shot at now (meta "ship_hit").
+func ships_hit(team: int, ids: Array) -> void:
+	for q in crew:
+		if crew[q].team == team:
+			if q == multiplayer.get_unique_id():
+				_ships_hit(ids)
+			elif multiplayer.get_peers().has(q):
+				_ships_hit.rpc_id(q, ids)
+
+
+@rpc("authority", "reliable")
+func _ships_hit(ids: Array) -> void:
+	for s in ships.values():
+		s.set_meta("ship_hit", s.ship_id in ids)
+
+
 func _warn_team(team: int, who: String, text: String, whom := Callable()) -> void:
 	if team_out(team):
 		return   # its people watch: nothing is theirs to do

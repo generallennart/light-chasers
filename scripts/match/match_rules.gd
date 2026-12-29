@@ -729,6 +729,7 @@ var _told_at := {}     # team -> clock of the last match news it read
 var _base_calls_at := 0.0
 var _ship_calls := {}  # team -> [clock, weight, ship id, its name in the line, somebody aboard] of the last ship of its own it was told about; id 0 = its fire is over
 var _shot_at := {}     # ship id -> when it last fired at an enemy, half a second ago
+var _hit_said := {}    # team -> [its ships shot at, clock] as its maps were told
 var _sought := {}      # ship id -> clock of the last hit in a fight it began itself
 const MANNED := 10000  # a ship with people aboard is named before any empty one
 const SHIP_SAFE := 10.0   # s without a hit: the firing has stopped
@@ -747,6 +748,7 @@ func _step_base_calls() -> void:
 		if c[2] != 0 and (s == null or not s.alive or not _fired_on(s, SHIP_SAFE) or not c[4] and arena._crew_aboard(s) > 0):
 			c[2] = 0
 			arena.ship_safe(t, c[3])   # who has not read it yet need not any more
+	_mark_hits()
 	for id in arena.ships:
 		var b = arena.ships[id]
 		if not b.alive or FieldPost.is_post(b):
@@ -766,6 +768,22 @@ func _step_base_calls() -> void:
 			arena._warn_base(b, "YOUR OUTPOST UNDER ATTACK", "in %s" % galaxy.system(galaxy.ship_system(b)).name)
 			arena.news_to(b.team, "base_blow")
 		_base_hits[id] = [n, clock]
+
+
+## The ships a line would be about, until 10 s after the last hit, for the ring on
+## the map. Told when it changes, and every 3 s for who joined since.
+func _mark_hits() -> void:
+	var now := {}
+	for s in arena.ships.values():
+		if s.alive and not is_base(s) and not FieldPost.is_post(s):
+			var its: Array = now.get_or_add(s.team, [])
+			if _fired_on(s, SHIP_SAFE) and _call_weight(s) > 0:
+				its.append(s.ship_id)
+	for t in now:
+		var had: Array = _hit_said.get(t, [[], -INF])
+		if now[t] != had[0] or not now[t].is_empty() and clock - float(had[1]) >= 3.0:
+			_hit_said[t] = [now[t], clock]
+			arena.ships_hit(t, now[t])
 
 
 static func _fired_on(s: Node, secs: float) -> bool:
