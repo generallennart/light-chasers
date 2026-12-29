@@ -15,6 +15,9 @@ var arena: Node
 var bad := []
 var hits := 1.0        # share of a person's shots that hit
 var _waits := ""       # where the drone stands before anybody comes
+var _second := -1      # the bay of a second drone
+var _inside := 0.0     # s the two stood inside each other
+var _stood := []
 var _rng := RandomNumberGenerator.new()
 
 
@@ -72,7 +75,7 @@ func _ship(s: Node, title: String) -> void:
 		rooms.sort_custom(func(x, y): return [_path(s, s.cells[x], goal).size(), x] < [_path(s, s.cells[y], goal).size(), y])
 	if OS.get_cmdline_user_args().has("--spots"):
 		for i in rooms:
-			_spot(s, i, goal, from, title)
+			_spot(s, i, goal, from, title, rooms if i == rooms[0] or i == rooms[-1] else [])
 	var bay: int = -1 if rooms.is_empty() else rooms[0]
 	if bay < 0:
 		print("WATCH %s: no room for a bay" % title)
@@ -121,7 +124,7 @@ func _ship(s: Node, title: String) -> void:
 
 
 ## --trace: with --spots, where drone and runner are every half second.
-func _spot(s: Node, i: int, goal: Vector3i, from: Array, title: String) -> void:
+func _spot(s: Node, i: int, goal: Vector3i, from: Array, title: String, rooms := []) -> void:
 	var was: String = s.types[i]
 	s.types[i] = "drones_watch"
 	if OS.get_cmdline_user_args().has("--trace"):
@@ -129,6 +132,21 @@ func _spot(s: Node, i: int, goal: Vector3i, from: Array, title: String) -> void:
 	var ran := from.map(func(t): return _run(s, i, goal, [t], "run"))
 	var fought := from.map(func(t): return _run(s, i, goal, [t], "fight"))
 	print("SPOT %-10s %s, %d tiles from the seat, waits %s: runners stood %s s, drone beaten %d of %d" % [title, was, _path(s, s.cells[i], goal).size() - 1, _waits, ran.map(func(x): return snappedf(x.stood, 0.1)), fought.filter(func(x): return x.killed).size(), from.size()])
+	# Two who run from different ends, then the same with a second drone.
+	if not rooms.is_empty():
+		var j: int = rooms[(rooms.find(i) + 1) % rooms.size()]
+		var both := range(from.size()).map(func(k): return _run(s, i, goal, [from[k], from[(k + 2) % from.size()]], "run"))
+		var was2: String = s.types[j]
+		s.types[j] = "drones_watch"
+		_second = j
+		_inside = 0.0
+		var four := range(from.size()).map(func(k): return _run(s, i, goal, [from[k], from[(k + 2) % from.size()]], "run"))
+		_second = -1
+		s.types[j] = was2
+		print("PAIR %-10s two runners stood %s s, all down %d; with two drones %s s, all down %d, the drones inside each other %.1f s" % [title, both.map(func(x): return snappedf(x.stood, 0.1)), both.filter(func(x): return x.dead).size(),
+			four.map(func(x): return snappedf(x.stood, 0.1)), four.filter(func(x): return x.dead).size(), _inside])
+		if _inside > 3.0:   # cornered in a small cockpit there may be no free floor for a moment
+			bad.append("%s: two drones stand inside each other" % title)
 	s.types[i] = was
 
 
@@ -156,6 +174,8 @@ func _run(s: Node, bay: int, goal: Vector3i, from: Array, how: String) -> Dictio
 	s.remove_meta("drone_minds")
 	if how != "none":
 		BayDrones.start(arena, s, bay)
+		if _second >= 0 and _second != bay:
+			BayDrones.start(arena, s, _second)
 		for k in 1200:   # out before anybody comes: it is at its post
 			s.set_meta("drone_bots", 9.0)
 			BayDrones.step(arena, s, DT)
@@ -175,6 +195,13 @@ func _run(s: Node, bay: int, goal: Vector3i, from: Array, how: String) -> Dictio
 		t += DT
 		s.set_meta("drone_bots", 9.0)
 		BayDrones.step(arena, s, DT)
+		if s.house_drones.has(bay) and _second != bay and s.house_drones.has(_second):
+			var here := [s.house_drones[bay].at, s.house_drones[_second].at]
+			if here == _stood and here[0].distance_to(here[1]) < 0.6:
+				_inside += DT   # both stand still in one place; passing each other is fine
+				if OS.get_cmdline_user_args().has("--trace") and fmod(_inside, 0.5) < DT:
+					print("INSIDE at %.1f s: %s / %s, minds %s" % [t, s.house_drones[bay], s.house_drones[_second], s.get_meta("drone_minds", {})])
+			_stood = here
 		if OS.get_cmdline_user_args().has("--trace") and how == "run" and s.house_drones.has(bay) and fmod(t, 0.5) < DT and arena.avatar_pos.has(pups[0].id):
 			var hd: Dictionary = s.house_drones[bay]
 			var pp: Vector3 = arena.avatar_pos[pups[0].id][1]

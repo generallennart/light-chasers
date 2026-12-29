@@ -545,14 +545,14 @@ static func _watch(arena: Node, s: Node, d: Dictionary, m: Dictionary, delta: fl
 			if m.path.is_empty() or m.think <= 0.0 or not m.get("backs", false):
 				m.think = 0.15
 				# In plain sight as long as there is room: it does not dodge.
-				var off := func(p: Vector3, _t: Vector3i) -> bool: return p.distance_to(at) >= KEEP + 0.2 and p.distance_to(at) < 7.0 and ShipInterior.line_of_sight(s, p, at)
+				var off := func(p: Vector3, _t: Vector3i) -> bool: return not _taken(s, int(m.get("me", -1)), p) and p.distance_to(at) >= KEEP + 0.2 and p.distance_to(at) < 7.0 and ShipInterior.line_of_sight(s, p, at)
 				var w = way(s, d.at, off, at)
 				if w != null and w.size() > 14:
 					w = null
 				if w == null and far < ELBOW:
-					w = way(s, d.at, func(p, _t): return p.distance_to(at) >= ELBOW and p.distance_to(at) < 5.0 and ShipInterior.line_of_sight(s, p, at))
+					w = way(s, d.at, func(p, _t): return not _taken(s, int(m.get("me", -1)), p) and p.distance_to(at) >= ELBOW and p.distance_to(at) < 5.0 and ShipInterior.line_of_sight(s, p, at))
 					if w == null:
-						w = way(s, d.at, func(p, _t): return p.distance_to(at) >= ELBOW)
+						w = way(s, d.at, func(p, _t): return not _taken(s, int(m.get("me", -1)), p) and p.distance_to(at) >= ELBOW)
 				m.path = w if w != null else []
 				m["backs"] = true
 			_walk(s, d, m, delta)
@@ -574,13 +574,16 @@ static func _watch(arena: Node, s: Node, d: Dictionary, m: Dictionary, delta: fl
 		var w = way(s, d.at, func(p, _t): return spot.call(p, KEEP, STOP_AT + 0.4), them)
 		if w == null and s.door_work.values().any(func(q): return q[1]):
 			# They break a door: it waits where it sees that door, else the way there
-			# can lead over another deck (Prospector, 29 Dec). Never next to it.
-			var at_work: Array = s.door_work.keys().filter(func(k): return s.door_work[k][1] and ShipInterior.door_mid(k).distance_to(them) < 2.5)
+			# can lead over another deck (Prospector, 29 Dec). Any boarder's door counts,
+			# and it keeps off all of them.
+			var here := foes.filter(func(q): return arena.avatar_pos.has(q)).map(func(q): return arena.avatar_pos[q][1])
+			var at_work: Array = s.door_work.keys().filter(func(k): return s.door_work[k][1] and here.any(func(a): return ShipInterior.door_mid(k).distance_to(a) < 2.5))
 			if not at_work.is_empty():
-				w = way(s, d.at, func(p, t): return t.y == at_work[0].y and p.distance_to(them) >= KEEP and p.distance_to(them) <= Defs.PISTOL_RANGE \
-					and ShipInterior.door_tiles(at_work[0]).any(func(q): return ShipInterior.line_of_sight(s, p, ShipInterior.tile_center(q))), them)
+				w = way(s, d.at, func(p, t): return not _taken(s, int(m.get("me", -1)), p) and here.all(func(a): return p.distance_to(a) >= KEEP) \
+					and at_work.any(func(k): return t.y == k.y and p.distance_to(ShipInterior.door_mid(k)) <= Defs.PISTOL_RANGE - 1.0 \
+						and ShipInterior.door_tiles(k).any(func(q): return ShipInterior.line_of_sight(s, p, ShipInterior.tile_center(q)))), them)
 			if w == null:
-				w = way(s, d.at, func(p, t): return p.distance_to(them) >= KEEP and p.distance_to(them) <= 5.0 and t.y == ShipInterior.tile_of(them).y, them)
+				w = way(s, d.at, func(p, t): return not _taken(s, int(m.get("me", -1)), p) and p.distance_to(them) >= KEEP and p.distance_to(them) <= 5.0 and t.y == ShipInterior.tile_of(them).y, them)
 		elif w == null:   # in a small room: from its doorway
 			w = way(s, d.at, func(p, _t): return spot.call(p, ELBOW, STOP_AT + 0.4), them)
 			if w == null:
