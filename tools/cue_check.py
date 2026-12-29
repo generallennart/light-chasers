@@ -122,6 +122,11 @@ CUES += ["vault_shut"]
 # A player's step beside you (a crewmate's is the same boots, softer: no pair).
 TOGETHER += [("player_step", b) for b in ("ui_volley_ready", "mine_tick", "charge_tick", "door_bolt", "hand_shot", "hand_hit", "seat_knock", "drone_turn", "drone_roll_loop", "step_in", "step_out", "sp_star_begins", "ui_lock")]
 CUES += ["player_step"]
+# v0.24: old rooms lifted off at the dock, a shell in the roof gun again, a tractor that lets go.
+TOGETHER += [("yard_lift", b) for b in ("yard_done", "dock_in", "dock_out", "hit_hull", "part_destroyed", "break_hull", "door_broken", "plate_bolt", "vault_shut", "works_again", "ship_ram", "rock_crash", "base_blow", "shell_home", "ship_ready")]
+TOGETHER += [("shell_home", b) for b in ("dry_click", "gun_mount", "load_switch", "man_station", "ui_volley_ready", "cell_ready", "door_bolt", "hit_hull", "warhead_load", "seat_knock", "boost_ready", "ui_lock", "tractor_free", "vault_shut")]
+TOGETHER += [("tractor_free", b) for b in ("tractor_grab", "jump_lost", "jump_tick", "jump_go", "hook_bite", "hook_tear", "shield_back", "shield_down", "ui_lock", "lock_off", "hit_hull", "hit_shield", "hit_laser", "part_destroyed", "closing", "alert_end", "low_energy", "boost_ready", "boost_burst", "cruise_engage", "spike_snap", "power_off")]
+CUES += ["yard_lift", "shell_home", "tractor_free"]
 # A crewmate's request is no refused press, no enemies closing, no knock for your station and no alarm.
 TOGETHER += [("crew_call", b) for b in ("build_invalid", "closing", "seat_knock", "alert_end", "alert_breach", "alert_fire", "alert_reactor", "low_energy", "low_air", "alarm_hit_on_you", "ping", "sonar_ping", "ui_lock", "ui_volley_ready", "man_station", "dry_click", "mine_tick", "beam_tick", "door_bolt", "hand_shot")]
 CUES += ["crew_call"]

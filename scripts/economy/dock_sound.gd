@@ -5,7 +5,8 @@ extends RefCounted
 ##     and back in when you leave. No clamp: a ship is not held there.
 ##   - unloading, arming, mending: one conveyor, which stops with the last of them
 ##   - a yard prints: a press at a steady beat. Short of material it runs down;
-##     a finished ship is one last heavy stroke.
+##     a finished ship is one last heavy stroke. A ship that is changed: its old
+##     rooms are lifted off first, once.
 ## The dock is heard aboard the ship it serves. A yard is heard in its base, and
 ## outside within YARD_HEAR by both teams, but only from a base you can see.
 
@@ -24,6 +25,7 @@ static var _reach_t := -100.0  # last time in reach
 static var _busy_t := -100.0   # last time the dock did something
 static var _work: Node = null
 static var _work_t := -100.0
+static var _of := 0            # the economy looked at: another match, another count
 static var _yards := {}        # ship_id -> {"p": player or null, "aboard", "ran": s, "done": prints finished}
 
 
@@ -83,11 +85,17 @@ static func _stop_work() -> void:
 
 static func _step_yards(arena: Node, econ: Node, now: float, duck: float) -> void:
 	var at: Dictionary = econ.view.snap.get("yards", {})
+	if econ.view.snap.is_empty():
+		return
+	var joined: bool = _of != econ.get_instance_id()   # what was done before we looked is no news
+	if joined:
+		_yards.clear()
+		_of = econ.get_instance_id()
 	for id: int in at:
 		var s = arena.ships.get(id)
 		if s == null or not is_instance_valid(s):
 			continue
-		var y: Dictionary = _yards.get_or_add(id, {"p": null, "aboard": false, "ran": -100.0, "done": int(at[id][1])})
+		var y: Dictionary = _yards.get_or_add(id, {"p": null, "aboard": false, "ran": -100.0, "done": int(at[id][1]) if joined else 0, "gone": int(at[id][2]) if joined else 0})
 		if at[id][0]:
 			y.ran = now
 		var spot := _yard_spot(s)
@@ -95,17 +103,19 @@ static func _step_yards(arena: Node, econ: Node, now: float, duck: float) -> voi
 		var heard: bool = s.alive and (aboard or _near(arena, s, s.to_global(spot)))
 		var finished: bool = int(at[id][1]) > int(y.done)
 		y.done = int(at[id][1])
+		var lifted: bool = int(at[id][2]) > int(y.gone)
+		y.gone = int(at[id][2])
 		if is_instance_valid(y.p) and (not heard or finished or y.aboard != aboard):
 			Sfx._fade_out(y.p, 0.1 if finished else 0.4)
 			y.p = null
 		if not heard:
 			continue
+		if lifted:
+			_stroke("yard_lift", arena, s, spot, aboard, duck)
+			y["rest"] = now + 1.5   # the press begins after it
 		if finished:
 			y.ran = -100.0   # the next one starts after this stroke
-			if aboard:
-				Sfx.through_hull("yard_done", s.to_global(spot), arena._ear_in(s).distance_to(spot), s, duck)
-			else:
-				Sfx.play("yard_done", s.to_global(spot), duck, 0.0, s)
+			_stroke("yard_done", arena, s, spot, aboard, duck)
 			y["rest"] = now + 2.0
 		elif now - float(y.ran) > SHORT:
 			if is_instance_valid(y.p):
@@ -123,6 +133,14 @@ static func _step_yards(arena: Node, econ: Node, now: float, duck: float) -> voi
 				Sfx.set_hull(y.p, Sfx.level("yard_loop") + duck, arena._ear_in(s).distance_to(spot))
 			else:
 				y.p.volume_db = Sfx.level("yard_loop") + YARD_OUT + duck
+
+
+## The yard takes the old rooms off a ship, or is done with one.
+static func _stroke(snd: String, arena: Node, s: Node, spot: Vector3, aboard: bool, duck: float) -> void:
+	if aboard:
+		Sfx.through_hull(snd, s.to_global(spot), arena._ear_in(s).distance_to(spot), s, duck)
+	else:
+		Sfx.play(snd, s.to_global(spot), duck, 0.0, s)
 
 
 ## Where in a base the yard stands.
