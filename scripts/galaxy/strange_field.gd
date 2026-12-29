@@ -14,6 +14,10 @@ const NEWS := "an ore field there too, 6 pieces"
 const HEAD := "AN ORE FIELD HERE TURNED TO STRANGE MATTER"
 const WHAT := "6 pieces of it, marked on the map: carry them only behind a shield"
 
+## Its note on the map, before anybody flies in alone (vision, 29 Dec).
+const NAME := "STRANGE MATTER FIELD"   # printed on the map
+const CREW := "needs a shield kept up: one flies, one carries batteries"
+
 static var FLAG := "--strange-field" in OS.get_cmdline_user_args()
 
 

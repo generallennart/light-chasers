@@ -20,6 +20,7 @@ const EATEN := "strange matter eats it outside without a shield"
 const ONE := "one shield: lose it and the ship is lost"   # on the YOU plate, in the yard, in the builder (vision, 29 Dec)
 const BASE_SAFE := "the Outpost and the vault are safe"
 
+const UNHELD := "NO SHIELD ROUND YOUR STRANGE MATTER · eaten in "   # in or out of the wind
 const JUMP := "hold [{jump}]: jump out"
 const NAKED := "NO SHIELD IN THE WIND · eaten in "   # the wind's clock, from its first second
 
@@ -177,7 +178,7 @@ static func bitten(arena: Node, s: Node) -> String:
 		# An order only where this ship can follow it (vision, 29 Dec).
 		var jump: bool = s.jump_charge <= 0.0 and arena.crew.get(arena.multiplayer.get_unique_id(), {}).get("seat", "") == "helm" \
 			and ShipSystems.can_jump_size(s) == "" and g.emergency_allowed(s) == "" and ShipSystems.emergency_secs(s, arena) < secs
-		return NAKED + "%d s" % maxi(1, ceili(secs)) + ("\n" + JUMP if jump else "")
+		return (UNHELD if g.phenomena.hold_first(s.ship_id) else NAKED) + "%d s" % maxi(1, ceili(secs)) + ("\n" + JUMP if jump else "")
 	var rules = arena.get("match_rules")
 	if rules != null and rules.cores_for(s.team).values().any(func(c): return str(c.state) == "carried" and int(c.carrier) == s.ship_id):
 		return BITTEN + OFF + "\n" + CORE_STAYS
@@ -188,11 +189,11 @@ static func bitten(arena: Node, s: Node) -> String:
 
 ## What stands under the first line is in smaller type.
 static func two_sizes(text: String) -> bool:
-	return is_line(text) or text.begins_with(NAKED) or text.begins_with(BITTEN) or text.begins_with(StrangeField.HEAD)
+	return is_line(text) or text.begins_with(NAKED) or text.begins_with(UNHELD) or text.begins_with(BITTEN) or text.begins_with(StrangeField.HEAD)
 
 
 static func amber(text: String) -> bool:
-	return is_line(text) or text.begins_with(StrangeField.HEAD) or text.begins_with(NAKED) or text.begins_with(BITTEN) and not text.contains(NO_WAY)
+	return is_line(text) or text.begins_with(StrangeField.HEAD) or text.begins_with(NAKED) or text.begins_with(UNHELD) or text.begins_with(BITTEN) and not text.contains(NO_WAY)
 
 
 static func low(ship: Node) -> bool:

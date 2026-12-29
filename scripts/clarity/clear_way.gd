@@ -25,12 +25,12 @@ const COST_STAR := 60.0            # by the star or between a pair: only to get 
 const COST_NEAR := 3.0             # next to a blocked cell: keep a margin where there is room
 ## Plate words: round what is ahead, or out of what you are in (a ring, a
 ## disc and a wind only slow a ship that is already inside).
-const ROUND := {"dust": "around the dust", "soot": "around the soot", "nebula": "around the nebula"}
-const OUT := {"nebula": "out of the nebula", "dust": "out of the dust", "soot": "out of the soot", "ring": "out of the rock ring",
+const ROUND := {"strange wind": "around the strange wind", "dust": "around the dust", "soot": "around the soot", "nebula": "around the nebula"}
+const OUT := {"strange wind": "out of the strange wind", "nebula": "out of the nebula", "dust": "out of the dust", "soot": "out of the soot", "ring": "out of the rock ring",
 	"belt": "out of the asteroid belt", "torn": "out of the debris", "shards": "out of the shattered belt", "split": "out of the planet's rock",
 	"disc": "out of the burning disc", "wind": "out of the stellar wind", "arm": "out of the dust arm", "dust_ring": "out of the dust ring", "field": "out of the magnetic field", "tail": "out of the glowing nebula", "gas_ring": "out of the glowing nebula", "gas_disc": "out of the sun's gas disc"}
 ## The region's name in the stop and crawl lines (same kind as the plate).
-const NAME := {"nebula": "nebula", "dust": "dust", "soot": "soot", "ring": "rock ring", "belt": "asteroid belt", "torn": "debris of a torn planet",
+const NAME := {"strange wind": "strange wind", "nebula": "nebula", "dust": "dust", "soot": "soot", "ring": "rock ring", "belt": "asteroid belt", "torn": "debris of a torn planet",
 	"shards": "shattered belt", "split": "rock of a broken planet", "disc": "burning disc", "wind": "stellar wind", "arm": "dust arm", "dust_ring": "dust ring", "field": "magnetic field", "tail": "glowing nebula", "gas_ring": "glowing nebula", "gas_disc": "gas disc of a sun"}
 
 static var active := false
@@ -104,7 +104,7 @@ static func why(g, ship: Node) -> Array:
 		return [shot, shot != "dust"]
 	# (The note stays while the key is held, also once the cruise runs again.)
 	if ShipSystems.is_dust_note(ship.jump_note) and ship.cruise_state != 2:
-		return ["dust", false]
+		return ["strange wind" if ShipSystems.is_wind_note(ship.jump_note) else "dust", false]
 	if not ship.get("cruise"):
 		_crawl_t = -1.0
 		return ["", false]
@@ -171,6 +171,8 @@ static func _stand_kind(f: Dictionary) -> String:
 
 static func blocked(g, k: String, sy: Dictionary, sid: int, local: Vector3, t: float) -> bool:
 	match k:
+		"strange wind":   # (a ship behind a raised shield is not stopped by it, its way still goes round)
+			return local.length() < GalaxyGen.strange_wind(sy) * 1.02
 		"dust":
 			return Phenomena.grit_at(sy, local, t)
 		"soot":
@@ -409,7 +411,7 @@ static func _at_cell(sy: Dictionary, c: Vector2i) -> Vector3:
 
 ## The region kinds a system has at all (the others need no test).
 static func kinds_in(sy: Dictionary) -> Array:
-	var out: Array = []
+	var out: Array = ["strange wind"] if GalaxyGen.strange_wind(sy) > 0.0 else []
 	for f in sy.features:
 		var k := ""
 		if Phenomena.grit_cloud(sy, f):

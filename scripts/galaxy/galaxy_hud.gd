@@ -9,7 +9,8 @@ extends Control
 ## hollow tick down (below).
 
 const Gen := preload("res://scripts/galaxy/galaxy_gen.gd")
-const ICONS := {"ferrite": "square", "lumen": "diamond", "volatiles": "droplet", "biomass": "hexagon", "exotics": "star"}
+const STRANGE_COL := Color(1.0, 0.75, 0.87)   # as its wind's name
+const ICONS := {"ferrite": "square", "lumen": "diamond", "volatiles": "droplet", "biomass": "hexagon", "exotics": "star", "strange_matter": "star"}
 
 var arena: Node
 var galaxy: Node
@@ -925,7 +926,7 @@ const CALM_KINDS := ["world_tail", "nebula_emission", "nebula_dark", "nebula_ion
 const FETCH_KINDS := ["derelict", "dyson_plates", "giant_asteroid"]
 const TWICE := 60.0        # px: the same word nearer than this stands once
 const BREATH := [3.0, 2.0] # px of air round a name's box, sideways and up (its box has 2 px of its own: 7 px between two words)
-var _ml_rank := {"PIRATE NEST": FETCH, "EXCHANGE": FETCH, "SHADE": HURTS, "CACHE": FETCH, "DERELICT": FETCH, "ABANDONED SHIP": FETCH, LandingSites.WORD: FETCH, "OPENING · turns": FETCH}
+var _ml_rank := {"PIRATE NEST": FETCH, "EXCHANGE": FETCH, "SHADE": HURTS, "CACHE": FETCH, StrangeField.NAME: FETCH, "DERELICT": FETCH, "ABANDONED SHIP": FETCH, LandingSites.WORD: FETCH, "OPENING · turns": FETCH}
 const CHAIN_WORD := "CHAIN OF WORLDS"
 var _ml_alts := {}         # a region's word -> other parts of it where the word may lie
 var _ml_names: Array[Rect2] = []
@@ -1796,7 +1797,7 @@ func _draw_pockets(sys: Dictionary, to_map: Callable) -> String:
 		var left: float = total if unseen else ore[pi][0]
 		sum_left += left
 		sum_total += total
-		var col: Color = Galaxy.MAT_TINT.get(pk.material, Color.GRAY)
+		var col: Color = Galaxy.MAT_TINT.get(pk.material, STRANGE_COL if pk.material == "strange_matter" else Color.GRAY)
 		var frac := left / total if total > 0.0 else 0.0
 		if frac < 0.1:
 			col = col.darkened(0.6)
@@ -1808,8 +1809,11 @@ func _draw_pockets(sys: Dictionary, to_map: Callable) -> String:
 		else:
 			_icon(p, ICONS.get(pk.material, "square"), 4.0, col)
 		_height_tick(p, pk.pos.y, col)
+		var turned: Dictionary = galaxy.phenomena.strange_field
+		if int(turned.get("sys", -1)) == int(sys.id) and int(turned.get("field", -1)) == pi:   # the one everybody comes for has its name
+			_ml(p, 11, StrangeField.NAME, 12, col)
 		note_marks.append([p, "%s FIELD" % _mat_names([pk.material]).to_upper(),
-			("rich, " if pk.rich else "") + ("not visited: how much is left is unknown" if unseen else "untouched" if frac >= 0.995 else "%d %% left" % roundi(frac * 100.0)), Color.WHITE])
+			("rich, " if pk.rich else "") + ("not visited: how much is left is unknown" if unseen else "untouched" if frac >= 0.995 else "%d %% left" % roundi(frac * 100.0)) + (", " + StrangeField.CREW if pk.material == "strange_matter" and "strangelets" in galaxy.phenomena.effects(sys) and Phenomena.in_strange_wind(sys, pk.pos) else ""), Color.WHITE])
 		# How much is left is in the note, for who points at it; no number stands
 		# beside the field (vision, 25 Dec; G, 9 Dec: information on pointing).
 	# Home running low: point at the richest field this team knows of.

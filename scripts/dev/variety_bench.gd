@@ -490,7 +490,7 @@ func _run() -> void:
 		# System wind: a shield turned to the star keeps it off; a bare Dart converts.
 		var wl: Vector3 = Vector3(0, 0, Gen.star_reach(sy) + 2500.0)
 		ph.bench_no_wind = true
-		var a := await _spawn("Lancer", sy.offset + wl)
+		var a := await _spawn("Vanguard", sy.offset + wl)   # (the Lancer has no shield any more)
 		var d := await _spawn("Dart", sy.offset + wl + Vector3(400, 0, 0))
 		_shields_up(a)
 		var arc_a := _front_arc(a)
@@ -507,7 +507,7 @@ func _run() -> void:
 				rd = int(d.get_meta("strange_hits", 0))
 			await _wait(1.0)
 		var ra: int = a.get_meta("strange_hits", 0) if _ok(a) else 99
-		_check("strange_wind", ra == 0 and rd > 0, "20 s in the strangelet wind: Lancer shield to the star %d parts touched; unshielded Dart %d" % [ra, rd])
+		_check("strange_wind", ra == 0 and rd > 0, "20 s in the strangelet wind: Vanguard shield to the star %d parts touched; unshielded Dart %d" % [ra, rd])
 		_bare.erase(d.ship_id if _ok(d) else -1)
 		_gone(a)
 		_gone(d)
@@ -1544,7 +1544,7 @@ func _run() -> void:
 				_strange_done = true
 				# Shielded and flying into the flux with a shield ahead: no contact.
 				ph.bench_no_wind = true
-				var s := await _spawn("Lancer", fp)
+				var s := await _spawn("Vanguard", fp)
 				_shields_up(s)
 				var arc := _front_arc(s)
 				var sh0: float = s.shield_hp if _ok(s) else 0.0
@@ -1559,7 +1559,7 @@ func _run() -> void:
 					await _wait(1.0)
 					drained += maxf(before - s.shield_arc_hp[arc], 0.0)
 				var rot: Array = range(int(s.get_meta("strange_hits", 0))) if _ok(s) else ["dead"]
-				_check("strange_shield", arc >= 0 and rot.is_empty() and drained > 50.0, "Lancer 10 s in strangelets behind a shield: %d parts rotting, shield took %d HP (shield %d at start)" % [rot.size(), drained, sh0])
+				_check("strange_shield", arc >= 0 and rot.is_empty() and drained > 50.0, "Vanguard 10 s in strangelets behind a shield: %d parts rotting, shield took %d HP (shield %d at start)" % [rot.size(), drained, sh0])
 				_gone(s)
 				# Same cloud, shields knocked out: parts convert.
 				s = await _spawn("Lancer", fp)

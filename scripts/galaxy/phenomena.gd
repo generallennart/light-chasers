@@ -205,7 +205,8 @@ var _harvest_t: Dictionary = {}
 var _vines_by_sys: Dictionary = {}   # tangled space: system -> per hollow [vine spheres]
 var _storm_t: Dictionary = {}
 var bench_no_wind := false        # variety bench: test clouds without the system wind
-var bare: Dictionary = {}         # ship_id -> [s without a shield in the wind, clock() then, 1 it runs | -1 it runs back]
+var bare: Dictionary = {}         # ship_id -> [s without a shield in the wind, clock() then, 1 it runs | -1 it runs back, s it has]
+var unheld: Dictionary = {}       # the same for strange matter in its hold that no shield holds
 var strange_field: Dictionary = {}  # {sys, field, rocks {rock -> pieces}}, {} = none yet
 var eaten: Dictionary = {}        # ship_id -> true, every peer: strange matter is in it
 var _strange: Dictionary = {}      # ship_id -> {module: last hp}
@@ -598,6 +599,8 @@ func tell_seeds(peer: int) -> void:
 		_sync_eaten.rpc_id(peer, id, true)
 	for id in bare:
 		_sync_bare.rpc_id(peer, id, bare[id])
+	for id in unheld:
+		_sync_bare.rpc_id(peer, id, unheld[id], true)
 	for key in seed_seen:
 		_sync_seed_seen.rpc_id(peer, key)
 	if not strange_field.is_empty():
@@ -1562,7 +1565,8 @@ func _tick(ship: Node, s: Dictionary, local: Vector3, dt: float) -> void:
 			_hit_random(ship, 3, 70.0)
 			_notice(ship, "SHOCK SHELL", "The supernova's shock front tore through the hull")
 	var windy: bool = "strangelets" in effects(s) and not bench_no_wind and in_strange_wind(s, local)
-	_step_bare(ship, s.offset, windy)
+	if wind_clock() > 0.0 and _step_clock(ship, false, windy, StrangeWarn.bare(ship) == false, clock_in(s)):
+		_infect(ship, s.offset)
 	if windy:
 		var sp := seed_progress(s)
 		_strangelets(ship, s.offset, STRANGE_WIND * (1.0 if sp < 0.0 else clampf((sp - 0.5) * 2.0, 0.2, 1.0)), dt, WHOLE_SHIP)
@@ -1969,39 +1973,67 @@ static func wind_clock() -> float:
 	return float(EconDefs.knob("strange_wind_clock", WIND_CLOCK))
 
 
-## Seconds this ship has been bare in the wind, every peer reckons it from the last change.
+## A star that is strange from the start: a straight cruise through its wind takes 9 to
+## 15 s and must not be free (vision, 29 Dec; systems.gd stops a cruise before it).
+const STAR_CLOCK := 8.0
+## Strange matter in the hold with no shield to hold it, anywhere. Was by luck, about 3 s.
+const HOLD_CLOCK := 8.0
+
+
+static func clock_in(s: Dictionary) -> float:
+	return minf(wind_clock(), STAR_CLOCK) if Gen.strange_wind(s) > 0.0 else wind_clock()
+
+
+## Seconds this clock has run, every peer reckons it from the last change.
+func _ran(b: Array) -> float:
+	return clampf(float(b[0]) + float(b[2]) * (clock() - float(b[1])), 0.0, float(b[3])) if b else 0.0
+
+
 func bare_secs(id: int) -> float:
-	var b: Array = bare.get(id, [])
-	return clampf(float(b[0]) + float(b[2]) * (clock() - float(b[1])), 0.0, wind_clock()) if b else 0.0
+	return _ran(bare.get(id, []))
 
 
-## Seconds until the wind bites it, -1 = it does not count down now.
+## Seconds until it is bitten, by the wind or by its own hold, -1 = nothing counts down now.
 func bite_in(id: int) -> float:
-	return wind_clock() - bare_secs(id) if bare.has(id) and bare[id][2] > 0 else -1.0
+	var out := INF
+	for b: Array in [bare.get(id, []), unheld.get(id, [])]:
+		if b and b[2] > 0:
+			out = minf(out, float(b[3]) - _ran(b))
+	return out if out < INF else -1.0
 
 
-## Host, for every ship: the clock starts, turns, ends.
-func _step_bare(ship: Node, from: Vector3, windy: bool) -> void:
+## The shorter count is the hold's.
+func hold_first(id: int) -> bool:
+	var b: Array = unheld.get(id, [])
+	return b and b[2] > 0 and float(b[3]) - _ran(b) <= bite_in(id) + 0.001
+
+
+## Host, for every ship: a clock starts, turns, ends. True = it has run out.
+func _step_clock(ship: Node, in_hold: bool, runs: bool, saved: bool, most: float) -> bool:
 	var id: int = ship.ship_id
-	if wind_clock() <= 0.0 or not windy and not bare.has(id):
-		return
-	var way := 1 if windy else -1
-	if not StrangeWarn.bare(ship) or eaten.has(id) or way < 0 and bare_secs(id) <= 0.0:
-		if bare.has(id):
-			_sync_bare.rpc(id, [])
-	elif not bare.has(id) or bare[id][2] != way:
-		_sync_bare.rpc(id, [bare_secs(id), clock(), way])
-	elif way > 0 and bare_secs(id) >= wind_clock():
-		_sync_bare.rpc(id, [])
-		_infect(ship, from)
+	var all: Dictionary = unheld if in_hold else bare
+	if not runs and not all.has(id):
+		return false
+	var b: Array = all.get(id, [])
+	var way := 1 if runs else -1
+	if saved or eaten.has(id) or way < 0 and _ran(b) <= 0.0:
+		if b:
+			_sync_bare.rpc(id, [], in_hold)
+	elif b.is_empty() or b[2] != way:
+		_sync_bare.rpc(id, [_ran(b), clock(), way, most], in_hold)
+	elif way > 0 and _ran(b) >= float(b[3]):
+		_sync_bare.rpc(id, [], in_hold)
+		return true
+	return false
 
 
 @rpc("authority", "call_local", "reliable")
-func _sync_bare(id: int, b: Array) -> void:
+func _sync_bare(id: int, b: Array, in_hold := false) -> void:
+	var all: Dictionary = unheld if in_hold else bare
 	if b.is_empty():
-		bare.erase(id)
+		all.erase(id)
 	else:
-		bare[id] = b
+		all[id] = b
 
 
 static func wind_drain() -> float:
@@ -2042,6 +2074,7 @@ func _contain(ship: Node, dt: float) -> void:
 		return
 	var n: float = store.count(ship, "strange_matter") + Fabricator.strange_in(ship)
 	if n <= 0.0:
+		_step_clock(ship, true, false, true, HOLD_CLOCK)
 		return
 	var need := minf(STRANGE_HOLD * n, STRANGE_HOLD_MAX) * dt
 	var best := -1
@@ -2051,8 +2084,9 @@ func _contain(ship: Node, dt: float) -> void:
 	if best >= 0:
 		ship.shield_arc_hp[best] -= need
 		ship.set_meta("contain_paid", float(ship.get_meta("contain_paid", 0.0)) + need)
+		_step_clock(ship, true, false, true, HOLD_CLOCK)
 		return
-	if randf() < 0.3 * dt:
+	if _step_clock(ship, true, true, false, HOLD_CLOCK):
 		var bays: Array = []
 		for i in ship.types.size():
 			if ship.hp[i] > 0.0 and (Defs.family(ship.types[i]) == "cargo" or Fabricator.holds_strange(Fabricator.state(ship, i))):

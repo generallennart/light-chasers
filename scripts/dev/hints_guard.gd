@@ -1385,6 +1385,8 @@ func _star_line() -> String:
 		out = await _strange_bite(sys)
 	if out == "":
 		out = await _strange_yard()
+	if out == "":
+		out = await _strange_note(sys)
 	ph.seeds.erase(sys)
 	ph._star_told.erase(sys)
 	_hold = Callable()
@@ -1438,6 +1440,19 @@ func _strange_bite(sys: int) -> String:
 	await _wait(1.0)
 	var back: String = top.call()
 	ph.bench_no_wind = true
+	# Strange matter aboard and no shield: its own count, out of the wind too.
+	_hold = full.bind(0.0, 0.0)
+	Storage.current.store(_me.ship_id)["strange_matter"] = 2.0
+	for _i in 12:
+		await _wait(0.5)
+		if top.call().begins_with(StrangeWarn.UNHELD):
+			break
+	var unheld: String = top.call()
+	await _snap("strange_unheld", true)
+	Storage.current.store(_me.ship_id).erase("strange_matter")
+	await _wait(1.0)
+	if not unheld.begins_with(StrangeWarn.UNHELD) or top.call().begins_with(StrangeWarn.UNHELD) or ph.eaten.has(_me.ship_id):
+		return "strange matter in the hold and no shield '%s', the hold empty again '%s', eaten %s" % [unheld, top.call(), ph.eaten.has(_me.ship_id)]
 	print("  a clock '%s'" % clock)
 	if not clock.begins_with(StrangeWarn.NAKED) or clock.contains("jump out") != (ShipSystems.can_jump_size(_me) == "") or back.begins_with(StrangeWarn.NAKED):
 		return "the wind's clock without a shield '%s', with one up again '%s'" % [clock, back]
@@ -1486,6 +1501,33 @@ func _calm_own() -> void:
 		_me.set_module_hp(i, _me.max_hp[i])
 	for i in _me.shield_arc_hp.size():
 		_me.shield_arc_hp[i] = _me.arc_max(i)
+
+
+## The field that turned says on the map what it asks of a crew, before anybody flies in.
+func _strange_note(sys: int) -> String:
+	var ph: Node = arena.galaxy.phenomena
+	var f: Dictionary = StrangeField.pick(ph, sys)
+	if f.is_empty():
+		return "no field to turn"
+	StrangeField.turn(ph, f)
+	ph.strange_field = f
+	var gh: Control = arena.match_rules._hud
+	gh.map_mode = 1
+	_tab(true)
+	await _wait(0.6)
+	for m: Array in gh.note_marks:
+		if m[1] == "STRANGE MATTER FIELD":
+			get_viewport().warp_mouse(m[0])
+	await _wait(0.5)
+	await _snap("strange_note", true)
+	var said: String = gh.note_said
+	var named: bool = gh._ml_log.any(func(l): return l[0] == StrangeField.NAME)
+	_tab(false)
+	gh.map_mode = 0
+	ph.strange_field = {}
+	if not named:
+		return "the field that turned has no name on the map"
+	return "" if said.ends_with(StrangeField.CREW) else "the field that turned says '%s'" % said
 
 
 ## The yard of a home that has turned asks once more before a ship without a shield;
