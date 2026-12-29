@@ -9,6 +9,7 @@ const NEAR := 2000.0      # m: they are told of
 const FAR := 4000.0       # m: a meeting is over after AGAIN s with none this near
 const AGAIN := 30.0
 const COMES := 5.0        # m/s of their own way towards you: who stands still does not close in
+const ABOUT := 2500.0     # m: whom you were told of is still about
 const LOOK := 0.25        # s between two looks, and between two numbers
 const STAY := 5.0
 const LEAST := 3.0        # s it can be read, also when the fight starts at once
@@ -17,6 +18,9 @@ const MARK := " CLOSING · "
 ## The ships the line tells of: past the sight radius too they have the edge arrow or
 ## the corners every enemy has, for as long as it stands.
 static var shown := {}
+## Enemies you were told of are still about: from the first word until none is near.
+## Leaving is worth a thought all that time, not only while the line stands.
+static var about := false
 
 var line := ""            # as it stands now, "" = none
 var told := 0             # meetings told so far
@@ -74,6 +78,7 @@ var was := ""
 func step(arena: Node, s: Node, delta: float) -> String:
 	_t += delta
 	if s == null:
+		about = false
 		return _end() if line != "" else ""
 	if _t < _next:
 		return ""
@@ -87,10 +92,12 @@ func step(arena: Node, s: Node, delta: float) -> String:
 	if fight:
 		_met = true   # met without a word: what fires at you needs none
 	var near := all.filter(func(o): return o.global_position.distance_to(s.global_position) < (maxf(NEAR, VoidSight.CRUISE_SEEN) if VoidSight.cruising(o) else NEAR) and comes(s, o))
+	about = _met and (line != "" or all.any(func(o): return o.global_position.distance_to(s.global_position) < ABOUT))
 	if line == "":
 		if _met or near.is_empty():
 			return ""
 		_met = true
+		about = true
 		told += 1
 		_since = _t
 		line = words(s, near)

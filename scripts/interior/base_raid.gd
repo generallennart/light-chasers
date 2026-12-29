@@ -10,6 +10,7 @@ extends RefCounted
 const LOST := 3.0        # s a raider must be out of a gun's reach before the arrow gives it up
 const LOOK := 0.25
 const MENDERS_FROM := 3
+const NEAR := 3000.0     # m: a raider that has flown past turns round and comes back from there
 const REACTOR := "REACTOR BROKEN: mend it, the guns need it"
 const NO_GUN := "NO GUN REACHES THEM NOW"
 
@@ -37,6 +38,14 @@ static func reaching(arena: Node, s: Node) -> Array:
 	return s.seats().filter(func(q: String) -> bool:
 		var i := ShipInterior.seat_part(s, q)
 		return q.begins_with("gun") and i >= 0 and s.hp[i] > 0.0 and absf(now - float(_good.get([s.ship_id, q], -99.0))) < LOST)
+
+
+## Somebody is out there: the fight goes on for a while after the last raider is
+## gone, and then NO GUN REACHES THEM speaks of nobody.
+static func raided(arena: Node, s: Node) -> bool:
+	return arena.ships.values().any(func(o: Node) -> bool:
+		return o.alive and o.team != s.team and o.global_position.distance_to(s.global_position) < NEAR and ShipSystems.fight_foe(s, o) \
+			and arena.same_space(s, o) and not Cloak.hides(o, s.team))
 
 
 static func armed(s: Node) -> bool:

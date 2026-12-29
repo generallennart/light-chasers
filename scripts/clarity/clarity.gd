@@ -106,7 +106,7 @@ static func name_dist(on: CanvasItem, font: Font, at: Vector2, text: String, col
 	var b := found[-1].get_end()
 	var num := number_ink(col)
 	col = ink(col)
-	for run: Array in [[text.left(a), 0, col], [text.substr(a, b - a), a, num], [text.substr(b), b, col]]:
+	for run: Array in [[text.left(a), 0, col], [text.substr(a, b - a), a, num], [text.substr(b), b, Color(1, 1, 1, col.a) if text.ends_with(" MORE") else col]]:   # "· 1 MORE" belongs to the warning, not to the name (vision, 29 Dec)
 		if run[0] != "":
 			on.draw_string(font, at + Vector2(font.get_string_size(text.left(run[1]), HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x, 0), run[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, run[2])
 
@@ -370,8 +370,8 @@ static var way_home := ""
 static var way_home_fx := ""
 ## The main goal's piece on screen (diamond or edge arrow + words), from
 ## galaxy_hud._waypoint. It has priority: CLEAR WAY steps off it.
-## The base whose vault holds the Core that the way mark names: the mark is the
-## base's label too, one place has one name (vision, 25 Dec).
+## The base whose vault holds the Core that the way mark names, or the ship that
+## carries it: the mark is its label too, one place has one name (vision, 25 Dec).
 static var core_base := 0
 static var core_base_frame := -10
 

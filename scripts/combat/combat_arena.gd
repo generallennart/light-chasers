@@ -13208,7 +13208,7 @@ func _run_crew_test() -> void:
 	if not pcs16.changed_ship(3, {"ship": 5}) or pcs16.changed_ship(5, {"ship": 5}) or pcs16.changed_ship(0, {"ship": 5}) or not pc15.contains("changed_ship(_aboard_was, me)"):
 		fails.append("spawn line: a ship taken from the shipyard is not named, or the one you sat in is")
 	if pcs16.spawn_line(false, "Pilot", "Shuttle Dart") != "YOU ARE: PILOT of Shuttle Dart" or not pcs16.spawn_line(true, "Pilot", "X").begins_with("BACK IN THE FIGHT") \
-			or not pc15.contains("_show_notice(spawn_line(_was_dead,"):
+			or not pc15.contains("_greeted = spawn_line(after_death,"):
 		fails.append("spawn line: a first seat says YOU ARE: ..., BACK IN THE FIGHT only after a death")
 	var vbs16 = load("res://scripts/clarity/volley_bar.gd")
 	var w16: String = vbs16.wrap_items(ThemeDB.fallback_font, "LAST VOLLEY  2/2 HIT   COCKPIT LOST   POWER CORE LOST", 330.0, 13)
@@ -13586,7 +13586,7 @@ func _run_crew_test() -> void:
 	if sys18.contains("_label_to_crew(arena, s, \"TRACTOR: nothing"):
 		fails.append("tractor notice: a failed try goes to its own seat, not to the whole crew")
 	var sv18: String = FileAccess.get_file_as_string("res://scripts/clarity/split_view.gd")
-	if not sv18.contains("_mark_label(font, p, r, \"\", Color.WHITE, 15, true, true, _at_you())"):
+	if not sv18.contains("_mark_label(font, p, r + (thick + 2.0 if is_t else 0.0), \"\", Color.WHITE, 15, true, true, _at_you() + controller._fx.fire_more())"):
 		fails.append("FIRING AT YOU: placed clear of the TARGET name")
 	# Two attackers left and right of the aiming circle, and one inside it: the
 	# warning stands beside the circle whenever a place there is on offer.

@@ -69,7 +69,8 @@ func _draw() -> void:
 		_draw_mouths(cam, font, me.get("team", 0))
 	var my_team: int = me.get("team", 0)
 	var my_ship = arena.ships.get(me.get("ship", 0), arena.ships.get(me.get("walk", 0)))
-	_see_fire(my_ship)
+	fire_said = []
+	var fires_most: int = controller._fx.fires_most if controller._fx and my_ship != null else 0
 	_own = _own_box(cam, my_ship) if my_ship and controller.overlooks(my_ship, str(me.get("seat", ""))) else Rect2()
 	_own_rings = _rings_of(cam, my_ship) if _own.has_area() else []
 	if _own.has_area():
@@ -148,7 +149,7 @@ func _draw() -> void:
 			continue   # the nearest of them holds the arrow
 		if Sides.steps_back(s, locked, aimed):
 			continue
-		if id != locked and Clarity.named_by_core(s):
+		if id != locked and s.design.get("base", false) and Clarity.named_by_core(s):
 			continue   # the mark of the Core in its vault names the place
 		var label := "%s · %s%s" % [s.mark_name(), Clarity.metres(shown), CloakWords.plate(s)]
 		if off_pack:
@@ -162,7 +163,7 @@ func _draw() -> void:
 				label += "  hull %d %%" % roundi(s.health_fraction() * 100)
 		var out_at = controller._eva_pos()   # null for the one frame in which the ship was lost
 		if id == fires_most:   # as the pilot reads it (vision, 29 Dec: INCOMING never said whose)
-			label = FIRES + ("%s · %s" % [s.mark_name(), Clarity.metres(shown)] if _off_screen(cam, s.global_position) else label)
+			label = FIRES + ("%s · %s" % [s.mark_name(), Clarity.metres(shown)] if _off_screen(cam, s.global_position) else label) + controller._fx.fire_more()
 		if label.begins_with("YOUR SHIP") and out_at != null and controller.near_hull(out_at, s):
 			continue   # you touch it: nothing to fly to
 		if not off_pack and id != locked and not _off_screen(cam, s.global_position):
@@ -356,35 +357,10 @@ static func on_corner(r: Rect2, bracket: Rect2) -> bool:
 
 
 ## Who fires at the ship I am in: the one that hurts us most, never a list (vision,
-## 29 Dec), told at its own mark or at its arrow. FIRE_HELD bridges two volleys.
+## 29 Dec), told at its own mark or at its arrow. clarity_fx.gd _see_fire knows who.
 const FIRES := "FIRING AT YOU: "
 const FIRES_SIZE := 15    # in white with a white edge: the stronger line in grey too
-const FIRE_HELD := 2.0   # s after its last shot was on the way
-const WORSE := 1.4       # another must hurt so much more to take the words
-var _fire := {}          # ship id -> [game time of its last shot on the way, damage on the way, fading]
-var _fire_t := 0.0
-var fires_most := 0
 var fire_said := []      # guard: the words of this frame and their place
-
-func _see_fire(ship: Node) -> void:
-	fire_said = []
-	var now := Defs.game_time()
-	var fade := exp(-maxf(now - _fire_t, 0.0) / 3.0)
-	_fire_t = now
-	for id: int in _fire.keys():
-		_fire[id][1] *= fade
-		var o: Node = arena.ships.get(id)
-		if now - _fire[id][0] > FIRE_HELD or now < _fire[id][0] or o == null or not o.alive or ship == null or o.team == ship.team:
-			_fire.erase(id)
-	var shots: Dictionary = controller._fx.shooters if controller._fx and ship != null else {}
-	for id: int in shots:
-		if arena.ships.has(id) and arena.ships[id].team != ship.team:
-			_fire[id] = [now, maxf(float(shots[id]), _fire[id][1] if _fire.has(id) else 0.0)]
-	if not _fire.has(fires_most):
-		fires_most = 0
-	for id: int in _fire:
-		if fires_most == 0 or _fire[id][1] > _fire[fires_most][1] * WORSE:
-			fires_most = id
 
 
 ## A ship's words, with the warning before its name in white.
@@ -460,7 +436,7 @@ func _find_edge_packs(cam: Camera3D, me: Node, order: Array) -> void:
 		dirs[o[1]] = Vector2(at.x, -at.y)
 		metres[o[1]] = Clarity.range_to(s.global_position, cam)
 		teams[o[1]] = s.team
-	edge_pack.find_edge(dirs, metres, teams, {fires_most: true} if fires_most != 0 else {}, Defs.game_time())
+	edge_pack.find_edge(dirs, metres, teams, {controller._fx.fires_most: true} if controller._fx and controller._fx.fires_most != 0 else {}, Defs.game_time())
 
 
 ## Tractor beams and hook cables on the screen, each as [from, to]: a beam
@@ -546,7 +522,7 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 		var slots := [e] if covered else Clarity.edge_slots(rect, e)
 		var box := Rect2()   # the words; none = no room for them near any place of the arrow
 		var spot := Vector2.INF
-		for inset: float in range(0, 480 if covered else 240 if fires else 72, 12):
+		for inset: float in range(0, 480 if covered or fires else 72, 12):
 			for slot: Vector2 in slots:
 				if spot != Vector2.INF and slot.distance_to(e) > 420.0:
 					break   # far from where it points: rather the arrow alone, near
@@ -664,12 +640,6 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 		for k in 4:
 			for x: float in [-r, -lw * 0.5, r - lw]:
 				spots.append(Vector2(p.x + x, _own.position.y - 16.0 - 26.0 * k))
-	if fires:   # over the corners, higher if need be, before it goes under them (vision, 29 Dec)
-		var over := []
-		for k in 6:
-			for x: float in [-r, r - lw, -lw * 0.5, r - lw - 40.0, -r + 40.0]:
-				over.append(p + Vector2(x, -reach.x - 6.0 - 20.0 * k))
-		spots = over + spots
 	if before.has_area():
 		var y := clampf(p.y + 5.0, before.position.y + 16.0, before.end.y)
 		spots.clear()
@@ -677,6 +647,12 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 			spots.append(Vector2(before.end.x + 14.0, y + dy))
 			spots.append(Vector2(before.position.x - 14.0 - lw, y + dy))
 	var named := false
+	if fires:   # over the corners, higher if need be, before it goes under them (vision, 29 Dec)
+		var over := []
+		for k in 6:
+			for x: float in [-r, r - lw, -lw * 0.5, r - lw - 40.0, -r + 40.0]:
+				over.append(p + Vector2(x, -reach.x - 6.0 - 20.0 * k))
+		spots = over + spots
 	for lp: Vector2 in spots:
 		var lr := Rect2(lp + Vector2(0, -13), Vector2(lw, 16))
 		if sign_w > 0.0:   # as high as the sign, and as much farther from the bracket

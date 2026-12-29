@@ -517,8 +517,14 @@ func _name_window(ship: Node) -> void:
 		return
 	var hot: bool = " · " in t[0]
 	var f := _window_title.get_theme_font("font")
-	var fs := _window_title.get_theme_font_size("font_size")
+	if not _window_title.has_meta("size"):
+		_window_title.set_meta("size", _window_title.get_theme_font_size("font_size"))
+	var fs: int = _window_title.get_meta("size")
 	var words: String = t[0]
+	for _k in 3:   # smaller first: "YOUR OUTPOST · target Vangu…" named nobody (29 Dec)
+		if f.get_string_size(words + t[1], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > 316.0:
+			fs -= 1
+	_window_title.add_theme_font_size_override("font_size", fs)
 	while words.length() > 8 and f.get_string_size(words + t[1], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > 316.0:
 		words = words.trim_suffix("…").left(-1) + "…"   # the name is cut, never the metres
 	_window_title.text = words + t[1]
@@ -1196,6 +1202,7 @@ func _step_notice(delta: float) -> void:
 	_step_no_lock()
 	_step_alarms()
 	_step_closing(delta)
+	_hook_again()
 	_core_clock()
 	plates.my_fight = Clarity.fight_now or Clarity.walk_fight
 	if plates.step(_plate_t, Clarity.fight_now, _take_stands()):
@@ -1224,6 +1231,22 @@ func _step_notice(delta: float) -> void:
 	var mine = arena.ships.get(int(_my().get("ship", 0)))
 	RefusedShot.watch_hold(mine != null and str(_my().get("seat", "")) == "control" and _cutting and cut_held(), mine != null and _pilot_hud._hold_full(mine))
 	_lay_answer()
+
+
+## "THEIR HOOK IS OFF" goes when one holds you again, "YOUR HOOK IS OFF" when yours
+## does: it stood beside HOOKED BY WASP (29 Dec).
+func _hook_again() -> void:
+	for e: Dictionary in [plates.now] + plates.waiting:
+		var text := str(e.get("text", ""))
+		# (A guest hears the words a moment before the line itself is gone.)
+		if not text.contains(" HOOK IS OFF") or _plate_t - float(e.get("since", e.get("t0", _plate_t))) < 0.7:
+			continue
+		var s: Node = arena.ships.get(int(_my().get("ship", 0)) if int(_my().get("ship", 0)) != 0 else int(_my().get("walk", 0)))
+		if s == null:
+			return
+		var held: bool = s.hook_on != "" if text.begins_with("YOUR") else arena.ships.values().any(func(o: Node) -> bool: return o != s and o.alive and o.hook_on != "" and ShipSystems.hook_target(o, arena) == s)
+		if held and plates.drop(text):
+			_notice.modulate.a = 0.0
 
 
 ## s in which news goes. Over a second it was a pale line on a pale moon that
@@ -1349,6 +1372,8 @@ func _near_end() -> void:
 		if NearEnd.is_line(str(plates.now.get("text", ""))):
 			plates.now = {}
 		_notice.modulate.a = 0.0
+	elif NearEnd.is_line(str(plates.now.get("text", ""))) and (gone or not NearEnd.holds(plates.now.text, NearEnd.of(s))):
+		plates.now = {}   # mended or lost in the frame before it came up: there is no share to run along (29 Dec)
 	elif NearEnd.is_line(str(plates.now.get("text", ""))):
 		# The share runs along, the same as in the ship bar's row.
 		var live: String = "%s %s" % [NearEnd.of(s).word, NearEnd.share(NearEnd.of(s))] + plates.now.text.substr(plates.now.text.find(":"))
@@ -1916,6 +1941,15 @@ static func changed_ship(was: int, me: Dictionary) -> bool:
 ## only after a death.
 static func spawn_line(after_death: bool, seat_name: String, ship_name: String) -> String:
 	return ("BACK IN THE FIGHT: %s of %s" if after_death else "YOU ARE: %s of %s") % [seat_name.to_upper(), ship_name]
+
+
+var _greeted := ""       # who you are, as last said, and the ship and seat it is true for
+var _greeted_at := []
+
+func _greet(me: Dictionary, after_death: bool) -> void:
+	_greeted = spawn_line(after_death, DesignLib.SEAT_NAMES.get(me.seat, me.seat), arena.ships[me.ship].display_name())
+	_greeted_at = [int(me.ship), me.seat]
+	_show_notice(_greeted)
 
 
 ## True when the big notice line shows nothing (a queued line may use it).
@@ -2837,16 +2871,20 @@ func _physics_process(delta: float) -> void:
 				sh.interior.set_detail(scanned[1])
 			else:
 				sh.set_cutaway(false)
+	if _greeted != "" and _greeted_at != [int(me.get("ship", 0)), me.get("seat", "")]:   # another seat or ship by now
+		if plates.drop(_greeted):
+			_notice.modulate.a = 0.0
+		_greeted = ""
 	if me.get("walk", 0) != 0 or me.get("seat", "") != "":
 		if _dead_since >= 0.0 and me.get("seat", "") != "" and arena.ships.has(me.get("ship", 0)):
 			# Respawned: say where you came back, so the new view makes sense.
 			# "BACK" only after a death (QA r16: a friend who had just joined
 			# over LAN was greeted with it); a first seat says who you are.
-			_show_notice(spawn_line(_was_dead, DesignLib.SEAT_NAMES.get(me.seat, me.seat), arena.ships[me.ship].display_name()))
+			_greet(me, _was_dead)
 			Clarity.hint_t = 0.0   # key hints show again for the new seat
 		elif _dead_since < 0.0 and me.get("seat", "") != "" and changed_ship(_aboard_was, me) and arena.ships.has(me.ship):
 			# Straight into another ship, from the shipyard: it says which one you have.
-			_show_notice(spawn_line(false, DesignLib.SEAT_NAMES.get(me.seat, me.seat), arena.ships[me.ship].display_name()))
+			_greet(me, false)
 			Clarity.hint_t = 0.0
 		elif _dead_since >= 0.0 and arena.ships.has(me.get("walk", 0)):
 			var rs = arena.ships[me.walk]
@@ -4108,7 +4146,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 			var ways: String = arena.economy.rejoin_hint(int(me.get("team", 0)))
 			var team := int(me.get("team", 0))
 			acts.insert(0 if _crew_overlay.calm_base(ship) else acts.size(), ["Y", ways])
-			if _crew_overlay.troubles_said.is_empty() and BaseRaid.on(arena, ship, team) and BaseRaid.reaching(arena, ship).is_empty():
+			if _crew_overlay.troubles_said.is_empty() and BaseRaid.on(arena, ship, team) and BaseRaid.raided(arena, ship) and BaseRaid.reaching(arena, ship).is_empty():
 				acts.push_front(["", BaseRaid.NO_GUN])   # why the arrow has gone (vision, 29 Dec)
 		walk_info = {"ship": ship.ship_id, "friendly": friendly, "hp": me.get("hp", 100.0), "acts": acts}
 		return ""
@@ -4696,7 +4734,10 @@ func _update_dead_view(me: Dictionary, delta: float) -> void:
 		_kc_hide()
 		# The same place and size as every death line (top left), and the
 		# next thing that happens, so the 3 s are never one stray line.
-		_hud.text = "\n".join([death_head(false, _death_cause(me))] + respawn_lines(me, wait))
+		var said := death_head(false, _death_cause(me))
+		var next := respawn_lines(me, wait)
+		_hud.text = "\n".join([said] + next)
+		_dead_strip(said, next)
 		return
 	if _kc_play(now):
 		# The cause is on the head line (always, QA r17), not here too.
@@ -4751,11 +4792,14 @@ func _update_dead_view(me: Dictionary, delta: float) -> void:
 		head += "  ·  " + then_words(me.then)
 	var lines := respawn_lines(me, wait)
 	_hud.text = "\n".join([head] + lines + ([label] if label != "" else []))
-	# A big panel (shipyard) over the screen: the header moves below it.
-	# A big panel (shipyard) over the screen: one short line in the strip
-	# above it instead of three lines under it (QA r5).
+	_dead_strip(head, lines)
+
+
+## A big panel (shipyard) over the screen: one short line in the strip above it
+## instead of three lines under it (QA r5), also while you still see your ship break up.
+func _dead_strip(head: String, lines: Array) -> void:
 	var mr := Clarity.modal_rect
-	if mr.size.x > 0.0 and mr.position.y < 140.0:
+	if mr.size.x > 0.0 and mr.position.y < 140.0 and not lines.is_empty():
 		_hud.text = head.get_slice("   ", 0) + "   " + str(lines[0])
 		_hud.position = Vector2(20, dead_strip_y(mr.position.y, _hud.get_combined_minimum_size().y))
 
