@@ -38,11 +38,13 @@ var _seen := {}             # what the lesson has really shown (end_faults)
 var _bolts := {}            # your shots in flight
 
 
-## The real Ionizer without the gunner's laser: its shots would take the layer
-## the pulser is there to take.
+## The real Ionizer without the gunner's heavy laser (hull in its place): its
+## shots would take the layer the pulser is there to take, and break the parts
+## you are to switch off (systems test).
 static func ionizer() -> Dictionary:
 	var d: Dictionary = load("res://scripts/combat/designs.gd").IONIZER.duplicate(true)
-	d.layers[1][4] = str(d.layers[1][4]).replace("L1", "# ")
+	for z in range(5, 8):
+		d.layers[1][z] = str(d.layers[1][z]).replace("w1", "# ").replace("+ ", "# ")
 	return d
 
 

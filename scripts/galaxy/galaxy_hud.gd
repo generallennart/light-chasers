@@ -325,7 +325,10 @@ func _name_own(vs: Vector2, b: Node, name: String, big: bool, ink := Color.TRANS
 	if not there:
 		return Rect2()
 	var half := clampf(vs.y / (2.0 * tan(deg_to_rad(cam.fov) * 0.5)) * b.radius * 0.5 / maxf(cam.global_position.distance_to(b.global_position), 1.0), 6.0, 120.0)
-	return _name_beside(at, half, "%s  %s" % [name, _far(s.global_position.distance_to(b.global_position))], Color(col, 0.9), b.ship_id, view)
+	var plate := _name_beside(at, half, "%s  %s" % [name, _far(s.global_position.distance_to(b.global_position))], Color(col, 0.9), b.ship_id, view)
+	if plate.has_area():
+		Clarity.name_said(name, b.global_position)
+	return plate
 
 
 ## A small name by the thing it names, on the first free place round it; none
@@ -504,6 +507,7 @@ func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.
 			if not Clarity.under_hud(tr):
 				draw_rect(tr, Color(0.0, 0.0, 0.0, 0.7))
 				_way_text(tr, text, label if who != "" else "", col, core, sign_w)
+				_way_named(label, pos)
 				if label.ends_with(" · gate"):
 					Clarity.way_gate = label.get_slice(" via ", 1).trim_suffix(" · gate")
 					Clarity.way_gate_frame = Engine.get_process_frames()
@@ -589,6 +593,7 @@ func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.
 	draw_polyline(tri, Color(0, 0, 0, 0.8), 2.0)
 	draw_rect(tr, Color(0.0, 0.0, 0.0, 0.7))
 	_way_text(tr, text, label if who != "" else "", col, core, sign_w)
+	_way_named(label, pos)
 	Clarity.add_mark(Rect2(e - Vector2(16, 16), Vector2(32, 32)).merge(tr))
 	_way_mine.append(Rect2(e - Vector2(16, 16), Vector2(32, 32)).merge(tr))
 	if _way_mine.size() > 24:   # a few arrows, a few frames
@@ -601,6 +606,12 @@ func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.
 
 var compass_box := Rect2()   # guard
 var heading_now := 0.0       # guard
+
+## Drawn now, name and distance: a lesson's marker there says neither again.
+func _way_named(label: String, pos: Vector3) -> void:
+	Clarity.name_said(label + (" · JUMP GATE" if label.ends_with(" · gate") else ""), pos)
+
+
 func _draw_compass(vs: Vector2) -> void:
 	var split: bool = arena.controller != null and arena.controller._split_on()
 	var cam := get_viewport().get_camera_3d()
@@ -860,7 +871,7 @@ func _draw_status(vs: Vector2) -> void:
 			if nj[0] >= 0 and nj[1] <= Galaxy.JUMP_RANGE:
 				hint = "%s: jump to %s" % [Keybinds.label("jump").to_upper(), galaxy.system(nj[0]).name]
 			elif nj[0] >= 0 and nj[1] < 2500.0:
-				hint = "Jump point to %s: %.1f km" % [galaxy.system(nj[0]).name, nj[1] / 1000.0]
+				hint = "Jump point to %s: %s" % [galaxy.system(nj[0]).name, _far(nj[1])]
 		if hint != "":
 			_text_c(Vector2(vs.x * 0.5, vs.y - 150), hint, 18, Color("9fd8ff"))
 			var hw := _font.get_string_size(hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
@@ -3305,10 +3316,16 @@ func show_end() -> void:
 			if k == 0:
 				l.add_theme_color_override("font_color", Clarity.ink(Clarity.glow(t)))
 			grid.add_child(l)
-	box.add_child(_keep_row())
+	var lesson: bool = arena.controller.in_lesson()
+	if not lesson:   # FIRST MATCH's galaxy is nothing to keep
+		box.add_child(_keep_row())
 	var leave := Button.new()
-	leave.text = "Back to the menu"
+	leave.name = "Leave"
+	leave.text = "Close this page" if lesson else "Back to the menu"
 	leave.pressed.connect(func():
+		if lesson:   # its own last page comes then: one page at a time (vision, 29 Dec)
+			_end.hide()
+			return
 		Net.leave()
 		get_tree().change_scene_to_file("res://scenes/main_menu.tscn"))
 	box.add_child(leave)
@@ -3318,6 +3335,8 @@ func show_end() -> void:
 	over.add_child(middle)
 	_end.custom_minimum_size = Vector2(600, 0)
 	middle.add_child(_end)
+	if lesson:
+		leave.grab_focus.call_deferred()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 

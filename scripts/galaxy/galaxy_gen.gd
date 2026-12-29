@@ -6689,8 +6689,8 @@ static func _tear_planet(s: Dictionary) -> void:
 ## corners of a triangle, thin bands from one to the next. All the rich ore lies in
 ## the clusters, no more in all than before. One stands near each gate, the third
 ## as far from both. The openings in the bands lie off the straight ways.
-const TRIO_TLDR := "Three ore clusters hide whoever is in them"
-const TRIO_DESC := "An orange star whose rock is herded by a giant planet: three thick clusters, as far from each other as they can be, and thin bands between them. All the rich ore lies in the clusters. Among their rocks others see you only from close by, but a shot or a mining laser shows you to everybody here for some seconds. Cruise crawls in the rock; each band has an opening."
+const TRIO_TLDR := "Three ore clusters hide whoever is in them, and hold the neutronium"
+const TRIO_DESC := "An orange star whose rock is herded by a giant planet: three thick clusters, as far from each other as they can be, and thin bands between them. All the rich ore and all the neutronium lie in the clusters. Among their rocks others see you only within 1.5 km, a cruising ship within 2.5 km, and a shot or a mining laser shows you to everybody here for some seconds. Cruise crawls in the rock; each band has an opening."
 const TRIO_AT := 0.62          # system radii, where a cluster stands
 const TRIO_R := 0.15           # its radius
 const TRIO_DIP := 0.43         # how far out a band's middle runs at least; where a straight

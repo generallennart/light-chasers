@@ -38,6 +38,19 @@ static func metres(d: float) -> String:
 	return "%.1f km" % (d / 1000.0) if roundf(d) >= 1000.0 else "%d m" % roundi(d)
 
 
+## Places and ships that stand named in the picture: [words, where, frame]. A
+## lesson's marker on the same thing says neither name nor distance again.
+static var named := {}
+
+static func name_said(words: String, where: Vector3) -> void:
+	named[words] = [where, Engine.get_process_frames()]
+
+
+static func is_named(words: String, where: Vector3, near := 150.0) -> bool:
+	return words != "" and named.keys().any(func(k: String) -> bool:   # "DRONE" is said by "Practice drone"
+		return k.to_upper().contains(words.to_upper()) and Engine.get_process_frames() - int(named[k][1]) <= 2 and (named[k][0] as Vector3).distance_to(where) < near)
+
+
 ## The one ship a person calls theirs: the one they last sat or stood in, else, in
 ## a fight with a set fleet, the one rebuilt in its place. In a galaxy match
 ## every ship has fleet slot 0: a dead pilot's only ship was gone and the screen
@@ -244,9 +257,10 @@ static func fog_sees(eye: Vector3, s: Node, team := -2) -> bool:
 		return false
 	var lim: float = fog_limit
 	if fog_phen != null and is_instance_valid(fog_phen) and d > minf(lim, 300.0):
-		lim = minf(lim, fog_phen.sight_limit(s.global_position, int(s.system) if "system" in s else -1))
-		if "design" in s:
-			lim = minf(lim, VoidSight.limit(fog_phen.galaxy, s))
+		if not "design" in s:
+			lim = minf(lim, fog_phen.sight_limit(s.global_position, int(s.system) if "system" in s else -1))
+		else:
+			lim = minf(lim, VoidSight.reach(fog_phen.galaxy, s))
 			if LightEcho.lit(fog_phen.galaxy, s):
 				lim = fog_limit   # the ring of light is on it
 	return d <= lim

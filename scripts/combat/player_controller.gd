@@ -1651,6 +1651,19 @@ static func stands_span(vs: Vector2, blocks: Array[Rect2], top := TopPlates.STAN
 	return span
 
 
+## Every star on screen with a gap round it; not one that fills the view.
+func _star_edges(vs: Vector2) -> Array[Rect2]:
+	var out: Array[Rect2] = []
+	var g = arena.get("galaxy") if arena else null
+	var cam: Camera3D = _split._cams[0] if _split_on() else get_viewport().get_camera_3d()
+	if g == null or cam == null:
+		return out
+	for d: Rect2 in g._star_discs(cam, _split if _split_on() else null):
+		if d.size.x < vs.x * 0.35 and d.intersects(Rect2(Vector2.ZERO, vs)):
+			out.append(d.grow(d.size.x * 0.12 + 8.0))
+	return out
+
+
 ## Where the big notice stands, and its dark plate: every frame, and as soon as
 ## one is said (its first frame had no plate, vision 24 Dec).
 func _lay_notice() -> void:
@@ -1686,6 +1699,9 @@ func _lay_notice() -> void:
 	# it and covered "YOU 141 m").
 	if _target_view and is_instance_valid(_target_view) and _target_view.is_visible_in_tree() and _target_view.modulate.a > 0.05:
 		nblocks.append(_target_view.get_global_rect())
+	# A gap to the star's bright edge (vision, 29 Dec: "Ranger printed ..." touched it).
+	if _notice.text != "":
+		nblocks.append_array(_star_edges(nvs))
 	# The on-foot title plate (QA r13: "_COUTING: Survey ..." ran under the
 	# INSIDE title and the AIR bar).
 	if Engine.get_process_frames() - Clarity.top_plate_frame <= 2 and Clarity.top_plate.size.x > 0.0:
@@ -2000,7 +2016,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		_carry_miss("hatch")
 		_call("eva_exit")
 	elif _is_key(event, "use"):
-		if _my().get("walk", 0) != 0 and _on_pod_bay() and _my().get("carry", 0) == 0 and arena.ships[_my().walk].pod_ready(_pod_bay()):
+		if _my().get("walk", 0) != 0 and _on_pod_bay() and _my().get("carry", 0) == 0 and arena.ships[_my().walk].pod_ready(_pod_bay()) \
+				and PodSight.shut(arena.ships[_my().walk], _pod_bay()) and not _use_hits_door():   # a door in reach comes first: the row says so
+			arena._tile_notice("POD", PodSight.NO_WAY)
+			Sfx.ui("dry_click", Sfx.level("dry_click") + 4.0)   # the one sound of a refused press (RefusedShot)
+		elif _my().get("walk", 0) != 0 and _on_pod_bay() and _my().get("carry", 0) == 0 and arena.ships[_my().walk].pod_ready(_pod_bay()) \
+				and not PodSight.shut(arena.ships[_my().walk], _pod_bay()):
 			PodSight.at_pod(arena, self, arena.ships[_my().walk], _pod_bay())
 			if PodSight.deadly():
 				_pod_hold = 0.0   # it would kill you: only for who means it (_step_pod_sight)
@@ -3115,7 +3136,12 @@ const OUT_AFTER := 0.5   # s
 var _out_for := 0.0
 
 func _step_out(ship: Node, move: Vector3, delta: float) -> void:
-	var way := [] if ship.breaches.is_empty() or move.length() < 0.5 or not Hulk.ours(ship, int(_my().get("team", -1))) else Hazards.way_out(ship, _walk_pos)
+	var way := []
+	if move.length() >= 0.5:
+		if not Hulk.ours(ship, int(_my().get("team", -1))):
+			way = Eva.climb_out(ship, _walk_pos)   # a boarder: out by the hole they came in by
+		elif not ship.breaches.is_empty():
+			way = Hazards.way_out(ship, _walk_pos)
 	if not way.is_empty():
 		var on := Interior.tile_center(way[1]) - _walk_pos
 		if move.normalized().dot(Vector3(on.x, 0, on.z).normalized()) < 0.7:
@@ -5311,6 +5337,8 @@ func _pod_hint(ship: Node) -> String:
 		if not ship.helm_manned and bay in HelmLines.off_now(ship):
 			return ""   # the room's own line says NO PILOT, the arrow leads to the cockpit
 		return "the pilot sets BOARDING priority (P), or more crew comes aboard"
+	if PodSight.shut(ship, bay):
+		return "POD: " + PodSight.NO_WAY
 	if not ship.pod_loaded:
 		return "POD EMPTY · bring a battery from the %s ({use})" % supply_bars.source_name(ship).to_lower()
 	if bay >= 0 and not ship.pod_ready(bay):

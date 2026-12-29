@@ -307,6 +307,11 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 		point = target.global_transform * target.cell_pos(purpose)
 	elif ship.target_module >= 0 and ship.target_module < target.cells.size():
 		point = target.global_transform * target.cell_pos(ship.target_module)
+	if ship.has_meta("dev_point_at"):   # bench (duel_sim): a person who points at the cockpit
+		var helm := range(target.types.size()).filter(func(i): return target.hp[i] > 0.0 and Defs.family(target.types[i]) in BotAim.HELM)
+		var sees: bool = seat in ship.get_meta("dev_point_at") and not helm.is_empty()
+		point = target.global_transform * target.cell_pos(helm[0]) if sees else target.global_position
+		ship.target_module = helm[0] if sees and ship.has_meta("dev_point_mark") else -1
 	if apart:
 		if float(w.get("damage", 0.0)) <= 0.0:
 			return {}   # a tractor or a hook would only pull us into it
@@ -643,7 +648,7 @@ static func sees(ship: Node, s: Node, arena: Node) -> bool:
 	if c != null:
 		return s.ship_id in c
 	var d: float = s.global_position.distance_to(ship.global_position)
-	return d <= g.sensor_range(ship) and (g.phenomena == null or d <= g.phenomena.sight_limit(s.global_position, g.ship_system(s))) and d <= VoidSight.limit(g, s)
+	return d <= g.sensor_range(ship) and d <= VoidSight.reach(g, s)
 
 
 ## A silent post is left alone (somebody may want to take it) until a person

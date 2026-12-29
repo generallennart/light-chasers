@@ -1239,6 +1239,17 @@ static func pod_way(cells: Array, taken: Callable) -> Array:
 	return ["none", false]
 
 
+## The armour to take away so that a pod gets out, [] when every way it could
+## take holds something else too. at = cell -> index into entries.
+static func pod_plates(own: Array, at: Dictionary, entries: Array) -> Array:
+	var wall := Vector3i.LEFT if (own[0] as Vector3i).x == (own[-1] as Vector3i).x else Vector3i.FORWARD
+	for d: Vector3i in [wall, -wall, Vector3i.UP, Vector3i.DOWN]:
+		var hit := own.map(func(c): return c + d).filter(func(q): return at.has(q))
+		if hit.all(func(q): return entries[at[q]][0] == "armor"):
+			return hit
+	return []
+
+
 ## The design's rule checks. errors (STOP texts) and warnings (ADVICE texts)
 ## as before, plus issues: one per problem with WHERE it is, for the
 ## builder's marks: {kind, sev, tag (two words on the grid), text (what is
@@ -1450,6 +1461,12 @@ static func check(d: Dictionary) -> Dictionary:
 			var off := DroneGate.armour_in_way(covered(c), at, cells)
 			add.call("no_way_out", STOP, "NO WAY OUT", "%s can't leave the ship: one side of its %s needs a clear line out to space.%s" % ["Its mine" if DroneGate.what(c[0]) == "mine" else _plain(c[0]), "rack" if DroneGate.what(c[0]) == "mine" else "bay", " Fix takes away the armour in its way." if not off.is_empty() else ""],
 				covered(c), {"clear": off} if not off.is_empty() else {})
+		# A boarding pod takes any free side, roof and floor too (pod_way). Closed in
+		# all round it flew out through the hull (28 Dec).
+		if c[0] == "pod" and pod_way(covered(c), func(q): return at.has(q))[0] == "none":
+			var plates := pod_plates(covered(c), at, cells)
+			add.call("no_way_out", STOP, "NO WAY OUT", "The pod can't leave the ship: one side of its bay, the roof or the floor needs to be open to space.%s" % (" Fix takes away the armour in its way." if not plates.is_empty() else ""),
+				covered(c), {"clear": plates} if not plates.is_empty() else {})
 	# Parts that can never work where they stand (specs/builder-hidden-wave-plan.md).
 	var cls := class_of(cells)
 	for c in cells:
@@ -1547,7 +1564,7 @@ static func check(d: Dictionary) -> Dictionary:
 			if not shut.is_empty():
 				var nl: Array = names.keys()
 				var what := ", ".join(nl.slice(0, 3)) + (" and more" if nl.size() > 3 else "")
-				add.call("no_door", STOP, "NO DOOR", "Crew can't walk to the hatched area%s: it needs doors. %s" % [
+				add.call("no_door", STOP, "NO DOOR", "Crew can't walk to the striped area%s: it needs doors. %s" % [
 					(" (" + what + ")") if what != "" else "",
 					("Fix adds the %s of the shortest walk." % ("door" if wanted.size() == 1 else "%d doors" % wanted.size())) if not wanted.is_empty() else "Press D and click a wall to build one."],
 					shut, {"doors": wanted} if not wanted.is_empty() else {})

@@ -100,6 +100,8 @@ static func plate(g, ship: Node) -> String:
 	var sid: int = g.ship_system(ship)
 	if g.phenomena.flare_due(sid) >= 0.0:
 		return NAME + " · hides you, no shade from the flare"
+	if VoidSight.cruising(ship):
+		return "%s · you cruise: others see you within %s" % [NAME, Clarity.metres(VoidSight.CRUISE_SEEN)]
 	# It rolls on without you: what a pilot has to know is when to hop after it
 	# (flown: two short taps of SHIFT keep any ship hidden all the way).
 	var s: Dictionary = g.system(sid)

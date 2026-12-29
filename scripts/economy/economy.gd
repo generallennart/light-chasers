@@ -396,8 +396,8 @@ func _step_mining(delta: float) -> void:
 	var rate := EconDefs.MINING_VALUE_PER_S * gather_mult() * delta
 	for id in arena.ships:
 		var s = arena.ships[id]
-		if not s.alive or mining_off.has(id) or not s.has_power():
-			continue
+		if not s.alive or mining_off.has(id) or not s.has_power() or hold_full(s):
+			continue   # (a full hold: the lasers rest, and nothing gives the ship away any more)
 		var hand := HandCut.piece(arena, s)   # what a person at the control room looks at and cuts
 		for i in s.types.size():
 			if s.types[i] != "mining" or s.hp[i] <= 0.0 or not s.is_online(i):
@@ -411,9 +411,11 @@ func _step_mining(delta: float) -> void:
 				if hand.size() == 2 and hand[0] is String:
 					if from.distance_to(wrecks[hand[1]].pos) - wrecks[hand[1]].radius < EconDefs.MINING_RANGE and on_mined(s, "wreck", hand[1], HandCut.STRENGTH * rate):
 						beams.append([id, i, "wreck", hand[1]])
+						s.set_meta("last_mine", Defs.game_time())
 				elif not hand.is_empty():
 					var hit = asteroids.cut_piece(s, hand[0], hand[1], from, HandCut.STRENGTH * EconDefs.CUT_RATE * gather_mult() * delta)
 					if hit != null:
+						s.set_meta("last_mine", Defs.game_time())
 						beams.append([id, i, "rock", hand[0], hit])
 						Skill.earn(arena, HandCut.person(s, arena), "station", Skill.PER_CUT * delta / maxf(1.0, HandCut.lasers(s).size()))
 				continue

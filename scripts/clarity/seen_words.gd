@@ -15,10 +15,7 @@ static func by(s: Node, o: Node) -> String:
 
 ## How far off s can be seen at most where it is; INF = nothing hides it.
 static func reach(g: Node, s: Node) -> float:
-	var r := VoidSight.limit(g, s)
-	if g.phenomena != null and not s.design.get("base", false):
-		r = minf(r, g.phenomena.sight_limit(s.global_position, g.ship_system(s)))
-	return r
+	return VoidSight.reach(g, s)
 
 
 ## The nearest foe that has s in its sight and that s's own team sees; null = none.

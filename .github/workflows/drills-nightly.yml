@@ -21,10 +21,10 @@ jobs:
       matrix:
         part: [1, 2, 3]
     env:
-      LESSONS: 26
+      LESSONS: 27
       PART: ${{ matrix.part }}
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 270
     steps:
       - uses: actions/checkout@v4
 
@@ -40,13 +40,16 @@ jobs:
       - name: Import project
         run: godot --headless --path . --import || true
 
-      # The longest lesson, HAZARDS, takes 25 min here.
+      # HAZARDS takes 25 min here. FIRST MATCH (14) is a whole match and has
+      # no pictures of its own: small window, low graphics, up to 90 min.
       - name: All drills autoplay + sheet stills
         run: |
           fail=0
           for n in $(seq $PART 3 $LESSONS); do
             mkdir -p /tmp/sh/$n
-            if timeout 2400 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --offline --tutorial=$n --tutorial-autoplay --sheet-shots=/tmp/sh/$n > /tmp/sh/$n.log 2>&1 && grep -q "AUTOPLAY PASS" /tmp/sh/$n.log; then
+            res=1280x720; lim=2400; low=()
+            [ $n = 14 ] && { res=640x360; lim=5400; low=(--quality=0); }
+            if timeout $lim xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution $res -- --offline "${low[@]}" --tutorial=$n --tutorial-autoplay --sheet-shots=/tmp/sh/$n > /tmp/sh/$n.log 2>&1 && grep -q "AUTOPLAY PASS" /tmp/sh/$n.log; then
               echo "drill $n PASS"
             else
               echo "::error::TRAINING drill $n failed"; grep -a "\[tutorial\]" /tmp/sh/$n.log | tail -15; fail=1

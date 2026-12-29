@@ -20,6 +20,10 @@ func _ready() -> void:
 		return
 	var s: Dictionary = list[0]
 	var f: Dictionary = s.features.filter(func(x): return x.has("trio"))[0]
+	if "--ore-hunt" in OS.get_cmdline_user_args():
+		await _hunt(s, f)
+		get_tree().quit()
+		return
 	var each := [0, 0, 0]
 	for p in s.pockets:
 		var k := BeltField.trio_in(f, p.pos)
@@ -48,6 +52,29 @@ func _ready() -> void:
 		_check(VoidSight.line(g, rules, b).begins_with(way[1]), "told: '%s'" % VoidSight.line(g, rules, b))
 		await _hold([a, b], 5.0)
 		_check(not id in g.contacts[0], "5 s later it is unseen again")
+	# Whoever cruises shows from farther off (vision 29 Dec), here and in any other cover.
+	var slow := VoidSight.reach(g, b)
+	b.cruise_state = 2
+	_check(slow == VoidSight.ORE_SIGHT and VoidSight.reach(g, b) == VoidSight.CRUISE_SEEN, "cruising it shows from %d m, not %d" % [VoidSight.reach(g, b), slow])
+	b.cruise_state = 0
+	# A full hold rests the mining lasers, so the miner is hidden again.
+	var rich: Array = s.pockets.filter(func(p): return p.rich and BeltField.trio_in(f, p.pos) >= 0)
+	var m: Node = _ship(s, rich[0].pos + Vector3(0, 60, 0), 1, "Gleaner")
+	m.set_meta("lab_crew", "hostile")
+	var econ: Node = g.arena.economy
+	var near := -1
+	for k in g.arena.rocks.size():
+		if econ.asteroids.minable(k) and Economy.same_sys(int(s.id), econ.rock_sys(k)) and (near < 0 or g.arena.rocks[k][0].distance_to(m.global_position) < g.arena.rocks[near][0].distance_to(m.global_position)):
+			near = k
+	var rk: Array = g.arena.rocks[near]
+	g.place(m, s.id, rk[0] + Vector3(0, float(rk[1]) + 40.0, 0))
+	m.look_at(rk[0], Vector3.RIGHT)
+	await _hold([a, m], 3.0)
+	_check(VoidSight.by_laser(g, m) and VoidSight.shot_left(g, m) > 4.0, "a miner at work shows (%.1f s)" % VoidSight.shot_left(g, m))
+	econ.store().put(m, "ferrite_ore", 1.0e5)
+	m.set_meta("hold_full", true)
+	await _hold([a, m], VoidSight.SHOT + 1.0)
+	_check(econ.hold_full(m) and VoidSight.shot_left(g, m) <= 0.0, "its hold full, the laser rests and it is hidden again")
 	# Outside the rock nothing hides it.
 	var out: Vector3 = at * (1.0 + (float(f.trio.r) + 3000.0) / at.length())
 	g.place(b, s.id, s.offset + out)
@@ -64,6 +91,78 @@ func _ready() -> void:
 	_check(Galaxy.first_danger([[gas, Vector3(20000, 0, 0)]], Vector3.ZERO, Vector3.ZERO) == gas, "without clusters all is as before")
 	print("ORE GUARD %s" % ("PASS" if _bad == 0 else "FAIL (%d)" % _bad))
 	get_tree().quit(int(_bad > 0))
+
+
+## --ore-hunt: a Gleaner cuts rich ore, a Ranger cruises at its mark from 9 km
+## off. The miner leaves REACT s after the closing line, away from the hunter with
+## SHIFT held, or goes on cutting. Vision's mark: who leaves gets away more often
+## than not, who stays does not. Two hunts at a time, far apart.
+const REACT := 2.0
+const GUNS := 640.0     # m: a Ranger's guns reach
+func _hunt(s: Dictionary, f: Dictionary) -> void:
+	var g: Node = rules.galaxy
+	var spots: Array = []
+	for k in 3:
+		for p in s.pockets:
+			if p.rich and BeltField.trio_in(f, p.pos) == k:
+				spots.append(p.pos)
+				break
+	var got := {true: 0, false: 0}
+	var n := {true: 0, false: 0}
+	for k in ([int(OS.get_environment("ORE_ONE"))] if OS.has_environment("ORE_ONE") else range(spots.size())):
+		for ang: float in [0.0, 2.1, 4.2]:
+			for leaves: bool in [true, false]:
+				var a: Node = _ship(s, spots[k] + Vector3(cos(ang), 0.02, sin(ang)) * 9000.0, 0, OS.get_environment("HUNTER") if OS.has_environment("HUNTER") else "Ranger")
+				var m: Node = _ship(s, spots[k] + Vector3(0, 60, 0), 1, "Gleaner")
+				for x in [a, m]:
+					x.set_meta("lab_crew", "hostile")
+				a.look_at(m.global_position, Vector3.UP)
+				var watch := Closing.new()
+				var told := -1.0
+				var at := 0.0
+				var off := 0.0
+				var t := 0.0
+				var least := INF
+				var under := 0.0     # s in the guns' reach
+				var know: Vector3 = m.global_position
+				var mark := 0.0
+				var way: Vector3 = -m.global_basis.z
+				while t < 100.0 and under < 5.0 and a.alive and m.alive:
+					var d: float = a.global_position.distance_to(m.global_position)
+					least = minf(least, d)
+					under += 1.0 / 60.0 if d < GUNS else 0.0
+					if told < 0.0 and watch.step(g.arena, m, 1.0 / 60.0) == "new":
+						told = t
+						at = d
+						off = a.velocity.length()
+					var goes: bool = leaves and told >= 0.0 and t > told + REACT
+					if not goes:
+						m.set_meta("last_mine", Defs.game_time())
+						m.velocity = Vector3.ZERO
+					else:
+						way = (m.global_position - a.global_position).normalized() if m.ship_id in g.contacts[0] or t < told + REACT + 0.1 else way
+					m.set_meta("dev_helm", {"pilot": 1, "lock": false, "heading": way, "move": Vector3(0, 0, -1) if goes else Vector3.ZERO, "volley": 0, "cruise": goes and (-m.global_basis.z).dot(way) > 0.6})
+					if m.ship_id in g.contacts[0]:
+						know = m.global_position + m.velocity * 0.5
+					elif VoidSight.loud(g, m) != "" and t > mark:
+						mark = t + VoidSight.MARK
+						know = m.global_position
+					var to: Vector3 = know - a.global_position
+					a.set_meta("dev_helm", {"pilot": 1, "lock": false, "heading": to.normalized(), "move": Vector3(0, 0, -1) if to.length() > 300.0 else Vector3.ZERO, "volley": 0, "cruise": to.length() > 1000.0})
+					if OS.has_environment("CROSS_TRACE") and int(t * 60.0) % 120 == 0:
+						print("  %.0f s: %.0f m apart, hunter %.0f m/s (cruise %d), miner %.0f m/s (cruise %d), sees %s / %s" % [t, d, a.velocity.length(), a.cruise_state, m.velocity.length(), m.cruise_state, m.ship_id in g.contacts[0], a.ship_id in g.contacts[1]])
+					if t > 25.0 and d > 7000.0:
+						break
+					await get_tree().physics_frame
+					t += 1.0 / 60.0
+				var met := least < 3000.0   # (one that started in rock and never came does not count)
+				n[leaves] += int(met)
+				got[leaves] += int(met and under < 5.0 and m.alive)
+				print("ORE HUNT cluster %d from %.0f deg, %s: told at %.0f m (hunter %.0f m/s), nearest %.0f m, %s after %.0f s" % [k, rad_to_deg(ang), "leaves" if leaves else "stays", at, off, least, "never came" if not met else "CAUGHT" if under >= 5.0 else "away", t])
+				for x in [a, m]:
+					x.queue_free()
+				await _hold([], 0.5)   # gone before the next two meet
+	print("ORE HUNT seed %d, cruisers seen from %.1f km: who leaves gets away %d of %d, who stays %d of %d" % [int(g.data.seed), VoidSight.CRUISE_SEEN / 1000.0, got[true], n[true], got[false], n[false]])
 
 
 func _check(ok: bool, what: String) -> void:
