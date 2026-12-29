@@ -7296,9 +7296,9 @@ func _show_price() -> void:
 			else:
 				all.append("[color=#%s]! %s of %s %s[/color]" % [ERR.to_html(false), Items.num(has), Items.num(roundf(q.cost[m])), Items.label(m)])
 	var state := []
-	if not q.full:
-		state.append("FLIES NOW, %s%s" % [EconDefs.later(q), (": " + EconDefs.later_what(q)) if EconDefs.later_what(q) != "" else ""] if q.ok else "NEED MORE MATERIALS")
 	var loose := DesignLib.loose_count(d)
+	if not q.full:   # with loose parts beside it the names give way, or PRINT leaves the screen
+		state.append("FLIES NOW, %s%s" % [EconDefs.later(q), (": " + EconDefs.later_what(q)) if EconDefs.later_what(q) != "" and loose == 0 else ""] if q.ok else "NEED MORE MATERIALS")
 	if loose > 0:
 		state.append("%d PART%s NOT ATTACHED: not printed" % [loose, "" if loose == 1 else "S"])
 	_price.text = " · ".join(all) + ("" if state.is_empty() else "\n" + "   ".join(state))
