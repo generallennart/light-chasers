@@ -547,7 +547,7 @@ func _draw_kit(r: Rect2, team: int) -> void:
 		_icon(Vector2(cx + 7, y - 5), m, 13)
 		cx += 18 + _need(Vector2(cx + 18, y), "%d" % int(cost[m]), short, 15) + 16
 	# The bar and the word every ship's card has.
-	var q: Dictionary = {"cost": cost, "value": FieldPost.KIT_VALUE, "full": ok}
+	var q: Dictionary = {"cost": cost, "have": have, "value": FieldPost.KIT_VALUE, "full": ok}
 	var bar := Rect2(x, y + 14.0, 300.0, 8.0)
 	draw_rect(bar, Color(1, 1, 1, 0.08))
 	draw_rect(Rect2(bar.position, Vector2(bar.size.x * EconDefs.paid_share(q), bar.size.y)), ACCENT if ok else Color(ACCENT, 0.55))

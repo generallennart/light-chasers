@@ -1707,8 +1707,28 @@ func _dry() -> String:
 		if ("THRUSTERS EMPTY" in ph.shift_words) != (c[0] >= 0.0) or c[1] != "" and not c[1] in row or c[0] >= 0.0 and "CRUISING" in row:
 			_hold = Callable()
 			return "SHIFT held, thrusters dry %s, %d ready: the row says '%s'" % [c[0] >= 0.0, int(c[0]), row]
+	# With an enemy near a third key joins them: still under the guns (29 Dec: over your
+	# ship, its left end on the ship bar).
+	var foe: Node = await _foe("Bomber", _me.global_position - _me.global_basis.z * 300.0)
+	_hold = func() -> void:
+		_me.store = full.duplicate()
+		for i: int in drives:
+			_me.store[i] = 0.0
+		_me.reactor_store = 4.0
+	await _wait(1.5)
+	await _snap("dry_row_foe")
+	var three := "%s | %s at %s" % [ph.shift_words, ph.row_words, ph._row_back]
+	var off: bool = not "emergency jump" in ph.row_words or not "bring a battery" in ph.row_words
+	var lies: bool = ph._row_back.position.x < _ctl.ship_bar.position.x + _ctl.ship_bar.size.x or ph._row_back.intersects(Clarity.own_ship_now()) or ph._row_back.position.y < _ctl._volley_bar.global_position.y
+	print("[hints] thrusters dry, an enemy near: ", three)
+	foe.alive = false
+	arena.ships.erase(foe.ship_id)
+	foe.queue_free()
 	_hold = Callable()
 	_me.store = full.duplicate()
+	if off or lies:
+		return "thrusters dry with an enemy near, the row %s: %s" % ["misses a key" if off else "is off its place", three]
+	await _wait(0.5)
 	var bad := await _no_battery(full, brain[0])
 	return bad if bad != "" else await _nearly_dry(full, brain[0])
 
@@ -4875,6 +4895,17 @@ func _warhead() -> String:
 		_ctl._set_heading_from(_me)
 		await _wait(0.8)
 		var text: String = _ctl._incoming.text
+		var lies := 0   # a star's name stood across WARHEAD (29 Dec)
+		var said_on := []
+		for _k in (4 if e[0] == "left_near" else 0):   # (its flight is short)
+			await RenderingServer.frame_post_draw
+			var sign: Rect2 = _ctl._body_warn._way_own if _ctl._body_warn.warhead_rect.has_area() else Rect2()
+			var over: Array = arena.galaxy.name_faults([sign]) if sign.has_area() else []
+			lies += int(not over.is_empty())
+			said_on = over if not over.is_empty() else said_on
+		print("[warhead] %s: names on its sign in %d of 4 pictures %s" % [e[0], lies, said_on])
+		if lies > 1:
+			return "a warhead, %s: %s" % [e[0], said_on]
 		await _snap("warhead_%s" % e[0])
 		var order := text.get_slice("\n", 1)
 		if not text.begins_with("ANTIMATTER WARHEAD   ") or order != e[3]:
