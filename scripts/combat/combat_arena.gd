@@ -477,6 +477,12 @@ func _ready() -> void:
 		match_rules.run_core_carry_test()
 	if "--core-chase-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_core_chase_test()
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--slow-ways") and match_rules:
+			var sw: Node = load("res://scripts/dev/slow_ways.gd").new()
+			sw.arena = self
+			sw.only = a.trim_prefix("--slow-ways").trim_prefix("=")
+			add_child(sw)
 	if "--bots-warhead-test" in OS.get_cmdline_user_args() and match_rules:
 		var bw: Node = load("res://scripts/dev/bots_warhead_test.gd").new()
 		bw.arena = self

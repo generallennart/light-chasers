@@ -1642,7 +1642,11 @@ func cruise_speed_at(sys: int, sd: Dictionary, pos: Vector3, pulse: float) -> Ar
 	if shadow != "" or crawl != 1.0 or burn or _cloud_at(sd, local) or (belts and belts.in_band(sys, local, 1500.0)):
 		pulse = minf(pulse, PULSE_SPOOL)
 	var k := clampf((pulse - PULSE_SPOOL) / PULSE_RAMP, 0.0, 1.0)
-	var m := lerpf(CRUISE_MULT, PULSE_MULT, k * k) * Space.of(str(sd.type))
+	var m := lerpf(CRUISE_MULT, PULSE_MULT, k * k)
+	var k2 := clampf((pulse - PULSE_SPOOL - PULSE_RAMP - LONG_DELAY) / LONG_RAMP, 0.0, 1.0)
+	if k2 > 0.0:
+		m = lerpf(m, LONG_MULT * maxf(1.0, Gen.radius_of(sd) / LONG_REF), k2 * k2)
+	m *= Space.of(str(sd.type))
 	if shadow == "star":
 		m *= sqrt(maxf(Phenomena.body_k(sd), 1.0))
 	elif shadow == "world":
