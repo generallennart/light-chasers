@@ -4394,7 +4394,7 @@ func _update_avatars() -> void:
 		a.rotation = Vector3(0, avatar_pos[peer][2], 0)
 		if c.has("bot"):   # a drone's body: nothing in its hands
 			RoomArt.drone_pose(a.get_node("Body"), "work", Time.get_ticks_msec() / 1000.0)
-			a.visible = inside.detail >= 2
+			a.visible = inside.shows_at(target)
 			var own: Array = avatar_pos.get(multiplayer.get_unique_id(), [0, Vector3.ZERO])
 			FoeGhost.put(a.get_node("Body"), own[0] == c.walk and c.team != crew[multiplayer.get_unique_id()].team and FoeGhost.shows(own[1], target), Clarity.glow(c.team))
 			_place_name_tag(a)
@@ -4490,7 +4490,7 @@ func _update_avatars() -> void:
 		RoomArt.crew_pose(body, pose, spd, now, amount)
 		_tool_sparks(prop if show == "repair_tool" else null, working and job == "repair")
 		# Basic scanners show rooms, not people.
-		a.visible = inside.detail >= 2
+		a.visible = inside.shows_at(target)
 		if peer != multiplayer.get_unique_id():
 			_place_name_tag(a)
 

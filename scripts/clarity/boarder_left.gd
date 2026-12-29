@@ -2,7 +2,8 @@ class_name BoarderLeft
 extends RefCounted
 ## A boarder who climbs out alive is not dead (vision, 29 Dec): the crew of that
 ## ship reads who left and by which way, and the boarder's chip says OUTSIDE for
-## STAY s. Where outside nobody is told.
+## STAY s. Where outside nobody is told. There are three ways out alive: a hatch, a
+## hole, the open docking passage; pods and beams only go to the enemy.
 
 const Interior := preload("res://scripts/interior/interior.gd")
 const STAY := 4.0
@@ -10,8 +11,10 @@ const STAY := 4.0
 static var _log := {}   # host: ship_id -> [[peer, time]]
 
 
+const SPIKE := "back through the docking spike"
+
 ## Host, before they are outside: tells everyone aboard ship s. `peer` = the boarder.
-static func tell(arena: Node, peer: int, s: Node) -> void:
+static func tell(arena: Node, peer: int, s: Node, way := "") -> void:
 	var c: Dictionary = arena.crew[peer]
 	if s == null or s.wreck >= 0.0 or s.team == c.team or int(c.get("walk", 0)) != s.ship_id or float(c.get("dead", 0.0)) > 0.0:
 		return
@@ -23,7 +26,8 @@ static func tell(arena: Node, peer: int, s: Node) -> void:
 	_log[s.ship_id] = log
 	var stay: int = aboard(arena, s).filter(func(p): return p != peer).size()
 	var line := words(log.size(), stay)
-	var way := "out through the hatch" if hatch else hole(s, at)
+	if way == "":
+		way = "out through the hatch" if hatch else hole(s, at)
 	for q in arena.crew:
 		if arena.crew[q].team != s.team or not s.ship_id in [int(arena.crew[q].get("walk", 0)), int(arena.crew[q].get("ship", 0))]:
 			continue
@@ -70,5 +74,5 @@ static func chips(arena: Node, left: Dictionary, s: Node, now: float) -> Array:
 			continue
 		if left[p].ship == s.ship_id and int(arena.crew[p].get("walk", 0)) != s.ship_id:
 			out.append({"peer": p, "name": "BOARDER", "you": false, "hp": clampf(float(arena.crew[p].get("hp", Defs.CREW_HP)) / Defs.CREW_HP, 0.0, 1.0),
-				"where": "OUTSIDE", "tile": null, "job": "", "kind": "", "bot": false, "foe": true, "left": true, "seat": "", "carry": 0})
+				"where": "OUTSIDE" if bool(arena.crew[p].get("eva", false)) else "LEFT", "tile": null, "job": "", "kind": "", "bot": false, "foe": true, "left": true, "seat": "", "carry": 0})
 	return out

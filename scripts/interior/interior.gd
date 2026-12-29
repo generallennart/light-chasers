@@ -1703,6 +1703,12 @@ func show_up_to(deck: int) -> void:
 		_decks[d].visible = d <= deck
 
 
+## Whether somebody standing at `local` is to be seen: the deck over yours is cut
+## away, and whoever walks on it stood in the air before your camera (29 Dec).
+func shows_at(local: Vector3) -> bool:
+	return detail >= 2 and tile_of(local).y <= _shown_to
+
+
 ## How much a viewer sees: 2 = everything (own ship, deep scanner),
 ## 1 = rooms and systems only (basic scanner: no fires, breaches or crew).
 var detail := 2

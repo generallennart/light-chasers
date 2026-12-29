@@ -107,6 +107,7 @@ static func use(arena: Node, peer: int, s: Node, tile: Vector3i) -> void:
 				if other.sealed.has(Vector3i(d[side[3]])):
 					arena._tile_notice_to(peer, "CRYSTAL WALL", "nobody gets in for %d s" % ceili(other.seal_left.get(other.sealed[Vector3i(d[side[3]])], 0.0)))
 					return
+				BoarderLeft.tell(arena, peer, s, BoarderLeft.SPIKE)
 				arena._put_on_foot(peer, other.ship_id, Interior.tile_center(Vector3i(d[side[3]])))
 				if other.team != s.team:
 					arena._warn_team(other.team, "BOARDERS ABOARD", "in through the docking spike")

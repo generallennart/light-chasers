@@ -2506,7 +2506,7 @@ func _crew_lines(e: Dictionary) -> Array:
 		return out
 	var where: String = e.where if e.where != "" else "somewhere aboard"
 	if e.has("left"):
-		return [["Climbed out of your ship alive", Color(1, 1, 1, 0.85)]]
+		return [["Left your ship alive", Color(1, 1, 1, 0.85)]]
 	if e.foe and e.tile == null:
 		return [["In the %s, but nobody sees them" % where if e.where != "" else "Somewhere aboard", Color(1, 1, 1, 0.85)], ["ENEMY aboard: shoot them or lock the doors", BAD.lightened(0.3)]]
 	var dk := _deck_word(e.tile)

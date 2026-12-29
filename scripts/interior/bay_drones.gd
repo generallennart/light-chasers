@@ -682,6 +682,7 @@ static func look(s: Node) -> void:
 			figs[i] = f
 			f.set_meta("seen", now)
 		var delta := clampf(now - float(f.get_meta("seen")), 0.0, 0.2)
+		f.visible = s.interior.shows_at(d.at)
 		f.set_meta("seen", now)
 		f.set_meta("home", d.get("home", false))
 		var was := f.position

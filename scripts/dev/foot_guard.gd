@@ -1454,6 +1454,22 @@ func _boarder_left() -> String:
 			bad.append([case[0] + ", 5 s later", ctl.plates.now.get("text", ""), outs.call()])
 		arena.evas.erase(RAIDER)
 		arena.crew.erase(RAIDER)
+	# Back through the docking passage into their own ship.
+	ctl.plates.now = {}
+	ctl.plates.waiting.clear()
+	come.call(RAIDER)
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(1.2)
+	var docks: Array = arena.docks
+	arena.docks = [{"a": _me.ship_id, "a_tile": gun, "b": _foe.ship_id, "b_tile": ShipInterior.seat_tile(_foe, "helm")}]
+	Boarding.use(arena, RAIDER, _me, gun)
+	arena.docks = docks
+	await _wait(0.3)
+	var chip: Array = ctl.ship_bar._crew.filter(func(e): return e.has("left")).map(func(e): return e.where)
+	if ctl.plates.now.get("text", "") != "THE BOARDER LEFT: back through the docking spike" or chip != ["LEFT"] or int(arena.crew[RAIDER].walk) != _foe.ship_id:
+		bad.append(["docking spike", ctl.plates.now.get("text", ""), chip])
+	arena.crew.erase(RAIDER)
+	await _wait(4.5)
 	# One of two, then the other: both have left.
 	come.call(RAIDER)
 	come.call(89)
@@ -1465,6 +1481,10 @@ func _boarder_left() -> String:
 		bad.append(["one of two", log, CrewLine.boarded(arena, _me)])
 	await _wait(0.3)
 	await _snap("boarder_left_one_of_two")
+	# The one still aboard walks on the deck over mine: that deck is cut away, and so is he.
+	var fig: Node3D = arena._avatars.get(89)
+	if fig == null or fig.visible != (gun.y <= ShipInterior.seat_tile(_me, "helm").y):
+		bad.append(["figure on deck %d seen from deck %d" % [gun.y, ShipInterior.seat_tile(_me, "helm").y], fig != null and fig.visible])
 	out.call(89, true)
 	log = ctl.plates.waiting.map(func(w): return w.text) + [ctl.plates.now.get("text", "")]
 	if not "2 BOARDERS LEFT: out through the hatch" in log:
