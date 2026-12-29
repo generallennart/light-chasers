@@ -969,7 +969,7 @@ func _exchange_page(sys: int) -> String:
 	await _snap("exchange_page")
 	var page: Rect2 = hud._panel.get_global_rect()
 	var out := ""
-	var sells: Array = hud._list.find_children("*", "Button", true, false).filter(func(b): return b.text == "Sell all" and not b.is_queued_for_deletion())
+	var sells: Array = hud._list.find_children("*", "Button", true, false).filter(func(b): return b.text.begins_with("Sell ") and not b.is_queued_for_deletion())
 	var words: Array = hud._list.find_children("*", "Label", true, false).map(func(l): return l.text)
 	if hud._list.find_children("*", "Button", true, false).any(func(b): return b.disabled):
 		out = "the Exchange draws a button that does nothing now"
@@ -3526,6 +3526,10 @@ func _ship_ready() -> String:
 	_ctl.alone_said[_me.ship_id] = true
 	_ctl.plates.waiting.clear()
 	_ctl.plates.drop(Objectives.WIN)
+	for _k in 80:   # YOU ARE: PILOT, right after the start, has its turn first
+		if _ctl.plates.now.is_empty():
+			break
+		await _wait(0.1)
 	for way in ["page", "helm"]:
 		econ.prints.clear()
 		econ.set_materials(yard, {"ferrite": 3000.0, "volatiles": 900.0})
@@ -7590,6 +7594,54 @@ func _dock_words() -> String:
 	var right: Array = y.short_said.values().filter(func(p: Rect2) -> bool: return p.position.x > y.W - 282.0)
 	if out == "" and right.size() < 1:
 		out = "the Ravager is short of goods, and the right side of the page marks none"
+	if out == "" and (y.cats_said.back() != y.MARKET or y.cats_said[0] != "Farming" or y.SURVEY in y.cats_said):
+		out = "the left column is %s" % [y.cats_said]
+	var least: String = y.cheapest()
+	print("[hints] cheapest that fights and jumps: ", least)
+	var worth := func(n: String) -> float: return econ.quote(_me.team, n).value
+	for cat: String in y.CATEGORY_ORDER:
+		for n: String in y._designs(cat):
+			if least in y._designs(cat):
+				y.category = cat
+				y.selected = least
+			if out == "" and not cat in ["Boarding", "Frame"] and y._fights_and_jumps(DesignLib.get_design(n)) and worth.call(n) < worth.call(least) - 0.5:
+				out = "%s costs %.0f and %s %.0f, and that one is called the cheapest" % [n, worth.call(n), least, worth.call(least)]
+	await _wait(0.4)
+	await _snap("dock_yard_cheapest", true)
+	var home: Node = arena.match_rules.home_base(int(_me.team))
+	var start: Vector3 = _me.global_position
+	var straight: Basis = _me.global_basis
+	_hold = func() -> void:   # docked, for Your base
+		_me.velocity = Vector3.ZERO
+		_me.ang_velocity = Vector3.ZERO
+		_me.global_transform = Transform3D(straight, home.global_position + Vector3(0, home.radius + 60.0, 0))
+	await _wait(2.0)
+	var near: Array = y.nearest_exchange(hud.view.snap.get("merchants", {}).get("stations", []), econ.team_bases(int(_me.team)), econ)
+	if not near.is_empty():   # the board beside the ships, docked: LOAD, or why not
+		for st: Dictionary in econ.merchants.stations:
+			if st.name == near[0][0]:
+				st.quests = [{"id": 900, "kind": "deliver", "item": "ferrite", "n": 90.0, "reward": 198.0, "until": econ.time + 300.0, "text": "Deliver 90 Ferrite here"}]
+		y.category = "Allrounder"
+		for full: bool in [false, true]:
+			Storage.current.store(_me.ship_id).clear()
+			if full:
+				for m: String in ["volatiles", "shells", "rockets"]:
+					Storage.current.put(_me, m, 9999.0)
+			await _wait(1.5)
+			await _snap("dock_yard_docked_%s" % ("full" if full else "empty"), true)
+			var can: String = econ.load_why(_me, "ferrite", 90.0)
+			print("[hints] the board, docked, hold %s: %s (%s)" % ["full" if full else "empty", y.load_said, can])
+			if out == "" and y.load_said != ["LOAD" if can == "" else "no room aboard"]:
+				out = "the board says %s where the rule says '%s'" % [y.load_said, can]
+		Storage.current.store(_me.ship_id).clear()
+	for page: String in [y.BASE_KIT, y.YOUR_BASE, y.MARKET]:
+		if page in y.cats_said:
+			y.category = page
+			await _wait(0.4)
+			await _snap("dock_%s" % page.to_lower().replace(" ", "_"), true)
+	_hold = Callable()
+	_me.global_position = start
+	y.category = "Offensive"
 	var rows: Array = y.take_rows(arena, _me.team, _me.ship_id, hud.view.snap.get("parked", []))
 	if rows.any(func(q: Dictionary) -> bool: return not " · you " in q.text):
 		out = "a ship to take has another form: %s" % [rows.map(func(q: Dictionary) -> String: return q.text)]
@@ -7615,6 +7667,8 @@ func _dock_words() -> String:
 	var page: Array = words.call()
 	if out == "" and (page.count(hud.HOLD_EMPTY) != 1 or "none aboard" in page):
 		out = "an empty hold: %s" % [page]
+	if out == "" and (not "0 of 45 aboard" in page or not hud.EXCHANGE_LINE in page):
+		out = "the Exchange says %s" % [page]
 	Storage.current.put(_me, "ferrite", 60.0)
 	var t := Defs.game_time()
 	var seen := -1.0
@@ -7628,6 +7682,9 @@ func _dock_words() -> String:
 		if seen >= 0.0 and not shot and Defs.game_time() - seen > 2.0:
 			shot = true
 			await _snap("dock_exchange_done", true)
+			var brings: Array = hud._list.find_children("*", "Button", true, false).filter(func(b: Button) -> bool: return not b.is_queued_for_deletion()).map(func(b: Button) -> String: return b.text)
+			if out == "" and (brings.is_empty() or brings.any(func(w: String) -> bool: return not w.ends_with(" Scrip"))):
+				out = "a button at the Exchange does not say what it brings: %s" % [brings]
 			if out == "" and hud.HOLD_EMPTY in page:
 				out = "15 Ferrite aboard, and the page calls the hold empty"
 		if seen >= 0.0 and not here and Defs.game_time() - seen > 0.5:

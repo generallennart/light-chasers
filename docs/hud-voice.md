@@ -394,7 +394,7 @@ On a small plate beside the bracket of the ship that was hit, never on its hull:
 - `FLY HERE (T)`: your ship alone in that system. In flight, top middle: `TRYING KADRA  [Esc] back to the editor`; Esc goes straight back (no menu). Back: `Back from your flight.`
 
 ## Deep survey and the Core in hiding (clarity, 23 Dec)
-- Yard box: `Not ready yet` / `Ready: RED` / `Charging`. Card: `Shows wide areas · 400 Scrip`, then `Next: small areas · 800 Scrip`, `exact positions`. Shut buttons say what is missing: `NEEDS 400 SCRIP`, `WAIT 90 s`, `NOT YET`, `CHARGING`.
+- The yard: `Deep survey: finds a team that is beaten or hiding. Not yet.` in one grey line, an entry of the left column once one can be bought. Card: `Shows wide areas · 400 Scrip`, then `Next: small areas · 800 Scrip`, `exact positions`. Shut buttons say what is missing: `NEEDS 400 SCRIP`, `WAIT 90 s`, `NOT YET`, `CHARGING`.
 - Buyer: `DEEP SURVEY of RED · result in 19 s`, `RED is on your maps · 80 s left · M: maps`. Never "close areas" (reads as near you).
 - On an open map the same lines drop what the map shows: no `M: maps`, no `to 61 km`, no `result in`. While the big notice says the same news, the side line waits for it to go.
 - Searched team: `BLUE IS SEARCHING FOR YOU · result in 19 s`, `BLUE KNOWS YOUR AREA · to 61 km, 80 s left`, `BLUE SEES WHERE YOU ARE · 60 s left`.
