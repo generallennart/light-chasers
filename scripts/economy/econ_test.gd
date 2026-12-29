@@ -1623,6 +1623,36 @@ func _roof_checks() -> void:
 	_check(st in b.get_meta("roof").todo and econ.team_refined(0).values().all(func(v): return v >= 0.0), "without materials the building waits")
 
 
+## "Print anyway" (G: a warning never blocks): every ship with a STOP leaves
+## the yard, and the match goes on with it.
+func _anyway_checks() -> void:
+	var takes := {"no cockpit": ["cockpit", "bridge", "command"], "no reactor": ["reactor"], "no thrusters": ["thruster"], "no medbay": ["medbay"], "no hatch": ["hatch"]}
+	var bad := []
+	for what in takes:
+		var d: Dictionary = DesignLib.get_design("Vanguard").duplicate(true)
+		d.name = "Anyway, " + what
+		d.cells = d.cells.filter(func(c): return not takes[what].any(func(t): return Defs.family(c[0]).begins_with(t) or c[0].begins_with(t)))
+		var stops: Array = DesignLib.check(d).issues.filter(func(it): return it.sev == DesignLib.STOP)
+		var got: Array = DesignLib.from_code_checked(DesignLib.to_code(d), true)
+		if stops.is_empty() or got[1] != "":
+			bad.append("%s: %d stops, %s" % [what, stops.size(), got[1]])
+			continue
+		var before: Array = arena.ships.keys()
+		var key := DesignLib.take_remote(got[0], "Anna")
+		if not econ.order_print(0, key, 1):
+			bad.append(what + ": not ordered")
+			continue
+		var j: Dictionary = econ.prints.back()
+		econ.prints.erase(j)
+		econ._finish(j)
+		for id in arena.ships.keys():
+			if not id in before:
+				got = [arena.ships[id]]
+		if got.size() != 1 or not got[0].alive:
+			bad.append(what + ": never left the yard")
+	_check(bad.is_empty(), "every ship with a STOP is printed when you say so %s" % [bad])
+
+
 ## FIELD POST (specs/field-post-plan.md): kit, where, unfolding, additions, loss.
 func _post_checks() -> void:
 	var posts: FieldPosts = econ.posts
@@ -1854,6 +1884,7 @@ func _trade_test() -> void:
 	if _phase == 0:
 		_rock_cut_check()
 		_base_checks()
+		_anyway_checks()
 		if econ.posts:
 			_post_checks()
 		if econ.roof != null:

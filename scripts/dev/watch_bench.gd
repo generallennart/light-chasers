@@ -5,7 +5,7 @@ extends Node
 ## it takes seconds.
 ##   --headless -- --offline --spectate --watch-bench=hp:120,damage:12,gap:0.5,aim:1.0,pace:1.1,hits:1.0
 
-const SHIPS := ["Ranger", "Lancer", "Wasp", "Prospector", "Vanguard", "Citadel"]
+const SHIPS := ["Ranger", "Lancer", "Wasp", "Prospector", "Vanguard", "Citadel", "Reclaimer"]
 const DT := 1.0 / 60.0
 const SEES := 0.6      # s before a person shoots
 const DOOR := 3.0      # s at a closed enemy door
@@ -53,11 +53,18 @@ func _ship(s: Node, title: String) -> void:
 	var from := []
 	for k in STARTS:
 		from.append(ts[k * ts.size() / 2 / STARTS])
-	var bay := -1
-	for i in s.types.size():
-		if Defs.family(s.types[i]) in ["cargo", "o2", "extinguisher", "medbay", "guns"] and ShipInterior.walkable(s, s.cells[i]):
-			bay = i
-			break
+	# Its own bay if it has one (only the Reclaimer does), else the small room
+	# nearest the cockpit: there a person puts a guard. It used to be the first
+	# in the list, so a new drawing of the Wasp put it into the nose (29 Dec).
+	# --spots: every such room by itself.
+	var rooms := range(s.types.size()).filter(func(i): return s.types[i] == "drones_watch")
+	if rooms.is_empty():
+		rooms = range(s.types.size()).filter(func(i): return Defs.family(s.types[i]) in ["cargo", "o2", "extinguisher", "medbay", "guns"] and ShipInterior.walkable(s, s.cells[i]) and not _path(s, s.cells[i], goal).is_empty())
+		rooms.sort_custom(func(x, y): return [_path(s, s.cells[x], goal).size(), x] < [_path(s, s.cells[y], goal).size(), y])
+	if OS.get_cmdline_user_args().has("--spots"):
+		for i in rooms:
+			_spot(s, i, goal, from, title)
+	var bay: int = -1 if rooms.is_empty() else rooms[0]
 	if bay < 0:
 		print("WATCH %s: no room for a bay" % title)
 		return
@@ -102,6 +109,15 @@ func _ship(s: Node, title: String) -> void:
 	print("WATCH %-10s to break by hand from its bridge: %s" % [title, ", ".join(soft)])
 	arena.ships.erase(s.ship_id)
 	s.queue_free()
+
+
+func _spot(s: Node, i: int, goal: Vector3i, from: Array, title: String) -> void:
+	var was: String = s.types[i]
+	s.types[i] = "drones_watch"
+	var ran := from.map(func(t): return _run(s, i, goal, [t], "run"))
+	var fought := from.map(func(t): return _run(s, i, goal, [t], "fight"))
+	print("SPOT %-10s %s, %d tiles from the seat: runners stood %s s, drone beaten %d of %d" % [title, was, _path(s, s.cells[i], goal).size() - 1, ran.map(func(x): return snappedf(x.stood, 0.1)), fought.filter(func(x): return x.killed).size(), from.size()])
+	s.types[i] = was
 
 
 ## Does the way from there end at a shut door on one line with the seat, at most

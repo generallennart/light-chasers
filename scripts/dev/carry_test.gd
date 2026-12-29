@@ -56,9 +56,10 @@ func _client() -> void:
 	mb.builder._print(true)
 	print("CARRY client: builder open %s (%s), design %s" % [mb.is_open, why, mb.builder.design_name])
 	print("CARRY client: asked the yard to print %s" % SHIP)
-	# A ship with a must-fix fault: the host must refuse it with a reason.
+	# A ship that cannot be (two parts in one cell): the host must refuse it
+	# with a reason. Any other fault is printed: a warning never blocks.
 	await _wait(2.0)
-	var bad := {"name": "Broken Test", "cells": [["armor", 0, 0, 0, "", "", 0, false], ["armor", 1, 0, 0, "", "", 0, false]]}
+	var bad := {"name": "Broken Test", "cells": [["armor", 0, 0, 0, "", "", 0, false], ["reactor", 0, 0, 0, "", "", 0, false]]}
 	arena.economy.request_print_code.rpc_id(1, DesignLib.to_code(bad))
 	print("CARRY client: sent a broken ship")
 	# Client side too (net review): this client really sees the ship, with
