@@ -1297,7 +1297,10 @@ static func take_rows(arena: Node, team: int, mine: int, parked: Array, tanks :=
 		rows[key] = {"ids": [id], "seat": seat, "parked": spare, "with": with, "value": _worth_of(s), "jumps": jumps,
 			"text": words + (", with %s" % with if with != "" else ""), "short": str(s.design.name) + (", with %s" % with if with != "" else "")}
 	var out: Array = rows.values()
+	var first := FirstOre.takes(arena)   # the quiet line names it: on top
 	out.sort_custom(func(a, b):
+		if first != "" and str(a.short).begins_with(first) != str(b.short).begins_with(first):
+			return str(a.short).begins_with(first)
 		var ra := 0 if a.with != "" else 2 if a.parked else 1
 		var rb := 0 if b.with != "" else 2 if b.parked else 1
 		return ra < rb if ra != rb else a.value > b.value if a.value != b.value else a.ids[0] > b.ids[0])

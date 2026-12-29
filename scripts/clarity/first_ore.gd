@@ -12,27 +12,30 @@ const SECTION := "match"
 const LOAD := "load"        # I brought ore home
 const PRINT := "print"      # my team printed a ship
 const PLAYED := "matches"   # matches I was in for the first ten minutes
-const FREE := "First: ore. [Y] take the miner at this dock."   # one stands at this dock with nobody at its helm: it costs nothing
+const FREE := "First: ore. [Y] take the %s, it mines."   # one stands at this dock with nobody at its helm: it costs nothing
 const YARD := "First: ore. [Y] shipyard: it prints a miner."
 const PAYS := "Your team's store pays for a %s: [Y] shipyard."
 # The same while [Y] shipyard stands on the screen anyway: a key is said once (vision, 30 Dec).
-const FREE_BARE := "First: ore. Take the miner at this dock."
+const FREE_BARE := "First: ore. Take the %s at this dock: it mines."
 const YARD_BARE := "First: ore. The shipyard prints a miner."
 const PAYS_BARE := "Your team's store pays for a %s."
 const MAP := "First: ore. [M] the map shows where."
 const CLOSER := "Fly up to the rock: your laser reaches %d m."
+const STOP := "[S] stops you: your laser reaches from here."   # who holds W on hits the rock (flown, 30 Dec)
 const LASER := "[N] switch mining on."
 const NOSE := "Nose on the rock: your laser cuts by itself."
 const SHORT_1 := "Your store is about 1 load short of a %s."
 const SHORT_N := "Your store is about %d loads short of a %s."
 const SHORT_OF := "Your store is short of %s for a %s."
 const UNTIL := 600.0   # s of the match, then it is over for this one
+const LATE := 900.0    # s, for who carried ore by then: a first load takes about nine minutes
 const MATCHES := 3     # who never brings a load: over for good after these
 const STAYS := 40.0    # s one sentence stands
 const NEAR := 1000.0   # m, a rock worth flying up to
 const SLOW := 5.0      # m/s, at the rock, not flying past
 const IDLE := 3.0      # s nothing is cut
 const AFTER := 1.0     # s the row must have been free: it does not flicker between two news
+const FIRST := 3.0     # s the same before the very first one: how a match is won comes in that moment
 const LOOK := 0.2      # s between two looks at what is true
 const FADE := 0.2
 const FS := 20
@@ -56,6 +59,8 @@ var _told := ""        # the sentence that counts for
 var _true := ""        # what is true now
 var _look := 0.0
 var _idle := 0.0       # s at a rock and nothing cut
+var _carried := false  # ore was in my hold in the first ten minutes
+var _spoke := false    # it has stood once in this match
 var _early := false    # I was here in the first ten minutes
 var _fleet := {}       # my team's ships before the print that runs
 
@@ -97,6 +102,12 @@ static func _line(arena: Node) -> FirstOre:
 static func stands(arena: Node) -> bool:
 	var line := _line(arena)
 	return line != null and line.row == "yard"
+
+
+## The miner at the dock the line speaks of: first in TAKE A SHIP. "" = none.
+static func takes(arena: Node) -> String:
+	var line := _line(arena)
+	return line.ship if line != null and line.row == "free" else ""
 
 
 ## The ship the line says the store pays for: the yard opens on it. "" = none.
@@ -150,6 +161,7 @@ func _watch(s: Node, team: int, t: float) -> void:
 		map_seen = true
 	if t < UNTIL:
 		_early = true
+		_carried = _carried or _hold.size() == 2 and _hold[1] > 0.01 and not has.has(LOAD)
 	elif _early:
 		_early = false
 		remember(PLAYED, known(PLAYED) + 1)
@@ -177,8 +189,9 @@ func _find(s: Node, seat: String) -> Array:
 		var miners: Array = arena.ships.values().filter(func(o: Node) -> bool: return o != s and o.alive and o.team == s.team and not arena.economy.is_base(o) and "helm" in o.seats() and _mines(o))
 		if miners.any(func(o: Node) -> bool: return arena.seat_taken(o.ship_id, "helm")):
 			return none   # a friend mines: the team needs one, not everybody in one
-		if miners.any(func(o: Node) -> bool: return arena.economy.docked_base(o) == b):
-			return ["free", FREE_BARE if key_shown() else FREE, ""]
+		for o: Node in miners:
+			if arena.economy.docked_base(o) == b:
+				return ["free", (FREE_BARE if key_shown() else FREE) % o.design.name, str(o.design.name)]
 		return ["yard", YARD_BARE if key_shown() else YARD, ""] if yard and not printing else none
 	if not has.has(PRINT) and not printing and (not ore or b != null) and (teller.is_valid() or arena.economy.view.has_method("next_ship")):
 		var n: Dictionary = teller.call(int(s.team)) if teller.is_valid() else arena.economy.view.call("next_ship", int(s.team))
@@ -198,6 +211,8 @@ func _find(s: Node, seat: String) -> Array:
 	if rock[0] >= EconDefs.MINING_RANGE:
 		var comes: bool = (s.cruise or s.boosting) and s.velocity.dot((rock[1] - s.global_position).normalized()) > 2.0
 		return none if comes else ["closer", CLOSER % int(EconDefs.MINING_RANGE), ""]
+	if s.velocity.dot((rock[1] - s.global_position).normalized()) > SLOW:
+		return ["stop", STOP, ""]
 	if e.size() > 7 and bool(e[7]):
 		return ["laser", LASER, ""]
 	return ["nose", NOSE, ""] if _idle >= IDLE else none
@@ -274,7 +289,7 @@ func _process(delta: float) -> void:
 		var s := _aboard()
 		_watch(s, int(me.get("team", -1)), t)
 		_count_idle(s, LOOK)
-		var now := _find(s, str(me.get("seat", ""))) if t < UNTIL and not done else ["", "", ""]
+		var now := _find(s, str(me.get("seat", ""))) if t < (LATE if _carried else UNTIL) and not done else ["", "", ""]
 		row = now[0]
 		_true = now[1]
 		ship = now[2]
@@ -282,12 +297,13 @@ func _process(delta: float) -> void:
 		_told = _true
 		_stood = 0.0
 	_free = _free + delta if _row_free() else 0.0
-	var line := _true if _free >= AFTER and _stood < STAYS else ""
+	var line := _true if _free >= (AFTER if _spoke else FIRST) and _stood < STAYS else ""
 	if line != said:
 		_a = 0.0
 		said = line
 		queue_redraw()
 	if said != "":
+		_spoke = true
 		_stood += delta
 		_a = minf(1.0, _a + delta / FADE)
 		queue_redraw()

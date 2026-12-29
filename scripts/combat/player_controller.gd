@@ -6218,7 +6218,10 @@ func homing(ship: Node) -> Array:
 		return ["docked", far]
 	for o in econ.team_bases(ship.team):
 		var d: float = o.global_position.distance_to(ship.global_position)
-		if d < HOME_NEAR and o.count_alive("dock") > 0 and arena.same_space(o, ship):
+		var to: Vector3 = (o.global_position - ship.global_position) / maxf(d, 1.0)
+		# On the way there, not leaving: SHIFT has its place then (flown, 30 Dec).
+		var comes: bool = ship.velocity.dot(to) > 1.0 or ship.velocity.length() < 2.0 and (-ship.global_basis.z).dot(to) > 0.5
+		if comes and d < HOME_NEAR and o.count_alive("dock") > 0 and arena.same_space(o, ship):
 			return ["near", d]
 	return ["", 0.0]
 

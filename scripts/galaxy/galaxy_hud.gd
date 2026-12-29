@@ -433,9 +433,16 @@ func _wants_home(s: Node) -> bool:
 	return _hold_full(s) or e.size() > 6 and e[6] > 0 and e[5] == 0
 
 
+## Its hold was full and is not empty yet: home stays marked (who flew past the dock with
+## most of the load aboard saw no sign of home any more, 30 Dec).
+var _brings := 0
 func _hold_full(s: Node) -> bool:
 	var e: Array = arena.economy.view.snap.get("ships", {}).get(s.ship_id, []) if arena.economy and arena.economy.view else []
-	return e.size() > 14 and bool(e[14])
+	if e.size() > 14 and bool(e[14]):
+		_brings = s.ship_id
+	elif _brings == s.ship_id and (e.size() < 2 or float(e[0]) + float(e[1]) < 0.01):
+		_brings = 0
+	return _brings == s.ship_id
 
 
 static func _far(m: float) -> String:

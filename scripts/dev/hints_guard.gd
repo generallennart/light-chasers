@@ -216,7 +216,6 @@ func _first_ore() -> String:
 			fails.append("%s: it stands at %s, over something else" % [what, line.rect])
 	var pays := "Your team's store pays for a Ranger."   # [Y] shipyard stands in the row or at the store: never twice
 	var yard := "First: ore. The shipyard prints a miner."
-	var free := "First: ore. Take the miner at this dock."
 	var map := "First: ore. [M] the map shows where."
 	var closer := "Fly up to the rock: your laser reaches 150 m."
 	# Row 3, in a miner at the dock; the yard opens on that ship.
@@ -298,7 +297,10 @@ func _first_ore() -> String:
 	if line.said != "":
 		fails.append("not even 3 s idle, and it says '%s'" % line.said)
 	await row.call("at the rock, nothing is cut", "Nose on the rock: your laser cuts by itself.", "7_nose_on")
-	place[1] = Vector3(0, 0, 12)
+	var to_rock: Vector3 = (line._next_rock(_me)[1] - _me.global_position).normalized()
+	place[1] = to_rock * 12.0
+	await row.call("still fast towards the rock", "[S] stops you: your laser reaches from here.", "8_stop")
+	place[1] = to_rock.cross(Vector3.UP).normalized() * 12.0
 	await row.call("flying past", "")
 	place[1] = Vector3.ZERO
 	line.schooled = true
@@ -318,7 +320,12 @@ func _first_ore() -> String:
 	park[0] = arena.ships.values().filter(func(o: Node) -> bool: return o != _me and o.team == _me.team and FirstOre._mines(o))
 	park[1] = base.global_position + Vector3(base.radius + 60.0, 0, 0)
 	place[0] = home
+	var there: Node = arena.ships.values().filter(func(o: Node) -> bool: return o in park[0]).front()
+	var free := "First: ore. Take the %s at this dock: it mines." % there.design.name
 	await row.call("a miner stands free at the dock", free, "1_free_miner")
+	var takes: Array = page.take_rows(arena, int(_me.team), _me.ship_id, [])
+	if takes.is_empty() or not str(takes[0].short).begins_with(there.design.name):
+		fails.append("it names the %s, and TAKE A SHIP begins with %s" % [there.design.name, takes.slice(0, 1)])
 	var guns: Array = _me.seats().filter(func(x: String) -> bool: return x != "helm")
 	arena._put_in_seat(1, _me.ship_id, guns[0])
 	arena._sync_crew.rpc(arena.crew)
@@ -381,6 +388,7 @@ func _first_ore() -> String:
 	bank[0] = {"ship": "Ranger", "pays": true, "loads": 0, "short": ""}
 	await row.call("the store pays now", pays)
 	# After ten minutes it is over for this match, and the match is counted.
+	line._carried = false
 	fake[0] = {"t": FirstOre.UNTIL + 1.0}
 	await row.call("after ten minutes", "")
 	if FirstOre.known(FirstOre.PLAYED) != 1:
