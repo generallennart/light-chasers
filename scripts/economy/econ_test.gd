@@ -1247,6 +1247,28 @@ func _base_room_checks(b: Node) -> void:
 	econ.clear_materials(b)
 	st.put(b, "ferrite", 99999.0)
 	_check(st.room_for(b, "volatiles") > 100.0, "a base stuffed with Ferrite still takes Volatiles (%d)" % int(st.room_for(b, "volatiles")))
+	# Holds of ore into an ever fuller store: all of it is refined, nothing stands still (29 Dec 2026).
+	var stuck := []
+	var was_buf: Dictionary = b.get_meta("refine_buf", {})
+	for full: float in [580.0, 880.0, 1180.0]:
+		for mix: Array in [[260.0, 0.0], [0.0, 260.0], [130.0, 130.0]]:
+			econ.clear_materials(b)
+			b.set_meta("refine_buf", {})
+			st.put(b, "ferrite", full, true)
+			st.put(b, "volatiles", 152.0, true)
+			for hold in 3:
+				var left := {"ferrite_ore": mix[0], "volatiles_ore": mix[1]}
+				for k in 1200:
+					for o in left:
+						left[o] -= st.put(b, o, minf(left[o], EconDefs.UNLOAD_RATE * 0.1))
+					econ._refine(b, 0.1)
+				st.put(b, "ferrite", 40.0)   # bought between two holds
+			for k in 1200:
+				econ._refine(b, 0.1)
+			if st.count(b, "ferrite_ore") + st.count(b, "volatiles_ore") > 0.01:
+				stuck.append([full, mix, st.store(b.ship_id).duplicate()])
+	_check(stuck.is_empty(), "a store filling up with ore never stops its refinery (%s)" % [stuck])
+	b.set_meta("refine_buf", was_buf)
 	econ.clear_materials(b)
 	for k in saved:
 		st.store(b.ship_id)[k] = saved[k]
