@@ -70,7 +70,7 @@ func _process(delta: float) -> void:
 	var foot: bool = int(arena.crew.get(multiplayer.get_unique_id(), {}).get("walk", 0)) != 0 or arena.has_meta("snd_foot")   # the meta: dev clips
 	var cruising: bool = s != null and s.cruise_state == 2
 	var side := _duck + (FOOT if foot else 0.0)
-	_room = move_toward(_room, ROOM if Sfx.counting() else 0.0, delta * (30.0 if Sfx.counting() else 6.0))
+	_room = move_toward(_room, ROOM if Sfx.counting() else 0.0, delta * (30.0 if Sfx.counting() else 3.0))
 	var low := CRUISE + _room if cruising else DRIVE + linear_to_db(maxf(push, 0.0001))
 	if not cruising:
 		_cruise_top = 1.0

@@ -8197,6 +8197,22 @@ func _count_room() -> String:
 		least = minf(least, own._p.ship_hum_loop.volume_db)
 	if under > -6.0 or least > before - 3.0:
 		bad += "the hum goes from %.1f to %.1f only; " % [before, least]
+	# A second count four seconds after the first: down once, not down, up and down again.
+	if is_instance_valid(near):
+		near.stop()
+	Sfx._counting.clear()
+	Sfx._count_ms = Time.get_ticks_msec() - 4000
+	var most := -100.0
+	for k in 10:
+		await get_tree().process_frame
+		if Time.get_ticks_msec() - Sfx._count_ms < 4900:
+			most = maxf(most, own._room)
+	if most > -6.0:
+		bad += "between two counts the hum comes back to %.1f; " % most
+	Sfx._count_ms = -100000
+	await _wait(3.0)
+	if own._room < -0.5:
+		bad += "after the last count the hum stays at %.1f; " % own._room
 	if own._p.ship_hum_loop.bus != Sfx.cat_bus("hum", Sfx.BUS_IN) or AudioServer.get_bus_index(own._p.ship_hum_loop.bus) < 0:
 		bad += "the hum has no volume of its own; "
 	print("[count room] %d counts, the hum %.1f dB, during a tick %.1f, room %.1f" % [Sfx.COUNTS.size(), before, least, under])

@@ -125,7 +125,7 @@ const ALERTS := ["closing", "ship_bell", "core_crack", "match_win", "match_lost"
 const COUNTS := ["sp_wake_count", "sp_warn_rise", "blast_rise", "echo_charge", "beam_tick", "mine_tick", "charge_tick", "charge_armed", "charge_loop",
 	"jump_tick", "jump_charge_loop", "warhead_doors_loop", "shield_drain_loop", "line_strain_loop"]
 const COUNT_HEARD := -55.0   # dB at the ear: softer, and it is too far off to count for you
-const COUNT_HOLD := 1500     # ms: from tick to tick
+const COUNT_HOLD := 5000     # ms: counts that follow each other are one, the hum goes down once and comes back once (vision)
 ## Work is no fight, and space goes on sounding under it (WorkSound).
 const WORK := ["mine_rock_loop", "mine_metal_loop", "mine_piece", "bin_stone", "bin_metal", "hold_full",
 	"dock_out", "dock_in", "dock_work_loop", "yard_loop", "yard_done", "yard_lift",
