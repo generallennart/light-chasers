@@ -796,11 +796,15 @@ static func _shift() -> int:
 	return dev_team_shift
 
 static func hull(team: int) -> Color:
+	if team == Finds.TEAM:
+		team = -1   # nobody's, no pirate
 	if team >= 4:
 		return NPC_HULL
 	return TEAM_HULL[posmod(team + _shift(), 4)] if team >= 0 else Color("6b7280")
 
 static func glow(team: int) -> Color:
+	if team == Finds.TEAM:
+		team = -1
 	if team == Sides.TRADER:
 		return TRADER_GLOW
 	if team >= 4:

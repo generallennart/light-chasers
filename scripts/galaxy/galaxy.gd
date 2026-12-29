@@ -564,6 +564,7 @@ func _build() -> void:
 		rocks_root.name = "Rocks%d" % s.id
 		add_child(rocks_root)
 		_rock_roots.append(rocks_root)
+		CacheRack.add(s)
 		_build_rocks(s, rocks_root, headless)
 	phenomena.setup()
 	# Wormhole mouths (shown only while open).
@@ -601,7 +602,7 @@ func _build_rocks(s: Dictionary, root: Node3D, headless: bool) -> void:
 			"skin": rock_skin(r, kind) * Basis.from_scale(rock_body(r, kind))})
 		var node: Node3D = null
 		if not headless:
-			node = _rock_node(r, kind)
+			node = CacheRack.make(arena, world) if kind == "rack" else _rock_node(r, kind)
 			node.position = world
 			root.add_child(node)
 		arena.rock_nodes.append(node)

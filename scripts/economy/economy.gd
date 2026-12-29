@@ -2024,7 +2024,7 @@ func _ship_team(ship_id: int, team: int) -> void:
 
 
 ## Team-less wreck (team < 0): derelicts from galaxy finds.
-func add_wreck(pos: Vector3, radius: float, pool: Dictionary, team: int, from: Node = null, draw := true, cells_override: Array = [], basis_override := Basis.IDENTITY, sys := -1) -> int:
+func add_wreck(pos: Vector3, radius: float, pool: Dictionary, team: int, from: Node = null, draw := true, cells_override: Array = [], basis_override := Basis.IDENTITY, sys := -1, hull := "") -> int:
 	var id := _next_wreck
 	_next_wreck += 1
 	if sys < 0:
@@ -2039,7 +2039,7 @@ func add_wreck(pos: Vector3, radius: float, pool: Dictionary, team: int, from: N
 				cells.append(from.cells[i])
 	arena.log_event("wreck", {"value": snappedf(EconDefs.value_of(pool), 1.0)})
 	if draw:
-		view.wreck_added.rpc(id, pos, radius, cells, basis)
+		view.wreck_added.rpc(id, pos, radius, cells, basis, hull)
 	return id
 
 
