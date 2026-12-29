@@ -3922,14 +3922,13 @@ func _walk_hud(ship: Node, target: int) -> String:
 			if ask_row != "":
 				lines.append(ask_row)
 	# At a ladder: one row naming where each key takes you (G split F from
-	# the ladders; vision: "[SPACE] up to DECK 3   [C] down to DECK 1").
+	# the ladders; vision: "[SPACE] up to DECK +1   [C] down to DECK -1").
 	var lt := Interior.tile_of(_walk_pos)
-	var dr: Vector2i = Interior.deck_range(ship)
 	var lad := []
 	if Interior.has_ladder(ship, lt, 1):
-		lad.append(["{ladder_up}", "up to DECK %d" % (lt.y + 1 - dr.x + 1)])
+		lad.append(["{ladder_up}", "up to " + DesignLib.deck_name(lt.y + 1)])
 	if Interior.has_ladder(ship, lt, -1):
-		lad.append(["{ladder_down}", "down to DECK %d" % (lt.y - 1 - dr.x + 1)])
+		lad.append(["{ladder_down}", "down to " + DesignLib.deck_name(lt.y - 1)])
 	if not lad.is_empty():
 		var row: String = lad[0][0] + ": " + lad[0][1]
 		if lad.size() > 1:

@@ -31,7 +31,10 @@ static func mark(s: Node, i: int) -> void:
 		e.name = "HoleEdge"
 		e.ship = s
 		s.set_meta("hole_edge", e)
-		s.add_child(e)
+		if s.is_node_ready():
+			s.add_child(e)
+		else:
+			s.add_child.call_deferred(e)   # a ship that arrives with holes in it (a late joiner, a refit)
 	if s.part_gone(i) != e._born.has(i):
 		if e._born.has(i):
 			e._born.erase(i)

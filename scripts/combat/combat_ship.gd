@@ -1526,6 +1526,8 @@ func set_module_hp(i: int, value: float) -> void:
 		ghost[i] = 0  # The crew built it.
 		if i < design.cells.size():
 			design.cells[i][7] = false   # from now on it is part of the design (a medbay counts, Respawn)
+			if design.get("class", "Base") != "Base":
+				design["class"] = DesignLib.class_of(design.cells)   # a grown ship is a FRIGATE when the part that tips it stands
 		if i < lost.size():
 			lost[i] = 0
 	if hurt:
@@ -2661,10 +2663,15 @@ func assign_control() -> void:
 	_ctl_key = key
 	online = online_plan(helm)
 	cp_used = control_plan(cp_mode, helm)[0]
+	pack_online()
+
+
+## Host: which parts are on, a bit each.
+func pack_online() -> void:
 	var bits := PackedByteArray()
 	bits.resize((types.size() + 7) / 8)
 	for i in types.size():
-		if online[i] == 1:
+		if i < online.size() and online[i] == 1:
 			bits[i / 8] |= 1 << (i % 8)
 	if bits != online_bits:
 		online_bits = bits

@@ -135,6 +135,11 @@ func _run() -> void:
 		await _prints()
 		_done()
 		return
+	if dir.begins_with("refit:"):   # CHANGE MY SHIP and FIT IT TO MY SHIP
+		dir = dir.trim_prefix("refit:")
+		await _refits(dir.begins_with("big:"))
+		_done()
+		return
 	await _wall(3.0)
 	var rules_was := str(Net.settings)
 	# 1. The yard, and in.
@@ -319,6 +324,107 @@ func _prints() -> void:
 		await _wall(3.0)
 		_ok("Dart READY: F10" in mb.print_line(), "and says when it is ready: %s" % mb.print_line())
 		await _snap("14-ready")
+	mb.close()
+
+
+## A Ranger at the dock with somebody at its helm: its medbay becomes a scanner room.
+## `big`: only a bigger class and a drawing without a cockpit.
+func _refits(big: bool) -> void:
+	dir = dir.trim_prefix("big:")
+	var e = arena.economy
+	var team: int = arena.crew[1].team
+	var base: Node = e.yard_of(team)
+	var id: int = arena.spawn_design(team, "Ranger", base.global_position + Vector3(0, base.radius + 40.0, 0), 0.0, 0, {}, e.sys_of(base))
+	arena.request_seat.rpc_id(1, id, "helm")
+	e.set_materials(base, {"ferrite": 900.0, "volatiles": 200.0})
+	await _wall(2.0)
+	await _key(KEY_Y)
+	await _wall(1.0)
+	await _snap("r1-yard")
+	var y := _yard()
+	await _click(y.global_position + Vector2(y.W - 282 - y.MINE_W + 60, 24))
+	await _wall(1.5)
+	_ok(mb.is_open, "CHANGE MY SHIP opens the builder")
+	var b = mb.builder
+	if not mb.is_open:
+		return
+	b._layer_ui.visible = true
+	var bar: RefitBar = b.refit_bar
+	_ok(bar.visible and bar.q.same and bar.btn.disabled and b.design_name == "Ranger", "with the ship as it flies: %s, %s" % [b.design_name, bar.words.text])
+	await _snap("r2-same")
+	if big:
+		await _refits_big(b, bar, id, base)
+		return
+	# The medbay makes room for a scanner.
+	var bay = b.cells.keys().filter(func(c): return Defs.family(b.cells[c][0]) == "medbay")[0]
+	b.cells[bay] = ["scanner", "", "", 0, false]
+	b._rebuild_owner()
+	b._rebuild()
+	await _frames(15)
+	print("[mb] ", bar.btn.text, " | ", bar.price.text, " | ", bar.words.text)
+	_ok(not bar.btn.disabled and "Medbay" in bar.words.text and "Keeps " in bar.words.text and " s" in bar.price.text, "price, time, what goes and what stays")
+	_ok(get_viewport().get_visible_rect().encloses(bar.get_global_rect()) and not bar.get_global_rect().intersects(b._side.get_global_rect()) and not bar.get_global_rect().intersects(b._ed.get_global_rect()), "it covers nothing: %s" % bar.get_global_rect())
+	await _snap("r3-change")
+	var ship: Node = arena.ships[id]
+	await _click(bar.btn.get_global_rect().get_center())
+	await _frames(15)
+	await _snap("r4-ordered")
+	_ok(e.prints.any(func(j): return int(j.get("refit", 0)) == id) or arena.ships[id] != ship, "the yard has it: %s" % b._status.text)
+	_ok(bar.btn.disabled, "and is asked once: %s" % bar.words.text)
+	for k in 90:
+		if bar.q.same and not RefitBar.in_queue(arena, id):
+			break
+		await _wall(0.5)
+	var now: Node = arena.ships[id]
+	_ok(now.types.has("scanner") and now.count_alive("scanner") == 1 and not Array(now.types).any(func(t): return Defs.family(t) == "medbay"), "the ship has its scanner and no medbay")
+	_ok(arena.crew[1].ship == id and arena.crew[1].seat == "helm", "you still sit in it")
+	await _wall(1.0)
+	_ok(bar.q.same, "the drawing is the ship: %s | %s" % [bar.words.text, mb.print_line()])
+	_ok("is changed" in mb.print_line(), "and the line at the top says so: %s" % mb.print_line())
+	await _snap("r5-done")
+	mb.close()
+
+
+func _refits_big(b, bar: RefitBar, id: int, base: Node) -> void:
+	var e = arena.economy
+	# Into a bigger class, with little in the store.
+	e.set_materials(base, {"ferrite": 90.0, "volatiles": 20.0})
+	b._load("Vanguard")
+	await _frames(15)
+	print("[mb] ", bar.btn.text, " | ", bar.price.text, " | ", bar.words.text)
+	_ok("becomes a FRIGATE, crew needed " in bar.btn.text and "! 90 of " in bar.price.text, "a bigger class is said on the button")
+	_ok(get_viewport().get_visible_rect().encloses(bar.get_global_rect()) and bar.get_global_rect().encloses(bar.btn.get_global_rect()), "and fits: %s" % bar.get_global_rect())
+	await _snap("r6-bigger")
+	b._load("Ward Ranger")
+	await _frames(15)
+	b.fit_to_ship()
+	await _frames(15)
+	_ok("waits for " in mb.print_line() and arena.ships[id].types.size() < 45, "without the goods the ship stays as it is: %s" % mb.print_line())
+	await _snap("r8-waits")
+	_ok(bar.state == "waits" and "Nothing has been taken off" in bar.words.text and "CALL IT OFF" in bar.btn.text, "and says so beside CALL IT OFF: %s" % bar.words.text)
+	_ok("set aside 90 Ferrite and 20 Volatiles" in bar.words.text, "what the store gave is said")
+	mb.close()
+	await _key(KEY_Y)
+	await _frames(10)
+	await _snap("r9-yard-waits")
+	await _key(KEY_Y)
+	mb.open()
+	await _frames(15)
+	await _click(bar.btn.get_global_rect().get_center())
+	await _frames(15)
+	_ok(bar.state == "" and e.prints.is_empty(), "called off: %s, the store has %s" % [b._status.text, e.team_refined(arena.crew[1].team)])
+	# Without a cockpit it asks once more.
+	b._load("Dart")
+	for c in b.cells.keys():
+		if Defs.family(b.cells[c][0]) == "helm":
+			b.cells[c][0] = "hull"
+	b._rebuild_owner()
+	b._rebuild()
+	await _frames(15)
+	b.fit_to_ship()
+	await _frames(5)
+	_ok(b._fly_dlg != null and b._fly_dlg.visible and not e.prints.any(func(j): return int(j.get("refit", 0)) == id), "a STOP asks once more")
+	await _snap("r7-stop")
 	mb.close()
 
 

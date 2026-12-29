@@ -762,7 +762,7 @@ func _note_fight(groups: Dictionary, foreign: bool) -> void:
 			groups[key]["shot"] = true
 		elif _loose_shot == "":
 			var dk := _deck_word(t)
-			_loose_shot = Interior.room_here(_ship, Interior.tile_center(t)) + (", " + dk.get_slice(" of", 0) if dk != "" else "")
+			_loose_shot = Interior.room_here(_ship, Interior.tile_center(t)) + (", " + dk if dk != "" else "")
 
 
 func _seat_room(seat: String) -> String:
@@ -2386,7 +2386,7 @@ func _deck_word(t) -> String:
 	var r := Interior.deck_range(_ship)
 	if r.y <= r.x:
 		return ""
-	return "DECK %d of %d" % [t.y - r.x + 1, r.y - r.x + 1]
+	return DesignLib.deck_name(t.y)
 
 
 ## What is empty, by name (vision r12: "EMPTY must say what is empty"):
