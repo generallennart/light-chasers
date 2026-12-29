@@ -413,11 +413,15 @@ func _draw_seated() -> void:
 			y = g.get_global_rect().end.y - 28.0
 	var fixable := false
 	for c in chips:
-		var from := x
-		x += _chip(Vector2(x, y), c[0], c[1]) + 6.0
 		if c[0] == "held":
+			var at := held_place(c[1], Vector2(x, y))
 			held_said = c[1]
-			held_box = Rect2(global_position + Vector2(from, y), Vector2(x - from - 6.0, 26.0))
+			held_box = Rect2(global_position + at.position, at.size)
+			_chip(at.position, c[0], c[1], at.size.y > 30.0)
+			Clarity.add_block(held_box)   # names and arrows keep off it
+			x = at.end.x + 6.0
+		else:
+			x += _chip(Vector2(x, y), c[0], c[1]) + 6.0
 		fixable = fixable or not (c[0] in ["held", "holding"] or c[1].begins_with("AIR RETURNING"))
 	# Standing up fixes fires and broken parts, not a hook.
 	var my: Dictionary = controller.my()
@@ -555,20 +559,44 @@ func _deck_stack(ship: Node, p: Vector2) -> float:
 	return y + 4.0
 
 
+## Where the chip about who holds us stands: one line at p; beside the big danger
+## plate two short ones, the ship under the words; over the plate when even they
+## have no room beside it (QA, 29 Dec: it lay on NOBODY FLIES).
+func held_place(words: String, p: Vector2) -> Rect2:
+	var wide := func(w: String) -> float: return _font.get_string_size(w, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + (30.0 if _tex.has("held") else 10.0) + 10.0
+	var r := Rect2(p, Vector2(wide.call(words), 26.0))
+	if Engine.get_process_frames() - Clarity.danger_plate_frame > 2:
+		return r
+	var plate := Clarity.danger_plate.grow(8.0)
+	if not plate.intersects(r):
+		return r
+	var rows := words.split(" · ")
+	if rows.size() == 2:
+		r.size = Vector2(maxf(wide.call(rows[0]), wide.call(rows[1])), 46.0)
+		r.position.y -= 20.0   # its foot stays: the ship bar is under it
+	if plate.intersects(r):
+		r.position.y = plate.position.y - r.size.y
+	return r
+
+
 ## A dark chip with the trouble's icon and words; returns its width.
-func _chip(p: Vector2, kind: String, words: String) -> float:
+func _chip(p: Vector2, kind: String, words: String, two := false) -> float:
 	chips_drawn.append(words)
 	var fs := 14
 	var tx := 30.0 if _tex.has(kind) else 10.0   # no sign: no hole where one would stand
-	var w := tx + _font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 10.0
-	var r := Rect2(p, Vector2(w, 26.0))
+	var rows := words.split(" · ") if two else PackedStringArray([words])
+	var w := 0.0
+	for row in rows:
+		w = maxf(w, tx + _font.get_string_size(row, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 10.0)
+	var r := Rect2(p, Vector2(w, 6.0 + 20.0 * rows.size()))
 	var col: Color = COL[kind]
 	var pulse := 0.55 + 0.45 * sin(_t * 6.0)
 	draw_rect(r, Color(0.03, 0.04, 0.07, 0.88))
 	draw_rect(r, Color(col, pulse), false, 1.5)
 	if _tex.has(kind):
 		draw_texture_rect(_tex[kind], Rect2(p + Vector2(5, 3), Vector2(20, 20)), false, col)
-	_text(p + Vector2(tx, 18), words, fs, Color(1, 1, 1, 0.95))
+	for k in rows.size():
+		_text(p + Vector2(tx, 18.0 + 20.0 * k), rows[k], fs, Color(1, 1, 1, 0.95))
 	return w
 
 
