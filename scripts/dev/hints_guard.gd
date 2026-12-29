@@ -95,7 +95,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _tips_wait, _drive_ring, _goal_fight, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _base_sees, _dead_base, _no_command, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _near_far, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _no_cockpit, _seat_pays, _every_page, _hit_marks, _blocked, _line_gap, _tractor_jump, _empty_seats, _news_bright, _gate_named, _names_wait, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _saw_free, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _end_orders, _deep_scan, _seat_gone, _dead_waits, _shot_off, _fires_at_us, _fires_at_helm, _who_holds, _gas_flash, _unheard, _not_yours, _core_and_seat, _door_drone, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dock_words, _mast, _own_marks, _friend_before, _mate_lost, _called_away, _told_grey, _arc_words, _news_still, _dense_tile, _deck_names, _deck_way, _finds, _vault_shuts, _greets, _jump_words, _dies, _let_go, _deck_falls, _yard_lifts]:
+	for part: Callable in [_goal, _tips_wait, _news_soft, _drive_ring, _goal_fight, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _base_sees, _dead_base, _no_command, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _near_far, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _no_cockpit, _seat_pays, _every_page, _hit_marks, _blocked, _line_gap, _tractor_jump, _empty_seats, _news_bright, _gate_named, _names_wait, _fog_lifts, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _saw_free, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _end_orders, _deep_scan, _seat_gone, _dead_waits, _shot_off, _fires_at_us, _fires_at_helm, _who_holds, _gas_flash, _unheard, _not_yours, _core_and_seat, _door_drone, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dock_words, _mast, _own_marks, _friend_before, _mate_lost, _called_away, _told_grey, _arc_words, _news_still, _dense_tile, _deck_names, _deck_way, _finds, _vault_shuts, _greets, _jump_words, _dies, _let_go, _deck_falls, _yard_lifts]:
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -2792,6 +2792,66 @@ func _gate_named() -> String:
 
 ## In a fight the name of a world that cannot hurt you soon waits for TAB, a near one
 ## keeps it, and none ever touches your own ship.
+func _fog_lifts() -> String:
+	var g: Node = arena.galaxy
+	var at: Vector3 = _me.global_position + Vector3(0, 4000, 0)
+	_hold = func() -> void:
+		_me.global_transform = Transform3D(Basis.IDENTITY, at)
+		_me.velocity = Vector3.ZERO
+	_ctl._set_heading_from(_me)
+	var made := []
+	for w: Array in [["GAS GIANT · crushing deep inside", Vector3(-4000, 900, -9000)], ["DUST CLOUD · slows you, grit hurts", Vector3(-1500, 3500, -12000)], ["RADIATION · burns the crew", Vector3(2500, 2600, -8000)]]:
+		var l := PhenomenaArt.label(w[0], Vector3.ZERO)
+		g._roots[g.view_system].add_child(l)
+		l.global_position = at + w[1]
+		made.append(l)
+	var soft := func(e: Array) -> bool: return not str(e[0]).begins_with("JUMP > ") and not "kill" in str(e[0]) and not str(e[0]).begins_with("STAR")
+	await _wait(8.0)   # a match just begun names one danger alone
+	_fog = 200.0
+	await _wait(1.0)
+	var out := ""
+	var under: Array = g._flat_labels.filter(soft).map(func(e: Array) -> String: return e[0])
+	_fog = INF
+	var came := {}   # name -> [seconds, place when it was all there]
+	var t0 := Time.get_ticks_msec()
+	var before := {}
+	while Time.get_ticks_msec() - t0 < 4000:
+		await get_tree().process_frame
+		var fresh := []
+		var now := {}
+		for e: Array in g._flat_labels:
+			now[e[0]] = true
+			if not before.has(e[0]) and soft.call(e) and not came.has(e[0]) and not e[0] in under:
+				fresh.append(e[0])
+				came[e[0]] = [(Time.get_ticks_msec() - t0) / 1000.0, null]
+				if out == "" and float(e[7]) > 0.7 and get_process_delta_time() < 0.1:
+					out = "%s is there at once, %.0f %%" % [e[0], float(e[7]) * 100.0]
+			if came.has(e[0]) and float(e[7]) >= 1.0:
+				if came[e[0]][1] == null:
+					came[e[0]][1] = e[1]
+				elif out == "" and " · " in str(e[0]) and (came[e[0]][1] as Vector2).distance_to(e[1]) > 8.0:
+					out = "%s came at %s and stands at %s" % [e[0], came[e[0]][1], e[1]]
+		before = now
+		if out == "" and fresh.size() > 1 and get_process_delta_time() < 0.1:
+			out = "%s came in one frame" % [fresh]
+	await _snap("fog_lifted")
+	print("[hints] fog lifts: under it %s, then %s" % [under, came])
+	if out == "" and came.size() < 2:
+		out = "only %s came out of the fog, nothing tested" % [came.keys()]
+	_fog = 200.0
+	var going := 0
+	for k in 20:
+		await get_tree().process_frame
+		going = maxi(going, g._going.size())
+	if out == "" and going == 0:
+		out = "the fog closes, and the names are gone in one frame"
+	for l: Node in made:
+		l.queue_free()
+	_fog = 0.0
+	_hold = Callable()
+	return out
+
+
 func _names_wait() -> String:
 	var g: Node = arena.galaxy
 	var at: Vector3 = _me.global_position + Vector3(0, 2500, 0)
@@ -5521,6 +5581,70 @@ func _jump_words() -> String:
 	arena.ships.erase(foe.ship_id)
 	foe.queue_free()
 	await _wait(0.5)
+	return out
+
+
+## News comes in over a moment and never moves while it stands, whatever the YOU plate
+## above it does; an alarm is whole at once (vision, 29 Dec).
+func _news_soft() -> String:
+	_hold = func() -> void:
+		_me.velocity = Vector3.ZERO
+	var out := ""
+	var n: Label = _ctl._notice
+	var clear := func() -> void:
+		_ctl.plates = TopPlates.new()
+		n.text = ""
+		n.modulate.a = 0.0
+	for row: Array in [["SCOUTING: Discovered Morqutir", true], ["2 FINDS in Kera: a wreck and a cache", true], [Objectives.WIN, true], ["Survey complete: 3 ore fields", true],
+			["BOARDERS IN THE REACTOR: 2", false], ["YOUR OUTPOST UNDER ATTACK: at home", false], ["GUN 1 BROKEN, go there and hold {fix}", false], ["TARGET Ranger", false]]:
+		clear.call()
+		await _wait(0.3)
+		_ctl._show_notice(row[0])
+		var first: float = n.modulate.a * n.self_modulate.a
+		await _wait(0.6)
+		var then: float = n.modulate.a * n.self_modulate.a if n.text != "" and str(_ctl.plates.now.get("text", "")) == row[0] else -1.0
+		print("[hints] '%s' comes in at %.2f, then %.2f" % [row[0].left(30), first, then])
+		if out == "" and then < 0.99:
+			out = "'%s' never stood whole (%.2f)" % [row[0], then]
+		elif out == "" and row[1] != (first < 0.05):
+			out = "'%s' begins at %.2f" % [row[0], first]
+	# News after news: the old one leaves as softly.
+	clear.call()
+	_ctl._show_notice("Survey complete: 3 ore fields")
+	await _wait(0.6)
+	_ctl._show_notice("Print finished: Dart")
+	var leaves: Node = n.get_parent().get_node_or_null("NoticeLeaves")
+	if out == "" and (leaves == null or not str(leaves.text).begins_with("Survey") or n.self_modulate.a > 0.05):
+		out = "one line is swapped for the next in one frame"
+	await _wait(0.6)
+	if out == "" and n.get_parent().get_node_or_null("NoticeLeaves") != null:
+		out = "the old line never left"
+	# The YOU plate comes, goes, comes with two lines: the news stays where it is.
+	for first_you: String in ["GLOWING NEBULA · nobody sees past 600 m", ""]:
+		clear.call()
+		_you_line = first_you
+		await _wait(0.4)
+		_ctl._show_notice("Survey complete: 3 ore fields")
+		await _wait(0.5)
+		var home: Rect2 = Clarity.notice_now()
+		await _snap("news_soft_%s" % ("you" if first_you != "" else "bare"))
+		_you_line = "" if first_you != "" else "GLOWING NEBULA · nobody sees past 600 m"
+		await _wait(0.7)
+		await _snap("news_soft_%s_then" % ("you" if first_you != "" else "bare"))
+		var now := Clarity.notice_now()
+		print("[hints] news at %s, then %s with YOU %s" % [home, now, Clarity.you_now()])
+		if out == "" and (not home.has_area() or home.position.distance_to(now.position) > 0.6):
+			out = "news moves from %s to %s as the YOU plate %s" % [home, now, "goes" if first_you != "" else "comes"]
+		elif out == "" and _you_line != "" and (not Clarity.you_now().has_area() or Clarity.you_now().intersects(now)):
+			out = "the YOU plate at %s has no place over the news at %s" % [Clarity.you_now(), now]
+	# A second line of the YOU plate: nothing under it moves.
+	var bw: Control = _ctl._body_warn
+	var tall := [bw.fog_spot(Vector2(478, 52), Vector2(1280, 720), [], Rect2(), func(r): return r.intersects(Clarity.notice_now())), bw.fog_spot(Vector2(300, 29), Vector2(1280, 720), [], Rect2(), func(r): return r.intersects(Clarity.notice_now()))]
+	if out == "" and (absf(tall[0].end.y - tall[1].end.y) > 0.5 or tall[0].intersects(Clarity.notice_now()) or not Clarity.notice_now().has_area()):
+		out = "the YOU plate hops as it loses a line: %s, %s, news %s" % [tall[0], tall[1], Clarity.notice_now()]
+	_you_line = ""
+	clear.call()
+	_hold = Callable()
 	return out
 
 

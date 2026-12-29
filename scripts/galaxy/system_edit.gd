@@ -72,10 +72,13 @@ static func fitted(s: Dictionary) -> Array:
 	const G := 96
 	const RINGS := 24
 	const STEPS := 90
-	var out := Gen.shapes_of(s)
+	# What no hand can lay (a jet's lobes) stays out of the hands: _lay_hand leaves it.
+	var out := Gen.shapes_of(s).filter(func(sh): return str(sh.kind) == "soot" or str(sh.kind) in Gen.HAND_KINDS)
 	var mk: Array = Gen.region_mask(s, G)
 	for sh in out:
 		var kind: int = mk[1].find(str(sh.kind))
+		if str(sh.kind) == "soot":   # laid as dust: the system's type makes it soot again
+			sh.kind = "dust"
 		if str(sh.kind) == "belt" or kind < 0:
 			continue
 		var full := func(r: float, a: float) -> float:
@@ -137,6 +140,9 @@ static func fitted(s: Dictionary) -> Array:
 
 static func with_shapes(recipe: Dictionary, i: int, s: Dictionary, list: Array) -> Dictionary:
 	var r := recipe.duplicate(true)
+	if not list.is_empty() and GalaxyLib.clean_shapes(list)[1] != "":
+		push_error("system editor: %s" % GalaxyLib.clean_shapes(list)[1])
+		return r   # never lose what lies there
 	if shared(recipe, i):
 		r["home_regions"] = GalaxyLib.clean_shapes(_turned(list, float(s.get("_turn", 0.0))))[0]
 	else:
