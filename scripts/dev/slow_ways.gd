@@ -40,6 +40,7 @@ func _run() -> void:
 		var silent := 0
 		var said: Array = []
 		for sd in range(1, seeds + 1):
+			g.phenomena._movers = []   # the rocks of the match that ran
 			g.data = Gen.generate(sd, {"teams": 2, "systems": 4, "system_types": [t, t, t, t]}, 2)
 			g.belts = load("res://scripts/galaxy/belt_field.gd").new(g)
 			for s in g.data.systems:

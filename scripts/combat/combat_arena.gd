@@ -481,6 +481,10 @@ func _ready() -> void:
 		match_rules.run_core_carry_test()
 	if "--core-chase-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_core_chase_test()
+	if "--home-times" in OS.get_cmdline_user_args() and match_rules:
+		var ht: Node = load("res://scripts/dev/home_times.gd").new()
+		ht.arena = self
+		add_child(ht)
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--slow-ways") and match_rules:
 			var sw: Node = load("res://scripts/dev/slow_ways.gd").new()
@@ -4417,7 +4421,9 @@ func _place_name_tag(a: Node3D) -> void:
 	var f: Font = tag.font if tag.font else ThemeDB.fallback_font
 	var fw := f.get_string_size(tag.text, HORIZONTAL_ALIGNMENT_LEFT, -1, tag.font_size).x
 	var at := cam.unproject_position(tag.global_position)
-	var per_px := cam.unproject_position(tag.global_position + cam.global_basis.x * tag.pixel_size * tag.global_basis.get_scale().x).x - at.x
+	# Over 4 m, not over one of its pixels: far from the middle of the map that step
+	# is too small for the numbers, and names lay on each other (29 Dec).
+	var per_px := (cam.unproject_position(tag.global_position + cam.global_basis.x * 4.0).x - at.x) / 4.0 * tag.pixel_size * tag.global_basis.get_scale().x
 	if per_px <= 0.0:
 		return
 	var size := Vector2(fw, tag.font_size * 1.2) * per_px
@@ -6551,15 +6557,13 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 		controller.on_my_impact(kind, text)
 	if controller and controller._fx:
 		controller._fx.on_impact(pos, kind, rel, col, target_ship, module, dmg, broke, weapon, through)
-	# Range cues + hit confirm / got-hit (clarity: readable in the main view).
+	# Range cues + hit confirm (clarity: readable in the main view).
 	if controller and kind != IMPACT_MISS:
 		if rel == REL_ME or rel == REL_CREW:
 			Clarity.hit_confirm = 0.32
 			Clarity.hit_confirm_broke = broke
 		var mine_s = ships.get(controller.my().get("ship", 0))
 		if mine_s and target_ship == mine_s.ship_id and rel == REL_ENEMY:
-			Clarity.got_hit = 0.45 if not broke else 0.7
-			Clarity.got_hit_dir = (pos - mine_s.global_position).normalized()
 			if broke:
 				CameraShake.request(pos, 0.4, 12.0, "broke")
 
@@ -6773,7 +6777,7 @@ func _ship_alerts() -> void:
 		Sfx.alert("alert_fire")
 	_alert_state.fires = fires
 	_alert_state.holes = holes
-	if offline > _alert_state.offline and seated:   # on foot an empty helm takes systems off, with a sound of its own
+	if offline > _alert_state.offline and seated and me.helm_manned:   # an empty helm takes systems off, with a sound of its own (SelfSound)
 		Sfx.alert("low_energy")
 	_works_again(me, "" if not seated else str(mine.get("seat", "")))
 	# Back after it was wholly down, and holding something again: time to turn towards the enemy.

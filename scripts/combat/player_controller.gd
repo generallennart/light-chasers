@@ -1676,6 +1676,9 @@ func _star_edges(vs: Vector2) -> Array[Rect2]:
 	return out
 
 
+var _news_text := ""   # the line whose place is settled, and the stars it keeps off
+var _news_stars: Array[Rect2] = []
+
 ## Where the big notice stands, and its dark plate: every frame, and as soon as
 ## one is said (its first frame had no plate, vision 24 Dec).
 func _lay_notice() -> void:
@@ -1711,9 +1714,6 @@ func _lay_notice() -> void:
 	# it and covered "YOU 141 m").
 	if _target_view and is_instance_valid(_target_view) and _target_view.is_visible_in_tree() and _target_view.modulate.a > 0.05:
 		nblocks.append(_target_view.get_global_rect())
-	# A gap to the star's bright edge (vision, 29 Dec: "Ranger printed ..." touched it).
-	if _notice.text != "":
-		nblocks.append_array(_star_edges(nvs))
 	# The on-foot title plate (QA r13: "_COUTING: Survey ..." ran under the
 	# INSIDE title and the AIR bar).
 	if Engine.get_process_frames() - Clarity.top_plate_frame <= 2 and Clarity.top_plate.size.x > 0.0:
@@ -1748,11 +1748,27 @@ func _lay_notice() -> void:
 			if info[0].end.y + 8.0 > _notice.offset_top:
 				tops.append(info[0].end.y + 8.0)
 	tops.sort()
-	var spans := tops.map(func(top: float) -> Vector2: return notice_span(top, line_h, words_w, nvs.x, nblocks, sights))
-	var best := -1
-	for k in tops.size():
-		if best < 0 and spans[k].y - spans[k].x >= need:
-			best = k
+	var measure := func(blocks: Array[Rect2]) -> Array: return tops.map(func(top: float) -> Vector2: return notice_span(top, line_h, words_w, nvs.x, blocks, sights))
+	var fits := func(all: Array) -> int:
+		for k in all.size():
+			if all[k].y - all[k].x >= need:
+				return k
+		return -1
+	# A gap to the star's bright edge (vision, 29 Dec: "Ranger printed ..." touched it),
+	# where one line still has room. Settled once for each line: with the star in the
+	# middle the news went over the globe, and hopped from side to side (29 Dec).
+	if _notice.text != _news_text:
+		_news_text = _notice.text
+		_news_stars.clear()
+		if _news_text != "":
+			_news_stars.append_array(_star_edges(nvs))
+	var spans: Array = measure.call(nblocks + _news_stars)
+	var best: int = fits.call(spans)
+	if best < 0 and not _news_stars.is_empty():
+		_news_stars.clear()
+		spans = measure.call(nblocks)
+		best = fits.call(spans)
+	nblocks.append_array(_news_stars)
 	if best < 0:   # nowhere on one line: the first place wide enough to wrap in
 		for k in tops.size():
 			if best < 0 and spans[k].y - spans[k].x >= minf(need, 260.0):

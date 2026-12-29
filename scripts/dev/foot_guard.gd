@@ -849,8 +849,7 @@ func _one_order() -> String:
 				_me.fires = fires.duplicate()
 				_me.breaches = holes.duplicate()
 				_me.door_work = work
-				for t: Vector3i in tiles:
-					_me.air[t] = 3.0 if holes.keys().any(func(h): return Hazards.same_room(_me, h, t)) else 100.0
+				_leak(holes)
 				arena.crew[1].hp = Defs.CREW_HP
 				hud._i_flew = 0
 				hud._empty_for = 60.0
@@ -956,8 +955,7 @@ func _two_orders() -> String:
 					_me.fires = fires.duplicate()
 					_me.breaches = holes.duplicate()
 					_me.door_work = work
-					for t: Vector3i in tiles:
-						_me.air[t] = 3.0 if holes.keys().any(func(h): return Hazards.same_room(_me, h, t)) else 100.0
+					_leak(holes)
 					arena.crew[1].hp = Defs.CREW_HP
 					hud._i_flew = 0
 					hud._empty_for = 60.0
@@ -1021,6 +1019,13 @@ func _two_orders() -> String:
 	return "\n".join(bad)
 
 
+## The air a hole leaves, thin but enough for a fire: below 8 the game puts that out,
+## and which of the two was there changed from frame to frame (29 Dec).
+func _leak(holes: Dictionary) -> void:
+	for t: Vector3i in ShipInterior.tiles(_me):
+		_me.air[t] = 12.0 if holes.keys().any(func(h): return Hazards.same_room(_me, h, t)) else 100.0
+
+
 ## The friend walks from `from` toward the job their own screen gave ([part, kind,
 ## words, ...]): [their chip on my screen, what it has to say, "" = too near to tell].
 func _chip_of(job: Array, from: Vector3i, fires: Dictionary, holes: Dictionary, work: Dictionary) -> Array:
@@ -1048,6 +1053,7 @@ func _chip_of(job: Array, from: Vector3i, fires: Dictionary, holes: Dictionary, 
 			_me.fires = fires.duplicate()
 			_me.breaches = holes.duplicate()
 			_me.door_work = work   # the boarder keeps at that door while they walk
+			_leak(holes)
 			await _wait(0.05)
 		if k < walks - 1:
 			for d: Vector3i in ShipInterior.NEIGHBOURS:
