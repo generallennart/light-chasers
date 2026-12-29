@@ -1407,11 +1407,15 @@ func _try_pickup(t: int) -> void:
 		c.state = "carried"
 		c.carrier = best.ship_id
 		_core_sound(t, "core_grab")
-		if c.holder >= 0:
-			for peer in arena.crew:
-				var own: bool = _peer_team(peer) == t
-				arena._tile_notice_to(peer, "CORE", "Your team has its Core back. It is off enemy maps." if own \
-						else "%s retook their Core. It is off your maps." % Clarity.TEAM_NAMES[t % 4])
+		# Whoever read that it was loose or stolen reads that this is over (vision, 29 Dec).
+		told_all += 1
+		for of in teams:
+			_told_at[of] = clock
+		for peer in arena.crew:
+			var say := CoreWords.back(t, -1 if arena.team_out(_peer_team(peer)) else _peer_team(peer), c.holder >= 0)
+			arena._tile_notice_to(peer, "CORE", say)
+		if arena.crew.is_empty():
+			print("[match] CORE: %s" % CoreWords.back(t, -1, c.holder >= 0))
 		c.holder = -1
 		c.countdown = countdown_time()
 		return
@@ -4003,10 +4007,13 @@ func run_core_hide_test() -> void:
 	if cores_for(0)[t].state != "dropped" or not reveal_pos.has(t):
 		return fail.call("a loose Core must show to everyone")
 	# Its own team picks it up by touching it: gone from enemy eyes at once.
+	var loose := told_all
 	own.global_position = c.pos
 	await get_tree().create_timer(1.0).timeout
 	if c.state != "carried" or c.carrier != own_id:
 		return fail.call("setup: the owner did not pick it up (%s)" % c.state)
+	if told_all != loose + 2:   # its sound and its line
+		return fail.call("everybody read that the Core was loose, but not that its owners have it back (%d of 2 told)" % (told_all - loose))
 	var until := clock + 65.0   # past the next minute's reveal
 	while clock < until:
 		var leak := _core_leak(0, t)

@@ -13218,7 +13218,7 @@ func _run_crew_test() -> void:
 	tp.say("KERA · Red giant", TopPlates.NEWS, 0.8, false)
 	if TopPlates.core_of(tp.now.get("text", "")) == "":
 		fails.append("the name of a place pushes the Core's order away")
-	for core26: Array in [["RED HAS YOUR CORE: take it back within 5 min or your team is out", "YOUR"], ["CORE: Your team has its Core back. It is off enemy maps.", "YOUR"], ["CORE: RED retook their Core. It is off your maps.", "RED"], ["CORE: The vault is empty: RED hid its Core somewhere else", ""], ["GUN 1 BROKEN", ""]]:
+	for core26: Array in [["RED HAS YOUR CORE: take it back within 5 min or your team is out", "YOUR"], ["CORE: Your team has its Core back. It is off enemy maps.", "YOUR"], ["CORE: RED retook their Core. It is off your maps.", "RED"], ["CORE: " + CoreWords.back(1, 0, false), "RED"], ["CORE: " + CoreWords.back(1, 1, false), "YOUR"], ["CORE: The vault is empty: RED hid its Core somewhere else", ""], ["GUN 1 BROKEN", ""]]:
 		if TopPlates.core_of(core26[0]) != core26[1]:
 			fails.append("'%s' is taken for news of the Core '%s'" % [core26[0], TopPlates.core_of(core26[0])])
 	# What ends your ship stands over all of it, in one piece (clarity, 24 Dec).
