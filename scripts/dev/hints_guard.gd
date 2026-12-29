@@ -235,10 +235,17 @@ func _first_ore() -> String:
 			if is_instance_valid(idle[k]):
 				idle[k].velocity = Vector3.ZERO
 				idle[k].global_position = there[0] + Vector3(90.0 * k, 0, 0)
-	got = await says.call("First: ore. [Y] has a miner.")
+	got = await says.call("First: ore. [Y] take the miner at this dock.")
 	await _snap("first_ore_free")
-	if out == "" and got != "First: ore. [Y] has a miner.":
+	if out == "" and got != "First: ore. [Y] take the miner at this dock.":
 		out = "a miner stands free at the dock: '%s' (%s)" % [got, idle.map(func(o: Node) -> Array: return [o.design.name, o.alive, o.seats(), arena.seat_taken(o.ship_id, "helm"), arena.economy.docked_base(o) == base, o.global_position.distance_to(base.global_position)])]
+	for k in idle.size():   # others sit down at their helms
+		arena.crew[900 + k] = {"team": _me.team, "ship": idle[k].ship_id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+	got = await says.call(yard)
+	for k in idle.size():
+		arena.crew.erase(900 + k)
+	if out == "" and got != yard:
+		out = "somebody flies the free miner, and it says '%s'" % got
 	there[0] = home + Vector3(0, 9000.0, 0)
 	got = await says.call(yard)
 	await _snap("first_ore_dock")
