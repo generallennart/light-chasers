@@ -20,6 +20,7 @@ func _ready() -> void:
 		await _first_break()
 	else:
 		await _run()
+		await _what_ended()
 	print("SYSTEMS TEST %s" % ("PASS" if fails.is_empty() else "FAIL"))
 	for f in fails:
 		print("  FAIL: ", f)
@@ -67,6 +68,17 @@ func _spawn_design(team: int, design: String, d: Dictionary, pos: Vector3, yaw :
 	arena._spawner.spawn({"id": id, "team": team, "design": design, "design_data": d, "slot": 0, "pos": pos, "yaw": yaw})
 	var s = arena.ships[id]
 	return s
+
+
+## What ended the ship: the reactor, though its blast takes the cockpit too. Last of
+## all: the wrecks it leaves would lie in the way of the others.
+func _what_ended() -> void:
+	for kind: String in ["heart", "brain"]:
+		var pr: Array = await _pair("Ranger", "Vanguard", 300.0)
+		var a: Node = pr[0]
+		var last: int = NearEnd.last_of(a, kind)
+		a.damage_module(last, 9999.0, 0.0, arena)
+		_check(not a.alive and NearEnd.why(a) == kind, "the Ranger's %s goes first, and the line after death names it (%s; cockpit left: %d)" % [kind, NearEnd.why(a), a.count_brains()])
 
 
 func _pair(a: String, b: String, gap := 60.0) -> Array:
@@ -1205,6 +1217,7 @@ func _first_match() -> void:
 		arena.avatar_pos[1] = [base.ship_id, by_hole if near else Interior.tile_center(inside + (inside - hole))]
 		arena.eva_step_out()
 		_check(arena.evas.has(1) == near, "a boarder %s the hole %s out" % ["at" if near else "away from", "climbs" if near else "does not get"])
+	await _staff_go_on(inside)
 	# Not when stunned, and not with their Core in your arms.
 	var rules = arena.match_rules
 	for why: String in ["stunned", "carrying their Core"]:
@@ -3119,3 +3132,25 @@ func _warhead_rules() -> void:
 	_check(not Warhead.bot_wants(a, b, arena), "not from 800 m")
 	pr = await _pair("Watchtower", "Ranger", 400.0)
 	_check(not Warhead.bot_wants(pr[0], pr[1], arena), "not at a corvette")
+
+
+## A base's staff carry with one of its team at home as they do
+## without. Until 29 Dec they stopped, and a raided base shot half as often. A
+## ship's crew is the people aboard: there nothing loads by itself.
+func _staff_go_on(tile: Vector3i) -> void:
+	var keep: Dictionary = arena.crew.duplicate(true)
+	for name: String in ["Outpost", "Ranger"]:
+		var s := _spawn_design(0, name, load("res://scripts/galaxy/outpost.gd").design() if name == "Outpost" else DesignLib.get_design(name), Vector3(0, 1500, 0), 0.0)
+		await _frames(2)
+		arena.crew = {1: {"team": 0, "ship": 0, "seat": "", "walk": s.ship_id, "carry": 0, "hp": 100.0, "dead": 0.0}}
+		arena.avatar_pos[1] = [s.ship_id, Interior.tile_center(tile)]
+		_check(arena._has_human(s.ship_id), "%s: somebody of its team is aboard" % name)
+		var gun: int = range(s.types.size()).filter(func(i): return Defs.MODULES[s.types[i]].has("weapon") and Supply.kind(s.types[i]) == "energy")[0]
+		s.store[gun] = 0.0
+		s.reactor_store = 1.0
+		for n in 40:
+			Supply.step(s, 1.0, arena)
+		_check((s.store[gun] > 0.0) == (name == "Outpost"), "%s with one of its team aboard: an empty gun %s" % [name, "is loaded by the staff" if name == "Outpost" else "waits for a hand"])
+		s.queue_free()
+		arena.ships.erase(s.ship_id)
+	arena.crew = keep

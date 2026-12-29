@@ -66,6 +66,15 @@ func _host() -> void:
 	await _wait(4.0)   # it grows at its own pace for a while
 	posts.finish(p)
 	econ.set_materials(home, {"ferrite": 500.0, "volatiles": 250.0})
+	# An empty ship of the guest's team far off is shot at for 4 s.
+	if not await _until(func(): return p.count_alive("medbay") == 1, 60.0):
+		return
+	var her: Node = arena.ships[arena.spawn_ship_at(s.team, "Ranger", DesignLib.get_design("Ranger"), home.global_position + Vector3(0, 9000, 0), 0.0, sys)]
+	her.set_meta("bots_gone", true)
+	await _wait(3.0)
+	for k in 16:
+		ShipSystems.mark_foe_hit(her, 1 - int(s.team))
+		await _wait(0.25)
 
 
 func _done(ok: bool, what: String) -> void:
@@ -109,5 +118,11 @@ func _client() -> void:
 		return
 	arena.economy.post_action.rpc_id(1, "buy", p.ship_id, "medbay")
 	var built: bool = await _until(func(): return p.count_alive("medbay") == 1, 40.0)
+	# The map's ring comes over the wire, and goes again.
+	var hit := func() -> bool: return arena.ships.values().any(func(q): return q.team == arena.crew[me].team and q.get_meta("ship_hit", false))
+	if not await _until(hit, 20.0) or not await _until(func(): return not hit.call(), 20.0):
+		_done(false, "a ship of my team was shot at: marked %s" % hit.call())
+		return
+	print("POST client: a ship shot at was marked, and no longer once it was quiet")
 	_done(unseen and built and not FieldPosts.hidden(p, bed) and p.mark_name() == "Field post 1",
 		"%s unfolded and grew a medbay (place hidden before %s, built %s)" % [p.mark_name(), unseen, built])

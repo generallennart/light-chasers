@@ -63,6 +63,24 @@ var aside := {}
 var clock := {}
 
 
+## Ships your team lost ("Anna's Mosquito is lost"): the small white line, each once.
+## It waits behind any danger plate and falls when it is old (vision, 29 Dec).
+const LOST_WAIT := 15.0
+const LOST_STAY := 4.0
+var losses: Array = []   # {text, t0}
+
+
+func lost(text: String, t: float) -> void:
+	losses.append({"text": text, "t0": t})
+
+
+func _tell_losses(t: float) -> void:
+	losses = losses.filter(func(e: Dictionary) -> bool: return t - e.t0 < LOST_WAIT)
+	if losses.is_empty() or not aside.is_empty() or hush or busy or not now.is_empty() and now.rank <= BOARD:
+		return
+	aside = {"text": losses.pop_front().text, "until": t + LOST_STAY, "bare": true}
+
+
 func clock_stands() -> bool:
 	return not clock.is_empty() and now.has("clock")
 
@@ -84,6 +102,8 @@ static func rank_of(text: String) -> int:
 		return BOARD
 	if text.begins_with("YOUR STATION IS ") or text.contains(" BROKEN") or FirstBreak.is_line(text) or text.begins_with("LAST ") or text.begins_with("EMERGENCY JUMP"):
 		return LOSS
+	if text.contains(SHIP_HIT + ": "):
+		return NEWS
 	if ["SCOUTING: ", "FOUND in ", "FOUND: ", "CONTRACT DONE", "HOME: ", Roof.RAIDERS].any(func(w): return text.begins_with(w)) or text.contains(" FINDS") or text.get_slice(" ", 1) == "·":   # "KERA · Red giant": where you came in
 		return NEWS
 	if text.contains(WRECK):   # another ship's: an offer for after the fight (vision, 29 Dec)
@@ -117,9 +137,9 @@ static func core_of(text: String) -> String:
 	var up := text.to_upper()
 	if ANSWERS.any(func(w): return text.begins_with(w)) or not (text.begins_with("CORE") or CORE_NEWS.any(func(w): return up.contains(w))):
 		return ""
-	if up.contains(" HAS ITS CORE BACK"):
+	if up.contains("YOUR TEAM HAS ITS CORE BACK"):
 		return "YOUR"
-	if up.contains(" RETOOK THEIR CORE"):
+	if up.contains(" RETOOK THEIR CORE") or up.contains(" HAS ITS CORE BACK"):
 		return up.trim_prefix("CORE: ").get_slice(" ", 0)
 	for w: String in ["YOUR"] + Clarity.TEAM_NAMES:
 		if up.contains(w + " CORE"):
@@ -146,9 +166,16 @@ static func stay_of(rank: int, text := "") -> float:
 ## boarders' plate (vision, 28 Dec), and armed enemies that come at you in peace
 ## (29 Dec). Kept to these five, so that it stays rare.
 const CORE_HELD := " HAS YOUR CORE"
+const SHIP_HIT := " UNDER FIRE"   # an empty ship of yours (vision, 29 Dec): never over a line of your own fight, so it is news
+const MORE := "  ·  %d MORE"   # as over a page (PageWarn)
 
 static func is_alarm(text: String) -> bool:
-	return text.begins_with("YOUR ") and text.contains(" UNDER ATTACK") or text.contains(" STOLE YOUR CORE") or text.contains(CORE_HELD) or text.contains(Closing.MARK)
+	return text.begins_with("YOUR ") and text.contains(" UNDER ATTACK") or text.contains(SHIP_HIT) and not far_friend(text) or text.contains(" STOLE YOUR CORE") or text.contains(CORE_HELD) or text.contains(Closing.MARK)
+
+
+## "BEN'S GLEANER UNDER FIRE: in Kera": a friend no help reaches in time, a white line.
+static func far_friend(text: String) -> bool:
+	return not text.begins_with("YOUR ") and text.contains(SHIP_HIT + ": ") and (text.contains(SHIP_HIT + ": in ") or text.contains(SHIP_HIT + ": at the dock in "))
 
 
 const WRECK := " IS A WRECK"
@@ -157,6 +184,11 @@ const WRECK := " IS A WRECK"
 ## A wreck's news that waited until it is too late to go aboard: never said.
 static func _too_late(e: Dictionary, t: float) -> bool:
 	return str(e.text).contains(WRECK) and t - float(e.t0) > Hulk.MELT - WreckWarn.AHEAD
+
+
+## Nobody shoots at this ship any more, or a newer line of it comes. title: ship_whose.
+func unsay_ship(title: String) -> void:
+	waiting = waiting.filter(func(e): return not e.text.begins_with(title + SHIP_HIT))
 
 
 ## "Go aboard" never stands beside "back off" (vision, 28 Dec): the news of this wreck goes.
@@ -172,6 +204,8 @@ func unsay_wreck(title: String) -> void:
 ## True when it stands at once.
 func say(text: String, rank: int, t: float, fight: bool, blocked := false) -> bool:
 	waiting = waiting.filter(func(w): return w.text != text and not _moved(w.text, text))
+	if text.contains(SHIP_HIT + ": "):
+		unsay_ship(text.get_slice(SHIP_HIT, 0))   # said again, with what is true now
 	if _moved(now.get("text", ""), text):
 		now = {}   # they are not there any more: a wrong room helps nobody
 	if blocked and text.begins_with(TAKING):
@@ -185,6 +219,7 @@ func say(text: String, rank: int, t: float, fight: bool, blocked := false) -> bo
 	if text.begins_with("YOUR TEAM IS OUT"):   # nothing said before it matters any more
 		now = {}
 		waiting = []
+		losses = []
 		aside = {}
 	if clock.is_empty() and now.has("clock"):
 		now = {}
@@ -300,6 +335,7 @@ func _step_clock(t: float, fight: bool, blocked: bool) -> bool:
 			now.merge({"text": clock.text, "until": t + 1.0}, true)
 	var had: bool = clock_stands()
 	var other := _step(t, fight, blocked)
+	_tell_losses(t)
 	if clock.is_empty() or hush or busy or blocked or not now.is_empty() and now.rank <= BOARD:
 		return other or had and not clock_stands()
 	if not had:
@@ -316,7 +352,7 @@ func _step(t: float, fight: bool, blocked: bool) -> bool:
 			if w.rank == NEWS:
 				w.t0 += maxf(t - _step_t, 0.0)
 	_step_t = t
-	waiting = waiting.filter(func(e): return t - e.t0 < ((INF if e.text.contains(WRECK) else CORE_WAIT if core_out or e.text.begins_with(Roof.RAIDERS) else NEWS_WAIT) if e.rank == NEWS else INF) and not _too_late(e, t))
+	waiting = waiting.filter(func(e): return t - e.t0 < ((INF if e.text.contains(WRECK) or e.text.contains(SHIP_HIT) else CORE_WAIT if core_out or e.text.begins_with(Roof.RAIDERS) else NEWS_WAIT) if e.rank == NEWS else INF) and not _too_late(e, t))
 	if not aside.is_empty() and t >= aside.until:
 		aside = {}
 	var was: String = now.get("text", "")
@@ -343,7 +379,7 @@ func _step(t: float, fight: bool, blocked: bool) -> bool:
 			continue
 		if _later(waiting[i]) or standing != "" and standing_red and waiting[i].rank != ENDS and not _over_rest(waiting[i]):
 			continue
-		if (best < 0 or waiting[i].rank < waiting[best].rank) and not (fight and waiting[i].rank == NEWS) and not ((hush or tab or core_out or _yours_stands(waiting[i].text)) and waiting[i].rank == NEWS) and not (waiting[i].rank == HINT and (hush or busy or alarm or fight or now.has("rest"))):
+		if (best < 0 or waiting[i].rank < waiting[best].rank) and not (fight and waiting[i].rank == NEWS and not (now.is_empty() and waiting[i].text.contains(SHIP_HIT))) and not ((hush or tab or core_out or _yours_stands(waiting[i].text)) and waiting[i].rank == NEWS) and not (waiting[i].rank == HINT and (hush or busy or alarm or fight or now.has("rest"))):
 			best = i
 	if best >= 0 and waiting[best].rank == NEWS and now.get("rank", -1) == NEWS:
 		best = -1

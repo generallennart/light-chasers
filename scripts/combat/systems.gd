@@ -1362,9 +1362,24 @@ static func in_fight(s: Node, arena: Node, travel := false) -> bool:
 		var d: float = o.global_position.distance_to(s.global_position)
 		if d >= maxf(Defs.FIGHT_RANGE, Defs.FIGHT_SIGHT) or not fight_foe(s, o) or Cloak.hides(o, s.team) or travel and spent_base(o):
 			continue   # the cheap question first: most ships are far off
+		if travel and d >= cruise_room(s, o):
+			continue   # it fights somebody else, and we are only on our way there
 		if (d < Defs.FIGHT_RANGE or (d < Defs.FIGHT_SIGHT and minf(mine, now - last_action(o)) < Defs.FIGHT_HOLD)) and arena.same_space(s, o):
 			return true
 	return false
+
+
+## How far enemy o keeps ship s from cruising, m. Near is never slower than far (vision,
+## 29 Dec): a friend 1.5 km from a fight crawled there for up to 50 s, one 12 km off
+## needed 14. An enemy busy with somebody else keeps only the middle of its fight free,
+## for friend and raider alike. Whoever is in the fight itself never gets out by it: hit
+## or shooting in the last FIGHT_HOLD s, or locked by o. A base has guns for everybody.
+static func cruise_room(s: Node, o: Node) -> float:
+	var now := Defs.game_time()
+	if "--near-slow" in OS.get_cmdline_user_args() or now - last_action(s) < Defs.FIGHT_HOLD or now - last_action(o) >= Defs.FIGHT_HOLD \
+			or o.target_id == s.ship_id or Outpost.is_base(o):
+		return Galaxy.CRUISE_BLOCK_RANGE
+	return Defs.FIGHT_RANGE
 
 
 ## A base without one working gun does not keep a ship near it from the cruise (QA,
@@ -2178,6 +2193,53 @@ const ROCK_HOLDS := 40.0            # m/s: a rock that brakes a cruise under thi
 const ROCK_NOTE := "ROCK AHEAD: steer round it"   # as long as it does (vision, 24 Dec: the row said CRUISING at 4 m/s)
 
 
+## A cruise that goes for a gate, an Exchange or the own Outpost is no faster than
+## the way left allows, as before a rock: at 3 km/s the moment to let go was 0.4 s
+## long, and a second late ended 4 km behind the gate (29 Dec). Whoever flies past
+## farther off than its reach is not slowed.
+const GOAL_BRAKE := 0.9    # m/s at most per metre left
+const GOAL_COAST := 0.95   # m a cruise let go runs on per m/s
+static var GOAL_LEAST := 60.0   # m/s
+const GOAL_LEFT := 1.4     # a cruise begun within this many reaches of a goal leaves it and is not braked by it
+
+static func _goal_brake(s: Node, arena: Node, dir: Vector3, spd: float) -> float:
+	var g = arena.get("galaxy")
+	if g == null or not g.built or "--no-goal-brake" in OS.get_cmdline_user_args():
+		return spd
+	for q: Array in g.goals_of(s):
+		var rel: Vector3 = q[0] - s.global_position
+		var ahead := rel.dot(dir)
+		if ahead <= 0.0 or (rel - dir * ahead).length() > q[2]:
+			continue
+		if goal_free(s, g, q, dir) != "":
+			continue
+		var most := maxf(ahead * GOAL_BRAKE, GOAL_LEAST)
+		if spd > most:
+			s.velocity = dir * most
+			spd = most
+	return spd
+
+
+## Why a goal ahead (a row of Galaxy.goals_of) doesn't slow this cruise: "left" = it
+## set off from there, "foe" = an enemy we see waits there; "" = it does. The key's
+## words ask it too.
+static func goal_free(s: Node, g: Node, q: Array, dir: Vector3) -> String:
+	if s.get_meta("cruise_from", Vector3.INF).distance_to(q[0]) < q[2] * GOAL_LEFT:
+		return "left"
+	return "foe" if not "--goal-brake-blind" in OS.get_cmdline_user_args() and _foe_waits(s, g, q[0], dir) else ""
+
+
+## Does an enemy we see stand at the goal, ahead of us? Then the cruise carries us
+## through at full speed as ever, and nobody is set down before its guns (a Ranger that
+## stopped before a waiting Vanguard was lost in 3 of 6 flights, 29 Dec).
+static func _foe_waits(s: Node, g: Node, goal: Vector3, dir: Vector3) -> bool:
+	for id in g.contacts.get(s.team, []):
+		var e = g.arena.ships.get(id)
+		if e != null and fight_foe(s, e) and e.alive and e.global_position.distance_to(goal) < g.CRUISE_BLOCK_RANGE and (e.global_position - s.global_position).dot(dir) > 0.0:
+			return true
+	return false
+
+
 ## Is a rock so close before the nose that a cruise may not go faster than ROCK_HOLDS?
 static func _rock_before(s: Node, arena: Node) -> bool:
 	var nose: Vector3 = -s.global_basis.z
@@ -2235,6 +2297,7 @@ static func _cruise_avoid(s: Node, arena: Node, coasting := false) -> void:
 	var dir: Vector3 = s.velocity / spd
 	var reach: float = spd * CRUISE_LOOKAHEAD
 	var dt: float = s.get_physics_process_delta_time()
+	spd = _goal_brake(s, arena, dir, spd)
 	var near := []          # [sideways offset, room it needs] of every rock ahead
 	var first := INF        # m to the nearest one in the way
 	for rk in arena.rocks_near(s.global_position, int(s.system)):
@@ -2612,7 +2675,7 @@ static func gate_secs(s: Node, arena: Node) -> float:
 ## 60 s stood there beside a lesson that says 25).
 static func emergency_words(s: Node, arena: Node, stopped := true) -> String:
 	var secs := emergency_secs(s, arena)
-	return "(%d s%s%s)" % [int(secs), ": no jump fuel" if secs > Defs.EMERGENCY_CHARGE else "", ", can be stopped" if stopped else ""]
+	return "(%d s%s%s)" % [int(secs), ": jump tank empty" if secs > Defs.EMERGENCY_CHARGE else "", ", can be stopped" if stopped else ""]
 
 
 static func can_jump_size(s: Node) -> String:
@@ -2699,6 +2762,8 @@ static func _step_cruise(s: Node, want: bool, delta: float, arena: Node) -> void
 		s.cruise_cap = -1.0
 	if st != 2:
 		s.set_meta("pulse_t", 0.0)   # galaxy.cruise_mult only runs while cruising
+	if st == 2 and s.cruise_state != 2:
+		s.set_meta("cruise_from", s.global_position)
 	s.cruise_state = st
 	s.cruise = st == 2
 
@@ -2725,9 +2790,9 @@ static func dust_ahead(g, s: Node, t: float) -> int:
 	if Phenomena.grit_at(sys, local, t):
 		return 2
 	var spd: float = s.velocity.length()
-	# Slow (about to start a cruise): look along the nose, since a cruise
+	# Slow (under the brake target, about to start a cruise): look along the nose, not the drift (a stopped ship drifts on toward the dust it just avoided), since a cruise
 	# from rest reaches hundreds of m/s within DUST_LOOK_MIN.
-	var dir: Vector3 = s.velocity / spd if spd > 5.0 else -s.global_basis.z
+	var dir: Vector3 = s.velocity / spd if spd > DUST_SAFE + 4.0 else -s.global_basis.z
 	var look: float = maxf(spd * DUST_LOOK, DUST_LOOK_MIN) + spd / DUST_BRAKE
 	var n := clampi(int(look / 400.0), 4, 24)
 	for i in range(1, n + 1):
@@ -2882,9 +2947,9 @@ static func _step_jump(s: Node, delta: float, arena: Node) -> void:
 	if s.has_meta("jump_emergency"):
 		why_slow = "EMERGENCY JUMP to %s" % arena.galaxy.system(s.jump_target).name if arena.get("galaxy") else "EMERGENCY JUMP"
 		if need >= Defs.JUMP_CHARGE_NO_FUEL:
-			why_slow += " (no jump fuel: slow)"
+			why_slow += " (jump tank empty: slow)"
 	elif need > Defs.JUMP_CHARGE:
-		why_slow = "no jump fuel: this jump takes %d s" % roundi(need)   # in the store's words, whose line rests (vision, 24 Dec)
+		why_slow = "jump tank empty: this jump takes %d s" % roundi(need)   # in the store's words, whose line rests (vision, 24 Dec)
 	if s.last_hit > Defs.game_time() - 5.0 and Defs.JUMP_CHARGE_UNDER_FIRE > need:
 		need = Defs.JUMP_CHARGE_UNDER_FIRE
 		why_slow = "UNDER FIRE: slow charge"

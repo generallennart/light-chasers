@@ -32,6 +32,48 @@ func _ready() -> void:
 	for sy in g.data.systems:
 		if str(sy.type) != want or not sy.homes.is_empty():
 			continue
+		if "--half-ash" in OS.get_cmdline_user_args():   # a flare star's ash front instead (AshFront)
+			var ph: Node = g.phenomena
+			ph._ash_rpc(int(sy.id), ph.clock() - 95.0, 0)
+			var fr: Dictionary = AshFront.at_time(sy, ph.clock())
+			var out := Vector3(cos(fr.ang), 0.0, sin(fr.ang))
+			var mid := out * float(fr.r)
+			var ag: Vector3 = sy.jumps[int(fr.gate)]
+			if "--half-ash-film" in OS.get_cmdline_user_args():   # 15 s of it coming at the gate, 30 pictures a second (--fixed-fps 30)
+				# From the side, so that it is seen to travel across the things that stand still.
+				var side := out.cross(Vector3.UP)
+				var on := out * (float(fr.r) + float(fr.half))
+				var eye := on + side * float(OS.get_environment("SIDE") if OS.has_environment("SIDE") else "16000") + out * 2500.0 + Vector3.UP * 1500.0
+				g.place(ship, int(sy.id), sy.offset + eye)
+				ph._ash_rpc(int(sy.id), ph.clock() - 85.0, 0)
+				for i in 40 + int(OS.get_environment("FILM") if OS.has_environment("FILM") else "450"):
+					_put(sy, eye, on)
+					await RenderingServer.frame_post_draw
+					if i >= 40:
+						get_tree().root.get_texture().get_image().save_jpg("%s/ash_%03d.jpg" % [dir, i - 40], 0.92)
+				break
+			if "--half-marks" in OS.get_cmdline_user_args():   # an enemy's corners before a bright and a dark sky
+				ph._ash_rpc(int(sy.id), ph.clock() - 9999.0, 0)
+				for way: Array in [["bright", -1.0], ["dark", 1.0]]:
+					var eye: Vector3 = ag.normalized() * float(Gen.star_of(sy).r) * 5.0 + Vector3.UP * 300.0
+					var to: Vector3 = eye + ag.normalized() * float(way[1]) * 400.0
+					var foe: Node = arena.ships[arena.spawn_ship_at(1, "Dart", {}, sy.offset + to + Vector3.UP * 30.0, 0.0, int(sy.id))]
+					foe.set_meta("lab_crew", "hostile")
+					await _still(sy, "marks_" + str(way[0]), eye, to, "now")
+					foe.queue_free()
+				break
+			for age: float in [25.0, 40.0]:   # from its gate: it comes
+				ph._ash_rpc(int(sy.id), ph.clock() - age, 0)
+				await _still(sy, "a_gate%d" % int(age), ag * 0.985 + Vector3.UP * 200.0, Vector3.ZERO, "now")
+			ph._ash_rpc(int(sy.id), ph.clock() - 40.0, 0)
+			await _still(sy, "b_across", -mid * 0.55 + out.cross(Vector3.UP) * mid.length() * 0.35, mid, "now")
+			await _still(sy, "c_side", ag.rotated(Vector3.UP, 0.75) * 1.3 + Vector3.UP * 3000.0, mid * 0.8, "now")
+			ph._ash_rpc(int(sy.id), ph.clock() - 95.0, 0)
+			var red: Node = arena.ships[arena.spawn_ship_at(1, "Dart", {}, sy.offset + mid + out * (float(fr.half) + 3600.0) + out.cross(Vector3.UP) * 60.0, 0.0, int(sy.id))]
+			red.set_meta("lab_crew", "hostile")
+			await _still(sy, "d_edge", mid + out * (float(fr.half) + 4000.0), mid, "now")
+			await _still(sy, "e_in", mid, ag, "now")
+			break
 		# The cloud to fly into: the biggest the main view draws as a volume.
 		var f := {}
 		for q in sy.features:
