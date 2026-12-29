@@ -384,7 +384,7 @@ static func speed_words(ship: Node) -> String:
 	var along: float = ship.velocity.dot(-ship.global_basis.z)
 	var all: float = ship.velocity.length()
 	if all >= 1000.0:
-		return "speed %.1f km/s" % (all / 1000.0)
+		return "speed %d km/s" % roundi(all / 1000.0) if all >= 9950.0 else "speed %.1f km/s" % (all / 1000.0)
 	return ("back %d m/s" if along < -0.5 and -along > all * 0.7 else "speed %d m/s") % roundi(all)
 
 
@@ -613,6 +613,14 @@ func _keycaps(cx: float, y: float, items: Array, col: Color, big := false, like 
 		if now_r - _row_last_t > 1.0:
 			_row_last = []   # not drawn lately (other seat, map): place afresh
 		_row_last_t = now_r
+		# A long row gives way to the side; once it is short again for a moment it
+		# comes back to the middle (a lone HOLD SHIFT stood 140 px off, 29 Dec).
+		if items.size() >= _row_keys:
+			_row_keys = items.size()
+			_row_short_t = now_r
+		elif now_r - _row_short_t > ROW_BACK:
+			_row_keys = items.size()
+			_row_last = []
 		if _row_last.size() == 3:
 			var lcx: float = float(_row_last[1])
 			for fi in mini(forms.size(), 3):   # (never held in the barest form: the words come back as soon as they fit)
@@ -727,6 +735,11 @@ func _row_parts(items: Array, fs: int) -> Array:
 		parts.append([kw, lw])
 		total += kw + 6.0 + lw + 22.0
 	return [parts, total]
+
+
+const ROW_BACK := 2.0
+var _row_keys := 0
+var _row_short_t := 0.0
 
 
 ## What a key does to somebody outside stands on a filled plate joined to its
@@ -1051,7 +1064,7 @@ var way_out_rect := Rect2()   # guard
 ## Cruising toward a gate, an Exchange or home: how far it is, and when to let
 ## go. The cruise bleeds off over about 1.25 s of its speed; a hand needs most of
 ## a second before that.
-const LET_GO := 2.4   # s of flight
+const LET_GO := 2.0   # s of flight
 func cruise_words(ship: Node) -> String:
 	var g = arena.get("galaxy")
 	if g == null or not g.built:
@@ -1186,6 +1199,13 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 	for e in whites + greys:
 		if e[0] == shift:
 			shift_words = str(e[1])
+	if shift_words.begins_with("LET GO"):   # the cap no longer says HOLD, and it lights up
+		bright_key = Keybinds.label("cruise").to_upper()
+		for w in whites:
+			if w[0] == shift:
+				w[0] = bright_key
+				if _plates.has(shift):
+					_plates[bright_key] = _plates[shift]
 	if Input.is_physical_key_pressed(Keybinds.key("cruise")):
 		_shift_flash = now
 	if Input.is_physical_key_pressed(Keybinds.key("jump")) or _force_space:

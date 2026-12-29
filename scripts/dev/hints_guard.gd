@@ -86,7 +86,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _dead_base, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _gun_window, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _lone_raid, _closes, _gas_flash, _one_gate, _arrives, _jumped, _dies]:   # the ones that move the ship away last
+	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _dead_base, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _gun_window, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _lone_raid, _closes, _gas_flash, _one_gate, _way_ahead, _arrives, _jumped, _dies]:   # the ones that move the ship away last
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -2126,6 +2126,48 @@ func _one_gate() -> String:
 		_press("jump", false)
 		await _wait(0.6)
 	rules.cores[1 - team] = was
+	_hold = Callable()
+	return out
+
+
+## A cruise says how far the gate ahead is and when to let go, W S how fast the
+## ship flies, and a cloud never takes the gate's name (29 Dec).
+func _way_ahead() -> String:
+	var g: Node = arena.galaxy
+	var ph: Node = _ctl._pilot_hud
+	var sys: int = g.ship_system(_me)
+	var link: int = g.system(sys).links[0]
+	var gate: Vector3 = g.jump_point(sys, link)
+	var way: Vector3 = (gate - g.system(sys).offset).normalized().cross(Vector3.UP).normalized()
+	var place := [Transform3D.IDENTITY, Vector3.ZERO]
+	_hold = func() -> void:
+		_me.global_transform = place[0]
+		_me.velocity = place[1]
+	var out := ""
+	for c: Array in [[40000.0, 900.0, "CRUISING · gate 40 km"], [4000.0, 3000.0, "LET GO: gate 4.0 km"], [40000.0, -900.0, "CRUISING"]]:
+		place[0] = Transform3D(Basis.looking_at(-way, Vector3.UP), gate + way * float(c[0]))
+		place[1] = -way * float(c[1])
+		await _wait(0.6)
+		var said: String = ph.cruise_words(_me)
+		var mark: String = g.gate_label(link, "", _me.global_position.distance_to(gate))
+		var speed: String = ph.speed_words(_me)
+		print("[way] %s | %s | %s" % [said, mark, speed])
+		if out == "" and said != c[2]:
+			out = "%d m from the gate at %d m/s the row reads '%s', not '%s'" % [c[0], c[1], said, c[2]]
+		elif out == "" and not g.gate_far(c[0]) in mark:
+			out = "the gate's mark reads '%s' at %d m" % [mark, c[0]]
+	if out == "" and (ph.speed_words(_me) != "back 900 m/s"):
+		out = "flying backwards the key reads '%s'" % ph.speed_words(_me)
+	# A cloud hides ships and worlds, never the gate's name.
+	place[0] = Transform3D(Basis.looking_at(-way, Vector3.UP), gate + way * 15000.0)
+	place[1] = Vector3.ZERO
+	_fog = 600.0
+	await _wait(1.0)
+	var names: Array = g._flat_labels.map(func(it: Array) -> String: return it[0])
+	await _snap("way_ahead_cloud")
+	_fog = 0.0
+	if out == "" and not names.any(func(n: String) -> bool: return n.begins_with("JUMP > ")):
+		out = "in a cloud the gate has no name: %s" % [names]
 	_hold = Callable()
 	return out
 

@@ -11,6 +11,9 @@ extends Node
 ##   raid TEAM ENEMY METRES (all its armed ships beside the enemy Outpost)
 ##   trade METRES (everybody armed round a merchant's station, two haulers among them)
 ##   pirates METRES (three of them beside your ship)
+##   nose gate|exchange|base|foe|X,Y,Z SECONDS [letgo] (the mouse holds the nose there; letgo = until the row says LET GO)
+##   hunt DESIGN METRES jump|away|stay (a full enemy ship comes at mine in peace; at its CLOSING line
+##     the pilot starts the emergency jump, away = also backs off locked on; prints how it ends)
 ##   core TEAM me|mate|foe (that ship carries this team's Core now)
 ##   beside TEAM METRES [me|mate|foe] (that ship beside this team's Outpost)
 ##   turn YAW PITCH (your ship stands so, in degrees)
@@ -131,6 +134,61 @@ func _who(a: Node, who: String) -> Node:
 	return all[0]
 
 
+func _hunt(a: Node, design: String, gap: float, what: String) -> void:
+	var me := _who(a, "me")
+	var g = a.match_rules.galaxy
+	var c: Vector3 = g.system(me.system).offset
+	# Empty space, well off the plane's things.
+	me.global_position = c + (me.global_position - c) * 1.15 + Vector3(0, 2500, 0)
+	me.velocity = Vector3.ZERO
+	me.set_meta("dev_people", Array(me.seats()).filter(func(q): return q != "helm"))
+	var dir := Vector3(cos(gap), 0.05, sin(gap)).normalized()
+	me.global_basis = Basis.looking_at(dir.rotated(Vector3.UP, 0.6), Vector3.UP)
+	await _wait(3.0)
+	var id: int = a.spawn_ship_at(1 - int(me.team), design, DesignLib.get_design(design), me.global_position + dir * gap, 0.0, int(me.system))
+	var foe: Node = a.ships[id]
+	foe.set_meta("dev_people", Array(foe.seats()))
+	var ctl: Node = a.controller
+	var t := 0.0
+	var said := -1.0
+	var said_m := 0.0
+	var hp0: float = me.health_fraction()
+	var from: int = me.system
+	var out := {"foe": design, "what": what, "hits_from": -1.0, "broke": -1.0, "nearest": gap, "dist": []}
+	var up: Array = range(me.types.size()).filter(func(i): return me.hp[i] > 0.0)
+	RenderingServer.render_loop_enabled = false
+	var keys := false
+	while t < 150.0 and me.alive and foe.alive and me.system == from:
+		a.match_rules._bot_state[id] = {"goal": "raid", "dest": me.global_position, "base": me.ship_id, "sys": me.system, "at": 1e9}
+		await get_tree().physics_frame
+		t += get_physics_process_delta_time()
+		var d: float = me.global_position.distance_to(foe.global_position)
+		out.nearest = minf(out.nearest, d)
+		if Engine.get_physics_frames() % 120 == 0:
+			out.dist.append(roundi(d))
+		if out.hits_from < 0.0 and me.health_fraction() < hp0 - 0.001:
+			out.hits_from = snappedf(t, 0.1)
+		if out.broke < 0.0 and up.any(func(i): return me.hp[i] <= 0.0 and Defs.family(me.types[i]) != "armor"):
+			out.broke = snappedf(t, 0.1)
+		if said < 0.0 and (ctl.closing.line != "" or d < 450.0):
+			said = t
+			said_m = d
+			out["line"] = ctl.closing.line
+		if said >= 0.0 and t - said > 1.0 and not keys and what != "stay":
+			keys = true
+			_key("Space", true)
+			if what == "away":
+				await _mouse(Vector2(640, 300), MOUSE_BUTTON_RIGHT, true)
+				await _mouse(Vector2(640, 300), MOUSE_BUTTON_RIGHT, false)
+				_key("S", true)
+				_key("Shift", true)
+	RenderingServer.render_loop_enabled = true
+	for k in ["Space", "S", "Shift"]:
+		await _key(k, false)
+	out.merge({"said_at": snappedf(said, 0.1), "said_m": roundi(said_m), "end": snappedf(t, 0.1), "alive": me.alive, "away": me.alive and me.system != from, "hull": snappedf(me.health_fraction(), 0.01), "note": me.jump_note})
+	print("[drive] hunt ", JSON.stringify(out))
+
+
 var _hands: Node = null
 
 func _my_hands() -> Node:
@@ -233,6 +291,14 @@ func _do(line: String) -> void:
 					if int(nj[0]) < 0:
 						break
 					to = sy.jumps[nj[0]]
+				elif w[1] == "exchange":
+					to = gx.to_world(gx.ship_system(s), gx.system(gx.ship_system(s)).station)
+				elif w[1] == "foe":   # the nearest enemy or pirate in sight
+					var near: Array = ctl.arena.ships.values().filter(func(o): return o.alive and o.team != s.team and ctl.arena.ships.has(o.ship_id))
+					near.sort_custom(func(a1, b1): return a1.global_position.distance_to(s.global_position) < b1.global_position.distance_to(s.global_position))
+					if near.is_empty():
+						break
+					to = near[0].global_position
 				elif w[1] == "base":
 					to = ctl.arena.match_rules.home_base(s.team).global_position
 				else:
@@ -270,6 +336,8 @@ func _do(line: String) -> void:
 				for i in ids:
 					a.ships[i].global_position = me.global_position + Vector3(n.call(1), 80, 60 * (i % 3))
 				print("[drive] pirates ", ids)
+		"hunt":
+			await _hunt(_arena(), w[1], float(w[2]), w[3])
 		"trade":
 			var a := _arena()
 			var st: Dictionary = a.economy.merchants.stations[0]

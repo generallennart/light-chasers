@@ -1112,7 +1112,7 @@ func goal_ahead(ship: Node) -> Array:
 		return out
 	var sys := ship_system(ship)
 	var goals: Array = system(sys).links.map(func(to): return [jump_point(sys, to), "gate", JUMP_RANGE])
-	if system(sys).get("station") != null:
+	if system(sys).get("merchant", false) and system(sys).has("station"):
 		goals.append([to_world(sys, system(sys).station), "Exchange", STATION_NEAR])
 	var home: Node = arena.match_rules.home_base(ship.team) if arena.match_rules else null
 	if home != null and home.alive and ship_system(home) == sys:
