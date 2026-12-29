@@ -927,7 +927,10 @@ func _npc_hands() -> void:
 	await _frames(1100)
 	var looks := func(seat: String, way: Vector3) -> bool: return Gunnery.can_bear(nest, nest.seat_of.find(seat), way) == ""
 	var bow: Vector3 = -nest.global_basis.z
-	_check(["gun1", "gun2", "gun4"].all(func(g): return looks.call(g, bow) and not looks.call(g, -bow)) and looks.call("gun3", -bow) and not looks.call("gun3", bow), "a nest looks out over its bow with three heavy guns, back with one small one")
+	var rooms: Array = nest.parts_of("cargo")
+	_check(rooms.size() == 4 and rooms.all(func(i): return nest.hp[i] == Defs.part_hp("cargo") * Pirates.NEST_STORE_HP) and nest.max_hp[nest.types.find("hull")] == Defs.part_hp("hull"),
+		"a nest's store is tough, the rest of it is not (%s)" % [rooms.map(func(i): return nest.hp[i])])
+	_check(["gun1", "gun2", "gun4"].all(func(g): return looks.call(g, bow) and not looks.call(g, -bow)) and looks.call("gun3", -bow) and not looks.call("gun3", bow), "a nest looks out over its bow with three heavy guns, back with one")
 	_check(NpcHands.on(nest) and nest.has_meta("crew_ready_gun1") and ["gun1", "gun2", "gun4"].all(func(g): return int(nest.get_meta("bot_volley_" + g, 0)) > 0),
 		"a nest's gunners shoot, with the hired crewmate's hands")
 	var told := func(way: Vector3) -> String:
@@ -936,7 +939,7 @@ func _npc_hands() -> void:
 	var sides: Array = [bow, -bow, nest.global_basis.x, -bow - nest.global_basis.y].map(told)   # last: below and behind, the clever way in
 	nest.hp[nest.seat_of.find("gun1")] = 0.0
 	sides.append(told.call(bow))
-	_check(sides == ["3 heavy guns face you", "1 small gun faces you", "2 heavy guns face you", "No gun reaches you here", "2 heavy guns face you"],
+	_check(sides == ["3 heavy guns face you", "1 heavy gun faces you", "3 heavy guns face you", "No gun reaches you here", "2 heavy guns face you"],
 		"the target window tells a nest's strong side from its weak ones: %s" % [sides])
 	await _clear()
 	await _line_tells_true("nest", Pirates.nest_design(), Vector3(0, 0, -1), ["gun1", "gun2", "gun4", "gun3"], 3000)

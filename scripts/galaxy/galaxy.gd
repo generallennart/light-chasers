@@ -564,7 +564,11 @@ func _build() -> void:
 		rocks_root.name = "Rocks%d" % s.id
 		add_child(rocks_root)
 		_rock_roots.append(rocks_root)
+		NestRock.add(s)
 		_build_rocks(s, rocks_root, headless)
+		if not headless:
+			for q in s.nest_rocks:
+				rocks_root.add_child(NestMoor.make(arena, s.offset + q[0], s.offset + q[1], NestRock.R, NestRock.turn_of(q[0]), s.id, _rock_at(s.offset + q[1])))
 	phenomena.setup()
 	# Wormhole mouths (shown only while open).
 	for w in data.get("wormholes", []):
@@ -587,6 +591,13 @@ func _build() -> void:
 		haze.arena = arena
 		add_child(haze)
 	_apply_mood(0)
+
+
+func _rock_at(world: Vector3) -> Node3D:
+	for i in range(arena.rocks.size() - 1, -1, -1):
+		if (arena.rocks[i][0] as Vector3).is_equal_approx(world):
+			return arena.rock_nodes[i]
+	return null
 
 
 func _build_rocks(s: Dictionary, root: Node3D, headless: bool) -> void:
