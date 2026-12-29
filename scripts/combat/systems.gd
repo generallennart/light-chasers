@@ -2501,6 +2501,13 @@ static func _path_hit(ph, zones: Array, from: Vector3, dir: Vector3, reach: floa
 	return first if first < INF else -1.0
 
 
+## The one at the helm pressed for a jump that cannot be: it sounds refused to them alone.
+static func _jump_refused(s: Node, arena: Node) -> void:
+	for p in arena.crew:
+		if int(arena.crew[p].get("ship", 0)) == s.ship_id and arena.crew[p].get("seat", "") == "helm":
+			arena.press_heard(p)
+
+
 ## Emergency jump (disengage): the helm's emergency key starts a slow charge
 ## anywhere toward the lane the nose faces; pressing it again (or Space)
 ## cancels. The galaxy decides where it is allowed and where it goes.
@@ -2530,6 +2537,7 @@ static func _step_emergency_press(s: Node, inp: Dictionary, arena: Node) -> void
 		why = can_jump_size(s)
 	if why != "":
 		s.jump_note = why
+		_jump_refused(s, arena)
 		return
 	s.jump_target = g.emergency_target(s)
 	s.set_meta("jump_emergency", true)
@@ -2830,6 +2838,7 @@ static func _step_jump(s: Node, delta: float, arena: Node) -> void:
 				arena.log_event("jump_charge", {"ship": s.display_name()})
 			else:
 				s.jump_note = why
+				_jump_refused(s, arena)
 	refresh_jump_note(s, arena)
 	_step_edge(s, arena)
 	if held and s.has_meta("edge_block"):

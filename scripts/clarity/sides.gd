@@ -27,6 +27,12 @@ static func named(s: Node, name := "") -> String:
 	return ("%s %s" % [word(int(s.team)), s.mark_name() if name == "" else name]).strip_edges()
 
 
+## The same where a line begins with it: "Pirate Shuttle Dart 1 IS A WRECK".
+static func opens(s: Node, name := "") -> String:
+	var t := named(s, name)
+	return t.left(1).to_upper() + t.substr(1)
+
+
 ## A title: teams show by their sign and colour, pirates and traders in words
 ## too: "PIRATE Shuttle Mosquito 2".
 static func titled(s: Node) -> String:
