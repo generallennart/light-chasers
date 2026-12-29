@@ -667,7 +667,8 @@ func _draw_clear() -> void:
 	clear_rect = Rect2()
 	if not ClearWay.active or Clarity.map_open or Clarity.walking or _edge_name != "" or SweepWarn.active or WarheadWarn.active or ShadeWay.active:
 		return
-	clear_rect = _way_mark(ClearWay.point, ClearWay.plate(), true)
+	# Straight up or down is a turn nobody expects: its arrow stands by your ship (vision, 29 Dec).
+	clear_rect = _way_mark(ClearWay.point, ClearWay.plate(), true, false, ClearWay.COL, false, not ClearWay._over.is_empty())
 
 
 ## A way mark: a ring on the spot in view, else an arrow on the screen edge
@@ -682,7 +683,7 @@ var way_at := Vector2.ZERO
 var way_dir := Vector2.ZERO    # guard: where the edge arrow points, ZERO = a ring or words
 var _way_far := Vector2.ZERO   # the arrow's place off the edge, and when it stood there
 var _way_far_frame := -10
-func _way_mark(at: Vector3, txt: String, off_goal := false, off_marks := false, col := Color("f0c080"), edge_only := false) -> Rect2:
+func _way_mark(at: Vector3, txt: String, off_goal := false, off_marks := false, col := Color("f0c080"), edge_only := false, close := false) -> Rect2:
 	var goal := Rect2()
 	if off_goal and Engine.get_process_frames() - Clarity.goal_rect_frame <= 2:
 		goal = Clarity.goal_rect.grow(GOAL_GAP)
@@ -795,7 +796,7 @@ func _way_mark(at: Vector3, txt: String, off_goal := false, off_marks := false, 
 		if kept:
 			e = _way_far
 			_way_far_frame = Engine.get_process_frames()
-		for inset in ([] if placed else [0.0, 40.0, 80.0]):
+		for inset in ([] if placed else ([reach - 230.0, reach - 180.0] if close else []) + [0.0, 40.0, 80.0]):
 			for sl in tries:
 				var cand: Vector2 = c + dir * (reach - inset) + side0 * float(sl)
 				if not area.grow(1.0).has_point(cand):
