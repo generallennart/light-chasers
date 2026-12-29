@@ -224,7 +224,7 @@ static func line(g: Node, ship: Node) -> String:
 	# The bet, before the first shot: what it gives, for how long, and its price.
 	for w in s.get("wake", []):
 		if sleeps(w, t) and local.distance_to(w.at) < BET_NEAR:
-			return "SLEEPING STAR · shots wake it: ore cut %s for 5 min · all see it, alone a risk" % times()   # (one row beside the globe at 1280: at most 90 letters)
+			return "SLEEPING STAR · shots wake it: ore cut %s for 5 min · every team sees you there" % times()   # (one row beside the globe at 1280: at most 90 letters)
 	return ""
 
 
