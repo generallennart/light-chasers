@@ -39,5 +39,5 @@ def beside(*parts):
 
 card("dock", cut("dock", (12, 4, 412, 64)), cut("dock", (440, 295, 840, 540)), cut("dock", (20, 541, 290, 557)))
 card("pick", beside(cut("pick", (587, 174, 867, 325)), cut("pick", (880, 330, 1146, 524))))
-card("wait", beside(cut("wait_fly", (12, 118, 464, 406)), cut("wait_fly", (500, 235, 780, 540))))
+card("wait", beside(cut("wait_fly", (12, 120, 252, 358)), cut("wait_fly", (476, 350, 856, 540))), cut("wait_fly", (12, 374, 464, 402)))
 card("take", cut("take", (126, 545, 400, 598)), cut("aboard", (450, 396, 830, 540)))
