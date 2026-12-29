@@ -230,11 +230,14 @@ func _look(name_: String) -> void:
 
 var _made: Array = []
 
-## With --system-cost-ring too: only the far rock ring's empty middle is looked at.
+## With --system-cost-ring too: only the shaders that leave out what adds nothing (far rock ring, holes, dust arm).
 func _whole(on: bool, specks: Dictionary) -> void:
 	RingField.whole = on
 	for r: MeshInstance3D in get_tree().root.find_children("RingField*", "RingField", true, false):
 		(r.material_override as ShaderMaterial).set_shader_parameter("free_r", 0.0 if on else r.get_meta("free", 0.0))
+	for m: GeometryInstance3D in get_tree().root.find_children("*", "GeometryInstance3D", true, false):
+		if m.material_override is ShaderMaterial and m.material_override.shader and m.material_override.shader.code.contains("uniform bool whole"):
+			m.material_override.set_shader_parameter("whole", on)
 	if "--system-cost-ring" in OS.get_cmdline_user_args():
 		return
 	if _made.is_empty():   # only what Coarser made: ships had coarser models before

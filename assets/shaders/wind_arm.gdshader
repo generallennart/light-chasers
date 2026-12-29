@@ -35,6 +35,7 @@ uniform float stride = 1.0;       // longer steps: half the price on Low (WindPa
 uniform vec3 close = vec3(0.0, 1.0, 1.0);   // the gas from near by: from here, to here (m from its middle), this dark (ships show before it)
 uniform float full = 0.97;        // this thick, what lies behind no longer shows
 uniform int fine = 1;
+uniform bool whole = false;       // for measuring: every sample in full, also what holds no dust
 uniform float inside_k = 0.0;    // NebulaFog: the camera is inside the dust
 uniform float inside_cap = 0.7;
 uniform float inside_alpha = 1.0;
@@ -235,6 +236,10 @@ void fragment() {
 				float vk = clamp(1.0 - (abs(s.x) - edge) / (veil + 450.0), 0.0, 1.0);
 				body = max(body, 0.55 * vk * vk * smoothstep(0.0, 1500.0, veil));
 			}
+			if (!whole && body <= 0.0) {   // past the edge: the rest only takes away
+				t += dt;
+				continue;
+			}
 			// Top and foot: torn plumes, no ruled line.
 			// Solid as high as a ship may fly (half of it), then torn crests.
 			float ay = abs(yk);
@@ -245,6 +250,10 @@ void fragment() {
 			float dome = 1.0 - smoothstep(0.35, 1.05, ae - rag * 0.6);
 			float crest = 0.5 + 0.3 * clamp(pl.r * 1.7 - 0.55 + rag * 0.5, 0.0, 1.0) * dome * crests(s.z);
 			body *= 1.0 - smoothstep(crest - 0.07, crest + 0.03, ay);
+			if (!whole && body <= 0.0) {
+				t += dt;
+				continue;
+			}
 			// Both ends of the arm come apart the same way.
 			body *= smoothstep(0.0, 1500.0, s.z - arm_r0 + 5000.0 * n1.b + 1500.0 * (n2.g - 0.5));
 			body *= 1.0 - smoothstep(0.0, 8000.0 * (0.25 + 0.75 * pl.b), s.z - arm_r1);   // (gone before the march stops looking, 8 km out)
