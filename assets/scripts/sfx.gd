@@ -25,7 +25,7 @@ const MIX := {
 	"door_close": [-8.0, 12.0], "hatch": [-6.0, 14.0], "footstep_metal": [-13.0, 6.0], "interior_hum_loop": [-14.0, 10.0],
 	"pickup": [-8.0, 6.0], "put_down": [-8.0, 8.0], "plug_in": [-6.0, 8.0], "charge_loop": [-12.0, 5.0],
 	"cell_ready": [-8.0, 8.0], "power_off": [-7.0, 14.0], "man_station": [-8.0, 6.0], "extinguish_loop": [-8.0, 8.0],
-	"build_place": [-6.0, 0.0], "build_remove": [-6.0, 0.0], "build_invalid": [-6.0, 0.0], "deal_done": [-9.0, 0.0], "closing": [-8.0, 0.0], "ship_bell": [-6.0, 0.0], "shield_back": [-12.0, 0.0], "works_again": [-7.0, 14.0],
+	"build_place": [-6.0, 0.0], "build_remove": [-6.0, 0.0], "build_invalid": [-6.0, 0.0], "deal_done": [-9.0, 0.0], "closing": [-11.0, 0.0], "ship_bell": [-6.0, 0.0], "shield_back": [-12.0, 0.0], "works_again": [-7.0, 14.0],
 	"ui_hover": [-10.0, 0.0], "ui_back": [-6.0, 0.0],
 	"ion_fire": [-6.0, 55.0], "missile_ignite": [-6.0, 70.0], "shot_intercept": [-6.0, 60.0],
 	# v4: every part family breaks with its own sound; ship deaths in beats.
