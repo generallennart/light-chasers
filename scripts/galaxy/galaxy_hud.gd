@@ -2867,7 +2867,8 @@ func _draw_woken(sys: Dictionary, to_map: Callable, scale: float, now: float) ->
 		draw_circle(p, r * scale, Color(1, 1, 1, 0.12))
 		draw_arc(p, r * scale, 0, TAU, 64, Color(1, 1, 1, 0.9), 1.5, true)
 		_region_notes["STARLIGHT"] = "a star was woken: ore in its light is cut %s, all see who is there" % WakeStar.times()
-		_ml(p, 8.0, "STARLIGHT " + WakeStar.left(w, now), 12, Color.WHITE)
+		# Under the light's own ring: beside the star it ran on from a gate's name (vision, 29 Dec).
+		_ml(p + Vector2(0, r * scale), 8.0, "STARLIGHT " + WakeStar.left(w, now), 12, Color.WHITE, true, true)
 
 
 func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float, known := true) -> void:
