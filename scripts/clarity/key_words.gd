@@ -5,8 +5,8 @@ class_name KeyWords
 
 ## The pilot's bottom row, free and locked on: the same five keys in the same five
 ## places (each slot as wide as the longer of its two wordings).
-const FLY := [["MOUSE", "drag to turn"], ["W S", "speed"], ["A D", "turn"], ["Q E", "up / down"], ["RIGHT CLICK", "lock on"]]
-const LOCK := [["MOUSE", "drag to turn"], ["W S", "closer / farther"], ["A D", "around it"], ["Q E", "over / under"], ["RIGHT CLICK", "let go"]]
+const FLY := [["MOUSE", "move to turn"], ["W S", "speed"], ["A D", "turn"], ["Q E", "up / down"], ["RIGHT CLICK", "lock on"]]
+const LOCK := [["MOUSE", "move to turn"], ["W S", "closer / farther"], ["A D", "around it"], ["Q E", "over / under"], ["RIGHT CLICK", "let go"]]
 ## The gunner's row under the weapon bar.
 const GUN := [["MOUSE", "aim"], ["CLICK", "fire"], ["HOLD RIGHT CLICK", "zoom"]]
 

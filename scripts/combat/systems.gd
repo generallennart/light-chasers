@@ -2596,6 +2596,12 @@ static func emergency_secs(s: Node, arena: Node) -> float:
 
 ## The same for the key rows, with the reason when it is the long one (vision, 29 Dec:
 ## 60 s stood there beside a lesson that says 25).
+## The gate's own jump, begun now: longer under fire, longest with a dry tank.
+static func gate_secs(s: Node, arena: Node) -> float:
+	var secs: float = Defs.JUMP_CHARGE if not arena.has_method("jump_fuel_ok") or arena.jump_fuel_ok(s) else Defs.JUMP_CHARGE_NO_FUEL
+	return maxf(secs, Defs.JUMP_CHARGE_UNDER_FIRE) if s.last_hit > Defs.game_time() - 5.0 else secs
+
+
 static func emergency_words(s: Node, arena: Node, stopped := true) -> String:
 	var secs := emergency_secs(s, arena)
 	return "(%d s%s%s)" % [int(secs), ": no jump fuel" if secs > Defs.EMERGENCY_CHARGE else "", ", can be stopped" if stopped else ""]

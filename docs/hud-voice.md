@@ -22,7 +22,7 @@ Words: the pilot room is COCKPIT, BRIDGE or COMMAND DECK (Clarity.brain_word); "
 - A new line needs its test in dev/help_guard.gd: it presses every key the page names.
 
 ## Cockpit, flying (pilot_hud)
-- `[MOUSE] drag to turn  [W S] speed  [A D] turn  [Q E] up / down  [RIGHT CLICK] lock on`
+- `[MOUSE] move to turn  [W S] speed  [A D] turn  [Q E] up / down  [RIGHT CLICK] lock on`
 - `[Q E] drifts` in grey where no thruster pushes up or down (vision, 24 Dec); with one of the two, `up / drifts`.
 - Locked on: `[A D  Q E] fly around it  [W S] closer / farther  [R] nose  [RIGHT CLICK] let go`
   - Hold line on the locked row (CombatShip.hold_yields): `LOCKED ON · keeping 640 m · lets it come closer` (no distance set, or beyond your reach: a closing enemy may come nearer) / `... backs off if it comes closer` (you set it with W/S inside your reach: the ship keeps it) / `... it cannot move` (a station, a wreck, or a ship with no working thruster: PilotHud.hold_words)

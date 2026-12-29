@@ -1087,20 +1087,66 @@ func _swallow_gates() -> void:
 var _gate_labels: Array = []   # [Label3D, to, normal text]
 var _gate_label_t := 0.0
 
-func gate_label(to: int, normal: String) -> String:
-	return ("JUMP > %s · LONE BLACK HOLE, NO WAY OUT" % system(to).name) if no_entry(to) else normal
+## The gate's name carries how far the gate is, not how long the lane behind it:
+## a newcomer read "(6.9 ly)" as the way there and cruised 80 km past the gate
+## (29 Dec). The light-years stand on the galaxy map.
+func gate_label(to: int, normal: String, far := -1.0) -> String:
+	if no_entry(to):
+		return "JUMP > %s · LONE BLACK HOLE, NO WAY OUT" % system(to).name
+	return normal if far < 0.0 else "JUMP > %s  (%s)" % [system(to).name, gate_far(far)]
+
+
+## Whole kilometres from 10 km on: tenths only flicker at cruise speed.
+static func gate_far(m: float) -> String:
+	return "%d km" % roundi(m / 1000.0) if m >= 9950.0 else "%.1f km" % (m / 1000.0) if m >= 1000.0 else "%d m" % (roundi(m / 10.0) * 10)
+
+
+## What this ship flies toward: [name, metres, how near counts as there], or
+## ["", 0.0, 0.0] when neither a gate, an Exchange nor its own Outpost lies on
+## its way. Speed counts, not the nose; standing still there is no way.
+const ON_THE_WAY := 0.985   # cosine, about 10 degrees
+func goal_ahead(ship: Node) -> Array:
+	var out := ["", 0.0, 0.0]
+	var v: Vector3 = ship.velocity
+	if v.length() < 5.0:
+		return out
+	var sys := ship_system(ship)
+	var goals: Array = system(sys).links.map(func(to): return [jump_point(sys, to), "gate", JUMP_RANGE])
+	if system(sys).get("station") != null:
+		goals.append([to_world(sys, system(sys).station), "Exchange", STATION_NEAR])
+	var home: Node = arena.match_rules.home_base(ship.team) if arena.match_rules else null
+	if home != null and home.alive and ship_system(home) == sys:
+		goals.append([home.global_position, "Outpost", STATION_NEAR])
+	var best := ON_THE_WAY
+	for g in goals:
+		var d: Vector3 = g[0] - ship.global_position
+		var c := v.normalized().dot(d.normalized())
+		if c > best:
+			best = c
+			out = [g[1], d.length(), g[2]]
+	return out
+
+
+const STATION_NEAR := 900.0
 
 
 func _refresh_gate_labels(delta: float) -> void:
 	_gate_label_t -= delta
 	if _gate_label_t > 0.0:
 		return
-	_gate_label_t = 1.0
+	_gate_label_t = 0.25
+	var mine: Node = null
+	if arena != null and arena.controller != null:
+		var me: Dictionary = arena.crew.get(multiplayer.get_unique_id(), {})
+		mine = arena.ships.get(int(me.get("ship", 0)) if int(me.get("ship", 0)) != 0 else int(me.get("walk", 0)))
 	for g in _gate_labels:
 		var lbl = g[0]
 		if not is_instance_valid(lbl):
 			continue
-		var txt := gate_label(int(g[1]), str(g[2]))
+		var far := -1.0
+		if mine != null and lbl.is_visible_in_tree() or mine != null and lbl.has_meta("declutter_hidden"):
+			far = mine.global_position.distance_to((lbl.get_parent() as Node3D).to_global(lbl.get_meta("body_local")))
+		var txt := gate_label(int(g[1]), str(g[2]), far)
 		if lbl.text != txt:
 			lbl.text = txt
 			lbl.modulate = Color("ff6a4a") if no_entry(int(g[1])) else Color("9fd8ff")
@@ -3174,7 +3220,9 @@ func _declutter_labels() -> void:
 			continue
 		# Inside nebula cover, names of things past the sight limit stay hidden
 		# with the things themselves (art fogs them; vision r3).
-		if Clarity.fog_limit < INF:
+		# A gate keeps its name: it stands on the chart, and without it a pilot
+		# cruised half a minute through a cloud with nothing to steer by (29 Dec).
+		if Clarity.fog_limit < INF and not l.text.begins_with("JUMP > "):
 			var bpar: Node3D = l.get_parent() as Node3D
 			var bpos: Vector3 = bpar.to_global(l.get_meta("body_local")) if l.has_meta("body_local") and bpar else l.global_position
 			if cam.global_position.distance_to(bpos) > Clarity.fog_limit:

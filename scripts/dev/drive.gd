@@ -41,8 +41,12 @@ func _process(dt: float) -> void:
 	DirAccess.remove_absolute(dir + "/cmd")
 	for l in lines:
 		await _do(l.strip_edges())
-	await _wait(0.4)
-	await RenderingServer.frame_post_draw
+	get_tree().root.scaling_3d_scale = 0.4
+	RenderingServer.render_loop_enabled = false
+	await _wait(0.3)
+	RenderingServer.render_loop_enabled = true
+	for i in 2:
+		await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_png(dir + "/shot.png")
 	_n += 1
 	var f := FileAccess.open(dir + "/done", FileAccess.WRITE)
@@ -190,7 +194,10 @@ func _do(line: String) -> void:
 		return
 	var n := func(k: int) -> float: return float(w[k])
 	match w[0]:
-		"wait": await _wait(n.call(1))
+		"wait":
+			RenderingServer.render_loop_enabled = false
+			await _wait(n.call(1))
+			RenderingServer.render_loop_enabled = true
 		"tally":
 			_on = true
 			print("[drive] tally ", _sums)
@@ -203,6 +210,44 @@ func _do(line: String) -> void:
 		"print":
 			for a in get_tree().root.find_children("*", "", true, false).filter(func(q): return q.get("match_rules") != null and q.has_method("request_seat")):
 				a.economy.prints.append({"team": int(n.call(2)), "design": w[1], "peer": -1, "free": true, "left": 0.0, "total": 0.0, "started": true})
+		"nose":   # nose gate|base|pirate|X,Y,Z SECONDS: hold the nose on it with the mouse, as a player who sees it does
+			var ctl: Node = null
+			for a in get_tree().root.find_children("*", "", true, false):
+				if a.get("match_rules") != null and a.has_method("request_seat"):
+					ctl = a.controller
+			var gx = ctl.arena.match_rules.galaxy
+			var till := 0.0
+			RenderingServer.render_loop_enabled = false
+			while till < float(w[2]):
+				await get_tree().physics_frame
+				if w.size() > 3 and w[3] == "letgo" and str(ctl._pilot_hud.shift_words).begins_with("LET GO"):
+					break
+				till += get_physics_process_delta_time()
+				var s = ctl.arena.ships.get(int(ctl.my().get("ship", 0)))
+				if s == null or not s.alive:
+					break
+				var to: Vector3 = Vector3.ZERO
+				if w[1] == "gate":
+					var sy: Dictionary = gx.system(gx.ship_system(s))
+					var nj: Array = gx.nearest_jump(s.global_position, gx.ship_system(s))
+					if int(nj[0]) < 0:
+						break
+					to = sy.jumps[nj[0]]
+				elif w[1] == "base":
+					to = ctl.arena.match_rules.home_base(s.team).global_position
+				else:
+					var q: PackedFloat64Array = w[1].split_floats(",")
+					to = Vector3(q[0], q[1], q[2])
+				var rel: Vector2 = ctl.stick_toward(s, to)
+				if rel.length() >= 0.5:
+					var e := InputEventMouseMotion.new()
+					e.position = get_viewport().get_visible_rect().size / 2.0
+					e.relative = rel.limit_length(120.0)
+					Input.parse_input_event(e)
+					Input.flush_buffered_events()
+				if till >= float(w[2]) or Engine.get_physics_frames() % 300 == 0:
+					print("[drive] nose ", w[1], " ", roundi(s.global_position.distance_to(to)), " m, speed ", roundi(s.linear_velocity.length() if "linear_velocity" in s else -1.0), " at ", s.global_position)
+			RenderingServer.render_loop_enabled = true
 		"skip":
 			RenderingServer.render_loop_enabled = false
 			await _wait(n.call(1))
@@ -416,7 +461,9 @@ func _do(line: String) -> void:
 			await _key(w[1], false)
 		"hold":
 			await _key(w[1], true)
+			RenderingServer.render_loop_enabled = false
 			await _wait(n.call(2))
+			RenderingServer.render_loop_enabled = true
 			await _key(w[1], false)
 		"look":   # look DX DY: the mouse moves so far (a gun's sight)
 			var e := InputEventMouseMotion.new()
