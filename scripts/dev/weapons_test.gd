@@ -44,6 +44,8 @@ func _ready() -> void:
 		# -- --offline --spectate --weapons-test --galaxy --seed=3: the
 		# system-local cases only (space-local guard "missile_cross").
 		await _galaxy_cases()
+	elif "--only-outpost-plan" in OS.get_cmdline_user_args():
+		_outpost_plan_check()
 	elif "--only-reactor" in OS.get_cmdline_user_args():
 		await _reactor_check()
 	elif "--only-stations" in OS.get_cmdline_user_args():
@@ -836,6 +838,7 @@ func _run() -> void:
 	await _boost_checks()
 	await _crew_note_check()
 	await _stations_check()
+	_outpost_plan_check()
 	await _reactor_check()
 	await _depth_check()
 	await _holds_check()
@@ -1257,6 +1260,31 @@ func _nebula_cases() -> void:
 	g.place(a, sys, out1 + dir * 900.0)
 	await _frames(60)
 	_check(ph.nebula_at(a.global_position, sys) == "" and BotBrain.sees(b, a, arena), "outside the nebula a bot sees a ship 900 m away")
+
+
+## The drawing itself: no cell twice, nothing loose, and no lost ladder or burning door
+## that costs more than two storages (builder, 29 Dec: nine parts hung on one ladder).
+## The vault has one door on purpose, the shield at the back has one.
+func _outpost_plan_check() -> void:
+	var d: Dictionary = Outpost.design()
+	var owner_of := {}
+	var twice := []
+	for i in d.cells.size():
+		for p in DesignLib.covered(d.cells[i]):
+			if owner_of.has(p):
+				twice.append([p, d.cells[i][0], d.cells[owner_of[p]][0]])
+			owner_of[p] = i
+	_check(twice.is_empty(), "no cell of the Outpost belongs to two parts (%s)" % [twice])
+	_check(DesignLib.held_parts(d.cells).size() == d.cells.size(), "no part of the Outpost hangs loose")
+	var doors: Array = Doorways.of_design(d)
+	var shut := Doorways.unreachable(d.cells, doors)
+	_check(shut.is_empty(), "every room of the Outpost can be walked to (%s)" % [shut])
+	var narrow := []
+	for k in doors:
+		var cut: Array = Doorways.unreachable(d.cells, doors.filter(func(q): return q != k)).map(func(i): return str(d.cells[i][0]))
+		if cut.size() > (1 if Doorways.is_deck_hatch(k) else 4) or cut.any(func(t): return t in ["command", "reactor", "medbay"]):
+			narrow.append([Doorways.cells_of(k), cut])
+	_check(narrow.is_empty(), "no single door or ladder cuts off more than two storages, the command deck, the reactor or a medbay (%s)" % [narrow])
 
 
 ## A base never breaks in two by its own reactor (vision, 29 Dec): shot whole and with
