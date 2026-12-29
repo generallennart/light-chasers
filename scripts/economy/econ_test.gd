@@ -301,9 +301,11 @@ func _refit_checks(b: Node) -> void:
 	econ._step_prints(1.0)
 	says = econ.prints[0].wait if not econ.prints.is_empty() else ""
 	var stays: bool = arena.ships[id] == now
-	econ.set_materials(b, {"ferrite": 0.0, "volatiles": 0.0})
-	econ._step_prints(1.0)
-	_check(full > 0.0 and stays and "the store is full" in says and econ.refined(b.ship_id, "ferrite") == full and econ.prints.is_empty(),
+	econ.set_materials(b, {"ferrite": 0.0, "volatiles": 50.0})
+	var doors: float = RefitYard.quote(econ, now, d).cost.get("ferrite", 0.0)   # the walls stand elsewhere: a few new doors
+	for k in 10:
+		econ._step_prints(1.0)
+	_check(full > 0.0 and stays and "the store is full" in says and econ.refined(b.ship_id, "ferrite") == full - doors and econ.prints.is_empty(),
 		"a hold goes only when the store has room for its goods (%.0f of %.0f, %s, %s)" % [econ.refined(b.ship_id, "ferrite"), full, says, econ.prints.map(func(j): return j.wait)])
 	now = arena.ships[id]
 	_grown(b)
@@ -325,11 +327,21 @@ func _grown(b: Node) -> void:
 	for n in ["Wayfarer", "Dart", "Ranger", "Lancer"]:
 		var s: Node = arena.ships[arena.spawn_design(0, n, b.global_position + Vector3(0, b.radius + 40.0, 0), 0.0, 0, {}, econ.sys_of(b))]
 		var id: int = s.ship_id
-		for to in ["Ranger", "Vanguard", "Citadel"]:
+		for to in ["Ranger", "Vanguard", "Citadel"]:   # what stays has its worth, what comes its whole price, rounds and doors too
 			var q: Dictionary = RefitYard.quote(econ, s, DesignLib.get_design(to))
-			if worth.call(n) + q.value < worth.call(to) - 0.01:
-				cheap.append([n, to, worth.call(n) + q.value, worth.call(to)])
+			var stays: float = EconDefs.value_of(EconDefs.part_cost("door")) * Doorways.of_design(s.design).filter(func(k): return k in Doorways.of_design(q.design)).size()
+			for i in q.kept:
+				stays += EconDefs.value_of(econ._part_cost_full(s.types[i]))
+			if stays + q.value < worth.call(to) - 0.01:
+				cheap.append([n, to, stays + q.value, worth.call(to)])
 		if n == "Ranger":
+			var plain: Dictionary = RefitYard.quote(econ, s, DesignLib.get_design("Vanguard"))
+			Net.settings["refit_class_more"] = 0.25
+			var dear: Dictionary = RefitYard.quote(econ, s, DesignLib.get_design("Vanguard"))
+			var same: Dictionary = RefitYard.quote(econ, s, DesignLib.get_design("Lancer"))
+			Net.settings.erase("refit_class_more")
+			_check(absf(dear.value - plain.value * 1.25) < 1.0 and same.value == RefitYard.quote(econ, s, DesignLib.get_design("Lancer")).value and plain.keeps == 10 and plain.of == s.types.size(),
+				"the knob for a bigger class asks more only for a bigger class, and is off (%.0f, %.0f); keeps %d of %d parts" % [plain.value, dear.value, plain.keeps, plain.of])
 			# Step by step: another room, then the whole of a Vanguard around it.
 			var paid: float = worth.call(n)
 			var d: Dictionary = s.design.duplicate(true)
