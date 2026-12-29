@@ -6638,6 +6638,8 @@ func _load(n: String) -> void:
 		_refit_after_layout.call_deferred()   # the side view may have opened with it
 	var names := DesignLib.names()
 	_load_pick.selected = names.find(n)
+	if not n in names:
+		_load_pick.text = n   # a teammate's ship is not on your own list
 	_home = design_name
 	_rebuild()
 	_mark_saved()
@@ -6776,9 +6778,13 @@ func _save() -> bool:
 		return false
 	var copied := ""
 	var other := ""
+	var theirs := ""
 	if DesignLib.is_preset(d.name):
 		copied = d.name
 		d.name = DesignLib.free_name(d.name + " mk2")
+	elif DesignLib.only_theirs(d.name) and DesignLib.to_code(d) != DesignLib.to_code(DesignLib.get_design(d.name)):
+		theirs = d.name
+		d.name = DesignLib.free_name(d.name)
 	elif d.name != _home and DesignLib.has(d.name):
 		other = d.name   # another saved ship has this name: it is never written over
 		d.name = DesignLib.free_name(d.name)
@@ -6800,6 +6806,8 @@ func _save() -> bool:
 		_say("Saved as %s. Print it with T." % d.name)
 	elif not lacks.is_empty():
 		_say("Saved %s. It can't fly yet: needs %s." % [d.name, ", ".join(lacks)], true)
+	elif theirs != "":
+		_say("Saved as %s: %s stays your teammate's ship." % [d.name, theirs], true)
 	elif other != "":
 		_say("Saved as %s: you already have another ship called %s." % [d.name, other], true)
 	elif copied != "":
@@ -6974,6 +6982,24 @@ func _as_designed_test() -> Array:
 	var copy: Dictionary = DesignLib.read_code(DesignLib.to_code(_design()))[0]
 	if AsDesigned.origin(copy) != "Dart" or AsDesigned.origin({"name": "x", "from": "nonsense"}) != "":
 		bad.append("a copy forgets which ship it began as (%s)" % [copy.get("from", "")])
+	# A teammate's ship: it has a card, and a changed copy leaves theirs alone.
+	copy.name = "Selftest Theirs"
+	copy.erase("note")
+	DesignLib.add_remote(copy)
+	if AsDesigned.note_of(DesignLib.get_design("Selftest Theirs")) == "":
+		bad.append("a teammate's ship has an empty card")
+	_load("Selftest Theirs")
+	var shown := _load_pick.text
+	cells.erase(back[0])
+	_rebuild()
+	var kept := _save()
+	if not kept or design_name == "Selftest Theirs" or shown != "Selftest Theirs" or not DesignLib.only_theirs("Selftest Theirs") \
+			or DesignLib.get_design("Selftest Theirs").cells.size() != DesignLib.normalize(copy).cells.size():
+		bad.append("a changed copy of a teammate's ship: saved %s as %s, the list said %s" % [kept, design_name, shown])
+	if kept and design_name != "Selftest Theirs":
+		DesignLib.delete(design_name)
+	DesignLib._remote.erase("Selftest Theirs")
+	_refresh_lists()
 	_load("Ranger")   # one that brakes well
 	design_name = "My ranger"
 	for p in cells.keys():

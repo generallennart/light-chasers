@@ -178,6 +178,13 @@ static func has(design_name: String) -> bool:
 	return _saved.has(design_name) or Designs.ALL.has(design_name) or _remote.has(design_name)
 
 
+## A teammate's ship this player has not saved: a changed copy needs a name of
+## its own, or it hides the teammate's under Team designs.
+static func only_theirs(n: String) -> bool:
+	_load_saved()
+	return _remote.has(n) and not _saved.has(n) and not Designs.ALL.has(n)
+
+
 ## "My ship", or "My ship 2" when a ship of that name is there already.
 static func free_name(want: String) -> String:
 	var out := want

@@ -824,7 +824,17 @@ func _two_orders() -> String:
 	var burn: Vector3i = _me.cells[range(_me.types.size()).filter(func(i): return Defs.family(_me.types[i]) == "reactor")[0]]
 	var beside: Vector3i = tiles.keys().filter(func(t): return ShipInterior.walkable(_me, t) and JobShare.fire_first(_me, t) == "beside the cockpit")[0]
 	var chips := {}   # what the chip of a friend said, right ones counted
-	var near: Vector3i = walk[walk.size() / 2]   # where the friend stands
+	# The friend stands in the middle of the list, or as near to that as leaves some
+	# steps to both doors: else their chip has no time to tell.
+	var to_door := []
+	for k: Vector4i in doors.values():
+		for q: Vector3i in ShipInterior.door_tiles(k):
+			to_door.append(CrewDoing.steps(_me, q))
+	var mid := walk.size() / 2
+	var fits := range(walk.size()).filter(func(i: int) -> bool: return to_door.all(func(w: Dictionary) -> bool: return int(w.get(walk[i], 0)) >= 3))
+	fits.sort_custom(func(a: int, b: int) -> bool: return absi(a - mid) < absi(b - mid))
+	var near: Vector3i = walk[mid if fits.is_empty() else fits[0]]
+	print("[two] I stand at %s, my friend at %s, %d of %d places fit" % [far, near, fits.size(), walk.size()])
 	arena.crew[89] = {"team": _me.team, "ship": 0, "seat": "", "walk": _me.ship_id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
 	Net.players[89] = "Mate"
 	var nth := -1
@@ -890,6 +900,8 @@ func _two_orders() -> String:
 				var other := await _chip_of(told[1], near, fires, holes, work)
 				if other[0] != other[1] and other[1] != "":
 					bad.append("%s: my friend reads '%s', their chip on my screen '%s'" % [both, told[1][2], other[0]])
+				elif other[1] != "":
+					chips[other[1]] = int(chips.get(other[1], 0)) + 1
 				await _snap(still + "_me")
 			if chip[1] != "":
 				chips[chip[1]] = int(chips.get(chip[1], 0)) + 1
@@ -936,7 +948,14 @@ func _chip_of(job: Array, from: Vector3i, fires: Dictionary, holes: Dictionary, 
 	var back := CrewDoing.steps(_me, goal)
 	var bar: Control = ctl.ship_bar
 	bar._doing.forget(89)
-	if int(back.get(from, 0)) < 3:
+	var ways := func(t: Vector3i) -> int:   # as CrewDoing counts: beside the goal is there, and a door has two sides
+		var least := 9999
+		for g: Vector3i in [goal] + (ShipInterior.door_tiles(over._door_seen[0]) if job[1] == "BOARDER" and not over._door_seen.is_empty() else []):
+			var far := CrewDoing.steps(_me, g)
+			for d: Vector3i in [Vector3i.ZERO] + ShipInterior.NEIGHBOURS:
+				least = mini(least, int(far.get(t + d, 9999)))
+		return least
+	if int(back.get(from, 0)) < 3 or ways.call(from) < CrewDoing.STEPS:
 		return ["", ""]
 	var t := from
 	var walks := mini(4, int(back[from]))

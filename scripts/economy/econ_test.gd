@@ -1369,6 +1369,26 @@ func _base_checks() -> void:
 	var drawn := {"name": "Drawn base", "cells": [["helm", 0, 0, 0], ["dock", 0, 0, 2]]}
 	_check(Economy.base_design(drawn) and Economy.base_design(home.design) and not Economy.base_design(ship.design), "a drawn design with a dock and no thrusters is a base")
 	_check(Panel.lacks(drawn) == [Panel.NO_SHIP] and not econ.order_print(0, "Outpost") and econ.prints.is_empty(), "the yard prints no bases")
+	# The host saves a changed ship under the same name while the first is printing.
+	var as_ordered := DesignLib._named(DesignLib.get_design("Ranger"), "Order Test")
+	DesignLib.add_remote(as_ordered)
+	econ.order_print(0, "Order Test", 1)
+	econ._share_design(0, "Order Test", "Anna", 1)
+	var sent: String = econ._shared[-1][4]
+	DesignLib.add_remote(DesignLib._named(DesignLib.get_design("Dart"), "Order Test"))
+	econ._share_design(0, "Order Test", "Anna", 1)
+	econ._share_design(0, "Order Test", "Anna", 1)
+	var mine: Array = econ._shared.filter(func(x): return x[1] == "Order Test")
+	_check(econ._drawn(econ.prints[-1]).cells.size() == DesignLib.flying(as_ordered).cells.size(), "the yard builds the ship as it was ordered, not one saved under its name since")
+	_check(mine.size() == 1 and mine[0][4] != sent, "a changed ship is sent to the team again, once")
+	econ.prints.clear()
+	econ._shared = econ._shared.filter(func(x): return x[1] != "Order Test")
+	for k in econ.team_designs.keys():
+		if k.begins_with("Order Test"):
+			econ.team_designs.erase(k)
+	for k in DesignLib._remote.keys():
+		if k.begins_with("Order Test"):
+			DesignLib._remote.erase(k)
 	var frame := {"name": "Frame", "cells": [["helm", 0, 0, 0], ["core_s", 0, 0, 1]]}
 	_check("NO THRUSTERS: can't move" in Panel.lacks(frame) and not "NO REACTOR: has no power" in Panel.lacks(frame), "the yard says a frame without thrusters can't move")
 	_check(rules.home_base(0) == home, "the base with the Core is home")

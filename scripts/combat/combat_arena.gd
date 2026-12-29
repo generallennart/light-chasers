@@ -376,6 +376,11 @@ func _ready() -> void:
 			w2.arena = self
 			w2.dir = a.trim_prefix("--wave2-guard").trim_prefix("=")
 			add_child(w2)
+		if a.begins_with("--mouth-guard"):
+			var mg: Node = load("res://scripts/dev/mouth_guard.gd").new()
+			mg.arena = self
+			mg.part = a.trim_prefix("--mouth-guard").trim_prefix("=")
+			add_child(mg)
 		if a.begins_with("--volley-guard="):
 			var vg: Node = load("res://scripts/dev/volley_guard.gd").new()
 			vg.arena = self
