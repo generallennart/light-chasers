@@ -489,8 +489,16 @@ static func radius_m(type: String) -> float:
 
 
 ## May a team start here? Levels 1-3, not the rarest kinds, not the ruins.
-static func home_ok(type: String) -> bool:
-	return hostility(type) <= 3 and rarity(type) in ["common", "uncommon", "rare"] and str(T[type].body.kind) != "hole" and not "tangle" in T[type].effects
+## `now`: by today's rules; galaxies saved before 29 Dec 2026 may start at a flare star.
+static func home_ok(type: String, now := true) -> bool:
+	return (type != "flare" or not now) and hostility(type) <= 3 and rarity(type) in ["common", "uncommon", "rare"] and str(T[type].body.kind) != "hole" and not "tangle" in T[type].effects
+
+
+## The homes of one galaxy are all small or all large (vision 29 Dec 2026): a
+## trip from the Outpost to a gate takes 50 to 60 s in one and 70 to 90 in the other.
+const SMALL_HOMES := ["red_dwarf", "dwarf", "flare", "quiet_nebula", "rogue"]
+static func home_size(type: String) -> String:
+	return "small" if type in SMALL_HOMES else "large"
 
 
 const ROCK_KINDS := {

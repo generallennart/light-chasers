@@ -16,6 +16,7 @@ class_name GalaxyGen
 ## all in one physics world (float precision stays below 1 cm).
 
 const ST := preload("res://scripts/galaxy/system_types.gd")
+const HomeMarks := preload("res://scripts/galaxy/home_marks.gd")
 
 ## Scale (thread "Fill the galaxy with varied systems", G 2026-12-10: big
 ## planets, "you decide" on size). Systems are 40 km discs; the in-system
@@ -84,7 +85,16 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 	rng.seed = dice
 	var n := pins.size() if not pins.is_empty() else system_count(settings, players)
 	var teams := team_count(settings)
-	var g := {"seed": seed_value, "teams": teams, "systems": [], "lanes": [], "wormholes": []}
+	# Equal homes: galaxies saved before the rule keep their old homes.
+	var equal: bool = recipe.is_empty() or int(recipe.get("homes_rule", 1)) >= HOMES_RULE
+	if equal and rolls and not settings.has("_home_try"):
+		settings = settings.duplicate()
+		settings["_home_try"] = _equal_try(seed_value, settings, players)
+	var home_try := int(settings.get("_home_try", 0))
+	var hrng := RandomNumberGenerator.new()
+	hrng.seed = hash([dice, "homes", home_try])
+	var home_size := ""   # the first home decides: all small or all large
+	var g := {"seed": seed_value, "teams": teams, "systems": [], "lanes": [], "wormholes": [], "homes_rule": HOMES_RULE if equal else 1}
 
 	# --- Layout: a ring (no dead ends), a line for 3 systems with 2 teams so
 	# a neutral system sits between the homes. 5 systems get one chord,
@@ -142,25 +152,35 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 		for t in teams:
 			if homes[t] == i:
 				home_of.append(t)
-		var type := _roll_home(rng, settings) if not home_of.is_empty() else _roll_type(rng, settings, types_used)
+		var type := _roll_home(hrng if equal else rng, settings) if not home_of.is_empty() else _roll_type(rng, settings, types_used)
+		if equal and not home_of.is_empty():
+			for again in 30:
+				if home_size in ["", ST.home_size(type)]:
+					break
+				type = _roll_home(hrng, settings)
 		# A forced type lands on a home slot only if it could be a home (a
 		# lone hole or strange star as a home would trap the team).
-		if i < forced.size() and TYPES.has(str(forced[i])) and (home_of.is_empty() or ST.home_ok(str(forced[i]))):
+		if i < forced.size() and TYPES.has(str(forced[i])) and (home_of.is_empty() or ST.home_ok(str(forced[i]), equal)):
 			type = str(forced[i])
 		var pin: Dictionary = pins[i] if i < pins.size() else {}
-		if TYPES.has(str(pin.get("type", ""))) and (home_of.is_empty() or ST.home_ok(str(pin.type))):
+		if TYPES.has(str(pin.get("type", ""))) and (home_of.is_empty() or ST.home_ok(str(pin.type), equal)):
 			type = str(pin.type)
+		if not home_of.is_empty():
+			home_size = ST.home_size(type)
 		types_used[type] = int(types_used.get(type, 0)) + 1
 		var nm := _name(rng, names_used)
 		if str(pin.get("name", "")) != "":
 			nm = str(pin.name)
+		var own: Array = [dice, "system", i]
+		if home_try > 0 and not home_of.is_empty():
+			own.append(home_try)
 		g.systems.append({
-			"seed": int(pin.get("seed", hash([dice, "system", i]) & 0x7FFFFFFF)),
+			"seed": int(pin.get("seed", hash(own) & 0x7FFFFFFF)),
 			"id": i, "name": nm, "type": type, "ly": ly[i], "homes": home_of,
 			"offset": Vector3.ZERO,
 			# Look seed for discs etc. (was the system id, so every galaxy's
 			# system 1 hole got the same disc); no rng draw, nothing shifts.
-			"disc_seed": hash([int(pin.get("seed", hash([dice, "system", i]) & 0x7FFFFFFF)), "disc"]) & 0xFFFFF,
+			"disc_seed": hash([int(pin.get("seed", hash(own) & 0x7FFFFFFF)), "disc"]) & 0xFFFFF,
 			"links": [], "jumps": {},
 		})
 	for l in lanes:
@@ -342,6 +362,7 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 			turn = gate_angle - atan2(g0.z, g0.x)
 		s["_turn"] = turn
 		s["_gseed"] = int(g.home_seed)   # the homes' shared region
+		s["_equal"] = equal
 		_fill_system(s, srng, settings, not s.homes.is_empty())
 		var t: Dictionary = TYPES[s.type]
 		s["pirate_odds"] = float(t.pirates)
@@ -439,6 +460,8 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 				_add_feature(o, nrng, "strangelet", settings, star_reach(o))
 				o.features[-1]["drifted"] = true
 	_even_ore(g, settings)
+	if equal:
+		_even_worth(g)
 	if recipe.has("home_regions"):
 		g["home_regions"] = recipe.home_regions
 	for i in pins.size():
@@ -662,7 +685,7 @@ static func to_recipe(g: Dictionary, title := "") -> Dictionary:
 		if s.has("places"):
 			one["places"] = s.places
 		list.append(one)
-	var out := {"v": RECIPE_VERSION, "title": title, "seed": int(g.seed), "home_seed": int(g.get("home_seed", g.seed)), "teams": int(g.teams),
+	var out := {"v": RECIPE_VERSION, "homes_rule": int(g.get("homes_rule", 1)), "title": title, "seed": int(g.seed), "home_seed": int(g.get("home_seed", g.seed)), "teams": int(g.teams),
 		"homes": homes, "lanes": g.lanes.map(func(l): return [int(l[0]), int(l[1])]), "systems": list}
 	if g.has("home_regions"):
 		out["home_regions"] = g.home_regions
@@ -688,6 +711,114 @@ static func home_yield(s: Dictionary) -> float:
 	return sum
 
 
+## Equal homes (vision 29 Dec 2026): the better placed home wins a match. So all
+## homes of a galaxy are of one size group, hold the same first fields at the
+## same places, and as much ore in reach; a draw whose gates or raid ways differ
+## too much in flight time (HomeMarks) is drawn again. Nothing in a match evens
+## them afterwards.
+const HOMES_RULE := 2
+const HOME_TRIES := 24
+const EVEN_ORE := 1.15     # fields, richest home against poorest
+const EVEN_WORTH := 1.08   # what lies in reach (HomeMarks.worth)
+
+
+## Which draw of the homes is the first one that is equal, or the best of all.
+static func _equal_try(seed_value: int, settings: Dictionary, players: int) -> int:
+	var ask := settings.duplicate()
+	ask["layout_only"] = true
+	var best := 0
+	var least := INF
+	for k in HOME_TRIES:
+		ask["_home_try"] = k
+		var g := generate(seed_value, ask, players)
+		var m := HomeMarks.layout(g, layout_outposts(g))
+		if m.size() < 2:
+			return 0
+		var off := maxf(HomeMarks.ratio(m, "gate") / HomeMarks.GATE, HomeMarks.ratio(m, "way") / HomeMarks.WAY)
+		if off < least - 0.001:
+			least = off
+			best = k
+		if off <= 0.99:
+			break
+	return best
+
+
+## Where the Outposts will stand, team -> place, before a system is filled.
+static func layout_outposts(g: Dictionary) -> Dictionary:
+	var homes: Array = g.systems.filter(func(s): return not s.homes.is_empty())
+	var frac := 0.0
+	for s in homes:
+		frac = maxf(frac, outpost_r(s) / radius_of(s))
+	var out := {}
+	for s in homes:
+		var turn := 0.0
+		if not s.links.is_empty():
+			var g0: Vector3 = s.jumps[s.links[0]]
+			turn = home_gate_angle(int(g.home_seed)) - atan2(g0.z, g0.x)
+		for k in s.homes.size():
+			out[int(s.homes[k])] = Basis(Vector3.UP, turn + PI * k) * Vector3(radius_of(s) * frac, 0, 0)
+	return out
+
+
+## The same first fields for every home, in metres from its Outpost: at least
+## what a start needs (HomeMarks.FIRST_ORE), rolled once for the galaxy.
+const FIRST_FIELDS := ["ferrite", "volatiles", "ferrite", "ferrite", "volatiles", "ferrite"]
+static func _first_fields(s: Dictionary, spot: Vector3, settings: Dictionary) -> void:
+	for roll in 20:
+		var rng := RandomNumberGenerator.new()
+		rng.seed = hash([int(s.get("_gseed", 0)), "first fields", roll])
+		var try := {"pockets": [], "rocks": []}
+		for mat in FIRST_FIELDS:
+			if _abund(mat, settings) <= 0.0:
+				continue
+			var off := Vector3(rng.randf_range(600.0, 1900.0), 0, 0).rotated(Vector3.UP, rng.randf_range(0, TAU))
+			off.y = rng.randf_range(-150.0, 150.0)
+			_add_pocket(try, rng, spot + off, mat, rng.randf() < 0.3, rng.randi_range(3, 8), settings, TYPES.common)
+		var enough := true
+		for what in HomeMarks.FIRST_ORE:
+			var got := 0.0
+			for r in try.rocks:
+				if str(r[2]) == what:
+					got += float(r[3])
+			enough = enough and (got >= float(HomeMarks.FIRST_ORE[what]) * 1.2 or _abund(what, settings) <= 0.0)
+		if enough or roll == 19:
+			var n: int = s.pockets.size()
+			for p in try.pockets:
+				p["first"] = true
+				s.pockets.append(p)
+			for r in try.rocks:
+				r[5] = int(r[5]) + n
+				s.rocks.append(r)
+			return
+
+
+## Then what lies in reach is evened: every rock of a poorer home but the first
+## fields holds more. Nobody loses any.
+static func _even_worth(g: Dictionary) -> void:
+	var homes: Array = g.systems.filter(func(s): return not s.homes.is_empty() and s.has("outposts"))
+	var got: Array = []
+	for s in homes:
+		for r in s.rocks:
+			r[2] = _usable(str(r[2]), int(r[5]), true)
+		got.append((s.outposts.values().map(func(o): return HomeMarks.worth(s, o)) as Array).min())
+	if homes.size() < 2:
+		return
+	for i in homes.size():
+		var s: Dictionary = homes[i]
+		var lack: float = float(got.max()) / EVEN_WORTH - float(got[i])
+		if lack <= 0.0:
+			continue
+		var firsts := func(r: Array) -> bool: return int(r[5]) >= 0 and s.pockets[int(r[5])].get("first", false)
+		var open := 0.0
+		for r in s.rocks:
+			if not firsts.call(r):
+				open += HomeMarks.ore_worth(str(r[2]), float(r[3]))
+		if open > 0.0:
+			for r in s.rocks:
+				if not firsts.call(r) and str(r[2]) != "strange_matter":
+					r[3] = roundf(float(r[3]) * (1.0 + lack / open))
+
+
 ## Fair homes (vision: twice the ore decides a match): the richest home has at
 ## most HOME_ORE times the ore of any other. A poorer home gets copies of
 ## fields the richest one has, at the same place seen from its own Outpost
@@ -704,7 +835,7 @@ static func _even_ore(g: Dictionary, settings: Dictionary) -> void:
 	var from: Array = best.pockets.filter(func(p): return str(p.material) != "strange_matter")
 	var back := Basis(Vector3.UP, -float(best.get("_turn", 0.0)))
 	for s in homes:
-		var lack := ceili(home_ore(best) / HOME_ORE) - home_ore(s)
+		var lack := ceili(home_ore(best) / (EVEN_ORE if int(g.get("homes_rule", 1)) >= HOMES_RULE else HOME_ORE)) - home_ore(s)
 		if lack <= 0:
 			continue
 		var rng := _srng(s, "even ore")
@@ -1419,7 +1550,9 @@ static func _fill_system(s: Dictionary, rng: RandomNumberGenerator, settings: Di
 	if s.has("twin"):
 		s.erase("_hold")   # its ore lies in the discs
 	# Pockets.
-	for k in n_pockets:
+	if home and bool(s.get("_equal", false)):
+		_first_fields(s, outpost_spot, settings)
+	for k in range(6 if home and bool(s.get("_equal", false)) else 0, n_pockets):
 		var mat := _pick_mat(rng, mats, settings)
 		if mat == "":
 			continue
