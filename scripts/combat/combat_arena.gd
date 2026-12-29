@@ -4649,6 +4649,9 @@ func _place_name_tag(a: Node3D) -> void:
 	a.set_meta("tag_at", Rect2(at - size / 2.0, size))   # guard
 	var d := tag_slide(Rect2(at - size / 2.0, size), Clarity.card_windows)
 	tag.offset.x = 0.0 if d == INF else d / per_px
+	var foe := int(a.get_meta("team", -1)) != int(crew.get(multiplayer.get_unique_id(), {}).get("team", -1))
+	if foe and FoeWords.on_my_ship(self, a):
+		d = INF   # the plate over their head names them
 	tag.modulate.a = 0.0 if d == INF else 1.0
 	tag.outline_modulate.a = tag.modulate.a
 	TeamSign.beside(tag, int(a.get_meta("team", -1)) if d != INF else -1)

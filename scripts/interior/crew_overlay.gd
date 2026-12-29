@@ -125,9 +125,12 @@ func _draw() -> void:
 	_air_warnings(s, cam)
 	_danger(s, cam, me)
 	_others(s, cam, me)
+	_named.clear()
 	if s.team != me.get("team", -1):
 		_drone_turns(s)
 		_drones(s, cam)
+	if s.wreck < 0.0:
+		_placed.append_array(FoeWords.draw(self, s, cam, FoeWords.foes(arena, s, int(me.get("team", -1)), _named), _font, _own_figure(s, cam), Interior.tile_of(controller._walk_pos).y))
 	_hand_shots(s, cam, me)
 	_stunned(s, cam)
 	_blast_rings(s, cam)
@@ -304,19 +307,12 @@ func _drones(s: Node, cam: Camera3D) -> void:
 					draw_line(q, q - d.rotated(PI / 4.0) * 18.0, w[1], w[0])
 					draw_line(q, q - d.rotated(-PI / 4.0) * 18.0, w[1], w[0])
 			_placed.append(Rect2(p - Vector2(rr, rr), Vector2(rr, rr) * 2.0))
-			if not m.has("bay"):
-				# Its name too keeps off your own figure: it steps to the side.
-				var at_ := p + Vector2(0, -rr - 8.0)
-				var tw := _font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x * 0.5 + 6.0
-				var you := _own_figure(s, cam)
-				if you.intersects(Rect2(at_ - Vector2(tw, 20.0), Vector2(tw * 2.0, 26.0))):
-					at_.x = you.end.x + tw if p.x >= you.get_center().x else you.position.x - tw
-				word_drawn = Rect2(at_ - Vector2(tw - 6.0, 18.0), Vector2(tw * 2.0 - 12.0, 22.0))
-				_label(at_, tag, 18, col, 7)
 			if m.has("bay") and m.bay.job == "aim" and int(m.bay.get("foe", 0)) == multiplayer.get_unique_id():
 				_turned_on_you(p, float(m.bay.get("aim", 0.0)), cam, col)
 			if m.has("bay"):
 				_name_plate(p, rr, _drone_name(m.bay, s.house_drones.find_key(m.bay) in after), clampf(float(m.bay.hp) / BayDrones.HP[m.bay.kind], 0.0, 1.0), col, _own_figure(s, cam))
+				if not plate_missed:
+					_named[int(str(m.seat).trim_prefix("bay"))] = true
 			continue
 		var cen := vs / 2.0
 		var dir := (p - cen) * (-1.0 if behind else 1.0)
@@ -380,7 +376,7 @@ func _own_figure(s: Node, cam: Camera3D) -> Rect2:
 
 var edge_mark := []   # guard: [arrow, word] of the last drone out of view
 var frame_drawn := Rect2()   # guard: the frame of the last drone in view
-var word_drawn := Rect2()    # guard: the word at a bot in view, as asked for
+var _named := {}             # bay -> true: its drone's name was drawn this frame
 var plate_drawn := Rect2()   # guard: a drone's name and bar last drawn
 var plate_said := ""
 var plate_missed := false

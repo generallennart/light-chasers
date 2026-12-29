@@ -3232,7 +3232,7 @@ func _update_sitter(m: Dictionary, i: int) -> void:
 		var marked: bool = Engine.get_process_frames() - int(m.get("marked_f", -100)) <= 2   # the HUD mark shows it
 		if dr.visible and ship.arena_node != null:
 			(dr.get_node("Tag") as Label3D).text = CrewDrones.tag(ship, int(ship.arena_node.crew.get(multiplayer.get_unique_id(), {}).get("team", -1)))
-		(dr.get_node("Tag") as Label3D).visible = who == "DRONE" and not marked and _tag_clear(dr.get_node("Tag") as Label3D, who)
+		(dr.get_node("Tag") as Label3D).visible = who == "DRONE" and not marked and not _foe_words() and _tag_clear(dr.get_node("Tag") as Label3D, who)
 	fig.visible = who != "" and who != "DRONE" and detail >= 2
 	if fig.visible and fig.is_visible_in_tree() and (not _fake_light or Engine.get_process_frames() % 4 == i % 4):
 		# Crew at work (rooms-alive r2): the seated figure works its
@@ -3243,7 +3243,7 @@ func _update_sitter(m: Dictionary, i: int) -> void:
 	tag.text = who
 	# Name tags give way to HUD prompts, cards and the peek label.
 	if fig.visible:
-		tag.visible = _tag_clear(tag, who)
+		tag.visible = _tag_clear(tag, who) and not _foe_words()
 	tag.modulate = Clarity.glow(ship.team).lightened(0.5)
 	TeamSign.beside(tag, ship.team)
 
@@ -3255,6 +3255,12 @@ func _since_hit(m: Dictionary, i: int) -> float:
 		m["flinch_at"] = _clock
 	m["hit_seen"] = ht
 	return _clock - float(m.get("flinch_at", -100.0))
+
+
+## I walk about in an enemy's ship: FoeWords names everybody at a station.
+func _foe_words() -> bool:
+	var arena := _arena()
+	return arena != null and ship.team != int(arena.crew.get(multiplayer.get_unique_id(), {}).get("team", -1)) and FoeWords.on_my_ship(arena, self)
 
 
 func _tag_clear(tag: Label3D, who: String) -> bool:

@@ -8,7 +8,7 @@ extends Node
 ## @shell:23 (any storable kind): that is all the ship has in its hold.
 ## @out: the bay's drone is started. @battery, @hold-ferrite: in my hands.
 ## @run: a saw turns. @forming-20: somebody is coming back since 20 s. --tour-film=N: N pictures in a row instead of one.
-## @seen: people in the four nearest rooms, no air in the fifth; measures whether they stand out (STANDS OUT PASS). @pair: friend and foe side by side. @gasp: no air in the nearest.
+## @seen: people in the four nearest rooms, no air in the fifth; measures whether they stand out (STANDS OUT PASS). @pair: friend and foe side by side. @foe, @mate: one alone next door, @foe-far: small. @gasp: no air in the nearest.
 ## --tour-round: as QA stands (vision's rule, 24 Dec): from the first step inside
 ## and from the middle, looking four ways: eight stills, _d0.._d3 and _m0.._m3.
 ## --tour-shift=X,Z: metres off the room's middle. --tour-secs=N: wait per room.
@@ -107,6 +107,7 @@ func _ready() -> void:
 			undo.call()
 	if _judged > 0:
 		print("STANDS OUT %s (%d figures)" % ["PASS" if _pale == 0 else "FAIL: %d of them" % _pale, _judged])
+		print("WORDS %s (%d words)" % ["PASS" if _unnamed == 0 else "FAIL: %d of them" % _unnamed, _words])
 	tree.quit(0)
 
 
@@ -117,9 +118,13 @@ const STAND_OUT := 20.0
 var _seen := []   # [figure, the room it stands in]
 var _judged := 0
 var _pale := 0
+var _words := 0
+var _unnamed := 0   # an enemy to be seen without a word, or a word over nobody to be seen
 
 func _stands_out(from: String) -> void:
 	var cam := get_viewport().get_camera_3d()
+	var named := FoeWords.said.map(func(w): return w[0])
+	FoeWords.quiet = true
 	for q: Array in _seen:
 		var f: Node3D = q[0]
 		var at: Vector3 = f.global_position
@@ -148,6 +153,11 @@ func _stands_out(from: String) -> void:
 				on.append((a.r * 0.299 + a.g * 0.587 + a.b * 0.114) * 255.0)
 				if y > mid.y * scale:
 					under.append((b.r * 0.299 + b.g * 0.587 + b.b * 0.114) * 255.0)
+		var foe: bool = FoeWords.dolls.any(func(d): return d[0] == f)
+		if foe and on.size() >= 300 and not f in named or on.size() < 20 and f in named or not foe and f in named:
+			_unnamed += 1
+			print("STANDS OUT %s: %s in %s, %d pixels to be seen, word: %s" % [from, q[2], q[1], on.size(), f in named])
+		_words += 1 if f in named else 0
 		if on.size() < 300 or under.size() < 60:
 			continue   # hidden by a wall or a plate
 		on.sort()
@@ -159,6 +169,7 @@ func _stands_out(from: String) -> void:
 		if absf(gap) < STAND_OUT:
 			_pale += 1
 		print("STANDS OUT %s: %s in %s is %.0f, its line %.0f, its floor %.0f, %s" % [from, q[2], q[1], on[on.size() / 2], on[on.size() * 9 / 10], floor_grey, "ok" if absf(gap) >= STAND_OUT else "TOO CLOSE"])
+	FoeWords.quiet = false
 
 
 func _look_round(s: Node, i: int, me: int, name: String) -> void:
@@ -306,7 +317,7 @@ func _set_state(s: Node, i: int, state: String) -> Callable:
 			s.fires[s.cells[i]] = 1.0
 		"breach":
 			s.breaches[s.cells[i]] = 0.15
-		"seen", "pair", "gasp":   # in the four nearest rooms: a teammate, a boarder, a hired crewmate and a watch drone of the enemy; a fifth without air
+		"seen", "pair", "gasp", "foe", "mate", "foe-far", "mate-far":   # in the four nearest rooms: a teammate, a boarder, a hired crewmate and a watch drone of the enemy; a fifth without air
 			var rooms_by := {}
 			for t: Vector3i in ShipInterior.tiles(s):
 				var q: int = ShipInterior.tiles(s)[t][0]
@@ -327,6 +338,21 @@ func _set_state(s: Node, i: int, state: String) -> Callable:
 				return t.queue_free
 			near.sort_custom(func(a, b): return rooms_by[a][0] < rooms_by[b][0])
 			var figs := []
+			if state.get_slice("-", 0) in ["foe", "mate"]:   # one alone next door, "-far": 60 pixels tall
+				var ours: bool = state.begins_with("mate")
+				var f := RoomArt.crew_figure(s.team if ours else 1 - s.team, "mate" if ours else "human")
+				var dk: Node3D = s.interior._deck(s.cells[i].y)
+				dk.add_child(f)
+				f.position = dk.transform.affine_inverse() * ShipInterior.tile_center(rooms_by[near[1 if near.size() > 1 else 0]][1])
+				f.rotation.y = 2.4
+				if not ours:
+					FoeWords.dolls.append([f, "BOARDER", 1 - s.team])
+				var zoom: float = arena.controller._zoom
+				if state.ends_with("far"):
+					arena.controller._zoom = zoom * 2.2
+				return func():
+					arena.controller._zoom = zoom
+					f.queue_free()
 			if state == "pair":   # a teammate and a boarder side by side in each: who is who, in grey?
 				var twos := []
 				for k in mini(4, near.size()):
@@ -339,6 +365,8 @@ func _set_state(s: Node, i: int, state: String) -> Callable:
 						f.position = dk.transform.affine_inverse() * (ShipInterior.tile_center(rooms_by[near[k]][1]) + Vector3(e * 1.1 - 0.55, 0, 0.1))
 						f.rotation.y = 2.4 + e * 1.2
 						twos.append(f)
+						if not ours:
+							FoeWords.dolls.append([f, "BOARDER", 1 - s.team])
 						print("ROOM TOUR pair: ", s.types[near[k]], " ", ["left", "right"][e], " ", "ours" if ours else "theirs")
 				return func(): twos.map(func(g): g.queue_free())
 			var twos := []
@@ -348,6 +376,8 @@ func _set_state(s: Node, i: int, state: String) -> Callable:
 				f.position = s.interior._deck(rooms_by[near[k]][1].y).transform.affine_inverse() * ShipInterior.tile_center(rooms_by[near[k]][1])
 				f.rotation.y = 2.4
 				figs.append(f)
+				if k in [1, 3]:
+					FoeWords.dolls.append([f, "WATCH DRONE" if k == 3 else "BOARDER", 1 - s.team])
 				_seen.append([f, s.types[near[k]], ["teammate", "boarder", "crewmate", "watch drone"][k]])
 				print("ROOM TOUR seen: ", s.types[near[k]])
 			var hall := []   # and a boarder in the nearest corridor and in this very room
@@ -363,6 +393,7 @@ func _set_state(s: Node, i: int, state: String) -> Callable:
 					f.position = dk.transform.affine_inverse() * q[1]
 					f.rotation.y = 2.4
 					figs.append(f)
+					FoeWords.dolls.append([f, "BOARDER", 1 - s.team])
 					_seen.append([f, q[0], "boarder"])
 			if near.size() > 4:
 				for c in s.cells_of(near[4]):
