@@ -17,6 +17,7 @@ const THICK := 0.15           # system radii (10 km on today's maps)
 const BORN_S := 8.0           # s it takes to rise ...
 const PAST := [15.0, 55.0]    # ... and to thin out after its middle has reached the gate: gone before the next flare (240 s)
 const FROM := 0.5             # where it starts without a belt, system radii
+const ROLL := 420.0          # m/s its billows roll back over it: it travels to the eye, too
 const TELL_S := 10.0          # the host tells everyone again this often (whoever joins late)
 const COL := Color(0.93, 0.7, 0.6)
 
@@ -106,7 +107,7 @@ static func plate(g, ship: Node) -> String:
 	# (flown: two short taps of SHIFT keep any ship hidden all the way).
 	var s: Dictionary = g.system(sid)
 	var left := passes_in(s, ship.global_position - s.offset, g.phenomena.clock())
-	return "%s · others see you only within %s, rolls past you in %d s%s" % [NAME, Clarity.metres(Phenomena.SOOT_SIGHT), int(left), ": tap [%s] after it" % Keybinds.label("cruise").to_upper() if left < 20.0 else ""]
+	return "%s · rolls past you in %d s%s" % [NAME, int(left), ", [%s] catches up, and shows you while held" % Keybinds.label("cruise").to_upper() if left < 20.0 else ""]
 
 
 ## Seconds until it has rolled past a point that is in it now.
@@ -162,7 +163,7 @@ static func make(s: Dictionary) -> AshFront:
 	n._word.set_meta("label_zone", 1.0e7)   # the one thing here that changes: its name goes before the standing ones
 	n.add_child(n._word)
 	PhenomenaArt._inside_look(n._wall, 0.42, 0.7)
-	n.add_child(NebulaFog.make_cap({"kind": "soot", "arm_of": n}, Color(0.3, 0.17, 0.14), 0.62))
+	n.add_child(NebulaFog.make_cap({"kind": "soot", "arm_of": n, "few": true}, Color(0.3, 0.17, 0.14), 0.62))
 	return n
 
 
@@ -182,7 +183,7 @@ func update(g: Node, t: float) -> void:
 	_wall.scale = Vector3(reach, float(f.half_h) * 1.2, reach)
 	var set := {"arm_ring": f.r, "arm_r0": float(f.r) - 20000.0, "arm_r1": float(f.r) + 20000.0, "arm_step": f.r, "arm_w0": f.half, "arm_w1": f.half,
 		"arm_half_h": f.half_h, "arm_a2": 0.0, "arm_gas": 0.0, "arm_thin": 1.0, "arm_n": 1.0, "arm_band": Vector2.ZERO, "hole_n": 0, "turns": 0.0,
-		"arm_arc": Vector2(f.ang, deg_to_rad(WIDE * 0.5))}
+		"arm_roll": fmod((t - float(sys.ash.t0)) * ROLL, 1.0e6), "arm_arc": Vector2(f.ang, deg_to_rad(WIDE * 0.5))}
 	for k in set:
 		_mat.set_shader_parameter(k, set[k])
 	var st := float(GalaxyGen.star_of(sys).r)

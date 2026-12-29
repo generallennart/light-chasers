@@ -32,6 +32,7 @@ func _ready() -> void:
 	await get_tree().physics_frame
 	await _pass(AshFront.BORN_S)
 	var f := AshFront.at_time(s, ph.clock())
+	_check(0.9 * float(AshFront.at_time(s, float(s.ash.t0) + 60.0).half) / float(f.speed) >= 20.0, "from its middle it takes a standing ship at least 20 s to fall out: %.0f s" % (0.9 * float(AshFront.at_time(s, float(s.ash.t0) + 60.0).half) / float(f.speed)))
 	_check(int(f.gate) == told, "it goes where the warning said: %s" % g.system(told).name)
 	var a: Node = _ship(s, 0)
 	var b: Node = _ship(s, 1)
@@ -41,7 +42,7 @@ func _ready() -> void:
 		for m in [400.0, 500.0]:
 			await _ride(s, a, b, m, 1.5)
 			_check((id in g.contacts[0]) == (m < 450.0), "%.0f s, %.0f km out, %.0f m off: %s" % [age, Vector2(b.global_position.x - s.offset.x, b.global_position.z - s.offset.z).length() / 1000.0, m, "seen" if id in g.contacts[0] else "unseen"])
-		_check(AshFront.plate(g, b).begins_with("ASH FRONT · others see you only within 450 m, rolls past you in "), "told: '%s'" % AshFront.plate(g, b))
+		_check(AshFront.plate(g, b).begins_with("ASH FRONT · rolls past you in "), "told: '%s'" % AshFront.plate(g, b))
 	b.set_meta("last_fire", Defs.game_time())
 	await _ride(s, a, b, 2000.0, 1.2)
 	_check(id in g.contacts[0], "a shot shows it 2 km off")

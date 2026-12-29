@@ -32,6 +32,25 @@ func _ready() -> void:
 	for sy in g.data.systems:
 		if str(sy.type) != want or not sy.homes.is_empty():
 			continue
+		if "--half-ash" in OS.get_cmdline_user_args():   # a flare star's ash front instead (AshFront)
+			var ph: Node = g.phenomena
+			ph._ash_rpc(int(sy.id), ph.clock() - 95.0, 0)
+			var fr: Dictionary = AshFront.at_time(sy, ph.clock())
+			var out := Vector3(cos(fr.ang), 0.0, sin(fr.ang))
+			var mid := out * float(fr.r)
+			var ag: Vector3 = sy.jumps[int(fr.gate)]
+			for age: float in [25.0, 40.0]:   # from its gate: it comes
+				ph._ash_rpc(int(sy.id), ph.clock() - age, 0)
+				await _still(sy, "a_gate%d" % int(age), ag * 0.985 + Vector3.UP * 200.0, Vector3.ZERO, "now")
+			ph._ash_rpc(int(sy.id), ph.clock() - 40.0, 0)
+			await _still(sy, "b_across", -mid * 0.55 + out.cross(Vector3.UP) * mid.length() * 0.35, mid, "now")
+			await _still(sy, "c_side", ag.rotated(Vector3.UP, 0.75) * 1.3 + Vector3.UP * 3000.0, mid * 0.8, "now")
+			ph._ash_rpc(int(sy.id), ph.clock() - 95.0, 0)
+			var red: Node = arena.ships[arena.spawn_ship_at(1, "Dart", {}, sy.offset + mid + out * (float(fr.half) + 3600.0) + out.cross(Vector3.UP) * 60.0, 0.0, int(sy.id))]
+			red.set_meta("lab_crew", "hostile")
+			await _still(sy, "d_edge", mid + out * (float(fr.half) + 4000.0), mid, "now")
+			await _still(sy, "e_in", mid, ag, "now")
+			break
 		# The cloud to fly into: the biggest the main view draws as a volume.
 		var f := {}
 		for q in sy.features:
