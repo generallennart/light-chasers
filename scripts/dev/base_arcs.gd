@@ -22,6 +22,7 @@ func _ready() -> void:
 						n += 1
 				row.append(n)
 			print("BASE ARCS %s %+d up: %s" % [kind if kind != "" else "all", el, row])
+	_pairs(b)
 	_near(b)
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--base-arcs-still="):   # what it looks like, from ahead and a little below
@@ -58,3 +59,37 @@ func _near(b: Node) -> void:
 				if n == 0:
 					free.append(Vector2i(az, el))
 		print("BASE NEAR %3.0f m: %d of %d places where no laser bears: %s" % [dist, free.size(), all, str(free.slice(0, 40))])
+
+
+## Which two guns see most, from 350 m all round (60 degrees down to 80 up)? For the
+## two that go on without a command deck (CombatShip.control_plan).
+func _pairs(b: Node) -> void:
+	var guns: Array = range(b.types.size()).filter(func(i): return Defs.MODULES[b.types[i]].has("weapon") and Defs.family(b.types[i]) != "pd")
+	var sees := {}
+	var all := 0.0
+	for el in range(-60, 81, 10):
+		for az in range(0, 360, 10):
+			var to := Vector3(sin(deg_to_rad(az)) * cos(deg_to_rad(el)), sin(deg_to_rad(el)), -cos(deg_to_rad(az)) * cos(deg_to_rad(el))) * 350.0
+			var w := cos(deg_to_rad(el))
+			all += w
+			for g in guns:
+				if Gunnery.can_bear(b, g, (b.global_basis * (to - b.cell_pos(g))).normalized()) == "":
+					sees[[g, az, el]] = w
+	var rows := []
+	for x in guns.size():
+		for y in range(x, guns.size()):
+			var n := 0.0
+			for el in range(-60, 81, 10):
+				for az in range(0, 360, 10):
+					n += maxf(sees.get([guns[x], az, el], 0.0), sees.get([guns[y], az, el], 0.0))
+			rows.append([roundi(100.0 * n / all), "%s %s" % [b.types[guns[x]], b.cells[guns[x]]], "%s %s" % [b.types[guns[y]], b.cells[guns[y]]] if x != y else "alone"])
+	rows.sort_custom(func(p, q): return p[0] > q[0])
+	for r in rows:
+		print("BASE PAIR %d%%: %s + %s" % r)
+	var hp: float = b.hp[b.types.find("command")]
+	b.hp[b.types.find("command")] = 0.0
+	b._ctl_key = []
+	var on: Array = b.online_plan(false)
+	print("BASE GO ON: %s" % [guns.filter(func(g): return on[g] == 1).map(func(g): return "%s %s" % [b.types[g], b.cells[g]])])
+	print("BASE GO ON, all else: %s" % [range(b.types.size()).filter(func(k): return on[k] == 1 and int(Defs.MODULES[b.types[k]].get("cp", 0)) > 0 and not k in guns).map(func(k): return b.types[k])])
+	b.hp[b.types.find("command")] = hp
