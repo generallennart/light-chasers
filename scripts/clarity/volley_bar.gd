@@ -303,6 +303,38 @@ static func nose_line(face: Vector3) -> String:
 	return "YOUR NOSE IS OFF IT" + (" · [R] nose to it" if (Basis.from_euler(face) * Vector3.FORWARD).angle_to(Vector3.FORWARD) > 0.05 else "")   # keys: fixed
 
 
+const ROOM_SAID := 6.0   # s the control room says once a match what it is for
+var _room_since := -1.0
+func _room_words(ship: Node, names: Array) -> String:
+	if controller.in_lesson() or _room_since >= 0.0 and Defs.game_time() - _room_since > ROOM_SAID:
+		return ""
+	if _room_since < 0.0:
+		_room_since = Defs.game_time()
+	if names.is_empty():
+		return "CONTROL ROOM: you lock and open all doors from here"
+	return "CONTROL ROOM: you run %s from here" % (names[0] if names.size() == 1 else ", ".join(names.slice(0, -1)) + " and " + names[-1])
+
+
+## The names the ship bar gives these guns: GUN 1, GUN 2.
+func _run_names(ship: Node, guns: Array) -> Array:
+	var out := []
+	for g: int in guns:
+		var st := str(ship.seat_of[g])
+		var n := st.to_upper().replace("GUN", "GUN ") if st.begins_with("gun") else ""
+		if n != "" and not n in out:
+			out.append(n)
+	out.sort()
+	return out
+
+
+## Words with no plate, over the bar.
+func _bare_line(t: String, y: float) -> void:
+	var w := _font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
+	draw_string_outline(_font, Vector2((W - w) / 2.0, y), t, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, 6, Color(0, 0, 0, 0.9))
+	draw_string(_font, Vector2((W - w) / 2.0, y), t, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color.WHITE)
+	Clarity.add_block(Rect2(global_position + Vector2((W - w) / 2.0 - 6.0, y - 18.0), Vector2(w + 12.0, 24.0)))
+
+
 ## A control room that runs no guns: what this seat does, whichever the key will
 ## do now (combat_arena.lockdown).
 static func doors_line(ship: Node) -> String:
@@ -440,6 +472,14 @@ func _draw() -> void:
 		_tool_row(head_now, 29.0, READY)
 		return
 	if guns.is_empty() and seat == "control" and ship.control_manned("doors") and HandCut.lasers(ship).is_empty():   # (at mining lasers the ship bar's key row has it: vision, 29 Dec)
+		# In peace the middle stays empty: the ship bar's key row has the key. What the
+		# seat is for stands there once (vision, 29 Dec).
+		if not Clarity.fight_now and not controller._alarm_on() and not controller.in_lesson():
+			if _room_words(ship, []) != "":
+				shows = true
+				head_now = _room_words(ship, [])
+				_bare_line(head_now, 29.0)
+			return
 		shows = true
 		head_now = doors_line(ship)
 		_tool_row(head_now, 29.0, READY)
@@ -760,10 +800,16 @@ func _draw() -> void:
 		_quiet_since = Defs.game_time()
 	elif Defs.game_time() - _quiet_since > QUIET_AFTER:
 		head = ""
+	if quiet and head == "GUNS READY" and Clarity.docked_now and not controller.in_lesson():
+		head = ""   # nothing to shoot at a dock: the tiles say it (vision, 29 Dec)
 	if no_shot:
 		head = idle.line
+	var room_line := _room_words(ship, _run_names(ship, guns)) if quiet and seat == "control" else ""
 	_calm = quiet and head == ""
-	head_now = head
+	if room_line != "":
+		_bare_line(room_line, 2.0)
+		head = ""
+	head_now = head if room_line == "" else room_line
 	if head.contains("["):
 		_order_head(head)
 		head = ""

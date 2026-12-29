@@ -1698,6 +1698,8 @@ func _lay_notice() -> void:
 	var board := _board_plate()
 	var extra := 48.0 if board else 20.0
 	var words_w: float = nfont.get_string_size(_notice.text, HORIZONTAL_ALIGNMENT_LEFT, -1, nfs).x + extra
+	if _notice.text == "":   # none now: where the next would stand
+		words_w = 560.0
 	# Never wider than its words: a short one lay on the target window.
 	var need := minf(minf(560.0, words_w), nvs.x - 40.0)
 	nblocks = nblocks.filter(func(b: Rect2) -> bool: return b.size.x < nvs.x * 0.6 and b != _notice_block and not b in Clarity.side_notices)
@@ -1727,6 +1729,11 @@ func _lay_notice() -> void:
 		for k in tops.size():
 			if best < 0 and spans[k].y - spans[k].x >= minf(need, 260.0):
 				best = k
+	if best >= 0 and _notice.text == "" and not Clarity.walking and not Clarity.map_open:
+		var mid0: float = (spans[best].x + spans[best].y) * 0.5
+		Clarity.news_home = Rect2(mid0 - need * 0.5 - 12.0, tops[best] - 6.0, need + 24.0, line_h + 22.0)
+	if not Clarity.fight_now and not Clarity.walking and not Clarity.map_open:
+		Clarity.news_home_frame = Engine.get_process_frames()   # while one stands its place stays the same
 	var plate := false
 	if best >= 0:
 		_notice.offset_top = tops[best]
@@ -2417,6 +2424,10 @@ func _process(delta: float) -> void:
 	_seat_sound = seat_snd
 	var fs = arena.ships.get(_my().get("ship", 0))
 	Clarity.fight_now = fs != null and fs.alive and _my().get("seat", "") != "" and float(_my().get("dead", 0.0)) <= 0.0 and ShipSystems.in_fight(fs, arena)
+	var aboard = fs if fs != null else arena.ships.get(_my().get("walk", 0))
+	Clarity.docked_now = aboard != null and aboard.alive and not Clarity.fight_now and arena.economy != null and not ShipSystems.in_fight(aboard, arena) \
+			and (arena.economy.docked_base(aboard) != null or arena.economy.merchants != null and arena.economy.merchants.docked(aboard) >= 0)
+	Clarity.names_wait = Clarity.fight_now or not in_lesson() and (Clarity.docked_now or str(_my().get("seat", "")) not in ["", "helm"])
 	_step_arrival()
 	_step_goal()
 	_step_alone()
