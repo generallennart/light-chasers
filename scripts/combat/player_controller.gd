@@ -5652,6 +5652,9 @@ func _put_incoming() -> void:
 	if _target_view and is_instance_valid(_target_view) and _target_view.is_visible_in_tree() and _target_view.modulate.a > 0.05:
 		blocks.append(_target_view.get_global_rect())
 	blocks.append(Net.quiet_rect())
+	# With Tab the news has less room and more lines: it is read whole, INCOMING under it.
+	if Clarity.sheet_now().has_area() and Engine.get_process_frames() - Clarity.stands_frame <= 2 and Clarity.stands_rect.end.y > INCOMING_Y - 4.0:
+		blocks.append(Clarity.stands_rect)
 	# One fixed place: the words shrink to the room beside a window, and only
 	# where something stands across the middle does the plate step below it.
 	var lines := _incoming.text.split("\n")
