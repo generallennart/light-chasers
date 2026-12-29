@@ -89,11 +89,16 @@ static func reach(g, ship: Node) -> float:
 	return maxf(r, CRUISE_SEEN) if cruising(ship) else r
 
 
-## Among an ore cluster's rock one hears a cruising ship this far, wherever it is
-## (QA, 29 Dec: told at 2.5 km nobody got away from a Dart, it does 700 m/s in there).
-const ORE_HEARS := 8000.0
-static func hears(g, s: Node, e: Node, d: float) -> bool:
-	return d <= ORE_HEARS and cruising(e) and in_ore(g, s)
+## TRIAL, three switches for the bench (vision's three numbers, 29 Dec). All off = the
+## game as it is. HEAR_M: a cruising ship is heard this far, only as the closing line,
+## no contact and no lock. BY_TIME: the line comes TIME_S before it can shoot. NO_CRUISE:
+## none among an ore cluster's rock, SHIFT boosts there.
+static var HEAR_M := float(OS.get_environment("HEAR_M"))
+static var BY_TIME := OS.get_environment("BY_TIME") == "1"
+static var NO_CRUISE := OS.get_environment("NO_CRUISE") == "1"
+const TIME_S := 10.0
+static func hears(s: Node, e: Node) -> bool:
+	return HEAR_M > 0.0 and cruising(e) and s.global_position.distance_to(e.global_position) <= HEAR_M
 
 
 ## The pilot's line for the plate at the top, "" outside the void (words and

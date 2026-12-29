@@ -99,7 +99,13 @@ func _ready() -> void:
 ## than not, who stays does not. Two hunts at a time, far apart.
 const REACT := 2.0
 const GUNS := 640.0     # m: a Ranger's guns reach
+## env: HUNTER, ORE_ONE=cluster, ONLY=leaves|stays; REAL=1: his bot pilot shoots once
+## he is near, away = alive in the end; SECOND=Ranger: that ship is with the miner and
+## goes for him when he is told. The trial switches: VoidSight.
 func _hunt(s: Dictionary, f: Dictionary) -> void:
+	var ONLY := OS.get_environment("ONLY")
+	var REAL := OS.get_environment("REAL") == "1"
+	var SECOND := OS.get_environment("SECOND")
 	var g: Node = rules.galaxy
 	var spots: Array = []
 	for k in 3:
@@ -110,8 +116,8 @@ func _hunt(s: Dictionary, f: Dictionary) -> void:
 	var got := {true: 0, false: 0}
 	var n := {true: 0, false: 0}
 	for k in ([int(OS.get_environment("ORE_ONE"))] if OS.has_environment("ORE_ONE") else range(spots.size())):
-		for ang: float in [0.0, 2.1, 4.2]:
-			for leaves: bool in [true, false]:
+		for ang: float in (Array(OS.get_environment("ANG").split(",")).map(func(x): return float(x)) if OS.has_environment("ANG") else [0.0, 1.26, 2.51, 3.77, 5.03]):
+			for leaves: bool in ([true] if ONLY == "leaves" else [false] if ONLY == "stays" else [true, false]):
 				var from: Vector3 = spots[k] + Vector3(cos(ang), 0.02, sin(ang)) * 11000.0
 				for i in 40:   # never in a rock
 					if g.arena.rocks.all(func(r): return r[0].distance_to(s.offset + from) > float(r[1]) + 150.0):
@@ -119,8 +125,12 @@ func _hunt(s: Dictionary, f: Dictionary) -> void:
 					from = spots[k] + (from - spots[k]).rotated(Vector3.UP, 0.05)
 				var a: Node = _ship(s, from, 0, OS.get_environment("HUNTER") if OS.has_environment("HUNTER") else "Ranger")
 				var m: Node = _ship(s, spots[k] + Vector3(0, 60, 0), 1, "Gleaner")
-				for x in [a, m]:
+				var b: Node = _ship(s, spots[k] + Vector3(120, 60, 0), 1, SECOND) if SECOND != "" else null
+				var all := [a, m] + ([b] if b else [])
+				for x in all:
 					x.set_meta("lab_crew", "hostile")
+				if b:
+					b.set_meta("dev_helm", {"pilot": 1, "lock": false, "heading": -b.global_basis.z, "move": Vector3.ZERO, "volley": 0, "cruise": false})
 				a.look_at(m.global_position, Vector3.UP)
 				var watch := Closing.new()
 				var told := -1.0
@@ -134,7 +144,7 @@ func _hunt(s: Dictionary, f: Dictionary) -> void:
 				var pause := 0.0     # the hunter lifts SHIFT when his cruise breaks off and presses again: then it boosts (QA, 29 Dec)
 				var flew := false
 				var way: Vector3 = -m.global_basis.z
-				while t < 100.0 and under < 5.0 and a.alive and m.alive:
+				while t < (500.0 if VoidSight.NO_CRUISE else 130.0 if not REAL else 100.0 if told < 0.0 else told + 150.0) and (under < 5.0 or REAL) and a.alive and m.alive:
 					var d: float = a.global_position.distance_to(m.global_position)
 					least = minf(least, d)
 					under += 1.0 / 60.0 if d < GUNS else 0.0
@@ -157,21 +167,28 @@ func _hunt(s: Dictionary, f: Dictionary) -> void:
 					var to: Vector3 = know - a.global_position
 					pause = 0.4 if flew and int(a.cruise_state) != 2 else maxf(0.0, pause - 1.0 / 60.0)
 					flew = int(a.cruise_state) == 2
-					a.set_meta("dev_helm", {"pilot": 1, "lock": false, "heading": to.normalized(), "move": Vector3(0, 0, -1) if to.length() > 300.0 else Vector3.ZERO, "volley": 0, "cruise": pause <= 0.0 and to.length() > 300.0 and (-a.global_basis.z).dot(to.normalized()) > 0.9})
+					if b and told >= 0.0 and t > told + REACT:
+						b.remove_meta("dev_helm")   # its own pilot goes for him
+					if REAL and (d < 1200.0 or b and b.alive and b.global_position.distance_to(a.global_position) < 1200.0):
+						a.remove_meta("dev_helm")
+					else:
+						a.set_meta("dev_helm", {"pilot": 1, "lock": false, "heading": to.normalized(), "move": Vector3(0, 0, -1) if to.length() > 300.0 else Vector3.ZERO, "volley": 0, "cruise": pause <= 0.0 and to.length() > 300.0 and (-a.global_basis.z).dot(to.normalized()) > 0.9})
 					if OS.has_environment("CROSS_TRACE") and int(t * 60.0) % 120 == 0:
 						print("  %.0f s: %.0f m apart, hunter %.0f m/s (cruise %d), miner %.0f m/s (cruise %d), sees %s / %s" % [t, d, a.velocity.length(), a.cruise_state, m.velocity.length(), m.cruise_state, m.ship_id in g.contacts[0], a.ship_id in g.contacts[1]])
-					if t > 25.0 and d > 7000.0:
+					if (told < 0.0 and t > (300.0 if VoidSight.NO_CRUISE else 60.0) and d > 7000.0) or (told >= 0.0 and t > told + 20.0 and d > 7000.0):
 						break
 					await get_tree().physics_frame
 					t += 1.0 / 60.0
-				var met := least < 3000.0   # (one that started in rock and never came does not count)
+				var met := least < 3000.0 or told >= 0.0   # (one that started in rock and never came does not count)
 				n[leaves] += int(met)
-				got[leaves] += int(met and under < 5.0 and m.alive)
-				print("ORE HUNT cluster %d from %.0f deg, %s: told at %.0f m (hunter %.0f m/s), nearest %.0f m, %s after %.0f s" % [k, rad_to_deg(ang), "leaves" if leaves else "stays", at, off, least, "never came" if not met else "CAUGHT" if under >= 5.0 else "away", t])
-				for x in [a, m]:
-					x.queue_free()
+				var safe: bool = m.alive and (under < 5.0 or REAL)
+				got[leaves] += int(met and safe)
+				print("ORE HUNT cluster %d from %.0f deg, %s: told at %.0f m (hunter %.0f m/s), nearest %.0f m, %s after %.0f s%s" % [k, rad_to_deg(ang), "leaves" if leaves else "stays", at, off, least, "never came" if not met else "away" if safe else "CAUGHT", t, "" if not REAL else ", hunter %s, miner's hull %.0f %%, in his reach %.0f s" % ["lives" if a.alive else "LOST", 100.0 * m.health_fraction(), under]])
+				for x in all:
+					if is_instance_valid(x):
+						x.queue_free()
 				await _hold([], 0.5)   # gone before the next two meet
-	print("ORE HUNT seed %d, cruisers heard from %.1f km: who leaves gets away %d of %d, who stays %d of %d" % [int(g.data.seed), VoidSight.ORE_HEARS / 1000.0, got[true], n[true], got[false], n[false]])
+	print("ORE HUNT seed %d (heard %.0f m, by time %s, no cruise %s, real %s, second %s): who leaves gets away %d of %d, who stays %d of %d" % [int(g.data.seed), VoidSight.HEAR_M, VoidSight.BY_TIME, VoidSight.NO_CRUISE, REAL, SECOND, got[true], n[true], got[false], n[false]])
 
 
 func _check(ok: bool, what: String) -> void:

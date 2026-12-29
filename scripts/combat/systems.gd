@@ -2664,6 +2664,8 @@ static func shift_fight(s: Node, arena: Node) -> bool:
 ## That choice is also the CRUISE_FIGHT_LOCK: a cruise only starts from a
 ## press made outside a fight.
 static func shift_boosts(s: Node, arena: Node, held: bool) -> bool:
+	if VoidSight.NO_CRUISE and arena.get("galaxy") != null and VoidSight.in_ore(arena.galaxy, s):
+		return held
 	if held and s.get_meta("shift_was_held", false):
 		# A held boost ends with the fight (QA r14: a Shift held from a fight
 		# into calm space boosted for 150 s and cruise never came; bots hold

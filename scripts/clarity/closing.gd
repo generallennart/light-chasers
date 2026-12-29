@@ -41,18 +41,28 @@ static func mine(arena: Node, me: Dictionary) -> Node:
 static func foes(arena: Node, s: Node, within: float) -> Array:
 	var out: Array = arena.ships.values().filter(func(o: Node) -> bool:
 		return o.alive and ShipSystems.fight_foe(s, o) and not o.design.get("base", false) and not Hulk.is_wreck(o) and arena.same_space(s, o) \
-			and o.global_position.distance_to(s.global_position) < within and o.count_alive("mining") == 0 and BaseRaid.armed(o) and BotBrain.sees(s, o, arena))
+			and o.global_position.distance_to(s.global_position) < within and o.count_alive("mining") == 0 and BaseRaid.armed(o) and (BotBrain.sees(s, o, arena) or VoidSight.hears(s, o)))
 	out.sort_custom(func(a, b): return a.global_position.distance_to(s.global_position) < b.global_position.distance_to(s.global_position))
 	return out
 
 
-## Near enough to be told of: a cruising ship sooner, from an ore cluster soonest.
-static func _near(arena: Node, s: Node, o: Node) -> bool:
+## Near enough to be told of: a cruising ship sooner. By time (trial): it could shoot
+## at you within TIME_S, by how fast the two came together in the last second.
+var _then := {}   # ship id -> the last distances, one every LOOK
+
+func _near(s: Node, o: Node) -> bool:
 	var d: float = o.global_position.distance_to(s.global_position)
-	if d < (maxf(NEAR, VoidSight.CRUISE_SEEN) if VoidSight.cruising(o) else NEAR):
-		return true
-	var g = arena.get("galaxy")
-	return g != null and VoidSight.hears(g, s, o, d)
+	if VoidSight.BY_TIME:
+		var h: Array = _then.get(o.ship_id, [])
+		h.append(d)
+		if h.size() > 5:
+			h.pop_front()
+		_then[o.ship_id] = h
+		if d < NEAR:
+			return true
+		var by: float = (float(h[0]) - d) / (LOOK * (h.size() - 1)) if h.size() > 1 else (o.velocity - s.velocity).dot((s.global_position - o.global_position).normalized())
+		return by > 1.0 and (d - o.weapon_reach()) / by <= VoidSight.TIME_S
+	return d < (maxf(NEAR, VoidSight.CRUISE_SEEN) if VoidSight.cruising(o) else NEAR) or VoidSight.hears(s, o)
 
 
 static func comes(s: Node, o: Node) -> bool:
@@ -89,13 +99,13 @@ func step(arena: Node, s: Node, delta: float) -> String:
 	var past := LOOK + _t - _next
 	_next = _t + LOOK
 	var fight := ShipSystems.in_fight(s, arena)
-	var all := foes(arena, s, maxf(FAR, VoidSight.ORE_HEARS))
+	var all := foes(arena, s, maxf(FAR, VoidSight.HEAR_M))
 	_gone = 0.0 if not all.is_empty() or fight else _gone + past
 	if _gone >= AGAIN:
 		_met = false
 	if fight:
 		_met = true   # met without a word: what fires at you needs none
-	var near := all.filter(func(o): return comes(s, o) and _near(arena, s, o))
+	var near := all.filter(func(o): return comes(s, o) and _near(s, o))
 	if line == "":
 		if _met or near.is_empty():
 			return ""
