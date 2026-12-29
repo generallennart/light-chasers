@@ -14,7 +14,9 @@ static func line(arena: Node, s: Node, knows_medbay: bool) -> String:
 		if s.wreck > 0.0 and wreck(s) == "open":   # the clock stands behind its name (vision: one clock)
 			return "WAY IN AT THE LIGHT"
 		return WRECK.get(wreck(s), "")
-	if arena == null or Respawn.is_base(s) or s.has_method("left_behind") and s.left_behind():
+	if Sides.is_free(s):
+		return FREE
+	if arena == null or Respawn.is_base(s):
 		return ""
 	var st: Dictionary = Respawn.station_state(arena, s)
 	var word := Respawn.station_word(s)
@@ -27,6 +29,9 @@ static func line(arena: Node, s: Node, knows_medbay: bool) -> String:
 		return word + " · crew respawn here" if knows_medbay else ""
 	return word + (" · someone is respawning" if float(st.left) >= 0.0 else " · crew respawn here")
 
+
+## A ship nobody owns; its title says ABANDONED (vision, 29 Dec).
+const FREE := "nobody aboard · free to take"
 
 ## A wreck, in the same place (vision's three readings, art's look: light out
 ## of an opening / one dark piece / pieces).

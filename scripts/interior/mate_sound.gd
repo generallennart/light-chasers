@@ -1,20 +1,20 @@
 class_name MateSound
 extends RefCounted
 ## A crewmate at work, for who is on foot in its ship (specs/sound-v021-plan.md, 4):
-## its own small hard steps, quicker than a person's, what it takes and puts in,
-## and the seat it sits down at. All softer than a person, so nobody takes it for
-## a boarder (vision 25 Dec). Not past HEAR, and a wall takes most of it.
+## their steps in boots, what they take and put in, and the seat they sit down at.
+## People (G, 29 Dec), but softer than a player, so nobody takes one for a
+## boarder (vision 25 Dec). Not past HEAR, and a wall takes most of it.
 
 const STRIDE := 0.7      # m; a person's is longer
 const HEAR := 25.0
 const WALL := 5.0        # m a wall adds
-const SOFTER := -6.0     # than the same thing in a person's hands
+const SOFTER := -6.0     # than the same thing in a player's hands
 
 
 static func step(s: Node, f: Node3D, d: Dictionary, made: float) -> void:
 	var walked: float = f.get_meta("strode", 0.0) + made
 	if walked > STRIDE:
-		walked = 0.0 if made < 2.0 * STRIDE else STRIDE * 0.5   # it was set down elsewhere: no step
+		walked = 0.0 if made < 2.0 * STRIDE else STRIDE * 0.5   # they were set down elsewhere: no step
 		_play(s, "mate_step", f.global_position, d.at, 0.0)
 	f.set_meta("strode", walked)
 	var has: int = d.get("has", 0)
@@ -22,6 +22,32 @@ static func step(s: Node, f: Node3D, d: Dictionary, made: float) -> void:
 	f.set_meta("has", has)
 	if has != had:
 		_play(s, "pickup" if has > 0 else ("plug_in" if had == 1 else "put_down"), f.global_position, d.at, SOFTER)
+
+
+## A watch or mending drone drives by on its wheels: heard only while it rolls. An
+## enemy's, to a boarder, in full: it shoots.
+static func rolls(s: Node, f: Node3D, d: Dictionary, made: float, delta: float) -> void:
+	var arena: Node = s.arena_node
+	if delta <= 0.0 or arena == null or DisplayServer.get_name() == "headless":
+		return
+	var pace := minf(made / delta, 3.0) if made < 3.0 else 0.0   # set down elsewhere: no drive
+	pace = lerpf(f.get_meta("pace", 0.0), pace, 1.0 - exp(-8.0 * delta))
+	f.set_meta("pace", pace)
+	var ours: bool = int(arena.crew.get(arena.multiplayer.get_unique_id(), {}).get("team", s.team)) == s.team
+	var db := HandSound.others(arena, s, d.at, "drone_roll_loop") if pace > 0.15 else HandSound.OFF
+	var p: AudioStreamPlayer3D = f.get_node_or_null("Roll")
+	if db <= HandSound.OFF:
+		if p != null:
+			p.queue_free()
+			p.name = "RollOld"
+		return
+	if p == null:
+		p = Sfx.loop("drone_roll_loop", f)
+		if p == null:
+			return
+		p.name = "Roll"
+	p.volume_db = Sfx.level("drone_roll_loop") + db - (0.0 if ours else SOFTER) + linear_to_db(clampf(pace / 1.2, 0.1, 1.0))
+	p.pitch_scale = clampf(0.85 + 0.12 * pace, 0.85, 1.15)
 
 
 static func sits(s: Node, seat: String) -> void:

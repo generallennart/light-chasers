@@ -463,6 +463,15 @@ func walk_to(s: Node, i: int, limit := 14.0) -> void:
 			break   # close enough to work it: don't push into its machinery
 		var nxt: Vector3i = path[k]
 		if nxt.y != here.y:
+			if ladder_beat and tut.sheet_shots != "":   # the still: onto the ladder's middle, out of reach of the seat beside it
+				var mid: Vector3 = Interior.tile_center(here)
+				var t1 := Time.get_ticks_msec()
+				while Time.get_ticks_msec() - t1 < 3000:
+					var at = my_local()
+					if at == null or Vector2(mid.x - at.x, mid.z - at.z).length() < 0.25:
+						break
+					ctl()._walk_yaw = atan2(at.x - mid.x, at.z - mid.z)
+					await get_tree().physics_frame
 			key(KEY_W, false)
 			if ladder_beat:
 				await wait(0.4)

@@ -359,6 +359,8 @@ func setup(data: Dictionary) -> void:
 		# digs to reach the vault). Systems keep their normal HP.
 		if design.has("structure_hp") and c[0] in STRUCTURE_PARTS:
 			m *= float(design.structure_hp)
+		elif c[0] == "cargo" and design.has("store_hp"):
+			m *= float(design.store_hp)
 		elif c[0] == "vault" and design.has("vault_hp"):
 			m *= float(design.vault_hp)
 		elif design.has("reactor_hp") and Defs.family(c[0]) == "reactor":
@@ -562,7 +564,9 @@ func _no_text() -> String:
 
 
 func mark_name() -> String:
-	return ("Abandoned %s " % Clarity.TEAM_NAMES[team] if left_behind() else "") + str(design.name) + _no_text()
+	if left_behind():
+		return "ABANDONED %s %s" % [Clarity.TEAM_NAMES[team], design.name] + _no_text()
+	return ("ABANDONED " if team == Finds.TEAM and alive else "") + str(design.name) + _no_text()
 
 
 func mark_title() -> String:
@@ -678,6 +682,8 @@ func _build_visuals() -> void:
 	add_child(_win)
 	if Outpost.is_base(self) and "dock" in types:
 		_win.add_child(DockLights.make(self))   # rides with the windows
+	if BattleStations.has(self) and "vault" in types:
+		_win.add_child(VaultLid.make(self))
 	if PostMast.wants(self):
 		add_child(PostMast.make(self))
 	_sign = HullSign.make(self)
@@ -841,13 +847,21 @@ func set_team(t: int) -> void:
 	_view_team = -999   # next set_view_team repaints friend/foe looks
 
 
+## Whose paints it wears: an abandoned find has none left.
+func _paints() -> int:
+	return Art.BARE if team == Finds.TEAM else team
+
+
 func set_view_team(my_team: int) -> void:
 	if my_team == _view_team or _mats.is_empty():
 		return
+	if _take == null and team >= 0 and team != Finds.TEAM and _worn.count(Art.BARE) == _worn.size():
+		TakeLook.claimed(self)   # somebody took it: his colours run out from the cockpit
 	_view_team = my_team
 	if _take == null:
 		for i in _meshes.size():
-			dress(i, team, false)
+			dress(i, _paints(), false)
+	FindLook.see(self)
 	var glow := Clarity.glow(team)
 	# Dark team-hue ink line (art review 2026-12-09): edges and part shapes
 	# read, and the bright glow no longer floods the whole silhouette at range.
@@ -2303,7 +2317,21 @@ func _pilot(helm: Dictionary, delta: float, accel: float, thrusters: float, mass
 		var detour: Array = get_meta("cruise_detour", [])
 		if cruise and not detour.is_empty() and Engine.get_physics_frames() - int(detour[1]) <= 2 and thrust_dir.dot(detour[0]) < 0.95 * thrust_dir.length():
 			thrust_dir = (detour[0] as Vector3) * thrust_dir.length()
-		_thrust_toward(velocity + thrust_dir.limit_length(1.0) * 1000.0, delta, accel)
+		var goal := velocity + thrust_dir.limit_length(1.0) * 1000.0
+		if not cruise and not _acc_dir.is_empty() and move.length() > 0.05:
+			# The keys say which way: along those the engines push, across them the ship
+			# comes to rest, so it flies where the pilot points; a boost keeps the old way
+			# (who breaks aside before a ram needs it). A push without measure
+			# called for all side thrusters while the nose stood half a degree beside the
+			# aim: with W held it slid 15 to 28 degrees beside its nose (QA, 29 Dec).
+			var most := 0.0
+			for d in _acc_dir:
+				most = maxf(most, _acc_dir[d])
+			var along := want.inverse() * velocity
+			for k in 3:
+				along[k] = along[k] + move[k] * most * delta if absf(move[k]) > 0.05 else along[k] if boosting else 0.0
+			goal = want * along
+		_thrust_toward(goal, delta, accel)
 		velocity = velocity.move_toward(Vector3.ZERO, Defs.DAMPING * delta * velocity.length())
 	# Attitude: turn toward the wanted pose as fast as the ship can and stop
 	# on it without overshoot.
@@ -2428,6 +2456,8 @@ func pack_interior() -> void:
 	for i in charges.size():
 		if _charge_shown(i):
 			cb.append(clampi(roundi(charges[i] * 255.0), 0, 255))
+	if BattleStations.has(self):
+		cb.append(1 if BattleStations.on(self, arena_node) else 0)   # is its vault shut (BattleStations.told)
 	if cb != charge_bytes:
 		charge_bytes = cb
 	var a := PackedByteArray()
@@ -2776,6 +2806,8 @@ func hull_entry(from: Vector3, to: Vector3):
 	var b: Vector3 = inv * to
 	if last_ray_tank != Vector3.INF:
 		return global_transform * last_ray_tank
+	if last_ray_lid != Vector3.INF:
+		return global_transform * last_ray_lid
 	var box := AABB(Vector3(last_ray_cell) * CELL - Vector3.ONE * CELL * 0.5, Vector3.ONE * CELL)
 	var hit = box.intersects_segment(a, b)
 	if hit == null:
@@ -2825,6 +2857,26 @@ var _tank_solid: Array = []
 var last_ray_tank := Vector3.INF   # the last raycast_module met the clone tank here
 
 
+var last_ray_lid := Vector3.INF   # ... or an Outpost's shut vault lid here
+
+## Where the way a->b (ship space) first meets the shut lid over the vault, 0..1, or
+## 2 = never. What looks solid is solid (vision, 29 Dec): a shot bursts on it and is a
+## hit on the shut vault. Open, the frames stop nothing.
+func _lid_met(a: Vector3, b: Vector3) -> float:
+	if not BattleStations.has(self) or arena_node == null or a.is_equal_approx(b):
+		return 2.0
+	var v := types.find("vault")
+	if v < 0 or ghost[v] or hp[v] <= 0.0:
+		return 2.0
+	var box := AABB(VaultLid.BOX.position + cell_pos(v), VaultLid.BOX.size)
+	if box.has_point(a):
+		return 2.0   # already in it: never stuck there
+	var met = box.intersects_segment(a, b)
+	if met == null or not BattleStations.lid_down(self, arena_node):
+		return 2.0
+	return a.distance_to(met) / a.distance_to(b)
+
+
 ## Finds the alive module cell hit by a segment (world space), or -1.
 func raycast_module(from: Vector3, to: Vector3) -> int:
 	var inv := global_transform.affine_inverse()
@@ -2832,12 +2884,19 @@ func raycast_module(from: Vector3, to: Vector3) -> int:
 	var b := inv * to
 	var tank := _tank_met(a, b)
 	last_ray_tank = Vector3.INF
+	var lid := _lid_met(a, b)
+	last_ray_lid = Vector3.INF
 	var steps := int(ceil(a.distance_to(b) / (0.35 * CELL))) + 1
 	for s in steps + 1:
 		if float(s) / float(steps) >= tank:
 			last_ray_tank = a.lerp(b, tank)
 			last_ray_cell = cells[_tank_solid[0]]
 			return _tank_solid[0]
+		if float(s) / float(steps) >= lid:
+			last_ray_lid = a.lerp(b, lid)
+			var v := types.find("vault")
+			last_ray_cell = cells[v]
+			return v
 		var p := a.lerp(b, float(s) / float(steps))
 		var c := Vector3i(roundi(p.x / CELL), roundi(p.y / CELL), roundi(p.z / CELL))
 		var idx: int = cell_owner.get(c, -1)

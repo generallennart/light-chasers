@@ -219,7 +219,10 @@ func _draw() -> void:
 	var rules = econ().arena.get("match_rules")
 	var dark: Array = rules.dark_lines(int(me.team)) if rules else []
 	PageWarn.page(get_global_rect(), Rect2(global_position + Vector2(150, 13), Vector2(W - 282.0 - 160.0, 26)))
-	if not PageWarn.on() and dark.is_empty():
+	var along: Array = DrawLine.of(econ().arena).to_join() if DrawAlong.on() and MatchBuilder.of(econ().arena).refusal() == "" else []
+	if not PageWarn.on() and dark.is_empty() and not along.is_empty():
+		_draw_along(along)
+	elif not PageWarn.on() and dark.is_empty():
 		_t(Vector2(150, 30), PURPOSE, DIM, 13)
 	elif not PageWarn.on():
 		_t(Vector2(150, 30), str(dark[0]), Color(1, 0.8, 0.6), 18)
@@ -547,7 +550,7 @@ func _draw_kit(r: Rect2, team: int) -> void:
 		_icon(Vector2(cx + 7, y - 5), m, 13)
 		cx += 18 + _need(Vector2(cx + 18, y), "%d" % int(cost[m]), short, 15) + 16
 	# The bar and the word every ship's card has.
-	var q: Dictionary = {"cost": cost, "value": FieldPost.KIT_VALUE, "full": ok}
+	var q: Dictionary = {"cost": cost, "have": have, "value": FieldPost.KIT_VALUE, "full": ok}
 	var bar := Rect2(x, y + 14.0, 300.0, 8.0)
 	draw_rect(bar, Color(1, 1, 1, 0.08))
 	draw_rect(Rect2(bar.position, Vector2(bar.size.x * EconDefs.paid_share(q), bar.size.y)), ACCENT if ok else Color(ACCENT, 0.55))
@@ -588,7 +591,8 @@ func _draw_base(r: Rect2, me: Dictionary) -> void:
 	var have: Dictionary = econ().team_refined(b.team)
 	for what: String in Roof.ADDITIONS:
 		var a: Dictionary = Roof.ADDITIONS[what]
-		var row := Rect2(x, y, r.end.x - x, 58)
+		var says: PackedStringArray = str(a.line).split("\n")
+		var row := Rect2(x, y, r.end.x - x, 41 + 17 * says.size())
 		if row.has_point(get_local_mouse_position()):
 			over = what
 		draw_rect(row, Color(1, 1, 1, 0.09 if over == what else 0.04))
@@ -596,7 +600,8 @@ func _draw_base(r: Rect2, me: Dictionary) -> void:
 			draw_rect(Rect2(row.position, Vector2(4, row.size.y)), ACCENT)
 		_t(row.position + Vector2(14, 24), a.name, TEXT, 16)
 		var full: bool = what == "storage" and Storage.current.room_for(b, "ferrite") < 1.0
-		_t(row.position + Vector2(14, 45), a.line + (". Your store is full." if full else ""), TEXT if full else DIM, 13)   # why now, as a fact
+		for k in says.size():
+			_t(row.position + Vector2(14, 45 + 17 * k), says[k] + (". Your store is full." if full and k == says.size() - 1 else ""), TEXT if full else DIM, 13)   # why now, as a fact
 		var cost := FieldPost.cost_of(float(a.price))
 		var cx := row.end.x - 236.0
 		for m in cost:
@@ -619,7 +624,7 @@ func _draw_base(r: Rect2, me: Dictionary) -> void:
 			draw_rect(button, Color(LINE, 0.4), false, 1.0)
 			var ww := _font.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
 			_t(button.position + Vector2((button.size.x - ww) * 0.5, 22), word, DIM, 13)
-		y += 64.0
+		y += row.size.y + 6.0
 	var waits: bool = not todo.is_empty() and EconDefs.value_of(have) < 20.0
 	_t(Vector2(x, y + 16), "It waits for materials." if waits else "Paid from your base's storage as it grows.", WARN if waits else DIM, 13)
 	_draw_roof(plan, b, mine, over)
@@ -685,8 +690,8 @@ func _draw_survey(r: Rect2, team: int) -> void:
 		draw_rect(row, ACCENT if ok else Color(LINE, 0.5), false, 1.0)
 		draw_rect(Rect2(row.position, Vector2(5, row.size.y)), Color(Clarity.glow(on), 1.0 if ok else 0.45))
 		_t(row.position + Vector2(18, 24), "Survey %s" % Clarity.TEAM_NAMES[on % 4], TEXT if ok else DIM, 17)
-		_t(row.position + Vector2(18, 45), "%s %s · %s" % ["Next:" if sv.shut_why(team, on) in ["charging", "wait"] else "Shows", sv.stage_words(sv.stage_next(team, on)),
-			"free" if sv.no_cost() else "%s Scrip" % Items.num(sv.price(team, on))], TEXT if ok else DIM, 14)
+		_t(row.position + Vector2(18, 45), "%s %s.  Price: %s" % ["Next:" if sv.shut_why(team, on) in ["charging", "wait"] else "Shows", sv.stage_words(sv.stage_next(team, on)),
+			sv.price_words(team, on)], TEXT if ok else DIM, 14)
 		_wrap(row.position + Vector2(18, 68), sv.card_line(team, on), row.size.x - 210.0, TEXT if ok else DIM, 13)
 		var b := Rect2(row.end.x - 164, row.position.y + 36, 148, 34)
 		if ok:
@@ -918,6 +923,25 @@ func _draw_detail(r: Rect2, team: int) -> void:
 	_design_button(Rect2(b.position.x, b.position.y - 32, b.size.x, 25), "CHANGE THIS SHIP", MatchBuilder.of(econ().arena).refusal() == "", selected)
 
 
+## A teammate is drawing: one line left of DESIGN A SHIP, where the page's own
+## sentence stands else. A second drawing takes the line below.
+func _draw_along(list: Array) -> void:
+	for k in mini(list.size(), 2):
+		var o: Array = list[k]
+		var b := Rect2(W - 282 - 122, 14 + k * 26, 112, 24)
+		var who: String = DrawAlong.names(o[2])
+		var says := "%s %s drawing " % [who, "is" if o[2].size() == 1 else "are"]
+		var from := 150.0 if k == 0 else 330.0
+		var x := b.position.x - 10.0
+		x -= _font.get_string_size(says + o[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+		_t(Vector2(maxf(from, x), 30 + k * 26), _cut(says + o[1], b.position.x - 10.0 - from), TEXT, 13)
+		_button(b, "DRAW ALONG", func():
+			var mb := MatchBuilder.of(econ().arena)
+			if mb.open("") == "":
+				visible = false
+				mb.builder.match_join(o[0]))
+
+
 ## Opens the builder over the match: `change` = the ship to start from. Grey
 ## while your ship is in trouble.
 func _design_button(b: Rect2, label: String, can: bool, change: String) -> void:
@@ -990,9 +1014,12 @@ func _draw_take(r: Rect2, me: Dictionary) -> void:
 			if row.jumps == 0 and b.has_point(get_local_mouse_position()):
 				note = [b, fill_words(econ()._jump_cost(arena.ships[sid]), econ().docked_base(arena.ships[sid]) != null)]
 		var txt: String = row.text
+		if why != "" and _font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x > end - b.position.x - 20.0:
+			txt = row.short   # why you cannot have it says more than which seat it would be
 		while txt.length() > 4 and _font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x > end - b.position.x - 20.0:
 			txt = txt.trim_suffix("…").left(-1) + "…"
 		_t(b.position + Vector2(10, 18), txt, TEXT, 13)
+		take_said[sid] = txt
 		if why == "":
 			_hits.append([b, _fly.bind(sid, str(row.seat))])
 		y += TAKE_STEP
@@ -1032,6 +1059,7 @@ func not_yet(sid: int) -> String:
 
 
 var price_said := {}   # guard: design -> [{good: [number, short]}, it fits the card]
+var take_said := {}   # guard: ship id -> its name in TAKE A SHIP, as written
 var fly_said := {}   # guard: ship id -> what stands where one flies it
 
 static var _worth := {}   # ship id -> value of its design: counted once, the page is drawn every frame
@@ -1105,7 +1133,7 @@ static func take_rows(arena: Node, team: int, mine: int, parked: Array, tanks :=
 			continue
 		var words := take_words(s.design.name, seat)
 		rows[key] = {"ids": [id], "seat": seat, "parked": spare, "with": with, "value": _worth_of(s), "jumps": jumps,
-			"text": words + (", with %s" % with if with != "" else "")}
+			"text": words + (", with %s" % with if with != "" else ""), "short": str(s.design.name) + (", with %s" % with if with != "" else "")}
 	var out: Array = rows.values()
 	out.sort_custom(func(a, b):
 		var ra := 0 if a.with != "" else 2 if a.parked else 1
@@ -1403,11 +1431,11 @@ func _need(at: Vector2, s: String, short: bool, sz: int, col := TEXT) -> float:
 
 
 ## The sentences of a ship's description that fit above the buttons: its
-## weakness first, then its job, then the others from the start, in the order
-## they were written.
+## weakness first, then its job, then how to meet a certain enemy ("Against a
+## Lancer ..."), then the others from the start, in the order they were written.
 static func brief(note: String, font: Font, width: float, room: float) -> String:
 	var all := Array(note.trim_suffix(".").split(". ", false))
-	var first := func(s: String) -> int: return 0 if s.begins_with("Weakness:") else 1 if s.begins_with("Job:") else 2
+	var first := func(s: String) -> int: return 0 if s.begins_with("Weakness:") else 1 if s.begins_with("Job:") else 2 if s.begins_with("Against ") else 3
 	var order := range(all.size())
 	order.sort_custom(func(a, b): return first.call(all[a]) * 100 + a < first.call(all[b]) * 100 + b)
 	var kept := []
@@ -1419,7 +1447,7 @@ static func brief(note: String, font: Font, width: float, room: float) -> String
 		if note_lines(longer, font, width) * 16.0 - 4.0 <= room:   # _wrap's step at size 12
 			kept = more
 			text = longer
-		elif first.call(all[i]) == 2:
+		elif first.call(all[i]) == 3:
 			break   # a later sentence alone would hang in the air
 	return text
 
