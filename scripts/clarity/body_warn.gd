@@ -1085,7 +1085,7 @@ var _fog_last := Rect2()   # guard and memory: where the plate stood
 static func fog_spot(sz: Vector2, vs: Vector2, keep: Array, last: Rect2, taken: Callable, top := -1.0) -> Rect2:
 	var free := func(r: Rect2) -> bool:
 		return r.position.x >= 8.0 and r.end.x <= vs.x - 8.0 and not keep.any(func(k): return (k as Rect2).grow(6.0).intersects(r)) and not taken.call(r)
-	var first := vs.y * 0.13 - 21.0 if top < 0.0 else top
+	var first := Clarity.you_row(vs.y).x if top < 0.0 else top
 	var out := Rect2(Vector2(vs.x / 2.0 - sz.x / 2.0, first), sz)
 	for i in 12:
 		var y := first + 30.0 * i
