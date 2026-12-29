@@ -56,10 +56,10 @@ static func _plan(s: Node) -> Dictionary:
 	return s.control_plan(s.cp_mode, s.helm_manned or s.helm_empty_for < Defs.CP_HOLD_SECONDS)[1]
 
 
-## The row at a gun: "MAN GUN 3 · takes 2 SHIELDS", "" = it takes nothing.
+## The row at a gun: "MAN GUN 3 · switches off 2 SHIELDS", "" = nothing.
 static func row(s: Node, seat: String) -> String:
 	var off := price(s, seat)
-	return "" if off.is_empty() else " · takes " + HelmLines.parts(s, off)
+	return "" if off.is_empty() else " · switches off " + HelmLines.parts(s, off)
 
 
 ## P's choice, said only while a seat really takes from it.

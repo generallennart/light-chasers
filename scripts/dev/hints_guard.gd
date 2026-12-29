@@ -9578,7 +9578,7 @@ func _seat_price() -> String:
 	var row := str(_ctl.walk_info.get("acts", []))
 	var off := SeatFirst.price(s, "gun1")
 	await _snap("seat_price")
-	var want := "MAN GUN 1 · takes " + HelmLines.parts(s, off)
+	var want := "MAN GUN 1 · switches off " + HelmLines.parts(s, off)
 	print("[hints] at the gun: %s" % row)
 	if off.is_empty() or not want in row or "COMMAND DECK" in row or "TOO FEW" in row:
 		return "gun 1 costs %s, and the row reads %s" % [off.map(func(i): return s.types[i]), row]
@@ -9610,6 +9610,8 @@ func _seat_price() -> String:
 		await _wait(0.4)
 		var name: String = Defs.CP_MODES[s.cp_mode].name
 		var takes: bool = not SeatFirst.toll(s).off.is_empty()
+		if "GUNS OFF" in _ctl._volley_bar.head_now and _ctl._volley_bar.head_now != "GUNS OFF: NO COMMAND DECK":
+			return "the bridge is broken, and my guns read '%s'" % _ctl._volley_bar.head_now   # the ship bar's reason
 		if takes:
 			await _snap("seat_choice")
 		print("[hints] P: %s, takes %s, said %s" % [name, takes, lines])

@@ -7,7 +7,7 @@ extends RefCounted
 ## battery at the end.
 
 const SOON := 60.0        # s: the time turns amber
-const FIRST := ["THRUSTER", "GUN", "POINT DEFENCE", "SHIELD"]   # from the last to the first
+const FIRST := ["THRUSTER", "GUN", "PILOT GUN", "POINT DEFENCE", "SHIELD"]   # from the last to the first
 const OFF_BY := 0.15      # share: farther off than this, today's distance is said too
 const KINDS := 2          # so many kinds of part are named, the rest counted
 
@@ -95,8 +95,8 @@ static func back(s: Node) -> String:
 ## (vision, 25 Dec: one cause, one name): NO PILOT when somebody at the helm
 ## would turn it on, TOO FEW CREW when somebody flies and it is still too few.
 static func short_of(s: Node, i: int) -> String:
-	if s.helm_manned:
-		return "TOO FEW CREW"
+	if s.helm_manned:   # a lost bridge is the cause, as on the ship bar: no crew stands in for it
+		return "TOO FEW CREW" if s.lost_brain() < 0 else "NO " + ShipInterior.module_label(s.types[s.lost_brain()])
 	var at := [s.get_instance_id(), Engine.get_process_frames()]   # one plan a frame for all rows
 	if _manned_at != at:
 		_manned_at = at
@@ -126,7 +126,7 @@ static func parts(s: Node, which: Array) -> String:
 	var n := {}
 	for i: int in which:
 		var f := Defs.family(s.types[i])
-		var one: String = {"shield": "SHIELD", "pd": "POINT DEFENCE", "thruster": "THRUSTER", "medbay": "MEDBAY"}.get(f, "GUN" if Defs.MODULES[s.types[i]].has("weapon") else ShipInterior.part_name(s.types[i]))
+		var one: String = {"shield": "SHIELD", "pd": "POINT DEFENCE", "thruster": "THRUSTER", "medbay": "MEDBAY"}.get(f, ("PILOT GUN" if s.seat_of[i] == "helm" else "GUN") if Defs.MODULES[s.types[i]].has("weapon") else ShipInterior.part_name(s.types[i]))
 		n[one] = int(n.get(one, 0)) + 1
 	var said := n.keys()
 	said.sort_custom(func(a, b): return FIRST.find(a) > FIRST.find(b))   # what saves you first
