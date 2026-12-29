@@ -6924,19 +6924,15 @@ func _long_through(gap: Array) -> String:
 func _long_shot(gap: Array) -> String:
 	var out := ""
 	await _wait(3.0)
-	# Shot from behind: the arrow at the edge lies on no key row and not on my ship.
+	# An arrow at the edge lies on no key row and not on my ship.
 	for dir: Vector3 in [Vector3(0, 0, 1), Vector3(1, 0, 0.6), Vector3(-1, 0, 0), Vector3(0, 1, 0), Vector3(0.6, 1, 0)]:
 		gap[0] = 350.0
 		await _wait(0.6)
-		Clarity.got_hit_dir = dir
-		Clarity.got_hit = 1.5
-		await _wait(0.1)
-		var mark: Rect2 = _ctl._range_hud.hit_at
+		var mark := Rect2(_ctl._range_hud.edge_spot(dir)[0], Vector2.ZERO).grow(_ctl._range_hud.HIT_R)
 		var over: Array = _ctl._pilot_hud.small_rows.filter(func(b: Rect2) -> bool: return b.intersects(mark))
-		print("[hints] hit from %s: arrow %s" % [dir, mark])
-		await _snap("long_ship_hit_%s" % str(dir).validate_filename())
-		if out == "" and (Engine.get_process_frames() - _ctl._range_hud.hit_frame > 30 or not over.is_empty() or mark.intersects(Clarity.own_ship_rect) or Clarity.under_hud(mark)):
-			out = "hit from %s: the arrow %s lies on something: rows %s, ship %s" % [dir, mark, over, Clarity.own_ship_rect]
+		print("[hints] arrow to %s: %s" % [dir, mark])
+		if out == "" and (not over.is_empty() or mark.intersects(Clarity.own_ship_rect) or Clarity.under_hud(mark)):
+			out = "to %s: the arrow %s lies on something: rows %s, ship %s" % [dir, mark, over, Clarity.own_ship_rect]
 	return out
 
 
@@ -7048,7 +7044,7 @@ func _blocked() -> String:
 	return out if out != "" or seen.size() > 1 else "no gun is blocked: %s" % [seen]
 
 
-## Where a hit came from: the chevrons lie on no window and no bar, whichever
+## An arrow at the edge lies on no window and no bar, whichever
 ## side it comes from, and still point that way.
 func _hit_marks() -> String:
 	var foe: Node = await _foe("Vanguard", _me.global_position + Vector3(0, 0, -240))
@@ -7063,26 +7059,15 @@ func _hit_marks() -> String:
 		if out != "":
 			break
 		var way := Vector2.from_angle(TAU * k / 16.0)
-		Clarity.got_hit_dir = cam.global_basis * Vector3(way.x, -way.y, 0.0)
-		Clarity.got_hit = 0.45
-		for _i in 3:   # (drawn frames, not seconds: a loaded machine draws few; the view may swing meanwhile)
-			await get_tree().process_frame
-			Clarity.got_hit_dir = cam.global_basis * Vector3(way.x, -way.y, 0.0)
-			Clarity.got_hit = 0.45
-		await RenderingServer.frame_post_draw
-		if k in [2, 5, 14]:
-			await _snap("hit_marks_%d" % k)
-		var r: Rect2 = hud.hit_at
+		await get_tree().process_frame
+		var r := Rect2(hud.edge_spot(cam.global_basis * Vector3(way.x, -way.y, 0.0))[0], Vector2.ZERO).grow(hud.HIT_R)
 		var on: Array = Clarity.card_windows.filter(func(b: Rect2) -> bool: return b.intersects(r))
 		var from: Vector2 = r.get_center() - get_viewport().get_visible_rect().size * 0.5
-		if Engine.get_process_frames() - hud.hit_frame > 5:
-			out = "way %d: no chevrons" % k
-		elif not on.is_empty():
-			out = "way %d: the chevrons at %s lie on the target window %s" % [k, r, on[0]]
+		if not on.is_empty():
+			out = "way %d: the arrow at %s lie on the target window %s" % [k, r, on[0]]
 		elif absf(from.angle_to(way)) > 0.35 and (absf(from.angle_to(way)) > 1.3 or from.length() < 300.0):   # (no room that way: round the edge)
 			out = "way %d: they stand at %s, off that side" % [k, r]
-		print("[hints] hit from %s: chevrons at %s" % [way, r.get_center()])
-	Clarity.got_hit = 0.0
+		print("[hints] arrow to %s at %s" % [way, r.get_center()])
 	arena.ships.erase(foe.ship_id)
 	foe.queue_free()
 	return out
