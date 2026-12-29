@@ -334,7 +334,6 @@ func _refit_checks(b: Node) -> void:
 	now = arena.ships[id]
 	_rounds_kept(b)
 	_goods_stay(b)
-	_goods_stay(b)
 	_paid_once(b)
 	_by_hand(b)
 	_sooner(b)
