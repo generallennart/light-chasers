@@ -421,6 +421,7 @@ func _posts_look(rules: Node) -> void:
 const RAID_NEAR := 2500.0   # m from the Outpost that count as there
 const RAID_GAP := 90.0      # s with nobody there end a raid
 var _raids := {}            # team -> the raid it has on
+var _raid_t := 0.0          # when they were looked at last
 
 func _track_raids(rules: Node, t: float) -> void:
 	for team in econ.stats.size():
@@ -434,25 +435,40 @@ func _track_raids(rules: Node, t: float) -> void:
 				continue
 			var worth := 0.0
 			var ships := []
+			var orders := {}
 			for id in arena.ships:
 				var s = arena.ships[id]
 				if s.alive and s.team == team and rules._armed(s) and arena.same_system(s, b) \
 						and s.global_position.distance_to(b.global_position) < RAID_NEAR + b.radius:
 					worth += EconDefs.design_value(s.design)
 					ships.append(str(s.design.get("name", "?")))
+					orders[id] = str(rules._bot_state.get(id, {}).get("goal", "?"))
 			if on == null and worth > 0.0:
-				on = {"ot": ot, "from": t, "seen": t, "worth": 0.0, "ships": [], "hull0": _hull(b), "hull": 1.0, "vault": 1.0, "gone": -1.0}
+				on = {"ot": ot, "from": t, "seen": t, "worth": 0.0, "ships": [], "hull0": _hull(b), "hull": 1.0, "vault": 1.0, "gone": -1.0, "came": [], "orders": {}, "there": {}, "lost": 0}
 				_raids[team] = on
 			if on == null or on.ot != ot:
 				continue
 			if worth > 0.0:
 				on.seen = t
+			# Which order brought each ship, how long each order kept one there,
+			# and who did not leave alive.
+			for id in orders:
+				if not on.there.has(id):
+					on.came.append(orders[id])
+				on.orders[orders[id]] = on.orders.get(orders[id], 0.0) + t - _raid_t
+			for id in on.there:
+				if on.there[id] and not (arena.ships.has(id) and arena.ships[id].alive):
+					on.lost += 1
+				on.there[id] = orders.has(id)
+			for id in orders:
+				on.there[id] = true
 			if worth > on.worth:
 				on.worth = worth
 				on.ships = ships
 			on.hull = minf(on.hull, _hull(b))
 			var v: int = rules.vault_index(b)
 			on.vault = minf(on.vault, b.hp[v] / b.max_hp[v] if v >= 0 else 0.0)
+	_raid_t = t
 	for team in _raids.keys():
 		if t - float(_raids[team].seen) > RAID_GAP:
 			_raid_over(team)
@@ -464,6 +480,8 @@ func _raid_over(team: int) -> void:
 	print("[soak] RAID T%d on T%d min %.1f to %.1f: at most %d worth there (%s), Outpost hull %d -> %d %%, vault %d %%%s" % [team, on.ot,
 		on.from / 60.0, on.seen / 60.0, int(on.worth), ", ".join(on.ships), roundi(on.hull0 * 100.0), roundi(on.hull * 100.0), roundi(on.vault * 100.0),
 		", Outpost gone at min %.1f" % (on.gone / 60.0) if on.gone >= 0.0 else ""])
+	var kept: Array = on.orders.keys().map(func(o): return "%s %d s" % [o, int(on.orders[o])])
+	print("[soak] VISIT T%d on T%d min %.1f: came by %s, there by %s, %d of them lost there" % [team, on.ot, on.from / 60.0, ", ".join(on.came), ", ".join(kept), on.lost])
 	var b: Node = arena.match_rules.home_base(on.ot)
 	if b != null and on.gone < 0.0:
 		print("[soak] RUIN T%d's Outpost still works with (of): %s" % [on.ot, _parts_left(b)])
