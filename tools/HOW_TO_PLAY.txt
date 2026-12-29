@@ -27,7 +27,8 @@ has another one.
 - Friends in a fight have thin round corners; square ones are an enemy's.
 - Goods stay where they lie: loading something else no longer throws rockets out
   of the hold.
-- P says after each press what now gets the ship's points first.
+- P chooses what stays on when the crew is short; each press now says which
+  choice is on.
 - New lesson: HOLD YOUR OUTPOST (TRAINING).
 - The very first start prepares the game for a few minutes, once. The first jump
   no longer stops the picture.
