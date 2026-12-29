@@ -218,7 +218,9 @@ func _ready() -> void:
 	_notice.add_theme_constant_override("outline_size", 6)
 	_notice.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(_notice)
-	Net.settings_changed.connect(_show_notice)
+	Net.settings_changed.connect(func(said: String) -> void:
+		if said != "":
+			_show_notice(said))
 	_crew_overlay = preload("res://scripts/interior/crew_overlay.gd").new()
 	_crew_overlay.arena = arena
 	_crew_overlay.controller = self
