@@ -591,6 +591,8 @@ func _carrier_line(rules: Node, team: int, by: Node, t: float) -> void:
 			who = "%s of T%d (%s)" % [e.display_name(), e.team, rules._bot_state.get(id, {}).get("goal", "-")]
 	print("[soak] CARRIER of T%d's Core min %.1f: %s in system %d, %s, %.0f km to %s, %.0f m/s, cruise state %d, jump %.1f, hull %d %%, nearest enemy %s%s" % [team, t / 60.0, by.display_name(), here,
 		rules._bot_state.get(by.ship_id, {}).get("goal", "-"), by.global_position.distance_to(to) / 1000.0, "the vault" if way.is_empty() else "the gate", by.velocity.length(), by.cruise_state, by.jump_charge, roundi(_hull(by) * 100.0), who, " %.0f m off" % near if near < INF else ""])
+	print("[soak]    its engines %d %%, power %s, brain %d, helm %s, handover %s, held by %s" % [roundi(rules.engines_left(by) * 100.0), by.has_power(), by.count_brains(), by.inputs.get("helm", {}).get("move", "-"), rules._handovers.get(team, "-"),
+		arena.ships.values().filter(func(o): return o.alive and (o.tractor_on == "ship:%d" % by.ship_id or o.hook_on == "ship:%d" % by.ship_id)).map(func(o): return o.display_name())])
 	for id in arena.ships:
 		var o = arena.ships[id]
 		var st: Dictionary = rules._bot_state.get(id, {})
