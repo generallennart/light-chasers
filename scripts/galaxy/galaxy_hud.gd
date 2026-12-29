@@ -1347,6 +1347,9 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 			if k % 2 == 0:
 				draw_arc(centre, wz, TAU * k / 64.0, TAU * (k + 1) / 64.0, 4, Color(1.0, 0.62, 0.8, 0.9), 1.5, true)
 		_ml(centre, wz + 2.0, PhenomenaArt.STRANGE_WIND_NAME, 12, Color(1.0, 0.75, 0.87, 0.95), true, true)
+	if ph and ph.star_turned(sys):   # everywhere, so its name stands at the rim
+		draw_circle(centre, R * scale, Color(1.0, 0.5, 0.75, 0.12))
+		_ml(centre, R * scale + 2.0, PhenomenaArt.STRANGE_WIND_NAME, 12, Color(1.0, 0.75, 0.87, 0.95), true, true)
 	if Gen.star_of(sys).heat > 0.0:
 		var st0 := Gen.star_of(sys)
 		_ml(centre, st0.heat * scale + 4, "HEAT" if st0.kind != "hole" else "DISC", 12, Color(t.star, 0.8))

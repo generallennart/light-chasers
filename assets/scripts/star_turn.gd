@@ -1,12 +1,13 @@
 class_name StarTurn
 ## A star that a strange seed turns (Phenomena.seed_progress): flat plates of
-## crystal close over its fire, one after another from the side where it began,
+## crystal close over its fire, one after another from four places at once,
 ## until the ball has become a cut stone with corners. It shows by its outline
 ## and its greys, not by its hue. All of it closed = its wind eats ships.
 ## Drawing only; the star burns and kills as far out as before.
 
 const SHADER := preload("res://assets/shaders/star_turn.gdshader")
 const PLATES := 36
+const LAST := 6      # close together at the end, on every side
 static var _mesh: ArrayMesh
 
 
@@ -14,19 +15,15 @@ static var _mesh: ArrayMesh
 static func show_on(centre: Node3D, turned: float) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
+	# Its words name the wind from the moment the wind eats ships.
+	for c in centre.get_children():
+		if c is Label3D and c.has_meta("star_reach"):
+			c.text = PhenomenaArt.STRANGE_WIND_LINE if turned >= 1.0 else PhenomenaArt.STAR_LINE
 	var stars: Array = centre.get_children().filter(func(c: Node) -> bool: return c.has_meta("star_r"))
 	for n: Node3D in stars:
 		var stone := n.get_node_or_null("Stone") as MeshInstance3D
 		if stone == null:
-			stone = MeshInstance3D.new()
-			stone.name = "Stone"
-			stone.mesh = _plates()
-			stone.scale = Vector3.ONE * float(n.get_meta("star_r"))
-			stone.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			var m := ShaderMaterial.new()
-			m.shader = SHADER
-			m.render_priority = 2   # after the face light (1), which would veil it
-			stone.material_override = m
+			stone = make(float(n.get_meta("star_r")), 0.0)
 			n.add_child(stone)
 			# The fire's light goes with the fire.
 			for c in n.get_children():
@@ -42,6 +39,21 @@ static func show_on(centre: Node3D, turned: float) -> void:
 				if c.name == "Face":
 					c.visible = turned < 1.0
 				c.material_override.set_shader_parameter("strength", float(c.get_meta("was")) * lerpf(1.0, 0.3, turned * turned))
+
+
+## The closed stone alone, for a star that was strange from the start.
+static func make(r: float, turned := 1.0) -> MeshInstance3D:
+	var stone := MeshInstance3D.new()
+	stone.name = "Stone"
+	stone.mesh = _plates()
+	stone.scale = Vector3.ONE * r
+	stone.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var m := ShaderMaterial.new()
+	m.shader = SHADER
+	m.render_priority = 2   # after the face light (1), which would veil it
+	m.set_shader_parameter("turned", turned)
+	stone.material_override = m
+	return stone
 
 
 ## A ball cut flat on PLATES sides, one unit in radius to its flats. Each corner
@@ -60,9 +72,12 @@ static func _plates() -> ArrayMesh:
 		if out.all(func(o: Vector3) -> bool: return o.angle_to(d) > 0.27):
 			out.append(d)
 			far.append(rng.randf_range(1.02, 1.1))
-	var start := Vector3(0.35, 0.4, 0.85).normalized()
+	# It begins in four places far apart, so from any side one sees some of it
+	# closed and some still burning until the end.
+	var near := func(i: int) -> float:
+		return [Vector3(1, 1, 1), Vector3(-1, -1, 1), Vector3(-1, 1, -1), Vector3(1, -1, -1)].map(func(q: Vector3) -> float: return out[i].dot(q)).max()
 	var order := range(PLATES)
-	order.sort_custom(func(i: int, j: int) -> bool: return out[i].dot(start) > out[j].dot(start))
+	order.sort_custom(func(i: int, j: int) -> bool: return near.call(i) > near.call(j))
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for i in PLATES:
@@ -90,7 +105,7 @@ static func _plates() -> ArrayMesh:
 		var mid := Vector3.ZERO
 		for p in face:
 			mid += p / face.size()
-		var note := Color(rng.randf(), float(order.find(i)) / PLATES, 0.0)
+		var note := Color(rng.randf(), minf(float(order.find(i)) / (PLATES - LAST), 1.0), 0.0)
 		for k in face.size():
 			var tri := [mid, face[(k + 1) % face.size()], face[k]]
 			if (tri[1] - tri[0] as Vector3).cross(tri[2] - tri[0]).dot(out[i]) > 0.0:   # clockwise from outside
@@ -100,6 +115,19 @@ static func _plates() -> ArrayMesh:
 				st.set_uv(Vector2(0.0 if q == 0 else 1.0, 0.0))
 				st.set_normal(out[i])
 				st.add_vertex(tri[q])
+			# Its broken edge, down into the fire: a plate, no sheet of paper.
+			var a := face[k]
+			var b := face[(k + 1) % face.size()]
+			var side_out := (b - a).cross(out[i])
+			if side_out.dot(a - mid) < 0.0:
+				side_out = -side_out
+			a *= 0.997   # a hair under the rim, or the two show in patches
+			b *= 0.997
+			for v: Vector3 in [a, b, b * 0.9, a, b * 0.9, a * 0.9]:
+				st.set_color(Color(note.r, note.g, 1.0))
+				st.set_uv(Vector2(0.97 if v == a or v == b else 0.5, 0.0))
+				st.set_normal(side_out.normalized())
+				st.add_vertex(v)
 	_mesh = st.commit()
 	return _mesh
 
