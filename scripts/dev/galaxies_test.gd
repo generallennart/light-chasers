@@ -123,6 +123,75 @@ static func nothing_lost() -> Array:
 	return out
 
 
+## What the screen says by itself (cold run, 29 Dec): homes with other numbers of
+## gates, a kept system that becomes a home, bot teams that are off; lock and dice
+## stand only where the mouse or the choice is.
+func _told() -> void:
+	_p.open(GalaxyLib.fresh(4711, 4, 2))
+	await _pics()
+	var free: Array = range(4).filter(func(i): return not SystemEdit.is_home(_p.recipe, i))
+	_ok("a rolled galaxy: no word about gates", _p._fact_l.text == "" and not _p._sign.visible)
+	var h: int = _p.recipe.homes[0]
+	var lane: Array = _p.recipe.lanes.filter(func(l): return h in [int(l[0]), int(l[1])])[0]
+	_p.toggle_lane(int(lane[0]), int(lane[1]))
+	await _pics()
+	_ok("one gate against two is a white fact: '%s'" % SystemEdit.gates_fact(_p.recipe), "'s home has 1 gate, " in SystemEdit.gates_fact(_p.recipe))
+	_ok("  and stands there: '%s'" % _p._fact_l.text, _p._fact_l.text != "" and not _p.buttons.play.disabled)
+	await _shot("9_gates")
+	_p.undo()
+	await _pics()
+	await _click(_on_map(_p.at(free[1])))
+	await _mouse(_on_map(Vector2(3, 3)), null)
+	_ok("lock and dice only at the chosen one", range(4).filter(func(i): return _p._handy(i)) == [free[1]] and _p._hit(_p.dice_at(free[0]).get_center())[0] == "")
+	await _click(_on_map(_p.lock_at(free[0]).get_center()))
+	_ok("the mouse brings another's lock", _p.kept.has(free[0]))
+	await _mouse(_on_map(Vector2(3, 3)), null)
+	await _shot("10_kept")
+	var type_was: String = _p.recipe.systems[free[0]].type
+	await _press("teams4")
+	_ok("a kept system that becomes a home is said: '%s'" % _p.status, "home now" in _p.status and ("come back" in _p.status) == (_p.recipe.systems[free[0]].type == type_was) and ("too deadly" in _p.status) != ("come back" in _p.status))
+	if "come back" in _p.status:
+		await _press("teams2")
+	await _pics()
+	await _shot("11_homes")
+	_p.open(GalaxyLib.set_type(GalaxyLib.fresh(4711, 4, 2), free[0], "red_giant"))
+	_p.kept[free[0]] = true
+	var clouds := func() -> Array: return SystemEdit.fitted(SystemEdit.look(_p.recipe, free[0]).s).map(func(sh): return snappedf(sh.r, 0.01))
+	var own: Array = clouds.call()
+	await _press("teams4")
+	_ok("a mild one keeps its type: '%s'" % _p.status, "all homes have the same clouds" in _p.status)
+	await _press("teams2")
+	_ok("  and its own clouds come back as said", SystemEdit.is_home(_p.recipe, free[0]) or clouds.call() == own)
+	# Nobody's words lie on another system or its team's plate.
+	var on := 0
+	for n in 60:
+		_p.recipe = GalaxyLib.fresh(900 + n, 3 + n % 3, 2 if n % 2 == 0 else mini(3 + n % 3, 4))
+		var sides := _p.label_sides()
+		for i in _p.recipe.systems.size():
+			for o in _p.recipe.systems.size():
+				if o != i and _p.solid(o).any(func(r): return r.intersects(_p.label_box(i, sides[i]))):
+					on += 1
+	_ok("words on another system: %d in 60 galaxies (one has no room at all)" % on, on <= 1)
+	_p.open(GalaxyLib.fresh(4711, 4, 4))
+	await _pics()
+	var bots: bool = Net.settings.get("galaxy_bots", false)
+	Net.settings.galaxy_bots = false
+	_p._refresh()
+	_ok("bot teams off: said beside PLAY, PLAY stays", _p._empty_l.visible and not _p.buttons.play.disabled)
+	await _press("bots")
+	_ok("one press turns them on", Net.settings.galaxy_bots and not _p._empty_l.visible)
+	Net.settings.galaxy_bots = bots
+	# One home far better placed is advice with a sign.
+	var ore: Array = []
+	for k in GalaxyLib.MORE_MAX:
+		ore.append([cos(k) * 0.6, sin(k) * 0.6, "ferrite", true])
+	var g := GalaxyLib.fresh(4711, 4, 2)
+	_p.open(SystemEdit.with_place(g, int(g.homes[0]), "more_ore", "", ore))
+	await _pics()
+	_ok("eight rich fields more: advice, '%s'" % _p._fact_l.text, _p._sign.visible and _p._fact_l.text.begins_with("HOMES DIFFER A LOT") and not _p.buttons.play.disabled)
+	await _shot("12_apart")
+
+
 func run(menu: Control, dir: String) -> void:
 	var lost := nothing_lost()
 	_ok("a piece by hand takes nothing away: %s" % [lost], lost.is_empty())
@@ -216,8 +285,27 @@ func run(menu: Control, dir: String) -> void:
 	else:
 		await _press("open Test galaxy")
 	await _shot("6_saved")
+	await _told()
+	await _press("open Test galaxy")
+	if _p.ask.visible:
+		await _click(_p.ask.buttons.drop.get_global_rect().get_center())
+	await _pics()
 	_tree.root.set_meta("galaxies_test", self)   # the menu that held it goes away
+	# PLAY on a changed galaxy without a name: asks, takes the name, goes on.
+	var name_was: String = _p.recipe.systems[0].name
+	_p._sys_name.text = "Newname"
+	_p.picked = 0
+	_p._sys_name.text_submitted.emit("Newname")
+	saved = _types()
+	await _pics()
+	_p.name_edit.text = ""
 	await _press("play")
+	_ok("PLAY asks first", _p.ask.visible and _p.recipe.systems[0].name != name_was)
+	await _click(_p.ask.buttons.save.get_global_rect().get_center())
+	await _frames(3)
+	_ok("no name: PLAY waits and says so", _p.status.contains("then it goes on") and _p.name_edit.has_focus())
+	_p.name_edit.text = "Test galaxy"
+	_p.name_edit.text_submitted.emit("Test galaxy")   # Enter
 	await _kept(saved)
 	printerr("GALAXIES TEST %s" % ("PASS" if _fails == 0 else "FAIL (%d)" % _fails))
 	_tree.quit(0 if _fails == 0 else 1)
@@ -257,4 +345,6 @@ func _kept(types: Array) -> void:
 	var got := GalaxyLib.load_named("Played")
 	_ok("the end board keeps the map", got[1] == "")
 	if got[1] == "":
-		_ok("the same map", GalaxyGen.generate(0, {"recipe": got[0]}, 2).systems.map(func(s): return hash(var_to_str(s.rocks.size())) + int(s.seed)) == galaxy.data.systems.map(func(s): return hash(var_to_str(s.rocks.size())) + int(s.seed)))
+		# (A match lays a nest's own rocks, which hold nothing: nest_rock.gd.)
+		var sum := func(x: Dictionary) -> Array: return [int(x.seed), x.rocks.filter(func(q): return str(q[2]) != "").size()]
+		_ok("the same map", GalaxyGen.generate(0, {"recipe": got[0]}, 2).systems.map(sum) == galaxy.data.systems.map(sum))

@@ -28,6 +28,8 @@ const TRAY := {"cloud": ["Cloud", "Hides ships, slows them or holds back their s
 	"station": ["Exchange", "Buys and sells. One in a system, never in a home."],
 	"nest": ["Pirate nest", "Pirates live here and raid. Never in a home."]}
 const NESTS_MAX := 3
+const NESTS_APART := 0.09   # system radii: their signs and names side by side
+const RIM := 1.12   # so far out a cloud in hand still snaps inside
 const HINT := "Drag a piece to move it, turn the wheel to size it. You never set a height: clouds fill it from top to bottom."
 
 static var _hinted := false
@@ -649,6 +651,9 @@ func _dragged() -> void:
 				places["station"] = [to.x, to.y]
 			"nest":
 				_own_nests()
+				var others: Array = places.nests.duplicate()
+				others.remove_at(held[1])
+				to = _beside(to, others)
 				places.nests[held[1]] = [to.x, to.y]
 
 
@@ -809,7 +814,8 @@ func _carried_shape() -> Dictionary:
 
 func _put_down() -> void:
 	var q := _off_map(_mouse)
-	if q.length() > 0.98 or s.is_empty():
+	# A cloud is drawn inside the rim wherever the mouse is: it is laid where it is drawn.
+	if q.length() > (RIM if _carry in ["cloud", "belt"] else 1.0) or s.is_empty():
 		_say("Inside the circle, please.")
 		return
 	q = q.limit_length(0.95)
@@ -834,10 +840,21 @@ func _put_down() -> void:
 			return
 		"nest":
 			_own_nests()
+			q = _beside(q, places.nests)
 			places.nests.append([q.x, q.y])
 			_change(_with_places(recipe().systems[index].get("trader", false)), "PIRATE NEST: added")
 			return
 	_commit("Added")
+
+
+## The nearest spot round the star that is clear of the other nests.
+static func _beside(q: Vector2, others: Array) -> Vector2:
+	for k in 60:
+		var by := 0.03 * ceili(k * 0.5) * (1.0 if k % 2 == 0 else -1.0)
+		var to := q.rotated(by / maxf(q.length(), 0.2))
+		if not others.any(func(o): return Vector2(o[0], o[1]).distance_to(to) < NESTS_APART):
+			return to
+	return q
 
 
 func _ring_here() -> Dictionary:
@@ -1147,7 +1164,7 @@ func _draw_map() -> void:
 				map.draw_rect(Rect2(at - Vector2(big, big) - Vector2(2, 2), Vector2(big + 2, big + 2) * 2.0), Color.WHITE)
 				map.draw_rect(Rect2(at - Vector2(big, big), Vector2(big, big) * 2.0), Color("17324d"))
 			taken.append(Rect2(at - Vector2(9, 9), Vector2(18, 18)))
-	if _carry != "" and _off_map(_mouse).length() < 1.0:
+	if _carry != "" and _off_map(_mouse).length() < (RIM if _carry in ["cloud", "belt"] else 1.0):
 		_draw_carried(u)
 	# Marks: the same badges as in the ship builder.
 	_mark_hits = []
@@ -1494,6 +1511,9 @@ func _fill_checks() -> void:
 		panel._label(_checks, "Clouds and rock cover %d %%%s" % [roundi(cov * 100.0), good if not s.homes.is_empty() or s.lane.get("rolled", true) else ""], 14)
 	var worlds := pieces().filter(func(p): return p[0] in ["world", "more_world"]).size()
 	panel._label(_checks, "%d world%s, %d gate%s" % [worlds, "" if worlds == 1 else "s", s.jumps.size(), "" if s.jumps.size() == 1 else "s"], 14)
+	var nests := pieces().filter(func(p): return p[0] == "nest").size()
+	if nests > 0:
+		panel._label(_checks, "%d pirate nest%s" % [nests, "" if nests == 1 else "s"], 14)
 	if places.has("site") and s.has("sites") and not s.has("site_lost"):
 		panel._label(_checks, "No landing site: you took it away" if places.site == LandingSites.NONE else "Landing site: your choice", 14)
 		_button(_checks, "site_by_game", "Let the game pick one", site_by_game, "", BLUE, 14)

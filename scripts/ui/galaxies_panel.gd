@@ -27,6 +27,10 @@ var kept := {}                # system index -> true: ROLL SYSTEMS leaves it alo
 var pics := []                # per system {tex, R, star, heat, col, worlds, gates, outposts, cool}
 var pic_keys := []            # what each picture shows (a changed system's old one is not drawn)
 var status := ""
+var _sign: Control
+var _fact_l: Label
+var _empty_l: Label
+var _then := Callable()   # what waits for the galaxy to have a name
 var map: Control
 var ask: AskBox
 var inside: SystemEditor       # open over this screen: one system from within
@@ -185,6 +189,26 @@ func set_type(t: String) -> void:
 		change(GalaxyLib.set_type(recipe, picked, t), "%s is now: %s%s" % [recipe.systems[picked].name, Gen.TYPES[t].name, _homes_too([picked])])
 
 
+## A system you kept or changed by hand that is a home now: said, with what
+## became of its clouds.
+func _now_homes(was: Dictionary, r: Dictionary, back := "") -> String:
+	var out := ""
+	for t in r.homes.size():
+		var i := int(r.homes[t])
+		if i >= was.systems.size() or SystemEdit.is_home(was, i):
+			continue
+		var s: Dictionary = r.systems[i]
+		var by_hand: bool = kept.has(i) or s.has("places") or s.has("regions")
+		if by_hand and str(s.type) != str(was.systems[i].type):
+			out += ". %s is %s's home now and a %s: a %s is too deadly for a home. Undo brings it back" % [s.name, Clarity.TEAM_NAMES[t],
+				str(Gen.TYPES[s.type].name).to_lower(), str(Gen.TYPES[was.systems[i].type].name).to_lower()]
+		elif s.has("regions"):
+			out += ". %s is %s's home now and keeps your clouds" % [s.name, Clarity.TEAM_NAMES[t]]
+		elif by_hand:
+			out += ". %s is %s's home now: all homes have the same clouds%s" % [s.name, Clarity.TEAM_NAMES[t], back]
+	return out
+
+
 ## Homes share their clouds: a change at one shows at all of them, so say it.
 func _homes_too(at_systems: Array) -> String:
 	if recipe.has("home_regions") or not at_systems.any(func(i): return SystemEdit.shared(recipe, i)):
@@ -197,7 +221,8 @@ func set_home(t: int) -> void:
 	if not ST.home_ok(str(s.type)):
 		_say("Too deadly for a home: %s." % Gen.TYPES[s.type].name)
 	elif int(recipe.homes[t]) != picked:
-		change(GalaxyLib.set_home(recipe, t, picked), "%s starts at %s" % [Clarity.TEAM_NAMES[t], s.name])
+		var r := GalaxyLib.set_home(recipe, t, picked)
+		change(r, "%s starts at %s%s" % [Clarity.TEAM_NAMES[t], s.name, _now_homes(recipe, r)])
 
 
 func toggle_lane(a: int, b: int) -> void:
@@ -213,13 +238,13 @@ func resize_to(systems: int, teams: int) -> void:
 	for i in kept.keys():
 		if i >= r.systems.size():
 			kept.erase(i)
-	change(r, "%d systems, %d teams" % [r.systems.size(), teams])
+	change(r, "%d systems, %d teams%s" % [r.systems.size(), teams, _now_homes(recipe, r, ". With fewer teams its own come back")])
 
 
 func save() -> bool:
 	var why := GalaxyLib.save(recipe, name_edit.text)
 	if why != "":
-		_say("Not saved: %s." % why)
+		_say("Not saved: %s%s." % [why, ". Type it and press Enter, then it goes on" if _then.is_valid() else ""])
 		if name_edit.text.strip_edges() == "":
 			name_edit.grab_focus()
 		return false
@@ -227,6 +252,10 @@ func save() -> bool:
 	_worked = false
 	_fill_list()
 	_say("Saved. The menu's Galaxy list has it too.")
+	if _then.is_valid():   # PLAY (or whatever asked) waited for the name
+		var go := _then
+		_then = Callable()
+		go.call()
 	return true
 
 
@@ -252,8 +281,11 @@ func _sure(then: Callable) -> void:
 		return
 	ask.ask("SAVE THIS GALAXY?", "You changed it since the last save.", [["save", "Save"], ["drop", "Don't save"], ["back", "Go on here"]], "back")
 	var a: String = await ask.answered
-	if a == "drop" or (a == "save" and save()):
+	if a == "drop":
 		then.call()
+	elif a == "save":
+		_then = then   # save() calls it, now or once there is a name
+		save()
 
 
 func leave() -> void:
@@ -288,6 +320,7 @@ func _key(i: int) -> String:
 
 
 func _changed() -> void:
+	_then = Callable()   # you went on here
 	picked = clampi(picked, 0, recipe.systems.size() - 1)
 	_refresh()
 	if not is_inside_tree() or is_instance_valid(inside):
@@ -314,7 +347,7 @@ static func _make(r: Dictionary) -> Array:
 	# A galaxy cut in two can't be generated for play; its pictures can.
 	var g := Gen.generate(0, {"recipe": r}, 2)
 	var out: Array = []
-	var uneven := SystemCheck.homes_equal(g)
+	var uneven := SystemEdit.homes_apart(g)
 	for s in g.systems:
 		var mk: Array = Gen.region_mask(s, 72)
 		var im := Image.create(72, 72, false, Image.FORMAT_RGBA8)
@@ -411,6 +444,15 @@ func lock_at(i: int) -> Rect2:
 	return Rect2(at(i) + Vector2(-DISC * 0.62 - 26, -DISC - 8), Vector2(26, 26))
 
 
+## Whose lock and dice stand there: the picked system's and the one under the
+## mouse. On all of them they lay on their neighbours' words (29 Dec).
+func _handy(i: int) -> bool:
+	if i == picked:
+		return true
+	var under := _system_under(_mouse)
+	return i == under if under >= 0 else dice_at(i).has_point(_mouse) or lock_at(i).has_point(_mouse)
+
+
 func _system_under(p: Vector2) -> int:
 	for i in recipe.systems.size():
 		if p.distance_to(at(i)) < DISC:
@@ -431,6 +473,54 @@ func _words(c: Vector2, t: String, size: int, col: Color) -> void:
 	map.draw_string(_font, c + Vector2(-140, 0), t, HORIZONTAL_ALIGNMENT_CENTER, 280, size, col)
 
 
+func _line(i: int) -> String:
+	var type := str(recipe.systems[i].type)
+	return "%s · hostility %d" % [Gen.TYPES[type].name, ST.hostility(type)]
+
+
+## Where the words under a system stand.
+func label_box(i: int, at_side: Vector2) -> Rect2:   # x aside, y 1 = kind and hostility on two lines
+	var line := _line(i) if at_side.y == 0.0 else _line(i).get_slice(" · ", 0)
+	var wide := maxf(_font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x, _font.get_string_size(str(recipe.systems[i].name), HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x + 40.0) + 10.0
+	return Rect2(at(i) + Vector2(at_side.x - wide * 0.5, DISC + 4), Vector2(wide, (52 if _pic(i).get("cool", "") != "" else 38) + 16.0 * at_side.y))
+
+
+## What no other system's words may lie on: its disc, and its teams' plates.
+func solid(i: int) -> Array:
+	var c := at(i)
+	var teams: int = recipe.homes.filter(func(h): return int(h) == i).size()
+	return [Rect2(c - Vector2(DISC, DISC) * 0.9, Vector2(DISC, DISC) * 1.8), Rect2(c + Vector2(-DISC * 0.5, -DISC), Vector2(DISC, DISC)), Rect2(c + Vector2(-31, -DISC - 4 - 20 * teams), Vector2(62, 20 * teams))]
+
+
+## How far each system's words step aside so that they lie on nothing (vision, 29 Dec).
+func label_sides() -> Array:
+	var out: Array = []
+	var taken: Array = []
+	for i in recipe.systems.size():
+		var best := Vector2.ZERO
+		var least := INF
+		for k in 74:   # aside first, then on two lines
+			var by := Vector2(6.0 * ceili((k % 37) * 0.5) * (1.0 if k % 2 == 0 else -1.0), k / 37)
+			var box := label_box(i, by)
+			var bad := 0.0
+			for o in recipe.systems.size():
+				if o != i:
+					for r: Rect2 in solid(o):
+						bad += box.intersection(r).get_area()
+			for r: Rect2 in taken:
+				bad += box.intersection(r).get_area()
+			if box.position.x < 2.0 or box.end.x > map.size.x - 2.0:
+				bad += 500.0
+			if bad < least - 1.0:
+				least = bad
+				best = by
+			if bad == 0.0:
+				break
+		out.append(best)
+		taken.append(label_box(i, best))
+	return out
+
+
 func _draw_map() -> void:
 	map.draw_rect(Rect2(Vector2.ZERO, map.size), Color(0.015, 0.022, 0.045))
 	var over := _system_under(_mouse)
@@ -445,6 +535,7 @@ func _draw_map() -> void:
 	if _drag_from >= 0 and over != _drag_from:
 		map.draw_line(at(_drag_from), at(over) if over >= 0 else _mouse, PALE, 3.0, true)
 	var off: Array = GalaxyLib.cut_off(recipe)[0]
+	var sides := label_sides()
 	for i in recipe.systems.size():
 		var c := at(i)
 		var s: Dictionary = recipe.systems[i]
@@ -461,17 +552,24 @@ func _draw_map() -> void:
 				map.draw_rect(Rect2(q, Vector2(w, 18)), Clarity.TEAM_GLOW[h], false, 1.5)
 				map.draw_string(_font, q + Vector2(0, 14), Clarity.TEAM_NAMES[h], HORIZONTAL_ALIGNMENT_CENTER, w, 13, Color.WHITE)
 				n += 1
-		_words(c + Vector2(0, DISC + 19), str(s.name), 17, Color.WHITE)
-		var lv := ST.hostility(s.type)
-		var line := "%s · hostility %d" % [t.name, lv]
-		var wide := _font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 10.0
-		map.draw_rect(Rect2(c + Vector2(-wide * 0.5, DISC + 24), Vector2(wide, 16)), Color(0.015, 0.022, 0.045, 0.9))   # no lane through the words
-		_words(c + Vector2(0, DISC + 36), line, 13, Color(0.78, 0.83, 0.92))
+		var w: Vector2 = c + Vector2(sides[i].x, DISC)
+		_words(w + Vector2(0, 19), str(s.name), 17, Color.WHITE)
+		var y := 36.0
+		for line in (Array(_line(i).split(" · ")) if sides[i].y > 0.0 else [_line(i)]):
+			var wide := _font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 10.0
+			map.draw_rect(Rect2(w + Vector2(-wide * 0.5, y - 12.0), Vector2(wide, 16)), Color(0.015, 0.022, 0.045, 0.9))   # no lane through the words
+			_words(w + Vector2(0, y), line, 13, Color(0.78, 0.83, 0.92))
+			y += 16.0
 		var cool: String = _pic(i).get("cool", "")
 		if cool != "" and cool != str(t.name):
-			_words(c + Vector2(0, DISC + 52), cool, 13, PALE)
-		_draw_dice(dice_at(i))
-		_draw_lock(lock_at(i), kept.has(i))
+			_words(w + Vector2(0, y), cool, 13, PALE)
+		if kept.has(i) and not _handy(i):   # kept: a small lock before the name
+			var x := _font.get_string_size(str(s.name), HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x * 0.5 + 12.0
+			_draw_bow(w + Vector2(-x, 14), 0.75, true, PALE)
+	for i in recipe.systems.size():   # over everything else
+		if _handy(i):
+			_draw_dice(dice_at(i))
+			_draw_lock(lock_at(i), kept.has(i))
 
 
 func _draw_dice(r: Rect2) -> void:
@@ -487,9 +585,13 @@ func _draw_lock(r: Rect2, on: bool) -> void:
 	map.draw_rect(r, PALE.darkened(0.55) if on else (Color(0.16, 0.25, 0.38) if not hot else BLUE.darkened(0.3)))
 	map.draw_rect(r, PALE if on else BLUE, false, 1.5)
 	var c := r.get_center()
-	map.draw_rect(Rect2(c + Vector2(-6, -1), Vector2(12, 8)), Color.WHITE)
-	# Shut = kept; open bow = free.
-	map.draw_arc(c + Vector2(0 if on else 4, -2), 4.0, PI, TAU, 10, Color.WHITE, 2.0, true)
+	_draw_bow(c, 1.0, on, Color.WHITE)
+
+
+## Shut = kept; open bow = free.
+func _draw_bow(c: Vector2, k: float, on: bool, col: Color) -> void:
+	map.draw_rect(Rect2(c + Vector2(-6, -1) * k, Vector2(12, 8) * k), col)
+	map.draw_arc(c + Vector2(0 if on else 4, -2) * k, 4.0 * k, PI, TAU, 10, col, 2.0 * k, true)
 
 
 # --- Mouse and keys --------------------------------------------------------------
@@ -497,6 +599,8 @@ func _draw_lock(r: Rect2, on: bool) -> void:
 ## What lies under the mouse: [kind, index].
 func _hit(p: Vector2) -> Array:
 	for i in recipe.systems.size():
+		if not _handy(i):
+			continue
 		if dice_at(i).has_point(p):
 			return ["dice", i]
 		if lock_at(i).has_point(p):
@@ -635,6 +739,10 @@ func _build() -> void:
 			_say("Can't paste: %s." % got[1])
 		else:
 			_sure(func(): open(got[0], "Pasted: %s" % got[0].title)), "Opens a galaxy from a code you copied.")
+	_empty_l = _label(top, "", 14, Color.WHITE)
+	_button(top, "bots", "Turn them on", func():
+		Net.settings.galaxy_bots = true
+		_refresh(), "Teams without players are flown by bots, as with Bot teams on the menu's page.")
 	_button(top, "play", "PLAY", _on_play, "Start a match in this galaxy. Friends on your network can join.", Color("4fd18b"), 18).custom_minimum_size.x = 110
 	_button(top, "back", "Back (Esc)", leave)
 	var mid := _row(v, 10)
@@ -673,6 +781,17 @@ func _build() -> void:
 	_fix = _button(say, "fix", "Fix: add the shortest lane", func():
 		var l: Array = GalaxyLib.cut_off(recipe)[1]
 		toggle_lane(l[0], l[1]), "", STOP)
+	# Always this high: the map above must not jump when a line comes.
+	var facts := _row(cen, 6)
+	facts.custom_minimum_size.y = 20
+	_sign = Control.new()
+	_sign.custom_minimum_size = Vector2(18, 18)
+	_sign.draw.connect(func():   # an outline: advice, nothing is in danger
+		_sign.draw_polyline(PackedVector2Array([Vector2(9, 2), Vector2(17, 17), Vector2(1, 17), Vector2(9, 2)]), PALE, 1.5, true)
+		_sign.draw_line(Vector2(9, 7), Vector2(9, 12), PALE, 1.8)
+		_sign.draw_line(Vector2(9, 14), Vector2(9, 15.6), PALE, 1.8))
+	facts.add_child(_sign)
+	_fact_l = _label(facts, "", 14)
 	var bar := _row(cen, 6)
 	_label(bar, "Teams")
 	for n in [2, 3, 4]:
@@ -721,6 +840,8 @@ func _build() -> void:
 	right.add_child(_sys_pic)
 	_button(right, "inside", "CHANGE INSIDE", open_inside, "", PALE, 17)
 	_sys_line = _label(right, "", 16, Color.WHITE)
+	_sys_line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART   # "VERY DANGEROUS" pushed the page over its edge
+	_sys_line.custom_minimum_size.x = 300
 	_sys_note = _label(right, "", 14)
 	_sys_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_sys_note.custom_minimum_size.x = 300
@@ -813,11 +934,22 @@ func _refresh() -> void:
 	var uneven := ""   # fair or not is the player's call, but never without being told
 	for i in recipe.systems.size():
 		uneven = str(_pic(i).get("uneven", "")) if uneven == "" else uneven
-	if stop == "" and status == "" and uneven != "":
-		_status_l.text = uneven
-	_status_l.add_theme_color_override("font_color", STOP if stop != "" else (PALE if _status_l.text == uneven else Color(0.86, 0.9, 1.0)))
+	_status_l.add_theme_color_override("font_color", STOP if stop != "" else Color(0.86, 0.9, 1.0))
+	# Homes may differ (G, 29 Dec): the gates are a plain fact, a sign only where
+	# one home is far better placed.
+	var fact := SystemEdit.gates_fact(recipe)
+	_sign.visible = uneven != ""
+	_fact_l.text = uneven if uneven != "" else fact
+	_fact_l.add_theme_color_override("font_color", PALE if uneven != "" else Color.WHITE)
+	_fact_l.tooltip_text = fact
 	_fix.visible = stop != "" and not GalaxyLib.cut_off(recipe)[0].is_empty()
 	buttons.play.disabled = stop != ""
+	buttons.play.tooltip_text = stop if stop != "" else "Start a match in this galaxy. Friends on your network can join."
+	# A match without an enemy is fine (practice), but never a surprise.
+	var alone: bool = not Net.settings.get("galaxy_bots", false) and not Net.settings.get("together", false)
+	_empty_l.text = "Bot teams are off: %s" % ("nobody plays RED" if recipe.homes.size() == 2 else "nobody plays the others") if alone else ""
+	_empty_l.visible = alone
+	buttons.bots.visible = alone
 	buttons.undo.disabled = _undo.is_empty()
 	buttons.redo.disabled = _redo.is_empty()
 	for n in [2, 3, 4]:

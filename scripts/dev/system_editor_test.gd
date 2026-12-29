@@ -290,6 +290,29 @@ func _tray() -> void:
 	await _click(_at(Vector2(0.0, -0.8)))
 	await _wait()
 	_ok("a new rock ring", _e.shapes.size() == 2 and str(_e.shapes[1].kind) == "belt" and absf(_e.shapes[1].r - 0.8) < 0.02)
+	# A nest on a nest lands beside it; a cloud held past the rim lies where it is drawn.
+	var kept_now := var_to_str(_p.recipe)
+	for k in 2:
+		_e.held = []
+		_e._refresh()
+		await _frames(2)
+		await _button("add_nest")
+		await _click(_at(Vector2(-0.55, 0.0)))
+		await _wait()
+	_e.held = []
+	_e._refresh()
+	await _frames(2)
+	var ns: Array = _e.places.nests.slice(-2)
+	_ok("two nests at one click spot stand apart", Vector2(ns[0][0], ns[0][1]).distance_to(Vector2(ns[1][0], ns[1][1])) > 0.08)
+	_ok("and the page counts them", _e.find_children("*", "Label", true, false).any(func(l): return l.text == "%d pirate nests" % _e.places.nests.size()))
+	var had: int = _e.shapes.size()
+	await _button("add_cloud")
+	await _click(_at(Vector2(0.0, 1.03)))
+	await _wait()
+	_ok("a cloud just past the rim is laid inside", _e.shapes.size() == had + 1 and _e.shapes[-1].r + _e.shapes[-1].w <= 1.001)
+	while var_to_str(_p.recipe) != kept_now and _e._steps > 0:
+		_e.undo()
+		await _wait()
 	# (A system without a world to stand on gets a dwarf planet for the landing
 	# site; it goes when a better world is there, so only these are counted.)
 	var oceans := func() -> int: return _e.s.planets.filter(func(q): return str(q[3]) == "ocean").size()

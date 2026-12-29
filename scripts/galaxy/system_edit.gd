@@ -7,10 +7,11 @@ class_name SystemEdit
 ## Shapes here are in the system's own frame (angles as you see them on the
 ## map); in the recipe the homes' shapes stand in the frame all homes share.
 
+const HomeMarks := preload("res://scripts/galaxy/home_marks.gd")
 const Gen := preload("res://scripts/galaxy/galaxy_gen.gd")
 const TITLES := {"no_way_out": "NO WAY OUT", "no_way_in": "NO WAY IN", "long_way": "LONG WAY IN", "in_burn": "TOO CLOSE TO THE STAR",
 	"overlap": "ON TOP OF EACH OTHER", "region_small": "TOO LITTLE COVER", "region_big": "TOO MUCH COVER",
-	"homes_way": "HOMES NOT EQUAL", "homes_cover": "HOMES NOT EQUAL", "homes_ore": "HOMES NOT EQUAL",
+	"homes_way": "HOMES DIFFER A LOT", "homes_ore": "HOMES DIFFER A LOT",
 	"site_lost": "NO BASE HERE ANY MORE", "homes_site": "HOMES WITHOUT A SITE"}
 const NO_FIX := ["homes_site"]   # the player's own call
 const GAP := 0.14             # half width of a new gap, radians
@@ -20,7 +21,54 @@ const GAP := 0.14             # half width of a new gap, radians
 static func look(recipe: Dictionary, i: int) -> Dictionary:
 	var g := Gen.generate(0, {"recipe": recipe.duplicate(true)}, 2)
 	var s: Dictionary = g.systems[i]
-	return {"s": s, "marks": SystemCheck.marks(s) + (SystemCheck.homes_equal(g) if is_home(recipe, i) else []), "bases": bases(s)}
+	return {"s": s, "marks": SystemCheck.marks(s) + (homes_apart(g) if is_home(recipe, i) else []), "bases": bases(s)}
+
+
+## One home far better placed than another (HomeMarks.TOO_MUCH; G, 29 Dec: homes
+## may differ "if they arent too egregious"): advice, it never stops a match. The
+## landing sites are said as before.
+static func homes_apart(g: Dictionary) -> Array:
+	var out: Array = SystemCheck.homes_equal(g).filter(func(m): return m.kind == "homes_site")
+	var m: Array = []
+	for s in g.systems:
+		if s.homes.is_empty() or s.get("outposts", {}).is_empty() or s.jumps.is_empty():
+			continue
+		var free := Gen.clear_way_free(s)
+		for t in s.outposts:
+			var from: Vector3 = s.outposts[t]
+			var gate := INF
+			for j in s.jumps.values():
+				var w := Gen.clear_way(s, from, j, free)
+				if not w.is_empty():
+					gate = minf(gate, HomeMarks.fly(SystemCheck._length(from, w), Gen.radius_of(s)))
+			m.append({"team": int(t), "gate": gate, "first": HomeMarks.first(s, from), "worth": HomeMarks.worth(s, from)})
+	var said := {}
+	for k in ["gate", "first", "worth"]:
+		m.sort_custom(func(a, b): return a[k] < b[k])
+		if m.size() < 2 or is_inf(m[-1][k]) or HomeMarks.lead(m[-1][k], m[0][k]) <= HomeMarks.TOO_MUCH:
+			continue
+		var lo: String = Clarity.TEAM_NAMES[m[0].team]
+		var hi: String = Clarity.TEAM_NAMES[m[-1].team]
+		said[k] = {"gate": "%s is %d s from its gate, %s %d s" % [lo, roundi(m[0].gate), hi, roundi(m[-1].gate)],
+			"first": "%s is %d s from its first ore, %s %d s" % [lo, roundi(m[0].first), hi, roundi(m[-1].first)],
+			"worth": "%s has %d %% of the ore %s has near home" % [lo, roundi(100.0 * m[0].worth / m[-1].worth), hi]}[k]
+	if said.has("gate"):
+		SystemCheck._add(out, "homes_way", false, Vector3.ZERO, "HOMES DIFFER A LOT: %s." % said.gate)
+	if said.has("first") or said.has("worth"):
+		SystemCheck._add(out, "homes_ore", false, Vector3.ZERO, "HOMES DIFFER A LOT: %s." % said.get("worth", said.get("first")))
+	if said.is_empty() and HomeMarks.egregious(m) != "":
+		SystemCheck._add(out, "homes_way", false, Vector3.ZERO, "HOMES DIFFER A LOT: one is better placed for gate and ore at once.")
+	return out
+
+
+## Homes with more gates than others: a fact, no fault. "" = all the same.
+static func gates_fact(recipe: Dictionary) -> String:
+	var n: Array = recipe.homes.map(func(h): return recipe.lanes.filter(func(l): return int(h) in [int(l[0]), int(l[1])]).size())
+	if n.min() == n.max():
+		return ""
+	if n.size() == 2:
+		return "%s's home has %d gate%s, %s's has %d" % [Clarity.TEAM_NAMES[0], n[0], "" if n[0] == 1 else "s", Clarity.TEAM_NAMES[1], n[1]]
+	return "Gates at home: " + ", ".join(range(n.size()).map(func(t): return "%s %d" % [Clarity.TEAM_NAMES[t], n[t]]))
 
 
 ## Where a base could stand: planet index -> LandingSites.stand_on. Empty in
@@ -219,7 +267,7 @@ static func fix(recipe: Dictionary, i: int, s: Dictionary, was: Array, mark: Dic
 			tries = _gap_tries(recipe, i, s, mark)
 		"region_small", "region_big":
 			tries = _size_tries(recipe, i, s, mark)
-		"homes_way", "homes_cover":
+		"homes_way":
 			tries = _home_tries(recipe)
 		"homes_ore":
 			tries = _ore_tries(recipe)
