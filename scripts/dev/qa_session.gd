@@ -8050,6 +8050,7 @@ func _m_defend(team: int) -> bool:
 		var w = arena.ships.get(int(me().get("walk", 0)))
 		if w != null and not ec.is_base(w) and ec.docked_base(w) == null:
 			await wait(2.0)
+			_m_homing = false
 			return true
 	var at_home: bool = s == null or ec.docked_base(s) != null
 	if at_home and not parked.is_empty() and (s == null or not _m_armed(s) or dear.call(parked[0]) > dear.call(s)):
