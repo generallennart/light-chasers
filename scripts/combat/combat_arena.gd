@@ -13227,6 +13227,34 @@ func _run_crew_test() -> void:
 	te.step(3.0, true)
 	if not NearEnd.is_line(te.now.get("text", "")):
 		fails.append("STANDS: the line about your ship's end gives way to '%s'" % te.now.get("text", ""))
+	# It stands on while it is true: an answer goes to the key row, a loss is read and
+	# it comes back, with the end that near it does not give way (vision, 29 Dec).
+	var ts := TopPlates.new()
+	ts.standing = "REACTOR 40 %: lose it and the ship is lost"
+	ts.my_fight = true
+	var got: Array = []
+	ts.step(0.0, true)
+	got.append(ts.now.get("text", "").left(4))
+	ts.say("TARGET WINDOW: on", TopPlates.REPLY, 0.1, true)
+	ts.say("TEAM Shuttle Mosquito 1 IS A WRECK: go aboard", TopPlates.TAKE, 0.2, true)
+	got.append(ts.now.get("text", "").left(4) + ts.aside.get("text", "").left(4))
+	ts.say("GUN 1 BROKEN", TopPlates.LOSS, 0.3, true)
+	got.append(ts.now.get("text", "").left(4))
+	ts.step(5.0, true)
+	got.append(ts.now.get("text", "").left(4))
+	ts.standing_red = true
+	ts.say("GUN 2 BROKEN", TopPlates.LOSS, 5.1, true)
+	got.append(ts.now.get("text", "").left(4))
+	ts.say("YOUR STATION IS LOST: GUN 1", TopPlates.LOSS, 5.2, true)
+	got.append(ts.now.get("text", "").left(4))
+	ts.step(10.0, true)
+	got.append(ts.now.get("text", "").left(4))
+	ts.standing = ""
+	ts.waiting.clear()
+	ts.step(11.0, true)
+	got.append(ts.now.get("text", "").left(4))
+	if got != ["REAC", "REACTARG", "GUN ", "REAC", "REAC", "YOUR", "REAC", ""]:
+		fails.append("the last warning stands on as %s" % [got])
 	for rk: Array in [["ALARM: an enemy is in your Dart's COCKPIT. It is theirs", TopPlates.TAKE], ["BOARDING POD INCOMING", TopPlates.BOARD], ["GUN 1 BROKEN", TopPlates.LOSS], \
 			["YOUR FIELD POST 1 UNDER ATTACK: in Kera", TopPlates.OWN], ["View: near", TopPlates.REPLY], ["Sensor globe: turns with your heading", TopPlates.REPLY], ["GUN VIEW: move the mouse", TopPlates.REPLY], ["Mara marked: Dart", TopPlates.REPLY], ["FOUND in Kera: a derelict to salvage. Fly there and have a look", TopPlates.NEWS]]:
 		if TopPlates.rank_of(rk[0]) != rk[1]:

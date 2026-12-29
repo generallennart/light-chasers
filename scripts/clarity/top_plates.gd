@@ -41,6 +41,19 @@ var _step_t := 0.0   # the time of the last step
 ## after 4 s with the bridge still at 33 %). Its first seconds are whole; from then on
 ## everything but an answer to a key may take the place, and it comes back after it.
 var standing := ""
+## ... and with the end that near (NearEnd.red) only a taker, a boarder or your own
+## station goes before it ("O2 GENERATOR LOST" stood over a reactor at 7 %).
+var standing_red := false
+## The ship I am aboard is in a fight, at a seat or on foot: no wreck is offered.
+var my_fight := false
+
+
+func _over_rest(e: Dictionary) -> bool:
+	return e.rank <= BOARD or not standing_red and e.rank != REPLY or str(e.text).begins_with("YOUR STATION IS ")
+
+
+func _later(e: Dictionary) -> bool:
+	return my_fight and str(e.text).contains(WRECK)
 ## An answer to a key never waits and is never dropped (vision, 24 Dec): with a
 ## danger or something worse at the top it stands at the key row. {text, until}
 var aside := {}
@@ -185,7 +198,7 @@ func say(text: String, rank: int, t: float, fight: bool, blocked := false) -> bo
 			waiting.append(e)
 		return false
 	var in_line: bool = rank == NEWS and now.get("rank", -1) == NEWS and now.text != text and not text.begins_with(Roof.RAIDERS)   # one after another
-	if blocked or in_line or (rank == NEWS and core_of(now.get("text", "")) != "") or ((hush or tab or core_out or _yours_stands(text)) and rank == NEWS) or (rank == HINT and (hush or busy or alarm or fight or now.has("rest"))) or (fight and not _may_cut(e, t)):
+	if _later(e) or blocked or in_line or (rank == NEWS and core_of(now.get("text", "")) != "") or ((hush or tab or core_out or _yours_stands(text)) and rank == NEWS) or (rank == HINT and (hush or busy or alarm or fight or now.has("rest"))) or (fight and not _may_cut(e, t)):
 		waiting.append(e)
 		return false
 	_put(e, t)
@@ -203,7 +216,7 @@ func _may_cut(e: Dictionary, t: float) -> bool:
 	if now.is_empty() or now.text == e.text or now.text.contains(SEEN) and core_of(e.text) != "":
 		return true
 	if now.has("rest"):
-		return e.rank != REPLY
+		return _over_rest(e)
 	if now.rank == ENDS:   # it stands its 4 s in one piece; only a taker at your cockpit goes before
 		return e.rank == ENDS or e.text.begins_with(TAKING) and t - now.since >= LEAST
 	if e.rank == REPLY:
@@ -271,6 +284,8 @@ func step(t: float, fight: bool, blocked := false) -> bool:
 	if now.has("rest") and (standing == "" or blocked):
 		now = {}
 	var other := _step_clock(t, fight, blocked)
+	if not now.is_empty() and now.has("rest") == false and now.rank != ENDS and standing_red and standing != "" and t - now.since >= LEAST and not _over_rest(now):
+		now = {}   # it grew worse while less was read
 	if standing == "" or blocked or not now.is_empty():
 		return other
 	now = {"text": standing, "rank": ENDS, "since": t, "until": INF, "rest": true}
@@ -325,6 +340,8 @@ func _step(t: float, fight: bool, blocked: bool) -> bool:
 	var best := -1
 	for i in waiting.size():
 		if clock_stands() and waiting[i].rank > BOARD:
+			continue
+		if _later(waiting[i]) or standing != "" and standing_red and waiting[i].rank != ENDS and not _over_rest(waiting[i]):
 			continue
 		if (best < 0 or waiting[i].rank < waiting[best].rank) and not (fight and waiting[i].rank == NEWS) and not ((hush or tab or core_out or _yours_stands(waiting[i].text)) and waiting[i].rank == NEWS) and not (waiting[i].rank == HINT and (hush or busy or alarm or fight or now.has("rest"))):
 			best = i

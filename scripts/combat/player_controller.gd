@@ -1184,6 +1184,7 @@ func _step_notice(delta: float) -> void:
 	_step_alarms()
 	_step_closing(delta)
 	_core_clock()
+	plates.my_fight = Clarity.fight_now or Clarity.walk_fight
 	if plates.step(_plate_t, Clarity.fight_now, _take_stands()):
 		if not plates.now.is_empty():
 			_stand_notice()
@@ -1350,6 +1351,7 @@ func _near_end() -> void:
 		return
 	if Clarity.fight_now or Clarity.walk_fight:
 		plates.standing = near_end.standing(s)
+		plates.standing_red = plates.standing != "" and NearEnd.red(NearEnd.of(s))
 	var sooner: bool = WarheadWarn.active or (_body_warn != null and _body_warn.now_words() != "") \
 		or str(plates.now.get("text", "")).begins_with("STRANGE SEED ARMED")
 	var shooter: Node = arena.ships.get(_fx.last_shooter) if _fx and Clarity.fight_now and str(me.get("seat", "")) == "helm" and not _worse_order() else null
