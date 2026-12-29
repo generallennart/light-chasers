@@ -225,6 +225,20 @@ func _changed() -> void:
 	m.set_module_hp(hull, m.max_hp[hull])
 	m.hit_module(arena, hull, 5.0) if m.has_method("hit_module") else m.set_module_hp(hull, m.max_hp[hull] * 0.6)
 	say.call("one plate, hit")
+	var small: Array = range(m.types.size()).filter(func(i): return m.types[i] in ["cargo", "hull"]).slice(0, 2)
+	for i in small:
+		m.set_module_hp(i, m.max_hp[i])
+	m.set_module_hp(small[0], 0.0)   # QA: two rooms stand, a shell, one is lost
+	say.call("one of three rooms shot away")
+	var big := 0.0                   # but it is weaker than a whole ship
+	for i in m.types.size():
+		if not m.types[i] in Defs.BRAINS and Defs.family(m.types[i]) != "reactor" and big < 0.4 * Array(m.max_hp).reduce(func(a, b): return a + b, 0.0):
+			big += m.max_hp[i]
+			m.set_module_hp(i, 0.0 if m.ghost[i] == 0 else 1.0)
+			m.set_module_hp(i, 0.0)
+	print("REFIT 40 %% of the finished ship shot away: stands %.2f" % m.rest_fraction())
+	if m.rest_fraction() >= 0.35:
+		_bad.append("a ship under work takes 40 %% of the finished ship and stands at %.2f" % m.rest_fraction())
 	for i in m.types.size():
 		m.set_module_hp(i, m.max_hp[i])
 	say.call("done")

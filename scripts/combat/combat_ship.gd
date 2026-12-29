@@ -1503,17 +1503,30 @@ func rest_fraction() -> float:
 	return _hull(false)
 
 
+## A ship under work is reckoned as at least this share of the finished ship:
+## with two of 23 rooms standing one shell said 42 %, and one storage cell more
+## ended it (QA, 29 Dec). Weaker than a whole ship, but no small room ends it.
+const WORK_HULL := 0.5
+
 func _hull(count_lost: bool) -> float:
 	var total := 0.0
 	var cur := 0.0
+	var gone := 0.0
+	var planned := 0.0   # what the yard still has to build
 	for i in hp.size():
-		if ghost[i] and not (count_lost and part_gone(i)):
-			continue
-		total += max_hp[i]
-		cur += 0.0 if ghost[i] else hp[i]
-	if total <= 0.0:   # nothing stands: shot to pieces, or the yard has not begun yet
-		return 0.0 if range(hp.size()).any(func(i): return part_gone(i)) else 1.0
-	return cur / total
+		if not ghost[i]:
+			total += max_hp[i]
+			cur += hp[i]
+		elif part_gone(i):
+			gone += max_hp[i]
+		else:
+			planned += max_hp[i]
+	var all := total + gone
+	var share := cur / (all if count_lost else total) if total > 0.0 else 0.0
+	if planned > 0.0:
+		var of := maxf(all, WORK_HULL * (all + planned))
+		share = maxf(share, (of - all + cur) / of)
+	return share
 
 
 @rpc("authority", "call_local", "reliable")
