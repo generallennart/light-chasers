@@ -857,18 +857,31 @@ static func done_row(news: String) -> String:
 func _merchant_panel(me: Dictionary, s: Node, st: Array) -> void:
 	var scrip: float = float(view.snap.get("merchants", {}).get("scrip", {}).get(me.team, 0.0))
 	_list.add_child(_wrap_label(str(st[0]).to_upper(), Color("e8e4d8"), 20))
-	_list.add_child(_wrap_label("Your team: %s Scrip.   Y or Esc closes." % Items.num(scrip), Color("d8d4c8")))
-	_list.add_child(_wrap_label("Selling takes goods out of THIS ship's storage. Bought goods go into it, so fly them home to use them. This Exchange pays extra for %s and sells %s cheap." % [Items.label(st[2]), Items.label(st[3])], DIM, 13))
-	_list.add_child(_wrap_label("Ore is raw, as mined: it sells for less. Refine it at your Outpost (dock and unload) to get full-value Ferrite or Volatiles.", DIM, 13))
+	var purse := HBoxContainer.new()
+	var coin := Control.new()
+	coin.custom_minimum_size = Vector2(18, 18)
+	coin.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	coin.draw.connect(func() -> void: _scrip_icon_on(coin, Vector2(9, 9), 14.0))
+	purse.add_child(coin)
+	var purse_l := Label.new()
+	purse_l.text = "%s Scrip" % Items.num(scrip)
+	purse.add_child(purse_l)
+	var close_l := Label.new()
+	close_l.text = "     Y closes"
+	close_l.add_theme_color_override("font_color", DIM)
+	close_l.add_theme_font_size_override("font_size", 13)
+	purse.add_child(close_l)
+	_list.add_child(purse)
+	_list.add_child(_wrap_label(EXCHANGE_LINE, DIM, 14))
 	var held: Dictionary = Storage.current.view(s.ship_id) if Storage.current else {}
 	var prices: Dictionary = st[4]
 	var grid := GridContainer.new()
-	grid.columns = 6
+	grid.columns = 7
 	grid.add_theme_constant_override("h_separation", 14)
 	grid.add_theme_constant_override("v_separation", 6)
 	# Nothing aboard at all is said once, not in every row (vision, 29 Dec).
 	var empty: bool = not Merchants.GOODS.any(func(kind): return prices.has(kind) and float(held.get(kind, 0.0)) >= 1.0)
-	for h in ["Goods", "Aboard", "They pay", "They sell", HOLD_EMPTY if empty else "", ""]:
+	for h in ["Goods", "Aboard", "They pay", "They sell", "", HOLD_EMPTY if empty else "", ""]:
 		var hl := Label.new()
 		hl.text = h
 		hl.add_theme_color_override("font_color", TEXT if h == HOLD_EMPTY else DIM)
@@ -900,37 +913,74 @@ func _merchant_panel(me: Dictionary, s: Node, st: Array) -> void:
 			c.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 			c.custom_minimum_size = Vector2(70, 0)
 			grid.add_child(c)
+		var note := Label.new()
+		note.text = _why_price(kind, st, prices)
+		note.custom_minimum_size = Vector2(150, 0)
+		note.add_theme_color_override("font_color", DIM)
+		note.add_theme_font_size_override("font_size", 13)
+		grid.add_child(note)
 		var k1: String = kind
-		grid.add_child(_deal("Sell all", "" if have >= 1.0 else " " if empty else "none aboard", func(): econ().request_trade.rpc_id(1, k1, 1e6, false); _later_refresh()))
+		grid.add_child(_deal("Sell %s: %s Scrip" % [Items.num(have), Items.num(have * sp)], "" if have >= 1.0 else " " if empty else "none aboard", func(): econ().request_trade.rpc_id(1, k1, 1e6, false); _later_refresh()))
 		if bp <= 0.0:
 			grid.add_child(Control.new())   # "not sold" stands in the column before
 			continue
 		# As much as one press really brings: what the Scrip pays and the hold takes.
 		var room: float = Storage.current.room_for(s, kind, held) if Storage.current else 0.0
 		var step: float = minf(Items.per_hand(kind) * 2.0, minf(floorf(scrip / bp + 0.0001), floorf(room)))
-		grid.add_child(_deal("Buy %d" % int(step), "" if step >= 1.0 else "too little Scrip" if scrip < bp else "no room aboard",
+		grid.add_child(_deal("Buy %d: %s Scrip" % [int(step), Items.num(step * bp)], "" if step >= 1.0 else "too little Scrip" if scrip < bp else "no room aboard",
 			func(): econ().request_trade.rpc_id(1, k1, step, true); _later_refresh()))
 	_list.add_child(grid)
 	_list.add_child(_wrap_label("CONTRACTS   (the first team to finish gets the Scrip)", DIM, 14))
 	var now: float = view.snap.get("t", 0.0)
+	# What, what it pays, how long, how far you are: columns, so that two compare.
+	var rows := GridContainer.new()
+	rows.columns = 4
+	rows.add_theme_constant_override("h_separation", 28)
+	rows.add_theme_constant_override("v_separation", 6)
 	for d: Array in contracts_done:
 		if _clock < d[1] and d[2] in ["", str(st[0])]:   # its row does not just vanish from the page that is open
-			_list.add_child(_wrap_label(d[0]))
+			_contract_row(rows, Array(str(d[0]).split("   ·   ")) + ["", ""])
 	for q in st[5]:
 		var left := maxf(0.0, float(q[4]) - now)
-		var prog := ""
-		if q[1] == "bounty":
-			prog = "   ·   your team: %d" % int(q[5].get(me.team, 0))
-		elif q[1] == "survey":
-			prog = "   ·   your team: %d / %d s" % [int(q[5].get(me.team, 0.0)), int(Merchants.SURVEY_TIME)]
-		_list.add_child(_wrap_label("%s   ·   %s Scrip   ·   %d:%02d left%s%s" % [q[2], Items.num(q[3]), int(left) / 60, int(left) % 60, prog,
-			"   ·   dock here with the goods to turn in" if q[1] == "deliver" else ""]))
+		_contract_row(rows, [str(q[2]), "%s Scrip" % Items.num(q[3]), "%d:%02d left" % [int(left) / 60, int(left) % 60], _how_far(q, me.team, held)])
+	if rows.get_child_count() > 0:
+		_list.add_child(rows)
 	var next_q: float = float(st[7]) if st.size() > 7 else -1.0
 	if next_q >= 0.0:
 		var wait := maxf(0.0, next_q - now)
 		var txt := "No open contracts right now. " if st[5].is_empty() else ""
 		txt += "Next contract posted in about %d:%02d." % [int(wait) / 60, int(wait) % 60] if wait > 0.5 else "A new contract is posted any moment."
 		_list.add_child(_wrap_label(txt, DIM, 13))
+
+
+const EXCHANGE_LINE := "Sell what your ship carries. Buy what your base lacks."
+
+## Why a price is what it is, in its own row.
+static func _why_price(kind: String, st: Array, prices: Dictionary) -> String:
+	var m := Items.material(kind)
+	if Items.is_ore(kind) and prices.has(m):
+		return "refined at home: %.2f" % prices[m][1]
+	return "pays extra" if m == st[2] else "cheap here" if m == st[3] and prices[kind][0] > 0.0 else ""
+
+
+## How far my team is with a contract: what counts for it, never an order.
+static func _how_far(q: Array, team: int, held: Dictionary) -> String:
+	match str(q[1]):
+		"deliver":
+			return "%s of %s aboard" % [Items.num(minf(float(held.get(q[6], 0.0)), float(q[7]))), Items.num(q[7])]
+		"bounty":
+			return "%d of %d" % [int(q[5].get(team, 0)), int(q[7])]
+		"survey":
+			return "%d of %d s" % [int(q[5].get(team, 0.0)), int(Merchants.SURVEY_TIME)]
+	return ""
+
+
+func _contract_row(rows: GridContainer, words: Array) -> void:
+	for k in 4:
+		var l := Label.new()
+		l.text = str(words[k]) if k < words.size() else ""
+		l.add_theme_font_size_override("font_size", 15)
+		rows.add_child(l)
 
 
 ## One deal at the Exchange. A frame means that it works now: then it is a button
@@ -961,7 +1011,7 @@ func _deal(words: String, why: String, press: Callable) -> Control:
 	return b
 
 
-const DEAL := Vector2(112, 29)   # words and button alike, or the rows would jump under the pointer
+const DEAL := Vector2(150, 29)   # words and button alike, or the rows would jump under the pointer
 
 
 func _later_refresh() -> void:
@@ -1122,7 +1172,7 @@ func _draw_guidance(snap: Dictionary, me: Dictionary, sid: int, e: Array, is_doc
 		var here: int = g.ship_system(s)
 		for st in snap.get("merchants", {}).get("stations", []):
 			if int(st[6]) == here and st != station:
-				_marker(st[1], "MERCHANT · buys %s" % Items.label(st[2]), s.global_position.distance_to(st[1]), Color("d8d4c8"))
+				_marker(st[1], "EXCHANGE · buys %s" % Items.label(st[2]), s.global_position.distance_to(st[1]), Color("d8d4c8"))
 	if home and s and s != home and is_instance_valid(home) and (g == null or g.ship_system(home) == g.ship_system(s)):
 		_marker(home.global_position + Vector3(0, home.radius + 8.0, 0), "HOME OUTPOST · dock",
 			s.global_position.distance_to(home.global_position), Clarity.glow(team), to_home)
@@ -1467,10 +1517,13 @@ func _draw() -> void:
 			"e": mine_e, "ship": docked, "armed": armed, "shop": shop, "docked": is_docked, "made": made, "war": war, "war_card": war_card})
 		_draw_jobs_and_notices(snap, team)
 		return
-	# Under fire what comes in at home is no news: one row less, so the clock's
-	# row keeps clear of INCOMING (shape guard).
-	if Clarity.incoming_now.has_area():
+	# In a fight what comes in at home, or waits there, is no news: two rows less, so
+	# the clock's row keeps clear of INCOMING (shape guard). For the whole fight: the
+	# globe stands under these rows and would hop with every shot.
+	if Clarity.incoming_now.has_area() or Clarity.incoming_keep.has_area():
 		income = []
+		if Clarity.informed or not snap.get("lost_income", {}).has(team):   # (income going to waste stays on the short plate; with TAB the amber count says it)
+			waits = ""
 	if not income.is_empty():
 		rows += 1   # Scrip gets a row of its own
 	if waits != "":
@@ -1963,7 +2016,7 @@ func _draw_notices() -> void:
 
 # --- Shipyard panel ------------------------------------------------------------------
 
-const PANEL_W := 760.0
+const PANEL_W := 960.0
 const PANEL_H := 560.0
 
 func _build_panel() -> void:

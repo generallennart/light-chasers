@@ -415,7 +415,6 @@ func _ready() -> void:
 	_incoming.add_theme_font_size_override("font_size", 26)
 	_incoming.add_theme_constant_override("outline_size", 8)
 	_incoming.add_theme_color_override("font_outline_color", Color.BLACK)
-	_incoming.add_theme_color_override("font_color", Color(1.0, 0.25, 0.15))
 	_incoming.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_incoming.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	_incoming.custom_minimum_size = Vector2(700, 0)
@@ -1423,7 +1422,8 @@ func _lay_answer() -> void:
 func _draw_answer() -> void:
 	if plates.aside.is_empty():
 		return
-	_answer.draw_style_box(_incoming_plate, Rect2(Vector2.ZERO, _answer.size))
+	# News of a lost ship answers no key: bare, for a frame looks like something to click (vision, 29 Dec).
+	_answer.draw_style_box(_notice_plate if plates.aside.has("bare") else _incoming_plate, Rect2(Vector2.ZERO, _answer.size))
 	draw_caps(_answer, _notice.get_theme_font("font"), Vector2(12.0, 21.0), Keybinds.fmt(plates.aside.text), 17, Color.WHITE)
 
 
@@ -1683,6 +1683,9 @@ func _star_edges(vs: Vector2) -> Array[Rect2]:
 	return out
 
 
+var _news_text := ""   # the line whose place is settled, and the stars it keeps off
+var _news_stars: Array[Rect2] = []
+
 ## Where the big notice stands, and its dark plate: every frame, and as soon as
 ## one is said (its first frame had no plate, vision 24 Dec).
 func _lay_notice() -> void:
@@ -1718,9 +1721,6 @@ func _lay_notice() -> void:
 	# it and covered "YOU 141 m").
 	if _target_view and is_instance_valid(_target_view) and _target_view.is_visible_in_tree() and _target_view.modulate.a > 0.05:
 		nblocks.append(_target_view.get_global_rect())
-	# A gap to the star's bright edge (vision, 29 Dec: "Ranger printed ..." touched it).
-	if _notice.text != "":
-		nblocks.append_array(_star_edges(nvs))
 	# The on-foot title plate (QA r13: "_COUTING: Survey ..." ran under the
 	# INSIDE title and the AIR bar).
 	if Engine.get_process_frames() - Clarity.top_plate_frame <= 2 and Clarity.top_plate.size.x > 0.0:
@@ -1755,11 +1755,27 @@ func _lay_notice() -> void:
 			if info[0].end.y + 8.0 > _notice.offset_top:
 				tops.append(info[0].end.y + 8.0)
 	tops.sort()
-	var spans := tops.map(func(top: float) -> Vector2: return notice_span(top, line_h, words_w, nvs.x, nblocks, sights))
-	var best := -1
-	for k in tops.size():
-		if best < 0 and spans[k].y - spans[k].x >= need:
-			best = k
+	var measure := func(blocks: Array[Rect2]) -> Array: return tops.map(func(top: float) -> Vector2: return notice_span(top, line_h, words_w, nvs.x, blocks, sights))
+	var fits := func(all: Array) -> int:
+		for k in all.size():
+			if all[k].y - all[k].x >= need:
+				return k
+		return -1
+	# A gap to the star's bright edge (vision, 29 Dec: "Ranger printed ..." touched it),
+	# where one line still has room. Settled once for each line: with the star in the
+	# middle the news went over the globe, and hopped from side to side (29 Dec).
+	if _notice.text != _news_text:
+		_news_text = _notice.text
+		_news_stars.clear()
+		if _news_text != "":
+			_news_stars.append_array(_star_edges(nvs))
+	var spans: Array = measure.call(nblocks + _news_stars)
+	var best: int = fits.call(spans)
+	if best < 0 and not _news_stars.is_empty():
+		_news_stars.clear()
+		spans = measure.call(nblocks)
+		best = fits.call(spans)
+	nblocks.append_array(_news_stars)
 	if best < 0:   # nowhere on one line: the first place wide enough to wrap in
 		for k in tops.size():
 			if best < 0 and spans[k].y - spans[k].x >= minf(need, 260.0):
@@ -4130,6 +4146,12 @@ func _fit_left_column() -> void:
 	_last_ug = Clarity.under_globe
 
 
+## What a hurt part of your own ship means, " · no thrust", as the ship bar says it.
+func part_trouble(ship: Node, m: int) -> String:
+	var word: String = ship_bar.part_word(ship, m) if ship_bar != null else ""
+	return " · " + word if word != "" else ""
+
+
 func _split_on() -> bool:
 	return _split != null and _split.visible
 
@@ -5156,10 +5178,10 @@ func _put_incoming() -> void:
 	var w := 0.0
 	for k in lines.size():
 		var fs: int = 17 if Clarity.walking else [26, 18][k]
-		while fs > [18, 13][k] and cap_line_w(f, lines[k], fs) > room:
+		while fs > [18, 13][k] and incoming_w(f, lines[k], fs, k) > room:
 			fs -= 1
 		_incoming_fs[k] = fs
-		w = maxf(w, cap_line_w(f, lines[k], fs))
+		w = maxf(w, incoming_w(f, lines[k], fs, k))
 	var at := incoming_place(w, h, vw, INCOMING_Y, blocks)
 	incoming_put(_incoming, at, w)
 	_incoming_rect = Rect2(at.x - 10.0, at.y - 2.0, w + 20.0, h)
@@ -5170,6 +5192,17 @@ func _put_incoming() -> void:
 
 
 var _incoming_fs := [26, 18]
+var incoming_sign := Rect2()   # guard: the sign before the first line, on the plate
+
+## A line of INCOMING; the first one has the danger sign before it.
+static func incoming_w(f: Font, line: String, fs: int, k: int) -> float:
+	return cap_line_w(f, line, fs) + (sign_room(fs) if k == 0 else 0.0)
+
+
+static func sign_room(fs: int) -> float:
+	return fs + 10.0
+
+
 var page_warn: PageWarn   # what is about to hurt you, over every page
 
 ## How wide INCOMING may be, centred, before it meets a window beside it. All of
@@ -5191,8 +5224,14 @@ func _draw_incoming() -> void:
 	var lines := _incoming.text.split("\n")
 	for k in mini(lines.size(), 2):
 		var fs: int = _incoming_fs[k]
-		var at := Vector2((c.size.x - cap_line_w(f, lines[k], fs)) * 0.5, 20.0 if Clarity.walking else [28.0, 53.0][k])
-		draw_caps(c, f, at, lines[k], fs, Color(1.0, 0.25, 0.15) if k == 0 else Color.WHITE)
+		var at := Vector2((c.size.x - incoming_w(f, lines[k], fs, k)) * 0.5, 20.0 if Clarity.walking else [28.0, 53.0][k])
+		if k == 0:   # red letters were the dimmest on the screen without colour (vision, 29 Dec)
+			var r := fs * 0.5
+			var mid := Vector2(at.x + r + 1.0, at.y - fs * 0.36)
+			DangerSign.octagon(c, f, mid, r)
+			incoming_sign = Rect2(mid - Vector2(r, r), Vector2(r, r) * 2.0)
+			at.x += sign_room(fs)
+		draw_caps(c, f, at, lines[k], fs, Color.WHITE)
 
 
 ## A line with its keys, "[A] turn away", drawn as caps (cap_runs).

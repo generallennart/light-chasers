@@ -925,7 +925,7 @@ const CALM_KINDS := ["world_tail", "nebula_emission", "nebula_dark", "nebula_ion
 const FETCH_KINDS := ["derelict", "dyson_plates", "giant_asteroid"]
 const TWICE := 60.0        # px: the same word nearer than this stands once
 const BREATH := [3.0, 2.0] # px of air round a name's box, sideways and up (its box has 2 px of its own: 7 px between two words)
-var _ml_rank := {"PIRATE NEST": FETCH, "MERCHANT": FETCH, "SHADE": HURTS, "CACHE": FETCH, "DERELICT": FETCH, "ABANDONED SHIP": FETCH, LandingSites.WORD: FETCH, "OPENING · turns": FETCH}
+var _ml_rank := {"PIRATE NEST": FETCH, "EXCHANGE": FETCH, "SHADE": HURTS, "CACHE": FETCH, "DERELICT": FETCH, "ABANDONED SHIP": FETCH, LandingSites.WORD: FETCH, "OPENING · turns": FETCH}
 const CHAIN_WORD := "CHAIN OF WORLDS"
 var _ml_alts := {}         # a region's word -> other parts of it where the word may lie
 var _ml_names: Array[Rect2] = []
@@ -1408,9 +1408,9 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 		if sys.get("merchant", false) and sys.has("station"):
 			draw_circle(to_map.call(sys.station), 6.0, Color("d8d4c8"))
 			_ml_used.append(Rect2(to_map.call(sys.station) - Vector2(6, 6), Vector2(12, 12)))   # no name under the dot
-			_ml(to_map.call(sys.station), 9, "MERCHANT", 12, Color("d8d4c8"))
+			_ml(to_map.call(sys.station), 9, "EXCHANGE", 12, Color("d8d4c8"))
 			var shop: Array = galaxy.shop_known(team, sys_id)
-			_note(to_map.call(sys.station), "MERCHANT" if shop.is_empty() else str(shop[0]).to_upper(), shop_words(shop), Color("d8d4c8"), false)
+			_note(to_map.call(sys.station), "EXCHANGE" if shop.is_empty() else str(shop[0]).to_upper(), shop_words(shop), Color("d8d4c8"), false)
 		_draw_finds(sys_id, to_map)
 		_draw_sites(sys, to_map)
 	else:
@@ -2167,10 +2167,18 @@ func _draw_cores_on(sys_id: int, team: int, to_map: Callable) -> void:
 		# Outpost, or two Cores side by side (guard, 24 Dec).
 		var ww := TeamSign.ROOM + _font.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 4.0
 		var spot := Vector2(12, -4)   # its top left corner from p
+		var least := INF
 		if c.state != "home":
-			for q: Vector2 in [Vector2(12, -4), Vector2(12, 24), Vector2(12, -34), Vector2(-12 - ww, -4), Vector2(-12 - ww, 24), Vector2(-12 - ww, -34), Vector2(12, 54), Vector2(-12 - ww, 54), Vector2(12, -64), Vector2(-12 - ww, -64)]:
-				if not (_ml_used + _ship_icons).any(func(u: Rect2) -> bool: return u.intersects(Rect2(p + q, Vector2(ww, TeamSign.SIDE)))):
+			for q: Vector2 in [Vector2(12, -4), Vector2(12, 24), Vector2(12, -34), Vector2(-12 - ww, -4), Vector2(-12 - ww, 24), Vector2(-12 - ww, -34), Vector2(12, 54), Vector2(-12 - ww, 54), Vector2(12, -64), Vector2(-12 - ww, -64), Vector2(12, 84), Vector2(-12 - ww, 84), Vector2(12, -94), Vector2(-12 - ww, -94)]:
+				# None quite free (ore and wrecks all round an Outpost): where it covers
+				# least. It took the first then, on the Outpost's own sign (29 Dec).
+				var on := 0.0
+				for u: Rect2 in _ml_used + _ship_icons:
+					on += u.intersection(Rect2(p + q, Vector2(ww, TeamSign.SIDE))).get_area()
+				if on < least:
+					least = on
 					spot = q
+				if on <= 0.0:
 					break
 			if absf(spot.y + 4.0) > 1.0:   # not beside it: a line says whose words they are
 				draw_line(p, p + spot + Vector2(0.0 if spot.x > 0.0 else ww, TeamSign.SIDE * 0.5), Clarity.glow(int(t)), 1.0)
@@ -2286,7 +2294,7 @@ func place_lines(sys_id: int, team: int) -> Array:
 	if galaxy.is_known(team, sys_id):
 		if sys.get("merchant", false) and sys.has("station"):
 			var shop: Array = galaxy.shop_known(team, sys_id)
-			rows.append(["Merchant" if shop.is_empty() else str(shop[0]), shop_words(shop), "" if shop.is_empty() else old])
+			rows.append(["Exchange" if shop.is_empty() else str(shop[0]), shop_words(shop), "" if shop.is_empty() else old])
 		for n: Array in galaxy.nests_known(team, sys_id):
 			if n.size() >= 3:
 				rows.append(["Pirate nest", Pir.nest_words(n), old])

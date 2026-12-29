@@ -63,6 +63,24 @@ var aside := {}
 var clock := {}
 
 
+## Ships your team lost ("Anna's Mosquito is lost"): the small white line, each once.
+## It waits behind any danger plate and falls when it is old (vision, 29 Dec).
+const LOST_WAIT := 15.0
+const LOST_STAY := 4.0
+var losses: Array = []   # {text, t0}
+
+
+func lost(text: String, t: float) -> void:
+	losses.append({"text": text, "t0": t})
+
+
+func _tell_losses(t: float) -> void:
+	losses = losses.filter(func(e: Dictionary) -> bool: return t - e.t0 < LOST_WAIT)
+	if losses.is_empty() or not aside.is_empty() or hush or busy or not now.is_empty() and now.rank <= BOARD:
+		return
+	aside = {"text": losses.pop_front().text, "until": t + LOST_STAY, "bare": true}
+
+
 func clock_stands() -> bool:
 	return not clock.is_empty() and now.has("clock")
 
@@ -201,6 +219,7 @@ func say(text: String, rank: int, t: float, fight: bool, blocked := false) -> bo
 	if text.begins_with("YOUR TEAM IS OUT"):   # nothing said before it matters any more
 		now = {}
 		waiting = []
+		losses = []
 		aside = {}
 	if clock.is_empty() and now.has("clock"):
 		now = {}
@@ -316,6 +335,7 @@ func _step_clock(t: float, fight: bool, blocked: bool) -> bool:
 			now.merge({"text": clock.text, "until": t + 1.0}, true)
 	var had: bool = clock_stands()
 	var other := _step(t, fight, blocked)
+	_tell_losses(t)
 	if clock.is_empty() or hush or busy or blocked or not now.is_empty() and now.rank <= BOARD:
 		return other or had and not clock_stands()
 	if not had:

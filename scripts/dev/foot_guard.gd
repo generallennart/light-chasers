@@ -68,13 +68,96 @@ func _run() -> void:
 		_size = size
 		get_window().size = size
 		await _wait(0.3)
-		for part: Callable in [_one_name, _plate_at_once, _arrows, _over_tip, _way_out, _stays_chosen, _airless_helm, _never_deadly, _way_shut, _fetch_stands, _fetch_rounds, _nobody_flies, _one_order, _two_orders, _one_goal, _shares, _idle_gun, _sits_again, _boarder_down, _boarder_breaks, _ahead, _below, _health_line, _hunted, _rows, _free_gun, _true_ways]:   # the last breaks the ship
+		for part: Callable in [_one_name, _plate_at_once, _arrows, _over_tip, _way_out, _stays_chosen, _airless_helm, _never_deadly, _way_shut, _fetch_stands, _fetch_rounds, _nobody_flies, _one_order, _two_orders, _one_goal, _shares, _mend_now, _idle_gun, _sits_again, _boarder_down, _boarder_breaks, _ahead, _below, _health_line, _hunted, _rows, _free_gun, _true_ways]:   # the last breaks the ship
 			if part_only != "" and not String(part.get_method()) in part_only.split(","):
 				continue
 			if bad == "":
 				bad = await part.call()
 	print("FOOT GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
 	get_tree().quit(0 if bad == "" else 1)
+
+
+## While a gun of the seat can hit somebody only what ends the fight or the ship
+## calls its gunner away (MendNow; vision, 29 Dec): each case, and what is none.
+func _mend_now() -> String:
+	if _size.x != 1280:
+		return ""
+	arena._put_in_seat(1, _me.ship_id, "gun1")
+	arena._sync_crew.rpc(arena.crew)
+	_foe.set_meta("dev_people", ["helm"])
+	var put := func(far: float) -> void:
+		_me.global_basis = Basis.IDENTITY
+		_me.velocity = Vector3.ZERO
+		_me.ang_velocity = Vector3.ZERO
+		_foe.velocity = Vector3.ZERO
+		_foe.global_position = _me.global_position + Vector3(0, 0, -far)
+	var part := func(fams: Array, mine: bool) -> int:
+		for i in _me.types.size():
+			if Defs.family(_me.types[i]) in fams and (not mine or _me.seat_of[i] == "gun1"):
+				return i
+		return -1
+	put.call(200.0)
+	await _wait(1.0)
+	put.call(200.0)
+	_me.fires.clear()
+	_me.breaches.clear()
+	_me.oxygen = 100.0
+	var bad := ""
+	var ask := func(what: String, want: String) -> void:
+		MendNow._was.clear()
+		var got: String = MendNow.look(arena, _me, "gun1")
+		print("[mend] %s: '%s'" % [what, got])
+		if bad == "" and got != want:
+			bad = "%s: the gunner is called for '%s', not '%s'" % [what, got, want]
+	ask.call("nothing broken, a target ahead", "")
+	var broken := func(what: String, i: int, want: String) -> void:
+		if i < 0:
+			print("[mend] no %s aboard" % what)
+			return
+		var hp: float = _me.hp[i]
+		_me.hp[i] = 0.0
+		ask.call(what + " broken", want)
+		_me.hp[i] = hp
+	broken.call("a thruster", part.call(["thruster"], false), "")
+	broken.call("a shield, the hull holds", part.call(["shield"], false), "")
+	broken.call("my gun", part.call(["cannon", "laser", "rocket"], true), "gun")
+	var brain := NearEnd.last_of(_me, "brain")
+	if brain >= 0:
+		var hp: float = _me.hp[brain]
+		_me.hp[brain] = _me.max_hp[brain] * 0.5
+		var safe = _me.get_meta("tutorial_safe")
+		_me.remove_meta("tutorial_safe")
+		NearEnd._memo.clear()
+		ask.call("the only bridge at half", "bridge")
+		_me.hp[brain] = hp
+		_me.set_meta("tutorial_safe", safe)
+		NearEnd._memo.clear()
+	var tile: Vector3i = ShipInterior.tiles(_me).keys()[0]
+	_me.fires[tile] = 1.0
+	ask.call("a fire", "fire")
+	_me.fires.clear()
+	_me.breaches[tile] = 0.0
+	ask.call("a breach", "breach")
+	_me.breaches.clear()
+	_me.oxygen = 10.0
+	ask.call("bad air", "air")
+	_me.oxygen = 100.0
+	# The shield while the hull falls: 5 % lost since a moment ago.
+	var sh: int = part.call(["shield"], false)
+	if sh >= 0:
+		var hp: float = _me.hp[sh]
+		_me.hp[sh] = 0.0
+		MendNow._was[_me.ship_id] = [[Defs.game_time() - 5.0, _me.rest_fraction() + 0.05]]
+		var got: String = MendNow.look(arena, _me, "gun1")
+		print("[mend] a shield broken, the hull falls: '%s'" % got)
+		if bad == "" and got != "shield":
+			bad = "a shield while the hull falls calls for '%s'" % got
+		_me.hp[sh] = hp
+	# No shot: anything broken is worth it.
+	_foe.global_position = _me.global_position + Vector3(0, 0, 9000)
+	ask.call("nobody to shoot at", "idle")
+	MendNow._was.clear()
+	return bad
 
 
 ## A room has one name (vision, 24 Dec): the header, your chip and a boarder's in
@@ -173,7 +256,7 @@ func _arrows() -> String:
 			bad = "the arrow stands for %s, wanted %s first" % [over.troubles_said, c[3]]
 		elif over.arrows_drawn != 1:
 			bad = "%d arrows on the screen for %s" % [over.arrows_drawn, c[3]]
-		elif not over.job_said.begins_with(c[4] if c[4] != "" else first + " · ") and not over.job_said.begins_with("EXTINGUISHER: "):
+		elif not over.job_said.begins_with(c[4] if c[4] != "" else "TO THE %s: " % SeatSwap.place(_me, "helm") if first == "COCKPIT" else first + " · ") and not over.job_said.begins_with("EXTINGUISHER: "):
 			bad = "the arrow to %s says '%s'" % [first, over.job_said]
 		if bad != "":
 			break
