@@ -66,10 +66,10 @@ static func fell(arena: Node, s: Node) -> Array:
 	var hunt: Array = s.get_meta("saw_hunt", [0, -100.0])
 	var out := _fell(s, s, now)
 	if out:
-		return ["YOUR SAW ARM IS GONE", "boost is back"]
+		return ["YOUR SAW ARM IS LOST", "boost is back"]
 	hunter = arena.ships.get(hunt[0]) if now - hunt[1] < HUNT else null
 	if hunter != null and hunter.alive and _fell(s, hunter, now):
-		return ["SAW ARM " + ("BROKEN" if Saws.used_up(hunter) else "SHOT OFF"), "it cannot saw you again"]
+		return ["SAW ARM " + ("USED UP" if Saws.used_up(hunter) else "SHOT OFF"), "it cannot saw you again"]
 	return []
 
 
