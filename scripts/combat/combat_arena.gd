@@ -3611,6 +3611,8 @@ func _shells_switched(ship_id: int, gear: Array, by: int) -> void:
 	if not multiplayer.is_server():
 		FabGear.unpack(s, gear)   # at once, not with the next snapshot
 	if by == multiplayer.get_unique_id():
+		if controller:
+			controller.unsay_shells()
 		Sfx.ui("load_switch", Sfx.level("load_switch") + 4.0)   # ui() takes 4 off
 
 

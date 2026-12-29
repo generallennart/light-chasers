@@ -591,7 +591,16 @@ func _fab_gear_checks() -> void:
 	_check(not bare and FabGear.armed(s, g), "a bot gunner takes dense shells only against armour")
 	FabGear.person_sits(s, s.seat_of[g], 901, arena)
 	_check(not FabGear.armed(s, g) and FabGear.dense(s, g) > 0, "a person who sits down starts on normal shells")
+	var ctl = arena.controller
+	ctl.plates.say("%sJ for dense, 2 left" % FabGear.SITS, TopPlates.rank_of(FabGear.SITS), 0.0, false)
+	var stood: bool = ctl.plates.now.get("text", "").begins_with(FabGear.SITS) or ctl.plates.waiting.any(func(e): return e.text.begins_with(FabGear.SITS))
 	FabGear.switch_seat(s, s.seat_of[g])
+	arena._shells_switched(s.ship_id, FabGear.pack(s), multiplayer.get_unique_id())
+	_check(stood and not ctl.plates.now.get("text", "").begins_with(FabGear.SITS) and not ctl.plates.waiting.any(func(e): return e.text.begins_with(FabGear.SITS)),
+		"the line about the key goes the moment the shells are switched")
+	ctl.plates.aside = {"text": FabGear.SITS + "J for dense, 2 left", "until": INF}   # where "YOU ARE: GUNNER 1" sends it in a match
+	arena._shells_switched(s.ship_id, FabGear.pack(s), multiplayer.get_unique_id())
+	_check(ctl.plates.aside.is_empty(), "it goes from the key row too")
 	while FabGear.spend(s, g):
 		pass
 	# Through bare armour into what is behind; a plate stops it like any shell.
