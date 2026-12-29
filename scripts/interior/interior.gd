@@ -1155,6 +1155,8 @@ func _ready() -> void:
 			if walkable(ship, t + d) and (d.x < 0 or d.z < 0 or connected(ship, t, t + d)):
 				continue
 			if walkable(ship, t + d):
+				if layout.has(t + d) and layout[t + d][0] == main:
+					continue   # one room: what stops one there is its machine, not a wall through it
 				_walls[_edge(t, d)] = _partition(c, d, root)
 				RoomLook.ao_strip(root, c, d, TILE)
 				RoomLook.ao_strip(root, c + Vector3(d.x, 0, d.z) * TILE, -d, TILE)
