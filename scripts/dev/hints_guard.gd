@@ -2934,7 +2934,7 @@ func _deep() -> String:
 		arena.declare_tile(s.ship_id, foe.ship_id, bridge)
 		await _wait(0.8)
 		await _snap("deep_marked_%s" % deep)
-		var line: String = heard.filter(func(t: String) -> bool: return " target " in t).back() if heard.any(func(t: String) -> bool: return " target " in t) else ""
+		var line: String = heard.filter(func(t: String) -> bool: return " marked: " in t).back() if heard.any(func(t: String) -> bool: return " marked: " in t) else ""
 		print("[hints] the bridge is marked, deep %s: '%s'" % [deep, line])
 		if out == "" and line.contains("DEEP") != deep:
 			out = "the bridge is marked, deep %s, and the crew reads '%s'" % [deep, line]
