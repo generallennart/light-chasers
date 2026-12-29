@@ -267,6 +267,12 @@ func _draw() -> void:
 		_draw_board(Rect2(182, 80 + 344, 2 * CARD.x + 8, 40), me)
 	draw_line(Vector2(12, 470), Vector2(W - 12, 470), Color(LINE, 0.6), 1.0)
 	_draw_take(Rect2(12, 478, 400, 150), me)
+	if Defs.game_time() < _no_till:
+		var w := _font.get_string_size(_no_line, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 20.0
+		var no := Rect2(clampf(_no_at.position.x, 8.0, maxf(8.0, W - 8.0 - w)), _no_at.position.y - 25.0, w, 24.0)
+		draw_rect(no, Color(0.04, 0.06, 0.09, 0.98))
+		draw_rect(no, Color(LINE, 0.8), false, 1.0)
+		_t(no.position + Vector2(10, 17), _no_line, TEXT, 13)
 	_draw_queue(Rect2(424, 478, W - 436, 150), me.team)
 
 
@@ -991,8 +997,9 @@ func _draw_take(r: Rect2, me: Dictionary) -> void:
 		var free: Array = row.ids.filter(func(id: int) -> bool: return not_yet(id) == "")   # of several alike one that may be had
 		if not free.is_empty():
 			sid = free[0]
-		var why := not_yet(sid)
-		if why == "":
+		var can := not_yet(sid) == ""
+		var why := not_yet(sid) if not can else cost_word(sid)
+		if can:
 			draw_rect(b, Color(LINE, 0.6), false, 1.0)
 		fly_said[sid] = why
 		var end := b.end.x - 10.0
@@ -1018,8 +1025,7 @@ func _draw_take(r: Rect2, me: Dictionary) -> void:
 			txt = txt.trim_suffix("…").left(-1) + "…"
 		_t(b.position + Vector2(10, 18), txt, TEXT, 13)
 		take_said[sid] = txt
-		if why == "":
-			_hits.append([b, _fly.bind(sid, str(row.seat))])
+		_hits.append([b, _fly.bind(sid, str(row.seat)) if can else _press_no.bind(b, sid)])
 		y += TAKE_STEP
 	if not note.is_empty():
 		var at: Rect2 = note[0]
@@ -1053,7 +1059,29 @@ func _fly(sid: int, seat: String) -> void:
 func not_yet(sid: int) -> String:
 	var arena: Node = econ().arena
 	var s = arena.ships.get(sid)
-	return "" if s == null else Respawn.change_word(Respawn.change(arena, multiplayer.get_unique_id(), s))
+	var o := Respawn.change(arena, multiplayer.get_unique_id(), s) if s != null else {"st": "ready"}
+	return "" if o.st == "walk" else Respawn.change_word(o)
+
+
+## What the change costs you now, "" = nothing: in a fight at your dock the way on foot.
+func cost_word(sid: int) -> String:
+	var arena: Node = econ().arena
+	var s = arena.ships.get(sid)
+	var o := Respawn.change(arena, multiplayer.get_unique_id(), s) if s != null else {"st": "ready"}
+	return Respawn.change_word(o) if o.st == "walk" else ""
+
+
+var _no_line := ""    # why the row just pressed gives you no ship, and what works instead
+var _no_at := Rect2()
+var _no_till := -1.0
+
+func _press_no(b: Rect2, sid: int) -> void:
+	var arena: Node = econ().arena
+	var s = arena.ships.get(sid)
+	if s != null:
+		_no_line = Respawn.change_line(Respawn.change(arena, multiplayer.get_unique_id(), s), s)
+		_no_at = b
+		_no_till = Defs.game_time() + 5.0 if _no_line != "" else -1.0
 
 
 var price_said := {}   # guard: design -> [{good: [number, short]}, it fits the card]
@@ -1197,11 +1225,13 @@ func _draw_queue(r: Rect2, team: int) -> void:
 		var fly := Rect2(row.end.x - QUEUE_BUTTON - 4, y + 3, QUEUE_BUTTON, 24)
 		_t(row.position + Vector2(10, 20), _cut(ready_words(econ().arena.ships[id].design.name), fly.position.x - row.position.x - 18.0), TEXT, 13)
 		var why := not_yet(id)
-		fly_said[id] = "FLY IT" if why == "" else why
+		var cost := cost_word(id)
+		fly_said[id] = why if why != "" else "FLY IT" if cost == "" else "FLY IT: " + cost
 		if why == "":
-			_button(fly, "FLY IT", _fly.bind(id, "helm"))
+			_button(fly, "FLY IT" if cost == "" else cost, _fly.bind(id, "helm"))
 		else:   # what cannot be pressed is bare words, never a dim frame
 			_t(Vector2(fly.end.x - 8.0 - _font.get_string_size(why, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x, row.position.y + 20), why, TEXT, 13)
+			_hits.append([row, _press_no.bind(row, id)])
 		y += 34.0
 	for k in jobs.size():
 		var j: Array = jobs[k]
