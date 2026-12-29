@@ -824,7 +824,7 @@ func _card(r: Rect2, n: String, team: int) -> void:
 		for m in miss:
 			short.append(m.get_slice(":", 0))
 		_t(r.position + Vector2(112, 98), "! " + " · ".join(short), WARN, 11)
-	elif q.ok and not q.full and EconDefs.later_what(q) != "":
+	elif q.ok and not q.full and EconDefs.later_what(q) != "" and n != cheapest():   # the line under the bar says it too
 		_t(r.position + Vector2(112, 98), "later: " + EconDefs.later_what(q, 1), WARN, 11)
 	var nn := n
 	_hits.append([r, func():
