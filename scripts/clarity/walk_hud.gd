@@ -869,20 +869,21 @@ func _big_plate(vs: Vector2, words: String, top: float, act := [], health := -1.
 
 
 ## The same without its order: one line, right under what stands above it.
-func _small_plate(vs: Vector2, words: String, red := false) -> Rect2:
-	var w := _font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 46.0
+func _small_plate(vs: Vector2, words: String, red := false, fact := false) -> Rect2:
+	var left := 12.0 if fact else 36.0
+	var w := _font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + left + 10.0
 	var r := Rect2(controller.incoming_place(w, 28.0, vs.x, _big_top(), [Net.quiet_rect(), Clarity.card_rect(), controller._incoming_rect] + Clarity.card_windows), Vector2(w, 28.0))
 	Clarity.add_block(r)
-	draw_rect(r, NO_HELP_PLATE if red else DANGER_PLATE)
-	draw_rect(r, DangerSign.RED if red else COL.fire, false, 2.0)
+	draw_rect(r, NO_HELP_PLATE if red or fact else DANGER_PLATE)
+	draw_rect(r, DangerSign.RED if red else Color.WHITE if fact else COL.fire, false, 2.0)
 	var m := r.position + Vector2(19.0, 15.0)
 	if red:
 		DangerSign.octagon(self, _font, r.position + Vector2(18.0, 14.0), 10.0)
-	else:
+	elif not fact:
 		draw_colored_polygon(PackedVector2Array([m + Vector2(0, -10), m + Vector2(11, 8), m + Vector2(-11, 8)]), COL.fire)
 		draw_line(m + Vector2(0, -4), m + Vector2(0, 3), Color.BLACK, 2.5)
 		draw_circle(m + Vector2(0, 5.6), 1.5, Color.BLACK)
-	_text(r.position + Vector2(36.0, 20.0), words, 16, Color.WHITE)
+	_text(r.position + Vector2(left, 20.0), words, 16, Color.WHITE)
 	return r
 
 
@@ -969,11 +970,21 @@ static func no_cockpit(s: Node) -> String:
 	return "the yard builds the %s when the shooting stops" % place if RefitYard.in_yard(s) else "no %s yet · a dock builds it" % place
 
 
-## A fact, nothing to put right: white, no sign, no order (vision, 29 Dec).
+var _fact_said := ""    # the words that stand, since when, and when last
+var _fact_from := -9.0
+var _fact_at := -9.0
+
+## A fact, nothing to put right: white, no sign, no order (vision, 29 Dec). Big for
+## AIR_BIG s, then one line as long as it is true.
 func _no_cockpit_plate(vs: Vector2, why: String) -> void:
 	nobody = true
 	var act := ["", why]
-	air_drawn = [NOBODY, act, _big_plate(vs, NOBODY, _big_top(), act, -1.0, false, true), -1.0]
+	if why != _fact_said or _t - _fact_at > 2.0:
+		_fact_said = why
+		_fact_from = _t
+	_fact_at = _t
+	var small := _t - _fact_from > AIR_BIG   # it lay where a gunner aims
+	air_drawn = [NOBODY, act, _small_plate(vs, "%s: %s" % [NOBODY, why], false, true) if small else _big_plate(vs, NOBODY, _big_top(), act, -1.0, false, true), -1.0]
 
 
 ## I stood up from this ship's helm to do something.

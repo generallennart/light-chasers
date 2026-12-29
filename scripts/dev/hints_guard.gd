@@ -9512,10 +9512,26 @@ func _no_cockpit() -> String:
 			else:
 				arena._put_in_seat(me, id, "gun1")
 			arena._sync_crew.rpc(arena.crew)
-			await _wait(4.0)
+			# Whoever sits down at a gun has it, whatever else is off (vision, 29 Dec).
+			var mine := range(_me.types.size()).filter(func(i): return _me.seat_of[i] == "gun1" and _me.hp[i] > 0.0)
+			var after := 0.0
+			while seat == "gun" and after < 14.0 and not mine.all(func(i): return _me.is_online(i)):
+				await _wait(0.1)
+				after += 0.1
+			if seat == "gun":
+				print("[hints] %s: my guns run %.1f s after I sat down, %.1f s without a pilot" % [row[0], after, _me.helm_empty_for])
+				if out == "" and after > 0.35:
+					out = "%s: I sit at a gun, and it stays off for %.1f s" % [row[0], after]
+			await _wait(2.4)
+			await _snap("no_cockpit_%s_%s_big" % [row[0], seat])
+			await _wait(3.0)
 			await _snap("no_cockpit_%s_%s" % [row[0], seat])
 			var act: String = hud.air_drawn[1][1] if hud.nobody else "?"
 			print("[hints] %s, %s: '%s' (planned %d, in fight %s)" % [row[0], seat, act, _me.ghost[helm], ShipSystems.in_fight(_me, arena)])
+			if out == "" and row[1] != "" and hud.nobody and hud.air_drawn[2].size.y > 30.0:
+				out = "%s, %s: the plate stays big over the aim" % [row[0], seat]
+			if out == "" and row[1] != "" and _me.offline_note("gun1") != "":
+				out = "%s, %s: no bridge, and I read '%s'" % [row[0], seat, _me.offline_note("gun1")]
 			if out == "" and row[1] != "" and act != row[1]:
 				out = "%s, %s: nobody flies and I read '%s'" % [row[0], seat, act]
 			if out == "" and row[1] == "" and ("yet" in act or "builds" in act):
