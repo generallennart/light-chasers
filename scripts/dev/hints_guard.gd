@@ -6253,6 +6253,27 @@ func _calm() -> String:
 	_ctl._shot_info = false
 	if not whole:
 		return "with Tab the hold (%s) or the line '%s' is not whole" % [hud.hold_shown, bar.note_now]
+	# P answers each time, in a fight too: what the choice does once, then its name,
+	# and the calm line keeps it (vision, 29 Dec).
+	for k in 8:
+		for down: bool in [true, false]:
+			var e := InputEventKey.new()
+			e.keycode = KEY_P
+			e.physical_keycode = KEY_P
+			e.pressed = down
+			Input.parse_input_event(e)
+			await get_tree().process_frame
+		await _wait(0.6)
+		var name := StaysOn.name_of(_me)
+		var want: String = name + (": " + StaysOn.WHAT[name] if k < 4 else "")
+		var said: Array = [_ctl.plates.now.get("text", ""), _ctl.plates.aside.get("text", "")]
+		print("[hints] P %d: %s, under the bar '%s'" % [k + 1, said, bar.note_now])
+		if k in [1, 5]:
+			await _snap("p_answer_%d" % k)
+		if said.filter(func(l): return StaysOn.is_line(l)).size() > 1:
+			return "P pressed again, and the old answer still stands: %s" % [said]
+		if not want in said or name != Defs.CP_MODES[(k + 1) % 4].name:
+			return "P pressed %d times: the choice is %s and the screen says %s" % [k + 1, name, said]
 	# Something burns and somebody is aboard.
 	for i in _me.types.size():
 		if Defs.family(_me.types[i]) == "medbay":

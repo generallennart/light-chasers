@@ -545,6 +545,7 @@ On a small plate beside the bracket of the ship that was hit, never on its hull:
 - On a ship with a saw the pilot's key row stands under the weapon bar too: the disc and the ship it eats stay free.
 - That somebody is still aboard is told only to whoever tries to take the cockpit (`NOT YET: somebody of theirs is still aboard`), never who, how many or where. Before that the row reads `[F] take this ship (COCKPIT)` as on any other.
 - Too few crew, under the weapon bar, one line: `OFF: Laser S needs 1 more crew aboard   [P] choose what stays on`, whole for 6 s when it changes and with Tab; after that `[P] 2 systems OFF` (clutter plan, 24 Dec).
+- P's answer, at every press: the choice now on, the first time with what it does, `SHIELDS FIRST: shields are the last to go off`, then `SHIELDS FIRST`. (StaysOn; vision, 29 Dec)
 - `LOCKED ON · keeping 243 m · lets it come closer` stands for 4 s after the lock, after your keys changed it or when the way it holds changes, then only with Tab.
 - Who came aboard your ship is a `BOARDER`, person or bot: on the chip, over the head, in every line. `ENEMY CREW` are only the people aboard an enemy ship (vision, 25 Dec). Every boarder's chip shows its team's shape (vision, 24 Dec).
 - A boarder's chip is filled like a row on fire: it carries the alarm once the plate has gone.
