@@ -79,8 +79,9 @@ static func row(s: Node, seat: String) -> String:
 	var man := "MAN " + SeatSwap.place(s, seat)
 	if dark(s, seat):
 		return man + DARK + StaysOn.name_of(s) + WAY_OUT
-	var off := price(s, seat)
-	return "{man}: " + man + ("" if off.is_empty() else " · switches off " + HelmLines.parts(s, off, true))
+	var hand := HelmLines.fires_by_hand(s, seat)   # no command room: that line says it all
+	var off := price(s, seat) if hand == "" else []
+	return "{man}: " + man + hand + ("" if off.is_empty() else " · switches off " + HelmLines.parts(s, off, true))
 
 const DARK := " · off: "
 

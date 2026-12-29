@@ -4211,7 +4211,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 	if friendly and not hulk and not out:
 		var st: String = arena.nearest_free_seat(ship, _walk_pos)
 		if st != "":
-			lines.append(helm_row(ship) if st == "helm" else SeatFirst.row(ship, st) + HelmLines.fires_by_hand(ship, st))
+			lines.append(helm_row(ship) if st == "helm" else SeatFirst.row(ship, st))
 			seat_told = st != "helm" and HelmLines.fires_by_hand(ship, st) != ""
 		else:
 			var ask_row := SeatSwap.row(arena, multiplayer.get_unique_id(), ship, _walk_pos)
