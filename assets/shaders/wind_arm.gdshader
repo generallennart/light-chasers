@@ -17,6 +17,7 @@ uniform float arm_w1 = 8000.0;
 uniform float arm_half_h = 15000.0;
 uniform float arm_a2 = 0.0;
 uniform float arm_ring = 0.0;     // > 0: a closed ring with its middle here (WindArm.make_ring)
+uniform vec2 arm_arc = vec2(0.0);   // > 0: of the ring only a crescent (AshFront): its middle's angle, half its width (rad)
 uniform float arm_gas = 0.0;     // 1: glowing gas (WindArm "gas"), its pattern turns with the arm
 uniform float arm_n = 1.0;       // arms that wind side by side
 uniform float arm_thin = 1.0;     // their thickness now (WindArm.swell); 0: gone, the band stays
@@ -82,6 +83,12 @@ vec3 arm(vec2 q) {
 	float rc = rho - d;
 	vec3 s = vec3(d, mix(arm_w0, arm_w1, clamp((rc - arm_r0) / (arm_r1 - arm_r0), 0.0, 1.0)), rc);
 	s.y *= arm_thin;
+	if (arm_arc.y > 0.0) {
+		float off = abs(mod(atan(q.y, q.x) - arm_arc.x + 0.5 * TAU_, TAU_) - 0.5 * TAU_);
+		s.y *= sqrt(max(1.0 - off * off / (arm_arc.y * arm_arc.y), 0.0));
+		s.x = (s.x < 0.0 ? -1.0 : 1.0) * max(abs(s.x), rho * sin(clamp(off - arm_arc.y * 0.97, 0.0, 0.25 * TAU_)));   // past its ends: never farther than it is, or a ray strides over it
+		s.y = max(s.y, 1.0);
+	}
 	if (arm_band.x > 0.0) {
 		vec3 b = vec3(rho - arm_band.x, arm_band.y, arm_r1);
 		if (arm_thin < 0.02 || rc > arm_r1 || rc < arm_r0 - 6000.0 || abs(b.x) - b.y < abs(s.x) - s.y) return b;
@@ -205,6 +212,7 @@ void fragment() {
 				float ca = cos(arm_a2);
 				float sa = sin(arm_a2);
 				q = vec3(p.x * ca + p.z * sa, p.y, p.z * ca - p.x * sa);
+				if (arm_arc.y > 0.0) q = vec3(s.x, p.y, (mod(atan(p.z, p.x) - arm_arc.x + 0.5 * TAU_, TAU_) - 0.5 * TAU_) * 45000.0);   // the pattern rides outward with it
 			}
 			vec4 n1 = tn(q / 7600.0);
 			// Billows: the faces swell and sink by kilometres, at two sizes, so no
@@ -244,6 +252,11 @@ void fragment() {
 			// not the upright cut end of a wall.
 			float dome = 1.0 - smoothstep(0.35, 1.05, ae - rag * 0.6);
 			float crest = 0.5 + 0.3 * clamp(pl.r * 1.7 - 0.55 + rag * 0.5, 0.0, 1.0) * dome * crests(s.z);
+			if (arm_arc.y > 0.0) {   // a crescent's ends sink and come apart
+				float thin = s.y / arm_w0;
+				crest *= mix(0.25, 1.0, smoothstep(0.1, 0.8, thin + rag * 0.3));
+				body *= smoothstep(0.12, 0.5, thin + rag * 0.5);
+			}
 			body *= 1.0 - smoothstep(crest - 0.07, crest + 0.03, ay);
 			// Both ends of the arm come apart the same way.
 			body *= smoothstep(0.0, 1500.0, s.z - arm_r0 + 5000.0 * n1.b + 1500.0 * (n2.g - 0.5));

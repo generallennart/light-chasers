@@ -2088,7 +2088,10 @@ func body_shot(b: Array, at: Vector3) -> void:
 func _step_events(s: Dictionary, now: float) -> void:
 	var t: Dictionary = ST.T[s.type]
 	if "flares" in t.effects:
-		_event(s, "flare", now, FLARE_GAP, FLARE_WARN, "FLARE", "Flare in %d s: get behind a planet or a big rock")
+		_event(s, "flare", now, FLARE_GAP, FLARE_WARN, "FLARE", "Flare in %d s: get behind a planet or a big rock" + (". Its ash rolls to the gate to %s" % galaxy.system(AshFront.next_gate(s)).name if AshFront.here(s) else ""))
+		if s.has("ash") and now >= _ash_told + AshFront.TELL_S:
+			_ash_told = now
+			_ash_rpc.rpc(s.id, float(s.ash.t0), int(s.ash.n))
 	if "quakes" in t.effects:
 		_event(s, "quake", now, QUAKE_GAP, QUAKE_WARN, "STARQUAKE", "Starquake in %d s: systems will drop out")
 	if _drops.has(int(s.id)):
@@ -2136,6 +2139,8 @@ func _event(s: Dictionary, kind: String, now: float, gap: Array, warn: float, ti
 		match kind:
 			"flare":
 				_flare(s)
+				if AshFront.here(s):
+					blow_ash(s)
 			"quake":
 				_quake(s)
 			"erupt":
@@ -2151,6 +2156,18 @@ func _event(s: Dictionary, kind: String, now: float, gap: Array, warn: float, ti
 			"lbv":
 				_flare(s, 3.0)
 				_erupt(s)
+
+
+var _ash_told := 0.0
+
+## A flare star's ash front leaves the belt (AshFront).
+func blow_ash(s: Dictionary) -> void:
+	_ash_rpc.rpc(s.id, clock(), int(s.get("ash", {}).get("n", -1)) + 1)
+
+
+@rpc("authority", "call_local", "reliable")
+func _ash_rpc(sys: int, t0: float, n: int) -> void:
+	galaxy.system(sys)["ash"] = {"t0": t0, "n": n}
 
 
 func _ships_in(s: Dictionary) -> Array:

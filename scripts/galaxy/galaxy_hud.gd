@@ -2751,6 +2751,40 @@ func _draw_twin(a: Dictionary, to_map: Callable, scale: float) -> void:
 	_ml(ends[0] if ends[0].x > ends[1].x else ends[1], 12.0, "OPENING", 12, Color("9fd8ff"))
 
 
+## A flare star's ash front: its true crescent, an arrow outward and its name; the
+## star itself tells which gate the next one takes (vision, 29 Dec).
+func _draw_ash(sys: Dictionary, to_map: Callable, now: float) -> void:
+	if not AshFront.here(sys):
+		return
+	_note(to_map.call(Vector3.ZERO), "FLARE STAR", "the ash of the next flare rolls to the gate to %s" % galaxy.system(AshFront.next_gate(sys)).name, Color(AshFront.COL))
+	var f := AshFront.at_time(sys, now)
+	if f.is_empty():
+		return
+	var pts := PackedVector2Array()
+	var back := PackedVector2Array()
+	for i in 33:
+		var off := deg_to_rad(AshFront.WIDE) * (i / 32.0 - 0.5)
+		var way := Vector3(cos(float(f.ang) + off), 0.0, sin(float(f.ang) + off))
+		var w := AshFront.half_at(f, absf(off))
+		pts.append(to_map.call(way * (float(f.r) + w)))
+		back.append(to_map.call(way * (float(f.r) - w)))
+	back.reverse()
+	pts.append_array(back.slice(1, -1))
+	draw_colored_polygon(pts, Color(AshFront.COL, 0.3))
+	pts.append(pts[0])
+	draw_polyline(pts, Color(AshFront.COL, 0.95), 1.5, true)
+	var out := Vector3(cos(float(f.ang)), 0.0, sin(float(f.ang)))
+	var tip: Vector2 = to_map.call(out * (float(f.r) + float(f.half) + 9000.0))
+	var foot: Vector2 = to_map.call(out * (float(f.r) + float(f.half) + 1500.0))
+	var d := (tip - foot).normalized()
+	draw_line(foot, tip, AshFront.COL, 2.0, true)
+	for sd in [2.5, -2.5]:
+		draw_line(tip, tip + d.rotated(sd) * 6.0, AshFront.COL, 2.0, true)
+	var words := "hides ships, at the gate to %s in %d s" % [galaxy.system(int(f.gate)).name, ceili(f.left)] if float(f.left) > 0.0 else "hides ships, at the gate to %s now" % galaxy.system(int(f.gate)).name
+	_region_notes[AshFront.NAME] = words
+	_ml(to_map.call(out * float(f.r)), 8.0, AshFront.NAME, 12, AshFront.COL)
+
+
 func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float, known := true) -> void:
 	var seen := {}
 	_draw_cloud_regions(sys, to_map)
@@ -2758,6 +2792,7 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 		var er := LightEcho.front(sys, now)
 		if er < Gen.radius_of(sys):   # the ring of light, on its way out
 			draw_arc(to_map.call(Vector3.ZERO), er * scale, 0, TAU, 96, Color(LightEcho.COL, 0.9), 2.5, true)
+	_draw_ash(sys, to_map, now)
 	for fr in RockRing.fronts(sys, now) if known else []:   # thrown rock on its way out, its gaps open
 		var gs: Array = RockRing.gaps(sys, fr[0])
 		for k in gs.size():
