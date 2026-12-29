@@ -41,8 +41,6 @@ func look(arena: Node, s: Node, me: int, here: Vector3, found: Dictionary, now: 
 		return
 	_at = now
 	var mates := hands(arena, s, me)
-	if BaseRaid.on(arena, s, s.team):
-		mates.erase(BaseRaid.flier(arena, s))   # goes to the ship at the dock
 	urgent = {}
 	for job in found:
 		if found[job][1] == "FIRE" and found[job][3] is Vector3i:

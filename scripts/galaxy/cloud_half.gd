@@ -1,6 +1,6 @@
 class_name CloudHalf
 extends Node
-## Clouds at half size, on Graphics Low and Medium (--whole-clouds: never).
+## Clouds at half size, on every graphics level (--whole-clouds: never).
 ##
 ## Marching through clouds is most of what a system costs to draw. Here every
 ## cloud the main view sees is marched at half the picture's width and height
@@ -16,7 +16,7 @@ const MARCH := preload("res://assets/shaders/cloud_half_march.gdshader")
 const LAYER := 1 << 20        # the plates that fill the sheet
 const LAID := 1 << 21         # the cloud from the sheet: the main view alone
 const WHOLE := 1 << 22        # the cloud marched at full size, while the main view has it from the sheet
-const PART := 0.5                  # of the picture's width and height
+const PART := 0.5             # of the picture's width and height
 const PAD := 2.0              # sheet pixels round a cloud, for the smoothing
 const MOST_ROWS := 12.0       # the sheet holds at most so many rows of two half-size views; what finds no room is marched at full size
 ## Set on the clouds while they are flown through; copied to the half each frame.
@@ -36,7 +36,7 @@ static func on() -> bool:
 
 
 static func wanted() -> bool:
-	return on() and Quality.level < Quality.HIGH and not hold
+	return on() and not hold
 
 
 ## Every cloud calls this when it is built.

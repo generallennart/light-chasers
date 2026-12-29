@@ -219,7 +219,7 @@ func _silent(me: Node, foe: Node) -> String:
 			me.set_module_hp(i, 0.0)
 	await _wait(1.5)
 	await _snap("silent")
-	if ctl.ship_bar._keys.is_empty() or ctl.ship_bar._keys[0][1] != "stand up and fix" or ctl.ship_bar._foot.contains("stand up"):
+	if ctl.ship_bar._keys.is_empty() or ctl.ship_bar._keys[0][1] != ("stand up" if ShipSystems.in_fight(me, arena) else "stand up and fix") or ctl.ship_bar._foot.contains("stand up"):
 		return "with broken guns the ship bar's F reads %s, its foot '%s'" % [ctl.ship_bar._keys, ctl.ship_bar._foot]
 	if split.own_labels.is_empty() or split.own_labels.values().any(func(r): return r.intersects(Clarity.own_ship_rect)):
 		return "your own broken guns' names %s lie on your ship %s" % [split.own_labels, Clarity.own_ship_rect]

@@ -25,6 +25,7 @@ uniform int fine = 1;            // 0 on Low: fewer noise taps
 uniform float seed = 0.0;
 uniform int arc_n = 0;
 uniform float shift_max = 0.0;
+uniform float free_r = 0.0;       // m from the middle: nearer than this no rock and no dust can be (RingField.free_of), 0: not known
 uniform float haze_max = 0.36;    // the most a belt's far rubble covers
 uniform float arc_soft = 0.02;    // rad, a belt's torn ends (BeltField.ARC_SOFT)
 uniform float core_h = 0.2;       // of half_h: where a belt is thick (BeltField.CORE_H)
@@ -161,6 +162,26 @@ vec2 ring_span(vec3 o, vec3 d) {
 void fragment() {
 	vec3 d = normalize(wdir);
 	vec3 o = CAMERA_POSITION_WORLD - ring_origin;
+	vec2 sp = ring_span(o, d);
+	float t0 = max(sp.x, start);
+	// 60 km of a rock ring, counted from where the ray meets it: counted from
+	// the camera, a ring seen from outside was cut to a square patch. A belt's
+	// thin haze ends 60 km from the camera, so it fades out with distance.
+	float t1 = min(sp.y, (loose > 0.5 ? start : t0) + 60000.0);
+	if (t1 <= t0 && trio.z <= 0.0) discard;
+	// The empty middle, from `ea` to `eb` along the ray: nothing to look for there.
+	float ea = 1e9;
+	float eb = -1e9;
+	{
+		float a = dot(d.xz, d.xz);
+		float b = dot(o.xz, d.xz);
+		float disc = b * b - a * (dot(o.xz, o.xz) - free_r * free_r);
+		if (free_r > 0.0 && disc > 0.0 && a > 1e-8) {
+			ea = (-b - sqrt(disc)) / a;
+			eb = (-b + sqrt(disc)) / a;
+		}
+	}
+	if (ea <= t0 && eb >= t1) discard;
 	// Rocks in front of a bright body drown in its glare, but for a few.
 	float glare = 0.0;
 	float face = 0.0;      // the body's own disc: no haze over it, all of it beside it
@@ -174,13 +195,6 @@ void fragment() {
 			face = max(face, 1.0 - smoothstep(0.36, 0.42, off));
 		}
 	}
-	vec2 sp = ring_span(o, d);
-	float t0 = max(sp.x, start);
-	// 60 km of a rock ring, counted from where the ray meets it: counted from
-	// the camera, a ring seen from outside was cut to a square patch. A belt's
-	// thin haze ends 60 km from the camera, so it fades out with distance.
-	float t1 = min(sp.y, (loose > 0.5 ? start : t0) + 60000.0);
-	if (t1 <= t0 && trio.z <= 0.0) discard;
 	// Dust along the ray (only where the ray is inside the ring): with a
 	// clumped density, so the far wall reads as rubble lit unevenly.
 	float tau = 0.0;
@@ -200,11 +214,13 @@ void fragment() {
 	float hit_id = 0.0;
 	float skip;
 	float cover = 0.0;     // sub-pixel rocks: their summed coverage
+	// As many cells as it may visit reach no farther than this along the ray.
+	int looks = ea <= t0 && eb >= t0 + float(steps + 3) * cell ? 0 : steps;
 	for (int i = 0; i < 64; i++) {
-		if (i >= steps) break;
+		if (i >= looks) break;
 		float tc = min(tmax.x, min(tmax.y, tmax.z));
 		vec3 cc = (cpos + 0.5) * cell;
-		float hv = h1(cpos);
+		float hv = tc > ea && tc < eb ? 1.0 : h1(cpos);
 		if (hv < occ) {
 			vec3 j = h3(cpos + 7.0);
 			float r = mix(r_min, r_max, pow(fract(hv * 13.7 + j.x), 2.4));
@@ -254,6 +270,7 @@ void fragment() {
 		if (seg >= tend) break;
 		float share = min((tend - seg) / dlen, 1.0);
 		float tt = seg + jit * share * dlen;
+		if (tt > ea && tt < eb) continue;
 		vec3 q = o + d * tt;
 		float to_end;
 		float inr = in_ring_fast(q, to_end);

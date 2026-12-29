@@ -412,7 +412,10 @@ func _button(right: float, text: String, col: Color, f: Callable) -> float:
 	return r.position.x - 8.0
 
 
+var burns := false   # guard: the strip shows the triangle
+
 func _draw_strip() -> void:
+	burns = false
 	_btns.clear()
 	var st := status()
 	var font := ThemeDB.fallback_font
@@ -426,11 +429,15 @@ func _draw_strip() -> void:
 	var x := 14.0
 	if st.bad:
 		var c := Vector2(24, STRIP_H * 0.5)
-		var pts := PackedVector2Array()
-		for i in 8:
-			pts.append(c + Vector2.from_angle(PI / 8.0 + i * PI / 4.0) * 12.0)
-		_strip.draw_colored_polygon(pts, Color.WHITE)
-		_strip.draw_string(font, c + Vector2(-3.5, 7), "!", HORIZONTAL_ALIGNMENT_LEFT, -1, 19, Color(0.42, 0.06, 0.05))
+		burns = "IS ON FIRE" in st.text   # you can put it out: the triangle (DangerSign)
+		if burns:
+			DangerSign.triangle(_strip, c, 11.0, Color.WHITE)
+		else:
+			var pts := PackedVector2Array()
+			for i in 8:
+				pts.append(c + Vector2.from_angle(PI / 8.0 + i * PI / 4.0) * 12.0)
+			_strip.draw_colored_polygon(pts, Color.WHITE)
+			_strip.draw_string(font, c + Vector2(-3.5, 7), "!", HORIZONTAL_ALIGNMENT_LEFT, -1, 19, Color(0.42, 0.06, 0.05))
 		x = 46.0
 	var fs := 17 if st.bad else 15
 	var room := right - x - 10.0

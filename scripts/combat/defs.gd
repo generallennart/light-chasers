@@ -605,6 +605,11 @@ const POD_SHIELD_PASS := 0.5
 ## is steered onto it (with lead). Radians.
 const AIM_ASSIST := 0.22
 const HELM_AIM_ASSIST := 0.14
+## A person who points just past a ship: their shot goes this far (m) further in than
+## its outermost part there. Bent onto that part itself, half the pilot's scatter flew
+## past the ship: at 320 m 43 % of a corvette's shots landed, with 6 m 76, with 9 m 78
+## (measured, 29 Dec 2026). Whoever points at a part hits that part.
+const AIM_INSIDE := 6.0
 
 ## Helm-linked guns (fired by the pilot) get worse as ships grow, so big
 ## ships want gunners. Spread in radians, added per module in the ship.
