@@ -688,7 +688,7 @@ func request_contract_load(quest_id: int) -> void:
 	var why := load_why(s, q.item, q.n)
 	if why == "":
 		load_for(s, q)
-	_tell(peer, "%d %s aboard for the contract" % [int(q.n), Items.label(q.item)] if why == "" else "Not loaded: %s" % why)
+	_answer(peer, "%d %s aboard for the contract" % [int(q.n), Items.label(q.item)] if why == "" else "Not loaded: %s" % why, why == "")
 
 
 ## Why a delivery's goods cannot go aboard right now, "" = they can. Every peer.
