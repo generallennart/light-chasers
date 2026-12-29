@@ -62,22 +62,16 @@ static func pilot_may(arena: Node, s: Node, from: Vector3, dir: Vector3) -> bool
 
 
 ## For the line under the weapon bar (HUD draws it): "" = nothing to say, "offer" =
-## bright ore can be cut by hand, "cuts" = the button is held on it.
-## [state, rock], rock -1 = none. The dark pieces are the ore of a rare rock.
+## a piece that pays lies under the crosshair, in reach, "cuts" = the button is held
+## on it. [state, rock, piece] (vision, 29 Dec: no word about bright or dark).
 static func pilot_state(arena: Node, s: Node) -> Array:
 	var ctl = arena.controller
-	if s == null or ctl.pilot_locked() or ctl._pilot_hud._hold_full(s):
-		return ["", -1]
+	if s == null or arena.economy == null or ctl.pilot_locked() or ctl._pilot_hud._hold_full(s) or not lasers(s, "helm").any(func(i): return s.is_online(i)):
+		return ["", -1, -1]
 	var at: Array = ctl.click_cuts(s, "helm")
-	if bright(arena.economy, at) and ctl._cutting:
-		return ["cuts", at[0] if at[0] is int else -1]
-	var mine := lasers(s, "helm")
-	if mine.is_empty() or not mine.any(func(i): return s.is_online(i)) or not pilot_may(arena, s, ctl._camera.global_position, ctl.sight_dir()):
-		return ["", -1]
-	for k in mini(arena.economy.rock_info.size(), arena.rocks.size()):
-		if near(s, mine, arena.rocks[k][0], arena.rocks[k][1]) and GunCut._ore(arena.economy, s, k):
-			return ["offer", k]
-	return ["", -1]
+	if at.is_empty() or not at[0] is int or not bright(arena.economy, at):
+		return ["", -1, -1]
+	return ["cuts" if ctl._cutting else "offer", at[0], at[1]]
 
 
 ## Whether a click there cuts something bright: ore, or a rock in one piece still.
