@@ -401,7 +401,7 @@ var _b3_box: CheckBox
 var _p_down := Vector2.ZERO
 var _p_btn := 0
 var _p_moved := 0.0
-var _side_row := 28.0   # side strip row height (22 on short screens)
+var _side_row := 19.0   # side strip row height (16 on short screens)
 var _top_panel: PanelContainer
 var _left_panel: PanelContainer
 var _layout_busy := false
@@ -3105,10 +3105,9 @@ func _side_geom() -> Dictionary:
 		z0 = mini(z0, p.z)
 		z1 = maxi(z1, p.z)
 	var rows := span.y - span.x + 1
-	var left := 150.0
-	var right := 44.0
-	var cw := clampf((_side.size.x - left - right) / float(z1 - z0 + 1), 4.0, 22.0)
-	return {"lo": span.x, "hi": span.y, "z0": z0, "z1": z1, "cw": cw, "left": left, "top": 30.0, "rows": rows}
+	var left := 176.0
+	var cw := clampf((_side.size.x - left - 12.0) / float(z1 - z0 + 1), 4.0, _side_row * 1.25)
+	return {"lo": span.x, "hi": span.y, "z0": z0, "z1": z1, "cw": cw, "left": left, "top": 24.0, "rows": rows}
 
 
 func _side_cells() -> Dictionary:
@@ -3141,48 +3140,48 @@ func _draw_side() -> void:
 		sd.draw_string(font, Vector2(10, 20), "SIDE VIEW", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.7, 0.85, 1.0, 1.0))
 		sd.draw_string(font, Vector2(96, 20), "one deck so far  ·  E: build on the deck above  ·  click to open", HORIZONTAL_ALIGNMENT_LEFT, sd.size.x - 106.0, 13, Color(0.85, 0.9, 1.0, 0.8))
 		return
-	sd.draw_string(font, Vector2(10, 21), "SIDE VIEW  (click a deck)", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.7, 0.85, 1.0, 1.0))
-	sd.draw_string(font, Vector2(250, 21), "< FRONT", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.95, 0.9, 0.5, 0.95))
-	# What each (deck, column) holds, seen from the side: the most important part wins.
+	sd.draw_string(font, Vector2(10, 17), "SIDE VIEW  (click a deck)", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.7, 0.85, 1.0, 1.0))
+	sd.draw_string(font, Vector2(g.left, 17), "< FRONT", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.95, 0.9, 0.5, 0.95))
+	# What each (deck, column) holds, seen from the side: the most important part
+	# wins; neighbours of one kind are one room with its sign.
 	var col_of := _side_cells()
 	for y in range(g.hi, g.lo - 1, -1):
 		var ry: float = g.top + (g.hi - y) * _side_row
-		var row := Rect2(4, ry, sd.size.x - 8, _side_row - 2)
 		var on := y == layer
 		if on:
-			sd.draw_rect(row, Color(OK_COLOR, 0.22))
-			sd.draw_rect(row, Color(OK_COLOR, 1.0), false, 2.5)
-		sd.draw_string(font, Vector2(10, ry + (_side_row - 2.0) * 0.5 + 4.5), _deck_label(y), HORIZONTAL_ALIGNMENT_LEFT, -1, mini(12, int(_side_row * 0.72)), Color(1, 1, 1, 1.0 if on else 0.75))
-		for z in range(g.z0, g.z1 + 1):
-			var k := Vector2i(y, z)
-			if not col_of.has(k):
+			var row := Rect2(4, ry, sd.size.x - 8, _side_row)
+			sd.draw_rect(row, Color(OK_COLOR, 0.16))
+			sd.draw_rect(row, Color(OK_COLOR, 1.0), false, 1.5)
+		sd.draw_string(font, Vector2(10, ry + _side_row * 0.5 + 4.5), _deck_label(y), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1, 1.0 if on else 0.75))
+		var z: int = g.z0
+		while z <= g.z1:
+			var it = col_of.get(Vector2i(y, z))
+			var from := z
+			z += 1
+			if it == null:
 				continue
-			var r := Rect2(g.left + (z - g.z0) * g.cw, ry + 2, g.cw - 1, _side_row - 6)
-			var t: String = col_of[k][1]
-			var c: Color
-			match col_of[k][0]:
-				0: c = Color(0.32, 0.38, 0.48)
-				1: c = Color(0.58, 0.63, 0.7)
-				_: c = _hue(t)
-			if col_of[k][2]:
+			while col_of.has(Vector2i(y, z)) and col_of[Vector2i(y, z)] == it:
+				z += 1
+			var r := Rect2(g.left + (from - g.z0) * g.cw + 0.5, ry + 1.5, (z - from) * g.cw - 1.0, _side_row - 3.0)
+			var c: Color = [Color(0.32, 0.38, 0.48), Color(0.58, 0.63, 0.7)][it[0]] if it[0] < 2 else _hue(it[1])
+			if it[2]:
 				sd.draw_rect(r, Color(c, 0.6), false, 1.0)
-			else:
-				sd.draw_rect(r, Color(c, 1.0 if on else 0.75))
+				continue
+			sd.draw_rect(r, c.darkened(0.35 if on else 0.5) if it[0] < 2 else c.darkened(0.62 if on else 0.72))
+			if it[0] < 2:
+				continue
+			sd.draw_rect(r, Color(c, 1.0 if on else 0.7), false, 1.0)
+			var ic: Texture2D = RoomArt.tex("icon_" + RoomArt.icon_name(it[1]))
+			var side := minf(r.size.y, r.size.x) - 1.0
+			if ic and side >= 8.0:
+				sd.draw_texture_rect(ic, Rect2(r.get_center() - Vector2(side, side) * 0.5, Vector2(side, side)), false, Color(c.lightened(0.35), 1.0 if on else 0.8))
 	# The column under the cursor, so the side view and the grid line up.
 	if _hover_ok and _hover.z >= g.z0 and _hover.z <= g.z1:
 		var x: float = g.left + (_hover.z - g.z0 + 0.5) * g.cw
 		sd.draw_line(Vector2(x, g.top - 2), Vector2(x, g.top + g.rows * _side_row), Color(1, 1, 1, 0.8), 1.5)
 	if _shared_line():
 		draw_along.draw_side(sd, _shared_line(), g, _side_row)
-	# Up / down buttons at the right.
-	var bx := sd.size.x - 34.0
-	for i in 2:
-		var r := Rect2(bx, g.top + i * 30.0, 28, 26)
-		sd.draw_rect(r, Color(0.12, 0.17, 0.26))
-		var c2 := r.get_center()
-		var dir := -1.0 if i == 0 else 1.0
-		sd.draw_colored_polygon(PackedVector2Array([c2 + Vector2(0, 8 * dir), c2 + Vector2(-8, -5 * dir), c2 + Vector2(8, -5 * dir)]), Color(1, 1, 1, 0.85))
-	sd.draw_string(font, Vector2(bx + 3.0, 21.0), "E/Q", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1, 0.75))
+	sd.draw_string(font, Vector2(sd.size.x - 32.0, 17.0), "E/Q", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1, 0.75))
 
 
 func _side_input(event: InputEvent) -> void:
@@ -3204,13 +3203,6 @@ func _side_input(event: InputEvent) -> void:
 		return
 	var g := _side_geom()
 	var pos: Vector2 = event.position
-	var bx := _side.size.x - 34.0
-	if pos.x >= bx:
-		if pos.y >= g.top and pos.y < g.top + 28.0:
-			_set_layer(layer + 1)
-		elif pos.y >= g.top + 30.0 and pos.y < g.top + 58.0:
-			_set_layer(layer - 1)
-		return
 	var row := int(floor((pos.y - g.top) / _side_row))
 	if row >= 0 and row < g.rows:
 		_set_layer(g.hi - row)
@@ -5081,7 +5073,7 @@ func _relayout() -> void:
 		return
 	_layout_busy = true
 	var vs := get_viewport().get_visible_rect().size
-	_side_row = 28.0 if vs.y >= 850.0 else 22.0
+	_side_row = 19.0 if vs.y >= 850.0 else 16.0
 	# The sheet grows past its 380 px when its content needs it: measure it,
 	# so the status line never runs under it (seen 2026-12-18).
 	var right_w := maxf(400.0, (_right_panel.get_combined_minimum_size().x + 20.0) if _right_panel else 400.0)
@@ -5119,7 +5111,7 @@ func _relayout() -> void:
 	else:
 		# Short laptop screens: a smaller preview keeps CHECKS and PAINT in
 		# view without scrolling (QA round 6, 1366x768).
-		_vp3d_box.custom_minimum_size = Vector2(360, 250.0 if vs.y >= 850.0 else 180.0)
+		_vp3d_box.custom_minimum_size = Vector2(360, (250.0 if vs.y >= 850.0 else 180.0) + (0.0 if _sheet_open else 90.0))   # the folded sheet leaves the ship more room
 	_side.queue_redraw()
 	_ed.queue_redraw()
 	_layout_busy = false
@@ -5485,7 +5477,7 @@ func _ed_fit() -> void:
 	# Room at the top for a guide card (Build School or START HERE).
 	var top := maxf(_hover_y(), 152.0 + 34.0 if _first_steps_left() > 0 and not (_guide and _guide.active()) and view_axis == 0 else 0.0)   # + FRONT under the card
 	# And at the foot for the key hints, where the cursor card docks.
-	var foot := 66.0
+	var foot := 52.0
 	_ed_cs = clampf(minf(_ed.size.x / span.x, (_ed.size.y - top - foot) / span.y), 6.0, 56.0)
 	_ed_pan = -(lo + hi) * 0.5 * _ed_cs + Vector2(0, (top - foot) * 0.5)
 
@@ -11314,6 +11306,7 @@ func _open_sheet(on: bool) -> void:
 	_sheet_open = on
 	_cfg_set("sheet_open", on)
 	_refresh_info_now()
+	_relayout()
 
 
 ## Room the Build School card takes at the top of the grid.
