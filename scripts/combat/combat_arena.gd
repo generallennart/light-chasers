@@ -1566,8 +1566,9 @@ func _guard_hud_audit(fails: Array) -> void:
 			or Walk.air_act("NO AIR IS COMING: O2 generator is broken", false)[0] != "" \
 			or Walk.air_act("FIRE in this room", false)[0] == "" or Walk.air_act("FIRE in this room", false, false, false) != ["", "step to the fire"]:
 		fails.append("lost air: the plate names the wrong cause")
-	if Clarity.metres(1000.4) != "1,000 m" or Clarity.metres(720.0) != "720 m":
-		fails.append("a distance reads %s" % Clarity.metres(1000.4))
+	for d: Array in [[720.0, "720 m"], [999.4, "999 m"], [999.6, "1.0 km"], [1702.0, "1.7 km"]]:
+		if Clarity.metres(d[0]) != d[1]:
+			fails.append("a distance of %s reads %s" % [d[0], Clarity.metres(d[0])])
 	var Bar := preload("res://scripts/clarity/ship_bar.gd")
 	if Bar.bot_words({"where": "GUN 1", "kind": "seal"}) != "SEALING · GUN 1" or Bar.bots_words([{"away": true}, {}]) != "1, 1 away":
 		fails.append("a bot away from its station: the chip's words")

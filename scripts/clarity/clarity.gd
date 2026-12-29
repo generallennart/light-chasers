@@ -32,9 +32,10 @@ const NEAR_OUTSIDE := 0.5
 static var view_far := 0.0
 
 
-## A distance as every sign writes it: "720 m", "1,000 m" (vision).
+## A distance as every sign writes it: "720 m", and from a kilometre on
+## "1.7 km", on every plate and label (vision, 29 Dec).
 static func metres(d: float) -> String:
-	return Items.num(roundf(d)) + " m"
+	return "%.1f km" % (d / 1000.0) if roundf(d) >= 1000.0 else "%d m" % roundi(d)
 
 
 ## The one ship a person calls theirs: the one they last sat or stood in, else, in

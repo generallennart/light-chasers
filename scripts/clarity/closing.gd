@@ -63,7 +63,7 @@ static func words(s: Node, them: Array) -> String:
 		else:
 			who = "PIRATES" if side == "" else side + " SHIPS"
 	var d: float = them[0].global_position.distance_to(s.global_position)
-	return "%s%s%s%s" % ["%d " % them.size() if them.size() > 1 else "", who, MARK, "%.1f km" % (d / 1000.0) if d >= 1000.0 else Clarity.metres(snappedf(d, 10.0))]
+	return "%s%s%s%s" % ["%d " % them.size() if them.size() > 1 else "", who, MARK, Clarity.metres(d if d >= 1000.0 else snappedf(d, 10.0))]
 
 
 ## Every frame. "" = nothing changed, "new" = `line` is to be said, "turn" = it
