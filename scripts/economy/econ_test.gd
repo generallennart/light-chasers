@@ -2016,6 +2016,7 @@ func _trade_test() -> void:
 		# Galaxy finds (vision 2026-12-10): derelict, cache, half ship.
 		var fp: Vector3 = s.global_position + Vector3(0, 0, 900)
 		_ids.derelict = econ.spawn_find({"kind": "derelict", "sys": arena.galaxy.ship_system(s), "pos": fp, "tier": 2, "seed": 7})
+		_find_bodies(s, _ids.derelict)
 		_ids.cache = econ.spawn_find({"kind": "cache", "sys": arena.galaxy.ship_system(s), "pos": fp + Vector3(300, 0, 0), "tier": 3, "seed": 7})
 		_ids.half = econ.spawn_find({"kind": "half_ship", "sys": arena.galaxy.ship_system(s), "pos": fp + Vector3(-400, 0, 0), "tier": 1, "seed": 7})
 		# A find with a piece of strange matter: listed as long as the piece is there, and it waits.
@@ -2657,3 +2658,60 @@ func _hud_before_the_books(ship_id: int) -> void:
 class FakeView extends Node:
 	var snap := {}
 	var econ: Node
+
+
+## Vision, 29 Dec: what looks solid among the finds is solid, and a blow costs
+## what the rule for hulls says, by speed and weight.
+func _find_bodies(s: Node, wid: int) -> void:
+	var mine: Array = arena.find_bodies.filter(func(b): return b.wid == wid)
+	_check(mine.size() == 2 and mine.all(func(b): return b.weight >= 6), "a broken ship is two solid halves (%s parts)" % [mine.map(func(b): return b.weight)])
+	if mine.size() != 2:
+		return
+	var look: Array = econ.wrecks[wid].look
+	var l := BrokenHull.layout(look[1], wid)
+	var at := Transform3D(look[0], econ.wrecks[wid].pos)
+	var bare := 0
+	for p: Vector3i in l.owner:
+		var w: Vector3 = at * ((l.poses[l.side[l.owner[p]]] as Transform3D) * ((Vector3(p) - l.middle) * 2.0))
+		if not arena.rocks_near(w, int(s.system)).any(func(r): return w.distance_to(r[0]) <= r[1]):
+			bare += 1
+	l.plan.free()
+	_check(bare == 0, "every square of it that is drawn is solid (%d are not)" % bare)
+	var was: Array = [s.global_transform, s.velocity, s.hp.duplicate(), int(s.system), s.shield.duplicate() if "shield" in s and s.shield is Array else null]
+	var fly := func(ball: Array, speed: float) -> Array:
+		var way := Vector3(0.3, 1.0, 0.2).normalized()
+		s.global_position = ball[0] + way * (ball[1] + s.radius + 14.0)
+		s.velocity = -way * speed
+		s.remove_meta("last_harm")
+		var before := 0.0
+		for h in s.hp:
+			before += h
+		for k in 600:
+			s.global_position += s.velocity / 60.0
+			arena._collide_rocks(s)
+			if s.velocity.dot(way) >= 0.0:
+				break
+		var after := 0.0
+		for h in s.hp:
+			after += h
+		return [s.velocity.dot(way) >= 0.0, before - after, str(s.get_meta("last_harm", ""))]
+	var top: Array = mine[0].world[0]
+	for b in mine[0].world:
+		if (b[0] as Vector3).y > (top[0] as Vector3).y:
+			top = b
+	var soft: Array = fly.call(top, 7.0)
+	var hard: Array = fly.call(top, 20.0)
+	_check(soft[0] and soft[1] == 0.0 and hard[0] and hard[1] > 0.0 and hard[2] == "hit a broken ship at 20 m/s", "it stops a ship: 7 m/s only bumps, 20 m/s costs %.0f (%s)" % [hard[1], hard[2]])
+	# The rack a cache hangs on: nearly nothing, so nearly no harm.
+	var racks: Array = range(arena.rocks.size()).filter(func(i): return i < arena.rock_info.size() and arena.rock_info[i].get("rock_kind", "") == "rack")
+	if not racks.is_empty():
+		s.system = int(arena.rock_info[racks[0]].system)
+		var bump: Array = fly.call(arena.rocks[racks[0]], 8.0)
+		var crash: Array = fly.call(arena.rocks[racks[0]], 20.0)
+		_check(bump[0] and bump[1] == 0.0 and crash[0] and crash[2].begins_with("hit a cargo rack at") and crash[1] < hard[1] * 0.4, "a cargo rack stops a ship too, and costs less: 8 m/s nothing, flown at 20 m/s %.0f (%s)" % [crash[1], crash[2]])
+	_check(is_equal_approx(FindBody.harm(20.0, 10, 2), 36.0) and FindBody.harm(8.0, 10, 2) == 0.0, "the rule for hulls: a ship of 10 parts takes 36 from a rack at 20 m/s")
+	s.global_transform = was[0]
+	s.velocity = was[1]
+	s.system = was[3]
+	for i in s.hp.size():
+		s.hp[i] = was[2][i]

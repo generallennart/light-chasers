@@ -396,8 +396,10 @@ func _draw_bites() -> void:
 # --- Wrecks ----------------------------------------------------------------------
 
 @rpc("authority", "call_local", "reliable")
-func wreck_added(id: int, pos: Vector3, radius: float, cells: Array, basis: Basis, hull := "") -> void:
-	if _headless:
+func wreck_added(id: int, pos: Vector3, radius: float, cells: Array, basis: Basis, hull := "", sys := -1) -> void:
+	if hull != "":
+		FindBody.add(econ.arena, id, Transform3D(basis, pos), hull, sys)
+	if _headless or _wreck_nodes.has(id):
 		return
 	var root := Node3D.new()
 	root.name = "Wreck%d" % id
@@ -555,6 +557,7 @@ static func _scorched_metal() -> StandardMaterial3D:
 
 @rpc("authority", "call_local", "reliable")
 func wreck_removed(id: int) -> void:
+	FindBody.drop(econ.arena, id)
 	if not econ.arena.scraps.is_empty():
 		Scrap.drop_wreck(econ.arena, id)
 	if _wreck_nodes.has(id):

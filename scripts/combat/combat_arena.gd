@@ -1274,12 +1274,16 @@ func rock_gone(i: int) -> void:
 func rocks_near(pos: Vector3, sys := -1) -> Array:
 	if galaxy == null:
 		var left: Array = rocks if _rocks_left.is_empty() else _rocks_left
+		if not find_bodies.is_empty():
+			left = left + FindBody.near(self, pos, sys)
 		return left if scraps.is_empty() else left + Scrap.near(self, pos, sys)
 	# Space-local: a position names no system once systems are stacked, so
 	# callers pass their ship's system (sys < 0 falls back to system_of).
 	if sys < 0:
 		sys = galaxy.system_of(pos)
 	var extra: Array = [] if scraps.is_empty() else Scrap.near(self, pos, sys)
+	if not find_bodies.is_empty():
+		extra.append_array(FindBody.near(self, pos, sys))
 	if not ground_works.is_empty():
 		extra.append_array(PostGround.near(self, pos, sys))
 	if galaxy.phenomena:
@@ -1890,6 +1894,7 @@ func _ship_blows(s: Node) -> void:
 
 
 var scraps: Array = []   # every peer: the pieces adrift (Scrap)
+var find_bodies: Array = []   # every peer: the broken ships among the finds (FindBody)
 
 
 @rpc("authority", "call_local", "reliable")
@@ -1906,6 +1911,8 @@ func ask_scraps() -> void:
 	if multiplayer.is_server():
 		for d in Scrap.about(self):
 			_scrap_apart.rpc_id(_sender(), d)
+		if economy:
+			economy.tell_finds(_sender())
 
 
 ## The death of a ship that stays as a wreck: a burst at each lost cockpit and
@@ -5379,6 +5386,11 @@ func _collide_rocks(s: Node) -> void:
 		return
 	for rk in rocks_near(s.global_position, int(s.system)):
 		var away: Vector3 = s.global_position - rk[0]
+		if rk.size() == 2 and away.length() < rk[1] + s.radius + 6.0:   # 6: a rack's corners
+			var find := FindBody.of(self, rk)
+			if not find.is_empty():
+				FindBody.meet(self, s, rk, find)
+				continue
 		var reach: float = rk[1] + s.radius * 0.7
 		var d := away.length()
 		if d >= reach or d < 0.01:
