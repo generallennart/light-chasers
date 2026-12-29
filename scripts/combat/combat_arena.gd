@@ -458,6 +458,10 @@ func _ready() -> void:
 		var mg: Node = load("res://scripts/dev/mag_guard.gd").new()
 		mg.rules = match_rules
 		add_child(mg)
+	if "--pure-guard" in OS.get_cmdline_user_args() and match_rules:
+		var pg: Node = load("res://scripts/dev/pure_guard.gd").new()
+		pg.rules = match_rules
+		add_child(pg)
 	if "--echo-guard" in OS.get_cmdline_user_args() and match_rules:
 		var eg: Node = load("res://scripts/dev/echo_guard.gd").new()
 		eg.rules = match_rules

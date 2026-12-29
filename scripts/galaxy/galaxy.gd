@@ -610,6 +610,7 @@ func _build_rocks(s: Dictionary, root: Node3D, headless: bool) -> void:
 		arena.rocks.append([world, r[1]])
 		arena.rock_info.append({"system": s.id, "material": r[2], "amount": r[3], "max_amount": r[3],
 			"size": r[4], "pocket": r[5], "kind": "rock", "rock_kind": kind, "motion": moving, "gen_index": gi,
+			"pure": int(r[5]) >= 0 and int(r[5]) < s.pockets.size() and s.pockets[int(r[5])].get("pure", false),
 			"skin": rock_skin(r, kind) * Basis.from_scale(rock_body(r, kind))})
 		var node: Node3D = null
 		if not headless:

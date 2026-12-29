@@ -540,6 +540,8 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 	for s in g.systems:
 		if s.features.any(func(f): return f.has("trio")):
 			_rich_to_trio(s)
+	if PureFields.wanted(settings):
+		PureFields.add(g, seed_value)
 	_place_finds(g)
 	for s in g.systems:
 		if is_soot(s):
@@ -1061,7 +1063,7 @@ static func _safe_pockets(s: Dictionary) -> Array:
 	for r in s.rocks:
 		if str(r[2]) != "":
 			with_ore[int(r[5])] = true
-	return with_ore.keys().filter(func(k): return k >= 0 and k < s.pockets.size() and not _find_hurts(s, s.pockets[k].pos))
+	return with_ore.keys().filter(func(k): return k >= 0 and k < s.pockets.size() and not s.pockets[k].get("pure", false) and not _find_hurts(s, s.pockets[k].pos))
 
 
 ## A find must still be there when someone comes: not where ore hurts, and not
