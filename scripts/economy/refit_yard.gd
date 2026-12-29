@@ -55,12 +55,9 @@ static func quote(econ: Node, s: Node, design: Dictionary) -> Dictionary:
 	var made := drawing(econ, design)
 	var d: Dictionary = made[0]
 	var x := diff(s, d)
-	var order: Array = []
-	for j in x.comes:
-		if d.cells[j][0] in EconDefs.CRITICAL:
-			order.push_front(j)
-		else:
-			order.append(j)
+	# As a print: what it flies by, then air before guns.
+	var order: Array = EconDefs.print_order(d)[0].filter(func(j): return j >= 0 and j in x.comes)
+	order.append_array(x.comes.filter(func(j): return not j in order))
 	for n in x.doors:
 		order.push_front(-1 - n)
 	var costs: Array = order.map(func(j): return EconDefs.part_cost("door") if j < 0 else ({} if j >= made[1] else econ._part_cost_full(d.cells[j][0])))
@@ -88,8 +85,9 @@ static func bigger(a: String, than: String) -> bool:
 	return a in names and than in names and names.find(a) < names.find(than)
 
 
-## "Goes: Medbay, 2 Cannons. Nothing back for it." Hull is only named if nothing else goes.
-static func goes_words(s: Node, goes: Array) -> String:
+## "Goes: Medbay, 2 Cannons. Nothing back for it." Hull is only named if nothing else goes;
+## more kinds of rooms than `most` are counted.
+static func goes_words(s: Node, goes: Array, most := 99) -> String:
 	var n := {}
 	var plain := 0
 	for i in goes:
@@ -101,6 +99,8 @@ static func goes_words(s: Node, goes: Array) -> String:
 	if n.is_empty():
 		return "" if plain == 0 else "Goes: %d hull block%s. Nothing back for %s." % [plain, "" if plain == 1 else "s", "it" if plain == 1 else "them"]
 	var list: Array = n.keys().map(func(w): return w if n[w] == 1 else "%d x %s" % [n[w], w])
+	if list.size() > most + 1:
+		list = list.slice(0, most) + ["%d more kinds" % (list.size() - most)]
 	return "Goes: %s. Nothing back for %s." % [", ".join(list), "it" if goes.size() == 1 else "them"]
 
 

@@ -16,6 +16,7 @@ var _scroll := 0
 var _font: Font
 
 const W := 1040.0
+const MINE_W := 162.0   # CHANGE MY SHIP with its gap
 const H := 640.0
 const CARD := Vector2(278, 150)
 const BG := Color(0.035, 0.045, 0.07, 1.0)
@@ -218,10 +219,12 @@ func _draw() -> void:
 	# it launches the ship that stops it (the HUD's plate is behind the yard).
 	var rules = econ().arena.get("match_rules")
 	var dark: Array = rules.dark_lines(int(me.team)) if rules else []
-	PageWarn.page(get_global_rect(), Rect2(global_position + Vector2(150, 13), Vector2(W - 282.0 - 160.0, 26)))
+	var mine := RefitBar.my_ship(econ().arena)   # docked, and you are its pilot
+	var head_end := W - 282.0 - (MINE_W if mine != null else 0.0)
+	PageWarn.page(get_global_rect(), Rect2(global_position + Vector2(150, 13), Vector2(head_end - 160.0, 26)))
 	var along: Array = DrawLine.of(econ().arena).to_join() if DrawAlong.on() and MatchBuilder.of(econ().arena).refusal() == "" else []
 	if not PageWarn.on() and dark.is_empty() and not along.is_empty():
-		_draw_along(along)
+		_draw_along(along, head_end)
 	elif not PageWarn.on() and dark.is_empty():
 		_t(Vector2(150, 30), PURPOSE, DIM, 13)
 	elif not PageWarn.on():
@@ -230,6 +233,8 @@ func _draw() -> void:
 	# Design over the match (MatchBuilder): why not is said before the click.
 	var wait := MatchBuilder.of(econ().arena).refusal()
 	_design_button(Rect2(W - 282, 10, 186, 28), "DESIGN A SHIP", wait == "", "")
+	if mine != null:
+		_design_button(Rect2(W - 282 - MINE_W, 10, MINE_W - 8, 28), "CHANGE MY SHIP", wait == "", "", mine)
 	if wait != "":
 		_wrap(Vector2(W - 282, 58), wait, 270.0, TEXT, 12)   # amber is for what you can mend here
 	var have: Dictionary = econ().team_refined(me.team)
@@ -923,10 +928,10 @@ func _draw_detail(r: Rect2, team: int) -> void:
 
 ## A teammate is drawing: one line left of DESIGN A SHIP, where the page's own
 ## sentence stands else. A second drawing takes the line below.
-func _draw_along(list: Array) -> void:
+func _draw_along(list: Array, end := W - 282.0) -> void:
 	for k in mini(list.size(), 2):
 		var o: Array = list[k]
-		var b := Rect2(W - 282 - 122, 14 + k * 26, 112, 24)
+		var b := Rect2(end - 122, 14 + k * 26, 112, 24)
 		var who: String = DrawAlong.names(o[2])
 		var says := "%s %s drawing " % [who, "is" if o[2].size() == 1 else "are"]
 		var from := 150.0 if k == 0 else 330.0
@@ -942,7 +947,7 @@ func _draw_along(list: Array) -> void:
 
 ## Opens the builder over the match: `change` = the ship to start from. Grey
 ## while your ship is in trouble.
-func _design_button(b: Rect2, label: String, can: bool, change: String) -> void:
+func _design_button(b: Rect2, label: String, can: bool, change: String, mine: Node = null) -> void:
 	draw_rect(b, Color(0.16, 0.36, 0.5, 0.95) if can else Color(1, 1, 1, 0.06))
 	draw_rect(b, ACCENT if can else Color(LINE, 0.6), false, 1.5)
 	var fs := 12 if b.size.y < 26.0 else 14
@@ -950,7 +955,7 @@ func _design_button(b: Rect2, label: String, can: bool, change: String) -> void:
 	_t(b.position + Vector2((b.size.x - tw) * 0.5, b.size.y * 0.5 + 5), label, TEXT if can else DIM, fs)
 	if can:
 		_hits.push_front([b, func():
-			if MatchBuilder.of(econ().arena).open(change) == "":
+			if MatchBuilder.of(econ().arena).open(change, mine) == "":
 				visible = false])
 
 

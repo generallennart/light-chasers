@@ -113,9 +113,10 @@ func _shot_at(s: Node) -> bool:
 	return false
 
 
-## DESIGN A SHIP ("" = your draft) or CHANGE THIS SHIP (a copy of `change`).
+## DESIGN A SHIP ("" = your draft), CHANGE THIS SHIP (a copy of `change`) or
+## CHANGE MY SHIP (`mine`: the ship you sit in, as it flies).
 ## Returns the reason when it does not open.
-func open(change := "") -> String:
+func open(change := "", mine: Node = null) -> String:
 	var why := refusal()
 	if why != "":
 		return why
@@ -138,7 +139,9 @@ func open(change := "") -> String:
 		arena.controller.said.connect(_on_said)
 	arena.controller._call("set_designing", [true, false])
 	_told_edit = false
-	if change != "":
+	if mine != null:
+		builder.match_mine(mine)
+	elif change != "":
 		builder.match_change(change)
 	if DrawAlong.on():
 		var line := DrawLine.of(arena)
@@ -284,6 +287,7 @@ func _watch(delta: float) -> void:
 
 var _mine: Array = []             # your jobs in the team's queue, as last seen
 var _done := ""                   # the last ship of yours that came out of the yard
+var _changed := false             # it was a change to a ship at the dock, not a new one
 var _was_in := 0                  # the ship you were in while it was printed
 
 
@@ -301,11 +305,13 @@ func _watch_prints() -> void:
 			continue
 		ahead += maxf(float(j[4]) - float(j[11]), 0.0)
 		if j[2] == multiplayer.get_unique_id():
-			now.append({"name": str(j[1]), "left": ahead, "begun": bool(j[6]), "short": str(j[10]), "after": before})
+			now.append({"name": str(j[1]), "left": ahead, "begun": bool(j[6]), "short": str(j[10]), "after": before,
+				"wait": str(j[13][1]) if j.size() > 13 and not j[13].is_empty() else "", "change": j.size() > 13 and not j[13].is_empty()})
 		before = str(j[1])
 	if now.size() < _mine.size():
 		if _mine[0].begun:
 			_done = _mine[0].name
+			_changed = _mine[0].change
 	elif now.size() > _mine.size():
 		_done = ""
 	_mine = now
@@ -317,12 +323,16 @@ func _watch_prints() -> void:
 func print_line() -> String:
 	if not _mine.is_empty():
 		var j: Dictionary = _mine[0]
+		if j.wait != "":
+			return "Your change %s" % str(j.wait).trim_suffix(", stays as it is until then")
 		if j.short != "":
 			return "%s: the yard waits for %s" % [j.name, Items.label(j.short)]
-		return "%s: ready in %d s at your base%s%s" % [j.name, ceili(j.left), (", after %s" % j.after) if j.after != "" else "",
+		return "%s in %d s%s%s" % [(j.name + ": changed") if j.change else (j.name + ": ready"), ceili(j.left), ("" if j.change else " at your base") + ((", after %s" % j.after) if j.after != "" else ""),
 			("   +%d more" % (_mine.size() - 1)) if _mine.size() > 1 else ""]
 	if _done == "":
 		return ""
+	if _changed:
+		return "%s is changed: ready to fly" % _done
 	var s := ship()
 	if s != null and s.ship_id != _was_in and str(s.design.get("name", "")) == _done:
 		return "%s READY: you are aboard" % _done
