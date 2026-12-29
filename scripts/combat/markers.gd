@@ -330,8 +330,14 @@ func _draw_would_mark(font: Font, my_ship: Node) -> void:
 	var mid: Vector2 = size * 0.5 + controller.cross_at()
 	var box := Rect2(mid + Vector2(16, 9), Vector2(w + 12.0, 21.0))   # over the cross stand the plates
 	var on: Vector2 = get_viewport().get_camera_3d().unproject_position(t.global_position)
-	for at: Vector2 in [Vector2(16, 9), Vector2(-28.0 - w, 9), Vector2(-w * 0.5 - 6.0, 34), Vector2(-w * 0.5 - 6.0, -40)]:
-		var free := Rect2(mid + at, box.size)
+	# Outside his corners, never over the parts you click (vision, 29 Dec).
+	var half := _half(get_viewport().get_camera_3d(), t, get_viewport().get_camera_3d().global_position.distance_to(t.global_position)) + 7.0
+	var his := Rect2(on - Vector2(half, half), Vector2(half, half) * 2.0)
+	var row := clampf(mid.y + 9.0, his.position.y, his.end.y - 21.0)
+	for at: Vector2 in [Vector2(his.end.x, row), Vector2(his.position.x, his.end.y), Vector2(his.end.x, his.end.y - 21.0), Vector2(his.position.x, his.end.y + 24.0), Vector2(his.position.x - box.size.x, row), Vector2(his.position.x, his.position.y - 21.0), Vector2(his.position.x, his.position.y - 45.0)]:
+		var free := Rect2(at, box.size)
+		if not Rect2(Vector2.ZERO, size).grow(-4.0).encloses(free):
+			continue
 		if not Clarity.all_blocks().any(func(b: Rect2) -> bool: return b != would_box and b.intersects(free)) and not _on_other(free, on) and not _names_placed.any(func(q: Rect2) -> bool: return q.intersects(free)):
 			box = free
 			break
@@ -588,13 +594,13 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 	if _own.has_area():   # first over your own ship, else under it, with a line to its bracket
 		for k in 4:
 			for x: float in [-r, -lw * 0.5, r - lw]:
-				spots.append(Vector2(p.x + x, _own.position.y - 12.0 - 26.0 * k))
+				spots.append(Vector2(p.x + x, _own.position.y - 16.0 - 26.0 * k))
 	for lp: Vector2 in spots:
 		var lr := Rect2(lp + Vector2(0, -13), Vector2(lw, 16))
 		if sign_w > 0.0:   # as high as the sign, and as much farther from the bracket
 			lp.y += -5.0 if lp.y < p.y else 5.0
 			lr = Rect2(lp + Vector2(0, -18), Vector2(lw, TeamSign.SIDE))
-		if lr.grow(3.0).intersects(_own) or Clarity.under_hud(lr) or on_incoming(lr) or _on_window(lr) or lr.position.x < 4.0 or lr.end.x > size.x - 4.0 or lr.position.y < 4.0 or lr.end.y > size.y - 4.0:
+		if lr.grow(10.0).intersects(_own) or Clarity.under_hud(lr) or on_incoming(lr) or _on_window(lr) or lr.position.x < 4.0 or lr.end.x > size.x - 4.0 or lr.position.y < 4.0 or lr.end.y > size.y - 4.0:
 			continue
 		# Names never pile up: each takes a free place this frame (vision r11).
 		var plate := lr.grow_individual(5.0, 2.0, 5.0, 1.0)

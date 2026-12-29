@@ -2867,10 +2867,15 @@ func _room_shows(foe: Node, where: String) -> String:
 	if own.position.x < 0.0 or own.position.y < 0.0 or own.end.x > vs.x or own.end.y > _ctl._volley_bar.global_position.y + 28.0:
 		return "%s: my own ship %s is not whole over the rows at %.0f" % [where, own, _ctl._volley_bar.global_position.y]
 	for b: Rect2 in _ctl._markers._brackets:
-		if b.has_point(p) and Engine.get_process_frames() - Clarity.danger_plate_frame <= 2 and b.intersects(Clarity.danger_plate):
+		if b.has_point(p) and Engine.get_process_frames() - Clarity.danger_plate_frame <= 2 and b.grow(6.0).intersects(Clarity.danger_plate):
 			return "%s: the plate %s lies on his corners %s" % [where, Clarity.danger_plate, b]
 		if b.has_point(p) and b.intersects(Rect2(360, 148, 560, 66)):   # INCOMING at its widest
 			return "%s: INCOMING would lie on his corners %s" % [where, b]
+		if b.has_point(p) and _ctl._markers.would_mark != "" and b.intersects(_ctl._markers.would_box):
+			return "%s: the word '%s' %s lies on the ship between his corners %s" % [where, _ctl._markers.would_mark, _ctl._markers.would_box, b]
+	for n: Rect2 in _ctl._markers.names_said:
+		if n.grow(8.0).intersects(_ctl._markers._own):
+			return "%s: a name %s stands closer than 8 px to my own ship %s" % [where, n, _ctl._markers._own]
 	return ""
 
 

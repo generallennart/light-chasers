@@ -136,6 +136,49 @@ func _who(a: Node, who: String) -> Node:
 	return all[0]
 
 
+func _brake(a: Node, far: float, hand: float) -> void:
+	var s := _who(a, "me")
+	var g: Node = a.galaxy
+	var ctl: Node = a.controller
+	var gate: Vector3 = g.system(g.ship_system(s)).jumps[g.nearest_jump(s.global_position, g.ship_system(s))[0]]
+	s.global_position = gate + (g.system(g.ship_system(s)).offset - gate).normalized().rotated(Vector3.UP, 0.4) * far + Vector3(0, far * 0.12, 0)
+	s.global_basis = Basis.looking_at((gate - s.global_position).normalized(), Vector3.UP)
+	s.velocity = Vector3.ZERO
+	RenderingServer.render_loop_enabled = false
+	await _wait(1.0)
+	await _key("Shift", true)
+	var t := 0.0
+	var told := -1.0
+	var up := false
+	var out := {"ship": s.display_name(), "from_km": far / 1000.0, "hand": hand, "least": far}
+	while t < 240.0:
+		await get_tree().physics_frame
+		t += get_physics_process_delta_time()
+		var d: float = s.global_position.distance_to(gate)
+		out.least = minf(out.least, d)
+		if told < 0.0 and str(ctl._pilot_hud.shift_words).begins_with("LET GO"):
+			told = t
+			out.merge({"line_at": roundi(d), "speed": roundi(s.velocity.length()), "after": snappedf(t, 0.1)})
+		if told >= 0.0 and not up and t - told >= hand:
+			up = true
+			out.merge({"let_go_at": roundi(d), "went": roundi(s.velocity.length())})
+			await _key("Shift", false)
+		if up and (t - told > hand + 1.0 and s.velocity.length() < 60.0 or t - told > hand + 12.0):
+			out.merge({"stops_at": roundi(d), "secs": snappedf(t - told - hand, 0.1), "in_reach": d <= Galaxy.JUMP_RANGE})
+			break
+		var rel: Vector2 = ctl.stick_toward(s, gate)
+		if not up and rel.length() >= 0.5:
+			var e := InputEventMouseMotion.new()
+			e.position = get_viewport().get_visible_rect().size / 2.0
+			e.relative = rel.limit_length(120.0)
+			Input.parse_input_event(e)
+			Input.flush_buffered_events()
+	RenderingServer.render_loop_enabled = true
+	await _key("Shift", false)
+	out.least = roundi(out.least)
+	print("[drive] brake ", JSON.stringify(out))
+
+
 func _duel(a: Node, w: PackedStringArray) -> void:
 	var was := _who(a, "me")
 	var c: Vector3 = a.match_rules.galaxy.system(was.system).offset
@@ -316,6 +359,8 @@ func _do(line: String) -> void:
 		"print":
 			for a in get_tree().root.find_children("*", "", true, false).filter(func(q): return q.get("match_rules") != null and q.has_method("request_seat")):
 				a.economy.prints.append({"team": int(n.call(2)), "design": w[1], "peer": -1, "free": true, "left": 0.0, "total": 0.0, "started": true})
+		"brake":   # brake KM HAND: cruise at my gate from so far off, let SHIFT go HAND seconds after LET GO stands
+			await _brake(_arena(), n.call(1) * 1000.0, n.call(2))
 		"duel":
 			await _duel(_arena(), w)
 		"nose":   # nose gate|base|pirate|X,Y,Z SECONDS: hold the nose on it with the mouse, as a player who sees it does
