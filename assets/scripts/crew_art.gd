@@ -105,7 +105,7 @@ static func _side_line(team: int) -> void:
 
 static func _outline(mi: MeshInstance3D, ink: Material, margin := 0.018) -> void:
 	if not _outlines.has(mi.mesh):
-		_outlines[mi.mesh] = Coarser.of(ink_shell(mi.mesh, margin * (1.6 if RoomLook.calm else 1.0)))
+		_outlines[mi.mesh] = Coarser.of(ink_shell(mi.mesh, margin * (1.35 if RoomLook.calm else 1.0)))
 	var o := MeshInstance3D.new()
 	o.name = "ink"
 	o.mesh = _outlines[mi.mesh]

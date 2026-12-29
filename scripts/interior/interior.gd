@@ -1155,8 +1155,8 @@ func _ready() -> void:
 			if walkable(ship, t + d) and (d.x < 0 or d.z < 0 or connected(ship, t, t + d)):
 				continue
 			if walkable(ship, t + d):
-				if layout.has(t + d) and layout[t + d][0] == main:
-					continue   # one room: what stops one there is its machine, not a wall through it
+				if one_room(ship, t, t + d):
+					continue   # what stops one there is its machine, not a wall through it
 				_walls[_edge(t, d)] = _partition(c, d, root)
 				RoomLook.ao_strip(root, c, d, TILE)
 				RoomLook.ao_strip(root, c + Vector3(d.x, 0, d.z) * TILE, -d, TILE)
@@ -1174,10 +1174,10 @@ func _ready() -> void:
 		# Ladders up and down (stacked rooms).
 		if has_ladder(ship, t, 1):
 			var sp := _ladder_spot(t)
-			_ladder(c + sp[0], true, root, sp[1])
+			_ladder(c + sp[0], true, root, sp[1], sp[2])
 		if has_ladder(ship, t, -1):
 			var sp := _ladder_spot(t - Vector3i(0, 1, 0))
-			_ladder(c + sp[0], false, root, sp[1])
+			_ladder(c + sp[0], false, root, sp[1], sp[2])
 		for i in layout[t]:
 			# One machine per part, in the middle of its footprint, once its first
 			# tile one can stand on is laid. (An engine that points to the stern has
@@ -1904,15 +1904,79 @@ func _ladder_spots(i: int) -> Array[Vector2i]:
 	return out
 
 
-## Where the ladder of tile `lower` stands (offset from the tile centre) and
-## whether it runs along x.
+## Where the ladder of tile `lower` stands (offset from the tile centre),
+## whether it runs along x, and which way its back is (1 = +x / +z). It takes the
+## corner to the right and near you, unless a big machine of either deck's room
+## stands there (vision, 29 Dec: none stands on a ladder): then the next free one.
 static func ladder_spot_of(s: Node, lower: Vector3i) -> Array:
+	var kept := _walk_cache(s)
+	var ask := [&"ladder", lower]
+	if not kept.has(ask):
+		var best := Vector2i.ONE
+		for q: Vector2i in [Vector2i(1, 1), Vector2i(-1, 1), Vector2i(1, -1), Vector2i(-1, -1)]:
+			if not _in_block(s, lower, q) and not _in_block(s, lower + Vector3i.UP, q):
+				best = q
+				break
+		kept[ask] = _ladder_corner(s, lower, best)
+	return kept[ask]
+
+
+static func _ladder_corner(s: Node, lower: Vector3i, q: Vector2i) -> Array:
 	var near := TILE / 2.0 - 0.14
-	if not walkable(s, lower + Vector3i(1, 0, 0)):
-		return [Vector3(near, 0, TILE * 0.32), false]
-	if not walkable(s, lower + Vector3i(0, 0, 1)):
-		return [Vector3(TILE * 0.32, 0, near), true]
-	return [Vector3(TILE * 0.32, 0, TILE * 0.32), true]
+	if not walkable(s, lower + Vector3i(q.x, 0, 0)):
+		return [Vector3(near * q.x, 0, TILE * 0.32 * q.y), false, q.x]
+	if not walkable(s, lower + Vector3i(0, 0, q.y)):
+		return [Vector3(TILE * 0.32 * q.x, 0, near * q.y), true, q.y]
+	return [Vector3(TILE * 0.32 * q.x, 0, TILE * 0.32 * q.y), true, q.y]
+
+
+## Does a big machine (2 x 2 spots and more, FloorPlan) of the room on tile t
+## stand in its corner q?
+static func _in_block(s: Node, t: Vector3i, q: Vector2i) -> bool:
+	var col: Array = tiles(s).get(t, [])
+	if col.is_empty():
+		return false
+	var plan := FloorPlan.of_ship(s)
+	var at := FloorPlan.centre(t) + Vector3i(q.x, 0, q.y)
+	for dx in [0, q.x]:
+		for dz in [0, q.y]:
+			var o: Array = tiles(s).get(t + Vector3i(dx, 0, dz), [])
+			if o.is_empty() or o[0] != col[0] or FloorPlan.open(plan, at + Vector3i(dx, 0, dz)):
+				return false
+	return true
+
+
+static func one_room(s: Node, a: Vector3i, b: Vector3i) -> bool:
+	var l := tiles(s)
+	return l.has(a) and l.has(b) and l[a][0] == l[b][0]
+
+
+## Vision, 29 Dec: no big machine stands on a ladder, in a door's way or on a
+## seat. Returns what does.
+static func machine_audit(s: Node) -> Array:
+	var out := []
+	var plan := FloorPlan.of_ship(s)
+	for t: Vector3i in tiles(s):
+		if has_ladder(s, t, 1):
+			var foot: Vector3 = ladder_spot_of(s, t)[0]
+			var q := Vector2i(1 if foot.x > 0.0 else -1, 1 if foot.z > 0.0 else -1)
+			for up in 2:
+				if _in_block(s, t + Vector3i(0, up, 0), q):
+					out.append("%s: a machine stands on the ladder at %s" % [s.types[tiles(s)[t + Vector3i(0, up, 0)][0]], t])
+	for k: Vector4i in door_edges(s):
+		if is_hatch(k):
+			continue
+		var ab: Array = door_tiles(k)
+		for sp: Vector3i in FloorPlan.edge_spots(ab[0], ab[1]):
+			if not FloorPlan.open(plan, sp):
+				out.append("a machine stands in the way of the door %s to %s" % [ab[0], ab[1]])
+	for i in s.types.size():
+		if s.seat_of[i] == "":
+			continue
+		var t: Vector3i = seat_tile(s, s.seat_of[i])
+		if not can_stand(s, open_spot(s, t, tile_center(t))):
+			out.append("%s: a machine stands on the seat %s" % [s.types[i], s.seat_of[i]])
+	return out
 
 
 ## Ladder audit (crew test): from the foot of every ladder, up must land on
@@ -1993,7 +2057,7 @@ static func ladder_audit(s: Node) -> Array:
 	return out
 
 
-func _ladder(pos: Vector3, up: bool, root: Node3D, along_x := true) -> void:
+func _ladder(pos: Vector3, up: bool, root: Node3D, along_x := true, back_to := 1) -> void:
 	# Up: a steel ladder no taller than the walls (a full-deck ladder pokes out
 	# of the cutaway and, near the screen edge, reads as a plank lying on the
 	# floor), topped by a hatch collar. Down: a floor hatch with a dark well
@@ -2013,6 +2077,8 @@ func _ladder(pos: Vector3, up: bool, root: Node3D, along_x := true) -> void:
 	holder.position = pos
 	if not along_x:
 		holder.rotation.y = PI / 2.0
+	if back_to < 0:
+		holder.rotation.y += PI
 	root.add_child(holder)
 	var label_pos := pos
 	pos = Vector3.ZERO
@@ -2022,7 +2088,7 @@ func _ladder(pos: Vector3, up: bool, root: Node3D, along_x := true) -> void:
 		# when it stands free in a corridor field (vision r6: from behind it
 		# was a tall black slab).
 		var back := Vector3(0, 0, 1) if along_x else Vector3(1, 0, 0)
-		var behind := tile_of(label_pos + back * (TILE * 0.5) + Vector3(0, BODY_Y, 0))
+		var behind := tile_of(label_pos + back * (TILE * 0.5 * back_to) + Vector3(0, BODY_Y, 0))
 		var here := tile_of(label_pos + Vector3(0, BODY_Y, 0))
 		if behind == here or not walkable(ship, behind) or not connected(ship, here, behind):
 			_box(pos + Vector3(0, h / 2.0, 0.1), Vector3(0.74, h, 0.03), dark, root)

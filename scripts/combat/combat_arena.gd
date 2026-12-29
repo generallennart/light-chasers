@@ -13289,7 +13289,7 @@ func _run_crew_test() -> void:
 		var ls = ships.get(lid)
 		if ls == null:
 			continue
-		for p in Interior.ladder_audit(ls):
+		for p in Interior.ladder_audit(ls) + Interior.machine_audit(ls):
 			fails.append("%s %s" % [dn, p])
 		for p in Interior.sink_audit(ls):
 			fails.append("%s %s" % [dn, p])
