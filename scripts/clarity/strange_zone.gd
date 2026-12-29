@@ -29,6 +29,7 @@ static func make(parent: Node, at: Vector3, r: float, life_s: float, wait_s: flo
 	parent.add_child(z)
 	z.global_position = at
 	z.label = PhenomenaArt.label("", Vector3(0, r * 0.6, 0), ArtFx.STRANGE_TINT.lerp(Color.WHITE, 0.45))
+	z.label.set_meta("no_rest", true)   # it grows
 	z.label.set_meta("label_zone", NEAR)      # Galaxy: shown from here on, before other hazards
 	z.label.add_to_group("world_labels")      # Galaxy places it among the other labels
 	Clarity.style_world_label(z.label)

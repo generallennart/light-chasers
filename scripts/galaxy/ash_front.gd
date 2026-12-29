@@ -160,6 +160,7 @@ static func make(s: Dictionary) -> AshFront:
 	n._wall.visible = false
 	n.add_child(n._wall)
 	n._word = PhenomenaArt.label("", Vector3.ZERO, COL)   # there from the start: Galaxy keeps a list of the names
+	n._word.set_meta("no_rest", true)   # it is on its way to everybody
 	n._word.set_meta("label_zone", 1.0e7)   # the one thing here that changes: its name goes before the standing ones
 	n.add_child(n._word)
 	PhenomenaArt._inside_look(n._wall, 0.42, 0.7)
