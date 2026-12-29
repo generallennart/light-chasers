@@ -1221,7 +1221,7 @@ func _stations_check() -> void:
 	far.append(sight.far_words(arena, op, [gun], big))
 	big.global_position = op.global_position + Vector3(890, 0, 0)
 	op.target_module = -1
-	_check(far == ["", "FAR SHOTS HIT THE SHIP, NOT THE PART YOU CHOSE", ""], "who marked a part reads past 640 m that far shots do not find it (%s)" % [far])
+	_check(far == ["", "FAR SHOTS HIT THE SHIP, NOT THE MARKED PART", ""], "who marked a part reads past 640 m that far shots do not find it (%s)" % [far])
 	arena.ships[ids[1]].global_position -= Vector3(0, 5000, 0)
 	_check(strays == [0.0, BattleStations.FAR_SCATTER, 0.0], "with nobody nearer than 640 m the roof guns hit a ship, not a part of it (%s)" % [strays])
 	_check(longest == "rocket_l ", "no gun but the slow large missile outreaches an Outpost's roof guns (%s)" % [longest])
@@ -1271,6 +1271,8 @@ func _stations_check() -> void:
 		var at: int = op.get_meta("small_place")[1]
 		places[at] = way.angle_to(small.global_transform * small.cell_pos(at) - op.global_position) < 0.005 and Defs.family(small.types[at]) in Outpost.STAFF_AIM
 	var words: String = load("res://scripts/clarity/gun_sight.gd").far_words(arena, op, roof, small)
+	small.global_position = op.global_position + Vector3(0, 0, -900)
+	words += load("res://scripts/clarity/gun_sight.gd").far_words(arena, op, roof, small)   # nothing hits it there: not a word about parts
 	big.global_position = op.global_position + Vector3(400, 0, 0)
 	arena.declare_tile(op.ship_id, big.ship_id, edge)
 	var big_at: Vector3 = big.global_transform * big.cell_pos(edge) - op.global_position
