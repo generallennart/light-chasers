@@ -8111,9 +8111,12 @@ func _m_base_gun(b: Node) -> bool:
 			return true
 		seat = str(good[0])
 		qa("defend_gun", {"seat": seat, "after_call": roundi(now_s() - _m_call_at), "base": snappedf(b.health_fraction(), 0.01)})
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	await frames(2)
 	var t0 := now_s()
 	var v0: int = ctl()._volley
 	var drawn := -1
+	var off := 9.0
 	var ticks := 0
 	key_mouse(true)
 	while now_s() - t0 < 25.0 and str(me().get("seat", "")) == seat and seat in _reaching(b):
@@ -8130,6 +8133,7 @@ func _m_base_gun(b: Node) -> bool:
 		var ld: Vector3 = (b.global_basis.inverse() * (p - turret)).normalized()
 		var dy := wrapf(atan2(-ld.x, -ld.z) - ctl()._aim_yaw, -PI, PI)
 		var dp: float = asin(clampf(ld.y, -1.0, 1.0)) - ctl()._aim_pitch
+		off = absf(dy) + absf(dp)
 		ticks += 1
 		if Engine.get_process_frames() != drawn:
 			drawn = Engine.get_process_frames()
@@ -8138,7 +8142,7 @@ func _m_base_gun(b: Node) -> bool:
 			Input.parse_input_event(e)
 			ticks = 0
 	key_mouse(false)
-	qa("defend_gun_shot", {"seat": seat, "secs": snappedf(now_s() - t0, 0.1), "volleys": ctl()._volley - v0, "base": snappedf(b.health_fraction(), 0.01)})
+	qa("defend_gun_shot", {"off": snappedf(off, 0.01), "charge": snappedf(b.seat_full_charge(seat), 0.01), "seat": seat, "secs": snappedf(now_s() - t0, 0.1), "volleys": ctl()._volley - v0, "base": snappedf(b.health_fraction(), 0.01)})
 	return true
 
 
@@ -13564,3 +13568,44 @@ func scene_approach() -> void:
 			break
 	key(KEY_W, false)
 	key(KEY_SHIFT, false)
+
+
+## On foot in an enemy Ranger, once with a player of theirs aboard (a gunner in his
+## seat, far from me) and once empty: may anything on my screen differ?
+func scene_boardhush() -> void:
+	get_window().size = Vector2i(1280, 720)
+	var home: int = _base_of(int(me().team)).system
+	var at: Vector3 = arena.galaxy.system(home).jumps.values()[0] * 0.9
+	var s = await scene_ship("Ranger", home, at, at * 0.5)
+	var o: Node = arena.ships[arena.spawn_design(1 - int(me().team), "Vanguard", s.global_position + Vector3(150, 0, 0), 0.0, 0, DesignLib.get_design("Vanguard"), home)]
+	o.set_meta("bots_gone", true)
+	stock_ship(o)
+	var pid: int = multiplayer.get_unique_id()
+	var gun: String = o.seats().filter(func(x): return str(x).begins_with("gun"))[0]
+	var gt: Vector3i = Interior.seat_tile(o, gun)
+	var far: Array = Interior.reachable(o, gt).keys().filter(func(t): return Interior.walkable(o, t))
+	far.sort_custom(func(a, b): return Vector3(a - gt).length() > Vector3(b - gt).length())
+	var seen := {}
+	for who in ["empty", "player", "empty2", "player2"]:
+		if who.begins_with("player"):
+			Net.players[960] = "Rita"
+			arena.crew[960] = {"team": int(o.team), "ship": o.ship_id, "seat": gun, "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+		else:
+			arena.crew.erase(960)
+		arena.crew[pid].merge({"ship": 0, "seat": "", "walk": o.ship_id, "dead": 0.0, "hp": Defs.CREW_HP}, true)
+		arena._sync_crew.rpc(arena.crew)
+		await wait(0.5)
+		ctl().teleport(Interior.tile_center(far[0]))
+		var words := {}
+		var t0 := now_s()
+		var pics := [2.0, 6.0]
+		while now_s() - t0 < 9.0:
+			await get_tree().process_frame
+			arena.crew[pid]["hp"] = Defs.CREW_HP
+			for w: String in _screen_words() + ctl().walk_info.get("acts", []).map(func(r): return "%s %s" % [r[0], r[1]]) + [str(ctl()._crew_overlay.job_said)]:
+				words[RegEx.create_from_string("[0-9.]+").sub(w, "x", true)] = true
+			if not pics.is_empty() and now_s() - t0 > pics[0]:
+				await shot("hush_%s_%d" % [who, pics.pop_front()])
+		seen[who] = words.keys()
+		qa("hush", {"who": who, "words": words.keys()})
+	qa("hush", {"only_with_player": seen.player.filter(func(w): return not w in seen.empty and not w in seen.empty2), "only_empty": seen.empty.filter(func(w): return not w in seen.player and not w in seen.player2)})
