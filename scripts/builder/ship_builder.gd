@@ -2592,6 +2592,7 @@ func _boxed_after(p: Vector3i, sz: Vector3i, f: String) -> String:
 ## THE SKIN NEVER BOXES IN (vision 2026-12-19, cold run 1): an auto-skin
 ## cell between a room or system and the walkable ship turns corridor in the
 ## same step. Hand-placed armour stays armour (that keeps BOXED IN + Fix).
+var dig_all := false    # dev: the old way, every corridor tried (draw_test.gd on branch draw-together compares)
 var _dig_depth := 3     # how far _open_skin digs a corridor (FitSpots looks nearer)
 var _skin_opened := 0   # skin cells opened into corridor by the last reskin
 var _skin_open_cells := {}
@@ -2608,7 +2609,8 @@ func _open_skin() -> void:
 	var tried := {}
 	for round in 16:
 		var list := _skin_list()
-		var sealed: Array = Doorways.unreachable(list[0], Doorways.every_spot(list[0]))
+		var walked := {}
+		var sealed: Array = Doorways.unreachable(list[0], Doorways.every_spot(list[0]), walked)
 		var target := -1
 		for i in sealed:
 			var fam := Defs.family(list[0][i][0])
@@ -2640,7 +2642,10 @@ func _open_skin() -> void:
 			while not paths.is_empty() and depth <= _dig_depth and not done:
 				var next := []
 				for path in paths:
-					if _try_corridor(path, anchor):
+					# Only a corridor that touches where people already walk can
+					# join: trying the others cost 1.4 s a click on a ship with a
+					# room nobody can reach (29 Dec).
+					if (dig_all or path.any(func(c): return Doorways.SIX.any(func(dv): return walked.has(c + dv)))) and _try_corridor(path, anchor):
 						done = true
 						break
 					if depth < _dig_depth:
