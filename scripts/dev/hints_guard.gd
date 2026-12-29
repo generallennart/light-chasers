@@ -10470,32 +10470,32 @@ func _seat_dark(s: Node, lines: Array) -> String:
 		return "BOARDING with four gunners: P says '%s', off are %s" % [SeatFirst.choice(s), SeatFirst.toll(s).off.map(func(i): return s.types[i])]
 	arena._put_on_foot(1, s.ship_id, ShipInterior.open_spot(s, s.cells[gun], ShipInterior.tile_center(s.cells[gun])))
 	arena._sync_crew.rpc(arena.crew)
-	for m in [2, 1]:
+	for m in [2, 0, 1]:   # 0: the order a fresh ship has, before anybody pressed P
 		s.cp_mode = m
 		await _wait(1.0)
 		var shields := func() -> Array: return range(s.types.size()).filter(func(i): return Defs.family(s.types[i]) == "shield" and s.is_online(i))
 		var up: Array = shields.call()
 		var row: Array = _ctl.walk_info.get("acts", []).filter(func(a): return "MAN GUN 3" in str(a[1]))
 		print("[hints] gun 3, %s: %s" % [StaysOn.name_of(s), row])
-		await _snap("seat_dark" if m == 2 else "seat_guns_first")
-		if row.size() != 1 or (m == 2) != (str(row[0][1]) == "MAN GUN 3 · stays off: SHIELDS FIRST, the pilot's P changes it"):
+		await _snap(["seat_dark_fresh", "", "seat_dark"][m] if m != 1 else "seat_guns_first")
+		if row.size() != 1 or (m != 1) != (str(row[0][1]) == "MAN GUN 3 · stays off: %s, the pilot's P changes it" % StaysOn.name_of(s)):
 			return "%s: at gun 3 the row reads %s" % [StaysOn.name_of(s), row]
-		if str(row[0][0]) == "" or preload("res://scripts/clarity/walk_hud.gd").is_warning_row(str(row[0][1])) != (m == 2):
+		if str(row[0][0]) == "" or preload("res://scripts/clarity/walk_hud.gd").is_warning_row(str(row[0][1])) != (m != 1):
 			return "%s: the row's key or colour is wrong: %s" % [StaysOn.name_of(s), row]
 		var tile: Dictionary = _ctl.ship_bar._sys.filter(func(g): return str(g.key) == "gun3")[0]
-		if m == 2 and (tile.word != "SHIELDS FIRST" or _ctl.ship_bar._row_tag(tile) != ""):
+		if m != 1 and (tile.word != StaysOn.name_of(s) or _ctl.ship_bar._row_tag(tile) != ""):
 			return "the ship bar's GUN 3 reads '%s' and '%s'" % [tile.word, _ctl.ship_bar._row_tag(tile)]
 		lines.clear()
 		arena._put_in_seat(1, s.ship_id, "gun3")
 		arena._sync_crew.rpc(arena.crew)
 		await _wait(1.0)
-		await _snap("seat_dark_sat" if m == 2 else "seat_guns_first_sat")
+		await _snap("seat_dark_sat" if m != 1 else "seat_guns_first_sat")
 		var runs := range(s.types.size()).filter(func(i): return s.seat_of[i] == "gun3" and s.hp[i] > 0.0).map(func(i): return s.is_online(i))
 		print("[hints] at gun 3, %s: runs %s, bar '%s', said %s" % [StaysOn.name_of(s), runs, _ctl._volley_bar.head_now, lines])
-		if runs.has(m == 2) or runs.is_empty():
+		if runs.has(m != 1) or runs.is_empty():
 			return "%s: the guns of gun 3 run: %s" % [StaysOn.name_of(s), runs]
-		if m == 2 and (shields.call() != up or not "SHIELDS FIRST" in _ctl._volley_bar.head_now or lines.any(func(l): return l.begins_with("GUN 3 ON"))):
-			return "SHIELDS FIRST: shields %s, then %s; the bar says '%s', the news %s" % [up, shields.call(), _ctl._volley_bar.head_now, lines]
+		if m != 1 and (shields.call() != up or not StaysOn.name_of(s) in _ctl._volley_bar.head_now or lines.any(func(l): return l.begins_with("GUN 3 ON"))):
+			return "%s: shields %s, then %s; the bar says '%s', the news %s" % [StaysOn.name_of(s), up, shields.call(), _ctl._volley_bar.head_now, lines]
 		arena._put_on_foot(1, s.ship_id, ShipInterior.open_spot(s, s.cells[gun], ShipInterior.tile_center(s.cells[gun])))
 		arena._sync_crew.rpc(arena.crew)
 	return ""
