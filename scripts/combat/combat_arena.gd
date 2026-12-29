@@ -738,6 +738,10 @@ func _ready() -> void:
 		var lw: Node = load("res://scripts/dev/lan_watch.gd").new()
 		lw.arena = self
 		add_child(lw)
+	if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--long-watch=")):
+		var lw: Node = load("res://scripts/dev/long_watch.gd").new()
+		lw.arena = self
+		add_child(lw)
 	if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--step-bench=")):
 		var hb: Node = load("res://scripts/dev/step_bench.gd").new()
 		hb.arena = self
