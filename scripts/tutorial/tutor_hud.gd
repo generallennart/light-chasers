@@ -33,6 +33,11 @@ var _done_text: Label
 var _done_next: Button
 var _done_builder: Button
 var _done_again: Button
+var _done_drill: Button
+var _done_at := 0
+## The end panel comes up while you still fire and hold SPACE: no button of it
+## listens before this many seconds.
+const DONE_REST := 0.8
 var _marker: Control
 var _toast: Label
 
@@ -201,11 +206,17 @@ func _build_done() -> void:
 	_done_text.add_theme_font_size_override("font_size", 20)
 	_done_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(_done_text)
-	_done_next = _menu_button(v, "Keep playing", func(): tut.keep_playing())
-	_done_builder = _menu_button(v, "Build your own ship", func(): tut.to_builder())
-	_done_again = _menu_button(v, "Play this drill again", func(): tut.restart_chapter())
+	var rested := func(f: Callable) -> Callable:
+		return func():
+			if Time.get_ticks_msec() - _done_at >= int(DONE_REST * 1000.0):
+				f.call()
+	_done_drill = _menu_button(v, "Next drill", rested.call(func(): tut.next_drill()))
+	_done_drill.visible = false
+	_done_next = _menu_button(v, "Keep playing", rested.call(func(): tut.keep_playing()))
+	_done_builder = _menu_button(v, "Build your own ship", rested.call(func(): tut.to_builder()))
+	_done_again = _menu_button(v, "Play this drill again", rested.call(func(): tut.restart_chapter()))
 	_done_again.visible = false
-	_menu_button(v, "Back to the menu", func(): tut.to_menu())
+	_menu_button(v, "Back to the menu", rested.call(func(): tut.to_menu()))
 
 
 # --- Called by the director -------------------------------------------------------------
@@ -284,6 +295,7 @@ func show_free_play() -> void:
 	_why.visible = false
 	_where = null
 	_done_panel.visible = true
+	_done_at = Time.get_ticks_msec()
 	_done_title.text = "You're ready"
 	_done_text.text = "This is a real match now: your team's Outpost, the Exchange, rocks to mine and pirates out there. The other team starts on the far side of the galaxy. To reach other systems, fly to a jump gate and press %s: the line under your ship always says what %s does right now. Keep playing, build your own ship (a 3-minute guided build), or leave." % [Keybinds.label("jump"), Keybinds.label("jump")]
 	_done_next.grab_focus.call_deferred()
@@ -297,15 +309,25 @@ func show_drill_done(c: Dictionary) -> void:
 	_why.visible = false
 	_where = null
 	_done_panel.visible = true
-	_done_title.text = "Drill done: %s" % str(c.get("title", "")).capitalize()
+	_done_title.text = "Drill done: %s" % str(c.get("title", ""))
 	_done_text.text = _plain(GlanceSheet.done_words(c))
 	_done_builder.visible = false
 	_done_again.visible = true
 	# FIRST MATCH ends with the match: nothing is left to play on in.
 	var over: bool = tut.arena.match_rules != null and tut.arena.match_rules.winner != -2
 	_done_next.visible = not over
-	(_done_again if over else _done_next).grab_focus.call_deferred()
+	_done_at = Time.get_ticks_msec()
+	var next := GlanceSheet.next_of(c)
+	_done_drill.visible = not next.is_empty()
+	_done_drill.text = "Next drill: %s" % str(next.get("title", ""))
+	(_done_drill if _done_drill.visible else _done_again if over else _done_next).grab_focus.call_deferred()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
+## Test flights: the press of a person on "Next drill".
+func press_next() -> void:
+	if _done_panel.visible and _done_drill.visible:
+		_done_drill.pressed.emit()
 
 
 func hide_all() -> void:

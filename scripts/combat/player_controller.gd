@@ -3364,6 +3364,10 @@ func _step_door_key(ship: Node, delta: float) -> void:
 ## moment later it bolted the door on the crew (played aboard, 24 Dec). An own
 ## LOCKED door opens from anywhere.
 func _can_lock(ship: Node, k: Vector4i) -> bool:
+	# "Hold E in the storage room", read one step before its door, bolted it (29 Dec):
+	# no lesson teaches locking, so none does it.
+	if in_lesson() and not ship.door_locked(k):
+		return false
 	if not ship.door_locked(k) and range(ship.types.size()).any(func(i): return Defs.MODULES.get(ship.types[i], {}).has("power_out") and ship.hp[i] > 0.0 and Interior.in_reach(ship, _walk_pos, i)):
 		return false
 	return ship.wreck < 0.0 and ship.team == _my().get("team", -1) and not Interior.is_hatch(k) and ship.doors.get(k, 0) != Interior.DOOR_BROKEN

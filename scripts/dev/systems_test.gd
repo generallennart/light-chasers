@@ -1959,8 +1959,9 @@ func _looks_guard() -> void:
 	var pulls: Array = Array(DirAccess.get_files_at("res://scripts/tutorial")).filter(func(f): return f.ends_with(".gd") and RegEx.create_from_string("(?i)drag the \\{MOUSE|you drag").search(FileAccess.get_file_as_string("res://scripts/tutorial/" + f)) != null)
 	_check(pulls.is_empty(), "no lesson says drag: a left drag fires, the mouse is moved: %s" % [pulls])
 	for les in GlanceSheet.courses():
-		var next := GlanceSheet.done_words(les).get_slice("Next: ", 1).trim_suffix(".")
-		_check(GlanceSheet.courses().all(func(o): return o.title != next or GlanceSheet.listed(o)), "%s names a lesson that is on the list as the next one" % les.title)
+		var next := GlanceSheet.next_of(les)
+		_check(next.is_empty() or (GlanceSheet.listed(next) and next.id != les.id and (next.has("acts") or next.has("builder"))), "%s: the next drill is on the list and can be played" % les.title)
+		_check(not RegEx.create_from_string("Next: [A-Z]").search(GlanceSheet.done_words(les)), "%s: the next drill's name stands on its button, not in the words" % les.title)
 	# The ball of a charge is drawn as big as what it hurts, never bigger or smaller.
 	var reach: float = Defs.CHARGE_RADIUS * Unit.CELL
 	TouchFx.blast(arena, Vector3(9000, 0, 0), reach)

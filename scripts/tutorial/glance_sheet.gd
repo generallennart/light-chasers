@@ -84,22 +84,22 @@ static func shown_parts(c: Dictionary, can := buildable) -> Array:
 	return on if not on.is_empty() else c.get("needs", [])
 
 
-## A course's closing words. "Next: X" skips a lesson whose parts still wait.
+## A course's closing words. The next drill stands on its own button (next_of).
 static func done_words(c: Dictionary) -> String:
-	var t := str(c.get("done", "Well flown. Play it again any time from TRAINING in the menu."))
-	for _hop in courses().size():
-		var at := t.rfind("Next: ")
-		if at < 0:
-			break
-		var title := t.substr(at + 6).trim_suffix(".")
-		var to: Array = courses().filter(func(o): return o.title == title)
-		if to.is_empty() or listed(to[0]):
-			break
-		var on := str(to[0].get("done", "")).rfind("Next: ")
-		if on < 0:
-			break
-		t = t.left(at) + str(to[0].done).substr(on)
-	return t
+	return str(c.get("done", "Well flown. Play it again any time from TRAINING in the menu."))
+
+
+## The drill after `c` in the TRAINING list, {} after the last: one that can be
+## played and whose parts can be built.
+static func next_of(c: Dictionary) -> Dictionary:
+	var all := courses()
+	var at := all.find_custom(func(o): return o.get("id", "") == c.get("id", "-"))
+	if at < 0:
+		return {}
+	for o in all.slice(at + 1):
+		if listed(o) and (o.has("acts") or o.has("builder")):
+			return o
+	return {}
 
 
 ## "mining:stop,laser" = only those cards of that sheet, by their picture (a

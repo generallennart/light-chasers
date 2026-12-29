@@ -45,7 +45,7 @@ const RESPAWN_LINE := "Shot down? You respawn in a medbay, a clone cockpit or at
 const COURSES := [
 	{"id": "flying", "title": "FLYING AND FIGHTING", "prefix": 4,
 		"blurb": "Steer with the mouse, speed and stop, lock on, circle a target, fire, boost, strike when a lone pirate leaves its helm, and leave a fight you are losing.",
-		"done": "You can steer, stop, lock on, circle a target to its weak side, boost, fire, and leave in time. Next: TRAVEL.",
+		"done": "You can steer, stop, lock on, circle a target to its weak side, boost, fire, and leave in time.",
 		"acts": [{"id": "drill_flying", "title": "FLYING AND FIGHTING", "script": "res://scripts/tutorial/drill_flying.gd"}],
 		"length": "4 min",
 		"sheet": {"sub": "everything about flying your ship and fighting from the cockpit",
@@ -60,7 +60,7 @@ const COURSES := [
 			]}},
 	{"id": "travel", "title": "TRAVEL", "prefix": 4,
 		"blurb": "Cruise across a system, slow down at a jump gate, jump to the next system, start and cancel an emergency jump.",
-		"done": "You can cruise, stop at a gate, jump, and start or cancel an emergency jump. Next: POWER AND SUPPLY.",
+		"done": "You can cruise, stop at a gate, jump, and start or cancel an emergency jump.",
 		"acts": [{"id": "drill_travel", "title": "TRAVEL", "script": "res://scripts/tutorial/drill_travel.gd"}],
 		"length": "4 min",
 		"sheet": {"sub": "getting across a system and on to the next",
@@ -72,7 +72,7 @@ const COURSES := [
 			]}},
 	{"id": "power", "title": "POWER AND SUPPLY", "prefix": 4,
 		"blurb": "Run a battery flat, fetch a new one from the reactor, plug it in, carry shells from storage to the cannon.",
-		"done": "You can keep a ship fed: batteries from the reactor, shells from storage. Next: SHIELDS AND DAMAGE.",
+		"done": "You can keep a ship fed: batteries from the reactor, shells from storage.",
 		"acts": [{"id": "drill_power", "title": "POWER AND SUPPLY", "script": "res://scripts/tutorial/drill_power.gd"}],
 		"length": "2 min",
 		"sheet": {"sub": "batteries, magazines and who carries them",
@@ -85,7 +85,7 @@ const COURSES := [
 			]}},
 	{"id": "shields", "title": "SHIELDS AND DAMAGE", "prefix": 4,
 		"blurb": "Break a shield, watch it come back, see parts glow red, smoke and crack, then break a cockpit. Broken or lost.",
-		"done": "You can read a ship's damage: shield, red, smoke, cracks, broken, lost. Next: SPACE AND HAZARDS.",
+		"done": "You can read a ship's damage: shield, red, smoke, cracks, broken, lost.",
 		"acts": [{"id": "drill_shields", "title": "SHIELDS AND DAMAGE", "script": "res://scripts/tutorial/drill_shields.gd"}],
 		"length": "3 min",
 		"sheet": {"sub": "how ships take hits, and how to read the damage",
@@ -100,7 +100,7 @@ const COURSES := [
 		# rock ring, systems 1 and 4 the five hazards.
 		"galaxy": HazardMap.RECIPE,
 		"blurb": "Take a rock ring by its opening, meet a dust edge, then in and out of a nebula, an ion storm, radiation, rocks and a star's heat.",
-		"done": "You can read space: the label, the map, the way round and the way out. Next: BOARDING AND EVA.",
+		"done": "You can read space: the label, the map, the way round and the way out.",
 		"acts": [{"id": "drill_hazards", "title": "HAZARDS", "script": "res://scripts/tutorial/drill_hazards.gd"}],
 		"length": "7 min",
 		"sheet": {"sub": "what's out there, and how the game tells you",
@@ -114,7 +114,7 @@ const COURSES := [
 			]}},
 	{"id": "eva", "title": "BOARDING AND EVA", "prefix": 4,
 		"blurb": "Out through the hatch in a suit, fly to a wreck, gather scrap, back in. How boarding an enemy works.",
-		"done": "You can go outside, gather scrap and get back in. Next: FINDING THINGS.",
+		"done": "You can go outside, gather scrap and get back in.",
 		"acts": [{"id": "drill_eva", "title": "BOARDING AND EVA", "script": "res://scripts/tutorial/drill_eva.gd"}],
 		"length": "2 min",
 		"sheet": {"sub": "going outside, and getting into other ships",
@@ -127,7 +127,7 @@ const COURSES := [
 			]}},
 	{"id": "take", "title": "TAKE A SHIP", "prefix": 4,
 		"blurb": "Cross to a pirate ship, break in, clear it and hold its cockpit until it is yours.",
-		"done": "You can take a ship with nobody left aboard. Next: GETTING ACROSS.",
+		"done": "You can take a ship with nobody left aboard.",
 		"acts": [{"id": "drill_take", "title": "TAKE A SHIP", "script": "res://scripts/tutorial/drill_take.gd"}],
 		"length": "5 min",
 		"sheet": {"sub": "getting into an enemy ship, and making it yours",
@@ -142,7 +142,7 @@ const COURSES := [
 			]}},
 	{"id": "across", "title": "GETTING ACROSS", "needs": ["pod"], "whole": true, "prefix": 4,
 		"blurb": "Into an enemy ship by boarding pod: see where it lands, steer it, and break the point defence that shoots it.",
-		"done": "You can cross in a pod, and you know what kills it. Next: TAKE A WRECK.",
+		"done": "You can cross in a pod, and you know what kills it.",
 		"acts": [{"id": "drill_pod", "title": "GETTING ACROSS", "script": "res://scripts/tutorial/drill_pod.gd"}],
 		"length": "3 min",
 		"sheet": {"sub": "three rooms that put you aboard an enemy ship",
@@ -157,7 +157,7 @@ const COURSES := [
 			"foot": "A pod or a beam takes you there, not back: take the ship, or leave by its hatch in your suit."}},
 	{"id": "wreck", "title": "TAKE A WRECK", "prefix": 4,
 		"blurb": "Break a ship's cockpit, spare its reactor, shut it down in time, rebuild it and fly it home.",
-		"done": "You can turn a wreck into your ship. Next: FINDING THINGS.",
+		"done": "You can turn a wreck into your ship.",
 		"acts": [{"id": "drill_wreck", "title": "TAKE A WRECK", "script": "res://scripts/tutorial/drill_wreck.gd"}],
 		"length": "3 min",
 		"sheet": {"sub": "a dead ship with a live reactor can be yours",
@@ -170,7 +170,7 @@ const COURSES := [
 			]}},
 	{"id": "finding", "title": "FINDING THINGS", "prefix": 4,
 		"blurb": "The globe, the system map and the galaxy map: find what's near and what's far.",
-		"done": "You can find your way: globe, maps, labels. Next: MINING AND TRADE.",
+		"done": "You can find your way: globe, maps, labels.",
 		"acts": [{"id": "drill_finding", "title": "FINDING THINGS", "script": "res://scripts/tutorial/drill_finding.gd"}],
 		"length": "2 min",
 		"sheet": {"sub": "where things are, near and far",
@@ -184,7 +184,7 @@ const COURSES := [
 			]}},
 	{"id": "mining", "title": "MINING AND TRADE", "prefix": 1,
 		"blurb": "Take a contract at the Exchange, mine ore from a rock, swap a battery on the way, sell and buy.",
-		"done": "You can earn: mine, carry, sell and buy.[?field_post Your team can also put up a forward base, a FIELD POST: see its sheet.] Next: THE MATCH.",
+		"done": "You can earn: mine, carry, sell and buy.[?field_post Your team can also put up a forward base, a FIELD POST: see its sheet.]",
 		"acts": [{"id": "mine", "title": "THE JOB", "script": "res://scripts/tutorial/act_mine.gd"},
 			{"id": "trade", "title": "THE EXCHANGE", "script": "res://scripts/tutorial/act_trade.gd"}],
 		"length": "4 min",
@@ -200,7 +200,7 @@ const COURSES := [
 			]}},
 	{"id": "match", "title": "THE MATCH", "prefix": 4,
 		"blurb": "Your Outpost, the Core in its vault, and how a team goes out. Carry your own Core home.",
-		"done": "You know what a match is about: keep your Core, take theirs. Next: THE VAULT.",
+		"done": "You know what a match is about: keep your Core, take theirs.",
 		"acts": [{"id": "drill_match", "title": "THE MATCH", "script": "res://scripts/tutorial/drill_match.gd"}],
 		"length": "5 min",
 		"sheet": {"sub": "what you play for",
@@ -214,7 +214,7 @@ const COURSES := [
 			]}},
 	{"id": "vault", "title": "THE VAULT", "prefix": 4,
 		"blurb": "Take your own Core out of your vault, then theirs out of theirs, on foot.",
-		"done": "You can take a Core out by hand, yours or theirs. Next: GUNNERY.",
+		"done": "You can take a Core out by hand, yours or theirs.",
 		"acts": [{"id": "drill_vault", "title": "THE VAULT", "script": "res://scripts/tutorial/drill_vault.gd"}],
 		"length": "3 min",
 		"sheet": {"sub": "taking a Core out by hand",
@@ -227,7 +227,7 @@ const COURSES := [
 			]}},
 	{"id": "hold", "title": "HOLD YOUR OUTPOST", "prefix": 4,
 		"blurb": "Two raiders come while you are home alone: the guns, the reactor, the mending.",
-		"done": "You can hold your Outpost until friends are home. Next: FIRST MATCH.",
+		"done": "You can hold your Outpost until friends are home.",
 		"acts": [{"id": "drill_hold", "title": "HOLD YOUR OUTPOST", "script": "res://scripts/tutorial/drill_hold.gd"}],
 		"length": "4 min",
 		"sheet": {"sub": "raiders come and you are home alone",
@@ -244,7 +244,7 @@ const COURSES := [
 		"length": "20 min"},
 	{"id": "gunnery", "title": "GUNNERY", "prefix": 4,
 		"blurb": "Man a cannon turret: aim, fire, lock a moving target and lead it, zoom, gun view and target window.",
-		"done": "You can aim a turret, fire, lock a target and lead it. Next: BEAMS.",
+		"done": "You can aim a turret, fire, lock a target and lead it.",
 		"acts": [{"id": "drill_gunnery", "title": "GUNNERY", "script": "res://scripts/tutorial/drill_gunnery.gd"}],
 		"length": "2 min",
 		"sheet": {"sub": "manning a gun station: everything the gunner does",
@@ -258,7 +258,7 @@ const COURSES := [
 			]}},
 	{"id": "beams", "title": "BEAMS", "prefix": 4,
 		"blurb": "Fire a Halberd and see what a shield does to it, turn your own shield to one, then run a beam array without cooking it.",
-		"done": "You can fire a Halberd, take a cut on your shield, and keep a beam array cool. Next: BOMBS.",
+		"done": "You can fire a Halberd, take a cut on your shield, and keep a beam array cool.",
 		"acts": [{"id": "drill_beams", "title": "BEAMS", "script": "res://scripts/tutorial/drill_beams.gd"}],
 		"length": "4 min",
 		"sheet": {"sub": "the Halberd cuts once, the beam array burns on",
@@ -272,7 +272,7 @@ const COURSES := [
 			]}},
 	{"id": "bombs", "title": "BOMBS", "prefix": 4, "needs": ["firebomb", "breachbomb", "ward"], "whole": true,
 		"blurb": "Throw a fire bomb, break out of the way of one, seal the hole a breach bomb tears, and see what a bomb ward does.",
-		"done": "You know when to throw a bomb, how to dodge one and what to do when it hits. Next: RAM AND CHARGES.",
+		"done": "You know when to throw a bomb, how to dodge one and what to do when it hits.",
 		"acts": [{"id": "drill_bombs", "title": "BOMBS", "script": "res://scripts/tutorial/drill_bombs.gd"}],
 		"length": "4 min",
 		"sheet": {"sub": "slow, and they go through any shield",
@@ -286,7 +286,7 @@ const COURSES := [
 			]}},
 	{"id": "ram", "title": "RAM AND CHARGES", "prefix": 4, "needs": ["ram", "charge"], "whole": true,
 		"blurb": "Fly a Bomber into a hull, break sideways when one runs at you, tear a hole with explosive charges, and stop a blast as a boarder.",
-		"done": "You know what a ram breaks, how to dodge one, and what a charge costs. Next: MINES.",
+		"done": "You know what a ram breaks, how to dodge one, and what a charge costs.",
 		"acts": [{"id": "drill_ram", "title": "RAM AND CHARGES", "script": "res://scripts/tutorial/drill_ram.gd"}],
 		"length": "4 min",
 		"sheet": {"sub": "ships that are weapons themselves",
@@ -300,7 +300,7 @@ const COURSES := [
 			]}},
 	{"id": "mines", "title": "MINES", "prefix": 4, "needs": ["mines"], "whole": true,
 		"blurb": "Lay mines, see one work, then get past three of theirs.",
-		"done": "You know how to hold a place with mines and how to get past them. Next: SAW.",
+		"done": "You know how to hold a place with mines and how to get past them.",
 		"acts": [{"id": "drill_mines", "title": "MINES", "script": "res://scripts/tutorial/drill_mines.gd"}],
 		"length": "2 min",
 		"sheet": {"sub": "holding a place while you are gone",
@@ -311,7 +311,7 @@ const COURSES := [
 			]}},
 	{"id": "saw", "title": "SAW", "prefix": 4, "needs": ["saw"], "whole": true,
 		"blurb": "Grapple a hull and saw a room out of it, then tear free of an enemy saw.",
-		"done": "You know how to use a saw and how to shake one off. Next: CREW AND REPAIRS.",
+		"done": "You know how to use a saw and how to shake one off.",
 		"acts": [{"id": "drill_saw", "title": "SAW", "script": "res://scripts/tutorial/drill_saw.gd"}],
 		"length": "2 min",
 		"sheet": {"sub": "eating what you touch",
@@ -322,7 +322,7 @@ const COURSES := [
 			]}},
 	{"id": "crew", "title": "CREW AND REPAIRS", "prefix": 4,
 		"blurb": "Walk your ship: mend a broken part, put out a fire, seal a hull breach, climb ladders, peek at other decks, man a station.",
-		"done": "You can fix, fight fires, seal breaches, climb and man stations. Next: DRONE BAYS.",
+		"done": "You can fix, fight fires, seal breaches, climb and man stations.",
 		"acts": [{"id": "drill_crew", "title": "CREW AND REPAIRS", "script": "res://scripts/tutorial/drill_crew.gd"}],
 		"length": "2 min",
 		"sheet": {"sub": "walking your ship and keeping it running",
@@ -336,7 +336,7 @@ const COURSES := [
 			]}},
 	{"id": "bays", "title": "DRONE BAYS", "prefix": 4, "needs": ["drones_watch"], "whole": true,
 		"blurb": "Carry a battery to the bay, start a watch drone, let it meet a boarder, then beat an enemy one.",
-		"done": "You know how to start a drone, what it does for you and how to beat one. Next: DRONES OUTSIDE.",
+		"done": "You know how to start a drone, what it does for you and how to beat one.",
 		"acts": [{"id": "drill_bays", "title": "DRONE BAYS", "script": "res://scripts/tutorial/drill_bays.gd"}],
 		"length": "3 min",
 		"sheet": {"sub": "a drone that hunts boarders, once you have started it",
@@ -349,7 +349,7 @@ const COURSES := [
 			]}},
 	{"id": "hive", "title": "DRONES OUTSIDE", "prefix": 4, "needs": ["drones_guard", "drones_fight"], "whole": true,
 		"blurb": "Fly the Hive: its guard drone shoots missiles, your lock sends its fighting drone, then you shoot an enemy one down.",
-		"done": "You know who a fighting drone goes for, how far, and how to shoot one down. Next: DISRUPT.",
+		"done": "You know who a fighting drone goes for, how far, and how to shoot one down.",
 		"acts": [{"id": "drill_hive", "title": "DRONES OUTSIDE", "script": "res://scripts/tutorial/drill_hive.gd"}],
 		"length": "3 min",
 		"sheet": {"sub": "drones that fly out to protect you, or to attack",
@@ -363,7 +363,7 @@ const COURSES := [
 			]}},
 	{"id": "disrupt", "title": "DISRUPT", "prefix": 4, "needs": ["ion", "emp", "stunner"],
 		"blurb": "Take a shield layer and switch parts off with the ion pulser, put a ring of a ship out with an EMP, and get hit by one yourself.",
-		"done": "You know how to stop a ship without breaking it, and that what goes dark on yours comes back by itself. Next: HACKER.",
+		"done": "You know how to stop a ship without breaking it, and that what goes dark on yours comes back by itself.",
 		"acts": [{"id": "drill_disrupt", "title": "DISRUPT", "script": "res://scripts/tutorial/drill_disrupt.gd"}],
 		"length": "4 min",
 		"sheet": {"sub": "guns that don't break a ship but stop it from working",
@@ -374,7 +374,7 @@ const COURSES := [
 			]}},
 	{"id": "hacker", "title": "HACKER", "prefix": 4, "needs": ["probe"], "whole": true,
 		"blurb": "Switch off the enemy gun you choose with a probe, then tear one off your own reactor.",
-		"done": "You can choose what a probe goes for, land it, and tear one off your own ship. Next: FIELD POST.",
+		"done": "You can choose what a probe goes for, land it, and tear one off your own ship.",
 		"acts": [{"id": "drill_hacker", "title": "HACKER", "script": "res://scripts/tutorial/drill_hacker.gd"}],
 		"length": "2 min",
 		"sheet": {"sub": "a probe that switches off the part you choose",
@@ -387,7 +387,7 @@ const COURSES := [
 			"foot": "Alone on a Hacker? Use those 10 s to fetch batteries: your guns run dry if you stay seated."}},
 	{"id": "post", "title": "FIELD POST", "needs": ["field_post"], "whole": true, "prefix": 4,
 		"blurb": "A small base you build yourself: unfold the kit, add a storage, then take a silent one from an enemy.",
-		"done": "You can put up a field post, add to it and take an enemy one.[?fabricator Next: FABRICATOR.]",
+		"done": "You can put up a field post, add to it and take an enemy one.",
 		"acts": [{"id": "drill_post", "title": "FIELD POST", "script": "res://scripts/tutorial/drill_post.gd"}],
 		"length": "4 min",
 		"sheet": {"sub": "a small base you build yourself",
@@ -401,7 +401,7 @@ const COURSES := [
 			]}},
 	{"id": "fabricator", "title": "FABRICATOR", "needs": ["fabricator"], "whole": true, "prefix": 4,
 		"blurb": "A room that turns rare matter into armour plates, dense shells and warheads.",
-		"done": "You can make dense shells and plates, load and bolt them on.[?grinder Next: THRESHER.]",
+		"done": "You can make dense shells and plates, load and bolt them on.",
 		"acts": [{"id": "drill_fab", "title": "FABRICATOR", "script": "res://scripts/tutorial/drill_fab.gd"}],
 		"length": "4 min",
 		"sheet": {"sub": "a room that makes gear out of rare matter",
@@ -413,7 +413,7 @@ const COURSES := [
 			]}},
 	{"id": "thresher", "title": "THRESHER", "needs": ["grinder"], "whole": true, "prefix": 4,
 		"blurb": "A ship that eats wrecks: how to feed it, what it cannot do, and how to get off its hook.",
-		"done": "You know what a Thresher eats, what it can't, and how to cut its line. Next: BUILDING.",
+		"done": "You know what a Thresher eats, what it can't, and how to cut its line.",
 		"acts": [{"id": "drill_thresher", "title": "THRESHER", "script": "res://scripts/tutorial/drill_thresher.gd"}],
 		"length": "2 min",
 		"sheet": {"sub": "a ship that eats wrecks, and people who float outside",
@@ -828,8 +828,21 @@ func skip_step() -> void:
 
 
 func restart_chapter() -> void:
-	Net.settings.tutorial = 0 if course.is_empty() else 1 + COURSES.find(course)
-	get_tree().reload_current_scene()
+	_start(course)
+
+
+## The next drill of the TRAINING list, straight from the last one's end.
+func next_drill() -> void:
+	var c := GlanceSheet.next_of(course)
+	if c.has("builder"):
+		to_builder()
+	else:
+		_start(c)
+
+
+func _start(c: Dictionary) -> void:
+	Net.settings.tutorial = 0 if c.is_empty() else 1 + COURSES.find(c)
+	LoadingScreen.go(get_tree(), get_tree().current_scene.scene_file_path)
 
 
 func goto_chapter(_i: int) -> void:
@@ -1032,6 +1045,12 @@ func _autoplay() -> void:
 		print("[tutorial] READING PACE %s: %.0f s game time = %d min (rounded up); the list says %s" % [str(course.get("id", "")), gt, ceili(gt / 60.0), str(course.get("length", "?"))])
 	print("[tutorial] AUTOPLAY %s in %.0f s: %s" % ["PASS" if fails.is_empty() else "FAIL",
 		Time.get_ticks_msec() / 1000.0 - _t0, ", ".join(fails)])
+	# --tutorial-chain: presses "Next drill" as a person does, drill after drill.
+	if "--tutorial-chain" in OS.get_cmdline_user_args() and not course.is_empty() and GlanceSheet.next_of(course).has("acts"):
+		print("[tutorial] CHAIN: %s, then %s" % [course.id, GlanceSheet.next_of(course).id])
+		await get_tree().create_timer(hud.DONE_REST + 1.0).timeout
+		hud.press_next()
+		return
 	get_tree().quit(0 if fails.is_empty() else 1)
 
 

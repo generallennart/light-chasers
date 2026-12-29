@@ -81,6 +81,11 @@ func _empty_cannon() -> void:
 		s.store[_gun()] = 0.0
 	if Storage.current:
 		Storage.current.put(s, "shell", 20.0)
+	# Who held E a moment longer still carries a battery, and with one in the arms the
+	# storage gives no shells: the lesson takes it back.
+	var c = arena.crew.get(multiplayer.get_unique_id())
+	if c:
+		c.carry = 0
 
 
 func _holding_shells() -> bool:
@@ -92,8 +97,15 @@ func _cannon_loaded() -> bool:
 	return s != null and _gun() >= 0 and s.store[_gun()] >= 1.0
 
 
+## The storage room that really gives shells: the Ranger has several, and the first
+## holds something else (29 Dec: the arrow led there, and E at its door locked it).
 func _store_part() -> int:
-	return first_part(my_ship(), "cargo")
+	var s := my_ship()
+	if s and Storage.current:
+		for i in s.types.size():
+			if s.types[i] == "cargo" and Storage.current.can_pick_up(s, i) == "shell":
+				return i
+	return first_part(s, "cargo")
 
 
 func _at(i: int) -> Variant:
