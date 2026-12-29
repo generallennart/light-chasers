@@ -9,6 +9,8 @@ var rules: Node
 
 
 func _ready() -> void:
+	while get_tree().paused or LoadingScreen.active != null:   # held under the cover nothing is told
+		await get_tree().process_frame
 	await get_tree().create_timer(6.0).timeout
 	var g: Node = rules.galaxy
 	var arena: Node = rules.arena
