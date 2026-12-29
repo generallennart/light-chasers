@@ -218,6 +218,15 @@ func _core_sound(t: int, near: String, news := "", good := -1, bad := -1, only :
 			_core_heard.rpc_id(peer, near, c.get("pos", Vector3.ZERO), int(c.get("sys", -1)), news, good, bad)
 
 
+## Host: its owners have their Core aboard again. had = the team that held it (-1 =
+## none did): to them one was taken, to its owners it is good news (vision, 29 Dec).
+func _got_back(t: int, near: String, had: int) -> void:
+	if had >= 0:
+		_core_sound(t, near, "core_taken", t, had)
+	else:
+		_core_sound(t, near)
+
+
 func _tell_own(t: int, title: String, text: String) -> void:
 	if out.has(t):
 		return   # its people watch: nothing is theirs to do
@@ -243,7 +252,7 @@ func _core_heard(near: String, pos: Vector3, sys: int, news: String, good: int, 
 		var mood := 0
 		if team >= 0 and team == bad:
 			mood = -1
-		elif team >= 0 and (team == good or (news == "team_out" and not out.has(team))):
+		elif team >= 0 and (team == good or (news in ["team_out", "core_loose"] and not out.has(team))):
 			mood = 1
 		Sfx.news(news, mood)
 	# Systems can share coordinates: only what happens in your own system is near.
@@ -1088,6 +1097,7 @@ func _step_on_foot(t: int, c: Dictionary) -> void:
 			c.state = "carried"
 			c.carrier = s.ship_id
 			c.base = 0
+			var had := int(c.holder)
 			if cr.team == t:
 				c.holder = -1
 				c.countdown = countdown_time()
@@ -1098,7 +1108,7 @@ func _step_on_foot(t: int, c: Dictionary) -> void:
 				_taker[t] = cr.team
 				_core_sound(t, "core_handoff", "core_taken", cr.team, t)
 			else:
-				_core_sound(t, "core_handoff")
+				_got_back(t, "core_handoff", had)
 			if cr.team != t:
 				_tell_stolen(t, s)
 			else:
@@ -1304,7 +1314,8 @@ func _drop_core(t: int, pos: Vector3, why: String) -> void:
 	if moved != "":
 		why += ", " + moved
 	arena.log_event("core_dropped", {"team": t, "why": why, "was": was})
-	_core_sound(t, "core_drop")
+	# Loose, it is anybody's: every team hears it, once a drop, flat: from beside it the same knock.
+	_core_sound(t, "", "core_loose", -1, t)
 	# One colon, "loose" once (vision, QA r15): "CORE: BLUE CORE knocked loose (its carrier was destroyed)".
 	_announce_all("CORE", "%s CORE knocked loose (%s)" % [Clarity.TEAM_NAMES[t % 4], why])
 
@@ -1380,11 +1391,15 @@ func _step_core_safety(delta: float) -> void:
 		var was: String = c.state
 		var moved := _core_keep_safe(t)
 		if moved != "":
-			_core_sound(t, "core_drop")
+			if was == "dropped":
+				_core_sound(t, "core_drop")
 			var text := "%s CORE %s%s" % [Clarity.TEAM_NAMES[t % 4], moved, " (it was in a vault there)" if was != "dropped" else ""]
 			# A devourer's own "nothing is left" notice lands in the same
 			# moment and would cover this one: say it a few seconds later.
-			get_tree().create_timer(4.0).timeout.connect(func(): _announce_all("CORE", text))
+			get_tree().create_timer(4.0).timeout.connect(func():
+				_announce_all("CORE", text)
+				if was != "dropped" and c.state == "dropped":
+					_core_sound(t, "", "core_loose", -1, t))   # out of a vault: loose only now, and heard with its line
 
 
 func _try_pickup(t: int) -> void:
@@ -1406,7 +1421,7 @@ func _try_pickup(t: int) -> void:
 	if best.team == t:
 		c.state = "carried"
 		c.carrier = best.ship_id
-		_core_sound(t, "core_grab")
+		_got_back(t, "core_grab", int(c.holder))
 		if c.holder >= 0:
 			for peer in arena.crew:
 				var own: bool = _peer_team(peer) == t

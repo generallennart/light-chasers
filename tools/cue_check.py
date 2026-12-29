@@ -14,7 +14,7 @@ CUES = ["strange_near", "strange_near_loop", "strange_top_loop", "warhead_doors"
         "rocket_rattle", "base_blow", "sonar_ping", "low_air", "spike_snap", "post_blow", "drone_aboard", "sling_go", "zoltan_burst", "crystal_close", "crystal_open", "airless_loop", "pd_fire", "pd_drone", "crew_fall", "drone_break", "dock_out", "dock_in", "dock_work_loop", "yard_loop", "yard_done",
         "mine_rock_loop", "mine_metal_loop", "mine_piece", "bin_stone", "bin_metal", "hold_full",
         "jump_lost", "cloak_go", "cloak_back", "hook_bite", "tractor_grab", "door_broken",
-        "core_grab", "core_drop", "core_handoff", "core_set", "core_break",
+        "core_grab", "core_drop", "core_loose_good", "core_loose_bad", "core_handoff", "core_set", "core_break",
         "tele_out", "tele_in", "pod_launch", "pod_land", "spike_hit", "hatch_force_loop", "eva_out", "eva_in",
         "rock_hit", "rock_crash", "sp_worm_transit", "sp_throat",
         "hand_shot", "hand_shot_drone", "hand_hit", "power_off", "ping", "ship_ready",
@@ -139,6 +139,7 @@ TOGETHER += [("drone_aboard", b) for b in ("pod_land", "spike_hit", "tele_in", "
 TOGETHER += [("sling_go", b) for b in ("jump_go", "cruise_engage", "boost_burst", "sp_throat", "sp_horizon", "ship_ram", "rock_crash", "hit_heavy", "tractor_grab")]
 # LOW AIR is the suit speaking, no alarm of the ship.
 TOGETHER += [("low_air", b) for b in ("alert_reactor", "alert_fire", "alert_breach", "shield_drain_loop", "rocket_rattle", "alarm_hit_on_you", "low_energy", "beam_tick", "mine_tick", "charge_tick", "jump_tick", "cell_ready", "ping", "ui_lock", "ui_volley_ready", "wake_tick", "hold_full", "team_out_bad", "ship_taken_bad", "ship_ready", "probe_pulse", "airless_loop")]
+TOGETHER += [(a, b) for a in ("core_loose_good", "core_loose_bad") for b in ("core_taken_good", "core_taken_bad", "core_grab", "core_home_good", "core_delivered_good", "team_out_good", "team_out_bad", "ship_taken_bad", "explosion_large", "part_destroyed", "hit_hull", "hit_heavy", "wreck_down", "power_off", "post_blow", "base_blow", "rocket_rattle")]
 TOGETHER += [("sonar_ping", b) for b in ("low_air", "post_blow", "ping", "probe_pulse", "alert_reactor", "rocket_rattle", "ship_ready", "team_out_bad", "ship_taken_bad", "core_taken_bad", "core_delivered_bad", "sp_pulsar_tick", "cell_ready")]
 # The dock's arm is nobody boarding you; the conveyor and the yard's press are no grinder and no door being forced.
 TOGETHER += [(a, b) for a in ("dock_out", "dock_in") for b in ("pod_land", "spike_hit", "door_bolt", "hook_bite", "tractor_grab", "hold_full", "hit_hull")]

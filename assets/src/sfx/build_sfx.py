@@ -671,6 +671,10 @@ out("core_grab", [[L(S("tiger_ii_t29_var_sfx_hatch_close_slam"), start=5.9, dur=
     L(S("Metal_Chain_Hit_10"), at=0.03, dur=0.5, pitch=0.8, hp=250, gain=-6, fout=0.35, snap=True)]], tilt=(0.5, 0.6))
 out("core_drop", [[L(F("m", 640204), start=0.15, dur=0.8, pitch=0.9, hp=220, fout=0.5, snap=True), L(S("Metal_Plate_Hit_02_06"), at=0.01, dur=0.6, pitch=0.6, hp=250, lp=5000, gain=-1, fout=0.4, snap=True),
     L(F("m", 640204), start=0.15, at=0.38, dur=0.5, pitch=1.1, hp=220, gain=-7, fout=0.35, snap=True)]], tilt=(0.5, 0.6))
+# LOOSE: the same drop as news for everybody, dull and deep for its owners. Its low end is cut:
+# its carrier blows up in that moment, and a blast must not swallow it (cue_check).
+core("core_loose", lambda k, lp: [L(F("m", 640204), start=0.15, dur=0.8, pitch=1.0 * k, hp=1200, lp=lp, fout=0.5, snap=True), L(S("Metal_Plate_Hit_02_06"), at=0.01, dur=0.6, pitch=0.6 * k, hp=900, lp=lp, gain=-1, fout=0.4, snap=True),
+    L(F("m", 640204), start=0.15, at=0.38, dur=0.5, pitch=1.1 * k, hp=220, lp=lp, gain=-7, fout=0.35, snap=True)], sub=-14)
 out("core_handoff", [[L(S("Metal_Chain_Hit_10"), dur=0.35, pitch=0.7, hp=200, gain=-3, fout=0.25, snap=True),
     L(S("tiger_ii_t29_var_sfx_hatch_close_slam"), start=0.4, at=0.28, dur=0.6, pitch=0.85, hp=120, fout=0.4, snap=True)]], tilt=(0.5, 0.6))
 out("core_set", [[L(F("co", 541029), dur=0.9, pitch=1.4, hp=60, lp=3000, gain=-16, fout=0.6, snap=True), L(F("co", 814976), start=2.95, at=0.0, dur=0.8, pitch=0.8, hp=250, fout=0.5, snap=True)]], tilt=(0.5, 0.6))

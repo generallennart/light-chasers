@@ -479,6 +479,8 @@ func _go() -> void:
 			await _star_turn()
 		"wreck":
 			await _wreck()
+		"loose":
+			await _loose()
 		"yours":
 			await _yours()
 		"aboard":
@@ -1020,3 +1022,55 @@ func _sides() -> void:
 		t += 0.1
 	_say("our shield is back after %.1f s" % t)
 	await _wait(4.0)
+
+
+## A Core loose in space and back with its owners, both sides; then a pilot, and a
+## hired gunner, who die at their seats while I am on foot in their ship.
+func _loose() -> void:
+	var rules = arena.match_rules
+	var mine := int(_s.team)
+	_at = _s.global_position + Vector3(0, 9000, 0)   # not at home, or it goes straight into the vault
+	await _wait(2.0)
+	for t: int in [mine, 1 - mine]:
+		var whose := "our" if t == mine else "their"
+		var id: int = arena.spawn_ship_at(1 - t, "Ranger", DesignLib.get_design("Ranger"), _at + Vector3(0, 60, -500), 0.0, int(_s.system))
+		var c: Dictionary = rules.cores[t]
+		c.merge({"state": "carried", "carrier": id, "holder": 1 - t, "countdown": 200.0}, true)
+		await _wait(2.0)
+		_say("the ship that carries %s Core blows up 500 m off: %s Core is loose" % [whose, whose])
+		var gone: Node = arena.ships[id]
+		for i in gone.types.size():
+			if gone.types[i] == "reactor":
+				gone.hp[i] = 0.0
+		gone._check_destroyed(arena)
+		await _wait(5.0)
+		c.state = "dropped"
+		var ship: Node = _s
+		if t != mine:
+			ship = arena.ships[arena.spawn_ship_at(t, "Ranger", DesignLib.get_design("Ranger"), _at + Vector3(0, 3000, 0), 0.0, int(_s.system))]
+		c.sys = int(_s.system)
+		c.pos = ship.global_position
+		_say("%s Core is back with its owners" % whose)
+		await _wait(5.0)
+	var van: Node = arena.ships[arena.spawn_ship_at(mine, "Vanguard", DesignLib.get_design("Vanguard"), _at + Vector3(0, -900, 0), 0.0, int(_s.system))]
+	van.crew_drones = 2
+	arena.crew[901] = {"team": mine, "ship": van.ship_id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+	arena._put_on_foot(1, van.ship_id, ShipInterior.tile_center(ShipInterior.nearest_walkable(van, ShipInterior.seat_tile(van, "helm"))))
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(2.0)
+	CrewDrones.give(arena, van, 0, CrewDrones.guns(van)[0])
+	await _wait(12.0)
+	_say("on foot beside our pilot: they die at the helm")
+	arena._kill(901, "fire")
+	await _wait(3.0)
+	var guns: Array = Array(van.hand_seats)
+	if guns.is_empty():
+		_say("NO HIRED GUNNER")
+	else:
+		arena._put_on_foot(1, van.ship_id, ShipInterior.tile_center(ShipInterior.nearest_walkable(van, ShipInterior.seat_tile(van, guns[0]))))
+		await _wait(2.0)
+		_say("beside the hired gunner: they die at the gun")
+		arena.hurt_drone(van, guns[0], 999.0)
+	await _wait(3.0)
+	print("NEWS CLIP DONE")
+	get_tree().quit()

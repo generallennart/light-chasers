@@ -90,7 +90,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _dead_base, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _names_wait, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _gas_flash, _unheard, _not_yours, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dies, _dock_words, _mast]:
+	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _dead_base, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _names_wait, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _gas_flash, _unheard, _not_yours, _core_and_seat, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dies, _dock_words, _mast]:
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -6613,6 +6613,8 @@ func _gas_flash() -> String:
 ## What had no sound up to v0.21 (specs/sound-count-v022.md): an enemy left as a wreck,
 ## TURN AWAY, a jump into a lone black hole, refused presses at the helm, a lost lock.
 func _unheard() -> String:
+	if DisplayServer.get_name() == "headless":
+		return "needs a display (xvfb): headless plays no sound, so it would pass whatever the code does"
 	var bad := []
 	var rang := func(cue: String) -> int:   # players of it since they were last forgotten
 		return Sfx._voices.get(cue, []).size()
@@ -6727,21 +6729,6 @@ func _unheard() -> String:
 		await _wait(3.0)
 		turns.append(rang.call("sp_star_turns"))
 		ph.seeds.erase(sys)
-	# At a gun while the pilot leaves the helm: what needs a pilot goes off, and that is no lack of energy.
-	var van: Node = arena.ships[arena.spawn_ship_at(int(_me.team), "Vanguard", DesignLib.get_design("Vanguard"), home + Vector3(0, 900, 0), 0.0, int(_me.system))]
-	arena._put_in_seat(1, van.ship_id, "gun1")
-	arena.crew[901] = {"team": _me.team, "ship": van.ship_id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
-	arena._sync_crew.rpc(arena.crew)
-	await _wait(3.0)
-	Sfx._alert_ms.clear()
-	var ran: int = arena._alert_state.offline
-	arena.crew.erase(901)
-	arena._sync_crew.rpc(arena.crew)
-	await _wait(Defs.CP_HOLD_SECONDS + 3.0)
-	want.call("at a gun, the pilot leaves", [arena._alert_state.offline > ran, Sfx._alert_ms.has("low_energy")], [true, false])
-	arena._put_in_seat(1, _me.ship_id, "helm")
-	arena._sync_crew.rpc(arena.crew)
-	await _wait(0.5)
 	want.call("a star turns: elsewhere, here", turns, [0, [0, 0, true], 0, 1, [0, 1, true], 1])
 	_hold = Callable()
 	return "; ".join(bad)
@@ -6750,6 +6737,8 @@ func _unheard() -> String:
 ## What must not ring: a star's eruption that let go before you came, and the alarm
 ## for low energy at a gun when only the pilot has left (v0.21 had both).
 func _not_yours() -> String:
+	if DisplayServer.get_name() == "headless":
+		return "needs a display (xvfb): headless plays no sound, so it would pass whatever the code does"
 	var sy: Dictionary = arena.galaxy.system(int(_me.system))
 	var others := get_tree().root.find_children("*", "StarActivity", true, false)
 	for o in others:
@@ -6802,6 +6791,75 @@ func _not_yours() -> String:
 	await _wait(0.5)
 	print("[not yours] at a gun, the pilot leaves: systems go off %s, low energy rings %s" % [off, alarm])
 	return "" if off and not alarm else "at a gun, the pilot leaves: systems go off %s, low energy rings %s" % [off, alarm]
+
+
+## A Core loose in space, a Core its owners have back, a crewmate who dies at their
+## seat (vision, 29 Dec): each rings once, right for the side you are on.
+func _core_and_seat() -> String:
+	if DisplayServer.get_name() == "headless":
+		return "needs a display (xvfb): headless plays no sound, so it would pass whatever the code does"
+	var bad := []
+	var want := func(what: String, got: Variant, right: Variant) -> void:
+		print("[core and seat] %s: %s" % [what, got])
+		if got != right:
+			bad.append("%s: %s, not %s" % [what, got, right])
+	var rules: Node = arena.match_rules
+	var mine := int(_me.team)
+	var home: Vector3 = _me.global_position
+	_hold = func() -> void:
+		_me.velocity = Vector3.ZERO
+		_me.global_position = home
+	for t: int in [mine, 1 - mine]:
+		var c: Dictionary = rules.cores[t]
+		var was := c.duplicate()
+		var own := t == mine
+		for held: bool in [true, false]:   # it lay in the other team's vault, or nobody had it
+			await _wait(2.5)   # the news before is over
+			Sfx.news_rung.clear()
+			c.merge({"state": "captured" if held else "carried", "holder": 1 - t if held else -1, "countdown": 200.0}, true)
+			rules._drop_core(t, home + Vector3(0, 6000, 0), "guard")
+			c.sys = int(_me.system)
+			await _wait(1.5)
+			want.call("%s Core falls loose" % ("our" if own else "their"), Sfx.news_rung.duplicate(), {"core_loose_bad" if own else "core_loose_good": 1})
+			Sfx.news_rung.clear()
+			var ship: Node = _me
+			if not own:
+				ship = await _foe("Ranger", home + Vector3(0, 6000, 0))
+				ship.set_meta("tutorial_safe", true)
+			c.pos = ship.global_position
+			await _wait(2.5)
+			want.call("its owners have it back, %s" % ("out of a vault" if held else "nobody had it"), [c.state, Sfx.news_rung.duplicate()],
+					["carried", {"core_taken_good" if own else "core_taken_bad": 1} if held else {}])
+		c.clear()
+		c.merge(was)
+	# A Vanguard's pilot dies while I sit at its gun, stand as a boarder beside them, or in another room.
+	var van: Node = arena.ships[arena.spawn_ship_at(mine, "Vanguard", DesignLib.get_design("Vanguard"), home + Vector3(0, 900, 0), 0.0, int(_me.system))]
+	var helm := ShipInterior.tile_center(ShipInterior.seat_tile(van, "helm"))
+	var room: Vector3i = ShipInterior.tile_of(helm)
+	var away: Array = ShipInterior.tiles(van).keys().filter(func(q: Vector3i) -> bool: return ShipInterior.walkable(van, q) and not Hazards.same_room(van, q, room) and ShipInterior.tile_center(q).distance_to(helm) < 12.0)
+	if away.is_empty():
+		bad.append("no other room near the helm")
+		away = [room]
+	for row: Array in [["friend at a gun", mine, "", "", 1], ["boarder in that room", 1 - mine, "", helm, 1], ["boarder in another room", 1 - mine, "", ShipInterior.tile_center(away[0]), 0],
+			["they left the match", mine, "left", "", 0]]:
+		arena._put_in_seat(1, van.ship_id, "gun1")
+		arena.crew[1].team = row[1]
+		if row[3] is Vector3:
+			arena.set_meta("snd_ear", row[3])
+		arena.crew[901] = {"team": mine, "ship": van.ship_id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+		Sfx._voices.erase("crew_fall")
+		arena._kill(901, row[2])
+		await _wait(0.4)
+		want.call("the pilot dies, " + row[0], Sfx._voices.get("crew_fall", []).size(), row[4])
+		arena.remove_meta("snd_ear")
+		arena.crew.erase(901)
+		arena.crew[1].team = mine
+		await _wait(1.2)
+	arena._put_in_seat(1, _me.ship_id, "helm")
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(0.5)
+	_hold = Callable()
+	return "; ".join(bad)
 
 
 ## On foot in your own Outpost: with nothing wrong no arrow, and the way to a
