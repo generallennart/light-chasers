@@ -515,6 +515,7 @@ static func _secs(sy: Dictionary, pts: Array) -> float:
 
 ## The grid of a system: 1 where any region holds a cruise (all kinds, so a
 ## way round the dust never leads into a ring), built a little per frame.
+static var _draft: AStarGrid2D   # the grid while its weights are laid
 static var _grid_key := ""
 static var _mask := PackedByteArray()
 static var _grid_i := 0
@@ -584,6 +585,7 @@ static func build(g, sid: int, sy: Dictionary, t: float, ms: float) -> bool:
 		_grid_i = 0
 		_rim.clear()
 		_grid = null
+		_draft = null
 		_kinds = kinds_in(sy)
 	if _grid != null:
 		return true
@@ -611,21 +613,26 @@ static func build(g, sid: int, sy: Dictionary, t: float, ms: float) -> bool:
 		_grid_i += 1
 		if _grid_i % 16 == 0 and Time.get_ticks_usec() - t0 > ms * 1000.0:
 			return false
-	for i in _rim:
-		_mask[i] = 1
-	_find_shut(sy)
-	for i: int in _shut:
-		_mask[i] = 1
+	# Third: the weights, a row at a time too (all at once held a picture for 25 ms on every arrival).
+	if _draft == null:
+		for i in _rim:
+			_mask[i] = 1
+		_find_shut(sy)
+		for i: int in _shut:
+			_mask[i] = 1
+		_draft = AStarGrid2D.new()
+		_draft.region = Rect2i(0, 0, N, N)
+		_draft.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ALWAYS
+		_draft.default_compute_heuristic = AStarGrid2D.HEURISTIC_OCTILE
+		_draft.default_estimate_heuristic = AStarGrid2D.HEURISTIC_OCTILE
+		_draft.update()
+		if Time.get_ticks_usec() - t0 > ms * 1000.0:
+			return false
 	var R := GalaxyGen.radius_of(sy)
 	# Clear of the star, a hole or a pair of them, and of their heat.
 	var lo := maxf(GalaxyGen.inner_orbit(sy) * 0.6, GalaxyGen.star_reach(sy) * 1.3)
-	_grid = AStarGrid2D.new()
-	_grid.region = Rect2i(0, 0, N, N)
-	_grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ALWAYS
-	_grid.default_compute_heuristic = AStarGrid2D.HEURISTIC_OCTILE
-	_grid.default_estimate_heuristic = AStarGrid2D.HEURISTIC_OCTILE
-	_grid.update()
-	for z in N:
+	while _grid_i < N * N * 3:
+		var z := _grid_i / N - N * 2
 		for x in N:
 			var c := Vector2i(x, z)
 			var rho := _at_cell(sy, c).length()
@@ -634,21 +641,26 @@ static func build(g, sid: int, sy: Dictionary, t: float, ms: float) -> bool:
 				# a ship walled in there got a straight line through the dust.
 				# Dust in here still counts as dust (a ship beside a cloud was
 				# led along its edge and held there, seed 1).
-				_grid.set_point_weight_scale(c, COST_STAR * (COST_IN if _mask[z * N + x] == 1 else 1.0))   # (plus COST_IN only, the way cut through dust that stops a cruise, seed 9)
+				_draft.set_point_weight_scale(c, COST_STAR * (COST_IN if _mask[z * N + x] == 1 else 1.0))   # (plus COST_IN only, the way cut through dust that stops a cruise, seed 9)
 				_mask[z * N + x] = 3
 			elif rho > R * 1.08:
-				_grid.set_point_weight_scale(c, COST_NEAR)
+				_draft.set_point_weight_scale(c, COST_NEAR)
 				if _mask[z * N + x] == 1:
-					_grid.set_point_weight_scale(c, COST_IN)
+					_draft.set_point_weight_scale(c, COST_IN)
 			elif _mask[z * N + x] == 1:
-				_grid.set_point_weight_scale(c, COST_IN)
+				_draft.set_point_weight_scale(c, COST_IN)
 			else:
 				for d: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
 					var q := c + d
 					if q.x >= 0 and q.y >= 0 and q.x < N and q.y < N and _mask[q.y * N + q.x] == 1:
-						_grid.set_point_weight_scale(c, COST_NEAR)
+						_draft.set_point_weight_scale(c, COST_NEAR)
 						_mask[z * N + x] = 2
 						break
+		_grid_i += N
+		if Time.get_ticks_usec() - t0 > ms * 1000.0:
+			return false
+	_grid = _draft
+	_draft = null
 	return true
 
 
