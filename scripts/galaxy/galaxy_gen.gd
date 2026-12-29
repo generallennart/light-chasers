@@ -542,7 +542,7 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 			_rich_to_trio(s)
 	_place_finds(g)
 	for s in g.systems:
-		if s.type == "carbon_star" or (SOOT_COST.has(s.type) and s.homes.is_empty()):
+		if is_soot(s):
 			_dust_to_soot(s)
 		if s.has("twin"):
 			_pace_twin(s)
@@ -669,6 +669,10 @@ static func lobe_pace(s: Dictionary, local: Vector3) -> float:
 ## Straight, in clear ways, by the estimate below (flown: 2 to 3 in both; a red
 ## giant's shell bends the way more than it costs).
 const SOOT_COST := {"carbon_star": 2.45, "red_giant": 2.0, "cepheid": 2.0}
+static func is_soot(s: Dictionary) -> bool:
+	return s.type == "carbon_star" or (SOOT_COST.has(s.type) and s.homes.is_empty())
+
+
 static func _dust_to_soot(s: Dictionary) -> void:
 	for f in s.features:
 		if f.kind == "dust":
@@ -2525,7 +2529,7 @@ static func lay_shape(s: Dictionary, sh: Dictionary) -> Array:
 ## Replaces a system's regions by hand-made shapes ([] = none at all). turn:
 ## the homes' shapes are drawn once, in the frame all homes share.
 static func _lay_hand(s: Dictionary, shapes: Array, turn := 0.0) -> void:
-	s.features = s.features.filter(func(f): return str(f.get("region", "")) != "lane" and str(f.kind) != "belt")
+	s.features = s.features.filter(func(f): return (str(f.get("region", "")) != "lane" or not str(f.kind) in HAND_KINDS + ["soot"]) and str(f.kind) != "belt")
 	var rolled: bool = s.has("lane") and bool(s.lane.get("rolled", true))   # was there a region before any hand?
 	s.erase("lane")
 	for sh0 in shapes:

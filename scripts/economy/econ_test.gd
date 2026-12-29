@@ -362,7 +362,12 @@ func _paid_once(b: Node) -> void:
 			s.set_meta("take_along", {})
 			arena.crew[990] = {"team": 0, "ship": id, "seat": "helm", "walk": 0, "dead": 0.0}
 			econ.clear_materials(b)
-			econ.set_materials(b, {"ferrite": 2000.0, "volatiles": 600.0})
+			# What finds no room lies outside and comes in as room gets free: a small
+			# store (paid storage switched off) must pay a big change all the same.
+			var outside := {"ferrite": 2000.0, "volatiles": 600.0}
+			var brought := {}
+			for m in outside:
+				outside[m] -= econ.store().put(b, m, outside[m])
 			var d: Dictionary = DesignLib.get_design("Vanguard")
 			var cost: Dictionary = RefitYard.quote(econ, s, d).cost
 			var had: Dictionary = econ.team_refined(0).duplicate()
@@ -371,6 +376,10 @@ func _paid_once(b: Node) -> void:
 			var steps := 0
 			while not econ.prints.is_empty() and steps < 900:
 				steps += 1
+				for m in outside:
+					var came: float = econ.store().put(b, m, outside[m]) if outside[m] > 0.0 else 0.0
+					outside[m] -= came
+					brought[m] = brought.get(m, 0.0) + came
 				econ._step_prints(0.5)
 				econ._clear_paid()
 				var now: Node = arena.ships[id]
@@ -385,11 +394,11 @@ func _paid_once(b: Node) -> void:
 			var spent := {}
 			var off := 0.0
 			for m in cost:
-				spent[m] = snappedf(had.get(m, 0.0) - econ.team_refined(0).get(m, 0.0), 0.1)
+				spent[m] = snappedf(had.get(m, 0.0) + brought.get(m, 0.0) - econ.team_refined(0).get(m, 0.0), 0.1)
 				off = maxf(off, absf(spent[m] - cost[m]))
 			var ship: Node = arena.ships[id]
 			var left: Array = range(ship.types.size()).filter(func(i): return ship.hp[i] <= 0.0)
-			_check(why == "" and econ.prints.is_empty() and left.is_empty() and off < 0.5 and had.get("ferrite", 0.0) > cost.ferrite and (hands > 0) == (who != "yard") and (steps > 200 or not who.begins_with("a touch")),
+			_check(why == "" and econ.prints.is_empty() and left.is_empty() and off < 0.5 and had.get("ferrite", 0.0) + brought.get("ferrite", 0.0) > cost.ferrite and (hands > 0) == (who != "yard") and (steps > 200 or not who.begins_with("a touch")),
 				"a change is paid once, built by %s%s: %s of %s, %.0f s %s" % [who, ", waited for all" if all else "", spent, cost, steps * 0.5, [why, left.size(), had, Array(ship.store).reduce(func(x, y): return x + y, 0.0)]])
 			econ.prints.clear()
 			ship.alive = false

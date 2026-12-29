@@ -171,9 +171,9 @@ func _shots_order(s: Node, o: Node, why: String) -> Dictionary:
 	return {"title": a[1], "key": a[0], "sub": "nose to %s · a drive hit stops the jump" % name_of(o), "small": false, "red": false}
 
 
-## "keep S held · ": the jump takes 25 s, and backing off is what wins them.
+## "keep S + SHIFT held · ": the jump takes 25 s, and backing off is what wins them (QA, 29 Dec: SHIFT named here too).
 func _still(s: Node) -> String:
-	var a := way(s, puller(s, arena), arena.ships.get(s.target_id) if controller.pilot_locked() else null)
+	var a := _faster(s, way(s, puller(s, arena), arena.ships.get(s.target_id) if controller.pilot_locked() else null))
 	return "keep %s held · " % str(a[0]).trim_prefix("HOLD ") if a[0] != "RIGHT CLICK" else "you are free · "
 
 
