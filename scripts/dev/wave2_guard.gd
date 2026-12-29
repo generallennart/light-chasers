@@ -195,8 +195,9 @@ func _drones_left(size: Vector2i) -> String:
 		return [hud.rows_drawn.map(func(r): return r[0]), over.drone_said, over.arrows_drawn, ctl.walk_info.get("acts", []),
 			ctl.ship_bar._sys.map(func(g): return [g.name, g.word, g.off, g.state]), ctl.ship_bar._crew.map(func(e): return e.name),
 			range(foe.types.size()).filter(func(i): return foe.interior != null and foe.interior.room_off(i))]
-	for down in [PackedStringArray(foe.seats()), PackedStringArray(seats.slice(1)), PackedStringArray()]:
+	for down in [PackedStringArray(), PackedStringArray(seats.slice(1)), PackedStringArray(foe.seats())]:
 		foe.drones_down = down
+		foe.remove_meta("bots_gone")
 		var words := []
 		for who: String in ["nobody", "a player", "a dead player", "nobody again"]:
 			arena.crew.erase(9901)
@@ -206,6 +207,9 @@ func _drones_left(size: Vector2i) -> String:
 				arena.avatar_pos[9901] = [foe.ship_id, spots[0], 0.0]
 			await get_tree().create_timer(0.6).timeout
 			words.append(all_words.call())
+			var left: int = 0 if down.size() == foe.seats().size() else seats.size() - down.size()
+			if bad == "" and not said.call().begins_with(["", DronesLeft.LAST][left] if left < 2 else "RED CREW ABOARD: %d." % left) or left == 0 and said.call() != "":
+				bad = "%s aboard, %d of the crew left: the row says '%s'" % [who, left, said.call()]
 			if who == "a player":
 				_snap("person_aboard_%d" % down.size(), size)
 			if bad == "" and words[-1] != words[0]:
