@@ -2628,10 +2628,15 @@ func assign_control() -> void:
 	_ctl_key = key
 	online = online_plan(helm)
 	cp_used = control_plan(cp_mode, helm)[0]
+	pack_online()
+
+
+## Host: which parts are on, a bit each.
+func pack_online() -> void:
 	var bits := PackedByteArray()
 	bits.resize((types.size() + 7) / 8)
 	for i in types.size():
-		if online[i] == 1:
+		if i < online.size() and online[i] == 1:
 			bits[i / 8] |= 1 << (i % 8)
 	if bits != online_bits:
 		online_bits = bits
