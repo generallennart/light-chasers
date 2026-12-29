@@ -7317,7 +7317,18 @@ func _dock_words() -> String:
 			for m: String in cost:
 				if float(cost[m]) > 0.0 and said[0].get(m, []) != [Items.num(cost[m]), float(have.get(m, 0.0)) + 0.5 < float(cost[m])]:
 					out = "%s costs %s, its card says %s with %s in the store" % [n, cost, said[0], have]
+			for m: String in said[0]:   # amber alone says nothing to somebody who does not see it
+				if said[0][m][1] and not y.short_said.has(said[0][m][0]):
+					out = "%s of %s short: %s, and on a plate: %s" % [said[0][m][0], m, said[0][m][1], y.short_said.keys()]
+		if y.short_said.has(y.price_said["Dart"][0].ferrite[0]):
+			out = "the Dart's Ferrite is there, and stands on the plate of what is short"
 		print("[hints] the cards' prices: ", y.price_said)
+	y.selected = "Ravager"
+	await _wait(0.4)
+	await _snap("dock_yard_short", true)
+	var right: Array = y.short_said.values().filter(func(p: Rect2) -> bool: return p.position.x > y.W - 282.0)
+	if out == "" and right.size() < 1:
+		out = "the Ravager is short of goods, and the right side of the page marks none"
 	var rows: Array = y.take_rows(arena, _me.team, _me.ship_id, hud.view.snap.get("parked", []))
 	if rows.any(func(q: Dictionary) -> bool: return not " · you " in q.text):
 		out = "a ship to take has another form: %s" % [rows.map(func(q: Dictionary) -> String: return q.text)]

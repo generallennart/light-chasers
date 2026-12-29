@@ -1218,6 +1218,8 @@ func _holds_check() -> void:
 	_check(ShieldHolds.side(901, op) == -1, "after a pause the first shells say nothing again")
 	# The way out: from in front of a shield to the nearest place none covers the vault.
 	var vault: Vector3 = op.global_transform * op.cell_pos(Array(op.types).find("vault"))
+	for k in op.shield_mods.size():   # a ship spawned outside a match begins with its shields empty
+		op.shield_arc_hp[k] = op.arc_max(k)
 	var turns := []
 	for az: float in [-15.0, 0.0, 90.0, 180.0]:
 		var at: Vector3 = op.to_global(Vector3(sin(deg_to_rad(az)), 0.05, -cos(deg_to_rad(az))) * 330.0)
