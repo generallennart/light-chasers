@@ -92,6 +92,6 @@ static func words(r: Dictionary, entries: Array) -> Array:
 	for i in r.rooms:
 		names[DesignLib._plain(entries[i][0])] = true
 	if names.is_empty():
-		return ["Its drone walks to every room.", true]
+		return ["Its drone gets to every room.", true]
 	var l: Array = names.keys()
 	return ["Its drone can't get into %s%s." % [", ".join(l.slice(0, 2)), (" and %d more" % (l.size() - 2)) if l.size() > 2 else ""], false]

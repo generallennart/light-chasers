@@ -1270,6 +1270,11 @@ static func figure_race(fig: Node3D, team: int, race: String) -> void:
 	now.free()
 
 
+## The figure's last move: down on its side, then gone (it frees itself).
+static func crew_fall(fig: Node3D, floor_y: float, aside := Vector3.ZERO) -> void:
+	CrewArt.fall(fig, floor_y, aside)
+
+
 ## An NPC crew drone (not a person; art DroneArt): same origin and facing
 ## as crew_figure, for the seat. drone_pose(fig, "work"|"broken", t).
 static func drone_figure(team: int) -> Node3D:

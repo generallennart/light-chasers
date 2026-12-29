@@ -197,6 +197,80 @@ static func _mate_sign(torso: Node3D, team: int) -> void:
 		q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		q.transform = Transform3D(Basis(Vector3.RIGHT, -PI / 2.0), Vector3(0, 0.66, 0.015)) if on_cap else Transform3D(Basis.IDENTITY, Vector3(0, 0.2, 0.145))
 		torso.add_child(q)
+		for h: Array in TeamSign.holes(team):   # the skull's eyes
+			var r := 0.085 if on_cap else 0.075
+			var hole := MeshInstance3D.new()
+			var disc := CylinderMesh.new()
+			disc.top_radius = float(h[1]) * r
+			disc.bottom_radius = disc.top_radius
+			disc.height = 0.002
+			disc.radial_segments = 10
+			disc.rings = 1
+			hole.mesh = disc
+			hole.material_override = _hole_ink()
+			hole.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			hole.transform = Transform3D(Basis(Vector3.RIGHT, PI / 2.0), Vector3(h[0].x * r, -h[0].y * r, 0.002))
+			q.add_child(hole)
+
+
+static var _hole: StandardMaterial3D
+
+static func _hole_ink() -> StandardMaterial3D:
+	if _hole == null:
+		_hole = StandardMaterial3D.new()
+		_hole.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_hole.albedo_color = TeamSign.DARK
+	return _hole
+
+
+const FALL_T := 0.6      # seconds to the floor
+const LIE_T := 3.0       # it lies there, then it is gone
+
+## A person who dies: the knees give, it goes down on its side, lies still for
+## LIE_T and is gone. No husk and no sparks: those are a machine's. Takes the
+## figure over and frees it. floor_y: the floor in its parent's space; aside:
+## where it comes to lie from where it is (off a chair, to the free side).
+static func fall(fig: Node3D, floor_y: float, aside := Vector3.ZERO) -> void:
+	var av: Dictionary = fig.get_meta("av", {})
+	if av.is_empty() or not fig.is_inside_tree():
+		fig.queue_free()
+		return
+	avatar_hold(av, null)
+	for n in fig.find_children("*", "Label3D", true, false):
+		n.visible = false
+	var from := fig.position
+	var yaw := fig.rotation.y
+	var seated := (av.leg_l as Node3D).rotation.x > 1.2
+	var side := 1.0
+	if aside.length() > 0.01:
+		side = -signf((Basis(Vector3.UP, yaw).x).dot(aside))
+	elif fig.get_instance_id() % 14 < 7:
+		side = -1.0
+	var was := {}
+	for k in ["leg_l", "leg_r", "shin_l", "shin_r", "arm_l", "arm_r", "fore_l", "fore_r", "upper"]:
+		was[k] = (av[k] as Node3D).rotation
+	var tw := fig.create_tween()
+	tw.tween_method(func(u: float): _fall_at(fig, av, was, u, from, floor_y, aside, yaw, side, seated), 0.0, 1.0, FALL_T)
+	tw.tween_interval(LIE_T)
+	tw.tween_property(fig, "position:y", floor_y - 0.4, 0.6)
+	tw.tween_callback(fig.queue_free)
+
+
+static func _fall_at(fig: Node3D, av: Dictionary, was: Dictionary, u: float, from: Vector3, floor_y: float, aside: Vector3, yaw: float, side: float, seated: bool) -> void:
+	var sink := 1.0 if seated else smoothstep(0.0, 0.5, u)       # onto the knees
+	var over := smoothstep(0.25, 1.0, u) if not seated else smoothstep(0.0, 1.0, u)
+	over *= over                                                  # slow, then heavy
+	var end := {"leg_l": Vector3(0.75, 0, 0), "leg_r": Vector3(0.35, 0, 0), "shin_l": Vector3(-1.1, 0, 0), "shin_r": Vector3(-0.6, 0, 0),
+		"arm_l": Vector3(0.9, 0, 0.1), "arm_r": Vector3(0.5, 0, -0.1), "fore_l": Vector3(0.6, 0, 0), "fore_r": Vector3(0.9, 0, 0), "upper": Vector3(-0.25, 0, 0)}
+	var knee := {"leg_l": Vector3(0.55, 0, 0), "leg_r": Vector3(0.45, 0, 0), "shin_l": Vector3(-1.75, 0, 0), "shin_r": Vector3(-1.65, 0, 0), "upper": Vector3(-0.35, 0, 0)}
+	for k: String in end:
+		var a: Vector3 = was[k]
+		if not seated:
+			a = a.lerp(knee.get(k, was[k]), sink)
+		(av[k] as Node3D).rotation = a.lerp(end[k], over)
+	var y := lerpf(from.y, floor_y + 0.62, sink) if not seated else from.y
+	fig.position = Vector3(from.x, lerpf(y, floor_y + 0.2, over), from.z) + aside * over
+	fig.rotation = Vector3(0, yaw, side * PI * 0.48 * over)
 
 
 ## phase: radians, advance by speed * delta * 7 (also drives work motions).

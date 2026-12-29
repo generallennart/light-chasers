@@ -240,7 +240,7 @@ func _set_state(s: Node, i: int, state: String) -> Callable:
 func _line(s: Node, i: int, state: String) -> void:
 	var into: Node3D = s.interior._deck(s.cells[i].y)
 	var from: Vector3 = spot(s, i)
-	var row: Array = [["mate", 1.0], ["roll_watch", 3.1], ["roll_mend", 4.3]]
+	var row: Array = [["mate", 1.0], ["watch", 3.6], ["mend", 4.75]]
 	if state.ends_with("old"):
 		row = [["machine", 1.0], ["watch", 3.0], ["mend", 4.3]]
 	for c in get_tree().root.find_children("*", "CanvasLayer", true, false):
@@ -255,7 +255,8 @@ func _line(s: Node, i: int, state: String) -> void:
 			key += "crewmate " if small else "player "
 			var b := RoomArt.crew_figure(s.team, "mate" if small else "human")
 			into.add_child(b)
-			b.position = from + Vector3(1.05 * (k % 6), 0, 1.25 * (k / 6))
+			b.visible = k > 0   # the first is the player who looks on
+			b.position = from + (Vector3([0.0, 0.9, 1.75, 3.7, 4.55][k], 0, 0) if k < 5 else Vector3(-0.5 + 0.86 * (k - 5) - (2.9 if k == 11 else 0.0), 0, 1.25 + (0.75 if k == 11 else 0.0)))   # not behind the ladder
 			b.rotation.y = dice.randf() * TAU
 			RoomArt.crew_pose(b, ["idle", "walk", "work", "carry"][dice.randi() % 4], 2.0, dice.randf())
 		print("BLIND KEY ", key)
@@ -269,8 +270,8 @@ func _line(s: Node, i: int, state: String) -> void:
 			k += 1
 			if pose == "lie":
 				RoomArt.crew_pose(f, "idle", 0.0, 0.0)
-				f.position += Vector3(0.75, -0.72, 0)
-				f.rotation = Vector3(-PI * 0.5, 1.2, 0)
+				f.position.x += 0.9
+				RoomArt.crew_fall(f, f.position.y - 0.9)
 				continue
 			RoomArt.crew_pose(f, pose, 3.0, 0.12)
 			if pose == "sit":

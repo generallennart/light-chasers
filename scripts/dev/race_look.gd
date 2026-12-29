@@ -44,7 +44,7 @@ func _ready() -> void:
 	sun.shadow_enabled = true
 	root.add_child(sun)
 	var floor_m := StandardMaterial3D.new()
-	floor_m.albedo_color = Color(0.42, 0.42, 0.41)
+	floor_m.albedo_color = Color(0.42, 0.42, 0.41) if _arg("film", "") == "" else Color(0.16, 0.16, 0.165)
 	var fl := MeshInstance3D.new()
 	var pm := PlaneMesh.new()
 	pm.size = Vector2(60, 60)
@@ -106,6 +106,12 @@ func _film(root: Node3D, team: int) -> void:
 	for k in 2:
 		root.add_child(figs[k])
 		figs[k].rotation.y = -PI / 2.0
+	var mates := []   # a crewmate, a pirate and a player beside them; the two small ones fall
+	for k in 3:
+		var m := RoomArt.crew_figure([team, Sides.PIRATE, team][k], "mate" if k < 2 else "human")
+		root.add_child(m)
+		m.rotation.y = -PI / 2.0
+		mates.append(m)
 	var gone := 0.0
 	for f in 330:
 		var t := f / 30.0
@@ -116,10 +122,17 @@ func _film(root: Node3D, team: int) -> void:
 			if f == 240:
 				WalkerArt.fall_apart(figs[k])
 			elif state != "gone":
-				figs[k].position = Vector3(gone - 5.5, 0.9, -1.2 + 2.4 * k)
+				figs[k].position = Vector3(gone - 5.5, 0.9, -1.7 + 3.4 * k)
 				WalkerArt.pose(figs[k], ["mend", "aim"][k] if state == "work" else state, t, gone, 1.0 / 30.0)
 				if k == 1 and f in [110, 140]:
 					WalkerArt.fired(figs[k], t)
+		for k in 3:
+			if f == 240 and k < 2:
+				RoomArt.crew_fall(mates[k], 0.0)
+			elif f < 240 or k == 2:
+				mates[k].position = Vector3(gone - 5.5, 0.9, [-3.4, 0.0, 3.4][k])
+				var idle := state in ["off", "stand", "gone"]
+				RoomArt.crew_pose(mates[k], "idle" if idle else state, BayDrones.PACE if state == "walk" else 0.0, t)
 		await get_tree().process_frame
 
 
