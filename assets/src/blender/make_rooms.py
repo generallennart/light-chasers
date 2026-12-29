@@ -359,76 +359,52 @@ def capbank(b, p, g, s, k):
 
 
 def gun_cannon(b, p, g, s, k):
-    """Big-cannon hero on a 2 x 2 m cluster: a heavy breech block on a
-    turntable, the fat barrel into the outer wall (-Z), recoil cylinders,
-    a standing shell rack (+X) and a loading tray with a shell (+Z).
-    Mechanical: only small ready lamps glow. ~1.4 m tall."""
-    box(k, (1.84, 0.08, 1.84), (0, 0.04, 0), 1.0)                                       # deck plate
-    cyl(b, 0.78, 0.72, 0.26, (0, 0.17, -0.05), "y", 18, DARK, cap_shade=SEAM)          # turntable
-    torus(p, 0.74, 0.03, (0, 0.3, -0.05), "y", 18, 4, 1.0)                             # paint ring
-    box(b, (0.92, 0.72, 1.0), (-0.12, 0.68, 0.0), M, bevel=0.03, inset=0.04)           # breech block
-    box(p, (0.94, 0.07, 1.02), (-0.12, 1.0, 0.0), 1.0)                                  # paint band
-    box(b, (0.7, 0.16, 0.7), (-0.12, 1.12, 0.0), SEAM, bevel=0.02)                      # top cap
-    for z in (-0.25, 0.25):
-        box(k, (0.5, 0.04, 0.06), (-0.12, 1.21, z), 1.0)                                # vents
-    cyl(b, 0.34, 0.34, 0.2, (-0.12, 0.7, -0.6), "z", 16, SEAM)                          # mantlet collar
-    cyl(b, 0.25, 0.22, 0.5, (-0.12, 0.7, -0.92), "z", 16, M, cap_shade=SEAM)           # barrel into the wall
-    for x in (-0.42, 0.18):
-        cyl(b, 0.07, 0.07, 0.7, (x, 0.98, -0.45), "z", 8, DARK)                         # recoil cylinders
-        cyl(b, 0.05, 0.05, 0.3, (x, 0.98, -0.0), "z", 8, SEAM)
-    # Shell rack on the +X side: two rows of standing shells, painted tips.
-    box(b, (0.5, 0.06, 1.3), (0.66, 0.06, 0.0), DARK)
-    box(b, (0.06, 1.1, 1.3), (0.9, 0.6, 0.0), SEAM, bevel=0.01)                        # back plate
-    for y in (0.1, 0.62):
-        box(b, (0.46, 0.04, 1.3), (0.66, y, 0.0), SEAM)
-        for i in range(5):
-            z = -0.5 + i * 0.25
-            for x in (0.56, 0.76):
-                cyl(b, 0.085, 0.085, 0.3, (x, y + 0.17, z), "y", 10, 0.42)               # shell case
-                cyl(p, 0.085, 0.035, 0.12, (x, y + 0.38, z), "y", 10, 1.0)               # painted tip
-    # Loading tray toward the crew with one shell lying in it.
-    box(b, (0.5, 0.1, 0.5), (-0.12, 0.5, 0.72), SEAM, bevel=0.015)
-    box(k, (0.42, 0.04, 0.44), (-0.12, 0.56, 0.72), 1.0)
-    cyl(b, 0.085, 0.085, 0.34, (-0.12, 0.65, 0.76), "z", 10, 0.42)
-    cyl(p, 0.085, 0.035, 0.12, (-0.12, 0.65, 0.53), "z", 10, 1.0)
-    box(g, (0.08, 0.04, 0.02), (0.18, 0.9, 0.51), 1.0)                                  # ready lamps
-    box(g, (0.08, 0.04, 0.02), (-0.42, 0.9, 0.51), 1.0)
-    box(k, (0.34, 0.2, 0.02), (-0.12, 0.82, 0.505), 1.0)
-    box(s, (0.3, 0.16, 0.01), (-0.12, 0.82, 0.512), 1.0)                                # rounds readout
+    """The cannon's landmark, 1.3 m wide, 2.6 m deep, 2.4 m tall, at its true
+    size: seen over the 1.5 m walls. A square breech block with the fat barrel
+    into the hull (-Z), and one great shell point up in the hoist beside it."""
+    box(k, (1.3, 0.08, 2.6), (0, 0.04, 0), 1.0)
+    box(b, (0.6, 0.6, 1.1), (-0.3, 0.36, 0.55), DARK)
+    box(b, (0.7, 0.85, 1.05), (-0.3, 1.08, 0.6), M, bevel=0.05)
+    cyl(b, 0.27, 0.24, 1.4, (-0.3, 1.08, -0.6), "z", 14, SEAM)
+    cyl(b, 0.29, 0.29, 0.2, (0.36, 0.18, 0.6), "y", 14, DARK)
+    cyl(b, 0.24, 0.24, 1.35, (0.36, 0.95, 0.6), "y", 14, 0.6)
+    cyl(p, 0.24, 0.15, 0.42, (0.36, 1.83, 0.6), "y", 14, 1.0)
+    cyl(p, 0.15, 0.015, 0.36, (0.36, 2.22, 0.6), "y", 14, 1.0)
+    box(b, (0.12, 1.7, 0.14), (0.36, 0.85, 0.27), DARK)
 
 
 def gun_laser(b, p, g, s, k):
-    """Big-laser hero on a 2 x 2 m cluster: a slim focusing tube to the outer
-    wall (-Z) through lit lens rings, a big glowing lens behind it, the
-    capacitor block toward the crew (+Z) and two coolant tanks with lit
-    level windows piped into the tube. Optical, cold: lens + coolant."""
-    box(k, (1.84, 0.08, 1.84), (0, 0.04, 0), 1.0)                                       # deck plate
-    for z in (-0.55, 0.05):
-        box(b, (0.16, 0.66, 0.16), (0, 0.4, z), DARK)                                   # tube pylons
-    cyl(b, 0.13, 0.13, 1.5, (0, 0.86, -0.2), "z", 12, M, cap_shade=SEAM)               # focusing tube
-    for z in (-0.85, -0.55, -0.25):
-        torus(b, 0.24, 0.035, (0, 0.86, z), "z", 18, 4, SEAM)                          # ring housings
-        torus(g, 0.2, 0.025, (0, 0.86, z), "z", 18, 4, 1.0)                            # lit lens rings
-    # The lens: a big lit disc in a dark housing, facing the crew.
-    cyl(b, 0.42, 0.42, 0.14, (0, 0.86, 0.2), "z", 24, DARK, cap_shade=BLACK)
-    torus(p, 0.42, 0.03, (0, 0.86, 0.28), "z", 24, 4, 1.0)
-    cyl(g, 0.32, 0.32, 0.02, (0, 0.86, 0.285), "z", 24, 1.0)                            # lens glow
-    # Capacitor block toward the crew.
-    box(b, (1.2, 0.62, 0.46), (0, 0.33, 0.62), M, bevel=0.02, inset=0.03)
-    box(p, (1.22, 0.05, 0.48), (0, 0.55, 0.62), 1.0)
-    for i in range(4):
-        box(g, (0.03, 0.34, 0.012), (-0.42 + i * 0.28, 0.3, 0.857), 1.0)                # charge bars
-    box(k, (0.36, 0.2, 0.02), (0.36, 0.78, 0.66), 1.0)
-    box(s, (0.32, 0.16, 0.01), (0.36, 0.78, 0.672), 1.0)                                # charge readout
-    box(b, (0.08, 0.2, 0.08), (0.36, 0.66, 0.62), DARK)
-    # Coolant tanks either side, piped into the tube.
-    for x in (-0.68, 0.68):
-        cyl(b, 0.2, 0.2, 1.1, (x, 0.6, -0.35), "y", 14, M, cap_shade=SEAM)
-        for y in (0.15, 1.08):
-            torus(b, 0.2, 0.018, (x, y, -0.35), "y", 14, 4, SEAM)
-        box(k, (0.02, 0.66, 0.1), (x - 0.19 * (1 if x > 0 else -1), 0.6, -0.35), 1.0)
-        box(g, (0.02, 0.6, 0.06), (x - 0.2 * (1 if x > 0 else -1), 0.6, -0.35), 1.0)  # coolant level
-        tube(b, 0.045, 0.03, abs(x) - 0.13, (x / 2.0, 1.0, -0.55), "x", 8, SEAM)       # pipe to the tube
+    """The laser's landmark, same room on the floor: a slim column with four
+    round plates that grow smaller upward, and a short thin barrel from its
+    head into the hull (-Z)."""
+    box(k, (1.3, 0.08, 2.6), (0, 0.04, 0), 1.0)
+    cyl(b, 0.45, 0.4, 0.34, (0, 0.25, 0.6), "y", 20, DARK)
+    cyl(g, 0.12, 0.12, 1.75, (0, 1.25, 0.6), "y", 12, 1.0)
+    for i, r in enumerate((0.62, 0.52, 0.42, 0.32)):
+        cyl(b, r, r, 0.1, (0, 0.62 + i * 0.42, 0.6), "y", 24, M)
+    box(b, (0.34, 0.3, 0.34), (0, 2.2, 0.6), M, bevel=0.03)
+    cyl(b, 0.08, 0.08, 1.7, (0, 2.2, -0.4), "z", 10, SEAM)
+
+
+def gun_cannon_s(b, p, g, s, k):
+    """The small cannon's landmark on one spot: the same great shell."""
+    box(k, (0.66, 0.08, 0.66), (0, 0.04, 0), 1.0)
+    box(b, (0.6, 0.9, 0.26), (0, 0.5, -0.2), M, bevel=0.03)
+    cyl(b, 0.25, 0.25, 0.2, (0, 0.18, 0.06), "y", 14, DARK)
+    cyl(b, 0.21, 0.21, 1.3, (0, 0.92, 0.06), "y", 14, 0.6)
+    cyl(p, 0.21, 0.13, 0.4, (0, 1.77, 0.06), "y", 14, 1.0)
+    cyl(p, 0.13, 0.015, 0.33, (0, 2.13, 0.06), "y", 14, 1.0)
+
+
+def gun_laser_s(b, p, g, s, k):
+    """The small laser's landmark on one spot: the same column of plates."""
+    box(k, (0.66, 0.08, 0.66), (0, 0.04, 0), 1.0)
+    cyl(b, 0.3, 0.26, 0.3, (0, 0.23, 0), "y", 18, DARK)
+    cyl(g, 0.08, 0.08, 1.75, (0, 1.2, 0), "y", 10, 1.0)
+    for i, r in enumerate((0.38, 0.32, 0.26, 0.2)):
+        cyl(b, r, r, 0.08, (0, 0.58 + i * 0.42, 0), "y", 20, M)
+    box(b, (0.24, 0.24, 0.24), (0, 2.12, 0), M, bevel=0.02)
+    cyl(b, 0.06, 0.06, 0.2, (0, 2.12, -0.2), "z", 10, SEAM)
 
 
 # --- Roll-out heroes (vision r3: every room type to the reactor standard) ------
@@ -1079,7 +1055,7 @@ def feed_riser(b, p, g, s, k):
 MODELS = {"feed_riser": feed_riser, "console": console, "chair": chair, "reactor": reactor, "cabinet": cabinet, "terminal": terminal,
           "canopy": canopy, "canopy_split": canopy_split, "medbed": medbed, "coolant": coolant, "medcab": medcab, "viewport": viewport,
           "breech": breech, "ammo": ammo, "emitter": emitter, "emitter_ring": emitter_ring, "capbank": capbank,
-          "gun_cannon": gun_cannon, "gun_laser": gun_laser,
+          "gun_cannon": gun_cannon, "gun_laser": gun_laser, "gun_cannon_s": gun_cannon_s, "gun_laser_s": gun_laser_s,
           "o2_unit": o2_unit, "o2_fan": o2_fan, "scope": scope, "pd_mount": pd_mount, "clone_vat": clone_vat,
           "pod_tube": pod_tube, "telepad": telepad, "winch": winch, "refinery": refinery, "drone_bay": drone_bay,
           "clamp": clamp, "locker": locker, "foam_tank": foam_tank, "jump_core": jump_core, "jump_ring": jump_ring,

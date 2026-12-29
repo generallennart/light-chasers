@@ -949,7 +949,7 @@ static func _room_mood(b: Dictionary, f: String) -> void:
 				b["glow"] = SCREEN_GUN
 				b["dress"] = "ammo"
 				b["paint2"] = Color(0.8, 0.3, 0.2)
-				b["hero_model"] = "breech"
+				b["hero_model"] = {"cannon": "gun_cannon_s", "laser": "gun_laser_s"}.get(f, "breech")
 
 
 ## The room's key light (+ a soft floor glow that also stands in for it on
@@ -2086,12 +2086,14 @@ static func _hero_gun(b: Dictionary, span: Vector2, f: String) -> void:
 	# Rooms-allin roll-out: big guns get a modelled hero, barrel to the hull.
 	# Cannon = shells and a breech, laser family = lens and coolant (vision r3).
 	var big := "gun_cannon" if f in ["cannon", "pd"] else ("" if f in ["rocket", "firebomb", "breachbomb", "mining"] else "gun_laser")
-	if big != "" and RoomModels.has(big) and minf(span.x, span.y) >= 1.5:
+	if big != "" and RoomModels.has(big) and minf(span.x, span.y) >= 1.2:
 		# Vision r6: a bit smaller and pushed toward the hull it fires
 		# through, so the painted floor symbol shows beside it.
 		var k := clampf(minf(span.x, span.y) / 2.0, 0.75, 1.3) * 0.82
 		var wy := float(b.get("wall_yaw", 0.0))
 		var toward := Vector3(-sin(wy), 0, -cos(wy)) * minf(span.x, span.y) * 0.3
+		k = 1.0   # the landmarks are drawn at their true size
+		toward = Vector3.ZERO
 		var gun := _model(b, big, b.acc, b.acc, toward, wy, k)
 		gun.set_meta("solid", true)
 		if b.get("seated", false):
