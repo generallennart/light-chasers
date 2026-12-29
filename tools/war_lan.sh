@@ -7,7 +7,7 @@ GODOT="${1:-godot}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 "$GODOT" --headless --path "$ROOT" -- --host --galaxy --name=HostBot --war-test=host > /tmp/lc_war_host.log 2>&1 &
 HOST=$!
-sleep 3
+sleep ${LAN_WAIT:-3}   # the host is up (a busy machine needs more)
 timeout 200 "$GODOT" --headless --path "$ROOT" -- --play --name=ClientBot --war-test=client > /tmp/lc_war_client.log 2>&1
 kill $HOST 2>/dev/null; wait $HOST 2>/dev/null
 grep -h "WAR" /tmp/lc_war_client.log

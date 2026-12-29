@@ -7,7 +7,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 A=$(mktemp -d); B=$(mktemp -d)
 XDG_DATA_HOME="$A" "$GODOT" --headless --path "$ROOT" -- --host --galaxy --together --bots=0 --no-bot-teams --pirates=0 --name=Anna --refit-play=host > /tmp/lc_rplay_host.log 2>&1 &
 HOST=$!
-sleep 3
+sleep ${LAN_WAIT:-3}   # the host is up (a busy machine needs more)
 XDG_DATA_HOME="$B" timeout 200 "$GODOT" --headless --path "$ROOT" -- --play --name=Ben --refit-play=client > /tmp/lc_rplay_client.log 2>&1
 for _ in $(seq 30); do kill -0 $HOST 2>/dev/null || break; sleep 1; done; kill $HOST 2>/dev/null; wait $HOST 2>/dev/null
 grep -h "^REFITPLAY\|SCRIPT ERROR" -A2 /tmp/lc_rplay_host.log /tmp/lc_rplay_client.log | cut -c1-300 | head -40
