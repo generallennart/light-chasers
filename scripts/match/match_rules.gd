@@ -2645,7 +2645,10 @@ func _step_saving() -> void:
 		return
 	for t in teams:
 		var v: Dictionary = _saving.get_or_add(t, {"lost": 0, "short": -1.0, "on": false})
-		if out.has(t) or home_base(t) == null or _has_person(t) or not arena._bots_allowed(t):
+		# Nobody left with an Outpost: no raid to save for, the last ships must be found
+		# (a team bought Rangers for half an hour and no deep survey, 29 Dec 2026).
+		var bases := range(teams).any(func(o): return o != t and not out.has(o) and home_base(o) != null)
+		if out.has(t) or not bases or home_base(t) == null or _has_person(t) or not arena._bots_allowed(t):
 			_saving.erase(t)
 			continue
 		if _raid_ready(t, "") or not _beaten(t).is_empty():
