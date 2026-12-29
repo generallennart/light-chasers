@@ -9522,8 +9522,14 @@ func _change_page() -> String:
 func _change_over(page: Control, yard: Node, id: int) -> String:
 	var me: int = multiplayer.get_unique_id()
 	arena._put_in_seat(1, _me.ship_id, "helm")
-	var there: Vector3 = arena.ships[id].global_position - yard.global_position   # beside it, not further out: earlier parts leave ships at the dock
-	_me.global_position = yard.global_position + there.rotated(Vector3.UP, minf(45.0 / there.length(), 1.0))
+	for o: Node in arena.ships.values():   # what earlier parts had printed: two alike share a row, and it offers the free one
+		if o.team == _me.team and not o.design.get("base", false) and o != _me and o.ship_id != id:
+			o.global_position += Vector3(0, -20000, 0)
+	# With ships or foes about, the yard lays a finished ship further out than its dock reaches.
+	var there: Vector3 = (arena.ships[id].global_position - yard.global_position).normalized() * (yard.radius + EconDefs.DOCK_RANGE * 0.7)
+	arena.ships[id].global_position = yard.global_position + there
+	arena.ships[id].velocity = Vector3.ZERO
+	_me.global_position = yard.global_position + there.rotated(Vector3.UP, 0.6)
 	_me.velocity = Vector3.ZERO
 	var foe: Node = await _foe("Ranger", _me.global_position + Vector3(0, 0, -400))
 	for o in [foe, _me, arena.ships[id]]:
