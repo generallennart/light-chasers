@@ -52,8 +52,7 @@ const PALE := Color("fffbe8")
 const PLATE := Color(0.02, 0.03, 0.06, 0.84)
 const ORDER := ["helm", "bridge", "command", "gun_desk", "control", "reactor", "core", "thruster", "booster", "shield",
 	"gun1", "gun2", "gun3", "gun4", "guns", "pd", "medbay", "drones", "drones_watch", "drones_guard", "drones_fight", "o2", "jump", "scanner", "deep_scanner", "storage", "pod"]
-## Parts that are furniture or structure, not a system worth a chip.
-const SKIP := ["hull", "armor", "spikes", "hatch", "extinguisher", "door", "wedge", "nose"]
+const SKIP := PartWear.SKIP
 
 var arena: Node
 var controller: Node
@@ -812,7 +811,7 @@ func _state(g: Dictionary) -> int:
 	if g.off > 0 or g.low == 1 or float(g.get("air", 100.0)) < 30.0:
 		return 1
 	for f in g.pips:
-		if f >= 0.0 and f < 0.6:
+		if f >= 0.0 and PartWear.of_share(f) != PartWear.FINE:
 			return 1
 	return 0
 
