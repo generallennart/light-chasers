@@ -2301,7 +2301,7 @@ func _raid_together(s: Node, b: Node) -> bool:
 	var at_it := false
 	for id in arena.ships:
 		var o = arena.ships[id]
-		if not o.alive or o.team != s.team or is_base(o) or spares.has(id) or not _raids_with(o):
+		if not o.alive or o.team != s.team or is_base(o) or spares.has(id) or _adrift(o):
 			continue
 		var here: bool = arena.same_system(o, b)
 		# Who went in and chases a miner there is still at it (a raid was
@@ -2494,9 +2494,8 @@ static func _is_gun(ty: String) -> bool:
 ## else until then (vision 24 Dec): close beside its Outpost, where the dock
 ## works on it.
 func _mend_goal(s: Node) -> Dictionary:
-	# One that has lost its engines goes there too, until they work again.
-	var lame: bool = s.has_meta("handed") and engines_left(s) < HANDOVER_ENGINES or crippled(s) and not _adrift(s) and not _at_it(s) and not arena._has_human(s.ship_id) \
-			and (home_base(s.team) == null or arena.same_system(s, home_base(s.team)) or ShipSystems.can_jump_size(s) == "")
+	# One that handed its Core over goes there too, until its engines work again.
+	var lame: bool = s.has_meta("handed") and engines_left(s) < HANDOVER_ENGINES
 	if not lame and (_armed(s) or not Array(s.types).any(func(ty): return _is_gun(ty))) or arena.economy == null or FarmBot.wants(s, arena.economy):
 		return {}
 	return _to_dock(s, "mend")
@@ -2508,41 +2507,6 @@ func _to_dock(s: Node, goal: String) -> Dictionary:
 		return {}
 	var off: Vector3 = s.global_position - home.global_position if arena.same_system(s, home) else _beside(s)
 	return {"goal": goal, "dest": home.global_position + off.normalized() * (home.radius + EconDefs.DOCK_RANGE * 0.5), "sys": galaxy.ship_system(home)}
-
-
-## Under a third of its push is left: it goes home to its dock before
-## the next raid and nobody counts on it or waits for it until two thirds work
-## again (vision 29 Dec). A Ranger with one engine left was sent on to the next
-## raid, drifted out of the plane and hung there at 4 m/s for 30 minutes, and
-## the raid had waited 4 minutes for it (map 9).
-const CRIPPLED_WELL := 0.66
-const CRIPPLED_LOOK := 1.0   # s between two looks at its engines
-
-static func _jets_left(s: Node) -> float:
-	# All its jets, those that turn it too: with one of four left the Ranger of
-	# map 9 still had half its forward push and could not point it home.
-	var all := 0
-	for ty in s.types:
-		all += int(Defs.family(ty) == "thruster")
-	return float(s.count_alive("thruster")) / maxi(all, 1)
-
-
-func crippled(s: Node) -> bool:
-	if clock - float(s.get_meta("crippled_at", -99.0)) >= CRIPPLED_LOOK:
-		s.set_meta("crippled_at", clock)
-		s.set_meta("crippled", minf(engines_left(s), _jets_left(s)) < (CRIPPLED_WELL if s.get_meta("crippled", false) else HANDOVER_ENGINES))
-	return s.get_meta("crippled")
-
-
-## Already under the guns of the Outpost it raids: it fights on.
-func _at_it(s: Node) -> bool:
-	var st: Dictionary = _bot_state.get(s.ship_id, {})
-	var b = arena.ships.get(int(st.get("base", 0))) if st.get("goal", "") == "raid" else null
-	return b != null and b.alive and arena.same_system(s, b) and s.global_position.distance_to(b.global_position) < GATHER_IN
-
-
-func _raids_with(s: Node) -> bool:
-	return not _adrift(s) and (not crippled(s) or _at_it(s))
 
 
 ## Every engine is gone: it only drifts, so no raid counts on it (a Dart hung
@@ -2705,7 +2669,7 @@ func _armed_value(t: int) -> float:
 	var v := 0.0
 	for id in arena.ships:
 		var o = arena.ships[id]
-		if o.alive and o.team == t and not is_base(o) and not spares.has(id) and _armed(o) and _raids_with(o) \
+		if o.alive and o.team == t and not is_base(o) and not spares.has(id) and _armed(o) and not _adrift(o) \
 				and not (arena.economy and FarmBot.wants(o, arena.economy)):
 			v += _raid_worth(o)
 	return v
@@ -2776,15 +2740,6 @@ func st_prev(s: Node) -> String:
 ## this team last saw it (vision 24 Dec).
 func _raid_need(t := -1, ot := -1) -> float:
 	return float(Net.settings.get("bot_raid_value", RAID_VALUE)) * base_stands(t, ot)
-
-
-## [worth of its raiders, worth its easiest enemy asks for]; [0, 0] without one.
-func raid_short(t: int) -> Array:
-	var need := INF
-	for ot in teams:
-		if ot != t and not out.has(ot) and home_base(ot):
-			need = minf(need, _raid_need(t, ot))
-	return [_armed_value(t), need] if need < INF else [0.0, 0.0]
 
 
 ## Is the team strong enough to raid `ot` (-1: any enemy)?
@@ -4733,22 +4688,6 @@ func run_bots_save_test() -> void:
 	print("bots save: it buys %s (cheapest corvette: %s)" % [bought, next])
 	if bought != [next] or DesignLib.class_of(DesignLib.get_design(next).cells) != "Corvette":
 		bad.append("buys a corvette")
-	# With three quarters of a raid it buys the missing corvette too, not the
-	# frigate or the warhead whose turn it is, however full the store.
-	arena.economy.prints.clear()
-	_saving.clear()
-	var two: Node = put.call(0, "Watchtower", b.global_position + Vector3(-400, 0, 0), galaxy.ship_system(b))
-	Net.settings["bot_raid_value"] = _armed_value(0) + 500.0
-	var room: int = arena.economy.store().squares_total(b)
-	arena.economy.set_materials(b, {"ferrite": room * 0.5 * Items.per_square("ferrite"), "volatiles": room * 0.4 * Items.per_square("volatiles")})
-	TeamBot._think(arena.economy, 0)
-	bought = arena.economy.prints.filter(func(j): return j.team == 0).map(func(j): return str(j.design))
-	print("bots save: nearly a raid (%d of %d): it buys %s, keeps money for a warhead: %s" % [int(raid_short(0)[0]), int(raid_short(0)[1]), bought, TeamBot.loads_warhead(arena.economy, two)])
-	if bought != [next] or TeamBot.loads_warhead(arena.economy, two):
-		bad.append("the last corvette first")
-	Net.settings.erase("bot_raid_value")
-	arena.ships.erase(two.ship_id)
-	two.queue_free()
 	# With the worth of a raid it is over.
 	for k in 3:
 		put.call(0, "Ranger", b.global_position + Vector3(-400, 0, 300.0 * k), galaxy.ship_system(b))
