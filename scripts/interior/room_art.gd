@@ -137,6 +137,8 @@ static var pale_floors := not "--dark-floors" in OS.get_cmdline_user_args()
 
 
 static func floor_color(type: String, room := true) -> Color:
+	if type == "vault":   # the pale crystal is the first thing seen in its room (vision, 30 Dec)
+		return Color(0.13, 0.135, 0.15)
 	if pale_floors:
 		return Color(0.56, 0.55, 0.53).lerp(accent(type), 0.06) if room else Color(0.4, 0.41, 0.43)
 	return Color(0.36, 0.35, 0.33).lerp(accent(type), 0.14) if room else Color(0.38, 0.39, 0.41)

@@ -863,14 +863,16 @@ func _draw_status(vs: Vector2) -> void:
 			# A Core line is match news, not a caption: draw it on a dark plate
 			# with a team-colour stripe so it reads over any planet or star.
 			var parts := txt.split("\n")
+			# Your own Core aboard, its vault in reach: the order first, then the facts (vision, 30 Dec).
+			var back: bool = c.state == "carried" and int(t) == team and c.get("from", 0) != 0 and not c.get("left", false) \
+				and arena.ships.has(c.from) and rules.can_walk_in(arena.ships.get(c.carrier), arena.ships[c.from])
+			if back:
+				y += _core_chip(Vector2(Clarity.under_globe_x, y), Keybinds.fmt("To put it back: hold {use} at the vault"), Clarity.glow(int(t)), true, int(t))
 			for k in parts.size():
-				y += _core_chip(Vector2(Clarity.under_globe_x, y), parts[k], Clarity.glow(int(t)), not c.state in ["home", "vault", "hidden"], int(t) if k == 0 else -1)
+				y += _core_chip(Vector2(Clarity.under_globe_x, y), parts[k], Clarity.glow(int(t)), not back and not c.state in ["home", "vault", "hidden"], int(t) if k == 0 and not back else -1)
 			core_drawn.append(txt)
 			if goal:
 				goal_drawn.append(txt)
-		if c.state == "carried" and int(t) == team and c.get("from", 0) != 0 and not c.get("left", false) \
-				and arena.ships.has(c.from) and rules.can_walk_in(arena.ships.get(c.carrier), arena.ships[c.from]):
-			y += _core_chip(Vector2(Clarity.under_globe_x, y), Keybinds.fmt("To put it back: hold {use} at the vault"), Clarity.glow(int(t)), false)
 	# Deep survey: charge and result, on the same plates as the Core news.
 	if rules.get("survey") and not watch:
 		var said: String = arena.controller.notice_now() if arena.controller and arena.controller.has_method("notice_now") else ""
