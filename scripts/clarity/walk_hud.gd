@@ -226,7 +226,10 @@ func _draw_all() -> void:
 	_bar(Vector2(x if stack else x + 190.0, y), "SUIT AIR" if hulk else "AIR", air, Color("7fd0ff"), air < 0.25 if hulk else air < 0.3 and not _breath.get("back", false))
 	y += 26.0
 	for l: Array in helm_drawn:
-		if l[1]:   # little or no energy: the battery's sign, never the colour alone
+		if l.size() > 2:   # there is something to do: the triangle, once
+			if l == helm_drawn[0]:
+				DangerSign.triangle(self, Vector2(x + 8.0, y + 2.0), 6.0)
+		elif l[1]:   # little or no energy: the battery's sign, never the colour alone
 			var b := Rect2(x + 1.0, y - 3.0, 14.0, 9.0)
 			draw_rect(b, Clarity.AMBER, false, 1.5)
 			draw_rect(Rect2(b.end.x, b.position.y + 2.5, 2.0, 4.0), Clarity.AMBER)
@@ -502,7 +505,7 @@ func _chips(ship: Node) -> Array:
 			tractors += 1
 			if puller == null or ship.global_position.distance_to(o.global_position) < ship.global_position.distance_to(puller.global_position):
 				puller = o
-	if tractors > 0:   # one chip however many hold (a row of three lay over the fight)
+	if tractors > 0 and not (controller.jump_plate != null and controller.jump_plate.stands()):   # said there; one chip however many hold (a row of three lay over the fight)
 		chips.append(["held", held_words(tractors, "" if Cloak.on(puller) else Sides.named(puller, puller.mark_name()), ship.global_position.distance_to(puller.global_position))])
 	var eyes := scan_words(arena, ship)
 	if eyes != "":
@@ -749,11 +752,12 @@ static func is_danger_row(what: String) -> bool:
 ## A warning without a key: the same amber plate, a triangle instead of the
 ## flame, and always above everything else.
 static func is_warning_row(what: String) -> bool:
-	return what.begins_with("NO SHIELD UP") or what.contains(SHOOTS)
+	return what.begins_with("NO SHIELD UP") or what.contains(SHOOTS) or what.contains(SeatFirst.WAY_OUT)
 
 
 static func warnings_first(acts: Array) -> Array:
-	return acts.filter(func(a): return is_warning_row(str(a[1]))) + acts.filter(func(a): return not is_warning_row(str(a[1])))
+	var top := func(a): return is_warning_row(str(a[1])) and not SeatFirst.WAY_OUT in str(a[1])   # that one harms nobody
+	return acts.filter(top) + acts.filter(func(a): return not top.call(a))
 
 
 ## What kills you when you do it is never the first row, so never the white one: it
@@ -1241,7 +1245,10 @@ func _air_plate(vs: Vector2, seated: bool) -> void:
 		air_drawn = [words, ["", ""], _small_plate(vs, words), -1.0]
 		return
 	# On foot the bar over your head stands right under the plate.
-	air_drawn = [words, act, _big_plate(vs, words, _big_top(), act, hp if seated else -1.0), hp if seated else -1.0]
+	# The arrow sends you for the extinguisher first: the plate has the fact, no second order (QA, 29 Dec).
+	if not seated and act == ["", TO_FIRE] and str(controller._crew_overlay.job_said).begins_with("EXTINGUISHER"):
+		act = ["", ""]
+	air_drawn = [words, act, _big_plate(vs, words, _big_top(), act if act != ["", ""] else [], hp if seated else -1.0), hp if seated else -1.0]
 
 
 const NO_WAY := "cut off, no way out: you will respawn"
@@ -1331,6 +1338,8 @@ func _source() -> String:
 	return "reactor" if s == null else preload("res://scripts/clarity/supply_bars.gd").source_name(s).to_lower()
 
 
+const TO_FIRE := "step to the fire"
+
 ## [KEY, words]: what saves you, from why the air goes. When the ship makes no
 ## air the line names the true cause; a key stands there only if it cures it.
 static func air_act(why: String, seated: bool, at_o2 := false, in_reach := true, source := "reactor") -> Array:
@@ -1356,7 +1365,7 @@ static func air_act(why: String, seated: bool, at_o2 := false, in_reach := true,
 		return [Keybinds.fmt("{man}").to_upper(), "stand up and " + job]
 	# Out of reach the key does another job (QA r35: it mended the gun).
 	if cap != "" and not in_reach:
-		return ["", "step to the " + ("fire" if why.begins_with("FIRE") else "hull breach")]
+		return ["", TO_FIRE if why.begins_with("FIRE") else "step to the hull breach"]
 	return [cap if cap == "" else Keybinds.fmt("HOLD " + cap).to_upper(), job]
 
 

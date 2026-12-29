@@ -5,12 +5,12 @@ extends Node3D
 ## shader compiles the first time something using it is DRAWN, which shows
 ## as a hitch the first time each effect appears in a match. This node draws
 ## one of everything art makes at runtime, small and close in front of the
-## camera that renders the match, for a few frames, then frees itself. The
+## camera that renders the match, a few pieces a frame, then frees itself. The
 ## loading screen covers the view meanwhile, so nobody sees it.
 ##
 ## Use: var w := ArtFx.warm(world_root, camera); await w.done
-## `frames`: how many frames to keep it all on screen (2 is enough to compile;
-## 4 covers late-spawned particle meshes).
+## `frames`: how many frames the short-lived effects stay on screen (4 covers
+## late-spawned particle meshes).
 
 signal done
 
@@ -18,7 +18,6 @@ const CombatShip := preload("res://scripts/combat/combat_ship.gd")
 const SHADER_DIRS := ["res://assets/shaders", "res://scripts", "res://assets/scripts"]
 var cam: Camera3D
 var frames := 4
-var _left := 0
 var _slots := 0
 
 
@@ -41,8 +40,15 @@ func _ready() -> void:
 	if cam:
 		# 6 m in front of the lens, facing it: inside every view's near/far.
 		global_transform = Transform3D(cam.global_basis, cam.global_position - cam.global_basis.z * 6.0)
-	_left = frames
+	_brief_left = maxi(frames, 4)
 	_build()
+	for n in get_children():
+		if n is Node3D and n.visible and not n in _brief:
+			n.visible = false
+			_todo.append(n)
+	for n in _todo:
+		_whole += 2 * _weight(n)
+	_whole += _in_fog.size() * SLOW
 
 
 ## The next free spot in a small grid across the view (local space).
@@ -69,6 +75,8 @@ func _build() -> void:
 		mi.position = _slot()
 		mi.extra_cull_margin = 16384.0
 		add_child(mi)
+	_slow = get_children()
+	var before := get_child_count()
 	# 2. The effects themselves: they build their own materials (Standard
 	#    variants: additive, alpha, unshaded, billboards, particle meshes).
 	var at := func() -> Vector3: return to_global(_slot())
@@ -93,6 +101,7 @@ func _build() -> void:
 		proj.position = _slot()
 		add_child(proj)
 		ArtFx.weapon_fired(self, proj, w, proj.global_position, -global_basis.z, 0.3)
+	_brief = get_children().slice(before)
 	for maker in [ArtFx.room_fire, ArtFx.room_smoke, ArtFx.air_streaks]:
 		var n: Node3D = maker.call(0.4)
 		n.position = _slot()
@@ -174,11 +183,26 @@ func _build() -> void:
 	var halo := Art._part_light(0, 1.0, Vector3.ZERO)
 	halo.position = _slot()
 	add_child(halo)
+	_systems()
+	# A wreck: scorched parts, charred stubs, torn plates. The first one in sight was a
+	# second still.
+	var ec = get_parent().get("economy")
+	var view = ec.get("view") if ec else null
+	if view != null and view.is_inside_tree():
+		view.wreck_added(-1, Vector3.ZERO, 6.0, range(24).map(func(k): return Vector3i(k % 5, k / 5, 0)), Basis.IDENTITY)
+		var wreck: Node3D = view._wreck_nodes.get(-1)
+		if wreck != null:
+			view._wreck_nodes.erase(-1)
+			wreck.get_parent().remove_child(wreck)
+			add_child(wreck)
+			_in_fog.append(wreck)
+			wreck.transform = Transform3D(Basis.from_scale(Vector3.ONE * 0.02), _slot())
 	# One whole ship per team: hull skin, paint, ink outline, plumes, damage.
 	for team in [0, 1]:
 		var sh := CombatShip.new()
 		sh.setup({"id": -100 - team, "team": team, "design": "Ranger", "pos": Vector3.ZERO})
 		add_child(sh)
+		_in_fog.append(sh)
 		sh.position = _slot()
 		sh.scale = Vector3.ONE * 0.02
 		sh.set_process(false)
@@ -186,25 +210,181 @@ func _build() -> void:
 		sh.set_view_team(0)
 
 
+## 7. One piece of every look that stands in a system you are not in: the first jump
+## there stood still while the driver built them (2.3 s for one picture on the cloud
+## machine). A plain quad with the shader is not enough: a field of stones, other
+## vertices, other switches of a material are each built anew.
+func _systems() -> void:
+	var g = get_parent().get("galaxy")
+	if g == null or g.get("_roots") == null:
+		return
+	var had := {}
+	for root: Node in g._roots + g._rock_roots:
+		for n: GeometryInstance3D in root.find_children("*", "GeometryInstance3D", true, false):
+			var look := _look(n)
+			if look == "" or had.has(look):
+				continue
+			had[look] = true
+			var c := n.duplicate(0) as GeometryInstance3D
+			for ch in c.get_children():
+				ch.free()
+			c.visible = true
+			c.layers = 1
+			c.visibility_range_begin = 0.0
+			c.visibility_range_end = 0.0
+			c.extra_cull_margin = 16384.0
+			add_child(c)
+			_in_fog.append(c)
+			c.transform = Transform3D(Basis.from_scale(Vector3.ONE * 0.3 / maxf(n.get_aabb().get_longest_axis_size(), 0.001)), _slot())
+
+
+## What makes the driver build a shader again: two pieces with the same answer share one.
+static func _look(n: GeometryInstance3D) -> String:
+	var out := [n.get_class(), _paint(n.material_override), _paint(n.material_overlay)]
+	var mesh: Mesh = null
+	if n is MeshInstance3D:
+		mesh = n.mesh
+	elif n is MultiMeshInstance3D and n.multimesh != null and n.multimesh.instance_count > 0:
+		mesh = n.multimesh.mesh
+		out.append([n.multimesh.use_colors, n.multimesh.use_custom_data])
+	elif n is Label3D:
+		return str(out + [n.font_size, n.outline_size, n.billboard, n.no_depth_test, n.fixed_size, n.shaded, n.double_sided, n.alpha_cut])
+	if mesh == null:
+		return ""
+	for k in mesh.get_surface_count():
+		out.append(mesh.surface_get_format(k) if mesh is ArrayMesh else mesh.get_class())
+		var own: Material = n.get_surface_override_material(k) if n is MeshInstance3D else null
+		out.append(_paint(own if own != null else mesh.surface_get_material(k)))
+	return str(out)
+
+
+static func _paint(m: Material) -> String:
+	if m == null:
+		return ""
+	var out := [m.get_class()]
+	if m is ShaderMaterial:
+		out.append(m.shader.get_instance_id() if m.shader else 0)
+	else:
+		for q in m.get_property_list():
+			if q.usage & PROPERTY_USAGE_STORAGE and q.type in [TYPE_BOOL, TYPE_INT] and q.name != "render_priority":
+				out.append(int(m.get(q.name)))
+			elif q.type == TYPE_OBJECT and q.name.ends_with("texture"):
+				out.append(m.get(q.name) != null)
+	return str(out) + _paint(m.next_pass)
+
+
 func _process(_d: float) -> void:
 	if cam and is_instance_valid(cam):
 		global_transform = Transform3D(cam.global_basis, cam.global_position - cam.global_basis.z * 6.0)
-	# Second half: an omni light near everything, so lit variants compile too
-	# (fireballs and light pulses add omni lights in play).
-	if _left == frames / 2 and get_node_or_null("WarmOmni") == null:
+	# What a picture costs here without anything new in it: only the time above that
+	# tells how long the pieces took to build.
+	var now := Time.get_ticks_msec()
+	var took := now - _last
+	if _last > 0:
+		_usual = mini(_usual, took)
+	_last = now
+	# The short-lived effects first, all of them, before they burn out.
+	if _brief_left > 0:
+		_brief_left -= 1
+		return
+	# The rest in small lots, a few in every picture: in one lot the first start on a
+	# computer stood in a single picture for a minute, with a bar that did not move.
+	var built := took - _usual
+	_lot = clampi(_lot * 2 if built < maxi(250, _usual / 2) else _lot / 2 if built > maxi(1000, _usual) else _lot, 1, 64)
+	for n in _shown:
+		if is_instance_valid(n):
+			n.visible = false
+	_shown.clear()
+	if _next >= _todo.size() and not _next_way():
+		_finish()
+		return
+	while _next < _todo.size() and _shown.size() < _lot:
+		if is_instance_valid(_todo[_next]):
+			_todo[_next].visible = true
+			_shown.append(_todo[_next])
+			_drawn += SLOW if _way == 2 else _weight(_todo[_next])
+		_next += 1
+
+
+## Three ways the same things are drawn: plain; with an omni light near (fireballs and
+## light pulses add them in play); and in the fog of a cloud, where every shader is
+## built anew. That one only for what stands in a system and for a ship, the rest would
+## make the first loading twice as long.
+func _next_way() -> bool:
+	_way += 1
+	_next = 0
+	_lot = 1   # the fog's first pieces are the dearest of all
+	if _way == 1:
 		var o := OmniLight3D.new()
 		o.name = "WarmOmni"
 		o.omni_range = 8.0
 		o.light_energy = 0.5
 		o.position = Vector3(0, 0, 1.0)
 		add_child(o)
-	_left -= 1
-	if _left <= 0:
-		_finish()
+	elif _way == 2:
+		$WarmOmni.visible = false
+		_todo = _in_fog.filter(func(n): return is_instance_valid(n))
+		_fog(true)
+	return _way < 3 and not _todo.is_empty()
+
+
+## A picture is coming that may stand for many seconds: the first ones, and the fog's
+## first pieces. The loading screen says so before it.
+func slow_step() -> bool:
+	return _brief_left > 0 or (_way == 1 and _next >= _todo.size()) or (_way == 2 and _next < 16)
+
+
+## How much is done, 0 to 1 (the loading screen's bar).
+func progress() -> float:
+	return clampf(float(_drawn) / _whole, 0.0, 1.0)
+
+
+## A piece with a shader of its own takes about ten times as long as a ship's part: the
+## bar counts it so, else it creeps and then leaps.
+const SLOW := 10
+var _slow := []
+
+func _weight(n: Node) -> int:
+	return SLOW if n in _slow else 1
+
+
+var _way := 0
+var _brief := []        # what burns out by itself: shown at once, all together
+var _brief_left := 4
+var _todo := []
+var _next := 0
+var _lot := 4           # how many in one picture: as many as go into a quarter to one second
+var _last := 0
+var _usual := 1 << 30
+var _shown := []
+var _drawn := 0
+var _whole := 1
+var _in_fog := []
+
+
+## The camera's own copy of the world's look, with a cloud's fog in it.
+func _fog(on: bool) -> void:
+	if cam == null or not is_instance_valid(cam):
+		return
+	if not on:
+		if cam.has_meta("warm_fog"):
+			cam.environment = null
+			cam.remove_meta("warm_fog")
+		return
+	var world := cam.get_world_3d().environment
+	if world == null or cam.environment != null:
+		return
+	var e := world.duplicate() as Environment
+	e.fog_enabled = true
+	e.fog_mode = Environment.FOG_MODE_DEPTH
+	e.fog_density = 0.5
+	cam.environment = e
+	cam.set_meta("warm_fog", true)
 
 
 func _finish() -> void:
 	set_process(false)
+	_fog(false)
 	done.emit()
 	queue_free()
 

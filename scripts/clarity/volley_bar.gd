@@ -1032,12 +1032,12 @@ func _draw() -> void:
 			what = "OFF: %d systems" % (what.count(",") + 1)
 		var by_loss := note[cut] == ","
 		var cure := note.substr(cut + (2 if by_loss else 1))
-		var line := "%s%s%s" % [what, ", " if by_loss else " ", cure.replace("   (P: what stays on)", "   [P] choose what stays on").replace(" (Command Points)", "")]
+		var line := "%s%s%s" % [what, ", " if by_loss else " ", cure.replace("   (P: what stays on)", "   %s   [P] change" % StaysOn.name_of(ship)).replace(" (Command Points)", "")]
 		if Defs.game_time() - _off_at > OFF_WHOLE and not Clarity.informed:
-			_tool_row(off_short(note, ship.offline_parts("control").size()), 91.0 + note_dy, ink)
+			_tool_row(off_short(note, ship.offline_parts("control").size(), StaysOn.name_of(ship)), 91.0 + note_dy, ink)
 			note = ""
 		elif W < W_MAX:
-			note = what + "\n" + cure.replace("   (P: what stays on)", "  ·  P: choose what stays on")
+			note = what + "\n" + cure.replace("   (P: what stays on)", "  ·  %s, P changes it" % StaysOn.name_of(ship))
 		else:
 			# One line, its key in a cap: two reached into the bottom keys
 			# of a ship with a saw (vision's worst case, 24 Dec).
@@ -1046,6 +1046,8 @@ func _draw() -> void:
 	elif not note.begins_with("OFF:"):
 		_off_told = ""   # nothing off any more: the next one is news
 	if note != "" and note == HelmLines.goes_off(ship):
+		if HelmLines.no_command(ship):
+			ink = Color(0.86, 0.92, 1.0, 0.9)   # nothing left to do about it: it tells
 		# One row; at a gun over the bar: under it is your own hull (vision, 28 Dec).
 		_tool_row(note, GUN_NOTE_Y if Clarity.gun_pov and Clarity.at_gun else 91.0 + note_dy, ink)
 	elif note != "" and note_dy == ROW_LIFT:
@@ -1084,8 +1086,8 @@ var _off_told := ""
 var _off_at := -100.0
 
 
-static func off_short(note: String, n: int) -> String:
-	return "%s%d system%s OFF" % ["[P] " if note.contains("(P:") else "", n, "" if n == 1 else "s"]
+static func off_short(note: String, n: int, choice: String) -> String:
+	return "%d system%s OFF%s" % [n, "" if n == 1 else "s", "   %s   [P] change" % choice if note.contains("(P:") else ""]
 
 
 const HEAT := Color("c06a14")
@@ -1268,6 +1270,7 @@ static func seat_out(ship: Node, st: String) -> String:
 		return "NO ONE"
 	var words := {}
 	var back := 0
+	var off := ""
 	var dead := 0
 	var gone := 0
 	var n := 0
@@ -1283,6 +1286,9 @@ static func seat_out(ship: Node, st: String) -> String:
 		if w == "" and ShipSystems.off_secs(ship, g) > 0:
 			back = maxi(back, ShipSystems.off_secs(ship, g))
 			continue
+		if w == "" and not ship.is_online(g):   # switched off, and no clock brings it back
+			off = MagField.CAUSE if ShipSystems.mag_dead(ship, g) else HelmLines.short_of(ship, g)
+			continue
 		if w == "":
 			return ""   # this one can fire
 		words[w] = true
@@ -1292,6 +1298,8 @@ static func seat_out(ship: Node, st: String) -> String:
 		return "LOST" if gone == n else "BROKEN"
 	if back > 0:
 		return "OFF %d s" % back
+	if off != "":
+		return off
 	for w: String in ["NO MISSILES", "NO BOMBS", "NO SHELLS"]:   # the ship bar's order
 		if words.has(w):
 			return w

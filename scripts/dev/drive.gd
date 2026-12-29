@@ -796,6 +796,25 @@ func _do(line: String) -> void:
 			me.system = b.system
 			_spot = b.global_position
 			print("[drive] home r ", b.radius, " windows ", ShipInterior.window_faces(b).size())
+		"shell":   # shell NAME TURN UP METRES [foe]: my (the enemy's) Outpost from outside, no ship in the way
+			var b: Node = _arena().match_rules.home_base(1 - _who(_arena(), "me").team if "foe" in w else _who(_arena(), "me").team)
+			var v := SubViewport.new()
+			v.size = Vector2i(1600, 900)
+			v.world_3d = b.get_world_3d()
+			v.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+			var cam := Camera3D.new()
+			cam.fov = 40.0
+			cam.far = 200000.0
+			cam.cull_mask = Clarity.LAYER_OUTSIDE | 1
+			v.add_child(cam)
+			add_child(v)
+			var at: Vector3 = b.to_global(Vector3(0, 0, -1).rotated(Vector3.RIGHT, deg_to_rad(n.call(3))).rotated(Vector3.UP, deg_to_rad(n.call(2))) * n.call(4))
+			cam.look_at_from_position(at, b.global_position, Vector3.UP)
+			cam.current = true
+			for _k in 6:
+				await RenderingServer.frame_post_draw
+			v.get_texture().get_image().save_png("%s/%s.png" % [dir, w[1]])
+			v.queue_free()
 		"bare":   # bare NAME: a still of space alone, no plate, no word
 			for q in get_tree().root.find_children("*", "Control", true, false):
 				if q.get("_subs") is Array and q.get("_holders") is Array:
@@ -894,6 +913,92 @@ func _do(line: String) -> void:
 		"yaw":   # my ship turns by so many degrees
 			_who(_arena(), "me").rotate_y(deg_to_rad(n.call(1)))
 			_who(_arena(), "me").velocity = Vector3.ZERO
+		"attable":   # attable DX DZ: I stand that far from the captain's table of the ship I am in
+			var s := _who(_arena(), "me")
+			for c: ChartTable in get_tree().root.find_children("*ChartTable*", "", true, false):
+				if c.ship == s:
+					print("[drive] a table at ", s.to_local(c.global_position), " glass ", c.reach, " parts ", c.count)
+					_arena()._put_on_foot(1, s.ship_id, s.to_local(c.global_position) + Vector3(n.call(1), 0, n.call(2)))
+		"tabletop":   # tabletop NAME: every such table near me from close above, a still each
+			var k := 0
+			for c: ChartTable in get_tree().root.find_children("*", "", true, false).filter(func(q: Node) -> bool: return q is ChartTable):
+				print("[drive] table ", c.ship.display_name(), " guns from ", c.guns_from, " seen ", c.is_visible_in_tree(), " answers ", c.answers, " hurt ", c.hurt)
+				if not c.is_visible_in_tree() or "guns" in w and c.guns_from < 0:
+					continue
+				var v := SubViewport.new()
+				v.size = Vector2i(900, 700)
+				v.world_3d = c.get_world_3d()
+				v.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+				var cam := Camera3D.new()
+				cam.fov = 40.0
+				cam.near = 0.02
+				cam.cull_mask = get_viewport().get_camera_3d().cull_mask
+				v.add_child(cam)
+				add_child(v)
+				cam.global_transform = c.global_transform * Transform3D(Basis(Vector3.RIGHT, -1.3), Vector3(0, 0.85 + 1.0, 0.27))
+				cam.current = true
+				for _k in 3:
+					await RenderingServer.frame_post_draw
+				v.get_texture().get_image().save_png("%s/%s%d.png" % [dir, w[1], k])
+				v.queue_free()
+				k += 1
+		"chart":   # chart DESIGN: the captain's table where I stand shows that ship
+			var a := _arena()
+			var s := _who(a, "me")
+			var id: int = a.spawn_ship_at(s.team, w[1], DesignLib.get_design(w[1]), s.global_position + Vector3(0, 4000, 0), 0.0, int(s.system))
+			await _wait(1.0)
+			for c: ChartTable in get_tree().root.find_children("*ChartTable*", "", true, false):
+				if c.ship == s or c.has_meta("lent"):
+					c.set_meta("lent", true)
+					c._plain.clear()
+					c._on = []
+					c.ship = a.ships[id]
+					c.refresh()
+					print("[drive] table shows ", w[1], " parts ", c.count, " hurt ", c.hurt)
+		"tablecost":   # frame time with the captain's tables and without, turn about, middle values
+			var all := get_tree().root.find_children("*ChartTable*", "", true, false)
+			var ms := [[], []]
+			for turn in 40:
+				for c: Node3D in all:
+					c.visible = turn % 2 == 0
+				await get_tree().process_frame
+				await get_tree().process_frame
+				for _k in 6:
+					var t0 := Time.get_ticks_usec()
+					await get_tree().process_frame
+					ms[turn % 2].append((Time.get_ticks_usec() - t0) / 1000.0)
+			for m: Array in ms:
+				m.sort()
+			print("[drive] tables cost: with ", ms[0][120 / 2], " ms, without ", ms[1][120 / 2], " ms")
+		"tables":   # what the captain's tables cost: a look, and a new picture after damage
+			for c: ChartTable in get_tree().root.find_children("*ChartTable*", "", true, false):
+				var t0 := Time.get_ticks_usec()
+				for _k in 20:
+					c.refresh()
+				var t1 := Time.get_ticks_usec()
+				for _k in 20:
+					c._seen = 0
+					c.refresh()
+				print("[drive] table parts ", c.count, " look ", (t1 - t0) / 20, " us, new picture ", (Time.get_ticks_usec() - t1) / 20, " us, corners ", c._v.size())
+		"zero":   # zero FAMILY: for a second every such part of my ship has no strength left, and none breaks off
+			var s := _who(_arena(), "me")
+			s.set_meta("mercy", [])   # without its reactor a ship is a wreck, and I would be out of it
+			for _k in 90:
+				for i in s.types.size():
+					if Defs.family(s.types[i]) == w[1] and not s.ghost[i]:
+						s.hp[i] = 0.0
+				await get_tree().process_frame
+		"smash":   # smash FAMILY: the first such part of my ship is broken, not lost
+			var s := _who(_arena(), "me")
+			for i in s.types.size():
+				if Defs.family(s.types[i]) == w[1] and s.hp[i] > 0.0:
+					s.damage_module(i, 9999.0, 0.0, _arena())
+					break
+		"hurt":   # hurt FAMILY SHARE: every such part of my ship keeps that share
+			var s := _who(_arena(), "me")
+			for i in s.types.size():
+				if Defs.family(s.types[i]) == w[1]:
+					s.hp[i] = s.max_hp[i] * n.call(2)
 		"lights":   # what the dock lights of every base show me
 			for s in _arena().ships.values():
 				var l: Node = s.find_child("DockLights", true, false)
@@ -907,6 +1012,29 @@ func _do(line: String) -> void:
 				var s: Node = a.ships[a.crew[1].ship if int(a.crew[1].ship) != 0 else a.crew[1].walk]
 				for i in s.hp.size():
 					s.hp[i] *= n.call(1)
+		"homehit":   # homehit FAMILY SHARE [n] [foe]: such a part of my (the enemy's) Outpost (all, or the nth) keeps so much of its strength; below 0 = it is shot off
+			var a := _arena()
+			var b: Node = a.match_rules.home_base(1 - _who(a, "me").team if "foe" in w else _who(a, "me").team)
+			var these := range(b.types.size()).filter(func(i): return b.types[i] == w[1])
+			for i: int in these if w.size() < 4 or w[3] == "foe" else [these[int(n.call(3))]]:
+				if n.call(2) < 0.0:
+					b.damage_module(i, 9999.0, 0.0, a)
+					b.damage_module(i, 9999.0, 0.0, a)
+				else:
+					b.set_module_hp(i, b.max_hp[i] * n.call(2))
+		"homewalk":   # homewalk FAMILY,FAMILY..: I stand in every such room of my Outpost in turn, a still of each
+			var a := _arena()
+			var b: Node = a.match_rules.home_base(_who(a, "me").team)
+			var tour := RoomTour.new()
+			for i: int in b.types.size():
+				if not (b.types[i] in w[1].split(",") or Defs.family(b.types[i]) in w[1].split(",")):
+					continue
+				a._put_on_foot(1, b.ship_id, tour.spot(b, i))
+				a._sync_crew(a.crew)
+				await _wait(1.2)
+				var c: Vector3i = b.cells[i]
+				get_viewport().get_texture().get_image().save_png("%s/%s_%d_%d_%d.png" % [dir, b.types[i], c.y, c.x, c.z])
+			tour.free()
 		"lose", "stand", "cockpit":   # lose/stand FAMILY [n]: that part is shot away / I stand in it; cockpit SHARE: its battery
 			for a in get_tree().root.find_children("*", "", true, false).filter(func(q): return q.has_method("eva_step_out")):
 				var s: Node = a.ships[a.crew[1].ship if int(a.crew[1].ship) != 0 else a.crew[1].walk]
@@ -947,6 +1075,10 @@ func _do(line: String) -> void:
 					them[t].global_position = where.call(t)
 					them[t].velocity = Vector3.ZERO
 				await get_tree().process_frame
+		"mate":   # mate DESIGN METRES: a crewed ship of ours beside mine, it fights by itself
+			var a := _arena()
+			var s := _who(a, "me")
+			a.spawn_ship_at(int(s.team), w[1], DesignLib.get_design(w[1]), s.global_position + s.global_basis * Vector3(n.call(2), 30.0, 0.0), 0.0, int(s.system))
 		"foes":   # foes DESIGN N METRES: N of them of the next team before my ship, crewed, and they fight
 			var a := _arena()
 			var s := _who(a, "me")

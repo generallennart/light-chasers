@@ -1419,6 +1419,13 @@ func _mark_label(font: Font, p: Vector2, r: float, text: String, col: Color, siz
 	if lock_line.size() == 2:
 		var crossed := func(at: Vector2) -> bool: return line_before(lock_line[0], lock_line[1], Rect2(at + Vector2(-4, -size - 1), Vector2(w + 8, size + 7)))[1] != lock_line[1]
 		tries = tries.filter(func(at: Vector2) -> bool: return not crossed.call(at)) + tries.filter(crossed)
+	# Nor under the small ring where your guns fire: just locked on, with the nose still
+	# beside the target, FIRING AT YOU read "RING AT YOU" (vision, 29 Dec).
+	var aim := Clarity.nose_now()
+	if aim.has_area():
+		aim = Rect2(aim.position - global_position, aim.size).grow(-4.0)
+		var under := func(at: Vector2) -> bool: return aim.intersects(Rect2(at + Vector2(-4, -size - 1), Vector2(w + 8, size + 7)))
+		tries = tries.filter(func(at: Vector2) -> bool: return not under.call(at)) + tries.filter(under)
 	for at in tries:
 		var plate := Rect2(at + Vector2(-4, -size - 1), Vector2(w + 8, size + 7))
 		if tm > 0.0:
@@ -1616,7 +1623,7 @@ func _part_label(font: Font, placed: Array[Rect2], at: Vector2, text: String, co
 		for dy in [0.0, 18.0, -18.0, 36.0]:
 			for x: float in sides:
 				var q := Rect2(x, at.y - size + dy, w, size + 4)
-				if Rect2(Vector2.ZERO, self.size).encloses(q) and not Clarity.under_hud(q) and not placed.any(func(o): return o.intersects(q)):
+				if OwnMarks.near(q, at) and Rect2(Vector2.ZERO, self.size).encloses(q) and not Clarity.under_hud(q) and not placed.any(func(o): return o.intersects(q)):
 					placed.append(q)
 					own_labels[text] = q
 					_label(font, q.position + Vector2(0, size), text, col, size)
@@ -1893,6 +1900,8 @@ func died_ink(now: float) -> float:
 	return clampf(1.0 - (now - target_died) / FADE, 0.0, 1.0)
 
 
+var _foe_marks := []     # every enemy's frame of this frame: a friend's arcs give way
+var mate_corners := []   # guard: friends' round corners of this frame
 var aimed_trader := 0   # Sides: its name shows in any fight
 func _simple_marks(font: Font) -> void:
 	_names_frame = Engine.get_process_frames()
@@ -1913,6 +1922,7 @@ func _simple_marks(font: Font) -> void:
 		var db: float = -1.0 if sb == locked else sb.global_position.distance_squared_to(mine.global_position)
 		return da < db)
 	_marks_at.clear()
+	_foe_marks.clear()
 	_quiet_marks.clear()
 	_target_box = Rect2()
 	_target_corners = []
@@ -1940,6 +1950,8 @@ func _simple_marks(font: Font) -> void:
 				var rr := maxf(14.0 if o != locked else 26.0, _tile_px(0, o) * Saws.frame(o) * 0.8)
 				var mark := Rect2(oe[0] - Vector2(rr, rr), Vector2(rr, rr) * 2.0)
 				_marks_at.append(mark)
+				if o.team != mine.team and o.alive and not Sides.harmless(o):
+					_foe_marks.append(mark)
 				if ShipPack.may(o, mine, locked) and not (_holders[1].visible and _rects[1].grow(16.0).has_point(oe[0])):
 					pack_marks[id] = mark
 					pack_team[id] = o.team
@@ -1949,7 +1961,9 @@ func _simple_marks(font: Font) -> void:
 				pack_team[id] = o.team
 				pack_far[id] = o.global_position.distance_to(mine.global_position)
 	TeamSign.see(sides if controller.watched() == null else [0, 1])   # a watcher belongs to nobody: always the signs
-	aimed_trader = Sides.aimed_trader(mine.global_position, controller.pilot_heading() if controller.my().get("seat", "") == "helm" else (aim_point - mine.global_position if aim_point != null else -_cams[0].global_basis.z), others_here)
+	var my_aim: Vector3 = controller.pilot_heading() if controller.my().get("seat", "") == "helm" else (aim_point - mine.global_position if aim_point != null else -_cams[0].global_basis.z)
+	aimed_trader = Sides.aimed_trader(mine.global_position, my_aim, others_here)
+	mate_corners.clear()
 	pack.find(pack_marks, pack_far, pack_team, shooters if "--shot-firing" in OS.get_cmdline_user_args() else controller._fx.firing, Defs.game_time())
 	edge_pack.find_edge(off_dirs, pack_far, pack_team, shooters, Defs.game_time())
 	for id in order:
@@ -1970,7 +1984,7 @@ func _simple_marks(font: Font) -> void:
 		_fog_seen[id] = now_s
 		# Friends wear their team colour; one that is nearly lost gets its name.
 		var friend: bool = s.team == mine.team and s.alive
-		if friend and not NearEnd.weak(s) or Clarity.sheet_no_marks:
+		if friend and not NearEnd.weak(s) and not FriendMark.shows(s, mine.global_position) or Clarity.sheet_no_marks:
 			continue
 		var in_pack := pack.of(id)
 		if in_pack:
@@ -2003,11 +2017,11 @@ func _simple_marks(font: Font) -> void:
 			var fr := maxf(14.0, _tile_px(0, s) * Saws.frame(s) * 0.8)
 			# Not where your target's bracket is: then its name alone (vision, 29 Dec).
 			var clash := Clarity.bracket_now().has_area() and Clarity.bracket_now().intersects(Rect2(p - Vector2(fr, fr), Vector2(fr, fr) * 2.0))
-			if _mark_label(font, p, fr, "%s · %s" % [s.mark_name(), far], col, 14, true, false, "", s) and not clash:
-				for k in 4:
-					var cc := p + Vector2(1, 1).rotated(k * PI * 0.5) * fr * 0.6
-					draw_arc(cc, fr * 0.4, k * PI * 0.5, (k + 1) * PI * 0.5, 8, Color(0, 0, 0, 0.75), 4.5)
-					draw_arc(cc, fr * 0.4, k * PI * 0.5, (k + 1) * PI * 0.5, 8, col, 2.0)
+			var arcs := 0 if clash else FriendMark.corners(self, p, fr, col, _foe_marks)
+			if arcs == 0 or FriendMark.named(s, mine.global_position, my_aim):
+				_mark_label(font, p, fr, FriendMark.words(s, far), col, 14, true, false, "", s)
+			if arcs > 0:
+				mate_corners.append(Rect2(p - Vector2(fr, fr), Vector2(fr, fr) * 2.0))
 				Clarity.add_mark(Rect2(p - Vector2(fr, fr), Vector2(fr, fr) * 2.0))   # a sun's name lay across it
 			continue
 		if se[1] and not hid:
@@ -2211,7 +2225,7 @@ func _simple_marks(font: Font) -> void:
 			var c := _rects[0].get_center()
 			var dir := (p - c).normalized()
 			# Name it too: off screen (and in murk) you cannot look and check.
-			var txt := ("%s %s · %s%s" % [Clarity.target_word(s), s.mark_name().trim_prefix("ABANDONED "), far, hot]) if is_t or dead else ("%s · %s" % [Sides.mark(s), far])
+			var txt := ("%s %s · %s%s" % [Clarity.target_word(s), s.mark_name().trim_prefix("ABANDONED "), far, hot]) if is_t or dead else ("%s · %s" % [FriendMark.whose(s) if friend else Sides.mark(s), far])
 			if off_pack:
 				txt = ShipPack.plate(off_pack, arena.ships)
 			elif not is_t and not firing and Clarity.named_by_core(s):

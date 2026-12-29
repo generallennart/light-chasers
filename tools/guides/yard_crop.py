@@ -41,3 +41,11 @@ card("dock", cut("dock", (12, 4, 412, 64)), cut("dock", (440, 295, 840, 540)), c
 card("pick", beside(cut("pick", (587, 145, 867, 297)), cut("pick", (880, 287, 1146, 494))))
 card("wait", beside(cut("wait_fly", (12, 120, 252, 358)), cut("wait_fly", (476, 350, 856, 540))), cut("wait_fly", (12, 374, 464, 402)))
 card("take", cut("take", (126, 517, 400, 570)), cut("aboard", (450, 396, 830, 540)))
+# A lesson has no builder: these two are cut from a match (tools/refit_play_lan.sh with pictures, 1280x720).
+here = os.path.dirname(os.path.abspath(__file__)) + "/src/"
+button = Image.open(here + "yard_change.png").convert("RGB")
+fit = Image.open(here + "yard_fit.png").convert("RGB")
+right = Image.new("RGB", (385, 212), (13, 18, 28))
+right.paste(button.resize((292, 65), Image.LANCZOS), (46, 14))
+right.paste(fit.crop((4, 446, 384, 520)), (3, 118))
+card("change", beside(fit.crop((140, 0, 384, 212)), right).resize((952, 318), Image.LANCZOS))

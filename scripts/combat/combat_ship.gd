@@ -257,6 +257,14 @@ var cloak_lock := 0
 var _cloak_look: CloakArt = null
 var cloak_last := {}                    # every peer: team -> [place, velocity, game time] it was seen last
 var saws := PackedInt32Array()          # synced (Saws): arm, ship id or 0, its part; for every arm that turns
+## Held by an enemy's tractor (ShipSystems.TRACTOR_REST, vision 29 Dec): seconds until
+## the hold on this ship must end (0: not held), and after a full one the seconds in
+## which no enemy tractor takes it again. Both synced in tenths, for every screen.
+var hold_left := 0.0
+var beam_rest := 0.0
+var beam_held := 0.0                    # host: s of hold it has sat out since it was last left alone
+var beam_free := -INF                   # host: when its rest ends
+var beam_last := -INF                   # host: when a beam last held it
 var tractor_on := ""                    # synced: "ship:ID" / "rock:N" / ""
 var tractor_mod := -1                   # synced: the tractor part holding
 ## Grapple hook (ShipSystems hook_*): synced "ship:ID:PART" (what our
@@ -698,6 +706,8 @@ func _build_visuals() -> void:
 	add_child(_win)
 	if Outpost.is_base(self) and "dock" in types:
 		_win.add_child(DockLights.make(self))   # rides with the windows
+	if BattleStations.has(self):
+		_win.add_child(GunLamps.make(self))
 	if BattleStations.has(self) and "vault" in types:
 		_win.add_child(VaultLid.make(self))
 	if PostMast.wants(self):
@@ -1094,6 +1104,8 @@ func _paint(i: int) -> void:
 		if _parts[i].glow:
 			_parts[i].glow.visible = _far_lamp_lit(i)   # lights out
 		m.next_pass = _ink
+		if Outpost.is_base(self) and ChartTable.is_gun(types[i]):   # plainly dark: a raider sees which guns are left
+			Art.set_off(_parts[i], true)
 		m.albedo_color = hull.lerp(Color(0.3, 0.31, 0.34), 0.75).darkened(0.35)
 		m.emission_enabled = false
 		return
@@ -1207,7 +1219,7 @@ func _build_sync() -> void:
 	var sync := MultiplayerSynchronizer.new()
 	var cfg := SceneReplicationConfig.new()
 	for p in [":net_pos", ":net_quat", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":aim_control", ":control_guns", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":store_bytes", ":air_bytes", ":door_bytes", ":door_work", ":pod_loaded", ":pods_out", ":shield_arc_hp", ":reboot_bytes", ":online_bits", ":cp_mode", ":crew_aboard", ":cp_used", ":helm_manned", ":helm_mode", ":helm_face", ":hold_range", ":hold_set",
-			":ion_bytes", ":stun_bytes", ":hacks", ":jump_charge", ":jump_note", ":jump_kind", ":cruise", ":cruise_state", ":boosting", ":shift_boost", ":boost_rest", ":stowed", ":saws", ":cloak", ":cloak_t", ":cloak_seen", ":cloak_by", ":cloak_lock", ":tractor_on", ":tractor_push", ":tractor_mod", ":hook_on", ":hook_mod", ":hook_len", ":reeling", ":hook_strain", ":shield_heat", ":shield_heat_arc", ":array_on", ":array_mod",
+			":ion_bytes", ":stun_bytes", ":hacks", ":jump_charge", ":jump_note", ":jump_kind", ":cruise", ":cruise_state", ":boosting", ":shift_boost", ":boost_rest", ":stowed", ":saws", ":cloak", ":cloak_t", ":cloak_seen", ":cloak_by", ":cloak_lock", ":hold_left", ":beam_rest", ":tractor_on", ":tractor_push", ":tractor_mod", ":hook_on", ":hook_mod", ":hook_len", ":reeling", ":hook_strain", ":shield_heat", ":shield_heat_arc", ":array_on", ":array_mod",
 			":array_heat", ":doors_part", ":doors_t", ":doors_bow", ":seed_part", ":seed_t", ":array_locked", ":array_end", ":battle_left", ":loading_in", ":system", ":drones_down", ":wreck", ":charge_hold", ":wind", ":charges_off", ":house_drones", ":drone_rack", ":bot_out", ":shots_saved", ":crew_drones", ":drones_lost", ":hand_seats", ":crew_jobs", ":hand_foe", ":bots_left", ":manned_seats", ":helm_empty_for", ":auto_state", ":auto_lost", ":auto_name", ":crew_hp", ":crew_back"]:
 		cfg.add_property(NodePath("." + p))
 	sync.replication_config = cfg
@@ -1283,16 +1295,24 @@ func _process(delta: float) -> void:
 			if sees:
 				b.rotation = Vector3(0, 1.0 * clampf(1.5 * sin(Defs.game_time() * 0.45), -1.0, 1.0), 0)
 			continue
-		# A barrel tracks the seat's aim only inside its firing arc; out of arc
-		# it rests along its facing, so it never looks like it can shoot there.
-		var aim := _aim_for(seat_of[i])
-		var local := Gunnery.gun_dir(self, i)
-		if aim != Vector3.ZERO:
-			var dir := Gunnery.fire_dir(self, i, aim.normalized())
-			if Gunnery.in_arc(self, i, dir):
-				local = (global_basis.inverse() * dir).normalized()
-		if local.length() > 0.1:
-			b.basis = Basis.looking_at(local, Vector3.UP if absf(local.dot(Vector3.UP)) < 0.98 else Vector3.BACK)
+		_turn_barrel(i, b, delta)
+
+
+## A barrel tracks the seat's aim only inside its firing arc; out of arc it
+## rests along its facing, so it never looks like it can shoot there. A base's
+## gun that is switched off follows nobody: it sinks back to that rest, so
+## raiders see which guns fell silent with the command deck (vision 29 Dec).
+func _turn_barrel(i: int, b: Node3D, delta: float) -> void:
+	var local := Gunnery.gun_dir(self, i)
+	var off: bool = design.get("base", false) and not switched_on(i)
+	var aim := Vector3.ZERO if off else _aim_for(seat_of[i])
+	if aim != Vector3.ZERO:
+		var dir := Gunnery.fire_dir(self, i, aim.normalized())
+		if Gunnery.in_arc(self, i, dir):
+			local = (global_basis.inverse() * dir).normalized()
+	if local.length() > 0.1:
+		var to := Basis.looking_at(local, Vector3.UP if absf(local.dot(Vector3.UP)) < 0.98 else Vector3.BACK)
+		b.basis = b.basis.orthonormalized().slerp(to, clampf(delta * 3.0, 0.0, 1.0)) if off else to
 
 
 func _aim_for(seat: String) -> Vector3:
@@ -2334,7 +2354,7 @@ func _pilot(helm: Dictionary, delta: float, accel: float, thrusters: float, mass
 			var d := off.length()
 			var sp := minf(top, minf(sqrt(2.0 * accel * d) * 0.8, d * 1.5))
 			var v_goal: Vector3 = t.velocity + (off / maxf(d, 0.001)) * sp
-			v_goal = _rock_avoid(arena, top, v_goal)
+			v_goal = _rock_avoid(arena, top, v_goal.limit_length(top))
 			_thrust_toward(v_goal, delta, accel)
 			if accel < 0.01:
 				velocity = velocity.move_toward(Vector3.ZERO, Defs.DAMPING * delta * velocity.length())
@@ -2346,7 +2366,7 @@ func _pilot(helm: Dictionary, delta: float, accel: float, thrusters: float, mass
 			elif absf(move.z) > 0.1:
 				t_vel -= f.z * _own_way(t_vel.dot(f.z), radial, dist - min_range, accel)
 			var v_want: Vector3 = t_vel + f.x * side.x + f.y * side.y + f.z * radial
-			v_want = _rock_avoid(arena, top, v_want)
+			v_want = _rock_avoid(arena, top, v_want.limit_length(top))   # a lock lends nobody the enemy's speed
 			_thrust_toward(v_want, delta, accel)
 			if accel < 0.01:
 				velocity = velocity.move_toward(Vector3.ZERO, Defs.DAMPING * delta * velocity.length())
@@ -2547,6 +2567,12 @@ func _unpack_charges() -> void:
 
 # --- Control (command points) ------------------------------------------------
 
+## Part i gets its Command Points and stands switched on. Lasting, unlike
+## is_online, which also counts the seconds of an ion hit or a hack.
+func switched_on(i: int) -> bool:
+	return i >= online.size() or online[i] == 1
+
+
 func is_online(i: int) -> bool:
 	if wreck >= 0.0:
 		return false
@@ -2590,7 +2616,15 @@ func count_brains() -> int:
 	return n
 
 
+## An Outpost whose command deck is broken or lost: whoever sits at its helm
+## commands nothing, and only the gun control place still gives points.
+func no_command() -> bool:
+	return wreck < 0.0 and "gun_desk" in types and count_brains() == 0
+
+
 func cp_supply(helm := helm_manned) -> int:
+	if no_command():
+		return house_cp()   # an Outpost without its command deck: its staff's own points steer nothing
 	var helm_cp := int(design.get("own_cp", 0))   # a field post runs itself
 	if helm:
 		for i in types.size():
@@ -2598,7 +2632,17 @@ func cp_supply(helm := helm_manned) -> int:
 				helm_cp = maxi(helm_cp, int(Defs.MODULES[types[i]].get("cp_supply", 0)))
 		if Respawn.clone_cockpit(self):
 			helm_cp = roundi(helm_cp * Defs.CLONE_CP)
-	return helm_cp + crew_aboard * Defs.CP_PER_PLAYER + CrewDrones.points(self)
+	return helm_cp + house_cp() + crew_aboard * Defs.CP_PER_PLAYER + CrewDrones.points(self)
+
+
+## What a base's own control places give, whoever sits where (Outpost).
+func house_cp() -> int:
+	var n := 0
+	if design.get("base", false):
+		for i in types.size():
+			if hp[i] > 0.0:
+				n += int(Defs.MODULES[types[i]].get("house_cp", 0))
+	return n
 
 
 ## The bridge or command deck that is broken or lost while a lesser one flies
@@ -2679,6 +2723,14 @@ func control_plan(prio: int, helm := helm_manned) -> Array:
 		if "control" in manned_seats:
 			var desk := order.filter(func(i): return Defs.family(types[i]) == "control")
 			order = desk + order.filter(func(i): return not i in desk)
+	# A base that lost its command deck: the gun control place holds two guns, the
+	# first and the one farthest from it, so that they see all round (vision, 29 Dec),
+	# whoever sits where: this comes last.
+	if not helm and count_brains() == 0 and house_cp() > 0 and not groups.guns.is_empty():
+		var one: int = groups.guns[0]
+		var far: Array = groups.guns.duplicate()
+		far.sort_custom(func(a, b): return cell_pos(a).distance_squared_to(cell_pos(one)) > cell_pos(b).distance_squared_to(cell_pos(one)))
+		order = far.slice(0, 1) + [one] + order.filter(func(i): return i != one and i != far[0])
 	var budget := cp_supply(helm)
 	var used := 0
 	for i in order:
@@ -2688,16 +2740,25 @@ func control_plan(prio: int, helm := helm_manned) -> Array:
 			off.erase(i)
 	var hands: Array = SeatFirst.hands(self)
 	if hands.any(func(i): return off.has(i)):
-		# A gun somebody sits at is paid first, and on even if that takes all there
-		# is. From the top of the order down everything keeps its place while the
-		# points last, so the last in it are given up first; nothing new comes on.
+		# A gun somebody sits at is paid before the pilot's guns, point defence and
+		# pods; before the shields only on GUNS FIRST (vision, 29 Dec: guns for shields
+		# won nothing and cost one fight in three). Otherwise it has what the shields
+		# leave, and stays dark without. From the top of the order down everything keeps
+		# its place while the points last; nothing new comes on.
+		var kept := [] if mode.order[0] == "guns" else order.filter(func(i): return Defs.family(types[i]) == "shield" and not off.has(i))
 		used = 0
-		for i in hands:
-			used = mini(budget, used + int(Defs.MODULES[types[i]].cp))
-			off.erase(i)
+		for i in kept:
+			used += int(Defs.MODULES[types[i]].cp)
+		for i in hands:   # who sat down first comes first: nobody's gun goes dark for another person's
+			var c: int = Defs.MODULES[types[i]].cp
+			if kept.is_empty() or used + c <= budget:   # no shield in its way: on, even where the points do not reach
+				used = mini(budget, used + c)
+				off.erase(i)
+			else:
+				off[i] = true
 		for i in order:
 			var c: int = Defs.MODULES[types[i]].cp
-			if i in hands or off.has(i):
+			if i in hands or i in kept or off.has(i):
 				continue
 			if used + c <= budget:
 				used += c
@@ -2832,6 +2893,9 @@ func offline_note(seat: String = "") -> String:
 		return ""
 	if not helm_manned and preload("res://scripts/clarity/walk_hud.gd").no_cockpit(self) != "":
 		return ""   # a pilot in a bridge that was never built: the plate says why nobody flies
+	if no_command():
+		var dark := offline_parts("control").size()
+		return "OFF: %d system%s, the COMMAND DECK is %s" % [dark, "" if dark == 1 else "s", HelmLines.command_state(self)]
 	var many := off.contains(",") or off.contains("x ")
 	var short := cp_needed() - cp_supply()
 	var need := "need" if many else "needs"

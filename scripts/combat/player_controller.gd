@@ -379,6 +379,10 @@ func _ready() -> void:
 	vb.arena = arena
 	layer.add_child(vb)
 	_volley_bar = vb
+	jump_plate = JumpPlate.new()
+	jump_plate.controller = self
+	jump_plate.arena = arena
+	layer.add_child(jump_plate)
 	# Over the store and the names of stars and worlds, which are layers of their
 	# own: they lay across its boxes (24 Dec).
 	var over := CanvasLayer.new()
@@ -1053,6 +1057,8 @@ func _step_tips() -> void:
 ## screen said it). It waits for cover, news, map and danger; cut off early it
 ## comes again until it has been read.
 const GOAL_STAY := 7.0
+const GOAL_AFTER := 0.5   # s the top stands free before it speaks
+var _free_at := 0.0
 var goal_read := 0.0
 
 func _step_goal() -> void:
@@ -1063,6 +1069,9 @@ func _step_goal() -> void:
 			_notice.text = ""
 			_notice.modulate.a = 0.0
 		return
+	# Cut off it does not queue: let out first, it stood one frame before the news behind it.
+	if plates.waiting.any(func(e: Dictionary) -> bool: return e.text == Objectives.WIN):
+		plates.waiting = plates.waiting.filter(func(e: Dictionary) -> bool: return e.text != Objectives.WIN)
 	if goal_read >= GOAL_STAY - 1.0:
 		return
 	if plates.now.get("text", "") == Objectives.WIN:
@@ -1072,6 +1081,9 @@ func _step_goal() -> void:
 	if _plate_t < 2.0 or LoadingScreen.active != null or in_lesson() or rules == null or not Objectives.told(rules, int(_my().get("team", -1))):
 		return
 	if Clarity.fight_now or tips_shut() or plates.hush or plates.busy or plates.alarm or not plates.now.is_empty() or not plates.waiting.is_empty() or not notice_idle():
+		_free_at = _plate_t
+		return
+	if _plate_t - _free_at < GOAL_AFTER:   # news that waited too comes a frame later and took its place: a flicker (29 Dec)
 		return
 	_show_notice(Objectives.WIN)
 	if plates.now.get("text", "") == Objectives.WIN:
@@ -1154,6 +1166,8 @@ static func orders_seat(text: String, helm: bool) -> bool:
 
 func _at_now_orders() -> bool:
 	var me := _my()
+	if jump_plate != null and jump_plate.orders():
+		return true
 	return _incoming != null and orders_seat(_incoming.text, str(me.get("seat", "")) == "helm" and int(me.get("walk", 0)) == 0)
 
 
@@ -1664,16 +1678,21 @@ var _board_breaks := {}   # peer -> true while it breaks the bridge
 var _broke_at := -INF     # when one last did
 var _shot_cut := 0        # the shooter whose room plate went for its own line
 
+var stays_on := StaysOn.new()
+
 var seat_first := SeatFirst.new()
 
 func _boarder_watch(delta: float) -> void:
 	var me := _my()
+	var chose := stays_on.answer(arena.ships.get(me.get("ship", 0)), str(me.get("seat", "")))
+	if chose != "":
+		_show_notice(chose)
 	var s = arena.ships.get(me.get("ship", 0), arena.ships.get(me.get("walk", 0)))
 	var pays := seat_first.news(s if s != null and s.team == int(me.get("team", -1)) else null, str(me.get("seat", "")))
 	if pays != "":
 		_show_notice(pays)
-	if not seat_first.dark.is_empty():   # a friend sat down, and the pilot's shield is gone for it
-		SelfSound.wind_down(arena, s, seat_first.dark)
+	if not seat_first.gone_dark.is_empty():   # a friend sat down, and the pilot's shield is gone for it
+		SelfSound.wind_down(arena, s, seat_first.gone_dark)
 	if s == null or not s.alive or s.team != int(me.get("team", -1)) or float(me.get("dead", 0.0)) > 0.0:
 		_board_rooms.clear()
 		_board_breaks.clear()
@@ -2591,6 +2610,7 @@ func _station_alerts() -> void:
 
 
 var first_break := FirstBreak.new()
+var jump_plate: JumpPlate = null   # an emergency jump against a tractor, at the helm
 var _first_wait := -1.0   # since when its line waits behind a graver one
 
 ## The first system that breaks in a fight, for the pilot alone.
@@ -3045,6 +3065,8 @@ func _update_volley_label() -> void:
 	var ram: Array = ShipSystems.ram_coming(ship, arena) if ship and ship.alive else []
 	_incoming.text = incoming_shown(_dead_since >= 0.0, "INCOMING RAM   %d s
 %s" % [maxi(1, ceili(ram[0])), _ram_words(ship, ram)] if not ram.is_empty() else _fx.incoming_text(dodge_words(ship)))
+	if ram.is_empty() and jump_plate != null and jump_plate.orders() and not Clarity.walking:
+		_incoming.text = _incoming.text.get_slice("\n", 0)   # shots: the fact, the order is to get away
 	if _dead_since < 0.0 and _warhead_text(ship) != "":
 		_incoming.text = _warhead_text(ship)   # the biggest blow there is
 	# A disc in your hull ends the ship, a shot does not (it was hidden behind them).
@@ -4114,7 +4136,7 @@ func _off_line(ship: Node) -> String:
 	if (why == "NO PILOT" or why == "TOO FEW CREW" and not ship.helm_manned) and (ship.types[i] in Defs.BRAINS or ship.seat_of[i] != ""):
 		return ""   # the seat's own line offers it: a gun runs as soon as you sit at it, pilot or not
 	if SeatFirst.on and not why in ["OFF", "HACKED"] and ship.seat_of[i] not in ["", "helm"] and ship.cp_group(ship.types[i]) == "guns":
-		return ""   # it fires as soon as you sit there
+		return ""   # the seat's own row says whether it fires
 	if why in ["OFF", "HACKED"]:
 		why = ship_bar.off_row(why, 1, 1, ShipSystems.off_secs(ship, i), "" if why == "HACKED" else ShipSystems.off_cause(ship, i))
 	return "%s: %s" % [Interior.place_name(ship.types[i]), why]
@@ -4204,10 +4226,12 @@ func _walk_hud(ship: Node, target: int) -> String:
 			lines.append("{man}: take the %s (%d s)" % [ship.display_name(), roundi(Defs.CAPTURE_HOLD)] if at_helm and Hulk.needs(ship).is_empty() else tl)
 	# "Leave: follow the arrow" stands over you: no key here may say stay (QA r54).
 	var out: bool = friendly and not hulk and walk_hud != null and walk_hud.leaving
+	var seat_told := false   # the key says how its guns that are off come on
 	if friendly and not hulk and not out:
 		var st: String = arena.nearest_free_seat(ship, _walk_pos)
 		if st != "":
-			lines.append(helm_row(ship) if st == "helm" else "{man}: MAN %s%s" % [SeatSwap.place(ship, st), SeatFirst.row(ship, st)])
+			lines.append(helm_row(ship) if st == "helm" else SeatFirst.row(ship, st))
+			seat_told = st != "helm" and HelmLines.fires_by_hand(ship, st) != ""
 		else:
 			var ask_row := SeatSwap.row(arena, multiplayer.get_unique_id(), ship, _walk_pos)
 			if ask_row != "":
@@ -4247,7 +4271,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 		vault = "Hold {use}: keep holding: the Core comes loose"
 	if vault != "":
 		lines.append(vault)
-	var off_line := _off_line(ship) if friendly else ""
+	var off_line := _off_line(ship) if friendly and not seat_told else ""
 	if not use.is_empty() and not (off_line != "" and use.has("bay")):   # the room's cause is said once
 		lines.append(use.text)
 	if off_line != "":
@@ -4283,6 +4307,13 @@ func _walk_hud(ship: Node, target: int) -> String:
 			lines.append("%s LOST: not enough parts to rebuild" % Interior.part_name(ship.types[target]).to_upper())
 		elif friendly and ship.part_gone(target):
 			lines.append("%s LOST: hold {fix} to rebuild (costs parts)" % Interior.part_name(ship.types[target]).to_upper())
+		elif friendly and RefitYard.in_yard(ship) and RefitYard.unmade(ship, target):
+			# A person can build it, and the yard is done sooner by it (vision asked, 29 Dec).
+			var room: String = Interior.part_name(ship.types[target])
+			if ship.hp[target] <= 0.0 and Economy.current and not Economy.current.can_rebuild(ship, target, int(me.get("team", -1))):
+				lines.append("%s NOT BUILT YET: the store lacks the goods" % room.to_upper())
+			else:
+				lines.append("Hold {fix}: BUILD the %s%s, then the yard is done sooner" % [room, "" if key_down(Keybinds.key("fix")) else " (%d %%)" % roundi(100.0 * ship.hp[target] / maxf(ship.max_hp[target], 1.0))])
 		elif not friendly and ship.types[target] == "charge" and ship.hp[target] > 0.0:
 			lines.append("Hold {fix}: DEFUSE the charge" + (": it calls the blast off" if ship.charge_hold > 0.0 else ""))
 		else:
@@ -5905,7 +5936,11 @@ func _pod_hint(ship: Node) -> String:
 func _systems_line(ship: Node, seat: String) -> String:
 	var out := []
 	if seat == "helm":
-		if ship.jump_charge > 0.0:
+		if jump_plate != null and jump_plate.stands():
+			pass   # said there, once
+		elif ship.jump_note.begins_with(JumpPlate.LOST):
+			pass   # it was said, big, when it happened: over now, the key row has what works
+		elif ship.jump_charge > 0.0:
 			# The travel row already says "SPACE cancel the jump".
 			# Two whole lines, never one that wraps mid-thought (QA r10 read
 			# "...slow charge," as cut): how far and how long, then why.
@@ -6012,7 +6047,10 @@ static func tool_line(ship: Node, seat: String, offer := true) -> String:
 			var man: bool = Grinder.hooked(ship) != 0   # that line pulls by itself
 			out.append("HOOK HOLDS%s, %d m line%s   [CLICK] let go" % [" SOMEBODY" if man else "", int(ship.hook_len), "" if pilot or man else "   [E] reel in   [Q] pay out"])
 		elif w == "tractor" and ship.tractor_on != "":
-			out.append("TRACTOR HOLDS %s%s   [CLICK] let go" % [ship.tractor_on.to_upper(), "" if pilot else "   [Q] push"])
+			out.append("TRACTOR HOLDS %s%s   [CLICK] let go" % [JumpPlate.caught(ship, ship.arena_node), "" if pilot else "   [Q] push"])
+		elif w == "tractor" and ShipSystems.beam_refused(ship, ship.arena_node.ships.get(ship.target_id)) > 0.0:
+			# A fact of the seat, white: it sat out a whole hold (vision, 29 Dec).
+			out.append("TRACTOR: just held, cannot catch it for %d s" % ceili(ShipSystems.beam_refused(ship, ship.arena_node.ships.get(ship.target_id))))
 		elif idle and offer:
 			out.append("[CLICK] grab with the tractor, 300 m" if w == "tractor" else "[CLICK] fire the hook, 260 m" + hook_bites(ship))
 	if out.size() == 2 and out[0].begins_with("HOOK HOLDS") and out[1].begins_with("TRACTOR HOLDS"):

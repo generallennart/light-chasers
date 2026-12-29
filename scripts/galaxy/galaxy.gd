@@ -130,7 +130,7 @@ const LAST_COOL_FILE := "user://last_cool.txt"
 
 
 func _keeps_last_cool() -> bool:
-	if arena and arena.get("tutorial"):
+	if FirstStart.running or (arena and arena.get("tutorial")):
 		return false
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--seed="):
@@ -1196,6 +1196,13 @@ func _refresh_gate_labels(delta: float) -> void:
 			lbl.modulate = Color("ff6a4a") if no_entry(int(g[1])) else Color("9fd8ff")
 
 
+## The camera that draws the picture. At the helm it is the split view's: the
+## window's own camera then stands still wherever it was last (or at 0, 0, 0).
+func eye() -> Camera3D:
+	var cam: Camera3D = PhenomenaArt.main_view(self).get("cam")
+	return cam if cam != null else get_viewport().get_camera_3d()
+
+
 func _process(delta: float) -> void:
 	_refresh_gate_labels(delta)
 	if not built:
@@ -1212,12 +1219,13 @@ func _process(delta: float) -> void:
 	_tangle_view()
 	_swallow_gates()
 	# The star lights the scene from where it really is.
-	var cam := get_viewport().get_camera_3d()
+	var cam: Camera3D = eye()
 	if cam and cam.global_position.y > -20000.0:
 		var star: Vector3 = system(view_system).offset
 		var dir: Vector3 = cam.global_position - star
 		if dir.length() > 1.0:
 			_sun.look_at_from_position(Vector3.ZERO, dir.normalized() + Vector3(0, 0.0001, 0), Vector3.UP)
+			WorldArt.turn_fills(arena if arena else get_parent(), -dir.normalized())
 	var now: float = arena.match_rules.clock if arena.match_rules else 0.0
 	for n in get_tree().get_nodes_in_group("meteor_fields"):
 		n.rotation.y = fmod(StormShape.spin(n.get_meta("storm")) * now, TAU)

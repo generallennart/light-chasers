@@ -44,6 +44,10 @@ func _ready() -> void:
 		# -- --offline --spectate --weapons-test --galaxy --seed=3: the
 		# system-local cases only (space-local guard "missile_cross").
 		await _galaxy_cases()
+	elif "--only-outpost-plan" in OS.get_cmdline_user_args():
+		_outpost_plan_check()
+	elif "--only-reactor" in OS.get_cmdline_user_args():
+		await _reactor_check()
 	elif "--only-stations" in OS.get_cmdline_user_args():
 		await _stations_check()
 	elif "--only-depth" in OS.get_cmdline_user_args():
@@ -550,6 +554,103 @@ func _run() -> void:
 	arena._spawner.spawn({"id": op_id + 1, "team": 1, "design": "Vanguard", "design_data": DesignLib.get_design("Vanguard"), "slot": 0, "pos": Vector3(0, 400, -300), "yaw": 0.0})
 	await get_tree().physics_frame
 	var op = arena.ships[op_id]
+	# Its drawing: rooms at their true size, no cell in two of them, also not with
+	# all that is sold for its roof (until 29 Dec 2026 46 of 267 cells were).
+	var drawn: Array = Outpost.design().cells
+	var twice := _cells_twice(drawn + Roof.PARTS.map(func(p): return [p[1], p[2], p[3], p[4]]))
+	_check(_cells_twice([["medbay", 0, 0, 0], ["medbay", 1, 0, 0]]).size() == 2 and twice.is_empty(), "no cell of the Outpost belongs to two rooms (%s)" % [twice])
+	# Its ladders and doors (vision, 29 Dec): every ladder has a corridor at one end and
+	# never ends in the command deck, the reactor or a shield; every room is walked,
+	# with a full roof too; no one ladder cuts a shield off; the reactor opens to two sides.
+	for roofed in [false, true]:
+		var plan := Outpost.design()
+		if roofed and not plan.has("roof"):
+			for p in Roof.PARTS:
+				plan.cells.append([p[1], p[2], p[3], p[4], p[5], "", 0, true])
+			Outpost.lay_ways(plan)
+		var ways: Array = Doorways.of_design(plan)
+		var own := DesignLib.owners(plan.cells)
+		var type := func(c: Vector3i) -> String: return plan.cells[own[c]][0]
+		var ladders := ways.filter(Doorways.is_deck_hatch)
+		var wrong := ladders.filter(func(k):
+			var two: Array = Doorways.cells_of(k).map(type)
+			return not "hull" in two or two.any(func(t): return t in ["command", "reactor", "shield", "shield_l"]))
+		var shut: Array = Doorways.unreachable(plan.cells, ways).map(func(i): return plan.cells[i][0])
+		var thin := ladders.filter(func(k): return Doorways.unreachable(plan.cells, ways.filter(func(q): return q != k)).any(func(i): return plan.cells[i][0] in ["shield", "shield_l"]))
+		_check(ladders.size() == Outpost.LADDERS.size() - (0 if roofed or plan.has("roof") else 1) and wrong.is_empty() and shut.is_empty() and thin.is_empty(),
+			"the Outpost's %d ladders stand in corridors (%s), every room is walked (%s), no single one cuts a shield off (%s)" % [ladders.size(), wrong, shut, thin])
+		var sides := func(what: String) -> Array:
+			return ways.filter(func(k): return not Doorways.is_deck_hatch(k) and what in Doorways.cells_of(k).map(type))
+		_check(sides.call("reactor").size() >= 2 and sides.call("command").size() >= 2 and sides.call("command").all(func(k): return k.w == 0),
+			"the Outpost's reactor has two doors (%s), its command deck one on each side and none at the desks (%s)" % [sides.call("reactor"), sides.call("command")])
+	var climbs: Array = ShipInterior.ladder_audit(op) + ShipInterior.sink_audit(op)
+	_check(climbs.is_empty(), "every ladder of the Outpost climbs both ways, every battery can be put in (%s)" % [climbs])
+	# Walked, not only drawn: a body goes from the bed to every station, step by step.
+	var stuck := []
+	var far := {}
+	var bed: Vector3 = ShipInterior.open_spot(op, ShipInterior.tile_of(op.cell_pos(op.types.find("medbay"))), op.cell_pos(op.types.find("medbay")))
+	for i in op.types.size():
+		if Defs.family(op.types[i]) == "armor":
+			continue
+		var there := _walk_to(op, bed, i)
+		if there < 0.0:
+			stuck.append(op.cells[i])
+		elif not op.types[i] in ["hull", "cargo"]:
+			far["%s %s" % [op.types[i], op.cells[i]]] = snappedf(there, 0.1)
+	_check(stuck.is_empty(), "on foot from the bed to every room of the Outpost (not: %s; metres %s)" % [stuck, far])
+	var stores: Array = DesignLib.storage_zones(drawn)
+	var goods: int = drawn.filter(func(c): return c[0] == "cargo").size()
+	_check(stores.size() >= 12 and goods >= 25, "the Outpost has at least 12 storages and 25 cells of cargo, so six kinds of goods leave room for a ship's Ferrite (%d, %d)" % [stores.size(), goods])
+	# Its command deck lost: the gun control place keeps two guns, that lost too none.
+	op.cp_mode = 0
+	op._ctl_key = []
+	var on_now := func(brain: bool) -> Array:
+		op.online = op.online_plan(brain)
+		return range(op.types.size()).filter(func(i): return Defs.MODULES[op.types[i]].has("weapon") and op.online[i] == 1)
+	var hp_was: Array = Array(op.hp)
+	var lamps: GunLamps = op.find_child("GunLamps", true, false)
+	var burn := []
+	var look := func() -> void:
+		lamps._t = 0.0
+		lamps._process(0.0)
+		burn.append(lamps.lit)
+	var all_on: int = on_now.call(true).size()
+	look.call()
+	op.hp[op.types.find("laser_base")] = 0.0
+	look.call()
+	op.hp[op.types.find("laser_base")] = 1.0
+	op.hp[op.types.find("command")] = 0.0
+	var left: Array = on_now.call(false)
+	look.call()
+	# Those that fell silent follow nobody and are not counted as facing a raider.
+	var follows := func(i: int) -> bool:
+		var tube: Node3D = op._barrels[i]
+		var aim: Vector3 = op.global_basis * (Gunnery.gun_dir(op, i) + Vector3(0.2, 0.2, 0.2)).normalized()
+		for seat in ["aim_gun1", "aim_gun2", "aim_gun3", "aim_gun4", "aim_control"]:
+			op.set(seat, aim)
+		for k in 90:
+			op._turn_barrel(i, tube, 1.0 / 30.0)
+		return (-tube.basis.z).dot(Gunnery.gun_dir(op, i)) < 0.999
+	var guns: Array = range(op.types.size()).filter(func(i): return Defs.MODULES[op.types[i]].has("weapon") and op._barrels[i] != null)
+	var following: Array = guns.filter(follows)
+	var van = arena.ships[op_id + 1]
+	var van_at: Vector3 = van.global_position
+	var counted := {}
+	for az in range(0, 360, 30):
+		van.global_position = op.global_position + Vector3(sin(deg_to_rad(az)), 0.3, cos(deg_to_rad(az))) * 400.0
+		for i in Gunnery.guns_facing(op, van):
+			counted[i] = true
+	van.global_position = van_at
+	_check(guns.size() == 9 and following.all(func(i): return i in left) and not following.is_empty() and counted.keys().all(func(i): return i in left),
+		"with the command deck gone only guns still switched on follow a raider (%s) and are counted as facing it (%s), of %s" % [following, counted.keys(), left])
+	op.hp[op.types.find("gun_desk")] = 0.0
+	var none: int = on_now.call(false).size()
+	look.call()
+	for i in hp_was.size():
+		op.hp[i] = hp_was[i]
+	op._ctl_key = []
+	_check(all_on == 9 and left.size() == 2 and none == 0, "the Outpost's guns: all 9 with the command deck (%d), two by the gun control place alone, far apart (%s), none without both (%d)" % [all_on, left.map(func(i): return op.cells[i]), none])
+	_check(burn == [9, 8, 2, 0], "a lamp burns at every gun of the Outpost that can fire: all, one broken, the command deck lost, gun control lost too (%s)" % [burn])
 	op.target_id = op_id + 1
 	var blind := []
 	var roofs := []
@@ -750,6 +851,8 @@ func _run() -> void:
 	await _boost_checks()
 	await _crew_note_check()
 	await _stations_check()
+	_outpost_plan_check()
+	await _reactor_check()
 	await _depth_check()
 	await _holds_check()
 	await _point_check()
@@ -1170,6 +1273,80 @@ func _nebula_cases() -> void:
 	g.place(a, sys, out1 + dir * 900.0)
 	await _frames(60)
 	_check(ph.nebula_at(a.global_position, sys) == "" and BotBrain.sees(b, a, arena), "outside the nebula a bot sees a ship 900 m away")
+
+
+## The drawing itself: no cell twice, nothing loose, and no lost ladder or burning door
+## that costs more than two storages (builder, 29 Dec: nine parts hung on one ladder).
+## The vault has one door on purpose, the shield at the back has one.
+func _outpost_plan_check() -> void:
+	var d: Dictionary = Outpost.design()
+	var owner_of := {}
+	var twice := []
+	for i in d.cells.size():
+		for p in DesignLib.covered(d.cells[i]):
+			if owner_of.has(p):
+				twice.append([p, d.cells[i][0], d.cells[owner_of[p]][0]])
+			owner_of[p] = i
+	_check(twice.is_empty(), "no cell of the Outpost belongs to two parts (%s)" % [twice])
+	_check(DesignLib.held_parts(d.cells).size() == d.cells.size(), "no part of the Outpost hangs loose")
+	var doors: Array = Doorways.of_design(d)
+	var shut := Doorways.unreachable(d.cells, doors)
+	_check(shut.is_empty(), "every room of the Outpost can be walked to (%s)" % [shut])
+	var narrow := []
+	for k in doors:
+		var cut: Array = Doorways.unreachable(d.cells, doors.filter(func(q): return q != k)).map(func(i): return str(d.cells[i][0]))
+		if cut.size() > (1 if Doorways.is_deck_hatch(k) else 4) or cut.any(func(t): return t in ["command", "reactor", "medbay"]):
+			narrow.append([Doorways.cells_of(k), cut])
+	_check(narrow.is_empty(), "no single door or ladder cuts off more than two storages, the command deck, the reactor or a medbay (%s)" % [narrow])
+
+
+## A base never breaks in two by its own reactor (vision, 29 Dec): shot whole and with
+## a hole of some parts dug from a random side, the blast alone splits off no half.
+func _reactor_check() -> void:
+	var worst := []
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var rows := []
+	for n in (72 if "--only-reactor" in OS.get_cmdline_user_args() else 18):
+		var id: int = arena._next_ship_id
+		arena._next_ship_id += 1
+		arena._spawner.spawn({"id": id, "team": 0, "design": "Outpost", "design_data": Outpost.design(), "slot": 0, "pos": Vector3(0, 6000, 0), "yaw": 0.0})
+		await _frames(1)
+		var op: Node = arena.ships[id]
+		var heart: int = op.types.find("reactor")
+		var dug: int = [45, 0, 12, 6, 30, 20][n % 6]
+		var side := Vector3(rng.randf_range(-1, 1), rng.randf_range(-0.6, 0.6), rng.randf_range(-1, 1)).normalized()
+		var from: Vector3 = op.cell_pos(heart) + side * 20.0
+		var order: Array = range(op.types.size()).filter(func(i): return i != heart)
+		# Every second time a tunnel straight to the reactor, else a crater in the outside.
+		var far := func(i: int) -> float:
+			var q: Vector3 = op.cell_pos(i)
+			return q.distance_to(Geometry3D.get_closest_point_to_segment(q, op.cell_pos(heart), op.cell_pos(heart) + side * 60.0) if n / 6 % 2 == 0 else from)
+		order.sort_custom(func(x, y): return far.call(x) < far.call(y))
+		for i in order.slice(0, dug):
+			if not op.ghost[i]:
+				op._hurt(i, 1e5, arena)
+		# In a fight the parts round it are worn too: whole, half and a fifth of their health.
+		var wear: float = [1.0, 0.5, 0.2][(n / 6 + n) % 3]
+		for i in op.types.size():
+			if i != heart and op.hp[i] > 0.0:
+				op.hp[i] *= wear
+		await _frames(1)
+		# What the blast itself reaches may go; nothing beyond it may break away.
+		var beyond := func() -> int: return range(op.types.size()).filter(func(i): return op._holds(i) and op.cell_gap(heart, i) > 3.0).size()
+		var had: int = beyond.call()
+		if op.hp[heart] > 0.0:
+			op._hurt(heart, op.hp[heart] + 1.0, arena)
+		await _frames(1)
+		var has: int = beyond.call()
+		rows.append([dug, had, has, wear])
+		if had - has > 12:
+			worst.append([dug, had, has, wear])
+		arena.ships.erase(id)
+		op.queue_free()
+	for d in [0, 6, 12, 20, 30, 45]:
+		print("REACTOR %d parts dug: parts lost by its blast %s" % [d, rows.filter(func(r): return r[0] == d).map(func(r): return [r[3], r[1] - r[2]])])
+	_check(worst.is_empty(), "the Outpost's own reactor never breaks it in two (%s)" % [worst])
 
 
 ## Battle stations (scripts/galaxy/battle_stations.gd): an enemy frigate in reach
@@ -1700,3 +1877,39 @@ func _stores() -> void:
 			off.append(t)
 	_check(off.is_empty() and Supply.capacity("helm") == 9.0 and Supply.capacity("rocket_l") == 1.0, "every battery and magazine holds 1.5 times as much and fits its sync byte %s" % [off])
 	_check(DesignLib.pilot_volleys(DesignLib.get_design("Sparrow").cells) == int(Supply.capacity("helm")), "the builder counts the pilot's volleys from the same number")
+
+
+## Walks a body from `from` to where part i is in reach, as a person walks: metres, -1 = stuck.
+func _walk_to(s: Node, from: Vector3, i: int) -> float:
+	var path = BayDrones.way(s, from, func(p, _t): return ShipInterior.in_reach(s, p, i))
+	if path == null:
+		return -1.0
+	var at := from
+	var gone := 0.0
+	for q: Vector3i in path:
+		var p: Vector3 = BayDrones._pos(q)
+		if ShipInterior.tile_of(p).y != ShipInterior.tile_of(at).y:
+			at = ShipInterior.climb(s, at, signi(ShipInterior.tile_of(p).y - ShipInterior.tile_of(at).y))
+			gone += ShipInterior.TILE
+		for k in 80:
+			var step := Vector3(p.x - at.x, 0, p.z - at.z).limit_length(0.1)
+			if step.length() < 0.02:
+				break
+			var on := ShipInterior.move(s, at, step)
+			gone += on.distance_to(at)
+			at = on
+	return gone if ShipInterior.in_reach(s, at, i) else -1.0
+
+
+## Cells that more than one part of a drawing fills.
+func _cells_twice(cells: Array) -> Array:
+	var at := {}
+	var out := []
+	for c in cells:
+		var sz := DesignLib.footprint(c[0], 0)
+		for k in sz.x * sz.y * sz.z:
+			var q := Vector3i(c[1] + k % sz.x, c[2] + k / sz.x % sz.y, c[3] + k / sz.x / sz.y)
+			if at.has(q):
+				out.append("%s: %s and %s" % [q, at[q], c[0]])
+			at[q] = c[0]
+	return out

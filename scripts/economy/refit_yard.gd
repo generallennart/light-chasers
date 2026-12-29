@@ -200,6 +200,36 @@ static func unmade(s: Node, i: int) -> bool:
 	return s.ghost[i] == 1 and not s.part_gone(i) or s.raising.has(i) and in_yard(s)
 
 
+## How much faster a hand builds a room of the new drawing in the yard than it mends
+## (vision, 29 Dec: worth choosing, one person 95 to 100 s where the yard alone takes
+## 145, three 70 to 75; at 1.0 QA measured 119 and 94). In a fight it only mends.
+const HAND := 2.5
+## No change is done sooner than this share of the yard's own time, however fast the
+## hands (an Engi mends for two): one person, more than one. Ahead of it a hand is slow.
+const SOONEST := [0.5, 0.36]
+const AHEAD := 0.1
+
+## Host: for `peer` who builds part i of s now.
+static func hand(s: Node, i: int, peer: int) -> float:
+	if s.battle_left > 0.0 or not (s.ghost[i] == 1 and not s.part_gone(i) or s.raising.has(i)):
+		return 1.0
+	var j = job_of(Economy.current, s.ship_id) if Economy.current != null else null
+	if j == null or not j.swapped or j.total <= 0.0:
+		return 1.0
+	j.hands[peer] = true
+	return AHEAD if j.done > 0.08 + 0.92 * j.clock / (j.total * SOONEST[0 if j.hands.size() == 1 else 1]) else HAND
+
+
+## The share of a change that stands, by whoever.
+static func _done(j: Dictionary, s: Node) -> float:
+	var n: float = j.paid + clampf(j.work, 0.0, j.works[j.next] if j.next < j.works.size() else 0.0)
+	for k in range(j.next, j.order.size()):
+		var i: int = j.order[k]
+		if i >= 0:
+			n += j.works[k] * clampf(s.hp[i] / s.max_hp[i], 0.0, 1.0)
+	return n / maxf(j.value, 0.01)
+
+
 ## Host: "" = it is in the queue, else why not.
 ## all = the ship stays whole until everything lies there; renamed = the drawing is a
 ## whole one from the list, and the ship takes its name (vision, 29 Dec).
@@ -213,7 +243,7 @@ static func order(econ: Node, peer: int, ship_id: int, design: Dictionary, all :
 		return why
 	if not renamed or str(design.get("name", "")) == "":
 		q.design.name = s.design.name   # a changed ship keeps its name; a saved drawing has its own
-	var j := {"refit": ship_id, "all": all, "works": q.works, "moves": q.moved.values(), "back": {}, "stood": {}, "swapped": false, "wait": "", "team": s.team, "yard": econ.docked_base(s).ship_id, "design": s.design_name,
+	var j := {"refit": ship_id, "all": all, "works": q.works, "moves": q.moved.values(), "back": {}, "stood": {}, "mates": {}, "swapped": false, "clock": 0.0, "done": 0.0, "hands": {}, "wait": "", "team": s.team, "yard": econ.docked_base(s).ship_id, "design": s.design_name,
 		"data": q.design, "peer": peer, "free": false, "order": q.order, "costs": q.costs, "core": q.order.size() + 1, "next": 0,
 		"work": 0.0, "paid": 0.0, "value": q.value, "launch": false, "left": q.time, "total": q.time, "started": false, "fuel": 0.0, "short": "", "aside": {}, "held": {}}
 	var at: int = econ.prints.size()
@@ -263,16 +293,19 @@ static func step(econ: Node, j: Dictionary, yard: Node, delta: float) -> bool:
 		if j.wait != "":
 			return false
 		s = _swap(econ, j, s, yard)
+	j.clock += delta
+	j.done = _done(j, s)
 	j.work = minf(j.work + maxf(j.value, 0.01) / maxf(j.total, 0.01) * delta, EconDefs.print_rate() * 2.0 + econ._next_value(j))
 	while j.next < j.order.size():
 		var i: int = j.order[j.next]
 		var c: Dictionary = j.costs[j.next]
 		var v: float = j.works[j.next]
-		var there: bool = i >= 0 and s.hp[i] > 0.0   # somebody aboard built it by hand
+		var begun: bool = i >= 0 and s.hp[i] > 0.0   # somebody aboard builds it by hand: paid with the first touch
+		var there: bool = begun and s.hp[i] >= s.max_hp[i] * 0.98   # and done. One touch in each room is not a built ship.
 		if not there:
 			if j.work < v:
 				break
-			if not (j.all or i >= 0 and econ._rebuild_paid.has(Vector2i(s.ship_id, i))):
+			if not (j.all or begun or i >= 0 and econ._rebuild_paid.has(Vector2i(s.ship_id, i))):
 				if not econ.team_can_pay(j.team, c):
 					j.short = econ._short_of(j.team, c)
 					break
@@ -280,7 +313,7 @@ static func step(econ: Node, j: Dictionary, yard: Node, delta: float) -> bool:
 			j.work -= v
 			if i >= 0:
 				var was: Array = j.back.get(i, [s.max_hp[i], -1.0])   # a moved part comes back as it was
-				s.set_module_hp.rpc(i, minf(was[0], s.max_hp[i]))
+				s.set_module_hp.rpc(i, maxf(s.hp[i], minf(was[0], s.max_hp[i])))
 				if was[1] >= 0.0:
 					s.store[i] = was[1]
 				econ._dock_works(s, "mend")
@@ -288,6 +321,7 @@ static func step(econ: Node, j: Dictionary, yard: Node, delta: float) -> bool:
 		j.next += 1
 		j.started = true
 	_seats_back(econ, j, s)
+	_mates_back(econ, j, s)
 	j.left = maxf(0.0, j.total * (1.0 - (j.paid + clampf(j.work, 0.0, econ._next_value(j))) / maxf(j.value, 0.01))) if j.value > 0.0 else 0.0
 	if j.next >= j.order.size():
 		_held_back(econ, j, s, yard)
@@ -376,8 +410,11 @@ static func call_off(econ: Node, peer: int, ship_id: int) -> String:
 ## What a change still lacks: neither set aside nor paid.
 static func rest(econ: Node, j: Dictionary) -> Dictionary:
 	var out := {}
+	var s = econ.arena.ships.get(j.refit)
 	for k in range(j.next, j.order.size()):
 		var i: int = j.order[k]
+		if j.swapped and s != null and i >= 0 and s.hp[i] > 0.0:
+			continue   # begun by hand, so it is paid
 		# Before it begins only what it waits for: the new parts in an old one's place.
 		if (not econ._rebuild_paid.has(Vector2i(j.refit, i))) if j.swapped else (not j.has("ready") or i in j.ready):
 			EconDefs.add_to(out, j.costs[k])
@@ -432,28 +469,16 @@ static func pay_held(econ: Node) -> void:
 ## rooms do not count: they are not built yet.
 static func homeless(econ: Node, s: Node, goes: Array) -> Dictionary:
 	var st: Dictionary = econ.store().store(s.ship_id)
-	var sizes: Array = []
+	var zs := []
 	for z in econ.store().zones(s):
-		var left := 0
+		var cells := []
 		for i in z.modules:
 			if not i in goes:
-				left += s.cells_of(i).size() * Items.SQUARES_PER_CELL
-		if left > 0:
-			sizes.append(left)
-	sizes.sort()
-	sizes.reverse()
-	var out := {}
-	for kind in Items.ORDER:   # as Storage._layout fills them
-		var n := float(st.get(kind, 0.0))
-		if n <= 0.0001:
-			continue
-		var need: int = Items.squares_for(kind, n)
-		var got := 0
-		while got < need and not sizes.is_empty():
-			got += int(sizes.pop_front())
-		if got < need:
-			out[kind] = n - got * Items.per_square(kind)
-	return out
+				cells.append_array(s.cells_of(i))
+		if not cells.is_empty():
+			zs.append({"cells": cells, "squares": cells.size() * Items.SQUARES_PER_CELL})
+	zs.sort_custom(func(a, b): return a.squares > b.squares)
+	return Storage.lay_out(zs, st, econ.store().lies.get(s.ship_id, {})).short
 
 
 static func _swap(econ: Node, j: Dictionary, s: Node, yard: Node) -> Node:
@@ -499,10 +524,16 @@ static func _swap(econ: Node, j: Dictionary, s: Node, yard: Node) -> Node:
 		j.back[x.moved[i]] = [s.hp[i], s.store[i] if i < s.store.size() else -1.0]
 		econ._rebuild_paid[Vector2i(s.ship_id, x.moved[i])] = true
 	econ._dock_work.erase(s.ship_id)
+	for n in s.crew_jobs.size():   # which gun each hired crewmate was told to man
+		var job: String = s.crew_jobs[n].trim_prefix(CrewDrones.GONE)
+		var part: int = s.types.size() if job == CrewDrones.CARRY else Interior.seat_part(s, job)
+		if part >= 0 and part < s.types.size():
+			j.mates[n] = [s.cells[part], s.types[part], x.kept.get(part, -1), job]
 	var now := Refit.swap(arena, s.ship_id, d)
 	econ.store()._zone_cache.erase(now.ship_id)
 	now.set_meta("design_value", EconDefs.design_value(now.design))
 	_people(econ, now, sat, j)
+	_mates(now, j)
 	j.swapped = true
 	j.started = true
 	j.design = now.design.name   # a ship that took a whole one from the list is called so in the row too
@@ -543,6 +574,54 @@ static func _people(econ: Node, now: Node, sat: Dictionary, j: Dictionary) -> vo
 		arena._sync_crew.rpc(arena.crew)
 
 
+## Host: a hired crewmate keeps its gun through the change, under the name the new
+## drawing gives it. One whose gun goes, or is still to be built, stands up and
+## carries until _mates_back finds it that gun, or one like it (QA, 29 Dec).
+static func _mates(now: Node, j: Dictionary) -> void:
+	var jobs: PackedStringArray = now.crew_jobs.duplicate()
+	for n in j.mates.keys():
+		var part: int = j.mates[n][2]
+		var seat: String = now.seat_of[part] if part >= 0 and now.hp[part] > 0.0 else ""
+		var gone := CrewDrones.GONE if jobs[n].begins_with(CrewDrones.GONE) else ""
+		var sat: bool = n < now.crew_sits.size() and now.crew_sits[n] != ""
+		if seat.begins_with("gun"):
+			jobs[n] = gone + seat
+			if sat:
+				now.crew_sits[n] = seat
+			j.mates.erase(n)
+			continue
+		jobs[n] = gone + CrewDrones.CARRY
+		if sat:
+			CrewDrones._stand(now, -1 - n, _spot(now, j.mates[n][0]))
+			now.crew_sits[n] = ""
+	if jobs != now.crew_jobs:
+		now.crew_jobs = jobs
+
+
+## Host, while the yard builds: the same gun or the nearest of its kind that nobody
+## has, else the seat that has its gun's name now. When the change is over
+## whoever found none carries on.
+static func _mates_back(econ: Node, j: Dictionary, s: Node) -> void:
+	for n in j.mates.keys():
+		if n >= s.crew_jobs.size() or s.crew_jobs[n].trim_prefix(CrewDrones.GONE) != CrewDrones.CARRY:
+			j.mates.erase(n)   # somebody gave it another gun meanwhile
+			continue
+		var at: Vector3i = j.mates[n][0]
+		var like := range(s.types.size()).filter(func(i): return s.types[i] == j.mates[n][1] and s.seat_of[i].begins_with("gun"))
+		like.sort_custom(func(a, b): return (s.cells[a] - at).length_squared() < (s.cells[b] - at).length_squared())
+		like.append_array(range(s.types.size()).filter(func(i): return s.seat_of[i] == j.mates[n][3] and Defs.MODULES[s.types[i]].has("weapon") and not i in like))
+		for i: int in like:
+			var seat: String = s.seat_of[i]
+			if Array(s.crew_jobs).any(func(q): return q.trim_prefix(CrewDrones.GONE) == seat) or econ.arena.seat_taken(s.ship_id, seat):
+				continue
+			if s.hp[i] > 0.0:
+				var jobs: PackedStringArray = s.crew_jobs.duplicate()
+				jobs[n] = (CrewDrones.GONE if jobs[n].begins_with(CrewDrones.GONE) else "") + seat
+				s.crew_jobs = jobs
+				j.mates.erase(n)
+			break   # the nearest is still being built: it waits for that one
+
+
 ## Whoever stood up for the yard sits again when the seat stands and they have not
 ## moved since; the others only hear that it stands (crew, 29 Dec).
 static func _seats_back(econ: Node, j: Dictionary, s: Node) -> void:
@@ -550,7 +629,7 @@ static func _seats_back(econ: Node, j: Dictionary, s: Node) -> void:
 	for p in j.stood.keys():
 		var seat: String = j.stood[p][0]
 		var part: int = Interior.seat_part(s, seat)
-		if part < 0 or s.hp[part] <= 0.0:
+		if part < 0 or s.hp[part] < minf(j.back.get(part, [s.max_hp[part]])[0], s.max_hp[part]) * 0.98:   # one touch of R is no bridge (QA, 29 Dec)
 			continue
 		var c: Dictionary = arena.crew.get(p, {})
 		var here: bool = int(c.get("walk", 0)) == s.ship_id and float(c.get("dead", 0.0)) <= 0.0 and arena.avatar_pos.has(p) and arena.avatar_pos[p][0] == s.ship_id

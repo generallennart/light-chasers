@@ -576,8 +576,11 @@ func _refits_seat(b, id: int, base: Node) -> void:
 	b._rebuild_owner()
 	b._rebuild()
 	await _frames(15)
+	print("[mb] quoted: ", refit_price(b))
 	b.fit_to_ship(true, "now")
 	await _wall(6.0)
+	for j in e.prints:
+		print("[mb] the yard's clock: %.1f of %.1f s, %d of %d parts" % [j.left, j.total, j.next, j.order.size()])
 	var s: Node = arena.ships[id]
 	_ok(RefitYard.in_yard(s) and s.display_name() == "Ranger, in the yard", "START NOW: the yard is at it, %s" % s.display_name())
 	mb.close()
@@ -595,6 +598,10 @@ func _refits_seat(b, id: int, base: Node) -> void:
 	Input.parse_input_event(shift)
 	await _wall(3.0)
 	await _snap("r7-seat2")
+
+
+func refit_price(b) -> String:
+	return b.refit_bar.price.text
 
 
 ## A Ranger grown into a Vanguard with a store that is short (cold run, 29 Dec).
@@ -618,8 +625,29 @@ func _refits_grow(b, bar: RefitBar, id: int, base: Node) -> void:
 	var grows: Node = arena.ships[id]
 	_ok(e.prints[0].swapped and grows.display_name() == "Vanguard, in the yard", "then it begins, and is called %s" % grows.display_name())
 	await _snap("r6e-works")
+	# By hand: a touch is no built room, a whole one the yard need not do.
+	var j: Dictionary = e.prints[0]
+	var news: String = mb.trouble(grows)
+	_ok(news == "", "the yard's own work is no damage: '%s'" % news)
+	while j.next < j.order.size() and j.order[j.next] < 0:   # doors come among the rooms
+		await _frames(1)
+	var at: int = j.next + 1
+	while j.order[at] < 0:
+		at += 1
+	grows.heal_module(j.order[at], 5.0, 0)
+	await _frames(3)
+	_ok(j.next <= at and grows.hp[j.order[at]] > 0.0, "one touch is not a built room (%d of %d)" % [j.next, at])
+	var left: float = j.left
+	var n: int = j.next
+	var gives: float = j.works[n] / maxf(j.value, 0.01) * j.total
+	while grows.hp[j.order[n]] < grows.max_hp[j.order[n]]:
+		grows.heal_module(j.order[n], 200.0, 0)
+	await _frames(3)
+	_ok(j.next > n and j.left <= left - gives * 0.4, "a room built by hand: %.1f s left, before %.1f, the room is %.1f" % [j.left, left, gives])
 	mb.close()
 	await _frames(20)
+	var row: Array = CrewLine.state(arena, grows)
+	_ok(row[0] == "dock" and row[1] == CrewLine.YARD, "the ship's bar: %s" % [row])
 	await _snap("r6f-outside")
 	for k in 3:
 		await _wall(4.0)

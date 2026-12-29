@@ -29,8 +29,8 @@ const PARTS := [
 	["lookout", "lookout", 4, 1, -4, ""],
 	["storage", "cargo", 2, 1, 4, "zra"], ["storage", "cargo", 3, 1, 4, "zra"],
 	["storage", "cargo", 2, 1, 5, "zra"], ["storage", "cargo", 3, 1, 5, "zra"],
-	["storage", "cargo", -3, 1, 4, "zrb"], ["storage", "cargo", -2, 1, 4, "zrb"],
-	["storage", "cargo", -3, 1, 5, "zrb"], ["storage", "cargo", -2, 1, 5, "zrb"],
+	["storage", "cargo", -2, 1, 4, "zrb"], ["storage", "cargo", -1, 1, 4, "zrb"],
+	["storage", "cargo", -2, 1, 5, "zrb"], ["storage", "cargo", -1, 1, 5, "zrb"],
 ]
 
 var econ: Node
@@ -60,6 +60,7 @@ static func on(design: Dictionary) -> Dictionary:
 		design.cells.append([p[1], p[2], p[3], p[4], p[5], "", 0, true])
 		roof.append(p[0])
 	design["roof"] = roof
+	Outpost.lay_ways(design)   # new rooms, new doors
 	return design
 
 

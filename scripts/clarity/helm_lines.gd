@@ -43,6 +43,9 @@ static func held(s: Node, to: Node) -> String:
 ## plate has an order already, so none is given here.
 static func lines(arena: Node, s: Node, quiet: bool) -> Array:
 	var out := []
+	if no_command(s):
+		# Whoever walks about can do something: amber, with the sign of it (vision, 29 Dec).
+		return [[goes_off(s), true, "do"], ["A gun you sit at fires", true, "do"]] if goes_off(s) != "" else out
 	var place: String = SeatSwap.place(s, "helm").to_lower()
 	match Autopilot.state(s):
 		"distance":
@@ -69,7 +72,17 @@ static func lines(arena: Node, s: Node, quiet: bool) -> Array:
 
 ## "SHIELD OFF IN 9 s: nobody at the helm"; "" = nothing goes off. For every seat.
 static func goes_off(s: Node) -> String:
-	var next: Array = Autopilot.off_next(s) if CrewDrones.on(s) else []
+	var next: Array = Autopilot.off_next(s) if CrewDrones.on(s) or no_command(s) else []
+	if not next.is_empty() and no_command(s):
+		var stay := staying(s)
+		# The two that matter in a siege; the rows name the rest.
+		var guns: int = next.filter(func(i): return Defs.MODULES[s.types[i]].has("weapon") and Defs.family(s.types[i]) != "pd").size()
+		var bits := ["SHIELDS"] if next.any(func(i): return Defs.family(s.types[i]) == "shield") else []
+		if guns > 0:
+			bits.append("%d GUN%s" % [guns, "" if guns == 1 else "S"])
+		if bits.is_empty():
+			bits = [parts(s, next)]
+		return "%s OFF IN %d s" % [" AND ".join(bits), ceili(Autopilot.off_in(s))] + (" · %s" % stay if stay != "" else "")
 	return "" if next.is_empty() else "%s OFF IN %d s: nobody at the helm" % [parts(s, next), ceili(Autopilot.off_in(s))]
 
 
@@ -96,6 +109,10 @@ static func back(s: Node) -> String:
 ## (vision, 25 Dec: one cause, one name): NO PILOT when somebody at the helm
 ## would turn it on, TOO FEW CREW when somebody flies and it is still too few.
 static func short_of(s: Node, i: int) -> String:
+	if no_command(s):
+		return "NO COMMAND"
+	if SeatFirst.why_dark(s, i) != "":
+		return SeatFirst.why_dark(s, i)
 	if s.helm_manned:   # a lost bridge is the cause, as on the ship bar: no crew stands in for it
 		return "TOO FEW CREW" if s.lost_brain() < 0 else "NO " + ShipInterior.module_label(s.types[s.lost_brain()])
 	var at := [s.get_instance_id(), Engine.get_process_frames()]   # one plan a frame for all rows
@@ -103,6 +120,55 @@ static func short_of(s: Node, i: int) -> String:
 		_manned_at = at
 		_manned = s.online_plan(true)
 	return "NO PILOT" if _manned[i] == 1 else "TOO FEW CREW"
+
+
+## An Outpost without its command deck: two guns run on from the gun control
+## place, the rest goes off (galaxy's plan outpost-true-rooms; words: vision, 29
+## Dec). No pilot and no crew would help, so nothing asks for them.
+static func no_command(s: Node) -> bool:
+	return s.no_command()
+
+
+## "LOST" or, while a hand can mend it, "BROKEN".
+static func command_state(s: Node) -> String:
+	return "BROKEN" if range(s.types.size()).any(func(i): return s.types[i] in Defs.BRAINS and not s.part_gone(i)) else "LOST"
+
+
+## The guns that run on without the command deck, read from the game's own plan.
+static func staying_guns(s: Node) -> Array:
+	var then: PackedByteArray = s.online_plan(false)
+	return range(s.types.size()).filter(func(i): return s.hp[i] > 0.0 and then[i] == 1 and Defs.MODULES[s.types[i]].has("weapon") and Defs.family(s.types[i]) != "pd")
+
+
+## "one at GUN 1 and one at GUN 2 stay"; "GUN 2 stays" where that is all of a seat's guns; "" = none.
+static func staying(s: Node) -> String:
+	var n := {}
+	var guns := staying_guns(s)
+	for i: int in guns:
+		n[s.seat_of[i]] = int(n.get(s.seat_of[i], 0)) + 1
+	var seats := n.keys()
+	seats.sort()
+	var bits := []
+	for seat: String in seats:
+		var name: String = str(DesignLib.SEAT_NAMES.get(seat, "GUNS")).replace("GUNNER", "GUN")
+		var all: int = range(s.types.size()).filter(func(i): return s.seat_of[i] == seat and s.hp[i] > 0.0 and Defs.MODULES[s.types[i]].has("weapon")).size()
+		bits.append(name if n[seat] == all else "%s at %s" % [["none", "one", "two", "three"][mini(n[seat], 3)], name])
+	if bits.is_empty():
+		return ""
+	return (bits[0] if bits.size() == 1 else ", ".join(bits.slice(0, -1)) + " and " + bits[-1]) + (" stays" if guns.size() == 1 else " stay")
+
+
+## Beside a gun seat of an Outpost without its command deck, behind MAN GUN 1: its
+## guns that are off fire for whoever sits down (Defs.SOLO_STATION_STAYS_ON, the
+## rule of every ship); "" = all of them fire already.
+static func fires_by_hand(s: Node, seat: String) -> String:
+	if not no_command(s) or not Defs.SOLO_STATION_STAYS_ON or Autopilot.off_in(s) > 0.0:
+		return ""   # until they go off the count at the top has it
+	var guns: Array = range(s.types.size()).filter(func(i): return s.seat_of[i] == seat and s.hp[i] > 0.0 and Defs.MODULES[s.types[i]].has("weapon"))
+	if guns.all(func(i): return s.is_online(i)):
+		return ""
+	return ", it fires while you sit at it" if guns.size() == 1 else ", all %d guns fire while you sit there" % guns.size()
+
 
 static var _manned_at := []
 static var _manned := PackedByteArray()

@@ -259,7 +259,7 @@ func _draw() -> void:
 			_t(Vector2(hx, 57), "+%d a minute" % int(_rate(home)), DIM, 12)
 	var door := _outpost_to_enter(me)
 	if door != null:
-		_button(Rect2(W - 282, 45, 270, 21), "Walk into the Outpost: your Core's vault", func(): econ().arena.request_seat.rpc_id(1, door.ship_id, "crew"))
+		_button(Rect2(W - 282, 45, 270, 21), "Walk into the Outpost: your Core's vault", _walk_in.bind(door.ship_id))
 	draw_line(Vector2(12, 70), Vector2(W - 12, 70), Color(LINE, 0.6), 1.0)
 	var dy := _draw_dock(Rect2(12, 74, W - 24, DOCK_HIGH), me)   # in a fight the ships at your dock come first
 	_draw_categories(Rect2(12, 80 + dy, 160, 380))
@@ -1503,6 +1503,12 @@ func _draw_lack(r: Rect2, team: int, idx: int, design: String, lack: Dictionary,
 		_button(Rect2(r.end.x - wide - 4, r.position.y + 1, wide, 23), label, func(): econ().request_frame_rest.rpc_id(1, idx, design))
 	elif why != "":
 		_t(Vector2(r.end.x - wide - 4, r.position.y + 17), why, DIM, 12)
+
+
+## In you go, and the page is gone: nobody walks behind a shipyard (QA, 29 Dec).
+func _walk_in(base: int) -> void:
+	hud.close_panels()
+	econ().arena.request_seat.rpc_id(1, base, "crew")
 
 
 func _button(b: Rect2, label: String, f: Callable) -> void:
