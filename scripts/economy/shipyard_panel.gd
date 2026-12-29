@@ -288,8 +288,8 @@ func _draw() -> void:
 
 ## What the nearest Exchange pays for just now (vision 28 Dec): a notice board,
 ## not an order. Its own short words, no mark on any map, and only here.
-## On since v0.23: a delivery pays 3 times its goods, whole trips by hand brought 30
-## to 40 Scrip a minute (vision). Net.settings.contract_board = false or
+## On since v0.23 with a delivery at 3 times its goods: at 2.8 whole trips by hand brought
+## 28, 28 and 38 Scrip a minute, the mark is 30 to 40. Net.settings.contract_board = false or
 ## --off=contract_board takes it away; the Exchange's own page has the contracts either way.
 func _draw_board(r: Rect2, me: Dictionary) -> void:
 	load_said.clear()
