@@ -41,7 +41,7 @@ func _tries(name: String, way: String) -> void:
 	var mid := func(l: Array) -> String:
 		l.sort()
 		return "%.0f s" % l[l.size() / 2] if not l.is_empty() else "-"
-	print("HOLDS %-9s %-5s | tractor broken %d of %d (middle %s), inside 10 s %d | outran it %d (middle %s) | jumped out %d (middle %s) | alive at the end %d | lived %s | tractor left %d%% | held %d%% | farthest %d m" % [name, way,
+	print("HOLDS %-9s %-5s | tractor broken %d of %d (middle %s), inside the hold %d | outran it %d (middle %s) | jumped out %d (middle %s) | alive at the end %d | lived %s | tractor left %d%% | held %d%% | farthest %d m" % [name, way,
 		got.call("broke").size(), n, mid.call(got.call("broke")), got.call("broke").filter(func(t): return t <= 10.0).size(),
 		got.call("away").size(), mid.call(got.call("away")), got.call("jump").size(), mid.call(got.call("jump")), rows.filter(func(r): return r.alive).size(), mid.call(rows.map(func(r): return r.lived)),
 		roundi(100.0 * rows.reduce(func(x, r): return x + r.beam, 0.0) / n), roundi(100.0 * rows.reduce(func(x, r): return x + r.held, 0.0) / rows.reduce(func(x, r): return x + r.lived, 0.01)), rows.reduce(func(x, r): return x + r.far, 0.0) / n])
@@ -65,7 +65,7 @@ func _try(name: String, way: String, place: String) -> Dictionary:
 		by.set_module_hp(beam, 0.0)
 	by.tractor_on = key
 	by.tractor_mod = beam
-	by.tractor_time = Defs.TRACTOR_HOLD
+	by.tractor_time = Defs.TRACTOR_CATCH
 	var r := {"free": -1.0, "why": "never", "held": 0.0, "broke": -1.0, "away": -1.0, "alive": true, "hull": 1.0, "lived": 0.0, "grabs": 1, "pauses": [], "beam": 1.0, "far": 0.0, "jump": -1.0, "boost": 0.0}
 	var t0: float = arena._time
 	var limit := float(_arg("time", "45"))

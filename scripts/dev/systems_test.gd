@@ -3243,18 +3243,18 @@ func _tractor_rest() -> void:
 	_check(r[0] > 13.0 and r[2] == 0.0, "a ship with nobody aboard has no rest: it can be towed home (%.1f s)" % r[0])
 	a.tractor_on = ""
 	_occupy(b, "helm")
-	# Flown out of reach after 4 s: no rest, it can be caught again at once, for what is left.
-	r = await secs.call([a], 4.0)
-	_check(b.hold_left > 5.0 and b.hold_left < 7.0, "a held ship knows how long the hold still lasts (%.1f s after 4)" % b.hold_left)
+	# Flown out of reach after 2 s: no rest, it can be caught again at once, for what is left.
+	r = await secs.call([a], 2.0)
+	_check(absf(b.hold_left - (Defs.TRACTOR_CATCH - 2.0)) < 0.5, "a held ship knows how long the hold still lasts (%.1f s after 2)" % b.hold_left)
 	var at: Vector3 = b.global_position
 	b.global_position = a.global_position + (at - a.global_position).normalized() * 600.0
 	await _frames(20)
 	_check(a.tractor_on == "" and b.beam_rest == 0.0 and b.hold_left == 0.0, "flying out of a tractor's reach starts no rest (%.1f)" % b.beam_rest)
 	b.global_position = at
 	r = await secs.call([a, c], 12.0)
-	_check(r[0] > 5.0 and r[0] < 6.6 and r[2] > 29.0, "caught again it is held only for what is left, also by two frigates (%.1f s, rest %.1f)" % [r[0], r[2]])
+	_check(absf(r[0] - (Defs.TRACTOR_CATCH - 2.0)) < 0.5 and r[2] > 29.0, "caught again it is held only for what is left, also by two frigates (%.1f s, rest %.1f)" % [r[0], r[2]])
 	# Nobody takes it inside the 30 s; a friend's tow may.
-	_check(not grab.call(a) and not grab.call(c) and ShipSystems.beam_refused(a, b) > 20.0, "after a whole hold no enemy tractor takes the ship (%.1f s left)" % b.beam_rest)
+	_check(not grab.call(a) and not grab.call(c) and ShipSystems.beam_refused(a, b) > 15.0, "after a whole hold no enemy tractor takes the ship (%.1f s left)" % b.beam_rest)
 	c.team = b.team
 	_check(grab.call(c), "a friend's tractor may tow it all the same")
 	c.tractor_on = ""
@@ -3262,7 +3262,7 @@ func _tractor_rest() -> void:
 	r = await secs.call([a, c], b.beam_rest - 0.5)
 	_check(r[0] == 0.0, "nobody holds it for the whole of the 30 s (%.1f s held)" % r[0])
 	r = await secs.call([a], 12.0)
-	_check(r[0] > 9.0 and r[1] < 10.3, "after the rest it can be caught again, for one hold (%.1f s)" % r[0])
+	_check(absf(r[0] - Defs.TRACTOR_CATCH) < 0.5 and r[1] < Defs.TRACTOR_CATCH + 0.3, "after the rest it can be caught again, for one hold (%.1f s)" % r[0])
 	# Every screen reads both clocks, and a ship changed at the dock keeps them.
 	var cfg: Array = b.find_children("*", "MultiplayerSynchronizer", true, false)
 	_check(cfg.any(func(y): return y.replication_config.has_property(NodePath(".:hold_left")) and y.replication_config.has_property(NodePath(".:beam_rest"))) and "beam_rest" in Refit.SAME, "both clocks go to every screen")

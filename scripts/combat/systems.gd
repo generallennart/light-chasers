@@ -1151,7 +1151,7 @@ static func _tractor_grab(s: Node, i: int, dir: Vector3, w: Dictionary, arena: N
 		if _hold_counts(s, o, arena):
 			if Defs.game_time() - o.beam_last > Defs.TRACTOR_REST:
 				o.beam_held = 0.0   # long left alone: a new hold is a whole one
-			s.tractor_time -= o.beam_held
+			s.tractor_time = Defs.TRACTOR_CATCH - o.beam_held
 	if best == "":
 		# Only to the person who pressed: a bot's failed try, over and over,
 		# kept this line on the pilot's screen (QA r18b, 40 s).
@@ -1207,9 +1207,10 @@ static func _step_tractor(s: Node, delta: float, arena: Node) -> void:
 		if held.beam_rest > 0.0:
 			s.tractor_on = ""
 			return
-		held.beam_held = maxf(held.beam_held, Defs.TRACTOR_HOLD - s.tractor_time)
+		s.tractor_time = minf(s.tractor_time, Defs.TRACTOR_CATCH - held.beam_held)   # somebody came aboard a ship in tow
+		held.beam_held = maxf(held.beam_held, Defs.TRACTOR_CATCH - s.tractor_time)
 		held.beam_last = Defs.game_time()
-		held.hold_left = snappedf(maxf(0.1, Defs.TRACTOR_HOLD - held.beam_held), 0.1)
+		held.hold_left = snappedf(maxf(0.1, Defs.TRACTOR_CATCH - held.beam_held), 0.1)
 		if s.tractor_time <= 0.0:
 			held.beam_held = 0.0
 			held.beam_rest = Defs.TRACTOR_REST
