@@ -1097,13 +1097,15 @@ func _draw_way_out(ship: Node, cx: float, y: float) -> void:
 
 ## A fight or not, never both on one screen (vision, 28 Dec): cruise is refused
 ## with a foe in sight, too, and for some seconds after a fight.
+const IN_FIGHT := " (no cruise in a fight)"
+const ENEMY_NEAR := " (no cruise: enemy near)"
 func _why_no_cruise(ship: Node) -> String:
 	var g = arena.get("galaxy")
 	if g == null:
 		return ""
 	if ShipSystems.in_fight(ship, arena, true):
-		return " (no cruise in a fight)"
-	return " (no cruise: enemy near)" if g.in_fight(ship) else " (cruise is back in a moment)"
+		return IN_FIGHT
+	return ENEMY_NEAR if g.in_fight(ship) else " (cruise is back in a moment)"
 
 
 func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
@@ -1155,11 +1157,15 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 		elif bwhy != "":
 			bwhy = no_boost_words(bwhy)
 		if bwhy == "":
-			whites.append([shift, "BOOSTING" if ship.boosting else "boost" + _why_no_cruise(ship)])
+			var why := _why_no_cruise(ship)
+			# Who holds it down reads too why it does not cruise (29 Dec); in a fight that is plain.
+			whites.append([shift, "BOOSTING" + (why if why == ENEMY_NEAR else "") if ship.boosting else "boost" + why])
 		else:
 			greys.append([shift, bwhy.substr(0, 52)])
-	elif ship.cruise_state in [1, 2] and ShipSystems.in_fight(ship, arena, true):
-		whites.append([shift, "CRUISING, enemy near: let go, then %s boosts" % Keybinds.label("cruise").to_upper()])
+	elif ship.cruise_state in [1, 2] and _why_no_cruise(ship) in [IN_FIGHT, ENEMY_NEAR]:
+		# The same question the speed asks (galaxy.in_fight, 1500 m): CRUISING stood
+		# there at 16 m/s with an enemy 950 m off (flown, 29 Dec).
+		whites.append([shift, "NO CRUISE, enemy near: let go, then %s boosts" % Keybinds.label("cruise").to_upper(), Clarity.AMBER])
 	elif dust_words(ship, _in_dust(ship)) != "":
 		greys.append([shift, dust_words(ship, _in_dust(ship))])
 	elif _edge_blocked(ship):

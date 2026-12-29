@@ -696,16 +696,26 @@ func _draw() -> void:
 			lows.erase(g)
 		# The mark's room is kept free also while it does not stand: a gun wears one
 		# name in both states (vision, 28 Dec: GRAPPLE HOOK, then HOOK).
+		var kept := 0.0
 		if tail == "" and alive and on and not why.has(g) and not marked:   # (taken off already: HOOK read HO, 28 Dec)
-			room -= _font.get_string_size("NO ARC", HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 10.0
+			kept = _font.get_string_size("NO ARC", HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 10.0
+			room -= kept
+		var shells := 0.0
 		if tail == "" and not signs and not why.has(g):
-			room -= FabGear.draw_tile(self, _font, r, ship, g, Color(0.04, 0.05, 0.08) if on and c >= 1.0 and _calm_a < 0.5 else Color.WHITE)
+			shells = FabGear.draw_tile(self, _font, r, ship, g, Color(0.04, 0.05, 0.08) if on and c >= 1.0 and _calm_a < 0.5 else Color.WHITE)
+			room -= shells
 		for cand in [full_nm + tail, Defs.family(ship.types[g]).to_upper() + tail, tail.strip_edges() if short != "" else full_nm, short if short != "" else full_nm, full_nm, Defs.family(ship.types[g]).to_upper()]:
 			nm = cand
 			if _font.get_string_size(cand, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x <= room:
 				break
+		# Beside the special shells the short name may take the room kept for NO ARC;
+		# where even that is too little the shells say enough, and no name lies on them.
+		if shells > 0.0 and _font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x > room:
+			room += kept + 8.0   # (the tile's right margin is counted twice, here and in draw_tile)
+			if _font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x > room:
+				nm = ""
 		tiles_now[g] = nm
-		if _font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x > room:
+		if nm != "" and _font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x > room:
 			cut_now[g] = nm
 		else:
 			cut_now.erase(g)

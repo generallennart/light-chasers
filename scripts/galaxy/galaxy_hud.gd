@@ -2129,10 +2129,18 @@ func _draw_cores_on(sys_id: int, team: int, to_map: Callable) -> void:
 		# Outpost, or two Cores side by side (guard, 24 Dec).
 		var ww := TeamSign.ROOM + _font.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 4.0
 		var spot := Vector2(12, -4)   # its top left corner from p
+		var least := INF
 		if c.state != "home":
-			for q: Vector2 in [Vector2(12, -4), Vector2(12, 24), Vector2(12, -34), Vector2(-12 - ww, -4), Vector2(-12 - ww, 24), Vector2(-12 - ww, -34), Vector2(12, 54), Vector2(-12 - ww, 54), Vector2(12, -64), Vector2(-12 - ww, -64)]:
-				if not (_ml_used + _ship_icons).any(func(u: Rect2) -> bool: return u.intersects(Rect2(p + q, Vector2(ww, TeamSign.SIDE)))):
+			for q: Vector2 in [Vector2(12, -4), Vector2(12, 24), Vector2(12, -34), Vector2(-12 - ww, -4), Vector2(-12 - ww, 24), Vector2(-12 - ww, -34), Vector2(12, 54), Vector2(-12 - ww, 54), Vector2(12, -64), Vector2(-12 - ww, -64), Vector2(12, 84), Vector2(-12 - ww, 84), Vector2(12, -94), Vector2(-12 - ww, -94)]:
+				# None quite free (ore and wrecks all round an Outpost): where it covers
+				# least. It took the first then, on the Outpost's own sign (29 Dec).
+				var on := 0.0
+				for u: Rect2 in _ml_used + _ship_icons:
+					on += u.intersection(Rect2(p + q, Vector2(ww, TeamSign.SIDE))).get_area()
+				if on < least:
+					least = on
 					spot = q
+				if on <= 0.0:
 					break
 			if absf(spot.y + 4.0) > 1.0:   # not beside it: a line says whose words they are
 				draw_line(p, p + spot + Vector2(0.0 if spot.x > 0.0 else ww, TeamSign.SIDE * 0.5), Clarity.glow(int(t)), 1.0)

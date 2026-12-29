@@ -762,7 +762,7 @@ func _update_incoming() -> void:
 		if miss > mine.radius + 6.0 and m.get_meta("weapon") != "rocket" and not homes:
 			continue
 		incoming.append([t, ("DENSE " if m.get_meta("dense", false) else "") + Clarity.part_name(str(m.get_meta("weapon"))), str(m.get_meta("weapon"))])
-		shooters[m.get_meta("owner", 0)] = true
+		_hurts(int(m.get_meta("owner", 0)), str(m.get_meta("weapon")))
 		last_shooter = int(m.get_meta("owner", 0))
 		if int(m.get_meta("target", 0)) == mine.ship_id and rattles(str(m.get_meta("weapon"))):
 			_announce(m, t)
@@ -778,9 +778,14 @@ func _update_incoming() -> void:
 		if o.wind.size() > 4 and int(o.wind[4]) == mine.ship_id and o.team != mine.team and o.alive:
 			incoming.append([float(o.wind[0]), Clarity.part_name("halberd"), "halberd"])
 			_can_shield = Array(mine.shield_arc_hp).any(func(v): return v > Defs.SHIELD_LAYER)
-			shooters[id] = true
+			_hurts(id, "halberd")
 			last_shooter = id
 	incoming.sort()
+
+
+## Whose shots are on the way to us, with the damage they carry.
+func _hurts(id: int, weapon: String) -> void:
+	shooters[id] = float(shooters.get(id, 0.0)) + maxf(float(Defs.WEAPONS.get(weapon, {}).get("damage", 1.0)), 1.0)
 
 
 ## One warning line from the shot to where it strikes, fading out on the way

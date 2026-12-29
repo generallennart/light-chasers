@@ -143,6 +143,7 @@ const GW_PARTS := 14               # parts hit at the merger, at the centre (few
 const GW_DAMAGE := 160.0
 const BOSENOVA_GAP := [220.0, 480.0]
 const BOSENOVA_WARN := 20.0
+const STAR_TURNS := 0.6           # of it: the star itself turns, heard and told once
 const SEED_MINUTES := 7.0          # strange seed: minutes to convert a 20 km system (scales with size)
 const BOSON_POWER := 20.0          # shield HP/s per arc refilled inside a boson star
 const HALO_POWER := 10.0           # ... and in a lump of its halo
@@ -529,25 +530,28 @@ func _sync_seed_seen(key: String) -> void:
 	seed_seen[key] = true
 
 
-## Host: who has noticed a converting system: everyone once its star has
-## turned (60%), else a team once one of its ships is there.
+## Host: who has noticed a converting system: a team once one of its ships is
+## there, and everyone once its star has turned (STAR_TURNS), also who knew before:
+## from then on its wind eats ships.
 func _step_seeds() -> void:
 	for sys in seeds:
 		var s: Dictionary = galaxy.system(sys)
 		var p := seed_progress(s)
 		var teams: Array = []
-		if p >= 0.6:
-			teams = range(int(galaxy.data.teams))
+		if p >= STAR_TURNS:
+			teams = range(int(galaxy.data.teams)) if not _star_told.has(sys) else []
+			_star_told[sys] = true
 		else:
 			for ship in _ships_in(s):
 				if ship.team >= 0 and not ship.team in teams:
 					teams.append(ship.team)
 		for t in teams:
 			var key := "%d:%d" % [t, sys]
-			if seed_seen.has(key):
+			if not seed_seen.has(key):
+				_sync_seed_seen.rpc(key)
+			elif p < STAR_TURNS:
 				continue
-			_sync_seed_seen.rpc(key)
-			var text := ("The star of %s has turned to strange matter: the whole system is converting (%d %%)" if p >= 0.6 else "Our ships see %s turning into strange matter (%d %%)") % [s.name, int(p * 100.0)]
+			var text := ("The star of %s has turned to strange matter: the whole system is converting (%d %%)" if p >= STAR_TURNS else "Our ships see %s turning into strange matter (%d %%)") % [s.name, int(p * 100.0)]
 			for peer in arena.crew:
 				if arena.crew[peer].team == t:
 					arena._tile_notice_to(peer, "STRANGE MATTER", text)
@@ -562,7 +566,7 @@ func effects(s: Dictionary) -> Array:
 	elif s.type == "lone_bh":
 		e = e + ["lone"]
 	var sp := seed_progress(s)
-	if sp >= 0.6 and not "strangelets" in e:
+	if sp >= STAR_TURNS and not "strangelets" in e:
 		e = e + ["strangelets"]
 	if sp >= 1.0 and not "strange_bursts" in e:
 		e = e + ["strange_bursts"]
@@ -2360,6 +2364,7 @@ func _drop_free(s: Dictionary, n: int, near: float, far: float) -> void:
 ## Black holes eating worlds and stars: when one is torn apart, a flash, a
 ## debris storm and free matter for whoever is close (host).
 var _eaten: Dictionary = {}
+var _star_told: Dictionary = {}    # host: sys -> true, its star has turned and everyone was told
 var seeds: Dictionary = {}         # sys -> {at, dur, team}: strange seeds converting a system (synced)
 var seed_seen: Dictionary = {}     # "team:sys" -> true: that team knows (an ally saw it, or the star turned)
 

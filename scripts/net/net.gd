@@ -78,6 +78,9 @@ func _ready() -> void:
 		if a.begins_with("--off="):   # dev: a match without these (passive_money,...); the host's word reaches every client
 			for k in a.trim_prefix("--off=").split(",", false):
 				settings[k] = false
+		if a.begins_with("--on="):    # dev: the same the other way (contract_board)
+			for k in a.trim_prefix("--on=").split(",", false):
+				settings[k] = true
 	multiplayer.peer_connected.connect(_on_peer_connected)
 	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
 	multiplayer.connected_to_server.connect(_on_connected_to_server)
@@ -262,11 +265,26 @@ const SYNC_ROOM := 1350   # bytes, Godot's own: one packet on the wire
 ## friend's screen, and an Outpost under EMP fire for as long as parts were off
 ## (28 Dec). What is over the wire's size goes out in pieces. About 700 bytes
 ## for any ship, and per part up to: store 1, tile's air 1.3, off 1.25, starts
-## again 1, on 0.13, doors and charges.
-func make_room_for(parts: int) -> void:
+## again 1, on 0.13, doors and charges; 28 for each fire and each hole: a burning
+## Outpost stood still on a friend's screen from 26 of them on (QA, 29 Dec).
+func make_room_for(parts: int, burning := 0) -> void:
 	var api := multiplayer as SceneMultiplayer
 	if api != null and multiplayer.is_server():
-		api.max_sync_packet_size = maxi(api.max_sync_packet_size, 800 + 6 * parts)
+		api.max_sync_packet_size = maxi(api.max_sync_packet_size, 900 + 6 * parts + 32 * burning)
+
+
+## Host, a few times a second: room for what burns now, and no more. A packet
+## over the wire's size goes in pieces, and all is lost with one of them.
+func fit_room(ships: Dictionary) -> void:
+	var api := multiplayer as SceneMultiplayer
+	if api == null:
+		return
+	var need := SYNC_ROOM
+	for id in ships:
+		var s: Node = ships[id]
+		need = maxi(need, 900 + 6 * s.types.size() + 32 * (s.fires.size() + s.breaches.size() + 12))   # 12 more may catch fire until the next look
+	if api.max_sync_packet_size != need:
+		api.max_sync_packet_size = need
 
 
 func join(ip: String, port: int = GAME_PORT) -> Error:

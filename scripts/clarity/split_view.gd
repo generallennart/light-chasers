@@ -973,8 +973,7 @@ func _draw() -> void:
 			_card_frame(_card_last, _lock_a, _win_a)
 	else:
 		# Your ship's view: your parts and facing, brackets on every other ship.
-		_ship_parts(0, mine, font)
-		_facing(0, mine)
+		_ship_parts(0, mine, font)   # (no arrow for its nose: nobody could say what it meant, vision, 29 Dec)
 		_brackets(font)
 		_last_seen(font)
 		_own_header(font)
@@ -1020,7 +1019,7 @@ func _draw() -> void:
 				if covered and _project(i, hover_ship.global_transform * hover_ship.cell_pos(hit_tile)) != null:
 					boxes.append(Rect2(_project(i, hover_ship.global_transform * hover_ship.cell_pos(hit_tile)) - Vector2(r, r), Vector2(r, r) * 2.0))
 				var frac: float = hover_ship.hp[hover_tile] / hover_ship.max_hp[hover_tile]
-				var note := "click: fire   right click: declare for crew"
+				var note := "click: fire   right click: mark for crew"
 				if covered:
 					note = "COVERED from where you are: hits %s first" % Clarity.part_name(hover_ship.types[hit_tile]).to_upper()
 				if hit_shield:
@@ -1212,6 +1211,7 @@ func _other_hulls(t: Node) -> Array[Rect2]:
 	return out
 
 
+var target_name := Rect2()   # guard: the plate of the target's name in the big view
 var rings_drawn := []   # guard: [view, ship id, part] of this frame
 
 
@@ -2093,6 +2093,11 @@ func _simple_marks(font: Font) -> void:
 						var lr := Rect2(tr[0] - Vector2(6, 20), Vector2(tr[2] + 12.0, 27))
 						return not others.any(func(o: Rect2): return o.intersects(lr))
 					tries = tries.filter(bare) + tries.filter(func(tr): return not bare.call(tr))
+				# Then off the ring where your nose points: it lay on the word TARGET (vision, 29 Dec).
+				var ring := Clarity.nose_now()
+				if ring.has_area():
+					var free := func(tr: Array) -> bool: return not ring.grow(2.0).intersects(Rect2(tr[0] - Vector2(6, 20) + global_position, Vector2(tr[2] + 12.0, 27)))
+					tries = tries.filter(free) + tries.filter(func(tr): return not free.call(tr))
 				for tr in tries:
 					var sp: Vector2 = tr[0]
 					tt = tr[1]
@@ -2127,6 +2132,7 @@ func _simple_marks(font: Font) -> void:
 					placed = near < 170.0
 				# Nowhere near it, and the target window's title says the same: no
 				# name at the bracket, never one across other words.
+				target_name = Rect2(lp - Vector2(6, 20), Vector2(tw + 12.0, 27)) if placed else Rect2()
 				var told: bool = placed or not (_rects.size() > 1 and _holders[1].visible)
 				if not placed and told:
 					# Never under the target window: flip to the other side.
