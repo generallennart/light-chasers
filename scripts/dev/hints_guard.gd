@@ -3774,6 +3774,12 @@ func _rock_word() -> String:
 	var said: String = econ.view.hud.rock_said
 	await _snap("rock_word")
 	print("[hints] rock under the pointer at %s: '%s'" % [p, said])
+	var plate: Rect2 = econ.view.hud.rock_word_box
+	for o: Array in arena.match_rules._hud.ore_said.values():
+		if out == "" and plate.intersects(o[1]):
+			out = "'%s' lies under the words about the rock" % o[0]
+	if out == "" and not plate.has_area():
+		out = "the words about the rock have no plate"
 	get_viewport().warp_mouse(p - Vector2(0, p.y - 150.0))
 	_tab(false)
 	await _wait(0.4)
@@ -4740,6 +4746,8 @@ func _saw_keys() -> String:
 		out = "the row reads '%s' before and '%s' at the bite" % [said, ph.row_words]
 	elif absf(now.position.x - before.position.x) > 1.0 or absf(now.position.y - before.position.y) > 1.0:
 		out = "the keys moved: %s before, %s at the bite" % [before, now]
+	elif _ctl._volley_bar.head_now.contains("2/2 GUNS"):
+		out = "every gun can hit it, and the title counts them: '%s'" % _ctl._volley_bar.head_now
 	_me.target_id = 0
 	foe.queue_free()
 	arena.ships.erase(foe.ship_id)
@@ -8124,6 +8132,7 @@ func _every_page() -> String:
 		await RenderingServer.frame_post_draw
 		var ink := _grey_light(get_viewport().get_texture().get_image(), Rect2(PageWarn.said_at, r.position.y + 4.0, r.end.x - PageWarn.said_at - 8.0, r.size.y - 8.0))
 		var news := Clarity.notice_now()
+		var cut: Array = _ctl.walk_hud.chips_at.filter(func(q: Rect2) -> bool: return q.intersects(PageWarn.page_now())) + (_ctl._markers.names_said + _ctl._markers.edge_words.map(func(e: Array) -> Rect2: return e[1])).filter(func(q: Rect2) -> bool: return q.intersects(r))
 		var under: Array = [_ctl._incoming_back, _ctl._volley_label].filter(func(c: Control) -> bool: return c.is_visible_in_tree() and (not c is Label or c.text != ""))
 		pages[row[0]][1].call()
 		danger[0] = ""
@@ -8138,7 +8147,9 @@ func _every_page() -> String:
 		print("[hints] %s: '%s' at %s" % [what, said, r])
 		if out != "":
 			continue
-		if not said.begins_with(row[2]) or (" MORE" in said) != row[3]:
+		if not cut.is_empty():
+			out = "%s: words stick out from under the page or its line at %s" % [what, cut]
+		elif not said.begins_with(row[2]) or (" MORE" in said) != row[3]:
 			out = "%s: I read '%s'" % [what, said]
 		elif form != ("" if row[1] == "" else "triangle" if row[2].begins_with("THIS ROOM") else "octagon"):
 			out = "%s: the sign before '%s' is '%s'" % [what, said, form]
@@ -8233,6 +8244,8 @@ func _change_page() -> String:
 		var others: Array = page.fly_said.keys().filter(func(k: int) -> bool: return k != id)
 		var row_said: String = "?" if others.is_empty() else page.fly_said[others[0]]
 		print("[hints] %s: line '%s', button '%s', another ship's row '%s'" % [st, line, said, row_said])
+		if out == "" and (page.take_said.is_empty() or page.take_said.values().any(func(w: String) -> bool: return "…" in w)):
+			out = "%s: a ship's name is cut in TAKE A SHIP: %s" % [st, page.take_said]
 		if out == "" and not said.begins_with(row[1]):
 			out = "%s: where FLY IT stands the page says '%s'" % [st, said]
 		if out == "" and (row_said == "") != (st == "ready") and st != "it_fights":   # (that row's ship may lie at the base, too)
@@ -8485,6 +8498,8 @@ func _cut_words() -> String:
 			out = "Tandem, %s: keys %s, gun tiles %s, %d volleys" % [row[0], keys, shown[1], shots]
 		elif not row[3] and (shown[2].contains("READY - CLICK") != row[4] or keys.any(func(k: Array) -> bool: return (k[1] == 1.0) != row[4])):
 			out = "Tandem, %s: the bar says '%s', keys %s" % [row[0], shown[2], keys]
+		elif not row[4] and not row[3] and (shown[1].values().any(func(w: String) -> bool: return "BLOCKED" in w) or Clarity.gun_why == "blocked") != ("BLOCKED" in shown[2]):   # one reason (29 Dec: OUT OF ARC over BLOCKED BY OUR HULL)
+			out = "Tandem, %s: the bar says '%s', the sight says '%s'" % [row[0], shown[2], Clarity.gun_why]
 		if foe != null:
 			arena.ships.erase(foe.ship_id)
 			foe.queue_free()

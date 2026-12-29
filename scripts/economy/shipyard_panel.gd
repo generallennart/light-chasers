@@ -990,9 +990,12 @@ func _draw_take(r: Rect2, me: Dictionary) -> void:
 			if row.jumps == 0 and b.has_point(get_local_mouse_position()):
 				note = [b, fill_words(econ()._jump_cost(arena.ships[sid]), econ().docked_base(arena.ships[sid]) != null)]
 		var txt: String = row.text
+		if why != "" and _font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x > end - b.position.x - 20.0:
+			txt = row.short   # why you cannot have it says more than which seat it would be
 		while txt.length() > 4 and _font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x > end - b.position.x - 20.0:
 			txt = txt.trim_suffix("…").left(-1) + "…"
 		_t(b.position + Vector2(10, 18), txt, TEXT, 13)
+		take_said[sid] = txt
 		if why == "":
 			_hits.append([b, _fly.bind(sid, str(row.seat))])
 		y += TAKE_STEP
@@ -1032,6 +1035,7 @@ func not_yet(sid: int) -> String:
 
 
 var price_said := {}   # guard: design -> [{good: [number, short]}, it fits the card]
+var take_said := {}   # guard: ship id -> its name in TAKE A SHIP, as written
 var fly_said := {}   # guard: ship id -> what stands where one flies it
 
 static var _worth := {}   # ship id -> value of its design: counted once, the page is drawn every frame
@@ -1105,7 +1109,7 @@ static func take_rows(arena: Node, team: int, mine: int, parked: Array, tanks :=
 			continue
 		var words := take_words(s.design.name, seat)
 		rows[key] = {"ids": [id], "seat": seat, "parked": spare, "with": with, "value": _worth_of(s), "jumps": jumps,
-			"text": words + (", with %s" % with if with != "" else "")}
+			"text": words + (", with %s" % with if with != "" else ""), "short": str(s.design.name) + (", with %s" % with if with != "" else "")}
 	var out: Array = rows.values()
 	out.sort_custom(func(a, b):
 		var ra := 0 if a.with != "" else 2 if a.parked else 1

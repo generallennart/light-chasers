@@ -695,6 +695,7 @@ static func under_hud_row(r: Rect2, skip: Rect2) -> bool:
 ## Written by gun_sight each frame; the weapon bar reads it so it never says
 ## "CLICK TO FIRE" over an OUT OF ARC cross.
 static var gun_bears := true
+static var gun_why := "arc"   # and if not, why: "arc", "blocked", "slow"
 ## Where the gun sight's crosshair is drawn (labels keep off it).
 static var gun_sight_at := Vector2(-999, -999)
 ## The locked target's bracket on screen (markers.gd, each frame it draws).
