@@ -51,9 +51,9 @@ static func on(base: Node, arena: Node) -> bool:
 		base.set_meta("battle", st)
 	var now := Defs.game_time()
 	if now >= st.look:
-		if now > st.until:   # it is calm: the crew fills the guns nobody shoots with
+		if now > st.until:   # it is calm: the crew fills the guns that have not fired for a while, whoever sits there
 			for i in st.shells:
-				if not by_hand(base, i):
+				if now - float(st.get("shot", {}).get(i, -INF)) > STAY or not by_hand(base, i):
 					st.shells[i] = minf(SHELLS, st.shells[i] + maxf(now - float(st.get("fed", now)), 0.0) / REFILL)
 		st["fed"] = now
 		st.look = now + 0.5
@@ -173,6 +173,7 @@ static func volley(base: Node, i: int, arena: Node) -> float:
 	var left := float(st.shells.get(i, SHELLS))
 	var hand := PLAIN and by_hand(base, i)
 	st.get_or_add("plain", {})[i] = hand and left < 1.0
+	st.get_or_add("shot", {})[i] = Defs.game_time()
 	st.shells[i] = maxf(0.0, left - 1.0)
 	return 1.0 if hand or st.shells[i] >= 1.0 else SLOW
 

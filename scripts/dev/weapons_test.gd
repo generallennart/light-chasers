@@ -1351,9 +1351,12 @@ func _stations_check() -> void:
 		BattleStations.on(op, arena)
 		return snappedf(op.get_meta("battle").shells[roof[0]], 0.1)
 	var held: float = fed.call(20.0)
+	op.get_meta("battle").shot[roof[0]] = Defs.game_time() - BattleStations.STAY - 1.0   # still sits there, has not fired for a while
+	var rested: float = fed.call(20.0)
+	op.get_meta("battle").shells[roof[0]] = 0.0
 	arena.crew[1] = {"team": 0, "ship": 0, "seat": "", "walk": op.ship_id, "carry": 0, "hp": 100.0, "dead": 0.0}
 	var left: float = fed.call(20.0)
-	_check(held == 0.0 and left == snappedf(20.0 / BattleStations.REFILL, 0.1), "its shells come back once nobody sits there: %.1f, then %.1f after 20 s" % [held, left])
+	_check(held == 0.0 and rested == snappedf(20.0 / BattleStations.REFILL, 0.1) and left == rested, "its shells come back once nobody sits there or the gun has rested 20 s: firing %.1f, resting %.1f, empty seat %.1f after 20 s" % [held, rested, left])
 	hand = slow.call()
 	_check(hand == [[true, "laser_heavy"], [true, "laser_heavy"]], "left to the staff both are too slow again (%s)" % [hand])
 	arena.crew = keep
