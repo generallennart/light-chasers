@@ -16,9 +16,9 @@ jobs:
       max-parallel: 6
       matrix:
         include:
-          - {row: hand, seed: 4, ref: c19b038c9062bf93bd3db1978c04164c0e6a8b42}
-          - {row: hand, seed: 9, ref: c19b038c9062bf93bd3db1978c04164c0e6a8b42}
-          - {row: hand, seed: 7, ref: c19b038c9062bf93bd3db1978c04164c0e6a8b42}
+          - {row: hand, seed: 4, ref: 29daf23c4d81cb2bea72a192704a13f42c622946}
+          - {row: hand, seed: 9, ref: 29daf23c4d81cb2bea72a192704a13f42c622946}
+          - {row: hand, seed: 7, ref: 29daf23c4d81cb2bea72a192704a13f42c622946}
     steps:
       - uses: actions/checkout@v4
         with:
