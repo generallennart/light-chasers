@@ -161,10 +161,11 @@ var _pieces := 0        # pieces gone to
 var _on := 0.0          # s with the button on a bright piece
 var _at_rock := 0.0     # s before a rock in reach
 var _look := 0.0
+var _shot_of := 0
 
 func _aim(k: int, middle: Vector3) -> void:
 	var s = ship()
-	var cam: Camera3D = ctl()._camera
+	var see: Array = ctl().pilot_sight(s)
 	var dt := get_physics_process_delta_time()
 	if s.global_position.distance_to(arena.rocks[k][0]) - arena.rocks[k][1] > 60.0:
 		_hold(false)
@@ -176,29 +177,28 @@ func _aim(k: int, middle: Vector3) -> void:
 	var m: Dictionary = a.model(k)
 	if _piece < 0 or _piece >= m.pts.size() or not a.open(k, _piece) or _look <= 0.0:
 		var had := _piece
-		if _piece < 0 or _piece >= m.pts.size() or not a.open(k, _piece) or HandCut.under(arena, s, cam.global_position, (a.world_of(k, _piece) - cam.global_position).normalized(), "helm") != [k, _piece]:
+		if _piece < 0 or _piece >= m.pts.size() or not a.open(k, _piece) or HandCut.under(arena, s, see[0], (a.world_of(k, _piece) - see[0]).normalized(), "helm") != [k, _piece]:
 			_piece = -1
 			var least := INF
 			for j in m.pts.size():
 				if m.ore[j] != 1 or not a.open(k, j):
 					continue
-				var d: Vector3 = (a.world_of(k, j) - cam.global_position).normalized()
-				var off: float = ctl().sight_dir().angle_to(d)
-				if off < least and HandCut.under(arena, s, cam.global_position, d, "helm") == [k, j]:
+				var d: Vector3 = (a.world_of(k, j) - see[0]).normalized()
+				var off: float = see[1].angle_to(d)
+				if off < least and HandCut.under(arena, s, see[0], d, "helm") == [k, j]:
 					least = off
 					_piece = j
 		_look = 0.4
-		if _piece < 0 and Engine.get_process_frames() % 20 == 0:
-			var opens := range(m.pts.size()).filter(func(j): return m.ore[j] == 1 and a.open(k, j))
-			var seen := opens.map(func(j): return HandCut.under(arena, s, cam.global_position, (a.world_of(k, j) - cam.global_position).normalized(), "helm"))
-			print("[aim] cam %s view %s ship %s same %s split %s " % [cam.global_position, get_viewport().get_camera_3d().global_position, s.global_position, cam == get_viewport().get_camera_3d(), ctl()._split_on()] + "%d pieces, %d bright open, cam %.0f m, ship %.0f m off, lasers to nearest %.0f m, under %s" % [m.pts.size(), opens.size(), cam.global_position.distance_to(arena.rocks[k][0]), s.global_position.distance_to(arena.rocks[k][0]), opens.map(func(j): return (s.global_transform * s.cell_pos(HandCut.lasers(s, "helm")[0])).distance_to(a.world_of(k, j))).min() if not opens.is_empty() else -1.0, seen.slice(0, 4)])
+		if _pieces in [4, 5, 6] and _shot_of != _pieces:
+			_shot_of = _pieces
+			shot("aim%d" % _pieces)
 		if _piece >= 0 and _piece != had:
 			_pieces += 1
 	if _piece < 0:
 		_hold(false)
 		steer_to(middle)
 		return
-	_steer(ctl().sight_dir(), (a.world_of(k, _piece) - cam.global_position).normalized())
+	_steer(see[1], (a.world_of(k, _piece) - see[0]).normalized())
 	_hold(true)
 	if ctl()._cutting and HandCut.bright(econ, ctl().click_cuts(s, "helm")):
 		_on += dt
