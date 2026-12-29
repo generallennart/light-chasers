@@ -22,6 +22,7 @@ var _keep := false                # "Keep designing" was clicked for this troubl
 var _calm := 0.0
 var _hp := -1.0
 var _hurt_t := -100.0
+var _hp_of := 0
 var _clock := 0.0
 var _duck_t := 0.0
 var _last_ms := 0
@@ -258,9 +259,10 @@ func _watch(delta: float) -> void:
 		var now := 0.0
 		for h in s.hp:
 			now += maxf(h, 0.0)
-		if _hp >= 0.0 and now < _hp - 0.5:
+		if _hp >= 0.0 and now < _hp - 0.5 and _hp_of == s.get_instance_id():   # the yard put another in its place: no damage (QA, 29 Dec)
 			_hurt_t = _clock   # sun, nova, rocks: any damage counts, not only a foe's
 		_hp = now
+		_hp_of = s.get_instance_id()
 		bad = trouble(s)
 	else:
 		_hp = -1.0

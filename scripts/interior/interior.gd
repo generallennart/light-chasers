@@ -971,7 +971,10 @@ static func alarm_room(s: Node, tile: Vector3i) -> String:
 	if seat == "helm" and Defs.family(s.types[col[0]]) != "pd" and Defs.MODULES.get(s.types[col[0]], {}).has("weapon"):
 		return "PILOT GUNS ROOM"   # the ship bar's name for all of them
 	var name := place_name(s.types[col[0]])
-	return name if name.get_slice(" ", name.get_slice_count(" ") - 1) in PLACES else name + " ROOM"
+	var words := Array(name.split(" "))
+	if words.size() > 1 and words[-1] in ["S", "M", "L", "XL"]:
+		words.pop_back()   # "CONTROL ROOM L" is a place as well (QA, 29 Dec)
+	return name if words[-1] in PLACES else name + " ROOM"
 
 
 ## Names that are places by themselves; "BOARDERS IN THE LASER" was none (vision, 24 Dec).
