@@ -582,7 +582,7 @@ func _do(line: String) -> void:
 				me.system = int(a.economy.merchants.stations[0].sys)
 			else:
 				for q in a.ships.values():
-					if (q.alive or Hulk.is_wreck(q)) and (w[1] == "nest" and str(q.design.get("name", "")).to_lower().contains("nest") or w[1] == "post" and FieldPost.is_post(q)):
+					if (q.alive or Hulk.is_wreck(q)) and (w[1] == "nest" and str(q.design.get("name", "")).to_lower().contains("nest") or w[1] == "post" and FieldPost.is_post(q) or w[1] == str(q.design.get("name", "")).to_lower()):
 						at = q.global_position
 						me.system = q.system
 			var way := Vector3(0, 0.12, 1).normalized().rotated(Vector3.UP, deg_to_rad(n.call(3)))
@@ -590,6 +590,11 @@ func _do(line: String) -> void:
 			me.global_basis = Basis.looking_at(-way, Vector3.UP).rotated(Vector3.UP, deg_to_rad(n.call(4) if w.size() > 4 else 0.0))
 			me.velocity = Vector3.ZERO
 			print("[drive] see ", w[1], " ", at)
+		"bare":   # bare NAME: a still of space alone, no plate, no word
+			for q in get_tree().root.find_children("*", "Control", true, false):
+				if q.get("_subs") is Array and q.get("_holders") is Array:
+					await RenderingServer.frame_post_draw
+					q._subs[0].get_texture().get_image().save_png("%s/%s.png" % [dir, w[1]])
 		"yaw":   # my ship turns by so many degrees
 			_who(_arena(), "me").rotate_y(deg_to_rad(n.call(1)))
 			_who(_arena(), "me").velocity = Vector3.ZERO
