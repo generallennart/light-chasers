@@ -51,6 +51,15 @@ func _ready() -> void:
 		if b[0] == "Leave match":
 			_leave_btn = btn
 	_panel.visible = false
+	# The match behind it steps back: no line of it reads on past the menu's sides.
+	var veil := ColorRect.new()
+	veil.name = "Veil"
+	veil.color = Color(0.01, 0.015, 0.03, 0.62)
+	veil.set_anchors_preset(Control.PRESET_FULL_RECT)
+	veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	veil.visible = false
+	add_child(veil)
+	_panel.visibility_changed.connect(func(): veil.visible = _panel.visible or _list != null and _list.visible)
 	if TestFlight.on():
 		TestFlight.way_back(self)
 	add_child(_panel)
@@ -120,6 +129,7 @@ func _process(delta: float) -> void:
 ## Every sheet, three columns, Back at the foot.
 func _build_list(sb: StyleBox) -> void:
 	_list = PanelContainer.new()
+	_list.visibility_changed.connect(func(): get_node("Veil").visible = _panel.visible or _list.visible)
 	_list.add_theme_stylebox_override("panel", sb)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 10)

@@ -68,7 +68,7 @@ static func left_line(who: String) -> String:
 
 func _process(delta: float) -> void:
 	_clock += delta
-	if _clock < 0.5 or not arena.match_rules:
+	if _clock < 0.5 or not arena.match_rules or LoadingScreen.active != null:
 		return
 	var dt := _clock
 	_clock = 0.0
@@ -77,7 +77,8 @@ func _process(delta: float) -> void:
 	var here := {}
 	for t in teams.size():
 		for p in teams[t]:
-			here[p[0]] = [p[1], t]
+			if p[0] == me or not arena.crew[p[0]].get("asleep", false):   # still choosing on their cover
+				here[p[0]] = [p[1], t]
 	if not here.has(me):
 		return
 	if not _me_said:
