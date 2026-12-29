@@ -1228,6 +1228,12 @@ func _process(delta: float) -> void:
 	var vs := system(view_system)
 	if LightEcho.here(vs) and phenomena:
 		LightEcho.shade(_roots[view_system], vs, phenomena.clock())
+	if vs.has("ash") and phenomena and DisplayServer.get_name() != "headless":
+		var af := _roots[view_system].get_node_or_null("AshFront") as AshFront
+		if af == null:
+			af = AshFront.make(vs)
+			_roots[view_system].add_child(af)
+		af.update(self, phenomena.clock())
 	if RockRing.here(vs) and phenomena and DisplayServer.get_name() != "headless":
 		RockRingArt.show_in(_roots[view_system], vs, phenomena.clock())
 	if vs.get("turns", false) and _centre_nodes.has(view_system):
@@ -1599,7 +1605,7 @@ func _update_void() -> void:
 	var shots := {}
 	var renew: bool = Defs.game_time() >= _void_next
 	for s in arena.ships.values():
-		if not s.alive or s.stowed or s.design.get("base", false) or not (VoidSight.here(system(ship_system(s))) or VoidSight.in_ore(self, s)):
+		if not s.alive or s.stowed or s.design.get("base", false) or not (VoidSight.here(system(ship_system(s))) or VoidSight.in_cover(self, s)):
 			continue
 		var left := VoidSight.shot_left(self, s)
 		if left > 0.0:

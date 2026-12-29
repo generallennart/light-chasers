@@ -38,9 +38,14 @@ static func in_ore(g, ship: Node) -> bool:
 	return BeltField.in_ore(s, ship.global_position - s.get("offset", Vector3.ZERO))
 
 
+## Somewhere that hides a silent ship at any speed (the clusters, a flare star's ash)?
+static func in_cover(g, ship: Node) -> bool:
+	return in_ore(g, ship) or AshFront.holds(g, ship)
+
+
 ## What gives this ship away: "" (nothing), "cruising", "fast", "fired" or "mined".
 static func loud(g, ship: Node) -> String:
-	if in_ore(g, ship):
+	if in_cover(g, ship):
 		return "" if shot_left(g, ship) <= 0.0 else "mined" if by_laser(g, ship) else "fired"
 	if ship.velocity.length() > SLOW:
 		return "cruising" if int(ship.get("cruise_state")) == 2 else "fast"
@@ -51,7 +56,7 @@ static func loud(g, ship: Node) -> String:
 static func shot_left(g, ship: Node) -> float:
 	if g.multiplayer.is_server():
 		var last := float(ship.get_meta("last_fire", -100.0))
-		if in_ore(g, ship):
+		if in_cover(g, ship):
 			last = maxf(last, float(ship.get_meta("last_mine", -100.0)))
 		return maxf(0.0, SHOT - (Defs.game_time() - last))
 	return maxf(0.0, absf(float(g.void_shots.get(ship.ship_id, 0.0))) - Defs.game_time())
@@ -70,6 +75,8 @@ static func limit(g, ship: Node) -> float:
 		return INF
 	if in_ore(g, ship):
 		return ORE_SIGHT if loud(g, ship) == "" else INF
+	if AshFront.holds(g, ship):
+		return Phenomena.SOOT_SIGHT if loud(g, ship) == "" else INF
 	if not here(g.system(g.ship_system(ship))):
 		return INF
 	return UNSEEN if loud(g, ship) == "" else INF
@@ -92,7 +99,7 @@ static func reach(g, ship: Node) -> float:
 ## The pilot's line for the plate at the top, "" outside the void (words and
 ## place agreed with the HUD 24 Dec).
 static func line(g, rules, ship: Node) -> String:
-	if not here(g.system(g.ship_system(ship))) and not in_ore(g, ship):
+	if not here(g.system(g.ship_system(ship))) and not in_cover(g, ship):
 		return ""
 	if rules != null and rules.has_method("carried_core") and rules.carried_core(ship.ship_id) >= 0:
 		return "SEEN BY ALL · you carry a Core"
