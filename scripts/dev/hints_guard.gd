@@ -4030,7 +4030,9 @@ func _one_word() -> String:
 		foe.breaches.clear()
 		await _wait(1.0)
 		var hit := false
-		for go in 3 if ready else 1:   # a full machine drops a click or a bolt now and then: only three misses in a row are one
+		# At 5 degrees the bolts bend only onto the foe's nearest edge, and their own
+		# scatter carries more than half the volleys past it: ten in a row are a fault.
+		for go in 10 if ready else 1:
 			for _k in 60:
 				if _ctl.seat_charge(_me, "helm") >= 1.0:
 					break
