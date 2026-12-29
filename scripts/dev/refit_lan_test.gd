@@ -40,6 +40,7 @@ func _seen() -> void:
 
 
 var _watch := 0
+var _seen_last := 0
 var _ready_there := false
 
 
@@ -79,7 +80,22 @@ func _host() -> void:
 			await _end("the friend is no longer aboard: %s" % [arena.crew.get(pal)])
 			return
 		await _wait(3.0)
-	await _end("")
+	Refit.swap(arena, id, DesignLib.get_design("Citadel").duplicate(true))   # another drawing: its doors, on both sides
+	var wrong := _doors_wrong(arena.ships[id])
+	await _wait(5.0)
+	await _end(wrong)
+
+
+## The doors of the drawing, each with a state, and a way to every room.
+func _doors_wrong(s: Node) -> String:
+	var plan := Doorways.of_design(s.design)
+	var want: Dictionary = ShipInterior.default_doors(s)
+	if s.door_set.size() != plan.size() or not s.door_set.has_all(plan) or s.doors.size() != want.size() or not s.doors.has_all(want.keys()):
+		return "doors: %d of %d in the drawing, %d of %d with a state" % [s.door_set.size(), plan.size(), s.doors.size(), want.size()]
+	var floor: Array = ShipInterior.tiles(s).keys().filter(func(t): return ShipInterior.walkable(s, t))
+	var go: int = ShipInterior.reachable(s, floor[0]).size()
+	print("REFITLAN changed into a Citadel: %d doors, %d of %d tiles to walk" % [plan.size(), go, floor.size()])
+	return "" if go == floor.size() else "%d of %d tiles can be walked to" % [go, floor.size()]
 
 
 func _process(delta: float) -> void:
@@ -143,10 +159,16 @@ func _client() -> void:
 		if arena.ships[_watch].position.distance_to(at) > 5.0:
 			bad.append("it stands %.0f m away" % arena.ships[_watch].position.distance_to(at))
 		print("REFITLAN round %d: %d frames without a ship, longest frame %.0f ms" % [round, _gone, _worst * 1000.0])
+		_seen_last = _watch
 		_watch = 0
 		if _gone > 0:
 			bad.append("%d frames without a ship" % _gone)
 		if not bad.is_empty():
 			await _end("round %d:\n  " % round + "\n  ".join(bad))
 			return
-	await _end("")
+	var was: int = arena.ships[_seen_last].cells.size() if arena.ships.has(_seen_last) else 0
+	if not await _until(func(): return arena.ships.has(_seen_last) and arena.ships[_seen_last].cells.size() != was, 15.0):
+		await _end("the other drawing never came")
+		return
+	await _wait(1.5)
+	await _end(_doors_wrong(arena.ships[_seen_last]))

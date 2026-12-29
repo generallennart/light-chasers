@@ -971,7 +971,10 @@ static func alarm_room(s: Node, tile: Vector3i) -> String:
 	if seat == "helm" and Defs.family(s.types[col[0]]) != "pd" and Defs.MODULES.get(s.types[col[0]], {}).has("weapon"):
 		return "PILOT GUNS ROOM"   # the ship bar's name for all of them
 	var name := place_name(s.types[col[0]])
-	return name if name.get_slice(" ", name.get_slice_count(" ") - 1) in PLACES else name + " ROOM"
+	var words := Array(name.split(" "))
+	if words.size() > 1 and words[-1] in ["S", "M", "L", "XL"]:
+		words.pop_back()   # "CONTROL ROOM L" is a place as well (QA, 29 Dec)
+	return name if words[-1] in PLACES else name + " ROOM"
 
 
 ## Names that are places by themselves; "BOARDERS IN THE LASER" was none (vision, 24 Dec).
@@ -2711,7 +2714,7 @@ func _process(delta: float) -> void:
 		var broken := false
 		for i in layout[t]:
 			fresh = minf(fresh, now - ship.hit_time[i])
-			if ship.hp[i] <= 0.0 and not is_structure(ship.types[i]):
+			if ship.hp[i] <= 0.0 and not is_structure(ship.types[i]) and not RefitYard.unmade(ship, i):
 				broken = true
 		var n: Dictionary = _tile_nodes[t]
 		var flash := clampf(1.0 - fresh / 0.6, 0.0, 1.0)
@@ -2793,6 +2796,10 @@ func _process(delta: float) -> void:
 			continue
 		var frac: float = ship.hp[i] / ship.max_hp[i]
 		var online: bool = _seen_on(i) and not dev_off.has(i)
+		var unmade: bool = frac < 1.0 and RefitYard.unmade(ship, i)
+		if unmade:   # dark and whole: nothing in it is broken
+			frac = 1.0
+			online = false
 		var burning: bool = ship.wreck >= 0.0 and not room_off(i) and frac > 0.0
 		# (Not the short dip of a hit: that stays with the lamps.)
 		m.machine["room_light"] = (1.0 - ALERT_DIM * _alert)
@@ -2864,7 +2871,7 @@ func _process(delta: float) -> void:
 				(kd.mat as StandardMaterial3D).albedo_color.a *= left
 		var was_on: bool = m.get("on", online and frac > 0.0)   # first seen dark: it is not going off now
 		var on_now: bool = online and frac > 0.0
-		if was_on and not on_now and detail >= 2 and not SelfSound.says_off(ship) and not _blown_off(i):
+		if was_on and not on_now and detail >= 2 and not SelfSound.says_off(ship) and not SeatFirst.says_off(ship, i) and not _blown_off(i):
 			Sfx.power_off((m.machine.root as Node3D).global_position)
 		m["on"] = on_now
 		# The three FTL states stay apart: broken = wrench + sparks.
@@ -2893,6 +2900,8 @@ func _process(delta: float) -> void:
 			status = "BREAKING UP"
 		if frac > 0.0 and not online:
 			status = "OFF: needs more crew"
+		if unmade:
+			status = "NOT BUILT YET"
 		_set_status(m.label, status)
 
 

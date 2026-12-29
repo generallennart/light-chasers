@@ -9,7 +9,7 @@ bad=0
 for k in heart brain; do
   "$GODOT" --headless --path "$ROOT" -- --host --scenario=1 --bots=0 --my-ship=Ranger --enemy-ship=Ranger --name=HostBot --end-test=$k > /tmp/lc_end_host_$k.log 2>&1 &
   HOST=$!
-  sleep 3
+  sleep ${LAN_WAIT:-3}   # the host is up (a busy machine needs more)
   timeout 100 "$GODOT" --headless --path "$ROOT" -- --join=127.0.0.1 --name=ClientBot --end-test=$k --end-guest > /tmp/lc_end_client_$k.log 2>&1
   kill $HOST 2>/dev/null; wait $HOST 2>/dev/null
   grep -h "^END" /tmp/lc_end_host_$k.log /tmp/lc_end_client_$k.log

@@ -244,22 +244,31 @@ static func _fills(parent: Node, sun_dir: Vector3) -> void:
 	rim.light_specular = 0.95   # below the star's: starlight.gdshaderinc knows the star by it
 	rim.light_energy = 0.8   # shadow sides keep their panels at range (art review 2026-12-09)
 	parent.add_child(rim)
-	rim.look_at_from_position(Vector3.ZERO, sun_dir + Vector3(0, 0.3, 0), Vector3.UP)
 	# Two weak side fills across the star light: a ship's faces that look
 	# away from both star and rim are lit too, so from any view the hull
 	# reads as one shape instead of lit tops floating over black gaps.
-	var side := sun_dir.cross(Vector3.UP)
-	if side.length() < 0.1:
-		side = Vector3.RIGHT
-	side = side.normalized()
-	for sgn in [1.0, -1.0]:
+	for k in 2:
 		var fill := DirectionalLight3D.new()
-		fill.name = "FillLight"
+		fill.name = "FillLight%d" % k   # (two of one name: the second is renamed, set_mood missed it and it stayed for good)
 		fill.light_color = Color(0.62, 0.64, 0.7)
 		fill.light_energy = 0.42
 		fill.light_specular = 0.0
 		parent.add_child(fill)
-		fill.look_at_from_position(Vector3.ZERO, -side * sgn + Vector3(0, -0.25, 0), Vector3.UP)
+	turn_fills(parent, sun_dir)
+
+
+## They stand against the star, wherever it is seen from (sun_dir: towards it). In a
+## system the star stays and you move: left where they were, the side away from the
+## star was plain black in most places.
+static func turn_fills(parent: Node, sun_dir: Vector3) -> void:
+	var rim := parent.get_node_or_null("RimLight") as DirectionalLight3D
+	if rim == null:
+		return
+	rim.look_at_from_position(Vector3.ZERO, sun_dir + Vector3(0, 0.3, 0), Vector3.UP)
+	var side := sun_dir.cross(Vector3.UP)
+	side = Vector3.RIGHT if side.length() < 0.1 else side.normalized()
+	for k in 2:
+		(parent.get_node("FillLight%d" % k) as DirectionalLight3D).look_at_from_position(Vector3.ZERO, side * (-1.0 if k == 0 else 1.0) + Vector3(0, -0.25, 0), Vector3.UP)
 
 
 ## Galaxy: swap the sky and fills for another system type (the old ones are
