@@ -211,10 +211,21 @@ static func fixed_shown(row: Array) -> bool:
 
 ## The letter the keyboard prints on this spot (a German Z spot says Y).
 static var layout := {}   # a guard's own keyboard: spot -> letter
+static var _printed := {}   # spot -> letter, this second
+static var _asked := -1
 static func _letter(k: int) -> int:
 	if layout.has(k):
 		return layout[k]
-	return DisplayServer.keyboard_get_keycode_from_physical(k as Key) if DisplayServer.get_name() != "headless" else k
+	if DisplayServer.get_name() == "headless":
+		return k
+	# The hints ask some 200 times a frame. Asked anew each second: the player may switch the keyboard's language.
+	var now := Time.get_ticks_msec() / 1000
+	if now != _asked:
+		_asked = now
+		_printed.clear()
+	if not _printed.has(k):
+		_printed[k] = DisplayServer.keyboard_get_keycode_from_physical(k as Key)
+	return _printed[k]
 
 
 ## The fixed key an action would meet on this spot, [] when none.

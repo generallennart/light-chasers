@@ -94,9 +94,7 @@ var online_bits: PackedByteArray = []:
 		online_bits = v
 		if not multiplayer.is_server():
 			_unpack_online()
-		# Offline parts look powered down (repaint only when this changes).
-		for i in _mats.size():
-			_paint(i)
+		_look_again()   # offline parts look powered down
 ## Pilot's priority preset (index into Defs.CP_MODES), synced.
 var cp_mode := 0
 ## Host: players and seat bots aboard (the arena sets it every tick). Synced.
@@ -184,7 +182,11 @@ var door_bytes: PackedByteArray = []:
 			_unpack_doors()
 
 # Workstream D (scripts/combat/systems.gd). Host state, synced where noted.
-var mag_dead := false                   # stands in a magnetar's field (MagField, every peer): what it kills is off
+var mag_dead := false:                  # stands in a magnetar's field (MagField, every peer): what it kills is off
+	set(v):
+		if v != mag_dead:
+			mag_dead = v
+			_look_again()
 var ion_t: PackedFloat32Array = []      # seconds each part stays switched off
 var ion_free: PackedFloat32Array = []   # host: game time from which a shot can switch it off again
 var ion_emp: PackedByteArray = []       # what did it: ShipSystems.OFF_BY
@@ -193,8 +195,7 @@ var ion_bytes: PackedByteArray = []:    # synced: ion_t in tenths of a second
 		ion_bytes = v
 		if is_inside_tree() and not multiplayer.is_server():
 			_unpack_ion()
-		else:
-			_repaint_all()
+		_look_again()
 ## synced: attach part -> [tile, tear-off progress, age, part, owner id, [cluster parts], seconds on]
 var hacks: Dictionary = {}:
 	set(v):
@@ -384,6 +385,36 @@ func setup(data: Dictionary) -> void:
 	JumpSpinup.attach(self)   # art: the drive spinning up shows on the ship
 	RcsPuffs.attach(self)     # art: manoeuvring jets puff when strafing/braking/turning
 	_build_sync()
+
+
+func _ready() -> void:
+	if not multiplayer.is_server():
+		_ask_parts.rpc_id(1)
+
+
+## A friend who comes in the middle of a match gets every ship as it was built.
+## What was shot, lost, rebuilt or taken since is told ship by ship.
+@rpc("any_peer", "reliable")
+func _ask_parts() -> void:
+	if multiplayer.is_server():
+		_tell_parts.rpc_id(multiplayer.get_remote_sender_id(), hp, ghost, lost, ruin_shown, team, int(get_meta("built_by", -1)))
+
+
+@rpc("authority", "reliable")
+func _tell_parts(h: PackedFloat32Array, holes: PackedByteArray, gone: PackedByteArray, ruin: PackedByteArray, t: int, built: int) -> void:
+	if h.size() != types.size():
+		return
+	for i in types.size():
+		if ghost[i] and not holes[i] and i < design.cells.size():
+			design.cells[i][7] = false   # the crew built it (set_module_hp)
+	hp = h
+	ghost = holes
+	lost = gone
+	ruin_shown = ruin
+	if built >= 0:
+		set_meta("built_by", built)
+	set_team(t)
+	_look_again()
 
 
 ## Economy's carry layer: how many rounds gun i still takes, and loading them.
@@ -872,9 +903,45 @@ func _pad_paint(hull: Color, t: int) -> StandardMaterial3D:
 	return _pad_mats[hull]
 
 
+## What part i's look hangs on: all that _paint, the sign and the far hull read.
+func _look_of(i: int) -> int:
+	return hash([hp[i], ghost[i], ruin_frac(i), _worn[i], team, _view_team, _view_mine, types[i], _hides(i),
+		wreck >= 0.0, ShipSystems.disabled(self, i), is_online(i)])
+
+
+var _looks: PackedInt64Array = []   # part -> _look_of when it was last painted
+var _look_key := 0
+
+
+## State has come: paint the parts that look different from what was painted
+## last. A friend's computer gets the state 30 times a second, nearly always
+## the same. What _paint reads belongs in _look_of and in the key here.
+func _look_again() -> void:
+	var n := mini(_mats.size(), types.size())
+	if n == 0:
+		return
+	for k in hacks:   # their seconds run in place
+		for i in hacks[k][5]:
+			if i < n and hp[i] > 0.0 and not ghost[i] and ShipSystems.disabled(self, i):
+				OffLines.of(self).mark(i)
+	var key := hash([online_bits, ion_bytes, hp, ghost, lost, ruin_shown, _worn, team, _view_team, mag_dead, wreck >= 0.0, types, _hacks_shown])
+	if key == _look_key and _looks.size() == _mats.size():
+		return
+	_look_key = key
+	for i in n:
+		if i >= _looks.size() or _looks[i] != _look_of(i):
+			_paint(i)
+		elif hp[i] > 0.0 and not ghost[i] and ShipSystems.disabled(self, i):
+			OffLines.of(self).mark(i)   # a second hit made it longer
+	_far_lamps_follow_power()
+
+
 ## One module's look: team colour, darker when damaged, a black crumpled
 ## wreck when broken (it stays visible so everyone sees what was lost).
 func _paint(i: int) -> void:
+	if _looks.size() != _mats.size():
+		_looks.resize(_mats.size())
+	_looks[i] = _look_of(i)
 	if _far_hull:
 		_far_hull.mark(i)
 	if _sign:
@@ -2286,8 +2353,6 @@ func _unpack_ion() -> void:
 	for i in n:
 		ion_t[i] = ion_bytes[i] / 10.0 if i < ion_bytes.size() else 0.0
 		ion_emp[i] = ion_bytes[n + i / 4] >> (i % 4 * 2) & 3 if n + i / 4 < ion_bytes.size() else 0
-	for i in mini(_mats.size(), types.size()):
-		_paint(i)
 
 
 ## Working command parts (helm, bridge, command deck).
