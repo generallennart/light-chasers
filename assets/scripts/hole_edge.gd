@@ -30,6 +30,8 @@ static func mark(s: Node, i: int) -> void:
 		e = HoleEdge.new()
 		e.name = "HoleEdge"
 		e.ship = s
+		# Lost while somebody walks in the opened ship: only the window outside sees it.
+		e.layers = Clarity.LAYER_OUTSIDE if s.get("_cutaway") != null and s._cutaway != -999 else 1
 		s.set_meta("hole_edge", e)
 		s.add_child(e)
 	if s.part_gone(i) != e._born.has(i):
