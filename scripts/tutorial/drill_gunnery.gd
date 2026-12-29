@@ -168,9 +168,11 @@ func _spawn_hull() -> void:
 	var s := my_ship()
 	var f: Vector3 = -s.global_basis.z
 	f.y = 0.0
-	var old := ship_of("drone")
-	if old != null:   # what is left of the drone goes out of the picture
-		place(old, old.global_position + f.normalized() * 4000.0)
+	# What is left of the drone, and your team's shuttle that came to look, leave
+	# the line of fire.
+	for o in arena.ships.values():
+		if o != s and not o.design.get("base", false) and arena.same_space(s, o) and o.global_position.distance_to(s.global_position) < 2000.0:
+			place(o, o.global_position - f.normalized() * 6000.0)
 	s.target_id = 0
 	s.target_module = -1
 	Net.players[FRIEND] = "Anna"
@@ -216,6 +218,10 @@ func _engine_gone() -> bool:
 func seat_input(s: Node, seat: String) -> bool:
 	if s == my_ship() and seat == "helm" and tut.lesson == self and not tut.free_play and tut.step().get("id", "") == "part":
 		s.inputs[seat] = {"volley": _joined}
+		return true
+	if my_ship() != null and s != my_ship() and s.team == my_ship().team and tut.lesson == self and not tut.free_play and tut.step().get("id", "") == "part":
+		s.inputs[seat] = {}
+		s.velocity = Vector3.ZERO   # your team's other ships wait where they are
 		return true
 	return super.seat_input(s, seat)
 
