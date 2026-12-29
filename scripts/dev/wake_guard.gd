@@ -10,6 +10,7 @@ extends Node
 var rules: Node
 var g: Node
 var _bad := 0
+var SETTLE := int(OS.get_environment("SETTLE")) if OS.has_environment("SETTLE") else 46   # frames until the fog has closed (1.5 s of game time)
 var DT := 1.0 / 60.0
 
 
@@ -375,6 +376,21 @@ func _bet(s: Dictionary) -> void:
 	print("WAKE BET" + (" NEAR GATE" if OS.get_environment("NEAR") == "1" else "") + " seed %d star %d try %s %s, %s: ore home %.0f, cut for %.0f s (%s), saw him after %.0f s, miner %s hull %.0f %%, hunter %s%s" % [int(g.data.seed), i, OS.get_environment("TRY"), "LIGHT x%s" % String.num(WakeStar.ore_k, 1) if light else "DARK", "guard " + who if who != "" else "alone", have, got if goes else t, why, saw, "lives" if m.alive else "LOST", 100.0 * m.health_fraction() if m.alive else 0.0, "none" if foe == "none" else "lives" if is_instance_valid(h) and h.alive else "LOST", "" if b == null else ", guard " + ("lives" if is_instance_valid(b) and b.alive else "LOST")] + ("" if not wakes else ", light after %.0f s" % shone))
 
 
+## The names in space and the lines at the top gone; the view itself and the ship's bars stay.
+func _no_plates(n: Node) -> void:
+	for c in n.get_children():
+		if c is CanvasLayer:
+			continue
+		if c is SubViewportContainer or c is TextureRect and (c as TextureRect).texture is ViewportTexture:
+			continue
+		if not c.find_children("*", "SubViewportContainer", true, false).is_empty() or c.find_children("*", "TextureRect", true, false).any(func(r: Node) -> bool: return (r as TextureRect).texture is ViewportTexture):
+			_no_plates(c)
+			if c is CanvasItem:
+				(c as CanvasItem).self_modulate.a = 0.0
+		elif c is CanvasItem:
+			(c as CanvasItem).visible = false
+
+
 ## The bots' own fighting hand, and nothing else of theirs: left to itself a bot flew
 ## off on an errand of its team's in the middle of the fight (29 Dec).
 func _fight(s: Node, foe: Node) -> bool:
@@ -444,33 +460,29 @@ func _look(s: Dictionary) -> void:
 		"gate": [gate * 0.985 + Vector3.UP * 200.0, w.at],
 		"high": [w.at + out * 10000.0 + Vector3.UP * 70000.0, w.at]}
 	var want := OS.get_environment("SPOTS")
-	if OS.get_environment("FLASH") != "":   # how much brighter or darker the whole picture gets from one frame to the next (--fixed-fps 30)
+	if OS.get_environment("FLASH") != "":   # its waking and its falling asleep, frame by frame, for tools/wake_flash.sh (--fixed-fps 30)
 		var at: Array = spots[OS.get_environment("FLASH")]
-		w["t0"] = ph.clock() + 3.0
-		w["told"] = w.t0
-		var was := -1.0
-		var most := 0.0
-		var worst := 0.0
-		var lo := 1.0
-		var hi := 0.0
-		while ph.clock() < float(w.t0) + 7.0:
-			me.global_position = s.offset + at[0]
-			me.velocity = Vector3.ZERO
-			me.look_at(s.offset + at[1], Vector3.UP)
-			await RenderingServer.frame_post_draw
-			var img := get_viewport().get_texture().get_image()
-			img.resize(16, 9, Image.INTERPOLATE_TRILINEAR)
-			var lum := 0.0
-			for x in 16:
-				for y in 9:
-					lum += img.get_pixel(x, y).get_luminance() / 144.0
-			lo = minf(lo, lum)
-			hi = maxf(hi, lum)
-			if was >= 0.0 and ph.clock() > float(w.t0) - 2.5 and absf(lum - was) > most:
-				most = absf(lum - was)
-				worst = ph.clock() - float(w.t0)
-			was = lum
-		print("WAKE LOOK FLASH %s: the picture changes by %.2f %% of full white a frame at most, %.1f s after the flare; from %.2f to %.2f" % [OS.get_environment("FLASH"), most * 100.0, worst, lo, hi])
+		# The star alone, without the plates: when its light reaches you every name out
+		# there comes at once (6 % of the screen), as on leaving any nebula. PLATES=1 films them too.
+		var bare := OS.get_environment("PLATES") != "1"
+		for part: Array in [["wake", -2.5, WakeStar.OPEN + 1.0], ["sleep", WakeStar.BURN - 3.0, WakeStar.BURN + WakeStar.SHUT + 1.0]]:
+			w["t0"] = ph.clock() - part[1] + 1.6   # (first the fog closes, or opens)
+			w["told"] = w.t0
+			var n := 0
+			while ph.clock() - float(w.t0) < part[2]:
+				me.global_position = s.offset + at[0]
+				me.velocity = Vector3.ZERO
+				me.look_at(s.offset + at[1], Vector3.UP)
+				me.hp = me.max_hp.duplicate()
+				if bare:
+					await get_tree().process_frame
+					for c in get_tree().root.find_children("*", "CanvasLayer", true, false):
+						_no_plates(c)
+					rules.arena.controller._notice.self_modulate.a = 0.0   # (hints and news)
+				await RenderingServer.frame_post_draw
+				if ph.clock() - float(w.t0) >= part[1]:
+					get_viewport().get_texture().get_image().save_jpg("%s/%s_%04d.jpg" % [dir, part[0], n], 0.95)
+					n += 1
 		return
 	if want == "map":
 		w["t0"] = ph.clock() - 30.0
@@ -481,7 +493,7 @@ func _look(s: Dictionary) -> void:
 		get_viewport().get_texture().get_image().save_png("%s/map.png" % dir)
 		return
 	if want == "steps":   # its waking, seen from near, in seconds from the flare
-		for a: float in [-20.0, -5.0, -1.0, 0.8, 1.6, 2.4, 4.5, 280.0]:
+		for a: float in [-26.0, -21.0, -17.0, -12.0, -6.0, -1.0, 0.8, 2.4, 4.5, 280.0, 299.0, 300.4]:
 			for k in 12:
 				w["t0"] = ph.clock() - a
 				w["told"] = w.t0
@@ -500,14 +512,14 @@ func _look(s: Dictionary) -> void:
 			for awake: bool in [false, true]:
 				w["t0"] = ph.clock() + (9.0 if name_.begins_with("count") else -30.0) if awake else WakeStar.ASLEEP
 				w["told"] = w.t0
-				for k in 46 + 5:
+				for k in SETTLE + 5:
 					me.global_position = s.offset + spots[name_][0]
 					me.velocity = Vector3.ZERO
 					me.look_at(s.offset + spots[name_][1], Vector3.UP)
 					me.hp = me.max_hp.duplicate()
 					var t := Time.get_ticks_usec()
 					await RenderingServer.frame_post_draw
-					if k >= 46:
+					if k >= SETTLE:
 						took[awake].append((Time.get_ticks_usec() - t) / 1000.0)
 				if turn == 0:
 					get_viewport().get_texture().get_image().save_png("%s/%s_%s.png" % [dir, name_, "awake" if awake else "asleep"])
