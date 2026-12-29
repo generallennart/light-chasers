@@ -10,10 +10,13 @@ extends Node
 ## still pushes and letting go does not. It works the same on every client.
 
 ## Knobs (dB at your ear, before the file's own level).
-const HUM_SEAT := -33.0      # at a seat; -80 turns the hum off
-const HUM_FOOT := -26.0      # on foot: the same hum, fuller
+## Rest about -40 LUFS at a seat, cruise and on foot about -36 (vision, 29 Dec): the volume
+## that suits a fight must not leave quiet flight empty. No louder: it is no music.
+const HUM_SEAT := -27.0      # at a seat; -80 turns the hum off
+const HUM_WAKES := -7.0      # while a star near by is being woken: its own soft hum is the news
+const HUM_FOOT := -22.0      # on foot: the same hum, fuller
 const DRIVE := -20.0         # full push
-const CRUISE := -24.0        # steady, only the dark burner
+const CRUISE := -20.0        # steady, only the dark burner
 # Its pitch tells the pace: a cruise that dust or a cloud holds back sinks (vision, 29 Dec).
 const PACE_FULL := 0.9       # as fast as this cruise has been
 const PACE_SLOW := 0.76      # a third of that and less: three semitones, slower but not failing
@@ -80,7 +83,7 @@ func _process(delta: float) -> void:
 	# The hum drifts a little, so it never sits as one flat tone; it dies with the reactor.
 	_t += delta
 	var on: bool = s != null and s.has_power()
-	_hum = move_toward(_hum, (HUM_FOOT if foot else HUM_SEAT) if on else -80.0, delta * (30.0 if on else 45.0))
+	_hum = move_toward(_hum, (HUM_FOOT if foot else HUM_SEAT) + (HUM_WAKES if SpaceSound.star_counts else 0.0) if on else -80.0, delta * (30.0 if on else 45.0))
 	_play("ship_hum_loop", _hum + _duck + 1.5 * sin(_t * 0.9) + sin(_t * 0.37), 1.0 + 0.012 * sin(_t * 0.23), delta)
 
 
