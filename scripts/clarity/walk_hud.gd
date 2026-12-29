@@ -1205,7 +1205,10 @@ func _air_plate(vs: Vector2, seated: bool) -> void:
 		air_drawn = [words, ["", ""], _small_plate(vs, words), -1.0]
 		return
 	# On foot the bar over your head stands right under the plate.
-	air_drawn = [words, act, _big_plate(vs, words, _big_top(), act, hp if seated else -1.0), hp if seated else -1.0]
+	# The arrow sends you for the extinguisher first: the plate has the fact, no second order (QA, 29 Dec).
+	if not seated and act == ["", TO_FIRE] and str(controller._crew_overlay.job_said).begins_with("EXTINGUISHER"):
+		act = ["", ""]
+	air_drawn = [words, act, _big_plate(vs, words, _big_top(), act if act != ["", ""] else [], hp if seated else -1.0), hp if seated else -1.0]
 
 
 const NO_WAY := "cut off, no way out: you will respawn"
@@ -1295,6 +1298,8 @@ func _source() -> String:
 	return "reactor" if s == null else preload("res://scripts/clarity/supply_bars.gd").source_name(s).to_lower()
 
 
+const TO_FIRE := "step to the fire"
+
 ## [KEY, words]: what saves you, from why the air goes. When the ship makes no
 ## air the line names the true cause; a key stands there only if it cures it.
 static func air_act(why: String, seated: bool, at_o2 := false, in_reach := true, source := "reactor") -> Array:
@@ -1320,7 +1325,7 @@ static func air_act(why: String, seated: bool, at_o2 := false, in_reach := true,
 		return [Keybinds.fmt("{man}").to_upper(), "stand up and " + job]
 	# Out of reach the key does another job (QA r35: it mended the gun).
 	if cap != "" and not in_reach:
-		return ["", "step to the " + ("fire" if why.begins_with("FIRE") else "hull breach")]
+		return ["", TO_FIRE if why.begins_with("FIRE") else "step to the hull breach"]
 	return [cap if cap == "" else Keybinds.fmt("HOLD " + cap).to_upper(), job]
 
 
