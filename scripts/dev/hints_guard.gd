@@ -7601,8 +7601,8 @@ func _star_wakes() -> String:
 	var here := int(_me.system)
 	var there: int = g.data.systems.filter(func(x: Dictionary) -> bool: return int(x.id) != here)[0].id
 	#            who                           its system, m from it, the flare in s, hum, swell, hum still on
-	for row: Array in [["near it", here, 2000.0, 8.0, 1, 1], ["8 km off", here, 8000.0, 8.0, 0, 1], ["in another system", there, 2000.0, 8.0, 0, 0],
-			["who comes 3 s after the flare", here, 2000.0, -3.0, 0, 0], ["who comes 4 s before it", here, 2000.0, 4.0, 1, 1]]:
+	for row: Array in [["near it", here, 2000.0, WakeStar.COUNT, 1, 1], ["8 km off", here, 8000.0, WakeStar.COUNT, 0, 1], ["in another system", there, 2000.0, WakeStar.COUNT, 0, 0],
+			["who comes 3 s after the flare", here, 2000.0, -3.0, 0, 0], ["who comes 10 s before it", here, 2000.0, 10.0, 1, 1]]:
 		var s: Dictionary = g.system(row[1])
 		var had = s.get("wake")
 		var at: Vector3 = home - g.system(here).offset + Vector3(0, 0, -float(row[2]))
@@ -7630,7 +7630,7 @@ func _star_wakes() -> String:
 	Sfx._voices.erase("sp_wake_count")
 	Sfx._voices.erase("sp_wake_swell")
 	var sy: Dictionary = g.system(here)
-	var t0: float = ph.clock() + 8.0
+	var t0: float = ph.clock() + WakeStar.COUNT
 	sy["wake"] = [{"at": home - sy.offset + Vector3(0, 0, -4000), "t0": t0, "told": t0, "hurt": 0.0, "hit_t": -100.0}]
 	await _wait(0.5)
 	stand[0] = home + Vector3(0, 0, 3000)
@@ -7640,7 +7640,7 @@ func _star_wakes() -> String:
 		for p in Sfx._voices.get("sp_wake_count", []):
 			if is_instance_valid(p):
 				left_db = minf(left_db, p.volume_db)
-	await _wait(6.0)
+	await _wait(WakeStar.COUNT - 2.0 + 0.5)
 	print("[star wakes] flown off: the hum at %.0f dB, swell %d" % [left_db, Sfx._voices.get("sp_wake_swell", []).size()])
 	if left_db > -50.0 or Sfx._voices.get("sp_wake_swell", []).size() != 1:
 		bad += "flown off: the hum still at %.0f dB, swells %d" % [left_db, Sfx._voices.get("sp_wake_swell", []).size()]

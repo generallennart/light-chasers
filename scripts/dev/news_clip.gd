@@ -839,15 +839,15 @@ func _star_wakes(ph: Node) -> void:
 		await _wait(2.0)
 		ph.wake_rpc.rpc(int(sys.id), row[1], ph.clock() + WakeStar.COUNT)
 		_say("its count begins")
-		for k in 20:
+		for k in int(WakeStar.COUNT) + 12:
 			if row[3]:
 				for i in _s.types.size():
 					if Defs.MODULES[_s.types[i]].has("weapon"):
 						Sfx.weapon(_s.types[i], _s.to_global(_s.cell_pos(i)))
 			await _wait(1.0)
-			if k == 7:
+			if k == int(WakeStar.COUNT) - 1:
 				_say("the flare")
-			elif k == 16:
+			elif k == int(WakeStar.COUNT) + 8:
 				_say("awake")
 	_at = sys.offset + sys.wake[0].at + Vector3(0, 0, 700)
 	arena.galaxy.place(_s, int(sys.id), _at)

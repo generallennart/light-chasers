@@ -154,6 +154,9 @@ func _pick() -> Dictionary:
 		var nm: String = "%s %s" % [s.name, char(96 + mini(letter, 26))]
 		found.append(["p%d" % letter, str(info.get("name", "World")).to_upper(), nm, "surface" if solid else "clouds",
 			pos.distance_to(c) - float(p[1]), c, solid])
+	for w in s.get("wake", []):
+		if WakeStar.deadly(w, g.phenomena.clock()):
+			found.append(["wake%s" % w.at, "STAR", s.name, "surface", pos.distance_to(s.offset + w.at) - WakeStar.R, s.offset + w.at, true])
 	var rock := GiantAsteroid.gap(s, pos - s.offset)
 	if rock < INF:
 		found.append(["giant", "GIANT ASTEROID", s.name, "surface", rock, s.offset + GiantAsteroid.of(s).pos, true])
@@ -370,6 +373,8 @@ func _fog() -> void:
 		if _whole_line.begins_with("STAR GLARE"):
 			_near_line = rad_near_line(bs, ms.global_position - bs.get("offset", Vector3.ZERO), g.phenomena.clock())
 	_void_line = VoidSight.line(g, arena.get("match_rules"), ms) if ms and ms.alive and not ms.get("stowed") else ""
+	if ms and ms.alive and not ms.get("stowed") and WakeStar.count_line(g, ms) != "":
+		_void_line = WakeStar.count_line(g, ms)   # before who sees you: it will kill
 	if _void_line == "" and ms and ms.alive and not ms.get("stowed"):
 		_void_line = WakeStar.line(g, ms)
 		if _void_line == "":
@@ -1173,7 +1178,7 @@ func _draw_fog() -> void:
 			rl = PhenomenaArt.RING_LINE if _region_dust_ring else PhenomenaArt.ARM_LINE
 		lines.append(rl)
 	var seen := SeenWords.news(_void_line, _seen_ship(), _docked())
-	if SeenWords.stands(seen, Clarity.fight_now):
+	if SeenWords.stands(seen, Clarity.fight_now) and not (Clarity.fight_now and seen.ends_with(WakeStar.ORDER)):
 		lines.push_front(seen)   # the void's state: first, always there
 	if ShadeWay.line() != "" and not (Clarity.fight_now and not ShadeWay.safe and ShadeWay.due < NOW_S):
 		lines.push_front(ShadeWay.line())
@@ -1228,7 +1233,7 @@ func _draw_fog() -> void:
 				lines[i] = str(lines[i]).left(str(lines[i]).rfind(" · "))
 	var w := 0.0
 	for t in lines:
-		w = maxf(w, f.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x)
+		w = maxf(w, f.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + (SIGN if str(t).ends_with(WakeStar.ORDER) else 0.0))
 	var lh := fs + (7.0 if Clarity.fight_now else 8.0)
 	# Own form (vision r13: it is about YOU, not a place): the map's white
 	# YOU chip on the left, solid warm-white rules, lines left-aligned, a
@@ -1261,7 +1266,11 @@ func _draw_fog() -> void:
 	for i in lines.size():
 		var t: String = lines[i]
 		var col := line_ink(t)
-		_line_with_key(f, Vector2(box.position.x + pad, box.position.y + 3.0 + lh * (i + 1) - 7.0), t, fs, col)
+		var at := Vector2(box.position.x + pad, box.position.y + 3.0 + lh * (i + 1) - 7.0)
+		if t.ends_with(WakeStar.ORDER):
+			DangerSign.triangle(self, at + Vector2(8.0, -5.5), 8.0)
+			at.x += SIGN
+		_line_with_key(f, at, t, fs, col)
 
 
 ## A line of the plate; a [KEY] in it stands in a frame, like the keys below.
@@ -1281,8 +1290,15 @@ func _line_with_key(f: Font, at: Vector2, t: String, fs: int, col: Color) -> voi
 	draw_string(f, Vector2(x0 + full, at.y), t.substr(b + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
 
 
+const SIGN := 24.0   # px: room for the triangle before an order
+
+## A sleeping star near you has begun its count.
+func star_counts() -> bool:
+	return _void_line.begins_with("A STAR WAKES")
+
+
 func line_ink(t: String) -> Color:
-	return WreckWarn.COL if t.begins_with("WRECK") else Color("f0c080") if t.begins_with("METEOR") or t.begins_with("LEAVING") or t.begins_with("PLANE LIMIT") or t.begins_with("STAR HEAT") or t == StrangeWarn.LOW or t.begins_with("JET") or t.begins_with("PULSAR") or (ShadeWay.line() != "" and t.get_slice(" · ", 0) == ShadeWay.line().get_slice(" · ", 0)) or LightEcho.soon(t) or RockRing.soon(t) else Color(0.92, 0.94, 1.0)
+	return DangerSign.AMBER if t.ends_with(WakeStar.ORDER) else WreckWarn.COL if t.begins_with("WRECK") else Color("f0c080") if t.begins_with("METEOR") or t.begins_with("LEAVING") or t.begins_with("PLANE LIMIT") or t.begins_with("STAR HEAT") or t == StrangeWarn.LOW or t.begins_with("JET") or t.begins_with("PULSAR") or (ShadeWay.line() != "" and t.get_slice(" · ", 0) == ShadeWay.line().get_slice(" · ", 0)) or LightEcho.soon(t) or RockRing.soon(t) else Color(0.92, 0.94, 1.0)
 
 
 func _seen_ship() -> Node:
@@ -1421,6 +1437,8 @@ func deadly() -> String:
 		return _now_line(SweepWarn.line())
 	if ShadeWay.active and not ShadeWay.safe and ShadeWay.due < NOW_S:
 		return _now_line(ShadeWay.line())
+	if _void_line.ends_with(WakeStar.ORDER):
+		return _void_line.replace(" · ", "\n")
 	if not _w.is_empty() and int(_w.level) == 2 and float(_w.d) >= 0.0:
 		return "%s   %s\n%s" % ["SLOW DOWN" if _w.get("land", false) else "TURN AWAY", _dist(_w.d), str(_w.kind).get_slice(" · ", 0) + (" · too fast to land" if _w.get("land", false) else " · no way back past it" if _w.kind == "BLACK HOLE" else " · kills on touch")]
 	return ""

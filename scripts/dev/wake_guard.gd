@@ -24,6 +24,10 @@ func _ready() -> void:
 	var s: Dictionary = list[0]
 	if Array(OS.get_cmdline_user_args()).any(func(x): return str(x).begins_with("--wake-look=")):
 		await _look(s)
+	elif "--wake-off" in OS.get_cmdline_user_args():
+		Engine.physics_ticks_per_second = 30
+		DT = 1.0 / 30.0
+		await _off(s)
 	elif "--wake-bet" in OS.get_cmdline_user_args():
 		Engine.physics_ticks_per_second = 30
 		DT = 1.0 / 30.0
@@ -72,12 +76,44 @@ func _guard(s: Dictionary) -> void:
 	print("  line: %s" % WakeStar.line(g, a))
 	_check(WakeStar.line(g, a).begins_with("A STAR WAKES in"), "the count is told near it")
 	var hull: float = a.health_fraction()
+	var arcs := Array(a.shield_arc_hp)
 	await _hold([a, far, other], WakeStar.COUNT + WakeStar.OPEN + 1.0)
-	_check(a.health_fraction() >= hull and Array(a.shield_arc_hp).all(func(x): return x < 5.0), "the flare took shields, no hull")
+	_check(a.health_fraction() >= hull and Array(a.shield_arc_hp) == arcs, "the flare takes neither shields nor hull 450 m off (%s)" % [arcs])
 	_check(not GalaxyGen.cloud_at(s, w.at + Vector3(0, 0, 9000)) and g.sensor_range(a) >= 3000.0, "no fog in the light, sensors %d m" % g.sensor_range(a))
 	_check(far.ship_id in g.contacts[0] and a.ship_id in g.contacts[1], "who is in the light is seen from everywhere")
 	_check(not other.ship_id in g.contacts[0], "who is in the fog is not")
 	print("  line: %s" % WakeStar.line(g, a))
+	# A touch: solid while it sleeps and counts, a star like any other from the flare on.
+	var sleeper: Dictionary = s.wake[2]
+	var lie: Node = _ship(s, sleeper.at + Vector3(0, WakeStar.R + 2.0, 0), 0, "Dart")
+	await _hold([a, far, other], 1.0)
+	_check(is_instance_valid(lie) and lie.alive and lie.health_fraction() > 0.99, "lying on it asleep harms nobody")
+	ph.wake_rpc.rpc(int(s.id), 2, ph.clock() + 3.0)
+	for k in 8:
+		if is_instance_valid(lie):
+			lie.global_position = s.offset + sleeper.at + Vector3(0, WakeStar.R + 2.0, 0)
+		await _hold([a, far, other], 0.3)
+	_check(is_instance_valid(lie) and lie.alive and WakeStar.line(g, lie).contains("get off it"), "nor while it counts, and the line says get off: %s" % (WakeStar.line(g, lie) if is_instance_valid(lie) else "lost"))
+	for k in 5:
+		if is_instance_valid(lie) and lie.alive:
+			lie.global_position = s.offset + sleeper.at + Vector3(0, WakeStar.R + 2.0, 0)
+		await _hold([a, far, other], 0.3)
+	_check(not is_instance_valid(lie) or not lie.alive, "awake a touch burns it up: %s" % WakeStar.label(sleeper, ph.clock()))
+	# It stops killing at the moment its last light goes, and looks asleep SHUT s later.
+	var t0 := float(sleeper.t0)
+	var off := 0
+	for k in 3300:
+		var at_t := t0 - 10.0 + k * 0.1
+		var shines := WakeStar.heat(sleeper, at_t) > WakeStar.LAST and at_t >= t0
+		off += int(shines != WakeStar.deadly(sleeper, at_t))
+	var seen := _open_at(WakeStar.LAST)
+	_check(off == 0 and seen > 0.04 and _open_at(0.0) < 0.002 and WakeStar.heat(sleeper, t0 + WakeStar.BURN + WakeStar.SHUT) == 0.0,
+		"it kills exactly while it shines (%d of 3300 moments differ); at its last second %.0f %% of it glows, asleep %.1f %%" % [off, seen * 100.0, _open_at(0.0) * 100.0])
+	ph.wake_rpc.rpc(int(s.id), 2, ph.clock() - WakeStar.BURN - 0.1)
+	var on_it: Node = _ship(s, sleeper.at + Vector3(0, WakeStar.R + 2.0, 0), 0, "Dart")
+	await _hold([a, far, other], 0.8)
+	_check(is_instance_valid(on_it) and on_it.alive, "who touches it just after that lives: %s" % WakeStar.label(sleeper, ph.clock()))
+	sleeper["t0"] = WakeStar.ASLEEP
 	ph.wake_rpc.rpc(int(s.id), 0, ph.clock() - WakeStar.BURN + 20.0)
 	await _hold([a, far, other], 1.5)
 	print("  line: %s, reach %.0f m" % [WakeStar.line(g, a), WakeStar.reach(w, ph.clock())])
@@ -240,7 +276,14 @@ func _bet(s: Dictionary) -> void:
 	for x in [m, h, b]:
 		if x:
 			x.set_meta("lab_crew", "hostile")
-	if light:
+	# WAKES=1: the guard shoots it awake first, as a crew does; the miner cuts in the dark
+	# until its count is over.
+	var wakes: bool = light and b != null and OS.get_environment("WAKES") == "1"
+	var volley := 0
+	var shone := -1.0
+	if wakes:
+		b.global_position = s.offset + at + Vector3(0, 0, 450)
+	elif light:
 		ph.wake_rpc.rpc(int(s.id), i, ph.clock() - WakeStar.OPEN - 1.0)
 	var aboard := func() -> float:
 		var v := 0.0
@@ -259,6 +302,8 @@ func _bet(s: Dictionary) -> void:
 	var whole: float = m.health_fraction()
 	var looked := false
 	while t < WakeStar.BURN - WakeStar.CLOSE + 60.0 and m.alive:
+		if shone < 0.0 and WakeStar.reach(s.wake[i], ph.clock()) > 0.0:
+			shone = t
 		var hunts: bool = foe != "none" and is_instance_valid(h) and h.alive
 		var d: float = h.global_position.distance_to(m.global_position) if hunts else INF
 		var told: bool = hunts and h.ship_id in g.contacts[1]
@@ -292,6 +337,11 @@ func _bet(s: Dictionary) -> void:
 				m.global_basis = Basis.IDENTITY
 			m.velocity = Vector3.ZERO
 			_hand(m, {"pilot": 1, "lock": false, "heading": -m.global_basis.z, "move": Vector3.ZERO, "volley": 0, "cruise": false})
+		var waking: bool = wakes and guarded and float(s.wake[i].t0) <= WakeStar.ASLEEP
+		if waking:
+			volley += int(fmod(t, 0.6) < DT)
+			b.look_at(s.offset + at)
+			_hand(b, {"pilot": 1, "lock": false, "heading": -b.global_basis.z, "move": Vector3.ZERO, "volley": volley, "cruise": false})
 		if hunts:
 			var goal: Vector3
 			var glow: Array = s.wake.filter(func(w): return WakeStar.reach(w, ph.clock()) > 0.0)
@@ -310,19 +360,19 @@ func _bet(s: Dictionary) -> void:
 			if not (m.ship_id in g.contacts[0] and d < 1000.0 and _fight(h, m) or by < 1000.0 and b.ship_id in g.contacts[0] and (d > 2500.0 or not m.ship_id in g.contacts[0]) and _fight(h, b)):
 				var to: Vector3 = g.way_round(h, goal) - h.global_position
 				_hand(h, {"pilot": 1, "lock": false, "heading": to.normalized(), "move": Vector3(0, 0, -1), "volley": 0, "cruise": (-h.global_basis.z).dot(to.normalized()) > 0.6 and h.global_position.distance_to(goal) > h.velocity.length() * 1.2 + 300.0})
-			if guarded:
+			if guarded and not waking:
 				if not (by < 1200.0 and h.ship_id in g.contacts[1] and _fight(b, h)):   # stays between: a few hundred metres on the hunter's side
 					var post: Vector3 = m.global_position + ((h.global_position - m.global_position).normalized() * 300.0 if told else Vector3(150, 40, 0))
 					var bt: Vector3 = post - b.global_position
-					_hand(b, {"pilot": 1, "lock": false, "heading": bt.normalized() if bt.length() > 60.0 else -b.global_basis.z, "move": Vector3(0, 0, -1) if bt.length() > 60.0 else Vector3.ZERO, "volley": 0, "cruise": false})
-		elif guarded:
+					_hand(b, {"pilot": 1, "lock": false, "heading": bt.normalized() if bt.length() > 60.0 else -b.global_basis.z, "move": Vector3(0, 0, -1) if bt.length() > 60.0 else Vector3.ZERO, "volley": 0, "cruise": bt.length() > b.velocity.length() * 1.2 + 400.0 and (-b.global_basis.z).dot(bt.normalized()) > 0.6})
+		elif guarded and not waking:
 			_hand(b, {})
 		if OS.has_environment("TRACE") and int(t / DT) % 300 == 0 and hunts:
 			print("  %.0f s: miner %.0f%%, hunter %.1f km off, hull %.0f%%, shot %.0f s ago%s" % [t, 100.0 * m.health_fraction(), d / 1000.0, 100.0 * h.health_fraction(), Defs.game_time() - float(h.get_meta("last_fire", -999.0)), "" if not guarded else "; guard %.1f km from him, hull %.0f%%, shot %.0f s ago" % [b.global_position.distance_to(h.global_position) / 1000.0, 100.0 * b.health_fraction(), Defs.game_time() - float(b.get_meta("last_fire", -999.0))]])
 		await get_tree().physics_frame
 		t += DT
 	var have: float = aboard.call() - start if m.alive else 0.0
-	print("WAKE BET" + (" NEAR GATE" if OS.get_environment("NEAR") == "1" else "") + " seed %d star %d try %s %s, %s: ore home %.0f, cut for %.0f s (%s), saw him after %.0f s, miner %s hull %.0f %%, hunter %s%s" % [int(g.data.seed), i, OS.get_environment("TRY"), "LIGHT x%s" % String.num(WakeStar.ore_k, 1) if light else "DARK", "guard " + who if who != "" else "alone", have, got if goes else t, why, saw, "lives" if m.alive else "LOST", 100.0 * m.health_fraction() if m.alive else 0.0, "none" if foe == "none" else "lives" if is_instance_valid(h) and h.alive else "LOST", "" if b == null else ", guard " + ("lives" if is_instance_valid(b) and b.alive else "LOST")])
+	print("WAKE BET" + (" NEAR GATE" if OS.get_environment("NEAR") == "1" else "") + " seed %d star %d try %s %s, %s: ore home %.0f, cut for %.0f s (%s), saw him after %.0f s, miner %s hull %.0f %%, hunter %s%s" % [int(g.data.seed), i, OS.get_environment("TRY"), "LIGHT x%s" % String.num(WakeStar.ore_k, 1) if light else "DARK", "guard " + who if who != "" else "alone", have, got if goes else t, why, saw, "lives" if m.alive else "LOST", 100.0 * m.health_fraction() if m.alive else 0.0, "none" if foe == "none" else "lives" if is_instance_valid(h) and h.alive else "LOST", "" if b == null else ", guard " + ("lives" if is_instance_valid(b) and b.alive else "LOST")] + ("" if not wakes else ", light after %.0f s" % shone))
 
 
 ## The bots' own fighting hand, and nothing else of theirs: left to itself a bot flew
@@ -385,6 +435,8 @@ func _look(s: Dictionary) -> void:
 	var spots := {
 		"near": [w.at + out.rotated(Vector3.UP, PI * 0.5) * 420.0, w.at],
 		"mid": [w.at + out.rotated(Vector3.UP, PI * 0.5) * 750.0, w.at],
+		"count": [w.at + out.rotated(Vector3.UP, PI * 0.5) * 420.0, w.at],
+		"count2": [w.at + out.rotated(Vector3.UP, PI * 0.5) * 1000.0, w.at],
 		"far": [w.at + out.rotated(Vector3.UP, PI * 0.5) * 5000.0, w.at],
 		"in": [w.at + out * 3000.0 + Vector3.UP * 500.0, w.at],
 		"rim": [w.at + out * WakeStar.light * 0.8 + Vector3.UP * 500.0, w.at - out * 20000.0],
@@ -446,7 +498,7 @@ func _look(s: Dictionary) -> void:
 		var took := {false: [], true: []}
 		for turn in 2:
 			for awake: bool in [false, true]:
-				w["t0"] = ph.clock() - 30.0 if awake else WakeStar.ASLEEP
+				w["t0"] = ph.clock() + (9.0 if name_.begins_with("count") else -30.0) if awake else WakeStar.ASLEEP
 				w["told"] = w.t0
 				for k in 46 + 5:
 					me.global_position = s.offset + spots[name_][0]
@@ -462,3 +514,90 @@ func _look(s: Dictionary) -> void:
 		for a: bool in took:
 			took[a].sort()
 		print("WAKE LOOK %s %s: asleep %d ms, awake %d ms" % [["low", "medium", "high"][Quality.level], name_, roundi(took[false][5]), roundi(took[true][5])])
+
+
+## Share of the ball whose dust has given way at this heat: wake_star.gdshader reckoned
+## here (its noise, its windings), so that rule and picture cannot drift apart unseen.
+var _winds: Array = []
+func _open_at(heat: float) -> float:
+	if _winds.is_empty():
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 7741   # PhenomenaArt.cloud_noise
+		var im: Array = []
+		for z in 32:
+			var b := PackedByteArray()
+			b.resize(32 * 32 * 4)
+			for i in b.size():
+				b[i] = rng.randi() & 255
+			im.append(Image.create_from_data(32, 32, false, Image.FORMAT_RGBA8, b))
+		var tap := func(p: Vector3, c: int) -> float:
+			var q := p * 32.0 - Vector3.ONE * 0.5
+			var i := q.floor()
+			var f := q - i
+			var v := 0.0
+			for k in 8:
+				var o := Vector3(k & 1, (k >> 1) & 1, k >> 2)
+				var n := i + o
+				v += absf(1.0 - o.x - f.x) * absf(1.0 - o.y - f.y) * absf(1.0 - o.z - f.z) * im[posmod(int(n.z), 32)].get_pixel(posmod(int(n.x), 32), posmod(int(n.y), 32))[c]
+			return v
+		var ax := Vector3(0.309, 0.927, 0.211)
+		for i in 4000:
+			var y := 1.0 - 2.0 * (i + 0.5) / 4000.0
+			var a := i * 2.39996
+			var p := Vector3(cos(a) * sqrt(1.0 - y * y), y, sin(a) * sqrt(1.0 - y * y))
+			var h := p.dot(ax)
+			var r := p - ax * h
+			var slow: float = tap.call(p * 0.05 + Vector3.ONE * 0.31, 0)
+			_winds.append(tap.call(r * 0.055 + ax * (h * 0.34 + slow * 0.14), 0) * 0.62 + tap.call(r * 0.13 + ax * (h * 0.95 + slow * 0.2) + Vector3.ONE * 0.17, 1) * 0.38)
+	var g := lerpf(0.1, 0.475, heat / 0.35) if heat < 0.35 else lerpf(0.475, 0.95, (heat - 0.35) / 0.65)
+	return _winds.map(func(n): return smoothstep(n - 0.05, n + 0.05, g)).reduce(func(x, y): return x + y, 0.0) / _winds.size()
+
+
+## --wake-off: every ship lies nose first against a sleeping star, engines cold; after
+## REACT s its pilot backs off (or turns round and goes): s from the start until it is
+## CLEAR m off its skin, and how far it is after COUNT s.
+const CLEAR := 20.0
+func _off(s: Dictionary) -> void:
+	var react := 3.0
+	var worst := 0.0
+	var who := ""
+	var names: Array = DesignLib.names()
+	var part := OS.get_environment("PART").split("/")
+	for i in names.size():
+		if part.size() == 2 and i % int(part[1]) != int(part[0]):
+			continue
+		var took := []
+		var at_count := []
+		for back: bool in [true, false]:
+			var w: Dictionary = s.wake[0]
+			var ship: Node = _ship(s, w.at + Vector3(0, 0, WakeStar.R + 400.0), 0, names[i])
+			await get_tree().physics_frame
+			var skin: float = WakeStar.R + ship.radius * 0.7
+			ship.global_position = s.offset + w.at + Vector3(0, 0, skin + 1.0)
+			ship.look_at(s.offset + w.at)
+			ship.velocity = Vector3.ZERO
+			var t := 0.0
+			var off := 0.0
+			var mark := -1.0
+			while t < 60.0 and (off < CLEAR or mark < 0.0):
+				var go := t >= react
+				var helm := {"pilot": 1, "lock": false, "heading": Vector3(0, 0, -1) if back or not go else Vector3(0, 0, 1), "move": Vector3.ZERO if not go else Vector3(0, 0, 1) if back else Vector3(0, 0, -1), "volley": 0, "cruise": false}
+				ship.set_meta("dev_helm", helm)
+				ship.set_meta("test_helm", helm)
+				await get_tree().physics_frame
+				t += DT
+				if not is_instance_valid(ship) or not ship.alive:
+					break
+				off = ship.global_position.distance_to(s.offset + w.at) - skin
+				if t >= WakeStar.COUNT and mark < 0.0:
+					mark = off
+			took.append(t if off >= CLEAR else 99.0)
+			at_count.append(roundi(mark))
+			if is_instance_valid(ship) and ship.alive:
+				g.phenomena._destroy(ship, "test", "test")
+			await get_tree().physics_frame
+		print("WAKE OFF %s: %d m off after %.1f s backing (%d m after %d s), %.1f s turning round (%d m)" % [names[i], roundi(CLEAR), took[0], at_count[0], roundi(WakeStar.COUNT), took[1], at_count[1]])
+		if minf(took[0], took[1]) > worst:
+			worst = minf(took[0], took[1])
+			who = names[i]
+	print("WAKE OFF slowest: %s, %.1f s" % [who, worst])
