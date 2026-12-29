@@ -7920,12 +7920,16 @@ func _clear_way_outposts(s: Node) -> int:
 				if Phenomena.grit_at(sy, s.global_position - sy.offset, clock) or galaxy.belts.in_disc_ring(sid, s.global_position - sy.offset) or not galaxy.belts.stand_at(sid, s.global_position - sy.offset).is_empty():
 					continue
 				ClearWay.shot = "belt"
-				ClearWay.update(arena, s, null, true)
+				for _k in 4000:   # whether going round is quicker is reckoned a slice at a time
+					ClearWay.update(arena, s, null, true)
+					if ClearWay.active or ClearWay.no_way:
+						break
 				ClearWay.shot = ""
 				var said: String = ClearWay.crawl_line()
+				var led: bool = ClearWay.active   # an arrow only where round it is quicker (vision, 29 Dec)
 				ClearWay._seen_in -= 2.0
 				ClearWay.update(arena, s, null, true)
-				if said == "" or not ClearWay.active or ClearWay.crawl_line() != "" or ClearWay.plate().contains("out of"):
+				if said == "" or ClearWay.active != led or ClearWay.crawl_line() != "" or ClearWay.plate().contains("out of"):
 					print("CLEAR WAY out of a belt: '%s' in it, then '%s' with '%s'  FAIL" % [said, ClearWay.crawl_line(), ClearWay.plate()])
 					fails += 1
 				ClearWay.clear()
