@@ -153,8 +153,8 @@ static func lines(r: String, ctl: Node) -> Array:
 ## How to get out of a fight you lose, in vision's words (28 Dec; flown by controls:
 ## close up nobody flies away). The lesson FLYING AND FIGHTING says the same two.
 static func leave_words() -> Array[String]:
-	return ["Losing? Leave when your first system breaks, with fuel in the tank: hold %s, with %s and %s." % [Keybinds.label("jump").to_upper(), _caps("S"), Keybinds.label("cruise").to_upper()],
-		"Inside 300 m their tractor holds you. Then it is too late."]
+	return ["Losing? Leave when your first system breaks, with fuel in the tank: hold %s, lock on and back away with %s." % [Keybinds.label("jump").to_upper(), _caps("S")],
+		"Inside 300 m their tractor stops the jump."]
 
 
 ## When and where you come back: the respawn plate's own words, never a second count.
