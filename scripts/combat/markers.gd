@@ -243,6 +243,7 @@ func _draw() -> void:
 			var box_px: float = Unit.CELL * 0.6 * size.y / (2.0 * tan(deg_to_rad(cam.fov) * 0.5)) / maxf(cam.global_position.distance_to(aim_point), 1.0)
 			var off: float = maxf(pr, box_px) + 10.0
 			var at := tp + Vector2(off, 4)
+			var placed := false
 			var bk := Clarity.bracket_now()   # its top 20 px are the name's
 			for cand: Vector2 in [tp + Vector2(off, 4), tp + Vector2(-off - tw, 4), tp + Vector2(-tw * 0.5, off + 14.0), tp + Vector2(-tw * 0.5, -off - 4.0), tp + Vector2(-tw * 0.5, off + 34.0), tp + Vector2(-tw * 0.5, -off - 24.0), tp + Vector2(-tw * 0.5, off + 54.0), tp + Vector2(off + 44.0, 4), tp + Vector2(-off - tw - 44.0, 4),
 					Vector2(bk.get_center().x - tw * 0.5, bk.end.y + 18.0), Vector2(bk.end.x + 10.0, tp.y + 4.0), Vector2(bk.position.x - tw - 10.0, tp.y + 4.0),
@@ -252,14 +253,19 @@ func _draw() -> void:
 					continue   # never across the bracket's corners (vision 25 Dec), nor a mark of the ship beside it (29 Dec)
 				# Gun view: the sight sits at screen centre; keep the name off it.
 				var sight := Clarity.gun_pov and Clarity.at_gun and cr.grow(6.0 if _own.has_area() else 28.0).has_point(Clarity.gun_sight_at)
-				if not sight and not _on_window(cr) and not _names_placed.any(func(n: Rect2) -> bool: return n.intersects(cr)) and not cr.grow(9.0).has_point(lead_p) and not Clarity.under_hud(cr) and Rect2(Vector2.ZERO, size).encloses(cr):
+				if not sight and not _on_window(cr) and not _names_placed.any(func(n: Rect2) -> bool: return n.intersects(cr)) and not on_edge_words(cr) and not cr.grow(9.0).has_point(lead_p) and not Clarity.under_hud(cr) and Rect2(Vector2.ZERO, size).encloses(cr):
 					at = cand
+					placed = true
 					break
 			Clarity.add_mark(Rect2(tp - Vector2(14, 14), Vector2(28, 28)))
-			part_rect = Rect2(at + Vector2(-2, -13), Vector2(tw + 4.0, 17.0))
-			Clarity.add_mark(part_rect)
-			draw_string_outline(font, at, tn, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 4, Color(0, 0, 0, 0.8))
-			draw_string(font, at, tn, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, TARGET)
+			var there := Rect2(at + Vector2(-2, -13), Vector2(tw + 4.0, 17.0))
+			# At the edge its arrow has the name and FIRING AT YOU: the part stands in the target window (film, 29 Dec).
+			# While the target window is up it has these words: only the square here (vision, 29 Dec).
+			if not window_says(tn) and (placed or not on_edge_words(there) and Rect2(Vector2.ZERO, size).encloses(there)):
+				part_rect = there
+				Clarity.add_mark(part_rect)
+				draw_string_outline(font, at, tn, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 4, Color(0, 0, 0, 0.8))
+				draw_string(font, at, tn, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, TARGET)
 
 	if my_ship and controller.overlooks(my_ship, str(me.get("seat", ""))):
 		_draw_would_mark(font, my_ship)
@@ -376,6 +382,10 @@ func _name_words(font: Font, at: Vector2, words: String, col: Color, fs: int) ->
 ## Is this ground at the edge taken: by a panel, another arrow or its words,
 ## for words also by a beam or a cable?
 const EDGE_APART := 14.0   # px between two arrows with their names, or nobody knows whose is whose (vision, 28 Dec)
+
+func on_edge_words(r: Rect2) -> bool:
+	return _edge_used.any(func(u: Rect2) -> bool: return u.intersects(r))
+
 
 func _edge_taken(r: Rect2, words: bool) -> bool:
 	return Clarity.under_hud(r) or words and (on_line(_pulls, r) or on_incoming(r) or _on_window(r)) or _edge_used.any(func(u: Rect2) -> bool: return u.grow(EDGE_APART).intersects(r))
@@ -717,6 +727,11 @@ func _on_window(r: Rect2) -> bool:
 	var tv: Control = controller._target_view
 	return Clarity.card_windows.any(func(c: Rect2) -> bool: return c.intersects(r)) \
 		or (is_instance_valid(tv) and tv.is_visible_in_tree() and tv.modulate.a > 0.05 and tv.get_global_rect().intersects(r))
+
+
+func window_says(words: String) -> bool:
+	var tv: Control = controller._target_view
+	return is_instance_valid(tv) and tv.is_visible_in_tree() and tv.modulate.a > 0.05 and words in tv._stats.text
 
 
 ## Where a name may stand at its bracket, best place first (its baseline).

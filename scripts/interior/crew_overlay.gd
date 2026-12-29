@@ -162,19 +162,51 @@ func _turned_on_you(p: Vector2, left: float, cam: Camera3D, col: Color) -> void:
 ## A door to a lost room says it before you open it (vision, 25 Dec): space
 ## behind it, the air goes, and it is a way out. Open: how you go.
 const SPACE_WORDS := {true: "SPACE BEHIND THIS DOOR: this room's air goes, you can get out here", false: "SPACE AHEAD: walk on and you are outside"}
+var space_beside := false   # you stand beside a way out, whether its words stand or not
+var space_drawn := []   # guard: the words that found a place
 var space_said := []   # guard: [[key, words, place], ...]
+
+## SPACE AHEAD stands for SPACE_SAID s as you come near and every time you walk
+## towards it, however often; the frame on the floor stays (vision, 29 Dec: it stood
+## for 25 s beside somebody who stood still).
+const SPACE_NEAR := 4.5
+const SPACE_SAID := 3.0
+var _space_near := {}   # door -> [metres, said until, when seen]
+
+func _comes_near(k: Vector4i, d: float) -> bool:
+	var e: Array = _space_near.get(k, [])
+	if d > SPACE_NEAR:
+		_space_near.erase(k)
+		return false
+	if e.is_empty() or _t - float(e[2]) > 1.0:
+		e = [d, _t + SPACE_SAID, _t]
+	elif d < float(e[0]) - 0.02:   # a step towards it
+		e = [d, _t + SPACE_SAID, _t]
+	else:
+		e = [maxf(d, float(e[0])), e[1], _t]
+	_space_near[k] = e
+	return _t < float(e[1])
+
 
 func _space_doors(s: Node, cam: Camera3D) -> void:
 	space_said.clear()
+	space_drawn.clear()
+	space_beside = false
 	if s.interior == null:
 		return
 	var ours := Hulk.ours(s, int(controller.my().get("team", -1)))
 	var here: Vector3 = controller._walk_pos
 	# A boarder is told of the hole to climb out by (the same as the way in).
 	var climb := [] if ours else Eva.climb_out(s, here, 4.5)
-	for w: Array in Hazards.space_ways(s, Interior.tile_of(here)) if ours else ([] if climb.is_empty() else [[Interior.door_key(climb[1], climb[0]), climb[1], false]]):
+	var ways: Array = Hazards.space_ways(s, Interior.tile_of(here)) if ours else ([] if climb.is_empty() else [[Interior.door_key(climb[1], climb[0]), climb[1], false]])
+	# The same words once, at the nearest: a room shot open on two sides said them twice (film, 29 Dec).
+	ways.sort_custom(func(a: Array, b: Array) -> bool: return Interior.door_mid(a[0]).distance_to(here) < Interior.door_mid(b[0]).distance_to(here))
+	space_beside = ways.any(func(q: Array) -> bool: return Interior.door_mid(q[0]).distance_to(here) <= SPACE_NEAR)
+	for w: Array in ways.filter(func(q: Array) -> bool: return q[2] or _comes_near(q[0], Interior.door_mid(q[0]).distance_to(here))):
+		if space_said.any(func(q: Array) -> bool: return q[1] == SPACE_WORDS[w[2]]):
+			continue
 		var mid := Interior.door_mid(w[0])
-		if mid.distance_to(here) > 4.5:
+		if mid.distance_to(here) > SPACE_NEAR:
 			continue
 		var at: Vector3 = s.interior.global_transform * (mid + Vector3(0, FIRE_SPREAD_UP, 0))
 		if cam.is_position_behind(at):
@@ -911,6 +943,16 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, lo
 				continue   # destroyed: nothing to fix by hand
 			if not found.has(i):
 				add.call(i, s.cells[i], "BROKEN")
+		# Hurt, not broken, and the ship ends with it: whoever is on foot in the fight
+		# is led there, before anything broken (vision, 29 Dec: the plate sends a gunner).
+		var last_part: int = NearEnd.to_mend(s) if ShipSystems.in_fight(s, arena) else -1
+		if last_part >= 0 and not found.has(last_part) and _can_reach(s, last_part, reach):
+			add.call(last_part, s.cells[last_part], "BROKEN")
+			if found.has(last_part):
+				found[last_part][0] -= WORTH["BROKEN"]
+				for i in found:   # a fire in its room eats what you mend
+					if found[i][1] == "FIRE" and Hazards.same_room(s, found[last_part][3], found[i][3]):
+						found[last_part][0] = maxf(found[last_part][0], found[i][0] + STICK + 1.0)
 	var raid := BaseRaid.on(arena, s, controller.my().get("team", -1))
 	if raid:
 		BaseRaid.sort_jobs(arena, s, multiplayer.get_unique_id(), found, here, DECK_WAY, reach, mend)
@@ -1006,12 +1048,14 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, lo
 		word = "TO THE %s: fly the ship" % SeatSwap.place(s, "helm")
 	elif kind == "GUN":
 		word = "TO %s: it %s" % [SeatSwap.place(s, s.seat_of[pick]), "reaches them" if raid else "bears again"]
-	elif raid and kind == "BROKEN" and Defs.family(s.types[pick]) == "reactor" and deck == my_deck and not Interior.in_reach(s, here, pick):
+	elif raid and kind == "BROKEN" and s.hp[pick] <= 0.0 and Defs.family(s.types[pick]) == "reactor" and deck == my_deck and not Interior.in_reach(s, here, pick):
 		word = BaseRaid.REACTOR
 	elif kind == "BOARDER":
 		word = word if pick != 0 else kind
 	elif deck == my_deck and hazard_word(s, here, kind, fix, pick).ends_with(fix):
 		word = hazard_word(s, here, kind, fix, pick)
+	if kind == "BROKEN" and s.hp[pick] > 0.0:   # it still works: the last cockpit or reactor
+		word = word.replace("BROKEN", "MEND")
 	if kind == "FIRE" and not (deck == my_deck and spot == Interior.tile_of(here)):
 		# Decided once for a fire, not again at every step.
 		var cab := _cabinet(s, Interior.tile_center(spot), reach, _cab_first == 1 and _cab_deck == my_deck)
@@ -1024,7 +1068,7 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, lo
 			deck = my_deck
 			word = Keybinds.fmt("EXTINGUISHER: press {use}") if Interior.in_reach(s, here, cab) else "EXTINGUISHER: take it first"
 	if deck != my_deck:
-		word = "%s: %s, %s" % ["TO THE " + SeatSwap.place(s, "helm") if kind == "COCKPIT" else "TO " + SeatSwap.place(s, s.seat_of[pick]) + (", it reaches them" if raid else "") if kind == "GUN" else "%s · %s" % [kind, room_name], DesignLib.deck_name(deck), "up" if deck > my_deck else "down"]
+		word = "%s: %s, %s" % ["TO THE " + SeatSwap.place(s, "helm") if kind == "COCKPIT" else "TO " + SeatSwap.place(s, s.seat_of[pick]) + (", it reaches them" if raid else "") if kind == "GUN" else "%s · %s" % ["MEND" if kind == "BROKEN" and s.hp[pick] > 0.0 else kind, room_name], DesignLib.deck_name(deck), "up" if deck > my_deck else "down"]
 	job_said = word
 	if kind == "COCKPIT" and controller.walk_hud != null and controller.walk_hud.nobody and controller.walk_hud.nearer == 0 and deck == my_deck:
 		word = ""   # the plate says it, the arrow only shows the way (vision, 24 Dec)
@@ -1844,6 +1888,8 @@ var bar_named := Rect2()   # guard: the bar and its word last frame, while they 
 func _low_words(s: Node, boarding: bool, bad_room: bool) -> String:
 	if boarding:
 		return "LOW HEALTH: get behind a wall or a closed door"
+	if bad_room and Hazards.refuge(s, controller._walk_pos) == null:   # nowhere to go: the plate's own order, not another (film, 29 Dec)
+		return "LOW HEALTH: put out the fire" if s.fires.has(Interior.tile_of(controller._walk_pos)) else "LOW HEALTH: seal the hull breach" if not s.breaches.is_empty() else "LOW HEALTH: no room has air"
 	if bad_room:
 		return "LOW HEALTH: get out of this room"   # no cause: the room changes under it; the plate names it
 	if CrewLine.boarded(arena, s):
@@ -2139,8 +2185,20 @@ func _flush() -> void:
 			body = _own_figure(arena.ships.get(controller.my().get("walk", 0)), get_viewport().get_camera_3d())
 			tries = arrow_steps(w, sz)
 		var start := Vector2(e[2].x - w / 2.0, e[2].y)
+		var covers_all := false
 		var at := free_spot(start, w, sz, tries, body, _placed, get_viewport_rect())
-		var covers := false
+		if e[8] and not at.is_finite():   # the step that counts is never silent (vision, 29 Dec): beside you, at last over a lesser word
+			var lx: float = e[2].x - w / 2.0
+			var far: Array = []
+			for k in [0, 1, 2, 3, 4, -1, -2, -3, -4]:
+				far.append(Vector2(body.end.x + 12.0 - lx, k * (sz + 9.0)))
+				far.append(Vector2(body.position.x - 12.0 - (lx + w), k * (sz + 9.0)))
+			far += arrow_steps(w, sz) + arrow_far_steps(w, sz)
+			at = free_spot(start, w, sz, far, body, _placed, get_viewport_rect())
+			if not at.is_finite():
+				at = free_spot(start, w, sz, tries + far, body, [], get_viewport_rect())
+				covers_all = at.is_finite()
+		var covers := covers_all
 		if e[9] and not at.is_finite():
 			covers = true   # no room over it: rather on the battery sign, then on another label, than gone
 			at = free_spot(start, w, sz, tries, body, _placed.filter(func(o: Rect2) -> bool: return not o in _racks), get_viewport_rect())
@@ -2166,6 +2224,8 @@ func _flush() -> void:
 				for ink: Array in [[Color.BLACK, 5.0], [e[5], 2.0]]:
 					draw_line(Vector2(e[2].x, plate.end.y), Vector2(e[2].x, e[2].y + 6.0), ink[0], ink[1])
 			_cap_text(at, e[3], sz, e[5])
+			if e[8]:
+				space_drawn.append(e[3])
 			if (e[6] as Callable).is_valid():
 				(e[6] as Callable).call()
 	_q.clear()
