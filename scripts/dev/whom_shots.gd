@@ -19,7 +19,7 @@ func _physics_process(_d: float) -> void:
 	if _cloaked:
 		_cloaked[0].cloak = _cloaked[1]   # it has no cloak: the host would end it
 		_cloaked[0].cloak_t = 30.0
-	for s: Node in _hold:   # everybody stays where the picture wants them
+	for s: Node in _hold.keys():   # everybody stays where the picture wants them
 		s.global_position = ship().global_position + _hold[s]
 		s.velocity = Vector3.ZERO
 

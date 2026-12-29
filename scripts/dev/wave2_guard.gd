@@ -76,7 +76,7 @@ func _physics_process(_d: float) -> void:
 
 func _process(_d: float) -> void:
 	if _flying:   # no autopilot in the way of the run
-		for s in _run:
+		for s in _run.keys():
 			s.velocity = _run[s]
 			s.ang_velocity = Vector3.ZERO
 	if _arm > 0.0:

@@ -1604,6 +1604,24 @@ func _guard_hud_audit(fails: Array) -> void:
 			fails.append("gas flash: at %d m told %s" % [int(q[0]), not q[1]])
 	if Phenomena.in_gas({"offset": Vector3.ZERO}, Vector3.ZERO):
 		fails.append("gas flash: told where there is no cloud")
+	# Parts freed and built while a target window stood alone: the way back ends
+	# (QA, 29 Dec: the host stood still at a jump) and every part has its layer.
+	for go in 8:
+		var hull := Node3D.new()
+		var lone := LoneTarget.new()
+		for _k in 40:
+			hull.add_child(MeshInstance3D.new())
+		for _r in 6:
+			lone._away(hull, lone.moved.get_or_add(7, {}))
+			for _k in 10:
+				hull.get_child(randi() % hull.get_child_count()).free()
+			for _k in 10:
+				hull.add_child(MeshInstance3D.new())
+		lone._away(hull, lone.moved[7])
+		lone._back(7)
+		if hull.get_children().any(func(q: Node) -> bool: return q.layers != 1):
+			fails.append("lone target: a part stays on the other layer after the window is shut")
+		hull.free()
 	for d: Array in [[720.0, "720 m"], [999.4, "999 m"], [999.6, "1.0 km"], [1702.0, "1.7 km"]]:
 		if Clarity.metres(d[0]) != d[1]:
 			fails.append("a distance of %s reads %s" % [d[0], Clarity.metres(d[0])])
