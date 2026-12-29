@@ -7802,13 +7802,20 @@ func _cut_words() -> String:
 		out = "held for 12 s and the rock is still whole"
 	for want in [1, 0]:   # a bright piece, then a grey one
 		var got := -1
-		for j in m.ore.size():
-			if m.alive[j] == 0 or m.ore[j] != want:
-				continue
+		var sees := func(j: int) -> bool:
 			var eye: Vector3 = get_viewport().get_camera_3d().global_position
 			var hit: Array = HandCut.under(arena, s, eye, (econ.asteroids.world_of(rk, j) - eye).normalized())
-			if hit.size() == 2 and hit[0] is int and hit[0] == rk and m.ore[hit[1]] == want:
-				got = j
+			return hit.size() == 2 and hit[0] is int and hit[0] == rk and m.ore[hit[1]] == want
+		var tries := 0
+		for j in m.ore.size():
+			if m.alive[j] == 0 or m.ore[j] != want or not sees.call(j):
+				continue
+			got = j
+			for _k in 12:   # the view swings there, and the eye with it: another piece can come before this one
+				look.call(econ.asteroids.world_of(rk, got))
+				await _wait(0.1)
+			tries += 1
+			if sees.call(j) or tries > 5:
 				break
 		if got < 0:
 			out = out if out != "" else "no %s piece in sight" % ["grey", "bright"][want]
