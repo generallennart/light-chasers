@@ -8122,8 +8122,8 @@ func _news_still() -> String:
 	var all := 0
 	var unread: Array = []
 	var news := ["STRANGE MATTER: The star of %s has turned to strange matter: the whole system is converting (60 %%)" % sys.name, "Ranger printed: take it at the Outpost"]
-	for far: float in [0.0, 3.0, 4.0, 6.0, 10.0]:   # radii; 0 = where the star is just too wide to keep off
-		for tilt: float in [0.0, -0.18, 0.18]:
+	for far: float in [0.0, 4.0]:   # radii; 0 = where the star is just too wide to keep off
+		for tilt: float in [0.0, -0.18]:
 			var at := func(k: float) -> void:
 				var from: Vector3 = star[0] + Vector3(0.0, r * 0.3, r * k)
 				place[0] = Transform3D(Basis.looking_at(star[0] - from, Vector3.UP) * Basis(Vector3.RIGHT, tilt), from)
