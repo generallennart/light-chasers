@@ -13,6 +13,7 @@ var _list: PanelContainer
 var _elsewhere_btn: Button   # held: leave your body and wake somewhere else
 var _elsewhere_t := 0.0
 var _race_btn: Button
+var _who: VBoxContainer      # who plays for whom
 var _leave_btn: Button
 var _leave_t := 0.0          # still asked: seconds the second click counts
 const LEAVE_ASKS := 5.0
@@ -30,6 +31,8 @@ func _ready() -> void:
 	_panel.add_child(box)
 	box.add_child(MenuLook.title("MENU", 26))
 	box.add_child(MenuLook.text("The match keeps running.", 15))
+	_who = VBoxContainer.new()
+	box.add_child(_who)
 	for b in [["Resume", close], ["At a glance", _open_mine], ["All AT A GLANCE sheets", _open_list],
 			["Settings", open_settings], ["Race", open_races], ["Respawn elsewhere", Callable()], ["Leave match", _leave]]:
 		var btn := Button.new()
@@ -220,6 +223,10 @@ var _races: RacePanel
 
 func open() -> void:
 	_panel.visible = true
+	for c in _who.get_children():
+		c.queue_free()
+	if get_parent().get("match_rules"):
+		_who.add_child(WhoPlays.rows(get_parent(), multiplayer.get_unique_id()))
 	_fill_offers()
 	var c := GlanceSheet.course_by_id(_my_sheet())
 	_glance_btn.text = "At a glance: %s" % str(c.get("title", "THE MATCH")) if not c.is_empty() else "At a glance"
@@ -304,5 +311,5 @@ func _fill_offers() -> void:
 		var pp: int = peer
 		btn.pressed.connect(func(): ar.bring_ship(pp, str(ar.offers[pp][0]) if ar.offers.has(pp) else ""); close())
 		box.add_child(btn)
-		box.move_child(btn, 1)
+		box.move_child(btn, 3)   # under the title, its line and who plays
 		_offer_btns.append(btn)

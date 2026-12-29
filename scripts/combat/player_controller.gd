@@ -328,6 +328,10 @@ func _ready() -> void:
 	watching.arena = arena
 	watching.controller = self
 	layer.add_child(watching)
+	who_plays = WhoPlays.new()
+	who_plays.arena = arena
+	who_plays.controller = self
+	add_child(who_plays)
 	respawn_picker = preload("res://scripts/combat/respawn_picker.gd").new()
 	respawn_picker.arena = arena
 	respawn_picker.controller = self
@@ -956,6 +960,7 @@ func _show_notice(text: String) -> void:
 		_stand_notice()
 
 
+var who_plays: WhoPlays
 var plates := TopPlates.new()
 var _plate_t := 0.0
 var arrival := Arrival.new()   # what a new place says, one line at a time
@@ -5075,7 +5080,9 @@ func _update_dead_view(me: Dictionary, delta: float) -> void:
 	# last ship that shot at you is a guess (vision 2026-12-23).
 	var record := str(me.get("cause", ""))
 	var head := death_head(crew_death(record), _death_cause(me))
-	if record == "left":
+	if not _was_dead:
+		head = JOINING   # nobody has lost anything yet
+	elif record == "left":
 		head = "RESPAWN ELSEWHERE"   # no death head: you chose it (vision)
 	elif ship_lives:
 		head = death_head(true, _death_cause(me) if record != "" else "") + "  ·  " + ("your %s flies on" if Clarity.seat_player(arena, home.ship_id, "helm") != "" or arena.bot_at(home, "helm") else "nobody flies your %s") % home.display_name()
@@ -5123,12 +5130,16 @@ static func woke_words(s: Node) -> String:
 	return ("RESPAWNED at the clone cockpit of %s" if Respawn.clone_cockpit(s) else "RESPAWNED in the medbay of %s") % s.display_name()
 
 
+const JOINING := "JOINING"
+
 ## Where and when you come back, one or two lines (Respawn has the rules).
 func respawn_lines(me: Dictionary, wait: float) -> Array:
 	if respawn_picker.plate_on(me):
 		return []   # the plate at the bottom says it
 	if me.has("rs"):
 		return Respawn.plate(arena, multiplayer.get_unique_id())
+	if not _was_dead:
+		return ["Looking for your ship"]
 	return ["Back in %d s" % ceili(wait) if wait > 0.0 else "Waiting for a free seat..."]
 
 

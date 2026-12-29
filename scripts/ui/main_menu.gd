@@ -254,6 +254,7 @@ func _join_row(g: Dictionary) -> Control:
 	d.add_theme_color_override("font_color", MenuLook.SOFT)
 	t.add_child(d)
 	var j := MenuLook.choice("JOIN", "", true, 66)
+	(j.get_child(0).get_child(0) as Label).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	j.custom_minimum_size.x = 130
 	j.set_meta("starts", true)
 	j.pressed.connect(_start_join.bind(g.ip, g.port))
