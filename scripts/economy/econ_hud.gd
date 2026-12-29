@@ -1058,7 +1058,8 @@ var _aim_giant := INF        # m to the giant asteroid's ground under a miner's 
 ## "RARE · Neutronium" (the spikes say rare from afar, this says which). A miner
 ## that points at the giant asteroid reads TOO BIG TO MINE there.
 func _draw_rock_name(s: Node3D) -> void:
-	if s.target_id != 0 or _point_rock >= 0:
+	rock_named = ""
+	if s.target_id != 0 or _point_rock >= 0 or Clarity.fight_now and not Clarity.informed:
 		return   # a fight: the target's own labels stand there; or the pointer says what a rock is
 	var e := econ()
 	var from: Vector3 = s.global_position
@@ -1111,10 +1112,13 @@ func _draw_rock_name(s: Node3D) -> void:
 	# long as it can, so it does not hop.
 	var aim := cam.unproject_position(from + nose * maxf(from.distance_to(at), 1.0))
 	var spots := [Vector2(64, -36), Vector2(-64 - w, -36), Vector2(64, 30), Vector2(-64 - w, 30), Vector2(-w * 0.5, -80)]
+	# Nor under a line of the HUD (a miner filmed, 29 Dec: the print's progress
+	# lay over "Ferrite").
 	var discs := _body_discs(cam)
+	var blocks: Array = Clarity.all_blocks().filter(func(b: Rect2) -> bool: return b != _rock_box)
 	var free := func(k: int) -> bool:
 		var r := Rect2(aim + spots[k] + Vector2(-6, -16), Vector2(w + 12, 22))
-		return not discs.any(func(d): return Galaxy.disc_hits(d, r))
+		return not blocks.any(func(b: Rect2) -> bool: return b.intersects(r)) and not discs.any(func(d): return Galaxy.disc_hits(d, r))
 	if not free.call(_rock_name_spot):
 		for k in spots.size():
 			if free.call(k):
@@ -1122,12 +1126,16 @@ func _draw_rock_name(s: Node3D) -> void:
 				break
 	var p: Vector2 = aim + spots[_rock_name_spot]
 	var box := Rect2(p + Vector2(-6, -16), Vector2(w + 12, 22))
+	_rock_box = box
+	rock_named = words
 	Clarity.add_block(box)   # region labels step clear
 	draw_rect(box, Color(0.03, 0.04, 0.07, 0.75))
 	_text(p, words, TEXT, 15)
 
 
 var _rock_name_spot := 0
+var _rock_box := Rect2()
+var rock_named := ""   # guard: the words drawn this frame
 
 ## Stars and worlds on screen, as boxes round their discs.
 func _body_discs(cam: Camera3D) -> Array[Rect2]:

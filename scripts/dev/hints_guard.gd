@@ -2405,6 +2405,20 @@ func _rock_word() -> String:
 	_ctl._set_heading_from(_me)
 	await _wait(1.5)
 	var out := "" if econ.view.hud.rock_said == "" else "without TAB it says '%s'" % econ.view.hud.rock_said
+	# Its name at the nose: whole, also beside a print's long line, and not in a fight.
+	var eh: Control = econ.view.hud
+	var job := {"team": int(_me.team), "design": "Prospector", "peer": -1, "yard": 0, "free": false, "order": range(40), "costs": range(40).map(func(_k): return {"ferrite": 1000000.0}),
+		"core": 1, "next": 0, "work": 0.0, "paid": 0.0, "value": 4e7, "launch": false, "left": 60.0, "total": 60.0, "started": true}
+	econ.prints.append(job)
+	for off: float in [64.0, 0.0]:
+		eh._rock_name_spot = 1 if off == 0.0 else 0
+		await _wait(1.0)
+		var under: Array = Clarity.all_blocks().filter(func(b: Rect2) -> bool: return b != eh._rock_box and b.intersects(eh._rock_box))
+		print("[rock] '%s' at %s, under %s, place %d" % [eh.rock_named, eh._rock_box, under, eh._rock_name_spot])
+		if out == "" and (not " rock  " in eh.rock_named or not under.is_empty()):
+			out = "the rock's name '%s' at %s, under %s" % [eh.rock_named, eh._rock_box, under]
+	await _snap("rock_name")
+	econ.prints.erase(job)
 	_tab(true)
 	await _wait(0.8)
 	var split: Control = _ctl._split
