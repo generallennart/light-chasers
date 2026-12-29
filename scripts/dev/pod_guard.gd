@@ -219,7 +219,7 @@ func _go() -> void:
 	await _at_pod()
 	_shields(false)
 	_hidden = true
-	for k in 4:
+	for k in 12:   # (a new word stands after 0.3 s; a loaded machine draws few pictures in that time)
 		_look_at_foe()
 		await _wait(0.1)
 	print("[pod] cloaked: ", PodSight.said)
