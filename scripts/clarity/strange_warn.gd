@@ -96,7 +96,7 @@ static func one_print(arena: Node, base: Node, d: Dictionary, secs := 0.0) -> bo
 ## Would this drawing be eaten when it leaves this team's yard, built in `secs`?
 static func eats_print(arena: Node, base: Node, d: Dictionary, secs := 0.0) -> bool:
 	var g = arena.get("galaxy")
-	return g != null and base != null and not g.phenomena.seeds.is_empty() and blows(g.phenomena, g.ship_system(base), secs) and bare_design(d)
+	return g != null and base != null and g.phenomena != null and not g.phenomena.seeds.is_empty() and blows(g.phenomena, g.ship_system(base), secs) and bare_design(d)
 
 
 ## The YOU plate's line, small, as long as it runs.

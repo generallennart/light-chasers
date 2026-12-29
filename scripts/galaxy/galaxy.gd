@@ -3515,7 +3515,7 @@ func _declutter_labels() -> void:
 			if HURTS.any(func(w: String) -> bool: return w in effect) != hurts or effect != "" and said.has(name_of):
 				continue
 			said[name_of] = true
-			inks[i[1]] = FogNames.ink(i[1], now_f, Clarity.informed or name_of in ["STAR", "SECOND SUN", "COMPANION STAR", "JET"] or "kill" in words)
+			inks[i[1]] = FogNames.ink(i[1], now_f, Clarity.informed or name_of in ["STAR", "SECOND SUN", "COMPANION STAR", "JET"] or "kill" in words or i[1].has_meta("first_out"))   # (a sleeping star a gun can reach: its label sets it)
 	for it in items:
 		if arriving and " · " in it[1].text and it[1].text != _first and it[1].text != aimed:
 			it[1].visible = false
