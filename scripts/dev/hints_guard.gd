@@ -5350,6 +5350,7 @@ func _saw_keys() -> String:
 	_me.target_id = foe.ship_id
 	ShipSystems.mark_foe_hit(_me, int(foe.team))
 	var ph: Control = _ctl._pilot_hud
+	var out := ""
 	await _wait(2.5)
 	var before: Rect2 = Clarity.travel_row_rect
 	var said: String = ph.row_words
@@ -5359,13 +5360,32 @@ func _saw_keys() -> String:
 	var now: Rect2 = Clarity.travel_row_rect
 	await _snap("saw_keys_bite")
 	print("[hints] key row '%s' at %s, with the saw '%s' at %s" % [said, before, ph.row_words, now])
-	var out := ""
 	if not ph.row_words.begins_with(said.get_slice(", saw", 0)) or not ph.row_words.ends_with("saw"):
 		out = "the row reads '%s' before and '%s' at the bite" % [said, ph.row_words]
 	elif absf(now.position.x - before.position.x) > 1.0 or absf(now.position.y - before.position.y) > 1.0:
 		out = "the keys moved: %s before, %s at the bite" % [before, now]
 	elif _ctl._volley_bar.head_now.contains("2/2 GUNS"):
 		out = "every gun can hit it, and the title counts them: '%s'" % _ctl._volley_bar.head_now
+	# The longest row: nothing in the jump tank, and his boost torn away (weapons, 29 Dec).
+	var tank = arena.economy.jumps_left.get(_me.ship_id)
+	arena.economy.jumps_left[_me.ship_id] = 0
+	on[0] = false
+	await _wait(2.5)
+	var dry: Rect2 = Clarity.travel_row_rect
+	for step: Array in [["bite", true, 0.0], ["torn", false, 15.0]]:
+		on[0] = step[1]
+		_me.boost_empty = step[2]
+		await _wait(0.3)
+		var worst := 0.0
+		for k in 20:
+			await _wait(0.05)
+			worst = maxf(worst, absf(Clarity.travel_row_rect.position.x - dry.position.x))
+		await _snap("saw_keys_dry_" + step[0])
+		print("[hints] empty tank, %s: '%s', keys at %s, saw at %s" % [step[0], ph.row_words, Clarity.travel_row_rect, ph.hung])
+		if out == "" and step[1] and (worst > 1.0 or not ph.hung.has_area()):   # (torn away, SHIFT has other words of its own)
+			out = "with an empty jump tank the keys moved %.0f px at the bite, the saw's words at %s" % [worst, ph.hung]
+	_me.boost_empty = 0.0
+	arena.economy.jumps_left[_me.ship_id] = tank if tank != null else 3
 	_me.target_id = 0
 	foe.queue_free()
 	arena.ships.erase(foe.ship_id)

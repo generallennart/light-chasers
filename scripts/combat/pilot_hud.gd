@@ -539,11 +539,31 @@ func _fly_cx(cx: float, y: float) -> float:
 	return maxf(cx, left_end + 22.0 + total / 2.0)
 
 
-var _tailed := false   # the row's last key hangs on at the right, the others stand as without it
+## The saw's words, last in the row: they hang on at the right of the keys, which stand
+## as without them. They change with every bite, and no key may move or change its words
+## for that (vision; weapons, 29 Dec). The longest form that has room; no room, none.
+func _hang(item: Array, col: Color) -> void:
+	var fs := 17
+	var fa := clampf(col.a / 0.8, 0.0, 1.0)
+	var at := _row_back   # where the keys stand
+	var vw := get_viewport_rect().size.x
+	if fa <= 0.01 or not at.has_area() or Clarity.dialog_open():
+		return
+	for words: String in [str(item[1]), _wrap2(str(item[1])), _wrap2(str(item[1]), ROW_TIGHT), str(item[1]).get_slice(" · ", 0)]:
+		var n: Array = item.duplicate()
+		n[1] = words
+		var pt: Array = _row_parts([n], fs)
+		var r := Rect2(at.end.x, at.position.y, float(pt[1]) - 2.0, at.size.y)
+		if r.end.x > vw - 8.0 or Clarity.card_windows.any(func(c: Rect2) -> bool: return c.intersects(r)):
+			continue
+		draw_rect(r, Color(0.0, 0.0, 0.0, 0.8 * fa))
+		Clarity.add_block(r)
+		_draw_keys(at.end.x + 10.0, at.position.y + fs + 8.0, [n], pt[0], fs, fa, col, true)
+		hung = r
+		return
 
-## Half the width of that last key and its words.
-func _tail(items: Array, fs: int, whole: int) -> float:
-	return (float(_row_parts(items, fs)[1]) - float(_row_parts(items.slice(0, -1), fs)[1])) / 2.0 if _tailed and items.size() == whole else 0.0   # (the barest form has left it out)
+
+var hung := Rect2()   # guard: where the saw's words stand
 
 
 func _keycaps(cx: float, y: float, items: Array, col: Color, big := false, like := []) -> void:
@@ -633,7 +653,7 @@ func _keycaps(cx: float, y: float, items: Array, col: Color, big := false, like 
 			var lcx: float = float(_row_last[1])
 			for fi in 4:   # (never held in the barest form: the words come back as soon as they fit)
 				var lp: Array = _row_parts(forms[fi], fs)
-				var lsx: float = lcx + _tail(forms[fi], fs, forms[0].size()) - float(lp[1]) / 2.0
+				var lsx: float = lcx - float(lp[1]) / 2.0
 				var lr := Rect2(lsx - 10.0, float(_row_last[2]), float(lp[1]) - 2.0, back.size.y)
 				if lsx >= 8.0 and lsx + float(lp[1]) <= vw - 8.0 and _row_free(lr):
 					y += lr.position.y - back.position.y
@@ -656,8 +676,7 @@ func _keycaps(cx: float, y: float, items: Array, col: Color, big := false, like 
 			var fi: int = tr[0]
 			var fp: Array = _row_parts(forms[fi], fs)
 			var ftotal: float = fp[1]
-			var tail := _tail(forms[fi], fs, forms[0].size())
-			var xs := [cx + tail - ftotal / 2.0, cx - ftotal / 2.0, maxf(left_end + 22.0, cx - ftotal / 2.0)]
+			var xs := [cx - ftotal / 2.0, maxf(left_end + 22.0, cx - ftotal / 2.0)]
 			for c: Rect2 in Clarity.card_windows:
 				xs.append(c.position.x - 10.0 - ftotal)
 			for off: float in tr[1]:
@@ -666,7 +685,7 @@ func _keycaps(cx: float, y: float, items: Array, col: Color, big := false, like 
 						continue
 					var r := Rect2(sx - 10.0, back.position.y + off, ftotal - 2.0, back.size.y)
 					if _row_free(r) and (off >= -60.0 or not Clarity.under_marks(r)):
-						_row_last = [fi, sx + ftotal / 2.0 - tail, r.position.y]
+						_row_last = [fi, sx + ftotal / 2.0, r.position.y]
 						items = forms[fi]
 						parts = fp[0]
 						total = ftotal
@@ -700,6 +719,10 @@ func _keycaps(cx: float, y: float, items: Array, col: Color, big := false, like 
 		_row_back = back
 	else:
 		small_rows.append(back)
+	_draw_keys(x, y, items, parts, fs, fa, col, big)
+
+
+func _draw_keys(x: float, y: float, items: Array, parts: Array, fs: int, fa: float, col: Color, big: bool) -> void:
 	for k in items.size():
 		var kw: float = parts[k][0]
 		var r := Rect2(x, y - fs - 3.0, kw, fs + 10.0)
@@ -1361,9 +1384,12 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 				row.append([gi[0], gi[1], gcol])
 	row_words = ", ".join(row.map(func(e): return str(e[1])))
 	if not row.is_empty():
-		_tailed = row.size() > 1 and place.call(row[-1]) == 3
-		_keycaps(cx, y, row, white, true)
-		_tailed = false
+		hung = Rect2()
+		if row.size() > 1 and place.call(row[-1]) == 3:
+			_keycaps(cx, y, row.slice(0, -1), white, true)
+			_hang(row[-1], white)
+		else:
+			_keycaps(cx, y, row, white, true)
 	_plates.clear()   # the travel row's alone
 
 
