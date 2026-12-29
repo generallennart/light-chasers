@@ -12273,3 +12273,126 @@ func scene_pointw() -> void:
 				arena.ships.erase(foe.ship_id)
 			at += Vector3(0, 2500, 0)
 		qa("pointw_ram", {"ship": n, "rams": hits})
+
+
+## --qa-scene=lastwarn: a Vanguard with three aboard under real fire. I am the
+## gunner nearest to the reactor. Its share runs down, a friend mends it, one of us
+## leaves, and last I am on foot with a fire in the reactor's room. Every change of
+## the plate goes to the log with the share it stood at. The friends are entries, the
+## share is mine to set, the enemies and all on the screen are the game's own.
+func scene_lastwarn() -> void:
+	get_window().size = Vector2i(1280, 720)
+	var gx = arena.galaxy
+	var mr = arena.match_rules
+	var home: int = _base_of(int(me().team)).system
+	var at: Vector3 = gx.system(home).jumps.values()[0] * 0.9
+	var s = await scene_ship(_qa_opt("ship", "Vanguard"), home, at, at * 0.5)
+	stock_ship(s)
+	var side: Vector3 = s.global_basis.x
+	var f0: Vector3 = -s.global_basis.z
+	_raid = {"haul": [], "ships": [], "fetch": []}
+	var foes := []
+	for q in [["Vanguard", f0 * 330.0], ["Ranger", side * 300.0]]:
+		var way: Vector3 = -q[1].normalized()
+		var id: int = arena.spawn_design(1 - int(me().team), q[0], s.global_position + q[1], atan2(-way.x, -way.z), 0, DesignLib.get_design(q[0]), home)
+		var o: Node = arena.ships[id]
+		stock_ship(o)
+		_raid_people(o, true, 9, 1.0)
+		mr._bot_state[id] = {"goal": "raid", "dest": s.global_position, "base": s.ship_id, "sys": home, "at": 1e9}
+		foes.append(o)
+	get_tree().physics_frame.connect(_raid_haul)
+	var kind := "heart"
+	var part: int = NearEnd.last_of(s, kind)
+	if part < 0:
+		kind = "brain"
+		part = NearEnd.last_of(s, kind)
+	var st := {"f": 1.0}
+	get_tree().physics_frame.connect(func() -> void:
+		if not is_instance_valid(s) or not s.alive:
+			return
+		for i in s.hp.size():
+			if not s.part_gone(i):
+				s.hp[i] = s.max_hp[i] * (st.f if i == part else 1.0)
+		for o in foes:
+			if is_instance_valid(o) and o.alive:
+				for i in o.hp.size():
+					o.hp[i] = o.max_hp[i] if not o.part_gone(i) else o.hp[i]
+				if mr._bot_state.has(o.ship_id):
+					mr._raid_aim(o, mr._bot_state[o.ship_id]))
+	var seats: Array = ["control"]
+	for x in s.seats():
+		if str(x).begins_with("gun"):
+			seats.append(x)
+	seats.sort_custom(func(a, b): return Interior.tile_center(Interior.seat_tile(s, a)).distance_to(Interior.tile_center(s.cells[part])) < Interior.tile_center(Interior.seat_tile(s, b)).distance_to(Interior.tile_center(s.cells[part])))
+	var stand := Vector3i.ZERO
+	for t: Vector3i in Interior.tiles(s):
+		if Interior.walkable(s, t) and Interior.in_reach(s, Interior.tile_center(t), part):
+			stand = t
+	var put := func(p: int, nm: String, seat: String) -> void:
+		Net.players[p] = nm
+		arena.crew[p] = {"team": int(s.team), "ship": s.ship_id if seat != "" else 0, "seat": seat, "walk": 0 if seat != "" else s.ship_id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+		if seat == "":
+			arena.avatar_pos[p] = [s.ship_id, Interior.tile_center(stand), 0.0]
+		else:
+			arena.avatar_pos.erase(p)
+	var said := [""]
+	var look := func(tag: String) -> void:
+		var pl = ctl().plates
+		var ov = ctl()._crew_overlay
+		var now := "%s | stands: %s%s | arrow: %s" % [str(pl.now.get("text", "")).replace("\n", " / "), pl.standing.replace("\n", " / "), " RED" if pl.standing_red else "", ov.job_said if ctl()._my().get("seat", "") == "" else ""]
+		var key := RegEx.create_from_string("[0-9]+ %").sub(now, "x", true)
+		if key != said[0]:
+			said[0] = key
+			qa("plate", {"in": tag, "f": snappedf(st.f, 0.01), "board": ctl()._notice_board_was, "says": now, "shown": ctl()._notice.modulate.a > 0.5, "foot": ctl()._my().get("seat", "") == ""})
+	var run := func(tag: String, from: float, to: float, secs: float, shots: Array) -> void:
+		print("[qa] == ", tag)
+		var t0 := now_s()
+		shots = shots.duplicate()
+		while now_s() - t0 < secs:
+			st.f = lerpf(from, to, clampf((now_s() - t0) / secs, 0.0, 1.0))
+			await RenderingServer.frame_post_draw
+			look.call(tag)
+			if not shots.is_empty() and now_s() - t0 > shots[0]:
+				await shot("%s_%02d" % [tag, roundi(st.f * 100)])
+				shots.pop_front()
+	var mine: String = seats[0]
+	arena._put_in_seat(multiplayer.get_unique_id(), s.ship_id, mine)
+	put.call(950, "Ben", "helm")
+	put.call(951, "Cem", seats[-1])
+	arena._sync_crew.rpc(arena.crew)
+	qa("lastwarn", {"part": s.types[part], "kind": kind, "me": mine, "cem": seats[-1], "people": NearEnd.people(arena, s).size()})
+	await run.call("whole", 1.0, 1.0, 4.0, [])
+	await run.call("three", 0.85, 0.55, 15.0, [6.0, 13.0])
+	st.f = 0.5
+	put.call(951, "Cem", "")
+	await run.call("cem_mends", 0.5, 0.75, 12.0, [2.0, 7.0])
+	await run.call("healed", 1.0, 1.0, 5.0, [])
+	put.call(951, "Cem", seats[-1])
+	await run.call("three_red", 0.35, 0.2, 8.0, [6.0])
+	put.call(951, "Cem", "")
+	await run.call("cem_mends_red", 0.2, 0.45, 12.0, [3.0, 9.0])
+	await run.call("healed", 1.0, 1.0, 5.0, [])
+	arena.crew.erase(951)
+	arena.avatar_pos.erase(951)
+	await run.call("two", 0.85, 0.5, 15.0, [6.0, 13.0])
+	await run.call("healed", 1.0, 1.0, 5.0, [])
+	put.call(951, "Cem", seats[-1])
+	# On foot: the fire in the reactor's room goes first.
+	st.f = 0.7
+	await run.call("up", 0.7, 0.7, 3.0, [])
+	await tap(Keybinds.key("man"))
+	await run.call("foot_no_fire", 0.7, 0.7, 4.0, [2.0])
+	var burn := Vector3i(s.cells[part])
+	for t: Vector3i in s.cells_of(part):
+		if Interior.walkable(s, t):
+			burn = t
+	var fire := func() -> void: s.fires = {burn: 1.0}
+	get_tree().physics_frame.connect(fire)
+	await run.call("foot_fire", 0.7, 0.65, 6.0, [3.0])
+	var p := path_to(s, my_tile(), stand)
+	await walk_to(p[maxi(0, p.size() - 3)] if p.size() > 0 else stand, 20.0, "fire")
+	await run.call("foot_fire_near", 0.65, 0.65, 4.0, [2.0])
+	get_tree().physics_frame.disconnect(fire)
+	s.fires = {}
+	await run.call("foot_fire_out", 0.65, 0.65, 5.0, [3.0])
+	qa("lastwarn_end", {"alive": s.alive, "path": p.size()})
