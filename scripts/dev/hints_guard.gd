@@ -7329,7 +7329,7 @@ func _dock_words() -> String:
 	var right: Array = y.short_said.values().filter(func(p: Rect2) -> bool: return p.position.x > y.W - 282.0)
 	if out == "" and right.size() < 1:
 		out = "the Ravager is short of goods, and the right side of the page marks none"
-	if out == "" and (y.cats_said.back() != y.YOUR_BASE and y.cats_said.back() != y.BASE_KIT or y.SURVEY in y.cats_said):
+	if out == "" and (y.cats_said.back() != y.MARKET or y.cats_said[0] != "Farming" or y.SURVEY in y.cats_said):
 		out = "the left column is %s" % [y.cats_said]
 	var least: String = y.cheapest()
 	print("[hints] cheapest that fights and jumps: ", least)
@@ -7351,7 +7351,7 @@ func _dock_words() -> String:
 		_me.ang_velocity = Vector3.ZERO
 		_me.global_transform = Transform3D(straight, home.global_position + Vector3(0, home.radius + 60.0, 0))
 	await _wait(2.0)
-	for page: String in [y.BASE_KIT, y.YOUR_BASE]:
+	for page: String in [y.BASE_KIT, y.YOUR_BASE, y.MARKET]:
 		if page in y.cats_said:
 			y.category = page
 			await _wait(0.4)
