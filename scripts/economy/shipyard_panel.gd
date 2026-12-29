@@ -1251,7 +1251,7 @@ func _draw_queue(r: Rect2, team: int) -> void:
 		var idx := k
 		var b := Rect2(row.end.x - QUEUE_BUTTON - 4, row.position.y + 3, QUEUE_BUTTON, 24)
 		if not j[6]:
-			_button(b, "Cancel", func(): econ().cancel_print.rpc_id(1, idx))
+			_button(b, "CALL IT OFF" if not change.is_empty() else "Cancel", func(): econ().cancel_print.rpc_id(1, idx))
 		elif j[9] and not j[8]:
 			_button(b, "Launch now", func(): econ().launch_print.rpc_id(1, idx))
 		if not lack.is_empty():
