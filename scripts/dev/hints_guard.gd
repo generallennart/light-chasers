@@ -46,7 +46,7 @@ func _process(_delta: float) -> void:
 
 func _snap(what: String, grey := false) -> void:
 	await _view.still("" if _dir == "" else "%s/%s.png" % [_dir, what])
-	if grey and _dir != "":   # as G sees it, without colour
+	if grey and FileAccess.file_exists("%s/%s.png" % [_dir, what]):   # as G sees it, without colour
 		var img := Image.load_from_file("%s/%s.png" % [_dir, what])
 		img.convert(Image.FORMAT_L8)
 		img.save_png("%s/%s_grey.png" % [_dir, what])
@@ -555,6 +555,9 @@ func _calm_dock() -> String:
 	var eh: Control = arena.economy.view.hud
 	var free: int = arena.economy.jumps_left.get(_me.ship_id, 0)
 	arena.economy.jumps_left[_me.ship_id] = 2
+	# The dock fills the tank from the store: without Volatiles the used jump stays used.
+	for b: Node in arena.economy.team_bases(_me.team):
+		arena.economy.store().take(b, "volatiles", arena.economy.store().count(b, "volatiles"))
 	await _wait(1.0)
 	var out := ""
 	var danger := func() -> Array: return g._flat_labels.map(func(it: Array) -> String: return str(it[0])).filter(func(t: String) -> bool: return " · " in t)

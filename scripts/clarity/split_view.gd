@@ -589,9 +589,7 @@ func _pick_cards() -> void:
 			continue   # a watcher's window is the pilot's target and nothing else (vision, 28 Dec)
 		elif controller._fx.shooters.has(id):
 			score -= 10000.0
-		elif Sides.is_trader(s):
-			score += 100000.0   # the window shows any foe before a trader
-		elif d > CARD_RANGE:
+		elif d > CARD_RANGE or Sides.is_trader(s):   # (a trader comes below, after any foe)
 			continue
 		scored.append([score, id])
 	scored.sort()
@@ -605,11 +603,14 @@ func _pick_cards() -> void:
 			var s = arena.ships[id]
 			if not Clarity.here(s):
 				continue
-			if s.alive and s.team != mine.team and Clarity.in_sight(mine, s) and s.global_position.distance_to(mine.global_position) < bd:
+			# Any foe before a trader, also one far off (controls, 29 Dec: a trader at 825 m
+			# stood there with an enemy nearer).
+			var far: float = s.global_position.distance_to(mine.global_position) + (100000.0 if Sides.is_trader(s) else 0.0)
+			if s.alive and s.team != mine.team and Clarity.in_sight(mine, s) and far < bd:
 				# Galaxy match: only what your team's sensors see in this system.
 				if arena.galaxy and not id in arena.galaxy.contacts.get(mine.team, []):
 					continue
-				bd = s.global_position.distance_to(mine.global_position)
+				bd = far
 				best = s
 		if best:
 			cards.append(best)
