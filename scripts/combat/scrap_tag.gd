@@ -11,6 +11,7 @@ const OUT := 0.15      # s to fade away, and
 const IN := 0.25       # s to come back elsewhere
 
 var arena: Node
+var piece := {}        # of arena.scraps
 var hull := AABB()     # of the wreck, in its parent's space
 var drawn := Rect2()   # guard: where it stands on the screen, empty = hidden or on its way out
 
@@ -41,8 +42,9 @@ func _process(delta: float) -> void:
 	var ys := [body.end.y + GAP + words.y * 0.5, body.position.y - GAP - words.y * 0.5]
 	ys += [ys[0] + words.y, ys[1] - words.y]
 	var rects := ys.map(func(y: float) -> Rect2: return Rect2(Vector2(mid, y) - words * 0.5, words).grow(4.0))
-	var free := _spot >= 0 and not _taken(rects[_spot])
-	if not free and _a <= 0.0:
+	var late: bool = float(piece.get("t", INF)) < Scrap.IN_FIRE
+	var free := not late and _spot >= 0 and not _taken(rects[_spot])
+	if not free and not late and _a <= 0.0:
 		_spot = -1
 		for i in rects.size():
 			if not _taken(rects[i]):

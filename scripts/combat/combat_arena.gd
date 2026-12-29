@@ -11943,7 +11943,7 @@ func _run_crew_test() -> void:
 	# Death view guard (vision r12): own ship's breakup held first, then the
 	# killcam, then allies, all on game seconds (the clock is physics delta).
 	var PC = load("res://scripts/combat/player_controller.gd")
-	if PC.dead_phase(1.0, true) != "hold" or PC.dead_phase(PC.BREAKUP_HOLD + 0.5, true) != "replay" \
+	if PC.dead_phase(6.0, true, 6.5) != "hold" or PC.dead_phase(7.0, true, 6.5) != "replay" or PC.dead_phase(1.0, true) != "hold" or PC.dead_phase(PC.BREAKUP_HOLD + 0.5, true) != "replay" \
 			or PC.dead_phase(PC.BREAKUP_HOLD + PC.KC_SECONDS + 0.1, true) != "watch" or PC.dead_phase(PC.BREAKUP_HOLD + 0.5, false) != "watch":
 		fails.append("death view phases wrong (hold, replay, watch)")
 	var pc_src: String = PC.source_code

@@ -4308,7 +4308,7 @@ func _update_dead_view(me: Dictionary, delta: float) -> void:
 		# or a suit the hold showed empty space under one small line (QA r15).
 		_dead_hold = _last_ship_id != 0 and not (arena.ships.has(_last_ship_id) and arena.ships[_last_ship_id].alive) \
 			and Defs.game_time() - _last_ship_at < DEAD_HOLD_FRESH
-		_kc_start(now + (BREAKUP_HOLD if _dead_hold else 0.0))
+		_kc_start(now + (_breakup_secs() if _dead_hold else 0.0))
 		# A notice from the moment before ("GUN 1 BROKEN") is no longer true:
 		# it lay across the death banner (QA r10). News of a Core stays: it is
 		# where the Core went as its carrier fell.
@@ -4318,7 +4318,9 @@ func _update_dead_view(me: Dictionary, delta: float) -> void:
 	var wait: float = me.get("dead", 0.0)
 	var watch: Node = null
 	var label := ""
-	if _dead_hold and dead_phase(now - _dead_since, _kc_at >= 0.0) == "hold" and _hud:
+	if _dead_hold and dead_phase(now - _dead_since, _kc_at >= 0.0, _breakup_secs()) == "hold" and _hud:
+		if _kc_at >= 0.0:
+			_kc_at = _dead_since + _breakup_secs()   # the news of the blast may come a moment later
 		# The camera stays where it was, on your own ship, while it breaks
 		# up (vision r12); only then the replay and your allies.
 		dead_watch = null
@@ -4359,6 +4361,8 @@ func _update_dead_view(me: Dictionary, delta: float) -> void:
 	dead_watch = watch
 	watch_count = team_ships.size()
 	_dead_cam_at = ["watch" if watch else "orbit", weakref(watch), Vector3.ZERO, Engine.get_physics_frames()]
+	if _dead_hold and _kc_at >= 0.0 and now < _kc_at + REPLAY_FADE:
+		_dead_cam_at[0] = "hold"   # the replay still fades in over your own wreck
 	if not Smooth.on:
 		_dead_camera_place()
 	# Only you died (outside, out of air, shot) while your ship flies on:
@@ -4903,16 +4907,21 @@ func _dead_camera_place() -> void:
 		# From the side you looked from, close: the hull fills the middle.
 		_camera.current = true
 		var from: Vector3 = _last_view_xf.origin - _last_ship_pos
+		var b := ArtFx.blast_of(_last_ship_id)
+		var at := _last_ship_pos if b.is_empty() else ArtFx.blast_place(b)   # it drifts as it burns
 		if from.length() < 1.0:
 			from = Vector3(0, 0.4, 1)
-		_camera.global_position = _last_ship_pos + from.normalized() * (_last_ship_r * 1.5 + 6.0)
-		_camera.look_at(_last_ship_pos, _last_view_xf.basis.y)
+		# It steps back while the fire runs through the ship: the great blast
+		# then has room, and lights less of the screen at once.
+		var back := 1.0 if b.is_empty() else 1.0 + BLAST_BACK * smoothstep(0.0, ArtFx.burn_secs(b), Defs.game_time() - b.since)
+		_camera.global_position = at + from.normalized() * (_last_ship_r * 1.5 + 6.0) * back
+		_camera.look_at(at, _last_view_xf.basis.y)
 		_camera.fov = _last_view_fov
 	elif kind == "stay":
 		_camera.current = true
 		_camera.global_transform = _watch_xf
 	elif kind == "orbit":
-		var t := Time.get_ticks_msec() / 6000.0
+		var t := Time.get_ticks_msec() / 30000.0   # slow: near rocks that sweep by flicker
 		_camera.global_position = Vector3(cos(t) * 260, 90, sin(t) * 260)
 		_camera.look_at(Vector3.ZERO, Vector3.UP)
 
@@ -5006,16 +5015,24 @@ func _kc_record(delta: float) -> void:
 
 
 ## Seconds the camera stays on your own ship as it breaks up, before the
-## killcam (vision r12, QA clip-death-no-clicks).
+## killcam (vision r12, QA clip-death-no-clicks): these at least, and until its
+## great blast is over (vision, 28 Dec: a frigate burns 4.5 s before that). The
+## clock that brings you back runs all the while.
 const BREAKUP_HOLD := 3.0
+const BLAST_LOOK_OWN := 2.0
+const BLAST_BACK := 0.15
+
+func _breakup_secs() -> float:
+	var b := ArtFx.blast_of(_last_ship_id)
+	return BREAKUP_HOLD if b.is_empty() else maxf(BREAKUP_HOLD, ArtFx.burn_secs(b) + BLAST_LOOK_OWN)
 
 
 ## Which part of the death view runs `t` game seconds after death:
 ## "hold" (own ship breaking up), "replay" (killcam) or "watch" (allies).
-static func dead_phase(t: float, has_replay: bool) -> String:
-	if t < BREAKUP_HOLD:
+static func dead_phase(t: float, has_replay: bool, hold := BREAKUP_HOLD) -> String:
+	if t < hold:
 		return "hold"
-	if has_replay and t < BREAKUP_HOLD + KC_SECONDS:
+	if has_replay and t < hold + KC_SECONDS:
 		return "replay"
 	return "watch"
 
@@ -5029,6 +5046,11 @@ func _kc_start(now: float) -> void:
 	_kc_skip = false
 	_kc_at = now if not _kc_frames.is_empty() else -1.0
 
+
+## The replay fades in and out: a hard cut from the lit smoke of your ship to
+## dark space changed the light on up to 14 % of the screen in one frame.
+const REPLAY_FADE := 0.5
+var _kc_out: Tween
 
 ## Shows the replay frame for now; false once it is over (or skipped).
 func _kc_play(now: float) -> bool:
@@ -5083,6 +5105,10 @@ func _kc_play(now: float) -> bool:
 		_kc_tex.set_image(_kc_frames[k])
 	_kc_rect.texture = _kc_tex
 	_kc_rect.visible = true
+	if _kc_out:
+		_kc_out.kill()
+		_kc_out = null
+	_kc_rect.modulate.a = clampf((now - _kc_at) / REPLAY_FADE, 0.0, 1.0)
 	_kc_ring.queue_redraw()
 	Clarity.replay_on = true
 	return true
@@ -5090,8 +5116,12 @@ func _kc_play(now: float) -> bool:
 
 func _kc_hide() -> void:
 	Clarity.replay_on = false
-	if _kc_rect:
-		_kc_rect.visible = false
+	if _kc_rect and _kc_rect.visible and _kc_out == null:
+		_kc_out = create_tween()
+		_kc_out.tween_property(_kc_rect, "modulate:a", 0.0, REPLAY_FADE)
+		_kc_out.tween_callback(func():
+			_kc_rect.visible = false
+			_kc_out = null)
 
 
 func _hud_text(ship: Node, seat: String) -> String:
@@ -5835,8 +5865,11 @@ func _pair_cam(ship: Node, v: Dictionary, delta: float) -> void:
 ## (pair view: framed as before; far view: it keeps facing it), so the kill
 ## is the picture (G's ship-death clip standard), not a snap away. Steering, a
 ## new lock or another enemy firing at you ends that at once.
-const KILL_HOLD := 3.5
+const KILL_HOLD := 3.5       # s at least, and until its great blast is over:
+const BLAST_LOOK_FOE := 1.5   # s after that
 var _kill_hold := 0.0
+var _kill_id := 0
+var _kill_age := 0.0
 var _kill_at := Vector3.ZERO
 var _kill_r := 10.0
 var _framed_id := 0
@@ -5981,12 +6014,18 @@ func _cam_want(ship: Node, delta: float) -> Transform3D:
 			var was = arena.ships.get(_framed_id)
 			if was == null or not was.alive:
 				_kill_hold = KILL_HOLD   # it died while locked: hold on the wreck
+				_kill_id = _framed_id
+				_kill_age = 0.0
 				_note_held_keys()
 			else:
 				_glide()   # let go of it, or out of sight
 			_framed_id = 0
 		if _kill_hold > 0.0:
-			_kill_hold -= delta
+			_kill_age += delta
+			var b := ArtFx.blast_of(_kill_id)
+			_kill_hold = (KILL_HOLD if b.is_empty() else maxf(KILL_HOLD, ArtFx.burn_secs(b) + BLAST_LOOK_FOE)) - _kill_age
+			if not b.is_empty():
+				_kill_at = ArtFx.blast_place(b)
 			if _kill_hold <= 0.0 or _steers() or _under_fire():
 				_leave_wreck()
 		if _back and _steers():
