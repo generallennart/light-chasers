@@ -1217,7 +1217,14 @@ func _stations_check() -> void:
 	var slow := func() -> Array: return roof.map(func(i): return [Gunnery.too_slow_for(op, i, small), BattleStations.weapon(op, i, arena)])
 	arena.crew = {1: {"team": 0, "ship": op.ship_id, "seat": op.seat_of[roof[0]], "walk": 0, "carry": 0, "hp": 100.0, "dead": 0.0}}
 	var hand: Array = slow.call()
-	_check(roof.size() == 2 and hand == [[false, "laser_shell"], [true, "laser_heavy"]], "a person at a roof gun hits small ships with its shells, the staff at the other don't (%s)" % [hand])
+	arena.crew[1].seat = "gun1"
+	var beside: Array = slow.call()
+	arena.crew[1].seat = op.seat_of[roof[0]]
+	const STAFF := [[true, "laser_heavy"], [true, "laser_heavy"]]
+	_check(roof.size() == 2 and hand == [[false, "laser_shell"], [false, "laser_shell"]] and beside == STAFF, "a person at the roof guns hits small ships with the shells of both, the staff there don't (%s, %s)" % [hand, beside])
+	op.hp[roof[0]] = 0.0   # one shot out: the same seat goes on with the other, there is no second to run to
+	_check(ShipInterior.seat_part(op, op.seat_of[roof[0]]) == roof[1] and op.seat_of.count(op.seat_of[roof[0]]) == 2, "both roof guns are one seat, it goes on with the one that is left")
+	op.hp[roof[0]] = op.max_hp[roof[0]]
 	var told := func() -> Array: return [Gunnery.roof_gun_words(op, small).get_slice(": ", 1), Gunnery.roof_seen_words(op, small) != ""]
 	var before: Array = told.call()
 	var at: Vector3 = op.to_global(op.cell_pos(roof[0]))
