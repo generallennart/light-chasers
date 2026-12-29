@@ -5517,6 +5517,11 @@ func _news_soft() -> String:
 			out = "news moves from %s to %s as the YOU plate %s" % [home, now, "goes" if first_you != "" else "comes"]
 		elif out == "" and _you_line != "" and (not Clarity.you_now().has_area() or Clarity.you_now().intersects(now)):
 			out = "the YOU plate at %s has no place over the news at %s" % [Clarity.you_now(), now]
+	# A second line of the YOU plate: nothing under it moves.
+	var bw: Control = _ctl._body_warn
+	var tall := [bw.fog_spot(Vector2(478, 52), Vector2(1280, 720), [], Rect2(), func(r): return r.intersects(Clarity.notice_now())), bw.fog_spot(Vector2(300, 29), Vector2(1280, 720), [], Rect2(), func(r): return r.intersects(Clarity.notice_now()))]
+	if out == "" and (absf(tall[0].end.y - tall[1].end.y) > 0.5 or tall[0].intersects(Clarity.notice_now()) or not Clarity.notice_now().has_area()):
+		out = "the YOU plate hops as it loses a line: %s, %s, news %s" % [tall[0], tall[1], Clarity.notice_now()]
 	_you_line = ""
 	clear.call()
 	_hold = Callable()
