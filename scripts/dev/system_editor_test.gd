@@ -65,14 +65,15 @@ func _body(k: int) -> Vector2:
 	return Vector2.ZERO
 
 
-## The first galaxy from 9 on with a neutral protoplanetary system: what lies on
+## The first galaxy from 20 on with a neutral protoplanetary system: what lies on
 ## a map number changes with the generator.
 var _fresh_seed := 0
 func _fresh() -> Dictionary:
 	if _fresh_seed == 0:
-		_fresh_seed = 9
+		_fresh_seed = 20
 		while not _has_disc(GalaxyLib.fresh(_fresh_seed, 4, 2)) and _fresh_seed < 200:
 			_fresh_seed += 1
+		print("GALAXIES fresh map ", _fresh_seed)
 	return GalaxyLib.fresh(_fresh_seed, 4, 2)
 
 
