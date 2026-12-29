@@ -10483,15 +10483,18 @@ func _seat_dark(s: Node, lines: Array) -> String:
 		if str(row[0][0]) == "" or preload("res://scripts/clarity/walk_hud.gd").is_warning_row(str(row[0][1])) != (m != 1):
 			return "%s: the row's key or colour is wrong: %s" % [StaysOn.name_of(s), row]
 		var tile: Dictionary = _ctl.ship_bar._sys.filter(func(g): return str(g.key) == "gun3")[0]
-		if m != 1 and (tile.word != StaysOn.name_of(s) or _ctl.ship_bar._row_tag(tile) != ""):
+		if m != 1 and (tile.word != "OFF · " + StaysOn.name_of(s) or _ctl.ship_bar._row_tag(tile) != ""):
 			return "the ship bar's GUN 3 reads '%s' and '%s'" % [tile.word, _ctl.ship_bar._row_tag(tile)]
 		lines.clear()
 		arena._put_in_seat(1, s.ship_id, "gun3")
 		arena._sync_crew.rpc(arena.crew)
 		await _wait(1.0)
-		await _snap("seat_dark_sat" if m != 1 else "seat_guns_first_sat")
+		await _snap(["seat_dark_sat_fresh", "", "seat_dark_sat"][m] if m != 1 else "seat_guns_first_sat")
 		var runs := range(s.types.size()).filter(func(i): return s.seat_of[i] == "gun3" and s.hp[i] > 0.0).map(func(i): return s.is_online(i))
 		print("[hints] at gun 3, %s: runs %s, bar '%s', said %s" % [StaysOn.name_of(s), runs, _ctl._volley_bar.head_now, lines])
+		tile = _ctl.ship_bar._sys.filter(func(g): return str(g.key) == "gun3")[0]
+		if m != 1 and tile.word != "OFF · " + StaysOn.name_of(s):
+			return "I sit at GUN 3 and its tile reads '%s'" % tile.word
 		if runs.has(m != 1) or runs.is_empty():
 			return "%s: the guns of gun 3 run: %s" % [StaysOn.name_of(s), runs]
 		if m != 1 and (shields.call() != up or _ctl._volley_bar.head_now != "GUNS OFF · the pilot's P puts guns first" or lines.any(func(l): return l.begins_with("GUN 3 ON"))):

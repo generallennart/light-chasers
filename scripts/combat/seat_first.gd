@@ -105,6 +105,7 @@ static func row(s: Node, seat: String) -> String:
 const DARK := " · stays off: "
 ## At the seat itself (vision, 29 Dec: "GUNS OFF: BALANCED" told nobody anything who had
 ## never pressed P). True on every order that leaves a gun dark: on GUNS FIRST none is.
+const OFF_BY := "OFF · "   # on the gun's tile: "GUN 3  BALANCED" read like a state of the gun (vision, 29 Dec)
 const HELPS := " · the pilot's P puts guns first"
 
 
@@ -137,7 +138,7 @@ const TAKEN := " FIRST"
 
 ## Is that word one of why_dark or taken?
 static func is_reason(word: String) -> bool:
-	return word.ends_with(TAKEN) or StaysOn.WHAT.has(word)
+	return word.ends_with(TAKEN) or StaysOn.WHAT.has(word.trim_prefix(OFF_BY))
 
 static var _toll_key := []
 static var _toll := {}
