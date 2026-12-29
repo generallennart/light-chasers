@@ -149,6 +149,11 @@ func _spots(sy: Dictionary) -> Array:
 		elif float(f.radius) > best and CloudShape.inside(f, Vector3.ZERO):
 			best = float(f.radius)
 			where = f.pos
+	if sy.has("chain"):   # in a world's tail, looking along it to the world
+		for f in sy.features:
+			if f.kind == "world_tail" and int(f.link) == 3:
+				var fp := Gen.feature_pos(f, 0.0)
+				out.append(["tail", fp + Gen.comet_back(f, fp) * float(f.tail) * 0.35, fp])
 	if where != Vector3.INF:
 		out.append(["inside", where, Vector3.ZERO if where.length() > 1000.0 else gate])
 	for f in sy.features:

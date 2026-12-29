@@ -155,6 +155,8 @@ func _pick() -> Dictionary:
 		if _prev_d.has(key):
 			close = (float(_prev_d[key]) - d) / dt   # m/s toward the line
 		var secs := d / close if close > 1.0 and not cruising else INF
+		if s.has("chain") and key.begins_with("p") and not _hits(pos, ship.velocity, e[5], d):
+			secs = INF   # slung past a world of the chain, not into it (QA: TURN AWAY 19 km off)
 		var hole_rs: float = float(e[7]) if e.size() > 7 else 0.0
 		if d > SHOW_M and secs > SHOW_S and d > hole_rs * HOLE_CAUTION * 1.5:
 			continue
@@ -190,6 +192,13 @@ func _pick() -> Dictionary:
 	return best
 
 
+## Does this course end in a body (its middle, metres to its surface), or close over it?
+static func _hits(pos: Vector3, vel: Vector3, c: Vector3, d: float) -> bool:
+	var rel := c - pos
+	var dir := vel.normalized()
+	return rel.dot(dir) > 0.0 and (rel - dir * rel.dot(dir)).length() < (rel.length() - d) * 1.3 + 100.0
+
+
 ## Metres from you (now or over the next 4 s of flight) to the nearest live
 ## prominence tube of star k; INF when none is near. Same tube as the
 ## burn check (Phenomena._touch_prominences).
@@ -219,7 +228,7 @@ func _prominence_gap(g, s: Dictionary, k: int, c: Vector3, rr: float, pos: Vecto
 	return best if best < CAUTION_M else INF
 
 
-func _dist(m: float) -> String:
+static func _dist(m: float) -> String:
 	if m < 0.0:
 		return "INSIDE"
 	return Clarity.metres(m)
@@ -440,13 +449,26 @@ static func rogue_line(g, ship: Node, s: Dictionary) -> String:
 	return line + " · passes the gate to %s in %s" % [g.system(int(nx[0])).name, "%d min" % ceili(left / 60.0) if left >= 60 else "%d s" % left]
 
 
+static func _keep_held() -> String:
+	return "keep [%s] held through the tails" % Keybinds.label("cruise").to_upper()
+
+
 ## Round a wandering black hole: what a pass here gives, and how long it lasts.
 static func sling_line(g, ship: Node, s: Dictionary) -> String:
 	var sl: Array = g.phenomena.sling(ship)
+	var worlds: int = g.phenomena.chain_run(ship)
+	if worlds > 0:
+		if worlds < GalaxyGen.CHAIN_WORLDS and s.has("chain"):
+			# Once, at the first: who lets go at a tail loses all of it (QA + vision, 29 Dec).
+			return "SLING · world %d, %.1fx faster for %d s, %s" % [worlds, sl[0], ceili(float(sl[1])), _keep_held() if worlds == 1 else "the next tail adds more"]
+		return "SLING · world %d, %.1fx faster for %d s" % [worlds, sl[0], ceili(float(sl[1]))]
 	if float(sl[1]) > 0.0:
 		return "SLING · %.1fx faster for %d s" % [sl[0], ceili(float(sl[1]))]
 	var n := Phenomena.hole_near(s, ship.global_position - s.get("offset", Vector3.ZERO), g.phenomena.clock())
 	if n.is_empty():
+		var tail := Phenomena.tail_near(s, ship.global_position - s.get("offset", Vector3.ZERO), g.phenomena.clock())
+		if not tail.is_empty():
+			return "%s · others see you only within %s, %s" % ["BY A WORLD" if tail.world else "WORLD'S TAIL", _dist(Phenomena.TAIL_SIGHT), _keep_held()]
 		return rogue_line(g, ship, s)
 	if not ship.get("cruise"):
 		return "BLACK HOLE · pulls you in, cruise past it to be slung"
@@ -1201,7 +1223,24 @@ func _draw_fog() -> void:
 	for i in lines.size():
 		var t: String = lines[i]
 		var col := line_ink(t)
-		draw_string(f, Vector2(box.position.x + pad, box.position.y + 3.0 + lh * (i + 1) - 7.0), t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+		_line_with_key(f, Vector2(box.position.x + pad, box.position.y + 3.0 + lh * (i + 1) - 7.0), t, fs, col)
+
+
+## A line of the plate; a [KEY] in it stands in a frame, like the keys below.
+func _line_with_key(f: Font, at: Vector2, t: String, fs: int, col: Color) -> void:
+	var a := t.find("[")
+	var b := t.find("]", a)
+	if a < 0 or b < 0:
+		draw_string(f, at, t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+		return
+	var wide := func(x: String) -> float: return f.get_string_size(x, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	draw_string(f, at, t.left(a), HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+	var x0: float = at.x + wide.call(t.left(a))
+	var full: float = wide.call(t.substr(a, b - a + 1))
+	var key := t.substr(a + 1, b - a - 1)
+	draw_rect(Rect2(x0, at.y - fs + 1.0, full, fs + 3.0), Color("fffbe8"), false, 1.0)
+	draw_string(f, Vector2(x0 + (full - wide.call(key)) * 0.5, at.y), key, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color("fffbe8"))
+	draw_string(f, Vector2(x0 + full, at.y), t.substr(b + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
 
 
 func line_ink(t: String) -> Color:
@@ -1255,7 +1294,7 @@ static func tell_place(l: Label3D, other: bool) -> void:
 		l.text = l.get_meta("to_you")
 		l.remove_meta("to_you")
 
-const ORDERS := ["   SLOW DOWN", "   TURN AWAY", " · nothing out here", ", cruise past", " · get behind", " · safe here", ": jump out"]
+const ORDERS := ["   SLOW DOWN", "   TURN AWAY", " · nothing out here", ", cruise past", ", keep [", " · get behind", " · safe here", ": jump out"]
 
 
 ## While a notice has STANDS, where you are is only a name beside it: it comes

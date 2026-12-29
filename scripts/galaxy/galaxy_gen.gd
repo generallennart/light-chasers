@@ -194,6 +194,8 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 	var x := 0.0
 	for s in g.systems:
 		s["radius"] = ST.radius_m(s.type) * _srng(s, "size").randf_range(0.8, 1.2)
+		if s.type == "red_dwarf" and s.homes.is_empty():
+			s.radius *= CHAIN_SIZE
 		# Room for the nearest orbit (Space.INNER_ORBIT star radii) inside
 		# INNER_SHARE of the disc: a big star gets a big system.
 		var bb: Dictionary = TYPES[s.type].body
@@ -388,7 +390,7 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 				if s.has("tangle"):
 					var hub: Dictionary = s.tangle.hollows.filter(func(h): return int(h.gate) < 0)[0]
 					s["station"] = hub.pos + Vector3(0, 0, float(hub.r) * 0.3)
-			if s.type in BELT_TYPES and not s.has("tangle") and not s.has("twin"):
+			if s.type in BELT_TYPES and not s.has("tangle") and not s.has("chain") and not s.has("twin"):
 				_clouds_by_gates(s, Basis(), star_reach(s))
 			if s.type in ["colliding_wind", "binary"]:
 				s.features.append(WindArm.make(s) if s.type == "colliding_wind" else WindArm.make_ring(s))
@@ -1365,6 +1367,8 @@ static func _fill_system(s: Dictionary, rng: RandomNumberGenerator, settings: Di
 	if s.type == "merging_bh":
 		var gas: Array = WindArm.HOLLOW.map(func(k): return radius_of(s) * float(k))
 		_hold_band(s, {"mid": (gas[0] + gas[1]) * 0.5, "width": gas[1] - gas[0]})
+	if not home and s.type == "red_dwarf" and not s.has("tangle"):
+		_make_chain(s)
 	if not home and s.type == "wide_binary":
 		_make_twin(s)
 	var band_first: bool = not home and s.type in ["rich", "dwarf", "flare", "shattered", RockRing.TYPE]
@@ -1379,7 +1383,7 @@ static func _fill_system(s: Dictionary, rng: RandomNumberGenerator, settings: Di
 			_hold_band(s, f)
 	# Planets first: big worlds, clear of the star, the gates and each other.
 	var np := rng.randi_range(t.planets[0], t.planets[1])
-	for k in np:
+	for k in (0 if s.has("chain") else np):
 		var kind := _pick_weighted(rng, t.pkinds)
 		if kind == "":
 			break
@@ -1474,6 +1478,10 @@ static func _fill_system(s: Dictionary, rng: RandomNumberGenerator, settings: Di
 			extra = "derelict"   # a swarm needs a sun to collect
 		var cur: Array = feats.get(extra, [0, 0])
 		feats[extra] = [cur[0] + 1, cur[1] + 1]
+	if s.has("chain"):   # no cloud lies across the chain
+		for kind: String in feats.keys():
+			if CloudShape.is_cloud({"kind": kind}):
+				feats.erase(kind)
 	for kind in feats:
 		var cnt := rng.randi_range(feats[kind][0], feats[kind][1])
 		for k in cnt:
@@ -1504,7 +1512,7 @@ static func _fill_system(s: Dictionary, rng: RandomNumberGenerator, settings: Di
 		_dominant_region(s, unturn, reach, hash([int(s.get("_gseed", 0)), "home_region", str(s.get("_home_sets", []).map(func(h): return [h.gates, h.io, h.lo, h.R]))]))
 	# Retrograde worlds (G: something that happens in any system, not a
 	# type): rarely, the worlds were captured and orbit backwards.
-	if s.planets.size() >= 2 and rng.randf() < float(settings.get("retrograde_chance", 0.06)) and not s.type in ["devourer"]:
+	if s.planets.size() >= 2 and not s.has("chain") and rng.randf() < float(settings.get("retrograde_chance", 0.06)) and not s.type in ["devourer"]:
 		s["retrograde"] = true
 		for p in s.planets:
 			var pos: Vector3 = p[0]
@@ -1835,6 +1843,8 @@ static func cool_kind(s: Dictionary) -> String:
 static func _cool_of(g: Dictionary, s: Dictionary) -> String:
 	if str(s.type) in COOL_TYPES:
 		return str(ST.T[s.type].name)
+	if s.has("chain"):
+		return "chain of worlds"
 	for names in [COOL_EXTRAS, COOL_ALSO]:
 		for f in s.features:
 			if str(f.kind) == "derelict":
@@ -5770,13 +5780,89 @@ const COMET_LAG := 0.9           # how far the tail trails behind the way it fli
 ## at the far gates' line of sight and was a dot from there (24 Dec). The art
 ## and the Volatiles skim both use this.
 static func comet_back(f: Dictionary, p: Vector3) -> Vector3:
+	if f.kind == "world_tail":   # behind the world on its orbit, and blown outward by its star
+		var out := Vector3(p.x, 0.0, p.z).normalized()
+		return (out.cross(Vector3.UP) * -signf(float(f.w)) * CHAIN_TAIL_BACK + out * CHAIN_TAIL_OUT).normalized()
 	if p.length() > 1.0:
 		return (p.normalized() - (f.motion.dir as Vector3) * COMET_LAG).normalized() if f.has("motion") else p.normalized()
 	return -(f.motion.dir as Vector3)
 
 
+## A red dwarf's chain of worlds (vision 28 Dec; after TRAPPIST-1, seven worlds
+## close round a red dwarf, and GJ 436 b, whose star strips its air into a tail
+## many times its own size). Seven worlds stand between two gates, each on its
+## own orbit and each with its tail. Who cruises through the tails one after the
+## other is slung on, faster each time (Phenomena._step_chain). They orbit, inner
+## ones quicker: they line up best CHAIN_BEST s into the match and drift apart.
+const CHAIN_TLDR := "A chain of worlds slings you from gate to gate"
+const CHAIN_DESC := "A small red sun with seven worlds, strung out between two gates. Its wind strips their air into long tails. Cruise through the tails one after the other: each world slings you on to the next, faster every time, and the last throws you far enough to go on through the gate. In a tail, or close to a world, others hardly see you. The worlds move, but slowly: the chain holds for the whole match."
+const CHAIN_WORLDS := 7
+const CHAIN_SIZE := 1.9          # a neutral red dwarf's system is this much bigger than a home's
+const CHAIN_R := [950.0, 1300.0] # m, radius of a world
+const CHAIN_ENDS := 0.85         # how far along the way to a gate the outermost tails lie
+const CHAIN_BOW := 0.32          # how far off the star the chain swings, system radii
+const CHAIN_LEAST := 0.27        # and off the straight way at least, where that passes far from the star
+const CHAIN_ROUND := 0.6         # the shape of its swing: the last two tails and the gate lie nearly in one line, and none on the straight way
+const CHAIN_MARK := 0.5          # the part of a tail one steers for, share of its length
+const CHAIN_TURN := 3.0          # degrees an hour, a world at 0.8 of the system (at 12 the end tails had drifted into the gates and out of reach within 20 minutes)
+const CHAIN_BEST := 1800.0
+const CHAIN_TAIL := 0.15         # a tail's length, system radii
+const CHAIN_TAIL_W := 0.04       # half its width at the end
+const CHAIN_TAIL_BACK := 0.75    # how it lies: this much behind the world ...
+const CHAIN_TAIL_OUT := 0.66     # ... and this much away from the star
+const CHAIN_TAIL_ROOT := 1.1     # half its width at the world, in the world's radii
+static func _make_chain(s: Dictionary) -> void:
+	var gates: Array = s.jumps.values()
+	if gates.is_empty():
+		return
+	var rng := _srng(s, "chain")
+	var R := radius_of(s)
+	var a: Vector3 = gates[0]
+	var b: Vector3 = -a   # (a system with one gate: to the far rim)
+	var far := 0.0
+	for i in gates.size():
+		for j in range(i + 1, gates.size()):
+			if (gates[i] as Vector3).distance_to(gates[j]) > far:
+				a = gates[i]
+				b = gates[j]
+				far = a.distance_to(b)
+	var side := (b - a).cross(Vector3.UP).normalized()
+	var mid := (a + b) * 0.5
+	if mid.dot(side) < 0.0 or (absf(mid.dot(side)) < R * 0.02 and rng.randf() < 0.5):
+		side = -side
+	var turn := 1.0 if rng.randf() < 0.5 else -1.0
+	s["chain"] = []
+	for k in CHAIN_WORLDS:
+		# (Pushed along a little, or two worlds would share each orbit.)
+		var u := lerpf(-CHAIN_ENDS, CHAIN_ENDS, k / float(CHAIN_WORLDS - 1)) + 0.06 * cos(k * PI / 6.0 - PI / 2.0)
+		# What stands on the bow is the part of a tail one steers for, not its world:
+		# all tails lie one way round, and by the worlds one end of the chain lay in
+		# its gate and the other 21 km from it (flown by a person's hand, 28 Dec).
+		var q := mid + (b - a) * 0.5 * u + side * maxf(R * CHAIN_BOW - mid.dot(side), R * CHAIN_LEAST) * pow(cos(u * PI / 2.0), CHAIN_ROUND)
+		var p := q
+		for i in 8:
+			p = q - comet_back({"kind": "world_tail", "w": turn}, p) * R * CHAIN_TAIL * CHAIN_MARK
+		var close := inner_orbit(s) + float(CHAIN_R[1]) + 100.0
+		if p.length() < close:   # no world in the star's glare
+			p = p.normalized() * close
+		var r := Vector2(p.x, p.z).length()
+		var w := turn * deg_to_rad(CHAIN_TURN) / 3600.0 * pow(0.8 * R / r, 1.5)
+		var size := rng.randf_range(CHAIN_R[0], CHAIN_R[1])
+		var world := [p, size, rng.randi(), "ice" if r > R * 0.6 else ("lava" if r < R * 0.38 else "rock"),
+			{"r0": r, "r_end": r, "a0": atan2(p.z, p.x) - w * CHAIN_BEST, "w": w, "y": p.y, "t_end": 1.0e9}]
+		world[0] = planet_pos(world, 0.0)
+		s.planets.append(world)
+		s.chain.append(s.planets.size() - 1)
+		for h in 9:   # its way for an hour and a half stays free
+			s.keep.append([planet_pos(world, h * 675.0), size * 1.6 + 800.0])
+		s.features.append({"kind": "world_tail", "pos": world[0], "radius": size, "planet": s.planets.size() - 1, "link": k,
+			"orbit": r, "phase": float(world[4].a0), "w": w, "y": p.y, "tail": R * CHAIN_TAIL, "tail_w": R * CHAIN_TAIL_W})
+
+
 ## How wide a comet's tail is at share u (0 head .. 1 end) of its length.
 static func comet_tail_r(f: Dictionary, u: float) -> float:
+	if f.kind == "world_tail":
+		return lerpf(float(f.radius) * CHAIN_TAIL_ROOT, float(f.tail_w), clampf(u, 0.0, 1.0))
 	return float(f.get("tail_w", 160.0)) * lerpf(0.3, 1.0, clampf(u, 0.0, 1.0))
 
 
@@ -5846,7 +5932,7 @@ static func _pick_solid_planet(s: Dictionary, rng: RandomNumberGenerator) -> int
 	var ok: Array = []
 	for i in s.planets.size():
 		var p: Array = s.planets[i]
-		if ST.PLANETS[p[3]].solid and p[3] != "lava":
+		if ST.PLANETS[p[3]].solid and p[3] != "lava" and not s.has("chain"):   # (those of a chain move on)
 			ok.append(i)
 	if ok.is_empty():
 		return -1
@@ -5878,6 +5964,8 @@ const BELT_TYPES := ["common", "rich", "shattered", "red_dwarf", "wide_binary", 
 ## A belt, or a cloud at least 12% of the system radius (a region that
 ## reads from the gates).
 static func _has_region(s: Dictionary) -> bool:
+	if s.has("chain"):
+		return true
 	for f in s.features:
 		if f.kind == "belt" or (CloudShape.is_cloud(f) and float(f.get("radius", 0.0)) >= radius_of(s) * 0.12):
 			return true
@@ -6332,7 +6420,7 @@ static func _empty_way(s: Dictionary, stood := false) -> bool:
 
 
 static func _make_belt(s: Dictionary, settings: Dictionary, mats: Dictionary, force := false, wide := false) -> void:
-	if not (s.type in BELT_TYPES or s.type == RockRing.TYPE) or s.has("tangle") or s.has("twin"):
+	if not (s.type in BELT_TYPES or s.type == RockRing.TYPE) or s.has("tangle") or s.has("chain") or s.has("twin"):
 		return
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash([int(s.seed), str(s.type), "belt", force])
@@ -7045,7 +7133,7 @@ static func _info(g: Dictionary, s: Dictionary) -> Dictionary:
 		for o in s.features:
 			if o.kind == f.kind:
 				cnt += 1
-		feats.append([fd.name + (" x%d" % cnt if cnt > 1 else ""), fd.line])
+		feats.append([fd.name + (" x%d" % cnt if cnt > 1 and f.kind != "world_tail" else ""), fd.line])
 	if s.get("retrograde", false):
 		feats.append([ST.EFFECTS.retrograde.name, ST.EFFECTS.retrograde.line])
 	if not s.get("storms", []).is_empty():
@@ -7076,9 +7164,9 @@ static func _info(g: Dictionary, s: Dictionary) -> Dictionary:
 		if rare_here.has(m):
 			rare_lines.append([ST.RARE_MATTER[m].name, ST.RARE_MATTER[m].line])
 	var lv := int(s.get("level", ST.hostility(s.type)))
-	return {"tldr": TWIN_TLDR if s.has("twin") else str(t.tldr), "level": lv, "base_hazards": base_hazards, "rarity": str(ST.RARITY_WORD[ST.rarity(s.type)]),
+	return {"tldr": CHAIN_TLDR if s.has("chain") else TWIN_TLDR if s.has("twin") else str(t.tldr), "level": lv, "base_hazards": base_hazards, "rarity": str(ST.RARITY_WORD[ST.rarity(s.type)]),
 		"size_km": int(round(radius_of(s) * 2.0 / 1000.0)), "home_boost": float(s.get("home_boost", 0.0)),
-		"type_name": str(t.name), "desc": TWIN_DESC if s.has("twin") else str(t.desc),
+		"type_name": str(t.name), "desc": CHAIN_DESC if s.has("chain") else TWIN_DESC if s.has("twin") else str(t.desc),
 		"real": str(t.get("real", "")), "rare_matter": rare_lines,
 		"common": common, "uncommon": uncommon, "rare": rare, "amount": AMOUNT_WORDS[amount_lv],
 		"rock_kinds": rock_kinds, "hazards": hazards, "features": feats, "planets": planets,
