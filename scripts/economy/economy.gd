@@ -964,7 +964,7 @@ func bill_of(d: Dictionary) -> Dictionary:
 func quote_bill(team: int, bill: Dictionary) -> Dictionary:
 	var plan := _plan_bill(team, bill.parts)
 	return {"have": team_refined(team), "value": bill.value, "time": EconDefs.print_time(bill.value), "cost": bill.cost.duplicate(),
-		"ghosts": plan.ghosts.size(), "ok": plan.ok, "full": plan.ghosts.is_empty() and plan.ok}
+		"ghosts": plan.ghosts.size(), "owed": EconDefs.value_of(plan.owed), "ok": plan.ok, "full": plan.ghosts.is_empty() and plan.ok}
 
 
 ## [[cell index or -1 for a door, cost, critical?]], in the order they are paid.
@@ -996,6 +996,7 @@ func _bill_parts(d: Dictionary) -> Array:
 func _plan_bill(team: int, parts: Array) -> Dictionary:
 	var have := team_refined(team)
 	var ghosts := []
+	var owed := {}   # what the parts that come later cost
 	var ok := true
 	for p: Array in parts:
 		if can_pay(have, p[1]):
@@ -1004,8 +1005,10 @@ func _plan_bill(team: int, parts: Array) -> Dictionary:
 			continue
 		if p[0] >= 0:
 			ghosts.append(p[0])
+		for m in p[1]:
+			owed[m] = owed.get(m, 0.0) + p[1][m]
 		ok = ok and not p[2]
-	return {"ghosts": ghosts, "ok": ok}
+	return {"ghosts": ghosts, "ok": ok, "owed": owed}
 
 
 ## Client or host: ask the team's yard to print a design (every PRINT button
