@@ -1912,6 +1912,15 @@ static func spawn_line(after_death: bool, seat_name: String, ship_name: String) 
 	return ("BACK IN THE FIGHT: %s of %s" if after_death else "YOU ARE: %s of %s") % [seat_name.to_upper(), ship_name]
 
 
+var _greeted := ""       # who you are, as last said, and the ship and seat it is true for
+var _greeted_at := []
+
+func _greet(me: Dictionary, after_death: bool) -> void:
+	_greeted = spawn_line(after_death, DesignLib.SEAT_NAMES.get(me.seat, me.seat), arena.ships[me.ship].display_name())
+	_greeted_at = [int(me.ship), me.seat]
+	_show_notice(_greeted)
+
+
 ## True when the big notice line shows nothing (a queued line may use it).
 func notice_idle() -> bool:
 	return _notice != null and (_notice.modulate.a <= 0.05 or _notice.text.strip_edges() == "")
@@ -2847,16 +2856,20 @@ func _physics_process(delta: float) -> void:
 				sh.interior.set_detail(scanned[1])
 			else:
 				sh.set_cutaway(false)
+	if _greeted != "" and _greeted_at != [int(me.get("ship", 0)), me.get("seat", "")]:   # another seat or ship by now
+		if plates.drop(_greeted):
+			_notice.modulate.a = 0.0
+		_greeted = ""
 	if me.get("walk", 0) != 0 or me.get("seat", "") != "":
 		if _dead_since >= 0.0 and me.get("seat", "") != "" and arena.ships.has(me.get("ship", 0)):
 			# Respawned: say where you came back, so the new view makes sense.
 			# "BACK" only after a death (QA r16: a friend who had just joined
 			# over LAN was greeted with it); a first seat says who you are.
-			_show_notice(spawn_line(_was_dead, DesignLib.SEAT_NAMES.get(me.seat, me.seat), arena.ships[me.ship].display_name()))
+			_greet(me, _was_dead)
 			Clarity.hint_t = 0.0   # key hints show again for the new seat
 		elif _dead_since < 0.0 and me.get("seat", "") != "" and changed_ship(_aboard_was, me) and arena.ships.has(me.ship):
 			# Straight into another ship, from the shipyard: it says which one you have.
-			_show_notice(spawn_line(false, DesignLib.SEAT_NAMES.get(me.seat, me.seat), arena.ships[me.ship].display_name()))
+			_greet(me, false)
 			Clarity.hint_t = 0.0
 		elif _dead_since >= 0.0 and arena.ships.has(me.get("walk", 0)):
 			var rs = arena.ships[me.walk]
