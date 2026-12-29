@@ -1770,6 +1770,13 @@ func _trade_test() -> void:
 			var first: Dictionary = m._new_quest(0, econ.time)
 			opening += int(first.kind == "deliver" and first.n == Merchants.DELIVERIES[0])
 		_check(opening == 20, "an Exchange opens with a small delivery (%d of 20)" % opening)
+		var board: Array = st.quests
+		var loads := 0
+		for n in 30:
+			st.quests = [{"kind": "survey"}]
+			loads += int(m._new_quest(0, econ.time).kind == "deliver")
+		st.quests = board
+		_check(loads == 30, "one of an Exchange's contracts is always a delivery (%d of 30)" % loads)
 		m.add_scrip(0, 1000.0)
 		_check(counter.is_empty() and m.buy(s, want, 10) == 0.0, "no Exchange sells what its own contracts ask for (%s)" % [counter])
 		m.add_scrip(0, -1000.0)
