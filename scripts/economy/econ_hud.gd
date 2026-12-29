@@ -777,7 +777,32 @@ func _out() -> bool:
 	return econ().arena.team_out(int(_me().get("team", -1)))
 
 
+## In flight, at the helm, on a German keyboard: Y is also the slide to the left.
+func _slides(e: InputEventKey) -> bool:
+	return e.keycode == KEY_Y and e.physical_keycode == KEY_Z and _me().get("seat", "") == "helm" \
+			and not panel_open() and not Clarity.docked_now
+
+
+## Where SHIFT is boost and no cruise, because of a fight or an armed enemy near.
+func _foe_near() -> bool:
+	var s = econ().arena.ships.get(_me().get("ship", 0))
+	return Clarity.fight_now or s != null and ShipSystems.shift_fight(s, econ().arena)
+
+
+const TAP_MS := 250
+var _y_down := -1   # when that key went down
 func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and not event.echo and _slides(event):
+		if event.pressed:
+			_y_down = Time.get_ticks_msec()
+			return
+		var short: bool = _y_down >= 0 and Time.get_ticks_msec() - _y_down <= TAP_MS
+		_y_down = -1
+		# Locked on it rolls, and in a fight it dodges, often in short presses: no yard over the picture then.
+		if not short or econ().arena.controller.pilot_locked() or _foe_near():
+			return
+		event = event.duplicate()
+		event.pressed = true
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode == KEY_Y or (event.keycode == KEY_ESCAPE and panel_open()):
 			# A team that is out watches: it has no yard any more (QA, 28 Dec).
@@ -1805,19 +1830,14 @@ static func notice_col(t: String) -> Color:
 	return TEXT if t.begins_with("HOME:") or t.begins_with(Roof.RAIDERS) or t.begins_with("FOUND in") or t.begins_with("CONTRACT DONE") or t.begins_with(GunCut.PILOT_LINE) or t.contains(READY) else WARN
 
 
-## The one line about what finds no room: income that is lost stands before
-## start money that only waits, both end by spending.
+## The one line about what finds no room: income that is lost. Start money that
+## only waits is said in the yard alone, where it is spent (vision, 29 Dec: it
+## was the first line a newcomer read).
 static func waiting_words(snap: Dictionary, team: int) -> String:
 	var lost: Dictionary = snap.get("lost_income", {})
 	if lost.has(team):
 		return "STORE FULL: income is lost until you spend" if lost[team] == "" else "%s FULL: its income is lost until you spend" % Items.label(lost[team]).to_upper()
-	var owed := int(snap.get("owed", {}).get(team, 0.0))
-	return owed_words(owed) if owed > 0 else ""
-
-
-## Start money the full store could not take yet.
-static func owed_words(n: int) -> String:
-	return "+%d start money waits: the store is full, spend some" % n
+	return ""
 
 
 ## The line by the keys says it while such a jump charges: once is enough.
