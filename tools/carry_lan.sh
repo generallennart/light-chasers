@@ -9,7 +9,7 @@ H=$(mktemp -d); C=$(mktemp -d)
 cp "$ROOT/tools/carry_ship.json" "$C/Carrier Test.json"
 "$GODOT" --headless --path "$ROOT" -- --host --galaxy --name=HostBot --designs-dir="$H" --carry-test=host > /tmp/lc_carry_host.log 2>&1 &
 HOST=$!
-sleep 3
+sleep ${LAN_WAIT:-3}   # the host is up (a busy machine needs more)
 "$GODOT" --headless --path "$ROOT" -- --play --name=ClientBot --designs-dir="$C" --carry-test=client > /tmp/lc_carry_client.log 2>&1 &
 CLIENT=$!
 wait $HOST; HS=$?
@@ -26,7 +26,7 @@ for MODE in offer own; do
   EXTRA=""; [[ $MODE == own ]] && EXTRA="--bring-own"
   "$GODOT" --headless --path "$ROOT" -- --host --scenario=0 --name=HostBot --designs-dir="$H" --carry-test=host-skirmish > /tmp/lc_carry_host.log 2>&1 &
   HOST=$!
-  sleep 3
+  sleep ${LAN_WAIT:-3}   # the host is up (a busy machine needs more)
   "$GODOT" --headless --path "$ROOT" -- --play --name=ClientBot --designs-dir="$C" "--my-ship=Carrier Test" $EXTRA --carry-test=client-skirmish > /tmp/lc_carry_client.log 2>&1 &
   CLIENT=$!
   wait $HOST; HS=$?

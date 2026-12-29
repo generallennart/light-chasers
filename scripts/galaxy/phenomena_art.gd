@@ -1954,7 +1954,7 @@ static func event(ph: Node, kind: int, a: Vector3, b: Vector3) -> void:
 			MagField.ring(arena, a)
 			# One thump if you are in the quake's reach (systems drop out:
 			# the shake says it happened to you).
-			var qcam: Camera3D = arena.get_viewport().get_camera_3d()
+			var qcam: Camera3D = ph.galaxy.eye()
 			if qcam and qcam.global_position.distance_to(a) < maxf(1500.0, sr * 8.0):
 				CameraShake.request(a, 0.45, sr * 8.0, "quake")
 		6:  # eruption

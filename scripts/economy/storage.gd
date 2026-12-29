@@ -30,6 +30,11 @@ var source_ready: Dictionary = {}   # kind -> [Callable(ship, module) -> bool]
 var on_spill: Callable
 ## Client copy: ship_id -> {kind: n}
 var seen: Dictionary = {}
+## Where each kind lies: ship_id -> {kind: [first cell of a storage]}. Goods stay
+## in their storages: given out afresh each time, one shell coming aboard took the
+## rockets' big storage and threw 8 of them out (QA, 29 Dec).
+var lies: Dictionary = {}
+var seen_lies: Dictionary = {}
 
 var _stocked: Dictionary = {}
 var _sync := 0.0
@@ -151,28 +156,61 @@ func _group_unzoned(ship: Node, skip: Dictionary, out: Array) -> void:
 		out.append({"cells": cells, "modules": mods, "squares": cells.size() * Items.SQUARES_PER_CELL})
 
 
-## Which storages each kind fills: kinds in Items.ORDER take free storages,
-## biggest first, until they fit. {zones, taken: {kind: [zone]}, free: [zone],
+## Which storages each kind fills. {zones, taken: {kind: [zone]}, free: [zone],
 ## short: {kind: n that fits nowhere}}.
 func _layout(ship: Node, st: Dictionary) -> Dictionary:
-	var zs := zones(ship)
-	var free := range(zs.size())
+	var id: int = ship.ship_id
+	var host: bool = multiplayer.is_server()
+	var lay := lay_out(zones(ship), st, (lies if host else seen_lies).get(id, {}))
+	if host and is_same(st, stores.get(id)):   # not for what somebody only asks about
+		var at := {}
+		for kind in lay.taken:
+			at[kind] = lay.taken[kind].map(func(zi): return lay.zones[zi].cells[0])
+		lies[id] = at
+	return lay
+
+
+## zs: storages, biggest first; lay_in: where each kind lies now. A kind takes from
+## its own storages and the empty ones, never another kind's: whatever comes aboard,
+## nothing that lies there loses its place. Of those it takes the smallest that
+## holds it, or else the biggest and the smallest for the rest.
+static func lay_out(zs: Array, st: Dictionary, lay_in := {}) -> Dictionary:
+	var kinds: Array = Items.ORDER.filter(func(k): return st.get(k, 0.0) > 0.0001)
+	var own := {}   # zone -> kind
+	for zi in zs.size() if not lay_in.is_empty() else 0:
+		for kind in kinds:
+			if lay_in.has(kind) and lay_in[kind].any(func(c): return c in zs[zi].cells):
+				own[zi] = kind
+				break
+	var need := {}
+	for kind in kinds:
+		need[kind] = Items.squares_for(kind, st[kind])
+	# Those with a place first, then the new ones, the biggest load first.
+	var first: Array = kinds.filter(func(k): return k in own.values())
+	var rest: Array = kinds.filter(func(k): return not k in first)
+	rest.sort_custom(func(a, b): return need[a] > need[b] or need[a] == need[b] and Items.ORDER.find(a) < Items.ORDER.find(b))
 	var taken := {}
 	var short := {}
-	for kind in Items.ORDER:
-		var n: float = st.get(kind, 0.0)
-		if n <= 0.0001:
-			continue
-		var need: int = Items.squares_for(kind, n)
-		var got := 0
+	for kind in kinds:   # (the order others read them in)
 		taken[kind] = []
-		while got < need and not free.is_empty():
-			var zi: int = free.pop_front()
+	for kind in first + rest:
+		var from: Array = range(zs.size()).filter(func(zi): return own.get(zi, kind) == kind)   # biggest first
+		var left: int = need[kind]
+		while left > 0 and not from.is_empty():
+			var pick := 0
+			for k in from.size():
+				if zs[from[k]].squares >= left:
+					pick = k   # the last one that still holds it
+			var zi: int = from.pop_at(pick)
 			taken[kind].append(zi)
-			got += zs[zi].squares
-		if got < need:
-			short[kind] = n - got * Items.per_square(kind)
-	return {"zones": zs, "taken": taken, "free": free, "short": short}
+			left -= zs[zi].squares
+		for zi in from:
+			own.erase(zi)
+		for zi in taken[kind]:
+			own[zi] = kind
+		if left > 0:
+			short[kind] = st[kind] - (need[kind] - left) * Items.per_square(kind)
+	return {"zones": zs, "taken": taken, "free": range(zs.size()).filter(func(zi): return not own.has(zi)), "short": short}
 
 
 ## Squares of each storage that is empty or holds one of these kinds, biggest
@@ -616,6 +654,7 @@ func step(delta: float) -> void:
 	for id in stores.keys():
 		if not arena.ships.has(id):
 			stores.erase(id)
+			lies.erase(id)
 			_stocked.erase(id)
 	var econ_on: bool = arena.get("economy") != null
 	for id in arena.ships:
@@ -629,7 +668,7 @@ func step(delta: float) -> void:
 	if _sync >= 0.5:
 		_sync = 0.0
 		if multiplayer.get_peers().size() > 0:
-			receive.rpc(stores)
+			receive.rpc(stores, lies)
 		else:
 			seen = stores
 
@@ -650,8 +689,9 @@ func _spill_over(s: Node) -> void:
 
 
 @rpc("authority", "call_remote", "unreliable_ordered")
-func receive(data: Dictionary) -> void:
+func receive(data: Dictionary, where: Dictionary) -> void:
 	seen = data
+	seen_lies = where
 
 
 ## What a ship holds as this machine knows it (host: live, client: snapshot).
