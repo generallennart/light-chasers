@@ -11188,6 +11188,7 @@ func scene_fireat() -> void:
 	var at: Vector3 = gx.system(home).jumps.values()[0] * 0.9
 	var s = await scene_ship("Vanguard", home, at, at * 0.5)
 	stock_ship(s)
+	var full: Array = Array(s.hp)
 	var f: Vector3 = -s.global_basis.z
 	var side: Vector3 = s.global_basis.x
 	_raid = {"haul": [], "ships": [], "fetch": []}
@@ -11219,7 +11220,7 @@ func scene_fireat() -> void:
 	for seat in (["helm"] if "--qa-helm" in only else ["control"] if "--qa-control" in only else ["helm", free_gun[0], "control"]):
 		for i in s.hp.size():   # I live through all of it
 			if not s.part_gone(i):
-				s.hp[i] = Defs.MODULES[s.types[i]].hp
+				s.hp[i] = full[i]
 		if seat != "helm":
 			arena._put_in_seat(multiplayer.get_unique_id(), s.ship_id, seat)
 			arena._sync_crew.rpc(arena.crew)
@@ -11239,7 +11240,7 @@ func scene_fireat() -> void:
 		while now_s() - t0 < 16.0 and s.alive:
 			for i in s.hp.size():   # I live through all of it, whatever they shoot
 				if not s.part_gone(i):
-					s.hp[i] = Defs.MODULES[s.types[i]].hp
+					s.hp[i] = full[i]
 			for pid in arena._projectiles:
 				if not known.has(pid):
 					known[pid] = true
@@ -11481,3 +11482,352 @@ func scene_shutters() -> void:
 			shots.pop_front()
 	key(KEY_W, false)
 	qa("shutters_end", {})
+
+
+## --qa-scene=staff [--qa-aboard]: five raiders at my Outpost; I am in my ship far off, or
+## walk about inside the base. Do its people go on carrying energy to guns and shields?
+func scene_staff() -> void:
+	get_window().size = Vector2i(1280, 720)
+	var team: int = me().team
+	var b := _base_of(team)
+	if "--qa-aboard" in OS.get_cmdline_user_args():
+		var here = b.cells[b.types.find("medbay")] if b.types.has("medbay") else b.cells[0]
+		arena._put_on_foot(multiplayer.get_unique_id(), b.ship_id, Interior.tile_center(here))
+		arena._sync_crew.rpc(arena.crew)
+	else:
+		ship().global_position += Vector3(0, 6000, 0)
+	await wait(1.0)
+	_m_stage_raid(0.0, team)
+	await wait(1.0)
+	for o in arena.ships.values():   # nearer: the way in is not what I want to see
+		if o.team != team and not MatchRules.is_base(o) and o.global_position.distance_to(b.global_position) < 4000.0:
+			var off: Vector3 = o.global_position - b.global_position
+			o.global_position = b.global_position + off.normalized() * (off.length() - 1700.0)
+	var t0 := now_s()
+	var shots := {}
+	var line := 0.0
+	var mine := 0
+	while now_s() - t0 < 90.0 and b.alive:
+		await get_tree().physics_frame
+		for pid in arena._projectiles:
+			if not shots.has(pid) and int(arena._projectiles[pid].get("owner", 0)) == b.ship_id:
+				shots[pid] = true
+				mine += 1
+		if now_s() - t0 > line:
+			line += 10.0
+			var sum := {}
+			for i in b.types.size():
+				if Supply.kind(b.types[i]) == "energy" and not b.part_gone(i):
+					var k := "gun" if Defs.MODULES[b.types[i]].has("weapon") else "shield" if "shield" in b.types[i] else "other"
+					sum[k] = sum.get(k, 0.0) + b.store[i]
+			for k in sum:
+				sum[k] = snappedf(sum[k], 0.1)
+			qa("staff", {"s": roundi(now_s() - t0), "aboard": arena._has_human(b.ship_id), "stored": sum, "base_shots": mine, "base": snappedf(b.health_fraction(), 0.01), "human_walks": me().get("walk", 0) == b.ship_id, "process_ms": snappedf(Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, 0.1), "physics_ms": snappedf(Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0, 0.1), "foe_m": arena.ships.values().filter(func(o): return o.team != team and not MatchRules.is_base(o) and o.alive).map(func(o): return "%s %d %d" % [o.display_name(), roundi(o.global_position.distance_to(b.global_position)), roundi(o.velocity.length())])})
+	qa("staff_end", {"shots": mine})
+
+
+## --qa-scene=camwalk: through every way to look at a room: on foot in the base, at the
+## helm, stood up, in a gun's outside view, dead, awake again. (With --cam-check in a
+## patched tree: the main camera asked in two ways.)
+func scene_camwalk() -> void:
+	get_window().size = Vector2i(1280, 720)
+	var b := _base_of(int(me().team))
+	arena._put_on_foot(1, b.ship_id, Interior.tile_center(b.cells[b.types.find("medbay")] if b.types.has("medbay") else b.cells[0]))
+	arena._sync_crew.rpc(arena.crew)
+	key(KEY_W, true)
+	await wait(4.0)
+	key(KEY_W, false)
+	qa("camwalk", {"at": "base on foot", "walk": me().get("walk", 0)})
+	var s = await scene_ship("Vanguard", b.system, arena.galaxy.local_of(b.global_position) + Vector3(0, 900, 0), Vector3.ZERO)
+	stock_ship(s)
+	await wait(3.0)
+	qa("camwalk", {"at": "helm", "seat": me().get("seat", "")})
+	await tap(KEY_F)
+	await wait(4.0)
+	qa("camwalk", {"at": "stood up", "seat": me().get("seat", ""), "walk": me().get("walk", 0)})
+	arena._put_in_seat(1, s.ship_id, s.seats().filter(func(x): return str(x).begins_with("gun"))[0])
+	arena._sync_crew.rpc(arena.crew)
+	await wait(2.0)
+	await tap(KEY_Z)
+	await wait(2.0)
+	await tap(KEY_Z)
+	await wait(1.0)
+	await tap(KEY_F)
+	await wait(2.0)
+	arena.hurt_crew(1, 500.0, "test") if arena.has_method("hurt_crew") else null
+	for i in s.hp.size():
+		s.set_module_hp.rpc(i, 0.0)
+	await wait(12.0)
+	qa("camwalk", {"at": "after the ship is lost", "crew": str(me()).left(200)})
+
+
+
+# --- Two people draw one ship (--draw-along, two linked games) ----------------------
+
+var _duo_dir := "/tmp/duo"
+var _duo_me := ""
+
+
+## Both are here (files, since the two games share a disk). False = the other never came.
+func _duo_meet(what: String, secs := 90.0) -> bool:
+	FileAccess.open("%s/%s_%s" % [_duo_dir, _duo_me, what], FileAccess.WRITE).store_string("x")
+	var w0 := wall_s()
+	while not FileAccess.file_exists("%s/%s_%s" % [_duo_dir, "guest" if _duo_me == "owner" else "owner", what]):
+		if wall_s() - w0 > secs:
+			qa("duo", {"alone_at": what})
+			return false
+		await get_tree().process_frame
+	return true
+
+
+func _wall(s: float) -> void:
+	await get_tree().create_timer(s, true, false, true).timeout
+
+
+func _duo_mouse(at: Vector2, button := MOUSE_BUTTON_NONE) -> void:
+	Input.warp_mouse(at)
+	var m := InputEventMouseMotion.new()
+	m.position = at
+	m.global_position = at
+	Input.parse_input_event(m)
+	await _wall(0.35)
+	if button == MOUSE_BUTTON_NONE:
+		return
+	for down in [true, false]:
+		var e := InputEventMouseButton.new()
+		e.button_index = button
+		e.position = at
+		e.global_position = at
+		e.pressed = down
+		e.button_mask = MOUSE_BUTTON_MASK_LEFT if down and button == MOUSE_BUTTON_LEFT else 0
+		Input.parse_input_event(e)
+		await frames(3)
+
+
+## A button by the start of its words, with the mouse.
+func _duo_button(words: String) -> bool:
+	var stack: Array = [get_tree().root]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		if n is Button and n.is_visible_in_tree() and not n.disabled and str(n.text).strip_edges().begins_with(words):
+			await _duo_mouse(n.get_global_rect().get_center(), MOUSE_BUTTON_LEFT)
+			await _wall(0.6)
+			return true
+		stack.append_array(n.get_children())
+	qa("duo", {"no_button": words, "there": _button_texts().slice(0, 60)})
+	return false
+
+
+func _duo_cell(b: Node, c: Array) -> Vector2:
+	return b._ed.get_global_transform_with_canvas() * b._cell_rect(Vector3i(c[0], b.layer, c[1])).get_center()
+
+
+## The part from its tab into the hand.
+func _duo_take(b: Node, part: String) -> bool:
+	if not (b._part_buttons.has(part) and b._part_buttons[part].is_visible_in_tree()):
+		for k in b._categories().size():
+			if part in b._cat_parts(k):
+				await _duo_mouse(b._cat_tabs.get_meta("b%d" % k).get_global_rect().get_center(), MOUSE_BUTTON_LEFT)
+				await _wall(0.4)
+				break
+	if not b._part_buttons.has(part):
+		qa("duo", {"no_part": part})
+		return false
+	await _duo_mouse(b._part_buttons[part].get_global_rect().get_center(), MOUSE_BUTTON_LEFT)
+	await _wall(0.3)
+	return true
+
+
+func _duo_put(b: Node, part: String, spots: Array) -> void:
+	if not await _duo_take(b, part):
+		return
+	for c in spots:
+		var was: int = b.cells.size()
+		await _duo_mouse(_duo_cell(b, c), MOUSE_BUTTON_LEFT)
+		await _wall(0.5)
+		if not (b._owner.has(Vector3i(c[0], b.layer, c[1])) and b.cells[b._owner[Vector3i(c[0], b.layer, c[1])]][0] == part):
+			qa("duo", {"not_placed": part, "at": c, "says": b._status.text, "parts_was": was, "parts": b.cells.size()})
+
+
+func _duo_note(b: Node, what: String) -> void:
+	var own: Array = b.cells.keys().filter(func(a): return not b.cells[a][4]).map(func(a): return "%s %d,%d,%d" % [b.cells[a][0], a.x, a.y, a.z])
+	own.sort()
+	qa("duo_ship", {"at": what, "n": own.size(), "hash": hash(str(own)), "says": b._status.text, "name": b.design_name, "row": b.draw_along._who.get_parsed_text() if b.draw_along.row != null and b.draw_along.row.visible else "", "parts": own})
+
+
+func _duo_key(k: Key, ctrl := false) -> void:
+	for down in [true, false]:
+		var e := InputEventKey.new()
+		e.keycode = k
+		e.physical_keycode = k
+		e.ctrl_pressed = ctrl
+		e.pressed = down
+		Input.parse_input_event(e)
+		await frames(2)
+	await _wall(0.6)
+
+
+## --qa-scene=drawduo --draw-along [--qa-role=owner|guest], two linked games: a shuttle from
+## nothing, together, with the mistakes two people make, and one print. Every step waits
+## for the other person only where two friends would talk ("ready?").
+func scene_drawduo() -> void:
+	_duo_me = _qa_opt("duo", "owner")
+	get_window().size = Vector2i(1280, 720)
+	var w0 := wall_s()
+	while arena.crew.size() < 2 and wall_s() - w0 < 120.0:
+		await get_tree().process_frame
+	await _wall(4.0)
+	qa("duo", {"me": _duo_me, "crew": arena.crew.keys().map(func(q): return "%d t%d" % [q, arena.crew[q].team])})
+	await _duo_meet("here", 200.0)
+	var own := _duo_me == "owner"
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	if not own:
+		await _duo_meet("drawing", 120.0)
+		await _wall(3.0)
+	await tap(KEY_Y)
+	await _wall(1.5)
+	var p := _yard_panel()
+	if p == null:
+		qa("duo", {"no_yard": true})
+		return
+	await shot("duo_%s_yard" % _duo_me)
+	var w: float = p.W
+	await _duo_mouse(p.get_global_transform_with_canvas() * (Rect2(w - 282, 12, 186, 28) if own else Rect2(w - 404, 14, 112, 24)).get_center(), MOUSE_BUTTON_LEFT)
+	await _wall(2.5)
+	var mb = arena.get_node_or_null("MatchBuilder")
+	if mb == null or mb.builder == null:
+		qa("duo", {"no_builder": true, "why": MatchBuilder.of(arena).refusal()})
+		return
+	var b: Node = mb.builder
+	if own:
+		await _duo_button("New")
+		await _duo_button("Start")   # when it asks about the old drawing
+		_duo_note(b, "empty")
+		await _duo_meet("drawing", 120.0)
+	else:
+		await _duo_button("Draw")   # when it asks about my own
+	await _wall(4.0)
+	await _duo_meet("together")
+	_duo_note(b, "together")
+	if b.mirror:
+		await _duo_key(KEY_M)   # one by one, so that each click is one part
+	await shot("duo_%s_begin" % _duo_me)
+	# "New" is a pod: hatch 0,-2, cockpit 0,-1, core 0,0, thruster 0,1. A shuttle from it, each
+	# at a side of it at once, nobody waits.
+	if own:
+		await _duo_put(b, "laser_lite", [[0, -3]])
+		await _duo_put(b, "cargo", [[-1, 0], [-1, 1]])
+		await _duo_put(b, "nose", [[-1, -2], [1, -2]])
+		await _duo_put(b, "medbay_s", [[-1, -1]])
+	else:
+		await _duo_put(b, "cargo", [[1, 0], [1, 1]])
+		await _duo_put(b, "jump", [[1, -1]])
+		await _duo_put(b, "thruster_s", [[-1, 2], [1, 2]])
+	await shot("duo_%s_half" % _duo_me)
+	await _duo_meet("halves")
+	await _wall(1.5)
+	_duo_note(b, "both halves")
+	# Both want the same cell in the same second.
+	await _duo_take(b, "cargo" if own else "medbay_s")
+	await _duo_mouse(_duo_cell(b, [2, 0]))
+	await _duo_meet("same cell")
+	await _wall(1.0)
+	await shot("duo_%s_hands" % _duo_me)
+	await _duo_meet("now")
+	await _duo_mouse(_duo_cell(b, [2, 0]), MOUSE_BUTTON_LEFT)
+	await _wall(0.5)
+	await shot("duo_%s_clash" % _duo_me)
+	await _wall(1.5)
+	_duo_note(b, "after the same cell")
+	await _duo_meet("clash done")
+	# The guest takes out the owner's medbay by mistake; the owner brings it back.
+	if not own:
+		await _duo_mouse(_duo_cell(b, [-1, -1]), MOUSE_BUTTON_RIGHT)
+	await _duo_meet("taken")
+	await _wall(1.5)
+	await shot("duo_%s_taken" % _duo_me)
+	_duo_note(b, "the medbay is out")
+	if own:
+		await _duo_key(KEY_Z, true)
+	await _duo_meet("back")
+	await _wall(1.5)
+	_duo_note(b, "owner pressed Ctrl+Z")
+	# Both take back two of their own at once and do them again.
+	for k in 2:
+		await _duo_key(KEY_Z, true)
+	await _duo_meet("undone")
+	await _wall(1.5)
+	_duo_note(b, "both undid two")
+	for k in 2:
+		await _duo_key(KEY_Y, true)
+	await _duo_meet("redone")
+	await _wall(1.5)
+	_duo_note(b, "both redid two")
+	# The owner closes F10 for a moment, the guest builds on.
+	if own:
+		await _duo_key(KEY_F10)
+		await _wall(1.0)
+		qa("duo", {"open_after_f10": mb.is_open})
+	await _duo_meet("closed")
+	if not own:
+		await _duo_put(b, "cargo_ext" if b._part_buttons.has("cargo_ext") else "hull", [[2, 1]])
+		await shot("duo_guest_owner_away")
+	await _duo_meet("built on")
+	if own:
+		if not mb.is_open:
+			await tap(KEY_Y)
+			await _wall(1.0)
+			var p2 := _yard_panel()
+			if p2 != null:
+				await shot("duo_owner_yard2")
+				await _duo_mouse(p2.get_global_transform_with_canvas() * Rect2(w - 282, 12, 186, 28).get_center(), MOUSE_BUTTON_LEFT)
+			await _wall(2.0)
+	await _duo_meet("again")
+	await _wall(1.5)
+	_duo_note(b, "the owner is back")
+	# New by either: does it ask, and does Stay keep everything?
+	await _duo_button("New")
+	await shot("duo_%s_new" % _duo_me)
+	await _duo_button("Go on building" if own else "Stay")
+	await _duo_meet("new asked")
+	await _wall(1.0)
+	_duo_note(b, "after New and staying")
+	if own:
+		b._name_edit.grab_focus()
+		b._name_edit.select_all()
+		for c in "Zweier":
+			var e := InputEventKey.new()
+			e.unicode = c.unicode_at(0)
+			e.keycode = c.to_upper().unicode_at(0) as Key
+			e.pressed = true
+			Input.parse_input_event(e)
+			await frames(2)
+		await _duo_key(KEY_ENTER)
+	await _duo_meet("named")
+	await _wall(2.0)
+	_duo_note(b, "named by the owner")
+	if not own:
+		await _duo_button("Save copy")
+		_duo_note(b, "copy saved")
+		await shot("duo_guest_copy")
+		await _duo_button("PRINT")
+		await _wall(2.0)
+		await shot("duo_guest_print")
+		qa("duo", {"buttons": _button_texts().slice(0, 50)})
+		await _duo_button("Print")
+		await _wall(2.0)
+	await _duo_meet("printed")
+	await _wall(1.0)
+	_duo_note(b, "ordered")
+	await shot("duo_%s_ordered" % _duo_me)
+	if not own:
+		await _duo_button("Alone")
+		_duo_note(b, "alone")
+		await _duo_put(b, "hull", [[-2, 0]])
+		await shot("duo_guest_alone")
+	await _duo_meet("alone")
+	await _wall(2.0)
+	_duo_note(b, "the end")
+	await shot("duo_%s_end" % _duo_me)
+	qa("duo_saved", {"mine": DesignLib.names().filter(func(n): return not DesignLib.is_preset(n))})
+	await _duo_meet("end")
