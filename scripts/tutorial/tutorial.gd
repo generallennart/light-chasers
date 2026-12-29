@@ -65,7 +65,7 @@ const COURSES := [
 		"length": "4 min",
 		"sheet": {"sub": "getting across a system and on to the next",
 			"cards": [
-				["CRUISE", "Point your nose first, then hold {W} and {cruise}: fast travel inside a system. Cruise turns wide and won't start in a fight.", "cruise"],
+				["CRUISE", "Point your nose first, then hold {cruise}: fast travel inside a system. Cruise turns wide and won't start in a fight.", "cruise"],
 				["SLOW DOWN", "Let go of {cruise} early: cruise ends a few seconds later. {S} brakes.", "arrive"],
 				["JUMP GATES", "Near a gate, tap {jump} to jump to the next system. It charges a few seconds; tap again to cancel.", "jump"],
 				["EMERGENCY JUMP", "Anywhere else, hold {jump}: it goes toward the gate your nose points at. With jump fuel it takes 25 s, without 60 s. Tap {jump} to cancel; a hit on your jump drive stops it too. Near a bigger ship, lock on and back away with {S} and {cruise} while it charges: a tractor within 300 m stops the jump.", "cancel"],

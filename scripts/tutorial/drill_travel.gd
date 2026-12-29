@@ -158,13 +158,12 @@ func steps() -> Array:
 					var side: Vector3 = me.global_position + me.global_basis.x * 1000.0
 					await until(func(): aim_step(side); return false, 2.0)},
 		{"id": "cruise", "sheet_out": func(): _cruise_ship = _ship_box(); return _cruise_box(), "sheet": 0.05,
-			"sheet_pre": func(): await _row_up(), "sheet_scale": 1.4, "sheet_keep": ["keys"], "sheet_focus": func(): return [Clarity.travel_row_rect, [my_ship().global_position, -60.0]], "text": "Hold {W} and {CRUISE} to **cruise**: fast travel inside a system.",
+			"sheet_pre": func(): await _row_up(), "sheet_scale": 1.4, "sheet_keep": ["keys"], "sheet_focus": func(): return [Clarity.travel_row_rect, [my_ship().global_position, -60.0]], "text": "Hold {CRUISE} to **cruise**: fast travel inside a system.",
 			"check": _cruising,
 			"marker": func(): return _gate, "label": "JUMP GATE",
 			"hint": "Cruise takes a moment to build up. It turns wide, so point first. It won't start in a fight.",
 			"solve": func():
-				key(KEY_W, true)
-				key(Keybinds.key("cruise"), true)
+				key(Keybinds.key("cruise"), true)   # that key alone: the words say no other
 				await until(func(): aim_step(_gate); return _cruising(), 15.0)},
 		{"id": "arrive", "sheet": 0.2, "text": "Let go of {CRUISE} before the gate: the ship needs a few seconds to slow down. Stop inside the ring.",
 			"check": func(): return _in_range() and not _cruising() and _speed() < 40.0,
