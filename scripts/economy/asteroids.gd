@@ -455,7 +455,7 @@ static func ore_mesh(material: String, lump := Color(0.42, 0.42, 0.42), split :=
 	if rare:
 		stud = OreForms.of(material, true)   # the outline it has on the uncut rock
 		var faces: int = stud.surface_get_arrays(0)[Mesh.ARRAY_VERTEX].size() / 3
-		many = clampi(200 / faces, 6, 9)   # a cut rock has hundreds of pieces: Low counts the faces
+		many = clampi(150 / faces, 5, 9)   # a cut rock has hundreds of pieces: Low counts the faces
 	for k in many:
 		var d := Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1)).normalized()
 		var tr := Transform3D(Basis.from_euler(Vector3(rng.randf() * TAU, rng.randf() * TAU, 0)), d * 0.76)   # half out of the stone
