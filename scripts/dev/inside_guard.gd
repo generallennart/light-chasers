@@ -7,7 +7,7 @@ extends "res://scripts/dev/hired_shots.gd"
 ## and place_of() must know where things on a hidden deck would be. Also stills, to
 ## lay beside those of --inside-rides (the old way): in a sealed copy
 ## (tools/step_seal.sh) both must be the same pictures.
-##   -- --offline --bots=0 --scenario=1 --my-ship=Vanguard --enemy-ship=Ranger --inside-guard=DIR
+##   --fixed-fps 20 -- --offline --bots=0 --scenario=1 --no-loading --test-mode --my-ship=Vanguard --enemy-ship=Ranger --inside-guard=DIR
 
 var _frames := 0
 var _shown := 0
@@ -166,6 +166,6 @@ func _go() -> void:
 	print("[inside] %d frames, a deck shown %d times and hidden %d times, %d times somebody looked in" % [_frames, _shown, _hidden, _opened])
 	print("[inside] a hull in sight %d times, out of sight %d times" % [_hull, _unseen])
 	if _opened < 12 or _shown < 100 or _unseen < 30 or _hidden < 100:
-		_wrong("too little was seen")
+		_wrong("too little was seen: the machine draws too slowly, start it with --fixed-fps 20")
 	print("INSIDE GUARD PASS" if _bad.is_empty() else "INSIDE GUARD FAIL: %d faults" % _bad.size())
 	get_tree().quit(0 if _bad.is_empty() else 1)
