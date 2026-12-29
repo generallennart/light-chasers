@@ -35,6 +35,8 @@ static func steps(s: Node, from: Vector3i) -> Dictionary:
 static func goals(s: Node, carries: bool) -> Dictionary:
 	var out := {}
 	var tiles: Dictionary = ShipInterior.tiles(s)
+	if BoarderNeeds.helm_first(s.arena_node, s):   # nobody flies: whoever goes says so
+		_add(out, "helm", "TO THE " + Clarity.brain_word(s), ShipInterior.seat_tile(s, "helm"))
 	for t: Vector3i in s.fires:
 		_add(out, "fire", "TO THE FIRE", t)
 	for t: Vector3i in s.breaches:

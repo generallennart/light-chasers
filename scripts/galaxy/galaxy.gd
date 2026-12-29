@@ -1653,7 +1653,7 @@ func cruise_speed_at(sys: int, sd: Dictionary, pos: Vector3, pulse: float) -> Ar
 	if Phenomena.soot_in(sd, local, phenomena.clock()):
 		m *= float(sd.get("soot_pace", 1.0))
 	elif sd.has("lobe_pace") and _cloud_at(sd, local):
-		m *= float(sd.lobe_pace)
+		m *= Gen.lobe_pace(sd, local)
 	if Phenomena.in_shell_wind(sd, local):
 		m *= Phenomena.SHELL_PACE
 	elif Phenomena.in_jet_lobe(sd, local):
@@ -1763,7 +1763,7 @@ func cruise_mult(ship: Node) -> float:
 	if not free and phenomena and Phenomena.soot_in(sd, ship.global_position - sd.offset, phenomena.clock()):
 		m *= float(sd.get("soot_pace", 1.0))
 	elif not free and sd.has("lobe_pace") and _cloud_at(sd, ship.global_position - sd.offset):
-		m *= float(sd.lobe_pace)
+		m *= Gen.lobe_pace(sd, ship.global_position - sd.offset)
 	if sd.get("turns", false):
 		m *= lerpf(1.0, WindArm.pace(sd), WindArm.arm_at(sd, ship.global_position - sd.offset, WindArm.clock))
 	return m * cruise_floor(ship, now - last) * env
@@ -3115,6 +3115,8 @@ func _declutter_labels() -> void:
 		var mid := Gen.star_of(data.systems[view_system])
 		if str(mid.kind) == "star" and float(mid.binary) > 0.0:
 			twin = phenomena.stars(data.systems[view_system]).slice(0, 2)
+	var my_seat: Dictionary = arena.crew.get(multiplayer.get_unique_id(), {}) if arena else {}
+	var in_raid: bool = Clarity.fight_now and BaseRaid.on(arena, arena.ships.get(int(my_seat.get("ship", 0))), int(my_seat.get("team", -1))) if arena else false
 	for l in _label_cache[view_system]:
 		if not is_instance_valid(l):
 			continue
@@ -3140,7 +3142,9 @@ func _declutter_labels() -> void:
 			continue
 		# A far star's name only with Tab: beside "JUMP > Vasni" at the gate it
 		# sent newcomers flying to the star (vision, 24 Dec).
-		if l.has_meta("label_tab") and not Clarity.informed:
+		# Nor what kills on touch, for a gunner in a base under fire: it cannot
+		# fly there (vision, 29 Dec).
+		if (l.has_meta("label_tab") or in_raid and l.text.ends_with("kills on touch")) and not Clarity.informed:
 			l.visible = false
 			l.set_meta("declutter_hidden", true)
 			continue

@@ -159,10 +159,12 @@ static func lost_where() -> String:
 			return "THE DUST"
 		"SOOT":
 			return "THE SOOT"
+		"GAS DISC":
+			return "THE GAS"
 	return "THE NEBULA"
 
 
-static var fog_kind := ""   # "GLOWING NEBULA", "DARK NEBULA", "TANGLED SPACE", "STELLAR WIND", "SOOT" or ""
+static var fog_kind := ""   # "GLOWING NEBULA", "DARK NEBULA", "TANGLED SPACE", "STELLAR WIND", "SOOT", "GAS DISC" or ""
 static var fog_phen = null
 ## Dev shots that fly their own camera set it, so the fog line reads from the view they save.
 static var shot_cam: Camera3D = null
@@ -382,7 +384,17 @@ static func sights() -> Array[Rect2]:
 				out.append(r)
 	if f - stick_ring_frame <= 2:
 		out.append(stick_ring)
+	if nose_now().has_area():
+		out.append(nose_ring)
 	return out
+
+
+## The small ring where the pilot's guns fire, as it stood last; no area = none.
+static var nose_ring := Rect2()
+static var nose_ring_frame := -10
+
+static func nose_now() -> Rect2:
+	return nose_ring if Engine.get_process_frames() - nose_ring_frame <= 2 else Rect2()
 
 
 

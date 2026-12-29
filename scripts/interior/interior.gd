@@ -972,13 +972,13 @@ static func module_label(type: String) -> String:
 		return Clarity.part_name(type).to_upper()
 	return {"helm": "COCKPIT", "bridge": "BRIDGE", "command": "COMMAND DECK", "reactor": "REACTOR", "thruster": "THRUSTER", "shield": "SHIELD GEN",
 		"laser": "LASER", "cannon": "CANNON", "rocket": "MISSILES", "pd": "POINT DEF",
-		"medbay": "MEDBAY\nstand here to heal", "pod": Keybinds.fmt("BOARDING POD\n{use}: fire it where you look"), "strange_seeder": "SEEDER", "scanner": "SCANNER", "deep_scanner": "DEEP SCANNER",
+		"medbay": "MEDBAY\nstand here to heal", "pod": Keybinds.fmt("BOARDING POD\n{use}: fire it where you look"), "dock_spike": "DOCKING SPIKE", "strange_seeder": "SEEDER", "scanner": "SCANNER", "deep_scanner": "DEEP SCANNER",
 		"hull": "", "armor": "ARMOUR", "spikes": "SPIKE PLATES",
 		"ion": "ION PULSER", "emp": "EMP LAUNCHER", "stunner": "STUN EMP", "halberd": "HALBERD BEAM",
 		"emitter": "BEAM EMITTER", "prism": "FOCUS PRISM", "aperture": "BEAM MUZZLE", "tractor": "TRACTOR BEAM",
 		"firebomb": "FIRE BOMBS", "breachbomb": "BREACH BOMBS", "probe": "HACKING PROBES",
 		"charge": "CHARGE\npilot holds K", "saw": Keybinds.fmt("SAW ARM\npilot holds {saw}"), "grinder": "GRINDER", "cloak": Keybinds.fmt("CLOAK GENERATOR\npilot: {cloak}"), "mines": Keybinds.fmt("MINE RACK\npilot: {mine}"), "ram": "RAM SPIKE", "jump": "JUMP DRIVE", "jump_l": "JUMP DRIVE L", "fabricator": "FABRICATOR",
-		"probe2": "HACKING PROBES II", "ward": "BOMB WARD", "drones": "MENDING DRONE BAY", "drones_watch": "WATCH DRONE BAY", "drones_guard": "GUARD DRONE BAY", "drones_fight": "FIGHTING DRONE BAY"}.get(type, type.to_upper())
+		"probe2": "HACKING PROBES II", "ward": "BOMB WARD", "drones": "MENDING DRONE BAY", "drones_watch": "WATCH DRONE BAY", "drones_guard": "GUARD DRONE BAY", "drones_fight": "FIGHTING DRONE BAY"}.get(type, type.replace("_", " ").to_upper())
 
 
 # --- Visuals (clients) ------------------------------------------------------------------
@@ -2722,7 +2722,7 @@ func _process(delta: float) -> void:
 				km.albedo_color.a *= 1.0 - AIR_LAMP_DIM * adk
 		var was_on: bool = m.get("on", online and frac > 0.0)   # first seen dark: it is not going off now
 		var on_now: bool = online and frac > 0.0
-		if was_on and not on_now and detail >= 2 and not SelfSound.says_off(ship):
+		if was_on and not on_now and detail >= 2 and not SelfSound.says_off(ship) and not _blown_off(i):
 			Sfx.power_off((m.machine.root as Node3D).global_position)
 		m["on"] = on_now
 		# The three FTL states stay apart: broken = wrench + sparks.
@@ -2796,6 +2796,7 @@ func _bot_on_feet(m: Dictionary, dr: Node3D, i: int) -> void:
 		if m.has("chair"):
 			dr.transform = m.chair
 			m.erase("chair")
+			HandSound.mate(ship, dr, {})
 		return
 	if not i in tiles(ship).get(seat_tile(ship, m.seat), []):
 		dr.visible = false   # one body, not one at each of its guns
@@ -2805,6 +2806,8 @@ func _bot_on_feet(m: Dictionary, dr: Node3D, i: int) -> void:
 		dr.global_position = up
 	dr.global_position = dr.global_position.lerp(up, 0.25)
 	dr.rotation.y = lerp_angle(dr.rotation.y, float(o.yaw), 0.2)
+	if dr.visible:
+		HandSound.mate(ship, dr, o)
 
 
 ## Seated figure: the player in that seat (name), else a seat bot (BOT)
@@ -3154,6 +3157,32 @@ func _update_spread_warn(clock: float) -> void:
 
 
 
+## Blown off with a break of its own just now: what is gone does not wind down
+## (vision, 28 Dec). A section that drifts away has no other sound and keeps it.
+func _blown_off(i: int) -> bool:
+	var h: Array = ship.get_meta("heard_break", [-1, 0.0])
+	return ship.part_gone(i) and h[0] == i and Defs.game_time() - float(h[1]) < 0.5
+
+
+## On foot a fire and a hole are heard from their side, not only nearer or farther.
+func _from_its_side(name: String, fx: Node3D) -> void:
+	var p := Sfx.loop(name, fx)
+	if p:
+		p.set_meta("db", p.volume_db)
+		fx.set_meta("snd", p)
+
+
+func _side_loops() -> void:
+	var walks: bool = _crew().get(multiplayer.get_unique_id(), {}).get("walk", 0) == ship.ship_id
+	for fx: Node3D in _fire_fx.values() + _breach_fx.values():
+		if fx.has_meta("snd"):
+			var p: AudioStreamPlayer3D = fx.get_meta("snd")
+			p.panning_strength = Sfx.LEAN if walks else 1.0
+			p.volume_db = float(p.get_meta("db")) + (LEAN_TAKES if walks else 0.0)
+
+const LEAN_TAKES := 0.7   # dB the leaning takes from the level
+
+
 func _update_hazard_fx(now: float) -> void:
 	for t in _fire_fx.keys():
 		if not ship.fires.has(t):
@@ -3162,13 +3191,14 @@ func _update_hazard_fx(now: float) -> void:
 	for t in ship.fires:
 		if not _fire_fx.has(t):
 			_fire_fx[t] = _make_fire(t)
-			Sfx.loop("fire_loop", _fire_fx[t])
+			_from_its_side("fire_loop", _fire_fx[t])
 			_fire_fx[t].visible = detail >= 2
 		var f: Node3D = _fire_fx[t]
 		var k: float = ship.fires[t]
 		f.scale = Vector3.ONE * (0.5 + 0.5 * k)
 		var light: OmniLight3D = f.get_node("Light")
 		light.light_energy = (1.5 + 0.8 * sin(now * 13.0 + t.x) + 0.5 * sin(now * 7.0 + t.z)) * k
+	_side_loops()
 	_update_spread_warn(_clock)
 	# Destroyed corridors (pathways are targets): the deck is torn open onto
 	# space until the cell is repaired above 0 hp.
@@ -3191,7 +3221,7 @@ func _update_hazard_fx(now: float) -> void:
 	for t in ship.breaches:
 		if not _breach_fx.has(t):
 			_breach_fx[t] = _make_breach(t)
-			Sfx.loop("breach_loop", _breach_fx[t])
+			_from_its_side("breach_loop", _breach_fx[t])
 			_breach_fx[t].visible = detail >= 2
 			_sync_breach_floor(t)
 		for c in _breach_fx[t].get_children():

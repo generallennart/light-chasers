@@ -407,6 +407,9 @@ func _fog() -> void:
 			Clarity.fog_kind = "STELLAR WIND"
 		if Clarity.fog_kind == "" and g.phenomena.has_method("soot_at") and g.phenomena.soot_at(at, sys):
 			Clarity.fog_kind = "SOOT"
+		# A wide binary's gas is its two discs: the plate says what the labels say.
+		if Clarity.fog_kind == PhenomenaArt.REGION_NAME["nebula_emission"] and g.system(sys).has("twin"):
+			Clarity.fog_kind = PhenomenaArt.TWIN_WORD
 	if Clarity.fog_kind != "":
 		Clarity.fog_limit = g.phenomena.sight_limit(at, sys)
 	# No ship of your own (dead, spectating): the region where the view is.
@@ -1071,8 +1074,43 @@ static func fog_spot(sz: Vector2, vs: Vector2, keep: Array, last: Rect2, taken: 
 	return out
 
 
+var harm: Array = []   # the YOU lines that cost you something, the worst first (PageWarn)
+
+func _harm_now() -> Array:
+	var out: Array = []
+	if WreckWarn.active:
+		out.append(WreckWarn.line())
+	if SweepWarn.active:
+		out.append(SweepWarn.line())
+	if ShadeWay.line() != "" and not ShadeWay.safe:
+		out.append(ShadeWay.line())
+	if Clarity.walking:
+		return out
+	if _string_line != "":
+		out.append(_string_line)
+	if _in_heat:
+		out.append("STAR HEAT · hull burns, facing shields hold it")
+	if _strange_line != "":
+		out.append(_strange_line)
+	elif _region in ["ion_storm", "radiation", "strangelet", "jet_lobe"]:
+		out.append(REGION_LINES[_region])
+	if _burn_line != "":
+		out.append(_burn_line)
+	if _in_storm:
+		out.append("METEOR FIELD · rocks hit you, shields and point defence stop them")
+	if _edge_plane != 0:
+		out.append(plane_line(_edge_plane))
+	elif _edge_name != "":
+		out.append("LEAVING %s · nothing out here, turn back to its %s" % [_edge_name, _edge_what])
+	return out
+
+
 func _draw_fog() -> void:
 	name_rect = Rect2()
+	harm = _harm_now()
+	if PageWarn.up():   # a page covers the view: its head has the worst of them
+		Clarity.plate_names = []
+		return
 	if Clarity.map_open or (Clarity.walking and ShadeWay.line() == "" and not WreckWarn.active):
 		Clarity.plate_names = []
 		return
@@ -1086,7 +1124,7 @@ func _draw_fog() -> void:
 		if Clarity.fog_kind == "SOOT" and _void_line.begins_with("SEEN BY ALL"):
 			lines.append("SOOT · slow, you see only %s" % Clarity.metres(Clarity.fog_limit))   # the ring of light is on you
 		else:
-			lines.append(("%s · slow, nobody sees past %s" if Clarity.fog_kind == "SOOT" else "%s · nobody sees past %s" if Clarity.fog_kind.ends_with("NEBULA") else "%s · you see only %s") % [Clarity.fog_kind, Clarity.metres(Clarity.fog_limit)])
+			lines.append(("%s · slow, nobody sees past %s" if Clarity.fog_kind in ["SOOT", PhenomenaArt.TWIN_WORD] else "%s · nobody sees past %s" if Clarity.fog_kind.ends_with("NEBULA") else "%s · you see only %s") % [Clarity.fog_kind, Clarity.metres(Clarity.fog_limit)])
 	if _in_heat:
 		lines.append("STAR HEAT · hull burns, facing shields hold it")
 	if _strange_line != "":
@@ -1165,9 +1203,9 @@ func _draw_fog() -> void:
 	var keep: Array = Clarity.card_windows.duplicate()
 	if Clarity.target_label_on() and not Clarity.fight_now:   # in a fight the name steps off it
 		keep.append(Clarity.target_label_rect)
+	if Clarity.nose_now().has_area():
+		keep.append(Clarity.nose_ring)
 	var box := fog_spot(Vector2(bw, lh * lines.size() + 6.0), size, keep, _fog_last, func(r): return Clarity.under_hud_but(r, _fog_last) or Clarity.notice_now().intersects(r) or Clarity.incoming_keep.intersects(r), TopPlates.STANDS_Y if Clarity.fight_now else -1.0)
-	if Clarity.modal_rect.intersects(box):   # an open window cuts nothing in half: what hurts you stands above it
-		box.position.y = maxf(4.0, Clarity.modal_rect.position.y - box.size.y - 6.0)
 	_fog_last = box
 	Clarity.you_rect = box
 	Clarity.you_frame = Engine.get_process_frames()
@@ -1186,7 +1224,7 @@ func _draw_fog() -> void:
 	fog_frame = Engine.get_process_frames()
 	for i in lines.size():
 		var t: String = lines[i]
-		var col := WreckWarn.COL if t.begins_with("WRECK") else Color("f0c080") if t.begins_with("METEOR") or t.begins_with("LEAVING") or t.begins_with("PLANE LIMIT") or t.begins_with("STAR HEAT") or t.begins_with("JET") or t.begins_with("PULSAR") or (ShadeWay.line() != "" and t.get_slice(" · ", 0) == ShadeWay.line().get_slice(" · ", 0)) or LightEcho.soon(t) or RockRing.soon(t) else Color(0.92, 0.94, 1.0)
+		var col := line_ink(t)
 		_line_with_key(f, Vector2(box.position.x + pad, box.position.y + 3.0 + lh * (i + 1) - 7.0), t, fs, col)
 
 
@@ -1205,6 +1243,10 @@ func _line_with_key(f: Font, at: Vector2, t: String, fs: int, col: Color) -> voi
 	draw_rect(Rect2(x0, at.y - fs + 1.0, full, fs + 3.0), Color("fffbe8"), false, 1.0)
 	draw_string(f, Vector2(x0 + (full - wide.call(key)) * 0.5, at.y), key, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color("fffbe8"))
 	draw_string(f, Vector2(x0 + full, at.y), t.substr(b + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+
+
+func line_ink(t: String) -> Color:
+	return WreckWarn.COL if t.begins_with("WRECK") else Color("f0c080") if t.begins_with("METEOR") or t.begins_with("LEAVING") or t.begins_with("PLANE LIMIT") or t.begins_with("STAR HEAT") or t.begins_with("JET") or t.begins_with("PULSAR") or (ShadeWay.line() != "" and t.get_slice(" · ", 0) == ShadeWay.line().get_slice(" · ", 0)) or LightEcho.soon(t) or RockRing.soon(t) else Color(0.92, 0.94, 1.0)
 
 
 func _seen_ship() -> Node:
@@ -1332,7 +1374,11 @@ func harmed() -> bool:
 
 
 func now_words() -> String:
-	if Clarity.map_open or Clarity.walking:
+	return "" if Clarity.map_open else deadly()
+
+
+func deadly() -> String:
+	if Clarity.walking:
 		return ""
 	if SweepWarn.active and SweepWarn.eta < NOW_S:
 		return _now_line(SweepWarn.line())
@@ -1358,7 +1404,7 @@ func _draw() -> void:
 	_draw_clear()
 	_draw_wind()
 	_draw_zone_names()
-	if _w.is_empty() or Clarity.map_open:
+	if _w.is_empty() or Clarity.map_open or PageWarn.up():
 		return
 	# Dead: no ship of yours to warn (QA r11: "TURN AWAY" on the killcam).
 	if float(controller.my().get("dead", 0.0)) > 0.0:
