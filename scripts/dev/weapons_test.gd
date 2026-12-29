@@ -611,6 +611,13 @@ func _run() -> void:
 	op.target_id = 0
 	op.target_module = -1
 	think.call()
+	_check(op.target_id != 0 and op.target_module == -1, "the Outpost's staff mark no part of a small ship either")
+	var both: Array = arena.ships.values().filter(func(q): return q.team == raider.team and q.alive)
+	var classes: Array = both.map(func(q): return q.design.get("class", ""))
+	for q in both:
+		q.design["class"] = "Frigate"   # parts are marked on these only (BattleStations.no_part)
+	op.target_id = 0
+	think.call()
 	_check(op.target_module >= 0, "with a person at one gun the Outpost's staff still call a part to shoot at")
 	var helm := range(raider.types.size()).filter(func(i): return Defs.family(raider.types[i]) in ["helm", "bridge", "command"])[0] as int
 	op.target_id = raider.ship_id
@@ -622,6 +629,8 @@ func _run() -> void:
 	BaseBot.person_called(op)
 	think.call()
 	_check(op.target_id == raider.ship_id and op.target_module >= 0, "the ship a person picked stays picked, the staff call its parts")
+	for k in both.size():
+		both[k].design["class"] = classes[k]
 	arena.crew.erase(991)
 	_check(roofs.size() == 2 and bad.is_empty() and blind.size() <= 6, "both roof guns of the Outpost reach a frigate all round (guns %s, blind: %s)" % [roofs, blind.slice(0, 8)])
 
