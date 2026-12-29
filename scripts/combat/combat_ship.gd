@@ -2432,7 +2432,7 @@ func _free_drag(pose: Basis, move: Vector3, top: float, delta: float) -> Vector3
 	var keep := 1.0 - minf(Defs.DAMPING * delta, 1.0)
 	var v := pose.inverse() * velocity
 	if move.x == 0.0 and move.y == 0.0 and move.z <= 0.0 or v.length() > top:
-		return velocity * keep
+		return velocity.move_toward(Vector3.ZERO, Defs.DAMPING * delta * velocity.length())
 	for k in 3:
 		if not (absf(move[k]) > 0.05 and v[k] * move[k] > 0.0 and absf(v[k]) < top * absf(move[k])) or k == 2 and move.z < 0.0:
 			v[k] *= keep
