@@ -432,7 +432,7 @@ func _look(s: Dictionary) -> void:
 	var want := OS.get_environment("SPOTS")
 	if OS.get_environment("FLASH") != "":   # how much brighter or darker the whole picture gets from one frame to the next (--fixed-fps 30)
 		var at: Array = spots[OS.get_environment("FLASH")]
-		w["t0"] = ph.clock() + 3.0
+		w["t0"] = ph.clock() + maxf(3.0, float(OS.get_environment("FLASH_COUNT")))   # FLASH_COUNT=26: the whole count too
 		w["told"] = w.t0
 		var was := -1.0
 		var most := 0.0
@@ -452,7 +452,7 @@ func _look(s: Dictionary) -> void:
 					lum += img.get_pixel(x, y).get_luminance() / 144.0
 			lo = minf(lo, lum)
 			hi = maxf(hi, lum)
-			if was >= 0.0 and ph.clock() > float(w.t0) - 2.5 and absf(lum - was) > most:
+			if was >= 0.0 and ph.clock() > float(w.t0) - maxf(2.5, float(OS.get_environment("FLASH_COUNT")) - 1.0) and absf(lum - was) > most:
 				most = absf(lum - was)
 				worst = ph.clock() - float(w.t0)
 			was = lum
