@@ -6999,11 +6999,15 @@ func _base_sees() -> String:
 				o.cloak = Cloak.HIDDEN
 				o.cloak_t = 60.0
 		var t0 := Defs.game_time()
+		var veiled := [what == "cloaked"]
 		_hold = func() -> void:
 			for k in them.size():
 				if is_instance_valid(them[k]):
 					them[k].global_position = own.global_position + out * maxf(edge - 120.0 * (Defs.game_time() - t0), 1700.0) + Vector3(80.0 * k, 0, 0)
 					them[k].velocity = out * -120.0
+					if veiled[0]:   # on GitHub the cloak was gone in between (29 Dec)
+						them[k].cloak = Cloak.HIDDEN
+						them[k].cloak_t = 60.0
 		arena.economy.roof._raids[own.ship_id] = {"told": true, "known": them.map(func(o): return o.ship_id), "first": 0.0, "last": 1e9, "came": [], "gate": "", "words": "", "hits": 0} if what.begins_with("lookout") else {}
 		var eye: int = Roof.parts_of(own, "lookout")[0]
 		if what.begins_with("lookout"):
@@ -7033,6 +7037,7 @@ func _base_sees() -> String:
 		else:
 			await _wait(5.0)
 		if what == "cloaked" and said.filter(func(x): return x.contains(red)).is_empty():
+			veiled[0] = false
 			for o in them:   # the same two, seen: told at once
 				o.cloak = Cloak.OFF
 			await _wait(3.0)
