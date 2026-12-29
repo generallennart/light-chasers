@@ -521,7 +521,7 @@ func _ore_piece(material: String, tint: Color) -> Mesh:
 	if not _pieces.has(key):
 		var mesh: ArrayMesh = ore_mesh(material, Color(0.82, 0.82, 0.82), true).duplicate()
 		mesh.surface_set_material(0, WorldArt.rock_material(tint))
-		mesh.surface_set_material(1, preload("res://scripts/economy/econ_view.gd").stud_look(material))
+		mesh.surface_set_material(1, preload("res://scripts/economy/econ_view.gd").stud_look(material, true))
 		_pieces[key] = mesh
 	return _pieces[key]
 
