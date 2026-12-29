@@ -42,8 +42,8 @@ static func at_seat(arena: Node, ship_id: int, seat: String) -> int:
 static func fly(arena: Node, secs: float) -> void:
 	for p in arena.crew:
 		var c: Dictionary = arena.crew[p]
-		var s: Node = arena.ships.get(int(c.get("ship", 0)))
-		if s == null or not s.alive:
+		var s: Node = arena.ships.get(on_board(c))
+		if s == null or not s.alive or float(c.get("dead", 0.0)) > 0.0:
 			continue
 		var seat := str(c.get("seat", ""))
 		if seat == "helm":
@@ -75,10 +75,15 @@ static func spent(d: Dictionary, clock: float) -> Array:
 	return ["CREW", mins + best]
 
 
+## The ship somebody is in, sitting or on foot.
+static func on_board(c: Dictionary) -> int:
+	return int(c.get("ship", 0)) if int(c.get("ship", 0)) != 0 else int(c.get("walk", 0))
+
+
 ## What a ship did, everybody aboard did: a Core brought home, a ship beaten.
 static func aboard(arena: Node, ship_id: int, kind: String) -> void:
 	for p in arena.crew:
-		if int(arena.crew[p].get("ship", 0)) == ship_id:
+		if on_board(arena.crew[p]) == ship_id and arena.ships.has(ship_id) and int(arena.crew[p].get("team", -1)) == arena.ships[ship_id].team:   # a boarder did not help
 			add(arena, p, kind, 1.0)
 
 
