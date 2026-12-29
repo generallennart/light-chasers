@@ -10,5 +10,5 @@ uniform float strength = 0.8;
 void fragment() {
 	float side = clamp(dot(normalize(NORMAL), VIEW), 0.0, 1.0);
 	ALBEDO = tint;
-	ALPHA = lit * strength * smoothstep(0.0, 0.9, side) * pow(1.0 - UV.y, 1.3);
+	ALPHA = lit * strength * smoothstep(0.0, 0.9, side) * pow(1.0 - UV.y, 1.0);
 }

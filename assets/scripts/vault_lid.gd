@@ -16,7 +16,7 @@ const TO := 5.0
 const HIGH := 3.1        # m over the vault's middle: just over the rooms beside it
 const STAND := 1.75      # rad a frame turns up: a little past upright
 const LIE := 0.28        # rad it keeps when shut: a low roof
-const RIM := 0.42        # m, thick enough to be seen at 500 m
+const RIM := 0.6         # m. Heavy steel with slats, never a thin white frame: that means "click here"
 const SLATS := 5
 const BARS := [-2.4, 1.0, 4.4]   # m along the base
 const BAR_WIDE := 1.5
@@ -27,6 +27,7 @@ const COOL := Color(0.86, 0.90, 1.0)
 
 static var _dark: StandardMaterial3D
 static var _pale: StandardMaterial3D
+static var _steel: StandardMaterial3D
 
 var ship: Node
 var part := -1
@@ -52,10 +53,15 @@ func _ready() -> void:
 	position = ship.cell_pos(part)
 	if _dark == null:
 		_dark = StandardMaterial3D.new()
-		_dark.albedo_color = Color(0.2, 0.205, 0.22)
+		_dark.albedo_color = Color(0.3, 0.31, 0.33)
 		_dark.roughness = 0.6
 		_dark.metallic = 0.3
 		Art.weather(_dark)
+		_steel = _dark.duplicate()
+		_steel.albedo_color = Color(0.6, 0.61, 0.64)
+		_steel.emission_enabled = true
+		_steel.emission = Color(0.5, 0.52, 0.58)
+		_steel.emission_energy_multiplier = 0.45
 		_pale = StandardMaterial3D.new()
 		_pale.albedo_color = Color(0.86, 0.87, 0.9)
 		_pale.roughness = 0.5
@@ -73,12 +79,12 @@ func _ready() -> void:
 		hinge.add_child(turn)
 		var r := MeshInstance3D.new()
 		r.mesh = rim
-		r.material_override = _pale
+		r.material_override = _steel
 		turn.add_child(r)
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		var slat := BoxMesh.new()
-		slat.size = Vector3((WIDE - RIM) / SLATS, 0.1, TO - FROM - RIM)
+		slat.size = Vector3((WIDE - RIM) / SLATS, 0.22, TO - FROM - RIM)
 		mm.mesh = slat
 		mm.instance_count = SLATS
 		var mi := MultiMeshInstance3D.new()
