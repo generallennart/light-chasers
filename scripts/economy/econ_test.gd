@@ -333,6 +333,7 @@ func _refit_checks(b: Node) -> void:
 	_check(absf(econ.refined(b.ship_id, "ferrite") - out) < 0.1 and econ.held_owed.is_empty(), "it comes in as soon as there is room (%.0f)" % econ.refined(b.ship_id, "ferrite"))
 	now = arena.ships[id]
 	_rounds_kept(b)
+	_goods_stay(b)
 	_paid_once(b)
 	_by_hand(b)
 	_sooner(b)
@@ -340,6 +341,7 @@ func _refit_checks(b: Node) -> void:
 	_grown(b)
 	_tank_waits(b)
 	_moved(b)
+	_mates_back(b)
 	arena.crew = crew_was
 	arena.avatar_pos.erase(991)
 	arena.avatar_pos.erase(992)
@@ -602,6 +604,65 @@ func _rounds_kept(b: Node) -> void:
 		s.queue_free()
 
 
+## Whatever comes aboard, nothing that lies there loses its place (QA, 29 Dec: one
+## shell threw 8 of 12 rockets out). Storages of any size, goods in any order.
+func _goods_stay(b: Node) -> void:
+	var zones_of := func(sizes: Array) -> Array:
+		var zs := []
+		for k in sizes.size():
+			zs.append({"cells": range(sizes[k]).map(func(c): return Vector3i(k * 9, 0, c)), "squares": sizes[k]})
+		return zs
+	var at_of := func(lay: Dictionary) -> Dictionary:
+		var at := {}
+		for kind in lay.taken:
+			at[kind] = lay.taken[kind].map(func(zi): return lay.zones[zi].cells[0])
+		return at
+	var qa: Array = zones_of.call([6, 2])
+	var was: Dictionary = Storage.lay_out(qa, {"rocket": 12.0})
+	var now: Dictionary = Storage.lay_out(qa, {"rocket": 12.0, "shell": 1.0}, at_of.call(was))
+	_check(was.taken.rocket == [0] and now.taken == {"shell": [1], "rocket": [0]} and now.short.is_empty(), "one shell takes the small storage beside the rockets, not theirs %s" % [now.taken])
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 29
+	var kinds: Array = Items.ORDER.filter(func(k): return k != "core")
+	var bad := []
+	for round in 300:
+		var sizes: Array = range(rng.randi_range(1, 7)).map(func(_i): return rng.randi_range(1, 9))
+		sizes.sort()
+		sizes.reverse()
+		var zs: Array = zones_of.call(sizes)
+		var st := {}
+		var lies := {}
+		for turn in 25:
+			var kind: String = kinds[rng.randi() % kinds.size()]
+			var lay: Dictionary = Storage.lay_out(zs, st, lies)
+			if not lay.short.is_empty():
+				bad.append([sizes, st.duplicate(), lay.short])
+				break
+			lies = at_of.call(lay)
+			var had: float = st.get(kind, 0.0)
+			if rng.randf() < 0.4:
+				st[kind] = had * rng.randf()   # some of it is used
+				continue
+			var sq := 0   # as room_for
+			for zi in lay.taken.get(kind, []) + lay.free:
+				sq += zs[zi].squares
+			st[kind] = had + (sq * Items.per_square(kind) - had) * (1.0 if rng.randf() < 0.5 else rng.randf())
+	_check(bad.is_empty(), "nothing that lies aboard loses its place, 300 ships with any storages %s" % [bad.slice(0, 2)])
+	# Our own ships leave the yard with what they are given, and a real one keeps it.
+	var s: Node = arena.ships[arena.spawn_design(0, "Vanguard", b.global_position + Vector3(0, b.radius + 40.0, 0), 0.0, 0, {}, econ.sys_of(b))]
+	var st: Storage = Storage.current
+	st.store(s.ship_id).clear()
+	st.put(s, "rocket", 6.0)
+	st.put(s, "ferrite", 1.0e6)
+	var full: Dictionary = st.store(s.ship_id).duplicate()
+	st.put(s, "shell", 1.0)
+	st._spill_over(s)
+	_check(full.ferrite > 0.0 and range(2).all(func(k): return st.count(s, ["rocket", "ferrite"][k]) == full[["rocket", "ferrite"][k]]), "a full Vanguard keeps all of it when shells are offered %s" % [st.store(s.ship_id)])
+	s.alive = false
+	arena.ships.erase(s.ship_id)
+	s.queue_free()
+
+
 ## A part that only moves costs the yard's time: it keeps its damage and its load.
 ## Shot before the yard begins it is made new and paid; mended before that it moves.
 func _moved(b: Node) -> void:
@@ -687,6 +748,63 @@ func _tank_waits(b: Node) -> void:
 	s.alive = false
 	arena.ships.erase(id)
 	s.queue_free()
+
+
+## Hired crewmates through a change (QA, 29 Dec: one that sat at a gun carried goods
+## afterwards): a gun that stays keeps its crewmate all the time; one whose gun goes
+## waits for the nearest of its kind, else for the seat of that name, else it carries.
+func _mates_back(b: Node) -> void:
+	for how in ["other name", "other gun", "other ship", "gone"]:
+		var s: Node = arena.ships[arena.spawn_design(0, "Vanguard", b.global_position + Vector3(0, b.radius + 40.0, 0), 0.0, 0, {}, econ.sys_of(b))]
+		var id: int = s.ship_id
+		econ.clear_materials(s)
+		s.set_meta("take_along", {})
+		s.set_meta("crew_rule", true)
+		s.set_meta("crew_start", 2)
+		arena.crew[990] = {"team": 0, "ship": id, "seat": "helm", "walk": 0, "dead": 0.0}
+		CrewDrones.step(arena, s, 0.05)
+		CrewDrones.give(arena, s, 0, "gun1")
+		s.crew_sits[0] = "gun1"   # there already
+		CrewDrones.step(arena, s, 0.05)
+		var had := [Array(s.crew_jobs), Array(s.hand_seats)]
+		var part: int = range(s.types.size()).filter(func(i): return s.seat_of[i] == "gun1")[0]
+		var d: Dictionary = s.design.duplicate(true)
+		if how == "other ship":
+			d = DesignLib.get_design("Citadel")
+		for c in d.cells:
+			if how == "other name" and str(c[4]) in ["gun1", "gun2"]:
+				c[4] = "gun2" if str(c[4]) == "gun1" else "gun1"
+			if how == "other name" and c[0] == "medbay":   # a new name alone is no change
+				c[0] = "storage_l"
+			if how == "other gun" and Vector3i(c[1], c[2], c[3]) == s.cells[part]:
+				c[0] = "laser_m" if c[0] != "laser_m" else "cannon_m"
+		if how == "gone":
+			d.cells = d.cells.filter(func(c): return str(c[4]) != "gun1")
+		econ.set_materials(b, {"ferrite": 1.0e6, "volatiles": 1.0e6})
+		var why: String = RefitYard.order(econ, 990, id, d)
+		var first := []
+		for k in 400:
+			if econ.prints.is_empty():
+				break
+			econ.set_materials(b, {"ferrite": 1.0e6, "volatiles": 1.0e6})
+			econ._step_prints(1.0)
+			CrewDrones.step(arena, arena.ships[id], 0.05)
+			if k == 0:
+				first = [Array(arena.ships[id].crew_jobs), Array(arena.ships[id].hand_seats)]
+		var now: Node = arena.ships[id]
+		var job: String = now.crew_jobs[0]
+		var ok: bool = why == "" and econ.prints.is_empty() and had == [["gun1", "carry"], ["gun1"]] and now.crew_drones == 2 and now.crew_jobs[1] == "carry"
+		match how:
+			"other name": ok = ok and job == "gun2" and first == [["gun2", "carry"], ["gun2"]]
+			"other gun": ok = ok and job == "gun1" and first[0] == ["carry", "carry"]
+			"other ship": ok = ok and job.begins_with("gun") and job in CrewDrones.guns(now)
+			"gone": ok = ok and job == "carry"
+		_check(ok, "a crewmate at a gun, %s: %s, then %s, in the end %s %s" % [how, had, first, now.crew_jobs, why])
+		arena.crew.erase(990)
+		econ.prints.clear()
+		now.alive = false
+		arena.ships.erase(id)
+		now.queue_free()
 
 
 ## A ship may grow into a bigger class, but never for less than the recipe of what it

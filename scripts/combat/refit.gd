@@ -40,7 +40,7 @@ const SAME := ["team", "system", "design_name", "shield_hp", "alive", "wreck", "
 	"jump_charge", "jump_target", "jump_note", "jump_kind", "cruise", "loading_in", "fwd_accel", "cruise_state", "cruise_cap",
 	"_cruise_excess", "normal_top", "own_top", "boosting", "shift_boost", "boost_rest", "hook_strain", "shield_heat",
 	"shield_heat_arc", "_heat_acc", "_heat_rate", "stowed", "cloak", "cloak_t", "cloak_seen", "cloak_by", "cloak_lock", "cloak_last",
-	"saws", "tractor_on", "hook_on", "hook_len", "reeling", "tractor_push", "tractor_time", "array_on", "array_heat", "array_locked",
+	"saws", "tractor_on", "hook_on", "hook_len", "reeling", "tractor_push", "tractor_time", "hold_left", "beam_rest", "beam_held", "beam_last", "beam_free", "array_on", "array_heat", "array_locked",
 	"array_end", "last_hit", "last_fired", "battle_left", "_jump_seen", "_det_seen", "wind", "doors_t", "doors_bow", "seed_t",
 	"charges_off", "charge_hold", "velocity", "ang_velocity", "_last_volley", "seat_part", "_queued", "inputs", "name_no",
 	"net_p", "net_q", "net_dirty", "_prev_pos", "_carry", "hold_range", "hold_set", "helm_mode", "helm_face", "_free_roll",

@@ -42,8 +42,11 @@ static func bears(arena: Node, s: Node, seat: String) -> int:
 	return 0 if any else -1
 
 
-## What keeps gun i from ship t: "arc", "blocked", or "".
+## What keeps gun i from ship t: "slow" (it cannot follow one so small: the arrow led
+## to the Outpost's roof laser, and there it said TOO SLOW), "arc", "blocked", or "".
 static func why(s: Node, i: int, t: Node) -> String:
+	if Gunnery.too_slow_for(s, i, t):
+		return "slow"
 	var w := Gunnery.can_bear(s, i, (t.global_position - s.global_transform * s.cell_pos(i)).normalized())
 	return w if w in ["arc", "blocked"] else ""
 

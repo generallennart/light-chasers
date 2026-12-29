@@ -257,6 +257,14 @@ var cloak_lock := 0
 var _cloak_look: CloakArt = null
 var cloak_last := {}                    # every peer: team -> [place, velocity, game time] it was seen last
 var saws := PackedInt32Array()          # synced (Saws): arm, ship id or 0, its part; for every arm that turns
+## Held by an enemy's tractor (ShipSystems.TRACTOR_REST, vision 29 Dec): seconds until
+## the hold on this ship must end (0: not held), and after a full one the seconds in
+## which no enemy tractor takes it again. Both synced in tenths, for every screen.
+var hold_left := 0.0
+var beam_rest := 0.0
+var beam_held := 0.0                    # host: s of hold it has sat out since it was last left alone
+var beam_free := -INF                   # host: when its rest ends
+var beam_last := -INF                   # host: when a beam last held it
 var tractor_on := ""                    # synced: "ship:ID" / "rock:N" / ""
 var tractor_mod := -1                   # synced: the tractor part holding
 ## Grapple hook (ShipSystems hook_*): synced "ship:ID:PART" (what our
@@ -698,6 +706,8 @@ func _build_visuals() -> void:
 	add_child(_win)
 	if Outpost.is_base(self) and "dock" in types:
 		_win.add_child(DockLights.make(self))   # rides with the windows
+	if BattleStations.has(self):
+		_win.add_child(GunLamps.make(self))
 	if BattleStations.has(self) and "vault" in types:
 		_win.add_child(VaultLid.make(self))
 	if PostMast.wants(self):
@@ -1094,6 +1104,8 @@ func _paint(i: int) -> void:
 		if _parts[i].glow:
 			_parts[i].glow.visible = _far_lamp_lit(i)   # lights out
 		m.next_pass = _ink
+		if Outpost.is_base(self) and ChartTable.is_gun(types[i]):   # plainly dark: a raider sees which guns are left
+			Art.set_off(_parts[i], true)
 		m.albedo_color = hull.lerp(Color(0.3, 0.31, 0.34), 0.75).darkened(0.35)
 		m.emission_enabled = false
 		return
@@ -1207,7 +1219,7 @@ func _build_sync() -> void:
 	var sync := MultiplayerSynchronizer.new()
 	var cfg := SceneReplicationConfig.new()
 	for p in [":net_pos", ":net_quat", ":shield_hp", ":alive", ":aim_gun1", ":aim_gun2", ":aim_gun3", ":aim_gun4", ":aim_control", ":control_guns", ":fuel", ":target_id", ":target_module", ":charge_bytes", ":fires", ":breaches", ":oxygen", ":shield_power", ":store_bytes", ":air_bytes", ":door_bytes", ":door_work", ":pod_loaded", ":pods_out", ":shield_arc_hp", ":reboot_bytes", ":online_bits", ":cp_mode", ":crew_aboard", ":cp_used", ":helm_manned", ":helm_mode", ":helm_face", ":hold_range", ":hold_set",
-			":ion_bytes", ":stun_bytes", ":hacks", ":jump_charge", ":jump_note", ":jump_kind", ":cruise", ":cruise_state", ":boosting", ":shift_boost", ":boost_rest", ":stowed", ":saws", ":cloak", ":cloak_t", ":cloak_seen", ":cloak_by", ":cloak_lock", ":tractor_on", ":tractor_push", ":tractor_mod", ":hook_on", ":hook_mod", ":hook_len", ":reeling", ":hook_strain", ":shield_heat", ":shield_heat_arc", ":array_on", ":array_mod",
+			":ion_bytes", ":stun_bytes", ":hacks", ":jump_charge", ":jump_note", ":jump_kind", ":cruise", ":cruise_state", ":boosting", ":shift_boost", ":boost_rest", ":stowed", ":saws", ":cloak", ":cloak_t", ":cloak_seen", ":cloak_by", ":cloak_lock", ":hold_left", ":beam_rest", ":tractor_on", ":tractor_push", ":tractor_mod", ":hook_on", ":hook_mod", ":hook_len", ":reeling", ":hook_strain", ":shield_heat", ":shield_heat_arc", ":array_on", ":array_mod",
 			":array_heat", ":doors_part", ":doors_t", ":doors_bow", ":seed_part", ":seed_t", ":array_locked", ":array_end", ":battle_left", ":loading_in", ":system", ":drones_down", ":wreck", ":charge_hold", ":wind", ":charges_off", ":house_drones", ":drone_rack", ":bot_out", ":shots_saved", ":crew_drones", ":drones_lost", ":hand_seats", ":crew_jobs", ":hand_foe", ":bots_left", ":manned_seats", ":helm_empty_for", ":auto_state", ":auto_lost", ":auto_name", ":crew_hp", ":crew_back"]:
 		cfg.add_property(NodePath("." + p))
 	sync.replication_config = cfg
