@@ -578,7 +578,7 @@ func _wake_no_air() -> String:
 	return bad
 
 
-const LEAVES := "leave: follow the arrow"
+const LEAVES := "leave by the arrow, or seal the breach here"   # the hole is in this very room
 
 func _airless_helm() -> String:
 	var hud: Control = ctl.walk_hud

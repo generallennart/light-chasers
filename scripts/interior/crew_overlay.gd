@@ -688,6 +688,27 @@ func cure(s: Node, t: Vector3i) -> Array:
 	return []
 
 
+## Seconds until cure c has ended the bad air for who walks there from `local` now: the
+## way, and the work. A machine works from the first touch, and a room into which air
+## comes hurts nobody (Hazards.breath). INF = no way there.
+var _secs: Array = []   # [ship, cure, when looked up, seconds]
+
+func cure_secs(s: Node, local: Vector3, c: Array) -> float:
+	var now := Defs.game_time()
+	if not _secs.is_empty() and _secs[0] == s and _secs[1] == c and now >= _secs[2] and now - _secs[2] < 0.5:
+		return _secs[3]
+	var way = BayDrones.way(s, local, func(p: Vector3, u: Vector3i) -> bool: return u == c[2] if c[0] != "BROKEN" else Interior.in_reach(s, p, c[1]))
+	var secs := INF
+	if way != null:
+		secs = Hazards.PATCH_TIME if c[0] == "HULL BREACH" else Hazards.EXTINGUISH_TIME if c[0] == "FIRE" else 0.5
+		var was := local
+		for q: Vector3i in way:
+			secs += BayDrones._pos(q).distance_to(was) / Defs.WALK_SPEED
+			was = BayDrones._pos(q)
+	_secs = [s, c, now, secs]
+	return secs
+
+
 ## In bad air, fit, and a hand can end it: plate and arrow both say that, not
 ## "leave" (QA r54: nothing named what would end it). [] = get out.
 func mend_here(s: Node) -> Array:

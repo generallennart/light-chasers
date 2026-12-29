@@ -1281,18 +1281,25 @@ func _look_woke() -> void:
 		woke = false
 
 
+const CURE_SPARE := 3.0   # s to spare on the way to the repair that brings the air back
+
 func _woke_plate(vs: Vector2) -> void:
 	var on: Node = arena.ships[controller.my().walk]
 	var last := Hazards.lasts(on, controller._walk_pos, controller.my())
 	var words: String = ("FIRE HERE: you last %d s" if _burns else LAST) % maxi(1, floori(last)) if last < INF else air_words(_breath.air)
 	var act := ["", LEAVE if _health() > DYING else DYING_OUT]
 	leaving = Hazards.refuge(on, controller._walk_pos) != null
+	var why: String = _breath.why
+	if leaving and act[1] == LEAVE and not _burns and why.begins_with("HULL BREACH in this room") and _in_reach("breach"):
+		act = ["", "leave by the arrow, or seal the breach here"]   # the key row offers that (vision)
 	if not leaving:
-		var why: String = _breath.why
 		var mend: Array = controller._crew_overlay.cure(on, ShipInterior.tile_of(controller._walk_pos))
-		var ship_out: String = arena.economy.rejoin_hint(int(controller.my().team)) if mend.is_empty() and Outpost.is_base(on) and arena.economy else ""
-		if ship_out.begins_with("take") or ship_out.begins_with("join"):   # nothing here a hand can mend: a ship has air
-			act = ["Y", "no room has air: " + ship_out.get_slice(" (", 0)]
+		# Only a repair that fits into the seconds left is an order (vision, 29 Dec).
+		var fits: bool = not mend.is_empty() and controller._crew_overlay.cure_secs(on, controller._walk_pos, mend) < last - CURE_SPARE
+		var ship_out: String = arena.economy.rejoin_hint(int(controller.my().team)) if not fits and Outpost.is_base(on) and arena.economy else ""
+		if ship_out.begins_with("take") or ship_out.begins_with("join"):   # a ship has air
+			var cause := "the reactor is " + ("gone" if mend.is_empty() else "broken") if why.ends_with("has no power") else "no room has air"
+			act = ["Y", cause + ": " + ship_out.get_slice(" (", 0).get_slice(" or ", 0)]
 		elif why.begins_with(NO_AIR_MADE) or mend.is_empty():
 			act = air_act(why, false, _at_o2(), true, _source())
 			if act[1] == LEAVE:
