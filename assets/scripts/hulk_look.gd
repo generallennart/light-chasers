@@ -71,12 +71,28 @@ static func wear(s: Node, way_list: Array) -> HulkLook:
 
 
 ## Only the light in the ways in, calm, on a ship that is no wreck (FindLook).
+## It is no beacon: never seen from farther off than the ship (vision, 29 Dec).
+const DOOR_FADES := Vector2(600.0, 1100.0)   # m
 static func door_light(s: Node, way_list: Array) -> HulkLook:
 	var h := HulkLook.new()
 	h.name = "DoorLight"
 	h.ship = s
 	h.set_ways(way_list)
+	for mi: MeshInstance3D in [h._open, h._shafts]:
+		var m := mi.material_override as ShaderMaterial
+		m.shader = _in_fog(m.shader)
+		m.set_shader_parameter("fades", DOOR_FADES)
 	return h
+
+
+## The same light, but dust and clouds swallow it as they do the ship.
+static var _fogged := {}
+static func _in_fog(from: Shader) -> Shader:
+	if not _fogged.has(from):
+		var s := Shader.new()
+		s.code = from.code.replace("fog_disabled, ", "")
+		_fogged[from] = s
+	return _fogged[from]
 
 
 ## The reactors' glow: one draw call for the plates, one per reactor for the

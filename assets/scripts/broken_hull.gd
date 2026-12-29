@@ -9,6 +9,7 @@ const CELL := 2.0
 const TORN := 0.16      # of the length that is simply gone
 const APART := 0.5      # cells the halves have drifted
 const BENT := 0.42       # rad each half is turned up or down
+const MODELS := 8       # parts drawn as themselves
 const GONE := 0.12      # of the other parts, here and there
 
 
@@ -40,6 +41,8 @@ static func make(design: String, seed: int) -> Node3D:
 	var owner := {}
 	var side := []      # 0 / 1 = which half, by part
 	var sizes := []
+	var entries := []
+	var models := 0
 	for e: Array in d.cells:
 		var at := Vector3(e[1], e[2], e[3])
 		var across: float = at.x if ax == 2 else at.z
@@ -49,6 +52,7 @@ static func make(design: String, seed: int) -> Node3D:
 		var n := side.size()
 		side.append(0 if off < 0.0 else 1)
 		plan.types.append(e[0])
+		entries.append(e)
 		plan.cells.append(Vector3i(at))
 		plan.facing_of.append(e[5] if e.size() > 5 else "")
 		plan.seat_of.append(e[4] if e.size() > 4 else "")
@@ -66,8 +70,20 @@ static func make(design: String, seed: int) -> Node3D:
 				continue
 			var at := Vector3(plan.cells[i])
 			var by_tear: bool = absf(at[ax] - tear) < long * TORN * 0.5 + 1.3
-			var part: Dictionary = Art.make_part(plan.types[i], Art.BARE, StandardMaterial3D.new(), Art.part_facing(plan, i), sizes[i], false,
-				HullSkin.mask_at(plan.cells[i], owner, func(o: int) -> String: return plan.types[o]), 0)
+			# What sticks out keeps its own model (engines, guns, a few);
+			# the rest is plating, which is all one sees of it: a tenth of the faces.
+			var mask := HullSkin.mask_at(plan.cells[i], owner, func(o: int) -> String: return plan.types[o])
+			var fam := Defs.family(plan.types[i])
+			if not (fam == "thruster" or Defs.WEAPONS.has(plan.types[i])) or models >= MODELS:
+				for p: Vector3i in DesignLib.covered(entries[i]):
+					var bits := HullSkin.mask_at(p, owner, func(_o: int) -> String: return "hull")
+					for mesh: Mesh in HullSkin.meshes("hull", bits, 0):
+						if mesh != null and mesh.get_surface_count() > 0:
+							(burnt if by_tear else sound).append_from(mesh, 0, Transform3D(Basis.from_scale(Vector3.ONE * CELL), (Vector3(p) - middle) * CELL))
+				had[int(by_tear)] = true
+				continue
+			models += 1
+			var part: Dictionary = Art.make_part(plan.types[i], Art.BARE, StandardMaterial3D.new(), Art.part_facing(plan, i), sizes[i], false, mask, 0)
 			for k: String in ["wreck", "glow"]:
 				if part.get(k):
 					part[k].free()
@@ -93,7 +109,9 @@ static func make(design: String, seed: int) -> Node3D:
 		for k in 2:
 			if had[k]:
 				var mi := MeshInstance3D.new()
-				mi.mesh = (burnt if k == 1 else sound).commit()
+				var st: SurfaceTool = burnt if k == 1 else sound
+				st.index()   # corners shared: a third of the work
+				mi.mesh = st.commit()
 				mi.material_override = HulkLook._char_mat(1) if k == 1 else _metal()
 				h.add_child(mi)
 	plan.free()
