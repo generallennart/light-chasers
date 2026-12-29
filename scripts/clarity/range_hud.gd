@@ -222,7 +222,7 @@ func _jump_place(id: int, sp: Vector2, w: float, r: float) -> Rect2:
 	for aim: Rect2 in [ring, Clarity.nose_now()]:   # clear of the whole circle, else at least of its middle
 		for way: Vector2 in ways:
 			var box := Rect2((sp + way).round(), Vector2(w + 12, 21))
-			if Clarity.under_hud(box):
+			if Clarity.under_hud(box) or Clarity.card_windows.any(func(c: Rect2) -> bool: return c.grow(4.0).intersects(box)):
 				continue
 			if not spare.has_area():
 				spare = box

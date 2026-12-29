@@ -5096,6 +5096,8 @@ func _jump_words() -> String:
 			out = "%s: nothing says that they jump out (%s)" % [row[0], said]
 		elif not name.is_empty() and Engine.get_process_frames() - int(name[2]) <= 3 and (name[1] as Rect2).intersects(said[1]):
 			out = "%s: '%s' at %s lies on '%s' at %s" % [row[0], said[0], said[1], name[0], name[1]]
+		elif Clarity.card_windows.any(func(c: Rect2) -> bool: return c.intersects(said[1])):
+			out = "%s: JUMPING OUT lies on the target window" % row[0]
 		elif Clarity.own_ship_now().intersects(said[1]):
 			out = "%s: '%s' at %s lies on my own ship %s" % [row[0], said[0], said[1], Clarity.own_ship_now()]
 		elif Clarity.nose_now().intersects(said[1]):
