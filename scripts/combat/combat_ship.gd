@@ -2508,7 +2508,7 @@ func pack_interior() -> void:
 		if _charge_shown(i):
 			cb.append(clampi(roundi(charges[i] * 255.0), 0, 255))
 	if BattleStations.has(self):
-		cb.append(1 if BattleStations.on(self, arena_node) else 0)   # is its vault shut (BattleStations.told)
+		cb.append(BattleStations.packed(self))   # is its vault shut, and the shells left (BattleStations.told, shells_left)
 	if cb != charge_bytes:
 		charge_bytes = cb
 	var a := PackedByteArray()

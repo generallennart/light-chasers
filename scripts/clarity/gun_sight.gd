@@ -133,6 +133,9 @@ func _draw() -> void:
 	far_said = far_words(arena, ship, guns, tgt) if alive > 0 else ""
 	if far_said != "":   # under the word at the cross, whether they bear or not
 		_label(font, p + Vector2(0, 20 if ok == 0 else 0), far_said, Color(1, 1, 1, 0.9))
+	shells_said = BattleStations.shell_words(ship, guns) if alive > 0 and BattleStations.has(ship) else ""
+	if shells_said != "":
+		_label(font, p + Vector2(0, (20 if ok == 0 else 0) + (20 if far_said != "" else 0)), shells_said, Color(1, 1, 1, 0.9))
 	if alive == 0:
 		_x(p, BAD)   # the big line and the tiles have the word (vision, 28 Dec: said seven times)
 	elif ok == 0:
@@ -173,6 +176,7 @@ func _draw() -> void:
 			_label(font, p, "%d OF %d GUNS BEAR" % [ok, alive], SIGHT)
 
 
+var shells_said := ""   # guard: what the roof guns have left, as written
 var far_said := ""   # guard: the line about far shots, as written
 
 ## At an Outpost's roof guns, a part chosen, and nobody near enough to hit one

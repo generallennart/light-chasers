@@ -15,6 +15,7 @@ const SLOW := 16.0                # charges per volley once they are gone: the o
 const STAY := 20.0                # s until it stands down after the last big ship left
 const REFILL := 5.0               # s per volley put back while nobody big is near
 const HAND := true                # a person at a roof gun: see by_hand
+static var PLAIN := not "--no-plain-bolts" in OS.get_cmdline_user_args()   # by hand, its hard shells gone, a gun goes on with its plain bolts (QA, 29 Dec: a seat with nothing to do after 80 s)
 const HAND_REACH := 640.0         # m: a small ship further off than this dodges even a person's shells
 const HAND_FAR := HAND_REACH / 0.98   # where that ends: the weapon bar counts a gun as reaching from 0.98 of it (VolleyBar.EDGE), so all say 640
 const FAR_SCATTER := 0.006         # rad each way past HAND_REACH: the shells find the ship, seldom the part. 0.03, 0.012: a frigate at 690 m went unhurt; 0: it lost every gun on its way in
@@ -97,7 +98,7 @@ const SEEN := 60.0                # s raiders read that a roof gun follows small
 ## that somebody turns this gun by hand. Raiders are told what they could see, never
 ## who sits where (vision, 29 Dec).
 static func saw_shot(arena: Node, b: Node, weapon: String, pos: Vector3, vel: Vector3, seat: String) -> void:
-	if weapon != SHELL or b == null or not has(b) or on(b, arena):   # with a frigate about, the staff fire them too
+	if not weapon in [SHELL, GUN] or b == null or not has(b) or on(b, arena):   # with a frigate about, the staff fire them too
 		return
 	for s in arena.ships.values():
 		var way: Vector3 = s.global_position - pos
@@ -119,7 +120,7 @@ static func _big_near(base: Node, arena: Node) -> bool:
 
 ## What a guest is told: the last byte of the base's charges (CombatShip.pack_interior).
 static func told(base: Node) -> bool:
-	return not base.charge_bytes.is_empty() and base.charge_bytes[-1] == 1
+	return not base.charge_bytes.is_empty() and (base.charge_bytes[-1] & 1) == 1
 
 
 ## The enemies near that are big enough to shut the vault. A guest does not know what
@@ -168,14 +169,46 @@ static func place(base: Node, target: Node) -> Vector3:
 static func volley(base: Node, i: int, arena: Node) -> float:
 	if base.types[i] != GUN or not (on(base, arena) or by_hand(base, i)):
 		return 1.0
-	var shells: Dictionary = base.get_meta("battle").shells
-	shells[i] = maxf(0.0, float(shells.get(i, SHELLS)) - 1.0)
-	return 1.0 if shells[i] >= 1.0 else SLOW
+	var st: Dictionary = base.get_meta("battle")
+	var left := float(st.shells.get(i, SHELLS))
+	var hand := PLAIN and by_hand(base, i)
+	st.get_or_add("plain", {})[i] = hand and left < 1.0
+	st.shells[i] = maxf(0.0, left - 1.0)
+	return 1.0 if hand or st.shells[i] >= 1.0 else SLOW
+
+
+## Hard shells left in the roof guns that still stand, for the seat's line. Every
+## screen: guests read it from the same byte as the shut vault (packed).
+static func shells_left(base: Node) -> int:
+	if base.arena_node != null and not base.arena_node.multiplayer.is_server():
+		return base.charge_bytes[-1] >> 1 if not base.charge_bytes.is_empty() else 0
+	var n := 0
+	for i in base.types.size():
+		if is_roof(base, i) and base.hp[i] > 0.0:
+			n += int(base.get_meta("battle", {}).get("shells", {}).get(i, SHELLS))
+	return n
+
+
+## The last byte of the base's charges: is the vault shut, and how many shells are left.
+static func packed(base: Node) -> int:
+	return int(on(base, base.arena_node)) | mini(shells_left(base), 127) << 1
+
+
+## What the seat says of them, "" while more than half are there: a gun that falls
+## silent without a word is a broken gun to whoever sits there (QA, 29 Dec).
+static func shell_words(base: Node, guns: Array) -> String:
+	var mine: Array = guns.filter(func(i: int) -> bool: return is_roof(base, i) and base.hp[i] > 0.0)
+	if mine.is_empty() or not PLAIN:
+		return ""
+	var left := shells_left(base)
+	if left > mine.size() * SHELLS / 2:
+		return ""
+	return "HARD SHELLS LEFT: %d" % left if left > 0 else "HARD SHELLS GONE: PLAIN BOLTS, A QUARTER AS HARD"
 
 
 ## The weapon part i fires with just now.
 static func weapon(base: Node, i: int, arena: Node) -> String:
-	return SHELL if base.types[i] == GUN and (on(base, arena) or by_hand(base, i)) else str(Defs.MODULES[base.types[i]].weapon)
+	return SHELL if base.types[i] == GUN and not base.get_meta("battle", {}).get("plain", {}).get(i, false) and (on(base, arena) or by_hand(base, i)) else str(Defs.MODULES[base.types[i]].weapon)
 
 
 ## Share of a hit on the vault that gets through the shutters.

@@ -1257,6 +1257,21 @@ func _stations_check() -> void:
 	op.get_meta("battle").look = -1.0
 	var steps := range(BattleStations.SHELLS + 1).map(func(_k): return BattleStations.volley(op, gun, arena))
 	_check(steps.count(1.0) == BattleStations.SHELLS - 1 and steps[-1] == BattleStations.SLOW, "after its %d shells a roof gun fires the odd one only (%s)" % [BattleStations.SHELLS, steps])
+	# A person goes on with its plain bolts, and reads what is left (QA, 29 Dec: a seat
+	# with nothing to fire after 80 s and not a word about it).
+	var roofs_: Array = range(op.types.size()).filter(func(i): return BattleStations.is_roof(op, i))
+	var shells0: Dictionary = op.get_meta("battle").shells.duplicate()
+	op.set_meta("bench_hand", true)
+	var by_hand := []
+	for n in [16, 5, 1, 0]:
+		for r in roofs_:
+			op.get_meta("battle").shells[r] = float(n)
+		by_hand.append([BattleStations.shell_words(op, roofs_), BattleStations.volley(op, gun, arena), BattleStations.weapon(op, gun, arena), BattleStations.packed(op) & 1])
+	op.remove_meta("bench_hand")
+	op.get_meta("battle").shells = shells0
+	op.get_meta("battle").plain.clear()
+	_check(by_hand == [["", 1.0, "laser_shell", 1], ["HARD SHELLS LEFT: 10", 1.0, "laser_shell", 1], ["HARD SHELLS LEFT: 2", 1.0, "laser_shell", 1], ["HARD SHELLS GONE: PLAIN BOLTS, A QUARTER AS HARD", 1.0, "laser_heavy", 1]],
+		"a person at the roof guns reads what shells are left and goes on with plain bolts (%s)" % [by_hand])
 	big.global_position = op.global_position + Vector3(5000, 0, 0)
 	big.net_pos = big.global_position
 	op.get_meta("battle").until = Defs.game_time() + 0.0
