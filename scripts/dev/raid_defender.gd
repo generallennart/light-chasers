@@ -2,7 +2,7 @@ extends RefCounted
 ## Dev, for the vault bench: --vault-defender=SHIP:TIMES puts one ship of the
 ## base's own team between it and the raiders. Down to 80 % of its hull it flies to
 ## the dock, up to TIMES times, stays until it is whole or a minute is over, and
-## comes back. TIMES 0 = it fights on. --dock-calm: the dock mends slowly in a fight.
+## comes back. TIMES 0 = it fights on.
 
 const HALF := 0.8     # most ships are lost by their bridge or reactor with 50 to 75 % hull left
 const AT_DOCK := 60.0

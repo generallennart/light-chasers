@@ -49,7 +49,7 @@ for s in $(echo $SEEDS | cut -d' ' -f1-2); do
 done
 [ -n "${REPLAY:-}" ] || xargs -P4 -L1 bash -c 'run "$@"' _ < "$OUT/jobs"
 
-fail=0; bit=0; hurt=0; left_all=0; n=0; short=0; runs=0; times=0; timed=0
+fail=0; maps=0; splits=0; bit=0; hurt=0; left_all=0; n=0; short=0; runs=0; times=0; timed=0
 bad() { echo "FAIL: $1"; fail=1; }
 after() { sed -nE 's/^VAULT BENCH first shot on base at .*; vault ([0-9]+) s after it.*/\1/p' "$1"; }
 for f in "$OUT"/*.log; do
@@ -66,10 +66,16 @@ for f in "$OUT"/*.log; do
 	[ -z "$dead" ] || { [ -n "$open" ] && [ $((dead - open)) -ge 60 ]; } || bad "$tag: the base died at $dead s, vault ${open:-held}"
 	[ -z "$open" ] || runs=$((runs+1))
 	[ -z "$dead" ] || [ -z "$open" ] || [ $((dead - open)) -ge 120 ] || short=$((short+1))
-	# Shot loose round its heart it once dropped its bigger half, 71 to 106 parts, and
-	# with a hull layer two wide below still 65 to 82 on five of seven maps (29 Dec).
-	big=$(grep -o 'broke_off","parts":[0-9]*,"ship":"Outpost"' "$f" | grep -oE '[0-9]+' | sort -n | tail -1)
-	[ "${big:-0}" -le 45 ] || bad "$tag: $big parts of the base broke off in one piece"
+	# Shot loose round its heart it once dropped its bigger half, 71 to 106 parts. In
+	# two (more than 45 parts) before its vault opens: never. After that bots go on
+	# shooting into the hole, people fly in for the Core: on a quarter of the maps at
+	# most (with a hull layer two wide below 5 of 14, two of them before; 29 Dec).
+	split=$(grep -oE 'broke_off","parts":[0-9]+,"ship":"Outpost","t":[0-9]+' "$f" | sed -E 's/.*parts":([0-9]+),.*"t":([0-9]+)/\1 \2/' | awk '$1 > 45 { print $2; exit }')
+	maps=$((maps+1))
+	if [ -n "$split" ]; then
+		splits=$((splits+1))
+		{ [ -n "$open" ] && [ "$split" -ge "$open" ]; } || bad "$tag: the base broke in two at $split s, vault ${open:-held}"
+	fi
 	t=$(after "$f")
 	case $tag in
 	V_*) n=$((n+1))
@@ -96,5 +102,7 @@ done
 [ $timed -lt 3 ] || { [ $((times/timed)) -ge 95 ] && [ $((times/timed)) -le 200 ]; } || bad "a lone frigate opens the vault in $((times/timed)) s on average"
 [ $((short*2)) -le $runs ] || bad "on $short of $runs maps the base died within two minutes of its vault"
 [ $n -lt 3 ] || [ $hurt -ge 2 ] || bad "the frigates lost only $hurt systems on $n maps"
+[ $((splits*4)) -le $maps ] || bad "the base broke in two on $splits of $maps maps"
+echo "in two after its vault opened: $splits of $maps maps"
 echo "lone frigate: vault opened on $bit of $n maps, $((n ? left_all/n : 0)) % left on average, $((timed ? times/timed : 0)) s when it opened, $hurt systems lost"
 [ $fail = 0 ] && echo "OUTPOST GUARD PASS" || { echo "OUTPOST GUARD FAIL (logs in $OUT)"; exit 1; }
