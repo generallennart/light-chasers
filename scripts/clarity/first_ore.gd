@@ -67,9 +67,16 @@ static func words(arena: Node, s: Node) -> String:
 		var e: Array = arena.economy.view.snap.get("ships", {}).get(s.ship_id, [])
 		var off: bool = e.size() > 7 and bool(e[7])
 		# Its laser is on from the start, and N would switch it off: the key only when that helps.
-		return "First: ore. %s mines rocks within %d m." % ["[N]" if off else "Your laser", int(EconDefs.MINING_RANGE)]
+		return "First: ore. %s mines rocks within %d m%s" % ["[N]" if off else "Your laser", int(EconDefs.MINING_RANGE), " · [M] the map shows ore" if _on_map(arena, s) else "."]
 	var b = arena.economy.docked_base(s)
 	return "First: ore. [Y] prints a miner." if b != null and b.count_alive("yard") > 0 else ""
+
+
+## The system map has fields with ore in them: at home from the start, elsewhere once
+## the team has been there.
+static func _on_map(arena: Node, s: Node) -> bool:
+	var sys: int = arena.galaxy.ship_system(s)
+	return arena.galaxy.is_known(s.team, sys) and arena.galaxy.ore_known(s.team, sys).values().any(func(e: Array) -> bool: return float(e[0]) != 0.0)
 
 
 ## Nothing else has a word to say, and nobody needs his eyes elsewhere.
