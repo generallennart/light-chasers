@@ -16,10 +16,10 @@ jobs:
       max-parallel: 6
       matrix:
         include:
-          - {row: O, seed: 3, teams: 4, mins: 120, ref: 53349266fcb77db95c0d69f839d10f829550ad3b}
-          - {row: O, seed: 6, teams: 4, mins: 120, ref: 53349266fcb77db95c0d69f839d10f829550ad3b}
-          - {row: O, seed: 7, teams: 4, mins: 120, ref: 53349266fcb77db95c0d69f839d10f829550ad3b}
-          - {row: O, seed: 9, teams: 4, mins: 120, ref: 53349266fcb77db95c0d69f839d10f829550ad3b}
+          - {row: S, seed: 3, teams: 4, mins: 60, ref: 30bc0a57db402bf93f132416963ad768ce130f0c}
+          - {row: S, seed: 6, teams: 4, mins: 60, ref: 30bc0a57db402bf93f132416963ad768ce130f0c}
+          - {row: S, seed: 7, teams: 4, mins: 60, ref: 30bc0a57db402bf93f132416963ad768ce130f0c}
+          - {row: S, seed: 9, teams: 4, mins: 60, ref: 30bc0a57db402bf93f132416963ad768ce130f0c}
     steps:
       - uses: actions/checkout@v4
         with:
