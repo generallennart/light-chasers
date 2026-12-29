@@ -270,7 +270,9 @@ static func words(arena: Node, s: Node) -> Array:
 			var at: Array = arena.economy.view.snap.get("merchants", {}).get("stations", [])
 			# You trade by being near: nothing holds the ship there and nothing mends it, so
 			# it is not docked (critic, 29 Dec: said of a ship in open space).
-			return ["AT " + str(at[int(l[1])][0]).to_upper() if int(l[1]) < at.size() else "AT AN EXCHANGE", false]
+			# What being there is for, with its key while that opens trade (a team that is out watches).
+			var opens := "" if arena.team_out(s.team) else " · [Y] trade"
+			return [("AT " + str(at[int(l[1])][0]).to_upper() if int(l[1]) < at.size() else "AT AN EXCHANGE") + opens, false]
 		"dry":
 			return ["DOCKED · JUMP TANK EMPTY", true]
 		"ready":

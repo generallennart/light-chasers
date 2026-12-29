@@ -1226,6 +1226,7 @@ static func line_order(crew: Array, n: int) -> Array:
 const LINE_ROW := 21.0
 var _line_y := -1.0
 var line_drawn: Array = []   # guard: [words, width, room for them]
+var line_caps: Array = []    # guard: the keys in caps on it
 
 func line_shown() -> bool:
 	return _ship != null and controller.arena.economy != null and _ship.team == controller.my().get("team", -1) and not _ship.design.get("base", false) and _ship.wreck < 0.0
@@ -1262,10 +1263,23 @@ func _draw_line() -> void:
 		draw_line(c + Vector2(0, -3), c + Vector2(0, 1.6), Color.BLACK, 1.8)
 		draw_line(c + Vector2(0, 3), c + Vector2(0, 4.6), Color.BLACK, 1.8)
 		x = 25.0
-	while fs > 10 and f.get_string_size(l[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > r.size.x - x - 5.0:
+	while fs > 10 and controller.cap_line_w(f, l[0], fs) > r.size.x - x - 5.0:
 		fs -= 1
-	_txt(r.position + Vector2(x, 13.0), l[0], fs, Color.WHITE)
-	line_drawn = [l[0], f.get_string_size(l[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x, r.size.x - x - 5.0]
+	line_drawn = [l[0], controller.cap_line_w(f, l[0], fs), r.size.x - x - 5.0]
+	line_caps.clear()
+	var at := r.position + Vector2(x, 13.0)
+	for run: Array in controller.cap_runs(l[0]):   # a key in it has its cap (AT VASNI EXCHANGE · [Y] trade)
+		var w := f.get_string_size(run[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		if run[1]:
+			var cap := Rect2(at.x + 1.0, r.position.y + 1.5, w + 10.0, r.size.y - 3.0)
+			draw_rect(cap, Color(0.05, 0.07, 0.12, 0.95))
+			draw_rect(cap, Color(1, 1, 1, 0.85), false, 1.0)
+			Clarity.key_string(self, f, at + Vector2(6.0, 0.0), run[0], fs, Color.WHITE)
+			line_caps.append(run[0])
+			at.x += w + 14.0
+		else:
+			_txt(at, run[0], fs, Color.WHITE)
+			at.x += w
 
 
 ## Lays out every chip and row; rows of one-line chips allowed (0 = full

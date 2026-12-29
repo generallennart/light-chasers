@@ -1034,8 +1034,8 @@ func _exchange(to: Array) -> String:
 		out = "docked at the Exchange, and no key to trade is named"
 	elif "emergency" in _ctl._pilot_hud.space_words:
 		out = "docked at the Exchange in peace, and the row says '%s'" % _ctl._pilot_hud.space_words
-	elif str(_ctl.crew_line().text) != "AT " + name:
-		out = "beside the Exchange, held by nothing, the ship bar says '%s'" % _ctl.crew_line().text
+	elif str(_ctl.crew_line().text) != "AT " + name + " · [Y] trade" or _ctl.ship_bar.line_caps != ["Y"] or _ctl.ship_bar.line_drawn[1] > _ctl.ship_bar.line_drawn[2]:
+		out = "beside the Exchange the ship bar says '%s', caps %s, drawn %s" % [_ctl.crew_line().text, _ctl.ship_bar.line_caps, _ctl.ship_bar.line_drawn]
 	elif arena.match_rules.home_base(int(_me.team)).display_name() != "Outpost":
 		out = "an Outpost is called '%s'" % arena.match_rules.home_base(int(_me.team)).display_name()
 	if out == "":
