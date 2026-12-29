@@ -37,6 +37,7 @@ func _process(_delta: float) -> void:
 var _names_placed: Array[Rect2] = []
 ## Every ship bracket on screen this frame (names keep off other brackets).
 var _brackets: Array[Rect2] = []
+var _foe_brackets: Array[Rect2] = []   # the enemies' alone: a friend's arcs give way
 var part_rect := Rect2()   # the words TARGET PART this frame
 var _pulls := []   # beams and cables on the screen this frame (pull_lines)
 var edge_pack := ShipPack.new()   # far enemies off the screen in one direction: one arrow
@@ -89,6 +90,7 @@ func _draw() -> void:
 	var order: Array = []
 	var sides := []   # enemy teams in sight: from the second on each name has its team's sign
 	_brackets.clear()
+	_foe_brackets.clear()
 	for id in arena.ships:
 		var s = arena.ships[id]
 		if not s.alive or s == my_ship or not s.visible and not Closing.shown.has(id) or s == controller.dead_watch:
@@ -100,6 +102,8 @@ func _draw() -> void:
 			sides.append(s.team)
 		if not cam.is_position_behind(s.global_position):
 			var rr: float = _half(cam, s, dd)
+			if s.team != my_team and not Sides.harmless(s):
+				_foe_brackets.append(Rect2(cam.unproject_position(s.global_position) - Vector2(rr, rr), Vector2(rr, rr) * 2.0))
 			_brackets.append(Rect2(cam.unproject_position(s.global_position) - Vector2(rr, rr), Vector2(rr, rr) * 2.0))
 	order.sort_custom(func(a, b): return a[0] < b[0])
 	TeamSign.see(sides)   # at a gun, in the control room and outside too, not only at the helm (29 Dec)
@@ -164,11 +168,12 @@ func _draw() -> void:
 			if Clarity.informed:   # health numbers only on Tab (G)
 				label += "  hull %d %%" % roundi(s.health_fraction() * 100)
 		var words := true
+		if s.team == my_team and id != locked and from != null and not label.begins_with("YOUR SHIP") and not s.design.get("base", false):
+			label = FriendMark.words(s, Clarity.metres(shown))
 		if s.team == my_team and id != locked and Clarity.fight_seen and from != null and not label.begins_with("YOUR SHIP"):
 			if not FriendMark.shows(s, from.global_position) and not NearEnd.weak(s):
 				continue
 			words = FriendMark.named(s, from.global_position, -cam.global_basis.z)
-			label = FriendMark.words(s, Clarity.metres(shown))
 		var out_at = controller._eva_pos()   # null for the one frame in which the ship was lost
 		if id == fires_most:   # as the pilot reads it (vision, 29 Dec: INCOMING never said whose)
 			label = (FIRES if my_ship else FIRES_SHIP) + ("%s · %s" % [s.mark_name(), Clarity.metres(shown)] if _off_screen(cam, s.global_position) else label) + controller._fx.fire_more()
@@ -666,6 +671,7 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 		for dy: float in [0.0, 22.0, -22.0, 44.0]:
 			spots.append(Vector2(before.end.x + 14.0, y + dy))
 			spots.append(Vector2(before.position.x - 14.0 - lw, y + dy))
+	var hidden := mate and not words and _foe_brackets.any(func(f: Rect2) -> bool: return f.encloses(Rect2(p - Vector2(r, r), Vector2(r, r) * 2.0).grow(-r * 0.4)))   # its arcs all give way: the name stands
 	var named := false
 	if fires:   # over the corners, higher if need be, before it goes under them (vision, 29 Dec)
 		var over := []
@@ -673,7 +679,7 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 			for x: float in [-r, r - lw, -lw * 0.5, r - lw - 40.0, -r + 40.0]:
 				over.append(p + Vector2(x, -reach.x - 6.0 - 20.0 * k))
 		spots = over + spots
-	if not words and not before.has_area():   # a friend out of the way: its corners alone
+	if not words and not before.has_area() and not hidden:   # a friend out of the way: its corners alone
 		spots.clear()
 	for lp: Vector2 in spots:
 		var lr := Rect2(lp + Vector2(0, -13), Vector2(lw, 16))
@@ -722,7 +728,7 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 			mates_said.append([label, plate, before])
 		break
 	if mate and (named or Clarity.fight_seen) and not before.has_area():
-		FriendMark.corners(self, p, r, col)   # rounded, same footprint as the square brackets
+		FriendMark.corners(self, p, r, col, _foe_brackets)   # rounded, same footprint as the square brackets
 		mate_corners.append(Rect2(p - Vector2(r, r), Vector2(r, r) * 2.0))
 	if health >= 0.0 and not before.has_area():
 		Clarity.health_bar(self, p + Vector2(0, r + 7.0), maxf(36.0, r * 2.0), health)

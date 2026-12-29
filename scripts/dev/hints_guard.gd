@@ -10215,6 +10215,8 @@ func _friend_before() -> String:
 			print("[hints] friend before the target, %s %.2f: bracket %s, name %s, corners %s" % [seat[0], k, b, said, m.mate_corners])
 			if k in [0.6, -1.0]:
 				await _snap("friend_%s_%s" % [seat[0], "before" if k > 0.0 else "beside"], true)
+			if out == "" and said.any(func(e: Array) -> bool: return not e[0].begins_with("OUR ")):
+				out = "%s: a friend's name does not say whose it is: %s" % [seat[0], said]
 			if out != "" or not b.has_area():
 				continue
 			if m.mate_corners.any(func(r: Rect2) -> bool: return r.intersects(b)):
@@ -10247,8 +10249,25 @@ func _friend_before() -> String:
 		if out == "" and (v.mate_corners.is_empty() == case[3] or told != case[4] or told and (" m" in name_at[0]) != case[2]):
 			out = "the helm, friend %s: corners %s, name %s" % [case[0], v.mate_corners, name_at if told else "none"]
 	_tab(false)
-	Clarity.gun_pov = pov
+	# In front of an enemy that is not the target: the enemy's frame alone, the friend by
+	# name, and by its pilot's name with a person at its helm.
 	s.target_id = 0
+	where[0] = at.lerp(to, 0.8)
+	var ben: Dictionary = arena.crew[1].duplicate(true)
+	ben.merge({"ship": id, "seat": "helm", "walk": 0, "dead": 0.0}, true)
+	arena.crew[977] = ben
+	Net.players[977] = "Ben"
+	await _wait(1.0)
+	await _snap("friend_helm_over", true)
+	var sv: Control = _ctl._split
+	var over: Array = sv.names_said.get(mate.ship_id, ["", Rect2(), -10])
+	var on: Array = sv._foe_marks
+	print("[hints] friend over an enemy not locked: corners %s, enemies %s, name %s" % [sv.mate_corners, on, over])
+	if out == "" and (on.is_empty() or Engine.get_process_frames() - int(over[2]) > 4 or not over[0].begins_with("BEN'S Dart")):
+		out = "a friend before an enemy that is not locked: enemies %s, name %s" % [on, over]
+	arena.crew.erase(977)
+	Net.players.erase(977)
+	Clarity.gun_pov = pov
 	for q: Node in [foe, mate]:
 		q.queue_free()
 		arena.ships.erase(q.ship_id)

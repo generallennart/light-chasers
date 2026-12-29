@@ -1893,6 +1893,7 @@ func died_ink(now: float) -> float:
 	return clampf(1.0 - (now - target_died) / FADE, 0.0, 1.0)
 
 
+var _foe_marks := []     # every enemy's frame of this frame: a friend's arcs give way
 var mate_corners := []   # guard: friends' round corners of this frame
 var aimed_trader := 0   # Sides: its name shows in any fight
 func _simple_marks(font: Font) -> void:
@@ -1914,6 +1915,7 @@ func _simple_marks(font: Font) -> void:
 		var db: float = -1.0 if sb == locked else sb.global_position.distance_squared_to(mine.global_position)
 		return da < db)
 	_marks_at.clear()
+	_foe_marks.clear()
 	_quiet_marks.clear()
 	_target_box = Rect2()
 	_target_corners = []
@@ -1941,6 +1943,8 @@ func _simple_marks(font: Font) -> void:
 				var rr := maxf(14.0 if o != locked else 26.0, _tile_px(0, o) * Saws.frame(o) * 0.8)
 				var mark := Rect2(oe[0] - Vector2(rr, rr), Vector2(rr, rr) * 2.0)
 				_marks_at.append(mark)
+				if o.team != mine.team and o.alive and not Sides.harmless(o):
+					_foe_marks.append(mark)
 				if ShipPack.may(o, mine, locked) and not (_holders[1].visible and _rects[1].grow(16.0).has_point(oe[0])):
 					pack_marks[id] = mark
 					pack_team[id] = o.team
@@ -2006,10 +2010,10 @@ func _simple_marks(font: Font) -> void:
 			var fr := maxf(14.0, _tile_px(0, s) * Saws.frame(s) * 0.8)
 			# Not where your target's bracket is: then its name alone (vision, 29 Dec).
 			var clash := Clarity.bracket_now().has_area() and Clarity.bracket_now().intersects(Rect2(p - Vector2(fr, fr), Vector2(fr, fr) * 2.0))
-			if clash or FriendMark.named(s, mine.global_position, my_aim):
+			var arcs := 0 if clash else FriendMark.corners(self, p, fr, col, _foe_marks)
+			if arcs == 0 or FriendMark.named(s, mine.global_position, my_aim):
 				_mark_label(font, p, fr, FriendMark.words(s, far), col, 14, true, false, "", s)
-			if not clash:
-				FriendMark.corners(self, p, fr, col)
+			if arcs > 0:
 				mate_corners.append(Rect2(p - Vector2(fr, fr), Vector2(fr, fr) * 2.0))
 				Clarity.add_mark(Rect2(p - Vector2(fr, fr), Vector2(fr, fr) * 2.0))   # a sun's name lay across it
 			continue
@@ -2214,7 +2218,7 @@ func _simple_marks(font: Font) -> void:
 			var c := _rects[0].get_center()
 			var dir := (p - c).normalized()
 			# Name it too: off screen (and in murk) you cannot look and check.
-			var txt := ("%s %s · %s%s" % [Clarity.target_word(s), s.mark_name().trim_prefix("ABANDONED "), far, hot]) if is_t or dead else ("%s · %s" % [Sides.mark(s), far])
+			var txt := ("%s %s · %s%s" % [Clarity.target_word(s), s.mark_name().trim_prefix("ABANDONED "), far, hot]) if is_t or dead else ("%s · %s" % [FriendMark.whose(s) if friend else Sides.mark(s), far])
 			if off_pack:
 				txt = ShipPack.plate(off_pack, arena.ships)
 			elif not is_t and not firing and Clarity.named_by_core(s):
