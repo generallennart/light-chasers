@@ -13,6 +13,9 @@ var _list: PanelContainer
 var _elsewhere_btn: Button   # held: leave your body and wake somewhere else
 var _elsewhere_t := 0.0
 var _race_btn: Button
+var _leave_btn: Button
+var _leave_t := 0.0          # still asked: seconds the second click counts
+const LEAVE_ASKS := 5.0
 const ELSEWHERE_HOLD := 2.0
 
 
@@ -46,6 +49,8 @@ func _ready() -> void:
 		box.add_child(btn)
 		if b[0] == "At a glance":
 			_glance_btn = btn
+		if b[0] == "Leave match":
+			_leave_btn = btn
 	_panel.visible = false
 	if TestFlight.on():
 		TestFlight.way_back(self)
@@ -91,6 +96,10 @@ func _shot_run(prefix: String) -> void:
 ## "Respawn elsewhere" is held, never clicked: it costs you 10 s and what you
 ## carry. Greyed with the reason when you may not (Respawn.leave_block).
 func _process(delta: float) -> void:
+	if _leave_t > 0.0:
+		_leave_t = _leave_t - delta if _panel.visible else 0.0
+		if _leave_t <= 0.0:
+			_leave_btn.text = "Leave match"
 	if not _panel.visible or _elsewhere_btn == null:
 		_elsewhere_t = 0.0
 		return
@@ -259,7 +268,24 @@ func open_races() -> void:
 		_panel.visible = true)
 
 
+static func leave_asks(free: bool, host: bool, others: int) -> String:
+	if free:
+		return ""
+	if host and others > 0:
+		return "Click again: it ends for everybody (%d)" % (others + 1)
+	return "Click again: this match is over" if host else "Click again to leave your team"
+
+
+## One wrong click used to end the evening of everybody in the match: a match
+## asks once more and says what is lost. Test flights and lessons just end.
 func _leave() -> void:
+	var others := multiplayer.get_peers().size()
+	var school: bool = get_tree().root.get_node("Net").settings.has("tutorial")
+	var ask := leave_asks(TestFlight.on() or others == 0 and (school or not get_parent().get("match_rules")), multiplayer.is_server(), others)
+	if ask != "" and _leave_t <= 0.0:
+		_leave_t = LEAVE_ASKS
+		_leave_btn.text = ask
+		return
 	get_tree().root.get_node("Net").leave()
 	get_tree().change_scene_to_file(TestFlight.BUILDER if TestFlight.on() else "res://scenes/main_menu.tscn")
 
