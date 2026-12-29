@@ -276,7 +276,14 @@ func _bet(s: Dictionary) -> void:
 	for x in [m, h, b]:
 		if x:
 			x.set_meta("lab_crew", "hostile")
-	if light:
+	# WAKES=1: the guard shoots it awake first, as a crew does; the miner cuts in the dark
+	# until its count is over.
+	var wakes: bool = light and b != null and OS.get_environment("WAKES") == "1"
+	var volley := 0
+	var shone := -1.0
+	if wakes:
+		b.global_position = s.offset + at + Vector3(0, 0, 450)
+	elif light:
 		ph.wake_rpc.rpc(int(s.id), i, ph.clock() - WakeStar.OPEN - 1.0)
 	var aboard := func() -> float:
 		var v := 0.0
@@ -295,6 +302,8 @@ func _bet(s: Dictionary) -> void:
 	var whole: float = m.health_fraction()
 	var looked := false
 	while t < WakeStar.BURN - WakeStar.CLOSE + 60.0 and m.alive:
+		if shone < 0.0 and WakeStar.reach(s.wake[i], ph.clock()) > 0.0:
+			shone = t
 		var hunts: bool = foe != "none" and is_instance_valid(h) and h.alive
 		var d: float = h.global_position.distance_to(m.global_position) if hunts else INF
 		var told: bool = hunts and h.ship_id in g.contacts[1]
@@ -328,6 +337,11 @@ func _bet(s: Dictionary) -> void:
 				m.global_basis = Basis.IDENTITY
 			m.velocity = Vector3.ZERO
 			_hand(m, {"pilot": 1, "lock": false, "heading": -m.global_basis.z, "move": Vector3.ZERO, "volley": 0, "cruise": false})
+		var waking: bool = wakes and guarded and float(s.wake[i].t0) <= WakeStar.ASLEEP
+		if waking:
+			volley += int(fmod(t, 0.6) < DT)
+			b.look_at(s.offset + at)
+			_hand(b, {"pilot": 1, "lock": false, "heading": -b.global_basis.z, "move": Vector3.ZERO, "volley": volley, "cruise": false})
 		if hunts:
 			var goal: Vector3
 			var glow: Array = s.wake.filter(func(w): return WakeStar.reach(w, ph.clock()) > 0.0)
@@ -346,19 +360,19 @@ func _bet(s: Dictionary) -> void:
 			if not (m.ship_id in g.contacts[0] and d < 1000.0 and _fight(h, m) or by < 1000.0 and b.ship_id in g.contacts[0] and (d > 2500.0 or not m.ship_id in g.contacts[0]) and _fight(h, b)):
 				var to: Vector3 = g.way_round(h, goal) - h.global_position
 				_hand(h, {"pilot": 1, "lock": false, "heading": to.normalized(), "move": Vector3(0, 0, -1), "volley": 0, "cruise": (-h.global_basis.z).dot(to.normalized()) > 0.6 and h.global_position.distance_to(goal) > h.velocity.length() * 1.2 + 300.0})
-			if guarded:
+			if guarded and not waking:
 				if not (by < 1200.0 and h.ship_id in g.contacts[1] and _fight(b, h)):   # stays between: a few hundred metres on the hunter's side
 					var post: Vector3 = m.global_position + ((h.global_position - m.global_position).normalized() * 300.0 if told else Vector3(150, 40, 0))
 					var bt: Vector3 = post - b.global_position
-					_hand(b, {"pilot": 1, "lock": false, "heading": bt.normalized() if bt.length() > 60.0 else -b.global_basis.z, "move": Vector3(0, 0, -1) if bt.length() > 60.0 else Vector3.ZERO, "volley": 0, "cruise": false})
-		elif guarded:
+					_hand(b, {"pilot": 1, "lock": false, "heading": bt.normalized() if bt.length() > 60.0 else -b.global_basis.z, "move": Vector3(0, 0, -1) if bt.length() > 60.0 else Vector3.ZERO, "volley": 0, "cruise": bt.length() > b.velocity.length() * 1.2 + 400.0 and (-b.global_basis.z).dot(bt.normalized()) > 0.6})
+		elif guarded and not waking:
 			_hand(b, {})
 		if OS.has_environment("TRACE") and int(t / DT) % 300 == 0 and hunts:
 			print("  %.0f s: miner %.0f%%, hunter %.1f km off, hull %.0f%%, shot %.0f s ago%s" % [t, 100.0 * m.health_fraction(), d / 1000.0, 100.0 * h.health_fraction(), Defs.game_time() - float(h.get_meta("last_fire", -999.0)), "" if not guarded else "; guard %.1f km from him, hull %.0f%%, shot %.0f s ago" % [b.global_position.distance_to(h.global_position) / 1000.0, 100.0 * b.health_fraction(), Defs.game_time() - float(b.get_meta("last_fire", -999.0))]])
 		await get_tree().physics_frame
 		t += DT
 	var have: float = aboard.call() - start if m.alive else 0.0
-	print("WAKE BET" + (" NEAR GATE" if OS.get_environment("NEAR") == "1" else "") + " seed %d star %d try %s %s, %s: ore home %.0f, cut for %.0f s (%s), saw him after %.0f s, miner %s hull %.0f %%, hunter %s%s" % [int(g.data.seed), i, OS.get_environment("TRY"), "LIGHT x%s" % String.num(WakeStar.ore_k, 1) if light else "DARK", "guard " + who if who != "" else "alone", have, got if goes else t, why, saw, "lives" if m.alive else "LOST", 100.0 * m.health_fraction() if m.alive else 0.0, "none" if foe == "none" else "lives" if is_instance_valid(h) and h.alive else "LOST", "" if b == null else ", guard " + ("lives" if is_instance_valid(b) and b.alive else "LOST")])
+	print("WAKE BET" + (" NEAR GATE" if OS.get_environment("NEAR") == "1" else "") + " seed %d star %d try %s %s, %s: ore home %.0f, cut for %.0f s (%s), saw him after %.0f s, miner %s hull %.0f %%, hunter %s%s" % [int(g.data.seed), i, OS.get_environment("TRY"), "LIGHT x%s" % String.num(WakeStar.ore_k, 1) if light else "DARK", "guard " + who if who != "" else "alone", have, got if goes else t, why, saw, "lives" if m.alive else "LOST", 100.0 * m.health_fraction() if m.alive else 0.0, "none" if foe == "none" else "lives" if is_instance_valid(h) and h.alive else "LOST", "" if b == null else ", guard " + ("lives" if is_instance_valid(b) and b.alive else "LOST")] + ("" if not wakes else ", light after %.0f s" % shone))
 
 
 ## The bots' own fighting hand, and nothing else of theirs: left to itself a bot flew

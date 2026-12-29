@@ -1206,7 +1206,9 @@ func _step_notice(delta: float) -> void:
 	elif _fact_only != _one_order() and not plates.now.is_empty() and TopPlates.fact(plates.now.text) != plates.now.text:
 		_stand_notice()
 	if plates.now.is_empty():
-		_notice.modulate.a = move_toward(_notice.modulate.a, 0.0, delta / NEWS_LEAVES)
+		# While a star's count runs a plate stands whole or is gone: half faded, the
+		# system's name lay over the star's rim (vision, 29 Dec).
+		_notice.modulate.a = 0.0 if _body_warn != null and _body_warn.star_counts() else move_toward(_notice.modulate.a, 0.0, delta / NEWS_LEAVES)
 	if plates.clock_stands():
 		if _core_said != str(plates.clock.text):
 			_core_said = plates.clock.text

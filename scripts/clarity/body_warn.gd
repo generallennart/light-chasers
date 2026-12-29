@@ -1282,6 +1282,11 @@ func _line_with_key(f: Font, at: Vector2, t: String, fs: int, col: Color) -> voi
 
 const SIGN := 24.0   # px: room for the triangle before an order
 
+## A sleeping star near you has begun its count.
+func star_counts() -> bool:
+	return _void_line.begins_with("A STAR WAKES")
+
+
 func line_ink(t: String) -> Color:
 	return DangerSign.AMBER if t.ends_with(WakeStar.ORDER) else WreckWarn.COL if t.begins_with("WRECK") else Color("f0c080") if t.begins_with("METEOR") or t.begins_with("LEAVING") or t.begins_with("PLANE LIMIT") or t.begins_with("STAR HEAT") or t.begins_with("JET") or t.begins_with("PULSAR") or (ShadeWay.line() != "" and t.get_slice(" · ", 0) == ShadeWay.line().get_slice(" · ", 0)) or LightEcho.soon(t) or RockRing.soon(t) else Color(0.92, 0.94, 1.0)
 
