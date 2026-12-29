@@ -107,16 +107,12 @@ func _draw(state: PackedByteArray, on: PackedByteArray) -> void:
 	var tile := hull.lightened(0.18)
 	var there := range(state.size()).filter(func(i: int) -> bool: return state[i] != PartWear.GONE)
 	count = there.size()
+	if guns_from >= 0:   # the guns' own desk: a gap is a lost gun, never a lost room
+		there = range(state.size())
 	# Every part's shape grown by the line, then all shapes in dark on top: what
 	# is left to see is one line round the ship and round each hole.
 	for i: int in there:
 		_flat(_on[i][1], 0.0, line)
-	if guns_from >= 0:   # a gap's rim is dim here: a light one and a gun's line across it run into one
-		for l in state.size():
-			if state[l] == PartWear.GONE:
-				for i: int in there:
-					for piece in Geometry2D.intersect_polygons(_on[l][0], _on[i][1]):
-						_flat(piece, 0.0, hull.darkened(0.25))
 	for i: int in there:
 		_flat(_on[i][0], 0.0, dark)
 	# The systems, worn ones last (they lie on top), each lot from the far side.
@@ -198,7 +194,7 @@ func _outline(i: int) -> PackedVector2Array:
 
 
 ## The guns as round stands: light with a line to the desk = answers; dimmer and
-## without one = off; a bare ring = lost; amber, taller = hurt; struck through = broken.
+## without one = off; a bare ring = lost; amber, taller, bitten = hurt; struck through = broken.
 func _guns(state: PackedByteArray, on: PackedByteArray, line: Color, dark: Color, dim: Color) -> void:
 	var from := _middle(guns_from)
 	var r := 0.92 * _cell
@@ -230,6 +226,12 @@ func _guns(state: PackedByteArray, on: PackedByteArray, line: Color, dark: Color
 				var d := Vector2(0.7, 0.7) * r
 				var wide := Vector2(-0.11, 0.11) * r
 				_flat(PackedVector2Array([at[i] - d + wide, at[i] + d + wide, at[i] + d - wide, at[i] - d - wide]), TALL * 3.0, dark)
+			else:   # a bite out of its rim, so that grey tells it too
+				var out := (at[i] as Vector2).normalized()
+				var bite := PackedVector2Array([at[i]])
+				for n in 4:
+					bite.append(at[i] + out.rotated(0.62 * (n / 1.5 - 1.0)) * r * 1.02)
+				_flat(bite, TALL * 3.0, dark)
 
 
 static func _disc(p: Vector2, r: float) -> PackedVector2Array:
