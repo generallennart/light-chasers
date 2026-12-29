@@ -25,6 +25,7 @@ var _gone := 0.0          # s with none within FAR
 var _since := 0.0
 var _t := 0.0
 var _next := 0.0
+var _base_until := 0.0    # until when those stand marked that the Outpost told of
 
 
 ## The ship you are aboard while it is one of your team's, at a seat or on foot. In
@@ -77,6 +78,10 @@ var was := ""
 
 func step(arena: Node, s: Node, delta: float) -> String:
 	_t += delta
+	if _base_until > 0.0 and _t > _base_until:
+		_base_until = 0.0
+		if line == "":
+			shown = {}
 	if s == null:
 		return _end() if line != "" else ""
 	if _t < _next:
@@ -121,6 +126,9 @@ func told_by_base(arena: Node, me: Dictionary) -> void:
 	if b != null and (s == b or arena.same_space(s, b) and s.global_position.distance_to(b.global_position) < NEAR):
 		_met = true
 		_gone = 0.0
+		if line == "":   # its line names them, so they have their arrow or corners as with a line of mine
+			_show(foes(arena, s, FAR))
+			_base_until = _t + STAY
 
 
 func _end() -> String:

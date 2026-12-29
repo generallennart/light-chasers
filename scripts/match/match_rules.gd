@@ -769,7 +769,8 @@ func _step_base_calls() -> void:
 			continue
 		var n := int(b.get_meta("foe_hit_n", 0))
 		var had: Array = _base_hits.get_or_add(id, [0, -INF])
-		base_sight.step(arena, b, clock, clock - float(had[1]) if n == had[0] else 0.0)
+		if base_sight != null:
+			base_sight.step(arena, b, clock, clock - float(had[1]) if n == had[0] else 0.0)
 		if n == had[0]:
 			continue
 		if clock - float(had[1]) >= BASE_CALL_AGAIN:

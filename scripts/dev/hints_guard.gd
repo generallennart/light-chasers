@@ -6159,6 +6159,9 @@ func _base_sees() -> String:
 		await _wait(3.5)
 		var stood: String = _ctl.notice_now()
 		var board: bool = stood != "" and _ctl._notice.get_theme_stylebox("normal") == _ctl._notice_board
+		if what == "home" and Closing.shown.size() != 2:
+			bad = "the Outpost's line names two raiders, and %d are marked" % Closing.shown.size()
+			break
 		await _snap("base_sees_" + what.replace(", ", "_"))
 		var gone := ""
 		if what == "hit":
@@ -6444,6 +6447,14 @@ func _lone_raid() -> String:
 ## line for the group, on the amber plate; never of who stands still, is unarmed, a
 ## miner or cloaked, never in a fight; the next meeting is told again.
 func _closes() -> String:
+	var sight: SightCall = arena.match_rules.base_sight   # my own ship's line alone; the Outpost's is _base_sees
+	arena.match_rules.base_sight = null
+	var bad := await _closes_on_me()
+	arena.match_rules.base_sight = sight
+	return bad
+
+
+func _closes_on_me() -> String:
 	var from: Vector3 = _me.global_position
 	var st := {"m": 3400.0, "v": 0.0, "t": Defs.game_time(), "way": -1.0}   # way: -1 ahead of me, 1 behind
 	var them: Array[Node] = []
