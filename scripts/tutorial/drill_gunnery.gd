@@ -159,7 +159,7 @@ const HULL := "Lancer"
 const PUSH := ["thruster", "booster"]
 var _engine := -1
 var _marked_engine := false
-var _volleys := 0
+var _joined := 0
 
 func _spawn_hull() -> void:
 	var s := my_ship()
@@ -204,7 +204,7 @@ func _engine_gone() -> bool:
 ## With the mark set your ship's pilot guns join in: every gun follows it.
 func seat_input(s: Node, seat: String) -> bool:
 	if s == my_ship() and seat == "helm" and tut.lesson == self and not tut.free_play and tut.step().get("id", "") == "part":
-		s.inputs[seat] = {"volley": _volleys}
+		s.inputs[seat] = {"volley": _joined}
 		return true
 	return super.seat_input(s, seat)
 
@@ -225,7 +225,7 @@ func tick(delta: float) -> void:
 			if Defs.family(d.types[i]) in PUSH:
 				d.hp[i] = d.max_hp[i]
 	elif ctl()._volley > 0 and s.target_module == _engine:
-		_volleys = ctl()._volley
+		_joined = ctl()._volley
 
 
 func end_faults() -> PackedStringArray:
