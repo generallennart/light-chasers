@@ -2329,7 +2329,7 @@ func _pilot(helm: Dictionary, delta: float, accel: float, thrusters: float, mass
 			var d := off.length()
 			var sp := minf(top, minf(sqrt(2.0 * accel * d) * 0.8, d * 1.5))
 			var v_goal: Vector3 = t.velocity + (off / maxf(d, 0.001)) * sp
-			v_goal = _rock_avoid(arena, top, v_goal)
+			v_goal = _rock_avoid(arena, top, v_goal.limit_length(top))
 			_thrust_toward(v_goal, delta, accel)
 			if accel < 0.01:
 				velocity = velocity.move_toward(Vector3.ZERO, Defs.DAMPING * delta * velocity.length())
@@ -2341,7 +2341,7 @@ func _pilot(helm: Dictionary, delta: float, accel: float, thrusters: float, mass
 			elif absf(move.z) > 0.1:
 				t_vel -= f.z * _own_way(t_vel.dot(f.z), radial, dist - min_range, accel)
 			var v_want: Vector3 = t_vel + f.x * side.x + f.y * side.y + f.z * radial
-			v_want = _rock_avoid(arena, top, v_want)
+			v_want = _rock_avoid(arena, top, v_want.limit_length(top))   # a lock lends nobody the enemy's speed
 			_thrust_toward(v_want, delta, accel)
 			if accel < 0.01:
 				velocity = velocity.move_toward(Vector3.ZERO, Defs.DAMPING * delta * velocity.length())

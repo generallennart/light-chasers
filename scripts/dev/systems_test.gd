@@ -1602,6 +1602,7 @@ func _keys_own_way() -> void:
 				var worst := 0.0     # m/s the wrong way
 				var best := 0.0      # the right way
 				var first := -1.0    # s until the guns reach
+				var over := 0.0      # m/s more than its engines make
 				for k in 240:
 					s.inputs["helm"] = {"pilot": 1, "lock": true, "face": Vector3.ZERO, "move": Vector3(0, 0, push)}
 					Supply.charge(s, 1.0)
@@ -1612,6 +1613,7 @@ func _keys_own_way() -> void:
 					foe.velocity = away * way if gap > s.radius + foe.radius + 12.0 or way < 0.0 else Vector3.ZERO
 					foe.global_position += foe.velocity * DT
 					var own: float = s.velocity.dot(away) * push
+					over = maxf(over, s.velocity.length() - Defs.PILOT_SPEED_FRAC * s.fwd_accel / Defs.DAMPING)
 					worst = minf(worst, own)
 					best = maxf(best, own)
 					if first < 0.0 and gap <= s.weapon_reach():
@@ -1619,6 +1621,7 @@ func _keys_own_way() -> void:
 				var tag := "%s, %s held from %.0f m, the enemy at %+.0f m/s" % [who, "W" if push < 0.0 else "S", absf(from), way]
 				print("[own way] %s: right way up to %.1f, wrong way %.1f m/s, in reach after %.1f s" % [tag, best, worst, first])
 				_check(worst > -0.3, "%s: my ship flies the other way at %.1f m/s" % [tag, -worst])
+				_check(over < 0.3, "%s: my ship flies %.1f m/s faster than its engines can" % [tag, over])
 				_check(best > 1.0 or from == -160.0 and way > 0.0, "%s: my ship does not move" % tag)
 
 
