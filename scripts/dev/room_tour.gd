@@ -71,6 +71,8 @@ func _ready() -> void:
 		var up := Vector3.UP * (ShipInterior.tile_center(s.cells_of(i)[0] + Vector3i.UP).y - ShipInterior.tile_center(s.cells_of(i)[0]).y) if state == "up" else Vector3.ZERO
 		arena._put_on_foot(me, s.ship_id, spot(s, i) + up)   # @up: the upper deck of a high part
 		arena._sync_crew(arena.crew)
+		if state.begins_with("line"):
+			_line(s, i, state)
 		await tree.create_timer(wait).timeout
 		if cost > 0:   # --tour-cost=N: the middle of N frames, walking to and fro; run it alone
 			var took := []
@@ -258,3 +260,79 @@ func _set_state(s: Node, i: int, state: String) -> Callable:
 		s.fires.erase(s.cells[i])
 		s.breaches.erase(s.cells[i])
 		s.air = air
+
+
+## Dev picture: figures side by side in the room, as a person aboard sees them.
+func _line(s: Node, i: int, state: String) -> void:
+	var into: Node3D = s.interior._deck(s.cells[i].y)
+	var from: Vector3 = spot(s, i)
+	var row: Array = [["mate", 1.0], ["watch", 3.6], ["mend", 4.75]]
+	if state.ends_with("old"):
+		row = [["machine", 1.0], ["watch", 3.0], ["mend", 4.3]]
+	for c in get_tree().root.find_children("*", "CanvasLayer", true, false):
+		c.visible = false
+	if state.ends_with("blind"):
+		row = []
+		var dice := RandomNumberGenerator.new()
+		dice.seed = 29
+		var key := ""
+		for k in 12:
+			var small := dice.randf() < 0.5
+			key += "crewmate " if small else "player "
+			var b := RoomArt.crew_figure(s.team, "mate" if small else "human")
+			into.add_child(b)
+			b.visible = k > 0   # the first is the player who looks on
+			b.position = from + (Vector3([0.0, 0.9, 1.75, 3.7, 4.55][k], 0, 0) if k < 5 else Vector3(-0.5 + 0.86 * (k - 5) - (2.9 if k == 11 else 0.0), 0, 1.25 + (0.75 if k == 11 else 0.0)))   # not behind the ladder
+			b.rotation.y = dice.randf() * TAU
+			RoomArt.crew_pose(b, ["idle", "walk", "work", "carry"][dice.randi() % 4], 2.0, dice.randf())
+		print("BLIND KEY ", key)
+	elif state.ends_with("drones"):   # six to count: watch or mending, turned every way
+		row = []
+		var key := ""
+		for k in 6:
+			var kind := "watch" if k in [1, 2, 5] else "mend"
+			key += kind + " "
+			var d := WalkerArt.figure(s.team, kind)
+			into.add_child(d)
+			d.position = from + (Vector3([1.2, 3.5, 5.3][k], 0, 0.1) if k < 3 else Vector3(0.2 + 1.7 * (k - 3), 0, 1.5))
+			d.rotation.y = [0.0, 0.2, 2.6, 1.3, -2.0, -1.2][k]
+		print("DRONE KEY ", key)
+	elif not state.ends_with("old"):   # what it does: carries, mends, walks, sits, lies
+		var k := 0
+		for pose: String in ["carry", "work", "walk", "sit", "lie"]:
+			var f := RoomArt.crew_figure(Sides.PIRATE if pose == "walk" else s.team, "mate")
+			into.add_child(f)
+			f.position = from + Vector3(1.0 * k, 0, 1.2)
+			f.rotation.y = [2.6, 0.6, -0.9, 2.6, 1.2][k]
+			k += 1
+			if pose == "lie":
+				RoomArt.crew_pose(f, "idle", 0.0, 0.0)
+				f.position.x += 0.9
+				RoomArt.crew_fall(f, f.position.y - 0.9)
+				continue
+			RoomArt.crew_pose(f, pose, 3.0, 0.12)
+			if pose == "sit":
+				f.position.y -= 0.32
+			if pose == "carry":
+				RoomArt.crew_hold(f, CrewProps.make_stack("cell", 1), "carry")
+			if pose == "work":
+				RoomArt.crew_hold(f, CrewProps.make_stack("repair_tool", 1), "hand_r")
+	for r: Array in row:
+		var kind: String = r[0]
+		var f: Node3D
+		if kind.begins_with("mate"):
+			f = RoomArt.crew_figure(s.team, "mate")
+			f.rotation.y = 0.0 if kind == "mate_back" else 2.6
+		elif kind.begins_with("machine"):
+			f = RoomArt.drone_figure(s.team)
+			f.rotation.y = 0.0 if kind == "machine_back" else 2.6
+		elif kind.begins_with("roll"):
+			f = RoomArt.crew_figure(s.team, kind)
+			f.rotation.y = 2.4
+		else:
+			f = WalkerArt.figure(s.team, kind)
+			f.rotation.y = 2.4
+		into.add_child(f)
+		f.position = from + Vector3(float(r[1]), 0, 0)
+		if kind.begins_with("mate"):
+			RoomArt.crew_pose(f, "idle", 0.0, 0.0)

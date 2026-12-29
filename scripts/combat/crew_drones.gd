@@ -20,7 +20,7 @@ extends RefCounted
 ## Dev: figures at every empty station as before, for pictures and old scenes
 ## (QA: "placed crew", never a played fight).
 static var PLACED := "--placed-crew" in OS.get_cmdline_user_args()
-const CARD := "Carries, or sits at the gun you give it. Slow, a bad shot. Never flies or mends."
+const CARD := "Carries batteries, or sits at the gun you choose. Slow, a bad shot. Never flies or mends."
 static var AIM_ERROR := 0.14   # a free bot: 0.035 (a variable, so that duel_sim can try others)
 static var PATIENCE := 2.0        # it lets a full gun wait this many reloads before it fires
 const CARRY_EVERY := 28.0    # s a load, a free bot 14
@@ -68,6 +68,24 @@ static func on(s: Node) -> bool:
 ## CREW, bought ones CREWMATEs. A machine out of a bay has its own name.
 static func word(s: Node) -> String:
 	return "CREWMATE" if on(s) else "CREW"
+
+
+## The word over the head of somebody without a player, for a reader of team
+## `mine` (vision, 29 Dec): CREWMATE or CREW on your own ship, on an enemy's its
+## team's name and CREW, or PIRATE. Whether they were hired is not told.
+static func tag(s: Node, mine: int) -> String:
+	if s.team == mine or s.team < 0:
+		return word(s)
+	if s.team == MatchRules.PIRATE_TEAM:
+		return "PIRATE"
+	return "%s CREW" % Clarity.TEAM_NAMES[s.team] if s.team < Clarity.TEAM_NAMES.size() else "CREW"
+
+
+## The body of somebody without a player (vision, 29 Dec): "mate", the small one
+## with the cap, for hired crewmates, an Outpost's staff, pirates and traders;
+## "human", as a player's, for the crews of bot teams, who play as players do.
+static func body(s: Node) -> String:
+	return "mate" if on(s) or s.design.get("base", false) or s.team > 3 else "human"
 
 
 static func several(one: String) -> String:
@@ -252,7 +270,7 @@ static func give(arena: Node, s: Node, n: int, job: String) -> String:
 	if not on(s) or n < 0 or n >= s.crew_jobs.size():
 		return "no such crewmate"
 	if s.crew_jobs[n].begins_with(GONE):
-		return "it is not back yet"
+		return "not back yet"
 	if not job in choices(arena, s):
 		return "somebody sits there" if job in guns(s) else "no such station"
 	var jobs := Array(s.crew_jobs)
@@ -451,7 +469,7 @@ static func empty_line(s: Node, seat: String) -> String:
 	if not on(s) or not seat.begins_with("gun"):
 		return ""
 	if GONE + seat in s.crew_jobs:
-		return "Its crewmate is dead: a working medbay brings it back after the fight"
+		return "Its crewmate is dead: a working medbay brings them back after the fight"
 	if s.crew_drones > 0:
 		return "One of your crewmates can sit here: click on it and choose"
 	if s.crew_drones < room(s):

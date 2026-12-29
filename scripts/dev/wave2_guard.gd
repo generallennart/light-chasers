@@ -121,15 +121,15 @@ func _snap(what: String, size: Vector2i) -> void:
 		get_viewport().get_texture().get_image().save_png("%s/%s_%d.png" % [dir, what, size.x])
 
 
-## You aboard the enemy: how many drones are left and where; and never a word
-## or an arrow about a person (vision, firm).
+## You aboard the enemy: how many of the crew are left, the way to the last one; and
+## nothing on your screen tells whether a player is aboard, or where (vision, firm).
 func _drones_left(size: Vector2i) -> String:
 	var pid := multiplayer.get_unique_id()
 	var over: Control = ctl._crew_overlay
 	var hud: Control = ctl.walk_hud
 	var said := func() -> String:
 		for r in hud.rows_drawn:
-			if "ENEMY CREW" in str(r[0]) and "LEFT" in str(r[0]):
+			if " ABOARD: " in str(r[0]) or DronesLeft.LAST in str(r[0]):
 				return str(r[0])
 		return ""
 	foe.drones_down = PackedStringArray()
@@ -155,19 +155,19 @@ func _drones_left(size: Vector2i) -> String:
 	await get_tree().create_timer(0.8).timeout
 	_snap("drones_left", size)
 	var row: String = said.call()
-	if not "%d ENEMY CREW LEFT, nearest on " % DronesLeft.places(arena, foe).size() in row or not over.drone_said.begins_with("CREW") or over.arrows_drawn != 1:
-		return "%d drones aboard: the row says '%s', the arrow '%s' (%d drawn)" % [seats.size(), row, over.drone_said, over.arrows_drawn]
+	if not "RED CREW ABOARD: %d. Shoot them, then take the " % DronesLeft.places(arena, foe).size() in row or over.drone_said != "" or over.arrows_drawn != 0:
+		return "%d of the crew aboard: the row says '%s', and there is an arrow '%s' (%d drawn)" % [seats.size(), row, over.drone_said, over.arrows_drawn]
 	var clicks: Array = ctl.walk_info.get("acts", []).filter(func(q): return q[0] == "CLICK")
 	if clicks.size() != 1 or not str(clicks[0][1]).begins_with("shoot") or "crew" in str(clicks[0][1]):
 		return "only bots aboard, and the key row reads %s" % [clicks]
-	# A watch drone among them is counted before LEFT, so the place is the bot's.
+	# A watch drone among them is counted, its place never told.
 	var bay: int = range(foe.types.size()).filter(func(i): return Defs.family(foe.types[i]) in ["cargo", "o2", "scanner", "medbay"] and foe.hp[i] > 0.0).front()
 	var was: String = foe.types[bay]
 	foe.types[bay] = "drones_watch"
 	foe.house_drones = {bay: {"kind": "watch", "hp": 90.0, "at": spots[0], "yaw": 0.0, "job": "", "foe": 0, "aim": 0.0}}
 	if BayDrones.running(foe, bay):
 		var both := DronesLeft.row(arena, foe, at)
-		if not both.contains(" ENEMY CREW and 1 WATCH DRONE LEFT, nearest crew on ") or not both.contains(": shoot them, then take the "):
+		if not both.contains("RED CREW ABOARD: ") or not both.contains(", WATCH DRONE: 1. Shoot them, then take the "):
 			return "bots and a watch drone: the row says '%s'" % both
 	else:
 		return "the watch bay does not run: %s" % BayDrones._off(foe, bay)
@@ -175,24 +175,52 @@ func _drones_left(size: Vector2i) -> String:
 	foe.types[bay] = was
 	foe.drones_down = PackedStringArray(seats.slice(1))
 	await get_tree().create_timer(0.3).timeout
-	if not "1 ENEMY CREW LEFT, on " in said.call():
-		return "one drone aboard: the row says '%s'" % said.call()
-	# One person, no drones; then a person and drones.
-	arena.crew[9901] = {"team": foe.team, "ship": 0, "seat": "", "walk": foe.ship_id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
-	arena.avatar_pos[9901] = [foe.ship_id, spots[0], 0.0]
+	_snap("last_of_the_crew", size)
+	# Pointed at, a broken system of theirs gives you nothing to mend and names nobody.
+	var hurt: int = range(foe.types.size()).filter(func(i): return Defs.family(foe.types[i]) == "medbay").front()
+	var full: float = foe.hp[hurt]
+	foe.hp[hurt] = 0.0
+	await get_tree().create_timer(0.4).timeout
+	var plates: Array = ctl.ship_bar._sys.map(func(g): return ctl.ship_bar._sys_lines(g).map(func(l): return str(l[0])))
+	foe.hp[hurt] = full
+	if not plates.any(func(q): return "BROKEN" in q) or plates.any(func(q): return q.any(func(w): return "go there" in w or "crew" in w.replace("CREW DECK", "").to_lower() or "nobody" in w)):
+		return "pointed at, the enemy's systems say %s" % [plates]
+	if not said.call().begins_with(DronesLeft.LAST + ": ") or not over.drone_said.begins_with(DronesLeft.LAST) or over.arrows_drawn != 1:
+		return "one of the crew aboard: the row says '%s', the arrow '%s' (%d drawn)" % [said.call(), over.drone_said, over.arrows_drawn]
+	# A player comes aboard, dies, is gone: with nobody else there, with the last of
+	# the crew and with all of them the screen stays word for word the same.
+	foe.set_meta("crew_rule", false)   # their crew stays when the player comes
 	var bad := ""
-	for down in [PackedStringArray(foe.seats()), PackedStringArray()]:
+	var all_words := func() -> Array:
+		return [hud.rows_drawn.map(func(r): return r[0]), over.drone_said, over.arrows_drawn, ctl.walk_info.get("acts", []),
+			ctl.ship_bar._sys.map(func(g): return [g.name, g.word, g.off, g.state]), ctl.ship_bar._crew.map(func(e): return e.name),
+			range(foe.types.size()).filter(func(i): return foe.interior != null and foe.interior.room_off(i))]
+	for down in [PackedStringArray(), PackedStringArray(seats.slice(1)), PackedStringArray(foe.seats())]:
 		foe.drones_down = down
-		await get_tree().create_timer(0.3).timeout
-		_snap("person_aboard_%d" % down.size(), size)
-		if over.drone_said != "" or over.arrows_drawn != 0 or hud.rows_drawn.any(func(r): return "DECK " in str(r[0]) and not "p to " in str(r[0]) and not "down to " in str(r[0]) and ("CREW" in str(r[0]) or "BOT" in str(r[0]))) or said.call() != "":
-			bad = "a person aboard, %d drones down, and the screen tells of a place: arrow '%s' (%d), rows %s" % [down.size(), over.drone_said, over.arrows_drawn, hud.rows_drawn.map(func(r): return r[0])]
+		foe.remove_meta("bots_gone")
+		var words := []
+		for who: String in ["nobody", "a player", "a dead player", "nobody again"]:
+			arena.crew.erase(9901)
+			arena.avatar_pos.erase(9901)
+			if "player" in who:
+				arena.crew[9901] = {"team": foe.team, "ship": 0, "seat": "", "walk": foe.ship_id, "hp": Defs.CREW_HP, "dead": 9.0 if "dead" in who else 0.0, "carry": 0, "item": {}}
+				arena.avatar_pos[9901] = [foe.ship_id, spots[0], 0.0]
+			await get_tree().create_timer(0.6).timeout
+			words.append(all_words.call())
+			var left: int = 0 if down.size() == foe.seats().size() else seats.size() - down.size()
+			if bad == "" and not said.call().begins_with(["", DronesLeft.LAST][left] if left < 2 else "RED CREW ABOARD: %d." % left) or left == 0 and said.call() != "":
+				bad = "%s aboard, %d of the crew left: the row says '%s'" % [who, left, said.call()]
+			if who == "a player":
+				_snap("person_aboard_%d" % down.size(), size)
+			if bad == "" and words[-1] != words[0]:
+				bad = "%s aboard, %d of the crew dead: the screen says %s, with nobody %s" % [who, down.size(), words[-1], words[0]]
+	foe.remove_meta("crew_rule")
 	arena.crew.erase(9901)
 	arena.avatar_pos.erase(9901)
 	foe.drones_down = PackedStringArray(foe.seats())
 	await get_tree().create_timer(0.2).timeout
 	if bad == "" and (said.call() != "" or over.drone_said != ""):
-		bad = "no drone left, and still '%s' / '%s'" % [said.call(), over.drone_said]
+		bad = "none of the crew left, and still '%s' / '%s'" % [said.call(), over.drone_said]
 	foe.drones_down = PackedStringArray()
 	foe.remove_meta("bots_gone")
 	arena._put_in_seat(multiplayer.get_unique_id(), me.ship_id, "gun1")   # nobody changes ships by a click in a fight

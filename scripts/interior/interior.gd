@@ -769,7 +769,7 @@ static func cabinet_empty(crew: Dictionary, s: Node, module: int) -> bool:
 ## member's entry (carry, item). Hands hold one thing at a time.
 ##   plug      carrying a power cell: into a gun / shield gen / pod bay that wants it
 ##   take_cell empty hands at a working reactor whose banks are not full (hold)
-##   take_ext  empty hands at a stocked extinguisher cabinet
+##   take_ext  empty hands at a stocked extinguisher cabinet, while something burns
 ##   put_ext   carrying an extinguisher: back into its (or any empty) cabinet
 ##   econ_take / econ_put   storage squares and gun magazines (Economy.current)
 static func use_action(s: Node, local: Vector3, c: Dictionary, crew: Dictionary, peer := 0) -> Dictionary:
@@ -834,7 +834,8 @@ static func use_action(s: Node, local: Vector3, c: Dictionary, crew: Dictionary,
 			if econ and econ.can_pick_up(s, i) == holding and econ.has_method("can_take_more") and econ.can_take_more(peer, holding):
 				return {"do": "econ_take", "module": i, "hold": true, "time": quick * Defs.ITEM_TAKE_TIME, "text": "Hold {use}: take more %s" % Items.label(holding)}
 			continue
-		if t == "extinguisher" and ok and not cabinet_empty(crew, s, i) and holding == "":
+		# Only while something burns: without air it read as an order (vision, 29 Dec).
+		if t == "extinguisher" and ok and not cabinet_empty(crew, s, i) and holding == "" and not s.fires.is_empty():
 			return {"do": "take_ext", "module": i, "hold": false, "text": "{use}: take the FIRE EXTINGUISHER ({fix} at a fire is 3x faster with it)"}
 		var source_ok: bool = s.cell_source_ready(i) if s.has_method("cell_source_ready") else (s.fuel < 100.0 or s.shield_power < 100.0 or not s.pod_loaded and s.types.has("pod"))
 		if t == "reactor" and ok and source_ok:
@@ -1197,7 +1198,13 @@ func _door_wear(k: Vector4i, mid: Vector3, along_x: bool, root: Node3D) -> void:
 			continue
 		# A step in from the door and to its side (clear of the doorway and of
 		# the room symbol).
-		_stencil(Clarity.part_name(ship.types[main]).to_upper(), mid + into * 0.42 + side * 0.95 + Vector3(0, 0.014, 0), 30, Color(0.08, 0.08, 0.1, 0.5), root)
+		# A word stands there whole or not at all (vision, 29 Dec): a long one
+		# starts past the door's plate, and in a drone bay the nest would hide
+		# half of it; that room has its sign on the floor twice.
+		if Defs.MODULES[ship.types[main]].get("bay", "") != "":
+			continue
+		var word := Clarity.part_name(ship.types[main]).to_upper()
+		_stencil(word, mid + into * 0.42 + side * maxf(0.95, 0.7 + 0.045 * word.length()) + Vector3(0, 0.014, 0), 30, Color(0.08, 0.08, 0.1, 0.5), root)
 
 
 ## Corridors (vision r5): worn walk paths between corridor tiles, wall
@@ -1350,7 +1357,8 @@ func _far_from_marks(t: Vector3i, marked: Array) -> bool:
 
 func _junction_marks(t: Vector3i, c: Vector3, open: Array, root: Node3D, layout: Dictionary) -> void:
 	var ink := Color(0.08, 0.08, 0.1, 0.55)
-	_stencil(DesignLib.deck_name(t.y), c + Vector3(0.0, 0.014, -0.32), 34, ink, root)   # clear of the words to the left and right
+	# A line of its own, above the names to its left and right.
+	_stencil(DesignLib.deck_name(t.y), c + Vector3(0.0, 0.014, -0.42), 34, ink, root)
 	for d: Vector3i in open:
 		# Walk the branch to the first room tile; name it.
 		var p := t + d
@@ -2141,12 +2149,13 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 		sitter.add_child(tag)
 		sitter.visible = false
 		root.add_child(sitter)
-	# NPC crew drone at the same chair (art's DroneArt): works the console,
-	# a slumped husk once shot (capture route B). Players show as sitter.
+	# Somebody without a player at the same chair (CrewDrones.body); once shot
+	# they fall and are gone. Players show as sitter.
 	var drone: Node3D = null
 	if sitter != null:
-		drone = RoomArt.drone_figure(ship.team)
+		drone = RoomArt.crew_figure(ship.team, CrewDrones.body(ship))
 		drone.transform = sitter.transform
+		RoomArt.crew_pose(drone, "sit", 0.0, 0.0)
 		var dtag := Label3D.new()
 		dtag.name = "Tag"
 		dtag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -2220,11 +2229,18 @@ var _emerg_mat: StandardMaterial3D
 var dev_off := {}
 
 
+## Does it run, as whoever looks may know it (ShipSystems.seen_online)?
+func _seen_on(i: int) -> bool:
+	if not ship.has_method("is_online") or ship.is_online(i):
+		return true
+	return ship.arena_node != null and ShipSystems.seen_online(ship, i, int(_crew().get(multiplayer.get_unique_id(), {}).get("team", ship.team)))
+
+
 ## A room without power: built, not broken, not online (ship bar "off").
 func room_off(i: int) -> bool:
 	if ship.wreck >= 0.0 and Defs.family(ship.types[i]) == "reactor":
 		return false   # the one thing still running aboard a wreck
-	return ship.hp[i] > 0.0 and (not ship.is_online(i) or dev_off.has(i))
+	return ship.hp[i] > 0.0 and (not _seen_on(i) or dev_off.has(i))
 
 
 ## The lamp multiplier for this frame (fight dimming x hit dip); drives the
@@ -2750,7 +2766,7 @@ func _process(delta: float) -> void:
 		if m == null:
 			continue
 		var frac: float = ship.hp[i] / ship.max_hp[i]
-		var online: bool = (ship.is_online(i) if ship.has_method("is_online") else true) and not dev_off.has(i)
+		var online: bool = _seen_on(i) and not dev_off.has(i)
 		var burning: bool = ship.wreck >= 0.0 and not room_off(i) and frac > 0.0
 		# (Not the short dip of a hit: that stays with the lamps.)
 		m.machine["room_light"] = (1.0 - ALERT_DIM * _alert)
@@ -2889,6 +2905,23 @@ func _update_doom(m: Dictionary, i: int, doom: float, now: float) -> void:
 	(fx.get_node("Glow") as OmniLight3D).light_energy = (1.5 + 2.5 * step / 4.0) * (0.35 + 0.65 * absf(sin(now * rate * PI + i)))
 
 
+## Somebody without a player died here: down beside the chair, to a side that is
+## free, or where they stood.
+func _falls(m: Dictionary, dr: Node3D, i: int) -> void:
+	var f := RoomArt.crew_figure(ship.team, str(dr.get_meta("race")))
+	f.transform = dr.transform
+	dr.get_parent().add_child(f)
+	var base := floor_y(ship.cells[i].y)
+	if m.has("chair"):
+		RoomArt.crew_pose(f, "idle", 0.0, 0.0)
+		RoomArt.crew_fall(f, base)
+		return
+	RoomArt.crew_pose(f, "sit", 0.0, 0.0)
+	var to := dr.transform.basis.x.normalized() * 0.8
+	var at := Vector3(dr.position.x, base + BODY_Y, dr.position.z)
+	RoomArt.crew_fall(f, base, to if can_stand(ship, at + to) or not can_stand(ship, at - to) else -to)
+
+
 ## A bot that left its station (BotFix) is where it walks, not in its chair.
 func _bot_on_feet(m: Dictionary, dr: Node3D, i: int) -> void:
 	var o = ship.bot_out.get(m.seat)
@@ -2900,11 +2933,13 @@ func _bot_on_feet(m: Dictionary, dr: Node3D, i: int) -> void:
 		return
 	if not i in tiles(ship).get(seat_tile(ship, m.seat), []):
 		dr.visible = false   # one body, not one at each of its guns
-	var up: Vector3 = global_transform * ((o.at as Vector3) + Vector3(0, 0.58, 0))
+	var up: Vector3 = global_transform * (o.at as Vector3)
 	if not m.has("chair"):
 		m["chair"] = dr.transform
 		dr.global_position = up
-	dr.global_position = dr.global_position.lerp(up, 0.25)
+	var was := dr.global_position
+	dr.global_position = was.lerp(up, 0.25)
+	m["pace"] = lerpf(float(m.get("pace", 0.0)), was.distance_to(dr.global_position) / maxf(get_process_delta_time(), 0.001), 0.2)
 	dr.rotation.y = lerp_angle(dr.rotation.y, float(o.yaw), 0.2)
 	if dr.visible:
 		HandSound.mate(ship, dr, o)
@@ -2924,37 +2959,39 @@ func _update_sitter(m: Dictionary, i: int) -> void:
 	if who == "" and arena and arena.has_method("_bots_allowed") and ship.hp[i] > 0.0:
 		if arena.bot_at(ship, m.seat) and (m.seat != "helm" or ship.has_family("thruster")) and ship.wreck < 0.0:
 			who = "DRONE"
-	# A drone just killed: a burst of sparks where it sat.
+	# Just killed: they go down where they were.
 	var was_drone: bool = m.get("drone_was", false)
 	m["drone_was"] = who == "DRONE"
 	var dfig: Node3D = m.get("drone")
 	if was_drone and who == "" and m.seat in ship.drones_down and dfig != null and dfig.is_visible_in_tree():
-		ArtFx.sparks(self, dfig.global_position + Vector3(0, 0.5, 0), 14, 3.0, 0.6)
+		_falls(m, dfig, i)
 	# The pilot seat shows only at the main helm (the one seat_tile points to).
 	if m.seat == "helm" and seat_tile(ship, "helm") != ship.cells[i]:
 		who = ""
-	var husk: bool = who == "" and (m.seat in ship.drones_down or ship.wreck >= 0.0) and not (m.seat == "helm" and seat_tile(ship, "helm") != ship.cells[i])
 	var dr: Node3D = m.get("drone")
 	if dr != null:
-		dr.visible = (who == "DRONE" or husk) and detail >= 2
+		dr.visible = who == "DRONE" and detail >= 2
 		m["drone_live"] = who == "DRONE"
 		_bot_on_feet(m, dr, i)
 		if dr.visible:
-			RoomArt.drone_pose(dr, "work" if who == "DRONE" else "broken", Time.get_ticks_msec() / 1000.0)
+			RoomArt.figure_race(dr, ship.team, CrewDrones.body(ship))
+			var job: String = ship.bot_out[m.seat].get("job", "") if ship.bot_out.has(m.seat) else ""
+			if not m.has("chair"):
+				RoomArt.crew_pose(dr, "sit_work", 0.0, _clock, _since_hit(m, i))
+			elif job in ["seal", "fire"]:
+				RoomArt.crew_pose(dr, "seal" if job == "seal" else "spray", 0.0, _clock)
+			else:
+				RoomArt.crew_pose(dr, "walk" if float(m.get("pace", 0.0)) > 0.3 else "idle", float(m.get("pace", 0.0)), _clock)
 		var marked: bool = Engine.get_process_frames() - int(m.get("marked_f", -100)) <= 2   # the HUD mark shows it
-		(dr.get_node("Tag") as Label3D).text = CrewDrones.word(ship)
+		if dr.visible and ship.arena_node != null:
+			(dr.get_node("Tag") as Label3D).text = CrewDrones.tag(ship, int(ship.arena_node.crew.get(multiplayer.get_unique_id(), {}).get("team", -1)))
 		(dr.get_node("Tag") as Label3D).visible = who == "DRONE" and not marked and _tag_clear(dr.get_node("Tag") as Label3D, who)
 	fig.visible = who != "" and who != "DRONE" and detail >= 2
 	if fig.visible and fig.is_visible_in_tree() and (not _fake_light or Engine.get_process_frames() % 4 == i % 4):
 		# Crew at work (rooms-alive r2): the seated figure works its
 		# station; a new hit on the room starts a flinch on the game clock,
 		# so clips keep the real feel.
-		var ht := float(ship.hit_time[i])
-		if ht != float(m.get("hit_seen", ht)):
-			m["flinch_at"] = _clock
-		m["hit_seen"] = ht
-		var since: float = _clock - float(m.get("flinch_at", -100.0))
-		RoomArt.crew_pose(fig, "sit_work", 0.0, _clock, since)
+		RoomArt.crew_pose(fig, "sit_work", 0.0, _clock, _since_hit(m, i))
 	var tag := fig.get_node("Tag") as Label3D
 	tag.text = who
 	# Name tags give way to HUD prompts, cards and the peek label.
@@ -2962,6 +2999,15 @@ func _update_sitter(m: Dictionary, i: int) -> void:
 		tag.visible = _tag_clear(tag, who)
 	tag.modulate = Clarity.glow(ship.team).lightened(0.5)
 	TeamSign.beside(tag, ship.team)
+
+
+## Seconds since this room was last hit, for the figure in its chair.
+func _since_hit(m: Dictionary, i: int) -> float:
+	var ht := float(ship.hit_time[i])
+	if ht != float(m.get("hit_seen", ht)):
+		m["flinch_at"] = _clock
+	m["hit_seen"] = ht
+	return _clock - float(m.get("flinch_at", -100.0))
 
 
 func _tag_clear(tag: Label3D, who: String) -> bool:

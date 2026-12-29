@@ -4175,13 +4175,9 @@ func _walk_hud(ship: Node, target: int) -> String:
 				pass   # the big plate (capture_hud) says it
 			elif DronesLeft.row(arena, ship, _walk_pos) != "":
 				pass   # the row below says how many and where
-			elif arena.crew_aboard_of(ship) == 0 and ship.crew_aboard > 0:
-				lines.append("ENEMY %s ABOARD: shoot them, then take the %s" % [CrewDrones.several(CrewDrones.word(ship)), Clarity.brain_word(ship)])
-			elif ship.crew_aboard <= 0 and BayDrones.guards(ship) > 0:
-				lines.append("ENEMY %sS ABOARD: shoot them, then take the %s" % [DronesLeft.guard_word(ship), Clarity.brain_word(ship)])
 			else:
-				# With people aboard too: that they are there is told only to
-				# whoever tries to take it (vision, 24 Dec; arena.capture_block).
+				# Whoever is aboard: that is told only to whoever tries to take it, and
+				# never whether it is a player (vision, 24 and 29 Dec; arena.capture_block).
 				lines.append("{man}: take this ship (%s)" % Clarity.brain_word(ship))
 		if ship.team == Finds.TEAM:
 			# Galaxy find: say on the spot what to do with it (vision: a lone
