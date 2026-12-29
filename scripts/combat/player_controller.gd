@@ -5347,7 +5347,7 @@ func _saw_text(ship: Node) -> String:
 	var mine: String = "" if shoot.is_empty() else shoot[2]
 	var boosts: bool = ship.can_boost() and ShipSystems.boost_blocked(ship, arena) == ""
 	var lost := Saws.price(ship, arena)
-	if lost >= 0 and lost < ship.types.size() and Saws.vital(ship, lost):
+	if lost >= 0 and lost < ship.types.size() and (Saws.vital(ship, lost) or Saws.holds_none(ship, on[1])):
 		# No count and no "lost": too late to act on, and untrue once (QA round
 		# 96, vision). The arm shot off saves it for sure; else the way out, which
 		# costs nothing while the teeth only scrape.
@@ -5378,7 +5378,8 @@ func _saw_text(ship: Node) -> String:
 		return ""
 	var out := mine
 	if boosts and pilot:
-		out = "[HOLD %s]  boost, it tears the line" % Keybinds.label("cruise").to_upper()
+		# Until the disc is in, the way out costs nothing (QA by hand, 29 Dec: 4 of 4).
+		out = "[HOLD %s]  boost now, you lose nothing" % Keybinds.label("cruise").to_upper()
 	return ("SAW PULLS YOU IN\n" + out).strip_edges()
 
 

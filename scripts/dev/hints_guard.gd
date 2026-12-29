@@ -4798,11 +4798,17 @@ func _sawn() -> String:
 		_me.hp[i] = 0.0
 	foe.saws = PackedInt32Array([arm, _me.ship_id, near[0]])
 	var next: String = _ctl._saw_text(_me)
+	# Any other part its teeth only scrape: the way out costs nothing there either.
+	foe.global_position += _me.global_transform * _me.cell_pos(near[0]) - foe.global_transform * Saws.disc(foe, arm)
+	foe.global_position += _me.global_basis * (_me.cell_pos(near[0]) - _me.cell_pos(brain)).sign() * (Vector3(_me.sizes[near[0]]) * 0.5 + Vector3.ONE * 0.9) * _me.CELL
+	var room: String = _ctl._saw_text(_me) if Saws.holds_none(_me, foe) else "it bites"
 	_me.hp = hps
 	foe.global_position = stood
 	_me.hp[brain] = whole
 	if not scrape.begins_with("SAW AT YOUR ") or not "get clear" in scrape or not " NEXT\n" in next or not next.ends_with("now: you lose only it"):
 		return "at the cockpit: scraping '%s', one part before it '%s'" % [scrape.replace("\n", " / "), next.replace("\n", " / ")]
+	if not room.begins_with("SAW AT YOUR ") or not room.ends_with("get clear, it only scrapes yet"):
+		return "teeth that only scrape a room: '%s'" % room.replace("\n", " / ")
 	if two:
 		return "with a saw in the hull a second plate says '%s'" % _ctl.notice_now().replace("\n", " / ")
 	if not last.contains("get clear") and not last.ends_with("shoot the saw arm") or "lost" in last:
@@ -4834,7 +4840,7 @@ func _reeled() -> String:
 	await _wait(0.6)
 	var text: String = _ctl._incoming.text
 	await _snap("reeled_in")
-	if text != "SAW PULLS YOU IN\n[HOLD SHIFT]  boost, it tears the line":
+	if text != "SAW PULLS YOU IN\n[HOLD SHIFT]  boost now, you lose nothing":
 		return "reeled in to a saw the plate reads '%s'" % text.replace("\n", " / ")
 	if _ctl.walk_hud._chips(_me).any(func(c): return str(c[1]).begins_with("HOOKED")):
 		return "the pull to a saw is told twice"
