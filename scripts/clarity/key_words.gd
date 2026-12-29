@@ -91,6 +91,9 @@ static func lines(r: String, ctl: Node) -> Array:
 				right.append(["T", "next enemy", "next"])
 				right.append([_letter(KEY_Z), "target window" if r == "gunner" else "gun view", "turnview"])
 			else:
+				if ctl.overlooks(ship, me.get("seat", "")) and Clarity.gun_pov:
+					left.append(["CLICK", "mark the enemy part the crew's guns go for", "lock"])
+				right.append(["T", "next enemy", "next"])
 				right.append(["", "No gun is linked to this room", "fire"])
 			right.append([man, "stand up", "walk"])
 		"walk":

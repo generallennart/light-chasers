@@ -2038,7 +2038,7 @@ func _gate_named() -> String:
 ## and in the control room too; colour alone told three "Ranger 1" apart there.
 func _signs_at_gun() -> String:
 	var was: int = await _board("Vanguard")
-	var from: Vector3 = _me.global_position
+	var from: Vector3 = _me.global_position + Vector3(0, 1500, 0)   # nobody else beside me
 	var them: Array[Node] = []
 	_hold = func() -> void:
 		_me.velocity = Vector3.ZERO
@@ -2048,6 +2048,7 @@ func _signs_at_gun() -> String:
 			them[k].velocity = Vector3.ZERO
 			them[k].global_position = from + Vector3(-90.0 + 90.0 * k, -40, -300)
 	var out := ""
+	await _wait(4.5)   # what an earlier part had in sight is forgotten
 	for n in [1, 3]:
 		while them.size() < n:
 			var id: int = arena.spawn_ship_at(them.size() + 1, "Ranger", DesignLib.get_design("Ranger"), from + Vector3(0, 0, -300), 0.0, int(_me.system))
@@ -2065,12 +2066,46 @@ func _signs_at_gun() -> String:
 			print("[signs] %d enemy teams, %s: signs of %s" % [n, seat, seen.keys()])
 			if out == "" and (n == 1 and seen.has(1) or n == 3 and not seen.has_all([1, 2, 3])):
 				out = "%d enemy teams in sight from %s, and the signs drawn are %s" % [n, seat, seen.keys()]
+	# From the control room a click marks the ship, or its part, under the sight.
+	await _put_sight(them[1])
+	await _wait(0.5)
+	await _snap("control_marks_before")
+	var hit: Array = _ctl.under_sight(_me)
+	var e := InputEventMouseButton.new()
+	e.button_index = MOUSE_BUTTON_LEFT
+	e.pressed = true
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	_ctl._unhandled_input(e)
+	await _wait(1.0)
+	await _snap("control_marks")
+	print("[signs] sight on %s, marked ship %d part %d, row %s" % [hit, _me.target_id, _me.target_module, _ctl._volley_bar.mark_now])
+	if out == "" and (_me.target_id != them[1].ship_id or _me.target_module < 0 or not _ctl._volley_bar.mark_now):
+		out = "a click in the control room marks ship %d part %d, row %s" % [_me.target_id, _me.target_module, _ctl._volley_bar.mark_now]
+	# My own ship is whole in the picture, above the rows and below the sight.
+	var cam := get_viewport().get_camera_3d()
+	var vs := get_viewport().get_visible_rect().size
+	for i in _me.types.size():
+		var p := cam.unproject_position(_me.global_transform * _me.cell_pos(i))
+		if out == "" and (p.y > _ctl._volley_bar.global_position.y + 28.0 or p.y < vs.y * 0.5 or p.x < 0.0 or p.x > vs.x):
+			out = "my own ship's part %d stands at %s, the rows begin at %.0f" % [i, p, _ctl._volley_bar.global_position.y]
+	_me.target_id = 0
+	_me.target_module = -1
 	for o in them:
 		arena.ships.erase(o.ship_id)
 		o.queue_free()
 	_hold = Callable()
 	await _leave(was)
 	return out
+
+
+## My sight on that ship, from the control room's own camera.
+func _put_sight(on: Node) -> void:
+	for _k in 6:
+		var d: Vector3 = _me.global_basis.inverse() * (on.global_position - get_viewport().get_camera_3d().global_position).normalized()
+		_ctl._aim_yaw = atan2(-d.x, -d.z)
+		_ctl._aim_pitch = asin(d.y)
+		_ctl._gun_turn_t = -1.0
+		await _wait(0.1)
 
 
 func _gun_window() -> String:

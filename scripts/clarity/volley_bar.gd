@@ -144,6 +144,8 @@ var _quiet_since := 0.0
 
 ## What a click does with the hook, the tractor or a laser at a rock, its keys
 ## in caps.
+var mark_now := false   # guard: the control room's row "mark" stands
+
 func _tool_row(line: String, y: float, ink := Color(0.86, 0.92, 1.0, 0.95)) -> void:
 	var fs := 13
 	while fs > 10 and controller.cap_line_w(_font, line, fs) > (W if W < W_MAX else W + 200.0):
@@ -390,6 +392,7 @@ func _draw() -> void:
 	capped.clear()
 	caps_now.clear()
 	tool_now = ""
+	mark_now = false
 	var ship := _ship()
 	if ship == null:
 		return
@@ -420,8 +423,12 @@ func _draw() -> void:
 		return
 	if guns.is_empty() and seat == "control" and ship.control_manned("doors"):
 		shows = true
+		var low := 47.0 if controller.overlooks(ship, seat) and Clarity.gun_pov else 0.0   # under your own ship, never on it
+		if low > 0.0 and controller.nearest_lockable() != 0:
+			_tool_row("[CLICK] mark what the guns go for", 1.0 + low, READY)
+			mark_now = true
 		head_now = doors_line(ship)
-		_tool_row(head_now, 29.0, READY)
+		_tool_row(head_now, 29.0 + low, READY)
 		return
 	if guns.is_empty():
 		return   # an unarmed seat (a miner's cockpit) needs no volley bar
