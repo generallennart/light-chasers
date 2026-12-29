@@ -1,7 +1,8 @@
 LIGHT CHASERS
 
 1. Unzip this folder anywhere.
-2. Double-click Play.bat. The game opens on its start menu.
+2. Double-click Play.bat. The very first start on a computer prepares the game for
+   a few minutes (once; Esc skips it). Then it opens on its start menu.
 3. Type your name. New here? Press FLIGHT SCHOOL first: a short guided
    scenario (walk, repair, fight fires, power, fly, trade, jump, fight).
    Every way to play is a button in that menu, each with a short explanation.

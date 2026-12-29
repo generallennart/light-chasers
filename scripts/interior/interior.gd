@@ -975,7 +975,7 @@ static func alarm_room(s: Node, tile: Vector3i) -> String:
 
 
 ## Names that are places by themselves; "BOARDERS IN THE LASER" was none (vision, 24 Dec).
-const PLACES := ["CORRIDOR", "COCKPIT", "BRIDGE", "DECK", "MEDBAY", "BAY", "ROOM", "STORAGE", "HATCH", "VAULT", "DOCK"]
+const PLACES := ["CORRIDOR", "COCKPIT", "BRIDGE", "DECK", "MEDBAY", "BAY", "ROOM", "STORAGE", "HATCH", "VAULT", "DOCK", "CONTROL"]
 
 
 ## The room of a part as people say it; walkable hull is a corridor.
@@ -993,7 +993,7 @@ static func module_label(type: String) -> String:
 	if Defs.family(type) != type:
 		# Variants by their own name (cheap laser, M cannon ...), never a blanket "BIG".
 		return Clarity.part_name(type).to_upper()
-	return {"helm": "COCKPIT", "bridge": "BRIDGE", "command": "COMMAND DECK", "reactor": "REACTOR", "thruster": "THRUSTER", "shield": "SHIELD GEN",
+	return {"helm": "COCKPIT", "bridge": "BRIDGE", "command": "COMMAND DECK", "gun_desk": "GUN CONTROL", "reactor": "REACTOR", "thruster": "THRUSTER", "shield": "SHIELD GEN",
 		"laser": "LASER", "cannon": "CANNON", "rocket": "MISSILES", "pd": "POINT DEF",
 		"medbay": "MEDBAY\nstand here to heal", "pod": Keybinds.fmt("BOARDING POD\n{use}: fire it where you look"), "dock_spike": "DOCKING SPIKE", "strange_seeder": "SEEDER", "scanner": "SCANNER", "deep_scanner": "DEEP SCANNER",
 		"hull": "", "armor": "ARMOUR", "spikes": "SPIKE PLATES",
@@ -1754,6 +1754,20 @@ func _ladder_spot(lower: Vector3i) -> Array:
 	return ladder_spot_of(ship, lower)
 
 
+## The spots of part i (FloorPlan, from its lowest corner) a ladder up or a
+## hatch down takes.
+func _ladder_spots(i: int) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	for t: Vector3i in ship.cells_of(i):
+		for dir in [1, -1]:
+			if has_ladder(ship, t, dir):
+				var at: Vector3 = _ladder_spot(t if dir > 0 else t + Vector3i.DOWN)[0]
+				var in_tile := Vector2(at.x, at.z) / TILE + Vector2(0.5, 0.5)
+				var c: Vector3i = t - ship.cells[i]
+				out.append(Vector2i(c.x, c.z) * FloorPlan.SPOTS + Vector2i((in_tile * FloorPlan.SPOTS).clampf(0.0, FloorPlan.SPOTS - 1.0)))
+	return out
+
+
 ## Where the ladder of tile `lower` stands (offset from the tile centre) and
 ## whether it runs along x.
 static func ladder_spot_of(s: Node, lower: Vector3i) -> Array:
@@ -1949,7 +1963,13 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 		var rot := 1 if size != base and size == Vector3i(base.z, base.y, base.x) else 0
 		var facing: String = ship.facing_of[i] if i < ship.facing_of.size() else ""
 		plan = FloorPlan.of_part(type, size, rot, facing)
-		machine = RoomArt.plan_machine(type, plan, size.x * FloorPlan.SPOTS, size.z * FloorPlan.SPOTS, RoomArt.metal(ship.team), Clarity.hull(ship.team), ship.seat_of[i] != "")
+		# The Outpost is drawn as if a command deck filled one cell, it fills
+		# sixteen: the rooms drawn later have the rest. Its desks and its table
+		# stay out of those, where walls cut them and people walked through.
+		for sp: Vector2i in plan.keys() if Defs.family(type) in ["bridge", "command"] else []:
+			if ship.cell_owner.get(ship.cells[i] + Vector3i(sp.x / FloorPlan.SPOTS, 0, sp.y / FloorPlan.SPOTS), i) != i:
+				plan.erase(sp)
+		machine = RoomArt.plan_machine(type, plan, size.x * FloorPlan.SPOTS, size.z * FloorPlan.SPOTS, RoomArt.metal(ship.team), Clarity.hull(ship.team), ship.seat_of[i] != "", _ladder_spots(i))
 	else:
 		machine = RoomArt.machine(type, foot, RoomArt.metal(ship.team), Clarity.hull(ship.team))
 	var node: Node3D = machine.root
@@ -2026,6 +2046,12 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 		rack.position = node.transform * (machine.hero_pos as Vector3)
 		root.add_child(rack)
 		machine["bay_rack"] = rack
+	if machine.has("chart_r") and (Defs.family(type) in ["bridge", "command"] or type == "gun_desk"):
+		var squeeze := node.transform.basis.get_scale()
+		var chart := ChartTable.make(ship, float(machine.chart_r) * minf(squeeze.x, squeeze.z), i if type == "gun_desk" else -1)
+		chart.position = node.transform * (machine.hero_pos as Vector3)
+		root.add_child(chart)
+		machine["chart"] = chart
 	if type == "ward":
 		var over := WardRing.make(ship.team)
 		over.position = floor_center
@@ -2094,7 +2120,7 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 	# blocks, cockpit desks, narrow rooms), the same symbol lies on top of
 	# the biggest machine too, so the view from above always finds one.
 	var fam := Defs.family(type)
-	if fam in ["thruster", "helm", "bridge", "command", "control", "cannon", "pd", "laser", "beam"] or mini(foot.x, foot.y) <= 1 and not machine.has("stock") and not type in ["grinder", "saw", "mines"]:   # those keep their floor free
+	if not machine.has("chart") and fam in ["thruster", "helm", "bridge", "command", "control", "cannon", "pd", "laser", "beam"] or mini(foot.x, foot.y) <= 1 and not machine.has("stock") and not type in ["grinder", "saw", "mines"]:   # those keep their floor free
 		var top := _top_of_biggest(node)
 		if not top.is_empty():
 			var m2 := RoomArt.floor_mark(type, clampf(float(top.size), 0.5, 1.4))
