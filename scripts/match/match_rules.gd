@@ -5045,8 +5045,8 @@ func run_bots_rebuild_test() -> void:
 			b.set_module_hp(i, b.max_hp[i])
 	for k in rooms.size():
 		st.put(b, "ferrite" if k == 0 else "volatiles" if k == 1 else Items.ore("ferrite"), 1.0e6 if k > 1 else 1.0)
-	st.put(b, "ferrite", 240.0)
-	st.put(b, "volatiles", 160.0)
+	st.put(b, "ferrite", 240.0, true)   # past the room the store keeps for its ore
+	st.put(b, "volatiles", 160.0, true)
 	_saving[0] = {"lost": 2, "short": -1.0, "on": true}
 	print("bots rebuild: saving for a raid, %s, room for %d Ferrite, %d Volatiles" % [econ.team_refined(0), int(st.room_for(b, "ferrite")), int(st.room_for(b, "volatiles"))])
 	if not await _bots_rebuild_orders("saving up with a full store", 200.0):
