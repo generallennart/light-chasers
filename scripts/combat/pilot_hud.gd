@@ -458,7 +458,7 @@ var full_tip := Rect2()   # guard: where
 ## HOLD FULL, small, over the key row until there is room: joined to N where the
 ## ship has a mining laser, else over the row's right end.
 func _draw_full(x: float, y: float, joined: bool) -> void:
-	if Clarity.dialog_open():
+	if Clarity.dialog_open() or full_centre.has_area():   # the large plate says it (critic, 29 Dec: three times at once)
 		return
 	var words := "HOLD FULL"
 	var w := 26.0 + _font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 10.0
@@ -478,7 +478,7 @@ func _draw_full(x: float, y: float, joined: bool) -> void:
 		var tw := _font.get_string_size(FULL_NEXT, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 20.0
 		var tip := Rect2(minf(r.position.x, get_viewport_rect().size.x - 8.0 - tw), r.position.y - 32.0, tw, 26.0)
 		var bar: Rect2 = controller._volley_bar.get_global_rect()
-		for b: Rect2 in [_row_back, Rect2(bar.position, Vector2(bar.size.x, controller._volley_bar.ROW_Y))]:   # over them, never among their words
+		for b: Rect2 in [_row_back, Clarity.travel_row_rect if Clarity.travel_row_on() else Rect2(), Rect2(bar.position, Vector2(bar.size.x, controller._volley_bar.ROW_Y))]:   # over them, never among their words
 			if tip.intersects(b):
 				tip.position.y = b.position.y - 30.0
 		full_tip = tip
@@ -489,7 +489,7 @@ func _draw_full(x: float, y: float, joined: bool) -> void:
 
 
 ## Once large as it fills, in the words of the cargo row; never in a fight.
-const FULL_WORDS := "HOLD FULL: no room free"
+const FULL_WORDS := CrewLine.HOLD_FULL
 
 func _say_full(was: bool, view: Rect2) -> void:
 	var now := Time.get_ticks_msec() / 1000.0
@@ -500,13 +500,20 @@ func _say_full(was: bool, view: Rect2) -> void:
 		return
 	var w := 52.0 + _font.get_string_size(FULL_WORDS, HORIZONTAL_ALIGNMENT_LEFT, -1, 26).x + 16.0
 	var r := Rect2(view.get_center().x - w / 2.0, controller.INCOMING_Y, w, 42.0)
+	if Clarity.notice_now().grow(4.0).intersects(r):   # both plates have a frame: a gap between them
+		r.position.y = Clarity.notice_now().end.y + 5.0
 	for i in 4:   # what attacks you keeps the place
 		if not Clarity.under_hud(r):
 			break
 		r.position.y += 44.0
-	draw_rect(r, PLATE_PALE)
-	_crate(Rect2(r.position + Vector2(16.0, 10.0), Vector2(22, 22)), 3.0)
-	draw_string(_font, r.position + Vector2(52.0, 30.0), FULL_WORDS, HORIZONTAL_ALIGNMENT_LEFT, -1, 26, Color.BLACK)
+	# The amber plate with the triangle: something you can put right (vision, 29 Dec).
+	draw_rect(r, Color(0.42, 0.23, 0.0, 0.94))
+	draw_rect(r, Clarity.AMBER, false, 2.0)
+	var m := r.position + Vector2(27.0, 22.0)
+	draw_colored_polygon(PackedVector2Array([m + Vector2(0, -11), m + Vector2(12, 9), m + Vector2(-12, 9)]), Clarity.AMBER)
+	draw_line(m + Vector2(0, -4), m + Vector2(0, 3), Color.BLACK, 3.0)
+	draw_circle(m + Vector2(0, 6.2), 1.7, Color.BLACK)
+	draw_string(_font, r.position + Vector2(52.0, 30.0), FULL_WORDS, HORIZONTAL_ALIGNMENT_LEFT, -1, 26, Color.WHITE)
 	Clarity.add_mark(r)
 	full_centre = r
 

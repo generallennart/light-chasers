@@ -273,6 +273,8 @@ static func _lobe(rng: RandomNumberGenerator, c: Vector3, axes: Vector3, turn: f
 static func depth(f: Dictionary, rel: Vector3) -> float:
 	if rel.length() > float(f.radius):
 		return 0.0
+	if f.has("holes") and WakeStar.in_hole(f.holes, rel + (f.pos as Vector3), WindArm.clock):
+		return 0.0   # a star that woke has cleared it here
 	var best := 0.0
 	for l in lobes(f):
 		var q: Vector3 = (l.inv as Basis) * (rel - (l.c as Vector3))

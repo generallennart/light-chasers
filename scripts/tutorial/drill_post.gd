@@ -215,7 +215,7 @@ func end_faults() -> PackedStringArray:
 func steps() -> Array:
 	return [
 		{"id": "intro", "card": true, "title": "FIELD POST",
-			"text": "A small base your team builds itself, beside ore that lies far from home. The kit costs a lot of ore at your yard. One lies folded in your storage room now."},
+			"text": "A small base your team builds itself: your forward base near a fight, or beside ore too far from home. The kit costs a lot of ore at your yard. One lies folded in your storage room now."},
 		{"id": "far", "text": "Too near a trade station, says the line. Hold {W} until it says **UNFOLD**.",
 			"check": _far_enough,
 			"marker": func(): return _spot, "label": "FAR ENOUGH",

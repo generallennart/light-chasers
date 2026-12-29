@@ -12,6 +12,7 @@ const LOOK := 0.25
 const GONE := 1.05       # ... of its reach: a raider beyond that is out for good, the arrow goes at once (vision, 29 Dec)
 const MENDERS_FROM := 3
 const NEAR := 3000.0     # m: a raider that has flown past turns round and comes back from there
+const ROOF_FIRST := 80.0   # m a roof gun may be farther off: only a person aims those at a small ship
 const REACTOR := "REACTOR BROKEN: mend it, the guns need it"
 const NO_GUN := "NO GUN REACHES THEM NOW"
 
@@ -95,4 +96,4 @@ static func sort_jobs(arena: Node, s: Node, me: int, found: Dictionary, here: Ve
 		if found.has(i) or not reach.is_empty() and not reach.has(s.cells[i]):
 			continue
 		var c := ShipInterior.tile_center(s.cells[i])
-		found[i] = [c.distance_to(here) + absf(s.cells[i].y - at.y) * deck_way + 100.0, "GUN", s.cells[i].y, s.cells[i]]
+		found[i] = [c.distance_to(here) + absf(s.cells[i].y - at.y) * deck_way + 100.0 - (ROOF_FIRST if BattleStations.is_roof(s, i) else 0.0), "GUN", s.cells[i].y, s.cells[i]]

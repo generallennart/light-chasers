@@ -119,6 +119,11 @@ func _matchup(a: Array, b: Array) -> void:
 			_load_dense(sides[0] + sides[1])
 			if "--duel-supply" in OS.get_cmdline_user_args():
 				_supply(sides[0][0], sides[1][0], arena._time - t0)
+			if "--duel-mute" in OS.get_cmdline_user_args():
+				for s in sides[0]:
+					for i in (s.types.size() if is_instance_valid(s) else 0):
+						if Defs.MODULES[s.types[i]].has("weapon"):
+							s.cooldown[i] = 99.0
 			for t in 2:
 				_watch(sides[t], t, arena._time - t0, struck, lost)
 			_note_hurt(sides[0], arena._time - t0)
@@ -146,6 +151,9 @@ func _matchup(a: Array, b: Array) -> void:
 		if "--duel-supply" in OS.get_cmdline_user_args():
 			_supply_line("+".join(a), sides[1][0])
 		wins[winner] += 1
+		if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--duel-nose=")):
+			var fell: Array = _hurt.t.keys().filter(func(x): return Defs.family(x.get_slice(":", 1)) in BotAim.HELM).map(func(x): return _hurt.t[x])
+			print("COCKPIT %s by %s: %s, first hit on its hull %.0f s, fight over %.0f s, winner %s" % ["+".join(a), "+".join(b), "fell at %.1f s" % fell.min() if not fell.is_empty() else "stood", struck[0], secs, ["A", "B", "none"][winner]])
 		if "--duel-hurt" in OS.get_cmdline_user_args():
 			print("HURT %s vs %s: %s | hull every 15 s %s" % ["+".join(a), "+".join(b), ", ".join(_hurt.t.keys().map(func(x): return "%s %d s" % [x, _hurt.t[x]])), _hurt.hull])
 		var hp_left := []
@@ -328,8 +336,14 @@ var _idle := {}   # seat -> {off, all, now, most, n} in seconds
 ## --duel-point=WAY: how side B's people aim at the cockpit. old = all point at
 ## it, no mark, the pull of v0.21 (the ship's middle); all = all point, no mark;
 ## one = only the first gun does, the rest at the ship; mark = the cockpit is marked.
+## --duel-nose=old|new: side B's pilot is a person who keeps the nose on the cockpit.
+## With --duel-mute side A flies and shields itself, but does not shoot.
 static func _point(s: Node) -> void:
 	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--duel-nose="):
+			Gunnery.NOSE = a.get_slice("=", 1) != "old"
+			s.set_meta("dev_nose", true)
+			s.set_meta("dev_point", ["helm"])
 		if a.begins_with("--duel-point="):
 			var way := a.get_slice("=", 1)
 			var guns := Array(s.seats()).filter(func(q): return q != "helm")

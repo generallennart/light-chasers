@@ -97,12 +97,16 @@ static func state(arena: Node, s: Node) -> Array:
 	var shop: int = econ.merchants.docked(s) if econ.get("merchants") else -1
 	if shop >= 0:
 		return ["shop", shop]
+	if econ.hold_full(s) and not bot:   # before the laser's last beam: the two never stand together (vision, 29 Dec)
+		return ["full"]
 	for b in econ.beams:
 		if b[0] == s.ship_id:
 			s.set_meta("mined_t", econ.time)
 			break
 	if econ.time - float(s.get_meta("mined_t", -100.0)) < 3.0:   # between two rocks it is still mining
-		return ["mine"]
+		return ["hold"]
+	if not bot and ore_aboard(econ, s):
+		return ["hold"]
 	var here: int = g.ship_system(s) if g != null else -1
 	if bot:
 		var goal := ""
@@ -122,6 +126,33 @@ const YARD := -2   # in place of the share: a change at the dock, nothing was br
 
 ## The hold is not emptied, and what to do about it.
 const FULL := "store full, load stays: spend some"
+
+
+## Nothing more goes in. It said so, and nobody learned that the dock empties it (critic, 29 Dec).
+## The order is the pilot's, who can fly home; everybody else aboard reads the fact.
+const HOLD_FULL := "HOLD FULL: fly home, it unloads by itself"
+const HOLD_FULL_CREW := "HOLD FULL · it unloads at home"
+
+
+static func at_helm(arena: Node, s: Node) -> bool:
+	var me: Dictionary = arena.crew.get(arena.multiplayer.get_unique_id(), {})
+	return int(me.get("ship", 0)) == s.ship_id and str(me.get("seat", "")) == "helm" and int(me.get("walk", 0)) == 0
+
+
+static func ore_aboard(econ: Node, s: Node) -> bool:
+	var st: Dictionary = econ.store().store(s.ship_id)
+	return st.keys().any(func(k: String) -> bool: return Items.is_ore(k) and float(st[k]) >= 1.0)
+
+
+## "140 of 160": the ore aboard, of all that fits where no other goods lie. "" = no such room.
+static func ore_count(squares: Array) -> String:
+	var have := 0.0
+	var fits := 0.0
+	for q: Dictionary in squares:
+		if q.kind == "" or Items.is_ore(q.kind):
+			have += q.n
+			fits += Items.per_square("ferrite_ore")
+	return "" if fits <= 0.0 else "%d of %d" % [floori(have), roundi(fits)]
 
 
 ## What the dock did for s a moment ago: [mends, unloads, arms], 0 or 1.
@@ -243,15 +274,13 @@ static func words(arena: Node, s: Node) -> Array:
 			return ["DOCKED · ready", false]
 		"docked":
 			return ["DOCKED", false]
-		"mine":
-			var room := ""
-			if Storage.current != null:
-				room = HUD.free_rooms_words(HUD.hold_rooms(Storage.current.squares(s, Storage.current.view(s.ship_id))))
-			# Its own tools broken: the gunner's laser is what cuts (vision: MINING
-			# beside a chip that says BROKEN reads as two opposite words).
-			var tools := range(s.types.size()).filter(func(i): return s.types[i] == "mining")
-			var by := "MINING BY GUN" if not tools.is_empty() and tools.all(func(i): return s.hp[i] <= 0.0) else "MINING"
-			return [by + ("" if room == "" else " · " + room), room.begins_with("no room")]
+		"hold":
+			# The count, not the free rooms: "no room free" stood over a hold with 20 to
+			# go, and read as full while the laser cut on (critic, 29 Dec).
+			var room := ore_count(Storage.current.squares(s, Storage.current.view(s.ship_id))) if Storage.current != null else ""
+			return ["HOLD" if room == "" else "HOLD · " + room, false]
+		"full":
+			return [HOLD_FULL, true] if at_helm(arena, s) else [HOLD_FULL_CREW, false]
 		"goal":
 			var what: String = GOALS.get(l[1], "")
 			return ["TO %s · %s" % [_system(arena, l[2]), what] if int(l[2]) >= 0 else what.to_upper(), false]
