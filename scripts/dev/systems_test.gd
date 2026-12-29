@@ -14,7 +14,18 @@ var fails: Array = []
 func _ready() -> void:
 	Net.settings.bots = Net.BOTS_DUMMIES   # crews count for control, nobody fires
 	await _frames(3)
-	if "--home-touch" in OS.get_cmdline_user_args():   # that part alone
+	if "--lock-free" in OS.get_cmdline_user_args():
+		if "--stops" in OS.get_cmdline_user_args():
+			await _lock_free_stops()
+		else:
+			await _lock_free()
+		for f in fails:
+			print("  FAIL: ", f)
+		get_tree().quit()
+		return
+	if "--side-never-slower" in OS.get_cmdline_user_args():   # that part alone
+		await _side_never_slower()
+	elif "--home-touch" in OS.get_cmdline_user_args():   # that part alone
 		await _home_touch()
 	elif "--own-way" in OS.get_cmdline_user_args():   # that part alone
 		await _keys_own_way()
@@ -2460,6 +2471,8 @@ func _run() -> void:
 	await _keys_own_way()
 	await _nose_way()
 	await _home_touch()
+	await _lock_free(["Dart", "Ranger", "Vanguard"], [false])
+	await _side_never_slower()
 	_lead_tie()
 
 	# --- Beam array: burns, heats, chain blows.
@@ -3377,3 +3390,136 @@ func _tractor_rest() -> void:
 	var cfg: Array = b.find_children("*", "MultiplayerSynchronizer", true, false)
 	_check(cfg.any(func(y): return y.replication_config.has_property(NodePath(".:hold_left")) and y.replication_config.has_property(NodePath(".:beam_rest"))) and "beam_rest" in Refit.SAME, "both clocks go to every screen")
 	a.tractor_on = ""
+
+
+## --lock-free: how fast each drawing flies ahead, back, sideways and up, with the lock and without.
+func _lock_free(names := DesignLib.names(), boosts := [false, true]) -> void:
+	const DT := 0.05
+	for n: String in names:
+		var row := []
+		var locked := 0.0
+		for boost: bool in boosts:
+			for dir: Vector3 in [Vector3(0, 0, -1), Vector3(0, 0, 1), Vector3(1, 0, 0), Vector3(0, 1, 0)]:
+				for lock in [true, false]:
+					var two := await _pair(n, "Ranger", 600.0 if dir.z >= 0.0 else 850.0)
+					var s: Node = two[0]
+					var foe: Node = two[1]
+					if s == null or foe == null:
+						continue
+					_occupy(s, "helm")
+					s.manned_seats = PackedStringArray(["helm"])
+					s.helm_manned = true
+					s.target_id = foe.ship_id
+					s.velocity = Vector3.ZERO
+					var top := 0.0
+					var most := 0.0
+					var t90 := 0.0
+					var seen := []
+					for k in 200:
+						var to: Vector3 = s.global_position.direction_to(foe.global_position)
+						s.inputs["helm"] = {"pilot": 1, "lock": lock, "face": Vector3.ZERO, "heading": to, "move": dir, "boost": boost}
+						Supply.charge(s, 1.0)
+						s.assign_control()
+						s.simulate(DT, arena)
+						foe.velocity = Vector3.ZERO
+						if k % 2 == 0:
+							foe.global_position = s.global_position + to * 600.0   # it keeps its distance
+						seen.append(s.velocity.length())
+					top = seen[-1]
+					most = seen.max()
+					for v in seen:
+						t90 += DT
+						if v >= top * 0.9:
+							break
+					row.append("%.1f/%.1f" % [top, t90])
+					if lock:
+						locked = top
+					elif not boost:
+						_check(top >= (locked if dir.z < 0.0 else minf(locked, Defs.FREE_SIDE_SPEED)) * 0.92, "%s, %s held: %.1f m/s without the lock, %.1f with it" % [n, dir, top, locked])
+		print("[lock free] %s | %s" % [n, " | ".join(row)])
+
+
+## Help for weak side thrusters never makes a drawing slower than it was without it
+## (vision, 29 Dec): S, X and Q held 5 s, no lock.
+func _side_never_slower() -> void:
+	const DT := 0.05
+	var help := Defs.FREE_SIDE_SPEED
+	var lifted := 0
+	for n: String in DesignLib.names():
+		for dir: Vector3 in [Vector3(0, 0, 1), Vector3(1, 0, 0), Vector3(0, 1, 0)]:
+			var went := []
+			for upto: float in [0.0, help]:
+				Defs.FREE_SIDE_SPEED = upto
+				var s: Node = (await _pair(n, "Ranger", 3000.0))[0]
+				_occupy(s, "helm")
+				s.manned_seats = PackedStringArray(["helm"])
+				s.helm_manned = true
+				s.target_id = 0
+				s.velocity = Vector3.ZERO
+				for k in 100:
+					s.inputs["helm"] = {"pilot": 1, "lock": false, "heading": Vector3.FORWARD, "move": dir, "boost": false}
+					Supply.charge(s, 1.0)
+					s.assign_control()
+					s.simulate(DT, arena)
+				went.append(s.velocity.length())
+			lifted += int(went[1] > went[0] + 0.2)
+			_check(went[1] > went[0] - 0.02, "%s, %s held: %.2f m/s, before the help %.2f" % [n, dir, went[1], went[0]])
+	Defs.FREE_SIDE_SPEED = help
+	_check(lifted > 20, "weak side thrusters get help on many drawings (%d)" % lifted)
+
+
+## --lock-free --stops: how far a ship runs on in free flight: every key let go, S against W, and
+## a pilot with 0.3 s of reaction who comes to rest 150 m to the side, to the right and astern.
+func _lock_free_stops() -> void:
+	const DT := 0.05
+	for n in ["Mosquito", "Dart", "Gleaner", "Ranger", "Vanguard", "Citadel"]:
+		var two := await _pair(n, "Ranger", 5000.0)
+		var s: Node = two[0]
+		_occupy(s, "helm")
+		s.manned_seats = PackedStringArray(["helm"])
+		s.helm_manned = true
+		s.target_id = 0
+		var fly := func(move: Vector3) -> void:
+			s.inputs["helm"] = {"pilot": 1, "lock": false, "heading": Vector3.FORWARD, "move": move, "boost": false}
+			Supply.charge(s, 1.0)
+			s.assign_control()
+			s.simulate(DT, arena)
+		var row := []
+		for dir: Vector3 in [Vector3.FORWARD, Vector3.RIGHT, Vector3.BACK]:
+			s.velocity = Vector3.ZERO
+			for k in 300:
+				fly.call(dir)
+			var v0: float = s.velocity.length()
+			var at: Vector3 = s.global_position
+			var t := 0.0
+			while s.velocity.length() > 0.5 and t < 60.0:
+				fly.call(Vector3.ZERO)
+				t += DT
+			row.append("%s %.1f m/s, let go: rest after %.1f s, %.0f m" % [{Vector3.FORWARD: "W", Vector3.RIGHT: "D", Vector3.BACK: "S"}[dir], v0, t, at.distance_to(s.global_position)])
+			s.velocity = dir * v0
+			at = s.global_position
+			t = 0.0
+			while s.velocity.dot(dir) > 0.0 and t < 60.0:
+				fly.call(-dir)
+				t += DT
+			row.append("other key: %.1f s, %.0f m" % [t, at.distance_to(s.global_position)])
+		for dir: Vector3 in [Vector3.RIGHT, Vector3.BACK]:
+			s.velocity = Vector3.ZERO
+			var from: Vector3 = s.global_position
+			var past := 0.0
+			var t := 0.0
+			var say := Vector3.ZERO
+			var late := []
+			while t < 180.0:
+				var left: float = 150.0 - (s.global_position - from).dot(dir)
+				var v: float = s.velocity.dot(dir)
+				past = maxf(past, -left)
+				if absf(left) < 5.0 and absf(v) < 0.5:
+					break
+				# as people do: let go in time, the other key when it would still run past
+				late.append(dir if left > v * 2.9 + 4.0 else -dir if left < v * 1.2 or left < -4.0 else Vector3.ZERO)
+				say = late.pop_front() if late.size() > 6 else Vector3.ZERO
+				fly.call(say)
+				t += DT
+			row.append("150 m %s: %.0f s, %.0f m past it" % ["to the right" if dir.x > 0.0 else "astern", t, past])
+		print("[stops] %s | %s" % [n, " | ".join(row)])
