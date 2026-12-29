@@ -103,6 +103,11 @@ static func _in_fog(from: Shader) -> Shader:
 	return _fogged[from]
 
 
+## Both of them, for FxWarm: drawn once while the game loads.
+static func fogged() -> Array:
+	return [_in_fog(_shader_mat("res://assets/shaders/hulk_opening.gdshader").shader), _in_fog(_shader_mat("res://assets/shaders/hulk_shaft.gdshader").shader)]
+
+
 ## The reactors' glow: one draw call for the plates, one per reactor for the
 ## light round them (four at most).
 func _make_heat(whole: PackedInt32Array) -> void:
