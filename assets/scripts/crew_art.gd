@@ -203,8 +203,7 @@ static func avatar(team: int, race := "human") -> Dictionary:
 			mi.mesh = Coarser.of(mi.mesh)   # after its outline: that one is made from the full shape
 	if race in LONG_ARMS:
 		_add_guides(out)
-	if race == "mate":
-		_mate_sign(out.torso, team)
+	_team_plates(out.torso, team, race)
 	# Old names (avatar v1 callers bob these): torso = plates, visor = glow.
 	out["torso_metal"] = out.torso
 	out["visor"] = out.torso
@@ -250,44 +249,90 @@ static func avatar(team: int, race := "human") -> Dictionary:
 	return out
 
 
-## The team's shape on the cap, where the room's camera looks, and on the back.
-static func _mate_sign(torso: Node3D, team: int) -> void:
-	var m := StandardMaterial3D.new()
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.albedo_color = TeamSign.PALE
-	m.cull_mode = BaseMaterial3D.CULL_DISABLED
-	for on_cap in [true, false]:
-		var q := MeshInstance3D.new()
-		q.name = "sign"
-		q.mesh = TeamSign.mesh(team, 0.085 if on_cap else 0.075)
-		q.material_override = m
-		q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		q.transform = Transform3D(Basis(Vector3.RIGHT, -PI / 2.0), Vector3(0, 0.66, 0.015)) if on_cap else Transform3D(Basis.IDENTITY, Vector3(0, 0.2, 0.145))
-		torso.add_child(q)
-		for h: Array in TeamSign.holes(team):   # the skull's eyes
-			var r := 0.085 if on_cap else 0.075
-			var hole := MeshInstance3D.new()
-			var disc := CylinderMesh.new()
-			disc.top_radius = float(h[1]) * r
-			disc.bottom_radius = disc.top_radius
-			disc.height = 0.002
-			disc.radial_segments = 10
-			disc.rings = 1
-			hole.mesh = disc
-			hole.material_override = _hole_ink()
-			hole.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			hole.transform = Transform3D(Basis(Vector3.RIGHT, PI / 2.0), Vector3(h[0].x * r, -h[0].y * r, 0.002))
-			q.add_child(hole)
+## Where a race wears its team's plates: how far back the one on the back lies
+## and how high; how far out, how high and how far back the two on the shoulders.
+const PLATES := {"human": [0.365, 0.17, 0.4, 0.47, -0.04], "engi": [0.135, 0.2, 0.36, 0.47, -0.02],
+	"mantis": [0.335, 0.2, 0.3, 0.47, 0.02], "zoltan": [0.185, 0.17, 0.4, 0.45, -0.04], "slug": [0.345, 0.17, 0.39, 0.42, -0.04],
+	"lanius": [0.245, 0.16, 0.45, 0.47, -0.08], "rock": [0.31, 0.2, 0.44, 0.56, -0.08], "crystal": [0.3, 0.17, 0.46, 0.5, -0.02],
+	"mate": [0.175, 0.17, 0.32, 0.4, -0.03]}
+const BACK_PLATE := 0.16   # m, half the sign on the back
+const SIDE_PLATE := 0.13   # m, half the sign on a shoulder
+const BACK_LEAN := 0.35    # rad, the most the back's plate looks up too
+const BACK_END := 0.385    # m behind the middle; past 0.4 somebody stands through a closing door
+const SIDE_LEAN := 0.28    # rad, how far a shoulder's plate looks up: the room's camera stands high
+const SIDE_TURN := 0.55    # rad, and how far it looks ahead: from the front there is no other
+const PLATE_BACK := Color(0.3, 0.31, 0.34)   # steel: black ones read as wings from behind
+static var _plates := {}   # [team, race] -> mesh
+static var _plate_ink: StandardMaterial3D
 
 
-static var _hole: StandardMaterial3D
+## The team's shape on the back and both shoulders, a crewmate's on the cap
+## too: one of them faces the camera whichever way somebody turns (vision,
+## 29 Dec). One mesh, pale on dark, so it is told in grey.
+static func _team_plates(torso: Node3D, team: int, race: String) -> void:
+	if TeamSign.points(team).is_empty():
+		return
+	if not _plates.has([team, race]):
+		var at: Array = PLATES.get(race, PLATES.human)
+		var lean := clampf((BACK_END - at[0]) / (BACK_PLATE * 1.32 * 1.8), 0.0, BACK_LEAN)
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		_plate(st, team, Transform3D(Basis(Vector3.RIGHT, -lean), Vector3(0, at[1], at[0] + BACK_PLATE * 1.32 * sin(lean) * 0.8)), BACK_PLATE)
+		for s: float in [-1.0, 1.0]:
+			_plate(st, team, Transform3D(Basis(Vector3.UP, (PI / 2.0 + SIDE_TURN) * s) * Basis(Vector3.RIGHT, -SIDE_LEAN), Vector3(at[2] * s, at[3], at[4])), SIDE_PLATE)
+		if race == "mate":
+			_shape(st, team, Transform3D(Basis(Vector3.RIGHT, -PI / 2.0), Vector3(0, 0.66, 0.015)), 0.085)
+		_plates[[team, race]] = st.commit()
+	if _plate_ink == null:
+		_plate_ink = StandardMaterial3D.new()
+		_plate_ink.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_plate_ink.vertex_color_use_as_albedo = true
+		_plate_ink.vertex_color_is_srgb = true
+		_plate_ink.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var q := MeshInstance3D.new()
+	q.name = "sign"
+	q.mesh = _plates[[team, race]]
+	q.material_override = _plate_ink
+	q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	torso.add_child(q)
 
-static func _hole_ink() -> StandardMaterial3D:
-	if _hole == null:
-		_hole = StandardMaterial3D.new()
-		_hole.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		_hole.albedo_color = TeamSign.DARK
-	return _hole
+
+## A dark slab with a rim in the team's colour and its shape, facing +z of `at`.
+static func _plate(st: SurfaceTool, team: int, at: Transform3D, r: float) -> void:
+	for k in 2:
+		var half := r * (1.32 if k == 0 else 1.16)
+		var front := 0.004 * k
+		var back := -0.035 if k == 0 else front
+		st.set_color(Clarity.glow(team) if k == 0 else TeamSign.DARK)
+		var ring := [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]
+		for tri: Array in [[0, 1, 2], [0, 2, 3]]:
+			for i: int in tri:
+				st.add_vertex(at * Vector3(ring[i].x * half, ring[i].y * half, front))
+		if k == 1:
+			continue
+		st.set_color(PLATE_BACK)
+		for tri: Array in [[0, 1, 2], [0, 2, 3]]:
+			for i: int in tri:
+				st.add_vertex(at * Vector3(ring[i].x * half, ring[i].y * half, back))
+		for i in 4:   # its four edges, steel like its back
+			var a: Vector2 = ring[i] * half
+			var b: Vector2 = ring[(i + 1) % 4] * half
+			for v: Vector3 in [Vector3(a.x, a.y, front), Vector3(a.x, a.y, back), Vector3(b.x, b.y, back), Vector3(a.x, a.y, front), Vector3(b.x, b.y, back), Vector3(b.x, b.y, front)]:
+				st.add_vertex(at * v)
+	_shape(st, team, at.translated_local(Vector3(0, 0, 0.008)), r)
+
+
+static func _shape(st: SurfaceTool, team: int, at: Transform3D, r: float) -> void:
+	var p := TeamSign.points(team)
+	st.set_color(TeamSign.PALE)
+	for i in Geometry2D.triangulate_polygon(p):
+		st.add_vertex(at * Vector3(p[i].x * r, -p[i].y * r, 0.0))
+	st.set_color(TeamSign.DARK)
+	for h: Array in TeamSign.holes(team):   # the skull's eyes
+		for k in 10:
+			for v: Vector2 in [Vector2.ZERO, Vector2.from_angle(TAU * k / 10.0), Vector2.from_angle(TAU * (k + 1) / 10.0)]:
+				var q: Vector2 = h[0] + v * float(h[1])
+				st.add_vertex(at * Vector3(q.x * r, -q.y * r, 0.004))
 
 
 const FALL_T := 0.6      # seconds to the floor
