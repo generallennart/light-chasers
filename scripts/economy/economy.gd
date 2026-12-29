@@ -766,7 +766,7 @@ func _refine(b: Node, delta: float) -> void:
 			have += pull
 		var n: float = minf(rate, have)
 		if n > 0.0:
-			n = store().put(b, m, n)
+			n = store().put(b, m, n, true)
 			have -= n
 			rate -= n
 			_count(b.team, "refined", n * EconDefs.MATERIALS[m].value)
