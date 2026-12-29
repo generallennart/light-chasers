@@ -669,7 +669,8 @@ func _do(line: String) -> void:
 				s.velocity = Vector3.ZERO
 				print("[drive] rock %d, radius %.0f" % [near, ar.rocks[near][1]])
 		"turn":   # turn YAW PITCH: my ship stands so, in degrees
-			var s := _who(_arena(), "me")
+			var a := _arena()
+			var s: Node = a.ships.get(int(a.crew[1].walk), _who(a, "me"))
 			s.global_basis = Basis.from_euler(Vector3(deg_to_rad(n.call(2)), deg_to_rad(n.call(1)), 0.0))
 			s.velocity = Vector3.ZERO
 		"star":   # star PROGRESS R TURN: my system turns to strange matter, so far (0..1); I look at its star from R of its radii off, its crystal turned by TURN degrees
@@ -826,11 +827,61 @@ func _do(line: String) -> void:
 			a._put_in_seat(1, id, "helm")
 			a._sync_crew.rpc(a.crew)
 			s.global_position.y += 3000.0
+		"attable":   # attable DX DZ: I stand that far from the captain's table of the ship I am in
+			var s := _who(_arena(), "me")
+			for c: ChartTable in get_tree().root.find_children("*ChartTable*", "", true, false):
+				if c.ship == s:
+					print("[drive] a table at ", s.to_local(c.global_position), " glass ", c.reach, " parts ", c.count)
+					_arena()._put_on_foot(1, s.ship_id, s.to_local(c.global_position) + Vector3(n.call(1), 0, n.call(2)))
+		"tablecost":   # frame time with the captain's tables and without, turn about, middle values
+			var all := get_tree().root.find_children("*ChartTable*", "", true, false)
+			var ms := [[], []]
+			for turn in 40:
+				for c: Node3D in all:
+					c.visible = turn % 2 == 0
+				await get_tree().process_frame
+				await get_tree().process_frame
+				for _k in 6:
+					var t0 := Time.get_ticks_usec()
+					await get_tree().process_frame
+					ms[turn % 2].append((Time.get_ticks_usec() - t0) / 1000.0)
+			for m: Array in ms:
+				m.sort()
+			print("[drive] tables cost: with ", ms[0][120 / 2], " ms, without ", ms[1][120 / 2], " ms")
+		"tables":   # what the captain's tables cost: a look, and a new picture after damage
+			for c: ChartTable in get_tree().root.find_children("*ChartTable*", "", true, false):
+				var t0 := Time.get_ticks_usec()
+				for _k in 20:
+					c.refresh()
+				var t1 := Time.get_ticks_usec()
+				for _k in 20:
+					c._seen = 0
+					c.refresh()
+				print("[drive] table parts ", c.count, " look ", (t1 - t0) / 20, " us, new picture ", (Time.get_ticks_usec() - t1) / 20, " us, corners ", c._v.size())
+		"chart":   # chart DESIGN: the captain's table where I stand shows that ship
+			var a := _arena()
+			var s := _who(a, "me")
+			var id: int = a.spawn_ship_at(s.team, w[1], DesignLib.get_design(w[1]), s.global_position + Vector3(0, 4000, 0), 0.0, int(s.system))
+			await _wait(1.0)
+			for c: ChartTable in get_tree().root.find_children("*ChartTable*", "", true, false):
+				if c.ship == s or c.has_meta("lent"):
+					c.set_meta("lent", true)
+					c._plain.clear()
+					c._on = []
+					c.ship = a.ships[id]
+					c.refresh()
+					print("[drive] table shows ", w[1], " parts ", c.count, " hurt ", c.hurt)
 		"lights":   # what the dock lights of every base show me
 			for s in _arena().ships.values():
 				var l: Node = s.find_child("DockLights", true, false)
 				if l != null:
 					print("[drive] base of team ", s.team, " lit ", l.lit, " berth ", l.berth, " docked ", _arena().economy.docked_base(_who(_arena(), "me")) == s, " away ", roundi(s.global_position.distance_to(_who(_arena(), "me").global_position)))
+		"smash":   # smash FAMILY: the first such part of my ship is broken, not lost
+			var s := _who(_arena(), "me")
+			for i in s.types.size():
+				if Defs.family(s.types[i]) == w[1] and s.hp[i] > 0.0:
+					s.damage_module(i, 9999.0, 0.0, _arena())
+					break
 		"hurt":   # hurt FAMILY SHARE: every such part of my ship keeps that share
 			var s := _who(_arena(), "me")
 			for i in s.types.size():

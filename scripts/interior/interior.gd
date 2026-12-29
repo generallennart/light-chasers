@@ -1916,6 +1916,12 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 		var rot := 1 if size != base and size == Vector3i(base.z, base.y, base.x) else 0
 		var facing: String = ship.facing_of[i] if i < ship.facing_of.size() else ""
 		plan = FloorPlan.of_part(type, size, rot, facing)
+		# The Outpost is drawn as if a command deck filled one cell, it fills
+		# sixteen: the rooms drawn later have the rest. Its desks and its table
+		# stay out of those, where walls cut them and people walked through.
+		for sp: Vector2i in plan.keys() if Defs.family(type) in ["bridge", "command"] else []:
+			if ship.cell_owner.get(ship.cells[i] + Vector3i(sp.x / FloorPlan.SPOTS, 0, sp.y / FloorPlan.SPOTS), i) != i:
+				plan.erase(sp)
 		machine = RoomArt.plan_machine(type, plan, size.x * FloorPlan.SPOTS, size.z * FloorPlan.SPOTS, RoomArt.metal(ship.team), Clarity.hull(ship.team), ship.seat_of[i] != "")
 	else:
 		machine = RoomArt.machine(type, foot, RoomArt.metal(ship.team), Clarity.hull(ship.team))
@@ -1982,8 +1988,9 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 		rack.position = node.transform * (machine.hero_pos as Vector3)
 		root.add_child(rack)
 		machine["bay_rack"] = rack
-	if Defs.family(type) in ["bridge", "command"] and machine.has("hero_pos"):
-		var chart := ChartTable.make(ship)
+	if Defs.family(type) in ["bridge", "command"] and machine.has("chart_r"):
+		var squeeze := node.transform.basis.get_scale()
+		var chart := ChartTable.make(ship, float(machine.chart_r) * minf(squeeze.x, squeeze.z))
 		chart.position = node.transform * (machine.hero_pos as Vector3)
 		root.add_child(chart)
 		machine["chart"] = chart

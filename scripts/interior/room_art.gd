@@ -1776,6 +1776,8 @@ static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: 
 					best_d = d
 			b2["wall_yaw"] = atan2(-float(best_d.x), -float(best_d.y))
 			_hero(b2, f, type, Vector2((i1 - i0 + 1) * SPOT, (k1 - k0 + 1) * SPOT), cl3, Vector2i(i0, k0), at)
+			if b2.has("chart_r"):
+				b["chart_r"] = b2.chart_r
 			continue
 		for c: Vector2i in cl3:
 			if used.has(c):
@@ -2125,17 +2127,39 @@ static func _hero_crates(b: Dictionary, span: Vector2) -> void:
 
 
 ## A desk of screens across the cluster (bridges, control rooms).
-## The captain's table: a round top on a foot, lit from below round its glass.
-## The ship that stands on it is ChartTable, set in by the interior.
+## The captain's table: a square with its corners cut, so a ship from above
+## fills it, on a foot and lit round its glass. The ship that lies on it as light
+## is ChartTable, set in by the interior.
 static func _hero_monitors(b: Dictionary, span: Vector2) -> void:
 	var r := minf(span.x, span.y) * 0.5
 	var dark := _mat_flat(Color(0.12, 0.13, 0.155), 0.5)
-	_cyl(b, Vector3(0, 0.06, 0), r * 0.72, 0.12, dark, Vector3.ZERO, r * 0.62, 16)
-	_cyl(b, Vector3(0, 0.38, 0), r * 0.42, 0.56, null, Vector3.ZERO, r * 0.5, 16)
-	_cyl(b, Vector3(0, 0.70, 0), r * 0.80, 0.10, null, Vector3.ZERO, r, 16)
-	_cyl(b, Vector3(0, 0.765, 0), r, 0.03, _light(b, b.acc, 0.8), Vector3.ZERO, r, 16)
-	_cyl(b, Vector3(0, 0.79, 0), r * 0.94, 0.02, _mat_flat(Color(0.045, 0.07, 0.10), 0.25), Vector3.ZERO, r * 0.94, 16)
-	b["chart"] = true
+	_cut_block(b, 0.0, 0.10, r * 0.66, r * 0.60, dark)
+	_cut_block(b, 0.10, 0.65, r * 0.40, r * 0.46, b.metal)
+	_cut_block(b, 0.65, 0.75, r * 0.80, r, b.metal)
+	_cut_block(b, 0.75, 0.78, r, r, _light(b, b.acc, 0.8))
+	_cut_block(b, 0.78, 0.80, r * 0.95, r * 0.95, _mat_flat(Color(0.045, 0.07, 0.10), 0.25))
+	b["chart_r"] = r * 0.95
+
+
+## A block from y0 to y1, half as wide as low below and as high above, seen from
+## above a square with its corners cut (ChartTable.CUT). No bottom.
+static func _cut_block(b: Dictionary, y0: float, y1: float, low: float, high: float, mat: Material) -> void:
+	var c := ChartTable.CUT - 1.0
+	var ring := [Vector2(-c, -1), Vector2(c, -1), Vector2(1, -c), Vector2(1, c), Vector2(c, 1), Vector2(-c, 1), Vector2(-1, c), Vector2(-1, -c)]
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_smooth_group(-1)
+	var at := func(n: int, up: bool) -> Vector3:
+		var p: Vector2 = ring[n % 8] * (high if up else low)
+		return Vector3(p.x, y1 if up else y0, p.y)
+	for n in 8:
+		for v: Vector3 in [at.call(n, true), at.call(n + 1, true), at.call(n, false), at.call(n + 1, true), at.call(n + 1, false), at.call(n, false)]:
+			st.add_vertex(v)
+		if n > 1:
+			for v: Vector3 in [at.call(0, true), at.call(n - 1, true), at.call(n, true)]:
+				st.add_vertex(v)
+	st.generate_normals()
+	_mesh(b, st.commit(), Vector3.ZERO, mat)
 
 
 static func _hero_block(b: Dictionary, span: Vector2, col: Color, orb: bool) -> void:
