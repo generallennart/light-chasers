@@ -117,12 +117,20 @@ func dress(rock: Node3D, m: String, radius: float, rng: RandomNumberGenerator) -
 
 
 ## Bright ore, on the uncut rock and in its pieces (Asteroids).
-static func stud_look(m: String) -> StandardMaterial3D:
+static func stud_look(m: String) -> Material:
+	if Items.is_rare(m):
+		var c: Color = EconDefs.ore_info(m).color.srgb_to_linear()
+		var rare := ShaderMaterial.new()
+		rare.shader = preload("res://assets/shaders/rare_ore.gdshader")
+		var pale: Color = EconDefs.ore_info(m).color.lightened(0.2).srgb_to_linear()
+		rare.set_shader_parameter("colour", Vector3(pale.r, pale.g, pale.b))
+		rare.set_shader_parameter("glow", Vector3(c.r, c.g, c.b))
+		return rare
 	var mat := StandardMaterial3D.new()
-	mat.albedo_color = EconDefs.ore_info(m).color.lightened(0.2 if Items.is_rare(m) else 0.1)
+	mat.albedo_color = EconDefs.ore_info(m).color.lightened(0.1)
 	mat.emission_enabled = true
 	mat.emission = EconDefs.ore_info(m).color
-	mat.emission_energy_multiplier = 0.4 if Items.is_rare(m) else 0.15
+	mat.emission_energy_multiplier = 0.15
 	return mat
 
 

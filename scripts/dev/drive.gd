@@ -298,6 +298,14 @@ func _do(line: String) -> void:
 				var m: String = a.economy.rock_info[i].material
 				if (m == w[1] or w[1] == "rare" and Items.is_rare(m)) and a.rock_nodes[i] != null and a.rock_nodes[i].is_visible_in_tree() and a.rocks[i][1] < 20.0 and (best < 0 or a.rocks[i][1] > a.rocks[best][1]):
 					best = i
+			if best < 0 and Items.is_rare(w[1]):   # none here: a Ferrite rock becomes one, before its first cut
+				for i in a.rocks.size():
+					if a.economy.rock_info[i].material == "ferrite" and a.rock_nodes[i] != null and a.rock_nodes[i].is_visible_in_tree() and a.rocks[i][1] < 20.0 and (best < 0 or a.rocks[i][1] > a.rocks[best][1]):
+						best = i
+				if best >= 0:
+					a.economy.rock_info[best].material = w[1]
+					a.rock_nodes[best].get_node("Studs").free()
+					a.economy.view.dress(a.rock_nodes[best], w[1], a.rocks[best][1], RandomNumberGenerator.new())
 			if best < 0:
 				print("[drive] no rock of ", w[1])
 				return

@@ -19,13 +19,13 @@ static func _make(shape: String) -> Mesh:
 	var line := PackedVector2Array()
 	match shape:
 		"diamond":
-			line = [Vector2(0, -0.55), Vector2(0.33, 0), Vector2(0, 0.6), Vector2(-0.33, 0)]
+			return _gem([[-0.6, 0.0], [0.0, 0.38], [0.66, 0.0]], 4, false)   # one double point: a diamond from any side
 		"hexagon":
-			for k in 6:
-				line.append(Vector2.from_angle(TAU * k / 6.0) * 0.48)
+			# A nut: six corners, a small hole, the rim cut in six slopes.
+			return _gem([[-0.15, 0.17], [-0.15, 0.42], [0.0, 0.6], [0.15, 0.42], [0.15, 0.17], [-0.15, 0.17]], 6, true)
 		"star":
 			for k in 10:
-				line.append(Vector2.from_angle(PI / 2 + TAU * k / 10.0) * (0.58 if k % 2 == 0 else 0.23))
+				line.append(Vector2.from_angle(PI / 2 + TAU * k / 10.0) * (0.82 if k % 2 == 0 else 0.24))
 		"cross":
 			for q: Vector2 in [Vector2(0.15, 0.5), Vector2(0.15, 0.15), Vector2(0.5, 0.15)]:
 				line.append(q)
@@ -49,6 +49,32 @@ static func _ring() -> Mesh:
 		var a := Vector2.from_angle(TAU * k / n)
 		var b := Vector2.from_angle(TAU * (k + 1) / n)
 		_box(st, [a * 0.27, a * 0.5, b * 0.5, b * 0.27])
+	st.generate_normals()
+	return st.commit()
+
+
+## A cut stone: rings of `n` corners, each [height, half width] along its axis.
+## `flat`: the axis lies level, the stone stands on its rim.
+static func _gem(rings: Array, n: int, flat: bool) -> Mesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_smooth_group(-1)
+	var up := Vector3(0, 0.24, 0)
+	var at := func(ring: Array, k: int) -> Vector3:
+		var q := Vector2.from_angle(TAU * k / n) * float(ring[1])
+		return (Vector3(q.x, q.y, ring[0]) if flat else Vector3(q.x, ring[0], q.y)) + up
+	for i in rings.size() - 1:
+		for k in n:
+			var a: Vector3 = at.call(rings[i], k)
+			var b: Vector3 = at.call(rings[i], k + 1)
+			var c: Vector3 = at.call(rings[i + 1], k)
+			var d: Vector3 = at.call(rings[i + 1], k + 1)
+			# Away from the middle of its own ring of stone, or a hole's wall turns inside out.
+			var mid := up if rings[0][1] == 0.0 else at.call([0.0, 0.38], k) as Vector3
+			if not a.is_equal_approx(b):
+				_tri(st, a, b, d if c.is_equal_approx(d) else c, mid)
+			if not c.is_equal_approx(d):
+				_tri(st, b, d, c, mid)
 	st.generate_normals()
 	return st.commit()
 
