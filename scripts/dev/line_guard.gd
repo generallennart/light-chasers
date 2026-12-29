@@ -359,10 +359,12 @@ func _cuts() -> String:
 			pro.inputs["gun1"] = {"aim": aim, "volley": _shots}
 		await _wait(1.0)
 		var before := _sum(m)
+		var tool := ""   # its row gives way to a count now and then (COLLECTOR OFF IN 3 s)
 		var click := false   # at any moment: a word of the bar's under its tiles takes the row's place
 		for z in 16:
 			await _wait(0.5)
 			click = click or ctl.find_child("GunSight", true, false).keys_now.any(func(q): return q[0] == "CLICK")
+			tool = ctl._volley_bar.tool_now if tool == "" or "cut ore" in ctl._volley_bar.tool_now else tool
 		if who == "person":   # nobody at the helm: nobody runs the mining lasers (no automation)
 			if ControlLinks.mining_manned(pro, pro.types.find("mining"), arena):
 				return "nobody flies and the mining lasers run"
@@ -370,7 +372,7 @@ func _cuts() -> String:
 			if not ControlLinks.mining_manned(pro, pro.types.find("mining"), arena):
 				return "somebody flies, a person is at the gun, and the mining lasers rest"
 			pro.remove_meta("dev_people")
-		had[who] = [before - _sum(m), pro.last_fired > 0.0, ctl._volley_bar.tool_now, ctl.crew_line().text, click]
+		had[who] = [before - _sum(m), pro.last_fired > 0.0, tool, ctl.crew_line().text, click]
 		await _snap("cut_" + who)
 	_hold = Callable()
 	# One bolt takes the piece it meets, and the words ask for the right aim.
