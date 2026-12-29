@@ -1324,6 +1324,7 @@ func _near_end() -> void:
 	var id := int(me.get("ship", 0))
 	var s: Node = arena.ships.get(id if id != 0 else int(me.get("walk", 0)))
 	NearEnd.ordering = false
+	plates.standing = ""
 	# With a saw in the hull only its plate speaks (QA round 95: tear free above,
 	# turn away below).
 	var sawn: bool = s != null and not Saws.on_us(s, arena).is_empty()
@@ -1347,6 +1348,8 @@ func _near_end() -> void:
 		_window_ring.queue_redraw()
 	if gone:
 		return
+	if Clarity.fight_now or Clarity.walk_fight:
+		plates.standing = near_end.standing(s)
 	var sooner: bool = WarheadWarn.active or (_body_warn != null and _body_warn.now_words() != "") \
 		or str(plates.now.get("text", "")).begins_with("STRANGE SEED ARMED")
 	var shooter: Node = arena.ships.get(_fx.last_shooter) if _fx and Clarity.fight_now and str(me.get("seat", "")) == "helm" and not _worse_order() else null
@@ -2292,7 +2295,7 @@ const SEAT_NOTICES := ["No enemy to lock", "Facing the target", "Holding this sp
 func _station_alerts() -> void:
 	var on: int = _my().get("ship", 0) if _my().get("ship", 0) != 0 else _my().get("walk", 0)
 	var sh = arena.ships.get(on)
-	if sh == null or not sh.alive:
+	if sh == null or not sh.alive or sh.team != _my().get("team", -1):   # a boarder hears none of it
 		return
 	if _broken_ship != on:
 		_broken_ship = on
@@ -2306,16 +2309,17 @@ func _station_alerts() -> void:
 		if b and not _broken_seen.get(st, false) and _my().get("seat", "") == "helm" and st != "helm" and first_break.covers(st, _plate_t):
 			pass   # the line of the first break has it
 		elif b and not _broken_seen.get(st, false):
-			var who: String = Clarity.seat_player(arena, on, st)
 			var mine: bool = _my().get("seat", "") == st and _my().get("ship", 0) == on
 			# The broken thing is the station, not the person: "GUN 1", and the
 			# pilot room by its own name (matches the volley strip; audit 2).
 			var nm: String = _brain_word(sh) if st == "helm" else str(DesignLib.SEAT_NAMES.get(st, st)).replace("GUNNER ", "GUN ")
+			# Your own station, to you; the bridge, to all. Everybody else's is in the
+			# ship bar only (vision, 29 Dec).
+			var gone: bool = Clarity.station_parts(sh, st).all(func(i): return sh.part_gone(i))
 			# Why the array is gone is said once; the strip below says the station
 			# is broken anyway (QA r21: this line hid the reason from its gunner).
-			if not notice_now().begins_with(ShipSystems.ARRAY_BLEW):
-				_show_notice(("YOUR STATION IS BROKEN: %s. Stand up ({man}), walk to it, hold {fix}" % nm) if mine
-					else ("%s BROKEN%s" % [nm, (": " + who + "'s station") if who != "" else ""]))
+			if (mine or st == "helm") and not notice_now().begins_with(ShipSystems.ARRAY_BLEW):
+				_show_notice(station_words(nm, gone, mine))
 		_broken_seen[st] = b
 	_loss_alerts(sh)
 
@@ -2346,7 +2350,15 @@ func _first_break(sh: Node) -> void:
 
 ## What you have lost that changes what you do next, said once in the line for
 ## broken stations (vision, 23 Dec): most urgent first, one after the other.
-const LOSSES := ["o2", "jump"]
+const LOSSES := ["o2", "shield", "jump"]
+const LOSS_NAMES := ["O2 GENERATOR ", "SHIELDS ", "JUMP DRIVE "]
+
+
+## The end of a station, as its own seat and the others read it.
+static func station_words(nm: String, gone: bool, mine: bool) -> String:
+	if not mine:
+		return "%s %s" % [nm, "LOST" if gone else "BROKEN"]
+	return ("YOUR STATION IS LOST: %s. Stand up ({man}) and help aboard" if gone else "YOUR STATION IS BROKEN: %s. Stand up ({man}), walk to it, hold {fix}") % nm
 const LOSS_WAIT := 2.0      # s it lets the notice before it stand
 var _loss_seen := {}        # family -> last state
 var _loss_ship := 0
@@ -2360,7 +2372,7 @@ func _loss_alerts(sh: Node) -> void:
 		_loss_queue = []
 	for fam: String in LOSSES:
 		var now := loss_state(sh, fam)
-		if not fresh and now != "" and now != _loss_seen.get(fam, "") and not fam in _loss_queue:
+		if not fresh and _loss_mine(fam) and now != "" and now != _loss_seen.get(fam, "") and not fam in _loss_queue:
 			if _loss_queue.is_empty():
 				_loss_t = 0.0
 			_loss_queue.append(fam)
@@ -2373,6 +2385,12 @@ func _loss_alerts(sh: Node) -> void:
 		_loss_t = 0.0
 		var next: String = _loss_queue.pop_front()
 		_show_notice(loss_words(next, _loss_seen[next]))
+
+
+## The jump drive is the pilot's; the first break has told them of the shields already.
+func _loss_mine(fam: String) -> bool:
+	var helm: bool = _my().get("seat", "") == "helm"
+	return helm if fam == "jump" else not (helm and first_break.has_told(fam, _plate_t))
 
 
 ## "" = one of them works, or the ship never had one; BROKEN = a hand can mend
@@ -2393,6 +2411,8 @@ static func loss_state(sh: Node, fam: String) -> String:
 static func loss_words(fam: String, state: String) -> String:
 	if fam == "o2":
 		return "O2 GENERATOR LOST: air runs out, suit up or rebuild" if state == "LOST" else "O2 GENERATOR BROKEN: air runs out, go there and hold {fix}"
+	if fam == "shield":
+		return "SHIELDS LOST: every shot reaches the hull" if state == "LOST" else "SHIELDS BROKEN: every shot reaches the hull, go there and hold {fix}"
 	return "JUMP DRIVE LOST: you cannot jump" if state == "LOST" else "JUMP DRIVE BROKEN: you cannot jump, go there and hold {fix}"
 
 
@@ -2472,6 +2492,7 @@ func _process(delta: float) -> void:
 	var left: Node = Closing.mine(arena, _my()) if _my().get("eva", false) else null
 	Clarity.suit_fight = left != null and ShipSystems.in_fight(left, arena)
 	var aboard = fs if fs != null else arena.ships.get(_my().get("walk", 0))
+	Clarity.walk_fight = fs == null and aboard != null and aboard.alive and ShipSystems.in_fight(aboard, arena)
 	Clarity.docked_now = aboard != null and aboard.alive and not Clarity.fight_now and arena.economy != null and not ShipSystems.in_fight(aboard, arena) \
 			and (arena.economy.docked_base(aboard) != null or arena.economy.merchants != null and arena.economy.merchants.docked(aboard) >= 0)
 	Clarity.names_wait = Clarity.fight_now or not in_lesson() and (Clarity.docked_now or str(_my().get("seat", "")) not in ["", "helm"])
@@ -4593,6 +4614,12 @@ func _update_dead_view(me: Dictionary, delta: float) -> void:
 		_dead_since = now
 		if plates.drop_all(Hulk.OURS):
 			_notice.modulate.a = 0.0   # you can shut no reactor down now
+		# What your ship lost is over with it (29 Dec: "O2 GENERATOR LOST" stood over its blast).
+		_loss_queue = []
+		var of_ship := func(e: Dictionary) -> bool: return e.get("rank", -1) in [TopPlates.ENDS, TopPlates.BOARD, TopPlates.LOSS] or LOSS_NAMES.any(func(w): return str(e.get("text", "")).begins_with(w))
+		plates.waiting = plates.waiting.filter(func(e): return not of_ship.call(e))
+		if of_ship.call(plates.now):
+			plates.now = {}
 		if _was_dead and not (_death_fade != null and _death_fade.visible):
 			_fade_from_life()
 		_watch_i = 0
@@ -4676,6 +4703,8 @@ func _update_dead_view(me: Dictionary, delta: float) -> void:
 		head = "RESPAWN ELSEWHERE"   # no death head: you chose it (vision)
 	elif ship_lives:
 		head = death_head(true, _death_cause(me) if record != "" else "") + "  ·  your " + home.display_name() + " flies on"
+	elif me.has("then"):   # it was lost while you waited (vision, 29 Dec: told once how it ended)
+		head += "  ·  " + then_words(me.then)
 	var lines := respawn_lines(me, wait)
 	_hud.text = "\n".join([head] + lines + ([label] if label != "" else []))
 	# A big panel (shipyard) over the screen: the header moves below it.
@@ -4685,6 +4714,12 @@ func _update_dead_view(me: Dictionary, delta: float) -> void:
 	if mr.size.x > 0.0 and mr.position.y < 140.0:
 		_hud.text = head.get_slice("   ", 0) + "   " + str(lines[0])
 		_hud.position = Vector2(20, dead_strip_y(mr.position.y, _hud.get_combined_minimum_size().y))
+
+
+## `then` = [the ship's name, which part ended it, that part's name] (the host's record).
+static func then_words(then: Array) -> String:
+	var why := NearEnd.ended(str(then[1]), str(then[2]))
+	return "then your %s was destroyed" % then[0] + ((": " + why) if why != "" else "")
 
 
 ## Whose ship a dead player sees: their own is no ally (vision, 25 Dec).

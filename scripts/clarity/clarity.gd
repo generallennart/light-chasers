@@ -215,6 +215,7 @@ static var side_notices: Array = []
 ## You sit in a ship that is in a fight: the top middle has its two fixed
 ## plates, NOW (INCOMING's place) and STANDS (TopPlates).
 static var fight_now := false
+static var walk_fight := false   # I walk in a ship that is in a fight
 static var suit_fight := false   # I float outside in my suit and the ship I left is in a fight
 ## Your ship is docked and nobody fights it.
 static var docked_now := false
