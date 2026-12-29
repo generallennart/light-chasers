@@ -777,7 +777,25 @@ func _out() -> bool:
 	return econ().arena.team_out(int(_me().get("team", -1)))
 
 
+## In flight, at the helm, on a German keyboard: Y is also the slide to the left.
+func _slides(e: InputEventKey) -> bool:
+	return e.keycode == KEY_Y and e.physical_keycode == KEY_Z and _me().get("seat", "") == "helm" \
+			and not panel_open() and not Clarity.docked_now
+
+
+const TAP_MS := 250
+var _y_down := -1   # when that key went down
 func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and not event.echo and _slides(event):
+		if event.pressed:
+			_y_down = Time.get_ticks_msec()
+			return
+		var short: bool = _y_down >= 0 and Time.get_ticks_msec() - _y_down <= TAP_MS
+		_y_down = -1
+		if not short or econ().arena.controller.pilot_locked():   # locked on it rolls, often in short presses
+			return
+		event = event.duplicate()
+		event.pressed = true
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode == KEY_Y or (event.keycode == KEY_ESCAPE and panel_open()):
 			# A team that is out watches: it has no yard any more (QA, 28 Dec).

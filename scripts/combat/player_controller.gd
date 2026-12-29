@@ -6218,6 +6218,8 @@ var held_keys := {}   # those held since then
 
 
 func _key_down(k: String) -> bool:
+	if k == "Z" and Clarity.docked_now and Keybinds.yard_on_slide():
+		return false   # at a dock that key only opens the yard
 	if k == "Z" or k == "X":
 		return Input.is_physical_key_pressed(KEY_Z if k == "Z" else KEY_X)
 	return Input.is_physical_key_pressed(Keybinds.key(k)) if k == "cruise" else Input.is_action_pressed(k)

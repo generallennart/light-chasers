@@ -195,7 +195,10 @@ func _keys_read() -> void:
 	for r in Keybinds.FIXED:
 		if r[0] == "helm" and r[1] == Keybinds.SPOT and KEY_Z in r[2]:
 			_check(Keybinds.fixed_label(r) == "Y X", "German keyboard: the slide says Y X")
+	_check(Keybinds.yard_on_slide(), "German keyboard: one key slides and opens the yard")
+	_check(Keybinds.FIXED.any(func(r): return Keybinds.fixed_words(r).contains("a short press")), "the page of keys says how that key opens the yard")
 	Keybinds.layout = {}
+	_check(not Keybinds.yard_on_slide(), "elsewhere Y only opens the yard")
 	_check(Keybinds.why_not("cloak", KEY_Z) != "", "the cloak cannot go on Z, the slide")
 
 
