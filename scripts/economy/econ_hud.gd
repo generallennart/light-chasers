@@ -791,6 +791,9 @@ func _foe_near() -> bool:
 
 const TAP_MS := 250
 var _y_down := -1   # when that key went down
+const NO_LASER := "NO MINING LASER on this ship: the yard prints a miner"
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and not event.echo and _slides(event):
 		if event.pressed:
@@ -829,7 +832,12 @@ func _unhandled_input(event: InputEvent) -> void:
 				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 			get_viewport().set_input_as_handled()
 		elif event.keycode == KEY_N and _me().get("seat", "") == "helm":
-			econ().toggle_mining.rpc_id(1, _me().ship)
+			var mine: Node = econ().arena.ships.get(_me().ship)
+			if mine != null and not mine.types.has("mining"):   # it did nothing and said nothing (the critic, 29 Dec)
+				econ().arena.controller._show_notice(NO_LASER)
+				RefusedShot.click()
+			else:
+				econ().toggle_mining.rpc_id(1, _me().ship)
 			get_viewport().set_input_as_handled()
 		elif event.physical_keycode == Keybinds.key("kit") and _kit_line()[0] == "load":
 			econ().post_action.rpc_id(1, "load")
