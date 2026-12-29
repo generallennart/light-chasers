@@ -42,13 +42,15 @@ static func diff(s: Node, d: Dictionary) -> Dictionary:
 			kept[i] = j
 		else:
 			comes.append(j)
+	var had: Array = Doorways.of_design(s.design)
 	return {"goes": range(s.types.size()).filter(func(i): return not kept.has(i)), "comes": comes, "kept": kept,
-		"doors": maxi(0, Doorways.of_design(d).size() - Doorways.of_design(s.design).size())}
+		"doors": Doorways.of_design(d).filter(func(k): return not k in had).size()}
 
 
 ## What the change costs and how long the yard is at it: {cost, value, time,
 ## goes, words, order, costs, class = what it will be, becomes = the class if it is
-## another one than now, else "", crew}. Readable on every peer (the builder's button).
+## another one than now, else "", crew, keeps = how many of the ship's `of` parts
+## stay ("keeps 9 of 31 parts"), parts = of the drawing}. Readable on every peer (the builder's button).
 static func quote(econ: Node, s: Node, design: Dictionary) -> Dictionary:
 	var made := drawing(econ, design)
 	var d: Dictionary = made[0]
@@ -61,15 +63,29 @@ static func quote(econ: Node, s: Node, design: Dictionary) -> Dictionary:
 			order.append(j)
 	for n in x.doors:
 		order.push_front(-1 - n)
-	var costs: Array = order.map(func(j): return EconDefs.part_cost("door") if j < 0 else ({} if j >= made[1] else EconDefs.part_cost(d.cells[j][0])))
+	var costs: Array = order.map(func(j): return EconDefs.part_cost("door") if j < 0 else ({} if j >= made[1] else econ._part_cost_full(d.cells[j][0])))
+	var cls := DesignLib.class_of(d.cells)
+	var more := 1.0 + float(EconDefs.knob("refit_class_more", 0.0))   # off (vision, 29 Dec): a share on top for growing into a bigger class
+	if more > 1.0 and bigger(cls, str(s.design.get("class", ""))):
+		costs = costs.map(func(c): return _times(c, more))
 	var cost := {}
 	for c in costs:
 		EconDefs.add_to(cost, c)
 	var value := EconDefs.value_of(cost)
-	var cls := DesignLib.class_of(d.cells)
-	return {"class": cls, "becomes": cls if cls != str(s.design.get("class", "")) else "", "crew": CrewNeed.of(d.cells).n, "design": d, "goes": x.goes, "kept": x.kept, "order": order, "costs": costs, "cost": cost, "value": value,
+	return {"class": cls, "keeps": x.kept.size(), "of": s.types.size(), "parts": d.cells.size(), "becomes": cls if cls != str(s.design.get("class", "")) else "", "crew": CrewNeed.of(d.cells).n, "design": d, "goes": x.goes, "kept": x.kept, "order": order, "costs": costs, "cost": cost, "value": value,
 		"time": maxf(MIN_TIME, EconDefs.print_time(value)) if not order.is_empty() else 0.0, "words": goes_words(s, x.goes),
 		"same": x.goes.is_empty() and order.is_empty()}
+
+
+static func _times(c: Dictionary, n: float) -> Dictionary:
+	var out := {}
+	EconDefs.add_to(out, c, n)
+	return out
+
+
+static func bigger(a: String, than: String) -> bool:
+	var names: Array = DesignLib.CLASSES.map(func(k): return k[0]) + [DesignLib.CLASS_BELOW]   # biggest first
+	return a in names and than in names and names.find(a) < names.find(than)
 
 
 ## "Goes: Medbay, 2 Cannons. Nothing back for it." Hull is only named if nothing else goes.
