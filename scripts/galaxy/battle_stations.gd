@@ -204,7 +204,10 @@ static func shell_words(base: Node, guns: Array) -> String:
 	var left := shells_left(base)
 	if left > mine.size() * SHELLS / 2:
 		return ""
-	return "HARD SHELLS LEFT: %d" % left if left > 0 else "HARD SHELLS GONE: PLAIN BOLTS, A QUARTER AS HARD"
+	if left > 0:
+		return "HARD SHELLS LEFT: %d" % left
+	# How they come back (vision, 29 Dec). Both roof guns are one seat: there is no other to change to.
+	return "HARD SHELLS GONE, PLAIN BOLTS: " + ("NEW ONES ONCE THE BIG SHIP IS GONE" if on(base, base.arena_node) else "REST THE GUN %d s FOR NEW ONES" % int(STAY))
 
 
 ## The weapon part i fires with just now.
