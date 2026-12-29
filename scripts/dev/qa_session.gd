@@ -8056,6 +8056,9 @@ func _m_defend(team: int) -> bool:
 			_m_homing = false
 			return true
 	var at_home: bool = s == null or ec.docked_base(s) != null
+	if at_home and _qa_opt("gun", "") != "" and _qa_opt("role", "") == "home" and await _m_base_gun(b):   # that person means to sit at that gun
+		_m_homing = false
+		return true
 	if at_home and not parked.is_empty() and (s == null or not _m_armed(s) or dear.call(parked[0]) > dear.call(s)):
 		var ok := await _m_take(parked[0].ship_id)
 		qa("defend_take", {"ship": parked[0].display_name(), "ok": ok, "after_call": roundi(now_s() - _m_call_at)})
@@ -8082,6 +8085,8 @@ func _m_defend(team: int) -> bool:
 ## the game's arrow would name, and shoot (ahead of the target) for half a minute.
 func _m_base_gun(b: Node) -> bool:
 	var good: Array = _reaching(b)
+	if _qa_opt("gun", "") in good:
+		good.push_front(_qa_opt("gun", ""))
 	if good.is_empty() and str(me().get("seat", "")).begins_with("gun") == false:
 		return false
 	if int(me().get("walk", 0)) != b.ship_id and not (int(me().get("ship", 0)) == b.ship_id and str(me().get("seat", "")).begins_with("gun")):
@@ -8509,7 +8514,15 @@ func _m_take(id: int) -> bool:
 	var p := _yard_panel()
 	var ok := false
 	var said := "no yard"
-	if p != null:
+	var dock: Array = [] if p == null else p._hits.filter(func(h): return h[1] is Callable and is_equal_approx(h[0].size.y, 34.0) and id in (h[1] as Callable).get_bound_arguments())
+	if not dock.is_empty():   # v0.23: a ship at my dock in a fight has its own row on top, 10 s on foot
+		said = "dock row, %s" % str(p.fly_said.get(id, ""))
+		await _click_at(p, dock[0][0])
+		var tk := now_s()
+		while now_s() - tk < 14.0 and int(me().get("ship", 0)) != id and (now_s() - tk < 1.5 or not me().get("over", []).is_empty()):
+			await _m_tick()
+		ok = int(me().get("ship", 0)) == id
+	elif p != null:
 		var all: Array = p.take_rows(arena, int(me().team), int(me().get("ship", 0)), arena.economy.view.snap.get("parked", []))
 		var k: int = all.find_custom(func(w): return id in w.ids)
 		said = "%d of %d" % [k + 1, all.size()]
@@ -13041,7 +13054,7 @@ func _rs_leg(tag: String, from: String, to: String, foe_s: float, kill: String) 
 				foe.hp[i] = foe.max_hp[i]
 			for i in s.shield_arc_hp.size():
 				s.shield_arc_hp[i] = 0.0
-			if arena.match_rules._bot_state.has(foe.ship_id):
+			if is_instance_valid(foe) and is_instance_valid(s) and arena.match_rules._bot_state.has(foe.ship_id):
 				arena.match_rules._bot_state[foe.ship_id].merge({"goal": "raid", "dest": s.global_position, "base": id, "at": 1e9}, true)
 		if kill == "all" and planned > 0 and planned < s.types.size() and now_s() - t0 > 3.0:
 			for i in s.types.size():
@@ -13609,3 +13622,581 @@ func scene_boardhush() -> void:
 		seen[who] = words.keys()
 		qa("hush", {"who": who, "words": words.keys()})
 	qa("hush", {"only_with_player": seen.player.filter(func(w): return not w in seen.empty and not w in seen.empty2), "only_empty": seen.empty.filter(func(w): return not w in seen.player and not w in seen.player2)})
+
+
+## Dart and a fresh Ranger side by side at my dock, an enemy Ranger shoots at us: from
+## the one into the other by the shipyard's own page. --qa-legs=over (to the end),
+## off (I walk away), far (from open space), boarder (one of theirs aboard mine).
+func scene_dockswap() -> void:
+	get_window().size = Vector2i(1280, 720)
+	var gx = arena.galaxy
+	var ec = arena.economy
+	var pid: int = multiplayer.get_unique_id()
+	var hb: Node = _base_of(int(me().team))
+	var home: int = int(ec.sys_of(hb))
+	ctl().said.connect(func(t): qa("said", {"text": str(t).replace("\n", " / ")}))
+	for leg in _qa_opt("legs", "over,off,far,boarder").split(","):
+		var from: Vector3 = Vector3(-60, hb.radius + 45.0, 0) if leg != "far" else Vector3(0, hb.radius + 2600.0, 0)
+		var s = await scene_ship("Dart", home, gx.local_of(hb.global_position) + from, Vector3.ZERO)
+		stock_ship(s)
+		var two: Node = arena.ships[arena.spawn_design(int(me().team), "Ranger", hb.global_position + Vector3(70, hb.radius + 45.0, 0), 0.0, 0, DesignLib.get_design("Ranger"), home)]
+		stock_ship(two)
+		await wait(3.0)
+		var foe: Node = arena.ships[arena.spawn_design(1 - int(me().team), "Ranger", s.global_position + Vector3(0, 90, 260), 0.0, 2, DesignLib.get_design("Ranger"), home)]
+		stock_ship(foe)
+		_foe_people(foe, s)
+		if leg == "boarder":
+			arena.crew[970] = {"team": 1 - int(s.team), "ship": 0, "seat": "", "walk": s.ship_id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}, "bot": [0, ""], "name": "Red"}
+			arena.avatar_pos[970] = [s.ship_id, Interior.tile_center(Interior.tiles(s).keys()[0]), 0.0]
+			arena._sync_crew.rpc(arena.crew)
+		var keep := func() -> void:
+			for o in [s, two, foe]:
+				if is_instance_valid(o) and o.alive:
+					for i in o.hp.size():
+						if not o.part_gone(i):
+							o.hp[i] = o.max_hp[i]
+			if is_instance_valid(foe) and is_instance_valid(s) and arena.match_rules._bot_state.has(foe.ship_id):
+				arena.match_rules._bot_state[foe.ship_id].merge({"goal": "raid", "dest": s.global_position, "base": s.ship_id, "at": 1e9}, true)
+		get_tree().physics_frame.connect(keep)
+		await wait(5.0)
+		await shot("ds_%s_helm" % leg)
+		qa("ds", {"leg": leg, "docked": ec.docked_base(s) != null, "fights": me().get("fights", []), "words": _screen_words().slice(0, 14)})
+		await tap(KEY_Y)
+		await wait(1.5)
+		await shot("ds_%s_yard" % leg)
+		var y := _yard_panel()
+		if y == null:
+			qa("ds", {"leg": leg, "yard": "does not open", "notice": ctl()._notice.text})
+		else:
+			var sid: int = two.ship_id
+			qa("ds", {"leg": leg, "take_said": y.take_said, "fly_said": y.fly_said if "fly_said" in y else "", "dock_ids": y._dock_ids if "_dock_ids" in y else ""})
+			var hit = null
+			for h in y._hits:
+				if h[1] is Callable and sid in (h[1] as Callable).get_bound_arguments():
+					hit = h[0]
+					break
+			if hit == null:
+				qa("ds", {"leg": leg, "row": "no row for the Ranger"})
+			else:
+				await _click_at(y, hit)
+			var t0 := now_s()
+			var last := ""
+			var pics := [1.0, 5.0, 9.0, 13.0]
+			var walked := false
+			while now_s() - t0 < 16.0:
+				await get_tree().physics_frame
+				var now := "%s ship %s walk %s over %s" % [me().get("seat", ""), arena.ships[me().ship].display_name() if arena.ships.has(int(me().get("ship", 0))) else "-", arena.ships[me().walk].display_name() if arena.ships.has(int(me().get("walk", 0))) else "-", str(me().get("over", "")).left(60)]
+				if now != last:
+					last = now
+					qa("ds", {"leg": leg, "s": snappedf(now_s() - t0, 0.1), "am": now, "notice": ctl()._notice.text if ctl()._notice.modulate.a > 0.5 else "", "yard_open": y.visible})
+				if not pics.is_empty() and now_s() - t0 > pics[0]:
+					await shot("ds_%s_%d" % [leg, pics.pop_front()])
+					qa("ds", {"leg": leg, "s": snappedf(now_s() - t0, 0.1), "words": _screen_words().filter(func(w): return w.length() > 6).slice(0, 12), "acts": str(ctl().walk_info.get("acts", [])).left(250), "job": ctl()._crew_overlay.job_said})
+				if leg == "off" and not walked and now_s() - t0 > 4.0 and int(me().get("walk", 0)) == hb.ship_id:
+					walked = true
+					if y.visible:
+						await tap(KEY_Y)
+					key(KEY_W, true)
+					await wait(1.5)
+					key(KEY_W, false)
+			if y.visible:
+				await tap(KEY_Y)
+		get_tree().physics_frame.disconnect(keep)
+		arena.crew.erase(970)
+		for o in [foe, two]:
+			if is_instance_valid(o) and int(me().get("ship", 0)) != o.ship_id:
+				arena.ships.erase(o.ship_id)
+				o.alive = false
+				o.queue_free()
+		await wait(12.0)
+
+
+## Hired crewmates seen in play: three aboard my Vanguard, I walk past them; then one
+## dies; then aboard an enemy ship with a paid crew.
+func scene_mates() -> void:
+	get_window().size = Vector2i(1280, 720)
+	var gx = arena.galaxy
+	var home: int = int(arena.economy.sys_of(_base_of(int(me().team))))
+	var at: Vector3 = gx.system(home).jumps.values()[0] * 0.9
+	var s = await scene_ship("Vanguard", home, at, at * 0.5)
+	stock_ship(s)
+	s.crew_drones = 3
+	await wait(0.3)
+	for g in range(3):
+		qa("mates", {"give": CrewDrones.give(arena, s, g, "gun%d" % (g + 1))})
+	await tap(Keybinds.key("man"))
+	await wait(1.5)
+	await shot("mates_up")
+	for g in (["gun1", "gun2", "gun3"] if _qa_opt("legs", "") != "foe" else []):
+		var t: Vector3i = Interior.seat_tile(s, g)
+		var near: Array = Interior.reachable(s, my_tile()).keys().filter(func(q): return q.y == t.y and Vector3(q - t).length() in [1.0, 2.0] and Interior.walkable(s, q))
+		if near.is_empty():
+			continue
+		if _qa_opt("legs", "") == "die":   # right beside it, no walk
+			ctl().teleport(Interior.tile_center(near[-1]))
+			await wait(0.5)
+		else:
+			await walk_to(near[-1], 30.0, "mates")
+		var d: Vector3 = Interior.tile_center(t) - ctl()._walk_pos
+		ctl()._walk_yaw = atan2(-d.x, -d.z)
+		await wait(1.0)
+		await shot("mates_%s" % g)
+		qa("mates", {"at": g, "words": _screen_words().filter(func(w): return w.length() > 5), "acts": str(ctl().walk_info.get("acts", [])).left(200)})
+	if _qa_opt("legs", "") == "die":
+		var tw0 := now_s()
+		while not "gun3" in Array(s.hand_seats) and now_s() - tw0 < 25.0:
+			await wait(0.5)
+		var near3: Array = Interior.reachable(s, my_tile()).keys().filter(func(q): return q.y == Interior.seat_tile(s, "gun3").y and Vector3(q - Interior.seat_tile(s, "gun3")).length() == 1.0 and Interior.walkable(s, q))
+		ctl().teleport(Interior.tile_center(near3[0]))
+		await wait(1.0)
+		await shot("mates_before")
+		arena.hurt_drone(s, "gun3", 9999.0)
+		for k in 6:
+			await wait(0.2 if k < 3 else 0.6)
+			await shot("mates_die_%d" % k)
+			qa("mates", {"k": k, "jobs": s.crew_jobs, "words": _screen_words().slice(0, 8)})
+			await wait(1.0)
+		s.fires = {Interior.seat_tile(s, "gun3"): 1.0}
+		await wait(3.0)
+		await shot("mates_fire")
+		return
+	var o: Node = arena.ships[arena.spawn_design(1 - int(me().team), "Vanguard", s.global_position + Vector3(150, 0, 0), 0.0, 3, DesignLib.get_design("Vanguard"), home)]
+	stock_ship(o)
+	o.crew_drones = 3
+	var tw := now_s()
+	while o.crew_jobs.size() < 3 and now_s() - tw < 8.0:
+		await wait(0.3)
+	qa("mates", {"foe_jobs": o.crew_jobs, "drones": o.crew_drones})
+	for g in range(3):
+		qa("mates", {"foe_give": CrewDrones.give(arena, o, g, "gun%d" % (g + 1))})
+	await wait(12.0)
+	qa("mates", {"foe_at": o.hand_seats, "jobs": o.crew_jobs})
+	var pid: int = multiplayer.get_unique_id()
+	var gt: Vector3i = Interior.seat_tile(o, "gun1")
+	var spots: Array = Interior.reachable(o, gt).keys().filter(func(q): return q.y == gt.y and Vector3(q - gt).length() in [2.0, 3.0] and Interior.walkable(o, q))
+	arena.crew[pid].merge({"ship": 0, "seat": "", "walk": o.ship_id, "dead": 0.0, "hp": Defs.CREW_HP}, true)
+	arena._sync_crew.rpc(arena.crew)
+	await wait(0.5)
+	ctl().teleport(Interior.tile_center(spots[-1]))
+	var d2: Vector3 = Interior.tile_center(gt) - Interior.tile_center(spots[-1])
+	ctl()._walk_yaw = atan2(-d2.x, -d2.z)
+	for k in 9:
+		await wait(1.0)
+		qa("mates", {"k": k, "foe_hp": o.crew_hp, "me": me().get("hp", -1), "words": _screen_words().slice(0, 8), "acts": str(ctl().walk_info.get("acts", [])).left(200)})
+		await shot("mates_enemy_%d" % k)
+		if k in [1, 2, 3, 4]:
+			for n in 6:
+				ctl()._walk_yaw = atan2(-d2.x, -d2.z)
+				await click(MOUSE_BUTTON_LEFT)
+				await wait(0.35)
+
+
+## The three contracts of the Exchange by hand: read the page, load, fly in, get paid.
+## --qa-legs=deliver,bounty,survey
+func scene_contracts() -> void:
+	get_window().size = Vector2i(1280, 720)
+	var gx = arena.galaxy
+	var m = arena.economy.merchants
+	var st: Dictionary = m.stations[0]
+	var sys: int = st.sys
+	var team: int = int(me().team)
+	ctl().said.connect(func(t): qa("said", {"text": str(t).replace("\n", " / ")}))
+	qa("ct", {"board": st.quests.map(func(q): return [q.kind, q.text, q.reward]), "home_sys": arena.economy.sys_of(_base_of(team)), "at": sys, "dict": str(st).left(700)})
+	for leg in _qa_opt("legs", "deliver,bounty,survey").split(","):
+		var q: Dictionary = {}
+		for k in 60:
+			var fit: Array = st.quests.filter(func(o): return o.kind == leg)
+			if not fit.is_empty():
+				q = fit[0]
+				break
+			while st.quests.size() > 1:
+				st.quests.pop_back()
+			st.quests.append(m._new_quest(0, arena.economy.time))
+		if q.is_empty():
+			qa("ct", {"leg": leg, "none": true})
+			continue
+		var pos: Vector3 = _station_spot(st)
+		var from: Vector3 = pos + Vector3(0, 60, 2600.0 if leg != "bounty" else 500.0)
+		var to: int = sys if leg != "survey" else int(q.sys)
+		var s: Node
+		if leg == "survey":
+			s = await scene_ship("Ranger", to, gx.system(to).jumps.values()[0] * 0.9, Vector3.ZERO)
+		else:
+			s = await scene_ship("Ranger", sys, from, pos)
+		stock_ship(s)
+		var bank0: float = m.team_scrip(team)
+		if leg == "deliver":
+			for j in 6:
+				Storage.current.put(s, q.item, q.n - Storage.current.count(s, q.item))
+			qa("ct", {"leg": leg, "text": q.text, "reward": q.reward, "aboard": Storage.current.count(s, q.item)})
+		await wait(1.0)
+		await tap(KEY_M)
+		await wait(1.0)
+		await shot("ct_%s_map" % leg)
+		await tap(KEY_M)
+		await wait(0.3)
+		await tap(KEY_M)
+		await wait(0.6)
+		await shot("ct_%s_start" % leg)
+		var t0 := now_s()
+		var pics := 0
+		while now_s() - t0 < (150.0 if leg != "bounty" else 420.0) and q in st.quests and is_instance_valid(s) and s.alive:
+			var goal: Vector3 = gx.to_world(sys, pos)
+			var foe: Node = null
+			if leg == "bounty":
+				for id in arena.ships:
+					var o = arena.ships[id]
+					if o.alive and arena.get_node("Pirates")._info.has(id) and arena.economy.sys_of(o) == sys and (foe == null or o.global_position.distance_to(s.global_position) < foe.global_position.distance_to(s.global_position)):
+						foe = o
+				if foe != null:
+					goal = foe.global_position
+			if leg != "survey":
+				cruise_toward(goal)
+				var d: float = s.global_position.distance_to(goal)
+				key(KEY_W, d > (240.0 if leg == "deliver" else 300.0))
+				key(KEY_S, d < 180.0)
+				if foe != null and d < 700.0:
+					if Engine.get_physics_frames() % 8 == 0:
+						await click(MOUSE_BUTTON_LEFT)
+			await get_tree().physics_frame
+			if now_s() - t0 > 8.0 * (pics + 1) and pics < 2:
+				pics += 1
+				await shot("ct_%s_way%d" % [leg, pics])
+		for k in [KEY_W, KEY_S]:
+			key(k, false)
+		qa("ct", {"leg": leg, "done": not q in st.quests, "s": snappedf(now_s() - t0, 0.1), "paid": m.team_scrip(team) - bank0, "reward": q.reward, "words": _screen_words().slice(0, 14)})
+		await wait(0.6)
+		await shot("ct_%s_paid" % leg)
+		await wait(2.0)
+		qa("ct", {"leg": leg, "words2": _screen_words().slice(0, 14)})
+
+
+func _station_spot(st: Dictionary) -> Vector3:
+	return arena.galaxy.local_of(st.pos)
+
+
+## Growing a ship at the dock while other things happen there. --qa-legs=
+## print (a Wayfarer printed by hand beside it), short (the same, half the metal),
+## pal (a second person changes their own Dart, then calls mine off), raid (two Rangers
+## come during the work and I shoot from the helm).
+func scene_growbeside() -> void:
+	get_window().size = Vector2i(1280, 720)
+	ctl().said.connect(func(t): qa("said", {"leg": _rs_tag, "text": str(t).replace("\n", " / ")}))
+	var ec = arena.economy
+	var gx = arena.galaxy
+	var team: int = int(me().team)
+	var y: Node = ec.yard_of(team)
+	var R = load("res://scripts/economy/refit_yard.gd")
+	for tag in _qa_opt("legs", "print,short,pal,raid").split(","):
+		_rs_tag = tag
+		_rs_seen = {}
+		ec.prints.clear()
+		ec.set_materials(y, {"ferrite": 2500.0 if tag != "short" else 420.0, "volatiles": 700.0 if tag != "short" else 110.0})
+		var up: Vector3 = Vector3(0, y.radius + 45.0, 0)
+		var s = await scene_ship("Ranger" if not tag.begins_with("raid") else "Dart", int(ec.sys_of(y)), gx.local_of(y.global_position) + up, Vector3.ZERO)
+		stock_ship(s)
+		var id: int = s.ship_id
+		await wait(2.0)
+		var before: Array = arena.ships.keys()
+		var why: String = "" if tag == "raidstill" else R.call("order", ec, multiplayer.get_unique_id(), id, _gb_more(s.design) if tag != "raid" else DesignLib.get_design("Wayfarer").duplicate(true))
+		qa("gb", {"leg": tag, "ordered": why if why != "" else "yes"})
+		var two := 0
+		if tag in ["print", "short"]:
+			await _m_yard("Wayfarer")
+		if tag == "pal":
+			var d: Node = arena.ships[arena.spawn_design(team, "Dart", y.global_position + up + Vector3(70, 0, 0), 0.0, 0, DesignLib.get_design("Dart"), int(s.system))]
+			stock_ship(d)
+			two = d.ship_id
+			Net.players[960] = "Rita"
+			arena.crew[960] = {"team": team, "ship": two, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}, "name": "Rita"}
+			arena._sync_crew.rpc(arena.crew)
+			await wait(1.5)
+			qa("gb", {"leg": tag, "Rita_orders": R.call("order", ec, 960, two, DesignLib.get_design("Wayfarer").duplicate(true)), "Rita_same_ship": R.call("order", ec, 960, id, _gb_more(arena.ships[id].design))})
+		var foes := []
+		var t0 := now_s()
+		var last := -9.0
+		var close := 9999.0
+		var was := ""
+		var pics := 0
+		var called := false
+		var lost := false
+		while now_s() - t0 < 170.0:
+			await get_tree().physics_frame
+			s = arena.ships.get(id)
+			if s == null or not is_instance_valid(s) or not s.alive:
+				lost = true
+				break
+			for o in arena.ships.values():
+				if o != s and is_instance_valid(o) and o.alive and o.team == team and not ec.is_base(o) and not before.has(o.ship_id):
+					close = minf(close, o.global_position.distance_to(s.global_position) - o.radius - s.radius)
+			var planned: int = Array(s.ghost).count(1) + Array(s.ghost).count(true)
+			if tag.begins_with("raid") and foes.is_empty() and (planned > 0 or tag == "raidstill"):
+				for k in 2:
+					var f: Node = arena.ships[arena.spawn_design(1 - team, "Ranger", s.global_position + Vector3(-60 + 120 * k, 120, 650), 0.0, 2, DesignLib.get_design("Ranger"), int(s.system))]
+					stock_ship(f)
+					_foe_people(f, s)
+					foes.append(f)
+				if not ctl().pilot_locked():
+					await click(MOUSE_BUTTON_RIGHT)
+			for f in foes:
+				if is_instance_valid(f) and f.alive and arena.match_rules._bot_state.has(f.ship_id):
+					arena.match_rules._bot_state[f.ship_id].merge({"goal": "raid", "dest": s.global_position, "base": id, "at": 1e9}, true)
+			if tag.begins_with("raid") and Engine.get_physics_frames() % 10 == 0 and not foes.is_empty() and str(me().get("seat", "")) == "helm":
+				for f in foes:
+					if is_instance_valid(f) and f.alive:
+						steer_to(f.global_position)
+						break
+				await click(MOUSE_BUTTON_LEFT)
+			if tag == "pal" and not called and now_s() - t0 > 14.0:
+				called = true
+				qa("gb", {"leg": tag, "Rita_calls_mine_off": R.call("call_off", ec, 960, id), "planned": planned})
+			if now_s() - last > 1.0:
+				last = now_s()
+				_rs_words()
+				var jobs: Array = ec.prints.map(func(j): return "%s%s" % [j.get("design", j.get("name", "?")) if j.get("design") is String else str(j.get("name", "?")), " refit" if j.has("refit") else ""])
+				var now := "%s planned %d of %d hull %.1f" % [jobs, planned, s.types.size(), s.health_fraction()]
+				if now != was:
+					was = now
+					qa("gb", {"leg": tag, "s": snappedf(now_s() - t0, 0.1), "now": now, "store": ec.team_refined(team), "foes": foes.map(func(f): return snappedf(f.health_fraction(), 0.1) if is_instance_valid(f) and f.alive else 0), "ships": arena.ships.values().filter(func(o): return o.team == team and o.alive).map(func(o): return "%s %.2f" % [o.display_name(), o.health_fraction()])})
+				if pics < 5 and now_s() - t0 > 6.0 * pics + 3.0:
+					pics += 1
+					await shot("gb_%s_%d" % [tag, pics])
+				if ec.prints.is_empty() and planned == 0 and tag != "raidstill" and now_s() - t0 > 12.0 and (foes.is_empty() or foes.all(func(f): return not is_instance_valid(f) or not f.alive) or now_s() - t0 > 90.0):
+					break
+		qa("gb", {"leg": tag, "END": "LOST" if lost else "alive", "s": snappedf(now_s() - t0, 0.1), "nearest_new_ship_gap_m": snappedf(close, 0.1), "my_seat": str(me().get("seat", "")), "prints_left": ec.prints.size(), "ship": s.display_name() if not lost else "", "of": s.types.size() if not lost else 0})
+		await wait(3.0)
+		qa("gb", {"leg": tag, "3 s later": ec.prints.size(), "store": ec.team_refined(team)})
+		await shot("gb_%s_end" % tag)
+		for f in foes:
+			if is_instance_valid(f) and f.alive:
+				arena.ships.erase(f.ship_id)
+				f.alive = false
+				f.queue_free()
+		arena.crew.erase(960)
+		for o in arena.ships.values():   # room for the next one
+			if o.team == team and o.alive and not ec.is_base(o) and not o.ship_id == int(me().get("ship", 0)):
+				o.global_position += Vector3(0, 6000, 0)
+		await wait(2.0)
+
+
+func _gb_more(design: Dictionary) -> Dictionary:
+	var d: Dictionary = DesignLib.normalize(design.duplicate(true))
+	var own := {}
+	for c in d.cells:
+		for p in DesignLib.covered(c):
+			own[p] = true
+	var n := 0
+	for p: Vector3i in own.keys():
+		var q := p + Vector3i(1, 0, 0)
+		if n < 10 and p.y == 0 and not own.has(q) and p.x > 0:
+			var c: Array = (d.cells[0] as Array).duplicate(true)
+			c[0] = "cargo"
+			c[1] = q.x
+			c[2] = q.y
+			c[3] = q.z
+			d.cells.append(c)
+			n += 1
+	return d
+
+
+## Sitting at the Outpost's roof guns (GUN 3), real mouse. --qa-legs=small (three Rangers
+## raid), frig (a Vanguard held at 800 m, a part marked in the target window, then at
+## 520 m), far (a Ranger held at 760 m, then 560). I aim ahead like a person.
+func scene_roofseat() -> void:
+	get_window().size = Vector2i(1280, 720)
+	var team: int = int(me().team)
+	var b := _base_of(team)
+	ctl().said.connect(func(t): qa("said", {"text": str(t).replace("\n", " / ")}))
+	var gun: String = _qa_opt("gun", "gun3")
+	arena._put_in_seat(multiplayer.get_unique_id(), b.ship_id, gun)
+	arena._sync_crew.rpc(arena.crew)
+	await wait(2.0)
+	await shot("roof_sit")
+	for leg in _qa_opt("legs", "small,frig,far").split(","):
+		_rs_seen = {}
+		_rs_tag = leg
+		var foes := []
+		for k in (3 if leg == "small" else 1):
+			var design := "Vanguard" if leg == "frig" else "Ranger"
+			var f: Node = arena.ships[arena.spawn_design(1 - team, design, b.global_position + Vector3(-150 + 150 * k, 260, -1100 if leg == "small" else -800), 0.0, 5 if leg == "frig" else 2, DesignLib.get_design(design), int(b.system))]
+			stock_ship(f)
+			_foe_people(f, b)
+			foes.append(f)
+		var t0 := now_s()
+		var line := "?"
+		var pics := 0
+		var hold := [800.0, 520.0] if leg == "frig" else [760.0, 560.0]
+		var marked := false
+		var hits := {}
+		var v0: int = ctl()._volley
+		var drawn := -1
+		var ticks := 0
+		var old := foes.map(func(f): return f.health_fraction())
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		var secs: float = 150.0 if leg == "small" else 60.0
+		while now_s() - t0 < secs and b.alive and foes.any(func(f): return is_instance_valid(f) and f.alive):
+			await get_tree().physics_frame
+			var live: Array = foes.filter(func(f): return is_instance_valid(f) and f.alive)
+			if live.is_empty():
+				break
+			for f in live:
+				if leg == "small" and arena.match_rules._bot_state.has(f.ship_id):
+					arena.match_rules._bot_state[f.ship_id].merge({"goal": "raid", "dest": b.global_position, "base": b.ship_id, "at": 1e9}, true)
+				elif leg != "small":
+					var d: float = hold[0] if now_s() - t0 < 16.0 else hold[1]
+					var w: Vector3 = b.global_position + Vector3(sin(now_s() * 0.12) * 0.35, 0.33, -1.0).normalized() * d
+					f.velocity = (w - f.global_position).limit_length(1.0) * 12.0 if f.global_position.distance_to(w) < 40.0 else Vector3.ZERO
+					if f.global_position.distance_to(w) >= 40.0:
+						f.global_position = w
+			live.sort_custom(func(x, z): return x.global_position.distance_to(b.global_position) < z.global_position.distance_to(b.global_position))
+			var foe: Node = live[0]
+			if leg != "small" and not marked and now_s() - t0 > 6.0 and b.target_id == foe.ship_id:
+				marked = true
+				await _roof_mark(b, foe, leg)
+				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+			if leg == "small" and not marked and now_s() - t0 > 40.0 and b.target_id != 0:
+				marked = true
+				await _roof_mark(b, arena.ships.get(b.target_id), leg)
+				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+			var turret: Vector3 = ctl()._turret_pos(b, gun)
+			var p: Vector3 = foe.global_position + foe.velocity * (turret.distance_to(foe.global_position) / 480.0)
+			var ld: Vector3 = (b.global_basis.inverse() * (p - turret)).normalized()
+			var dy := wrapf(atan2(-ld.x, -ld.z) - ctl()._aim_yaw, -PI, PI)
+			var dp: float = asin(clampf(ld.y, -1.0, 1.0)) - ctl()._aim_pitch
+			ticks += 1
+			if Engine.get_process_frames() != drawn:
+				drawn = Engine.get_process_frames()
+				var e := InputEventMouseMotion.new()
+				e.relative = Vector2(-dy / ctl().AIM_SENS, -dp / ctl().AIM_SENS).limit_length(8.0 * ticks)
+				Input.parse_input_event(e)
+				ticks = 0
+			if absf(dy) + absf(dp) < 0.05 and b.seat_full_charge(gun) >= 0.99 and Engine.get_physics_frames() % 6 == 0:
+				await click(MOUSE_BUTTON_LEFT)
+			var gs := get_tree().root.find_children("*", "GunSight", true, false)
+			var far := ""
+			for n in get_tree().root.find_children("*", "", true, false):
+				if n.get_script() != null and "far_said" in n:
+					far = str(n.far_said) + "|" + str(n.arc_said)
+					break
+			var now := "%s | target %d m part %d" % [far, roundi(foe.global_position.distance_to(b.global_position) / 50.0) * 50, b.target_module]
+			if now.get_slice("|", 0) + str(b.target_module) != line:
+				line = now.get_slice("|", 0) + str(b.target_module)
+				qa("roof", {"leg": leg, "s": snappedf(now_s() - t0, 0.1), "line": now, "target": b.target_id == foe.ship_id})
+			_rs_words() if Engine.get_physics_frames() % 60 == 0 else null
+			if pics < 9 and now_s() - t0 > pics * (secs / 9.0) + 4.0:
+				pics += 1
+				qa("roof", {"leg": leg, "s": snappedf(now_s() - t0, 0.1), "m": roundi(foe.global_position.distance_to(b.global_position)), "volleys": ctl()._volley - v0, "foes": foes.map(func(f): return snappedf(f.health_fraction(), 0.02) if is_instance_valid(f) and f.alive else 0), "marked_part_hp": snappedf(foe.hp[b.target_module], 1.0) if b.target_module >= 0 and b.target_id == foe.ship_id else -1, "part": foe.types[b.target_module] if b.target_module >= 0 and b.target_id == foe.ship_id else "", "off": snappedf(absf(dy) + absf(dp), 0.01), "base": snappedf(b.health_fraction(), 0.01), "seat": me().get("seat", "")})
+				qa("roof_win", {"pov": Clarity.gun_pov, "informed": Clarity.informed, "tab": Input.is_key_pressed(KEY_TAB), "rect": str(ctl()._split._rects[1]), "low": ctl()._split._card_low, "vs": str(ctl()._split.get_viewport().get_visible_rect().size), "zoom": ctl().get("_zoom_held") if "_zoom_held" in ctl() else ""})
+				await shot("roof_%s_%d" % [leg, pics])
+		qa("roof", {"leg": leg, "END_s": snappedf(now_s() - t0, 0.1), "volleys": ctl()._volley - v0, "foes": foes.map(func(f): return snappedf(f.health_fraction(), 0.02) if is_instance_valid(f) and f.alive else 0), "base": snappedf(b.health_fraction(), 0.01)})
+		for f in foes:
+			if is_instance_valid(f) and f.alive:
+				arena.ships.erase(f.ship_id)
+				f.alive = false
+				f.queue_free()
+		await wait(3.0)
+
+
+## Points at the target window with TAB held and clicks a part there, then the right button at the ship itself.
+func _roof_mark(b: Node, foe: Node, leg: String) -> void:
+	await tap(KEY_Z)   # the window view, where a gunner marks
+	await wait(0.8)
+	await shot("roof_%s_point" % leg)
+	var said := []
+	for k in 6:
+		var rc: Rect2 = ctl()._split._rects[1]
+		if rc.size.x < 10.0:
+			break
+		var at: Vector2 = rc.get_center() + Vector2([0, 14, -14, 24, -24, 0][k], [0, 6, -6, 0, 8, 14][k])
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		Input.warp_mouse(at)
+		var m := InputEventMouseMotion.new()
+		m.position = at
+		m.global_position = at
+		Input.parse_input_event(m)
+		await wait(0.4)
+		var over: int = ctl()._split.hover_tile
+		var e := InputEventMouseButton.new()
+		e.button_index = MOUSE_BUTTON_RIGHT
+		e.position = at
+		e.global_position = at
+		e.pressed = true
+		Input.parse_input_event(e)
+		await frames(2)
+		var u := e.duplicate()
+		u.pressed = false
+		Input.parse_input_event(u)
+		await wait(0.5)
+		said.append([over, b.target_module])
+		if over >= 0 and b.target_module == over:
+			break
+	qa("roof", {"leg": leg, "tries [under the cursor, marked]": said, "part": foe.types[b.target_module] if foe != null and b.target_module >= 0 else "", "card": str(ctl()._split._rects[1]), "words": _screen_words().slice(0, 25)})
+	await shot("roof_%s_marked" % leg)
+	await tap(KEY_Z)
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	await wait(0.4)
+	qa("roof", {"leg": leg, "back in the gun view, mark": b.target_module})
+
+
+
+## A docked Ranger under fire, I sit at its gun (--qa-legs=gun) or stand in the gun room
+## (room). The dock's arm puts parts back meanwhile: what hurts me, how often?
+func scene_dockarm() -> void:
+	get_window().size = Vector2i(1280, 720)
+	ctl().said.connect(func(t): qa("said", {"leg": _rs_tag, "text": str(t).replace("\n", " / ")}))
+	var ec = arena.economy
+	var team: int = int(me().team)
+	var pid: int = multiplayer.get_unique_id()
+	var y: Node = ec.yard_of(team)
+	for tag in _qa_opt("legs", "gun,room").split(","):
+		_rs_tag = tag
+		ec.set_materials(y, {"ferrite": 2500.0, "volatiles": 700.0})
+		var s = await scene_ship("Ranger", int(ec.sys_of(y)), arena.galaxy.local_of(y.global_position) + Vector3(0, y.radius + 45.0, 0), Vector3.ZERO)
+		stock_ship(s)
+		var seat: String = s.seats().filter(func(x): return str(x).begins_with("gun"))[0]
+		if tag == "gun":
+			arena._put_in_seat(pid, s.ship_id, seat)
+		else:
+			arena._put_on_foot(pid, s.ship_id, Interior.tile_center(Interior.nearest_walkable(s, Interior.seat_tile(s, seat))))
+		arena._sync_crew.rpc(arena.crew)
+		await wait(1.0)
+		var f: Node = arena.ships[arena.spawn_design(1 - team, "Ranger", s.global_position + Vector3(0, 90, 330), 0.0, 2, DesignLib.get_design("Ranger"), int(s.system))]
+		stock_ship(f)
+		_foe_people(f, s)
+		var t0 := now_s()
+		var hp := 100.0
+		var broke := {}
+		var stood := {}
+		var hurts := []
+		var core: Array = range(s.types.size()).filter(func(i): return s.types[i] in Defs.BRAINS or Defs.family(s.types[i]) == "reactor")
+		var over := "still alive"
+		while now_s() - t0 < 90.0:
+			await get_tree().physics_frame
+			if not is_instance_valid(s) or not s.alive:
+				over = "ship lost"
+				break
+			for i in core:   # only the rooms count, the ship itself stays
+				s.hp[i] = s.max_hp[i]
+			for i in f.hp.size():
+				f.hp[i] = f.max_hp[i]
+			if arena.match_rules._bot_state.has(f.ship_id):
+				arena.match_rules._bot_state[f.ship_id].merge({"goal": "raid", "dest": s.global_position, "base": s.ship_id, "at": 1e9}, true)
+			for i in s.types.size():
+				var up: bool = s.hp[i] > 0.0 and not s.part_gone(i)
+				if not up and stood.get(i, true):
+					broke[i] = broke.get(i, 0) + 1
+				stood[i] = up
+			var h: float = float(me().get("hp", 0.0))
+			if h < hp - 0.5:
+				hurts.append([snappedf(now_s() - t0, 0.1), roundi(hp - h)])
+			hp = h
+			if float(me().get("dead", 0.0)) > 0.0:
+				over = "I died: %s" % str(me().get("why", ""))
+				break
+		qa("arm", {"leg": tag, "over": over, "s": snappedf(now_s() - t0, 0.1), "hurts": hurts.slice(0, 30), "broke_twice_or_more": broke.values().filter(func(n): return n > 1).size(), "most": broke.values().max() if not broke.is_empty() else 0, "hp": hp, "my_room_broke": broke.get(Interior.seat_part(s, seat), 0) if is_instance_valid(s) else -1})
+		arena.ships.erase(f.ship_id)
+		f.alive = false
+		f.queue_free()
+		if is_instance_valid(s) and s.alive:
+			s.global_position += Vector3(0, 6000, 0)
+		await wait(35.0 if float(me().get("dead", 0.0)) > 0.0 else 3.0)
