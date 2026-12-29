@@ -679,9 +679,11 @@ func cure(s: Node, t: Vector3i) -> Array:
 		if why.begins_with("FIRE"):
 			return ["FIRE", on[0], leak[1]]
 	if why.begins_with("NO AIR IS COMING"):
-		for fam in ["reactor", "o2"]:
+		for fam in ["reactor", "o2", "brain"]:
+			if fam == "brain" and "o2" in s.types:   # only without a generator the command seat makes the air
+				break
 			for i in s.types.size():
-				if Defs.family(s.types[i]) == fam and s.hp[i] <= 0.0 and not s.ghost[i] and not s.part_gone(i) and _can_reach(s, i, reach):
+				if (s.types[i] in Defs.BRAINS if fam == "brain" else Defs.family(s.types[i]) == fam) and s.hp[i] <= 0.0 and not s.ghost[i] and not s.part_gone(i) and _can_reach(s, i, reach):
 					return ["BROKEN", i, s.cells[i]]
 	return []
 

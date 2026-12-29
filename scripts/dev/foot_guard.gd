@@ -68,7 +68,7 @@ func _run() -> void:
 		_size = size
 		get_window().size = size
 		await _wait(0.3)
-		for part: Callable in [_one_name, _plate_at_once, _arrows, _over_tip, _way_out, _stays_chosen, _airless_helm, _never_deadly, _way_shut, _fetch_stands, _fetch_rounds, _nobody_flies, _one_order, _two_orders, _one_goal, _shares, _mend_now, _idle_gun, _sits_again, _boarder_down, _boarder_breaks, _ahead, _below, _health_line, _hunted, _rows, _free_gun, _true_ways]:   # the last breaks the ship
+		for part: Callable in [_one_name, _wake_no_air, _plate_at_once, _arrows, _over_tip, _way_out, _stays_chosen, _airless_helm, _never_deadly, _way_shut, _fetch_stands, _fetch_rounds, _nobody_flies, _one_order, _two_orders, _one_goal, _shares, _mend_now, _idle_gun, _sits_again, _boarder_down, _boarder_breaks, _ahead, _below, _health_line, _hunted, _rows, _free_gun, _true_ways]:   # the last breaks the ship
 			if part_only != "" and not String(part.get_method()) in part_only.split(","):
 				continue
 			if bad == "":
@@ -538,6 +538,48 @@ func _stays_chosen() -> String:
 
 ## A cockpit without air in a fight: the order outside is one the plate inside
 ## does not take back (QA r54: in and out nine times until the ship was dead).
+## Awake in a room without air: to air first, however fit you are; none anywhere:
+## said, with what brings it back, and the arrow leads there (vision, 29 Dec).
+func _wake_no_air() -> String:
+	var air: Dictionary = _me.air.duplicate()
+	var hp: Array = _me.hp.duplicate()
+	var bad := ""
+	for case: Array in [["air_near", "", LEAVES], ["no_power", "reactor", "no room has air. "], ["no_o2", "o2", "no room has air. "], ["hole", "", "no room has air: seal the hull breach"]]:
+		var here := _far_spot()
+		arena.crew[1].dead = 1.0
+		await _wait(0.3)
+		arena._put_on_foot(1, _me.ship_id, ShipInterior.tile_center(here))
+		arena.crew[1].dead = 0.0
+		arena.crew[1].hp = Defs.CREW_HP
+		arena._sync_crew.rpc(arena.crew)
+		var stand := func(secs: float) -> void:
+			for k in ceili(secs / 0.05):
+				for i in _me.types.size():
+					_me.hp[i] = 0.0 if case[1] != "" and Defs.family(_me.types[i]) == case[1] else hp[i]
+				_me.breaches = {here: 0.0} if case[1] == "" else {}
+				for q: Vector3i in ShipInterior.tiles(_me):
+					_me.air[q] = 3.0 if case[0] != "air_near" or Hazards.same_room(_me, here, q) else 100.0
+				await _wait(0.05)
+		await stand.call(0.8)
+		await _snap("wake_" + case[0])
+		var said: Array = ctl.walk_hud.air_drawn
+		print("[wake] %s: %s | arrow '%s'" % [case[0], said, over.job_said])
+		if bad == "" and (said.size() != 4 or not str(said[0]).begins_with("NO AIR HERE: you last ") or not str(said[1][1]).begins_with(case[2])):
+			bad = "awake without air, %s: the plate says %s" % [case[0], said]
+		if bad == "" and over.job_said.begins_with("AIR") != (case[0] == "air_near"):
+			bad = "awake without air, %s: the arrow says '%s'" % [case[0], over.job_said]
+		for i in _me.types.size():
+			_me.hp[i] = hp[i]
+		_me.breaches = {}
+		_me.air = air.duplicate()
+		await _wait(0.2)
+		if bad == "" and ctl.walk_hud.woke:
+			bad = "in good air again it still counts as just awake"
+	return bad
+
+
+const LEAVES := "leave: follow the arrow"
+
 func _airless_helm() -> String:
 	var hud: Control = ctl.walk_hud
 	hud._i_flew = 0
