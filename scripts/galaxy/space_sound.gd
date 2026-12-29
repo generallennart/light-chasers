@@ -297,6 +297,9 @@ func _drive(bed: String, lvl: float, L: Vector3, src: Vector3, pitch: float) -> 
 ## hears the bed.
 func _star_turns(L: Vector3) -> void:
 	var ph := _ph()
+	for sys: int in _turning.keys():
+		if not ph.seeds.has(sys):
+			_turning.erase(sys)   # healed or a new match: the next seed is heard again
 	for sys: int in ph.seeds:
 		var s: Dictionary = galaxy.system(sys)
 		var p: float = ph.seed_progress(s)

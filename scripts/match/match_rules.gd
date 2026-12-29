@@ -218,7 +218,7 @@ func _core_sound(t: int, near: String, news := "", good := -1, bad := -1, only :
 			_core_heard.rpc_id(peer, near, c.get("pos", Vector3.ZERO), int(c.get("sys", -1)), news, good, bad)
 
 
-## Host: its owners have their Core aboard again. had = the team that held it (-1 =
+## Host: its owners carry their Core off on foot. had = the team that held it (-1 =
 ## none did): to them one was taken, to its owners it is good news (vision, 29 Dec).
 func _got_back(t: int, near: String, had: int) -> void:
 	if had >= 0:
@@ -1421,12 +1421,17 @@ func _try_pickup(t: int) -> void:
 	if best.team == t:
 		c.state = "carried"
 		c.carrier = best.ship_id
-		_got_back(t, "core_grab", int(c.holder))
-		if c.holder >= 0:
-			for peer in arena.crew:
-				var own: bool = _peer_team(peer) == t
-				arena._tile_notice_to(peer, "CORE", "Your team has its Core back. It is off enemy maps." if own \
-						else "%s retook their Core. It is off your maps." % Clarity.TEAM_NAMES[t % 4])
+		# To whoever had it last one was taken, to its owners it is good news.
+		_core_sound(t, "core_grab", "core_taken", t, int(c.holder) if c.holder >= 0 else int(_taker.get(t, -1)))
+		# Whoever read that it was loose or stolen reads that this is over (vision, 29 Dec).
+		told_all += 1
+		for of in teams:
+			_told_at[of] = clock
+		for peer in arena.crew:
+			var say := CoreWords.back(t, -1 if arena.team_out(_peer_team(peer)) else _peer_team(peer), c.holder >= 0)
+			arena._tile_notice_to(peer, "CORE", say)
+		if arena.crew.is_empty():
+			print("[match] CORE: %s" % CoreWords.back(t, -1, c.holder >= 0))
 		c.holder = -1
 		c.countdown = countdown_time()
 		return
@@ -4018,10 +4023,13 @@ func run_core_hide_test() -> void:
 	if cores_for(0)[t].state != "dropped" or not reveal_pos.has(t):
 		return fail.call("a loose Core must show to everyone")
 	# Its own team picks it up by touching it: gone from enemy eyes at once.
+	var loose := told_all
 	own.global_position = c.pos
 	await get_tree().create_timer(1.0).timeout
 	if c.state != "carried" or c.carrier != own_id:
 		return fail.call("setup: the owner did not pick it up (%s)" % c.state)
+	if told_all != loose + 2:   # its sound and its line
+		return fail.call("everybody read that the Core was loose, but not that its owners have it back (%d of 2 told)" % (told_all - loose))
 	var until := clock + 65.0   # past the next minute's reveal
 	while clock < until:
 		var leak := _core_leak(0, t)
@@ -5554,7 +5562,7 @@ func run_bots_gather_test() -> void:
 	# One armed ship at the Outpost, so that it does not count as beaten.
 	arena.spawn_ship_at(1, "Dart", DesignLib.get_design("Dart"), b.global_position + Vector3(0, 0, 400), 0.0, sys)
 	var t0 := clock
-	while clock - t0 < 400.0:
+	while clock - t0 < 120.0:
 		await get_tree().physics_frame
 		var d := fleet.map(func(o): return o.global_position.distance_to(b.global_position) if is_instance_valid(o) and o.alive else INF)
 		if d.min() < 3000.0:
@@ -7107,13 +7115,10 @@ func _led_group_check(verbose := false) -> String:
 	var pir: Node = arena.get_node_or_null("Pirates")
 	if pir == null:
 		return ""
-	var sid := -1
-	for sy in galaxy.data.systems:
-		if not galaxy.no_entry(sy.id) and not sy.has("tangle"):
-			sid = sy.id
-			break
-	if sid < 0:
+	var open: Array = galaxy.data.systems.filter(func(sy): return not galaxy.no_entry(sy.id) and not sy.has("tangle")).map(func(sy): return int(sy.id))
+	if open.is_empty():
 		return ""
+	var sid: int = open[0]
 	var at: Vector3 = galaxy.to_world(sid, Vector3(3500, 300, 0))
 	var prey = arena.ships.get(arena.spawn_design(0, "Vanguard", at, 0.0, 0, {}, sid))
 	prey.set_meta("bots_gone", true)
@@ -7124,12 +7129,14 @@ func _led_group_check(verbose := false) -> String:
 	# Somewhere with a straight way in: no cloud, star or rock to go round.
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7
-	for k in 400:
+	for k in 400 * open.size():   # some homes are cloud from rim to rim
+		sid = open[k / 400]
 		at = galaxy.to_world(sid, GalaxyGen._disc_point(rng, 1500.0, GalaxyGen.radius_of(galaxy.system(sid)) * 0.8))
 		var from := at + Vector3(0, 0, 2000)
 		galaxy.place(arena.ships[ids[0]], sid, from)
 		if galaxy.way_round(arena.ships[ids[0]], at) == at and galaxy.safe_detour(from, at, 400.0, sid) == at and galaxy.nearest_jump(at, sid)[1] > 5000.0 \
-				and arena.rocks_near(at, sid).is_empty() and arena.rocks_near(from, sid).is_empty():
+				and arena.rocks_near(at, sid).is_empty() and arena.rocks_near(from, sid).is_empty() \
+				and not galaxy._in_cloud_region(arena.ships[ids[0]]) and galaxy.phenomena.thrust_mult(arena.ships[ids[0]]) >= 1.0:
 			break
 	galaxy.place(prey, sid, at)
 	prey.velocity = Vector3.ZERO

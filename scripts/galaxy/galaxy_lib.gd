@@ -108,7 +108,8 @@ static func clean(data: Variant) -> Array:
 	var n: int = data.systems.size()
 	if n < 3 or n > 5:
 		return bad.call("a galaxy has 3 to 5 systems, this one has %d" % n)
-	var out := {"v": Gen.RECIPE_VERSION, "title": str(data.get("title", "")).left(TITLE_MAX), "seed": _int(data.get("seed"), 0), "systems": [], "lanes": [], "homes": []}
+	var out := {"v": Gen.RECIPE_VERSION, "title": str(data.get("title", "")).left(TITLE_MAX), "seed": _int(data.get("seed"), 0), "systems": [], "lanes": [], "homes": [],
+		"homes_rule": clampi(_int(data.get("homes_rule"), 1), 1, Gen.HOMES_RULE)}
 	out["home_seed"] = _int(data.get("home_seed"), out.seed)
 	var used := {}
 	for i in n:
@@ -160,7 +161,7 @@ static func clean(data: Variant) -> Array:
 		var at := _int(h, -1)
 		if at < 0 or at >= n:
 			return bad.call("a team has no home")
-		if not Gen.ST.home_ok(out.systems[at].type):
+		if not Gen.ST.home_ok(out.systems[at].type, int(out.homes_rule) >= Gen.HOMES_RULE):
 			return bad.call("%s (%s) is too deadly for a home" % [out.systems[at].name, Gen.TYPES[out.systems[at].type].name])
 		out.homes.append(at)
 	out["teams"] = teams
@@ -209,7 +210,7 @@ static func clean_shapes(list: Variant) -> Array:
 	return [out, ""]
 
 
-const PLACES_MAX := 40
+const PLACES_MAX := 60
 const MORE_MAX := 8   # worlds, and ore fields, added by hand to one system
 const WORLD_KINDS := ["rock", "ocean", "ice", "lava", "gas", "ice_giant", "iron", "carbon"]
 const ORE_KINDS := ["ferrite", "volatiles"]
