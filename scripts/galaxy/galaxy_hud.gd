@@ -711,6 +711,8 @@ func _draw_compass(vs: Vector2) -> void:
 	if SeenWords.tab_row(s) != "":
 		hl += "   " + SeenWords.tab_row(s)
 	var hp := Vector2(Clarity.under_globe_x, Clarity.under_globe + 20.0)
+	if Clarity.sheet_now().has_area():
+		hp.y += 18.0
 	if _on_incoming(Rect2(hp + Vector2(-4, -15), Vector2(_font.get_string_size(hl, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 8.0, 20))):
 		return
 	if Clarity.walking and Engine.get_process_frames() - Clarity.tab_info_frame <= 2:   # a plate as under the lines below: a lit room swallowed both bare lines
@@ -778,11 +780,18 @@ func _draw_status(vs: Vector2) -> void:
 	var y0: float = Clarity.under_globe
 	var y := y0
 	if Clarity.informed:
-		_text_l(Vector2(Clarity.under_globe_x, y0), line, 14, Color(0.85, 0.9, 1.0))
-		y = y0 + 42.0
+		var sheet: bool = Clarity.sheet_now().has_area()
+		if sheet:   # beside the plan the clock's line is two
+			var cut := line.find("   Survey")
+			_text_l(Vector2(Clarity.under_globe_x, y0), line.left(cut), 14, Color(0.85, 0.9, 1.0))
+			_text_l(Vector2(Clarity.under_globe_x, y0 + 19.0), line.substr(cut).strip_edges(), 14, Color(0.85, 0.9, 1.0))
+			line = line.left(cut)
+		else:
+			_text_l(Vector2(Clarity.under_globe_x, y0), line, 14, Color(0.85, 0.9, 1.0))
+		y = y0 + (64.0 if sheet else 42.0)
 		# The Tab info lines (this one and the heading line under it) as one
 		# rect: the big notice steps below them (QA r14).
-		var iw: float = maxf(_font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x, 380.0)
+		var iw: float = maxf(_font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x, 380.0) if not sheet else Clarity.SHEET_SIDE - 8.0
 		var ih := 22.0 if _on_incoming(Rect2(Clarity.under_globe_x - 4.0, y0 + 6.0, iw + 8.0, 44.0)) else 66.0
 		Clarity.tab_info_rect = Rect2(global_position + Vector2(Clarity.under_globe_x - 4.0, y0 - 16.0), Vector2(iw + 8.0, ih))
 		Clarity.tab_info_frame = Engine.get_process_frames()
@@ -1142,6 +1151,8 @@ func _text_l(p: Vector2, t: String, size: int, col: Color) -> void:
 ## open map (it covers the middle; words must not run behind it).
 func _under_globe_room() -> float:
 	var vs := get_viewport_rect().size
+	if Clarity.sheet_now().has_area():
+		return Clarity.sheet_now().end.x - Clarity.under_globe_x - global_position.x - 10.0
 	var right := vs.x
 	var map_left := map_left_edge(vs)
 	if map_mode != 0 and Clarity.under_globe_x < map_left:
@@ -1179,7 +1190,7 @@ var chips_now: Array[String] = []   # guard: the plates under the globe in this 
 ## `team`: its shape stands at the left in place of the stripe.
 func _core_chip(p: Vector2, t: String, col: Color, loud: bool, team := -1) -> float:
 	var tm := TeamSign.SIDE if not TeamSign.points(team).is_empty() else 0.0
-	var fs := 16 if loud else 14
+	var fs := 16 if loud else 13 if team < 0 and Clarity.sheet_now().has_area() else 14
 	var rows: Array[Rect2] = []   # the plates, in my own places
 	var lines := _chip_lines(t, _under_globe_room() - 12.0, tm, fs)
 	var top := p.y - float(fs) - 2.0
@@ -1197,10 +1208,14 @@ func _core_chip(p: Vector2, t: String, col: Color, loud: bool, team := -1) -> fl
 	for k in rows.size():
 		var r := Rect2(rows[k].position + Vector2(0, under), rows[k].size)
 		var side := tm if k == 0 else 0.0
-		MenuLook.ground(self, r, 0.78)
+		var bare: bool = Clarity.sheet_now().has_area()   # it stands on TAB's one plate
+		if bare:
+			r.position.x += 6.0   # its left edge in line with the words above it
+		if not bare:
+			MenuLook.ground(self, r, 0.78)
 		if side > 0.0:
 			TeamSign.draw(self, r.position + Vector2.ONE * tm * 0.5, TeamSign.LEAST, team)
-		else:
+		elif not bare:
 			draw_rect(Rect2(r.position, Vector2(4.0, r.size.y)), col)
 		# A HUD block: world labels step clear of the news (QA r16: DUST CLOUD
 		# touched "BLUE CORE is loose").
@@ -1209,7 +1224,7 @@ func _core_chip(p: Vector2, t: String, col: Color, loud: bool, team := -1) -> fl
 		var now := Engine.get_process_frames()
 		Clarity.core_line_rect = Clarity.core_line_rect.merge(block) if Clarity.core_line_frame == now else block
 		Clarity.core_line_frame = now
-		_text_l(Vector2(p.x + 4.0 + side, r.position.y + float(fs) + 4.0), lines[k], fs, col.lerp(Color.WHITE, 0.45) if loud else col)
+		_text_l(Vector2(r.position.x + side + (10.0 if side > 0.0 or not bare else 0.0), r.position.y + float(fs) + 4.0), lines[k], fs, col.lerp(Color.WHITE, 0.45) if loud else col)
 		chips_now.append(lines[k])
 	return under + y - top + 4.0
 

@@ -74,6 +74,18 @@ func _draw() -> void:
 	var plate := Vector2.ZERO if line == "" else Vector2(_font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 28.0, 34.0)
 	var least := plate.x   # its own words, where there is no room for that
 	plate = Vector2(maxf(plate.x, WARN_W), 34.0)   # what is about to hurt you takes this place (PageWarn)
+	# In a galaxy match how it is won is read first, over everything (vision, 29 Dec).
+	var goal: Array = []
+	var me: Dictionary = controller.my()
+	if arena_rules() != null and Objectives.told(arena_rules(), int(me.get("team", -1))):
+		var room := top_room(vs, show)
+		goal = _lines(Objectives.WIN, minf(room.y - room.x, 1000.0) - 28.0, GOAL_FS)
+		var wide := 0.0
+		for l: String in goal:
+			wide = maxf(wide, _font.get_string_size(l, HORIZONTAL_ALIGNMENT_LEFT, -1, GOAL_FS).x)
+		plate = Vector2(maxf(plate.x, wide + 28.0), goal.size() * 23.0 + 12.0 + (0.0 if line == "" else 40.0))
+		least = maxf(least, wide + 28.0)
+	said_goal = "\n".join(goal)
 	var calls := {}
 	for k: String in spots:
 		if spots[k][2] != "":
@@ -90,10 +102,37 @@ func _draw() -> void:
 		if calls.has(k) and laid.has("call " + k):
 			_callout(laid["call " + k], spots[k][1], spots[k][2])
 	PageWarn.page(Rect2(Vector2.ZERO, vs), PageWarn.top(vs))
+	if not goal.is_empty() and not PageWarn.on():
+		var g := Rect2(laid.plate.position, Vector2(laid.plate.size.x, goal.size() * 23.0 + 12.0))
+		MenuLook.ground(self, g, 0.94)
+		for k in goal.size():
+			_text(Vector2(g.get_center().x, g.position.y + 24.0 + k * 23.0), goal[k], GOAL_FS, Color.WHITE, true)
 	if line != "" and not PageWarn.on():
-		var r: Rect2 = laid.plate
+		var least_w := _font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 28.0
+		var r := Rect2(laid.plate.position.x, laid.plate.end.y - 34.0, laid.plate.size.x, 34.0)
+		if not goal.is_empty():   # a button of its own size under the sentence
+			r = Rect2(r.get_center().x - least_w / 2.0, r.position.y, least_w, 34.0)
 		draw_style_box(MenuLook.box(MenuLook.KEY, MenuLook.EDGE, 1, Vector2.ZERO), r)   # it can be pressed
 		_text(Vector2(r.get_center().x, r.position.y + 23.0), line, 16, ACCENT, true)
+
+
+const GOAL_FS := 18
+var said_goal := ""       # guard: how a match is won, as the page says it now
+
+
+func arena_rules() -> Node:
+	return controller.arena.get("match_rules")
+
+
+## [left, right] free at the top between what stands there (the globe, the target window).
+static func top_room(vs: Vector2, show: Dictionary) -> Vector2:
+	var out := Vector2(8.0, vs.x - 8.0)
+	for b: Rect2 in show.values():
+		if b.position.y < 60.0 and b.get_center().x < vs.x / 2.0:
+			out.x = maxf(out.x, b.end.x + 8.0)
+		elif b.position.y < 60.0:
+			out.y = minf(out.y, b.position.x - 8.0)
+	return out
 
 
 ## The parts of the screen the help talks about: name -> [its rect, the point
@@ -212,13 +251,9 @@ static func layout(vs: Vector2, n_left: int, n_right: int, show: Dictionary, pla
 	for b: Rect2 in show.values():
 		taken.append(b)
 	if plate.x > 0.0:
-		var lo := 8.0
-		var hi := vs.x - 8.0
-		for b: Rect2 in show.values():
-			if b.position.y < 60.0 and b.get_center().x < vs.x / 2.0:
-				lo = maxf(lo, b.end.x + 8.0)
-			elif b.position.y < 60.0:
-				hi = minf(hi, b.position.x - 8.0)
+		var room := top_room(vs, show)
+		var lo := room.x
+		var hi := room.y
 		if least_plate > 0.0:
 			plate.x = clampf(hi - lo, minf(least_plate, plate.x), plate.x)
 		var px := clampf(vs.x / 2.0 - plate.x / 2.0, lo, maxf(lo, hi - plate.x))

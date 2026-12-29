@@ -105,6 +105,8 @@ func _process(_delta: float) -> void:
 		if _beside:
 			room = (get_viewport().get_visible_rect().size.y - Clarity.bar_h - 16.0 - 12.0 - Clarity.top_reserved) / maxf(Clarity.panel_scale(), 0.1)
 		want.y = clampf(want.y, 150.0, maxf(150.0, room))
+		if _beside and Clarity.informed:
+			want.x = 240.0   # beside it on TAB's one plate stand the clock, the goal and the Cores
 	# Vision v15: while a deck peek is held the card grows to about a third of
 	# the screen (same corner) so the other deck's rooms read; back on release.
 	var vs := get_viewport().get_visible_rect().size
@@ -193,7 +195,8 @@ func _draw() -> void:
 		return
 	var font := ThemeDB.fallback_font
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE * _scale)
-	MenuLook.ground(self, Rect2(Vector2.ZERO, _base), 0.78)
+	if show_target or not Clarity.sheet_now().has_area():   # with TAB it stands on the one plate (player_controller _sheet)
+		MenuLook.ground(self, Rect2(Vector2.ZERO, _base), 0.78)
 	var title_col := Clarity.TARGET if show_target else (Clarity.ink(Clarity.ship_glow(_ship)) if _ship != null else Color("4fc3f7"))
 	var title: String = (Clarity.target_word(_ship) + "  " + Sides.titled(_ship)) if show_target else "YOUR SHIP  " + _ship.display_name()
 	# Boarding (capture review r1): the ship you walk is someone else's until

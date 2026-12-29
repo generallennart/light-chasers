@@ -165,16 +165,16 @@ func _one_face() -> String:
 	var at: Vector3 = _me.global_position
 	var bad := [false]
 	var gun: int = range(_me.types.size()).filter(func(i: int) -> bool: return str(_me.seat_of[i]).begins_with("gun")).front()
-	var med: int = _me.types.find("medbay")
-	var room = ShipInterior.nearest_walkable(_me, Vector3i(_me.cells[med])) if med >= 0 else null
+	var med = range(_me.types.size()).filter(func(i: int) -> bool: return Defs.family(_me.types[i]) == "medbay").front()
+	var room := [_me.cells[med] if med != null else null]
 	_hold = func() -> void:
 		_me.global_transform = Transform3D(Basis.IDENTITY, at)
 		_me.velocity = Vector3.ZERO
 		_me.ang_velocity = Vector3.ZERO
 		for i in _me.types.size():
 			_me.hp[i] = 0.0 if bad[0] and i == gun else _me.max_hp[i]
-		if bad[0] and room != null:
-			_me.fires[room] = 1.0
+		if bad[0] and room[0] != null:
+			_me.fires[room[0]] = 1.0
 	await _wait(2.0)
 	await _snap("face_calm")
 	bad[0] = true
@@ -183,11 +183,25 @@ func _one_face() -> String:
 	_tab(true)
 	await _wait(0.6)
 	await _snap("face_trouble_tab")
+	var out := "" if room[0] != null else "no room to burn"
+	var half: float = _ctl.get_viewport().get_visible_rect().size.x * 0.5
+	var sheet: Variant = load("res://scripts/clarity/clarity.gd").get("tab_sheet")
+	if sheet != null:   # one plate: clear of the aim ring, the goal in two lines
+		var goal: int = arena.match_rules._hud.chips_now.filter(func(l: String) -> bool: return l in Objectives.WIN).size()
+		print("[hints] TAB: plate %s, the goal in %d lines" % [sheet, goal])
+		if out == "" and (sheet.end.x > half - 70.0 or goal != 2):
+			out = "TAB's plate %s reaches the aim ring, or the goal has %d lines" % [sheet, goal]
 	_tab(false)
+	await _wait(0.4)
+	# The room you are in is the one that burns: YOU, and in trouble.
+	_me.fires.clear()
+	room[0] = _me.cells[_me.types.find("helm")]
+	await _wait(1.5)
+	await _snap("face_you_burn")
 	bad[0] = false
 	_me.fires.clear()
 	await _leave(was)
-	return "" if room != null else "no room to burn"
+	return out
 
 
 func _goal() -> String:
