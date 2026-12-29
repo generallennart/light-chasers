@@ -126,11 +126,16 @@ func _draw() -> void:
 	_danger(s, cam, me)
 	_others(s, cam, me)
 	_named.clear()
+	var off := _own_figure(s, cam)   # and your health bar over it, if there is one
+	if own_bar.has_area():
+		off = off.merge(own_bar)
+	own_bar = Rect2()
 	if s.team != me.get("team", -1):
 		_drone_turns(s)
 		_drones(s, cam)
 	if s.wreck < 0.0:
-		_placed.append_array(FoeWords.draw(self, s, cam, FoeWords.foes(arena, s, int(me.get("team", -1)), _named), _font, _own_figure(s, cam), Interior.tile_of(controller._walk_pos).y))
+		var mine := int(me.get("team", -1))   # enemies first: a friend's name gives way
+		_placed.append_array(FoeWords.draw(self, s, cam, FoeWords.foes(arena, s, mine, _named) + FoeWords.ours(arena, s, mine), _font, off, Interior.tile_of(controller._walk_pos).y, mine))
 	_hand_shots(s, cam, me)
 	_stunned(s, cam)
 	_blast_rings(s, cam)
@@ -376,6 +381,7 @@ func _own_figure(s: Node, cam: Camera3D) -> Rect2:
 
 var edge_mark := []   # guard: [arrow, word] of the last drone out of view
 var frame_drawn := Rect2()   # guard: the frame of the last drone in view
+var own_bar := Rect2()      # your health over your head, this frame
 var _named := {}             # bay -> true: its drone's name was drawn this frame
 var plate_drawn := Rect2()   # guard: a drone's name and bar last drawn
 var plate_said := ""
@@ -2000,6 +2006,17 @@ func _danger(s: Node, cam: Camera3D, me: Dictionary) -> void:
 	# Quarter ticks: the amount reads without the number.
 	for q in [0.25, 0.5, 0.75]:
 		draw_line(Vector2(r.position.x + bw * q, r.position.y), Vector2(r.position.x + bw * q, r.end.y), Color(0, 0, 0, 0.5), 1.0)
+	own_bar = r.grow(3.0)
+	var foe_near := not FoeWords.said.is_empty() and FoeWords.said.any(func(f): return f[3])
+	if foe_near and not under:
+		# With an enemy's word in sight the bar says whose it is (critic, 30 Dec: under
+		# RED CREW it read as that one's health).
+		var yw := _font.get_string_size("YOU", HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+		var yp := Rect2(r.position.x - yw - 18.0, r.position.y - 4.0, yw + 12.0, 20.0)
+		draw_rect(yp, Color(0.02, 0.025, 0.035, 0.86))
+		_placed.append(yp)
+		_label(yp.position + Vector2(yp.size.x / 2.0, 15.0), "YOU", 14, Color.WHITE, 6, true)
+		own_bar = own_bar.merge(yp)
 	var alarm: bool = fire or thin or low
 	var edge: Color = col if (fire or thin) else (Color("d55e00") if low else EDGE)
 	draw_rect(r.grow(3.0), Color(edge, 0.5 + 0.5 * pulse) if alarm else edge, false, 3.0 if alarm else 1.5)

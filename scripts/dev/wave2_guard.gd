@@ -199,12 +199,15 @@ func _drones_left(size: Vector2i) -> String:
 		foe.drones_down = down
 		foe.remove_meta("bots_gone")
 		var words := []
-		for who: String in ["nobody", "a player", "a dead player", "nobody again"]:
+		for who: String in ["nobody", "a player", "a player at a gun", "a dead player", "nobody again"]:
 			arena.crew.erase(9901)
 			arena.avatar_pos.erase(9901)
 			if "player" in who:
 				arena.crew[9901] = {"team": foe.team, "ship": 0, "seat": "", "walk": foe.ship_id, "hp": Defs.CREW_HP, "dead": 9.0 if "dead" in who else 0.0, "carry": 0, "item": {}}
 				arena.avatar_pos[9901] = [foe.ship_id, spots[0], 0.0]
+			if who == "a player at a gun":
+				arena.crew[9901].merge({"ship": foe.ship_id, "seat": seats[-1], "walk": 0}, true)
+				arena.avatar_pos.erase(9901)
 			await get_tree().create_timer(0.6).timeout
 			words.append(all_words.call())
 			var left: int = 0 if down.size() == foe.seats().size() else seats.size() - down.size()
@@ -595,7 +598,7 @@ func _boarder(size: Vector2i) -> String:
 	if not ctl._crew_overlay.job_said.begins_with("CHARGE: go to it") or ctl._crew_overlay.arrows_drawn != 1:
 		return "aboard with charges (%s), the arrow says '%s' (%d drawn)" % [arena.crew[multiplayer.get_unique_id()], ctl._crew_overlay.job_said, ctl._crew_overlay.arrows_drawn]
 	# The notice at the top never lies under it, from wherever it points.
-	ctl._show_notice("A %s SHOOTS AT YOU: [CLICK] the marked one, 2 hits" % CrewDrones.word(foe))
+	ctl._show_notice("A %s SHOOTS AT YOU: [CLICK] to shoot back, 2 hits" % CrewDrones.word(foe))
 	for turn in 8:
 		ctl._walk_yaw = turn * PI / 4.0
 		await get_tree().create_timer(0.35).timeout

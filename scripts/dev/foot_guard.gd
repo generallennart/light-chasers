@@ -1611,7 +1611,7 @@ func _plate_at_once() -> String:
 	if int(arena.crew[1].get("walk", 0)) == 0:   # run alone: at the helm the plate is laid narrower, in two lines
 		arena._put_on_foot(1, _me.ship_id, ShipInterior.open_spot(_me, ShipInterior.seat_tile(_me, "helm"), ShipInterior.tile_center(ShipInterior.seat_tile(_me, "helm"))))
 		await _wait(0.5)
-	for words: String in ["WATCH DRONE has seen you", "A WATCH DRONE SHOOTS AT YOU: [CLICK] the marked one, 6 hits"]:
+	for words: String in ["WATCH DRONE has seen you", "A WATCH DRONE SHOOTS AT YOU: [CLICK] to shoot back, 6 hits"]:
 		ctl._notice.text = ""
 		await _wait(0.2)
 		ctl._show_notice(words)
@@ -1831,7 +1831,7 @@ func _hunted() -> String:
 	if bad == "" and turns == 0:
 		bad = "no drone stood out of view (%d places tried)" % pairs.size()
 	# A click is a key: in a cap, in the notice and in the row below.
-	ctl._show_notice("A WATCH DRONE SHOOTS AT YOU: [CLICK] the marked one, 6 hits")
+	ctl._show_notice("A WATCH DRONE SHOOTS AT YOU: [CLICK] to shoot back, 6 hits")
 	await _wait(0.3)
 	await _snap("shoots_at_you")
 	var clicks: Array = ctl.walk_info.get("acts", []).filter(func(a): return a[0] == "CLICK")
