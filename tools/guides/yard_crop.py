@@ -25,7 +25,19 @@ def card(name, *rows):
     im.save(f"{out}/{name}.png")
 
 
+def beside(*parts):
+    """Parts beside each other, all as high as the highest."""
+    h = max(p.height for p in parts)
+    parts = [p.resize((round(p.width * h / p.height), h), Image.LANCZOS) for p in parts]
+    im = Image.new("RGB", (sum(p.width + 6 for p in parts) - 6, h), DARK)
+    x = 0
+    for p in parts:
+        im.paste(p, (x, 0))
+        x += p.width + 6
+    return im
+
+
 card("dock", cut("dock", (12, 4, 412, 64)), cut("dock", (440, 295, 840, 540)), cut("dock", (20, 541, 290, 557)))
-card("pick", cut("pick", (586, 148, 1150, 528)))
-card("wait", cut("wait_fly", (468, 235, 920, 540)), cut("wait_fly", (12, 374, 464, 402)))
-card("take", cut("parked", (262, 250, 742, 548)), cut("take", (126, 545, 536, 598)))
+card("pick", beside(cut("pick", (587, 174, 867, 325)), cut("pick", (880, 330, 1146, 524))))
+card("wait", beside(cut("wait_fly", (12, 118, 464, 406)), cut("wait_fly", (500, 235, 780, 540))))
+card("take", cut("take", (126, 545, 400, 598)), cut("aboard", (450, 396, 830, 540)))
