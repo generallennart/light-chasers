@@ -682,6 +682,9 @@ jobs:
       - name: LAN, a player buys a field post kit, unfolds it and adds to it
         if: ${{ !cancelled() && matrix.part == 'lan' }}
         run: timeout 280 bash tools/post_lan.sh godot
+      - name: Buying an addition to the Outpost from the second player's machine
+        if: ${{ !cancelled() && matrix.part == 'lan' }}
+        run: timeout 240 bash tools/roof_lan.sh godot
 
       - name: Drones outside over LAN (the second player sees and hits them)
         if: ${{ !cancelled() && matrix.part == 'lan' }}
@@ -694,6 +697,9 @@ jobs:
       - name: Trade test (merchants, contracts, finds; a rock keeps its size when cut and is gone when empty)
         if: ${{ !cancelled() && matrix.part == 'econ' }}
         run: timeout 900 godot --headless --fixed-fps 20 --path . -- --offline --galaxy --economy --spectate --bots=1 --trade-test --seed=3
+      - name: Outpost without additions (the same trade test with the switch off)
+        if: ${{ !cancelled() && matrix.part == 'econ' }}
+        run: timeout 900 godot --headless --fixed-fps 20 --path . -- --offline --galaxy --economy --spectate --bots=1 --trade-test --seed=3 --off=outpost_additions
 
       - name: Greed test (farming-only team, Behemoth timing, informational)
         if: ${{ !cancelled() && matrix.part == 'econ' }}

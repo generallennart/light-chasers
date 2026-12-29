@@ -46,7 +46,7 @@ func _process(_delta: float) -> void:
 
 func _snap(what: String, grey := false) -> void:
 	await _view.still("" if _dir == "" else "%s/%s.png" % [_dir, what])
-	if grey and _dir != "":   # as G sees it, without colour
+	if grey and FileAccess.file_exists("%s/%s.png" % [_dir, what]):   # as G sees it, without colour
 		var img := Image.load_from_file("%s/%s.png" % [_dir, what])
 		img.convert(Image.FORMAT_L8)
 		img.save_png("%s/%s_grey.png" % [_dir, what])
@@ -90,7 +90,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _dead_base, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _names_wait, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _lone_raid, _closes, _suit_out, _gas_flash, _one_gate, _signs_at_gun, _room_view, _arrives, _jumped, _dies]:
+	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _dead_base, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _names_wait, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _lone_raid, _closes, _suit_out, _gas_flash, _unheard, _one_gate, _signs_at_gun, _room_view, _arrives, _jumped, _dies, _dock_words]:
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -555,6 +555,9 @@ func _calm_dock() -> String:
 	var eh: Control = arena.economy.view.hud
 	var free: int = arena.economy.jumps_left.get(_me.ship_id, 0)
 	arena.economy.jumps_left[_me.ship_id] = 2
+	# The dock fills the tank from the store: without Volatiles the used jump stays used.
+	for b: Node in arena.economy.team_bases(_me.team):
+		arena.economy.store().take(b, "volatiles", arena.economy.store().count(b, "volatiles"))
 	await _wait(1.0)
 	var out := ""
 	var danger := func() -> Array: return g._flat_labels.map(func(it: Array) -> String: return str(it[0])).filter(func(t: String) -> bool: return " · " in t)
@@ -2382,6 +2385,17 @@ func _lone() -> String:
 				out = "%s is gone from the main view" % o.design.name
 		if out == "" and _pieces(foe, card) < 1:
 			out = "the target is not in its own window"
+	# A hit on the ship beside it glows in the main view alone, from its first frame.
+	for _k in 3:
+		var glow := Node3D.new()
+		glow.add_child(MeshInstance3D.new())
+		near[0].add_child(glow)
+		await get_tree().process_frame
+		await get_tree().process_frame
+		if out == "" and glow.get_child(0).layers != Clarity.LAYER_FAR:
+			out = "what has just joined a ship beside the target stands in its window"
+		await _wait(0.13)
+		glow.free()
 	_tab(false)
 	# Parts come and go on the ships beside it, then I jump: the host stood still
 	# here for good (QA, 29 Dec: freed nodes were keys of the list of layers).
@@ -3001,7 +3015,11 @@ func _shield_holds() -> String:
 	var at: Vector3 = s.global_position
 	arena._put_in_seat(1, s.ship_id, "gun1")
 	arena._sync_crew.rpc(arena.crew)
-	var foe: Node = await _foe("Vanguard", at + Vector3(0, 0, -220))
+	var id: int = arena.spawn_ship_at(1 - int(s.team), "Outpost", Outpost.design(), at + Vector3(0, 0, -260), 0.0, int(s.system))
+	arena.crew[900 + id] = {"team": 1 - int(s.team), "ship": id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0}
+	await _wait(0.5)
+	var foe: Node = arena.ships[id]
+	s.set_meta("tutorial_safe", true)
 	foe.set_meta("tutorial_safe", true)
 	_hold = func() -> void:
 		s.velocity = Vector3.ZERO
@@ -3009,7 +3027,7 @@ func _shield_holds() -> String:
 		s.global_transform = Transform3D(Basis.IDENTITY, at)
 		foe.velocity = Vector3.ZERO
 		foe.inputs = {}
-		foe.global_transform = Transform3D(Basis.IDENTITY, at + Vector3(0, 0, -220))
+		foe.global_transform = Transform3D(Basis.IDENTITY, at + Vector3(0, 0, -260))
 	s.target_id = foe.ship_id
 	s.target_module = -1
 	await _wait(1.5)
@@ -3032,19 +3050,41 @@ func _shield_holds() -> String:
 		await _wait(0.6)
 		if out == "" and said.call().contains("SHIELD HOLDS"):
 			out = "the first shells on a full shield, and the window says '%s'" % said.call()
-		foe.get_meta("shield_holds")[s.ship_id].since = Defs.game_time() - 25.0
+		foe.get_meta("shield_holds")[s.ship_id].since = Defs.game_time() - ShieldHolds.AFTER - 5.0
 		hit.call(true)
-		await _wait(0.6)
+		await _wait(1.3)
 		await _snap("shield_holds_%s" % who)
+		var open: String = _ctl._target_view.shield_words.open_said if pov else split.open_said
+		if out == "" and not open in ShieldWords.OPEN:
+			out = "an Outpost's shield holds, there is a way round it, and the window (%s) says '%s'" % [who, open]
 		if out == "" and not said.call().contains(ShieldWords.HOLDS):
 			out = "20 s of fire on its shield, and the window (%s) says '%s'" % [who, said.call()]
-		if out == "" and who == "outside" and ThemeDB.fallback_font.get_string_size(ShieldWords.HOLDS, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 182.0 > split._rects[1].size.x:
+		if out == "" and who == "outside" and ThemeDB.fallback_font.get_string_size(ShieldWords.HOLDS, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 28.0 > split._rects[1].size.x:
 			out = "the shield's words run out of the big window"
 		foe.get_meta("shield_holds")[s.ship_id].last -= ShieldWords.QUIET + 1.0
 		await _wait(0.6)
 		if out == "" and said.call().contains("SHIELD HOLDS"):
 			out = "I stopped shooting, and the window still says '%s'" % said.call()
+	# From every side: the way it names does lead to an open place, as I steer; there it falls silent.
 	_hold = Callable()
+	var ways := {}
+	var hub: Vector3 = foe.global_position
+	for k in 72:
+		var from: Vector3 = Vector3(0, 0, 260).rotated(Vector3.RIGHT, -[0.0, 0.35, 1.2][k / 24]).rotated(Vector3.UP, TAU * (k % 24) / 24.0)
+		s.global_transform = Transform3D(Basis.looking_at(-from, Vector3.UP), hub + from)
+		var w := ShieldWords.open_way(s, foe)
+		var word: String = ShieldWords.OPEN[w] if w >= 0 else "open here" if ShieldHolds._open(foe, s.global_position, hub) else "none"
+		ways[word] = int(ways.get(word, 0)) + 1
+		if w < 0:
+			continue
+		var dir: Vector3 = [-s.global_basis.x, s.global_basis.x, s.global_basis.y, -s.global_basis.y][w]
+		var axis: Vector3 = from.cross(dir).normalized()
+		var there := range(1, 19).filter(func(d: int) -> bool: return ShieldHolds._open(foe, hub + from.rotated(axis, deg_to_rad(5.0 * d)), hub))
+		if out == "" and (there.is_empty() or (from.rotated(axis, 0.1) - from).dot(dir) <= 0.0):
+			out = "from %s it says '%s', and that way no place is open" % [from, word]
+	print("[hints] round an Outpost: %s" % ways)
+	if out == "" and not (ways.has("open here") and ways.has("OPEN FROM ABOVE")):
+		out = "round an Outpost it only ever says %s" % ways
 	arena.ships.erase(foe.ship_id)
 	foe.queue_free()
 	arena._put_in_seat(1, was, "helm")
@@ -4027,7 +4067,9 @@ func _one_word() -> String:
 	var bar: Control = _ctl._volley_bar
 	var out := ""
 	var said := {}
-	for deg: float in [0.0, 6.0, 25.0, 90.0, 180.0, 0.0]:
+	# 5 and not 6 degrees: the game bends up to 8, and on a slow machine the ship
+	# sways a degree or two between two frames of this hold.
+	for deg: float in [0.0, 5.0, 25.0, 90.0, 180.0, 0.0]:
 		turn[0] = deg_to_rad(deg)
 		_ctl._set_heading_from(_me)
 		var full := false
@@ -6346,6 +6388,109 @@ func _gas_flash() -> String:
 	return out
 
 
+## What had no sound up to v0.21 (specs/sound-count-v022.md): an enemy left as a wreck,
+## TURN AWAY, a jump into a lone black hole, refused presses at the helm, a lost lock.
+func _unheard() -> String:
+	var bad := []
+	var rang := func(cue: String) -> int:   # players of it since they were last forgotten
+		return Sfx._voices.get(cue, []).size()
+	var clear := func() -> void:
+		await _wait(0.5)
+		for q in ["wreck_down", "ui:build_invalid", "ui:lock_off", "ui:dry_click"]:
+			Sfx._voices.erase(q)
+		Sfx._alert_ms.clear()
+		arena.presses_heard.clear()
+	var want := func(what: String, got: Variant, right: Variant) -> void:
+		print("[unheard] %s: %s" % [what, got])
+		if got != right:
+			bad.append("%s: %s, not %s" % [what, got, right])
+	var home: Vector3 = _me.global_position
+	var at: Vector3 = home + Vector3(0, 2500, 0)
+	var stand := [at]   # a lambda keeps its own copy of a plain value
+	_hold = func() -> void:
+		_me.velocity = Vector3.ZERO
+		_me.global_position = stand[0]
+	# A beaten enemy, far off, near; and a friend's ship, which has its bell.
+	for row: Array in [["enemy 300 m off", 1 - int(_me.team), 300.0, 1], ["enemy 4 km off", 1 - int(_me.team), 4000.0, 0], ["friend 300 m off", int(_me.team), 300.0, 0]]:
+		await clear.call()
+		var id: int = arena.spawn_ship_at(row[1], "Ranger", DesignLib.get_design("Ranger"), at + Vector3(0, 0, -row[2]), 0.0, int(_me.system))
+		await _wait(0.4)
+		var o: Node = arena.ships[id]
+		Hulk.start(arena, o)
+		arena._wreck_fx.rpc(id)
+		await _wait(0.8)
+		want.call("wreck of an " + row[0] if row[3] == 1 else "wreck, " + row[0], rang.call("wreck_down"), row[3])
+		if row[3] == 1:
+			var p: AudioStreamPlayer3D = Sfx._voices["wreck_down"][0]
+			print("[unheard] at %d m its level is %.1f dB, at most %.1f" % [int(row[2]), p.volume_db - 20.0 * log(float(row[2]) / p.unit_size) / log(10.0), p.max_db])
+		arena.remove_ship(id) if arena.has_method("remove_ship") else o.set("visible", false)
+	# Refused at the helm.
+	await clear.call()
+	_me.target_id = 0
+	at += Vector3(0, 9000, 0)   # nobody in sight up there
+	stand[0] = at
+	_ctl._lock_on = false
+	await _wait(1.0)
+	_ctl._pilot_toggle_lock()
+	var none: bool = _ctl._no_lock != "" and not _ctl._lock_on
+	want.call("lock with nobody there", [none, rang.call("ui:build_invalid")], [true, 1])
+	await clear.call()
+	_ctl._jump_presses += 1
+	await _wait(0.5)
+	want.call("jump away from a gate", arena.presses_heard.duplicate(), [arena.NO])
+	# The lock goes by itself; letting go is silent.
+	for own in [true, false]:
+		await clear.call()
+		var foe: Node = await _foe("Ranger", at + Vector3(0, 0, -400))
+		_ctl._call("lock_target", [_me.ship_id, foe.ship_id])
+		_me.target_id = foe.ship_id
+		_ctl._lock_on = true
+		await _wait(0.5)
+		var was_on: bool = _ctl._lock_on
+		if own:
+			_ctl._pilot_toggle_lock()
+		else:
+			arena.galaxy.place(foe, (int(_me.system) + 1) % arena.galaxy.data.systems.size(), Vector3(0, 30000, 0) + arena.galaxy.system((int(_me.system) + 1) % arena.galaxy.data.systems.size()).offset)
+		await _wait(0.8)
+		want.call("lock let go" if own else "lock lost", [was_on, rang.call("ui:lock_off")], [true, 0 if own else 1])
+	# A jump with no way back: at the first and the last of its three lines.
+	await clear.call()
+	var g: Node = arena.galaxy
+	var to := (int(_me.system) + 1) % int(g.data.systems.size())
+	var kind: String = g.data.systems[to].type
+	g.data.systems[to].type = "lone_bh"
+	var j := {"to": to, "warned": 0, "total": 10.0, "t": 10.0}
+	var heard := []
+	for left: float in [9.8, 4.9, 2.9]:
+		j.t = left
+		g._lone_hole_warnings(_me, j)
+		heard.append(arena.presses_heard.size())
+	g.data.systems[to].type = kind
+	want.call("a jump into a lone hole", [heard, arena.presses_heard.all(func(q: int) -> bool: return q == arena.LOST)], [[1, 1, 2], true])
+	# Down to a world: once when it turns red, again only after it was clear.
+	await clear.call()
+	var w: Control = _ctl._body_warn
+	var sy: Dictionary = g.system(int(_me.system))
+	if sy.planets.is_empty():
+		bad.append("no world here to fly at")
+	else:
+		var c: Vector3 = sy.offset + sy.planets[0][0]
+		var r := float(sy.planets[0][1])
+		var said := []
+		var before: int = w.rings
+		for h: float in [9000.0, 150.0, 0.5 * (w.DANGER_M + w.CAUTION_M), 150.0, 20000.0, 150.0]:   # third: orange, not yet clear
+			stand[0] = c + Vector3.UP * (r + h)
+			g.place(_me, int(_me.system), stand[0])
+			await _wait(1.2)
+			said.append([int(h), int(w._w.get("level", -1)), w.rings - before])
+		print("[unheard] over a world: ", said)
+		if said.map(func(q: Array) -> int: return q[2]) != [0, 1, 1, 1, 1, 2]:
+			bad.append("TURN AWAY over a world: %s" % [said])
+	g.place(_me, int(_me.system), home)   # the next part starts from here
+	_hold = Callable()
+	return "; ".join(bad)
+
+
 ## On foot in your own Outpost: with nothing wrong no arrow, and the way to a
 ## ship is the first row; a fire, a broken machine or an attack brings the
 ## arrow back (vision, 28 Dec).
@@ -7430,4 +7575,102 @@ func _cut_words() -> String:
 	s.alive = false
 	arena.ships.erase(s.ship_id)
 	s.queue_free()
+	return out
+
+
+## The dock's pages in the goods one holds (vision, 29 Dec): a card's price in
+## Ferrite and Volatiles, a free ship says that it is free, an empty hold says so
+## once, and a contract that is done stays 10 s as "DONE: +99 Scrip".
+func _dock_words() -> String:
+	var econ: Node = arena.economy
+	if econ == null:
+		return "no yard in this run" if "--economy" in OS.get_cmdline_user_args() else ""
+	var hud: Control = econ.view.hud
+	var y: Control = hud._yard
+	var was := Input.mouse_mode
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	await _wait(0.6)
+	y.open()
+	var out := ""
+	for rich: bool in [false, true]:
+		econ.set_materials(econ.team_bases(_me.team)[0], {"ferrite": 1100.0 if rich else 320.0, "volatiles": 100.0})
+		y.category = "Offensive"
+		y._user_picked = true
+		y.selected = y._designs("Offensive")[0]
+		y.price_said.clear()
+		await _wait(1.2)
+		await _snap("dock_yard_%s" % ("rich" if rich else "poor"), true)
+		var have: Dictionary = econ.team_refined(_me.team)
+		if y.price_said.is_empty():
+			return "no card says its price"
+		for n: String in y.price_said:
+			var said: Array = y.price_said[n]
+			var cost: Dictionary = y._quote_of(_me.team, n).cost
+			if not said[1] or said[0].is_empty():
+				out = "the price on the card of %s does not fit (%s)" % [n, said]
+			for m: String in cost:
+				if float(cost[m]) > 0.0 and said[0].get(m, []) != [Items.num(cost[m]), float(have.get(m, 0.0)) + 0.5 < float(cost[m])]:
+					out = "%s costs %s, its card says %s with %s in the store" % [n, cost, said[0], have]
+			for m: String in said[0]:   # amber alone says nothing to somebody who does not see it
+				if said[0][m][1] and not y.short_said.has(said[0][m][0]):
+					out = "%s of %s short: %s, and on a plate: %s" % [said[0][m][0], m, said[0][m][1], y.short_said.keys()]
+		if y.short_said.has(y.price_said["Dart"][0].ferrite[0]):
+			out = "the Dart's Ferrite is there, and stands on the plate of what is short"
+		print("[hints] the cards' prices: ", y.price_said)
+	y.selected = "Ravager"
+	await _wait(0.4)
+	await _snap("dock_yard_short", true)
+	var right: Array = y.short_said.values().filter(func(p: Rect2) -> bool: return p.position.x > y.W - 282.0)
+	if out == "" and right.size() < 1:
+		out = "the Ravager is short of goods, and the right side of the page marks none"
+	var rows: Array = y.take_rows(arena, _me.team, _me.ship_id, hud.view.snap.get("parked", []))
+	if rows.any(func(q: Dictionary) -> bool: return not " · you " in q.text):
+		out = "a ship to take has another form: %s" % [rows.map(func(q: Dictionary) -> String: return q.text)]
+	print("[hints] to take: ", rows.map(func(q: Dictionary) -> String: return q.text))
+	y.visible = false
+	# The Exchange: nothing aboard, then the goods of a contract.
+	var from: Transform3D = _me.global_transform
+	var sys: int = _me.system
+	var k := 0
+	var st: Dictionary = econ.merchants.stations[k]
+	arena.galaxy.place(_me, int(st.get("sys", 0)), st.pos + Vector3(120, 0, 0))
+	_me.velocity = Vector3.ZERO
+	Storage.current.store(_me.ship_id).clear()
+	st.quests = [{"id": 901, "kind": "deliver", "item": "ferrite", "n": 45.0, "reward": 99.0, "until": econ.time + 300.0, "text": "Deliver 45 Ferrite here"}]
+	hud.contracts_done.clear()
+	await _wait(1.5)
+	hud._panel.visible = true
+	hud._refresh_panel()
+	await _wait(1.0)
+	var words := func() -> Array:
+		return hud._list.find_children("*", "Label", true, false).filter(func(l: Label) -> bool: return not l.is_queued_for_deletion()).map(func(l: Label) -> String: return l.text)
+	await _snap("dock_exchange_empty", true)
+	var page: Array = words.call()
+	if out == "" and (page.count(hud.HOLD_EMPTY) != 1 or "none aboard" in page):
+		out = "an empty hold: %s" % [page]
+	Storage.current.put(_me, "ferrite", 60.0)
+	var t := Defs.game_time()
+	var seen := -1.0
+	var gone := -1.0
+	var shot := false
+	while Defs.game_time() - t < 18.0 and gone < 0.0:
+		page = words.call()
+		var here: bool = page.any(func(w: String) -> bool: return "DONE: +99 Scrip" in w)
+		if here and seen < 0.0:
+			seen = Defs.game_time()
+		if seen >= 0.0 and not shot and Defs.game_time() - seen > 2.0:
+			shot = true
+			await _snap("dock_exchange_done", true)
+			if out == "" and hud.HOLD_EMPTY in page:
+				out = "15 Ferrite aboard, and the page calls the hold empty"
+		if seen >= 0.0 and not here and Defs.game_time() - seen > 0.5:
+			gone = Defs.game_time()
+		await _wait(0.2)
+	print("[hints] DONE stood %.1f s" % (gone - seen))
+	if out == "" and (seen < 0.0 or gone < 0.0 or absf(gone - seen - hud.DONE_STAYS) > 2.5):
+		out = "a finished contract stood %.1f s on the page (first seen %.1f): %s" % [gone - seen, seen, page]
+	hud._panel.visible = false
+	Input.mouse_mode = was
+	arena.galaxy.place(_me, sys, from.origin)
+	_me.global_transform = from
 	return out

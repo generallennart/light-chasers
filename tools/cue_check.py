@@ -138,6 +138,9 @@ TOGETHER += [("sonar_ping", b) for b in ("low_air", "post_blow", "ping", "probe_
 TOGETHER += [(a, b) for a in ("dock_out", "dock_in") for b in ("pod_land", "spike_hit", "door_bolt", "hook_bite", "tractor_grab", "hold_full", "hit_hull")]
 TOGETHER += [(a, b) for a in ("dock_work_loop", "yard_loop") for b in ("grinder_loop", "hatch_force_loop", "door_pry_loop", "saw_cut_loop", "mine_rock_loop", "mine_metal_loop", "fire_loop")]
 POSTS = ["kit_aboard", "post_unfold_loop", "post_part", "post_stands", "post_silent", "fab_press", "fab_ready", "load_switch", "plate_bolt"]
+# Raiders at the gate are not yet a shot at the Outpost.
+TOGETHER += [("gate_seen", b) for b in ("base_blow", "post_blow", "post_silent", "ping", "sonar_ping", "take_throw", "hit_hull", "door_bolt", "put_down", "core_crack")]
+CUES += ["gate_seen"]
 CUES += POSTS
 DANGER_LOOPS = ["grinder_loop", "hatch_force_loop", "door_pry_loop", "saw_cut_loop"]
 TOGETHER += [("post_unfold_loop", b) for b in DANGER_LOOPS + ["mine_rock_loop", "mine_metal_loop", "yard_loop", "dock_work_loop", "fire_loop"]]

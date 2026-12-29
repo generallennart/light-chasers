@@ -231,6 +231,7 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | GDC 2017 | SoundHolder -  Metal Contact | contact small metal box lid subtle hits with finger resonate mono.wav |
 | GDC 2020 | Badlands Sound - Fishing Tackle Box | Picking Up Metal Tackle Box Onto Wood Table, 01.wav |
 | GDC 2020 | Badlands Sound - Fishing Tackle Box | Lifting Metal Tackle Box From Metal Bucket, 01.wav |
+| GDC 2020 | Blond Panda - Decaying Factory | Fall_Metal_Thing_Distant.wav |
 | GDC 2020 | Sound Sower - Electric Field | Electric, Switch ON OFF, power, turn-on, medium frequency, motor, pulse, hum.wav |
 | GDC 2020 | Coll Anderson - Metal Movement | EFX INT Metal Impact Hubcap Rolling Ring Out 03 C.wav |
 | GDC 2017 | Hammer & Spark Audio Production - Warrior IFV Custom Vehicle Recording | WR_INT_Turret Movements_Short_Troop Area POV_Mono.wav |
@@ -433,3 +434,5 @@ CC BY-NC sound in it), 177556 (synthesised sounds and files of unknown licence m
 | [353233](https://freesound.org/s/353233/) | Sojan | Ship Bell Single Ring | a ship of your team is lost |
 | [375708](https://freesound.org/s/375708/) | sgossner | Ratchet (ratchet1.wav) | armed enemies close in on you |
 | [763483](https://freesound.org/s/763483/) | tt_runscript | KS-20419L1 telephone buzzer | a crewmate asks you for something |
+| [207321](https://freesound.org/s/207321/) | PatrickLieberkind | Machine Shutdown | an enemy ship you beat is a wreck, its machines run down |
+| [829850](https://freesound.org/s/829850/) | V0iDin6 | Industrial light switch | your lock on a target is lost |
