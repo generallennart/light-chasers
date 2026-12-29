@@ -3095,9 +3095,9 @@ func _foe_in_sight() -> String:
 	gap[0] = 9000.0
 	await _wait(8.0)
 	_shift(true)
-	for _k in 60:
+	for _k in 150:   # (few frames a second: the cruise starts late)
 		await _wait(0.1)
-		if _me.cruise_state == 2:
+		if _ctl._pilot_hud.shift_words.begins_with("CRUISING"):
 			break
 	var far: String = _ctl._pilot_hud.shift_words
 	gap[0] = 950.0
@@ -7908,6 +7908,8 @@ func _dock_words() -> String:
 	await _wait(2.0)
 	var near: Array = y.nearest_exchange(hud.view.snap.get("merchants", {}).get("stations", []), econ.team_bases(int(_me.team)), econ)
 	if not near.is_empty():   # the board beside the ships, docked: LOAD, or why not
+		var on = Net.settings.get("contract_board", false)
+		Net.settings.contract_board = true   # (off in v0.22: it does not pay enough yet)
 		for st: Dictionary in econ.merchants.stations:
 			if st.name == near[0][0]:
 				st.quests = [{"id": 900, "kind": "deliver", "item": "ferrite", "n": 90.0, "reward": 198.0, "until": econ.time + 300.0, "text": "Deliver 90 Ferrite here"}]
@@ -7923,6 +7925,7 @@ func _dock_words() -> String:
 			print("[hints] the board, docked, hold %s: %s (%s)" % ["full" if full else "empty", y.load_said, can])
 			if out == "" and y.load_said != ["LOAD" if can == "" else "no room aboard"]:
 				out = "the board says %s where the rule says '%s'" % [y.load_said, can]
+		Net.settings.contract_board = on
 		Storage.current.store(_me.ship_id).clear()
 	for page: String in [y.BASE_KIT, y.YOUR_BASE, y.MARKET]:
 		if page in y.cats_said:
