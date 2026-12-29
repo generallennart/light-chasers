@@ -524,6 +524,37 @@ static func make_part(type: String, team: int, body_mat: Material, facing := Vec
 	return out
 
 
+## A part's meshes hang straight on `node` from here on, without the empty root
+## and holder between them (its size and its facing, both fixed once it is
+## built): each move of a ship goes through every node on it. A gun keeps them,
+## its barrel turns inside the root.
+static func fold(part: Dictionary, node: Node3D) -> void:
+	if part.barrel:
+		return
+	var root: Node3D = part.root
+	var holder: Node3D = part.holder
+	part["fit"] = fit(part)
+	for old: Node3D in [root, holder]:
+		var at: Transform3D = root.transform if old == root else part.fit
+		for c: Node3D in old.get_children():
+			if c == holder:
+				continue
+			var xf := at * c.transform
+			old.remove_child(c)
+			node.add_child(c)
+			c.transform = xf
+	for k in holder.get_meta_list():
+		node.set_meta(k, holder.get_meta(k))
+	part.root = null
+	part.holder = null
+	root.free()   # the holder hangs on it
+
+
+## From a part's model to the middle of its place in the ship.
+static func fit(part: Dictionary) -> Transform3D:
+	return part.fit if part.has("fit") else part.root.transform * part.holder.transform
+
+
 ## Switch a part made by make_part() between whole and wrecked (charred stub
 ## with a blown-out bite; stays visible so everyone sees what was lost).
 ## Another material on a part's plates (PADS); a charred wreck keeps its look.

@@ -18,6 +18,8 @@ var _unseen := 0
 var _was := {}
 var _bad: Array = []
 var _ahead := false
+var _gap := 90.0
+var _burn := false
 var _own: Node
 var _foe: Node
 
@@ -84,8 +86,10 @@ func _process(_d: float) -> void:
 		if s != null and is_instance_valid(s) and s.alive:
 			s.velocity = Vector3(30, 4, -20)
 			s.ang_velocity = Vector3(0.1, 0.35, 0.05)
+	if _burn:
+		_own.boosting = true
 	if _ahead and is_instance_valid(_foe):   # in the picture while it breaks up
-		_foe.global_position = _own.global_transform * Vector3(0, 12, -90)
+		_foe.global_position = _own.global_transform * Vector3(0, 12, -_gap)
 
 
 func _go() -> void:
@@ -99,6 +103,7 @@ func _go() -> void:
 	_foe.global_position = _own.global_position + Vector3(0, 0, -160)
 	await _wait(1.5)
 	await _at_once("01_outside")
+	await _looks()
 	var spots: Array = ShipInterior.tiles(_own).keys().filter(func(t): return ShipInterior.walkable(_own, t) and ShipInterior.walkable(_own, t + Vector3i(1, 0, 0)))
 	var t: Vector3i = spots[0]
 	_look(_own, ShipInterior.tile_center(t), ShipInterior.tile_center(t + Vector3i(1, 0, 0)))
@@ -169,3 +174,46 @@ func _go() -> void:
 		_wrong("too little was seen")
 	print("INSIDE GUARD PASS" if _bad.is_empty() else "INSIDE GUARD FAIL: %d faults" % _bad.size())
 	get_tree().quit(0 if _bad.is_empty() else 1)
+
+
+## Every look a part can have, from outside: cracked, mended, switched off, its
+## engines at full boost, and the other ship near and so far that FarHull stands in.
+func _looks() -> void:
+	_ahead = true
+	for g: float in [45.0, 90.0, 400.0]:
+		_gap = g
+		await _wait(0.4)
+		await _at_once("01a_foe_at_%d" % g)
+	_gap = 45.0
+	for s in [_own, _foe]:
+		for i in s.types.size():
+			if i % 3 == 0:
+				s.set_module_hp(i, s.max_hp[i] * [0.6, 0.25, 0.0][i / 3 % 3] if not s.types[i] in Defs.BRAINS + ["reactor"] else s.max_hp[i] * 0.3)
+	await _wait(0.8)
+	await _at_once("01b_cracked")
+	for s in [_own, _foe]:
+		for i in s.types.size():
+			s.set_module_hp(i, s.max_hp[i])
+	await _wait(0.8)
+	await _at_once("01c_mended")
+	for s in [_own, _foe]:
+		for i in s.types.size():
+			if i % 2 == 0:
+				s.ion_t[i] = 1.5
+		ShipSystems.pack_ion(s)
+	await _wait(0.5)
+	await _at_once("01d_switched_off")
+	await _wait(2.0)
+	await _at_once("01e_on_again")
+	_own.set_team(1 - _own.team)   # a ship that changed hands
+	await _wait(0.5)
+	await _at_once("01f_taken")
+	_own.set_team(1 - _own.team)
+	_burn = true
+	await _wait(1.0)
+	await _at_once("01g_boost")
+	_burn = false
+	_gap = 90.0
+	_ahead = false
+	_foe.global_position = _own.global_position + Vector3(0, 0, -160)
+	await _wait(1.5)

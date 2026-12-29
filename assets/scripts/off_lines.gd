@@ -88,7 +88,7 @@ static func _box_of(s: Node, i: int) -> Transform3D:
 		hi[a] = half[a]
 	lo -= Vector3.ONE * PROUD
 	hi += Vector3.ONE * PROUD
-	return s._meshes[i].transform.orthonormalized() * part.root.transform * part.holder.transform * Transform3D(Basis.from_scale(hi - lo), (lo + hi) * 0.5)
+	return s._meshes[i].transform.orthonormalized() * Art.fit(part) * Transform3D(Basis.from_scale(hi - lo), (lo + hi) * 0.5)
 
 
 ## A unit box whose six faces each run 0..1 in UV2.

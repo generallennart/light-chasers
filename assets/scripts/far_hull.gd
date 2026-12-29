@@ -73,9 +73,7 @@ static func _box_of(s: Node, i: int) -> Transform3D:
 	for a in [0, 2]:
 		lo[a] = -half[a]
 		hi[a] = half[a]
-	var fit := Transform3D(Basis.from_scale(hi - lo), (lo + hi) * 0.5)
-	var holder: Node3D = part.holder
-	return part.root.transform * holder.transform * fit
+	return Art.fit(part) * Transform3D(Basis.from_scale(hi - lo), (lo + hi) * 0.5)
 
 
 static var _tops := {}

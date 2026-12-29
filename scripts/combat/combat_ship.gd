@@ -665,6 +665,8 @@ func _build_visuals() -> void:
 		node.add_child(part.root)
 		if NestGuns.wants(design, types[i]):
 			part.barrel.add_child(NestGuns.tubes())
+		if not "--holders" in OS.get_cmdline_user_args():   # dev: the old way, to compare
+			Art.fold(part, node)
 		_parts.append(part)
 		_barrels.append(part.barrel)
 		add_child(node)
