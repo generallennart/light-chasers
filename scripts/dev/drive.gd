@@ -608,6 +608,23 @@ func _do(line: String) -> void:
 					await RenderingServer.frame_post_draw
 					q._subs[0].get_texture().get_image().save_png("%s/%s.png" % [dir, w[1]])
 					print("[drive] bare ", w[1], " at ", q._subs[0].get_camera_3d().unproject_position(_spot))
+		"cost":   # cost NAME: frame time with and without every node whose name begins so, in turns
+			var parts: Array = get_tree().root.find_children(w[1] + "*", "Node3D", true, false)
+			var took := [0.0, 0.0]
+			for round_no in 40:
+				for p: Node3D in parts:
+					if is_instance_valid(p):
+						p.visible = round_no % 2 == 0
+				for skip in 2:
+					await get_tree().process_frame
+				var t0 := Time.get_ticks_usec()
+				for f in 3:
+					await get_tree().process_frame
+				took[round_no % 2] += (Time.get_ticks_usec() - t0) / 60000.0
+			for p: Node3D in parts:
+				if is_instance_valid(p):
+					p.visible = true
+			print("[drive] cost %s parts %d with %.1f without %.1f ms: %.1f %%" % [w[1], parts.size(), took[0], took[1], (took[0] / took[1] - 1.0) * 100.0])
 		"claim":   # somebody of my team has sat down in the abandoned ship
 			for q in _arena().ships.values():
 				if q.team == Finds.TEAM:
