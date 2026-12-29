@@ -2786,6 +2786,10 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 		if known:
 			_region_notes[name.to_upper()] = SystemTypes.feature_note(str(f.kind))
 		_ml_rank[name.to_upper()] = rank_of_kind(str(f.kind))
+		if f.has("trio"):   # by the middle of one of its bands
+			var turn: float = float(f.trio.turn) + PI / 3.0
+			c = to_map.call(Vector3(cos(turn), 0, sin(turn)) * float(f.trio.dip[0]))
+			rr = float(f.trio.band) * scale
 		if f.has("split"):   # by its two halves, not round the star
 			c = to_map.call(f.split.at)
 			rr = 12.0

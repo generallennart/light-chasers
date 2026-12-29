@@ -760,12 +760,13 @@ func _build_scenery(s: Dictionary, root: Node3D) -> void:
 				# on an arc (never a gap), with a leader down to the rocks.
 				bl.set_meta("ring_f", f)
 				bl.set_meta("region_f", f)
-				if NAMESAKE.get(str(s.type), "") == "belt":
+				if NAMESAKE.get(str(s.type), "") == "belt" and not f.has("trio"):
 					bl.set_meta("namesake", true)
 				root.add_child(bl)
 				for at: Vector3 in (BeltField.trio_spots(f) if f.has("trio") else []):
 					var ol := PhenomenaArt.label(PhenomenaArt.ORE_LINE, at + Vector3(0, float(f.trio.r) * 0.3, 0), Color(0.86, 0.84, 0.78))
 					ol.set_meta("body_local", at)
+					ol.set_meta("namesake", true)   # what this system is about
 					root.add_child(ol)
 			continue
 		if f.kind == "burn_ring" and DisplayServer.get_name() != "headless":
