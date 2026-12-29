@@ -1556,6 +1556,8 @@ func request_frame_rest(index: int, design: String) -> void:
 
 
 func _next_value(j: Dictionary) -> float:
+	if j.has("works"):   # a change: a moved part is work without a price
+		return j.works[j.next] if j.next < j.works.size() else 0.0
 	return EconDefs.value_of(j.costs[j.next]) if j.next < j.costs.size() else 0.0
 
 

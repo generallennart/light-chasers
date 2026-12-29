@@ -96,6 +96,7 @@ func _used(n: String) -> void:
 	s.fires[tiles[2]] = 0.6
 	s.breaches[tiles[7]] = 0.5
 	s.set_meta("dense", 7)
+	s.set_meta("tutorial_safe", true)   # a gun torn off can take its magazine and the ship along
 	await get_tree().create_timer(1.0).timeout
 	var before := _vars(s).duplicate(true)
 	var metas := {}

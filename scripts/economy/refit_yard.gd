@@ -28,8 +28,10 @@ static func drawing(econ: Node, d: Dictionary) -> Array:
 	return [out, drawn]
 
 
-## {goes: [part of the ship], comes: [part of the drawing], doors}. The same kind
-## of part on the same cells stays, whichever way it looks (as Refit.places).
+## {goes: [part of the ship], comes: [part of the drawing], moved, doors}. The same kind
+## of part on the same cells stays, whichever way it looks (as Refit.places). moved =
+## {part: where it comes again}: taken off and set up elsewhere, for the yard's
+## time only (vision, 29 Dec). They stand in goes and comes as well.
 static func diff(s: Node, d: Dictionary) -> Dictionary:
 	var kept := {}
 	var comes := []
@@ -41,15 +43,23 @@ static func diff(s: Node, d: Dictionary) -> Dictionary:
 			kept[i] = j
 		else:
 			comes.append(j)
+	var goes := range(s.types.size()).filter(func(i): return not kept.has(i))
+	var moved := {}
+	var free := {}
+	for j in comes:
+		free.get_or_add(d.cells[j][0], []).append(j)
+	for i in goes:   # what is broken or gone is made new, and paid
+		if s.hp[i] > 0.0 and not free.get(s.types[i], []).is_empty():
+			moved[i] = free[s.types[i]].pop_front()
 	var had: Array = Doorways.of_design(s.design)
-	return {"goes": range(s.types.size()).filter(func(i): return not kept.has(i)), "comes": comes, "kept": kept,
+	return {"goes": goes, "comes": comes, "kept": kept, "moved": moved,
 		"doors": Doorways.of_design(d).filter(func(k): return not k in had).size()}
 
 
 ## What the change costs and how long the yard is at it: {cost, value, time,
 ## goes, words, order, costs, class = what it will be, becomes = the class if it is
 ## another one than now, else "", crew, keeps = how many of the ship's `of` parts
-## stay ("keeps 9 of 31 parts"), parts = of the drawing}. Readable on every peer (the builder's button).
+## stay where they are; `moved` ones only cost the yard's time), parts = of the drawing}. Readable on every peer (the builder's button).
 static func quote(econ: Node, s: Node, design: Dictionary) -> Dictionary:
 	var made := drawing(econ, design)
 	var d: Dictionary = made[0]
@@ -64,12 +74,19 @@ static func quote(econ: Node, s: Node, design: Dictionary) -> Dictionary:
 	var more := 1.0 + float(EconDefs.knob("refit_class_more", 0.0))   # off (vision, 29 Dec): a share on top for growing into a bigger class
 	if more > 1.0 and bigger(cls, str(s.design.get("class", ""))):
 		costs = costs.map(func(c): return _times(c, more))
+	var works: Array = costs.map(func(c): return EconDefs.value_of(c))   # what the yard has to do, paid or not
+	for k in order.size():
+		if order[k] in x.moved.values():
+			costs[k] = {}
 	var cost := {}
 	for c in costs:
 		EconDefs.add_to(cost, c)
-	var value := EconDefs.value_of(cost)
-	return {"class": cls, "keeps": x.kept.size(), "of": s.types.size(), "parts": d.cells.size(), "becomes": cls if cls != str(s.design.get("class", "")) else "", "crew": CrewNeed.of(d.cells).n, "design": d, "goes": x.goes, "kept": x.kept, "order": order, "costs": costs, "cost": cost, "value": value,
-		"time": maxf(MIN_TIME, EconDefs.print_time(value)) if not order.is_empty() else 0.0, "words": goes_words(s, x.goes),
+	var value := 0.0
+	for w in works:
+		value += w
+	var gone: Array = x.goes.filter(func(i): return not x.moved.has(i))
+	return {"class": cls, "keeps": x.kept.size(), "moved": x.moved, "works": works, "gone": gone, "of": s.types.size(), "parts": d.cells.size(), "becomes": cls if cls != str(s.design.get("class", "")) else "", "crew": CrewNeed.of(d.cells).n, "design": d, "goes": x.goes, "kept": x.kept, "order": order, "costs": costs, "cost": cost, "value": value,
+		"time": maxf(MIN_TIME, EconDefs.print_time(value)) if not order.is_empty() else 0.0, "words": " ".join([goes_words(s, gone), moved_words(s, x.moved.keys())]).strip_edges(),
 		"same": x.goes.is_empty() and order.is_empty()}
 
 
@@ -95,12 +112,36 @@ static func goes_words(s: Node, goes: Array, most := 99) -> String:
 		else:
 			var w := Clarity.part_name(s.types[i])
 			n[w] = int(n.get(w, 0)) + 1
+	# Storage is drawn as one room and taken off by the cell.
+	var cells: int = goes.filter(func(i): return s.types[i] == "cargo").size()
+	var all: int = Array(s.types).count("cargo")
+	if cells > 0 and all > 1:
+		var w := Clarity.part_name("cargo")
+		n[w] -= cells
+		if n[w] == 0:
+			n.erase(w)
+		n["%d of %d %s cells" % [cells, all, w]] = 1
 	if n.is_empty():
 		return "" if plain == 0 else "Goes: %d hull block%s. Nothing back for %s." % [plain, "" if plain == 1 else "s", "it" if plain == 1 else "them"]
 	var list: Array = n.keys().map(func(w): return w if n[w] == 1 else "%d x %s" % [n[w], w])
 	if list.size() > most + 1:
 		list = list.slice(0, most) + ["%d more kinds" % (list.size() - most)]
 	return "Goes: %s. Nothing back for %s." % [", ".join(list), "it" if goes.size() == 1 else "them"]
+
+
+## "Moved: Cheap cannon, yard's time only." Hull is not named.
+static func moved_words(s: Node, moved: Array, most := 99) -> String:
+	var n := {}
+	for i in moved:
+		if not Defs.family(s.types[i]) in PLAIN:
+			var w := Clarity.part_name(s.types[i])
+			n[w] = int(n.get(w, 0)) + 1
+	if n.is_empty():
+		return ""
+	var list: Array = n.keys().map(func(w): return w if n[w] == 1 else "%d x %s" % [n[w], w])
+	if list.size() > most + 1:
+		list = list.slice(0, most) + ["%d more kinds" % (list.size() - most)]
+	return "Moved: %s, yard's time only." % ", ".join(list)
 
 
 ## Why this ship cannot be changed at all right now, "" = it can.
@@ -152,7 +193,8 @@ static func order(econ: Node, peer: int, ship_id: int, design: Dictionary) -> St
 	var why := refusal(econ, peer, s, q)
 	if why != "":
 		return why
-	var j := {"refit": ship_id, "swapped": false, "wait": "", "team": s.team, "yard": econ.docked_base(s).ship_id, "design": s.design_name,
+	q.design.name = s.design.name   # a changed ship keeps its name; a saved drawing has its own
+	var j := {"refit": ship_id, "works": q.works, "moves": q.moved.values(), "back": {}, "stood": {}, "swapped": false, "wait": "", "team": s.team, "yard": econ.docked_base(s).ship_id, "design": s.design_name,
 		"data": q.design, "peer": peer, "free": false, "order": q.order, "costs": q.costs, "core": q.order.size() + 1, "next": 0,
 		"work": 0.0, "paid": 0.0, "value": q.value, "launch": false, "left": q.time, "total": q.time, "started": false, "fuel": 0.0, "short": "", "aside": {}}
 	var at: int = econ.prints.size()
@@ -166,7 +208,7 @@ static func order(econ: Node, peer: int, ship_id: int, design: Dictionary) -> St
 	var who := str(Net.players.get(peer, Net.NAMELESS))
 	for p in aboard(econ.arena, ship_id):
 		if p != peer:
-			econ._tell(p, "%s changes this ship. %s" % [who, q.words])
+			econ._tell(p, "%s ordered a change to this ship. It stays as it is until the yard begins." % who)
 	return ""
 
 
@@ -204,7 +246,7 @@ static func step(econ: Node, j: Dictionary, yard: Node, delta: float) -> bool:
 	while j.next < j.order.size():
 		var i: int = j.order[j.next]
 		var c: Dictionary = j.costs[j.next]
-		var v := EconDefs.value_of(c)
+		var v: float = j.works[j.next]
 		var there: bool = i >= 0 and s.hp[i] > 0.0   # somebody aboard built it by hand
 		if not there:
 			if j.work < v:
@@ -216,11 +258,15 @@ static func step(econ: Node, j: Dictionary, yard: Node, delta: float) -> bool:
 				econ.team_pay(j.team, c)
 			j.work -= v
 			if i >= 0:
-				s.set_module_hp.rpc(i, s.max_hp[i])
+				var was: Array = j.back.get(i, [s.max_hp[i], -1.0])   # a moved part comes back as it was
+				s.set_module_hp.rpc(i, minf(was[0], s.max_hp[i]))
+				if was[1] >= 0.0:
+					s.store[i] = was[1]
 				econ._dock_works(s, "mend")
 		j.paid += v
 		j.next += 1
 		j.started = true
+	_seats_back(econ, j, s)
 	j.left = maxf(0.0, j.total * (1.0 - (j.paid + clampf(j.work, 0.0, econ._next_value(j))) / maxf(j.value, 0.01))) if j.value > 0.0 else 0.0
 	if j.next >= j.order.size():
 		econ.prints.erase(j)
@@ -232,6 +278,9 @@ static func step(econ: Node, j: Dictionary, yard: Node, delta: float) -> bool:
 ## What still keeps the old rooms where they are, "" = nothing.
 static func _not_yet(econ: Node, j: Dictionary, s: Node, yard: Node) -> String:
 	var x := diff(s, j.data)   # it may have lost a part or been mended since
+	for k in j.order.size():   # a part that was to move is shot by now: made new
+		if j.order[k] in j.moves:
+			j.costs[k] = {} if j.order[k] in x.moved.values() else econ._part_cost_full(j.data.cells[j.order[k]][0])
 	if core_goes(econ, s, x.goes):
 		return "waits: the Core lies in a room that goes"
 	for i in x.goes:
@@ -250,7 +299,10 @@ static func _not_yet(econ: Node, j: Dictionary, s: Node, yard: Node) -> String:
 		for cell in s.cells_of(i):
 			gone[cell] = true
 	for k in j.order.size():
-		if j.order[k] >= 0 and DesignLib.covered(j.data.cells[j.order[k]]).any(func(p): return gone.has(p)):
+		var new: Array = j.data.cells[j.order[k]] if j.order[k] >= 0 else []
+		# A cockpit or a reactor that goes counts wherever the new one stands: no
+		# ship lies there without one because the store ran dry.
+		if not new.is_empty() and (DesignLib.covered(new).any(func(p): return gone.has(p)) or x.goes.any(func(i): return heart(s.types[i]) != "" and heart(s.types[i]) == heart(new[0]))):
 			EconDefs.add_to(need, j.costs[k])
 			j.ready.append(j.order[k])
 	var there: Dictionary = econ.team_refined(j.team)
@@ -275,6 +327,10 @@ static func _not_yet(econ: Node, j: Dictionary, s: Node, yard: Node) -> String:
 	return ""
 
 
+static func heart(type: String) -> String:
+	return "brain" if type in Defs.BRAINS else ("reactor" if Defs.family(type) == "reactor" else "")
+
+
 ## Host: "" = the change is off. Only while the ship still stands as it was.
 static func call_off(econ: Node, peer: int, ship_id: int) -> String:
 	var j = job_of(econ, ship_id)
@@ -285,6 +341,9 @@ static func call_off(econ: Node, peer: int, ship_id: int) -> String:
 		return "Too late: the old rooms are gone."
 	econ.prints.erase(j)
 	give_back(econ, j, econ.yard_for(j))
+	for p in aboard(econ.arena, ship_id):
+		if p != peer:
+			econ._tell(p, "%s called the change off: this ship stays as it is." % Net.players.get(peer, Net.NAMELESS))
 	return ""
 
 
@@ -355,6 +414,10 @@ static func _swap(econ: Node, j: Dictionary, s: Node, yard: Node) -> Node:
 		if int(arena.crew[p].get("ship", 0)) == s.ship_id and seat != "":
 			var part: int = Interior.seat_part(s, seat)
 			sat[p] = [s.cells[part] if part >= 0 else Vector3i.ZERO, x.kept.get(part, -1), Clarity.part_name(s.types[part]) if part >= 0 else "seat"]
+	var words := " ".join([goes_words(s, x.goes.filter(func(i): return not x.moved.has(i))), moved_words(s, x.moved.keys())]).strip_edges()
+	for p in aboard(arena, s.ship_id):   # before the lines about their own seat and room
+		if p != j.peer and words != "":
+			econ._tell(p, "The yard begins on this ship. %s" % words)
 	var over := homeless(econ, s, x.goes)
 	for kind in over:
 		econ.store().put(yard, kind, econ.store().take(s, kind, over[kind]))
@@ -373,11 +436,14 @@ static func _swap(econ: Node, j: Dictionary, s: Node, yard: Node) -> Node:
 			for m in j.costs[k]:
 				j.aside[m] = float(j.aside.get(m, 0.0)) - float(j.costs[k][m])
 	give_back(econ, j, yard)
+	for i in x.moved:
+		j.back[x.moved[i]] = [s.hp[i], s.store[i] if i < s.store.size() else -1.0]
+		econ._rebuild_paid[Vector2i(s.ship_id, x.moved[i])] = true
 	econ._dock_work.erase(s.ship_id)
 	var now := Refit.swap(arena, s.ship_id, d)
 	econ.store()._zone_cache.erase(now.ship_id)
 	now.set_meta("design_value", EconDefs.design_value(now.design))
-	_people(econ, now, sat)
+	_people(econ, now, sat, j)
 	j.swapped = true
 	j.started = true
 	arena.log_event("refit_started", {"team": j.team, "design": j.design, "value": snappedf(j.value, 1.0), "goes": x.goes.size(), "comes": x.comes.size()})
@@ -386,7 +452,7 @@ static func _swap(econ: Node, j: Dictionary, s: Node, yard: Node) -> Node:
 
 ## Whoever sat at a part that stays keeps his place, under its new name if the
 ## drawing gave it one; the others stand up, and nobody stands in a room that is gone.
-static func _people(econ: Node, now: Node, sat: Dictionary) -> void:
+static func _people(econ: Node, now: Node, sat: Dictionary, j: Dictionary) -> void:
 	var arena: Node = econ.arena
 	var moved := false
 	for p in sat:
@@ -400,6 +466,7 @@ static func _people(econ: Node, now: Node, sat: Dictionary) -> void:
 			arena.crew[p].seat = name
 			continue
 		arena._put_on_foot(p, now.ship_id, _spot(now, sat[p][0]))
+		j.stood[p] = [seat, arena.avatar_pos[p][1]]
 		econ._tell(p, "Your %s is gone: you stand %s." % [sat[p][2], _where(now, arena.avatar_pos[p][1])])
 	for p in arena.crew:
 		if int(arena.crew[p].get("walk", 0)) != now.ship_id or not arena.avatar_pos.has(p) or sat.has(p):
@@ -414,6 +481,28 @@ static func _people(econ: Node, now: Node, sat: Dictionary) -> void:
 		econ._tell(p, "The room is gone: you stand %s." % _where(now, to))
 	if moved:
 		arena._sync_crew.rpc(arena.crew)
+
+
+## Whoever stood up for the yard sits again when the seat stands and they have not
+## moved since; the others only hear that it stands (crew, 29 Dec).
+static func _seats_back(econ: Node, j: Dictionary, s: Node) -> void:
+	var arena: Node = econ.arena
+	for p in j.stood.keys():
+		var seat: String = j.stood[p][0]
+		var part: int = Interior.seat_part(s, seat)
+		if part < 0 or s.hp[part] <= 0.0:
+			continue
+		var c: Dictionary = arena.crew.get(p, {})
+		var here: bool = int(c.get("walk", 0)) == s.ship_id and float(c.get("dead", 0.0)) <= 0.0 and arena.avatar_pos.has(p) and arena.avatar_pos[p][0] == s.ship_id
+		var still: bool = here and arena.avatar_pos[p][1].distance_to(j.stood[p][1]) < 0.6 and seat in s.seats() and not arena.seat_taken(s.ship_id, seat)
+		j.stood.erase(p)
+		var name := Clarity.part_name(s.types[part])
+		if still:
+			arena._put_in_seat(p, s.ship_id, seat)
+			arena._sync_crew.rpc(arena.crew)
+			econ._tell(p, "The %s stands: you sit in it again." % name)
+		elif here:
+			econ._tell(p, "The %s stands again." % name)
 
 
 static func _where(s: Node, at: Vector3) -> String:

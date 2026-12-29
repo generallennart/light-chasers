@@ -1675,7 +1675,7 @@ static func issue_rank(it: Dictionary) -> int:
 
 ## A tip that shows, with its mark, before anybody opens the tips.
 static func tip_first(it: Dictionary) -> bool:
-	return it.kind in ["no_gun", "open_line"] or (not it.fix.is_empty() and not it.fix.has("put"))
+	return it.kind in ["no_gun", "open_line", "storage_small"] or (not it.fix.is_empty() and not it.fix.has("put"))
 
 
 ## Ways out of too few Command Points, the cheapest first, each of them

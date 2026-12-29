@@ -312,6 +312,8 @@ func _watch_prints() -> void:
 		if _mine[0].begun:
 			_done = _mine[0].name
 			_changed = _mine[0].change
+			if _changed and builder and builder._status.text == builder.ORDERED:
+				builder._say("")
 	elif now.size() > _mine.size():
 		_done = ""
 	_mine = now
@@ -319,10 +321,20 @@ func _watch_prints() -> void:
 		_was_in = ship().ship_id if ship() != null else 0
 
 
+## "is changed" is old news with the next click.
+func _input(event: InputEvent) -> void:
+	if is_open and _changed and _done != "" and event is InputEventMouseButton and event.pressed:
+		_done = ""
+
+
 ## One line about your print, "" when there is none.
 func print_line() -> String:
 	if not _mine.is_empty():
 		var j: Dictionary = _mine[0]
+		for o in _mine:   # the ship you sit in comes before the one you wait for
+			if o.change:
+				j = o
+				break
 		if j.wait != "":
 			return "Your change %s" % RefitBar.plain(j.wait)
 		if j.short != "":

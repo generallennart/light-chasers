@@ -137,7 +137,7 @@ func _run() -> void:
 		return
 	if dir.begins_with("refit:"):   # CHANGE MY SHIP and FIT IT TO MY SHIP
 		dir = dir.trim_prefix("refit:")
-		await _refits(dir.begins_with("big:"))
+		await _refits(dir.get_slice(":", 0) if ":" in dir else "")
 		_done()
 		return
 	await _wall(3.0)
@@ -329,8 +329,8 @@ func _prints() -> void:
 
 ## A Ranger at the dock with somebody at its helm: its medbay becomes a scanner room.
 ## `big`: only a bigger class and a drawing without a cockpit.
-func _refits(big: bool) -> void:
-	dir = dir.trim_prefix("big:")
+func _refits(which: String) -> void:
+	dir = dir.trim_prefix(which + ":") if which != "" else dir
 	var e = arena.economy
 	var team: int = arena.crew[1].team
 	var base: Node = e.yard_of(team)
@@ -352,8 +352,12 @@ func _refits(big: bool) -> void:
 	var bar: RefitBar = b.refit_bar
 	_ok(bar.visible and bar.q.same and bar.btn.disabled and b.design_name == "Ranger", "with the ship as it flies: %s, %s" % [b.design_name, bar.words.text])
 	await _snap("r2-same")
-	if big:
+	_ok(b._test_btn.get_meta("main") == false and not b.mirror, "PRINT is quiet, and no mirror on a ship that is not alike on both sides")
+	if which == "big":
 		await _refits_big(b, bar, id, base)
+		return
+	if which == "move":
+		await _refits_move(b, bar, id, base)
 		return
 	# The medbay makes room for a scanner.
 	var bay = b.cells.keys().filter(func(c): return Defs.family(b.cells[c][0]) == "medbay")[0]
@@ -362,7 +366,7 @@ func _refits(big: bool) -> void:
 	b._rebuild()
 	await _frames(15)
 	print("[mb] ", bar.btn.text, " | ", bar.price.text, " | ", bar.words.text)
-	_ok(not bar.btn.disabled and "Medbay" in bar.words.text and "Keeps " in bar.words.text and " s" in bar.price.text, "price, time, what goes and what stays")
+	_ok(not bar.btn.disabled and "Medbay" in bar.words.text and "Keeps 38, loses 1 of 39 parts." in bar.words.text and " s" in bar.price.text, "price, time, what goes and what stays")
 	_ok(get_viewport().get_visible_rect().encloses(bar.get_global_rect()) and not bar.get_global_rect().intersects(b._side.get_global_rect()) and not bar.get_global_rect().intersects(b._ed.get_global_rect()), "it covers nothing: %s" % bar.get_global_rect())
 	await _snap("r3-change")
 	var ship: Node = arena.ships[id]
@@ -380,8 +384,108 @@ func _refits(big: bool) -> void:
 	_ok(arena.crew[1].ship == id and arena.crew[1].seat == "helm", "you still sit in it")
 	await _wall(1.0)
 	_ok(bar.q.same, "the drawing is the ship: %s | %s" % [bar.words.text, mb.print_line()])
+	_ok(str(now.design.name) == "Ranger" and b.design_name == "Ranger mk2", "it keeps its name, the drawing is %s" % b.design_name)
+	_ok(b._status.text != b.ORDERED, "nothing old stands under the grid: '%s'" % b._status.text)
 	_ok("is changed" in mb.print_line(), "and the line at the top says so: %s" % mb.print_line())
 	await _snap("r5-done")
+	mb.close()
+
+
+## Cold run at the dock, 29 Dec: a part dragged while the draft saves, a gun
+## moved, and a change that takes the cockpit from under the pilot.
+func _refits_move(b, bar: RefitBar, id: int, base: Node) -> void:
+	var e = arena.economy
+	e.set_materials(base, {"ferrite": 900.0, "volatiles": 300.0})
+	var ship: Node = arena.ships[id]
+	var gun: int = Array(ship.types).find("laser_lite") if Array(ship.types).has("laser_lite") else Array(ship.seat_of).find("helm", 1)
+	for i in ship.types.size():
+		if Defs.family(ship.types[i]) == "laser":
+			gun = i
+	var from: Vector3i = ship.cells[gun]
+	b._empty_hand()
+	b.part_move.press(from, Vector2.ZERO)
+	mb._save_t = 11.0
+	await _frames(3)
+	_ok(b.part_move.held(), "the draft waits while the mouse is down on a part")
+	b.part_move.drag(Vector2(500, 0))
+	mb._save_t = 11.0
+	await _frames(3)
+	_ok(b.part_move.on(), "and while it hangs on the mouse")
+	b.part_move.back()
+	await _frames(3)
+	_ok(not b.part_move.held() and mb._save_t < 11.0, "then it saves")
+	# The same gun two rows further back beside the ship.
+	var kind: String = ship.types[gun]
+	var entry: Array = b.cells[from]
+	b.cells.erase(from)
+	b._rebuild_owner()
+	var sz := DesignLib.footprint(kind, entry[3])
+	var to := from
+	for z in range(-6, 8):
+		for x in range(-6, 7):
+			var p := Vector3i(x, 0, z)
+			if to == from and p != from and b._fits(p, sz) and b._exhaust_conflict(p, kind, entry[2], entry[3]) == "" and (absi(x - from.x) + absi(z - from.z)) > 2 \
+						and range(sz.x).any(func(k): return b._owner.has(p + Vector3i(k, 0, sz.z)) or b._owner.has(p - Vector3i(-k, 0, 1))):
+				to = p
+	b.cells[to] = entry
+	b._rebuild_owner()
+	b._rebuild()
+	await _frames(15)
+	print("[mb] ", bar.btn.text, " | ", bar.price.text, " | ", bar.words.text)
+	_ok("moves 1 of 39 parts" in bar.words.text and "Moved: " in bar.words.text and "yard's time only" in bar.words.text and not "Goes: Laser" in bar.words.text, "a moved gun is said to be moved")
+	await _snap("r10-moved")
+	var ship_cells: Array = Array(ship.cells).duplicate()
+	var cost: Dictionary = bar.q.cost
+	ship.set_module_hp(gun, ship.max_hp[gun] * 0.3)   # as late as can be: the dock mends
+	b.fit_to_ship(true)
+	await _frames(10)
+	_ok(e.prints.any(func(j): return int(j.get("refit", 0)) == id) or arena.ships[id] != ship, "ordered: %s" % b._status.text)
+	var least := 1.0   # the dock mends it from then on, so the first look counts
+	for k in 900:
+		await get_tree().process_frame
+		var n: Node = arena.ships[id]
+		if n == ship:
+			continue
+		for i in n.types.size():
+			if n.types[i] == kind and n.hp[i] > 0.0 and ship_cells.find(n.cells[i]) < 0:
+				least = minf(least, n.hp[i] / n.max_hp[i])
+		if not RefitBar.in_queue(arena, id):
+			break
+	var now: Node = arena.ships[id]
+	_ok(least < 0.9, "it stands elsewhere with its damage (%.2f)" % least)
+	_ok(cost.is_empty() or cost.values().all(func(v): return v < 0.5), "and costs nothing: %s" % cost)
+	# Another ship altogether: no cockpit for some seconds.
+	ship = now
+	b._load("Dart")
+	await _frames(15)
+	print("[mb] ", bar.btn.text, " | ", bar.price.text, " | ", bar.words.text)
+	_ok("You stand up until" in bar.words.text, "the seat is told before the press")
+	_ok(get_viewport().get_visible_rect().encloses(bar.get_global_rect()) and not bar.get_global_rect().intersects(b._ed.get_global_rect()), "it covers nothing: %s" % bar.get_global_rect())
+	await _snap("r11-other")
+	b.fit_to_ship(true)
+	var stood := false
+	var kept := true
+	var alarm := false
+	for k in 400:
+		await get_tree().process_frame
+		now = arena.ships[id]
+		if now != ship and arena.crew[1].seat == "":
+			if not stood:
+				await _frames(4)
+				await _snap("r12-stands")
+			stood = true
+			kept = kept and (bar.visible or not RefitBar.in_queue(arena, id))
+			now._check_destroyed(arena)
+			alarm = alarm or preload("res://scripts/clarity/near_end.gd").look(now).get("kind", "") == "whole"
+			alarm = alarm or mb._news.any(func(t): return "BROKEN" in t or "LOST" in t)
+		if now != ship and not RefitBar.in_queue(arena, id) and k > 30:
+			break
+		if k % 10 == 0:
+			await _wall(0.2)
+	_ok(now != ship and now.alive and stood and kept and not alarm, "no cockpit: stood %s, the bar stayed %s, alarm %s, alive %s" % [stood, kept, alarm, now.alive])
+	_ok(arena.crew[1].ship == id and arena.crew[1].seat == "helm", "and the seat is theirs again")
+	_ok(str(now.design.name) == "Ranger", "still called %s" % now.design.name)
+	await _snap("r13-back")
 	mb.close()
 
 
@@ -395,14 +499,22 @@ func _refits_big(b, bar: RefitBar, id: int, base: Node) -> void:
 	_ok("becomes a FRIGATE, crew needed " in bar.btn.text and "! 90 of " in bar.price.text, "a bigger class is said on the button")
 	_ok(get_viewport().get_visible_rect().encloses(bar.get_global_rect()) and bar.get_global_rect().encloses(bar.btn.get_global_rect()), "and fits: %s" % bar.get_global_rect())
 	await _snap("r6-bigger")
-	b._load("Ward Ranger")
+	_ok(b._test_btn.get_global_rect().end.x <= get_viewport().get_visible_rect().end.x, "PRINT stays on the page: %s" % b._price.text)
+	# No thruster and no laser of its own to move: the medbay makes room for a scanner.
+	b._load("Ranger")
+	for c in b.cells.keys():
+		if Defs.family(b.cells[c][0]) == "medbay":
+			b.cells[c] = ["scanner", "", "", 0, false]
+	b._rebuild_owner()
+	b._rebuild()
+	e.set_materials(base, {"ferrite": 5.0, "volatiles": 0.0})
 	await _frames(15)
-	b.fit_to_ship()
+	b.fit_to_ship(true)
 	await _frames(15)
 	_ok("waits for " in mb.print_line() and arena.ships[id].types.size() < 45, "without the goods the ship stays as it is: %s" % mb.print_line())
 	await _snap("r8-waits")
 	_ok(bar.state == "waits" and "Nothing has been taken off" in bar.words.text and "CALL IT OFF" in bar.btn.text, "and says so beside CALL IT OFF: %s" % bar.words.text)
-	_ok("set aside 90 Ferrite and 20 Volatiles" in bar.words.text, "what the store gave is said")
+	_ok("set aside 5 Ferrite" in bar.words.text, "what the store gave is said")
 	mb.close()
 	await _key(KEY_Y)
 	await _frames(10)
@@ -413,6 +525,9 @@ func _refits_big(b, bar: RefitBar, id: int, base: Node) -> void:
 	await _click(bar.btn.get_global_rect().get_center())
 	await _frames(15)
 	_ok(bar.state == "" and e.prints.is_empty(), "called off: %s, the store has %s" % [b._status.text, e.team_refined(arena.crew[1].team)])
+	b._new()
+	await _frames(15)
+	_ok(not bar.visible and b._test_btn.get_meta("main") == true, "after New the docked ship is left alone, PRINT is the button")
 	# Without a cockpit it asks once more.
 	b._load("Dart")
 	for c in b.cells.keys():
