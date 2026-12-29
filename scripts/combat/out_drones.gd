@@ -105,6 +105,17 @@ static func way_out(s: Node, i: int) -> Dictionary:
 	return DroneGate.of(s.cells_of(i), func(q): return there.has(q))
 
 
+## A pod bay closed in on every side, roof and floor too (DesignLib.pod_way, as the
+## builder checks it): its pod stays where it is. Shot-away parts are open.
+static func pod_shut(s: Node, i: int) -> bool:
+	var there := {}
+	for j in s.types.size():
+		if s.hp[j] > 0.0:
+			for q in s.cells_of(j):
+				there[q] = true
+	return DesignLib.pod_way(s.cells_of(i), func(q): return there.has(q))[0] == "none"
+
+
 ## Where a body leaves the hull: out of its bay's open side.
 static func gate(s: Node, i: int) -> Vector3:
 	var c: Vector3 = s.cell_pos(i)
