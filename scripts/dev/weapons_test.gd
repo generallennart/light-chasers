@@ -1203,6 +1203,16 @@ func _stations_check() -> void:
 	arena.ships[ids[1]].global_position += Vector3(0, 5000, 0)
 	strays.append(BattleStations.scatter(op, gun, arena))
 	strays.append(BattleStations.scatter(op, Array(op.types).find("laser_base"), arena))
+	var sight: GDScript = load("res://scripts/clarity/gun_sight.gd")
+	op.target_module = -1
+	var far := [sight.far_words(arena, op, [gun], big)]
+	op.target_module = 3
+	far.append(sight.far_words(arena, op, [gun], big))
+	big.global_position = op.global_position + Vector3(600, 0, 0)
+	far.append(sight.far_words(arena, op, [gun], big))
+	big.global_position = op.global_position + Vector3(890, 0, 0)
+	op.target_module = -1
+	_check(far == ["", "FAR SHOTS HIT THE SHIP, NOT THE PART YOU CHOSE", ""], "who marked a part reads past 640 m that far shots do not find it (%s)" % [far])
 	arena.ships[ids[1]].global_position -= Vector3(0, 5000, 0)
 	_check(strays == [0.0, BattleStations.FAR_SCATTER, 0.0], "with nobody nearer than 640 m the roof guns hit a ship, not a part of it (%s)" % [strays])
 	_check(longest == "rocket_l ", "no gun but the slow large missile outreaches an Outpost's roof guns (%s)" % [longest])

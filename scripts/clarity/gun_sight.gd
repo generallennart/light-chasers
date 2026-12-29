@@ -164,6 +164,20 @@ func _draw() -> void:
 		# Counted once: with a target, or many guns, the bar's head word has it.
 		if ok < alive and eye < 0 and not (tgt and tgt.alive):
 			_label(font, p, "%d OF %d GUNS BEAR" % [ok, alive], SIGHT)
+		far_said = far_words(arena, ship, guns, tgt)
+		if far_said != "":
+			_label(font, p, far_said, Color(1, 1, 1, 0.9))
+
+
+var far_said := ""   # guard: the line about far shots, as written
+
+## At an Outpost's roof guns, a part chosen, and nobody near enough to hit one
+## (BattleStations.scatter; vision, 29 Dec: the seat says the truth).
+static func far_words(arena_: Node, ship: Node, guns: Array, t: Node) -> String:
+	if t == null or not t.alive or ship.target_module < 0 or not guns.any(func(i: int) -> bool: return ship.hp[i] > 0.0 and BattleStations.scatter(ship, i, arena_) > 0.0 \
+			and ship.global_position.distance_to(t.global_position) <= Gunnery.reach_on(ship, i, t)):
+		return ""
+	return "FAR SHOTS HIT THE SHIP, NOT THE PART YOU CHOSE"
 
 
 var from_now := ""   # guard: the gun the view is from, as written
