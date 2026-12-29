@@ -484,9 +484,9 @@ const ARRAY_BLAST_DAMAGE := 90.0
 const ARRAY_HOT := 60.0          # above this heat a lost piece blows the whole chain; below it the beam only weakens
 const TRACTOR_ACCEL := 10.0      # m/s^2 shared between the two ends by mass
 const TRACTOR_HOLD := 10.0       # seconds before it lets go by itself: rocks, friends, empty ships
-## An enemy with somebody aboard it holds only this long (vision 29 Dec). With 10 s a
-## Ranger was 113 to 185 m from the frigate when it came free: by hand 1 of 10 got home.
-const TRACTOR_CATCH := 5.0
+## ... and an enemy with somebody aboard. A trial of 5 s changed nothing by hand: 1 of 10
+## home with either (controls, 29 Dec), so it stays 10 until we know what kills them.
+const TRACTOR_CATCH := 10.0
 ## Caught is not lost (vision 29 Dec, trial for v0.24): after a full hold no enemy
 ## tractor takes that ship again for this long. One emergency jump (25 s) and 5 s to
 ## see that you are free. Bots who back off nose on: 11 of 60 home; by hand 4 of 10 (before: held again at once).
