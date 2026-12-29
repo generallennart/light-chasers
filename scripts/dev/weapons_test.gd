@@ -46,6 +46,8 @@ func _ready() -> void:
 		await _galaxy_cases()
 	elif "--only-stations" in OS.get_cmdline_user_args():
 		await _stations_check()
+	elif "--only-holds" in OS.get_cmdline_user_args():
+		await _holds_check()
 	elif "--only-point" in OS.get_cmdline_user_args():
 		await _point_check()
 	else:
@@ -746,6 +748,7 @@ func _run() -> void:
 	await _boost_checks()
 	await _crew_note_check()
 	await _stations_check()
+	await _holds_check()
 	await _point_check()
 	_check(ks.part_groups().size() == 1, "what is left holds together")
 
@@ -1203,6 +1206,42 @@ func _stations_check() -> void:
 		s.alive = false
 		arena.ships.erase(id)
 		s.queue_free()
+
+
+## SHIELD HOLDS (scripts/combat/shield_holds.gd): the word comes when most of a
+## ship's damage has long ended on one side's shield; not in the first seconds,
+## not for a teammate, not once the hull takes more, not after a pause.
+func _holds_check() -> void:
+	var id: int = arena._next_ship_id
+	arena._next_ship_id += 1
+	arena._spawner.spawn({"id": id, "team": 0, "design": "Outpost", "design_data": Outpost.design(), "slot": 0, "pos": Vector3(0, 3400, 0), "yaw": 0.0})
+	await _frames(2)
+	var op = arena.ships[id]
+	var front := range(op.shield_mods.size()).filter(func(a): return op.arc_dir(a).is_equal_approx(Vector3.FORWARD))
+	_check(not front.is_empty(), "the Outpost has a shield at its front")
+	var shoot := func(by: int, kind: int, dmg: float) -> void:
+		arena._impact(op.to_global(Vector3(12, 5, -80)), kind, by, 1, "helm", id, 0, dmg, false, "laser")
+	for k in 8:
+		shoot.call(901, arena.IMPACT_SHIELD, 60.0)
+		shoot.call(901, arena.IMPACT_HULL, 30.0)
+	_check(ShieldHolds.side(901, op) == -1, "the first shells on a full shield say nothing")
+	op.get_meta("shield_holds", {}).get(901, {})["since"] = Defs.game_time() - ShieldHolds.SPAN
+	_check(ShieldHolds.side(901, op) in front, "most of 20 s of fire on the front shield: it holds (%d of %s)" % [ShieldHolds.side(901, op), front])
+	_check(ShieldHolds.side(902, op) == -1, "a teammate who does not shoot at it is told nothing")
+	shoot.call(901, arena.IMPACT_HULL, 200.0)
+	_check(ShieldHolds.side(901, op) in front, "a word that stands does not flicker away at once")
+	shoot.call(901, arena.IMPACT_HULL, 700.0)
+	_check(ShieldHolds.side(901, op) == -1, "the hull takes more: it no longer holds")
+	for h in op.get_meta("shield_holds", {}).get(901, {}).get("hits", []):
+		h[0] -= ShieldHolds.SPAN + 1.0
+	shoot.call(901, arena.IMPACT_SHIELD, 100.0)
+	_check(ShieldHolds.side(901, op) in front, "what lies longer back than 20 s no longer counts")
+	op.get_meta("shield_holds", {}).get(901, {})["last"] = Defs.game_time() - ShieldHolds.REST - 1.0
+	shoot.call(901, arena.IMPACT_SHIELD, 100.0)
+	_check(ShieldHolds.side(901, op) == -1, "after a pause the first shells say nothing again")
+	op.alive = false
+	arena.ships.erase(id)
+	op.queue_free()
 
 
 ## A shot goes to the part a person points at, on a target that moves too; a
