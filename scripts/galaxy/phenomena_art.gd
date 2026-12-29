@@ -308,6 +308,7 @@ static func centre(s: Dictionary) -> Node3D:
 	if st.kind in ["star", "white_hole"] and st.heat > st.kill:
 		var hbl := label("HEAT BAND · burns you, can be harvested", Vector3(0, maxf(float(st.heat), maxf(float(st.r), float(st.kill)) * (2.8 if st.kind == "white_hole" else 1.5)), 0), Color(1.0, 0.75, 0.45))
 		hbl.set_meta("no_leader", true)   # at the band's outer edge, where the burn starts
+		hbl.set_meta("rest_r", float(st.heat))   # NamesRest: how far out it burns
 		root.add_child(hbl)
 	return root
 

@@ -95,7 +95,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _tips_wait, _news_soft, _drive_ring, _goal_fight, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _base_sees, _dead_base, _no_command, _roof_small, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _near_far, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _no_cockpit, _seat_pays, _every_page, _hit_marks, _blocked, _line_gap, _tractor_jump, _even_duel, _empty_seats, _news_bright, _gate_named, _names_wait, _fog_lifts, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _end_orders, _deep_scan, _seat_gone, _dead_waits, _shot_off, _fires_at_us, _fires_at_helm, _who_holds, _gas_flash, _unheard, _star_wakes, _let_go, _deck_falls, _yard_lifts, _shell_back, _not_yours, _core_and_seat, _door_drone, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dock_words, _mast, _own_marks, _friend_before, _mate_lost, _called_away, _told_grey, _arc_words, _news_still, _dense_tile, _deck_names, _deck_way, _finds, _vault_shuts, _greets, _jump_words, _dies]:
+	for part: Callable in [_goal, _names_rest, _mine_rest, _tips_wait, _news_soft, _drive_ring, _goal_fight, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _base_sees, _dead_base, _no_command, _roof_small, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _near_far, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _no_cockpit, _seat_pays, _every_page, _hit_marks, _blocked, _line_gap, _tractor_jump, _even_duel, _empty_seats, _news_bright, _gate_named, _names_wait, _fog_lifts, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _end_orders, _deep_scan, _seat_gone, _dead_waits, _shot_off, _fires_at_us, _fires_at_helm, _who_holds, _gas_flash, _unheard, _star_wakes, _let_go, _deck_falls, _yard_lifts, _shell_back, _not_yours, _core_and_seat, _door_drone, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dock_words, _mast, _own_marks, _friend_before, _mate_lost, _called_away, _told_grey, _arc_words, _news_still, _dense_tile, _deck_names, _deck_way, _finds, _vault_shuts, _greets, _jump_words, _dies]:
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -2813,6 +2813,153 @@ func _gate_named() -> String:
 	return out if seen > 0 else "no gate here"
 
 
+## A real rock with ore, the stars and clouds of this system behind it: what stood over it
+## has gone to rest after ten seconds, and TAB brings it back (critic, 29 Dec).
+func _mine_rest() -> String:
+	var econ: Node = arena.economy
+	var g: Node = arena.galaxy
+	if econ == null:
+		return "nothing to mine in this run" if "--economy" in OS.get_cmdline_user_args() else ""
+	var sys := int(_me.system)
+	var sun: Vector3 = g.system(sys).offset
+	var best := -1
+	for i in econ.rock_info.size():
+		if econ.rock_sys(i) == sys and econ.rock_info[i].amount > 0.01 and econ.asteroids.minable(i) and int(econ.rock_info[i].get("pocket", -1)) >= 0:
+			if best < 0 or (arena.rocks[i][0] as Vector3).distance_to(sun) < (arena.rocks[best][0] as Vector3).distance_to(sun):
+				best = i
+	if best < 0:
+		return "no ore in this system"
+	var rock: Vector3 = arena.rocks[best][0]
+	var r := float(arena.rocks[best][1])
+	var back := (rock - sun).normalized()
+	var spot := rock + back * (r + 45.0) + Vector3.UP.cross(back).normalized() * (r * 0.8 + 10.0)
+	arena.galaxy.place(_me, sys, spot)
+	_hold = func() -> void:
+		_me.velocity = Vector3.ZERO
+		_me.ang_velocity = Vector3.ZERO
+		_me.global_transform = Transform3D(Basis.looking_at(-back), spot)
+	await _wait(0.2)
+	_ctl._set_heading_from(_me)
+	NamesRest.clear()
+	await _wait(2.0)
+	var names := func() -> Array: return g._flat_labels.map(func(e: Array) -> String: return e[0]).filter(func(n: String) -> bool: return " · " in n and not n.begins_with("JUMP"))
+	var first: Array = names.call()
+	await _snap("mine_come", true)
+	await _wait(8.0)
+	var then: Array = names.call()
+	await _snap("mine_rest", true)
+	_tab(true)
+	await _wait(1.0)
+	var asked: Array = names.call()
+	await _snap("mine_tab", true)
+	_tab(false)
+	await _wait(0.5)
+	_hold = Callable()
+	print("[rest] at a rock with ore: %s, ten seconds on %s, with TAB %s" % [first, then, asked])
+	# (a place that hurts nobody keeps its name; so does what comes nearer or is close enough to kill)
+	var soft := then.filter(func(n: String) -> bool: return n in first and Galaxy.HURTS.any(func(w: String) -> bool: return w in n) and not NamesRest.stands(n.get_slice(" · ", 0)))
+	if not soft.is_empty():
+		return "ten seconds at a rock, and %s still stand" % [soft]
+	return "TAB brings none of %s back" % [first] if asked.size() < mini(first.size(), 1) else ""
+
+
+## Beside dangers that do not hurt you their names rest after NamesRest.STANDS s; back at
+## once on your way there, when the thing moves or grows towards you, with TAB; a star you
+## could fly into within its warning keeps its name (vision, 29 Dec).
+func _names_rest() -> String:
+	var g: Node = arena.galaxy
+	var s: Dictionary = g.system(g.view_system)
+	var spot := {"at": _me.global_position + Vector3(0, 6000, 0), "v": Vector3.ZERO}
+	var from: Vector3 = spot.at
+	_hold = func() -> void:
+		_me.global_transform = Transform3D(Basis.IDENTITY, spot.at)
+		_me.velocity = spot.v
+	_ctl._set_heading_from(_me)
+	var cloud := {"kind": "strangelet", "radius": 500.0, "pos": from - (s.offset as Vector3) + Vector3(-1500, 700, -9000)}
+	var band := PhenomenaArt.label("HEAT BAND · burns you, can be harvested", Vector3.ZERO)
+	var sun := PhenomenaArt.label("SECOND SUN · burns close, kills on touch", Vector3.ZERO)
+	var fog := PhenomenaArt.label("STRANGELET CLOUD · drains shields fast, rots what they do not cover", Vector3.ZERO)
+	fog.set_meta("region_f", cloud)
+	for l: Label3D in [band, sun, fog]:
+		g._roots[g.view_system].add_child(l)
+	band.global_position = from + Vector3(2500, 300, -9000)
+	sun.global_position = from + Vector3(0, 2600, -9000)
+	fog.global_position = from + Vector3(-1500, 700, -9000)
+	for l: Label3D in [band, sun]:
+		l.set_meta("body_local", l.position + Vector3(0, -200, 0))
+	(s.features as Array).append(cloud)
+	g._label_cache.erase(g.view_system)
+	var out := ""
+	var named := func(l: Label3D) -> float:   # its ink, 0 = no name
+		var hit: Array = g._flat_labels.filter(func(it: Array) -> bool: return str(it[0]) == l.text)
+		return 0.0 if hit.is_empty() else float(hit[0][7])
+	NamesRest.clear()
+	var steps := [   # what, seconds, what is done, [band, sun, cloud] named at its end
+		["just come", 2.0, Callable(), [true, null, true]],
+		["at rest", 6.5, Callable(), [false, false, false]],
+		["still at rest", 4.0, Callable(), [false, false, false]],
+		["TAB", 0.7, func() -> void: _tab(true), [true, null, true]],   # (three at once: the farthest may have to wait)
+		["TAB let go", 0.7, func() -> void: _tab(false), [false, false, false]],
+		["on the way to them", 1.5, func() -> void: spot.v = Vector3(0, 0, -100), [true, true, true]],
+		["at rest again", 8.0, func() -> void: spot.v = Vector3.ZERO, [false, false, false]],
+		["the cloud drifts to me", 1.5, func() -> void: cloud["motion"] = {"span": 1.0e6, "ph": 5.0e5 - 40.0 * g.phenomena.clock(), "speed": 40.0, "p0": cloud.pos, "dir": (from - (s.offset as Vector3) - (cloud.pos as Vector3)).normalized()}, [false, false, true]],
+		["it stands", 8.0, func() -> void: cloud.erase("motion"), [false, false, false]],
+		["the cloud grows", 2.0, func() -> void: spot["grow"] = 60.0, [false, false, true]],
+		["it stands again", 8.0, func() -> void: spot.erase("grow"), [false, false, false]],
+		["the sun 260 m off", 12.0, func() -> void:
+			sun.global_position = from + Vector3(0, 90, -340)
+			sun.set_meta("body_local", sun.position + Vector3(0, -80, 0)), [false, true, false]]]
+	for c: Array in steps:
+		if (c[2] as Callable).is_valid():
+			c[2].call()
+		var t0 := Defs.game_time()
+		while Defs.game_time() - t0 < c[1]:
+			if spot.has("grow"):
+				cloud.radius += spot.grow * 0.05
+			spot.at += (spot.v as Vector3) * 0.05
+			await _wait(0.05)
+		await _snap("rest_" + str(c[0]).replace(" ", "_"), true)
+		var got := [named.call(band), named.call(sun), named.call(fog)]
+		print("[rest] %s: heat band %.1f, sun %.1f, cloud %.1f" % ([c[0]] + got))
+		for k in 3:
+			if out == "" and c[3][k] != null and (float(got[k]) > 0.3) != c[3][k]:
+				out = "%s: the name of the %s stands %s" % [c[0], ["heat band", "sun", "cloud"][k], got[k]]
+	_tab(false)
+	(s.features as Array).erase(cloud)
+	for l: Label3D in [band, sun, fog]:
+		l.queue_free()
+	_hold = Callable()
+	# A dust arm that turns: every place it reaches within COMING s is told, long before.
+	var tried := 0
+	var clock := WindArm.clock
+	for o: Dictionary in g.data.systems:
+		var arm := WindArm.of(o)
+		if arm.is_empty():
+			continue
+		var early := 0
+		for k in 1200:
+			var p := Vector3(cos(k * 0.7), 0.0, sin(k * 0.7)) * float(arm.radius) * (0.2 + 0.75 * k / 1200.0)
+			WindArm.clock = 0.0
+			if Galaxy._in_region(arm, p):
+				continue
+			var hit := INF
+			for sec in range(5, 290, 5):
+				WindArm.clock = float(sec)
+				if Galaxy._in_region(arm, p):
+					hit = sec
+					break
+			WindArm.clock = 0.0
+			if hit < INF:
+				tried += 1
+				early += int(NamesRest.region_comes(o, str(arm.kind), p + (o.offset as Vector3), Vector3.ZERO, 0.0, 1.0e6 + k * 10.0))
+		print("[rest] %s: %d of the places its arm sweeps are told ahead" % [o.type, early])
+		if out == "" and early < tried:
+			out = "the arm of a %s sweeps %d places, %d told ahead" % [o.type, tried, early]
+		tried = 0
+	WindArm.clock = clock
+	return out
+
+
 ## In a fight the name of a world that cannot hurt you soon waits for TAB, a near one
 ## keeps it, and none ever touches your own ship.
 func _fog_lifts() -> String:
@@ -2832,6 +2979,7 @@ func _fog_lifts() -> String:
 	await _wait(8.0)   # a match just begun names one danger alone
 	_fog = 200.0
 	await _wait(1.0)
+	NamesRest.clear()   # (eight seconds beside them: they had gone to rest)
 	var out := ""
 	var under: Array = g._flat_labels.filter(soft).map(func(e: Array) -> String: return e[0])
 	_fog = INF

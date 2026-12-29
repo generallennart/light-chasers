@@ -3296,6 +3296,7 @@ func _declutter_labels() -> void:
 		_flat_by = {}
 		_going = []
 		FogNames.clear()
+		NamesRest.clear()
 	var now_l := Time.get_ticks_msec() / 1000.0
 	if now_l - _label_scan_t > 2.0:
 		_label_scan_t = now_l
@@ -3535,6 +3536,17 @@ func _declutter_labels() -> void:
 				continue
 			said[name_of] = true
 			inks[i[1]] = FogNames.ink(i[1], now_f, Clarity.informed or name_of in ["STAR", "SECOND SUN", "COMPANION STAR", "JET"] or "kill" in words or i[1].has_meta("first_out"))   # (a sleeping star a gun can reach: its label sets it)
+	# What does not hurt you and comes no nearer rests after a while (NamesRest). Not in a
+	# lesson: its card may speak of the name.
+	var coming := {}
+	var resting := 0
+	if not arriving and is_instance_valid(Clarity.me_ship) and not arena.get("tutorial"):
+		var by_name := {}
+		for i: Array in items:
+			if NamesRest.can_rest(i[1]):
+				by_name.get_or_add(str(i[1].text).get_slice(" · ", 0), []).append(i[1])
+		for n: String in by_name:
+			coming[n] = NamesRest.coming(n, by_name[n], self, Clarity.me_ship, now_f)
 	for it in items:
 		if arriving and " · " in it[1].text and it[1].text != _first and it[1].text != aimed and not it[1].has_meta("first_out"):
 			it[1].visible = false
@@ -3560,7 +3572,7 @@ func _declutter_labels() -> void:
 		# At most three hazard lines at once (vision, QA r11: five piled on
 		# the star at arrival). The nearest three show; the rest join as you
 		# come closer and they become the nearest.
-		if kind != "" and (kinds.has(kind) or hazards_shown >= HAZARD_LINES_MAX or ((Clarity.fight_seen or Clarity.names_wait and not Clarity.informed) and it[1].has_meta("star_reach") and not _star_soon(it[1]))):
+		if kind != "" and (kinds.has(kind) or hazards_shown - (resting if coming.get(kind, false) else 0) >= HAZARD_LINES_MAX or ((Clarity.fight_seen or Clarity.names_wait and not Clarity.informed) and it[1].has_meta("star_reach") and not _star_soon(it[1]))):
 			it[1].visible = false
 			it[1].set_meta("declutter_hidden", true)
 			continue
@@ -3590,6 +3602,16 @@ func _declutter_labels() -> void:
 			it[1].visible = false
 			it[1].set_meta("declutter_hidden", true)
 			continue
+		if coming.has(kind) and not Clarity.informed and NamesRest.can_rest(it[1]):
+			ink *= NamesRest.ink(kind, coming[kind], get_process_delta_time())
+			if ink <= 0.0:   # it keeps its turn among the names, or the next three would come instead
+				kinds[kind] = true
+				hazards_shown += 1
+				resting += 1
+				it[1].remove_meta("stood")
+				it[1].visible = false
+				it[1].set_meta("declutter_hidden", true)
+				continue
 		var steps: Array = [Vector2.ZERO]
 		var over := func(dv: Vector2) -> bool: return worlds.any(func(w: Array) -> bool: return disc_hits(w[0], Rect2(r0.position + dv, r0.size)) and _named_at(it[1]).distance_to(w[1]) > float(w[2]) * 1.3)
 		var plain_disc: bool = str(it[1].text).begins_with("JUMP") \
