@@ -972,13 +972,13 @@ static func module_label(type: String) -> String:
 		return Clarity.part_name(type).to_upper()
 	return {"helm": "COCKPIT", "bridge": "BRIDGE", "command": "COMMAND DECK", "reactor": "REACTOR", "thruster": "THRUSTER", "shield": "SHIELD GEN",
 		"laser": "LASER", "cannon": "CANNON", "rocket": "MISSILES", "pd": "POINT DEF",
-		"medbay": "MEDBAY\nstand here to heal", "pod": Keybinds.fmt("BOARDING POD\n{use}: fire it where you look"), "strange_seeder": "SEEDER", "scanner": "SCANNER", "deep_scanner": "DEEP SCANNER",
+		"medbay": "MEDBAY\nstand here to heal", "pod": Keybinds.fmt("BOARDING POD\n{use}: fire it where you look"), "dock_spike": "DOCKING SPIKE", "strange_seeder": "SEEDER", "scanner": "SCANNER", "deep_scanner": "DEEP SCANNER",
 		"hull": "", "armor": "ARMOUR", "spikes": "SPIKE PLATES",
 		"ion": "ION PULSER", "emp": "EMP LAUNCHER", "stunner": "STUN EMP", "halberd": "HALBERD BEAM",
 		"emitter": "BEAM EMITTER", "prism": "FOCUS PRISM", "aperture": "BEAM MUZZLE", "tractor": "TRACTOR BEAM",
 		"firebomb": "FIRE BOMBS", "breachbomb": "BREACH BOMBS", "probe": "HACKING PROBES",
 		"charge": "CHARGE\npilot holds K", "saw": Keybinds.fmt("SAW ARM\npilot holds {saw}"), "grinder": "GRINDER", "cloak": Keybinds.fmt("CLOAK GENERATOR\npilot: {cloak}"), "mines": Keybinds.fmt("MINE RACK\npilot: {mine}"), "ram": "RAM SPIKE", "jump": "JUMP DRIVE", "jump_l": "JUMP DRIVE L", "fabricator": "FABRICATOR",
-		"probe2": "HACKING PROBES II", "ward": "BOMB WARD", "drones": "MENDING DRONE BAY", "drones_watch": "WATCH DRONE BAY", "drones_guard": "GUARD DRONE BAY", "drones_fight": "FIGHTING DRONE BAY"}.get(type, type.to_upper())
+		"probe2": "HACKING PROBES II", "ward": "BOMB WARD", "drones": "MENDING DRONE BAY", "drones_watch": "WATCH DRONE BAY", "drones_guard": "GUARD DRONE BAY", "drones_fight": "FIGHTING DRONE BAY"}.get(type, type.replace("_", " ").to_upper())
 
 
 # --- Visuals (clients) ------------------------------------------------------------------

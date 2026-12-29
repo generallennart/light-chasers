@@ -359,6 +359,14 @@ func _fill_line(t: String) -> void:
 		if tok in [".", ",", ":", "!", "?", ";"] and last is Label:
 			(last as Label).text += tok   # punctuation sticks to the word before
 			continue
+		if tok.left(1) in [".", ",", ":", "!", "?", ";", ")"] and last is PanelContainer:
+			var pair := HBoxContainer.new()   # and to the key before
+			pair.add_theme_constant_override("separation", 2)
+			_line.remove_child(last)
+			pair.add_child(last)
+			pair.add_child(_word(tok, Color.WHITE))
+			_line.add_child(pair)
+			continue
 		if tok.begins_with("{"):
 			_line.add_child(_cap(tok.substr(1, tok.length() - 2)))
 		elif tok.begins_with("**"):
@@ -412,7 +420,7 @@ func _process(delta: float) -> void:
 	var ctl = tut.arena.controller if tut and tut.arena else null
 	if ctl and ctl.get("_window") and is_instance_valid(ctl._window):
 		var hide: bool = not tut.free_play and not tut.step().get("outside", false)
-		ctl._window.modulate.a = 0.0 if hide else 1.0
+		ctl._window.modulate.a = 0.0 if hide and not PodSight.on else 1.0
 	_done_flash = maxf(0.0, _done_flash - delta * 1.2)
 	var vp := get_viewport_rect().size
 	# The card sits in the free band at the top: right of the sensor globe,
@@ -431,6 +439,12 @@ func _process(delta: float) -> void:
 		var tr: Rect2 = (tp as Control).get_global_rect()
 		if tr.position.y < 220.0 and tr.position.x > left:
 			right = minf(right, tr.position.x - 12.0)
+	# The pod's sight on foot: a lesson speaks of the very words on it.
+	var pw = ctl.get("_window") if ctl else null
+	if pw and is_instance_valid(pw) and (pw as Control).is_visible_in_tree():
+		var pr: Rect2 = (pw as Control).get_global_rect()
+		if pr.position.y < 260.0 and pr.position.x > left:
+			right = minf(right, pr.position.x - 12.0)
 	# The galaxy status column (top right while walking) stays readable.
 	if Clarity.under_globe_x > vp.x * 0.5 and Clarity.under_globe < 300.0:
 		right = minf(right, Clarity.under_globe_x - 16.0)
@@ -834,6 +848,24 @@ func _hud_rects() -> Array:
 		if not (b as Rect2).is_equal_approx(mine) and not mine.encloses(b as Rect2):
 			out.append(b)
 	return out
+
+
+## Where the instruction card lies wrong on this screen: past its edge, over
+## the crosshair while seated, or on another HUD block. Empty: all is well.
+func card_fault() -> String:
+	if not _card.visible:
+		return ""
+	var r := Rect2(_card.global_position, _card.size * _card.scale)
+	var vp := get_viewport_rect()
+	if not vp.grow(1.0).encloses(r):
+		return "past the screen's edge %s" % r
+	if r.grow(12.0).has_point(vp.get_center()):
+		return "over the crosshair %s" % r
+	for b in _hud_rects():
+		var over: Rect2 = (b as Rect2).intersection(r)
+		if over.size.x > 6.0 and over.size.y > 6.0:
+			return "on a HUD block %s: %s" % [b, r]
+	return ""
 
 
 func _under_hud(r: Rect2) -> bool:
