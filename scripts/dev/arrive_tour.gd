@@ -9,6 +9,20 @@ var rules: Node
 
 
 func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--first-look="):   # the first seconds after the loading cover (critic, item 49)
+			var to := a.get_slice("=", 1)
+			DirAccess.make_dir_recursive_absolute(to)
+			while LoadingScreen.active == null:
+				await get_tree().process_frame
+			while LoadingScreen.active != null:
+				await get_tree().process_frame
+			for k in 8:
+				await _shot(to, "first", k)
+				await get_tree().create_timer(0.5).timeout
+			get_tree().quit()
+			return
 	await get_tree().create_timer(4.0).timeout
 	var dir := ""
 	for a in OS.get_cmdline_user_args():
