@@ -360,7 +360,7 @@ On a small plate beside the bracket of the ship that was hit, never on its hull:
 - `OPEN LINE` (vision, 24 Dec): `A shot from the front meets no armour and no shield on its way to the bridge. Put one block of armour in between.` Quiet like the ram line: no mark on the grid until the tips are open.
 - One part, one name: CHECKS, cards and status use the tile's name (`DesignLib.PART_NAMES`): `Cockpit`, `Power core`, `The gunner's Laser S is buried`. A guard runs every preset and every part.
 - A mark on screen blinks in place; the grid moves only for a spot outside the picture, by as little as it takes. What a Fix added blinks twice.
-- Mirror keeps copying medbays and O2 generators; the first time per ship: `One medbay is enough: right-click the second to save its cost.` / `One O2 generator is enough: ...`
+- Mirror never doubles a part a ship needs only once (vision, 29 Dec): `Mirror does not double a medbay.` The same for the O2 generator and the cloak. A room on another deck says how to get there: `Its ladder comes up from the corridor.`
 
 ## Weapons by what they do (builder-disrupt, vision 23 Dec)
 - Tabs: `Weapons` = lasers, cannons, rockets under the headings `LASERS` / `CANNONS` / `ROCKETS`; `Disrupt` = ion, EMP, stun EMP, bombs, tractor, probes. What is out of sight is named: `MORE BELOW (6): cannons, rockets  scroll`; a tab without headings names the parts, `MORE BELOW (4): ram spike, explosive charge ...`.
@@ -558,7 +558,7 @@ On a small plate beside the bracket of the ship that was hit, never on its hull:
 - A new ship never takes the name of a saved one ("My ship 2"), and Save never writes over another ship: `Saved as My ship 2: you already have another ship called My ship.` A frame that can't fly: `Saved My ship. It can't fly yet: needs thrusters.`
 - The shipyard's card of such a frame: `NO THRUSTERS: can't move`, `NO REACTOR: has no power`, `NO COCKPIT: nobody can fly it`.
 - The grid marks what is orange and only the one tip you point at in the list. With a part in hand a click always places, also on a mark, and the card still tells what the mark means; an empty hand opens it in CHECKS (vision, 24 Dec).
-- Heavy missile L: `One huge hit, or an antimatter warhead from a dock.` A second cloak is only a spare: `One cloak is enough: right-click the second to save its cost.`
+- Heavy missile L: `One huge hit, or an antimatter warhead from a dock.`
 - People a ship asks for (vision, 24 Dec): `CREW NEEDED: 3` beside the class in builder, ship list and shipyard; pointing at it: `1 flies, 1 at GUN 1, 1 carries batteries and shells.` or `1 in the control room runs 4 guns`. Each row of the ship list, small after the class: `Corvette · crew 3`. In a match, only when it is too many: `CREW NEEDED: 4. Your team is 2.` Before the click: `Crew needed 2 → 3`. Advice, never a refusal.
 - One tip for a ship one person flies but cannot feed: `TOO MUCH TO CARRY: Alone, the guns run dry. Fewer guns, or a second person.` A ship that simply needs two gets no tip.
 - A ship one person flies alone (menu, Test lab, and under CREW NEEDED when pointed at): `Hive: CREW NEEDED: 2. Flown alone, nobody fires Cheap laser, and Fighting drone stays off (Command Points).`
