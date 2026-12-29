@@ -1450,7 +1450,16 @@ func cancel_print(index: int) -> void:
 var yards_at := {}
 
 
+var held_owed := {}   # team -> {kind: units} a changed ship's old hold left without room anywhere
+var _held_t := 0.0
+
+
 func _step_prints(delta: float) -> void:
+	_held_t += delta
+	if _held_t >= 1.0:
+		_held_t = 0.0
+		if not held_owed.is_empty():
+			RefitYard.pay_held(self)
 	var busy := {}
 	for id in yards_at:
 		yards_at[id][0] = false
