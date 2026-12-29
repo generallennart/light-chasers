@@ -8,11 +8,9 @@ extends RefCounted
 ## The beats, seconds after the break; sound reads the same numbers.
 const CRACK := 0.0
 const BURST := 0.08
-const POPS := [0.08, 0.2, 0.36, 0.55]   # shells going up in a gun or launcher
 const BREATH := 0.5
 const END := 1.2
 const LONG := 3.0     # reactors, bridges
-const GAP := 0.15     # two parts of one ship within this: the second gets the small burst
 
 const JET := preload("res://assets/shaders/burst_jet.gdshader")
 const FIRE := Color(1.0, 0.55, 0.2)
@@ -47,23 +45,21 @@ static func kind(type: String) -> String:
 	return "stuff"
 
 
-static func is_large(s: Node) -> bool:
-	return Defs.game_time() - float(s.get_meta("burst_at", -INF)) >= GAP
-
-
 static func go(s: Node3D, i: int) -> void:
 	var k := kind(s.types[i])
 	count[k] = int(count.get(k, 0)) + 1
 	if DisplayServer.get_name() == "headless" or not s.is_inside_tree():
 		return
-	var large := is_large(s)
-	if large:
-		s.set_meta("burst_at", Defs.game_time())
+	if not s.alive:
+		return   # its death has a show of its own
 	var out := _way_out(s, i)
-	var at: Vector3 = _skin(s, i, out)
+	if out == Vector3.ZERO:
+		return   # deep inside: nothing shows through the hull (vision, 30 Dec)
+	var large := BreakSound.large(s, i)
+	var at: Vector3 = s.cell_pos(i) + out * _half(s, i, out)
 	var root := Node3D.new()
 	s.add_child(root)
-	root.position = at + out * Unit.CELL * 0.35
+	root.position = at
 	root.get_tree().create_timer(LONG + 0.6).timeout.connect(root.queue_free)
 	var far := ArtFx._far_size(s, s.to_global(at))
 	var size: float = Unit.CELL * pow(float(maxi(1, s.cells_of(i).size())), 0.34)
@@ -74,59 +70,73 @@ static func go(s: Node3D, i: int) -> void:
 		return
 	match k:
 		"shells":
-			_throw(root, _barrel_mesh(), ArtFx.char_material(), out, 1, size * sqrt(far) * 0.55, 10.0, END)
-			for p in POPS.size():
+			_throw(root, _barrel_mesh(), ArtFx.char_material(), out, 1, size * far * 0.5, 6.0 * far, END)
+			for p in Defs.SHELL_POPS.size():
 				var off := ArtFx._jitter(size * 0.45)
-				ArtFx.flip(root, off + out * size * 0.3, wide * [0.62, 0.45, 0.5, 0.34][p], 0.4, POPS[p], 2.4, out * 4.0)
-				_sparks_at(root, off, 9, 26.0, out, far, POPS[p])
+				ArtFx.flip(root, off + out * size * 0.3, wide * [0.62, 0.45, 0.5, 0.34][p], 0.4, Defs.SHELL_POPS[p], 2.4, out * 4.0)
+				_sparks_at(root, off, 9, 26.0, out, far, Defs.SHELL_POPS[p])
 		"gun":
-			_throw(root, _barrel_mesh(), ArtFx.char_material(), out, 1, size * sqrt(far) * 0.55, 10.0, END)
+			_throw(root, _barrel_mesh(), ArtFx.char_material(), out, 1, size * far * 0.5, 6.0 * far, END)
 			ArtFx.sparks(root, Vector3.ZERO, 26, 34.0, 0.6, out, 35.0, far)
-			_jet(root, out, wide * 1.5, wide * 0.3, Color(1.0, 0.8, 0.5), [[BURST, 1.0], [0.3, 0.8], [BREATH, 0.0]], 1.0)
+			_jet(root, out, wide * 1.8, wide * 0.5, Color(1.0, 0.8, 0.5), [[BURST, 1.0], [0.3, 0.8], [BREATH, 0.0]], 1.0)
 		"engine":
 			var side := out.cross(Vector3.UP if absf(out.y) < 0.8 else Vector3.RIGHT).normalized()
-			_jet(root, (out + side * 0.5).normalized(), wide * 2.4, wide * 0.42, FIRE, [[BURST, 1.0], [0.42, 0.9], [0.5, 0.1], [0.62, 0.7], [0.74, 0.1], [0.9, 0.45], [END, 0.0]], 1.0)
+			_jet(root, (out + side * 0.5).normalized(), wide * 2.6, wide * 0.7, FIRE, _sputter(), 1.0)
 			ArtFx.sparks(root, Vector3.ZERO, 14, 22.0, 0.7, out, 60.0, far)
 		"arcs":
 			_arcs(root, wide * 1.5, far, LONG)
 			ArtFx.flip(root, Vector3.ZERO, wide * 0.55, 0.45, BURST, 2.2, out * 3.0)
 		"cells":
-			_throw(root, _hex_mesh(), _glass_mat(), out, 9, wide * 0.32, 11.0, END, 70.0)
+			_throw(root, _hex_mesh(), _glass_mat(), out, 10, wide * 0.42, 5.0 * far, END, 75.0)
 			ArtFx.sparks(root, Vector3.ZERO, 10, 18.0, 0.5, out, 80.0, far)
 		"air":
-			_throw(root, _glass_mesh(), _glass_mat(), out, 10, size * 0.16 * far, 16.0, END, 45.0)
-			_jet(root, out, wide * 2.2, wide * 0.32, AIR, [[BURST, 0.75], [BREATH, 0.6], [END, 0.35], [LONG, 0.0]], 0.4)
+			_throw(root, _glass_mesh(), _glass_mat(), out, 10, size * 0.2 * far, 9.0 * far, END, 45.0)
+			_jet(root, out, wide * 2.4, wide * 0.5, AIR, [[BURST, 0.75], [BREATH, 0.6], [END, 0.35], [LONG, 0.0]], 0.4)
 		"plates":
-			_throw(root, null, null, out, 3, size * 0.75 * sqrt(far), 7.0, END * 1.4, 50.0, s.team)
+			_throw(root, null, null, out, 4, size * 0.75 * far, 4.0 * far, END * 1.4, 50.0, s.team)
 		_:
-			_throw(root, _crate_mesh(), ArtFx.char_material(s.team), out, 5, size * 0.24 * sqrt(far), 7.0, END * 1.4, 60.0)
+			_throw(root, _crate_mesh(), ArtFx.char_material(s.team), out, 5, size * 0.26 * far, 4.0 * far, END * 1.4, 60.0)
 			_jet(root, out, wide * 1.2, wide * 0.25, AIR, [[BURST, 0.5], [END, 0.0]], 0.4)
 
 
-## The way from part i into open space, in the ship's own frame.
+## The way from part i into open space, in the ship's own frame: of its open sides the
+## one that looks at you most, leaning over the edge it stands at. ZERO = none is open.
 static func _way_out(s: Node3D, i: int) -> Vector3:
-	var sum := Vector3.ZERO
+	var open := {}
 	for p: Vector3i in s.cells_of(i):
-		for d: Vector3i in [Vector3i.LEFT, Vector3i.RIGHT, Vector3i.UP, Vector3i.DOWN, Vector3i.FORWARD, Vector3i.BACK]:
+		for d: Vector3i in BreakSound.DIRS:
 			var j: int = s.cell_owner.get(p + d, -1)
-			if j != i and (j < 0 or s.ghost[j]):
-				sum += Vector3(d)
-	if sum.length() < 0.1:   # deep inside: up through the deck, the side one mostly sees
-		return Vector3.UP if s.cell_pos(i).y >= -0.1 else Vector3.DOWN
-	return sum.normalized() if sum.length() > 0.01 else Vector3.UP
+			if j != i and (j < 0 or s.part_gone(j)):
+				open[d] = true
+	if open.is_empty():
+		return Vector3.ZERO
+	var cam: Camera3D = PhenomenaArt.main_view(s).get("cam")
+	if cam == null:
+		cam = s.get_viewport().get_camera_3d()
+	var eye: Vector3 = (s.to_local(cam.global_position) - s.cell_pos(i)).normalized() if cam else Vector3.UP
+	var best := Vector3.ZERO
+	for d: Vector3i in open:
+		if best == Vector3.ZERO or Vector3(d).dot(eye) > best.dot(eye):
+			best = Vector3(d)
+	var lean := Vector3.ZERO
+	for d: Vector3i in open:
+		if not open.has(-d) and Vector3(d) != best:
+			lean += Vector3(d)
+	return (best + lean * 0.7).normalized()
 
 
-## Where the burst comes out: the part itself, or the plates over it if it lies inside.
-static func _skin(s: Node3D, i: int, out: Vector3) -> Vector3:
-	var p: Vector3i = s.cells_of(i)[0]
-	var way := Vector3i.ZERO
-	way[out.abs().max_axis_index()] = int(signf(out[out.abs().max_axis_index()]))
-	var top := 0
-	for k in range(1, 7):
-		var j: int = s.cell_owner.get(p + way * k, -1)
-		if j >= 0 and j != i and not s.ghost[j]:
-			top = k
-	return s.cell_pos(i) + Vector3(way) * top * Unit.CELL
+## From the middle of part i to its skin along `out`, metres.
+static func _half(s: Node3D, i: int, out: Vector3) -> float:
+	var e: Vector3 = Vector3(s.sizes[i]) * Unit.CELL * 0.5
+	return e.x * absf(out.x) + e.y * absf(out.y) + e.z * absf(out.z)
+
+
+## An engine's flame: out at once, then two sputters where the recording has them.
+static func _sputter() -> Array:
+	var a := [[BURST, 1.0], [Defs.ENGINE_SPUTTERS[0] - 0.12, 0.85], [Defs.ENGINE_SPUTTERS[0] - 0.02, 0.05]]
+	for t: float in Defs.ENGINE_SPUTTERS:
+		a += [[t + 0.04, 0.75], [t + 0.2, 0.05]]
+	return a + [[END, 0.0]]
 
 
 static func _sparks_at(root: Node3D, at: Vector3, n: int, speed: float, out: Vector3, far: float, wait: float) -> void:

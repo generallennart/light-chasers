@@ -382,7 +382,8 @@ out("break_weapon", [[L(b, start=s, dur=0.9, hp=180, fout=0.4, snap=True), L(c, 
                                                 (F("x", 401628), 0.12), (S("explosion_mortar_002"), 0.0)], CRACKLE))], tilt=(0.5, 0.7))
 # thrusters: fuel catches -- a whoomp of flame and a venting hiss
 HISS = [(S("166000 - Steam Blasts"), 0.0), (S("Steam Blast,Tube or Pipe"), 1.4), (S("166000 - Steam Blasts"), 1.27), (S("166000 - Steam Blasts"), 4.12), (S("Steam Blast,Tube or Pipe"), 1.9)]
-out("break_thruster", [[L(w, start=s, dur=0.9, fout=0.45, snap=True), L(h, start=hs, at=0.03, dur=1.0, gain=0, hp=900, fin=0.01, fout=0.5),
+out("break_thruster", [[L(w, start=s, dur=0.9, fout=0.45, snap=True, env=[(0, 1.0), (0.3, 0.8), (0.42, 0.25), (0.9, 0.1)]), L(h, start=hs, at=0.03, dur=1.0, gain=0, hp=900, fin=0.01, fout=0.5, env=[(0, 1.0), (0.28, 0.8), (0.40, 0.2), (1.0, 0.1)]),
+        L(F("x", 592572), start=0.6, at=0.45, dur=0.2, gain=-3, pitch=1.15, fout=0.14, snap=True), L(F("x", 592572), start=1.18, at=0.75, dur=0.22, gain=-6, pitch=1.0, fout=0.17, snap=True),
         L(S("metal_various_015") if i % 2 else S("Metal_Plate_Hit_02_06"), dur=0.4, gain=-7, fout=0.2, snap=True)]
     for i, ((w, s), (h, hs)) in enumerate(zip([(F("x", 592572), 0.0), (F("x", 431174), 0.15), (F("x", 592572), 0.6), (F("x", 592572), 1.18), (S("explosion_large_no_tail_03"), 0.0)], HISS))], tilt=(0.5, 0.6))
 # shield generators: stored charge lets go -- an arc discharge, glassy shatter, a falling hum
@@ -403,20 +404,23 @@ SPARK = [(F("e", 572431), 0.53), (S("electric_crackling_001"), 1.10), (F("e", 26
 out("break_machine", [[L(c, dur=0.7, fout=0.35, snap=True), L(sp, start=ss, at=0.03, dur=0.6, gain=-6, hp=1200, fout=0.3), L(SMALL_BLAST[(i + 2) % 5], dur=0.5, gain=-9, fout=0.25, snap=True)]
     for i, (c, (sp, ss)) in enumerate(zip([S("bullet_impact_metal_heavy_08"), S("METLImpt_Metal Impact-03"), S("metal_various_015"), S("Metal_Plate_Hit_02_06"), S("Metal Tool Drawer Punch 03")], SPARK))], tilt=(0.5, 0.6))
 # guns by kind (vision, 23 Dec): laser = its tubes shatter, then the charge crawls away; cannon = shells cook off one
-# by one; missile rack = one rocket burns loose and pops. Point defence, hooks and tractors keep break_weapon.
+# by one; missile rack = one rocket burns loose, the others pop. Point defence, hooks and tractors keep break_weapon.
 TUBE = [(F("bk", 558969), 0.0), (S("Rupture - Bulb_Impact_03"), 0.0), (S("BC0274_glass_impact_break_small_014"), 0.0), (S("Glass,Shards,Smash"), 0.0)]
 out("break_laser", [[L(g, start=gs, dur=0.6, hp=2500, fout=0.3, snap=True), L(S("BC0274_glass_impact_break_small_014"), dur=0.4, gain=-3, hp=2500, fout=0.2, snap=True),
-        L(F("bk", 210878), start=0.3 + 1.1 * i, at=0.16, dur=0.7, gain=0, hp=500, fin=0.02, fout=0.45), L(SMALL_BLAST[(i + 1) % 5], at=0.16, dur=0.4, gain=-10, fout=0.2, snap=True)]
-    for i, (g, gs) in enumerate(TUBE)], tilt=(0.5, 0.5))
+        L(F("bk", 210878), start=0.3 + 1.1 * i, at=0.16, dur=0.7, gain=0, hp=500, fin=0.02, fout=0.45), L(SMALL_BLAST[(i + 1) % 5], at=0.1, dur=0.5, gain=0, lp=1200, pitch=0.85, fout=0.3, snap=True)]
+    for i, (g, gs) in enumerate(TUBE)], tilt=(0.5, 0.5))   # the blast gives it body: distance took the glass
 CUT = [(0.0, 1.0), (0.07, 1.0), (0.12, 0.0)]   # a gap after the first stroke
-COOK = [(0.0, 0.17, 0.41, 0.52, 0.83), (0.0, 0.24, 0.35, 0.68, 0.78), (0.0, 0.13, 0.30, 0.62, 0.90), (0.0, 0.28, 0.46, 0.57, 0.88)]
+# The picture of a breaking part reads the same times (Defs.SHELL_POPS, Defs.ENGINE_SPUTTERS): change both, never one.
+POPS, SPUTTERS = (0.25, 0.42, 0.70, 0.95), (0.45, 0.75)
+COOK = [(0.0,) + POPS] * 4
 out("break_cannon", [[L(SMALL_BLAST[(i + 2 * k) % 5], at=t, dur=0.35, env=None if k else CUT, pitch=1.15 - 0.07 * k, gain=(0, -4, -2, -6, -4)[k], lp=2600 if k else 1300, fout=0.2, snap=True) for k, t in enumerate(ts)]
         + [L(F("bk", 651328), start=(0.02, 1.95, 4.95, 6.13)[i], at=ts[1], dur=0.9, pitch=0.6, gain=-9, hp=300, fout=0.4),
            L(S("steel bulkhead hit, low 01"), at=ts[1], dur=0.7, pitch=0.9 + 0.06 * i, gain=-5, fout=0.4, snap=True)]
     for i, ts in enumerate(COOK)], tilt=(0.6, 0.7))
 LOOSE = [(F("bk", 140726), 0.0, 0.62), (F("bk", 140725), 0.08, 0.6), (S("Whistling Firecracker 08"), 0.0, 0.6), (F("bk", 140726), 0.05, 0.5)]
 out("break_rocket", [[L(w, start=s, dur=0.75, pitch=p, gain=-3, hp=350, fin=0.14, fout=0.2), L(F("bk", (441500, 441499)[i % 2]), start=0.02, dur=0.85, pitch=1.0 + 0.1 * i, gain=0, hp=250, fin=0.2, fout=0.25),
-        L(HISS[i][0], start=HISS[i][1], at=0.15, dur=0.65, gain=-6, hp=900, fin=0.1, fout=0.3), L(SMALL_BLAST[(i + 3) % 5], at=0.8, dur=0.45, gain=-3, pitch=1.2, fout=0.25, snap=True)]
+        L(HISS[i][0], start=HISS[i][1], at=0.15, dur=0.65, gain=-6, hp=900, fin=0.1, fout=0.3), L(S("Whistling Firecracker 08"), start=0.0, dur=0.12, pitch=0.7, gain=5, hp=300, fout=0.05, snap=True)]
+        + [L(SMALL_BLAST[(i + 3 + k) % 5], at=t, dur=0.3, gain=(-7, -6, -4, -3)[k], pitch=1.2, fout=0.2, snap=True) for k, t in enumerate(POPS)]
     for i, (w, s, p) in enumerate(LOOSE)], peak=-5.5, tilt=(0.5, 0.6))
 # medbay: a steel tray goes over, bottles break, their contents run out
 out("break_medbay", [[L(S("MUG_Metal_TV_Tray_Drops"), start=t, dur=0.8, hp=600, lp=5000, fout=0.35, snap=True), L(b, start=bs, at=0.16, dur=0.6, gain=-2, hp=500, fout=0.3, snap=True),
@@ -435,8 +439,8 @@ out("break_oxygen", [[L(b, start=bs, at=0.08, dur=0.6, pitch=p, hp=1800, fout=0.
 # jump drive: its charge lets go in one deep discharge, then the big rotor runs down.
 out("break_jump", [[L(F("e", 415962), start=t, dur=0.45, pitch=0.45, hp=200, lp=5000, fout=0.2, sat=6, snap=True), L(F("j", 438494), start=j, dur=0.7, pitch=0.7, gain=-4, hp=150, fout=0.4, snap=True),
         L(F("pt", 680117), start=25.6, at=0.2, dur=1.7, pitch=q, gain=1, hp=170, fin=0.15, fout=0.4)] for t, j, q in ((7.25, 1.0, 0.62), (10.65, 2.45, 0.56))], tilt=(0.6, 0.6))
-# booster: full of fuel. It catches with a spit of flame, then goes in one heavy short burst.
-out("break_booster", [[L(S("Steampunk Weapons - Firestorm Flamer - set_1"), start=0.50, dur=0.95, pitch=p, gain=2, hp=200, lp=4000, fin=0.01, fout=0.45, sat=4), L(S("explosion_med_long_tail_01"), at=0.17, dur=0.7, pitch=p, hp=150, fout=0.4, sat=4, snap=True)]
+# booster: full of fuel. A valve bangs open, it catches with a spit of flame, then goes in one heavy short burst.
+out("break_booster", [[L(S("Steampunk Weapons - Firestorm Flamer - set_1"), start=0.50, dur=0.95, pitch=p, gain=2, hp=200, lp=4000, fin=0.01, fout=0.45, sat=4), L(S("Compressed Air 06"), start=1.27, dur=0.12, pitch=0.6, gain=9, hp=300, lp=4000, fout=0.06, snap=True), L(S("explosion_med_long_tail_01"), at=0.17, dur=0.7, pitch=p, hp=150, fout=0.4, sat=4, snap=True)]
     for p in (0.9, 0.8)], peak=-4.0, tilt=(0.6, 0.6))
 # reactors: two more takes beside v3's
 REACTOR_SIG = lambda: [L(S("electricity_surge_discharge_electrical_arc_crackling_002"), dur=0.8, gain=-4, hp=800, fout=0.4, snap=True),
