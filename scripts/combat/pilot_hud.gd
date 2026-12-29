@@ -271,7 +271,11 @@ func _draw_simple(ship: Node, v: Array, rect: Rect2, white: Color) -> void:
 			_draw_stick(np0 if np0 != null else rect.get_center())
 		if controller.acro:
 			_keycaps(cx, y - 34.0, [["U", "FREE ROLL on: back to level flight"], [controller._strafe_keys(), "roll"]], Clarity.ACT)
-		_draw_travel_keys(ship, tcx, y - 42.0 - (34.0 if controller.acro else 0.0), v)   # air above the volley line
+		sits_drawn = []
+		if controller.sits.order.is_empty():
+			_draw_travel_keys(ship, tcx, y - 42.0 - (34.0 if controller.acro else 0.0), v)   # air above the volley line
+		else:
+			_draw_sits(tcx, y - 59.0, controller.sits.order)
 		# A key held since the target died waits to be let go: say it at that key.
 		var row := FLY_ROW.duplicate()
 		row[1] = [row[1][0], speed_words(ship)]
@@ -1112,6 +1116,34 @@ func _way_out_words(ship: Node) -> String:
 		return "emergency jump " + ShipSystems.emergency_words(ship, arena)
 	var g = arena.get("galaxy")
 	return "jump to %s (%d s)" % [g.system(g.nearest_jump(ship.global_position, g.ship_system(ship))[0]).name, int(ShipSystems.gate_secs(ship, arena))]
+
+
+## Under fire and doing nothing (SitsStill): one LARGE order stands where SHIFT and SPACE
+## stand, on the amber plate of an order, the same size and place for "lock on" and "leave".
+var sits_drawn := []   # guard: key, words, rect
+func _draw_sits(cx: float, top: float, order: Array) -> void:
+	var fs := 22
+	var guns: Control = controller._volley_bar
+	if guns != null and guns.visible and not guns.strip:
+		top = guns.get_global_rect().position.y + guns.ROW_Y + 4.0   # clear of the tiles
+	var kw := _font.get_string_size(str(order[0]), HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 3).x + 18.0
+	var ww := _font.get_string_size(str(order[1]), HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	var w := 46.0 + kw + 10.0 + ww + 16.0
+	var r := Rect2(maxf(cx - w * 0.5, _left_end() + 12.0), top, w, 40.0)
+	draw_rect(r, Color(0.33, 0.19, 0.02, 0.95))
+	draw_rect(r, DangerSign.AMBER, false, 2.5)
+	DangerSign.triangle(self, r.position + Vector2(24.0, 20.0), 12.0)
+	var cap := Rect2(r.position + Vector2(46.0, 5.0), Vector2(kw, 30.0))
+	draw_rect(cap, READY_KEY)   # the look of a key that waits for you
+	Clarity.key_string(self, _font, cap.position + Vector2(9.0, 22.0), str(order[0]), fs - 3, Color.BLACK)
+	_text(Vector2(cap.end.x + 10.0, r.position.y + 28.0), str(order[1]), fs, Color.WHITE, false)
+	Clarity.add_block(r)
+	_row_back = r
+	Clarity.travel_row_rect = r
+	Clarity.travel_row_at = Time.get_ticks_msec() / 1000.0
+	Clarity.travel_row_frame = Engine.get_process_frames()
+	row_words = str(order[1])
+	sits_drawn = [order[0], order[1], r]
 
 
 func _draw_way_out(ship: Node, cx: float, y: float) -> void:
