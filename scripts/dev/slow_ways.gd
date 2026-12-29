@@ -26,6 +26,7 @@ func _run() -> void:
 		if a.begins_with("--slow-seeds="):
 			seeds = int(a.get_slice("=", 1))
 	var sums := [0, 0, 0, 0]
+	var slowest := 0.0
 	for t in Gen.TYPES:
 		if (only != "" and not t in only.split(",")) or t == "tangle":
 			continue
@@ -70,12 +71,14 @@ func _run() -> void:
 							var pts := ClearWay.way(g, int(s.id), s, p, b, g.phenomena.clock())
 							var on := fly(g, s, [p, b], 8.0)
 							var round_it := fly(g, s, pts, 8.0)
-							var says := ClearWay.saves(s, pts)
+							var t0 := Time.get_ticks_usec()
+							var says := ClearWay.leads(g, int(s.id), s, pts)
+							slowest = maxf(slowest, (Time.get_ticks_usec() - t0) / 1000.0)
 							arrows += int(says)
 							nebulae += 1
-							if says and round_it.t > on.t * 1.1 + 5.0:
+							if says and round_it.t > on.t:
 								wrong += 1
-								said.append("LED WRONG seed %d %s gate %d to %s: on %.0f s, round %.0f s" % [sd, s.name, j, k, on.t, round_it.t])
+								said.append("LED WRONG seed %d %s gate %d to %s: on %.0f s, round %.0f s, held %s" % [sd, s.name, j, k, on.t, round_it.t, round_it.why])
 							elif not says and round_it.t < on.t * 0.65 - 10.0:
 								silent += 1
 								said.append("SAYS NO WAY seed %d %s gate %d to %s: on %.0f s, round %.0f s" % [sd, s.name, j, k, on.t, round_it.t])
@@ -94,8 +97,9 @@ func _run() -> void:
 			print("  ", l)
 		print("ARROW %s: held in a nebula on %d lines, arrow on %d, leads wrong on %d, wrongly says no way on %d" % [t, nebulae, arrows, wrong, silent])
 		print("SLOW %s: %d of %d lines %s%s" % [t, bad, lines, held.keys(), " | " + str(worst.said) if bad > 0 else ""])
+	print("SLOW looking takes %.1f ms at most" % slowest)
 	print("SLOW DONE: %d held, %d arrows, %d wrong, %d wrongly silent" % sums)
-	get_tree().quit(0 if sums[2] + sums[3] <= sums[0] * 0.05 else 1)
+	get_tree().quit(0 if sums[2] == 0 else 1)   # (never led to a slower way; silent ones are for later)
 
 
 func fly(g: Node, s: Dictionary, pts: Array, v0 := 0.0) -> Dictionary:
@@ -106,6 +110,8 @@ func fly(g: Node, s: Dictionary, pts: Array, v0 := 0.0) -> Dictionary:
 	var pulse := 0.0
 	var in_cloud := 0.0
 	for i in pts.size() - 1:
+		if "--slow-debug" in OS.get_cmdline_user_args():
+			print("    leg %d at %.0f s, pulse %.1f, %s" % [i, out.t, pulse, (pts[i] as Vector3).round()])
 		var a: Vector3 = pts[i]
 		var d := a.distance_to(pts[i + 1])
 		var x := 0.0

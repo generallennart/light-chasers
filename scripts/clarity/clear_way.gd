@@ -68,7 +68,7 @@ static func plate() -> String:
 ## Status line while the cruise crawls (the stop has its own note).
 static func crawl_line() -> String:
 	if no_way and Defs.game_time() - _seen_in <= 1.0:
-		return "CRUISE SLOWED: nebula. No quicker way round"
+		return "CRUISE SLOWED: nebula"
 	if not active or not crawl or Defs.game_time() - _seen_in > 1.0:
 		return ""   # out of it: the arrow may still lead round, but nothing slows you
 	return "CRUISE SLOWED: %s. Clear way: follow the arrow" % NAME.get(kind, kind)
@@ -79,6 +79,7 @@ static func clear() -> void:
 	kind = ""
 	crawl = false
 	no_way = false
+	_paper = {}
 	path = []
 
 
@@ -228,6 +229,9 @@ static func update(arena: Node, ship: Node, hud = null, force := false) -> void:
 			_next = 0.0
 		if now < _next:
 			return
+	var comparing: bool = not _paper.is_empty() and not _paper.has("leads") and _paper.get("sys") == sid and w[0] == "nebula"
+	if comparing and not _compare(g, sid, sy, BUILD_MS):
+		return
 	_next = now + EVERY
 	# The way bends off, so the nose leaves the goal: it is kept while the
 	# arrow is up (a main goal, the Core, may still move or replace it).
@@ -248,13 +252,24 @@ static func update(arena: Node, ship: Node, hud = null, force := false) -> void:
 		gpos = _far_side(g, ship, sid, sy, local, t)
 		goal_kind = "out"
 	gpos.y = local.y
+	if active and kind == "nebula" and (gpos + off - goal).length() > 5000.0:
+		active = false   # another goal: is round quicker there too?
 	goal = gpos + off
 	var pts := _route(g, sid, sy, local, gpos, t)
 	for i in pts.size():
 		pts[i] = Vector3(pts[i].x, local.y, pts[i].z)
 	# A nebula may be crossed on purpose (nobody sees far in it), and often it is
 	# the quicker way: an arrow only where going round saves time.
-	var worth := kind != "nebula" or saves(sy, pts, 0.95 if active and not no_way else 0.8)
+	var worth := kind != "nebula" or active
+	if not worth:
+		if not comparing:
+			_begin(sy, pts)
+			_paper["sys"] = sid
+			if not _compare(g, sid, sy, BUILD_MS):
+				_next = 0.0
+				return
+		worth = _paper.leads
+		_paper = {}
 	if not worth and inside:
 		var seen_in := _seen_in
 		clear()
@@ -262,6 +277,7 @@ static func update(arena: Node, ship: Node, hud = null, force := false) -> void:
 		sys_id = sid
 		_seen_in = seen_in
 		no_way = true
+		_next = now + 5.0   # look again then
 		return
 	no_way = false
 	var best := 1
@@ -277,8 +293,53 @@ static func update(arena: Node, ship: Node, hud = null, force := false) -> void:
 ## Roughly how long a way takes: slow through what holds a cruise; in the open as
 ## bots flew it (216 legs, 29 Dec 2026), corners and all.
 const SLOW_MS := 800.0
-static func saves(sy: Dictionary, pts: Array, share := 0.8) -> bool:
-	return _secs(sy, pts) < _secs(sy, [pts[0], pts[-1]]) * share - 5.0
+static func saves(sy: Dictionary, pts: Array) -> bool:
+	return _secs(sy, pts) < _secs(sy, [pts[0], pts[-1]]) * 0.8 - 5.0
+
+
+## No arrow may lead to a slower way (vision 29 Dec 2026): before it comes up,
+## both ways are flown on paper through all that slows a ship, not nebulae alone.
+static func leads(g, sid: int, sy: Dictionary, pts: Array) -> bool:
+	_begin(sy, pts)
+	while not _compare(g, sid, sy, 1000.0):
+		pass
+	return _paper.leads
+
+
+## The comparison runs a little per frame, like the grid (whole it takes 25 ms).
+const PAPER_TOP := 22.0   # m/s
+static var _paper := {}   # {pts, runs: [round, straight], leads}
+static func _begin(sy: Dictionary, pts: Array) -> void:
+	var run := func(way: Array) -> Dictionary: return {"way": way, "t": 0.0, "v": PAPER_TOP * 8.0, "pulse": 0.0, "seg": 0, "x": 0.0, "done": false}
+	_paper = {"pts": pts, "runs": [run.call(pts), run.call([pts[0], pts[-1]])]}
+	if not saves(sy, pts):
+		_paper["leads"] = false
+
+
+static func _compare(g, sid: int, sy: Dictionary, ms: float) -> bool:
+	if _paper.has("leads"):
+		return true
+	var t0 := Time.get_ticks_usec()
+	for run: Dictionary in _paper.runs:
+		while not run.done:
+			var a: Vector3 = run.way[run.seg]
+			var d := a.distance_to(run.way[run.seg + 1])
+			if run.x >= d:
+				run.x -= d
+				run.seg += 1
+				run.done = run.seg >= run.way.size() - 1
+				continue
+			var m: Array = g.cruise_speed_at(sid, sy, sy.offset + a.lerp(run.way[run.seg + 1], run.x / d), run.pulse)
+			run.pulse = m[1] + 1.0
+			run.v += (float(m[0]) * PAPER_TOP - run.v) * 0.31
+			run.x += maxf(run.v, PAPER_TOP)
+			run.t += 1.0
+			if run.t >= 400.0:
+				run.done = true
+			if Time.get_ticks_usec() - t0 > ms * 1000.0:
+				return false
+	_paper["leads"] = _paper.runs[0].t < _paper.runs[1].t * 0.95
+	return true
 
 
 static func _secs(sy: Dictionary, pts: Array) -> float:
