@@ -790,7 +790,10 @@ func _hands() -> void:
 	_s.set_meta("dev_people", ["gun2"])   # a bot's crew aboard, as on an enemy ship we boarded
 	for job in ["seal", "fire"]:
 		var hole: Vector3i = ShipInterior.tile_of(at.call(spots[0]))
-		(_s.breaches if job == "seal" else _s.fires)[hole] = 0.1 if job == "seal" else 1.0
+		_s.breaches[hole] = 0.1
+		if job == "fire":   # bots get up for a hole only, and put out what burns beside it first
+			Hazards._set_fire(_s, hole, 1.0)
+		_say("a hole%s, %.0f m from us" % [" that burns" if job == "fire" else "", ear.distance_to(at.call(spots[0]))])
 		var told := false
 		for k in 1500:
 			await get_tree().physics_frame
@@ -804,7 +807,12 @@ func _hands() -> void:
 						lp = (m.drone as Node).get_node_or_null("WorkLoop")
 				_say("a bot of the crew, job %s, %.0f m, %s: rings %s" % [job, ear.distance_to(o.at), "in sight" if ShipInterior.line_of_sight(_s, ear, o.at) else "behind a wall", lp.get_meta("name") if lp != null else "nothing"])
 			if told and o.get("job", "") != job:
+				_say("job %s is over" % job)
 				break
+		for k in 900:
+			if _s.breaches.is_empty():
+				break
+			await get_tree().physics_frame
 		_s.breaches.erase(hole)
 		_s.fires.erase(hole)
 		await _wait(3.0)
