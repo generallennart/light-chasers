@@ -1358,6 +1358,21 @@ func _run() -> void:
 		_check("wind_bare", ends[0] >= 0 and ends[1] >= 30, "shield down: bitten after %d s; no battery: after %d s" % ends)
 		_gone(down)
 		_gone(dry)
+		# What it costs: battery segments spent in 60 s, whoever refills them.
+		for n in ["Ranger", "Vanguard"]:
+			var c := await _spawn(n, sy.offset + Vector3(Gen.radius_of(sy) * 0.8, 3000.0, 1800))
+			_shields_up(c)
+			var spent := 0.0
+			var was := {}
+			from = ph.clock()
+			while ph.clock() - from < 60.0 and _ok(c):
+				ph.seeds[sy.id].at = ph.clock() - float(ph.seeds[sy.id].dur) * 0.97
+				await get_tree().physics_frame
+				for i in c.shield_mods:
+					spent += maxf(0.0, float(was.get(i, c.store[i])) - c.store[i])
+					was[i] = c.store[i]
+			print("WIND COST %s: %d shields, %.1f battery segments in 60 s, holds %s" % [n, c.shield_mods.size(), spent, str(Array(c.shield_mods).map(func(i): return c.store_max[i]))])
+			_gone(c)
 		for p in all:
 			print("WIND SHIELD %s: bitten %s, lost %s, best arc at least %d, arcs every 30 s %s" % [p.n, "never" if p.bit < 0 else "%d s" % p.bit, "never" if p.end < 0 else "%d s" % p.end, roundi(p.low), p.pool])
 			_gone(p.s)
