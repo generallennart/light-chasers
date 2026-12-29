@@ -1263,6 +1263,17 @@ func _over_checks(base: Node) -> void:
 			arena.avatar_pos[1][1] += Vector3(far, 0, 0)
 		wait.call(8.0)
 		_check((int(arena.crew[1].ship) == two[1].ship_id) == (far < 3.0) and not arena.crew[1].has("over"), "%d m on foot while on the way: %s" % [far, "they still change" if far < 3.0 else "called off, they stay"])
+	# The dock's arm: a part just shot down waits, one that is only hurt goes first.
+	var s2: Node = two[1]
+	var arm: Array = [0, 1]
+	var was_hp := [s2.hp[0], s2.hp[1]]
+	s2.set_module_hp(arm[1], s2.max_hp[arm[1]] * 0.5)
+	s2.set_module_hp(arm[0], 0.0)
+	var first := MatchRules.arm_part(s2)
+	s2.broke_at[arm[0]] = Defs.game_time() - MatchRules.BROKEN_WAITS - 1.0
+	_check(first == [arm[1]] and MatchRules.arm_part(s2) == [arm[0]], "the dock's arm leaves a part alone that was just shot down (%s), later it is first again (%s)" % [first, MatchRules.arm_part(s2)])
+	for k in 2:
+		s2.set_module_hp(arm[k], was_hp[k])
 	# Away from the dock nothing changes.
 	for k in 2:
 		sit.call()

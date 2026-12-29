@@ -1549,11 +1549,14 @@ func _hull(count_lost: bool) -> float:
 	return share
 
 
+var broke_at := {}   # part -> game time it last broke
+
 @rpc("authority", "call_local", "reliable")
 func set_module_hp(i: int, value: float) -> void:
 	var hurt := value < hp[i]
 	if hurt and value <= 0.0 and alive and not ghost[i] and arena_node:
 		arena_node.part_broke(self, i)
+		broke_at[i] = Defs.game_time()
 	hp[i] = value
 	if value > 0.0 and ruin_shown.size() == types.size():
 		ruin_shown[i] = 0
