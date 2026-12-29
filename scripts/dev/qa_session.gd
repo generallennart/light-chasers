@@ -8039,6 +8039,7 @@ func _m_defend(team: int) -> bool:
 	if b == null or ec == null:
 		return false
 	_m_homing = true
+	_m_far = 150.0   # SHIFT to the end: a person lets the game say when the cruise is over, then it boosts
 	_m_do("defending")
 	await _m_tick()
 	var s = ship()
@@ -12769,7 +12770,10 @@ func scene_strangewind() -> void:
 				s.shield_arc_hp[i] = 0.0 if t < 5.0 else s.arc_max(i), never)
 		await _wind_watch("hold, shield down for good", s, 14.0, func(_t: float) -> void:
 			for i in s.shield_arc_hp.size():
-				s.shield_arc_hp[i] = 0.0, never)
+				s.shield_arc_hp[i] = 0.0   # held down as a shot does
+			s._arc_delay = 8.0, never)
+		s._arc_delay = 0.0
+		await _wind_watch("hold, shield free again", s, 20.0, none, never)
 	if "home" in legs:
 		ph.seed_system(home, -1)
 		await wait(1.0)
@@ -13074,3 +13078,164 @@ func scene_windyard() -> void:
 		await shot("windyard_builder_none")
 		qa("windyard", {"builder": _screen_words().filter(func(x): return "shield" in str(x).to_lower() or "wind" in str(x).to_lower())})
 	qa("windyard_end", {})
+
+
+## HOLD YOUR OUTPOST played by hand (--tutorial=14): a first-timer who reads every
+## card, follows the arrow and shoots straight AT a raider, never ahead of it
+## (--qa-lead=1: ahead). Slow mouse, a hand that is a little off.
+func scene_holdlesson() -> void:
+	var tut: Node = arena.tutorial
+	while tut.lesson == null or tut.step_i < 0 or not tut.step().get("card", false):
+		await get_tree().physics_frame
+	var les: Node = tut.lesson
+	get_window().size = Vector2i(1280, 720)
+	var t0 := now_s()
+	var last := -1
+	while now_s() - t0 < 900.0 and tut.step_i < tut.steps.size() and not tut.free_play:
+		if tut.step_i < 0 or tut.step_i == last:
+			await get_tree().physics_frame
+			continue
+		last = tut.step_i
+		var st: Dictionary = tut.step()
+		var id: String = str(st.id)
+		var g0 := now_s()
+		await wait(1.0)
+		await shot("ho_%d_%s_a" % [last, id])
+		await wait(maxf(2.0, (str(st.get("title", "")) + " " + str(st.text)).split(" ", false).size() / 2.5 - 1.0))
+		await shot("ho_%d_%s_b" % [last, id])
+		qa("ho_read", {"goal": id, "words": _screen_words()})
+		if st.get("card", false):
+			await tap(KEY_ENTER)
+			await wait(1.5)
+		while tut.step_i == last and tut._done_t < 0.0 and now_s() - g0 < 240.0:
+			await _ho_play(id, les)
+			await wait(0.3)
+		qa("ho_goal", {"goal": id, "secs": snappedf(now_s() - g0, 0.1), "ok": tut._done_t >= 0.0 or tut.step_i != last, "volleys": ctl()._volley - les._shots0, "me_hp": me().get("hp", 0), "raiders": les._raiders().size()})
+		await shot("ho_%d_%s_z" % [last, id])
+		if tut.step_i == last and tut._done_t < 0.0:
+			issue("HOLD YOUR OUTPOST: %s not done in 4 minutes" % id)
+			break
+	qa("ho_end", {"min": snappedf((now_s() - t0) / 60.0, 0.1), "faults": Array(les.end_faults())})
+
+
+func _ho_gun(les: Node) -> void:
+	var b = les._own_base()
+	if me().get("seat", "") != "":
+		await tap(Keybinds.key("man"))
+		await wait(0.8)
+	var over = ctl()._crew_overlay
+	var w0 := now_s()
+	while now_s() - w0 < 15.0 and not str(over.job_said).contains("GUN"):
+		await get_tree().physics_frame
+	var i: int = over.job_part
+	qa("ho_arrow", {"said": over.job_said, "after": snappedf(now_s() - w0, 0.1), "seat": str(b.seat_of[i]) if i >= 0 and i < b.types.size() else "", "at": str(my_tile())})
+	if i < 0 or not str(b.seat_of[i]).begins_with("gun"):
+		return
+	await shot("ho_arrow")
+	await go_sit(str(b.seat_of[i]))
+	qa("ho_sat", {"seat": me().get("seat", ""), "after": snappedf(now_s() - w0, 0.1)})
+
+
+func _ho_play(id: String, les: Node) -> void:
+	var b = les._own_base()
+	match id:
+		"walk":
+			await tap(KEY_Y)
+			await wait(1.5)
+			await shot("ho_yard")
+			var y: Node = les._yard_panel()
+			for h in y._hits:
+				var r: Rect2 = h[0]
+				if r.position.y < 60.0 and r.size.x > 250.0:
+					var at: Vector2 = y.get_global_transform_with_canvas() * r.get_center()
+					qa("ho_button", {"at": str(at.round()), "size": str(r.size.round())})
+					await _click_at(y, r)
+					break
+			await wait(4.0)
+			await shot("ho_inside")
+			if y.visible:   # it still covers the card and the arrow: "Y closes" stands in its corner
+				qa("ho_yard_open", {"after": 4.0})
+				await tap(KEY_Y)
+				await wait(1.0)
+				await shot("ho_closed")
+		"gun":
+			await _ho_gun(les)
+		"fire", "last":
+			await _ho_shoot(les, 30.0)
+		"reactor", "mend":
+			if me().get("seat", "") != "":
+				await tap(Keybinds.key("man"))
+				await wait(0.8)
+			var over = ctl()._crew_overlay
+			var goal: Vector3i = tile_of_module(b, les._reactor) if id == "reactor" else les._hole
+			qa("ho_job", {"said": over.job_said, "rows": over.troubles_said, "goal": str(goal), "at": str(my_tile())})
+			await walk_to(goal, 40.0, "ho_" + id)
+			await shot("ho_at_" + id)
+			key(Keybinds.key("fix"), true)
+			var w0 := now_s()
+			while now_s() - w0 < 25.0 and not (les._reactor_up() if id == "reactor" else les._hole_shut()):
+				await get_tree().physics_frame
+			key(Keybinds.key("fix"), false)
+			qa("ho_fixed", {"what": id, "held": snappedf(now_s() - w0, 0.1)})
+		"away":
+			if me().get("seat", "") != "":
+				await tap(Keybinds.key("man"))
+			await wait(3.0)
+			await shot("ho_wait")
+
+
+func _ho_shoot(les: Node, limit: float) -> void:
+	var b = les._own_base()
+	if not str(me().get("seat", "")).begins_with("gun") or BaseRaid.reaching(arena, b).find(str(me().seat)) < 0:
+		await _ho_gun(les)
+		if not str(me().get("seat", "")).begins_with("gun"):
+			return
+	var seat := str(me().seat)
+	var t0 := now_s()
+	var n0: int = les._raiders().size()
+	var v0: int = ctl()._volley
+	var drawn := -1
+	var ticks := 0
+	var pic := 0.0
+	var on := 0.0
+	key_mouse(true)
+	while now_s() - t0 < limit and les._raiders().size() == n0 and str(me().get("seat", "")) == seat:
+		await get_tree().physics_frame
+		var foe = les._raider()
+		if foe == null:
+			break
+		var turret: Vector3 = ctl()._turret_pos(b, seat)
+		var p: Vector3 = foe.global_position
+		if _qa_opt("lead", "") != "":
+			p += foe.velocity * (turret.distance_to(p) / 480.0)
+		p += foe.global_basis.x * sin(now_s() * 1.7) * 4.0 + Vector3.UP * cos(now_s() * 1.1) * 3.0
+		var ld: Vector3 = (b.global_basis.inverse() * (p - turret)).normalized()
+		var dy := wrapf(atan2(-ld.x, -ld.z) - ctl()._aim_yaw, -PI, PI)
+		var dp: float = asin(clampf(ld.y, -1.0, 1.0)) - ctl()._aim_pitch
+		ticks += 1
+		if Engine.get_process_frames() != drawn:
+			drawn = Engine.get_process_frames()
+			var e := InputEventMouseMotion.new()
+			e.relative = Vector2(-dy / ctl().AIM_SENS, -dp / ctl().AIM_SENS).limit_length(8.0 * ticks)
+			Input.parse_input_event(e)
+			ticks = 0
+		if absf(dy) + absf(dp) < 0.05:
+			on += get_physics_process_delta_time()
+		if now_s() - pic > 6.0:
+			pic = now_s()
+			qa("ho_aim", {"seat": seat, "off": snappedf(absf(dy) + absf(dp), 0.01), "gap": roundi(turret.distance_to(p)), "volleys": ctl()._volley - v0, "foe": snappedf(foe.health_fraction(), 0.02), "reach": BaseRaid.reaching(arena, b).has(seat)})
+			await shot("ho_shoot")
+		if BaseRaid.reaching(arena, b).find(seat) < 0:
+			qa("ho_passed", {"seat": seat})
+			break
+	key_mouse(false)
+	qa("ho_shot", {"seat": seat, "secs": snappedf(now_s() - t0, 0.1), "on_target": snappedf(on, 0.1), "volleys": ctl()._volley - v0, "left": les._raiders().size()})
+
+
+func key_mouse(down: bool) -> void:
+	var e := InputEventMouseButton.new()
+	e.button_index = MOUSE_BUTTON_LEFT
+	e.pressed = down
+	e.position = get_viewport().get_visible_rect().size * 0.5
+	e.global_position = e.position
+	Input.parse_input_event(e)
