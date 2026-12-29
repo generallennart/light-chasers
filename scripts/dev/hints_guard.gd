@@ -5096,6 +5096,8 @@ func _jump_words() -> String:
 			out = "%s: nothing says that they jump out (%s)" % [row[0], said]
 		elif not name.is_empty() and Engine.get_process_frames() - int(name[2]) <= 3 and (name[1] as Rect2).intersects(said[1]):
 			out = "%s: '%s' at %s lies on '%s' at %s" % [row[0], said[0], said[1], name[0], name[1]]
+		elif Clarity.card_windows.any(func(c: Rect2) -> bool: return c.intersects(said[1])):
+			out = "%s: JUMPING OUT lies on the target window" % row[0]
 		elif Clarity.own_ship_now().intersects(said[1]):
 			out = "%s: '%s' at %s lies on my own ship %s" % [row[0], said[0], said[1], Clarity.own_ship_now()]
 		elif Clarity.nose_now().intersects(said[1]):
@@ -6301,6 +6303,16 @@ func _alarms() -> String:
 ## The longest names the game takes (a system 24 letters, a ship 40): the warning goes on two rows and
 ## touches neither the target window nor the store and the globe (vision, 28 Dec).
 func _long_alarms() -> String:
+	# The picture from outside, on foot: no ship of ours or theirs is cut in its title.
+	var f: Font = _ctl._window_title.get_theme_font("font")
+	var f_size: int = _ctl._window_title.get_theme_font_size("font_size")
+	for of: String in ["YOUR SHIP", "YOUR OUTPOST", "YOUR FIELD POST"]:
+		for name: String in DesignLib.names() + ["Field post 2"]:
+			var fit: Array = _ctl.fit_title(f, "%s · target %s 2" % [of, name], ", 2.1 km", _ctl._window_title.get_meta("size", f_size))
+			if fit[1] < f_size:
+				print("[hints] title on foot: %s" % [fit])
+			if "…" in fit[0] or fit[1] < 14:
+				return "the title on foot reads '%s' in size %d" % fit
 	var name := "Wanderer Of Many Moons W"
 	var ship := "The Wanderer Of Many Moons And Wide Worlds".left(40)
 	var at := 0
