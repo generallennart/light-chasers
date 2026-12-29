@@ -95,7 +95,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _tips_wait, _goal_fight, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _base_sees, _dead_base, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _near_far, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _names_wait, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _end_orders, _deep_scan, _seat_gone, _dead_waits, _shot_off, _fires_at_us, _fires_at_helm, _who_holds, _gas_flash, _unheard, _not_yours, _core_and_seat, _door_drone, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dock_words, _mast, _own_marks, _friend_before, _mate_lost, _called_away, _told_grey, _arc_words, _news_still, _dense_tile, _deck_names, _deck_way, _finds, _vault_shuts, _greets, _jump_words, _dies]:
+	for part: Callable in [_goal, _tips_wait, _goal_fight, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _base_sees, _dead_base, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _near_far, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _no_cockpit, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _names_wait, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _end_orders, _deep_scan, _seat_gone, _dead_waits, _shot_off, _fires_at_us, _fires_at_helm, _who_holds, _gas_flash, _unheard, _not_yours, _core_and_seat, _door_drone, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dock_words, _mast, _own_marks, _friend_before, _mate_lost, _called_away, _told_grey, _arc_words, _news_still, _dense_tile, _deck_names, _deck_way, _finds, _vault_shuts, _greets, _jump_words, _dies]:
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -9465,6 +9465,65 @@ func _every_page() -> String:
 	_ctl._shot_incoming = false
 	arena.galaxy.place(s, home, was.origin)
 	s.global_transform = was
+	return out
+
+
+## A cockpit that is only planned: nobody is sent to it (QA, 29 Dec). On foot and at
+## a gun, in the yard and away from it; one that was shot keeps its own words.
+func _no_cockpit() -> String:
+	var econ: Node = arena.economy
+	if econ == null:
+		return ""
+	var hud: Control = _ctl.walk_hud
+	var me: int = multiplayer.get_unique_id()
+	var yard: Node = econ.yard_of(int(_me.team))
+	var was: int = await _board("Ranger")
+	var id: int = _me.ship_id
+	_me.global_position = yard.global_position + Vector3(0, yard.radius + 40.0, 0)
+	_me.velocity = Vector3.ZERO
+	econ.prints.clear()
+	econ.set_materials(yard, {"ferrite": 3000.0, "volatiles": 900.0})
+	var why: String = RefitYard.order(econ, me, id, DesignLib.get_design("Vanguard"))
+	econ._step_prints(0.01)
+	_me = arena.ships[id]
+	_me.set_meta("tutorial_safe", true)
+	if why != "" or not RefitYard.at_work(econ, id):
+		return "the yard does not begin: %s, %s" % [why, econ.prints.map(func(j): return j.wait)]
+	var helm := ShipInterior.seat_part(_me, "helm")
+	for i in _me.types.size():   # all but the bridge stands
+		if i != helm:
+			_me.set_module_hp(i, _me.max_hp[i])
+	var foe: Node = await _foe("Ranger", _me.global_position + Vector3(0, 0, -300))
+	foe.set_meta("tutorial_safe", true)
+	var out := ""
+	var place: String = SeatSwap.place(_me, "helm").to_lower()
+	var spot: Vector3 = ShipInterior.open_spot(_me, _me.cells[_me.seat_of.find("gun1")], ShipInterior.tile_center(_me.cells[_me.seat_of.find("gun1")]))
+	for row: Array in [["yard", "the yard builds the %s when the shooting stops" % place], ["away", "no %s yet · a dock builds it" % place], ["shot", ""]]:
+		if row[0] == "away":
+			econ.prints.clear()
+			_me.global_position += Vector3(0, 6000, 0)
+			foe.global_position = _me.global_position + Vector3(0, 0, -300)
+		elif row[0] == "shot":
+			_me.set_module_hp(helm, _me.max_hp[helm])
+			_me.set_module_hp(helm, 0.0)
+		for seat: String in ["foot", "gun"]:
+			if seat == "foot":
+				arena._put_on_foot(me, id, spot)
+			else:
+				arena._put_in_seat(me, id, "gun1")
+			arena._sync_crew.rpc(arena.crew)
+			await _wait(4.0)
+			await _snap("no_cockpit_%s_%s" % [row[0], seat])
+			var act: String = hud.air_drawn[1][1] if hud.nobody else "?"
+			print("[hints] %s, %s: '%s' (planned %d, in fight %s)" % [row[0], seat, act, _me.ghost[helm], ShipSystems.in_fight(_me, arena)])
+			if out == "" and row[1] != "" and act != row[1]:
+				out = "%s, %s: nobody flies and I read '%s'" % [row[0], seat, act]
+			if out == "" and row[1] == "" and ("yet" in act or "builds" in act):
+				out = "shot, %s: it stood, and I read '%s'" % [seat, act]
+	econ.prints.clear()
+	arena.ships.erase(foe.ship_id)
+	foe.queue_free()
+	await _leave(was)
 	return out
 
 
