@@ -58,6 +58,8 @@ static func buildable(part: String) -> bool:
 		return FieldPost.switched_on()
 	if part == Fabricator.PART and not Fabricator.on():
 		return false
+	if part == "lookout":   # hidden from the builder: the Outpost's yard sells it
+		return Roof.switched_on()
 	if part == "passive_money":   # a match setting
 		return HomeMarket.switched_on()
 	return not Defs.MODULES[part].get("hidden", false)

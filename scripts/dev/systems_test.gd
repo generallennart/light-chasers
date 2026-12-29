@@ -1715,6 +1715,8 @@ func _looks_guard() -> void:
 	_check(DesignLib.check(DesignLib.normalize(load("res://scripts/tutorial/drill_mines.gd").bare("Corvette"))).issues.all(func(q): return q.kind != "overlap"), "the mine lesson's corvette: no two parts in one cell")
 	# Nothing on a sheet or at a lesson's end names a part or a lesson that waits.
 	_check(GlanceSheet.when_built("A.[?laser B.]") == "A. B." and GlanceSheet.when_built("A.[?ion B.]") == ("A. B." if GlanceSheet.buildable("ion") else "A."), "a sheet's line about a part waits for the part")
+	var base_line: String = GlanceSheet.when_built(GlanceSheet.course_by_id("match").sheet.cards[0][1])
+	_check(base_line.contains("Lookout") == Roof.switched_on(), "THE MATCH's sheet tells of the Lookout only while the yard sells it")
 	var tutor_hud := preload("res://scripts/tutorial/tutor_hud.gd")
 	var raw := []   # a key's name in a lesson's text that no key answers to
 	for f in DirAccess.get_files_at("res://scripts/tutorial"):
