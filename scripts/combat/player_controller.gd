@@ -880,6 +880,13 @@ static func _frame_caps(l: Label) -> Array[Rect2]:
 	return out
 
 
+## You switched the shells: the line that told you how has done its work (vision, 29 Dec).
+func unsay_shells() -> void:
+	for text: String in ([plates.now] + plates.waiting).map(func(e: Dictionary) -> String: return e.get("text", "")):
+		if (text.begins_with(FabGear.SITS) or text.begins_with(Warhead.SITS)) and plates.drop(text) and _notice != null:
+			_notice.modulate.a = 0.0
+
+
 func _show_notice(text: String) -> void:
 	said.emit(text)
 	if _notice == null:
