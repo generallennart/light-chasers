@@ -2829,10 +2829,14 @@ func _marked() -> String:
 	if out == "":
 		off[0] = Vector3(0, 0, -220)
 		var before: String = split.match_said
+		if not split.own_head.has_area():
+			out = "without TAB the big view does not say which ship is mine"
 		_tab(true)
 		await _wait(0.8)
 		await _snap("marked_tab")
-		if before != "" or split.match_said != "A match for a frigate or three corvettes":
+		if split.own_head.has_area():
+			out = "with TAB my ship's title stands over the plan's own at %s" % split.own_head
+		elif before != "" or split.match_said != "A match for a frigate or three corvettes":
 			out = "a frigate's window says '%s', with TAB '%s'" % [before, split.match_said]
 		_tab(false)
 		await _wait(0.4)

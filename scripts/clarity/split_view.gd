@@ -2439,9 +2439,19 @@ func _simple_card(font: Font) -> void:
 	_off_card(s, font)
 
 
+var own_head := Rect2()   # guard: my ship's title and signs in the big view, empty = not there
+
 func _own_header(font: Font) -> void:
+	own_head = Rect2()
+	# With TAB the plan says the same name and hull, and the team store stands
+	# where this row would (vision, 29 Dec): one title, never half under a panel.
+	var plan: Control = controller.own_panel
+	if plan != null and plan.is_visible_in_tree() and plan.modulate.a > 0.05:
+		return
 	var hr := _rects[0]
 	var title: String = "YOUR SHIP  " + mine.display_name()
+	var wide := maxf(font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x, _parts_icons_width(mine))
+	own_head = Rect2(hr.end.x - 18.0 - wide, 10.0, wide, 66.0)
 	_label(font, Vector2(hr.end.x - 18.0 - font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x, 32), title, Clarity.glow(mine.team), 22)
 	# Parts as icons with counts (what you still have), right-aligned.
 	var iw := _parts_icons_width(mine)
