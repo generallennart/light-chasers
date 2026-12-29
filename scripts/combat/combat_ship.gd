@@ -2405,8 +2405,9 @@ func _pilot(helm: Dictionary, delta: float, accel: float, thrusters: float, mass
 			for k in 3:
 				along[k] = along[k] + move[k] * most * delta if absf(move[k]) > 0.05 else along[k] if boosting else 0.0
 			goal = want * along
+		var before := velocity
 		_thrust_toward(goal, delta, accel)
-		velocity = _free_drag(want, Vector3.ZERO if cruise else move, Defs.PILOT_SPEED_FRAC * accel / Defs.DAMPING, delta)
+		velocity = _free_drag(want, Vector3.ZERO if cruise else move, before, Defs.PILOT_SPEED_FRAC * accel / Defs.DAMPING, delta)
 	# Attitude: turn toward the wanted pose as fast as the ship can and stop
 	# on it without overshoot.
 	var q_err := (want.get_rotation_quaternion() * global_basis.get_rotation_quaternion().inverse()).normalized()
@@ -2425,18 +2426,19 @@ func _pilot(helm: Dictionary, delta: float, accel: float, thrusters: float, mass
 	return true
 
 
-## Free flight slows a ship down by itself, but not along a key held sideways, up, down or
-## astern up to Defs.FREE_SIDE_SPEED: a weak thruster pushes on until then, as it does with the
-## lock (before, a frigate slid to the side at 1.4 m/s).
-func _free_drag(pose: Basis, move: Vector3, top: float, delta: float) -> Vector3:
+## Free flight slows a ship down by itself. Along a key held sideways, up, down or astern a
+## thruster too weak to reach Defs.FREE_SIDE_SPEED against that is let through up to it (a
+## frigate slid at 1.4 m/s); a stronger one flies as ever, so small steps stay small.
+func _free_drag(pose: Basis, move: Vector3, before: Vector3, top: float, delta: float) -> Vector3:
 	var upto := minf(top, Defs.FREE_SIDE_SPEED)
-	var keep := 1.0 - minf(Defs.DAMPING * delta, 1.0)
 	var v := pose.inverse() * velocity
 	if move.x == 0.0 and move.y == 0.0 and move.z <= 0.0 or v.length() > top:
 		return velocity.move_toward(Vector3.ZERO, Defs.DAMPING * delta * velocity.length())
+	var push := pose.inverse() * (velocity - before) / delta
 	for k in 3:
-		if not (absf(move[k]) > 0.05 and v[k] * move[k] > 0.0 and absf(v[k]) < upto * absf(move[k])) or k == 2 and move.z < 0.0:
-			v[k] *= keep
+		var held := absf(move[k]) > 0.05 and not (k == 2 and move.z < 0.0)
+		if not held or v[k] * move[k] <= 0.0 or absf(v[k]) >= upto * absf(move[k]) or absf(push[k]) >= Defs.DAMPING * upto * absf(move[k]):
+			v[k] *= 1.0 - minf(Defs.DAMPING * delta, 1.0)
 	return pose * v
 
 
