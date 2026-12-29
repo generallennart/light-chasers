@@ -4219,6 +4219,7 @@ func _one_word() -> String:
 	# sways a degree or two between two frames of this hold.
 	for deg: float in [0.0, 5.0, 25.0, 90.0, 180.0, 0.0]:
 		turn[0] = deg_to_rad(deg)
+		Supply.fill_all(_me)   # eight volleys gone past at 5 degrees empty the guns: then the bar says NO BATTERY
 		_ctl._set_heading_from(_me)
 		var full := false
 		for _k in 60:   # loaded, and the word has settled
@@ -5194,7 +5195,12 @@ func _nest() -> String:
 	gh.map_mode = 1
 	gh.shot_sys = sys
 	g.known[_me.team][sys] = 2
+	var saw: Dictionary = g.last_seen.get(_me.team, {})   # an earlier part's ship was there: then the map tells what it saw
+	var before = saw.get(sys)
+	saw.erase(sys)
 	var out := await _nest_pointed(gh, nest, guard, sys)
+	if before != null:
+		saw[sys] = before
 	_tab(false)
 	g.known[_me.team] = known
 	g.system(sys)["nests"] = planned
