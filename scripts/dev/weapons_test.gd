@@ -1199,6 +1199,12 @@ func _stations_check() -> void:
 		var w: String = str(Defs.MODULES[t].get("weapon", ""))
 		if w != "" and not Defs.MODULES[t].get("hidden", false) and float(Defs.WEAPONS[w].get("damage", 0.0)) > 0.0 and Defs.WEAPONS[w].range >= BattleStations.reach():
 			longest += t + " "
+	var strays := [BattleStations.scatter(op, gun, arena)]
+	arena.ships[ids[1]].global_position += Vector3(0, 5000, 0)
+	strays.append(BattleStations.scatter(op, gun, arena))
+	strays.append(BattleStations.scatter(op, Array(op.types).find("laser_base"), arena))
+	arena.ships[ids[1]].global_position -= Vector3(0, 5000, 0)
+	_check(strays == [0.0, BattleStations.FAR_SCATTER, 0.0], "with nobody nearer than 640 m the roof guns hit a ship, not a part of it (%s)" % [strays])
 	_check(longest == "rocket_l ", "no gun but the slow large missile outreaches an Outpost's roof guns (%s)" % [longest])
 	big.cloak = Cloak.HIDDEN
 	big.cloak_seen = 0

@@ -17,6 +17,7 @@ const REFILL := 5.0               # s per volley put back while nobody big is ne
 const HAND := true                # a person at a roof gun: see by_hand
 const HAND_REACH := 640.0         # m: a small ship further off than this dodges even a person's shells
 const HAND_FAR := HAND_REACH / 0.98   # where that ends: the weapon bar counts a gun as reaching from 0.98 of it (VolleyBar.EDGE), so all say 640
+const FAR_SCATTER := 0.03         # rad each way past HAND_REACH: the shells find the ship, no part of it
 const OPEN_HP := 3.0              # the vault's multiplier with the shutters open (Outpost.VAULT_HP with them shut)
 
 
@@ -99,6 +100,18 @@ static func _big_near(base: Node, arena: Node) -> bool:
 				and arena.Bot.sees(base, s, arena):   # else its shutters gave a cloaked frigate away (vision, 29 Dec)
 			return true
 	return false
+
+
+## How much a roof gun's shells stray: past HAND_REACH they fly at the ship, not at the
+## part somebody marked. With a sure aim a person broke a frigate's guns one by one on
+## its way in, 960 to 640 m, before one of them reached (controls, 29 Dec: 0 of 7).
+static func scatter(base: Node, i: int, arena: Node) -> float:
+	if not is_roof(base, i):
+		return 0.0
+	for s in arena.ships.values():
+		if s.alive and s.team != base.team and arena.same_space(base, s) and s.global_position.distance_to(base.global_position) <= HAND_FAR:
+			return 0.0
+	return FAR_SCATTER
 
 
 ## A volley of part i leaves: how many charges until the next one.
