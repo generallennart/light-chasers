@@ -70,9 +70,12 @@ var _games: Dictionary = {}
 
 
 func _ready() -> void:
+	MenuLook.mend_bold()
+	MenuLook.mend_tick_box()
 	if DisplayServer.get_name() != "headless":
 		get_tree().root.size_changed.connect(_fit_ui)
 		_fit_ui()
+		add_child(WindowMode.new())
 	player_name = _default_name()
 	race = RacePanel.saved()
 	for a in OS.get_cmdline_user_args():
@@ -570,7 +573,7 @@ func _register(name: String, picked := "human", theirs := "") -> void:
 	players[id] = free_name(name.strip_edges().left(24), players.values())
 	races[id] = picked if Skill.RACES.has(picked) else "human"
 	_sync_players.rpc(players)
-	_sync_settings.rpc_id(id, settings, "ALL PLAYERS TOGETHER: bots fly the other teams" if settings.get("together", false) and settings.get("mode", "galaxy") == "galaxy" else "Match settings: bots %s" % BOT_MODES[settings.bots])
+	_sync_settings.rpc_id(id, settings, "ALL PLAYERS TOGETHER: bots fly the other teams" if settings.get("together", false) and settings.get("mode", "galaxy") == "galaxy" else "Bots: %s" % BOT_MODES[settings.bots])
 	names[id] = players[id]
 	friend_in.emit(id)
 	players_changed.emit()
@@ -635,7 +638,7 @@ func _announce() -> void:
 		"port": GAME_PORT,
 		"players": players.size(),
 		"bots": settings.bots,
-		"mode": str(settings.get("mode", "test")),   # the menu says what SKIRMISH really joins
+		"mode": str(settings.get("mode", "test")),   # the menu says what kind of game it is
 	})
 	_ann_mutex.lock()
 	_ann_msg = msg.to_utf8_buffer()
@@ -739,7 +742,22 @@ func _fail(reason: String) -> void:
 	session_failed.emit(reason)
 
 
+const WHO_PATH := "user://player.cfg"
+
+## The name typed on the start page stays for the next start.
+func keep_name(n: String) -> void:
+	player_name = n
+	var cf := ConfigFile.new()
+	cf.set_value("player", "name", n)
+	cf.save(WHO_PATH)
+
+
 func _default_name() -> String:
+	var cf := ConfigFile.new()
+	if cf.load(WHO_PATH) == OK:
+		var kept := str(cf.get_value("player", "name", "")).strip_edges()
+		if kept != "":
+			return kept.left(24)
 	for key in ["USERNAME", "USER"]:
 		var v := OS.get_environment(key)
 		if v != "":

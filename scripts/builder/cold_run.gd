@@ -584,7 +584,9 @@ func _run_match() -> void:
 			gt += 0.5
 		_log("network games: %s" % [Net.games().map(func(g): return "%s (%s)" % [g.name, g.get("mode", "?")])])
 		await _wait(2.0)
-	var pick: OptionButton = menu._my_ship
+	await _press("PLAY WITH FRIENDS" if _lan != "" else "PLAY ALONE")
+	await _wait(0.6)
+	var pick: OptionButton = menu._pickers["my_ship"].filter(func(o): return o.is_visible_in_tree())[0] if _lan != "galaxy" else menu._my_ship
 	if _lan == "galaxy":
 		# A galaxy host: the picker hides; the note says where own ships go.
 		_log("galaxy game found: picker shown %s; note '%s'" % [pick.is_visible_in_tree(), menu._net_note.text])
@@ -618,8 +620,9 @@ func _run_match() -> void:
 		_log("!! no LAN discovery here: joins 127.0.0.1 directly")
 		menu._start_join("127.0.0.1")
 	else:
-		await _press("SKIRMISH")
-		_log("pressed SKIRMISH")
+		var go := "JOIN" if _lan != "" else "QUICK FIGHT AGAINST BOTS"
+		await _press(go)
+		_log("pressed " + go)
 	var ok := await _wait_scene("combat_arena", 30.0)
 	await _wait(3.0)
 	if _lan == "galaxy":
@@ -663,8 +666,10 @@ func _run_match() -> void:
 	await _press("Leave match")
 	await _wait_scene("menu")
 	await _wait(2.0)
-	await _press("GALAXY MATCH")
-	_log("pressed GALAXY MATCH")
+	await _press("PLAY ALONE")
+	await _wait(0.6)
+	await _press("GALAXY MATCH AGAINST BOTS")
+	_log("pressed GALAXY MATCH AGAINST BOTS")
 	await _wait_scene("combat_arena", 40.0)
 	await _wait(6.0)
 	ar = get_tree().current_scene

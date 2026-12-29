@@ -215,7 +215,7 @@ const PART_HELP := {
 	"jump_l": "Jump drive for any ship size.",
 	"ward": "Stops one fire or breach bomb every 12 s, wherever it hits your ship: put it anywhere.",
 	"drones": "Its bay does not start in a match: people mend.",
-	"drones_watch": "Rolls to boarders and shoots them. Guards your ship while it stands.",
+	"drones_watch": "Rolls to boarders and shoots them. Guards your ship until the drone is destroyed.",
 	"drones_guard": "Flies round your ship and shoots missiles, bombs, pods and enemy drones. Never ships.",
 	"drones_fight": "Goes for the ship your pilot locks on to, else for the nearest that fired at you. Up to 600 m.",
 	"refinery": "Refines raw cargo (bases and big farmers).",
@@ -7352,7 +7352,7 @@ func _save() -> bool:
 	_load_pick.selected = DesignLib.names().find(d.name)
 	# Where the ship can be used now (cold run 4); the preset line only when
 	# a copy was really made.
-	var use := "Fly it from SKIRMISH, or print it at a shipyard (Y) in a galaxy match."
+	var use := "Fly it from the menu (PLAY ALONE, QUICK FIGHT), or print it at a shipyard (Y) in a galaxy match."
 	var lacks := _lacks()
 	if in_match:
 		_say("Saved as %s. Print it with T." % d.name)
@@ -7363,7 +7363,7 @@ func _save() -> bool:
 	elif other != "":
 		_say("Saved as %s: you already have another ship called %s." % [d.name, other], true)
 	elif copied != "":
-		_say("Saved as %s (presets never change). Fly it from SKIRMISH or a galaxy shipyard (Y)." % d.name, true)
+		_say("Saved as %s (presets never change). Fly it from the menu (PLAY ALONE, QUICK FIGHT) or a galaxy shipyard (Y)." % d.name, true)
 	else:
 		_say("Saved %s. %s" % [d.name, use], true)
 	_cfg_set("last_saved", d.name)
@@ -9088,8 +9088,8 @@ func _selftest_run3(fails: Array) -> void:
 	_new()
 	# Cold run 4 (LAN clip): the Save line lost its second sentence to the
 	# one-line status. It keeps where to fly the ship.
-	_say("Saved Hornet Mark Two. Fly it from SKIRMISH, or print it at a shipyard (Y) in a galaxy match.", true)
-	if not _status.text.contains("SKIRMISH"):
+	_say("Saved Hornet Mark Two. Fly it from the menu (PLAY ALONE, QUICK FIGHT), or print it at a shipyard (Y) in a galaxy match.", true)
+	if not _status.text.contains("QUICK FIGHT"):
 		fails.append("save line lost where to fly the ship: '%s'" % _status.text)
 	var no := _door_verdict(Vector3i(0, 0, -1), Vector2(0.45, 0.0))
 	if no.ok or not str(no.why).begins_with("Armour lies across this Cockpit wall"):

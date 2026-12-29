@@ -11,6 +11,9 @@ in the "Sound" section. Nothing is copied from Cosmoteer, FTL or any other game.
 | models/rocks/rock_0..7.glb | `assets/src/blender/make_rocks.py` | original |
 | shaders/space_sky.gdshader, fireball, shockwave, plume | hand-written | original |
 | sfx/*.wav (34 sounds, 58 takes) | layered, pitched and levelled from the libraries below by `assets/src/sfx/build_sfx.py` | see "Sound" |
+| fonts/Exo2.ttf (titles and buttons) | Natanael Gama, SIL Open Font Licence 1.1, full text in fonts/Exo2-OFL.txt | https://github.com/google/fonts/tree/main/ofl/exo2 |
+| textures/brand/*.png | `assets/src/brand.py` | original (lettering: Oxanium by Severin Meyer, SIL OFL 1.1, drawn into the picture) |
+| textures/loading/*.jpg | views taken in the game | original |
 
 If a third-party asset is ever added, list it here with its author, URL and
 licence (CC0 preferred; CC-BY needs a credit line in the game's credits).
