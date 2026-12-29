@@ -904,6 +904,7 @@ func _free() -> void:
 	var foe: Node = arena.ships[arena.spawn_ship_at(1 - int(_s.team), "Vanguard", DesignLib.get_design("Vanguard"), _s.global_position + Vector3(150, 0, -300), 0.0, int(_s.system))]
 	foe.set_meta("bots_gone", true)
 	foe.set_meta("tutorial_safe", true)
+	_s.set_meta("bots_gone", true)   # our own gunners would shoot over it
 	_at = _s.global_position
 	_beams = [[foe, ""], [_s, ""]]
 	await _wait(4.0)
