@@ -1027,20 +1027,23 @@ func _draw() -> void:
 				# Behind armour wherever you stand: that before all else, for moving
 				# round is what the other two advise.
 				var deep: String = deep_words.of(hover_ship, hover_tile, mine.global_position) if hover_ship.team != mine.team else ""
+				var shut := VaultWords.line(hover_ship, hover_tile, arena, mine.team)
 				if deep != "":
 					note = deep
+				elif shut != "":
+					note = shut
 				note_said = note
 				# Keep the text inside the view: flip to the left side if needed.
 				var nw := font.get_string_size(note, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
 				# Right of the part, else left of it, else under it: never over the two
 				# boxes that say what you point at and what takes the shot.
-				var head := "%s  %d %%" % [Clarity.part_name(hover_ship.types[hover_tile]).to_upper(), roundi(frac * 100)]
+				var head := "%s  %d %%" % [VaultWords.part_name(hover_ship, hover_tile, arena), roundi(frac * 100)]
 				note_boxes = boxes
 				note_rect = note_place(Vector2(maxf(nw, font.get_string_size(head, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x), 42.0), boxes, _rects[i])
 				var lx := note_rect.position.x
 				var ly := note_rect.position.y + 17.0
 				_label(font, Vector2(lx, ly), head, Color.WHITE, 18)
-				_label(font, Vector2(lx, ly + 20), note, Color(1, 1, 1, 0.85) if (covered or hit_shield or deep != "") else Color(1, 1, 1, 0.7), 14)
+				_label(font, Vector2(lx, ly + 20), note, Color(1, 1, 1, 0.85) if (covered or hit_shield or deep != "" or shut != "") else Color(1, 1, 1, 0.7), 14)
 	# Pilot: where the nose guns point, at the target's distance.
 	window_ring = false
 	if controller.my().get("seat", "") == "helm" and not Clarity.sheet_no_aim:
@@ -1246,6 +1249,10 @@ func _ship_parts(i: int, ship: Node, font: Font) -> void:
 			continue  # Planned, never built: nothing (it was never there).
 		var frac: float = ship.hp[m] / ship.max_hp[m]
 		var critical: bool = Defs.family(ship.types[m]) == "reactor" or ship.types[m] in Defs.BRAINS   # a frigate's bridge had no mark
+		if i > 0 and VaultWords.is_shut(ship, m, arena):
+			var vp = _project(i, ship.global_transform * ship.cell_pos(m))
+			if vp != null and _rects[i].has_point(vp):
+				VaultWords.bars(self, Rect2(vp - Vector2(k, k), Vector2(k, k) * 2.0))
 		# Only parts about to break (G: "red or smoking or cracked tiles"):
 		# lighter damage shows on the model itself (art's charring).
 		if frac >= NEAR_BREAK and not critical:
@@ -2436,6 +2443,8 @@ func _simple_card(font: Font) -> void:
 		if open_said != "":
 			_off_lines = 2
 			_label(font, hr.position + Vector2(12, 73), open_said, Color.WHITE, 15)
+	elif _vault_line(s) != "":
+		_window_words(font, hr, vault_said)
 	elif s.alive and s.shield_max > 0.0 and s.shield_hp <= 1.0:
 		_label(font, hr.position + Vector2(12, 54), "SHIELD DOWN", Color(0.75, 0.65, 1.0), 15)
 	# Where its crew comes back (vision 23 Dec): a thing to aim at.
@@ -2627,7 +2636,7 @@ func _card(c: int, font: Font) -> void:
 		shield_said = shield_words.of(mine, s) if s.shield_max > 0.0 else ""
 		open_said = shield_words.open_said if shield_said != "" else ""
 		var sy := hr.position.y + TITLE_H + (40.0 if TakeWords.friends(arena, s, mine.team) == 0 or s.team == mine.team else 74.0)
-		_label(font, Vector2(hr.position.x + 14, sy), shield_said, Color.WHITE, 15)
+		_label(font, Vector2(hr.position.x + 14, sy), shield_said if shield_said != "" else _vault_line(s), Color.WHITE, 15)
 		_label(font, Vector2(hr.position.x + 14, sy + 20.0), open_said, Color.WHITE, 15)
 	if firing:
 		_fire_words(font, hr.position + Vector2(hr.size.x - 190, 56), _at_you(), 18)
@@ -2647,6 +2656,18 @@ func _card(c: int, font: Font) -> void:
 		_label(font, Vector2(hr.position.x + 14, hr.end.y - (30.0 if c == 0 and more > 0 else 12.0)), worth, Color(1, 1, 1, 0.9), 14)
 	if c == 0 and more > 0:
 		_label(font, Vector2(hr.position.x + 14, hr.end.y - 10), "+%d more enemies nearby (radar)" % more, Color(1, 1, 1, 0.6), 13)
+
+
+var vault_said := ""   # guard: the window's line about a shut vault your guns aim at
+
+## "VAULT SHUT: a frigate is near, hits count about a third", "" = none. DEEP goes first.
+func _vault_line(s: Node) -> String:
+	vault_said = ""
+	if mine != null and mine.target_id == s.ship_id and mine.target_module >= 0:
+		var l := VaultWords.line(s, mine.target_module, arena, mine.team)
+		if l != "":
+			vault_said = "VAULT " + l
+	return vault_said
 
 
 ## Aim lines (G 18:34): from each of your guns to where its shot would land,

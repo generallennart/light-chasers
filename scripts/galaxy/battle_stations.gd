@@ -52,11 +52,14 @@ static func on(base: Node, arena: Node) -> bool:
 
 
 static func _big_near(base: Node, arena: Node) -> bool:
-	for s in arena.ships.values():
-		if s.alive and s.team != base.team and str(s.design.get("class", "")) in Defs.WEAPONS[GUN].tracks \
-				and arena.same_space(base, s) and s.global_position.distance_to(base.global_position) <= reach():
-			return true
-	return false
+	return not big_near(base, arena).is_empty()
+
+
+## The enemies near that are big enough to shut the vault.
+static func big_near(base: Node, arena: Node) -> Array:
+	return arena.ships.values().filter(func(s: Node) -> bool:
+		return s.alive and s.team != base.team and str(s.design.get("class", "")) in Defs.WEAPONS[GUN].tracks \
+				and arena.same_space(base, s) and s.global_position.distance_to(base.global_position) <= reach())
 
 
 ## A volley of part i leaves: how many charges until the next one.
