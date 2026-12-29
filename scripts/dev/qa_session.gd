@@ -10910,6 +10910,22 @@ func scene_wayto() -> void:
 			why += " IN DUST" if da == 2 else " dust ahead"
 		if ClearWay.active and ClearWay.kind == "dust" and s.velocity.length() < 40.0:
 			slow += get_physics_process_delta_time()
+			if slow > 8.0 and slow < 900.0 and "--qa-letgo" in OS.get_cmdline_user_args():
+				slow = 1000.0
+				var say := func(tag: String) -> void:
+					qa("letgo", {"what": tag, "mps": snappedf(s.velocity.length(), 0.1), "off_nose": roundi(rad_to_deg(s.velocity.angle_to(-s.global_basis.z))), "thrust_top": snappedf(s.normal_top, 0.1), "own_top": snappedf(s.own_top, 0.1), "state": s.cruise_state, "v": s.velocity.snapped(Vector3.ONE * 0.1), "nose": (-s.global_basis.z).snapped(Vector3.ONE * 0.01), "force": str(gx.phenomena.get("force_on")).left(80)})
+				for k in 3:
+					say.call("SHIFT and W")
+					await wait(3.0)
+				key(KEY_SHIFT, false)
+				for k in 5:
+					await wait(3.0)
+					say.call("only W")
+				key(KEY_W, false)
+				for k in 4:
+					await wait(4.0)
+					say.call("nothing")
+				return
 			if slow > float(fan.size()) * 20.0 + 3.0 and fan.size() < 4:   # stuck beside the arrow: which directions would the cruise take?
 				var wp: Vector3 = ClearWay.point - s.global_position
 				var row := []
@@ -11831,3 +11847,27 @@ func scene_drawduo() -> void:
 	await shot("duo_%s_end" % _duo_me)
 	qa("duo_saved", {"mine": DesignLib.names().filter(func(n): return not DesignLib.is_preset(n))})
 	await _duo_meet("end")
+
+
+## --qa-scene=slip [--qa-ships=Dart,Ranger]: open space, no enemy. I turn to a point far
+## off, hold W, and fly straight. Where does the ship go, against where its nose points?
+func scene_slip() -> void:
+	get_window().size = Vector2i(1280, 720)
+	var home: int = _base_of(int(me().team)).system
+	var at: Vector3 = arena.galaxy.system(home).jumps.values()[0] * 0.8 + Vector3(0, 9000, 0)
+	for n in _qa_opt("ships", "Dart,Wayfarer,Ranger,Vanguard").split(","):
+		var s = await scene_ship(n, home, at, at + Vector3(1000, 0, 0))
+		stock_ship(s)
+		var far: Vector3 = s.global_position + Vector3(200000, 30000, 120000)
+		key(KEY_W, true)
+		var t0 := now_s()
+		var line := 6.0
+		while now_s() - t0 < 26.0:
+			steer_to(far)
+			await get_tree().physics_frame
+			if now_s() - t0 > line:
+				line += 6.0
+				var v: Vector3 = s.global_basis.inverse() * s.velocity
+				qa("slip", {"ship": n, "s": roundi(now_s() - t0), "mps": snappedf(s.velocity.length(), 0.1), "forward": snappedf(-v.z, 0.1), "side": snappedf(v.x, 0.1), "up": snappedf(v.y, 0.1), "off_nose_deg": roundi(rad_to_deg(s.velocity.angle_to(-s.global_basis.z))), "nose_off_aim_deg": snappedf(rad_to_deg((-s.global_basis.z).angle_to(far - s.global_position)), 0.01)})
+		key(KEY_W, false)
+		at += Vector3(0, 1500, 0)
