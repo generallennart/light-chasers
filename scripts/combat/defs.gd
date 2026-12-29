@@ -287,6 +287,9 @@ const MODULES := {
 	"fabricator": {"hp": 300.0, "color": Color("a7a08c"), "cp": 0, "size": Vector3i(2, 1, 2)},
 	"yard":    {"hp": 300.0, "color": Color("7d8a96")},
 	# The Outpost's Repair dock (Roof): bought at the base, not in the builder.
+	# A base's second control place (vision, 29 Dec): its points come on top of the
+	# command deck's and need nobody at the helm. No brain: it flies nothing.
+	"gun_desk": {"hp": 60.0, "color": Color("9fc4d6"), "house_cp": 10, "hidden": true, "base_only": true},
 	"lookout": {"hp": 100.0, "color": Color("8fa3b0"), "cp": 0, "size": Vector3i(2, 1, 2), "hidden": true, "base_only": true},
 }
 
