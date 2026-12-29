@@ -574,6 +574,20 @@ func _look(s: Dictionary) -> void:
 				await RenderingServer.frame_post_draw
 			get_viewport().get_texture().get_image().save_png("%s/step_%05.1f.png" % [dir, a + 20.0])
 		return
+	if want == "leave":   # a second before the flare, the ship turned and on its way (the sheet SLEEPING STARS, card 2)
+		for far: float in [520.0, 700.0, 900.0]:
+			for turn: float in [0.5, 0.75]:
+				for k in 12:
+					w["t0"] = ph.clock() + 1.0
+					w["told"] = w.t0
+					me.global_position = s.offset + w.at + out.rotated(Vector3.UP, PI * 0.5) * far
+					me.look_at(s.offset + w.at, Vector3.UP)
+					me.rotate(Vector3.UP, turn)
+					me.velocity = Vector3.ZERO
+					me.hp = me.max_hp.duplicate()
+					await RenderingServer.frame_post_draw
+				get_viewport().get_texture().get_image().save_png("%s/leave_%d_%d.png" % [dir, int(far), int(turn * 100.0)])
+		return
 	for name_ in spots:
 		if want != "" and not name_ in want.split(","):
 			continue
