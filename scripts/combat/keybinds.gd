@@ -68,7 +68,7 @@ const FIXED := [
 	["foot", SPOT, [KEY_W, KEY_A, KEY_S, KEY_D], "Walk"],
 	["foot", MOUSE, "MOUSE", "Look"],
 	["foot", MOUSE, "CLICK", "Hand gun"],
-	["helm", MOUSE, "MOUSE", "Drag to turn"],
+	["helm", MOUSE, "MOUSE", "Move to turn"],
 	["helm", SPOT, [KEY_W, KEY_S], "Speed (locked on: closer, farther)"],
 	["helm", SPOT, [KEY_A, KEY_D], "Turn (locked on: around it)"],
 	["helm", SPOT, [KEY_Q, KEY_E], "Up, down (locked on: over, under)"],

@@ -103,7 +103,7 @@ func _goal() -> String:
 	_hold = Callable()
 	var told := func() -> bool: return _ctl._notice.modulate.a > 0.5 and str(_ctl.plates.now.get("text", "")) == Objectives.WIN
 	var t := 0.0
-	while _ctl.goal_read == 0.0 and t < 15.0:
+	while not told.call() and t < 20.0:   # the line who you are may cut in; the goal comes again after it
 		await _wait(0.2)
 		t += 0.2
 	if not told.call():
@@ -4153,7 +4153,9 @@ func _one_word() -> String:
 		foe.breaches.clear()
 		await _wait(1.0)
 		var hit := false
-		for go in 3 if ready else 1:   # a full machine drops a click or a bolt now and then: only three misses in a row are one
+		# At 5 degrees the bolts bend only onto the foe's nearest edge, and their own
+		# scatter carries more than half the volleys past it: ten in a row are a fault.
+		for go in 10 if ready else 1:
 			for _k in 60:
 				if _ctl.seat_charge(_me, "helm") >= 1.0:
 					break
