@@ -1771,6 +1771,21 @@ func _point_check() -> void:
 			if on.distance_to(at) > foe.CELL * 0.75 and foe.pointed_part(foe, from, at - from, 1000.0) == i:
 				beside_it.append([i, side, snappedf(on.distance_to(at), 0.1)])
 	_check(beside_it.is_empty(), "a pilot's two guns meet at the part the nose points at (not: %s)" % [beside_it.slice(0, 5)])
+	# Nothing locked: the same help, for the enemy under the nose alone.
+	me.target_id = 0
+	await _frames(2)
+	var part: int = foe.pointed_part(foe, from, foe.global_position - from, 1000.0)
+	var spot: Vector3 = foe.global_transform * foe.cell_pos(part)
+	var free := []
+	for side: float in [-6.0, 6.0]:
+		var gun: Vector3 = from + Vector3(side, 0, 0)
+		free.append(me._assist((spot - from).normalized(), gun, laser, Defs.HELM_AIM_ASSIST, arena, "", true, true).angle_to(spot - gun) < 0.01)
+	_check(free == [true, true] and me.target_id == 0, "without a lock too, and nothing is locked by it %s" % [free])
+	await _frames(2)
+	var wide: Vector3 = (foe.global_position - from).normalized().rotated(Vector3.UP, 0.6)
+	_check(me._assist(wide, from + Vector3(6, 0, 0), laser, Defs.HELM_AIM_ASSIST, arena, "", true, true) == wide, "a nose that points past it shoots past it")
+	me.target_id = foe.ship_id
+	await _frames(2)
 	var far: int = range(foe.cells.size()).reduce(func(a, b): return a if foe.cell_pos(a).length() > foe.cell_pos(b).length() else b)
 	var to_far: Vector3 = (foe.global_transform * foe.cell_pos(far) - from).normalized()
 	var middle: Vector3 = (foe.global_position - from).normalized()
