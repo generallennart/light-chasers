@@ -111,6 +111,8 @@ func _ready() -> void:
 			_hide_at = float(arg.trim_prefix("--soak-hide="))
 		if arg.begins_with("--survey-price="):   # price of the first survey (400), for a quick look
 			Net.settings["survey_price"] = float(arg.trim_prefix("--survey-price="))
+		if arg.begins_with("--survey-data="):   # how much of a survey Survey Data may pay (0.5; 0 = none)
+			Net.settings["survey_data_share"] = float(arg.trim_prefix("--survey-data="))
 	Engine.physics_ticks_per_second = 20
 	Engine.max_physics_steps_per_frame = 1
 	_start_ms = Time.get_ticks_msec()
