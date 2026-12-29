@@ -24,12 +24,12 @@ const TEXT := Color("e8e4da")
 const DIM := Color("a09c92")
 const ACCENT := Color("9fd8ff")
 const WARN := Color("ffb000")
-var _before_survey := "Allrounder"     # the ship kind to go back to
+const PURPOSE := "Print a new ship, or take one that is here."   # one line, what this page is for (specs/dock-pages-plan.md)
 const SURVEY := "Deep survey"         # not ships: find a beaten or hidden team (deep_survey.gd)
 var at_glance := Rect2()                # the kit page's button to its sheet
 const BASE_KIT := "Field post"         # no ship either: a base to unfold in space (field_post.gd)
 const YOUR_BASE := "Your base"         # what a team adds to its Outpost (roof.gd)
-const CATEGORY_ORDER := [BASE_KIT, "Farming", "Allrounder", "Offensive", "Defensive", "Scouting", "Boarding", "Frame", "Your designs", "Team designs", YOUR_BASE]
+const CATEGORY_ORDER := ["Farming", "Allrounder", "Offensive", "Defensive", "Scouting", "Boarding", "Frame", "Your designs", "Team designs", BASE_KIT, YOUR_BASE, SURVEY]   # ships first
 const ROLE := {
 	"Farming": "Mines asteroids and hauls ore home. Pays for everything else.",
 	"Allrounder": "A bit of everything: guns, shields, some cargo.",
@@ -83,7 +83,7 @@ func _default_pick() -> void:
 	var best := ""
 	var best_key := Vector2(INF, INF)
 	for cat in CATEGORY_ORDER:
-		if cat in [BASE_KIT, "Boarding", "Frame", "Your designs", "Team designs"]:
+		if cat in [BASE_KIT, YOUR_BASE, SURVEY, "Boarding", "Frame", "Your designs", "Team designs"]:
 			continue
 		for n in _designs(cat):
 			var d := DesignLib.get_design(n)
@@ -218,13 +218,13 @@ func _draw() -> void:
 	var dark: Array = rules.dark_lines(int(me.team)) if rules else []
 	PageWarn.page(get_global_rect(), Rect2(global_position + Vector2(150, 13), Vector2(W - 282.0 - 160.0, 26)))
 	if not PageWarn.on() and dark.is_empty():
-		_t(Vector2(150, 30), "Parts are paid from your base's storage as the frame grows. Lost ships are gone.", DIM, 13)
+		_t(Vector2(150, 30), PURPOSE, DIM, 13)
 	elif not PageWarn.on():
 		_t(Vector2(150, 30), str(dark[0]), Color(1, 0.8, 0.6), 18)
 	_t(Vector2(W - 84, 30), "Y closes", DIM, 13)
 	# Design over the match (MatchBuilder): why not is said before the click.
 	var wait := MatchBuilder.of(econ().arena).refusal()
-	_design_button(Rect2(W - 282, 12, 186, 28), "DESIGN A SHIP", wait == "", "")
+	_design_button(Rect2(W - 282, 10, 186, 28), "DESIGN A SHIP", wait == "", "")
 	if wait != "":
 		_wrap(Vector2(W - 282, 58), wait, 270.0, TEXT, 12)   # amber is for what you can mend here
 	var have: Dictionary = econ().team_refined(me.team)
@@ -233,6 +233,9 @@ func _draw() -> void:
 	hx += 18 + _t(Vector2(hx + 18, 57), "%d Ferrite" % int(have.get("ferrite", 0.0)), TEXT, 15) + 16
 	_icon(Vector2(hx + 7, 52), "volatiles", 13)
 	hx += 18 + _t(Vector2(hx + 18, 57), "%d Volatiles" % int(have.get("volatiles", 0.0)), TEXT, 15) + 16
+	var owed := int(hud.view.snap.get("owed", {}).get(me.team, 0.0))
+	if owed > 0:   # said where it can be spent (vision, 29 Dec)
+		hx += _t(Vector2(hx, 57), "+%d waits: store full" % owed, TEXT, 13) + 16
 	if _survey() != null and _market_h() == 0.0:   # the market names the Scrip itself
 		# The survey costs Scrip: same coin as on the store plate, with its name.
 		draw_arc(Vector2(hx + 7, 52), 6.0, 0.0, TAU, 20, Color("d8d4c8"), 2.0)
@@ -240,7 +243,7 @@ func _draw() -> void:
 		_t(Vector2(hx + 18, 57), "%s Scrip" % Items.num(_survey().scrip(me.team)), TEXT, 15)
 	var door := _outpost_to_enter(me)
 	if door != null:
-		_button(Rect2(W - 282, 42, 270, 24), "Walk into the Outpost: your Core's vault", func(): econ().arena.request_seat.rpc_id(1, door.ship_id, "crew"))
+		_button(Rect2(W - 282, 45, 270, 21), "Walk into the Outpost: your Core's vault", func(): econ().arena.request_seat.rpc_id(1, door.ship_id, "crew"))
 	var o := _market_h()   # the market's rows push the rest down
 	if o > 0.0:
 		_draw_market(Rect2(12, 68, W - 24, o - 4), me.team)
@@ -258,11 +261,7 @@ func _draw() -> void:
 		_draw_board(Rect2(182, 80 + o + 344, 2 * CARD.x + 8, 40), me)
 	draw_line(Vector2(12, 470 + o), Vector2(W - 12, 470 + o), Color(LINE, 0.6), 1.0)
 	_draw_take(Rect2(12, 478 + o, 400, 150), me)
-	if _survey() != null:
-		_draw_queue(Rect2(424, 478 + o, 326, 150), me.team)
-		_draw_survey_box(Rect2(766, 478 + o, W - 778, 150), me.team)
-	else:
-		_draw_queue(Rect2(424, 478 + o, W - 436, 150), me.team)
+	_draw_queue(Rect2(424, 478 + o, W - 436, 150), me.team)
 
 
 ## What the nearest Exchange pays for just now (vision 28 Dec): a notice board,
@@ -455,15 +454,18 @@ func _lines(s: String, width: float, sz: int) -> int:
 
 func _draw_categories(r: Rect2) -> void:
 	var y := r.position.y
-	for cat in CATEGORY_ORDER:
-		if _designs(cat).is_empty() and not (cat == BASE_KIT and FieldPost.switched_on()) and not (cat == YOUR_BASE and Roof.here(econ().arena)):
-			continue
-		var row := Rect2(r.position.x, y, r.size.x, 34)
+	var cats := CATEGORY_ORDER.filter(func(cat: String) -> bool: return not _designs(cat).is_empty() or (cat == BASE_KIT and FieldPost.switched_on()) \
+		or (cat == YOUR_BASE and Roof.here(econ().arena)) or (cat == SURVEY and _survey_open(int(_me().team))))
+	var later: bool = _survey() != null and not SURVEY in cats
+	var step := minf(38.0, (r.size.y - (SURVEY_ROOM if later else 0.0)) / cats.size())
+	cats_said = cats
+	for cat: String in cats:
+		var row := Rect2(r.position.x, y, r.size.x, step - 4.0)
 		var on: bool = cat == category
 		draw_rect(row, Color(0.18, 0.26, 0.34, 0.9) if on else Color(1, 1, 1, 0.04))
 		if on:
 			draw_rect(Rect2(row.position, Vector2(4, row.size.y)), ACCENT)
-		_t(row.position + Vector2(12, 22), cat, TEXT if on else DIM, 15)
+		_t(row.position + Vector2(12, row.size.y * 0.5 + 5.0), cat, TEXT if on else DIM, 15)
 		var c: String = cat
 		_hits.append([row, func():
 			category = c
@@ -471,8 +473,21 @@ func _draw_categories(r: Rect2) -> void:
 			_user_picked = true
 			var l := _designs(c)
 			selected = l[0] if not l.is_empty() else ""])
-		y += 38
-	_t(Vector2(r.position.x, r.end.y - 6), "", DIM, 12)
+		y += step
+	if later:   # one grey line, no button: nothing to press, no minute named (vision, 29 Dec)
+		_wrap(Vector2(r.position.x + 12, y + 14), SURVEY_LATER, r.size.x - 14, DIM, 12)
+
+
+const SURVEY_LATER := "Deep survey: finds a team that is beaten or hiding. Not yet."
+const SURVEY_ROOM := 66.0
+var cats_said := []   # guard: the left column
+
+## Can a survey be bought, is one running, or was there one? Then it has its page.
+func _survey_open(team: int) -> bool:
+	var sv := _survey()
+	if sv == null:
+		return false
+	return category == SURVEY or range(sv.rules.teams).any(func(on: int) -> bool: return on != team and not sv.shut_why(team, on) in ["shut", "out"])
 
 
 ## The field post kit: its picture, what it is for, its price, what is left to do.
@@ -484,10 +499,14 @@ func _draw_kit(r: Rect2, team: int) -> void:
 	var y := r.position.y + 34.0
 	_t(Vector2(x, y), "FIELD POST KIT", TEXT, 20)
 	y = _wrap(Vector2(x, y + 28), "A small base for open space: a dock, a refinery, four storages, two lasers and two point defence guns. Unfold it beside a far ore field, unload there, and add to it later.", r.size.x - 270.0, TEXT, 14) + 6
-	for l in ["1.  Print it here (%d s)." % int(EconDefs.print_time(FieldPost.KIT_VALUE)),
-			"2.  Dock here with one empty storage room and load it at the helm (%s)." % Keybinds.label("kit"),
-			"3.  Fly to the place, slow down and hold %s. It takes %d s: stay close." % [Keybinds.label("kit"), int(FieldPost.UNFOLD_TIME)]]:
-		y = _wrap(Vector2(x, y + 16), l, r.size.x - 270.0, DIM, 14)
+	var key := Keybinds.label("kit")
+	for l: Array in [["1.  Print it here (%d s)." % int(EconDefs.print_time(FieldPost.KIT_VALUE))],
+			["2.  Dock here with one empty storage room and load it at the helm:", key],
+			["3.  Fly to the place, slow down and hold", key, ". It takes %d s: stay close." % int(FieldPost.UNFOLD_TIME)]]:
+		var lx := x
+		for i in l.size():
+			lx += _cap(Vector2(lx + 8.0, y + 21.0), l[i], 13) + 12.0 if i == 1 else _t(Vector2(lx, y + 21.0), l[i], DIM, 14)
+		y += 25.0
 	y += 24.0
 	var posts: int = econ().team_bases(team).filter(func(b): return FieldPost.is_post(b)).size()
 	var waiting := 0
@@ -507,8 +526,12 @@ func _draw_kit(r: Rect2, team: int) -> void:
 		ok = ok and not short
 		_icon(Vector2(cx + 7, y - 5), m, 13)
 		cx += 18 + _need(Vector2(cx + 18, y), "%d" % int(cost[m]), short, 15) + 16
-	if not ok:
-		_t(Vector2(cx, y), "It prints as far as your store reaches, then waits.", DIM, 13)
+	# The bar and the word every ship's card has.
+	var q: Dictionary = {"cost": cost, "value": FieldPost.KIT_VALUE, "full": ok}
+	var bar := Rect2(x, y + 14.0, 300.0, 8.0)
+	draw_rect(bar, Color(1, 1, 1, 0.08))
+	draw_rect(Rect2(bar.position, Vector2(bar.size.x * _paid_share(team, q), bar.size.y)), ACCENT if ok else Color(ACCENT, 0.55))
+	_t(Vector2(x, y + 40.0), "READY TO PRINT" if ok else "It prints as far as your store reaches, then waits.", TEXT if ok else DIM, 13)
 	var b2 := Rect2(x, r.end.y - 54, 300, 38)
 	at_glance = Rect2(x + 312, b2.position.y, 200, 38)
 	_button(at_glance, "AT A GLANCE: pictures", func(): GlanceSheet.open_in_match(self, "post"))
@@ -552,12 +575,15 @@ func _draw_base(r: Rect2, me: Dictionary) -> void:
 		if what in mine:
 			draw_rect(Rect2(row.position, Vector2(4, row.size.y)), ACCENT)
 		_t(row.position + Vector2(14, 24), a.name, TEXT, 16)
-		_t(row.position + Vector2(14, 45), a.line, DIM, 13)
+		var full: bool = what == "storage" and Storage.current.room_for(b, "ferrite") < 1.0
+		_t(row.position + Vector2(14, 45), a.line + (". Your store is full." if full else ""), TEXT if full else DIM, 13)   # why now, as a fact
 		var cost := FieldPost.cost_of(float(a.price))
 		var cx := row.end.x - 236.0
 		for m in cost:
 			_icon(Vector2(cx, row.position.y + 28), m, 12)
 			cx += 16 + _need(Vector2(cx + 11, row.position.y + 33), "%d" % int(cost[m]), not what in mine and float(have.get(m, 0.0)) + 0.5 < cost[m], 14) + 12
+		if not what in mine:
+			_t(Vector2(row.end.x - 243.0, row.position.y + 51.0), "%d s" % ceili(EconDefs.print_time(float(a.price))), DIM, 12)
 		var button := Rect2(row.end.x - 118, row.position.y + 12, 108, 34)
 		var word := ""
 		if todo.has(what):
@@ -616,36 +642,12 @@ func _draw_roof(r: Rect2, b: Node, mine: Array, over: String) -> void:
 			spots[key] = at if not spots.has(key) else Vector2(minf(at.x, spots[key].x), maxf(at.y, spots[key].y))
 		for key in spots:
 			var sz := DesignLib.footprint(b.types[Roof.parts_of(b, what)[0]], 0)
-			_t(spots[key] + Vector2(0, px * sz.z + 14.0), Roof.ADDITIONS[what].name, TEXT if what in mine or what == over else DIM, 12)
+			_t(spots[key] + Vector2(0, px * sz.z + 14.0), Roof.ADDITIONS[what].name, TEXT, 12)
 
 
 func _survey() -> DeepSurvey:
 	var rules = econ().arena.get("match_rules")
 	return rules.survey if rules != null else null
-
-
-## The survey's own place on the yard: it is no kind of ship. Says at a glance
-## whether one is open and on whom; the button turns the upper half to it.
-func _draw_survey_box(r: Rect2, team: int) -> void:
-	var sv := _survey()
-	draw_line(r.position - Vector2(8, 0), Vector2(r.position.x - 8, r.end.y), Color(LINE, 0.6), 1.0)
-	_t(r.position + Vector2(0, 14), "DEEP SURVEY", DIM, 13)
-	var open_on := []
-	var charging := false
-	for on in sv.rules.teams:
-		if on != team and not sv.rules.out.has(on):
-			charging = charging or sv.shut_why(team, on) == "charging"
-			if str(sv.open.get(sv.key(team, on), "")) != "":
-				open_on.append(Clarity.TEAM_NAMES[on % 4])
-	var line := "Charging" if charging else ("Ready: " + ", ".join(open_on) if not open_on.is_empty() else "Not ready yet")
-	_t(r.position + Vector2(0, 40), line, ACCENT if charging or not open_on.is_empty() else DIM, 15)
-	_wrap(r.position + Vector2(0, 62), "Finds a team that is beaten or hiding.", r.size.x, DIM, 13)
-	var back := category == SURVEY
-	_button(Rect2(r.position + Vector2(0, 92), Vector2(r.size.x, 32)), "Back to the ships" if back else "Look at the survey", func():
-		category = _before_survey if back else SURVEY
-		_user_picked = true)
-	if not back:
-		_before_survey = category
 
 
 ## One row per enemy team: what the next survey shows, its price, and either
@@ -699,6 +701,35 @@ const QUOTE_MS := 250
 
 ## What stays the same while you look: worked out once per design, not for
 ## every card and frame (QA 28 Dec: an open yard cost three times a frame's work).
+const CHEAPEST := ["CHEAPEST THAT", "FIGHTS AND JUMPS"]
+var _cheapest := ["", -1]   # [design, how many designs it was picked from]
+
+## The design of least value with guns that can leave the system, "" when none
+## does both. A fact on its card, no order (vision, 29 Dec). A capsule for one
+## trip is no answer: Boarding stands out, as when the page opens.
+func cheapest() -> String:
+	var all := []
+	for cat: String in CATEGORY_ORDER:
+		if not cat in [BASE_KIT, YOUR_BASE, SURVEY, "Boarding", "Frame"]:
+			all.append_array(_designs(cat))
+	var mark := hash(all)
+	if _cheapest[1] != mark:
+		var best := ""
+		var least := INF
+		for n: String in all:
+			var d := DesignLib.get_design(n)
+			var v := EconDefs.design_value(MatchRules.with_jump_drive(d)) if _fights_and_jumps(d) else INF
+			if v < least:
+				least = v
+				best = n
+		_cheapest = [best, mark]
+	return _cheapest[0]
+
+
+func _fights_and_jumps(d: Dictionary) -> bool:
+	return has_guns(d) and lacks(d, true).is_empty()
+
+
 func _facts_of(n: String) -> Dictionary:
 	var mark := hash([DesignLib._saved.get(n), DesignLib._remote.get(n), econ().team_designs.get(n), _galaxy()])
 	if not _facts.has(n) or _facts[n][0] != mark:
@@ -748,6 +779,9 @@ func _card(r: Rect2, n: String, team: int) -> void:
 		x += 13 + _need(Vector2(x + 13, py), Items.num(need), short, 12) + 8
 	_t(Vector2(x, py), "%d s" % int(q.time), DIM, 12)
 	price_said[n] = [said, x + 34.0 <= r.end.x]
+	if n == cheapest():
+		_t(r.position + Vector2(112, 96), CHEAPEST[0], TEXT, 11)
+		_t(r.position + Vector2(112, 108), CHEAPEST[1], TEXT, 11)
 	# Affordability: a bar of how much of the ship storage pays now.
 	var frac := _paid_share(team, q)
 	var bar := Rect2(r.position + Vector2(8, 114), Vector2(r.size.x - 16, 8))
@@ -784,8 +818,9 @@ func _draw_detail(r: Rect2, team: int) -> void:
 	var lines := [
 		"Value %s  ·  prints in %d s" % [Items.num(q.value), int(q.time)],
 		"Top speed %d m/s  ·  turn %d°/s" % [int(st.top_speed), int(st.turn_deg)],
-		"Command Points %d / %d" % [int(st.cp_cost), int(st.cp_supply)],
 	]
+	if st.cp_cost > st.cp_supply:   # explains itself to nobody: only when they are short
+		lines.append("Command Points %d / %d" % [int(st.cp_cost), int(st.cp_supply)])
 	for l in lines:
 		_t(Vector2(r.position.x + 12, y), l, DIM, 13)
 		y += 18
@@ -1039,7 +1074,7 @@ static func ordered_by(crew: Dictionary, peer: int, team: int, me: int) -> Strin
 
 
 func _draw_queue(r: Rect2, team: int) -> void:
-	_t(r.position + Vector2(0, 14), "PRINT QUEUE", DIM, 13)
+	var queue_w := _t(r.position + Vector2(0, 14), "PRINT QUEUE", DIM, 13)
 	var jobs: Array = hud.view.snap.get("jobs", [])
 	var y := r.position.y + 24
 	var shown := 0
@@ -1112,6 +1147,8 @@ func _draw_queue(r: Rect2, team: int) -> void:
 		y += high + 4.0
 	if shown == 0:
 		_t(Vector2(r.position.x, y + 16), "Nothing printing. Pick a ship and press PRINT.", DIM, 13)
+	elif hidden == 0 and jobs.any(func(j: Array) -> bool: return j[0] == team and not j[3]):
+		_t(r.position + Vector2(queue_w + 10.0, 14), "paid from your store as each grows", DIM, 12)   # said where a frame grows, not over the whole page
 	if hidden > 0:
 		var more := "%d more" % hidden
 		_t(Vector2(r.end.x - _font.get_string_size(more, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x, r.position.y + 14), more, TEXT, 12)
@@ -1184,6 +1221,16 @@ func _button(b: Rect2, label: String, f: Callable) -> void:
 	var tw := _font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
 	_t(b.position + Vector2((b.size.x - tw) * 0.5, b.size.y * 0.5 + 5), label, TEXT, 13)
 	_hits.push_front([b, f])
+
+
+## A key as a key cap, `at` = the words' baseline; its width.
+func _cap(at: Vector2, k: String, sz: int) -> float:
+	var w := _font.get_string_size(k, HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x
+	var b := Rect2(at + Vector2(0.0, -sz - 2.0), Vector2(w + 12.0, sz + 7.0))
+	draw_rect(b, Color(0.1, 0.13, 0.2))
+	draw_rect(b, TEXT, false, 1.5)
+	Clarity.key_string(self, _font, at + Vector2(6.0, 0.0), k, sz, TEXT)
+	return b.size.x
 
 
 ## Material icon (same shapes as the storage HUD: square Ferrite, droplet Volatiles).
