@@ -199,7 +199,7 @@ func say(text: String, rank: int, t: float, fight: bool, blocked := false) -> bo
 		return false
 	# The count to a wind that eats ships has its whole time: only boarders, your own
 	# end and an alarm go before it.
-	if StrangeWarn.is_line(now.get("text", "")) and rank > BOARD and not StrangeWarn.is_line(text) and not is_alarm(text):
+	if _count_keeps(e):
 		if rank == REPLY:
 			aside = {"text": text, "until": t + ASIDE_STAY}
 		else:
@@ -211,6 +211,10 @@ func say(text: String, rank: int, t: float, fight: bool, blocked := false) -> bo
 		return false
 	_put(e, t)
 	return true
+
+
+func _count_keeps(e: Dictionary) -> bool:
+	return StrangeWarn.is_line(now.get("text", "")) and e.rank > BOARD and not StrangeWarn.is_line(e.text) and not is_alarm(e.text)
 
 
 ## What happened to you or your ship stands: small news comes after it, not over it.
@@ -342,7 +346,7 @@ func _step(t: float, fight: bool, blocked: bool) -> bool:
 		if now.get("rank", -1) == REPLY:
 			aside = {"text": now.text, "until": t + ASIDE_STAY}
 		elif not now.is_empty() and not was.begins_with(TAKING):   # the plate there says the same
-			waiting.push_front({"text": now.text, "rank": now.rank, "t0": t, "left": stay_of(now.rank)})
+			waiting.push_front({"text": now.text, "rank": now.rank, "t0": t, "left": stay_of(now.rank, now.text)})
 		now = {}
 		return was != ""
 	var best := -1
@@ -355,7 +359,7 @@ func _step(t: float, fight: bool, blocked: bool) -> bool:
 			best = i
 	if best >= 0 and waiting[best].rank == NEWS and now.get("rank", -1) == NEWS:
 		best = -1
-	if best >= 0 and (now.is_empty() or now.has("clock") or now.has("rest") or now.rank != ENDS and t - now.since >= LEAST):
+	if best >= 0 and (now.is_empty() or now.has("clock") or now.has("rest") or now.rank != ENDS and t - now.since >= LEAST and not _count_keeps(waiting[best])):
 		var e: Dictionary = waiting.pop_at(best)
 		_put(e, t)
 	return was != now.get("text", "")

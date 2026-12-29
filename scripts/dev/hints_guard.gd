@@ -1312,7 +1312,10 @@ func _star_line() -> String:
 	await _snap("strange_begins", true)
 	if read.size() != 1 or not read[0].begins_with("STRANGE MATTER IN 6 min · leave this system\n" + StrangeWarn.SAFE) or not StrangeWarn.HOME in read[0]:
 		out = "a seed goes off at home: %s" % [read]
-	await watch.call(8.0)
+	await watch.call(4.0)
+	if out == "" and not large.call():
+		out = "after 6 s '%s' stands in its place" % plate.call()
+	await watch.call(5.0)
 	await _snap("strange_runs", true)
 	if out == "" and (read.size() != 1 or large.call() or not "STRANGE MATTER IN 6 min" in Clarity.plate_names or small.call() != "STRANGE MATTER IN 6 min" + StrangeWarn.HELD or card.call() != "STRANGE MATTER IN 6 min"):
 		out = "8 s later: large %s, you '%s' %s, card '%s'" % [read, small.call(), Clarity.plate_names, card.call()]
