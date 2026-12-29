@@ -3162,6 +3162,13 @@ func run_vault_bench(spec: String) -> void:
 			for k in human.types.size():
 				if Defs.MODULES[human.types[k]].has("weapon") and human.store_max[k] > 0.0:
 					dry.append("%s %.1f/%d%s" % [human.types[k], human.store[k], human.store_max[k], "" if human.hp[k] > 0.0 else " LOST"])
+			# Why its guns are still: charge of each, who sits there, what is in the way.
+			var idle := []
+			for k in human.types.size():
+				if Defs.MODULES[human.types[k]].has("weapon") and human.hp[k] > 0.0:
+					var at_part: Vector3 = b0.global_transform * b0.cell_pos(vi) - human.global_transform * human.cell_pos(k)
+					idle.append("%s %s %.1f %s %s" % [human.seat_of[k], human.types[k], human.charges[k] if k < human.charges.size() else -1.0, "on" if human.is_online(k) else "OFF", Gunnery.can_bear(human, k, at_part.normalized())])
+			print("VAULT its own guns: %s, reactors %d, crew at %s" % [idle, human.count_alive("reactor"), arena.crew.values().filter(func(c): return int(c.get("ship", 0)) == human.ship_id).map(func(c): return [c.get("seat", ""), c.get("name", "")])])
 			print("VAULT t %.0f s dist %.0f m base %d%% vault %d%% ship %d%% guns %s" % [clock - t0, human.global_position.distance_to(b0.global_position), roundi(b0.health_fraction() * 100), roundi(b0.hp[vi] / b0.max_hp[vi] * 100), roundi(human.health_fraction() * 100), ", ".join(dry)])
 		if vault_at < 0.0 and (not is_instance_valid(b0) or b0.hp[vi] <= 0.0):
 			vault_at = clock - t0
