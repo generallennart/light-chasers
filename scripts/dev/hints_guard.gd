@@ -2580,11 +2580,15 @@ func _signs_at_gun() -> String:
 			arena._put_in_seat(1, _me.ship_id, seat)
 			arena._sync_crew.rpc(arena.crew)
 			await _wait(1.5)
-			await RenderingServer.frame_post_draw
+			for _k in 20:   # the shapes are held for 3 s after another part's ships
+				if TeamSign.mixed() == (n > 1):
+					break
+				await _wait(0.3)
+			TeamSign.drawn = []   # with no sign on the screen the last one's list would stay
+			await _snap("signs_%s_%d" % [seat, n], true)
 			var seen := {}
 			for d: Array in TeamSign.drawn:
 				seen[d[0]] = true
-			await _snap("signs_%s_%d" % [seat, n], true)
 			print("[signs] %d enemy teams, %s: signs of %s" % [n, seat, seen.keys()])
 			if out == "" and (n == 1 and seen.has(1) or n == 3 and not seen.has_all([1, 2, 3])):
 				out = "%d enemy teams in sight from %s, and the signs drawn are %s" % [n, seat, seen.keys()]
