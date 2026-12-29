@@ -1250,24 +1250,30 @@ func _stations_check() -> void:
 	const STAFF := [[true, "laser_heavy"], [true, "laser_heavy"]]
 	_check(roof.size() == 2 and hand == [[false, "laser_shell"], [false, "laser_shell"]] and beside == STAFF, "a person at the roof guns hits small ships with the shells of both, the staff there don't (%s, %s)" % [hand, beside])
 	var edge: int = range(small.types.size()).reduce(func(x, y): return x if absf(small.cell_pos(x).x) >= absf(small.cell_pos(y).x) else y)
-	op.target_module = edge
 	small.global_position = op.global_position + Vector3(0, 0, -400)
+	arena.declare_tile(op.ship_id, small.ship_id, edge)
+	var marked := [op.target_id == small.ship_id, op.target_module]
 	var bow: Vector3 = (small.global_transform * small.cell_pos(edge) - op.global_position).normalized()
-	var mid: Vector3 = (small.global_position - op.global_position).normalized()
 	var w_roof: Dictionary = Defs.WEAPONS.laser_heavy
-	var to_ship: float = op._assist(bow, op.global_position, w_roof, 0.2, arena, "", true).angle_to(mid)
-	arena.Bot._aim_part(op, "gun1", "laser_base", small, arena)
-	var words := [load("res://scripts/clarity/gun_sight.gd").far_words(arena, op, roof, small), BattleStations.scatter(op, roof[0], arena)]
-	op.target_id = big.ship_id
+	var places := {}
+	for v in 24:   # a volley each: always the hull, engines or shields, never the gun or the bridge pointed at
+		op.remove_meta("small_place")
+		var way: Vector3 = op._assist(bow, op.global_position, w_roof, 0.2, arena, "", true)
+		var at: int = op.get_meta("small_place")[1]
+		places[at] = way.angle_to(small.global_transform * small.cell_pos(at) - op.global_position) < 0.005 and Defs.family(small.types[at]) in Outpost.STAFF_AIM
+	var words: String = load("res://scripts/clarity/gun_sight.gd").far_words(arena, op, roof, small)
 	big.global_position = op.global_position + Vector3(400, 0, 0)
+	arena.declare_tile(op.ship_id, big.ship_id, edge)
 	var big_at: Vector3 = big.global_transform * big.cell_pos(edge) - op.global_position
 	var to_part: float = op._assist(big_at, op.global_position, w_roof, 0.2, arena, "", true).angle_to(big_at)
+	var big_mark: int = op.target_module
 	big.global_position = op.global_position + Vector3(5000, 0, 0)
 	op.target_id = small.ship_id
 	small.global_position = small_at
 	op.target_module = -1
-	_check(bow.angle_to(mid) > 0.01 and to_ship < 0.005 and to_part < 0.005 and op.seat_part.gun1[0] >= 0 and op.seat_part.gun1[0] != edge and words == ["SMALL SHIP: SHOTS HIT IT, NOT THE PART YOU CHOSE", BattleStations.SMALL_SCATTER],
-		"an Outpost's guns hit a small ship, not the part marked on it; a frigate's part they do (%s, %s, %s, %s)" % [to_ship, to_part, op.seat_part.get("gun1"), words])
+	_check(marked == [true, -1] and places.size() >= 3 and places.values().all(func(v): return v) and words == BattleStations.SMALL_WORDS,
+		"no part of a small ship can be marked at an Outpost's guns, every volley goes to another place on its hull (%s, %s, %s)" % [marked, places, words])
+	_check(big_mark == edge and to_part < 0.005, "a frigate's part they hit as marked (%s, %s)" % [big_mark, to_part])
 	op.hp[roof[0]] = 0.0   # one shot out: the same seat goes on with the other, there is no second to run to
 	_check(ShipInterior.seat_part(op, op.seat_of[roof[0]]) == roof[1] and op.seat_of.count(op.seat_of[roof[0]]) == 2, "both roof guns are one seat, it goes on with the one that is left")
 	op.hp[roof[0]] = op.max_hp[roof[0]]

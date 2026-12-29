@@ -157,6 +157,8 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 			# on its bridge (vision 23 Dec).
 			ship.target_module = _staff_part(ship, target) if ship.design.get("base", false) \
 				else (_open_part(ship, target, TILES) if looks_again(target) else _pick_tile(target))
+		if BattleStations.no_part(ship, target):
+			ship.target_module = -1   # nobody marks a part of a small ship there, the staff neither
 		if staffed:
 			ship.set_meta("staff_call", ship.target_module)
 	var to: Vector3 = target.global_position - ship.global_position
@@ -425,12 +427,6 @@ static func _aim_part(ship: Node, seat: String, weapon: String, target: Node, ar
 	var m := -1
 	if not (arena._has_human(ship.ship_id) and ship.target_module >= 0):
 		m = BotAim.part_for(ship, seat, BotAim.effect_gun(ship, seat, weapon), target, arena)
-	elif BattleStations.no_part(ship, target):   # a person's mark: the staff keep to a part of their own
-		var own: Array = ship.get_meta("own_" + seat, [-1, 0])
-		if own[1] != target.ship_id or own[0] < 0 or target.hp[own[0]] <= 0.0:
-			own = [_staff_part(ship, target), target.ship_id]
-			ship.set_meta("own_" + seat, own)
-		m = own[0]
 	ship.seat_part[seat] = [m, target.ship_id, Engine.get_physics_frames()]
 	return m
 

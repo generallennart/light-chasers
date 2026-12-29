@@ -2349,7 +2349,7 @@ func _assist(dir: Vector3, muzzle: Vector3, w: Dictionary, max_angle: float, are
 		return dir
 	var point: Vector3 = t.global_position
 	if BattleStations.no_part(self, t):
-		person = false   # the middle of it: neither the part marked nor the one pointed at
+		point = BattleStations.place(self, t)   # neither a part marked nor the one pointed at
 	elif target_module >= 0 and target_module < t.cells.size() and t.hp[target_module] > 0.0:
 		point = t.global_transform * (t.cell_pos(target_module))
 	elif person:

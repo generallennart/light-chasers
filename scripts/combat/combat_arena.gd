@@ -4854,6 +4854,8 @@ func declare_tile(ship_id: int, target_id: int, module: int, stepping := false) 
 	var t = ships[target_id]
 	if module >= t.types.size() or (module >= 0 and t.part_gone(module)) or Cloak.hides(t, c.team) or not same_space(s, t):
 		return
+	if BattleStations.no_part(s, t):
+		module = -1
 	s.target_id = target_id
 	s.target_module = module
 	Bot.person_called(s)

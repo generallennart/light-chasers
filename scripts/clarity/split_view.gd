@@ -994,7 +994,13 @@ func _draw() -> void:
 			_label(font, c + Vector2(-font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x / 2.0, -20.0 + k * 26.0), t, Color(1, 1, 1, 0.8 if k == 0 else 0.6), fs)
 	# Hovered tile, in every view that shows it, so a click on a card is
 	# visibly the same tile on the real ship in the big view.
-	if hover_ship and hover_tile >= 0:
+	if hover_ship and hover_tile >= 0 and BattleStations.no_part(mine, hover_ship):
+		note_said = BattleStations.SMALL_WORDS   # no part of it to point at: no box, no "mark for crew"
+		if _aim_view >= 0:
+			var at := get_viewport().get_mouse_position() + Vector2(18, 24)
+			at.x = clampf(at.x, 8.0, maxf(8.0, size.x - font.get_string_size(note_said, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x - 8.0))
+			_label(font, at, note_said, Color.WHITE, 14)
+	elif hover_ship and hover_tile >= 0:
 		var world: Vector3 = hover_ship.global_transform * hover_ship.cell_pos(hover_tile)
 		for i in VIEWS:
 			if _rects[i].size.x <= 0.0:
