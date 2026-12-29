@@ -65,7 +65,12 @@ const LID_FALLS := 2.0            # s until the shutters lie (VaultLid.FALL and 
 
 ## Do the shutters lie over the vault, so that a shot bursts on them?
 static func lid_down(base: Node, arena: Node) -> bool:
-	return on(base, arena) and Defs.game_time() - float(base.get_meta("battle").get("since", 0.0)) >= LID_FALLS
+	return on(base, arena) and Defs.game_time() - lid_since(base) >= LID_FALLS
+
+
+## When they began to fall. A guest has no such note (only `told`): there they lie at once.
+static func lid_since(base: Node) -> float:
+	return float(base.get_meta("battle", {}).get("since", -LID_FALLS))
 
 
 static func is_roof(base: Node, i: int) -> bool:
