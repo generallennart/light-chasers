@@ -154,7 +154,7 @@ func _states() -> String:
 		if bad == "":
 			econ.store().put(_me, "ferrite_ore", 99999.0)
 			_me.set_meta("hold_full", true)
-			bad = await _look("full", CrewLine.HOLD_FULL, true, func():
+			bad = await _look("hold_full", CrewLine.HOLD_FULL, true, func():
 				_at(_me, Vector3(0, 6000, 0))
 				_me.set_meta("mined_t", econ.time))
 			econ.store().take(_me, "ferrite_ore", 99999.0)
