@@ -359,6 +359,9 @@ func _refits(which: String) -> void:
 	if which == "grow":
 		await _refits_grow(b, bar, id, base)
 		return
+	if which == "seat":
+		await _refits_seat(b, id, base)
+		return
 	if which == "move":
 		await _refits_move(b, bar, id, base)
 		return
@@ -558,6 +561,40 @@ func _refits_big(b, bar: RefitBar, id: int, base: Node) -> void:
 	_ok(b._fly_dlg != null and b._fly_dlg.visible and not e.prints.any(func(j): return int(j.get("refit", 0)) == id), "a STOP asks once more")
 	await _snap("r7-stop")
 	mb.close()
+
+
+## The cockpit stays, the store runs dry: what the pilot sees in the yard.
+func _refits_seat(b, id: int, base: Node) -> void:
+	var e = arena.economy
+	e.set_materials(base, {"ferrite": 150.0, "volatiles": 10.0})
+	var plate: Array = b.cells.values().filter(func(q): return q[0] == "armor")[0]
+	for x in range(-9, 9):   # plates along one side, far more than the store pays for
+		for z in range(-8, 8):
+			var p := Vector3i(x, 0, z)
+			if b._fits(p, Vector3i.ONE) and b._owner.has(p + Vector3i(0, 0, 1)) and b._exhaust_conflict(p, "armor", "", 0) == "":
+				b.cells[p] = plate.duplicate()
+	b._rebuild_owner()
+	b._rebuild()
+	await _frames(15)
+	b.fit_to_ship(true, "now")
+	await _wall(6.0)
+	var s: Node = arena.ships[id]
+	_ok(RefitYard.in_yard(s) and s.display_name() == "Ranger, in the yard", "START NOW: the yard is at it, %s" % s.display_name())
+	mb.close()
+	await _wall(3.0)
+	await _snap("r7-seat")
+	var shift := InputEventKey.new()
+	shift.keycode = KEY_SHIFT
+	shift.physical_keycode = KEY_SHIFT
+	shift.pressed = true
+	Input.parse_input_event(shift)
+	await _wall(0.6)
+	await _snap("r7-shift")
+	shift = shift.duplicate()
+	shift.pressed = false
+	Input.parse_input_event(shift)
+	await _wall(3.0)
+	await _snap("r7-seat2")
 
 
 ## A Ranger grown into a Vanguard with a store that is short (cold run, 29 Dec).
