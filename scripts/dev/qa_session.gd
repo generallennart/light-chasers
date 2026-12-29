@@ -84,6 +84,7 @@ func issue(text: String) -> void:
 func tick(tag: String) -> void:
 	if _m_what != "" and _m_next > 0.0:   # the minute's line also on long ways
 		_m_line()
+	_m_look_home()
 	var t := now_s()
 	if t - _last_sample >= 2.0:
 		_last_sample = t
@@ -155,6 +156,16 @@ func wait_respawn(limit: float) -> bool:
 				qa("shipyard_buttons", {"seen": _button_texts()})
 				# No spare and no seat: a player prints the selected design.
 				var pr := await _click_yard_rect(38.0)
+				if pr == "" and arena.economy != null:   # what stands there is too dear: a cheaper one, the dearest I can pay
+					await tap(KEY_Y)
+					await wait(0.6)
+					for w in ["Vanguard", "Ranger", "Gleaner", "Dart", "Mosquito"]:
+						if _m_can(int(me().team), w):
+							pr = w if await _m_yard(w) else ""
+							qa("respawn_print", {"design": w, "pressed": pr != ""})
+							break
+					await tap(KEY_Y)
+					await wait(0.6)
 				printed = pr != ""
 				qa("shipyard_print", {"clicked": pr})
 				if not printed:
@@ -1264,6 +1275,8 @@ func phase_core(secs: float) -> void:
 	var last_log := -99.0
 	travel_only = true
 	while now_s() - t0 < secs and alive_on_ship() and ship() != null:
+		if _m_called():
+			break
 		var c: Dictionary = mr.cores[et]
 		var st := str(c.state)
 		if st == "carried" and int(c.get("carrier", 0)) == ship().ship_id:
@@ -7937,9 +7950,109 @@ func _m_line() -> void:
 		"bank": bank, "econ": ec.stats[int(me().get("team", 0))] if int(me().get("team", 0)) < ec.stats.size() else {}, "scrip": roundi(ec.merchants.team_scrip(int(me().get("team", 0)))) if ec.merchants != null else -1, "home": ec.home.at_home(int(me().get("team", 0))).size() if ec.get("home") != null else -1, "fleets": fleets, "cores": mr.cores.keys().map(func(t): return mr.cores[t].state), "spent": sp, "deaths": stats.deaths, "cells": stats.cells_delivered, "repairs": stats.repairs})
 
 
+## --qa-defend: the base is being shot at (its hull falls, as the ship bar and the
+## news tell everybody), and I fly home for it.
+var _m_hull := []        # [clock, hull] of my base, the last 12 s
+var _m_call_at := -999.0
+var _m_homing := false
+var _m_no_ship := -99.0
+
+func _m_look_home() -> void:
+	if not "--qa-defend" in OS.get_cmdline_user_args():
+		return
+	var b = _base_of(int(me().get("team", 0)))
+	if b == null or not b.alive:
+		return
+	var t := now_s()
+	if not _m_hull.is_empty() and t - float(_m_hull[-1][0]) < 1.0:
+		return
+	_m_hull.append([t, b.health_fraction()])
+	while t - float(_m_hull[0][0]) > 12.0:
+		_m_hull.pop_front()
+	if float(_m_hull[0][1]) - b.health_fraction() > 0.0015:
+		if t - _m_call_at > 60.0:
+			var h := mine_now()
+			qa("defend_call", {"min": snappedf(t / 60.0, 0.1), "hull": snappedf(b.health_fraction(), 0.01), "in": h.display_name() if h != null else "none", "far": roundi(h.global_position.distance_to(b.global_position)) if h != null and arena.galaxy.ship_system(h) == b.system else -1})
+		_m_call_at = t
+
+
+func _m_called() -> bool:
+	return now_s() - _m_call_at < 30.0
+
+
+## --qa-raid-at=S --qa-raiders=Ranger,Ranger,Shell,Mosquito,Dart --qa-docked=Ranger,Ranger:
+## STAGED, so that a call need not be waited for 40 minutes: ships of mine at the
+## dock, and at S a bot fleet 2.5 km from my base with the order to take it.
+func _m_stage_raid(at: float, team: int) -> void:
+	var b = _base_of(team)
+	for g in _qa_opt("docked", "Ranger,Ranger").split(",", false):
+		var id: int = arena.spawn_design(team, g, b.global_position + Vector3(0, 0, b.radius + 90.0).rotated(Vector3.UP, randf() * TAU), 0.0, 0, DesignLib.get_design(g), b.system)
+		stock_ship(arena.ships[id])
+	while now_s() < at:
+		await get_tree().physics_frame
+	var way := Vector3(1, 0.1, 0.3).normalized()
+	var k := 0
+	for g in _qa_opt("raiders", "Ranger,Ranger,Shell,Mosquito,Dart").split(",", false):
+		var p: Vector3 = b.global_position + way * 2500.0 + Vector3(0, 0, 160.0 * k)
+		var id: int = arena.spawn_design(1 - team, g, p, atan2(way.x, way.z), 0, DesignLib.get_design(g), b.system)
+		stock_ship(arena.ships[id])
+		arena.match_rules._bot_state[id] = {"goal": "raid", "dest": b.global_position, "base": b.ship_id, "sys": b.system, "at": 1e9}
+		k += 1
+	var t0 := now_s()
+	qa("staged_raid", {"at": roundi(t0), "raiders": k})
+	while is_instance_valid(b) and b.alive and now_s() - t0 < 900.0 and int(arena.match_rules.winner) == -2:
+		var foes: Array = arena.ships.values().filter(func(o): return is_instance_valid(o) and o.alive and o.team == 1 - team and o.global_position.distance_to(b.global_position) < 4000.0)
+		var ours: Array = arena.ships.values().filter(func(o): return is_instance_valid(o) and o.alive and o.team == team and o != b)
+		var vault := 0.0
+		for i in b.types.size():
+			if str(b.types[i]) == "vault":
+				vault = maxf(vault, b.hp[i] / Defs.MODULES[b.types[i]].hp)
+		qa("raid_line", {"s": roundi(now_s() - t0), "base": snappedf(b.health_fraction(), 0.01), "vault": snappedf(vault, 0.01), "core": arena.match_rules.cores[team].state,
+			"foes": foes.map(func(o): return "%s %.2f" % [o.display_name(), o.health_fraction()]), "ours": ours.map(func(o): return "%s%s %.2f" % ["*" if arena.seat_taken(o.ship_id, "helm") else "", o.display_name(), o.health_fraction()])})
+		await wait(10.0)
+
+
+## Home, into the best warship at the dock, and at them. True = I did something.
+func _m_defend(team: int) -> bool:
+	if not _m_called() or not alive_on_ship():
+		return false
+	var b = _base_of(team)
+	var ec = arena.economy
+	if b == null or ec == null:
+		return false
+	_m_homing = true
+	_m_do("defending")
+	await _m_tick()
+	var s = ship()
+	var dear := func(o): return EconDefs.design_value(o.design) if o != null else 0.0
+	var parked: Array = arena.ships.values().filter(func(o): return is_instance_valid(o) and o.alive and o.team == team and not ec.is_base(o) and _m_armed(o) and o.health_fraction() > 0.5 \
+		and not arena.seat_taken(o.ship_id, "helm") and o.global_position.distance_to(b.global_position) < b.radius + 300.0)
+	parked.sort_custom(func(x, y): return dear.call(x) > dear.call(y))
+	var at_home: bool = s == null or ec.docked_base(s) != null
+	if at_home and not parked.is_empty() and (s == null or not _m_armed(s) or dear.call(parked[0]) > dear.call(s)):
+		var ok := await _m_take(parked[0].ship_id)
+		qa("defend_take", {"ship": parked[0].display_name(), "ok": ok, "after_call": roundi(now_s() - _m_call_at)})
+	elif s != null and not at_home and _m_threats(1500.0).is_empty():
+		await _m_dock()
+	elif s != null and _m_armed(s) and not _m_threats(1800.0).is_empty():
+		qa("defend_fight", {"ship": s.display_name(), "foes": _m_threats(1800.0).map(func(e): return "%s %.2f" % [e.display_name(), e.health_fraction()]), "base": snappedf(b.health_fraction(), 0.01)})
+		await _m_fight(90.0)
+	elif s != null and _m_armed(s):
+		await _m_go(b.global_position + Vector3(0, 0, b.radius + 500.0), 150.0, 30.0)
+	else:
+		if now_s() - _m_no_ship > 20.0:
+			_m_no_ship = now_s()
+			qa("defend_no_ship", {"mine": s.display_name() if s != null else "none", "at_home": at_home, "there": arena.ships.values().filter(func(o): return is_instance_valid(o) and o.alive and o.team == team and not ec.is_base(o)).map(func(o): return "%s armed %s taken %s %d m hull %.2f" % [o.display_name(), _m_armed(o), arena.seat_taken(o.ship_id, "helm"), roundi(o.global_position.distance_to(b.global_position)), o.health_fraction()])})
+		_m_homing = false
+		return false
+	_m_homing = false
+	return true
+
+
 ## One physics frame of the match: the minute's line, the running sums.
 func _m_tick() -> void:
 	await get_tree().physics_frame
+	_m_look_home()
 	await tick("match")
 	_m_line()
 
@@ -7970,6 +8083,8 @@ func _m_go(p: Vector3, stop: float, secs: float) -> bool:
 		await _m_tick()
 		var s = ship()
 		if s == null:
+			break
+		if _m_called() and not _m_homing:
 			break
 		if ctl().pilot_locked():
 			await click(MOUSE_BUTTON_RIGHT)
@@ -8064,7 +8179,7 @@ func _m_mine(secs: float) -> void:
 		await _m_tick()
 		if ship() == null:
 			break
-		if not _m_threats(1400.0).is_empty():
+		if not _m_threats(1400.0).is_empty() or _m_called():
 			break
 		var g := _m_goods(s)
 		if g > last + 0.5:
@@ -8224,9 +8339,9 @@ func _m_home(want: Array) -> void:
 	while now_s() < qa_secs and not arena.match_rules.out.has(team) and int(arena.match_rules.winner) == -2:
 		_m_do("at home")
 		var t := now_s()
-		while now_s() - t < 30.0:
+		while now_s() - t < 30.0 and not _m_called():
 			await _m_tick()
-		if not alive_on_ship():
+		if not alive_on_ship() or await _m_defend(team):
 			continue
 		if _m_short(team) != "":
 			await _m_market(_m_short(team))
@@ -8461,12 +8576,16 @@ func scene_match() -> void:
 	if _qa_opt("role", "") == "home":
 		await _m_home(want)
 		return
+	if _qa_opt("raid-at", "") != "" and multiplayer.is_server():
+		_m_stage_raid(float(_qa_opt("raid-at", "0")), team)
 	var n := 0
 	var raids := 0
 	qa("match", {"team": team, "ship": ship().display_name(), "home": _base_of(team).system, "teams": arena.team_count(), "bank": ec.team_refined(team), "my_ships": arena.ships.values().filter(func(o): return o.team == team).map(func(o): return "%s%s" % [o.display_name(), " parked" if ec.is_parked(o.ship_id) else ""]),
 		"foes": arena.ships.values().filter(func(o): return o.team != team and o.team < 8).map(func(o): return "%d %s" % [o.team, o.display_name()]), "race": str(me().get("race", ""))})
 	while now_s() < qa_secs and not mr.out.has(team) and int(mr.winner) == -2:
 		await _m_tick()
+		if await _m_defend(team):
+			continue
 		if me().get("eva", false) and float(me().get("dead", 0.0)) <= 0.0:
 			_m_do("outside")
 			await _eva_home(60.0)
@@ -11204,3 +11323,32 @@ func scene_crawl() -> void:
 			shots.pop_front()
 	key(KEY_W, false)
 	key(KEY_SHIFT, false)
+
+
+## --qa-scene=endpage [--qa-lose] [--qa-teams-left]: some seconds at the helm, then a Core
+## breaks (STAGED) and the match is over. What does the end say, can it be read and left?
+func scene_endpage() -> void:
+	get_window().size = Vector2i(1280, 720)
+	var rules = arena.match_rules
+	var team: int = me().team
+	var lost := "--qa-lose" in OS.get_cmdline_user_args()
+	await wait(20.0)
+	for t in range(arena.team_count() - 1, -1, -1):
+		if (t == team) == lost and rules.winner == -2:
+			rules._eliminate(t, "CORE broke in %s's vault" % Clarity.TEAM_NAMES[team if not lost else 1 - team])
+			await wait(0.5)
+	var t0 := now_s()
+	var words := {}
+	for at in [0.5, 2.0, 4.0, 8.0, 15.0]:
+		while now_s() - t0 < at:
+			await get_tree().physics_frame
+		for q in _screen_words():
+			if not words.has(q):
+				words[q] = at
+		await shot("end_%s_%d" % ["lose" if lost else "win", roundi(at * 10)])
+	qa("endpage", {"winner": rules.winner, "me": team, "words": words, "buttons": _button_texts(), "mouse": Input.mouse_mode})
+	for k in [KEY_ESCAPE, KEY_M, KEY_TAB]:   # does a key take it away, and does it come back?
+		await tap(k)
+		await wait(0.7)
+		await shot("end_key_%s" % OS.get_keycode_string(k))
+		qa("endpage_key", {"key": OS.get_keycode_string(k), "buttons": _button_texts()})
