@@ -91,4 +91,5 @@ func _pairs(b: Node) -> void:
 	b._ctl_key = []
 	var on: Array = b.online_plan(false)
 	print("BASE GO ON: %s" % [guns.filter(func(g): return on[g] == 1).map(func(g): return "%s %s" % [b.types[g], b.cells[g]])])
+	print("BASE GO ON, all else: %s" % [range(b.types.size()).filter(func(k): return on[k] == 1 and int(Defs.MODULES[b.types[k]].get("cp", 0)) > 0 and not k in guns).map(func(k): return b.types[k])])
 	b.hp[b.types.find("command")] = hp
