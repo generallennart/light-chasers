@@ -742,6 +742,7 @@ var _hit_said := {}    # team -> [its ships shot at, clock] as its maps were tol
 var _sought := {}      # ship id -> clock of the last hit in a fight it began itself
 const MANNED := 10000  # a ship with people aboard is named before any empty one
 const SHIP_SAFE := 10.0   # s without a hit: the firing has stopped
+var base_sight := SightCall.new()   # it calls when it sees them come
 
 
 ## An Outpost under fire tells the team that owns it, and nobody else: it would
@@ -768,6 +769,7 @@ func _step_base_calls() -> void:
 			continue
 		var n := int(b.get_meta("foe_hit_n", 0))
 		var had: Array = _base_hits.get_or_add(id, [0, -INF])
+		base_sight.step(arena, b, clock, clock - float(had[1]) if n == had[0] else 0.0)
 		if n == had[0]:
 			continue
 		if clock - float(had[1]) >= BASE_CALL_AGAIN:

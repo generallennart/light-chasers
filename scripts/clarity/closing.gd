@@ -52,19 +52,23 @@ static func comes(s: Node, o: Node) -> bool:
 
 ## "2 PIRATES CLOSING · 1.8 km", "RED RANGER CLOSING · 900 m": who, and the nearest.
 static func words(s: Node, them: Array) -> String:
+	var d: float = them[0].global_position.distance_to(s.global_position)
+	return who(them) + MARK + Clarity.metres(d if d >= 1000.0 else snappedf(d, 10.0))
+
+
+static func who(them: Array) -> String:
 	var teams := {}
 	for o: Node in them:
 		teams[o.team] = true
 	var team: int = them[0].team
-	var who := "ENEMIES"
+	var name := "ENEMIES"
 	if teams.size() == 1:
 		var side: String = Clarity.TEAM_NAMES[team] if team < Clarity.TEAM_NAMES.size() else ""
 		if them.size() == 1:
-			who = "PIRATE" if side == "" else "%s %s" % [side, str(them[0].design.get("name", "SHIP")).to_upper()]
+			name = "PIRATE" if side == "" else "%s %s" % [side, str(them[0].design.get("name", "SHIP")).to_upper()]
 		else:
-			who = "PIRATES" if side == "" else side + " SHIPS"
-	var d: float = them[0].global_position.distance_to(s.global_position)
-	return "%s%s%s%s" % ["%d " % them.size() if them.size() > 1 else "", who, MARK, Clarity.metres(d if d >= 1000.0 else snappedf(d, 10.0))]
+			name = "PIRATES" if side == "" else side + " SHIPS"
+	return ("%d " % them.size() if them.size() > 1 else "") + name
 
 
 ## Every frame. "" = nothing changed, "new" = `line` is to be said, "turn" = it
@@ -108,6 +112,15 @@ func _show(them: Array) -> void:
 	shown = {}
 	for o: Node in them:
 		shown[o.ship_id] = true
+
+
+## The Outpost has told you of them (SightCall): not once more as they come near it.
+func told_by_base(arena: Node, me: Dictionary) -> void:
+	var s := mine(arena, me)
+	var b: Node = arena.match_rules.home_base(s.team) if s != null and arena.get("match_rules") != null else null
+	if b != null and (s == b or arena.same_space(s, b) and s.global_position.distance_to(b.global_position) < NEAR):
+		_met = true
+		_gone = 0.0
 
 
 func _end() -> String:
