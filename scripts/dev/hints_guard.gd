@@ -2635,7 +2635,8 @@ func _ore_names() -> String:
 			f = k
 	var was: Vector3 = _me.global_position
 	var rock: Vector3 = arena.rocks[near[f][1]][0]
-	var spot: Vector3 = rock + (was - rock).normalized() * (float(arena.rocks[near[f][1]][1]) + 1500.0)
+	var from := Vector3(was.x - rock.x, 0.0, was.z - rock.z).normalized()   # level: parts before this one leave the ship high above the field
+	var spot: Vector3 = rock + from * (float(arena.rocks[near[f][1]][1]) + 1500.0)
 	arena.galaxy.place(_me, sys, spot)
 	_hold = func() -> void:
 		_me.velocity = Vector3.ZERO
@@ -3078,12 +3079,21 @@ func _one_word() -> String:
 		foe.fires.clear()   # what burns on in it is no hit
 		foe.breaches.clear()
 		await _wait(1.0)
-		foe.last_hit = -100.0
-		_ctl._volley += 1
-		var fired := Defs.game_time()
-		while Defs.game_time() - fired < 6.0:   # its slowest bolt is there or past, on a slow machine too
-			await _wait(0.1)
-		var hit: bool = foe.last_hit > 0.0
+		var hit := false
+		for go in 3 if ready else 1:   # a full machine drops a click or a bolt now and then: only three misses in a row are one
+			for _k in 60:
+				if _ctl.seat_charge(_me, "helm") >= 1.0:
+					break
+				await _wait(0.2)
+			foe.last_hit = -100.0
+			_ctl._volley += 1
+			var fired := Defs.game_time()
+			while Defs.game_time() - fired < 6.0:   # its slowest bolt is there or past, on a slow machine too
+				await _wait(0.1)
+			hit = foe.last_hit > 0.0
+			if hit:
+				break
+			print("[hints] nose %d deg off, volley %d: no hit, loaded %.2f" % [roundi(deg), go + 1, _ctl.seat_charge(_me, "helm")])
 		print("[hints] nose %d deg off: '%s', %d lines, click_hits %s, the volley hit %s" % [roundi(deg), word, lines, clicks, hit])
 		said[deg] = hit
 		if out == "" and (not full or ready != (lines > 0) or ready != clicks or ready != hit):
