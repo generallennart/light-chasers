@@ -19,6 +19,8 @@ const FAR_K := 0.04      # ... and at least this share of its distance, so it re
 const TYPE := "rogue"
 const ORE_SIGHT := 1500.0   # m: how far off a ship in an orange dwarf's ore cluster shows (vision 28 Dec) ...
                             # ... unless it fired or mined in the last SHOT s: then to all, as in the void
+const CRUISE_SEEN := 2500.0  # m: whoever cruises shows this far at least, whatever hides it (vision 29 Dec):
+                             # who sits there is told while there is still time to leave
 
 var galaxy: Node
 var _im := ImmediateMesh.new()
@@ -71,6 +73,20 @@ static func limit(g, ship: Node) -> float:
 	if not here(g.system(g.ship_system(ship))):
 		return INF
 	return UNSEEN if loud(g, ship) == "" else INF
+
+
+static func cruising(ship: Node) -> bool:
+	return "cruise_state" in ship and int(ship.cruise_state) == 2
+
+
+## How far off this ship can be seen at most, all that hides it together: the
+## dark, rock and ash (limit) and clouds, soot and tails (Phenomena.sight_limit).
+## The one place for sensors, bots, screens and words.
+static func reach(g, ship: Node) -> float:
+	var r := limit(g, ship)
+	if g.phenomena != null and not ship.design.get("base", false):
+		r = minf(r, g.phenomena.sight_limit(ship.global_position, g.ship_system(ship)))
+	return maxf(r, CRUISE_SEEN) if cruising(ship) else r
 
 
 ## The pilot's line for the plate at the top, "" outside the void (words and

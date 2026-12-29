@@ -79,13 +79,13 @@ func step(arena: Node, s: Node, delta: float) -> String:
 	var past := LOOK + _t - _next
 	_next = _t + LOOK
 	var fight := ShipSystems.in_fight(s, arena)
-	var all := foes(arena, s, FAR)
+	var all := foes(arena, s, maxf(FAR, VoidSight.CRUISE_SEEN))
 	_gone = 0.0 if not all.is_empty() or fight else _gone + past
 	if _gone >= AGAIN:
 		_met = false
 	if fight:
 		_met = true   # met without a word: what fires at you needs none
-	var near := all.filter(func(o): return o.global_position.distance_to(s.global_position) < NEAR and comes(s, o))
+	var near := all.filter(func(o): return o.global_position.distance_to(s.global_position) < (maxf(NEAR, VoidSight.CRUISE_SEEN) if VoidSight.cruising(o) else NEAR) and comes(s, o))
 	if line == "":
 		if _met or near.is_empty():
 			return ""

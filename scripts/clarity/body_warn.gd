@@ -334,7 +334,7 @@ func _fog() -> void:
 		if _string_line == "":
 			_string_line = string_line(g, ms, bs)
 		if _string_line == "" and VoidSight.in_ore(g, ms):
-			_string_line = PhenomenaArt.ORE_LINE
+			_string_line = PhenomenaArt.ORE_LINE if not VoidSight.cruising(ms) else "%s · you cruise: others see you within %s" % [PhenomenaArt.ORE_NAME, Clarity.metres(VoidSight.CRUISE_SEEN)]
 		_whole_line = whole_line(bs, ms.global_position - bs.get("offset", Vector3.ZERO))
 		if _burn_line != "" or _region == "radiation":
 			_whole_line = ""   # the zone's own line says it
