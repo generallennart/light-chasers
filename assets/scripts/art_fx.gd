@@ -1213,8 +1213,8 @@ static func air_streaks(size := 3.0) -> Node3D:
 	p.position.y = 0.25
 	var fade := Gradient.new()
 	fade.set_color(0, Color(1, 1, 1, 0))
+	fade.set_color(1, Color(1, 1, 1, 0))   # before the point between them
 	fade.add_point(0.3, Color(1, 1, 1, 1))
-	fade.set_color(1, Color(1, 1, 1, 0))
 	p.color_ramp = fade
 	return p
 

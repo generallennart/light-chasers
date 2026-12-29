@@ -853,6 +853,8 @@ static func dust_words(ship: Node, inside: bool) -> String:
 	if (ShipSystems.is_dust_note(ship.jump_note) and ship.cruise_state != 2) or shot_dust_stop:
 		if ClearWay.active:
 			return CLEAR_LONG.replace("dust", ClearWay.kind)
+		if ShipSystems.is_wind_note(ship.jump_note):
+			return "no cruise in the strange wind: raise a shield" if ship.jump_note == ShipSystems.WIND_IN else "cruise stopped: strange wind ahead, no shield up"
 		return "cruise stopped: dust ahead, grit hurts above %d m/s" % int(Phenomena.GRIT_SPEED)
 	return ""
 

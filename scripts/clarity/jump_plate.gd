@@ -90,11 +90,27 @@ static func way(s: Node, o: Node, locked: Node) -> Array:
 	return ["RIGHT CLICK", "LOCK ON, THEN HOLD " + KeyWords._caps("S")] if locked == null else ["HOLD " + KeyWords._caps("S"), "BACK AWAY"]
 
 
+## What our own beam holds, in words: "RED Ranger, 7 s", "a rock".
+static func caught(s: Node, arena: Node) -> String:
+	var kind: String = str(s.tractor_on).get_slice(":", 0)
+	if kind != "ship":
+		return "A TRAP" if kind == "trap" else "A ROCK"
+	var o: Node = arena.ships.get(int(str(s.tractor_on).get_slice(":", 1)))
+	if o == null:
+		return "A SHIP"
+	return Sides.named(o) + (" · %d s left" % ceili(o.hold_left) if o.hold_left > 0.0 else "")
+
+
 static func whose(o: Node) -> String:
 	if o == null or not is_instance_valid(o) or Cloak.on(o):
 		return "a"
 	var nm: String = o.mark_name()
 	return ("" if nm.right(1).is_valid_int() else "the ") + nm + "'s"
+
+
+static func name_of(o: Node) -> String:
+	var nm: String = o.mark_name()
+	return ("" if nm.right(1).is_valid_int() else "the ") + nm
 
 
 ## What is to be said now: {title, key, sub, small, red}, {} = nothing.
@@ -114,6 +130,13 @@ func _state(s: Node, delta: float) -> Dictionary:
 		_by = o
 		_gap_was = gap
 		var over := gap - reach()
+		var left: float = (1.0 - s.jump_charge) * float(s.get_meta("jump_need", ShipSystems.emergency_secs(s, arena)))
+		if s.beam_rest > 0.0 and s.beam_rest >= left:
+			# No beam takes it before the jump: what is left are the shots at its stern.
+			if s.velocity.dot((s.global_position - o.global_position).normalized()) > 2.0:
+				return {"title": "good: no tractor takes you before the jump", "key": "", "sub": "", "small": true, "red": false}
+			var a := way(s, o, arena.ships.get(s.target_id) if controller.pilot_locked() else null)
+			return {"title": a[1], "key": a[0], "sub": "no tractor takes you now · your nose to %s" % name_of(o), "small": false, "red": false}
 		var mine: float = s.velocity.dot((s.global_position - o.global_position).normalized())
 		if over >= CLEAR and mine > 2.0 and _closing < 1.0:
 			return {"title": "good: %d m clear of its tractor" % roundi(over), "key": "", "sub": "", "small": true, "red": false}
@@ -121,19 +144,33 @@ func _state(s: Node, delta: float) -> Dictionary:
 		var sub := "in %d m %s tractor stops your jump" % [roundi(over), whose(o)] if over >= 1.0 else "%d m too near %s tractor" % [ceili(1.0 - over), whose(o)]
 		return {"title": w[1], "key": w[0], "sub": sub, "small": false, "red": false}
 	_gap_was = INF
+	var held := holder(s, arena)
+	if held.is_empty() and s.beam_rest > 0.0 and arena.get("galaxy") != null:
+		_stopped_at = -100.0
+		if puller(s, arena) == null:
+			return {}
+		# Free after a whole hold: the one moment to leave, as long as the jump still fits.
+		if s.beam_rest >= ShipSystems.emergency_secs(s, arena) and FirstBreak.can_leave(s, arena):
+			return {"title": "JUMP NOW", "key": "HOLD " + Keybinds.label("jump").to_upper(), "sub": "you are free · no tractor takes you for %d s" % ceili(s.beam_rest), "small": false, "red": false}
+		return {"title": "no tractor takes you for %d s" % ceili(s.beam_rest), "key": "", "sub": "", "small": true, "red": false}
 	var note: String = s.jump_note
 	if not note.begins_with(LOST):
 		_stopped_at = -100.0
-		return {}
+		if held.is_empty() or s.hold_left <= 0.0:
+			return {}
+		return {"title": "%s %s holds you · free in %d s" % [whose(held[1]).left(1).to_upper() + whose(held[1]).substr(1), held[0], ceili(s.hold_left)], "key": "", "sub": "", "small": true, "red": true}
 	if _stopped_at < 0.0:
 		_stopped_at = now
-	var held := holder(s, arena)
 	var big := now - _stopped_at < BIG
 	if held.is_empty() and not big:
 		return {}
 	var why := "your jump drive was hit"
 	if not held.is_empty():
 		why = "%s %s holds you" % [whose(held[1]), held[0]]
+		if s.hold_left > 0.0:   # it ends by itself: time to turn the nose and the shield to it
+			why = "%s %s · free in %d s" % [whose(held[1]), held[0], ceili(s.hold_left)]
+			if big and way(s, held[1], null)[0] == "RIGHT CLICK" and not controller.pilot_locked():
+				why += " · {RIGHT CLICK} your nose to it"
 	elif "tractor" in note or "hook" in note or "spike" in note:
 		return {}   # it has let go: the key row offers the jump again
 	elif FirstBreak.can_leave(s, arena):
@@ -236,7 +273,8 @@ func _place(box: Vector2) -> Vector2:
 	keep.append_array(Clarity.card_windows)
 	if controller._volley_bar != null and controller._volley_bar.visible and controller._volley_bar.shows:
 		keep.append(controller._volley_bar.get_global_rect().grow_individual(0.0, 26.0, 0.0, 0.0))
-	keep.append(Clarity.travel_row_rect)
+	if Clarity.travel_row_on():
+		keep.append(Clarity.travel_row_rect)
 	var tries := []
 	for st in 16:
 		tries.append(from - 12.0 * st)
@@ -244,6 +282,6 @@ func _place(box: Vector2) -> Vector2:
 		tries.append((own.end.y if own.size.x > 0.0 else from) + 12.0 * (st + 1))
 	for y: float in tries:
 		var c := Rect2(Vector2(x, y), box)
-		if y > 60.0 and c.end.y < vs.y - 8.0 and not (own.size.x > 0.0 and own.intersects(c)) and not keep.any(func(k: Rect2) -> bool: return k.size.x > 0.0 and k.intersects(c)):
+		if y > 60.0 and c.end.y < vs.y - 82.0 and not (own.size.x > 0.0 and own.intersects(c)) and not keep.any(func(k: Rect2) -> bool: return k.size.x > 0.0 and k.intersects(c)):
 			return c.position
 	return Vector2(x, maxf(60.0, from))

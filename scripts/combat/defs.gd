@@ -484,6 +484,10 @@ const ARRAY_BLAST_DAMAGE := 90.0
 const ARRAY_HOT := 60.0          # above this heat a lost piece blows the whole chain; below it the beam only weakens
 const TRACTOR_ACCEL := 10.0      # m/s^2 shared between the two ends by mass
 const TRACTOR_HOLD := 10.0       # seconds before it lets go by itself
+## Caught is not lost (vision 29 Dec, trial for v0.24): after a full hold no enemy
+## tractor takes that ship again for this long. One emergency jump (25 s) and 5 s to
+## see that you are free; 20 s helped nobody, with 30 s 17 of 60 got home, today 3.
+const TRACTOR_REST := 30.0
 ## Grapple hook (PROVISIONAL knobs). The line is as long as the gap when the
 ## harpoon bit; it never stretches past HOOK_SNAP x that, then it snaps.
 ## The gunner reels in (E / pull) or pays out (Q / push) at HOOK_REEL m/s.

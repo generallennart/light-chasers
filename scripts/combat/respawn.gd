@@ -394,7 +394,6 @@ static func wake(arena: Node, peer: int, s: Node) -> void:
 	var at := wake_spot(s, i, _people(arena, s))
 	c.dead = 0.0
 	c.hp = Skill.top_hp(c)
-	c["woke"] = arena._time
 	_clear(c)
 	arena._put_on_foot(peer, s.ship_id, at)
 	arena.log_event("respawned", {"peer": peer, "ship": s.display_name(), "part": s.types[i] if i >= 0 else "none"})
@@ -454,9 +453,15 @@ static func _people(arena: Node, s: Node) -> Array:
 ## the Test lab.
 ## In crew[peer] while alive: "hold" (s until the next change), "fights" (ships
 ## of your team in a fight; OUTSIDE = you yourself, where no ship of yours holds you).
+## In a fight one way stays open (vision, 29 Dec): from a ship at your Outpost's
+## dock into another at the same dock, on foot through the Outpost, CHANGE_COOL s
+## in which you sit in neither ("over": [ship, seat]); never with a boarder aboard
+## one of them. The ship you leave stands there and can be shot. Walk away, take a
+## station or step out, and it is called off.
 
 const CHANGE_COOL := 10.0
 const OUTSIDE := -1
+const WALK_OFF := 3.0   # m on foot that call off the way to the other ship
 const LOOK := 0.5   # s between two looks at who fights
 
 
@@ -484,7 +489,8 @@ static func aboard(arena: Node, peer: int) -> Node:
 
 ## How ship s stands for a living player who wants to change to it: {st, eta}.
 ##  "you_fight", "it_fights", "cool" (eta s to go), "ready". Every peer may ask:
-##  the host's look at the fights is what all of them go by.
+##  the host's look at the fights is what all of them go by. In a fight at your
+##  dock also "walk" (eta s on foot), "boarder_here", "boarder_there".
 static func change(arena: Node, peer: int, s: Node) -> Dictionary:
 	var c: Dictionary = arena.crew.get(peer, {})
 	var from: Node = null if c.is_empty() else aboard(arena, peer)
@@ -493,7 +499,12 @@ static func change(arena: Node, peer: int, s: Node) -> Dictionary:
 	var fights: Array = c.get("fights", [])
 	var home: bool = from != null and is_base(from) and from.team == c.team
 	if not home:
-		if OUTSIDE in fights or from != null and from.ship_id in fights:
+		var mine: bool = OUTSIDE in fights or from != null and from.ship_id in fights
+		if (mine or s.ship_id in fights) and not OUTSIDE in fights and same_dock(arena, from, s, int(c.team)) != null:
+			if boarded(arena, from):
+				return {"st": "boarder_here", "eta": 0.0}
+			return {"st": "boarder_there", "eta": 0.0} if boarded(arena, s) else {"st": "walk", "eta": CHANGE_COOL}
+		if mine:
 			return {"st": "you_fight", "eta": 0.0}
 	# From your own Outpost you walk over the dock into a ship that lies there:
 	# whoever defends the base must be able to put to sea. Never into a ship with
@@ -511,20 +522,99 @@ static func at_dock(arena: Node, s: Node, base: Node) -> bool:
 	return arena.economy != null and arena.economy.docked_base(s) == base
 
 
+## The Outpost of `team` at whose dock both lie, null = none.
+static func same_dock(arena: Node, one: Node, two: Node, team: int) -> Node:
+	if arena.economy == null or one == null or two == null or not one.alive or not two.alive or one.team != team or two.team != team:
+		return null
+	var base = arena.economy.docked_base(one)
+	return base if base != null and base.alive and base.team == team and arena.economy.docked_base(two) == base else null
+
+
+## Does s lie at the dock where you are: in the Outpost, or in a ship docked at it?
+static func at_my_dock(arena: Node, from: Node, s: Node) -> bool:
+	if from == null or s == null:
+		return false
+	return at_dock(arena, s, from) if is_base(from) else same_dock(arena, from, s, from.team) != null
+
+
+## Host: out of your ship and into the Outpost, on the way to seat `seat` of s.
+static func go_over(arena: Node, peer: int, s: Node, seat: String) -> void:
+	var base := same_dock(arena, aboard(arena, peer), s, int(arena.crew[peer].team))
+	var t: Vector3i = Interior.seat_tile(base, "helm")
+	arena._put_on_foot(peer, base.ship_id, Interior.open_spot(base, t, Interior.tile_center(t)))
+	arena.crew[peer]["over"] = [s.ship_id, seat]
+	arena.crew[peer]["hold"] = CHANGE_COOL
+	arena.log_event("goes_over", {"peer": peer, "ship": s.display_name()})
+
+
+## Host: those on the way. Whoever takes a station of the Outpost, steps out or
+## dies has thought better of it. True = somebody's record changed.
+static func _step_over(arena: Node) -> bool:
+	var changed := false
+	for peer in arena.crew.keys():
+		var c: Dictionary = arena.crew[peer]
+		if not c.has("over"):
+			continue
+		var base := aboard(arena, peer)
+		var s = arena.ships.get(int(c.over[0]))
+		var no := ""
+		if float(c.get("dead", 0.0)) > 0.0 or arena.evas.has(peer) or int(c.get("walk", 0)) == 0 or base == null or not is_base(base):
+			c.erase("over")
+			changed = true
+			continue
+		if s == null or not s.alive or s.team != c.team:
+			no = "NOT NOW: that ship is lost"
+		elif not at_dock(arena, s, base):
+			no = "NOT NOW: %s has left the dock" % s.display_name()
+		elif boarded(arena, s):
+			no = change_line({"st": "boarder_there"}, s)
+		elif _walked_off(arena, peer, c):
+			no = "CALLED OFF: you stay in the Outpost"
+		elif float(c.get("hold", 0.0)) > 0.0:
+			continue
+		var seat: String = c.over[1]
+		c.erase("over")
+		changed = true
+		if no != "":
+			arena.refuse_peer(peer, no)
+			continue
+		if seat != "crew" and arena.seat_taken(s.ship_id, seat):
+			var free: Array = Array(s.seats()).filter(func(q): return not arena.seat_taken(s.ship_id, q))
+			seat = "crew" if free.is_empty() else str(free[0])
+		arena.take_place(peer, s, seat)
+	return changed
+
+
+## Whoever walks somewhere else stays (vision, 29 Dec). The first second does not
+## count: their computer may still tell of the ship they left.
+static func _walked_off(arena: Node, peer: int, c: Dictionary) -> bool:
+	var at: Array = arena.avatar_pos.get(peer, [])
+	if at.is_empty() or int(at[0]) != int(c.walk) or float(c.get("hold", 0.0)) > CHANGE_COOL - 1.0:
+		return false
+	if c.over.size() < 3:
+		c.over.append(at[1])
+	return (at[1] as Vector3).distance_to(c.over[2]) > WALK_OFF
+
+
 ## The words of an answer, "" = ready.
 static func change_word(o: Dictionary) -> String:
 	match o.st:
 		"you_fight": return "YOU ARE IN A FIGHT"
 		"it_fights": return "IT IS IN A FIGHT"
+		"walk": return "%d s ON FOOT" % _secs(o.eta)
+		"boarder_here": return "A BOARDER IS ABOARD YOUR SHIP"
+		"boarder_there": return "A BOARDER IS ABOARD IT"
 		"cool": return "IN %d s" % _secs(o.eta)
 	return ""
 
 
-## The same as a sentence, for whoever asked and was refused.
+## The same as a sentence, for whoever asked and was refused: why, and what works.
 static func change_line(o: Dictionary, s: Node) -> String:
 	match o.st:
-		"you_fight": return "NOT NOW: you are in a fight"
-		"it_fights": return "NOT NOW: %s is in a fight" % s.display_name()
+		"you_fight": return "NOT NOW: you are in a fight. Dock where that ship lies, then change"
+		"it_fights": return "NOT NOW: %s is in a fight. Dock beside it, then change" % s.display_name()
+		"boarder_here": return "NOT NOW: a boarder is aboard your ship. Shoot them, then change"
+		"boarder_there": return "NOT NOW: a boarder is aboard %s. Shoot them, then change" % s.display_name()
 		"cool": return "Next change of ship in %d s" % _secs(o.eta)
 	return ""
 
@@ -541,7 +631,8 @@ static func _step_change(arena: Node, delta: float) -> bool:
 		return false
 	var past: float = arena._change_t
 	arena._change_t = 0.0
-	return look(arena, past)
+	var went := look(arena, past)
+	return _step_over(arena) or went
 
 
 static func look(arena: Node, past := 0.0) -> bool:

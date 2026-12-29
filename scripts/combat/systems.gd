@@ -248,6 +248,7 @@ static func step(s: Node, delta: float, arena: Node) -> void:
 	Saws.step(s, delta, arena)
 	Grinder.step(s, delta, arena)
 	_step_tractor(s, delta, arena)
+	_step_held(s)
 	_step_hook(s, delta, arena)
 	_step_array(s, delta, arena)
 	pack_ion(s)
@@ -1114,6 +1115,7 @@ static func _tractor_grab(s: Node, i: int, dir: Vector3, w: Dictionary, arena: N
 	var hit := _first_ship_on_ray(s, muzzle, dir, w.range, arena)
 	var best := ""
 	var best_d := INF
+	s.tractor_time = Defs.TRACTOR_HOLD
 	if not hit.is_empty():
 		best = "ship:%d" % hit[0].ship_id
 		best_d = muzzle.distance_to(hit[1])
@@ -1140,6 +1142,16 @@ static func _tractor_grab(s: Node, i: int, dir: Vector3, w: Dictionary, arena: N
 		var tgt = arena.ships.get(s.target_id)
 		if tgt and tgt.alive and arena.same_space(s, tgt) and tgt.global_position.distance_to(muzzle) <= w.range:
 			best = "ship:%d" % tgt.ship_id
+	if best.begins_with("ship:"):
+		var o: Node = arena.ships[int(best.get_slice(":", 1))]
+		var wait := beam_refused(s, o)
+		if wait > 0.0:
+			_label_to_seat(arena, s, ControlLinks.gun_seat(s, i, s.control_guns), "TRACTOR: just held, cannot catch it for %d s" % ceili(wait))
+			return false
+		if _hold_counts(s, o, arena):
+			if Defs.game_time() - o.beam_last > Defs.TRACTOR_REST:
+				o.beam_held = 0.0   # long left alone: a new hold is a whole one
+			s.tractor_time -= o.beam_held
 	if best == "":
 		# Only to the person who pressed: a bot's failed try, over and over,
 		# kept this line on the pilot's screen (QA r18b, 40 s).
@@ -1147,7 +1159,6 @@ static func _tractor_grab(s: Node, i: int, dir: Vector3, w: Dictionary, arena: N
 		return false
 	s.tractor_on = best
 	s.tractor_mod = i
-	s.tractor_time = Defs.TRACTOR_HOLD
 	arena.log_event("tractor", {"ship": s.display_name(), "grab": best})
 	return true
 
@@ -1189,6 +1200,21 @@ static func _step_tractor(s: Node, delta: float, arena: Node) -> void:
 	# A boosting target strains the beam: it lets go sooner (never refused).
 	if not end.is_empty() and end[2] != null:
 		s.tractor_time -= delta * maxf(0.0, boost_pull(end[2]) / hold_force(s) - 1.0) * Defs.TRACTOR_STRAIN
+	var held: Node = end[2] if not end.is_empty() else null
+	if held and _hold_counts(s, held, arena):
+		# One clock for all beams on it, kept by the held ship: neither letting go
+		# and catching it again nor a second frigate makes the hold longer.
+		if held.beam_rest > 0.0:
+			s.tractor_on = ""
+			return
+		held.beam_held = maxf(held.beam_held, Defs.TRACTOR_HOLD - s.tractor_time)
+		held.beam_last = Defs.game_time()
+		held.hold_left = snappedf(maxf(0.1, Defs.TRACTOR_HOLD - held.beam_held), 0.1)
+		if s.tractor_time <= 0.0:
+			held.beam_held = 0.0
+			held.beam_rest = Defs.TRACTOR_REST
+			held.beam_free = Defs.game_time() + Defs.TRACTOR_REST
+			arena.log_event("tractor_rest", {"ship": held.display_name()})
 	var w: Dictionary = Defs.WEAPONS.tractor
 	if end.is_empty() or i < 0 or s.hp[i] <= 0.0 or not s.is_online(i) or s.tractor_time <= 0.0 \
 			or s.global_position.distance_to(end[0]) > w.range * 1.25 + (60.0 if trap != "" else 0.0) or not s.has_power():
@@ -1240,6 +1266,25 @@ static func _step_tractor(s: Node, delta: float, arena: Node) -> void:
 			clock = 0.1
 			arena.sys_fx.rpc(Fx.ROCK_MOVE, [k2, arena.rocks[k2][0]])
 		s.set_meta("rock_sync", clock)
+
+
+## Whether this hold runs on the held ship's clock: an enemy's beam on a ship with
+## somebody aboard. A friend's tow and an empty ship to be taken home do not count.
+static func _hold_counts(s: Node, o: Node, arena: Node) -> bool:
+	return o.team != s.team and (arena.crew_aboard_of(o) > 0 or not arena.drone_seats(o).is_empty())
+
+
+## Host: the held ship's two clocks for every screen (hold_left, beam_rest).
+static func _step_held(s: Node) -> void:
+	if s.hold_left > 0.0 and Defs.game_time() - s.beam_last > 0.1:
+		s.hold_left = 0.0
+	if s.beam_rest > 0.0:
+		s.beam_rest = maxf(0.0, ceilf((s.beam_free - Defs.game_time()) * 10.0) / 10.0)
+
+
+## Seconds in which ship s's tractor cannot catch o, because o sat out a whole hold; 0: it can.
+static func beam_refused(s: Node, o: Node) -> float:
+	return o.beam_rest if o != null and o.team != s.team else 0.0
 
 
 # --- Grapple hook ------------------------------------------------------------------------
@@ -2790,10 +2835,29 @@ const DUST_BRAKE := 2.5           # per second (exponential): 900 m/s to 36 in ~
 const DUST_LOOK := 0.9            # s of flight checked ahead (at least DUST_LOOK_MIN)
 const DUST_HOLD := 1.5           # s clear of dust before the drop-out lets go
 const DUST_LOOK_MIN := 2500.0  # a cruise from rest gets fast within this
+## The same before a strange star's wind for a ship without a raised shield (vision,
+## 29 Dec): who only holds the cruise key is never carried into it.
+const WIND_NOTE := "CRUISE STOPPED: strange wind ahead, no shield up. Clear way: follow the arrow"
+const WIND_IN := "NO CRUISE IN THE STRANGE WIND: raise a shield"
 static func dust_note() -> String:
 	return DUST_NOTE
 static func is_dust_note(n: String) -> bool:
-	return n == DUST_NOTE
+	return n == DUST_NOTE or is_wind_note(n)
+static func is_wind_note(n: String) -> bool:
+	return n == WIND_NOTE or n == WIND_IN
+static func wind_ahead(g, s: Node) -> int:
+	# As dust_ahead. 2 only for a cruise that would start in it: one that runs goes on, stopping there would kill.
+	var sys: Dictionary = g.system(g.ship_system(s))
+	var r: float = GalaxyGen.strange_wind(sys)
+	if r <= 0.0 or not StrangeWarn.bare(s):
+		return 0
+	var local: Vector3 = s.global_position - sys.offset
+	if local.length() < r:
+		return 2 if s.cruise_state != 2 and not s.has_meta("dust_brake") else 0
+	var spd: float = s.velocity.length()
+	var dir: Vector3 = s.velocity / spd if spd > DUST_SAFE + 4.0 else -s.global_basis.z
+	var look: float = maxf(spd * DUST_LOOK, DUST_LOOK_MIN) + spd / DUST_BRAKE
+	return 1 if Geometry3D.get_closest_point_to_segment(Vector3.ZERO, local, local + dir * look).length() < r else 0
 static func dust_ahead(g, s: Node, t: float) -> int:
 	# 0 clear, 1 dust within the brake distance ahead, 2 inside dust.
 	var sys: Dictionary = g.system(g.ship_system(s))
@@ -2821,6 +2885,11 @@ static func _step_dust(s: Node, arena: Node, held: bool, delta: float) -> bool:
 			s.jump_note = ""
 		return false
 	var d := dust_ahead(g, s, t) if g.get("phenomena") == null or not g.phenomena.carried(s) else 0   # on a cosmic string or slung, dust does not stop it
+	var note := dust_note()
+	if d == 0 and g.get("phenomena") != null:
+		d = wind_ahead(g, s)
+		if d != 0 or is_wind_note(s.jump_note):
+			note = WIND_IN if d == 2 else WIND_NOTE
 	var now: float = arena._time
 	if d != 0:
 		s.set_meta("dust_seen", now)
@@ -2847,7 +2916,7 @@ static func _step_dust(s: Node, arena: Node, held: bool, delta: float) -> bool:
 		elif d == 0:
 			s.remove_meta("dust_brake")
 	if s.jump_note == "" or is_dust_note(s.jump_note) or s.jump_note.begins_with("Steering") or s.jump_note.begins_with("DANGER"):
-		s.jump_note = dust_note()
+		s.jump_note = note
 	return true
 
 

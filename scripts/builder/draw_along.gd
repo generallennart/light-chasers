@@ -5,7 +5,7 @@ extends RefCounted
 ## their deck, what they placed for one second, and the row "Ben draws along".
 ## The line between the games is DrawLine; here is only the picture.
 
-const LIVE := false          # until vision has seen it; --draw-along switches it on
+const LIVE := true           # QA drew one ship with two linked games (29 Dec)
 # Two seat colours that stay apart for colour-blind people, then two more. The
 # name always stands beside: never colour alone.
 const COLORS := [Color("e39bc4"), Color("f0e442"), Color("ffffff"), Color("8fe3b0")]

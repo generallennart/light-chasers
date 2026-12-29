@@ -564,8 +564,12 @@ func _build() -> void:
 		rocks_root.name = "Rocks%d" % s.id
 		add_child(rocks_root)
 		_rock_roots.append(rocks_root)
+		NestRock.add(s)
 		CacheRack.add(s)
 		_build_rocks(s, rocks_root, headless)
+		if not headless:
+			for q in s.nest_rocks:
+				rocks_root.add_child(NestMoor.make(arena, s.offset + q[0], s.offset + q[1], NestRock.R, NestRock.turn_of(q[0]), s.id, _rock_at(s.offset + q[1])))
 	phenomena.setup()
 	# Wormhole mouths (shown only while open).
 	for w in data.get("wormholes", []):
@@ -588,6 +592,13 @@ func _build() -> void:
 		haze.arena = arena
 		add_child(haze)
 	_apply_mood(0)
+
+
+func _rock_at(world: Vector3) -> Node3D:
+	for i in range(arena.rocks.size() - 1, -1, -1):
+		if (arena.rocks[i][0] as Vector3).is_equal_approx(world):
+			return arena.rock_nodes[i]
+	return null
 
 
 func _build_rocks(s: Dictionary, root: Node3D, headless: bool) -> void:
@@ -1350,7 +1361,7 @@ func step(delta: float) -> void:
 					survey_data[team] += SURVEY_FULL
 					changed = true
 					if sys != home_system(team):   # your own home is no news (vision, 29 Dec)
-						_announce_team(team, "Survey of %s complete (+%d Survey Data%s)" % [system(sys).name, SURVEY_FULL, "" if _data_told.has(team) else ": counts on the end table"])
+						_announce_team(team, "Survey of %s complete (+%d Survey Data%s)" % [system(sys).name, SURVEY_FULL, "" if _data_told.has(team) else ": helps pay a deep survey"])
 						_data_told[team] = true
 	for team in _was_at:   # the last ship leaves or is lost: this is what the team saw
 		for sys in _was_at[team]:
@@ -1487,8 +1498,12 @@ func ore_known(team: int, sys: int) -> Dictionary:
 	var out := ore_now(sys)
 	if watched(team, sys):
 		return out
+	var turned: Dictionary = phenomena.strange_field if phenomena != null else {}
 	var seen: Dictionary = last_seen.get(team, {}).get(sys, {}).get("ore", {})
 	for pocket in out:
+		if turned.get("sys", -1) == sys and int(turned.field) == pocket and seen.get(pocket, [0.0, -1.0])[1] != out[pocket][1]:   # told to all; how much is left only who goes there knows
+			out[pocket] = [-1.0, out[pocket][1]]
+			continue
 		out[pocket] = seen.get(pocket, [-1.0, out[pocket][1]])
 	return out
 
@@ -3421,6 +3436,11 @@ func _declutter_labels() -> void:
 				aimed = aimed_danger(things.filter(func(t: Array) -> bool: return str(t[0]).get_slice(" · ", 0) in DISC_NAMES), cam.global_position, nose, deg_to_rad(60.0))
 			if aimed == "":
 				aimed = aimed_danger(things, cam.global_position, nose)
+	# What no name may lie on, gathered once: every name asks for up to a hundred places.
+	var walls := _lone_rects(Clarity.under_hud_blocks() + Clarity.card_windows + ([Clarity.news_now()] as Array[Rect2]) \
+		+ ([Clarity.notice_now()] as Array[Rect2] if Clarity.notice_now().size.x > 0.0 else [] as Array[Rect2]))
+	var marks := _lone_rects(Clarity.marks_now())
+	var whole := Rect2(Vector2.ZERO, vs).grow(-4.0)
 	for it in items:
 		if arriving and " · " in it[1].text and it[1].text != _first and it[1].text != aimed:
 			it[1].visible = false
@@ -3516,7 +3536,21 @@ func _declutter_labels() -> void:
 			r = Rect2(r0.position + dv, r0.size)
 			# A full row clear above/below HUD rows (vision, WR stills: the
 			# belt line sat 12 px over the key row and read as part of it).
-			clash = _label_blocked(r, LABEL_HUD_GAP_Y) or Clarity.news_now().intersects(r.grow_individual(4.0, LABEL_HUD_GAP_Y, 4.0, LABEL_HUD_GAP_Y)) or Clarity.under_marks(r.grow(6.0))   # combat marks win, and the plate is drawn 6 px wider
+			# Cut by the screen edge it reads as nonsense ("GLOWING NEBULA · you"):
+			# show it whole or not at all.
+			clash = not whole.encloses(r)
+			if not clash:
+				var g := r.grow_individual(4.0, LABEL_HUD_GAP_Y, 4.0, LABEL_HUD_GAP_Y)   # as in _label_blocked
+				for b in walls:
+					if b.intersects(g):
+						clash = true
+						break
+			if not clash:
+				var g6 := r.grow(6.0)   # combat marks win, and the plate is drawn 6 px wider
+				for b in marks:
+					if b.intersects(g6):
+						clash = true
+						break
 			if not clash and Clarity.incoming_keep.size.x > 0.0 and Clarity.incoming_keep.grow_individual(4.0, LABEL_HUD_GAP_Y, 4.0, LABEL_HUD_GAP_Y).intersects(r):
 				clash = true
 			# Never on the aim ring (vision, WR gap still: the belt line's
@@ -3533,10 +3567,6 @@ func _declutter_labels() -> void:
 			# ... locked on too (QA r34: ASTEROID BELT lay across a burning ship).
 			# Whatever it names (vision, 25 Dec: COMET lay across it): no exception.
 			if not clash and own_now.size.x > 0.0 and own_now.intersects(r.grow_individual(6.0 + OWN_AIR, OWN_AIR, 6.0 + OWN_AIR, OWN_AIR)):
-				clash = true
-			# Cut by the screen edge it reads as nonsense ("GLOWING NEBULA · you"):
-			# show it whole or not at all.
-			if not Rect2(Vector2.ZERO, vs).grow(-4.0).encloses(r):   # whole, with a margin
 				clash = true
 			# Hazard plates never on a star's disc (the STAR line names it
 			# from above; it is lifted off its own dot already).
@@ -3614,6 +3644,20 @@ func _declutter_labels() -> void:
 	_flat_labels = flat
 	if _flat_ctl:
 		_flat_ctl.queue_redraw()
+
+## The same area with fewer boxes: one that lies inside another says nothing more.
+static func _lone_rects(all: Array) -> Array[Rect2]:
+	var out: Array[Rect2] = []
+	for i in all.size():
+		var inside := false
+		for j in all.size():
+			if i != j and all[j].encloses(all[i]) and (j < i or not all[i].encloses(all[j])):
+				inside = true
+				break
+		if not inside:
+			out.append(all[i])
+	return out
+
 
 ## Where a line of this size fits between everything that is on the screen: in
 ## every row the free place nearest to where it wants to be, the nearest first.

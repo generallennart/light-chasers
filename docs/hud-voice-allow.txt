@@ -34,3 +34,6 @@ JumpPlate	jump_plate.gd puts the ship's name in
 in 31 m the Vanguard's tractor stops your jump	jump_plate.gd puts the ship's name in
 31 m too near the Vanguard's tractor	jump_plate.gd puts the ship's name in
 the Vanguard's tractor holds you	jump_plate.gd puts the ship's name in
+the Vanguard's tractor · free in 9 s	jump_plate.gd puts the ship's name in
+The Vanguard's tractor holds you · free in 9 s	jump_plate.gd puts the ship's name in
+no tractor takes you now · your nose to the Vanguard	jump_plate.gd puts the ship's name in

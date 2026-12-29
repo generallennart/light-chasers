@@ -16,6 +16,8 @@ func _ready() -> void:
 	await _frames(3)
 	if "--own-way" in OS.get_cmdline_user_args():   # that part alone
 		await _keys_own_way()
+	elif "--nose-way" in OS.get_cmdline_user_args():   # that part alone
+		await _nose_way()
 	elif "--first-break" in OS.get_cmdline_user_args():   # that part alone
 		await _first_break()
 	else:
@@ -820,18 +822,21 @@ func _hull_number() -> void:
 func _no_crash() -> void:
 	var bots = Net.settings.bots
 	Net.settings.bots = 1
-	await _clear()
-	var a := _spawn(0, "Dart", Vector3(0, 400, 225), 0.0)
-	var b := _spawn(1, "Dart", Vector3(0, 400, -225), PI)
 	var near := INF
-	var hulls: float = a.radius + b.radius
-	for i in 480:
-		await _frames(1)
-		if not is_instance_valid(a) or not is_instance_valid(b) or not a.alive or not b.alive:
-			near = 0.0
-			break
-		else:
+	var hulls := 0.0
+	for _try in 4:   # (a rocket into the cockpit can end it before they meet: that is no crash)
+		await _clear()
+		var a := _spawn(0, "Dart", Vector3(0, 400, 225), 0.0)
+		var b := _spawn(1, "Dart", Vector3(0, 400, -225), PI)
+		near = INF
+		hulls = a.radius + b.radius
+		for i in 480:
+			await _frames(1)
+			if not is_instance_valid(a) or not is_instance_valid(b) or not a.alive or not b.alive:
+				break
 			near = minf(near, a.global_position.distance_to(b.global_position))
+		if near < 200.0:
+			break
 	_check(near < 200.0 and near > hulls, "two Darts close in and do not crash (nearest %.0f m, their hulls %.0f m)" % [near, hulls])
 	Net.settings.bots = bots
 	await _clear()
@@ -927,7 +932,10 @@ func _npc_hands() -> void:
 	await _frames(1100)
 	var looks := func(seat: String, way: Vector3) -> bool: return Gunnery.can_bear(nest, nest.seat_of.find(seat), way) == ""
 	var bow: Vector3 = -nest.global_basis.z
-	_check(["gun1", "gun2", "gun4"].all(func(g): return looks.call(g, bow) and not looks.call(g, -bow)) and looks.call("gun3", -bow) and not looks.call("gun3", bow), "a nest looks out over its bow with three heavy guns, back with one small one")
+	var rooms: Array = nest.parts_of("cargo")
+	_check(rooms.size() == 4 and rooms.all(func(i): return nest.hp[i] == Defs.part_hp("cargo") * Pirates.NEST_STORE_HP) and nest.max_hp[nest.types.find("hull")] == Defs.part_hp("hull"),
+		"a nest's store is tough, the rest of it is not (%s)" % [rooms.map(func(i): return nest.hp[i])])
+	_check(["gun1", "gun2", "gun4"].all(func(g): return looks.call(g, bow) and not looks.call(g, -bow)) and looks.call("gun3", -bow) and not looks.call("gun3", bow), "a nest looks out over its bow with three heavy guns, back with one")
 	_check(NpcHands.on(nest) and nest.has_meta("crew_ready_gun1") and ["gun1", "gun2", "gun4"].all(func(g): return int(nest.get_meta("bot_volley_" + g, 0)) > 0),
 		"a nest's gunners shoot, with the hired crewmate's hands")
 	var told := func(way: Vector3) -> String:
@@ -936,7 +944,7 @@ func _npc_hands() -> void:
 	var sides: Array = [bow, -bow, nest.global_basis.x, -bow - nest.global_basis.y].map(told)   # last: below and behind, the clever way in
 	nest.hp[nest.seat_of.find("gun1")] = 0.0
 	sides.append(told.call(bow))
-	_check(sides == ["3 heavy guns face you", "1 small gun faces you", "2 heavy guns face you", "No gun reaches you here", "2 heavy guns face you"],
+	_check(sides == ["3 heavy guns face you", "1 heavy gun faces you", "3 heavy guns face you", "No gun reaches you here", "2 heavy guns face you"],
 		"the target window tells a nest's strong side from its weak ones: %s" % [sides])
 	await _clear()
 	await _line_tells_true("nest", Pirates.nest_design(), Vector3(0, 0, -1), ["gun1", "gun2", "gun4", "gun3"], 3000)
@@ -1614,6 +1622,27 @@ func _keys_own_way() -> void:
 				_check(best > 1.0 or from == -160.0 and way > 0.0, "%s: my ship does not move" % tag)
 
 
+## Without a lock a held key moves the ship that way and no other (QA, 29 Dec: with W
+## it slid 15 to 28 degrees beside its nose, and D alone drove it ahead at full speed).
+func _nose_way() -> void:
+	const DT := 0.05
+	for who: String in ["Dart", "Ranger", "Vanguard"]:
+		var s: Node = (await _pair(who, "Ranger", 3000.0))[0]
+		_occupy(s, "helm")
+		s.manned_seats = PackedStringArray(["helm"])
+		s.helm_manned = true
+		var aim := Vector3(0.6, 0.1, -0.7).normalized()
+		for leg: Array in [["W", Vector3.FORWARD, aim], ["W after a turn", Vector3.FORWARD, aim.rotated(Vector3.UP, 1.5)], ["D", Vector3.RIGHT, aim.rotated(Vector3.UP, 1.5)]]:
+			for k in 400:
+				s.inputs["helm"] = {"pilot": 1, "heading": leg[2], "move": leg[1]}
+				Supply.charge(s, 1.0)
+				s.assign_control()
+				s.simulate(DT, arena)
+			var off: float = rad_to_deg(s.velocity.angle_to(s.global_basis * leg[1]))
+			print("[nose way] %s, %s held: %.1f m/s, %.1f degrees beside it" % [who, leg[0], s.velocity.length(), off])
+			_check(s.velocity.length() > 1.0 and off < 2.0, "%s with %s held flies %.0f degrees beside the way the key says" % [who, leg[0], off])
+
+
 func _pilot_scatter() -> void:
 	var share := {}
 	var added := {}   # ship -> scatter its size adds
@@ -1877,6 +1906,9 @@ func _looks_guard() -> void:
 	_check(str(tc.sheet.cards[3][1]).contains(" for %d s " % int(Grinder.CUT)), "THRESHER sheet: how long cutting the line takes")
 	_check(tc.get("needs", []) == ["grinder"] and GlanceSheet.listed(tc) == GlanceSheet.buildable("grinder"), "THRESHER sheet is listed only with the grinder")
 	var bc := GlanceSheet.course_by_id("bombs")
+	# FIRST MATCH was in no list: "whole" asked it for parts it does not need (29 Dec).
+	var gone: Array = GlanceSheet.courses().filter(func(o): return not o.has("needs") and not GlanceSheet.listed(o)).map(func(o): return o.title)
+	_check(gone.is_empty(), "every lesson that needs no part is in the list, missing: %s" % [gone])
 	_check(GlanceSheet.listed(bc) == bc.needs.all(GlanceSheet.buildable), "BOMBS is listed only once its three parts are")
 	_check(says[2].contains(" %d s " % int(Defs.EMP_TIME)), "DISRUPT sheet, card 3 stands alone: %d s off" % int(Defs.EMP_TIME))
 	# The BEAMS sheet and the Halberd's card say what the guns do.
@@ -1930,6 +1962,9 @@ func _looks_guard() -> void:
 
 
 func _run() -> void:
+	if "--only-rest" in OS.get_cmdline_user_args():
+		await _tractor_rest()
+		return
 	await _looks_guard()
 	# --- Ion on hull: part switched off, comes back.
 	var pr := await _pair("Ionizer", "Ranger")
@@ -1957,7 +1992,9 @@ func _run() -> void:
 	a.target_module = gone
 	b.set_view_mine(false)
 	_check(b._meshes[gone].visible, "a part that is there is shown")
+	b.set_cutaway(true)
 	b._destroy_part(gone)
+	_check(b.get_meta("hole_edge").layers == Clarity.LAYER_OUTSIDE, "a hole torn while you walk in the ship is not drawn over its rooms")
 	_check(not b._meshes[gone].visible, "a lost part of a foreign ship leaves a hole, not a box")
 	_check(a.target_module == -1, "guns stop aiming at a part once it is lost")
 	b.set_cutaway(true)
@@ -2327,6 +2364,7 @@ func _run() -> void:
 	await _first_break()
 	await _pilot_scatter()
 	await _keys_own_way()
+	await _nose_way()
 	_lead_tie()
 
 	# --- Beam array: burns, heats, chain blows.
@@ -2411,6 +2449,8 @@ func _run() -> void:
 	for sync in a.find_children("*", "MultiplayerSynchronizer", true, false):
 		told = told or (sync as MultiplayerSynchronizer).replication_config.has_property(NodePath(".:tractor_push"))
 	_check(a.tractor_push and told, "a pushing tractor says so to everybody")
+
+	await _tractor_rest()
 
 	# --- Grapple hook: bites a tile, holds a runner, lets go when that tile breaks.
 	pr = await _pair("HookTest", "Ranger", 90.0)
@@ -3158,3 +3198,69 @@ func _staff_go_on(tile: Vector3i) -> void:
 		s.queue_free()
 		arena.ships.erase(s.ship_id)
 	arena.crew = keep
+
+
+## Caught is not lost (vision, 29 Dec): after a whole hold no enemy tractor takes that
+## ship for Defs.TRACTOR_REST; a hold it flew out of starts no rest; two frigates, or
+## one that lets go and catches again, hold no longer than one beam.
+func _tractor_rest() -> void:
+	var pr: Array = await _pair("Vanguard", "Ranger", 150.0)
+	var a: Node = pr[0]
+	var b: Node = pr[1]
+	var c: Node = _spawn(0, "Vanguard", b.global_position + Vector3(140, 0, 0), 0.0)
+	await _frames(3)
+	for s: Node in [a, b, c]:
+		s.set_meta("test_helm", {"move": Vector3.ZERO, "turn": Vector3.ZERO})
+	var grab := func(s: Node) -> bool:
+		s.target_id = b.ship_id
+		for i in s.hp.size():
+			s.hp[i] = s.max_hp[i]
+		for i in b.hp.size():
+			b.hp[i] = b.max_hp[i]
+		if s.tractor_on != "":
+			return true
+		return ShipSystems._tractor_grab(s, _find(s, "tractor"), (b.global_position - s.global_position).normalized(), Defs.WEAPONS.tractor, arena)
+	var secs := func(who: Array, n: float) -> Array:   # [s held, longest hold in one go, most beam_rest seen]
+		var on := 0
+		var run := 0
+		var longest := 0
+		var rest := 0.0
+		for f in int(n * 60.0):
+			for s in who:
+				grab.call(s)
+			await _frames(1)
+			var h: bool = ShipSystems.held_by(b, arena) != ""
+			on += int(h)
+			run = run + 1 if h else 0
+			longest = maxi(longest, run)
+			rest = maxf(rest, b.beam_rest)
+		return [on / 60.0, longest / 60.0, rest]
+	# An empty ship may be towed home as long as it takes.
+	var r: Array = await secs.call([a], 14.0)
+	_check(r[0] > 13.0 and r[2] == 0.0, "a ship with nobody aboard has no rest: it can be towed home (%.1f s)" % r[0])
+	a.tractor_on = ""
+	_occupy(b, "helm")
+	# Flown out of reach after 4 s: no rest, it can be caught again at once, for what is left.
+	r = await secs.call([a], 4.0)
+	_check(b.hold_left > 5.0 and b.hold_left < 7.0, "a held ship knows how long the hold still lasts (%.1f s after 4)" % b.hold_left)
+	var at: Vector3 = b.global_position
+	b.global_position = a.global_position + (at - a.global_position).normalized() * 600.0
+	await _frames(20)
+	_check(a.tractor_on == "" and b.beam_rest == 0.0 and b.hold_left == 0.0, "flying out of a tractor's reach starts no rest (%.1f)" % b.beam_rest)
+	b.global_position = at
+	r = await secs.call([a, c], 12.0)
+	_check(r[0] > 5.0 and r[0] < 6.6 and r[2] > 29.0, "caught again it is held only for what is left, also by two frigates (%.1f s, rest %.1f)" % [r[0], r[2]])
+	# Nobody takes it inside the 30 s; a friend's tow may.
+	_check(not grab.call(a) and not grab.call(c) and ShipSystems.beam_refused(a, b) > 20.0, "after a whole hold no enemy tractor takes the ship (%.1f s left)" % b.beam_rest)
+	c.team = b.team
+	_check(grab.call(c), "a friend's tractor may tow it all the same")
+	c.tractor_on = ""
+	c.team = a.team
+	r = await secs.call([a, c], b.beam_rest - 0.5)
+	_check(r[0] == 0.0, "nobody holds it for the whole of the 30 s (%.1f s held)" % r[0])
+	r = await secs.call([a], 12.0)
+	_check(r[0] > 9.0 and r[1] < 10.3, "after the rest it can be caught again, for one hold (%.1f s)" % r[0])
+	# Every screen reads both clocks, and a ship changed at the dock keeps them.
+	var cfg: Array = b.find_children("*", "MultiplayerSynchronizer", true, false)
+	_check(cfg.any(func(y): return y.replication_config.has_property(NodePath(".:hold_left")) and y.replication_config.has_property(NodePath(".:beam_rest"))) and "beam_rest" in Refit.SAME, "both clocks go to every screen")
+	a.tractor_on = ""

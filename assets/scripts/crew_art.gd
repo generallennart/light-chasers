@@ -70,13 +70,43 @@ static func _ink(team: int) -> StandardMaterial3D:
 
 static func _outline(mi: MeshInstance3D, ink: Material, margin := 0.018) -> void:
 	if not _outlines.has(mi.mesh):
-		_outlines[mi.mesh] = mi.mesh.create_outline(margin)
+		_outlines[mi.mesh] = Coarser.of(ink_shell(mi.mesh, margin))
 	var o := MeshInstance3D.new()
 	o.name = "ink"
 	o.mesh = _outlines[mi.mesh]
 	o.material_override = ink
 	o.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.add_child(o)
+
+
+## Mesh.create_outline, right way round. It takes some shapes for inside out
+## (a player's thighs) and then lays the ink over the part like paint, inward
+## and facing you: those are made outward again and turned.
+static func ink_shell(of: Mesh, margin: float) -> Mesh:
+	var m := of.create_outline(margin)
+	if m == null or _room(m) >= 0.0:
+		return m
+	var a := of.create_outline(-margin).surface_get_arrays(0)
+	var idx: PackedInt32Array = a[Mesh.ARRAY_INDEX]
+	for k in range(0, idx.size(), 3):
+		var was := idx[k]
+		idx[k] = idx[k + 1]
+		idx[k + 1] = was
+	a[Mesh.ARRAY_INDEX] = idx
+	var out := ArrayMesh.new()
+	out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
+	return out
+
+
+## Six times the room inside; below 0 when its faces look out, not in.
+static func _room(m: Mesh) -> float:
+	var a := m.surface_get_arrays(0)
+	var at: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+	var idx: PackedInt32Array = a[Mesh.ARRAY_INDEX]
+	var sum := 0.0
+	for k in range(0, idx.size(), 3):
+		sum += at[idx[k]].dot(at[idx[k + 1]].cross(at[idx[k + 2]]))
+	return sum
 
 
 ## race: Skill.RACES key; every race has the same parts and sockets, so poses
@@ -93,6 +123,8 @@ static func avatar(team: int, race := "human") -> Dictionary:
 	suit.vertex_color_use_as_albedo = true
 	suit.albedo_color = Color(0.6, 0.6, 0.6).lerp(Clarity.hull(team), 0.18)
 	suit.roughness = 0.8
+	if race == "mate":   # its cloth and skin as they are; the team shows in cap, braces and sign
+		suit.albedo_color = Color.WHITE
 	var plates := Art.body_material(Clarity.hull(team))
 	var glow := Art.glow_material(team)
 	var glass := StandardMaterial3D.new()
@@ -133,8 +165,11 @@ static func avatar(team: int, race := "human") -> Dictionary:
 			node.add_child(mi)
 			if suf in ["", "__p"]:
 				_outline(mi, ink)
+			mi.mesh = Coarser.of(mi.mesh)   # after its outline: that one is made from the full shape
 	if race in LONG_ARMS:
 		_add_guides(out)
+	if race == "mate":
+		_mate_sign(out.torso, team)
 	# Old names (avatar v1 callers bob these): torso = plates, visor = glow.
 	out["torso_metal"] = out.torso
 	out["visor"] = out.torso
@@ -177,6 +212,96 @@ static func avatar(team: int, race := "human") -> Dictionary:
 		(out.torso as Node3D).add_child(fr)
 		out["frame"] = fr
 	return out
+
+
+## The team's shape on the cap, where the room's camera looks, and on the back.
+static func _mate_sign(torso: Node3D, team: int) -> void:
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.albedo_color = TeamSign.PALE
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	for on_cap in [true, false]:
+		var q := MeshInstance3D.new()
+		q.name = "sign"
+		q.mesh = TeamSign.mesh(team, 0.085 if on_cap else 0.075)
+		q.material_override = m
+		q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		q.transform = Transform3D(Basis(Vector3.RIGHT, -PI / 2.0), Vector3(0, 0.66, 0.015)) if on_cap else Transform3D(Basis.IDENTITY, Vector3(0, 0.2, 0.145))
+		torso.add_child(q)
+		for h: Array in TeamSign.holes(team):   # the skull's eyes
+			var r := 0.085 if on_cap else 0.075
+			var hole := MeshInstance3D.new()
+			var disc := CylinderMesh.new()
+			disc.top_radius = float(h[1]) * r
+			disc.bottom_radius = disc.top_radius
+			disc.height = 0.002
+			disc.radial_segments = 10
+			disc.rings = 1
+			hole.mesh = disc
+			hole.material_override = _hole_ink()
+			hole.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			hole.transform = Transform3D(Basis(Vector3.RIGHT, PI / 2.0), Vector3(h[0].x * r, -h[0].y * r, 0.002))
+			q.add_child(hole)
+
+
+static var _hole: StandardMaterial3D
+
+static func _hole_ink() -> StandardMaterial3D:
+	if _hole == null:
+		_hole = StandardMaterial3D.new()
+		_hole.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_hole.albedo_color = TeamSign.DARK
+	return _hole
+
+
+const FALL_T := 0.6      # seconds to the floor
+const LIE_T := 3.0       # it lies there, then it is gone
+
+## A person who dies: the knees give, it goes down on its side, lies still for
+## LIE_T and is gone. No husk and no sparks: those are a machine's. Takes the
+## figure over and frees it. floor_y: the floor in its parent's space; aside:
+## where it comes to lie from where it is (off a chair, to the free side).
+static func fall(fig: Node3D, floor_y: float, aside := Vector3.ZERO) -> void:
+	var av: Dictionary = fig.get_meta("av", {})
+	if av.is_empty() or not fig.is_inside_tree():
+		fig.queue_free()
+		return
+	avatar_hold(av, null)
+	for n in fig.find_children("*", "Label3D", true, false):
+		n.visible = false
+	var from := fig.position
+	var yaw := fig.rotation.y
+	var seated := (av.leg_l as Node3D).rotation.x > 1.2
+	var side := 1.0
+	if aside.length() > 0.01:
+		side = -signf((Basis(Vector3.UP, yaw).x).dot(aside))
+	elif fig.get_instance_id() % 14 < 7:
+		side = -1.0
+	var was := {}
+	for k in ["leg_l", "leg_r", "shin_l", "shin_r", "arm_l", "arm_r", "fore_l", "fore_r", "upper"]:
+		was[k] = (av[k] as Node3D).rotation
+	var tw := fig.create_tween()
+	tw.tween_method(func(u: float): _fall_at(fig, av, was, u, from, floor_y, aside, yaw, side, seated), 0.0, 1.0, FALL_T)
+	tw.tween_interval(LIE_T)
+	tw.tween_property(fig, "position:y", floor_y - 0.4, 0.6)
+	tw.tween_callback(fig.queue_free)
+
+
+static func _fall_at(fig: Node3D, av: Dictionary, was: Dictionary, u: float, from: Vector3, floor_y: float, aside: Vector3, yaw: float, side: float, seated: bool) -> void:
+	var sink := 1.0 if seated else smoothstep(0.0, 0.5, u)       # onto the knees
+	var over := smoothstep(0.25, 1.0, u) if not seated else smoothstep(0.0, 1.0, u)
+	over *= over                                                  # slow, then heavy
+	var end := {"leg_l": Vector3(0.75, 0, 0), "leg_r": Vector3(0.35, 0, 0), "shin_l": Vector3(-1.1, 0, 0), "shin_r": Vector3(-0.6, 0, 0),
+		"arm_l": Vector3(0.9, 0, 0.1), "arm_r": Vector3(0.5, 0, -0.1), "fore_l": Vector3(0.6, 0, 0), "fore_r": Vector3(0.9, 0, 0), "upper": Vector3(-0.25, 0, 0)}
+	var knee := {"leg_l": Vector3(0.55, 0, 0), "leg_r": Vector3(0.45, 0, 0), "shin_l": Vector3(-1.75, 0, 0), "shin_r": Vector3(-1.65, 0, 0), "upper": Vector3(-0.35, 0, 0)}
+	for k: String in end:
+		var a: Vector3 = was[k]
+		if not seated:
+			a = a.lerp(knee.get(k, was[k]), sink)
+		(av[k] as Node3D).rotation = a.lerp(end[k], over)
+	var y := lerpf(from.y, floor_y + 0.62, sink) if not seated else from.y
+	fig.position = Vector3(from.x, lerpf(y, floor_y + 0.2, over), from.z) + aside * over
+	fig.rotation = Vector3(0, yaw, side * PI * 0.48 * over)
 
 
 ## phase: radians, advance by speed * delta * 7 (also drives work motions).
