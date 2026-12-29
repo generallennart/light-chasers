@@ -1640,7 +1640,7 @@ func _draw_calm(d: Dictionary) -> void:
 				xs += _text(Vector2(xs, y), t, WARN if e[5] == 0 else TEXT, 13) + 14
 				calm_said.append(t)
 			if econ().arena.get("galaxy") != null and e.size() > 9 and e[9] < EconDefs.START_JUMPS and not _slow_jump(s):
-				var jumps := Economy.fuel_jumps(e[9], e[3], Galaxy.jump_volatiles(s))
+				var jumps := int(e[9])   # the tank alone counts
 				var gate: bool = jumps <= 0 and _at_gate(s)
 				var t := "JUMP FUEL: %s" % ("none" if jumps <= 0 else "%d jump%s" % [jumps, "" if jumps == 1 else "s"])
 				xs += _text(Vector2(xs, y), t, WARN if gate else TEXT, 13) + 14
