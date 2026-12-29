@@ -1084,6 +1084,34 @@ static func plane_line(up: int) -> String:
 	return "LEAVING THE PLANE · nothing %s, turn back %s" % ["up here" if up > 0 else "down here", "down" if up > 0 else "up"]
 
 
+var _plate := Rect2()        # the YOU plate as drawn last, its frame, and where it began to shrink
+var _plate_frame := -10
+var _plate_from := Rect2()
+
+## The YOU plate with a line or words less draws in over 0.2 s; one that grows or comes
+## has its whole room at once (vision, 29 Dec: nothing harmless flashes).
+func _shrink(box: Rect2) -> Rect2:
+	var on: bool = Engine.get_process_frames() - _plate_frame <= 2
+	_plate_frame = Engine.get_process_frames()
+	if not on or _plate == box or not _plate.grow(0.5).encloses(box):
+		_plate = box
+		_plate_from = box
+		return box
+	if not _plate_from.grow(0.5).encloses(_plate) or _plate_from == box:
+		_plate_from = _plate
+	var k: float = get_process_delta_time() / 0.2
+	var a := _plate.position
+	var b := _plate.end
+	for i in 2:
+		a[i] = move_toward(a[i], box.position[i], maxf(absf(box.position[i] - _plate_from.position[i]) * k, 0.5))
+		b[i] = move_toward(b[i], box.end[i], maxf(absf(box.end[i] - _plate_from.end[i]) * k, 0.5))
+	_plate = Rect2(a, b - a)
+	if _plate.is_equal_approx(box):
+		_plate = box
+		_plate_from = box
+	return _plate
+
+
 var _fog_last := Rect2()   # guard and memory: where the plate stood
 
 ## The plate's place: top centre, else left of the target window, else lower;
@@ -1092,10 +1120,11 @@ var _fog_last := Rect2()   # guard and memory: where the plate stood
 static func fog_spot(sz: Vector2, vs: Vector2, keep: Array, last: Rect2, taken: Callable, top := -1.0) -> Rect2:
 	var free := func(r: Rect2) -> bool:
 		return r.position.x >= 8.0 and r.end.x <= vs.x - 8.0 and not keep.any(func(k): return (k as Rect2).grow(6.0).intersects(r)) and not taken.call(r)
-	var first := vs.y * 0.13 - 21.0 if top < 0.0 else top
+	var first := Clarity.you_row(vs.y).x if top < 0.0 else top
 	var out := Rect2(Vector2(vs.x / 2.0 - sz.x / 2.0, first), sz)
 	for i in 12:
-		var y := first + 30.0 * i
+		# More lines grow upwards: its last one and the news under it stay where they are (vision, 29 Dec).
+		var y := first + 30.0 * i if i > 0 or top >= 0.0 else maxf(8.0, Clarity.you_row(vs.y).y - sz.y)
 		var mid := vs.x / 2.0 - sz.x / 2.0
 		var xs := [mid]
 		for k: Rect2 in keep:
@@ -1248,15 +1277,16 @@ func _draw_fog() -> void:
 		keep.append(Clarity.nose_ring)
 	var box := fog_spot(Vector2(bw, lh * lines.size() + 6.0), size, keep, _fog_last, func(r): return Clarity.under_hud_but(r, _fog_last) or Clarity.notice_now().intersects(r) or Clarity.incoming_keep.intersects(r), TopPlates.STANDS_Y if Clarity.fight_now else -1.0)
 	_fog_last = box
+	var plate := _shrink(box)
 	Clarity.you_rect = box
 	Clarity.you_frame = Engine.get_process_frames()
 	Clarity.add_block(box)   # the body line steps below it
-	draw_rect(box, Color(0, 0, 0, 0.72))
+	draw_rect(plate, Color(0, 0, 0, 0.72))
 	var you := Color("fffbe8")
 	# The last seconds before a blast: thicker rules (no blinking).
 	var rule := 4.0 if ShadeWay.active and ShadeWay.due < 10.0 or WreckWarn.active else 2.0
-	draw_rect(Rect2(box.position - Vector2(0, rule - 2.0), Vector2(box.size.x, rule)), you)
-	draw_rect(Rect2(Vector2(box.position.x, box.end.y - 2.0), Vector2(box.size.x, rule)), you)
+	draw_rect(Rect2(plate.position - Vector2(0, rule - 2.0), Vector2(plate.size.x, rule)), you)
+	draw_rect(Rect2(Vector2(plate.position.x, plate.end.y - 2.0), Vector2(plate.size.x, rule)), you)
 	var chip := Rect2(box.position + Vector2(8.0, (box.size.y - 17.0) * 0.5), Vector2(cw, 17.0))
 	if not other:
 		draw_rect(chip, you)

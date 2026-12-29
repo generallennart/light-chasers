@@ -14,6 +14,7 @@ const LOOK := 0.25        # s between two looks, and between two numbers
 const STAY := 5.0
 const LEAST := 3.0        # s it can be read, also when the fight starts at once
 const MARK := " CLOSING · "
+const SIGHT := " IN SIGHT · "   # called from the light of a woken star, at first sight
 
 ## The ships the line tells of: past the sight radius too they have the edge arrow or
 ## the corners every enemy has, for as long as it stands.
@@ -25,6 +26,8 @@ static var about := false
 var line := ""            # as it stands now, "" = none
 var told := 0             # meetings told so far
 var _met := false
+var _called := {}         # ship id -> when it was last in sight from starlight
+var _sight := false       # the line that stands is such a call
 var _gone := 0.0          # s with none within FAR
 var _since := 0.0
 var _t := 0.0
@@ -56,9 +59,9 @@ static func comes(s: Node, o: Node) -> bool:
 
 
 ## "2 PIRATES CLOSING · 1.8 km", "RED RANGER CLOSING · 900 m": who, and the nearest.
-static func words(s: Node, them: Array) -> String:
+static func words(s: Node, them: Array, mark := MARK) -> String:
 	var d: float = them[0].global_position.distance_to(s.global_position)
-	return who(them) + MARK + Clarity.metres(d if d >= 1000.0 else snappedf(d, 10.0))
+	return who(them) + mark + Clarity.metres(d if d >= 1000.0 else snappedf(d, 10.0))
 
 
 static func who(them: Array) -> String:
@@ -102,6 +105,24 @@ func step(arena: Node, s: Node, delta: float) -> String:
 		_met = true   # met without a word: what fires at you needs none
 	var near := all.filter(func(o): return o.global_position.distance_to(s.global_position) < (maxf(NEAR, VoidSight.CRUISE_SEEN) if VoidSight.cruising(o) else NEAR) and comes(s, o))
 	about = _met and (line != "" or all.any(func(o): return o.global_position.distance_to(s.global_position) < ABOUT))
+	var fresh := _in_light(arena, s, fight)
+	if line != "" and _sight:   # it comes now: the nearer word takes the place
+		if not _met and not near.is_empty():
+			return _end()
+		all = foes(arena, s, INF).filter(func(o): return _called.has(o.ship_id))
+		if all.is_empty() or _t - _since >= (LEAST if fight else STAY):
+			return _end()
+		was = line
+		line = words(s, all, SIGHT)
+		_show(all)
+		return "turn" if line != was else ""
+	if line == "" and not fresh.is_empty() and (_met or near.is_empty()):
+		_sight = true
+		told += 1
+		_since = _t
+		line = words(s, fresh, SIGHT)
+		_show(fresh)
+		return "new"
 	if line == "":
 		if _met or near.is_empty():
 			return ""
@@ -118,6 +139,27 @@ func step(arena: Node, s: Node, delta: float) -> String:
 	line = words(s, near if not near.is_empty() else all)
 	_show(near if not near.is_empty() else all)
 	return "turn" if line != was else ""
+
+
+## Who stands in a woken star's light is seen by all, so armed enemies are called the
+## moment they are on the scopes, each once; not why they fly (vision, 29 Dec). The
+## same rule as the Outpost's call at sight (SightCall).
+func _in_light(arena: Node, s: Node, fight: bool) -> Array:
+	var g = arena.get("galaxy")
+	if g == null or g.phenomena == null or not WakeStar.lit_ship(g, s):
+		_called.clear()
+		return []
+	var out := []
+	for o: Node in foes(arena, s, INF):
+		if _t - float(_called.get(o.ship_id, -INF)) > AGAIN and not fight:
+			out.append(o)
+		_called[o.ship_id] = _t
+	return out
+
+
+## A line of this class, with the call and in amber?
+static func calls(text: String) -> bool:
+	return text.contains(MARK) or text.contains(SIGHT)
 
 
 func _show(them: Array) -> void:
@@ -142,4 +184,5 @@ func _end() -> String:
 	shown = {}
 	was = line
 	line = ""
+	_sight = false
 	return "over"

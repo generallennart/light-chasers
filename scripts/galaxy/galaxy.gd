@@ -3334,6 +3334,8 @@ func _declutter_labels() -> void:
 			twin = phenomena.stars(data.systems[view_system]).slice(0, 2)
 	var my_seat: Dictionary = arena.crew.get(multiplayer.get_unique_id(), {}) if arena else {}
 	var in_raid: bool = Clarity.fight_now and BaseRaid.on(arena, arena.ships.get(int(my_seat.get("ship", 0))), int(my_seat.get("team", -1))) if arena else false
+	var flown: Node = arena.ships.get(int(my_seat.get("ship", 0))) if arena else null
+	var in_light: bool = phenomena != null and flown != null and flown.alive and WakeStar.lit_ship(self, flown)
 	for l in _label_cache[view_system]:
 		if not is_instance_valid(l):
 			continue
@@ -3393,7 +3395,8 @@ func _declutter_labels() -> void:
 			l.visible = false   # its distance plate has the name
 			l.set_meta("declutter_hidden", true)
 			continue
-		if not Clarity.plate_names.is_empty() and " · " in l.text and l.text.get_slice(" · ", 0) in Clarity.plate_names:
+		# (Not a sleeping star: the plate tells the bet, the name says WHICH dark lump it is.)
+		if not Clarity.plate_names.is_empty() and not l.has_meta("reads_from") and " · " in l.text and l.text.get_slice(" · ", 0) in Clarity.plate_names:
 			l.visible = false
 			l.set_meta("declutter_hidden", true)
 			continue
@@ -3404,7 +3407,7 @@ func _declutter_labels() -> void:
 		if Clarity.fog_limit < INF and not l.text.begins_with("JUMP > "):
 			var bpar: Node3D = l.get_parent() as Node3D
 			var bpos: Vector3 = bpar.to_global(l.get_meta("body_local")) if l.has_meta("body_local") and bpar else l.global_position
-			if cam.global_position.distance_to(bpos) > Clarity.fog_limit:
+			if cam.global_position.distance_to(bpos) > maxf(Clarity.fog_limit, float(l.get_meta("reads_from", 0.0))):   # a sleeping star: as far as your guns
 				if _flat_by.has(l):   # it stood here a moment ago: softly gone
 					_going.append([_flat_by[l], now_f])
 				FogNames.hide(l)
@@ -3412,6 +3415,12 @@ func _declutter_labels() -> void:
 				l.visible = false
 				l.set_meta("declutter_hidden", true)
 				continue
+		# In a woken star's light the fog is gone: "nobody sees past 600 m" beside
+		# "everybody sees you" was no help (QA round 72).
+		if in_light and l.text.begins_with(PhenomenaArt.REGION_NAME["nebula_emission"]):
+			l.visible = false
+			l.set_meta("declutter_hidden", true)
+			continue
 		# A landing site your team has not seen has no name yet.
 		if l.has_meta("site") and arena and not site_known(int(arena.crew.get(multiplayer.get_unique_id(), {}).get("team", -1)), view_system, l.get_meta("site")[3]):
 			l.visible = false

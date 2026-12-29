@@ -1130,8 +1130,15 @@ func _step_alone() -> void:
 
 
 
-const DEAD_IN := 0.15   # s
+const NEWS_IN := 0.2   # s
 func _stand_notice() -> void:
+	var was := _notice.text
+	var stood: bool = was != "" and _notice.modulate.a > 0.05 and _notice.is_visible_in_tree()
+	var soft := TopPlates.soft(plates.now.text, plates.now.rank)
+	var other: bool = plates.now.text != _stood_text
+	_stood_text = plates.now.text
+	if soft and other and stood:
+		_leave_softly()
 	_fight_said = _fight_tail()
 	_fact_only = _one_order()
 	_notice.text = whole_brackets(cap_text(Keybinds.fmt((TopPlates.fact(plates.now.text) if _fact_only else plates.now.text) + _fight_said)))
@@ -1145,10 +1152,26 @@ func _stand_notice() -> void:
 			_notice.text += "\n" + "\u00a0".repeat(maxi(1, ceili(font.get_string_size(l, HORIZONTAL_ALIGNMENT_LEFT, -1, 26).x * SMALL * 1.08 / gap)))
 	_notice.queue_redraw()
 	_notice.modulate.a = 1.0
-	if plates.now.text.begins_with("TARGET DESTROYED"):   # so much else changes in that frame: it fades in (art, 29 Dec)
+	if soft and (other or not stood) or plates.now.text.begins_with("TARGET DESTROYED"):   # (so much else changes in that frame, art, 29 Dec)
 		_notice.self_modulate.a = 0.0
+	elif not soft:
+		_notice.self_modulate.a = 1.0   # an order: whole at once, also over news that was still coming in
 	if _notice.is_inside_tree():
 		_lay_notice()
+
+
+var _stood_text := ""
+
+## The line that makes room for other news goes as softly as that comes.
+func _leave_softly() -> void:
+	var old: Label = _notice.duplicate(0)
+	old.name = "NoticeLeaves"
+	_notice.add_sibling(old)
+	old.modulate.a = _notice.modulate.a * _notice.self_modulate.a
+	old.self_modulate.a = 1.0
+	var t := old.create_tween()
+	t.tween_property(old, "modulate:a", 0.0, NEWS_LEAVES)
+	t.tween_callback(old.queue_free)
 
 
 var _fact_only := false   # the line stands without its order
@@ -1312,7 +1335,7 @@ func _step_alarms() -> void:
 				_alarm_of[fresh] = id
 				e.text = fresh
 				continue
-		elif core != "" and not text.contains(Closing.MARK) and _plate_t - float(e.get("since", e.get("t0", _plate_t))) > ALARM_GRACE:
+		elif core != "" and not Closing.calls(text) and _plate_t - float(e.get("since", e.get("t0", _plate_t))) > ALARM_GRACE:
 			over = core != "captured" if text.contains(TopPlates.CORE_HELD) else not core in ["carried", "on_foot"]
 		if over and plates.drop(text):
 			_notice.modulate.a = 0.0
@@ -1943,6 +1966,17 @@ func _star_edges(vs: Vector2) -> Array[Rect2]:
 var _news_text := ""   # the line whose place is settled, and the stars it keeps off
 var _news_stars: Array[Rect2] = []
 
+## The row of the big notice in peace: under the row of the YOU plate, also while that
+## one is empty, so that the line never steps up as it goes (vision, 29 Dec). On foot
+## there is no such plate.
+static func news_row(h: float) -> float:
+	var top := maxf(40.0, Clarity.top_reserved + 16.0)
+	return top if Clarity.walking else maxf(top, Clarity.you_row(h).y + 10.0)
+
+
+var _news_box := Rect2()   # where the line stands (left, top, width): it keeps that while it is free
+var _news_box_of := ""
+
 ## Where the big notice stands, and its dark plate: every frame, and as soon as
 ## one is said (its first frame had no plate, vision 24 Dec).
 func _lay_notice() -> void:
@@ -1955,7 +1989,7 @@ func _lay_notice() -> void:
 	# dropped lower (tutorial) does not pull notices down onto the
 	# crosshair (QA r6).
 	var nc := Clarity.card_rect()
-	_notice.offset_top = maxf(40.0, Clarity.top_reserved + 16.0)
+	_notice.offset_top = news_row(get_viewport().get_visible_rect().size.y)
 	if nc.size.x > 0.0 and nc.position.y < 150.0:
 		_notice.offset_top = maxf(_notice.offset_top, nc.end.y + 10.0)
 	var nvs := get_viewport().get_visible_rect().size
@@ -2011,6 +2045,9 @@ func _lay_notice() -> void:
 			nblocks.append(info[0].grow(4.0))
 			if info[0].end.y + 8.0 > _notice.offset_top:
 				tops.append(info[0].end.y + 8.0)
+	var held: bool = _notice.text != "" and _news_box_of == _notice.text and _news_box.position.y >= _notice.offset_top
+	if held:
+		tops.append(_news_box.position.y)
 	tops.sort()
 	var measure := func(blocks: Array[Rect2]) -> Array: return tops.map(func(top: float) -> Vector2: return notice_span(top, line_h, words_w, nvs.x, blocks, sights))
 	var fits := func(all: Array) -> int:
@@ -2033,12 +2070,16 @@ func _lay_notice() -> void:
 		spans = measure.call(nblocks)
 		best = fits.call(spans)
 	nblocks.append_array(_news_stars)
+	if held and best >= 0:   # what pushed it down has gone: it stays until it leaves (vision, 29 Dec)
+		var was := tops.find(_news_box.position.y)
+		if spans[was].y - spans[was].x >= need:
+			best = was
 	if best < 0:   # nowhere on one line: the first place wide enough to wrap in
 		for k in tops.size():
 			if best < 0 and spans[k].y - spans[k].x >= minf(need, 260.0):
 				best = k
 	if best >= 0 and _notice.text == "" and not Clarity.walking and not Clarity.map_open:
-		var mid0: float = (spans[best].x + spans[best].y) * 0.5
+		var mid0 := clampf(nvs.x * 0.5, spans[best].x + need * 0.5, spans[best].y - need * 0.5)
 		Clarity.news_home = Rect2(mid0 - need * 0.5 - 12.0, tops[best] - 6.0, need + 24.0, line_h + 22.0)
 	if not Clarity.fight_now and not Clarity.walking and not Clarity.map_open:
 		Clarity.news_home_frame = Engine.get_process_frames()   # while one stands its place stays the same
@@ -2060,12 +2101,15 @@ func _lay_notice() -> void:
 		if tw > hi - lo and tw - extra < 2.0 * (hi - lo - extra):   # two lines of about the same length, no last word alone
 			tw = maxf(tw - extra, 0.0) * 0.58 + extra
 		if tw < hi - lo:
-			var c := (lo + hi) * 0.5
-			if watching.on():   # under the line that says whose eyes, not beside it (QA, 28 Dec)
-				c = clampf(nvs.x * 0.5, lo + tw * 0.5, hi - tw * 0.5)
+			var c := clampf(nvs.x * 0.5, lo + tw * 0.5, hi - tw * 0.5)   # under the YOU plate or whose eyes these are, not beside it (QA, 28 Dec)
+			if held and best >= 0 and tops[best] == _news_box.position.y and absf(_news_box.size.x - tw) < 1.0 and _news_box.position.x >= lo and _news_box.end.x <= hi:
+				c = _news_box.get_center().x
 			lo = c - tw * 0.5
 			hi = c + tw * 0.5
 		plate = true
+	_news_box_of = _notice.text if best >= 0 else ""
+	if best >= 0:
+		_news_box = Rect2(lo, tops[best], hi - lo, 0.0)
 	# The top-left status lines (death banner, seat line) on a light plate:
 	# over a star the outline alone was thin (first-timer audit 2).
 	if _hud:
@@ -2818,7 +2862,7 @@ func _process(delta: float) -> void:
 	_step_goal()
 	_step_alone()
 	_step_notice(delta)
-	_notice.self_modulate.a = move_toward(_notice.self_modulate.a, 1.0, get_process_delta_time() / DEAD_IN)
+	_notice.self_modulate.a = move_toward(_notice.self_modulate.a, 1.0, get_process_delta_time() / NEWS_IN)
 	_lay_notice()
 	Clarity.walking = _my().get("walk", 0) != 0 and _my().get("seat", "") == ""
 	var me_id: int = _my().get("ship", 0) if _my().get("ship", 0) != 0 else _my().get("walk", 0)

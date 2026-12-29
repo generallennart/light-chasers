@@ -2377,6 +2377,15 @@ func wake_rpc(sys: int, i: int, t0: float) -> void:
 		w[i]["t0"] = t0
 
 
+## How far the shots have come, for the line of whoever fires.
+@rpc("authority", "call_remote", "unreliable_ordered")
+func warm_rpc(sys: int, i: int, hurt: float) -> void:
+	var w: Array = galaxy.system(sys).get("wake", [])
+	if i < w.size():
+		w[i]["hurt"] = hurt
+		w[i]["hit_t"] = clock()
+
+
 @rpc("any_peer", "reliable")
 func ask_wake() -> void:
 	if not multiplayer.is_server():
