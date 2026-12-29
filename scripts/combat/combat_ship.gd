@@ -1481,19 +1481,15 @@ func simulate(delta: float, arena: Node) -> void:
 	var spread := helm_scatter()
 	# Seats that clicked since last tick fire every charged weapon they own.
 	var volley_seats := []
-	var hands := {}
-	if arena.get("crew") != null:
-		for peer in arena.crew:
-			if arena.crew[peer].get("ship", 0) == ship_id:
-				hands[arena.crew[peer].get("seat", "")] = peer
 	for seat in seats():
 		var inp: Dictionary = inputs.get(seat, {})
 		if not inp.has("volley") or ShipSystems.stunned(self, seat):
 			continue   # nobody clicks here; or the click waits until the stun wears off
 		var v: int = inp.volley
-		var hand: int = hands.get(seat, 0)   # 0 = a bot
+		var hand: int = inp.get("by", 0)   # whose clicks these are (submit_input), 0 = a bot's
 		# Who sits down brings the count of their last seat along: that is no click.
-		if v != (_last_volley.get(seat, 0) if hand == 0 else _clicks.get(hand, 0)):
+		# (A count that fell belongs to a new match.)
+		if v != _last_volley.get(seat, 0) if hand == 0 else v > int(_clicks.get(hand, 0)):
 			volley_seats.append(seat)
 		if hand == 0:
 			_last_volley[seat] = v

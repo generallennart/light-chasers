@@ -2698,6 +2698,7 @@ func _physics_process(delta: float) -> void:
 		_volley += 1
 		_auto_wait = 0.6
 	if multiplayer.is_server():
+		input["by"] = multiplayer.get_unique_id()   # as submit_input does
 		ship.inputs[seat] = input
 	else:
 		arena.submit_input.rpc_id(1, ship.ship_id, seat, input)

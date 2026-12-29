@@ -4601,11 +4601,13 @@ func _sits_quiet() -> String:
 				return true
 		return false
 	var kept := func() -> bool:   # nothing left the gun for a second
-		var least := 1.0
-		for _k in 10:
-			await _wait(0.1)
-			least = minf(least, _me.charges[gun])
-		return least >= 0.98
+		var had: float = _me.charges[gun]
+		for _k in 20:   # (an empty ship's guns lose their charge slowly: only a drop at one go is a shot)
+			await _wait(0.05)
+			if _me.charges[gun] < had - 0.4:
+				return false
+			had = _me.charges[gun]
+		return true
 	var out := "" if await full.call() else "the pilot's gun never loads"
 	_ctl._volley += 1
 	if out == "" and await kept.call():
@@ -4623,7 +4625,8 @@ func _sits_quiet() -> String:
 	var id: int = arena.spawn_ship_at(int(first.team), "Sawfish", DesignLib.get_design("Sawfish"), first.global_position + Vector3(0, 900, 0), 0.0, int(first.system))
 	await _wait(0.5)
 	_me = arena.ships.get(id)
-	await full.call()
+	if not await full.call() and out == "":
+		out = "the next ship's gun is never loaded: nothing was tested"
 	arena._put_in_seat(1, id, "helm")
 	arena._sync_crew.rpc(arena.crew)
 	says.append(["takes the helm of the next ship", await kept.call()])
