@@ -109,6 +109,12 @@ def glyph(name, ringed=True):
         circ(d, .5, .5, .12, fill=None, outline=W, width=int(.035 * S))
         line(d, [(.5, .5), (.69, .34)], .045)
         circ(d, .6, .6, .035)
+    elif name == "gun_desk":      # its desk from above, a gun's cross on it
+        c = [(.36, .24), (.64, .24), (.76, .36), (.76, .64), (.64, .76), (.36, .76), (.24, .64), (.24, .36)]
+        line(d, c + c[:2], .055)
+        circ(d, .5, .5, .1, fill=None, outline=W, width=int(.04 * S))
+        for p, q in (((.5, .32), (.5, .43)), ((.5, .57), (.5, .68)), ((.32, .5), (.43, .5)), ((.57, .5), (.68, .5))):
+            line(d, [p, q], .04)
     elif name == "control":       # monitor wall: four screens
         for (x, y) in [(.27, .3), (.52, .3), (.27, .53), (.52, .53)]:
             rect(d, x, y, x + .21, y + .17, r=.02)
@@ -381,6 +387,10 @@ if __name__ == "__main__":
         for g in BAYS:
             save(glyph(g), "icon_" + g)
             save(bare(g), "bare_" + g)
+        sys.exit(0)
+    if "--desk" in sys.argv:
+        save(glyph("gun_desk"), "icon_gun_desk")
+        save(bare("gun_desk"), "bare_gun_desk")
         sys.exit(0)
     if "--melee" in sys.argv:   # only these four
         for g in MELEE:

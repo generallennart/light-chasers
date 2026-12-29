@@ -572,8 +572,9 @@ func before_simulate(s: Node, delta: float) -> void:
 		s.inputs["helm"] = s.get_meta("dev_helm")
 	if is_base(s):
 		# Base staff: the command room is always manned (2 NPC hands), and
-		# its guns fire on their own. Bases never steer.
-		s.helm_manned = true
+		# its guns fire on their own. Bases never steer. With the command deck
+		# broken or lost nobody commands: the 12 s run, then two guns go on.
+		s.helm_manned = not s.no_command()
 		s.crew_aboard = maxi(s.crew_aboard, 2)
 		s.inputs["helm"] = {}
 		for seat in s.seats():
@@ -2058,6 +2059,11 @@ func _raid_aim(s: Node, st: Dictionary) -> void:
 	elif s.global_position.distance_to(b.global_position) < HUNT_RANGE:   # on the way in too: a miner's fight held it there
 		s.target_id = b.ship_id
 		var vi: int = vault_index(b)
+		if s.has_meta("bench_first"):   # the raid bench: these rooms before the vault
+			for k in b.types.size():
+				if b.types[k] in s.get_meta("bench_first") and b.hp[k] > 0.0:
+					vi = k
+					break
 		if vi >= 0 and b.hp[vi] > 0.0:
 			s.target_module = vi
 
@@ -2678,7 +2684,10 @@ func _step_saving() -> void:
 		return
 	for t in teams:
 		var v: Dictionary = _saving.get_or_add(t, {"lost": 0, "short": -1.0, "on": false})
-		if out.has(t) or home_base(t) == null or _has_person(t) or not arena._bots_allowed(t):
+		# Nobody left with an Outpost: no raid to save for, the last ships must be found
+		# (a team bought Rangers for half an hour and no deep survey, 29 Dec 2026).
+		var bases := range(teams).any(func(o): return o != t and not out.has(o) and home_base(o) != null)
+		if out.has(t) or not bases or home_base(t) == null or _has_person(t) or not arena._bots_allowed(t):
 			_saving.erase(t)
 			continue
 		if _raid_ready(t, "") or not _beaten(t).is_empty():
@@ -3176,6 +3185,17 @@ func run_vault_bench(spec: String) -> void:
 	await get_tree().physics_frame
 	for id in ids:
 		_bot_state[id] = {"goal": "raid", "dest": op, "base": b0.ship_id, "sys": galaxy.ship_system(b0), "at": 1e9}
+	# --vault-first=command: the raiders shoot these rooms out before the vault.
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--vault-first="):
+			for id in ids:
+				arena.ships[id].set_meta("bench_first", a.get_slice("=", 1).split(","))
+	# --vault-lost=command,gun_desk: these rooms are broken before anybody arrives.
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--vault-lost="):
+			for i in b0.types.size():
+				if b0.types[i] in a.get_slice("=", 1).split(","):
+					b0._hurt(i, 1e5, arena)
 	if "--vault-parts" in OS.get_cmdline_user_args():
 		var by := {}
 		for i in b0.types.size():
@@ -5042,8 +5062,8 @@ func run_bots_rebuild_test() -> void:
 			b.set_module_hp(i, b.max_hp[i])
 	for k in rooms.size():
 		st.put(b, "ferrite" if k == 0 else "volatiles" if k == 1 else Items.ore("ferrite"), 1.0e6 if k > 1 else 1.0)
-	st.put(b, "ferrite", 240.0)
-	st.put(b, "volatiles", 160.0)
+	st.put(b, "ferrite", 240.0, true)   # past the room the store keeps for its ore
+	st.put(b, "volatiles", 160.0, true)
 	_saving[0] = {"lost": 2, "short": -1.0, "on": true}
 	print("bots rebuild: saving for a raid, %s, room for %d Ferrite, %d Volatiles" % [econ.team_refined(0), int(st.room_for(b, "ferrite")), int(st.room_for(b, "volatiles"))])
 	if not await _bots_rebuild_orders("saving up with a full store", 200.0):
@@ -7917,12 +7937,16 @@ func _clear_way_outposts(s: Node) -> int:
 				if Phenomena.grit_at(sy, s.global_position - sy.offset, clock) or galaxy.belts.in_disc_ring(sid, s.global_position - sy.offset) or not galaxy.belts.stand_at(sid, s.global_position - sy.offset).is_empty():
 					continue
 				ClearWay.shot = "belt"
-				ClearWay.update(arena, s, null, true)
+				for _k in 4000:   # whether going round is quicker is reckoned a slice at a time
+					ClearWay.update(arena, s, null, true)
+					if ClearWay.active or ClearWay.no_way:
+						break
 				ClearWay.shot = ""
 				var said: String = ClearWay.crawl_line()
+				var led: bool = ClearWay.active   # an arrow only where round it is quicker (vision, 29 Dec)
 				ClearWay._seen_in -= 2.0
 				ClearWay.update(arena, s, null, true)
-				if said == "" or not ClearWay.active or ClearWay.crawl_line() != "" or ClearWay.plate().contains("out of"):
+				if said == "" or ClearWay.active != led or ClearWay.crawl_line() != "" or ClearWay.plate().contains("out of"):
 					print("CLEAR WAY out of a belt: '%s' in it, then '%s' with '%s'  FAIL" % [said, ClearWay.crawl_line(), ClearWay.plate()])
 					fails += 1
 				ClearWay.clear()

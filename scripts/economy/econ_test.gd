@@ -425,7 +425,7 @@ func _by_hand(b: Node) -> void:
 				rooms.append([j.works[k] / maxf(j.value, 0.01) * j.total, now.max_hp[i] / Defs.REPAIR_RATE])
 		rooms.sort_custom(func(x, y): return x[0] / x[1] > y[0] / y[1])
 		var ends := {}
-		for n in [1, 3]:
+		for n in [1, 2, 3, 6]:   # an Engi mends for two
 			var yard: float = j.total
 			var hands := 0.0
 			for r in rooms:
@@ -434,7 +434,7 @@ func _by_hand(b: Node) -> void:
 				hands += r[1] / n
 				yard -= r[0]
 			ends[n] = maxf(yard, hands)
-		print("[econ] by hand %s to %s: yard %.0f s; one person alone %.0f s, the rooms without hull and armour %.0f s; yard with one %.0f s, with three %.0f s, nobody walks a step" % [pair[0], pair[1], j.total, all, secs, ends[1], ends[3]])
+		print("[econ] by hand %s to %s: yard %.0f s; one person alone %.0f s, the rooms without hull and armour %.0f s; yard with one %.0f s, with three %.0f s, nobody walks a step; one Engi %.0f s, three %.0f s" % [pair[0], pair[1], j.total, all, secs, ends[1], ends[3], ends[2], ends[6]])
 		_check(ends[1] >= j.total * 0.5 and ends[3] >= j.total * 0.33, "hands are no faster than half the yard's time, three people a third (%.0f, %.0f of %.0f s)" % [ends[1], ends[3], j.total])
 		if pair[1] == "Vanguard":
 			var none: int = range(now.types.size()).filter(func(i): return now.hp[i] <= 0.0)[0]
@@ -729,6 +729,7 @@ func _board_checks(st: Dictionary, m) -> void:
 	_refit_checks(b)
 	st.quests.erase(q)
 	m.step(0.0, econ.time)
+	econ.set_materials(b, {"ferrite": 50.0, "volatiles": 50.0})   # the changes above may have filled the store
 	econ._unload(s, b, 100.0)
 	_check(Storage.current.count(s, "volatiles") == 0.0 and econ.load_why(s, "volatiles", 9000.0) != "", "a contract that is over leaves plain cargo: the dock takes it back")
 	_check(Merchants.short_words("Deliver 90 Ferrite here") == "Deliver 90 Ferrite" and Merchants.short_words("Survey Nyil: keep a ship there for 20 s") == "Survey Nyil"

@@ -61,7 +61,7 @@ func _draw() -> void:
 	var arena: Node = econ().arena
 	var here = arena.ships.get(_me().get("ship", 0))
 	if here != null and arena.match_rules != null and arena.match_rules.can_walk_in(here, p):
-		_button(Rect2(PW - 292, 40, 280, 24), "Walk into the post", func(): arena.request_seat.rpc_id(1, p.ship_id, "crew"))
+		_button(Rect2(PW - 292, 40, 280, 24), "Walk into the post", _walk_in.bind(p.ship_id))
 	draw_line(Vector2(12, 72), Vector2(PW - 12, 72), Color(LINE, 0.6), 1.0)
 	_draw_plan(p, own)
 	var x := PLAN.end.x + 20.0

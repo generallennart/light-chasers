@@ -9,6 +9,7 @@ extends RefCounted
 
 const LOST := 3.0        # s a raider must be out of a gun's reach before the arrow gives it up
 const LOOK := 0.25
+const GONE := 1.05       # ... of its reach: a raider beyond that is out for good, the arrow goes at once (vision, 29 Dec)
 const MENDERS_FROM := 3
 const NEAR := 3000.0     # m: a raider that has flown past turns round and comes back from there
 const REACTOR := "REACTOR BROKEN: mend it, the guns need it"
@@ -16,6 +17,7 @@ const NO_GUN := "NO GUN REACHES THEM NOW"
 
 static var _good := {}   # [ship id, seat] -> when that gun last reached a raider
 static var _at := {}     # ship id -> last look
+static var _far := {}    # ship id -> m to the nearest raider at that look
 
 
 static func on(arena: Node, s: Node, team: int) -> bool:
@@ -32,20 +34,26 @@ static func reaching(arena: Node, s: Node) -> Array:
 	var now := Defs.game_time()
 	if absf(now - float(_at.get(s.ship_id, -9.0))) >= LOOK:
 		_at[s.ship_id] = now
+		_far[s.ship_id] = arena.ships.values().filter(func(o: Node) -> bool: return _raider(arena, s, o)) \
+				.reduce(func(d: float, o: Node) -> float: return minf(d, o.global_position.distance_to(s.global_position)), INF)
 		for seat: String in s.seats():
 			if seat.begins_with("gun") and IdleGun.bears(arena, s, seat) == 1:
 				_good[[s.ship_id, seat]] = now
 	return s.seats().filter(func(q: String) -> bool:
 		var i := ShipInterior.seat_part(s, q)
-		return q.begins_with("gun") and i >= 0 and s.hp[i] > 0.0 and absf(now - float(_good.get([s.ship_id, q], -99.0))) < LOST)
+		return q.begins_with("gun") and i >= 0 and s.hp[i] > 0.0 and absf(now - float(_good.get([s.ship_id, q], -99.0))) < LOST \
+				and float(_far.get(s.ship_id, INF)) <= Defs.part_reach(s.types[i]) * GONE)
 
 
 ## Somebody is out there: the fight goes on for a while after the last raider is
 ## gone, and then NO GUN REACHES THEM speaks of nobody.
 static func raided(arena: Node, s: Node) -> bool:
 	return arena.ships.values().any(func(o: Node) -> bool:
-		return o.alive and o.team != s.team and o.global_position.distance_to(s.global_position) < NEAR and ShipSystems.fight_foe(s, o) \
-			and arena.same_space(s, o) and not Cloak.hides(o, s.team))
+		return _raider(arena, s, o) and o.global_position.distance_to(s.global_position) < NEAR)
+
+
+static func _raider(arena: Node, s: Node, o: Node) -> bool:
+	return o.alive and o.team != s.team and ShipSystems.fight_foe(s, o) and arena.same_space(s, o) and not Cloak.hides(o, s.team)
 
 
 static func armed(s: Node) -> bool:
