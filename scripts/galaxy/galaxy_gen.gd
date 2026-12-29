@@ -522,6 +522,10 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 	if "--swap-homes" in OS.get_cmdline_user_args() and int(g.teams) == 2:   # measuring: the same galaxy, each team in the other's home
 		for s in g.systems:
 			s.homes = s.homes.map(func(t): return 1 - int(t))
+			var at := {}
+			for t in s.get("outposts", {}):
+				at[1 - int(t)] = s.outposts[t]
+			s["outposts"] = at
 		print("[soak] HOMES SWAPPED")
 	return g
 
