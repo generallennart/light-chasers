@@ -3394,92 +3394,34 @@ static func end_title(winner: int, mine: int, is_out: bool) -> String:
 func show_end() -> void:
 	if _end:
 		return
-	# The flight is over: the whole display goes dark behind the board, so no
+	# The flight is over: a picture over the whole display behind the board, so no
 	# label sticks out from under it cut in half (vision 23 Dec 2026).
-	var shade := ColorRect.new()
-	shade.color = Color(0.02, 0.025, 0.04)
-	shade.size = Vector2(16000, 9000)   # (this display has no size of its own; any window fits)
 	var over := CanvasLayer.new()
 	over.layer = 80   # over the store's panel, under the Esc menu
 	add_child(over)
-	over.add_child(shade)
-	_end = PanelContainer.new()
-	_end.add_to_group("mouse_page")
-	_end.mouse_filter = Control.MOUSE_FILTER_STOP
-	# Solid: the flight HUD goes on behind it and showed through the numbers.
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.05, 0.06, 0.09, 1.0)
-	sb.border_color = Color.WHITE if rules.winner < 0 else Clarity.glow(rules.winner)
-	sb.set_border_width_all(2)
-	sb.set_content_margin_all(18)
-	_end.add_theme_stylebox_override("panel", sb)
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 10)
-	_end.add_child(box)
-	var title := Label.new()
-	var w: int = rules.winner
+	var page := EndPage.new()
+	page.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	over.add_child(page)
 	var mine: int = int(_me().get("team", -1))   # -1: a watcher
+	var w: int = rules.winner
 	var is_out: bool = rules.out.has(mine)
-	title.text = end_title(w, mine, is_out)
-	end_said = [title.text]
-	title.add_theme_font_size_override("font_size", 44)
-	title.add_theme_color_override("font_color", Color.WHITE if w < 0 or is_out or w == mine else Clarity.ink(Clarity.glow(w)))   # about you: white, the frame has the colour
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(title)
+	end_said = [end_title(w, mine, is_out)]
 	if w >= 0:
 		# Why, and for a team that is out who won.
-		var why: Array = [CoreWords.cause(mine, str(rules.out[mine]), mine), "%s WINS" % Clarity.TEAM_NAMES[w % 4]] if is_out else rules.out.keys().map(func(t: int) -> String: return CoreWords.cause(t, str(rules.out[t]), mine))
-		for k in why.size():
-			var l := Label.new()
-			l.text = why[k]
-			l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-			l.add_theme_font_size_override("font_size", 28 if is_out and k == 1 else 20)
-			if is_out and k == 1:
-				l.add_theme_color_override("font_color", Clarity.ink(Clarity.glow(w)))
-			box.add_child(l)
-			end_said.append(l.text)
-	var sub := Label.new()
-	sub.text = "Match time %d:%02d" % [int(rules.clock) / 60, int(rules.clock) % 60]
-	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(sub)
-	var grid := GridContainer.new()
-	grid.columns = 6
-	grid.add_theme_constant_override("h_separation", 24)   # the longest name never touches its number
-	box.add_child(grid)
-	for h in ["Team", "Ships lost", "Value lost", "Cores taken", "Cores delivered", "Survey Data"]:
-		var l := Label.new()
-		l.text = h
-		grid.add_child(l)
-	for t in rules.teams:
-		var st: Dictionary = rules.stats.get(t, {})
-		var row := [Clarity.TEAM_NAMES[t % 4] + (" (out)" if rules.out.has(t) else ""),
-			st.get("ships_lost", 0), st.get("value_lost", 0), st.get("cores_taken", 0), st.get("cores_delivered", 0),
-			galaxy.survey_data.get(t, 0)]
-		for k in row.size():
-			var l := Label.new()
-			l.text = str(row[k])
-			if k == 0:
-				l.add_theme_color_override("font_color", Clarity.ink(Clarity.glow(t)))
-			grid.add_child(l)
+		end_said.append_array([CoreWords.cause(mine, str(rules.out[mine]), mine), "%s WINS" % Clarity.TEAM_NAMES[w % 4]] if is_out else rules.out.keys().map(func(t: int) -> String: return CoreWords.cause(t, str(rules.out[t]), mine)))
 	var lesson: bool = arena.controller.in_lesson()
-	if not lesson:   # FIRST MATCH's galaxy is nothing to keep
-		box.add_child(_keep_row())
-	var leave := Button.new()
+	var leave := MenuLook.choice("Close this page" if lesson else "Back to the menu", "", true, 46)
 	leave.name = "Leave"
-	leave.text = "Close this page" if lesson else "Back to the menu"
+	leave.custom_minimum_size.x = 280
+	(leave.get_child(0).get_child(0) as Label).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	leave.pressed.connect(func():
 		if lesson:   # its own last page comes then: one page at a time (vision, 29 Dec)
+			over.hide()
 			_end.hide()
 			return
 		Net.leave()
 		get_tree().change_scene_to_file("res://scenes/main_menu.tscn"))
-	box.add_child(leave)
-	var middle := CenterContainer.new()   # a longer row ("out: ...") widens the board evenly
-	middle.set_anchors_preset(Control.PRESET_FULL_RECT)
-	middle.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	over.add_child(middle)
-	_end.custom_minimum_size = Vector2(600, 0)
-	middle.add_child(_end)
+	_end = page.build(self, end_said, w, mine, null if lesson else _keep_row(), leave)   # FIRST MATCH's galaxy is nothing to keep
 	if lesson:
 		leave.grab_focus.call_deferred()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE

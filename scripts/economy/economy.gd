@@ -628,6 +628,7 @@ func _unload(s: Node, b: Node, delta: float) -> void:
 		budget -= n
 		if Items.is_ore(k):
 			_count(s.team, "unloaded", n * EconDefs.MATERIALS[m].value)
+			Deeds.add(arena, Deeds.at_seat(arena, s.ship_id, "helm"), "ore", n)
 	if stays:   # a full store takes no more: the crew's line says why the hold stays full
 		_dock_did(s, "full_t")
 
@@ -1649,6 +1650,8 @@ func _finish(j: Dictionary) -> void:
 		parked[id] = true
 	arena.log_event("printed", {"team": j.team, "design": j.design, "free": j.free, "ghosts": j.get("ghosts", []).size(), "minute": snappedf(time / 60.0, 0.01)})
 	_count(j.team, "printed", 1)
+	if not j.free:
+		Deeds.printed(arena, j.peer, str(j.design))
 	# Whoever ordered it and has nothing to fly takes the helm.
 	var c = arena.crew.get(j.peer)
 	if j.free and not j.get("seat", false):

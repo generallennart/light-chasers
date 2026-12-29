@@ -32,6 +32,13 @@ func _ready() -> void:
 	for k in KEEP:
 		rules.set(k, d[k])
 	rules.galaxy.survey_data = d.survey
+	if "--end-people" in OS.get_cmdline_user_args():   # ten people round the table
+		var n := ["Dana", "Sam", "Mia", "Tom", "Jonas", "Lea", "Ben", "Nora", "Felix", "Ida"]
+		for k in n.size():
+			arena.deeds[n[k]] = {"team": k % rules.teams, "ships": float((k + 1) % 4), "hits": 7.0 * ((k * 3) % 8), "fix": 31.0 * ((k * 5 + 2) % 7), "ore": 120.0 * (k % 3), "loads": float((k * 7) % 9), "hand": float(k % 2) * 4.0, "built": float((k * 2) % 5), "km": 137.0 * ((k * 4) % 9)}
+		if "--end-two" in OS.get_cmdline_user_args():
+			arena.deeds = {"Dana": arena.deeds.Dana, "Sam": arena.deeds.Sam}
+		arena.deeds_prints = {"Ranger": 7, "Gleaner": 4}
 	rules._show_end()
 	await get_tree().create_timer(1.0).timeout
 	await RenderingServer.frame_post_draw

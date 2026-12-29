@@ -1908,6 +1908,7 @@ func _guard_hud_audit(fails: Array) -> void:
 
 
 func _on_ship_destroyed(ship: Node) -> void:
+	Deeds.lost(self, ship)
 	var ttk: float = _time - _first_hit.get(ship.ship_id, _time)
 	log_event("time_to_kill", {"ship": ship.display_name(), "team": ship.team, "seconds": snappedf(ttk, 0.1),
 		"hull": snappedf(ship.health_fraction(), 0.01), "cockpit": range(ship.types.size()).any(func(i): return Defs.family(ship.types[i]) == "helm" and ship.hp[i] > 0.0)})
@@ -2037,6 +2038,8 @@ var fight_paid := {}  # peer -> what this fight has taught them (Skill._in_fight
 var shot_paid := {}   # peer -> when their last hit counted (Skill.hit)
 var races_clock := 0.0
 var skills_of: Dictionary = {}
+var deeds := {}       # name -> what they did, for the last page (Deeds)
+var deeds_prints := {}   # design -> how often it was printed, all teams
 
 
 func _add_crew(peer: int) -> void:
@@ -6045,6 +6048,7 @@ func _step_projectiles(delta: float) -> void:
 					_tell_shooters(p.owner, sid, 0)
 					if s.alive and s.team != p.team:
 						Skill.hit(self, p.owner, str(p.seat))
+						Deeds.struck(self, s, p.owner, str(p.seat))
 					log_event("hit", {"weapon": p.weapon, "on": s.types[m], "ship": s.display_name()})
 					_smoke_hits += 1
 					sim_landed[p.weapon] = sim_landed.get(p.weapon, 0) + 1

@@ -175,6 +175,8 @@ func _vault_only(b: Node) -> Dictionary:
 func _state(team: int) -> Dictionary:
 	return {"clock": clock, "teams": teams, "cores": cores_for(team), "out": out, "winner": winner,
 		"revealed": revealed_until, "reveal_pos": reveal_pos, "stats": stats,
+		"deeds": arena.deeds if winner != -2 else {},   # who did what is told at the end only
+		"deeds_prints": arena.deeds_prints if winner != -2 else {},
 		"dark_ends": dark_ends.get(team, -1.0),   # its own team only
 		"survey": survey.snapshot(team) if survey else {}}
 
@@ -188,6 +190,9 @@ func _sync(st: Dictionary) -> void:
 	revealed_until = st.revealed
 	reveal_pos = st.reveal_pos
 	stats = st.stats
+	if not st.get("deeds", {}).is_empty():
+		arena.deeds = st.deeds
+		arena.deeds_prints = st.get("deeds_prints", {})
 	dark_ends.clear()
 	if float(st.get("dark_ends", -1.0)) >= 0.0:
 		dark_ends[_my_dark_team()] = float(st.dark_ends)
@@ -1602,6 +1607,7 @@ func _try_deliver(t: int, carrier: Node) -> void:
 		c.sys = galaxy.ship_system(b)
 		if stats.has(carrier.team):
 			stats[carrier.team].cores_delivered += 1
+		Deeds.core(arena, carrier.ship_id)
 		arena.log_event("core_delivered", {"team": t, "to": carrier.team})
 		_core_sound(t, "core_set", "core_delivered", carrier.team, t)
 		# Each side in its own words, and what is at stake (vision, 24 Dec).

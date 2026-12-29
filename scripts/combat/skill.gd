@@ -357,6 +357,14 @@ static func words(c: Dictionary, what: String) -> String:
 
 ## Host: `peer` did something that counts.
 static func earn(arena: Node, peer: int, what: String, points: float) -> void:
+	match what:   # told on the last page, also by who can learn no more
+		"fix":
+			Deeds.add(arena, peer, "fix", points / PER_SEC)
+		"carry":
+			Deeds.add(arena, peer, "loads", points / PER_LOAD)
+		"fight":
+			if points == PER_HIT:
+				Deeds.add(arena, peer, "hand", 1.0)
 	var c = arena.crew.get(peer)
 	if c == null or not c.has("skill") or points <= 0.0:
 		return
@@ -389,6 +397,7 @@ static func step(arena: Node, delta: float) -> void:
 	if arena.races_clock >= RACE_SECS:
 		arena.races_clock = 0.0
 		step_races(arena)
+		Deeds.fly(arena, RACE_SECS)
 	arena.skills_clock += delta
 	if arena.skills_clock < SYNC_SECS:
 		return
