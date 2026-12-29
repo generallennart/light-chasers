@@ -12,6 +12,7 @@ class_name ShotLook
 const ION_PX := 9.0    # smallest width on a screen 720 pixels high
 const EMP_PX := 18.0
 const BOMB_PX := 16.0
+const RIM_DARK := 0.75  # how dark the rim round a shot is
 const SOLID := 0.8     # these shapes are full, so they need less size than a streak
 
 static var _mesh_cache := {}
@@ -19,6 +20,7 @@ static var _mat_cache := {}
 
 
 const BOLT_GLOW := preload("res://assets/shaders/bolt_glow.gdshader")
+const SHOT_RIM := preload("res://assets/shaders/shot_rim.gdshader")
 
 
 static func _capsule(r: float, h: float, seg := 8) -> Mesh:
@@ -257,6 +259,27 @@ static func _bolt_glow(col: Color, energy: float, falloff := 1.6, radius := 0.0,
 	return _mat_cache[key]
 
 
+## A thin dark rim round a shot's light, from y0 to y1 on its flight line and
+## `width` metres to each side: without it the shot is lost in front of a pale world.
+static func _rim(root: MeshInstance3D, y0: float, y1: float, width: float, min_px: float, rim_px: float) -> void:
+	var key := "rim_%.2f_%.2f_%.2f_%.1f_%.1f" % [y0, y1, width, min_px, rim_px]
+	if not _mat_cache.has(key):
+		var m := ShaderMaterial.new()
+		m.shader = SHOT_RIM
+		m.set_shader_parameter("from_y", y0)
+		m.set_shader_parameter("to_y", y1)
+		m.set_shader_parameter("width", width)
+		m.set_shader_parameter("min_px", min_px)
+		m.set_shader_parameter("rim_px", rim_px)
+		m.set_shader_parameter("dark", RIM_DARK)
+		_mat_cache[key] = m
+	if not _mesh_cache.has("rim"):
+		var q := QuadMesh.new()
+		q.size = Vector2(2, 2)
+		_mesh_cache["rim"] = q
+	_part(root, _mesh_cache["rim"], _mat_cache[key], 0.0).extra_cull_margin = absf(y0) + absf(y1) + 20.0
+
+
 static func _ball(r: float) -> Mesh:
 	var key := "ball_%.3f" % r
 	if not _mesh_cache.has(key):
@@ -276,13 +299,14 @@ static func dim(m: MeshInstance3D, k: float) -> void:
 		var all: Array = []
 		for g: MeshInstance3D in [m] + m.find_children("*", "MeshInstance3D", true, false):
 			var sm := g.material_override as ShaderMaterial
-			if sm and sm.shader == BOLT_GLOW:
+			var what: String = {BOLT_GLOW: "energy", SHOT_RIM: "dark"}.get(sm.shader, "") if sm else ""
+			if what != "":
 				var own: ShaderMaterial = sm.duplicate()
 				g.material_override = own
-				all.append([own, float(sm.get_shader_parameter("energy"))])
+				all.append([own, float(sm.get_shader_parameter(what)), what])
 		m.set_meta("streaks", all)
 	for s: Array in m.get_meta("streaks"):
-		s[0].set_shader_parameter("energy", s[1] * k)
+		s[0].set_shader_parameter(s[2], s[1] * k)
 
 
 ## A solid mark at least min_px across at any distance (span = its true width).
@@ -387,6 +411,7 @@ static func make(weapon: String, col: Color, big: float, dense := false) -> Mesh
 			_part(root, _spindle(r * 1.15, h * 1.05, 12), _bolt_glow(col.lerp(Color.WHITE, 0.25), 1.1, 1.1, r * 1.15, 2.6), 0.0)
 			# White-hot core near the nose, soft too.
 			_part(root, _capsule(r * 0.45, h * 0.6, 10), _bolt_glow(col.lerp(Color.WHITE, 0.85), 2.2, 0.35, r * 0.45, 1.4), -h * 0.12)
+			_rim(root, -h * 0.55, h * 0.55, r * 0.9, 1.7, 1.3)
 		"meteor":
 			# Meteor-field rock: art's sculpted stone (WorldArt.meteor_rock),
 			# never a team colour. No glowing trail: up close an additive
@@ -401,6 +426,7 @@ static func make(weapon: String, col: Color, big: float, dense := false) -> Mesh
 			root.mesh = _ball(r)
 			root.material_override = _iron(col)
 			_part(root, _spindle(r * 0.8, r * 7.0, 12), _bolt_glow(col, 0.8, 1.6, r * 0.8, 3.0), r * 3.6)
+			_rim(root, -r * 0.3, r * 1.5, r * 0.9, 1.0, 1.7)   # far away a solid dark ball with its pale tail
 		"missile":
 			# Missile: a solid body (lit, so it reads as an object) with a
 			# glowing nose and band in the shooter's colour; ArtFx adds exhaust.
@@ -410,6 +436,7 @@ static func make(weapon: String, col: Color, big: float, dense := false) -> Mesh
 			root.mesh = _cyl(r, r, h, 8)
 			# Soft halo so a missile still reads at range (PD needs to see it).
 			_part(root, _capsule(r * 2.0, h * 1.3, 6), _glow(col, 1.4, 0.22), 0.0)
+			_rim(root, -h * 0.5 - r * 2.2, h * 1.5, r * 1.3, 0.6, 2.4)   # small far away: a dark body, a laser is a ring of light
 			root.material_override = _body(col)
 			_part(root, _cyl(0.0, r, r * 2.2, 8), _glow(hot, 3.0), -h * 0.5 - r * 1.1)
 			_part(root, _cyl(r * 1.08, r * 1.08, h * 0.16, 8), _glow(col, 2.5), h * 0.18)

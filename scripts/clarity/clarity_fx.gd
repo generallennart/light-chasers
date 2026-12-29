@@ -38,6 +38,9 @@ func _ready() -> void:
 	_trail_inst.layers = Clarity.LAYER_FAR   # main view only: card bolts streak on their own
 	_warn_mesh = ImmediateMesh.new()
 	_warn_inst = _mesh_node(_warn_mesh, true)
+	var line := ShaderMaterial.new()
+	line.shader = preload("res://assets/shaders/warn_line.gdshader")
+	_warn_inst.material_override = line
 
 
 func _mesh_node(mesh: ImmediateMesh, through: bool) -> MeshInstance3D:
@@ -746,13 +749,10 @@ func _update_incoming() -> void:
 		if int(m.get_meta("target", 0)) == mine.ship_id and rattles(str(m.get_meta("weapon"))):
 			_announce(m, t)
 		if not started:
-			_warn_mesh.surface_begin(Mesh.PRIMITIVE_LINES)
+			_warn_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
 			started = true
 		var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 80.0)
-		_warn_mesh.surface_set_color(Color(1.0, 0.15, 0.1, 0.25 + 0.5 * pulse))
-		_warn_mesh.surface_add_vertex(m.position)
-		_warn_mesh.surface_set_color(Color(1.0, 0.15, 0.1, 0.05))
-		_warn_mesh.surface_add_vertex(m.position + rv * t)
+		_warn_line(m.position, m.position + rv * t, 0.7 + 0.3 * pulse)
 	if started:
 		_warn_mesh.surface_end()
 	for id in arena.ships:   # a Halberd winding up at us: nothing flies yet
@@ -763,6 +763,17 @@ func _update_incoming() -> void:
 			shooters[id] = true
 			last_shooter = id
 	incoming.sort()
+
+
+## One warning line from the shot to where it strikes, fading out on the way
+## (warn_line.gdshader gives it its width and its dark sides).
+func _warn_line(a: Vector3, b: Vector3, strength: float) -> void:
+	var way := (b - a).normalized()
+	for c: Array in [[a, -1.0], [a, 1.0], [b, 1.0], [a, -1.0], [b, 1.0], [b, -1.0]]:
+		_warn_mesh.surface_set_color(Color(1.0, 0.25, 0.18, strength if c[0] == a else 0.05))
+		_warn_mesh.surface_set_uv(Vector2(way.x, way.y))
+		_warn_mesh.surface_set_uv2(Vector2(way.z, c[1]))
+		_warn_mesh.surface_add_vertex(c[0])
 
 
 ## Rockets on their way to your ship: one dry rattle with the words, at a seat

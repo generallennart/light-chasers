@@ -379,7 +379,7 @@ static func explosion(parent: Node, pos: Vector3, radius: float, delay := 0.0, d
 	var life := clampf(0.9 + sqrt(radius) * 0.35, 1.0, 4.0)
 	# Fire: a few rendered fireballs (volumetric flipbooks), one big at the
 	# heart and smaller ones thrown out, each turned differently.
-	flip(parent, pos, radius * 1.15, life, delay, 2.2, Vector3.ZERO, swell)
+	flip(parent, pos, radius * 1.15, life, delay, 2.2, Vector3.ZERO, swell, 0.8)
 	var n := int(clampf((1.0 + radius / 3.0) * q, 1, 9))
 	for k in n:
 		var dir := _jitter(1.0).normalized()
@@ -404,7 +404,7 @@ static func explosion(parent: Node, pos: Vector3, radius: float, delay := 0.0, d
 ## `life` seconds; radius in metres. brightness = fire HDR (<= ~3, clarity).
 static var _flip_order := 0
 
-static func flip(parent: Node, pos: Vector3, radius: float, life: float, delay := 0.0, brightness := 2.0, vel := Vector3.ZERO, swell := 0.0) -> void:
+static func flip(parent: Node, pos: Vector3, radius: float, life: float, delay := 0.0, brightness := 2.0, vel := Vector3.ZERO, swell := 0.0, rim := 0.0) -> void:
 	if _live_fireballs >= MAX_FIREBALLS * 2:
 		return
 	_live_fireballs += 1
@@ -421,6 +421,7 @@ static func flip(parent: Node, pos: Vector3, radius: float, life: float, delay :
 	mat.set_shader_parameter("spin", randf() * TAU)
 	mat.set_shader_parameter("brightness", brightness)
 	mat.set_shader_parameter("frame", 0.0)
+	mat.set_shader_parameter("rim", rim)
 	m.material_override = mat
 	m.position = pos
 	m.scale = Vector3.ONE * radius
