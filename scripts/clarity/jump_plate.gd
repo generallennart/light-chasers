@@ -8,7 +8,7 @@ extends Control
 const NEAR := 600.0     # m: from here a frigate is at you before 25 s are over
 const CLEAR := 10.0     # m beyond the beam's reach that count as clear
 const BIG := 4.0        # s "JUMP STOPPED" stands big
-const BIG_HELD := 2.5   # s of it while a beam holds: then its order stands in this place
+const BIG_HELD := 1.0   # s of it while a beam holds: then its order stands in this place
 const LEAST := 1.0      # s one wording stands at least
 const LOST := "Emergency jump lost: "
 
@@ -126,6 +126,12 @@ func _held_order(s: Node, held: Array) -> Dictionary:
 	return {"title": w[1], "key": w[0], "sub": "%s tractor · free in %d s" % [whose(held[1]), ceili(s.hold_left)], "small": false, "red": false}
 
 
+## "keep S held · ": the jump takes 25 s, and backing off is what wins them.
+func _still(s: Node) -> String:
+	var a := way(s, puller(s, arena), arena.ships.get(s.target_id) if controller.pilot_locked() else null)
+	return "keep %s held · " % str(a[0]).trim_prefix("HOLD ") if a[0] != "RIGHT CLICK" else "you are free · "
+
+
 ## What is to be said now: {title, key, sub, small, red}, {} = nothing.
 func _state(s: Node, delta: float) -> Dictionary:
 	var now := Defs.game_time()
@@ -146,9 +152,10 @@ func _state(s: Node, delta: float) -> Dictionary:
 		var left: float = (1.0 - s.jump_charge) * float(s.get_meta("jump_need", ShipSystems.emergency_secs(s, arena)))
 		if s.beam_rest > 0.0 and s.beam_rest >= left:
 			# No beam takes it before the jump: what is left are the shots at its stern.
-			if s.velocity.dot((s.global_position - o.global_position).normalized()) > 2.0:
-				return {"title": "keep going: no tractor takes you before the jump", "key": "", "sub": "", "small": true, "red": false}
+			# The key stays in it: "good" and JUMP NOW both let the pilot take his hand off S (controls, 29 Dec).
 			var a := way(s, o, arena.ships.get(s.target_id) if controller.pilot_locked() else null)
+			if a[0] != "RIGHT CLICK" and s.velocity.dot((s.global_position - o.global_position).normalized()) > 2.0:
+				return {"title": "keep holding %s: no tractor takes you before the jump" % str(a[0]).trim_prefix("HOLD "), "key": "", "sub": "", "small": true, "red": false}
 			return {"title": a[1], "key": a[0], "sub": "nose to %s · a drive hit stops the jump" % name_of(o), "small": false, "red": false}
 		var mine: float = s.velocity.dot((s.global_position - o.global_position).normalized())
 		if over >= CLEAR and mine > 2.0 and _closing < 1.0:
@@ -164,7 +171,7 @@ func _state(s: Node, delta: float) -> Dictionary:
 			return {}
 		# Free after a whole hold: the one moment to leave, as long as the jump still fits.
 		if s.beam_rest >= ShipSystems.emergency_secs(s, arena) and FirstBreak.can_leave(s, arena):
-			return {"title": "JUMP NOW", "key": "HOLD " + Keybinds.label("jump").to_upper(), "sub": "you are free · no tractor takes you for %d s" % ceili(s.beam_rest), "small": false, "red": false}
+			return {"title": "JUMP NOW", "key": "HOLD " + Keybinds.label("jump").to_upper(), "sub": "%sno tractor takes you for %d s" % [_still(s), ceili(s.beam_rest)], "small": false, "red": false}
 		return {"title": "no tractor takes you for %d s" % ceili(s.beam_rest), "key": "", "sub": "", "small": true, "red": false}
 	var note: String = s.jump_note
 	if not note.begins_with(LOST):
