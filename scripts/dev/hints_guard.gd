@@ -2330,7 +2330,7 @@ func _way_ahead() -> String:
 		_me.global_transform = place[0]
 		_me.velocity = place[1]
 	var out := ""
-	for c: Array in [[40000.0, 900.0, "CRUISING · gate 40 km"], [4000.0, 3000.0, "LET GO: gate 4.0 km"], [40000.0, -900.0, "CRUISING"]]:
+	for c: Array in [[40000.0, 900.0, "CRUISING · gate 40 km"], [2700.0, 2600.0, "LET GO: gate 2.7 km"], [40000.0, -900.0, "CRUISING"]]:
 		place[0] = Transform3D(Basis.looking_at(-way, Vector3.UP), gate + way * float(c[0]))
 		place[1] = -way * float(c[1])
 		await _wait(0.6)
@@ -2344,6 +2344,30 @@ func _way_ahead() -> String:
 			out = "the gate's mark reads '%s' at %d m" % [mark, c[0]]
 	if out == "" and (ph.speed_words(_me) != "back 900 m/s"):
 		out = "flying backwards the key reads '%s'" % ph.speed_words(_me)
+	# An enemy we see waits at the gate: the cruise isn't slowed there, and the key says so.
+	var foe: Node = await _foe("Ranger", gate + way * 700.0)
+	foe.set_meta("tutorial_safe", true)
+	var hold_me := _hold
+	_hold = func() -> void:
+		hold_me.call()
+		foe.velocity = Vector3.ZERO
+		foe.inputs = {}
+		foe.global_position = gate + way * 700.0
+	for c: Array in [[2700.0, 1200.0, "LET GO: gate 2.7 km · enemy at the gate, no slowing"], [2900.0, 900.0, "CRUISING · gate 2.9 km · enemy at the gate, no slowing"]]:
+		place[0] = Transform3D(Basis.looking_at(-way, Vector3.UP), gate + way * float(c[0]))
+		place[1] = -way * float(c[1])
+		_me.cruise = true
+		await _wait(1.0)
+		var said: String = ph.cruise_words(_me)
+		print("[way] enemy there: %s" % said)
+		await _snap("way_ahead_foe")
+		if out == "" and said != c[2]:
+			out = "an enemy waits at the gate and the row reads '%s', not '%s'" % [said, c[2]]
+	_hold = hold_me
+	_me.cruise = false
+	foe.alive = false
+	arena.ships.erase(foe.ship_id)
+	foe.queue_free()
 	# A cloud hides ships and worlds, never the gate's name.
 	place[0] = Transform3D(Basis.looking_at(-way, Vector3.UP), gate + way * 15000.0)
 	place[1] = Vector3.ZERO

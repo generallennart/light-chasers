@@ -1107,6 +1107,18 @@ static func gate_far(m: float) -> String:
 	return "%d km" % roundi(m / 1000.0) if m >= 9950.0 else "%.1f km" % (m / 1000.0) if m >= 1000.0 else "%d m" % (roundi(m / 10.0) * 10)
 
 
+## Where a cruise of this ship can end: [place, its word, how near is there].
+func goals_of(ship: Node) -> Array:
+	var sys := ship_system(ship)
+	var goals: Array = system(sys).links.map(func(to): return [jump_point(sys, to), "gate", JUMP_RANGE])
+	if system(sys).get("merchant", false) and system(sys).has("station"):
+		goals.append([to_world(sys, system(sys).station), "Exchange", STATION_NEAR])
+	var home: Node = arena.match_rules.home_base(ship.team) if arena.match_rules else null
+	if home != null and home.alive and ship_system(home) == sys:
+		goals.append([home.global_position, "Outpost", STATION_NEAR])
+	return goals
+
+
 ## What this ship flies toward: [name, metres, how near counts as there], or
 ## ["", 0.0, 0.0] when neither a gate, an Exchange nor its own Outpost lies on
 ## its way. Speed counts, not the nose; standing still there is no way.
@@ -1116,13 +1128,7 @@ func goal_ahead(ship: Node) -> Array:
 	var v: Vector3 = ship.velocity
 	if v.length() < 5.0:
 		return out
-	var sys := ship_system(ship)
-	var goals: Array = system(sys).links.map(func(to): return [jump_point(sys, to), "gate", JUMP_RANGE])
-	if system(sys).get("merchant", false) and system(sys).has("station"):
-		goals.append([to_world(sys, system(sys).station), "Exchange", STATION_NEAR])
-	var home: Node = arena.match_rules.home_base(ship.team) if arena.match_rules else null
-	if home != null and home.alive and ship_system(home) == sys:
-		goals.append([home.global_position, "Outpost", STATION_NEAR])
+	var goals := goals_of(ship)
 	var best := ON_THE_WAY
 	for g in goals:
 		var d: Vector3 = g[0] - ship.global_position
