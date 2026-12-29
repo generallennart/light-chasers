@@ -219,9 +219,6 @@ func _draw_simple(ship: Node, v: Array, rect: Rect2, white: Color) -> void:
 	_full = _hold_full(ship)
 	_say_full(was_full, rect)
 	cx = _fly_cx(cx, y)
-	full_plate = Rect2()
-	if _full and _miner.is_empty():
-		_draw_full(cx + _fly_w() / 2.0, y, false)
 	if not _miner.is_empty():
 		var nw: float = _row_parts([_miner_wide()], 14)[1]
 		_draw_miner(cx + _fly_w() / 2.0 - nw / 2.0, y)
@@ -275,7 +272,7 @@ func _draw_simple(ship: Node, v: Array, rect: Rect2, white: Color) -> void:
 		if controller.sits.order.is_empty():
 			_draw_travel_keys(ship, tcx, y - 42.0 - (34.0 if controller.acro else 0.0), v)   # air above the volley line
 		else:
-			_draw_sits(tcx, y - 59.0, controller.sits.order)
+			_draw_sits(ship, tcx, y - 59.0, controller.sits.order)
 		# A key held since the target died waits to be let go: say it at that key.
 		var row := FLY_ROW.duplicate()
 		row[1] = [row[1][0], speed_words(ship)]
@@ -406,13 +403,15 @@ func _wide(row: Array, ship: Node) -> Array:
 	return out
 
 
-## A ship with a mining laser has one key more, the last (QA round 19): N says
-## the state it is in, and HOLD FULL stands on a plate joined to it, until
-## something fits again (specs/hud-doors-shots-hold-xp-plan.md, 3).
-const MINER_WIDE := ["N", "mining laser off"]
+## A ship with a mining laser has one key more, the last (QA round 19): like
+## every other key it says what a press does ("mining laser on" stood there while it
+## was on, and read as an offer: critic, 29 Dec).
+const MINER_ON := ["N", "switch mining on"]
+const MINER_WIDE := ["N", "switch mining off"]
 ## On, and nobody reaches it: the pilot runs only lasers near the cockpit, the
-## others need somebody in a control room. The screen said nothing (QA, 28 Dec).
-const MINER_ALONE := ["N", "mining laser: no one runs it"]
+## others need somebody in a control room. The screen said nothing (QA, 28 Dec). Short:
+## with longer words the row ran off a screen 1280 wide (29 Dec).
+const MINER_ALONE := ["N", "no one can mine"]
 var _miner_alone := false
 
 
@@ -420,9 +419,10 @@ func _miner_wide() -> Array:
 	return MINER_ALONE if _miner_alone else MINER_WIDE
 
 
+var miner_said := []     # guard: the key and its words
+var miner_end := 0.0     # guard: where its plate ends
 var _miner := []          # [on, hold full], empty without a mining laser
 var _full := false        # nothing more goes in, whatever collects (every ship: vision, 24 Dec)
-var full_plate := Rect2() # guard: where HOLD FULL stands
 const FULL_SAID := 3.0    # s it also stands at the centre when the hold fills (vision)
 const FULL_AGAIN := 30.0  # not again sooner: a square may come free and fill at once
 var _full_at := -100.0
@@ -449,47 +449,9 @@ func _draw_miner(cx: float, y: float) -> void:
 	# The hints fade once learned; a laser switched off or a full hold is a
 	# state, so it stays.
 	var a := 0.8 if _miner[1] or not _miner[0] or _miner_alone else 0.8 * Clarity.hint_alpha()
-	_keycaps(cx, y, [MINER_ALONE if _miner_alone else ["N", "mining laser %s" % ("on" if _miner[0] else "off")]], Color(1, 1, 1, a), false, [_miner_wide()])
-	if _miner[1]:
-		_draw_full(cx - float(_row_parts([_miner_wide()], 14)[1]) / 2.0, y, true)
-
-
-const FULL_NEXT := "Unload at your Outpost, or sell at an Exchange"
-var full_said := ""       # guard: what it says to who points at it
-var full_tip := Rect2()   # guard: where
-
-
-## HOLD FULL, small, over the key row until there is room: joined to N where the
-## ship has a mining laser, else over the row's right end.
-func _draw_full(x: float, y: float, joined: bool) -> void:
-	if Clarity.dialog_open() or full_centre.has_area():   # the large plate says it (critic, 29 Dec: three times at once)
-		return
-	var words := "HOLD FULL"
-	var w := 26.0 + _font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 10.0
-	var r := Rect2(x if joined else x - w, y - 49.0, w, 23.0)   # clear of the travel row over it and the keys under it
-	x = r.position.x
-	if joined:
-		draw_rect(Rect2(x + 11.0, r.end.y, 4.0, y - 19.0 - r.end.y), PLATE_PALE)   # joined to the key's cap
-	draw_rect(r, PLATE_PALE)
-	_crate(Rect2(r.position + Vector2(7.0, 5.0), Vector2(13, 13)), 2.0)
-	draw_string(_font, Vector2(x + 26.0, r.position.y + 17.0), words, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color.BLACK)
-	Clarity.add_mark(r)
-	full_plate = r
-	full_said = ""
-	# Where to empty it, for who points at it (vision, 28 Dec).
-	if Clarity.informed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and r.grow(4.0).has_point(get_viewport().get_mouse_position()):
-		full_said = FULL_NEXT
-		var tw := _font.get_string_size(FULL_NEXT, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 20.0
-		var tip := Rect2(minf(r.position.x, get_viewport_rect().size.x - 8.0 - tw), r.position.y - 32.0, tw, 26.0)
-		var bar: Rect2 = controller._volley_bar.get_global_rect()
-		for b: Rect2 in [_row_back, Clarity.travel_row_rect if Clarity.travel_row_on() else Rect2(), Rect2(bar.position, Vector2(bar.size.x, controller._volley_bar.ROW_Y))]:   # over them, never among their words
-			if tip.intersects(b):
-				tip.position.y = b.position.y - 30.0
-		full_tip = tip
-		draw_rect(tip, Color(0.02, 0.03, 0.06, 0.95))
-		draw_rect(tip, Color.WHITE, false, 1.5)
-		draw_string(_font, tip.position + Vector2(10.0, 18.0), FULL_NEXT, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color.WHITE)
-		Clarity.add_block(tip)
+	miner_said = MINER_ALONE if _miner_alone else MINER_WIDE if _miner[0] else MINER_ON
+	miner_end = cx + float(_row_parts([_miner_wide()], 14)[1]) / 2.0 - 12.0
+	_keycaps(cx, y, [miner_said], Color(1, 1, 1, a), false, [_miner_wide()])
 
 
 ## Once large as it fills, in the words of the cargo row; never in a fight.
@@ -520,12 +482,6 @@ func _say_full(was: bool, view: Rect2) -> void:
 	draw_string(_font, r.position + Vector2(52.0, 30.0), FULL_WORDS, HORIZONTAL_ALIGNMENT_LEFT, -1, 26, Color.WHITE)
 	Clarity.add_mark(r)
 	full_centre = r
-
-
-func _crate(b: Rect2, w: float) -> void:
-	draw_rect(b, Color.BLACK, false, w)
-	draw_line(b.position, b.end, Color.BLACK, w * 0.75)
-	draw_line(Vector2(b.end.x, b.position.y), Vector2(b.position.x, b.end.y), Color.BLACK, w * 0.75)
 
 
 ## Width of the fly row with every key it has now.
@@ -1118,10 +1074,48 @@ func _way_out_words(ship: Node) -> String:
 	return "jump to %s (%d s)" % [g.system(g.nearest_jump(ship.global_position, g.ship_system(ship))[0]).name, int(ShipSystems.gate_secs(ship, arena))]
 
 
+## The last 300 m to a dock of yours, its catch, and what it does (controls' homing).
+var home_now := ""      # "near", "catch", "docked": what the row says, "" = nothing of it
+var home_frame := -10   # when
+func home_row(ship: Node) -> Array:
+	var at: Array = controller.homing(ship)
+	if at[0] == "":
+		return []
+	home_now = at[0]
+	home_frame = Engine.get_process_frames()
+	var econ: Node = arena.economy
+	var b: Node = econ.docked_base(ship)
+	for o in econ.team_bases(ship.team) if b == null else []:
+		if absf(o.global_position.distance_to(ship.global_position) - float(at[1])) < 0.5:
+			b = o
+	var post: bool = b != null and b != arena.match_rules.home_base(int(ship.team))
+	match str(at[0]):
+		"near":
+			return [["", "%s %d m · docks at %d m" % ["YOUR FIELD POST" if post else "YOUR OUTPOST", roundi(at[1]), roundi(EconDefs.DOCK_RANGE + (b.radius if b != null else 0.0))]]]
+		"catch":
+			return [["", "the dock is catching you"]]
+	var out := [["", "DOCKED"]]
+	if econ.view.hud._post.post() != null:
+		out.append(["Y", "add to this post"])
+	elif b != null and b.count_alive("yard") > 0:
+		out.append(["Y", "shipyard"])
+	var said: Array = CrewLine.words(arena, ship)   # what the dock does: the words the others aboard read
+	var does := str(said[0]).trim_prefix("DOCKED").trim_prefix(" · ") if str(said[0]).begins_with("DOCKED") else ""
+	if does != "" and does != "ready":
+		out.append(["", does, Clarity.AMBER] if said[1] else ["", does])
+	return out
+
+
+## Whether the pilot's row says DOCKED now: the ship bar and the store plate then don't.
+func says_docked() -> bool:
+	return home_now == "docked" and Engine.get_process_frames() - home_frame <= 3
+
+
 ## Under fire and doing nothing (SitsStill): one LARGE order stands where SHIFT and SPACE
 ## stand, on the amber plate of an order, the same size and place for "lock on" and "leave".
 var sits_drawn := []   # guard: key, words, rect
-func _draw_sits(cx: float, top: float, order: Array) -> void:
+var sits_help := ""
+func _draw_sits(ship: Node, cx: float, top: float, order: Array) -> void:
 	var fs := 22
 	var guns: Control = controller._volley_bar
 	if guns != null and guns.visible and not guns.strip:
@@ -1144,6 +1138,12 @@ func _draw_sits(cx: float, top: float, order: Array) -> void:
 	Clarity.travel_row_frame = Engine.get_process_frames()
 	row_words = str(order[1])
 	sits_drawn = [order[0], order[1], r]
+	sits_help = ""
+	if order[2] == "leave" and str(order[0]).ends_with(Keybinds.label("jump").to_upper()) and ShipSystems.boost_blocked(ship, arena) == "" and (ship.can_boost() or ship.boosting):
+		# One order, one help (vision, 29 Dec): smaller, white, under it.
+		sits_help = "boost while it charges"
+		var keys := [["HOLD " + Keybinds.label("cruise").to_upper(), sits_help]]
+		_keycaps(cx, r.end.y + 19.0, keys, Color.WHITE)
 
 
 func _draw_way_out(ship: Node, cx: float, y: float) -> void:
@@ -1269,6 +1269,11 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 	for e in whites + greys:
 		if e[0] == shift:
 			shift_words = str(e[1])
+	# Coming home (vision, 29 Dec): the dock has the place of "cruise", said once for the pilot.
+	var home := home_row(ship) if shift_words in ["cruise (fast travel)", "cruise off, slowing down"] else []
+	if not home.is_empty():
+		whites = whites.filter(func(e: Array) -> bool: return e[0] != shift)
+		shift_words = ""
 	if shift_words.begins_with("LET GO"):   # the cap no longer says HOLD, and it lights up
 		bright_key = Keybinds.label("cruise").to_upper()
 		for w in whites:
@@ -1389,7 +1394,7 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 	# Fixed key order whatever works (vision edge r2): SHIFT first, then SPACE,
 	# a mine rack's K, and the saw's last: it comes and goes, and must not push
 	# SHIFT and SPACE aside in the second of the bite.
-	var row := []
+	var row := home
 	var place := func(e: Array) -> int: return 0 if e[0] == shift else 3 if not saw.is_empty() and e[1] == saw[1] else 2 if e[0] in [mine_key, ""] else 1
 	for at in 4:
 		for wi in whites:

@@ -392,7 +392,7 @@ func _cut_seat(cam: Camera3D, ship: Node, seat: String) -> void:
 		var ore: PackedByteArray = econ.asteroids.model(_cut[0]).ore
 		if _cut[1] < ore.size():
 			# (A rock nobody has cut yet stands in one piece: there the word is the rock's.)
-			word = str(EconDefs.ore_info(str(econ.rock_info[_cut[0]].material)).name).to_upper() if ore[_cut[1]] == 1 or not econ.asteroids._views.has(_cut[0]) else "no ore"
+			word = EconDefs.rock_holds(econ.rock_info[_cut[0]]).to_upper() if ore[_cut[1]] == 1 or not econ.asteroids._views.has(_cut[0]) else "no ore"
 	if word != "":
 		_label(font, p, word, SIGHT if word != "no ore" else Color(1, 1, 1, 0.75))
 	# One tile a laser, where every other seat has its guns.

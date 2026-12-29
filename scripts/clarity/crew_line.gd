@@ -122,6 +122,7 @@ static func state(arena: Node, s: Node) -> Array:
 	return ["here", here]
 
 
+const TRADE := " · [Y] trade"   # said at an Exchange, and nowhere else
 const YARD := -2   # in place of the share: a change at the dock, nothing was broken
 
 ## The hold is not emptied, and what to do about it.
@@ -132,6 +133,7 @@ const FULL := "store full, load stays: spend some"
 ## The order is the pilot's, who can fly home; everybody else aboard reads the fact.
 const HOLD_FULL := "HOLD FULL: fly home, it unloads by itself"
 const HOLD_FULL_CREW := "HOLD FULL · it unloads at home"
+const HOLD_FULL_NEXT := "Unload at your Outpost, or sell at an Exchange"   # for who points at the line
 
 
 static func at_helm(arena: Node, s: Node) -> bool:
@@ -267,7 +269,11 @@ static func words(arena: Node, s: Node) -> Array:
 			return [" · ".join(bits), l[4] != "" or l[5]]
 		"shop":
 			var at: Array = arena.economy.view.snap.get("merchants", {}).get("stations", [])
-			return ["DOCKED · " + str(at[int(l[1])][0]) if int(l[1]) < at.size() else "DOCKED", false]
+			# You trade by being near: nothing holds the ship there and nothing mends it, so
+			# it is not docked (critic, 29 Dec: said of a ship in open space).
+			# What being there is for, with its key while that opens trade (a team that is out watches).
+			var opens := "" if arena.team_out(s.team) else TRADE
+			return [("AT " + str(at[int(l[1])][0]).to_upper() if int(l[1]) < at.size() else "AT AN EXCHANGE") + opens, false]
 		"dry":
 			return ["DOCKED · JUMP TANK EMPTY", true]
 		"ready":
@@ -287,6 +293,11 @@ static func words(arena: Node, s: Node) -> Array:
 		"here":
 			return ["IN " + _system(arena, l[1]) + SeenWords.rests(s) if int(l[1]) >= 0 else "", false]
 	return ["", false]
+
+
+## Where the ship is, for a pilot whose own row says the rest.
+static func place(arena: Node, s: Node) -> String:
+	return "IN " + _system(arena, arena.galaxy.ship_system(s)) if arena.get("galaxy") != null else ""
 
 
 static func _system(arena: Node, sys: int) -> String:

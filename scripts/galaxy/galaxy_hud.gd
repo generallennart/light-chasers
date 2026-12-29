@@ -296,6 +296,8 @@ func _draw_home(vs: Vector2) -> void:
 			home_said = "YOUR OUTPOST via %s · gate" % galaxy.system(path[0]).name
 			_waypoint(vs, galaxy.jump_point(galaxy.ship_system(s), path[0]), home_said, col, 0.0, true)
 		return
+	if arena.controller._pilot_hud.home_now in ["near", "catch"] and Engine.get_process_frames() - arena.controller._pilot_hud.home_frame <= 3:
+		return   # the pilot's row names it, with its metres
 	home_said = "YOUR OUTPOST"
 	if Clarity.fight_now:
 		home_big = false
@@ -418,7 +420,8 @@ func _draw_ore_names(vs: Vector2) -> void:
 		if at == null or not view.has_point(at):
 			continue
 		var half := clampf(vs.y / (2.0 * tan(deg_to_rad(cam.fov) * 0.5)) * float(arena.rocks[i][1]) / maxf(cam.global_position.distance_to(c), 1.0), 6.0, 120.0)
-		var text := "%s ORE  %s" % [_mat_names([econ.rock_info[i].material]).to_upper(), _far(best[f][2])]
+		var text := ("%s  %s" % [EconDefs.rock_holds(econ.rock_info[i]).to_upper(), _far(best[f][2])]) if EconDefs.is_pure(econ.rock_info[i]) \
+			else "%s ORE  %s" % [_mat_names([econ.rock_info[i].material]).to_upper(), _far(best[f][2])]
 		var r := _name_beside(at, half, text, Color.WHITE, "ore%d" % f, view.grow(24.0))
 		if r.has_area():
 			ore_said[f] = [text, r, i]

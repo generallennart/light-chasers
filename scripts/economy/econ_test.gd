@@ -151,6 +151,52 @@ func _hand_cut_test() -> void:
 	s.alive = false
 	arena.ships.erase(s.ship_id)
 	s.queue_free()
+	_pilot_cut_test(rk, home)
+
+
+## The pilot's own lasers (specs/mining-alone-plan.md): they cut by themselves as
+## ever, half again as fast while the pilot holds the button on a bright piece.
+func _pilot_cut_test(rk: int, home: Vector3) -> void:
+	var p = arena.ships[arena.spawn_design(0, "Prospector", home, 0.0, 0, DesignLib.get_design("Prospector"), econ.rock_sys(rk))]
+	p.set_meta("farm_rock", rk)
+	arena.crew[992] = {"team": 0, "ship": p.ship_id, "seat": "helm", "walk": 0, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {}}
+	p.manned_seats = PackedStringArray(["helm"])
+	var m: Dictionary = econ.asteroids.model(rk)
+	var mine: Array = HandCut.lasers(p, "helm")
+	_check(mine.size() == 2 and HandCut.lasers(p).is_empty(), "both lasers of a Prospector are the pilot's (%s)" % [mine])
+	var open: Array = range(m.pts.size()).filter(func(j): return econ.asteroids.open(rk, j) and mine.all(func(i): return (p.global_transform * p.cell_pos(i)).distance_to(econ.asteroids.world_of(rk, j)) < EconDefs.MINING_RANGE))
+	var step := func(cut: Array) -> float:   # what one step takes off the rock
+		p.inputs["helm"] = {"cut": cut} if not cut.is_empty() else {}
+		for j in m.hp.size():
+			m.hp[j] = 1000.0
+		econ._step_mining(0.05)
+		var off := 0.0
+		for j in m.hp.size():
+			off += 1000.0 - m.hp[j]
+		return off
+	var hp: PackedFloat32Array = m.hp.duplicate()
+	var alone: float = step.call([])
+	var bright: Array = open.filter(func(j): return m.ore[j] == 1)
+	var grey: Array = open.filter(func(j): return m.ore[j] == 0)
+	_check(alone > 0.0, "nobody holds the button: the pilot's lasers cut by themselves")
+	if not bright.is_empty():
+		_check(absf(step.call([rk, bright[0]]) / alone - HandCut.STRENGTH) < 0.01 and m.hp[bright[0]] < 1000.0, "held on a bright piece: half again as fast, that very piece")
+	if not grey.is_empty():
+		_check(absf(step.call([rk, grey[0]]) - alone) < 0.01, "on a grey one no faster and no slower")
+	_check(absf(step.call([rk, 99999]) - alone) < 0.01, "a piece that does not exist changes nothing")
+	arena.crew.erase(992)
+	if not bright.is_empty():
+		_check(absf(step.call([rk, bright[0]]) - alone) < 0.01 or step.call([rk, bright[0]]) == 0.0, "no person at the helm: never faster")
+	m.hp = hp
+	p.alive = false
+	arena.ships.erase(p.ship_id)
+	p.queue_free()
+	var ns := func(have: Dictionary, brought: Dictionary) -> Array: return NextShip.count({"ferrite": 715.0, "volatiles": 188.0}, have, brought, {"ferrite": 90.0, "volatiles": 30.0})
+	_check(NextShip.ship() == "Ranger" and ns.call({"ferrite": 300.0, "volatiles": 200.0}, {"ferrite": 130.0}) == [2, "ferrite"] \
+		and ns.call({"ferrite": 715.0, "volatiles": 190.0}, {"ferrite": 130.0}) == [] and ns.call({"ferrite": 700.0, "volatiles": 20.0}, {"ferrite": 130.0}) == [0, "volatiles"] \
+		and ns.call({"ferrite": 0.0, "volatiles": 200.0}, {"ferrite": 10.0}) == [0, "ferrite"], "the store is about 2 loads short of a Ranger; no number when the short kind never came or it is over 5")
+	_check(Economy.unloaded_words({"ferrite": 160.0}, true) == "UNLOADED · 160 Ferrite · would cost 240 Scrip to buy", "what a load would cost: '%s'" % Economy.unloaded_words({"ferrite": 160.0}, true))
+	_check(Economy.unloaded_words({"ferrite": 1200.0, "volatiles": 30.0}, false) == "UNLOADED · 1,200 Ferrite and 30 Volatiles", "no price where nothing is sold: '%s'" % Economy.unloaded_words({"ferrite": 1200.0, "volatiles": 30.0}, false))
 
 
 func _check(ok: bool, what: String) -> void:
@@ -2012,10 +2058,13 @@ func _rare_rock_check() -> void:
 	var keep: Dictionary = econ.rock_info[0].duplicate()
 	var keep_rock: Array = arena.rocks[0].duplicate()
 	var out := []
-	for m in ["ferrite", "neutronium", "strange_matter"]:
+	for m in ["ferrite", "neutronium", "strange_matter", "pure"]:
+		var pure: bool = m == "pure"   # between the homes: the same rock, its pieces come aboard refined
+		if pure:
+			m = "ferrite"
 		arena.rocks[0][1] = 14.0
 		var amount: float = GalaxyGen.rare_amount(14.0, m) if m != "ferrite" else GalaxyGen._amount(14.0, false, m, {})
-		econ.rock_info[0].merge({"material": m, "amount": amount, "start": amount, "kind": "rock"}, true)
+		econ.rock_info[0].merge({"material": m, "amount": amount, "start": amount, "kind": "rock", "pure": pure}, true)
 		a.models.erase(0)
 		var mdl := a.model(0)
 		var tough := 0.0
@@ -2031,7 +2080,7 @@ func _rare_rock_check() -> void:
 			if not id in before:
 				got += econ.drift.items[id].n
 				whole = whole and (m == "ferrite" or econ.drift.items[id].n == roundf(econ.drift.items[id].n))
-				whole = whole and econ.drift.items[id].kind == (m if m != "ferrite" else "ferrite_ore")
+				whole = whole and econ.drift.items[id].kind == (m if m != "ferrite" or pure else "ferrite_ore")
 				econ.drift.items.erase(id)
 		out.append([m, amount, got, tough, whole])
 	arena.rocks[0] = keep_rock
@@ -2040,7 +2089,9 @@ func _rare_rock_check() -> void:
 	var ok := true
 	for o in out:
 		ok = ok and o[4] and absf(o[2] - o[1]) <= o[1] * 0.15 + 0.01 and absf(o[3] / out[0][3] - 1.0) < 0.3
-	_check(ok, "a rare rock breaks into whole pieces and takes as long as a Ferrite one %s" % [out])
+	_check(Items.per_square("ferrite") == 4 * Items.per_square("ferrite_ore") and Items.per_square("volatiles") == 4 * Items.per_square("volatiles_ore"),
+		"four times as much of a pure rock fits, as its words say")
+	_check(ok, "a rare or pure rock breaks into whole pieces and takes as long as a Ferrite one %s" % [out])
 
 
 ## A rough home's bigger bank must not lock the base: found 23 Dec, Ferrite took
@@ -3436,16 +3487,16 @@ func _greed_test() -> void:
 		print("[econ] greed: four Prospectors farming; Lighthouse ordered at minute %.1f (paid part by part as income arrives)" % (t / 60.0))
 		return
 	# G (2026-12-08): no fixed target. "Behemoth" is a size/system-power
-	# threshold; an undisturbed greed team can field a small one around
-	# minute 20, a big one realistically around minute 35. The small one is
-	# judged on the team's income (bank + mined), whatever it spends it on.
+	# threshold. The small one comes in minute 25 to 38 (vision, 29 Dec: the
+	# first Vanguard flies about minute 27 to 30). It is judged on the team's
+	# income (bank + mined), whatever it spends it on; the farmers count too.
 	var income0: float = econ.start_bank() + _st("mined")
 	var farmers0: float = EconDefs.design_value(DesignLib.get_design("Prospector")) * FARMERS
 	if _greed.small < 0.0 and income0 >= SMALL_BEHEMOTH + farmers0:
 		_greed.small = t
 		var sl := maxf(t / 60.0, _greed.order / 60.0 + EconDefs.print_time(SMALL_BEHEMOTH) / 60.0)
-		print("[econ] greed: a small Behemoth (%d value) could launch about minute %.1f (G: ~20 when undisturbed)" % [SMALL_BEHEMOTH, sl])
-		_check(sl > 15.0 and sl < 28.0, "greed timing: small Behemoth launches in minute 15-28 (%.1f)" % sl)
+		print("[econ] greed: a small Behemoth (%d value) could launch about minute %.1f " % [SMALL_BEHEMOTH, sl])
+		_check(sl > 25.0 and sl < 38.0, "greed timing: small Behemoth launches in minute 25-38 (%.1f)" % sl)
 	if _greed.launch < 0.0 and _find("Lighthouse") > 0:
 		_greed.launch = t
 		print("[econ] greed: Prospectors printed at minutes %s" % str(_greed.prospectors))

@@ -1,5 +1,5 @@
 extends "res://scripts/dev/lock_shots.gd"
-## A mining ship's pilot sees N with the state it is in, and HOLD FULL without
+## A mining ship's pilot sees N with what a press does, and HOLD FULL without
 ## Tab (specs/hud-doors-shots-hold-xp-plan.md, 3). Needs a display (xvfb):
 ##   --offline --galaxy --seed=5 --pirates=0 --no-bot-teams --no-loading --miner-guard[=DIR]
 
@@ -81,10 +81,18 @@ func _miner() -> String:
 	Clarity.hint_t = 0.0
 	if hud._miner != [true, false]:
 		return "laser on, hold empty: the row knows %s (%s: %s)" % [hud._miner, _me.design.name, econ.view.snap.get("ships", {}).get(_me.ship_id)]
+	await _snap("laser_on")
+	if hud.miner_said != ["N", "switch mining off"]:
+		return "the laser is on, and N says %s" % [hud.miner_said]
+	var more: float = maxf(0.0, hud._row_parts([hud.MINER_ALONE], 14)[1] - hud._row_parts([hud.MINER_WIDE], 14)[1])   # nobody at it: the widest words
+	if hud.miner_end + more > hud.get_viewport_rect().size.x - 4.0:
+		return "N's words end at %.0f of %.0f" % [hud.miner_end + more, hud.get_viewport_rect().size.x]
+	print("MINER N's plate ends at %.0f, with nobody at the laser at %.0f, of %.0f" % [hud.miner_end, hud.miner_end + more, hud.get_viewport_rect().size.x])
 	econ.toggle_mining(_me.ship_id)
 	await _wait(0.6)
-	if hud._miner != [false, false]:
-		return "laser off: the row knows %s" % [hud._miner]
+	await _snap("laser_off")
+	if hud._miner != [false, false] or hud.miner_said != ["N", "switch mining on"]:
+		return "laser off: the row knows %s and says %s" % [hud._miner, hud.miner_said]
 	econ.toggle_mining(_me.ship_id)
 	# Every square in use, and a pickup refused.
 	econ.store().put(_me, "ferrite_ore", 1e6)
@@ -106,19 +114,13 @@ func _miner() -> String:
 	await _wait(hud.FULL_SAID + 0.5)
 	if hud.full_centre.size.x > 0.0:
 		return "HOLD FULL stays at the centre"
-	var r: Rect2 = hud.full_plate
-	if hud._miner != [true, true] or r.size.x <= 0.0:
-		return "a full hold is not said (%s, %s)" % [hud._miner, r]
-	if not hud.get_viewport_rect().encloses(r):
-		return "HOLD FULL leaves the screen: %s" % r
-	for b: Rect2 in Clarity.hud_blocks + [Clarity.travel_row_rect, Clarity.status_block, Clarity.own_ship_rect]:
-		if b.intersects(r):
-			return "HOLD FULL at %s lies on %s" % [r, b]
+	if hud._miner != [true, true]:   # the ship bar's line has it from here on (vision, 29 Dec: said once)
+		return "a full hold does not stay on N (%s)" % [hud._miner]
 	econ.store().take(_me, "ferrite_ore", 1e6)
 	hud._full_at = -100.0
 	Clarity.hint_t = 0.0
 	await _wait(0.8)
 	await _snap("hold_free")
-	if hud._miner != [true, false] or hud.full_plate.size.x > 0.0:
+	if hud._miner != [true, false]:
 		return "there is room again, and HOLD FULL stays"
 	return ""
