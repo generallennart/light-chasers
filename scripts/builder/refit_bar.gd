@@ -6,6 +6,8 @@ extends PanelContainer
 ## the ship stays and what goes for good, all of it before the press. What the
 ## yard asks and answers is RefitYard's; nothing here is a rule.
 
+## Vision, 29 Dec: said once, where the change is ordered (CombatShip.WORK_HULL).
+const WEAKER := "The ship is weaker until the yard is done."
 const MOST := 3          # rooms named in "Goes: ..."; the rest is counted
 
 var b                    # the ship builder
@@ -188,4 +190,4 @@ func _say(arena: Node, s: Node, d: Dictionary) -> void:
 		if (q.keeps + q.moved.size()) * 4 < q.of:   # another ship altogether: said what the other button would do
 			var p: Dictionary = arena.economy.quote_design(s.team, d)
 			goes += " Printing it costs %s and you keep the %s." % [", ".join(p.cost.keys().filter(func(m): return p.cost[m] >= 0.5).map(func(m): return "%s %s" % [Items.num(roundf(p.cost[m])), Items.label(m)])), s.design.name]
-		words.text = share_words(q) + ("" if goes == "" else " " + goes)
+		words.text = share_words(q) + ("" if goes == "" else " " + goes) + ("" if q.order.is_empty() else " " + WEAKER)
