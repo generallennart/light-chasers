@@ -8,7 +8,7 @@ extends RefCounted
 ## and not while the pilot has mining switched off (N).
 
 const BATTERY := 0.25   # of what a shot takes from the gun's battery: whoever cuts keeps it for a fight
-const SHARE := 1.0   # of one mining laser, for a whole seat that keeps hitting ore
+static var SHARE := 1.0   # of one mining laser, for a whole seat that keeps hitting ore
 const GREY := 0.3    # of that on a grey piece: aiming at the bright ones is the work
 
 

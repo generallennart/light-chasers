@@ -70,15 +70,16 @@ func _draw() -> void:
 	var gc := GlanceSheet.course_by_id(GlanceSheet.id_for(controller))
 	var line := "" if gc.is_empty() else "ENTER   %s AT A GLANCE: pictures of all of it" % str(gc.get("title", ""))
 	var plate := Vector2.ZERO if line == "" else Vector2(_font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 28.0, 34.0)
+	var least := plate.x   # its own words, where there is no room for that
 	plate = Vector2(maxf(plate.x, WARN_W), 34.0)   # what is about to hurt you takes this place (PageWarn)
 	var calls := {}
 	for k: String in spots:
 		if spots[k][2] != "":
 			calls[k] = [spots[k][1], _call_size(spots[k][2])]
-	var key := str([_lows, vs, cols[0].size(), cols[1].size(), show, plate, calls])
+	var key := str([_lows, vs, cols[0].size(), cols[1].size(), show, plate, least, calls])
 	if key != _calls_for:
 		_calls_for = key
-		laid = layout(vs, cols[0].size(), cols[1].size(), show, plate, calls, _lows)
+		laid = layout(vs, cols[0].size(), cols[1].size(), show, plate, calls, _lows, least)
 	_column(cols[0], laid.left, false, KeyWords.ROLES[role])
 	_column(cols[1], laid.right, true, "F1 or Esc closes this help")
 	for k: String in spots:
@@ -147,7 +148,7 @@ func role_dead() -> bool:
 ## the match writes low in the middle; what is
 ## shown stays free; every callout takes the free place nearest to its point,
 ## or none.
-static func layout(vs: Vector2, n_left: int, n_right: int, show: Dictionary, plate: Vector2, calls: Dictionary, lows: Array[Rect2] = []) -> Dictionary:
+static func layout(vs: Vector2, n_left: int, n_right: int, show: Dictionary, plate: Vector2, calls: Dictionary, lows: Array[Rect2] = [], least_plate := 0.0) -> Dictionary:
 	var out := {}
 	var foot := vs.y - FOOT
 	var x0 := 24.0
@@ -190,6 +191,8 @@ static func layout(vs: Vector2, n_left: int, n_right: int, show: Dictionary, pla
 				lo = maxf(lo, b.end.x + 8.0)
 			elif b.position.y < 60.0:
 				hi = minf(hi, b.position.x - 8.0)
+		if least_plate > 0.0:
+			plate.x = clampf(hi - lo, minf(least_plate, plate.x), plate.x)
 		var px := clampf(vs.x / 2.0 - plate.x / 2.0, lo, maxf(lo, hi - plate.x))
 		var py := 14.0
 		if lo + plate.x > hi:   # no room beside a long title: under it

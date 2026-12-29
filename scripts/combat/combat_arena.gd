@@ -176,6 +176,10 @@ func _ready() -> void:
 			var cl: Node = load("res://scripts/dev/capture_lan_test.gd").new()
 			cl.arena = self
 			add_child(cl)
+		if a.begins_with("--roof-lan="):
+			var rl: Node = load("res://scripts/dev/roof_lan_test.gd").new()
+			rl.arena = self
+			add_child(rl)
 		if a.begins_with("--nest-lan="):
 			var nl: Node = load("res://scripts/dev/nest_lan_test.gd").new()
 			nl.arena = self
@@ -279,7 +283,7 @@ func _ready() -> void:
 			add_child(bt)
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--playtest="):
-			var pt: Node = load("res://scripts/dev/qa_session.gd" if a == "--playtest=qa" else "res://scripts/dev/gunner_hands.gd" if a == "--playtest=gunner" else "res://scripts/dev/brawl_shots.gd" if a == "--playtest=brawl" else "res://scripts/dev/near_end_shots.gd" if a == "--playtest=near-end" else "res://scripts/dev/whom_shots.gd" if a == "--playtest=whom" else "res://scripts/dev/pack_shots.gd" if a == "--playtest=pack" else "res://scripts/dev/range_shots.gd" if a == "--playtest=range" else ("res://scripts/dev/showcase.gd" if a == "--playtest=showcase" else ("res://scripts/dev/tangle_tour.gd" if a == "--playtest=tangle_tour" else "res://scripts/dev/playtest.gd"))).new()
+			var pt: Node = load("res://scripts/dev/qa_session.gd" if a == "--playtest=qa" else "res://scripts/dev/contract_hands.gd" if a == "--playtest=contracts" else "res://scripts/dev/gunner_hands.gd" if a == "--playtest=gunner" else "res://scripts/dev/brawl_shots.gd" if a == "--playtest=brawl" else "res://scripts/dev/near_end_shots.gd" if a == "--playtest=near-end" else "res://scripts/dev/whom_shots.gd" if a == "--playtest=whom" else "res://scripts/dev/pack_shots.gd" if a == "--playtest=pack" else "res://scripts/dev/range_shots.gd" if a == "--playtest=range" else ("res://scripts/dev/showcase.gd" if a == "--playtest=showcase" else ("res://scripts/dev/tangle_tour.gd" if a == "--playtest=tangle_tour" else "res://scripts/dev/playtest.gd"))).new()
 			pt.arena = self
 			add_child(pt)
 	Quality.apply_viewport(get_viewport())
@@ -435,6 +439,10 @@ func _ready() -> void:
 		var pr := preload("res://scripts/dev/post_raid_bench.gd").new()
 		pr.rules = match_rules
 		add_child(pr)
+	if match_rules and "--contract-trip" in OS.get_cmdline_user_args():
+		var ct := preload("res://scripts/dev/contract_trip.gd").new()
+		ct.rules = match_rules
+		add_child(ct)
 	if match_rules and "--fab-trip" in OS.get_cmdline_user_args():
 		var ft := preload("res://scripts/dev/fab_trip.gd").new()
 		ft.rules = match_rules
@@ -6924,7 +6932,7 @@ func news_to(team: int, snd: String, times := 1) -> void:
 ## News of a base while you fight: [dB more (over the danger floor of -19), how far the
 ## gunfire steps back, s, s back]. A post is far off, so only a short dip; the Outpost
 ## is the Core's house (vision 28 Dec).
-const BASE_NEWS_IN_FIGHT := {"post_blow": [11.0, -9.0, 0.4, 0.3], "post_silent": [10.0, -9.0, 0.4, 0.3], "base_blow": [5.0, -14.0, 1.4, 0.6]}
+const BASE_NEWS_IN_FIGHT := {"post_blow": [11.0, -9.0, 0.4, 0.3], "post_silent": [10.0, -9.0, 0.4, 0.3], "base_blow": [1.5, -14.0, 1.4, 0.6]}
 
 @rpc("authority", "reliable")
 func _team_news(snd: String, times: int) -> void:

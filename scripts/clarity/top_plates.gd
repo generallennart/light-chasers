@@ -67,7 +67,7 @@ static func rank_of(text: String) -> int:
 		return BOARD
 	if text.begins_with("YOUR STATION IS BROKEN") or text.contains(" BROKEN") or FirstBreak.is_line(text) or text.begins_with("LAST ") or text.begins_with("EMERGENCY JUMP"):
 		return LOSS
-	if ["SCOUTING: ", "FOUND in ", "FOUND: ", "CONTRACT DONE", "HOME: "].any(func(w): return text.begins_with(w)) or text.contains(" FINDS") or text.get_slice(" ", 1) == "·":   # "KERA · Red giant": where you came in
+	if ["SCOUTING: ", "FOUND in ", "FOUND: ", "CONTRACT DONE", "HOME: ", Roof.RAIDERS].any(func(w): return text.begins_with(w)) or text.contains(" FINDS") or text.get_slice(" ", 1) == "·":   # "KERA · Red giant": where you came in
 		return NEWS
 	if ANSWERS.any(func(w): return text.begins_with(w)) or text.begins_with("WRECK BLEW UP") or text.contains(" marked: "):
 		return REPLY
@@ -178,8 +178,8 @@ func say(text: String, rank: int, t: float, fight: bool, blocked := false) -> bo
 		else:
 			waiting.append(e)
 		return false
-	var in_line: bool = rank == NEWS and now.get("rank", -1) == NEWS and now.text != text   # one after another
-	if blocked or in_line or (rank == NEWS and core_of(now.get("text", "")) != "") or ((hush or tab or core_out or _yours_stands()) and rank == NEWS) or (rank == HINT and (hush or busy or alarm or fight)) or (fight and not _may_cut(e, t)):
+	var in_line: bool = rank == NEWS and now.get("rank", -1) == NEWS and now.text != text and not text.begins_with(Roof.RAIDERS)   # one after another
+	if blocked or in_line or (rank == NEWS and core_of(now.get("text", "")) != "") or ((hush or tab or core_out or _yours_stands(text)) and rank == NEWS) or (rank == HINT and (hush or busy or alarm or fight)) or (fight and not _may_cut(e, t)):
 		waiting.append(e)
 		return false
 	_put(e, t)
@@ -187,8 +187,9 @@ func say(text: String, rank: int, t: float, fight: bool, blocked := false) -> bo
 
 
 ## What happened to you or your ship stands: small news comes after it, not over it.
-func _yours_stands() -> bool:
-	return not now.is_empty() and now.rank <= OWN
+## Raiders at home don't wait for the line that explains an empty seat (QA, 29 Dec).
+func _yours_stands(text := "") -> bool:
+	return not now.is_empty() and now.rank <= OWN and not (text.begins_with(Roof.RAIDERS) and now.text.begins_with("ALONE ABOARD"))
 
 
 ## In a fight: taken, boarded and lost cut what is lower, or the same notice again.
@@ -281,7 +282,7 @@ func _step(t: float, fight: bool, blocked: bool) -> bool:
 			if w.rank == NEWS:
 				w.t0 += maxf(t - _step_t, 0.0)
 	_step_t = t
-	waiting = waiting.filter(func(e): return t - e.t0 < ((CORE_WAIT if core_out else NEWS_WAIT) if e.rank == NEWS else INF) and not _too_late(e, t))
+	waiting = waiting.filter(func(e): return t - e.t0 < ((CORE_WAIT if core_out or e.text.begins_with(Roof.RAIDERS) else NEWS_WAIT) if e.rank == NEWS else INF) and not _too_late(e, t))
 	if not aside.is_empty() and t >= aside.until:
 		aside = {}
 	var was: String = now.get("text", "")
@@ -306,7 +307,7 @@ func _step(t: float, fight: bool, blocked: bool) -> bool:
 	for i in waiting.size():
 		if clock_stands() and waiting[i].rank > BOARD:
 			continue
-		if (best < 0 or waiting[i].rank < waiting[best].rank) and not (fight and waiting[i].rank == NEWS) and not ((hush or tab or core_out or _yours_stands()) and waiting[i].rank == NEWS) and not (waiting[i].rank == HINT and (hush or busy or alarm or fight)):
+		if (best < 0 or waiting[i].rank < waiting[best].rank) and not (fight and waiting[i].rank == NEWS) and not ((hush or tab or core_out or _yours_stands(waiting[i].text)) and waiting[i].rank == NEWS) and not (waiting[i].rank == HINT and (hush or busy or alarm or fight)):
 			best = i
 	if best >= 0 and waiting[best].rank == NEWS and now.get("rank", -1) == NEWS:
 		best = -1

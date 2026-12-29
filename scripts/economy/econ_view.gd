@@ -154,6 +154,7 @@ func receive(data: Dictionary) -> void:
 			econ.rock_info[i].amount = amounts[i]
 	_update_rocks()
 	FieldPosts.receive(arena().ships, data)
+	Roof.receive(arena().ships, data)
 	if not _headless:
 		for id in arena().ships:
 			FabGear.show(arena().ships[id])
@@ -474,6 +475,13 @@ func pressed(done: bool) -> void:
 		Sfx.ui("deal_done", Sfx.level("deal_done") + 4.0)   # ui() takes 4 off
 	else:
 		Sfx.refused()
+
+
+@rpc("authority", "call_local", "reliable")
+func unnotice(text: String) -> void:
+	var ctl = econ.arena.controller
+	if ctl:
+		ctl.plates.drop(text)
 
 
 @rpc("authority", "call_local", "reliable")

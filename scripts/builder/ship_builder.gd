@@ -1928,8 +1928,12 @@ func _remove(p: Vector3i) -> void:
 	var a: Vector3i = _owner[p]
 	var sz := DesignLib.footprint(cells[a][0], cells[a][3])
 	_sfx("build_remove")
+	var kind := str(cells[a][0])
+	var skin: bool = _auto.has(a)
 	for k in _sym(a, sz, ""):
-		if not cells.has(k[0]):
+		# The copy goes with it, never another part that stands there: on the
+		# Vanguard a pod bay taken out took the reactor along (29 Dec).
+		if not cells.has(k[0]) or cells[k[0]][0] != kind or _auto.has(k[0]) != skin:
 			continue
 		# Taking away auto skin keeps the cell clear (suppress).
 		_do_op({"op": "suppress" if _auto.has(k[0]) else "remove", "at": k[0]})
@@ -7000,6 +7004,33 @@ func _as_designed_test() -> Array:
 		DesignLib.delete(design_name)
 	DesignLib._remote.erase("Selftest Theirs")
 	_refresh_lists()
+	# Mirror takes the copy away too, never a different part on the other side.
+	var was_mirror := mirror
+	mirror = true
+	for n in ["Vanguard", "Citadel", "Ranger"]:
+		_load(n)
+		var had := cells.duplicate()
+		for p in had:
+			if not cells.has(p) or had[p][0] in ["armor", "hull"]:
+				continue
+			_remove(p)
+			for q in had:
+				if not cells.has(q) and had[q][0] != had[p][0] and not _auto.has(q) and not had[q][0] in ["armor", "hull"]:
+					bad.append("%s: taking out %s at %s also took %s" % [n, had[p][0], p, had[q][0]])
+					break
+			_apply_design(DesignLib.get_design(n))
+			_rebuild()
+	_load("Dart")
+	var tw := cells.keys().filter(func(q): return cells[q][0].begins_with("thruster") and _mirror_of(q, DesignLib.footprint(cells[q][0], cells[q][3])) != q and cells.has(_mirror_of(q, DesignLib.footprint(cells[q][0], cells[q][3]))))
+	if tw.is_empty():
+		bad.append("no twin thrusters on the Dart to test")
+	else:
+		var other := _mirror_of(tw[0], DesignLib.footprint(cells[tw[0]][0], cells[tw[0]][3]))
+		var same: bool = cells[other][0] == cells[tw[0]][0]
+		_remove(tw[0])
+		if same and cells.has(other) and not _auto.has(other):
+			bad.append("Mirror left the thruster's twin standing")
+	mirror = was_mirror
 	_load("Ranger")   # one that brakes well
 	design_name = "My ranger"
 	for p in cells.keys():
