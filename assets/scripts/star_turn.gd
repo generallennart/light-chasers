@@ -15,10 +15,6 @@ static var _mesh: ArrayMesh
 static func show_on(centre: Node3D, turned: float) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
-	# Its words name the wind from the moment the wind eats ships.
-	for c in centre.get_children():
-		if c is Label3D and c.has_meta("star_reach"):
-			c.text = PhenomenaArt.STRANGE_WIND_LINE if turned >= 1.0 else PhenomenaArt.STAR_LINE
 	var stars: Array = centre.get_children().filter(func(c: Node) -> bool: return c.has_meta("star_r"))
 	for n: Node3D in stars:
 		var stone := n.get_node_or_null("Stone") as MeshInstance3D
