@@ -5150,17 +5150,6 @@ static func sign_room(fs: int) -> float:
 	return fs + 10.0
 
 
-## Danger by its form: an octagon with a "!", light edge, so it reads in grey too.
-static func draw_danger(c: CanvasItem, f: Font, mid: Vector2, r: float) -> void:
-	var pts := PackedVector2Array()
-	for k in 8:
-		pts.append(mid + Vector2.from_angle(PI / 8.0 + k * PI / 4.0) * r)
-	c.draw_colored_polygon(pts, Color(0.85, 0.12, 0.06))
-	pts.append(pts[0])
-	c.draw_polyline(pts, Color.WHITE, 2.0, true)
-	var fs := roundi(r * 1.45)
-	c.draw_string(f, mid + Vector2(-f.get_string_size("!", HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x * 0.5, fs * 0.36), "!", HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE)
-
 var page_warn: PageWarn   # what is about to hurt you, over every page
 
 ## How wide INCOMING may be, centred, before it meets a window beside it. All of
@@ -5186,7 +5175,7 @@ func _draw_incoming() -> void:
 		if k == 0:   # red letters were the dimmest on the screen without colour (vision, 29 Dec)
 			var r := fs * 0.5
 			var mid := Vector2(at.x + r + 1.0, at.y - fs * 0.36)
-			draw_danger(c, f, mid, r)
+			DangerSign.octagon(c, f, mid, r)
 			incoming_sign = Rect2(mid - Vector2(r, r), Vector2(r, r) * 2.0)
 			at.x += sign_room(fs)
 		draw_caps(c, f, at, lines[k], fs, Color.WHITE)

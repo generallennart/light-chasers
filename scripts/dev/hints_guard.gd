@@ -7290,6 +7290,10 @@ func _every_page() -> String:
 		await _snap("page_%s%s" % [row[0], "" if row[1] == "" else "_" + row[1].replace(" ", "_")])
 		var said := PageWarn.said
 		var r := PageWarn.said_rect
+		var form := PageWarn.said_sign
+		var burns: bool = mb.burns
+		await RenderingServer.frame_post_draw
+		var ink := _grey_light(get_viewport().get_texture().get_image(), Rect2(PageWarn.said_at, r.position.y + 4.0, r.end.x - PageWarn.said_at - 8.0, r.size.y - 8.0))
 		var news := Clarity.notice_now()
 		var under: Array = [_ctl._incoming_back, _ctl._volley_label].filter(func(c: Control) -> bool: return c.is_visible_in_tree() and (not c is Label or c.text != ""))
 		pages[row[0]][1].call()
@@ -7307,6 +7311,12 @@ func _every_page() -> String:
 			continue
 		if not said.begins_with(row[2]) or (" MORE" in said) != row[3]:
 			out = "%s: I read '%s'" % [what, said]
+		elif form != ("" if row[1] == "" else "triangle" if row[2].begins_with("THIS ROOM") else "octagon"):
+			out = "%s: the sign before '%s' is '%s'" % [what, said, form]
+		elif row[0] == "builder" and burns != ("fire" in row[1]):
+			out = "%s: the builder's strip shows the %s" % [what, "triangle" if burns else "octagon"]
+		elif row[1] != "" and ink < 0.9:   # letters in red were dim without colour (vision, 29 Dec)
+			out = "%s: the letters of '%s' are only %.2f bright in grey" % [what, said, ink]
 		elif not get_viewport().get_visible_rect().encloses(r) or not under.is_empty():
 			out = "%s: the line stands at %s, and %s behind the page" % [what, r, under]
 		elif news.intersects(r):
@@ -8212,18 +8222,21 @@ func _told_grey() -> String:
 	mark.position += plate.position
 	if not plate.encloses(mark):
 		return "the sign %s stands off INCOMING %s" % [mark, plate]
-	var sc: float = img.get_width() / get_viewport().get_visible_rect().size.x
-	var light := func(r: Rect2) -> float:   # the letters: the brightest fiftieth of the place
-		var all: Array = []
-		for y in range(int(r.position.y * sc), int(r.end.y * sc)):
-			for x in range(int(r.position.x * sc), int(r.end.x * sc)):
-				all.append(img.get_pixel(x, y).get_luminance())
-		all.sort()
-		return all[all.size() * 49 / 50]
-	var first: float = light.call(Rect2(mark.end.x + 4.0, plate.position.y + 6.0, plate.end.x - mark.end.x - 12.0, 26.0))
-	var under: float = light.call(Rect2(plate.position.x + 8.0, plate.position.y + 38.0, plate.size.x - 16.0, 18.0))
-	var signs: float = light.call(mark)
+	var first: float = _grey_light(img, Rect2(mark.end.x + 4.0, plate.position.y + 6.0, plate.end.x - mark.end.x - 12.0, 26.0))
+	var under: float = _grey_light(img, Rect2(plate.position.x + 8.0, plate.position.y + 38.0, plate.size.x - 16.0, 18.0))
+	var signs: float = _grey_light(img, mark)
 	print("[hints] INCOMING in grey: first line %.2f, second %.2f, sign %.2f" % [first, under, signs])
 	if first < under - 0.05 or signs < 0.8:
 		return "INCOMING in grey: first line %.2f, second %.2f, sign %.2f" % [first, under, signs]
 	return ""
+
+
+## How bright the writing in a place is without colour: its brightest fiftieth.
+func _grey_light(img: Image, r: Rect2) -> float:
+	var sc: float = img.get_width() / get_viewport().get_visible_rect().size.x
+	var all: Array = []
+	for y in range(int(r.position.y * sc), int(r.end.y * sc)):
+		for x in range(int(r.position.x * sc), int(r.end.x * sc)):
+			all.append(img.get_pixel(x, y).get_luminance())
+	all.sort()
+	return all[all.size() * 49 / 50] if not all.is_empty() else 0.0
