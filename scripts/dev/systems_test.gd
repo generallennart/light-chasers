@@ -1058,10 +1058,31 @@ func _first_match() -> void:
 	_check(got[1] == "" and [0, 1] in got[0].lanes and got[0].homes == [0, 1], "FIRST MATCH: its galaxy, one gate from home to home %s" % got[1])
 	_check(tut.COURSES.any(func(c): return str(c.id) == "first"), "FIRST MATCH is in the list of lessons")
 	var code := FileAccess.get_file_as_string("res://scripts/tutorial/drill_first.gd")
-	var ids := RegEx.create_from_string('"glance": "(\\w+)"').search_all(code).map(func(m): return m.get_string(1))
+	var ids := RegEx.create_from_string('"glance": "([^\"]+)"').search_all(code).map(func(m): return m.get_string(1))
 	Clarity.name_said("YOUR OUTPOST", Vector3(0, 0, 9000))
 	_check(Clarity.is_named("YOUR OUTPOST", Vector3(0, 40, 9000)) and not Clarity.is_named("YOUR OUTPOST", Vector3.ZERO) and not Clarity.is_named("JUMP GATE", Vector3(0, 0, 9000)), "a place the HUD names is not named again by a lesson, another one is")
 	var hud_named = load("res://scripts/tutorial/tutor_hud.gd")
+	# One count: the goal's number in its words is the one at the card's head.
+	var goal_steps := [{"text": "A match."}, {"text": "**#n  Fill** it."}, {"text": "**#n  Fly** home."}, {"text": "You won."}]
+	_check(range(4).map(func(k): return hud_named.with_count(goal_steps, k, 4)) == [["", "A match."], ["1 / 2", "**1  Fill** it."], ["2 / 2", "**2  Fly** home."], ["", "You won."]]
+		and hud_named.with_count([{"text": "One."}, {"text": "Two."}], 1, 2)[0] == "2 / 2", "a goal's number in the words is the one at the card's head")
+	_check(FileAccess.get_file_as_string("res://scripts/tutorial/drill_first.gd").count("\"**#n  ") == 8, "FIRST MATCH numbers its eight goals from that count")
+	# A goal shows only the cards it needs; THE YARD spells the yard page's own words.
+	_check(GlanceSheet.course_by_id("mining:stop,laser,collect").sheet.cards.size() == 3 and GlanceSheet.course_by_id("yard:dock").sheet.cards.size() == 1
+		and GlanceSheet.course_by_id("mining").sheet.cards.size() == 6, "a goal of FIRST MATCH shows only the cards of a sheet that it needs")
+	var yard_words := str(GlanceSheet.course_by_id("yard").sheet.cards)
+	var yard_page := FileAccess.get_file_as_string("res://scripts/economy/shipyard_panel.gd")
+	_check("Join Ranger as %s" % DesignLib.SEAT_NAMES.helm in yard_words and "\"Join %s as %s\"" in yard_page and "PRINT" in yard_words, "THE YARD spells the buttons as the yard's page does")
+	# A number and its unit stay on one line, in every card of every lesson.
+	var nb := String.chr(0xa0)
+	_check(GlanceSheet.keep_units("Inside 300 m their 2 guns, 25 s, 5.6 km. 3 ships") == "Inside 300%sm their 2 guns, 25%ss, 5.6%skm. 3 ships" % [nb, nb, nb], "a number and its unit never part on a lesson's card")
+	var card_hud: Control = hud_named.new()
+	card_hud._line = HFlowContainer.new()
+	card_hud._fill_line("Inside 300 m their tractor **waits 5 s** here")
+	var said: Array = card_hud._line.get_children().map(func(c): return c.text)
+	_check(said == ["Inside", "300%sm" % nb, "their", "tractor", "waits", "5%ss" % nb, "here"], "the card lays number and unit as one word: %s" % [said])
+	card_hud._line.free()
+	card_hud.free()
 	# A lesson's card never covers INCOMING or the aim ring, however long its text.
 	var keeps: Array[Rect2] = [Rect2(430, 148, 420, 62), Rect2(585, 238, 110, 110)]
 	var side_bad := []

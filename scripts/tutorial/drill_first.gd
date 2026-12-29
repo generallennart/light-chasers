@@ -306,8 +306,42 @@ func _solve_unload() -> void:
 	await until(_unloaded, 60.0)
 
 
+## Dev: --yard-guide=DIR saves the pictures of THE YARD's sheet (tools/guides/yard_shots.sh).
+func _yard_shots() -> String:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--yard-guide="):
+			return a.trim_prefix("--yard-guide=")
+	return ""
+
+
+func _snap_yard(what: String, wait: float) -> void:
+	await get_tree().create_timer(wait).timeout
+	tut.hud.visible = false
+	for _k in 3:
+		await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png("%s/%s.png" % [_yard_shots(), what])
+	tut.hud.visible = true
+
+
 func _solve_print() -> void:
+	var yard: Control = arena.economy.view.hud._yard
+	if _yard_shots() != "":
+		await _snap_yard("dock", 0.6)
+		yard.category = "Allrounder"
+		yard.selected = FIGHTER
+		yard._user_picked = true
+		yard.open()
+		await _snap_yard("pick", 1.0)
 	arena.economy.ask_print(FIGHTER)
+	if _yard_shots() != "":
+		await _snap_yard("wait", 9.0)
+		yard.visible = false
+		var rock: Vector3 = tut.lessons[1].rock_pos()   # off to the rocks meanwhile
+		await until(func(): aim_step(rock); return nose_off(rock) < 0.05, 12.0)
+		key(KEY_W, true)
+		await _snap_yard("wait_fly", 3.0)
+		key(KEY_W, false)
 	var got := [null]
 	await until(func():
 		for s in arena.ships.values():
@@ -315,6 +349,11 @@ func _solve_print() -> void:
 				got[0] = s
 		return got[0] != null, 120.0)
 	print("[first] %s printed, clock %.0f s" % [FIGHTER, _rules().clock])
+	if _yard_shots() != "" and got[0] != null:
+		await _snap_yard("parked", 2.0)
+		yard.open()
+		await _snap_yard("take", 1.0)
+		yard.visible = false
 	if got[0] != null:   # the yard's own button: "Take the parked spare"
 		arena.request_seat(got[0].ship_id, "helm")
 
@@ -463,35 +502,35 @@ func steps() -> Array:
 	return [
 		{"id": "intro", "card": true, "title": "FIRST MATCH",
 			"text": "A whole match, only shorter: one goal after another. You win when their Core has been in your vault long enough. If you don't know how, press F1, then Enter: a page of pictures shows it."},
-		{"id": "ore", "enter": _half_hold, "glance": "mining", "text": "**1  Fill your hold with ore.** Half of it is full already. Everything your team builds is paid with ore.",
+		{"id": "ore", "enter": _half_hold, "glance": "mining:stop,laser,collect", "text": "**#n  Fill your hold with ore.** Half of it is full already. Everything your team builds is paid with ore.",
 			"check": func(): return _full() >= 1.0, "progress": _full,
 			"marker": mine_act.rock_pos, "label": "ORE",
 			"solve": _solve_mine, "limit": 60.0},
-		{"id": "home", "glance": "mining", "text": "**2  Bring it home.** Ore in your Outpost belongs to the whole team.",
+		{"id": "home", "glance": "yard:dock", "text": "**#n  Bring it home.** Ore in your Outpost belongs to the whole team.",
 			"check": _unloaded,
 			"marker": func(): return _own_base().global_position, "label": "YOUR OUTPOST",
 			"solve": _solve_unload, "limit": 60.0},
-		{"id": "print", "glance": "building", "enter": func(): _worth0 = _worth(); _ship0 = my_ship().ship_id if my_ship() != null else 0,
-			"text": "**3  Spend it at your yard.** It prints ships: a %s takes %d s. Then fly it." % [FIGHTER, roundi(EconDefs.print_time(EconDefs.design_value(DesignLib.get_design(FIGHTER))))],
+		{"id": "print", "glance": "yard", "enter": func(): _worth0 = _worth(); _ship0 = my_ship().ship_id if my_ship() != null else 0,
+			"text": "**#n  Spend it at your yard.** It prints ships: a %s takes %d s. Then fly it." % [FIGHTER, roundi(EconDefs.print_time(EconDefs.design_value(DesignLib.get_design(FIGHTER))))],
 			"check": _armed,
 			"solve": _solve_print, "limit": 60.0},
-		{"id": "gate", "glance": "travel", "text": "**4  Fly to their system.** Their Core is there.",
+		{"id": "gate", "glance": "travel", "text": "**#n  Fly to their system.** Their Core is there.",
 			"check": _in_their_sys,
 			"marker": func(): return _gate(true) if not _in_their_sys() else null, "label": "JUMP GATE",
 			"solve": func(): await _solve_jump(true), "limit": 60.0},
-		{"id": "guard", "glance": "flying", "enter": _send_guard, "text": "**5  One ship guards it.** Break it, or get past it.",
+		{"id": "guard", "glance": "flying", "enter": _send_guard, "text": "**#n  One ship guards it.** Break it, or get past it.",
 			"check": _past_guard,
 			"marker": func(): return them().global_position if _in_their_sys() else _gate(true), "label": func(): return "THEIR OUTPOST" if _in_their_sys() else "JUMP GATE",
 			"solve": _solve_past, "limit": 60.0},
-		{"id": "core", "glance": "vault", "text": "**6  Take their Core.** This Outpost is SILENT: friends raided it. Alone you can't break one.",
+		{"id": "core", "glance": "vault", "text": "**#n  Take their Core.** This Outpost is SILENT: friends raided it. Alone you can't break one.",
 			"check": func(): return _theirs() == "carried",
 			"marker": func(): return part_world(them(), _vault(them())) if _in_their_sys() else _gate(true), "label": func(): return "THEIR VAULT" if _in_their_sys() else "JUMP GATE",
 			"solve": _solve_core, "limit": 90.0},
-		{"id": "carry", "glance": "match", "text": "**7  Carry it home.** Your ship took it over at the hole: climb back aboard. It slows you, and everyone knows who has it.",
+		{"id": "carry", "glance": "match", "text": "**#n  Carry it home.** Your ship took it over at the hole: climb back aboard. It slows you, and everyone knows who has it.",
 			"check": func(): return _theirs() == "captured",
 			"marker": _way_home, "label": func(): return "YOUR SHIP" if not _aboard_own() else "JUMP GATE" if _in_their_sys() else "YOUR OUTPOST",
 			"solve": _solve_home, "limit": 90.0},
-		{"id": "hold", "glance": "match", "enter": _send_back, "text": "**8  Keep it for %d s.** In a real match it is %d minutes. A red ship comes to take it back." % [int(HOLD), _minutes()],
+		{"id": "hold", "glance": "match", "enter": _send_back, "text": "**#n  Keep it for %d s.** In a real match it is %d minutes. A red ship comes to take it back." % [int(HOLD), _minutes()],
 			"check": func(): return _rules().winner != -2,
 			"solve": func(): await until(func(): return _rules().winner != -2, HOLD + 20.0), "limit": 60.0},
 		{"id": "won", "over": true, "text": "**You won.** In a real match nobody gives you goals, and their Outpost shoots back.",
