@@ -10297,6 +10297,8 @@ func scene_lookout() -> void:
 	await wait(8.0)
 	arena.economy.jumps_left[s.ship_id] = 2   # as in the ships a match begins with
 	_raid = {"haul": [], "ships": [], "fetch": []}
+	if _qa_opt("crew", "") != "":   # friends at my guns
+		_raid_people(s, false, int(_qa_opt("crew", "2")), 1.0)
 	get_tree().physics_frame.connect(_raid_haul)
 	var from: Vector3 = gx.jump_point(home, enemy if gx.route(enemy, home).size() == 1 else next)
 	var foes := []
@@ -10313,6 +10315,8 @@ func scene_lookout() -> void:
 	while now_s() - t0 < 600.0 and not at.has("warn" if warned else "hit"):
 		await get_tree().physics_frame
 	await wait(3.0)
+	while "--qa-stay" in OS.get_cmdline_user_args() and now_s() - t0 < 900.0 and not at.has("core"):   # nobody comes home
+		await get_tree().physics_frame
 	at.leave = roundi(now_s() - t0)
 	qa("lookout_leave", at)
 	while now_s() - t0 < 900.0 and s.alive and not at.has("core") and foes.any(func(f): return is_instance_valid(f) and f.alive):
@@ -10336,8 +10340,28 @@ func scene_lookout() -> void:
 		if not at.has("there"):
 			at.there = roundi(now_s() - t0)
 			qa("lookout_there", at.duplicate())
+		if not at.has("turned"):   # staged: the raider nearest to me turns on me, the others stay at the vault, as people would share it
+			at.turned = roundi(now_s() - t0)
+			var near: Array = foes.filter(func(f): return is_instance_valid(f) and f.alive)
+			near.sort_custom(func(p, q): return p.global_position.distance_to(ship().global_position) < q.global_position.distance_to(ship().global_position))
+			mr._bot_state[near[0].ship_id] = {"goal": "raid", "dest": ship().global_position, "base": ship().ship_id, "sys": home, "at": 1e9}
+		await _close_in(_m_threats(1500.0)[0], 350.0, 60.0)
 		await _m_fight(120.0)
 	qa("lookout_end", {"at": at, "me": s.alive, "hull": snappedf(s.health_fraction(), 0.01), "raiders_left": foes.filter(func(f): return is_instance_valid(f) and f.alive).size(), "outpost": snappedf(hb.health_fraction(), 0.01)})
+
+
+## Nose at a foe, W and SHIFT, no lock: the way a person closes the last kilometre.
+func _close_in(foe: Node, gap: float, secs: float) -> void:
+	var t0 := now_s()
+	key(KEY_W, true)
+	key(KEY_SHIFT, true)
+	while now_s() - t0 < secs and is_instance_valid(foe) and foe.alive and ship() != null and alive_on_ship() and foe.global_position.distance_to(ship().global_position) - foe.radius > gap:
+		steer_to(foe.global_position)
+		await get_tree().physics_frame
+	key(KEY_SHIFT, false)
+	key(KEY_W, false)
+	if ship() != null and is_instance_valid(foe):
+		qa("close_in", {"secs": snappedf(now_s() - t0, 0.1), "gap": roundi(foe.global_position.distance_to(ship().global_position)), "v": roundi(ship().velocity.length())})
 
 
 func _lookout_log(foes: Array, hb: Node, t0: float, at: Dictionary) -> void:
@@ -10348,8 +10372,15 @@ func _lookout_log(foes: Array, hb: Node, t0: float, at: Dictionary) -> void:
 		await get_tree().physics_frame
 		var t := roundi(now_s() - t0)
 		for f in foes:   # the crew sits down at the guns once the base is near (seated from the start the bot does not cruise)
-			if is_instance_valid(f) and f.alive and not f.has_meta("dev_people") and f.global_position.distance_to(hb.global_position) < 3000.0:
+			if not is_instance_valid(f) or not f.alive or f.has_meta("dev_people") or f.global_position.distance_to(hb.global_position) > 3000.0:
+				continue
+			if not f.has_meta("qa_near"):
+				f.set_meta("qa_near", now_s())
+			elif now_s() - float(f.get_meta("qa_near")) > 20.0:   # staged: bots crawl the last 2 km for two minutes, people boost them in 20 s
+				var way: Vector3 = (f.global_position - hb.global_position).normalized()
+				f.global_position = hb.global_position + way * (900.0 + hb.radius) + way.cross(Vector3.UP).normalized() * 120.0 * (foes.find(f) - 1)
 				_raid_people(f, true, 9, 1.0)
+				qa("lookout_raider_near", {"at_s": t, "n": foes.find(f)})
 		if not at.has("warn") and (Engine.get_physics_frames() % 40 == 0 and _screen_words().any(func(w): return "RAIDERS AT HOME" in w) or "RAIDERS AT HOME" in str(ctl()._notice.text) or arena.economy.roof != null and arena.economy.roof._raids.get(hb.ship_id, {}).get("told", false)):
 			at.warn = t
 			qa("lookout_warned", {"at_s": t, "text": str(ctl()._notice.text)})
