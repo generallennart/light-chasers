@@ -9522,7 +9522,8 @@ func _change_page() -> String:
 func _change_over(page: Control, yard: Node, id: int) -> String:
 	var me: int = multiplayer.get_unique_id()
 	arena._put_in_seat(1, _me.ship_id, "helm")
-	_me.global_position = arena.ships[id].global_position + (arena.ships[id].global_position - yard.global_position).normalized() * 45.0
+	var there: Vector3 = arena.ships[id].global_position - yard.global_position   # beside it, not further out: earlier parts leave ships at the dock
+	_me.global_position = yard.global_position + there.rotated(Vector3.UP, minf(45.0 / there.length(), 1.0))
 	_me.velocity = Vector3.ZERO
 	var foe: Node = await _foe("Ranger", _me.global_position + Vector3(0, 0, -400))
 	for o in [foe, _me, arena.ships[id]]:
