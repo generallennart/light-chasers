@@ -1,0 +1,37 @@
+name: Long match, functions
+
+# What whole bot matches weigh, minute by minute (measuring branch, not for merging).
+on:
+  push:
+    branches: [long-match-profile]
+env:
+  GODOT_VERSION: 4.7.1
+jobs:
+  long:
+    name: long ${{ matrix.teams }} teams, map ${{ matrix.seed }} ${{ matrix.friend }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        include:
+          - {seed: 7, teams: 4, friend: "functions"}
+          - {seed: 9, teams: 4, friend: "functions"}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Godot
+        run: |
+          base=https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable
+          curl -sSL -o godot.zip "$base/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          unzip -q godot.zip
+          sudo mv Godot_v${GODOT_VERSION}-stable_linux.x86_64 /usr/local/bin/godot
+          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb libgl1-mesa-dri >/dev/null
+          rm godot.zip
+      - run: godot --headless --path . --import > /dev/null 2>&1 || true
+      - run: timeout 20000 tools/long_profile.sh godot out ${{ matrix.seed }} ${{ matrix.teams }} 75 || true
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: prof-${{ matrix.teams }}-${{ matrix.seed }}
+          path: out
