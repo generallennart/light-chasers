@@ -6685,7 +6685,7 @@ func _no_command() -> String:
 	var lost_key: String = str(_ctl.walk_info.get("acts", []))
 	own.ghost[deck] = 0
 	own.lost[deck] = 0
-	if not "is LOST" in lost_said or "Go there" in lost_said or not "MAN GUN 3, it fires while you sit at it" in lost_key:
+	if not "is LOST" in lost_said or "Go there" in lost_said or not "MAN GUN 3, all 2 guns fire while you sit there" in lost_key:
 		return "the deck is lost for good: %s, beside GUN 3 %s" % [lost_said, lost_key]
 	dead[desk] = true
 	await _wait(2.0)
