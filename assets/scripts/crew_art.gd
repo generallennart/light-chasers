@@ -70,13 +70,43 @@ static func _ink(team: int) -> StandardMaterial3D:
 
 static func _outline(mi: MeshInstance3D, ink: Material, margin := 0.018) -> void:
 	if not _outlines.has(mi.mesh):
-		_outlines[mi.mesh] = mi.mesh.create_outline(margin)
+		_outlines[mi.mesh] = Coarser.of(ink_shell(mi.mesh, margin))
 	var o := MeshInstance3D.new()
 	o.name = "ink"
 	o.mesh = _outlines[mi.mesh]
 	o.material_override = ink
 	o.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.add_child(o)
+
+
+## Mesh.create_outline, right way round. It takes some shapes for inside out
+## (a player's thighs) and then lays the ink over the part like paint, inward
+## and facing you: those are made outward again and turned.
+static func ink_shell(of: Mesh, margin: float) -> Mesh:
+	var m := of.create_outline(margin)
+	if m == null or _room(m) >= 0.0:
+		return m
+	var a := of.create_outline(-margin).surface_get_arrays(0)
+	var idx: PackedInt32Array = a[Mesh.ARRAY_INDEX]
+	for k in range(0, idx.size(), 3):
+		var was := idx[k]
+		idx[k] = idx[k + 1]
+		idx[k + 1] = was
+	a[Mesh.ARRAY_INDEX] = idx
+	var out := ArrayMesh.new()
+	out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
+	return out
+
+
+## Six times the room inside; below 0 when its faces look out, not in.
+static func _room(m: Mesh) -> float:
+	var a := m.surface_get_arrays(0)
+	var at: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+	var idx: PackedInt32Array = a[Mesh.ARRAY_INDEX]
+	var sum := 0.0
+	for k in range(0, idx.size(), 3):
+		sum += at[idx[k]].dot(at[idx[k + 1]].cross(at[idx[k + 2]]))
+	return sum
 
 
 ## race: Skill.RACES key; every race has the same parts and sockets, so poses
@@ -135,6 +165,7 @@ static func avatar(team: int, race := "human") -> Dictionary:
 			node.add_child(mi)
 			if suf in ["", "__p"]:
 				_outline(mi, ink)
+			mi.mesh = Coarser.of(mi.mesh)   # after its outline: that one is made from the full shape
 	if race in LONG_ARMS:
 		_add_guides(out)
 	if race == "mate":
