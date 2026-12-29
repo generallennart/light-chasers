@@ -1541,9 +1541,10 @@ static func scrip_text(scrip: float, tab: bool) -> String:
 
 
 ## In a fight a print's progress goes: it lay across the locked target (a raid
-## filmed on 25 Dec). It is back when the fight is over, and with Tab.
+## filmed on 25 Dec). It is back when the fight is over, and with Tab. It makes
+## room for "2 PIRATES CLOSING" too: that lay half over it and the target window.
 static func print_hushed(yard_open: bool) -> bool:
-	return Clarity.fight_now and not (Clarity.informed or yard_open)
+	return (Clarity.fight_now or not Closing.shown.is_empty()) and not (Clarity.informed or yard_open)
 
 
 func _draw_jobs_and_notices(snap: Dictionary, team: int) -> void:

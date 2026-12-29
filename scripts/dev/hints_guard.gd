@@ -86,7 +86,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _too_far, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _empty_seats, _news_bright, _gate_named, _gun_window, _one_page, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _calm, _calm_tile, _heading, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _lone_raid, _closes, _gas_flash, _arrives, _jumped, _dies]:   # the ones that move the ship away last
+	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _too_far, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _empty_seats, _news_bright, _gate_named, _gun_window, _one_page, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _calm, _calm_tile, _heading, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _lone_raid, _closes, _gas_flash, _one_gate, _arrives, _jumped, _dies]:   # the ones that move the ship away last
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -1944,6 +1944,42 @@ func _news_bright() -> String:
 	elif out == "" and t > 0.35:
 		out = "the news leaves as a grey line for %.2f s" % t
 	await _leave(was)
+	return out
+
+
+## The way home with their Core leads through a gate: its way mark names it, and
+## "JUMP > X" does not stand beside it; every other gate keeps its name.
+func _one_gate() -> String:
+	var g: Node = arena.galaxy
+	var rules: Node = arena.match_rules
+	var team := int(_me.team)
+	var foe: Node = rules.home_base(1 - team)
+	var was: Dictionary = rules.cores[1 - team].duplicate(true)
+	var sys := int(foe.system)
+	var to: int = g.route(sys, int(rules.home_base(team).system))[0]
+	var place := [Transform3D.IDENTITY]
+	_hold = func() -> void:
+		_me.velocity = Vector3.ZERO
+		_me.system = sys
+		_me.global_transform = place[0]
+	rules.cores[1 - team].merge({"state": "carried", "carrier": _me.ship_id, "holder": -1}, true)
+	var out := ""
+	for link: int in g.system(sys).links:
+		var gate: Vector3 = g.jump_point(sys, link)
+		var way: Vector3 = (gate - g.system(sys).offset).normalized().cross(Vector3.UP).normalized()
+		place[0] = Transform3D(Basis.looking_at(-way.rotated(Vector3.UP, 0.12), Vector3.UP), gate + way * 9000.0)
+		await _wait(2.5)
+		var names: Array = g._flat_labels.map(func(it: Array) -> String: return it[0])
+		await _snap("one_gate_%s" % ("home" if link == to else "other%d" % link))
+		var marked: bool = Clarity.way_gate == g.system(to).name and Engine.get_process_frames() - Clarity.way_gate_frame <= 3
+		var named: bool = names.any(func(n: String) -> bool: return n.begins_with("JUMP > %s" % g.system(link).name))
+		print("[gate] towards %s (home leads through %s): way mark %s, own name %s" % [g.system(link).name, g.system(to).name, marked, named])
+		if out == "" and link == to and not marked:
+			out = "the way home has no mark on its gate"
+		elif out == "" and named != (link != to):
+			out = "the gate to %s: own name %s, home leads through %s" % [g.system(link).name, named, g.system(to).name]
+	rules.cores[1 - team] = was
+	_hold = Callable()
 	return out
 
 
