@@ -25,6 +25,8 @@ has another one.
   guns, point defence and pods.
 - P chooses what stays on when the crew is short; each press now says which
   choice is on.
+- SLEEPING STARS: small dark stars near rich ore. Shots at one, or time, wake
+  it: its flare is called and counted before it comes, then its light shows you.
 - FULL SCREEN from the start. F11 or Alt+Enter changes to a window and back.
 - An emergency jump that charges leaves your boost alone: run while it charges.
 - Names in space come out of a fog one after another, dangers first. News at the
