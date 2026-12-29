@@ -1050,16 +1050,26 @@ static func _drive_key(m: Dictionary, frac: float, online: bool, now: float) -> 
 		p = 0.08 if r < 0.25 else (0.35 if r < 0.4 else 0.6)
 	else:
 		p = 1.0 + float(k.pulse) * sin(now * 1.6)
+	# The machine's own light sinks with the room's lamps: a ship in a fight,
+	# thin air. It is most of the light on a floor, and used to hide both.
+	p *= float(m.get("room_light", 1.0))
 	light.light_energy = float(k.energy) * p
 	var c: Color = k.col
 	(k.mat as StandardMaterial3D).albedo_color = Color(c.r, c.g, c.b, float(k.glow_a) * clampf(p, 0.0, 1.3))
 	# Smoke wisp over the hero while damaged or broken.
 	var hurt := frac < 0.5
 	var wisp: Node3D = (m.root as Node3D).get_node_or_null("Wisp")
+	if hurt and wisp != null and wisp.get_meta("heavy") != (frac <= 0.0):
+		wisp.name = "OldWisp"   # damaged first, broken now: it kept the thin one
+		wisp.queue_free()
+		wisp = null
 	if hurt and wisp == null:
 		wisp = _wisp(frac <= 0.0)
 		wisp.name = "Wisp"
-		wisp.position = Vector3(light.position.x, 1.25, light.position.z)   # out of the top, not inside the machine
+		wisp.set_meta("heavy", frac <= 0.0)
+		# Out of the top, not inside the machine; a damaged one's beside the
+		# plate and the bar over it, which would hide so little smoke.
+		wisp.position = Vector3(light.position.x + (0.0 if frac <= 0.0 else 0.75), 1.25, light.position.z)
 		(m.root as Node3D).add_child(wisp)
 	if wisp != null:
 		wisp.visible = hurt
@@ -1069,7 +1079,7 @@ static func _drive_key(m: Dictionary, frac: float, online: bool, now: float) -> 
 static func _wisp(heavy: bool) -> Node3D:
 	var w := CPUParticles3D.new()
 	w.local_coords = true
-	w.amount = 22 if heavy else 14
+	w.amount = 22 if heavy else 18
 	w.lifetime = 2.6
 	w.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
 	w.emission_sphere_radius = 0.15
@@ -1078,8 +1088,8 @@ static func _wisp(heavy: bool) -> Node3D:
 	w.gravity = Vector3(0, 0.35, 0)
 	w.initial_velocity_min = 0.2
 	w.initial_velocity_max = 0.35
-	w.scale_amount_min = 1.2 if heavy else 0.9
-	w.scale_amount_max = 2.0 if heavy else 1.5
+	w.scale_amount_min = 1.2 if heavy else 1.0
+	w.scale_amount_max = 2.0 if heavy else 1.6
 	var grow := Curve.new()   # a thread at the machine, wider as it goes up
 	grow.add_point(Vector2(0, 0.4))
 	grow.add_point(Vector2(1, 1.0))
