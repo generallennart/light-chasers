@@ -25,12 +25,12 @@ const COST_STAR := 60.0            # by the star or between a pair: only to get 
 const COST_NEAR := 3.0             # next to a blocked cell: keep a margin where there is room
 ## Plate words: round what is ahead, or out of what you are in (a ring, a
 ## disc and a wind only slow a ship that is already inside).
-const ROUND := {"dust": "around the dust", "soot": "around the soot"}
-const OUT := {"dust": "out of the dust", "soot": "out of the soot", "ring": "out of the rock ring",
+const ROUND := {"dust": "around the dust", "soot": "around the soot", "nebula": "around the nebula"}
+const OUT := {"nebula": "out of the nebula", "dust": "out of the dust", "soot": "out of the soot", "ring": "out of the rock ring",
 	"belt": "out of the asteroid belt", "torn": "out of the debris", "shards": "out of the shattered belt", "split": "out of the planet's rock",
 	"disc": "out of the burning disc", "wind": "out of the stellar wind", "arm": "out of the dust arm", "dust_ring": "out of the dust ring", "field": "out of the magnetic field", "tail": "out of the glowing nebula", "gas_ring": "out of the glowing nebula", "gas_disc": "out of the sun's gas disc"}
 ## The region's name in the stop and crawl lines (same kind as the plate).
-const NAME := {"dust": "dust", "soot": "soot", "ring": "rock ring", "belt": "asteroid belt", "torn": "debris of a torn planet",
+const NAME := {"nebula": "nebula", "dust": "dust", "soot": "soot", "ring": "rock ring", "belt": "asteroid belt", "torn": "debris of a torn planet",
 	"shards": "shattered belt", "split": "rock of a broken planet", "disc": "burning disc", "wind": "stellar wind", "arm": "dust arm", "dust_ring": "dust ring", "field": "magnetic field", "tail": "glowing nebula", "gas_ring": "glowing nebula", "gas_disc": "gas disc of a sun"}
 
 static var active := false
@@ -42,6 +42,7 @@ static var goal := Vector3.ZERO    # world: where the way leads
 static var goal_kind := ""         # goal / gate / out
 static var path: Array = []        # world points, ship first (map line)
 static var sys_id := -1
+static var no_way := false         # a nebula holds you, and round it is not quicker
 static var _next := 0.0
 static var _crawl_t := -1.0
 static var _off_t := -1.0
@@ -66,6 +67,8 @@ static func plate() -> String:
 
 ## Status line while the cruise crawls (the stop has its own note).
 static func crawl_line() -> String:
+	if no_way and Defs.game_time() - _seen_in <= 1.0:
+		return "CRUISE SLOWED: nebula. No quicker way round"
 	if not active or not crawl or Defs.game_time() - _seen_in > 1.0:
 		return ""   # out of it: the arrow may still lead round, but nothing slows you
 	return "CRUISE SLOWED: %s. Clear way: follow the arrow" % NAME.get(kind, kind)
@@ -75,6 +78,7 @@ static func clear() -> void:
 	active = false
 	kind = ""
 	crawl = false
+	no_way = false
 	path = []
 
 
@@ -109,6 +113,8 @@ static func why(g, ship: Node) -> Array:
 		k = "wind"
 	elif MagField.at(sy, local):
 		k = "field"
+	elif _nebula_at(sy, local):
+		k = "nebula"
 	if k == "":
 		_crawl_t = -1.0
 		return ["", false]
@@ -139,6 +145,12 @@ static func _still_following(ship: Node, now: float) -> bool:
 	return _off_t < 0.0 or now - _off_t < OFF_WAY
 
 
+## Inside a glowing, dark or charged cloud: it holds the cruise at its slowest,
+## and nothing said so (a pilot spent five minutes in one, 28 Dec).
+static func _nebula_at(sy: Dictionary, local: Vector3) -> bool:
+	return sy.type != "tangle" and GalaxyGen.cloud_at(sy, local)
+
+
 static func _stand_kind(f: Dictionary) -> String:
 	return "split" if f.has("split") else "torn" if f.get("torn", false) else ("shards" if f.has("shards") else "belt")
 
@@ -157,6 +169,8 @@ static func blocked(g, k: String, sy: Dictionary, sid: int, local: Vector3, t: f
 			return not Phenomena.burn_ring_at(sy, local).is_empty()
 		"wind":
 			return Phenomena.in_shell_wind(sy, local)
+		"nebula":
+			return _nebula_at(sy, local)
 		"arm", "dust_ring", "gas_ring", "gas_disc":
 			return WindArm.arm_at(sy, local, t) > 0.3
 	return false
@@ -206,6 +220,8 @@ static func update(arena: Node, ship: Node, hud = null, force := false) -> void:
 	var off: Vector3 = sy.offset
 	var local: Vector3 = ship.global_position - off
 	var t: float = g.phenomena.clock() if g.get("phenomena") else 0.0
+	if no_way and kind == w[0] and sys_id == sid and not force and now < _next:
+		return
 	if active and kind == w[0] and sys_id == sid and not force:
 		# Close to the turning point: on to the next one (no wait).
 		if (point - ship.global_position).length() < NEXT_M and path.size() > 2:
@@ -236,6 +252,18 @@ static func update(arena: Node, ship: Node, hud = null, force := false) -> void:
 	var pts := _route(g, sid, sy, local, gpos, t)
 	for i in pts.size():
 		pts[i] = Vector3(pts[i].x, local.y, pts[i].z)
+	# A nebula may be crossed on purpose (nobody sees far in it), and often it is
+	# the quicker way: an arrow only where going round saves time.
+	var worth := kind != "nebula" or saves(sy, pts, 0.95 if active and not no_way else 0.8)
+	if not worth and inside:
+		var seen_in := _seen_in
+		clear()
+		kind = "nebula"
+		sys_id = sid
+		_seen_in = seen_in
+		no_way = true
+		return
+	no_way = false
 	var best := 1
 	if (pts[1] as Vector3).distance_to(local) < NEXT_M and pts.size() > 2:
 		best = 2
@@ -244,6 +272,29 @@ static func update(arena: Node, ship: Node, hud = null, force := false) -> void:
 	for i in range(best, pts.size()):
 		path.append((pts[i] as Vector3) + off)
 	active = true
+
+
+## Roughly how long a way takes: slow through what holds a cruise; in the open as
+## bots flew it (216 legs, 29 Dec 2026), corners and all.
+const SLOW_MS := 800.0
+static func saves(sy: Dictionary, pts: Array, share := 0.8) -> bool:
+	return _secs(sy, pts) < _secs(sy, [pts[0], pts[-1]]) * share - 5.0
+
+
+static func _secs(sy: Dictionary, pts: Array) -> float:
+	var held := 0.0
+	var free := 0.0
+	for i in range(1, pts.size()):
+		var a: Vector3 = pts[i - 1]
+		var d := a.distance_to(pts[i])
+		var n := maxi(int(d / _cell(sy) * 2.0), 1)
+		for k in n:
+			var c := _to_cell(sy, a.lerp(pts[i], (k + 0.5) / n))
+			if _mask[c.y * N + c.x] == 1:
+				held += d / n
+			else:
+				free += d / n
+	return held / SLOW_MS + 3.15 * pow(free / 1000.0, 0.907) * pow(GalaxyGen.radius_of(sy) / 1000.0, -0.449)
 
 
 ## The grid of a system: 1 where any region holds a cruise (all kinds, so a
@@ -290,6 +341,8 @@ static func kinds_in(sy: Dictionary) -> Array:
 			k = _stand_kind(f)
 		elif f.get("shell", false):
 			k = "wind"
+		elif CloudShape.is_cloud(f) and f.has("pos") and not f.has("orbit") and not f.has("motion") and str(f.kind) != "radiation_belt":
+			k = "nebula"
 		if k != "" and not k in out:
 			out.append(k)
 	return out
