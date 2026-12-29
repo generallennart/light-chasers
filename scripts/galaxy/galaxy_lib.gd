@@ -161,7 +161,7 @@ static func clean(data: Variant) -> Array:
 		var at := _int(h, -1)
 		if at < 0 or at >= n:
 			return bad.call("a team has no home")
-		if not Gen.ST.home_ok(out.systems[at].type, int(out.homes_rule) >= Gen.HOMES_RULE):
+		if not Gen.ST.home_ok(out.systems[at].type, int(out.homes_rule) >= 2):
 			return bad.call("%s (%s) is too deadly for a home" % [out.systems[at].name, Gen.TYPES[out.systems[at].type].name])
 		out.homes.append(at)
 	out["teams"] = teams
