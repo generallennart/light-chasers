@@ -10271,6 +10271,7 @@ func _every_page() -> String:
 	_hold = func() -> void:
 		s.velocity = Vector3.ZERO
 		s.global_position = at[0]
+		arena.galaxy.phenomena._alerts.clear()   # (nor one told before this part began)
 		for k in arena.galaxy.phenomena._events:   # the star's own flare says nothing in between: the Exchange may stand beside any star
 			var ev: Dictionary = arena.galaxy.phenomena._events[k]
 			if float(ev.get("next", INF)) < arena._time + 120.0:
