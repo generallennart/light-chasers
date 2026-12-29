@@ -94,8 +94,9 @@ const GUN_SIDES := {"l": ["gun3", "front"], "r": ["gun4", "front"]}
 ## frigate and no three corvettes came through. Until then there were two, walled
 ## in on the crew deck, and level with the base neither bore on anybody. The two
 ## under its middle look straight down and swing less (Defs "arc_down"): with two
-## guns on it, a lone corvette that mends sat 200 m below unhurt (QA, 28 Dec). The layer of hull there holds the halves
-## together when the crew deck is shot through beside the vault (crew, 29 Dec).
+## guns on it, a lone corvette that mends sat 200 m below unhurt (QA, 28 Dec). The layer of
+## hull there holds the halves together when the crew deck is shot through beside the
+## vault (crew, 29 Dec): two wide in the middle was not enough.
 const HEAVY := {"1": ["gun1", "front"], "2": ["gun2", "front"], "3": ["gun1", "back"], "4": ["gun2", "back"], "5": ["gun2", "back"], "6": ["gun1", "down"], "7": ["gun2", "down"]}
 const FACINGS := {"f": "front", "b": "back", "l": "left", "r": "right"}
 
@@ -105,10 +106,10 @@ const LAYERS := {
 	-1: [
 		". . . . . . . . . . . . L2. ",
 		". . . h h h h h h h . . . . ",
-		". . . . . . h h . . . . . . ",
+		". . . . h h h h h h . . . . ",
 		". . . . L6. h h L7. . . . . ",
 		". . . . . . h h . . . . . . ",
-		". . . . . . h h . . . . . . ",
+		". . . . h h h h h h . . . . ",
 		". . . h h h h h h h . . . . ",
 		". . . h h h h h h h . . L4. ",
 		". . . . . . . . . . . . . . ",
