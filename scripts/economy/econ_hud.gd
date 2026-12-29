@@ -1475,7 +1475,8 @@ func _draw() -> void:
 	# globe stands under these rows and would hop with every shot.
 	if Clarity.incoming_now.has_area() or Clarity.incoming_keep.has_area():
 		income = []
-		waits = ""
+		if Clarity.informed or not snap.get("lost_income", {}).has(team):   # (income going to waste stays on the short plate; with TAB the amber count says it)
+			waits = ""
 	if not income.is_empty():
 		rows += 1   # Scrip gets a row of its own
 	if waits != "":

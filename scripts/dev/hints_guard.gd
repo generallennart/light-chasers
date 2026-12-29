@@ -3698,7 +3698,7 @@ func _ship_ready() -> String:
 	_ctl.goal_read = 99.0   # how the match is won has been read: lines take turns, here only this one counts
 	_ctl.alone_said[_me.ship_id] = true
 	_ctl.plates.waiting.clear()
-	_ctl.plates.drop(Objectives.WIN)
+	_ctl.plates.now = {}   # YOU ARE, right after the start
 	for way in ["page", "helm"]:
 		econ.prints.clear()
 		econ.set_materials(yard, {"ferrite": 3000.0, "volatiles": 900.0})
@@ -7999,8 +7999,16 @@ func _dock_words() -> String:
 	await _wait(0.6)
 	y.open()
 	var out := ""
+	y.category = "Offensive"
+	y._user_picked = true
+	y.selected = y._designs("Offensive")[0]
+	for _k in 40:
+		if y._facts.has("Dart"):
+			break
+		await _wait(0.1)
+	var dart := float(y._quote_of(_me.team, "Dart").cost.ferrite)   # (its price is another on another home)
 	for rich: bool in [false, true]:
-		econ.set_materials(econ.team_bases(_me.team)[0], {"ferrite": 1100.0 if rich else 500.0, "volatiles": 100.0})   # poor: enough for a Dart, not for a Mallet
+		econ.set_materials(econ.team_bases(_me.team)[0], {"ferrite": 1100.0 if rich else dart + 10.0, "volatiles": 100.0})
 		y.category = "Offensive"
 		y._user_picked = true
 		y.selected = y._designs("Offensive")[0]
