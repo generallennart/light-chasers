@@ -1019,7 +1019,7 @@ func _draw() -> void:
 				if covered and _project(i, hover_ship.global_transform * hover_ship.cell_pos(hit_tile)) != null:
 					boxes.append(Rect2(_project(i, hover_ship.global_transform * hover_ship.cell_pos(hit_tile)) - Vector2(r, r), Vector2(r, r) * 2.0))
 				var frac: float = hover_ship.hp[hover_tile] / hover_ship.max_hp[hover_tile]
-				var note := "click: fire   right click: declare for crew"
+				var note := "click: fire   right click: mark for crew"
 				if covered:
 					note = "COVERED from where you are: hits %s first" % Clarity.part_name(hover_ship.types[hit_tile]).to_upper()
 				if hit_shield:

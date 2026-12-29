@@ -78,6 +78,9 @@ func _ready() -> void:
 		if a.begins_with("--off="):   # dev: a match without these (passive_money,...); the host's word reaches every client
 			for k in a.trim_prefix("--off=").split(",", false):
 				settings[k] = false
+		if a.begins_with("--on="):    # dev: the same the other way (contract_board)
+			for k in a.trim_prefix("--on=").split(",", false):
+				settings[k] = true
 	multiplayer.peer_connected.connect(_on_peer_connected)
 	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
 	multiplayer.connected_to_server.connect(_on_connected_to_server)

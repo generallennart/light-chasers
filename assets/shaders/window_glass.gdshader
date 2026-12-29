@@ -1,8 +1,9 @@
 // Outside of a room window (WindowSlots). COLOR.r = room powered. Pale warm
 // white, low and steady (never orange, never flickering: not fire); dark glass
-// when unpowered; the glow fades out by distance (no "lit ship" tell at 300 m).
+// when unpowered; the glow fades out by distance (no "lit ship" tell at 300 m;
+// a base may show its windows further, WindowSlots). Clouds hide them as they hide the hull.
 shader_type spatial;
-render_mode unshaded, cull_disabled, fog_disabled;
+render_mode unshaded, cull_disabled;
 
 uniform float glow_near = 40.0;
 uniform float glow_far = 160.0;
