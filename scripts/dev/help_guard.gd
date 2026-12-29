@@ -267,7 +267,11 @@ func _tests() -> Dictionary:
 		"up / down": [func() -> Variant: return _me.velocity.y, 0.9], "over / under": [func() -> Variant: return _me.velocity.y, 0.9],
 		"closer / farther": [func() -> Variant: return _me.velocity.z, 0.9], "around it": [func() -> Variant: return _me.velocity.x, 0.9],
 		"lock on": [func() -> Variant: return _ctl.pilot_locked(), 0.1], "let go": [func() -> Variant: return _ctl.pilot_locked(), 0.1],
-		"look round": [func() -> Variant: return _ctl._split._cams[0].global_basis.z, 0.1], "all guns fire at": [func() -> Variant: return _me.target_id, 0.1, func() -> void:
+		"all guns go for": [func() -> Variant: return [_me.target_id, _me.target_module], 0.1, func() -> void:
+			var to: Vector3 = (foe.global_position - _ctl._split._cams[0].global_position).normalized()
+			_ctl._head_yaw = atan2(-to.x, -to.z)
+			_ctl._head_pitch = asin(to.y)],
+		"look closer": [func() -> Variant: return _ctl.base_lens, 0.1], "look round": [func() -> Variant: return _ctl._split._cams[0].global_basis.z, 0.1], "all guns fire at": [func() -> Variant: return _me.target_id, 0.1, func() -> void:
 			var to: Vector3 = (foe.global_position - _me.global_position).normalized()
 			_ctl._head_yaw = atan2(-to.x, -to.z)
 			_ctl._head_pitch = asin(to.y)],
@@ -372,7 +376,7 @@ func _at_hole() -> void:
 
 func _events_of(cap: String) -> Array:
 	var c := cap.trim_prefix("HOLD ")
-	if c in ["MOUSE", "CLICK", "RIGHT CLICK", "MIDDLE CLICK"]:
+	if c in ["WHEEL", "MOUSE", "CLICK", "RIGHT CLICK", "MIDDLE CLICK"]:
 		return [c]
 	return Array(c.replace("/", " ").split(" ", false)).map(func(w: String) -> int: return OS.find_keycode_from_string(w.capitalize()))
 
@@ -398,7 +402,7 @@ func _put(e: Variant, down: bool) -> void:
 			await get_tree().process_frame
 	else:
 		var b := InputEventMouseButton.new()
-		b.button_index = {"CLICK": MOUSE_BUTTON_LEFT, "RIGHT CLICK": MOUSE_BUTTON_RIGHT, "MIDDLE CLICK": MOUSE_BUTTON_MIDDLE}[e]
+		b.button_index = {"WHEEL": MOUSE_BUTTON_WHEEL_UP, "CLICK": MOUSE_BUTTON_LEFT, "RIGHT CLICK": MOUSE_BUTTON_RIGHT, "MIDDLE CLICK": MOUSE_BUTTON_MIDDLE}[e]
 		b.position = mid
 		b.pressed = down
 		Input.parse_input_event(b)

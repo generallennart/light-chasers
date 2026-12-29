@@ -1138,7 +1138,8 @@ func _draw_take(r: Rect2, me: Dictionary) -> void:
 			_t(Vector2(end, b.position.y + 18), why, ink, 13)
 			end -= 14.0
 		if row.ids.size() > 1:
-			var many := "%d of these" % row.ids.size()
+			var docked: bool = row.ids.all(func(id: int) -> bool: return econ().docked_base(arena.ships[id]) != null)
+			var many := ("%d at the dock" if docked else "%d of these") % row.ids.size()
 			end -= _font.get_string_size(many, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
 			_t(Vector2(end, b.position.y + 18), many, soft, 12)
 			end -= 14.0

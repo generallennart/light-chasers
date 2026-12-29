@@ -8,8 +8,8 @@ class_name KeyWords
 const FLY := [["MOUSE", "move to turn"], ["W S", "speed"], ["A D", "turn"], ["Q E", "up / down"], ["RIGHT CLICK", "lock on"]]
 const LOCK := [["MOUSE", "move to turn"], ["W S", "closer / farther"], ["A D", "around it"], ["Q E", "over / under"], ["RIGHT CLICK", "let go"]]
 ## The command deck of a base.
-const COMMAND := [["MOUSE", "look round"], ["RIGHT CLICK", "all guns on the enemy you point at"], ["T", "next enemy"], ["Y", "shipyard"]]
-const COMMAND_LOCK := [["RIGHT CLICK", "let the crew choose"], ["T", "next enemy"]]
+const COMMAND := [["MOUSE", "look round"], ["WHEEL", "closer"], ["RIGHT CLICK", "all guns on the enemy you point at"], ["T", "next enemy"], ["Y", "shipyard"]]
+const COMMAND_LOCK := [["WHEEL", "closer"], ["CLICK", "on the part you point at"], ["RIGHT CLICK", "let the crew choose"], ["T", "next enemy"]]
 ## What W does without a lock (controls and vision, 29 Dec): the same sentence stands
 ## on card 1 of the lesson FLYING.
 const W_WORDS := ["%s flies you where your nose points, %s brakes.", "Ships drift on when you let go: brake with %s to stop."]
@@ -60,7 +60,7 @@ static func lines(r: String, ctl: Node) -> Array:
 	var right := []
 	match r:
 		"command":
-			left = [[COMMAND[0][0], COMMAND[0][1], "mouse"], ["RIGHT CLICK", "all guns fire at the enemy you point at. Again: the crew chooses", "lock"], ["T", "next enemy", "next"],
+			left = [[COMMAND[0][0], COMMAND[0][1], "mouse"], ["WHEEL", "look closer, back", "zoom"], ["RIGHT CLICK", "all guns fire at the enemy you point at. Again: the crew chooses", "lock"], ["CLICK", "all guns go for the part you point at. Of a small ship no part can be chosen", "fire"], ["T", "next enemy", "next"],
 				["", "With nobody at this seat the crew chooses", "fire"]]
 			right.append(["P", "choose what stays on when crew is short" + (", now " + StaysOn.name_of(ship) if ship != null else ""), "cp"])
 			right.append([man, "stand up", "walk"])

@@ -3300,7 +3300,17 @@ func _econ_test() -> void:
 				_check(spare2 != 0 and arena.crew[1].ship == spare2, "the host takes a spare from the yard panel too")
 				_over_checks(base)
 				# QA r8: with every spare taken the Y hint must not offer one.
-				_check(econ.spare_for(0) != 0 or not econ.rejoin_hint(0).begins_with("take a spare"), "the Y hint offers a spare only while one is parked (%s)" % econ.rejoin_hint(0))
+				# A ship of the team with nobody aboard is one to take just the same (30 Dec).
+				var left := func() -> Array: return arena.ships.values().filter(func(o: Node) -> bool: return o.alive and o.team == 0 and not econ.is_base(o) \
+					and not arena.crew.values().any(func(q: Dictionary) -> bool: return o.ship_id in [int(q.get("ship", 0)), int(q.get("walk", 0))]))
+				_check(econ.rejoin_hint(0).begins_with("take a spare") == (econ.spare_for(0) != 0 or not left.call().is_empty()), "the Y hint offers a ship only while one is free (%s, %d free)" % [econ.rejoin_hint(0), left.call().size()])
+				var sat := []
+				for o: Node in left.call():
+					sat.append(9700 + sat.size())
+					arena.crew[sat[-1]] = {"team": 0, "ship": o.ship_id, "seat": "helm", "walk": 0, "hp": 100.0, "dead": 0.0, "carry": 0}
+				_check(econ.spare_for(0) != 0 or not econ.rejoin_hint(0).begins_with("take a spare"), "with somebody aboard every ship the Y hint offers none (%s)" % econ.rejoin_hint(0))
+				for q: int in sat:
+					arena.crew.erase(q)
 				var pick := load("res://scripts/economy/shipyard_panel.gd")
 				var gl := DesignLib.get_design("Gleaner")
 				var bad := []
