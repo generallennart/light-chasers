@@ -1664,8 +1664,13 @@ var _board_breaks := {}   # peer -> true while it breaks the bridge
 var _broke_at := -INF     # when one last did
 var _shot_cut := 0        # the shooter whose room plate went for its own line
 
+var stays_on := StaysOn.new()
+
 func _boarder_watch(delta: float) -> void:
 	var me := _my()
+	var chose := stays_on.answer(arena.ships.get(me.get("ship", 0)), str(me.get("seat", "")))
+	if chose != "":
+		_show_notice(chose)
 	var s = arena.ships.get(me.get("ship", 0), arena.ships.get(me.get("walk", 0)))
 	if s == null or not s.alive or s.team != int(me.get("team", -1)) or float(me.get("dead", 0.0)) > 0.0:
 		_board_rooms.clear()
