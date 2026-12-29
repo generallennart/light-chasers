@@ -442,5 +442,8 @@ CC BY-NC sound in it), 177556 (synthesised sounds and files of unknown licence m
 | [825860](https://freesound.org/s/825860/) | Vrymaa | Desert sand - Dune atmosphere | a flare star's ash front is over you |
 | [877756](https://freesound.org/s/877756/) | AcousticEel | Rolling Metal Cart/Table | a watch or mending drone rolls by |
 | [214234](https://freesound.org/s/214234/) | kd_jack | Cell door | the shutters over an Outpost's vault land |
+| [853654](https://freesound.org/s/853654/) | glenm8 | gong_brown_80cm_flumies | a sleeping star wakes |
+| [788403](https://freesound.org/s/788403/) | darkleaves | Ricks Shruti | a sleeping star wakes, the seconds before it |
+| [778358](https://freesound.org/s/778358/) | YannSauvin | Hot air balloon burner | a sleeping star wakes |
 | [529698](https://freesound.org/s/529698/) | grizzer | GIANT MAGNETIC CRANE | the yard lifts the old rooms off a ship |
 | [854481](https://freesound.org/s/854481/) | qubodup | Mortar Shell Loading Slide | a roof gun has a hard shell again |

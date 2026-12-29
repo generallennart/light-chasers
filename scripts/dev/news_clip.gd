@@ -485,6 +485,8 @@ func _go() -> void:
 			await _beaten()
 		"ash":
 			await _ash(ph)
+		"wakes":
+			await _star_wakes(ph)
 		"starturn":
 			await _star_turn()
 		"wreck":
@@ -832,6 +834,39 @@ func _ash(ph: Node) -> void:
 
 
 ## This system begins to turn to strange matter, then its star has turned: from far off, then under our guns.
+## A sleeping star wakes, near it, then far off (--seed=1 --systems=3 --system-types=common,nebula,common).
+func _star_wakes(ph: Node) -> void:
+	var sys: Dictionary = arena.galaxy.data.systems.filter(func(x: Dictionary) -> bool: return x.has("wake"))[0]
+	for row: Array in [["2 km off", 0, 2000.0, false], ["2 km off, our guns firing", 1, 2000.0, true], ["12 km off, no count here", 2, 12000.0, false]]:
+		var w: Dictionary = sys.wake[row[1]]
+		var star: Vector3 = sys.offset + w.at
+		var side: Vector3 = (sys.offset - star).normalized()
+		arena.galaxy.place(_s, int(sys.id), star + side * float(row[2]))
+		_at = star + side * float(row[2])
+		_s.look_at(star, Vector3.UP)
+		await _wait(5.0)
+		_say("a star %s sleeps" % row[0])
+		await _wait(2.0)
+		ph.wake_rpc.rpc(int(sys.id), row[1], ph.clock() + WakeStar.COUNT)
+		_say("its count begins")
+		for k in int(WakeStar.COUNT) + 12:
+			if row[3]:
+				for i in _s.types.size():
+					if Defs.MODULES[_s.types[i]].has("weapon"):
+						Sfx.weapon(_s.types[i], _s.to_global(_s.cell_pos(i)))
+			await _wait(1.0)
+			if k == int(WakeStar.COUNT) - 1:
+				_say("the flare")
+			elif k == int(WakeStar.COUNT) + 8:
+				_say("awake")
+	_at = sys.offset + sys.wake[0].at + Vector3(0, 0, 700)
+	arena.galaxy.place(_s, int(sys.id), _at)
+	_say("700 m beside the first one, awake")
+	await _wait(1.0)
+	print("NEWS bed %s, heat %.2f, %d m" % [SpaceSound._inst._level, WakeStar.heat(sys.wake[0], ph.clock()), int(_s.global_position.distance_to(sys.offset + sys.wake[0].at))])
+	await _wait(6.0)
+
+
 ## The Outpost's command deck falls: on foot far from it, then at a gun, then at one with a fight outside.
 func _command() -> void:
 	var own: Node = arena.match_rules.home_base(int(_s.team))
