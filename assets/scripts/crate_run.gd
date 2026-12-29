@@ -5,7 +5,7 @@ extends Node3D
 ## They stand for the whole load, their lid shows which ore it is. Pictures only: what is
 ## unloaded, and when, is the economy's (start / stop on every screen).
 
-signal landed(at: Vector3)   # one crate went into the dock (sound)
+signal landed(at: Vector3)   # one crate went into the dock (it rings by itself, DockSound)
 
 const MOST := 6          # a visit
 const EVERY := 2.2       # s between two
@@ -58,7 +58,10 @@ func _process(delta: float) -> void:
 		var t: float = minf(c[1] / c[2], 1.0)
 		(c[0] as Node3D).position = _along(c[3], t * t * (3.0 - 2.0 * t))
 		if t >= 1.0:
-			landed.emit((c[0] as Node3D).global_position)
+			var at: Vector3 = (c[0] as Node3D).global_position
+			landed.emit(at)
+			if base.arena_node != null:
+				DockSound.crate(base.arena_node, ship, base, at, _left <= 0 and _under_way.size() == 1)
 			c[0].queue_free()
 			_under_way.remove_at(k)
 	if _left <= 0 and _under_way.is_empty():

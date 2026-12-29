@@ -145,9 +145,36 @@ func _states() -> String:
 			_me.jump_charge = 0.5)
 		_me.jump_charge = 0.0
 	if bad == "":
-		bad = await _look("mine", "MINING · ", false, func():
+		bad = await _look("mine", "HOLD · ", false, func():
 			_at(_me, Vector3(0, 6000, 0))
 			_me.set_meta("mined_t", econ.time))
+		if bad == "" and not RegEx.create_from_string("^HOLD · \\d+ of \\d+$").search(str(ctl.crew_line().text)):
+			bad = "while mining the line says '%s', not how much is in the hold" % str(ctl.crew_line().text)
+		# All in use, but not full: 95 of 100 is no "no room free" (critic, 29 Dec). Then full: one line, not both.
+		if bad == "":
+			econ.store().put(_me, "ferrite_ore", 99999.0)
+			_me.set_meta("hold_full", true)
+			bad = await _look("hold_full", CrewLine.HOLD_FULL_CREW, false, func():
+				_at(_me, Vector3(0, 6000, 0))
+				_me.set_meta("mined_t", econ.time))
+			if bad == "":   # the order is the pilot's
+				_sit("helm")
+				var got := await _said(CrewLine.HOLD_FULL)
+				await _snap("hold_full_helm")
+				var big: Rect2 = ctl._pilot_hud.full_centre if ctl.get("_pilot_hud") != null else Rect2()
+				if big.has_area() and Clarity.notice_now().intersects(big):
+					bad = "HOLD FULL at %s lies on the news at %s" % [big, Clarity.notice_now()]
+				if got != CrewLine.HOLD_FULL or not ctl.crew_line().warn:
+					bad = "at the helm with a full hold the line says '%s', amber %s" % [got, ctl.crew_line().warn]
+			if bad == "":   # full to the brim, though no pickup was refused: never "320 of 320" (vision, 29 Dec)
+				_me.remove_meta("hold_full")
+				bad = await _look("brim", CrewLine.HOLD_FULL_CREW, false, func(): _at(_me, Vector3(0, 6000, 0)))
+			if bad == "":   # some of it gone, nobody cuts
+				econ.store().take(_me, "ferrite_ore", 30.0)
+				_me.remove_meta("mined_t")
+				bad = await _look("hold", "HOLD · ", false, func(): _at(_me, Vector3(0, 6000, 0)))
+			econ.store().take(_me, "ferrite_ore", 99999.0)
+			_me.remove_meta("hold_full")
 		_me.remove_meta("mined_t")
 	if bad == "":
 		bad = await _look("mend", "DOCKED · repairing ", false, func():
@@ -346,6 +373,10 @@ func _cuts() -> String:
 			if not ControlLinks.mining_manned(pro, pro.types.find("mining"), arena):
 				return "somebody flies, a person is at the gun, and the mining lasers rest"
 			pro.remove_meta("dev_people")
+			# A long time alone at the gun: what went off meanwhile is no news any more.
+			await _wait(6.0)
+			if not "cut ore" in ctl._volley_bar.tool_now:
+				return "15 s at the gun beside a rock, and under it stands '%s', not how to cut" % ctl._volley_bar.tool_now
 		had[who] = [before - _sum(m), pro.last_fired > 0.0, ctl._volley_bar.tool_now, ctl.crew_line().text, click]
 		await _snap("cut_" + who)
 	_hold = Callable()
@@ -362,7 +393,7 @@ func _cuts() -> String:
 	cues.append(GunCut.cue(arena, pro, spot, aim))
 	if not cues[0].begins_with("[CLICK] cut ore: aim at the ") or not cues[1].begins_with("aim at a rock") or cues[2] != "":
 		return "the words at a rock, beside it and with the gun blocked: %s" % [cues]
-	if had.person[0] <= 0.0 or had.person[1] or not "cut ore" in had.person[2] or not str(had.person[3]).begins_with("MINING BY GUN"):
+	if had.person[0] <= 0.0 or had.person[1] or not "cut ore" in had.person[2] or not str(had.person[3]).begins_with("HOLD"):
 		return "a person at the gun beside a rock: [cut, counts as a fight, words] %s" % [had.person]
 	if had.person[4]:
 		return "beside a rock CLICK stands on the screen twice, as fire and as cut ore"

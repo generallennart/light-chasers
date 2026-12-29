@@ -35,7 +35,7 @@ in 31 m the Vanguard's tractor stops your jump	jump_plate.gd puts the ship's nam
 31 m too near the Vanguard's tractor	jump_plate.gd puts the ship's name in
 the Vanguard's tractor holds you	jump_plate.gd puts the ship's name in
 the Vanguard's tractor · free in 9 s	jump_plate.gd puts the ship's name in
-The Vanguard's tractor holds you · free in 9 s	jump_plate.gd puts the ship's name in
+HELD by the Vanguard's tractor · free in 9 s	jump_plate.gd puts the ship's name in
 nose to the Vanguard · a drive hit stops the jump	jump_plate.gd puts the ship's name in
 Lena's game has v0.23.1, you have v0.24. Both need v0.24.	net.gd puts the host's name in
 Lena's game has an older version, you have v0.24. Both need v0.24.	net.gd puts the host's name in

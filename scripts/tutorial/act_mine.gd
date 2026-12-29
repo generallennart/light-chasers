@@ -198,7 +198,7 @@ func steps() -> Array:
 			"marker": rock_pos, "label": "FERRITE ROCK",
 			"hint": "Stop within about 100 m of the rock: the mining laser reaches 150 m.",
 			"solve": _solve_stop, "limit": 30.0},
-		{"id": "laser", "sheet_out": [{"to": "mining/laser", "box": [560, 236, 860, 466]}], "sheet": 1.0, "sheet_focus": func(): return [[rock_pos(), 60.0], [my_ship().global_position, -60.0]], "text": "Point your nose at the rock and switch the **mining laser** on: {N}.",
+		{"id": "laser", "sheet_out": [{"to": "mining/laser", "box": [560, 236, 860, 466]}], "sheet": 1.0, "sheet_focus": func(): return [[rock_pos(), 60.0], [my_ship().global_position, -60.0]], "text": "Point your nose at the rock. {N} switches the **mining laser** on and off: here it is off, in a match it starts on.",
 			"check": _cutting,
 			"marker": rock_pos, "label": "POINT HERE",
 			"hint": "The laser reaches 150 m. Steer the nose at the rock; N switches the laser on and off.",

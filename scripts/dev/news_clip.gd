@@ -19,7 +19,10 @@ extends Node
 ##   deals (the same, drawn: trade, a print and refusals at the yard, the builder's refusals, undo, redo, then an attack that calls you back),
 ##   lost (as load: parts and a shield break at a friend's and at an enemy's; an enemy, a friend, then two friends close together are lost),
 ##   sides (as load: hits from ahead, the right, behind, the left; our shield goes down and comes back),
+##   roof (the same: at an Outpost's roof guns, the last hard shells, weak bolts, a shell is back),
 ##   free (the same: a tractor lets go), command (your Outpost's command deck falls), grow (your ship is changed at the dock),
+##   piled (as load: thuds of hits on us alone, nine together, with an own part's break, with the hull alarm; launches near and far),
+##   bed (as load: our ship's hum at a seat, in cruise, on foot, and what must be heard over it),
 ##   fab (the same: a fabricator at work, its tray, the switch, a plate, a strange warhead), people (the same: hole, hatch, a person's steps, the view, a cargo bay breaks).
 
 var arena: Node
@@ -463,10 +466,18 @@ func _go() -> void:
 			await _wait(4.0)
 		"post":
 			await _post()
+		"reward":
+			await _reward()
+		"bed":
+			await _bed()
+		"piled":
+			await _piled()
 		"free":
 			await _free()
 		"command":
 			await _command()
+		"roof":
+			await _roof()
 		"grow":
 			await _grow()
 		"fab":
@@ -485,6 +496,10 @@ func _go() -> void:
 			await _beaten()
 		"ash":
 			await _ash(ph)
+		"wakes":
+			await _star_wakes(ph)
+		"warms":
+			await _star_warms(ph)
 		"starturn":
 			await _star_turn()
 		"wreck":
@@ -831,7 +846,85 @@ func _ash(ph: Node) -> void:
 	grit.queue_free()
 
 
-## This system begins to turn to strange matter, then its star has turned: from far off, then under our guns.
+## Our shots on a sleeping star from 450 m, then in its light a Ranger is in sight at 8.6 km and
+## closes in after 10 s, another after 40 s (flags as "wakes").
+func _star_warms(ph: Node) -> void:
+	var sys: Dictionary = arena.galaxy.data.systems.filter(func(x: Dictionary) -> bool: return x.has("wake"))[0]
+	var w: Dictionary = sys.wake[0]
+	var star: Vector3 = sys.offset + w.at
+	var side: Vector3 = (sys.offset - star).normalized()
+	_s.set_meta("bots_gone", true)
+	for off: float in [450.0]:
+		_at = star + side * off
+		arena.galaxy.place(_s, int(sys.id), _at)
+		_s.look_at(star, Vector3.UP)
+		w["hurt"] = 0.0
+		await _wait(4.0)
+		_say("our guns on the star, %d m off" % int(off))
+		for k in 12:   # below what wakes it
+			WakeStar.hit(ph, int(sys.id), 0, WakeStar.NEED / 13.0)
+			arena._impact.rpc(star + side * WakeStar.R, arena.IMPACT_ROCK, _s.ship_id, _s.team, "helm", 0, -1, 10.0, false, "laser")
+			await _wait(0.5)
+		_say("%d %% warm" % int(100.0 * float(w.hurt) / WakeStar.NEED))
+	w["t0"] = ph.clock() - 20.0
+	w["told"] = w.t0
+	for late: float in [10.0, 40.0]:
+		_at = star + side * 5000.0
+		arena.galaxy.place(_s, int(sys.id), _at)
+		await _wait(3.0)
+		_say("a Ranger 8.6 km off in our light, near after %d s" % int(late))
+		var foe: Node = arena.ships[arena.spawn_ship_at(1 - int(_s.team), "Ranger", DesignLib.get_design("Ranger"), _at + side.cross(Vector3.UP).normalized() * 8600.0, 0.0, int(sys.id))]
+		foe.set_meta("bots_gone", true)
+		foe.set_meta("tutorial_safe", true)
+		var way := side.cross(Vector3.UP).normalized()
+		var end: float = arena._time + late + 6.0
+		var said := false
+		while arena._time < end:
+			var near: bool = arena._time > end - 6.0
+			if near and not said:
+				said = true
+				_say("it is 1.7 km off and comes")
+			foe.global_position = _at + way * (1700.0 if near else 8600.0)
+			foe.velocity = way * -40.0
+			await get_tree().physics_frame
+		foe.global_position = _at + way * 90000.0
+		foe.alive = false
+		await _wait(1.0 if late > 30.0 else 34.0)   # forgotten between the two
+
+
+## A sleeping star wakes, near it, then far off (--seed=1 --systems=3 --system-types=common,nebula,common).
+func _star_wakes(ph: Node) -> void:
+	var sys: Dictionary = arena.galaxy.data.systems.filter(func(x: Dictionary) -> bool: return x.has("wake"))[0]
+	for row: Array in [["2 km off", 0, 2000.0, false], ["2 km off, our guns firing", 1, 2000.0, true], ["12 km off, no count here", 2, 12000.0, false]]:
+		var w: Dictionary = sys.wake[row[1]]
+		var star: Vector3 = sys.offset + w.at
+		var side: Vector3 = (sys.offset - star).normalized()
+		arena.galaxy.place(_s, int(sys.id), star + side * float(row[2]))
+		_at = star + side * float(row[2])
+		_s.look_at(star, Vector3.UP)
+		await _wait(5.0)
+		_say("a star %s sleeps" % row[0])
+		await _wait(2.0)
+		ph.wake_rpc.rpc(int(sys.id), row[1], ph.clock() + WakeStar.COUNT)
+		_say("its count begins")
+		for k in int(WakeStar.COUNT) + 12:
+			if row[3]:
+				for i in _s.types.size():
+					if Defs.MODULES[_s.types[i]].has("weapon"):
+						Sfx.weapon(_s.types[i], _s.to_global(_s.cell_pos(i)))
+			await _wait(1.0)
+			if k == int(WakeStar.COUNT) - 1:
+				_say("the flare")
+			elif k == int(WakeStar.COUNT) + 8:
+				_say("awake")
+	_at = sys.offset + sys.wake[0].at + Vector3(0, 0, 700)
+	arena.galaxy.place(_s, int(sys.id), _at)
+	_say("700 m beside the first one, awake")
+	await _wait(1.0)
+	print("NEWS bed %s, heat %.2f, %d m" % [SpaceSound._inst._level, WakeStar.heat(sys.wake[0], ph.clock()), int(_s.global_position.distance_to(sys.offset + sys.wake[0].at))])
+	await _wait(6.0)
+
+
 ## The Outpost's command deck falls: on foot far from it, then at a gun, then at one with a fight outside.
 func _command() -> void:
 	var own: Node = arena.match_rules.home_base(int(_s.team))
@@ -858,7 +951,210 @@ func _command() -> void:
 		_say("what stands on the screen: %s" % [HelmLines.lines(arena, own, false).map(func(l): return l[0])])
 
 
+## You at an Outpost's roof guns: the last hard shells, weak bolts, the guns rest, a shell is back.
+func _roof() -> void:
+	var own: Node = arena.match_rules.home_base(int(_s.team))
+	var guns: Array = range(own.types.size()).filter(func(i): return BattleStations.is_roof(own, i))
+	var seat: String = own.seat_of[guns[0]]
+	var foe: Node = arena.ships[arena.spawn_ship_at(1 - int(own.team), "Vanguard", DesignLib.get_design("Vanguard"), own.global_position + own.global_basis * Vector3(0, 260, 500), 0.0, int(own.system))]
+	foe.set_meta("tutorial_safe", true)
+	foe.set_meta("bots_gone", true)
+	arena._put_in_seat(1, own.ship_id, seat)
+	arena._sync_crew.rpc(arena.crew)
+	arena.lock_target(own.ship_id, foe.ship_id)
+	await _wait(5.0)
+	BattleStations.on(own, arena)
+	own.get_meta("battle").shells = {}
+	for i in guns:
+		own.get_meta("battle").shells[i] = 2.0
+	var ctl: Node = arena.get_node("Controller")
+	_say("at %s, %d hard shells left, a Vanguard at 560 m; I fire" % [seat, BattleStations.shells_left(own)])
+	ctl._autofire[seat] = true
+	var said := ""
+	for k in 300:
+		await _wait(0.1)
+		var now := "%d hard shells, the seat reads '%s'" % [BattleStations.shells_left(own), BattleStations.shell_words(own, guns)]
+		if now != said:
+			said = now
+			_say(now)
+	ctl._autofire[seat] = false
+	_say("the Vanguard is gone, the guns rest")
+	foe.global_position += Vector3(0, 40000, 0)
+	for k in 700:
+		await _wait(0.1)
+		var now := "%d hard shells, the seat reads '%s'" % [BattleStations.shells_left(own), BattleStations.shell_words(own, guns)]
+		if now != said:
+			said = now
+			_say(now)
+		if BattleStations.shells_left(own) >= 6:
+			break
 ## A tractor takes us and lets go; it slips; ours takes them and lets go; a press at nothing.
+## The ship's hum in quiet flight, and over it the softest things that are news.
+func _reward() -> void:   # the dock has you, crates cross over, the ship you save for turns solid
+	var base: Node = arena.economy.yard_of(int(_s.team))
+	_s.system = base.system
+	_at = base.global_position + Vector3(0, base.radius + 900.0, 0)
+	await _wait(3.0)
+	_say("the dock has us")
+	_at = base.global_position + Vector3(0, base.radius + 60.0, 0)
+	await _wait(4.0)
+	_say("the arm")
+	Sfx.through_hull("dock_out", _s.global_position, 0.0, _s)
+	await _wait(3.0)
+	_say("the conveyor alone")
+	var work := Sfx.loop("dock_work_loop", _s)
+	Sfx.set_hull(work, Sfx.level("dock_work_loop"), 0.0)
+	await _wait(3.0)
+	for k in 6:
+		_say("crate %d" % (k + 1))
+		DockSound.crate(arena, _s, base, base.global_position, k == 5)
+		Sfx.set_hull(work, Sfx.level("dock_work_loop") + DockSound.CRATE_ROOM, 0.0)
+		await _wait(1.0)
+	Sfx._fade_out(work, 0.2)
+	await _wait(2.0)
+	_say("five parts are paid")
+	DockSound.paid(arena, 5, 1.0)
+	await _wait(3.0)
+	_say("the last eight parts, the ship is paid")
+	DockSound.paid(arena, 8, 1.2, true)
+	arena._ship_ready_heard()
+	await _wait(6.0)
+	var foe: Node = arena.ships.values().filter(func(o): return o.team != _s.team)[0]
+	_say("a hit")
+	arena._impact(_s.global_position, arena.IMPACT_HULL, foe.ship_id, int(foe.team), "gun1", _s.ship_id, 0, 12.0, false, "cannon")
+	await _wait(3.0)
+
+
+func _bed() -> void:
+	_at = _s.global_position
+	var flat := func(snd: String, db: float) -> void:   # a loop from outside, at the level it has in the game
+		var p := AudioStreamPlayer.new()
+		p.stream = Sfx.stream(snd)
+		p.volume_db = db
+		add_child(p)
+		p.play()
+		await _wait(3.0)
+		p.queue_free()
+	_say("at rest")
+	await _wait(6.0)
+	for sunk in [0.0, -10.0, -14.0]:
+		_say("our laser on a rock, %.0f dB" % sunk)
+		var p := Sfx.loop("mine_rock_loop", _s)
+		Sfx.set_hull(p, Sfx.level("mine_rock_loop") + sunk, 6.0)
+		await _wait(3.0)
+		p.queue_free()
+		await _wait(1.0)
+	_say("the hold is full")
+	Sfx.through_hull("hold_full", _s.global_position, 0.0, _s)
+	await _wait(3.0)
+	_say("a request")
+	Sfx.crew_call()
+	await _wait(3.0)
+	_say("ash outside, -36")
+	await flat.call("sp_ash_loop", -36.0 + 13.9)   # the file, loudest tenth
+	await _wait(1.0)
+	for far in [-44.0, -38.0, -32.0]:
+		_say("a star wakes, %.0f" % far)
+		await flat.call("sp_wake_count", far + 5.8)
+		await _wait(1.0)
+	var foe: Node = arena.ships.values().filter(func(o): return o.team != _s.team)[0]
+	_say("the first hit")
+	arena._impact(_s.global_position, arena.IMPACT_HULL, foe.ship_id, int(foe.team), "gun1", _s.ship_id, 0, 12.0, false, "cannon")
+	await _wait(8.0)
+	_at = Vector3.INF
+	_say("cruise")
+	_s.set_meta("test_helm", {"pilot": 1, "move": Vector3(0, 0, -1), "heading": -_s.global_basis.z, "cruise": true})
+	await _wait(12.0)
+	_say("a request in cruise")
+	Sfx.crew_call()
+	await _wait(3.0)
+	_say("enemies close in, in cruise")
+	Sfx.closing()
+	await _wait(3.0)
+	_s.remove_meta("test_helm")
+	_s.velocity = Vector3.ZERO
+	_at = _s.global_position
+	arena._put_on_foot(1, _s.ship_id, ShipInterior.tile_center(ShipInterior.seat_tile(_s, "helm")))
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(4.0)
+	_say("at rest, on foot")
+	await _wait(6.0)
+	_say("bed done")
+	await _wait(1.0)
+
+
+## Many hits at once: one ceiling for their thuds, and what says that the ship breaks stays above.
+func _piled() -> void:
+	var side: Vector3 = _s.global_position + _s.global_basis.x * 6.0
+	var thuds := func(n: int, gap: float) -> void:
+		for i in n:
+			Sfx.thud(-2.0, side)
+			if gap > 0.0:
+				await _wait(gap)
+	_say("one thud")
+	await thuds.call(1, 0.0)
+	await _wait(2.0)
+	for gap in [0.0, 0.05, 0.1, 0.2]:
+		_say("nine thuds, %.2f s apart" % gap)
+		await thuds.call(9, gap)
+		await _wait(2.0)
+	_say("one thud from the side")
+	Sfx.lean = true
+	await thuds.call(1, 0.0)
+	await _wait(2.0)
+	_say("nine from the side, 0.05 s apart")
+	await thuds.call(9, 0.05)
+	Sfx.lean = false
+	await _wait(2.0)
+	var engine: int = range(_s.types.size()).filter(func(i): return Defs.family(_s.types[i]) == "thruster")[0]
+	var foe: Node = arena.ships.values().filter(func(o): return o.team != _s.team)[0]
+	var hit := func(broke: bool) -> void:
+		arena._impact(_s.to_global(_s.cell_pos(engine)), arena.IMPACT_HULL, foe.ship_id, int(foe.team), "gun1", _s.ship_id, engine, 12.0, broke, "cannon")
+	for type in ["thruster", "laser", "laser", "laser", "laser", "hull", "cargo", "armor", "armor", "armor"]:
+		_say("%s of ours breaks" % type)
+		Sfx.part_break(type, _s.to_global(_s.cell_pos(engine)), 0.0, true)
+		await _wait(2.0)
+	_say("own part breaks, alone")
+	Sfx.part_break(_s.types[engine], _s.to_global(_s.cell_pos(engine)), 0.0, true)
+	await _wait(3.0)
+	_say("nine real hits, 0.05 s apart")
+	for i in 9:
+		hit.call(false)
+		await _wait(0.05)
+	await _wait(2.0)
+	_say("nine real hits, the fifth breaks a part")
+	for i in 9:
+		hit.call(i == 4)
+		await _wait(0.05)
+	await _wait(3.0)
+	for first in [true, false]:
+		Sfx._alert_ms.clear()
+		if first:
+			Sfx._alert_seen.clear()
+		_say("hull alarm, %s, alone" % ("first" if first else "again"))
+		Sfx.alert("alert_breach")
+		await _wait(2.0)
+		Sfx._alert_ms.clear()
+		if first:
+			Sfx._alert_seen.clear()
+		_say("nine thuds, hull alarm %s with the fifth" % ("first" if first else "again"))
+		for i in 9:
+			if i == 4:
+				Sfx.alert("alert_breach")
+			Sfx.thud(-2.0, side)
+			await _wait(0.05)
+		await _wait(2.0)
+	Sfx.stream("missile_launch_m")
+	Sfx._streams["missile_launch_m"] = [Sfx._streams["missile_launch_m"][0]]   # one take, to compare
+	seed(1)
+	for row in [[250.0, false], [400.0, true], [400.0, false], [400.0, true], [400.0, false]]:
+		_say("a missile leaves %.0f m away, %s" % [row[0], "for us" if row[1] else "for another"])
+		Sfx.weapon("rocket_m", Ear.at(_s) + Vector3(row[0], 0, 0), 0.0, row[1])
+		await _wait(3.0)
+	_say("piled done")
+	await _wait(1.0)
+
+
 func _free() -> void:
 	arena.request_seat.rpc_id(1, _s.ship_id, "helm")
 	var foe: Node = arena.ships[arena.spawn_ship_at(1 - int(_s.team), "Vanguard", DesignLib.get_design("Vanguard"), _s.global_position + Vector3(150, 0, -300), 0.0, int(_s.system))]
@@ -922,6 +1218,8 @@ func _grow() -> void:
 		_say("5 s later; press heard %s" % is_instance_valid(DockSound._yards.get(base.ship_id, {}).get("p")))
 
 
+## This system begins to turn to strange matter, then its star has turned: from far off, then under our guns.
+## This system begins to turn to strange matter, then its star has turned: from far off, then under our guns.
 func _star_turn() -> void:
 	var ph: Node = arena.galaxy.phenomena
 	var sys := int(_s.system)

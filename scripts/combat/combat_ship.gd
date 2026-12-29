@@ -1895,7 +1895,7 @@ func simulate(delta: float, arena: Node) -> void:
 			var qdir: Vector3 = q[2]
 			# Every gun scatters a little (Defs.GUN_SPREAD): a fixed angle, so
 			# standing far off misses more and closing in is rewarded.
-			var sp: float = wd.get("spread", 0.0) + Defs.GUN_SPREAD + float(q[3])   # each bolt its own: a volley is never all or nothing
+			var sp: float = wd.get("spread", 0.0) + Defs.GUN_SPREAD + float(q[3]) + BattleStations.scatter(self, m, arena)   # each bolt its own: a volley is never all or nothing
 			if wd.has("straight"):
 				sp = 0.0
 			if sp > 0.0:
@@ -2456,7 +2456,9 @@ func _assist(dir: Vector3, muzzle: Vector3, w: Dictionary, max_angle: float, are
 	if t == null or not (t.alive or t.wreck >= 0.0) or not arena.same_space(self, t):
 		return dir
 	var point: Vector3 = t.global_position
-	if target_module >= 0 and target_module < t.cells.size() and t.hp[target_module] > 0.0:
+	if BattleStations.no_part(self, t):
+		point = BattleStations.place(self, t)   # neither a part marked nor the one pointed at
+	elif target_module >= 0 and target_module < t.cells.size() and t.hp[target_module] > 0.0:
 		point = t.global_transform * (t.cell_pos(target_module))
 	elif person:
 		var at := pointed_part(t, muzzle, dir, Clarity.speed(w))
@@ -2531,7 +2533,7 @@ func pack_interior() -> void:
 		if _charge_shown(i):
 			cb.append(clampi(roundi(charges[i] * 255.0), 0, 255))
 	if BattleStations.has(self):
-		cb.append(1 if BattleStations.on(self, arena_node) else 0)   # is its vault shut (BattleStations.told)
+		cb.append(BattleStations.packed(self))   # is its vault shut, and the shells left (BattleStations.told, shells_left)
 	if cb != charge_bytes:
 		charge_bytes = cb
 	var a := PackedByteArray()
