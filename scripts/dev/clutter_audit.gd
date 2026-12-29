@@ -109,7 +109,7 @@ func _ready() -> void:
 			break
 	for k in 26:
 		if k == 2:   # it waits for the fight's end
-			arena.controller._show_notice("Running slow (12 FPS). Main menu > Graphics: Low makes the game smoother.")
+			arena.controller._show_notice("Running slow (12 FPS). Esc, Settings, Graphics Low makes it smoother.")
 		if k == 4:
 			Net.players[9001] = "Mara"
 			arena.crew[9001] = {"team": s.team, "ship": s.ship_id, "seat": "gun1", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}

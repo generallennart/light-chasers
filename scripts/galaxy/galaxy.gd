@@ -2785,7 +2785,9 @@ func _draw_flat_labels() -> void:
 			continue
 		# Dark backing: readable on a white-hot star disc (HEAT BAND); opaque
 		# enough to hide a leader passing behind.
-		_flat_ctl.draw_rect(box, Color(0.0, 0.0, 0.0, 0.7))
+		# A compass letter gets neither: a boxed E reads as "press E".
+		if not is_compass_letter(str(it[0])):
+			_flat_ctl.draw_rect(box, Color(0.0, 0.0, 0.0, 0.7))
 		# A thin edge in the label's colour: on black sky the backing alone does
 		# not show (vision 23 Dec). A compass letter is no plate.
 		if not is_compass_letter(str(it[0])):

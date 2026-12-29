@@ -9,7 +9,7 @@ extends Node
 
 const GAP := 620.0
 const CASES := ["locked", "behind", "bow", "bare", "moving", "switch", "obey_behind", "obey_side", "obey_fly", "obey_lock", "obey_key", "obey_round", "obey_weak", "air", "brace"]
-const SLOW := "Running slow (12 FPS). Main menu > Graphics: Low makes the game smoother."
+const SLOW := "Running slow (12 FPS). Esc, Settings, Graphics Low makes it smoother."
 
 var arena: Node
 var dir := ""

@@ -1008,7 +1008,7 @@ func _watch_frame_rate() -> void:
 			return
 		if test_from == 99 or not test:
 			t.queue_free()   # (--slow-hint-test=N keeps saying it, for stills)
-		var slow_words := "Running slow (%d FPS). Main menu > Graphics: Low makes the game smoother." % Engine.get_frames_per_second()
+		var slow_words := "Running slow (%d FPS). Esc, Settings, Graphics Low makes it smoother." % Engine.get_frames_per_second()
 		if controller != null and is_instance_valid(controller) and controller.has_method("_show_notice"):
 			# In play it is a notice like any other: on its plate, under a
 			# lesson card, clear of the other lines (QA r11: it lay across
@@ -1019,7 +1019,7 @@ func _watch_frame_rate() -> void:
 		layer.layer = 119
 		add_child(layer)
 		var l := Label.new()
-		l.text = "Running slow (%d FPS). Main menu > Graphics: Low makes the game smoother." % Engine.get_frames_per_second()
+		l.text = "Running slow (%d FPS). Esc, Settings, Graphics Low makes it smoother." % Engine.get_frames_per_second()
 		l.add_theme_font_size_override("font_size", 16)
 		l.add_theme_color_override("font_color", Clarity.ACT)
 		l.add_theme_color_override("font_outline_color", Color.BLACK)
@@ -13492,7 +13492,7 @@ func _run_crew_test() -> void:
 		fails.append("news that waited for TAB comes as %s (tenths of a second)" % stood28)
 	# A hint about the settings waits while any danger plate is up, then comes.
 	tp = TopPlates.new()
-	var slow24 := "Running slow (12 FPS). Main menu > Graphics: Low makes the game smoother."
+	var slow24 := "Running slow (12 FPS). Esc, Settings, Graphics Low makes it smoother."
 	tp.say(slow24, TopPlates.rank_of(slow24), 0.0, false)
 	var at_first: bool = not tp.now.is_empty()
 	tp.busy = true
