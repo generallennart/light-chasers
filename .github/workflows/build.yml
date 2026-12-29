@@ -707,6 +707,9 @@ jobs:
       - name: Buying an addition to the Outpost from the second player's machine
         if: ${{ !cancelled() && matrix.part == 'lan' }}
         run: timeout 240 bash tools/roof_lan.sh godot
+      - name: A guest sees the shutters over a vault shut and open
+        if: ${{ !cancelled() && matrix.part == 'lan' }}
+        run: timeout 240 bash tools/vault_lan.sh godot
 
       - name: Drones outside over LAN (the second player sees and hits them)
         if: ${{ !cancelled() && matrix.part == 'lan' }}

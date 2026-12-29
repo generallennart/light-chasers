@@ -180,6 +180,10 @@ func _ready() -> void:
 			var rl: Node = load("res://scripts/dev/roof_lan_test.gd").new()
 			rl.arena = self
 			add_child(rl)
+		if a.begins_with("--vault-lan="):
+			var vl: Node = load("res://scripts/dev/vault_lan_test.gd").new()
+			vl.arena = self
+			add_child(vl)
 		if a.begins_with("--nest-lan="):
 			var nl: Node = load("res://scripts/dev/nest_lan_test.gd").new()
 			nl.arena = self
@@ -6457,6 +6461,8 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 		ShieldHolds.hit(owner, ships[target_ship], pos, kind == IMPACT_SHIELD, dmg)
 	if DisplayServer.get_name() == "headless":
 		return
+	if kind == IMPACT_HULL:
+		pos = VaultLid.on_lid(ships.get(target_ship), module, pos)
 	var rel := relation(owner, team, seat)
 	var col: Color = shot_color(rel, team)
 	var big := 1.5 if rel == REL_ME else 1.0
