@@ -12,7 +12,7 @@ const GUN := "laser_heavy"        # the part; its "tracks" are the classes that 
 const SHELL := "laser_shell"      # what it fires at battle stations
 const BOLT := "laser_plain"       # what a person's gun goes on with after them
 const SHELLS := 16                # volleys ready in each gun: 80 s
-const SMALL := 0.5                # what a hard shell does to a ship smaller than a frigate. With 1.0 three Rangers lost the first in the shells' 80 s in 6 of 9 raids by hand, and none of those opened (controls, 29 Dec)
+const SMALL := 0.75               # what a hard shell does to a ship smaller than a frigate. Three Rangers by hand (controls, 29 Dec): with 1.0 the first fell in the shells' 80 s in 6 of 9 raids and none of those opened, with 0.5 all 6 opened and one ship was lost
 const SLOW := 16.0                # charges per volley once they are gone: the odd shell
 const STAY := 20.0                # s until it stands down after the last big ship left
 const REFILL := 5.0               # s per volley put back while nobody big is near
@@ -137,7 +137,7 @@ static func big_near(base: Node, arena: Node) -> Array:
 
 static var _soft := {}
 
-## The weapon as this ship feels it: a hard shell is made for thick hulls and does half
+## The weapon as this ship feels it: a hard shell is made for thick hulls and does less
 ## to a ship smaller than a frigate, whoever fires it (vision, 29 Dec).
 static func against(w: String, s: Node) -> Dictionary:
 	if w != SHELL or str(s.design.get("class", "")) in Defs.WEAPONS[GUN].tracks or s.design.get("base", false):

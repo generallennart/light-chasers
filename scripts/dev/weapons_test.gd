@@ -1503,7 +1503,7 @@ func _stations_check() -> void:
 			lost0 += maxf(0.0, hull0[i] - hit_ship.hp[i])
 			hit_ship.hp[i] = hull0[i]
 		bite.append(snappedf(lost0, 0.1))
-	_check(bite[0] > 0.0 and is_equal_approx(bite[1], Defs.WEAPONS.laser_shell.damage) and bite[0] < bite[1] * 0.75, "a hard shell does half to a small ship, all to a frigate (%s)" % [bite])
+	_check(bite[0] > 0.0 and is_equal_approx(bite[1], Defs.WEAPONS.laser_shell.damage) and bite[0] < bite[1] * 0.9, "a hard shell does less to a small ship, all to a frigate (%s)" % [bite])
 	op.hp[roof[0]] = 0.0   # one shot out: the same seat goes on with the other, there is no second to run to
 	_check(ShipInterior.seat_part(op, op.seat_of[roof[0]]) == roof[1] and op.seat_of.count(op.seat_of[roof[0]]) == 2, "both roof guns are one seat, it goes on with the one that is left")
 	op.hp[roof[0]] = op.max_hp[roof[0]]
