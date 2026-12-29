@@ -58,6 +58,8 @@ static func buildable(part: String) -> bool:
 		return FieldPost.switched_on()
 	if part == Fabricator.PART and not Fabricator.on():
 		return false
+	if part == "lookout":   # hidden from the builder: the Outpost's yard sells it
+		return Roof.switched_on()
 	if part == "passive_money":   # a match setting
 		return HomeMarket.switched_on()
 	return not Defs.MODULES[part].get("hidden", false)
@@ -100,15 +102,27 @@ static func done_words(c: Dictionary) -> String:
 	return t
 
 
+## "mining:stop,laser" = only those cards of that sheet, by their picture (a
+## goal of FIRST MATCH shows no more than it needs, QA 29 Dec).
 static func course_by_id(id: String) -> Dictionary:
+	var want := id.get_slice(":", 1).split(",") if ":" in id else PackedStringArray()
 	for c in courses():
-		if str(c.get("id", "")) == id:
-			return c
+		if str(c.get("id", "")) == id.get_slice(":", 0):
+			if want.is_empty():
+				return c
+			var part: Dictionary = c.duplicate()
+			part.sheet = c.sheet.duplicate()
+			part.sheet.cards = c.sheet.cards.filter(func(k): return str(k[2]) in want)
+			return part
 	return {}
 
 
 ## The sheet for your job right now (the F1 help's own job reading).
 static func id_for(controller: Node) -> String:
+	# FIRST MATCH: the sheet that shows how to do the goal you are at.
+	var tut = controller.arena.tutorial if controller else null
+	if tut != null and not tut.free_play and tut.step().has("glance"):
+		return str(tut.step().glance)
 	var role: String = KeyWords.role(controller) if controller else "none"
 	if role == "walk" and at_machine(controller, Fabricator.PART):
 		return "fabricator"
@@ -151,9 +165,18 @@ static func when_built(t: String) -> String:
 	return t
 
 
+static var _units: RegEx
+
+## A number and its unit never part at a line's end (vision, 29 Dec: "300 / m").
+static func keep_units(t: String) -> String:
+	if _units == null:
+		_units = RegEx.create_from_string("(\\d) (m/s|km|ly|min|minutes?|seconds?|degrees|m|s|h|%)(?![A-Za-z0-9])")
+	return _units.sub(t, "$1\u00a0$2", true)
+
+
 ## {cruise} -> SHIFT, {W} -> W, both as caps ("HOLD" stays a word).
 static func caps(t: String) -> String:
-	t = when_built(t).replace("{SLIDE}", "{%s}" % preload("res://scripts/tutorial/tutor_hud.gd").cap_text("SLIDE"))
+	t = keep_units(when_built(t)).replace("{SLIDE}", "{%s}" % preload("res://scripts/tutorial/tutor_hud.gd").cap_text("SLIDE"))
 	for a in Keybinds.ACTIONS:
 		t = t.replace("{%s}" % a[0], "{%s}" % Keybinds.label(a[0]))
 	var re := RegEx.new()

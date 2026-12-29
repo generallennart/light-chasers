@@ -433,6 +433,11 @@ func walk_to(s: Node, i: int, limit := 14.0) -> void:
 	var goal_tile: Vector3i = Vector3i(s.cells[i])
 	if not Interior.walkable(s, goal_tile):
 		goal_tile = Interior.nearest_walkable(s, goal_tile)
+		if goal_tile.y != s.cells[i].y:   # the deck above is as near, but it is out of reach from there
+			for d in Interior.FLAT:
+				if Interior.walkable(s, Vector3i(s.cells[i]) + d):
+					goal_tile = Vector3i(s.cells[i]) + d
+					break
 	var l0 = my_local()
 	if l0 == null:
 		return

@@ -8,8 +8,10 @@ SR = 44100
 LIB = sys.argv[1]; OUT = sys.argv[2]; ONLY = set(sys.argv[3:])
 
 def load(rel):
-    p = os.path.join(LIB, rel)
-    r = subprocess.run(["ffmpeg", "-v", "quiet", "-i", p, "-ac", "1", "-ar", str(SR), "-f", "f32le", "-"], capture_output=True)
+    # "file.mp3#L" = its left channel alone, for a recording whose two sides cancel each other out in mono
+    one = rel.endswith("#L")
+    p = os.path.join(LIB, rel.removesuffix("#L"))
+    r = subprocess.run(["ffmpeg", "-v", "quiet", "-i", p] + (["-af", "pan=mono|c0=c0"] if one else ["-ac", "1"]) + ["-ar", str(SR), "-f", "f32le", "-"], capture_output=True)
     x = np.frombuffer(r.stdout, dtype=np.float32).astype(np.float64)
     if len(x) == 0:
         raise SystemExit("empty: " + rel)
@@ -905,6 +907,8 @@ out("spike_snap", [[L(SNAP, start=t, dur=0.3, pitch=0.7, hp=900, sat=10, fout=0.
 out("post_blow", [[L(S("explosion_far_distant_02"), dur=1.8, pitch=2.2, hp=250, fout=0.9, snap=True), L(S("Mounted on Metal Beam - DISTANT"), start=0.95, at=0.1, dur=1.6, pitch=0.9, hp=200, lp=1200, fin=0.05, fout=0.9)]], tilt=(0.5, 0.4))
 # The same news about an Outpost: nearer the heart, heavier, longer.
 out("base_blow", [[L(S("explosion_far_distant_02"), dur=2.0, pitch=1.7, hp=200, sat=8, fout=0.9, snap=True), L(S("Mounted on Metal Beam - DISTANT"), start=0.9, at=0.08, dur=2.0, pitch=0.7, hp=180, lp=1500, sat=6, gain=2, fout=1.0)]], tilt=(0.6, 0.5))
+# The Outpost's Lookout has seen raiders at a gate: metal falls far off in a hall, twice. A softer relative of base_blow, without its explosion.
+out("gate_seen", [[L(S("Fall_Metal_Thing_Distant"), dur=1.4, pitch=0.8, hp=260, sat=4, fout=0.4, snap=True)]], tilt=(0.6, 0.5))
 # The strange warhead flies at your ship: dry ice shrieks on steel and then grinds on it, until it is stopped or hits.
 out("strange_near", [[L(S("dry ice shriek - block of dry ice on thin metal plate 002"), start=1.45, dur=1.9, hp=250, sat=4, fin=0.02, fout=0.5)]], tilt=(0.4, 0.3))
 out("strange_near_loop", [[L(S("Metal_Dry_Ice_Spoon_14"), start=0.4, dur=7.0, hp=250, sat=6, env=[(0.00, 1.8), (0.35, 1.4), (0.70, 1.0), (1.05, 1.2), (1.40, 3.4), (1.75, 2.0), (2.10, 1.8), (2.45, 2.5), (2.80, 5.1), (3.15, 7.6), (3.50, 5.6), (3.85, 4.0), (4.20, 2.3), (4.55, 2.6), (4.90, 2.1), (5.25, 2.1), (5.60, 2.1), (5.95, 1.4), (6.30, 1.4), (6.65, 1.3), (7.00, 2.1)])]], loop=True, tilt=(0.4, 0.3), peak=-2.0)
@@ -1090,3 +1094,8 @@ out("shield_back", [[L(S("Electric, Switch ON OFF, power, turn-on, medium freque
 # ==== after v0.21: a saw's arm is shot off (28 Dec, specs/saw-look-plan.md) ==========================
 # Its disc comes off the axle and sails away: metal lets go (a hubcap), and the free saw's own whirr falls and thins out.
 out("saw_disc_off", [[L(S("EFX INT Metal Impact Hubcap Rolling Ring Out 03 C"), dur=0.5, pitch=p, hp=220, fout=0.35, sat=6, snap=True), L(F("dg", 512992), start=15.0, at=0.06, dur=1.5, glide=(0.95, 0.32), hp=250, gain=-3, env=[(0, 1.0), (0.5, 0.9), (1.5, 0.15)], fin=0.02, fout=0.4, notch=(398.0,))] for p in (1.0, 0.92)], tilt=(0.4, 0.5), peak=-3.0)
+# An enemy ship is beaten and stays behind as a wreck: its machines run down (a vacuum cleaner switched off, slower and slower).
+OFFM = F("v22", 207321) + "#L"
+out("wreck_down", [[L(OFFM, start=0.3, dur=2.8, glide=(1.1, 0.38), hp=230, sat=8, fin=0.01, fout=0.9)]], tilt=(0.4, 0.4), peak=-1.5)
+# Your lock on a target is gone and you did not let go: a breaker drops out, softly.
+out("lock_off", [[L(F("v22", 829850), dur=0.3, pitch=0.7, hp=220, lp=3500, fout=0.2, snap=True)]], tilt=(0.5, 0.5), peak=-3.0)

@@ -1308,7 +1308,7 @@ func _walk_lines(list: Array, layout: Dictionary) -> void:
 	m.vertex_color_use_as_albedo = true
 	m.emission_enabled = true
 	m.emission = col * 0.5
-	for root: Node3D in tools:
+	for root: Node3D in tools.keys():
 		var mi := MeshInstance3D.new()
 		mi.name = "WalkLines"
 		mi.mesh = (tools[root] as SurfaceTool).commit()
@@ -2250,7 +2250,7 @@ func _alert_flush() -> void:
 	_alert_mat.emission = ALERT_COL
 	_alert_mat.emission_energy_multiplier = 0.0
 	_alert_glow = _glow_mat("alert", ALERT_COL, 0.0)
-	for root: Node3D in _alert_glow_st:
+	for root: Node3D in _alert_glow_st.keys():
 		var gm := MeshInstance3D.new()
 		gm.name = "AlertGlow"
 		gm.mesh = (_alert_glow_st[root] as SurfaceTool).commit()
@@ -2260,7 +2260,7 @@ func _alert_flush() -> void:
 		root.add_child(gm)
 		_alert_nodes.append(gm)
 	_alert_glow_st.clear()
-	for root: Node3D in _alert_st:
+	for root: Node3D in _alert_st.keys():
 		var mi := MeshInstance3D.new()
 		mi.name = "AlertLamps"
 		mi.mesh = (_alert_st[root] as SurfaceTool).commit()

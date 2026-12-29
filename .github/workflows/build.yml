@@ -224,6 +224,10 @@ jobs:
         if: ${{ !cancelled() && matrix.part == 'wind' }}
         run: timeout 300 godot --headless --fixed-fps 60 --path . -- --offline --galaxy --spectate --pirates=0 --no-bot-teams --systems=3 --seed=1 --system-types=common,rogue,common --void-guard
 
+      - name: An orange dwarf's ore clusters (seen only within 1.5 km, a shot or a mining laser shows you for 5 s)
+        if: ${{ !cancelled() && matrix.part == 'wind' }}
+        run: timeout 300 godot --headless --fixed-fps 60 --path . -- --offline --galaxy --spectate --pirates=0 --no-bot-teams --systems=3 --seed=1 --system-types=common,rich,common --ore-guard
+
       - name: Magnetar guard (its field kills guns and shield inside, every place says why, outside all comes back)
         if: ${{ !cancelled() && matrix.part == 'wind' }}
         run: timeout 300 godot --headless --fixed-fps 60 --path . -- --offline --galaxy --spectate --pirates=0 --no-bot-teams --systems=3 --seed=1 --system-types=common,magnetar,common --mag-guard
@@ -240,7 +244,7 @@ jobs:
         run: |
           timeout 600 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 640x360 -- --offline --galaxy --quality=low --seed=5 --systems=3 --pirates=0 --no-bot-teams --site-guard | tee /tmp/site_guard.log
           grep -q "SITE GUARD PASS" /tmp/site_guard.log
-          for seed in 1 8; do   # the giant asteroid's two level places
+          for seed in 3 8; do   # the giant asteroid's two level places
             timeout 600 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 640x360 -- --offline --galaxy --quality=low --seed=$seed --site-rock --systems=3 --pirates=0 --no-bot-teams --site-guard | tee /tmp/site_guard.log
             grep -q "SITE GUARD PASS" /tmp/site_guard.log
           done
@@ -283,6 +287,12 @@ jobs:
         run: |
           timeout 600 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 640x360 --fixed-fps 20 -- --offline --bots=0 --scenario=1 --test-mode --no-loading --quality=0 --my-ship=Ranger --enemy-ship=Vanguard --volley-guard=cannon_l,cannon_m,rocket_m | tee /tmp/volley.log
           grep "^VOLLEY 4" /tmp/volley.log; grep -q "VOLLEY GUARD PASS" /tmp/volley.log
+
+      - name: Into a wormhole and out again (the mouth closes softly, at most 3 % of the screen jumps in a frame) (xvfb)
+        if: ${{ !cancelled() && matrix.part == 'school' }}
+        run: |
+          timeout 600 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 640x360 --fixed-fps 30 -- --offline --galaxy --seed=5 --no-bot-teams --no-loading --quality=0 --wormholes=1 --wormhole-kind=permanent --mouth-guard | tee /tmp/mouth.log
+          grep "^MOUTH" /tmp/mouth.log; grep -q "MOUTH GUARD PASS" /tmp/mouth.log
 
       - name: Camera after a kill guard (never swings, a held key never turns the ship, steering / new lock / enemy fire end the wreck view) (xvfb)
         if: ${{ !cancelled() && matrix.part == 'camera' }}
@@ -368,6 +378,9 @@ jobs:
       - name: Voice check (every player line in docs/hud-voice.md is still in the code)
         if: ${{ !cancelled() && matrix.part == 'lan' }}
         run: python3 tools/voice_check.py
+      - name: Node keys (no endless loop over a dictionary whose nodes were freed; QA, 29 Dec)
+        if: ${{ !cancelled() && matrix.part == 'lan' }}
+        run: python3 tools/nodekey_check.py
       - name: Pale rings (no yellow callout in the training sheets' pictures - yellow is only the yellow team)
         run: python3 -m pip install --quiet --break-system-packages pillow && python3 tools/guides/pale_rings.py
 
@@ -533,6 +546,12 @@ jobs:
           GEN_PART=sweep GEN_SEEDS=6 timeout 900 godot --headless --path . -s tools/variety_gen_check.gd
           LANE_SEEDS=3 timeout 600 godot --headless --path . -s tools/lanes_check.gd
 
+      - name: The arrow leads round a nebula where that is quicker (nine system types on paper)
+        if: ${{ !cancelled() && matrix.part == 'travel' }}
+        run: |
+          timeout 900 godot --headless --fixed-fps 20 --path . -- --offline --galaxy --spectate --bots=1 --no-bot-teams --pirates=0 --seed=3 --slow-ways=common,rich,quiet_nebula,rogue,blue_giant,shattered,red_giant,brown_dwarf,wolf_rayet --slow-seeds=2 2>&1 | tee /tmp/slow_ways.log | grep "^ARROW\|^SLOW DONE\|LED WRONG\|SAYS NO"
+          grep -q "^SLOW DONE: .* arrows, 0 wrong," /tmp/slow_ways.log
+
       - name: Yellow stars stay calm (39 maps, going straight costs something and at most 3 times the clear way)
         if: ${{ !cancelled() && matrix.part == 'travel' }}
         run: timeout 600 godot --headless --path . -s tools/calm_check.gd
@@ -673,6 +692,9 @@ jobs:
       - name: LAN, a player buys a field post kit, unfolds it and adds to it
         if: ${{ !cancelled() && matrix.part == 'lan' }}
         run: timeout 280 bash tools/post_lan.sh godot
+      - name: Buying an addition to the Outpost from the second player's machine
+        if: ${{ !cancelled() && matrix.part == 'lan' }}
+        run: timeout 240 bash tools/roof_lan.sh godot
 
       - name: Drones outside over LAN (the second player sees and hits them)
         if: ${{ !cancelled() && matrix.part == 'lan' }}
@@ -685,6 +707,9 @@ jobs:
       - name: Trade test (merchants, contracts, finds; a rock keeps its size when cut and is gone when empty)
         if: ${{ !cancelled() && matrix.part == 'econ' }}
         run: timeout 900 godot --headless --fixed-fps 20 --path . -- --offline --galaxy --economy --spectate --bots=1 --trade-test --seed=3
+      - name: Outpost without additions (the same trade test with the switch off)
+        if: ${{ !cancelled() && matrix.part == 'econ' }}
+        run: timeout 900 godot --headless --fixed-fps 20 --path . -- --offline --galaxy --economy --spectate --bots=1 --trade-test --seed=3 --off=outpost_additions
 
       - name: Greed test (farming-only team, Behemoth timing, informational)
         if: ${{ !cancelled() && matrix.part == 'econ' }}
