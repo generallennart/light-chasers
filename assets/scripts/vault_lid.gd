@@ -23,6 +23,9 @@ const BAR_WIDE := 1.5
 const FALL := 1.6        # s for the frames, the bars follow
 const LOCK := 0.7        # s for the bars
 const POLL := 0.25
+## The shut lid as one box, metres in the base's own space from the vault's middle
+## (its ridge stands 0.4 m out, its eaves lie 1 m lower): what a shot bursts on.
+const BOX := AABB(Vector3(-5.7, 2.4, -3.15), Vector3(11.4, 2.4, 8.3))
 const COOL := Color(0.86, 0.90, 1.0)
 
 static var _dark: StandardMaterial3D
