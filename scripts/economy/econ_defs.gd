@@ -127,6 +127,34 @@ const SUBSTITUTE := {
 ## Built first when a print cannot be paid in full, so a ship with ghost
 ## parts can always fly.
 const CRITICAL := ["helm", "bridge", "command", "reactor", "thruster", "reactor_l", "thruster_l", "core_s", "thruster_s"]
+## Then this, whatever order the ship was drawn in: a Vanguard with one room
+## changed used to leave the yard with its corridors and stores and without a
+## gun (29 Dec). Families; "gun" = whatever fires; what is not named comes
+## before the plates.
+const PRINT_AFTER := ["hull", "hatch", "gun", "o2", "shield", "control", "medbay", "jump", "", "armor", "cargo"]
+
+
+## [what is printed when, how many of them a ship needs to fly at all]: indices
+## into d.cells, doors as -1, -2 ... Planned parts are not printed.
+static func print_order(d: Dictionary) -> Array:
+	var first := []
+	var rest := []
+	for i in d.cells.size():
+		if d.cells[i].size() > 7 and d.cells[i][7]:
+			continue
+		if d.cells[i][0] in CRITICAL:
+			first.push_front(i)
+		else:
+			rest.append(i)
+	var rank := func(i: int) -> int:
+		var t: String = d.cells[i][0]
+		var f: String = t if t == "hatch" else ("gun" if Defs.MODULES[t].has("weapon") else Defs.family(t))
+		return PRINT_AFTER.find(f if f in PRINT_AFTER else "")
+	rest.sort_custom(func(a, b): return a < b if rank.call(a) == rank.call(b) else rank.call(a) < rank.call(b))
+	# Doors with the parts it flies by: whoever launches early can walk.
+	for n in Doorways.of_design(d).size():
+		first.append(-1 - n)
+	return [first + rest, first.size()]
 
 # --- Gathering ------------------------------------------------------------------
 ## Value per second per mining laser on a good source (45 per minute).

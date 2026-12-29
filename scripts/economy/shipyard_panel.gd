@@ -593,6 +593,8 @@ func _card(r: Rect2, n: String, team: int) -> void:
 		for m in miss:
 			short.append(m.get_slice(":", 0))
 		_t(r.position + Vector2(112, 98), "! " + " · ".join(short), WARN, 11)
+	elif q.ok and not q.full and EconDefs.later_what(q) != "":
+		_t(r.position + Vector2(112, 98), "later: " + EconDefs.later_what(q, 1), WARN, 11)
 	var nn := n
 	_hits.append([r, func():
 		_user_picked = true
@@ -639,8 +641,6 @@ func _draw_detail(r: Rect2, team: int) -> void:
 	for m in f.lacks:
 		_t(Vector2(r.position.x + 12, y + 8), "! " + m, WARN, 13)
 		y += 18
-	if q.ok and not q.full and EconDefs.later_what(q) != "":
-		y = _wrap(Vector2(r.position.x + 12, y + 8), "Comes later: %s." % EconDefs.later_what(q), r.size.x - 24, WARN, 12) + 4
 	# Buying what is missing goes before the ship's description when both don't fit.
 	var no_ship: bool = f.base
 	var rest_h := _draw_rest(r, team, selected, {} if no_ship else cost, y)

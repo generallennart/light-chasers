@@ -1369,6 +1369,19 @@ func _base_checks() -> void:
 	var drawn := {"name": "Drawn base", "cells": [["helm", 0, 0, 0], ["dock", 0, 0, 2]]}
 	_check(Economy.base_design(drawn) and Economy.base_design(home.design) and not Economy.base_design(ship.design), "a drawn design with a dock and no thrusters is a base")
 	_check(Panel.lacks(drawn) == [Panel.NO_SHIP] and not econ.order_print(0, "Outpost") and econ.prints.is_empty(), "the yard prints no bases")
+	# One room changed puts it last in the drawing: the yard still builds the same way round.
+	var van := DesignLib.get_design("Vanguard")
+	var turned: Dictionary = van.duplicate(true)
+	turned["doors"] = Doorways.to_list(Doorways.of_design(van))
+	turned.cells.reverse()
+	var turns := func(d: Dictionary) -> Array:
+		return EconDefs.print_order(d)[0].map(func(i): return "door" if i < 0 else ("flies" if d.cells[i][0] in EconDefs.CRITICAL else d.cells[i][0]))
+	var kinds: Array = turns.call(van)
+	var gun_at := kinds.find_custom(func(k): return Defs.MODULES.get(k, {}).has("weapon"))
+	_check(gun_at > 0 and gun_at < kinds.find("armor") and gun_at < kinds.find("cargo"), "the yard prints guns before plates and stores")
+	var rank := func(k: Array) -> Array: return k.map(func(t): return "gun" if Defs.MODULES.get(t, {}).has("weapon") else t)
+	var guns := func(k: Array) -> Array: return range(k.size()).filter(func(i): return rank.call(k)[i] == "gun")
+	_check(guns.call(kinds) == guns.call(turns.call(turned)), "and in the same order however the ship was drawn")
 	# The host saves a changed ship under the same name while the first is printing.
 	var as_ordered := DesignLib._named(DesignLib.get_design("Ranger"), "Order Test")
 	DesignLib.add_remote(as_ordered)
