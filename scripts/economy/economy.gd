@@ -2150,7 +2150,7 @@ func request_trade(kind: String, n: float, buy: bool) -> void:
 		return
 	var s = arena.ships.get(c.ship if c.ship != 0 else c.walk)
 	if s == null or not s.alive or s.team != c.team or merchants.docked(s) < 0:
-		_answer(peer, "Dock at a merchant station to trade", false)
+		_answer(peer, "Dock at an Exchange to trade", false)
 		return
 	if buy:
 		var got: float = merchants.buy(s, kind, n)

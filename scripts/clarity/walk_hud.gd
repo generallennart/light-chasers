@@ -407,7 +407,8 @@ func _draw_seated() -> void:
 		x += _chip(Vector2(x, y), c[0], c[1]) + 6.0
 		fixable = fixable or not (c[0] in ["held", "holding"] or c[1].begins_with("AIR RETURNING"))
 	# Standing up fixes fires and broken parts, not a hook.
-	if fixable and air_drawn.is_empty():
+	var my: Dictionary = controller.my()
+	if fixable and air_drawn.is_empty() and MendNow.why(controller.arena, controller.arena.ships.get(int(my.get("ship", 0))), str(my.get("seat", ""))) != "":
 		var key := Keybinds.fmt("{man}").to_upper()
 		var kw := ThemeDB.fallback_font.get_string_size(key, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 12.0
 		draw_rect(Rect2(x + 4.0, y + 3.0, kw, 20.0), Color(0.05, 0.07, 0.12, 0.95))

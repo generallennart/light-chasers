@@ -1125,7 +1125,7 @@ func _draw_guidance(snap: Dictionary, me: Dictionary, sid: int, e: Array, is_doc
 		var here: int = g.ship_system(s)
 		for st in snap.get("merchants", {}).get("stations", []):
 			if int(st[6]) == here and st != station:
-				_marker(st[1], "MERCHANT · buys %s" % Items.label(st[2]), s.global_position.distance_to(st[1]), Color("d8d4c8"))
+				_marker(st[1], "EXCHANGE · buys %s" % Items.label(st[2]), s.global_position.distance_to(st[1]), Color("d8d4c8"))
 	if home and s and s != home and is_instance_valid(home) and (g == null or g.ship_system(home) == g.ship_system(s)):
 		_marker(home.global_position + Vector3(0, home.radius + 8.0, 0), "HOME OUTPOST · dock",
 			s.global_position.distance_to(home.global_position), Clarity.glow(team), to_home)

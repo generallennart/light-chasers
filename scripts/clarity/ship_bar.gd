@@ -1380,11 +1380,13 @@ func _key_row() -> Array:
 
 
 ## Seated with a fire, a hole or a broken system aboard: the one thing to do
-## about it. The rows say what and where.
+## about it. The rows say what and where. Behind a gun that can hit somebody only for
+## what ends the fight or the ship (MendNow, vision, 29 Dec); the rest keeps its mark.
 func _needs_hands() -> bool:
 	var me: Dictionary = controller.my()
 	return me.get("seat", "") != "" and me.get("walk", 0) == 0 and _ship.team == me.get("team", -1) \
-		and controller.walk_hud.air_drawn.is_empty() and _sys.any(func(g): return g.fires > 0 or g.breaches > 0 or g.broken > 0)
+		and controller.walk_hud.air_drawn.is_empty() and _sys.any(func(g): return g.fires > 0 or g.breaches > 0 or g.broken > 0) \
+		and MendNow.why(controller.arena, _ship, me.seat) != ""
 
 
 func _draw_keys() -> void:
