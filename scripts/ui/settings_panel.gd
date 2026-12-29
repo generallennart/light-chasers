@@ -188,6 +188,8 @@ func _slider(label: String, id: String) -> void:
 	s.step = 1.0
 	s.value = Sfx.get_volume(id)
 	s.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	s.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	s.scrollable = false   # the wheel moves the page, never a volume
 	s.custom_minimum_size = Vector2(260, 0)
 	var pct := Label.new()
 	pct.custom_minimum_size = Vector2(60, 0)
