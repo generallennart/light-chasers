@@ -1492,7 +1492,7 @@ func _foot_line() -> String:
 		elif batt or rounds == "":
 			# No order to fetch what is not there (vision, 24 Dec).
 			out.append("Fetch a battery at the %s%s" % [SupplyBars.source_name(_ship), ("  (%d ready)" % int(ready)) if ready != null else ""] if ready == null or float(ready) >= 1.0
-				else "No battery ready yet: the %s is making one" % SupplyBars.source_name(_ship))
+				else "No battery ready yet: %s" % SupplyBars.making(_ship))
 		else:
 			out.append("Carry %s from a storage room" % rounds if not _no_spares(rounds) else "NO SPARE %s: %s" % [rounds.to_upper(), _spares_hint()])
 	return "\n".join(out)

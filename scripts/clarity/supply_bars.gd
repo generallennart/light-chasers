@@ -181,7 +181,7 @@ func _critical_alert(ship: Node, delta: float) -> void:
 static func where_from(ship: Node) -> String:
 	var ready = ship.get("reactor_store")
 	if ready != null and float(ready) < 1.0:
-		return "No battery ready yet: the %s is making one" % source_name(ship)
+		return "No battery ready yet: %s" % making(ship)
 	return "Fetch a battery at the %s%s" % [source_name(ship), ("  (%d ready)" % int(ready)) if ready != null else ""]
 
 
@@ -200,6 +200,14 @@ static func empty_line(ship: Node, rows: Array) -> String:
 	if ship.forward_dry():   # what the row at the ship asks too
 		return "THRUSTERS EMPTY: the ship hardly moves"
 	return "%d of %d THRUSTERS EMPTY: the ship is slower" % [out, all] if out > 0 else ""
+
+
+## Why none is ready: nothing broken makes one (on foot, 29 Dec: "is making one" stood over BROKEN).
+static func making(ship: Node) -> String:
+	for i in ship.types.size():
+		if Defs.MODULES.get(ship.types[i], {}).has("power_out") and ship.hp[i] > 0.0:
+			return "the %s is making one" % source_name(ship)
+	return "the %s is BROKEN, repair it first" % source_name(ship)
 
 
 static func source_name(ship: Node) -> String:

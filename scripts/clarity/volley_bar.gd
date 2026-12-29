@@ -378,7 +378,7 @@ func dry_head(ship: Node, empty: Array) -> String:
 		return "NO BATTERY: no way to the %s from this room" % src
 	var ready = ship.get("reactor_store")
 	if ready != null and float(ready) < 1.0:
-		return "NO BATTERY: the %s is making one" % src
+		return "NO BATTERY: %s" % SupplyBars.making(ship)
 	return Keybinds.fmt("NO BATTERY: [{man}] stand up, fetch one at the %s" % src) + (" (%d ready)" % int(ready) if ready != null else "")
 
 

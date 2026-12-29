@@ -95,7 +95,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _wakes_home, _gun_no_air, _tips_wait, _news_soft, _drive_ring, _goal_fight, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _base_sees, _dead_base, _no_command, _roof_small, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _near_far, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _no_cockpit, _seat_pays, _every_page, _hit_marks, _blocked, _line_gap, _tractor_jump, _even_duel, _empty_seats, _news_bright, _gate_named, _names_wait, _fog_lifts, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _end_orders, _deep_scan, _seat_gone, _dead_waits, _shot_off, _fires_at_us, _fires_at_helm, _who_holds, _gas_flash, _unheard, _star_wakes, _let_go, _deck_falls, _yard_lifts, _shell_back, _not_yours, _core_and_seat, _door_drone, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dock_words, _mast, _own_marks, _friend_before, _mate_lost, _called_away, _told_grey, _arc_words, _news_still, _dense_tile, _deck_names, _deck_way, _finds, _vault_shuts, _greets, _jump_words, _dies]:
+	for part: Callable in [_goal, _dead_galaxy, _wakes_home, _gun_no_air, _tips_wait, _news_soft, _drive_ring, _goal_fight, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _base_sees, _dead_base, _no_command, _roof_small, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _near_far, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _no_cockpit, _seat_pays, _every_page, _hit_marks, _blocked, _line_gap, _tractor_jump, _even_duel, _empty_seats, _news_bright, _gate_named, _names_wait, _fog_lifts, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _end_orders, _deep_scan, _seat_gone, _dead_waits, _shot_off, _fires_at_us, _fires_at_helm, _who_holds, _gas_flash, _unheard, _star_wakes, _let_go, _deck_falls, _yard_lifts, _shell_back, _not_yours, _core_and_seat, _door_drone, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dock_words, _mast, _own_marks, _friend_before, _mate_lost, _called_away, _told_grey, _arc_words, _news_still, _dense_tile, _deck_names, _deck_way, _finds, _vault_shuts, _greets, _jump_words, _dies]:
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -8590,6 +8590,53 @@ func _core_and_seat() -> String:
 	await _wait(0.5)
 	_hold = Callable()
 	return "; ".join(bad)
+
+
+## Moments on foot in a galaxy where the way on may be missing, one picture each.
+func _dead_galaxy() -> String:
+	_hold = Callable()
+	var over: Control = _ctl._crew_overlay
+	var b: Node = arena.match_rules.home_base(int(_me.team))
+	var foe: Node = await _foe("Vanguard", _me.global_position + Vector3(0, 0, -400))
+	foe.set_meta("tutorial_safe", true)
+	var far_in := func(s: Node) -> Vector3:
+		var from: Vector3 = ShipInterior.tile_center(ShipInterior.seat_tile(s, "helm"))
+		var best := from
+		for t: Vector3i in ShipInterior.tiles(s):
+			var c := ShipInterior.tile_center(t)
+			if ShipInterior.walkable(s, t) and ShipInterior.can_stand(s, c) and c.distance_to(from) > best.distance_to(from):
+				best = c
+		return best
+	var put := func(s: Node, at: Vector3) -> void:
+		arena.crew[1].merge({"ship": 0 if s != _me else _me.ship_id, "walk": s.ship_id, "seat": "", "dead": 0.0, "hp": Defs.CREW_HP}, true)
+		arena.crew[1].erase("eva")
+		arena.evas.erase(1)
+		arena._put_on_foot(1, s.ship_id, at)
+		arena._sync_crew.rpc(arena.crew)
+	var cases := [
+		["20 home, my ship at the dock", func(): put.call(b, far_in.call(b)), Callable()],
+		["21 home, weak", func(): put.call(b, far_in.call(b)), func(): arena.crew[1].hp = Defs.CREW_HP * 0.3],
+		["22 home, a raid", func(): put.call(b, far_in.call(b)), func(): foe.global_position = b.global_position + Vector3(0, 60, -500); b.set_meta("foe_hit_t", Defs.game_time()); b.last_hit = Defs.game_time()],
+		["30 aboard the enemy, its crew alive", func(): put.call(foe, far_in.call(foe)), Callable()],
+		["31 aboard the enemy, nobody left", func(): put.call(foe, far_in.call(foe)), func(): foe.drones_down = PackedStringArray(foe.seats())],
+		["32 aboard the enemy, weak", func(): put.call(foe, far_in.call(foe)), func(): arena.crew[1].hp = Defs.CREW_HP * 0.25],
+		["40 suit, own ship near", func(): arena.eva_start(1, _me.global_position + Vector3(40, 10, 0), Vector3.ZERO, _me), Callable()],
+		["41 suit, 900 m from any ship", func(): arena.eva_start(1, _me.global_position + Vector3(900, 10, 0), Vector3.ZERO, _me), Callable()],
+		["42 suit, air nearly out", func(): arena.eva_start(1, _me.global_position + Vector3(300, 10, 0), Vector3.ZERO, _me), func(): if arena.evas.has(1): arena.evas[1].air = 9.0],
+		["43 suit, my ship is gone", func(): put.call(_me, far_in.call(_me)); arena.eva_start(1, _me.global_position + Vector3(120, 10, 0), Vector3.ZERO, _me), func(): _me.global_position = arena.evas[1].pos + Vector3(0, 0, 60000) if arena.evas.has(1) else _me.global_position],
+	]
+	for c: Array in cases:
+		foe.drones_down = PackedStringArray()
+		(c[1] as Callable).call()
+		await _wait(0.3)
+		var t0 := Defs.game_time()
+		while Defs.game_time() - t0 < 4.0:
+			if (c[2] as Callable).is_valid():
+				c[2].call()
+			await _wait(0.05)
+		await _snap("dead_" + str(c[0]).replace(" ", "_").replace(",", ""), true)
+		print("[dead] %-40s arrow '%s' drone '%s' (%d) plate '%s' air %s keys %s" % [c[0], over.job_said, over.drone_said, over.arrows_drawn, _ctl.plates.now.get("text", ""), _ctl.walk_hud.air_drawn, over.keys])
+	return ""
 
 
 ## A boarder breaks a door with a watch drone behind it: its turn rings there, once, a

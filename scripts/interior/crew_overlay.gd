@@ -1710,6 +1710,7 @@ func _arrow_to(s: Node, cam: Camera3D, i: int, word: String, pulse: float, via =
 		return
 	pointed = via if via != null else (spot if spot is Vector3i else (Interior.tile_of(spot) if spot is Vector3 else s.cells[maxi(i, 0)]))
 	pointed_part = maxi(i, 0) if via == null and spot == null else -1
+	_way_line(s, cam)
 	if spot != null:
 		# Standing on it: your HOLD R row and head tag say it already; an
 		# arrow here would land on your own body (vision: one thing, once).
@@ -1777,6 +1778,11 @@ func _arrow_to(s: Node, cam: Camera3D, i: int, word: String, pulse: float, via =
 		var ww := _cap_width(word, 16) + 16.0
 		Clarity.add_mark(Rect2(tip + Vector2(-ww / 2.0, -62.0), Vector2(ww, 66.0)))
 		Clarity.add_pointer(wpos, Rect2(tip + Vector2(-ww / 2.0, -62.0), Vector2(ww, 66.0)))   # one arrow per thing
+	elif _way_end != Vector2.INF and free.has_point(_way_end - Vector2(0, 30)):
+		# The goal is out of the picture or behind walls: the way on the floor leads there, and
+		# its words stand over its far end. No second arrow that points through the wall.
+		_label(_way_end + Vector2(0, -26), word, 16, WANT, 3, false, func(): arrows_drawn += 1, false, true, true)
+		Clarity.add_pointer(wpos, Rect2(_way_end + Vector2(-_cap_width(word, 16) / 2.0 - 8.0, -46), Vector2(_cap_width(word, 16) + 16.0, 28)))
 	else:
 		var w: Vector3 = wpos
 		var sp := cam.unproject_position(w)
@@ -1834,6 +1840,48 @@ func _arrow_to(s: Node, cam: Camera3D, i: int, word: String, pulse: float, via =
 			draw_colored_polygon(tri, Color(WANT, 0.6 + 0.4 * pulse))
 			draw_polyline(trim, Color.BLACK, 1.5, true)
 			arrows_drawn += 1)
+
+
+## The way there on the floor (WayLine): each mark lies flat, a dark rim round it.
+func _way_line(s: Node, cam: Camera3D) -> void:
+	var way := WayLine.look(s, controller._walk_pos, pointed, pointed_part, _t)
+	way_metres = WayLine.metres(way)
+	_way_end = Vector2.INF
+	if way_metres < WayLine.LEAST:
+		return
+	var xf: Transform3D = s.interior.global_transform
+	var marks := WayLine.marks(way)
+	for k in marks.size():
+		var at: Vector3 = marks[k][0] + Vector3(0, 0.06 - Interior.BODY_Y, 0)
+		var d: Vector3 = marks[k][1]
+		var o := d.cross(Vector3.UP)
+		var pts := PackedVector2Array()
+		var behind := false
+		for q: Vector3 in [d * 0.26, o * 0.27 - d * 0.10, o * 0.27 - d * 0.28, d * 0.08, -o * 0.27 - d * 0.28, -o * 0.27 - d * 0.10]:
+			var w := xf * (at + q)
+			behind = behind or cam.is_position_behind(w)
+			pts.append(cam.unproject_position(w))
+		if behind or absf(_area(pts)) < 4.0:
+			continue
+		var run := 0.55 + 0.45 * maxf(0.0, cos(TAU * (_t * 0.9 - k * 0.16)))   # the light runs along it, away from you
+		var rim := pts.duplicate()
+		rim.append(pts[0])
+		draw_polyline(rim, Color(0, 0, 0, 0.85), 4.0, true)
+		draw_colored_polygon(pts, Color(WANT, run))
+		var mid := cam.unproject_position(xf * at)
+		if get_viewport_rect().grow(-50.0).has_point(mid) and mid.y > 130.0 and not Clarity.under_hud(Rect2(mid - Vector2(60, 50), Vector2(120, 60))):
+			_way_end = mid
+
+
+static func _area(p: PackedVector2Array) -> float:
+	var a := 0.0
+	for i in p.size():
+		a += p[i].cross(p[(i + 1) % p.size()])
+	return a * 0.5
+
+
+var _way_end := Vector2.INF   # px: the farthest mark in the free part of the picture
+var way_metres := 0.0   # guard: how long the way to the job is
 
 
 ## Over your head: the bar of what you are holding a key for.

@@ -68,8 +68,8 @@ func _run() -> void:
 		_size = size
 		get_window().size = size
 		await _wait(0.3)
-		for part: Callable in [_one_name, _wake_no_air, _plate_at_once, _arrows, _over_tip, _way_out, _stays_chosen, _airless_helm, _never_deadly, _way_shut, _fetch_stands, _fetch_rounds, _nobody_flies, _one_order, _two_orders, _one_goal, _shares, _mend_now, _idle_gun, _sits_again, _boarder_down, _boarder_breaks, _ahead, _below, _health_line, _hunted, _rows, _free_gun, _true_ways]:   # the last breaks the ship
-			if part_only != "" and not String(part.get_method()) in part_only.split(","):
+		for part: Callable in [_dead_ends, _one_name, _wake_no_air, _plate_at_once, _arrows, _over_tip, _way_out, _stays_chosen, _airless_helm, _never_deadly, _way_shut, _fetch_stands, _fetch_rounds, _nobody_flies, _one_order, _two_orders, _one_goal, _shares, _mend_now, _idle_gun, _sits_again, _boarder_down, _boarder_breaks, _ahead, _below, _health_line, _hunted, _rows, _free_gun, _true_ways]:   # the last breaks the ship
+			if part_only != "" and not String(part.get_method()) in part_only.split(",") or part_only == "" and part == _dead_ends:
 				continue
 			if bad == "":
 				bad = await part.call()
@@ -194,6 +194,103 @@ func _one_name() -> String:
 
 
 ## A spot far from the cockpit and everything on `off`.
+## Moments on foot where the way on may be missing: what the screen says, and a picture.
+func _dead_ends() -> String:
+	var here := _far_spot()
+	var helm := ShipInterior.seat_tile(_me, "helm")
+	var tiles: Dictionary = ShipInterior.tiles(_me)
+	var fam := func(f: String) -> Array: return range(_me.types.size()).filter(func(i): return Defs.family(_me.types[i]) == f and not _me.ghost[i])
+	var hp: PackedFloat32Array = _me.hp.duplicate()
+	var store: PackedFloat32Array = _me.store.duplicate()
+	var air: Dictionary = _me.air.duplicate()
+	var doors: Dictionary = _me.doors.duplicate()
+	var pool: float = _me.reactor_store
+	var nil := func() -> void: pass
+	var all_full := func() -> void: _me.set_meta("dev_people", _me.seats())
+	var between := func() -> Array:   # the rooms next to mine
+		var out := []
+		for t: Vector3i in tiles:
+			if t.y == here.y and ShipInterior.walkable(_me, t) and not Hazards.same_room(_me, here, t) and ShipInterior.tile_center(t).distance_to(ShipInterior.tile_center(here)) < 4.5:
+				out.append(t)
+		return out
+	var near: Array = between.call()
+	var near_part := func(family: String) -> Vector3i:
+		var l: Array = fam.call(family)
+		return here if l.is_empty() else _stand_at(l[0])
+	print("[dead] ship %s, decks %s, rooms %s" % [_me.design.get("name", "?"), ShipInterior.deck_range(_me), range(_me.types.size()).map(func(i): return _me.types[i])])
+	var cases := [   # name, where I stand, set every 0.05 s, fight?
+		["01 stood up, all fine, alone", _beside(helm), nil, false],
+		["02 all fine, every seat taken", here, all_full, false],
+		["03 fight, every seat taken", here, all_full, true],
+		["04 fight, every seat taken, by the helm", _beside(helm), all_full, true],
+		["05 fire next door on every side, helm empty", here, func(): for t in near: _me.fires[t] = 1.0, true],
+		["06 fire next door, I am weak", here, func():
+			arena.crew[1].hp = Defs.CREW_HP * 0.25
+			for t in near: _me.fires[t] = 1.0, true],
+		["07 no air next door, seats empty", here, func(): for t in near: _me.air[t] = 0.0, false],
+		["08 batteries low, reactor empty", here, func():
+			all_full.call()
+			_me.reactor_store = 0.0
+			for i in _me.store.size(): _me.store[i] = 0.0, true],
+		["09 batteries low, reactor broken", here, func():
+			all_full.call()
+			for i in fam.call("reactor"): _me.hp[i] = 0.0
+			for i in _me.store.size(): _me.store[i] = 0.0, true],
+		["10 weak, nothing wrong, seats taken", here, func():
+			all_full.call()
+			arena.crew[1].hp = Defs.CREW_HP * 0.25, false],
+		["11 weak, medbay broken", here, func():
+			all_full.call()
+			for i in fam.call("medbay"): _me.hp[i] = 0.0
+			arena.crew[1].hp = Defs.CREW_HP * 0.25, true],
+		["12 battery in hand, all full", here, func():
+			all_full.call()
+			arena.crew[1].carry = 1, false],
+		["13 extinguisher in hand, no fire", here, func():
+			all_full.call()
+			arena.crew[1].item = {"kind": "ext", "left": 1.0}, false],
+		["14 cockpit broken, by it", _beside(helm), func(): _me.hp[ShipInterior.seat_part(_me, "helm")] = 0.0, true],
+		["15 cockpit broken, far away", here, func(): _me.hp[ShipInterior.seat_part(_me, "helm")] = 0.0, true],
+		["16 everything broken but the hull", here, func(): for i in _me.hp.size(): if not Defs.family(_me.types[i]) in ["hull", "armor", "corridor"] and not _me.types[i] in Defs.BRAINS: _me.hp[i] = 0.0, true],
+	]
+	var foe_at: Vector3 = _foe.global_position
+	for c: Array in cases:
+		_me.hp = hp.duplicate()
+		_me.store = store.duplicate()
+		_me.air = air.duplicate()
+		_me.doors = doors.duplicate()
+		_me.reactor_store = pool
+		_me.fires.clear()
+		_me.breaches.clear()
+		_me.remove_meta("dev_people")
+		arena._put_on_foot(1, _me.ship_id, ShipInterior.tile_center(c[1]))
+		arena.crew[1].hp = Defs.CREW_HP
+		arena.crew[1].carry = 0
+		arena.crew[1].item = {}
+		arena._sync_crew.rpc(arena.crew)
+		over._job_at = []
+		for k in 60:
+			_foe.global_position = _me.global_position + Vector3(0, 0, -300.0 if c[3] else -9000.0)
+			_me.battle_left = 5.0 if c[3] else 0.0
+			c[2].call()
+			await _wait(0.05)
+		await _snap("dead_" + str(c[0]).replace(" ", "_").replace(",", ""))
+		print("[dead] %-46s arrow '%s' (%d)  plate '%s'  rows %s" % [c[0], over.job_said, over.arrows_drawn, ctl.plates.now.get("text", ""), over.keys])
+	_foe.global_position = foe_at
+	return ""
+
+
+func _stand_at(i: int) -> Vector3i:
+	for t: Vector3i in ShipInterior.tiles(_me):
+		if ShipInterior.walkable(_me, t) and ShipInterior.in_reach(_me, ShipInterior.tile_center(t), i):
+			return t
+	return _far_spot()
+
+
+func _beside(t: Vector3i) -> Vector3i:
+	return ShipInterior.tile_of(ShipInterior.open_spot(_me, t, ShipInterior.tile_center(t)))
+
+
 func _far_spot() -> Vector3i:
 	var helm := ShipInterior.tile_center(ShipInterior.seat_tile(_me, "helm"))
 	var best := Vector3i.ZERO
