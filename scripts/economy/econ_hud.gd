@@ -736,9 +736,6 @@ func _unhandled_input(event: InputEvent) -> void:
 		if event.keycode == KEY_Y or (event.keycode == KEY_ESCAPE and panel_open()):
 			# A team that is out watches: it has no yard any more (QA, 28 Dec).
 			var open: bool = not panel_open() and event.keycode == KEY_Y and not _out()
-			if open and econ().arena.controller.take_docked():
-				get_viewport().set_input_as_handled()
-				return
 			_panel.visible = false
 			_yard.visible = false
 			_post.visible = false
@@ -1666,7 +1663,7 @@ func _draw_calm(d: Dictionary) -> void:
 			if econ().arena.get("galaxy") != null and e.size() > 9 and e[9] < EconDefs.START_JUMPS and not _slow_jump(s):
 				var jumps := int(e[9])   # the tank alone counts
 				var gate: bool = jumps <= 0 and _at_gate(s)
-				var t := "JUMP TANK EMPTY" if jumps <= 0 else "JUMP FUEL: %d jump%s" % [jumps, "" if jumps == 1 else "s"]
+				var t := "JUMP TANK EMPTY" if jumps <= 0 else fuel_words(jumps)
 				xs += _text(Vector2(xs, y), t, WARN if gate else TEXT, 13) + 14
 				inks_now["fuel"] = gate
 				calm_said.append(t)
@@ -1723,7 +1720,7 @@ static func owed_words(n: int) -> String:
 
 ## The line by the keys says it while such a jump charges: once is enough.
 static func _slow_jump(s: Node) -> bool:
-	return s != null and s.jump_charge > 0.0 and str(s.jump_note).contains("no jump fuel")
+	return s != null and s.jump_charge > 0.0 and str(s.jump_note).containsn("jump tank empty")
 
 
 static func filled_words(jumps: int) -> String:

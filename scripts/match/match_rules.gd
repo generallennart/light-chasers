@@ -727,6 +727,12 @@ const BASE_CALL_AGAIN := 60.0   # s without a hit before the next one is news, a
 var _base_hits := {}   # Outpost's ship id -> [hits counted so far, clock of the last]
 var _told_at := {}     # team -> clock of the last match news it read
 var _base_calls_at := 0.0
+var _ship_calls := {}  # team -> [clock, weight, ship id, its name in the line, somebody aboard] of the last ship of its own it was told about; id 0 = its fire is over
+var _shot_at := {}     # ship id -> when it last fired at an enemy, half a second ago
+var _hit_said := {}    # team -> [its ships shot at, clock] as its maps were told
+var _sought := {}      # ship id -> clock of the last hit in a fight it began itself
+const MANNED := 10000  # a ship with people aboard is named before any empty one
+const SHIP_SAFE := 10.0   # s without a hit: the firing has stopped
 
 
 ## An Outpost under fire tells the team that owns it, and nobody else: it would
@@ -736,9 +742,20 @@ func _step_base_calls() -> void:
 	if clock < _base_calls_at or galaxy == null:
 		return
 	_base_calls_at = clock + 0.5
+	for t in _ship_calls:
+		var c: Array = _ship_calls[t]
+		var s = arena.ships.get(int(c[2]))
+		if c[2] != 0 and (s == null or not s.alive or not _fired_on(s, SHIP_SAFE) or not c[4] and arena._crew_aboard(s) > 0):
+			c[2] = 0
+			arena.ship_safe(t, c[3])   # who has not read it yet need not any more
+	_mark_hits()
 	for id in arena.ships:
 		var b = arena.ships[id]
-		if not b.alive or not is_base(b) or FieldPost.is_post(b):
+		if not b.alive or FieldPost.is_post(b):
+			continue
+		if not is_base(b):
+			_ship_call(b)
+			_shot_at[id] = _fired_at_foe(b)
 			continue
 		var n := int(b.get_meta("foe_hit_n", 0))
 		var had: Array = _base_hits.get_or_add(id, [0, -INF])
@@ -751,6 +768,76 @@ func _step_base_calls() -> void:
 			arena._warn_base(b, "YOUR OUTPOST UNDER ATTACK", "in %s" % galaxy.system(galaxy.ship_system(b)).name)
 			arena.news_to(b.team, "base_blow")
 		_base_hits[id] = [n, clock]
+
+
+## The ships a line would be about, until 10 s after the last hit, for the ring on
+## the map. Told when it changes, and every 3 s for who joined since.
+func _mark_hits() -> void:
+	var now := {}
+	for s in arena.ships.values():
+		if s.alive and not is_base(s) and not FieldPost.is_post(s):
+			var its: Array = now.get_or_add(s.team, [])
+			if _fired_on(s, SHIP_SAFE) and _call_weight(s) > 0:
+				its.append(s.ship_id)
+	for t in now:
+		var had: Array = _hit_said.get(t, [[], -INF])
+		if now[t] != had[0] or not now[t].is_empty() and clock - float(had[1]) >= 3.0:
+			_hit_said[t] = [now[t], clock]
+			arena.ships_hit(t, now[t])
+
+
+static func _fired_on(s: Node, secs: float) -> bool:
+	return Defs.game_time() - float(s.get_meta("foe_hit_t", -100.0)) < secs
+
+
+## When ship s last fired at an enemy: a shot into a rock is none.
+func _fired_at_foe(s: Node) -> float:
+	var shot := float(s.get_meta("last_fire", -100.0))
+	return maxf(float(s.get_meta("did_hit_t", -100.0)), shot if ShipSystems._aims_at_foe(s, arena) else -100.0)
+
+
+## What a ship's line weighs, 0 = none for it: empty, or somebody caught aboard.
+func _call_weight(s: Node) -> int:
+	if arena._crew_aboard(s) == 0:
+		return s.types.size()
+	return 0 if arena.people_on(s).is_empty() or clock - float(_sought.get(s.ship_id, -INF)) < BASE_CALL_AGAIN else MANNED + s.types.size()
+
+
+## A ship of yours is shot at: the Outpost's own rule (vision, 29 Dec; a new Vanguard
+## was shot to pieces at the dock without a word). An empty one, or one with a friend
+## aboard who was caught: who fired at an enemy in the 25 s before the first hit went
+## looking for it. Whoever is aboard or beside it sees it anyway. Several at once are
+## one line, about the biggest.
+func _ship_call(s: Node) -> void:
+	var n := int(s.get_meta("foe_hit_n", 0))
+	var had: Array = _base_hits.get_or_add(s.ship_id, [0, -INF])
+	if n == had[0]:
+		return
+	var id: int = s.ship_id
+	var fresh: bool = clock - float(had[1]) >= BASE_CALL_AGAIN
+	if arena._crew_aboard(s) > 0 and (clock - float(_sought.get(id, -INF)) < BASE_CALL_AGAIN or fresh and Defs.game_time() - float(_shot_at.get(id, -100.0)) < Defs.FIGHT_HOLD):
+		_sought[id] = clock
+	var weighs := _call_weight(s)
+	if weighs == 0:
+		had[0] = n
+		return
+	var last: Array = _ship_calls.get(s.team, [-INF, 0])
+	if fresh and (clock - float(last[0]) >= BASE_CALL_AGAIN or weighs > int(last[1])):
+		if clock - float(_told_at.get(s.team, -INF)) < 1.5:
+			return
+		for o in arena.ships.values():   # hit in the same moment, and bigger: its turn comes in this step
+			if o != s and o.alive and o.team == s.team and not is_base(o) and not FieldPost.is_post(o) \
+					and int(o.get_meta("foe_hit_n", 0)) != int(_base_hits.get(o.ship_id, [0])[0]) and _call_weight(o) > weighs:
+				had[0] = n
+				return
+		var more := 0
+		for o in arena.ships.values():
+			more += int(o != s and o.alive and o.team == s.team and not is_base(o) and not FieldPost.is_post(o) and _fired_on(o, 3.0) and _call_weight(o) > 0)
+		_ship_calls[s.team] = [clock, weighs, id, arena.ship_whose(s), weighs > MANNED]
+		_told_at[s.team] = clock
+		arena.log_event("ship_called", {"team": s.team, "ship": arena.ship_whose(s), "by": int(s.get_meta("foe_hit_team", -1))})
+		arena.warn_ship(s, more)
+	_base_hits[id] = [n, clock]
 
 
 func step(delta: float) -> void:
