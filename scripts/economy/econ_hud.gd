@@ -783,6 +783,12 @@ func _slides(e: InputEventKey) -> bool:
 			and not panel_open() and not Clarity.docked_now
 
 
+## Where SHIFT is boost and no cruise, because of a fight or an armed enemy near.
+func _foe_near() -> bool:
+	var s = econ().arena.ships.get(_me().get("ship", 0))
+	return Clarity.fight_now or s != null and ShipSystems.shift_fight(s, econ().arena)
+
+
 const TAP_MS := 250
 var _y_down := -1   # when that key went down
 const NO_LASER := "NO MINING LASER on this ship: the yard prints a miner"
@@ -795,7 +801,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		var short: bool = _y_down >= 0 and Time.get_ticks_msec() - _y_down <= TAP_MS
 		_y_down = -1
-		if not short or econ().arena.controller.pilot_locked():   # locked on it rolls, often in short presses
+		# Locked on it rolls, and in a fight it dodges, often in short presses: no yard over the picture then.
+		if not short or econ().arena.controller.pilot_locked() or _foe_near():
 			return
 		event = event.duplicate()
 		event.pressed = true
