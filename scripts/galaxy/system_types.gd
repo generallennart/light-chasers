@@ -532,6 +532,7 @@ const FEATURES := {
 	"ion_storm":       {"name": "Ion storm", "line": "Drifting magnetised plasma: discharges switch parts off, drain shields."},
 	"soot":            {"name": "Soot", "line": "Slow, harmless, and nobody sees past 450 m in it."},
 	"dust":            {"name": "Dust cloud", "line": "Drag: top speed 40 % lower; grit hurts above 40 m/s."},
+	"world_tail":      {"name": "Chain of worlds", "line": "Seven worlds between two gates, each with a tail of its own air. Cruise through one tail after the other: each slings you on faster. Close to a world or in its tail you are hard to see."},
 	"comet":           {"name": "Comet", "line": "Fast icy body: the nucleus kills, the tail gives Volatiles."},
 	"radiation":       {"name": "Radiation", "line": "Drains shields, then hurts crew."},
 	"antimatter":      {"name": "Antimatter trap", "line": "A derelict containment holding antihydrogen: one shot and it annihilates in a huge blast."},

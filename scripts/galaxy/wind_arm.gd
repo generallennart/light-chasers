@@ -128,6 +128,32 @@ static func make_feed(s: Dictionary) -> Dictionary:
 	return {"kind": "nebula_emission", "arm": a, "region": "arm", "pos": Vector3.ZERO, "radius": float(a.r1) + float(a.w1) * SWELL_MAX}
 
 
+## Two suns far apart (vision 28 Dec; after HD 100453): each keeps a disc of gas,
+## and its partner's pull cuts it short, so an open street stays between the two.
+## The first disc is pulled into two arms; one runs on to the rim on the far side
+## from the partner. Glowing gas by its rule. It stands still: such pairs take
+## thousands of years for one turn.
+const TWIN_IN := 0.13        # the first disc, system radii ...
+const TWIN_OUT := 0.36
+const TWIN_2 := [0.055, 0.26]   # ... and the second one, round its own sun
+const TWIN_AT := 0.74        # the second sun's distance from the first
+const TWIN_ARM := [0.055, 0.1]  # half the long arm's width at the disc and at its end
+const TWIN_WIND := 0.27      # turns it takes from the disc to the rim
+static func make_twin(s: Dictionary, second: Vector3, from: float, end: float) -> Dictionary:
+	var R := GalaxyGen.radius_of(s)
+	var r0 := R * (TWIN_OUT - 0.02)
+	var a := {"r0": r0, "r1": R * end, "step": (R * 1.02 - r0) / TWIN_WIND, "w0": R * float(TWIN_ARM[0]), "w1": R * float(TWIN_ARM[1]),
+		"half_h": R * Galaxy.PLANE_H * Galaxy.EDGE_STOP * 1.25, "id": float(s.get("id", 0)), "holes": [], "gas": true, "phase": from, "w": 0.0,
+		"disc": [R * TWIN_IN, R * TWIN_OUT], "second": Vector4(second.x, second.z, R * float(TWIN_2[0]), R * float(TWIN_2[1]))}
+	return {"kind": "nebula_emission", "arm": a, "region": "arm", "pos": Vector3.ZERO, "radius": maxf(float(a.r1), R * (TWIN_AT + float(TWIN_2[1])))}
+
+
+## 0..1: how much of a disc (inner, outer radius) lies at rho from its sun.
+static func disc_k(rho: float, inner: float, outer: float) -> float:
+	var half := (outer - inner) * 0.5
+	return 1.0 - smoothstep(0.92 * half, half, absf(rho - (inner + outer) * 0.5))
+
+
 ## How thick the arms are now, times how they were made.
 static func swell(a: Dictionary, t: float) -> float:
 	var k := 1.0 - torn(a, t)
@@ -165,7 +191,7 @@ static func _opening(rm: float, w: float, R: float, ang: float) -> Vector4:
 ## The openings at time t: those that stay, then a ring's turning ones.
 static func holes_at(a: Dictionary, t: float) -> Array:
 	var band := rim(a)
-	if band.is_empty():
+	if band.is_empty():   # (two discs have none)
 		return a.holes
 	var gone := torn(a, t)
 	var out: Array = a.holes.duplicate()
@@ -200,6 +226,8 @@ static func arm_params(s: Dictionary, t: float) -> Dictionary:
 ## Its name in the CLEAR WAY lines (clear_way.gd OUT, NAME).
 static func word(s: Dictionary) -> String:
 	var a: Dictionary = of(s).get("arm", {})
+	if a.has("disc"):
+		return "gas_disc"
 	if a.has("band"):
 		return "gas_ring"
 	return "dust_ring" if a.has("ring") else ("tail" if a.has("gas") else "arm")
@@ -242,6 +270,9 @@ static func at(a: Dictionary, local: Vector3, t: float) -> float:
 	if rc >= r0 and rc <= r1:
 		var w := lerpf(float(a.w0), float(a.w1), (rc - r0) / (r1 - r0)) * swell(a, t)
 		k = 1.0 - smoothstep(0.8 * w, w, absf(d)) if w > 1.0 else 0.0
+	if a.has("disc"):
+		k = maxf(k, disc_k(rho, a.disc[0], a.disc[1]))
+		return maxf(k, disc_k(flat.distance_to(Vector2(a.second.x, a.second.y)), a.second.z, a.second.w))
 	if a.has("band"):   # (its openings are the ring's alone)
 		var kb := 1.0 - smoothstep(0.8 * float(a.band_w), float(a.band_w), absf(rho - float(a.band)))
 		return maxf(k, kb * _open_at(a, flat, t)) if kb > 0.0 else k

@@ -117,6 +117,9 @@ static func piece(arena: Node, at: Vector3) -> void:
 		return
 	var s = _mining_ship(arena)
 	if s != null:
+		# Every rock of the galaxy calls here: only what our own lasers reach is ours.
+		if s.global_position.distance_to(at) > EconDefs.MINING_RANGE + s.radius:
+			return
 		Sfx.through_hull("mine_piece", at, 0.0, null, _duck + _piece_soft(now))
 		return
 	var ear = Ear.at(arena)

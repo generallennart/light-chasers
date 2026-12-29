@@ -9,6 +9,7 @@ render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabl
 global uniform float lc_px;   // drawn pixels in one layout pixel (Quality.view_px)
 
 uniform float width_m = 400.0;     // half width at the tail end
+uniform float root = 0.3;          // the width at the head, of that at the end
 uniform float min_px = 3.0;
 uniform vec3 tint = vec3(0.72, 0.86, 1.0);
 uniform float energy = 1.7;
@@ -40,7 +41,7 @@ void vertex() {
 	vec2 dir = dl > 1e-3 ? d / dl : vec2(1.0, 0.0);
 	float depth = max(-p.z, 0.1);
 	float mpp = 2.0 * depth / (abs(PROJECTION_MATRIX[1][1]) * (VIEWPORT_SIZE.y / lc_px));
-	float wm = width_m * mix(0.3, 1.0, u);
+	float wm = width_m * mix(root, 1.0, u);
 	float wpx = max(wm / mpp, min_px * mix(1.2, 4.5, u));
 	vec4 c = PROJECTION_MATRIX * vec4(p, 1.0);
 	vec2 sp = c.xy / max(c.w, 1e-3) * half_vp + vec2(-dir.y, dir.x) * VERTEX.y * wpx;

@@ -241,7 +241,8 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 		move.y += sin(now * 0.45 + ship.ship_id * 1.7) * 0.25
 		var mines := Mines.bot_sees(arena, ship)
 		# Steer around asteroids ahead.
-		for rk in arena.rocks_near(ship.global_position, int(ship.system)) + mines:
+		var near: Array = arena.rocks_near(ship.global_position, int(ship.system)) + mines
+		for rk in near:
 			var rel: Vector3 = ship.global_basis.inverse() * (rk[0] - ship.global_position)
 			if rel.z < 0.0 and rel.z > -60.0 and Vector2(rel.x, rel.y).length() < rk[1] + ship.radius + 4.0:
 				turn.y = -1.0 if rel.x < 0.0 else 1.0
@@ -266,7 +267,7 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 			if local.z > 0.0:
 				turn.y = 1.0 if local.x <= 0.0 else -1.0
 			move = Vector3(0.0, 0.0, -1.0 if local.z < -0.8 else -0.3)
-			for rk in arena.rocks_near(ship.global_position, int(ship.system)) + mines:
+			for rk in near:
 				var rel2: Vector3 = ship.global_basis.inverse() * (rk[0] - ship.global_position)
 				if rel2.z < 0.0 and rel2.z > -90.0 and Vector2(rel2.x, rel2.y).length() < rk[1] + ship.radius + 6.0:
 					turn.y = -1.0 if rel2.x < 0.0 else 1.0
@@ -423,13 +424,13 @@ static func _aim_part(ship: Node, seat: String, weapon: String, target: Node, ar
 ## can bear (friendly fire is full, G).
 static func _clear_shot(ship: Node, seat: String, aim: Vector3) -> bool:
 	var any := false
-	for i in ship.types.size():
+	for i in ship.parts_of("weapon"):
 		if ship.seat_of[i] != seat or ship.hp[i] <= 0.0 or not Defs.MODULES[ship.types[i]].has("weapon"):
 			continue
 		var dir: Vector3 = Gunnery.fire_dir(ship, i, aim)
 		if Gunnery.can_bear(ship, i, dir) != "":
 			continue
-		if Gunnery.friendly_fire() and Gunnery.predict_hit(ship, i, dir).ally:
+		if Gunnery.friendly_fire() and Gunnery.ally_hit(ship, i, dir):
 			return false
 		any = true
 	return any
@@ -456,7 +457,7 @@ static func _best_side(ship: Node) -> Vector3:
 	if ship.has_meta(key) and Engine.get_physics_frames() - int(ship.get_meta(key + "_f", 0)) < 120:
 		return ship.get_meta(key)
 	var score := {}
-	for i in ship.types.size():
+	for i in ship.parts_of("weapon"):
 		var md: Dictionary = Defs.MODULES[ship.types[i]]
 		if ship.hp[i] <= 0.0 or not md.has("weapon") or Defs.family(ship.types[i]) == "pd":
 			continue
@@ -491,7 +492,7 @@ static var broadside_in_reach: bool = not "--bot-no-broadside" in OS.get_cmdline
 ## dist; ZERO when nothing reaches yet.
 static func _reach_side(ship: Node, target: Node, dist: float) -> Vector3:
 	var score := {}
-	for i in ship.types.size():
+	for i in ship.parts_of("weapon"):
 		var md: Dictionary = Defs.MODULES[ship.types[i]]
 		if ship.hp[i] <= 0.0 or not md.has("weapon") or Defs.family(ship.types[i]) == "pd" or not Defs.WEAPONS.has(md.weapon):
 			continue
@@ -671,7 +672,9 @@ static func _target(ship: Node, arena: Node):
 	var best_d := INF
 	for id in arena.ships:
 		var s = arena.ships[id]
-		if s.team != ship.team and s.alive and not s.stowed and arena.same_space(s, ship):
+		if s.team == ship.team or s.global_position.distance_squared_to(ship.global_position) >= best_d:
+			continue   # a nearer one is found already
+		if s.alive and not s.stowed and arena.same_space(s, ship):
 			# NPC haulers are fair game for pirates only; team bots leave
 			# them alone (players may still attack them).
 			if s.team == Haulers.TRADER_TEAM and ship.team != 8:
@@ -696,7 +699,7 @@ static func _target(ship: Node, arena: Node):
 
 
 static func _weapon_for(ship: Node, seat: String) -> String:
-	for i in ship.types.size():
+	for i in ship.parts_of("weapon"):
 		if ship.seat_of[i] == seat and Defs.MODULES[ship.types[i]].has("weapon"):
 			return Defs.MODULES[ship.types[i]].weapon
 	return "laser"

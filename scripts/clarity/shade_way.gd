@@ -60,7 +60,7 @@ static func clear() -> void:
 
 
 static func plate() -> String:
-	return "SHADE · %s" % ("%.1f km" % (way_m / 1000.0) if way_m >= 1000.0 else "%d m" % (roundi(way_m / 10.0) * 10))
+	return "SHADE · %s" % Clarity.metres(way_m if way_m >= 1000.0 else snappedf(way_m, 10.0))
 
 
 ## The where-you-are line ("" = nothing coming).

@@ -90,7 +90,9 @@ func _draw() -> void:
 			var c := area.get_center()
 			var half := area.size * 0.5 - Vector2(34, 34)
 			var s := minf(half.x / maxf(absf(d2.x), 0.001), half.y / maxf(absf(d2.y), 0.001))
-			var at := c + d2 * s
+			var at := hit_spot(c, d2, s, Clarity.card_windows + Clarity.all_blocks())
+			hit_at = Rect2(at, Vector2.ZERO).grow(HIT_R)
+			hit_frame = Engine.get_process_frames()
 			var k: float = clampf(Clarity.got_hit / 0.45, 0.0, 1.0)
 			var col := Color(Color("ff9a1f"), 0.95 * k)
 			var n := d2.orthogonal()
@@ -101,6 +103,22 @@ func _draw() -> void:
 				draw_polyline(pts, Color(col, col.a * (1.0 - j * 0.25)), 4.0)
 	_draw_jumps(mine)
 	_draw_hooks(mine)
+
+
+const HIT_R := 34.0          # the three chevrons with their edge
+var hit_at := Rect2()        # guard: where they stand
+var hit_frame := -10
+
+## The chevrons' place: out towards the hit as far as the edge, or as far as the
+## first window on the way (vision, 29 Dec: they lay across the target's name).
+static func hit_spot(c: Vector2, way: Vector2, edge: float, blocks: Array) -> Vector2:
+	var out := edge
+	while out > 90.0:
+		var r := Rect2(c + way * out, Vector2.ZERO).grow(HIT_R)
+		if not blocks.any(func(b: Rect2) -> bool: return b.has_area() and b.intersects(r)):
+			return c + way * out
+		out -= 6.0
+	return c + way * edge * 0.5
 
 
 ## Jump charge cue (G 21:37: FTL-style disengage that is "easily stopped").
@@ -166,7 +184,7 @@ func _draw_jumps(mine: Node) -> void:
 			continue
 		Clarity.add_mark(box)
 		draw_rect(box, Color(0, 0, 0, 0.6))
-		draw_string(f, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, col)
+		draw_string(f, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Clarity.ink(col))
 
 
 ## Hook bites (weapons, branch hooks): the tile the harpoon holds is the one
@@ -226,7 +244,7 @@ func _draw_hooks(mine: Node) -> void:
 			continue
 		Clarity.add_mark(box)
 		draw_rect(box, Color(0, 0, 0, 0.55))
-		draw_string(f, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, col)
+		draw_string(f, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Clarity.ink(col))
 
 
 var held_at := Rect2()       # guard: where the words stand, no area = the chip says it
@@ -271,6 +289,6 @@ func _held_words(f: Font, text: String, p: Vector2, r: float, sz: Vector2, col: 
 		draw_line(from, end, col, 1.5)
 		draw_rect(box, Color(0, 0, 0, 0.75))
 		draw_rect(box, col, false, 1.5)
-		draw_string(f, at + Vector2(4, 14), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, col)
+		draw_string(f, at + Vector2(4, 14), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Clarity.ink(col))
 		return
 	_held_off = Vector2.INF
