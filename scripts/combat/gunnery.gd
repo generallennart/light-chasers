@@ -97,10 +97,11 @@ static func blocker(s: Node, i: int, dir: Vector3) -> int:
 
 
 ## How far gun i reaches THIS target, m: a roof gun's hard shells fly further than a
-## person can hit a small ship with them (BattleStations.HAND_REACH). 0 = no reach of its own.
+## person can hit a small ship with them (BattleStations.HAND_REACH),
+## also while nobody sits there yet: who is sent to it must reach something. 0 = no reach of its own.
 static func reach_on(s: Node, i: int, target: Node) -> float:
 	var reach := Defs.part_reach(s.types[i])
-	return minf(reach, BattleStations.HAND_REACH) if target != null and BattleStations.by_hand(s, i) \
+	return minf(reach, BattleStations.HAND_REACH) if target != null and BattleStations.is_roof(s, i) \
 		and not target.design.get("base", false) and not str(target.design.get("class", "")) in Defs.WEAPONS.laser_heavy.tracks else reach
 
 
