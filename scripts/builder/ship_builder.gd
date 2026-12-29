@@ -3240,9 +3240,9 @@ func _key(event: InputEventKey) -> void:
 		if idx < parts.size():
 			_set_fs(true, _placed_by_hand)
 			_set_tool(parts[idx])
-	elif k == KEY_BRACKETLEFT:
+	elif event.physical_keycode == KEY_BRACKETLEFT:   # by its spot: German keyboards have no such letter
 		_open_tab((_cat - 1 + _categories().size()) % _categories().size())
-	elif k == KEY_BRACKETRIGHT:
+	elif event.physical_keycode == KEY_BRACKETRIGHT:
 		_open_tab((_cat + 1) % _categories().size())
 	elif k == KEY_Q or k == KEY_PAGEDOWN:
 		_step_slice(-1)
@@ -3803,7 +3803,7 @@ func _build_ui() -> void:
 	lbox.add_theme_constant_override("separation", 6)
 	lbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	lroot.add_child(lbox)
-	_title(lbox, "PARTS   [ ] category   1-0 pick")
+	_title(lbox, "PARTS   %s1-0 pick" % ("[ ] category   " if Keybinds.key_name(KEY_BRACKETLEFT) == OS.get_keycode_string(KEY_BRACKETLEFT) else ""))
 	_cat_tabs = HBoxContainer.new()
 	var flow := HFlowContainer.new()
 	flow.custom_minimum_size = Vector2(310, 0)

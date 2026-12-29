@@ -40,13 +40,14 @@ FLYING (cockpit)
   W / S          faster / brake. A ship drifts on until you brake.
   Mouse          drag it the way you want to turn, back to the middle stops.
   Q / E          drift up / down
+  Z / X          slide left / right (German keyboard: Y / X, hold Y)
   Right click    lock on to a ship: your nose stays on it. Again: let go.
                  Locked on, A / D circle it and W / S go closer or farther.
   Left click     fire the guns in the nose
   SHIFT (hold)   cruise, for long ways. In a fight: a short boost.
   SPACE          tap at a jump gate to jump; hold anywhere for an emergency
                  jump out of the system. Tap again to cancel.
-  N              mining laser on / off
+  N              switch mining on / off
   P              choose what stays on when Command Points run short
   C lay a mine, hold K to set off your charges, I cloak (if the ship has them)
 
@@ -68,7 +69,8 @@ EVERYWHERE
   TAB (hold)          show more, and point at the ship bar to find a room
   M                   map of the system, again: the galaxy
   V                   ping something for your team
-  Y                   shipyard, station and trade, when you are docked
+  Y                   shipyard, or trade while you are docked at a station.
+                      German keyboard, at the helm: a short press.
   F1                  show the keys
   Esc                 menu: settings, lesson sheets, leave the match
 
