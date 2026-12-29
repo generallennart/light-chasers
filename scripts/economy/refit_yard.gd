@@ -243,7 +243,7 @@ static func order(econ: Node, peer: int, ship_id: int, design: Dictionary, all :
 		return why
 	if not renamed or str(design.get("name", "")) == "":
 		q.design.name = s.design.name   # a changed ship keeps its name; a saved drawing has its own
-	var j := {"refit": ship_id, "all": all, "works": q.works, "moves": q.moved.values(), "back": {}, "stood": {}, "swapped": false, "clock": 0.0, "done": 0.0, "hands": {}, "wait": "", "team": s.team, "yard": econ.docked_base(s).ship_id, "design": s.design_name,
+	var j := {"refit": ship_id, "all": all, "works": q.works, "moves": q.moved.values(), "back": {}, "stood": {}, "mates": {}, "swapped": false, "clock": 0.0, "done": 0.0, "hands": {}, "wait": "", "team": s.team, "yard": econ.docked_base(s).ship_id, "design": s.design_name,
 		"data": q.design, "peer": peer, "free": false, "order": q.order, "costs": q.costs, "core": q.order.size() + 1, "next": 0,
 		"work": 0.0, "paid": 0.0, "value": q.value, "launch": false, "left": q.time, "total": q.time, "started": false, "fuel": 0.0, "short": "", "aside": {}, "held": {}}
 	var at: int = econ.prints.size()
@@ -321,6 +321,7 @@ static func step(econ: Node, j: Dictionary, yard: Node, delta: float) -> bool:
 		j.next += 1
 		j.started = true
 	_seats_back(econ, j, s)
+	_mates_back(econ, j, s)
 	j.left = maxf(0.0, j.total * (1.0 - (j.paid + clampf(j.work, 0.0, econ._next_value(j))) / maxf(j.value, 0.01))) if j.value > 0.0 else 0.0
 	if j.next >= j.order.size():
 		_held_back(econ, j, s, yard)
@@ -523,10 +524,16 @@ static func _swap(econ: Node, j: Dictionary, s: Node, yard: Node) -> Node:
 		j.back[x.moved[i]] = [s.hp[i], s.store[i] if i < s.store.size() else -1.0]
 		econ._rebuild_paid[Vector2i(s.ship_id, x.moved[i])] = true
 	econ._dock_work.erase(s.ship_id)
+	for n in s.crew_jobs.size():   # which gun each hired crewmate was told to man
+		var job: String = s.crew_jobs[n].trim_prefix(CrewDrones.GONE)
+		var part: int = s.types.size() if job == CrewDrones.CARRY else Interior.seat_part(s, job)
+		if part >= 0 and part < s.types.size():
+			j.mates[n] = [s.cells[part], s.types[part], x.kept.get(part, -1), job]
 	var now := Refit.swap(arena, s.ship_id, d)
 	econ.store()._zone_cache.erase(now.ship_id)
 	now.set_meta("design_value", EconDefs.design_value(now.design))
 	_people(econ, now, sat, j)
+	_mates(now, j)
 	j.swapped = true
 	j.started = true
 	j.design = now.design.name   # a ship that took a whole one from the list is called so in the row too
@@ -565,6 +572,54 @@ static func _people(econ: Node, now: Node, sat: Dictionary, j: Dictionary) -> vo
 		econ._tell(p, "The room is gone: you stand %s." % _where(now, to))
 	if moved:
 		arena._sync_crew.rpc(arena.crew)
+
+
+## Host: a hired crewmate keeps its gun through the change, under the name the new
+## drawing gives it. One whose gun goes, or is still to be built, stands up and
+## carries until _mates_back finds it that gun, or one like it (QA, 29 Dec).
+static func _mates(now: Node, j: Dictionary) -> void:
+	var jobs: PackedStringArray = now.crew_jobs.duplicate()
+	for n in j.mates.keys():
+		var part: int = j.mates[n][2]
+		var seat: String = now.seat_of[part] if part >= 0 and now.hp[part] > 0.0 else ""
+		var gone := CrewDrones.GONE if jobs[n].begins_with(CrewDrones.GONE) else ""
+		var sat: bool = n < now.crew_sits.size() and now.crew_sits[n] != ""
+		if seat.begins_with("gun"):
+			jobs[n] = gone + seat
+			if sat:
+				now.crew_sits[n] = seat
+			j.mates.erase(n)
+			continue
+		jobs[n] = gone + CrewDrones.CARRY
+		if sat:
+			CrewDrones._stand(now, -1 - n, _spot(now, j.mates[n][0]))
+			now.crew_sits[n] = ""
+	if jobs != now.crew_jobs:
+		now.crew_jobs = jobs
+
+
+## Host, while the yard builds: the same gun or the nearest of its kind that nobody
+## has, else the seat that has its gun's name now. When the change is over
+## whoever found none carries on.
+static func _mates_back(econ: Node, j: Dictionary, s: Node) -> void:
+	for n in j.mates.keys():
+		if n >= s.crew_jobs.size() or s.crew_jobs[n].trim_prefix(CrewDrones.GONE) != CrewDrones.CARRY:
+			j.mates.erase(n)   # somebody gave it another gun meanwhile
+			continue
+		var at: Vector3i = j.mates[n][0]
+		var like := range(s.types.size()).filter(func(i): return s.types[i] == j.mates[n][1] and s.seat_of[i].begins_with("gun"))
+		like.sort_custom(func(a, b): return (s.cells[a] - at).length_squared() < (s.cells[b] - at).length_squared())
+		like.append_array(range(s.types.size()).filter(func(i): return s.seat_of[i] == j.mates[n][3] and Defs.MODULES[s.types[i]].has("weapon") and not i in like))
+		for i: int in like:
+			var seat: String = s.seat_of[i]
+			if Array(s.crew_jobs).any(func(q): return q.trim_prefix(CrewDrones.GONE) == seat) or econ.arena.seat_taken(s.ship_id, seat):
+				continue
+			if s.hp[i] > 0.0:
+				var jobs: PackedStringArray = s.crew_jobs.duplicate()
+				jobs[n] = (CrewDrones.GONE if jobs[n].begins_with(CrewDrones.GONE) else "") + seat
+				s.crew_jobs = jobs
+				j.mates.erase(n)
+			break   # the nearest is still being built: it waits for that one
 
 
 ## Whoever stood up for the yard sits again when the seat stands and they have not
