@@ -14,7 +14,7 @@ const RING := 330.0          # m from the Outpost's middle: every way round a gu
 const RISE := 0.5            # they circle above the crew deck's plane
 const COME_FROM := 720.0     # m: within reach by the time you are at the first ladder
 const FAR := 850.0           # m: no gun reaches (640), and the fight still goes on (FIGHT_SIGHT)
-const DASH := 110.0          # m/s in and out
+const DASH := 150.0          # m/s in and out
 const STROLL := 11.0         # m/s round the ring
 const AWAY_FOR := 9.0        # s out there once the row has been on the screen
 const SOFT := 0.5            # of their cockpit, core and nose: one gun by hand gets one down in half a minute
@@ -30,6 +30,7 @@ var _prey: Node = null
 var _reactor := -1
 var _hole = null             # Vector3i: the hole left to mend
 var _pictured := false
+var _lied := 0.0             # guard: s the arrow named a gun while the card said none reaches
 var _heard := {}             # guard: the game's own orders that were on the screen
 
 
@@ -141,8 +142,8 @@ func tick(delta: float) -> void:
 				var full: float = s.max_hp[i] * (SOFT if Defs.family(s.types[i]) in ["helm", "reactor", "armor"] else 1.0)
 				if not s.ghost[i] and s.hp[i] != full:
 					s.hp[i] = full
-	if tut.step().get("id", "") == "reactor" and b.hp[_reactor] > 0.0:
-		_out = true   # it draws off while you mend: the next card is true when it comes
+	if tut.step().get("id", "") == "reactor" and walking():
+		_out = true   # it draws off while you walk there: the next card is true when it comes
 	_listen(delta)
 
 
@@ -158,6 +159,8 @@ func _listen(delta: float) -> void:
 	if ctl().walk_info.get("acts", []).any(func(r: Array) -> bool: return r[1] == BaseRaid.NO_GUN):
 		_heard["none"] = BaseRaid.NO_GUN
 		_gone_t += delta
+	elif tut.step().get("id", "") == "away" and _out and said.begins_with("TO GUN"):
+		_lied += delta
 
 
 # --- What the steps ask ----------------------------------------------------------
@@ -376,6 +379,8 @@ func end_faults() -> PackedStringArray:
 	for k: String in ["gun", "reactor", "none"]:
 		if not _heard.has(k):
 			out.append("end/the game never gave the order the lesson teaches: %s" % k)
+	if _lied > 2.5:
+		out.append("end/for %.1f s the arrow named a gun while the card said that none reaches" % _lied)
 	if _downs != RAIDERS.size():
 		out.append("end/%d raiders of %d are down" % [_downs, RAIDERS.size()])
 	if str(_core(int(me().get("team", 0))).get("state", "")) != "home":
