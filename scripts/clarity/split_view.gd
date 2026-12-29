@@ -2024,7 +2024,7 @@ func _simple_marks(font: Font) -> void:
 			for cx in [-1, 1] if box.has_area() else []:
 				for cy in [-1, 1]:
 					var corner := Vector2(box.end.x if cx > 0 else box.position.x, box.end.y if cy > 0 else box.position.y)
-					if Clarity.corner_covered(corner, corner - Vector2(cx * kk, cy * kk)) or Sides.is_trader(s) and not is_t:   # no threat, no corners
+					if Clarity.corner_covered(corner, corner - Vector2(cx * kk, cy * kk)) or Sides.harmless(s) and not is_t:   # no threat, no corners
 						continue
 					shown += int(not PaneMask.hides(Rect2(corner, Vector2.ZERO).expand(corner - Vector2(cx * kk, cy * kk))))   # behind a panel it tells nothing
 					corners_drawn.append(Rect2(corner, Vector2.ZERO).expand(corner - Vector2(cx * kk, cy * kk)))

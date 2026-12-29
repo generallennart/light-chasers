@@ -585,6 +585,13 @@ func _do(line: String) -> void:
 					if (q.alive or Hulk.is_wreck(q)) and (w[1] == "nest" and str(q.design.get("name", "")).to_lower().contains("nest") or w[1] == "post" and FieldPost.is_post(q) or w[1] == str(q.design.get("name", "")).to_lower()):
 						at = q.global_position
 						me.system = q.system
+			if w[1] == "find":   # see find M TURN YAW KIND: the nearest such find of the map
+				for sy in a.galaxy.system_count():
+					for f in a.galaxy.system(sy).get("finds", []):
+						if f.kind == w[5]:
+							at = a.galaxy.to_world(sy, f.pos)
+							me.system = sy
+				print("[drive] find ", w[5], " ", at, " in ", me.system)
 			var way := Vector3(0, 0.12, 1).normalized().rotated(Vector3.UP, deg_to_rad(n.call(3)))
 			me.global_position = at + way * n.call(2)
 			me.global_basis = Basis.looking_at(-way, Vector3.UP).rotated(Vector3.UP, deg_to_rad(n.call(4) if w.size() > 4 else 0.0))
@@ -595,6 +602,15 @@ func _do(line: String) -> void:
 				if q.get("_subs") is Array and q.get("_holders") is Array:
 					await RenderingServer.frame_post_draw
 					q._subs[0].get_texture().get_image().save_png("%s/%s.png" % [dir, w[1]])
+		"claim":   # somebody of my team has sat down in the abandoned ship
+			for q in _arena().ships.values():
+				if q.team == Finds.TEAM:
+					_arena().economy.finds.claim(q, int(_who(_arena(), "me").team))
+		"give":   # give KIND METRES SIDE [TIER]: a find so far before my nose
+			var a := _arena()
+			var me := _who(a, "me")
+			var at: Vector3 = me.global_position + me.global_basis * Vector3(n.call(3), 0, -n.call(2))
+			print("[drive] give ", a.economy.spawn_find({"kind": w[1], "tier": int(n.call(4)) if w.size() > 4 else 1, "pos": at, "sys": int(me.system), "seed": 7}))
 		"yaw":   # my ship turns by so many degrees
 			_who(_arena(), "me").rotate_y(deg_to_rad(n.call(1)))
 			_who(_arena(), "me").velocity = Vector3.ZERO

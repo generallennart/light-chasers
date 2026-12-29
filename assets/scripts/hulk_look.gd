@@ -70,6 +70,15 @@ static func wear(s: Node, way_list: Array) -> HulkLook:
 	return h
 
 
+## Only the light in the ways in, calm, on a ship that is no wreck (FindLook).
+static func door_light(s: Node, way_list: Array) -> HulkLook:
+	var h := HulkLook.new()
+	h.name = "DoorLight"
+	h.ship = s
+	h.set_ways(way_list)
+	return h
+
+
 ## The reactors' glow: one draw call for the plates, one per reactor for the
 ## light round them (four at most).
 func _make_heat(whole: PackedInt32Array) -> void:

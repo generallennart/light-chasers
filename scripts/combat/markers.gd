@@ -628,7 +628,7 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 		var dia := PackedVector2Array([p + Vector2(0, -r), p + Vector2(r, 0), p + Vector2(0, r), p + Vector2(-r, 0), p + Vector2(0, -r)])
 		draw_polyline(dia, dark, 4.5)
 		draw_polyline(dia, col, 2.0)
-	elif team == Sides.TRADER and not locked:
+	elif team in [Sides.TRADER, Finds.TEAM] and not locked:
 		pass   # no threat, no corners
 	elif friendly and not locked:
 		# Rounded corners, same footprint as the square brackets.

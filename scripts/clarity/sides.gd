@@ -15,6 +15,12 @@ static func is_trader(s: Node) -> bool:
 	return s != null and s.alive and int(s.team) == TRADER
 
 
+## No threat: a trader, or an abandoned ship that belongs to nobody. Neither
+## wears an enemy's corners.
+static func harmless(s: Node) -> bool:
+	return is_trader(s) or s != null and s.alive and int(s.team) == Finds.TEAM
+
+
 ## "RED", "pirate", "trader"; "" for a ship that belongs to nobody.
 static func word(team: int) -> String:
 	if team >= 0 and team < Clarity.TEAM_NAMES.size():
