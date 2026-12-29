@@ -1225,7 +1225,7 @@ func _holds_check() -> void:
 		shoot.call(901, arena.IMPACT_SHIELD, 60.0)
 		shoot.call(901, arena.IMPACT_HULL, 30.0)
 	_check(ShieldHolds.side(901, op) == -1, "the first shells on a full shield say nothing")
-	op.get_meta("shield_holds", {}).get(901, {})["since"] = Defs.game_time() - ShieldHolds.SPAN
+	op.get_meta("shield_holds", {}).get(901, {})["since"] = Defs.game_time() - ShieldHolds.AFTER
 	_check(ShieldHolds.side(901, op) in front, "most of 20 s of fire on the front shield: it holds (%d of %s)" % [ShieldHolds.side(901, op), front])
 	_check(ShieldHolds.side(902, op) == -1, "a teammate who does not shoot at it is told nothing")
 	shoot.call(901, arena.IMPACT_HULL, 200.0)
@@ -1239,6 +1239,15 @@ func _holds_check() -> void:
 	op.get_meta("shield_holds", {}).get(901, {})["last"] = Defs.game_time() - ShieldHolds.REST - 1.0
 	shoot.call(901, arena.IMPACT_SHIELD, 100.0)
 	_check(ShieldHolds.side(901, op) == -1, "after a pause the first shells say nothing again")
+	# The way out: from in front of a shield to the nearest place none covers the vault.
+	var vault: Vector3 = op.global_transform * op.cell_pos(Array(op.types).find("vault"))
+	var turns := []
+	for az: float in [-15.0, 0.0, 90.0, 180.0]:
+		var at: Vector3 = op.to_global(Vector3(sin(deg_to_rad(az)), 0.05, -cos(deg_to_rad(az))) * 330.0)
+		var way: Vector3 = ShieldHolds.free_place(op, at, vault)
+		turns.append(roundi(rad_to_deg((way - op.global_position).angle_to(at - op.global_position))) if way != Vector3.INF else -1)
+		_check(op.shield_arc_for(at, 0.0, vault) >= 0 and way != Vector3.INF and op.shield_arc_for(way, 0.0, vault) < 0, "from %d degrees round there is a place no shield covers" % az)
+	_check(turns.max() <= 60, "and it is an eighth of the way round or little more (%s degrees)" % [turns])
 	op.alive = false
 	arena.ships.erase(id)
 	op.queue_free()
