@@ -620,6 +620,27 @@ func _run() -> void:
 	op.hp[op.types.find("command")] = 0.0
 	var left: Array = on_now.call(false)
 	look.call()
+	# Those that fell silent follow nobody and are not counted as facing a raider.
+	var follows := func(i: int) -> bool:
+		var tube: Node3D = op._barrels[i]
+		var aim: Vector3 = op.global_basis * (Gunnery.gun_dir(op, i) + Vector3(0.2, 0.2, 0.2)).normalized()
+		for seat in ["aim_gun1", "aim_gun2", "aim_gun3", "aim_gun4", "aim_control"]:
+			op.set(seat, aim)
+		for k in 90:
+			op._turn_barrel(i, tube, 1.0 / 30.0)
+		return (-tube.basis.z).dot(Gunnery.gun_dir(op, i)) < 0.999
+	var guns: Array = range(op.types.size()).filter(func(i): return Defs.MODULES[op.types[i]].has("weapon") and op._barrels[i] != null)
+	var following: Array = guns.filter(follows)
+	var van = arena.ships[op_id + 1]
+	var van_at: Vector3 = van.global_position
+	var counted := {}
+	for az in range(0, 360, 30):
+		van.global_position = op.global_position + Vector3(sin(deg_to_rad(az)), 0.3, cos(deg_to_rad(az))) * 400.0
+		for i in Gunnery.guns_facing(op, van):
+			counted[i] = true
+	van.global_position = van_at
+	_check(guns.size() == 9 and following.all(func(i): return i in left) and not following.is_empty() and counted.keys().all(func(i): return i in left),
+		"with the command deck gone only guns still switched on follow a raider (%s) and are counted as facing it (%s), of %s" % [following, counted.keys(), left])
 	op.hp[op.types.find("gun_desk")] = 0.0
 	var none: int = on_now.call(false).size()
 	look.call()

@@ -1285,16 +1285,24 @@ func _process(delta: float) -> void:
 			if sees:
 				b.rotation = Vector3(0, 1.0 * clampf(1.5 * sin(Defs.game_time() * 0.45), -1.0, 1.0), 0)
 			continue
-		# A barrel tracks the seat's aim only inside its firing arc; out of arc
-		# it rests along its facing, so it never looks like it can shoot there.
-		var aim := _aim_for(seat_of[i])
-		var local := Gunnery.gun_dir(self, i)
-		if aim != Vector3.ZERO:
-			var dir := Gunnery.fire_dir(self, i, aim.normalized())
-			if Gunnery.in_arc(self, i, dir):
-				local = (global_basis.inverse() * dir).normalized()
-		if local.length() > 0.1:
-			b.basis = Basis.looking_at(local, Vector3.UP if absf(local.dot(Vector3.UP)) < 0.98 else Vector3.BACK)
+		_turn_barrel(i, b, delta)
+
+
+## A barrel tracks the seat's aim only inside its firing arc; out of arc it
+## rests along its facing, so it never looks like it can shoot there. A base's
+## gun that is switched off follows nobody: it sinks back to that rest, so
+## raiders see which guns fell silent with the command deck (vision 29 Dec).
+func _turn_barrel(i: int, b: Node3D, delta: float) -> void:
+	var local := Gunnery.gun_dir(self, i)
+	var off: bool = design.get("base", false) and not switched_on(i)
+	var aim := Vector3.ZERO if off else _aim_for(seat_of[i])
+	if aim != Vector3.ZERO:
+		var dir := Gunnery.fire_dir(self, i, aim.normalized())
+		if Gunnery.in_arc(self, i, dir):
+			local = (global_basis.inverse() * dir).normalized()
+	if local.length() > 0.1:
+		var to := Basis.looking_at(local, Vector3.UP if absf(local.dot(Vector3.UP)) < 0.98 else Vector3.BACK)
+		b.basis = b.basis.orthonormalized().slerp(to, clampf(delta * 3.0, 0.0, 1.0)) if off else to
 
 
 func _aim_for(seat: String) -> Vector3:
@@ -2545,6 +2553,12 @@ func _unpack_charges() -> void:
 
 
 # --- Control (command points) ------------------------------------------------
+
+## Part i gets its Command Points and stands switched on. Lasting, unlike
+## is_online, which also counts the seconds of an ion hit or a hack.
+func switched_on(i: int) -> bool:
+	return i >= online.size() or online[i] == 1
+
 
 func is_online(i: int) -> bool:
 	if wreck >= 0.0:
