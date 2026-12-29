@@ -103,7 +103,7 @@ const FACINGS := {"f": "front", "b": "back", "l": "left", "r": "right"}
 ## doors and the command room, so a raid has to dig in (FTL home turf).
 const LAYERS := {
 	-1: [
-		". . . h h h h h h h . . L2. ",
+		". . . . . . . . . . . . L2. ",
 		". . . h h h h h h h . . . . ",
 		". . . . . . h h . . . . . . ",
 		". . . . L6. h h L7. . . . . ",
@@ -111,7 +111,7 @@ const LAYERS := {
 		". . . . . . h h . . . . . . ",
 		". . . h h h h h h h . . . . ",
 		". . . h h h h h h h . . L4. ",
-		". . . h h h h h h h . . . . ",
+		". . . . . . . . . . . . . . ",
 		". . . . . . . . . . . . . . ",
 	],
 	0: [
