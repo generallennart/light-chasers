@@ -13,7 +13,7 @@ extends Node
 
 const Gen := preload("res://scripts/galaxy/galaxy_gen.gd")
 const TURNS := 3
-const SETTLE := 36   # frames after a move (20 a second): rocks come in, and thick fog needs 1.5 s to close and hide the clouds behind it
+const SETTLE := 46   # frames: the fog closes in 1.5 s, and must be closed
 
 var rules: Node
 
@@ -230,7 +230,13 @@ func _look(name_: String) -> void:
 
 var _made: Array = []
 
+## With --system-cost-ring too: only the far rock ring's empty middle is looked at.
 func _whole(on: bool, specks: Dictionary) -> void:
+	RingField.whole = on
+	for r: MeshInstance3D in get_tree().root.find_children("RingField*", "RingField", true, false):
+		(r.material_override as ShaderMaterial).set_shader_parameter("free_r", 0.0 if on else r.get_meta("free", 0.0))
+	if "--system-cost-ring" in OS.get_cmdline_user_args():
+		return
 	if _made.is_empty():   # only what Coarser made: ships had coarser models before
 		for m: Node in get_tree().root.find_children("*", "MeshInstance3D", true, false):
 			if not Coarser.ranks(m.mesh).is_empty():
@@ -326,8 +332,8 @@ func _census(g: Node, s: Node, want: Array) -> void:
 			if at_only != "" and not Array(at_only.split(",")).any(func(q): return str(spot[0]).begins_with(q)):
 				continue
 			g.place(s, int(sy.id), sy.offset + spot[1])
-			for i in 24:   # only the last few are drawn
-				RenderingServer.render_loop_enabled = i >= 20
+			for i in SETTLE:   # only the last few are drawn
+				RenderingServer.render_loop_enabled = i >= SETTLE - 4
 				_hold(g, s, sy, spot[1], spot[2])
 				await get_tree().process_frame
 			if _looks != "":
@@ -464,10 +470,12 @@ func _unseen(name_: String) -> void:
 		if not sets.has(key):
 			sets[key] = []
 		sets[key].append([m, m.layers])
-	await RenderingServer.frame_post_draw
-	var pic := get_viewport().get_texture().get_image().get_data()
 	var told := []
+	sets["(nothing)"] = []   # what the picture does by itself
 	for key: String in sets:
+		await RenderingServer.frame_post_draw
+		await RenderingServer.frame_post_draw
+		var pic := get_viewport().get_texture().get_image().get_data()
 		var took: Array = [[], []]
 		var n := [0, 0]
 		for turn in 3:
@@ -490,4 +498,11 @@ func _unseen(name_: String) -> void:
 		took[1].sort()
 		told.append([took[1][1] - took[0][1], key, sets[key].size(), n[0], n[1]])
 	told.sort_custom(func(x, y): return x[0] > y[0])
+	for q: Array in told:
+		if q[1] == "(nothing)":
+			told.erase(q)
+			told.push_front(q)
+			break
+	var fog: NebulaFog = NebulaFog._owner if is_instance_valid(NebulaFog._owner) else null
+	print("SYSTEM FOG %s sight=%s k=%s closed=%s" % ([name_, fog.sight, fog.k, Engine.get_process_frames() <= NebulaFog._walled_until] if fog else [name_, "-", "-", "-"]))
 	print("SYSTEM UNSEEN %s %s: %s" % [["low", "medium", "high"][Quality.level], name_, "; ".join(told.slice(0, 14).map(func(q): return "%s %d ms (%d) %d px, %d over 3" % [q[1], q[0], q[2], q[3], q[4]]))])
