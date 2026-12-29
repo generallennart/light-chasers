@@ -7958,6 +7958,12 @@ var _m_hull := []        # [clock, hull] of my base, the last 12 s
 var _m_call_at := -999.0
 var _m_homing := false
 var _m_no_ship := -99.0
+var _m_sum := 0.0
+var _m_first_hit := -1.0
+var _m_in_range := false
+
+func ec_base(o: Node) -> bool:
+	return arena.economy != null and arena.economy.is_base(o)
 
 func _m_look_home() -> void:
 	if not "--qa-defend" in OS.get_cmdline_user_args():
@@ -7968,10 +7974,20 @@ func _m_look_home() -> void:
 	var t := now_s()
 	if not _m_hull.is_empty() and t - float(_m_hull[-1][0]) < 1.0:
 		return
+	var sum := 0.0
+	for h in b.hp:
+		sum += h
+	if _m_sum > 0.0 and sum < _m_sum - 1.0 and _m_first_hit < 0.0:   # the first hit: that is when the game calls
+		_m_first_hit = t
+	_m_sum = sum
+	var body := mine_now()
+	if _m_first_hit >= 0.0 and not _m_in_range and body != null and not ec_base(body) and _m_threats(450.0).size() > 0 and _m_armed(body):
+		_m_in_range = true
+		qa("defend_range", {"after_call": roundi(t - _m_first_hit), "in": body.display_name(), "base": snappedf(b.health_fraction(), 0.01)})
 	_m_hull.append([t, b.health_fraction()])
 	while t - float(_m_hull[0][0]) > 12.0:
 		_m_hull.pop_front()
-	if float(_m_hull[0][1]) - b.health_fraction() > 0.0015:
+	if t - _m_first_hit < 3.0 and _m_first_hit >= 0.0 or float(_m_hull[0][1]) - b.health_fraction() > 0.0015:
 		if t - _m_call_at > 60.0:
 			var h := mine_now()
 			qa("defend_call", {"min": snappedf(t / 60.0, 0.1), "hull": snappedf(b.health_fraction(), 0.01), "in": h.display_name() if h != null else "none", "far": roundi(h.global_position.distance_to(b.global_position)) if h != null and arena.galaxy.ship_system(h) == b.system else -1})
@@ -10847,7 +10863,10 @@ func scene_wayto() -> void:
 	for id in arena.ships:
 		if MatchRules.is_base(arena.ships[id]) and int(arena.ships[id].system) == to:
 			goal = arena.ships[id]
-	var g: Vector3 = gx.system(to).jumps.values()[0]
+	if _qa_opt("to", "") == "home":
+		goal = _base_of(int(me().team))
+		to = goal.system
+	var g: Vector3 = gx.system(to).jumps.values()[int(_qa_opt("gate", "0"))]
 	var s = await scene_ship(_qa_opt("ship", "Ranger"), to, g * 0.99, gx.local_of(goal.global_position))
 	stock_ship(s)
 	var sd: Dictionary = gx.system(to)
@@ -10855,6 +10874,8 @@ func scene_wayto() -> void:
 	var t0 := now_s()
 	var last := -99.0
 	var held := {}
+	var slow := 0.0
+	var fan := []
 	var was := ""
 	key(KEY_W, true)
 	while now_s() - t0 < 500.0 and is_instance_valid(s) and s.alive and s.global_position.distance_to(goal.global_position) > 3000.0:
@@ -10868,12 +10889,30 @@ func scene_wayto() -> void:
 			why += " band"
 		if gx.call("_cloud_at", sd, l):
 			why += " cloud"
+		var da: int = ShipSystems.dust_ahead(gx, s, gx.phenomena.clock())
+		if da > 0:
+			why += " IN DUST" if da == 2 else " dust ahead"
+		if ClearWay.active and ClearWay.kind == "dust" and s.velocity.length() < 40.0:
+			slow += get_physics_process_delta_time()
+			if slow > float(fan.size()) * 20.0 + 3.0 and fan.size() < 4:   # stuck beside the arrow: which directions would the cruise take?
+				var wp: Vector3 = ClearWay.point - s.global_position
+				var row := []
+				for a in [-60, -40, -25, -15, -10, -5, -2, 0, 2, 5, 10, 15, 25, 40, 60]:
+					var dir: Vector3 = wp.normalized().rotated(Vector3.UP, deg_to_rad(a))
+					var hit := -1
+					for m in range(100, 6000, 50):
+						if Phenomena.grit_at(sd, l + dir * m, gx.phenomena.clock()):
+							hit = m
+							break
+					row.append("%d:%d" % [a, hit])
+				fan.append(row)
+				qa("wayto_fan", {"slow_s": roundi(slow), "wp_m": roundi(wp.length()), "nose_off": roundi(nose_error_to(ClearWay.point)), "drift_off_nose": roundi(rad_to_deg(s.velocity.angle_to(-s.global_basis.z))), "v": snappedf(s.velocity.length(), 0.1), "inside": Phenomena.grit_at(sd, l, gx.phenomena.clock()), "first_grit_m": row, "points": ClearWay.path.size(), "seg_clear": ClearWay._seg_clear(gx, to, sd, l, ClearWay.point - sd.offset, gx.phenomena.clock(), false), "turn": roundi(rad_to_deg(wp.angle_to(ClearWay.goal - s.global_position)))})
 		if s.velocity.length() < 1500.0 and now_s() - t0 > 10.0:
 			held[why] = held.get(why, 0.0) + get_physics_process_delta_time()
 		if now_s() - last > 10.0 or why != was:
 			last = now_s()
 			was = why
-			qa("wayto", {"s": roundi(now_s() - t0), "km": roundi(s.global_position.distance_to(goal.global_position) / 1000.0), "v": roundi(s.velocity.length()), "why": why, "arrow": ClearWay.active, "arrow_km": roundi(ClearWay.point.distance_to(s.global_position) / 1000.0) if ClearWay.active else -1, "kind_of": str(ClearWay.kind), "screen": _screen_words().filter(func(w): return "CLOUD" in w.to_upper() or "WAY" in w or "CRUISE" in w.to_upper() or "SLOW" in w.to_upper())})
+			qa("wayto", {"s": roundi(now_s() - t0), "km": roundi(s.global_position.distance_to(goal.global_position) / 1000.0), "v": roundi(s.velocity.length()), "why": why, "wp_m": roundi(s.global_position.distance_to(nav_to(goal.global_position))), "note": s.jump_note, "state": s.cruise_state, "arrow": ClearWay.active, "arrow_km": roundi(ClearWay.point.distance_to(s.global_position) / 1000.0) if ClearWay.active else -1, "kind_of": str(ClearWay.kind), "screen": _screen_words().filter(func(w): return "CLOUD" in w.to_upper() or "WAY" in w or "CRUISE" in w.to_upper() or "SLOW" in w.to_upper())})
 	qa("wayto_end", {"secs": roundi(now_s() - t0), "km_left": roundi(s.global_position.distance_to(goal.global_position) / 1000.0), "slow_s": held, "type": sd.type})
 
 
