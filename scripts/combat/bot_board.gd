@@ -76,7 +76,7 @@ static func mind() -> Dictionary:
 static func died(arena: Node, peer: int) -> void:
 	var c: Dictionary = arena.crew[peer]
 	if arena.avatar_pos.has(peer):
-		arena.bay_drone_gone.rpc(arena.avatar_pos[peer][0], arena.avatar_pos[peer][1])
+		arena.bay_drone_gone.rpc(arena.avatar_pos[peer][0], arena.avatar_pos[peer][1], true)
 	c.dead = 1.0
 	c.hp = 0.0
 	c.ship = 0

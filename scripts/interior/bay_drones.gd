@@ -161,7 +161,7 @@ static func hurt(arena: Node, s: Node, i: int, damage: float, by: int) -> void:
 		CrewDrones.died(s, "", i)
 	s.remove_meta("bay_want_%d" % i)
 	arena.log_event("bay_drone_killed", {"ship": s.display_name(), "kind": d.kind, "by": by})
-	arena.bay_drone_gone.rpc(s.ship_id, s.global_transform.affine_inverse() * OutDrones.world(s, d) if OutDrones.is_out(d.kind) else d.at)
+	arena.bay_drone_gone.rpc(s.ship_id, s.global_transform.affine_inverse() * OutDrones.world(s, d) if OutDrones.is_out(d.kind) else d.at, d.kind == "crew")
 
 
 ## A docked ship buys missing bodies (economy, like spare rounds).
