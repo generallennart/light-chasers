@@ -2258,8 +2258,9 @@ const CODE_MAX_PARTS := 4000
 ## A ship code sent by another player, checked as the builder checks a ship.
 ## Returns [design, ""] or [{}, reason in plain words]. Never trusts the
 ## sender: size limits, shape of every entry, known parts, bounds, and no
-## must-fix (STOP) fault.
-static func from_code_checked(code: String) -> Array:
+## must-fix (STOP) fault; anyway = the player was asked, so only two parts in
+## one cell are refused.
+static func from_code_checked(code: String, anyway := false) -> Array:
 	code = code.strip_edges()
 	if code.length() > CODE_MAX_CHARS:
 		return [{}, "the ship code is too big to send"]
@@ -2285,7 +2286,7 @@ static func from_code_checked(code: String) -> Array:
 	d["name"] = str(d.get("name", "Unnamed")).strip_edges().left(40)
 	var out := normalize(d)
 	for it in check(out).issues:
-		if it.sev == STOP:
+		if it.sev == STOP and (not anyway or it.kind == "overlap"):
 			return [{}, "%s: %s" % [it.tag, it.text]]
 	return [out, ""]
 

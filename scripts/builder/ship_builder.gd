@@ -7262,10 +7262,20 @@ func _print(anyway := false) -> void:
 		return
 	if not _as_it_is() and not _save():
 		return
-	in_match.arena.economy.ask_print(design_name)
-	_ordered = DesignLib.to_code(_design())
-	_show_price()
-	_say("%s is ordered: the line at the top says when it is ready." % design_name)
+	# "Ordered" only once the yard has said so: a client's order travels, and
+	# the yard may turn it down.
+	var econ = in_match.arena.economy
+	var n := design_name
+	var code := DesignLib.to_code(_design())
+	_say("%s: the yard is asked." % n)
+	econ.view.answered.connect(func(done: bool, why: String):
+		if done:
+			_ordered = code
+			_show_price()
+			_say("%s is ordered: the line at the top says when it is ready." % n)
+		else:
+			_say(why if why != "" else "The yard did not take the order."), CONNECT_ONE_SHOT)
+	econ.ask_print(n)
 
 
 ## The price beside PRINT, and what your team still misses for it.
