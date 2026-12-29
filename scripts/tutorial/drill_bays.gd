@@ -355,7 +355,7 @@ func _steps_all() -> Array:
 			"bays/bay", [300, 60, 1100, 510], _pose_bay, []),
 		_with_still(_start_step("start", "drones_watch", "WATCH DRONE BAY", "Carry it to the **watch bay** and hold {USE} for %d s." % int(BayDrones.START)),
 			"bays/start", [296, 200, 1106, 656], _pose_start, ["keys"]),
-		{"id": "watch", "enter": _let_boarder_in, "sheet": 0.0, "sheet_out": [{"to": "bays/watch", "box": [400, 170, 896, 448]}], "sheet_post": func(): Engine.time_scale = 1.0; sheet_cam_off(),
+		{"id": "watch", "enter": _let_boarder_in, "sheet": 0.0, "sheet_out": [{"to": "bays/watch", "box": [430, 165, 950, 545]}], "sheet_post": func(): Engine.time_scale = 1.0; sheet_cam_off(),
 			"sheet_pre": _pose_watch,
 			"text": "A boarder came in at your hatch and heads for the cockpit. The **watch drone** goes there and shoots.",
 			"check": func(): return _boarder_by != "",
