@@ -7,7 +7,7 @@ MODE="${2:-}"   # --economy: the same with parts that cost material
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 "$GODOT" --headless --path "$ROOT" -- --host --scenario=0 --bots=0 --name=HostBot --capture-lan=host $MODE > /tmp/lc_cap_host.log 2>&1 &
 HOST=$!
-sleep 3
+sleep ${LAN_WAIT:-3}   # the host is up (a busy machine needs more)
 timeout 270 "$GODOT" --headless --path "$ROOT" -- --play --name=ClientBot --race=slug --capture-lan=client $MODE > /tmp/lc_cap_client.log 2>&1
 CS=$?
 for _ in $(seq 20); do kill -0 $HOST 2>/dev/null || break; sleep 1; done; kill $HOST 2>/dev/null; wait $HOST 2>/dev/null

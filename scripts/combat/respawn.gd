@@ -54,9 +54,10 @@ static func clone_cockpit(s: Node) -> bool:
 
 
 ## Battery segments per second the clone tank takes from the cockpit, on duty
-## or not; 0 on a ship with a medbay.
+## or not; 0 on a ship with a medbay, and while the yard works on the ship: its
+## medbay may come last, and the bridge was nearly empty by then (cold run, 29 Dec).
 static func drain(s: Node) -> float:
-	if not clone_cockpit(s):
+	if not clone_cockpit(s) or Economy.current != null and RefitYard.at_work(Economy.current, s.ship_id):
 		return 0.0
 	if not s.has_meta("clone_cells"):
 		s.set_meta("clone_cells", DesignLib.owners(s.design.cells).size())

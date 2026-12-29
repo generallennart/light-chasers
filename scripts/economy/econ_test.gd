@@ -334,9 +334,14 @@ func _refit_checks(b: Node) -> void:
 	now = arena.ships[id]
 	_rounds_kept(b)
 	_goods_stay(b)
+	_paid_once(b)
+	_by_hand(b)
+	_sooner(b)
 	_doors_of(b)
 	_grown(b)
+	_tank_waits(b)
 	_moved(b)
+	_mates_back(b)
 	arena.crew = crew_was
 	arena.avatar_pos.erase(991)
 	arena.avatar_pos.erase(992)
@@ -344,6 +349,147 @@ func _refit_checks(b: Node) -> void:
 	now.alive = false
 	arena.ships.erase(id)
 	now.queue_free()
+
+
+## A room's goods are paid once, whoever builds it: the yard, a person, or one after
+## the other (vision, 29 Dec).
+func _paid_once(b: Node) -> void:
+	for all in [false, true]:
+		for who in ["yard", "person", "a touch, then the yard", "in turn"]:
+			var s: Node = arena.ships[arena.spawn_design(0, "Ranger", b.global_position + Vector3(0, b.radius + 40.0, 0), 0.0, 0, {}, econ.sys_of(b))]
+			var id: int = s.ship_id
+			econ.clear_materials(s)
+			s.set_meta("take_along", {})
+			arena.crew[990] = {"team": 0, "ship": id, "seat": "helm", "walk": 0, "dead": 0.0}
+			econ.clear_materials(b)
+			econ.set_materials(b, {"ferrite": 2000.0, "volatiles": 600.0})
+			var d: Dictionary = DesignLib.get_design("Vanguard")
+			var cost: Dictionary = RefitYard.quote(econ, s, d).cost
+			var had: Dictionary = econ.team_refined(0).duplicate()
+			var why: String = RefitYard.order(econ, 990, id, d, all)
+			var hands := 0
+			var steps := 0
+			while not econ.prints.is_empty() and steps < 900:
+				steps += 1
+				econ._step_prints(0.5)
+				econ._clear_paid()
+				var now: Node = arena.ships[id]
+				if econ.prints.is_empty() or not econ.prints[0].swapped:
+					continue
+				for i in now.types.size():
+					if now.hp[i] < now.max_hp[i] and (who == "person" or who == "in turn" and i % 2 == 0 or who.begins_with("a touch") and now.hp[i] <= 0.0):
+						now.heal_module(i, 5.0 if who.begins_with("a touch") else 40.0, 0)
+						hands += 1
+				econ._clear_paid()
+				econ._dock_repair(now, b, 0.5)
+			var spent := {}
+			var off := 0.0
+			for m in cost:
+				spent[m] = snappedf(had.get(m, 0.0) - econ.team_refined(0).get(m, 0.0), 0.1)
+				off = maxf(off, absf(spent[m] - cost[m]))
+			var ship: Node = arena.ships[id]
+			var left: Array = range(ship.types.size()).filter(func(i): return ship.hp[i] <= 0.0)
+			_check(why == "" and econ.prints.is_empty() and left.is_empty() and off < 0.5 and had.get("ferrite", 0.0) > cost.ferrite and (hands > 0) == (who != "yard") and (steps > 200 or not who.begins_with("a touch")),
+				"a change is paid once, built by %s%s: %s of %s, %.0f s %s" % [who, ", waited for all" if all else "", spent, cost, steps * 0.5, [why, left.size(), had, Array(ship.store).reduce(func(x, y): return x + y, 0.0)]])
+			econ.prints.clear()
+			ship.alive = false
+			arena.ships.erase(id)
+			ship.queue_free()
+
+
+## One person building all of it, without the walk: how long against the yard; and in
+## a fight a hand builds no faster than it mends (vision, 29 Dec).
+func _by_hand(b: Node) -> void:
+	for pair in [["Ranger", "Vanguard"], ["Dart", "Ranger"], ["Vanguard", "Citadel"]]:
+		var s: Node = arena.ships[arena.spawn_design(0, pair[0], b.global_position + Vector3(0, b.radius + 40.0, 0), 0.0, 0, {}, econ.sys_of(b))]
+		var id: int = s.ship_id
+		econ.clear_materials(s)
+		s.set_meta("take_along", {})
+		arena.crew[990] = {"team": 0, "ship": id, "seat": "helm", "walk": 0, "dead": 0.0}
+		var d: Dictionary = DesignLib.get_design(pair[1])
+		var q: Dictionary = RefitYard.quote(econ, s, d)
+		RefitYard.order(econ, 990, id, d)
+		econ.prints[0].aside = q.cost   # paid already, whatever the store holds
+		econ._step_prints(0.01)
+		var now: Node = arena.ships[id]
+		var secs := 0.0
+		for i in now.types.size():
+			if now.hp[i] <= 0.0 and not ShipInterior.is_structure(now.types[i]):
+				secs += now.max_hp[i] / Defs.REPAIR_RATE
+		var all := 0.0
+		var j: Dictionary = econ.prints[0]
+		for i in now.types.size():
+			if now.hp[i] <= 0.0:
+				all += now.max_hp[i] / Defs.REPAIR_RATE
+		print("[econ] by hand %s to %s: yard %.0f s; one person alone %.0f s, the rooms without hull and armour %.0f s, at the rate of mending" % [pair[0], pair[1], j.total, all, secs])
+		if pair[1] == "Vanguard":
+			var none: int = range(now.types.size()).filter(func(i): return now.hp[i] <= 0.0)[0]
+			var hurt: int = range(now.types.size()).filter(func(i): return now.hp[i] > 100.0)[0]
+			econ._rebuild_paid[Vector2i(id, none)] = true
+			now.battle_left = 20.0
+			now.heal_module(none, 1.0, 0)
+			now.hp[hurt] = 50.0
+			var was: float = now.hp[none]
+			now.heal_module(none, 5.0, 0)
+			now.heal_module(hurt, 5.0, 0)
+			_check(now.hp[none] - was <= now.hp[hurt] - 50.0 + 0.01, "in a fight a hand builds no faster than it mends (%.1f, %.1f)" % [now.hp[none] - was, now.hp[hurt] - 50.0])
+		econ.prints.clear()
+		now.alive = false
+		arena.ships.erase(id)
+		now.queue_free()
+
+
+## The yard and people together, who pick the rooms that save most and need 1.2 s from
+## one to the next (QA): never sooner than vision's floor, whoever they are.
+func _sooner(b: Node) -> void:
+	for pair in [["Ranger", "Vanguard"], ["Dart", "Ranger"]]:
+		var says := []
+		var good := true
+		for who in [[1, 1.0], [3, 1.0], [1, 2.0], [3, 2.0], [6, 2.0]]:
+			var s: Node = arena.ships[arena.spawn_design(0, pair[0], b.global_position + Vector3(0, b.radius + 40.0, 0), 0.0, 0, {}, econ.sys_of(b))]
+			var id: int = s.ship_id
+			econ.clear_materials(s)
+			s.set_meta("take_along", {})
+			arena.crew[990] = {"team": 0, "ship": id, "seat": "helm", "walk": 0, "dead": 0.0}
+			var d: Dictionary = DesignLib.get_design(pair[1])
+			RefitYard.order(econ, 990, id, d)
+			econ.prints[0].aside = RefitYard.quote(econ, s, d).cost
+			econ._step_prints(0.01)
+			var now: Node = arena.ships[id]
+			var j: Dictionary = econ.prints[0]
+			var rooms := range(j.order.size()).filter(func(k): return j.order[k] >= 0 and now.hp[j.order[k]] <= 0.0)
+			rooms.sort_custom(func(x, y): return j.works[x] / now.max_hp[j.order[x]] > j.works[y] / now.max_hp[j.order[y]])
+			for k in rooms:
+				econ._rebuild_paid[Vector2i(id, j.order[k])] = true
+			var at := {}
+			var free := {}
+			var t := 0.0
+			while not econ.prints.is_empty() and t < 300.0:
+				t += 0.1
+				econ._step_prints(0.1)
+				for p in int(who[0]):
+					if t < free.get(p, 0.0):
+						continue
+					var i: int = at.get(p, -1)
+					if i >= 0 and now.hp[i] >= now.max_hp[i]:
+						at.erase(p)
+						free[p] = t + 1.2
+						continue
+					if i < 0:
+						while not rooms.is_empty() and now.hp[j.order[rooms[0]]] > 0.0:
+							rooms.pop_front()
+						if rooms.is_empty():
+							continue
+						i = j.order[rooms.pop_front()]
+						at[p] = i
+					now.heal_module(i, Defs.REPAIR_RATE * 0.1 * who[1] * RefitYard.hand(now, i, 700 + p), 0)
+			says.append("%d%s %.0f s" % [who[0], " Engi" if who[1] > 1.0 else "", t])
+			good = good and t >= j.total * RefitYard.SOONEST[0 if who[0] == 1 else 1] * 0.97 and t < j.total
+			econ.prints.clear()
+			now.alive = false
+			arena.ships.erase(id)
+			now.queue_free()
+		_check(good, "hands help, and never too much, %s to %s: %s" % [pair[0], pair[1], ", ".join(says)])
 
 
 ## A changed ship has the doors of its drawing and every room can be walked to, as on
@@ -559,6 +705,103 @@ func _moved(b: Node) -> void:
 		_check(yes == "" and there.size() == 1 and absf(paid - doors - (0.0 if free else price)) < 0.5 and q.value >= price
 			and is_equal_approx(now.hp[there[0]], now.max_hp[there[0]] * (0.5 if free else 1.0)) and (not free or absf(now.store[there[0]] - now.store_max[there[0]] * 0.25) < 0.05 * maxf(1.0, now.store_max[there[0]])),
 			"a %s that moves, %s: paid %.0f of %.0f, doors %.0f, %.1f s, part %s, %s" % [kind, how, paid, price, doors, steps * 0.5, there.map(func(i): return [now.hp[i], now.max_hp[i], now.store[i], now.store_max[i]]), yes])
+		now.alive = false
+		arena.ships.erase(id)
+		now.queue_free()
+
+
+## Until its medbay stands a growing ship is one without a medbay: its bridge must
+## not pay for the respawn tank meanwhile (cold run, 29 Dec: 3 of 12 batteries left).
+## Launched before that, away from the yard, it pays like any other.
+func _tank_waits(b: Node) -> void:
+	var id: int = arena.spawn_design(0, "Ranger", b.global_position + Vector3(0, b.radius + 40.0, 0), 0.0, 0, {}, econ.sys_of(b))
+	arena.crew[990] = {"team": 0, "ship": id, "seat": "helm", "walk": 0, "dead": 0.0}
+	econ.prints.clear()
+	econ.set_materials(b, {"ferrite": 3000.0, "volatiles": 900.0})
+	var why: String = RefitYard.order(econ, 990, id, DesignLib.get_design("Vanguard"))
+	econ._step_prints(0.01)
+	var s: Node = arena.ships[id]
+	var j: Dictionary = econ.prints[0] if not econ.prints.is_empty() else {"order": []}
+	var last: int = range(j.order.size()).filter(func(k): return j.order[k] >= 0 and Defs.family(s.types[j.order[k]]) in Respawn.STATIONS).pop_back() if why == "" else -1
+	for list in ["order", "costs", "works"]:   # the medbay comes last
+		j[list].append(j[list].pop_at(last))
+	for i in 400:
+		if j.next >= j.order.size() - 1:
+			break
+		if i % 20 == 0:
+			econ.set_materials(b, {"ferrite": 900.0, "volatiles": 400.0})
+		j.work = minf(j.work, j.works[j.next])   # one part at a time: not the medbay in the same step
+		econ._step_prints(1.0)
+	var c: int = Supply.cockpit_of(s)
+	var tank := func() -> float:
+		var was: float = s.store[c]
+		for i in 100:
+			Supply._clone_drain(s, 1.0, arena)
+		return was - s.store[c]
+	var waits: float = tank.call()
+	var full: bool = is_equal_approx(s.store[c], s.store_max[c])
+	var there: String = Respawn.station(s).why
+	econ.prints.clear()   # it leaves the yard with the medbay only planned
+	var left: float = tank.call()
+	_check(why == "" and Respawn.clone_cockpit(s) and waits == 0.0 and full and there == "" and left > 1.0,
+		"the bridge stays full while the yard has the medbay left to build, and you can wake up there; away from the yard the tank takes %.1f in 100 s (in the yard %.1f, %.1f of %.0f, %s)" % [left, waits, s.store[c] + left, s.store_max[c], [why, there]])
+	s.alive = false
+	arena.ships.erase(id)
+	s.queue_free()
+
+
+## Hired crewmates through a change (QA, 29 Dec: one that sat at a gun carried goods
+## afterwards): a gun that stays keeps its crewmate all the time; one whose gun goes
+## waits for the nearest of its kind, else for the seat of that name, else it carries.
+func _mates_back(b: Node) -> void:
+	for how in ["other name", "other gun", "other ship", "gone"]:
+		var s: Node = arena.ships[arena.spawn_design(0, "Vanguard", b.global_position + Vector3(0, b.radius + 40.0, 0), 0.0, 0, {}, econ.sys_of(b))]
+		var id: int = s.ship_id
+		econ.clear_materials(s)
+		s.set_meta("take_along", {})
+		s.set_meta("crew_rule", true)
+		s.set_meta("crew_start", 2)
+		arena.crew[990] = {"team": 0, "ship": id, "seat": "helm", "walk": 0, "dead": 0.0}
+		CrewDrones.step(arena, s, 0.05)
+		CrewDrones.give(arena, s, 0, "gun1")
+		s.crew_sits[0] = "gun1"   # there already
+		CrewDrones.step(arena, s, 0.05)
+		var had := [Array(s.crew_jobs), Array(s.hand_seats)]
+		var part: int = range(s.types.size()).filter(func(i): return s.seat_of[i] == "gun1")[0]
+		var d: Dictionary = s.design.duplicate(true)
+		if how == "other ship":
+			d = DesignLib.get_design("Citadel")
+		for c in d.cells:
+			if how == "other name" and str(c[4]) in ["gun1", "gun2"]:
+				c[4] = "gun2" if str(c[4]) == "gun1" else "gun1"
+			if how == "other name" and c[0] == "medbay":   # a new name alone is no change
+				c[0] = "storage_l"
+			if how == "other gun" and Vector3i(c[1], c[2], c[3]) == s.cells[part]:
+				c[0] = "laser_m" if c[0] != "laser_m" else "cannon_m"
+		if how == "gone":
+			d.cells = d.cells.filter(func(c): return str(c[4]) != "gun1")
+		econ.set_materials(b, {"ferrite": 1.0e6, "volatiles": 1.0e6})
+		var why: String = RefitYard.order(econ, 990, id, d)
+		var first := []
+		for k in 400:
+			if econ.prints.is_empty():
+				break
+			econ.set_materials(b, {"ferrite": 1.0e6, "volatiles": 1.0e6})
+			econ._step_prints(1.0)
+			CrewDrones.step(arena, arena.ships[id], 0.05)
+			if k == 0:
+				first = [Array(arena.ships[id].crew_jobs), Array(arena.ships[id].hand_seats)]
+		var now: Node = arena.ships[id]
+		var job: String = now.crew_jobs[0]
+		var ok: bool = why == "" and econ.prints.is_empty() and had == [["gun1", "carry"], ["gun1"]] and now.crew_drones == 2 and now.crew_jobs[1] == "carry"
+		match how:
+			"other name": ok = ok and job == "gun2" and first == [["gun2", "carry"], ["gun2"]]
+			"other gun": ok = ok and job == "gun1" and first[0] == ["carry", "carry"]
+			"other ship": ok = ok and job.begins_with("gun") and job in CrewDrones.guns(now)
+			"gone": ok = ok and job == "carry"
+		_check(ok, "a crewmate at a gun, %s: %s, then %s, in the end %s %s" % [how, had, first, now.crew_jobs, why])
+		arena.crew.erase(990)
+		econ.prints.clear()
 		now.alive = false
 		arena.ships.erase(id)
 		now.queue_free()

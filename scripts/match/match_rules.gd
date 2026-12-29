@@ -5043,14 +5043,14 @@ func run_bots_rebuild_test() -> void:
 	var st = econ.store()
 	econ.set_materials(b, {})
 	var rooms: Array = st.zones(b)
-	for k in range(3, rooms.size()):
+	for k in range(4, rooms.size()):   # Ferrite needs two of them, ore and Volatiles one each
 		for i in rooms[k].modules:
 			b.set_module_hp(i, 0.0)
 	st.put(b, Items.ore("ferrite"), 1.0)
 	st.put(b, "ferrite", 240.0)
 	st.put(b, "volatiles", 5000.0)
 	print("bots rebuild: shot up, %s, room for %d Ferrite" % [econ.team_refined(0), int(st.room_for(b, "ferrite"))])
-	if not await _bots_rebuild_orders("a shot-up Outpost"):
+	if not await _bots_rebuild_orders("a shot-up Outpost", 150.0):
 		return
 	# Shot up while it saves for a raid: both materials at the top of their rooms, the
 	# rest full of ore that nothing refines (map 8, 29 Dec: not a print for 33 minutes).

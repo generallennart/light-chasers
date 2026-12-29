@@ -7014,6 +7014,7 @@ func _load(n: String, given := {}) -> void:
 	_home = design_name
 	_rebuild()
 	_mark_saved()
+	_took = _saved_code if given.is_empty() else ""
 	_say(_clone_line(d) if d.has("clone_swap") else "Loaded %s." % n)
 
 
@@ -7100,6 +7101,7 @@ func _unsaved_answer(a: String) -> void:
 
 
 var to_print := false   # opened to design a ship, not to change the docked one: PRINT is the button
+var _took := ""         # the code of the listed design that was loaded: fitted as it is, the ship takes its name
 var from_new := false   # begun with New: no ship at the dock turns into it
 
 
@@ -7492,7 +7494,7 @@ func match_mine(s: Node) -> void:
 		_empty_hand()
 		if mirror and not _alike(d):
 			_mirror_box.button_pressed = false   # its copy would hang beside the ship
-		_say("Your %s as it flies. Change it, then press FIT IT TO MY SHIP." % ship_name))
+		_say("Your ship as it will be. The yard is at work." if RefitYard.in_yard(s) else "Your %s as it flies. Change it, then press FIT IT TO MY SHIP." % ship_name))
 
 
 var _fit_as := {}   # {ship: the drawing its last change was saved as}
@@ -7511,7 +7513,8 @@ func _alike(d: Dictionary) -> bool:
 
 
 ## FIT IT TO MY SHIP: the yard changes the ship you sit in to this drawing.
-func fit_to_ship(anyway := false) -> void:
+## how: "now" or "all", what was answered to _lack_asked.
+func fit_to_ship(anyway := false, how := "") -> void:
 	var arena: Node = in_match.arena
 	var s := RefitBar.my_ship(arena)
 	refit_bar.refresh()
@@ -7519,6 +7522,9 @@ func fit_to_ship(anyway := false) -> void:
 		return
 	if not anyway and (_stops_asked("fit") or _loss_asked()):
 		return
+	if how == "" and _lack_asked(arena, s):
+		return
+	var whole: bool = _took != "" and _took == DesignLib.to_code(_design())
 	if draw_along.guest():
 		if not _as_it_is() and draw_along.save_copy() == "":
 			return
@@ -7534,7 +7540,7 @@ func fit_to_ship(anyway := false) -> void:
 		else:
 			_say(why if why != "" else "The yard did not take the order.")
 		refit_bar.refresh(), CONNECT_ONE_SHOT)
-	econ.request_refit.rpc_id(1, s.ship_id, DesignLib.to_code(_design()))
+	econ.request_refit.rpc_id(1, s.ship_id, DesignLib.to_code(_design()), how == "all", whole)
 
 
 ## CALL IT OFF: the change that still waits in the yard's queue.
@@ -7557,6 +7563,23 @@ func _loss_asked() -> bool:
 	_fly_what = "fit"
 	_fly_box().ask("Most of your ship goes", "It loses %d of %d parts. Nothing back for them.\n\nStay: your ship stays as it is.\nFit it: your ship becomes this %s." % [q.gone.size(), q.of, design_name],
 		[["stay", "Stay"], ["fly", "Fit it"]], "stay")
+	_sfx("build_invalid")
+	return true
+
+
+## The store does not hold all of it: the ship would lie half built until the rest
+## comes (cold run, 29 Dec: nothing asked, and it stood at 60 %). true = asked.
+func _lack_asked(arena: Node, s: Node) -> bool:
+	var have: Dictionary = arena.economy.team_refined(s.team)
+	var lacks := []
+	for m in refit_bar.q.cost:
+		if RefitBar.short(m, have.get(m, 0.0), refit_bar.q.cost[m]):
+			lacks.append("%s %s" % [Items.num(ceilf(refit_bar.q.cost[m] - have.get(m, 0.0))), Items.label(m)])
+	if lacks.is_empty():
+		return false
+	_fly_what = "fit"
+	_fly_box().ask("The store lacks " + " and ".join(lacks), "Wait for all: your ship stays whole until everything lies there.\nStart now: the yard builds as far as the goods reach. Half built, the ship may be unable to fly or fight until the rest comes.",
+		[["all", "WAIT FOR ALL"], ["now", "START NOW"], ["stay", "Not yet"]], "stay")
 	_sfx("build_invalid")
 	return true
 
@@ -7724,7 +7747,9 @@ func _fly_box() -> AskBox:
 		_fly_dlg = AskBox.new()
 		_ui.add_child(_fly_dlg)
 		_fly_dlg.answered.connect(func(a):
-			if a == "fly" and _fly_what == "fit":
+			if a in ["now", "all"]:
+				fit_to_ship(true, a)
+			elif a == "fly" and _fly_what == "fit":
 				fit_to_ship(true)
 			elif a == "fly" and in_match:
 				_print(true)

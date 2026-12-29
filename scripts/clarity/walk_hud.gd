@@ -752,11 +752,12 @@ static func is_danger_row(what: String) -> bool:
 ## A warning without a key: the same amber plate, a triangle instead of the
 ## flame, and always above everything else.
 static func is_warning_row(what: String) -> bool:
-	return what.begins_with("NO SHIELD UP") or what.contains(SHOOTS)
+	return what.begins_with("NO SHIELD UP") or what.contains(SHOOTS) or what.contains(SeatFirst.WAY_OUT)
 
 
 static func warnings_first(acts: Array) -> Array:
-	return acts.filter(func(a): return is_warning_row(str(a[1]))) + acts.filter(func(a): return not is_warning_row(str(a[1])))
+	var top := func(a): return is_warning_row(str(a[1])) and not SeatFirst.WAY_OUT in str(a[1])   # that one harms nobody
+	return acts.filter(top) + acts.filter(func(a): return not top.call(a))
 
 
 ## What kills you when you do it is never the first row, so never the white one: it
@@ -818,16 +819,17 @@ func _big_top() -> float:
 
 ## Large words on the danger plate, at `top` unless a window is there; `act` =
 ## [KEY, what it does] on a second line; `health` 0..1 = your own bar under it.
-func _big_plate(vs: Vector2, words: String, top: float, act := [], health := -1.0, red := false) -> Rect2:
+func _big_plate(vs: Vector2, words: String, top: float, act := [], health := -1.0, red := false, fact := false) -> Rect2:
 	var rows := words.split("\n")
 	var fs := 34 if rows.size() == 1 and words.length() < 30 else 26
+	var left := 20.0 if fact else 68.0   # no sign, no room kept for one
 	var w := 0.0
 	for row in rows:
-		w = maxf(w, _font.get_string_size(row, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 84.0)
+		w = maxf(w, _font.get_string_size(row, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + left + 16.0)
 	var kw := 0.0
 	if not act.is_empty():
 		kw = _font.get_string_size(act[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 16.0 if act[0] != "" else -10.0
-		w = maxf(w, 68.0 + kw + 10.0 + _font.get_string_size(act[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x + 16.0)
+		w = maxf(w, left + kw + 10.0 + _font.get_string_size(act[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x + 16.0)
 	var size_ := Vector2(w, (56.0 if rows.size() == 1 else 84.0) + (0.0 if act.is_empty() else 36.0) + (24.0 if health >= 0.0 else 0.0))
 	var win: Control = controller._window   # OUTSIDE: it lies over this plate (QA r21)
 	var r := Rect2(controller.incoming_place(size_.x, size_.y, vs.x, top, [Net.quiet_rect(), Clarity.card_rect(),
@@ -836,17 +838,17 @@ func _big_plate(vs: Vector2, words: String, top: float, act := [], health := -1.
 	Clarity.add_block(r)
 	Clarity.danger_plate = r
 	Clarity.danger_plate_frame = Engine.get_process_frames()
-	draw_rect(r, NO_HELP_PLATE if red else DANGER_PLATE)
-	draw_rect(r, DangerSign.RED if red else COL.fire, false, 3.0)
+	draw_rect(r, NO_HELP_PLATE if red or fact else DANGER_PLATE)
+	draw_rect(r, DangerSign.RED if red else Color.WHITE if fact else COL.fire, false, 3.0)
 	var m := Vector2(r.position.x + 36.0, r.get_center().y + 2.0)
 	if red:   # nothing can be done about it: the other form (vision, 29 Dec)
 		DangerSign.octagon(self, _font, m, 20.0)
-	else:
+	elif not fact:
 		draw_colored_polygon(PackedVector2Array([m + Vector2(0, -20), m + Vector2(20, 15), m + Vector2(-20, 15)]), COL.fire)
 		draw_line(m + Vector2(0, -8), m + Vector2(0, 5), Color.BLACK, 4.5)
 		draw_circle(m + Vector2(0, 10.5), 2.6, Color.BLACK)
 	for k in rows.size():
-		var q := r.position + Vector2(68.0, (40.0 if rows.size() == 1 else 35.0) + 34.0 * k)
+		var q := r.position + Vector2(left, (40.0 if rows.size() == 1 else 35.0) + 34.0 * k)
 		draw_string_outline(_font, q, rows[k], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 8, Color.BLACK)
 		draw_string(_font, q, rows[k], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE)
 	if health >= 0.0:
@@ -861,30 +863,31 @@ func _big_plate(vs: Vector2, words: String, top: float, act := [], health := -1.
 			draw_line(Vector2(hb.position.x + hb.size.x * k / 4.0, hb.position.y), Vector2(hb.position.x + hb.size.x * k / 4.0, hb.end.y), Color(0, 0, 0, 0.8), 1.5)
 		draw_rect(hb, Color.WHITE, false, 1.0)
 	if not act.is_empty():
-		var kr := Rect2(r.position + Vector2(68.0, size_.y - 37.0 - (24.0 if health >= 0.0 else 0.0)), Vector2(kw, 25.0))
+		var kr := Rect2(r.position + Vector2(left, size_.y - 37.0 - (24.0 if health >= 0.0 else 0.0)), Vector2(kw, 25.0))
 		if act[0] != "":
 			draw_rect(kr, Color(0.05, 0.07, 0.12, 0.95))
 			draw_rect(kr, Clarity.ACT, false, 1.5)
 			Clarity.key_string(self, _font, kr.position + Vector2(8.0, 18.0), act[0], 16, Clarity.ACT)
-		_text(Vector2(kr.position.x + kw + 10.0, kr.position.y + 19.0), act[1], 18, Color.WHITE if red else Clarity.ACT)
+		_text(Vector2(kr.position.x + kw + 10.0, kr.position.y + 19.0), act[1], 18, Color.WHITE if red or fact else Clarity.ACT)
 	return r
 
 
 ## The same without its order: one line, right under what stands above it.
-func _small_plate(vs: Vector2, words: String, red := false) -> Rect2:
-	var w := _font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 46.0
+func _small_plate(vs: Vector2, words: String, red := false, fact := false) -> Rect2:
+	var left := 12.0 if fact else 36.0
+	var w := _font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + left + 10.0
 	var r := Rect2(controller.incoming_place(w, 28.0, vs.x, _big_top(), [Net.quiet_rect(), Clarity.card_rect(), controller._incoming_rect] + Clarity.card_windows), Vector2(w, 28.0))
 	Clarity.add_block(r)
-	draw_rect(r, NO_HELP_PLATE if red else DANGER_PLATE)
-	draw_rect(r, DangerSign.RED if red else COL.fire, false, 2.0)
+	draw_rect(r, NO_HELP_PLATE if red or fact else DANGER_PLATE)
+	draw_rect(r, DangerSign.RED if red else Color.WHITE if fact else COL.fire, false, 2.0)
 	var m := r.position + Vector2(19.0, 15.0)
 	if red:
 		DangerSign.octagon(self, _font, r.position + Vector2(18.0, 14.0), 10.0)
-	else:
+	elif not fact:
 		draw_colored_polygon(PackedVector2Array([m + Vector2(0, -10), m + Vector2(11, 8), m + Vector2(-11, 8)]), COL.fire)
 		draw_line(m + Vector2(0, -4), m + Vector2(0, 3), Color.BLACK, 2.5)
 		draw_circle(m + Vector2(0, 5.6), 1.5, Color.BLACK)
-	_text(r.position + Vector2(36.0, 20.0), words, 16, Color.WHITE)
+	_text(r.position + Vector2(left, 20.0), words, 16, Color.WHITE)
 	return r
 
 
@@ -961,6 +964,33 @@ var _i_flew := 0       # the ship whose helm I left myself: I know
 const LEFT_FOR := 12.0  # s: as long as the seat is held for me (Autopilot); then only a job the fight needs keeps the plate away
 
 
+## Why nobody can fly: the cockpit was never built. "" = it stands, or it was shot,
+## which has its own words (QA, 29 Dec: "go to the cockpit", and there was none).
+static func no_cockpit(s: Node) -> String:
+	var i := ShipInterior.seat_part(s, "helm")
+	if i < 0 or s.hp[i] > 0.0 and s.ghost[i] == 0 or not RefitYard.unmade(s, i):
+		return ""
+	var place: String = SeatSwap.place(s, "helm").to_lower()
+	return "the yard builds the %s when the shooting stops" % place if RefitYard.in_yard(s) else "no %s yet · a dock builds it" % place
+
+
+var _fact_said := ""    # the words that stand, since when, and when last
+var _fact_from := -9.0
+var _fact_at := -9.0
+
+## A fact, nothing to put right: white, no sign, no order (vision, 29 Dec). Big for
+## AIR_BIG s, then one line as long as it is true.
+func _no_cockpit_plate(vs: Vector2, why: String) -> void:
+	nobody = true
+	var act := ["", why]
+	if why != _fact_said or _t - _fact_at > 2.0:
+		_fact_said = why
+		_fact_from = _t
+	_fact_at = _t
+	var small := _t - _fact_from > AIR_BIG   # it lay where a gunner aims
+	air_drawn = [NOBODY, act, _small_plate(vs, "%s: %s" % [NOBODY, why], false, true) if small else _big_plate(vs, NOBODY, _big_top(), act, -1.0, false, true), -1.0]
+
+
 ## I stood up from this ship's helm to do something.
 func left_helm(s: Node) -> bool:
 	return _i_flew == s.ship_id
@@ -978,6 +1008,11 @@ func _nobody_plate(vs: Vector2) -> void:
 		return
 	_empty_for += get_process_delta_time()
 	if over._hushed("job_seat"):   # a lesson that keeps you on foot: its own order stands alone
+		return
+	var unbuilt := no_cockpit(s)
+	if unbuilt != "":
+		if _empty_for >= NOBODY_AFTER and over.action.is_empty():
+			_no_cockpit_plate(vs, unbuilt)
 		return
 	if _empty_for < NOBODY_AFTER or left_helm(s) and (_empty_for < LEFT_FOR or over.mends_first(s)) or not over.action.is_empty():   # at work: the bar over your head has the place
 		return
@@ -1059,6 +1094,11 @@ func _nobody_flies(vs: Vector2) -> void:
 		_empty_for = 0.0
 		return
 	_empty_for += get_process_delta_time()
+	var unbuilt := no_cockpit(s)
+	if unbuilt != "":
+		if _empty_for >= NOBODY_AFTER:
+			_no_cockpit_plate(vs, unbuilt)
+		return
 	var was: Dictionary = arena.crew.get(_pilot, {})
 	var at_work: bool = was.get("walk", 0) == s.ship_id and float(was.get("dead", 0.0)) <= 0.0
 	if over._hushed("job_seat") or controller.in_lesson() and arena.tutorial.safe() or _empty_for < (LEFT_FOR if at_work else NOBODY_AFTER):

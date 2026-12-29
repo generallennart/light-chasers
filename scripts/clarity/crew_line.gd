@@ -86,8 +86,9 @@ static func state(arena: Node, s: Node) -> Array:
 		var share := mending(health(s))
 		var short: String = str(did.get("short", "")) if econ.time - float(did.get("short_t", -100.0)) < WORKED else ""
 		var full: bool = runs[1] == 0 and econ.time - float(did.get("full_t", -100.0)) < WORKED
-		if runs.max() > 0 or short != "" or full:
-			return ["dock", share if runs[0] else -1, runs[1], runs[2], short, full]
+		var yard := RefitYard.in_yard(s)   # also while no part goes in this second: it read "ready"
+		if yard or runs.max() > 0 or short != "" or full:
+			return ["dock", YARD if yard else share if runs[0] else -1, runs[1], runs[2], short, full]
 		if g != null and not econ.has_fuel(s):   # else the crew learns it at the gate, a minute a jump (hour for two, 29 Dec)
 			return ["dry"]
 		if econ.time - float(did.get("last", -100.0)) < READY or econ.time - float(did.get("came", -100.0)) < READY:
@@ -116,6 +117,8 @@ static func state(arena: Node, s: Node) -> Array:
 			return ["goal", goal, to if to != here else -1, here]
 	return ["here", here]
 
+
+const YARD := -2   # in place of the share: a change at the dock, nothing was broken
 
 ## The hold is not emptied, and what to do about it.
 const FULL := "store full, load stays: spend some"
@@ -220,6 +223,8 @@ static func words(arena: Node, s: Node) -> Array:
 			var bits := ["DOCKED"]
 			if int(l[1]) >= 0:
 				bits.append("repairing %d %%" % l[1])
+			elif int(l[1]) == YARD:
+				bits.append("the yard builds")
 			if l[2]:
 				bits.append("unloading")
 			if l[3]:

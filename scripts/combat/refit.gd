@@ -25,7 +25,7 @@ const EACH_PART := ["ghost", "hp", "cooldown", "store", "online", "charges", "hi
 	"_worn", "ruin", "lost", "ruin_shown"]
 ## {part: value}
 const PART_KEYS := ["feed_t", "thrift", "worn", "seal_left", "shots_saved", "house_drones", "drone_rack", "boost_t", "boost_cd",
-	"_wind_t", "lost_at", "broke_at", "arm_raised"]
+	"_wind_t", "lost_at", "broke_at", "arm_raised", "raising"]
 ## The number of one part, -1 = none.
 const ONE_PART := ["tractor_mod", "hook_mod", "array_mod", "doors_part", "seed_part"]
 ## One number for every shield, in the order of shield_mods.
