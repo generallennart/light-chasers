@@ -111,6 +111,12 @@ func _draw(state: PackedByteArray, on: PackedByteArray) -> void:
 	# is left to see is one line round the ship and round each hole.
 	for i: int in there:
 		_flat(_on[i][1], 0.0, line)
+	if guns_from >= 0:   # a gap's rim is dim here: a light one and a gun's line across it run into one
+		for l in state.size():
+			if state[l] == PartWear.GONE:
+				for i: int in there:
+					for piece in Geometry2D.intersect_polygons(_on[l][0], _on[i][1]):
+						_flat(piece, 0.0, hull.darkened(0.25))
 	for i: int in there:
 		_flat(_on[i][0], 0.0, dark)
 	# The systems, worn ones last (they lie on top), each lot from the far side.
@@ -207,7 +213,7 @@ func _guns(state: PackedByteArray, on: PackedByteArray, line: Color, dark: Color
 			p.x -= (1.0 if p.x > 0.0 else -1.0) * 0.5 * r
 		at[i] = p
 		if on[i] == 1:
-			var side := (p - from).normalized().orthogonal() * 0.007
+			var side := (p - from).normalized().orthogonal() * 0.005
 			_flat(PackedVector2Array([from + side, p + side, p - side, from - side]), 0.0, line)
 	var q := Vector2(0.7, 0.7) * _cell
 	_block(PackedVector2Array([from - q, from + Vector2(q.x, -q.y), from + q, from + Vector2(-q.x, q.y)]), TALL, line)
