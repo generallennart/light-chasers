@@ -7,12 +7,14 @@ const THICK := 0.34      # of its height
 static var _made: Dictionary = {}
 
 
-## One unit high, its foot a little below the ground.
-static func of(kind: String) -> Mesh:
+## One unit high, its foot a little below the ground. `plain`: the same outline
+## with fewer faces and open inside its hole, for the many of a cut rock's pieces.
+static func of(kind: String, plain := false) -> Mesh:
 	var shape := str(Items.KINDS.get(kind, {}).get("shape", ""))
-	if not _made.has(shape):
-		_made[shape] = _make(shape)
-	return _made[shape]
+	var key := [shape, plain]
+	if not _made.has(key):
+		_made[key] = _make_plain(shape) if plain else _make(shape)
+	return _made[key]
 
 
 static func _make(shape: String) -> Mesh:
@@ -38,6 +40,49 @@ static func _make(shape: String) -> Mesh:
 		"ring":
 			return _ring()
 	return _plate(line)
+
+
+## The same outline from a third to a half of the faces: for a piece of a cut
+## rock, which carries many of them (frame time on Low, 29 Dec 2026).
+static func _make_plain(shape: String) -> Mesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_smooth_group(-1)
+	match shape:
+		"hexagon":
+			return _gem([[-0.15, 0.2], [-0.13, 0.56], [0.13, 0.56], [0.15, 0.2]], 6, true)
+		"ring":   # a sharp rim, open inside
+			return _gem([[-0.17, 0.27], [0.0, 0.52], [0.17, 0.27]], 8, true)
+		"star":   # two low points on one outline
+			var up := Vector3(0, 0.24, 0)
+			for k in 10:
+				var a := Vector2.from_angle(PI / 2 + TAU * k / 10.0) * (0.82 if k % 2 == 0 else 0.24)
+				var b := Vector2.from_angle(PI / 2 + TAU * (k + 1) / 10.0) * (0.24 if k % 2 == 0 else 0.82)
+				for z: float in [THICK * 0.6, -THICK * 0.6]:
+					_tri(st, Vector3(a.x, a.y, 0) + up, Vector3(b.x, b.y, 0) + up, Vector3(0, 0, z) + up, up)
+		"cross":
+			_slab(st, [Vector2(-0.15, -0.5), Vector2(0.15, -0.5), Vector2(0.15, 0.5), Vector2(-0.15, 0.5)])
+			_slab(st, [Vector2(-0.5, -0.15), Vector2(0.5, -0.15), Vector2(0.5, 0.15), Vector2(-0.5, 0.15)])
+		"triangle":
+			_slab(st, [Vector2(0, -0.5), Vector2(0.52, 0.4), Vector2(-0.52, 0.4)])
+		_:
+			return _make(shape)
+	st.generate_normals()
+	return st.commit()
+
+
+## A plate of any outline without inward corners.
+static func _slab(st: SurfaceTool, line: Array) -> void:
+	var z := Vector3(0, 0, THICK * 0.5)
+	var p := line.map(func(q: Vector2) -> Vector3: return Vector3(q.x, q.y + 0.24, 0))
+	var mid := p.reduce(func(m: Vector3, q: Vector3) -> Vector3: return m + q) / p.size() as Vector3
+	for k in range(1, p.size() - 1):
+		_tri(st, p[0] + z, p[k] + z, p[k + 1] + z, mid)
+		_tri(st, p[0] - z, p[k] - z, p[k + 1] - z, mid)
+	for k in p.size():
+		var q: Vector3 = p[(k + 1) % p.size()]
+		_tri(st, p[k] + z, q + z, q - z, mid)
+		_tri(st, p[k] + z, q - z, p[k] - z, mid)
 
 
 static func _ring() -> Mesh:
