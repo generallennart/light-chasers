@@ -483,44 +483,45 @@ static func ore_mesh(material: String, lump := Color(0.42, 0.42, 0.42), split :=
 	# Vertex colour = shade: the lump stays rock-dark, the studs take the
 	# material's full colour and glow (see _mat).
 	var rare := Items.is_rare(material)
-	_append_shaded(st, chunk_mesh(), Transform3D.IDENTITY, lump.darkened(0.45) if rare else lump)
+	# The stone of an ore piece is darker than any rock and its studs are pale:
+	# one or the other stands out, on a bright rock and on a dark one.
+	_append_shaded(st, chunk_mesh(), Transform3D.IDENTITY, lump.darkened(0.45 if rare or not split else 0.65))
 	var mesh := ArrayMesh.new()
 	if split:
 		st.generate_normals()
 		st.commit(mesh)
 		st = SurfaceTool.new()
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	st.set_smooth_group(0 if material == "volatiles" else -1)   # droplets stay round
+	st.set_smooth_group(-1)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 31
-	var stud: Mesh
-	match material:
-		"volatiles":
-			var sm := SphereMesh.new()
-			sm.radius = 0.24
-			sm.height = 0.52
-			sm.radial_segments = 6
-			sm.rings = 3
-			stud = sm
-		_:
-			var bm := BoxMesh.new()
-			bm.size = Vector3.ONE * 0.42
-			stud = bm
-	var many := 12
-	if rare:
-		stud = OreForms.of(material, true)   # the outline it has on the uncut rock
-		var faces: int = stud.surface_get_arrays(0)[Mesh.ARRAY_VERTEX].size() / 3
-		many = clampi(150 / faces, 5, 9)   # a cut rock has hundreds of pieces: Low counts the faces
-	for k in many:
-		var d := Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1)).normalized()
-		var tr := Transform3D(Basis.from_euler(Vector3(rng.randf() * TAU, rng.randf() * TAU, 0)), d * 0.76)   # half out of the stone
-		if rare:
-			tr = Transform3D(Basis(Quaternion(Vector3.UP, d)) * Basis(Vector3.UP, rng.randf() * TAU) * Basis.from_scale(Vector3.ONE * rng.randf_range(0.65, 0.9) * (1.0 + 0.04 * (9 - many))), d * 0.76)
-		_append_shaded(st, stud, tr, Color.WHITE)
+	if rare:   # besides the studs, the outline it has on the uncut rock
+		var form: Mesh = OreForms.of(material, true)
+		var faces: int = form.surface_get_arrays(0)[Mesh.ARRAY_VERTEX].size() / 3
+		var many := clampi(150 / faces, 5, 9)   # a cut rock has hundreds of pieces: Low counts the faces
+		for k in many:
+			var d := Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1)).normalized()
+			_append_shaded(st, form, Transform3D(Basis(Quaternion(Vector3.UP, d)) * Basis(Vector3.UP, rng.randf() * TAU) * Basis.from_scale(Vector3.ONE * rng.randf_range(0.65, 0.9) * (1.0 + 0.04 * (9 - many))), d * 0.76), Color.WHITE)
+	var studs := 5 if rare else 11
+	for k in studs:   # evenly round the piece
+		var y := 1.0 - (2.0 * k + 1.0) / studs
+		var d := Vector3(sqrt(1.0 - y * y) * cos(k * 2.4), y, sqrt(1.0 - y * y) * sin(k * 2.4))
+		_stud(st, Transform3D(Basis(Quaternion(Vector3.UP, d)) * Basis(Vector3.UP, rng.randf() * TAU), d * 1.12))
 	st.generate_normals()
 	st.commit(mesh)
 	_ore_meshes[key] = mesh
 	return mesh
+
+
+## What can be cut by hand carries these, whatever ore it is: a square stud with a
+## pale top and dark sides, standing out of the stone.
+static func _stud(st: SurfaceTool, at: Transform3D) -> void:
+	var low: Array = [Vector3(1, 0, 1), Vector3(-1, 0, 1), Vector3(-1, 0, -1), Vector3(1, 0, -1)].map(func(p: Vector3) -> Vector3: return at * (p * 0.34 + Vector3.DOWN * 0.45))
+	var top: Array = [Vector3(1, 0, 1), Vector3(-1, 0, 1), Vector3(-1, 0, -1), Vector3(1, 0, -1)].map(func(p: Vector3) -> Vector3: return at * (p * 0.29))
+	for q: Array in [[Color.WHITE, top[0], top[1], top[2], top[3]]] + range(4).map(func(k: int) -> Array: return [Color(0.2, 0.2, 0.2), low[k], low[(k + 1) % 4], top[(k + 1) % 4], top[k]]):
+		for v: Vector3 in [q[1], q[2], q[3], q[1], q[3], q[4]]:
+			st.set_color(q[0])
+			st.add_vertex(v)
 
 
 static func _append_shaded(st: SurfaceTool, mesh: Mesh, tr: Transform3D, shade: Color) -> void:
