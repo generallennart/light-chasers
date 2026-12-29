@@ -436,7 +436,7 @@ func _docked() -> String:
 		_me.global_position = place[0]
 	await _wait(1.0)
 	for k in 60:   # the part before this one ends in a staged fight
-		if not Clarity.fight_now:
+		if not Clarity.fight_now and not _me.shift_boost:   # (that one holds some seconds longer)
 			break
 		await _wait(0.5)
 	var out := ""
