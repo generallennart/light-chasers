@@ -124,6 +124,9 @@ func _go() -> void:
 	var cut: Node = foe if mine else me
 	var tag := "own" if mine else "enemy"
 	var arm: int = Saws.arms(saw)[0]
+	if "--saw-tear" in OS.get_cmdline_user_args():
+		await _tear(saw, cut, me)
+		return
 	await _still(tag + "_idle")
 	if mine:
 		_lines(false)
@@ -170,6 +173,27 @@ func _go() -> void:
 	if mine:
 		print("SAW GUARD %s" % ("PASS" if _bad == "" else "FAIL: " + _bad))
 	get_tree().quit(0 if _bad == "" else 1)
+
+
+## --saw-tear, "--my-ship=Ranger" --enemy-ship=Sawfish (or the other way round): the
+## moment a ship tears free. The bow shield of the saw ship must be seen to break.
+func _tear(saw: Node3D, cut: Node3D, me: Node3D) -> void:
+	var at: Vector3 = cut.global_position - cut.global_basis.z * (cut.radius + saw.radius + 45.0)
+	_hold = func(_delta: float) -> void:
+		saw.global_position = at
+		saw.velocity = Vector3.ZERO
+		cut.velocity = Vector3.ZERO
+		saw.look_at(cut.global_position)
+	me.target_id = (saw if me == cut else cut).ship_id
+	cut.set_meta("saw_was", saw.ship_id)
+	await _wait(1.5)
+	await _still("tear_0_before")
+	Saws.thrown_off(saw, cut, arena)
+	for k in 6:
+		await _wait([0.03, 0.08, 0.12, 0.25, 0.6, 1.0][k])
+		await _still("tear_%d" % (k + 1))
+	print("SAW TEAR %s" % ("PASS" if Saws.bare_for(saw) > 0 else "FAIL: the shield stands"))
+	get_tree().quit()
 
 
 ## The disc itself from a camera beside it, without the display.

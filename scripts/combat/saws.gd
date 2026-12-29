@@ -285,7 +285,7 @@ static func bare(s: Node, arm: int, by: Node, arena: Node) -> void:
 		if s.arc_dir(a).dot(way) > 0.5:
 			if s.shield_arc_hp[a] > 1.0:   # it breaks before everybody's eyes and ears, as if shot down by the one who tore free
 				var at: Vector3 = s.global_transform * (s.cell_pos(s.shield_mods[a]) + s.arc_dir(a) * s.shield_reach(a))
-				arena._impact.rpc(at, arena.IMPACT_SHIELD, by.ship_id, by.team, "helm", s.ship_id, -1, 0.0, true)
+				arena._impact.rpc(at, arena.IMPACT_SHIELD, by.ship_id, by.team, "", s.ship_id, -1, 0.0, true)
 			s.shield_arc_hp[a] = 0.0
 			s._arc_delay[a] = maxf(s._arc_delay[a], BARE)
 
