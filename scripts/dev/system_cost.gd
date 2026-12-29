@@ -165,6 +165,15 @@ func _spots(sy: Dictionary) -> Array:
 		elif float(f.radius) > best and CloudShape.inside(f, Vector3.ZERO):
 			best = float(f.radius)
 			where = f.pos
+	if sy.has("tangle"):   # in the largest hollow, off its middle, looking through it
+		var big: Dictionary = sy.tangle.hollows[0]
+		for h: Dictionary in sy.tangle.hollows:
+			if float(h.r) > float(big.r):
+				big = h
+		for th: Dictionary in sy.tangle.throats:
+			if sy.tangle.hollows[int(th.h)] == big:   # a throat ahead
+				out.append(["hollow", (big.pos as Vector3).lerp(th.pos, -0.3), th.pos])
+				break
 	if sy.has("chain"):   # in a world's tail, looking along it to the world
 		for f in sy.features:
 			if f.kind == "world_tail" and int(f.link) == 3:
