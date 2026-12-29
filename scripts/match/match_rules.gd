@@ -2990,6 +2990,20 @@ func _bench_dist() -> float:
 	return 2500.0
 
 
+## The most damaged part first, as people do; a lost one waits for the end of the fight.
+func _bench_mend(s: Node, amount: float) -> void:
+	if s == null or not is_instance_valid(s) or not s.alive:
+		return
+	var worst := -1
+	var least := 0.999
+	for i in s.hp.size():
+		if not s.ghost[i] and not s.part_gone(i) and s.hp[i] / maxf(1.0, s.max_hp[i]) < least:
+			least = s.hp[i] / maxf(1.0, s.max_hp[i])
+			worst = i
+	if worst >= 0:
+		s.heal_module(worst, amount, s.team)
+
+
 func run_vault_bench(spec: String) -> void:
 	# Game time, not wall time (like the match soak): run with --fixed-fps 20.
 	Engine.physics_ticks_per_second = 60 if "--vault-60" in OS.get_cmdline_user_args() else 20
@@ -3087,6 +3101,7 @@ func run_vault_bench(spec: String) -> void:
 	var vault_at := -1.0
 	var base_at := -1.0
 	var first_loss := -1.0
+	var guard: RefCounted = (load("res://scripts/dev/raid_defender.gd") as GDScript).wanted(self, b0, out_dir)
 	while clock - t0 < (float(_vault_secs()) if full else 600.0):
 		for fr in Engine.physics_ticks_per_second / 2:
 			await get_tree().physics_frame
@@ -3094,6 +3109,11 @@ func run_vault_bench(spec: String) -> void:
 				var aim_at = arena.ships.get(b0.target_id)
 				if aim_at and is_instance_valid(aim_at) and b0.target_module < aim_at.types.size():
 					aimed[Defs.family(aim_at.types[b0.target_module])] = true
+			if "--vault-mend" in OS.get_cmdline_user_args():   # somebody aboard each mends, seven tenths of the time
+				for id in ids:
+					_bench_mend(arena.ships.get(id), Defs.REPAIR_RATE * 0.7 / Engine.physics_ticks_per_second)
+			if guard:
+				guard.step(clock - t0, 1.0 / Engine.physics_ticks_per_second)
 			if hover.length() > 0.0:   # held like a pilot who found the spot: nose to the vault
 				for id in ids:
 					var h = arena.ships.get(id)
@@ -3178,6 +3198,8 @@ func run_vault_bench(spec: String) -> void:
 			total += b0.max_hp[i]
 			lost += b0.max_hp[i] - maxf(0.0, b0.hp[i])
 	var secs: float = vault_at if vault_at >= 0.0 else clock - t0
+	if guard:
+		print("VAULT BENCH defender: ", guard.story())
 	print("VAULT BENCH base crew aimed at: ", ", ".join(aimed.keys()))
 	print("VAULT BENCH story: ", ", ".join(notes))
 	print("VAULT BENCH first shot on base at %.0f s; vault %s after it" % [_bench_first - t0 if _bench_first > 0.0 else -1.0,

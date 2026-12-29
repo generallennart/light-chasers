@@ -34,12 +34,27 @@ const SYSTEMS_HP := 2.5
 ## guns. Guard: tools/outpost_guard.sh.
 const VAULT_HP := 8.0
 
+## Dev (--outpost-without=guns,waist): the base without what lies below.
+static func _bench_out() -> Array:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--outpost-without="):
+			return Array(a.get_slice("=", 1).split(","))
+	return []
+
+
+static func _bench_without() -> Array:
+	var codes := []
+	for what in _bench_out():
+		codes.append_array({"guns": ["L6", "L7"], "waist": ["h "]}.get(what, []))
+	return codes
+
+
 ## Dev (--vault-hp=X): the vault bench with another multiplier.
 static func _bench_vault() -> float:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--vault-hp="):
 			return float(a.trim_prefix("--vault-hp="))
-	return VAULT_HP
+	return BattleStations.OPEN_HP if BattleStations.wanted() else VAULT_HP
 
 
 ## A base is wrecked below this share of its hull, the vault not counted (ships:
@@ -71,14 +86,19 @@ const CODES := {"h": "hull", "#": "armor", "X": "command", "R": "reactor", "S": 
 ## all round and stand a deck above everything else, left and right, so only
 ## exactly beside the base does one hide the other.
 const GUN_SIDES := {"l": ["gun3", "front"], "r": ["gun4", "front"]}
-## The five heavy lasers stand outside the hull at the corners: in front one on
+## Seven heavy lasers: five stand outside the hull at the corners: in front one on
 ## the roof and one under the belly, at the back one on each edge of the roof (its
 ## middle is for additions) and one under the belly. From behind and above one
 ## alone did not do: a lone corvette held there and broke the reactor (bench, 28
 ## Dec 2026). No more than two bear on a raider in front: with four at once no
 ## frigate and no three corvettes came through. Until then there were two, walled
-## in on the crew deck, and level with the base neither bore on anybody.
-const HEAVY := {"1": ["gun1", "front"], "2": ["gun2", "front"], "3": ["gun1", "back"], "4": ["gun2", "back"], "5": ["gun2", "back"]}
+## in on the crew deck, and level with the base neither bore on anybody. The two
+## under its middle look straight down and swing less (Defs "arc_down"): with two
+## guns on it, a lone corvette that mends sat 200 m below unhurt (QA, 28 Dec). The layer of
+## hull there holds the halves together when the crew deck is shot through beside the
+## vault (crew, 29 Dec): two wide all along
+## was not enough; a fourth wide row right under the vault only made frigates slower.
+const HEAVY := {"1": ["gun1", "front"], "2": ["gun2", "front"], "3": ["gun1", "back"], "4": ["gun2", "back"], "5": ["gun2", "back"], "6": ["gun1", "down"], "7": ["gun2", "down"]}
 const FACINGS := {"f": "front", "b": "back", "l": "left", "r": "right"}
 
 ## Deck 0 is the walkable crew deck. The vault sits in the middle, behind
@@ -86,13 +106,13 @@ const FACINGS := {"f": "front", "b": "back", "l": "left", "r": "right"}
 const LAYERS := {
 	-1: [
 		". . . . . . . . . . . . L2. ",
-		". . . . . . . . . . . . . . ",
-		". . . . . . . . . . . . . . ",
-		". . . . . . . . . . . . . . ",
-		". . . . . . . . . . . . . . ",
-		". . . . . . . . . . . . . . ",
-		". . . . . . . . . . . . . . ",
-		". . . . . . . . . . . . L4. ",
+		". . . h h h h h h h . . . . ",
+		". . . . h h h h h h . . . . ",
+		". . . . L6. h h L7. . . . . ",
+		". . . . . . h h . . . . . . ",
+		". . . . h h h h h h . . . . ",
+		". . . h h h h h h h . . . . ",
+		". . . h h h h h h h . . L4. ",
 		". . . . . . . . . . . . . . ",
 		". . . . . . . . . . . . . . ",
 	],
@@ -146,7 +166,7 @@ static func design() -> Dictionary:
 			for col in width:
 				var code := (row.substr(col * 2, 2) + "  ").left(2)
 				var part: String = CODES.get(code[0], "")
-				if part == "":
+				if part == "" or y < 0 and code in _bench_without():
 					continue
 				# Lobby "outpost_vault_armor" off: inner armour (around the
 				# vault and command) is plain hull. Outer skin stays armour.
@@ -174,6 +194,7 @@ static func design() -> Dictionary:
 	_zone_cargo(cells)
 	var sh := float(Net.settings.get("outpost_structure", STRUCTURE_HP))
 	return {"name": NAME, "structure_hp": sh, "systems_hp": float(Net.settings.get("outpost_systems", SYSTEMS_HP)),
+		"battle_stations": BattleStations.wanted(),
 		"vault_hp": float(Net.settings.get("outpost_vault", _bench_vault())), "note": "Home base: holds the Core, slowly repairs docked friendly ships, one part at a time; shoots a bit.", "cells": cells, "base": true}
 
 
