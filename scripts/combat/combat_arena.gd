@@ -409,6 +409,10 @@ func _ready() -> void:
 		var gg: Node = load("res://scripts/dev/giant_guard.gd").new()
 		gg.rules = match_rules
 		add_child(gg)
+	if "--ore-guard" in OS.get_cmdline_user_args() and match_rules:
+		var og: Node = load("res://scripts/dev/ore_guard.gd").new()
+		og.rules = match_rules
+		add_child(og)
 	if "--void-guard" in OS.get_cmdline_user_args() and match_rules:
 		var vg: Node = load("res://scripts/dev/void_guard.gd").new()
 		vg.rules = match_rules
