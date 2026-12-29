@@ -11,14 +11,17 @@ const N := 5
 const R := 160.0            # m: the lump itself
 const NEED := 360.0         # damage that wakes it (about 10 s of a Ranger's guns)
 const FORGET := 30.0        # s after the last hit until it has forgotten them
-const COUNT := 8.0
+const COUNT := 25.0         # s: the slowest ship, cold and nose against it, is 20 m off by then (--wake-off)
 const COUNT_NEAR := 5000.0  # m: who is this near is told the count
 const OPEN := 4.0           # s the light takes to spread
 const BURN := 300.0         # s from the flare until the fog is back ...
 const CLOSE := 40.0         # ... of which it closes, from the rim inward
 const REST := 240.0
 const BET_NEAR := 2500.0    # m: who comes this near reads the bet
-const HOT := 0.35           # from this heat on it kills on touch, as every star
+const HOT := 0.35           # heat at the flare, when the dust gives way
+const LAST := 0.23          # heat at its last second: its light still stands in a tenth of the dust (tools: --wake-guard)
+const SHUT := 0.6           # s the last cracks take to close, and it is solid again
+const ORDER := "get off it, awake it kills on touch"
 const ASLEEP := -1.0e6
 static var on := not "--no-wake" in OS.get_cmdline_user_args()
 static var light := _num("--wake-light=", 16000.0)       # m (vision: fly 16 and 21 km)
@@ -97,17 +100,19 @@ static func reach(w: Dictionary, t: float) -> float:
 ## How hot it glows, 0 asleep .. 1 awake: it warms while it counts, never at once.
 static func heat(w: Dictionary, t: float) -> float:
 	var a := t - float(w.t0)
-	if a < -COUNT or a >= BURN:
+	if a < -COUNT or a >= BURN + SHUT:
 		return 0.0
+	if a >= BURN:
+		return LAST * (1.0 - (a - BURN) / SHUT)
 	if a < 0.0:
-		return 0.35 * smoothstep(-COUNT, 0.0, a)
-	return lerpf(0.35, 1.0, smoothstep(0.0, OPEN, a)) * clampf((BURN - a) / CLOSE, 0.0, 1.0)
+		return HOT * smoothstep(-COUNT, 0.0, a)
+	return minf(lerpf(HOT, 1.0, smoothstep(0.0, OPEN, a)), lerpf(LAST, 1.0, clampf((BURN - a) / CLOSE, 0.0, 1.0)))
 
 
 ## Awake it is a star like any other: who touches it burns up (vision and art, 29 Dec).
 ## Asleep and burnt out it is solid like a rock.
 static func deadly(w: Dictionary, t: float) -> bool:
-	return t >= float(w.t0) and heat(w, t) >= HOT
+	return t >= float(w.t0) and t < float(w.t0) + BURN
 
 
 static func deadly_body(ph: Node, b: Array) -> bool:
@@ -169,6 +174,13 @@ static func _min(secs: float) -> String:
 	return "%d s" % ceili(secs) if secs < 60.0 else "%d min" % roundi(secs / 60.0)
 
 
+## Its count, for every ship within COUNT_NEAR, whoever's shots woke it; "" = none.
+static func count_line(g: Node, ship: Node) -> String:
+	var s: Dictionary = g.system(g.ship_system(ship))
+	var l := "" if not s.has("wake") else line(g, ship)
+	return l if l.begins_with("A STAR WAKES") else ""
+
+
 ## The pilot's plate: the count near one that wakes, else the light it is in; "" = neither.
 static func line(g: Node, ship: Node) -> String:
 	var s: Dictionary = g.system(g.ship_system(ship))
@@ -176,7 +188,7 @@ static func line(g: Node, ship: Node) -> String:
 	var local: Vector3 = ship.global_position - s.get("offset", Vector3.ZERO)
 	for w in s.get("wake", []):
 		if counting(w, t) > 0.0 and local.distance_to(w.at) < COUNT_NEAR:
-			return "A STAR WAKES in %d s · %s" % [ceili(counting(w, t)), "get off it, awake it kills on touch" if local.distance_to(w.at) < R + 500.0 else "awake it kills on touch"]
+			return "A STAR WAKES in %d s · %s" % [ceili(counting(w, t)), ORDER if local.distance_to(w.at) < R + 500.0 else "awake it kills on touch"]
 	for w in s.get("wake", []):
 		if local.distance_to(w.at) < reach(w, t):
 			return "STARLIGHT · the fog comes back in %s" % left(w, t) if t - float(w.t0) > BURN - CLOSE else "STARLIGHT · ore is cut %s, everybody sees you" % times()

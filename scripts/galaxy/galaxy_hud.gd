@@ -2859,17 +2859,15 @@ func _draw_ash(sys: Dictionary, to_map: Callable, now: float) -> void:
 ## A woken star: a white fact, its light as wide as it is (vision, 29 Dec).
 func _draw_woken(sys: Dictionary, to_map: Callable, scale: float, now: float) -> void:
 	for w in sys.get("wake", []):
-		var c := WakeStar.counting(w, now)
 		var r := WakeStar.reach(w, now)
-		if c <= 0.0 and r <= 0.0:
+		if r <= 0.0:   # (its count is told near it alone: the system hears of it when it shines)
 			continue
 		var p: Vector2 = to_map.call(w.at)
 		draw_circle(p, 3.5, Color.WHITE)
-		if r > 0.0:
-			draw_circle(p, r * scale, Color(1, 1, 1, 0.12))
-			draw_arc(p, r * scale, 0, TAU, 64, Color(1, 1, 1, 0.9), 1.5, true)
+		draw_circle(p, r * scale, Color(1, 1, 1, 0.12))
+		draw_arc(p, r * scale, 0, TAU, 64, Color(1, 1, 1, 0.9), 1.5, true)
 		_region_notes["STARLIGHT"] = "a star was woken: ore in its light is cut %s, all see who is there" % WakeStar.times()
-		_ml(p, 8.0, "STARLIGHT " + WakeStar.left(w, now) if r > 0.0 else "A STAR WAKES in %d s" % ceili(c), 12, Color.WHITE)
+		_ml(p, 8.0, "STARLIGHT " + WakeStar.left(w, now), 12, Color.WHITE)
 
 
 func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float, known := true) -> void:
