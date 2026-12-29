@@ -2,9 +2,9 @@ class_name DockLights
 extends Node3D
 ## The way home (specs/quiet-part-looks-plan.md, 4). Two rows of small steady
 ## lights round a base's deck come on when a ship of YOUR team is near. Docked,
-## the lamps on the side nearest your ship close up to one tight row round it and
-## the other sides go dark. That means "docked" and nothing else. Only the base's own team sees any of it.
-## Four small meshes, one a side; a side that is dark is not drawn.
+## the lamps on the side nearest your ship close up to one tight row along the
+## edge you lie at, and all others go dark. That means "docked" and nothing else. Only the base's own team sees any of it.
+## One small mesh, one draw.
 
 const NEAR := 700.0      # m from the base's hull: the lights come on
 const COME := 1.2        # s to light up
@@ -22,9 +22,10 @@ var berth := -1          # the side with the closed row, -1 = you are not docked
 var lit := false
 var _half := Vector3.ZERO
 var _mid := Vector3.ZERO
-var _on := [0.0, 0.0, 0.0, 0.0]
-var _shut := [0.0, 0.0, 0.0, 0.0]
-var _rows: Array[MeshInstance3D] = []
+var _on := Vector4.ZERO     # a number a side
+var _shut := Vector4.ZERO
+var _rows: MeshInstance3D
+var _mat: ShaderMaterial
 var _gone := -1
 var _t := 0.0
 
@@ -37,15 +38,13 @@ static func make(s: Node) -> DockLights:
 
 
 func _ready() -> void:
-	for k in 4:
-		var m := MeshInstance3D.new()
-		var mat := ShaderMaterial.new()
-		mat.shader = _shader
-		m.material_override = mat
-		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		m.visible = false
-		add_child(m)
-		_rows.append(m)
+	_mat = ShaderMaterial.new()
+	_mat.shader = _shader
+	_rows = MeshInstance3D.new()
+	_rows.material_override = _mat
+	_rows.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_rows.visible = false
+	add_child(_rows)
 	_t = randf() * POLL
 
 
@@ -54,17 +53,18 @@ func _process(delta: float) -> void:
 	if _t <= 0.0:
 		_t = POLL
 		_look()
+	var on := _on
+	var shut := _shut
 	for k in 4:
-		var shut := move_toward(_shut[k], 1.0 if k == berth and lit else 0.0, delta / JOIN)
-		var on := move_toward(_on[k], 1.0 if lit and (berth < 0 or k == berth) else 0.0, delta / COME)
-		if on == _on[k] and shut == _shut[k]:
-			continue
-		_shut[k] = shut
-		_on[k] = on
-		_rows[k].visible = on > 0.0 or shut > 0.0
-		var mat: ShaderMaterial = _rows[k].material_override
-		mat.set_shader_parameter("on", on)
-		mat.set_shader_parameter("shut", shut)
+		on[k] = move_toward(on[k], 1.0 if lit and (berth < 0 or k == berth) else 0.0, delta / COME)
+		shut[k] = move_toward(shut[k], 1.0 if lit and k == berth else 0.0, delta / JOIN)
+	if on == _on and shut == _shut:
+		return
+	_on = on
+	_shut = shut
+	_rows.visible = on != Vector4.ZERO
+	_mat.set_shader_parameter("lit", on)
+	_mat.set_shader_parameter("tight", shut)
 
 
 ## Who looks, who is near, who is docked.
@@ -102,6 +102,8 @@ func _look() -> void:
 		if d > far:
 			far = d
 			best = k
+	if berth != best:
+		_mat.set_shader_parameter("low", 1.0 if at.y < 0.0 else 0.0)
 	berth = best
 
 
@@ -121,41 +123,54 @@ func _build() -> void:
 				deck = mini(deck, c.y)
 	var lo := Vector3i(1 << 20, deck, 1 << 20)
 	var hi := Vector3i(-(1 << 20), deck, -(1 << 20))
-	var stands := {}
+	var stands := {}   # cell -> it still stands
 	for i in ship.types.size():
+		if ship.ghost[i] and not ship.part_gone(i):
+			continue   # planned, never built
 		for c: Vector3i in ship.cells_of(i):
 			if c.y == deck:
 				lo = Vector3i(mini(lo.x, c.x), deck, mini(lo.z, c.z))
 				hi = Vector3i(maxi(hi.x, c.x), deck, maxi(hi.z, c.z))
-				if not ship.part_gone(i):
-					stands[c] = true
+				stands[c] = not ship.part_gone(i)
 	var cell: float = Unit.CELL
 	_mid = (Vector3(lo) + Vector3(hi)) * 0.5 * cell
 	_half = (Vector3(hi - lo) + Vector3.ONE) * 0.5 * cell
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for k in 4:
 		var out: Vector3 = SIDES[k]
 		var along: Vector3 = out.cross(Vector3.UP).abs()
-		var st := SurfaceTool.new()
-		st.begin(Mesh.PRIMITIVE_TRIANGLES)
-		var face: Vector3 = _mid + out * (_half.dot(out.abs()) + PROUD)
 		var up := Vector3.UP * (cell * 0.5 + OVER)
 		var n := roundi(_half.dot(along) * 2.0 / cell)
+		var deep := roundi(_half.dot(out.abs()) * 2.0 / cell)
+		var rim := _mid + out * (_half.dot(out.abs()) - cell * 0.5) - along * (n - 1) * 0.5 * cell
+		# A ragged deck (a field post) has its edge further in here and there: the
+		# row stays straight, on the line where most of the edge is.
+		var edge := {}   # column -> how far in its hull begins
+		var most := {}
 		for j in n:
-			var a := face + along * (j - n * 0.5) * cell
-			var c := Vector3i(((a + along * cell * 0.5 - out * (cell * 0.5 + PROUD)) / cell).round())
-			var has := 1.0 if stands.has(c) else 0.0
-			for s: float in [-1.0, 1.0]:
-				_line(st, a + up * s, a + along * cell + up * s, has, j * cell, s < 0.0)
-		for s: float in [-1.0, 1.0]:
-			var e := face + along * _half.dot(along) * s
-			_line(st, e - up, e + up, 0.0, 0.0)
-		_rows[k].mesh = st.commit()
+			for q in deep:
+				if stands.has(Vector3i(((rim + along * j * cell - out * q * cell) / cell).round())):
+					edge[j] = q
+					most[q] = int(most.get(q, 0)) + 1
+					break
+		var line := 0
+		for q in most:
+			if most[q] > int(most.get(line, 0)):
+				line = q
+		for j in edge:
+			var at: Vector3 = rim + along * j * cell - out * edge[j] * cell
+			if stands[Vector3i((at / cell).round())]:
+				var a: Vector3 = at + out * ((edge[j] - line + 0.5) * cell + PROUD) - along * cell * 0.5
+				for s: float in [-1.0, 1.0]:
+					_line(st, a + up * s, a + along * cell + up * s, j * cell, Color(1.0 if s < 0.0 else 0.0, k / 3.0, 0))
+	_rows.mesh = st.commit()
 
 
-static func _line(st: SurfaceTool, a: Vector3, b: Vector3, dots: float, from: float, low := false) -> void:
+static func _line(st: SurfaceTool, a: Vector3, b: Vector3, from: float, what: Color) -> void:
 	var to := from + a.distance_to(b)
 	for p: Array in [[a, from, -1.0], [b, to, -1.0], [b, to, 1.0], [a, from, -1.0], [b, to, 1.0], [a, from, 1.0]]:
 		st.set_normal((b - a).normalized())
-		st.set_color(Color(dots, 1.0 if low else 0.0, 0))
+		st.set_color(what)
 		st.set_uv(Vector2(p[1], p[2]))
 		st.add_vertex(p[0])
