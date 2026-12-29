@@ -251,13 +251,14 @@ static func update(arena: Node, ship: Node, hud = null, force := false) -> void:
 	else:
 		gpos = _far_side(g, ship, sid, sy, local, t)
 		goal_kind = "out"
-	gpos.y = local.y
+	# The ways are open in the system's plane, and a gate lies up to some kilometres off
+	# it: there a cloud can close what is free below (seed 9, 29 Dec: led through dust
+	# at 9 m/s for 6 minutes). So the way comes down to the plane at its first corner.
+	gpos.y = 0.0
 	if active and kind == "nebula" and (gpos + off - goal).length() > 5000.0:
 		active = false   # another goal: is round quicker there too?
 	goal = gpos + off
 	var pts := _route(g, sid, sy, local, gpos, t)
-	for i in pts.size():
-		pts[i] = Vector3(pts[i].x, local.y, pts[i].z)
 	# A nebula may be crossed on purpose (nobody sees far in it), and often it is
 	# the quicker way: an arrow only where going round saves time.
 	var worth := kind != "nebula" or active
@@ -465,7 +466,7 @@ static func build(g, sid: int, sy: Dictionary, t: float, ms: float) -> bool:
 				# a ship walled in there got a straight line through the dust.
 				# Dust in here still counts as dust (a ship beside a cloud was
 				# led along its edge and held there, seed 1).
-				_grid.set_point_weight_scale(c, COST_STAR + (COST_IN if _mask[z * N + x] == 1 else 0.0))
+				_grid.set_point_weight_scale(c, COST_STAR * (COST_IN if _mask[z * N + x] == 1 else 1.0))   # (plus COST_IN only, the way cut through dust that stops a cruise: 6 minutes at 9 m/s, seed 9)
 				_mask[z * N + x] = 3
 			elif rho > R * 1.08:
 				_grid.set_point_weight_scale(c, COST_NEAR)
@@ -504,7 +505,7 @@ static func _route(g, sid: int, sy: Dictionary, a: Vector3, b: Vector3, t: float
 	var ids := _grid.get_id_path(ca, cb, true)
 	var raw: Array = [a]
 	for k in range(1, ids.size() - 1):
-		raw.append(_at_cell(sy, ids[k]) + Vector3(0.0, a.y, 0.0))   # flown, so tested, at the ship's height
+		raw.append(_at_cell(sy, ids[k]))
 	raw.append(b)
 	var out: Array = [a]
 	var at := 0
