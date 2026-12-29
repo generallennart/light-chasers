@@ -188,6 +188,10 @@ func _aim(k: int, middle: Vector3) -> void:
 					least = off
 					_piece = j
 		_look = 0.4
+		if _piece < 0 and Engine.get_process_frames() % 20 == 0:
+			var opens := range(m.pts.size()).filter(func(j): return m.ore[j] == 1 and a.open(k, j))
+			var seen := opens.map(func(j): return HandCut.under(arena, s, cam.global_position, (a.world_of(k, j) - cam.global_position).normalized(), "helm"))
+			print("[aim] cam %s view %s ship %s same %s split %s " % [cam.global_position, get_viewport().get_camera_3d().global_position, s.global_position, cam == get_viewport().get_camera_3d(), ctl()._split_on()] + "%d pieces, %d bright open, cam %.0f m, ship %.0f m off, lasers to nearest %.0f m, under %s" % [m.pts.size(), opens.size(), cam.global_position.distance_to(arena.rocks[k][0]), s.global_position.distance_to(arena.rocks[k][0]), opens.map(func(j): return (s.global_transform * s.cell_pos(HandCut.lasers(s, "helm")[0])).distance_to(a.world_of(k, j))).min() if not opens.is_empty() else -1.0, seen.slice(0, 4)])
 		if _piece >= 0 and _piece != had:
 			_pieces += 1
 	if _piece < 0:
