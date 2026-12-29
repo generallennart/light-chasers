@@ -253,6 +253,7 @@ static var tab_info_rect := Rect2()
 ## the goal and the Cores beside the plan, all on one ground (no size = no such plate now).
 static var tab_sheet := Rect2()
 static var tab_sheet_frame := -10
+static var tab_split := false   # guard: the six plates of before, to compare
 static func sheet_now() -> Rect2:
 	return tab_sheet if Engine.get_process_frames() - tab_sheet_frame <= 2 else Rect2()
 const SHEET_SIDE := 321.0   # the room for the words beside the plan

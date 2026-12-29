@@ -29,7 +29,7 @@ func _process(_delta: float) -> void:
 		_low_for = ""
 
 
-const COL_W := 380.0
+const COL_W := 456.0       # wide rows are low rows: the goal and the callouts need the room above them
 const ROW_H := 54.0
 const HEAD_H := 48.0
 const HEAD_R := 30.0      # the right column has only one small line on top
@@ -70,10 +70,8 @@ func _draw() -> void:
 	_dim(vs, lit.values() + _lows)
 	# The picture sheet for this job (vision 19 Dec: sheets open from F1).
 	var gc := GlanceSheet.course_by_id(GlanceSheet.id_for(controller))
-	var line := "" if gc.is_empty() else "ENTER   %s AT A GLANCE: pictures of all of it" % str(gc.get("title", ""))
-	var plate := Vector2.ZERO if line == "" else Vector2(_font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 28.0, 34.0)
-	var least := plate.x   # its own words, where there is no room for that
-	plate = Vector2(maxf(plate.x, WARN_W), 34.0)   # what is about to hurt you takes this place (PageWarn)
+	var plate := Vector2(WARN_W, 34.0)   # what is about to hurt you takes this place (PageWarn)
+	var least := 0.0
 	# In a galaxy match how it is won is read first, over everything (vision, 29 Dec).
 	var goal: Array = []
 	var me: Dictionary = controller.my()
@@ -83,8 +81,8 @@ func _draw() -> void:
 		var wide := 0.0
 		for l: String in goal:
 			wide = maxf(wide, _font.get_string_size(l, HORIZONTAL_ALIGNMENT_LEFT, -1, GOAL_FS).x)
-		plate = Vector2(maxf(plate.x, wide + 28.0), goal.size() * 23.0 + 12.0 + (0.0 if line == "" else 40.0))
-		least = maxf(least, wide + 28.0)
+		plate = Vector2(maxf(plate.x, wide + 28.0), goal.size() * 23.0 + 12.0)
+		least = wide + 28.0
 	said_goal = "\n".join(goal)
 	var calls := {}
 	for k: String in spots:
@@ -96,7 +94,7 @@ func _draw() -> void:
 	if key != _calls_for:
 		_calls_for = key
 		laid = layout(vs, cols[0].size(), cols[1].size(), show, plate, calls, _lows, least, needs.map(_sum))
-	_column(cols[0], laid.left, false, KeyWords.ROLES[role])
+	_column(cols[0], laid.left, false, KeyWords.ROLES[role], not gc.is_empty())
 	_column(cols[1], laid.right, true, "F1 or Esc closes this help")
 	for k: String in spots:
 		if calls.has(k) and laid.has("call " + k):
@@ -107,13 +105,6 @@ func _draw() -> void:
 		MenuLook.ground(self, g, 0.94)
 		for k in goal.size():
 			_text(Vector2(g.get_center().x, g.position.y + 24.0 + k * 23.0), goal[k], GOAL_FS, Color.WHITE, true)
-	if line != "" and not PageWarn.on():
-		var least_w := _font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 28.0
-		var r := Rect2(laid.plate.position.x, laid.plate.end.y - 34.0, laid.plate.size.x, 34.0)
-		if not goal.is_empty():   # a button of its own size under the sentence
-			r = Rect2(r.get_center().x - least_w / 2.0, r.position.y, least_w, 34.0)
-		draw_style_box(MenuLook.box(MenuLook.KEY, MenuLook.EDGE, 1, Vector2.ZERO), r)   # it can be pressed
-		_text(Vector2(r.get_center().x, r.position.y + 23.0), line, 16, ACCENT, true)
 
 
 const GOAL_FS := 18
@@ -300,9 +291,18 @@ func _dim(vs: Vector2, holes: Array) -> void:
 				draw_rect(r, Color(0, 0, 0, 0.72))
 
 
-func _column(items: Array, box: Rect2, right: bool, title: String) -> void:
+func _column(items: Array, box: Rect2, right: bool, title: String, sheet := false) -> void:
 	MenuLook.ground(self, box, 0.94)
-	draw_string(_font if right else MenuLook.face(700), box.position + Vector2(14.0, 20.0 if right else 26.0), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 18 if not right else 13,
+	# The picture sheet of this job stands beside its name: ENTER opens it.
+	var tfs := 18
+	if sheet:
+		var words := _font.get_string_size("in pictures", HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
+		var x := box.end.x - 14.0 - words - 8.0 - _cap_w("ENTER")
+		_keycap(Vector2(x, box.position.y + 7.0), "ENTER")
+		draw_string(_font, Vector2(box.end.x - 14.0 - words, box.position.y + 26.0), "in pictures", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(1, 1, 1, 0.92))
+		while tfs > 12 and box.position.x + 14.0 + MenuLook.face(700).get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, tfs).x > x - 12.0:
+			tfs -= 1
+	draw_string(_font if right else MenuLook.face(700), box.position + Vector2(14.0, 20.0 if right else 26.0), title, HORIZONTAL_ALIGNMENT_LEFT, -1, tfs if not right else 13,
 		ACCENT if not right else Color(1, 1, 1, 0.6))
 	var head := HEAD_R if right else HEAD_H
 	var needs := _needs(items, box.size.x)
