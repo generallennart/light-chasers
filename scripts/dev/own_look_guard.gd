@@ -6,7 +6,6 @@ extends Node
 ##   --offline --galaxy --seed=2 --no-bot-teams --no-loading --quality=0 --own-look-guard   (and --quality=2)
 
 const GAP := 20.0
-const GAP_FOE := 15.0   # an enemy Ranger 120 m off; its sign and lamps tell it as well
 const SHARE := 1.0 / 6.0
 const SHIPS := ["Gleaner", "Ranger", "Vanguard"]
 const FOE := Rect2(0.32, 0.2, 0.16, 0.2)   # where the enemy stands in the picture
@@ -42,7 +41,7 @@ func _ready() -> void:
 			_check(m[2] <= SHARE, "its sign covers %d %% of it" % roundi(m[2] * 100.0))
 			if design == "Ranger":
 				var e: Array = await _foe(120.0)
-				_check(absf(e[0] - e[1]) >= GAP_FOE, "an enemy Ranger 120 m off: hull %d, haze %d" % [e[0], e[1]])
+				_check(absf(e[0] - e[1]) >= GAP, "an enemy Ranger 120 m off: hull %d, haze %d" % [e[0], e[1]])
 	await _sizes()
 	print("OWN LOOK GUARD %s" % ("PASS" if _bad == 0 else "FAIL (%d)" % _bad))
 	get_tree().quit(int(_bad > 0))

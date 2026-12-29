@@ -385,7 +385,7 @@ const HAZE_LIGHT := 1.0
 func _haze(env: Environment, amount: float) -> void:
 	var was: Color = env.get_meta(CLEAR).ambient
 	var g := tint.get_luminance()
-	var lit := tint.lerp(Color(g, g, g), 0.6) * HAZE_LIGHT * smoothstep(0.05, 0.2, g)
+	var lit := tint.lerp(Color(g, g, g), 0.6) * HAZE_LIGHT * smoothstep(0.05, 0.2, g) * (1.0 if sight > 0.0 else 0.7)   # dust is a dimmer haze
 	env.ambient_light_energy = 1.0
 	env.ambient_light_color = was.lerp(Color(maxf(was.r, lit.r), maxf(was.g, lit.g), maxf(was.b, lit.b)), amount)
 
