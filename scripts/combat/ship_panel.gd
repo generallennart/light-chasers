@@ -348,7 +348,7 @@ func _draw() -> void:
 		draw_rect(r, Color(Clarity.TARGET, 0.3 + 0.25 * pulse))
 		draw_rect(r.grow(1.5), Color(0, 0, 0, 0.9), false, 5.0)
 		draw_rect(r, Clarity.TARGET, false, 3.0)
-		draw_string(font, Vector2(10, _base.y - 22), (Clarity.target_part_words(_ship.types[mine.target_module]) + "  (all guns aim here)") if _ship.hp[mine.target_module] > 0.0 else ("TARGET PART %s: click another" % ("LOST" if _ship.part_gone(mine.target_module) else "BROKEN")), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Clarity.TARGET)
+		draw_string(font, Vector2(10, _base.y - 22), (Clarity.target_part_words(_ship, mine.target_module, _ship.arena_node) + "  (all guns aim here)") if _ship.hp[mine.target_module] > 0.0 else ("TARGET PART %s: click another" % ("LOST" if _ship.part_gone(mine.target_module) else "BROKEN")), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Clarity.TARGET)
 	if show_target:
 		var roof := FieldPost.base_words(_ship) if mine and _ship.team != mine.team else ""
 		if roof == "":

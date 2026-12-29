@@ -562,8 +562,8 @@ static func dialog_open() -> bool:
 ## The part the pilot called for every gun (vision 23 Dec): one wording in the
 ## gun window, under the bracket and in the Tab plan. Never "AIMING AT": a
 ## gunner may aim elsewhere.
-static func target_part_words(type: String) -> String:
-	return "TARGET PART: " + part_name(type).to_upper()
+static func target_part_words(s: Node, part: int, arena: Node) -> String:
+	return "TARGET PART: " + VaultWords.part_name(s, part, arena)
 
 
 static func card_rect() -> Rect2:
