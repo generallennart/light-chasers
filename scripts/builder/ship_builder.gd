@@ -3474,7 +3474,8 @@ func _door_verdict(p: Vector3i, frac: Vector2) -> Dictionary:
 		v.why = "Joins %s and %s." % [a, b] if a != b else "Joins two %s cells." % a
 	else:
 		v.head = "CLICK: ladder hatch up here" if hatch else "CLICK: door here"
-		v.why = ("Joins %s and %s." % [a, b] if a != b else "Joins two %s cells." % a) + " Costs 4 Ferrite + 1 Lumen."
+		var cost := EconDefs.part_cost("door")
+		v.why = ("Joins %s and %s." % [a, b] if a != b else "Joins two %s cells." % a) + " Costs %d Ferrite and %d Volatiles." % [cost.ferrite, cost.volatiles]
 	if not hatch:
 		v.why += " Boarders break it in %d s, LOCKED in %d s." % [floori(Defs.DOOR_HP / Defs.SABOTAGE_RATE), roundi(Defs.LOCK_BREAK)]
 	return v
