@@ -498,6 +498,10 @@ func _ready() -> void:
 		match_rules.run_core_carry_test()
 	if "--core-chase-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_core_chase_test()
+	if "--dust-edge" in OS.get_cmdline_user_args() and match_rules:
+		var de: Node = load("res://scripts/dev/dust_edge.gd").new()
+		de.arena = self
+		add_child(de)
 	if "--home-times" in OS.get_cmdline_user_args() and match_rules:
 		var ht: Node = load("res://scripts/dev/home_times.gd").new()
 		ht.arena = self
@@ -508,10 +512,18 @@ func _ready() -> void:
 			sw.arena = self
 			sw.only = a.trim_prefix("--slow-ways").trim_prefix("=")
 			add_child(sw)
+	if "--bots-door-test" in OS.get_cmdline_user_args() and match_rules:
+		var bd: Node = load("res://scripts/dev/bots_door_test.gd").new()
+		bd.arena = self
+		add_child(bd)
 	if "--bots-warhead-test" in OS.get_cmdline_user_args() and match_rules:
 		var bw: Node = load("res://scripts/dev/bots_warhead_test.gd").new()
 		bw.arena = self
 		add_child(bw)
+	if "--bots-look-test" in OS.get_cmdline_user_args() and match_rules:
+		var bl: Node = load("res://scripts/dev/bots_look_test.gd").new()
+		bl.arena = self
+		add_child(bl)
 	if "--bots-ruin-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_bots_ruin_test()
 	if "--bots-theft-test" in OS.get_cmdline_user_args() and match_rules:

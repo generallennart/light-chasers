@@ -2713,6 +2713,7 @@ const DUST_SAFE := 36.0           # brake target, m/s (under Phenomena.GRIT_SPEE
 const DUST_BRAKE := 2.5           # per second (exponential): 900 m/s to 36 in ~1.3 s
 const DUST_LOOK := 0.9            # s of flight checked ahead (at least DUST_LOOK_MIN)
 const DUST_HOLD := 1.5           # s clear of dust before the drop-out lets go
+const DUST_LOOK_BOT := 1200.0  # ... a bot goes round and stops again if need be
 const DUST_LOOK_MIN := 2500.0  # a cruise from rest gets fast within this
 static func dust_note() -> String:
 	return DUST_NOTE
@@ -2729,6 +2730,12 @@ static func dust_ahead(g, s: Node, t: float) -> int:
 	# from rest reaches hundreds of m/s within DUST_LOOK_MIN.
 	var dir: Vector3 = s.velocity / spd if spd > DUST_SAFE + 4.0 else -s.global_basis.z
 	var look: float = maxf(spd * DUST_LOOK, DUST_LOOK_MIN) + spd / DUST_BRAKE
+	# A bot knows where it turns off or stops: dust behind that point is not in
+	# its way. A Ranger does 9 m/s by hand, so raiders crept past clouds for 40
+	# minutes (map 22, 28 Dec). A person sees one steady word instead.
+	var turn: Array = s.get_meta("turn_at", [])
+	if not turn.is_empty() and Defs.game_time() - float(turn[1]) < 0.5:
+		look = minf(look, maxf(minf(s.global_position.distance_to(turn[0]), DUST_LOOK_BOT), spd * DUST_LOOK + spd / DUST_BRAKE) + 100.0)
 	var n := clampi(int(look / 400.0), 4, 24)
 	for i in range(1, n + 1):
 		if Phenomena.grit_at(sys, local + dir * look * i / n, t):

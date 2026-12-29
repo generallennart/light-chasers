@@ -619,6 +619,10 @@ jobs:
         if: ${{ !cancelled() && matrix.part == 'core' }}
         run: timeout 120 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --bots-save-test --seed=3 | tee /tmp/bsv.log; grep -q "BOTS SAVE TEST PASSED" /tmp/bsv.log && ! grep -q "SCRIPT ERROR" /tmp/bsv.log
 
+      - name: Bots - a look at the enemy's Outpost goes on until somebody has looked
+        if: ${{ !cancelled() && matrix.part == 'core' }}
+        run: timeout 300 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --bots-look-test --seed=3 | tee /tmp/blk.log; grep -q "BOTS LOOK TEST PASSED" /tmp/blk.log && ! grep -q "SCRIPT ERROR" /tmp/blk.log
+
       - name: A crippled Core thief hands the Core to a sound friend, not with an enemy or a person there
         if: ${{ !cancelled() && matrix.part == 'core' }}
         run: timeout 240 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --core-handover-test --seed=3 | tee /tmp/cho.log; grep -q "CORE HANDOVER TEST PASSED" /tmp/cho.log && ! grep -q "SCRIPT ERROR" /tmp/cho.log
@@ -644,6 +648,12 @@ jobs:
       - name: Bots fly round a dust cloud standing alone
         if: ${{ !cancelled() && matrix.part == 'travel' }}
         run: timeout 600 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --bots-way-test --seed=7 --lone-dust | tee /tmp/bwl.log; grep -q "BOTS WAY TEST PASSED" /tmp/bwl.log
+      - name: Bots fly round dust close to an Outpost
+        if: ${{ !cancelled() && matrix.part == 'travel' }}
+        run: timeout 300 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --bots-door-test --seed=3 | tee /tmp/bdt.log; grep -q "BOTS DOOR TEST PASSED" /tmp/bdt.log && ! grep -q "SCRIPT ERROR" /tmp/bdt.log
+      - name: The same with a giant beside the dust
+        if: ${{ !cancelled() && matrix.part == 'travel' }}
+        run: timeout 500 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --bots-door-test --seed=22 --teams=4 | tee /tmp/bdg.log; grep -q "BOTS DOOR TEST PASSED" /tmp/bdg.log && ! grep -q "SCRIPT ERROR" /tmp/bdg.log
       - name: Vault hole test (a room beside a hole you shot lets a Core on foot out; a broken room does not)
         if: ${{ !cancelled() && matrix.part == 'core' }}
         run: timeout 200 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --seed=3 --vault-hole-test | tee /tmp/b.log; grep -q "VAULT HOLE TEST PASSED" /tmp/b.log
