@@ -113,6 +113,8 @@ static func lines(r: String, ctl: Node) -> Array:
 			left.append([man, "man the station you stand at", "seat"])
 			right = [[fix, "mend: fire first, then hull holes, then parts", "repair"],
 				["HOLD " + use, "take a battery, plug it in", "battery"], [use, "at a door: open, close. HOLD: lock", "door"]]
+			if ship != null and ship.seats().any(func(st): return str(st).begins_with("gun")):   # vision and crew, 29 Dec
+				right.append(["", "Without a pilot, a gun you sit at always fires. The rest depends on how many are aboard", "seat"])
 			if ship != null and range(ship.types.size()).any(func(i: int) -> bool: return ship.types[i] == "pod" and ship.hp[i] > 0.0):
 				right.append([use, "in the pod bay: fire a boarding pod where you look", "pod"])
 			right.append(["CLICK", "shoot", "fire"])

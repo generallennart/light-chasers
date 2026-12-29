@@ -17,7 +17,7 @@ const OWN := ["interior", "arena_node", "_meshes", "_mats", "_outline", "_ink", 
 	"_parts", "_shield_mesh", "_shield_mat", "_hull_left", "_eye", "_win", "_sign", "_far_hull", "_tank", "_rs", "_rs_at",
 	"_hulk", "_take", "_cutaway", "_lamp_power", "_view_mine", "_plans", "_pad_mats", "_looks", "_look_key", "_cloak_look",
 	"_alive_key", "_alive_memo", "_family_key", "_family_memo", "_alive_sig", "_of_key", "_of", "_acts_key", "_acts",
-	"_thr_key", "_thr", "_ctl_key", "_tank_for", "_tank_solid", "last_ray_tank", "last_ray_cell", "bearing", "_bearing_t",
+	"_thr_key", "_thr", "_ctl_key", "_tank_for", "_tank_solid", "last_ray_tank", "last_ray_cell", "last_ray_lid", "bearing", "_bearing_t",
 	"store_bytes", "online_bits", "charge_bytes", "reboot_bytes", "air_bytes", "door_bytes", "ion_bytes", "stun_bytes",
 	"arming", "_hacks_shown", "fuel", "shield_power", "net_pos", "net_quat", "_acc_dir"]
 ## A number for every part, in the order of the parts.
@@ -25,7 +25,7 @@ const EACH_PART := ["ghost", "hp", "cooldown", "store", "online", "charges", "hi
 	"_worn", "ruin", "lost", "ruin_shown"]
 ## {part: value}
 const PART_KEYS := ["feed_t", "thrift", "worn", "seal_left", "shots_saved", "house_drones", "drone_rack", "boost_t", "boost_cd",
-	"_wind_t", "lost_at"]
+	"_wind_t", "lost_at", "broke_at", "arm_raised"]
 ## The number of one part, -1 = none.
 const ONE_PART := ["tractor_mod", "hook_mod", "array_mod", "doors_part", "seed_part"]
 ## One number for every shield, in the order of shield_mods.

@@ -1289,16 +1289,24 @@ func _process(delta: float) -> void:
 			if sees:
 				b.rotation = Vector3(0, 1.0 * clampf(1.5 * sin(Defs.game_time() * 0.45), -1.0, 1.0), 0)
 			continue
-		# A barrel tracks the seat's aim only inside its firing arc; out of arc
-		# it rests along its facing, so it never looks like it can shoot there.
-		var aim := _aim_for(seat_of[i])
-		var local := Gunnery.gun_dir(self, i)
-		if aim != Vector3.ZERO:
-			var dir := Gunnery.fire_dir(self, i, aim.normalized())
-			if Gunnery.in_arc(self, i, dir):
-				local = (global_basis.inverse() * dir).normalized()
-		if local.length() > 0.1:
-			b.basis = Basis.looking_at(local, Vector3.UP if absf(local.dot(Vector3.UP)) < 0.98 else Vector3.BACK)
+		_turn_barrel(i, b, delta)
+
+
+## A barrel tracks the seat's aim only inside its firing arc; out of arc it
+## rests along its facing, so it never looks like it can shoot there. A base's
+## gun that is switched off follows nobody: it sinks back to that rest, so
+## raiders see which guns fell silent with the command deck (vision 29 Dec).
+func _turn_barrel(i: int, b: Node3D, delta: float) -> void:
+	var local := Gunnery.gun_dir(self, i)
+	var off: bool = design.get("base", false) and not switched_on(i)
+	var aim := Vector3.ZERO if off else _aim_for(seat_of[i])
+	if aim != Vector3.ZERO:
+		var dir := Gunnery.fire_dir(self, i, aim.normalized())
+		if Gunnery.in_arc(self, i, dir):
+			local = (global_basis.inverse() * dir).normalized()
+	if local.length() > 0.1:
+		var to := Basis.looking_at(local, Vector3.UP if absf(local.dot(Vector3.UP)) < 0.98 else Vector3.BACK)
+		b.basis = b.basis.orthonormalized().slerp(to, clampf(delta * 3.0, 0.0, 1.0)) if off else to
 
 
 func _aim_for(seat: String) -> Vector3:
@@ -2550,6 +2558,12 @@ func _unpack_charges() -> void:
 
 # --- Control (command points) ------------------------------------------------
 
+## Part i gets its Command Points and stands switched on. Lasting, unlike
+## is_online, which also counts the seconds of an ion hit or a hack.
+func switched_on(i: int) -> bool:
+	return i >= online.size() or online[i] == 1
+
+
 func is_online(i: int) -> bool:
 	if wreck >= 0.0:
 		return false
@@ -2593,7 +2607,15 @@ func count_brains() -> int:
 	return n
 
 
+## An Outpost whose command deck is broken or lost: whoever sits at its helm
+## commands nothing, and only the gun control place still gives points.
+func no_command() -> bool:
+	return wreck < 0.0 and "gun_desk" in types and count_brains() == 0
+
+
 func cp_supply(helm := helm_manned) -> int:
+	if no_command():
+		return house_cp()   # an Outpost without its command deck: its staff's own points steer nothing
 	var helm_cp := int(design.get("own_cp", 0))   # a field post runs itself
 	if helm:
 		for i in types.size():
@@ -2601,7 +2623,17 @@ func cp_supply(helm := helm_manned) -> int:
 				helm_cp = maxi(helm_cp, int(Defs.MODULES[types[i]].get("cp_supply", 0)))
 		if Respawn.clone_cockpit(self):
 			helm_cp = roundi(helm_cp * Defs.CLONE_CP)
-	return helm_cp + crew_aboard * Defs.CP_PER_PLAYER + CrewDrones.points(self)
+	return helm_cp + house_cp() + crew_aboard * Defs.CP_PER_PLAYER + CrewDrones.points(self)
+
+
+## What a base's own control places give, whoever sits where (Outpost).
+func house_cp() -> int:
+	var n := 0
+	if design.get("base", false):
+		for i in types.size():
+			if hp[i] > 0.0:
+				n += int(Defs.MODULES[types[i]].get("house_cp", 0))
+	return n
 
 
 ## The bridge or command deck that is broken or lost while a lesser one flies
@@ -2682,6 +2714,14 @@ func control_plan(prio: int, helm := helm_manned) -> Array:
 		if "control" in manned_seats:
 			var desk := order.filter(func(i): return Defs.family(types[i]) == "control")
 			order = desk + order.filter(func(i): return not i in desk)
+	# A base that lost its command deck: the gun control place holds two guns, the
+	# first and the one farthest from it, so that they see all round (vision, 29 Dec),
+	# whoever sits where: this comes last.
+	if not helm and count_brains() == 0 and house_cp() > 0 and not groups.guns.is_empty():
+		var one: int = groups.guns[0]
+		var far: Array = groups.guns.duplicate()
+		far.sort_custom(func(a, b): return cell_pos(a).distance_squared_to(cell_pos(one)) > cell_pos(b).distance_squared_to(cell_pos(one)))
+		order = far.slice(0, 1) + [one] + order.filter(func(i): return i != one and i != far[0])
 	var budget := cp_supply(helm)
 	var used := 0
 	for i in order:
@@ -2804,6 +2844,9 @@ func offline_note(seat: String = "") -> String:
 		if hit != "":
 			return Keybinds.fmt("HACKED: %s, hold {fix} at the probe") % hit
 		return ""
+	if no_command():
+		var dark := offline_parts("control").size()
+		return "OFF: %d system%s, the COMMAND DECK is %s" % [dark, "" if dark == 1 else "s", HelmLines.command_state(self)]
 	var many := off.contains(",") or off.contains("x ")
 	var short := cp_needed() - cp_supply()
 	var need := "need" if many else "needs"

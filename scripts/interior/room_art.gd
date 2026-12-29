@@ -27,7 +27,7 @@ const ICONS := {"helm": "helm", "bridge": "helm", "command": "helm", "reactor": 
 	"hatch": "hatch", "cargo": "cargo", "jump": "jump", "jump_l": "jump", "vault": "reactor", "control": "control",
 	# r5 (vision passed): every room type its own symbol.
 	"teleporter": "teleporter", "emitter": "emitter", "prism": "prism", "ward": "ward", "dock": "dock",
-	"yard": "yard", "drones": "bay_mend", "drones_watch": "bay_watch", "drones_guard": "bay_guard", "drones_fight": "bay_fight", "charge": "charge", "mines": "mines", "saw": "saw", "grinder": "grinder", "cloak": "cloak", "ram": "ram", "dock_spike": "dock_spike",
+	"yard": "yard", "gun_desk": "gun_desk", "drones": "bay_mend", "drones_watch": "bay_watch", "drones_guard": "bay_guard", "drones_fight": "bay_fight", "charge": "charge", "mines": "mines", "saw": "saw", "grinder": "grinder", "cloak": "cloak", "ram": "ram", "dock_spike": "dock_spike",
 	"collector": "collector", "refinery": "refinery", "fabricator": "fabricator", "mining": "mining", "strange_seeder": "seeder",
 	"tractor": "tractor", "hook": "hook", "booster": "booster", "ion": "ion", "emp": "emp", "stunner": "stunner",
 	"aperture": "aperture", "firebomb": "firebomb", "breachbomb": "breachbomb", "probe": "probe", "probe2": "probe2"}
@@ -879,6 +879,7 @@ const ROOM_KIT := {
 	"dock": [Color(1.0, 0.85, 0.32), "cabinet", "clamp", "clamp", ""],
 	"dock_spike": [Color(1.0, 0.85, 0.32), "cabinet", "clamp", "clamp", ""],
 	"yard": [Color(1.0, 0.85, 0.32), "cabinet", "clamp", "clamp", ""],
+	"gun_desk": [Color(1.0, 0.5, 0.32), "capbank", "", "", ""],   # the guns' red; its desk: _gun_desk
 	"jump": [Color(0.74, 0.6, 1.0), "capbank", "jump_core", "jump_core", "jump_ring"],
 	"jump_l": [Color(0.74, 0.6, 1.0), "capbank", "jump_core", "jump_core", "jump_ring"],
 	"strange_seeder": [Color(0.86, 0.90, 0.96), "capbank", "", "", ""],   # strange matter is black with white cracks: SeedStand
@@ -1612,7 +1613,7 @@ static func wake_spot(ship: Node, part: int) -> Vector3:
 
 ## manned = somebody can sit at it: a gun the pilot fires has no seat, so it gets
 ## no chair and no lit stand either.
-static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: Material, team_col: Color, manned := true) -> Dictionary:
+static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: Material, team_col: Color, manned := true, ladders: Array[Vector2i] = []) -> Dictionary:
 	var b := {"root": Node3D.new(), "lights": [], "models": [], "metal": metal, "team": team_col, "acc": accent(type), "type": type}
 	b.root.name = "Machinery"
 	var f := Defs.family(type)
@@ -1649,6 +1650,24 @@ static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: 
 		for c in [Vector2i(0, 0), Vector2i(w - 1, h - 1)]:
 			_wall_unit(b, at.call(c), Vector2i(0, -1 if c.y == 0 else 1) if h > w else Vector2i(-1 if c.x == 0 else 1, 0))
 		b["hero_pos"] = Vector3.ZERO
+		_key_light(b, f, w, h)
+		return b
+	if type == "gun_desk":   # two switch cabinets, a cable from each to the desk that shows the guns (ChartTable, set in by the interior)
+		b["hero_pos"] = at.call(Vector2i(1, 2)) + Vector3(0, 0, -0.10)
+		var desk := {"root": Node3D.new(), "metal": metal, "acc": b.acc, "lights": b.lights}
+		_hero_monitors(desk, Vector2(0.92, 0.92))
+		desk.root.position = b.hero_pos
+		desk.root.set_meta("solid", true)
+		b.root.add_child(desk.root)
+		b["chart_r"] = desk.chart_r
+		var rubber := _mat_flat(Color(0.07, 0.07, 0.08), 0.8)
+		for q: int in [0, 2]:
+			var c: Vector3 = at.call(Vector2i(q, 0))
+			_wall_unit(b, c, Vector2i(q - 1, 0))
+			var to: Vector3 = b.hero_pos + Vector3((q - 1) * 0.30, 0, -0.10)
+			var from := Vector3(c.x + (q - 1) * 0.10, 0, c.z + 0.30)
+			_box(b, Vector3(from.x, 0.03, (from.z + to.z) * 0.5), Vector3(0.09, 0.06, to.z - from.z), rubber)
+			_box(b, Vector3((from.x + to.x) * 0.5, 0.03, to.z), Vector3(absf(from.x - to.x) + 0.09, 0.06, 0.09), rubber)
 		_key_light(b, f, w, h)
 		return b
 	if f == Fabricator.PART:
@@ -1704,6 +1723,14 @@ static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: 
 		var cl2: Array = clusters[k]
 		if not works and cl2.size() >= 3 and (hero < 0 or cl2.size() > (clusters[hero] as Array).size()):
 			hero = k
+	if f in ["bridge", "command"] and hero >= 0:
+		# The captain's table stands clear of a ladder, whose rails hid its bow.
+		var clear := func(k: int) -> bool: return not ladders.any(func(c: Vector2i) -> bool: return c in clusters[k])
+		if not clear.call(hero):
+			for k in clusters.size():
+				if (clusters[k] as Array).size() == (clusters[hero] as Array).size() and clear.call(k):
+					hero = k
+					break
 	if f == "rocket" and hero >= 0:
 		# Several as big: the one nearest the middle, where the rounds are lifted.
 		var off := func(k: int) -> float:
@@ -1801,6 +1828,8 @@ static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: 
 					best_d = d
 			b2["wall_yaw"] = atan2(-float(best_d.x), -float(best_d.y))
 			_hero(b2, f, type, Vector2((i1 - i0 + 1) * SPOT, (k1 - k0 + 1) * SPOT), cl3, Vector2i(i0, k0), at)
+			if b2.has("chart_r"):
+				b["chart_r"] = b2.chart_r
 			continue
 		for c: Vector2i in cl3:
 			if used.has(c):
@@ -2150,13 +2179,39 @@ static func _hero_crates(b: Dictionary, span: Vector2) -> void:
 
 
 ## A desk of screens across the cluster (bridges, control rooms).
+## The captain's table: a square with its corners cut, so a ship from above
+## fills it, on a foot and lit round its glass. The ship that lies on it as light
+## is ChartTable, set in by the interior.
 static func _hero_monitors(b: Dictionary, span: Vector2) -> void:
-	_box(b, Vector3(0, 0.45, 0), Vector3(span.x - 0.15, 0.9, span.y - 0.15))
-	var n := maxi(1, int(span.x / SPOT))
-	for k in n:
-		var x := (k + 0.5) * span.x / n - span.x * 0.5
-		_box(b, Vector3(x, 1.12, 0), Vector3(span.x / n - 0.12, 0.44, 0.06), _mat_flat(Color(0.1, 0.12, 0.15)))
-		_box(b, Vector3(x, 1.12, 0.035), Vector3(span.x / n - 0.22, 0.34, 0.02), _light(b, Color("56b4e9") if k % 2 == 0 else b.acc, 0.7))
+	var r := minf(span.x, span.y) * 0.5
+	var dark := _mat_flat(Color(0.12, 0.13, 0.155), 0.5)
+	_cut_block(b, 0.0, 0.10, r * 0.66, r * 0.60, dark)
+	_cut_block(b, 0.10, 0.65, r * 0.40, r * 0.46, b.metal)
+	_cut_block(b, 0.65, 0.75, r * 0.80, r, b.metal)
+	_cut_block(b, 0.75, 0.78, r, r, _light(b, b.acc, 0.8))
+	_cut_block(b, 0.78, 0.80, r * 0.95, r * 0.95, _mat_flat(Color(0.045, 0.07, 0.10), 0.25))
+	b["chart_r"] = r * 0.95
+
+
+## A block from y0 to y1, half as wide as low below and as high above, seen from
+## above a square with its corners cut (ChartTable.CUT). No bottom.
+static func _cut_block(b: Dictionary, y0: float, y1: float, low: float, high: float, mat: Material) -> void:
+	var c := ChartTable.CUT - 1.0
+	var ring := [Vector2(-c, -1), Vector2(c, -1), Vector2(1, -c), Vector2(1, c), Vector2(c, 1), Vector2(-c, 1), Vector2(-1, c), Vector2(-1, -c)]
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_smooth_group(-1)
+	var at := func(n: int, up: bool) -> Vector3:
+		var p: Vector2 = ring[n % 8] * (high if up else low)
+		return Vector3(p.x, y1 if up else y0, p.y)
+	for n in 8:
+		for v: Vector3 in [at.call(n, true), at.call(n + 1, true), at.call(n, false), at.call(n + 1, true), at.call(n + 1, false), at.call(n, false)]:
+			st.add_vertex(v)
+		if n > 1:
+			for v: Vector3 in [at.call(0, true), at.call(n - 1, true), at.call(n, true)]:
+				st.add_vertex(v)
+	st.generate_normals()
+	_mesh(b, st.commit(), Vector3.ZERO, mat)
 
 
 static func _hero_block(b: Dictionary, span: Vector2, col: Color, orb: bool) -> void:
