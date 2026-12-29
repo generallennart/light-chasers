@@ -14426,3 +14426,340 @@ func scene_holdpush() -> void:
 				if left < had - 0.01:
 					qa("hold", {"ship": d, "storages": sizes, "had": "%.0f %s" % [had, a], "took": "%.0f %s" % [got, b], "left": left})
 		qa("hold", {"ship": d, "storages": sizes, "done": true})
+
+
+## A person builds rooms by hand while the yard works on the same ship (dock-next).
+## --qa-legs=none (only the yard), touch (R for half a second in each of three rooms),
+## hold (R in one room until it stands).
+func scene_handbuild() -> void:
+	get_window().size = Vector2i(1280, 720)
+	ctl().said.connect(func(t): qa("said", {"leg": _rs_tag, "text": str(t).replace("\n", " / ")}))
+	var ec = arena.economy
+	var gx = arena.galaxy
+	var team: int = int(me().team)
+	var y: Node = ec.yard_of(team)
+	var R = load("res://scripts/economy/refit_yard.gd")
+	for tag in _qa_opt("legs", "none,touch,hold").split(","):
+		_rs_tag = tag
+		_rs_seen = {}
+		ec.prints.clear()
+		ec.set_materials(y, {"ferrite": 1800.0, "volatiles": 700.0})
+		var s = await scene_ship("Ranger", int(ec.sys_of(y)), gx.local_of(y.global_position) + Vector3(0, y.radius + 45.0, 0), Vector3.ZERO)
+		var id: int = s.ship_id
+		await wait(3.0)
+		var had: Dictionary = ec.team_refined(team).duplicate()
+		var want: Dictionary = DesignLib.get_design("Vanguard").duplicate(true)
+		var q: Dictionary = R.call("quote", ec, s, want)
+		var why: String = R.call("order", ec, multiplayer.get_unique_id(), id, want)
+		qa("hb", {"leg": tag, "ordered": why if why != "" else "yes", "price": q.get("cost"), "time": q.get("time"), "store": had})
+		var t0 := now_s()
+		while now_s() - t0 < 20.0 and (not is_instance_valid(arena.ships.get(id)) or Array(arena.ships[id].ghost).count(1) == 0):
+			await get_tree().physics_frame
+		s = arena.ships[id]
+		var tried := []
+		if tag.begins_with("all"):
+			await _hb_all(id, tag, t0, ec)
+		elif tag != "none":
+			if str(me().get("seat", "")) != "":
+				await tap(Keybinds.key("man"))
+				await wait(0.6)
+			var rooms := range(s.types.size()).filter(func(i): return s.ghost[i] == 1 and s.max_hp[i] >= 60.0 and not Defs.family(s.types[i]) in ["armor", "hull", "thruster"] and not path_to(s, my_tile(), tile_of_module(s, i)).is_empty())
+			qa("hb", {"leg": tag, "rooms_in_reach": rooms.map(func(i): return s.types[i])})
+			rooms.reverse()   # the yard begins at the other end
+			for i in rooms.slice(0, 3 if tag == "touch" else 1):
+				var ok: bool = await walk_to(tile_of_module(s, i), 20.0, "hb_walk")
+				await wait(0.3)
+				_rs_words()
+				if tag == "hold" or i == rooms[0]:
+					await shot("hb_%s_at" % tag)
+				tried.append(i)
+				var h0: float = s.hp[i]
+				var store0: Dictionary = ec.team_refined(team).duplicate()
+				key(Keybinds.key("fix"), true)
+				var w0 := now_s()
+				while now_s() - w0 < (0.5 if tag == "touch" else 60.0) and s.hp[i] < s.max_hp[i]:
+					await get_tree().physics_frame
+				key(Keybinds.key("fix"), false)
+				qa("hb", {"leg": tag, "room": s.types[i], "i": i, "walked": ok, "at": str(my_tile()), "of": str(tile_of_module(s, i)), "held": snappedf(now_s() - w0, 0.1), "hp": [h0, snappedf(s.hp[i], 0.1), s.max_hp[i]], "store_before": store0, "after": ec.team_refined(team)})
+				_rs_words()
+				await wait(1.0)
+				qa("hb", {"leg": tag, "i": i, "1 s later": snappedf(s.hp[i], 0.1), "ghost": s.ghost[i]})
+			await shot("hb_%s_done" % tag)
+		var fed := {"ferrite": 0.0, "volatiles": 0.0}
+		var last := -9.0
+		while now_s() - t0 < 260.0 and not ec.prints.is_empty():
+			await get_tree().physics_frame
+			if now_s() - last > 1.0:
+				last = now_s()
+				_rs_words()
+				var now: Dictionary = ec.team_refined(team).duplicate()
+				for m in fed:
+					if now[m] < 100.0:   # somebody unloads: the store never runs dry
+						Storage.current.put(y, m, 100.0)
+						fed[m] += float(ec.team_refined(team)[m]) - float(now[m])
+				if roundi(now_s() - t0) % 20 == 0 and not ec.prints.is_empty():
+					var o = arena.ships.get(id)
+					qa("hb", {"leg": tag, "s": roundi(now_s() - t0), "left": snappedf(ec.prints[0].left, 0.1), "wait": ec.prints[0].wait, "short": ec.prints[0].short, "ghosts": Array(o.ghost).count(1), "touched": tried.map(func(k): return "%.0f/%.0f" % [o.hp[k], o.max_hp[k]])})
+		s = arena.ships.get(id)
+		var left: Dictionary = ec.team_refined(team)
+		qa("hb", {"leg": tag, "END_s": snappedf(now_s() - t0, 0.1), "prints_left": ec.prints.size(), "spent": {"ferrite": had.ferrite - left.ferrite + fed.ferrite, "volatiles": had.volatiles - left.volatiles + fed.volatiles}, "not_whole": range(s.types.size()).filter(func(i): return s.hp[i] < s.max_hp[i] * 0.98).map(func(i): return "%s %.0f/%.0f" % [s.types[i], s.hp[i], s.max_hp[i]]), "ghosts": Array(s.ghost).count(1), "class": s.display_name()})
+		await wait(2.0)
+		s.global_position += Vector3(0, 6000, 0)
+
+
+## Builds everything within reach by hand: this person with real keys, all3 = and two more bodies
+## who walk the same paths at the walking speed and mend at the rate of R (host side).
+func _hb_all(id: int, tag: String, t0: float, ec: Node) -> void:
+	var s: Node = arena.ships[id]
+	if str(me().get("seat", "")) != "":
+		await tap(Keybinds.key("man"))
+		await wait(0.6)
+	var open := func(i): return s.max_hp[i] > 0.0 and s.hp[i] < s.max_hp[i] * 0.98 and not s.part_gone(i)
+	var spots := {}
+	var given := {}
+	var look := func() -> void:   # an unbuilt room is a hole: what you can stand on grows with every one
+		spots.clear()
+		for i in s.types.size():
+			if open.call(i) and not given.has(i):
+				var c := reach_tiles(s, i)
+				if not c.is_empty():
+					spots[i] = c
+	look.call()
+	var holes := hash(s.ghost)
+	var all: int = range(s.types.size()).filter(open).size()
+	qa("hb", {"leg": tag, "planned": all, "within_reach": spots.size(), "begin": snappedf(now_s() - t0, 0.1)})
+	var claimed := {}   # part -> who
+	var hands := {}
+	var near := func(from: Vector3i, who: int) -> Array:
+		var prev := {from: from}
+		var q := [from]
+		while not q.is_empty():
+			var a: Vector3i = q.pop_front()
+			for i in spots:
+				if open.call(i) and not (claimed.has(i) and claimed[i] != who) and a in spots[i]:
+					var p := [a]
+					while p[0] != from:
+						p.push_front(prev[p[0]])
+					return [i, p]
+			for d in [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 0, 1), Vector3i(0, 0, -1), Vector3i(0, 1, 0), Vector3i(0, -1, 0)]:
+				if not prev.has(a + d) and Interior.connected(s, a, a + d):
+					prev[a + d] = a
+					q.append(a + d)
+		return []
+	var bodies := []
+	for k in (2 if tag == "all3" else 0):
+		bodies.append({"at": my_tile(), "path": [], "job": -1, "go": 0.0, "done": 0, "walk": 0.0, "idle": 0.0})
+	var step := func(dt: float) -> void:
+		for k in bodies.size():
+			var b: Dictionary = bodies[k]
+			if b.job < 0 or not open.call(b.job):
+				if b.job >= 0:
+					b.done += 1
+					claimed.erase(b.job)
+				b.job = -1
+				var n: Array = near.call(b.at, k + 2)
+				if n.is_empty():
+					b.idle += dt
+					continue
+				b.job = n[0]
+				claimed[n[0]] = k + 2
+				b.at = n[1].back()
+				var up := 0
+				for j in range(1, n[1].size()):
+					up += absi(n[1][j].y - n[1][j - 1].y)
+				b.go = 0.4 + (n[1].size() - 1) * Interior.TILE / Defs.WALK_SPEED + up * 0.6   # 0.4 s: look and press
+				b.walk += b.go
+			elif b.go > 0.0:
+				b.go -= dt
+			else:
+				s.heal_module(b.job, Defs.REPAIR_RATE * dt, s.team)
+	var run := [true]
+	var y: Node = ec.yard_of(int(me().team))
+	var feed := func() -> void:
+		while run[0]:
+			await get_tree().physics_frame
+			step.call(get_physics_process_delta_time())
+			for m in ["ferrite", "volatiles"]:
+				if ec.team_refined(int(me().team))[m] < 100.0:
+					Storage.current.put(y, m, 100.0)
+	feed.call()
+	var mine := 0
+	var walked := 0.0
+	var held := 0.0
+	var bad := {}
+	var idle := 0.0
+	var diag := false
+	var told := -9.0
+	while now_s() - t0 < 200.0 and not ec.prints.is_empty():
+		await get_tree().physics_frame
+		if now_s() - told > 15.0:
+			told = now_s()
+			qa("hb", {"leg": tag, "s": roundi(now_s() - t0), "open": range(s.types.size()).filter(open).size(), "mine": mine, "held": snappedf(held, 0.1), "walked": snappedf(walked, 0.1), "idle": snappedf(idle, 0.1), "bodies": bodies.map(func(b): return [b.done, snappedf(b.walk, 0.1), snappedf(b.idle, 0.1)])})
+		if str(me().get("seat", "")) != "":
+			qa("hb", {"leg": tag, "SEATED": me().seat, "s": snappedf(now_s() - t0, 0.1)})
+			await tap(Keybinds.key("man"))
+			await wait(0.8)
+			continue
+		var i: int = Interior.work_target(s, ctl()._walk_pos, true, false, ctl()._face_yaw)
+		if i >= 0 and open.call(i) and not (claimed.has(i) and claimed[i] != 1) and bad.get(i, 0) < 3:
+			claimed[i] = 1
+			var w0 := now_s()
+			key(Keybinds.key("fix"), true)
+			var h0: float = s.hp[i]
+			while now_s() - w0 < 60.0 and open.call(i):
+				await get_tree().physics_frame
+				if str(me().get("seat", "")) != "" and now_s() - w0 > 0.5:
+					qa("hb", {"leg": tag, "PUT_IN_SEAT_AT_WORK": s.types[i], "hp": [snappedf(h0, 0.1), snappedf(s.hp[i], 0.1), s.max_hp[i]], "after": snappedf(now_s() - w0, 0.1)})
+					break
+				if now_s() - w0 > 1.5 and s.hp[i] <= h0:
+					break
+			key(Keybinds.key("fix"), false)
+			held += now_s() - w0
+			if open.call(i):
+				bad[i] = bad.get(i, 0) + 1
+			else:
+				mine += 1
+			claimed.erase(i)
+			await get_tree().physics_frame
+			continue
+		for b in bad:
+			if bad[b] >= 3:
+				given[b] = 1
+		if hash(s.ghost) != holes:
+			holes = hash(s.ghost)
+			look.call()
+		var n: Array = near.call(my_tile(), 1)
+		if n.is_empty():   # everything I can walk to is done or taken: wait for the way to open
+			if idle == 0.0 or idle > 8.0 and not diag:
+				diag = idle > 0.0
+				var seen := func() -> Array:
+					return Interior.tiles(s).keys().filter(func(k): return Interior.walkable(s, k) and not path_to(s, my_tile(), k).is_empty()).map(func(k): return str(k))
+				var a: Array = seen.call()
+				var m = s.get_meta("interior_links").size() if s.has_meta("interior_links") else -1
+				s.remove_meta("interior_links")
+				var b: Array = seen.call()
+				qa("hb", {"leg": tag, "IDLE_AT": str(my_tile()), "tiles": Interior.tiles(s).size(), "walkable": Interior.tiles(s).keys().filter(func(k): return Interior.walkable(s, k)).size(), "path_to": a.size(), "links": m, "links_new": Interior.links(s).size(), "path_new": b.size(), "open_with_spots": spots.keys().filter(open).map(func(i): return "%s %s %.0f @%s" % [s.types[i], s.cells[i], s.max_hp[i], spots[i][0]])})
+			idle += get_physics_process_delta_time()
+			if ec.prints.is_empty():
+				break
+			continue
+		claimed[n[0]] = 1
+		var w1 := now_s()
+		if n[1].size() > 1:
+			await walk_to(n[1].back(), 20.0, "hb_walk")
+		else:   # turn to it
+			var to: Vector3 = Interior.near_cell_point(s, n[0], ctl()._walk_pos) - ctl()._walk_pos
+			ctl()._walk_yaw = atan2(-to.x, -to.z)
+			bad[n[0]] = bad.get(n[0], 0) + 0.25
+			await wait(0.2)
+		walked += now_s() - w1
+		claimed.erase(n[0])
+	qa("hb", {"leg": tag, "HANDS_END": snappedf(now_s() - t0, 0.1), "mine": mine, "held": snappedf(held, 0.1), "walked": snappedf(walked, 0.1), "idle": snappedf(idle, 0.1), "bodies": bodies.map(func(b): return [b.done, snappedf(b.walk, 0.1), snappedf(b.idle, 0.1)]), "still_open": range(s.types.size()).filter(open).map(func(i): return s.types[i]), "gave_up": bad})
+	while now_s() - t0 < 200.0 and not ec.prints.is_empty():
+		await get_tree().physics_frame
+	run[0] = false
+	await get_tree().physics_frame
+
+
+## Doors after a change at the dock (v0.23 kept the old ship's only): --qa-legs=grow,shrink,few,back.
+## Each time the changed ship is held against the same drawing as printed; then every room is walked
+## to with real keys. A joined friend stands aboard, looks at their own copy and walks too.
+func scene_hbdoors() -> void:
+	var ec = arena.economy
+	if not multiplayer.is_server():
+		var seen := ""
+		while true:
+			await get_tree().physics_frame
+			var w := walk_ship()
+			if Engine.get_physics_frames() % 600 == 0:
+				qa("friend", {"walk": me().get("walk", 0), "seat": me().get("seat", ""), "ship": me().get("ship", 0), "team": me().get("team", -1)})
+			if w == null or str(me().get("seat", "")) != "":
+				continue
+			var now := "%d %d %d" % [w.ship_id, w.types.size(), hash(w.door_set.keys())]
+			if now != seen:
+				seen = now
+				await wait(1.0)
+				_hb_doors("friend's copy", walk_ship())
+				await _hb_rooms("friend")
+	while arena.crew.keys().filter(func(q): return BotBoard.person(arena.crew[q])).size() < 1 + int(_qa_opt("friends", "0")):
+		await get_tree().physics_frame
+	await wait(5.0 + 12.0 * int(_qa_opt("friends", "0")))   # the friend's own start needs their ship
+	var y: Node = ec.yard_of(int(me().team))
+	var R = load("res://scripts/economy/refit_yard.gd")
+	var many: bool = R.get_script_method_list().filter(func(m): return m.name == "order")[0].args.size() > 4
+	var less := func(name: String, types: Array) -> Dictionary:
+		var d: Dictionary = DesignLib.get_design(name).duplicate(true)
+		d.cells = d.cells.filter(func(c): return not str(c[0]) in types)
+		d.erase("doors")
+		return d
+	var up := 0.0
+	for tag in _qa_opt("legs", "grow,shrink,few").split(","):
+		var from: Dictionary = {"grow": DesignLib.get_design("Ranger"), "shrink": DesignLib.get_design("Vanguard"), "few": less.call("Vanguard", ["medbay", "teleporter", "o2"]), "back": DesignLib.get_design("Vanguard")}[tag].duplicate(true)
+		var to: Dictionary = {"grow": DesignLib.get_design("Vanguard"), "shrink": DesignLib.get_design("Ranger"), "few": DesignLib.get_design("Vanguard"), "back": less.call("Vanguard", ["medbay", "teleporter", "o2"])}[tag].duplicate(true)
+		if not to.has("cells") or to.cells.is_empty():
+			qa("doors", {"leg": tag, "FAULT": "no such drawing"})
+			continue
+		ec.prints.clear()
+		ec.set_materials(y, {"ferrite": 1800.0, "volatiles": 700.0})
+		var pr: int = arena.spawn_design(int(me().team), "Printed", y.global_position + Vector3(0, y.radius + 900.0 + up, 0), 0.0, 0, to.duplicate(true), ec.sys_of(y))
+		var id: int = arena.spawn_design(int(me().team), "Doors", y.global_position + Vector3(0, y.radius + 45.0, 0), 0.0, 0, from, ec.sys_of(y))
+		await wait(1.0)
+		var must := _hb_doors(tag + " printed", arena.ships[pr])
+		_hb_doors(tag + " before", arena.ships[id])
+		arena._put_in_seat(multiplayer.get_unique_id(), id, "helm")
+		for q in arena.crew:
+			if q != multiplayer.get_unique_id() and BotBoard.person(arena.crew[q]):
+				arena._put_on_foot(q, id, Interior.tile_center(Interior.nearest_walkable(arena.ships[id], arena.ships[id].cells[0])))
+		arena._sync_crew.rpc(arena.crew)
+		await wait(3.0)
+		var a := [ec, multiplayer.get_unique_id(), id, to]
+		if many:
+			a.append_array([false, true])
+		qa("doors", {"leg": tag, "ordered": R.callv("order", a)})
+		await wait(2.0)
+		_hb_doors(tag + " under work", arena.ships[id])
+		if not ec.prints.is_empty():
+			for i in arena.ships[id].types.size():
+				arena.ships[id].set_module_hp.rpc(i, arena.ships[id].max_hp[i])
+			for k in 400:
+				Storage.current.put(y, "ferrite", 1.0e5)
+				Storage.current.put(y, "volatiles", 1.0e5)
+				ec._step_prints(0.5)
+				if ec.prints.is_empty():
+					break
+		await wait(1.5)
+		var has := _hb_doors(tag + " done", arena.ships[id])
+		qa("doors", {"leg": tag, "MISSING": must.filter(func(k): return not k in has).size(), "EXTRA": has.filter(func(k): return not k in must).size(), "prints_left": ec.prints.size()})
+		if str(me().get("seat", "")) != "":
+			await tap(Keybinds.key("man"))
+			await wait(0.8)
+		await _hb_rooms(tag)
+		await wait(5.0)
+		arena.ships[id].global_position += Vector3(0, 6000 + up, 0)
+		up += 300.0
+
+
+func _hb_rooms(tag: String) -> void:
+	var s := walk_ship()
+	if s == null:
+		qa("doors", {"leg": tag, "FAULT": "not on foot"})
+		return
+	var rooms := range(s.types.size()).filter(func(i): return not Defs.family(s.types[i]) in ["armor", "hull", "thruster"] and (s.types[i] != "cargo" or i % 4 == 0) and Interior.walkable(s, s.cells[i]))
+	var all := rooms.size()
+	var miss := []
+	var t0 := now_s()
+	while not rooms.is_empty() and walk_ship() == s:
+		var here := my_tile()
+		rooms.sort_custom(func(a, b): return Vector3(s.cells[a] - here).length() < Vector3(s.cells[b] - here).length())
+		var i: int = rooms.pop_front()
+		if path_to(s, my_tile(), s.cells[i]).is_empty() or not await walk_to(s.cells[i], 25.0, "hb_rooms"):
+			miss.append("%s %s" % [s.types[i], s.cells[i]])
+	qa("doors", {"leg": tag, "WALKED_TO": all - miss.size() - rooms.size(), "of": all, "not_reached": miss, "s": snappedf(now_s() - t0, 0.1), "same_ship": walk_ship() == s})
+
+
+func _hb_doors(what: String, s: Node) -> Array:
+	var walk: Array = Interior.tiles(s).keys().filter(func(k): return Interior.walkable(s, k))
+	var from: Vector3i = s.cells[range(s.types.size()).filter(func(i): return s.types[i] in Defs.BRAINS)[0]]
+	var got: Array = walk.filter(func(k): return not path_to(s, from, k).is_empty())
+	qa("doors", {"what": what, "from_bridge": got.size(), "of_tiles": walk.size(), "doors": s.door_set.size(), "links": Interior.links(s).size(), "parts": s.types.size(), "ghosts": Array(s.ghost).count(1), "cut_off": walk.filter(func(k): return not k in got).map(func(k): return "%s %s" % [s.types[Interior.tiles(s)[k][0]], k]).slice(0, 6)})
+	return s.door_set.keys()
