@@ -3,7 +3,7 @@ extends "res://scripts/dev/lock_shots.gd"
 ## ship bar; the picture from outside names the fight; a gunner's laser cuts ore
 ## and nothing else does (specs/crew-line-plan.md). Needs a display (xvfb):
 ##   --offline --galaxy --seed=5 --pirates=0 --no-bot-teams --no-loading --line-guard[=DIR]
-## [--line-size=1280|1920] [--line-part=states|cuts] [--line-ship=Lighthouse]
+## [--line-size=1280|1920] [--line-part=states|cuts|ships] [--line-ship=Lighthouse]
 
 const SIZES := [Vector2i(1280, 720), Vector2i(1920, 1080)]
 
@@ -80,8 +80,10 @@ func _run() -> void:
 			get_window().size = size
 			await _wait(0.5)
 			bad = await _states()
-	if bad == "" and _part != "states":
+	if bad == "" and _part in ["", "cuts"]:
 		bad = await _cuts()
+	if bad == "" and _part in ["", "ships"]:
+		bad = await _ships()
 	print("LINE GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
 	get_tree().quit(0 if bad == "" else 1)
 
@@ -352,3 +354,94 @@ func _sum(m: Dictionary) -> float:
 	for j in m.hp.size():
 		n += maxf(m.hp[j], 0.0) * m.alive[j]
 	return n
+
+
+## A shell from the enemy at ship t.
+func _shell(t: Node) -> void:
+	var from: Vector3 = t.global_position + Vector3(0, t.radius + 60.0, 0)
+	arena.fire(_foe, "laser_lite", from, (t.global_position - from).normalized() * 200.0)
+
+
+## The news lines of the next `secs`.
+func _news(secs: float) -> Array:
+	var got := []
+	var hear := func(text: String) -> void: got.append(text)
+	ctl.said.connect(hear)
+	await _wait(secs)
+	ctl.said.disconnect(hear)
+	return got.filter(func(t): return "UNDER" in t)
+
+
+## An empty ship of ours is shot at the dock: one word for it, by the Outpost's rule.
+## The Outpost's own line waits for a hit on the Outpost, and comes at once then.
+func _ships() -> String:
+	var rules: Node = arena.match_rules
+	var her: Node = _spawn(_me.team, "Ranger", Vector3(0, 0, base.radius + 60.0))
+	her.set_meta("bots_gone", true)
+	var name: String = her.mark_name().to_upper()
+	_hold = func():
+		_at(_me, Vector3(900, 0, 0))
+		_at(her, Vector3(0, 0, base.radius + her.radius + 20.0))
+		_at(_foe, Vector3(0, 6000, -30000))
+	_sit("gun1")
+	await _wait(8.0)   # what a new seat says stands first, news never cuts it
+	if arena._crew_aboard(her) > 0 or econ.docked_base(her) != base:
+		return "ships: she is not empty at the dock (%d aboard)" % arena._crew_aboard(her)
+	_shell(her)
+	var got := await _news(3.0)
+	var want := "YOUR %s UNDER FIRE: at the dock, " % name
+	if got.size() != 1 or not got[0].begins_with(want):
+		return "ships: she is hit the first time, and we read %s" % [got]
+	var far: float = _me.global_position.distance_to(her.global_position)
+	if absf(float(got[0].trim_prefix(want)) - far) > 30.0 or ctl.notice_now() != got[0]:
+		return "ships: %d m off, we read '%s', at the top stands '%s'" % [far, got[0], ctl.notice_now()]
+	if Sfx.news_last != "base_blow" or not ctl._board_plate():
+		return "ships: not the Outpost line's sound and plate"
+	await _snap("ship_fire")
+	_shell(her)
+	got = await _news(3.0)
+	if not got.is_empty():
+		return "ships: hit again within a minute, and we read %s" % [got]
+	# The Outpost was not hit so far, whatever happened at its dock; its own line comes with its first hit.
+	if int(base.get_meta("foe_hit_n", 0)) != 0:
+		return "ships: the Outpost counts a hit it never had"
+	_shell(base)
+	got = await _news(3.0)
+	if got.size() != 1 or not got[0].begins_with("YOUR OUTPOST UNDER ATTACK: here, "):
+		return "ships: the first shell on the Outpost, and we read %s" % [got]
+	# A minute without a hit, and it is news again.
+	var ago := func() -> void:
+		rules._base_hits[her.ship_id][1] -= 60.0
+		rules._ship_calls[her.team][0] -= 60.0
+	ago.call()
+	_shell(her)
+	got = await _news(3.0)
+	if got.size() != 1 or not got[0].begins_with(want):
+		return "ships: hit after a minute, and we read %s" % [got]
+	# Somebody of ours aboard: no line.
+	ago.call()
+	arena.crew[91] = {"team": her.team, "ship": 0, "seat": "", "walk": her.ship_id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+	_shell(her)
+	got = await _news(3.0)
+	arena.crew.erase(91)
+	if not got.is_empty():
+		return "ships: somebody is aboard her, and we read %s" % [got]
+	# In a fight of our own it never cuts the line that stands, and comes once the fight is over.
+	await _wait(5.0)
+	_hold = func():
+		_at(_me, Vector3(900, 0, 0))
+		_at(her, Vector3(0, 0, base.radius + her.radius + 20.0))
+		_at(_foe, Vector3(900, 0, 400))
+		_me.last_hit = Defs.game_time()
+	await _wait(1.0)
+	if not Clarity.fight_now:
+		return "ships: a foe at 400 m and no fight"
+	ctl._show_notice("GUN 1 BROKEN")
+	var stands: String = ctl.notice_now()
+	ctl.plates.now.until += 10.0
+	_shell(her)
+	got = await _news(3.0)
+	if got.size() != 1 or ctl.notice_now() != stands:
+		return "ships: in our own fight we heard %s and '%s' stands over '%s'" % [got, ctl.notice_now(), stands]
+	_hold = Callable()
+	return ""

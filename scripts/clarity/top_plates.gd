@@ -67,6 +67,8 @@ static func rank_of(text: String) -> int:
 		return BOARD
 	if text.begins_with("YOUR STATION IS BROKEN") or text.contains(" BROKEN") or FirstBreak.is_line(text) or text.begins_with("LAST ") or text.begins_with("EMERGENCY JUMP"):
 		return LOSS
+	if text.begins_with("YOUR ") and text.contains(SHIP_HIT + ": "):
+		return NEWS
 	if ["SCOUTING: ", "FOUND in ", "FOUND: ", "CONTRACT DONE", "HOME: ", Roof.RAIDERS].any(func(w): return text.begins_with(w)) or text.contains(" FINDS") or text.get_slice(" ", 1) == "·":   # "KERA · Red giant": where you came in
 		return NEWS
 	if ANSWERS.any(func(w): return text.begins_with(w)) or text.begins_with("WRECK BLEW UP") or text.contains(" marked: "):
@@ -127,9 +129,10 @@ static func stay_of(rank: int, text := "") -> float:
 ## boarders' plate (vision, 28 Dec), and armed enemies that come at you in peace
 ## (29 Dec). Kept to these five, so that it stays rare.
 const CORE_HELD := " HAS YOUR CORE"
+const SHIP_HIT := " UNDER FIRE"   # an empty ship of yours (vision, 29 Dec): never over a line of your own fight, so it is news
 
 static func is_alarm(text: String) -> bool:
-	return text.begins_with("YOUR ") and text.contains(" UNDER ATTACK") or text.contains(" STOLE YOUR CORE") or text.contains(CORE_HELD) or text.contains(Closing.MARK)
+	return text.begins_with("YOUR ") and (text.contains(" UNDER ATTACK") or text.contains(SHIP_HIT)) or text.contains(" STOLE YOUR CORE") or text.contains(CORE_HELD) or text.contains(Closing.MARK)
 
 
 const WRECK := " IS A WRECK"

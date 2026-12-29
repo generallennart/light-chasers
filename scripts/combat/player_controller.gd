@@ -1149,7 +1149,7 @@ const ALARM_GRACE := 1.5   # s: the news may come before the state it tells of
 
 
 func _hit_one(text: String) -> int:
-	var name := text.trim_prefix("YOUR ").get_slice(" UNDER ATTACK", 0)
+	var name := text.trim_prefix("YOUR ").get_slice(" UNDER ATTACK", 0).get_slice(TopPlates.SHIP_HIT, 0)
 	var team := int(_my().get("team", -1))
 	if name == "OUTPOST":
 		var base: Node = arena.match_rules.home_base(team) if arena.get("match_rules") != null else null

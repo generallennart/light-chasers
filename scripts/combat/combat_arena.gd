@@ -4171,6 +4171,22 @@ func _warn_base(b: Node, who: String, away: String) -> void:
 		_warn_team(b.team, who, "here, " + Clarity.metres(s.global_position.distance_to(b.global_position)) if near else "here" if s == b else away, func(p): return p == q)
 
 
+## An empty ship of the team is shot at: where it is, for each of its people.
+func warn_ship(s: Node, away: String) -> void:
+	var base: Node = economy.docked_base(s)
+	for q in crew:
+		var c: Dictionary = crew[q]
+		if c.team != s.team:
+			continue
+		var on: Node = ships.get(int(c.get("ship", 0)), ships.get(int(c.get("walk", 0))))
+		var at := "at the dock" if base != null else "here"
+		if on == null or not same_system(on, s):
+			at = "at the dock " + away if base != null else away
+		elif on != base or base == null:
+			at += ", " + Clarity.metres(on.global_position.distance_to(s.global_position))
+		_warn_team(s.team, "YOUR %s%s" % [s.mark_name().to_upper(), TopPlates.SHIP_HIT], at, func(p): return p == q)
+
+
 func _warn_team(team: int, who: String, text: String, whom := Callable()) -> void:
 	if team_out(team):
 		return   # its people watch: nothing is theirs to do
