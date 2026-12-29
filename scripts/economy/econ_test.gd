@@ -1639,6 +1639,8 @@ func _anyway_checks() -> void:
 			continue
 		var before: Array = arena.ships.keys()
 		var key := DesignLib.take_remote(got[0], "Anna")
+		if TeamBot._try(econ, 0, key, false):
+			bad.append(what + ": a bot team prints it")
 		if not econ.order_print(0, key, 1):
 			bad.append(what + ": not ordered")
 			continue

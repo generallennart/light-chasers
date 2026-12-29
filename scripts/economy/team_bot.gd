@@ -439,8 +439,19 @@ static func _order_best(econ: Node, t: int, list: Array, full_only: bool) -> voi
 		_try(econ, t, list[0], false)
 
 
+static var _stopped := {}   # design -> has a must-fix fault; presets never change
+
+
+static func stopped(design: String) -> bool:
+	if not _stopped.has(design):
+		_stopped[design] = DesignLib.check(DesignLib.get_design(design)).issues.any(func(it): return it.sev == DesignLib.STOP)
+	return _stopped[design]
+
+
 static func _try(econ: Node, t: int, design: String, need_full: bool) -> bool:
-	if not DesignLib.names().has(design):
+	# Ready-made ships only, and never through a STOP: a person may say "Print
+	# anyway", a bot has nobody to say it (vision 29 Dec).
+	if not DesignLib.is_preset(design) or stopped(design):
 		return false
 	var q: Dictionary = econ.quote(t, design)
 	if not q.ok or (need_full and not q.full):
