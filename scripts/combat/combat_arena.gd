@@ -181,6 +181,8 @@ func _ready() -> void:
 			var cl: Node = load("res://scripts/dev/capture_lan_test.gd").new()
 			cl.arena = self
 			add_child(cl)
+		if a == "--team-pick-look":
+			add_child(load("res://scripts/dev/team_pick_look.gd").new())
 		if a.begins_with("--roof-lan="):
 			var rl: Node = load("res://scripts/dev/roof_lan_test.gd").new()
 			rl.arena = self
@@ -2071,7 +2073,15 @@ func _add_crew(peer: int) -> void:
 		team = old.team
 	else:
 		old = {}
+	_bring_in(peer, team, old)
+
+
+## Somebody comes in for this team; `old` = the place they left, {} = new.
+func _bring_in(peer: int, team: int, old: Dictionary) -> void:
 	crew[peer] = {"team": team, "ship": 0, "seat": "", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+	crew[peer]["asleep"] = _under_cover(peer)   # until their loading cover lifts, however long it takes
+	if not old.is_empty():
+		crew[peer]["back"] = true   # no choice of team: they know where this one lives
 	crew[peer]["race"] = str(Net.races.get(peer, "human"))
 	crew[peer].hp = Skill.top_hp(crew[peer])
 	crew[peer]["skill"] = Skill.fresh(crew[peer])
@@ -2082,6 +2092,34 @@ func _add_crew(peer: int) -> void:
 		_seat_anywhere(peer)
 	log_event("join", {"peer": peer, "who": str(Net.players.get(peer, "")), "team": team, "ship": crew[peer].ship, "seat": crew[peer].seat, "back": not old.is_empty(), "players": Net.players.size()})
 	_sync_crew.rpc(crew)
+
+
+# --- Choosing a team (vision, 29 Dec: specs/change-team-plan.md) -------------------
+# On the loading cover, before they wake, never after: where a team lives is where its
+# Core lies. Whoever comes back plays on for the team they left.
+
+func _under_cover(peer: int) -> bool:
+	if peer == 1:
+		return LoadingScreen.active != null and is_instance_valid(LoadingScreen.active) and not LoadingScreen.active._fading
+	return not _covers_off.has(peer)
+
+
+## May this person still pick their team? Read on every screen (the cover shows it).
+func may_choose_team(peer: int) -> bool:
+	var c: Dictionary = crew.get(peer, {})
+	return match_rules != null and tutorial == null and c.get("asleep", false) and not c.get("back", false)
+
+
+@rpc("any_peer", "call_local", "reliable")
+func choose_team(team: int) -> void:
+	if not multiplayer.is_server():
+		return
+	var peer := multiplayer.get_remote_sender_id()
+	if not may_choose_team(peer) or team < 0 or team >= team_count() or team_out(team) or int(crew[peer].team) == team:
+		return
+	if economy:
+		economy.take_back_join(peer)
+	_bring_in(peer, team, {})
 
 
 # --- Capture, route B (specs/capture-rules.md) -----------------------------------
@@ -14599,7 +14637,16 @@ func _take_screenshots(prefix: String) -> void:
 
 @rpc("any_peer", "reliable")
 func _peer_cover_off() -> void:
-	_covers_off[multiplayer.get_remote_sender_id()] = true
+	var peer := multiplayer.get_remote_sender_id()
+	_covers_off[peer] = true
+	wakes(peer)
+
+
+## Their cover is off: the team stands, and now the others hear of them (WhoPlays).
+func wakes(peer: int) -> void:
+	if crew.has(peer):
+		crew[peer]["asleep"] = false
+		_sync_crew.rpc(crew)
 
 
 func peers_ready() -> bool:
@@ -14679,4 +14726,15 @@ func _step_covers() -> void:
 ## A client with no cover (headless, --no-loading) says so at once.
 func _report_no_cover() -> void:
 	if multiplayer.has_multiplayer_peer() and not multiplayer.is_server():
+		for a in OS.get_cmdline_user_args():   # the guard's friends click first (tools/team_pick_lan.sh)
+			if a.begins_with("--pick-teams="):
+				await _pick_like(a.trim_prefix("--pick-teams=").split(","))
 		_peer_cover_off.rpc_id(1)
+
+
+func _pick_like(teams: PackedStringArray) -> void:
+	while not crew.has(multiplayer.get_unique_id()):
+		await get_tree().create_timer(0.1).timeout
+	for t in teams:
+		choose_team.rpc_id(1, int(t))
+		await get_tree().create_timer(0.7).timeout
