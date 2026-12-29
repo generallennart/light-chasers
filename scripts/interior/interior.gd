@@ -1980,6 +1980,8 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 		machine = RoomArt.plan_machine(type, plan, size.x * FloorPlan.SPOTS, size.z * FloorPlan.SPOTS, RoomArt.metal(ship.team), Clarity.hull(ship.team), ship.seat_of[i] != "", _ladder_spots(i))
 	else:
 		machine = RoomArt.machine(type, foot, RoomArt.metal(ship.team), Clarity.hull(ship.team))
+	if type == "vault":   # the Core's cradle stands here (CoreLook), no machine
+		machine = {"root": Node3D.new(), "lights": [], "models": [], "metal": RoomArt.metal(ship.team), "team": Clarity.hull(ship.team), "acc": col, "type": type}
 	var node: Node3D = machine.root
 	# Cockpit forward screen: only where the bow wall is a wall (no door).
 	# Cockpit canopies: the full arc, or the split one where a door opens
@@ -2652,6 +2654,17 @@ func _follow_bar_pointer() -> void:
 
 const ROOMS_AGAIN := 0.5   # s: what was built in the rooms since then follows
 var _rooms_at := -INF
+## The Cores that stand in this ship, for who walks in it (CoreLook).
+var _cores_at := 0
+func _step_cores() -> void:
+	if Time.get_ticks_msec() < _cores_at or ship.arena_node == null or ship.arena_node.match_rules == null:
+		return
+	_cores_at = Time.get_ticks_msec() + 200
+	var a: Node = ship.arena_node
+	var in_here: bool = int(a.crew.get(multiplayer.get_unique_id(), {}).get("walk", 0)) == ship.ship_id   # a scan from outside tells nothing
+	CoreLook.show_in(self, ship, a.match_rules.lying_in(ship.ship_id) if in_here else null)
+
+
 static var rooms_outside := "--rooms-outside" in OS.get_cmdline_user_args()   # dev: the window on foot draws the rooms too, as before
 
 
@@ -2707,6 +2720,7 @@ func _process(delta: float) -> void:
 	_keep_rooms_in()
 	_follow_bar_pointer()
 	_step_walls(delta)
+	_step_cores()
 	var now := Time.get_ticks_msec() / 1000.0
 	var layout := tiles(ship)
 	var mood := _ship_mood(now, delta)

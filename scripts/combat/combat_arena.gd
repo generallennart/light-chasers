@@ -191,6 +191,10 @@ func _ready() -> void:
 			var vl: Node = load("res://scripts/dev/vault_lan_test.gd").new()
 			vl.arena = self
 			add_child(vl)
+		if a.begins_with("--core-lan="):
+			var vl: Node = load("res://scripts/dev/core_lan_test.gd").new()
+			vl.arena = self
+			add_child(vl)
 		if a.begins_with("--nest-lan="):
 			var nl: Node = load("res://scripts/dev/nest_lan_test.gd").new()
 			nl.arena = self
@@ -581,6 +585,10 @@ func _ready() -> void:
 		var tt: Node = load("res://scripts/match/throat_test.gd").new()
 		match_rules.add_child(tt)
 		tt.run(match_rules)
+	if match_rules and Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--core-seen-test")):
+		var cs: Node = load("res://scripts/dev/core_seen_test.gd").new()
+		cs.arena = self
+		add_child(cs)
 	if match_rules and Array(OS.get_cmdline_user_args()).any(func(a): return a == "--survey-test" or a.begins_with("--survey-shots=")):
 		var st: Node = load("res://scripts/match/survey_test.gd").new()
 		match_rules.add_child(st)

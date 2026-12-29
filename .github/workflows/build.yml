@@ -422,6 +422,9 @@ jobs:
           timeout 170 godot --headless --path . -- --offline --spectate --watch-bench=hits:1 | tee /tmp/watch.txt
           grep -q "WATCH GUARD PASS" /tmp/watch.txt
 
+      - name: The Core is seen in the rooms by who walks there and by nobody from outside; the arrow to it keeps off the news (xvfb)
+        if: ${{ !cancelled() && matrix.part == 'screen' }}
+        run: timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . -- --offline --galaxy --teams=2 --seed=7 --pirates=0 --no-bot-teams --no-loading --core-seen-test | tee /tmp/coreseen.log; grep -q "CORE SEEN TEST PASSED" /tmp/coreseen.log
       - name: Far hits guard (a hit 900 m away is seen, its light covers at most a third of the ship) (xvfb)
         if: ${{ !cancelled() && matrix.part == 'screen' }}
         run: timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 --fixed-fps 60 -- --offline --spectate --quality=0 --boost-clip=far-hits
@@ -728,6 +731,9 @@ jobs:
       - name: A guest sees the shutters over a vault shut and open
         if: ${{ !cancelled() && matrix.part == 'lan' }}
         run: timeout 240 bash tools/vault_lan.sh godot
+      - name: A guest is told which Cores stand in the ship they walk in, and in no other
+        if: ${{ !cancelled() && matrix.part == 'lan' }}
+        run: timeout 240 bash tools/core_lan.sh godot
 
       - name: Drones outside over LAN (the second player sees and hits them)
         if: ${{ !cancelled() && matrix.part == 'lan' }}

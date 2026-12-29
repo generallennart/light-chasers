@@ -627,6 +627,11 @@ func _do(line: String) -> void:
 			a.match_rules._drop_core(int(n.call(1)), s.global_position + Vector3(0, 20, 0), "its vault was breached")
 			c.sys = s.system
 			print("[drive] core of ", w[1], " beside ", s.display_name(), ", team ", s.team)
+		"loose":   # loose TEAM METRES: that team's Core lies loose so far before my nose, a little below it
+			var a := _arena()
+			var s := _who(a, "me")
+			a.match_rules._drop_core(int(n.call(1)), s.global_position - s.global_basis.z * n.call(2) - s.global_basis.y * 6.0, "its vault was breached")
+			a.match_rules.cores[int(n.call(1))].sys = s.system
 		"beside":
 			var a := _arena()
 			var b: Node = a.match_rules.home_base(int(n.call(1)))

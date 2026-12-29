@@ -117,7 +117,7 @@ func _ready() -> void:
 func _request_state() -> void:
 	if multiplayer.is_server():
 		var peer := multiplayer.get_remote_sender_id()
-		_sync.rpc_id(peer, _state(arena.eyes(peer)))
+		_sync.rpc_id(peer, _state(arena.eyes(peer), peer))
 		if galaxy != null and galaxy.phenomena != null:
 			galaxy.phenomena.tell_seeds(peer)
 
@@ -130,7 +130,7 @@ func _peer_team(peer: int) -> int:
 ## watcher as the one team they watch (arena.eyes), never more.
 func _sync_all() -> void:
 	for peer in multiplayer.get_peers():
-		_sync.rpc_id(peer, _state(arena.eyes(peer)))
+		_sync.rpc_id(peer, _state(arena.eyes(peer), peer))
 
 
 ## G 23 Dec: a Core is "hidden until stolen": while its OWN team carries it,
@@ -172,8 +172,22 @@ func _vault_only(b: Node) -> Dictionary:
 		"sys": galaxy.ship_system(b) if b else -1, "countdown": countdown_time(), "holder": -1}
 
 
-func _state(team: int) -> Dictionary:
-	return {"clock": clock, "teams": teams, "cores": cores_for(team), "out": out, "winner": winner,
+## Which teams' Cores stand in ship `id`: truth on the host. A client knows it for the
+## ship it walks in only, as the host told it ("aboard"): a boarder who is in there sees
+## the crystal or the empty cradle (vision, 30 Dec), nobody else hears of it.
+func lying_in(id: int) -> Array:
+	if not multiplayer.is_server():
+		return aboard[1] if int(aboard[0]) == id else []
+	return cores.keys().filter(func(t: int) -> bool:
+		return cores[t].state in ["home", "captured"] and int(cores[t].base) == id or cores[t].state == "carried" and int(cores[t].carrier) == id)
+
+
+var aboard := [0, []]   # client: [the ship I walk in, whose Cores stand there]
+
+
+func _state(team: int, peer := 0) -> Dictionary:
+	var on := int(arena.crew.get(peer, {}).get("walk", 0))
+	return {"aboard": [on, lying_in(on) if on != 0 else []], "clock": clock, "teams": teams, "cores": cores_for(team), "out": out, "winner": winner,
 		"revealed": revealed_until, "reveal_pos": reveal_pos, "stats": stats,
 		"deeds": arena.deeds if winner != -2 else {},   # who did what is told at the end only
 		"deeds_prints": arena.deeds_prints if winner != -2 else {},
@@ -186,6 +200,7 @@ func _sync(st: Dictionary) -> void:
 	clock = st.clock
 	teams = st.teams
 	cores = st.cores
+	aboard = st.get("aboard", [0, []])
 	out = st.out
 	revealed_until = st.revealed
 	reveal_pos = st.reveal_pos
@@ -271,8 +286,35 @@ func _core_heard(near: String, pos: Vector3, sys: int, news: String, good: int, 
 func _process(delta: float) -> void:
 	if not multiplayer.is_server():
 		clock += delta   # smooth between syncs
+	if _hud:
+		_show_loose(delta)
 	if _hud and winner == -2:
 		EndSound.step(cores, out, _peer_team(multiplayer.get_unique_id()))
+
+
+## A Core loose in space is a thing one sees once one is near, not only a mark on the HUD.
+var _loose := {}   # team -> its crystal
+
+func _show_loose(delta: float) -> void:
+	var known := cores_for(_peer_team(multiplayer.get_unique_id()))
+	for t in known:
+		var c: Dictionary = known[t]
+		var here: bool = str(c.state) == "dropped" and int(c.get("sys", -1)) == galaxy.view_system
+		if not here:
+			if _loose.has(t):
+				_loose[t].queue_free()
+				_loose.erase(t)
+			continue
+		if not _loose.has(t):
+			_loose[t] = CoreLook.loose(int(t))
+			arena.add_child(_loose[t])
+		var n: Node3D = _loose[t]
+		n.global_position = c.pos
+		n.rotate_y(CoreLook.TURN * delta)
+		var cam := get_viewport().get_camera_3d()
+		var ship: Node = arena.ships.get(int(arena.crew.get(multiplayer.get_unique_id(), {}).get("ship", 0)))
+		var from: Vector3 = ship.global_position if ship != null else cam.global_position if cam != null else n.global_position
+		n.visible = from.distance_to(c.pos) < Clarity.fog_limit
 
 
 # --- Spawning ---------------------------------------------------------------------
