@@ -45,10 +45,6 @@ static func lost(s: Node) -> bool:
 	return arms(s).is_empty() and range(s.types.size()).any(func(i): return s.types[i] == "saw" and not RefitYard.unmade(s, i))
 
 
-## Every peer: a pass took the last of the arm, not a shot. (Weapons fills it in.)
-static func used_up(_s: Node) -> bool:
-	return false
-
 
 ## The disc's middle in the ship's own space (m).
 static func disc(s: Node, i: int) -> Vector3:
