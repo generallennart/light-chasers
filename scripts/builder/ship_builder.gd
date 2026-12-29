@@ -1474,7 +1474,7 @@ func _exhaust_conflict(p: Vector3i, t: String, f: String, r: int, gone = null) -
 			continue
 		for q in DesignLib.exhaust_ray(_entry(a, e)):
 			if mine.has(q):
-				return "IN AN EXHAUST: that spot is in a thruster's exhaust (hatched). Keep it clear."
+				return "IN AN EXHAUST: that spot is in a thruster's exhaust (striped). Keep it clear."
 	return ""
 
 
@@ -3149,6 +3149,8 @@ func _update_hover(mouse: Vector2) -> void:
 		var p := _view_cell(g)
 		if _in_bounds(p):
 			p = _snap_swap(p)
+			if _guide != null and _guide.active() and not door_mode and _ed_drag == 0:
+				p = _guide.snap(p)
 			_hover = p
 			if p != _refused:
 				_refused = Vector3i(999, 999, 999)
@@ -5603,11 +5605,11 @@ func _draw_editor_now() -> void:
 	var rows := [
 		["below", ("deck %d below, shaded  (Q)" % (layer - 1)) if layer >= 0 else ("deck %d above, shaded  (E)" % (layer + 1))],
 		["above", ("deck %d above, dashed  (E)" % (layer + 1)) if layer >= 0 else ("deck %d below, dashed  (Q)" % (layer - 1))],
-		["skin", "grey hatched: auto skin, build over it"],
+		["skin", "grey stripes: auto skin, build over it"],
 		["plate", "bolted plate: armour you placed"],
 		["walk", "crew walk routes"],
 		["door", "door (Doors tool: D)"],
-		["stop", "must fix: hatched"],
+		["stop", "must fix: striped"],
 		["advice", "advice: dashed"],
 	]
 	if not interior_view:
@@ -7860,19 +7862,39 @@ func _selftest_hidden_wave(fails: Array) -> void:
 	if tags.call("no_way_out").is_empty() or not "mine" in tags.call("no_way_out")[0].text:
 		fails.append("hidden wave: a boxed-in mine rack: %s" % [tags.call("no_way_out").map(func(it): return it.text)])
 	# A pod leaves through the roof, else the floor, else an outer long wall. With
-	# none of them free only its room looks different: CHECKS says nothing of it
-	# (vision 24 Dec: a yellow line that warns of nothing teaches to skip them).
+	# none of them free it is a red fault, as with a drone bay (28 Dec); a bay
+	# with any of them free is never named.
 	hull.call()
 	put.call("pod", Vector3i(0, 0, 3))
 	var ways := []
 	for y in [1, -1, 0]:
 		ways.append(DesignLib.pod_way(DesignLib.covered(["pod", 0, 0, 3, "", "", 0]), func(q): return _owner.has(q))[0])
+		var said: Array = tags.call("no_way_out")
+		if said.is_empty() != (ways[-1] != "none") or not said.all(func(it): return "pod" in it.text and it.sev == DesignLib.STOP and it.fix.is_empty()):
+			fails.append("pod room: its way out is %s, CHECKS says %s" % [ways[-1], said.map(func(it): return it.text)])
+		# The game says the same of the ship that flies: skin or not, closed in or open.
+		var ship = load("res://scripts/combat/combat_ship.gd").new()
+		ship.setup({"id": 95, "team": 0, "design": "x", "design_data": _design(), "pos": Vector3.ZERO})
+		if OutDrones.pod_shut(ship, ship.types.find("pod")) != (ways[-1] == "none"):
+			fails.append("pod room: the builder's way out is %s, in play it is %s" % [ways[-1], "closed" if ways[-1] != "none" else "open"])
+		ship.free()
 		if y != 0:
-			put.call("hull", Vector3i(0, y, 3))
+			for z in [3, 4]:
+				put.call("hull", Vector3i(0, y, z))
 	if ways != ["up", "down", "none"]:
 		fails.append("pod room: its ways out are %s, not up, down, none" % [ways])
-	if DesignLib.check(_design()).issues.any(func(it): return "POD" in it.tag):
-		fails.append("pod room: CHECKS warns of a pod that launches all the same")
+	# Under two plates alone its Fix takes them away again.
+	for z in [3, 4]:
+		_do_op({"op": "remove", "at": Vector3i(0, 1, z)})
+		put.call("armor", Vector3i(0, 1, z))
+	_refresh_info_now()
+	var shut := range(_issues.size()).filter(func(k): return _issues[k].kind == "no_way_out")
+	if shut.size() != 1 or not _issues[shut[0]].fix.has("clear"):
+		fails.append("pod room: no Fix for the plates over it")
+	else:
+		_fix_issue(shut[0])
+		if not tags.call("no_way_out").is_empty() or _owner.has(Vector3i(0, 1, 3)) or _owner.has(Vector3i(0, 1, 4)):
+			fails.append("pod room: the Fix leaves it closed in")
 	# The two ships that carry them stay without a fault of these.
 	for n in ["Minelayer", "Sawfish"]:
 		_apply_design(DesignLib.get_design(n))

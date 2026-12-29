@@ -4076,6 +4076,9 @@ func launch_pod(aim: Vector3 = Vector3.ZERO) -> void:
 		return
 	if bay < 0 or not home.pod_ready(bay) or not home.pod_back(bay, _time):
 		return
+	if OutDrones.pod_shut(home, bay):
+		_tile_notice_to(peer, "POD", PodSight.NO_WAY)
+		return
 	# Aimed and fired (G 2026-12-09): the pod leaves along the boarder's aim
 	# (or at the locked target if no aim came with the click).
 	if aim.length() < 0.1:
@@ -12484,6 +12487,25 @@ func _run_crew_test() -> void:
 	_put_on_foot(1, own.ship_id, Interior.tile_center(Vector3i(pc)))
 	own.load_pods()
 	own.remove_meta("pod_back")
+	# Closed in on every side it stays (28 Dec); one side open again, it leaves.
+	var round_it := []
+	for q: Vector3i in own.cells_of(pb):
+		for d: Vector3i in [Vector3i.UP, Vector3i.DOWN, Vector3i.LEFT, Vector3i.RIGHT, Vector3i.FORWARD, Vector3i.BACK]:
+			if not q + d in own.cells_of(pb):
+				round_it.append(q + d)
+	var kept: Array = own.cells.duplicate()
+	var spare := range(own.types.size()).filter(func(j): return own.hp[j] > 0.0 and own.types[j] in ["armor", "hull"] and not own.cells[j] in round_it)
+	var free := round_it.filter(func(q): return not range(own.types.size()).any(func(j): return own.hp[j] > 0.0 and q in own.cells_of(j)))
+	if spare.size() < free.size():
+		fails.append("pod: not enough plates to close its bay in for the test")
+	else:
+		for k in free.size():
+			own.cells[spare[k]] = free[k]
+		launch_pod(pod_aim)
+		if _pods.has(1) or not own.pod_ready(pb):
+			fails.append("a pod closed in on every side left through the hull")
+		for j in kept.size():
+			own.cells[j] = kept[j]
 	launch_pod(pod_aim)
 	if not _pods.has(1):
 		fails.append("pod did not launch")
