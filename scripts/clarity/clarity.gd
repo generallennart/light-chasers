@@ -32,9 +32,10 @@ const NEAR_OUTSIDE := 0.5
 static var view_far := 0.0
 
 
-## A distance as every sign writes it: "720 m", "1,000 m" (vision).
+## A distance as every sign writes it: "720 m", and from a kilometre on
+## "1.7 km", on every plate and label (vision, 29 Dec).
 static func metres(d: float) -> String:
-	return Items.num(roundf(d)) + " m"
+	return "%.1f km" % (d / 1000.0) if roundf(d) >= 1000.0 else "%d m" % roundi(d)
 
 
 ## The one ship a person calls theirs: the one they last sat or stood in, else, in
@@ -159,10 +160,12 @@ static func lost_where() -> String:
 			return "THE DUST"
 		"SOOT":
 			return "THE SOOT"
+		"GAS DISC":
+			return "THE GAS"
 	return "THE NEBULA"
 
 
-static var fog_kind := ""   # "GLOWING NEBULA", "DARK NEBULA", "TANGLED SPACE", "STELLAR WIND", "SOOT" or ""
+static var fog_kind := ""   # "GLOWING NEBULA", "DARK NEBULA", "TANGLED SPACE", "STELLAR WIND", "SOOT", "GAS DISC" or ""
 static var fog_phen = null
 ## Dev shots that fly their own camera set it, so the fog line reads from the view they save.
 static var shot_cam: Camera3D = null

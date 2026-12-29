@@ -350,6 +350,17 @@ func _do(line: String) -> void:
 					them[t].global_position = where.call(t)
 					them[t].velocity = Vector3.ZERO
 				await get_tree().process_frame
+		"aboard":   # aboard DESIGN FAMILY: I stand in that room of the nearest enemy ship of that design, as after a landing
+			var a := _arena()
+			var mine := _who(a, "me")
+			var foes: Array = a.ships.values().filter(func(o: Node) -> bool: return o.alive and o.team != a.crew[1].team and o.design.name == w[1] and o.system == mine.system)
+			foes.sort_custom(func(x, y): return x.global_position.distance_to(mine.global_position) < y.global_position.distance_to(mine.global_position))
+			if not foes.is_empty():
+				var o: Node = foes[0]
+				var i: int = (range(o.types.size()).filter(func(k): return Defs.family(o.types[k]) == w[2]) + [0])[0]
+				a._put_on_foot(1, o.ship_id, ShipInterior.tile_center(ShipInterior.nearest_walkable(o, o.cells[i])))
+				a._sync_crew.rpc(a.crew)
+				print("[drive] aboard %s, %d m off" % [o.display_name(), o.global_position.distance_to(mine.global_position)])
 		"pods":   # pods N: a Wasp of team 1 before my ship, my shield down, N of its crew on the way to me
 			var a := _arena()
 			var s := _who(a, "me")

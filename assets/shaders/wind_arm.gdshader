@@ -32,6 +32,7 @@ uniform vec3 cold : source_color = vec3(0.70, 0.42, 0.26);
 uniform float thick = 0.00042;   // optical depth per metre of full dust
 uniform int steps = 44;
 uniform float stride = 1.0;       // longer steps: half the price on Low (WindPair)
+uniform vec3 close = vec3(0.0, 1.0, 1.0);   // the gas from near by: from here, to here (m from its middle), this dark (ships show before it)
 uniform float full = 0.97;        // this thick, what lies behind no longer shows
 uniform int fine = 1;
 uniform float inside_k = 0.0;    // NebulaFog: the camera is inside the dust
@@ -83,7 +84,7 @@ vec3 arm(vec2 q) {
 	s.y *= arm_thin;
 	if (arm_band.x > 0.0) {
 		vec3 b = vec3(rho - arm_band.x, arm_band.y, arm_r1);
-		if (arm_thin < 0.02 || rc > arm_r1 || abs(b.x) - b.y < abs(s.x) - s.y) return b;
+		if (arm_thin < 0.02 || rc > arm_r1 || rc < arm_r0 - 6000.0 || abs(b.x) - b.y < abs(s.x) - s.y) return b;
 	}
 	return s;
 }
@@ -152,6 +153,7 @@ void fragment() {
 		// Inside the first turn there is nothing at all: straight to its edge.
 		float rho = length(p.xz);
 		float core = arm_r0 - 6000.0 - arm_w0 * FRAY - BULGE - veil_w;
+		if (arm_band.x > 0.0) core = min(core, arm_band.x - arm_band.y * FRAY - BULGE - veil_w);   // (a sun's disc lies inside its arm)
 		if (rho < core) out_d = min(abs(out_d) + 100.0, core - rho + 100.0);
 		// Where a turn would be, but the arm has not begun or has ended: empty.
 		if (s.z < arm_r0 - 6000.0 || s.z > arm_r1 + 8000.0) out_d = max(out_d, 2500.0);
@@ -280,6 +282,7 @@ void fragment() {
 	vec4 cp = PROJECTION_MATRIX * VIEW_MATRIX * vec4(CAMERA_POSITION_WORLD + d * max(first, near_from), 1.0);
 	DEPTH = cp.z / cp.w * 0.5 + 0.5;
 	ALBEDO = alb;
+	if (close.x > 0.0) ALBEDO *= mix(close.z, 1.0, smoothstep(close.x, close.y, length(CAMERA_POSITION_WORLD.xz - origin.xz)));
 	// (over full: a ray that stopped early ends as solid as its neighbour, or the
 	// early stop draws contour lines all over the bank)
 	ALPHA = min(acc / full, 1.0) * 0.97 * through * mix(1.0, inside_alpha, inside_k);

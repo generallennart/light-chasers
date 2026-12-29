@@ -431,3 +431,4 @@ CC BY-NC sound in it), 177556 (synthesised sounds and files of unknown licence m
 | [349398](https://freesound.org/s/349398/) | sevenbsb | Air Impact Wrench | a Neutronium plate is bolted on |
 | [661640](https://freesound.org/s/661640/) | bruno.auzet | knocking on metalic door.wav | a friend wants your station |
 | [353233](https://freesound.org/s/353233/) | Sojan | Ship Bell Single Ring | a ship of your team is lost |
+| [375708](https://freesound.org/s/375708/) | sgossner | Ratchet (ratchet1.wav) | armed enemies close in on you |

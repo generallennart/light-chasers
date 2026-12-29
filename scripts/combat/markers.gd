@@ -75,7 +75,7 @@ func _draw() -> void:
 	_brackets.clear()
 	for id in arena.ships:
 		var s = arena.ships[id]
-		if not s.alive or s == my_ship or not s.visible or s == controller.dead_watch:
+		if not s.alive or s == my_ship or not s.visible and not Closing.shown.has(id) or s == controller.dead_watch:
 			continue
 		var dd: float = cam.global_position.distance_to(s.global_position)
 		order.append([-1.0 if id == locked else dd, id])
@@ -95,7 +95,7 @@ func _draw() -> void:
 		# when you float outside (QA r5: 35-75 km markers piled up).
 		var eye: Vector3 = my_ship.global_position if my_ship else cam.global_position
 		var lost := 0.0
-		if not Clarity.fog_sees(eye, s):   # sight radius and nebula cover
+		if not Clarity.fog_sees(eye, s) and not Closing.shown.has(id):   # sight radius and nebula cover
 			# Seen a moment ago and swallowed by the murk: fade out with a note,
 			# never blink out (vision).
 			lost = t_now - float(_seen.get(id, -99.0))
@@ -662,7 +662,7 @@ func _draw_eva(cam: Camera3D, font: Font) -> void:
 	if controller.eva_home == null:
 		return
 	var w: Vector3 = controller.eva_home
-	var label := "%s  %s" % [controller.eva_home_word, Clarity.metres(controller.eva_home_d) if controller.eva_home_d < 2000.0 else ("%.1f km" % (controller.eva_home_d / 1000.0))]
+	var label := "%s  %s" % [controller.eva_home_word, Clarity.metres(controller.eva_home_d)]
 	var lw := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
 	var inner := Rect2(Vector2(60, 60), size - Vector2(120, 120))
 	var behind := cam.is_position_behind(w)

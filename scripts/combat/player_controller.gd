@@ -1092,6 +1092,31 @@ func _run_seed_line() -> void:
 ## something can still be done (vision, 28 Dec).
 var _alarm_of := {}   # line -> ship id of the base or post it is about, 0 = not known here
 
+var closing := Closing.new()
+
+func _step_closing(delta: float) -> void:
+	if arena.get("galaxy") == null or in_lesson():
+		return
+	match closing.step(arena, Closing.mine(arena, _my()), delta):
+		"new":   # once per meeting, the call with the line
+			Sfx.closing()
+			_show_notice(closing.line)
+			for e: Dictionary in [plates.now] + plates.waiting:
+				if e.get("text", "") == closing.line and e.has("until"):
+					e.until = _plate_t + Closing.STAY + 1.0   # it takes itself down
+		"turn":
+			if plates.turn(closing.was, closing.line):
+				_stand_notice()
+		"over":
+			if plates.drop(closing.was):
+				_notice.modulate.a = 0.0
+	# INCOMING never moves and is never covered: this line goes for it.
+	if closing.line != "" and _incoming_rect.has_area() and plates.now.get("text", "") == closing.line and _incoming_rect.grow(4.0).intersects(_notice.get_global_rect()):
+		closing._end()
+		plates.drop(closing.was)
+		_notice.modulate.a = 0.0
+
+
 func _step_alarms() -> void:
 	var lines := ([plates.now] + plates.waiting).filter(func(e): return TopPlates.is_alarm(e.get("text", "")))
 	if lines.is_empty():
@@ -1107,7 +1132,7 @@ func _step_alarms() -> void:
 			var id := int(_alarm_of.get(text, 0))
 			var hit: Node = arena.ships.get(id)
 			over = id != 0 and (hit == null or not hit.alive or hit.team != team)
-		elif core != "" and _plate_t - float(e.get("since", e.get("t0", _plate_t))) > ALARM_GRACE:
+		elif core != "" and not text.contains(Closing.MARK) and _plate_t - float(e.get("since", e.get("t0", _plate_t))) > ALARM_GRACE:
 			over = core != "captured" if text.contains(TopPlates.CORE_HELD) else not core in ["carried", "on_foot"]
 		if over and plates.drop(text):
 			_notice.modulate.a = 0.0
@@ -1149,6 +1174,7 @@ func _step_notice(delta: float) -> void:
 			_notice.modulate.a = 0.0   # at once: the order is the other one now
 	_step_no_lock()
 	_step_alarms()
+	_step_closing(delta)
 	_core_clock()
 	if plates.step(_plate_t, Clarity.fight_now, _take_stands()):
 		if not plates.now.is_empty():
@@ -3621,12 +3647,14 @@ func _fire_pistol() -> void:
 
 
 ## What breaking part i does beyond the damage, for a boarder ("" = nothing
-## special): the last medbay ends respawns aboard, the last cockpit the ship.
+## special): the last medbay ends respawns aboard, the last cockpit or reactor the
+## ship, and everybody in it (combat_ship._check_destroyed; a base goes on without).
 static func sabotage_why(s: Node, i: int) -> String:
-	if s.hp[i] <= 0.0:
+	if s.hp[i] <= 0.0 or not s.alive:
 		return ""
-	if s.types[i] in Defs.BRAINS and s.count_brains() == 1:
-		return "destroys the ship"
+	var last: bool = s.count_brains() == 1 if s.types[i] in Defs.BRAINS else Defs.family(s.types[i]) == "reactor" and s.count_alive("reactor") == 1
+	if last and not s.design.get("base", false):
+		return "destroys the ship, and you with it"
 	if Defs.family(s.types[i]) in Respawn.STATIONS:
 		for k in s.types.size():
 			if k != i and s.hp[k] > 0.0 and not s.ghost[k] and Defs.family(s.types[k]) in Respawn.STATIONS:
