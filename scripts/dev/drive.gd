@@ -515,10 +515,24 @@ func _do(line: String) -> void:
 			var s := _who(_arena(), "me")
 			s.global_basis = Basis.from_euler(Vector3(deg_to_rad(n.call(2)), deg_to_rad(n.call(1)), 0.0))
 			s.velocity = Vector3.ZERO
+		"star":   # star PROGRESS R: my system turns to strange matter, so far (0..1); I look at its star from R of its radii off
+			var a := _arena()
+			var me := _who(a, "me")
+			var ph: Node = a.galaxy.phenomena
+			var sy: Dictionary = a.galaxy.system(a.galaxy.ship_system(me))
+			if not ph.seeds.has(sy.id):
+				ph.seed_system(sy.id, me.team)
+			ph.seeds[sy.id].at = ph.clock() - float(ph.seeds[sy.id].dur) * n.call(1)
+			if w.size() > 2:
+				var way: Vector3 = (me.global_position - sy.offset).normalized()
+				me.global_position = sy.offset + way * float(GalaxyGen.star_of(sy).r) * n.call(2)
+				me.global_basis = Basis.looking_at(-way, Vector3.UP)
+				me.velocity = Vector3.ZERO
+			print("[drive] star ", sy.name, " ", ph.seed_progress(sy), " r ", GalaxyGen.star_of(sy).r, " off ", me.global_position.distance_to(sy.offset))
 		"breaks":
 			_arena().match_rules.cores[int(n.call(1))].countdown = n.call(2)
 			print("[drive] core ", w[1], " is ", _arena().match_rules.cores[int(n.call(1))])
-		"rock":   # rock MATERIAL|rare METRES: my ship so far before the nearest rock of it, nose beside it
+		"rock_of":   # rock_of MATERIAL|rare METRES: my ship so far before the nearest rock of it, nose beside it
 			var a: Node = _arena()
 			var me: Node = _who(a, "me")
 			var best := -1
