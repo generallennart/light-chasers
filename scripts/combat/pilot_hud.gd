@@ -1123,14 +1123,14 @@ func _draw_sits(ship: Node, cx: float, top: float, order: Array) -> void:
 	var kw := _font.get_string_size(str(order[0]), HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 3).x + 18.0
 	var ww := _font.get_string_size(str(order[1]), HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 	var w := 46.0 + kw + 10.0 + ww + 16.0
-	var r := Rect2(maxf(cx - w * 0.5, _left_end() + 12.0), top, w, 40.0)
+	var r := Rect2(maxf(cx - w * 0.5, _left_end() + 12.0), top, w, 36.0)
 	draw_rect(r, Color(0.33, 0.19, 0.02, 0.95))
 	draw_rect(r, DangerSign.AMBER, false, 2.5)
-	DangerSign.triangle(self, r.position + Vector2(24.0, 20.0), 12.0)
-	var cap := Rect2(r.position + Vector2(46.0, 5.0), Vector2(kw, 30.0))
+	DangerSign.triangle(self, r.position + Vector2(24.0, 18.0), 12.0)
+	var cap := Rect2(r.position + Vector2(46.0, 4.0), Vector2(kw, 28.0))
 	draw_rect(cap, READY_KEY)   # the look of a key that waits for you
-	Clarity.key_string(self, _font, cap.position + Vector2(9.0, 22.0), str(order[0]), fs - 3, Color.BLACK)
-	_text(Vector2(cap.end.x + 10.0, r.position.y + 28.0), str(order[1]), fs, Color.WHITE, false)
+	Clarity.key_string(self, _font, cap.position + Vector2(9.0, 21.0), str(order[0]), fs - 3, Color.BLACK)
+	_text(Vector2(cap.end.x + 10.0, r.position.y + 26.0), str(order[1]), fs, Color.WHITE, false)
 	Clarity.add_block(r)
 	_row_back = r
 	Clarity.travel_row_rect = r
@@ -1143,7 +1143,7 @@ func _draw_sits(ship: Node, cx: float, top: float, order: Array) -> void:
 		# One order, one help (vision, 29 Dec): smaller, white, under it.
 		sits_help = "boost while it charges"
 		var keys := [["HOLD " + Keybinds.label("cruise").to_upper(), sits_help]]
-		_keycaps(cx, r.end.y + 19.0, keys, Color.WHITE)
+		_keycaps(cx, r.end.y + 21.0, keys, Color.WHITE)
 
 
 func _draw_way_out(ship: Node, cx: float, y: float) -> void:
