@@ -90,7 +90,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _goal_fight, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _dead_base, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _names_wait, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _lone_raid, _closes, _suit_out, _gas_flash, _unheard, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dies, _dock_words, _mast, _own_marks, _friend_before, _mate_lost, _called_away]:
+	for part: Callable in [_goal, _goal_fight, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _dead_base, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _names_wait, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _lone_raid, _closes, _suit_out, _gas_flash, _unheard, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dies, _dock_words, _mast, _own_marks, _friend_before, _mate_lost, _called_away, _told_grey]:
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -8193,3 +8193,37 @@ func _goal_fight() -> String:
 	if not Clarity.fight_now:
 		return "a hit makes no fight here"
 	return "a fight began, and the line on how to win still stands after half a second" if stands else ""
+
+
+## INCOMING without colour (vision, 29 Dec): its first line is as bright as the
+## second, and a sign stands before it, clear of the words.
+func _told_grey() -> String:
+	_hold = Callable()
+	_ctl._shot_incoming = true
+	await _wait(0.6)
+	await _snap("told_grey")
+	await RenderingServer.frame_post_draw
+	var img := get_viewport().get_texture().get_image()
+	var plate: Rect2 = _ctl._incoming_rect
+	var mark: Rect2 = _ctl.incoming_sign
+	_ctl._shot_incoming = false
+	if not plate.has_area() or not mark.has_area():
+		return "a shot comes and INCOMING has no plate %s or no sign %s" % [plate, mark]
+	mark.position += plate.position
+	if not plate.encloses(mark):
+		return "the sign %s stands off INCOMING %s" % [mark, plate]
+	var sc: float = img.get_width() / get_viewport().get_visible_rect().size.x
+	var light := func(r: Rect2) -> float:   # the letters: the brightest fiftieth of the place
+		var all: Array = []
+		for y in range(int(r.position.y * sc), int(r.end.y * sc)):
+			for x in range(int(r.position.x * sc), int(r.end.x * sc)):
+				all.append(img.get_pixel(x, y).get_luminance())
+		all.sort()
+		return all[all.size() * 49 / 50]
+	var first: float = light.call(Rect2(mark.end.x + 4.0, plate.position.y + 6.0, plate.end.x - mark.end.x - 12.0, 26.0))
+	var under: float = light.call(Rect2(plate.position.x + 8.0, plate.position.y + 38.0, plate.size.x - 16.0, 18.0))
+	var signs: float = light.call(mark)
+	print("[hints] INCOMING in grey: first line %.2f, second %.2f, sign %.2f" % [first, under, signs])
+	if first < under - 0.05 or signs < 0.8:
+		return "INCOMING in grey: first line %.2f, second %.2f, sign %.2f" % [first, under, signs]
+	return ""
