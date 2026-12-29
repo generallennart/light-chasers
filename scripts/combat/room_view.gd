@@ -18,6 +18,13 @@ const BACK_AFTER := 2.5   # s after the last move of the mouse a turned view goe
 const LENS := 50.0        # deg, far view and with nobody there
 const LENS_IN := 28.0     # right button held
 const FLOOR := 0.62       # share of the half picture under the middle your ship may reach down to
+## Where the plates come (INCOMING, NOBODY FLIES), covered ground like your own ship
+## (vision, 29 Dec: he stood under one when this seat mattered most). In half
+## pictures from the middle, up and to the left.
+const PLATES_LOW := 0.12     # their lower edge, with a gap: he stands below it ...
+const PLATES_LEFT := 0.5     # ... or, side by side, left of them
+const PLATES_WIDE := 0.36    # ... but no higher than under INCOMING, which can grow as wide
+const BAR_RIGHT := 0.955     # and right of the ship bar
 const GAP := 0.05         # tan of the air between your ship and the enemy over it
 
 var ctl: Node
@@ -141,8 +148,9 @@ func place(cam: Camera3D, ship: Node, delta: float) -> void:
 				pair = fits
 				_pair_t = DWELL
 		if pair:
-			want = v.xf
-			lens = v.fov
+			var c := _beside_plates(v.xf, v.fov)
+			want = c[0]
+			lens = c[1]
 		else:
 			want = _under(ship)
 	var rot := want.basis.get_rotation_quaternion()
@@ -219,35 +227,67 @@ func _over(ship: Node, dir: Vector3, up: Vector3) -> Transform3D:
 	return Transform3D(look, Smooth.xf(ship).origin - dir * r * ctl.OVER_BACK + look.y * r * ctl.OVER_UP)
 
 
+## The pair view with him between the ship bar and the plates, from a wider lens
+## when he is too large for that gap.
+func _beside_plates(xf: Transform3D, fov: float) -> Array:
+	var q := xf.basis.inverse() * (_foe_at - xf.origin)
+	var z := maxf(-q.z, 1.0)
+	var tn := tan(deg_to_rad(fov) * 0.5)
+	var room := BAR_RIGHT - PLATES_LEFT
+	tn *= clampf(_foe_r * 2.0 / z / tn / room, 1.0, 1.4)
+	var x := q.x / z / tn
+	var half := _foe_r / z / tn
+	var to := minf(x, -PLATES_LEFT - half)
+	to = maxf(to, minf(x, -BAR_RIGHT + half))
+	xf.basis = xf.basis * Basis(Vector3.UP, atan(to * tn) - atan(x * tn))
+	var top := q.y / z / tn + half * 1.1
+	if top > PLATES_WIDE:
+		xf.basis = xf.basis * Basis(Vector3.RIGHT, atan(top * tn) - atan(PLATES_WIDE * tn))
+	return [xf, rad_to_deg(atan(tn)) * 2.0]
+
+
 ## The same toward the enemy, and high enough that he stands free over your ship
-## however it is turned.
+## however it is turned, under the place of the plates. Where both do not fit, from
+## farther back.
 func _under(ship: Node) -> Transform3D:
 	var own := Smooth.pos(ship)
 	var to := _foe_at - own
 	var d := maxf(to.length(), 1.0)
 	var xf := _over(ship, to / d, Vector3.UP)
-	var back := (own - xf.origin).dot(to / d)
-	var high := (xf.origin - own).dot(xf.basis.y)
+	var near := (own - xf.origin).dot(to / d)
+	var up0 := (xf.origin - own).dot(xf.basis.y)
 	var box := PilotHud.ship_box(ship)
 	var sxf := Smooth.xf(ship)
 	var corners := []
 	for k in 8:
 		var c: Vector3 = xf.basis.inverse() * (sxf * box.get_endpoint(k) - own)
-		corners.append(Vector2(c.y, maxf(back - c.z, 1.0)))   # over the middle, away from the eye
-	var far := back + d
-	for c: Vector2 in corners:
-		var by := 1.0 / c.y - 1.0 / far
-		if by > 0.0:
-			high = maxf(high, (c.x / c.y + _foe_r * 0.6 / far + GAP) / by)
-	high = minf(high, back * 1.2)
+		corners.append(Vector2(c.y, -c.z))   # over the middle, away from the eye
+	var tn := tan(deg_to_rad(LENS) * 0.5)
+	var back := near
+	var high := up0
+	var tilt := 0.0
+	for step in 12:
+		back = near * pow(1.07, step)
+		high = up0 * back / near
+		var far := back + d
+		for c: Vector2 in corners:
+			var by := 1.0 / maxf(back + c.y, 1.0) - 1.0 / far
+			if by > 0.0:
+				high = maxf(high, (c.x / maxf(back + c.y, 1.0) + _foe_r / far + GAP) / by)
+		high = minf(high, back * 1.2)
+		var low := 0.0
+		for c: Vector2 in corners:
+			low = maxf(low, atan((high - c.x) / maxf(back + c.y, 1.0)))
+		var top := atan((_foe_r - high) / far)
+		# Down no farther than the plates allow, nor up than the rows do.
+		var down := low - atan(FLOOR * tn)
+		var most := atan(PLATES_LOW * tn) - top
+		tilt = maxf(0.0, down)
+		if down <= most:
+			tilt = clampf(0.0, down, most)
+			break
 	xf.origin = own - to / d * back + xf.basis.y * high
-	# Looked down as far as your ship's lower edge asks.
-	var low := 0.0
-	for c: Vector2 in corners:
-		low = maxf(low, atan((high - c.x) / c.y))
-	var most := atan(FLOOR * tan(deg_to_rad(LENS) * 0.5))
-	if low > most:
-		xf.basis = xf.basis * Basis(Vector3.RIGHT, most - low)
+	xf.basis = xf.basis * Basis(Vector3.RIGHT, -tilt)
 	return xf
 
 

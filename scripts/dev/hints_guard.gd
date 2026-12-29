@@ -2785,7 +2785,7 @@ func _room_view() -> String:
 	var out := ""
 	var side := Basis(Vector3.UP, 1.4)
 	for c: Array in [["ahead", Basis.IDENTITY, Vector3(0, 0, -150)], ["behind", Basis.IDENTITY, Vector3(20, 30, 130)], ["climbs", Basis(Vector3.RIGHT, 1.0), Vector3(0, 0, -160)],
-			["far", Basis.IDENTITY, Vector3(0, 0, -420)], ["far_climbs", Basis(Vector3.RIGHT, 0.9), Vector3(0, 0, -420)], ["far_banks", side * Basis(Vector3.BACK, 1.2), Vector3(0, -120, -400)], ["far_under", Basis.IDENTITY, Vector3(60, -330, -200)]]:
+			["far", Basis.IDENTITY, Vector3(0, 0, -420)], ["far_climbs", Basis(Vector3.RIGHT, 0.9), Vector3(0, 0, -420)], ["far_banks", side * Basis(Vector3.BACK, 1.2), Vector3(0, -120, -400)], ["far_under", Basis.IDENTITY, Vector3(60, -330, -200)], ["near", Basis.IDENTITY, Vector3(0, 0, -105)]]:
 		pose.turn = c[1]
 		pose.at = c[2]
 		await _wait(4.5)
@@ -2866,6 +2866,11 @@ func _room_shows(foe: Node, where: String) -> String:
 		return "%s: the enemy at %s stands behind my own ship %s" % [where, p, own]
 	if own.position.x < 0.0 or own.position.y < 0.0 or own.end.x > vs.x or own.end.y > _ctl._volley_bar.global_position.y + 28.0:
 		return "%s: my own ship %s is not whole over the rows at %.0f" % [where, own, _ctl._volley_bar.global_position.y]
+	for b: Rect2 in _ctl._markers._brackets:
+		if b.has_point(p) and Engine.get_process_frames() - Clarity.danger_plate_frame <= 2 and b.intersects(Clarity.danger_plate):
+			return "%s: the plate %s lies on his corners %s" % [where, Clarity.danger_plate, b]
+		if b.has_point(p) and b.intersects(Rect2(360, 148, 560, 66)):   # INCOMING at its widest
+			return "%s: INCOMING would lie on his corners %s" % [where, b]
 	return ""
 
 
