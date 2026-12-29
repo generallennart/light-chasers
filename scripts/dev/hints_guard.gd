@@ -8357,7 +8357,7 @@ func _tractor_jump() -> String:
 		["rest_short", {"rest": 14.0, "note": "", "charge": 0.0, "v": Vector3.ZERO}, "", ["no tractor takes you for 14 s"], true, false],
 		["held_no_jump", {"rest": 0.0, "hold": key}, "", ["The Vanguard's tractor holds you · free in "], true, true],
 		["drive", {"hold": "", "note": "", "wait": 1.0}, "", [], false, false],
-		["drive_hit", {"note": JumpPlate.LOST + "the jump drive was hit"}, "", ["JUMP STOPPED", "your jump drive was hit"], false, true]]
+		["drive_hit", {"note": JumpPlate.LOST + "the jump drive was hit"}, "", ["JUMP STOPPED", "your drive was hit"], false, true]]
 	for c: Array in cases:
 		for k: String in c[1]:
 			st[k] = c[1][k]

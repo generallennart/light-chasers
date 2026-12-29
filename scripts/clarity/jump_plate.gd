@@ -174,7 +174,7 @@ func _state(s: Node, delta: float) -> Dictionary:
 	elif "tractor" in note or "hook" in note or "spike" in note:
 		return {}   # it has let go: the key row offers the jump again
 	elif FirstBreak.can_leave(s, arena):
-		return {"title": "JUMP STOPPED", "key": "", "sub": why + " · {HOLD %s} starts it again" % Keybinds.label("jump").to_upper(), "small": false, "red": true}
+		return {"title": "JUMP STOPPED", "key": "", "sub": "your drive was hit · {HOLD %s} again" % Keybinds.label("jump").to_upper(), "small": false, "red": true}
 	return {"title": "JUMP STOPPED" if big else "JUMP STOPPED · " + why, "key": "", "sub": why if big else "", "small": not big, "red": true}
 
 
