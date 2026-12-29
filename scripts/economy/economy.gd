@@ -964,10 +964,10 @@ func bill_of(d: Dictionary) -> Dictionary:
 func quote_bill(team: int, bill: Dictionary) -> Dictionary:
 	var plan := _plan_bill(team, bill.parts)
 	return {"have": team_refined(team), "value": bill.value, "time": EconDefs.print_time(bill.value), "cost": bill.cost.duplicate(),
-		"ghosts": plan.ghosts.size(), "ok": plan.ok, "full": plan.ghosts.is_empty() and plan.ok}
+		"ghosts": plan.ghosts.size(), "later": plan.later, "ok": plan.ok, "full": plan.ghosts.is_empty() and plan.ok}
 
 
-## [[cell index or -1 for a door, cost, critical?]], in the order they are paid.
+## [[cell index or -1 for a door, cost, critical?, part]], in the order they are paid.
 func _bill_parts(d: Dictionary) -> Array:
 	var order := []
 	var free_hatch := true   # as in EconDefs.design_cost, or the price shown would not be enough
@@ -988,24 +988,28 @@ func _bill_parts(d: Dictionary) -> Array:
 			crit += 1
 	for n in Doorways.of_design(d).size():
 		order.insert(crit, -1 - n)
-	return order.map(func(i): return [-1, EconDefs.part_cost("door"), true] if i < 0 else [i, _part_cost_full(d.cells[i][0]), d.cells[i][0] in EconDefs.CRITICAL])
+	return order.map(func(i): return [-1, EconDefs.part_cost("door"), true, ""] if i < 0 else [i, _part_cost_full(d.cells[i][0]), d.cells[i][0] in EconDefs.CRITICAL, d.cells[i][0]])
 
 
-## Which parts the team can pay, critical ones first. ok = false when even the
+## Which parts the team can pay, critical ones first. The yard prints them in
+## this order and waits at the first it cannot pay, so nothing after that one
+## stands on a ship launched now. ok = false when even the
 ## helm, reactor and thrusters are out of reach.
 func _plan_bill(team: int, parts: Array) -> Dictionary:
 	var have := team_refined(team)
 	var ghosts := []
+	var later := []
 	var ok := true
 	for p: Array in parts:
-		if can_pay(have, p[1]):
+		if ghosts.is_empty() and ok and can_pay(have, p[1]):
 			for m in p[1]:
 				have[m] -= p[1][m]
 			continue
 		if p[0] >= 0:
 			ghosts.append(p[0])
+			later.append(p[3])
 		ok = ok and not p[2]
-	return {"ghosts": ghosts, "ok": ok}
+	return {"ghosts": ghosts, "ok": ok, "later": later}
 
 
 ## Client or host: ask the team's yard to print a design (every PRINT button

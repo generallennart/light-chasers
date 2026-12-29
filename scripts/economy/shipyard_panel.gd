@@ -639,6 +639,8 @@ func _draw_detail(r: Rect2, team: int) -> void:
 	for m in f.lacks:
 		_t(Vector2(r.position.x + 12, y + 8), "! " + m, WARN, 13)
 		y += 18
+	if q.ok and not q.full and EconDefs.later_what(q) != "":
+		y = _wrap(Vector2(r.position.x + 12, y + 8), "Comes later: %s." % EconDefs.later_what(q), r.size.x - 24, WARN, 12) + 4
 	# Buying what is missing goes before the ship's description when both don't fit.
 	var no_ship: bool = f.base
 	var rest_h := _draw_rest(r, team, selected, {} if no_ship else cost, y)

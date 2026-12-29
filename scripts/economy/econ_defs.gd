@@ -370,11 +370,32 @@ static func draw_sign(on: CanvasItem, at: Vector2, m: String, size: float) -> vo
 ## went up when a big room went out and ten bits of corridor filled the hole.
 static func later(q: Dictionary) -> String:
 	var share := 1.0 - paid_share(q)
-	for w in [[0.07, "a few small parts come later"], [0.18, "about a tenth comes later"], [0.29, "about a quarter comes later"], [0.41, "about a third comes later"],
-			[0.58, "about half comes later"], [0.71, "about two thirds come later"]]:
+	for w in LATER:
 		if share < w[0]:
 			return w[1]
-	return "most of it comes later"
+	return LATER[-1][1]
+
+
+## Up to this share of the price: these words (vision, 29 Dec).
+const LATER := [[0.1, "a few parts come later"], [0.3, "about a quarter comes later"], [0.42, "about a third comes later"],
+	[0.6, "about half comes later"], [1.01, "most of it comes later"]]
+
+
+## What of it you would miss, guns first: "Heavy laser M, O2 generator, Control
+## room and more". Corridor, plates and stores have no name here.
+static func later_what(q: Dictionary, most := 3) -> String:
+	var rank := func(t: String) -> int:
+		if Defs.MODULES[t].has("weapon"):
+			return 0
+		return ["o2", "shield", "jump", "control", "medbay"].find(Defs.family(t)) + 1 if Defs.family(t) in ["o2", "shield", "jump", "control", "medbay"] else 9
+	var n := {}
+	for t: String in q.get("later", []):
+		if not Defs.family(t) in ["hull", "armor", "cargo", "spikes"]:
+			n[t] = n.get(t, 0) + 1
+	var kinds: Array = n.keys()
+	kinds.sort_custom(func(a, b): return rank.call(a) < rank.call(b))
+	var said := kinds.slice(0, most).map(func(t): return ("%d " % n[t] if n[t] > 1 else "") + DesignLib._plain(t))
+	return ", ".join(said) + (" and more" if kinds.size() > most else "")
 
 
 ## 0..1: the part of a price (Economy.quote) that lies in the store.

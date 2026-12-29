@@ -334,7 +334,6 @@ var _seat_buttons: Dictionary = {}
 var _facing_buttons: Dictionary = {}
 var _mirror_box: CheckBox
 var _mirror_fb_box: CheckBox
-var _learn_btn: Button
 var _auto_box: CheckBox
 var _ghost_box: CheckBox
 var _all_box: CheckBox
@@ -1238,12 +1237,9 @@ func _mirror_fb_of(p: Vector3i, sz := Vector3i.ONE) -> Vector3i:
 ## The front/back mirror sits under More tools: while it is on, the Mirror
 ## button you always see says so (first-timer run on two decks, 29 Dec).
 func _name_mirror() -> void:
-	if _mirror_box == null or _more_btn == null:
+	if _mirror_box == null:
 		return
 	_mirror_box.text = "Mirror (M)" if not mirror_fb else ("Mirror + front/back" if mirror else "Only front/back (N)")
-	# The row must not grow a second line: the ship would jump under the mouse.
-	_more_btn.text = "More" if mirror_fb else "More tools"
-	_learn_btn.text = "Learn" if mirror_fb else "Learn (F1)"
 
 
 ## All anchors a placement at p makes under the symmetry settings, each with
@@ -1679,7 +1675,7 @@ func _cursor_card(ed: Control, font: Font) -> void:
 			held.append("fired by " + DesignLib.SEAT_NAMES.get(seat, "").to_lower())
 		if ghost_brush:
 			held.append("as a ghost (planned, not built)")
-		if mirror or mirror_fb:
+		if (mirror or mirror_fb) and why == "":
 			held.append("mirror on")
 		if not held.is_empty():
 			rows.append([", ".join(held).capitalize().substr(0, 1) + ", ".join(held).substr(1), Color(1, 1, 1, 0.75), 13, ""])
@@ -1726,8 +1722,6 @@ func _cursor_card(ed: Control, font: Font) -> void:
 			rows.append(["Grey skin wraps the ship by itself: build over it freely.", Color(0.8, 0.84, 0.9), 13, ""])
 	elif keep.size == Vector2.ZERO:
 		keep = _view_rect(_hover)
-		if _hand_empty:
-			rows.append(["Your hand is empty: pick a part on the left.", Color(1, 1, 1, 0.8), 13, ""])
 	var level := _above_below(_hover) if view_axis == 0 and not door_mode else ""
 	if level != "":
 		rows.append([level, Color(1, 1, 1, 0.85), 13, ""])
@@ -1907,9 +1901,7 @@ func _place(p: Vector3i) -> void:
 	var f := _way(p)
 	var why := _why_not(p, sz, f)
 	if why != "":
-		_refused = p
-		var w := why.trim_prefix("X  ")
-		_say(w[0].to_upper() + w.substr(1) + ("" if w.ends_with(".") else "."))
+		_refused = p   # the plate beside it says why; not a second time below the grid
 		_sfx("build_invalid")
 		return
 	_sfx("build_place")
@@ -1953,7 +1945,7 @@ func _place(p: Vector3i) -> void:
 			(" Fired by: %s." % DesignLib.SEAT_NAMES.get(s, "").to_lower()) if DesignLib.is_weapon(tool) else ""] + way_up)
 		if auto_skin and not _skin_told:
 			_skin_told = true
-			_say(_status.tooltip_text + " The grey armour around it is laid by itself (Skin, under More tools).")
+			_say(_status.tooltip_text + " The grey armour around it is laid by itself (Skin, under More).")
 
 
 ## A room was taken out and nothing stands there yet: until the next part goes
@@ -2066,7 +2058,7 @@ func _new_zone() -> String:
 ## Shift+drag: fill (or clear) a rectangle on this deck, part by part.
 func _fill_rect(a: Vector3i, b: Vector3i, add: bool) -> void:
 	if add and _hand_empty:
-		_no("Your hand is empty: pick a part on the left.")
+		_no(EMPTY_HAND)
 		return
 	if add and array_view.kit:
 		array_view.kit_place(a)
@@ -2794,7 +2786,7 @@ func _paint_at(p: Vector3i, add: bool) -> void:
 		return
 	_last_painted = p
 	if add and _hand_empty:
-		_no("Your hand is empty: pick a part on the left.")
+		_no(EMPTY_HAND)
 		return
 	if add:
 		var f := _way(p)
@@ -3229,6 +3221,9 @@ func _focus() -> void:
 
 
 ## mouse is in the editor's own coordinates.
+const EMPTY_HAND := "Your hand is empty: pick a part on the left."
+
+
 func _update_hover(mouse: Vector2) -> void:
 	_hover_ok = false
 	if _ed and Rect2(Vector2.ZERO, _ed.size).has_point(mouse):
@@ -3242,6 +3237,8 @@ func _update_hover(mouse: Vector2) -> void:
 			if p != _refused:
 				_refused = Vector3i(999, 999, 999)
 			_hover_ok = true
+			if _hand_empty and not door_mode and not _owner.has(p) and _ed_drag == 0 and _status and _status.text != EMPTY_HAND:
+				_say(EMPTY_HAND)   # under the grid: a plate here lay over the ship
 			if _refused_at != null and _refused_at != p:
 				_say("")   # it was about the cell you left
 			_hover_door = _door_spot(p, g - Vector2(p.x, p.z)) if door_mode and view_axis == 0 else null
@@ -3879,7 +3876,7 @@ func _build_ui() -> void:
 	_layer_label.visible = false
 	tbox.add_child(_layer_label)
 	_mirror_box = _check(tbox2, "Mirror (M)", mirror, func(on): mirror = on; _name_mirror(); _rebuild(); _say("Mirror on: everything you place gets a copy on the other side." if on else "Mirror off: parts go only where you click."))
-	_mirror_box.tooltip_text = "Mirror left / right: everything you place gets a copy on the other side."
+	_mirror_box.tooltip_text = "M: mirror left / right, everything you place gets a copy on the other side.\nN: mirror front / back, a copy at the other end."
 	_door_box = _check(tbox2, "Doors (D)", door_mode, func(on):
 		door_mode = on
 		_hover_door = null
@@ -3899,14 +3896,13 @@ func _build_ui() -> void:
 	_more_btn = Button.new()
 	_more_btn.toggle_mode = true
 	_more_btn.button_pressed = more_tools
-	_more_btn.text = "More tools"
+	_more_btn.text = "More"   # short, and always the same: beside "Mirror + front/back" the row must not grow a second line
 	_more_btn.tooltip_text = "How you look at the ship, helpers that build along with you, and planned parts."
 	_more_btn.toggled.connect(func(on): more_tools = on; _more_row.visible = on; _refit_after_layout.call_deferred())
 	tbox2.add_child(_more_btn)
 	var learn := Button.new()
-	_learn_btn = learn
-	learn.text = "Learn (F1)"
-	learn.tooltip_text = "Everything the builder shows on one screen, and the 3-minute guided build (Build School)."
+	learn.text = "Learn"
+	learn.tooltip_text = "F1. Everything the builder shows on one screen, and the 3-minute guided build (Build School)."
 	learn.add_theme_color_override("font_color", Color("8ccbff"))
 	learn.pressed.connect(_open_glance)
 	tbox2.add_child(learn)
@@ -7291,7 +7287,7 @@ func _show_price() -> void:
 				all.append("[color=#%s]! %s of %s %s[/color]" % [ERR.to_html(false), Items.num(has), Items.num(roundf(q.cost[m])), Items.label(m)])
 	var state := []
 	if not q.full:
-		state.append("FLIES NOW, %s" % EconDefs.later(q) if q.ok else "NEED MORE MATERIALS")
+		state.append("FLIES NOW, %s%s" % [EconDefs.later(q), (": " + EconDefs.later_what(q)) if EconDefs.later_what(q) != "" else ""] if q.ok else "NEED MORE MATERIALS")
 	var loose := DesignLib.loose_count(d)
 	if loose > 0:
 		state.append("%d PART%s NOT ATTACHED: not printed" % [loose, "" if loose == 1 else "S"])
@@ -8388,6 +8384,21 @@ func _selftest_reading(fails: Array) -> void:
 	var cut := _checks.get_parsed_text()
 	if _issues.is_empty() or _issues.any(func(it): return cut.contains(it.text)) or not cut.contains(_issues[0].tag):
 		fails.append("a room out, nothing in yet: the checks say %s" % cut)
+	var stop: int = _issues.map(func(it): return it.sev).find(DesignLib.STOP)
+	if stop < 0 or not _checks.text.is_empty() and not _checks.get_parsed_text().contains(_issues[stop].tag):
+		fails.append("a STOP lost its title in the middle of a swap")
+	# The next part opens the text, and so does a click on a title.
+	_set_tool("medbay_s")
+	_hand_empty = false
+	mirror = false
+	_place(room)
+	_refresh_info_now()
+	if _mid_swap or (not _issues.is_empty() and not _checks.get_parsed_text().contains(_issues[0].text)):
+		fails.append("the next part is in and the checks still show only titles")
+	_do_undo()
+	_remove(room)
+	_refresh_info_now()
+	mirror = true
 	_on_check_meta("go:0")
 	if not _checks.get_parsed_text().contains(_issues[0].text):
 		fails.append("a click on a title does not open the text")
@@ -8407,7 +8418,7 @@ func _selftest_reading(fails: Array) -> void:
 	_mirror_fb_box.button_pressed = false
 	if _mirror_box.text != "Mirror (M)":
 		fails.append("the Mirror button reads '%s' with front/back off" % _mirror_box.text)
-	for w in [[0.5, "half"], [0.02, "few"], [0.33, "third"], [0.95, "most"]]:
+	for w in [[0.01, "few"], [0.099, "few"], [0.101, "quarter"], [0.299, "quarter"], [0.301, "third"], [0.38, "third"], [0.419, "third"], [0.421, "half"], [0.599, "half"], [0.601, "most"], [1.0, "most"]]:
 		if not EconDefs.later({"cost": {"ferrite": 100.0}, "have": {"ferrite": 100.0 * (1.0 - w[0])}}).contains(w[1]):
 			fails.append("%.2f of the price does not say %s" % w)
 
