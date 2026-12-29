@@ -10,10 +10,13 @@ extends Node
 ## still pushes and letting go does not. It works the same on every client.
 
 ## Knobs (dB at your ear, before the file's own level).
-const HUM_SEAT := -33.0      # at a seat; -80 turns the hum off
-const HUM_FOOT := -26.0      # on foot: the same hum, fuller
+## Rest about -40 LUFS at a seat, cruise and on foot about -36 (vision, 29 Dec): the volume
+## that suits a fight must not leave quiet flight empty. No louder: it is no music.
+const HUM_SEAT := -27.0      # at a seat; -80 turns the hum off
+const ROOM := -7.0           # hum and cruise, while a sound that carries a count is heard (Sfx.COUNTS)
+const HUM_FOOT := -22.0      # on foot: the same hum, fuller
 const DRIVE := -20.0         # full push
-const CRUISE := -24.0        # steady, only the dark burner
+const CRUISE := -20.0        # steady, only the dark burner
 # Its pitch tells the pace: a cruise that dust or a cloud holds back sinks (vision, 29 Dec).
 const PACE_FULL := 0.9       # as fast as this cruise has been
 const PACE_SLOW := 0.76      # a third of that and less: three semitones, slower but not failing
@@ -38,6 +41,7 @@ var _want := 0.0
 var _top := 1.0              # hardest push seen on this ship, m/s2
 var _duck := 0.0
 var _hum := -80.0
+var _room := 0.0
 var _cruise_top := 1.0       # m/s, the fastest of this cruise
 var pace := PACE_FULL        # (dev tools read it)
 var _t := 0.0
@@ -66,7 +70,8 @@ func _process(delta: float) -> void:
 	var foot: bool = int(arena.crew.get(multiplayer.get_unique_id(), {}).get("walk", 0)) != 0 or arena.has_meta("snd_foot")   # the meta: dev clips
 	var cruising: bool = s != null and s.cruise_state == 2
 	var side := _duck + (FOOT if foot else 0.0)
-	var low := CRUISE if cruising else DRIVE + linear_to_db(maxf(push, 0.0001))
+	_room = move_toward(_room, ROOM if Sfx.counting() else 0.0, delta * (30.0 if Sfx.counting() else 3.0))
+	var low := CRUISE + _room if cruising else DRIVE + linear_to_db(maxf(push, 0.0001))
 	if not cruising:
 		_cruise_top = 1.0
 		pace = PACE_FULL
@@ -81,7 +86,7 @@ func _process(delta: float) -> void:
 	_t += delta
 	var on: bool = s != null and s.has_power()
 	_hum = move_toward(_hum, (HUM_FOOT if foot else HUM_SEAT) if on else -80.0, delta * (30.0 if on else 45.0))
-	_play("ship_hum_loop", _hum + _duck + 1.5 * sin(_t * 0.9) + sin(_t * 0.37), 1.0 + 0.012 * sin(_t * 0.23), delta)
+	_play("ship_hum_loop", _hum + _room + _duck + 1.5 * sin(_t * 0.9) + sin(_t * 0.37), 1.0 + 0.012 * sin(_t * 0.23), delta)
 
 
 ## How hard the ship pushes, 0 to 1 of the hardest it has pushed so far.
@@ -119,7 +124,7 @@ func _play(snd: String, db: float, pitch: float, _delta: float) -> void:
 	if p == null:
 		p = AudioStreamPlayer.new()
 		p.stream = Sfx.stream(snd)
-		p.bus = Sfx.cat_bus("crew", Sfx.BUS_IN)
+		p.bus = Sfx.cat_bus("hum", Sfx.BUS_IN)   # a slider of its own
 		p.volume_db = -60.0
 		add_child(p)
 		_p[snd] = p
