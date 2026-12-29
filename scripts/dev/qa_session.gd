@@ -10860,6 +10860,7 @@ func _adealt() -> Dictionary:
 
 ## --qa-scene=wayto --qa-to=NAME [--qa-straight]: from the gate of that system to
 ## the enemy Outpost there, along CLEAR WAY or straight, and what holds the cruise.
+## --qa-to=home --qa-out [--qa-up=9]: the other way, from so many km over home to the gate.
 func scene_wayto() -> void:
 	get_window().size = Vector2i(1280, 720)
 	var gx = arena.galaxy
@@ -10875,7 +10876,12 @@ func scene_wayto() -> void:
 		goal = _base_of(int(me().team))
 		to = goal.system
 	var g: Vector3 = gx.system(to).jumps.values()[int(_qa_opt("gate", "0"))]
-	var s = await scene_ship(_qa_opt("ship", "Ranger"), to, g * 0.99, gx.local_of(goal.global_position))
+	var end: Vector3 = goal.global_position
+	var from: Vector3 = g * 0.99
+	if "--qa-out" in OS.get_cmdline_user_args():   # from beside home, --qa-up=KM over it, to the gate
+		from = gx.local_of(goal.global_position) + Vector3(0, float(_qa_opt("up", "0")) * 1000.0 + goal.radius + 300.0, 0)
+		end = gx.to_world(to, g)
+	var s = await scene_ship(_qa_opt("ship", "Ranger"), to, from, gx.local_of(end))
 	stock_ship(s)
 	var sd: Dictionary = gx.system(to)
 	qa("wayto_sys", {"name": sd.name, "type": sd.type, "radius_km": roundi(GalaxyGen.radius_of(sd) / 1000.0), "features": sd.features.map(func(f): return str(f.keys()).left(120)).slice(0, 12), "clouds": str(sd.get("clouds", sd.get("nebulae", []))).left(600)})
@@ -10888,7 +10894,7 @@ func scene_wayto() -> void:
 	var fog := 0.0
 	var was := ""
 	key(KEY_W, true)
-	while now_s() - t0 < 500.0 and is_instance_valid(s) and s.alive and s.global_position.distance_to(goal.global_position) > 3000.0:
+	while now_s() - t0 < 500.0 and is_instance_valid(s) and s.alive and s.global_position.distance_to(end) > 3000.0:
 		if "--qa-fine" in OS.get_cmdline_user_args() and Engine.get_process_frames() % 60 == 0 and s.cruise:
 			var lo: Vector3 = s.global_position - sd.offset
 			qa("wayto_fine", {"fog": GalaxyGen.cloud_at(sd, lo), "wind": Phenomena.in_shell_wind(sd, lo), "fight": ShipSystems.in_fight(s, arena), "crawl_t": snappedf(ClearWay._crawl_t, 0.1), "k": ClearWay.kind, "no": ClearWay.no_way, "line": ClearWay.crawl_line(), "act": ClearWay.active, "paper": ClearWay._paper.size(), "v": roundi(s.velocity.length())})
@@ -10903,7 +10909,7 @@ func scene_wayto() -> void:
 			await wait(1.0)
 			await shot("way_%d" % plates.size())
 			qa("wayto_plate", {"plate": ClearWay.plate(), "words": _screen_words()})
-		cruise_toward(goal.global_position if "--qa-straight" in OS.get_cmdline_user_args() else nav_to(goal.global_position))
+		cruise_toward(end if "--qa-straight" in OS.get_cmdline_user_args() else nav_to(end))
 		await get_tree().physics_frame
 		var l: Vector3 = s.global_position - sd.offset
 		var why: String = str(gx.phenomena.shadow_why(s.global_position, to))
@@ -10952,8 +10958,8 @@ func scene_wayto() -> void:
 		if now_s() - last > 10.0 or why != was:
 			last = now_s()
 			was = why
-			qa("wayto", {"cw": [ClearWay.kind, ClearWay.active, ClearWay.no_way, ClearWay.crawl_line(), ClearWay.why(gx, s), Engine.get_process_frames()], "s": roundi(now_s() - t0), "km": roundi(s.global_position.distance_to(goal.global_position) / 1000.0), "v": roundi(s.velocity.length()), "why": why, "wp_m": roundi(s.global_position.distance_to(nav_to(goal.global_position))), "note": s.jump_note, "state": s.cruise_state, "arrow": ClearWay.active, "arrow_km": roundi(ClearWay.point.distance_to(s.global_position) / 1000.0) if ClearWay.active else -1, "kind_of": str(ClearWay.kind), "screen": _screen_words().filter(func(w): return "CLOUD" in w.to_upper() or "WAY" in w or "CRUISE" in w.to_upper() or "SLOW" in w.to_upper())})
-	qa("wayto_end", {"secs": roundi(now_s() - t0), "km_left": roundi(s.global_position.distance_to(goal.global_position) / 1000.0), "slow_s": held, "type": sd.type})
+			qa("wayto", {"cw": [ClearWay.kind, ClearWay.active, ClearWay.no_way, ClearWay.crawl_line(), ClearWay.why(gx, s), Engine.get_process_frames()], "s": roundi(now_s() - t0), "km": roundi(s.global_position.distance_to(end) / 1000.0), "v": roundi(s.velocity.length()), "why": why, "wp_m": roundi(s.global_position.distance_to(nav_to(end))), "note": s.jump_note, "state": s.cruise_state, "arrow": ClearWay.active, "arrow_km": roundi(ClearWay.point.distance_to(s.global_position) / 1000.0) if ClearWay.active else -1, "kind_of": str(ClearWay.kind), "screen": _screen_words().filter(func(w): return "CLOUD" in w.to_upper() or "WAY" in w or "CRUISE" in w.to_upper() or "SLOW" in w.to_upper())})
+	qa("wayto_end", {"secs": roundi(now_s() - t0), "km_left": roundi(s.global_position.distance_to(end) / 1000.0), "slow_s": held, "type": sd.type})
 
 
 ## --qa-scene=cloudmap --qa-to=NAME: how much of each way gate to gate and gate to
@@ -12122,6 +12128,8 @@ func scene_finds() -> void:
 		key(KEY_W, true)
 		var t0 := now_s()
 		var least := INF
+		var fast := 0.0
+		var blows := []
 		while now_s() - t0 < 40.0 and s.alive:
 			if s.global_position.distance_to(goal) > 40.0:
 				steer_to(goal)
@@ -12130,12 +12138,16 @@ func scene_finds() -> void:
 			if d > least + 60.0:
 				break
 			least = minf(least, d)
+			fast = maxf(fast, s.velocity.length())
+			var harm := str(s.get_meta("last_harm", ""))
+			if harm != "" and not harm in blows:
+				blows.append(harm)
 		key(KEY_W, false)
 		var lost := []
 		for i in s.hp.size():
 			if s.hp[i] < hp0[i] - 0.5:
 				lost.append("%s %d of %d" % [s.types[i], roundi(maxf(s.hp[i], 0.0)), roundi(hp0[i])])
-		qa("find_ram", {"n": n, "nearest": roundi(least), "hull": snappedf(s.health_fraction(), 0.01) if s.alive else 0.0, "lost": lost, "harm": str(s.get_meta("last_harm", ""))})
+		qa("find_ram", {"what": q[0], "top": roundi(fast), "blows": blows, "n": n, "nearest": roundi(least), "hull": snappedf(s.health_fraction(), 0.01) if s.alive else 0.0, "lost": lost, "harm": str(s.get_meta("last_harm", ""))})
 		await shot("find%d_after" % n)
 
 
@@ -12152,3 +12164,112 @@ func scene_hullmake() -> void:
 				else:
 					n.free()
 			qa("hullmake", {"ship": d, "of": 12, "nothing": bad})
+
+
+## --qa-scene=pointw [--qa-ships=Dart,Ranger]: once round a rock with W, a step aside
+## with E (from rest and with W held), and a ram dodged with SHIFT and E. All by keys.
+func scene_pointw() -> void:
+	get_window().size = Vector2i(1280, 720)
+	var home: int = _base_of(int(me().team)).system
+	var sy: Dictionary = arena.galaxy.system(home)
+	var pick := -1
+	var clear := 0.0
+	for i in arena.rocks.size():
+		var r: float = arena.rocks[i][1]
+		if int(arena.economy.rock_info[i].get("system", -1)) != home or r < 9.0 or r > 90.0:
+			continue
+		var room := INF
+		for k in arena.rocks.size():
+			if k != i:
+				room = minf(room, arena.rocks[i][0].distance_to(arena.rocks[k][0]) - r - arena.rocks[k][1])
+		if room > clear:
+			clear = room
+			pick = i
+	qa("pointw_rock", {"r": roundi(arena.rocks[pick][1]), "room": roundi(clear)})
+	var legs := _qa_opt("legs", "round,step,ram")
+	for n in _qa_opt("ships", "Dart,Ranger,Wayfarer").split(","):
+		var c: Vector3 = arena.rocks[pick][0]
+		var big: float = arena.rocks[pick][1]
+		var s = await scene_ship(n, home, c - sy.offset + Vector3(big + 300.0, 0, 0), c - sy.offset)
+		stock_ship(s)
+		var lane: float = big + s.radius + 35.0
+		var t0 := now_s()
+		var near := INF
+		var wide := 0.0
+		var gone := 0.0
+		var last := 0.0
+		var worst := 0.0
+		key(KEY_W, true)
+		while now_s() - t0 < 180.0 and gone < TAU + 0.5 and s.alive and "round" in legs:
+			var o: Vector3 = s.global_position - c
+			var ang := atan2(o.z, o.x)
+			if o.length() < lane * 1.6:
+				gone += absf(wrapf(ang - last, -PI, PI))
+				wide = maxf(wide, o.length() - big - s.radius)
+				worst = maxf(worst, rad_to_deg(s.velocity.angle_to(-s.global_basis.z)) if s.velocity.length() > 3.0 else 0.0)
+			last = ang
+			near = minf(near, o.length() - big - s.radius)
+			steer_to(c + Vector3(cos(ang + 0.7), 0, sin(ang + 0.7)) * lane)
+			key(KEY_W, nose_error_to(c + Vector3(cos(ang + 0.7), 0, sin(ang + 0.7)) * lane) < 60.0)
+			await get_tree().physics_frame
+		key(KEY_W, false)
+		qa("pointw_round", {"ship": n, "s": roundi(now_s() - t0), "round": snappedf(gone / TAU, 0.01), "lane": roundi(lane - big - s.radius), "nearest": roundi(near), "widest": roundi(wide), "way_off_nose": roundi(worst), "hull": snappedf(s.health_fraction(), 0.01), "harm": str(s.get_meta("last_harm", ""))})
+		var at: Vector3 = sy.jumps.values()[0] * 0.8 + Vector3(0, 9000, 0)
+		for with_w in ([false, true] if "step" in legs else []):
+			s = await scene_ship(n, home, at, at + Vector3(0, 0, -1000))
+			stock_ship(s)
+			await wait(1.0)
+			if with_w:
+				key(KEY_W, true)
+				await wait(12.0)
+			var w0 := now_s()
+			while now_s() - w0 < 2.0:   # a real hand on the mouse: the nose never stands quite on the aim
+				steer_to(s.global_position + Vector3(120, 60, -1000))
+				await get_tree().physics_frame
+			var from: Vector3 = s.global_position
+			var b0: Basis = s.global_basis
+			key(KEY_E, true)
+			await wait(4.0)
+			key(KEY_E, false)
+			var v1: Vector3 = b0.inverse() * s.velocity
+			var d1: Vector3 = b0.inverse() * (s.global_position - from)
+			await wait(4.0)
+			var v2: Vector3 = b0.inverse() * s.velocity
+			key(KEY_W, false)
+			qa("pointw_step", {"ship": n, "W": with_w, "after_4s": {"side_m": roundi(maxf(absf(d1.x), absf(d1.y))), "ahead_m": roundi(-d1.z), "v": str(v1.snappedf(0.1))}, "4s_later": str(v2.snappedf(0.1))})
+			at += Vector3(0, 2500, 0)
+		var hits := []
+		for k in (6 if "ram" in legs else 0):
+			s = await scene_ship(n, home, at, at + Vector3(0, 0, -1000))
+			stock_ship(s)
+			var foe: Node = arena.ships[arena.spawn_design(1 - int(me().team), "Ranger", s.global_position + Vector3(20.0 * (k - 2.5), 0, -260.0), PI, 0, DesignLib.get_design("Ranger"), home)]
+			key(KEY_W, true)
+			await wait(3.0)
+			foe.global_position = s.global_position + Vector3(12.0 * (k - 2.5), 0, -240.0)
+			var way: Vector3 = (s.global_position - foe.global_position).normalized()
+			var t1 := now_s()
+			var gap := INF
+			var keyed := false
+			while now_s() - t1 < 14.0 and s.alive and is_instance_valid(foe):
+				if not keyed and now_s() - t1 > 1.0:
+					keyed = true
+					key(KEY_SHIFT, true)
+					key(KEY_W, true)
+				if keyed:   # there is no key for a step to the side: I turn away across its way and boost
+					steer_to(s.global_position + Vector3(1000.0 * (1.0 if k % 2 == 0 else -1.0), 0, 0))
+				var to: Vector3 = (s.global_position + s.velocity * 0.8 - foe.global_position).normalized()
+				if way.dot(s.global_position - foe.global_position) > 0.0:   # it steers as a heavy ship can: 8 degrees a second
+					way = way.slerp(to, clampf(deg_to_rad(8.0) * get_physics_process_delta_time() / maxf(way.angle_to(to), 0.001), 0.0, 1.0)).normalized()
+				foe.velocity = way * 24.0
+				foe.global_basis = Basis.looking_at(way, Vector3.UP)
+				await get_tree().physics_frame
+				if is_instance_valid(foe):
+					gap = minf(gap, s.global_position.distance_to(foe.global_position) - s.radius - foe.radius)
+			for q in [KEY_SHIFT, KEY_E, KEY_W]:
+				key(q, false)
+			hits.append("hit" if "ram" in str(s.get_meta("last_harm", "")) else "past, %d m" % roundi(gap))
+			if is_instance_valid(foe):
+				foe.queue_free()
+				arena.ships.erase(foe.ship_id)
+			at += Vector3(0, 2500, 0)
+		qa("pointw_ram", {"ship": n, "rams": hits})
