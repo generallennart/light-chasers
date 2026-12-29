@@ -3460,6 +3460,10 @@ func _ship_ready() -> String:
 	_ctl.alone_said[_me.ship_id] = true
 	_ctl.plates.waiting.clear()
 	_ctl.plates.drop(Objectives.WIN)
+	for _k in 80:   # YOU ARE: PILOT, right after the start, has its turn first
+		if _ctl.plates.now.is_empty():
+			break
+		await _wait(0.1)
 	for way in ["page", "helm"]:
 		econ.prints.clear()
 		econ.set_materials(yard, {"ferrite": 3000.0, "volatiles": 900.0})
