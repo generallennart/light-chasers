@@ -30,6 +30,8 @@ static func mark(s: Node, i: int) -> void:
 		e = HoleEdge.new()
 		e.name = "HoleEdge"
 		e.ship = s
+		# Lost while somebody walks in the opened ship: only the window outside sees it.
+		e.layers = Clarity.LAYER_OUTSIDE if s.get("_cutaway") != null and s._cutaway != -999 else 1
 		s.set_meta("hole_edge", e)
 		s.add_child(e)
 	if s.part_gone(i) != e._born.has(i):
@@ -44,7 +46,7 @@ static func mark(s: Node, i: int) -> void:
 ## One torn wall by itself, for the loading cover to draw once (FxWarm).
 static func sample() -> HoleEdge:
 	var e := HoleEdge.new()
-	e._show([[Transform3D.IDENTITY, 0.0]])
+	e._show([[Transform3D.IDENTITY, 0.0, 15, 15]])
 	e.set_process(false)
 	return e
 
@@ -74,7 +76,7 @@ func _process(delta: float) -> void:
 
 func _build() -> void:
 	var unit: float = ship.CELL
-	var walls: Array = []   # [transform, born]
+	var walls: Array = []   # [transform, born, its torn edges, where it ends]
 	var holes: Array = []   # Vector4: middle and reach of the soot, ship space
 	for i: int in _born:
 		for c: Vector3i in ship.cells_of(i):
@@ -84,7 +86,8 @@ func _build() -> void:
 				if j < 0 or j == i or ship.ghost[j]:
 					continue
 				open = true
-				walls.append([_wall(c + w, -w, j, unit), _born[i]])
+				var t := _wall(c + w, -w, j, unit)
+				walls.append([t, _born[i], _rim(c, w, t.basis), _ends(c, w, t.basis)])
 			if open:
 				var p := Vector3(c) * unit
 				holes.append(Vector4(p.x, p.y, p.z, SOOT * unit))
@@ -101,8 +104,45 @@ func _show(walls: Array) -> void:
 	mm.instance_count = count
 	for k in count:
 		mm.set_instance_transform(k, walls[k][0])
-		mm.set_instance_custom_data(k, Color(walls[k][1], 0, 0, 0))
+		mm.set_instance_custom_data(k, Color(walls[k][1], walls[k][2], fposmod(k * 0.618, 1.0), walls[k][3]))
 	multimesh = mm
+
+
+## Is there still a part in that cell?
+func _stands(c: Vector3i) -> bool:
+	var j: int = ship.cell_owner.get(c, -1)
+	return j >= 0 and not ship.part_gone(j) and not ship.ghost[j]
+
+
+## Which of a wall's four edges are the hole's own rim (one bit each, in the
+## order of _make_sheet). Where the same wall goes on in the next cell, or
+## meets another one in a corner, the steel is not torn: a lost gun of nine
+## cells is one hole, not nine (29 Dec).
+func _rim(c: Vector3i, w: Vector3i, b: Basis) -> int:
+	return _edges(b, func(d: Vector3i) -> bool: return not _stands(c + d) and not _goes_on(c + d, w))
+
+
+## Which edges the wall ends at, torn or in a corner: only there broken beams
+## stick out. The middle stays open: a person goes in through it (vision, 29 Dec).
+func _ends(c: Vector3i, w: Vector3i, b: Basis) -> int:
+	return _edges(b, func(d: Vector3i) -> bool: return not _goes_on(c + d, w))
+
+
+func _edges(b: Basis, yes: Callable) -> int:
+	var bits := 0
+	var ways := [-b.y, b.x, b.y, -b.x]
+	for e in 4:
+		if yes.call(Vector3i((ways[e] as Vector3).normalized().round())):
+			bits |= 1 << e
+	return bits
+
+
+func _goes_on(c: Vector3i, w: Vector3i) -> bool:
+	return _lost(c) and _stands(c + w)
+
+
+func _lost(c: Vector3i) -> bool:
+	return _born.has(ship.cell_owner.get(c, -1))
 
 
 ## The wall of part j's cell c that faces `out`, as far up and down as the part
@@ -133,6 +173,7 @@ static func _make_sheet() -> ArrayMesh:
 	for k in [0, 1, 2, 0, 2, 3]:
 		st.set_normal(Vector3.BACK)
 		st.set_uv(Vector2(0.0, 0.5))
+		st.set_uv2(Vector2(-1.0, 0.0))
 		st.add_vertex(Vector3(quad[k].x, quad[k].y, 0.0))
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 11
@@ -152,6 +193,7 @@ static func _make_sheet() -> ArrayMesh:
 			for p in pts:
 				st.set_normal(n)
 				st.set_uv(Vector2(p[2], rng.randf()))
+				st.set_uv2(Vector2(e, 0.0))
 				st.add_vertex(Vector3(p[0].x, p[0].y, p[1]))
 			at = to
 	return st.commit()

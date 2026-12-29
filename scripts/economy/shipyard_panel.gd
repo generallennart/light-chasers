@@ -591,7 +591,8 @@ func _draw_base(r: Rect2, me: Dictionary) -> void:
 	var have: Dictionary = econ().team_refined(b.team)
 	for what: String in Roof.ADDITIONS:
 		var a: Dictionary = Roof.ADDITIONS[what]
-		var row := Rect2(x, y, r.end.x - x, 58)
+		var says: PackedStringArray = str(a.line).split("\n")
+		var row := Rect2(x, y, r.end.x - x, 41 + 17 * says.size())
 		if row.has_point(get_local_mouse_position()):
 			over = what
 		draw_rect(row, Color(1, 1, 1, 0.09 if over == what else 0.04))
@@ -599,7 +600,8 @@ func _draw_base(r: Rect2, me: Dictionary) -> void:
 			draw_rect(Rect2(row.position, Vector2(4, row.size.y)), ACCENT)
 		_t(row.position + Vector2(14, 24), a.name, TEXT, 16)
 		var full: bool = what == "storage" and Storage.current.room_for(b, "ferrite") < 1.0
-		_t(row.position + Vector2(14, 45), a.line + (". Your store is full." if full else ""), TEXT if full else DIM, 13)   # why now, as a fact
+		for k in says.size():
+			_t(row.position + Vector2(14, 45 + 17 * k), says[k] + (". Your store is full." if full and k == says.size() - 1 else ""), TEXT if full else DIM, 13)   # why now, as a fact
 		var cost := FieldPost.cost_of(float(a.price))
 		var cx := row.end.x - 236.0
 		for m in cost:
@@ -622,7 +624,7 @@ func _draw_base(r: Rect2, me: Dictionary) -> void:
 			draw_rect(button, Color(LINE, 0.4), false, 1.0)
 			var ww := _font.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
 			_t(button.position + Vector2((button.size.x - ww) * 0.5, 22), word, DIM, 13)
-		y += 64.0
+		y += row.size.y + 6.0
 	var waits: bool = not todo.is_empty() and EconDefs.value_of(have) < 20.0
 	_t(Vector2(x, y + 16), "It waits for materials." if waits else "Paid from your base's storage as it grows.", WARN if waits else DIM, 13)
 	_draw_roof(plan, b, mine, over)
@@ -688,8 +690,8 @@ func _draw_survey(r: Rect2, team: int) -> void:
 		draw_rect(row, ACCENT if ok else Color(LINE, 0.5), false, 1.0)
 		draw_rect(Rect2(row.position, Vector2(5, row.size.y)), Color(Clarity.glow(on), 1.0 if ok else 0.45))
 		_t(row.position + Vector2(18, 24), "Survey %s" % Clarity.TEAM_NAMES[on % 4], TEXT if ok else DIM, 17)
-		_t(row.position + Vector2(18, 45), "%s %s · %s" % ["Next:" if sv.shut_why(team, on) in ["charging", "wait"] else "Shows", sv.stage_words(sv.stage_next(team, on)),
-			"free" if sv.no_cost() else "%s Scrip" % Items.num(sv.price(team, on))], TEXT if ok else DIM, 14)
+		_t(row.position + Vector2(18, 45), "%s %s.  Price: %s" % ["Next:" if sv.shut_why(team, on) in ["charging", "wait"] else "Shows", sv.stage_words(sv.stage_next(team, on)),
+			sv.price_words(team, on)], TEXT if ok else DIM, 14)
 		_wrap(row.position + Vector2(18, 68), sv.card_line(team, on), row.size.x - 210.0, TEXT if ok else DIM, 13)
 		var b := Rect2(row.end.x - 164, row.position.y + 36, 148, 34)
 		if ok:
@@ -1429,11 +1431,11 @@ func _need(at: Vector2, s: String, short: bool, sz: int, col := TEXT) -> float:
 
 
 ## The sentences of a ship's description that fit above the buttons: its
-## weakness first, then its job, then the others from the start, in the order
-## they were written.
+## weakness first, then its job, then how to meet a certain enemy ("Against a
+## Lancer ..."), then the others from the start, in the order they were written.
 static func brief(note: String, font: Font, width: float, room: float) -> String:
 	var all := Array(note.trim_suffix(".").split(". ", false))
-	var first := func(s: String) -> int: return 0 if s.begins_with("Weakness:") else 1 if s.begins_with("Job:") else 2
+	var first := func(s: String) -> int: return 0 if s.begins_with("Weakness:") else 1 if s.begins_with("Job:") else 2 if s.begins_with("Against ") else 3
 	var order := range(all.size())
 	order.sort_custom(func(a, b): return first.call(all[a]) * 100 + a < first.call(all[b]) * 100 + b)
 	var kept := []
@@ -1445,7 +1447,7 @@ static func brief(note: String, font: Font, width: float, room: float) -> String
 		if note_lines(longer, font, width) * 16.0 - 4.0 <= room:   # _wrap's step at size 12
 			kept = more
 			text = longer
-		elif first.call(all[i]) == 2:
+		elif first.call(all[i]) == 3:
 			break   # a later sentence alone would hang in the air
 	return text
 

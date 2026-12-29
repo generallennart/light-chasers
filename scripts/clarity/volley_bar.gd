@@ -371,6 +371,8 @@ func dry_head(ship: Node, empty: Array) -> String:
 	if friend != "":
 		return friend
 	var src := SupplyBars.source_name(ship)
+	if NearEnd.no_battery_way(ship, str(controller.my().get("seat", ""))):
+		return "NO BATTERY: no way to the %s from this room" % src
 	var ready = ship.get("reactor_store")
 	if ready != null and float(ready) < 1.0:
 		return "NO BATTERY: the %s is making one" % src

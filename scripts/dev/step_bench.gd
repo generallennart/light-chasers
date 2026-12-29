@@ -5,6 +5,12 @@ extends Node
 ##     [--step-scene=raid]  the fighters of both teams meet at team 1's Outpost, nothing is mended
 ##     [--step-scene=brawl] the same fight without mending, ships die
 ##     [--step-scene=as-is]  nothing staged: the match, or a duel without --galaxy (--sim=999)
+##     [--step-moment=helm|foot|board|gun|map|map2|tab]  with --step-scene=raid: the fight is at
+##         your own Outpost, and you fly, walk inside it, have two boarders in your
+##         Vanguard, sit at its gun, or look at the map or the TAB page
+##     [--step-friend=gun1]  a joined friend sits there (time that side with --lan-pace)
+##     [--step-views]  the moment stands still, and each view that is drawn (main view,
+##         windows, globe) is switched off in turn: what it costs, its pieces, triangles
 ##     [--step-nodraw]  with a window: all that a picture needs is there, nothing is drawn
 ## The match starts as it does; ships are added or taken out until SHIPS are
 ## alive: three in eight fight around your ship, the rest are where the match has
@@ -21,6 +27,7 @@ var want := 16
 var secs := 10.0
 var scene := "fight"
 var warm := 6.0
+var moment := ""
 var _t := {}
 var _near: Array = []
 ## --step-trace: a line every half second with a hash of every ship's place, way,
@@ -58,6 +65,8 @@ func _ready() -> void:
 			secs = float(a.get_slice("=", 1))
 		elif a.begins_with("--step-warm="):
 			warm = float(a.get_slice("=", 1))
+		elif a.begins_with("--step-moment="):
+			moment = a.get_slice("=", 1)
 		elif a.begins_with("--step-scene="):
 			scene = a.get_slice("=", 1)
 	for l in [false, true]:
@@ -113,7 +122,25 @@ func _run() -> void:
 	mend.timeout.connect(_mend)
 	if scene == "fight":
 		mend.start(1.0)
+	if moment != "":
+		_be_there()
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--step-friend="):
+			_seat_friend(a.trim_prefix("--step-friend="))
 	await get_tree().create_timer(warm).timeout
+	if moment != "":
+		var c: Dictionary = arena.crew[1]
+		print("[step] moment %s: seat '%s' ship %s on foot in %s, walking %s, map %s, tab %s, aboard %d" % [moment, c.seat, c.ship, c.walk, Clarity.walking, arena.match_rules._hud.map_mode, Clarity.informed, arena.crew.values().filter(func(o): return int(o.walk) == int(c.walk) + int(c.ship)).size()])
+	if "--step-look" in OS.get_cmdline_user_args():
+		RenderingServer.render_loop_enabled = true
+		for i in 3:
+			await RenderingServer.frame_post_draw
+		get_tree().root.get_texture().get_image().save_png("%s/%s_%d.png" % [OS.get_environment("STEP_DIR"), moment, Quality.level])
+		RenderingServer.render_loop_enabled = not "--step-nodraw" in OS.get_cmdline_user_args()
+	if "--step-views" in OS.get_cmdline_user_args():
+		await _views()
+		get_tree().quit()
+		return
 	_t.clear()
 	var n0 := Engine.get_physics_frames()
 	var w0 := Time.get_ticks_usec()
@@ -136,7 +163,7 @@ func _stage() -> void:
 	var there: int = g.system(home).links[0]
 	var at: Vector3 = g.to_world(there, (g.system(there).jumps.values()[0] as Vector3) * 0.85)
 	if scene == "raid":
-		var b: Node = _alive().filter(func(s): return s.design.get("base", false) and s.team == 1)[0]
+		var b: Node = _alive().filter(func(s): return s.design.get("base", false) and s.team == (1 if moment == "" else int(me.team)))[0]
 		there = b.system
 		at = b.global_position + Vector3(0, 0, -420)
 	g.place(own, there, at + Vector3(0, 60, 0))
@@ -163,6 +190,111 @@ func _stage() -> void:
 		s.set_meta("dev_people", Array(s.seats()))
 		s.target_id = 0
 		arena.match_rules._bot_state[s.ship_id] = {"goal": "raid", "dest": at, "base": s.ship_id, "sys": there, "at": 1e9}
+
+
+## The person's part in it (see --step-moment).
+func _be_there() -> void:
+	var c: Dictionary = arena.crew[1]
+	var own: Node = arena.ships[int(c.ship)]
+	if moment != "foot":
+		own = _near.filter(func(s): return s.team == int(c.team) and s.design.name.contains("Vanguard"))[0]
+		own.set_meta("dev_people", ["gun1" if moment != "gun" else "helm"])
+		arena._put_in_seat(1, own.ship_id, "gun1" if moment == "gun" else "helm")
+	match moment:
+		"foot":
+			var b: Node = _alive().filter(func(s): return s.design.get("base", false) and s.team == int(c.team))[0]
+			arena._put_on_foot(1, b.ship_id, _floor(b, 0))
+		"board":
+			arena._put_on_foot(1, own.ship_id, _floor(own, 0))
+			var foe: Node = _near.filter(func(s): return s.team != int(c.team))[0]
+			for k in 2:
+				var id: int = BotBoard.make(arena, foe, ["gun1", "gun2"][k])
+				arena.crew[id].walk = own.ship_id
+				arena.avatar_pos[id] = [own.ship_id, _floor(own, 6 + k * 4), 0.0]
+		"map", "map2":
+			arena.match_rules._hud.map_mode = 1 if moment == "map" else 2
+		"tab":
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+			var ev := InputEventKey.new()
+			ev.keycode = KEY_TAB
+			ev.physical_keycode = KEY_TAB
+			ev.pressed = true
+			Input.parse_input_event(ev)
+	arena._sync_crew.rpc(arena.crew)
+
+
+## --step-friend=gun1: who has joined sits there in the biggest ship of the scene.
+func _seat_friend(seat: String) -> void:
+	for id: int in multiplayer.get_peers():
+		var c: Dictionary = arena.crew.get(id, {})
+		var mine := _near.filter(func(s): return s.alive and s.team == int(c.get("team", -1)) and s.seats().has(seat))
+		mine.sort_custom(func(a, b): return a.hp.size() > b.hp.size())
+		if mine.is_empty():
+			print("[step] friend %d: no ship of theirs has a %s (team %s, there %s)" % [id, seat, c.get("team"), _near.map(func(s): return [s.team, s.design.name])])
+		else:
+			mine[0].set_meta("dev_people", [seat])
+			arena._put_in_seat(id, mine[0].ship_id, seat)
+			print("[step] friend %d at %s of %s" % [id, seat, mine[0].design.name])
+	arena._sync_crew.rpc(arena.crew)
+
+
+## ms a picture, middle of several.
+func _drawn(n := 5) -> float:
+	var ms := []
+	await RenderingServer.frame_post_draw
+	await RenderingServer.frame_post_draw
+	for i in n:
+		var t := Time.get_ticks_usec()
+		await RenderingServer.frame_post_draw
+		ms.append((Time.get_ticks_usec() - t) / 1000.0)
+	ms.sort()
+	return ms[n / 2]
+
+
+func _views() -> void:
+	Engine.time_scale = 0.0
+	var all := await _drawn()
+	RenderingServer.render_loop_enabled = false
+	var t := Time.get_ticks_usec()
+	for i in 10:
+		await get_tree().process_frame
+	var bare := (Time.get_ticks_usec() - t) / 10000.0
+	RenderingServer.render_loop_enabled = true
+	print("[step] views %s level %d: a picture %.0f ms, %.0f of it without drawing" % [moment, Quality.level, all, bare])
+	for v: SubViewport in get_tree().root.find_children("*", "SubViewport", true, false):
+		var rid := v.get_viewport_rid()
+		var calls := RenderingServer.viewport_get_render_info(rid, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE, RenderingServer.VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME)
+		if v.render_target_update_mode in [SubViewport.UPDATE_DISABLED, SubViewport.UPDATE_ONCE] or calls == 0:
+			continue
+		var tris := RenderingServer.viewport_get_render_info(rid, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE, RenderingServer.VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME)
+		RenderingServer.viewport_set_active(rid, false)
+		var off := await _drawn()
+		RenderingServer.viewport_set_active(rid, true)
+		var on := await _drawn()
+		print("[step]   %s %s: %.0f ms, %d draw calls, %d triangles" % [v.get_path(), v.size, on - off, calls, tris])
+	var root := get_tree().root
+	if not root.disable_3d:
+		var calls := RenderingServer.viewport_get_render_info(root.get_viewport_rid(), RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE, RenderingServer.VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME)
+		var tris := RenderingServer.viewport_get_render_info(root.get_viewport_rid(), RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE, RenderingServer.VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME)
+		root.disable_3d = true
+		var off := await _drawn()
+		root.disable_3d = false
+		var on := await _drawn()
+		print("[step]   the window itself, space or rooms: %.0f ms, %d draw calls, %d triangles" % [on - off, calls, tris])
+	var layers := root.find_children("*", "CanvasLayer", true, false).filter(func(c: Node) -> bool: return c.visible and c.find_children("*", "SubViewportContainer", true, false).is_empty())
+	for c: CanvasLayer in layers:
+		c.visible = false
+	var no_hud := await _drawn()
+	for c: CanvasLayer in layers:
+		c.visible = true
+	print("[step]   words and plates (%d layers): %.0f ms" % [layers.size(), await _drawn() - no_hud])
+	Engine.time_scale = 1.0
+
+
+## The k-th floor cell a person can stand on.
+func _floor(s: Node, k: int) -> Vector3:
+	var free: Array = ShipInterior.tiles(s).keys().filter(func(t): return ShipInterior.walkable(s, t))
+	return ShipInterior.tile_center(free[k % free.size()])
 
 
 func _say(a: Array) -> String:
