@@ -395,13 +395,14 @@ static func _lump(seed: int, radius: float) -> ArrayMesh:
 		bm.size = Vector3.ONE * radius * 1.6
 		st.create_from(bm, 0)
 	else:
-		# Hull faces in any order: wind each triangle outward.
+		# Hull faces in any order: wind each triangle clockwise seen from outside,
+		# or one looks at the lump's inside, lit from the wrong side.
 		for f in range(0, faces.size() - 2, 3):
 			var a: Vector3 = faces[f]
 			var b: Vector3 = faces[f + 1]
 			var c: Vector3 = faces[f + 2]
 			var nrm := (b - a).cross(c - a)
-			if nrm.dot((a + b + c) / 3.0) < 0.0:
+			if nrm.dot((a + b + c) / 3.0) > 0.0:
 				var tmp := b
 				b = c
 				c = tmp
