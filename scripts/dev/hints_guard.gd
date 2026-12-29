@@ -1793,9 +1793,13 @@ func _held() -> String:
 	var said := "ship:%d:%d" % [_me.ship_id, k]
 	var rh: Control = _ctl.get_tree().root.find_children("*", "Control", true, false).filter(func(c): return "held_at" in c).front()
 	var out := ""
+	var thrower: int = range(foe.types.size()).filter(func(i): return Defs.MODULES[foe.types[i]].get("weapon", "") == "hook" or "hook" in foe.types[i]).front()
+	_ctl._show_notice("THEIR HOOK IS OFF: the line snapped")   # and the next one bites
 	for aside: float in [60.0, -200.0]:
 		_hold = func() -> void:
 			foe.hook_on = said
+			foe.hook_mod = thrower   # (without a thrower and a long line the game lets go each step, and says so)
+			foe.hook_len = 300.0
 			foe.global_position = _me.global_position + _me.global_basis * Vector3(aside, 0, -120)
 		await _wait(1.5)
 		await _snap("held_%d" % int(absf(aside)))
@@ -1806,6 +1810,8 @@ func _held() -> String:
 			out = "held by a hook: the words at the bite %s, the chip %s" % [at, chip]
 		elif at.has_area() and (not frame.encloses(at) or at.intersects(Clarity.own_ship_rect) or not rh.held_said.begins_with("HOOK")):
 			out = "'%s' at %s, the ship at %s" % [rh.held_said, at, Clarity.own_ship_rect]
+		elif ([_ctl.plates.now] + _ctl.plates.waiting).any(func(e): return str(e.get("text", "")).begins_with("THEIR HOOK IS OFF")):
+			out = "a hook holds us and the plate still says '%s'" % _ctl.notice_now()
 		if out != "":
 			break
 	_hold = Callable()
