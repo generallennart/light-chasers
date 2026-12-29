@@ -4414,9 +4414,24 @@ func _closes() -> String:
 	first = _ctl.closing.line
 	var seen := 0.0
 	await _snap("closing_behind")
+	var both := ""   # the first shots fly while it stands: INCOMING at its own height, whole, and clear of it
 	while stands.call() != "" and seen < 9.0:
+		if ShipSystems.in_fight(_me, arena) and both == "":
+			_ctl._shot_incoming = true
+			await _wait(0.3)
+			seen += 0.3
+			await _snap("closing_incoming")
+			var shot: Rect2 = _ctl._incoming_rect
+			var plate: Rect2 = _ctl._notice.get_global_rect()
+			both = "INCOMING %s, the line '%s' %s" % [shot, stands.call(), plate]
+			if not shot.has_area() or absf(shot.position.y + 2.0 - _ctl.INCOMING_Y) > 1.0 or stands.call() == "" or shot.grow(2.0).intersects(plate):
+				return "the first shots fly: " + both
 		await _wait(0.1)
 		seen += 0.1
+	_ctl._shot_incoming = false
+	print("[closing] ", both)
+	if both == "":
+		return "the fight began and the line did not stand into it"
 	print("[closing] fast: '%s', stood %.1f s, a fight %s" % [first, seen, ShipSystems.in_fight(_me, arena)])
 	var fight: bool = ShipSystems.in_fight(_me, arena)
 	clear.call()

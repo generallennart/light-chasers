@@ -1034,6 +1034,11 @@ func _step_closing(delta: float) -> void:
 		"over":
 			if plates.drop(closing.was):
 				_notice.modulate.a = 0.0
+	# INCOMING never moves and is never covered: this line goes for it.
+	if closing.line != "" and _incoming_rect.has_area() and plates.now.get("text", "") == closing.line and _incoming_rect.grow(4.0).intersects(_notice.get_global_rect()):
+		closing._end()
+		plates.drop(closing.was)
+		_notice.modulate.a = 0.0
 
 
 func _step_alarms() -> void:
