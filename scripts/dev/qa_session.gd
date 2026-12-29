@@ -14936,8 +14936,27 @@ func scene_wakeduo() -> void:
 				var r1 := now_s()
 				_m_homing = true
 				_m_far = 300.0
+				var tell2 := func() -> void:
+					while now_s() - r1 < 90.0 and is_instance_valid(s) and s.alive:
+						var rk: Array = arena.rocks.map(func(r): return s.global_position.distance_to(r[0]) - r[1] - s.radius)
+						var th: Array = _m_threats(9000.0)
+						qa("leave", {"s": snappedf(now_s() - r1, 0.1), "v": roundi(s.velocity.length()), "cruise": s.cruise, "boosts": s.shift_boost, "rock_m": roundi(rk.min()), "foe_m": roundi(s.global_position.distance_to(th[0].global_position)) if not th.is_empty() else -1, "nose": roundi(nose_error_to(gates[0])), "thrusters": snappedf(_m_goods(s), 0.1), "row": _key_words().slice(0, 4), "hull": snappedf(s.health_fraction(), 0.01)})
+						await wait(2.0)
+				tell2.call()
+				# First clear of the rock: back off, nose to the gate, then hold SHIFT and W whatever the numbers say, as a person does.
+				var r0 := now_s()
+				while now_s() - r0 < 5.0 and nose_error_to(gates[0]) > 20.0 and is_instance_valid(s) and s.alive:
+					await get_tree().physics_frame
+					steer_to(gates[0])
+					key(KEY_S, true)
+				key(KEY_S, false)
+				key(KEY_W, true)
+				key(KEY_SHIFT, true)
 				while now_s() - r1 < 90.0 and is_instance_valid(s) and s.alive and s.global_position.distance_to(gates[0]) > 900.0:
-					await _m_go(gates[0], 800.0, 20.0)
+					await get_tree().physics_frame
+					steer_to(nav_to(gates[0]))
+				key(KEY_SHIFT, false)
+				key(KEY_W, false)
 				qa("wd", {"MINER": "at the gate" if is_instance_valid(s) and s.alive and s.global_position.distance_to(gates[0]) < 1200.0 else "still under way" if is_instance_valid(s) and s.alive else "lost", "after": roundi(now_s() - r1), "hull": snappedf(s.health_fraction(), 0.01) if is_instance_valid(s) else 0.0, "gate_m": roundi(s.global_position.distance_to(gates[0])) if is_instance_valid(s) else -1})
 				break
 			if not _m_threats(2500.0).is_empty():
