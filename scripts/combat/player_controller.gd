@@ -1341,7 +1341,7 @@ func _step_notice(delta: float) -> void:
 	plates.hush = _danger_now()
 	plates.tab = Clarity.informed
 	plates.core_out = _core_out()
-	plates.busy = _incoming != null and _incoming.text != ""
+	plates.busy = _incoming != null and _incoming.text != "" and not _incoming.text.begins_with(LOOSE)
 	plates.alarm = _alarm_on()
 	var hint: bool = plates.now.get("rank", -1) == TopPlates.HINT
 	var news: bool = plates.now.get("rank", -1) == TopPlates.NEWS
@@ -3091,6 +3091,8 @@ func _update_volley_label() -> void:
 		_incoming.text = WreckWarn.line()
 	if _shot_incoming and _dead_since < 0.0:
 		_incoming.text = "INCOMING  1 cheap rocket   1.3 s\n2 lasers S   1 cheap cannon 0.8 s"   # dev still
+	if _incoming.text == "" and _dead_since < 0.0 and _loose_text(ship) != "":
+		_incoming.text = _loose_text(ship)   # only a fact: after everything that asks for something
 	# On foot nobody dodges: one small line, the room stays in view.
 	if Clarity.walking:
 		_incoming.text = _incoming.text.get_slice("\n", 0)
@@ -5334,6 +5336,15 @@ func _pilot_dps(ship: Node) -> float:
 	return sum
 
 
+const LOOSE := "FREE · "   # begins the same as a white fact, where no gun of yours reaches the arm
+
+## Torn free, for every seat that can't shoot the arm: how long the saw ship is
+## slow, which the pilot without a gun on it needs most (vision, 29 Dec).
+func _loose_text(ship: Node) -> String:
+	var saw := SawOrder.torn_from(arena, ship) if ship != null and ship.alive and not Clarity.walking else null
+	return "" if saw == null else LOOSE + "its boost is back in %d s" % ceili(saw.boost_empty)
+
+
 const SAW_OFF := "FREE, "   # begins the plate after tearing free of a saw
 
 ## A saw's line or its disc on our ship; "" = neither. While its pilot reels us in
@@ -5528,7 +5539,7 @@ func _put_incoming() -> void:
 	var room := incoming_room(h, vw, blocks)
 	var w := 0.0
 	for k in lines.size():
-		var fs: int = 17 if Clarity.walking else [26, 18][k]
+		var fs: int = 17 if Clarity.walking else [18 if lines[0].begins_with(LOOSE) else 26, 18][k]
 		while fs > [18, 13][k] and incoming_w(f, lines[k], fs, k) > room:
 			fs -= 1
 		_incoming_fs[k] = fs
@@ -5547,7 +5558,7 @@ var incoming_sign := Rect2()   # guard: the sign before the first line, on the p
 
 ## A line of INCOMING; the first one has the danger sign before it.
 static func incoming_w(f: Font, line: String, fs: int, k: int) -> float:
-	return cap_line_w(f, line, fs) + (sign_room(fs) if k == 0 else 0.0)
+	return cap_line_w(f, line, fs) + (sign_room(fs) if k == 0 and not line.begins_with(LOOSE) else 0.0)
 
 
 static func sign_room(fs: int) -> float:
@@ -5576,7 +5587,7 @@ func _draw_incoming() -> void:
 	for k in mini(lines.size(), 2):
 		var fs: int = _incoming_fs[k]
 		var at := Vector2((c.size.x - incoming_w(f, lines[k], fs, k)) * 0.5, 20.0 if Clarity.walking else [28.0, 53.0][k])
-		if k == 0:   # red letters were the dimmest on the screen without colour (vision, 29 Dec)
+		if k == 0 and not lines[0].begins_with(LOOSE):   # red letters were the dimmest on the screen without colour (vision, 29 Dec)
 			var r := fs * 0.5
 			var mid := Vector2(at.x + r + 1.0, at.y - fs * 0.36)
 			if lines[0].begins_with(SAW_OFF):   # nothing is done to you: something to do now

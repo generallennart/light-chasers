@@ -4834,7 +4834,7 @@ func _saw_free() -> String:
 	_me.remove_meta("saw_was")
 	foe.boost_empty = 20.0
 	await _wait(1.0)
-	var stranger: String = _ctl._saw_text(_me)
+	var stranger: String = _ctl._incoming.text
 	# Its disc in the hull for a moment, seen by the screen itself.
 	var till := Time.get_ticks_msec() + 1500
 	while Time.get_ticks_msec() < till:
@@ -4849,16 +4849,20 @@ func _saw_free() -> String:
 	var his: Array = Saws.words(foe, arena)
 	out[0] = Vector3(0, 0, -3000)
 	await _wait(3.0)
-	var far: String = _ctl._saw_text(_me)
+	var far: String = _ctl._incoming.text
+	foe.boost_empty = 9.0
+	await _snap("saw_free_far")
 	out[0] = Vector3(0, 0, -150)
 	foe.boost_empty = 0.0
 	await _wait(1.0)
-	var over: String = _ctl._saw_text(_me)
+	var over: String = _ctl._incoming.text
 	_hold = Callable()
 	foe.queue_free()   # it stood in the way of the next one's saw
 	arena.ships.erase(foe.ship_id)
-	if stranger != "" or far != "" or over != "":
-		return "nothing to say, but a stranger's saw reads '%s', out of reach '%s', boost back '%s'" % [stranger, far, over]
+	if stranger != "" or over != "":
+		return "nothing to say, but a stranger's saw reads '%s', boost back '%s'" % [stranger, over]
+	if not RegEx.create_from_string("^FREE · its boost is back in \\d+ s$").search(far):
+		return "torn free, the arm out of reach: '%s'" % far.replace("\n", " / ")
 	if not RegEx.create_from_string("^FREE, ITS BOOST IS BACK IN \\d+ s\nshoot the saw arm$").search(free) or signed != [arm]:
 		return "torn free the plate reads '%s', signs %s" % [free.replace("\n", " / "), signed]
 	if his.is_empty() or not "tore free" in his[1]:
