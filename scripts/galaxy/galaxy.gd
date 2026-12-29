@@ -3347,7 +3347,8 @@ func _declutter_labels() -> void:
 			l.visible = false   # its distance plate has the name
 			l.set_meta("declutter_hidden", true)
 			continue
-		if not Clarity.plate_names.is_empty() and " · " in l.text and l.text.get_slice(" · ", 0) in Clarity.plate_names:
+		# (Not a sleeping star: the plate tells the bet, the name says WHICH dark lump it is.)
+		if not Clarity.plate_names.is_empty() and not l.has_meta("reads_from") and " · " in l.text and l.text.get_slice(" · ", 0) in Clarity.plate_names:
 			l.visible = false
 			l.set_meta("declutter_hidden", true)
 			continue

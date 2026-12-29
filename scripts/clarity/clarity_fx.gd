@@ -685,6 +685,8 @@ func _add_to_volley(kind: int, s: Node, module: int, dmg: float, broke: bool, we
 			_batch.notes.append("ROCK")
 
 
+const STAR_STAYS := 9.0   # s: from one volley of slow guns to the next it still stands
+
 ## A shot on a sleeping star is a hit on it, no miss on a rock (QA round 72, vision).
 func _on_star(pos: Vector3) -> void:
 	var g = arena.get("galaxy")
@@ -701,7 +703,7 @@ func _on_star(pos: Vector3) -> void:
 
 ## "VOLLEY 3/4 HIT   -90 REACTOR  LASER BROKEN", shown for a few seconds.
 func volley_text() -> String:
-	if _batch.is_empty() or Defs.game_time() - _batch.last > 3.5:
+	if _batch.is_empty() or Defs.game_time() - _batch.last > (STAR_STAYS if _batch.has("star") else 3.5):
 		return ""
 	if _batch.has("star"):
 		var l := WakeStar.warms(_batch.star[0], arena.galaxy.phenomena.clock(), _batch.star[1])
