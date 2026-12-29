@@ -436,3 +436,4 @@ CC BY-NC sound in it), 177556 (synthesised sounds and files of unknown licence m
 | [763483](https://freesound.org/s/763483/) | tt_runscript | KS-20419L1 telephone buzzer | a crewmate asks you for something |
 | [207321](https://freesound.org/s/207321/) | PatrickLieberkind | Machine Shutdown | an enemy ship you beat is a wreck, its machines run down |
 | [829850](https://freesound.org/s/829850/) | V0iDin6 | Industrial light switch | your lock on a target is lost |
+| [214234](https://freesound.org/s/214234/) | kd_jack | Cell door | the shutters over an Outpost's vault land |

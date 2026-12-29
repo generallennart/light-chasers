@@ -475,6 +475,8 @@ func _go() -> void:
 			await _beaten()
 		"wreck":
 			await _wreck()
+		"vault":
+			await _vault()
 		"yours":
 			await _yours()
 		"aboard":
@@ -949,3 +951,34 @@ func _sides() -> void:
 		t += 0.1
 	_say("our shield is back after %.1f s" % t)
 	await _wait(4.0)
+
+
+## An Outpost's vault shuts as a frigate comes: once as the raider beside it, once as
+## who stands inside their own.
+func _vault() -> void:
+	var mine := int(_s.team)
+	for inside: bool in [false, true]:
+		var base: Node = arena.match_rules.home_base(mine if inside else 1 - mine)
+		var out_way: Vector3 = (base.global_position - (arena.galaxy.system(base.system).offset as Vector3)).normalized()
+		var side := out_way.cross(Vector3.UP).normalized()
+		if inside:
+			arena._put_on_foot(1, base.ship_id, ShipInterior.tile_center(ShipInterior.nearest_walkable(base, base.cells[base.types.find("vault")])))
+			arena._sync_crew.rpc(arena.crew)
+		else:
+			_s.set_meta("tutorial_safe", true)
+			arena.galaxy.place(_s, int(base.system), base.global_position + side * (base.radius + _s.radius + 220.0))
+			_at = _s.global_position
+			_s.global_basis = Basis.looking_at((base.global_position - _at).normalized(), Vector3.UP)
+			_s.target_id = base.ship_id
+			_s.target_module = base.types.find("vault")
+		await _wait(5.0)
+		var id: int = arena.spawn_ship_at(1 - int(base.team), "Vanguard", DesignLib.get_design("Vanguard"), base.global_position + side * 420.0 + Vector3(0, 60, 150), 0.0, int(base.system))
+		arena.ships[id].set_meta("tutorial_safe", true)
+		_say("a frigate stands 450 m from %s Outpost, which can see it" % ("our" if inside else "their"))
+		await _wait(8.0)
+		arena.ships[id].global_position += side * 9000.0
+		_say("it leaves; the vault opens 20 s later")
+		await _wait(23.0)
+		_say("open: %s" % [not BattleStations.on(base, arena)])
+	print("NEWS CLIP DONE")
+	get_tree().quit()

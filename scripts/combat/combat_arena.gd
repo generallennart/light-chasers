@@ -6879,6 +6879,7 @@ func _boost_sounds() -> void:
 	_cruise_sounds(mine)
 	_jump_sounds(mine)
 	_cloak_sounds()
+	VaultSound.step(self, get_physics_process_delta_time())
 	WarheadSound.step(self)
 	WarheadArt.step(self)
 	WorkSound.step(self, get_physics_process_delta_time())

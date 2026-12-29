@@ -115,6 +115,8 @@ TOGETHER += [("works_again", b) for b in ("shield_back", "power_off", "cell_read
 CUES += ["works_again"]
 TOGETHER += [("closing", b) for b in ("alert_end", "alert_breach", "alert_fire", "alert_reactor", "alarm_hit_on_you", "ping", "sonar_ping", "ship_bell", "mine_tick", "beam_tick", "drone_turn", "ui_lock", "hand_shot", "jump_arrive", "cruise_wind", "hit_hull", "hit_laser", "core_crack", "low_air")]
 CUES += ["closing"]
+TOGETHER += [("vault_shut", b) for b in ("base_blow", "hit_hull", "hit_heavy", "part_destroyed", "explosion_small", "explosion_large", "pod_land", "spike_hit", "dock_in", "dock_out", "core_set", "core_grab", "core_taken_good", "core_taken_bad", "door_bolt", "door_broken", "cannon_fire_m", "cannon_fire_l", "wreck_down", "ship_bell", "break_cannon", "break_laser")]
+CUES += ["vault_shut"]
 # A crewmate's request is no refused press, no enemies closing, no knock for your station and no alarm.
 TOGETHER += [("crew_call", b) for b in ("build_invalid", "closing", "seat_knock", "alert_end", "alert_breach", "alert_fire", "alert_reactor", "low_energy", "low_air", "alarm_hit_on_you", "ping", "sonar_ping", "ui_lock", "ui_volley_ready", "man_station", "dry_click", "mine_tick", "beam_tick", "door_bolt", "hand_shot")]
 CUES += ["crew_call"]

@@ -1099,3 +1099,7 @@ OFFM = F("v22", 207321) + "#L"
 out("wreck_down", [[L(OFFM, start=0.3, dur=2.8, glide=(1.1, 0.38), hp=230, sat=8, fin=0.01, fout=0.9)]], tilt=(0.4, 0.4), peak=-1.5)
 # Your lock on a target is gone and you did not let go: a breaker drops out, softly.
 out("lock_off", [[L(F("v22", 829850), dur=0.3, pitch=0.7, hp=220, lp=3500, fout=0.2, snap=True)]], tilt=(0.5, 0.5), peak=-3.0)
+# The shutters over an Outpost's vault land: the steel door of a real prison cell slams, slower and bigger than it is.
+# (Its first moment has no low end: nobody may take it for a Core set down or a gun. The weight comes right after.)
+out("vault_shut", [[L(F("vlt", 214234), start=2.9, dur=1.9, pitch=0.66, hp=420, fout=1.0, snap=True),
+    L(F("vlt", 214234), start=10.52, at=0.14, dur=1.35, pitch=0.66, hp=110, lp=500, fin=0.1, gain=2, fout=0.9)]], tilt=(0.4, 0.5))
