@@ -23,6 +23,9 @@ func _ready() -> void:
 	arena.request_seat(me.ship_id, "gun1")
 	await get_tree().create_timer(0.4).timeout
 	me.target_id = foe.ship_id
+	if "--hole-many" in OS.get_cmdline_user_args():
+		await _many()
+		return
 	await _row("whole")
 	for i in pick(foe):
 		foe._destroy_part(i)
@@ -41,6 +44,33 @@ func _ready() -> void:
 	await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_png(dir + "/own.png")
 	print("HOLE SHOTS DONE lost %d of %d" % [Array(foe.lost).count(1), foe.types.size()])
+	get_tree().quit()
+
+
+## --hole-many: every third part gone. A still of it at 60 m, and what the
+## holes cost there: the frame with and without them, in turns, middle values.
+func _many() -> void:
+	for i in range(1, foe.types.size(), 3):
+		if not Defs.family(foe.types[i]) in ["helm", "bridge", "command", "reactor", "control"]:
+			foe._destroy_part(i)
+	dist = 60.0
+	await get_tree().create_timer(16.0).timeout
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png(dir + "/many.png")
+	var e: HoleEdge = foe.get_meta("hole_edge")
+	var took := [[], []]
+	for turn in 160:
+		e.visible = turn % 2 == 0
+		await get_tree().process_frame
+		for f in 2:
+			var t0 := Time.get_ticks_usec()
+			await get_tree().process_frame
+			took[turn % 2].append((Time.get_ticks_usec() - t0) / 1000.0)
+	for t: Array in took:
+		t.sort()
+	var yes: float = took[0][took[0].size() / 2]
+	var no: float = took[1][took[1].size() / 2]
+	print("HOLE COST %d walls, with %.1f without %.1f ms: %.1f %%" % [e.count, yes, no, (yes / no - 1.0) * 100.0])
 	get_tree().quit()
 
 

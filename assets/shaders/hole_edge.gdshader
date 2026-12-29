@@ -17,6 +17,7 @@ varying float near;
 varying flat int rim;      // which edges of this wall are torn (one bit each)
 varying vec2 spot;         // place on the wall, -0.5 .. 0.5
 varying float tooth;
+varying flat int ends;     // at which edges it ends: there broken beams stick out
 varying flat float luck;   // each cell its own: which beams are gone
 varying vec3 seen;         // from the eye to the wall, in the wall's own axes (cells)
 
@@ -25,6 +26,7 @@ void vertex() {
 	rim = int(INSTANCE_CUSTOM.y + 0.5);
 	spot = VERTEX.xy;
 	luck = INSTANCE_CUSTOM.z;
+	ends = int(INSTANCE_CUSTOM.w + 0.5);
 	tooth = step(-0.5, UV2.x);
 	vec3 eye = (inverse(MODELVIEW_MATRIX) * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
 	seen = (VERTEX - eye) * vec3(1.0, 1.0, length(MODEL_MATRIX[2].xyz) / length(MODEL_MATRIX[0].xyz));
@@ -38,21 +40,23 @@ void vertex() {
 	VERTEX.z *= near * max(1.0, want / (0.5 * len));   // 0.5 = the mean tooth, m
 }
 
-// The ship's frame laid bare: burnt beams along the cells and across them,
-// eaten away here and there. 0 = the dark between them, 1 = on a beam.
-float frame(vec2 p, float n) {
-	vec2 e = 0.5 - abs(p);
-	float px = max(fwidth(p.x), fwidth(p.y)) + 0.0001;
-	vec2 on = 1.0 - smoothstep(vec2(0.075 - px), vec2(0.075 + px), e);
-	// Each beam ends somewhere in this cell, at a slant.
-	vec2 cut = vec2(fract(n * 7.3), fract(n * 13.7)) * 1.5 - 0.5;
-	on.x *= smoothstep(-px, px, (cut.x - p.y * sign(n - 0.5)) + e.x * 1.5);
-	on.y *= smoothstep(-px, px, (cut.y - p.x * sign(fract(n * 3.1) - 0.5)) + e.y * 1.5);
-	float beam = max(on.x, on.y);
-	if (fract(n * 5.9) > 0.45) {   // a brace, one way or the other, bitten off
-		float side = fract(n * 9.1) > 0.5 ? 1.0 : -1.0;
-		float brace = 1.0 - smoothstep(0.04 - px, 0.04 + px, abs(p.x - p.y * side) * 0.707);
-		beam = max(beam, brace * step(fract(n * 17.3) - 0.75, p.y));
+// Stumps of the ship's burnt frame: they stick out of the hole's rim and end
+// after a hand's breadth or an arm's length, at a slant. The middle is open.
+float stumps(vec2 p, float n, float px) {
+	float beam = 0.0;
+	for (int e = 0; e < 4; e++) {
+		if ((ends & (1 << e)) == 0) {
+			continue;
+		}
+		float away = 0.5 + (e == 0 ? p.y : (e == 1 ? -p.x : (e == 2 ? -p.y : p.x)));
+		float along = (e == 0 || e == 2) ? p.x : p.y;
+		for (int k = 0; k < 2; k++) {
+			float l = fract(n * 7.31 + float(e) * 0.37 + float(k) * 0.53);
+			float at = (float(k) - 0.5) * 0.5 + (l - 0.5) * 0.3;
+			float off = along - at - (l - 0.5) * 0.5 * away;   // a little askew
+			float far = 0.2 + 0.3 * fract(l * 5.7) + off * (l > 0.5 ? 0.9 : -0.9);
+			beam = max(beam, (1.0 - smoothstep(0.06 - px, 0.06 + px, abs(off))) * (1.0 - smoothstep(far - px, far + px, away)));
+		}
 	}
 	return beam;
 }
@@ -61,10 +65,11 @@ void fragment() {
 	float steel = smoothstep(0.02, 0.3, UV.x + (UV.y - 0.5) * 0.15) * near;
 	float heat = pow(clamp(1.0 - (now - born) / cool, 0.0, 1.0), 2.0);
 	vec3 bare = vec3(0.74, 0.77, 0.80);
-	float beam = tooth > 0.5 ? 0.0 : frame(spot, luck) * near;
-	// A second row of beams lies deeper: it moves against the first as you pass.
+	float px = max(fwidth(spot.x), fwidth(spot.y)) + 0.0001;
+	float beam = tooth > 0.5 ? 0.0 : stumps(spot, luck, px) * near;
+	// A second row lies deeper: it moves against the first as you pass.
 	vec2 deep = spot + seen.xy / max(-seen.z, 0.25) * 0.4;
-	float below = tooth > 0.5 ? 0.0 : frame(fract(deep + 0.5) - 0.5, fract(luck * 3.7 + 0.21)) * near * (1.0 - beam);
+	float below = tooth > 0.5 ? 0.0 : stumps(deep, fract(luck * 3.7 + 0.21), px) * near * (1.0 - beam);
 	ALBEDO = mix(mix(vec3(0.018, 0.016, 0.016) * near, vec3(0.42, 0.40, 0.385), beam) + vec3(0.12, 0.112, 0.108) * below, bare, steel);
 	METALLIC = 0.0;
 	ROUGHNESS = 0.6;

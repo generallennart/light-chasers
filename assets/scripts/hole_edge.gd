@@ -46,7 +46,7 @@ static func mark(s: Node, i: int) -> void:
 ## One torn wall by itself, for the loading cover to draw once (FxWarm).
 static func sample() -> HoleEdge:
 	var e := HoleEdge.new()
-	e._show([[Transform3D.IDENTITY, 0.0, 15]])
+	e._show([[Transform3D.IDENTITY, 0.0, 15, 15]])
 	e.set_process(false)
 	return e
 
@@ -76,7 +76,7 @@ func _process(delta: float) -> void:
 
 func _build() -> void:
 	var unit: float = ship.CELL
-	var walls: Array = []   # [transform, born, its torn edges]
+	var walls: Array = []   # [transform, born, its torn edges, where it ends]
 	var holes: Array = []   # Vector4: middle and reach of the soot, ship space
 	for i: int in _born:
 		for c: Vector3i in ship.cells_of(i):
@@ -87,7 +87,7 @@ func _build() -> void:
 					continue
 				open = true
 				var t := _wall(c + w, -w, j, unit)
-				walls.append([t, _born[i], _rim(c, w, t.basis)])
+				walls.append([t, _born[i], _rim(c, w, t.basis), _ends(c, w, t.basis)])
 			if open:
 				var p := Vector3(c) * unit
 				holes.append(Vector4(p.x, p.y, p.z, SOOT * unit))
@@ -104,7 +104,7 @@ func _show(walls: Array) -> void:
 	mm.instance_count = count
 	for k in count:
 		mm.set_instance_transform(k, walls[k][0])
-		mm.set_instance_custom_data(k, Color(walls[k][1], walls[k][2], fposmod(k * 0.618, 1.0), 0))
+		mm.set_instance_custom_data(k, Color(walls[k][1], walls[k][2], fposmod(k * 0.618, 1.0), walls[k][3]))
 	multimesh = mm
 
 
@@ -119,13 +119,26 @@ func _stands(c: Vector3i) -> bool:
 ## meets another one in a corner, the steel is not torn: a lost gun of nine
 ## cells is one hole, not nine (29 Dec).
 func _rim(c: Vector3i, w: Vector3i, b: Basis) -> int:
+	return _edges(b, func(d: Vector3i) -> bool: return not _stands(c + d) and not _goes_on(c + d, w))
+
+
+## Which edges the wall ends at, torn or in a corner: only there broken beams
+## stick out. The middle stays open: a person goes in through it (vision, 29 Dec).
+func _ends(c: Vector3i, w: Vector3i, b: Basis) -> int:
+	return _edges(b, func(d: Vector3i) -> bool: return not _goes_on(c + d, w))
+
+
+func _edges(b: Basis, yes: Callable) -> int:
 	var bits := 0
 	var ways := [-b.y, b.x, b.y, -b.x]
 	for e in 4:
-		var d := Vector3i((ways[e] as Vector3).normalized().round())
-		if not _stands(c + d) and not (_lost(c + d) and _stands(c + d + w)):
+		if yes.call(Vector3i((ways[e] as Vector3).normalized().round())):
 			bits |= 1 << e
 	return bits
+
+
+func _goes_on(c: Vector3i, w: Vector3i) -> bool:
+	return _lost(c) and _stands(c + w)
 
 
 func _lost(c: Vector3i) -> bool:
