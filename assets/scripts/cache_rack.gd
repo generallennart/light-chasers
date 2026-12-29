@@ -33,12 +33,17 @@ static func add(s: Dictionary) -> void:
 			s.rocks.append([f.pos, R, "", 0.0, "small", -1, "rack", {}])
 
 
+## How the rack laid at a place hangs there: FindBody asks too.
+static func turn(at: Vector3) -> Vector3:
+	return Vector3(0.28, float(posmod(hash(Vector3i(at.round())), 628)) / 100.0, 0.18)
+
+
 static func make(on: Node, at: Vector3) -> CacheRack:
 	var c := CacheRack.new()
 	c.name = "CacheRack"
 	c.arena = on
 	c.spot = at
-	c.rotation = Vector3(0.28, float(posmod(hash(Vector3i(at.round())), 628)) / 100.0, 0.18)
+	c.rotation = turn(at)
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for a: float in [-1.0, 1.0]:

@@ -2039,8 +2039,19 @@ func add_wreck(pos: Vector3, radius: float, pool: Dictionary, team: int, from: N
 				cells.append(from.cells[i])
 	arena.log_event("wreck", {"value": snappedf(EconDefs.value_of(pool), 1.0)})
 	if draw:
-		view.wreck_added.rpc(id, pos, radius, cells, basis, hull)
+		view.wreck_added.rpc(id, pos, radius, cells, basis, hull, sys)
+		if hull != "":
+			wrecks[id]["look"] = [basis, hull]   # for whoever joins later
 	return id
+
+
+## Host: the broken ships among the finds, for somebody who joined later: they
+## are solid, so they must be seen.
+func tell_finds(peer: int) -> void:
+	for id in wrecks:
+		var w: Dictionary = wrecks[id]
+		if w.has("look"):
+			view.wreck_added.rpc_id(peer, id, w.pos, w.radius, [], w.look[0], w.look[1], w.sys)
 
 
 func _step_wrecks() -> void:
