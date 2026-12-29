@@ -143,7 +143,7 @@ func _fly(to: int, where: Callable, within: float) -> bool:
 			said = now_s()
 			hand("   %.1f km to go, %d m/s, nose off by %.2f, stick %s, Shift %s, %d drawn frames" % [d / 1000.0, roundi(ship().velocity.length()), _off, ctl().stick.snappedf(0.01), _cruising, Engine.get_process_frames()])
 			var foes: Array = g.contacts.get(team, []).map(func(i): return arena.ships.get(i)).filter(func(e): return e and e.alive and e.team != team).map(func(e): return "%s %d m" % [e.design.name, e.global_position.distance_to(ship().global_position)])
-			hand("      cruise state %d, boost %s, own top %d m/s, energy %d, parts lost %s, enemies %s" % [ship().cruise_state, ship().shift_boost, ship().own_top, roundi(float(ship().get("energy") if ship().get("energy") != null else -1.0)), Array(ship().hp).count(0.0), foes])
+			hand("      cruise state %d, boost %s, own top %d m/s, energy %d, lost %s, enemies %s" % [ship().cruise_state, ship().shift_boost, ship().own_top, roundi(float(ship().get("energy") if ship().get("energy") != null else -1.0)), range(ship().types.size()).filter(func(i): return ship().hp[i] <= 0.0).map(func(i): return ship().types[i]), foes])
 		if d < reach:
 			if next < 0:
 				ok = true
@@ -173,7 +173,7 @@ func _fly(to: int, where: Callable, within: float) -> bool:
 		var left: float = ship().global_position.distance_to(way) - (reach if way == goal else 0.0)
 		# Past the goal a person turns first and speeds up again when the nose is on it;
 		# this hand kept Shift down in the turn and circled an Exchange for 12 minutes.
-		_shift((next >= 0 or d > 1500.0) and left > maxf(300.0, ship().velocity.length() * 1.6) and _off < (1.2 if d > 15000.0 else 0.2))   # far out it turns in cruise, as people do
+		_shift((next >= 0 or d > shift_from) and left > maxf(shift_left, ship().velocity.length() * 1.6) and _off < (1.2 if d > 15000.0 else 0.2))   # far out it turns in cruise, as people do
 		var on: bool = _off < 0.5 or d > 8000.0
 		if on != _ahead:
 			_ahead = on
@@ -187,6 +187,8 @@ func _fly(to: int, where: Callable, within: float) -> bool:
 	return ok
 
 
+var shift_from := 1500.0   # m; nearer than this the hand lets Shift go
+var shift_left := 300.0    # ... or with this much way left
 var _ahead := true
 var _off := 0.0
 
