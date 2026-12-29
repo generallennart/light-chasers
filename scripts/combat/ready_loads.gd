@@ -7,7 +7,7 @@ extends RefCounted
 ## crewmate, no bot. It is a thing in the room: it goes with the gun, and a
 ## boarder can throw it out. Off unless the host starts with --ready-loads.
 
-static var time := 1.5  # s from the key to the load being in: the knob (--vault-ready=S tries another)
+static var time := 4.0  # s from the key to the load being in: the knob (--vault-ready=S tries another; at 1.5 three people had the vault a sixth sooner)
 const SPOIL := 1.0      # s a boarder needs to throw it out
 const KEY := KEY_R      # at a gun seat
 

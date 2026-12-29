@@ -66,7 +66,7 @@ func _host() -> void:
 			return true
 		s.store[g] = 0.0   # whatever its crewmate brings meanwhile
 		return false
-	if not await _until(asked, 10.0) or not await _until(func(): return ReadyLoads.held(s, g) == 0, 4.0) or s.store[g] < s.store_max[g] - 0.5:
+	if not await _until(asked, 10.0) or not await _until(func(): return ReadyLoads.held(s, g) == 0, ReadyLoads.time + 3.0) or s.store[g] < s.store_max[g] - 0.5:
 		await _end("the client's load: %s beside, %.1f of %.1f in" % [s.ready_loads, s.store[g], s.store_max[g]])
 		return
 	await _until(func(): return s.helm_empty_for >= Defs.CP_HOLD_SECONDS or multiplayer.get_peers().is_empty(), 40.0)   # the client watches its helm for so long
@@ -112,7 +112,7 @@ func _client() -> void:
 		await _end("I see no load beside my empty gun: %s, on %s" % [s.ready_loads, ReadyLoads.on()])
 		return
 	arena.load_ready.rpc_id(1, s.ship_id)
-	if not await _until(func(): return s.ready_loads.values().any(func(v: Array) -> bool: return v[1]), 2.0) or not await _until(func(): return s.ready_loads.is_empty() and Supply.can_fire(s, s.seat_of.find(guns[0])), 4.0):
+	if not await _until(func(): return s.ready_loads.values().any(func(v: Array) -> bool: return v[1]), 2.0) or not await _until(func(): return s.ready_loads.is_empty() and Supply.can_fire(s, s.seat_of.find(guns[0])), ReadyLoads.time + 3.0):
 		await _end("I put the load in and see %s" % s.ready_loads)
 		return
 	print("HIRED I put the load in")

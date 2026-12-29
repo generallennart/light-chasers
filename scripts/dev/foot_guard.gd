@@ -156,10 +156,10 @@ func _ready_load() -> String:
 	await _snap("ready_loading")
 	var early: float = _me.store[gun]
 	var going := ReadyLoads.loading(_me, gun)
-	while ReadyLoads.held(_me, gun) > 0 and arena._time - t0 < 4.0:
+	while ReadyLoads.held(_me, gun) > 0 and arena._time - t0 < ReadyLoads.time + 2.0:
 		await _wait(0.05)
 	print("[ready] empty: '%s', loading %s, in after %.1f s: store %.1f of %.1f" % [head, going, arena._time - t0, _me.store[gun], _me.store_max[gun]])
-	if bad == "" and (not head.contains("put in") or not going or early > 0.1 or arena._time - t0 < 1.2 or _me.store[gun] < _me.store_max[gun] - 0.1):
+	if bad == "" and (not head.contains("put in") or not going or early > 0.1 or arena._time - t0 < ReadyLoads.time - 0.3 or _me.store[gun] < _me.store_max[gun] - 0.1):
 		bad = "empty: '%s', loading %s, store %.1f after %.1f s" % [head, going, _me.store[gun], arena._time - t0]
 	# Nothing there: the dry click. A boarder throws one out; it goes with its gun.
 	_me.store[gun] = 0.0
