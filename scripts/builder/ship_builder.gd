@@ -1211,6 +1211,7 @@ func take_ship(d: Dictionary) -> void:
 	_focus()
 	_place_camera(true)
 	_unsaved_pick()
+	_empty_hand()
 	_rebuild()
 
 

@@ -112,6 +112,10 @@ func draw(ed: Control, line: DrawLine) -> void:
 		mine = b._cell_rect(b._hover, Vector3i.ONE if b._hand_empty else DesignLib.footprint(b.tool, b.rot)).grow(2.0)
 	var now := Time.get_ticks_msec()
 	var tags: Array[Rect2] = []
+	var named := {}   # one name for a click with mirror copies, none where the hand still names it
+	for p in line.hands:
+		if line.hands[p][1] != null and line.hands[p][2] == b.layer:
+			named[p] = true
 	for f: Array in line.flashes:
 		var left: float = (f[0] - now) / (FLASH * 1000.0)
 		if left <= 0.0 or not _on_deck(f[2], f[3]):
@@ -121,7 +125,9 @@ func draw(ed: Control, line: DrawLine) -> void:
 		if f[4]:
 			ed.draw_rect(r, Color(col, 0.45 * left))
 		ed.draw_rect(r.grow(2.0), Color(col, minf(1.0, left * 2.0)), false, 2.5)
-		_tag(ed, font, r, line._name(f[1]), col, mine, tags)
+		if not named.has(f[1]):
+			named[f[1]] = true
+			_tag(ed, font, r, line._name(f[1]), col, mine, tags)
 	for p in line.hands:
 		var h: Array = line.hands[p]
 		if not p in line.members or h[1] == null or h[2] != b.layer:

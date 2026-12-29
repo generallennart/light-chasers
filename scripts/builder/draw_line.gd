@@ -253,7 +253,9 @@ func undo(again := false) -> void:
 	var blocked := []
 	var step: Array = _desk.take_back(blocked, again)
 	if not blocked.is_empty():
-		told.emit("Somebody has built there since: your step stays as it is.")
+		var o := members.filter(func(p): return p != me())
+		told.emit("%s has built there since, that stays. %s" % [_name(o[0]) if o.size() == 1 else "Somebody",
+			"Nothing else of yours to take back." if step.is_empty() else "Your step before it is taken back."])
 	if not step.is_empty():
 		_show()
 		_send(step)
@@ -445,6 +447,7 @@ func _said(from: int, what: String, a: Array) -> void:
 				var got := DesignLib.read_code(a[4])
 				if got[1] == "":
 					builder.take_ship(got[0])
+					told.emit("You draw along on %s's %s." % [_name(from), a[2]])
 				hands.clear()
 				_mine.clear()
 			if builder.design_name != a[2]:
