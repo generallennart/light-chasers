@@ -876,6 +876,14 @@ func _do(line: String) -> void:
 				var l: Node = s.find_child("DockLights", true, false)
 				if l != null:
 					print("[drive] base of team ", s.team, " lit ", l.lit, " berth ", l.berth, " docked ", _arena().economy.docked_base(_who(_arena(), "me")) == s, " away ", roundi(s.global_position.distance_to(_who(_arena(), "me").global_position)))
+		"zero":   # zero FAMILY: for a second every such part of my ship has no strength left, and none breaks off
+			var s := _who(_arena(), "me")
+			s.set_meta("mercy", [])   # without its reactor a ship is a wreck, and I would be out of it
+			for _k in 90:
+				for i in s.types.size():
+					if Defs.family(s.types[i]) == w[1] and not s.ghost[i]:
+						s.hp[i] = 0.0
+				await get_tree().process_frame
 		"smash":   # smash FAMILY: the first such part of my ship is broken, not lost
 			var s := _who(_arena(), "me")
 			for i in s.types.size():

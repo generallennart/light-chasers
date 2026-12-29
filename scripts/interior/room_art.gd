@@ -1587,7 +1587,7 @@ static func wake_spot(ship: Node, part: int) -> Vector3:
 
 ## manned = somebody can sit at it: a gun the pilot fires has no seat, so it gets
 ## no chair and no lit stand either.
-static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: Material, team_col: Color, manned := true) -> Dictionary:
+static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: Material, team_col: Color, manned := true, ladders: Array[Vector2i] = []) -> Dictionary:
 	var b := {"root": Node3D.new(), "lights": [], "models": [], "metal": metal, "team": team_col, "acc": accent(type), "type": type}
 	b.root.name = "Machinery"
 	var f := Defs.family(type)
@@ -1679,6 +1679,14 @@ static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: 
 		var cl2: Array = clusters[k]
 		if not works and cl2.size() >= 3 and (hero < 0 or cl2.size() > (clusters[hero] as Array).size()):
 			hero = k
+	if f in ["bridge", "command"] and hero >= 0:
+		# The captain's table stands clear of a ladder, whose rails hid its bow.
+		var clear := func(k: int) -> bool: return not ladders.any(func(c: Vector2i) -> bool: return c in clusters[k])
+		if not clear.call(hero):
+			for k in clusters.size():
+				if (clusters[k] as Array).size() == (clusters[hero] as Array).size() and clear.call(k):
+					hero = k
+					break
 	if f == "rocket" and hero >= 0:
 		# Several as big: the one nearest the middle, where the rounds are lifted.
 		var off := func(k: int) -> float:

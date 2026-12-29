@@ -4,8 +4,8 @@ extends Node3D
 ## it as light, seen from above, its bow where the ship's bow is and an arrow on
 ## the table's rim ahead of it. The outline comes first: one bright line round a
 ## dark hull. What the ship bar lists lies on it as pale tiles, worn as the bar
-## says (PartWear): hurt = amber, taller and brighter; broken = an amber
-## frame round a dark middle; lost = a hole. No power, no picture. One draw
+## says (PartWear): hurt = amber, taller and brighter; broken = the
+## same, struck through; lost = a hole. No power, no picture. One draw
 ## call. The table itself is RoomArt._hero_monitors.
 
 const TOP := 0.80         # m, the table's glass
@@ -114,7 +114,11 @@ func _draw(state: PackedByteArray) -> void:
 		hurt += 1
 		_block(_on[i][0], TALL * 3.0, AMBER)
 		if state[i] == PartWear.BROKEN:
-			_flat(_grown(_on[i][0], -0.24 * k), TALL * 3.0, dark)
+			# Struck through; a hole would read as lost, also in grey.
+			var o: PackedVector2Array = _on[i][0]
+			var far_end: Vector2 = o[2]
+			var wide := (far_end - o[0]).normalized().orthogonal() * minf(0.16 * k, 0.02)
+			_flat(PackedVector2Array([o[0] + wide, far_end + wide, far_end - wide, o[0] - wide]), TALL * 3.0, dark)
 	# The bow: an arrow on the rim, ahead of the ship.
 	var b := reach * 1.03
 	_flat(PackedVector2Array([Vector2(0, -b - 0.10), Vector2(0.10, -b + 0.03), Vector2(-0.10, -b + 0.03)]), 0.0, line)

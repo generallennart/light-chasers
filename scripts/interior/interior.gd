@@ -1729,6 +1729,20 @@ func _ladder_spot(lower: Vector3i) -> Array:
 	return ladder_spot_of(ship, lower)
 
 
+## The spots of part i (FloorPlan, from its lowest corner) a ladder up or a
+## hatch down takes.
+func _ladder_spots(i: int) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	for t: Vector3i in ship.cells_of(i):
+		for dir in [1, -1]:
+			if has_ladder(ship, t, dir):
+				var at: Vector3 = _ladder_spot(t if dir > 0 else t + Vector3i.DOWN)[0]
+				var in_tile := Vector2(at.x, at.z) / TILE + Vector2(0.5, 0.5)
+				var c: Vector3i = t - ship.cells[i]
+				out.append(Vector2i(c.x, c.z) * FloorPlan.SPOTS + Vector2i((in_tile * FloorPlan.SPOTS).clampf(0.0, FloorPlan.SPOTS - 1.0)))
+	return out
+
+
 ## Where the ladder of tile `lower` stands (offset from the tile centre) and
 ## whether it runs along x.
 static func ladder_spot_of(s: Node, lower: Vector3i) -> Array:
@@ -1922,7 +1936,7 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 		for sp: Vector2i in plan.keys() if Defs.family(type) in ["bridge", "command"] else []:
 			if ship.cell_owner.get(ship.cells[i] + Vector3i(sp.x / FloorPlan.SPOTS, 0, sp.y / FloorPlan.SPOTS), i) != i:
 				plan.erase(sp)
-		machine = RoomArt.plan_machine(type, plan, size.x * FloorPlan.SPOTS, size.z * FloorPlan.SPOTS, RoomArt.metal(ship.team), Clarity.hull(ship.team), ship.seat_of[i] != "")
+		machine = RoomArt.plan_machine(type, plan, size.x * FloorPlan.SPOTS, size.z * FloorPlan.SPOTS, RoomArt.metal(ship.team), Clarity.hull(ship.team), ship.seat_of[i] != "", _ladder_spots(i))
 	else:
 		machine = RoomArt.machine(type, foot, RoomArt.metal(ship.team), Clarity.hull(ship.team))
 	var node: Node3D = machine.root
