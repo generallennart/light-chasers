@@ -2685,6 +2685,10 @@ var _label_scan_t := -10.0
 ## declutter's kept list, [text, centre px, colour, font px].
 var _flat_labels: Array = []
 var _flat_ctl: Control = null
+var _flat_by := {}       # Label3D -> its entry in _flat_labels
+var _going: Array = []   # [entry, since]: names the fog has just closed over
+var _flat_t := 0.0
+var _flat_sys := -1
 
 
 func _flat_layer() -> void:
@@ -2714,8 +2718,17 @@ func _draw_flat_labels() -> void:
 			_flat_ctl.draw_circle(bd[0], 4.5, Color(0, 0, 0, 0.8))
 			_flat_ctl.draw_circle(bd[0], 2.8, bd[1])
 	var note := Clarity.notice_now()
+	for g: Array in _going:   # the plate alone, no line, and under those that stand
+		var gone: Array = (g[0] as Array).duplicate()
+		gone[7] = float(gone[7]) * (1.0 - (_flat_t - float(g[1])) / FogNames.EACH)
+		var gw := f.get_string_size(gone[0], HORIZONTAL_ALIGNMENT_LEFT, -1, gone[3]).x
+		var gat: Vector2 = gone[1] + Vector2(-gw * 0.5, gone[3] * 0.35)
+		var gbox := Rect2(gat + Vector2(-6.0, -gone[3] * 0.95), Vector2(gw + 12.0, gone[3] * 1.3))
+		if gone[7] > 0.0 and not _label_blocked(gbox):
+			placed.append([gone, gat, gbox])
 	for it in _flat_labels:
 		var fs: int = it[3]
+		var ink: float = it[7]
 		var w := f.get_string_size(it[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 		var at: Vector2 = it[1] + Vector2(-w * 0.5, fs * 0.35)
 		var box := Rect2(at + Vector2(-6.0, -fs * 0.95), Vector2(w + 12.0, fs * 1.3))
@@ -2741,14 +2754,14 @@ func _draw_flat_labels() -> void:
 			var dot_ok: bool = it[4] != null and not Clarity.own_ship_now().grow(4.0).has_point(b2) and not _label_blocked(Rect2(b2 - Vector2(6, 6), Vector2(12, 12))) and not Clarity.under_marks(Rect2(b2 - Vector2(6, 6), Vector2(12, 12))) \
 				and Rect2(Vector2.ZERO, _flat_ctl.size).grow(-6.0).has_point(b2)   # a dot off screen: the edge tick points instead
 			if dot_ok and b2.distance_to(tip) > 10.0 and not box.has_point(b2) and not _line_under_hud(tip, b2):
-				_flat_ctl.draw_line(tip, b2, Color(0, 0, 0, 0.7), 3.0)
-				_flat_ctl.draw_line(tip, b2, Color(it[2], 0.6), 1.2)
+				_flat_ctl.draw_line(tip, b2, Color(0, 0, 0, 0.7 * ink), 3.0)
+				_flat_ctl.draw_line(tip, b2, Color(it[2], 0.6 * ink), 1.2)
 				_tied.append(it[0])
 			if dot_ok and it.size() > 5 and it[5]:
 				LandingSites.draw_sign(_flat_ctl, b2)
 			elif dot_ok:
-				_flat_ctl.draw_circle(b2, 4.5, Color(0, 0, 0, 0.8))
-				_flat_ctl.draw_circle(b2, 2.8, it[2])
+				_flat_ctl.draw_circle(b2, 4.5, Color(0, 0, 0, 0.8 * ink))
+				_flat_ctl.draw_circle(b2, 2.8, Color(it[2], it[2].a * ink))
 			elif b2.distance_to(tip) > 10.0:
 				# Dot and leader both lost under the HUD: a small tick on the
 				# label's own edge still says which way its thing lies (vision).
@@ -2756,14 +2769,15 @@ func _draw_flat_labels() -> void:
 				var side := d.orthogonal() * 5.0
 				var tri := PackedVector2Array([tip + d * 11.0, tip + d * 2.0 + side, tip + d * 2.0 - side])
 				_tied.append(it[0])
-				_flat_ctl.draw_colored_polygon(tri, Color(0, 0, 0, 0.85))
-				_flat_ctl.draw_colored_polygon(PackedVector2Array([tip + d * 9.0, tip + d * 3.0 + side * 0.6, tip + d * 3.0 - side * 0.6]), it[2])
+				_flat_ctl.draw_colored_polygon(tri, Color(0, 0, 0, 0.85 * ink))
+				_flat_ctl.draw_colored_polygon(PackedVector2Array([tip + d * 9.0, tip + d * 3.0 + side * 0.6, tip + d * 3.0 - side * 0.6]), Color(it[2], it[2].a * ink))
 		placed.append([it, at, box])
 	for pl in placed:
 		var it: Array = pl[0]
 		var at: Vector2 = pl[1]
 		var box: Rect2 = pl[2]
 		var fs: int = it[3]
+		var ink: float = it[7]
 		# Never over the big notice line, even on the frame it appears
 		# (HUD thread, QA r14: the compass "S" printed over SCOUTING).
 		if Clarity.notice_now().size.x > 0.0 and Clarity.notice_now().intersects(box):
@@ -2777,13 +2791,13 @@ func _draw_flat_labels() -> void:
 			continue
 		# Dark backing: readable on a white-hot star disc (HEAT BAND); opaque
 		# enough to hide a leader passing behind.
-		_flat_ctl.draw_rect(box, Color(0.0, 0.0, 0.0, 0.7))
+		_flat_ctl.draw_rect(box, Color(0.0, 0.0, 0.0, 0.7 * ink))
 		# A thin edge in the label's colour: on black sky the backing alone does
 		# not show (vision 23 Dec). A compass letter is no plate.
 		if not is_compass_letter(str(it[0])):
-			_flat_ctl.draw_rect(box, Color(it[2], 0.4), false, 1.0)
-		_flat_ctl.draw_string_outline(f, at, it[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, maxi(4, fs / 3), Color(0, 0, 0, 0.9))
-		_flat_ctl.draw_string(f, at, it[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, it[2])
+			_flat_ctl.draw_rect(box, Color(it[2], 0.4 * ink), false, 1.0)
+		_flat_ctl.draw_string_outline(f, at, it[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, maxi(4, fs / 3), Color(0, 0, 0, 0.9 * ink))
+		_flat_ctl.draw_string(f, at, it[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(it[2], it[2].a * ink))
 
 
 const COMPASS_MARGIN := 8.0
@@ -3219,6 +3233,8 @@ func _declutter_labels() -> void:
 	if cam == null or Clarity.map_open or Clarity.modal_rect.size.x > 0.0 or Clarity.walking or Clarity.replay_on:   # on foot the view is the rooms, not space
 		if not _flat_labels.is_empty() or not _bare_dots.is_empty():
 			_flat_labels = []
+			_flat_by = {}
+			_going = []
 			_bare_dots = []
 			if _flat_ctl:
 				_flat_ctl.queue_redraw()
@@ -3230,6 +3246,14 @@ func _declutter_labels() -> void:
 		return
 	# Labels made later (phenomena, finds, dust clouds) join on a rescan
 	# every 2 s (v0.15: DUST CLOUD and COSMIC STRING sat on each other).
+	_flat_t += get_process_delta_time()
+	var now_f := _flat_t
+	_going = _going.filter(func(g: Array) -> bool: return now_f - float(g[1]) < FogNames.EACH)
+	if view_system != _flat_sys:
+		_flat_sys = view_system
+		_flat_by = {}
+		_going = []
+		FogNames.clear()
 	var now_l := Time.get_ticks_msec() / 1000.0
 	if now_l - _label_scan_t > 2.0:
 		_label_scan_t = now_l
@@ -3339,6 +3363,10 @@ func _declutter_labels() -> void:
 			var bpar: Node3D = l.get_parent() as Node3D
 			var bpos: Vector3 = bpar.to_global(l.get_meta("body_local")) if l.has_meta("body_local") and bpar else l.global_position
 			if cam.global_position.distance_to(bpos) > Clarity.fog_limit:
+				if _flat_by.has(l):   # it stood here a moment ago: softly gone
+					_going.append([_flat_by[l], now_f])
+				FogNames.hide(l)
+				l.remove_meta("stood")
 				l.visible = false
 				l.set_meta("declutter_hidden", true)
 				continue
@@ -3410,6 +3438,7 @@ func _declutter_labels() -> void:
 	var kept: Array[Rect2] = []
 	var kept_lines: Array = []   # [tip, dot] of every kept leader
 	var flat: Array = []
+	var flat_by := {}
 	var kinds := {}   # hazard kind -> shown already (the nearest one)
 	var hazards_shown := 0   # at most HAZARD_LINES_MAX hazard lines at once
 	var discs := _star_discs(cam, split)
@@ -3490,6 +3519,12 @@ func _declutter_labels() -> void:
 			it[1].visible = false
 			it[1].set_meta("declutter_hidden", true)
 			continue
+		# Out of the fog a moment ago: it waits its turn, and takes no place before.
+		var ink := FogNames.ink(it[1], now_f, Clarity.informed or kind in ["STAR", "SECOND SUN", "COMPANION STAR", "JET"] or "kill" in str(it[1].text))
+		if ink <= 0.0:
+			it[1].visible = false
+			it[1].set_meta("declutter_hidden", true)
+			continue
 		var steps: Array = [Vector2.ZERO]
 		var plain_disc: bool = str(it[1].text).begins_with("JUMP") \
 			or it[1].has_meta("label_within") \
@@ -3510,7 +3545,8 @@ func _declutter_labels() -> void:
 			steps.sort_custom(func(a: Vector2, b: Vector2): return a.length() < b.length() - 0.5 or (absf(a.length() - b.length()) <= 0.5 and a.y < b.y))
 		# A gate's name stays where it stood until the view has turned on: on a full
 		# screen it jumped between two places as other names came and went (29 Dec).
-		var stays: bool = str(it[1].text).begins_with("JUMP")
+		# So does a danger's: AWAKE stood in three places in five frames as the fog lifted.
+		var stays: bool = str(it[1].text).begins_with("JUMP") or hazard
 		if stays and it[1].has_meta("stood") and (it[1].get_meta("stood")[0] as Vector2).distance_to(it[3]) < STAND_PX:
 			steps.push_front(it[1].get_meta("stood")[1])
 		var from: Vector2 = it[3]
@@ -3640,8 +3676,10 @@ func _declutter_labels() -> void:
 				kinds[kind] = true
 				hazards_shown += 1
 			var lc: Color = it[1].modulate
-			flat.append([it[1].text, it[3], Color(lc.r, lc.g, lc.b, maxf(lc.a, 0.8)), clampi(it[4], 11, 22), it[5], it[1].text == LandingSites.WORD, toward])
+			flat.append([it[1].text, it[3], Color(lc.r, lc.g, lc.b, maxf(lc.a, 0.8)), clampi(it[4], 11, 22), it[5], it[1].text == LandingSites.WORD, toward, ink])
+			flat_by[it[1]] = flat.back()
 	_flat_labels = flat
+	_flat_by = flat_by
 	if _flat_ctl:
 		_flat_ctl.queue_redraw()
 
