@@ -1244,7 +1244,7 @@ func _draw_line() -> void:
 	# triangle of the amber plates; amber words were the dimmer ones in grey (vision, 29 Dec).
 	draw_rect(r, Color(Clarity.AMBER, 0.38) if l[1] else Color(1, 1, 1, 0.1))
 	draw_rect(Rect2(r.position, Vector2(3.0, r.size.y)), Clarity.AMBER if l[1] else Color.WHITE)
-	var f := ThemeDB.fallback_font
+	var f := MenuLook.face(650)
 	var fs := 13
 	var x := 9.0
 	if l[1]:
@@ -1651,7 +1651,7 @@ func _draw() -> void:
 	var now := Time.get_ticks_msec() / 1000.0
 	var pulse := 0.5 + 0.5 * sin(now * 6.0)
 	# Dark enough to read over a lit room or a sun.
-	draw_rect(Rect2(Vector2.ZERO, _base), Color(0.02, 0.03, 0.06, 0.9))
+	draw_style_box(MenuLook.box(Color(MenuLook.PLATE, 0.88), Color(MenuLook.EDGE, 0.55), 1, Vector2.ZERO, 5), Rect2(Vector2.ZERO, _base))
 	var me: Dictionary = controller.my()
 	var foreign: bool = _ship.team != me.get("team", -1)
 	var crew_y := -1.0
@@ -1759,8 +1759,18 @@ var drones_drawn: Array = []   # guard: [words, width, room for them]
 var bays_drawn := {}           # guard: row -> [word, words end at x, bodies start at x]
 var head_rects: Array = []   # guard: the words on the line over the rows
 
+const TILE := Color(0.13, 0.165, 0.24, 0.85)   # a room or a person at rest: a lighter field, no frame
+
+## A frame means it can be pressed (MenuLook): the rows have one while TAB lets you point.
+func _edge(r: Rect2) -> void:
+	if Clarity.informed:
+		draw_rect(r, MenuLook.EDGE, false, 1.0)
+
+
 func _head(x: float, y: float, words: String, col: Color) -> void:
-	_txt(Vector2(x, y - 4.0), words, 10, col)
+	var hf := MenuLook.face(700, 1)
+	draw_string_outline(hf, Vector2(x, y - 4.0), words, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, 3, Color(0, 0, 0, 0.9))
+	draw_string(hf, Vector2(x, y - 4.0), words, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Clarity.ink(col))
 	head_rects.append(Rect2(x, y - 14.0, ThemeDB.fallback_font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x, 12.0))
 
 
@@ -1891,8 +1901,8 @@ func _draw_mini(r: Rect2, g: Dictionary, hot: bool) -> void:
 		if ws[1] > 0 and ws[0] == 0:
 			fill = maxf(ws[3], 0.04)
 			col = Color(col, 0.45)
-	draw_rect(r, Color(0.05, 0.07, 0.11, 0.92))
-	draw_rect(r, Color(1, 1, 1, 0.22), false, 1.0)
+	draw_rect(r, TILE)
+	_edge(r)
 	if hot:
 		draw_rect(r.grow(2.0), PALE, false, 2.0)
 	_icon(g.icon, Rect2(r.position + Vector2(5.5, 3.0), Vector2(20, 20)), col)
@@ -1942,7 +1952,7 @@ func _draw_sys(r: Rect2, g: Dictionary, hot: bool, pulse: float, foreign := fals
 	if urg == 3:
 		draw_rect(r, ALARM_FILL)
 	else:
-		draw_rect(r, Color(0.05, 0.07, 0.11, 0.92) if st != 5 else Color(0, 0, 0, 0.92))
+		draw_rect(r, TILE if st != 5 else Color(0, 0, 0, 0.92))
 	if loud:
 		if urg == 3:
 			draw_rect(r.grow(1.0), Color(ALARM_EDGE, glow), false, 3.5)
@@ -1961,7 +1971,7 @@ func _draw_sys(r: Rect2, g: Dictionary, hot: bool, pulse: float, foreign := fals
 	elif g.you:
 		draw_rect(r, PALE, false, 1.5)
 	else:
-		draw_rect(r, Color(1, 1, 1, 0.22), false, 1.0)
+		_edge(r)
 	var ending := NearEnd.shown(_ship)
 	var ends: bool = int(ending.get("part", -1)) in g.parts
 	if ends:   # the row that ends the ship stands out from every other trouble
@@ -2194,7 +2204,7 @@ func _draw_crew(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
 	var team_col: Color = Clarity.glow(_ship.team if not e.foe else (1 - _ship.team if _ship.team < 2 else 0))
 	var gone: bool = e.get("dead", false)
 	var hurt: bool = e.hp < 0.4 and not gone
-	draw_rect(r, Color(0.05, 0.07, 0.11, 0.92) if not e.foe else ALARM_FILL)
+	draw_rect(r, TILE if not e.foe else ALARM_FILL)
 	if e.foe:
 		foe_chip = Rect2(global_position + r.position * _scale, r.size * _scale)
 		# Boarder: filled like a row on fire, for it carries the alarm once the
@@ -2205,7 +2215,10 @@ func _draw_crew(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
 	elif float(e.get("air", 99.0)) <= Outside.LOW:
 		draw_rect(r.grow(1.0), Color(Outside.AMBER, 0.55 + 0.45 * pulse), false, 2.5)
 	else:
-		draw_rect(r, Color(1, 1, 1, 0.3) if not e.you else PALE, false, 1.0 if not e.you else 1.5)
+		if e.you:
+			draw_rect(r, PALE, false, 1.5)
+		else:
+			_edge(r)
 	if hot:
 		draw_rect(r.grow(2.0), PALE, false, 2.0)
 	# Badge: initials on the team colour; YOU pale.
@@ -2356,7 +2369,7 @@ static func job_word(kind: String, label: String, other := "") -> String:
 ## One line: name left, place right, health as a thin bar under both.
 func _draw_crew_line(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
 	var f := ThemeDB.fallback_font
-	draw_rect(r, Color(0.05, 0.07, 0.11, 0.92) if not e.foe else ALARM_FILL)
+	draw_rect(r, TILE if not e.foe else ALARM_FILL)
 	var hurt: bool = e.hp < 0.4 and not e.get("dead", false)
 	if e.foe:
 		_dashed(r, ALARM_EDGE)
