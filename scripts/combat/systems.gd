@@ -779,7 +779,7 @@ static func _step_wind(s: Node, delta: float, arena: Node) -> void:
 		var seat := ControlLinks.gun_seat(s, i, s.control_guns)
 		var w: Dictionary = Defs.WEAPONS.halberd
 		var dir: Vector3 = Gunnery.fire_dir(s, i, s._aim_for(seat).normalized())
-		dir = s._assist(dir, s.global_transform * s.cell_pos(i), w, Defs.HELM_AIM_ASSIST if seat == "helm" else Defs.AIM_ASSIST, arena)
+		dir = s._assist(dir, s.global_transform * s.cell_pos(i), w, Defs.HELM_AIM_ASSIST if seat == "helm" else Defs.AIM_ASSIST, arena, "", s.person_aims(seat, arena))
 		if not s.alive or s.hp[i] <= 0.0 or not s.is_online(i) or not s.has_power() or disabled(s, i) or stunned(s, seat) or Gunnery.can_bear(s, i, dir) != "":
 			s._wind_t.erase(i)
 			continue
@@ -1004,7 +1004,7 @@ static func _step_array(s: Node, delta: float, arena: Node) -> void:
 	var dir: Vector3 = -s.global_basis.z if seat == "helm" else s._aim_for(seat).normalized()
 	var w: Dictionary = Defs.WEAPONS.array
 	var muzzle: Vector3 = s.global_transform * s.cell_pos(i) + dir * 1.2 * s.CELL
-	dir = s._assist(dir, muzzle, {"speed": w.speed}, Defs.AIM_ASSIST, arena)
+	dir = s._assist(dir, muzzle, {"speed": w.speed}, Defs.AIM_ASSIST, arena, "", s.person_aims(seat, arena))
 	var dps := BeamArray.dps(ep.x, ep.y)
 	s.fuel = maxf(0.0, s.fuel - Defs.ARRAY_FUEL_PER_EMITTER * ep.x * delta)
 	s.array_heat = minf(100.0, s.array_heat + BeamArray.heat(ep.x, ep.y) * delta)
