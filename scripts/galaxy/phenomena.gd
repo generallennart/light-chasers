@@ -1157,7 +1157,7 @@ func _step_forces(ship: Node, s: Dictionary, local: Vector3, delta: float) -> vo
 		ship.velocity = ship.velocity.lerp(ship.velocity.limit_length(SOOT_SPEED * float(s.soot_pace)), 1.0 - exp(-BeltField.ROCK_DRAG * delta))
 	# And a shell whose pace is set by the map: a run-up of 27 km/s carried a
 	# ship through both walls of a blue giant in ten seconds (24 Dec).
-	var held: float = CLOUD_SPEED * float(s.lobe_pace) * (WindArm.pace(s) if s.get("turns", false) else 1.0) if s.get("cloud_stop", false) else INF
+	var held: float = CLOUD_SPEED * Gen.lobe_pace(s, local) * (WindArm.pace(s) if s.get("turns", false) else 1.0) if s.get("cloud_stop", false) else INF
 	if ship.velocity.length() > held and not carried(ship) and Gen.cloud_at(s, local):
 		ship.velocity = ship.velocity.lerp(ship.velocity.limit_length(held), 1.0 - exp(-BeltField.ROCK_DRAG * delta))
 	# Standing rock stops a run-up too: a fast ship coasted through a thin belt

@@ -398,6 +398,9 @@ func _fog() -> void:
 			Clarity.fog_kind = "STELLAR WIND"
 		if Clarity.fog_kind == "" and g.phenomena.has_method("soot_at") and g.phenomena.soot_at(at, sys):
 			Clarity.fog_kind = "SOOT"
+		# A wide binary's gas is its two discs: the plate says what the labels say.
+		if Clarity.fog_kind == PhenomenaArt.REGION_NAME["nebula_emission"] and g.system(sys).has("twin"):
+			Clarity.fog_kind = PhenomenaArt.TWIN_WORD
 	if Clarity.fog_kind != "":
 		Clarity.fog_limit = g.phenomena.sight_limit(at, sys)
 	# No ship of your own (dead, spectating): the region where the view is.
@@ -1099,7 +1102,7 @@ func _draw_fog() -> void:
 		if Clarity.fog_kind == "SOOT" and _void_line.begins_with("SEEN BY ALL"):
 			lines.append("SOOT · slow, you see only %s" % Clarity.metres(Clarity.fog_limit))   # the ring of light is on you
 		else:
-			lines.append(("%s · slow, nobody sees past %s" if Clarity.fog_kind == "SOOT" else "%s · nobody sees past %s" if Clarity.fog_kind.ends_with("NEBULA") else "%s · you see only %s") % [Clarity.fog_kind, Clarity.metres(Clarity.fog_limit)])
+			lines.append(("%s · slow, nobody sees past %s" if Clarity.fog_kind in ["SOOT", PhenomenaArt.TWIN_WORD] else "%s · nobody sees past %s" if Clarity.fog_kind.ends_with("NEBULA") else "%s · you see only %s") % [Clarity.fog_kind, Clarity.metres(Clarity.fog_limit)])
 	if _in_heat:
 		lines.append("STAR HEAT · hull burns, facing shields hold it")
 	if _strange_line != "":

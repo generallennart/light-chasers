@@ -1304,7 +1304,7 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 		# Map words keep off the star discs (SUNS SWING HERE sat on a sun).
 		var dr: float = maxf(4.0, st.kill * scale) + 2.0
 		_ml_used.append(Rect2(c - Vector2(dr, dr), Vector2(dr, dr) * 2.0))
-	if centres.size() > 1 and Gen.star_reach(sys) * scale > 24.0:   # a tight pair reads as one star
+	if centres.size() > 1 and str(sys.type) != "wide_binary" and Gen.star_reach(sys) * scale > 24.0:   # a tight pair reads as one star
 		# Two suns swing round each other: the whole ring they sweep is the
 		# hazard the routes keep out of (drawn = measured, vision).
 		var sr := Gen.star_reach(sys) * scale
@@ -2703,6 +2703,48 @@ func _draw_turning(a: Dictionary, to_map: Callable, now: float) -> void:
 		_ml(at, -_font.get_string_size(w, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x * 0.5, w, 11, col)
 
 
+## A wide binary's two discs, told apart without colour as on the sky: two winding
+## arms round the first sun, broken rings round the second.
+## A way through, straight and open: a dashed line with an arrow at both ends. Its
+## name comes only to who points at it, like a dust ring's openings (not at its
+## tips: a gate may lie there).
+func _draw_opening(from: Vector2, to: Vector2, wide: float) -> void:
+	var along := (to - from).normalized()
+	draw_dashed_line(from, to, Color(0.95, 0.98, 1.0), 2.0, 6.0)
+	for tip: Array in [[from, -along], [to, along]]:
+		var d: Vector2 = tip[1]
+		draw_polyline(PackedVector2Array([tip[0] - d * 7.0 + d.orthogonal() * 6.0, tip[0], tip[0] - d * 7.0 - d.orthogonal() * 6.0]), Color(0.95, 0.98, 1.0), 2.0, true)
+	for k: float in [0.2, 0.5, 0.8]:
+		_note(from.lerp(to, k), "OPENING", "%d km wide" % roundi(wide / 1000.0), Color("9fd8ff"))
+
+
+func _draw_twin(a: Dictionary, to_map: Callable, scale: float) -> void:
+	for k in 2:
+		var pts := PackedVector2Array()
+		for i in 25:
+			var u := i / 24.0
+			var rho := lerpf(float(a.disc[0]) * 1.12, float(a.disc[1]) * 0.94, u)
+			pts.append(to_map.call(Vector3.RIGHT.rotated(Vector3.UP, PI * k - float(a.phase) + log(rho / float(a.disc[1])) * 2.5) * rho))
+		draw_polyline(pts, Color(1.0, 0.82, 0.66, 0.85), 3.0, true)
+	var c: Vector2 = to_map.call(Vector3(a.second.x, 0.0, a.second.y))
+	for ring in 3:
+		var rr := lerpf(a.second.z, a.second.w, (ring + 0.55) / 3.0) * scale
+		for k in 2:
+			var from := 1.1 + ring * 2.3 + PI * k + 0.3
+			draw_arc(c, rr, from, from + PI - 0.6, 20, Color(0.74, 0.92, 1.0, 0.85), 2.0, true)
+	# The opening between the two. Its name is printed: the card speaks of it.
+	var second := Vector3(a.second.x, 0.0, a.second.y)
+	var out := second.normalized()
+	var wide: float = second.length() - float(a.second.w) - float(a.disc[1])
+	var mid := out * (float(a.disc[1]) + wide * 0.5)
+	var side := out.cross(Vector3.UP) * float(a.disc[1]) * 1.1
+	var ends: Array = [to_map.call(mid - side), to_map.call(mid + side)]
+	_draw_opening(ends[0], ends[1], wide)
+	_ml_keep_line(PackedVector2Array(ends))
+	_ml_rank["OPENING"] = FETCH
+	_ml(ends[0] if ends[0].x > ends[1].x else ends[1], 12.0, "OPENING", 12, Color("9fd8ff"))
+
+
 func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float, known := true) -> void:
 	var seen := {}
 	_draw_cloud_regions(sys, to_map)
@@ -2720,6 +2762,8 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 	for f in sys.features:
 		if f.kind in ["rings", "gas_flash", "consumed", "lagrange"]:
 			continue
+		if f.has("arm") and f.arm.has("disc"):
+			_draw_twin(f.arm, to_map, scale)
 		if f.has("arm") and f.arm.has("ring"):
 			_draw_turning(f.arm, to_map, now)
 			var stay: int = f.arm.holes.size()
@@ -2746,6 +2790,8 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 				var word: String = PhenomenaArt.region_name(str(f.kind), str(sys.type), big.get("shell", false))
 				if word == "":
 					word = nm.to_upper()
+				if f.has("arm") and f.arm.has("disc"):
+					word = PhenomenaArt.TWIN_WORD
 				if known:   # from afar the card is silent about it, too
 					_region_notes[word] = SystemTypes.feature_note(str(f.kind))
 				# Centred on its deepest spot, so the word lies on the band.
@@ -2770,7 +2816,8 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 				continue
 			"companion":
 				draw_circle(c, maxf(3.0, f.radius * scale), Color("ffb070"))
-				draw_line(c, to_map.call(Vector3.ZERO), Color(1.0, 0.7, 0.45, 0.5), 1.0)
+				if not f.get("wide", false):   # its gas streams over
+					draw_line(c, to_map.call(Vector3.ZERO), Color(1.0, 0.7, 0.45, 0.5), 1.0)
 			"radiation_belt":
 				# Its measured shape (vision 19 Dec): the torus's footprint round
 				# its world, filled like every other region, edges drawn.
@@ -2825,14 +2872,7 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 				var far: float = float(f.width) * 0.5 + 9000.0
 				var from: Vector2 = to_map.call((sp.at as Vector3) - sp.dir * far)
 				var to: Vector2 = to_map.call((sp.at as Vector3) + sp.dir * far)
-				var along := (to - from).normalized()
-				draw_dashed_line(from, to, Color(0.95, 0.98, 1.0), 2.0, 6.0)
-				for tip: Array in [[from, -along], [to, along]]:
-					var d: Vector2 = tip[1]
-					draw_polyline(PackedVector2Array([tip[0] - d * 7.0 + d.orthogonal() * 6.0, tip[0], tip[0] - d * 7.0 - d.orthogonal() * 6.0]), Color(0.95, 0.98, 1.0), 2.0, true)
-				# Its name comes only to who points at it, like a dust ring's openings (not at its tips: a gate may lie there).
-				for k: float in [0.2, 0.5, 0.8]:
-					_note(from.lerp(to, k), "OPENING", "%d km wide" % roundi(float(sp.open) * 2.0 / 1000.0), Color("9fd8ff"))
+				_draw_opening(from, to, float(sp.open) * 2.0)
 			_:
 				# Dotted outline for soft volumes (nebulae, storms, radiation).
 				# (Standing belts are filled at their true shape already.)
@@ -2843,8 +2883,10 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 		# A belt's map word is its world name (ROCK RING, SHATTERED BELT).
 		if str(f.kind) in ["belt", "burn_ring"]:
 			name = PhenomenaArt.belt_name(f)
+		if f.get("wide", false):
+			name = "Second sun"
 		if known:
-			_region_notes[name.to_upper()] = SystemTypes.feature_note(str(f.kind))
+			_region_notes[name.to_upper()] = SystemTypes.feature_note(str(f.kind)) if not f.get("wide", false) else "Burns you close by and kills on touch."
 		_ml_rank[name.to_upper()] = rank_of_kind(str(f.kind))
 		if f.has("split"):   # by its two halves, not round the star
 			c = to_map.call(f.split.at)

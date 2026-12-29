@@ -2,6 +2,8 @@ class_name PhenomenaArt
 
 ## One name per region kind: world label, where-you-are plate and map word
 ## all read it (vision: one name for one thing; docs/hud-voice.md table).
+const TWIN_WORD := "GAS DISC"
+const TWIN_LINE := TWIN_WORD + " · slows you, nobody sees past 600 m"
 const REGION_NAME := {"nebula_emission": "GLOWING NEBULA", "nebula_dark": "DARK NEBULA", "nebula_ion": "ION NEBULA", "dust": "DUST CLOUD", "soot": "SOOT", "jet_lobe": "JET LOBE", "boson_cloud": "BOSON CLOUD", "ion_storm": "ION STORM"}
 
 
@@ -256,6 +258,10 @@ static func centre(s: Dictionary) -> Node3D:
 		bs.scale = Vector3.ONE * Phenomena.BOSON_R
 		bs.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(bs)
+	if s.has("twin"):
+		root.add_child(WindPair.make(s))
+		var tw: Dictionary = WindArm.of(s).arm
+		root.add_child(_of_region(ring_label(TWIN_LINE, float(tw.disc[1]) * 0.75, float(tw.disc[1]) * 0.5, Color(0.98, 0.8, 0.62)), WindArm.of(s)))
 	if s.type in ["black_widow", "devourer"] and not WindArm.of(s).is_empty():
 		root.add_child(WindPair.make(s))
 		var ta: Dictionary = WindArm.of(s).arm
