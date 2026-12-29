@@ -343,7 +343,7 @@ const COURSES := [
 			"cards": [
 				["THE BAY", "Holds %d drones on racks, one works at a time. A destroyed one stays gone; a dock fills the racks again." % BayDrones.BODIES, "bay"],
 				["START IT", "Carry a battery to the bay and hold {use} for %d s. A person does this, a hired crewmate never. Hold {use} again to call the drone back." % int(BayDrones.START), "start"],
-				["WATCH DRONE", "Rolls to boarders and shoots them. Guards your ship while it stands.", "watch"],
+				["WATCH DRONE", "Rolls to boarders and shoots them. Guards your ship until the drone is destroyed.", "watch"],
 				["IT TURNS TO YOU", "Aboard their ship: it needs 1 s to take aim, then it shoots. Running past does not work, it is faster.", "turn"],
 				["WHAT BEATS IT", "Shoot it, 6 hits, two people do it easily. Or break its bay, or cut the ship's power.", "beat"],
 			]}},
