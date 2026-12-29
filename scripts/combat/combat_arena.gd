@@ -1849,6 +1849,9 @@ func _on_ship_destroyed(ship: Node) -> void:
 			var why := NearEnd.why(ship)   # which part ended it, for the line after death
 			crew[peer]["ended"] = why if crew[peer].team == ship.team and not ship.has_meta("erased") else ""
 			crew[peer]["ended_part"] = NearEnd.word(ship, why)
+		elif float(crew[peer].get("dead", 0.0)) > 0.0 and crew[peer].team == ship.team and int(crew[peer].get("last_ship", 0)) == ship.ship_id and not ship.has_meta("erased"):
+			var end := NearEnd.why(ship)   # its crew that died before it
+			crew[peer]["then"] = [ship.display_name(), end, NearEnd.word(ship, end)]
 	_sync_crew.rpc(crew)
 	if ship.has_meta("lab_crew"):
 		pass   # Test Lab ship: no rebuild, no wreck, no score
@@ -2732,7 +2735,7 @@ func _leave_bodies() -> void:
 		if float(c.dead) <= 0.0:
 			Respawn.died(self, peer)   # notes the ship they were with
 		Respawn._clear(c)
-		for k in ["pod", "eva", "stun", "drone_told", "cause", "ended", "designing"]:
+		for k in ["pod", "eva", "stun", "drone_told", "cause", "ended", "then", "designing"]:
 			c.erase(k)
 		c.merge({"ship": 0, "walk": 0, "seat": "", "carry": 0, "item": {}, "dead": 0.0, "out": true}, true)
 		evas.erase(peer)
@@ -2773,6 +2776,7 @@ func _kill(peer: int, cause := "") -> void:
 	Respawn.died(self, peer)
 	crew[peer].dead = Defs.RESPAWN_TIME
 	crew[peer].erase("ended")
+	crew[peer].erase("then")
 	crew[peer].erase("cause")   # the last death's cause is not this one's (a ship death sets it after this)
 	if cause != "":
 		crew[peer]["cause"] = cause

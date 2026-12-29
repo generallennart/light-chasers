@@ -129,6 +129,11 @@ func covers(seat: String, t: float) -> bool:
 	return "gun:" + seat in kinds and _hit_at >= 0.0 and t - _hit_at < TOGETHER + STAY
 
 
+## The line that stands, or has just stood, names that kind.
+func has_told(key: String, t: float) -> bool:
+	return key in kinds and _hit_at >= 0.0 and t - _hit_at < TOGETHER + STAY
+
+
 ## Each frame at the helm. {} or {"say": text} for a new line, {"turn": [old, new]}
 ## when more of the same blow joins it, or when what broke has been torn off since.
 ## "sound": the part that is heard.
