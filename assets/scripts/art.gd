@@ -471,6 +471,7 @@ static func make_part(type: String, team: int, body_mat: Material, facing := Vec
 			barrel.add_child(bmm)
 		if ms.barrel_glow:
 			var bg := MeshInstance3D.new()
+			bg.name = "Glow"
 			bg.mesh = ms.barrel_glow
 			bg.material_override = glow_material(team)
 			barrel.add_child(bg)
