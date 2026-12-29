@@ -10,18 +10,25 @@ extends CanvasLayer
 ## Sfx.preload_combat() (sound) loads the fight sounds. Then it fades out.
 ## Input passes through, so scripted players are never blocked.
 
-## Plain-words tips, one at a time under the bar (vision: what confused G most).
+## Plain-words tips, one at a time. The first ones are what a new player needs first,
+## and the first start shows them in this order.
 const TIPS := [
+	"Hold {fix} at a fire, a hole or a broken part: it mends all three.",
+	"{use} opens doors, picks things up and puts them back.",
+	"{man} sits you down at a station or gets you up again.",
 	"Hold {cruise} to cruise: fast travel inside a system.",
 	"{jump} jumps through a gate to another system.",
-	"Cruise does not protect you: suns and their flares kill.",
 	"Esc opens the menu: settings, sound and keys are there.",
-	"{man} sits you down at a station or gets you up again.",
-	"On a spacewalk, hold {fix} at your hull: plates mend three times as fast from outside.",
+	"Cruise does not protect you: suns and their flares kill.",
 	"Lost parts can be rebuilt once the fight has been calm for a while.",
 	"Every ship you lose costs its build price, never your progress.",
+	"On a spacewalk, hold {fix} at your hull: plates mend three times as fast from outside.",
 ]
-const TIP_SECS := 4.0
+const TIP_SECS := 9.0       # time to read one twice
+## Our own views of the game behind the words: plain pictures, there from the first frame.
+const VIEWS := 7
+const VIEW_PATH := "res://assets/textures/loading/view%d.jpg"
+const TIPS_A_VIEW := 3      # the first start takes minutes: then the view changes too
 const MIN_SECS := 1.0       # after the world is up: let the first frames compile
 const MIN_FRAMES := 20
 var max_secs := 60.0      # never trap the player behind the cover (first warm on a slow GPU can take a while)
@@ -32,8 +39,12 @@ var _bar: ProgressBar
 var _label: Label
 var _tip: Label
 var _tip_i := 0
-var _stars: Control
-var _star_pts: Array = []   # [pos, speed, size, brightness]
+var _view: TextureRect
+var _view_i := 1
+var _name: Label      # what is being loaded
+var _goal: Label      # and what it is about
+var _shown := 0       # tips so far
+static var _seen := -1      # the view of the loading before: not twice in a row
 var _root: Control
 var _t := 0.0
 var _world_t := -1.0
@@ -68,83 +79,114 @@ func _ready() -> void:
 	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_root)
 	var bg := ColorRect.new()
-	bg.color = Color(0.02, 0.025, 0.04, 1.0)
+	bg.color = MenuLook.GROUND
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(bg)
-	# A slow starfield drifting past (2D, cheap: nothing to compile).
-	_stars = Control.new()
-	_stars.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_stars.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_stars.draw.connect(_draw_stars)
-	_root.add_child(_stars)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 7
-	for i in 260:
-		var depth := rng.randf()
-		_star_pts.append([Vector2(rng.randf(), rng.randf()), lerpf(0.004, 0.03, depth * depth), lerpf(0.8, 2.4, depth), lerpf(0.25, 1.0, depth)])
+	_view = TextureRect.new()
+	_view.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_view.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_view.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_view.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	_root.add_child(_view)
+	_view_i = 1 if FirstStart.running else randi_range(1, VIEWS)
+	if _view_i == _seen:
+		_view_i = _view_i % VIEWS + 1
+	_show_view()
+	_shade(Vector2(0, 1), Vector2(0, 0.35))   # dark ground for the words, from below
+	_shade(Vector2(0, 0), Vector2(0, 0.25))
+	var logo := TextureRect.new()
+	logo.texture = load("res://assets/textures/brand/title.png")
+	logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT
+	logo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	logo.position = Vector2(56, 32)
+	logo.size = Vector2(320, 65)
+	_root.add_child(logo)
 	var box := VBoxContainer.new()
-	box.set_anchors_preset(Control.PRESET_CENTER)
+	box.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	box.offset_left = 64
+	box.offset_right = -64
+	box.offset_bottom = -44
+	box.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	box.custom_minimum_size = Vector2(520, 0)
-	box.position = Vector2(-260, -60)
-	box.add_theme_constant_override("separation", 14)
+	box.add_theme_constant_override("separation", 8)
 	_root.add_child(box)
-	var title := Label.new()
-	title.text = "LIGHT CHASERS"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 40)
-	title.add_theme_color_override("font_color", Color("8ccbff"))
-	box.add_child(title)
-	_label = Label.new()
-	_label.text = FirstStart.line() if FirstStart.running else "Loading the match..."
-	_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(_label)
+	_name = MenuLook.title("", 34, MenuLook.WORD, 2)
+	box.add_child(_name)
+	_goal = MenuLook.text("", 18, MenuLook.WORD, 0)
+	box.add_child(_goal)
+	_tip = MenuLook.text("", 24, MenuLook.LIT, 0)
+	_tip.custom_minimum_size.y = 68   # two lines are kept: nothing hops when a tip is longer
+	_tip.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	box.add_child(_tip)
 	_bar = ProgressBar.new()
 	_bar.show_percentage = false
-	_bar.custom_minimum_size = Vector2(520, 10)
+	_bar.custom_minimum_size = Vector2(0, 8)
 	_bar.max_value = 1.0
 	_bar.step = 0.0   # every small step shows: a bar that stands still reads as a hang
-	var bar_bg := StyleBoxFlat.new()
-	bar_bg.bg_color = Color(0.16, 0.19, 0.25)
-	bar_bg.set_corner_radius_all(5)
-	var bar_fill := StyleBoxFlat.new()
-	bar_fill.bg_color = Color("bfe6ff")   # bright on dark: reads by brightness alone
-	bar_fill.set_corner_radius_all(5)
-	_bar.add_theme_stylebox_override("background", bar_bg)
-	_bar.add_theme_stylebox_override("fill", bar_fill)
+	_bar.add_theme_stylebox_override("background", MenuLook.box(Color(0.24, 0.28, 0.36, 0.9), Color.TRANSPARENT, 0, Vector2.ZERO, 4))
+	_bar.add_theme_stylebox_override("fill", MenuLook.box(MenuLook.LIT, Color.TRANSPARENT, 0, Vector2.ZERO, 4))   # bright on dark: reads by brightness alone
 	box.add_child(_bar)
-	_tip = Label.new()
-	_tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_tip.custom_minimum_size = Vector2(520, 0)
-	_tip.add_theme_font_size_override("font_size", 18)
-	_tip.add_theme_color_override("font_color", Color(0.92, 0.95, 1.0))
-	box.add_child(_tip)
+	var row := HBoxContainer.new()
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_theme_constant_override("separation", 24)
+	box.add_child(row)
+	_label = MenuLook.text(FirstStart.line() if FirstStart.running else "Loading...", 16, MenuLook.WORD, 0)
+	_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	row.add_child(_label)
 	if FirstStart.running:
 		max_secs = FirstStart.SECS
-		_slow = Label.new()
-		_slow.text = FirstStart.SLOW_LINE
-		_slow.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_slow = MenuLook.text(FirstStart.SLOW_LINE, 16, MenuLook.LIT, 0)
+		_slow.autowrap_mode = TextServer.AUTOWRAP_OFF
 		_slow.modulate.a = 0.0   # its place is kept, nothing hops
-		box.add_child(_slow)
-		var skip := Label.new()
-		skip.text = FirstStart.SKIP_LINE
-		skip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		skip.custom_minimum_size = Vector2(520, 0)
-		skip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		skip.add_theme_font_size_override("font_size", 16)
-		skip.modulate = Color(1, 1, 1, 0.75)
-		box.add_child(skip)
-	_tip_i = randi() % TIPS.size()
+		row.add_child(_slow)
+		box.add_child(MenuLook.text(FirstStart.SKIP_LINE, 16, MenuLook.SOFT, 0))
+	_say_what()
+	_tip_i = 0 if FirstStart.running else randi() % TIPS.size()
 	_tip.text = Keybinds.fmt(TIPS[_tip_i])
 
 
-func _draw_stars() -> void:
-	var sz := _stars.size
-	for p in _star_pts:
-		var x: float = fposmod((p[0] as Vector2).x - _t * float(p[1]), 1.0)
-		_stars.draw_circle(Vector2(x * sz.x, (p[0] as Vector2).y * sz.y), float(p[2]), Color(0.8, 0.88, 1.0, float(p[3])))
+func _show_view() -> void:
+	_seen = _view_i
+	_view.texture = load(VIEW_PATH % _view_i)
+
+
+func _shade(from: Vector2, to: Vector2) -> void:
+	var g := Gradient.new()
+	g.set_color(0, Color(0.01, 0.015, 0.03, 0.94))
+	g.set_color(1, Color(0.01, 0.015, 0.03, 0.0))
+	var tex := GradientTexture2D.new()
+	tex.gradient = g
+	tex.width = 4
+	tex.height = 128
+	tex.fill_from = from
+	tex.fill_to = to
+	var r := TextureRect.new()
+	r.texture = tex
+	r.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	r.set_anchors_preset(Control.PRESET_FULL_RECT)
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.add_child(r)
+
+
+## What is coming, in the words of the start page. A friend who joins hears the
+## host's rules a moment after the cover is up: asked again with every picture.
+func _say_what() -> void:
+	var what := ["", ""]
+	var st: Dictionary = Net.settings
+	if FirstStart.running:
+		what = ["WELCOME ABOARD", ""]
+	elif st.has("tutorial"):
+		what = ["FLIGHT SCHOOL" if int(st.tutorial) == 0 else "TRAINING", ""]
+	elif str(st.get("mode", "")) == "galaxy":
+		what = ["GALAXY MATCH", "Find an enemy Outpost, take its Core home and hold it there until it breaks."]
+	else:
+		what = ["QUICK FIGHT", ""]
+	_name.text = what[0]
+	_name.visible = what[0] != ""
+	_goal.text = what[1]
+	_goal.visible = what[1] != ""
 
 
 func _scene_ready() -> bool:
@@ -162,9 +204,14 @@ func _world_share() -> float:
 
 func _process(delta: float) -> void:
 	_t += delta
-	_stars.queue_redraw()
-	if fmod(_t, TIP_SECS) < delta:
+	if not _fading:
+		_say_what()
+	if _t >= TIP_SECS * (_shown + 1):
+		_shown = int(_t / TIP_SECS)
 		_tip_i = (_tip_i + 1) % TIPS.size()
+		if _shown % TIPS_A_VIEW == 0:
+			_view_i = _view_i % VIEWS + 1
+			_show_view()
 		_tip.text = Keybinds.fmt(TIPS[_tip_i])
 	if not _shot_done and _t > 1.2:
 		_shot_done = true

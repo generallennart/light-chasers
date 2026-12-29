@@ -51,6 +51,15 @@ m = np.asarray(layer, np.float32)[..., None] / 255
 out = out * (1 - m) + m * np.array([238, 244, 255])
 Image.fromarray(np.clip(out, 0, 255).astype(np.uint8)).resize((W, H), Image.LANCZOS).save("assets/textures/brand/start.png", optimize=True)
 
+# --- the name alone, for the menu: light on nothing, so it lies over any picture
+cut = [int((W * S - wide) / 2) - 14 * S, 340 * S, int((W * S + wide) / 2) + 30 * S, 516 * S]
+lit = comet((W * S, H * S), (1130 * S, 372 * S), (330 * S, 372 * S), 3.2 * S, (255, 178, 74)) \
+    + comet((W * S, H * S), (1010 * S, 350 * S), (420 * S, 350 * S), 1.8 * S, (110, 185, 255)) + soft * np.array([40, 90, 150])
+lit = lit * (1 - m) + m * np.array([238, 244, 255])
+al = np.clip(lit.max(axis=2) / 255, 0, 1)
+rgb = np.clip(lit / np.maximum(al, 1e-4)[..., None], 0, 255)
+Image.fromarray(np.dstack([rgb, al * 255]).astype(np.uint8), "RGBA").crop(cut).resize(((cut[2] - cut[0]) // S, (cut[3] - cut[1]) // S), Image.LANCZOS).save("assets/textures/brand/title.png", optimize=True)
+
 # --- the window icon
 N = 1024
 im = np.zeros((N, N, 3), np.float32)

@@ -5,6 +5,7 @@ extends PanelContainer
 ## Every change applies and saves at once; Done closes the page.
 
 signal closed
+signal lab   # the start menu's: open the TEST LAB
 
 const ACCENT := Color("8ccbff")
 
@@ -15,7 +16,7 @@ var _dim: ColorRect   # darkens whatever is behind the page
 func _ready() -> void:
 	GameSettings.load_settings()
 	Quality.load_settings()
-	theme = Art.ui_theme()   # empty tick boxes stand out, also from the match's own menu
+	theme = MenuLook.theme()
 	set_anchors_preset(Control.PRESET_CENTER)
 	custom_minimum_size = Vector2(640, 0)
 	mouse_filter = Control.MOUSE_FILTER_STOP
@@ -213,3 +214,12 @@ func _controls() -> void:
 	b.pressed.connect(func():
 		get_parent().add_child(KeybindPanel.new()))
 	_box.add_child(b)
+	if not lab.get_connections().is_empty():   # from the start menu, not in a match
+		var t := Button.new()
+		t.name = "Lab"
+		t.text = "TEST LAB..."
+		t.tooltip_text = "Set up any fight or place yourself, alone and offline."
+		t.pressed.connect(func():
+			lab.emit()
+			close())
+		_box.add_child(t)

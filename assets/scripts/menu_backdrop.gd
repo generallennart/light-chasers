@@ -6,18 +6,24 @@ extends SubViewportContainer
 ##   add_child(MenuBackdrop.new())   (full rect, behind the menu panels)
 
 const ShipScript := preload("res://scripts/combat/combat_ship.gd")
-const FLEET := [["Vanguard", 0, Vector3(0, 0, 0)], ["Ranger", 0, Vector3(-12, 5, 24)],
-	["Lancer", 0, Vector3(4, -7, 24)]]
-const MOOD := "common"
+const FLEET := [["Vanguard", 0, Vector3(0, 0, 0)], ["Ranger", 0, Vector3(30, 9, -34)],
+	["Lancer", 0, Vector3(-16, 13, -52)]]
 const SEED := 11
+const SPEED := 14.0      # m/s: enough for the engines to burn
+const SUN := Vector3(-0.75, 0.5, 0.45)   # over the viewer's left shoulder
+## The world they fly to: a ringed gas giant, far ahead of the fleet.
+const WORLD_AT := Vector3(1010, -60, -2380)
+const WORLD_R := 900.0
+const WORLD_SEED := 3
 
 ## Where on screen the fleet sits, in -1..1 of the half screen (x right, y up),
 ## so the menu can keep its panels clear of it. (0.5, 0) = right half.
-@export var focus := Vector2(0.7, -0.1)
+@export var focus := Vector2(0.56, -0.12)
 
 var _cam: Camera3D
 var _t := 0.0
 var _fleet: Node3D
+var _world: Node3D
 
 
 func _ready() -> void:
@@ -31,9 +37,16 @@ func _ready() -> void:
 	Quality.apply_viewport(vp)
 	var root := Node3D.new()
 	vp.add_child(root)
-	WorldArt.build(root, {"mood": MOOD, "seed": SEED, "sun_dir": Vector3(0.7, 0.45, -0.35)})
+	WorldArt.set_mood(root, "common", SEED, SUN, "blue_giant")
+	var star := DirectionalLight3D.new()   # the galaxy lights its own; here nobody does
+	star.name = "StarLight"
+	root.add_child(star)
+	star.look_at_from_position(SUN, Vector3.ZERO)
+	WorldArt.paint_light(star, Color(1.0, 0.95, 0.88), 1.9)
 	_fleet = Node3D.new()
 	root.add_child(_fleet)
+	_world = WorldArt.planet(WORLD_R, WORLD_SEED, SUN, 0)
+	root.add_child(_world)
 	var id := 900
 	for f in FLEET:
 		var s: Node3D = ShipScript.new()
@@ -57,17 +70,19 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	_t += delta
-	_fleet.position = Vector3(0, sin(_t * 0.4) * 0.6, -_t * 1.5)
+	_fleet.position = Vector3(0, sin(_t * 0.4) * 0.6, -_t * SPEED)
 	_fleet.rotation.z = sin(_t * 0.25) * 0.03
 	_place_camera()
 
 
 func _place_camera() -> void:
-	# Low, from ahead-right of the fleet: ships fly past the planet towards us.
-	var target := _fleet.position + Vector3(4, 0, 6)
-	var a := 0.55 + sin(_t * 0.05) * 0.08
-	var dist := 110.0
-	_cam.position = target + Vector3(sin(a), 0.22, -cos(a)) * dist
+	# Behind and a little above the fleet, its engines towards us, the world
+	# they are going to filling the sky ahead.
+	var target := _fleet.position + Vector3(2, 4, -14)
+	_world.position = Vector3(0, 0, _fleet.position.z) + WORLD_AT
+	var a := -0.5 + sin(_t * 0.05) * 0.06
+	var dist := 118.0
+	_cam.position = target + Vector3(sin(a), 0.2, cos(a)) * dist
 	_cam.look_at(target)
 	var half_h := dist * tan(deg_to_rad(_cam.fov * 0.5))
 	var aspect := size.x / maxf(size.y, 1.0)

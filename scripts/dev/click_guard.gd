@@ -30,7 +30,8 @@ func _run(what: String) -> void:
 	if what == "menu":
 		await _look("main menu", {})
 		# (TRAINING is a window of its own: nothing of the menu can lie over it.)
-		for steps: Array in [["SETTINGS"], ["SETTINGS", "Change keys..."], ["GALAXIES..."], ["RACE"]]:
+		for steps: Array in [["SETTINGS"], ["SETTINGS", "Change keys..."], ["SETTINGS", "TEST LAB"], ["RACE"],
+				["PLAY WITH FRIENDS"], ["PLAY WITH FRIENDS", "CHANGE THE RULES"], ["PLAY WITH FRIENDS", "CHANGE THE RULES", "GALAXIES..."], ["PLAY ALONE"]]:
 			get_tree().reload_current_scene()
 			await _wait(1.5)
 			await _path(steps)

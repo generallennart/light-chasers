@@ -1,6 +1,6 @@
 extends Control
-## Main menu: SKIRMISH (the one obvious button), GALAXY MATCH, BUILDER. Both play buttons join a game found on the LAN, or
-## hosts a new one if none is running. Everything else is optional.
+## The start menu: FLIGHT SCHOOL, PLAY WITH FRIENDS, PLAY ALONE, BUILDER, SETTINGS, QUIT.
+## A game found on the network can be joined with one press from the first page.
 
 const ARENA := "res://scenes/combat_arena.tscn"
 const BUILDER := "res://scenes/ship_builder.tscn"
@@ -22,9 +22,7 @@ var _fleet_info: Label
 var _teams: OptionButton
 var _pirates: OptionButton
 var _economy: OptionButton
-var _scenario_row: HBoxContainer
-var _net_note: Label          # what SKIRMISH really does when it joins a network game
-var _host_rows: Array = []    # options the host decides: hidden while a network game is found
+var _net_note: Label          # what joining a quick fight means for your ship
 
 
 func _ready() -> void:
@@ -61,275 +59,496 @@ func _ready() -> void:
 		_open_galaxies()
 
 
+## The start page: six choices, the ships beside them, nothing to set (vision, 29 Dec).
+## Everything that can be set lies one press deeper: PLAY WITH FRIENDS, PLAY ALONE, and
+## from both CHANGE THE RULES; the TEST LAB opens from Settings. A game found on the
+## network gets a big plate of its own, in a place that is kept free for it.
+const COLUMN := 430.0
+var _home: Control
+var _pages := {}              # id -> Control
+var _page := ""               # the one that is open, "" = the start page
+var _back: Array[String] = []
+var _join_plate: PanelContainer
+var _veil: TextureRect
+var _pickers := {}            # Net.settings key -> [OptionButton, ...]: all show the same pick
+var _together_btns: Array[Button] = []
+
 func _build_ui() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
-	theme = Art.ui_theme()   # visible check boxes (art)
+	theme = MenuLook.theme()
 	var bg := ColorRect.new()
-	bg.color = Color("0b0f1a")
+	bg.color = MenuLook.GROUND
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(bg)
-	# Live 3D backdrop (art): a fleet drifting past a planet; a dark veil keeps
-	# the panels readable.
+	# Live 3D backdrop (art): a fleet drifting past a planet. The dark behind the words
+	# fades out to the right, so the ships are never behind glass.
 	add_child(MenuBackdrop.new())
-	var veil := ColorRect.new()
-	veil.color = Color(0.03, 0.04, 0.07, 0.55)
-	veil.set_anchors_preset(Control.PRESET_FULL_RECT)
-	veil.anchor_right = 0.64
-	veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(veil)
+	var g := Gradient.new()
+	g.set_color(0, Color(0.01, 0.015, 0.03, 0.9))
+	g.set_color(1, Color(0.01, 0.015, 0.03, 0.0))
+	g.add_point(0.45, Color(0.01, 0.015, 0.03, 0.72))
+	var gt := GradientTexture2D.new()
+	gt.gradient = g
+	gt.width = 128
+	gt.height = 4
+	_veil = TextureRect.new()
+	_veil.texture = gt
+	_veil.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_veil.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_veil.anchor_right = 0.62
+	_veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_veil)
 
-	# Panels live in the left ~62% so the fleet backdrop shows on the right.
-	var scroll := ScrollContainer.new()
-	scroll.set_anchors_preset(Control.PRESET_FULL_RECT)
-	scroll.anchor_right = 0.62
-	scroll.offset_left = 24
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	add_child(scroll)
-	var center := CenterContainer.new()
-	center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.add_child(center)
-	var box := VBoxContainer.new()
-	box.custom_minimum_size = Vector2(920, 0)
-	box.add_theme_constant_override("separation", 14)
-	center.add_child(box)
+	_status = Label.new()   # what went wrong is shown by show_notice; the line keeps the last words
+	_status.visible = false
+	add_child(_status)
+	_build_home()
+	_build_join_plate()
+	_build_friends()
+	_build_alone()
+	_build_rules()
+	_build_lab()
+	_show_page("")
+	_refresh_fleet()
 
-	var title := Label.new()
-	title.text = "LIGHT CHASERS"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 52)
-	box.add_child(title)
-	var version := Label.new()
-	version.name = "Version"
-	version.text = "%s · everyone in a match needs the same version · F11: full screen or window" % Net.version
-	version.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	version.add_theme_font_size_override("font_size", 15)
-	version.modulate = Color(1, 1, 1, 0.7)
-	box.add_child(version)
 
-	var name_row := HBoxContainer.new()
-	name_row.alignment = BoxContainer.ALIGNMENT_CENTER
+func _build_home() -> void:
+	_home = Control.new()
+	_home.name = "Home"
+	_home.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_home.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_home)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 9)
+	col.anchor_bottom = 1.0
+	col.offset_left = 56
+	col.offset_right = 56 + COLUMN
+	col.offset_top = 28
+	col.offset_bottom = -22
+	_home.add_child(col)
+	var logo := TextureRect.new()
+	logo.texture = load("res://assets/textures/brand/title.png")
+	logo.expand_mode = TextureRect.EXPAND_FIT_WIDTH_PROPORTIONAL
+	logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT
+	logo.custom_minimum_size = Vector2(COLUMN, 84)
+	col.add_child(logo)
+	var gap := Control.new()
+	gap.custom_minimum_size = Vector2(0, 6)
+	col.add_child(gap)
+
+	var Tut = load("res://scripts/tutorial/tutorial.gd")
+	var fresh: bool = Tut.done_chapters().is_empty()
+	var school := MenuLook.choice("FLIGHT SCHOOL", "New here? Start with this. A short story, alone." if fresh else "Done. Play it again any time.", fresh)
+	school.pressed.connect(func(): _start_tutorial(Tut.next_chapter()))
+	col.add_child(school)
+	_play = MenuLook.choice("PLAY WITH FRIENDS", "One of you starts a game, the others join it.", not fresh)
+	_play.pressed.connect(func(): _show_page("friends"))
+	col.add_child(_play)
+	for c in [
+			["PLAY ALONE", "Against bots, or short drills to practise.", func(): _show_page("alone")],
+			["BUILDER", "Design your own ship and test it.", func(): get_tree().change_scene_to_file(BUILDER)],
+			["SETTINGS", "Screen, graphics, sound and keys.", _open_settings],
+			["QUIT", "", func(): get_tree().quit()]]:
+		var b := MenuLook.choice(c[0], c[1], false, 62.0 if c[1] != "" else 44.0)
+		b.pressed.connect(c[2])
+		col.add_child(b)
+	(school if fresh else _play).grab_focus.call_deferred()
+
+	var fill := Control.new()
+	fill.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(fill)
+	var who := HBoxContainer.new()
+	who.add_theme_constant_override("separation", 8)
+	var l := Label.new()
+	l.text = "Your name"
+	l.add_theme_color_override("font_color", MenuLook.SOFT)
+	who.add_child(l)
 	_name_edit = LineEdit.new()
 	_name_edit.placeholder_text = "Your name"
 	_name_edit.text = Net.player_name
 	_name_edit.max_length = 24
-	_name_edit.custom_minimum_size = Vector2(320, 0)
-	name_row.add_child(_name_edit)
-	# The one Settings page: graphics, camera shake, sound, keys (G 2026-12-16).
+	_name_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_name_edit.text_changed.connect(func(t: String):
+		if t.strip_edges() != "":
+			Net.keep_name(t.strip_edges()))
+	who.add_child(_name_edit)
+	who.add_child(RacePanel.button(self))
+	col.add_child(who)
+	var version := Label.new()
+	version.name = "Version"
+	version.text = "%s  ·  F11: full screen or window" % Net.version
+	version.add_theme_font_size_override("font_size", 14)
+	version.add_theme_color_override("font_color", MenuLook.SOFT)
+	col.add_child(version)
+
+
+func _open_settings() -> void:
 	Quality.load_settings()
 	GameSettings.load_settings()
-	var set_btn := Button.new()
-	set_btn.name = "Settings"
-	set_btn.text = "SETTINGS"
-	set_btn.tooltip_text = "Graphics, camera shake, sound volume and keys."
-	set_btn.pressed.connect(func():
-		var sp := SettingsPanel.new()
-		add_child(sp))
-	name_row.add_child(RacePanel.button(self))
-	name_row.add_child(set_btn)
-	box.add_child(name_row)
+	var sp := SettingsPanel.new()
+	sp.lab.connect(func(): _show_page("lab"))
+	add_child(sp)
 
-	_tutorial_card(box)
 
-	# Three big choices. SKIRMISH is the one obvious button (G: friends press
-	# one button and are playing): it joins a game on the network, or hosts one.
-	var cards := HBoxContainer.new()
-	cards.add_theme_constant_override("separation", 16)
-	box.add_child(cards)
+## A friend's game: seen at once, joined with one press, wherever one is in the menu.
+func _build_join_plate() -> void:
+	_join_plate = PanelContainer.new()
+	_join_plate.name = "GameFound"
+	_join_plate.add_theme_stylebox_override("panel", MenuLook.box(MenuLook.PLATE, MenuLook.LIT, 3, Vector2(20, 14)))
+	_join_plate.anchor_left = 1.0
+	_join_plate.anchor_right = 1.0
+	_join_plate.offset_left = -600
+	_join_plate.offset_right = -40
+	_join_plate.offset_top = 32
+	_join_plate.visible = false
+	_home.add_child(_join_plate)
 
-	var sk := _card(cards, Color("2f7dd1"), 1.4)
-	_play = _big_button(sk, "SKIRMISH", Color("2f7dd1"), 40)
-	_play.pressed.connect(_on_skirmish)
-	_card_text(sk, "Pick a ship and fight right away in one system. Joins a game on your network, or starts one.")
+
+func _fill_join_plate(games: Array) -> void:
+	for c in _join_plate.get_children():
+		_join_plate.remove_child(c)
+		c.queue_free()
+	var others := Net.other_games()
+	_join_plate.visible = not games.is_empty() or not others.is_empty()
+	if not _join_plate.visible:
+		return
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	_join_plate.add_child(v)
+	if games.is_empty():
+		v.add_child(MenuLook.title("A FRIEND HAS ANOTHER VERSION", 22))
+		v.add_child(MenuLook.text(Net.other_version(others[0]), 16, MenuLook.WORD, 500))
+	else:
+		v.add_child(MenuLook.title("GAME FOUND" if games.size() == 1 else "GAMES FOUND", 22))
+		for g in games.slice(0, 3):
+			v.add_child(_join_row(g))
+	_join_plate.reset_size()
+
+
+## One game on the network: whose, what, how many, JOIN.
+func _join_row(g: Dictionary) -> Control:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 14)
+	var t := VBoxContainer.new()
+	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	t.add_theme_constant_override("separation", 0)
+	row.add_child(t)
+	var a := MenuLook.title(str(g.name), 20)
+	a.clip_text = true
+	t.add_child(a)
+	var n := int(g.players)
+	var d := Label.new()
+	d.text = "%s · %d player%s" % ["Galaxy match" if str(g.get("mode", "test")) == "galaxy" else "Quick fight", n, "" if n == 1 else "s"]
+	d.add_theme_color_override("font_color", MenuLook.SOFT)
+	t.add_child(d)
+	var j := MenuLook.choice("JOIN", "", true, 58)
+	j.custom_minimum_size.x = 150
+	j.set_meta("starts", true)
+	j.pressed.connect(_start_join.bind(g.ip, g.port))
+	row.add_child(j)
+	return row
+
+
+# --- The pages ---------------------------------------------------------------
+
+## A page beside the ships: its name, BACK, and room that scrolls when it must.
+func _new_page(id: String, title: String, says: String, wide := 760.0) -> VBoxContainer:
+	var p := PanelContainer.new()
+	p.name = "Page_" + id
+	p.add_theme_stylebox_override("panel", MenuLook.box(MenuLook.PLATE, Color(0.42, 0.5, 0.63, 0.45), 1, Vector2(26, 20), 6))
+	p.anchor_bottom = 1.0
+	p.offset_left = 40
+	p.offset_right = 40 + wide
+	p.offset_top = 28
+	p.offset_bottom = -28
+	p.visible = false
+	add_child(p)
+	_pages[id] = p
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 12)
+	p.add_child(v)
+	var head := HBoxContainer.new()
+	v.add_child(head)
+	var t := MenuLook.title(title, 32)
+	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(t)
+	var back := Button.new()
+	back.name = "Back"
+	back.text = "BACK   Esc"
+	back.custom_minimum_size = Vector2(130, 40)
+	back.pressed.connect(_go_back)
+	head.add_child(back)
+	if says != "":
+		v.add_child(MenuLook.text(says))
+	var roll := ScrollContainer.new()
+	roll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	roll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	v.add_child(roll)
+	var body := VBoxContainer.new()
+	body.add_theme_constant_override("separation", 12)
+	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	roll.add_child(body)
+	return body
+
+
+func _show_page(id: String, remember := true) -> void:
+	if remember and id != "" and id != _page:
+		_back.append(_page)
+	if id == "":
+		_back.clear()
+	_page = id
+	_home.visible = id == ""
+	for k in _pages:
+		_pages[k].visible = k == id
+	_sync_pickers()
+	_refresh_fleet()
+	if id != "":
+		var back := _pages[id].find_child("Back", true, false) as Button
+		back.grab_focus.call_deferred()
+
+
+func _go_back() -> void:
+	var to: String = _back.pop_back() if not _back.is_empty() else ""
+	_show_page(to, false)
+
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if event.is_pressed() and not event.is_echo() and (event as InputEventKey).keycode == KEY_ESCAPE and _page != "":
+		get_viewport().set_input_as_handled()
+		_go_back()
+
+
+func _section(parent: Control, words: String) -> void:
+	var l := MenuLook.title(words, 19, MenuLook.SKY)
+	parent.add_child(l)
+
+
+func _build_friends() -> void:
+	var v := _new_page("friends", "PLAY WITH FRIENDS", "Everybody is on the same network and has the same version of the game (%s)." % Net.version)
+	_section(v, "JOIN A GAME")
+	_game_list = VBoxContainer.new()
+	_game_list.add_theme_constant_override("separation", 8)
+	v.add_child(_game_list)
+	# Joining a quick fight: you crew the team's ship unless you bring yours.
 	_duel_row = HBoxContainer.new()
+	_duel_row.add_theme_constant_override("separation", 10)
+	var yl := Label.new()
+	yl.text = "Your ship:"
+	_duel_row.add_child(yl)
 	_my_ship = _ship_picker("my_ship")
-	_enemy_ship = _ship_picker("enemy_ship")
-	var vs := Label.new()
-	vs.text = " vs "
 	_duel_row.add_child(_my_ship)
-	_duel_row.add_child(vs)
-	_duel_row.add_child(_enemy_ship)
-	_host_rows.append_array([vs, _enemy_ship])
-	sk.add_child(_duel_row)
-	# Network Skirmish: you crew the team's ship unless you bring yours.
+	v.add_child(_duel_row)
 	_bring_box = CheckBox.new()
-	_bring_box.text = "Bring my own ship (network game)"
-	_bring_box.tooltip_text = "Joining a game on your network: your pick joins your team's fleet and you fly it.\nOff: you crew your team's ship, and offer yours to the host."
+	_bring_box.text = "Bring my own ship"
+	_bring_box.tooltip_text = "Your pick joins your team's fleet and you fly it.\nOff: you crew your team's ship, and offer yours to the host."
 	_bring_box.button_pressed = Net.bring_own
 	_bring_box.toggled.connect(func(on): Net.bring_own = on; _refresh_fleet())
-	sk.add_child(_bring_box)
-	_net_note = Label.new()
-	_net_note.autowrap_mode = TextServer.AUTOWRAP_WORD
-	_net_note.custom_minimum_size = Vector2(200, 0)
-	_net_note.add_theme_color_override("font_color", Clarity.ACT)
+	v.add_child(_bring_box)
+	_net_note = MenuLook.text("", 16, MenuLook.WORD)
 	_net_note.visible = false
-	sk.add_child(_net_note)
-	var bots_row := HBoxContainer.new()
-	var bots_label := Label.new()
-	bots_label.text = "Bots:"
-	bots_row.add_child(bots_label)
-	_bots = OptionButton.new()
-	for m in Net.BOT_MODES:
-		_bots.add_item(m)
-	_bots.selected = Net.settings.bots
-	_bots.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_bots.item_selected.connect(func(i): Net.settings.bots = i)
-	bots_row.add_child(_bots)
-	sk.add_child(bots_row)
-	var sc_row := HBoxContainer.new()
-	var sc_label := Label.new()
-	sc_label.text = "Fleets:"
-	sc_row.add_child(sc_label)
-	_scenario = OptionButton.new()
-	for n in Scenarios.names():
-		_scenario.add_item(n)
-	_scenario.selected = int(Net.settings.get("scenario", Scenarios.DUEL))
-	_scenario.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_scenario.fit_to_longest_item = false
-	_scenario.custom_minimum_size = Vector2(200, 0)
-	_scenario.item_selected.connect(func(i): Net.settings.scenario = i; _refresh_fleet())
-	sc_row.add_child(_scenario)
-	sk.add_child(sc_row)
-	_scenario_row = sc_row
-	_swap = CheckBox.new()
-	_swap.text = "Play the other side"
-	_swap.button_pressed = Net.settings.get("swap", false)
-	_swap.toggled.connect(func(on): Net.settings.swap = on; _refresh_fleet())
-	sk.add_child(_swap)
-	var ffb := _ff_box()
-	sk.add_child(ffb)
-	_host_rows.append_array([bots_row, sc_row, _swap, ffb])
-	_fleet_info = Label.new()
-	_fleet_info.autowrap_mode = TextServer.AUTOWRAP_WORD
-	_fleet_info.modulate = Color(1, 1, 1, 0.7)
-	sk.add_child(_fleet_info)
+	v.add_child(_net_note)
+	_section(v, "START A GAME")
+	var big := MenuLook.choice("GALAXY MATCH", "The whole game: star systems, mining, bases, big ships. About an hour.", true, 70)
+	big.set_meta("starts", true)
+	big.pressed.connect(func(): _start_mine("galaxy"))
+	v.add_child(big)
+	var sides := HBoxContainer.new()
+	sides.add_theme_constant_override("separation", 10)
+	var sl := Label.new()
+	sl.text = "Friends play:"
+	sides.add_child(sl)
+	for k in [["AGAINST EACH OTHER", false], ["TOGETHER AGAINST BOTS", true]]:
+		var b := Button.new()
+		b.toggle_mode = true
+		b.set_meta("on", k[1])
+		b.set_meta("word", k[0])
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.custom_minimum_size = Vector2(0, 40)
+		b.add_theme_stylebox_override("pressed", MenuLook.box(Color(0.2, 0.26, 0.38), Color.WHITE, 2))
+		b.add_theme_stylebox_override("hover_pressed", MenuLook.box(Color(0.24, 0.31, 0.45), Color.WHITE, 2))
+		b.pressed.connect(func(): _set_together(k[1]))
+		_together_btns.append(b)
+		sides.add_child(b)
+	v.add_child(sides)
+	var quick := MenuLook.choice("QUICK FIGHT", "One star system, ships ready, fight at once.", false, 62)
+	quick.set_meta("starts", true)
+	quick.pressed.connect(func(): _start_mine("test"))
+	v.add_child(quick)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	var rules := Button.new()
+	rules.text = "CHANGE THE RULES..."
+	rules.custom_minimum_size = Vector2(230, 40)
+	rules.pressed.connect(func(): _show_page("rules"))
+	row.add_child(rules)
+	var sp := Control.new()
+	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(sp)
+	_ip_edit = LineEdit.new()
+	_ip_edit.placeholder_text = "Address, if none shows"
+	_ip_edit.custom_minimum_size = Vector2(230, 0)
+	_ip_edit.text_submitted.connect(func(t): _start_join(t.strip_edges()))
+	row.add_child(_ip_edit)
+	var join_ip := Button.new()
+	join_ip.text = "Join address"
+	join_ip.pressed.connect(func(): _start_join(_ip_edit.text.strip_edges()))
+	row.add_child(join_ip)
+	v.add_child(row)
 
-	var gx := _card(cards, Color("e0a030"), 1.2)
-	var gx_btn := _big_button(gx, "GALAXY MATCH", Color("e0a030"), 26)
-	gx_btn.pressed.connect(_on_galaxy)
-	_card_text(gx, "The full game: 3-5 solar systems, mining, bases and the Core. Steal their Core and hold it, or destroy every enemy ship and base.")
+
+## Two friends always landed in opposite teams (vision, 28 Dec): the host may put
+## everybody into the first one. Bots fly the others then.
+func _set_together(on: bool) -> void:
+	Net.settings.together = on
+	Net.settings.galaxy_bots = on or bool(Net.settings.get("galaxy_bots", false)) and not bool(get_meta("bots_for_together", false))
+	set_meta("bots_for_together", on)
+	_show_sides.call()
+
+
+var _show_sides := func() -> void: pass   # the rules page sets it
+
+
+func _build_alone() -> void:
+	var v := _new_page("alone", "PLAY ALONE", "")
+	var tr := MenuLook.choice("TRAINING", "Short drills, one for each part of the game, with a page of pictures.", false, 66)
+	tr.name = "Training"
+	tr.pressed.connect(_open_training)
+	v.add_child(tr)
+	var ga := MenuLook.choice("GALAXY MATCH AGAINST BOTS", "The whole game: mine, build, find their base, take their Core.", true, 66)
+	ga.pressed.connect(func(): _practice("galaxy", 1))
+	v.add_child(ga)
+	var gr := Button.new()
+	gr.text = "CHANGE THE RULES..."
+	gr.custom_minimum_size = Vector2(230, 38)
+	gr.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	gr.pressed.connect(func(): _show_page("rules"))
+	v.add_child(gr)
+	var qf := MenuLook.choice("QUICK FIGHT AGAINST BOTS", "Your ship against theirs, in one star system.", false, 66)
+	qf.pressed.connect(func(): _practice("test", 1))
+	v.add_child(qf)
+	_ship_pair(v)
+	_solo_note = MenuLook.text("", 15)
+	v.add_child(_solo_note)
+
+
+var _solo_note: Label
+
+
+func _ship_pair(parent: Control) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	for k in [["You fly:", "my_ship"], ["Against:", "enemy_ship"]]:
+		var l := Label.new()
+		l.text = k[0]
+		row.add_child(l)
+		row.add_child(_ship_picker(k[1]))
+	parent.add_child(row)
+
+
+func _row(grid: GridContainer, words: String, what: Control) -> void:
+	var l := Label.new()
+	l.text = words
+	grid.add_child(l)
+	what.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid.add_child(what)
+
+
+func _choices(items: Array, at: int, chosen: Callable, tip := "") -> OptionButton:
+	var o := OptionButton.new()
+	for k in items:
+		o.add_item(str(k))
+	o.selected = at
+	o.fit_to_longest_item = false
+	o.tooltip_text = tip
+	o.item_selected.connect(chosen)
+	return o
+
+
+func _build_rules() -> void:
+	var v := _new_page("rules", "THE RULES", "For the games you start. Leave them as they are for a good first match.")
+	_section(v, "GALAXY MATCH")
 	var opts := GridContainer.new()
 	opts.columns = 2
-	gx.add_child(opts)
+	opts.add_theme_constant_override("h_separation", 16)
+	opts.add_theme_constant_override("v_separation", 7)
+	v.add_child(opts)
 	_galaxy_row(opts)
-	var tl := Label.new()
-	tl.text = "Teams:"
-	opts.add_child(tl)
-	_teams = OptionButton.new()
-	for k in [2, 3, 4]:
-		_teams.add_item("%d" % k)
-	_teams.selected = clampi(int(Net.settings.get("teams", 2)) - 2, 0, 2)
-	_teams.item_selected.connect(func(i): Net.settings.teams = i + 2)
-	opts.add_child(_teams)
+	_teams = _choices([2, 3, 4], clampi(int(Net.settings.get("teams", 2)) - 2, 0, 2), func(i): Net.settings.teams = i + 2)
+	_row(opts, "Teams:", _teams)
 	_show_teams()
-	var pl := Label.new()
-	pl.text = "Pirates:"
-	opts.add_child(pl)
-	_pirates = OptionButton.new()
-	for k in ["Off", "Normal", "Heavy"]:
-		_pirates.add_item(k)
-	_pirates.selected = clampi(int(Net.settings.get("pirates", 1)), 0, 2)
-	_pirates.item_selected.connect(func(i): Net.settings.pirates = i)
-	opts.add_child(_pirates)
-	var bl := Label.new()
-	bl.text = "Bot teams:"
-	opts.add_child(bl)
-	var bt := OptionButton.new()
-	for k in ["Off", "On"]:
-		bt.add_item(k)
-	bt.selected = 1 if bool(Net.settings.get("galaxy_bots", false)) else 0
-	bt.tooltip_text = "On: teams with no players are flown by bots.\nOff: only players fly; empty teams just keep their base."
-	bt.item_selected.connect(func(i): Net.settings.galaxy_bots = i == 1)
-	opts.add_child(bt)
-	# Two friends always landed in opposite teams (vision, 28 Dec): the host may
-	# put everybody into the first one. Bots fly the others then.
-	var gl := Label.new()
-	gl.text = "Players:"
-	opts.add_child(gl)
-	var tg := OptionButton.new()
-	for k in ["Split over the teams", "Together against bots"]:
-		tg.add_item(k)
-	tg.tooltip_text = "Split: every player who joins goes to the team with the fewest players.\nTogether: all players are on BLUE, bots fly the other teams."
-	var show_together := func():
+	var tg := _choices(["Split over the teams", "Together against bots"], 0, func(i): _set_together(i == 1),
+		"Split: every player who joins goes to the team with the fewest players.\nTogether: all players are on BLUE, bots fly the other teams.")
+	_row(opts, "Players:", tg)
+	var bt := _choices(["Off", "On"], 0, func(i): Net.settings.galaxy_bots = i == 1,
+		"On: teams with no players are flown by bots.\nOff: only players fly; empty teams just keep their base.")
+	_row(opts, "Bot teams:", bt)
+	_show_sides = func() -> void:
 		var on := bool(Net.settings.get("together", false))
 		tg.selected = 1 if on else 0
 		bt.disabled = on
 		bt.selected = 1 if on or bool(Net.settings.get("galaxy_bots", false)) else 0
-	tg.item_selected.connect(func(i):
-		Net.settings.together = i == 1
-		if i == 1:
-			Net.settings.galaxy_bots = true
-		show_together.call())
-	show_together.call()
-	opts.add_child(tg)
-	var el := Label.new()
-	el.text = "Economy:"
-	opts.add_child(el)
-	_economy = OptionButton.new()
-	for k in ["On", "Off"]:
-		_economy.add_item(k)
-	_economy.selected = 0 if bool(Net.settings.get("economy", true)) else 1
-	_economy.tooltip_text = "On: mine, refine, print ships, pay for ammo and jump fuel.\nOff: free rebuilds, like a skirmish."
-	_economy.item_selected.connect(func(i): Net.settings.economy = i == 0)
-	opts.add_child(_economy)
-	var fl := Label.new()
-	fl.text = "Friendly fire:"
-	opts.add_child(fl)
+		for b in _together_btns:
+			var mine: bool = b.get_meta("on") == on
+			b.set_pressed_no_signal(mine)
+			b.text = ("●  " if mine else "○  ") + str(b.get_meta("word"))   # by shape, not by colour alone
+	_show_sides.call()
+	_pirates = _choices(["Off", "Normal", "Heavy"], clampi(int(Net.settings.get("pirates", 1)), 0, 2), func(i): Net.settings.pirates = i)
+	_row(opts, "Pirates:", _pirates)
+	_economy = _choices(["On", "Off"], 0 if bool(Net.settings.get("economy", true)) else 1, func(i): Net.settings.economy = i == 0,
+		"On: mine, refine, print ships, pay for ammo and jump fuel.\nOff: free rebuilds, like a quick fight.")
+	_row(opts, "Economy:", _economy)
 	var ff := _ff_box()
-	ff.text = "On"
-	opts.add_child(ff)
-	_system_pick_row(opts)
+	ff.text = "Your shots hit friends too"
+	_row(opts, "Friendly fire:", ff)
 
-	var bd := _card(cards, Color("9aa4b8"), 0.8)
-	var builder := _big_button(bd, "BUILDER", Color("9aa4b8"), 28)
-	builder.pressed.connect(func(): get_tree().change_scene_to_file(BUILDER))
-	_card_text(bd, "Design ships cell by cell, load the presets, save your own and share them as a text code.")
+	_section(v, "QUICK FIGHT")
+	_ship_pair(v)
+	var q := GridContainer.new()
+	q.columns = 2
+	q.add_theme_constant_override("h_separation", 16)
+	q.add_theme_constant_override("v_separation", 7)
+	v.add_child(q)
+	_scenario = _choices(Scenarios.names(), int(Net.settings.get("scenario", Scenarios.DUEL)), func(i): Net.settings.scenario = i; _refresh_fleet())
+	_row(q, "Fleets:", _scenario)
+	_bots = _choices(Net.BOT_MODES, Net.settings.bots, func(i): Net.settings.bots = i)
+	_row(q, "Bots:", _bots)
+	_swap = CheckBox.new()
+	_swap.text = "Play the other side"
+	_swap.button_pressed = Net.settings.get("swap", false)
+	_swap.toggled.connect(func(on): Net.settings.swap = on; _refresh_fleet())
+	_row(q, "", _swap)
+	_fleet_info = MenuLook.text("", 15)
+	v.add_child(_fleet_info)
 
-	_status = Label.new()
-	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_status.autowrap_mode = TextServer.AUTOWRAP_WORD
-	box.add_child(_status)
 
-	# Test lab (G: "testing modes where you can setup anything from free
-	# building to nonfighting enemies"): quick tests plus a free setup row.
-	var pr := _card(box, Color("5fb3a8"), 0.0)
-	var pr_title := Label.new()
-	pr_title.text = "TEST LAB  (offline, just you; ships come from the Skirmish card)"
-	pr.add_child(pr_title)
+## Test lab (G: "testing modes where you can setup anything from free building to
+## nonfighting enemies"): quick tests plus a free setup row. Opened from Settings.
+func _build_lab() -> void:
+	var pr := _new_page("lab", "TEST LAB", "Alone and offline: set up any situation and try it.", 860)
 	var pr_row := HBoxContainer.new()
 	pr_row.add_theme_constant_override("separation", 12)
 	pr.add_child(pr_row)
 	for opt in [
-			["VS BOTS", "Bots fly the enemy; your own ship is yours alone. A normal fight, just offline.", "test", 1],
-			["TARGET DUMMIES", "Enemy ships hold still and never shoot. Learn aiming and the guns.", "test", Net.BOTS_DUMMIES],
-			["MOVING DUMMIES", "Enemy ships fly around but never shoot. Practise leading your shots.", "test", Net.BOTS_MOVING_DUMMIES],
-			["GALAXY ALONE", "The full galaxy match offline with bots: explore, mine, try the Core.", "galaxy", 1]]:
-		var col := VBoxContainer.new()
-		col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		pr_row.add_child(col)
-		var b := Button.new()
-		b.text = opt[0]
-		b.custom_minimum_size = Vector2(0, 44)
-		var mode: String = opt[2]
-		var bots: int = opt[3]
-		b.pressed.connect(func(): _practice(mode, bots))
-		col.add_child(b)
-		_card_text(col, opt[1])
-	# Free setup: pick each part of the situation, then START TEST.
-	var lab_title := Label.new()
-	lab_title.text = "Or set up any test yourself:"
-	pr.add_child(lab_title)
+			["TARGET DUMMIES", "Enemy ships hold still and never shoot. Learn aiming and the guns.", Net.BOTS_DUMMIES],
+			["MOVING DUMMIES", "Enemy ships fly around but never shoot. Practise leading your shots.", Net.BOTS_MOVING_DUMMIES]]:
+		var bots: int = opt[2]
+		var b := MenuLook.choice(opt[0], opt[1], false, 62)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.tooltip_text = opt[1]
+		b.pressed.connect(func(): _practice("test", bots))
+		pr_row.add_child(b)
+	_section(pr, "YOUR OWN TEST")
 	var grid := GridContainer.new()
 	grid.columns = 4
 	grid.add_theme_constant_override("h_separation", 10)
+	grid.add_theme_constant_override("v_separation", 8)
 	pr.add_child(grid)
 	_lab_where = _lab_pick(grid, "Where", LAB_WHERE)
 	_lab_enemies = _lab_pick(grid, "Enemies", LAB_ENEMIES)
 	_lab_my = _lab_ships(grid, "Your ships", "my_ship", 1, 4)
 	_lab_en = _lab_ships(grid, "Enemy ships", "enemy_ship", 0, 4)
-	_lab_solo = Label.new()
-	_lab_solo.autowrap_mode = TextServer.AUTOWRAP_WORD
-	_lab_solo.modulate = Color(1, 1, 1, 0.75)
+	_lab_solo = MenuLook.text("", 15)
 	var lab_names := DesignLib.names()
 	var show_solo := func(i: int) -> void:
 		_lab_solo.text = DesignLib.solo_note(lab_names[i])
@@ -338,6 +557,7 @@ func _build_ui() -> void:
 	show_solo.call(_lab_my[0].selected)
 	_lab_seat = _lab_pick(grid, "Start as", LAB_SEATS.map(func(x): return x[0]))
 	_lab_drill = _lab_pick(grid, "Drill", LAB_DRILLS.map(func(x): return x[0]))
+	_system_pick_row(grid)
 	pr.add_child(_lab_solo)
 	var go_row := HBoxContainer.new()
 	go_row.add_theme_constant_override("separation", 12)
@@ -346,35 +566,11 @@ func _build_ui() -> void:
 	_lab_rich.text = "Unlimited money, instant building (galaxy)"
 	_lab_rich.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	go_row.add_child(_lab_rich)
-	var go := Button.new()
-	go.text = "START TEST"
-	go.custom_minimum_size = Vector2(170, 40)
+	var go := MenuLook.choice("START TEST", "", true, 46)
+	go.custom_minimum_size.x = 190
 	go.pressed.connect(_start_lab)
 	go_row.add_child(go)
-	_card_text(pr, "Enemy ships 0 = nobody else out there. Drills keep giving your own ship fires, hull breaches or broken parts to fix. Free building: the BUILDER card; save a ship and it shows up in these lists.")
-
-	# Network: games found on the LAN, join by address, host or play offline.
-	var net := _card(box, Color("3a4560"), 0.0)
-	var games_title := Label.new()
-	games_title.text = "Games on your network (joining uses the host's mode)"
-	net.add_child(games_title)
-	_game_list = VBoxContainer.new()
-	net.add_child(_game_list)
-	var row := HBoxContainer.new()
-	_ip_edit = LineEdit.new()
-	_ip_edit.placeholder_text = "Join by address (optional)"
-	_ip_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(_ip_edit)
-	var join_ip := Button.new()
-	join_ip.text = "Join"
-	join_ip.pressed.connect(func(): _start_join(_ip_edit.text.strip_edges()))
-	row.add_child(join_ip)
-	var host_btn := Button.new()
-	host_btn.text = "Host new skirmish"
-	host_btn.pressed.connect(func(): _set_mode("test"); _start_host())
-	row.add_child(host_btn)
-	net.add_child(row)
-	_refresh_fleet()
+	pr.add_child(MenuLook.text("Enemy ships 0 = nobody else out there. Drills keep giving your own ship fires, hull breaches or broken parts to fix. A ship you save in the BUILDER shows up in these lists."))
 
 
 ## Which galaxy to play: a new random one, or one saved earlier (GalaxyLib).
@@ -566,39 +762,6 @@ func _open_system_pick() -> void:
 	dlg.canceled.connect(dlg.queue_free)
 	add_child(dlg)
 	dlg.popup_centered()
-
-
-## FLIGHT SCHOOL (scripts/tutorial): offline, one chapter at a time. On first
-## launch the card glows and its button is the first thing focused.
-func _tutorial_card(box: Container) -> void:
-	var Tut = load("res://scripts/tutorial/tutorial.gd")
-	var done: Array = Tut.done_chapters()
-	var fresh := done.is_empty()
-	var tc := _card(box, Clarity.ACT if fresh else Color("8ccbff"), 0.0)
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 16)
-	tc.add_child(row)
-	var left := VBoxContainer.new()
-	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(left)
-	var t := Label.new()
-	t.text = "FLIGHT SCHOOL" + ("   ·   new here? start with this" if fresh else "   ·   done, play it again any time")
-	t.add_theme_font_size_override("font_size", 22)
-	left.add_child(t)
-	_card_text(left, "A short story, alone and offline (5-10 minutes): fix your damaged ship, do a mining job, trade at the Exchange, build a gun and beat a pirate. Then the match simply carries on.")
-	var go := _big_button(row, "START" if fresh else "PLAY AGAIN", Clarity.ACT if fresh else Color("8ccbff"), 30)
-	go.custom_minimum_size = Vector2(240, 84)
-	go.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	go.pressed.connect(func(): _start_tutorial(Tut.next_chapter()))
-	if fresh:
-		go.grab_focus.call_deferred()
-	# TRAINING (G 2026-12-18): one short drill per aspect of the game.
-	var tr := _big_button(row, "TRAINING", Color("8ccbff"), 24)
-	tr.name = "Training"
-	tr.custom_minimum_size = Vector2(200, 84)
-	tr.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	tr.tooltip_text = "Short drills, one per part of the game: flying, travel, guns, crew work and more."
-	tr.pressed.connect(_open_training)
 
 
 ## The TRAINING list: one row per drill (scripts/tutorial/tutorial.gd
@@ -930,14 +1093,16 @@ func _practice(mode: String, bots: int) -> void:
 	_start_offline()
 
 
-func _on_skirmish() -> void:
-	_set_mode("test")
-	_on_play()
-
-
-func _on_galaxy() -> void:
-	_set_mode("galaxy")
-	_on_play()
+## A game of your own. With none in sight it looks once more: of two friends who
+## press at the same moment, the second lands in the first one's game.
+func _start_mine(mode: String) -> void:
+	var seen := not Net.games().is_empty()
+	_set_mode(mode)
+	if seen:
+		_set_buttons(false)
+		_start_host()
+	else:
+		_on_play()
 
 
 ## Ship list: your own saved ships first (YOUR SHIPS), then the presets.
@@ -969,66 +1134,68 @@ func _ship_picker(key: String) -> OptionButton:
 	var at := maxi(0, names.find(cur))
 	o.select(o.get_item_index(at))
 	Net.settings[key] = names[at]
-	o.item_selected.connect(func(i): Net.settings[key] = names[o.get_item_id(i)]; _refresh_fleet())
+	o.set_meta("names", names)
+	o.fit_to_longest_item = false
+	_pickers.get_or_add(key, []).append(o)
+	o.item_selected.connect(func(i):
+		Net.settings[key] = names[o.get_item_id(i)]
+		_sync_pickers()
+		_refresh_fleet())
 	return o
 
 
 static var _last_offered := ""
 
 
+## Every ship list of the menu shows the same pick.
+func _sync_pickers() -> void:
+	for key in _pickers:
+		for o: OptionButton in _pickers[key]:
+			var at: int = o.get_meta("names").find(str(Net.settings.get(key, "Ranger")))
+			if at >= 0:
+				o.select(o.get_item_index(at))
+
+
 func _refresh_fleet() -> void:
-	# A network game decides fleets, bots and the rest: the card shows only
-	# what this player chooses (their ship, bring it or not) and what happens.
-	var net := not Net.games().is_empty()
-	for c in _host_rows:
-		c.visible = not net
-	_fleet_info.visible = not net
-	_net_note.visible = net
-	var galaxy := net and str(Net.games()[0].get("mode", "test")) == "galaxy"
-	_bring_box.visible = not galaxy   # a galaxy match prints ships at its yard instead
-	_duel_row.visible = (net and not galaxy) or (not net and int(Net.settings.get("scenario", Scenarios.DUEL)) == Scenarios.DUEL)
+	if _fleet_info == null:
+		return
+	# A quick fight on the network: the host's ships are the fleet, and only what this
+	# player chooses is asked (their ship, bring it or not). The picker never pretends.
+	var games := Net.games()
+	var fight := not games.is_empty() and str(games[0].get("mode", "test")) != "galaxy"
+	_duel_row.visible = fight
+	_bring_box.visible = fight
+	_net_note.visible = not games.is_empty()
 	var shown := Net.settings.duplicate()
 	if not shown.has("scenario"):
 		shown.scenario = Scenarios.DUEL
 	_fleet_info.text = Scenarios.describe(shown)
-	if _duel_row.visible:
-		var solo := DesignLib.solo_note(str(Net.settings.get("my_ship", "")))
-		if solo != "":
-			_fleet_info.text += "\n" + solo
-	# The picker never pretends (vision): with a game on the network,
-	# SKIRMISH joins it, and the host's ships are the fleet.
-	if galaxy:
-		_net_note.text = "Galaxy match found: GALAXY MATCH or SKIRMISH joins it. Your own ships print at its shipyard (Y)."
-	elif net:
+	_solo_note.text = DesignLib.solo_note(str(Net.settings.get("my_ship", "")))
+	_solo_note.visible = _solo_note.text != ""
+	if fight:
 		var mine := str(Net.settings.get("my_ship", ""))
 		var what := "You bring %s: it joins your team's fleet and you fly it." % mine
 		if not Net.bring_own:
 			what = ("You crew your team's ship. %s is offered to the host, who may pick it for you." % mine) if not DesignLib.is_preset(mine) \
-				else "You crew your team's ship (the host picks the ships). Tick Bring my own ship to fly %s." % mine
-		_net_note.text = "Network game found: SKIRMISH or GALAXY MATCH joins it. " + what
+				else "You crew your team's ship; the host picks the ships."
+		_net_note.text = what
+	elif not games.is_empty():
+		_net_note.text = "Ships you drew yourself are printed at your shipyard, in the match."
 
 
 func _refresh_games(games: Array) -> void:
-	if _fleet_info and _duel_row:
-		_refresh_fleet()
+	if _game_list == null:
+		return
+	_refresh_fleet()
+	_fill_join_plate(games)
 	for c in _game_list.get_children():
 		c.queue_free()
 	for g in Net.other_games():
-		var other := Label.new()
-		other.text = Net.other_version(g)
-		other.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		_game_list.add_child(other)
+		_game_list.add_child(MenuLook.text(Net.other_version(g), 16, MenuLook.WORD))
 	if games.is_empty():
-		var none := Label.new()
-		none.text = "None yet. SKIRMISH or GALAXY MATCH starts one." if Net.other_games().is_empty() else "SKIRMISH or GALAXY MATCH starts your own."
-		none.modulate = Color(1, 1, 1, 0.6)
-		_game_list.add_child(none)
-		return
+		_game_list.add_child(MenuLook.text("None yet. When a friend starts one, it shows up here by itself." if Net.other_games().is_empty() else "No game of your version yet."))
 	for g in games:
-		var b := Button.new()
-		b.text = "%s  (%d players)" % [g.name, g.players]
-		b.pressed.connect(_start_join.bind(g.ip, g.port))
-		_game_list.add_child(b)
+		_game_list.add_child(_join_row(g))
 
 
 var _told_version := false   # once; the second press starts a game of your own
@@ -1111,7 +1278,7 @@ func show_notice(t: String) -> void:
 	notice.visible = true
 	notice.reset_size()
 	var vw := get_viewport_rect().size
-	notice.position = Vector2(clampf(vw.x * 0.31 - notice.size.x / 2.0, 12.0, vw.x - notice.size.x - 12.0), 18.0)
+	notice.position = Vector2(vw.x - notice.size.x - 40.0, vw.y - notice.size.y - 40.0)   # clear of the choices and of GAME FOUND
 
 
 func _set_status(t: String) -> void:
@@ -1121,7 +1288,9 @@ func _set_status(t: String) -> void:
 
 
 func _set_buttons(enabled: bool) -> void:
-	_play.disabled = not enabled
+	for b: Button in find_children("*", "Button", true, false):
+		if b.has_meta("starts"):
+			b.disabled = not enabled
 
 
 ## Supports: --name=X  --bots=0|1|2|3|4  --play  --offline  --host  --join=IP  (after "--" on the command line)
@@ -1262,6 +1431,8 @@ func _handle_command_line() -> void:
 			Net.settings[kv[0].replace("-", "_")] = int(kv[1]) if kv[1].is_valid_int() else kv[1]
 		elif a == "--race-panel":   # with --menu-shot: the race pick open
 			(find_child("Race", true, false) as Button).pressed.emit()
+		elif a.begins_with("--menu-page="):   # with --menu-shot: one of its pages
+			_show_page(a.trim_prefix("--menu-page="))
 		elif a.begins_with("--menu-shot="):
 			_menu_shot(a.trim_prefix("--menu-shot="))
 			return
@@ -1321,6 +1492,10 @@ func _designs_report() -> void:
 
 
 func _menu_shot(path: String) -> void:
+	if "--menu-bare" in OS.get_cmdline_user_args():   # the view alone, for the loading screen
+		for c in get_children():
+			if c is CanvasItem and not c is MenuBackdrop:
+				c.visible = false
 	for i in 6:
 		await get_tree().process_frame
 	await RenderingServer.frame_post_draw

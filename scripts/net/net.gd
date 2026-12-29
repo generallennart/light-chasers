@@ -636,7 +636,7 @@ func _announce() -> void:
 		"port": GAME_PORT,
 		"players": players.size(),
 		"bots": settings.bots,
-		"mode": str(settings.get("mode", "test")),   # the menu says what SKIRMISH really joins
+		"mode": str(settings.get("mode", "test")),   # the menu says what kind of game it is
 	})
 	_ann_mutex.lock()
 	_ann_msg = msg.to_utf8_buffer()
@@ -740,7 +740,22 @@ func _fail(reason: String) -> void:
 	session_failed.emit(reason)
 
 
+const WHO_PATH := "user://player.cfg"
+
+## The name typed on the start page stays for the next start.
+func keep_name(n: String) -> void:
+	player_name = n
+	var cf := ConfigFile.new()
+	cf.set_value("player", "name", n)
+	cf.save(WHO_PATH)
+
+
 func _default_name() -> String:
+	var cf := ConfigFile.new()
+	if cf.load(WHO_PATH) == OK:
+		var kept := str(cf.get_value("player", "name", "")).strip_edges()
+		if kept != "":
+			return kept.left(24)
 	for key in ["USERNAME", "USER"]:
 		var v := OS.get_environment(key)
 		if v != "":

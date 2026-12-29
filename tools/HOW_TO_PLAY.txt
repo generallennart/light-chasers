@@ -13,8 +13,9 @@ trade and fight.
 PLAY WITH FRIENDS
 - Everybody is on the same network (the same Wi-Fi or cable) and has the same
   version of the game. The menu shows the version.
-- One of you presses GALAXY MATCH (the whole game) or SKIRMISH (one quick fight).
-- When the others press either button, they join that game.
+- One of you presses PLAY WITH FRIENDS, then GALAXY MATCH (the whole game) or
+  QUICK FIGHT.
+- The others then see GAME FOUND on their start page, and press JOIN.
 - If a friend cannot see your game, let Windows allow Light Chasers through its
   firewall. It asks the first time.
 
@@ -32,7 +33,7 @@ What is new in this version: WHATS_NEW.txt
 
 THE KEYS AND THE RULES, IN MORE DETAIL
 Everything here is also in the game: F1 in a match shows the keys, and the Esc
-menu has one-page sheets with pictures. The TRAINING button has a short drill
+menu has one-page sheets with pictures. PLAY ALONE, TRAINING has a short drill
 for each part of the game. Most keys can be changed in SETTINGS.
 
 FLYING (cockpit)
@@ -92,13 +93,14 @@ THE GALAXY MATCH
   through armour, stronger armour or a strange warhead. You carry it there. For
   another ship: dock, it goes to your base's store, and the next ship that docks
   and can use it finds it in its hold.
-  Friends who want to be on one side: the one who starts the match picks
-  "Players: Together against bots" on the menu first.
+  Friends who want to be on one side: the one who starts the match presses
+  TOGETHER AGAINST BOTS first.
 
 PLAYING ALONE
-  TEST LAB in the menu: bots, targets that hold still or fly without shooting,
-  or the whole galaxy with bots. On your own ship nobody works but you, so a
-  small ship is the best start: the ship list says how many people each needs.
+  PLAY ALONE in the menu: a galaxy match or a quick fight against bots. Targets
+  that hold still are in SETTINGS, TEST LAB. On your own ship nobody works but
+  you, so a small ship is the best start: the ship list says how many people
+  each needs.
 
 BUILDING
   BUILDER in the menu teaches itself the first time (Build School). It marks
@@ -111,4 +113,6 @@ and "Oculus Audio Pack 01" by Oculus VR, LLC
 (https://developers.meta.com/vr/downloads/package/oculus-audio-pack-1/),
 licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
 Sounds trimmed, layered and pitched. Full list: CREDITS.txt next to this file.
+Lettering of titles: Exo 2 by Natanael Gama (SIL Open Font Licence 1.1,
+text in FONT_LICENCE.txt).
 Engine: Godot (MIT licence, godotengine.org).
