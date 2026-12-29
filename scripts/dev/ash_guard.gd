@@ -34,6 +34,10 @@ func _ready() -> void:
 	var f := AshFront.at_time(s, ph.clock())
 	_check(0.9 * float(AshFront.at_time(s, float(s.ash.t0) + 60.0).half) / float(f.speed) >= 20.0, "from its middle it takes a standing ship at least 20 s to fall out: %.0f s" % (0.9 * float(AshFront.at_time(s, float(s.ash.t0) + 60.0).half) / float(f.speed)))
 	_check(int(f.gate) == told, "it goes where the warning said: %s" % g.system(told).name)
+	var way: Vector3 = Vector3(s.jumps[int(f.gate)].x, 0.0, s.jumps[int(f.gate)].z)
+	var in_s := AshFront.reaches_in(s, way, ph.clock())
+	_check(in_s > 0.0 and AshFront.at(s, way, ph.clock() + in_s - 2.0) < 0.5 and AshFront.at(s, way, ph.clock() + in_s + 2.0) > 0.5, "at its gate it says when it comes, to 2 s: %.0f s" % in_s)
+	_check(AshFront.reaches_in(s, -way, ph.clock()) < 0.0 and AshFront.reaches_in(s, way * 0.3, ph.clock()) < 0.0 and AshFront.reaches_in(s, way * 1.4, ph.clock()) < 0.0, "nothing across the star, behind it or far past the gate")
 	var a: Node = _ship(s, 0)
 	var b: Node = _ship(s, 1)
 	var id: int = b.ship_id

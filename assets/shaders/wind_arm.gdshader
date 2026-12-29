@@ -137,7 +137,11 @@ void fragment() {
 			glare[k] = 0.92 * smoothstep(0.0, stars[k].w * 3.0, tc0) * exp(-max(miss / stars[k].w - 1.0, 0.0) * (clear_fall + 0.4));
 		}
 	}
-	if (arm_arc.y > 0.0) t1 = min(t1, mix(t1, near_from + 5000.0, step(0.5, inside_k)));   // in the ash an even haze: nothing farther in to look for
+	// In the ash an even haze: nothing farther in to look for. It draws in with the
+	// haze: cut at one stroke, the wall left the whole sky in a single picture.
+	float reach = 1e9;
+	if (arm_arc.y > 0.0 && inside_k > 0.0) reach = (near_from + 5000.0) * pow(20.0, 1.0 - smoothstep(0.0, 0.9, inside_k));
+	t1 = min(t1, reach);
 	if (t1 <= t) discard;
 	// Two of the brightest stars there are: dust reddens them, it never puts
 	// them out (what kills on touch stays in sight).
@@ -270,6 +274,7 @@ void fragment() {
 			float dens = body * mix(0.16, 1.0, face) * (0.22 + 1.5 * clump);
 			float al = 1.0 - exp(-dens * thick * dt * 14000.0 / (s.y + 6000.0));
 			al *= smoothstep(near_from, near_to, t);
+			al *= 1.0 - smoothstep(reach * 0.6, reach, t);
 			// Light: from the pair, on the side that faces it, and through the dust.
 			float far_k = smoothstep(arm_r0, arm_r1, s.z);
 			float side = 0.5 - 0.5 * clamp(e * 1.15 + rag * 0.8, -1.0, 1.0);

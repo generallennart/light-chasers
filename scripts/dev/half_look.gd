@@ -44,8 +44,15 @@ func _ready() -> void:
 				var side := out.cross(Vector3.UP)
 				var on := out * (float(fr.r) + float(fr.half))
 				var eye := on + side * float(OS.get_environment("SIDE") if OS.has_environment("SIDE") else "16000") + out * 2500.0 + Vector3.UP * 1500.0
-				g.place(ship, int(sy.id), sy.offset + eye)
 				ph._ash_rpc(int(sy.id), ph.clock() - 85.0, 0)
+				if OS.get_environment("SIDE") == "0":   # from the gate itself: it closes over you
+					eye = ag * 0.985 + Vector3.UP * 200.0
+					on = Vector3.ZERO
+					# (from LEAD s before it closes over the picture)
+					ph._ash_rpc(int(sy.id), ph.clock() - 20.0, 0)
+					var lead := AshFront.reaches_in(sy, eye, ph.clock()) - float(OS.get_environment("LEAD") if OS.has_environment("LEAD") else "7")
+					ph._ash_rpc(int(sy.id), ph.clock() - 20.0 - lead, 0)
+				g.place(ship, int(sy.id), sy.offset + eye)
 				for i in 40 + int(OS.get_environment("FILM") if OS.has_environment("FILM") else "450"):
 					_put(sy, eye, on)
 					await RenderingServer.frame_post_draw

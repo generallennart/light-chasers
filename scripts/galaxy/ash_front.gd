@@ -87,11 +87,29 @@ static func holds(g, ship: Node) -> bool:
 	return s.has("ash") and at(s, ship.global_position - s.offset, g.phenomena.clock()) > 0.5
 
 
-static func line(g, s: Dictionary) -> String:
-	var f := at_time(s, g.phenomena.clock())
+## In the world: whoever is in its path reads when it comes (vision, 29 Dec), the
+## others what it is. "me": the ship you are aboard, or null.
+static func line(g, s: Dictionary, me: Node = null) -> String:
+	var t: float = g.phenomena.clock()
+	var f := at_time(s, t)
 	if f.is_empty():
 		return ""
+	if me != null and g.system(g.ship_system(me)) == s:
+		var left := reaches_in(s, me.global_position - s.offset, t)
+		if left >= 0.0:
+			return "%s · reaches you in %d s" % [NAME, int(left)]
 	return "%s · others see you only within %s, rolls out to the gate to %s" % [NAME, Clarity.metres(Phenomena.SOOT_SIGHT), g.system(int(f.gate)).name]
+
+
+## Seconds until it hides a point that it has not reached yet; -1: it never will.
+static func reaches_in(s: Dictionary, local: Vector3, t: float) -> float:
+	var f := at_time(s, t)
+	if f.is_empty() or at(s, local, t) > 0.5:
+		return -1.0
+	var w := 0.9 * GalaxyGen.radius_of(s) * THICK * 0.5 * half_at(f, absf(angle_difference(float(f.ang), atan2(local.z, local.x)))) / float(f.half)
+	var left := (Vector2(local.x, local.z).length() - w - float(f.r)) / float(f.speed)
+	# (asked a second later: is it really there then, not past its gate and thin?)
+	return left if left >= 0.0 and at(s, local, t + left + 1.0) > 0.5 else -1.0
 
 
 ## The pilot's plate inside it. While a flare is due it must not read as shelter.
@@ -189,8 +207,14 @@ func update(g: Node, t: float) -> void:
 	var st := float(GalaxyGen.star_of(sys).r)
 	_mat.set_shader_parameter("stars", PackedVector4Array([Vector4(0, 0, 0, st), Vector4(0, 0, 0, 1.0)]))
 	var on := Vector3(cos(f.ang), 0.0, sin(f.ang)) * float(f.r)
-	if _word.text == "":
-		_word.text = line(g, sys)
+	var mine: Node = Clarity.my_ship(g.arena, g.arena.crew.get(multiplayer.get_unique_id(), {}))
+	var first := _word.text == ""
+	_word.text = line(g, sys, mine)
+	if "reaches you" in _word.text:
+		_word.set_meta("label_first", true)
+	elif _word.has_meta("label_first"):
+		_word.remove_meta("label_first")
+	if first:
 		# A hole bends the sky without the ash, so it is drawn before it: after it, it
 		# cut a dark patch into the wall behind (as in PhenomenaArt.centre).
 		for w in get_parent().find_children("HoleWatch", "", true, false):
