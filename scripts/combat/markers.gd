@@ -66,6 +66,7 @@ func _draw() -> void:
 	var my_ship = arena.ships.get(me.get("ship", 0), arena.ships.get(me.get("walk", 0)))
 	_see_fire(my_ship)
 	_own = _own_box(cam, my_ship) if my_ship and controller.overlooks(my_ship, str(me.get("seat", ""))) else Rect2()
+	_own_rings = _rings_of(cam, my_ship) if _own.has_area() else []
 	if _own.has_area():
 		Clarity.own_ship_rect = _own   # a world's name keeps off it too
 		Clarity.own_ship_frame = Engine.get_process_frames()
@@ -418,6 +419,27 @@ func _edge_taken(r: Rect2, words: bool) -> bool:
 var _own := Rect2()
 var names_said: Array[Rect2] = []   # guard: the ships' names of this frame
 
+## The shields round my own ship there, as [middle, radius] on the screen.
+var _own_rings: Array = []
+
+func _rings_of(cam: Camera3D, ship: Node) -> Array:
+	var out := []
+	for a: int in ship.shield_mods.size():
+		var at: Vector3 = ship.global_transform * ship.cell_pos(ship.shield_mods[a])
+		if a < ship.shield_arc_hp.size() and ship.shield_arc_hp[a] > 0.0 and not cam.is_position_behind(at):
+			var mid := cam.unproject_position(at)
+			out.append([mid, mid.distance_to(cam.unproject_position(at + cam.global_basis.x * ship.shield_reach(a)))])
+	return out
+
+
+## Pixels from a plate to the nearest of those circles, 0 on one.
+static func near_rings(r: Rect2, rings: Array) -> float:
+	var least := INF
+	for c: Array in rings:
+		least = minf(least, maxf(0.0, (c[0] as Vector2).distance_to((c[0] as Vector2).clamp(r.position, r.end)) - c[1]))
+	return least
+
+
 func _own_box(cam: Camera3D, ship: Node) -> Rect2:
 	var out := Rect2()
 	for i in ship.types.size():
@@ -652,12 +674,18 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 		for k in 4:
 			for x: float in [-r, -lw * 0.5, r - lw]:
 				spots.append(Vector2(p.x + x, _own.position.y - 16.0 - 26.0 * k))
+	if fires:   # over the corners, higher if need be, before it goes under them (vision, 29 Dec)
+		var over := []
+		for k in 6:
+			for x: float in [-r, r - lw, -lw * 0.5, r - lw - 40.0, -r + 40.0]:
+				over.append(p + Vector2(x, -reach.x - 6.0 - 20.0 * k))
+		spots = over + spots
 	for lp: Vector2 in spots:
 		var lr := Rect2(lp + Vector2(0, -13), Vector2(lw, 16))
 		if sign_w > 0.0:   # as high as the sign, and as much farther from the bracket
 			lp.y += -5.0 if lp.y < p.y else 5.0
 			lr = Rect2(lp + Vector2(0, -18), Vector2(lw, TeamSign.SIDE))
-		if lr.grow(10.0).intersects(_own) or Clarity.under_hud(lr) or on_incoming(lr) or _on_window(lr) or lr.position.x < 4.0 or lr.end.x > size.x - 4.0 or lr.position.y < 4.0 or lr.end.y > size.y - 4.0:
+		if lr.grow(10.0).intersects(_own) or fires and near_rings(lr.grow_individual(5.0, 2.0, 5.0, 1.0), _own_rings) < 9.0 or Clarity.under_hud(lr) or on_incoming(lr) or _on_window(lr) or lr.position.x < 4.0 or lr.end.x > size.x - 4.0 or lr.position.y < 4.0 or lr.end.y > size.y - 4.0:
 			continue
 		# Names never pile up: each takes a free place this frame (vision r11).
 		var plate := lr.grow_individual(5.0, 2.0, 5.0, 1.0)

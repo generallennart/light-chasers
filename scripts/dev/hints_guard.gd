@@ -7285,17 +7285,17 @@ func _fires_at_us() -> String:
 		o.set_meta("bots_gone", true)
 		foes.append(o)
 	var m: Control = _ctl._markers
-	var st := {"way": Vector2.ZERO, "hurt": [100.0, 30.0], "at": []}
+	var st := {"way": Vector2.ZERO, "hurt": [100.0, 30.0], "at": Vector3(0, 40, -300), "turn": Basis.IDENTITY}
 	_hold = func() -> void:
 		ship.global_position = from
 		ship.velocity = Vector3.ZERO
-		ship.global_basis = Basis.IDENTITY
+		ship.global_basis = st.turn
 		for k in 2:
 			foes[k].velocity = Vector3.ZERO
 			if st.hurt[k] > 0.0:
 				m._fire[foes[k].ship_id] = [Defs.game_time(), st.hurt[k]]
 		var see: Basis = get_viewport().get_camera_3d().global_basis
-		foes[0].global_position = from + (Vector3(0, 40, -300) if st.way == Vector2.ZERO else see * Vector3(st.way.x, -st.way.y, 0.1) * 300.0)
+		foes[0].global_position = from + (st.at if st.way == Vector2.ZERO else see * Vector3(st.way.x, -st.way.y, 0.1) * 300.0)
 		foes[1].global_position = from + Vector3(110, 60, -320)
 	var out := ""
 	var bad := func(name: String, where: String) -> String:
@@ -7304,7 +7304,12 @@ func _fires_at_us() -> String:
 		if said.size() != 1 or not name in str(said[0][0]):
 			return "%s: the %s fires at us, and the words are %s" % [where, name, said]
 		var r: Rect2 = said[0][1]
-		for b: Rect2 in Clarity.card_windows + [Clarity.incoming_now, Clarity.own_ship_now()]:
+		var plate: Rect2 = Clarity.danger_plate if Engine.get_process_frames() - Clarity.danger_plate_frame <= 2 else Rect2()
+		if "INCOMING" in where and not Clarity.incoming_now.has_area() or "NOBODY FLIES" in where and not plate.has_area():
+			return "%s: it does not stand, nothing was tested" % where
+		if m._own.has_area() and (m._own.grow(7.9).intersects(r) or m.near_rings(r, m._own_rings) < 7.9):
+			return "%s: the words at %s stand closer than 8 px to my own ship %s or its shields %s" % [where, r, m._own, m._own_rings]
+		for b: Rect2 in Clarity.card_windows + [Clarity.incoming_now, plate, Clarity.own_ship_now()]:
 			if b.has_area() and b.intersects(r):
 				return "%s: the words at %s lie on %s" % [where, r, b]
 		return "" if get_viewport().get_visible_rect().encloses(r) else "%s: the words at %s leave the picture" % [where, r]
@@ -7333,6 +7338,27 @@ func _fires_at_us() -> String:
 				out = bad.call("Vanguard", "%s, off the picture to %s" % [seat, st.way]) if out == "" else out
 			ship.target_id = 0
 			st.way = Vector2.ZERO
+		# Every way he can stand to a turning ship, with the two plates of the middle.
+		for also: String in ["", ", INCOMING", ", NOBODY FLIES"]:
+			_ctl._shot_incoming = also == ", INCOMING"
+			if also == ", NOBODY FLIES":
+				arena.crew.erase(950)
+				await _wait(8.0)   # it takes its time
+			for c: Array in [["ahead", Basis.IDENTITY, Vector3(0, 0, -150)], ["behind", Basis.IDENTITY, Vector3(20, 30, 130)], ["climbs", Basis(Vector3.RIGHT, 1.0), Vector3(0, 0, -160)], ["far", Basis.IDENTITY, Vector3(0, 0, -420)],
+					["far_banks", Basis(Vector3.UP, 1.4) * Basis(Vector3.BACK, 1.2), Vector3(0, -120, -400)], ["far_under", Basis.IDENTITY, Vector3(60, -330, -200)], ["near", Basis.IDENTITY, Vector3(0, 0, -105)]]:
+				if seat == "gun1" and c[0] != "ahead" and c[0] != "behind":
+					continue
+				st.turn = c[1]
+				st.at = c[2]
+				await _wait(4.0 if seat == "control" else 1.5)
+				if c[0] in ["ahead", "near"]:
+					await _snap("fires_%s_%s%s" % [seat, c[0], also.replace(", ", "_").replace(" ", "_").to_lower()], true)
+				out = bad.call("Vanguard", "%s, %s%s" % [seat, c[0], also]) if out == "" else out
+		_ctl._shot_incoming = false
+		arena.crew[950] = {"team": ship.team, "ship": ship.ship_id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+		st.turn = Basis.IDENTITY
+		st.at = Vector3(0, 40, -300)
+		await _wait(3.0)
 		st.hurt = [100.0, 400.0]
 		await _wait(0.5)
 		out = bad.call("Ranger", seat + ", the other one hurts more") if out == "" else out
