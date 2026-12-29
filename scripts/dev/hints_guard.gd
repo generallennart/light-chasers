@@ -3606,7 +3606,6 @@ func _foe_in_sight() -> String:
 ## At an Outpost's gun with a small ship as target: the seat says at once, in white,
 ## that no part of it can be chosen, and none can be marked. A frigate's can (vision, 29 Dec).
 func _roof_small() -> String:
-	BattleStations.HAND = true
 	var was: int = _me.ship_id
 	var base: Node = arena.economy.team_bases(int(_me.team))[0]
 	var out := ""
@@ -8036,7 +8035,6 @@ func _deck_falls() -> String:
 
 ## A roof gun has a hard shell again: once, with the first after none, at that seat alone.
 func _shell_back() -> String:
-	BattleStations.HAND = true
 	if DisplayServer.get_name() == "headless":
 		return "needs a display (xvfb): headless plays no sound, so it would pass whatever the code does"
 	var was: int = _me.ship_id
