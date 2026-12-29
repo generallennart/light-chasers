@@ -149,7 +149,7 @@ func _draw() -> void:
 			continue   # the nearest of them holds the arrow
 		if Sides.steps_back(s, locked, aimed):
 			continue
-		if id != locked and Clarity.named_by_core(s):
+		if id != locked and s.design.get("base", false) and Clarity.named_by_core(s):
 			continue   # the mark of the Core in its vault names the place
 		var label := "%s · %s%s" % [s.mark_name(), Clarity.metres(shown), CloakWords.plate(s)]
 		if off_pack:
@@ -522,7 +522,7 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 		var slots := [e] if covered else Clarity.edge_slots(rect, e)
 		var box := Rect2()   # the words; none = no room for them near any place of the arrow
 		var spot := Vector2.INF
-		for inset: float in range(0, 480 if covered else 240 if fires else 72, 12):
+		for inset: float in range(0, 480 if covered or fires else 72, 12):
 			for slot: Vector2 in slots:
 				if spot != Vector2.INF and slot.distance_to(e) > 420.0:
 					break   # far from where it points: rather the arrow alone, near

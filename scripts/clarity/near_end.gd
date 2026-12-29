@@ -126,6 +126,8 @@ static func ended(kind: String, name: String) -> String:
 
 ## Host, as the ship ends: which of the three it was.
 static func why(s: Node) -> String:
+	if s.has_meta("heart_first") and s.count_alive("reactor") == 0:
+		return "heart"   # its blast took the cockpit with it: the reactor was what ended the ship
 	if not FieldPost.is_post(s) and s.count_brains() == 0:
 		return "brain"
 	return "heart" if s.count_alive("reactor") == 0 else "whole"

@@ -96,6 +96,7 @@ func _draw() -> void:
 		return
 	var vs := get_viewport_rect().size
 	Clarity.map_open = map_mode != 0
+	calls_said.clear()
 	var helping: bool = arena.controller != null and arena.controller.get("_show_help") == true
 	if not helping:
 		# F1 help draws its own pictures there; status lines would collide.
@@ -233,6 +234,12 @@ func _draw_goals(vs: Vector2) -> void:
 		if str(held.get("state", "")) == "captured":
 			Clarity.core_base = int(held.get("base", 0))
 			Clarity.core_base_frame = Engine.get_process_frames()
+		elif str(held.get("state", "")) == "carried":
+			# The ship that has it: the Core's words lay across its name (29 Dec).
+			var on: Node = arena.ships.get(int(held.get("carrier", 0)))
+			if on != null and on.global_position.distance_to(g0.pos) < on.radius + 60.0:
+				Clarity.core_base = on.ship_id
+				Clarity.core_base_frame = Engine.get_process_frames()
 		var here: int = galaxy.ship_system(_my_ship()) if _my_ship() else galaxy.view_system
 		var there: int = int(g0.get("sys", -1))
 		if there >= 0 and here >= 0 and there != here:
@@ -1347,6 +1354,9 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 			if k % 2 == 0:
 				draw_arc(centre, wz, TAU * k / 64.0, TAU * (k + 1) / 64.0, 4, Color(1.0, 0.62, 0.8, 0.9), 1.5, true)
 		_ml(centre, wz + 2.0, PhenomenaArt.STRANGE_WIND_NAME, 12, Color(1.0, 0.75, 0.87, 0.95), true, true)
+	if ph and ph.star_turned(sys):   # everywhere, so its name stands at the rim
+		draw_circle(centre, R * scale, Color(1.0, 0.5, 0.75, 0.12))
+		_ml(centre, R * scale + 2.0, PhenomenaArt.STRANGE_WIND_NAME, 12, Color(1.0, 0.75, 0.87, 0.95), true, true)
 	if Gen.star_of(sys).heat > 0.0:
 		var st0 := Gen.star_of(sys)
 		_ml(centre, st0.heat * scale + 4, "HEAT" if st0.kind != "hole" else "DISC", 12, Color(t.star, 0.8))
@@ -1858,6 +1868,7 @@ func _draw_ships_on(sys_id: int, team: int, to_map: Callable, _scale: float) -> 
 	if rules.get("survey"):
 		revealed.merge(rules.survey.exact_for(team))
 	_ship_icons.clear()
+	var hit := []   # ships of ours that are shot at (vision, 29 Dec): a ring and the line's own words
 	for id in arena.ships:
 		var s = arena.ships[id]
 		if not s.alive or galaxy.ship_system(s) != sys_id:
@@ -1913,12 +1924,48 @@ func _draw_ships_on(sys_id: int, team: int, to_map: Callable, _scale: float) -> 
 		if s == me:
 			_you_at = p   # drawn last, so its chip steps off every name
 		_height_tick(p, local.y, col)
+		if mine and s != me and s.get_meta("ship_hit", false):
+			hit.append([p, s])
+	# Over every other ship. Those closer than a ring's width share one, or the rings
+	# cover the marks (vision, 29 Dec).
+	var rings := []   # [middle, radius, ships]
+	for h in hit:
+		var into = null
+		for r in rings:
+			if into == null and r[2].any(func(o): return o[0].distance_to(h[0]) < 2.0 * CALL_RING):
+				into = r
+		if into == null:
+			into = [h[0], CALL_RING, []]
+			rings.append(into)
+		into[2].append(h)
+		var box := Rect2(into[2][0][0], Vector2.ZERO)
+		for o in into[2]:
+			box = box.expand(o[0])
+		into[0] = box.get_center()
+		into[1] = box.size.length() * 0.5 + CALL_RING
+	rings_drawn = rings.size()
+	for r in rings:
+		draw_arc(r[0], r[1], 0, TAU, 32, Clarity.AMBER, 2.5, true)
+		_ml_used.append(Rect2(r[0] - Vector2.ONE * (r[1] + 1.0), Vector2.ONE * (2.0 * r[1] + 2.0)))
+	for r in rings:
+		for k in r[2].size():   # the first beside the ring, the others at the one before
+			_ml_place(r[0] if k == 0 else _ml_used[-1].get_center(), r[1] + 4.0 if k == 0 else 9.0, _ship_call(r[2][k][1]), 12, Clarity.AMBER)
 	for l in CloakWords.lost(arena, team):
 		if galaxy.ship_system(l[0]) == sys_id:
 			var q: Vector2 = to_map.call(galaxy.local_of(l[1]))
 			CloakWords.ring(self, q, Vector2(l[2].x, l[2].z), 9.0)
 			_ml_used.append(Rect2(q - Vector2(13, 13), Vector2(26, 26)))
 			_ml_place(q, 16.0, CloakWords.last(l[0], l[3]), 12, CloakWords.INK)
+
+
+const CALL_RING := 16.0   # px round a ship that is shot at
+var rings_drawn := 0   # guard
+var calls_said: Array[int] = []   # guard: ships drawn as shot at, last frame
+
+## "BEN'S GLEANER UNDER FIRE", as in the line at the top.
+func _ship_call(s: Node) -> String:
+	calls_said.append(s.ship_id)
+	return ("%s %s" % [_whose(), s.mark_name().to_upper()] if _watching() else arena.ship_whose(s)) + TopPlates.SHIP_HIT
 
 
 var posts_said: Array[String] = []   # guard: posts of yours under attack, as told
@@ -2773,6 +2820,40 @@ func _draw_twin(a: Dictionary, to_map: Callable, scale: float) -> void:
 	_ml(ends[0] if ends[0].x > ends[1].x else ends[1], 12.0, "OPENING", 12, Color("9fd8ff"))
 
 
+## A flare star's ash front: its true crescent, an arrow outward and its name; the
+## star itself tells which gate the next one takes (vision, 29 Dec).
+func _draw_ash(sys: Dictionary, to_map: Callable, now: float) -> void:
+	if not AshFront.here(sys):
+		return
+	_note(to_map.call(Vector3.ZERO), "FLARE STAR", "the ash of the next flare rolls to the gate to %s" % galaxy.system(AshFront.next_gate(sys)).name, Color(AshFront.COL))
+	var f := AshFront.at_time(sys, now)
+	if f.is_empty():
+		return
+	var pts := PackedVector2Array()
+	var back := PackedVector2Array()
+	for i in 33:
+		var off := deg_to_rad(AshFront.WIDE) * (i / 32.0 - 0.5)
+		var way := Vector3(cos(float(f.ang) + off), 0.0, sin(float(f.ang) + off))
+		var w := AshFront.half_at(f, absf(off))
+		pts.append(to_map.call(way * (float(f.r) + w)))
+		back.append(to_map.call(way * (float(f.r) - w)))
+	back.reverse()
+	pts.append_array(back.slice(1, -1))
+	draw_colored_polygon(pts, Color(AshFront.COL, 0.3))
+	pts.append(pts[0])
+	draw_polyline(pts, Color(AshFront.COL, 0.95), 1.5, true)
+	var out := Vector3(cos(float(f.ang)), 0.0, sin(float(f.ang)))
+	var tip: Vector2 = to_map.call(out * (float(f.r) + float(f.half) + 9000.0))
+	var foot: Vector2 = to_map.call(out * (float(f.r) + float(f.half) + 1500.0))
+	var d := (tip - foot).normalized()
+	draw_line(foot, tip, AshFront.COL, 2.0, true)
+	for sd in [2.5, -2.5]:
+		draw_line(tip, tip + d.rotated(sd) * 6.0, AshFront.COL, 2.0, true)
+	var words := "hides ships, at the gate to %s in %d s" % [galaxy.system(int(f.gate)).name, ceili(f.left)] if float(f.left) > 0.0 else "hides ships, at the gate to %s now" % galaxy.system(int(f.gate)).name
+	_region_notes[AshFront.NAME] = words
+	_ml(to_map.call(out * float(f.r)), 8.0, AshFront.NAME, 12, AshFront.COL)
+
+
 func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float, known := true) -> void:
 	var seen := {}
 	_draw_cloud_regions(sys, to_map)
@@ -2780,6 +2861,7 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 		var er := LightEcho.front(sys, now)
 		if er < Gen.radius_of(sys):   # the ring of light, on its way out
 			draw_arc(to_map.call(Vector3.ZERO), er * scale, 0, TAU, 96, Color(LightEcho.COL, 0.9), 2.5, true)
+	_draw_ash(sys, to_map, now)
 	for fr in RockRing.fronts(sys, now) if known else []:   # thrown rock on its way out, its gaps open
 		var gs: Array = RockRing.gaps(sys, fr[0])
 		for k in gs.size():
@@ -2981,7 +3063,7 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 
 # --- Galaxy map -----------------------------------------------------------------
 
-const MAP_FOOTER := "Hold TAB and point at a system for its notes (with CTRL: full detail). Number in a system: your ships. Shape with a number: ships of that team your sensors see, shape alone: its home. Diamonds: Cores. Skull: pirate nest, with a number: pirates seen. Disc: Exchange."
+const MAP_FOOTER := "Hold TAB and point at a system for its notes (with CTRL: full detail). Number in a system: your ships. Shape with a number: ships of that team your sensors see, shape alone: its home. Diamonds: Cores. Skull: pirate nest, with a number: pirates seen. Disc: EXCHANGE."
 var _map_x := Vector2.ZERO   # left and right end of the galaxy map's words
 
 
@@ -3180,13 +3262,19 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 		if s.homes.size() + int(not seen.is_empty()) > 0:
 			_gm_words.append(Rect2(p - Vector2(68, 30), Vector2(40, 60)))
 	_lane_words(pos)
+	var calls := {}   # system -> lines over it
 	for h in arena.ships.values():
-		if h.alive and h.team == team and h.get_meta("post_hit", false):
+		if h.alive and h.team == team and h != _my_ship() and (h.get_meta("post_hit", false) or h.get_meta("ship_hit", false)):
 			var hp: Vector2 = pos.call(galaxy.system(galaxy.ship_system(h)))
 			draw_arc(hp, 33.0, 0, TAU, 32, Clarity.AMBER, 2.5, true)
-			var call := "%s %s UNDER ATTACK" % [_whose(), h.mark_name().to_upper()]
+			var call := "%s %s UNDER ATTACK" % [_whose(), h.mark_name().to_upper()] if FieldPost.is_post(h) else _ship_call(h)
+			var up: int = calls.get(galaxy.ship_system(h), 0)
+			calls[galaxy.ship_system(h)] = up + 1
 			var half: float = _font.get_string_size(call, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x * 0.5 + 10.0
-			_survey_plate(Vector2(clampf(hp.x, _map_x.x + half, _map_x.y - half), hp.y - 50.0), call, Clarity.AMBER)
+			var at_x: float = clampf(hp.x, _map_x.x + half, _map_x.y - half)
+			if up == 0:   # tied to its system: two of them may be under fire
+				draw_line(hp - Vector2(0, 33), hp - Vector2(0, 45), Clarity.AMBER, 2.0)
+			_survey_plate(Vector2(at_x, hp.y - 50.0 - 21.0 * up), call, Clarity.AMBER)
 	var known_cores: Dictionary = rules.cores_for(_my_team())
 	var there := {}   # system -> Cores drawn at it
 	for t in known_cores:

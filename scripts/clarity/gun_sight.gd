@@ -376,15 +376,19 @@ func _cut_seat(cam: Camera3D, ship: Node, seat: String) -> void:
 	var tile := "OFF" if not on else "" if full or not _cut.is_empty() or not _cut_far else "TOO FAR"
 	var ready := on and not full and not _cut.is_empty() and word != "no ore"   # bare rock: nothing worth cutting (vision, 29 Dec)
 	var w := minf(230.0, 460.0 / mine.size())
+	# The name is smaller where the word beside it needs the room (three lasers: MINING LASERTOO FAR, 29 Dec).
+	var tw := font.get_string_size(tile, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 10.0 if tile != "" else 0.0
+	var fs := 13
+	while fs > 9 and font.get_string_size("MINING LASER", HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > w - 18.0 - tw:
+		fs -= 1
 	var box := Rect2(size.x / 2.0 - w * mine.size() / 2.0, size.y - 118.0, w * mine.size(), 32.0)
 	for k in mine.size():
 		var r := Rect2(box.position.x + k * w, box.position.y, w - 2.0, box.size.y)
 		draw_rect(r, Bar.READY if ready else Color(0.05, 0.07, 0.11, 0.92))
 		draw_rect(r, Color(0, 0, 0, 0.8) if ready else Color(1, 1, 1, 0.45), false, 1.5)
-		draw_string(font, r.position + Vector2(8, 21), "MINING LASER", HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 12.0, 13, Color(0.04, 0.05, 0.08) if ready else Color.WHITE)
+		draw_string(font, r.position + Vector2(8, 21), "MINING LASER", HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 12.0, fs, Color(0.04, 0.05, 0.08) if ready else Color.WHITE)
 		if tile != "":
-			var tw := font.get_string_size(tile, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
-			draw_string(font, Vector2(r.end.x - tw - 8.0, r.position.y + 20.0), tile, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color.WHITE)
+			draw_string(font, Vector2(r.end.x - tw + 2.0, r.position.y + 20.0), tile, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color.WHITE)
 	Clarity.add_block(to_global_rect(box))
 	# While it cuts: a hand is worth more than nobody's (crew's rule for every ship).
 	cuts = on and not full and not _cut.is_empty() and controller.cut_held()
@@ -398,7 +402,7 @@ func _cut_seat(cam: Camera3D, ship: Node, seat: String) -> void:
 	keys_now = row
 	_caps(font, Vector2(size.x / 2.0, box.end.y + 29.0), row, SIGHT)
 	keys_box = _caps_box
-	cut_now = {"word": word, "tile": tile, "head": head, "ready": ready}
+	cut_now = {"word": word, "tile": tile, "head": head, "ready": ready, "crowded": font.get_string_size("MINING LASER", HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > w - 18.0 - tw}
 
 
 ## The gun's cone, drawn as a dashed ring of directions at the arc angle

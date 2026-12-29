@@ -195,6 +195,7 @@ static func make_cap(f: Dictionary, col: Color, cast_amount: float) -> NebulaFog
 
 # Region wisp sheets: [radius m, alpha]
 const REGION_SHELLS := [[700.0, 0.2], [1300.0, 0.26], [2100.0, 0.3], [3300.0, 0.34]]
+const FEW_SHELLS := [[1500.0, 0.5]]   # an ash front's: its wall draws the rest (a third of the price)
 var cast := 0.0
 var wind := false   # Wolf-Rayet wind shell: dark streaks blown outward
 var murk := 0.5   # murk_cap: banks and wall never lighter (wind: 0.34, yellow marks keep 3:1)
@@ -218,7 +219,7 @@ func _ready() -> void:
 	process_priority = 1000   # after the cameras move
 	shell_shader()
 	if sight <= 0.0:
-		for sh in REGION_SHELLS:
+		for sh in REGION_SHELLS if not feature.get("few", false) else FEW_SHELLS:
 			_add_shell(float(sh[0]), float(sh[1]), 2.0, 650.0)
 		return
 	for sh in SHELLS:

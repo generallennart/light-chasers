@@ -1249,7 +1249,7 @@ func calm_base(s: Node) -> bool:
 
 func _next_job(s: Node, cam: Camera3D, low_any: bool, pulse: float, reach: Dictionary) -> void:
 	if BaseRaid.on(arena, s, controller.my().get("team", -1)):
-		return   # no gun reaches them: your ship does (the row Y), no arrow to a hole
+		return   # no gun reaches them: a row says so, no arrow to a hole
 	var here: Vector3 = controller._walk_pos
 	var fix := Keybinds.label("fix")
 	var layout: Dictionary = Interior.tiles(s)

@@ -1211,14 +1211,23 @@ func _draw_line() -> void:
 	if l[0] == "":
 		return
 	var r := Rect2(PAD, _line_y, BAR_W - PAD * 2.0, LINE_ROW - 4.0)
-	draw_rect(r, Color(1, 1, 1, 0.1))
+	# Something is wrong: the words as bright as the calm ones, on amber, behind the
+	# triangle of the amber plates; amber words were the dimmer ones in grey (vision, 29 Dec).
+	draw_rect(r, Color(Clarity.AMBER, 0.38) if l[1] else Color(1, 1, 1, 0.1))
 	draw_rect(Rect2(r.position, Vector2(3.0, r.size.y)), Clarity.AMBER if l[1] else Color.WHITE)
 	var f := ThemeDB.fallback_font
 	var fs := 13
-	while fs > 10 and f.get_string_size(l[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > r.size.x - 14.0:
+	var x := 9.0
+	if l[1]:
+		var c := r.position + Vector2(13.5, r.size.y * 0.5)
+		draw_colored_polygon(PackedVector2Array([c + Vector2(0, -6.5), c + Vector2(7, 5.5), c + Vector2(-7, 5.5)]), Color.WHITE)
+		draw_line(c + Vector2(0, -3), c + Vector2(0, 1.6), Color.BLACK, 1.8)
+		draw_line(c + Vector2(0, 3), c + Vector2(0, 4.6), Color.BLACK, 1.8)
+		x = 25.0
+	while fs > 10 and f.get_string_size(l[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > r.size.x - x - 5.0:
 		fs -= 1
-	_txt(r.position + Vector2(9.0, 13.0), l[0], fs, Clarity.AMBER if l[1] else Color.WHITE)
-	line_drawn = [l[0], f.get_string_size(l[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x, r.size.x - 14.0]
+	_txt(r.position + Vector2(x, 13.0), l[0], fs, Color.WHITE)
+	line_drawn = [l[0], f.get_string_size(l[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x, r.size.x - x - 5.0]
 
 
 ## Lays out every chip and row; rows of one-line chips allowed (0 = full

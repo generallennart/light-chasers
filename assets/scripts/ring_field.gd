@@ -14,6 +14,8 @@ const STAR_GLOW := Color(1.0, 0.72, 0.45)   # through kilometres of brown dust a
 
 var ring: Dictionary = {}
 
+static var whole := false   # for measuring: look everywhere, also where nothing can be
+
 
 ## `sys` (the system) only for a belt: its star and worlds, whose light drowns
 ## the rocks in front of them.
@@ -94,6 +96,7 @@ static func make(f: Dictionary, seed: int, sys := {}) -> RingField:
 			m.set_shader_parameter("dust_k", 0.0007)
 			m.set_shader_parameter("haze_max", 0.5)
 			m.set_shader_parameter("arc_soft", BeltField.ARC_SOFT * 4.0)
+	n.set_meta("free", free_of(f, cell))
 	n.material_override = m
 	n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	n.layers = Clarity.LAYER_FAR
@@ -116,6 +119,7 @@ func _process(_dt: float) -> void:
 		return
 	var m := material_override as ShaderMaterial
 	m.set_shader_parameter("ring_origin", par.global_position)
+	m.set_shader_parameter("free_r", 0.0 if whole else get_meta("free", 0.0))
 	var disc: bool = ring.get("disc_ring", false)   # a belt's haze is thinner: fewer steps do
 	m.set_shader_parameter("steps", (18 if disc else 15) if Quality.low() else 44)
 	m.set_shader_parameter("dust_steps", (6 if disc else 9 if ring.has("trio") else 4) if Quality.low() else 12)   # (an orange dwarf's bands are thinner than a belt)
@@ -123,3 +127,18 @@ func _process(_dt: float) -> void:
 	var vh: float = float(mv.get("rect", Rect2(0, 0, 1280, 720)).size.y) if mv.has("rect") else 720.0
 	m.set_shader_parameter("px_rad", 2.0 * tan(deg_to_rad(cam.fov) * 0.5) / maxf(vh, 1.0))
 	global_transform = Transform3D(Basis().scaled(Vector3.ONE * START), cam.global_position)
+
+
+## How far from the middle no rock and no dust can be, whatever the angle (m).
+## The shader looks for nothing there. A cell's corner may stand in while its rock
+## stands out, hence the margin. A bank from rim to rim has no empty middle,
+## and an orange dwarf's clusters stand where they like.
+static func free_of(f: Dictionary, cell: float) -> float:
+	if f.has("split") or f.has("trio"):
+		return 0.0
+	var mid := 0.5 * (float(f.inner) + float(f.radius))
+	var half := 0.5 * (float(f.radius) - float(f.inner))
+	var r := float(f.inner)
+	for a in f.get("arcs", []):
+		r = minf(r, mid - half * maxf(1.0, float(a[3]) if a.size() > 3 else 1.0) - absf(float(a[2])))
+	return maxf(r - 2.0 * cell, 0.0)

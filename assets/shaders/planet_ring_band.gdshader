@@ -5,6 +5,7 @@ shader_type spatial;
 // ring's ice rocks (galaxy_gen _planet_extras: rings in the planet's XZ plane).
 render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
 
+global uniform vec3 lc_day;   // as in planet.gdshader
 uniform float inner = 1.35;     // in planet radii
 uniform float outer = 2.1;
 uniform vec3 tint = vec3(0.82, 0.78, 0.7);
@@ -38,6 +39,6 @@ void fragment() {
 	// Lit from the star's side, faintly from behind (forward scatter).
 	float lit = 0.35 + 0.65 * clamp(abs(to_star.y) * 1.5 + 0.35, 0.0, 1.0);
 	vec3 col = tint * (0.75 + 0.35 * fine) * lit * mix(0.12, 1.0, shadow);
-	ALBEDO = col;
+	ALBEDO = col * lc_day;
 	ALPHA = clamp(dens * opacity, 0.0, 0.92);
 }

@@ -331,6 +331,12 @@ func _process(delta: float) -> void:
 ## slow machine a ship flying past has moved under it since: now that the camera
 ## stands, look again and lay it out once more, in the same picture.
 func _keep_off_own() -> void:
+	# At a gun and in the control room too no name of a place lies on your own ship:
+	# JUMP > Morqutir ran across it with TAB (29 Dec).
+	if mine != null and controller._pilot_hud != null and _rects[0].size.x > 0.0 and Engine.get_process_frames() - Clarity.own_ship_frame > 1:
+		var own = controller._pilot_hud._ship_rect(mine, [_cams[0], _rects[0], _subs[0].get_visible_rect().size])
+		Clarity.own_ship_rect = own if own != null else Rect2()
+		Clarity.own_ship_frame = Engine.get_process_frames()
 	if not Clarity.simple() or _rects[1].size.x <= 0.0 or mine == null or controller._pilot_hud == null:
 		return
 	var now = controller._pilot_hud._ship_rect(mine, [_cams[0], _rects[0], _subs[0].get_visible_rect().size])
@@ -2026,8 +2032,11 @@ func _simple_marks(font: Font) -> void:
 							draw_rect(q, col)
 						_bracket.append([a, b, col])
 						continue
-					draw_line(corner, corner - Vector2(cx * kk, 0), col, w)
-					draw_line(corner, corner - Vector2(0, cy * kk), col, w)
+					var legs := [corner - Vector2(cx * kk, 0), corner - Vector2(0, cy * kk)]
+					for q: Vector2 in legs:   # a dark edge, as your target's have: red on red ash was gone (vision, 29 Dec)
+						draw_line(corner + (corner - q).normalized() * (w * 0.5 + 1.5), q - (corner - q).normalized() * 1.5, Color(0, 0, 0, 0.8), w + 3.0)
+					for q: Vector2 in legs:
+						draw_line(corner, q, col, w)
 			if is_t:
 				_off_target(s, p, r, font)
 				_target_box = Rect2(p - Vector2(r, r), Vector2(r, r) * 2.0).grow(thick)

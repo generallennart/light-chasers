@@ -370,8 +370,8 @@ static var way_home := ""
 static var way_home_fx := ""
 ## The main goal's piece on screen (diamond or edge arrow + words), from
 ## galaxy_hud._waypoint. It has priority: CLEAR WAY steps off it.
-## The base whose vault holds the Core that the way mark names: the mark is the
-## base's label too, one place has one name (vision, 25 Dec).
+## The base whose vault holds the Core that the way mark names, or the ship that
+## carries it: the mark is its label too, one place has one name (vision, 25 Dec).
 static var core_base := 0
 static var core_base_frame := -10
 
