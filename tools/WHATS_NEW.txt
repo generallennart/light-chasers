@@ -8,6 +8,9 @@ has another one.
   have not. Without its command deck two guns still fire if somebody sits there.
 - A lamp on every base gun shows whether it can fire. The gun control desk shows
   all of them at a glance.
+- THE OUTPOST'S ROOF GUNS are aimed by hand if you sit down at them, at small
+  ships too: 16 hard shells each, then weaker bolts. The shells come back when
+  the guns rest.
 - CHANGING A SHIP AT THE DOCK: build its new rooms by hand beside the yard (hold
   R), and it is ready sooner. A room is paid once, whoever builds it.
 - LOCKED ON, no ship flies faster than its own engines any more. Backing away
@@ -22,6 +25,12 @@ has another one.
   guns, point defence and pods.
 - P chooses what stays on when the crew is short; each press now says which
   choice is on.
+- FULL SCREEN from the start. F11 or Alt+Enter changes to a window and back.
+- An emergency jump that charges leaves your boost alone: run while it charges.
+- Names in space come out of a fog one after another, dangers first. News at the
+  top comes in softly, always on the same row.
+- New sounds: a tractor that lets go, a ship being rebuilt, the fall of the
+  command deck, an alarm for low energy.
 - New lesson: HOLD YOUR OUTPOST (TRAINING).
 - The very first start prepares the game for a few minutes, once. The first jump
   no longer stops the picture.
