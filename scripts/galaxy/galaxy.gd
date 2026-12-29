@@ -1470,8 +1470,12 @@ func ore_known(team: int, sys: int) -> Dictionary:
 	var out := ore_now(sys)
 	if watched(team, sys):
 		return out
+	var turned: Dictionary = phenomena.strange_field if phenomena != null else {}
 	var seen: Dictionary = last_seen.get(team, {}).get(sys, {}).get("ore", {})
 	for pocket in out:
+		if turned.get("sys", -1) == sys and int(turned.field) == pocket and seen.get(pocket, [0.0, -1.0])[1] != out[pocket][1]:   # told to all; how much is left only who goes there knows
+			out[pocket] = [-1.0, out[pocket][1]]
+			continue
 		out[pocket] = seen.get(pocket, [-1.0, out[pocket][1]])
 	return out
 

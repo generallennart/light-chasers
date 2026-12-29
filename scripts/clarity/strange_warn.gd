@@ -166,11 +166,11 @@ static func bitten(arena: Node, s: Node) -> String:
 
 ## What stands under the first line is in smaller type.
 static func two_sizes(text: String) -> bool:
-	return is_line(text) or text.begins_with(BITTEN)
+	return is_line(text) or text.begins_with(BITTEN) or text.begins_with(StrangeField.HEAD)
 
 
 static func amber(text: String) -> bool:
-	return is_line(text) or text.begins_with(BITTEN) and not text.contains(NO_WAY)
+	return is_line(text) or text.begins_with(StrangeField.HEAD) or text.begins_with(BITTEN) and not text.contains(NO_WAY)
 
 
 static func low(ship: Node) -> bool:

@@ -15,8 +15,12 @@ var role := ""
 
 
 func _ready() -> void:
-	if role.begins_with("carryhost"):
-		_carry_host.call_deferred(role.get_slice(":", 1))
+	if role == "fieldhost":
+		_field_host.call_deferred()
+	elif role == "fieldclient":
+		_field_client.call_deferred()
+	elif role.begins_with("carryhost"):
+		_carry_host.call_deferred(role.get_slice(":", 1), role.get_slice(":", 2) if role.get_slice_count(":") > 2 else "")
 	elif role == "carryclient":
 		_carry_client.call_deferred()
 	elif role == "flyhost":
@@ -155,7 +159,7 @@ func _fly_client() -> void:
 
 
 ## I fly circles, the friend stands beside the shield and carries.
-func _carry_host(ship: String) -> void:
+func _carry_host(ship: String, foe: String) -> void:
 	var t := 0.0
 	while t < 60.0 and not arena.crew.keys().any(func(p): return p > 1):
 		await _wait(0.5)
@@ -170,22 +174,31 @@ func _carry_host(ship: String) -> void:
 	var s: Node = arena.ships[id]
 	arena.crew[peer].team = s.team
 	arena._put_in_seat(1, id, "helm")
-	var tile := ShipInterior.seat_tile(s, "helm")
+	var tile := ShipInterior.seat_tile(s, "gun1" if "gun1" in s.seats() else "helm")   # the friend comes from a gun
 	arena._put_on_foot(peer, id, ShipInterior.open_spot(s, tile, ShipInterior.tile_center(tile) + Vector3(0.8, 0, 0.8)))
 	arena._sync_crew.rpc(arena.crew)
 	for i in s.shield_arc_hp.size():
 		s.shield_arc_hp[i] = s.arc_max(i)
 	g.phenomena.seed_system(sys, 1 - int(s.team))
+	var enemy: Node = null
+	if foe != "":
+		enemy = arena.ships[arena.spawn_ship_at(1 - int(s.team), foe, {}, s.global_position + Vector3(0, 0, 700), 0.0, sys)]
+		enemy.set_meta("lab_crew", "hostile")
 	t = 0.0
 	var next := 0.0
 	while t < 215.0 and is_instance_valid(s) and s.alive and arena.crew.size() > 1:
 		g.phenomena.seeds[sys].at = g.phenomena.clock() - float(g.phenomena.seeds[sys].dur) * 0.97
+		if enemy != null and is_instance_valid(enemy) and enemy.alive:   # the wind is mine to look at, not its end
+			for i in enemy.shield_arc_hp.size():
+				enemy.shield_arc_hp[i] = enemy.arc_max(i)
+			g.phenomena.eaten.erase(enemy.ship_id)
 		if t >= next:
 			g.phenomena.tell_seeds(peer)
 			next = t + 5.0
 		s.set_meta("dev_helm", {"pilot": 1, "lock": false, "heading": Vector3(cos(t * 0.1), 0, sin(t * 0.1)), "move": Vector3(0, 0, -1), "volley": 0, "cruise": false})
 		await get_tree().physics_frame
 		t += get_physics_process_delta_time()
+	print("CARRY host: hull %.0f %%, foe %s" % [100.0 * s.health_fraction() if is_instance_valid(s) else 0.0, "none" if enemy == null else "alive" if is_instance_valid(enemy) and enemy.alive else "lost"])
 	print("CARRY host: %s, eaten %s, others aboard %d" % [ship, g.phenomena.eaten.has(id), arena.crew.size()])
 	get_tree().quit()
 
@@ -210,3 +223,53 @@ static func wind_words(a: Node) -> String:
 static func bitten_words(a: Node) -> String:
 	var s: Node = StrangeWarn.mine(a, a.crew.get(a.multiplayer.get_unique_id(), {}))
 	return StrangeWarn.BITTEN if s != null and a.galaxy.phenomena.eaten.has(s.ship_id) else ""
+
+
+## What this game holds of the field that turned: the same in both, also for who joins later.
+func _say_field(who: String) -> void:
+	var f: Dictionary = arena.galaxy.phenomena.strange_field
+	if f.is_empty():
+		print("FIELD %s none" % who)
+		return
+	var left := {}
+	for i in f.rocks:
+		left[i] = [float(arena.rock_info[i].amount), str(arena.rock_info[i].material), arena.economy.asteroids.minable(i)]
+	var others: int = range(arena.rock_info.size()).filter(func(i): return int(arena.rock_info[i].system) == int(f.sys) and int(arena.rock_info[i].pocket) == int(f.field) and not i in f.rocks and arena.economy.asteroids.minable(i)).size()
+	print("FIELD %s sys %d field %d rocks %s, others with ore %d, known to both teams %s" % [who, f.sys, f.field, left, others, range(2).map(func(t): return arena.galaxy.ore_known(t, int(f.sys)).get(int(f.field), []))])
+
+
+func _field_host() -> void:
+	StrangeField.FLAG = true
+	await _wait(3.0)
+	var g: Node = arena.galaxy
+	var econ: Node = arena.economy
+	for sys in g.data.systems.size():   # both homes turn: only the first gets a field
+		if not g.system(sys).homes.is_empty():
+			g.phenomena.seed_system(sys, 0)
+			g.phenomena.seeds[sys].at = g.phenomena.clock() - float(g.phenomena.seeds[sys].dur) * Phenomena.STAR_TURNS
+			await _wait(1.0)
+			_say_field("after sys %d" % sys)
+	var f: Dictionary = g.phenomena.strange_field
+	var before: int = econ.drift.pieces.size() if "pieces" in econ.drift else -1
+	var i: int = f.rocks.keys()[0]
+	var base: Node = arena.match_rules.home_base(0)
+	print("FIELD host nearest base %.0f km, cutting one takes %.0f s with one laser" % [arena.ships.values().filter(func(b): return b.design.get("base", false) and g.ship_system(b) == int(f.sys)).map(func(b): return b.global_position.distance_to(arena.rocks[i][0]) / 1000.0).min(),
+		Array(econ.asteroids.model(i).hp).max() / (EconDefs.CUT_RATE * econ.gather_mult())])
+	var m: Dictionary = econ.asteroids.model(i)
+	for j in m.pts.size():
+		if m.ore[j] == 1 and m.alive[j] == 1:
+			econ.asteroids._break(i, j)
+	var t := 0.0
+	var met := false
+	while t < 80.0 and not (met and arena.crew.size() < 2):
+		met = met or arena.crew.keys().any(func(p): return p > 1)
+		await _wait(0.5)
+		t += 0.5
+	_say_field("host")
+	get_tree().quit()
+
+
+func _field_client() -> void:
+	await _wait(9.0)
+	_say_field("client")
+	get_tree().quit()

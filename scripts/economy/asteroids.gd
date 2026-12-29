@@ -163,6 +163,19 @@ func model(i: int) -> Dictionary:
 	return m
 
 
+## What this rock holds has changed (StrangeField): a new lump, uncut, that shows it.
+func renew(i: int) -> void:
+	models.erase(i)
+	for mmi in _views.get(i, []):
+		mmi.queue_free()
+	_views.erase(i)
+	for t in _targets.keys():
+		if _targets[t][0] == i:
+			_targets.erase(t)
+	if minable(i):
+		_ensure_view(i)
+
+
 func world_of(i: int, j: int) -> Vector3:
 	return arena.rocks[i][0] + model(i).pts[j]
 

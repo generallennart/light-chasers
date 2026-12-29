@@ -53,9 +53,9 @@ const STRANGE_TOUCH := 0.25        # new rotting parts per second, unshielded, a
 const STRANGE_FLUX_SHIELD := 10.0  # shield HP/s a cloud (flux 1) costs the facing arc
 const STRANGE_WIND := 0.5          # system-wide flux around a strange quark star
 ## Shield HP/s a system's full wind costs a ship, whatever its size (knob): a battery
-## segment holds 100, so 5 is three segments a minute, a whole small shield's
-## battery in 80 s: somebody aboard carries for it (vision, 29 Dec).
-const STRANGE_WIND_DRAIN := 5.0
+## segment holds 100, so 10 is six segments a minute, a trip of four every 40 s:
+## somebody aboard carries for it (vision, 29 Dec; at 5 it was a chore).
+const STRANGE_WIND_DRAIN := 10.0
 const STRANGE_BURST_GAP := [140.0, 320.0]
 const STRANGE_BURST_WARN := 20.0
 const STRANGE_BURST := 420.0       # shield HP a crust burst throws at the star-facing arc
@@ -205,6 +205,7 @@ var _harvest_t: Dictionary = {}
 var _vines_by_sys: Dictionary = {}   # tangled space: system -> per hollow [vine spheres]
 var _storm_t: Dictionary = {}
 var bench_no_wind := false        # variety bench: test clouds without the system wind
+var strange_field: Dictionary = {}  # {sys, field, rocks {rock -> pieces}}, {} = none yet
 var eaten: Dictionary = {}        # ship_id -> true, every peer: strange matter is in it
 var _strange: Dictionary = {}      # ship_id -> {module: last hp}
 var _strange_t: Dictionary = {}
@@ -551,6 +552,10 @@ func _step_seeds() -> void:
 		var teams: Array = []
 		if p >= STAR_TURNS:
 			teams = range(int(galaxy.data.teams)) if not _star_told.has(sys) else []
+			if not _star_told.has(sys) and strange_field.is_empty() and StrangeField.on():
+				var f := StrangeField.pick(self, sys)
+				if not f.is_empty():
+					_sync_field.rpc(f)
 			_star_told[sys] = true
 		else:
 			for ship in _ships_in(s):
@@ -565,7 +570,17 @@ func _step_seeds() -> void:
 			var text := ("The star of %s has turned to strange matter: its wind eats every ship without a shield" % s.name) if p >= STAR_TURNS else "Our ships see %s turning into strange matter (%d %%)" % [s.name, int(p * 100.0)]
 			for peer in arena.crew:
 				if arena.crew[peer].team == t and (p >= STAR_TURNS or away_from(peer, sys)):   # who is there reads the count
-					arena._tile_notice_to(peer, "STRANGE MATTER", text)
+					arena._tile_notice_to(peer, "STRANGE MATTER", text + ("; " + StrangeField.NEWS if int(strange_field.get("sys", -1)) == sys and away_from(peer, sys) else ""))
+
+
+## The ore field that turned with a star, everybody knows it (StrangeField).
+@rpc("authority", "call_local", "reliable")
+func _sync_field(f: Dictionary) -> void:
+	var fresh := strange_field.is_empty()
+	strange_field = f
+	StrangeField.turn(self, f)
+	if fresh and arena.controller != null and not away_from(multiplayer.get_unique_id(), int(f.sys)):
+		arena.controller._show_notice(StrangeField.HEAD + "\n" + StrangeField.WHAT)
 
 
 ## Host: this player is not in that system (a base there counts as being there).
@@ -582,6 +597,9 @@ func tell_seeds(peer: int) -> void:
 		_sync_eaten.rpc_id(peer, id, true)
 	for key in seed_seen:
 		_sync_seed_seen.rpc_id(peer, key)
+	if not strange_field.is_empty():
+		_sync_field.rpc_id(peer, strange_field)
+		arena.economy.asteroids.send_state(peer)   # what was cut before: the field has just been made anew there
 
 
 ## The type's effects now (a devoured system gains the deep pull; a seeded

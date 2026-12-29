@@ -19,9 +19,20 @@ if [[ "${2:-}" == fly ]]; then   # the friend rides through the wind
   grep -q "^FLY.*FAIL" $H && { echo "STRANGE LAN TEST FAILED"; exit 1; }
   echo "STRANGE LAN TEST PASSED (fly)"; exit 0
 fi
+if [[ "${2:-}" == field ]]; then   # one ore field turns with the star; who joins later sees the same
+  H=/tmp/lc_field_host.log; C=/tmp/lc_field_client.log
+  "$GODOT" --headless --path "$ROOT" -- --host --galaxy --bots=0 --name=HostBot --strange-lan=fieldhost > $H 2>&1 &
+  HOST=$!; sleep 14
+  timeout 60 "$GODOT" --headless --path "$ROOT" -- --join=127.0.0.1 --name=ClientBot --strange-lan=fieldclient > $C 2>&1
+  for _ in $(seq 20); do kill -0 $HOST 2>/dev/null || break; sleep 1; done; kill $HOST 2>/dev/null; wait $HOST 2>/dev/null
+  grep -ah "^FIELD" $H $C; grep -ah "SCRIPT ERROR" -A2 $H $C | head -12
+  A=$(sed -n 's/^FIELD host sys/sys/p' $H | tail -1); B=$(sed -n 's/^FIELD client sys/sys/p' $C)
+  [[ -n "$A" && "$A" == "$B" ]] && { echo "STRANGE LAN TEST PASSED (field)"; exit 0; }
+  echo "STRANGE LAN TEST FAILED (field)"; exit 1
+fi
 if [[ "${2:-}" == carry ]]; then   # one flies, one carries batteries for three minutes in the wind
   H=/tmp/lc_carry_host.log; C=/tmp/lc_carry_client.log
-  "$GODOT" --headless --path "$ROOT" -- --host --galaxy --bots=0 --name=HostBot "--strange-lan=carryhost:${3:-Vanguard}" > $H 2>&1 &
+  "$GODOT" --headless --path "$ROOT" -- --host --galaxy --bots=0 --name=HostBot "--strange-lan=carryhost:${3:-Vanguard}:${4:-}" > $H 2>&1 &
   HOST=$!; sleep 12
   timeout 250 "$GODOT" --headless --path "$ROOT" -- --join=127.0.0.1 --name=ClientBot --strange-lan=carryclient > $C 2>&1
   for _ in $(seq 8); do kill -0 $HOST 2>/dev/null || break; sleep 1; done; kill $HOST 2>/dev/null; wait $HOST 2>/dev/null

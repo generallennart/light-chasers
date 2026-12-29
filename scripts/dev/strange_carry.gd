@@ -22,6 +22,14 @@ func key(k: Key, down: bool) -> void:
 		ctl().bot_keys[k] = down
 
 
+## (The ladder keys come as events, which a headless game does not hand on.)
+func tap(k: Key) -> void:
+	if k in [Keybinds.key("ladder_up"), Keybinds.key("ladder_down")] and walk_ship() != null:
+		ctl()._walk_pos = Interior.climb(walk_ship(), ctl()._walk_pos, 1 if k == Keybinds.key("ladder_up") else -1)
+	else:
+		await super.tap(k)
+
+
 ## One round: what is dry first, the shield before all else. Returns the part, -1 for none.
 func _wants(s: Node) -> int:
 	for i in s.shield_mods:
@@ -43,6 +51,7 @@ func carry() -> void:
 	var busy := 0.0
 	var by := {}
 	var least := INF
+	var home := my_tile()
 	var arc := INF
 	var said := {}
 	var rests := []
@@ -77,6 +86,7 @@ func carry() -> void:
 		var got: bool = me().get("carry", 0) > 0
 		var b := await walk_to(tile_of_module(s, to), 15.0, "carry")
 		await plug()
+		await walk_to(home, 15.0, "back")
 		var took := now_s() - t1
 		busy += took
 		by[s.types[to]] = int(by.get(s.types[to], 0)) + 1
