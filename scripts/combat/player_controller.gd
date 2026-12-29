@@ -1680,12 +1680,19 @@ var _shot_cut := 0        # the shooter whose room plate went for its own line
 
 var stays_on := StaysOn.new()
 
+var seat_first := SeatFirst.new()
+
 func _boarder_watch(delta: float) -> void:
 	var me := _my()
 	var chose := stays_on.answer(arena.ships.get(me.get("ship", 0)), str(me.get("seat", "")))
 	if chose != "":
 		_show_notice(chose)
 	var s = arena.ships.get(me.get("ship", 0), arena.ships.get(me.get("walk", 0)))
+	var pays := seat_first.news(s if s != null and s.team == int(me.get("team", -1)) else null, str(me.get("seat", "")))
+	if pays != "":
+		_show_notice(pays)
+	if not seat_first.gone_dark.is_empty():   # a friend sat down, and the pilot's shield is gone for it
+		SelfSound.wind_down(arena, s, seat_first.gone_dark)
 	if s == null or not s.alive or s.team != int(me.get("team", -1)) or float(me.get("dead", 0.0)) > 0.0:
 		_board_rooms.clear()
 		_board_breaks.clear()
@@ -4128,6 +4135,8 @@ func _off_line(ship: Node) -> String:
 	var why: String = ship_bar._why_off(i)
 	if (why == "NO PILOT" or why == "TOO FEW CREW" and not ship.helm_manned) and (ship.types[i] in Defs.BRAINS or ship.seat_of[i] != ""):
 		return ""   # the seat's own line offers it: a gun runs as soon as you sit at it, pilot or not
+	if SeatFirst.on and not why in ["OFF", "HACKED"] and ship.seat_of[i] not in ["", "helm"] and ship.cp_group(ship.types[i]) == "guns":
+		return ""   # the seat's own row says whether it fires
 	if why in ["OFF", "HACKED"]:
 		why = ship_bar.off_row(why, 1, 1, ShipSystems.off_secs(ship, i), "" if why == "HACKED" else ShipSystems.off_cause(ship, i))
 	return "%s: %s" % [Interior.place_name(ship.types[i]), why]
@@ -4221,7 +4230,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 	if friendly and not hulk and not out:
 		var st: String = arena.nearest_free_seat(ship, _walk_pos)
 		if st != "":
-			lines.append(helm_row(ship) if st == "helm" else "{man}: MAN %s" % SeatSwap.place(ship, st) + HelmLines.fires_by_hand(ship, st))
+			lines.append(helm_row(ship) if st == "helm" else SeatFirst.row(ship, st))
 			seat_told = st != "helm" and HelmLines.fires_by_hand(ship, st) != ""
 		else:
 			var ask_row := SeatSwap.row(arena, multiplayer.get_unique_id(), ship, _walk_pos)

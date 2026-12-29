@@ -163,13 +163,8 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 			ship.set_meta("staff_call", ship.target_module)
 	var to: Vector3 = target.global_position - ship.global_position
 	var dist := to.length()
-	# A chaser declares thrusters (or the jump drive) on a fleeing target.
 	if seat == "helm" and not arena._has_human(ship.ship_id) and is_fleeing(target, arena):
-		var tm: int = ship.target_module
-		if tm < 0 or tm >= target.types.size() or not Defs.family(target.types[tm]) in ["thruster", "jump"]:
-			var tt := _pick_tile(target, ["thruster", "jump"])
-			if tt >= 0:
-				ship.target_module = tt
+		_stop_runner(ship, target)
 	var war := BotDodge.warhead_in(ship, arena)
 	if not war.is_empty():
 		var answer := BotDodge.answer(ship, seat, war, arena)
@@ -565,6 +560,28 @@ static func dist_to(a: Node, b: Node) -> float:
 
 
 const TILES := ["laser", "cannon", "rocket", "thruster", "shield", "reactor", "helm", "bridge", "command"]
+
+## A chaser goes for a runner's thrusters, and for its jump drive while that charges and a
+## shot from here meets it (vision, 29 Dec: pointing at a drive behind the whole hull
+## stopped no jump). Covered again, it goes back to what it shot at before.
+static func _stop_runner(ship: Node, target: Node) -> void:
+	var tm: int = ship.target_module
+	var kind: String = Defs.family(target.types[tm]) if tm >= 0 and tm < target.types.size() and target.hp[tm] > 0.0 else ""
+	var free: Array = DriveMark.drives(target).filter(func(i): return DriveMark.meets(target, i, ship.global_position)) if target.jump_charge > 0.0 else []
+	if not free.is_empty():
+		if kind != "jump":
+			ship.set_meta("before_drive", tm)
+			ship.target_module = free[0]
+		return
+	if kind == "jump":
+		tm = int(ship.get_meta("before_drive", -1))
+		kind = Defs.family(target.types[tm]) if tm >= 0 and tm < target.types.size() and target.hp[tm] > 0.0 else ""
+	if kind == "thruster":
+		ship.target_module = tm
+		return
+	var tt := _pick_tile(target, ["thruster"])
+	ship.target_module = tt if tt >= 0 else tm
+
 
 static func _pick_tile(target: Node, families := TILES) -> int:
 	var options := []
