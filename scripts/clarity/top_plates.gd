@@ -332,6 +332,14 @@ func holds(text: String) -> bool:
 	return text in [now.get("text", ""), aside.get("text", "")] or waiting.any(func(w): return w.text == text)
 
 
+## What a first match teaches: nobody needs it this second, so it never stands over a
+## question, a page or the yard (vision, 29 Dec: PlayerController.tips_shut).
+const YARD_TIP := "Your saved ships print at the shipyard: Y (also in F1)."
+
+static func is_tip(text: String) -> bool:
+	return text == Objectives.WIN or text == YARD_TIP
+
+
 ## Per frame. True when another notice stands than before (or none).
 func step(t: float, fight: bool, blocked := false) -> bool:
 	var was: String = now.get("text", "")

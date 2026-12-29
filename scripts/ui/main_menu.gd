@@ -1020,7 +1020,7 @@ func _refresh_games(games: Array) -> void:
 		_game_list.add_child(other)
 	if games.is_empty():
 		var none := Label.new()
-		none.text = "None yet. SKIRMISH or GALAXY MATCH starts one."
+		none.text = "None yet. SKIRMISH or GALAXY MATCH starts one." if Net.other_games().is_empty() else "SKIRMISH or GALAXY MATCH starts your own."
 		none.modulate = Color(1, 1, 1, 0.6)
 		_game_list.add_child(none)
 		return

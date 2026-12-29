@@ -356,6 +356,12 @@ func _refits(which: String) -> void:
 	if which == "big":
 		await _refits_big(b, bar, id, base)
 		return
+	if which == "grow":
+		await _refits_grow(b, bar, id, base)
+		return
+	if which == "seat":
+		await _refits_seat(b, id, base)
+		return
 	if which == "move":
 		await _refits_move(b, bar, id, base)
 		return
@@ -437,7 +443,7 @@ func _refits_move(b, bar: RefitBar, id: int, base: Node) -> void:
 	var ship_cells: Array = Array(ship.cells).duplicate()
 	var cost: Dictionary = bar.q.cost
 	ship.set_module_hp(gun, ship.max_hp[gun] * 0.3)   # as late as can be: the dock mends
-	b.fit_to_ship(true)
+	b.fit_to_ship(true, "now")
 	await _frames(10)
 	_ok(e.prints.any(func(j): return int(j.get("refit", 0)) == id) or arena.ships[id] != ship, "ordered: %s" % b._status.text)
 	var least := 1.0   # the dock mends it from then on, so the first look counts
@@ -462,7 +468,7 @@ func _refits_move(b, bar: RefitBar, id: int, base: Node) -> void:
 	_ok("You stand up until" in bar.words.text, "the seat is told before the press")
 	_ok(get_viewport().get_visible_rect().encloses(bar.get_global_rect()) and not bar.get_global_rect().intersects(b._ed.get_global_rect()), "it covers nothing: %s" % bar.get_global_rect())
 	await _snap("r11-other")
-	b.fit_to_ship(true)
+	b.fit_to_ship(true, "now")
 	var stood := false
 	var kept := true
 	var alarm := false
@@ -484,7 +490,7 @@ func _refits_move(b, bar: RefitBar, id: int, base: Node) -> void:
 			await _wall(0.2)
 	_ok(now != ship and now.alive and stood and kept and not alarm, "no cockpit: stood %s, the bar stayed %s, alarm %s, alive %s" % [stood, kept, alarm, now.alive])
 	_ok(arena.crew[1].ship == id and arena.crew[1].seat == "helm", "and the seat is theirs again")
-	_ok(str(now.design.name) == "Ranger", "still called %s" % now.design.name)
+	_ok(str(now.design.name) == "Dart", "it took the whole Dart from the list and is called %s" % now.design.name)
 	await _snap("r13-back")
 	mb.close()
 
@@ -509,7 +515,7 @@ func _refits_big(b, bar: RefitBar, id: int, base: Node) -> void:
 	b._rebuild()
 	e.set_materials(base, {"ferrite": 5.0, "volatiles": 0.0})
 	await _frames(15)
-	b.fit_to_ship(true)
+	b.fit_to_ship(true, "now")
 	await _frames(15)
 	_ok("waits for " in mb.print_line() and arena.ships[id].types.size() < 45, "without the goods the ship stays as it is: %s" % mb.print_line())
 	await _snap("r8-waits")
@@ -555,6 +561,97 @@ func _refits_big(b, bar: RefitBar, id: int, base: Node) -> void:
 	_ok(b._fly_dlg != null and b._fly_dlg.visible and not e.prints.any(func(j): return int(j.get("refit", 0)) == id), "a STOP asks once more")
 	await _snap("r7-stop")
 	mb.close()
+
+
+## The cockpit stays, the store runs dry: what the pilot sees in the yard.
+func _refits_seat(b, id: int, base: Node) -> void:
+	var e = arena.economy
+	e.set_materials(base, {"ferrite": 150.0, "volatiles": 10.0})
+	var plate: Array = b.cells.values().filter(func(q): return q[0] == "armor")[0]
+	for x in range(-9, 9):   # plates along one side, far more than the store pays for
+		for z in range(-8, 8):
+			var p := Vector3i(x, 0, z)
+			if b._fits(p, Vector3i.ONE) and b._owner.has(p + Vector3i(0, 0, 1)) and b._exhaust_conflict(p, "armor", "", 0) == "":
+				b.cells[p] = plate.duplicate()
+	b._rebuild_owner()
+	b._rebuild()
+	await _frames(15)
+	print("[mb] quoted: ", refit_price(b))
+	b.fit_to_ship(true, "now")
+	await _wall(6.0)
+	for j in e.prints:
+		print("[mb] the yard's clock: %.1f of %.1f s, %d of %d parts" % [j.left, j.total, j.next, j.order.size()])
+	var s: Node = arena.ships[id]
+	_ok(RefitYard.in_yard(s) and s.display_name() == "Ranger, in the yard", "START NOW: the yard is at it, %s" % s.display_name())
+	mb.close()
+	await _wall(3.0)
+	await _snap("r7-seat")
+	var shift := InputEventKey.new()
+	shift.keycode = KEY_SHIFT
+	shift.physical_keycode = KEY_SHIFT
+	shift.pressed = true
+	Input.parse_input_event(shift)
+	await _wall(0.6)
+	await _snap("r7-shift")
+	shift = shift.duplicate()
+	shift.pressed = false
+	Input.parse_input_event(shift)
+	await _wall(3.0)
+	await _snap("r7-seat2")
+
+
+func refit_price(b) -> String:
+	return b.refit_bar.price.text
+
+
+## A Ranger grown into a Vanguard with a store that is short (cold run, 29 Dec).
+func _refits_grow(b, bar: RefitBar, id: int, base: Node) -> void:
+	var e = arena.economy
+	e.set_materials(base, {"ferrite": 90.0, "volatiles": 20.0})
+	# The store lacks something: asked, and WAIT FOR ALL leaves the ship whole.
+	b._load("Vanguard")
+	await _frames(15)
+	b.fit_to_ship()
+	await _frames(5)
+	_ok(b._fly_dlg.visible and "The store lacks " in b._fly_dlg._title.text and e.prints.is_empty(), "a short store is asked about: %s" % b._fly_dlg._title.text)
+	await _snap("r6d-lacks")
+	await _click(b._fly_dlg.buttons["all"].get_global_rect().get_center())
+	await _frames(10)
+	e.set_materials(base, {"ferrite": 1500.0, "volatiles": 380.0})
+	await _wall(3.0)
+	_ok(e.prints.size() == 1 and e.prints[0].all and not e.prints[0].swapped and arena.ships[id].types.size() == 39, "WAIT FOR ALL: with most of it there the ship is still whole: %s" % bar.words.text)
+	e.set_materials(base, {"ferrite": 200.0, "volatiles": 60.0})
+	await _wall(3.0)
+	var grows: Node = arena.ships[id]
+	_ok(e.prints[0].swapped and grows.display_name() == "Vanguard, in the yard", "then it begins, and is called %s" % grows.display_name())
+	await _snap("r6e-works")
+	# By hand: a touch is no built room, a whole one the yard need not do.
+	var j: Dictionary = e.prints[0]
+	var news: String = mb.trouble(grows)
+	_ok(news == "", "the yard's own work is no damage: '%s'" % news)
+	while j.next < j.order.size() and j.order[j.next] < 0:   # doors come among the rooms
+		await _frames(1)
+	var at: int = j.next + 1
+	while j.order[at] < 0:
+		at += 1
+	grows.heal_module(j.order[at], 5.0, 0)
+	await _frames(3)
+	_ok(j.next <= at and grows.hp[j.order[at]] > 0.0, "one touch is not a built room (%d of %d)" % [j.next, at])
+	var left: float = j.left
+	var n: int = j.next
+	var gives: float = j.works[n] / maxf(j.value, 0.01) * j.total
+	while grows.hp[j.order[n]] < grows.max_hp[j.order[n]]:
+		grows.heal_module(j.order[n], 200.0, 0)
+	await _frames(3)
+	_ok(j.next > n and j.left <= left - gives * 0.4, "a room built by hand: %.1f s left, before %.1f, the room is %.1f" % [j.left, left, gives])
+	mb.close()
+	await _frames(20)
+	var row: Array = CrewLine.state(arena, grows)
+	_ok(row[0] == "dock" and row[1] == CrewLine.YARD, "the ship's bar: %s" % [row])
+	await _snap("r6f-outside")
+	for k in 3:
+		await _wall(4.0)
+		await _snap("r6g-later%d" % k)
 
 
 func _map() -> int:
