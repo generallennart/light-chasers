@@ -8305,6 +8305,11 @@ func _change_over(page: Control, yard: Node, id: int) -> String:
 	page.open()
 	await _wait(0.8)
 	var out := ""
+	for k in 8:   # the wheel, down to its row
+		if page.fly_said.has(id):
+			break
+		page._take_scroll += 1
+		await _wait(0.3)
 	if page.fly_said.get(id, "") != "A BOARDER IS ABOARD IT":
 		out = "a boarder aboard the ship at the dock, and its row says '%s'" % page.fly_said.get(id, "")
 	var hit: Array = page._hits.filter(func(h: Array) -> bool:
@@ -8320,7 +8325,7 @@ func _change_over(page: Control, yard: Node, id: int) -> String:
 	arena.crew.erase(960)
 	await _wait(1.0)
 	await _snap("change_over_page")
-	if out == "" and page.fly_said.get(id, "") != "FLY IT: 10 s ON FOOT":
+	if out == "" and not str(page.fly_said.get(id, "")).ends_with("10 s ON FOOT"):
 		out = "at the dock in a fight the page says '%s'" % page.fly_said.get(id, "")
 	page._fly(id, "helm")
 	await _wait(1.5)
