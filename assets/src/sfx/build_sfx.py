@@ -1124,5 +1124,5 @@ SHR, GNG, BRN = F("wk", 788403), F("wk", 853654), F("wk", 778358)
 out("sp_wake_swell", [[L(GNG, start=43.5, dur=7.6, pitch=1.5, hp=190, fin=2.2, fout=3.0),
     L(SHR, start=12.0, dur=7.6, pitch=1.09, hp=190, gain=-5, fin=3.2, fout=3.2),
     L(BRN, start=13.4, dur=7.0, pitch=0.8, hp=700, lp=9000, gain=-9, fin=0.4, fout=3.0)]], tilt=(0.4, 0.4), peak=-2.0)
-# The seconds before it, only near it: the same shruti box as its player starts it, its tone climbs into the swell's.
-out("sp_wake_count", [[L(SHR, start=2.2, dur=25.7, glide=(0.55, 1.09), hp=190, lp=420, fin=22.0, fout=0.8)]], tilt=(0.4, 0.4), peak=-2.0)
+# The seconds before it (WakeStar.COUNT, 25), only near it: the same shruti box, its tone climbs into the swell's.
+out("sp_wake_count", [[L(SHR, start=7.2, dur=25.7, glide=(0.55, 1.09), hp=190, lp=360, fin=0.6, fout=0.8, env=[(0, 0.13), (8, 0.3), (17, 0.62), (24.5, 1.0), (25.7, 1.0)])]], tilt=(0.4, 0.4), peak=-2.0)

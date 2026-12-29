@@ -7601,7 +7601,7 @@ func _star_wakes() -> String:
 	var here := int(_me.system)
 	var there: int = g.data.systems.filter(func(x: Dictionary) -> bool: return int(x.id) != here)[0].id
 	#            who                           its system, m from it, the flare in s, hum, swell, hum still on
-	for row: Array in [["near it", here, 2000.0, WakeStar.COUNT, 1, 1], ["8 km off", here, 8000.0, WakeStar.COUNT, 0, 1], ["in another system", there, 2000.0, WakeStar.COUNT, 0, 0],
+	for row: Array in [["near it", here, 2000.0, WakeStar.COUNT, 1, 1], ["8 km off", here, 8000.0, 8.0, 0, 1], ["in another system", there, 2000.0, 8.0, 0, 0],
 			["who comes 3 s after the flare", here, 2000.0, -3.0, 0, 0], ["who comes 10 s before it", here, 2000.0, 10.0, 1, 1]]:
 		var s: Dictionary = g.system(row[1])
 		var had = s.get("wake")
