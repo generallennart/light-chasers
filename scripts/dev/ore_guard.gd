@@ -97,7 +97,7 @@ func _ready() -> void:
 ## off. The miner leaves REACT s after the closing line, away from the hunter with
 ## SHIFT held, or goes on cutting. Vision's mark: who leaves gets away more often
 ## than not, who stays does not. Two hunts at a time, far apart.
-const REACT := 2.0
+static var REACT: float = float(OS.get_environment("REACT")) if OS.has_environment("REACT") else 2.0
 const GUNS := 640.0     # m: a Ranger's guns reach
 ## env: HUNTER, ORE_ONE=cluster, ONLY=leaves|stays; REAL=1: his bot pilot shoots once
 ## he is near, away = alive in the end; SECOND=Ranger: that ship is with the miner and
@@ -127,8 +127,12 @@ func _hunt(s: Dictionary, f: Dictionary) -> void:
 						break
 					from = spots[k] + (from - spots[k]).rotated(Vector3.UP, 0.05)
 				var a: Node = _ship(s, from, 0, OS.get_environment("HUNTER") if OS.has_environment("HUNTER") else "Ranger")
-				var m: Node = _ship(s, spots[k] + Vector3(0, 60, 0), 1, "Gleaner")
+				var m: Node = _ship(s, spots[k] + Vector3(0, 60, 0), 1, OS.get_environment("MINER") if OS.has_environment("MINER") else "Gleaner")
 				var b: Node = _ship(s, spots[k] + Vector3(120, 60, 0), 1, SECOND) if SECOND != "" else null
+				if OS.has_environment("TOUGH"):   # its reactor and cockpit stand TOUGH times the hits: what a plate in front of them would buy
+					for i in m.types.size():
+						if m.types[i] in Defs.BRAINS or Defs.MODULES[m.types[i]].has("power_out"):
+							m.hp[i] *= float(OS.get_environment("TOUGH"))
 				var all := [a, m] + ([b] if b else [])
 				for x in all:
 					x.set_meta("lab_crew", "hostile")
@@ -194,6 +198,8 @@ func _hunt(s: Dictionary, f: Dictionary) -> void:
 						break
 					await get_tree().physics_frame
 					t += 1.0 / 60.0
+				if REAL and OS.has_environment("PARTS") and is_instance_valid(m):
+					print("ORE HUNT its parts at the end: %s" % str(range(m.types.size()).filter(func(i): return m.hp[i] <= 0.0 and not m.types[i] in ["hull"]).map(func(i): return m.types[i])))
 				var met := least < 3000.0 or told >= 0.0   # (one that started in rock and never came does not count)
 				n[leaves] += int(met)
 				var safe: bool = m.alive and (under < 5.0 or REAL)
