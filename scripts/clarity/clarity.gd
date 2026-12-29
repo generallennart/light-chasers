@@ -242,6 +242,10 @@ static var you_rect := Rect2()
 static var you_frame := -10
 static func you_now() -> Rect2:
 	return you_rect if Engine.get_process_frames() - you_frame <= 1 else Rect2()
+## [top, end] of its row, one line, in peace, on a screen h px high. The news has the
+## row under it, also while this one is empty (vision, 29 Dec).
+static func you_row(h: float) -> Vector2:
+	return Vector2(h * 0.13 - 21.0, h * 0.13 + 8.0)
 ## The Tab info lines under the globe (clock and system, heading, Core
 ## lines) this frame: notices step below them (QA r14).
 static var tab_info_rect := Rect2()

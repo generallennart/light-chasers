@@ -160,6 +160,13 @@ static func _moved(old: String, new: String) -> bool:
 	return old.begins_with(ROOMS) or old.begins_with("BOARDING POD INCOMING") or old.begins_with("BOARDERS AT THE ") and old.contains(" HATCH")
 
 
+## Harmless news and hints come in over a moment, so that nothing flashes; what orders
+## or answers something comes at once, at full strength (vision, 29 Dec).
+static func soft(text: String, rank := rank_of(text)) -> bool:
+	return not is_alarm(text) and not text.contains(Roof.RAIDERS) and (rank == NEWS or rank == HINT \
+			or rank == REPLY and not StaysOn.is_line(text) and not text.contains(" marked: ") and not ANSWERS.any(func(w): return text.begins_with(w)))
+
+
 static func stay_of(rank: int, text := "") -> float:
 	return Watching.READ if text.begins_with("YOUR TEAM IS OUT") else StrangeWarn.STAY if StrangeWarn.is_line(text) else BOARD_STAY if rank == BOARD else STAY
 
