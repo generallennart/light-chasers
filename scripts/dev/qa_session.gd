@@ -14563,6 +14563,8 @@ func _hb_all(id: int, tag: String, t0: float, ec: Node) -> void:
 	var bodies := []
 	for k in (2 if tag == "all3" else 0):
 		bodies.append({"at": my_tile(), "path": [], "job": -1, "go": 0.0, "done": 0, "walk": 0.0, "idle": 0.0})
+	var yard_r = load("res://scripts/economy/refit_yard.gd")   # a hand builds faster in the yard (builder, from 261a75036)
+	var faster: bool = yard_r.get_script_method_list().any(func(m): return m.name == "hand")
 	var step := func(dt: float) -> void:
 		for k in bodies.size():
 			var b: Dictionary = bodies[k]
@@ -14586,7 +14588,7 @@ func _hb_all(id: int, tag: String, t0: float, ec: Node) -> void:
 			elif b.go > 0.0:
 				b.go -= dt
 			else:
-				s.heal_module(b.job, Defs.REPAIR_RATE * dt, s.team)
+				s.heal_module(b.job, Defs.REPAIR_RATE * dt * (float(yard_r.call("hand", s, b.job, 9001 + k)) if faster else 1.0), s.team)
 	var run := [true]
 	var y: Node = ec.yard_of(int(me().team))
 	var feed := func() -> void:
@@ -14639,6 +14641,7 @@ func _hb_all(id: int, tag: String, t0: float, ec: Node) -> void:
 		for b in bad:
 			if bad[b] >= 3:
 				given[b] = 1
+				spots.erase(b)
 		if hash(s.ghost) != holes:
 			holes = hash(s.ghost)
 			look.call()
@@ -14664,7 +14667,8 @@ func _hb_all(id: int, tag: String, t0: float, ec: Node) -> void:
 		else:   # turn to it
 			var to: Vector3 = Interior.near_cell_point(s, n[0], ctl()._walk_pos) - ctl()._walk_pos
 			ctl()._walk_yaw = atan2(-to.x, -to.z)
-			bad[n[0]] = bad.get(n[0], 0) + 0.25
+			bad[n[0]] = bad.get(n[0], 0) + 0.75
+			qa("hb", {"cannot_choose": s.types[n[0]], "i": n[0], "hp": "%.0f/%.0f" % [s.hp[n[0]], s.max_hp[n[0]]], "chosen": i, "of": s.types[i] if i >= 0 else ""})
 			await wait(0.2)
 		walked += now_s() - w1
 		claimed.erase(n[0])
@@ -14851,3 +14855,230 @@ func _hb_doors(what: String, s: Node) -> Array:
 	var got: Array = walk.filter(func(k): return not path_to(s, from, k).is_empty())
 	qa("doors", {"what": what, "from_bridge": got.size(), "of_tiles": walk.size(), "doors": s.door_set.size(), "links": Interior.links(s).size(), "parts": s.types.size(), "ghosts": Array(s.ghost).count(1), "cut_off": walk.filter(func(k): return not k in got).map(func(k): return "%s %s" % [s.types[Interior.tiles(s)[k][0]], k]).slice(0, 6)})
 	return s.door_set.keys()
+
+
+## The sleeping star for two (wake-star): I host, guard and wake it in a Ranger, my friend mines in
+## a Gleaner near it. --qa-friends=1; --qa-legs=quiet (nobody comes), foe (two enemies come for the
+## miner 60 s into the light). STAGED: both ships and where they begin, the two enemies.
+## Words are logged on both screens whenever a line about the star changes.
+func scene_wakeduo() -> void:
+	get_window().size = Vector2i(1280, 720)
+	var gx = arena.galaxy
+	var ec = arena.economy
+	var W = load("res://scripts/galaxy/wake_star.gd")
+	var host := multiplayer.is_server()
+	ctl().said.connect(func(t): qa("said", {"text": str(t).replace("\n", " / ")}))
+	while not gx.data.has("systems") or ship() == null:
+		await get_tree().physics_frame
+	await wait(1.0)
+	var sys := -1
+	for k in gx.data.systems.size():
+		if not gx.system(k).get("wake", []).is_empty():
+			sys = k
+	var sy: Dictionary = gx.system(sys)
+	var star := 0   # the one with most common ore in its light
+	var most := -1
+	for w in sy.wake.size():
+		var n: int = range(ec.rock_info.size()).filter(func(i): return int(ec.rock_info[i].get("system", -1)) == sys and str(ec.rock_info[i].material) == "ferrite" and arena.rocks[i][0].distance_to(sy.offset + sy.wake[w].at) < 13000.0).size()
+		if n > most:
+			most = n
+			star = w
+	var wk: Dictionary = sy.wake[star]
+	var at: Vector3 = sy.offset + wk.at
+	var words := func() -> void:
+		var was := []
+		while true:
+			await wait(0.5)
+			if ship() == null:
+				continue
+			var num := RegEx.create_from_string("[0-9]+ (s|min)")
+			var now := [num.sub(W.line(gx, ship()), "N"), num.sub(W.label(wk, gx.phenomena.clock()), "N") if ship().global_position.distance_to(at) < 20000.0 else ""]
+			if now != was:
+				was = now
+				qa("star_words", {"s_to_flare": snappedf(float(wk.t0) - gx.phenomena.clock(), 0.1) if float(wk.t0) > -1.0e5 else null, "words": now, "m": roundi(ship().global_position.distance_to(at)) if ship() != null else -1})
+	words.call()
+	if not host:
+		while ship() == null or not ship().types.has("mining"):
+			await get_tree().physics_frame
+		await wait(2.0)
+		var s = ship()
+		_m_rock = 0
+		for i in ec.rock_info.size():
+			if ec.asteroids.minable(i) and int(ec.rock_info[i].get("system", -1)) == sys and arena.rocks[i][0].distance_to(s.global_position) < arena.rocks[_m_rock][0].distance_to(s.global_position):
+				_m_rock = i
+		var t0 := now_s()
+		var tell := func() -> void:   # what the hold gains, each half minute, and in what light
+			var g0 := 0.0
+			while is_instance_valid(s) and s.alive:
+				var g := _m_goods(s)
+				qa("wd", {"miner": _m_what, "s": roundi(now_s() - t0), "gain": snappedf(g - g0, 0.1), "hold": snappedf(g, 0.1), "lit": W.lit_ship(gx, s), "star_m": roundi(s.global_position.distance_to(at)), "hull": snappedf(s.health_fraction(), 0.01)})
+				g0 = g
+				await wait(30.0)
+			qa("wd", {"MINER": "lost", "s": roundi(now_s() - t0), "cause": str(me().get("cause", "")), "by": str(me().get("ended", "")), "words": _screen_words().slice(0, 12)})
+		tell.call()
+		var watch := func() -> void:   # hands off the rock as soon as CLOSING can stand
+			while is_instance_valid(s) and s.alive:
+				await get_tree().physics_frame
+				_m_drop = not _m_threats(2500.0).is_empty()
+		watch.call()
+		while now_s() < qa_secs and is_instance_valid(s) and s.alive:
+			await _m_mine(600.0)
+			if not is_instance_valid(s) or not s.alive:
+				break
+			if not _m_threats(2500.0).is_empty():
+				qa("wd", {"miner": "runs", "s": roundi(now_s() - t0), "foe_m": _m_threats(2500.0).map(func(e): return roundi(e.global_position.distance_to(s.global_position)))})
+				await shot("wd_miner_runs")
+				for k in [KEY_W, KEY_S, KEY_A, KEY_D, KEY_SHIFT]:
+					key(k, false)
+				key(KEY_SPACE, true)
+				var r0 := now_s()
+				while now_s() - r0 < 60.0 and is_instance_valid(s) and s.alive and gx.ship_system(s) == sys:
+					await get_tree().physics_frame
+				key(KEY_SPACE, false)
+				qa("wd", {"MINER": "away" if is_instance_valid(s) and s.alive and gx.ship_system(s) != sys else "still here" if is_instance_valid(s) and s.alive else "lost", "after": roundi(now_s() - r0)})
+				if is_instance_valid(s) and s.alive and gx.ship_system(s) != sys:
+					break
+				continue
+			await wait(1.0)
+		await wait(20.0)
+		return
+	while arena.crew.keys().filter(func(q): return BotBoard.person(arena.crew[q])).size() < 2:
+		await get_tree().physics_frame
+	await wait(17.0)
+	var pal: int = arena.crew.keys().filter(func(q): return q != 1 and BotBoard.person(arena.crew[q]))[0]
+	arena.crew[pal].team = me().team
+	var rock := -1
+	for i in ec.rock_info.size():
+		if ec.asteroids.minable(i) and int(ec.rock_info[i].get("system", -1)) == sys and str(ec.rock_info[i].material) == "ferrite" and float(ec.rock_info[i].amount) > 100.0:
+			var d: float = arena.rocks[i][0].distance_to(at)
+			if d < 13000.0 and d > 2500.0 and (rock < 0 or d < arena.rocks[rock][0].distance_to(at)):
+				rock = i
+	var rp: Vector3 = arena.rocks[rock][0]
+	var side: Vector3 = (rp - at).normalized()
+	var mid: int = arena.spawn_design(int(me().team), "Gleaner", rp + side * (arena.rocks[rock][1] + 260.0), atan2(side.x, side.z), 0, DesignLib.get_design("Gleaner"), sys)
+	stock_ship(arena.ships[mid])
+	arena._put_in_seat(pal, mid, "helm")
+	var local: Vector3 = wk.at + side * 620.0
+	var s = await scene_ship("Ranger", sys, local, wk.at)
+	stock_ship(s)
+	ec.jumps_left[mid] = 2
+	ec.jumps_left[s.ship_id] = 2
+	qa("wd", {"system": sy.name, "stars": sy.wake.size(), "rocks_in_light": most, "miner_to_star": roundi(rp.distance_to(at)), "guard_to_star": roundi(s.global_position.distance_to(at))})
+	var got := [0.0]
+	var unload := func() -> void:   # STAGED: somebody hauls it off, so the hold never ends the count
+		while is_instance_valid(arena.ships.get(mid)):
+			await wait(1.0)
+			var o = arena.ships.get(mid)
+			if o != null and _m_goods(o) > 40.0:
+				got[0] += _m_goods(o)
+				ec.clear_materials(o)
+				qa("wd", {"unloaded_in_all": snappedf(got[0], 0.1), "after_flare": snappedf(gx.phenomena.clock() - float(wk.t0), 0.1) if float(wk.t0) > -1.0e5 else null, "lit": W.lit_ship(gx, o)})
+	unload.call()
+	await wait(3.0)
+	await shot("wd_before")
+	await wait(60.0)   # the friend cuts in the fog, for the comparison
+	# 1. Wake it: nose on it, guns, no lock.
+	await _m_go(at, 520.0, 30.0)
+	var t0 := now_s()
+	var down := false
+	var note := 0.0
+	while float(wk.t0) < 0.0 and now_s() - t0 < 60.0:
+		steer_to(at)
+		if now_s() - note > 4.0:
+			note = now_s()
+			qa("wd", {"shooting": down, "nose": snappedf(nose_error_to(at), 0.1), "m": roundi(s.global_position.distance_to(at)), "hurt": snappedf(float(wk.hurt), 0.1), "seat": str(me().get("seat", ""))})
+		var aim: bool = nose_error_to(at) < 6.0
+		if aim != down:
+			down = aim
+			Input.parse_input_event(_mouse_button(MOUSE_BUTTON_LEFT, aim))
+		await get_tree().physics_frame
+	Input.parse_input_event(_mouse_button(MOUSE_BUTTON_LEFT, false))
+	qa("wd", {"woken_after": snappedf(now_s() - t0, 0.1), "guard_to_star": roundi(s.global_position.distance_to(at))})
+	await wait(1.0)
+	await shot("wd_count")
+	# 2. Back to the friend, by cruise.
+	var foes := []
+	var b0 := now_s()
+	var pics := {}
+	var came := false
+	var back := -1.0
+	var ms: Node = arena.ships[mid]
+	while now_s() < qa_secs and is_instance_valid(s) and s.alive and gx.phenomena.clock() < float(wk.t0) + W.BURN + 10.0:
+		var a: float = gx.phenomena.clock() - float(wk.t0)
+		for p in [[1.0, "flare"], [20.0, "light"], [270.0, "closing"], [303.0, "burnt"]]:
+			if a > p[0] and not pics.has(p[1]):
+				pics[p[1]] = 1
+				await shot("wd_" + p[1])
+		if "foe" in _qa_opt("legs", "quiet") and a > 60.0 and not came and is_instance_valid(ms):
+			came = true
+			var out: Vector3 = (ms.global_position - at).normalized().rotated(Vector3.UP, 1.2)
+			for n in _qa_opt("foes", "Ranger,Dart").split(","):
+				var f: Node = arena.ships[arena.spawn_design(1 - int(me().team), n, ms.global_position + out * (6000.0 + 300.0 * foes.size()), atan2(out.x, out.z), 2, DesignLib.get_design(n), sys)]
+				stock_ship(f)
+				_foe_people(f, ms)
+				foes.append(f)
+			var fly := func() -> void:   # they cruise in as raiders do
+				for f in foes:
+					if is_instance_valid(f) and f.alive and is_instance_valid(ms) and ms.alive and gx.ship_system(ms) == sys:
+						arena.match_rules._bot_state[f.ship_id] = {"goal": "raid", "dest": ms.global_position, "base": ms.ship_id, "sys": sys, "at": 1e9}
+						if not f.has_meta("near"):
+							var to: Vector3 = ms.global_position - f.global_position
+							f.global_basis = Basis.looking_at(to.normalized(), Vector3.UP)
+							f.velocity = to.normalized() * 700.0
+							if to.length() < Galaxy.CRUISE_BLOCK_RANGE:
+								f.set_meta("near", 1)
+			get_tree().physics_frame.connect(fly)
+			qa("wd", {"FOES": foes.size(), "to_miner": roundi(foes[0].global_position.distance_to(ms.global_position)), "guard_to_miner": roundi(s.global_position.distance_to(ms.global_position))})
+		if not _m_threats(1500.0).is_empty():
+			qa("wd", {"guard": "fights", "after_flare": roundi(a)})
+			await shot("wd_fight")
+			await _m_fight(150.0)
+			qa("wd", {"guard": "fight over", "after_flare": roundi(gx.phenomena.clock() - float(wk.t0)), "up": is_instance_valid(s) and s.alive, "foes_left": foes.filter(func(f): return is_instance_valid(f) and f.alive).size()})
+			if ship() != s or str(me().get("seat", "")) != "helm":
+				break
+			continue
+		if is_instance_valid(ms) and ms.alive and gx.ship_system(ms) == sys and s.global_position.distance_to(ms.global_position) > 400.0:
+			_m_far = 300.0   # a person holds SHIFT as long as it goes; W alone is 10 m/s
+			await _m_go(ms.global_position, 300.0, 30.0)
+			_m_far = 0.0
+		elif back < 0.0:
+			back = now_s() - b0
+			qa("wd", {"guard_back_at_miner_after": snappedf(back, 0.1), "after_flare": roundi(a)})
+			await shot("wd_beside")
+		await get_tree().physics_frame
+	qa("wd", {"END": true, "guard_up": is_instance_valid(s) and s.alive, "guard_hull": snappedf(s.health_fraction(), 0.01) if is_instance_valid(s) else 0.0, "guard_cause": [str(me().get("cause", "")), str(me().get("ended", ""))],
+		"miner_up": is_instance_valid(ms) and ms.alive, "miner_goods": snappedf(_m_goods(ms), 0.1) if is_instance_valid(ms) else 0.0, "foes_left": foes.filter(func(f): return is_instance_valid(f) and f.alive).size(), "back": back})
+
+
+## How fast does a Ranger fly with W held, here and there? (a guard crawled at 10 m/s in Senve)
+func scene_howfast() -> void:
+	var gx = arena.galaxy
+	while not gx.data.has("systems") or ship() == null:
+		await get_tree().physics_frame
+	for sys in gx.data.systems.size():
+		var sy: Dictionary = gx.system(sys)
+		var gate: Vector3 = sy.jumps.values()[0]
+		var spots := {"beside a gate": gate * 0.95, "half way": gate * 0.5}
+		if not sy.get("wake", []).is_empty():
+			spots["2 km off a sleeping star"] = sy.wake[0].at + Vector3(2000, 0, 0)
+			spots["9 km off a sleeping star"] = sy.wake[0].at + Vector3(9000, 0, 0)
+		for what in spots:
+			var s = await scene_ship("Ranger", sys, spots[what], spots[what] + Vector3(100, 0, 0))
+			stock_ship(s)
+			await wait(1.0)
+			for how in ["W", "W pressed again every frame"]:
+				s.velocity = Vector3.ZERO
+				var t0 := now_s()
+				var v := []
+				var say := 0.0
+				key(KEY_W, true)
+				while now_s() - t0 < 12.0:
+					await get_tree().physics_frame
+					if how != "W":
+						key(KEY_W, true)
+					if now_s() - t0 > say:
+						say += 2.0
+						v.append(roundi(s.velocity.length()))
+				key(KEY_W, false)
+				qa("crawl", {"sys": sy.name, "type": sy.type, "at": what, "how": how, "v": v, "normal_top": snappedf(s.normal_top, 0.1), "own_top": snappedf(s.own_top, 0.1), "cruise_state": s.cruise_state, "mode": str(s.helm_mode), "words": str(ctl()._notice.text)})
+				await wait(4.0)
