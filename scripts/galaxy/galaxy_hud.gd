@@ -2302,7 +2302,8 @@ func card_lines(sys_id: int, my_t: int, full := false) -> Array:
 			lines.append(["Left to eat: scout it to know", 12, _level_col(4)])
 	if ph and ph.seeds.has(sys_id) and ph.seed_seen.has("%d:%d" % [my_t, sys_id]):
 		var sp: float = ph.seed_progress(sysd)
-		lines.append(["Turning to STRANGE MATTER: %d %%%s" % [int(sp * 100.0), " (star converted: strangelet wind)" if sp >= 0.6 else ""], 13, _level_col(5)])
+		var till := StrangeWarn.left(ph, sys_id)
+		lines.append([StrangeWarn.head(till) if till >= 0.0 else "Turning to STRANGE MATTER: %d %%%s" % [int(sp * 100.0), " (star converted: strangelet wind)" if sp >= 0.6 else ""], 13, _level_col(5)])
 	if galaxy.is_lone_hole(sys_id):
 		lines.append([SystemTypes.LONE_HOLE_LINE, 13, _level_col(5)])
 	if not seen:

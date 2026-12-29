@@ -93,7 +93,7 @@ static func cheapest_armed(econ: Node, t: int, corvette := false) -> String:
 			if corvette and DesignLib.class_of(DesignLib.get_design(n).cells) in ["Shuttle", DesignLib.CLASS_BELOW]:
 				continue
 			var v: float = econ.quote(t, n).value
-			if v < least and _shoots(DesignLib.get_design(n).cells.map(func(c): return c[0])):
+			if v < least and _lives(econ, t, n) and _shoots(DesignLib.get_design(n).cells.map(func(c): return c[0])):
 				least = v
 				best = n
 	return best
@@ -196,6 +196,7 @@ static func _think(econ: Node, t: int) -> void:
 	var list: Array = Designs.CATEGORIES.get(cat, [])
 	if _warheads_now(econ) and tier == 2 and war >= MIN_WARSHIPS and (war + _start(econ)) % 2 == 0 and launcher_ship(econ, t) == null:
 		list = Designs.CATEGORIES["Scouting"]   # one ship that can carry a warhead (Watchtower)
+	list = _living(econ, t, list)
 	if list.is_empty():
 		return
 	var top: int = mini(tier, list.size() - 1)
@@ -214,7 +215,7 @@ static func _think(econ: Node, t: int) -> void:
 	var stalled: bool = econ.time - float(since[t][1]) > (BOARD_PATIENCE if cat == "Boarding" else SAVE_PATIENCE)
 	if war < MIN_WARSHIPS or stalled:
 		if cat == "Boarding":
-			list = Designs.CATEGORIES["Allrounder"]   # a smaller boarding ship boards nobody
+			list = _living(econ, t, Designs.CATEGORIES["Allrounder"])   # a smaller boarding ship boards nobody
 		for k in range(top - 1, -1, -1):
 			if _try(econ, t, list[k], true):
 				if stalled:   # its turn is over; a ship bought because the fleet is gone does not end it
@@ -432,11 +433,22 @@ static func _balance_stock(econ: Node, t: int, price: Dictionary) -> void:
 ## Farming: the biggest farmer the team can pay in full, else the smallest
 ## whose flying core it can pay (prints grow as income arrives).
 static func _order_best(econ: Node, t: int, list: Array, full_only: bool) -> void:
+	list = _living(econ, t, list)
 	for k in range(list.size() - 1, -1, -1):
 		if _try(econ, t, list[k], true):
 			return
 	if not full_only and not list.is_empty():
 		_try(econ, t, list[0], false)
+
+
+## In a home whose wind eats ships (strange matter) a bot buys only what has a shield
+## (vision, 29 Dec).
+static func _lives(econ: Node, t: int, design: String) -> bool:
+	return not StrangeWarn.eats_print(econ.arena, econ.yard_of(t), DesignLib.get_design(design), float(econ.quote(t, design).time))
+
+
+static func _living(econ: Node, t: int, list: Array) -> Array:
+	return list.filter(func(n): return _lives(econ, t, n))
 
 
 static var _stopped := {}   # design -> has a must-fix fault; presets never change
@@ -451,7 +463,7 @@ static func stopped(design: String) -> bool:
 static func _try(econ: Node, t: int, design: String, need_full: bool) -> bool:
 	# Ready-made ships only, and never through a STOP: a person may say "Print
 	# anyway", a bot has nobody to say it (vision 29 Dec).
-	if not DesignLib.is_preset(design) or stopped(design):
+	if not DesignLib.is_preset(design) or stopped(design) or not _lives(econ, t, design):
 		return false
 	var q: Dictionary = econ.quote(t, design)
 	if not q.ok or (need_full and not q.full):

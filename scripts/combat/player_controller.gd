@@ -186,6 +186,7 @@ func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	_notice = Label.new()
 	_notice.draw.connect(_draw_notice_caps)
+	_notice.draw.connect(_draw_notice_small)
 	_notice.draw.connect(_draw_core_bar)
 	_notice_plate = StyleBoxFlat.new()
 	_notice_plate.bg_color = Color(0.02, 0.03, 0.06, 0.9)   # holds over a white moon
@@ -840,6 +841,21 @@ static func cap_text(text: String) -> String:
 	return text.replace("[", CAP_L).replace("]", CAP_R)
 
 
+var _notice_small: Array = []   # lines of the notice in smaller type, drawn in the room its text leaves
+
+func _draw_notice_small() -> void:
+	if _notice_small.is_empty() or not StrangeWarn.is_line(_notice.text):
+		return
+	var font := _notice.get_theme_font("font")
+	var fs := _notice.get_theme_font_size("font_size")
+	var box := _notice.get_theme_stylebox("normal")
+	var row := font.get_height(fs) + _notice.get_theme_constant("line_spacing")
+	var small := roundi(fs * 0.78)
+	for k in _notice_small.size():
+		var y := _notice.size.y - box.get_margin(SIDE_BOTTOM) - row * (_notice_small.size() - k) + font.get_ascent(small) + (row - font.get_height(small)) * 0.35
+		_notice.draw_string(font, Vector2(box.get_margin(SIDE_LEFT), y), _notice_small[k], HORIZONTAL_ALIGNMENT_LEFT, -1, small, Color.WHITE)
+
+
 var notice_caps: Array[Rect2] = []   # guard: the caps drawn in the notice last
 
 
@@ -1032,6 +1048,11 @@ func _stand_notice() -> void:
 	_fight_said = _fight_tail()
 	_fact_only = _one_order()
 	_notice.text = whole_brackets(cap_text(Keybinds.fmt((TopPlates.fact(plates.now.text) if _fact_only else plates.now.text) + _fight_said)))
+	_notice_small = []
+	if StrangeWarn.is_line(_notice.text):   # what is safe stands smaller under the count (vision, 29 Dec)
+		_notice_small = _notice.text.split("\n").slice(1)
+		_notice.text = _notice.text.get_slice("\n", 0) + "\n\u00a0".repeat(_notice_small.size())   # their room
+	_notice.queue_redraw()
 	_notice.modulate.a = 1.0
 	if plates.now.text.begins_with("TARGET DESTROYED"):   # so much else changes in that frame: it fades in (art, 29 Dec)
 		_notice.self_modulate.a = 0.0
@@ -1125,6 +1146,27 @@ func _step_closing(delta: float) -> void:
 		_notice.modulate.a = 0.0
 
 
+var strange := StrangeWarn.new()
+
+## Your system turns to strange matter: the count, large, to everybody in it.
+func _step_strange(delta: float) -> void:
+	StrangeWarn.large = strange.line != "" and plates.now.get("text", "") == strange.line and _notice.visible
+	if arena.get("galaxy") == null or in_lesson():
+		return
+	var s := StrangeWarn.mine(arena, _my())
+	var rules = arena.get("match_rules")
+	var base: Node = rules.home_base(int(_my().get("team", -1))) if rules != null and s != null else null
+	match strange.step(arena, s, base != null and arena.same_system(base, s), Clarity.fight_now, plates.holds(strange.line), delta):
+		"new":
+			_show_notice(strange.line)
+		"turn":
+			if plates.turn(strange.was, strange.line):
+				_stand_notice()
+		"over":
+			if plates.drop(strange.was):
+				_notice.modulate.a = 0.0
+
+
 func _step_alarms() -> void:
 	var lines := ([plates.now] + plates.waiting).filter(func(e): return TopPlates.is_alarm(e.get("text", "")))
 	if lines.is_empty():
@@ -1183,6 +1225,7 @@ func _step_notice(delta: float) -> void:
 	_step_no_lock()
 	_step_alarms()
 	_step_closing(delta)
+	_step_strange(delta)
 	_core_clock()
 	plates.my_fight = Clarity.fight_now or Clarity.walk_fight
 	if plates.step(_plate_t, Clarity.fight_now, _take_stands()):
@@ -1625,7 +1668,7 @@ var _notice_board_was := false
 ## one in grey too (vision, 28 Dec)?
 func _board_plate() -> bool:
 	if not plates.now.is_empty():
-		_notice_board_was = plates.now.rank == TopPlates.BOARD or NearEnd.is_line(plates.now.text) or TopPlates.is_alarm(plates.now.text)
+		_notice_board_was = plates.now.rank == TopPlates.BOARD or NearEnd.is_line(plates.now.text) or StrangeWarn.is_line(plates.now.text) or TopPlates.is_alarm(plates.now.text)
 	_notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT if _notice_board_was else HORIZONTAL_ALIGNMENT_CENTER
 	return _notice_board_was
 

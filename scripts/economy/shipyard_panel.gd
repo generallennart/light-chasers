@@ -778,8 +778,18 @@ func _press_print(n: String) -> void:
 			if it.sev == DesignLib.STOP:
 				_sure = [n, str(it.tag)]
 				return
+	if _sure[0] != n and _eaten(n):
+		_sure = [n, "NO SHIELD"]
+		return
 	_sure = ["", ""]
 	econ().ask_print(n)
+
+
+## Your yard's system has turned to strange matter, or has when this one is done.
+func _eaten(n: String) -> bool:
+	var team: int = econ().arena.crew.get(multiplayer.get_unique_id(), {}).get("team", -1)
+	var f := _facts_of(n)
+	return StrangeWarn.eats_print(econ().arena, econ().yard_of(team), f.d, float(_quote_of(team, n).time))
 
 
 func _draw_detail(r: Rect2, team: int) -> void:
@@ -821,7 +831,7 @@ func _draw_detail(r: Rect2, team: int) -> void:
 	if many != "":
 		_t(Vector2(r.position.x + 12, y + 8), "! " + many, WARN, 13)
 		y += 18
-	for m in f.lacks:
+	for m in ([StrangeWarn.EATEN] if _eaten(selected) else []) + f.lacks:
 		_t(Vector2(r.position.x + 12, y + 8), "! " + m, WARN, 13)
 		y += 18
 	# Buying what is missing goes before the ship's description when both don't fit.

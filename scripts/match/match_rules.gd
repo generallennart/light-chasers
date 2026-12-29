@@ -118,6 +118,8 @@ func _request_state() -> void:
 	if multiplayer.is_server():
 		var peer := multiplayer.get_remote_sender_id()
 		_sync.rpc_id(peer, _state(arena.eyes(peer)))
+		if galaxy != null and galaxy.phenomena != null:
+			galaxy.phenomena.tell_seeds(peer)
 
 
 func _peer_team(peer: int) -> int:
@@ -817,6 +819,11 @@ func _shipless(c: Dictionary) -> bool:
 	return (sh == null or not sh.alive or is_base(sh)) and (wk == null or not wk.alive or is_base(wk))
 
 
+## The wind of a system turned to strange matter blows round this spare's hangar, and it has no shield.
+func _eaten_out_there(s: Node) -> bool:
+	return galaxy != null and StrangeWarn.eats_print(arena, arena.ships.get(int(s.get_meta("hangar_of", -1))), s.design)
+
+
 ## Bot crews respawn too: when a team flown by bots has fewer ships out than
 ## it started with, a bot takes a spare from the base (like a player would).
 func _step_bot_spares() -> void:
@@ -833,6 +840,8 @@ func _step_bot_spares() -> void:
 			var s = arena.ships[id]
 			if s.team != t or not s.alive or is_base(s):
 				continue
+			if spares.has(id) and s.stowed and _eaten_out_there(s):
+				continue   # it stays in: nobody flies a ship without a shield into that wind (vision, 29 Dec)
 			if spares.has(id):
 				spare_id = id
 				n_spares += 1

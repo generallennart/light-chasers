@@ -553,8 +553,22 @@ func _step_seeds() -> void:
 				continue
 			var text := ("The star of %s has turned to strange matter: the whole system is converting (%d %%)" if p >= STAR_TURNS else "Our ships see %s turning into strange matter (%d %%)") % [s.name, int(p * 100.0)]
 			for peer in arena.crew:
-				if arena.crew[peer].team == t:
+				if arena.crew[peer].team == t and (p >= STAR_TURNS or away_from(peer, sys)):   # who is there reads the count
 					arena._tile_notice_to(peer, "STRANGE MATTER", text)
+
+
+## Host: this player is not in that system (a base there counts as being there).
+func away_from(peer: int, sys: int) -> bool:
+	var s := StrangeWarn.mine(arena, arena.crew.get(peer, {}))
+	return s == null or galaxy.ship_system(s) != sys
+
+
+## Host: a player who joins later learns of the seeds that went off before.
+func tell_seeds(peer: int) -> void:
+	for sys in seeds:
+		_sync_seed.rpc_id(peer, sys, seeds[sys].at, seeds[sys].dur, seeds[sys].team)
+	for key in seed_seen:
+		_sync_seed_seen.rpc_id(peer, key)
 
 
 ## The type's effects now (a devoured system gains the deep pull; a seeded

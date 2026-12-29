@@ -7239,6 +7239,11 @@ func _print(anyway := false) -> void:
 		_issues = _merge_twins(_storage_fix(_name_skin(AsDesigned.split(ck.issues, _from)[0])))
 		_ask_fly(stops)
 		return
+	if not anyway and _eaten():
+		_fly_box().ask("Eaten outside", "This ship has no shield. Your system is turned to strange matter: its wind eats ships without a shield.\n\nPrint anyway: it waits outside your yard, unprotected.",
+			[["stay", "Back"], ["fly", "Print anyway"]], "stay")
+		_sfx("build_invalid")
+		return
 	if not _as_it_is() and not _save():
 		return
 	# "Ordered" only once the yard has said so: a client's order travels, and
@@ -7255,6 +7260,15 @@ func _print(anyway := false) -> void:
 		else:
 			_say(why if why != "" else "The yard did not take the order."), CONNECT_ONE_SHOT)
 	econ.ask_print(n)
+
+
+## No shield, and the wind of a seeded system blows round your yard, or will when this one is done.
+func _eaten() -> bool:
+	var econ = in_match.arena.economy
+	if econ == null or in_match.me().is_empty():
+		return false
+	var team: int = in_match.me().team
+	return StrangeWarn.eats_print(econ.arena, econ.yard_of(team), _design(), float(econ.quote_design(team, _design()).time))
 
 
 ## The price beside PRINT, and what your team still misses for it.
@@ -7277,6 +7291,8 @@ func _show_price() -> void:
 	var state := []
 	if not q.full:
 		state.append("FLIES NOW, %d PARTS LATER" % q.ghosts if q.ok else "NEED MORE MATERIALS")
+	if _eaten():
+		state.append(StrangeWarn.EATEN)
 	var loose := DesignLib.loose_count(d)
 	if loose > 0:
 		state.append("%d PART%s NOT ATTACHED: not printed" % [loose, "" if loose == 1 else "S"])
@@ -7305,7 +7321,7 @@ const LEADS_TO := {"no_brain": "nobody can fly it", "no_reactor": "has no power"
 	"no_hatch": "crew can't get on or off", "no_deck0": "crew have nowhere to stand"}
 
 
-func _ask_fly(stops: Array) -> void:
+func _fly_box() -> AskBox:
 	if _fly_dlg == null:
 		_fly_dlg = AskBox.new()
 		_ui.add_child(_fly_dlg)
@@ -7314,8 +7330,12 @@ func _ask_fly(stops: Array) -> void:
 				_print(true)
 			elif a == "fly":
 				_test(true)
-			elif not _issues.is_empty():
+			elif a != "stay" and not _issues.is_empty():
 				_goto_issue(0))
+	return _fly_dlg
+
+
+func _ask_fly(stops: Array) -> void:
 	# Names only, one line each (vision 2026-12-19 (e)): the long lines are
 	# in CHECKS, Show me goes there.
 	var lines := []
@@ -7336,7 +7356,7 @@ func _ask_fly(stops: Array) -> void:
 		go = "Print anyway: " + ("print it as it is." if loose == 0 else DesignLib.left_behind(loose) + ", not paid either.")
 	elif loose > 0:
 		go = "Fly anyway: %s." % DesignLib.left_behind(loose)
-	_fly_dlg.ask("This ship has problems", "\n".join(lines) + "\n\nShow me: go to the first one.\n" + go,
+	_fly_box().ask("This ship has problems", "\n".join(lines) + "\n\nShow me: go to the first one.\n" + go,
 		[["show", "Show me"], ["fly", "Print anyway" if in_match else "Fly anyway"]], "show")
 	_sfx("build_invalid")
 
