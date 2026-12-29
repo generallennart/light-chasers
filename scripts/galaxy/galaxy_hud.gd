@@ -338,6 +338,12 @@ func _name_own(vs: Vector2, b: Node, name: String, big: bool, ink := Color.TRANS
 	return plate
 
 
+## The plate about the rock under the pointer, while it stands.
+func _rock_word() -> Rect2:
+	var econ: Node = arena.economy
+	return econ.view.hud.rock_word_box if econ != null and econ.view != null and econ.view.hud != null else Rect2()
+
+
 ## A small name by the thing it names, on the first free place round it; none
 ## free, no name. key: whose place it was last time (see _own_last).
 func _name_beside(p: Vector2, half: float, text: String, col: Color, key: Variant, view: Rect2) -> Rect2:
@@ -355,6 +361,8 @@ func _name_beside(p: Vector2, half: float, text: String, col: Color, key: Varian
 	for o in spots:
 		var r := Rect2(p.x + o.x - tw * 0.5 - 6.0, p.y + o.y, tw + 12.0, 19.0)
 		if view.grow(-6.0).encloses(r) and not wins.any(func(w: Rect2) -> bool: return w.grow(4.0).intersects(r)) and not Clarity.notice_now().intersects(r) and not Clarity.under_hud(r.grow(4.0)) and not Clarity.on_marks(r, _own_last.get(key, [])) and not r.grow(8.0).intersects(Clarity.own_ship_now()) and not ring.intersects(r):
+			if _rock_word().intersects(r):
+				return Rect2()   # you read of the rock you point at: this name waits, it does not hop
 			draw_rect(r, Color(0, 0, 0, 0.6))
 			_text_c(Vector2(p.x + o.x, r.position.y + 14.0), text, 13, col, true)
 			Clarity.add_mark(r)
@@ -982,6 +990,11 @@ func _ml_place(anchor: Vector2, off: float, t: String, size: int, col: Color, mu
 		return false
 	_ml_log.append([t, _ml_used[-1], _on_belt(_ml_used[-1]) if off_belt else -1.0, anchor, rank])
 	_ml_names.append(_ml_used[-1])
+	# Its ring breaks where the word stands: the next dash read as a letter ("SUNS SWING HERE!", 29 Dec).
+	if t == binary_word(false) or t == binary_word(true):
+		draw_rect(_ml_used[-1].grow_individual(7.0, 0.0, 7.0, 0.0), Color(0.08, 0.08, 0.09))
+	# A dark edge, so that no cloud's outline runs into the letters.
+	draw_string_outline(_font, c, t, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 6, Color(0.02, 0.03, 0.06, 0.9))
 	_text_l(c, t, size, col)
 	# A word that found its room only a step away is tied to its mark, or it
 	# names whatever lies beside it (LANDING SITE stood over an ore rock).
@@ -1494,6 +1507,7 @@ var card_of := -1           # guard: whose card stands beside it
 var note_said := ""         # guard: the words on the plate, "" = none
 const SAME_SPOT := 8.0
 var note_names: Array = []  # guard: the names on the plate
+var note_lines: Array = []   # every line on the plate
 var note_old := false       # no ship of yours is there: the plate says so
 var _note_sys := -1         # the system on the map
 const AS_LAST_SEEN := "as last seen"
@@ -1583,6 +1597,7 @@ func _swept(best: Array, at: Vector2) -> Array:
 func _note_plate(frame: Rect2) -> void:
 	note_said = ""
 	note_names.clear()
+	note_lines.clear()
 	note_old = false
 	note_box = Rect2()
 	var at := pointer()
@@ -1611,13 +1626,23 @@ func _note_plate(frame: Rect2) -> void:
 		draw_rect(own, Color.WHITE, false, 1.5)
 	# Two things on one spot (a cache in an ore field): nobody can point at one of
 	# them, so the plate names both.
-	var both: Array = [best] + note_marks.filter(func(m: Array) -> bool: return is_mark and m != best and m[1] != best[1] and (m.size() < 6 or not (m[5] as Rect2).has_area()) \
+	var both: Array = [best] + note_marks.filter(func(m: Array) -> bool: return is_mark and m != best and (m[1] != best[1] or str(m[1]).ends_with(" FIELD")) and (m.size() < 6 or not (m[5] as Rect2).has_area()) \
 		and (m[0] as Vector2).distance_to(best[0]) < SAME_SPOT)
+	# Fields that say the same are one line with their number: a home's five told
+	# the same thing five times (29 Dec).
+	var same := {}
+	for m: Array in both:
+		var says := "%s|%s" % [m[1], m[2]]
+		same[says] = same.get(says, 0) + 1
 	var lines: Array = []
 	var away: bool = not galaxy.watched(_my_team(), _note_sys)
 	note_old = false
 	for m: Array in both:
-		lines.append([m[1], m[3]])
+		var says := "%s|%s" % [m[1], m[2]]
+		if not same.has(says):
+			continue
+		lines.append([m[1] if same[says] == 1 else "%d %sS" % [same[says], m[1]], m[3]])
+		same.erase(says)
 		for l: String in wrap_words(_font, m[2], 14, 260.0):
 			lines.append([l, Color.WHITE])
 		note_names.append(m[1])
@@ -1641,6 +1666,7 @@ func _note_plate(frame: Rect2) -> void:
 		draw_line(from, near, Color(1, 1, 1, 0.7), 1.0, true)
 	draw_rect(note_box, Color(0.02, 0.03, 0.06))
 	draw_rect(note_box, Color(1, 1, 1, 0.7), false, 1.0)
+	note_lines = lines.map(func(l: Array) -> String: return l[0])
 	for k in lines.size():
 		draw_string(_font, note_box.position + Vector2(10.0, 20.0 + 19.0 * k), lines[k][0], HORIZONTAL_ALIGNMENT_LEFT, -1, 14, lines[k][1])
 
@@ -1878,7 +1904,7 @@ func _draw_ships_on(sys_id: int, team: int, to_map: Callable, _scale: float) -> 
 			continue
 		var local: Vector3 = galaxy.local_of(s.global_position)
 		var p: Vector2 = to_map.call(local)
-		var col: Color = Clarity.glow(s.team)
+		var col: Color = Clarity.ship_glow(s)
 		_ship_icons.append(Rect2(p - Vector2(9, 9), Vector2(18, 18)))
 		if s.design.get("base", false):
 			draw_rect(Rect2(p - Vector2(6, 6), Vector2(12, 12)), col, false, 2.0)
@@ -1949,7 +1975,8 @@ func _draw_ships_on(sys_id: int, team: int, to_map: Callable, _scale: float) -> 
 		_ml_used.append(Rect2(r[0] - Vector2.ONE * (r[1] + 1.0), Vector2.ONE * (2.0 * r[1] + 2.0)))
 	for r in rings:
 		for k in r[2].size():   # the first beside the ring, the others at the one before
-			_ml_place(r[0] if k == 0 else _ml_used[-1].get_center(), r[1] + 4.0 if k == 0 else 9.0, _ship_call(r[2][k][1]), 12, Clarity.AMBER)
+			_ml_place(r[0] if k == 0 else _ml_used[-1].get_center(), r[1] + 4.0 if k == 0 else 9.0, "     " + _ship_call(r[2][k][1]), 12, Clarity.AMBER)
+			_call_sign(Vector2(_ml_used[-1].position.x + 8.0, _ml_used[-1].get_center().y))
 	for l in CloakWords.lost(arena, team):
 		if galaxy.ship_system(l[0]) == sys_id:
 			var q: Vector2 = to_map.call(galaxy.local_of(l[1]))
@@ -1966,6 +1993,13 @@ var calls_said: Array[int] = []   # guard: ships drawn as shot at, last frame
 func _ship_call(s: Node) -> String:
 	calls_said.append(s.ship_id)
 	return ("%s %s" % [_whose(), s.mark_name().to_upper()] if _watching() else arena.ship_whose(s)) + TopPlates.SHIP_HIT
+
+
+## The small amber triangle before an amber line (vision, 29 Dec: as every amber line has it).
+func _call_sign(c: Vector2) -> void:
+	draw_colored_polygon(PackedVector2Array([c + Vector2(0, -6), c + Vector2(6.5, 5.5), c + Vector2(-6.5, 5.5)]), Clarity.AMBER)
+	draw_line(c + Vector2(0, -2.5), c + Vector2(0, 1.8), Color.BLACK, 1.6)
+	draw_line(c + Vector2(0, 3.0), c + Vector2(0, 4.6), Color.BLACK, 1.6)
 
 
 var posts_said: Array[String] = []   # guard: posts of yours under attack, as told
@@ -3063,7 +3097,7 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 
 # --- Galaxy map -----------------------------------------------------------------
 
-const MAP_FOOTER := "Hold TAB and point at a system for its notes (with CTRL: full detail). Number in a system: your ships. Shape with a number: ships of that team your sensors see, shape alone: its home. Diamonds: Cores. Skull: pirate nest, with a number: pirates seen. Disc: EXCHANGE."
+const MAP_FOOTER := "Hold TAB and point at a system for its notes (with CTRL: full detail). Number in a system: your ships. Ring round it: one of yours is under fire there. Shape with a number: ships of that team your sensors see, shape alone: its home. Diamonds: Cores. Skull: pirate nest, with a number: pirates seen. Disc: EXCHANGE."
 var _map_x := Vector2.ZERO   # left and right end of the galaxy map's words
 
 
@@ -3266,15 +3300,16 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 	for h in arena.ships.values():
 		if h.alive and h.team == team and h != _my_ship() and (h.get_meta("post_hit", false) or h.get_meta("ship_hit", false)):
 			var hp: Vector2 = pos.call(galaxy.system(galaxy.ship_system(h)))
-			draw_arc(hp, 33.0, 0, TAU, 32, Clarity.AMBER, 2.5, true)
+			# White: from a jump or two away nobody can put it right now, and amber says they can (vision, 29 Dec).
+			draw_arc(hp, 33.0, 0, TAU, 32, Color.WHITE, 2.5, true)
 			var call := "%s %s UNDER ATTACK" % [_whose(), h.mark_name().to_upper()] if FieldPost.is_post(h) else _ship_call(h)
 			var up: int = calls.get(galaxy.ship_system(h), 0)
 			calls[galaxy.ship_system(h)] = up + 1
 			var half: float = _font.get_string_size(call, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x * 0.5 + 10.0
 			var at_x: float = clampf(hp.x, _map_x.x + half, _map_x.y - half)
 			if up == 0:   # tied to its system: two of them may be under fire
-				draw_line(hp - Vector2(0, 33), hp - Vector2(0, 45), Clarity.AMBER, 2.0)
-			_survey_plate(Vector2(at_x, hp.y - 50.0 - 21.0 * up), call, Clarity.AMBER)
+				draw_line(hp - Vector2(0, 33), hp - Vector2(0, 45), Color.WHITE, 2.0)
+			_survey_plate(Vector2(at_x, hp.y - 50.0 - 21.0 * up), call, Color.WHITE)
 	var known_cores: Dictionary = rules.cores_for(_my_team())
 	var there := {}   # system -> Cores drawn at it
 	for t in known_cores:
@@ -3289,10 +3324,10 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 		TeamSign.draw(self, p + Vector2(24, 0), TeamSign.LEAST, int(t))
 	if galaxy.type_known(team, card_sys):
 		_draw_info_card(card_sys, Vector2(centre.x + size * 0.5 + 24.0, centre.y - size * 0.5 - 30.0), vs)
-	# Two lines (one line was cut at "Squ" on a 1600 screen; audit 2).
+	# As many lines as it takes: map_fit makes room for them (audit 2, 29 Dec).
 	draw_multiline_string(_font, centre + Vector2(-size * 0.5, size * 0.5 + 8),
-		MAP_FOOTER if not _watching() else MAP_FOOTER.replace("your ships", _whose() + "'s ships").replace("your sensors", "its sensors"),
-		HORIZONTAL_ALIGNMENT_LEFT, size, 12, 3, Color(0.75, 0.8, 0.9))
+		MAP_FOOTER if not _watching() else MAP_FOOTER.replace("your ships", _whose() + "'s ships").replace("one of yours", "one of them").replace("your sensors", "its sensors"),
+		HORIZONTAL_ALIGNMENT_LEFT, size, 12, -1, Color(0.75, 0.8, 0.9))
 
 
 # --- End of match --------------------------------------------------------------

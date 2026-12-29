@@ -1326,7 +1326,7 @@ func _far_from_marks(t: Vector3i, marked: Array) -> bool:
 
 func _junction_marks(t: Vector3i, c: Vector3, open: Array, root: Node3D, layout: Dictionary) -> void:
 	var ink := Color(0.08, 0.08, 0.1, 0.55)
-	_stencil("DECK %d" % (t.y - deck_range(ship).x + 1), c + Vector3(0.0, 0.014, 0.0), 34, ink, root)
+	_stencil(DesignLib.deck_name(t.y), c + Vector3(0.0, 0.014, -0.32), 34, ink, root)   # clear of the words to the left and right
 	for d: Vector3i in open:
 		# Walk the branch to the first room tile; name it.
 		var p := t + d
@@ -1682,14 +1682,13 @@ func _update_plan(now: float) -> void:
 	var mp: Vector3 = me
 	var t := tile_of(mp)
 	var other := peek_target()
-	var r := deck_range(ship)
 	var above := Vector3i(t.x, other, t.z)
 	var what := "open space"
 	var col: Array = tiles(ship).get(above, [])
 	if not col.is_empty():
 		var ty: String = ship.types[col[0]]
 		what = "hull" if is_structure(ty) else room_here(ship, tile_center(above))
-	label.text = "DECK %d: %s %s" % [other - r.x + 1, what, "above" if other > _peek_deck else "below"]
+	label.text = "%s: %s %s" % [DesignLib.deck_name(other), what, "above" if other > _peek_deck else "below"]
 	label.position = Vector3(mp.x, floor_y(_peek_deck) + 2.35, mp.z)
 	var cam := get_viewport().get_camera_3d()
 	if cam and not cam.is_position_behind(label.global_position):
@@ -2177,11 +2176,18 @@ var _emerg_mat: StandardMaterial3D
 var dev_off := {}
 
 
+## Does it run, as whoever looks may know it (ShipSystems.seen_online)?
+func _seen_on(i: int) -> bool:
+	if not ship.has_method("is_online") or ship.is_online(i):
+		return true
+	return ship.arena_node != null and ShipSystems.seen_online(ship, i, int(_crew().get(multiplayer.get_unique_id(), {}).get("team", ship.team)))
+
+
 ## A room without power: built, not broken, not online (ship bar "off").
 func room_off(i: int) -> bool:
 	if ship.wreck >= 0.0 and Defs.family(ship.types[i]) == "reactor":
 		return false   # the one thing still running aboard a wreck
-	return ship.hp[i] > 0.0 and (not ship.is_online(i) or dev_off.has(i))
+	return ship.hp[i] > 0.0 and (not _seen_on(i) or dev_off.has(i))
 
 
 ## The lamp multiplier for this frame (fight dimming x hit dip); drives the
@@ -2656,7 +2662,7 @@ func _process(delta: float) -> void:
 		if m == null:
 			continue
 		var frac: float = ship.hp[i] / ship.max_hp[i]
-		var online: bool = (ship.is_online(i) if ship.has_method("is_online") else true) and not dev_off.has(i)
+		var online: bool = _seen_on(i) and not dev_off.has(i)
 		var burning: bool = ship.wreck >= 0.0 and not room_off(i) and frac > 0.0
 		RoomArt.set_working(m.machine, frac, online or burning, now)
 		if ship.types[i] == "cloak" and ship.get("_cloak_look"):
@@ -2842,7 +2848,8 @@ func _update_sitter(m: Dictionary, i: int) -> void:
 		if dr.visible:
 			RoomArt.drone_pose(dr, "work" if who == "DRONE" else "broken", Time.get_ticks_msec() / 1000.0)
 		var marked: bool = Engine.get_process_frames() - int(m.get("marked_f", -100)) <= 2   # the HUD mark shows it
-		(dr.get_node("Tag") as Label3D).text = CrewDrones.word(ship)
+		if dr.visible and ship.arena_node != null:
+			(dr.get_node("Tag") as Label3D).text = CrewDrones.tag(ship, int(ship.arena_node.crew.get(multiplayer.get_unique_id(), {}).get("team", -1)))
 		(dr.get_node("Tag") as Label3D).visible = who == "DRONE" and not marked and _tag_clear(dr.get_node("Tag") as Label3D, who)
 	fig.visible = who != "" and who != "DRONE" and detail >= 2
 	if fig.visible and fig.is_visible_in_tree() and (not _fake_light or Engine.get_process_frames() % 4 == i % 4):

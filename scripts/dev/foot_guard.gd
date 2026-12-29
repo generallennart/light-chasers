@@ -1308,7 +1308,7 @@ func _true_ways() -> String:
 			if over.pointed == null:
 				continue
 			seen += 1
-			stairs += int(over.job_said.contains("deck") or what == "battery" and over.pointed_part < 0)
+			stairs += int(over.job_said.contains("DECK") or what == "battery" and over.pointed_part < 0)
 			var reach := ShipInterior.reachable(_me, here)
 			var ok: bool = over._can_reach(_me, over.pointed_part, reach) if over.pointed_part >= 0 else reach.has(over.pointed)
 			if over.pointed.y != here.y or not ok:
@@ -1641,6 +1641,7 @@ func _ladders() -> String:
 		if not decks.has(goal):
 			continue
 		_foe.drones_down = PackedStringArray(arena.drone_seats(_foe).filter(func(q): return ShipInterior.tile_of(BotFix.spot(_foe, q)).y != goal))
+		_foe.drones_down.append_array(PackedStringArray(arena.drone_seats(_foe).slice(1)))   # an arrow leads only to the last one (vision, 29 Dec)
 		var up: bool = goal > deck
 		var foot: Array = ShipInterior.tiles(_foe).keys().filter(func(t): return t.y == deck and ShipInterior.has_ladder(_foe, t, 1 if up else -1))
 		if foot.is_empty():
@@ -1838,6 +1839,7 @@ func _hunted() -> String:
 		bad = "people aboard, and the key row tells it: '%s'" % clicks[0][1]
 	# At its cockpit: the key as on any ship; that people live aboard is told
 	# only to whoever presses it.
+	_foe.house_drones = {}   # a watch drone is counted, also here (29 Dec): this case is about people alone
 	arena.crew[9610].seat = "gun2"
 	ctl._walk_pos = ShipInterior.tile_center(ShipInterior.seat_tile(_foe, "helm"))
 	arena.avatar_pos[1] = [_foe.ship_id, ctl._walk_pos, 0.0]

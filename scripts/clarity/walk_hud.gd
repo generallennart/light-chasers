@@ -104,6 +104,7 @@ static func plural(n: int, one: String, many: String) -> String:
 
 var _outside := false
 var rows_drawn := []   # guard, drills: [words, rect] of every key row on screen
+var chips_at: Array[Rect2] = []   # guard: and where
 var chips_drawn := []  # guard: the words of every trouble chip
 
 
@@ -145,6 +146,7 @@ func _draw() -> void:
 func _draw_all() -> void:
 	rows_drawn.clear()
 	chips_drawn.clear()
+	chips_at.clear()
 	if _outside:
 		_draw_outside()
 		return
@@ -438,16 +440,20 @@ func _draw_seated() -> void:
 			var over := held_place(c[1], Vector2(first, y - (32.0 if chips.size() > 1 else 0.0)))
 			if held_said != "" and held_box.intersects(over):
 				over.position.y = held_box.position.y - 32.0
+			if PageWarn.page_now().intersects(over):
+				continue
 			scan_said = c[1]
 			scan_box = Rect2(global_position + over.position, over.size)
 			_chip(over.position, c[0], c[1])
 			Clarity.add_block(scan_box)
+		elif PageWarn.page_now().intersects(Rect2(x, y, 40.0 + _font.get_string_size(c[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x, 26.0)):
+			continue   # whole beside a page or not at all: the page's line has what hurts you
 		else:
 			x += _chip(Vector2(x, y), c[0], c[1]) + 6.0
 		fixable = fixable or not (c[0] in ["held", "holding", "scan"] or c[1].begins_with("AIR RETURNING"))
 	# Standing up fixes fires and broken parts, not a hook.
 	var my: Dictionary = controller.my()
-	if fixable and air_drawn.is_empty() and MendNow.why(controller.arena, controller.arena.ships.get(int(my.get("ship", 0))), str(my.get("seat", ""))) != "":
+	if fixable and air_drawn.is_empty() and not PageWarn.up() and MendNow.why(controller.arena, controller.arena.ships.get(int(my.get("ship", 0))), str(my.get("seat", ""))) != "":
 		var key := Keybinds.fmt("{man}").to_upper()
 		var kw := ThemeDB.fallback_font.get_string_size(key, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 12.0
 		draw_rect(Rect2(x + 4.0, y + 3.0, kw, 20.0), Color(0.05, 0.07, 0.12, 0.95))
@@ -539,7 +545,7 @@ func _deck_stack(ship: Node, p: Vector2) -> float:
 	## The ship's decks as stacked plates, top deck on top, standing beside the
 	## ship card (which shows the deck you peek at): yours lit with YOU, the
 	## peeked one outlined with SEEING, fire/breach icons per deck. The words
-	## "DECK 2 of 3" sit in the card's title.
+	## "DECK +1" sit in the card's title.
 	var r := ShipInterior.deck_range(ship)
 	var n := r.y - r.x + 1
 	if n <= 1:
@@ -576,7 +582,7 @@ func _deck_stack(ship: Node, p: Vector2) -> float:
 		var b := Rect2(Vector2(at.x, y), Vector2(w, h))
 		var lit := d == mine
 		draw_rect(b, Color(0.85, 0.93, 1.0, 0.95) if lit else Color(0.2, 0.24, 0.3, 0.9))
-		var words := "DECK %d" % (d - r.x + 1)
+		var words := DesignLib.deck_name(d)
 		if lit:
 			words += "  YOU"
 		elif d == peek:
@@ -620,6 +626,7 @@ func held_place(words: String, p: Vector2) -> Rect2:
 ## A dark chip with the trouble's icon and words; returns its width.
 func _chip(p: Vector2, kind: String, words: String, two := false) -> float:
 	chips_drawn.append(words)
+	chips_at.append(Rect2(global_position + p, Vector2(40.0 + _font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x, 26.0)))
 	var fs := 14
 	var tx := 30.0 if _tex.has(kind) else 10.0   # no sign: no hole where one would stand
 	var rows := words.split(" · ") if two else PackedStringArray([words])
@@ -1293,7 +1300,7 @@ func _action(cx: float, y: float, key: String, what: String, first: bool, lo := 
 	if is_danger_row(what) or is_warning_row(what):
 		lo += DANGER_ICON   # the sign stands before the key, on the plate (vision: half behind the ship bar)
 	# One row may hold several keys: "text\tKEY2\ttext2" (the ladder row:
-	# "[SPACE] up to DECK 3   [C] down to DECK 1").
+	# "[SPACE] up to DECK +1   [C] down to DECK -1").
 	var bits := what.split("\t")
 	var segs := [[key, bits[0]]]
 	var k := 1

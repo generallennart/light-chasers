@@ -519,17 +519,28 @@ func _name_window(ship: Node) -> void:
 	var f := _window_title.get_theme_font("font")
 	if not _window_title.has_meta("size"):
 		_window_title.set_meta("size", _window_title.get_theme_font_size("font_size"))
-	var fs: int = _window_title.get_meta("size")
-	var words: String = t[0]
-	for _k in 3:   # smaller first: "YOUR OUTPOST · target Vangu…" named nobody (29 Dec)
-		if f.get_string_size(words + t[1], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > 316.0:
-			fs -= 1
-	_window_title.add_theme_font_size_override("font_size", fs)
-	while words.length() > 8 and f.get_string_size(words + t[1], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > 316.0:
-		words = words.trim_suffix("…").left(-1) + "…"   # the name is cut, never the metres
-	_window_title.text = words + t[1]
+	var fit := fit_title(f, t[0], t[1], _window_title.get_meta("size"))
+	_window_title.add_theme_font_size_override("font_size", fit[1])
+	_window_title.text = fit[0] + t[1]
 	_window_title.add_theme_color_override("font_color", Color.WHITE if hot else Color("4fc3f7"))
 	_window_style.border_color = FIGHT_RED if hot else Color("4fc3f7")
+
+
+## The title in one line: [words, letter size]. It gives up YOUR first, then some
+## size; the name and the metres stay whole (vision, 29 Dec: "target Mosqui…" named
+## nobody). Only a name nobody could fit is cut.
+const TITLE_W := 316.0
+static func fit_title(f: Font, words: String, tail: String, fs: int) -> Array:
+	var wide := func(w: String, size: int) -> float:   # (as wide as the longest metres: no words change while they count down)
+		return f.get_string_size(w, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x + (0.0 if tail == "" else maxf(f.get_string_size(tail, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x, f.get_string_size(", 9.9 km", HORIZONTAL_ALIGNMENT_LEFT, -1, size).x))
+	if wide.call(words, fs) > TITLE_W and " · " in words:
+		words = words.trim_prefix("YOUR ")
+	for _k in 3:
+		if wide.call(words, fs) > TITLE_W:
+			fs -= 1
+	while words.length() > 8 and wide.call(words, fs) > TITLE_W:
+		words = words.trim_suffix("…").left(-1) + "…"
+	return [words, fs]
 
 
 ## The crew's line for the ship bar (CrewLine), "" for none.
@@ -783,7 +794,7 @@ func _lock_target() -> void:
 		var s = arena.ships[id]
 		if Hulk.boardable(s, me.team) and s.visible and Clarity.here(s) and not _own_wreck_waits(arena.ships[on_ship], s):
 			var d: float = (s.global_position - _camera.global_position).normalized().dot(fwd)
-			if Sides.is_trader(s):
+			if Sides.harmless(s):
 				d = minf(d, 0.94 + (d - 0.94) * 0.01)   # only with no foe near the cross
 			if d > best_dot:
 				best_dot = d
@@ -805,7 +816,7 @@ func nearest_lockable() -> int:
 	for id in arena.ships:
 		var s = arena.ships[id]
 		if Hulk.boardable(s, me.team) and s.visible and Clarity.here(s) and not _own_wreck_waits(from, s):
-			var d: float = s.global_position.distance_squared_to(from.global_position) + (1e12 if Sides.is_trader(s) else 0.0)
+			var d: float = s.global_position.distance_squared_to(from.global_position) + (1e12 if Sides.harmless(s) else 0.0)
 			if d < best_d:
 				best_d = d
 				best = id
@@ -1129,6 +1140,20 @@ var _alarm_of := {}   # line -> ship id of the base or post it is about, 0 = not
 
 var closing := Closing.new()
 
+var vault_words := VaultWords.new()
+var _vault_t := 0.0
+
+## The vault that shuts, once per raid: to who aims at that Outpost or is inside it.
+func _step_vault(delta: float) -> void:
+	_vault_t -= delta
+	if _vault_t > 0.0 or arena.get("galaxy") == null:
+		return
+	_vault_t = 0.5
+	var line := vault_words.news(arena, Closing.mine(arena, _my()))
+	if line != "":
+		_show_notice(line)
+
+
 func _step_closing(delta: float) -> void:
 	if arena.get("galaxy") == null or in_lesson():
 		return
@@ -1217,6 +1242,7 @@ func _step_notice(delta: float) -> void:
 	_step_no_lock()
 	_step_alarms()
 	_step_closing(delta)
+	_step_vault(delta)
 	_hook_again()
 	_core_clock()
 	plates.my_fight = Clarity.fight_now or Clarity.walk_fight
@@ -4036,14 +4062,13 @@ func _walk_hud(ship: Node, target: int) -> String:
 			if ask_row != "":
 				lines.append(ask_row)
 	# At a ladder: one row naming where each key takes you (G split F from
-	# the ladders; vision: "[SPACE] up to DECK 3   [C] down to DECK 1").
+	# the ladders; vision: "[SPACE] up to DECK +1   [C] down to DECK -1").
 	var lt := Interior.tile_of(_walk_pos)
-	var dr: Vector2i = Interior.deck_range(ship)
 	var lad := []
 	if Interior.has_ladder(ship, lt, 1):
-		lad.append(["{ladder_up}", "up to DECK %d" % (lt.y + 1 - dr.x + 1)])
+		lad.append(["{ladder_up}", "up to " + DesignLib.deck_name(lt.y + 1)])
 	if Interior.has_ladder(ship, lt, -1):
-		lad.append(["{ladder_down}", "down to DECK %d" % (lt.y - 1 - dr.x + 1)])
+		lad.append(["{ladder_down}", "down to " + DesignLib.deck_name(lt.y - 1)])
 	if not lad.is_empty():
 		var row: String = lad[0][0] + ": " + lad[0][1]
 		if lad.size() > 1:
@@ -4178,10 +4203,6 @@ func _walk_hud(ship: Node, target: int) -> String:
 				pass   # the big plate (capture_hud) says it
 			elif DronesLeft.row(arena, ship, _walk_pos) != "":
 				pass   # the row below says how many and where
-			elif arena.crew_aboard_of(ship) == 0 and ship.crew_aboard > 0:
-				lines.append("ENEMY %s ABOARD: shoot them, then take the %s" % [CrewDrones.several(CrewDrones.word(ship)), Clarity.brain_word(ship)])
-			elif ship.crew_aboard <= 0 and BayDrones.guards(ship) > 0:
-				lines.append("ENEMY %sS ABOARD: shoot them, then take the %s" % [DronesLeft.guard_word(ship), Clarity.brain_word(ship)])
 			else:
 				# With people aboard too: that they are there is told only to
 				# whoever tries to take it (vision, 24 Dec; arena.capture_block).
@@ -6220,7 +6241,7 @@ func _pilot_pick(ship: Node, front_only := false) -> int:
 		var score: float = -ang - to.length() / 100.0
 		if not s.alive:
 			score -= WRECK_PICK   # a wreck never takes the lock from a living enemy nearby
-		elif Sides.is_trader(s):
+		elif Sides.harmless(s):
 			score -= Sides.TRADER_PICK   # nor does a trader
 		if score > best_score:
 			best_score = score

@@ -153,7 +153,7 @@ func _draw() -> void:
 			continue
 		if id != locked and s.design.get("base", false) and Clarity.named_by_core(s):
 			continue   # the mark of the Core in its vault names the place
-		var label := "%s · %s%s" % [s.mark_name(), Clarity.metres(shown), CloakWords.plate(s)]
+		var label := "%s · %s%s" % [Sides.mark(s), Clarity.metres(shown), CloakWords.plate(s)]
 		if off_pack:
 			label = ShipPack.plate(off_pack, arena.ships)
 		if Engine.get_process_frames() - controller.eva_frame <= 2 and s == Clarity.my_ship(arena, controller.my()):
@@ -170,7 +170,7 @@ func _draw() -> void:
 			continue   # you touch it: nothing to fly to
 		if not off_pack and id != locked and not _off_screen(cam, s.global_position):
 			Clarity.name_said(s.mark_name(), s.global_position)
-		_mark(cam, s.global_position, col, label, _half(cam, s, dist), id == locked, font, false, s.team == my_team, Clarity.strength(s), s.team, s if NearEnd.weak(s) else null)
+		_mark(cam, s.global_position, col, label, _half(cam, s, dist), id == locked, font, false, s.team == my_team, -1.0 if Sides.is_free(s) else Clarity.strength(s), Finds.TEAM if Sides.is_free(s) else s.team, s if NearEnd.weak(s) else null)
 
 	# Where your team saw a cloaked ship last (the split view draws its own).
 	if my_team >= 0:
@@ -240,7 +240,7 @@ func _draw() -> void:
 			# The name goes beside the marker, never across it (the 3D tile
 			# box grows on screen as the target comes close) and never under
 			# the lead circle: right of the marker, else left, else below.
-			var tn: String = Clarity.target_part_words(tgt.types[my_ship.target_module])
+			var tn: String = Clarity.target_part_words(tgt, my_ship.target_module, controller.arena)
 			var tw: float = font.get_string_size(tn, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
 			var box_px: float = Unit.CELL * 0.6 * size.y / (2.0 * tan(deg_to_rad(cam.fov) * 0.5)) / maxf(cam.global_position.distance_to(aim_point), 1.0)
 			var off: float = maxf(pr, box_px) + 10.0
@@ -609,7 +609,7 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 		var dia := PackedVector2Array([p + Vector2(0, -r), p + Vector2(r, 0), p + Vector2(0, r), p + Vector2(-r, 0), p + Vector2(0, -r)])
 		draw_polyline(dia, dark, 4.5)
 		draw_polyline(dia, col, 2.0)
-	elif team == Sides.TRADER and not locked:
+	elif team in [Sides.TRADER, Finds.TEAM] and not locked:
 		pass   # no threat, no corners
 	elif friendly and not locked:
 		pass   # round corners, once its name has a place: the two never come alone
@@ -672,10 +672,10 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 		if sign_w > 0.0:   # as high as the sign, and as much farther from the bracket
 			lp.y += -5.0 if lp.y < p.y else 5.0
 			lr = Rect2(lp + Vector2(0, -18), Vector2(lw, TeamSign.SIDE))
-		if lr.grow(10.0).intersects(_own) or fires and near_rings(lr.grow_individual(5.0, 2.0, 5.0, 1.0), _own_rings) < 9.0 or Clarity.under_hud(lr) or on_incoming(lr) or _on_window(lr) or lr.position.x < 4.0 or lr.end.x > size.x - 4.0 or lr.position.y < 4.0 or lr.end.y > size.y - 4.0:
+		var plate := lr.grow_individual(5.0, 2.0, 5.0, 1.0)   # the dark plate, not the letters, keeps clear of the lines
+		if lr.grow(10.0).intersects(_own) or fires and near_rings(lr.grow_individual(5.0, 2.0, 5.0, 1.0), _own_rings) < 9.0 or Clarity.under_hud(plate) or on_incoming(lr) or _on_window(lr) or lr.position.x < 4.0 or lr.end.x > size.x - 4.0 or lr.position.y < 4.0 or lr.end.y > size.y - 4.0:
 			continue
 		# Names never pile up: each takes a free place this frame (vision r11).
-		var plate := lr.grow_individual(5.0, 2.0, 5.0, 1.0)
 		var taken := false
 		for q in _names_placed:
 			if q.intersects(plate):

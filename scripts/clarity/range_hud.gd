@@ -167,7 +167,7 @@ func _draw_jumps(mine: Node) -> void:
 			_jump_rate[id] = (c - float(last[0])) / (now - float(last[1]))
 			_jump_seen[id] = [c, now]
 		var enemy: bool = mine != null and s.team != mine.team
-		var col := Clarity.ACT if enemy else Clarity.glow(s.team)
+		var col := Clarity.ACT if enemy else Clarity.ship_glow(s)
 		# Rings round the drive parts: the part to shoot.
 		for i in s.types.size():
 			if s.ghost[i] or s.hp[i] <= 0.0 or float(Defs.MODULES.get(s.types[i], {}).get("jump", 0)) <= 0.0:
@@ -222,7 +222,7 @@ func _jump_place(id: int, sp: Vector2, w: float, r: float) -> Rect2:
 	for aim: Rect2 in [ring, Clarity.nose_now()]:   # clear of the whole circle, else at least of its middle
 		for way: Vector2 in ways:
 			var box := Rect2((sp + way).round(), Vector2(w + 12, 21))
-			if Clarity.under_hud(box):
+			if Clarity.under_hud(box) or Clarity.card_windows.any(func(c: Rect2) -> bool: return c.grow(4.0).intersects(box)):
 				continue
 			if not spare.has_area():
 				spare = box
@@ -254,7 +254,7 @@ func _draw_hooks(mine: Node) -> void:
 			continue
 		var ours: bool = mine != null and o == mine
 		var helm: bool = ours and str(controller.my().get("seat", "")) == "helm"
-		var col := Clarity.ACT if ours or (mine and o.team != mine.team) else Clarity.glow(o.team)
+		var col := Clarity.ACT if ours or (mine and o.team != mine.team) else Clarity.ship_glow(o)
 		var r := 9.0
 		for w in [[Color(0, 0, 0, 0.8), 5.0], [col, 2.5]]:
 			draw_rect(Rect2(p - Vector2(r, r), Vector2(r, r) * 2.0), w[0], false, w[1])

@@ -90,14 +90,14 @@ func _choose(ship: Node) -> Node:
 	var best: Node = null
 	var least := INF
 	for s: Node in ctl.arena.ships.values():
-		if Sides.is_trader(s) or not _seen(ship, s):
+		if Sides.harmless(s) or not _seen(ship, s):
 			continue
 		var d: float = s.global_position.distance_to(ship.global_position)
 		if d < least:
 			least = d
 			best = s
 	var now = ctl.arena.ships.get(foe_id)
-	if best != null and best != now and now != null and _seen(ship, now) and not Sides.is_trader(now) \
+	if best != null and best != now and now != null and _seen(ship, now) and not Sides.harmless(now) \
 			and (_foe_t < DWELL or least > now.global_position.distance_to(ship.global_position) * NEARER):
 		return now
 	return best

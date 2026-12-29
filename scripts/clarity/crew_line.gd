@@ -67,11 +67,11 @@ static func state(arena: Node, s: Node) -> Array:
 		return ["jump", to, ceili((1.0 - s.jump_charge) * need)]
 	# In the dock's reach a fight keeps its line: the ship is served, so staying has a
 	# use, and once it leaves the line goes (vision, 29 Dec, specs/docked-under-fire-plan.md).
-	if arena.economy.docked_base(s) != null and not boarded(arena, s) and ShipSystems.in_fight(s, arena):
+	if arena.economy != null and arena.economy.docked_base(s) != null and not boarded(arena, s) and ShipSystems.in_fight(s, arena):
 		var runs := served(arena.economy, s)
 		return ["dock_fight", "mending" if runs[0] else "arming" if runs[2] else ""]
 	var on := foe(arena, s)
-	if on != null:
+	if on != null and ShipSystems.fight_foe(s, on):   # a free ship or a trader aimed at is no fight (vision, 29 Dec)
 		return ["fight", on.ship_id]
 	if s.last_hit > Defs.game_time() - HIT or boarded(arena, s):
 		return ["fight", 0]
