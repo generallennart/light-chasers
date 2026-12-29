@@ -7012,6 +7012,19 @@ func _dies() -> String:
 		return "%.0f %% of the view jumps in one frame as you die" % (worst * 100.0)
 	if _ctl._cross.visible:
 		return "an aim mark stands before you while you are dead"
+	# The yard opened in these first seconds: one line above it, none half under it.
+	if arena.economy != null:
+		var y: Control = arena.economy.view.hud._yard
+		y.open()
+		await _wait(0.6)
+		var held: bool = not is_instance_valid(_ctl.dead_watch) or _ctl.dead_watch == null
+		var strip: String = _ctl._hud.text
+		if _dir != "":
+			get_viewport().get_texture().get_image().save_png(_dir + "/dies_yard.png")
+		y.visible = false
+		print("  the yard open at once: '%s' (still at your wreck: %s)" % [strip, held])
+		if "\n" in strip or not "RESPAWN" in strip:
+			return "the yard stands over the lines of your lost ship: '%s'" % strip
 	if _ctl._death_cam.global_position.distance_to(eye.origin) > 5.0:
 		return "the last view stands %.0f m from where you looked" % _ctl._death_cam.global_position.distance_to(eye.origin)
 	return ""

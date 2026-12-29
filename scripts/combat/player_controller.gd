@@ -4719,7 +4719,10 @@ func _update_dead_view(me: Dictionary, delta: float) -> void:
 		_kc_hide()
 		# The same place and size as every death line (top left), and the
 		# next thing that happens, so the 3 s are never one stray line.
-		_hud.text = "\n".join([death_head(false, _death_cause(me))] + respawn_lines(me, wait))
+		var said := death_head(false, _death_cause(me))
+		var next := respawn_lines(me, wait)
+		_hud.text = "\n".join([said] + next)
+		_dead_strip(said, next)
 		return
 	if _kc_play(now):
 		# The cause is on the head line (always, QA r17), not here too.
@@ -4774,11 +4777,14 @@ func _update_dead_view(me: Dictionary, delta: float) -> void:
 		head += "  ·  " + then_words(me.then)
 	var lines := respawn_lines(me, wait)
 	_hud.text = "\n".join([head] + lines + ([label] if label != "" else []))
-	# A big panel (shipyard) over the screen: the header moves below it.
-	# A big panel (shipyard) over the screen: one short line in the strip
-	# above it instead of three lines under it (QA r5).
+	_dead_strip(head, lines)
+
+
+## A big panel (shipyard) over the screen: one short line in the strip above it
+## instead of three lines under it (QA r5), also while you still see your ship break up.
+func _dead_strip(head: String, lines: Array) -> void:
 	var mr := Clarity.modal_rect
-	if mr.size.x > 0.0 and mr.position.y < 140.0:
+	if mr.size.x > 0.0 and mr.position.y < 140.0 and not lines.is_empty():
 		_hud.text = head.get_slice("   ", 0) + "   " + str(lines[0])
 		_hud.position = Vector2(20, dead_strip_y(mr.position.y, _hud.get_combined_minimum_size().y))
 
