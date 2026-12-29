@@ -152,11 +152,12 @@ def _cradle(b, p, full):
     cyl(b, 0.27, 0.23, 0.18, (0, 0.19, -0.02), "y", 6, M, cap_shade=SEAM)
     torus(p, 0.2, 0.025, (0, 0.285, -0.02), "y", 6, 4, 1.0)
     cyl(b, 0.17, 0.17, 0.01, (0, 0.286, -0.02), "y", 6, 0.03)                  # the socket
-    box(b, (0.66, 1.5, 0.05), (0, 0.78, -0.31), M, bevel=0.02)                  # back plate
+    box(b, (0.66, 1.5, 0.05), (0, 0.78, -0.31), BLACK, bevel=0.02)              # back plate, dark: the pale crystal stands out before it
+    box(b, (0.86, 0.02, 0.86), (0, 0.01, 0), BLACK, bevel=0.008)                 # and on a dark floor
     for x in (-0.31, 0.31):
         box(b, (0.06, 1.56, 0.1), (x, 0.78, -0.28), DARK, bevel=0.015)
     box(b, (0.68, 0.08, 0.12), (0, 1.55, -0.28), DARK, bevel=0.02)
-    for k, z, col in ((1.16, -0.281, 0.95),):               # pale rim; the black in it is CoreArt._hollow, which no lamp lightens
+    for k, z, col in () if full else ((1.16, -0.281, 0.95),):               # pale rim; the black in it is CoreArt._hollow, which no lamp lightens
         half = [(0.62 * 0.0, 0.0), (0.3, 0.42), (0.3, 0.62), (0.0, 1.24)]
         mid = 0.62
         ring = [(x, y) for x, y in half] + [(-x, y) for x, y in reversed(half[1:3])]
@@ -182,22 +183,32 @@ def core_cradle_empty(b, p, g, f):
 
 
 def core_straps(b, p, g, f):
-    # Aboard a ship, and for a stolen one: a low shoe, a collar and four belts to
-    # rings in the deck; 0.66 m square. Plain and in a hurry, no place of honour.
+    # Aboard a ship, and for a stolen one: a cargo frame on a pallet, and four belts
+    # from its top corners to a collar round the crystal. The view is from above, so
+    # frame and belts lie up there; dark behind and below, the crystal is pale.
     from mathutils import Vector
-    box(b, (0.66, 0.05, 0.66), (0, 0.025, 0), DARK, bevel=0.015)
-    cyl(b, 0.2, 0.17, 0.12, (0, 0.1, 0), "y", 6, SEAM, cap_shade=BLACK)
-    for y in (0.62, 0.7):
-        torus(b, 0.33, 0.018, (0, y, 0), "y", 6, 4, DARK)
-    for a in range(4):
-        q = math.radians(45 + 90 * a)
-        lo, hi = Vector((math.cos(q) * 0.41, 0.07, math.sin(q) * 0.41)), Vector((math.cos(q) * 0.32, 0.66, math.sin(q) * 0.32))
-        d = hi - lo
-        rot = Vector((0, 1, 0)).rotation_difference(d).to_matrix()
-        box(p, (0.055, d.length, 0.016), tuple((lo + hi) / 2), 1.0, rot=rot)
-        torus(b, 0.035, 0.01, (lo.x, 0.07, lo.z), "x", 8, 4, SEAM)
-        box(b, (0.075, 0.09, 0.03), tuple(lo + d * 0.45), 0.9, bevel=0.008, rot=rot)      # buckle
-    _sign(b, p, 0.14, 0.33, 0.185)
+    box(b, (0.86, 0.05, 0.8), (0, 0.025, 0), BLACK, bevel=0.012)
+    for x in (-0.3, 0.3):
+        box(b, (0.1, 0.03, 0.8), (x, 0.055, 0), SEAM, bevel=0.008)                 # runners
+    cyl(b, 0.2, 0.17, 0.1, (0, 0.1, 0), "y", 6, DARK, cap_shade=BLACK)
+    box(b, (0.72, 1.2, 0.04), (0, 0.62, -0.36), BLACK, bevel=0.015)               # the wall behind
+    R, TOP = 0.37, 0.98
+    for x in (-R, R):
+        for z in (-0.34, 0.34):
+            box(b, (0.055, TOP, 0.055), (x, TOP / 2, z), DARK, bevel=0.01)
+        box(b, (0.055, 0.055, 0.68), (x, TOP, 0), DARK, bevel=0.01)
+    box(b, (2 * R, 0.055, 0.055), (0, 0.5, 0.34), DARK, bevel=0.01)
+    for y in (0.66, 0.78):
+        torus(b, 0.33, 0.022, (0, y, 0), "y", 6, 4, BLACK)
+    for x in (-1, 1):
+        for z in (-1, 1):
+            lo, hi = Vector((x * 0.21, 0.79, z * 0.24)), Vector((x * R, TOP + 0.03, z * 0.34))
+            d = hi - lo
+            rot = Vector((0, 1, 0)).rotation_difference(d).to_matrix()
+            box(p, (0.085, d.length, 0.02), tuple((lo + hi) / 2), 1.0, rot=rot)
+            box(b, (0.11, 0.06, 0.035), tuple(lo + d * 0.35), 0.9, bevel=0.008, rot=rot)      # buckle
+            box(b, (0.1, 0.07, 0.1), (x * R, TOP, z * 0.34), SEAM, bevel=0.012)            # where it is hooked in
+    _sign(b, p, 0.16, 0.4, 0.185)
 
 
 def core_loose(b, p, g, f):

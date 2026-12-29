@@ -17,20 +17,26 @@ static func cradle(team: int, full: bool) -> Node3D:
 	sign_on(n, team, Transform3D(Basis(Vector3.RIGHT, -PI / 4.0), Vector3(0, 0.187, 0.307)), 0.178)
 	if full:
 		_stone(n, Vector3(0, 0.27, -0.02))
+		_dark(n, _wall(0.28, 0.03, 1.5), -0.27)
 	else:
-		_hollow(n)
+		_dark(n, PackedVector2Array([Vector2(0, 0.24), Vector2(-0.3, 0.66), Vector2(-0.3, 0.86), Vector2(0, 1.48), Vector2(0.3, 0.86), Vector2(0.3, 0.66)]), -0.262)
 	return n
 
 
-## The missing crystal's outline on the back plate, black whatever lamp shines on it.
-static func _hollow(n: Node3D) -> void:
+static func _wall(half: float, from: float, to: float) -> PackedVector2Array:
+	return PackedVector2Array([Vector2(-half, from), Vector2(-half, to), Vector2(half, to), Vector2(half, from)])
+
+
+## A shape on the wall behind the crystal that stays dark whatever lamp shines on it: the
+## missing one's outline, or the ground a pale one stands out from.
+static func _dark(n: Node3D, of: PackedVector2Array, z: float) -> void:
 	var v := PackedVector3Array()
-	for p: Vector2 in [Vector2(0, 0.24), Vector2(-0.3, 0.66), Vector2(-0.3, 0.86), Vector2(0, 1.48), Vector2(0.3, 0.86), Vector2(0.3, 0.66)]:
-		v.append(Vector3(p.x, p.y, -0.262))
+	for p in of:
+		v.append(Vector3(p.x, p.y, z))
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = v
-	arrays[Mesh.ARRAY_INDEX] = PackedInt32Array([0, 1, 5, 1, 2, 5, 2, 4, 5, 2, 3, 4])
+	arrays[Mesh.ARRAY_INDEX] = Geometry2D.triangulate_polygon(of)
 	var h := MeshInstance3D.new()
 	h.mesh = ArrayMesh.new()
 	(h.mesh as ArrayMesh).add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
@@ -47,8 +53,9 @@ static func _hollow(n: Node3D) -> void:
 ## vault. 0.66 m square.
 static func strapped(team: int) -> Node3D:
 	var n := Art.prop("core_straps", Clarity.hull(team))
-	sign_on(n, team, Transform3D(Basis(Vector3.RIGHT, -PI / 4.0), Vector3(0, 0.157, 0.347)), 0.153)
+	sign_on(n, team, Transform3D(Basis(Vector3.RIGHT, -PI / 4.0), Vector3(0, 0.177, 0.417)), 0.153)
 	_stone(n, Vector3(0, 0.12, 0))
+	_dark(n, _wall(0.35, 0.05, 1.21), -0.337)
 	return n
 
 
