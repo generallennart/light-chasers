@@ -90,6 +90,26 @@ static func note_of(d: Dictionary) -> String:
 	return _told[key]
 
 
+const SMALL := ["Gleaner", "Shell", "Wayfarer", "Sparrow", "Pathfinder"]   # what a small hunter meets
+static var _pace := {}
+
+
+## Metres a second a ship keeps up: a short burst is no chase.
+static func pace(st: Dictionary) -> float:
+	return st.top_speed if st.boost_burst > 0.0 else maxf(st.top_speed, st.boost_speed)
+
+
+## Does it get the better of most of these ships of ours, flat out? "Chase small ships"
+## stood on a first ship that not one of them would wait for (vision, 29 Dec).
+static func faster(st: Dictionary, than: Array) -> bool:
+	var n := 0
+	for s: String in than:
+		if not _pace.has(s):
+			_pace[s] = pace(DesignLib.stats(DesignLib.flying(DesignLib.get_design(s))))
+		n += 1 if pace(st) > _pace[s] else 0
+	return n * 2 > than.size()
+
+
 ## The card of a ship somebody built from nothing: what its parts are good for and
 ## what it lacks, in the words our own ships' cards use (vision, 29 Dec: a first
 ## ship is worth taking into a match). "" until it can fly.
@@ -105,12 +125,15 @@ static func by_parts(d: Dictionary) -> String:
 	var job := "look around and carry people, never fight"
 	if "mining" in fams:
 		job = "mine ore and bring it home" + (", and shoot back on the way" if gun.dps > 0.0 else ", never fight")
-	elif "pod" in fams or "dock_spike" in fams:
+	elif ("pod" in fams or "dock_spike" in fams) and crewed == 0:
 		job = "bring people aboard an enemy"
+	elif gun.dps > 0.0 and small and st.boost_burst > 0.0 and st.boost_speed > 30.0:
+		job = "boost in, shoot, and get away"
 	elif gun.dps > 0.0 and small:
-		job = "chase small ships and miners, and leave big ones to friends"
+		job = "chase small ships and miners" if faster(st, SMALL) else \
+				"keep a miner company, and finish ships that are already hurt" if faster(st, ["Ranger", "Prospector"]) else "wait beside a miner or a base and shoot what comes near"
 	elif gun.dps > 0.0 and crewed > 0:
-		job = "fly round an enemy while your gunner%s shoot%s" % (["", "s"] if crewed == 1 else ["s", ""])
+		job = ("fly round an enemy while your gunner%s shoot%s" if faster(st, ["Vanguard", "Redoubt", "Citadel"]) else "hold a place while your gunner%s shoot%s") % (["", "s"] if crewed == 1 else ["s", ""])
 	elif gun.dps > 0.0:
 		job = "keep the nose on one enemy and shoot"
 	elif not gun.plus.is_empty():

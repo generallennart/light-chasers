@@ -85,38 +85,38 @@ def inset(base, im, x, y, scale=1.0, border=MARK):
 pics = []
 
 # 1 PLACE PARTS: the held part's ghost on the grid, mirrored on both sides.
-p = cover(shot("place.png"), (420, 170, 1040, 530))
+p = cover(shot("place.png"), (391, 150, 1151, 554))
 d = ImageDraw.Draw(p)
-ring(d, 190, 293, 42)
-ring(d, 546, 293, 42)
+ring(d, 185, 263, 36)
+ring(d, 455, 263, 36)
 label(d, 12, 14, "the part you hold,")
 label(d, 12, 46, "on both sides (Mirror)")
-arrow(d, 110, 78, 172, 248)
+arrow(d, 100, 78, 168, 226)
 pics.append(p)
 
 # 2 DECKS: building on DECK +1, the CREW DECK shaded under it.
-p = cover(shot("van1.png"), (500, 100, 1100, 419))
+p = cover(shot("van1.png"), (450, 130, 1090, 470))
 d = ImageDraw.Draw(p)
-ring(d, 193, 293, 26)
+ring(d, 212, 279, 26)
 label(d, 14, 14, "CREW DECK below")
-arrow(d, 110, 46, 184, 262)
+arrow(d, 90, 46, 191, 257)
 label(d, 626, 14, "you build on DECK +1", anchor="ra")
-arrow(d, 500, 46, 412, 124)
+arrow(d, 540, 46, 466, 130)
 pics.append(p)
 
 # 3 ROOMS, DOORS, ROUTES: a door and a walk route called out.
-p = cover(shot("van.png"), (555, 131, 1005, 370))
+p = cover(shot("van.png"), (540, 165, 1040, 430))
 d = ImageDraw.Draw(p)
-ring(d, 170, 188, 14)
+ring(d, 179, 154, 14)
 label(d, 14, 14, "crew walk route")
-arrow(d, 100, 46, 160, 172)
-ring(d, 370, 136, 14)
-label(d, 570, 14, "door")
-arrow(d, 590, 46, 390, 131)
+arrow(d, 100, 46, 169, 138)
+ring(d, 116, 297, 14)
+label(d, 14, 210, "door")
+arrow(d, 50, 242, 104, 284)
 pics.append(p)
 
 # 4 CHECKS: the mark on the grid, and what the two shapes mean.
-p = cover(shot("cold.png"), (630, 390, 1070, 624))
+p = cover(shot("cold.png"), (620, 385, 1060, 619))
 d = ImageDraw.Draw(p)
 d.rectangle((440, 0, W, H), fill=DARK)
 triangle(d, 468, 110, 22, STOP)
@@ -129,19 +129,18 @@ label(d, 498, 224, "could be", MARK, 18)
 label(d, 498, 246, "better", MARK, 18)
 pics.append(p)
 
-# 5 CREW AND COMMAND POINTS: a pilot gun, a gunner's gun, the CP bar.
-# Cropped with the quiet space above the bow, so callouts sit on nothing.
-p = cover(shot("lancer.png"), (555, 105, 995, 339))
+# 5 CREW: a pilot gun, a gunner's gun, how many people the ship asks for.
+p = cover(shot("lancer.png"), (524, 120, 1016, 381))
 d = ImageDraw.Draw(p)
-ring(d, 208, 114, 18)
+ring(d, 208, 94, 18)
 label(d, 14, 14, "P: the pilot fires it")
-arrow(d, 110, 46, 192, 98)
-ring(d, 461, 215, 18)
+arrow(d, 110, 46, 188, 84)
+ring(d, 461, 195, 18)
 label(d, 626, 14, "1: gunner 1 fires it", MARK, 20, "ra")
-arrow(d, 560, 46, 474, 196)
-cp = shot("lancer_tall.png").crop((1100, 1030, 1568, 1080))
-inset(p, cp, 12, H - 54, 0.8)
-label(d, 400, H - 50, "< Command Points")
+arrow(d, 560, 46, 474, 178)
+crew = shot("lancer.png").crop((1436, 438, 1576, 468))
+inset(p, crew, 12, H - 54, 1.4)
+label(d, 226, H - 48, "< so many people")
 pics.append(p)
 
 # 6 TEST FLIGHT: your own ship in flight, its keys, and the button that starts it.

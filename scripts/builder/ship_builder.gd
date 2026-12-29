@@ -545,6 +545,8 @@ func _ready() -> void:
 			_screenshot(a.trim_prefix("--shot="))
 		elif a == "--interior":
 			interior_view = true
+		elif a == "--bake-ships":
+			_bake_ships.call_deferred()
 		elif a == "--preset-audit":
 			PresetAudit.report()
 			get_tree().quit()
@@ -7105,9 +7107,93 @@ static func _sign_of(t: String) -> Texture2D:
 	return RoomArt.bar_icon(t) if ResourceLoader.exists(RoomArt.ICON_DIR + "icon_" + RoomArt.icon_name(t) + ".png") else null
 
 
-## Renders every part's model once into a small picture for the catalogue.
+## The parts' pictures as they ship with the game (tools/part_pictures.sh), all there
+## at once: taken one by one, a first look at the parts list was grey signs (vision, 29 Dec).
+const BAKED := "res://assets/builder/parts.png"
+const BAKED_ROW := 10
+
+
+static func _baked() -> Dictionary:
+	var out := {}
+	if not ResourceLoader.exists(BAKED):
+		return out
+	var tex: Texture2D = load(BAKED)
+	var f: JSON = load(BAKED.get_basename() + ".json")   # as a resource, so an exported game has it
+	var names: Array = f.data if f else []
+	for i in names.size():
+		var a := AtlasTexture.new()
+		a.atlas = tex
+		a.region = Rect2(i % BAKED_ROW * 128, i / BAKED_ROW * 128, 128, 128)
+		out[names[i]] = a
+	return out
+
+
+func _bake_ships() -> void:
+	await ShipPortrait.bake()
+	get_tree().quit(0)
+
+
+## Dev: writes that file, or says which pictures no longer look like the part.
+func _bake_icons(write: bool) -> void:
+	var names: Array = _icons.keys().filter(func(t): return not t in NO_MODEL)
+	names.sort()
+	if write:
+		var all := Image.create(BAKED_ROW * 128, ceili(names.size() / float(BAKED_ROW)) * 128, false, Image.FORMAT_RGBA8)
+		for i in names.size():
+			var img: Image = _icons[names[i]].get_image()
+			img.clear_mipmaps()
+			img.convert(Image.FORMAT_RGBA8)
+			all.blit_rect(img, Rect2i(0, 0, 128, 128), Vector2i(i % BAKED_ROW, i / BAKED_ROW) * 128)
+		DirAccess.make_dir_recursive_absolute(BAKED.get_base_dir())
+		all.save_png(BAKED)
+		FileAccess.open(BAKED.get_basename() + ".json", FileAccess.WRITE).store_string(JSON.stringify(names))
+		print("PART PICTURES written: %d" % names.size())
+	else:
+		var old := _baked()
+		var off := []
+		for t in names:
+			if not old.has(t):
+				off.append(t + " missing")
+				continue
+			var a: Image = _icons[t].get_image()
+			var b: Image = old[t].get_image()
+			for im: Image in [a, b]:
+				if im.is_compressed():
+					im.decompress()
+				im.clear_mipmaps()
+				im.convert(Image.FORMAT_RGBA8)
+				im.resize(16, 16, Image.INTERPOLATE_BILINEAR)
+			var d := 0.0
+			for x in 16:
+				for y in 16:
+					var p := a.get_pixel(x, y)
+					var q := b.get_pixel(x, y)
+					d += absf(p.r * p.a - q.r * q.a) + absf(p.g * p.a - q.g * q.a) + absf(p.b * p.a - q.b * q.a) + absf(p.a - q.a)
+			if d / 1024.0 > 0.02:
+				off.append("%s %.3f" % [t, d / 1024.0])
+		print("PART PICTURES %s %s" % ["PASS" if off.is_empty() else "FAIL: run tools/part_pictures.sh", ", ".join(off)])
+	get_tree().quit(0)
+
+
+## Every part's picture for the catalogue: the ones that ship with the game, or the
+## models taken once where the hull has another colour or a part is new.
 func _render_icons() -> void:
 	var of_team := Clarity.hull(TEAM).to_html()
+	var cli := OS.get_cmdline_user_args()
+	var bake := cli.has("--bake-icons") or cli.has("--icons-check")
+	if not _icon_store.has(of_team) and not bake:
+		var ready := _baked()
+		for t in Defs.MODULES:
+			if t in NO_MODEL and not t in HIDDEN_PARTS:
+				ready[t] = RoomArt.bar_icon(t)
+		if not ready.is_empty():
+			_icons = ready
+			for t in _part_buttons:
+				if _icons.has(t):
+					_give_picture(t)
+			_tool_icon.texture = _icons.get(tool)
+			if of_team == Clarity.TEAM_HULL[0].to_html() and Defs.MODULES.keys().all(func(t): return ready.has(t) or t in HIDDEN_PARTS) and not Array(cli).any(func(a): return a.begins_with("--save-icons=")):
+				_icon_store[of_team] = ready
 	if _icon_store.has(of_team):   # taken before: the builder opened a second time
 		_icons = _icon_store[of_team]
 		for t in _part_buttons:
@@ -7175,6 +7261,9 @@ func _render_icons() -> void:
 	vp.queue_free()
 	_icon_store[of_team] = _icons
 	_icons_done = true
+	if bake:
+		_bake_icons(cli.has("--bake-icons"))
+		return
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--save-icons="):   # dev: the tiles as files, for the learn sheets
 			for t in _icons:
@@ -9994,6 +10083,15 @@ func _selftest_handplay(fails: Array) -> void:
 	open_btn.pressed.emit()
 	await get_tree().process_frame
 	await get_tree().process_frame
+	var bare := Designs.ALL.keys().filter(func(n): return range(4).any(func(h): return not ShipPortrait._brought(h).has(ShipPortrait._key(DesignLib.get_design(n)))))
+	bare.append_array(Defs.MODULES.keys().filter(func(t): return not t in HIDDEN_PARTS and not t in NO_MODEL and not _baked().has(t)))
+	var black := Image.create(64, 64, false, Image.FORMAT_RGBA8)
+	var none := ShipPortrait._dark(black)
+	black.fill(Color(0.02, 0.02, 0.04))
+	if not none or not ShipPortrait._dark(black) or Designs.ALL.keys().any(func(n): return ShipPortrait._dark(ShipPortrait._brought(0)[ShipPortrait._key(DesignLib.get_design(n))].get_image())):
+		fails.append("an empty or black picture of a ship passes for a picture, or a good one does not")
+	if not bare.is_empty():
+		fails.append("no picture comes with the game for %s: run tools/part_pictures.sh (and with 'ships')" % ", ".join(bare))
 	if _ship_list._mark != DesignLib.names().all(func(n): return DesignLib.is_preset(n)):
 		fails.append("ship list: START HERE stands there although you have ships of your own, or is missing")
 	var lr := _ship_list._box.get_global_rect()

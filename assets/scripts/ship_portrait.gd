@@ -3,7 +3,7 @@ extends Node
 ## A picture of a ship as it really looks, for lists and cards (shipyard, builder).
 ## They drew every ship as a mosaic of coloured squares: nobody could tell from it
 ## what flies out of the yard. Taken once per design and team, one ship at a time,
-## in the game's own light; until it is there, the caller draws the mosaic.
+## in the game's own light; until it is there, the caller draws an outline.
 ##   var t := ShipPortrait.of(design, team)     # null = not yet, ask again next draw
 ##   ShipPortrait.shot.connect(queue_redraw)    # through ShipPortrait.me()
 
@@ -31,10 +31,64 @@ static func me() -> ShipPortrait:
 	return _me
 
 
+## Our own ships in the four teams' colours come with the game (tools/part_pictures.sh):
+## taken one by one, a first look at the yard showed blocks (critic and vision, 29 Dec).
+## A ship drawn anew no longer has the key its picture was taken with and gets a live one.
+const BAKED := "res://assets/builder/ships_%d.webp"
+const BAKED_KEYS := "res://assets/builder/ships.json"
+const ROW := 7
+const SMALL := 256
+static var _with_game := {}   # hull colour (0 to 3) -> {key of the design: Texture2D}
+
+
+static func _key(design: Dictionary) -> int:
+	return hash(design.cells) ^ hash(design.get("paint", 0))
+
+
+static func _brought(hull: int) -> Dictionary:
+	if not _with_game.has(hull):
+		var out := {}
+		if ResourceLoader.exists(BAKED % hull) and ResourceLoader.exists(BAKED_KEYS):
+			var sheet: Texture2D = load(BAKED % hull)
+			var keys: Array = (load(BAKED_KEYS) as JSON).data
+			for i in keys.size():
+				var a := AtlasTexture.new()
+				a.atlas = sheet
+				a.region = Rect2(Vector2(i % ROW, i / ROW) * SMALL, Vector2.ONE * SMALL)
+				out[int(keys[i][1])] = a
+		_with_game[hull] = out
+	return _with_game[hull]
+
+
+## Dev (--bake-ships): writes those files.
+static func bake() -> void:
+	_with_game = {0: {}, 1: {}, 2: {}, 3: {}}
+	var names: Array = Designs.ALL.keys()
+	var keys := names.map(func(n): return [n, _key(DesignLib.get_design(n))])
+	for team in 4:
+		var all := Image.create(ROW * SMALL, ceili(names.size() / float(ROW)) * SMALL, false, Image.FORMAT_RGBA8)
+		for i in names.size():
+			var d: Dictionary = DesignLib.get_design(names[i])
+			while of(d, team) == null:
+				await me().taken
+			var img := of(d, team).get_image()
+			img.clear_mipmaps()
+			img.convert(Image.FORMAT_RGBA8)
+			img.resize(SMALL, SMALL, Image.INTERPOLATE_LANCZOS)
+			all.blit_rect(img, Rect2i(0, 0, SMALL, SMALL), Vector2i(i % ROW, i / ROW) * SMALL)
+		all.save_webp(BAKED % team, true, 0.88)
+	FileAccess.open(BAKED_KEYS, FileAccess.WRITE).store_string(JSON.stringify(keys))
+	print("SHIP PICTURES written: %d in 4 colours" % names.size())
+
+
 static func of(design: Dictionary, team := 0) -> Texture2D:
 	if DisplayServer.get_name() == "headless" or design.get("cells", []).is_empty():
 		return null
-	var k := "%d|%d" % [hash(design.cells) ^ hash(design.get("paint", 0)), team]
+	if team >= 0 and team < 4:
+		var ready: Texture2D = _brought(posmod(team + Clarity._shift(), 4)).get(_key(design))
+		if ready != null:
+			return ready
+	var k := "%d|%d" % [_key(design), team]
 	if _done.has(k):
 		return _done[k]
 	var m := me()
@@ -95,14 +149,37 @@ func _take(w: Array) -> void:
 	await RenderingServer.frame_post_draw
 	var img := _vp.get_texture().get_image()
 	s.queue_free()
-	if img and not img.is_empty():
+	if img and not img.is_empty() and _dark(img) and w.size() < 6:
+		w.append(0)   # a slow machine had not dressed the ship yet: once more, the caller keeps its outline
+		_busy = false
+		return
+	if img and not img.is_empty() and not _dark(img):
 		if _done.size() >= KEEP:
 			_done.erase(_done.keys()[0])
 		img.generate_mipmaps()
 		_done[w[0]] = ImageTexture.create_from_image(img)
+	elif img:
+		_done[w[0]] = null   # it stays an outline, not asked for again and again
 	_wait.erase(w)
 	_busy = false
 	taken.emit()
+
+
+## No ship in it, or one drawn before its colours were ready.
+static func _dark(img: Image) -> bool:
+	var small: Image = img.duplicate()
+	small.clear_mipmaps()
+	small.convert(Image.FORMAT_RGBA8)
+	small.resize(32, 32, Image.INTERPOLATE_BILINEAR)
+	var n := 0
+	var lit := 0.0
+	for x in 32:
+		for y in 32:
+			var c := small.get_pixel(x, y)
+			if c.a > 0.5:
+				n += 1
+				lit += c.get_luminance()
+	return n < 40 or lit / n < 0.07
 
 
 ## The ship fills the picture, whatever its size.

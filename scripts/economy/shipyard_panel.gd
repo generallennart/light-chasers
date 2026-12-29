@@ -1536,8 +1536,7 @@ func _icon(at: Vector2, m: String, sz: float) -> void:
 
 # --- Helpers ------------------------------------------------------------------------
 
-## Top-down view of a design: every cell coloured by its part (topmost deck
-## wins), weapons marked with a dot, the nose at the top.
+## The picture of a design; until it is taken its shape from above, the nose at the top.
 static func silhouette(on: CanvasItem, r: Rect2, d: Dictionary, from_top := [], team := 0) -> void:
 	var pic := ShipPortrait.of(d, team)
 	if pic != null:
@@ -1548,26 +1547,7 @@ static func silhouette(on: CanvasItem, r: Rect2, d: Dictionary, from_top := [], 
 		ShipPortrait.me().taken.connect(on.queue_redraw)
 	if from_top.is_empty():
 		from_top = seen_from_top(d)
-	var top: Dictionary = from_top[0]
-	var mn: Vector2i = from_top[1]
-	var mx: Vector2i = from_top[2]
-	if top.is_empty():
-		return
-	var cells := Vector2(mx - mn + Vector2i.ONE)
-	var fit := minf(r.size.x / cells.x, r.size.y / cells.y)
-	var px := clampf(floorf(fit), 3.0, 16.0) if fit >= 3.0 else fit   # a giant keeps inside its frame too
-	var origin := r.position + (r.size - cells * px) * 0.5
-	for key in top:
-		var t: String = top[key][0]
-		var at := origin + Vector2(key - mn) * px
-		var cell := Rect2(at + Vector2(0.5, 0.5), Vector2(px - 1, px - 1)) if px >= 3.0 else Rect2(at, Vector2(px, px))
-		var col: Color = Defs.MODULES.get(t, {}).get("color", Color.GRAY)
-		if top[key][2]:
-			on.draw_rect(cell, Color(col, 0.6), false, 1.0)   # ghost: outline only
-			continue
-		on.draw_rect(cell, col.darkened(0.15))
-		if Defs.MODULES.get(t, {}).has("weapon"):
-			on.draw_circle(cell.get_center(), px * 0.22, Color(1, 1, 1, 0.85))
+	ShipList.outline(on, r, from_top)   # its shape until the picture is there, never a block of colours (vision, 29 Dec)
 
 
 ## The topmost part of every column: [{column: [type, height, planned]}, least, most].

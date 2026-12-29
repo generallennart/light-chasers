@@ -264,7 +264,7 @@ static func outline(on: CanvasItem, r: Rect2, from_top: Array) -> void:
 		return
 	var mn: Vector2i = from_top[1]
 	var n := Vector2(from_top[2] - mn + Vector2i.ONE)
-	var px := minf(r.size.x / n.x, r.size.y / n.y)
+	var px := minf(minf(r.size.x / n.x, r.size.y / n.y), 12.0)
 	var origin := r.position + (r.size - n * px) * 0.5
 	for key in top:
 		if not top[key][2]:
