@@ -385,7 +385,7 @@ func _steps_all() -> Array:
 		{"id": "intro", "card": true, "title": "GUNNERY",
 			"text": "You sit at the cannon on top of a Ranger. In a match a friend flies it; here it holds still. You aim and fire at a practice drone ahead. Nothing here can hurt you."},
 		# QA r18: AIM tight on the X and its words, so they read big.
-		{"id": "aim", "sheet_out": [{"box": [505, 338, 770, 420]}], "sheet": 0.1, "sheet_pre": func(): await wait(1.2),
+		{"id": "aim", "sheet_out": [{"box": [445, 328, 835, 422]}], "sheet": 0.1, "sheet_pre": func(): await wait(1.2),
 			"sheet_post": func():
 				_aside = false
 				# back toward the drone: a gun POV swung past its arc can leave
