@@ -22,15 +22,15 @@ Words: the pilot room is COCKPIT, BRIDGE or COMMAND DECK (Clarity.brain_word); "
 - A new line needs its test in dev/help_guard.gd: it presses every key the page names.
 
 ## Cockpit, flying (pilot_hud)
-- `[MOUSE] move to turn  [W S] speed  [A D] turn  [Q E] up / down  [RIGHT CLICK] lock on`
+- `[MOUSE] move to turn  [W S] speed 16 m/s  [A D] turn  [Q E] up / down  [RIGHT CLICK] lock on`
 - `[Q E] drifts` in grey where no thruster pushes up or down (vision, 24 Dec); with one of the two, `up / drifts`.
 - Locked on: `[A D  Q E] fly around it  [W S] closer / farther  [R] nose  [RIGHT CLICK] let go`
   - Hold line on the locked row (CombatShip.hold_yields): `LOCKED ON · keeping 640 m · lets it come closer` (no distance set, or beyond your reach: a closing enemy may come nearer) / `... backs off if it comes closer` (you set it with W/S inside your reach: the ship keeps it) / `... it cannot move` (a station, a wreck, or a ship with no working thruster: PilotHud.hold_words)
 - A key still held from circling when the target dies or the lock breaks does nothing until you let go; its place in the row says `[A D] let go of D to steer` in the pale colour with a heavy frame round the key, gone the moment you release.
 - Travel row (one line, just under your ship):
-  - `[HOLD SHIFT] cruise (fast travel)` / `CRUISING`; with a Core aboard that holds it back, amber: `CORE ABOARD: half cruise` (the word follows the speed knob; no plain fraction = `slower cruise`); while a rock holds the cruise, amber: `ROCK AHEAD: steer round it` (vision, 24 Dec: CRUISING at 4 m/s was a lie)
+  - `[HOLD SHIFT] cruise (fast travel)` / `CRUISING · gate 89 km` (gate, Exchange or Outpost, only when the nose is on it) / two seconds before it `[SHIFT] LET GO: gate 6.7 km`, the key lit; with a Core aboard that holds it back, amber: `CORE ABOARD: half cruise` (the word follows the speed knob; no plain fraction = `slower cruise`); while a rock holds the cruise, amber: `ROCK AHEAD: steer round it` (vision, 24 Dec: CRUISING at 4 m/s was a lie)
   - In a fight: `[HOLD SHIFT] boost (no cruise in a fight)`, with a foe in sight and no fight yet `boost (no cruise: enemy near)`, just after a fight `boost (cruise is back in a moment)` (a fight or not, never both on one screen; vision, 28 Dec) / `BOOSTING` / grey `no boost: reason`
-  - At a gate: `[SPACE] jump to X`
+  - At a gate: `[SPACE] jump to X`; its mark in space: `JUMP > X  (137 km)`, the way to the gate, also from inside a cloud
   - Into a lone black hole: `[SPACE] jump to X: LONE BLACK HOLE, certain death` in orange; its gate mark reads `JUMP > X · LONE BLACK HOLE, NO WAY OUT` (red-orange)
   - Away from a gate: `[HOLD SPACE] emergency jump to X (25 s)`, in a fight `(25 s, can be stopped)` (without fuel it takes 60 s, and the row says so); docked at your own base the row leaves it out until the key is pressed (vision, 24 Dec)
   - Grey: `[SPACE] no jump: reason`
