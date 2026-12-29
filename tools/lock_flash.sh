@@ -38,11 +38,15 @@ lock() {
 
 side() {
 	D=$(mktemp -d)
-	record "$D" 660 --lab-enemy-count=5 --playtest=kill_cam --kill-case=rest --kill-rocks --kill-side --my-ship=Mosquito "$@"
+	record "$D" 900 --lab-enemy-count=5 --playtest=kill_cam --kill-case=rest --kill-rocks --kill-side --my-ship=Mosquito "$@"
 	# The volley must be in it, or the clip shows nothing. The first 4.7 s are the
 	# test placing its ships.
 	if ! grep -q '^\[playtest\] rest: .*"volley":"[0-9]*/[1-9]' "$D/log"; then echo "LOCK FLASH FAIL (side): no volley"; tail -5 "$D/log"; R=1
-	else check side "$D" 141 400; R=$?; fi
+	else
+		# Counted from the loading cover's end: how many frames it stands depends on the machine.
+		F=$(sed -n 's/^\[playtest\] loading cover off, frame \([0-9]*\)$/\1/p' "$D/log" | head -1)
+		check side "$D" $((${F:-41} + 100)) 400; R=$?
+	fi
 	rm -rf "$D"; return $R
 }
 

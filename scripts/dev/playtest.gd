@@ -174,7 +174,7 @@ func _run() -> void:
 	var t0 := Time.get_ticks_msec()
 	while (get_tree().paused or LoadingScreen.active != null) and Time.get_ticks_msec() - t0 < 900000:   # a cold cache on a slow machine
 		await get_tree().process_frame
-	print("[playtest] loading cover off")
+	print("[playtest] loading cover off, frame %d" % Engine.get_frames_drawn())
 	await wait(2.0)
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	await wait(0.5)
