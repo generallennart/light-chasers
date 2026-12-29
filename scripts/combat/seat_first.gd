@@ -105,6 +105,12 @@ static func row(s: Node, seat: String) -> String:
 const DARK := " · stays off: "
 
 
+## The rooms aboard leave a part that pays for a seat to the news: its own crew hears one
+## winding down in every seat. A boarder has only the machine beside them that goes dark.
+static func says_off(s: Node, i: int) -> bool:
+	return on and _crew_of == s.ship_id and i in toll(s).off
+
+
 ## Why a gun with a person at it stands still: P's choice keeps the shields. "" = not that.
 static func why_dark(s: Node, i: int) -> String:
 	return StaysOn.name_of(s) if on and s.helm_manned and s.seat_of[i] in s.manned_seats and s.seat_of[i] != "helm" and i in hands(s) and _plan(s).has(i) else ""
@@ -156,10 +162,14 @@ var _sat := PackedStringArray()
 var _mode := -1
 var _sig := []
 var _paid := false
+var gone_dark: Array = []       # what went off just now because somebody sat down: heard aboard, once (SelfSound.wind_down)
+static var _crew_of := 0   # the ship of ours we are aboard
 
 ## Every peer, for whoever is aboard s: the line when a seat begins to take from
 ## others. Who pressed P has P's answer instead. "" = nothing new.
 func news(s: Node, seat: String) -> String:
+	gone_dark = []
+	_crew_of = s.ship_id if s != null else 0
 	if not on or s == null or not s.alive:
 		_of = 0
 		return ""
@@ -171,7 +181,8 @@ func news(s: Node, seat: String) -> String:
 	if _of == s.ship_id:
 		for q: String in s.manned_seats:
 			if line == "" and not q in _sat:
-				line = _line(s, [q], price(s, q))
+				gone_dark = price(s, q)
+				line = _line(s, [q], gone_dark)
 		if line == "" and not _paid and not (_mode != s.cp_mode and seat == "helm"):   # the bridge went, or P chose: the guns stay, others pay
 			line = _line(s, t.guns, t.off)
 	_of = s.ship_id
