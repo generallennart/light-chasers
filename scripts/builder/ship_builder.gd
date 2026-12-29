@@ -5669,7 +5669,7 @@ func _walk_shown():
 
 func _plan_ground() -> void:
 	if _plan == null:
-		_plan = RealPlan.new(ED_BG)
+		_plan = RealPlan.new()
 		add_child(_plan)
 	_plan.aim(_ed.size, _ed_cs, -_ed_pan / _ed_cs, layer)
 	if not _plan_stale and _plan_deck == layer:

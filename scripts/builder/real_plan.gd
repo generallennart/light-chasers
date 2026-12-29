@@ -6,7 +6,7 @@ extends SubViewport
 ## Drawn anew only when the plan is, never by itself.
 
 const OVER := 20.0               # how high the eye stands, in cells
-const BELOW := Color(0.02, 0.03, 0.055, 0.72)   # over the decks below the one you edit
+const BELOW := Color(0.02, 0.03, 0.055, 0.62)   # over the decks below the one you edit
 
 const ROOM_SHADE := Color(0.03, 0.04, 0.07, 0.5)
 const HALL_SHADE := Color(0.10, 0.13, 0.19, 0.62)
@@ -14,13 +14,13 @@ const PLATE_SHADE := Color(0.03, 0.04, 0.07, 0.42)
 
 var _cam: Camera3D
 var _root: Node3D
-var _veil: MeshInstance3D
 var _aimed := []
 var _nodes := {}                 # cell -> [what it shows, node]
 
 
-func _init(back: Color) -> void:
+func _init() -> void:
 	own_world_3d = true
+	transparent_bg = true   # the drawing board shows beside the ship
 	msaa_3d = Viewport.MSAA_4X
 	render_target_update_mode = SubViewport.UPDATE_DISABLED
 	_cam = Camera3D.new()
@@ -28,8 +28,7 @@ func _init(back: Color) -> void:
 	_cam.rotation_degrees = Vector3(-90, 0, 0)
 	_cam.far = OVER * 3.0
 	var env := Environment.new()
-	env.background_mode = Environment.BG_COLOR
-	env.background_color = back
+	env.background_mode = Environment.BG_CLEAR_COLOR
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(0.78, 0.84, 0.95)
 	env.ambient_light_energy = 0.75
@@ -41,16 +40,6 @@ func _init(back: Color) -> void:
 	add_child(sun)
 	_root = Node3D.new()
 	add_child(_root)
-	_veil = MeshInstance3D.new()
-	var pm := PlaneMesh.new()
-	pm.size = Vector2(400, 400)
-	_veil.mesh = pm
-	var m := StandardMaterial3D.new()
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.albedo_color = BELOW
-	_veil.material_override = m
-	add_child(_veil)
 
 
 ## `rooms`: cell -> {what, type, sz, at, facing, mat}: `what` changes when
@@ -77,11 +66,16 @@ func show_rooms(rooms: Dictionary, layer: int) -> void:
 			sign.free()
 		if not slope:
 			node.add_child(_quiet(r))
+		var veil := _lid(r.sz, BELOW)
+		veil.name = "Veil"
+		veil.position.y = r.sz.y * 0.5 + 0.02
+		node.add_child(veil)
 		_root.add_child(node)
 		_nodes[p] = [r.what, node]
 	for p in _nodes:
+		var top: int = p.y + rooms[p].sz.y - 1
 		_nodes[p][1].visible = p.y <= layer
-	_veil.position.y = layer - 0.505
+		_nodes[p][1].get_node("Veil").visible = top < layer
 	render_target_update_mode = SubViewport.UPDATE_ONCE
 
 
@@ -89,12 +83,17 @@ func show_rooms(rooms: Dictionary, layer: int) -> void:
 ## doors and marks are the brightest things (vision, 29 Dec).
 func _quiet(r: Dictionary) -> MeshInstance3D:
 	var block: bool = Defs.family(r.type) in ["hull", "armor"]
+	var q := _lid(r.sz, PLATE_SHADE if Defs.family(r.type) == "armor" else (HALL_SHADE if block else ROOM_SHADE))
+	q.position.y = -0.5 + ((BuilderArt.LOW_WALL + 0.3) / BuilderArt.T + 0.03 if block else 0.035)
+	return q
+
+
+func _lid(sz: Vector3i, c: Color) -> MeshInstance3D:
 	var q := MeshInstance3D.new()
 	var pm := PlaneMesh.new()
-	pm.size = Vector2(r.sz.x, r.sz.z)
+	pm.size = Vector2(sz.x, sz.z)
 	q.mesh = pm
-	q.position.y = -0.5 + ((BuilderArt.LOW_WALL + 0.3) / BuilderArt.T + 0.03 if block else 0.035)
-	q.material_override = _shade(PLATE_SHADE if Defs.family(r.type) == "armor" else (HALL_SHADE if block else ROOM_SHADE))
+	q.material_override = _shade(c)
 	return q
 
 

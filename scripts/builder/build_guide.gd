@@ -416,9 +416,11 @@ func _steps() -> Array:
 		{"text": "Now part of the ship is [b]striped[/b]: crew can't walk there. Marks tell you what is missing and where. Click [b]Fix[/b] on it (or left-click the wall), then [b]D[/b] again.",
 			"ui": func(): return b._checks if _issue("no_door") >= 0 else b._door_box,
 			"check": func(): return _issue("no_door") < 0 and not b.door_mode},
-		{"text": "Add a gun: pick [b]Cheap laser[/b] (Weapons) and click beside the cockpit. [b]P[/b] under WHO FIRES IT means the pilot fires it, straight ahead.",
+		{"text": "Add a gun: pick [b]Cheap laser[/b] (Weapons) and click beside the cockpit. [b]P[/b] under WHO FIRES IT means the pilot fires it, straight ahead. On its card: [b]value[/b] is the price, [b]CP[/b] what the people aboard must command, [b]power[/b] the batteries it uses up.",
 			"ui": func(): return _part_button("laser_lite"),
-			"enter": func(): b._set_seat("helm"),
+			"enter": func():
+				b._set_seat("helm")
+				b._empty_hand(),   # else a click on the yellow spot lays the gun you happened to hold
 			"cells": func(): return [Vector3i(-1, 0, -2)], "here": "GUN HERE",
 			"check": func(): return _has("laser", func(_p, e): return e[1] == "helm")},
 		{"text": "Ships grow up too. Press [b]Deck up (E)[/b]: the CREW DECK shows through, shaded, so you can build on top of it.",
