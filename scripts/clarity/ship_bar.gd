@@ -273,6 +273,8 @@ func _group_name(key: String, t: String) -> String:
 		# A shuttle's source is its CORE everywhere else on screen (foot
 		# line, arrows, tutorial): the row says the same word.
 		return preload("res://scripts/clarity/supply_bars.gd").source_name(_ship)
+	if key == "vault":
+		return VaultWords.part_name(_ship, _ship.types.find(t), arena)   # shut while a frigate raids
 	var n := Interior.part_name(Defs.family(t))
 	return {"THRUSTER": "THRUSTERS", "SHIELD GEN": "SHIELDS", "MISSILES": "MISSILES"}.get(n, n).trim_suffix(" DRONE BAY") + (" DRONE" if key in BAYS else "")
 
@@ -1864,6 +1866,8 @@ func _draw_mini(r: Rect2, g: Dictionary, hot: bool) -> void:
 	if hot:
 		draw_rect(r.grow(2.0), PALE, false, 2.0)
 	_icon(g.icon, Rect2(r.position + Vector2(5.5, 3.0), Vector2(20, 20)), col)
+	if str(g.name).ends_with(" · SHUT"):
+		VaultWords.bars(self, Rect2(r.position + Vector2(5.5, 3.0), Vector2(20, 20)))
 	if g.has("shot"):
 		RoomAlarm.burst(self, r.position + Vector2(23.0, 9.0), 6.0)
 	var br := Rect2(r.position.x + 4.0, r.end.y - 6.0, r.size.x - 8.0, 3.0)
@@ -1952,6 +1956,8 @@ func _draw_sys(r: Rect2, g: Dictionary, hot: bool, pulse: float, foreign := fals
 		_icon(badge, Rect2(bc - Vector2(8, 8), Vector2(16, 16)), Color.WHITE)
 	else:
 		_icon(g.icon, ir, col)
+		if str(g.name).ends_with(" · SHUT"):
+			VaultWords.bars(self, ir)
 		if all_off:
 			# Switched off: hatched, like the ship card.
 			for o in [5.0, 11.0, 17.0]:

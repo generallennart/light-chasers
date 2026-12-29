@@ -360,6 +360,8 @@ func _draw() -> void:
 		# The part under the pointer, before the click: does it lie deep?
 		var part := _part_at(get_local_mouse_position() / _scale) if mine and _ship.team != mine.team else -1
 		var deep := deep_words.of(_ship, part, mine.global_position) if part >= 0 else ""
+		if deep == "" and part >= 0:
+			deep = VaultWords.line(_ship, part, _ship.arena_node, mine.team)
 		if deep != "":
 			draw_string(font, Vector2(10, _base.y - 8), "%s · %s" % [Clarity.part_name(_ship.types[part]).to_upper(), deep], HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color.WHITE)
 		else:

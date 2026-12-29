@@ -101,6 +101,7 @@ func _draw() -> void:
 		elif b in ["blocked", "slow"]:
 			why = b
 	Clarity.gun_bears = ok > 0
+	Clarity.gun_why = why
 	Clarity.gun_bears_frame = Engine.get_process_frames()
 	if eye >= 0:
 		_from_gun(font, ship, eye)

@@ -238,7 +238,7 @@ func _draw() -> void:
 			# The name goes beside the marker, never across it (the 3D tile
 			# box grows on screen as the target comes close) and never under
 			# the lead circle: right of the marker, else left, else below.
-			var tn: String = Clarity.target_part_words(tgt.types[my_ship.target_module])
+			var tn: String = "TARGET PART: " + VaultWords.part_name(tgt, my_ship.target_module, controller.arena)
 			var tw: float = font.get_string_size(tn, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
 			var box_px: float = Unit.CELL * 0.6 * size.y / (2.0 * tan(deg_to_rad(cam.fov) * 0.5)) / maxf(cam.global_position.distance_to(aim_point), 1.0)
 			var off: float = maxf(pr, box_px) + 10.0
