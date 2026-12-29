@@ -129,6 +129,10 @@ CUES += ["crew_call"]
 TOGETHER += [("sp_star_turns", b) for b in ("strange_take", "strange_near", "sp_quake", "sp_flare", "sp_thunder", "sp_broken_crack", "core_crack", "hit_hull", "hull_wave", "reactor_blast", "explosion_large", "base_blow", "ship_bell", "break_hull")]
 TOGETHER += [("sp_star_begins", b) for b in ("sp_star_turns", "strange_take", "strange_near", "sp_broken_crack", "core_crack", "hit_hull", "hand_shot", "hand_hit", "breach_hit", "shield_down", "crystal_open", "ui_lock", "mine_tick", "charge_tick", "footstep_metal")]
 CUES += ["sp_star_turns", "sp_star_begins", "sp_ash_loop"]
+# A sleeping star that wakes is no danger, no match end, no horn, no strange matter; its count is no engine and no charge.
+TOGETHER += [("sp_wake_swell", b) for b in ("match_win", "match_lost", "sp_star_turns", "sp_star_begins", "strange_take", "strange_near", "sp_flare", "sp_warn_rise", "blast_rise", "ship_bell", "hull_wave")]   # (not its own count: that runs into it)
+TOGETHER += [("sp_wake_count", b) for b in ("sp_warn_rise", "blast_rise", "strange_near", "sp_infall_pressure", "match_win")]
+CUES += ["sp_wake_swell", "sp_wake_count"]
 # The ash front hides you and hurts nobody: it is no grit, no shield running down, no air leaving and no fire.
 TOGETHER += [("sp_ash_loop", b) for b in ("sp_dust_loop", "shield_drain_loop", "breach_loop", "airless_loop", "fire_loop", "extinguish_loop", "sp_field_loop", "flight_low_loop", "saw_free_loop")]
 TOGETHER += [("view_moves", b) for b in ("man_station", "ui_lock", "dry_click", "ui_volley_ready", "charge_tick", "beam_tick", "ping", "cannon_fire_s", "laser_fire_s")]

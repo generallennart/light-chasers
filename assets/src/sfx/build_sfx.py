@@ -1118,3 +1118,11 @@ out("drone_roll_loop", [[L(F("roll", 877756), start=13.0, dur=1.9, pitch=1.6, hp
 # (Its first moment has no low end: nobody may take it for a Core set down or a gun. The weight comes right after.)
 out("vault_shut", [[L(F("vlt", 214234), start=2.9, dur=1.9, pitch=0.66, hp=420, fout=1.0, snap=True),
     L(F("vlt", 214234), start=10.52, at=0.14, dur=1.35, pitch=0.66, hp=110, lp=500, fin=0.1, gain=2, fout=0.9)]], tilt=(0.4, 0.5))
+# A sleeping star wakes: a steel gong 80 cm wide rubbed with a soft mallet until it sings, an Indian shruti box's warm
+# fifth on the gong's own notes, and under them the roar of a balloon's burner. No blow anywhere.
+SHR, GNG, BRN = F("wk", 788403), F("wk", 853654), F("wk", 778358)
+out("sp_wake_swell", [[L(GNG, start=43.5, dur=7.6, pitch=1.5, hp=190, fin=2.2, fout=3.0),
+    L(SHR, start=12.0, dur=7.6, pitch=1.09, hp=190, gain=-5, fin=3.2, fout=3.2),
+    L(BRN, start=13.4, dur=7.0, pitch=0.8, hp=700, lp=9000, gain=-9, fin=0.4, fout=3.0)]], tilt=(0.4, 0.4), peak=-2.0)
+# The seconds before it, only near it: the same shruti box as its player starts it, its tone climbs into the swell's.
+out("sp_wake_count", [[L(SHR, start=2.2, dur=8.7, glide=(0.55, 1.09), hp=190, lp=420, fin=0.3, fout=0.8)]], tilt=(0.4, 0.4), peak=-2.0)
