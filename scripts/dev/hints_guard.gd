@@ -95,7 +95,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _tips_wait, _news_soft, _drive_ring, _goal_fight, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _base_sees, _dead_base, _no_command, _roof_small, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _near_far, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _no_cockpit, _seat_pays, _every_page, _hit_marks, _blocked, _line_gap, _tractor_jump, _even_duel, _empty_seats, _news_bright, _gate_named, _names_wait, _fog_lifts, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _end_orders, _deep_scan, _seat_gone, _dead_waits, _shot_off, _fires_at_us, _fires_at_helm, _who_holds, _gas_flash, _unheard, _let_go, _deck_falls, _yard_lifts, _shell_back, _not_yours, _core_and_seat, _door_drone, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dock_words, _mast, _own_marks, _friend_before, _mate_lost, _called_away, _told_grey, _arc_words, _news_still, _dense_tile, _deck_names, _deck_way, _finds, _vault_shuts, _greets, _jump_words, _dies]:
+	for part: Callable in [_goal, _tips_wait, _news_soft, _drive_ring, _goal_fight, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _base_sees, _dead_base, _no_command, _roof_small, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _near_far, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _no_cockpit, _seat_pays, _every_page, _hit_marks, _blocked, _line_gap, _tractor_jump, _even_duel, _empty_seats, _news_bright, _gate_named, _names_wait, _fog_lifts, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _end_orders, _deep_scan, _seat_gone, _dead_waits, _shot_off, _fires_at_us, _fires_at_helm, _who_holds, _gas_flash, _unheard, _star_wakes, _let_go, _deck_falls, _yard_lifts, _shell_back, _not_yours, _core_and_seat, _door_drone, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dock_words, _mast, _own_marks, _friend_before, _mate_lost, _called_away, _told_grey, _arc_words, _news_still, _dense_tile, _deck_names, _deck_way, _finds, _vault_shuts, _greets, _jump_words, _dies]:
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -8277,6 +8277,72 @@ func _unheard() -> String:
 	want.call("a star turns: elsewhere, here", turns, [0, [0, 0, true], 0, 1, [0, 1, true], 1])
 	_hold = Callable()
 	return "; ".join(bad)
+
+
+## A sleeping star wakes: the hum of its count only near it, the swell of its flare once
+## and all over its system, nothing for who is elsewhere or comes later (vision, 29 Dec).
+func _star_wakes() -> String:
+	if DisplayServer.get_name() == "headless":
+		return "needs a display (xvfb): headless plays no sound"
+	var g: Node = arena.galaxy
+	var ph: Node = g.phenomena
+	var home: Vector3 = _me.global_position
+	var stand := [home]
+	_hold = func() -> void:
+		_me.velocity = Vector3.ZERO
+		_me.global_position = stand[0]
+	var bad := ""
+	var here := int(_me.system)
+	var there: int = g.data.systems.filter(func(x: Dictionary) -> bool: return int(x.id) != here)[0].id
+	#            who                           its system, m from it, the flare in s, hum, swell, hum still on
+	for row: Array in [["near it", here, 2000.0, WakeStar.COUNT, 1, 1], ["8 km off", here, 8000.0, 8.0, 0, 1], ["in another system", there, 2000.0, 8.0, 0, 0],
+			["who comes 3 s after the flare", here, 2000.0, -3.0, 0, 0], ["who comes 10 s before it", here, 2000.0, 10.0, 1, 1]]:
+		var s: Dictionary = g.system(row[1])
+		var had = s.get("wake")
+		var at: Vector3 = home - g.system(here).offset + Vector3(0, 0, -float(row[2]))
+		for q in ["sp_wake_count", "sp_wake_swell"]:
+			Sfx._voices.erase(q)
+		s["wake"] = [{"at": at, "t0": ph.clock() + float(row[3]), "hurt": 0.0, "hit_t": -100.0, "told": ph.clock() + float(row[3])}]
+		s.wake[0].told = s.wake[0].t0   # the guard's own: no shields taken, no news
+		var from := -1.0   # read at once: sound runs by the wall's clock, a slow guard's game does not
+		for k in 20:
+			await get_tree().process_frame
+			var hum: Array = Sfx._voices.get("sp_wake_count", [])
+			if from < 0.0 and not hum.is_empty() and is_instance_valid(hum[0]) and hum[0].get_playback_position() > 0.0:
+				from = hum[0].get_playback_position()
+		await _wait(maxf(0.0, float(row[3])) + 3.0)
+		var got := [Sfx._voices.get("sp_wake_count", []).size(), Sfx._voices.get("sp_wake_swell", []).size()]
+		print("[star wakes] %s: hum and swell %s, the hum at %.1f s of it" % [row[0], got, from])
+		if got != [row[4], row[5]] or from >= 0.0 and absf(from - (WakeStar.COUNT - float(row[3]))) > 0.6:
+			bad += "%s: %s, the hum at %.1f; " % [row[0], got, from]
+		if had == null:
+			s.erase("wake")
+		else:
+			s["wake"] = had
+		await _wait(6.0)
+	# Who flies off during the count: the hum goes, the swell is still heard.
+	Sfx._voices.erase("sp_wake_count")
+	Sfx._voices.erase("sp_wake_swell")
+	var sy: Dictionary = g.system(here)
+	var t0: float = ph.clock() + WakeStar.COUNT
+	sy["wake"] = [{"at": home - sy.offset + Vector3(0, 0, -4000), "t0": t0, "told": t0, "hurt": 0.0, "hit_t": -100.0}]
+	await _wait(0.5)
+	stand[0] = home + Vector3(0, 0, 3000)
+	var left_db := 0.0
+	for k in 32:
+		await get_tree().process_frame
+		for p in Sfx._voices.get("sp_wake_count", []):
+			if is_instance_valid(p):
+				left_db = minf(left_db, p.volume_db)
+	await _wait(WakeStar.COUNT - 2.0 + 0.5)
+	print("[star wakes] flown off: the hum at %.0f dB, swell %d" % [left_db, Sfx._voices.get("sp_wake_swell", []).size()])
+	if left_db > -50.0 or Sfx._voices.get("sp_wake_swell", []).size() != 1:
+		bad += "flown off: the hum still at %.0f dB, swells %d" % [left_db, Sfx._voices.get("sp_wake_swell", []).size()]
+	sy.erase("wake")
+	stand[0] = home
+	await _wait(0.3)
+	_hold = Callable()
+	return bad
 
 
 ## What must not ring: a star's eruption that let go before you came, and the alarm

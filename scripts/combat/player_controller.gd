@@ -1273,7 +1273,8 @@ func _step_closing(delta: float) -> void:
 		return
 	match closing.step(arena, Closing.mine(arena, _my()), delta):
 		"new":   # once per meeting, the call with the line
-			Sfx.closing()
+			if closing.rings():
+				Sfx.closing()
 			_show_notice(closing.line)
 			for e: Dictionary in [plates.now] + plates.waiting:
 				if e.get("text", "") == closing.line and e.has("until"):
@@ -1335,7 +1336,7 @@ func _step_alarms() -> void:
 				_alarm_of[fresh] = id
 				e.text = fresh
 				continue
-		elif core != "" and not text.contains(Closing.MARK) and _plate_t - float(e.get("since", e.get("t0", _plate_t))) > ALARM_GRACE:
+		elif core != "" and not Closing.calls(text) and _plate_t - float(e.get("since", e.get("t0", _plate_t))) > ALARM_GRACE:
 			over = core != "captured" if text.contains(TopPlates.CORE_HELD) else not core in ["carried", "on_foot"]
 		if over and plates.drop(text):
 			_notice.modulate.a = 0.0
@@ -1391,7 +1392,9 @@ func _step_notice(delta: float) -> void:
 	elif _fact_only != _one_order() and not plates.now.is_empty() and TopPlates.fact(plates.now.text) != plates.now.text:
 		_stand_notice()
 	if plates.now.is_empty():
-		_notice.modulate.a = move_toward(_notice.modulate.a, 0.0, delta / NEWS_LEAVES)
+		# While a star's count runs a plate stands whole or is gone: half faded, the
+		# system's name lay over the star's rim (vision, 29 Dec).
+		_notice.modulate.a = 0.0 if _body_warn != null and _body_warn.star_counts() else move_toward(_notice.modulate.a, 0.0, delta / NEWS_LEAVES)
 	if plates.clock_stands():
 		if _core_said != str(plates.clock.text):
 			_core_said = plates.clock.text
