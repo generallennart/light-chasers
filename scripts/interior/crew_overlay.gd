@@ -616,19 +616,24 @@ func _spare(s: Node, cam: Camera3D, pulse: float, reach: Dictionary) -> void:
 		if s.hp[i] <= 0.0 or not _can_reach(s, i, reach) or _shut(s, s.cells[i]):
 			continue
 		var d := Interior.tile_center(s.cells[i]).distance_to(here)
-		if fight and Supply.kind(s.types[i]) == "energy" and s.store_max[i] > 0.0 and s.seat_of[i] != "" and _used(s, i):
-			d += s.store_max[i] * 100.0   # the fewest shots
+		if fight and Supply.kind(s.types[i]) == "energy" and s.store_max[i] > 0.0:
+			d += s.store_max[i] * 100.0 + (0.0 if s.seat_of[i] != "" else 5000.0) + (0.0 if _used(s, i) else 10000.0)   # the fewest shots
 		elif fight or Defs.family(s.types[i]) != "reactor":
 			continue
 		if d < best:
 			best = d
 			pick = i
-	if pick < 0 or fight and Interior.in_reach(s, here, pick):
+	if pick < 0:
 		return
 	var deck: int = s.cells[pick].y
 	job_said = "TO THE %s: put it back" % Interior.source_word(s.types[pick])
 	if fight:
-		job_said = "TO %s: it needs a battery next" % (SeatSwap.place(s, s.seat_of[pick]) if s.seat_of[pick] != "helm" else "THE " + SeatSwap.place(s, "helm"))
+		var place: String = SeatSwap.place(s, s.seat_of[pick]) if s.seat_of[pick] != "" else Interior.place_name(s.types[pick])
+		if s.seat_of[pick] == "" or s.seat_of[pick] == "helm":
+			place = "THE " + place
+		job_said = "TO %s: it needs a battery next" % place
+		if Interior.in_reach(s, here, pick):
+			job_said = "WAIT HERE: %s needs a battery next" % place.replace("THE ", "the ")
 	elif Interior.in_reach(s, here, pick):
 		job_said = Keybinds.fmt("PUT IT BACK: press {use}")
 	if deck != Interior.tile_of(here).y:
@@ -1234,9 +1239,9 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, lo
 		word = BaseRaid.REACTOR
 	elif kind == "BOARDER":
 		word = word if pick != 0 else kind
-	elif deck == my_deck and hazard_word(s, here, kind, fix, pick).ends_with(fix):
+	elif deck == my_deck and hazard_word(s, here, kind, fix, pick).ends_with(" " + fix):
 		word = hazard_word(s, here, kind, fix, pick)
-	if kind == "FIRE" and pick == way_fire and not (deck == my_deck and word.ends_with(fix)):
+	if kind == "FIRE" and pick == way_fire and not (deck == my_deck and word.ends_with(" " + fix)):
 		word = "PUT OUT THE FIRE: it blocks the way to the %s" % Clarity.brain_word(s).to_lower()
 	if kind == "BROKEN" and s.hp[pick] > 0.0:   # it still works: the last cockpit or reactor
 		word = word.replace("BROKEN", "MEND")

@@ -874,7 +874,7 @@ static func use_action(s: Node, local: Vector3, c: Dictionary, crew: Dictionary,
 		if c.get("team", -1) == s.team and spare_battery(s):
 			if s.battle_left > 0.0:
 				return {"do": "", "module": -1, "hold": false, "text": head + ": all are full, the fight empties one soon"}
-			return {"do": "", "module": -1, "hold": false, "text": Keybinds.fmt("NOTHING NEEDS A BATTERY · [{use}] put it back at the %s") % source_word(Array(s.types).filter(func(t): return Defs.family(t) == "reactor")[0]) if s.has_power() else "NOTHING NEEDS A BATTERY: no reactor to put it back in"}
+			return {"do": "", "module": -1, "hold": false, "text": "NOTHING NEEDS A BATTERY · put it back at the %s" % source_word(Array(s.types).filter(func(t): return Defs.family(t) == "reactor")[0]) if s.has_power() else "NOTHING NEEDS A BATTERY: no reactor to put it back in"}
 		return {"do": "", "module": -1, "hold": false, "text": head + ": walk to a gun, shield, cockpit, thruster or pod bay and hold {use}"}
 	if holding == FabGear.PLATE and FabGear.plates(s) >= FabGear.MAX_PLATES:
 		return {"do": "", "module": -1, "hold": false, "text": "This ship has its %d Neutronium plates: keep this one until one breaks" % FabGear.MAX_PLATES}

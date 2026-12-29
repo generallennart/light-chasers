@@ -247,7 +247,12 @@ func _weak() -> String:
 ## each line is done here as it stands, and it has to work: a battery nothing wants, a
 ## fire on the only way to the empty cockpit while you are weak, and no battery anywhere.
 func _do_ends() -> String:
-	var here := _far_spot()
+	# The farthest place on the reactor's own deck: a ladder on the way leaves only the deck's name.
+	var core: Vector3i = _me.cells[range(_me.types.size()).filter(func(i): return Defs.family(_me.types[i]) == "reactor")[0]]
+	var helm_at := ShipInterior.tile_center(ShipInterior.seat_tile(_me, "helm"))
+	var on_deck: Array = ShipInterior.tiles(_me).keys().filter(func(q): return q.y == core.y and ShipInterior.walkable(_me, q) and ShipInterior.can_stand(_me, ShipInterior.tile_center(q)))
+	on_deck.sort_custom(func(a, b): return ShipInterior.tile_center(a).distance_squared_to(helm_at) > ShipInterior.tile_center(b).distance_squared_to(helm_at))
+	var here: Vector3i = on_deck[0]
 	var use := Keybinds.key("use")
 	var fix := Keybinds.key("fix")
 	var was: Vector3 = _foe.global_position
@@ -255,13 +260,15 @@ func _do_ends() -> String:
 	var full: PackedFloat32Array = _me.store_max.duplicate()
 	var fight := [false]
 	var held := [true]
-	var health := [1.0]
+	var fill := [true]
 	var out := ""
 	var step := func(secs: float) -> void:
 		for k in ceili(secs / 0.05):
 			_me.set_meta("dev_people", _me.seats() if held[0] else [])
 			_foe.global_position = _me.global_position + Vector3(0, 0, -300.0 if fight[0] else -9000.0)
 			_me.battle_left = 5.0 if fight[0] else 0.0
+			if fill[0]:   # nothing is used while you walk
+				_me.store = full.duplicate()
 			_me.set_meta("foe_hit_t", Defs.game_time() if fight[0] else -100.0)
 			_me.last_hit = Defs.game_time() if fight[0] else -100.0
 			await _wait(0.05)
@@ -303,6 +310,7 @@ func _do_ends() -> String:
 	print("[ends] carries %d, the reactor had %.1f, has %.1f" % [arena.crew[1].carry, pool, _me.reactor_store])
 	if out == "" and (int(arena.crew[1].carry) != 0 or _me.reactor_store < pool + 0.9):
 		out = "the battery did not go back"
+	fill[0] = false
 	# ... in a fight it is kept, for the part that empties next.
 	fight[0] = true
 	stand.call(ShipInterior.tile_center(here))
@@ -310,7 +318,7 @@ func _do_ends() -> String:
 	await step.call(1.0)
 	await _snap("ends_1_fight")
 	print("[ends] in a fight: '%s'" % over.job_said)
-	if out == "" and not "needs a battery next" in over.job_said and over.job_said != "PLUG IN HERE":   # (a gun has fired: it wants one now)
+	if out == "" and not "needs a battery next" in over.job_said and over.job_said != "PLUG IN HERE" and not "DECK" in over.job_said:   # (a gun has fired: it wants one now)
 		out = "a battery in a fight: '%s'" % over.job_said
 	arena.crew[1].carry = 0
 	# 2. Weak, nobody flies, fire on every way: the first fire, put out from the next room.
@@ -329,7 +337,9 @@ func _do_ends() -> String:
 	print("[ends] weak, fire on %d of %d ways: '%s' to %s, plate '%s'" % [ring.size(), ring.size(), over.job_said, over.pointed, ctl.plates.now.get("text", "")])
 	if out == "" and "stand in the MEDBAY" in ctl.plates.now.get("text", ""):
 		out = "sent to the fire, the plate says '%s'" % ctl.plates.now.text
-	if out == "" and not "blocks the way" in over.job_said and not over.job_said.begins_with("FIRE: hold"):
+	var own_room: bool = Hazards.same_room(_me, ShipInterior.tile_of(ctl._walk_pos), over.pointed)   # it has spread to you: that one first, by its usual name
+	print("[ends] the fire is in my own room: %s, way_fire %d, job %d, jobs %s, health %s, at %s, fires %s, clear %d" % [own_room, over.way_fire, over.job_part, over.jobs, ctl.walk_hud._health(), ShipInterior.tile_of(ctl._walk_pos), _me.fires, over._clear.size()])
+	if out == "" and not own_room and not "blocks the way" in over.job_said and not over.job_said.begins_with("FIRE: hold"):
 		out = "fire on the way: '%s'" % over.job_said
 	var fire = over.pointed
 	stand.call(end_of_way.call())
@@ -340,9 +350,10 @@ func _do_ends() -> String:
 	var at := ShipInterior.tile_of(ctl._walk_pos)
 	ctl.bot_keys[fix] = true
 	var secs := 0.0
+	var began := Defs.game_time()
 	while _me.fires.has(fire) and secs < 12.0:
 		await step.call(0.25)
-		secs += 0.25
+		secs = Defs.game_time() - began
 	ctl.bot_keys.erase(fix)
 	print("[ends] from %s the fire at %s: %s after %.1f s, health %.1f, was %.1f" % [at, fire, "burns" if _me.fires.has(fire) else "out", secs, arena.crew[1].hp, before])
 	if out == "" and (_me.fires.has(fire) or arena.crew[1].hp < before - 0.5):
@@ -366,9 +377,10 @@ func _do_ends() -> String:
 	await step.call(0.5)
 	var line: String = over.job_said
 	secs = 0.0
+	began = Defs.game_time()
 	while _me.reactor_store < 1.0 and secs < 30.0:
-		await step.call(0.25)
-		secs += 0.25
+		await step.call(0.1)
+		secs = Defs.game_time() - began
 	await step.call(0.3)
 	print("[ends] '%s', one was ready after %.1f s, then '%s'" % [line, secs, over.job_said])
 	await _snap("ends_3_ready")
@@ -879,10 +891,8 @@ func _stays_chosen() -> String:
 	spots.sort_custom(func(a, b): return absf(a.distance_to(f) - a.distance_to(c)) < absf(b.distance_to(f) - b.distance_to(c)))
 	var words := {}
 	for k in 12:
-		_foe.global_position = _me.global_position + Vector3(0, 0, -9000)   # no fight: the empty cockpit is no order then
-		_me.battle_left = 0.0
-		_me.set_meta("foe_hit_t", -100.0)
-		_me.last_hit = -100.0
+		for q: Vector3i in _me.air:   # a fire dies without air, and the part before had let it out
+			_me.air[q] = 100.0
 		_me.fires = {f: 0.6}
 		ctl._walk_pos = ShipInterior.tile_center(spots[k % mini(3, spots.size())])
 		await _wait(0.1)
