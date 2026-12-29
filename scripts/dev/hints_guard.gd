@@ -86,7 +86,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _dead_base, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _gun_window, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _lone_raid, _arrives, _jumped, _dies]:
+	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _dead_base, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _gun_window, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _lone_raid, _closes, _gas_flash, _one_gate, _arrives, _jumped, _dies]:   # the ones that move the ship away last
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -2067,6 +2067,66 @@ func _news_bright() -> String:
 	elif out == "" and t > 0.35:
 		out = "the news leaves as a grey line for %.2f s" % t
 	await _leave(was)
+	return out
+
+
+## The way home with their Core leads through a gate: its way mark names it, and
+## "JUMP > X" does not stand beside it; every other gate keeps its name.
+func _one_gate() -> String:
+	var g: Node = arena.galaxy
+	var rules: Node = arena.match_rules
+	var team := int(_me.team)
+	var foe: Node = rules.home_base(1 - team)
+	var was: Dictionary = rules.cores[1 - team].duplicate(true)
+	var sys := int(foe.system)
+	var to: int = g.route(sys, int(rules.home_base(team).system))[0]
+	var place := [Transform3D.IDENTITY]
+	_hold = func() -> void:
+		_me.velocity = Vector3.ZERO
+		_me.system = sys
+		_me.global_transform = place[0]
+	rules.cores[1 - team].merge({"state": "carried", "carrier": _me.ship_id, "holder": -1}, true)
+	var out := ""
+	for link: int in g.system(sys).links:
+		var gate: Vector3 = g.jump_point(sys, link)
+		var way: Vector3 = (gate - g.system(sys).offset).normalized().cross(Vector3.UP).normalized()
+		place[0] = Transform3D(Basis.looking_at(-way.rotated(Vector3.UP, 0.12), Vector3.UP), gate + way * 9000.0)
+		await _wait(2.5)
+		var names: Array = g._flat_labels.map(func(it: Array) -> String: return it[0])
+		await _snap("one_gate_%s" % ("home" if link == to else "other%d" % link))
+		var marked: bool = Clarity.way_gate == g.system(to).name and Engine.get_process_frames() - Clarity.way_gate_frame <= 3
+		var named: bool = names.any(func(n: String) -> bool: return n.begins_with("JUMP > %s" % g.system(link).name))
+		print("[gate] towards %s (home leads through %s): way mark %s, own name %s" % [g.system(link).name, g.system(to).name, marked, named])
+		if out == "" and link == to and not marked:
+			out = "the way home has no mark on its gate"
+		elif out == "" and named != (link != to):
+			out = "the gate to %s: own name %s, home leads through %s" % [g.system(link).name, named, g.system(to).name]
+	# With one Core in our vault and another aboard, my way is home, not to the first.
+	var mine: Dictionary = rules.cores[1 - team]
+	rules.cores.erase(1 - team)
+	rules.cores[3] = was.merged({"state": "captured", "holder": team, "base": 0, "countdown": 200.0}, true)
+	rules.cores[1 - team] = mine
+	var goals: Array = load("res://scripts/galaxy/objectives.gd").compute(arena, g, rules, team, _me).map(func(q): return q.text)
+	rules.cores.erase(3)
+	print("[gate] two Cores: %s" % [goals])
+	if out == "" and (goals.size() != 2 or not str(goals[0]).begins_with("CARRY THE ")):
+		out = "a Core aboard and one in our vault, and the goals are %s" % [goals]
+	# Beside the gate SPACE is the gate's jump, held or tapped.
+	place[0] = Transform3D(Basis.IDENTITY, g.jump_point(sys, to) + Vector3(0, 0, 300))
+	await _wait(1.5)
+	for held: float in [1.2, 0.15]:
+		_press("jump", true)
+		await _wait(held)
+		_press("jump", false)
+		await _wait(0.5)
+		print("[gate] SPACE for %.2f s: charge %.3f, emergency %s" % [held, _me.jump_charge, _me.has_meta("jump_emergency")])
+		if out == "" and (_me.jump_charge <= 0.0 or _me.has_meta("jump_emergency")):
+			out = "beside the gate SPACE held %.2f s gives charge %.3f, emergency %s" % [held, _me.jump_charge, _me.has_meta("jump_emergency")]
+		_press("jump", true)   # a tap ends it
+		_press("jump", false)
+		await _wait(0.6)
+	rules.cores[1 - team] = was
+	_hold = Callable()
 	return out
 
 
@@ -5266,6 +5326,154 @@ func _lone_raid() -> String:
 		if not "gun1" in arena.drone_seats(b) or not _ctl.walk_info.get("acts", []).any(func(a): return str(a[1]).begins_with("MAN GUN")):
 			out = "a crewmate at gun 1 (%s), and I read %s" % [arena.drone_seats(b), _ctl.walk_info.get("acts", [])]
 	_hold = Callable()
+	return out
+
+
+## Armed enemies come at you in peace (vision, 29 Dec): told once a meeting, one
+## line for the group, on the amber plate; never of who stands still, is unarmed, a
+## miner or cloaked, never in a fight; the next meeting is told again.
+func _closes() -> String:
+	var from: Vector3 = _me.global_position
+	var st := {"m": 3400.0, "v": 0.0, "t": Defs.game_time(), "way": -1.0}   # way: -1 ahead of me, 1 behind
+	var them: Array[Node] = []
+	var spawn := func(design: String, team: int) -> void:
+		var o: Node = arena.ships[arena.spawn_ship_at(team, design, DesignLib.get_design(design), from + Vector3(80.0 * them.size(), 0, -st.m), 0.0, int(_me.system))]
+		o.set_meta("bots_gone", true)
+		them.append(o)
+	_hold = func() -> void:
+		_me.global_position = from
+		_me.velocity = Vector3.ZERO
+		st.m = maxf(st.m - st.v * (Defs.game_time() - st.t), 300.0)
+		st.t = Defs.game_time()
+		for k in them.size():
+			if is_instance_valid(them[k]):
+				them[k].global_position = from + Vector3(80.0 * k, 0, st.way * st.m)
+				them[k].velocity = Vector3(0, 0, -st.way * st.v)
+	var stands := func() -> String: return _ctl.notice_now() if Closing.MARK in _ctl.notice_now() else ""
+	var clear := func() -> void:
+		for o in them:
+			if is_instance_valid(o):
+				o.alive = false
+				arena.ships.erase(o.ship_id)
+				o.queue_free()
+		them.clear()
+		_ctl.closing._met = false
+		_ctl.closing._gone = 0.0
+	await _wait(2.0)
+	if not Closing.foes(arena, _me, Closing.FAR).is_empty() or ShipSystems.in_fight(_me, arena):
+		return "it does not begin in peace: %s" % [Closing.foes(arena, _me, Closing.FAR).map(func(o): return o.display_name())]
+	# Who is not told of.
+	for quiet: Array in [["stands still", "Mosquito", 0.0], ["a miner", "Prospector", 60.0], ["cloaked", "Shade", 60.0]]:
+		clear.call()
+		st.m = 1700.0
+		st.v = quiet[2]
+		spawn.call(quiet[1], 8 if quiet[0] != "a miner" else 1)
+		if quiet[0] == "cloaked":
+			arena.crew[950] = {"team": 8, "ship": them[0].ship_id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0}
+			them[0].cloak = Cloak.HIDDEN
+			them[0].cloak_t = 30.0
+		await _wait(2.0)
+		arena.crew.erase(950)
+		print("[closing] %s: '%s'" % [quiet[0], _ctl.closing.line])
+		if _ctl.closing.line != "" or stands.call() != "":
+			return "%s, and the plate says '%s'" % [quiet[0], stands.call()]
+	# Two pirates come.
+	clear.call()
+	var n: int = _ctl.closing.told
+	st.m = 2300.0
+	st.v = 150.0
+	spawn.call("Mosquito", 8)
+	spawn.call("Mosquito", 8)
+	st.m = 2300.0
+	await _wait(1.0)
+	if stands.call() != "":
+		return "at %d m the plate says '%s'" % [int(st.m), stands.call()]
+	var t := 0.0
+	while stands.call() == "" and t < 5.0:
+		await _wait(0.1)
+		t += 0.1
+	var first: String = stands.call()
+	var board: bool = _ctl._notice.get_theme_stylebox("normal") == _ctl._notice_board
+	await _wait(1.5)
+	await _snap("closing")
+	var later: String = stands.call()
+	if _ctl._split._marks_at.size() < 2:
+		return "'%s' stands, and nothing marks them ahead of me" % later
+	print("[closing] '%s', then '%s', on the amber plate %s" % [first, later, board])
+	if first != "2 PIRATES CLOSING · 2.0 km" or not board or not later.begins_with("2 PIRATES CLOSING · 1.") or later == first:
+		return "two pirates come, and the plate says '%s', then '%s' (amber plate %s)" % [first, later, board]
+	st.m = 900.0
+	await _wait(4.6)
+	if stands.call() != "" or _ctl.closing.told != n + 1:
+		return "after its seconds it still says '%s', told %d times" % [stands.call(), _ctl.closing.told - n]
+	st.m = 1800.0   # they turn round within the same meeting
+	await _wait(1.0)
+	if _ctl.closing.told != n + 1:
+		return "one meeting, told twice"
+	# A new one: half a minute with nobody near.
+	st.v = 0.0
+	st.m = 9000.0
+	_ctl.closing._gone = Closing.AGAIN - 1.0
+	await _wait(2.0)
+	clear.call()
+	st.m = 2050.0
+	st.way = 1.0
+	st.v = 900.0   # as fast as those of sound's flight: the fight is there within two seconds
+	spawn.call("Ranger", 1)
+	t = 0.0
+	while _ctl.closing.told == n + 1 and t < 5.0:
+		await _wait(0.05)
+		t += 0.05
+	first = _ctl.closing.line
+	var seen := 0.0
+	await _snap("closing_behind")
+	var both := ""   # the first shots fly while it stands: INCOMING at its own height, whole, and clear of it
+	while stands.call() != "" and seen < 9.0:
+		if ShipSystems.in_fight(_me, arena) and both == "":
+			_ctl._shot_incoming = true
+			await _wait(0.3)
+			seen += 0.3
+			await _snap("closing_incoming")
+			var shot: Rect2 = _ctl._incoming_rect
+			var plate: Rect2 = _ctl._notice.get_global_rect()
+			both = "INCOMING %s, the line '%s' %s" % [shot, stands.call(), plate]
+			if not shot.has_area() or absf(shot.position.y + 2.0 - _ctl.INCOMING_Y) > 1.0 or stands.call() == "" or shot.grow(2.0).intersects(plate):
+				return "the first shots fly: " + both
+		await _wait(0.1)
+		seen += 0.1
+	_ctl._shot_incoming = false
+	print("[closing] ", both)
+	if both == "":
+		return "the fight began and the line did not stand into it"
+	print("[closing] fast: '%s', stood %.1f s, a fight %s" % [first, seen, ShipSystems.in_fight(_me, arena)])
+	var fight: bool = ShipSystems.in_fight(_me, arena)
+	clear.call()
+	_hold = Callable()
+	if not first.begins_with("RED RANGER CLOSING · ") or seen < 2.4 or seen > 4.5 or not fight:
+		return "a fast one: '%s' stood %.1f s, a fight %s" % [first, seen, fight]
+	return ""
+
+
+## A gas flash is told to who is in a cloud, and to nobody else (vision, 29 Dec).
+func _gas_flash() -> String:
+	_hold = Callable()
+	var ph: Node = arena.galaxy.phenomena
+	var s: Dictionary = arena.galaxy.system(int(_me.system))
+	var was: Array = s.get("gas", [])
+	var out := ""
+	for far: float in [9000.0, 0.0]:
+		s["gas"] = [[_me.global_position - s.offset + Vector3(far, 0, 0), 600.0]]
+		ph._events["%d:gasflash" % s.id] = {"next": arena._time + 3.0, "warned": false}
+		_ctl.plates.now = {}
+		_ctl.plates.waiting = []
+		ph._event(s, "gasflash", arena._time, [500.0, 600.0], 4.0, "GAS FLASH", "A gas cloud is about to flash (%d s): leave the clouds")
+		await _wait(0.6)
+		var told: bool = "GAS FLASH" in _ctl.notice_now()
+		print("[gas] a cloud %d m away: '%s'" % [int(far), _ctl.notice_now()])
+		if told != (far == 0.0) and out == "":
+			out = "a gas flash, the cloud %d m away, and I read '%s'" % [int(far), _ctl.notice_now()]
+	s["gas"] = was
+	ph._events.erase("%d:gasflash" % s.id)
 	return out
 
 

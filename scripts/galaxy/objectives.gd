@@ -55,6 +55,7 @@ static func compute(arena: Node, galaxy: Node, rules: Node, team: int, me: Node)
 		"on_foot":
 			out.append(_g("core", "A BOARDER HAS YOUR CORE: stop them inside your base", mine.pos, ours, Galaxy.core_system(galaxy, mine), "YOUR CORE", team, "with a boarder"))
 	# 2) Enemy Cores.
+	var own := out.size()
 	for t in known:
 		var c: Dictionary = known[t]
 		if int(t) == team:
@@ -66,7 +67,8 @@ static func compute(arena: Node, galaxy: Node, rules: Node, team: int, me: Node)
 			var cs = arena.ships.get(c.carrier)
 			if cs and cs == me:
 				var b = rules.home_base(team)
-				out.append(_g("core", "CARRY THE %s CORE to your Outpost" % tn.call(int(t)), b.global_position if b else null, ours, galaxy.ship_system(b) if b else -1, "YOUR OUTPOST"))
+				# Before the other enemy Cores: what I have aboard is my way now.
+				out.insert(own, _g("core", "CARRY THE %s CORE to your Outpost" % tn.call(int(t)), b.global_position if b else null, ours, galaxy.ship_system(b) if b else -1, "YOUR OUTPOST"))
 			elif cs and cs.team == team:
 				# A teammate has it: you guard the carrier, the mark is on them.
 				out.append(_g("core", "ESCORT THE %s CORE to your Outpost (carried by %s)" % [tn.call(int(t)), cs.display_name()], cs.global_position, Clarity.glow(int(t)), galaxy.ship_system(cs), theirs, int(t), cs.mark_name()))

@@ -1178,7 +1178,7 @@ func _marker(world: Vector3, label: String, dist: float, col: Color, strong := f
 	var margin := 40.0
 	var behind := cam.is_position_behind(world)
 	var p := cam.unproject_position(world)
-	var txt := "%s  %s" % [label, ("%.1f km" % (dist / 1000.0)) if dist >= 1000.0 else ("%d m" % int(dist))]
+	var txt := "%s  %s" % [label, Clarity.metres(dist)]
 	var a := 1.0 if strong else 0.8
 	if not behind and Rect2(Vector2(margin, margin), vs - Vector2(margin, margin) * 2.0).has_point(p):
 		var r := 9.0
@@ -1558,9 +1558,10 @@ static func scrip_text(scrip: float, tab: bool) -> String:
 
 
 ## In a fight a print's progress goes: it lay across the locked target (a raid
-## filmed on 25 Dec). It is back when the fight is over, and with Tab.
+## filmed on 25 Dec). It is back when the fight is over, and with Tab. It makes
+## room for "2 PIRATES CLOSING" too: that lay half over it and the target window.
 static func print_hushed(yard_open: bool) -> bool:
-	return Clarity.fight_now and not (Clarity.informed or yard_open)
+	return (Clarity.fight_now or not Closing.shown.is_empty()) and not (Clarity.informed or yard_open)
 
 
 ## An order that has not begun and lacks nothing: whose turn it is, as the yard's page says it.

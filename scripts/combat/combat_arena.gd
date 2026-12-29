@@ -1586,8 +1586,15 @@ func _guard_hud_audit(fails: Array) -> void:
 			or Walk.air_act("NO AIR IS COMING: O2 generator is broken", false)[0] != "" \
 			or Walk.air_act("FIRE in this room", false)[0] == "" or Walk.air_act("FIRE in this room", false, false, false) != ["", "step to the fire"]:
 		fails.append("lost air: the plate names the wrong cause")
-	if Clarity.metres(1000.4) != "1,000 m" or Clarity.metres(720.0) != "720 m":
-		fails.append("a distance reads %s" % Clarity.metres(1000.4))
+	var gassy := {"offset": Vector3(5000, 0, 0), "gas": [[Vector3(1000, 0, 0), 400.0], [Vector3(-2000, 0, 0), 300.0]]}
+	for q: Array in [[6000.0, true], [6500.0, true], [6600.0, false], [5000.0, false], [3000.0, true]]:
+		if Phenomena.in_gas(gassy, Vector3(q[0], 0, 0)) != q[1]:
+			fails.append("gas flash: at %d m told %s" % [int(q[0]), not q[1]])
+	if Phenomena.in_gas({"offset": Vector3.ZERO}, Vector3.ZERO):
+		fails.append("gas flash: told where there is no cloud")
+	for d: Array in [[720.0, "720 m"], [999.4, "999 m"], [999.6, "1.0 km"], [1702.0, "1.7 km"]]:
+		if Clarity.metres(d[0]) != d[1]:
+			fails.append("a distance of %s reads %s" % [d[0], Clarity.metres(d[0])])
 	var Bar := preload("res://scripts/clarity/ship_bar.gd")
 	if Bar.bot_words({"where": "GUN 1", "kind": "seal"}) != "SEALING · GUN 1" or Bar.bots_words([{"away": true}, {}]) != "1, 1 away":
 		fails.append("a bot away from its station: the chip's words")
@@ -10989,6 +10996,15 @@ func _crew_test_drone_returns(s: Node, fails: Array) -> void:
 	_step_drone_returns(s, need)
 	if _bots_allowed(s.team, s) and s.drones_down.size() != n - 1:
 		fails.append("drones: none came back out of a fight (%d of %d down)" % [s.drones_down.size(), n])
+	for i in s.types.size() if controller != null else 0:   # the last cockpit and the last reactor take you with them
+		if s.types[i] in Defs.BRAINS and s.count_brains() == 1 or Defs.family(s.types[i]) == "reactor" and s.count_alive("reactor") == 1:
+			var heart: String = controller.sabotage_why(s, i)
+			if s.hp[i] > 0.0 and heart != ("" if s.design.get("base", false) else "destroys the ship, and you with it"):
+				fails.append("sabotage: the last %s says '%s'" % [s.types[i], heart])
+	var hud := preload("res://scripts/clarity/walk_hud.gd")
+	var rows: Array = hud.deadly_last([["Hold {fix}", "break the REACTOR (100 % left): destroys the ship, " + hud.DEADLY], ["", "3 ENEMY CREW LEFT"], ["CLICK", "shoot"]])
+	if rows.size() != 3 or rows[0][0] != "" or rows[2][0] != "Hold {fix}":
+		fails.append("sabotage: what kills you stands at %s" % [rows])
 	var med: int = -1
 	for i in s.types.size():
 		if Defs.family(s.types[i]) in Respawn.STATIONS:
