@@ -1600,7 +1600,7 @@ static func check(d: Dictionary) -> Dictionary:
 			if not shut.is_empty():
 				var nl: Array = names.keys()
 				var what := ", ".join(nl.slice(0, 3)) + (" and more" if nl.size() > 3 else "")
-				add.call("no_door", STOP, "NO DOOR", "Crew can't walk to the striped area%s: it needs doors. %s" % [
+				add.call("no_door", STOP, "NO DOOR", "Crew can't walk to the crossed-out area%s: it needs doors. %s" % [
 					(" (" + what + ")") if what != "" else "",
 					("Fix adds the %s of the shortest walk." % ("door" if wanted.size() == 1 else "%d doors" % wanted.size())) if not wanted.is_empty() else "Press D and click a wall to build one."],
 					shut, {"doors": wanted} if not wanted.is_empty() else {})

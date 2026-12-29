@@ -60,7 +60,7 @@ static func draw(ed: Control, entries: Array, layer: int, cell_rect: Callable, d
 	for k: Vector4i in lay.doors:
 		if Doorways.is_deck_hatch(k):
 			for t in Doorways.cells_of(k):
-				if t.y == layer:
+				if t.y == layer and not real:   # the plan draws its own ladder sign
 					var rr := _spot_rect(FloorPlan.centre(t), cell_rect, sp).grow(-sp * 0.18)
 					for q in 3:
 						var y := rr.position.y + rr.size.y * (0.2 + 0.3 * q)

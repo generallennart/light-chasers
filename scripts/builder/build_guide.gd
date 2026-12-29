@@ -413,10 +413,11 @@ func _steps() -> Array:
 			"ui": func(): return b._door_box if not b.door_mode else null,
 			"door": func(): return Doorways.key(Vector3i(0, 0, -2), Vector3i(0, 0, -1)), "here": "RIGHT-CLICK",
 			"check": func(): return _issue("no_door") >= 0},
-		{"text": "Now part of the ship is [b]striped[/b]: crew can't walk there. Marks tell you what is missing and where. Click [b]Fix[/b] on it (or left-click the wall), then [b]D[/b] again.",
+		{"text": "Now part of the ship is [b]crossed out[/b]: crew can't walk there. Marks tell you what is missing and where. Click [b]Fix[/b] on it (or left-click the wall), then [b]D[/b] again.",
 			"ui": func(): return b._checks if _issue("no_door") >= 0 else b._door_box,
 			"check": func(): return _issue("no_door") < 0 and not b.door_mode},
-		{"text": "Add a gun: pick [b]Cheap laser[/b] (Weapons) and click beside the cockpit. [b]P[/b] under WHO FIRES IT means the pilot fires it, straight ahead. On its card: [b]value[/b] is the price, [b]CP[/b] what the people aboard must command, [b]power[/b] the batteries it uses up.",
+		{"text": "Add a gun: pick the [b]Cheap laser[/b] (Weapons).",
+			"next": func(): return "Its card, lower left: [b]value[/b] is the price, [b]CP[/b] what the people aboard must command, [b]power[/b] the batteries it uses up. [b]P[/b] means the pilot fires it, straight ahead. Now click the marked spot." if b.tool == "laser_lite" and not b._hand_empty else "",
 			"ui": func(): return _part_button("laser_lite"),
 			"enter": func():
 				b._set_seat("helm")
@@ -653,7 +654,7 @@ func _fix_steps() -> Array:
 		{"text": "Crew can't get on or off. Click [b]Fix[/b] next to NO HATCH: the first hatch is free. Fix puts it on the roof, one deck up, where crew can reach it.",
 			"ui": func(): return b._checks,
 			"check": func(): return _has("hatch")},
-		{"text": "[b]NO DOOR[/b]: the doors were blown out, so crew can't walk to the striped rooms. Click [b]Fix[/b]: it adds the doors of the shortest walk.",
+		{"text": "[b]NO DOOR[/b]: the doors were blown out, so crew can't walk to the crossed-out rooms. Click [b]Fix[/b]: it adds the doors of the shortest walk.",
 			"enter": func(): _pan_later(b.cells.keys()),
 			"ui": func(): return b._checks,
 			"check": func(): return _issue("no_door") < 0 and _issue("sealed") < 0},

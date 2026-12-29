@@ -596,7 +596,6 @@ func _process(delta: float) -> void:
 			refit_bar.refresh()
 	_sync_toggles()
 	_place_checks_glow()
-	_place_flight_hint()
 	if _parts_more and _pscroll:
 		if _parts_more.get_parent() == null:
 			_ui.add_child(_parts_more)
@@ -5828,11 +5827,12 @@ func _draw_editor_now() -> void:
 		elif DesignLib.works_ahead(cells[a][0]) and not cells[a][4] and a.y == layer:
 			DroneGate.draw(_ed, DroneGate.ahead(_entry(a, cells[a])), layer, func(p: Vector3i) -> Rect2: return _cell_rect(p))
 	_draw_door_spots()   # door mode, either view (the floor-plan view skipped them: QA r16)
+	_plates.clear()
 	_draw_room_tags()
+	_draw_storage_rooms()
 	_draw_ladders()
 	array_view.draw()
 	_draw_find()
-	_draw_storage_rooms()
 	_draw_issues()
 	array_view.draw_plates()
 	_draw_blast_reach()
@@ -5994,43 +5994,29 @@ func _draw_editor_now() -> void:
 	var rows := [
 		["below", ("%s below, shaded  (Q)" % DesignLib.deck_name(layer - 1)) if layer >= 0 else ("%s above, shaded  (E)" % DesignLib.deck_name(layer + 1))],
 		["above", ("%s above, dashed  (E)" % DesignLib.deck_name(layer + 1)) if layer >= 0 else ("%s below, dashed  (Q)" % DesignLib.deck_name(layer - 1))],
-		["skin", "grey stripes: auto skin, build over it"],
-		["plate", "bolted plate: armour you placed"],
+		["skin", "plate laid by itself: build over it" if _real() else "grey stripes: auto skin, build over it"],
+		["plate", "with bolts: armour you placed" if _real() else "bolted plate: armour you placed"],
 		["walk", "crew walk routes"],
 		["door", "door (Doors tool: D)"],
 		["ladder", "ladder to the deck above or below"],
-		["stop", "will not work: striped"],
+		["stop", "will not work: crossed out"],
 		["advice", "advice: dashed"],
 	]
 	if not interior_view:
 		rows.remove_at(4)
 	var kw := 266.0
 	var kh := 12.0 + rows.size() * 21.0
-	# Never over the ship or its marks (QA builder-learn #5): top right, else
-	# top left, else a small KEY tab that opens while the mouse is on it.
-	var ship := Rect2()
-	for p in _owner:
-		if absi(p.y - layer) <= 1:   # the decks shown through count too
-			var r := _cell_rect(Vector3i(p.x, layer, p.z))
-			ship = r if ship.size == Vector2.ZERO else ship.merge(r)
-	ship = ship.grow_individual(24, 34, 70, 10)   # mark labels sit above-right
-	var spots := [Rect2(ed.size.x - kw - 14.0, 8, kw, kh), Rect2(8, 8, kw, kh)]
-	var key_r := Rect2()
-	var front := _front_rect().grow(4.0)
-	for r: Rect2 in spots:
-		if (ship.size == Vector2.ZERO or not r.intersects(ship)) and not r.intersects(front):
-			key_r = r
-			break
-	if key_r.size == Vector2.ZERO:
-		var tab := Rect2(ed.size.x - 74.0, 8, 66, 24)
-		if not _key_force and not tab.grow(4).has_point(ed.get_local_mouse_position()) and not (_key_open and spots[0].has_point(ed.get_local_mouse_position())):
-			_key_open = false
-			ed.draw_rect(tab, Color(0.02, 0.03, 0.05, 0.85))
-			ed.draw_rect(tab, Color(0.45, 0.65, 1.0, 0.6), false, 1.5)
-			ed.draw_string(font, tab.position + Vector2(10, 17), "KEY  ?", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.82, 0.88, 0.96))
-			return
-		_key_open = true
-		key_r = spots[0]
+	# A small KEY tab, open while the mouse is on it: never over the ship, its
+	# marks or a card, and nothing to read before you ask (29 Dec).
+	var key_r := Rect2(ed.size.x - kw - 14.0, 8, kw, kh)
+	var tab := Rect2(ed.size.x - 74.0, 8, 66, 24)
+	if not _key_force and not tab.grow(4).has_point(ed.get_local_mouse_position()) and not (_key_open and key_r.has_point(ed.get_local_mouse_position())):
+		_key_open = false
+		ed.draw_rect(tab, Color(0.02, 0.03, 0.05, 0.85))
+		ed.draw_rect(tab, Color(0.45, 0.65, 1.0, 0.6), false, 1.5)
+		ed.draw_string(font, tab.position + Vector2(10, 17), "KEY  ?", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.82, 0.88, 0.96))
+		return
+	_key_open = true
 	var kx := key_r.position.x + 10.0
 	ed.draw_rect(key_r, Color(0.02, 0.03, 0.05, 0.85))
 	ed.draw_rect(key_r, Color(0.45, 0.65, 1.0, 0.6), false, 1.5)
@@ -6045,9 +6031,16 @@ func _draw_editor_now() -> void:
 				ed.draw_dashed_line(Vector2(kx, y + 4), Vector2(kx + 22, y + 4), above_col, 2.5, 4.0)
 				ed.draw_dashed_line(Vector2(kx, y + 10), Vector2(kx + 22, y + 10), above_col, 2.5, 4.0)
 			"skin":
-				_draw_plate(sw, 1.0, false)
+				if _real():
+					ed.draw_rect(sw, Color(0.13, 0.22, 0.42))
+				else:
+					_draw_plate(sw, 1.0, false)
 			"plate":
-				_draw_plate(sw, 1.0, true)
+				if _real():
+					ed.draw_rect(sw, Color(0.13, 0.22, 0.42))
+					_bolts(sw)
+				else:
+					_draw_plate(sw, 1.0, true)
 			"walk":
 				ed.draw_line(Vector2(kx, y + 7), Vector2(kx + 22, y + 7), BuilderInterior.ROUTE_COL, 3.0)
 				ed.draw_circle(Vector2(kx + 22, y + 7), 3.5, BuilderInterior.STATION_COL)
@@ -6058,7 +6051,7 @@ func _draw_editor_now() -> void:
 				_ladder_mark(Rect2(kx - 18, y - 1, 32, 32), true)
 			"stop":
 				ed.draw_rect(sw, Color(0, 0, 0, 0.5))
-				_hatch(sw, Color(BAD_COLOR, 0.8))
+				_crosses(sw, BAD_COLOR)
 				ed.draw_rect(sw, BAD_COLOR, false, 2.0)
 			"advice":
 				var cn := [sw.position, sw.position + Vector2(sw.size.x, 0), sw.end, sw.position + Vector2(0, sw.size.y)]
@@ -6646,14 +6639,50 @@ func _draw_ladders() -> void:
 		_ladder_mark(r, k.y == layer)
 
 
+## A ladder with an arrow, white on dark: no triangle and no amber, those are
+## the marks for "put this right" (vision, 29 Dec).
 func _ladder_mark(r: Rect2, up: bool) -> void:
-	var side := clampf(r.size.x * 0.46, 8.0, 18.0)
+	var side := clampf(r.size.x * 0.56, 11.0, 20.0)
 	var box := Rect2(r.end.x - side, r.position.y if up else r.end.y - side, side, side)
-	_ed.draw_rect(box, Color(0.02, 0.03, 0.05, 0.95))
-	_ed.draw_rect(box, DOOR_COLOR, false, 1.0)
-	var c := box.get_center()
-	var h := side * (0.28 if up else -0.28)
-	_ed.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -h), c + Vector2(-side * 0.32, h), c + Vector2(side * 0.32, h)]), DOOR_COLOR)
+	# Clear of names and signs: another corner of its cell, or just above or
+	# below the plate that is in the way.
+	var spots := [box.position, r.position, r.end - box.size, Vector2(r.position.x, r.end.y - side), Vector2(r.end.x - side, r.position.y)]
+	for q in _plates:
+		if q.intersects(r):
+			spots.append_array([Vector2(box.position.x, q.position.y - side - 2.0), Vector2(box.position.x, q.end.y + 2.0), Vector2(q.end.x + 2.0, box.position.y), Vector2(q.position.x - side - 2.0, box.position.y)])
+	var best := INF
+	for at: Vector2 in spots:
+		var on := Rect2(at, box.size)
+		var bad: float = _plates.reduce(func(sum, q): return sum + q.grow(1.5).intersection(on).get_area(), 0.0) * 10.0 + at.distance_to(box.position) * 0.1
+		if bad < best:
+			best = bad
+			r.position = at
+	box.position = r.position
+	_plates.append(box)
+	_ed.draw_rect(box, Color(0.02, 0.03, 0.05, 0.92))
+	var c := LADDER_MARK
+	var small := side < 15.0   # from afar only the ladder, its arrow would be a smudge
+	var wide := 1.0 if small else 1.5
+	var x := box.position.x + side * (0.26 if small else 0.14)
+	var w := side * (0.48 if small else 0.36)
+	var y0 := box.position.y + side * 0.1
+	var y1 := box.end.y - side * 0.1
+	_ed.draw_line(Vector2(x, y0), Vector2(x, y1), c, wide)
+	_ed.draw_line(Vector2(x + w, y0), Vector2(x + w, y1), c, wide)
+	for q in 3:
+		var y := lerpf(y0, y1, 0.2 + 0.3 * q)
+		_ed.draw_line(Vector2(x, y), Vector2(x + w, y), c, wide)
+	if small:
+		return
+	var ax := box.position.x + side * 0.76
+	var tip := y0 if up else y1
+	var way := 1.0 if up else -1.0
+	_ed.draw_line(Vector2(ax, y0), Vector2(ax, y1), c, 1.5)
+	_ed.draw_line(Vector2(ax, tip), Vector2(ax - side * 0.14, tip + way * side * 0.2), c, 1.5)
+	_ed.draw_line(Vector2(ax, tip), Vector2(ax + side * 0.14, tip + way * side * 0.2), c, 1.5)
+
+
+const LADDER_MARK := Color(0.93, 0.96, 1.0)
 
 
 ## One room tag: FTL icon on a dark badge, name under it if it fits.
@@ -6691,13 +6720,27 @@ func _tag(r: Rect2, t: String, name: String, col := Color(0.95, 0.97, 1.0)) -> v
 			ed.draw_string(font, p, name, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
 
 
+var _plates: Array[Rect2] = []   # signs drawn this time: a ladder steps aside for them
+
+
+func _bolts(r: Rect2) -> void:
+	var d := maxf(1.2, r.size.x * 0.05)
+	for k in [Vector2(0.16, 0.16), Vector2(0.84, 0.16), Vector2(0.16, 0.84), Vector2(0.84, 0.84)]:
+		_ed.draw_circle(r.position + r.size * k, d, Color(0.86, 0.91, 1.0, 0.95))
+
+
 func _foot_plate(r: Rect2, t: String, name: String, col: Color, acc: Color, show_name: bool, tw: float, fs: int) -> void:
 	var font := ThemeDB.fallback_font
-	var side := clampf(_ed_cs * 0.56, 11.0, 26.0)
-	var wide := side + (tw + 5.0 if show_name else 0.0)
-	var apart := show_name and wide + 4.0 > r.size.x   # no room beside it: the icon in the corner, the name at the foot
-	var plates := [Rect2(r.position + Vector2(4, 4), Vector2(side, side)), Rect2(r.get_center().x - tw * 0.5 - 2.0, r.end.y - fs - 6.0, tw + 4.0, fs + 3.0)] if apart \
-		else [Rect2(r.get_center().x - wide * 0.5, r.end.y - side - 3.0, wide, side)]
+	# Big rooms say from afar what they are (vision, 29 Dec): the sign takes
+	# half the room, the name its foot; the machine shows beside it.
+	var big := minf(r.size.x, r.size.y) >= _ed_cs * 1.8
+	var side := clampf(minf(r.size.x, r.size.y) * 0.54, 11.0, 58.0) if big else clampf(_ed_cs * 0.62, 11.0, 30.0)
+	if show_name:
+		side = minf(side, r.size.y - fs - 12.0)
+	var plates := [Rect2(r.position + Vector2(4, 4), Vector2(side, side)) if big else Rect2(r.get_center().x - side * 0.5, r.end.y - side - 3.0, side, side)]
+	if show_name:
+		plates.append(Rect2(r.get_center().x - tw * 0.5 - 2.0, r.end.y - fs - 6.0, tw + 4.0, fs + 3.0))
+	_plates.append_array(plates)
 	for q: Rect2 in plates:
 		_ed.draw_rect(q.grow(1.5), Color(0.02, 0.03, 0.05, 0.88))
 		_ed.draw_rect(q.grow(1.5), Color(acc, 0.75), false, 1.0)
@@ -6705,9 +6748,7 @@ func _foot_plate(r: Rect2, t: String, name: String, col: Color, acc: Color, show
 	if ic:
 		_ed.draw_texture_rect(ic, Rect2(plates[0].position, Vector2(side, side)).grow(-side * 0.06), false, acc.lightened(0.3))
 	if show_name:
-		var foot: Rect2 = plates.back()
-		var p := Vector2(foot.position.x + 2.0, foot.end.y - 3.5) if apart else Vector2(foot.position.x + side + 2.0, foot.get_center().y + fs * 0.36)
-		_ed.draw_string(font, p, name, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+		_ed.draw_string(font, Vector2(plates[1].position.x + 2.0, plates[1].end.y - 3.5), name, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
 
 
 func _built_types() -> Array:
@@ -6802,7 +6843,9 @@ func _draw_part(a: Vector3i, e: Array, sz: Vector3i, alpha: float) -> void:
 		return
 	match "real" if _real() and alpha == 1.0 else t:
 		"real":
-			pass   # it stands there itself
+			# It stands there itself; armour you laid by hand shows its bolts.
+			if t == "armor" and not is_auto:
+				_bolts(r)
 		"hull":
 			ed.draw_rect(r, Color(0.13, 0.16, 0.22, alpha))
 			ed.draw_rect(r.grow(-_ed_cs * 0.18), Color(0.17, 0.21, 0.29, alpha))
@@ -6851,6 +6894,18 @@ func _draw_part(a: Vector3i, e: Array, sz: Vector3i, alpha: float) -> void:
 				ed.draw_arc(c, minf(r.size.x, r.size.y) * 0.22, 0, TAU, 16, acol, 2.0)
 			else:
 				ed.draw_circle(c, 3.0, acol)
+
+
+## Nobody can walk or work here. Never stripes: those say "keep this free".
+func _crosses(r: Rect2, c: Color) -> void:
+	var n := Vector2i(maxi(1, roundi(r.size.x / 15.0)), maxi(1, roundi(r.size.y / 15.0)))
+	var step := r.size / Vector2(n)
+	var h := minf(step.x, step.y) * 0.24
+	for i in n.x:
+		for j in n.y:
+			var m := r.position + Vector2(i + 0.5, j + 0.5) * step
+			_ed.draw_line(m - Vector2(h, h), m + Vector2(h, h), c, 2.0)
+			_ed.draw_line(m + Vector2(-h, h), m + Vector2(h, -h), c, 2.0)
 
 
 func _hatch(r: Rect2, c: Color) -> void:
@@ -10499,7 +10554,7 @@ func _draw_issues() -> void:
 					_ed.draw_texture_rect(ic, _icon_rect(r), false, Color(1, 1, 1, 0.55))
 			elif stop:
 				_ed.draw_rect(r, Color(0, 0, 0, 0.5))
-				_hatch(r.grow(-1), Color(col, 0.75))
+				_crosses(r, Color(col, 0.9))
 			else:
 				_ed.draw_rect(r, Color(col, 0.12))
 			# Outline only where the marked area ends: one shape per problem.
@@ -10787,7 +10842,6 @@ var _checks_title: Label
 var _checks_glow: Panel            # START HERE step 3: outline on CHECKS
 var _fs_picked := false            # START HERE ticks
 var _fs_close := Rect2()
-var _flight_hint: Label
 var _key_force := "--key-open" in OS.get_cmdline_user_args()   # dev shots
 
 
@@ -10836,35 +10890,6 @@ func _place_checks_glow() -> void:
 			r = r.intersection(_rscroll.get_global_rect())
 		_checks_glow.global_position = r.position
 		_checks_glow.size = r.size
-
-
-## First flight: one short line above the selector until the player has flown.
-func _place_flight_hint() -> void:
-	if _mode_pick == null or in_match:
-		return
-	if _flight_hint == null:
-		_flight_hint = Label.new()
-		_flight_hint.text = "First flight: the target holds still. Change it here."
-		_flight_hint.add_theme_font_size_override("font_size", 12)
-		_flight_hint.add_theme_color_override("font_color", Color("f0e442"))
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = Color(0.03, 0.05, 0.08, 0.95)
-		sb.border_color = Color("f0e442")
-		sb.set_border_width_all(1)
-		sb.content_margin_left = 6
-		sb.content_margin_right = 6
-		_flight_hint.add_theme_stylebox_override("normal", sb)
-		_flight_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_ui.add_child(_flight_hint)
-	var on: bool = not bool(_cfg_get_cached("flown_once")) and not (_guide and _guide.active())
-	_flight_hint.visible = on
-	# Its own strip between the sheet and the bottom bar, on neither.
-	if _right_panel:
-		_right_panel.offset_bottom = -84.0 if on else -62.0
-	if on:
-		var r := _mode_pick.get_global_rect()
-		var w := _flight_hint.get_combined_minimum_size().x
-		_flight_hint.global_position = Vector2(minf(r.position.x, get_viewport().get_visible_rect().size.x - w - 10.0), get_viewport().get_visible_rect().size.y - 79.0)
 
 
 var _cfg_cache := {}
