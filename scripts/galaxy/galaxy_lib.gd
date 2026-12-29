@@ -183,13 +183,14 @@ static func clean(data: Variant) -> Array:
 	return [out, ""]
 
 
-const SHAPES_MAX := 3
+const SHAPES_MAX := 3   # by hand; a rolled system may have more, and keeps them (SHAPES_ROLLED)
+const SHAPES_ROLLED := 6
 const GAPS_MAX := 8
 
 
 ## Hand-made regions as lay_shape() can take them: [shapes, ""] or [[], why].
 static func clean_shapes(list: Variant) -> Array:
-	if not (list is Array) or list.size() > SHAPES_MAX:
+	if not (list is Array) or list.size() > SHAPES_ROLLED:
 		return [[], "its regions are damaged"]
 	var out: Array = []
 	for sh in list:
@@ -322,6 +323,7 @@ static func reroll(recipe: Dictionary, which: Array, dice: int) -> Dictionary:
 ## homes are laid out anew.
 static func resize(recipe: Dictionary, systems: int, teams: int, dice: int) -> Dictionary:
 	var r := recipe.duplicate(true)
+	_free_homes(r, r.homes.duplicate())
 	r.erase("lanes")
 	r.erase("homes")
 	r["teams"] = teams
@@ -341,9 +343,21 @@ static func _fill(r: Dictionary, dice: int) -> Dictionary:
 		for k in ["extra", "regions", "places"]:
 			if pins[i].has(k) and pins[i].type == out.systems[i].type:
 				out.systems[i][k] = pins[i][k]
+		# A home has no Exchange. Is it none any more, its Exchange is back.
+		if pins[i].has("trader") and pins[i].type == out.systems[i].type and out.homes.any(func(h): return int(h) == i):
+			out.systems[i]["trader"] = pins[i].trader
 	if r.has("home_regions"):
 		out["home_regions"] = r.home_regions
 	return out
+
+
+## These systems may be homes no longer: one that trades by its type gets its
+## Exchange then, as a new one of that type would.
+static func _free_homes(r: Dictionary, were: Array) -> void:
+	for i in were:
+		var s: Dictionary = r.systems[int(i)]
+		if not s.get("trader", false):
+			s["trader"] = float(Gen.TYPES[s.type].traders) >= 0.5
 
 
 static func set_type(recipe: Dictionary, i: int, type: String) -> Dictionary:
@@ -362,6 +376,7 @@ static func set_home(recipe: Dictionary, t: int, i: int) -> Dictionary:
 	for o in r.homes.size():
 		if int(r.homes[o]) == i:
 			r.homes[o] = r.homes[t]
+	_free_homes(r, [recipe.homes[t]])
 	r.homes[t] = i
 	return r
 
