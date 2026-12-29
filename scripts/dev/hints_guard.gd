@@ -2382,6 +2382,17 @@ func _lone() -> String:
 				out = "%s is gone from the main view" % o.design.name
 		if out == "" and _pieces(foe, card) < 1:
 			out = "the target is not in its own window"
+	# A hit on the ship beside it glows in the main view alone, from its first frame.
+	for _k in 3:
+		var glow := Node3D.new()
+		glow.add_child(MeshInstance3D.new())
+		near[0].add_child(glow)
+		await get_tree().process_frame
+		await get_tree().process_frame
+		if out == "" and glow.get_child(0).layers != Clarity.LAYER_FAR:
+			out = "what has just joined a ship beside the target stands in its window"
+		await _wait(0.13)
+		glow.free()
 	_tab(false)
 	# Parts come and go on the ships beside it, then I jump: the host stood still
 	# here for good (QA, 29 Dec: freed nodes were keys of the list of layers).
