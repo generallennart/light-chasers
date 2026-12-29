@@ -1011,7 +1011,7 @@ func _piled() -> void:
 	var foe: Node = arena.ships.values().filter(func(o): return o.team != _s.team)[0]
 	var hit := func(broke: bool) -> void:
 		arena._impact(_s.to_global(_s.cell_pos(engine)), arena.IMPACT_HULL, foe.ship_id, int(foe.team), "gun1", _s.ship_id, engine, 12.0, broke, "cannon")
-	for type in ["thruster", "laser", "hull", "cargo", "armor", "armor", "armor", "armor", "armor"]:
+	for type in ["thruster", "laser", "laser", "laser", "laser", "hull", "cargo", "armor", "armor", "armor"]:
 		_say("%s of ours breaks" % type)
 		Sfx.part_break(type, _s.to_global(_s.cell_pos(engine)), 0.0, true)
 		await _wait(2.0)

@@ -378,6 +378,12 @@ static func run_down(p: Node, secs: float) -> void:
 	_fade_out(p, secs)
 
 
+const AS_LOUD := 3.0   # dB
+
+static func _cap(name: String) -> float:
+	return -2.0 if not name.begins_with("death_bam") else 3.0 + float(MIX[name][0])
+
+
 ## A sound at a world position. pitch_var: random pitch spread (+-).
 static func play(name: String, pos: Vector3, volume_db := 0.0, pitch_var := 0.06, parent: Node = null) -> AudioStreamPlayer3D:
 	if not _ok():
@@ -389,12 +395,17 @@ static func play(name: String, pos: Vector3, volume_db := 0.0, pitch_var := 0.06
 	var m: Array = MIX.get(name, [0.0, 60.0])
 	var p := AudioStreamPlayer3D.new()
 	p.stream = s
-	var busy: int = _voices.get(name, []).filter(func(x): return is_instance_valid(x) and x.playing).size()
+	# Only those about as loud as this one, at the ear, or louder: faint far shots do not
+	# push down the one beside you (vision 29 Dec).
+	var ear0 = Ear.at(root)
+	var raw: float = minf(m[0] + volume_db + (0.0 if ear0 == null else linear_to_db(m[1] / maxf((ear0 as Vector3).distance_to(pos), 0.1))), _cap(name))
+	var busy: int = _voices.get(name, []).filter(func(x): return is_instance_valid(x) and x.playing and float(x.get_meta("raw", 0.0)) >= raw - AS_LOUD).size()
+	p.set_meta("raw", raw)
 	p.volume_db = m[0] + volume_db - 2.5 * log(1.0 + busy) / log(2.0)   # same-sound pile-up ducks
 	p.unit_size = m[1]
 	if lean:
 		p.panning_strength = LEAN
-	p.max_db = -2.0 if not name.begins_with("death_bam") else 3.0 + m[0]   # close-up cap: however close a fight gets, ordinary shots and hits stop growing here, so the ship death stays clearly the biggest event (vision); the BAMs keep their size steps
+	p.max_db = _cap(name)   # close-up cap: however close a fight gets, ordinary shots and hits stop growing here, so the ship death stays clearly the biggest event (vision); the BAMs keep their size steps
 	p.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
 	p.pitch_scale = 1.0 + randf_range(-pitch_var, pitch_var)
 	p.doppler_tracking = AudioStreamPlayer3D.DOPPLER_TRACKING_DISABLED

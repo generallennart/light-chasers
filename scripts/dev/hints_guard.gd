@@ -8129,6 +8129,18 @@ func _near_voice() -> String:
 		print("[near voice] %s: the near one of thirteen kept %s; of six near ones %d are left, a far one %.0f dB, a close one heard %s" % [snd, kept, left, far.volume_db, close in Sfx._voices[snd]])
 		if not kept or left != Sfx.MAX_VOICES - 1 or far.volume_db > -70.0 or not close in Sfx._voices[snd]:
 			bad += "%s: near kept %s, %d of six left, far %.0f; " % [snd, kept, left, far.volume_db]
+	# Faint far ones do not push the near one down, equal ones still do.
+	for snd: String in ["cannon_fire_m", "missile_launch_m"]:
+		Sfx._voices.erase(snd)
+		var alone: float = Sfx.play(snd, ear + Vector3(40, 0, 0)).volume_db
+		Sfx._voices.erase(snd)
+		for k in 4:
+			Sfx.play(snd, ear + Vector3(0, 0, 1200))
+		var after: float = Sfx.play(snd, ear + Vector3(40, 0, 0)).volume_db
+		var second: float = Sfx.play(snd, ear + Vector3(40, 0, 0)).volume_db
+		print("[near voice] %s after four far ones: %.1f dB, a second near one %.1f dB" % [snd, after - alone, second - alone])
+		if absf(after - alone) > 0.1 or absf(second - alone + 2.5) > 0.1:
+			bad += "%s starts %.1f dB softer for far ones, %.1f for a near one; " % [snd, after - alone, second - alone]
 	# Hits through our own hull set their level after they start.
 	Sfx._voices.erase("hit_hull")
 	for k in 8:
