@@ -99,7 +99,7 @@ static func why(ship: Node, seat: String) -> String:
 	var aim := Gunnery.seat_aim(ship, seat)
 	var said := ""
 	for i in guns:
-		if VolleyBar.dry_word(ship, i) != "" or ShipSystems.off_secs(ship, i) > 0:
+		if VolleyBar.dry_word(ship, i) != "" or ShipSystems.off_secs(ship, i) > 0 or not ship.is_online(i):
 			continue
 		var no := Gunnery.can_bear(ship, i, Gunnery.fire_dir(ship, i, aim))
 		if no == "" and Warhead.armed(ship, i) and ship.doors_part == i and ship.doors_bow in [Warhead.CLOSE, Warhead.NO_WAY]:

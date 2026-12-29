@@ -4317,6 +4317,10 @@ func _guns_off() -> String:
 	await _snap("guns_off")
 	print("[hints] pilot's guns off: '%s'" % bar.head_now)
 	var out := "" if bar.head_now == "GUNS OFF: TOO FEW CREW" else "the pilot's guns are off and the bar reads '%s'" % bar.head_now
+	var dry: int = RefusedShot.refused
+	RefusedShot.press(_me, "helm")
+	if out == "" and RefusedShot.refused != dry + 1:
+		out = "the pilot's guns are off, and a click at them is not refused"
 	_hold = Callable()
 	await _leave(was)
 	return out
@@ -6605,6 +6609,40 @@ func _no_command() -> String:
 	await _snap("nocommand_off")
 	if not "Go there" in str(bar.no_command_lines(own)) or not "COMMAND DECK is BROKEN" in own.offline_note("gun1"):
 		return "a broken command deck: '%s', at a gun '%s'" % [bar.no_command_lines(own), own.offline_note("gun1")]
+	# A person at a gun fires it without a command deck (the rule of every ship): the
+	# key says so, and it is true at the seat.
+	var key: String = str(_ctl.walk_info.get("acts", []).map(func(a): return str(a[1])).filter(func(t): return t.begins_with("MAN GUN")))
+	print("NO COMMAND key: ", key, " all: ", _ctl.walk_info.get("acts", []))
+	if not "MAN GUN 1, all 3 guns fire while you sit there" in key or "NO COMMAND" in str(_ctl.walk_info.get("acts", [])):
+		return "beside GUN 1, two of its three guns off, the rows read %s" % [_ctl.walk_info.get("acts", [])]
+	for seat: String in ["gun1", "gun3"]:
+		arena._put_in_seat(1, own.ship_id, seat)
+		arena._sync_crew.rpc(arena.crew)
+		await _wait(5.0)
+		var no: String = RefusedShot.VolleyBar.seat_out(own, seat)
+		var head: String = _ctl._volley_bar.head_now
+		var was_told: int = RefusedShot.refused
+		RefusedShot.press(own, seat)
+		print("NO COMMAND seat ", seat, ": out '", no, "', head '", head, "', note '", _ctl._volley_bar.note_now, "', dry clicks ", RefusedShot.refused - was_told, " why '", RefusedShot.why(own, seat), "'")
+		await _snap("nocommand_" + seat)
+		if no != "" or "NO COMMAND" in head or RefusedShot.refused != was_told or range(own.types.size()).any(func(i): return own.seat_of[i] == seat and not own.is_online(i)):
+			return "at %s: seat out '%s', the bar reads '%s', %d dry clicks" % [seat, no, head, RefusedShot.refused - was_told]
+	arena._put_on_foot(1, own.ship_id, ShipInterior.tile_center(ShipInterior.nearest_walkable(own, ShipInterior.seat_tile(own, "gun3"))))
+	arena._sync_crew.rpc(arena.crew)
+	# Lost for good: nobody is sent there.
+	if own.lost.size() < own.types.size():
+		own.lost.resize(own.types.size())
+	own.ghost[deck] = 1
+	own.lost[deck] = 1
+	await _wait(3.0)
+	print("NO COMMAND lost: ", bar.no_command_lines(own), " ", own.offline_note("gun1"), " row ", row.call("helm").get("word", ""), " ", _ctl.walk_info.get("acts", []))
+	await _snap("nocommand_lost")
+	var lost_said: String = str(bar.no_command_lines(own))
+	var lost_key: String = str(_ctl.walk_info.get("acts", []))
+	own.ghost[deck] = 0
+	own.lost[deck] = 0
+	if not "is LOST" in lost_said or "Go there" in lost_said or not "MAN GUN 3, it fires while you sit at it" in lost_key:
+		return "the deck is lost for good: %s, beside GUN 3 %s" % [lost_said, lost_key]
 	dead[desk] = true
 	await _wait(2.0)
 	if bar.no_command_lines(own).size() != 1 or HelmLines.staying(own) != "":

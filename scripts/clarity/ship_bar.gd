@@ -2635,6 +2635,8 @@ func _sys_lines(g: Dictionary) -> Array:
 				Color("f0c080") if g.sun == 1 else Color("ff8a3d")])
 	if g.off > g.zap and HelmLines.no_command(_ship):
 		out.append_array(no_command_lines(_ship))
+		if g.has("seat") and HelmLines.fires_by_hand(_ship, g.seat) != "":
+			out.append(["Sit at it: " + ("it fires" if n == 1 else "all its guns fire") + " while you are there", PALE])
 	elif g.off > 0:
 		var cure: String = {"NO PILOT": "nobody in the %s" % Clarity.brain_word(_ship)}.get("NO PILOT" if not _ship.helm_manned else g.why, "not enough crew aboard (Command Points)")
 		var brain: int = _ship.lost_brain() if _ship.helm_manned else -1
