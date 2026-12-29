@@ -10,6 +10,7 @@ extends Node
 ##   core-60, theirs-60 (the same: a Core is taken with 75 s left, ours or theirs; --no-shots: without the guns),
 ##   rock (--lab-start=shattered: a run into standing rock, slower, still, on foot), broken (--lab-start=shattered: up to a half, between them; --fight: guns, a cloak, --bare: without the place),
 ##   horns (as load: the last warning beside the other alarms and the winners' horn), dry (as load: the guns of your station run empty), knock (as load: a friend asks for our station), beam (as load: a tractor takes us again and again),
+##   disc (--my-ship and --enemy-ship=Sawfish: a saw arm is shot off, its disc sails away; --fight),
 ##   bears (as load, --enemy-ship: a gunner on foot, their gun bears again; --fight),
 ##   alarms (as load, --enemy-ship: fire, hole, reactor, low energy, then their ship; --fight),
 ##   end-out (the same with --teams=4: your team is out first, then the others until one has won),
@@ -366,6 +367,21 @@ func _go() -> void:
 					await _wait(1.0)
 					_say("the station says '%s', of %d guns" % [preload("res://scripts/clarity/volley_bar.gd").seat_out(_s, seat), range(_s.types.size()).filter(func(i): return ControlLinks.gun_seat(_s, i, _s.control_guns) == seat and Defs.MODULES[_s.types[i]].has("weapon")).size()])
 					await _wait(2.0)
+		"disc":   # a saw's arm is shot off twice: 40 m from us, then 15 m; then our own
+			if "--fight" in OS.get_cmdline_user_args():
+				_shots()
+			var foe: Node3D = arena.ships.values().filter(func(t): return t.team != _s.team)[0]
+			for who: Array in [[foe, 60.0], [foe, 30.0], [_s, 200.0]]:
+				var saw: int = Array(who[0].types).find("saw")
+				if saw < 0:
+					_say("no saw on %s" % who[0].name)
+					continue
+				foe.global_position = _s.global_position + _s.global_basis * Vector3(who[1], 0, 0)
+				who[0].set_module_hp(saw, who[0].max_hp[saw])
+				await _wait(3.0)
+				_say("a saw's arm is shot off, %s" % ("our own" if who[0] == _s else "%d m away" % who[1]))
+				who[0].set_module_hp(saw, 0.0)
+				await _wait(4.0)
 		"bears":
 			if "--fight" in OS.get_cmdline_user_args():
 				_shots()

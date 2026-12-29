@@ -1081,3 +1081,6 @@ out("deal_done", [[L(S("Big Cardboard Box Impact_ 02"), start=0.24, dur=0.4, hp=
 out("ship_bell", [[L(F("v22", 353233), start=0.08, dur=2.6, pitch=0.6, hp=220, fout=1.2, snap=True)]], tilt=(0.5, 0.5))
 # Your shield is back: a real switch closes and the current behind it holds.
 out("shield_back", [[L(S("Electric, Switch ON OFF, power, turn-on, medium frequency"), start=0.08, dur=1.1, pitch=1.45, hp=220, sat=6, fout=0.45, snap=True, env=[(0, 0.35), (0.07, 0.35), (0.16, 1.0), (1.1, 1.0)])]], tilt=(0.5, 0.5))
+# ==== after v0.21: a saw's arm is shot off (28 Dec, specs/saw-look-plan.md) ==========================
+# Its disc comes off the axle and sails away: metal lets go (a hubcap), and the free saw's own whirr falls and thins out.
+out("saw_disc_off", [[L(S("EFX INT Metal Impact Hubcap Rolling Ring Out 03 C"), dur=0.5, pitch=p, hp=220, fout=0.35, sat=6, snap=True), L(F("dg", 512992), start=15.0, at=0.06, dur=1.5, glide=(0.95, 0.32), hp=250, gain=-3, env=[(0, 1.0), (0.5, 0.9), (1.5, 0.15)], fin=0.02, fout=0.4, notch=(398.0,))] for p in (1.0, 0.92)], tilt=(0.4, 0.5), peak=-3.0)
