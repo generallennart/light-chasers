@@ -7,7 +7,7 @@ extends MultiMeshInstance3D
 ## a dot like a star; steady; on exactly while that gun can fire. One mesh, one draw.
 
 const POLL := 0.2   # s
-const PULL := 2.0   # m a lamp stands out of its gun, towards who looks
+const PULL := 1.2   # m a lamp stands out of its gun, towards who looks
 
 static var _shader: Shader = preload("res://assets/shaders/gun_lamps.gdshader")
 

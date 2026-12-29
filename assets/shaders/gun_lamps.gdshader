@@ -5,9 +5,9 @@
 shader_type spatial;
 render_mode unshaded, cull_disabled, skip_vertex_transform, shadows_disabled, depth_draw_never;
 
-uniform float pull = 2.0;
+uniform float pull = 1.2;
 const vec3 PALE = vec3(0.80, 0.87, 0.92);
-const vec2 LAMP = vec2(1.1, 0.34);   // m, half its length and height
+const vec2 LAMP = vec2(0.45, 0.12);   // m, half its length and height
 const vec2 LEAST = vec2(3.6, 1.3);   // pixels, the same
 
 varying flat float ratio;   // length by height
