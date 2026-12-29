@@ -12,6 +12,7 @@ const GUN := "laser_heavy"        # the part; its "tracks" are the classes that 
 const SHELL := "laser_shell"      # what it fires at battle stations
 const BOLT := "laser_plain"       # what a person's gun goes on with after them
 const SHELLS := 16                # volleys ready in each gun: 80 s
+const SMALL := 0.5                # what a hard shell does to a ship smaller than a frigate. With 1.0 three Rangers lost the first in the shells' 80 s in 6 of 9 raids by hand, and none of those opened (controls, 29 Dec)
 const SLOW := 16.0                # charges per volley once they are gone: the odd shell
 const STAY := 20.0                # s until it stands down after the last big ship left
 const REFILL := 5.0               # s per volley put back while nobody big is near
@@ -132,6 +133,19 @@ static func big_near(base: Node, arena: Node) -> Array:
 		return s.alive and s.team != base.team and str(s.design.get("class", "")) in Defs.WEAPONS[GUN].tracks \
 				and arena.same_space(base, s) and s.global_position.distance_to(base.global_position) <= reach() \
 				and (not knows or arena.Bot.sees(base, s, arena)))   # else its shutters gave a cloaked frigate away (vision, 29 Dec)
+
+
+static var _soft := {}
+
+## The weapon as this ship feels it: a hard shell is made for thick hulls and does half
+## to a ship smaller than a frigate, whoever fires it (vision, 29 Dec).
+static func against(w: String, s: Node) -> Dictionary:
+	if w != SHELL or str(s.design.get("class", "")) in Defs.WEAPONS[GUN].tracks or s.design.get("base", false):
+		return Defs.WEAPONS[w]
+	if _soft.is_empty():
+		_soft = Defs.WEAPONS[SHELL].duplicate()
+		_soft.damage *= SMALL
+	return _soft
 
 
 ## How much a roof gun's shells stray: past HAND_REACH they fly at the ship, not at the

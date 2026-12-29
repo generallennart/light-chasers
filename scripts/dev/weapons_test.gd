@@ -1487,6 +1487,23 @@ func _stations_check() -> void:
 	_check(marked == [true, -1] and places.size() >= 3 and places.values().all(func(v): return v) and words == BattleStations.SMALL_WORDS,
 		"no part of a small ship can be marked at an Outpost's guns, every volley goes to another place on its hull (%s, %s, %s)" % [marked, places, words])
 	_check(big_mark == edge and to_part < 0.005, "a frigate's part they hit as marked (%s, %s)" % [big_mark, to_part])
+	var bite := []   # one hard shell in the open hull of each
+	for hit_ship in [small, big]:
+		for arc in hit_ship.shield_arc_hp.size():
+			hit_ship.shield_arc_hp[arc] = 0.0
+		var hull0: Array = Array(hit_ship.hp)
+		var aim_at: Vector3 = hit_ship.global_transform * hit_ship.cell_pos(hit_ship.types.find("bridge"))
+		arena.fire(op, BattleStations.SHELL, aim_at + Vector3(0, 40, 0), Vector3(0, -480, 0))
+		for f in 20:
+			await _frames(1)
+			for arc in hit_ship.shield_arc_hp.size():
+				hit_ship.shield_arc_hp[arc] = 0.0
+		var lost0 := 0.0
+		for i in hull0.size():
+			lost0 += maxf(0.0, hull0[i] - hit_ship.hp[i])
+			hit_ship.hp[i] = hull0[i]
+		bite.append(snappedf(lost0, 0.1))
+	_check(bite[0] > 0.0 and is_equal_approx(bite[1], Defs.WEAPONS.laser_shell.damage) and bite[0] < bite[1] * 0.75, "a hard shell does half to a small ship, all to a frigate (%s)" % [bite])
 	op.hp[roof[0]] = 0.0   # one shot out: the same seat goes on with the other, there is no second to run to
 	_check(ShipInterior.seat_part(op, op.seat_of[roof[0]]) == roof[1] and op.seat_of.count(op.seat_of[roof[0]]) == 2, "both roof guns are one seat, it goes on with the one that is left")
 	op.hp[roof[0]] = op.max_hp[roof[0]]

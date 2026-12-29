@@ -5977,6 +5977,7 @@ func _step_projectiles(delta: float) -> void:
 			# ship that fired is safe (its guns cannot shoot through it).
 			if not (s.alive or s.wreck >= 0.0) or not _shot_in(p, s) or s.ship_id == p.owner or (s.team == p.team and s.wreck < 0.0 and not Gunnery.friendly_fire()):
 				continue
+			w = BattleStations.against(p.weapon, s)
 			var closest := Geometry3D.get_closest_point_to_segment(s.global_position, from, to)
 			var dist := closest.distance_to(s.global_position)
 			var sb: Array = shields_met(s, from, to, w, delta) if dist <= s.shield_radius() + s.velocity.length() * delta else []
