@@ -2748,6 +2748,16 @@ func _sorted_ship_ids() -> Array:
 	return ids
 
 
+## At a gun seat: the load that stands ready goes into the empty gun (ReadyLoads).
+@rpc("any_peer", "call_local", "reliable")
+func load_ready(ship_id: int) -> void:
+	var peer := _actor() if multiplayer.is_server() else 0
+	var s = ships.get(ship_id)
+	if not crew.has(peer) or s == null or crew[peer].ship != ship_id or crew[peer].seat in ["", "helm"] or crew[peer].dead > 0.0 or ShipSystems.stunned(s, crew[peer].seat):
+		return
+	ReadyLoads.load_in(s, crew[peer].seat)
+
+
 ## call_local: the host (and offline/solo play) uses the same rpc_id(1, ...)
 ## path from the yard panels as clients do (QA r6: host could not take a spare).
 @rpc("any_peer", "call_local", "reliable")
@@ -3254,9 +3264,9 @@ func use_item(ship_id: int, delta: float, first: bool) -> void:
 			if s.types[i] == "vault" and Interior.in_reach(s, local, i) \
 					and (s.team != c.team or Interior.use_action(s, local, c, crew, peer).is_empty()) and match_rules.boarder_work(peer, s, i, delta):
 				return
-	if not Hulk.ours(s, c.team):
+	var a: Dictionary = Interior.use_action(s, local, c, crew, peer) if Hulk.ours(s, c.team) else ReadyLoads.spoil(s, local)
+	if a.is_empty() and not Hulk.ours(s, c.team):
 		return
-	var a: Dictionary = Interior.use_action(s, local, c, crew, peer)
 	if a.is_empty() or a.module < 0:
 		if c.get("carry", 0) > 0 and (first or _pickup.has(peer)):
 			# "use_lost": a plug hold had started, then the offer went away.
@@ -3311,6 +3321,19 @@ func use_item(ship_id: int, delta: float, first: bool) -> void:
 				c.carry = maxi(0, int(c.get("carry", 0)) - 1)
 		"drone_back":
 			BayDrones.call_back(s, m)
+		"set_ready":
+			var held: Dictionary = c.get("item", {})
+			var put := ReadyLoads.put(s, m, 1 if int(c.get("carry", 0)) > 0 else int(held.get("n", 0)))
+			if put < 1:
+				return
+			if int(c.get("carry", 0)) > 0:
+				c.carry = int(c.carry) - 1
+			else:
+				c["item"] = {} if int(held.n) <= put else {"kind": held.kind, "n": held.n - put}
+			log_event("load_ready", {"peer": peer, "gun": m, "n": put})
+		"spoil_ready":
+			ReadyLoads.throw_out(s, m)
+			log_event("load_spoiled", {"peer": peer, "gun": m})
 		"put_ext":
 			c["item"] = {}
 		"econ_take":

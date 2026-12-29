@@ -1170,6 +1170,8 @@ func _build_sync() -> void:
 			":ion_bytes", ":stun_bytes", ":hacks", ":jump_charge", ":jump_note", ":jump_kind", ":cruise", ":cruise_state", ":boosting", ":shift_boost", ":boost_rest", ":stowed", ":saws", ":cloak", ":cloak_t", ":cloak_seen", ":cloak_by", ":cloak_lock", ":tractor_on", ":tractor_push", ":tractor_mod", ":hook_on", ":hook_mod", ":hook_len", ":reeling", ":hook_strain", ":shield_heat", ":shield_heat_arc", ":array_on", ":array_mod",
 			":array_heat", ":doors_part", ":doors_t", ":doors_bow", ":seed_part", ":seed_t", ":array_locked", ":array_end", ":battle_left", ":loading_in", ":system", ":drones_down", ":wreck", ":charge_hold", ":wind", ":charges_off", ":house_drones", ":drone_rack", ":bot_out", ":shots_saved", ":crew_drones", ":drones_lost", ":hand_seats", ":crew_jobs", ":hand_foe", ":bots_left", ":manned_seats", ":helm_empty_for", ":auto_state", ":auto_lost", ":auto_name", ":crew_hp", ":crew_back"]:
 		cfg.add_property(NodePath("." + p))
+	cfg.add_property(NodePath(".:ready_loads"))   # rarely changes: not in every packet
+	cfg.property_set_replication_mode(NodePath(".:ready_loads"), SceneReplicationConfig.REPLICATION_MODE_ON_CHANGE)
 	sync.replication_config = cfg
 	sync.replication_interval = 1.0 / 30.0
 	add_child(sync)
@@ -1533,6 +1535,8 @@ func simulate(delta: float, arena: Node) -> void:
 	var helm: Dictionary = inputs.get("helm", {})
 	if ShipSystems.stunned(self, "helm"):
 		helm = {}
+	if not ready_loads.is_empty():
+		ReadyLoads.step(self, delta)
 	_step_boost(helm, delta, arena)
 	var mass := float(total_cells)
 	var thrusters := turn_thrusters()
@@ -2154,6 +2158,8 @@ var crew_drones := -1
 var drones_lost := 0
 var hand_seats := PackedStringArray()
 var crew_jobs := PackedStringArray()
+var ready_loads := {}   # synced: gun -> [batteries or rounds beside it, being put in now] (ReadyLoads)
+var ready_t := {}       # host: gun -> seconds of that
 var crew_hp := PackedByteArray()   # health of each in percent, 0 = dead
 var crew_back := -1                # s until the next dead one is back, -1 = nothing counts
 var crew_sits: Array = []   # host: the gun each of them sits at, "" = on its feet

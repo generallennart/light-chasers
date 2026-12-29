@@ -2049,6 +2049,12 @@ func _unhandled_input(event: InputEvent) -> void:
 			_lock_target()
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT and _my().get("seat", "") == "helm":
 		_pilot_toggle_lock()
+	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == ReadyLoads.KEY and ReadyLoads.on() and not _my().get("seat", "") in ["", "helm"]:
+		var own = arena.ships.get(_my().get("ship", 0))
+		if own != null and not ReadyLoads.waiting(own, _my().seat).is_empty():
+			_call("load_ready", [own.ship_id])
+		elif own != null:
+			RefusedShot._refuse()
 	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_R and _my().get("seat", "") == "helm":
 		_face_raw = Vector3.ZERO
 		stance_face = 1
@@ -3455,8 +3461,8 @@ func _crew_action(ship: Node, target: int, delta: float) -> Dictionary:
 	# over Defs.CAPTURE_HOLD (the host decides; this only shows it).
 	# (Taking a ship shows on the big plate only: capture_hud, vision r2.)
 	var friendly: bool = Hulk.ours(ship, int(me.get("team", -1)))
-	if key_down(Keybinds.key("use")) and friendly:
-		var use: Dictionary = Interior.use_action(ship, _walk_pos, me, arena.crew, multiplayer.get_unique_id())
+	if key_down(Keybinds.key("use")) and (friendly or not ReadyLoads.spoil(ship, _walk_pos).is_empty()):
+		var use: Dictionary = Interior.use_action(ship, _walk_pos, me, arena.crew, multiplayer.get_unique_id()) if friendly else ReadyLoads.spoil(ship, _walk_pos)
 		var need: float = use.get("time", 0.0)
 		if need > 0.0:
 			var key := "%s:%d" % [use.do, use.module]
@@ -3465,7 +3471,7 @@ func _crew_action(ship: Node, target: int, delta: float) -> Dictionary:
 				_hold_t = 0.0
 			_hold_t += delta
 			var what: String = Interior.part_name(ship.types[use.module])
-			var lbl: String = {"take_cell": "TAKING A BATTERY", "plug": "CHARGING THE " + what, "econ_take": "TAKING", "econ_put": "LOADING THE " + what, "shut_down": "SHUTTING DOWN THE " + Hulk.source(ship), "drone_start": "STARTING THE DRONE", "drone_back": "CALLING IT BACK"}.get(use.do, "USING")
+			var lbl: String = {"take_cell": "TAKING A BATTERY", "plug": "CHARGING THE " + what, "econ_take": "TAKING", "econ_put": "LOADING THE " + what, "shut_down": "SHUTTING DOWN THE " + Hulk.source(ship), "drone_start": "STARTING THE DRONE", "drone_back": "CALLING IT BACK", "set_ready": "SETTING IT DOWN", "spoil_ready": "THROWING IT OUT"}.get(use.do, "USING")
 			var kind := "energy" if use.do in ["take_cell", "plug"] else "ammo"
 			return {"frac": _hold_t / need, "label": lbl, "kind": kind}
 	if key_down(Keybinds.key("use")) and arena.match_rules and (not friendly or Interior.use_action(ship, _walk_pos, me, arena.crew, multiplayer.get_unique_id()).is_empty()) \
@@ -3823,7 +3829,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 			and Hazards.at_hand(ship, _walk_pos, _face_yaw).get("kind", "") != "fire":   # else its own row says it
 		# {fix} does another job out of the fire's reach (QA r54: it built the armour).
 		lines.append("EXTINGUISHER in hand: " + ("go to the fire" if not ship.fires.is_empty() else "{use} at its cabinet puts it back"))
-	var use: Dictionary = Interior.use_action(ship, _walk_pos, me, arena.crew, multiplayer.get_unique_id()) if friendly else {}
+	var use: Dictionary = Interior.use_action(ship, _walk_pos, me, arena.crew, multiplayer.get_unique_id()) if friendly else ReadyLoads.spoil(ship, _walk_pos)
 	# Flight School: a step may hush prompts that would contradict its card.
 	# "do@family" hushes it only at that kind of part ("econ_put@cargo").
 	if not use.is_empty() and arena.tutorial:

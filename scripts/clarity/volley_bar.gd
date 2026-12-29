@@ -670,6 +670,11 @@ func _draw() -> void:
 		else:
 			draw_string_outline(_font, r.position + Vector2(6, 20), nm, HORIZONTAL_ALIGNMENT_LEFT, room, 13, 4, Color(0.02, 0.03, 0.06, 0.95 if alive else 0.5))
 			draw_string(_font, r.position + Vector2(6, 20), nm, HORIZONTAL_ALIGNMENT_LEFT, room, 13, Color(1, 1, 1, 0.95 if alive else 0.5))
+	for k in guns.size():   # a load that stands ready beside a gun: a small box on its tile's lower edge
+		if ReadyLoads.held(ship, guns[k]) > 0:
+			var spare := Rect2(k * (sw + gap) + sw - 22.0, bar.end.y - 4.0, 16.0, 8.0)
+			draw_rect(spare.grow(1.5), Color(0.02, 0.03, 0.06))
+			draw_rect(spare, READY)
 	var frame := Color(READY, 1.0 - 0.8 * _calm_a) if ready else Color(1, 1, 1, 0.25)
 	var flash := clampf(1.0 - _pulse_t / 0.5, 0.0, 1.0) * clampf(_pulse_t / READY_FADE, 0.0, 1.0)
 	draw_rect(bar.grow(3), frame, false, 2.0 + 2.0 * flash)
@@ -762,6 +767,9 @@ func _draw() -> void:
 		head = ""
 	if no_shot:
 		head = idle.line
+	if not ship.ready_loads.is_empty() and dazed <= 0.0 and not ReadyLoads.waiting(ship, seat).is_empty():
+		var put: Array = ReadyLoads.waiting(ship, seat)
+		head = "%s EMPTY: [%s] put in the %s beside it" % ["GUN" if put.size() == 1 else "GUNS", Keybinds.key_name(ReadyLoads.KEY), ReadyLoads.word(ship, put[0])]
 	_calm = quiet and head == ""
 	head_now = head
 	if head.contains("["):
@@ -1080,6 +1088,8 @@ static func dry_word(ship: Node, g: int) -> String:
 		return ""
 	if Supply.is_warhead(ship.types[g]):
 		return "NO WARHEAD"
+	if ReadyLoads.loading(ship, g):
+		return "LOADING"
 	return "NO " + Supply.store_word(ship.types[g]).to_upper()
 
 

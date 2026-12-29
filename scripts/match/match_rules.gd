@@ -3069,6 +3069,16 @@ func run_vault_bench(spec: String) -> void:
 			hover = Vector3(0, sin(deg_to_rad(hv[1])), cos(deg_to_rad(hv[1]))) * hv[0]
 			if hv.size() == 3:   # X:Y:Z, metres in the base's own directions (right, up, behind)
 				hover = Vector3(hv[0], hv[1], hv[2])
+	# --vault-ready: a load stands ready beside every gun with a seat when the raid
+	# starts, and whoever sits there puts it in the moment the gun is empty.
+	var ready := "--vault-ready" in OS.get_cmdline_user_args()
+	var loads := [0, 0]   # set down, put in
+	if ready:
+		Net.settings["ready_loads"] = true
+		for id in ids:
+			var rs = arena.ships[id]
+			for i in rs.types.size():
+				loads[0] += int(ReadyLoads.put(rs, i, 99) > 0)
 	var last_log := 0.0
 	var notes := []   # when the human's ship lost something that matters
 	var aimed := {}   # what the base's crew declared as its target
@@ -3106,6 +3116,15 @@ func run_vault_bench(spec: String) -> void:
 					if human.health_fraction() < q and not hurt.has(q):
 						hurt[q] = clock - t0
 						notes.append("HULL<%d%% %.0f s" % [q * 100, clock - t0])
+		if ready:
+			for id in ids:
+				var rs = arena.ships.get(id)
+				if rs != null and is_instance_valid(rs) and rs.alive:
+					for seat in rs.get_meta("dev_people", rs.seats()):
+						var n := ReadyLoads.waiting(rs, seat).size()
+						if n > 0 and ReadyLoads.load_in(rs, seat):
+							loads[1] += n
+							print("VAULT BENCH ready: %s puts %d in at %.0f s (%d of %d)" % [seat, n, clock - t0, loads[1], loads[0]])
 		if human and is_instance_valid(human) and clock - last_log > (10.0 if clock - t0 < 200.0 else 30.0) and is_instance_valid(b0):
 			last_log = clock
 			var sh := 0.0

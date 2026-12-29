@@ -49,6 +49,7 @@ var _fire_fx: Dictionary = {}        # Vector3i -> Node3D
 var _door_nodes: Dictionary = {}     # Vector4i -> MeshInstance3D
 var _breach_fx: Dictionary = {}      # Vector3i -> Node3D
 var _sever_fx: Dictionary = {}       # Vector3i -> Node3D (destroyed corridor: hole onto space)
+var _ready_props := {}               # gun -> the load that stands ready beside it (ReadyLoads)
 var _decks: Dictionary = {}          # deck -> Node3D (all geometry of that deck)
 ## Text shows only for the room you stand in (FTL: icons carry the meaning,
 ## words appear up close): [Label3D, [tiles it belongs to]].
@@ -763,6 +764,7 @@ static func use_action(s: Node, local: Vector3, c: Dictionary, crew: Dictionary,
 	var order := []
 	var broken_sink := -1
 	var bay := {}   # a drone bay that can only say why not
+	var beside := -1   # a full gun that takes this load beside it (ReadyLoads)
 	for i in s.cells.size():
 		if in_reach(s, local, i):
 			order.append([_reach_dist(s, local, i), i])
@@ -788,6 +790,8 @@ static func use_action(s: Node, local: Vector3, c: Dictionary, crew: Dictionary,
 				broken_sink = i
 			if ok and wants:
 				return {"do": "plug", "module": i, "hold": true, "time": quick * Defs.CELL_PLUG_TIME, "text": "Hold {use}: plug a battery into the %s" % module_label(t).get_slice("\n", 0)}
+			if beside < 0 and ReadyLoads.room(s, i) > 0 and Supply.kind(s.types[i]) == "energy":
+				beside = i
 			# Arms not full: more batteries from the reactor (G answer 9).
 			if not arms_full and t == "reactor" and ok and (s.cell_source_ready(i) if s.has_method("cell_source_ready") else true):
 				return {"do": "take_cell", "module": i, "hold": true, "time": quick * Defs.CELL_PICKUP_TIME, "text": "Hold {use}: take another BATTERY (%d / %d)" % [int(c.get("carry", 0)), Skill.arms(c)]}
@@ -808,6 +812,8 @@ static func use_action(s: Node, local: Vector3, c: Dictionary, crew: Dictionary,
 				if holding == FabGear.PLATE and t in ["armor", "spikes"]:
 					return {"do": "econ_put", "module": i, "hold": true, "time": quick * Defs.ITEM_LOAD_TIME, "text": "Hold {use}: bolt the Neutronium plate onto this ARMOUR (%d of %d on this ship)" % [FabGear.plates(s) + 1, FabGear.MAX_PLATES]}
 				return {"do": "econ_put", "module": i, "hold": true, "time": quick * Defs.ITEM_LOAD_TIME, "text": "Hold {use}: load the %s into the %s" % [Items.label(holding), module_label(t).get_slice("\n", 0)]}
+			if beside < 0 and ReadyLoads.room(s, i) > 0 and Supply.ammo_kind(s.types[i]) == holding:
+				beside = i
 			# More of the same kind fits in the arms (G answer 9).
 			if econ and econ.can_pick_up(s, i) == holding and econ.has_method("can_take_more") and econ.can_take_more(peer, holding):
 				return {"do": "econ_take", "module": i, "hold": true, "time": quick * Defs.ITEM_TAKE_TIME, "text": "Hold {use}: take more %s" % Items.label(holding)}
@@ -822,6 +828,8 @@ static func use_action(s: Node, local: Vector3, c: Dictionary, crew: Dictionary,
 			return {"do": "econ_take", "module": i, "hold": true, "time": quick * Defs.ITEM_TAKE_TIME, "text": "Hold {use}: take %s from the %s" % [Items.label(kind), module_label(t).get_slice("\n", 0)]}
 	if not bay.is_empty():
 		return bay
+	if beside >= 0:
+		return {"do": "set_ready", "module": beside, "hold": true, "time": quick * (Defs.CELL_PLUG_TIME if carrying else Defs.ITEM_LOAD_TIME), "text": "Hold {use}: this gun is full, set the %s down READY beside it" % ReadyLoads.word(s, beside)}
 	if carrying and broken_sink >= 0:
 		# QA r4: a broken part takes no battery; say why instead of the
 		# generic "walk to ..." line.
@@ -2567,6 +2575,8 @@ func _process(delta: float) -> void:
 	if not is_visible_in_tree():
 		return
 	_follow_bar_pointer()
+	if not ship.ready_loads.is_empty() or not _ready_props.is_empty():
+		ReadyLoads.draw(self, ship, _ready_props)
 	_step_walls(delta)
 	var now := Time.get_ticks_msec() / 1000.0
 	var layout := tiles(ship)

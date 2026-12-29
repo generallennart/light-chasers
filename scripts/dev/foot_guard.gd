@@ -68,13 +68,129 @@ func _run() -> void:
 		_size = size
 		get_window().size = size
 		await _wait(0.3)
-		for part: Callable in [_one_name, _plate_at_once, _arrows, _over_tip, _way_out, _stays_chosen, _airless_helm, _never_deadly, _way_shut, _fetch_stands, _fetch_rounds, _nobody_flies, _one_order, _two_orders, _one_goal, _shares, _idle_gun, _sits_again, _boarder_down, _boarder_breaks, _ahead, _below, _health_line, _hunted, _rows, _free_gun, _true_ways]:   # the last breaks the ship
+		for part: Callable in [_one_name, _plate_at_once, _arrows, _over_tip, _way_out, _stays_chosen, _airless_helm, _never_deadly, _way_shut, _fetch_stands, _fetch_rounds, _nobody_flies, _one_order, _two_orders, _one_goal, _shares, _ready_load, _idle_gun, _sits_again, _boarder_down, _boarder_breaks, _ahead, _below, _health_line, _hunted, _rows, _free_gun, _true_ways]:   # the last breaks the ship
 			if part_only != "" and not String(part.get_method()) in part_only.split(","):
 				continue
 			if bad == "":
 				bad = await part.call()
 	print("FOOT GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
 	get_tree().quit(0 if bad == "" else 1)
+
+
+## A load set ready beside a full gun by hand, put in from the seat with one key when
+## the gun is empty, thrown out by a boarder; nobody else sets or uses one (vision,
+## 29 Dec, a trial: off unless the host switches it on).
+func _ready_load() -> String:
+	if _size.x != 1280:
+		return ""
+	var me: Dictionary = arena.crew[1]
+	var gun := -1
+	for i in _me.types.size():
+		if gun < 0 and str(_me.seat_of[i]).begins_with("gun") and Defs.MODULES[_me.types[i]].has("weapon") and Supply.kind(_me.types[i]) != "" and Defs.family(_me.types[i]) != "pd":
+			gun = i
+	if gun < 0:
+		return "no gun with a store aboard"
+	var seat: String = _me.seat_of[gun]
+	var ammo: bool = Supply.kind(_me.types[gun]) == "ammo"
+	var whole := int(Supply.capacity(_me.types[gun])) if ammo else 1
+	var give := func(n: int) -> void:
+		me.carry = 0 if ammo else n
+		me.item = {"kind": Supply.ammo_kind(_me.types[gun]), "n": float(n)} if ammo and n > 0 else {}
+		arena._sync_crew.rpc(arena.crew)
+	var hold := func(secs: float) -> void:
+		for k in ceili(secs / 0.05):
+			arena.use_item(_me.ship_id, 0.05, k == 0)
+	var at := ShipInterior.open_spot(_me, _me.cells[gun], ShipInterior.tile_center(_me.cells[gun]))
+	arena._put_on_foot(1, _me.ship_id, at)
+	ctl._walk_pos = at
+	arena.avatar_pos[1] = [_me.ship_id, at, 0.0]
+	me = arena.crew[1]
+	_me.store[gun] = _me.store_max[gun]
+	give.call(20 if ammo else 4)
+	# Off: a full gun takes nothing.
+	Net.settings.erase("ready_loads")
+	if not ReadyLoads.on() and ShipInterior.use_action(_me, at, me, arena.crew, 1).get("do", "") == "set_ready":
+		return "switched off, and a load can be set down"
+	Net.settings["ready_loads"] = true
+	var bad := ""
+	var act: Dictionary = ShipInterior.use_action(_me, at, me, arena.crew, 1)
+	print("[ready] at %s of %s: %s" % [_me.types[gun], seat, act])
+	await _wait(0.4)
+	await _snap("ready_offer")
+	if act.get("do", "") != "set_ready" or act.module != gun:
+		bad = "a full gun offers %s" % [act]
+	hold.call(2.5)   # held on: one load, never two
+	var left := int(me.item.get("n", 0)) if ammo else int(me.carry)
+	print("[ready] beside it %d of %d, in hand %d" % [ReadyLoads.held(_me, gun), whole, left])
+	if bad == "" and (ReadyLoads.held(_me, gun) != whole or left != (20 if ammo else 4) - whole):
+		bad = "beside the gun stand %d, in hand %d" % [ReadyLoads.held(_me, gun), left]
+	give.call(0)
+	await _wait(0.5)
+	await _snap("ready_stands")
+	var said := func() -> String: return str(ctl._volley_bar.head_now)
+	arena._put_in_seat(1, _me.ship_id, seat)
+	arena._sync_crew.rpc(arena.crew)
+	_foe.global_position = _me.global_position + Vector3(0, 0, -300)
+	await _wait(1.2)
+	await _snap("ready_full_gun")
+	if bad == "" and said.call().contains("put in"):
+		bad = "the gun is full and the seat says '%s'" % said.call()
+	var press := func() -> void:
+		for down in [true, false]:
+			var e := InputEventKey.new()
+			e.keycode = ReadyLoads.KEY
+			e.physical_keycode = ReadyLoads.KEY
+			e.pressed = down
+			Input.parse_input_event(e)
+			await _wait(0.05)
+	await press.call()
+	if bad == "" and ReadyLoads.loading(_me, gun):
+		bad = "a full gun is loaded"
+	_me.store[gun] = 0.0
+	await _wait(0.6)
+	await _snap("ready_empty_gun")
+	var head: String = said.call()
+	await press.call()
+	var t0: float = arena._time
+	await _wait(0.3)
+	await _snap("ready_loading")
+	var early: float = _me.store[gun]
+	var going := ReadyLoads.loading(_me, gun)
+	while ReadyLoads.held(_me, gun) > 0 and arena._time - t0 < 4.0:
+		await _wait(0.05)
+	print("[ready] empty: '%s', loading %s, in after %.1f s: store %.1f of %.1f" % [head, going, arena._time - t0, _me.store[gun], _me.store_max[gun]])
+	if bad == "" and (not head.contains("put in") or not going or early > 0.1 or arena._time - t0 < 1.2 or _me.store[gun] < _me.store_max[gun] - 0.1):
+		bad = "empty: '%s', loading %s, store %.1f after %.1f s" % [head, going, _me.store[gun], arena._time - t0]
+	# Nothing there: the dry click. A boarder throws one out; it goes with its gun.
+	_me.store[gun] = 0.0
+	await _wait(0.2)
+	var dry: int = RefusedShot.refused
+	await press.call()
+	if bad == "" and RefusedShot.refused != dry + 1:
+		bad = "no load there, and the key is silent"
+	_me.store[gun] = _me.store_max[gun]
+	ReadyLoads.put(_me, gun, whole)
+	var thief: Dictionary = ReadyLoads.spoil(_me, at)
+	if bad == "" and thief.get("do", "") != "spoil_ready":
+		bad = "a boarder beside it is offered %s" % [thief]
+	var team: int = me.team
+	arena._put_on_foot(1, _me.ship_id, at)
+	arena.avatar_pos[1] = [_me.ship_id, at, 0.0]
+	arena.crew[1].team = _foe.team
+	hold.call(1.3)
+	arena.crew[1].team = team
+	if bad == "" and ReadyLoads.held(_me, gun) != 0:
+		bad = "a boarder held USE and the load still stands"
+	ReadyLoads.put(_me, gun, whole)
+	var hp: float = _me.hp[gun]
+	_me.hp[gun] = 0.0
+	ReadyLoads.step(_me, 0.05)
+	_me.hp[gun] = hp
+	if bad == "" and ReadyLoads.held(_me, gun) != 0:
+		bad = "the gun is gone and its load still stands"
+	Net.settings.erase("ready_loads")
+	arena._sync_crew.rpc(arena.crew)
+	return bad
 
 
 ## A room has one name (vision, 24 Dec): the header, your chip and a boarder's in
