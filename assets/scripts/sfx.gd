@@ -111,7 +111,7 @@ static var _late: Dictionary = {}   # name -> its last takes, not to be played a
 ## under every main bus it can play on (CAT_BUSES), so its slider sits BEFORE
 ## the inside muffle and the ducks: those keep working whatever the sliders say.
 ## "master" is the Master bus.
-const CATEGORIES := [["combat", "Weapons & impacts"], ["space", "Space"], ["alerts", "Alerts"], ["crew", "Crew & inside"]]
+const CATEGORIES := [["combat", "Weapons & impacts"], ["space", "Space"], ["alerts", "Alerts"], ["crew", "Crew & inside"], ["hum", "Ship hum"]]
 const SETTINGS_PATH := "user://sound.cfg"
 ## Slider range (dB); at MUTE_DB or below a category is muted.
 const MIN_DB := -40.0
@@ -120,6 +120,12 @@ const MUTE_DB := -40.0
 ## Alerts and HUD warnings (Sfx.alert, Sfx.ui with these names).
 const ALERTS := ["closing", "ship_bell", "core_crack", "match_win", "match_lost", "low_air", "post_blow", "post_silent", "gate_seen", "base_blow", "sonar_ping", "ping", "hand_hit", "ship_ready", "alert_fire", "alert_breach", "alert_reactor", "alert_end", "low_energy", "alarm_hit_on_you", "rocket_rattle", "ui_volley_ready", "ui_lock",
 	"beam_tick", "field_off", "field_on", "echo_charge", "echo_flash", "blast_rise", "warhead_roar_loop", "warhead_roar_near_loop", "strange_near", "strange_near_loop", "strange_top_loop", "line_strain_loop", "shield_drain_loop", "mine_tick"]
+## Sounds that carry a count: each tells how long is left of something. Many are soft, so
+## while one is heard your own ship's bed makes room (vision 29 Dec, OwnShipSound).
+const COUNTS := ["sp_wake_count", "sp_warn_rise", "blast_rise", "echo_charge", "beam_tick", "mine_tick", "charge_tick", "charge_armed", "charge_loop",
+	"jump_tick", "jump_charge_loop", "warhead_doors_loop", "shield_drain_loop", "line_strain_loop"]
+const COUNT_HEARD := -55.0   # dB at the ear: softer, and it is too far off to count for you
+const COUNT_HOLD := 1500     # ms: from tick to tick
 ## Work is no fight, and space goes on sounding under it (WorkSound).
 const WORK := ["mine_rock_loop", "mine_metal_loop", "mine_piece", "bin_stone", "bin_metal", "hold_full",
 	"dock_out", "dock_in", "dock_work_loop", "yard_loop", "yard_done", "yard_lift",
@@ -127,7 +133,7 @@ const WORK := ["mine_rock_loop", "mine_metal_loop", "mine_piece", "bin_stone", "
 ## UI clicks and building sounds count as crew & interface.
 const CREW_EXTRA := ["shell_home", "drone_roll_loop", "player_step", "lock_off", "seat_knock", "crew_call", "gun_mount", "step_out", "step_in", "view_moves", "mate_step", "spill_knock", "mate_aboard", "crew_fall", "zoltan_burst", "crystal_close", "crystal_open", "airless_loop", "drone_break", "hand_shot", "hand_shot_drone", "wake_medbay", "wake_clone", "wake_tick", "take_throw", "take_drop", "door_bolt", "door_unbolt", "door_pry_loop", "tele_out", "tele_in", "pod_launch", "pod_land", "spike_hit", "hatch_force_loop", "eva_out", "eva_in", "ui_hover", "ui_back", "ui_click", "build_place", "build_remove", "build_invalid", "deal_done", "shield_back"]
 ## A short sound per category for the Settings test button.
-const TEST_SOUND := {"master": "explosion_small", "combat": "cannon_fire_m", "space": "sp_thunder", "alerts": "alert_fire", "crew": "door"}
+const TEST_SOUND := {"master": "explosion_small", "combat": "cannon_fire_m", "space": "sp_thunder", "alerts": "alert_fire", "crew": "door", "hum": "ship_hum_loop"}
 static var _vol: Dictionary = {}       # category or "master" -> dB
 static var _vol_loaded := false
 static var _preloaded := false
@@ -307,6 +313,22 @@ static func stream(name: String) -> AudioStream:
 	return take
 
 
+static var _counting: Array = []
+static var _count_ms := -100000
+
+static func _counts_on(name: String, p: Node) -> void:
+	if name in COUNTS:
+		_counting.append(p)
+
+
+## A sound that carries a count is heard now, or was a moment ago.
+static func counting() -> bool:
+	_counting = _counting.filter(func(p): return is_instance_valid(p) and p.is_inside_tree())
+	if _counting.any(func(p): return p.playing and _heard(p) > COUNT_HEARD):
+		_count_ms = Time.get_ticks_msec()
+	return Time.get_ticks_msec() - _count_ms < COUNT_HOLD
+
+
 static func _root() -> Node:
 	var tree := Engine.get_main_loop() as SceneTree
 	return tree.current_scene if tree and tree.current_scene else (tree.root if tree else null)
@@ -417,6 +439,7 @@ static func play(name: String, pos: Vector3, volume_db := 0.0, pitch_var := 0.06
 	if OS.has_environment("SFX_LOG"):
 		var ear = Ear.at(p)
 		print("SFX %.2f %s vol %.1f dist %d" % [Time.get_ticks_msec() / 1000.0, name, p.volume_db, int((ear as Vector3).distance_to(pos)) if ear != null else -1])
+	_counts_on(name, p)
 	# With all voices taken a far one never takes a near one's: it stays unheard. (A sound
 	# through the hull gets its own level after this, see set_hull, and is heard.)
 	var all: Array = _voices.get(name, []).filter(func(x): return is_instance_valid(x) and x.playing)
@@ -508,6 +531,7 @@ static func ui(name: String, volume_db := 0.0) -> AudioStreamPlayer:
 	p.finished.connect(p.queue_free)
 	p.play()
 	_track("ui:" + name, p)
+	_counts_on(name, p)
 	if OS.has_environment("SFX_LOG"):
 		print("SFX %.2f ui %s vol %.1f" % [Time.get_ticks_msec() / 1000.0, name, p.volume_db])
 	return p
@@ -718,6 +742,7 @@ static func loop(name: String, node: Node3D, volume_db := 0.0) -> AudioStreamPla
 	p.autoplay = true
 	p.bus = cat_bus(category(name), BUS_IN if name in INSIDE else BUS_OUT)
 	node.add_child(p)
+	_counts_on(name, p)
 	if OS.has_environment("SFX_LOG"):
 		print("SFX loop %s" % name)
 	return p
@@ -1147,11 +1172,14 @@ static func test_sound(cat: String) -> void:
 	var p := AudioStreamPlayer.new()
 	p.stream = s
 	p.volume_db = float(MIX.get(name, [-6.0])[0]) - 4.0
-	p.bus = cat_bus(category(name), BUS_IN if name in INSIDE or category(name) == "alerts" else BUS_OUT)
+	p.bus = cat_bus("hum", BUS_IN) if cat == "hum" else cat_bus(category(name), BUS_IN if name in INSIDE or category(name) == "alerts" else BUS_OUT)
 	root.add_child(p)
 	p.finished.connect(p.queue_free)
 	p.play()
 	_track("test:" + cat, p)
+	if name.ends_with("_loop"):   # it would never end
+		p.volume_db = OwnShipSound.HUM_SEAT
+		p.create_tween().tween_callback(_fade_out.bind(p, 0.5)).set_delay(3.0)
 
 
 static func _load_volumes() -> void:
@@ -1162,6 +1190,8 @@ static func _load_volumes() -> void:
 	if cf.load(SETTINGS_PATH) == OK:
 		for k in cf.get_section_keys("volume") if cf.has_section("volume") else []:
 			_vol[k] = clampf(float(cf.get_value("volume", k, 0.0)), MIN_DB, MAX_DB)
+	if _vol.has("crew") and not _vol.has("hum"):   # until v0.24 the hum went by that slider
+		_vol["hum"] = _vol["crew"]
 
 
 static func _apply_volumes() -> void:

@@ -65,7 +65,6 @@ var _sweep_done := -1
 var _turning: Dictionary = {}     # sys -> how far a seeded system had turned a tick ago
 var _woken: Dictionary = {}       # "sys:i" -> the flare (t0) that rang here
 var _count: AudioStreamPlayer3D = null
-static var star_counts := false      # a woken star's hum sounds: OwnShipSound makes room
 var _count_of := ""               # "sys:i:t0" of the count that sounds
 var _infall := [0.0, -9.0]        # [u, ticks s] while our ship falls past a horizon
 
@@ -119,7 +118,6 @@ func _process(delta: float) -> void:
 	if _t > 0.0:
 		return
 	_t = TICK
-	star_counts = false
 	var lp = _listener()
 	if lp == null:
 		return
@@ -349,7 +347,6 @@ func _wakes(L: Vector3) -> void:
 			counts = _count_of   # the hum runs out by itself
 	if counts == "" and _count_of != "":
 		_hush_count()
-	star_counts = _count_of != ""
 
 
 ## Out of its reach or out of its system: the hum goes, within the time a step takes.

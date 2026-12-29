@@ -95,7 +95,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _tips_wait, _news_soft, _drive_ring, _goal_fight, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _base_sees, _dead_base, _no_command, _roof_small, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _near_far, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _no_cockpit, _seat_pays, _every_page, _hit_marks, _blocked, _line_gap, _tractor_jump, _even_duel, _empty_seats, _news_bright, _gate_named, _names_wait, _fog_lifts, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _end_orders, _deep_scan, _seat_gone, _dead_waits, _shot_off, _fires_at_us, _fires_at_helm, _who_holds, _gas_flash, _unheard, _star_wakes, _let_go, _one_thud, _near_voice, _long_rock, _deck_falls, _yard_lifts, _shell_back, _not_yours, _core_and_seat, _door_drone, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dock_words, _mast, _own_marks, _friend_before, _mate_lost, _called_away, _told_grey, _arc_words, _news_still, _dense_tile, _deck_names, _deck_way, _finds, _vault_shuts, _greets, _jump_words, _dies]:
+	for part: Callable in [_goal, _tips_wait, _news_soft, _drive_ring, _goal_fight, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _base_sees, _dead_base, _no_command, _roof_small, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _near_far, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _no_cockpit, _seat_pays, _every_page, _hit_marks, _blocked, _line_gap, _tractor_jump, _even_duel, _empty_seats, _news_bright, _gate_named, _names_wait, _fog_lifts, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _end_orders, _deep_scan, _seat_gone, _dead_waits, _shot_off, _fires_at_us, _fires_at_helm, _who_holds, _gas_flash, _unheard, _star_wakes, _let_go, _one_thud, _near_voice, _count_room, _long_rock, _deck_falls, _yard_lifts, _shell_back, _not_yours, _core_and_seat, _door_drone, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dock_words, _mast, _own_marks, _friend_before, _mate_lost, _called_away, _told_grey, _arc_words, _news_still, _dense_tile, _deck_names, _deck_way, _finds, _vault_shuts, _greets, _jump_words, _dies]:
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -8153,6 +8153,60 @@ func _near_voice() -> String:
 	return bad
 
 
+## Every sound that carries a count makes the ship's own hum step back while it is heard,
+## one too far off does not; and the hum has a volume of its own.
+func _count_room() -> String:
+	if DisplayServer.get_name() == "headless":
+		return "needs a display (xvfb): headless plays no sound, so it would pass whatever the code does"
+	var was: int = await _board("Ranger")
+	await _wait(1.0)
+	var own: Node = arena.get_node("OwnShipSound")
+	var bad := ""
+	var here := Node3D.new()
+	_me.add_child(here)
+	for snd: String in Sfx.COUNTS:
+		if Sfx.stream(snd) == null:
+			bad += "no sound %s; " % snd
+			continue
+		Sfx._counting.clear()
+		Sfx._count_ms = -100000
+		var p: Node = Sfx.loop(snd, here) if snd.ends_with("_loop") else (Sfx.danger(snd) if float(Sfx.MIX.get(snd, [0.0, 60.0])[1]) == 0.0 else Sfx.play(snd, Ear.at(_me)))
+		if p is AudioStreamPlayer3D:
+			p.unit_size = maxf(p.unit_size, 10.0)
+		await get_tree().process_frame
+		if not Sfx.counting():
+			bad += "%s makes no room; " % snd
+		p.queue_free()
+	await get_tree().process_frame
+	Sfx._count_ms = -100000
+	var far := Sfx.play("jump_tick", Ear.at(_me) + Vector3(0, 0, 60000))
+	await get_tree().process_frame
+	if Sfx.counting():
+		bad += "a jump 60 km off makes room; "
+	far.queue_free()
+	Sfx._count_ms = -100000
+	for k in 60:
+		await get_tree().process_frame
+	var before: float = own._p.ship_hum_loop.volume_db
+	var near := Sfx.danger("mine_tick")
+	var under := 0.0
+	var least := before
+	for k in 20:   # the least of it: sound runs by the wall's clock, a slow guard's game does not
+		await get_tree().process_frame
+		under = minf(under, own._room)
+		least = minf(least, own._p.ship_hum_loop.volume_db)
+	if under > -6.0 or least > before - 3.0:
+		bad += "the hum goes from %.1f to %.1f only; " % [before, least]
+	if own._p.ship_hum_loop.bus != Sfx.cat_bus("hum", Sfx.BUS_IN) or AudioServer.get_bus_index(own._p.ship_hum_loop.bus) < 0:
+		bad += "the hum has no volume of its own; "
+	print("[count room] %d counts, the hum %.1f dB, during a tick %.1f, room %.1f" % [Sfx.COUNTS.size(), before, least, under])
+	if is_instance_valid(near):
+		near.queue_free()
+	here.queue_free()
+	await _leave(was)
+	return bad
+
+
 ## A laser on one rock for minutes: it sinks twice, is news again at the next rock, and is
 ## gone the moment the hold is full.
 func _long_rock() -> String:
@@ -8486,8 +8540,8 @@ func _star_wakes() -> String:
 			var hum: Array = Sfx._voices.get("sp_wake_count", [])
 			if from < 0.0 and not hum.is_empty() and is_instance_valid(hum[0]) and hum[0].get_playback_position() > 0.0:
 				from = hum[0].get_playback_position()
-		if SpaceSound.star_counts != (row[4] == 1):   # the ship's own hum makes room for it
-			bad += "%s: our own hum steps back %s; " % [row[0], SpaceSound.star_counts]
+		if Sfx.counting() != (row[4] == 1):   # the ship's own hum makes room for it
+			bad += "%s: our own hum steps back %s; " % [row[0], Sfx.counting()]
 		await _wait(maxf(0.0, float(row[3])) + 3.0)
 		var got := [Sfx._voices.get("sp_wake_count", []).size(), Sfx._voices.get("sp_wake_swell", []).size()]
 		print("[star wakes] %s: hum and swell %s, the hum at %.1f s of it" % [row[0], got, from])
@@ -8519,7 +8573,7 @@ func _star_wakes() -> String:
 	sy.erase("wake")
 	stand[0] = home
 	await _wait(0.3)
-	if SpaceSound.star_counts:
+	if Sfx.counting():
 		bad += "our own hum never comes back; "
 	_hold = Callable()
 	return bad
