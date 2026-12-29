@@ -10,6 +10,28 @@ LIGHT CHASERS
 To play together: be on the same network. One of you presses SKIRMISH or
 GALAXY MATCH; when the others press either button, they join that game.
 
+NEW IN v0.24 (the Outpost is redrawn inside, build your own ship by hand)
+Everybody in a match needs this same version; the game now says so if a friend
+has another one.
+- YOUR OUTPOST is redrawn inside: every room has its true size and can be walked
+  to, with more ladders. Where rooms lie has changed; the outside and the vault
+  have not. Without its command deck two guns still fire if somebody sits there.
+- A lamp on every base gun shows whether it can fire. The gun control desk shows
+  all of them at a glance.
+- CHANGING A SHIP AT THE DOCK: build its new rooms by hand beside the yard (hold
+  R), and it is ready sooner. A room is paid once, whoever builds it.
+- LOCKED ON, no ship flies faster than its own engines any more. Backing away
+  from a faster enemy no longer works: turn, hide or jump.
+- CAUGHT BY A TRACTOR: after its hold of 10 s no enemy tractor takes you for
+  30 s. The screen says how to jump away.
+- Friends in a fight have thin round corners; square ones are an enemy's.
+- Goods stay where they lie: loading something else no longer throws rockets out
+  of the hold.
+- P says after each press what now gets the ship's points first.
+- New lesson: HOLD YOUR OUTPOST (TRAINING).
+- The very first start prepares the game for a few minutes, once. The first jump
+  no longer stops the picture.
+
 NEW IN v0.23.1 (one mend)
 - A ship changed at the dock now gets the doors of its new drawing. In v0.23 it
   kept the old ship's doors, and most of its rooms could not be reached.
