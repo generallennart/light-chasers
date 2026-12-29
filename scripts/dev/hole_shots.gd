@@ -47,6 +47,10 @@ func _ready() -> void:
 ## Parts on the outside of the hull, the same ones every time.
 func pick(s: Node) -> Array:
 	var out: Array = []
+	# The biggest gun first: its hole is as many cells wide as it was.
+	var guns := range(s.types.size()).filter(func(i): return Defs.family(s.types[i]) in ["cannon", "laser", "rocket", "missile", "heavy"])
+	guns.sort_custom(func(a, b): return s.cells_of(a).size() > s.cells_of(b).size())
+	out = guns.slice(0, 1)
 	var order := range(s.types.size())
 	order.sort_custom(func(a, b): return s.cell_pos(a).length() + (a * 7 % 5) > s.cell_pos(b).length() + (b * 7 % 5))
 	for i in order:
