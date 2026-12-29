@@ -719,6 +719,26 @@ static func corner_covered(a: Vector2, b: Vector2) -> bool:
 	return incoming_now.has_area() and incoming_now.grow(4.0).intersects(Rect2(a, Vector2.ZERO).expand(b))
 
 
+## The big danger plate (NOBODY FLIES, NO AIR ...) keeps its place and never covers a
+## corner of the target's bracket: the bracket draws that side in and frames what is
+## seen of the target (vision, 29 Dec). Empty = nothing worth framing is left.
+static var danger_plate := Rect2()
+static var danger_plate_frame := -10
+const PLATE_GAP := 7.0
+static func off_plate(box: Rect2) -> Rect2:
+	if Engine.get_process_frames() - danger_plate_frame > 2:
+		return box
+	var plate := danger_plate.grow(PLATE_GAP)
+	if not plate.intersects(box):
+		return box
+	var best := Rect2()
+	for q: Rect2 in [Rect2(box.position.x, plate.end.y, box.size.x, box.end.y - plate.end.y), Rect2(box.position, Vector2(box.size.x, plate.position.y - box.position.y)),
+			Rect2(box.position, Vector2(plate.position.x - box.position.x, box.size.y)), Rect2(plate.end.x, box.position.y, box.end.x - plate.end.x, box.size.y)]:
+		if minf(q.size.x, q.size.y) >= 20.0 and q.get_area() > best.get_area():
+			best = q
+	return best
+
+
 static func bracket_now() -> Rect2:
 	return target_bracket if Engine.get_process_frames() - target_bracket_frame <= 2 else Rect2()
 static var gun_bears_frame := -10

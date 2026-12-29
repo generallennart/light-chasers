@@ -1413,7 +1413,7 @@ func _draw() -> void:
 	if not income.is_empty():
 		y += 19
 		_scrip_icon(Vector2(x + 6, y - 5), 12)
-		var names: Array = (income[1] as Array).map(func(p): return "you" if p == my_id else str(Net.players.get(p, "Pilot %d" % p)))
+		var names: Array = (income[1] as Array).map(func(p): return "you" if p == my_id else str(Net.players.get(p, Net.NAMELESS)))
 		var xm := x + 18.0 + _text(Vector2(x + 18, y), scrip_text(scrip, true), TEXT, 14) + 14.0
 		var iw := income_words(float(income[0]), names, HomeMarket.HOME_PER_MIN, x - 12 + STORE_W - 10.0 - xm, _font)
 		_text(Vector2(xm, y), iw[0], WARN if iw[1] else DIM, 13)

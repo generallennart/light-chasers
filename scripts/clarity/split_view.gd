@@ -1641,6 +1641,7 @@ func _facing(i: int, ship: Node) -> void:
 
 ## Big view: a bracket on every other ship (team colour, gold if locked, card
 ## number if it has a card), so the cards connect to the real ships.
+var framed := []   # guard: [the whole bracket of the target, its corners as drawn]
 func _brackets(font: Font) -> void:
 	var locked = arena.ships.get(mine.target_id)
 	for id in arena.ships:
@@ -1656,12 +1657,18 @@ func _brackets(font: Font) -> void:
 		if s == locked:
 			col = Clarity.TARGET
 		var r := maxf(12.0, _tile_px(0, s) * Saws.frame(s) * 0.8)
-		var kk := r * 0.4
-		for cx in [-1, 1]:
+		var full := Rect2(p - Vector2(r, r), Vector2(r, r) * 2.0)
+		var box := Clarity.off_plate(full)
+		var kk := minf(box.size.x, box.size.y) * 0.2
+		if s == locked:
+			framed = [full, []]
+		for cx in [-1, 1] if box.has_area() else []:
 			for cy in [-1, 1]:
-				var corner: Vector2 = p + Vector2(cx * r, cy * r)
+				var corner := Vector2(box.end.x if cx > 0 else box.position.x, box.end.y if cy > 0 else box.position.y)
 				if Clarity.corner_covered(corner, corner - Vector2(cx * kk, cy * kk)):
 					continue
+				if s == locked:
+					framed[1].append(Rect2(corner, Vector2.ZERO).expand(corner - Vector2(cx * kk, cy * kk)))
 				draw_line(corner, corner - Vector2(cx * kk, 0), col, 2.0)
 				draw_line(corner, corner - Vector2(0, cy * kk), col, 2.0)
 		var tag: String = ("" if s.alive else Hulk.word(s) + " ") + s.mark_name()
@@ -2001,9 +2008,11 @@ func _simple_marks(font: Font) -> void:
 				w = thick * (1.0 + 0.33 * sin(Defs.game_time() * TAU * 0.9))
 				kk = r * 0.55
 			var shown := 0
-			for cx in [-1, 1]:
+			var box := Clarity.off_plate(Rect2(p - Vector2(r, r), Vector2(r, r) * 2.0))
+			kk = minf(kk, minf(box.size.x, box.size.y) * 0.4)
+			for cx in [-1, 1] if box.has_area() else []:
 				for cy in [-1, 1]:
-					var corner: Vector2 = p + Vector2(cx * r, cy * r)
+					var corner := Vector2(box.end.x if cx > 0 else box.position.x, box.end.y if cy > 0 else box.position.y)
 					if Clarity.corner_covered(corner, corner - Vector2(cx * kk, cy * kk)) or Sides.is_trader(s) and not is_t:   # no threat, no corners
 						continue
 					shown += int(not PaneMask.hides(Rect2(corner, Vector2.ZERO).expand(corner - Vector2(cx * kk, cy * kk))))   # behind a panel it tells nothing
@@ -2029,6 +2038,7 @@ func _simple_marks(font: Font) -> void:
 				if Clarity.informed:
 					_target_box.end.y = maxf(_target_box.end.y, p.y + r + 16.0)   # its health bar
 				_target_corners = corners_drawn.slice(-shown) if shown > 0 else []
+				framed = [Rect2(p - Vector2(r, r), Vector2(r, r) * 2.0), _target_corners]
 				var tt := "%s  %s  %s%s" % [Clarity.target_word(s), Sides.titled(s), far, hot]
 				var tm := TeamSign.ROOM if s.alive and TeamSign.named(s.team) else 0.0
 				if s.alive and hot == "" and _holders[1].visible and not Clarity.informed:
@@ -2320,6 +2330,7 @@ func _title_sign(s: Node) -> float:
 	return TeamSign.ROOM if s.team != mine.team and s.alive and not TeamSign.points(s.team).is_empty() else 0.0
 
 
+var match_said := ""        # guard: the same line, with TAB an enemy frigate's too
 var base_said := ""         # guard: what the window says a base takes
 var base_rect := Rect2()    # ... and where the window's lowest line stands
 var facing_said := ""       # guard: which of a base's guns bear on us
@@ -2336,7 +2347,7 @@ static func _label_box(font: Font, at: Vector2, words: String, fs: int) -> Rect2
 ## pilot can choose a side before he is in reach (vision 28 Dec). Nothing for
 ## ships: they turn, and reading them is the pilot's skill.
 func _guns_facing(font: Font, s: Node) -> void:
-	if not base_said.begins_with("Takes"):
+	if not base_said.begins_with("A match"):
 		facing_said = ""
 		return
 	var now := Time.get_ticks_msec() * 0.001
@@ -2379,7 +2390,8 @@ func _simple_card(font: Font) -> void:
 	# A base says what it takes before the first shot, locked or only looked at;
 	# that is the one line there is room for.
 	base_said = FieldPost.base_words(s) if s.team != mine.team else ""
-	var roof := base_said if base_said != "" else (Gunnery.roof_gun_words(s, mine) if locked else "")
+	match_said = FieldPost.match_words(s, mine.team, Clarity.informed)
+	var roof := match_said if match_said != "" else (Gunnery.roof_gun_words(s, mine) if locked else "")
 	if roof != "":
 		var rfs := 14
 		while rfs > 11 and font.get_string_size(roof, HORIZONTAL_ALIGNMENT_LEFT, -1, rfs).x > hr.size.x - 22.0:
@@ -2581,6 +2593,11 @@ func _card(c: int, font: Font) -> void:
 	_ship_parts(i, s, font)
 	_facing(i, s)
 	_from_you(i, s, font)
+	var worth := FieldPost.match_words(s, mine.team, Clarity.informed)
+	if c == 0:
+		match_said = worth
+	if worth != "":
+		_label(font, Vector2(hr.position.x + 14, hr.end.y - (30.0 if c == 0 and more > 0 else 12.0)), worth, Color(1, 1, 1, 0.9), 14)
 	if c == 0 and more > 0:
 		_label(font, Vector2(hr.position.x + 14, hr.end.y - 10), "+%d more enemies nearby (radar)" % more, Color(1, 1, 1, 0.6), 13)
 

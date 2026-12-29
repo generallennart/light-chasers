@@ -4696,7 +4696,7 @@ func declare_tile(ship_id: int, target_id: int, module: int, stepping := false) 
 	s.target_id = target_id
 	s.target_module = module
 	var who := str(Net.players.get(peer, "Crew"))
-	var label: String = ("target %s %s" % [t.design.name, Clarity.part_name(t.types[module])]) if module >= 0 else "target %s" % t.design.name
+	var label: String = ("%s %s" % [t.design.name, Clarity.part_name(t.types[module]).to_upper()]) if module >= 0 else str(t.design.name)
 	# Everybody aboard reads that it lies deep, nobody has to point again.
 	var deep := DeepWords.words(PartDepth.cover(t, module, s.global_position)) if module >= 0 and t.team != s.team else ""
 	if deep != "":
@@ -4706,9 +4706,9 @@ func declare_tile(ship_id: int, target_id: int, module: int, stepping := false) 
 			continue   # stepping through with a key: the line under the bar tells them
 		if crew[p].ship == ship_id or crew[p].walk == ship_id:
 			if p == multiplayer.get_unique_id():
-				_tile_notice(who, label)
+				_tile_notice(who, label, peer)
 			elif multiplayer.get_peers().has(p):
-				_tile_notice.rpc_id(p, who, label)
+				_tile_notice.rpc_id(p, who, label, peer)
 
 
 var crew_line := []   # what the ship I am aboard is doing: [ship id, CrewLine state]
@@ -4720,9 +4720,9 @@ func _crew_line_news(news: Array) -> void:
 
 
 @rpc("authority", "reliable")
-func _tile_notice(who: String, label: String) -> void:
+func _tile_notice(who: String, label: String, from := 0) -> void:
 	if controller:
-		controller.on_ping(who, Keybinds.fmt(label))   # your key, not the host's
+		controller.on_ping(who, Keybinds.fmt(label), from == multiplayer.get_unique_id())   # your key, not the host's
 
 
 ## A ping marks a spot, a ship or one module for the whole team for 8 s.
@@ -4747,10 +4747,10 @@ func ping(ship_id: int, local: Vector3, label: String) -> void:
 @rpc("authority", "reliable")
 func _show_ping(ship_id: int, local: Vector3, label: String, who: String, from := 0) -> void:
 	Sfx.ping(from == multiplayer.get_unique_id())
-	pings.append({"ship": ship_id, "local": local, "label": label, "who": who,
+	pings.append({"ship": ship_id, "local": local, "label": label, "who": who, "mine": from == multiplayer.get_unique_id(),
 		"until": Time.get_ticks_msec() / 1000.0 + Defs.PING_TIME})
 	if controller:
-		controller.on_ping(who, label)
+		controller.on_ping(who, label, from == multiplayer.get_unique_id())
 
 
 func ping_world_pos(p: Dictionary) -> Variant:
@@ -5096,7 +5096,7 @@ func _drop_brought(peer: int) -> void:
 	for r in _rebuild_queue.duplicate():
 		if r.team == b.team and r.slot == b.slot:
 			_rebuild_queue.erase(r)
-	var who := str(Net.players.get(peer, "Pilot %d" % peer))
+	var who := str(Net.players.get(peer, Net.NAMELESS))
 	for p in crew:
 		if p != peer:
 			notify_peer(p, "%s left: their %s flies on, but it is not rebuilt." % [who, b.key])
@@ -5118,7 +5118,7 @@ func offer_ship(code: String, own: bool) -> void:
 	var peer := multiplayer.get_remote_sender_id()
 	if not crew.has(peer):
 		return
-	var who := str(Net.players.get(peer, "Pilot %d" % peer))
+	var who := str(Net.players.get(peer, Net.NAMELESS))
 	var got: Array = DesignLib.from_code_checked(code)
 	var d: Dictionary = got[0]
 	if d.is_empty():
@@ -5158,7 +5158,7 @@ func bring_ship(peer: int, key: String) -> int:
 	brought[peer] = {"team": team, "slot": slot, "key": key}
 	_seat_brought.call_deferred(peer, id)
 	offers.erase(peer)
-	var who := str(Net.players.get(peer, "Pilot %d" % peer))
+	var who := str(Net.players.get(peer, Net.NAMELESS))
 	for p in crew:
 		notify_peer(p, "%s brought %s: they fly it." % [who, key] if p != peer else "Your %s is in the match: you fly it." % key)
 	return id
@@ -13095,7 +13095,7 @@ func _run_crew_test() -> void:
 	if not NearEnd.is_line(te.now.get("text", "")):
 		fails.append("STANDS: the line about your ship's end gives way to '%s'" % te.now.get("text", ""))
 	for rk: Array in [["ALARM: an enemy is in your Dart's COCKPIT. It is theirs", TopPlates.TAKE], ["BOARDING POD INCOMING", TopPlates.BOARD], ["GUN 1 BROKEN", TopPlates.LOSS], \
-			["YOUR FIELD POST 1 UNDER ATTACK: in Kera", TopPlates.OWN], ["View: near", TopPlates.REPLY], ["Sensor globe: turns with your heading", TopPlates.REPLY], ["GUN VIEW: move the mouse", TopPlates.REPLY], ["Mara pinged: target Dart", TopPlates.REPLY], ["FOUND in Kera: a derelict to salvage. Fly there and have a look", TopPlates.NEWS]]:
+			["YOUR FIELD POST 1 UNDER ATTACK: in Kera", TopPlates.OWN], ["View: near", TopPlates.REPLY], ["Sensor globe: turns with your heading", TopPlates.REPLY], ["GUN VIEW: move the mouse", TopPlates.REPLY], ["Mara marked: Dart", TopPlates.REPLY], ["FOUND in Kera: a derelict to salvage. Fly there and have a look", TopPlates.NEWS]]:
 		if TopPlates.rank_of(rk[0]) != rk[1]:
 			fails.append("notice '%s' has rank %d, should be %d" % [rk[0], TopPlates.rank_of(rk[0]), rk[1]])
 	# Guard (clarity, 2026-12-24): on arrival one danger has its name.
