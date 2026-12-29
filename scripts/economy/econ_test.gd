@@ -334,6 +334,7 @@ func _refit_checks(b: Node) -> void:
 	now = arena.ships[id]
 	_rounds_kept(b)
 	_paid_once(b)
+	_by_hand(b)
 	_grown(b)
 	_tank_waits(b)
 	_moved(b)
@@ -390,6 +391,66 @@ func _paid_once(b: Node) -> void:
 			ship.alive = false
 			arena.ships.erase(id)
 			ship.queue_free()
+
+
+## One person building all of it, without the walk: how long against the yard; and in
+## a fight a hand builds no faster than it mends (vision, 29 Dec).
+func _by_hand(b: Node) -> void:
+	for pair in [["Ranger", "Vanguard"], ["Dart", "Ranger"], ["Vanguard", "Citadel"]]:
+		var s: Node = arena.ships[arena.spawn_design(0, pair[0], b.global_position + Vector3(0, b.radius + 40.0, 0), 0.0, 0, {}, econ.sys_of(b))]
+		var id: int = s.ship_id
+		econ.clear_materials(s)
+		s.set_meta("take_along", {})
+		arena.crew[990] = {"team": 0, "ship": id, "seat": "helm", "walk": 0, "dead": 0.0}
+		var d: Dictionary = DesignLib.get_design(pair[1])
+		var q: Dictionary = RefitYard.quote(econ, s, d)
+		RefitYard.order(econ, 990, id, d)
+		econ.prints[0].aside = q.cost   # paid already, whatever the store holds
+		econ._step_prints(0.01)
+		var now: Node = arena.ships[id]
+		var secs := 0.0
+		for i in now.types.size():
+			if now.hp[i] <= 0.0 and not ShipInterior.is_structure(now.types[i]):
+				secs += now.max_hp[i] / Defs.REPAIR_RATE
+		var all := 0.0
+		var j: Dictionary = econ.prints[0]
+		for i in now.types.size():
+			if now.hp[i] <= 0.0:
+				all += now.max_hp[i] / Defs.REPAIR_RATE
+		# The yard and the people together, at best: they pick the rooms that save most a second.
+		var rooms := []
+		for k in j.order.size():
+			var i: int = j.order[k]
+			if i >= 0 and now.hp[i] <= 0.0:
+				rooms.append([j.works[k] / maxf(j.value, 0.01) * j.total, now.max_hp[i] / Defs.REPAIR_RATE])
+		rooms.sort_custom(func(x, y): return x[0] / x[1] > y[0] / y[1])
+		var ends := {}
+		for n in [1, 3]:
+			var yard: float = j.total
+			var hands := 0.0
+			for r in rooms:
+				if hands + r[1] / n >= yard - r[0]:
+					break
+				hands += r[1] / n
+				yard -= r[0]
+			ends[n] = maxf(yard, hands)
+		print("[econ] by hand %s to %s: yard %.0f s; one person alone %.0f s, the rooms without hull and armour %.0f s; yard with one %.0f s, with three %.0f s, nobody walks a step" % [pair[0], pair[1], j.total, all, secs, ends[1], ends[3]])
+		_check(ends[1] >= j.total * 0.5 and ends[3] >= j.total * 0.33, "hands are no faster than half the yard's time, three people a third (%.0f, %.0f of %.0f s)" % [ends[1], ends[3], j.total])
+		if pair[1] == "Vanguard":
+			var none: int = range(now.types.size()).filter(func(i): return now.hp[i] <= 0.0)[0]
+			var hurt: int = range(now.types.size()).filter(func(i): return now.hp[i] > 100.0)[0]
+			econ._rebuild_paid[Vector2i(id, none)] = true
+			now.battle_left = 20.0
+			now.heal_module(none, 1.0, 0)
+			now.hp[hurt] = 50.0
+			var was: float = now.hp[none]
+			now.heal_module(none, 5.0, 0)
+			now.heal_module(hurt, 5.0, 0)
+			_check(now.hp[none] - was <= now.hp[hurt] - 50.0 + 0.01, "in a fight a hand builds no faster than it mends (%.1f, %.1f)" % [now.hp[none] - was, now.hp[hurt] - 50.0])
+		econ.prints.clear()
+		now.alive = false
+		arena.ships.erase(id)
+		now.queue_free()
 
 
 ## Rockets of a hold that goes, the store full of Ferrite: the change begins, and
