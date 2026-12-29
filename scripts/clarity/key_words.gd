@@ -9,6 +9,7 @@ const FLY := [["MOUSE", "drag to turn"], ["W S", "speed"], ["A D", "turn"], ["Q 
 const LOCK := [["MOUSE", "drag to turn"], ["W S", "closer / farther"], ["A D", "around it"], ["Q E", "over / under"], ["RIGHT CLICK", "let go"]]
 ## The gunner's row under the weapon bar.
 const GUN := [["MOUSE", "aim"], ["CLICK", "fire"], ["HOLD RIGHT CLICK", "zoom"]]
+const CUT := ["HOLD CLICK", "cut"]   # a mining laser worked by hand, in place of CLICK fire
 
 const ROLES := {"pilot": "YOU FLY THE SHIP", "pilot_lock": "YOU FLY THE SHIP: LOCKED ON", "gunner": "YOU RUN THE GUNS",
 	"window": "YOU RUN THE GUNS: TARGET WINDOW", "control": "YOU SIT IN THE CONTROL ROOM", "walk": "YOU ARE INSIDE YOUR SHIP",

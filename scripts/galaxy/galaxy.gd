@@ -2945,6 +2945,7 @@ func _hide_space_labels() -> void:
 const SAME_ROW_GAP := 56.0
 ## Vertical gap a world label keeps from HUD rows (px).
 const LABEL_HUD_GAP_Y := 18.0
+const OWN_AIR := 8.0   # px between a name and your own ship (vision, 29 Dec: none ever touches it)
 
 
 ## In a fight a star's name waits unless your ship could be in it within 10 s
@@ -2956,6 +2957,21 @@ func _star_soon(l: Label3D) -> bool:
 		return true
 	var par: Node3D = l.get_parent()
 	return ship.global_position.distance_to(par.global_position) - float(l.get_meta("star_reach")) < ship.boost_speed() * STAR_SOON
+
+
+## In a fight the name of a world or a place waits for TAB unless it can hurt you
+## soon (vision, 29 Dec: GAS GIANT over your own ship while a Dart shot at it). Jump
+## points are the way out and keep theirs; wrecks and armed zones are no places.
+func _waits_in_fight(l: Label3D) -> bool:
+	var ship = Clarity.me_ship
+	if not is_instance_valid(ship) or l.text.begins_with("JUMP") or l.text.begins_with("WORMHOLE") or l.has_meta("compass") or l.has_meta("label_zone") or l.has_meta("region_f") or l.has_meta("star_reach") or l.is_in_group("world_labels"):
+		return false
+	if l.text != "POINT OF NO RETURN" and not HURTS.any(func(w: String) -> bool: return w in l.text.get_slice(" · ", 1)):
+		return true
+	# Its name stands just over it: the thing is about as big as that is high.
+	var body := _named_at(l)
+	var far: float = minf(ship.global_position.distance_to(body) - l.global_position.distance_to(body), ship.global_position.distance_to(l.global_position))
+	return far > ship.boost_speed() * STAR_SOON
 
 
 ## Is a place (from the region's own middle) inside this cloud, belt or field?
@@ -3284,6 +3300,10 @@ func _declutter_labels() -> void:
 				_bare_dots.append([it[5], it[1].modulate])
 			continue
 		var r0: Rect2 = it[2]
+		if Clarity.fight_now and not Clarity.informed and _waits_in_fight(it[1]):
+			it[1].visible = false
+			it[1].set_meta("declutter_hidden", true)
+			continue
 		# A crowded arrival: one label per kind of hazard in view, the
 		# nearest (vision on QA r10: six stacked world labels). The others
 		# keep their look in space and get their label as you come closer.
@@ -3373,7 +3393,7 @@ func _declutter_labels() -> void:
 			# Never on your own ship (vision r5).
 			# ... locked on too (QA r34: ASTEROID BELT lay across a burning ship).
 			# Whatever it names (vision, 25 Dec: COMET lay across it): no exception.
-			if not clash and own_now.size.x > 0.0 and own_now.intersects(r.grow_individual(6.0, 0.0, 6.0, 0.0)):
+			if not clash and own_now.size.x > 0.0 and own_now.intersects(r.grow_individual(6.0 + OWN_AIR, OWN_AIR, 6.0 + OWN_AIR, OWN_AIR)):
 				clash = true
 			# Cut by the screen edge it reads as nonsense ("GLOWING NEBULA · you"):
 			# show it whole or not at all.
@@ -3462,7 +3482,7 @@ func _gap_steps(r0: Rect2, vs: Vector2, kept: Array[Rect2], discs: Array[Rect2],
 	for b: Rect2 in Clarity.all_blocks() + [Clarity.notice_now(), Clarity.incoming_keep]:
 		if b.size.x > 0.0:
 			taken.append(b.grow_individual(4.0, LABEL_HUD_GAP_Y, 4.0, LABEL_HUD_GAP_Y))
-	for b: Rect2 in Clarity.marks_now() + [own]:
+	for b: Rect2 in Clarity.marks_now() + [own.grow(OWN_AIR) if own.size.x > 0.0 else own]:
 		if b.size.x > 0.0:
 			taken.append(b.grow(6.0))
 	for b in kept:

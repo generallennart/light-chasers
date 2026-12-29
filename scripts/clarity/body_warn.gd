@@ -1395,6 +1395,8 @@ static func _now_line(line: String) -> String:
 func _draw() -> void:
 	Clarity.plate_body = ""
 	_draw_fog()
+	if PageWarn.up():   # its arrows stuck out half covered from under a page (vision, 29 Dec)
+		return
 	_draw_sweep()
 	_draw_warhead()
 	_draw_shade()
