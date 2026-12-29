@@ -141,6 +141,9 @@ func _ready() -> void:
 			arena.crew.erase(9100)   # the boarder is dead, the star far
 			arena.avatar_pos.erase(9100)
 			arena.controller._body_warn._scan = 0.0
+		if k == 21:
+			# A thruster breaks: its news comes to the plate whose long words are just back (integration, 29 Dec).
+			s.set_module_hp(range(s.types.size()).filter(func(i: int) -> bool: return Defs.family(s.types[i]) == "thruster" and s.hp[i] > 0.0)[0], 0.0)
 		if k == 23:
 			# Your own room burns and you are nearly dead: the way out has NOW.
 			s.fires = {Interior.seat_tile(s, "helm"): 0.8}
