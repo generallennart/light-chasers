@@ -884,7 +884,7 @@ func _show_notice(text: String) -> void:
 	said.emit(text)
 	if _notice == null:
 		return
-	if text.begins_with("YOUR ") and TopPlates.is_alarm(text):
+	if text.begins_with("YOUR ") and TopPlates.is_alarm(text) or text.contains(TopPlates.SHIP_HIT + ": "):
 		_alarm_of[text] = _hit_one(text)
 	_core_clock()   # over in this very moment, it must not send the news of it aside
 	if plates.say(text, TopPlates.rank_of(text), _plate_t, Clarity.fight_now, _take_stands()):
@@ -1126,7 +1126,7 @@ func _step_closing(delta: float) -> void:
 
 
 func _step_alarms() -> void:
-	var lines := ([plates.now] + plates.waiting).filter(func(e): return TopPlates.is_alarm(e.get("text", "")))
+	var lines := ([plates.now] + plates.waiting).filter(func(e): return TopPlates.is_alarm(e.get("text", "")) or e.get("text", "").contains(TopPlates.SHIP_HIT + ": "))
 	if lines.is_empty():
 		_alarm_of.clear()
 		return
@@ -1136,7 +1136,7 @@ func _step_alarms() -> void:
 	for e: Dictionary in lines:
 		var text: String = e.text
 		var over := false
-		if text.begins_with("YOUR "):
+		if text.begins_with("YOUR ") or text.contains(TopPlates.SHIP_HIT + ": "):
 			var id := int(_alarm_of.get(text, 0))
 			var hit: Node = arena.ships.get(id)
 			over = id != 0 and (hit == null or not hit.alive or hit.team != team)
@@ -1156,13 +1156,13 @@ const ALARM_GRACE := 1.5   # s: the news may come before the state it tells of
 
 
 func _hit_one(text: String) -> int:
-	var name := text.trim_prefix("YOUR ").get_slice(" UNDER ATTACK", 0).get_slice(TopPlates.SHIP_HIT, 0)
+	var name := text.trim_prefix("YOUR ").get_slice(" UNDER ATTACK", 0)
 	var team := int(_my().get("team", -1))
 	if name == "OUTPOST":
 		var base: Node = arena.match_rules.home_base(team) if arena.get("match_rules") != null else null
 		return base.ship_id if base != null else 0
 	for s: Node in arena.ships.values():
-		if s.team == team and s.alive and s.mark_name().to_upper() == name:
+		if s.team == team and s.alive and (s.mark_name().to_upper() == name or text.begins_with(arena.ship_whose(s) + TopPlates.SHIP_HIT)):
 			return s.ship_id
 	return 0
 

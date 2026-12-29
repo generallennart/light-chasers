@@ -67,7 +67,7 @@ static func rank_of(text: String) -> int:
 		return BOARD
 	if text.begins_with("YOUR STATION IS BROKEN") or text.contains(" BROKEN") or FirstBreak.is_line(text) or text.begins_with("LAST ") or text.begins_with("EMERGENCY JUMP"):
 		return LOSS
-	if text.begins_with("YOUR ") and text.contains(SHIP_HIT + ": "):
+	if text.contains(SHIP_HIT + ": "):
 		return NEWS
 	if ["SCOUTING: ", "FOUND in ", "FOUND: ", "CONTRACT DONE", "HOME: ", Roof.RAIDERS].any(func(w): return text.begins_with(w)) or text.contains(" FINDS") or text.get_slice(" ", 1) == "·":   # "KERA · Red giant": where you came in
 		return NEWS
@@ -133,7 +133,12 @@ const SHIP_HIT := " UNDER FIRE"   # an empty ship of yours (vision, 29 Dec): nev
 const MORE := "  ·  %d MORE"   # as over a page (PageWarn)
 
 static func is_alarm(text: String) -> bool:
-	return text.begins_with("YOUR ") and (text.contains(" UNDER ATTACK") or text.contains(SHIP_HIT)) or text.contains(" STOLE YOUR CORE") or text.contains(CORE_HELD) or text.contains(Closing.MARK)
+	return text.begins_with("YOUR ") and text.contains(" UNDER ATTACK") or text.contains(SHIP_HIT) and not far_friend(text) or text.contains(" STOLE YOUR CORE") or text.contains(CORE_HELD) or text.contains(Closing.MARK)
+
+
+## "BEN'S GLEANER UNDER FIRE: in Kera": a friend no help reaches in time, a white line.
+static func far_friend(text: String) -> bool:
+	return not text.begins_with("YOUR ") and text.contains(SHIP_HIT + ": ") and (text.contains(SHIP_HIT + ": in ") or text.contains(SHIP_HIT + ": at the dock in "))
 
 
 const WRECK := " IS A WRECK"
@@ -144,9 +149,9 @@ static func _too_late(e: Dictionary, t: float) -> bool:
 	return str(e.text).contains(WRECK) and t - float(e.t0) > Hulk.MELT - WreckWarn.AHEAD
 
 
-## Nobody shoots at this empty ship any more, or a newer line of it comes.
+## Nobody shoots at this ship any more, or a newer line of it comes. title: ship_whose.
 func unsay_ship(title: String) -> void:
-	waiting = waiting.filter(func(e): return not e.text.begins_with("YOUR " + title + SHIP_HIT))
+	waiting = waiting.filter(func(e): return not e.text.begins_with(title + SHIP_HIT))
 
 
 ## "Go aboard" never stands beside "back off" (vision, 28 Dec): the news of this wreck goes.
@@ -163,7 +168,7 @@ func unsay_wreck(title: String) -> void:
 func say(text: String, rank: int, t: float, fight: bool, blocked := false) -> bool:
 	waiting = waiting.filter(func(w): return w.text != text and not _moved(w.text, text))
 	if text.contains(SHIP_HIT + ": "):
-		unsay_ship(text.trim_prefix("YOUR ").get_slice(SHIP_HIT, 0))   # said again, with what is true now
+		unsay_ship(text.get_slice(SHIP_HIT, 0))   # said again, with what is true now
 	if _moved(now.get("text", ""), text):
 		now = {}   # they are not there any more: a wrong room helps nobody
 	if blocked and text.begins_with(TAKING):

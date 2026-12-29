@@ -3,7 +3,7 @@ extends "res://scripts/dev/lock_shots.gd"
 ## ship bar; the picture from outside names the fight; a gunner's laser cuts ore
 ## and nothing else does (specs/crew-line-plan.md). Needs a display (xvfb):
 ##   --offline --galaxy --seed=5 --pirates=0 --no-bot-teams --no-loading --line-guard[=DIR]
-## [--line-size=1280|1920] [--line-part=states|cuts|ships] [--line-ship=Lighthouse]
+## [--line-size=1280|1920] [--line-part=states|cuts|ships|friend] [--line-ship=Lighthouse]
 
 const SIZES := [Vector2i(1280, 720), Vector2i(1920, 1080)]
 
@@ -84,6 +84,8 @@ func _run() -> void:
 		bad = await _cuts()
 	if bad == "" and _part in ["", "ships"]:
 		bad = await _ships()
+	if bad == "" and _part in ["", "friend"]:
+		bad = await _friend()
 	print("LINE GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
 	get_tree().quit(0 if bad == "" else 1)
 
@@ -482,3 +484,89 @@ func _ships() -> String:
 		await _wait(6.0)
 	_hold = Callable()
 	return ""
+
+
+## The same ship with Ben aboard: who is far off reads it, by the same rule, unless
+## Ben went looking for the fight; from another system a white line without the bell.
+func _friend() -> String:
+	var rules: Node = arena.match_rules
+	var her: Node = _spawn(_me.team, "Ranger", Vector3(0, 3000, 0))
+	her.set_meta("bots_gone", true)
+	var ago := func() -> void:
+		if rules._base_hits.has(her.ship_id):
+			rules._base_hits[her.ship_id][1] -= 60.0
+		if rules._ship_calls.has(her.team):
+			rules._ship_calls[her.team][0] -= 60.0
+	_sit("gun1")
+	var x := [2500.0]
+	_hold = func():
+		_at(_me, Vector3(x[0], 0, 0))
+		_at(her, Vector3(0, 3000, 0))
+		_at(_foe, Vector3(0, 6000, -30000))
+	Net.players[91] = "Ben"
+	arena.crew[91] = {"team": her.team, "ship": her.ship_id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+	arena._sync_crew.rpc(arena.crew)
+	var name: String = "BEN'S %s UNDER FIRE: " % her.mark_name().to_upper()
+	var plan := [   # what, metres of mine to the side, in the next system, Ben shot first, what we read, amber
+		["caught, me in the same system", 2500.0, false, false, name + "3.9 km", true],
+		["hit again inside a minute", 2500.0, false, false, "", true],
+		["caught, me in the next system", 2500.0, true, false, name + "in ", false],
+		["Ben shot at an enemy first", 2500.0, false, true, "", true],
+		["and is hit again in that fight", 2500.0, false, false, "", true],
+		["caught, me 900 m beside", 100.0, false, false, "", true]]
+	var bad := ""
+	var home: int = _me.system
+	for row: Array in plan:
+		x[0] = row[1]
+		if row[1] < 1000.0:
+			_hold = func():
+				_at(her, Vector3(0, 3000, 0))
+				_at(_me, Vector3(900, 3000, 0))
+		her.hp = PackedFloat32Array(her.max_hp)   # my shells are real
+		if row[2]:   # what the new place is called stands first
+			_me.system = arena.galaxy.system(home).links[0]
+		await _wait(14.0 if row[2] else 5.0)
+		if row[3]:
+			her.set_meta("last_fire", Defs.game_time())
+			her.set_meta("did_hit_t", Defs.game_time())
+			await _wait(1.2)
+		if not "again" in row[0]:
+			ago.call()
+			rules._sought.clear()
+		Sfx.news_last = ""
+		_shell(her)
+		var got := await _news(3.0)
+		print("[friend] %s: %s, sound '%s', plate %s" % [row[0], got, Sfx.news_last, ctl._board_plate()])
+		if row[4] == "" and not got.is_empty() or row[4] != "" and (got.size() != 1 or not got[0].begins_with(row[4])):
+			bad = "%s: we read %s" % [row[0], got]
+		elif row[4] != "" and (ctl.notice_now() != got[0] or ctl._board_plate() != row[5] or (Sfx.news_last == "base_blow") != row[5]):
+			bad = "%s: at the top '%s', warning plate %s, sound '%s'" % [row[0], ctl.notice_now(), ctl._board_plate(), Sfx.news_last]
+		if row[4] != "":
+			await _snap("friend_" + ("near" if row[5] else "far"))
+		_me.system = home
+		if row[3]:   # that fight is long over for the rows after the next
+			her.set_meta("last_fire", -100.0)
+			her.set_meta("did_hit_t", -100.0)
+		if bad != "":
+			break
+	if bad == "":   # an empty one beside: the one with Ben is named
+		var big: Node = _spawn(_me.team, "Vanguard", Vector3(0, 3000, 600))
+		big.set_meta("bots_gone", true)
+		_hold = func():
+			_at(_me, Vector3(2500, 0, 0))
+			_at(her, Vector3(0, 3000, 0))
+			_at(big, Vector3(0, 3000, 600))
+		her.hp = PackedFloat32Array(her.max_hp)
+		await _wait(5.0)
+		ago.call()
+		rules._sought.clear()
+		_shell(big)
+		_shell(her)
+		var got := await _news(4.0)
+		if got.is_empty() or not got[-1].begins_with(name) or not got[-1].ends_with("  ·  1 MORE"):
+			bad = "Ben's and an empty Vanguard are hit at once: we read %s" % [got]
+	arena.crew.erase(91)
+	Net.players.erase(91)
+	arena._sync_crew.rpc(arena.crew)
+	rules._sought.clear()
+	return "friend: " + bad if bad != "" else ""

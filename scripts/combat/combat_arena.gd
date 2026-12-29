@@ -4171,12 +4171,38 @@ func _warn_base(b: Node, who: String, away: String) -> void:
 		_warn_team(b.team, who, "here, " + Clarity.metres(s.global_position.distance_to(b.global_position)) if near else "here" if s == b else away, func(p): return p == q)
 
 
-## An empty ship of the team is shot at, and `more` others beside it.
+## The people of its team aboard ship s, who flies it first. Every peer.
+func people_on(s: Node) -> Array:
+	var out: Array = crew.keys().filter(func(q: int) -> bool:
+		var c: Dictionary = crew[q]
+		return c.team == s.team and c.get("dead", 0.0) <= 0.0 and s.ship_id in [int(c.get("ship", 0)), int(c.get("walk", 0))] and Net.players.has(q) and not BotBoard.is_bot(self, q))
+	out.sort_custom(func(a: int, b: int) -> bool: return (crew[a].seat == "helm") as int > (crew[b].seat == "helm") as int)
+	return out
+
+
+## Its name in a line for the whole team: "BEN'S GLEANER", empty "YOUR GLEANER".
+func ship_whose(s: Node) -> String:
+	var who := people_on(s)
+	return "%s %s" % ["YOUR" if who.is_empty() else str(Net.players[who[0]]).to_upper() + "'S", s.mark_name().to_upper()]
+
+
+## A ship of the team is shot at, empty or with a friend aboard, and `more` others
+## beside it. Who is aboard or near sees it. A friend in another system: said, without
+## the bell, for nobody gets there in time (vision, 29 Dec).
 func warn_ship(s: Node, more := 0) -> void:
+	var there := people_on(s)
 	for q in crew:
-		if crew[q].team == s.team:
-			_warn_team(s.team, "YOUR %s%s" % [s.mark_name().to_upper(), TopPlates.SHIP_HIT],
-				ship_place(s, q) + ("" if more == 0 else TopPlates.MORE % more), func(p): return p == q)
+		var c: Dictionary = crew[q]
+		if c.team != s.team or q in there:
+			continue
+		var on: Node = ships.get(int(c.get("ship", 0)), ships.get(int(c.get("walk", 0))))
+		var here: bool = on != null and same_system(on, s)
+		if here and not there.is_empty() and on.global_position.distance_to(s.global_position) < Defs.FIGHT_SIGHT:
+			continue
+		_warn_team(s.team, ship_whose(s) + TopPlates.SHIP_HIT,
+			ship_place(s, q) + ("" if more == 0 else TopPlates.MORE % more), func(p): return p == q)
+		if here or there.is_empty():
+			news_to(s.team, "base_blow", 1, q)
 
 
 ## Where ship s is, for person q of its team. Every peer.
@@ -4184,11 +4210,11 @@ func ship_place(s: Node, q: int) -> String:
 	var base: Node = economy.docked_base(s)
 	var c: Dictionary = crew.get(q, {})
 	var on: Node = ships.get(int(c.get("ship", 0)), ships.get(int(c.get("walk", 0))))
-	var at := "at the dock" if base != null else "here"
+	var at := "at the dock" if base != null else "here" if people_on(s).is_empty() else ""
 	if on == null or not same_system(on, s):
 		var away: String = "in %s" % galaxy.system(galaxy.ship_system(s)).name
 		return at + " " + away if base != null else away
-	return at if on == base else at + ", " + Clarity.metres(on.global_position.distance_to(s.global_position))
+	return at if on == base else at + (", " if at != "" else "") + Clarity.metres(on.global_position.distance_to(s.global_position))
 
 
 ## Nobody shoots at it any more: the line goes for whoever has not read it yet.
@@ -7016,11 +7042,11 @@ func spike_snapped(at: Vector3, a_id: int, b_id: int) -> void:
 
 ## Host: a sound that goes with words the team gets at the same moment. times:
 ## struck once or twice, the second one nearer.
-func news_to(team: int, snd: String, times := 1) -> void:
+func news_to(team: int, snd: String, times := 1, only := 0) -> void:
 	if team_out(team):
 		return
 	for q in crew:
-		if crew[q].team == team:
+		if crew[q].team == team and only in [0, q]:
 			if q == multiplayer.get_unique_id():
 				_team_news(snd, times)
 			elif multiplayer.get_peers().has(q):
