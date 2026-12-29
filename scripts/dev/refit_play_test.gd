@@ -64,7 +64,7 @@ func _change() -> String:
 	b._rebuild()
 	await _wait(1.5)
 	print("REFITPLAY %s: %s | %s" % [bar.btn.text.strip_edges(), bar.price.text, bar.words.text])
-	if bar.btn.disabled or not ("Keeps %d of %d" % [s.types.size() - 1, s.types.size()]) in bar.words.text:
+	if bar.btn.disabled or not ("Keeps %d, loses 1 of %d" % [s.types.size() - 1, s.types.size()]) in bar.words.text:
 		return "the button: %s" % bar.words.text
 	b.fit_to_ship()
 	var was := s.get_instance_id()
@@ -94,7 +94,7 @@ func _stand() -> String:
 	print("REFITPLAY read aboard: %s" % [news])
 	if arena.crew[me].walk != id or int(here[0]) != id or not ShipInterior.can_stand(arena.ships[id], here[1]):
 		return "I do not stand in it any more: %s %s" % [arena.crew[me], here]
-	if not news.any(func(t): return "changes this ship" in t):
+	if not news.any(func(t): return "ordered a change to this ship" in t):
 		return "nobody told me who changes the ship: %s" % [news]
 	return ""
 

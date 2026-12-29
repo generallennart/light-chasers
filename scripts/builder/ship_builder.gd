@@ -6989,6 +6989,7 @@ func _apply_design(d: Dictionary) -> void:
 ## `given`: this very drawing instead of the saved one of that name.
 func _load(n: String, given := {}) -> void:
 	_parts_mode()
+	from_new = false
 	_fs_fresh = false
 	_one_told.clear()
 	var d := DesignLib.get_design(n) if given.is_empty() else given
@@ -7097,8 +7098,12 @@ func _unsaved_answer(a: String) -> void:
 		_say("Saved %s. %s" % [kept, _status.tooltip_text])
 
 
+var from_new := false   # begun with New: no ship at the dock turns into it
+
+
 func _new() -> void:
 	_parts_mode()
+	from_new = true
 	_fs_fresh = true
 	_snapshot()
 	_shown.clear()   # another ship: the bars have nothing to compare with
@@ -7458,7 +7463,7 @@ func _load_draft() -> bool:
 	return true
 
 
-## CHANGE THIS SHIP in the yard.
+## EDIT THIS DESIGN in the yard.
 func match_change(n: String) -> void:
 	if n == design_name and not _is_unsaved():
 		return
@@ -7475,13 +7480,32 @@ func match_mine(s: Node) -> void:
 		c[7] = false   # what the dock still owes is part of the drawing
 	if DesignLib.to_code(d) == DesignLib.to_code(_design()):
 		return
-	var n := str(d.name)
+	var ship_name := str(d.name)
+	var n: String = _fit_as.get(s.ship_id, ship_name)   # what my last change of it was saved as: no new "mk3" each time
+	d.name = n
 	if DesignLib.has(n) and not DesignLib.is_preset(n) and DesignLib.to_code(DesignLib.get_design(n)) != DesignLib.to_code(d):
 		d.name = DesignLib.free_name(n)   # your drawing of that name has gone on since: it is not written over
 	_ask_unsaved("Change your ship", func():
 		_load(d.name, d)
 		_empty_hand()
-		_say("Your %s as it flies. Change it, then press FIT IT TO MY SHIP." % n))
+		if mirror and not _alike(d):
+			_mirror_box.button_pressed = false   # its copy would hang beside the ship
+		_say("Your %s as it flies. Change it, then press FIT IT TO MY SHIP." % ship_name))
+
+
+var _fit_as := {}   # {ship: the drawing its last change was saved as}
+
+
+## Does a mirror copy of every part have its twin?
+func _alike(d: Dictionary) -> bool:
+	var has := {}
+	for c in d.cells:
+		has[Vector3i(c[1], c[2], c[3])] = c
+	for c in d.cells:
+		var o = has.get(_mirror_of(Vector3i(c[1], c[2], c[3]), DesignLib.footprint(c[0], c[6])))
+		if o == null or o[0] != c[0]:
+			return false
+	return true
 
 
 ## FIT IT TO MY SHIP: the yard changes the ship you sit in to this drawing.
@@ -7502,11 +7526,24 @@ func fit_to_ship(anyway := false) -> void:
 	_say("The yard is asked.")
 	econ.view.answered.connect(func(done: bool, why: String):
 		if done:
-			_say("The yard changes your ship: stay docked. The line at the top says when it is done.")
+			if not draw_along.guest():
+				_fit_as[s.ship_id] = design_name
+			_say(ORDERED)
 		else:
 			_say(why if why != "" else "The yard did not take the order.")
 		refit_bar.refresh(), CONNECT_ONE_SHOT)
 	econ.request_refit.rpc_id(1, s.ship_id, DesignLib.to_code(_design()))
+
+
+## CALL IT OFF: the change that still waits in the yard's queue.
+func fit_off() -> void:
+	var s := RefitBar.ordered_ship(in_match.arena)
+	if s == null:
+		return
+	in_match.arena.economy.view.answered.connect(func(done: bool, why: String):
+		_say("Called off: your ship stays as it is." if done else why)
+		refit_bar.refresh(), CONNECT_ONE_SHOT)
+	in_match.arena.economy.request_refit_off.rpc_id(1, s.ship_id)
 
 
 ## A ship with a STOP is asked about once more, never refused (G). true = asked.
@@ -7584,9 +7621,42 @@ func _show_price() -> void:
 		state.append("FLIES NOW, %s%s" % [EconDefs.later(q), (": " + EconDefs.later_what(q)) if EconDefs.later_what(q) != "" and loose == 0 else ""] if q.ok else "NEED MORE MATERIALS")
 	if loose > 0:
 		state.append("%d PART%s NOT ATTACHED: not printed" % [loose, "" if loose == 1 else "S"])
+	var again: bool = _ordered != "" and DesignLib.to_code(d) == _ordered
+	_test_btn.text = "  PRINT ANOTHER  (T)  " if again else "  PRINT A NEW ONE  (T)  " if refit_bar.visible else "  PRINT  (T)  "
+	# The names give way, never the button (QA, 29 Dec: it ran over the edge).
+	var room := get_viewport().get_visible_rect().size.x - 60.0
+	for o in _price.get_parent().get_children():
+		if o != _price and o.visible:
+			room -= o.get_combined_minimum_size().x + 6.0
+	if not state.is_empty() and ThemeDB.fallback_font.get_string_size("   ".join(state), HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x > room:
+		state[0] = state[0].get_slice(": ", 0)
+	if not state.is_empty() and ThemeDB.fallback_font.get_string_size("   ".join(state), HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x > room:
+		state[0] = state[0].get_slice(", ", 0)
 	_price.text = " · ".join(all) + ("" if state.is_empty() else "\n" + "   ".join(state))
-	_test_btn.text = "  PRINT ANOTHER  (T)  " if _ordered != "" and DesignLib.to_code(d) == _ordered else "  PRINT A NEW ONE  (T)  " if refit_bar.visible else "  PRINT  (T)  "
+	main_button(_test_btn, not again and not refit_bar.visible)   # one click must not order a whole second ship by mistake
 
+
+## The one button that is the point of the page has a heavy frame: told by its
+## form, not by its colour alone (vision, 29 Dec).
+func main_button(btn: Button, on: bool) -> void:
+	if btn.get_meta("main", null) == on:
+		return
+	btn.set_meta("main", on)
+	btn.add_theme_color_override("font_color", WARN if on else Color(0.8, 0.85, 0.92))
+	for look in ["normal", "hover"]:
+		if not on:
+			btn.remove_theme_stylebox_override(look)
+			continue
+		var f := StyleBoxFlat.new()
+		f.bg_color = Color(0.16, 0.2, 0.28) if look == "normal" else Color(0.22, 0.28, 0.38)
+		f.border_color = WARN
+		f.set_border_width_all(3)
+		f.set_corner_radius_all(4)
+		f.set_content_margin_all(5)
+		btn.add_theme_stylebox_override(look, f)
+
+
+const ORDERED := "Ordered: the line at the top says how far your change is."
 
 var _fly_dlg: AskBox
 

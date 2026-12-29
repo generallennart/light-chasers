@@ -113,7 +113,7 @@ func _shot_at(s: Node) -> bool:
 	return false
 
 
-## DESIGN A SHIP ("" = your draft), CHANGE THIS SHIP (a copy of `change`) or
+## DESIGN A SHIP ("" = your draft), EDIT THIS DESIGN (a copy of `change`) or
 ## CHANGE MY SHIP (`mine`: the ship you sit in, as it flies).
 ## Returns the reason when it does not open.
 func open(change := "", mine: Node = null) -> String:
@@ -231,7 +231,7 @@ func _process(_delta: float) -> void:
 		_told_edit = editing
 		arena.controller._call("set_designing", [true, editing])
 	_save_t += delta
-	if _save_t > 10.0:
+	if _save_t > 10.0 and not builder.part_move.held():   # the draft would put the dragged part back
 		_save_t = 0.0
 		builder.keep_draft()
 	if not _news.is_empty():
@@ -312,6 +312,8 @@ func _watch_prints() -> void:
 		if _mine[0].begun:
 			_done = _mine[0].name
 			_changed = _mine[0].change
+			if _changed and builder and builder._status.text == builder.ORDERED:
+				builder._say("")
 	elif now.size() > _mine.size():
 		_done = ""
 	_mine = now
@@ -319,12 +321,22 @@ func _watch_prints() -> void:
 		_was_in = ship().ship_id if ship() != null else 0
 
 
+## "is changed" is old news with the next click.
+func _input(event: InputEvent) -> void:
+	if is_open and _changed and _done != "" and event is InputEventMouseButton and event.pressed:
+		_done = ""
+
+
 ## One line about your print, "" when there is none.
 func print_line() -> String:
 	if not _mine.is_empty():
 		var j: Dictionary = _mine[0]
+		for o in _mine:   # the ship you sit in comes before the one you wait for
+			if o.change:
+				j = o
+				break
 		if j.wait != "":
-			return "Your change %s" % str(j.wait).trim_suffix(", stays as it is until then")
+			return "Your change %s" % RefitBar.plain(j.wait)
 		if j.short != "":
 			return "%s: the yard waits for %s" % [j.name, Items.label(j.short)]
 		return "%s in %d s%s%s" % [(j.name + ": changed") if j.change else (j.name + ": ready"), ceili(j.left), ("" if j.change else " at your base") + ((", after %s" % j.after) if j.after != "" else ""),

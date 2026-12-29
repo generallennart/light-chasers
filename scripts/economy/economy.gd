@@ -1317,6 +1317,18 @@ func request_refit(ship_id: int, code: String) -> void:
 	_answer(peer, "" if why == "" else "The yard can't change your ship. %s" % why, why == "")
 
 
+## CALL IT OFF: a change of the ship that has not begun.
+@rpc("any_peer", "call_local", "reliable")
+func request_refit_off(ship_id: int) -> void:
+	if not multiplayer.is_server():
+		return
+	var peer := multiplayer.get_remote_sender_id()
+	if peer == 0:
+		peer = multiplayer.get_unique_id()
+	var why := RefitYard.call_off(self, peer, ship_id)
+	_answer(peer, why, why == "")
+
+
 ## A FIELD POST KIT: printed in even slices, never launched half done.
 func order_kit(team: int, peer := -1) -> bool:
 	if posts == null or yard_of(team) == null:
@@ -1508,7 +1520,9 @@ func print_lacks() -> Array:
 	for j in prints:
 		var lack := {}
 		if j.has("costs"):
-			if j.get("rest_at", -1) != j.next:   # summed once per part built
+			if j.has("refit"):   # its goods are set aside as they come
+				j["rest"] = RefitYard.rest(self, j)
+			elif j.get("rest_at", -1) != j.next:   # summed once per part built
 				j["rest_at"] = j.next
 				j["rest"] = {}
 				for c in j.costs.slice(j.next):
@@ -1542,6 +1556,8 @@ func request_frame_rest(index: int, design: String) -> void:
 
 
 func _next_value(j: Dictionary) -> float:
+	if j.has("works"):   # a change: a moved part is work without a price
+		return j.works[j.next] if j.next < j.works.size() else 0.0
 	return EconDefs.value_of(j.costs[j.next]) if j.next < j.costs.size() else 0.0
 
 
@@ -2412,7 +2428,7 @@ func _snapshot() -> Dictionary:
 		jobs.append([j.team, j.design, j.peer, j.free, j.left, j.total, j.started,
 			j.order.size() - j.next if j.has("order") else 0, j.get("launch", false), j.next >= j.get("core", 0),
 			j.get("short", ""), minf(j.get("work", 0.0), _next_value(j) if j.has("order") else 0.0) / EconDefs.print_rate(), lacks[jobs.size()],
-			[j.refit, j.wait] if j.has("refit") else []])
+			[j.refit, j.wait, j.aside.duplicate()] if j.has("refit") else []])
 	var wl := {}
 	for id in wrecks:
 		var w: Dictionary = wrecks[id]

@@ -45,6 +45,7 @@ func _time(n: String) -> void:
 	print("REFIT TIME %s %d parts: [made, next frames, a usual frame, taken away] %s" % [n, data.cells.size(), ms])
 
 
+const FAR := 20000.0   # up there nobody of the running match shoots at them
 var _bad := []
 
 
@@ -81,7 +82,7 @@ func _same() -> void:
 
 ## A ship with a life behind it, then nothing is fitted to it.
 func _used(n: String) -> void:
-	var id: int = arena.spawn_design(0, n, Vector3(900, 700 + 400 * ["Ranger", "Vanguard", "Citadel"].find(n), 300), 0.7, 0, DesignLib.get_design(n), 0)
+	var id: int = arena.spawn_design(0, n, Vector3(900, FAR + 400 * ["Ranger", "Vanguard", "Citadel"].find(n), 300), 0.7, 0, DesignLib.get_design(n), 0)
 	await get_tree().create_timer(1.0).timeout
 	var s: Node = arena.ships[id]
 	for i in s.types.size():
@@ -95,6 +96,7 @@ func _used(n: String) -> void:
 	s.fires[tiles[2]] = 0.6
 	s.breaches[tiles[7]] = 0.5
 	s.set_meta("dense", 7)
+	s.set_meta("tutorial_safe", true)   # a gun torn off can take its magazine and the ship along
 	await get_tree().create_timer(1.0).timeout
 	var before := _vars(s).duplicate(true)
 	var metas := {}
@@ -123,7 +125,7 @@ func _used(n: String) -> void:
 ## Every value that goes over set to something it never is by itself: what
 ## stands at its beginning cannot show that it was forgotten.
 func _odd() -> void:
-	var id: int = arena.spawn_design(0, "Citadel", Vector3(-900, 700, 300), 0.7, 0, DesignLib.get_design("Citadel"), 0)
+	var id: int = arena.spawn_design(0, "Citadel", Vector3(-900, FAR, 300), 0.7, 0, DesignLib.get_design("Citadel"), 0)
 	var s: Node = arena.ships[id]
 	var tiles: Array = s.cell_owner.keys()
 	var set_to := {}
@@ -179,7 +181,7 @@ func _odd() -> void:
 ## A changed room: the parts that stay keep what they had, on new numbers.
 func _changed() -> void:
 	var d := DesignLib.get_design("Vanguard").duplicate(true)
-	var id: int = arena.spawn_design(0, "Vanguard", Vector3(-900, 900, 300), 0.7, 0, d, 0)
+	var id: int = arena.spawn_design(0, "Vanguard", Vector3(-900, FAR + 200, 300), 0.7, 0, d, 0)
 	await get_tree().create_timer(1.0).timeout
 	var s: Node = arena.ships[id]
 	var bay: int = s.types.find("medbay")
@@ -203,4 +205,33 @@ func _changed() -> void:
 	if n.boost_cd != {n.cells.find(last): 2.0} or not n.fires.is_empty():
 		_bad.append("changed: what hung on the room that went is still there (%s, %s)" % [n.boost_cd, n.fires])
 	print("REFIT changed: %d parts compared" % n.types.size())
+	# Cold run at the dock: every room new, nothing built yet. No wreck, no alarm.
+	var id2: int = arena.spawn_design(0, "Dart", Vector3(-900, FAR + 700, 300), 0.0, 0, DesignLib.get_design("Dart").duplicate(true), 0)
+	await get_tree().create_timer(1.0).timeout
+	var plan: Dictionary = DesignLib.get_design("Ranger").duplicate(true)
+	for c in plan.cells:
+		while c.size() < 8:
+			c.append(false)
+		c[7] = true
+	var m: Node = Refit.swap(arena, id2, plan)
+	var say := func(when: String) -> void:
+		m._check_destroyed(arena)
+		var e: Dictionary = preload("res://scripts/clarity/near_end.gd").look(m)
+		print("REFIT %s: alive %s, stands %.2f, alarm %s" % [when, m.alive, m.rest_fraction(), e])
+		if not m.alive or e.get("kind", "") == "whole":
+			_bad.append("a ship under work, %s: alive %s, alarm %s" % [when, m.alive, e])
+	say.call("nothing built")
+	var hull: int = Array(m.types).find("armor")
+	m.set_module_hp(hull, m.max_hp[hull])
+	m.hit_module(arena, hull, 5.0) if m.has_method("hit_module") else m.set_module_hp(hull, m.max_hp[hull] * 0.6)
+	say.call("one plate, hit")
+	for i in m.types.size():
+		m.set_module_hp(i, m.max_hp[i])
+	say.call("done")
+	for i in m.types.size():   # and once it stands, a lost cockpit ends it as ever
+		if m.types[i] in Defs.BRAINS:
+			m.set_module_hp(i, 0.0)
+	m._check_destroyed(arena)
+	if m.alive:
+		_bad.append("a finished ship lives on without its cockpit")
 	await get_tree().create_timer(3.0).timeout
