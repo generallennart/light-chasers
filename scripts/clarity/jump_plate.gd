@@ -12,6 +12,8 @@ const BIG_HELD := 1.0   # s of it while a beam holds: then its order stands in t
 const LEAST := 1.0      # s one wording stands at least
 static var SHIFT_TOO: String:
 	get: return " + " + Keybinds.label("cruise").to_upper()
+const BIGGER := 1.2     # times as many cells: against such a ship leaving is right from the first second
+const BEHIND := 0.15    # so much less of our ship left than of theirs: losing
 const LOST := "Emergency jump lost: "
 
 var controller: Node
@@ -26,6 +28,7 @@ var _by: Node = null    # whose beam stopped it
 var _gap := INF         # smoothed: how fast it closes, m/s
 var _gap_was := INF
 var _closing := 0.0
+var _flee := false      # this beam's order stands: it does not go again before the beam does
 var _big: Node = null   # the big enemy without a tractor the order is about
 
 
@@ -142,6 +145,12 @@ static func name_of(o: Node) -> String:
 	return ("" if nm.right(1).is_valid_int() else "the ") + nm
 
 
+## Is getting away what a pilot held by o should do now? In an even fight nobody is told
+## to flee before the first shot (critic, 29 Dec): only the bigger ship's prey, or who is losing.
+static func losing(s: Node, o: Node) -> bool:
+	return o.total_cells >= s.total_cells * BIGGER or s.rest_fraction() < o.rest_fraction() - BEHIND or not NearEnd.shown(s).is_empty()
+
+
 ## The beam holds: what the pilot does until it lets go. Told only that it holds, 0 of 9
 ## got away; locked on and backing off from the first second, 4 of 10 (controls, 29 Dec).
 ## {} = its ship is not to be seen, or a hook or spike holds, and backing off frees nobody.
@@ -208,6 +217,8 @@ func _state(s: Node, delta: float) -> Dictionary:
 		return {"title": w[1], "key": w[0], "sub": sub, "small": false, "red": false}
 	_gap_was = INF
 	var held := holder(s, arena)
+	if held.is_empty():
+		_flee = false
 	if held.is_empty() and s.beam_rest > 0.0 and arena.get("galaxy") != null:
 		_stopped_at = -100.0
 		if puller(s, arena) == null:
@@ -221,7 +232,8 @@ func _state(s: Node, delta: float) -> Dictionary:
 		_stopped_at = -100.0
 		if held.is_empty() or s.hold_left <= 0.0:
 			return {}
-		var do := _held_order(s, held)
+		_flee = _flee or losing(s, held[1])
+		var do := _held_order(s, held) if _flee else {}
 		if not do.is_empty():
 			return do
 		return {"title": "%s %s holds you · free in %d s" % [whose(held[1]).left(1).to_upper() + whose(held[1]).substr(1), held[0], ceili(s.hold_left)], "key": "", "sub": "", "small": true, "red": true}
