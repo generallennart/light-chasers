@@ -11039,7 +11039,8 @@ func scene_fireat() -> void:
 			for r in sp.fire_words_at:
 				out.append([" + ".join(sp.fire_marked.keys().map(func(id): return arena.ships[id].display_name() if arena.ships.has(id) else "?")), r])
 		return out
-	for seat in (["helm"] if "--qa-helm" in OS.get_cmdline_user_args() else ["helm", free_gun[0], "control"]):
+	var only := OS.get_cmdline_user_args()
+	for seat in (["helm"] if "--qa-helm" in only else ["control"] if "--qa-control" in only else ["helm", free_gun[0], "control"]):
 		for i in s.hp.size():   # I live through all of it
 			if not s.part_gone(i):
 				s.hp[i] = Defs.MODULES[s.types[i]].hp
@@ -11055,7 +11056,18 @@ func scene_fireat() -> void:
 		var words := {}
 		var over := {}
 		var shot_at := [2.0, 9.0]
+		var launched := {}      # foe id -> its last shot, from the host's own list of shots: not what the words read
+		var known := {}
+		var astray := {}
+		var unsaid := {}
 		while now_s() - t0 < 16.0 and s.alive:
+			for i in s.hp.size():   # I live through all of it, whatever they shoot
+				if not s.part_gone(i):
+					s.hp[i] = Defs.MODULES[s.types[i]].hp
+			for pid in arena._projectiles:
+				if not known.has(pid):
+					known[pid] = true
+					launched[int(arena._projectiles[pid].get("owner", 0))] = now_s()
 			var b := now_s()
 			await RenderingServer.frame_post_draw
 			var dt := now_s() - b
@@ -11063,6 +11075,18 @@ func scene_fireat() -> void:
 				last[id] = now_s()
 			var firing: Array = last.keys().filter(func(id): return now_s() - last[id] <= 2.3)
 			fires += dt if not firing.is_empty() else 0.0
+			var all_said := " ".join(said_now.call().map(func(q): return str(q[0])))
+			if not ctl()._fx.shooters.is_empty() and all_said == "":
+				unsaid["shots on the way, nothing said"] = snappedf(float(unsaid.get("shots on the way, nothing said", 0.0)) + dt, 0.01)
+			for o in foes.filter(func(q): return is_instance_valid(q)):
+				for i in o.hp.size():
+					o.hp[i] = Defs.MODULES[o.types[i]].hp if not o.part_gone(i) else o.hp[i]
+				var nm := str(o.display_name()).get_slice(" ", 1)
+				var ago: float = now_s() - float(launched.get(o.ship_id, -100.0))
+				if nm in all_said and ago > 5.0:
+					astray[nm] = snappedf(float(astray.get(nm, 0.0)) + dt, 0.1)
+				if not nm in all_said and ago < 0.7:
+					unsaid[nm] = snappedf(float(unsaid.get(nm, 0.0)) + dt, 0.1)
 			said += dt if not said_now.call().is_empty() else 0.0
 			for q in said_now.call():
 				var txt := str(q[0])
@@ -11085,6 +11109,7 @@ func scene_fireat() -> void:
 			if not shot_at.is_empty() and now_s() - t0 > shot_at[0] and not said_now.call().is_empty():
 				await shot("fire_%s_%d" % [seat, shot_at[0]])
 				shot_at.pop_front()
+		foes = foes.filter(func(q): return is_instance_valid(q))
 		for o in foes:   # they stop: how long do the words stand?
 			o.set_meta("dev_people", ["helm"])
 			o._ctl_key = []
@@ -11099,7 +11124,7 @@ func scene_fireat() -> void:
 			elif gone < 0.0 and said_now.call().is_empty():
 				gone = now_s() - lastfire
 		await shot("fire_%s_after" % seat)
-		qa("fireat", {"seat": seat, "real": me().get("seat", ""), "fires_s": roundi(fires), "said_s": roundi(said), "words": words, "wrong": wrong, "over": over, "gone_after": snappedf(gone, 0.1), "hull": snappedf(s.health_fraction(), 0.01)})
+		qa("fireat", {"astray_s": astray, "shoots_unsaid_s": unsaid, "alive": s.alive, "seat": seat, "real": me().get("seat", ""), "fires_s": roundi(fires), "said_s": roundi(said), "words": words, "wrong": wrong, "over": over, "gone_after": snappedf(gone, 0.1), "hull": snappedf(s.health_fraction(), 0.01)})
 		for o in foes:
 			o.set_meta("dev_people", ["helm"] + CrewDrones.guns(o).slice(0, 9))
 			o._ctl_key = []
@@ -11145,3 +11170,37 @@ func scene_leftalone() -> void:
 		await tap(KEY_F)
 		qa("leftalone", {"friend": "stood up", "seat": me().get("seat", "")})
 		await wait(60.0)
+
+
+## --qa-scene=crawl: alone in a loaded Wayfarer, W and SHIFT held, a pirate Mosquito
+## 950 m away all the time (it goes far away after --qa-far=S). Pictures: is the pilot
+## told why fast travel is off, that the thrusters run dry, and what to do?
+func scene_crawl() -> void:
+	get_window().size = Vector2i(1280, 720)
+	var home: int = _base_of(int(me().team)).system
+	var at: Vector3 = arena.galaxy.system(home).jumps.values()[0] * 0.9
+	var s = await scene_ship("Wayfarer", home, at, at * 0.5)
+	Storage.current.put(s, "volatiles", 90)
+	var foe: int = arena.spawn_design(1 - int(me().team), "Mosquito", s.global_position + Vector3(900, 300, 0), 0.0, 0, DesignLib.get_design("Mosquito"), home)
+	var far := float(_qa_opt("far", "200"))
+	var shots := [3.0, 25.0, 60.0, 100.0, 130.0, 145.0, 160.0, 185.0, far + 6.0, far + 20.0, far + 60.0]
+	var t0 := now_s()
+	var line := 0.0
+	key(KEY_W, true)
+	if "--qa-late" in OS.get_cmdline_user_args():   # the enemy is already seen when SHIFT goes down
+		await wait(4.0)
+	key(KEY_SHIFT, true)
+	while now_s() - t0 < far + 70.0 and s.alive:
+		await get_tree().physics_frame
+		var t := now_s() - t0
+		var e = arena.ships.get(foe)
+		if e != null and e.alive:
+			e.global_position = s.global_position + (Vector3(900, 300, 0) if t < far else Vector3(9000, 3000, 0))
+		if t > line:
+			line = t + 5.0
+			qa("crawl", {"at": roundi(t), "mps": roundi(s.velocity.length()), "cruise": s.cruise_state, "boost": s.shift_boost, "top": roundi(s.own_top), "why": str(ShipSystems._fight_why(s, arena)), "aboard": Storage.current.store(s.ship_id)})
+		if not shots.is_empty() and t > shots[0]:
+			await shot("crawl_%d" % shots[0])
+			shots.pop_front()
+	key(KEY_W, false)
+	key(KEY_SHIFT, false)
