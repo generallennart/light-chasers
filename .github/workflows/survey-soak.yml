@@ -1,0 +1,44 @@
+name: Survey Data soak
+
+# A beaten team hides at minute 20: when is it found, with and without Survey Data (measuring branch, not for merging).
+on:
+  push:
+    branches: [survey-soak]
+env:
+  GODOT_VERSION: 4.7.1
+jobs:
+  soak:
+    name: soak ${{ matrix.row }} ${{ matrix.seed }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 200
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        include:
+          - {row: none, seed: 3, arg: "--soak-hide=20 --survey-data=0", ref: b12521f0e9f271112c27489e951ac0fced1230f8}
+          - {row: half, seed: 3, arg: "--soak-hide=20 --survey-data=0.5", ref: b12521f0e9f271112c27489e951ac0fced1230f8}
+          - {row: none, seed: 4, arg: "--soak-hide=20 --survey-data=0", ref: b12521f0e9f271112c27489e951ac0fced1230f8}
+          - {row: half, seed: 4, arg: "--soak-hide=20 --survey-data=0.5", ref: b12521f0e9f271112c27489e951ac0fced1230f8}
+          - {row: none, seed: 5, arg: "--soak-hide=20 --survey-data=0", ref: b12521f0e9f271112c27489e951ac0fced1230f8}
+          - {row: half, seed: 5, arg: "--soak-hide=20 --survey-data=0.5", ref: b12521f0e9f271112c27489e951ac0fced1230f8}
+          - {row: none, seed: 9, arg: "--soak-hide=20 --survey-data=0", ref: b12521f0e9f271112c27489e951ac0fced1230f8}
+          - {row: half, seed: 9, arg: "--soak-hide=20 --survey-data=0.5", ref: b12521f0e9f271112c27489e951ac0fced1230f8}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
+      - name: Install Godot
+        run: |
+          base=https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable
+          curl -sSL -o godot.zip "$base/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          unzip -q godot.zip
+          sudo mv Godot_v${GODOT_VERSION}-stable_linux.x86_64 /usr/local/bin/godot
+      - run: godot --headless --path . --import || true
+      - run: |
+          timeout 11000 godot --headless --fixed-fps 20 --path . -- --offline --spectate --bots=1 --seed=${{ matrix.seed }} --match-soak=70 --soak-debug --teams=2 ${{ matrix.arg }} > soak.log 2>&1 || true
+          grep -aE '^\[survey\]|"event":"(raid_goes_in|team_out|match_end|core_|ship_destroyed|rock_impact|saves_for_raid|pirate_killed)|SCRIPT ERROR|NEST ATE|NEST DEAD|^  \[raid\]|^\[soak\] |^\[match\]' soak.log | cut -c1-600
+      - uses: actions/upload-artifact@v4
+        with:
+          name: soak-${{ matrix.row }}-${{ matrix.seed }}
+          path: soak.log
