@@ -3274,8 +3274,8 @@ static func _pool_mat(col: Color) -> Material:
 	if _pool_tex == null:
 		var g := Gradient.new()
 		g.set_color(0, Color(1, 1, 1, 1))
+		g.set_color(1, Color(1, 1, 1, 0))   # before the point between them
 		g.add_point(0.55, Color(1, 1, 1, 0.55))
-		g.set_color(1, Color(1, 1, 1, 0))
 		var gt := GradientTexture2D.new()
 		gt.gradient = g
 		gt.fill = GradientTexture2D.FILL_RADIAL

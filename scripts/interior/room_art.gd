@@ -1005,8 +1005,8 @@ static func _key_light(b: Dictionary, f: String, w: int, h: int) -> void:
 	if _key_tex == null:
 		var g := Gradient.new()
 		g.set_color(0, Color(1, 1, 1, 1))
+		g.set_color(1, Color(1, 1, 1, 0))   # before the point between them: after it, 1 is that point
 		g.add_point(0.45, Color(1, 1, 1, 0.45))
-		g.set_color(1, Color(1, 1, 1, 0))
 		_key_tex = GradientTexture2D.new()
 		_key_tex.gradient = g
 		_key_tex.fill = GradientTexture2D.FILL_RADIAL
@@ -1030,7 +1030,7 @@ static func _key_light(b: Dictionary, f: String, w: int, h: int) -> void:
 	decal.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	decal.position = Vector3(pos.x, 0.02, pos.z)
 	(b.root as Node3D).add_child(decal)
-	b["key"] = {"light": light, "mat": dm, "col": col, "energy": energy, "pulse": pulse, "glow_a": (0.22 if Quality.level != Quality.LOW else 0.34) * glow_mul}
+	b["key"] = {"light": light, "mat": dm, "col": col, "energy": energy, "pulse": pulse, "glow_a": (0.36 if Quality.level != Quality.LOW else 0.5) * glow_mul}
 
 
 ## Key light by state: steady (reactor breathes), damaged = stuttering and
@@ -1083,8 +1083,8 @@ static func _wisp(heavy: bool) -> Node3D:
 	w.mesh = _quad(_soft_mat("smoke_puff", false), 1.0)
 	var wg := Gradient.new()
 	wg.set_color(0, Color(0.5, 0.52, 0.55, 0.0))
+	wg.set_color(1, Color(0.6, 0.62, 0.66, 0.0))   # first, or it ends in solid white
 	wg.add_point(0.2, Color(0.5, 0.52, 0.55, 0.32 if heavy else 0.22))
-	wg.set_color(1, Color(0.6, 0.62, 0.66, 0.0))
 	w.color_ramp = wg
 	w.preprocess = 2.0
 	return w
