@@ -23,6 +23,7 @@ var _glass: MeshInstance3D
 
 static var _frame_mat: StandardMaterial3D
 static var _glass_mat: ShaderMaterial
+static var _base_mat: ShaderMaterial   # a base's: lit from further off, it hides nowhere
 
 
 static func make(s: Node) -> WindowSlots:
@@ -40,12 +41,15 @@ func _ready() -> void:
 		_frame_mat.metallic = 0.3
 		_glass_mat = ShaderMaterial.new()
 		_glass_mat.shader = preload("res://assets/shaders/window_glass.gdshader")
+		_base_mat = _glass_mat.duplicate()
+		_base_mat.set_shader_parameter("glow_near", 200.0)
+		_base_mat.set_shader_parameter("glow_far", 500.0)
 	_frame = MeshInstance3D.new()
 	_frame.material_override = _frame_mat
 	_frame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_frame)
 	_glass = MeshInstance3D.new()
-	_glass.material_override = _glass_mat
+	_glass.material_override = _base_mat if Outpost.is_base(ship) else _glass_mat
 	_glass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_glass)
 	_t = randf() * POLL

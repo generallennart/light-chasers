@@ -187,7 +187,7 @@ static func _baked_body(team: int, kind: String, folded: bool, asleep: bool) -> 
 			for k in m.mesh.get_surface_count():
 				(tools[mat] as SurfaceTool).append_from(m.mesh, k, at)
 	var out := []
-	for mat in tools:
+	for mat in tools.keys():
 		out.append([(tools[mat] as SurfaceTool).commit(), mat])
 	fig.free()
 	_baked[key] = out

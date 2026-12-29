@@ -602,7 +602,7 @@ static func _pair(s: Node) -> bool:
 
 ## The pod bays that work, have their Command Points and a pod with a charge.
 static func _full(arena: Node, s: Node) -> Array:
-	return range(s.types.size()).filter(func(i): return s.pod_ready(i) and s.is_online(i) and s.pod_back(i, arena._time))
+	return range(s.types.size()).filter(func(i): return s.pod_ready(i) and s.is_online(i) and s.pod_back(i, arena._time) and not OutDrones.pod_shut(s, i))
 
 
 static func _target(arena: Node, s: Node, on: Node) -> bool:
@@ -622,7 +622,7 @@ static func _bay(arena: Node, s: Node) -> int:
 	if not full.is_empty():
 		return full[0]
 	for i in s.types.size():
-		if s.types[i] == "pod" and s.hp[i] > 0.0 and s.is_online(i):
+		if s.types[i] == "pod" and s.hp[i] > 0.0 and s.is_online(i) and not OutDrones.pod_shut(s, i):
 			return i
 	return -1
 

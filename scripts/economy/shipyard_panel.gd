@@ -28,7 +28,8 @@ var _before_survey := "Allrounder"     # the ship kind to go back to
 const SURVEY := "Deep survey"         # not ships: find a beaten or hidden team (deep_survey.gd)
 var at_glance := Rect2()                # the kit page's button to its sheet
 const BASE_KIT := "Field post"         # no ship either: a base to unfold in space (field_post.gd)
-const CATEGORY_ORDER := [BASE_KIT, "Farming", "Allrounder", "Offensive", "Defensive", "Scouting", "Boarding", "Frame", "Your designs", "Team designs"]
+const YOUR_BASE := "Your base"         # what a team adds to its Outpost (roof.gd)
+const CATEGORY_ORDER := [BASE_KIT, "Farming", "Allrounder", "Offensive", "Defensive", "Scouting", "Boarding", "Frame", "Your designs", "Team designs", YOUR_BASE]
 const ROLE := {
 	"Farming": "Mines asteroids and hauls ore home. Pays for everything else.",
 	"Allrounder": "A bit of everything: guns, shields, some cargo.",
@@ -39,6 +40,7 @@ const ROLE := {
 	"Frame": "Bare frames to fill in later at a dock.",
 	"Your designs": "Ships you saved in the builder.",
 	"Team designs": "Ships your teammates designed and printed this match.",
+	"Your base": "What your team builds onto the roof of its Outpost.",
 	"Deep survey": "Find a team that is beaten or hiding. They are told at once.",
 }
 
@@ -202,6 +204,7 @@ func _designs(cat: String) -> Array:
 
 func _draw() -> void:
 	_hits.clear()
+	short_said.clear()
 	var me := _me()
 	if me.is_empty():
 		return
@@ -245,11 +248,14 @@ func _draw() -> void:
 	_draw_categories(Rect2(12, 80 + o, 160, 380))
 	if category == BASE_KIT:
 		_draw_kit(Rect2(182, 80 + o, W - 194, 380), me.team)
+	elif category == YOUR_BASE:
+		_draw_base(Rect2(182, 80 + o, W - 194, 380), me)
 	elif category == SURVEY and _survey() != null:
 		_draw_survey(Rect2(182, 80 + o, W - 194, 380), me.team)
 	else:
 		_draw_cards(Rect2(182, 80 + o, 2 * (CARD.x + 8), 380), me.team)
 		_draw_detail(Rect2(W - 282, 80 + o, 270, 380), me.team)
+		_draw_board(Rect2(182, 80 + o + 344, 2 * CARD.x + 8, 40), me)
 	draw_line(Vector2(12, 470 + o), Vector2(W - 12, 470 + o), Color(LINE, 0.6), 1.0)
 	_draw_take(Rect2(12, 478 + o, 400, 150), me)
 	if _survey() != null:
@@ -257,6 +263,54 @@ func _draw() -> void:
 		_draw_survey_box(Rect2(766, 478 + o, W - 778, 150), me.team)
 	else:
 		_draw_queue(Rect2(424, 478 + o, W - 436, 150), me.team)
+
+
+## What the nearest Exchange pays for just now (vision 28 Dec): a notice board,
+## not an order. Its own short words, no mark on any map, and only here.
+## OFF in v0.22: three flights by hand earned 2, 24 and 25 Scrip a minute, the
+## mark is 30 to 40. Net.settings.contract_board = true or --on=contract_board
+## shows it; the Exchange's own page has the contracts either way.
+func _draw_board(r: Rect2, me: Dictionary) -> void:
+	if not bool(Net.settings.get("contract_board", false)):
+		return
+	var near := nearest_exchange(hud.view.snap.get("merchants", {}).get("stations", []), econ().team_bases(int(me.team)), econ())
+	if near.is_empty():
+		return
+	var st: Array = near[0]
+	var x := r.position.x + _t(r.position + Vector2(0, 13), "CONTRACTS", DIM, 13) + 10.0
+	_t(Vector2(x, r.position.y + 13), "%s, %s" % [st[0], "in your system" if near[1] == 0 else "%d jump%s away" % [near[1], "" if near[1] == 1 else "s"]], TEXT, 13)
+	if st[5].is_empty():
+		_t(r.position + Vector2(0, 33), "None open just now.", DIM, 13)
+		return
+	var mine: Array = hud.view.snap.get("ships", {}).get(int(me.get("ship", 0)), [])
+	var wide := r.size.x / Merchants.MAX_QUESTS
+	for i in mini(st[5].size(), Merchants.MAX_QUESTS):
+		var q: Array = st[5][i]
+		var at := Vector2(r.position.x + i * wide, r.position.y + 33)
+		var pays := "%s Scrip" % Items.num(q[3])
+		at.x += _t(at, Merchants.short_words(q[2]), TEXT, 13) + 8.0
+		at.x += _t(at, pays, ACCENT, 13) + 8.0
+		if q[1] != "deliver":
+			continue
+		if mine.size() > 18 and int(q[0]) in mine[18]:
+			_t(at, "ABOARD", TEXT, 13)
+		elif econ().load_why(econ().arena.ships.get(int(me.get("ship", 0))), q[6], float(q[7])) == "":
+			var qid := int(q[0])
+			_button(Rect2(at.x, at.y - 15, 52, 21), "LOAD", func(): econ().request_contract_load.rpc_id(1, qid))
+
+
+## [station row, jumps] of the Exchange nearest to a team's first base, or [].
+static func nearest_exchange(stations: Array, bases: Array, e: Node) -> Array:
+	var g = e.arena.get("galaxy")
+	if g == null or bases.is_empty():
+		return []
+	var home: int = e.sys_of(bases[0])
+	var best := []
+	for st in stations:
+		var way: Array = [] if int(st[6]) == home else g.route(home, int(st[6]))
+		if (int(st[6]) == home or not way.is_empty()) and (best.is_empty() or way.size() < best[1]):
+			best = [st, way.size()]
+	return best
 
 
 ## Your Outpost, when you are docked at it and not inside it yet.
@@ -403,7 +457,7 @@ func _lines(s: String, width: float, sz: int) -> int:
 func _draw_categories(r: Rect2) -> void:
 	var y := r.position.y
 	for cat in CATEGORY_ORDER:
-		if _designs(cat).is_empty() and not (cat == BASE_KIT and FieldPost.switched_on()):
+		if _designs(cat).is_empty() and not (cat == BASE_KIT and FieldPost.switched_on()) and not (cat == YOUR_BASE and Roof.here(econ().arena)):
 			continue
 		var row := Rect2(r.position.x, y, r.size.x, 34)
 		var on: bool = cat == category
@@ -453,7 +507,7 @@ func _draw_kit(r: Rect2, team: int) -> void:
 		var short: bool = float(have.get(m, 0.0)) + 0.5 < cost[m]
 		ok = ok and not short
 		_icon(Vector2(cx + 7, y - 5), m, 13)
-		cx += 18 + _t(Vector2(cx + 18, y), "%d" % int(cost[m]), WARN if short else TEXT, 15) + 16
+		cx += 18 + _need(Vector2(cx + 18, y), "%d" % int(cost[m]), short, 15) + 16
 	if not ok:
 		_t(Vector2(cx, y), "It prints as far as your store reaches, then waits.", DIM, 13)
 	var b2 := Rect2(x, r.end.y - 54, 300, 38)
@@ -464,6 +518,106 @@ func _draw_kit(r: Rect2, team: int) -> void:
 		_t(b2.position + Vector2(14, 25), "Your team has all it may have", DIM, 14)
 	else:
 		_button(b2, "PRINT THE KIT", func(): econ().post_action.rpc_id(1, "print"))
+
+
+## The Outpost you are docked at or in, from above, and one row per addition.
+func _draw_base(r: Rect2, me: Dictionary) -> void:
+	var arena: Node = econ().arena
+	var here = arena.ships.get(me.get("ship", 0) if me.get("ship", 0) != 0 else me.get("walk", 0))
+	var b: Node = null
+	if here != null:
+		b = here if econ().is_base(here) else econ().docked_base(here)
+	if b == null or not Roof.has(b):
+		_t(r.position + Vector2(0, 14), "Dock at your Outpost to add to it.", DIM, 14)
+		return
+	var info: Dictionary = hud.view.snap.get("roofs", {}).get(b.ship_id, {})
+	var mine: Array = info.get("own", [])
+	var todo: Dictionary = info.get("todo", {})
+	_t(r.position + Vector2(0, 14), ROLE[YOUR_BASE], DIM, 13)
+	var plan := Rect2(r.position.x, r.position.y + 30, 300, 330)
+	var x := plan.end.x + 24.0
+	var y := r.position.y + 44.0
+	if Roof.ADDITIONS.size() > Roof.PLACES:   # else there is no choice to make
+		_t(Vector2(x, y), "%d places, %d used" % [Roof.PLACES, mine.size()], TEXT, 15)
+		y += 14.0
+	else:
+		y -= 16.0
+	var over := ""
+	var have: Dictionary = econ().team_refined(b.team)
+	for what: String in Roof.ADDITIONS:
+		var a: Dictionary = Roof.ADDITIONS[what]
+		var row := Rect2(x, y, r.end.x - x, 58)
+		if row.has_point(get_local_mouse_position()):
+			over = what
+		draw_rect(row, Color(1, 1, 1, 0.09 if over == what else 0.04))
+		if what in mine:
+			draw_rect(Rect2(row.position, Vector2(4, row.size.y)), ACCENT)
+		_t(row.position + Vector2(14, 24), a.name, TEXT, 16)
+		_t(row.position + Vector2(14, 45), a.line, DIM, 13)
+		var cost := FieldPost.cost_of(float(a.price))
+		var cx := row.end.x - 236.0
+		for m in cost:
+			_icon(Vector2(cx, row.position.y + 28), m, 12)
+			cx += 16 + _need(Vector2(cx + 11, row.position.y + 33), "%d" % int(cost[m]), not what in mine and float(have.get(m, 0.0)) + 0.5 < cost[m], 14) + 12
+		var button := Rect2(row.end.x - 118, row.position.y + 12, 108, 34)
+		var word := ""
+		if todo.has(what):
+			word = "Building, %d s" % int(todo[what])
+		elif what in mine:
+			word = "Built"
+		elif mine.size() >= Roof.PLACES:
+			word = "No place left"
+		if word == "":
+			var id: int = b.ship_id
+			_button(button, "ADD", func(): econ().add_to_base.rpc_id(1, id, what))
+		else:
+			draw_rect(button, Color(LINE, 0.4), false, 1.0)
+			var ww := _font.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+			_t(button.position + Vector2((button.size.x - ww) * 0.5, 22), word, DIM, 13)
+		y += 64.0
+	var waits: bool = not todo.is_empty() and EconDefs.value_of(have) < 20.0
+	_t(Vector2(x, y + 16), "It waits for materials." if waits else "Paid from your base's storage as it grows.", WARN if waits else DIM, 13)
+	_draw_roof(plan, b, mine, over)
+
+
+## The Outpost from above: grey, what is added in its colour, a free place as an
+## outline; the row under the mouse lights its place.
+func _draw_roof(r: Rect2, b: Node, mine: Array, over: String) -> void:
+	var mn := Vector2(1e9, 1e9)
+	var mx := -mn
+	for c: Vector3i in b.cell_owner:
+		mn = mn.min(Vector2(c.x, c.z))
+		mx = mx.max(Vector2(c.x, c.z))
+	var n := mx - mn + Vector2.ONE
+	var px := floorf(minf(r.size.x / n.x, r.size.y / n.y))
+	var o := r.position + Vector2((r.size.x - n.x * px) * 0.5, 0.0)
+	for c: Vector3i in b.cell_owner:
+		if c.y == 0 and not b.ghost[b.cell_owner[c]]:
+			draw_rect(Rect2(o + (Vector2(c.x, c.z) - mn) * px, Vector2(px - 1, px - 1)), Color(0.24, 0.29, 0.34))
+	for what in Roof.ADDITIONS:
+		for i in Roof.parts_of(b, what):
+			var cells: Array = b.cells_of(i)
+			var box := Rect2()
+			for c: Vector3i in cells:
+				var cell := Rect2(o + (Vector2(c.x, c.z) - mn) * px, Vector2(px, px))
+				box = cell if box.size == Vector2.ZERO else box.merge(cell)
+			if not b.ghost[i]:
+				draw_rect(box.grow(-1.0), Color(Defs.MODULES[b.types[i]].color))
+			else:
+				draw_rect(box.grow(-1.0), Color(0.05, 0.07, 0.1))
+				draw_rect(box.grow(-1.0), Color(TEXT, 0.9) if what in mine else Color(ACCENT, 0.7), false, 1.0)
+			if what == over:
+				draw_rect(box, Color("fffbe8"), false, 2.0)
+		# Its name under it (a place at the back edge has room below the base).
+		var spots := {}
+		for i in Roof.parts_of(b, what):
+			var c: Vector3i = b.cells[i]
+			var key: String = b.zone_of[i]
+			var at := o + (Vector2(c.x, c.z) - mn) * px
+			spots[key] = at if not spots.has(key) else Vector2(minf(at.x, spots[key].x), maxf(at.y, spots[key].y))
+		for key in spots:
+			var sz := DesignLib.footprint(b.types[Roof.parts_of(b, what)[0]], 0)
+			_t(spots[key] + Vector2(0, px * sz.z + 14.0), Roof.ADDITIONS[what].name, TEXT if what in mine or what == over else DIM, 12)
 
 
 func _survey() -> DeepSurvey:
@@ -578,8 +732,23 @@ func _card(r: Rect2, n: String, team: int) -> void:
 	_t(r.position + Vector2(112, 24), n, TEXT, 16)
 	_t(r.position + Vector2(112, 44), cls.to_upper(), ACCENT, 12)
 	var st: Dictionary = f.stats
-	_t(r.position + Vector2(112, 62), CrewNeed.head(st.crew), DIM if CrewNeed.too_many(st.crew, CrewNeed.people(econ().arena, team)) == "" else WARN, 12)
-	_t(r.position + Vector2(112, 80), "%s value · %d s" % [Items.num(q.value), int(q.time)], DIM, 12)
+	_need(r.position + Vector2(112, 62), CrewNeed.head(st.crew), CrewNeed.too_many(st.crew, CrewNeed.people(econ().arena, team)) != "", 12, DIM)
+	# In the goods the team holds, never in a value nobody has (vision, 29 Dec);
+	# amber only for what is short now.
+	var x := r.position.x + 112.0
+	var py := r.position.y + 80.0
+	var said := {}
+	var have: Dictionary = econ().team_refined(team)
+	for m in ["ferrite", "volatiles"]:
+		var need: float = q.cost.get(m, 0.0)
+		if need <= 0.0:
+			continue
+		var short: bool = float(have.get(m, 0.0)) + 0.5 < need
+		said[m] = [Items.num(need), short]
+		_icon(Vector2(x + 5, py - 4), m, 10)
+		x += 13 + _need(Vector2(x + 13, py), Items.num(need), short, 12) + 8
+	_t(Vector2(x, py), "%d s" % int(q.time), DIM, 12)
+	price_said[n] = [said, x + 34.0 <= r.end.x]
 	# Affordability: a bar of how much of the ship storage pays now.
 	var frac := _paid_share(team, q)
 	var bar := Rect2(r.position + Vector2(8, 114), Vector2(r.size.x - 16, 8))
@@ -627,7 +796,7 @@ func _draw_detail(r: Rect2, team: int) -> void:
 	for m in ["ferrite", "volatiles"]:
 		_icon(Vector2(cx + 7, y + 2), m, 12)
 		var short: bool = have.get(m, 0.0) + 0.5 < cost.get(m, 0.0)
-		cx += 18 + _t(Vector2(cx + 18, y + 7), Items.num(cost.get(m, 0.0)), WARN if short else TEXT, 14) + 14
+		cx += 18 + _need(Vector2(cx + 18, y + 7), Items.num(cost.get(m, 0.0)), short, 14) + 14
 	y += 22
 	# The yard fits a jump drive to a design without one (galaxy matches):
 	# say so before the click, and that it is free (cold run 4).
@@ -642,7 +811,7 @@ func _draw_detail(r: Rect2, team: int) -> void:
 	# Buying what is missing goes before the ship's description when both don't fit.
 	var no_ship: bool = f.base
 	var rest_h := _draw_rest(r, team, selected, {} if no_ship else cost, y)
-	var note: String = d.get("note", "")
+	var note: String = AsDesigned.note_of(d)
 	var room := r.end.y - maxf(rest_h, 106.0 if not q.ok else 86.0) - y
 	y = _wrap(Vector2(r.position.x + 12, y + 8), brief(note, _font, r.size.x - 24, room), r.size.x - 24, DIM, 12)
 	# Print button.
@@ -702,7 +871,7 @@ func _draw_take(r: Rect2, me: Dictionary) -> void:
 			_t(Vector2(r.position.x + 10, y + 39), w[0], w[1], 12)
 			y += 13
 		y += 55
-	_t(Vector2(r.position.x, y - (8 if y > r.position.y + 24 else 10)), "TAKE A SHIP", DIM, 13)
+	_t(Vector2(r.position.x, y - (8 if y > r.position.y + 24 else 10)), TAKE_HEAD, DIM, 13)
 	var rows := take_rows(arena, int(me.team), int(me.get("ship", 0)), hud.view.snap.get("parked", []))
 	if rows.is_empty():
 		_t(Vector2(r.position.x, y + 16), "No free ships or seats right now.", DIM, 13)
@@ -768,6 +937,7 @@ func not_yet(sid: int) -> String:
 	return "" if s == null else Respawn.change_word(Respawn.change(arena, multiplayer.get_unique_id(), s))
 
 
+var price_said := {}   # guard: design -> [{good: [number, short]}, it fits the card]
 var fly_said := {}   # guard: ship id -> what stands where one flies it
 
 static var _worth := {}   # ship id -> value of its design: counted once, the page is drawn every frame
@@ -778,9 +948,17 @@ static func _worth_of(s: Node) -> float:
 	return _worth[s.get_instance_id()]
 
 
+const TAKE_HEAD := "TAKE A SHIP: here already, costs nothing"   # (vision, 29 Dec: the free choice did not say it is free)
 const TAKE_STEP := 30.0
 var _take_scroll := 0
 var _take_area := Rect2()
+
+## One form for every row, a spare or a friend's ship (vision, 29 Dec):
+## "Mosquito · you fly it". The lessons spell it the same.
+static func take_words(design: String, seat: String) -> String:
+	return "%s · %s" % [design, "you fly it" if seat == "helm" else "you sit in the control room" if seat == "control" \
+		else "you are %s" % DesignLib.SEAT_NAMES.get(seat, seat)]
+
 
 ## The ships of a team you can board, best first: a seat beside somebody of your
 ## team, then ships nobody flies (the newest and dearest first), parked spares
@@ -807,12 +985,12 @@ static func take_rows(arena: Node, team: int, mine: int, parked: Array) -> Array
 			if arena.crew[p].ship == id and with == "" and Net.players.has(p):
 				with = SeatSwap.who(p)
 		var spare: bool = id in parked
-		var key := [s.design.name, seat, spare, with if with == "" else str(id)]
+		var key := [s.design.name, seat, with if with == "" else str(id)]
 		if rows.has(key):
 			rows[key].ids.append(id)
+			rows[key].parked = rows[key].parked and spare
 			continue
-		var words: String = "Take the parked spare %s (pilot)" % s.design.name if spare \
-			else "Join %s as %s" % [s.design.name, DesignLib.SEAT_NAMES.get(seat, seat)]
+		var words := take_words(s.design.name, seat)
 		rows[key] = {"ids": [id], "seat": seat, "parked": spare, "with": with, "value": _worth_of(s),
 			"text": words + (", with %s" % with if with != "" else "")}
 	var out: Array = rows.values()
@@ -909,7 +1087,7 @@ func _draw_queue(r: Rect2, team: int) -> void:
 			txt = "%s  ·  waits for a working yard" % ship
 		elif not j[6]:
 			# Whose turn it is, or that the frame starts; what it lacks stands below.
-			txt = ship if not lack.is_empty() else "%s  ·  %s" % [ship, "comes next" if shown > 1 else "starting"]
+			txt = ship if not lack.is_empty() else "%s  ·  %s" % [ship, "next" if shown > 1 else "starting"]
 		else:
 			txt = "%s  ·  %d %%  ·  %d parts to go%s" % [ship, int(done * 100.0), int(j[7]), "  ·  launching" if j[8] else ""]
 		if not j[6] or (j[9] and not j[8]):   # a button stands at the end of the row
@@ -918,7 +1096,10 @@ func _draw_queue(r: Rect2, team: int) -> void:
 				txt = "%s  ·  %d %%" % [ship, int(done * 100.0)]
 			# The ship's name gives way, never what the row says about it.
 			var says := txt.substr(ship.length())
-			txt = _cut(ship, room - _font.get_string_size(says, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x) + says
+			room -= _font.get_string_size(says, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+			if _cut(ship, room) != ship:   # who ordered it goes first, then the end of its name
+				ship = str(j[1])
+			txt = _cut(ship, room) + says
 		_t(row.position + Vector2(10, 20), txt, TEXT, 13)
 		var idx := k
 		var b := Rect2(row.end.x - QUEUE_BUTTON - 4, row.position.y + 3, QUEUE_BUTTON, 24)
@@ -1069,6 +1250,20 @@ func _paid_share(team: int, q: Dictionary) -> float:
 func _t(at: Vector2, s: String, col: Color, sz: int) -> float:
 	draw_string(_font, at, s, HORIZONTAL_ALIGNMENT_LEFT, -1, sz, col)
 	return _font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x
+
+
+## A number that must be there. What is short stands dark on an amber plate, what
+## is there bare: told apart without colour too (vision, 29 Dec: in grey the
+## Mallet's Ferrite, short, and its Volatiles looked the same).
+var short_said := {}   # guard: words -> their plate, of the last frame
+func _need(at: Vector2, s: String, short: bool, sz: int, col := TEXT) -> float:
+	if not short:
+		return _t(at, s, col, sz)
+	var w := _font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x
+	var plate := Rect2(at + Vector2(0.0, -sz), Vector2(w + 6.0, sz + 4.0))
+	draw_rect(plate, WARN)
+	short_said[s] = plate
+	return _t(at + Vector2(3.0, 0.0), s, BG, sz) + 6.0   # the plate begins where a bare number does, off its sign
 
 
 ## The sentences of a ship's description that fit above the buttons: its

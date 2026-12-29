@@ -7,9 +7,13 @@ extends RefCounted
 ## ships are left alone, they change their layers themselves.
 
 const NEAR := 400.0    # m: the window draws no farther behind its ship
-const AGAIN := 0.5     # s: parts built since then follow
+const AGAIN := 0.5     # s: what was built deeper in a ship since then follows; what joins the ship itself (a hit's glow, sparks) follows in the same frame
 
-var moved := {}        # ship id -> {node: its layers before}; guard
+## Never the nodes themselves as keys: once one was freed and a new one got its
+## memory, a loop over them never ended and the host stood still at a jump (QA,
+## 29 Dec; tools/nodekey_check.py looks for more of that kind).
+var moved := {}        # ship id -> {instance id of a node: its layers before}; guard
+var _heard := {}       # ship id -> its instance id
 var _next := 0.0
 
 
@@ -30,20 +34,36 @@ func step(arena: Node, shown: Array, t: float) -> void:
 	if again:
 		_next = t + AGAIN
 	for id in want:
+		if not moved.has(id):
+			want[id].child_entered_tree.connect(_joined.bind(id), CONNECT_DEFERRED)
+			_heard[id] = want[id].get_instance_id()
 		if again or not moved.has(id):
 			_away(want[id], moved.get_or_add(id, {}))
 
 
+## A hit beside the target stood alone in its window for up to half a second.
+## (Bound to the object: when the match is gone, so is the call.)
+func _joined(n: Node, id: int) -> void:
+	if moved.has(id) and is_instance_valid(n) and n.is_inside_tree():
+		_away(n, moved[id])
+
+
 func _away(n: Node, was: Dictionary) -> void:
-	if n is VisualInstance3D and not n is Light3D and n.layers & 1:
-		was[n] = n.layers
+	if n is VisualInstance3D and not n is Light3D and not n is VisibleOnScreenNotifier3D and n.layers & 1:   # (that one draws nothing)
+		was[n.get_instance_id()] = n.layers
 		n.layers = n.layers & ~1 | Clarity.LAYER_FAR
 	for c in n.get_children():
 		_away(c, was)
 
 
 func _back(id: int) -> void:
-	for n in moved[id]:
-		if is_instance_valid(n) and n.layers == (moved[id][n] & ~1 | Clarity.LAYER_FAR):   # else somebody else has set it since
-			n.layers = moved[id][n]
+	var was: Dictionary = moved[id]
+	for k: int in was:
+		var n := instance_from_id(k) as VisualInstance3D
+		if n != null and n.layers == (was[k] & ~1 | Clarity.LAYER_FAR):   # else somebody else has set it since
+			n.layers = was[k]
 	moved.erase(id)
+	var ship: Object = instance_from_id(_heard.get(id, 0))
+	if ship != null:
+		ship.child_entered_tree.disconnect(_joined)
+	_heard.erase(id)

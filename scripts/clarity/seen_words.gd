@@ -15,10 +15,7 @@ static func by(s: Node, o: Node) -> String:
 
 ## How far off s can be seen at most where it is; INF = nothing hides it.
 static func reach(g: Node, s: Node) -> float:
-	var r := VoidSight.limit(g, s)
-	if g.phenomena != null and not s.design.get("base", false):
-		r = minf(r, g.phenomena.sight_limit(s.global_position, g.ship_system(s)))
-	return r
+	return VoidSight.reach(g, s)
 
 
 ## The nearest foe that has s in its sight and that s's own team sees; null = none.
@@ -46,7 +43,7 @@ static func line(g: Node, s: Node) -> String:
 	var o := watcher(g, s)
 	if o != null:
 		return by(s, o)
-	return DARK % Clarity.metres(VoidSight.UNSEEN) if VoidSight.limit(g, s) < INF else ""
+	return DARK % Clarity.metres(VoidSight.UNSEEN) if VoidSight.limit(g, s) == VoidSight.UNSEEN else ""
 
 
 ## SLOW AND DARK is news for NEWS seconds; then it rests in small letters on the crew

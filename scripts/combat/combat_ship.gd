@@ -676,6 +676,8 @@ func _build_visuals() -> void:
 	# Room windows seen from outside (art; crew decides where they are).
 	_win = WindowSlots.make(self)
 	add_child(_win)
+	if Outpost.is_base(self) and "dock" in types:
+		_win.add_child(DockLights.make(self))   # rides with the windows
 	_sign = HullSign.make(self)
 	if _sign:
 		add_child(_sign)
@@ -750,7 +752,7 @@ static func _detail_range(n: Node, body: Node, reach: float) -> void:
 ## `deck` are cut away so the camera sees the deck the viewer stands on.
 var _cutaway := -999
 ## Parts whose lamps and shape say at any distance what this ship is (vision 24 Dec).
-const FAR_LAMPS := ["probe", "probe2", "mines", "cloak"]
+const FAR_LAMPS := ["probe", "probe2", "mines", "cloak", "lookout"]
 
 
 ## Those lamps follow the part and the ship's power, never who is aboard or sits
@@ -918,7 +920,7 @@ const PLAN_EDGE := Color(0.72, 0.8, 0.9, 0.75)
 
 
 func _hides(i: int) -> bool:
-	return part_gone(i) or CloakArt.hides(self, i) or has_meta("hull_hidden") or (ghost[i] and design.has("places") and FieldPosts.hidden(self, i))
+	return part_gone(i) or CloakArt.hides(self, i) or has_meta("hull_hidden") or (ghost[i] and design.has("places") and FieldPosts.hidden(self, i)) or (ghost[i] and design.has("roof") and Roof.hidden(self, i))
 
 
 ## Part i wears team t's paints from now on (Art.BARE: none, pale steel).
@@ -1234,6 +1236,14 @@ func _process(delta: float) -> void:
 	for i in _barrels.size():
 		var b: Node3D = _barrels[i]
 		if b == null or not on_view:
+			continue
+		if types[i] == "lookout":   # nobody aims it: it looks left, waits, looks right
+			var sees: bool = hp[i] > 0.0 and is_online(i) and has_power()
+			var eyes: Node3D = b.get_node_or_null("Glow")
+			if eyes:
+				eyes.visible = sees
+			if sees:
+				b.rotation = Vector3(0, 1.0 * clampf(1.5 * sin(Defs.game_time() * 0.45), -1.0, 1.0), 0)
 			continue
 		# A barrel tracks the seat's aim only inside its firing arc; out of arc
 		# it rests along its facing, so it never looks like it can shoot there.
@@ -1681,6 +1691,7 @@ func simulate(delta: float, arena: Node) -> void:
 		else:
 			_clicks[hand] = v
 	volley_seats = Cloak.hold_fire(self, volley_seats, arena)
+	BattleStations.on(self, arena)   # a base keeps its watch while its guns are silent too
 	if charges.size() != types.size():
 		charges.resize(types.size())
 	var acts := _acting()
@@ -1729,7 +1740,7 @@ func simulate(delta: float, arena: Node) -> void:
 		var dir: Vector3 = Gunnery.fire_dir(self, i, _aim_for(seat).normalized())
 		if seat == "control":
 			dir = ControlLinks.dir_of(self, i, int(inputs[seat].get("eye", -1)), dir, float(inputs[seat].get("reach", 0.0)))
-		dir = _assist(dir, global_transform * muzzle_local, w, Defs.HELM_AIM_ASSIST if seat == "helm" else Defs.AIM_ASSIST, arena, seat if w.has("effect") else "")
+		dir = _assist(dir, global_transform * muzzle_local, w, Defs.HELM_AIM_ASSIST if seat == "helm" else Defs.AIM_ASSIST, arena, seat if w.has("effect") else "", person_aims(seat, arena))
 		# Firing arcs (Cosmoteer): out of its cone, or with one of our own
 		# parts in the line of fire, the gun holds its fire and its charge.
 		if Gunnery.can_bear(self, i, dir) != "":
@@ -1763,7 +1774,7 @@ func simulate(delta: float, arena: Node) -> void:
 				cooldown[i] = w.charge
 				Supply.use(self, i)
 			continue
-		cooldown[i] = w.charge * (Defs.HELM_COOLDOWN_MULT if seat == "helm" else 1.0)
+		cooldown[i] = w.charge * (Defs.HELM_COOLDOWN_MULT if seat == "helm" else 1.0) * BattleStations.volley(self, i, arena)
 		var dense := FabGear.spend(self, i)
 		var work: bool = GunCut.works(arena, self, i, dir)   # ore, not a fight
 		var src := Supply.source_of(self, i)
@@ -1811,7 +1822,7 @@ func simulate(delta: float, arena: Node) -> void:
 			var side := qdir.cross(global_basis.y).normalized() * 0.7
 			for bi in barrels:
 				var off := side * (float(bi) - (barrels - 1) * 0.5) * 2.0 if barrels > 1 else Vector3.ZERO
-				arena.fire(self, Defs.MODULES[types[m]].weapon, muzzle + off, qdir * Clarity.speed(wd) + velocity, seat_of[m], bool(q[4]))
+				arena.fire(self, BattleStations.weapon(self, m, arena), muzzle + off, qdir * Clarity.speed(wd) + velocity, seat_of[m], bool(q[4]))
 
 
 # --- Pilot assists (lock-on and free flight) -------------------------------------
@@ -2330,13 +2341,17 @@ func pilot_scatter() -> float:
 
 ## Aim helper: if the shot points close enough to the declared target tile
 ## (or the locked ship), steer it onto the tile with lead.
-func _assist(dir: Vector3, muzzle: Vector3, w: Dictionary, max_angle: float, arena: Node, seat := "") -> Vector3:
+func _assist(dir: Vector3, muzzle: Vector3, w: Dictionary, max_angle: float, arena: Node, seat := "", person := false) -> Vector3:
 	var t = arena.ships.get(target_id)
 	if t == null or not (t.alive or t.wreck >= 0.0) or not arena.same_space(self, t):
 		return dir
 	var point: Vector3 = t.global_position
 	if target_module >= 0 and target_module < t.cells.size() and t.hp[target_module] > 0.0:
 		point = t.global_transform * (t.cell_pos(target_module))
+	elif person:
+		var at := pointed_part(t, muzzle, dir, Clarity.speed(w))
+		if at >= 0:
+			point = t.global_transform * t.cell_pos(at)
 	var sp: Array = seat_part.get(seat, [])
 	if sp.size() == 3 and sp[0] >= 0 and sp[1] == target_id and Engine.get_physics_frames() - int(sp[2]) < 10 and sp[0] < t.cells.size():
 		point = t.global_transform * t.cell_pos(sp[0])
@@ -2346,6 +2361,30 @@ func _assist(dir: Vector3, muzzle: Vector3, w: Dictionary, max_angle: float, are
 	if dir.angle_to(want) <= max_angle:
 		return want
 	return dir
+
+
+## True if a person aims this seat's guns; hired hands and bots get no such help.
+func person_aims(seat: String, arena: Node) -> bool:
+	return arena.seat_taken(ship_id, seat) or seat in get_meta("dev_point", [])   # bench (duel_sim)
+
+
+## The part of ship t a person points at along dir from "from": the living one
+## nearest to that line, where it is seen now or where a shot would meet it
+## (some aim at the ship, some ahead of it). -1 = t has no part left.
+func pointed_part(t: Node, from: Vector3, dir: Vector3, speed: float) -> int:
+	var best := -1
+	var least := INF
+	var way := dir.normalized()
+	var drift: Vector3 = (t.velocity - velocity) * (from.distance_to(t.global_position) / speed)
+	for i in t.cells.size():
+		if t.hp[i] <= 0.0 or t.ghost[i]:
+			continue
+		var p: Vector3 = t.global_transform * t.cell_pos(i) - from
+		var off := minf(way.angle_to(p), way.angle_to(p + drift))
+		if off < least:
+			least = off
+			best = i
+	return best
 
 
 ## Returns true if the point (world space) is inside the shield bubble.
@@ -2720,7 +2759,7 @@ func hull_entry(from: Vector3, to: Vector3):
 
 
 ## The clone tank on this hull as a body: [cockpit part, foot, top, radius] in the
-## ship's space, [] without one. A hit on it is a hit on the cockpit (vision, 23 Dec).
+## ship's space, [] without one; at an Outpost the eyes of its Lookout. A hit on it is a hit on the cockpit (vision, 23 Dec).
 func _tank_body() -> Array:
 	if _tank_for != types.size():
 		_tank_for = types.size()
@@ -2733,6 +2772,12 @@ func _tank_body() -> Array:
 			if absf(up.y) < 0.5:
 				up = Vector3.UP   # on a side it stands upright in its bracket
 			_tank_solid = [int(at.part), foot + up * r, foot + up * (CloneTank.TALL * float(at.scale) - r), r]
+		# The Lookout's mast stands three cells over the roof, its part is one high:
+		# whoever aims at the eyes hits it (art, 29 Dec).
+		for i in types.size():
+			if types[i] == "lookout":
+				var eyes: Vector3 = cell_pos(i) + Vector3.UP * 2.86 * CELL
+				_tank_solid = [i, eyes - Vector3(1.15, 0, 0) * CELL, eyes + Vector3(1.15, 0, 0) * CELL, 0.5 * CELL]
 	return _tank_solid
 
 
@@ -2955,6 +3000,7 @@ func _hurt(i: int, amount: float, arena: Node) -> void:
 	if hp[i] <= 0.0:
 		_ruin(i, amount, arena)
 		return
+	amount *= BattleStations.through(self, i, arena)
 	last_hit = Defs.game_time()
 	ShipSystems.on_part_hit(self, i, amount, arena)
 	if hp[i] <= 0.0:
@@ -3195,6 +3241,8 @@ func break_off_loose(arena: Node, lost := -1) -> void:
 		if gi == main:
 			continue
 		var g: Array = groups[gi]
+		if design.get("base", false) and g.size() > groups[main].size():
+			continue   # shot loose round its heart, a base does not lose the bigger half, guns and all
 		if lost >= 0:
 			var touched := false
 			for j in g:

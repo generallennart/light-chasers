@@ -101,7 +101,7 @@ func _ready() -> void:
 
 
 func _process(_delta: float) -> void:
-	for s: Node3D in _hold:
+	for s: Node3D in _hold.keys():
 		if is_instance_valid(s):
 			s.global_transform = _hold[s]
 			s.velocity = Vector3.ZERO

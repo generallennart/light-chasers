@@ -232,6 +232,15 @@ func tell(s: Node, shooter: Node, quiet: bool) -> String:
 	return line(e, shooter != null and e.part >= 0 and turning_helps(s, e.part, shooter.global_position))
 
 
+## What stands on after it has been told, "" for nothing: with the share of now, and
+## without the turn, which was true of that one shooter.
+func standing(s: Node) -> String:
+	var e := of(s)
+	if _step == 0 or e.is_empty() or s.ship_id != _ship or e.kind != _kind:
+		return ""
+	return line(e, false)
+
+
 func _healed(s: Node) -> bool:
 	if _kind == "whole":
 		return s.rest_fraction() > WHOLE_AT + AGAIN

@@ -27,7 +27,7 @@ func _process(_d: float) -> void:   # every frame of the whole run
 
 
 func _physics_process(_d: float) -> void:
-	for s in _at:
+	for s in _at.keys():
 		if is_instance_valid(s):
 			s.global_position = _at[s]
 			s.velocity = Vector3.ZERO
