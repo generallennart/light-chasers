@@ -2937,6 +2937,20 @@ func _draw_ash(sys: Dictionary, to_map: Callable, now: float) -> void:
 	_ml(to_map.call(out * float(f.r)), 8.0, AshFront.NAME, 12, AshFront.COL)
 
 
+## A woken star: a white fact, its light as wide as it is (vision, 29 Dec).
+func _draw_woken(sys: Dictionary, to_map: Callable, scale: float, now: float) -> void:
+	for w in sys.get("wake", []):
+		var r := WakeStar.reach(w, now)
+		if r <= 0.0:   # (its count is told near it alone: the system hears of it when it shines)
+			continue
+		var p: Vector2 = to_map.call(w.at)
+		draw_circle(p, 3.5, Color.WHITE)
+		draw_circle(p, r * scale, Color(1, 1, 1, 0.12))
+		draw_arc(p, r * scale, 0, TAU, 64, Color(1, 1, 1, 0.9), 1.5, true)
+		_region_notes["STARLIGHT"] = "a star was woken: ore in its light is cut %s, all see who is there" % WakeStar.times()
+		_ml(p, 8.0, "STARLIGHT " + WakeStar.left(w, now), 12, Color.WHITE)
+
+
 func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float, known := true) -> void:
 	var seen := {}
 	_draw_cloud_regions(sys, to_map)
@@ -2945,6 +2959,7 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 		if er < Gen.radius_of(sys):   # the ring of light, on its way out
 			draw_arc(to_map.call(Vector3.ZERO), er * scale, 0, TAU, 96, Color(LightEcho.COL, 0.9), 2.5, true)
 	_draw_ash(sys, to_map, now)
+	_draw_woken(sys, to_map, scale, now)
 	for fr in RockRing.fronts(sys, now) if known else []:   # thrown rock on its way out, its gaps open
 		var gs: Array = RockRing.gaps(sys, fr[0])
 		for k in gs.size():
