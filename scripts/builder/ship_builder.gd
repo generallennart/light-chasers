@@ -1189,6 +1189,23 @@ func _restore(s: Array) -> void:
 	_rebuild()
 
 
+## The drawing as it stands at a shared table (DrawLine): the other's step comes
+## in, or mine is put right. No new entry for Undo, no word, no sound.
+func take_shared(d: Array) -> void:
+	cells = d[0]
+	_auto = d[1]
+	_suppressed = d[2]
+	doors = d[3]
+	_door_off = d[4]
+	_rebuild_owner()
+	_rebuild()
+
+
+func _shared_line() -> DrawLine:
+	var l: DrawLine = in_match.arena.get_node_or_null("DrawLine") if in_match != null else null
+	return l if l != null and l.shared() and l.builder == self else null
+
+
 var edited_ms := -1000000   # the last real change (MatchBuilder tells the host)
 
 
@@ -1202,6 +1219,9 @@ func _snapshot() -> void:
 
 
 func _do_undo() -> void:
+	if _shared_line():
+		_shared_line().undo()
+		return
 	if _undo.is_empty():
 		return
 	_acts += 1
@@ -1210,6 +1230,9 @@ func _do_undo() -> void:
 
 
 func _do_redo() -> void:
+	if _shared_line():
+		_shared_line().undo(true)
+		return
 	if _redo.is_empty():
 		return
 	_acts += 1

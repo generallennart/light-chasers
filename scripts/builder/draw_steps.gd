@@ -247,6 +247,8 @@ class Desk:
 	var redo := []
 	var _n := 0
 	var _kind := {}          # n -> "undo" / "redo"
+	var _act := {}           # n -> the action it belongs to: a drag is many steps and one undo
+	var _undo_act := -1      # the action of the last entry in undo
 	var settle: Callable
 	var lost := false        # a step never came: ask for the whole drawing
 
@@ -258,16 +260,17 @@ class Desk:
 		settle = lay
 
 	## I changed my view: returns [n, step] to send, or [] if nothing was meant.
-	func changed(was: Array, now: Array, kind := "") -> Array:
+	func changed(was: Array, now: Array, kind := "", act := -1) -> Array:
 		var step := DrawSteps.meant(was, now)
 		if DrawSteps.is_empty(step):
 			return []
 		DrawSteps.mark_rooms(was, step)
 		view = DrawSteps.copy(now)
-		return _send(step, kind)
+		return _send(step, kind, act)
 
-	func _send(step: Array, kind: String) -> Array:
+	func _send(step: Array, kind: String, act := -1) -> Array:
 		_n += 1
+		_act[_n] = act
 		waiting.append([_n, step])
 		_kind[_n] = kind
 		if kind == "":
@@ -303,9 +306,18 @@ class Desk:
 			DrawSteps.apply(truth, r.step)
 			lost = lost or DrawSteps.sum(truth) != r.sum
 			if mine:
-				(redo if _kind.get(r.n, "") == "undo" else undo).append(r.done)
+				var a: int = _act.get(r.n, -1)
+				if _kind.get(r.n, "") == "undo":
+					redo.append(r.done)
+					_undo_act = -1
+				elif a >= 0 and a == _undo_act and not undo.is_empty():
+					undo.append(DrawSteps.merge(undo.pop_back(), r.done))
+				else:
+					undo.append(r.done)
+					_undo_act = a
 		if mine:
 			_kind.erase(r.n)
+			_act.erase(r.n)
 		view = DrawSteps.copy(truth)
 		for w in waiting:
 			if DrawSteps.in_the_way(view, w[1]) == null:
