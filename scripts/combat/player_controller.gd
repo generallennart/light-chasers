@@ -3071,6 +3071,8 @@ func _update_volley_label() -> void:
 		_incoming.text = _warhead_text(ship)   # the biggest blow there is
 	# A disc in your hull ends the ship, a shot does not (it was hidden behind them).
 	var sawn: bool = ship != null and Saws.price(ship, arena) >= 0
+	if ship != null and ship.alive:
+		SawOrder.torn_from(arena, ship)   # each frame: it remembers whose saw or line is on us, whatever the plate says
 	if (_incoming.text == "" or (sawn and ram.is_empty() and _warhead_text(ship) == "")) and _dead_since < 0.0:
 		_incoming.text = _saw_text(ship)
 	_weigh_life(ship, ram, sawn)
@@ -5332,6 +5334,8 @@ func _pilot_dps(ship: Node) -> float:
 	return sum
 
 
+const SAW_OFF := "FREE, "   # begins the plate after tearing free of a saw
+
 ## A saw's line or its disc on our ship; "" = neither. While its pilot reels us in
 ## a boost tears the line, whichever way we push (ShipSystems.SAW_TEAR). With the
 ## disc in no way out is named until weapons and QA have one that works for a
@@ -5347,7 +5351,7 @@ func _saw_text(ship: Node) -> String:
 	var mine: String = "" if shoot.is_empty() else shoot[2]
 	var boosts: bool = ship.can_boost() and ShipSystems.boost_blocked(ship, arena) == ""
 	var lost := Saws.price(ship, arena)
-	if lost >= 0 and lost < ship.types.size() and Saws.vital(ship, lost):
+	if lost >= 0 and lost < ship.types.size() and (Saws.vital(ship, lost) or Saws.holds_none(ship, on[1])):
 		# No count and no "lost": too late to act on, and untrue once (QA round
 		# 96, vision). The arm shot off saves it for sure; else the way out, which
 		# costs nothing while the teeth only scrape.
@@ -5375,10 +5379,13 @@ func _saw_text(ship: Node) -> String:
 		var next := ", %s NEXT" % Clarity.part_name(ship.types[after]).to_upper() if after >= 0 else ""
 		return ("SAW IN YOUR %s%s\n%s" % [Clarity.part_name(ship.types[lost]).to_upper(), next, way]).strip_edges()
 	if Saws.reeled_by(ship, arena) == null:
-		return ""
+		# Torn free: it comes again when its boost is back. Only to who can shoot the arm.
+		var saw := SawOrder.torn_from(arena, ship)
+		return "" if saw == null or mine == "" else SAW_OFF + "ITS BOOST IS BACK IN %d s\n%s" % [ceili(saw.boost_empty), mine]
 	var out := mine
 	if boosts and pilot:
-		out = "[HOLD %s]  boost, it tears the line" % Keybinds.label("cruise").to_upper()
+		# Until the disc is in, the way out costs nothing (QA by hand, 29 Dec: 4 of 4).
+		out = "[HOLD %s]  boost now, you lose nothing" % Keybinds.label("cruise").to_upper()
 	return ("SAW PULLS YOU IN\n" + out).strip_edges()
 
 
@@ -5572,7 +5579,10 @@ func _draw_incoming() -> void:
 		if k == 0:   # red letters were the dimmest on the screen without colour (vision, 29 Dec)
 			var r := fs * 0.5
 			var mid := Vector2(at.x + r + 1.0, at.y - fs * 0.36)
-			DangerSign.octagon(c, f, mid, r)
+			if lines[0].begins_with(SAW_OFF):   # nothing is done to you: something to do now
+				DangerSign.triangle(c, mid, r)
+			else:
+				DangerSign.octagon(c, f, mid, r)
 			incoming_sign = Rect2(mid - Vector2(r, r), Vector2(r, r) * 2.0)
 			at.x += sign_room(fs)
 		draw_caps(c, f, at, lines[k], fs, Color.WHITE)

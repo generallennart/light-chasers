@@ -22,9 +22,30 @@ static func of(arena: Node, s: Node, seat: String) -> Array:
 				return [by, by.saws[n], ARM]
 		return []
 	var from := Saws.reeled_by(s, arena)
+	if from == null and torn_from(arena, s) != null:
+		# Its boost is empty and its hooks rest: the time to end it (vision, QA 29 Dec).
+		var saw: Node = torn_from(arena, s)
+		for i in Saws.arms(saw):
+			if BoarderNeeds.reaches(s, seat, [i], saw, "saw"):
+				return [saw, i, ARM]
+		return []
 	if from == null or from.hook_mod < 0 or seat == "helm" and s.can_boost() and ShipSystems.boost_blocked(s, arena) == "":
 		return []   # a boost tears the line: the pilot's own way
 	return [from, from.hook_mod, LAUNCHER] if BoarderNeeds.reaches(s, seat, [from.hook_mod], from, "hook") else []
+
+
+## Every peer: the ship whose saw or line we just tore out of, until it can boost again;
+## null = none. Known from having seen it on us: its empty boost alone may be another's work.
+static func torn_from(arena: Node, s: Node) -> Node:
+	var on := Saws.on_us(s, arena)
+	var by: Node = on[1] if not on.is_empty() else Saws.reeled_by(s, arena)
+	if by != null:
+		s.set_meta("saw_was", by.ship_id)
+		return null
+	var was = arena.ships.get(s.get_meta("saw_was", -1))
+	if was == null or not was.alive or was.boost_empty <= 0.0 or Saws.arms(was).is_empty():
+		return null
+	return was
 
 
 ## At the helm the way out comes first; the arm only when the disc is in what the ship

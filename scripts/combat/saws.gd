@@ -289,6 +289,12 @@ static func scrapes(s: Node, k: int, by: Node) -> bool:
 	return true
 
 
+## Every peer: no part of ship s is deep enough in the teeth of that saw to be held,
+## so getting clear costs none, whichever they scrape (vision, 29 Dec).
+static func holds_none(s: Node, by: Node) -> bool:
+	return range(s.types.size()).all(func(k: int) -> bool: return s.hp[k] <= 0.0 or s.ghost[k] or scrapes(s, k, by))
+
+
 ## Every peer: with part k gone, that saw is in this part, which ship s cannot
 ## live without; -1 = something else is in its way.
 static func ends_next(s: Node, k: int, by: Node) -> int:
@@ -358,6 +364,8 @@ static func words(s: Node, arena: Node) -> Array:
 		return [true, "saw"]
 	if reels(s):
 		return [true, "reel in"]
+	if s.boost_empty > 0.0:
+		return [false, "saw: they tore free, a third of the arm broke off"]
 	# "Them" only with somebody there (vision, 28 Dec).
 	var foe = arena.ships.get(s.target_id)
 	return [false, "saw: touch them with the arm"] if foe != null and foe.alive else []
