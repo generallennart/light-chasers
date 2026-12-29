@@ -126,7 +126,7 @@ const WAYFARER := {
 const HOLDFAST := {
 	"name": "Holdfast", "category": "Defensive", "size": "M",
 	"note": "Long corvette for a pilot and a gunner: two rooms or plates between the cockpit and the bow, the stern and both sides. One laser in the bow for the pilot, a cannon turret on top, a small medbay. Job: bring its crew home. It lives about twice as long as a Ranger and outruns nothing. Weakness: slow, few guns, no shield.",
-	"facings": {"0,1,-2": "front"},
+	"facings": {"0,1,-3": "front"},
 	"layers": {
 		1: [
 			". . . . . . . ",
@@ -141,20 +141,22 @@ const HOLDFAST := {
 			". . . . . . . ",
 			". . . . . . . ",
 			". . . . . . . ",
+			". . . . . . . ",
 		],
 		0: [
 			". . TbLpTb. . ",
-			". # + + + # . ",
+			". . + + + . . ",
 			"# # h h h # # ",
-			"# @ + h QaQa# ",
+			"# @ + # QaQa# ",
 			"# + + # QaQa# ",
 			"# i # # # m # ",
 			"# h h H h B # ",
 			"TrR + h h + Tl",
-			"+ + + h h h + ",
-			"~ h # # QbQb# ",
-			"T h h h QbQbT ",
-			"+ . . J . . + ",
+			"+ + + # h h + ",
+			". T # # h T . ",
+			". + QbQbh + . ",
+			". . QbQb~ . . ",
+			". . # J # . . ",
 		],
 	},
 }
