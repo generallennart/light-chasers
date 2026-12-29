@@ -8205,6 +8205,8 @@ var _m_rock := -1    # this rock and no other
 
 func _m_go(p: Vector3, stop: float, secs: float) -> bool:
 	var t0 := now_s()
+	var wedge_t := now_s()
+	var wedge_n := 999.0
 	while now_s() - t0 < secs and ship() != null and alive_on_ship():
 		await _m_tick()
 		var s = ship()
@@ -8236,6 +8238,19 @@ func _m_go(p: Vector3, stop: float, secs: float) -> bool:
 			cruise_toward(p)
 			continue
 		cruise_off()
+		# wedged against its rock (the nose stands still, turned away): back off as a person would
+		var ne := nose_error_to(p)
+		if s.velocity.length() > 1.5 or ne < 40.0 or absf(ne - wedge_n) > 25.0:
+			wedge_t = now_s()
+			wedge_n = ne
+		elif now_s() - wedge_t > 4.0:
+			_m_once("backing off a rock")
+			key(KEY_W, false)
+			key(KEY_S, true)
+			await wait(3.0)
+			key(KEY_S, false)
+			wedge_t = now_s()
+			continue
 		steer_to(p)
 		var v: float = s.velocity.length()
 		var top := clampf((d - stop) * 0.25, 8.0, 120.0)
@@ -15559,8 +15574,8 @@ func scene_sawflee() -> void:
 					qa("sf2", {"ARM_OFF": snappedf(arm_off, 0.1), "gap": roundi(gap)})
 				key(KEY_S, gap < 150.0)
 				key(KEY_SHIFT, gap < 60.0 or held)
-				if _qa_opt("mark", "0") == "aim" and first > 0.0 and now_s() - plate > first + 1.2 and not held and not S.arms(f).is_empty():   # a pilot cannot mark: nose on the sign, no lock, click
-					if ctl().pilot_locked():
+				if _qa_opt("mark", "0") in ["aim", "lock"] and first > 0.0 and now_s() - plate > first + 1.2 and not held and not S.arms(f).is_empty():   # a pilot cannot mark: nose on the sign, no lock, click
+					if ctl().pilot_locked() != (_qa_opt("mark", "0") == "lock"):   # lock: locked on, the mouse on the sign; aim: no lock
 						await click(MOUSE_BUTTON_RIGHT)
 						await wait(0.2)
 					var pa: Vector3 = f.global_transform * (S.disc(f, S.arms(f)[0]) * 0.5 + f.cell_pos(S.arms(f)[0]) * 0.5)
@@ -15568,7 +15583,9 @@ func scene_sawflee() -> void:
 					if s.seat_full_charge("helm") >= 1.0 and nose_error_to(pa) < 5.0 and Engine.get_physics_frames() % 6 == 0:
 						await click(MOUSE_BUTTON_LEFT)
 					if Engine.get_physics_frames() % 60 == 0:
-						qa("sf2", {"shield_way": f.shield_blocks(s.global_position, pa), "arcs": Array(f.shield_arc_hp).map(func(x): return roundi(x)), "ray": str(ctl()._split.ray_tile(f, s.global_position, (pa - s.global_position).normalized())), "arm_hp": snappedf(f.hp[S.arms(f)[0]] / f.max_hp[S.arms(f)[0]], 0.01), "gap": roundi(gap), "nose_arm": roundi(nose_error_to(pa)), "after": snappedf(now_s() - plate, 0.1)})
+						qa("sf2", {"hits": range(f.types.size()).filter(func(i): return f.hp[i] < float(_sf_hp.get(i, f.hp[i])) - 0.5).map(func(i): return "%s %s -%d" % [f.types[i], f.cells[i], roundi(float(_sf_hp[i]) - f.hp[i])]), "arm_cell": str(f.cells[S.arms(f)[0]]), "volleys": ctl()._volley, "shield_way": f.shield_blocks(s.global_position, pa), "arcs": Array(f.shield_arc_hp).map(func(x): return roundi(x)), "ray": str(ctl()._split.ray_tile(f, s.global_position, (pa - s.global_position).normalized())), "arm_hp": snappedf(f.hp[S.arms(f)[0]] / f.max_hp[S.arms(f)[0]], 0.01), "gap": roundi(gap), "nose_arm": roundi(nose_error_to(pa)), "after": snappedf(now_s() - plate, 0.1)})
+						for i in f.types.size():
+							_sf_hp[i] = f.hp[i]
 					continue
 				if not ctl().pilot_locked():
 					await click(MOUSE_BUTTON_RIGHT)
@@ -15946,3 +15963,27 @@ func _m_mend_base(b: Node) -> bool:
 	return true
 var _mend_said := -99.0
 var _mend_skip := {}
+
+
+## The shipyard opened in the first second by whoever joins, page by page (strange_warn.gd:99).
+func scene_yardearly() -> void:
+	while me().is_empty():
+		await get_tree().process_frame
+	var t0 := now_s()
+	await tap(KEY_Y)
+	var y := _yard_panel()
+	for k in 60:
+		if y != null and y.visible:
+			break
+		await tap(KEY_Y)
+		await wait(0.3)
+		y = _yard_panel()
+	qa("ye", {"host": multiplayer.is_server(), "open_after": snappedf(now_s() - t0, 0.1), "open": y != null and y.visible})
+	while now_s() - t0 < 30.0 and y != null:
+		for page in y.CATEGORY_ORDER:
+			y.category = page
+			await wait(0.25)
+	qa("ye", {"END": true, "pages": y.CATEGORY_ORDER.size() if y != null else 0})
+	await wait(12.0 if multiplayer.is_server() else 0.5)
+
+var _sf_hp := {}
