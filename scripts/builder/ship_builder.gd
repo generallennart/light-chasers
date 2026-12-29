@@ -3474,7 +3474,8 @@ func _door_verdict(p: Vector3i, frac: Vector2) -> Dictionary:
 		v.why = "Joins %s and %s." % [a, b] if a != b else "Joins two %s cells." % a
 	else:
 		v.head = "CLICK: ladder hatch up here" if hatch else "CLICK: door here"
-		v.why = ("Joins %s and %s." % [a, b] if a != b else "Joins two %s cells." % a) + " Costs 4 Ferrite + 1 Lumen."
+		var cost := EconDefs.part_cost("door")
+		v.why = ("Joins %s and %s." % [a, b] if a != b else "Joins two %s cells." % a) + " Costs %d Ferrite and %d Volatiles." % [cost.ferrite, cost.volatiles]
 	if not hatch:
 		v.why += " Boarders break it in %d s, LOCKED in %d s." % [floori(Defs.DOOR_HP / Defs.SABOTAGE_RATE), roundi(Defs.LOCK_BREAK)]
 	return v
@@ -7098,6 +7099,7 @@ func _unsaved_answer(a: String) -> void:
 		_say("Saved %s. %s" % [kept, _status.tooltip_text])
 
 
+var to_print := false   # opened to design a ship, not to change the docked one: PRINT is the button
 var from_new := false   # begun with New: no ship at the dock turns into it
 
 
@@ -7515,7 +7517,7 @@ func fit_to_ship(anyway := false) -> void:
 	refit_bar.refresh()
 	if s == null or refit_bar.btn.disabled:
 		return
-	if not anyway and _stops_asked("fit"):
+	if not anyway and (_stops_asked("fit") or _loss_asked()):
 		return
 	if draw_along.guest():
 		if not _as_it_is() and draw_along.save_copy() == "":
@@ -7544,6 +7546,19 @@ func fit_off() -> void:
 		_say("Called off: your ship stays as it is." if done else why)
 		refit_bar.refresh(), CONNECT_ONE_SHOT)
 	in_match.arena.economy.request_refit_off.rpc_id(1, s.ship_id)
+
+
+## More than half of the ship would go: asked once more (vision, 29 Dec: one
+## click could turn a frigate into a shuttle). true = asked.
+func _loss_asked() -> bool:
+	var q: Dictionary = refit_bar.q
+	if q.gone.size() * 2 <= q.of:
+		return false
+	_fly_what = "fit"
+	_fly_box().ask("Most of your ship goes", "It loses %d of %d parts. Nothing back for them.\n\nStay: your ship stays as it is.\nFit it: your ship becomes this %s." % [q.gone.size(), q.of, design_name],
+		[["stay", "Stay"], ["fly", "Fit it"]], "stay")
+	_sfx("build_invalid")
+	return true
 
 
 ## A ship with a STOP is asked about once more, never refused (G). true = asked.
@@ -7654,7 +7669,7 @@ func _show_price() -> void:
 	if not state.is_empty() and ThemeDB.fallback_font.get_string_size("   ".join(state), HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x > room:
 		state[0] = state[0].get_slice(", ", 0)
 	_price.text = " · ".join(all) + ("" if state.is_empty() else "\n" + "   ".join(state))
-	main_button(_test_btn, not again and not refit_bar.visible)   # one click must not order a whole second ship by mistake
+	main_button(_test_btn, not again and (to_print or not refit_bar.visible))   # one click must not order a whole second ship by mistake
 
 
 ## The one button that is the point of the page has a heavy frame: told by its
@@ -7740,6 +7755,8 @@ func _ask_fly(stops: Array, what := "") -> void:
 	var go := "Fly anyway: test it as it is."
 	if what == "fit":
 		go = "Fit anyway: your ship becomes this" + ("." if loose == 0 else ", %s." % DesignLib.left_behind(loose))
+		if refit_bar.q.gone.size() * 2 > refit_bar.q.of:
+			go += " It loses %d of %d parts." % [refit_bar.q.gone.size(), refit_bar.q.of]
 	elif in_match:
 		go = "Print anyway: " + ("print it as it is." if loose == 0 else DesignLib.left_behind(loose) + ", not paid either.")
 	elif loose > 0:

@@ -507,6 +507,8 @@ func _process(delta: float) -> void:
 		_card.scale = Vector2(k, k)
 	else:
 		_card.scale = Vector2.ONE
+	if _on_page():
+		return
 	_to_side(vp, under)
 	var hs := 13 if _side else 15   # the lesson's name and the count keep to the narrow column
 	var hint := roundi(_side_hint / _side_k) if _side or _flat else HINT_FS
@@ -534,6 +536,31 @@ func _process(delta: float) -> void:
 	_marker.queue_redraw()
 	if _done_flash > 0.0:
 		_bar.queue_redraw()
+
+
+var _under := 0   # my own layer while the card lies on a page
+
+## A step at a page that fills the screen (the yard) names an empty place on it:
+## the card lies there, over the page.
+func _on_page() -> bool:
+	var layer := get_parent() as CanvasLayer
+	var r: Rect2 = (tut.step().over as Callable).call() if tut and layer != null and tut.step().has("over") else Rect2()
+	if not r.has_area():
+		if _under != 0:
+			layer.layer = _under
+			_under = 0
+		return false
+	if _under == 0:
+		_under = layer.layer
+		layer.layer = PAGES + 1
+	var k := clampf(sqrt(r.size.y / maxf(_card.get_combined_minimum_size().y, 1.0)), 0.72, 1.0)
+	_card.scale = Vector2(k, k)
+	_card.size = Vector2(r.size.x / k, 0)
+	_card.position = r.position
+	return true
+
+
+const PAGES := 60   # the layer of the yard, the Exchange and a post's page (econ_hud.gd)
 
 
 const SIDE_TOP := 160.0   # under the band where the game's own notices stand

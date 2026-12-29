@@ -255,12 +255,20 @@ func _yard_panel() -> Control:
 	return v.hud._yard if v and is_instance_valid(v) and v.hud else null
 
 
+## The empty place under PRINT QUEUE: the card lies there while the yard is open.
+func _yard_free() -> Rect2:
+	var y := _yard_panel()
+	return Rect2(y.get_global_rect().position + Vector2(420, 524), Vector2(608, 142)) if y and y.visible else Rect2()
+
+
 func _yard_rect() -> Variant:
 	var y := _yard_panel()
 	return y.get_global_rect() if y and y.visible else null
 
 
 # --- Autoplay --------------------------------------------------------------------
+
+var _yard_stuck := false   # guard: the yard stayed open over the next step
 
 ## {Y}, then the button in the yard panel, with the mouse as a player would.
 func _solve_walk_in() -> void:
@@ -284,7 +292,9 @@ func _solve_walk_in() -> void:
 			break
 	await until(_in_own, 5.0)
 	print("[vault] walked in: %s" % _in_own())
+	await wait(0.3)
 	if y.visible:
+		_yard_stuck = true
 		await tap(KEY_Y)
 
 
@@ -348,6 +358,8 @@ func end_faults() -> PackedStringArray:
 	var out := PackedStringArray()
 	if no_paths > 0:
 		out.append("end/%d times there was no way to walk to the part the step names" % no_paths)
+	if _yard_stuck:
+		out.append("end/the shipyard stayed open after you walked in")
 	if ", ".join(_order) != "own out, in your hands, aboard":
 		out.append("end/order was: " + ", ".join(_order))
 	if _offers > 10:   # the row may lag a moment behind the grab
@@ -382,7 +394,7 @@ func steps() -> Array:
 			"text": "Every team's Core sits in a **vault**, in the middle of its Outpost. Whoever stands at it for 5 s can take the Core out: yours or theirs."},
 		{"id": "walk", "sheet": 0.0, "sheet_keep": ["window"], "enter": beat_arm, "sheet_pre": beat_pre, "sheet_post": beat_post, "sheet_out": func(): return [_yard_box()],
 			"text": "You are docked at your Outpost. Press {Y}, then **Walk into the Outpost** at the top.",
-			"check": _in_own, "dodge": _yard_rect,
+			"check": _in_own, "over": _yard_free,
 			"skip": func(): arena.request_seat(_own_base().ship_id, "crew"),
 			"hint": "It is the button at the top right of the yard.",
 			"solve": _solve_walk_in, "limit": 40.0},

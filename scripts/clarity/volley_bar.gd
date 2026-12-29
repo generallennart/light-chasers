@@ -1046,6 +1046,8 @@ func _draw() -> void:
 	elif not note.begins_with("OFF:"):
 		_off_told = ""   # nothing off any more: the next one is news
 	if note != "" and note == HelmLines.goes_off(ship):
+		if HelmLines.no_command(ship):
+			ink = Color(0.86, 0.92, 1.0, 0.9)   # nothing left to do about it: it tells
 		# One row; at a gun over the bar: under it is your own hull (vision, 28 Dec).
 		_tool_row(note, GUN_NOTE_Y if Clarity.gun_pov and Clarity.at_gun else 91.0 + note_dy, ink)
 	elif note != "" and note_dy == ROW_LIFT:
@@ -1268,6 +1270,7 @@ static func seat_out(ship: Node, st: String) -> String:
 		return "NO ONE"
 	var words := {}
 	var back := 0
+	var off := ""
 	var dead := 0
 	var gone := 0
 	var n := 0
@@ -1283,6 +1286,9 @@ static func seat_out(ship: Node, st: String) -> String:
 		if w == "" and ShipSystems.off_secs(ship, g) > 0:
 			back = maxi(back, ShipSystems.off_secs(ship, g))
 			continue
+		if w == "" and not ship.is_online(g):   # switched off, and no clock brings it back
+			off = MagField.CAUSE if ShipSystems.mag_dead(ship, g) else HelmLines.short_of(ship, g)
+			continue
 		if w == "":
 			return ""   # this one can fire
 		words[w] = true
@@ -1292,6 +1298,8 @@ static func seat_out(ship: Node, st: String) -> String:
 		return "LOST" if gone == n else "BROKEN"
 	if back > 0:
 		return "OFF %d s" % back
+	if off != "":
+		return off
 	for w: String in ["NO MISSILES", "NO BOMBS", "NO SHELLS"]:   # the ship bar's order
 		if words.has(w):
 			return w
