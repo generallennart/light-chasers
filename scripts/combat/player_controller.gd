@@ -95,6 +95,7 @@ var _tick_at := -100.0
 const TICK_AGAIN := 5.0      # s: a target that dances on the edge of the reach does not tick each time
 var _incoming: Label
 var _incoming_back: Control   # its dark plate and its two lines
+var _sheet: Control
 var _notice_plate: StyleBoxFlat
 var _incoming_plate: StyleBoxFlat   # nearly solid, with an edge: on black space a plain dark one could not be seen (vision, 24 Dec)
 var _range: Node
@@ -297,6 +298,10 @@ func _ready() -> void:
 	var own := preload("res://scripts/combat/ship_panel.gd").new()
 	own.arena = arena
 	own.controller = self
+	_sheet = Control.new()   # TAB's one plate, under the plan
+	_sheet.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_sheet.draw.connect(_draw_sheet)
+	layer.add_child(_sheet)
 	layer.add_child(own)
 	own_panel = own
 	own.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
@@ -3042,7 +3047,17 @@ func _process(delta: float) -> void:
 	# On Tab the ship plan stands in the globe's place and is wider: the info
 	# lines beside it start right of it (audit 23 Dec: "Power Core O|Heading").
 	if own_panel != null and own_panel.over_globe() > 0.0:
-		Clarity.under_globe_x = info_x(Clarity.under_globe_x, Clarity.under_globe, Rect2(Vector2(16.0, 12.0 + Clarity.top_reserved), own_panel.size))
+		var plan := Rect2(Vector2(16.0, 12.0 + Clarity.top_reserved), own_panel.size)
+		Clarity.under_globe_x = info_x(Clarity.under_globe_x, Clarity.under_globe, plan)
+		if Clarity.informed and own_panel.over_globe() > 0.5 and not Clarity.walking and not Clarity.map_open and Engine.get_process_frames() - Clarity.store_frame <= 2:
+			Clarity.tab_sheet = Rect2(Clarity.store_plate.position, Vector2(clampf(plan.end.x + 8.0 + Clarity.SHEET_SIDE, Clarity.store_plate.end.x, maxf(Clarity.store_plate.end.x, get_viewport().get_visible_rect().size.x * 0.5 - Clarity.SHEET_CLEAR)) - Clarity.store_plate.position.x, plan.end.y + 6.0 - Clarity.store_plate.position.y))
+			Clarity.tab_sheet_frame = Engine.get_process_frames()
+			Clarity.under_globe_x = plan.end.x + 8.0
+	_sheet.visible = Clarity.sheet_now().has_area()
+	_sheet.position = Clarity.tab_sheet.position
+	_sheet.size = Clarity.tab_sheet.size
+	if _sheet.visible:
+		_sheet.queue_redraw()
 	_update_tile_box()
 	_update_volley_label()
 	_place_volley_label()
@@ -5312,6 +5327,21 @@ static func incoming_shown(dead: bool, text: String) -> String:
 
 
 ## Left edge of the Tab info lines (three rows from top y): right of the ship plan.
+## TAB's one plate. Under the words beside the plan it ends, so the world's names keep
+## that room: a plate with a step, one ground, one edge.
+func _draw_sheet() -> void:
+	var all := _sheet.size
+	var step := Vector2(Clarity.under_globe_x - 4.0 - _sheet.position.x, clampf(Clarity.under_globe_next - 15.0 - _sheet.position.y, 0.0, all.y))
+	if all.y - step.y < 16.0 or step.x <= 0.0:
+		MenuLook.ground(_sheet, Rect2(Vector2.ZERO, all), 0.86)
+		return
+	var pts := PackedVector2Array([Vector2(4, 0), Vector2(all.x - 4, 0), Vector2(all.x, 4), Vector2(all.x, step.y - 4), Vector2(all.x - 4, step.y),
+		step, Vector2(step.x, all.y - 4), Vector2(step.x - 4, all.y), Vector2(4, all.y), Vector2(0, all.y - 4), Vector2(0, 4)])
+	_sheet.draw_colored_polygon(pts, Color(MenuLook.PLATE.darkened(0.35), 0.86))
+	pts.append(pts[0])
+	_sheet.draw_polyline(pts, Color(MenuLook.EDGE, 0.28), 1.0)
+
+
 static func info_x(x: float, y: float, plan: Rect2) -> float:
 	return maxf(x, plan.end.x + 14.0) if plan.grow(4.0).intersects(Rect2(x, y - 16.0, 380.0, 66.0)) else x
 

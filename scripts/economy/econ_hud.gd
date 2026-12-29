@@ -1612,7 +1612,8 @@ func _draw() -> void:
 		Clarity.top_reserved = 12.0 + rows * 19.0
 		_draw_jobs_and_notices(snap, team)
 		return
-	MenuLook.ground(self, Rect2(x - 12, 4, STORE_W, 8 + rows * 19), 0.7)
+	if not Clarity.sheet_now().has_area():   # with TAB it stands on the one plate
+		MenuLook.ground(self, Rect2(x - 12, 4, STORE_W, 8 + rows * 19), 0.7)
 	Clarity.add_block(Rect2(x - 12, 4, STORE_W, 8 + rows * 19))   # world labels step clear (QA r13)
 	Clarity.store_plate = Rect2(global_position + Vector2(x - 12, 4), Vector2(STORE_W, 8 + rows * 19))
 	Clarity.store_frame = Engine.get_process_frames()

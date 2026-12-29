@@ -2215,10 +2215,7 @@ func _draw_crew(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
 	elif float(e.get("air", 99.0)) <= Outside.LOW:
 		draw_rect(r.grow(1.0), Color(Outside.AMBER, 0.55 + 0.45 * pulse), false, 2.5)
 	else:
-		if e.you:
-			draw_rect(r, PALE, false, 1.5)
-		else:
-			_edge(r)
+		_edge(r)   # the one pale frame on the screen is on the room you are in; here YOU stands on the badge
 	if hot:
 		draw_rect(r.grow(2.0), PALE, false, 2.0)
 	# Badge: initials on the team colour; YOU pale.
@@ -2378,7 +2375,7 @@ func _draw_crew_line(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
 	elif float(e.get("air", 99.0)) <= Outside.LOW:
 		draw_rect(r, Color(Outside.AMBER, 0.55 + 0.45 * pulse), false, 2.5)
 	else:
-		draw_rect(r, PALE if e.you else Color(1, 1, 1, 0.3), false, 1.5 if e.you else 1.0)
+		_edge(r)
 	if hot:
 		draw_rect(r.grow(1.0), PALE, false, 2.0)
 	var where: String = (short_room(str(e.where)) if e.where != "" else "ABOARD").replace("COMMAND DECK", "COMMAND")

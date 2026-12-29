@@ -249,6 +249,14 @@ static func you_row(h: float) -> Vector2:
 ## The Tab info lines under the globe (clock and system, heading, Core
 ## lines) this frame: notices step below them (QA r14).
 static var tab_info_rect := Rect2()
+## TAB's one plate at the left: the store on top, your ship's plan under it, the clock,
+## the goal and the Cores beside the plan, all on one ground (no size = no such plate now).
+static var tab_sheet := Rect2()
+static var tab_sheet_frame := -10
+static func sheet_now() -> Rect2:
+	return tab_sheet if Engine.get_process_frames() - tab_sheet_frame <= 2 else Rect2()
+const SHEET_SIDE := 321.0   # the room for the words beside the plan
+const SHEET_CLEAR := 74.0   # its edge keeps this far from the middle of the picture: the aim ring and a clear gap
 static var tab_info_frame := -10
 ## The Core lines under the globe (top right on foot): notices step below them.
 static var core_line_rect := Rect2()
