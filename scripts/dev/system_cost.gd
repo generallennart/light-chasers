@@ -247,7 +247,7 @@ func _whole(on: bool, specks: Dictionary) -> void:
 	for m: GeometryInstance3D in get_tree().root.find_children("*", "GeometryInstance3D", true, false):
 		if m.material_override is ShaderMaterial and m.material_override.shader and m.material_override.shader.code.contains("uniform bool whole"):
 			m.material_override.set_shader_parameter("whole", on)
-	if CloudHalf._tried():
+	if "--system-cost-clouds" in OS.get_cmdline_user_args():   # whole clouds against half-size ones too
 		CloudHalf.hold = on
 	if "--system-cost-ring" in OS.get_cmdline_user_args():
 		return

@@ -1,6 +1,6 @@
 class_name CloudHalf
 extends Node
-## Clouds at half size, on Graphics Low and Medium (--whole-clouds: never).
+## Clouds at half size, on every graphics level (--whole-clouds: never).
 ##
 ## Marching through clouds is most of what a system costs to draw. Here every
 ## cloud the main view sees is marched at half the picture's width and height
@@ -16,7 +16,7 @@ const MARCH := preload("res://assets/shaders/cloud_half_march.gdshader")
 const LAYER := 1 << 20        # the plates that fill the sheet
 const LAID := 1 << 21         # the cloud from the sheet: the main view alone
 const WHOLE := 1 << 22        # the cloud marched at full size, while the main view has it from the sheet
-static var PART := _try_part()       # of the picture's width and height
+const PART := 0.5             # of the picture's width and height
 const PAD := 2.0              # sheet pixels round a cloud, for the smoothing
 const MOST_ROWS := 12.0       # the sheet holds at most so many rows of two half-size views; what finds no room is marched at full size
 ## Set on the clouds while they are flown through; copied to the half each frame.
@@ -36,19 +36,7 @@ static func on() -> bool:
 
 
 static func wanted() -> bool:
-	return on() and (Quality.level < Quality.HIGH or _tried()) and not hold
-
-
-## dev: --clouds-on-high=0.5 (or 0.7) tries them on High too, at that size.
-static func _tried() -> bool:
-	return Array(OS.get_cmdline_user_args()).any(func(x: String): return x.begins_with("--clouds-on-high"))
-
-
-static func _try_part() -> float:
-	for x in OS.get_cmdline_user_args():
-		if x.begins_with("--clouds-on-high="):
-			return clampf(float(x.trim_prefix("--clouds-on-high=")), 0.25, 1.0)
-	return 0.5
+	return on() and not hold
 
 
 ## Every cloud calls this when it is built.

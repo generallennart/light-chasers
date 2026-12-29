@@ -177,7 +177,8 @@ func _cpu() -> float:
 
 
 ## --half-others: another camera at the same place sees the same clouds, and the
-## graphics level can change in a match (High: full size, back: half again).
+## graphics level can change in a match (the sheet stays), and whole clouds come
+## and go cleanly (-1).
 func _others(sy: Dictionary, at: Vector3) -> void:
 	g.place(ship, int(sy.id), sy.offset + at)
 	var level := Quality.level
@@ -190,8 +191,9 @@ func _others(sy: Dictionary, at: Vector3) -> void:
 	sv.add_child(cam)
 	sv.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	var bad := 0
-	for step in [level, Quality.HIGH, level]:
-		Quality.level = step
+	for step in [level, Quality.LOW if level == Quality.HIGH else Quality.HIGH, -1, level]:
+		CloudHalf.hold = step < 0
+		Quality.level = level if step < 0 else step
 		for i in (30 if step == level else 8):
 			_put(sy, at, Vector3.ZERO)
 			cam.global_transform = main.global_transform
@@ -204,10 +206,10 @@ func _others(sy: Dictionary, at: Vector3) -> void:
 		var off := _off(a, sv.get_texture().get_image(), "copy_%d" % step)
 		a.save_png("%s/others_%d_main.png" % [dir, step])
 		var n: int = CloudHalf._one._halves.size() if CloudHalf._one else 0
-		var ok: bool = (n > 0) == (step < Quality.HIGH) and off < 0.08
+		var ok: bool = (n > 0) == (step >= 0) and off < 0.08
 		bad += int(not ok)
 		print("HALF OTHERS level %d: %d clouds at half size, the other camera differs by %.3f at most  %s" % [step, n, off, "ok" if ok else "FAIL"])
-		if step == Quality.HIGH:
+		if step != level:
 			continue
 		# The game's own other cameras: the window on foot, the last look of the
 		# dead, the pictures the kill camera keeps.
@@ -306,7 +308,9 @@ func _bright(sy: Dictionary, edge: Vector3, away: Vector3, mid: Vector3) -> void
 	soft.resize(shots.whole.get_width(), shots.whole.get_height(), Image.INTERPOLATE_BILINEAR)
 	var got := {"again": _apart(shots.whole, shots.again), "half": _apart(shots.whole, shots.half), "moved": _apart(shots.whole, shots.moved), "soft": _apart(shots.whole, soft)}
 	# Measured 25 Dec: the same twice 2.7 and 43, half size 3.6 and 65, moved 21, soft 53000.
-	var ok: bool = got.half[0] < 8.0 and got.half[1] < 200
+	# Another computer draws a ship's fine edges a little differently each time (240 to
+	# 360 on one of ours): what counts is what half size adds. 29 Dec: 16 to 93.
+	var ok: bool = got.half[0] < 8.0 and got.half[1] - got.again[1] < 150
 	var sees: bool = got.moved[0] >= 8.0 and got.soft[1] >= 200
 	print("HALF BRIGHT [worst 16-pixel block, pixels wrong at hard edges] ", got)
 	print("HALF GUARD ", "PASS" if ok and sees else ("FAIL: a rim moved or a ship has a fringe" if sees else "FAIL: it no longer sees a fault"))
@@ -394,7 +398,7 @@ func _jump(a: Image, b: Image) -> float:
 ## --half-twin=now|half --half-move=turn|cruise: the same flight in two matches, a
 ## picture per frame, whole clouds in one and half-size clouds in the other. (Not
 ## both in one match: the sheet is empty in the first frame after a switch, and a
-## sheet that came a frame late would not show.) On High add --clouds-on-high=0.5.
+## sheet that came a frame late would not show.)
 func _twin(sy: Dictionary, at: Vector3, move: String) -> void:
 	const N := 75
 	var how := "now" if "--half-twin=now" in OS.get_cmdline_user_args() else "half"
