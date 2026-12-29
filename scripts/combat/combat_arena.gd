@@ -7370,6 +7370,8 @@ func _is_news(type: String) -> bool:
 ## Every peer (from ship.set_module_hp, so whatever broke it): the crew hear the
 ## parts above at full strength anywhere aboard, others as an ordinary break.
 func part_broke(s: Node, i: int) -> void:
+	if in_view_system(galaxy.ship_system(s) if galaxy else -1):
+		PartBurst.go(s, i)
 	if DisplayServer.get_name() == "headless" or not _is_news(s.types[i]):
 		return
 	var snd := Sfx.break_sound(s.types[i])

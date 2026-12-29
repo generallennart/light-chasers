@@ -621,6 +621,11 @@ func _today() -> void:
 			gap = float(a.trim_prefix("--today-gap="))
 		elif a.begins_with("--today-weapons="):
 			weapons = Array(a.trim_prefix("--today-weapons=").split(","))
+	var kinds := []   # --today-parts=shells,engine,...: what each kind of part does when it breaks
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--today-parts="):
+			kinds = Array(a.trim_prefix("--today-parts=").split(","))
+			weapons = []
 	DirAccess.make_dir_recursive_absolute(out)
 	while LoadingScreen.active != null:
 		await get_tree().process_frame
@@ -698,6 +703,31 @@ func _today() -> void:
 				elif snaps.is_empty() and after.is_empty():
 					break
 				await _frames(1)
+	for fam: String in kinds:   # one part of each kind, broken by a light laser
+		for far: bool in [false, true]:
+			await _clear()
+			_ship = _spawn(1, "Vanguard", Vector3(0, 400, 0), 0.6)
+			for a in _ship.shield_arc_hp.size():
+				_ship.shield_arc_hp[a] = 0.0
+				_ship._arc_delay[a] = 90.0
+			await _frames(5)
+			var from := Vector3(-0.5, 0.55, 0.67).normalized()
+			var i := -1
+			for q in _ship.types.size():
+				if PartBurst.kind(_ship.types[q]) == fam and _ship.hp[q] > 0.0 and (i < 0 or (_ship.global_basis * _ship.cell_pos(q)).dot(from) > (_ship.global_basis * _ship.cell_pos(i)).dot(from)):
+					i = q
+			if i < 0:
+				print("TODAY no %s on it" % fam)
+				break
+			var to: Vector3 = _ship.to_global(_ship.cell_pos(i))
+			_eye = [to + from * (200.0 if far else 34.0), to, 60.0 if far else 50.0]
+			await _frames(4)
+			_ship.set_module_hp(i, 0.0)
+			var t0 := Engine.get_physics_frames()
+			for k in 6:
+				while Engine.get_physics_frames() - t0 < [2, 9, 17, 28, 50, 100][k]:
+					await _frames(1)
+				await _snap("%s/part-%s_%s_%d" % [out, fam, "helm" if far else "near", k])
 	print("BOOST CLIP DONE")
 	get_tree().quit(0)
 
