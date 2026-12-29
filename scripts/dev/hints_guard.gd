@@ -7355,6 +7355,24 @@ func _dock_words() -> String:
 		_me.ang_velocity = Vector3.ZERO
 		_me.global_transform = Transform3D(straight, home.global_position + Vector3(0, home.radius + 60.0, 0))
 	await _wait(2.0)
+	var near: Array = y.nearest_exchange(hud.view.snap.get("merchants", {}).get("stations", []), econ.team_bases(int(_me.team)), econ)
+	if not near.is_empty():   # the board beside the ships, docked: LOAD, or why not
+		for st: Dictionary in econ.merchants.stations:
+			if st.name == near[0][0]:
+				st.quests = [{"id": 900, "kind": "deliver", "item": "ferrite", "n": 90.0, "reward": 198.0, "until": econ.time + 300.0, "text": "Deliver 90 Ferrite here"}]
+		y.category = "Allrounder"
+		for full: bool in [false, true]:
+			Storage.current.store(_me.ship_id).clear()
+			if full:
+				for m: String in ["volatiles", "shells", "rockets"]:
+					Storage.current.put(_me, m, 9999.0)
+			await _wait(1.5)
+			await _snap("dock_yard_docked_%s" % ("full" if full else "empty"), true)
+			var can: String = econ.load_why(_me, "ferrite", 90.0)
+			print("[hints] the board, docked, hold %s: %s (%s)" % ["full" if full else "empty", y.load_said, can])
+			if out == "" and y.load_said != ["LOAD" if can == "" else "no room aboard"]:
+				out = "the board says %s where the rule says '%s'" % [y.load_said, can]
+		Storage.current.store(_me.ship_id).clear()
 	for page: String in [y.BASE_KIT, y.YOUR_BASE, y.MARKET]:
 		if page in y.cats_said:
 			y.category = page

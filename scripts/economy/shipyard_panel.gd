@@ -272,6 +272,7 @@ func _draw() -> void:
 ## Net.settings.contract_board = false or --off=contract_board takes it away; the
 ## Exchange's own page still has the contracts.
 func _draw_board(r: Rect2, me: Dictionary) -> void:
+	load_said.clear()
 	if not bool(Net.settings.get("contract_board", true)):
 		return
 	var near := nearest_exchange(hud.view.snap.get("merchants", {}).get("stations", []), econ().team_bases(int(me.team)), econ())
@@ -295,9 +296,28 @@ func _draw_board(r: Rect2, me: Dictionary) -> void:
 			continue
 		if mine.size() > 18 and int(q[0]) in mine[18]:
 			_t(at, "ABOARD", TEXT, 13)
-		elif econ().load_why(econ().arena.ships.get(int(me.get("ship", 0))), q[6], float(q[7])) == "":
-			var qid := int(q[0])
-			_button(Rect2(at.x, at.y - 15, 52, 21), "LOAD", func(): econ().request_contract_load.rpc_id(1, qid))
+			load_said.append("ABOARD")
+			continue
+		var why := load_word(econ(), econ().arena.ships.get(int(me.get("ship", 0))), q[6], float(q[7]))
+		load_said.append(why)
+		if why != "LOAD":   # a button that is not there says why (vision asked it, 29 Dec)
+			_t(at, why, DIM, 13)
+			continue
+		var qid := int(q[0])
+		_button(Rect2(at.x, at.y - 15, 52, 21), "LOAD", func(): econ().request_contract_load.rpc_id(1, qid))
+
+
+var load_said := []   # guard: what each delivery on the board says, this frame
+
+
+## LOAD, or in two or three words why not.
+static func load_word(e: Node, s: Node, item: String, n: float) -> String:
+	if s == null or e.is_base(s) or e.docked_base(s) == null:
+		return "dock to load"
+	if e.load_why(s, item, n) == "":
+		return "LOAD"
+	var have: float = e.store().count(e.docked_base(s), item)
+	return "base has %s" % Items.num(floorf(have)) if have + 0.001 < n else "no room aboard"
 
 
 ## [station row, jumps] of the Exchange nearest to a team's first base, or [].
