@@ -31,6 +31,9 @@ var _ship_id := 0
 var _frame := -10
 var _foe_at := Vector3.ZERO
 var _foe_r := 10.0
+var _on := Vector3.ZERO   # what the cross goes along with: the marked part, else his middle
+var _part := -1
+var _new_part := false
 var _foe_t := 0.0         # s with this enemy
 var _pair_t := 0.0
 var _gone := 0.0
@@ -113,6 +116,10 @@ func place(cam: Camera3D, ship: Node, delta: float) -> void:
 		foe_id = foe.ship_id
 		_foe_at = Smooth.pos(foe)
 		_foe_r = float(foe.radius)
+		var part: int = ship.target_module if ship.target_id == foe_id and ship.target_module >= 0 and ship.target_module < foe.types.size() and not foe.part_gone(ship.target_module) else -1
+		_new_part = part != _part
+		_part = part
+		_on = _foe_at if part < 0 else Smooth.xf(foe) * foe.cell_pos(part)
 		_gone = 0.0
 		if new_foe:
 			_foe_t = 0.0
@@ -172,6 +179,8 @@ func place(cam: Camera3D, ship: Node, delta: float) -> void:
 		if new_foe:
 			turned = Vector2.ZERO
 			off = Vector2.ZERO
+		elif _new_part:   # marked: from now on along with that part
+			off = Vector2.ZERO
 		elif _still > BACK_AFTER:
 			turned = turned.lerp(Vector2.ZERO, 1.0 - exp(-3.0 * delta))
 			if turned.length() < 0.002:
@@ -180,9 +189,9 @@ func place(cam: Camera3D, ship: Node, delta: float) -> void:
 			if off.length() > his * 1.2:   # it was meant for something else: back to him
 				off = off.lerp(Vector2.ZERO, 1.0 - exp(-3.0 * delta))
 		if turned == Vector2.ZERO:
-			cross = _px(xf, _fov, _foe_at, off)
+			cross = _px(xf, _fov, _on, off)
 		else:
-			off = cross - _px(xf, _fov, _foe_at, Vector2.ZERO)
+			off = cross - _px(xf, _fov, _on, Vector2.ZERO)
 	xf.basis = Basis(Vector3.UP, turned.x) * xf.basis * Basis(Vector3.RIGHT, turned.y)
 	# The right button comes in on what the cross is on.
 	_in = move_toward(_in, 1.0 if Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) else 0.0, delta * 5.0)

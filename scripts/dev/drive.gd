@@ -136,8 +136,10 @@ func _duel(a: Node, w: PackedStringArray) -> void:
 	var ids := []
 	for q: Array in [[was.team, w[1], Vector3.ZERO, 0.0], [1 - int(was.team), w[2], Vector3(-40, 0, -float(w[4])), PI]] + ([[1 - int(was.team), w[5], Vector3(260, 60, -float(w[4]) - 150.0), PI]] if w.size() > 5 else []):
 		ids.append(a.spawn_ship_at(int(q[0]), q[1], DesignLib.get_design(q[1]), at + q[2], q[3], int(was.system)))
-	a.request_seat(ids[0], w[3])
-	await _wait(0.3)
+		if ids.size() == 1:   # seated before anybody is there to fight: later it is refused
+			await _wait(0.3)
+			a.request_seat(ids[0], w[3])
+			await _wait(1.0)
 	for id: int in ids:
 		var s: Node = a.ships[id]
 		s.set_meta("crew_rule", true)
