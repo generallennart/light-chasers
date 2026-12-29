@@ -49,7 +49,7 @@ const COURSES := [
 		"acts": [{"id": "drill_flying", "title": "FLYING AND FIGHTING", "script": "res://scripts/tutorial/drill_flying.gd"}],
 		"length": "4 min",
 		"sheet": {"sub": "everything about flying your ship and fighting from the cockpit",
-			"foot": "Losing? Leave when your first system breaks, with fuel in the tank: hold {jump}, lock on and back away with {S}. Inside 300 m their tractor stops the jump. Two ships against a bigger one: whoever reads FIRING AT YOU backs off and does not stop until the jump. The other keeps shooting.",
+			"foot": "Losing? Leave when your first system breaks, with fuel in the tank: hold {jump}, lock on and back away with {S} and {cruise}. Inside 300 m their tractor stops the jump. Two ships against a bigger one: whoever reads FIRING AT YOU backs off and does not stop until the jump. The other keeps shooting.",
 			"cards": [
 				["SPEED AND STOP", "{W} flies you where your nose points, {S} brakes. Ships drift on when you let go: brake with {S} to stop.", "speed"],
 				["STEER", "Move the {MOUSE} the way you want to turn and hold it there. Back to the middle stops the turn. To climb, point the nose up and fly; {Q} {E} only drift up / down slowly.", "turn"],
@@ -68,7 +68,7 @@ const COURSES := [
 				["CRUISE", "Point your nose first, then hold {W} and {cruise}: fast travel inside a system. Cruise turns wide and won't start in a fight.", "cruise"],
 				["SLOW DOWN", "Let go of {cruise} early: cruise ends a few seconds later. {S} brakes.", "arrive"],
 				["JUMP GATES", "Near a gate, tap {jump} to jump to the next system. It charges a few seconds; tap again to cancel.", "jump"],
-				["EMERGENCY JUMP", "Anywhere else, hold {jump}: it goes toward the gate your nose points at. With jump fuel it takes 25 s, without 60 s. Tap {jump} to cancel; a hit on your jump drive stops it too. So does a tractor within 300 m, and few get away from one: stay farther out.", "cancel"],
+				["EMERGENCY JUMP", "Anywhere else, hold {jump}: it goes toward the gate your nose points at. With jump fuel it takes 25 s, without 60 s. Tap {jump} to cancel; a hit on your jump drive stops it too. Near a bigger ship, lock on and back away with {S} and {cruise} while it charges: a tractor within 300 m stops the jump.", "cancel"],
 			]}},
 	{"id": "power", "title": "POWER AND SUPPLY", "prefix": 4,
 		"blurb": "Run a battery flat, fetch a new one from the reactor, plug it in, carry shells from storage to the cannon.",
@@ -189,7 +189,7 @@ const COURSES := [
 			{"id": "trade", "title": "THE EXCHANGE", "script": "res://scripts/tutorial/act_trade.gd"}],
 		"length": "4 min",
 		"sheet": {"sub": "earning materials and money",
-			"foot": "Raiders come while you mine? Hold {jump} at once, lock one on ({RIGHT CLICK}) and back away with {S}: a tractor within 300 m stops the jump. No distance is safe standing still.",
+			"foot": "Raiders come while you mine? Hold {jump} at once, lock one on ({RIGHT CLICK}) and back away with {S} and {cruise} while it charges: a tractor within 300 m stops the jump. No distance is safe standing still.",
 			"cards": [
 				["THE ROCK", "Fly close to a rock and stop: the mining laser reaches 150 m.", "stop"],
 				["THE LASER", "Nose on the rock, {N} turns the mining laser on. Loose ore floats free. Aimed by hand from a control room it cuts faster.", "laser"],
