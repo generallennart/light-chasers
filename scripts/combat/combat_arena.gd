@@ -4226,7 +4226,7 @@ func people_on(s: Node) -> Array:
 	var out: Array = crew.keys().filter(func(q: int) -> bool:
 		var c: Dictionary = crew[q]
 		return c.team == s.team and c.get("dead", 0.0) <= 0.0 and s.ship_id in [int(c.get("ship", 0)), int(c.get("walk", 0))] and Net.players.has(q) and not BotBoard.is_bot(self, q))
-	out.sort_custom(func(a: int, b: int) -> bool: return (crew[a].seat == "helm") as int > (crew[b].seat == "helm") as int)
+	out.sort_custom(func(a: int, b: int) -> bool: return crew[a].seat == "helm" and crew[b].seat != "helm")
 	return out
 
 
