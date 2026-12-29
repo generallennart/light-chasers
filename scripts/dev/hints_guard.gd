@@ -95,7 +95,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _goal_fight, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _dead_base, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _names_wait, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _fires_at_us, _fires_at_helm, _who_holds, _gas_flash, _unheard, _not_yours, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dies, _dock_words, _mast, _own_marks, _friend_before, _mate_lost, _called_away, _told_grey, _arc_words, _news_still, _dense_tile]:
+	for part: Callable in [_goal, _goal_fight, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _dead_base, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _names_wait, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _fires_at_us, _fires_at_helm, _who_holds, _gas_flash, _unheard, _not_yours, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dies, _dock_words, _mast, _own_marks, _friend_before, _mate_lost, _called_away, _told_grey, _arc_words, _news_still, _dense_tile, _deck_names]:
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -8926,4 +8926,48 @@ func _dense_tile() -> String:
 	arena._sync_crew.rpc(arena.crew)
 	_me = arena.ships.get(was)
 	await _wait(0.5)
+	return out
+
+
+## One name for each deck, the builder's and the one aboard (vision, 29 Dec): CREW
+## DECK, DECK +1, DECK -1; on the ship card, in the list beside it, at the ladders.
+func _deck_names() -> String:
+	var was: int = await _board("Beacon")
+	var decks := ShipInterior.deck_range(_me)
+	if decks.y <= decks.x:
+		await _leave(was)
+		return "the ship for this has one deck only"
+	var s: Node = _me
+	var at: Vector3 = s.global_position
+	_hold = func() -> void:
+		s.velocity = Vector3.ZERO
+		s.ang_velocity = Vector3.ZERO
+		s.global_position = at
+	var out := ""
+	var seen := []
+	for d in range(decks.x, decks.y + 1):
+		var rungs: Array = ShipInterior.tiles(s).keys().filter(func(t: Vector3i) -> bool: return t.y == d and (ShipInterior.has_ladder(s, t, 1) or ShipInterior.has_ladder(s, t, -1)))
+		if rungs.is_empty():
+			continue
+		arena._put_on_foot(1, s.ship_id, ShipInterior.tile_center(rungs[0]))
+		arena._sync_crew.rpc(arena.crew)
+		await _wait(1.5)
+		_tab(true)
+		await _wait(0.4)
+		await _snap("deck_names_%d" % d)
+		var card: String = _ctl.own_panel.deck_words()
+		var rows: String = str(_ctl.walk_info.get("acts", []))
+		_tab(false)
+		var want := "CREW DECK" if d == 0 else ("DECK +%d" % d if d > 0 else "DECK %d" % d)
+		var next: Array = [1, -1].filter(func(k: int) -> bool: return ShipInterior.has_ladder(s, rungs[0], k)).map(func(k: int) -> String: return ("up to " if k > 0 else "down to ") + ("CREW DECK" if d + k == 0 else "DECK %+d" % (d + k)))
+		print("[hints] deck %d: card '%s', ladder %s" % [d, card, next])
+		seen.append(d)
+		if out == "" and card != want:
+			out = "on deck %d the card says '%s', not '%s'" % [d, card, want]
+		for n: String in next:
+			if out == "" and not n in rows:
+				out = "at the ladder of deck %d no row says '%s': %s" % [d, n, rows]
+	if out == "" and seen.size() < 2:
+		out = "only the decks %s have a ladder" % [seen]
+	await _leave(was)
 	return out

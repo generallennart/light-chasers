@@ -501,7 +501,7 @@ func _deck_stack(ship: Node, p: Vector2) -> float:
 	## The ship's decks as stacked plates, top deck on top, standing beside the
 	## ship card (which shows the deck you peek at): yours lit with YOU, the
 	## peeked one outlined with SEEING, fire/breach icons per deck. The words
-	## "DECK 2 of 3" sit in the card's title.
+	## "DECK +1" sit in the card's title.
 	var r := ShipInterior.deck_range(ship)
 	var n := r.y - r.x + 1
 	if n <= 1:
@@ -538,7 +538,7 @@ func _deck_stack(ship: Node, p: Vector2) -> float:
 		var b := Rect2(Vector2(at.x, y), Vector2(w, h))
 		var lit := d == mine
 		draw_rect(b, Color(0.85, 0.93, 1.0, 0.95) if lit else Color(0.2, 0.24, 0.3, 0.9))
-		var words := "DECK %d" % (d - r.x + 1)
+		var words := DesignLib.deck_name(d)
 		if lit:
 			words += "  YOU"
 		elif d == peek:
@@ -1222,7 +1222,7 @@ func _action(cx: float, y: float, key: String, what: String, first: bool, lo := 
 	if is_danger_row(what) or is_warning_row(what):
 		lo += DANGER_ICON   # the sign stands before the key, on the plate (vision: half behind the ship bar)
 	# One row may hold several keys: "text\tKEY2\ttext2" (the ladder row:
-	# "[SPACE] up to DECK 3   [C] down to DECK 1").
+	# "[SPACE] up to DECK +1   [C] down to DECK -1").
 	var bits := what.split("\t")
 	var segs := [[key, bits[0]]]
 	var k := 1
