@@ -104,7 +104,9 @@ static func state(arena: Node, s: Node) -> Array:
 			s.set_meta("mined_t", econ.time)
 			break
 	if econ.time - float(s.get_meta("mined_t", -100.0)) < 3.0:   # between two rocks it is still mining
-		return ["mine"]
+		return ["hold"]
+	if not bot and ore_aboard(econ, s):
+		return ["hold"]
 	var here: int = g.ship_system(s) if g != null else -1
 	if bot:
 		var goal := ""
@@ -127,7 +129,19 @@ const FULL := "store full, load stays: spend some"
 
 
 ## Nothing more goes in. It said so, and nobody learned that the dock empties it (critic, 29 Dec).
+## The order is the pilot's, who can fly home; everybody else aboard reads the fact.
 const HOLD_FULL := "HOLD FULL: fly home, it unloads by itself"
+const HOLD_FULL_CREW := "HOLD FULL · it unloads at home"
+
+
+static func at_helm(arena: Node, s: Node) -> bool:
+	var me: Dictionary = arena.crew.get(arena.multiplayer.get_unique_id(), {})
+	return int(me.get("ship", 0)) == s.ship_id and str(me.get("seat", "")) == "helm" and int(me.get("walk", 0)) == 0
+
+
+static func ore_aboard(econ: Node, s: Node) -> bool:
+	var st: Dictionary = econ.store().store(s.ship_id)
+	return st.keys().any(func(k: String) -> bool: return Items.is_ore(k) and float(st[k]) >= 1.0)
 
 
 ## "140 of 160": the ore aboard, of all that fits where no other goods lie. "" = no such room.
@@ -260,17 +274,13 @@ static func words(arena: Node, s: Node) -> Array:
 			return ["DOCKED · ready", false]
 		"docked":
 			return ["DOCKED", false]
-		"mine":
+		"hold":
 			# The count, not the free rooms: "no room free" stood over a hold with 20 to
 			# go, and read as full while the laser cut on (critic, 29 Dec).
 			var room := ore_count(Storage.current.squares(s, Storage.current.view(s.ship_id))) if Storage.current != null else ""
-			# Its own tools broken: the gunner's laser is what cuts (vision: MINING
-			# beside a chip that says BROKEN reads as two opposite words).
-			var tools := range(s.types.size()).filter(func(i): return s.types[i] == "mining")
-			var by := "MINING BY GUN" if not tools.is_empty() and tools.all(func(i): return s.hp[i] <= 0.0) else "MINING"
-			return [by + ("" if room == "" else " · " + room), false]
+			return ["HOLD" if room == "" else "HOLD · " + room, false]
 		"full":
-			return [HOLD_FULL, true]
+			return [HOLD_FULL, true] if at_helm(arena, s) else [HOLD_FULL_CREW, false]
 		"goal":
 			var what: String = GOALS.get(l[1], "")
 			return ["TO %s · %s" % [_system(arena, l[2]), what] if int(l[2]) >= 0 else what.to_upper(), false]
