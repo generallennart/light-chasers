@@ -469,6 +469,8 @@ func on_impact(pos: Vector3, kind: int, rel: int, col: Color, target_ship: int, 
 		_add_to_volley(kind, s, module, dmg, broke, weapon)
 		if kind == arena.IMPACT_ROCK:
 			_on_star(pos)
+	if kind == arena.IMPACT_ROCK and rel in [arena.REL_ME, arena.REL_CREW]:
+		_star_heard(pos)
 		if through and not FabGear.THROUGH in _batch.notes:
 			_batch.notes.push_front(FabGear.THROUGH)   # what the rare shell bought
 	if not Clarity.trails:
@@ -683,6 +685,18 @@ func _add_to_volley(kind: int, s: Node, module: int, dmg: float, broke: bool, we
 			_batch.notes.append(Clarity.THROWN_OFF if Clarity.thrown_off(weapon) else ("SHIELD DOWN" if broke else "-%d SHIELD" % roundi(dmg)))
 		arena.IMPACT_ROCK:
 			_batch.notes.append("ROCK")
+
+
+## Our guns on a sleeping star: a stone hit answers, however far off, a little higher and
+## louder the warmer it is. A plain rock has none at that range (vision, 29 Dec).
+func _star_heard(pos: Vector3) -> void:
+	var g = arena.get("galaxy")
+	var me := _my_ship()
+	if g == null or g.phenomena == null or me == null:
+		return
+	var w := WakeStar.at(g, g.ship_system(me), pos)
+	if not w.is_empty() and WakeStar.sleeps(w, g.phenomena.clock()):
+		Sfx.star_hit(pos, float(w.hurt) / WakeStar.NEED)
 
 
 const STAR_STAYS := 9.0   # s: from one volley of slow guns to the next it still stands

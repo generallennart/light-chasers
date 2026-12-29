@@ -28,6 +28,7 @@ var told := 0             # meetings told so far
 var _met := false
 var _called := {}         # ship id -> when it was last in sight from starlight
 var _sight := false       # the line that stands is such a call
+var _seen_t := -INF       # when such a call last rang
 var _gone := 0.0          # s with none within FAR
 var _since := 0.0
 var _t := 0.0
@@ -155,6 +156,14 @@ func _in_light(arena: Node, s: Node, fight: bool) -> Array:
 			out.append(o)
 		_called[o.ship_id] = _t
 	return out
+
+
+## The new line rings, unless it is "it comes near" soon after "in sight" rang for the
+## same meeting (vision, 29 Dec).
+func rings() -> bool:
+	if _sight:
+		_seen_t = _t
+	return _sight or _t - _seen_t >= AGAIN
 
 
 ## A line of this class, with the call and in amber?
