@@ -1,17 +1,35 @@
 class_name FirstOre
 extends Control
-## The first line of a galaxy match (critic and vision, 29 Dec): docked at the start
-## nothing said what to do. One white line in the row of the news, true for the ship I
-## am aboard, until I have mined once in my life, then never again: no second line, no
-## mark in the world (G: no goal list, no waypoints). It is no notice: whatever else has
-## something to say goes first, and nothing ever waits for it.
+## The one quiet line of the first ten minutes (vision, 29 Dec; order and words:
+## specs/next-line-plan.md, kept by the lessons): one sentence about what is of use NOW,
+## true for the ship and the seat I am in. No list, no count, no mark in the world (G: no
+## goal list, no waypoints). It is no notice: whatever else has something to say goes
+## first, and nothing ever waits for it. The same sentence stands 40 s, then rests until
+## another one is true. Over for good once I brought a load home and my team printed a ship.
 
 static var FILE := "user://seen.cfg"   # kept over versions: nothing of the version stands in it
 const SECTION := "match"
-const KEY := "mined"
-const YARD := "First: ore. [Y] prints a miner."
+const LOAD := "load"        # I brought ore home
+const PRINT := "print"      # my team printed a ship
+const PLAYED := "matches"   # matches I was in for the first ten minutes
 const FREE := "First: ore. [Y] take the miner at this dock."   # one stands at this dock with nobody at its helm: it costs nothing
+const YARD := "First: ore. [Y] prints a miner."
+const PAYS := "Your team's store pays for a %s: [Y] is the yard."
+const MAP := "First: ore. [M] the map shows where."
+const CLOSER := "Fly up to the rock: your laser reaches %d m."
+const LASER := "[N] switch mining on."
+const NOSE := "Nose on the rock: your laser cuts by itself."
+const SHORT_1 := "Your store is about 1 load short of a %s."
+const SHORT_N := "Your store is about %d loads short of a %s."
+const SHORT_OF := "Your store is short of %s for a %s."
+const UNTIL := 600.0   # s of the match, then it is over for this one
+const MATCHES := 3     # who never brings a load: over for good after these
+const STAYS := 40.0    # s one sentence stands
+const NEAR := 1000.0   # m, a rock worth flying up to
+const SLOW := 5.0      # m/s, at the rock, not flying past
+const IDLE := 3.0      # s nothing is cut
 const AFTER := 1.0     # s the row must have been free: it does not flicker between two news
+const LOOK := 0.2      # s between two looks at what is true
 const FADE := 0.2
 const FS := 20
 
@@ -19,28 +37,46 @@ var controller: Node
 var arena: Node
 var said := ""         # what stands now, "" = nothing (guard)
 var rect := Rect2()    # where (guard)
-var done := false      # I have mined, now or years ago
+var teller := Callable()   # the guard answers for the store
+var row := ""          # which row of the plan is true, shown or resting ("free", "yard" ...)
+var ship := ""         # the ship it names, "" = none
+var done := false      # over for good
+var has := {}          # LOAD, PRINT: happened, now or in an earlier match
+var schooled := false  # the school taught me to mine
+var map_seen := false  # this match
 var _free := 0.0
 var _a := 0.0
-var _hold := []        # [ship, ore in its hold] as last seen
+var _hold := []        # [ship, raw ore in its hold] as last seen
+var _stood := 0.0      # s the sentence has stood
+var _told := ""        # the sentence that counts for
+var _true := ""        # what is true now
+var _look := 0.0
+var _idle := 0.0       # s at a rock and nothing cut
+var _early := false    # I was here in the first ten minutes
+var _fleet := {}       # my team's ships before the print that runs
 
 
-static func known() -> bool:
+static func known(key: String) -> int:
 	var cf := ConfigFile.new()
-	return cf.load(FILE) == OK and bool(cf.get_value(SECTION, KEY, false))
+	return int(cf.get_value(SECTION, key, 0)) if cf.load(FILE) == OK else 0
 
 
-static func remember() -> void:
+static func remember(key: String, n := 1) -> void:
 	var cf := ConfigFile.new()
 	cf.load(FILE)
-	cf.set_value(SECTION, KEY, true)
+	cf.set_value(SECTION, key, n)
 	cf.save(FILE)
 
 
 func _ready() -> void:
 	mouse_filter = MOUSE_FILTER_IGNORE
 	set_anchors_preset(PRESET_FULL_RECT)
-	done = known()
+	for key: String in [LOAD, PRINT]:
+		if known(key) > 0:
+			has[key] = true
+	done = has.size() == 2 or known(PLAYED) >= MATCHES
+	var learned: Array = (load("res://scripts/tutorial/tutorial.gd") as GDScript).call("done_chapters")
+	schooled = "mining" in learned or "school" in learned
 
 
 ## The ship I am aboard, at a seat or on foot.
@@ -49,40 +85,140 @@ func _aboard() -> Node:
 	return null if me.is_empty() else arena.ships.get(int(me.get("ship", 0)) if int(me.get("ship", 0)) != 0 else int(me.get("walk", 0)))
 
 
-## Whether the line that sends me to the yard stands now: the yard opens on its miners.
+static func _line(arena: Node) -> FirstOre:
+	return arena.controller.get("first_ore") if arena != null and arena.get("controller") != null else null
+
+
+## Whether a miner is what the yard is for now: it opens on them.
 static func stands(arena: Node) -> bool:
-	var line = arena.controller.get("first_ore") if arena != null and arena.get("controller") != null else null
-	return line != null and line.said == YARD
+	var line := _line(arena)
+	return line != null and line.row == "yard"
 
 
-## Every peer: has it cut rock or wreck, with a beam, a grinder or its guns?
-func _mined(s: Node) -> bool:
-	var snap: Dictionary = arena.economy.view.snap
-	if snap.get("beams", []).any(func(b: Array) -> bool: return int(b[0]) == s.ship_id and str(b[2]) in ["rock", "wreck"]):
-		return true
-	var e: Array = snap.get("ships", {}).get(s.ship_id, [])
-	var ore: float = float(e[0]) + float(e[1]) if e.size() > 1 else 0.0
-	var more: bool = _hold.size() == 2 and _hold[0] == s.ship_id and ore > _hold[1] + 0.5 and arena.economy.docked_base(s) == null
+## The ship the line says the store pays for: the yard opens on it. "" = none.
+static func pays_for(arena: Node) -> String:
+	var line := _line(arena)
+	return line.ship if line != null and line.row == "pays" else ""
+
+
+## Every peer: did ore leave the hold at my own dock?
+func _unloads(s: Node) -> bool:
+	var e: Array = arena.economy.view.snap.get("ships", {}).get(s.ship_id, [])
+	if e.size() < 2:
+		return false
+	var ore := float(e[0]) + float(e[1])
+	var less: bool = _hold.size() == 2 and _hold[0] == s.ship_id and ore < _hold[1] - 0.01 and arena.economy.docked_base(s) != null
 	_hold = [s.ship_id, ore]
-	return more
+	return less
 
 
-## What is true for this ship, "" = nothing.
-static func words(arena: Node, s: Node) -> String:
+## A ship of my team in the yard: no base kit, no ship being changed, no free spare.
+func _prints(team: int) -> bool:
+	return arena.economy.view.snap.get("jobs", []).any(func(j: Array) -> bool:
+		return int(j[0]) == team and not bool(j[3]) and str(j[1]) != Items.label(FieldPost.KIT) and (j.size() < 14 or (j[13] as Array).is_empty()))
+
+
+func _my_ships(team: int) -> Dictionary:
+	var out := {}
+	for o: Node in arena.ships.values():
+		if o.team == team and not arena.economy.is_base(o):
+			out[o.ship_id] = true
+	return out
+
+
+## What happened once: it is kept over matches.
+func _watch(s: Node, team: int, t: float) -> void:
+	if not has.has(LOAD) and s != null and s.alive and not arena.economy.is_base(s) and _unloads(s):
+		has[LOAD] = true
+		remember(LOAD)
+	if not has.has(PRINT):
+		if _prints(team):
+			if _fleet.is_empty():
+				_fleet = _my_ships(team)
+				_fleet[0] = true
+		elif not _fleet.is_empty():
+			if _my_ships(team).keys().any(func(id: int) -> bool: return not _fleet.has(id)):   # it came out, nobody called it off
+				has[PRINT] = true
+				remember(PRINT)
+			_fleet = {}
+	var maps = arena.match_rules._hud if arena.match_rules != null else null
+	if maps != null and maps.map_mode != 0:
+		map_seen = true
+	if t < UNTIL:
+		_early = true
+	elif _early:
+		_early = false
+		remember(PLAYED, known(PLAYED) + 1)
+	done = has.size() == 2
+
+
+## The row that is true for this ship and my seat: [row, sentence, ship it names].
+func _find(s: Node, seat: String) -> Array:
+	var none := ["", "", ""]
 	if s == null or not s.alive or arena.economy.is_base(s):
-		return ""
-	if _mines(s):
-		var e: Array = arena.economy.view.snap.get("ships", {}).get(s.ship_id, [])
-		var off: bool = e.size() > 7 and bool(e[7])
-		# Its laser is on from the start, and N would switch it off: the key only when that helps.
-		return "First: ore. %s mines rocks within %d m%s" % ["[N]" if off else "Your laser", int(EconDefs.MINING_RANGE), " · [M] the map shows ore" if _on_map(arena, s) else "."]
+		return none
+	var helm := seat == "helm"
 	var b = arena.economy.docked_base(s)
-	if b == null:
-		return ""
-	if arena.ships.values().any(func(o: Node) -> bool: return o != s and o.alive and o.team == s.team and not arena.economy.is_base(o) \
-			and "helm" in o.seats() and not arena.seat_taken(o.ship_id, "helm") and _mines(o) and arena.economy.docked_base(o) == b):
-		return FREE
-	return YARD if b.count_alive("yard") > 0 else ""
+	if b == null and not helm:
+		return none   # [Y] is of use at the dock, the rest is the pilot's
+	var ore: bool = not has.has(LOAD)
+	var yard: bool = b != null and b.count_alive("yard") > 0
+	var printing := _prints(s.team)
+	if ore and b != null and not _mines(s):
+		var miners: Array = arena.ships.values().filter(func(o: Node) -> bool: return o != s and o.alive and o.team == s.team and not arena.economy.is_base(o) and "helm" in o.seats() and _mines(o))
+		if miners.any(func(o: Node) -> bool: return arena.seat_taken(o.ship_id, "helm")):
+			return none   # a friend mines: the team needs one, not everybody in one
+		if miners.any(func(o: Node) -> bool: return arena.economy.docked_base(o) == b):
+			return ["free", FREE, ""]
+		return ["yard", YARD, ""] if yard and not printing else none
+	if not has.has(PRINT) and not printing and (not ore or b != null) and (teller.is_valid() or arena.economy.view.has_method("next_ship")):
+		var n: Dictionary = teller.call(int(s.team)) if teller.is_valid() else arena.economy.view.call("next_ship", int(s.team))
+		if not n.is_empty() and bool(n.pays) and (helm or yard):
+			return ["pays", PAYS % n.ship, str(n.ship)]
+		if not n.is_empty() and not bool(n.pays) and not ore:
+			var loads := int(n.get("loads", 0))
+			return ["short", SHORT_1 % n.ship if loads == 1 else SHORT_N % [loads, n.ship] if loads > 1 else SHORT_OF % [n.short, n.ship], ""]
+	if not ore or not helm or schooled or not _mines(s):
+		return none
+	var e: Array = arena.economy.view.snap.get("ships", {}).get(s.ship_id, [])
+	if e.size() > 14 and bool(e[14]):
+		return none   # HOLD FULL says it
+	var rock := _next_rock(s)
+	if rock.is_empty() or rock[0] > NEAR:
+		return ["map", MAP, ""] if not map_seen and _on_map(arena, s) else none
+	if rock[0] >= EconDefs.MINING_RANGE:
+		var comes: bool = (s.cruise or s.boosting) and s.velocity.dot((rock[1] - s.global_position).normalized()) > 2.0
+		return none if comes else ["closer", CLOSER % int(EconDefs.MINING_RANGE), ""]
+	if e.size() > 7 and bool(e[7]):
+		return ["laser", LASER, ""]
+	return ["nose", NOSE, ""] if _idle >= IDLE else none
+
+
+## The next rock with ore left in it: [m from my nearest mining laser to its face, where].
+func _next_rock(s: Node) -> Array:
+	var econ: Node = arena.economy
+	var sys: int = econ.sys_of(s)
+	var best := []
+	for i in s.types.size():
+		if s.types[i] != "mining" or s.hp[i] <= 0.0 or s.ghost[i]:
+			continue
+		var from: Vector3 = s.global_transform * s.cell_pos(i)
+		for k in econ.rock_info.size():
+			var r: Dictionary = econ.rock_info[k]
+			if float(r.amount) <= 0.01 or not econ.same_sys(sys, int(r.get("system", -1))) or not econ.asteroids.minable(k):
+				continue
+			var d: float = from.distance_to(arena.rocks[k][0]) - arena.rocks[k][1]
+			if best.is_empty() or d < best[0]:
+				best = [d, arena.rocks[k][0]]
+	return best
+
+
+## At a rock, slow, the laser could, and nothing is cut: how long.
+func _count_idle(s: Node, dt: float) -> void:
+	var cuts: bool = arena.economy.view.snap.get("beams", []).any(func(b: Array) -> bool: return s != null and int(b[0]) == s.ship_id)
+	var can: bool = s != null and s.alive and s.has_power() and s.velocity.length() < SLOW and range(s.types.size()).any(func(i: int) -> bool:
+		return s.types[i] == "mining" and s.hp[i] > 0.0 and s.is_online(i) and ControlLinks.mining_manned(s, i, arena))
+	_idle = _idle + dt if can and not cuts else 0.0
 
 
 static func _mines(s: Node) -> bool:
@@ -110,23 +246,38 @@ func _row_free() -> bool:
 
 
 func _process(delta: float) -> void:
-	if done or arena.get("galaxy") == null or arena.get("economy") == null or arena.economy.view == null or bool(Net.settings.get("tutorial", false)):
+	var t := 0.0
+	if not done and arena.get("galaxy") != null and arena.get("economy") != null and arena.economy.view != null:
+		t = float(arena.economy.view.snap.get("t", 0.0))
+	if done or t <= 0.0 or bool(Net.settings.get("tutorial", false)):
+		row = ""
+		ship = ""
 		if said != "":
 			said = ""
 			queue_redraw()
 		return
-	var s := _aboard()
-	if s != null and s.alive and not arena.economy.is_base(s) and _mined(s):
-		done = true
-		remember()
-		return
+	var me: Dictionary = controller.my()
+	_look -= delta
+	if _look <= 0.0:
+		_look = LOOK
+		var s := _aboard()
+		_watch(s, int(me.get("team", -1)), t)
+		_count_idle(s, LOOK)
+		var now := _find(s, str(me.get("seat", ""))) if t < UNTIL and not done else ["", "", ""]
+		row = now[0]
+		_true = now[1]
+		ship = now[2]
+	if _true != "" and _true != _told:   # another one is true: it has its own time
+		_told = _true
+		_stood = 0.0
 	_free = _free + delta if _row_free() else 0.0
-	var now := words(arena, s) if _free >= AFTER else ""
-	if now != said:
+	var line := _true if _free >= AFTER and _stood < STAYS else ""
+	if line != said:
 		_a = 0.0
-		said = now
+		said = line
 		queue_redraw()
 	if said != "":
+		_stood += delta
 		_a = minf(1.0, _a + delta / FADE)
 		queue_redraw()
 

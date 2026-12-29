@@ -61,6 +61,8 @@ func open() -> void:
 	position = ((get_viewport_rect().size - size) * 0.5).floor()
 	if FirstOre.stands(econ().arena):
 		_miner_pick()
+	elif FirstOre.pays_for(econ().arena) != "" and not _user_picked:
+		_named_pick(FirstOre.pays_for(econ().arena))
 	elif not _user_picked:
 		_default_pick()
 	if selected == "":
@@ -80,6 +82,16 @@ func _miner_pick() -> void:
 			best_key = key
 			category = "Farming"
 			selected = n
+
+
+## "Your team's store pays for a Ranger: [Y] is the yard.": it opens on that ship.
+func _named_pick(ship: String) -> void:
+	for cat: String in CATEGORY_ORDER:
+		if not cat in [BASE_KIT, YOUR_BASE, MARKET, SURVEY] and ship in _designs(cat):
+			category = cat
+			selected = ship
+			return
+	_default_pick()
 
 
 ## QA r8: with no spare left, the yard opened on the Gleaner (no guns, no jump

@@ -158,139 +158,255 @@ func _tips_wait() -> String:
 	return out
 
 
-## The first line of a match: true for the ship, behind everything else, and gone for
-## good once I have mined, also when the game starts anew (vision, 29 Dec).
+## The one quiet line of the first ten minutes (vision, 29 Dec; specs/next-line-plan.md):
+## every row of the plan with a ship that stands in it, and everything it is silent for.
 func _first_ore() -> String:
 	var line: FirstOre = _ctl.first_ore
 	FirstOre.FILE = "user://seen_guard.cfg"
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(FirstOre.FILE))
 	line.done = false
+	line.schooled = false
+	line.map_seen = false
+	line.has = {}
 	line._hold = []
+	line._fleet = {}
+	line._told = ""
 	_ctl.goal_read = 99.0
+	var bank := [{}]
+	line.teller = func(_team: int) -> Dictionary: return bank[0]
+	var fails: Array[String] = []
 	var was: int = await _board("Gleaner")
+	var gleaner: Node = _me
+	var econ: Node = arena.economy
 	var base: Node = arena.match_rules.home_base(int(_me.team))
 	var home: Vector3 = base.global_position + Vector3(0, base.radius + 60.0, 0)
-	var place := [_me.global_position]
+	var wild := home + Vector3(0, 9000.0, 0)
+	var place := [home, Vector3.ZERO, false]   # where, how fast, on SHIFT
+	var park := [[], Vector3.ZERO]             # the miners nobody flies, and where they stand
+	var fake := [{}]                           # what the host says instead
 	_hold = func() -> void:
-		_me.velocity = Vector3.ZERO
+		_me.velocity = place[1]
 		_me.ang_velocity = Vector3.ZERO
+		_me.boosting = place[2]
 		_me.global_transform = Transform3D(Basis.IDENTITY, place[0])
+		for k in park[0].size():
+			if is_instance_valid(park[0][k]):
+				park[0][k].velocity = Vector3.ZERO
+				park[0][k].global_position = park[1] + Vector3(90.0 * k, 0, 0)
+		for k: String in fake[0]:
+			econ.view.snap[k] = fake[0][k]
 	var says := func(want: String) -> String:   # waits for it; what stands instead
 		for k in 60:
 			if line.said == want and (want == "" or line._a >= 1.0):
 				break
 			await _wait(0.2)
 		return line.said
-	var out := ""
-	var on := "First: ore. Your laser mines rocks within 150 m · [M] the map shows ore"
-	var off := "First: ore. [N] mines rocks within 150 m · [M] the map shows ore"
+	var row := func(what: String, want: String, still := "") -> void:
+		var got: String = await says.call(want)
+		if want == "":   # and it stays away
+			for k in 10:
+				await _wait(0.2)
+				if line.said != "":
+					got = line.said
+		if still != "":
+			await _snap("quiet_" + still)
+		if got != want:
+			fails.append("%s: '%s' instead of '%s'" % [what, got, want])
+		elif want != "" and (line.rect.size.x <= 0.0 or Clarity.hud_blocks.any(func(b: Rect2) -> bool: return b.intersects(line.rect))):
+			fails.append("%s: it stands at %s, over something else" % [what, line.rect])
+	var pays := "Your team's store pays for a Ranger: [Y] is the yard."
 	var yard := "First: ore. [Y] prints a miner."
-	var got: String = await says.call(on)
-	await _snap("first_ore_miner")
-	if got != on or line.rect.size.x <= 0.0:
-		out = "in a Gleaner: '%s' at %s" % [got, line.rect]
-	# The map it names shows the ore, at home on the first day.
+	var free := "First: ore. [Y] take the miner at this dock."
+	var map := "First: ore. [M] the map shows where."
+	var closer := "Fly up to the rock: your laser reaches 150 m."
+	# Row 3, in a miner at the dock; the yard opens on that ship.
+	bank[0] = {"ship": "Ranger", "pays": true, "loads": 0, "short": ""}
+	await row.call("docked in a miner, the store pays", pays, "3_store_pays")
+	var page: Control = econ.view.hud._yard
+	page._user_picked = false
+	page.open()
+	await _wait(0.4)
+	if page.selected != "Ranger":
+		fails.append("it names the Ranger, and the yard opens on %s" % page.selected)
+	if line.said != "":
+		fails.append("it stands over the open yard")
+	page.visible = false
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	# Row 4, and the news, TAB and the map go first.
+	place[0] = wild
+	await row.call("in a miner, no rock near", map, "4_map")
+	_ctl._show_notice("CONTRACT DONE: 40 Ferrite")
+	await _wait(0.3)
+	if line.said != "" or str(_ctl.plates.now.get("text", "")) != "CONTRACT DONE: 40 Ferrite":
+		fails.append("with news it reads '%s', the news '%s'" % [line.said, _ctl.plates.now.get("text", "")])
+	await row.call("after the news", map)
+	_tab(true)
+	await _wait(0.4)
+	if line.said != "":
+		fails.append("it stands with Tab held")
+	_tab(false)
+	# The same sentence rests after 40 s, until another one is true.
+	await row.call("after Tab", map)
+	line._stood = FirstOre.STAYS - 0.5
+	await row.call("after 40 s", "")
+	line._stood = 0.0
+	await row.call("before the map", map)
 	var gh: Control = arena.match_rules._hud
 	gh.map_mode = 1
 	await _wait(1.2)
-	await _snap("first_ore_map")
-	if out == "" and (not gh.note_marks.any(func(m: Array) -> bool: return str(m[1]).ends_with(" FIELD")) or line.said != ""):
-		out = "the line names the map, and it marks %s; over it stands '%s'" % [gh.note_marks.map(func(m: Array) -> String: return str(m[1])), line.said]
+	if line.said != "" or not gh.note_marks.any(func(m: Array) -> bool: return str(m[1]).ends_with(" FIELD")):
+		fails.append("the line names the map: over it stands '%s', and it marks %s" % [line.said, gh.note_marks.map(func(m: Array) -> String: return str(m[1]))])
 	gh.map_mode = 0
-	arena.economy.mining_off[_me.ship_id] = true
-	got = await says.call(off)
-	arena.economy.mining_off.erase(_me.ship_id)
-	if out == "" and got != off:
-		out = "its laser off: '%s'" % got
-	# News goes first, and nothing waits for the line.
-	await says.call(on)
-	_ctl._show_notice("CONTRACT DONE: 40 Ferrite")
-	await _wait(0.3)
-	if out == "" and (line.said != "" or str(_ctl.plates.now.get("text", "")) != "CONTRACT DONE: 40 Ferrite"):
-		out = "with news it reads '%s', the news '%s'" % [line.said, _ctl.plates.now.get("text", "")]
-	got = await says.call(on)
-	if out == "" and got != on:
-		out = "after the news: '%s'" % got
-	_tab(true)
-	await _wait(0.4)
-	if out == "" and line.said != "":
-		out = "it stands with Tab held"
-	_tab(false)
+	await row.call("the map was open once", "")
+	# Rows 5 to 7, at a rock with ore.
+	var pick := -1
+	for k in econ.rock_info.size():
+		if econ.asteroids.minable(k) and float(econ.rock_info[k].amount) > 1.0 and int(econ.rock_info[k].get("system", -1)) == int(_me.system) and not _gritty(arena.rocks[k][0]) and (pick < 0 or arena.rocks[k][1] > arena.rocks[pick][1]):
+			pick = k
+	var face: Vector3 = arena.rocks[pick][0] + Vector3(0, arena.rocks[pick][1], 0)
+	var from := func(d: float) -> void:
+		var k := 0
+		place[0] = face + Vector3(0, d, 0)
+		while k < 40:   # by the ship's own measure, to the rock next to it
+			await _wait(0.1)
+			var near: float = line._next_rock(_me)[0]
+			if absf(near - d) < 5.0:
+				return
+			place[0] += Vector3(0, d - near, 0)
+			k += 1
+	await from.call(400.0)
+	await row.call("400 m from a rock", closer, "5_fly_closer")
+	place[1] = Vector3(0, -30, 0)
+	place[2] = true
+	await row.call("on SHIFT towards it", "")
+	place[1] = Vector3.ZERO
+	place[2] = false
+	econ.mining_off[_me.ship_id] = true
+	await from.call(110.0)
+	await row.call("at the rock, its laser off", "[N] switch mining on.", "6_mining_on")
+	econ.mining_off.erase(_me.ship_id)
+	await _wait(0.5)
+	await row.call("it cuts", "")
+	fake[0] = {"beams": []}   # nothing under its laser
+	line._idle = 0.0
+	await _wait(1.5)
+	if line.said != "":
+		fails.append("not even 3 s idle, and it says '%s'" % line.said)
+	await row.call("at the rock, nothing is cut", "Nose on the rock: your laser cuts by itself.", "7_nose_on")
+	place[1] = Vector3(0, 0, 12)
+	await row.call("flying past", "")
+	place[1] = Vector3.ZERO
+	line.schooled = true
+	await row.call("who learned mining in the school", "")
+	line.schooled = false
+	var full: Dictionary = econ.view.snap.ships.duplicate(true)
+	full[_me.ship_id][14] = true
+	fake[0] = {"beams": [], "ships": full}
+	await row.call("a full hold has its own words", "")
+	fake[0] = {}
 	arena._put_in_seat(1, was, "helm")
-	var gleaner: Node = _me
-	var other: int = await _board("Wayfarer")
-	place[0] = _me.global_position
-	await _wait(2.5)
-	if out == "" and line.said != "":
-		out = "no miner and no dock: '%s'" % line.said
+	# Rows 1 and 2, in a ship without a mining laser.
+	place[0] = wild
+	bank[0] = {}
+	await _board("Vanguard")
+	await row.call("no miner and no dock", "")
+	park[0] = arena.ships.values().filter(func(o: Node) -> bool: return o != _me and o.team == _me.team and FirstOre._mines(o))
+	park[1] = base.global_position + Vector3(base.radius + 60.0, 0, 0)
 	place[0] = home
-	# Mining ships nobody flies: one at this dock costs nothing and is named first (economy, 29 Dec).
-	var idle: Array = arena.ships.values().filter(func(o: Node) -> bool: return o != _me and o.team == _me.team and FirstOre._mines(o))
-	var there := [base.global_position + Vector3(base.radius + 60.0, 0, 0)]
-	_hold = func() -> void:
-		_me.velocity = Vector3.ZERO
-		_me.ang_velocity = Vector3.ZERO
-		_me.global_transform = Transform3D(Basis.IDENTITY, place[0])
-		for k in idle.size():
-			if is_instance_valid(idle[k]):
-				idle[k].velocity = Vector3.ZERO
-				idle[k].global_position = there[0] + Vector3(90.0 * k, 0, 0)
-	got = await says.call("First: ore. [Y] take the miner at this dock.")
-	await _snap("first_ore_free")
-	if out == "" and got != "First: ore. [Y] take the miner at this dock.":
-		out = "a miner stands free at the dock: '%s' (%s)" % [got, idle.map(func(o: Node) -> Array: return [o.design.name, o.alive, o.seats(), arena.seat_taken(o.ship_id, "helm"), arena.economy.docked_base(o) == base, o.global_position.distance_to(base.global_position)])]
-	for k in idle.size():   # others sit down at their helms
-		arena.crew[900 + k] = {"team": _me.team, "ship": idle[k].ship_id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
-	got = await says.call(yard)
-	for k in idle.size():
-		arena.crew.erase(900 + k)
-	if out == "" and got != yard:
-		out = "somebody flies the free miner, and it says '%s'" % got
-	there[0] = home + Vector3(0, 9000.0, 0)
-	got = await says.call(yard)
-	await _snap("first_ore_dock")
-	if out == "" and (got != yard or line.rect.size.x <= 0.0 or Clarity.hud_blocks.any(func(b: Rect2) -> bool: return b.intersects(line.rect))):
-		out = "docked without a miner: '%s' at %s" % [got, line.rect]
-	if out == "" and FirstOre.known():
-		out = "nobody has mined, and it is remembered"
+	await row.call("a miner stands free at the dock", free, "1_free_miner")
+	var guns: Array = _me.seats().filter(func(x: String) -> bool: return x != "helm")
+	arena._put_in_seat(1, _me.ship_id, guns[0])
+	arena._sync_crew.rpc(arena.crew)
+	await row.call("the same from the seat %s" % guns[0], free)
+	place[0] = wild
+	await row.call("from that seat away from the dock", "")
+	place[0] = home
+	arena._put_in_seat(1, _me.ship_id, "helm")
+	arena._sync_crew.rpc(arena.crew)
+	arena.crew[900] = {"team": _me.team, "ship": park[0][0].ship_id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+	await row.call("a friend flies a miner", "")
+	arena.crew.erase(900)
+	park[1] = wild
+	await row.call("no miner at the dock", yard, "2_print_a_miner")
 	# While it stands the yard opens on a miner, and not once it is gone.
-	var page: Control = arena.economy.view.hud._yard if out == "" else null
-	for asks: bool in [true, false] if page != null else []:
+	for asks: bool in [true, false]:
 		page._user_picked = true
 		page.category = "Offensive"
 		page.selected = "Ranger"
 		if not asks:
-			line.said = ""
+			line.row = ""
 		page.open()
 		var mines: bool = page.category == "Farming" and DesignLib.get_design(page.selected).cells.any(func(c): return c[0] == "mining")
-		if asks:
-			await _snap("first_ore_yard")
 		page.visible = false
 		page._user_picked = false
-		if out == "" and mines != asks:
-			out = "the line stands %s, and the yard opens on %s, %s" % [asks, page.category, page.selected]
+		if mines != asks:
+			fails.append("the line stands %s, and the yard opens on %s, %s" % [asks, page.category, page.selected])
 		await _wait(0.5)
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-	# Somebody's laser bites a rock: mine does not count until I am aboard.
-	for id: int in [gleaner.ship_id, _me.ship_id]:
-		for k in 20:
-			arena.economy.view.snap["beams"] = [[id, 0, "rock", 0, Vector3.ZERO]]
-			await get_tree().process_frame
-		if out == "" and line.done != (id == _me.ship_id):
-			out = "a beam of %s ship, and it counts as mined: %s" % ["my" if id == _me.ship_id else "another", line.done]
-	await _wait(2.0)
-	if out == "" and line.said != "":
-		out = "I have mined, and it still says '%s'" % line.said
-	var anew := FirstOre.new()   # the next start, of whatever version
-	anew.controller = _ctl
-	anew.arena = arena
-	add_child(anew)
-	await _wait(2.5)
-	if out == "" and (not anew.done or anew.said != ""):
-		out = "the game starts anew, and who has mined reads '%s'" % anew.said
-	anew.queue_free()
+	var job := [int(_me.team), "Ranger", 1, false, 9.0, 20.0, true, 5, false, false, "", 0.0, "", []]
+	fake[0] = {"jobs": [job]}
+	await row.call("a ship is printing", "")
+	fake[0] = {"jobs": []}   # called off: nothing came out
+	await _wait(0.6)
+	if line.has.has(FirstOre.PRINT):
+		fails.append("a print called off counts as printed")
+	fake[0] = {}
+	# A load comes home: rows 11 and 10.
+	arena._put_in_seat(1, gleaner.ship_id, "helm")
+	arena._sync_crew.rpc(arena.crew)
+	_me = gleaner
+	park[0] = []
+	if line.has.has(FirstOre.LOAD):
+		fails.append("no load came home, and it is remembered")
+	econ.set_materials(_me, {}, {"ferrite": 20.0})
+	for k in 60:
+		await _wait(0.2)
+		if line.has.has(FirstOre.LOAD):
+			break
+	if FirstOre.known(FirstOre.LOAD) != 1:
+		fails.append("a load came home, and it is not remembered (raw left %s)" % econ.view.snap.ships.get(_me.ship_id, []))
+	bank[0] = {"ship": "Ranger", "pays": false, "loads": 2, "short": "Ferrite"}
+	await row.call("the store is two loads short", "Your store is about 2 loads short of a Ranger.", "11_loads_short")
+	bank[0] = {"ship": "Ranger", "pays": false, "loads": 1, "short": "Ferrite"}
+	await row.call("one load short", "Your store is about 1 load short of a Ranger.")
+	bank[0] = {"ship": "Ranger", "pays": false, "loads": 0, "short": "Volatiles"}
+	await row.call("far too short", "Your store is short of Volatiles for a Ranger.")
+	bank[0] = {}
+	await row.call("a friend spent it", "")
+	bank[0] = {"ship": "Ranger", "pays": true, "loads": 0, "short": ""}
+	await row.call("the store pays now", pays)
+	# After ten minutes it is over for this match, and the match is counted.
+	fake[0] = {"t": FirstOre.UNTIL + 1.0}
+	await row.call("after ten minutes", "")
+	if FirstOre.known(FirstOre.PLAYED) != 1:
+		fails.append("a match of ten minutes, counted %d times" % FirstOre.known(FirstOre.PLAYED))
+	fake[0] = {}
+	await row.call("the clock again", pays)
+	# The team's first ship: then never again, also when the game starts anew.
+	fake[0] = {"jobs": [job]}
+	await _wait(1.0)
+	arena.spawn_ship_at(int(_me.team), "Ranger", DesignLib.get_design("Ranger"), wild + Vector3(600, 0, 0), 0.0, int(_me.system))
+	fake[0] = {"jobs": []}
+	await _wait(1.0)
+	fake[0] = {}
+	if not line.done:
+		fails.append("a load came home and a ship was printed, and it goes on: %s" % [line.has])
+	await row.call("both happened", "")
+	for played: bool in [false, true]:   # and who never brought a load: over after three matches
+		if played:
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(FirstOre.FILE))
+			FirstOre.remember(FirstOre.PLAYED, FirstOre.MATCHES)
+		var anew := FirstOre.new()
+		anew.controller = _ctl
+		anew.arena = arena
+		add_child(anew)
+		if not anew.done:
+			fails.append("the game starts anew (%s), and the line begins again" % ("three matches" if played else "both happened"))
+		anew.queue_free()
+	line.teller = Callable()
+	place[0] = wild
 	await _leave(was)
-	return out
+	return "; ".join(fails)
 
 
 func _goal() -> String:
