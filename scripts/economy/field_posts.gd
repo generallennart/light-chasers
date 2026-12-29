@@ -17,6 +17,7 @@ const LOAD_RANGE_NOTE := "Dock at your shipyard first"
 
 var econ: Node
 var arena: Node
+var unfold_time := FieldPost.UNFOLD_TIME   # s; the FIELD POST lesson makes it shorter
 var kits := {}                     # base ship id -> kits waiting there
 
 
@@ -226,7 +227,7 @@ func _step_post(p: Node, j: Dictionary, delta: float) -> void:
 						and o.global_position.distance_to(p.global_position) < o.radius + p.radius + FieldPost.UNFOLD_RANGE:
 					j.carrier = o.ship_id
 			return
-		rate = _total(j.costs) / FieldPost.UNFOLD_TIME
+		rate = _total(j.costs) / unfold_time
 	j.work += rate * delta
 	while not j.todo.is_empty():
 		var i: int = j.todo[0]
@@ -365,7 +366,7 @@ func helm_lines() -> Dictionary:
 			continue
 		if carries(s):
 			var why := unfold_refusal(s)
-			out[id] = ["unfold", "UNFOLD the FIELD POST %s (%d s)" % ["here" if site_near(spot(s), arena.galaxy.ship_system(s)).is_empty() else "on this LANDING SITE", int(FieldPost.UNFOLD_TIME)]] if why == "" else ["no", "FIELD POST: " + why]
+			out[id] = ["unfold", "UNFOLD the FIELD POST %s (%d s)" % ["here" if site_near(spot(s), arena.galaxy.ship_system(s)).is_empty() else "on this LANDING SITE", int(unfold_time)]] if why == "" else ["no", "FIELD POST: " + why]
 			continue
 		var b: Node = econ.docked_base(s) if not kits.is_empty() else null
 		if b != null and int(kits.get(b.ship_id, 0)) > 0:

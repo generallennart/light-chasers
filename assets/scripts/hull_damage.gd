@@ -54,6 +54,7 @@ func material(amount: float, heat: float) -> ShaderMaterial:
 	m.render_priority = 1
 	m.set_shader_parameter("amount", amount)
 	m.set_shader_parameter("heat", heat)
+	m.set_shader_parameter("coarse", 1.0 if Quality.level == 0 else 0.0)
 	_mats[key] = m
 	return m
 

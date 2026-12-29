@@ -1595,7 +1595,7 @@ func in_fight(ship: Node) -> bool:
 		return true
 	for id in contacts.get(ship.team, []):
 		var e = arena.ships.get(id)
-		if e and fight_foe(ship, e) and e.global_position.distance_to(ship.global_position) < CRUISE_BLOCK_RANGE:
+		if e and fight_foe(ship, e) and e.global_position.distance_to(ship.global_position) < CRUISE_BLOCK_RANGE and not ShipSystems.spent_base(e):
 			return true
 	return false
 
@@ -1653,7 +1653,7 @@ func cruise_speed_at(sys: int, sd: Dictionary, pos: Vector3, pulse: float) -> Ar
 	if Phenomena.soot_in(sd, local, phenomena.clock()):
 		m *= float(sd.get("soot_pace", 1.0))
 	elif sd.has("lobe_pace") and _cloud_at(sd, local):
-		m *= float(sd.lobe_pace)
+		m *= Gen.lobe_pace(sd, local)
 	if Phenomena.in_shell_wind(sd, local):
 		m *= Phenomena.SHELL_PACE
 	elif Phenomena.in_jet_lobe(sd, local):
@@ -1685,7 +1685,7 @@ func cruise_mult(ship: Node) -> float:
 		return env
 	for id in contacts.get(ship.team, []):
 		var e = arena.ships.get(id)
-		if e and fight_foe(ship, e) and e.global_position.distance_to(ship.global_position) < CRUISE_BLOCK_RANGE:
+		if e and fight_foe(ship, e) and e.global_position.distance_to(ship.global_position) < CRUISE_BLOCK_RANGE and not ShipSystems.spent_base(e):
 			ship.set_meta("pulse_t", 0.0)
 			ship.set_meta("floor_t", 0.0)
 			return env
@@ -1697,6 +1697,8 @@ func cruise_mult(ship: Node) -> float:
 	var ride: bool = phenomena != null and not phenomena.riding(ship).is_empty()   # a cosmic string carries it
 	var free: bool = ride or (phenomena != null and phenomena.carried(ship))       # or a sling: clouds do not hold it
 	var shadow: String = phenomena.shadow_why(ship.global_position, ship_system(ship)) if phenomena and not free else ""
+	if phenomena and phenomena.chain_run(ship) > 0:
+		pt = maxf(pt, PULSE_SPOOL + PULSE_RAMP + LONG_DELAY + LONG_RAMP)   # the chain has thrown it: nothing to wind up, not after a sharp turn either
 	if free:
 		pass
 	elif shadow != "":
@@ -1727,7 +1729,7 @@ func cruise_mult(ship: Node) -> float:
 	if ride:
 		m *= Phenomena.STRING_RIDE
 	if phenomena:
-		m *= float(phenomena.sling(ship)[0])
+		m *= phenomena.sling_now(ship)
 	# Space is SCALE times bigger than ships (Space): cruising crosses it in
 	# the same time as before.
 	m *= Space.of(str(sd.type))
@@ -1761,7 +1763,7 @@ func cruise_mult(ship: Node) -> float:
 	if not free and phenomena and Phenomena.soot_in(sd, ship.global_position - sd.offset, phenomena.clock()):
 		m *= float(sd.get("soot_pace", 1.0))
 	elif not free and sd.has("lobe_pace") and _cloud_at(sd, ship.global_position - sd.offset):
-		m *= float(sd.lobe_pace)
+		m *= Gen.lobe_pace(sd, ship.global_position - sd.offset)
 	if sd.get("turns", false):
 		m *= lerpf(1.0, WindArm.pace(sd), WindArm.arm_at(sd, ship.global_position - sd.offset, WindArm.clock))
 	return m * cruise_floor(ship, now - last) * env
@@ -3022,7 +3024,7 @@ const DEADLY := ["burn", "kill", "die", "destroy", "pull", "crush"]
 var _first := ""           # the name chosen on arrival
 var _bare_dots: Array = [] # [place, colour] of what has no name yet
 
-## The danger under the aim: things as in first_danger; the nearest to where the nose
+## The danger (or a tail that slings you on) under the aim: things as in first_danger; the nearest to where the nose
 ## points, within AIM_AT of it. "" = none.
 const AIM_AT := deg_to_rad(12.0)
 static func aimed_danger(things: Array, at: Vector3, nose: Vector3, off := AIM_AT) -> String:
@@ -3030,7 +3032,7 @@ static func aimed_danger(things: Array, at: Vector3, nose: Vector3, off := AIM_A
 	for t: Array in things:
 		var does: String = str(t[0]).get_slice(" · ", 1)
 		var a := nose.angle_to(t[1] - at)
-		if a < off and HURTS.any(func(w: String) -> bool: return w in does):
+		if a < off and (HURTS.any(func(w: String) -> bool: return w in does) or "slings you" in does):
 			best = t[0]
 			off = a
 	return best
@@ -3113,6 +3115,8 @@ func _declutter_labels() -> void:
 		var mid := Gen.star_of(data.systems[view_system])
 		if str(mid.kind) == "star" and float(mid.binary) > 0.0:
 			twin = phenomena.stars(data.systems[view_system]).slice(0, 2)
+	var my_seat: Dictionary = arena.crew.get(multiplayer.get_unique_id(), {}) if arena else {}
+	var in_raid: bool = Clarity.fight_now and BaseRaid.on(arena, arena.ships.get(int(my_seat.get("ship", 0))), int(my_seat.get("team", -1))) if arena else false
 	for l in _label_cache[view_system]:
 		if not is_instance_valid(l):
 			continue
@@ -3138,7 +3142,9 @@ func _declutter_labels() -> void:
 			continue
 		# A far star's name only with Tab: beside "JUMP > Vasni" at the gate it
 		# sent newcomers flying to the star (vision, 24 Dec).
-		if l.has_meta("label_tab") and not Clarity.informed:
+		# Nor what kills on touch, for a gunner in a base under fire: it cannot
+		# fly there (vision, 29 Dec).
+		if (l.has_meta("label_tab") or in_raid and l.text.ends_with("kills on touch")) and not Clarity.informed:
 			l.visible = false
 			l.set_meta("declutter_hidden", true)
 			continue

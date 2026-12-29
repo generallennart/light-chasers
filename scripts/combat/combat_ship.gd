@@ -304,6 +304,7 @@ var charge_hold := 0.0                  # synced: seconds the pilot has held K o
 var velocity := Vector3.ZERO
 var ang_velocity := Vector3.ZERO  # local: x pitch, y yaw, z roll
 var _last_volley: Dictionary = {}   # seat -> volley counter already fired
+static var _clicks: Dictionary = {}   # peer -> their volley counter as last seen, in whatever ship and seat
 var seat_part := {}                 # seat -> [part, target ship, frame]: what a bot there aims at (BotAim)
 var _queued: Array = []             # [delay, module, dir, pilot scatter] shots of a burst still to fire
 var radius := 4.0
@@ -717,7 +718,7 @@ func _build_visuals() -> void:
 	_tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	_tag.position = Vector3(0, radius * 0.6 + 2.0, 0)
 	_tag.font_size = 64
-	_tag.modulate = team_color
+	_tag.modulate = Clarity.ink(team_color)
 	add_child(_tag)
 
 	# Glowing outline around every block; its colour says friend or foe.
@@ -847,7 +848,7 @@ func set_view_team(my_team: int) -> void:
 	# Dark team-hue ink line (art review 2026-12-09): edges and part shapes
 	# read, and the bright glow no longer floods the whole silhouette at range.
 	_outline.albedo_color = Clarity.hull(team).darkened(0.5)
-	_tag.modulate = glow
+	_tag.modulate = Clarity.ink(glow)
 	for i in _mats.size():
 		_paint(i)
 
@@ -872,7 +873,10 @@ var _plans := {}   # lost part -> the edges of its box, on your own ship
 
 
 func _show_plan(i: int) -> void:
-	var on := part_gone(i) and _view_mine
+	var shown := lost_mark(i) if part_gone(i) and _view_mine and not has_meta("hull_hidden") else 0.0
+	var on := shown > 0.0
+	if on and _plans.has(i):
+		(_plans[i].mesh.surface_get_material(0) as StandardMaterial3D).albedo_color.a = PLAN_EDGE.a * shown
 	if _plans.has(i):
 		_plans[i].visible = on
 		return
@@ -1205,6 +1209,9 @@ var _bearing_t := 0.0
 
 
 func _process(delta: float) -> void:
+	if _view_mine:
+		for i: int in lost_at:
+			_show_plan(i)
 	_bearing_t -= delta
 	if _bearing_t <= 0.0:
 		_show_rounds()
@@ -1659,14 +1666,24 @@ func simulate(delta: float, arena: Node) -> void:
 	var spread := helm_scatter()
 	# Seats that clicked since last tick fire every charged weapon they own.
 	var volley_seats := []
+	var hands := {}
+	if arena.get("crew") != null:
+		for peer in arena.crew:
+			if arena.crew[peer].get("ship", 0) == ship_id:
+				hands[arena.crew[peer].get("seat", "")] = peer
 	for seat in seats():
 		var inp: Dictionary = inputs.get(seat, {})
-		var v: int = inp.get("volley", 0)
-		if ShipSystems.stunned(self, seat):
-			continue   # the click waits until the stun wears off
-		if v != _last_volley.get(seat, 0):
-			_last_volley[seat] = v
+		if not inp.has("volley") or ShipSystems.stunned(self, seat):
+			continue   # nobody clicks here; or the click waits until the stun wears off
+		var v: int = inp.volley
+		var hand: int = hands.get(seat, 0)   # 0 = a bot
+		# Who sits down brings the count of their last seat along: that is no click.
+		if v != (_last_volley.get(seat, 0) if hand == 0 else _clicks.get(hand, 0)):
 			volley_seats.append(seat)
+		if hand == 0:
+			_last_volley[seat] = v
+		else:
+			_clicks[hand] = v
 	volley_seats = Cloak.hold_fire(self, volley_seats, arena)
 	if charges.size() != types.size():
 		charges.resize(types.size())
@@ -1808,6 +1825,22 @@ func simulate(delta: float, arena: Node) -> void:
 
 ## Pilot lock: the range the ship holds to its target (W/S change it).
 var hold_range := 0.0
+## W and S while locked are the pilot's own way: ahead is ahead, back is back
+## (art + vision, 28 Dec: W flew a Vanguard backwards at 9 m/s, because the way of
+## a faster enemy was matched whole). How much of the enemy's speed along the line
+## between the ships (`its`, + = towards me) is NOT matched; `push` is my wish on
+## the same line (+ = back), `room` the metres left to touching distance.
+static func _own_way(its: float, push: float, room: float, accel: float) -> float:
+	if its * push >= 0.0:
+		return 0.0   # it goes the way I push: S before one that comes, W after one that flees
+	if push > 0.0:
+		return its   # S: its flight does not pull me along
+	# W: it comes on top of my own speed. In the last stretch, from where both speeds
+	# could still be braked away, only as much as leaves me standing at worst.
+	var brake := (its - push) * (its - push) / (2.0 * maxf(accel, 0.1))
+	return maxf(its * clampf(room / maxf(brake, 1.0) - 1.0, 0.0, 1.0), its + push)
+
+
 ## True once the pilot chose the distance by hand (W/S while locked).
 var hold_set := false
 
@@ -2227,6 +2260,8 @@ func _pilot(helm: Dictionary, delta: float, accel: float, thrusters: float, mass
 			var t_vel: Vector3 = t.velocity
 			if absf(move.z) <= 0.1 and hold_yields(dist):
 				t_vel -= f.z * maxf(t_vel.dot(f.z), 0.0)   # don't match its approach
+			elif absf(move.z) > 0.1:
+				t_vel -= f.z * _own_way(t_vel.dot(f.z), radial, dist - min_range, accel)
 			var v_want: Vector3 = t_vel + f.x * side.x + f.y * side.y + f.z * radial
 			v_want = _rock_avoid(arena, top, v_want)
 			_thrust_toward(v_want, delta, accel)
@@ -2996,10 +3031,24 @@ func part_doom(i: int) -> float:
 	return ruin_frac(i)
 
 
+## The marks over a part your own ship lost: 1 = shown .. 0 = gone. They say what
+## went, then leave the torn hole to speak; Tab and being on foot (where it is
+## built again) bring them back (vision, 28 Dec).
+const LOST_MARK := 3.0        # s
+const LOST_MARK_FADE := 0.6   # s of them it fades
+var lost_at := {}             # part -> game time it went
+
+func lost_mark(i: int) -> float:
+	if Clarity.informed or Clarity.walking:
+		return 1.0
+	return clampf((float(lost_at.get(i, -INF)) + LOST_MARK - Defs.game_time()) / LOST_MARK_FADE, 0.0, 1.0)
+
+
 func _mark_lost(i: int) -> void:
 	if lost.size() != types.size():
 		lost.resize(types.size())
 	lost[i] = 1
+	lost_at[i] = Defs.game_time()
 	# Nobody goes on aiming at a hole.
 	if arena_node and is_inside_tree() and multiplayer.is_server():
 		for o in arena_node.ships.values():

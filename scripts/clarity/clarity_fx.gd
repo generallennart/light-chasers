@@ -16,7 +16,8 @@ var controller: Node
 
 var _damage: Dictionary = {}     # ship_id -> {module: [state, node]}
 var _lights: Dictionary = {}     # ship_id -> OmniLight3D
-var _arcs: Dictionary = {}       # ship_id -> [[MeshInstance3D, StandardMaterial3D], ...] per shield arc
+const VEIL := preload("res://assets/shaders/shield_veil.gdshader")
+var _arcs: Dictionary = {}       # ship_id -> [[MeshInstance3D, ShaderMaterial], ...] per shield arc
 var _hist: Dictionary = {}       # proj id -> PackedVector3Array of recent positions
 var _hist_n: Dictionary = {}     # proj id -> total positions recorded (dash phase)
 var _trail_mesh: ImmediateMesh
@@ -38,6 +39,9 @@ func _ready() -> void:
 	_trail_inst.layers = Clarity.LAYER_FAR   # main view only: card bolts streak on their own
 	_warn_mesh = ImmediateMesh.new()
 	_warn_inst = _mesh_node(_warn_mesh, true)
+	var line := ShaderMaterial.new()
+	line.shader = preload("res://assets/shaders/warn_line.gdshader")
+	_warn_inst.material_override = line
 
 
 func _mesh_node(mesh: ImmediateMesh, through: bool) -> MeshInstance3D:
@@ -259,13 +263,15 @@ func _update_arcs() -> void:
 		for a in list.size():
 			var frac: float = s.shield_arc_hp[a] / s.arc_max(a) if a < s.shield_arc_hp.size() else 0.0
 			var mi: MeshInstance3D = list[a][0]
-			var mat: StandardMaterial3D = list[a][1]
+			var mat: ShaderMaterial = list[a][1]
 			mi.visible = s.alive and frac > 0.01
 			# Only a faint whole-arc lift on a hit; the hit itself is a local
 			# hex ripple (_shield_ripple), not a ballooning sphere.
-			# Calm: a faint veil (many arcs together must not read as one big
-			# purple balloon); strength shows on the panels and on each hit.
-			mat.albedo_color = Color(0.55, 0.5, 1.0, 0.012 + 0.035 * frac).lerp(Color(0.8, 0.78, 1.0, 0.12), flash * 0.5)
+			# Calm: a clear shell with a soft outline (many arcs together must not
+			# read as one big purple balloon); strength shows on the panels and
+			# on each hit.
+			mat.set_shader_parameter("fill", frac)
+			mat.set_shader_parameter("flash", flash)
 			# Star heat on this arc: art's ShieldHeat pass owns the look (vision r2).
 			ShieldHeat.update(mat, s, a, frac)   # art: star-heat sheen
 
@@ -278,8 +284,8 @@ func _make_arc(s: Node, a: int) -> Array:
 	var half := deg_to_rad(s.shield_half(a))
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	const RINGS := 8
-	const SEGS := 24
+	const RINGS := 12
+	const SEGS := 40   # its outline is seen: it must be round
 	# Polar grid around +Z: theta from the facing out to the rim.
 	var pt := func(i: int, j: int) -> Vector3:
 		var th := half * float(i) / RINGS
@@ -288,14 +294,13 @@ func _make_arc(s: Node, a: int) -> Array:
 	for i in RINGS:
 		for j in SEGS:
 			for p in [pt.call(i, j), pt.call(i + 1, j), pt.call(i + 1, j + 1), pt.call(i, j), pt.call(i + 1, j + 1), pt.call(i, j + 1)]:
+				st.set_normal(p / r)
 				st.add_vertex(p)
 	var mi := MeshInstance3D.new()
 	mi.mesh = st.commit()
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var mat := ShaderMaterial.new()
+	mat.shader = VEIL
+	mat.set_shader_parameter("half_ang", half)
 	mi.material_override = mat
 	ShieldHeat.attach(mat, half, float(s.get_instance_id() % 1000) + a)   # art: star-heat sheen
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -363,9 +368,6 @@ func _update_trails() -> void:
 		_hist[id] = h
 		if h.size() < 2:
 			continue
-		if not any:
-			_trail_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
-			any = true
 		var col: Color = m.get_meta("col") if m.has_meta("col") else m.material_override.albedo_color
 		var w: float = (0.1 if m.get_meta("weapon") == "laser" else 0.16) * Clarity.FX
 		# Your own shots: dimmer (the bolt itself is bright and near).
@@ -400,6 +402,9 @@ func _update_trails() -> void:
 				var ea := Color(col, 0.0)
 				var wa := side * w * fa
 				var wb := side * w * fb
+				if not any:   # only with something to draw: a shot in a dash's gap, or one that stands still, has none
+					_trail_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+					any = true
 				for sg in [-1.0, 1.0]:
 					_tri(a, ca, a + wa * sg, ea, b + wb * sg, ea)
 					_tri(a, ca, b + wb * sg, ea, b, cb)
@@ -514,7 +519,7 @@ func _pin(ship: Node, local: Vector3, col: Color, broke: bool) -> void:
 
 const RIPPLE_SHADER := """
 shader_type spatial;
-render_mode unshaded, blend_add, cull_disabled, depth_draw_never, fog_disabled;
+render_mode unshaded, blend_premul_alpha, cull_disabled, depth_draw_never, fog_disabled;
 // Shield hit (art): a patch of hex cells flares round the hit and the
 // flare spreads cell by cell with a ragged edge, then dies. No ring front:
 // any clean circle reads as G's "just circles".
@@ -552,8 +557,15 @@ void fragment() {
 	float glow = cell * (edge * 0.9 + face);
 	float hot = exp(-dot(uv, uv) * 30.0) * (1.0 - smoothstep(0.0, 0.35, t)) * 1.2;
 	float fade = 1.0 - smoothstep(0.75, 1.0, length(uv));
-	ALBEDO = mix(col.rgb * 2.2, vec3(1.0), hot * 0.6);
-	ALPHA = clamp((glow * 1.6 + hot) * fade, 0.0, 1.0);
+	float lit = clamp((glow * 1.6 + hot) * fade, 0.0, 1.0);
+	// The cells just outside go dark for a moment, some of them, so it is no
+	// clean circle. Unseen on black space; in front of a bright world the white
+	// patch stands out by it (vision 28 Dec).
+	float rim = smoothstep(0.34, 0.44, cd) * (1.0 - smoothstep(0.48, 0.62, cd)) * step(0.2, rnd);
+	rim *= 0.5 * (1.0 - smoothstep(0.35, 0.8, t)) * (1.0 - lit) * fade;
+	// Premultiplied: the light is added as before, ALPHA only takes away behind it.
+	ALBEDO = mix(col.rgb * 2.2, vec3(1.0), hot * 0.6) * lit;
+	ALPHA = rim;
 }
 """
 static var _ripple_shader: Shader
@@ -755,13 +767,10 @@ func _update_incoming() -> void:
 		if int(m.get_meta("target", 0)) == mine.ship_id and rattles(str(m.get_meta("weapon"))):
 			_announce(m, t)
 		if not started:
-			_warn_mesh.surface_begin(Mesh.PRIMITIVE_LINES)
+			_warn_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
 			started = true
 		var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 80.0)
-		_warn_mesh.surface_set_color(Color(1.0, 0.15, 0.1, 0.25 + 0.5 * pulse))
-		_warn_mesh.surface_add_vertex(m.position)
-		_warn_mesh.surface_set_color(Color(1.0, 0.15, 0.1, 0.05))
-		_warn_mesh.surface_add_vertex(m.position + rv * t)
+		_warn_line(m.position, m.position + rv * t, 0.7 + 0.3 * pulse)
 	if started:
 		_warn_mesh.surface_end()
 	for id in arena.ships:   # a Halberd winding up at us: nothing flies yet
@@ -772,6 +781,17 @@ func _update_incoming() -> void:
 			shooters[id] = true
 			last_shooter = id
 	incoming.sort()
+
+
+## One warning line from the shot to where it strikes, fading out on the way
+## (warn_line.gdshader gives it its width and its dark sides).
+func _warn_line(a: Vector3, b: Vector3, strength: float) -> void:
+	var way := (b - a).normalized()
+	for c: Array in [[a, -1.0], [a, 1.0], [b, 1.0], [a, -1.0], [b, 1.0], [b, -1.0]]:
+		_warn_mesh.surface_set_color(Color(1.0, 0.25, 0.18, strength if c[0] == a else 0.05))
+		_warn_mesh.surface_set_uv(Vector2(way.x, way.y))
+		_warn_mesh.surface_set_uv2(Vector2(way.z, c[1]))
+		_warn_mesh.surface_add_vertex(c[0])
 
 
 ## Rockets on their way to your ship: one dry rattle with the words, at a seat

@@ -67,7 +67,30 @@ func _host() -> void:
 	if not await _until(func(): return arena.crew[pal].get("away", false), 2.0) or not await _until(func(): return not arena.crew[pal].has("away"), 15.0):
 		await _end("the client never comes back from away")
 		return
-	await _end("")
+	await _end(await _changes(s, pal))
+
+
+## Changing ships (Respawn.change): the client reads the same answers as I have,
+## and what it asks for in a fight is refused here.
+func _changes(s: Node, pal: int) -> String:
+	for id in arena.ships:
+		if arena.ships[id].team != s.team:
+			arena.ships[id].global_position = Vector3(0, 60000, 0)   # nobody near: only what I say is a fight
+	var id: int = arena.spawn_design(s.team, "Dart", s.global_position + Vector3(0, 30000, 0), 0.0)
+	var there := func() -> bool: return int(arena.crew.get(pal, {}).get("ship", 0)) == id
+	for k in 24:
+		ShipSystems.mark_foe_hit(s, 1 - s.team)
+		await _wait(0.25)
+		if there.call():
+			return "the client got out of a ship in a fight"
+	s.set_meta("foe_hit_t", -100.0)
+	s.set_meta("last_fire", -100.0)
+	var t0: float = Defs.game_time()
+	if not await _until(there, 25.0):
+		return "the client never got into the other ship (%s)" % arena.crew.get(pal)
+	var after: float = Defs.game_time() - t0
+	print("SEATS the client changed ships %.1f s after the fight" % after)
+	return "" if after > Respawn.CHANGE_COOL - 1.0 else "it changed ships %.1f s after the fight" % after
 
 
 const LED := "user://seats_lan_led.txt"   # what the client's arrow stands for, for the host to read
@@ -149,4 +172,30 @@ func _client() -> void:
 	if not await _until(func(): return not arena.crew[me].has("away"), 5.0):
 		await _end("my input does not bring me back")
 		return
-	await _end("")
+	await _end(await _change_ship(me))
+
+
+func _change_ship(me: int) -> String:
+	var dart := func() -> Node:
+		for q in arena.ships.values():
+			if q.alive and q.team == arena.crew[me].team and q.ship_id != int(arena.crew[me].ship) and q.design.name == "Dart" and q.global_position.y > 20000.0:
+				return q
+		return null
+	var says := func(s: Node) -> String: return "" if s == null else str(Respawn.change(arena, me, s).st)
+	if not await _until(func(): return says.call(dart.call()) == "you_fight", 15.0):
+		return "in a fight I read '%s'" % says.call(dart.call())
+	arena.request_seat.rpc_id(1, dart.call().ship_id, "helm")
+	if not await _until(func(): return says.call(dart.call()) == "cool", 15.0):
+		return "after the fight I read '%s'" % says.call(dart.call())
+	var from: float = Respawn.change(arena, me, dart.call()).eta
+	await _wait(3.0)
+	var eta: float = Respawn.change(arena, me, dart.call()).eta
+	if from < 8.0 or eta > from - 2.0:
+		return "the seconds do not run here: %.1f, 3 s later %.1f" % [from, eta]
+	if not await _until(func(): return says.call(dart.call()) == "ready", 15.0):
+		return "it never reads ready"
+	var was = arena.ships[arena.crew[me].ship]
+	arena.request_seat.rpc_id(1, dart.call().ship_id, "helm")
+	if not await _until(func(): return int(arena.crew[me].ship) != was.ship_id, 3.0):
+		return "ready on my screen, refused by the host"
+	return "" if says.call(was) == "cool" else "straight back I read '%s'" % says.call(was)
