@@ -108,7 +108,7 @@ const LAYERS := {
 		". . . h h h h h h h . . . . ",
 		". . . . h h h h h h . . . . ",
 		". . . . L6. h h L7. . . . . ",
-		". . . . . . h h . . . . . . ",
+		". . . . h h h h h h . . . . ",
 		". . . . h h h h h h . . . . ",
 		". . . h h h h h h h . . . . ",
 		". . . h h h h h h h . . L4. ",

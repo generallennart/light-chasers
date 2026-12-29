@@ -76,7 +76,7 @@ const BIBLE := {
 	"charge": {"value": 10, "cp": 0}, "mines": {"value": 70, "cp": 2}, "saw": {"value": 60, "cp": 3}, "cloak": {"value": 120, "cp": 4}, "grinder": {"value": 50, "cp": 2}, "ram": {"value": 20, "cp": 0}, "jump": {"value": 60, "cp": 0}, "jump_l": {"value": 120, "cp": 0},
 	"probe2": {"value": 110, "cp": 4}, "ward": {"value": 70, "cp": 2}, "drones": {"value": 65, "cp": 2}, "drones_watch": {"value": 75, "cp": 2}, "drones_guard": {"value": 85, "cp": 2}, "drones_fight": {"value": 138, "cp": 4},
 	"refinery": {"value": 120, "cp": 0}, "dock": {"value": 60, "cp": 0}, "yard": {"value": 420, "cp": 0},
-	"fabricator": {"value": 250, "cp": 0},
+	"fabricator": {"value": 250, "cp": 0}, "lookout": {"value": 350, "cp": 0},
 }
 
 ## What a part really costs, from the yard's own recipes (EconDefs.RECIPES).
@@ -176,6 +176,13 @@ static func has(design_name: String) -> bool:
 	if "@" in design_name and OS.is_debug_build():   # a preset with a part swapped (_swapped)
 		return has(design_name.get_slice("@", 0))
 	return _saved.has(design_name) or Designs.ALL.has(design_name) or _remote.has(design_name)
+
+
+## A teammate's ship this player has not saved: a changed copy needs a name of
+## its own, or it hides the teammate's under Team designs.
+static func only_theirs(n: String) -> bool:
+	_load_saved()
+	return _remote.has(n) and not _saved.has(n) and not Designs.ALL.has(n)
 
 
 ## "My ship", or "My ship 2" when a ship of that name is there already.
@@ -2076,7 +2083,7 @@ const PART_NAMES := {"hull": "Hull (corridor)", "armor": "Armour", "spikes": "Sp
 	"core_s": "Power core", "thruster_s": "Small thruster (2-way)", "wedge": "Armour wedge", "nose": "Armour nose", "storage_l": "Storage block (2x2)",
 	"laser_lite": "Cheap laser", "laser_rapid": "Rapid laser", "laser_m": "Heavy laser M", "laser_heavy": "Slow roof laser", "laser_base": "Outpost laser", "laser_l": "Laser lance L",
 	"cannon_lite": "Cheap cannon", "cannon_m": "Cannon M", "cannon_l": "Deck cannon L",
-	"rocket_lite": "Cheap rockets", "rocket_m": "Missile rack M", "rocket_l": "Heavy missile L", "pd_l": "Flak M", "refinery": "Refinery", "fabricator": "Fabricator", "dock": "Dock", "yard": "Ship yard"}
+	"rocket_lite": "Cheap rockets", "rocket_m": "Missile rack M", "rocket_l": "Heavy missile L", "pd_l": "Flak M", "refinery": "Refinery", "fabricator": "Fabricator", "dock": "Dock", "yard": "Ship yard", "lookout": "Lookout"}
 
 
 ## A part's tile name inside a sentence ("Laser S", "Small thruster"): the

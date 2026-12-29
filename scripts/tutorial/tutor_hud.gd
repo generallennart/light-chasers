@@ -746,6 +746,11 @@ func _draw_marker() -> void:
 		# A name plate in its way: the triangle points up from below instead,
 		# its leader would cross the letters.
 		var plate_over := _plates_now().any(func(n: Array) -> bool: return (n[1] as Rect2).intersects(over))
+		# The news too, over the triangle's whole swing, or it would hop up and down.
+		var hands: Node = tut.arena.controller if tut and tut.arena else null
+		var news: Control = hands._notice if hands else null
+		if news and news.is_visible_in_tree() and news.get_global_rect().grow(3.0).intersects(Rect2(s + Vector2(-12, -r - 31.0), Vector2(24, 24))):
+			plate_over = true
 		var tri_lift := 0.0 if plate_over else _free_lift(over, skip)
 		if tri_lift > 0.0:
 			_marker.draw_line(tip, tip - Vector2(0, tri_lift), Color(0, 0, 0, 0.6), 4.0, true)
