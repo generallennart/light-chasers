@@ -117,7 +117,7 @@ func _process(delta: float) -> void:
 		arena.controller._call("leave_body")
 
 
-## Every sheet, two columns, Back at the foot.
+## Every sheet, three columns, Back at the foot.
 func _build_list(sb: StyleBox) -> void:
 	_list = PanelContainer.new()
 	_list.add_theme_stylebox_override("panel", sb)
@@ -128,7 +128,7 @@ func _build_list(sb: StyleBox) -> void:
 	box.add_child(MenuLook.title("AT A GLANCE", 26))
 	box.add_child(MenuLook.text("One page of pictures for each part of the game. The match keeps running.", 15))
 	var grid := GridContainer.new()
-	grid.columns = 2
+	grid.columns = 3
 	grid.add_theme_constant_override("h_separation", 10)
 	grid.add_theme_constant_override("v_separation", 8)
 	box.add_child(grid)
