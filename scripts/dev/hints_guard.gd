@@ -440,6 +440,12 @@ func _docked() -> String:
 		_me.velocity = Vector3.ZERO
 		_me.global_position = place[0]
 	await _wait(1.0)
+	var calm := 0
+	for k in 80:   # the part before this one ends in a staged fight
+		calm = 0 if Clarity.fight_now or _me.shift_boost or ShipSystems.in_fight(_me, arena, true) else calm + 1
+		if calm > 6:
+			break
+		await _wait(0.5)
 	var out := ""
 	if arena.economy.docked_base(_me) == null:
 		out = "the ship is not docked at its own base"
@@ -561,8 +567,13 @@ func _calm_dock() -> String:
 	var free: int = arena.economy.jumps_left.get(_me.ship_id, 0)
 	arena.economy.jumps_left[_me.ship_id] = 2
 	# The dock fills the tank from the store: without Volatiles the used jump stays used.
-	for b: Node in arena.economy.team_bases(_me.team):
-		arena.economy.store().take(b, "volatiles", arena.economy.store().count(b, "volatiles"))
+	var dry := func() -> void:
+		for b: Node in arena.economy.team_bases(_me.team):
+			arena.economy.store().take(b, "volatiles", arena.economy.store().count(b, "volatiles"))
+	var stay := _hold
+	_hold = func() -> void:   # all the while: a team mate may unload some
+		stay.call()
+		dry.call()
 	await _wait(1.0)
 	var out := ""
 	var danger := func() -> Array: return g._flat_labels.map(func(it: Array) -> String: return str(it[0])).filter(func(t: String) -> bool: return " · " in t)
@@ -2089,9 +2100,9 @@ func _shift_alone() -> String:
 	var sd: Dictionary = g.system(sys)
 	var ways := [["edge", sd.offset + Vector3(1, 0, 0) * (g.Gen.radius_of(sd) * g.EDGE_STOP - 1500.0), Vector3(1, 0, 0), "no cruise: leaving"]]
 	var clock: float = g.phenomena.clock()
-	for k in 720:   # the first dust with 3 km of free way before it
-		var from2 := Vector3.RIGHT.rotated(Vector3.UP, TAU * (k % 24) / 24.0) * float(g.Gen.radius_of(sd)) * (0.05 + 0.03 * (k / 24))
-		var way := Vector3.RIGHT.rotated(Vector3.UP, TAU * ((k * 7) % 24) / 24.0)
+	for k in 24 * 30 * 8:   # the first dust with 3 km of free way before it
+		var from2 := Vector3.RIGHT.rotated(Vector3.UP, TAU * (k % 24) / 24.0) * float(g.Gen.radius_of(sd)) * (0.05 + 0.03 * (k / 24 % 30))
+		var way := Vector3.RIGHT.rotated(Vector3.UP, TAU * ((k * 7 + k / 720 * 3) % 24) / 24.0)
 		if Phenomena.grit_at(sd, from2 + way * 3000.0, clock) and range(29).all(func(m): return not Phenomena.grit_at(sd, from2 + way * 100.0 * m, clock)):
 			ways.append(["dust", sd.offset + from2, way, "cruise stopped"])
 			break
@@ -3702,11 +3713,7 @@ func _ship_ready() -> String:
 	_ctl.goal_read = 99.0   # how the match is won has been read: lines take turns, here only this one counts
 	_ctl.alone_said[_me.ship_id] = true
 	_ctl.plates.waiting.clear()
-	_ctl.plates.drop(Objectives.WIN)
-	for _k in 80:   # YOU ARE: PILOT, right after the start, has its turn first
-		if _ctl.plates.now.is_empty():
-			break
-		await _wait(0.1)
+	_ctl.plates.now = {}   # YOU ARE, right after the start
 	for way in ["page", "helm"]:
 		econ.prints.clear()
 		econ.set_materials(yard, {"ferrite": 3000.0, "volatiles": 900.0})
@@ -6183,8 +6190,8 @@ func _lone_raid() -> String:
 		return "no place where two guns of the Outpost reach a raider"
 	var out := ""
 	var mates := []
-	# A ship at the dock goes first (vision, 29 Dec): with an enemy aboard it, or
-	# somebody in its seat, there is none.
+	# A gun that reaches a raider goes before the ship at the dock, which is the order
+	# when none does. With an enemy aboard it, or somebody in its seat, there is none.
 	var docked: Array = arena.ships.values().filter(func(o): return o.alive and o.team == b.team and not Respawn.is_base(o) and (arena.economy.is_parked(o.ship_id) or Respawn.at_dock(arena, o, b)))
 	if docked.is_empty():
 		return "no ship at the dock to be sent to"
@@ -6199,17 +6206,17 @@ func _lone_raid() -> String:
 			elif foe_in:
 				arena.crew[60 + k] = {"team": 1 - int(b.team), "ship": 0, "seat": "", "walk": docked[k].ship_id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
 				arena.avatar_pos[60 + k] = [docked[k].ship_id, Vector3.ZERO, 0.0]
-	for what: String in ["ship", "ship, own room", "ship, two", "ship, foe aboard", "reactor", "whole", "holes", "own room", "two", "past", "three", "over"]:
-		free.call(what.begins_with("ship"), what == "ship, foe aboard")
+	for what: String in ["ship", "ship, reactor", "ship, own room", "ship, two", "ship, past", "ship, past, foe aboard", "reactor", "whole", "holes", "own room", "two", "past", "three", "over"]:
+		free.call(what.begins_with("ship"), what.ends_with("foe aboard"))
 		arena.crew[1]["hold"] = 0.0   # I left my ship long ago
 		st.holes = {} if what == "whole" else {away[0]: 0.0}
 		st.fires = {} if what == "whole" else {away[-1]: 0.6}
 		st.broken = [fam.call("cargo")[0]] if what != "whole" else []
-		if what == "reactor" or what.begins_with("ship") and what != "ship, foe aboard":
+		if what.ends_with("reactor"):
 			st.broken.append(core)
 		if what.ends_with("own room"):
 			st.holes[here] = 0.0
-		stands[0] = Vector3(0, -2500, 0) if what in ["past", "three"] else Vector3.ZERO if what == "over" else hit
+		stands[0] = Vector3(0, -2500, 0) if "past" in what or what == "three" else Vector3.ZERO if what == "over" else hit
 		for p in mates:
 			arena.crew.erase(p)
 			arena.avatar_pos.erase(p)
@@ -6226,7 +6233,7 @@ func _lone_raid() -> String:
 				foe.global_position = b.global_position + stands[0]
 				b.set_meta("foe_hit_t", -100.0)
 				b.set_meta("last_action", -100.0)
-		await _wait(4.0 if what in ["past", "over"] else 2.6)
+		await _wait(4.0 if "past" in what or what == "over" else 2.6)
 		b.air[here] = 100.0
 		await _snap("lone_" + what.replace(" ", "_"))
 		var first: String = str(over.troubles_said[0]) if not over.troubles_said.is_empty() else ""
@@ -6236,11 +6243,12 @@ func _lone_raid() -> String:
 		var good := false
 		var fly: bool = not acts.is_empty() and str(acts[0][1]) == "take the %s at the dock" % best.design.name
 		match what:
-			"ship": good = first == "" and over.job_said == "" and fly
+			"ship": good = first == "GUN" and over.job_said.begins_with("TO GUN ") and not fly
+			"ship, reactor": good = first == "BROKEN" and over.job_part == core and not fly
 			"ship, own room": good = first == "HULL BREACH" and not fly
-			"ship, two":   # the one with the smaller number is me: the friend mends the reactor or takes a gun
-				good = first == "" and fly and BaseRaid.flier(arena, b) == 1 and not over.share.has_job(1)
-			"ship, foe aboard": good = first == "GUN" and not fly
+			"ship, two": good = first == "GUN" and over.share.has_job(88) and over.share.job_of(88) != over.job_part and not fly
+			"ship, past": good = first == "" and over.job_said == "" and fly
+			"ship, past, foe aboard": good = first == "" and not fly
 			"whole", "holes": good = first == "GUN" and over.job_said.begins_with("TO GUN ") and not kinds.any(func(k): return k in ["FIRE", "HULL BREACH", "BROKEN"])
 			"reactor": good = first == "BROKEN" and over.job_part == core and "GUN" in kinds
 			"own room": good = first == "HULL BREACH" and ShipInterior.tile_of(ShipInterior.tile_center(over.job_at)) == here
@@ -6259,18 +6267,19 @@ func _lone_raid() -> String:
 		await _snap("lone_here")
 		if _ctl.notice_now() != "YOUR OUTPOST UNDER ATTACK: here":
 			out = "I stand in my Outpost under fire and the news says '%s'" % _ctl.notice_now()
-	# Y is that ship only while its row stands (vision, 29 Dec): it counts down
+	# Y is that ship only while its row stands (vision, 29 Dec), so not while a gun
+	# reaches a raider: it counts down
 	# after a change of ship, and with an enemy aboard the key is the yard again.
 	var yard: Node = arena.economy.view.hud
-	for what: String in ["foe aboard", "cooling", "ready"] if out == "" else []:
+	for what: String in ["gun", "foe aboard", "cooling", "ready"] if out == "" else []:
 		st.holes = {}
 		st.fires = {}
 		st.broken = []
-		stands[0] = hit
+		stands[0] = hit if what == "gun" else Vector3(0, -2500, 0)
 		_hold = raid
 		free.call(true, what == "foe aboard")
 		arena.crew[1]["hold"] = 8.0 if what == "cooling" else 0.0
-		await _wait(1.5)
+		await _wait(1.5 if what == "gun" else 4.0)
 		var row: Array = (_ctl.walk_info.get("acts", []) + [["", ""]])[0]
 		await _snap("dock_" + what.replace(" ", "_"))
 		_press_key(KEY_Y, true)
@@ -6281,7 +6290,7 @@ func _lone_raid() -> String:
 		print("[raid] Y, %s: the row %s, the yard open %s, I am in ship %d seat '%s' (the best is %d)" % [what, row, open, int(at.ship), at.seat, best.ship_id])
 		var good := false
 		match what:
-			"foe aboard": good = open and int(at.ship) != best.ship_id and not str(row[1]).begins_with("take the ")
+			"gun", "foe aboard": good = open and int(at.ship) != best.ship_id and not str(row[1]).begins_with("take the ")
 			"cooling": good = not open and int(at.ship) != best.ship_id and str(row[1]).begins_with("take the %s at the dock IN " % best.design.name)
 			"ready": good = not open and int(at.ship) == best.ship_id and at.seat == "helm"
 		if open:
@@ -6292,6 +6301,7 @@ func _lone_raid() -> String:
 			break
 	# At a gun a crewmate holds: one key takes the seat.
 	if out == "":
+		stands[0] = hit
 		arena._put_on_foot(1, b.ship_id, ShipInterior.tile_center(ShipInterior.nearest_walkable(b, ShipInterior.seat_tile(b, "gun1"))))
 		arena._sync_crew.rpc(arena.crew)
 		await _wait(0.8)
@@ -7555,6 +7565,11 @@ func _every_page() -> String:
 	_hold = func() -> void:
 		s.velocity = Vector3.ZERO
 		s.global_position = at[0]
+		for k in arena.galaxy.phenomena._events:   # the star's own flare says nothing in between: the Exchange may stand beside any star
+			var ev: Dictionary = arena.galaxy.phenomena._events[k]
+			if float(ev.get("next", INF)) < arena._time + 120.0:
+				ev.next = arena._time + 400.0
+				ev.warned = false
 		_ctl._shot_incoming = "shot" in danger[0]
 		if "fire" in danger[0]:
 			s.fires[seat] = 1.0
@@ -7578,6 +7593,11 @@ func _every_page() -> String:
 		if row[0] == "exchange":
 			var st: Dictionary = econ.merchants.stations[0]
 			at[0] = st.pos + Vector3(120, 0, 0)
+			var on: int = int(arena.galaxy.system(int(st.get("sys", 0))).get("station_planet", -1))
+			if on >= 0:   # it stands on a world: over it, away from the ground
+				var sy: Dictionary = arena.galaxy.system(int(st.sys))
+				var under: Vector3 = sy.offset + arena.galaxy.Gen.planet_pos(sy.planets[on], arena.galaxy.phenomena.clock())
+				at[0] = st.pos + (st.pos - under).normalized() * 150.0
 			arena.galaxy.place(s, int(st.get("sys", 0)), at[0])
 		elif s.system != home:
 			at[0] = was.origin + Vector3(0, up, 0)
@@ -8005,8 +8025,16 @@ func _dock_words() -> String:
 	await _wait(0.6)
 	y.open()
 	var out := ""
+	y.category = "Offensive"
+	y._user_picked = true
+	y.selected = y._designs("Offensive")[0]
+	for _k in 40:
+		if y._facts.has("Dart"):
+			break
+		await _wait(0.1)
+	var dart := float(y._quote_of(_me.team, "Dart").cost.ferrite)   # (its price is another on another home)
 	for rich: bool in [false, true]:
-		econ.set_materials(econ.team_bases(_me.team)[0], {"ferrite": 1100.0 if rich else 320.0, "volatiles": 100.0})
+		econ.set_materials(econ.team_bases(_me.team)[0], {"ferrite": 1100.0 if rich else dart + 10.0, "volatiles": 100.0})
 		y.category = "Offensive"
 		y._user_picked = true
 		y.selected = y._designs("Offensive")[0]
