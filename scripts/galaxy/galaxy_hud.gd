@@ -1494,6 +1494,7 @@ var card_of := -1           # guard: whose card stands beside it
 var note_said := ""         # guard: the words on the plate, "" = none
 const SAME_SPOT := 8.0
 var note_names: Array = []  # guard: the names on the plate
+var note_lines: Array = []   # every line on the plate
 var note_old := false       # no ship of yours is there: the plate says so
 var _note_sys := -1         # the system on the map
 const AS_LAST_SEEN := "as last seen"
@@ -1583,6 +1584,7 @@ func _swept(best: Array, at: Vector2) -> Array:
 func _note_plate(frame: Rect2) -> void:
 	note_said = ""
 	note_names.clear()
+	note_lines.clear()
 	note_old = false
 	note_box = Rect2()
 	var at := pointer()
@@ -1611,13 +1613,23 @@ func _note_plate(frame: Rect2) -> void:
 		draw_rect(own, Color.WHITE, false, 1.5)
 	# Two things on one spot (a cache in an ore field): nobody can point at one of
 	# them, so the plate names both.
-	var both: Array = [best] + note_marks.filter(func(m: Array) -> bool: return is_mark and m != best and m[1] != best[1] and (m.size() < 6 or not (m[5] as Rect2).has_area()) \
+	var both: Array = [best] + note_marks.filter(func(m: Array) -> bool: return is_mark and m != best and (m[1] != best[1] or str(m[1]).ends_with(" FIELD")) and (m.size() < 6 or not (m[5] as Rect2).has_area()) \
 		and (m[0] as Vector2).distance_to(best[0]) < SAME_SPOT)
+	# Fields that say the same are one line with their number: a home's five told
+	# the same thing five times (29 Dec).
+	var same := {}
+	for m: Array in both:
+		var says := "%s|%s" % [m[1], m[2]]
+		same[says] = same.get(says, 0) + 1
 	var lines: Array = []
 	var away: bool = not galaxy.watched(_my_team(), _note_sys)
 	note_old = false
 	for m: Array in both:
-		lines.append([m[1], m[3]])
+		var says := "%s|%s" % [m[1], m[2]]
+		if not same.has(says):
+			continue
+		lines.append([m[1] if same[says] == 1 else "%d %sS" % [same[says], m[1]], m[3]])
+		same.erase(says)
 		for l: String in wrap_words(_font, m[2], 14, 260.0):
 			lines.append([l, Color.WHITE])
 		note_names.append(m[1])
@@ -1641,6 +1653,7 @@ func _note_plate(frame: Rect2) -> void:
 		draw_line(from, near, Color(1, 1, 1, 0.7), 1.0, true)
 	draw_rect(note_box, Color(0.02, 0.03, 0.06))
 	draw_rect(note_box, Color(1, 1, 1, 0.7), false, 1.0)
+	note_lines = lines.map(func(l: Array) -> String: return l[0])
 	for k in lines.size():
 		draw_string(_font, note_box.position + Vector2(10.0, 20.0 + 19.0 * k), lines[k][0], HORIZONTAL_ALIGNMENT_LEFT, -1, 14, lines[k][1])
 

@@ -5573,6 +5573,11 @@ func _marks() -> String:
 				out = "%s: the plate of %s leaves the screen: %s" % [g.system(k).name, what, gh.note_box]
 			elif gh.note_box.has_point(get_viewport().get_mouse_position()) or gh._you_box.has_area() and gh.note_box.intersects(gh._you_box):
 				out = "%s: the plate of %s at %s lies on it, or on YOU %s" % [g.system(k).name, what, gh.note_box, gh._you_box]
+			var twice := {}   # a home's ore fields that say the same are one line (29 Dec)
+			for k2 in range(0, gh.note_lines.size() - 1):
+				if str(gh.note_lines[k2]).ends_with(" FIELD") and twice.has(str(gh.note_lines[k2]) + gh.note_lines[k2 + 1]):
+					out = "%s: the plate of %s says the same twice: %s" % [g.system(k).name, what, gh.note_lines]
+				twice[str(gh.note_lines[k2]) + gh.note_lines[k2 + 1]] = true
 			if not told.has(what.get_slice(" TO ", 0)):
 				told[what.get_slice(" TO ", 0)] = words
 				await _snap("mark_" + what.get_slice(" TO ", 0).to_lower().replace(" ", "_").replace(">", "to"))
