@@ -34,6 +34,9 @@ const QUEST_LIFE := 480.0          # seconds a contract stays open
 const QUEST_GAP := 90.0            # seconds before a new contract replaces a done one
 const BOUNTY_PER_PIRATE := 120.0
 const BOUNTY_RANGE := 1500.0       # nearest team ship this close gets the credit
+## What a delivery pays, times the worth of its goods. Three flights by hand at 2.2 left
+## 24, 25 and 2 Scrip a minute, at 2.8 whole trips brought 28, 28 and 38; the mark is 30 to 40 (29 Dec 2026).
+const DELIVER_PAY := 3.0
 const DELIVERIES := [90.0, 135.0]   # a trip there and back is six minutes: 45 paid less than standing at home (bench, 28 Dec)
 const SURVEY_SHARE := 0.25         # share of new contracts that are surveys
 const SURVEY_TIME := 20.0          # seconds a scanner ship must stay in the system
@@ -236,7 +239,7 @@ func _new_quest(k: int, now: float) -> Dictionary:
 	# found two surveys on the board and flew empty for ten minutes (29 Dec 2026).
 	if _rng.randf() < 0.6 or opens or not st.quests.any(func(q): return q.kind == "deliver"):
 		var n: float = DELIVERIES[0 if opens else _rng.randi_range(0, DELIVERIES.size() - 1)]
-		var reward := roundf(n * _base_value(st.want) * 2.2)
+		var reward := roundf(n * _base_value(st.want) * float(EconDefs.knob("contract_pay", DELIVER_PAY)))
 		return {"id": id, "kind": "deliver", "item": st.want, "n": n, "reward": reward, "until": now + QUEST_LIFE,
 			"text": "Deliver %d %s here" % [int(n), Items.label(st.want)]}
 	var roll := _rng.randf()

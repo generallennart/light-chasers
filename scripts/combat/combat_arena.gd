@@ -2332,6 +2332,14 @@ func bay_drone_shoots(s: Node, from: Vector3, p: int) -> void:
 	_drone_hits(s, from + Vector3(0, 0.4, 0), p, BayDrones.WATCH_DAMAGE, "WATCH DRONE", ceili(BayDrones.HP.watch / Defs.PISTOL_DAMAGE))
 
 
+## Every peer: watch drone `bay` heard door k being broken (BayDrones.hears).
+@rpc("authority", "call_local", "reliable")
+func bay_drone_hears(ship_id: int, bay: int, k: Vector4i) -> void:
+	var s = ships.get(ship_id)
+	if s != null and s.alive and DisplayServer.get_name() != "headless":
+		BayDrones.hears(self, s, bay, k, multiplayer.get_unique_id())
+
+
 ## Every peer: a drone out of a bay burst, or a person without a player fell.
 @rpc("authority", "call_local", "reliable")
 func bay_drone_gone(ship_id: int, at: Vector3, person := false) -> void:
@@ -3741,7 +3749,7 @@ var _pickup_key: Dictionary = {}   # peer -> "do:module" of the hold in progress
 ## Host: a hit on part `module` hurts everyone standing in it (G 2026-12-10,
 ## FTL: even when the part holds). PROVISIONAL amount Defs.CREW_IMPACT_DAMAGE.
 func crew_impact(s: Node, module: int) -> void:
-	if not multiplayer.is_server():
+	if not multiplayer.is_server() or MatchRules.arm_spares(s, module):
 		return
 	var cells: Array = s.cells_of(module)
 	for peer in crew.keys():

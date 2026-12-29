@@ -992,6 +992,8 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, lo
 	var raid := BaseRaid.on(arena, s, controller.my().get("team", -1))
 	if raid:
 		BaseRaid.sort_jobs(arena, s, multiplayer.get_unique_id(), found, here, DECK_WAY, reach, mend)
+	if controller.my().has("over"):
+		found.clear()   # on the way to another ship: an arrow to a job would lead you out of it (QA, 29 Dec)
 	# One goal until it is done, wherever you stand: a pilot who stood up mends
 	# what the fight needs and then flies again; everybody else flies first (QA
 	# r94: "BROKEN" at the helm, "fly the ship" at the door, 26 times).
@@ -1033,7 +1035,7 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, lo
 	# left. Fire, holes, boarders and an empty helm go first (vision, 28 Dec).
 	var gun: String = controller._volley_bar.idle.back if controller.get("_volley_bar") != null else ""
 	var seat_at := Interior.seat_part(s, gun) if gun != "" else -1
-	if not raid and seat_at >= 0 and not found.has(seat_at) and not loaded and _can_reach(s, seat_at, reach) and not _kills(s, s.cells[seat_at]) and not _breaking(s, seat_at):
+	if not raid and not controller.my().has("over") and seat_at >= 0 and not found.has(seat_at) and not loaded and _can_reach(s, seat_at, reach) and not _kills(s, s.cells[seat_at]) and not _breaking(s, seat_at):
 		for i in found:
 			if found[i][1] == "BROKEN" and not Interior.in_reach(s, here, i):
 				found[i][0] += 2.0 * SEAT_AT
