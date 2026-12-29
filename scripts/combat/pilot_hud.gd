@@ -407,7 +407,7 @@ const MINER_WIDE := ["N", "switch mining off"]
 ## On, and nobody reaches it: the pilot runs only lasers near the cockpit, the
 ## others need somebody in a control room. The screen said nothing (QA, 28 Dec). Short:
 ## with longer words the row ran off a screen 1280 wide (29 Dec).
-const MINER_ALONE := ["N", "no one is mining"]
+const MINER_ALONE := ["N", "no one can mine"]
 var _miner_alone := false
 
 
