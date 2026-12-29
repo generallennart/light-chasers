@@ -10876,9 +10876,25 @@ func scene_wayto() -> void:
 	var held := {}
 	var slow := 0.0
 	var fan := []
+	var plates := []
+	var fog := 0.0
 	var was := ""
 	key(KEY_W, true)
 	while now_s() - t0 < 500.0 and is_instance_valid(s) and s.alive and s.global_position.distance_to(goal.global_position) > 3000.0:
+		if "--qa-fine" in OS.get_cmdline_user_args() and Engine.get_process_frames() % 60 == 0 and s.cruise:
+			var lo: Vector3 = s.global_position - sd.offset
+			qa("wayto_fine", {"fog": GalaxyGen.cloud_at(sd, lo), "wind": Phenomena.in_shell_wind(sd, lo), "fight": ShipSystems.in_fight(s, arena), "crawl_t": snappedf(ClearWay._crawl_t, 0.1), "k": ClearWay.kind, "no": ClearWay.no_way, "line": ClearWay.crawl_line(), "act": ClearWay.active, "paper": ClearWay._paper.size(), "v": roundi(s.velocity.length())})
+		if GalaxyGen.cloud_at(sd, s.global_position - sd.offset) and "--qa-pics" in OS.get_cmdline_user_args():
+			fog += get_physics_process_delta_time()
+			if fog > 8.0 and fog < 900.0:
+				fog = 1000.0
+				await shot("way_fog")
+				qa("wayto_fog", {"v": roundi(s.velocity.length()), "line": ClearWay.crawl_line(), "no_way": ClearWay.no_way, "words": _screen_words()})
+		if ClearWay.active and not ClearWay.plate() in plates and plates.size() < 5 and "--qa-pics" in OS.get_cmdline_user_args():
+			plates.append(ClearWay.plate())
+			await wait(1.0)
+			await shot("way_%d" % plates.size())
+			qa("wayto_plate", {"plate": ClearWay.plate(), "words": _screen_words()})
 		cruise_toward(goal.global_position if "--qa-straight" in OS.get_cmdline_user_args() else nav_to(goal.global_position))
 		await get_tree().physics_frame
 		var l: Vector3 = s.global_position - sd.offset
@@ -10912,7 +10928,7 @@ func scene_wayto() -> void:
 		if now_s() - last > 10.0 or why != was:
 			last = now_s()
 			was = why
-			qa("wayto", {"s": roundi(now_s() - t0), "km": roundi(s.global_position.distance_to(goal.global_position) / 1000.0), "v": roundi(s.velocity.length()), "why": why, "wp_m": roundi(s.global_position.distance_to(nav_to(goal.global_position))), "note": s.jump_note, "state": s.cruise_state, "arrow": ClearWay.active, "arrow_km": roundi(ClearWay.point.distance_to(s.global_position) / 1000.0) if ClearWay.active else -1, "kind_of": str(ClearWay.kind), "screen": _screen_words().filter(func(w): return "CLOUD" in w.to_upper() or "WAY" in w or "CRUISE" in w.to_upper() or "SLOW" in w.to_upper())})
+			qa("wayto", {"cw": [ClearWay.kind, ClearWay.active, ClearWay.no_way, ClearWay.crawl_line(), ClearWay.why(gx, s), Engine.get_process_frames()], "s": roundi(now_s() - t0), "km": roundi(s.global_position.distance_to(goal.global_position) / 1000.0), "v": roundi(s.velocity.length()), "why": why, "wp_m": roundi(s.global_position.distance_to(nav_to(goal.global_position))), "note": s.jump_note, "state": s.cruise_state, "arrow": ClearWay.active, "arrow_km": roundi(ClearWay.point.distance_to(s.global_position) / 1000.0) if ClearWay.active else -1, "kind_of": str(ClearWay.kind), "screen": _screen_words().filter(func(w): return "CLOUD" in w.to_upper() or "WAY" in w or "CRUISE" in w.to_upper() or "SLOW" in w.to_upper())})
 	qa("wayto_end", {"secs": roundi(now_s() - t0), "km_left": roundi(s.global_position.distance_to(goal.global_position) / 1000.0), "slow_s": held, "type": sd.type})
 
 
@@ -11421,3 +11437,47 @@ func scene_syncfull() -> void:
 					big.append([var_to_bytes(b.get(str(q).trim_prefix(".:"))).size(), str(q).trim_prefix(".:")])
 		big.sort_custom(func(x, y): return x[0] > y[0])
 		qa("syncfull", {"big": big.slice(0, 7), "sum": big.reduce(func(m, x): return m + x[0], 0), "broken": Array(b.hp).filter(func(h): return h <= 0.0).size(),"host": multiplayer.is_server(), "s": roundi(now_s()), "parts": b.types.size(), "room": (multiplayer as SceneMultiplayer).max_sync_packet_size, "fires": b.fires.size(), "holes": b.breaches.size(), "oxygen": str(b.oxygen).left(6)})
+
+
+## --qa-scene=shutters: a frigate comes near the enemy Outpost, its vault is shut (battle
+## stations). What does the pilot see or read of it? Pictures before, just after, later.
+func scene_shutters() -> void:
+	get_window().size = Vector2i(1280, 720)
+	var b := _base_of(1 - int(me().team))
+	var sd: Dictionary = arena.galaxy.system(b.system)
+	var out: Vector3 = b.global_basis * Vector3(0.6, 0.25, 0.8).normalized()
+	var at: Vector3 = b.global_position + out * 800.0 - sd.offset
+	var s = await scene_ship("Vanguard", b.system, at, b.global_position - sd.offset)
+	stock_ship(s)
+	var v: int = b.types.find("vault")
+	if not "--qa-nolock" in OS.get_cmdline_user_args():
+		key(KEY_T, true)
+		await wait(0.1)
+		key(KEY_T, false)
+	var full: Array = s.hp.duplicate()
+	var t0 := now_s()
+	var line := 0.0
+	var was := false
+	var shots := [2.0]
+	key(KEY_W, true)
+	while now_s() - t0 < 32.0 and s.alive:
+		await get_tree().physics_frame
+		for i in s.hp.size():
+			if not s.part_gone(i):
+				s.hp[i] = full[i]
+		if s.global_position.distance_to(b.global_position) < 380.0:
+			key(KEY_W, false)
+		var t := now_s() - t0
+		var on: bool = load("res://scripts/galaxy/battle_stations.gd").on(b, arena)
+		if on and not was:
+			was = true
+			shots.append_array([t + 0.7, t + 4.0, t + 14.0])
+			qa("shutters_shut", {"at": snappedf(t, 0.1), "m": roundi(s.global_position.distance_to(b.global_position))})
+		if t > line:
+			line = t + 4.0
+			qa("shutters", {"at": roundi(t), "on": on, "m": roundi(s.global_position.distance_to(b.global_position)), "vault_hp": roundi(b.hp[v]) if v >= 0 else -1, "mps": snappedf(s.velocity.length(), 0.1), "top": snappedf(s.own_top, 0.1), "why": str(ShipSystems._fight_why(s, arena)), "dust": Phenomena.grit_at(sd, s.global_position - sd.offset, arena.galaxy.phenomena.clock()), "cloud": GalaxyGen.cloud_at(sd, s.global_position - sd.offset), "note": s.jump_note})
+		if not shots.is_empty() and t > shots[0]:
+			await shot("shut_%d" % roundi(t))
+			shots.pop_front()
+	key(KEY_W, false)
+	qa("shutters_end", {})
