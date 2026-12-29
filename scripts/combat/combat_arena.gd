@@ -176,6 +176,10 @@ func _ready() -> void:
 			var cl: Node = load("res://scripts/dev/capture_lan_test.gd").new()
 			cl.arena = self
 			add_child(cl)
+		if a.begins_with("--roof-lan="):
+			var rl: Node = load("res://scripts/dev/roof_lan_test.gd").new()
+			rl.arena = self
+			add_child(rl)
 		if a.begins_with("--nest-lan="):
 			var nl: Node = load("res://scripts/dev/nest_lan_test.gd").new()
 			nl.arena = self
@@ -279,7 +283,7 @@ func _ready() -> void:
 			add_child(bt)
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--playtest="):
-			var pt: Node = load("res://scripts/dev/qa_session.gd" if a == "--playtest=qa" else "res://scripts/dev/gunner_hands.gd" if a == "--playtest=gunner" else "res://scripts/dev/brawl_shots.gd" if a == "--playtest=brawl" else "res://scripts/dev/near_end_shots.gd" if a == "--playtest=near-end" else "res://scripts/dev/whom_shots.gd" if a == "--playtest=whom" else "res://scripts/dev/pack_shots.gd" if a == "--playtest=pack" else "res://scripts/dev/range_shots.gd" if a == "--playtest=range" else ("res://scripts/dev/showcase.gd" if a == "--playtest=showcase" else ("res://scripts/dev/tangle_tour.gd" if a == "--playtest=tangle_tour" else "res://scripts/dev/playtest.gd"))).new()
+			var pt: Node = load("res://scripts/dev/qa_session.gd" if a == "--playtest=qa" else "res://scripts/dev/contract_hands.gd" if a == "--playtest=contracts" else "res://scripts/dev/gunner_hands.gd" if a == "--playtest=gunner" else "res://scripts/dev/brawl_shots.gd" if a == "--playtest=brawl" else "res://scripts/dev/near_end_shots.gd" if a == "--playtest=near-end" else "res://scripts/dev/whom_shots.gd" if a == "--playtest=whom" else "res://scripts/dev/pack_shots.gd" if a == "--playtest=pack" else "res://scripts/dev/range_shots.gd" if a == "--playtest=range" else ("res://scripts/dev/showcase.gd" if a == "--playtest=showcase" else ("res://scripts/dev/tangle_tour.gd" if a == "--playtest=tangle_tour" else "res://scripts/dev/playtest.gd"))).new()
 			pt.arena = self
 			add_child(pt)
 	Quality.apply_viewport(get_viewport())
@@ -376,6 +380,11 @@ func _ready() -> void:
 			w2.arena = self
 			w2.dir = a.trim_prefix("--wave2-guard").trim_prefix("=")
 			add_child(w2)
+		if a.begins_with("--mouth-guard"):
+			var mg: Node = load("res://scripts/dev/mouth_guard.gd").new()
+			mg.arena = self
+			mg.part = a.trim_prefix("--mouth-guard").trim_prefix("=")
+			add_child(mg)
 		if a.begins_with("--volley-guard="):
 			var vg: Node = load("res://scripts/dev/volley_guard.gd").new()
 			vg.arena = self
@@ -430,6 +439,10 @@ func _ready() -> void:
 		var pr := preload("res://scripts/dev/post_raid_bench.gd").new()
 		pr.rules = match_rules
 		add_child(pr)
+	if match_rules and "--contract-trip" in OS.get_cmdline_user_args():
+		var ct := preload("res://scripts/dev/contract_trip.gd").new()
+		ct.rules = match_rules
+		add_child(ct)
 	if match_rules and "--fab-trip" in OS.get_cmdline_user_args():
 		var ft := preload("res://scripts/dev/fab_trip.gd").new()
 		ft.rules = match_rules
@@ -701,6 +714,10 @@ func _ready() -> void:
 			var ds: Node = load("res://scripts/dev/duel_sim.gd").new()
 			ds.arena = self
 			add_child(ds)
+	var lines := CruiseLines.new()
+	lines.name = "CruiseLines"
+	lines.arena = self
+	add_child(lines)
 	var own_snd := OwnShipSound.new()
 	own_snd.name = "OwnShipSound"
 	own_snd.arena = self
@@ -807,6 +824,10 @@ func _ready() -> void:
 		var hg: Node = load("res://scripts/dev/hints_guard.gd").new()
 		hg.arena = self
 		add_child(hg)
+	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--first-minute")):
+		var fm: Node = load("res://scripts/dev/first_minute.gd").new()
+		fm.arena = self
+		add_child(fm)
 	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--room-guard")):
 		var rg: Node = load("res://scripts/dev/room_guard.gd").new()
 		rg.arena = self
@@ -1600,6 +1621,24 @@ func _guard_hud_audit(fails: Array) -> void:
 			fails.append("gas flash: at %d m told %s" % [int(q[0]), not q[1]])
 	if Phenomena.in_gas({"offset": Vector3.ZERO}, Vector3.ZERO):
 		fails.append("gas flash: told where there is no cloud")
+	# Parts freed and built while a target window stood alone: the way back ends
+	# (QA, 29 Dec: the host stood still at a jump) and every part has its layer.
+	for go in 8:
+		var hull := Node3D.new()
+		var lone := LoneTarget.new()
+		for _k in 40:
+			hull.add_child(MeshInstance3D.new())
+		for _r in 6:
+			lone._away(hull, lone.moved.get_or_add(7, {}))
+			for _k in 10:
+				hull.get_child(randi() % hull.get_child_count()).free()
+			for _k in 10:
+				hull.add_child(MeshInstance3D.new())
+		lone._away(hull, lone.moved[7])
+		lone._back(7)
+		if hull.get_children().any(func(q: Node) -> bool: return q.layers != 1):
+			fails.append("lone target: a part stays on the other layer after the window is shut")
+		hull.free()
 	for d: Array in [[720.0, "720 m"], [999.4, "999 m"], [999.6, "1.0 km"], [1702.0, "1.7 km"]]:
 		if Clarity.metres(d[0]) != d[1]:
 			fails.append("a distance of %s reads %s" % [d[0], Clarity.metres(d[0])])
@@ -3734,7 +3773,8 @@ func eva_exit() -> void:
 
 
 ## Walking on through an open door to a lost room of your own ship: outside, as
-## from a hatch, only nothing holds the air behind you (vision, 25 Dec).
+## from a hatch, only nothing holds the air behind you (vision, 25 Dec). Also out
+## of an enemy ship: whoever came in by a hole can leave by it.
 @rpc("any_peer", "reliable")
 func eva_step_out() -> void:
 	if not multiplayer.is_server():
@@ -3744,8 +3784,11 @@ func eva_step_out() -> void:
 	if c == null or c.get("dead", 0.0) > 0.0 or c.walk == 0 or not ships.has(c.walk) or not avatar_pos.has(peer) or person_stun(peer) > 0.0:
 		return
 	var s = ships[c.walk]
-	var way: Array = Hazards.way_out(s, avatar_pos[peer][1], Hazards.STEP_OUT + 0.6)   # the walker's own screen is a step ahead
-	if way.is_empty() or not Hulk.ours(s, c.team) or _time - float(c.get("eva_in_at", -99.0)) < 1.0:
+	if not Hulk.ours(s, c.team) and match_rules and match_rules.core_on(peer) >= 0:
+		return   # their Core in your arms: it goes to your ship from the hole, not out with you (crew, 28 Dec)
+	var near := Hazards.STEP_OUT + 0.6   # the walker's own screen is a step ahead
+	var way: Array = Hazards.way_out(s, avatar_pos[peer][1], near) if Hulk.ours(s, c.team) else Eva.climb_out(s, avatar_pos[peer][1], near)
+	if way.is_empty() or _time - float(c.get("eva_in_at", -99.0)) < 1.0:
 		return
 	var at: Vector3 = Interior.tile_center(way[1]) + Vector3(0, Interior.BODY_Y, 0)
 	board_heard.rpc("step_out", s.ship_id, avatar_pos[peer][1], peer, 0.0)
@@ -4081,6 +4124,9 @@ func launch_pod(aim: Vector3 = Vector3.ZERO) -> void:
 		_tile_notice_to(peer, "POD", "No Command Points for the pod bay: the pilot must free CP (P) or more crew come aboard")
 		return
 	if bay < 0 or not home.pod_ready(bay) or not home.pod_back(bay, _time):
+		return
+	if OutDrones.pod_shut(home, bay):
+		_tile_notice_to(peer, "POD", PodSight.NO_WAY)
 		return
 	# Aimed and fired (G 2026-12-09): the pod leaves along the boarder's aim
 	# (or at the locked target if no aim came with the click).
@@ -4692,15 +4738,19 @@ func declare_tile(ship_id: int, target_id: int, module: int, stepping := false) 
 	s.target_id = target_id
 	s.target_module = module
 	var who := str(Net.players.get(peer, "Crew"))
-	var label: String = ("target %s %s" % [t.design.name, Clarity.part_name(t.types[module])]) if module >= 0 else "target %s" % t.design.name
+	var label: String = ("%s %s" % [t.design.name, Clarity.part_name(t.types[module]).to_upper()]) if module >= 0 else str(t.design.name)
+	# Everybody aboard reads that it lies deep, nobody has to point again.
+	var deep := DeepWords.words(PartDepth.cover(t, module, s.global_position)) if module >= 0 and t.team != s.team else ""
+	if deep != "":
+		label += " · " + deep
 	for p in crew:
 		if stepping and p == peer:
 			continue   # stepping through with a key: the line under the bar tells them
 		if crew[p].ship == ship_id or crew[p].walk == ship_id:
 			if p == multiplayer.get_unique_id():
-				_tile_notice(who, label)
+				_tile_notice(who, label, peer)
 			elif multiplayer.get_peers().has(p):
-				_tile_notice.rpc_id(p, who, label)
+				_tile_notice.rpc_id(p, who, label, peer)
 
 
 var crew_line := []   # what the ship I am aboard is doing: [ship id, CrewLine state]
@@ -4712,9 +4762,9 @@ func _crew_line_news(news: Array) -> void:
 
 
 @rpc("authority", "reliable")
-func _tile_notice(who: String, label: String) -> void:
+func _tile_notice(who: String, label: String, from := 0) -> void:
 	if controller:
-		controller.on_ping(who, Keybinds.fmt(label))   # your key, not the host's
+		controller.on_ping(who, Keybinds.fmt(label), from == multiplayer.get_unique_id())   # your key, not the host's
 
 
 ## A ping marks a spot, a ship or one module for the whole team for 8 s.
@@ -4739,10 +4789,10 @@ func ping(ship_id: int, local: Vector3, label: String) -> void:
 @rpc("authority", "reliable")
 func _show_ping(ship_id: int, local: Vector3, label: String, who: String, from := 0) -> void:
 	Sfx.ping(from == multiplayer.get_unique_id())
-	pings.append({"ship": ship_id, "local": local, "label": label, "who": who,
+	pings.append({"ship": ship_id, "local": local, "label": label, "who": who, "mine": from == multiplayer.get_unique_id(),
 		"until": Time.get_ticks_msec() / 1000.0 + Defs.PING_TIME})
 	if controller:
-		controller.on_ping(who, label)
+		controller.on_ping(who, label, from == multiplayer.get_unique_id())
 
 
 func ping_world_pos(p: Dictionary) -> Variant:
@@ -5088,7 +5138,7 @@ func _drop_brought(peer: int) -> void:
 	for r in _rebuild_queue.duplicate():
 		if r.team == b.team and r.slot == b.slot:
 			_rebuild_queue.erase(r)
-	var who := str(Net.players.get(peer, "Pilot %d" % peer))
+	var who := str(Net.players.get(peer, Net.NAMELESS))
 	for p in crew:
 		if p != peer:
 			notify_peer(p, "%s left: their %s flies on, but it is not rebuilt." % [who, b.key])
@@ -5110,7 +5160,7 @@ func offer_ship(code: String, own: bool) -> void:
 	var peer := multiplayer.get_remote_sender_id()
 	if not crew.has(peer):
 		return
-	var who := str(Net.players.get(peer, "Pilot %d" % peer))
+	var who := str(Net.players.get(peer, Net.NAMELESS))
 	var got: Array = DesignLib.from_code_checked(code)
 	var d: Dictionary = got[0]
 	if d.is_empty():
@@ -5150,7 +5200,7 @@ func bring_ship(peer: int, key: String) -> int:
 	brought[peer] = {"team": team, "slot": slot, "key": key}
 	_seat_brought.call_deferred(peer, id)
 	offers.erase(peer)
-	var who := str(Net.players.get(peer, "Pilot %d" % peer))
+	var who := str(Net.players.get(peer, Net.NAMELESS))
 	for p in crew:
 		notify_peer(p, "%s brought %s: they fly it." % [who, key] if p != peer else "Your %s is in the match: you fly it." % key)
 	return id
@@ -6314,6 +6364,8 @@ func _lean(pos: Vector3, owner: int, target_ship: int) -> Vector3:
 func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, target_ship: int, module: int, dmg: float, broke: bool, weapon := "", through := false) -> void:
 	if through and ships.has(target_ship) and module >= 0:
 		FabGear.mark_through(ships[target_ship], module)
+	if kind in [IMPACT_HULL, IMPACT_SHIELD] and ships.has(target_ship):
+		ShieldHolds.hit(owner, ships[target_ship], pos, kind == IMPACT_SHIELD, dmg)
 	if DisplayServer.get_name() == "headless":
 		return
 	var rel := relation(owner, team, seat)
@@ -6880,7 +6932,7 @@ func news_to(team: int, snd: String, times := 1) -> void:
 ## News of a base while you fight: [dB more (over the danger floor of -19), how far the
 ## gunfire steps back, s, s back]. A post is far off, so only a short dip; the Outpost
 ## is the Core's house (vision 28 Dec).
-const BASE_NEWS_IN_FIGHT := {"post_blow": [11.0, -9.0, 0.4, 0.3], "post_silent": [10.0, -9.0, 0.4, 0.3], "base_blow": [5.0, -14.0, 1.4, 0.6]}
+const BASE_NEWS_IN_FIGHT := {"post_blow": [11.0, -9.0, 0.4, 0.3], "post_silent": [10.0, -9.0, 0.4, 0.3], "base_blow": [1.5, -14.0, 1.4, 0.6]}
 
 @rpc("authority", "reliable")
 func _team_news(snd: String, times: int) -> void:
@@ -12490,6 +12542,25 @@ func _run_crew_test() -> void:
 	_put_on_foot(1, own.ship_id, Interior.tile_center(Vector3i(pc)))
 	own.load_pods()
 	own.remove_meta("pod_back")
+	# Closed in on every side it stays (28 Dec); one side open again, it leaves.
+	var round_it := []
+	for q: Vector3i in own.cells_of(pb):
+		for d: Vector3i in [Vector3i.UP, Vector3i.DOWN, Vector3i.LEFT, Vector3i.RIGHT, Vector3i.FORWARD, Vector3i.BACK]:
+			if not q + d in own.cells_of(pb):
+				round_it.append(q + d)
+	var kept: Array = own.cells.duplicate()
+	var spare := range(own.types.size()).filter(func(j): return own.hp[j] > 0.0 and own.types[j] in ["armor", "hull"] and not own.cells[j] in round_it)
+	var free := round_it.filter(func(q): return not range(own.types.size()).any(func(j): return own.hp[j] > 0.0 and q in own.cells_of(j)))
+	if spare.size() < free.size():
+		fails.append("pod: not enough plates to close its bay in for the test")
+	else:
+		for k in free.size():
+			own.cells[spare[k]] = free[k]
+		launch_pod(pod_aim)
+		if _pods.has(1) or not own.pod_ready(pb):
+			fails.append("a pod closed in on every side left through the hull")
+		for j in kept.size():
+			own.cells[j] = kept[j]
 	launch_pod(pod_aim)
 	if not _pods.has(1):
 		fails.append("pod did not launch")
@@ -12929,6 +13000,8 @@ func _run_crew_test() -> void:
 		fails.append("pilot fire button: with no pilot gun it must answer, not do nothing")
 	# Guard (HUD thread, QA r16).
 	var pcs16 = load("res://scripts/combat/player_controller.gd")
+	if not pcs16.changed_ship(3, {"ship": 5}) or pcs16.changed_ship(5, {"ship": 5}) or pcs16.changed_ship(0, {"ship": 5}) or not pc15.contains("changed_ship(_aboard_was, me)"):
+		fails.append("spawn line: a ship taken from the shipyard is not named, or the one you sat in is")
 	if pcs16.spawn_line(false, "Pilot", "Shuttle Dart") != "YOU ARE: PILOT of Shuttle Dart" or not pcs16.spawn_line(true, "Pilot", "X").begins_with("BACK IN THE FIGHT") \
 			or not pc15.contains("_show_notice(spawn_line(_was_dead,"):
 		fails.append("spawn line: a first seat says YOU ARE: ..., BACK IN THE FIGHT only after a death")
@@ -13087,7 +13160,7 @@ func _run_crew_test() -> void:
 	if not NearEnd.is_line(te.now.get("text", "")):
 		fails.append("STANDS: the line about your ship's end gives way to '%s'" % te.now.get("text", ""))
 	for rk: Array in [["ALARM: an enemy is in your Dart's COCKPIT. It is theirs", TopPlates.TAKE], ["BOARDING POD INCOMING", TopPlates.BOARD], ["GUN 1 BROKEN", TopPlates.LOSS], \
-			["YOUR FIELD POST 1 UNDER ATTACK: in Kera", TopPlates.OWN], ["View: near", TopPlates.REPLY], ["Sensor globe: turns with your heading", TopPlates.REPLY], ["GUN VIEW: move the mouse", TopPlates.REPLY], ["Mara pinged: target Dart", TopPlates.REPLY], ["FOUND in Kera: a derelict to salvage. Fly there and have a look", TopPlates.NEWS]]:
+			["YOUR FIELD POST 1 UNDER ATTACK: in Kera", TopPlates.OWN], ["View: near", TopPlates.REPLY], ["Sensor globe: turns with your heading", TopPlates.REPLY], ["GUN VIEW: move the mouse", TopPlates.REPLY], ["Mara marked: Dart", TopPlates.REPLY], ["FOUND in Kera: a derelict to salvage. Fly there and have a look", TopPlates.NEWS]]:
 		if TopPlates.rank_of(rk[0]) != rk[1]:
 			fails.append("notice '%s' has rank %d, should be %d" % [rk[0], TopPlates.rank_of(rk[0]), rk[1]])
 	# Guard (clarity, 2026-12-24): on arrival one danger has its name.

@@ -250,7 +250,13 @@ func _tests() -> Dictionary:
 		"choose what": [func() -> Variant: return [_me.cp_mode, _ctl._notice.text], 0.1], "mining laser": [_tapped, 0.1],
 		"stand up": [func() -> Variant: return arena.crew[1].get("walk", 0), 0.1],
 		"aim": [_look, 0.1], "zoom": [func() -> Variant: return _ctl._camera.fov, 0.7],
-		"point at a part": [func() -> Variant: return _ctl._split.hover_ship != null, 0.1, func() -> void: Input.warp_mouse(Vector2(640, 420))], "mark that part": [func() -> Variant: return [_me.target_id, _me.target_module, _ctl._notice.text], 0.1],
+		"point at a part": [func() -> Variant: return _ctl._split.hover_ship != null, 0.1, func() -> void: Input.warp_mouse(Vector2(640, 420))], "mark the enemy part": [func() -> Variant: return [_me.target_id, _me.target_module], 0.2, func() -> void:
+			_me.target_id = 0
+			_me.target_module = -1
+			var d: Vector3 = _me.global_basis.inverse() * (foe.global_position - _me.global_position).normalized()
+			_ctl._aim_yaw = atan2(-d.x, -d.z)
+			_ctl._aim_pitch = asin(d.y)],
+		"mark that part": [func() -> Variant: return [_me.target_id, _me.target_module, _ctl._notice.text], 0.1],
 		"turn the target window": [func() -> Variant: return [_ctl._split._cyaw[1], _ctl._split._cpitch[1]], 0.3],
 		"target window": [func() -> Variant: return Clarity.gun_pov, 0.1], "gun view": [func() -> Variant: return Clarity.gun_pov, 0.1],
 		"lock all doors": [func() -> Variant: return _me.locked_doors.size(), 0.1], "open all doors": [func() -> Variant: return _me.locked_doors.size(), 0.1],

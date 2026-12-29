@@ -192,7 +192,7 @@ const PART_HELP := {
 	"scanner": "Sees enemy ships farther away in the galaxy (sensor range x1.3), and looks inside the locked enemy (700 m): rooms and systems. Nebulae still blind it.",
 	"control": "A crew seat for the ship's doors and cameras: open, close and lock down doors from here (only while someone mans it). Cheap.",
 	"control_l": "Big control room: doors, cameras, drones and scanners, and it links nearby guns and mining lasers so one player works them all. Only while manned.",
-	"deep_scanner": "Like the scanner, but sees much farther (sensor range x1.8) and also shows enemy crew, fires and breaches.",
+	"deep_scanner": "Like the scanner, but sees much farther (sensor range x1.8) and also shows enemy crew, fires and breaches. Far from the cockpit nobody mends it in a fight.",
 	"mining": "Cuts asteroid chunks loose and salvages wrecks. At a big control room you aim it by hand, and aimed by hand it cuts faster.",
 	"collector": "Tractor beams pull drifting ore and salvage into storage (150 m, 4 beams).",
 	"cargo": "Holds 4 squares of cargo, each one kind of thing (goods, shells, batteries). Raidable.",
@@ -1474,7 +1474,7 @@ func _exhaust_conflict(p: Vector3i, t: String, f: String, r: int, gone = null) -
 			continue
 		for q in DesignLib.exhaust_ray(_entry(a, e)):
 			if mine.has(q):
-				return "IN AN EXHAUST: that spot is in a thruster's exhaust (hatched). Keep it clear."
+				return "IN AN EXHAUST: that spot is in a thruster's exhaust (striped). Keep it clear."
 	return ""
 
 
@@ -1928,8 +1928,12 @@ func _remove(p: Vector3i) -> void:
 	var a: Vector3i = _owner[p]
 	var sz := DesignLib.footprint(cells[a][0], cells[a][3])
 	_sfx("build_remove")
+	var kind := str(cells[a][0])
+	var skin: bool = _auto.has(a)
 	for k in _sym(a, sz, ""):
-		if not cells.has(k[0]):
+		# The copy goes with it, never another part that stands there: on the
+		# Vanguard a pod bay taken out took the reactor along (29 Dec).
+		if not cells.has(k[0]) or cells[k[0]][0] != kind or _auto.has(k[0]) != skin:
 			continue
 		# Taking away auto skin keeps the cell clear (suppress).
 		_do_op({"op": "suppress" if _auto.has(k[0]) else "remove", "at": k[0]})
@@ -3149,6 +3153,8 @@ func _update_hover(mouse: Vector2) -> void:
 		var p := _view_cell(g)
 		if _in_bounds(p):
 			p = _snap_swap(p)
+			if _guide != null and _guide.active() and not door_mode and _ed_drag == 0:
+				p = _guide.snap(p)
 			_hover = p
 			if p != _refused:
 				_refused = Vector3i(999, 999, 999)
@@ -5046,7 +5052,7 @@ func _refresh_info_now() -> void:
 	_cp_bar.modulate = WARN if st.cp_cost <= st.cp_supply else BAD_COLOR
 	_fill_systems()
 	if _about:
-		_about.text = note.strip_edges()
+		_about.text = AsDesigned.note_of(d)
 		_about.visible = _about.text != ""
 	var parted := AsDesigned.split(ck.issues, _from)
 	_as_designed = parted[1]
@@ -5603,11 +5609,11 @@ func _draw_editor_now() -> void:
 	var rows := [
 		["below", ("deck %d below, shaded  (Q)" % (layer - 1)) if layer >= 0 else ("deck %d above, shaded  (E)" % (layer + 1))],
 		["above", ("deck %d above, dashed  (E)" % (layer + 1)) if layer >= 0 else ("deck %d below, dashed  (Q)" % (layer - 1))],
-		["skin", "grey hatched: auto skin, build over it"],
+		["skin", "grey stripes: auto skin, build over it"],
 		["plate", "bolted plate: armour you placed"],
 		["walk", "crew walk routes"],
 		["door", "door (Doors tool: D)"],
-		["stop", "must fix: hatched"],
+		["stop", "must fix: striped"],
 		["advice", "advice: dashed"],
 	]
 	if not interior_view:
@@ -6636,6 +6642,8 @@ func _load(n: String) -> void:
 		_refit_after_layout.call_deferred()   # the side view may have opened with it
 	var names := DesignLib.names()
 	_load_pick.selected = names.find(n)
+	if not n in names:
+		_load_pick.text = n   # a teammate's ship is not on your own list
 	_home = design_name
 	_rebuild()
 	_mark_saved()
@@ -6774,9 +6782,13 @@ func _save() -> bool:
 		return false
 	var copied := ""
 	var other := ""
+	var theirs := ""
 	if DesignLib.is_preset(d.name):
 		copied = d.name
 		d.name = DesignLib.free_name(d.name + " mk2")
+	elif DesignLib.only_theirs(d.name) and DesignLib.to_code(d) != DesignLib.to_code(DesignLib.get_design(d.name)):
+		theirs = d.name
+		d.name = DesignLib.free_name(d.name)
 	elif d.name != _home and DesignLib.has(d.name):
 		other = d.name   # another saved ship has this name: it is never written over
 		d.name = DesignLib.free_name(d.name)
@@ -6798,6 +6810,8 @@ func _save() -> bool:
 		_say("Saved as %s. Print it with T." % d.name)
 	elif not lacks.is_empty():
 		_say("Saved %s. It can't fly yet: needs %s." % [d.name, ", ".join(lacks)], true)
+	elif theirs != "":
+		_say("Saved as %s: %s stays your teammate's ship." % [d.name, theirs], true)
 	elif other != "":
 		_say("Saved as %s: you already have another ship called %s." % [d.name, other], true)
 	elif copied != "":
@@ -6962,11 +6976,61 @@ func _as_designed_test() -> Array:
 	_refresh_info_now()
 	if not "As designed: no reverse" in _checks.get_parsed_text() or _issues.any(func(it): return it.kind == "thrust_back"):
 		bad.append("a changed Dart does not say what it had from the start: %s" % _checks.get_parsed_text().left(90))
+	var said: String = AsDesigned.note_of(_design())
+	if not said.begins_with("Made from the Dart.") or "Weakness" in said or not "no reverse" in said:
+		bad.append("the card of a changed Dart says '%s'" % said)
 	cells[back[0]] = lost
 	_rebuild()
+	if AsDesigned.note_of(_design()) != str(DesignLib.get_design("Dart").note):
+		bad.append("the card of a Dart under another name says '%s'" % AsDesigned.note_of(_design()))
 	var copy: Dictionary = DesignLib.read_code(DesignLib.to_code(_design()))[0]
 	if AsDesigned.origin(copy) != "Dart" or AsDesigned.origin({"name": "x", "from": "nonsense"}) != "":
 		bad.append("a copy forgets which ship it began as (%s)" % [copy.get("from", "")])
+	# A teammate's ship: it has a card, and a changed copy leaves theirs alone.
+	copy.name = "Selftest Theirs"
+	copy.erase("note")
+	DesignLib.add_remote(copy)
+	if AsDesigned.note_of(DesignLib.get_design("Selftest Theirs")) == "":
+		bad.append("a teammate's ship has an empty card")
+	_load("Selftest Theirs")
+	var shown := _load_pick.text
+	cells.erase(back[0])
+	_rebuild()
+	var kept := _save()
+	if not kept or design_name == "Selftest Theirs" or shown != "Selftest Theirs" or not DesignLib.only_theirs("Selftest Theirs") \
+			or DesignLib.get_design("Selftest Theirs").cells.size() != DesignLib.normalize(copy).cells.size():
+		bad.append("a changed copy of a teammate's ship: saved %s as %s, the list said %s" % [kept, design_name, shown])
+	if kept and design_name != "Selftest Theirs":
+		DesignLib.delete(design_name)
+	DesignLib._remote.erase("Selftest Theirs")
+	_refresh_lists()
+	# Mirror takes the copy away too, never a different part on the other side.
+	var was_mirror := mirror
+	mirror = true
+	for n in ["Vanguard", "Citadel", "Ranger"]:
+		_load(n)
+		var had := cells.duplicate()
+		for p in had:
+			if not cells.has(p) or had[p][0] in ["armor", "hull"]:
+				continue
+			_remove(p)
+			for q in had:
+				if not cells.has(q) and had[q][0] != had[p][0] and not _auto.has(q) and not had[q][0] in ["armor", "hull"]:
+					bad.append("%s: taking out %s at %s also took %s" % [n, had[p][0], p, had[q][0]])
+					break
+			_apply_design(DesignLib.get_design(n))
+			_rebuild()
+	_load("Dart")
+	var tw := cells.keys().filter(func(q): return cells[q][0].begins_with("thruster") and _mirror_of(q, DesignLib.footprint(cells[q][0], cells[q][3])) != q and cells.has(_mirror_of(q, DesignLib.footprint(cells[q][0], cells[q][3]))))
+	if tw.is_empty():
+		bad.append("no twin thrusters on the Dart to test")
+	else:
+		var other := _mirror_of(tw[0], DesignLib.footprint(cells[tw[0]][0], cells[tw[0]][3]))
+		var same: bool = cells[other][0] == cells[tw[0]][0]
+		_remove(tw[0])
+		if same and cells.has(other) and not _auto.has(other):
+			bad.append("Mirror left the thruster's twin standing")
+	mirror = was_mirror
 	_load("Ranger")   # one that brakes well
 	design_name = "My ranger"
 	for p in cells.keys():
@@ -7860,19 +7924,39 @@ func _selftest_hidden_wave(fails: Array) -> void:
 	if tags.call("no_way_out").is_empty() or not "mine" in tags.call("no_way_out")[0].text:
 		fails.append("hidden wave: a boxed-in mine rack: %s" % [tags.call("no_way_out").map(func(it): return it.text)])
 	# A pod leaves through the roof, else the floor, else an outer long wall. With
-	# none of them free only its room looks different: CHECKS says nothing of it
-	# (vision 24 Dec: a yellow line that warns of nothing teaches to skip them).
+	# none of them free it is a red fault, as with a drone bay (28 Dec); a bay
+	# with any of them free is never named.
 	hull.call()
 	put.call("pod", Vector3i(0, 0, 3))
 	var ways := []
 	for y in [1, -1, 0]:
 		ways.append(DesignLib.pod_way(DesignLib.covered(["pod", 0, 0, 3, "", "", 0]), func(q): return _owner.has(q))[0])
+		var said: Array = tags.call("no_way_out")
+		if said.is_empty() != (ways[-1] != "none") or not said.all(func(it): return "pod" in it.text and it.sev == DesignLib.STOP and it.fix.is_empty()):
+			fails.append("pod room: its way out is %s, CHECKS says %s" % [ways[-1], said.map(func(it): return it.text)])
+		# The game says the same of the ship that flies: skin or not, closed in or open.
+		var ship = load("res://scripts/combat/combat_ship.gd").new()
+		ship.setup({"id": 95, "team": 0, "design": "x", "design_data": _design(), "pos": Vector3.ZERO})
+		if OutDrones.pod_shut(ship, ship.types.find("pod")) != (ways[-1] == "none"):
+			fails.append("pod room: the builder's way out is %s, in play it is %s" % [ways[-1], "closed" if ways[-1] != "none" else "open"])
+		ship.free()
 		if y != 0:
-			put.call("hull", Vector3i(0, y, 3))
+			for z in [3, 4]:
+				put.call("hull", Vector3i(0, y, z))
 	if ways != ["up", "down", "none"]:
 		fails.append("pod room: its ways out are %s, not up, down, none" % [ways])
-	if DesignLib.check(_design()).issues.any(func(it): return "POD" in it.tag):
-		fails.append("pod room: CHECKS warns of a pod that launches all the same")
+	# Under two plates alone its Fix takes them away again.
+	for z in [3, 4]:
+		_do_op({"op": "remove", "at": Vector3i(0, 1, z)})
+		put.call("armor", Vector3i(0, 1, z))
+	_refresh_info_now()
+	var shut := range(_issues.size()).filter(func(k): return _issues[k].kind == "no_way_out")
+	if shut.size() != 1 or not _issues[shut[0]].fix.has("clear"):
+		fails.append("pod room: no Fix for the plates over it")
+	else:
+		_fix_issue(shut[0])
+		if not tags.call("no_way_out").is_empty() or _owner.has(Vector3i(0, 1, 3)) or _owner.has(Vector3i(0, 1, 4)):
+			fails.append("pod room: the Fix leaves it closed in")
 	# The two ships that carry them stay without a fault of these.
 	for n in ["Minelayer", "Sawfish"]:
 		_apply_design(DesignLib.get_design(n))

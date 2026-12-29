@@ -316,7 +316,7 @@ const PROSPECTOR := {
 
 const RECLAIMER := {
 	"name": "Reclaimer", "category": "Farming", "size": "L",
-	"note": "Salvage barge: two mining lasers over the bridge, two collectors, lots of cargo, side shields, turrets, two Flak guns against missiles and two Big thrusters. Job: mine and clear wrecks far out. Weakness: nose and stern have no shield, it turns slowly, never sprints, and only gunners fire its two guns. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
+	"note": "Salvage barge: two mining lasers over the bridge, two collectors, lots of cargo, side shields, turrets, two Flak guns against missiles, a watch drone against boarders and two Big thrusters. Job: mine and clear wrecks far out. Weakness: nose and stern have no shield, it turns slowly, never sprints, and only gunners fire its two guns. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
 	"facings": {"-4,1,-3": "front", "3,1,-3": "front"},
 	"layers": {
 		1: [
@@ -345,8 +345,8 @@ const RECLAIMER := {
 			"+ + h h h + + + h h h + + ",
 			"# QaQah QbQbh QcQch QdQd# ",
 			"# QaQah QbQbh QcQch QdQd# ",
-			"# QeQeh h h M + O h h h # ",
-			"# QeQeh h h + + + h h h # ",
+			"# QeQeh h h M + O h 5 + # ",
+			"# QeQeh h h + + + h + + # ",
 			"Trt + h h j + h h h t + Tl",
 			"+ + + . & + + . & . + + + ",
 			". + + . . . . . . . + + . ",
@@ -398,7 +398,7 @@ const PATHFINDER := {
 
 const WATCHTOWER := {
 	"name": "Watchtower", "category": "Scouting", "size": "L",
-	"note": "Crew scout: deep scanner and scanner, one huge long-range missile, side shields. Job: sees the fight first. Weakness: nose and stern have no shield, and light guns up close. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
+	"note": "Crew scout: deep scanner and scanner, one huge long-range missile, side shields. Job: sees the fight first. Weakness: nose and stern have no shield, and light guns up close; jump away while a frigate killer is still far off. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
 	"facings": {"-1,1,-3": "front", "-3,1,3": "left", "3,1,3": "right"},
 	"layers": {
 		1: [
@@ -424,16 +424,16 @@ const WATCHTOWER := {
 			". . . . . # Z + + # . . . . . ",
 			". . . . . # + + + # . . . . . ",
 			". . . . . # + + + # . . . . . ",
-			". . . . Tb# Y h h # Tb. . . . ",
-			". . . Lp+ i h h h h + Lp. . . ",
-			". . . + h h Wt+ + h h + . . . ",
-			"Sl+ # # h h + + + h h # # Sr+ ",
-			"+ + h h h R + h QbQbh h h + + ",
+			". . . . Tb# Y h h h Tb. . . . ",
+			". . . Lp+ i # # # h + Lp. . . ",
+			". . . + h h QcQcQch h + . . . ",
+			"Sl+ # # h h QcQcQch h # # Sr+ ",
+			"+ + h h h M + h QbQbh h h + + ",
 			"+ + # # h + + h QbQbh # # + + ",
 			". T . # h m h h h h O # . T . ",
-			". + . # QaQaQaQah h + # . + . ",
-			". . . TrQaQaQaQah M + Tl. . . ",
-			". . . + QaQaQaQah + + + . . . ",
+			". + . # h h # # # h + # . + . ",
+			". . . Trh Wt+ + h R + Tl. . . ",
+			". . . + h + + + h + + + . . . ",
 			". . . T h j + h h h h T . . . ",
 			". . . + . + + . . ~ . + . . . ",
 		],
@@ -513,7 +513,7 @@ const REDOUBT := {
 
 const CITADEL := {
 	"name": "Citadel", "category": "Defensive", "size": "L",
-	"note": "Fortress: two reactors, three shields, heavy armour, cannons on top and two lasers below the bow, a bridge deep inside, a big control room where one player fires every gun linked to it while somebody flies, and watch drones against boarders. Job: holds a point nobody can take. Weakness: slow, and the stern has no shield: armour alone holds shots off the bridge there. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
+	"note": "Fortress: three shields, heavy armour, cannons on top and two lasers below the bow, a bridge deep inside, a big control room where one player fires every gun linked to it while somebody flies. Job: holds a point. Weakness: slow, and the stern has no shield: armour alone holds shots off the bridge there. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
 	"facings": {"-1,-1,-3": "front", "-5,1,-1": "front", "1,-1,-3": "front", "3,1,-1": "front"},
 	"more_doors": [[-4, 0, -2, 0], [-1, 0, -3, 0]],
 	"layers": {
@@ -523,9 +523,9 @@ const CITADEL := {
 			". . . . . lp. lp. . . . . ",
 			". . . . . . . . . . . . . ",
 			". . . . . . . . . . . . . ",
-			". g1+ + . . . . . g1+ + . ",
-			". + + + . . . . . + + + . ",
-			". + + + . . . . . + + + . ",
+			". g1+ + . . . . . C1+ . . ",
+			". + + + . . . . . + + . . ",
+			". + + + . . . . . . . . . ",
 			". . . . # # # . . . . . . ",
 			". . . . # # # . . . . . . ",
 			". . . . . . . . . . . . . ",
@@ -539,11 +539,11 @@ const CITADEL := {
 			". ~ + $ + + h QbQbh + # . ",
 			"D h h + + + h h h h h h D ",
 			"# h h + + + Sf+ h i # h # ",
-			"Sl+ h R + # + + h R + Sr+ ",
-			"+ + h + + h + + h + + + + ",
+			"Sl+ h R + # + + h QdQdSr+ ",
+			"+ + h + + h + + h QdQd+ + ",
 			"+ + h h h h h h h h h + + ",
-			"# 5 + m Wt+ + h h h i h # ",
-			"# + + h + + + h h h h h # ",
+			"# QeQem Wt+ + h h h i h # ",
+			"# QeQeh + + + h h h h h # ",
 			"# h QaQaQaQah h h M + h # ",
 			"# h QaQaQaQam h h + + h # ",
 			"TrT T h # # # j + h T T Tl",

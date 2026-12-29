@@ -44,6 +44,12 @@ func _ready() -> void:
 		# -- --offline --spectate --weapons-test --galaxy --seed=3: the
 		# system-local cases only (space-local guard "missile_cross").
 		await _galaxy_cases()
+	elif "--only-depth" in OS.get_cmdline_user_args():
+		await _depth_check()
+	elif "--only-holds" in OS.get_cmdline_user_args():
+		await _holds_check()
+	elif "--only-point" in OS.get_cmdline_user_args():
+		await _point_check()
 	else:
 		await _run()
 	print("WEAPONS TEST %s" % ("PASS" if fails.is_empty() else "FAIL"))
@@ -718,6 +724,9 @@ func _run() -> void:
 	_check(not ks.cell_return() and ks.reactor_store <= hold, "a full store refuses it (the crew keeps it)")
 	await _boost_checks()
 	await _crew_note_check()
+	await _depth_check()
+	await _holds_check()
+	await _point_check()
 	_check(ks.part_groups().size() == 1, "what is left holds together")
 
 	# --- Strange warhead: erases the ship it reaches, leaves a strangelet cloud.
@@ -1135,6 +1144,129 @@ func _nebula_cases() -> void:
 	g.place(a, sys, out1 + dir * 900.0)
 	await _frames(60)
 	_check(ph.nebula_at(a.global_position, sys) == "" and BotBrain.sees(b, a, arena), "outside the nebula a bot sees a ship 900 m away")
+
+
+## DEEP (scripts/combat/part_depth.gd): a frigate's bridge is, from every side;
+## guns, engines and a corvette's cockpit never are.
+func _depth_check() -> void:
+	const SIDES := [Vector3.UP, Vector3.DOWN, Vector3.LEFT, Vector3.RIGHT, Vector3.FORWARD, Vector3.BACK]
+	var bad := []
+	var shares := []
+	for name in ["Ranger", "Lancer", "Halberdier", "Vanguard", "Citadel"]:
+		var id: int = arena._next_ship_id
+		arena._next_ship_id += 1
+		arena._spawner.spawn({"id": id, "team": 0, "design": name, "design_data": DesignLib.get_design(name), "slot": 0, "pos": Vector3(0, 1900, 0), "yaw": 0.0})
+		await _frames(2)
+		var s = arena.ships[id]
+		var t0 := Time.get_ticks_usec()
+		var n := 0
+		for i in s.types.size():
+			var f: String = Defs.family(s.types[i])
+			if not f in ["helm", "bridge", "command", "laser", "cannon", "rocket", "thruster"]:
+				continue
+			n += 1
+			var from := SIDES.filter(func(d): return PartDepth.deep(s, i, s.global_transform * (d * 300.0))).size()
+			var brain: bool = f in ["helm", "bridge", "command"]
+			if brain:
+				shares.append("%s %d %%" % [name, roundi(PartDepth.share(s, i) * 100)])
+			if from > 0 and not brain or brain and (from > 0) != (name in ["Vanguard", "Citadel"]) or name == "Citadel" and brain and from < 6:
+				bad.append("%s %s from %d sides, share %d %%" % [name, s.types[i], from, roundi(PartDepth.share(s, i) * 100)])
+		print("  %s: %.1f ms a part" % [name, (Time.get_ticks_usec() - t0) / 1000.0 / n])
+		if name == "Citadel":   # its armour shot off, the bridge is not deep any more
+			var b: int = range(s.types.size()).filter(func(i): return Defs.family(s.types[i]) in ["bridge", "command"])[0]
+			for i in s.types.size():
+				if i != b and Defs.family(s.types[i]) in ["hull", "armor", "control", "reactor", "shield", "cargo"]:
+					s.hp[i] = 0.0
+			if PartDepth.deep(s, b, s.global_transform * Vector3(0, 0, -300)):
+				bad.append("Citadel's bridge still deep with its hull gone")
+		s.alive = false
+		arena.ships.erase(id)
+		s.queue_free()
+	_check(bad.is_empty(), "DEEP: a frigate's bridge, no gun, engine or corvette's cockpit (%s; wrong: %s)" % [", ".join(shares), bad])
+
+
+## SHIELD HOLDS (scripts/combat/shield_holds.gd): the word comes when most of a
+## ship's damage has long ended on one side's shield; not in the first seconds,
+## not for a teammate, not once the hull takes more, not after a pause.
+func _holds_check() -> void:
+	var id: int = arena._next_ship_id
+	arena._next_ship_id += 1
+	arena._spawner.spawn({"id": id, "team": 0, "design": "Outpost", "design_data": Outpost.design(), "slot": 0, "pos": Vector3(0, 3400, 0), "yaw": 0.0})
+	await _frames(2)
+	var op = arena.ships[id]
+	var front := range(op.shield_mods.size()).filter(func(a): return op.arc_dir(a).is_equal_approx(Vector3.FORWARD))
+	_check(not front.is_empty(), "the Outpost has a shield at its front")
+	var shoot := func(by: int, kind: int, dmg: float) -> void:
+		arena._impact(op.to_global(Vector3(12, 5, -80)), kind, by, 1, "helm", id, 0, dmg, false, "laser")
+	for k in 8:
+		shoot.call(901, arena.IMPACT_SHIELD, 60.0)
+		shoot.call(901, arena.IMPACT_HULL, 30.0)
+	_check(ShieldHolds.side(901, op) == -1, "the first shells on a full shield say nothing")
+	op.get_meta("shield_holds", {}).get(901, {})["since"] = Defs.game_time() - ShieldHolds.SPAN
+	_check(ShieldHolds.side(901, op) in front, "most of 20 s of fire on the front shield: it holds (%d of %s)" % [ShieldHolds.side(901, op), front])
+	_check(ShieldHolds.side(902, op) == -1, "a teammate who does not shoot at it is told nothing")
+	shoot.call(901, arena.IMPACT_HULL, 200.0)
+	_check(ShieldHolds.side(901, op) in front, "a word that stands does not flicker away at once")
+	shoot.call(901, arena.IMPACT_HULL, 700.0)
+	_check(ShieldHolds.side(901, op) == -1, "the hull takes more: it no longer holds")
+	for h in op.get_meta("shield_holds", {}).get(901, {}).get("hits", []):
+		h[0] -= ShieldHolds.SPAN + 1.0
+	shoot.call(901, arena.IMPACT_SHIELD, 100.0)
+	_check(ShieldHolds.side(901, op) in front, "what lies longer back than 20 s no longer counts")
+	op.get_meta("shield_holds", {}).get(901, {})["last"] = Defs.game_time() - ShieldHolds.REST - 1.0
+	shoot.call(901, arena.IMPACT_SHIELD, 100.0)
+	_check(ShieldHolds.side(901, op) == -1, "after a pause the first shells say nothing again")
+	op.alive = false
+	arena.ships.erase(id)
+	op.queue_free()
+
+
+## A shot goes to the part a person points at, on a target that moves too; a
+## marked part comes first; hired hands and bots get the ship's middle; a shot
+## far beside the target stays where it is aimed.
+func _point_check() -> void:
+	var two := []
+	for k in 2:
+		var name: String = ["Vanguard", "Lancer"][k]
+		two.append(arena._next_ship_id)
+		arena._next_ship_id += 1
+		arena._spawner.spawn({"id": two[k], "team": k, "design": name, "design_data": DesignLib.get_design(name), "slot": 0, "pos": Vector3(0, 1500, -300.0 * k), "yaw": 0.0})
+	var me = arena.ships[two[0]]
+	var foe = arena.ships[two[1]]
+	await _frames(3)
+	_occupy(me, "helm")
+	me.target_id = foe.ship_id
+	me.target_module = -1
+	var laser: Dictionary = Defs.WEAPONS.laser
+	var from: Vector3 = me.global_position
+	var wrong := []
+	for drift: Vector3 in [Vector3.ZERO, Vector3(0, 60, 0)]:
+		foe.velocity = me.velocity + drift
+		var lead: Vector3 = drift * (from.distance_to(foe.global_position) / Clarity.speed(laser))
+		for i in foe.cells.size():
+			var at: Vector3 = foe.global_transform * foe.cell_pos(i)
+			for ahead: bool in [false, true]:   # some point at the ship, some ahead of it
+				var got: Vector3 = me._assist((at + (lead if ahead else Vector3.ZERO) - from).normalized(), from, laser, Defs.AIM_ASSIST, arena, "", true)
+				# Parts behind one another lie on one line: any of them is right.
+				var on: Vector3 = from + got * from.distance_to(at + lead) - lead
+				if on.distance_to(at) > foe.CELL * 0.75:
+					wrong.append([i, drift.y, ahead, snappedf(on.distance_to(at), 0.1)])
+	_check(wrong.is_empty(), "a person's shot goes to the part they point at (not: %s)" % [wrong.slice(0, 5)])
+	foe.velocity = me.velocity
+	var far: int = range(foe.cells.size()).reduce(func(a, b): return a if foe.cell_pos(a).length() > foe.cell_pos(b).length() else b)
+	var to_far: Vector3 = (foe.global_transform * foe.cell_pos(far) - from).normalized()
+	var middle: Vector3 = (foe.global_position - from).normalized()
+	_check(me._assist(to_far, from, laser, Defs.AIM_ASSIST, arena).angle_to(middle) < 0.001 and to_far.angle_to(middle) > 0.01, "hired hands and bots still shoot at the ship's middle")
+	me.target_module = far
+	_check(me._assist(middle, from, laser, Defs.AIM_ASSIST, arena, "", true).angle_to(to_far) < 0.001, "a marked part comes before the one pointed at")
+	me.target_module = -1
+	var beside := middle.rotated(Vector3.UP, 0.6)
+	_check(me._assist(beside, from, laser, Defs.AIM_ASSIST, arena, "", true).angle_to(beside) < 0.001, "a shot far beside the target stays where it is aimed")
+	_check(me.person_aims("helm", arena) and not me.person_aims("gun4", arena), "only a seat with a person in it gets the part they point at")
+	for s in [me, foe]:
+		s.alive = false
+		arena.ships.erase(s.ship_id)
+		s.queue_free()
 
 
 ## A crewed preset flown alone says WHY parts are off and what turns them on

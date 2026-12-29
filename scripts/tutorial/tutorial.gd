@@ -13,6 +13,7 @@ extends Node
 
 const Hud := preload("res://scripts/tutorial/tutor_hud.gd")
 const HazardMap := preload("res://scripts/tutorial/hazard_map.gd")
+const FirstMap := preload("res://scripts/tutorial/first_map.gd")
 const SAVE := "user://tutorial.cfg"
 const SEED := 4242
 ## Lobby settings the galaxy generator reads (a course with its own seed drops them).
@@ -43,12 +44,12 @@ const RESPAWN_LINE := "Shot down? You respawn in a medbay, a clone cockpit or at
 ## QA r15: the list must not promise less than a drill takes).
 const COURSES := [
 	{"id": "flying", "title": "FLYING AND FIGHTING", "prefix": 4,
-		"blurb": "Steer with the mouse, speed and stop, lock on, circle a target, fire, boost, and strike when a lone pirate leaves its helm.",
-		"done": "You can steer, stop, lock on, circle a target to its weak side, boost and fire. Next: TRAVEL.",
+		"blurb": "Steer with the mouse, speed and stop, lock on, circle a target, fire, boost, strike when a lone pirate leaves its helm, and leave a fight you are losing.",
+		"done": "You can steer, stop, lock on, circle a target to its weak side, boost, fire, and leave in time. Next: TRAVEL.",
 		"acts": [{"id": "drill_flying", "title": "FLYING AND FIGHTING", "script": "res://scripts/tutorial/drill_flying.gd"}],
 		"length": "4 min",
 		"sheet": {"sub": "everything about flying your ship and fighting from the cockpit",
-			"foot": "Also: {SLIDE} slide sideways, locked on they roll. {U} is free roll: loops and rolls, {U} again levels out.",
+			"foot": "Losing? Leave when your first system breaks, with fuel in the tank: hold {jump}, with {S} and {cruise}. Inside 300 m their tractor holds you. Then it is too late. Also: {SLIDE} slide sideways, locked on they roll. {U} is free roll: loops and rolls, {U} again levels out.",
 			"cards": [
 				["SPEED AND STOP", "{W} speeds up, {S} brakes. Ships drift on when you let go: brake with {S} to stop.", "speed"],
 				["STEER", "Drag the {MOUSE} the way you want to turn and hold it there. Back to the middle stops the turn. To climb, point the nose up and fly; {Q} {E} only drift up / down slowly.", "turn"],
@@ -67,7 +68,7 @@ const COURSES := [
 				["CRUISE", "Point your nose first, then hold {W} and {cruise}: fast travel inside a system. Cruise turns wide and won't start in a fight.", "cruise"],
 				["SLOW DOWN", "Let go of {cruise} early: cruise ends a few seconds later. {S} brakes.", "arrive"],
 				["JUMP GATES", "Near a gate, tap {jump} to jump to the next system. It charges a few seconds; tap again to cancel.", "jump"],
-				["EMERGENCY JUMP", "Anywhere else, hold {jump}: it takes 25 s and goes toward the gate your nose points at. Tap {jump} to cancel; a hit on your jump drive stops it too.", "cancel"],
+				["EMERGENCY JUMP", "Anywhere else, hold {jump}: it goes toward the gate your nose points at. With jump fuel it takes 25 s, without 60 s. Tap {jump} to cancel; a hit on your jump drive stops it too.", "cancel"],
 			]}},
 	{"id": "power", "title": "POWER AND SUPPLY", "prefix": 4,
 		"blurb": "Run a battery flat, fetch a new one from the reactor, plug it in, carry shells from storage to the cannon.",
@@ -190,7 +191,7 @@ const COURSES := [
 		"sheet": {"sub": "earning materials and money",
 			"cards": [
 				["THE ROCK", "Fly close to a rock and stop: the mining laser reaches 150 m.", "stop"],
-				["THE LASER", "Nose on the rock, {N} turns the mining laser on. Loose ore floats free.", "laser"],
+				["THE LASER", "Nose on the rock, {N} turns the mining laser on. Loose ore floats free. Aimed by hand from a control room it cuts faster.", "laser"],
 				["THE COLLECTOR", "Ore near your ship is pulled aboard into storage: one kind per room.", "collect"],
 				["DOCKING", "Fly into a station's ring and stop: you're docked. Jobs you finished pay out.", "dock"],
 				["TRADING", "{Y} opens the station panel: sell ore, buy what's cheap here. {Y} closes it.", "trade"],
@@ -203,7 +204,7 @@ const COURSES := [
 		"length": "5 min",
 		"sheet": {"sub": "what you play for",
 			"cards": [
-				["YOUR OUTPOST", "Your team's base: repairs ships close by, keeps spare ships, and holds your Core in its vault.", "outpost"],
+				["YOUR OUTPOST", "Your team's base: repairs ships close by, keeps spare ships, and holds your Core in its vault.[?lookout Docked there, {Y}, page Your base, sells a Lookout: it tells your team when raiders come.]", "outpost"],
 				["THE CORE", "A loose Core is marked in space and on every map. Touch it to take it aboard and fly it to your Outpost. It slows the ship carrying it.", "loose"],
 				["THE VAULT", "Every Outpost keeps its Core in a vault. Break an enemy vault: their Core drops loose. Or board, hold {use} at it for 5 s and carry it off.", "vault"],
 				["TAKING THEIRS", "Bring their Core to your Outpost: they get 5 minutes to take it back, or they're out. " + RESPAWN_LINE, "steal"],
@@ -223,18 +224,23 @@ const COURSES := [
 				["CARRY IT OUT", "Walk to an outer room or a hole with your ship within 150 m: the Core goes aboard. Then home.", "carry"],
 				["BACK IT GOES", "If the carrier falls, or leaves with no ship near, their Core is back in the vault.", "back"],
 			]}},
+	{"id": "first", "title": "FIRST MATCH", "prefix": 4, "whole": true, "galaxy": FirstMap.RECIPE,
+		"blurb": "A short whole match, one goal after another, to its win. Best after FLYING, TRAVEL, MINING and THE VAULT.",
+		"done": "You played a whole match and won it. Next: a real one, with friends or alone.",
+		"acts": [{"id": "drill_first", "title": "FIRST MATCH", "script": "res://scripts/tutorial/drill_first.gd"}],
+		"length": "20 min"},
 	{"id": "gunnery", "title": "GUNNERY", "prefix": 4,
 		"blurb": "Man a cannon turret: aim, fire, lock a moving target and lead it, zoom, gun view and target window.",
 		"done": "You can aim a turret, fire, lock a target and lead it. Next: BEAMS.",
 		"acts": [{"id": "drill_gunnery", "title": "GUNNERY", "script": "res://scripts/tutorial/drill_gunnery.gd"}],
-		"length": "1 min",
+		"length": "2 min",
 		"sheet": {"sub": "manning a gun station: everything the gunner does",
 			"cards": [
 				["AIM", "Move the {MOUSE}: the gun turns with it. The dashed edge is as far as it turns; past it the sight says OUT OF ARC and which way the pilot should turn.", "aim"],
 				["FIRE", "{CLICK}, or hold it to fire each volley as soon as it's charged. The bar shows the charge.", "fire"],
 				["LEAD", "{T} locks the nearest enemy and marks where to aim: shells take time to fly.", "lock"],
 				["ZOOM", "Hold {RIGHT CLICK} to zoom in on far targets.", "zoom"],
-				["TWO VIEWS", "{Z} swaps gun view (aim where the gun points) and target window (the enemy up close). There {RIGHT CLICK} marks a part: shots go to it, else to the middle.", "view"],
+				["TWO VIEWS", "{Z} swaps gun view (aim where the gun points) and target window (the enemy up close). Shots go to the part you point at. {RIGHT CLICK} in the window marks one: they all go to it.", "view"],
 				["BREAK IT", "Hold {CLICK} with the crosshair on the lead mark until the drone breaks apart.", "kill"],
 			]}},
 	{"id": "beams", "title": "BEAMS", "prefix": 4,
@@ -400,6 +406,16 @@ const COURSES := [
 	{"id": "fixship", "title": "FIX THIS SHIP", "builder": "fix",
 		"blurb": "Repair a broken Ranger with the checks list, then fly it. Plays in the builder.",
 		"length": "3 min"},
+	# A sheet without a drill: goal 3 of FIRST MATCH opens it.
+	{"id": "yard", "title": "THE YARD",
+		"blurb": "Your Outpost prints ships for the whole team, paid with your ore.",
+		"sheet": {"sub": "how your team gets another ship",
+			"cards": [
+				["AT YOUR OUTPOST", "Stop beside it: you dock, and your ore goes into the team's store. Printing is paid from there.", "dock"],
+				["PICK AND PRINT", "{Y} opens the yard. Pick a ship: at the right stands what it costs. Then press PRINT.", "pick"],
+				["WAIT", "The yard builds while you fly. A line under the globe says how long it still takes.", "wait"],
+				["TAKE IT", "{Y} again, then \"Join Ranger as PILOT\": you sit in its cockpit.", "take"],
+			]}},
 	# A sheet without a drill; not listed while its parts are hidden ("needs").
 	{"id": "fabricator", "title": "FABRICATOR", "needs": ["fabricator"], "whole": true,
 		"blurb": "A room that turns rare matter into armour plates, dense shells and warheads.",
@@ -618,10 +634,14 @@ func _ready() -> void:
 	hud = Hud.new()
 	hud.tut = self
 	var layer := CanvasLayer.new()
+	_layer = layer
 	layer.layer = 45   # above the game HUD (markers never hide under panels), below the trade panel
 	add_child(layer)
 	layer.add_child(hud)
 	_begin.call_deferred()
+
+
+var _layer: CanvasLayer
 
 
 func _begin() -> void:
@@ -664,7 +684,7 @@ func _next_act(i: int) -> void:
 
 ## Safe = nothing of yours dies (always, until free play).
 func safe() -> bool:
-	return not free_play
+	return not free_play and not (lesson != null and lesson.has_method("real_danger") and lesson.real_danger())
 
 
 ## A drill about respawning or boarding runs the match's own stations.
@@ -675,6 +695,8 @@ func real_respawns() -> bool:
 func seat_input(s: Node, seat: String) -> bool:
 	# While you learn, the other team's ships wait at home (they start playing
 	# with free play); pirates (team 8) are the lesson's own.
+	if lesson != null and lesson.has_method("lets_fly") and lesson.lets_fly(s):
+		return false
 	if not free_play and s.team != 0 and s.team < 8 and not s.design.get("base", false):
 		s.inputs[seat] = {}
 		return true
@@ -703,6 +725,8 @@ func _next() -> void:
 		_next_act(act + 1)
 		return
 	var st := step()
+	if st.get("over", false):   # the card stands over the match's own end page (layer 80)
+		_layer.layer = 81
 	if st.has("enter"):
 		(st.enter as Callable).call()
 	_entered = true
@@ -864,6 +888,12 @@ func _autoplay() -> void:
 	var fails := []
 	# Guard: no plate sends you to the cockpit while the lesson keeps you on foot.
 	get_tree().process_frame.connect(func():
+		# Guard: at a gun, the lesson holds the ship still: no NOBODY FLIES over it.
+		if step_i >= 0 and step_i < steps.size() and safe() and not lessons.is_empty() and lessons[0].ctl() != null and lessons[0].ctl().walk_hud.nobody:
+			var plate := "%s/%s NOBODY FLIES at a gun" % [acts[act].id, step().get("id", "?")]
+			if lessons[0].seated() and not plate in fails:
+				print("[tutorial] FAIL " + plate)
+				fails.append(plate)
 		if step_i < 0 or step_i >= steps.size() or not "job_seat" in step().get("quiet", []) or lessons.is_empty() or lessons[0].ctl() == null:
 			return
 		var said := "%s/%s told to go to the cockpit" % [acts[act].id, step().get("id", "?")]
@@ -895,10 +925,20 @@ func _autoplay() -> void:
 			print("[tutorial] two arrows at %s %s" % [acts[a].id, st.get("id", "?")])
 			if str(course.get("id", "")) in ["crew", "eva"]:
 				fails.append("%s/%s two arrows" % [acts[a].id, st.get("id", "?")])
+		# Guard (vision 28 Dec): an arrow never lies on its own words, nor the
+		# words on your ship.
+		if hud and hud.words_fault() != "":
+			print("[tutorial] marker words %s at %s %s" % [hud.words_fault(), acts[a].id, st.get("id", "?")])
+			if str(course.get("id", "")) == "first":
+				fails.append("%s/%s marker words covered" % [acts[a].id, st.get("id", "?")])
 		# Guard: the instruction card covers nothing. (Looked at twice: on the
 		# frame it moves, the HUD still knows its old place.)
 		if hud and hud.card_fault() != "":
 			await get_tree().create_timer(0.3).timeout
+			for _k in 24:   # it fits itself over some pictures (TutorHud._to_side), and a test machine draws few
+				if hud.card_fault() == "":
+					break
+				await get_tree().process_frame
 			if hud.card_fault() != "":
 				print("[tutorial] card %s at %s %s" % [hud.card_fault(), acts[a].id, st.get("id", "?")])
 				fails.append("%s/%s card covers" % [acts[a].id, st.get("id", "?")])

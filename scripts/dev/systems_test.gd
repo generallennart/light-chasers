@@ -1053,6 +1053,155 @@ func _pod_lesson() -> void:
 	await _clear()
 
 
+## FIRST MATCH: its own galaxy is one the game takes, with one gate from home to
+## home; every goal opens a sheet that is there; a real match has no goals (G 9
+## Dec); and whoever climbed into an enemy base by a hole can climb out by it.
+func _first_match() -> void:
+	var tut := load("res://scripts/tutorial/tutorial.gd")
+	var drill := load("res://scripts/tutorial/drill_first.gd")
+	_check(arena.tutorial == null, "FIRST MATCH: a real match has no goals")
+	var got: Array = GalaxyLib.clean(load("res://scripts/tutorial/first_map.gd").RECIPE)
+	_check(got[1] == "" and [0, 1] in got[0].lanes and got[0].homes == [0, 1], "FIRST MATCH: its galaxy, one gate from home to home %s" % got[1])
+	_check(tut.COURSES.any(func(c): return str(c.id) == "first"), "FIRST MATCH is in the list of lessons")
+	var code := FileAccess.get_file_as_string("res://scripts/tutorial/drill_first.gd")
+	var ids := RegEx.create_from_string('"glance": "([^\"]+)"').search_all(code).map(func(m): return m.get_string(1))
+	Clarity.name_said("YOUR OUTPOST", Vector3(0, 0, 9000))
+	_check(Clarity.is_named("YOUR OUTPOST", Vector3(0, 40, 9000)) and not Clarity.is_named("YOUR OUTPOST", Vector3.ZERO) and not Clarity.is_named("JUMP GATE", Vector3(0, 0, 9000)), "a place the HUD names is not named again by a lesson, another one is")
+	var hud_named = load("res://scripts/tutorial/tutor_hud.gd")
+	# One count: the goal's number in its words is the one at the card's head.
+	var goal_steps := [{"text": "A match."}, {"text": "**#n  Fill** it."}, {"text": "**#n  Fly** home."}, {"text": "You won."}]
+	_check(range(4).map(func(k): return hud_named.with_count(goal_steps, k, 4)) == [["", "A match."], ["1 / 2", "**1  Fill** it."], ["2 / 2", "**2  Fly** home."], ["", "You won."]]
+		and hud_named.with_count([{"text": "One."}, {"text": "Two."}], 1, 2)[0] == "2 / 2", "a goal's number in the words is the one at the card's head")
+	_check(FileAccess.get_file_as_string("res://scripts/tutorial/drill_first.gd").count("\"**#n  ") == 8, "FIRST MATCH numbers its eight goals from that count")
+	# A goal shows only the cards it needs; THE YARD spells the yard page's own words.
+	_check(GlanceSheet.course_by_id("mining:stop,laser,collect").sheet.cards.size() == 3 and GlanceSheet.course_by_id("yard:dock").sheet.cards.size() == 1
+		and GlanceSheet.course_by_id("mining").sheet.cards.size() == 6, "a goal of FIRST MATCH shows only the cards of a sheet that it needs")
+	var yard_words := str(GlanceSheet.course_by_id("yard").sheet.cards)
+	var yard_page := FileAccess.get_file_as_string("res://scripts/economy/shipyard_panel.gd")
+	_check("Join Ranger as %s" % DesignLib.SEAT_NAMES.helm in yard_words and "\"Join %s as %s\"" in yard_page and "PRINT" in yard_words, "THE YARD spells the buttons as the yard's page does")
+	# A number and its unit stay on one line, in every card of every lesson.
+	var nb := String.chr(0xa0)
+	_check(GlanceSheet.keep_units("Inside 300 m their 2 guns, 25 s, 5.6 km. 3 ships") == "Inside 300%sm their 2 guns, 25%ss, 5.6%skm. 3 ships" % [nb, nb, nb], "a number and its unit never part on a lesson's card")
+	var card_hud: Control = hud_named.new()
+	card_hud._line = HFlowContainer.new()
+	card_hud._fill_line("Inside 300 m their tractor **waits 5 s** here")
+	var said: Array = card_hud._line.get_children().map(func(c): return c.text)
+	_check(said == ["Inside", "300%sm" % nb, "their", "tractor", "waits", "5%ss" % nb, "here"], "the card lays number and unit as one word: %s" % [said])
+	card_hud._line.free()
+	card_hud.free()
+	# A lesson's card never covers INCOMING or the aim ring, however long its text.
+	var keeps: Array[Rect2] = [Rect2(430, 148, 420, 62), Rect2(585, 238, 110, 110)]
+	var side_bad := []
+	for vp: Vector2 in [Vector2(1280, 720), Vector2(1152, 720), Vector2(1706, 720)]:
+		var shift := Vector2((vp.x - 1280.0) * 0.5, 0)
+		var here: Array[Rect2] = []
+		for b in keeps:
+			here.append(Rect2(b.position + shift, b.size))
+		for h in range(100, 480, 20):
+			for y: float in [160.0, 296.0]:
+				var c: Rect2 = hud_named.side_rect(vp, y, h, 0.72 if h * 1.0 > vp.y - 84.0 - y else 1.0, here)
+				if not c.has_area() or hud_named.covers(c, here) or c.end.y > vp.y - 84.0 + 1.0 or c.end.x > vp.x:
+					side_bad.append([vp, h, y, c])
+	_check(side_bad.is_empty() and hud_named.covers(Rect2(330, 14, 540, 248), keeps) and not hud_named.covers(Rect2(330, 14, 540, 124), keeps), "a lesson's card stands clear of INCOMING and the aim ring at every length: %s" % [side_bad.slice(0, 3)])
+	var sign_words := Rect2(484, 284, 32, 32).merge(Rect2(400, 340, 200, 21))
+	_check(hud_named.goal_at(sign_words, Vector2(500, 300)) and not hud_named.goal_at(sign_words, Vector2(620, 300)), "a lesson's marker joins the HUD's goal mark on the same place")
+	Clarity.name_said("YOUR OUTPOST via Arlen · gate · JUMP GATE", Vector3(500, 0, 0))
+	_check(Clarity.is_named("JUMP GATE", Vector3(500, 0, 0)), "the gate a goal line leads through is not named again")
+	var way_code: String = load("res://scripts/galaxy/galaxy_hud.gd").source_code.get_slice("func _waypoint(", 1).get_slice("\nfunc ", 0)
+	_check(way_code.count("_way_text(") == way_code.count("_way_named(") and "_way_named(" in way_code, "a goal line counts as naming its place where its words are drawn, and only there")
+	_check(hud_named.one_spot(Vector3(8, 0, -443), Vector3(0, 0, -495), Vector3.ZERO) and not hud_named.one_spot(Vector3(80, 0, -443), Vector3(0, 0, -495), Vector3.ZERO), "two rocks in one line get one name and one distance, two apart keep theirs")
+	var foot := str(GlanceSheet.course_by_id("flying").sheet.foot)
+	# How long an emergency jump takes: with jump fuel, and without (vision, 29 Dec).
+	var jump_words := ["%d s" % int(Defs.EMERGENCY_CHARGE), "%d s" % int(Defs.JUMP_CHARGE_NO_FUEL)]
+	for said_by: String in [str(GlanceSheet.course_by_id("travel:cancel").sheet.cards), FileAccess.get_file_as_string("res://scripts/tutorial/drill_travel.gd").get_slice("It jumps toward the gate", 1).get_slice("\n", 0)]:
+		_check(jump_words.all(func(w): return w in said_by) and "jump fuel" in said_by, "an emergency jump is never promised in 25 s to a dry ship: %s" % said_by)
+	# The F1 help says how to leave a lost fight in the same words.
+	var leave_steps: Array = FileAccess.get_file_as_string("res://scripts/tutorial/drill_flying.gd").split("\n")
+	var leave_line := ""
+	for l: String in leave_steps:
+		if "**Losing?** Leave" in l:
+			leave_line = l
+	var help_says := " ".join(KeyWords.leave_words())
+	for w: Array in [["{JUMP}", Keybinds.label("jump").to_upper()], ["{S}", KeyWords._caps("S")], ["{CRUISE}", Keybinds.label("cruise").to_upper()], ["%d m", "%d m" % int(Defs.WEAPONS.tractor.range)], ["**", ""]]:
+		leave_line = leave_line.replace(w[0], w[1])
+	_check(help_says in leave_line, "the lesson and the F1 help say how to leave a fight in the same words: %s | %s" % [help_says, leave_line.strip_edges()])
+	_check("Inside %d m their tractor" % int(Defs.WEAPONS.tractor.range) in foot, "FLYING AND FIGHTING: the sheet names the tractor's true reach")
+	var says := [495.0, 999.7, 5631.0, 9960.0, 172456.0].map(func(d): return Clarity.metres(d))
+	_check(says == ["495 m", "1.0 km", "5.6 km", "10.0 km", "172.5 km"], "a far place reads in km: %s" % [says])
+	var hud_code := load("res://scripts/tutorial/tutor_hud.gd")
+	var on_it := []
+	for k in 48:
+		var dir := Vector2.from_angle(TAU * k / 48.0)
+		for w: float in [40.0, 160.0, 320.0]:
+			var box: Rect2 = hud_code.edge_words(Vector2(600, 400), dir, Vector2(w, 24))
+			if box.intersects(Rect2(582, 382, 36, 36)) or (box.get_center() - Vector2(600, 400)).dot(dir) > 0.0:
+				on_it.append([k, w])
+	_check(on_it.is_empty(), "a lesson's edge arrow never lies on its own words: %s" % [on_it])
+	# A lesson's ship made from a real one lacks what would spoil the lesson, also
+	# when that ship is drawn anew (29 Dec: DISRUPT's gunner had a heavy laser).
+	for lesson_ship: Array in [["DISRUPT", load("res://scripts/tutorial/drill_disrupt.gd").ionizer(), "gun1", ["ion"]], ["GETTING ACROSS", load("res://scripts/tutorial/drill_pod.gd").wasp(), "gun1", ["laser_m"]]]:
+		var plan: Dictionary = DesignLib.normalize(lesson_ship[1])
+		var ship: Node = _spawn_design(0, str(lesson_ship[0]), plan, Vector3(0, 900, 0), 0.0)
+		await _frames(1)
+		var has: Array = range(ship.types.size()).filter(func(k): return ship.seat_of[k] == lesson_ship[2] and Defs.MODULES.get(ship.types[k], {}).has("weapon")).map(func(k): return ship.types[k])
+		_check(has == lesson_ship[3], "%s: at %s stands only what the lesson needs: %s" % [lesson_ship[0], lesson_ship[2], has])
+	# QA's round with a clock (29 Dec): the load buys the fighter, nobody is told
+	# there that the team is too small, and a goal's page is short.
+	var price: Dictionary = EconDefs.design_cost(DesignLib.flying(DesignLib.get_design(drill.FIGHTER)))
+	var bank: float = drill.short_of(price, 160.0)
+	_check(bank < price.ferrite and bank + 160.0 > price.ferrite and drill.short_of(price, 9999.0) == 0.0, "FIRST MATCH: the bank lacks just your load for the %s (%d of %d Ferrite)" % [drill.FIGHTER, bank, price.ferrite])
+	var teacher := GDScript.new()
+	teacher.source_code = "extends Node\nvar lesson := true\nvar crew := {1: {\"team\": 0}}\nvar controller = self\nfunc in_lesson() -> bool:\n\treturn lesson\n"
+	teacher.reload()
+	var class_room: Node = teacher.new()
+	var alone := CrewNeed.people(class_room, 0)
+	class_room.lesson = false
+	_check(alone == 0 and CrewNeed.people(class_room, 0) == 1, "a lesson's yard never says that your team is too small, a match's does")
+	class_room.free()
+	_check(ids.filter(func(id): return ":" in id).size() == 7 and ids.all(func(id): return not ":" in id or GlanceSheet.course_by_id(id).sheet.cards.size() == id.count(",") + 1), "FIRST MATCH: a goal's page holds only the cards it needs %s" % [ids])
+	_check(ids.size() == 9 - 1 and ids.all(func(id): return not GlanceSheet.course_by_id(id).is_empty()), "FIRST MATCH: every goal has its sheet %s" % [ids])
+	await _clear()
+	var base := _spawn_design(1, "Outpost", load("res://scripts/galaxy/outpost.gd").design(), Vector3(0, 400, 0), 0.0)
+	await _frames(2)
+	for i in base.types.size():
+		if Vector3i(base.cells[i]) == drill.HOLE:
+			base._destroy_part(i)
+	await _frames(2)
+	var keep: Dictionary = arena.crew.duplicate(true)
+	var hole: Vector3i = drill.HOLE
+	var inside: Vector3i = Eva.hole_ways(base, Interior.severed_tiles(base)).get(hole, hole)
+	_check(inside != hole, "FIRST MATCH: their Outpost has a hole to climb in by")
+	var by_hole := Interior.tile_center(inside).lerp(Interior.tile_center(hole), 0.3)
+	arena.crew[1] = {"team": 0, "ship": 0, "seat": "", "walk": base.ship_id, "carry": 0, "hp": 100.0, "dead": 0.0}
+	for near: bool in [false, true]:
+		arena.evas.erase(1)
+		arena.crew[1].walk = base.ship_id
+		arena.avatar_pos[1] = [base.ship_id, by_hole if near else Interior.tile_center(inside + (inside - hole))]
+		arena.eva_step_out()
+		_check(arena.evas.has(1) == near, "a boarder %s the hole %s out" % ["at" if near else "away from", "climbs" if near else "does not get"])
+	# Not when stunned, and not with their Core in your arms.
+	var rules = arena.match_rules
+	for why: String in ["stunned", "carrying their Core"]:
+		arena.evas.erase(1)
+		arena.crew[1].walk = base.ship_id
+		arena.crew[1]["stun"] = 3.0 if why == "stunned" else 0.0
+		arena.avatar_pos[1] = [base.ship_id, by_hole]
+		if why != "stunned":
+			var held := GDScript.new()
+			held.source_code = "extends Node\nfunc core_on(_peer: int) -> int:\n\treturn 1\n"
+			held.reload()
+			arena.match_rules = held.new()
+		arena.eva_step_out()
+		_check(not arena.evas.has(1), "a boarder %s does not climb out" % why)
+	if arena.match_rules != rules:
+		arena.match_rules.free()
+		arena.match_rules = rules
+	arena.evas.erase(1)
+	arena.avatar_pos.erase(1)
+	arena.crew = keep
+	await _clear()
+
+
 ## The parts on the lesson's line of fire, in the ship's own space.
 func _before_the_cockpit(t: Node, drill: GDScript, side: float) -> Array:
 	var brain: int = range(t.types.size()).filter(func(i): return Defs.family(t.types[i]) == "helm")[0]
@@ -1715,6 +1864,8 @@ func _looks_guard() -> void:
 	_check(DesignLib.check(DesignLib.normalize(load("res://scripts/tutorial/drill_mines.gd").bare("Corvette"))).issues.all(func(q): return q.kind != "overlap"), "the mine lesson's corvette: no two parts in one cell")
 	# Nothing on a sheet or at a lesson's end names a part or a lesson that waits.
 	_check(GlanceSheet.when_built("A.[?laser B.]") == "A. B." and GlanceSheet.when_built("A.[?ion B.]") == ("A. B." if GlanceSheet.buildable("ion") else "A."), "a sheet's line about a part waits for the part")
+	var base_line: String = GlanceSheet.when_built(GlanceSheet.course_by_id("match").sheet.cards[0][1])
+	_check(base_line.contains("Lookout") == Roof.switched_on(), "THE MATCH's sheet tells of the Lookout only while the yard sells it")
 	var tutor_hud := preload("res://scripts/tutorial/tutor_hud.gd")
 	var raw := []   # a key's name in a lesson's text that no key answers to
 	for f in DirAccess.get_files_at("res://scripts/tutorial"):
@@ -2319,6 +2470,7 @@ func _run() -> void:
 	await _nobody_sits()
 	await _wreck_lesson()
 	await _pod_lesson()
+	await _first_match()
 	await _lesson_cards()
 	await _no_crash()
 	await _npc_hands()

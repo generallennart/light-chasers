@@ -80,7 +80,7 @@ static func lines(r: String, ctl: Node) -> Array:
 			if r == "gunner":
 				left = [[GUN[0][0], GUN[0][1], "mouse"], [GUN[1][0], GUN[1][1] + ". HOLD: every volley", "fire"], [GUN[2][0], GUN[2][1], "zoom"]]
 			elif r == "window":
-				left = [["MOUSE", "point at a part in the target window", "mouse"], ["CLICK", "fire: at the marked part, else at the middle. HOLD: every volley", "fire"],
+				left = [["MOUSE", "point at a part in the target window", "mouse"], ["CLICK", "fire: at the marked part, else at the one you point at. HOLD: every volley", "fire"],
 					["RIGHT CLICK", "mark that part: shots go to it", "lock"], ["HOLD MIDDLE CLICK", "turn the target window", "turnview"]]
 			if ship != null and r != "control":
 				var seat: String = me.get("seat", "")
@@ -95,6 +95,9 @@ static func lines(r: String, ctl: Node) -> Array:
 				right.append(["T", "next enemy", "next"])
 				right.append([_letter(KEY_Z), "target window" if r == "gunner" else "gun view", "turnview"])
 			else:
+				if ctl.overlooks(ship, me.get("seat", "")) and Clarity.gun_pov:
+					left.append(["CLICK", "mark the enemy part the crew's guns go for", "lock"])
+				right.append(["T", "next enemy", "next"])
 				right.append(["", "No gun is linked to this room", "fire"])
 			right.append([man, "stand up", "walk"])
 		"walk":
@@ -143,7 +146,7 @@ static func lines(r: String, ctl: Node) -> Array:
 ## How to get out of a fight you lose, in vision's words (28 Dec; flown by controls:
 ## close up nobody flies away). The lesson FLYING AND FIGHTING says the same two.
 static func leave_words() -> Array[String]:
-	return ["Losing? Leave when your first system breaks: hold %s, with %s and %s." % [Keybinds.label("jump").to_upper(), _caps("S"), Keybinds.label("cruise").to_upper()],
+	return ["Losing? Leave when your first system breaks, with fuel in the tank: hold %s, with %s and %s." % [Keybinds.label("jump").to_upper(), _caps("S"), Keybinds.label("cruise").to_upper()],
 		"Inside 300 m their tractor holds you. Then it is too late."]
 
 

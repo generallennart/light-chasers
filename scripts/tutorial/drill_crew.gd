@@ -167,6 +167,7 @@ func _steps_all() -> Array:
 			"marker": func(): return part_world(my_ship(), first_part(my_ship(), "cannon")), "label": "CANNON",
 			"solve": func():
 				await walk_to(my_ship(), first_part(my_ship(), "cannon"), 10.0)
+				await _step_to_seat("gun1")
 				await beat()
 				await tap(Keybinds.key("man"))
 				await until(func(): return seated("gun1"), 5.0)},
@@ -199,3 +200,15 @@ func _friend_leaves() -> void:
 func _bar_box() -> Array:
 	var r: Rect2 = hud_rect("ship_bar")
 	return [r.position.x, r.position.y + 24.0, r.end.x, r.position.y + 210.0]   # who is aboard and the stations, no keys
+
+
+## The ladder may end in the gun's own room, a step away from its seat.
+func _step_to_seat(seat: String) -> void:
+	var there := func() -> bool: return my_local() == null or arena.nearest_free_seat(my_ship(), my_local()) == seat
+	if there.call():
+		return
+	var d: Vector3 = Interior.tile_center(Interior.seat_tile(my_ship(), seat)) - (my_local() as Vector3)
+	ctl()._walk_yaw = atan2(-d.x, -d.z)
+	key(KEY_W, true)
+	await until(there, 4.0)
+	key(KEY_W, false)

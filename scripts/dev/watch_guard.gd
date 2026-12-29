@@ -83,7 +83,7 @@ func _until_real(what: Callable, secs: float) -> void:
 
 
 func _physics_process(_d: float) -> void:
-	for s in _at:
+	for s in _at.keys():
 		if _at[s][0] == null:   # a place in space: [null, where, system]
 			s.system = _at[s][2]
 			s.global_position = _at[s][1]
