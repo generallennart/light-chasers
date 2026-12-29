@@ -490,7 +490,7 @@ func _refits_move(b, bar: RefitBar, id: int, base: Node) -> void:
 			await _wall(0.2)
 	_ok(now != ship and now.alive and stood and kept and not alarm, "no cockpit: stood %s, the bar stayed %s, alarm %s, alive %s" % [stood, kept, alarm, now.alive])
 	_ok(arena.crew[1].ship == id and arena.crew[1].seat == "helm", "and the seat is theirs again")
-	_ok(str(now.design.name) == "Ranger", "still called %s" % now.design.name)
+	_ok(str(now.design.name) == "Dart", "it took the whole Dart from the list and is called %s" % now.design.name)
 	await _snap("r13-back")
 	mb.close()
 
