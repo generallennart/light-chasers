@@ -2634,22 +2634,6 @@ static func cp_group(type: String) -> String:
 	return "defence"
 
 
-## TRIAL, off (vision, 29 Dec): a gun a PERSON sits at always fires, also with a pilot
-## flying. It is first in line for the Command Points, whatever P says; it is on even
-## where they do not reach. Only gun seats: the pilot's own guns, crewmates' guns,
-## shields and pods wait their turn as before.
-static var seat_first := "--seat-first" in OS.get_cmdline_user_args()
-
-
-## The parts seat_first puts first.
-func _hands_on() -> Array:
-	if not seat_first:
-		return []
-	var sat: Array = Array(manned_seats) + get_meta("dev_people", [])   # the bench's bots play people
-	return range(types.size()).filter(func(i): return hp[i] > 0.0 and Defs.MODULES[types[i]].has("cp") and cp_group(types[i]) == "guns" \
-		and seat_of[i] != "helm" and seat_of[i] in sat)
-
-
 ## What a priority would switch on and off now: [Command Points used, {parts off: true}].
 func control_plan(prio: int, helm := helm_manned) -> Array:
 	var off := {}
@@ -2697,15 +2681,28 @@ func control_plan(prio: int, helm := helm_manned) -> Array:
 			order = desk + order.filter(func(i): return not i in desk)
 	var budget := cp_supply(helm)
 	var used := 0
-	var hands := _hands_on()
-	for i in hands:   # paid first, and on even if that takes all there is
-		used = mini(budget, used + int(Defs.MODULES[types[i]].cp))
-		off.erase(i)
 	for i in order:
 		var c: int = Defs.MODULES[types[i]].cp
-		if not i in hands and used + c <= budget:
+		if used + c <= budget:
 			used += c
 			off.erase(i)
+	var hands: Array = SeatFirst.hands(self)
+	if hands.any(func(i): return off.has(i)):
+		# A gun somebody sits at is paid first, and on even if that takes all there
+		# is. From the top of the order down everything keeps its place while the
+		# points last, so the last in it are given up first; nothing new comes on.
+		used = 0
+		for i in hands:
+			used = mini(budget, used + int(Defs.MODULES[types[i]].cp))
+			off.erase(i)
+		for i in order:
+			var c: int = Defs.MODULES[types[i]].cp
+			if i in hands or off.has(i):
+				continue
+			if used + c <= budget:
+				used += c
+			else:
+				off[i] = true
 	return [used, off]
 
 
@@ -2761,7 +2758,7 @@ func assign_control() -> void:
 		helm = true
 	# Perf: same parts alive, same crew, same mode as last tick: same answer.
 	var watch := house_drones.keys().filter(func(b): return house_drones[b].kind == "watch")
-	var key := [alive_sig(), cp_mode, helm, crew_aboard, manned_seats, types.size(), watch, CrewDrones.points(self), hand_seats, CrewDrones.on(self), seat_first]
+	var key := [alive_sig(), cp_mode, helm, crew_aboard, manned_seats, types.size(), watch, CrewDrones.points(self), hand_seats, CrewDrones.on(self), SeatFirst.on]
 	if key == _ctl_key and online.size() == types.size():
 		return
 	_ctl_key = key

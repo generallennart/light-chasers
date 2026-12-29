@@ -95,7 +95,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _tips_wait, _goal_fight, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _base_sees, _dead_base, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _near_far, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _no_cockpit, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _names_wait, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _end_orders, _deep_scan, _seat_gone, _dead_waits, _shot_off, _fires_at_us, _fires_at_helm, _who_holds, _gas_flash, _unheard, _not_yours, _core_and_seat, _door_drone, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dock_words, _mast, _own_marks, _friend_before, _mate_lost, _called_away, _told_grey, _arc_words, _news_still, _dense_tile, _deck_names, _deck_way, _finds, _vault_shuts, _greets, _jump_words, _dies]:
+	for part: Callable in [_goal, _tips_wait, _goal_fight, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _base_sees, _dead_base, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _near_far, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _no_cockpit, _seat_pays, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _names_wait, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _end_orders, _deep_scan, _seat_gone, _dead_waits, _shot_off, _fires_at_us, _fires_at_helm, _who_holds, _gas_flash, _unheard, _not_yours, _core_and_seat, _door_drone, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dock_words, _mast, _own_marks, _friend_before, _mate_lost, _called_away, _told_grey, _arc_words, _news_still, _dense_tile, _deck_names, _deck_way, _finds, _vault_shuts, _greets, _jump_words, _dies]:
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -9541,6 +9541,82 @@ func _no_cockpit() -> String:
 	foe.queue_free()
 	await _leave(was)
 	return out
+
+
+## A gun a person sits at always fires (SeatFirst): a Beacon whose command deck is
+## broken. The price stands at the key, the news once, standing up gives it back.
+func _seat_pays() -> String:
+	var had := SeatFirst.on
+	SeatFirst.on = true
+	var was: int = await _board("Beacon")
+	var out := await _seat_price()
+	arena.crew.erase(961)
+	Net.players.erase(961)
+	SeatFirst.on = had
+	await _leave(was)
+	return out
+
+
+func _seat_price() -> String:
+	var s: Node = _me
+	var brains := range(s.types.size()).filter(func(i): return s.types[i] in Defs.BRAINS)
+	brains.sort_custom(func(a, b): return Defs.MODULES[s.types[a]].cp_supply > Defs.MODULES[s.types[b]].cp_supply)
+	s.set_module_hp(brains[0], 0.0)
+	s.cp_mode = 2
+	Net.players[961] = "Dana"
+	arena.crew[961] = {"team": s.team, "ship": s.ship_id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+	var gun: int = Array(s.seat_of).find("gun1")
+	var stand := func() -> void:
+		arena._put_on_foot(1, s.ship_id, ShipInterior.open_spot(s, s.cells[gun], ShipInterior.tile_center(s.cells[gun])))
+		arena._sync_crew.rpc(arena.crew)
+	stand.call()
+	await _wait(1.0)
+	var lines := []
+	_ctl.said.connect(func(t: String) -> void: lines.append(t))
+	var on := func() -> Array: return range(s.types.size()).filter(func(i): return s.hp[i] > 0.0 and s.is_online(i) and CrewDrones.worked(s, i))
+	var before: Array = on.call()
+	var row := str(_ctl.walk_info.get("acts", []))
+	var off := SeatFirst.price(s, "gun1")
+	await _snap("seat_price")
+	var want := "MAN GUN 1 · takes " + HelmLines.parts(s, off)
+	print("[hints] at the gun: %s" % row)
+	if off.is_empty() or not want in row or "COMMAND DECK" in row or "TOO FEW" in row:
+		return "gun 1 costs %s, and the row reads %s" % [off.map(func(i): return s.types[i]), row]
+	arena._put_in_seat(1, s.ship_id, "gun1")
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(0.4)
+	var after: Array = on.call()
+	var gone := before.filter(func(i): return not i in after)
+	var guns := range(s.types.size()).filter(func(i): return s.seat_of[i] == "gun1" and s.hp[i] > 0.0)
+	await _wait(0.6)
+	await _snap("seat_pays")
+	print("[hints] sat down: %s, off %s" % [lines, gone.map(func(i): return s.types[i])])
+	if not guns.all(func(i): return s.is_online(i)) or str(gone) != str(off):
+		return "at gun 1 the guns run %s, off are %s, the row said %s" % [guns.map(func(i): return s.is_online(i)), gone, off]
+	if lines.count("GUN 1 ON · %s OFF to pay for it" % HelmLines.parts(s, off)) != 1:
+		return "sat down, and the news was %s" % [lines]
+	stand.call()
+	await _wait(0.4)
+	if str(on.call()) != str(before):
+		return "stood up, and it is not as before: %s, %s" % [on.call(), before]
+	# Dana takes the gun, I fly: P says what comes before its choice, only while it does.
+	arena.crew[961].seat = "gun1"
+	arena._put_in_seat(1, s.ship_id, "helm")
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(1.0)
+	lines.clear()
+	for k in 4:
+		arena.cycle_cp_mode()
+		await _wait(0.4)
+		var name: String = Defs.CP_MODES[s.cp_mode].name
+		var takes: bool = not SeatFirst.toll(s).off.is_empty()
+		if takes:
+			await _snap("seat_choice")
+		print("[hints] P: %s, takes %s, said %s" % [name, takes, lines])
+		if lines.any(func(l): return l.begins_with(name + ", after the guns people sit at")) != takes:
+			return "P chose %s, the gun takes from it: %s, and it says %s" % [name, takes, lines]
+		lines.clear()
+	return ""
 
 
 func _change_page() -> String:

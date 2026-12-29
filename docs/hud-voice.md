@@ -38,6 +38,12 @@ Words: the pilot room is COCKPIT, BRIDGE or COMMAND DECK (Clarity.brain_word); "
 - Seat line (text form, top left): `Ship  PILOT  F stand up  Tab info  F1 help`
 - First gate notice: `JUMP GATE: tap SPACE to jump to X. It charges a few seconds; tap again to cancel`
 
+## A gun a person sits at always fires (SeatFirst; vision, 29 Dec; off until measured, `--seat-first`)
+- The row at a gun, only when sitting down switches something off: `[F] MAN GUN 3 · takes 2 SHIELDS`
+- Everybody aboard, once, when it happens: `GUN 3 ON · 2 SHIELDS OFF to pay for it`
+- The pilot's P, only while a seat takes from it: `SHIELDS FIRST, after the guns people sit at`
+- F1 at a gun: `A gun you sit at fires. What else stays on depends on how many are aboard`
+
 ## Gun seat (gun_sight, volley_bar)
 - Until the first shot: `[MOUSE] aim  [CLICK] fire  [HOLD RIGHT CLICK] zoom`
 - `T: lock the nearest enemy (shows where to lead)`
