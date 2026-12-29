@@ -55,6 +55,20 @@ func _host() -> void:
 	if not await _until(func(): return not gun in s.hand_seats and Array(s.crew_jobs) == ["carry"], 3.0):
 		await _end("the crewmate does not make room (%s, told %s)" % [s.hand_seats, s.crew_jobs])
 		return
+	# A load stands ready beside that gun, and it is empty: the client puts it in.
+	var g: int = s.seat_of.find(gun)
+	s.store[g] = s.store_max[g]
+	if ReadyLoads.put(s, g, 99) < 1:
+		await _end("no load can stand beside %s" % s.types[g])
+		return
+	var asked := func() -> bool:
+		if ReadyLoads.loading(s, g):
+			return true
+		s.store[g] = 0.0   # whatever its crewmate brings meanwhile
+		return false
+	if not await _until(asked, 10.0) or not await _until(func(): return ReadyLoads.held(s, g) == 0, 4.0) or s.store[g] < s.store_max[g] - 0.5:
+		await _end("the client's load: %s beside, %.1f of %.1f in" % [s.ready_loads, s.store[g], s.store_max[g]])
+		return
 	await _until(func(): return s.helm_empty_for >= Defs.CP_HOLD_SECONDS or multiplayer.get_peers().is_empty(), 40.0)   # the client watches its helm for so long
 	await _end("")
 
@@ -88,10 +102,20 @@ func _client() -> void:
 	if not await _until(func(): return arena.bot_at(s, guns[0]) and CrewDrones.health(s, 0) == 1.0, 40.0):
 		await _end("I told it %s and see it at %s, told %s" % [guns[0], s.hand_seats, s.crew_jobs])
 		return
+	await _wait(1.5)   # so that a slow host has seen it there, too
 	arena.request_seat.rpc_id(1, s.ship_id, guns[0])
 	if not await _until(func(): return arena.crew[me].seat == guns[0] and s.hand_seats.is_empty(), 10.0):
 		await _end("I ask for %s and sit at '%s' (%s)" % [guns[0], arena.crew[me].seat, s.hand_seats])
 		return
+	# A load stands ready beside my empty gun: I see it, put it in, and it is gone.
+	if not await _until(func(): return not ReadyLoads.waiting(s, guns[0]).is_empty(), 10.0):
+		await _end("I see no load beside my empty gun: %s, on %s" % [s.ready_loads, ReadyLoads.on()])
+		return
+	arena.load_ready.rpc_id(1, s.ship_id)
+	if not await _until(func(): return s.ready_loads.values().any(func(v: Array) -> bool: return v[1]), 2.0) or not await _until(func(): return s.ready_loads.is_empty() and Supply.can_fire(s, s.seat_of.find(guns[0])), 4.0):
+		await _end("I put the load in and see %s" % s.ready_loads)
+		return
+	print("HIRED I put the load in")
 	# Nobody at the helm: what my screen says goes off, goes off then.
 	if not await _until(func(): return Autopilot.state(s) != "" and Autopilot.off_in(s) < 10.0, 5.0):
 		await _end("nobody at the helm, and I read '%s', %.1f s" % [Autopilot.state(s), Autopilot.off_in(s)])

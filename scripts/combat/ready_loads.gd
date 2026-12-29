@@ -7,13 +7,13 @@ extends RefCounted
 ## crewmate, no bot. It is a thing in the room: it goes with the gun, and a
 ## boarder can throw it out. Off unless the host starts with --ready-loads.
 
-const TIME := 1.5       # s from the key to the load being in: the knob
+static var time := 1.5  # s from the key to the load being in: the knob (--vault-ready=S tries another)
 const SPOIL := 1.0      # s a boarder needs to throw it out
 const KEY := KEY_R      # at a gun seat
 
 
 static func on() -> bool:
-	return "--ready-loads" in OS.get_cmdline_user_args() or bool(Net.settings.get("ready_loads", false))
+	return bool(Net.settings.get("ready_loads", false))   # the host's word, for everybody
 
 
 ## How much more of its ammunition can be set down beside gun i, 0 = none: a gun
@@ -73,7 +73,7 @@ static func step(s: Node, delta: float) -> void:
 				_now(s, i, [held(s, i), false])   # who stands up leaves it standing there
 				continue
 			s.ready_t[i] = float(s.ready_t.get(i, 0.0)) + delta
-			if s.ready_t[i] >= TIME:
+			if s.ready_t[i] >= time:
 				if Supply.kind(s.types[i]) == "energy":
 					s.store[i] = s.store_max[i]
 				else:

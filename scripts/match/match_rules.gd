@@ -3071,7 +3071,8 @@ func run_vault_bench(spec: String) -> void:
 				hover = Vector3(hv[0], hv[1], hv[2])
 	# --vault-ready: a load stands ready beside every gun with a seat when the raid
 	# starts, and whoever sits there puts it in the moment the gun is empty.
-	var ready := "--vault-ready" in OS.get_cmdline_user_args()
+	var ready: bool = _vault_arg("ready", 0.0) > 0.0 or "--vault-ready" in OS.get_cmdline_user_args()
+	ReadyLoads.time = _vault_arg("ready", ReadyLoads.time)
 	var loads := [0, 0]   # set down, put in
 	if ready:
 		Net.settings["ready_loads"] = true
