@@ -115,7 +115,7 @@ func _draw() -> void:
 		if not controller._split_on():
 			return  # chase view: the HUD lines already list these keys
 		_text(Vector2(hx, rect.position.y + 120), "FREE FLIGHT   right click: LOCK ON to the enemy nearest your aim", 18, Color(1, 1, 1, 0.85))
-		_text(Vector2(hx, rect.position.y + 144), "drag the mouse to turn (it eases off)   A/D turn   W/S speed   Q/E up / down   %s sideways" % controller._strafe_keys(), 15, Color(1, 1, 1, 0.75))
+		_text(Vector2(hx, rect.position.y + 144), "move the mouse to turn (it eases off)   A/D turn   W/S speed   Q/E up / down   %s sideways" % controller._strafe_keys(), 15, Color(1, 1, 1, 0.75))
 
 
 ## A little top-down and side picture of your ship's pose toward the target
@@ -274,6 +274,7 @@ func _draw_simple(ship: Node, v: Array, rect: Rect2, white: Color) -> void:
 		_draw_travel_keys(ship, tcx, y - 42.0 - (34.0 if controller.acro else 0.0), v)   # air above the volley line
 		# A key held since the target died waits to be let go: say it at that key.
 		var row := FLY_ROW.duplicate()
+		row[1] = [row[1][0], speed_words(ship)]
 		if drift_words(ship, row[3][1]) != row[3][1]:
 			row[3] = _updown(FLY_ROW, ship, Color.WHITE)
 		var like := _wide(LOCK_ROW, ship)
@@ -375,6 +376,16 @@ static func drift_words(ship: Node, words: String) -> String:
 	if up == down:
 		return words if up else DRIFTS
 	return "%s / %s" % [two[0] if up else DRIFTS, two[1] if down else DRIFTS]
+
+
+## W S at the key itself: in empty space nothing else shows whether the ship
+## moves at all (a newcomer held W for five seconds and saw no change, 29 Dec).
+static func speed_words(ship: Node) -> String:
+	var along: float = ship.velocity.dot(-ship.global_basis.z)
+	var all: float = ship.velocity.length()
+	if all >= 1000.0:
+		return "speed %d km/s" % roundi(all / 1000.0) if all >= 9950.0 else "speed %.1f km/s" % (all / 1000.0)
+	return ("back %d m/s" if along < -0.5 and -along > all * 0.7 else "speed %d m/s") % roundi(all)
 
 
 func _updown(row: Array, ship: Node, col: Color) -> Array:
@@ -602,6 +613,14 @@ func _keycaps(cx: float, y: float, items: Array, col: Color, big := false, like 
 		if now_r - _row_last_t > 1.0:
 			_row_last = []   # not drawn lately (other seat, map): place afresh
 		_row_last_t = now_r
+		# A long row gives way to the side; once it is short again for a moment it
+		# comes back to the middle (a lone HOLD SHIFT stood 140 px off, 29 Dec).
+		if items.size() >= _row_keys:
+			_row_keys = items.size()
+			_row_short_t = now_r
+		elif now_r - _row_short_t > ROW_BACK:
+			_row_keys = items.size()
+			_row_last = []
 		if _row_last.size() == 3:
 			var lcx: float = float(_row_last[1])
 			for fi in mini(forms.size(), 3):   # (never held in the barest form: the words come back as soon as they fit)
@@ -665,7 +684,7 @@ func _keycaps(cx: float, y: float, items: Array, col: Color, big := false, like 
 		Clarity.travel_row_rect = back
 	draw_rect(back, Color(0.0, 0.0, 0.0, (0.8 if big else 0.62) * fa))   # big: hides label leaders behind it
 	# Every key row is a HUD block: the bar's pointing plate and world labels
-	# keep off it (QA r13 stills: the plate lay on "MOUSE drag to turn").
+	# keep off it (QA r13 stills: the plate lay on "MOUSE move to turn").
 	# Every key row is HUD: world labels keep off it (vision 19 Dec: a nebula
 	# label lay over the bottom key row).
 	Clarity.add_block(back)
@@ -716,6 +735,11 @@ func _row_parts(items: Array, fs: int) -> Array:
 		parts.append([kw, lw])
 		total += kw + 6.0 + lw + 22.0
 	return [parts, total]
+
+
+const ROW_BACK := 2.0
+var _row_keys := 0
+var _row_short_t := 0.0
 
 
 ## What a key does to somebody outside stands on a filled plate joined to its
@@ -1037,12 +1061,35 @@ var _way_bright := false
 var _way_fixed := false  # the row keeps the place it was given
 var way_out_rect := Rect2()   # guard
 
+## Cruising toward a gate, an Exchange or home: how far it is, and when to let
+## go. The cruise bleeds off over about 1.25 s of its speed; a hand needs most of
+## a second before that.
+const LET_GO := 2.0   # s of flight
+func cruise_words(ship: Node) -> String:
+	var g = arena.get("galaxy")
+	if g == null or not g.built:
+		return "CRUISING"
+	var ahead: Array = g.goal_ahead(ship)
+	if ahead[0] == "":
+		return "CRUISING"
+	var near: bool = float(ahead[1]) < maxf(ship.velocity.length() * LET_GO, ahead[2])
+	return ("LET GO: %s %s" if near else "CRUISING · %s %s") % [ahead[0], g.gate_far(g.far_on_mark(ahead[1]) if ahead[0] == "gate" else ahead[1])]
+
+
+## Beside a gate the held key is the gate's own jump (controller.gate_takes).
+func _way_out_words(ship: Node) -> String:
+	if not controller.gate_takes(ship):
+		return "emergency jump " + ShipSystems.emergency_words(ship, arena)
+	var g = arena.get("galaxy")
+	return "jump to %s (%d s)" % [g.system(g.nearest_jump(ship.global_position, g.ship_system(ship))[0]).name, int(ShipSystems.gate_secs(ship, arena))]
+
+
 func _draw_way_out(ship: Node, cx: float, y: float) -> void:
 	way_out_frame = Engine.get_process_frames()
 	if _way_bright:
 		bright_key = "HOLD " + Keybinds.label("jump").to_upper()
 	_way_fixed = true
-	_keycaps(cx, y, [["HOLD " + Keybinds.label("jump").to_upper(), "emergency jump " + ShipSystems.emergency_words(ship, arena)]], Color(1, 1, 1, 0.9), true)
+	_keycaps(cx, y, [["HOLD " + Keybinds.label("jump").to_upper(), _way_out_words(ship)]], Color(1, 1, 1, 0.9), true)
 	_way_fixed = false
 	way_out_rect = _row_back
 	Clarity.travel_row_rect = _row_back
@@ -1135,7 +1182,7 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 		elif core_slows(ship):
 			cw = core_words(arena.match_rules.cruise_share(ship))
 		elif ship.cruise:
-			cw = "CRUISING"
+			cw = cruise_words(ship)
 		elif ship.cruise_state == 1:
 			cw = "cruise starting, keep holding"
 		whites.append([shift, cw, Clarity.AMBER] if cw == ShipSystems.ROCK_NOTE or cw.begins_with(CORE_SLOW) else [shift, cw])
@@ -1152,6 +1199,13 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 	for e in whites + greys:
 		if e[0] == shift:
 			shift_words = str(e[1])
+	if shift_words.begins_with("LET GO"):   # the cap no longer says HOLD, and it lights up
+		bright_key = Keybinds.label("cruise").to_upper()
+		for w in whites:
+			if w[0] == shift:
+				w[0] = bright_key
+				if _plates.has(shift):
+					_plates[bright_key] = _plates[shift]
 	if Input.is_physical_key_pressed(Keybinds.key("cruise")):
 		_shift_flash = now
 	if Input.is_physical_key_pressed(Keybinds.key("jump")) or _force_space:

@@ -424,7 +424,7 @@ static func _best(g: Dictionary) -> void:
 static func _bring_ore(s: Dictionary, si: Dictionary) -> void:
 	var rich := _rich_from(s, si.pos)
 	var field: int = rich[1]
-	if field < 0 or float(rich[0]) <= ORE_NEAR or s.has("places"):
+	if field < 0 or float(rich[0]) <= ORE_NEAR or s.has("places") or s.features.any(func(f): return f.has("trio")):   # (an orange dwarf's rich ore lies in its clusters)
 		return
 	var up: Vector3 = si.up
 	var flat := Vector3(up.x, 0, up.z).normalized()

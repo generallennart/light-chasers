@@ -129,6 +129,8 @@ func _run() -> void:
 	var said := [Sides.titled(trader), Sides.titled(pirate), Sides.named(red), ctl._side_name(trader, ctl.my()), ctl._side_name(pirate, ctl.my())]
 	if said != ["TRADER " + trader.mark_title(), "PIRATE " + pirate.mark_title(), "RED " + red.mark_name(), "trader " + trader.mark_title(), "pirate " + pirate.mark_title()]:
 		_no("the words are %s" % [said])
+	if Sides.opens(pirate) != "Pirate " + pirate.mark_name() or Sides.opens(red) != "RED " + red.mark_name():
+		_no("a line begins with %s, %s" % [Sides.opens(pirate), Sides.opens(red)])
 	if Clarity.glow(Sides.TRADER) == Clarity.glow(Sides.PIRATE):
 		_no("traders and pirates share a colour")
 	print("SIDES GUARD ", "PASS" if _bad.is_empty() else "FAIL: %s" % "; ".join(_bad))
@@ -145,7 +147,7 @@ func _marks(what: String, s: Node, sign_there: bool, corners: bool) -> void:
 	var p = split._project(0, s.global_position)
 	if p == null:
 		return _no("%s: %s is not in the picture" % [what, Sides.titled(s)])
-	var near := func(r: Rect2) -> bool: return r.get_center().distance_to(p) < (240.0 if what == "under your aim" else 180.0)   # a name on the ship's left has its sign at its far end
+	var near := func(r: Rect2) -> bool: return r.get_center().distance_to(p) < (240.0 if what == "under your aim" else 180.0)   # a name may step aside, with a line to its ship
 	var sign: bool = TeamSign.drawn.any(func(d: Array) -> bool: return d[0] == s.team and near.call(d[1]))
 	var c: int = split.corners_drawn.filter(func(r: Rect2) -> bool: return r.get_center().distance_to(p) < 45.0).size()
 	if sign != sign_there:

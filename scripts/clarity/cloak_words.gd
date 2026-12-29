@@ -93,7 +93,7 @@ static func edge(ci: CanvasItem, p: Vector2, dir: Vector2) -> void:
 static func no_lock(ship: Node, arena: Node) -> String:
 	var last = arena.ships.get(ship.cloak_lock)
 	if last != null and Cloak.hides(last, ship.team):
-		return "%s is CLOAKED: nothing to lock on to" % Sides.named(last)
+		return "%s is CLOAKED: nothing to lock on to" % Sides.opens(last)
 	# The lock takes whoever is in sight, also behind you: so nobody is, and how
 	# far you see is why (QA round 58: 600 m in tangled space).
 	var far := " · you see only %s here" % Clarity.metres(Clarity.fog_limit) if Clarity.fog_limit < Clarity.SIGHT_RADIUS else ""

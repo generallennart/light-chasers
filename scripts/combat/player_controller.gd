@@ -2072,6 +2072,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif _is_key(event, "race") and _my().get("walk", 0) != 0 and Skill.race(_my()).has("seal"):
 		if arena.seal_wait > 0.0:
 			arena._tile_notice("CRYSTAL", "you can close a room again in %d s" % ceili(arena.seal_wait))
+			Sfx.refused()
 		else:
 			_call("close_room", [])
 	elif (_is_key(event, "ladder_up") or _is_key(event, "ladder_down")) and _my().get("walk", 0) != 0:
@@ -2468,6 +2469,8 @@ func _process(delta: float) -> void:
 	_seat_sound = seat_snd
 	var fs = arena.ships.get(_my().get("ship", 0))
 	Clarity.fight_now = fs != null and fs.alive and _my().get("seat", "") != "" and float(_my().get("dead", 0.0)) <= 0.0 and ShipSystems.in_fight(fs, arena)
+	var left: Node = Closing.mine(arena, _my()) if _my().get("eva", false) else null
+	Clarity.suit_fight = left != null and ShipSystems.in_fight(left, arena)
 	var aboard = fs if fs != null else arena.ships.get(_my().get("walk", 0))
 	Clarity.docked_now = aboard != null and aboard.alive and not Clarity.fight_now and arena.economy != null and not ShipSystems.in_fight(aboard, arena) \
 			and (arena.economy.docked_base(aboard) != null or arena.economy.merchants != null and arena.economy.merchants.docked(aboard) >= 0)
@@ -2545,6 +2548,10 @@ func _process(delta: float) -> void:
 	elif _dead_since >= 0.0:
 		# Dead: status lines sit right under the death text, top left.
 		Clarity.under_globe = _hud.position.y + _hud.get_minimum_size().y + 22.0
+		Clarity.under_globe_x = 20.0
+	elif _my().get("eva", false):
+		# Outside: under the suit's air, top left; the middle is your own body.
+		Clarity.under_globe = 92.0 + Clarity.top_reserved
 		Clarity.under_globe_x = 20.0
 	elif _my().get("walk", 0) != 0:
 		# Walking inside: the room view owns the middle; status lines go to
@@ -4251,13 +4258,13 @@ var _room_eye := -1
 var _room_eye_ship := 0
 var _room_eye_t := -99.0
 
-## A control room that runs no gun sees the whole fight from outside its ship, and
+## A control room that runs no gun and no mining laser sees the whole fight from outside its ship, and
 ## a click marks what the crew's guns go for (vision, 29 Dec).
 const OVER_BACK := 4.7   # radii of the ship behind it
 const OVER_UP := 1.1     # and above it
 
 func overlooks(ship: Node, seat: String) -> bool:
-	return seat == "control" and ship != null and eye_gun(ship, seat) < 0 and ControlLinks.guns_at(ship, seat).is_empty()
+	return seat == "control" and ship != null and eye_gun(ship, seat) < 0 and ControlLinks.guns_at(ship, seat).is_empty() and HandCut.lasers(ship).is_empty()
 
 
 ## The part under the sight, or the ship nearest to it when the sight is beside
@@ -5793,6 +5800,7 @@ func _pilot_input(ship: Node, delta: float) -> Dictionary:
 		else:
 			var why: String = arena.galaxy.lock_lost_words(ship, gone) if arena.galaxy else ""
 			_show_notice(why if why != "" else "Lock lost: back to free flight (right click locks again)")
+			Sfx.ui("lock_off", Sfx.level("lock_off") + 4.0)   # ui() takes 4 off
 	if _lock_on:
 		_lock_was = ship.target_id
 	for h in held_keys.keys():
@@ -5914,6 +5922,7 @@ func _pilot_toggle_lock() -> void:
 	if pick == 0:
 		_no_lock = CloakWords.no_lock(ship, arena)
 		_show_notice(_no_lock)
+		Sfx.refused()
 		return
 	if pick != ship.target_id:
 		_call("lock_target", [ship.ship_id, pick])
@@ -5931,7 +5940,7 @@ func _pilot_next_target() -> void:
 	var list := []
 	for id in arena.ships:
 		var s = arena.ships[id]
-		if s.team != ship.team and s.alive and s.visible and arena.same_space(s, ship):
+		if s.team != ship.team and s.alive and _seen(s) and arena.same_space(s, ship):
 			list.append([s.global_position.distance_to(ship.global_position), id])
 	Sides.foes_first(list, arena.ships)
 	if list.is_empty():
@@ -5959,6 +5968,12 @@ func _own_wreck_waits(ship: Node, t: Node) -> bool:
 		and o.global_position.distance_to(ship.global_position) < Defs.FIGHT_SIGHT)
 
 
+## In sight, or named by the CLOSING line: that one has its corners and its name
+## on the screen from 2 km, and a right click on it did nothing at all (29 Dec).
+func _seen(s: Node) -> bool:
+	return s.visible or Closing.shown.has(s.ship_id)
+
+
 ## The enemy nearest the middle of the pilot's view; any enemy if none is near.
 func _pilot_pick(ship: Node, front_only := false) -> int:
 	var fwd := pilot_heading()
@@ -5966,7 +5981,7 @@ func _pilot_pick(ship: Node, front_only := false) -> int:
 	var best_score := -INF
 	for id in arena.ships:
 		var s = arena.ships[id]
-		if not Hulk.boardable(s, ship.team) or not s.visible or not arena.same_space(s, ship) or _own_wreck_waits(ship, s):
+		if not Hulk.boardable(s, ship.team) or not _seen(s) or not arena.same_space(s, ship) or _own_wreck_waits(ship, s):
 			continue
 		var to: Vector3 = s.global_position - ship.global_position
 		if front_only and to.dot(fwd) <= 0.0:

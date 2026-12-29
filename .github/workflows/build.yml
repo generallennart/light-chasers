@@ -224,6 +224,10 @@ jobs:
         if: ${{ !cancelled() && matrix.part == 'wind' }}
         run: timeout 300 godot --headless --fixed-fps 60 --path . -- --offline --galaxy --spectate --pirates=0 --no-bot-teams --systems=3 --seed=1 --system-types=common,rogue,common --void-guard
 
+      - name: An orange dwarf's ore clusters (seen only within 1.5 km, a shot or a mining laser shows you for 5 s)
+        if: ${{ !cancelled() && matrix.part == 'wind' }}
+        run: timeout 300 godot --headless --fixed-fps 60 --path . -- --offline --galaxy --spectate --pirates=0 --no-bot-teams --systems=3 --seed=1 --system-types=common,rich,common --ore-guard
+
       - name: Magnetar guard (its field kills guns and shield inside, every place says why, outside all comes back)
         if: ${{ !cancelled() && matrix.part == 'wind' }}
         run: timeout 300 godot --headless --fixed-fps 60 --path . -- --offline --galaxy --spectate --pirates=0 --no-bot-teams --systems=3 --seed=1 --system-types=common,magnetar,common --mag-guard
@@ -541,6 +545,12 @@ jobs:
           GEN_PART=cool timeout 900 godot --headless --path . -s tools/variety_gen_check.gd
           GEN_PART=sweep GEN_SEEDS=6 timeout 900 godot --headless --path . -s tools/variety_gen_check.gd
           LANE_SEEDS=3 timeout 600 godot --headless --path . -s tools/lanes_check.gd
+
+      - name: The arrow leads round a nebula where that is quicker (nine system types on paper)
+        if: ${{ !cancelled() && matrix.part == 'travel' }}
+        run: |
+          timeout 900 godot --headless --fixed-fps 20 --path . -- --offline --galaxy --spectate --bots=1 --no-bot-teams --pirates=0 --seed=3 --slow-ways=common,rich,quiet_nebula,rogue,blue_giant,shattered,red_giant,brown_dwarf,wolf_rayet --slow-seeds=2 2>&1 | tee /tmp/slow_ways.log | grep "^ARROW\|^SLOW DONE\|LED WRONG\|SAYS NO"
+          grep -q "^SLOW DONE: .* arrows, 0 wrong," /tmp/slow_ways.log
 
       - name: Yellow stars stay calm (39 maps, going straight costs something and at most 3 times the clear way)
         if: ${{ !cancelled() && matrix.part == 'travel' }}

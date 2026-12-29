@@ -239,7 +239,7 @@ func _tests() -> Dictionary:
 		var to: Vector3 = ShipInterior.tile_center(ts[0]) + ShipInterior.tile_center(ts[1]) - d[1] * 2.0
 		_ctl._walk_yaw = atan2(-to.x, -to.z)
 	return {
-		"drag to turn": [_turned, 0.8], "speed": [_speed, 0.8], "turn": [_turned, 0.8],
+		"move to turn": [_turned, 0.8], "speed": [_speed, 0.8], "turn": [_turned, 0.8],
 		"up / down": [func() -> Variant: return _me.velocity.y, 0.9], "over / under": [func() -> Variant: return _me.velocity.y, 0.9],
 		"closer / farther": [func() -> Variant: return _me.velocity.z, 0.9], "around it": [func() -> Variant: return _me.velocity.x, 0.9],
 		"lock on": [func() -> Variant: return _ctl.pilot_locked(), 0.1], "let go": [func() -> Variant: return _ctl.pilot_locked(), 0.1],

@@ -140,7 +140,7 @@ func _run() -> void:
 const CLOCKS := ["ctl._here_ms", "ctl._out_at", "ctl._last_ug", "ctl._notice_block", "ctl._quiet", "ctl._freed_once",
 	"ctl.answer_rect", "ctl._pass_idle", "ctl._incoming_keep", "ctl._last_ship_pos", "bar._clock", "bar.skills_drawn", "ctl._window_said",
 	"ctl._pilot_xform", "ctl._last_view_xf", "ctl._eye_xf", "ctl._was_ready", "ctl._out_rot", "ctl._seat_sound", "ctl._cam_focus",
-	"pilot._row_last", "pilot._row_back"]
+	"pilot._row_last", "pilot._row_keys", "pilot._row_short_t", "pilot._row_back"]
 
 
 func _all(s: Node) -> Dictionary:
