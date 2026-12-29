@@ -48,6 +48,55 @@ static func torn_from(arena: Node, s: Node) -> Node:
 	return was
 
 
+const FELL_WAIT := 0.2    # s until the cause is known on a friend's machine too
+const FELL_STAY := 4.0    # s it stands
+const FELL_LATE := 10.0   # s it may wait behind a blow that comes in
+const HUNT := 20.0        # s after it last had to do with us that its arm is still our news
+
+## The turning point of a hunt, for everybody aboard (vision, 29 Dec: "the hunted pilot's
+## plate just vanishes"). Looked at each frame. [first line, second line], [] = nothing.
+static func fell(arena: Node, s: Node) -> Array:
+	var now := Defs.game_time()
+	var by := Saws.on_us(s, arena)
+	var hunter: Node = by[1] if not by.is_empty() else Saws.reeled_by(s, arena)
+	if hunter == null:
+		hunter = torn_from(arena, s)
+	if hunter != null:
+		s.set_meta("saw_hunt", [hunter.ship_id, now])
+	var hunt: Array = s.get_meta("saw_hunt", [0, -100.0])
+	var out := _fell(s, s, now)
+	if out:
+		return ["YOUR SAW ARM IS GONE", "boost is back"]
+	hunter = arena.ships.get(hunt[0]) if now - hunt[1] < HUNT else null
+	if hunter != null and hunter.alive and _fell(s, hunter, now):
+		return ["SAW ARM " + ("BROKEN" if Saws.used_up(hunter) else "SHOT OFF"), "it cannot saw you again"]
+	return []
+
+
+## Did the last arm of `of` go while we looked, and is it still to be said aboard s?
+static func _fell(s: Node, of: Node, now: float) -> bool:
+	var key := "arm_of_%d" % of.ship_id
+	var was: Dictionary = s.get_meta(key, {})   # {has, at: last look, gone, shown}
+	var has := not Saws.arms(of).is_empty()
+	if not has and was.get("has", false) and now - float(was.at) < 1.0 and Saws.lost(of):
+		was = {"gone": now}
+	elif has:
+		was = {}
+	was["has"] = has
+	was["at"] = now
+	s.set_meta(key, was)
+	if not was.has("gone") or now - float(was.gone) < FELL_WAIT:
+		return false
+	return now - float(was.shown) < FELL_STAY if was.has("shown") else now - float(was.gone) < FELL_LATE
+
+
+## The plate has it now: its seconds run.
+static func fell_shown(s: Node) -> void:
+	for key in s.get_meta_list():
+		if str(key).begins_with("arm_of_") and s.get_meta(key).has("gone"):
+			s.get_meta(key).get_or_add("shown", Defs.game_time())
+
+
 ## At the helm the way out comes first; the arm only when the disc is in what the ship
 ## cannot lose, backing off is that way, and the pilot's guns are quicker than it.
 static func pilot_shoots(s: Node, lost: int, by: Node) -> bool:

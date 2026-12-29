@@ -95,7 +95,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _tips_wait, _news_soft, _drive_ring, _goal_fight, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _base_sees, _dead_base, _no_command, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _near_far, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _no_cockpit, _seat_pays, _every_page, _hit_marks, _blocked, _line_gap, _tractor_jump, _empty_seats, _news_bright, _gate_named, _names_wait, _fog_lifts, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _saw_free, _saw_tore, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _end_orders, _deep_scan, _seat_gone, _dead_waits, _shot_off, _fires_at_us, _fires_at_helm, _who_holds, _gas_flash, _unheard, _not_yours, _core_and_seat, _door_drone, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dock_words, _mast, _own_marks, _friend_before, _mate_lost, _called_away, _told_grey, _arc_words, _news_still, _dense_tile, _deck_names, _deck_way, _finds, _vault_shuts, _greets, _jump_words, _dies, _let_go, _deck_falls, _yard_lifts]:
+	for part: Callable in [_goal, _tips_wait, _news_soft, _drive_ring, _goal_fight, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _base_sees, _dead_base, _no_command, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _near_far, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _no_cockpit, _seat_pays, _every_page, _hit_marks, _blocked, _line_gap, _tractor_jump, _empty_seats, _news_bright, _gate_named, _names_wait, _fog_lifts, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _saw_free, _saw_tore, _saw_fell, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _end_orders, _deep_scan, _seat_gone, _dead_waits, _shot_off, _fires_at_us, _fires_at_helm, _who_holds, _gas_flash, _unheard, _not_yours, _core_and_seat, _door_drone, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dock_words, _mast, _own_marks, _friend_before, _mate_lost, _called_away, _told_grey, _arc_words, _news_still, _dense_tile, _deck_names, _deck_way, _finds, _vault_shuts, _greets, _jump_words, _dies, _let_go, _deck_falls, _yard_lifts]:
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -4980,6 +4980,85 @@ func _saw_tore() -> String:
 		return "the SHIELDS row reads '%s', after 5 s '%s' under the plate '%s', back up '%s'" % [down, later[1], later[0], up]
 	if saw != [false, "saw: 4 passes left"] or not RegEx.create_from_string("^no boost: back in \\d+ s$").search(boost):
 		return "at the keys: saw %s, boost '%s'" % [saw, boost]
+	return ""
+
+
+## The arm falls: both ships are told once, for about 4 s, and the key row for as long
+## as it is gone; about a saw ship that never was on us nothing is said.
+func _saw_fell() -> String:
+	var foe: Node = await _foe("Sawfish", _me.global_position + _me.global_basis * Vector3(0, 0, -150))
+	var arm: int = Saws.arms(foe)[0]
+	var at := [_me.global_position]
+	_hold = func() -> void:
+		_me.velocity = Vector3.ZERO
+		_me.ang_velocity = Vector3.ZERO
+		_me.global_transform = Transform3D(Basis.IDENTITY, at[0])
+		foe.velocity = Vector3.ZERO
+		foe.global_position = at[0] + Vector3(0, 0, -150)
+	_me.remove_meta("saw_was")
+	_me.remove_meta("saw_hunt")
+	await _wait(0.6)
+	foe._hurt(arm, 1e6, arena)
+	await _wait(0.8)
+	var stranger: String = _ctl._incoming.text
+	foe.hp[arm] = foe.max_hp[arm]
+	foe.ghost[arm] = 0
+	await _wait(0.4)
+	var till := Time.get_ticks_msec() + 1500
+	while Time.get_ticks_msec() < till:
+		foe.saws = PackedInt32Array([arm, _me.ship_id, 0])
+		await get_tree().process_frame
+	foe.saws = PackedInt32Array()
+	foe.boost_empty = 20.0
+	await _wait(0.8)
+	var free: String = _ctl._incoming.text
+	foe._hurt(arm, 1e6, arena)
+	await _wait(1.0)
+	await _snap("saw_fell")
+	var fell: String = _ctl._incoming.text
+	var signs: Array = SawOrder.marked(arena, _me, "helm", foe)
+	await _wait(4.5)
+	var past: String = _ctl._incoming.text
+	foe.queue_free()
+	arena.ships.erase(foe.ship_id)
+	_hold = Callable()
+	if stranger != "":
+		return "the arm of a ship that never sawed us fell, and the plate reads '%s'" % stranger.replace("\n", " / ")
+	if not free.begins_with("FREE") or fell != "SAW ARM SHOT OFF\nit cannot saw you again" or signs != [] or past != "":
+		return "their arm: before '%s', shot off '%s', signs %s, 4 s later '%s'" % [free.replace("\n", " / "), fell.replace("\n", " / "), signs, past]
+	# Our own.
+	var was: int = await _board("Sawfish")
+	at[0] = _me.global_position
+	foe = await _foe("Ranger", at[0] + Vector3(0, 0, -150))
+	foe.set_meta("tutorial_safe", true)
+	_hold = func() -> void:
+		_me.velocity = Vector3.ZERO
+		_me.global_transform = Transform3D(Basis.IDENTITY, at[0])
+		foe.velocity = Vector3.ZERO
+		foe.global_position = at[0] + Vector3(0, 0, -150)
+	_me.target_id = foe.ship_id
+	Saws.thrown_off(_me, foe, arena)
+	await _wait(1.0)
+	_me._hurt(Saws.arms(_me)[0], 1e6, arena)
+	await _wait(1.0)
+	await _snap("saw_fell_own")
+	var own: String = _ctl._incoming.text
+	var keys := Saws.words(_me, arena)
+	var boosts := ShipSystems.boost_blocked(_me, arena)
+	var tile: Array = _ctl.ship_bar._sys.filter(func(g): return g.key == "shield").map(func(g): return str(g.word))
+	await _wait(4.5)
+	past = _ctl._incoming.text
+	var still := Saws.words(_me, arena)
+	foe.queue_free()
+	arena.ships.erase(foe.ship_id)
+	await _leave(was)
+	print("[hints] the own arm: '%s', shields %s, notice '%s'" % [own.replace("\n", " / "), tile, _ctl.notice_now()])
+	if own != "YOUR SAW ARM IS GONE\nboost is back" or boosts != "" or past != "":
+		return "our arm: '%s', boost '%s', 4 s later '%s'" % [own.replace("\n", " / "), boosts, past]
+	if tile.size() != 1 or not str(tile[0]).begins_with("DOWN · "):
+		return "our arm is gone, its shield still down, and the SHIELDS row says %s" % [tile]
+	if keys != [false, "saw: arm gone"] or still != keys:
+		return "our arm is gone, and the key row says %s, later %s" % [keys, still]
 	return ""
 
 
