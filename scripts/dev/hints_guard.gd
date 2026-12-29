@@ -86,7 +86,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _dead_base, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _gun_window, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _lone_raid, _arrives, _jumped, _dies]:
+	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _dead_base, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _gun_window, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _lone_raid, _closes, _arrives, _jumped, _dies]:
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -5314,6 +5314,131 @@ func _lone_raid() -> String:
 			out = "a crewmate at gun 1 (%s), and I read %s" % [arena.drone_seats(b), _ctl.walk_info.get("acts", [])]
 	_hold = Callable()
 	return out
+
+
+## Armed enemies come at you in peace (vision, 29 Dec): told once a meeting, one
+## line for the group, on the amber plate; never of who stands still, is unarmed, a
+## miner or cloaked, never in a fight; the next meeting is told again.
+func _closes() -> String:
+	var from: Vector3 = _me.global_position
+	var st := {"m": 3400.0, "v": 0.0, "t": Defs.game_time(), "way": -1.0}   # way: -1 ahead of me, 1 behind
+	var them: Array[Node] = []
+	var spawn := func(design: String, team: int) -> void:
+		var o: Node = arena.ships[arena.spawn_ship_at(team, design, DesignLib.get_design(design), from + Vector3(80.0 * them.size(), 0, -st.m), 0.0, int(_me.system))]
+		o.set_meta("bots_gone", true)
+		them.append(o)
+	_hold = func() -> void:
+		_me.global_position = from
+		_me.velocity = Vector3.ZERO
+		st.m = maxf(st.m - st.v * (Defs.game_time() - st.t), 300.0)
+		st.t = Defs.game_time()
+		for k in them.size():
+			if is_instance_valid(them[k]):
+				them[k].global_position = from + Vector3(80.0 * k, 0, st.way * st.m)
+				them[k].velocity = Vector3(0, 0, -st.way * st.v)
+	var stands := func() -> String: return _ctl.notice_now() if Closing.MARK in _ctl.notice_now() else ""
+	var clear := func() -> void:
+		for o in them:
+			if is_instance_valid(o):
+				o.alive = false
+				arena.ships.erase(o.ship_id)
+				o.queue_free()
+		them.clear()
+		_ctl.closing._met = false
+		_ctl.closing._gone = 0.0
+	await _wait(2.0)
+	if not Closing.foes(arena, _me, Closing.FAR).is_empty() or ShipSystems.in_fight(_me, arena):
+		return "it does not begin in peace: %s" % [Closing.foes(arena, _me, Closing.FAR).map(func(o): return o.display_name())]
+	# Who is not told of.
+	for quiet: Array in [["stands still", "Mosquito", 0.0], ["a miner", "Prospector", 60.0], ["cloaked", "Shade", 60.0]]:
+		clear.call()
+		st.m = 1700.0
+		st.v = quiet[2]
+		spawn.call(quiet[1], 8 if quiet[0] != "a miner" else 1)
+		if quiet[0] == "cloaked":
+			arena.crew[950] = {"team": 8, "ship": them[0].ship_id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0}
+			them[0].cloak = Cloak.HIDDEN
+			them[0].cloak_t = 30.0
+		await _wait(2.0)
+		arena.crew.erase(950)
+		print("[closing] %s: '%s'" % [quiet[0], _ctl.closing.line])
+		if _ctl.closing.line != "" or stands.call() != "":
+			return "%s, and the plate says '%s'" % [quiet[0], stands.call()]
+	# Two pirates come.
+	clear.call()
+	var n: int = _ctl.closing.told
+	st.m = 2300.0
+	st.v = 150.0
+	spawn.call("Mosquito", 8)
+	spawn.call("Mosquito", 8)
+	st.m = 2300.0
+	await _wait(1.0)
+	if stands.call() != "":
+		return "at %d m the plate says '%s'" % [int(st.m), stands.call()]
+	var t := 0.0
+	while stands.call() == "" and t < 5.0:
+		await _wait(0.1)
+		t += 0.1
+	var first: String = stands.call()
+	var board: bool = _ctl._notice.get_theme_stylebox("normal") == _ctl._notice_board
+	await _wait(1.5)
+	await _snap("closing")
+	var later: String = stands.call()
+	if _ctl._split._marks_at.size() < 2:
+		return "'%s' stands, and nothing marks them ahead of me" % later
+	print("[closing] '%s', then '%s', on the amber plate %s" % [first, later, board])
+	if first != "2 PIRATES CLOSING · 2.0 km" or not board or not later.begins_with("2 PIRATES CLOSING · 1.") or later == first:
+		return "two pirates come, and the plate says '%s', then '%s' (amber plate %s)" % [first, later, board]
+	st.m = 900.0
+	await _wait(4.6)
+	if stands.call() != "" or _ctl.closing.told != n + 1:
+		return "after its seconds it still says '%s', told %d times" % [stands.call(), _ctl.closing.told - n]
+	st.m = 1800.0   # they turn round within the same meeting
+	await _wait(1.0)
+	if _ctl.closing.told != n + 1:
+		return "one meeting, told twice"
+	# A new one: half a minute with nobody near.
+	st.v = 0.0
+	st.m = 9000.0
+	_ctl.closing._gone = Closing.AGAIN - 1.0
+	await _wait(2.0)
+	clear.call()
+	st.m = 2050.0
+	st.way = 1.0
+	st.v = 900.0   # as fast as those of sound's flight: the fight is there within two seconds
+	spawn.call("Ranger", 1)
+	t = 0.0
+	while _ctl.closing.told == n + 1 and t < 5.0:
+		await _wait(0.05)
+		t += 0.05
+	first = _ctl.closing.line
+	var seen := 0.0
+	await _snap("closing_behind")
+	var both := ""   # the first shots fly while it stands: INCOMING at its own height, whole, and clear of it
+	while stands.call() != "" and seen < 9.0:
+		if ShipSystems.in_fight(_me, arena) and both == "":
+			_ctl._shot_incoming = true
+			await _wait(0.3)
+			seen += 0.3
+			await _snap("closing_incoming")
+			var shot: Rect2 = _ctl._incoming_rect
+			var plate: Rect2 = _ctl._notice.get_global_rect()
+			both = "INCOMING %s, the line '%s' %s" % [shot, stands.call(), plate]
+			if not shot.has_area() or absf(shot.position.y + 2.0 - _ctl.INCOMING_Y) > 1.0 or stands.call() == "" or shot.grow(2.0).intersects(plate):
+				return "the first shots fly: " + both
+		await _wait(0.1)
+		seen += 0.1
+	_ctl._shot_incoming = false
+	print("[closing] ", both)
+	if both == "":
+		return "the fight began and the line did not stand into it"
+	print("[closing] fast: '%s', stood %.1f s, a fight %s" % [first, seen, ShipSystems.in_fight(_me, arena)])
+	var fight: bool = ShipSystems.in_fight(_me, arena)
+	clear.call()
+	_hold = Callable()
+	if not first.begins_with("RED RANGER CLOSING · ") or seen < 2.4 or seen > 4.5 or not fight:
+		return "a fast one: '%s' stood %.1f s, a fight %s" % [first, seen, fight]
+	return ""
 
 
 ## On foot in your own Outpost: with nothing wrong no arrow, and the way to a

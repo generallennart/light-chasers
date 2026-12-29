@@ -359,9 +359,6 @@ func _update_trails() -> void:
 		_hist[id] = h
 		if h.size() < 2:
 			continue
-		if not any:
-			_trail_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
-			any = true
 		var col: Color = m.get_meta("col") if m.has_meta("col") else m.material_override.albedo_color
 		var w: float = (0.1 if m.get_meta("weapon") == "laser" else 0.16) * Clarity.FX
 		# Your own shots: dimmer (the bolt itself is bright and near).
@@ -396,6 +393,9 @@ func _update_trails() -> void:
 				var ea := Color(col, 0.0)
 				var wa := side * w * fa
 				var wb := side * w * fb
+				if not any:   # only with something to draw: a shot in a dash's gap, or one that stands still, has none
+					_trail_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+					any = true
 				for sg in [-1.0, 1.0]:
 					_tri(a, ca, a + wa * sg, ea, b + wb * sg, ea)
 					_tri(a, ca, b + wb * sg, ea, b, cb)
