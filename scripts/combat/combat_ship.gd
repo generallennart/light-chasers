@@ -3337,6 +3337,8 @@ func _shed_shard(i: int) -> void:
 
 ## A dying reactor explodes and wrecks what is around it.
 func _reactor_blast(i: int, arena: Node) -> void:
+	if count_alive("reactor") == 0 and count_brains() > 0:
+		set_meta("heart_first", true)   # NearEnd.why
 	arena.reactor_exploded(self, i)
 	var d0: Dictionary = Defs.MODULES[types[i]]
 	_blast(i, d0.get("blast_radius", Defs.REACTOR_BLAST_RADIUS), d0.get("blast_damage", Defs.REACTOR_BLAST_DAMAGE), arena)
