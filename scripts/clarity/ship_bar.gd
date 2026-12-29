@@ -294,6 +294,8 @@ func _collect() -> void:
 			continue
 		if s.ghost[i] and not (s.has_method("part_gone") and s.part_gone(i)):
 			continue   # planned, never built
+		if s.raising.has(i) and RefitYard.unmade(s, i):
+			continue   # the yard is at it: no row in red for what nobody broke
 		if BayDrones.shelved(t):
 			continue   # a room and no more: nothing to do or lose there
 		var key := _group_key(i)

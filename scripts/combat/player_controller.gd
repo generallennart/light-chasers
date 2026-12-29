@@ -938,6 +938,9 @@ func unsay_shells() -> void:
 
 
 func _show_notice(text: String) -> void:
+	if text == TopPlates.YARD_TIP and tips_shut():
+		_yard_tip = true   # said when the screen is free again
+		return
 	said.emit(text)
 	if _notice == null:
 		return
@@ -1020,6 +1023,36 @@ func _step_arrival() -> void:
 	arrival.step(_plate_t, s.ship_id, sys, str(g.system(sys).name), g.type_name(sys, s.team), Clarity.fight_now or plates.hush or plates.busy)
 	Clarity.since_arrival = _plate_t - arrival.at   # this frame: else all names flash once
 
+## A question, a page or the builder has the screen, or the yard works on my ship:
+## no tip of the first match now (vision, 29 Dec: it ran across the builder's bar).
+func tips_shut() -> bool:
+	return designing or Clarity.dialog_open() or Clarity.map_open or _in_yard()
+
+
+func _in_yard() -> bool:
+	var s = arena.ships.get(int(_my().get("ship", 0)) if int(_my().get("ship", 0)) != 0 else int(_my().get("walk", 0)))
+	return s != null and RefitYard.in_yard(s)
+
+
+var _yard_tip := false   # it waits
+
+func _step_tips() -> void:
+	if not tips_shut():
+		if _yard_tip and notice_idle() and plates.now.is_empty() and plates.waiting.is_empty() and not Clarity.fight_now:
+			_yard_tip = false
+			_show_notice(TopPlates.YARD_TIP)
+		return
+	for e: Dictionary in [plates.now] + plates.waiting:
+		var text := str(e.get("text", ""))
+		if TopPlates.is_tip(text):   # the goal comes again by itself (_step_goal)
+			_yard_tip = _yard_tip or text == TopPlates.YARD_TIP
+			if plates.drop(text):
+				_notice.text = ""
+				_notice.modulate.a = 0.0
+	if designing or _in_yard():
+		_yard_tip = false   # they are there: nothing to tell any more
+
+
 ## How a match is won, said once at its start (vision, 24 Dec: nothing on the
 ## screen said it). It waits for cover, news, map and danger; cut off early it
 ## comes again until it has been read.
@@ -1042,7 +1075,7 @@ func _step_goal() -> void:
 	var rules = arena.match_rules
 	if _plate_t < 2.0 or LoadingScreen.active != null or in_lesson() or rules == null or not Objectives.told(rules, int(_my().get("team", -1))):
 		return
-	if Clarity.fight_now or Clarity.map_open or Clarity.dialog_open() or plates.hush or plates.busy or plates.alarm or not plates.now.is_empty() or not plates.waiting.is_empty() or not notice_idle():
+	if Clarity.fight_now or tips_shut() or plates.hush or plates.busy or plates.alarm or not plates.now.is_empty() or not plates.waiting.is_empty() or not notice_idle():
 		return
 	_show_notice(Objectives.WIN)
 	if plates.now.get("text", "") == Objectives.WIN:
@@ -2764,6 +2797,7 @@ func _process(delta: float) -> void:
 			or _dead_hold and float(_my().get("dead", 0.0)) > 0.0   # my ship went down in it: no names over its end (film, 29 Dec)
 	Clarity.names_wait = Clarity.fight_seen or not in_lesson() and (Clarity.docked_now or str(_my().get("seat", "")) not in ["", "helm"])
 	_step_arrival()
+	_step_tips()
 	_step_goal()
 	_step_alone()
 	_step_notice(delta)
@@ -4084,7 +4118,7 @@ func _off_line(ship: Node) -> String:
 	if ship.hp[i] <= 0.0 or ship.is_online(i) or Interior.is_structure(ship.types[i]):
 		return ""
 	var why: String = ship_bar._why_off(i)
-	if why == "NO PILOT" and (ship.types[i] in Defs.BRAINS or ship.seat_of[i] != ""):
+	if (why == "NO PILOT" or why == "TOO FEW CREW" and not ship.helm_manned) and (ship.types[i] in Defs.BRAINS or ship.seat_of[i] != ""):
 		return ""   # the seat's own line offers it: a gun runs as soon as you sit at it, pilot or not
 	if why in ["OFF", "HACKED"]:
 		why = ship_bar.off_row(why, 1, 1, ShipSystems.off_secs(ship, i), "" if why == "HACKED" else ShipSystems.off_cause(ship, i))
@@ -4256,6 +4290,13 @@ func _walk_hud(ship: Node, target: int) -> String:
 			lines.append("%s LOST: not enough parts to rebuild" % Interior.part_name(ship.types[target]).to_upper())
 		elif friendly and ship.part_gone(target):
 			lines.append("%s LOST: hold {fix} to rebuild (costs parts)" % Interior.part_name(ship.types[target]).to_upper())
+		elif friendly and RefitYard.in_yard(ship) and RefitYard.unmade(ship, target):
+			# A person can build it, and the yard is done sooner by it (vision asked, 29 Dec).
+			var room: String = Interior.part_name(ship.types[target])
+			if ship.hp[target] <= 0.0 and Economy.current and not Economy.current.can_rebuild(ship, target, int(me.get("team", -1))):
+				lines.append("%s NOT BUILT YET: the store lacks the goods" % room.to_upper())
+			else:
+				lines.append("Hold {fix}: BUILD the %s%s, then the yard is done sooner" % [room, "" if key_down(Keybinds.key("fix")) else " (%d %%)" % roundi(100.0 * ship.hp[target] / maxf(ship.max_hp[target], 1.0))])
 		elif not friendly and ship.types[target] == "charge" and ship.hp[target] > 0.0:
 			lines.append("Hold {fix}: DEFUSE the charge" + (": it calls the blast off" if ship.charge_hold > 0.0 else ""))
 		else:
