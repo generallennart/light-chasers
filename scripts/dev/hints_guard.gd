@@ -5288,47 +5288,104 @@ func _hit_marks() -> String:
 ## What is about to hurt you is read over every page that covers the view
 ## (vision, 29 Dec), and INCOMING before what only hurts.
 func _every_page() -> String:
-	if arena.economy == null:
+	var econ: Node = arena.economy
+	if econ == null:
 		return "no yard in this run" if "--economy" in OS.get_cmdline_user_args() else ""
-	var hud: Control = arena.economy.view.hud
+	var hud: Control = econ.view.hud
 	var gh: Control = arena.match_rules._hud
 	var mb := MatchBuilder.of(arena)
 	var foot: Array = []
 	var pages := {
 		"yard": [func() -> void: hud._yard.open(), func() -> void: hud._yard.visible = false],
-		"exchange": [func() -> void: hud._refresh_panel(); hud._panel.visible = true, func() -> void: hud._panel.visible = false],
 		"system_map": [func() -> void: gh.map_mode = 1, func() -> void: gh.map_mode = 0],
 		"galaxy_map": [func() -> void: gh.map_mode = 2, func() -> void: gh.map_mode = 0],
 		"help": [func() -> void: _ctl._show_help = true, func() -> void: _ctl._show_help = false],
 		"sheet": [func() -> void: foot.append(GlanceSheet.open_in_match(_ctl, "flying")), func() -> void: foot.pop_back()._close()],
-		"builder": [func() -> void: mb.open(), func() -> void: mb.close()]}
+		"builder": [func() -> void: mb.open(), func() -> void: mb.close()],
+		"exchange": [func() -> void: hud._refresh_panel(); hud._panel.visible = true, func() -> void: hud._panel.visible = false]}
 	var out := ""
-	var was: Vector3 = _me.global_position
-	for shot: bool in [false, true]:
-		for name_: String in pages:
-			_me.global_position = was + Vector3(0, 9000, 0)
-			_me.velocity = Vector3.ZERO
-			_ctl._shot_incoming = shot
-			pages[name_][0].call()
-			await _wait(1.0)
-			await _snap("page_%s%s" % [name_, "_incoming" if shot else ""])
-			var said := PageWarn.said
-			var at := PageWarn.said_rect
-			var news := Clarity.notice_now()
-			var under: bool = _ctl._incoming_back.visible
-			pages[name_][1].call()
-			_ctl._shot_incoming = false
-			await _wait(0.4)
-			print("[hints] over the %s: '%s' at %s" % [name_, said, at])
-			if out == "" and not said.begins_with("INCOMING" if shot else "LEAVING THE PLANE"):
-				out = "%s: I read '%s'" % [name_, said]
-			if out == "" and (not get_viewport().get_visible_rect().encloses(at) or under):
-				out = "%s: the line stands at %s, INCOMING behind the page: %s" % [name_, at, under]
-			if out == "" and news.intersects(at):
-				out = "%s: the notice at %s lies on the line at %s" % [name_, news, at]
-			if out == "" and PageWarn.said != "":
-				out = "%s is closed, and its line still stands" % name_
-	_me.global_position = was
+	var s: Node = _me
+	s.set_meta("tutorial_safe", true)
+	var was: Transform3D = s.global_transform
+	var home: int = s.system
+	var at := [was.origin + Vector3(0, 9000, 0)]
+	var seat: Vector3i = ShipInterior.seat_tile(s, "helm")
+	var danger := [""]
+	_hold = func() -> void:
+		s.velocity = Vector3.ZERO
+		s.global_position = at[0]
+		_ctl._shot_incoming = "shot" in danger[0]
+		if "fire" in danger[0]:
+			s.fires[seat] = 1.0
+		if "air" in danger[0]:
+			s.breaches[seat] = 0.0
+			s.air[seat] = 0.0
+		if "boarder" in danger[0]:
+			arena._shot_at_me = [961, s.ship_id, Defs.game_time()]
+	# [page, what is staged, how the line begins, whether it counts more]
+	var rows: Array = []
+	for n: String in pages:
+		if n != "exchange":   # you are docked there: nothing hurts by where you are
+			rows.append([n, "", "LEAVING THE PLANE", false])
+		rows.append([n, "shot", "INCOMING", n != "exchange"])
+	rows.append_array([["exchange", "fire", "THIS ROOM: FIRE", false], ["yard", "air", "THIS ROOM: NO AIR", true], ["system_map", "boarder", "BOARDER SHOOTS YOU", true],
+		["builder", "fire shot", "THIS ROOM: FIRE", true]])
+	var top := Vector2.ZERO
+	for row: Array in rows:
+		if row[0] == "exchange":
+			var st: Dictionary = econ.merchants.stations[0]
+			at[0] = st.pos + Vector3(120, 0, 0)
+			arena.galaxy.place(s, int(st.get("sys", 0)), at[0])
+		elif s.system != home:
+			at[0] = was.origin + Vector3(0, 9000, 0)
+			arena.galaxy.place(s, home, at[0])
+		danger[0] = row[1]
+		if "boarder" in row[1]:   # (not before: with a boarder aboard the builder does not open)
+			arena.crew[961] = {"team": 1 - int(s.team), "ship": 0, "seat": "", "walk": s.ship_id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+			arena.avatar_pos[961] = [s.ship_id, ShipInterior.tile_center(seat) + Vector3(0, 0, 9.0), 0.0]
+		if row[0] != "builder":
+			await _wait(0.6)
+		else:   # (it does not open over a burning ship: that comes while it stands)
+			danger[0] = ""
+			await _wait(0.3)
+		pages[row[0]][0].call()
+		danger[0] = row[1]
+		await _wait(1.0)
+		await _snap("page_%s%s" % [row[0], "" if row[1] == "" else "_" + row[1].replace(" ", "_")])
+		var said := PageWarn.said
+		var r := PageWarn.said_rect
+		var news := Clarity.notice_now()
+		var under: Array = [_ctl._incoming_back, _ctl._volley_label].filter(func(c: Control) -> bool: return c.is_visible_in_tree() and (not c is Label or c.text != ""))
+		pages[row[0]][1].call()
+		danger[0] = ""
+		s.fires.erase(seat)
+		s.breaches.erase(seat)
+		s.air[seat] = 100.0
+		arena._shot_at_me[2] = -INF
+		arena.crew.erase(961)
+		arena.avatar_pos.erase(961)
+		await _wait(0.4)
+		var what: String = "%s, %s" % [row[0], row[1] if row[1] != "" else "above the plane"]
+		print("[hints] %s: '%s' at %s" % [what, said, r])
+		if out != "":
+			continue
+		if not said.begins_with(row[2]) or (" MORE" in said) != row[3]:
+			out = "%s: I read '%s'" % [what, said]
+		elif not get_viewport().get_visible_rect().encloses(r) or not under.is_empty():
+			out = "%s: the line stands at %s, and %s behind the page" % [what, r, under]
+		elif news.intersects(r):
+			out = "%s: the notice at %s lies on the line at %s" % [what, news, r]
+		elif PageWarn.said != "":
+			out = "%s: the page is closed, and its line still stands" % what
+		elif row[0] in ["system_map", "galaxy_map", "help"]:   # one place for these three
+			var mid := Vector2(r.get_center().x, r.position.y)
+			if top != Vector2.ZERO and mid.distance_to(top) > 1.5:
+				out = "%s: the line stands at %s, on the page before at %s" % [what, mid, top]
+			top = mid
+	_hold = Callable()
+	_ctl._shot_incoming = false
+	arena.galaxy.place(s, home, was.origin)
+	s.global_transform = was
 	return out
 
 

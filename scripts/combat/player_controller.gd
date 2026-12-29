@@ -1014,11 +1014,14 @@ func _step_alone() -> void:
 
 
 
+const DEAD_IN := 0.15   # s
 func _stand_notice() -> void:
 	_fight_said = _fight_tail()
 	_fact_only = _one_order()
 	_notice.text = whole_brackets(cap_text(Keybinds.fmt((TopPlates.fact(plates.now.text) if _fact_only else plates.now.text) + _fight_said)))
 	_notice.modulate.a = 1.0
+	if plates.now.text.begins_with("TARGET DESTROYED"):   # so much else changes in that frame: it fades in (art, 29 Dec)
+		_notice.self_modulate.a = 0.0
 	if _notice.is_inside_tree():
 		_lay_notice()
 
@@ -1682,6 +1685,8 @@ func _lay_notice() -> void:
 	# Nor on Net's HOST NOT RESPONDING lines (they are drawn over everything).
 	if _notice.text != "":
 		_notice.offset_top = notice_below(_notice.offset_top, lo, maxf(1.0, hi - lo), 2.0 * nfs + 12.0, Net.quiet_rect())
+		if PageWarn.on():   # F1: under the line that says what hurts you
+			_notice.offset_top = notice_below(_notice.offset_top, lo, maxf(1.0, hi - lo), 2.0 * nfs + 12.0, PageWarn.said_rect.grow(6.0))
 	if _notice.text != "" and _notice.visible:
 		var words := _notice.get_theme_font("font").get_multiline_string_size(_notice.text, HORIZONTAL_ALIGNMENT_LEFT, maxf(1.0, hi - lo - extra), nfs)
 		var plate_rect := Rect2(lo, _notice.offset_top, hi - lo, words.y + 12.0)
@@ -2300,6 +2305,7 @@ func _process(delta: float) -> void:
 	_step_goal()
 	_step_alone()
 	_step_notice(delta)
+	_notice.self_modulate.a = move_toward(_notice.self_modulate.a, 1.0, get_process_delta_time() / DEAD_IN)
 	_lay_notice()
 	Clarity.walking = _my().get("walk", 0) != 0 and _my().get("seat", "") == ""
 	var me_id: int = _my().get("ship", 0) if _my().get("ship", 0) != 0 else _my().get("walk", 0)
