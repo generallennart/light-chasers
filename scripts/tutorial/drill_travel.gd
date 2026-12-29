@@ -143,7 +143,7 @@ func steps() -> Array:
 	return [
 		{"id": "intro", "card": true, "title": "TRAVEL",
 			"text": "Systems are big. Cruise gets you across one fast; jump gates take you to the next system; an emergency jump gets you out from anywhere, slowly. Nothing here can hurt you."},
-		{"id": "aim", "text": "The marker is a **jump gate**. Drag the {MOUSE} to point your nose at it.",
+		{"id": "aim", "text": "The marker is a **jump gate**. Move the {MOUSE} to point your nose at it.",
 			"enter": _ensure_gate,
 			"check": func(): return _nose_off(_gate) < 0.12,
 			"marker": func(): return _gate, "label": "JUMP GATE",

@@ -90,7 +90,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _dead_base, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _names_wait, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _lone_raid, _closes, _suit_out, _gas_flash, _unheard, _one_gate, _signs_at_gun, _way_ahead, _arrives, _jumped, _dies, _dock_words]:
+	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _dead_base, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _names_wait, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _fires_at_us, _gas_flash, _unheard, _not_yours, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dies, _dock_words, _mast]:
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -103,7 +103,7 @@ func _goal() -> String:
 	_hold = Callable()
 	var told := func() -> bool: return _ctl._notice.modulate.a > 0.5 and str(_ctl.plates.now.get("text", "")) == Objectives.WIN
 	var t := 0.0
-	while _ctl.goal_read == 0.0 and t < 15.0:
+	while not told.call() and t < 20.0:   # the line who you are may cut in; the goal comes again after it
 		await _wait(0.2)
 		t += 0.2
 	if not told.call():
@@ -1279,6 +1279,31 @@ func _seeds() -> String:
 	arena._sync_crew.rpc(arena.crew)
 	await _wait(0.5)
 	return out
+
+
+## Your system turns to strange matter: who has seen it begin is told again, once,
+## when its star has turned (before v0.22 only who knew nothing of it was told).
+func _star_line() -> String:
+	var ph: Node = arena.galaxy.phenomena
+	var sys := int(_me.system)
+	var read := []
+	var watch := func(secs: float) -> void:
+		var till: float = arena._time + secs
+		while arena._time < till:
+			var t: String = _ctl._notice.text if _ctl._notice.modulate.a > 0.5 else ""
+			if ("turning into strange" in t or "has turned to strange" in t) and (read.is_empty() or read[-1] != t):
+				read.append(t)
+			await _wait(0.1)
+	ph.seed_system(sys, -1)
+	await watch.call(8.0)
+	ph.seeds[sys].at = ph.clock() - float(ph.seeds[sys].dur) * 0.6 + 1.0   # it turns in a second
+	await watch.call(16.0)
+	ph.seeds.erase(sys)
+	ph._star_told.erase(sys)
+	print("  its star turns: ", read)
+	if read.size() != 2 or not "turning into" in read[0] or not "has turned" in read[1]:
+		return "a system turning to strange matter tells its crew %s" % [read]
+	return ""
 
 
 ## A new system says one line about itself, then one line for all finds; a known
@@ -2760,12 +2785,135 @@ func _news_names() -> String:
 
 
 ## My sight on that ship, from the control room's own camera.
+## A control room without a gun (vision, 29 Dec: the enemy stood behind the own ship
+## for 40 s): however the ship is turned, both are in the picture and he is free.
+func _room_view() -> String:
+	var was: int = await _board("Vanguard")
+	var from: Vector3 = _me.global_position + Vector3(0, 3000, 0)
+	var pose := {"turn": Basis.IDENTITY, "at": Vector3(0, 0, -150), "spin": 0.0, "at2": Vector3(900, 0, 300)}
+	var foe: Node = await _foe("Vanguard", from + pose.at)
+	var two: Node = await _foe("Ranger", from + pose.at2)
+	foe.set_meta("tutorial_safe", true)
+	pose.foes = [foe, two]
+	_hold = func() -> void:
+		pose.at = Basis(Vector3.UP, deg_to_rad(pose.spin) * get_physics_process_delta_time()) * (pose.at as Vector3)
+		for k: Array in [[_me, from]] + ([[pose.foes[0], from + pose.at], [pose.foes[1], from + pose.at2]] if not pose.foes.is_empty() else []):
+			k[0].velocity = Vector3.ZERO
+			k[0].ang_velocity = Vector3.ZERO
+			k[0].global_position = k[1]
+		_me.global_basis = pose.turn
+	arena._put_in_seat(1, _me.ship_id, "control")
+	arena._sync_crew.rpc(arena.crew)
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	await _wait(2.0)
+	var v: RefCounted = _ctl.room
+	var out := ""
+	var side := Basis(Vector3.UP, 1.4)
+	for c: Array in [["ahead", Basis.IDENTITY, Vector3(0, 0, -150)], ["behind", Basis.IDENTITY, Vector3(20, 30, 130)], ["climbs", Basis(Vector3.RIGHT, 1.0), Vector3(0, 0, -160)],
+			["far", Basis.IDENTITY, Vector3(0, 0, -420)], ["far_climbs", Basis(Vector3.RIGHT, 0.9), Vector3(0, 0, -420)], ["far_banks", side * Basis(Vector3.BACK, 1.2), Vector3(0, -120, -400)], ["far_under", Basis.IDENTITY, Vector3(60, -330, -200)], ["near", Basis.IDENTITY, Vector3(0, 0, -105)]]:
+		pose.turn = c[1]
+		pose.at = c[2]
+		await _wait(4.5)
+		await _snap("room_" + c[0])
+		out = _room_shows(foe, c[0]) if out == "" else out
+		if out == "" and (get_viewport().get_visible_rect().size * 0.5 + v.cross).distance_to(get_viewport().get_camera_3d().unproject_position(foe.global_position)) > 8.0:
+			out = "%s: my hand is still, and the cross at %s is not on the enemy" % [c[0], v.cross]
+	# He flies round me, closer than a turn of the whole view can keep up with.
+	pose.turn = Basis.IDENTITY
+	pose.at = Vector3(0, 0, -150)
+	await _wait(3.0)
+	pose.spin = 40.0
+	var away := 0
+	for _k in 90:
+		await get_tree().process_frame
+		var bad := _room_shows(foe, "round me")
+		if bad != "":
+			away += 1
+			print("[room] ", bad)
+	await _snap("room_round")
+	pose.spin = 0.0
+	if out == "" and away > 0:
+		out = "he flies round me and is not free in %d of 90 frames" % away
+	# The cross moves over the picture and a click marks; the edge turns the view on, and it goes back.
+	pose.at = Vector3(0, 0, -150)
+	await _wait(4.0)
+	await _put_sight(foe)
+	var hit: Array = _ctl.under_sight(_me)
+	if out == "" and (hit.is_empty() or hit[0] != foe or hit[1] < 0):
+		out = "the cross stands on the enemy and under it is %s" % [hit]
+	var stood: Basis = get_viewport().get_camera_3d().global_basis
+	v.push(Vector2(2500, 0))
+	await _wait(0.3)
+	var went: float = rad_to_deg((-stood.z).angle_to(-get_viewport().get_camera_3d().global_basis.z))
+	await _snap("room_edge")
+	await _wait(5.0)
+	var back: float = rad_to_deg((-stood.z).angle_to(-get_viewport().get_camera_3d().global_basis.z))
+	print("[room] the edge turns %.0f degrees, afterwards %.1f" % [went, back])
+	if out == "" and (went < 20.0 or back > 3.0):
+		out = "pushed against the edge the view turns %.0f degrees, and 5 s later it is %.1f off" % [went, back]
+	# Another one locked is the one I see; nobody locked and he goes: the next one; nobody at all: the mouse turns the view.
+	_me.target_id = two.ship_id
+	pose.at2 = Vector3(300, 0, 200)
+	await _wait(4.0)
+	await _snap("room_locked")
+	if out == "" and v.foe_id != two.ship_id:
+		out = "ship %d is locked, the view holds %d" % [two.ship_id, v.foe_id]
+	out = _room_shows(two, "locked") if out == "" else out
+	_me.target_id = 0
+	pose.foes = []
+	for o in [foe, two]:
+		arena.ships.erase(o.ship_id)
+		o.queue_free()
+	await _wait(5.0)
+	stood = get_viewport().get_camera_3d().global_basis
+	_ctl._aim_yaw += 0.5
+	await _wait(0.2)
+	went = rad_to_deg((-stood.z).angle_to(-get_viewport().get_camera_3d().global_basis.z))
+	await _snap("room_nobody")
+	if out == "" and (v.foe_id != 0 or v.cross.length() > 2.0 or absf(went - 28.6) > 6.0):
+		out = "nobody there: the view holds %d, the cross %s off the middle, half a radian of the mouse turns %.0f degrees" % [v.foe_id, v.cross, went]
+	await _leave(was)
+	return out
+
+
+## Is this enemy in the picture, whole ships apart, and my own ship over the rows?
+func _room_shows(foe: Node, where: String) -> String:
+	var cam := get_viewport().get_camera_3d()
+	var vs := get_viewport().get_visible_rect().size
+	var p := cam.unproject_position(foe.global_position)
+	var own := Rect2(cam.unproject_position(_me.global_position), Vector2.ZERO)
+	for i in _me.types.size():
+		if not _me.part_gone(i):
+			own = own.expand(cam.unproject_position(_me.global_transform * _me.cell_pos(i)))
+	if cam.is_position_behind(foe.global_position) or not Rect2(Vector2.ZERO, vs).grow(-20.0).has_point(p):
+		return "%s: the enemy stands at %s, not in the picture" % [where, p]
+	if own.has_point(p):
+		return "%s: the enemy at %s stands behind my own ship %s" % [where, p, own]
+	if own.position.x < 0.0 or own.position.y < 0.0 or own.end.x > vs.x or own.end.y > _ctl._volley_bar.global_position.y + 28.0:
+		return "%s: my own ship %s is not whole over the rows at %.0f" % [where, own, _ctl._volley_bar.global_position.y]
+	for b: Rect2 in _ctl._markers._brackets:
+		if b.has_point(p) and Engine.get_process_frames() - Clarity.danger_plate_frame <= 2 and b.grow(6.0).intersects(Clarity.danger_plate):
+			return "%s: the plate %s lies on his corners %s" % [where, Clarity.danger_plate, b]
+		if b.has_point(p) and b.intersects(Rect2(360, 148, 560, 66)):   # INCOMING at its widest
+			return "%s: INCOMING would lie on his corners %s" % [where, b]
+		if b.has_point(p) and _ctl._markers.would_mark != "" and b.intersects(_ctl._markers.would_box):
+			return "%s: the word '%s' %s lies on the ship between his corners %s" % [where, _ctl._markers.would_mark, _ctl._markers.would_box, b]
+	for n: Rect2 in _ctl._markers.names_said:
+		if n.grow(8.0).intersects(_ctl._markers._own):
+			return "%s: a name %s stands closer than 8 px to my own ship %s" % [where, n, _ctl._markers._own]
+	return ""
+
+
 func _put_sight(on: Node) -> void:
 	for _k in 6:
-		var d: Vector3 = _me.global_basis.inverse() * (on.global_position - get_viewport().get_camera_3d().global_position).normalized()
-		_ctl._aim_yaw = atan2(-d.x, -d.z)
-		_ctl._aim_pitch = asin(d.y)
-		_ctl._gun_turn_t = -1.0
+		if _ctl.room.on():   # the cross moves over the picture
+			var vs := get_viewport().get_visible_rect().size
+			_ctl.room.push(get_viewport().get_camera_3d().unproject_position(on.global_position) - vs * 0.5 - _ctl.room.cross)
+		else:
+			var d: Vector3 = _me.global_basis.inverse() * (on.global_position - get_viewport().get_camera_3d().global_position).normalized()
+			_ctl._aim_yaw = atan2(-d.x, -d.z)
+			_ctl._aim_pitch = asin(d.y)
+			_ctl._gun_turn_t = -1.0
 		await _wait(0.1)
 
 
@@ -4030,7 +4178,9 @@ func _one_word() -> String:
 		foe.breaches.clear()
 		await _wait(1.0)
 		var hit := false
-		for go in 3 if ready else 1:   # a full machine drops a click or a bolt now and then: only three misses in a row are one
+		# At 5 degrees the bolts bend only onto the foe's nearest edge, and their own
+		# scatter carries more than half the volleys past it: ten in a row are a fault.
+		for go in 10 if ready else 1:
 			for _k in 60:
 				if _ctl.seat_charge(_me, "helm") >= 1.0:
 					break
@@ -6331,6 +6481,112 @@ func _suit_out() -> String:
 	return out
 
 
+## What a fight tells the second and third person aboard (vision, 29 Dec): the last
+## warning for as long as it is true, my own station and all shields, who pulls us;
+## nobody else's station, no wreck to go for, no gate's name on the cross, no print.
+func _loss_told() -> String:
+	var was: int = await _board("Vanguard")
+	_me.remove_meta("tutorial_safe")
+	var ship: Node = _me
+	var from: Vector3 = ship.global_position + Vector3(0, 5000, 0)
+	var foe: Node = arena.ships[arena.spawn_ship_at(1, "Vanguard", DesignLib.get_design("Vanguard"), from + Vector3(0, -40, -312), 0.0, int(ship.system))]
+	foe.set_meta("bots_gone", true)
+	_hold = func() -> void:
+		ship.global_position = from
+		ship.velocity = Vector3.ZERO
+		ship.global_basis = Basis.IDENTITY
+		foe.velocity = Vector3.ZERO
+		foe.global_position = from + Vector3(0, -40, -312)
+		foe.tractor_on = "ship:%d" % ship.ship_id
+	var out := ""
+	var brk := func(s: Node, fam: String) -> void:
+		for i in s.types.size():
+			if s.seat_of[i] == fam and Defs.MODULES[s.types[i]].has("weapon") or Defs.family(s.types[i]) == fam:
+				s.hp[i] = 0.0
+	arena._put_in_seat(1, ship.ship_id, "control")
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(3.0)
+	if not Clarity.fight_now:
+		out = "there is no fight: nothing was tested"
+	_ctl.plates.now = {}
+	_ctl.plates.waiting = []
+	var wreck := "RED Shuttle Mosquito 3 IS A WRECK: go aboard and shut its power core down to take it"
+	_ctl._show_notice(wreck)
+	brk.call(ship, "gun2")
+	await _wait(1.5)
+	if out == "" and (_ctl.notice_now() != "" or not _ctl.plates.aside.is_empty()):
+		out = "a friend's gun is broken and an enemy is a wreck, and the control room reads '%s' %s" % [_ctl.notice_now(), _ctl.plates.aside]
+	for l in arena.galaxy._gate_labels:
+		if out == "" and is_instance_valid(l[0]) and l[0].is_visible_in_tree():
+			out = "in the fight the control room reads '%s'" % l[0].text
+	for w: Array in [["LOST 1", "REACTOR LOST: 1 left, "], ["BROKEN 2", "REACTOR BROKEN: 2 left, "]]:
+		if out == "" and not _ctl.loss_words("reactor", w[0]).begins_with(w[1]):
+			out = "a lost reactor reads '%s'" % _ctl.loss_words("reactor", w[0])
+	var two := 0
+	for n: String in DesignLib.names():   # a ship with a second reactor loses its first
+		var hull: Array = DesignLib.normalize(DesignLib.get_design(n)).cells.filter(func(c: Array) -> bool: return Defs.family(c[0]) == "reactor")
+		if hull.size() < 2 or two > 0:
+			continue
+		var big: Node = arena.ships[arena.spawn_ship_at(int(ship.team), n, DesignLib.get_design(n), from + Vector3(0, 3000, 0), 0.0, int(ship.system))]
+		two = hull.size()
+		var was_ok: String = _ctl.loss_state(big, "reactor")
+		big.hp[range(big.types.size()).filter(func(i: int) -> bool: return Defs.family(big.types[i]) == "reactor")[0]] = 0.0
+		if out == "" and (was_ok != "" or _ctl.loss_state(big, "reactor") != "BROKEN %d" % (two - 1)):
+			out = "%s lost one of %d reactors, and that reads '%s', before it '%s'" % [n, two, _ctl.loss_state(big, "reactor"), was_ok]
+		big.alive = false
+		arena.ships.erase(big.ship_id)
+		big.queue_free()
+	if out == "" and two == 0:
+		out = "no ship has two reactors: nothing was tested"
+	brk.call(ship, "shield")
+	await _wait(0.8)
+	await _snap("loss_shields", true)
+	if out == "" and not _ctl.notice_now().begins_with("SHIELDS "):
+		out = "all shields are gone, and the control room reads '%s'" % _ctl.notice_now()
+	arena._put_in_seat(1, ship.ship_id, "gun1")
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(4.0)
+	for i in ship.types.size():
+		if ship.types[i] in Defs.BRAINS:
+			ship.hp[i] = ship.max_hp[i] * 0.33
+	await _wait(6.5)   # its first four seconds are over
+	var stood: String = _ctl.notice_now()
+	await _snap("loss_warning", true)
+	if out == "" and not NearEnd.is_line(stood):
+		out = "the bridge is at 33 %% after 6 s, and the line reads '%s'" % stood
+	var hud: Control = _ctl.walk_hud
+	print("[loss] warning '%s', chip '%s' at %s, globe %s" % [stood, hud.held_said, hud.held_box, _ctl._globe.get_global_rect()])
+	if out == "" and (not hud.held_said.contains(Sides.named(foe, foe.mark_name())) or not hud.held_said.contains(" m") or not get_viewport().get_visible_rect().encloses(hud.held_box)):
+		out = "a tractor holds us, and the chip reads '%s' at %s" % [hud.held_said, hud.held_box]
+	brk.call(ship, "gun1")
+	await _wait(0.8)
+	var mine: String = _ctl.notice_now()
+	await _snap("loss_station", true)
+	await _wait(5.0)
+	if out == "" and not mine.begins_with("YOUR STATION IS ") or out == "" and not NearEnd.is_line(_ctl.notice_now()):
+		out = "my gun is broken: '%s', and after it stands '%s'" % [mine, _ctl.notice_now()]
+	var far := ""   # the first bench a person can stand at
+	for t: Vector3i in ShipInterior.tiles(ship):
+		if far == "" and ShipInterior.walkable(ship, t) and ShipInterior.can_stand(ship, ShipInterior.tile_center(t)):
+			arena._put_on_foot(1, ship.ship_id, ShipInterior.tile_center(t))
+			far = str(t)
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(1.5)
+	await _snap("loss_foot", true)
+	if out == "" and (not NearEnd.is_line(_ctl.notice_now()) or not preload("res://scripts/economy/econ_hud.gd").print_hushed(false)):
+		out = "on foot in the fight the line reads '%s', a print is quiet %s" % [_ctl.notice_now(), Clarity.walk_fight]
+	for i in ship.types.size():
+		ship.hp[i] = ship.max_hp[i]
+	await _wait(1.0)
+	if out == "" and NearEnd.is_line(_ctl.notice_now()):
+		out = "the bridge is whole again, and '%s' stands" % _ctl.notice_now()
+	foe.alive = false
+	arena.ships.erase(foe.ship_id)
+	foe.queue_free()
+	await _leave(was)
+	return out
+
+
 ## A gas flash is told to who is in a cloud, and to nobody else (vision, 29 Dec).
 func _gas_flash() -> String:
 	_hold = Callable()
@@ -6455,6 +6711,63 @@ func _unheard() -> String:
 	g.place(_me, int(_me.system), home)   # the next part starts from here
 	_hold = Callable()
 	return "; ".join(bad)
+
+
+## What must not ring: a star's eruption that let go before you came, and the alarm
+## for low energy at a gun when only the pilot has left (v0.21 had both).
+func _not_yours() -> String:
+	var sy: Dictionary = arena.galaxy.system(int(_me.system))
+	var others := get_tree().root.find_children("*", "StarActivity", true, false)
+	for o in others:
+		o.set_process(false)
+	var clock: Callable = StarActivity.clock_fn
+	var at := [1.0e9, 0.0]   # [when one loop of ours has just let go, how long it lives]
+	for k in 4000:
+		var hit: Array = Phenomena.prominences(sy, k * 0.5).filter(func(l): return int(l.fate) != 0 and float(l.p) > 0.45 and float(l.p) < 0.55)
+		if hit.size() > 0:
+			at = [float(hit[0].t0) + 0.45 * float(hit[0].dur), float(hit[0].dur)]
+			break
+	if at[1] == 0.0:
+		return "no star here that erupts"
+	var t := [at[0] + 0.02 * at[1]]
+	StarActivity.clock_fn = func() -> float: return t[0]
+	var star := StarActivity.make_for(sy, 0, Color.WHITE)
+	add_child(star)
+	var n0 := StarActivity.rung
+	await _wait(0.3)
+	var late := StarActivity.rung - n0
+	t[0] = at[0] - 0.005 * at[1]
+	await _wait(0.3)
+	n0 = StarActivity.rung
+	t[0] = at[0] + 0.005 * at[1]
+	await _wait(0.3)
+	var there := StarActivity.rung - n0
+	star.queue_free()
+	StarActivity.clock_fn = clock
+	for o in others:
+		o.set_process(true)
+	print("[not yours] an eruption that is over rings %d times, one that lets go %d times" % [late, there])
+	if late != 0 or there < 1:
+		return "a star's eruption: over before you came %d, while you are there %d" % [late, there]
+	# At a gun while the pilot leaves the helm: what needs a pilot goes off, and that is no lack of energy.
+	var home: Vector3 = _me.global_position
+	var van: Node = arena.ships[arena.spawn_ship_at(int(_me.team), "Vanguard", DesignLib.get_design("Vanguard"), home + Vector3(0, 900, 0), 0.0, int(_me.system))]
+	arena._put_in_seat(1, van.ship_id, "gun1")
+	arena.crew[901] = {"team": _me.team, "ship": van.ship_id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(3.0)
+	Sfx._alert_ms.clear()
+	var ran: int = arena._alert_state.offline
+	arena.crew.erase(901)
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(Defs.CP_HOLD_SECONDS + 3.0)
+	var off: bool = arena._alert_state.offline > ran
+	var alarm := Sfx._alert_ms.has("low_energy")
+	arena._put_in_seat(1, _me.ship_id, "helm")
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(0.5)
+	print("[not yours] at a gun, the pilot leaves: systems go off %s, low energy rings %s" % [off, alarm])
+	return "" if off and not alarm else "at a gun, the pilot leaves: systems go off %s, low energy rings %s" % [off, alarm]
 
 
 ## On foot in your own Outpost: with nothing wrong no arrow, and the way to a
@@ -6924,19 +7237,15 @@ func _long_through(gap: Array) -> String:
 func _long_shot(gap: Array) -> String:
 	var out := ""
 	await _wait(3.0)
-	# Shot from behind: the arrow at the edge lies on no key row and not on my ship.
+	# An arrow at the edge lies on no key row and not on my ship.
 	for dir: Vector3 in [Vector3(0, 0, 1), Vector3(1, 0, 0.6), Vector3(-1, 0, 0), Vector3(0, 1, 0), Vector3(0.6, 1, 0)]:
 		gap[0] = 350.0
 		await _wait(0.6)
-		Clarity.got_hit_dir = dir
-		Clarity.got_hit = 1.5
-		await _wait(0.1)
-		var mark: Rect2 = _ctl._range_hud.hit_at
+		var mark := Rect2(_ctl._range_hud.edge_spot(dir)[0], Vector2.ZERO).grow(_ctl._range_hud.HIT_R)
 		var over: Array = _ctl._pilot_hud.small_rows.filter(func(b: Rect2) -> bool: return b.intersects(mark))
-		print("[hints] hit from %s: arrow %s" % [dir, mark])
-		await _snap("long_ship_hit_%s" % str(dir).validate_filename())
-		if out == "" and (Engine.get_process_frames() - _ctl._range_hud.hit_frame > 30 or not over.is_empty() or mark.intersects(Clarity.own_ship_rect) or Clarity.under_hud(mark)):
-			out = "hit from %s: the arrow %s lies on something: rows %s, ship %s" % [dir, mark, over, Clarity.own_ship_rect]
+		print("[hints] arrow to %s: %s" % [dir, mark])
+		if out == "" and (not over.is_empty() or mark.intersects(Clarity.own_ship_rect) or Clarity.under_hud(mark)):
+			out = "to %s: the arrow %s lies on something: rows %s, ship %s" % [dir, mark, over, Clarity.own_ship_rect]
 	return out
 
 
@@ -7048,7 +7357,110 @@ func _blocked() -> String:
 	return out if out != "" or seen.size() > 1 else "no gun is blocked: %s" % [seen]
 
 
-## Where a hit came from: the chevrons lie on no window and no bar, whichever
+## Who fires at us (vision, 29 Dec): one line at the ship that hurts us most, at its
+## mark or at its arrow, on nothing one reads; gone when it stops.
+func _fires_at_us() -> String:
+	var was: int = await _board("Vanguard")
+	var ship: Node = _me
+	var from: Vector3 = ship.global_position + Vector3(0, 7000, 0)
+	var foes: Array[Node] = []
+	for n: String in ["Vanguard", "Ranger"]:
+		var o: Node = arena.ships[arena.spawn_ship_at(1, n, DesignLib.get_design(n), from + Vector3(0, 0, -300), 0.0, int(ship.system))]
+		o.set_meta("bots_gone", true)
+		foes.append(o)
+	var m: Control = _ctl._markers
+	var st := {"way": Vector2.ZERO, "hurt": [100.0, 30.0], "at": Vector3(0, 40, -300), "turn": Basis.IDENTITY}
+	_hold = func() -> void:
+		ship.global_position = from
+		ship.velocity = Vector3.ZERO
+		ship.global_basis = st.turn
+		for k in 2:
+			foes[k].velocity = Vector3.ZERO
+			if st.hurt[k] > 0.0:
+				m._fire[foes[k].ship_id] = [Defs.game_time(), st.hurt[k]]
+		var see: Basis = get_viewport().get_camera_3d().global_basis
+		foes[0].global_position = from + (st.at if st.way == Vector2.ZERO else see * Vector3(st.way.x, -st.way.y, 0.1) * 300.0)
+		foes[1].global_position = from + Vector3(110, 60, -320)
+	var out := ""
+	var bad := func(name: String, where: String) -> String:
+		var said: Array = m.fire_said
+		print("[fires] %s: %s" % [where, said])
+		if said.size() != 1 or not name in str(said[0][0]):
+			return "%s: the %s fires at us, and the words are %s" % [where, name, said]
+		var r: Rect2 = said[0][1]
+		var plate: Rect2 = Clarity.danger_plate if Engine.get_process_frames() - Clarity.danger_plate_frame <= 2 else Rect2()
+		if "INCOMING" in where and not Clarity.incoming_now.has_area() or "NOBODY FLIES" in where and not plate.has_area():
+			return "%s: it does not stand, nothing was tested" % where
+		if m._own.has_area() and (m._own.grow(7.9).intersects(r) or m.near_rings(r, m._own_rings) < 7.9):
+			return "%s: the words at %s stand closer than 8 px to my own ship %s or its shields %s" % [where, r, m._own, m._own_rings]
+		for b: Rect2 in Clarity.card_windows + [Clarity.incoming_now, plate, Clarity.own_ship_now()]:
+			if b.has_area() and b.intersects(r):
+				return "%s: the words at %s lie on %s" % [where, r, b]
+		return "" if get_viewport().get_visible_rect().encloses(r) else "%s: the words at %s leave the picture" % [where, r]
+	arena.crew[950] = {"team": ship.team, "ship": ship.ship_id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+	for seat: String in ["gun1", "control"]:
+		arena._put_in_seat(1, ship.ship_id, seat)
+		arena._sync_crew.rpc(arena.crew)
+		st.way = Vector2.ZERO
+		st.hurt = [100.0, 30.0]
+		_ctl._aim_yaw = 0.0
+		_ctl._aim_pitch = 0.1
+		await _wait(2.5)
+		_ctl.plates.now = {}   # who I am has been read
+		_ctl.plates.waiting = []
+		_ctl._notice.modulate.a = 0.0
+		await _wait(0.2)
+		await _snap("fires_%s" % seat, true)
+		out = bad.call("Vanguard", seat) if out == "" else out
+		if seat == "gun1":
+			ship.target_id = foes[1].ship_id   # with the target window up
+			for k in 16:
+				st.way = Vector2.from_angle(TAU * k / 16.0)
+				await _wait(0.3)
+				if k == 0:
+					await _snap("fires_edge", true)
+				out = bad.call("Vanguard", "%s, off the picture to %s" % [seat, st.way]) if out == "" else out
+			ship.target_id = 0
+			st.way = Vector2.ZERO
+		# Every way he can stand to a turning ship, with the two plates of the middle.
+		for also: String in ["", ", INCOMING", ", NOBODY FLIES"]:
+			_ctl._shot_incoming = also == ", INCOMING"
+			if also == ", NOBODY FLIES":
+				arena.crew.erase(950)
+				await _wait(8.0)   # it takes its time
+			for c: Array in [["ahead", Basis.IDENTITY, Vector3(0, 0, -150)], ["behind", Basis.IDENTITY, Vector3(20, 30, 130)], ["climbs", Basis(Vector3.RIGHT, 1.0), Vector3(0, 0, -160)], ["far", Basis.IDENTITY, Vector3(0, 0, -420)],
+					["far_banks", Basis(Vector3.UP, 1.4) * Basis(Vector3.BACK, 1.2), Vector3(0, -120, -400)], ["far_under", Basis.IDENTITY, Vector3(60, -330, -200)], ["near", Basis.IDENTITY, Vector3(0, 0, -105)]]:
+				if seat == "gun1" and c[0] != "ahead" and c[0] != "behind":
+					continue
+				st.turn = c[1]
+				st.at = c[2]
+				await _wait(4.0 if seat == "control" else 1.5)
+				if c[0] in ["ahead", "near"]:
+					await _snap("fires_%s_%s%s" % [seat, c[0], also.replace(", ", "_").replace(" ", "_").to_lower()], true)
+				out = bad.call("Vanguard", "%s, %s%s" % [seat, c[0], also]) if out == "" else out
+		_ctl._shot_incoming = false
+		arena.crew[950] = {"team": ship.team, "ship": ship.ship_id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+		st.turn = Basis.IDENTITY
+		st.at = Vector3(0, 40, -300)
+		await _wait(3.0)
+		st.hurt = [100.0, 400.0]
+		await _wait(0.5)
+		out = bad.call("Ranger", seat + ", the other one hurts more") if out == "" else out
+		st.hurt = [0.0, 0.0]
+		await _wait(m.FIRE_HELD + 0.6)
+		if out == "" and not m.fire_said.is_empty():
+			out = "%s: nobody fires any more, and it reads %s" % [seat, m.fire_said]
+	arena.crew.erase(950)
+	for o in foes:
+		o.alive = false
+		arena.ships.erase(o.ship_id)
+		o.queue_free()
+	foes.clear()
+	await _leave(was)
+	return out
+
+
+## An arrow at the edge lies on no window and no bar, whichever
 ## side it comes from, and still point that way.
 func _hit_marks() -> String:
 	var foe: Node = await _foe("Vanguard", _me.global_position + Vector3(0, 0, -240))
@@ -7063,26 +7475,15 @@ func _hit_marks() -> String:
 		if out != "":
 			break
 		var way := Vector2.from_angle(TAU * k / 16.0)
-		Clarity.got_hit_dir = cam.global_basis * Vector3(way.x, -way.y, 0.0)
-		Clarity.got_hit = 0.45
-		for _i in 3:   # (drawn frames, not seconds: a loaded machine draws few; the view may swing meanwhile)
-			await get_tree().process_frame
-			Clarity.got_hit_dir = cam.global_basis * Vector3(way.x, -way.y, 0.0)
-			Clarity.got_hit = 0.45
-		await RenderingServer.frame_post_draw
-		if k in [2, 5, 14]:
-			await _snap("hit_marks_%d" % k)
-		var r: Rect2 = hud.hit_at
+		await get_tree().process_frame
+		var r := Rect2(hud.edge_spot(cam.global_basis * Vector3(way.x, -way.y, 0.0))[0], Vector2.ZERO).grow(hud.HIT_R)
 		var on: Array = Clarity.card_windows.filter(func(b: Rect2) -> bool: return b.intersects(r))
 		var from: Vector2 = r.get_center() - get_viewport().get_visible_rect().size * 0.5
-		if Engine.get_process_frames() - hud.hit_frame > 5:
-			out = "way %d: no chevrons" % k
-		elif not on.is_empty():
-			out = "way %d: the chevrons at %s lie on the target window %s" % [k, r, on[0]]
+		if not on.is_empty():
+			out = "way %d: the arrow at %s lie on the target window %s" % [k, r, on[0]]
 		elif absf(from.angle_to(way)) > 0.35 and (absf(from.angle_to(way)) > 1.3 or from.length() < 300.0):   # (no room that way: round the edge)
 			out = "way %d: they stand at %s, off that side" % [k, r]
-		print("[hints] hit from %s: chevrons at %s" % [way, r.get_center()])
-	Clarity.got_hit = 0.0
+		print("[hints] arrow to %s at %s" % [way, r.get_center()])
 	arena.ships.erase(foe.ship_id)
 	foe.queue_free()
 	return out
@@ -7639,4 +8040,55 @@ func _dock_words() -> String:
 	Input.mouse_mode = was
 	arena.galaxy.place(_me, sys, from.origin)
 	_me.global_transform = from
+	return out
+
+
+## A line of the cruise keeps 8 px from your own ship, the clone tank on its
+## cockpit too, in either state of the way out (vision, 29 Dec).
+func _mast() -> String:
+	var was: Vector3 = _me.global_position
+	var up: Vector3 = was + Vector3(0, 9000, 0)
+	var id: int = arena.spawn_design(int(_me.team), "Dart", up, 0.0, 0, {}, int(_me.system))
+	var s: Node = arena.ships[id]
+	var old: int = _me.ship_id
+	var out := ""
+	if s.get("_tank") == null:
+		return "a Dart without its clone tank proves nothing"
+	arena._put_in_seat(1, id, "helm")
+	arena._sync_crew.rpc(arena.crew)
+	_me = s
+	_me.set_meta("tutorial_safe", true)
+	_hold = func() -> void:
+		s.velocity = Vector3.ZERO
+		s.global_position = up
+		s.cruise = true
+		s.cruise_state = 2
+		ClearWay.active = true
+		ClearWay.crawl = true
+		ClearWay.kind = "nebula"
+		ClearWay._seen_in = Defs.game_time()
+	await _wait(3.0)
+	await _snap("mast", true)
+	var l: Control = _ctl._volley_label
+	var own := Clarity.own_ship_now()
+	var cam: Camera3D = _ctl._split._cams[0]
+	var top: Vector2 = _ctl._split._project(0, s._tank.global_transform * Vector3(0, CloneTank.TALL, 0))
+	var line := Rect2(l.global_position, l.size)
+	print("[hints] the line '%s' %s, own ship %s, top of its tank %s" % [l.text, line, own, top])
+	if not "CRUISE SLOWED" in l.text:
+		out = "the line about the slowed cruise is missing: '%s'" % l.text
+	elif not own.grow(1.0).has_point(top):
+		out = "the box of my own ship %s ends below its clone tank %s" % [own, top]
+	elif own.grow(7.5).intersects(line):
+		out = "'%s' %s touches my own ship %s" % [l.text, line, own]
+	_hold = Callable()
+	ClearWay.clear()
+	s.cruise = false
+	_me = arena.ships[old]
+	arena._put_in_seat(1, old, "helm")
+	arena._sync_crew.rpc(arena.crew)
+	s.alive = false
+	arena.ships.erase(id)
+	s.queue_free()
+	await _wait(0.5)
 	return out

@@ -273,6 +273,32 @@ func _saw_rules() -> void:
 	_check(a.saws.is_empty(), "shoot the arm and it stops")
 
 
+## Glows are born and gone on a hull while it is hidden. With the things themselves
+## as keys, the loop that shows the hull again never ended and the game stood still
+## for good (29 Dec 2026).
+func _hull_shows_again(s: Node) -> void:
+	var lamp := MeshInstance3D.new()
+	s.add_child(lamp)
+	var art := CloakArt.new()
+	art.ship = s
+	art._bow = -100.0
+	art._stern = 100.0
+	art.front = 110.0
+	for k in 40:
+		var glow := MeshInstance3D.new()
+		s.add_child(glow)
+		art._dress(true)
+		glow.free()
+	var things: int = art._put_out.keys().filter(func(q): return typeof(q) == TYPE_OBJECT).size()
+	_check(lamp.layers == 0 and art._put_out.size() > 40 and things == 0, "what is put out on a hidden hull is listed by number, not by the thing itself (%d of %d are things)" % [things, art._put_out.size()])
+	if things == 0:   # else this very loop would never end
+		art.front = -110.0
+		art._dress(false)
+		_check(lamp.layers == 1 and art._put_out.is_empty() and art._gone.is_empty(), "and all of it shows again, though glows came and went meanwhile")
+	art.free()
+	lamp.free()
+
+
 ## The grinder: an enemy in a suit who touches it dies, a friend does not; a real
 ## harpoon takes hold of a person instead of killing them, the pull lasts 3 s at
 ## least, R for 1 s cuts it, a hull in between holds them, inside a ship nothing.
@@ -285,6 +311,7 @@ func _cloak_rules() -> void:
 	var pr: Array = await _pair("Vanguard@control>cloak", "Vanguard", 900.0)
 	var a: Node = pr[0]
 	var b: Node = pr[1]
+	_hull_shows_again(a)
 	var tick := func(n := 1) -> void:
 		for k in n:
 			Cloak.step(a, 1.0 / 60.0, arena)
@@ -1876,6 +1903,8 @@ func _looks_guard() -> void:
 				if not tutor_hud.CAPS.has(k) and tutor_hud.cap_text(k) == k:
 					raw.append("%s in %s" % [k, f])
 	_check(raw.is_empty(), "every key named in a lesson is shown as a key: %s" % [raw])
+	var pulls: Array = Array(DirAccess.get_files_at("res://scripts/tutorial")).filter(func(f): return f.ends_with(".gd") and RegEx.create_from_string("(?i)drag the \\{MOUSE|you drag").search(FileAccess.get_file_as_string("res://scripts/tutorial/" + f)) != null)
+	_check(pulls.is_empty(), "no lesson says drag: a left drag fires, the mouse is moved: %s" % [pulls])
 	for les in GlanceSheet.courses():
 		var next := GlanceSheet.done_words(les).get_slice("Next: ", 1).trim_suffix(".")
 		_check(GlanceSheet.courses().all(func(o): return o.title != next or GlanceSheet.listed(o)), "%s names a lesson that is on the list as the next one" % les.title)

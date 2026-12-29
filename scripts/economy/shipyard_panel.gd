@@ -267,10 +267,11 @@ func _draw() -> void:
 
 ## What the nearest Exchange pays for just now (vision 28 Dec): a notice board,
 ## not an order. Its own short words, no mark on any map, and only here.
-## Net.settings.contract_board = false or --off=contract_board takes it away; the
-## Exchange's own page still has the contracts.
+## OFF in v0.22: three flights by hand earned 2, 24 and 25 Scrip a minute, the
+## mark is 30 to 40. Net.settings.contract_board = true or --on=contract_board
+## shows it; the Exchange's own page has the contracts either way.
 func _draw_board(r: Rect2, me: Dictionary) -> void:
-	if not bool(Net.settings.get("contract_board", true)):
+	if not bool(Net.settings.get("contract_board", false)):
 		return
 	var near := nearest_exchange(hud.view.snap.get("merchants", {}).get("stations", []), econ().team_bases(int(me.team)), econ())
 	if near.is_empty():
@@ -767,7 +768,23 @@ func _card(r: Rect2, n: String, team: int) -> void:
 		selected = nn])
 
 
+var _sure := ["", ""]   # the ship with a STOP you were asked about once, and its fault
+
+
+## A ship of your own with a must-fix fault asks once more, as the builder does.
+func _press_print(n: String) -> void:
+	if _sure[0] != n and not DesignLib.is_preset(n):
+		for it in DesignLib.check(DesignLib.get_design(n)).issues:
+			if it.sev == DesignLib.STOP:
+				_sure = [n, str(it.tag)]
+				return
+	_sure = ["", ""]
+	econ().ask_print(n)
+
+
 func _draw_detail(r: Rect2, team: int) -> void:
+	if _sure[0] != selected:
+		_sure = ["", ""]
 	draw_rect(r, Color(0.06, 0.08, 0.12, 0.95))
 	if selected == "" or not DesignLib.has(selected):
 		_t(r.position + Vector2(12, 24), "Pick a ship", DIM, 14)
@@ -819,6 +836,8 @@ func _draw_detail(r: Rect2, team: int) -> void:
 	draw_rect(b, Color(0.16, 0.36, 0.5, 0.95) if can else Color(1, 1, 1, 0.06))
 	draw_rect(b, ACCENT if can else Color(LINE, 0.6), false, 1.5)
 	var label := "PRINT" if q.full else ("PRINT (flies now, rest as paid)" if q.ok else "NEED MORE MATERIALS")
+	if can and _sure[0] == selected:
+		label = "%s: PRINT ANYWAY" % _sure[1]
 	if no_ship:
 		label = "A YARD PRINTS ONLY SHIPS"
 	if not can and not no_ship and rest_h <= 0.0:
@@ -834,7 +853,7 @@ func _draw_detail(r: Rect2, team: int) -> void:
 	_t(b.position + Vector2((b.size.x - tw) * 0.5, 25), label, TEXT if can else DIM, fs)
 	if can:
 		var nn := selected
-		_hits.append([b, func(): econ().ask_print(nn)])
+		_hits.append([b, func(): _press_print(nn)])
 	_design_button(Rect2(b.position.x, b.position.y - 32, b.size.x, 25), "CHANGE THIS SHIP", MatchBuilder.of(econ().arena).refusal() == "", selected)
 
 

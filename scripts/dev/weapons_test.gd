@@ -44,6 +44,8 @@ func _ready() -> void:
 		# -- --offline --spectate --weapons-test --galaxy --seed=3: the
 		# system-local cases only (space-local guard "missile_cross").
 		await _galaxy_cases()
+	elif "--only-stations" in OS.get_cmdline_user_args():
+		await _stations_check()
 	elif "--only-depth" in OS.get_cmdline_user_args():
 		await _depth_check()
 	elif "--only-holds" in OS.get_cmdline_user_args():
@@ -598,6 +600,29 @@ func _run() -> void:
 		tg = BaseBot._share_fire(op, tg, arena)
 		shot_at[tg.ship_id] = true
 	_check(shot_at.size() == 2, "the Outpost shares its fire between two raiders (%d shot at)" % shot_at.size())
+	# Somebody at home: the staff call ship and part as with nobody there, until
+	# that person does; then ship and mark stay, and all shoot at them.
+	arena.crew[991] = {"team": 0, "ship": op_id, "seat": "gun1", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0}
+	var think := func() -> void:
+		for k in 3:
+			op.set_meta("staff_turn", -100000)
+			op.set_meta("staff_look", -100000)
+			BaseBot.think(op, "helm", arena)
+	op.target_id = 0
+	op.target_module = -1
+	think.call()
+	_check(op.target_module >= 0, "with a person at one gun the Outpost's staff still call a part to shoot at")
+	var helm := range(raider.types.size()).filter(func(i): return Defs.family(raider.types[i]) in ["helm", "bridge", "command"])[0] as int
+	op.target_id = raider.ship_id
+	op.target_module = helm
+	BaseBot.person_called(op)
+	think.call()
+	_check(op.target_id == raider.ship_id and op.target_module == helm, "what a person at the Outpost marks stays marked (%d part %d, marked %d part %d)" % [op.target_id, op.target_module, raider.ship_id, helm])
+	op.target_module = -1
+	BaseBot.person_called(op)
+	think.call()
+	_check(op.target_id == raider.ship_id and op.target_module >= 0, "the ship a person picked stays picked, the staff call its parts")
+	arena.crew.erase(991)
 	_check(roofs.size() == 2 and bad.is_empty() and blind.size() <= 6, "both roof guns of the Outpost reach a frigate all round (guns %s, blind: %s)" % [roofs, blind.slice(0, 8)])
 
 	# --- Boarding (G Q27): teleporter, shield line of sight, docking spike.
@@ -724,6 +749,7 @@ func _run() -> void:
 	_check(not ks.cell_return() and ks.reactor_store <= hold, "a full store refuses it (the crew keeps it)")
 	await _boost_checks()
 	await _crew_note_check()
+	await _stations_check()
 	await _depth_check()
 	await _holds_check()
 	await _point_check()
@@ -1144,6 +1170,45 @@ func _nebula_cases() -> void:
 	g.place(a, sys, out1 + dir * 900.0)
 	await _frames(60)
 	_check(ph.nebula_at(a.global_position, sys) == "" and BotBrain.sees(b, a, arena), "outside the nebula a bot sees a ship 900 m away")
+
+
+## Battle stations (scripts/galaxy/battle_stations.gd): an enemy frigate in reach
+## of the heavy roof guns shuts the vault and loads their shells, a corvette or
+## a frigate of the base's own team does not.
+func _stations_check() -> void:
+	var ids := []
+	for e in [["Outpost", 0, Vector3.ZERO], ["Ranger", 1, Vector3(0, 0, -300)], ["Vanguard", 0, Vector3(0, 0, 300)], ["Vanguard", 1, Vector3(5000, 0, 0)]]:
+		ids.append(arena._next_ship_id)
+		arena._next_ship_id += 1
+		arena._spawner.spawn({"id": ids[-1], "team": e[1], "design": e[0], "design_data": Outpost.design() if e[0] == "Outpost" else DesignLib.get_design(e[0]), "slot": 0, "pos": Vector3(0, 2600, 0) + e[2], "yaw": 0.0})
+	await _frames(2)
+	var op = arena.ships[ids[0]]
+	var big = arena.ships[ids[3]]
+	var vault: int = Array(op.types).find("vault")
+	var gun: int = Array(op.types).find("laser_heavy")
+	var state := func() -> Array:
+		op.get_meta("battle", {})["look"] = -1.0
+		return [BattleStations.on(op, arena), BattleStations.weapon(op, gun, arena), snappedf(BattleStations.through(op, vault, arena), 0.01)]
+	BattleStations.on(op, arena)
+	var calm: Array = state.call()
+	_check(calm == [false, "laser_heavy", 1.0], "a corvette and a frigate of its own do not send the Outpost to battle stations (%s)" % [calm])
+	big.global_position = op.global_position + Vector3(400, 0, 0)
+	big.net_pos = big.global_position
+	var up: Array = state.call()
+	_check(up == [true, "laser_shell", snappedf(BattleStations.OPEN_HP / Outpost.VAULT_HP, 0.01)], "an enemy frigate in reach shuts the vault and loads the roof guns' shells (%s)" % [up])
+	var steps := range(BattleStations.SHELLS + 1).map(func(_k): return BattleStations.volley(op, gun, arena))
+	_check(steps.count(1.0) == BattleStations.SHELLS - 1 and steps[-1] == BattleStations.SLOW, "after its %d shells a roof gun fires the odd one only (%s)" % [BattleStations.SHELLS, steps])
+	big.global_position = op.global_position + Vector3(5000, 0, 0)
+	big.net_pos = big.global_position
+	op.get_meta("battle").until = Defs.game_time() + 0.0
+	await _frames(3)
+	var after: Array = state.call()
+	_check(after == calm, "with the frigate gone it stands down (%s)" % [after])
+	for id in ids:
+		var s = arena.ships[id]
+		s.alive = false
+		arena.ships.erase(id)
+		s.queue_free()
 
 
 ## DEEP (scripts/combat/part_depth.gd): a frigate's bridge is, from every side;

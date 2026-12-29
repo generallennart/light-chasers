@@ -114,7 +114,7 @@ static func why(g, ship: Node) -> Array:
 		k = "wind"
 	elif MagField.at(sy, local):
 		k = "field"
-	elif _nebula_at(sy, local):
+	elif _nebula_at(sy, local) and not ShipSystems.in_fight(ship, g.arena):
 		k = "nebula"
 	if k == "":
 		_crawl_t = -1.0
@@ -129,6 +129,9 @@ static func why(g, ship: Node) -> Array:
 ## you cruise from corner to corner. It goes once the goal lies straight
 ## ahead of you, or when you fly another way for OFF_WAY s.
 static func _still_following(ship: Node, now: float) -> bool:
+	# Who hides in a cloud, or fights in one, needs no way out of it.
+	if kind == "nebula" and (not ship.get("cruise") or ShipSystems.in_fight(ship, ship.get("arena_node"))):
+		return false
 	if crawl and not ship.get("cruise"):
 		return now - _seen < LINGER
 	if path.size() <= 2:
@@ -338,7 +341,8 @@ static func _compare(g, sid: int, sy: Dictionary, ms: float) -> bool:
 				run.done = true
 			if Time.get_ticks_usec() - t0 > ms * 1000.0:
 				return false
-	_paper["leads"] = _paper.runs[0].t < _paper.runs[1].t * 0.95
+	# (vision 29 Dec: worth an arrow is 20 s, and a fifth of the time)
+	_paper["leads"] = _paper.runs[0].t <= minf(_paper.runs[1].t * 0.8, _paper.runs[1].t - 20.0)
 	return true
 
 

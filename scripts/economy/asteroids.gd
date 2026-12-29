@@ -25,7 +25,7 @@ var models: Dictionary = {}          # rock index -> model (see _model)
 var _targets: Dictionary = {}        # Vector2i(ship id, module) -> [rock, chunk]
 var _views: Dictionary = {}          # rock index -> [MultiMeshInstance3D rock, MultiMeshInstance3D ore]
 var _headless := false
-var _mats: Dictionary = {}
+static var _pieces: Dictionary = {}   # material and paint -> a piece with ore in it
 static var _chunk_mesh: Mesh
 static var _ore_meshes: Dictionary = {}
 
@@ -431,18 +431,20 @@ static func _lump(seed: int, radius: float) -> ArrayMesh:
 	var faces: PackedVector3Array = hull.get_debug_mesh().get_faces()
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_smooth_group(-1)   # flat faces, as on the uncut rock
 	if faces.size() < 3:
 		var bm := BoxMesh.new()
 		bm.size = Vector3.ONE * radius * 1.6
 		st.create_from(bm, 0)
 	else:
-		# Hull faces in any order: wind each triangle outward.
+		# Hull faces in any order: wind each triangle clockwise seen from outside,
+		# or one looks at the lump's inside, lit from the wrong side.
 		for f in range(0, faces.size() - 2, 3):
 			var a: Vector3 = faces[f]
 			var b: Vector3 = faces[f + 1]
 			var c: Vector3 = faces[f + 2]
 			var nrm := (b - a).cross(c - a)
-			if nrm.dot((a + b + c) / 3.0) < 0.0:
+			if nrm.dot((a + b + c) / 3.0) > 0.0:
 				var tmp := b
 				b = c
 				c = tmp
@@ -456,35 +458,44 @@ static func _lump(seed: int, radius: float) -> ArrayMesh:
 ## An ore chunk: the lump plus studs in the material's shape (square
 ## Ferrite studs, Volatiles droplets). Rare matter of any kind is a darker lump
 ## with long bright spikes standing straight out, as on the uncut rock.
-## lump: the shade of the stone between the studs.
-static func ore_mesh(material: String, lump := Color(0.42, 0.42, 0.42)) -> Mesh:
-	var key := material + lump.to_html()
+## lump: the shade of the stone between the studs. split: two
+## surfaces, stone and ore; else one, for loose chunks (one piece to draw).
+static func ore_mesh(material: String, lump := Color(0.42, 0.42, 0.42), split := false) -> Mesh:
+	var key := material + lump.to_html() + str(split)
 	if _ore_meshes.has(key):
 		return _ore_meshes[key]
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_smooth_group(-1)
 	# Vertex colour = shade: the lump stays rock-dark, the studs take the
 	# material's full colour and glow (see _mat).
 	var rare := Items.is_rare(material)
 	_append_shaded(st, chunk_mesh(), Transform3D.IDENTITY, lump.darkened(0.45) if rare else lump)
+	var mesh := ArrayMesh.new()
+	if split:
+		st.generate_normals()
+		st.commit(mesh)
+		st = SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_smooth_group(0 if material == "volatiles" else -1)   # droplets stay round
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 31
 	var stud: Mesh
 	match material:
 		"volatiles":
 			var sm := SphereMesh.new()
-			sm.radius = 0.16
-			sm.height = 0.36
+			sm.radius = 0.24
+			sm.height = 0.52
 			sm.radial_segments = 6
 			sm.rings = 3
 			stud = sm
 		_:
 			var bm := BoxMesh.new()
-			bm.size = Vector3.ONE * 0.26
+			bm.size = Vector3.ONE * 0.42
 			stud = bm
-	for k in (7 if rare else 9):
+	for k in (9 if rare else 12):
 		var d := Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1)).normalized()
-		var tr := Transform3D(Basis.from_euler(Vector3(rng.randf() * TAU, rng.randf() * TAU, 0)), d * 0.56)
+		var tr := Transform3D(Basis.from_euler(Vector3(rng.randf() * TAU, rng.randf() * TAU, 0)), d * 0.76)   # half out of the stone
 		if rare:
 			var spike := PrismMesh.new()
 			spike.size = Vector3(0.22, rng.randf_range(0.7, 1.3), 0.22)
@@ -492,7 +503,7 @@ static func ore_mesh(material: String, lump := Color(0.42, 0.42, 0.42)) -> Mesh:
 			tr = Transform3D(Basis(Quaternion(Vector3.UP, d)), d * 0.75)
 		_append_shaded(st, stud, tr, Color.WHITE)
 	st.generate_normals()
-	var mesh := st.commit()
+	st.commit(mesh)
 	_ore_meshes[key] = mesh
 	return mesh
 
@@ -524,40 +535,39 @@ func _rock_tint(i: int) -> Color:
 				continue
 			if c is MeshInstance3D and c.material_override is StandardMaterial3D:
 				return (c.material_override as StandardMaterial3D).albedo_color
+			if c is MeshInstance3D and c.material_override is ShaderMaterial and c.material_override.get_shader_parameter("tint") != null:
+				# WorldArt.rock_material: the paint is the tint times what the mesh carries.
+				var t: Color = (c.material_override.get_shader_parameter("tint") as Color).srgb_to_linear()
+				var own := _mesh_shade(c.mesh)
+				return Color(t.r * own.r, t.g * own.g, t.b * own.b).linear_to_srgb()
 			todo.append_array(c.get_children())
 	return Color(0.43, 0.41, 0.38)
 
 
-func _mat(material: String, ore: bool, tint: Color) -> Material:
-	var key := "%s_%s_%s" % [material, ore, tint.to_html()]
-	if _mats.has(key):
-		return _mats[key]
-	var m := StandardMaterial3D.new()
-	m.vertex_color_use_as_albedo = true
-	m.roughness = 1.0
-	if ore:
-		# The lump keeps the rock's own colour (baked in, see _stone), the
-		# studs are 1.0: bright ore. Little glow, or the stone turns pale.
-		var col: Color = EconDefs.ore_info(material).color
-		m.albedo_color = _ore_colour(material, tint)
-		m.emission_enabled = true
-		m.emission = col
-		m.emission_energy_multiplier = 0.05
-	else:
-		m.albedo_color = tint
-	_mats[key] = m
-	return m
+static var _shades := {}
+## The mean of a mesh's own (linear) vertex colours.
+static func _mesh_shade(mesh: Mesh) -> Color:
+	if mesh == null:
+		return Color.WHITE
+	if not _shades.has(mesh):
+		var sum := Color(0, 0, 0)
+		var cols = mesh.surface_get_arrays(0)[Mesh.ARRAY_COLOR]
+		for c: Color in (cols if cols != null else []):
+			sum += c
+		_shades[mesh] = sum / cols.size() if cols != null and cols.size() > 0 else Color.WHITE
+	return _shades[mesh]
 
 
-static func _ore_colour(material: String, tint: Color) -> Color:
-	return tint.lerp(EconDefs.ore_info(material).color, 0.75).lightened(0.35)
-
-
-## Vertex colour that turns the ore material back into the rock's own colour.
-static func _stone(material: String, tint: Color) -> Color:
-	var o := _ore_colour(material, tint).srgb_to_linear()
-	var t := tint.srgb_to_linear()
-	return Color(t.r / maxf(o.r, 0.01), t.g / maxf(o.g, 0.01), t.b / maxf(o.b, 0.01)) * 0.82
+## A piece with ore in it: the stone in the rock's own paint, the ore as bright
+## as it stood on the uncut rock, so it still stands out.
+func _ore_piece(material: String, tint: Color) -> Mesh:
+	var key := "%s_%s" % [material, tint.to_html()]
+	if not _pieces.has(key):
+		var mesh: ArrayMesh = ore_mesh(material, Color(0.82, 0.82, 0.82), true).duplicate()
+		mesh.surface_set_material(0, WorldArt.rock_material(tint))
+		mesh.surface_set_material(1, preload("res://scripts/economy/econ_view.gd").stud_look(material))
+		_pieces[key] = mesh
+	return _pieces[key]
 
 
 ## First cut: the smooth rock gives way to its chunks.
@@ -571,7 +581,7 @@ func _ensure_view(i: int) -> void:
 		var mmi := MultiMeshInstance3D.new()
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.mesh = ore_mesh(info.material, _stone(info.material, _rock_tint(i))) if ore else chunk_mesh()
+		mm.mesh = _ore_piece(info.material, _rock_tint(i)) if ore else chunk_mesh()
 		var idx := []
 		for j in m.pts.size():
 			if (m.ore[j] == 1) == ore:
@@ -584,7 +594,8 @@ func _ensure_view(i: int) -> void:
 			var b := Basis.from_euler(Vector3(rng.randf() * TAU, rng.randf() * TAU, rng.randf() * TAU)).scaled(Vector3.ONE * m.c * rng.randf_range(1.05, 1.25))
 			mm.set_instance_transform(q, Transform3D(b if m.alive[j] == 1 else b.scaled(Vector3.ZERO), m.pts[j]))
 		mmi.multimesh = mm
-		mmi.material_override = _mat(info.material, ore, _rock_tint(i))
+		if not ore:
+			mmi.material_override = WorldArt.rock_material(_rock_tint(i))   # the uncut rock's own
 		mmi.position = arena.rocks[i][0]
 		mmi.set_meta("idx", idx)
 		add_child(mmi)
@@ -624,11 +635,8 @@ func _dust(at: Vector3, grain: float, amount: int, speed: float, col: Color) -> 
 	fx.gravity = Vector3.ZERO
 	fx.damping_min = 1.0
 	fx.damping_max = 2.0
-	var pm := SphereMesh.new()
-	pm.radius = grain
-	pm.height = grain * 2.0
-	pm.radial_segments = 4
-	pm.rings = 2
+	var pm := PrismMesh.new()   # chips, not pebbles
+	pm.size = Vector3(2.2, 2.0, 1.6) * grain
 	fx.mesh = pm
 	fx.color = col
 	fx.position = at

@@ -3253,6 +3253,12 @@ func _declutter_labels() -> void:
 			l.visible = false
 			l.set_meta("declutter_hidden", true)
 			continue
+		# Nor a gate's name in a fight for who does not fly: it lay on the control
+		# room's cross (vision, 29 Dec). The pilot may want to leave through it.
+		if Clarity.fight_now and not Clarity.informed and l.text.begins_with("JUMP > ") and str(my_seat.get("seat", "")) != "helm":
+			l.visible = false
+			l.set_meta("declutter_hidden", true)
+			continue
 		if not l.is_visible_in_tree() or cam.is_position_behind(l.global_position):
 			# Behind you: hidden like the rest (it used to stay visible and
 			# showed up in the room view once you stood up, QA r15).

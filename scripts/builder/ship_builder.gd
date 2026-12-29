@@ -183,7 +183,7 @@ const PART_HELP := {
 	"o2": "Makes air for every room while it works. Without one only the cockpit makes a little air, so breaches and fire choke the crew.",
 	"extinguisher": "Cabinet with a fire extinguisher: take it with {use}, then hold {fix} at a fire to put it out 3x faster.",
 	"hatch": "The way on and off the ship. {door} opens it, and the room's air vents to space: that starves a fire and chokes anyone inside.",
-	"pod": "Launches a boarding pod at a declared room.",
+	"pod": "Launches a boarding pod at the marked room.",
 	"teleporter": "Stand on it, press use: beams you into the targeted room if no shield covers the line of sight. Needs a battery.",
 	"teleporter_l": "Like the teleporter, longer range, and it gets through one small shield (not a big one or two).",
 	"dock_spike": "Makes a way into an enemy ship. It points forward: get close and use it, it pierces the hull and opens a passage both ways for 3 s.",
@@ -1715,6 +1715,9 @@ func _cursor_card(ed: Control, font: Font) -> void:
 		keep = _view_rect(_hover)
 		if _hand_empty:
 			rows.append(["Your hand is empty: pick a part on the left.", Color(1, 1, 1, 0.8), 13, ""])
+	var level := _above_below(_hover) if view_axis == 0 and not door_mode else ""
+	if level != "":
+		rows.append([level, Color(1, 1, 1, 0.85), 13, ""])
 	if not looking and not _hover_fine and fit_spots.say() != "":
 		rows.append([fit_spots.say(), Color(1, 1, 1, 0.92), 13, "", true])
 	var bay := _bay_reach()
@@ -2589,6 +2592,7 @@ func _boxed_after(p: Vector3i, sz: Vector3i, f: String) -> String:
 ## THE SKIN NEVER BOXES IN (vision 2026-12-19, cold run 1): an auto-skin
 ## cell between a room or system and the walkable ship turns corridor in the
 ## same step. Hand-placed armour stays armour (that keeps BOXED IN + Fix).
+var dig_all := false    # dev: the old way, every corridor tried (draw_test.gd on branch draw-together compares)
 var _dig_depth := 3     # how far _open_skin digs a corridor (FitSpots looks nearer)
 var _skin_opened := 0   # skin cells opened into corridor by the last reskin
 var _skin_open_cells := {}
@@ -2605,7 +2609,8 @@ func _open_skin() -> void:
 	var tried := {}
 	for round in 16:
 		var list := _skin_list()
-		var sealed: Array = Doorways.unreachable(list[0], Doorways.every_spot(list[0]))
+		var walked := {}
+		var sealed: Array = Doorways.unreachable(list[0], Doorways.every_spot(list[0]), walked)
 		var target := -1
 		for i in sealed:
 			var fam := Defs.family(list[0][i][0])
@@ -2637,7 +2642,10 @@ func _open_skin() -> void:
 			while not paths.is_empty() and depth <= _dig_depth and not done:
 				var next := []
 				for path in paths:
-					if _try_corridor(path, anchor):
+					# Only a corridor that touches where people already walk can
+					# join: trying the others cost 1.4 s a click on a ship with a
+					# room nobody can reach (29 Dec).
+					if (dig_all or path.any(func(c): return Doorways.SIX.any(func(dv): return walked.has(c + dv)))) and _try_corridor(path, anchor):
 						done = true
 						break
 					if depth < _dig_depth:
@@ -5536,6 +5544,7 @@ func _draw_editor_now() -> void:
 					break
 			ed.draw_dashed_line(c - Vector2(0, sz.z * cs * 0.5), Vector2(c.x, 0), Color(BAD_COLOR, 0.8) if blocked else Color(WARN, 0.35), 2.0, 6.0)
 
+	_draw_above_below()
 	_drew_disc = Rect2()
 	_hover_fine = false
 	# Hover: the part you are about to place (blue fits, orange blocked),
@@ -6248,6 +6257,56 @@ func _draw_room_tags() -> void:
 			ed.draw_circle(tag, 8.0, Color(0.02, 0.03, 0.05, 0.95))
 			ed.draw_arc(tag, 8.0, 0, TAU, 16, sc, 1.5)
 			ed.draw_string(font, tag + Vector2(-3.5, 4.5), SEAT_DIGIT.get(e[1], "?"), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, sc)
+
+
+## The room on a neighbouring deck over or under a cell, or null. Grey skin and
+## corridor laid by itself are no room.
+func _room_at(p: Vector3i):
+	var a = _owner.get(p)
+	return null if a == null or _auto.has(a) else a
+
+
+## The rooms on the deck above (or below) the cells you point at: one cell with
+## an empty hand, all that the part in your hand would cover.
+func _rooms_level(p: Vector3i, up: bool) -> Array:
+	var spots := [p]
+	if not _hand_empty and not _just_looking(_held_why(p)):
+		spots = DesignLib.covered([tool, p.x, p.y, p.z, "", "", rot])
+	var out := []
+	for q in spots:
+		var a = _room_at(q + (Vector3i.UP if up else Vector3i.DOWN))
+		if a != null and a != _owner.get(q) and not a in out and not (q + (Vector3i.UP if up else Vector3i.DOWN)) in spots:
+			out.append(a)
+	return out
+
+
+## "Above: Cannon M. Below: nothing." (vision, 29 Dec). Nothing at all when
+## both are empty.
+func _above_below(p: Vector3i) -> String:
+	var said := []
+	for up in [true, false]:
+		var names := []
+		for a in _rooms_level(p, up):
+			if not _pname(cells[a][0]) in names:
+				names.append(_pname(cells[a][0]))
+		said.append("nothing" if names.is_empty() else ", ".join(names))
+	return "" if said == ["nothing", "nothing"] else "Above: %s. Below: %s." % said
+
+
+## Only those rooms get an outline, only while you point: the ones above dashed.
+func _draw_above_below() -> void:
+	if not _hover_ok or door_mode:
+		return
+	for up in [false, true]:
+		for a in _rooms_level(_hover, up):
+			var r := _cell_rect(Vector3i(a.x, layer, a.z), DesignLib.footprint(cells[a][0], cells[a][3])).grow(1.0)
+			_ed.draw_rect(r, Color(0, 0, 0, 0.8), false, 5.0)
+			if not up:
+				_ed.draw_rect(r, Color(1, 1, 1, 0.9), false, 2.0)
+				continue
+			var cn := [r.position, r.position + Vector2(r.size.x, 0), r.end, r.position + Vector2(0, r.size.y)]
+			for i in 4:
+				_ed.draw_dashed_line(cn[i], cn[(i + 1) % 4], Color(1, 1, 1, 0.95), 2.5, 6.0)
 
 
 ## Ladders stand above the room icons, at the right edge of their cell: an arrow
@@ -7182,10 +7241,20 @@ func _print(anyway := false) -> void:
 		return
 	if not _as_it_is() and not _save():
 		return
-	in_match.arena.economy.ask_print(design_name)
-	_ordered = DesignLib.to_code(_design())
-	_show_price()
-	_say("%s is ordered: the line at the top says when it is ready." % design_name)
+	# "Ordered" only once the yard has said so: a client's order travels, and
+	# the yard may turn it down.
+	var econ = in_match.arena.economy
+	var n := design_name
+	var code := DesignLib.to_code(_design())
+	_say("%s: the yard is asked." % n)
+	econ.view.answered.connect(func(done: bool, why: String):
+		if done:
+			_ordered = code
+			_show_price()
+			_say("%s is ordered: the line at the top says when it is ready." % n)
+		else:
+			_say(why if why != "" else "The yard did not take the order."), CONNECT_ONE_SHOT)
+	econ.ask_print(n)
 
 
 ## The price beside PRINT, and what your team still misses for it.
@@ -7230,6 +7299,12 @@ func _issue_what(it: Dictionary) -> String:
 	return ""
 
 
+## What a ship with this fault cannot do, in the question before "Print anyway"
+## (vision 29 Dec: a ship nobody can fly says so before it is paid).
+const LEADS_TO := {"no_brain": "nobody can fly it", "no_reactor": "has no power", "no_thrust": "can't move",
+	"no_hatch": "crew can't get on or off", "no_deck0": "crew have nowhere to stand"}
+
+
 func _ask_fly(stops: Array) -> void:
 	if _fly_dlg == null:
 		_fly_dlg = AskBox.new()
@@ -7246,7 +7321,8 @@ func _ask_fly(stops: Array) -> void:
 	var lines := []
 	var count := {}
 	for it in stops:
-		var l: String = "%s: %s" % [it.tag, _issue_what(it)] if _issue_what(it) != "" else str(it.tag)
+		var about: String = LEADS_TO.get(it.kind, _issue_what(it))
+		var l: String = "%s: %s" % [it.tag, about] if about != "" else str(it.tag)
 		if not count.has(l):
 			lines.append(l)
 		count[l] = int(count.get(l, 0)) + 1
@@ -7817,6 +7893,22 @@ func _selftest_run6(fails: Array) -> void:
 	_load("Citadel")
 	if layer != 0:
 		fails.append("a ship opens on deck %d" % layer)
+	var gun = cells.keys().filter(func(q): return cells[q][0] == "cannon_m")[0]
+	_hand_empty = true
+	var beside: Vector3i = gun + Vector3i(DesignLib.footprint("cannon_m", 0).x, -1, 0)   # the next cell: the gun is gone from the card
+	if gun in _rooms_level(beside, true):
+		fails.append("the outline of the cannon stays when the pointer is off it")
+	_apply_design({"name": "Two decks", "cells": [["cannon_m", 0, 1, 0, "gun1", "", 0, false], ["hull", 0, 0, 0, "", "", 0, false]]})
+	_set_tool("medbay")
+	_hand_empty = false
+	if not Vector3i(0, 1, 0) in _rooms_level(Vector3i(-1, 0, 1), true) or Vector3i(0, 1, 0) in _rooms_level(Vector3i(-3, 0, 1), true):
+		fails.append("a part in the hand does not show the room above its second cell")
+	_hand_empty = true
+	_load("Citadel")
+	gun = cells.keys().filter(func(q): return cells[q][0] == "cannon_m")[0]
+	var over := _above_below(gun + Vector3i.DOWN)
+	if not over.begins_with("Above: Cannon M. Below: ") or _above_below(Vector3i(30, 0, 30)) != "":
+		fails.append("under the Citadel's cannon the card says '%s'" % over)
 	mirror = keep_m
 
 
@@ -9095,6 +9187,9 @@ func _selftest_handplay(fails: Array) -> void:
 		fails.append("BACK TO THE DECK PLAN does not go back")
 	# The problems box names a thing once.
 	var twice := {"tag": "BOXED IN", "kind": "x", "sev": DesignLib.STOP, "cells": []}
+	_ask_fly([{"kind": "no_brain", "tag": "NO COCKPIT", "sev": DesignLib.STOP}])
+	if not _fly_dlg.text.contains("NO COCKPIT: nobody can fly it"):
+		fails.append("the question does not say what a ship without a cockpit cannot do: " + _fly_dlg.text)
 	_ask_fly([twice, twice.duplicate()])
 	if _fly_dlg.text.count("BOXED IN") != 1 or not _fly_dlg.text.contains("BOXED IN x2"):
 		fails.append("the problems box repeats itself: " + _fly_dlg.text)

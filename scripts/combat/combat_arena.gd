@@ -481,6 +481,10 @@ func _ready() -> void:
 		match_rules.run_core_carry_test()
 	if "--core-chase-test" in OS.get_cmdline_user_args() and match_rules:
 		match_rules.run_core_chase_test()
+	if "--home-times" in OS.get_cmdline_user_args() and match_rules:
+		var ht: Node = load("res://scripts/dev/home_times.gd").new()
+		ht.arena = self
+		add_child(ht)
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--slow-ways") and match_rules:
 			var sw: Node = load("res://scripts/dev/slow_ways.gd").new()
@@ -1849,6 +1853,9 @@ func _on_ship_destroyed(ship: Node) -> void:
 			var why := NearEnd.why(ship)   # which part ended it, for the line after death
 			crew[peer]["ended"] = why if crew[peer].team == ship.team and not ship.has_meta("erased") else ""
 			crew[peer]["ended_part"] = NearEnd.word(ship, why)
+		elif float(crew[peer].get("dead", 0.0)) > 0.0 and crew[peer].team == ship.team and int(crew[peer].get("last_ship", 0)) == ship.ship_id and not ship.has_meta("erased"):
+			var end := NearEnd.why(ship)   # its crew that died before it
+			crew[peer]["then"] = [ship.display_name(), end, NearEnd.word(ship, end)]
 	_sync_crew.rpc(crew)
 	if ship.has_meta("lab_crew"):
 		pass   # Test Lab ship: no rebuild, no wreck, no score
@@ -2732,7 +2739,7 @@ func _leave_bodies() -> void:
 		if float(c.dead) <= 0.0:
 			Respawn.died(self, peer)   # notes the ship they were with
 		Respawn._clear(c)
-		for k in ["pod", "eva", "stun", "drone_told", "cause", "ended", "designing"]:
+		for k in ["pod", "eva", "stun", "drone_told", "cause", "ended", "then", "designing"]:
 			c.erase(k)
 		c.merge({"ship": 0, "walk": 0, "seat": "", "carry": 0, "item": {}, "dead": 0.0, "out": true}, true)
 		evas.erase(peer)
@@ -2773,6 +2780,7 @@ func _kill(peer: int, cause := "") -> void:
 	Respawn.died(self, peer)
 	crew[peer].dead = Defs.RESPAWN_TIME
 	crew[peer].erase("ended")
+	crew[peer].erase("then")
 	crew[peer].erase("cause")   # the last death's cause is not this one's (a ship death sets it after this)
 	if cause != "":
 		crew[peer]["cause"] = cause
@@ -4803,6 +4811,7 @@ func lock_target(ship_id: int, target_id: int) -> void:
 	ships[ship_id].cloak_lock = 0
 	ships[ship_id].target_id = target_id if ships.has(target_id) else 0
 	ships[ship_id].target_module = -1
+	Bot.person_called(ships[ship_id])
 
 
 ## Anyone aboard declares a target tile (one module of an enemy ship), FTL /
@@ -4824,6 +4833,7 @@ func declare_tile(ship_id: int, target_id: int, module: int, stepping := false) 
 		return
 	s.target_id = target_id
 	s.target_module = module
+	Bot.person_called(s)
 	var who := str(Net.players.get(peer, "Crew"))
 	var label: String = ("%s %s" % [t.design.name, Clarity.part_name(t.types[module]).to_upper()]) if module >= 0 else str(t.design.name)
 	# Everybody aboard reads that it lies deep, nobody has to point again.
@@ -6600,15 +6610,13 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 		controller.on_my_impact(kind, text)
 	if controller and controller._fx:
 		controller._fx.on_impact(pos, kind, rel, col, target_ship, module, dmg, broke, weapon, through)
-	# Range cues + hit confirm / got-hit (clarity: readable in the main view).
+	# Range cues + hit confirm (clarity: readable in the main view).
 	if controller and kind != IMPACT_MISS:
 		if rel == REL_ME or rel == REL_CREW:
 			Clarity.hit_confirm = 0.32
 			Clarity.hit_confirm_broke = broke
 		var mine_s = ships.get(controller.my().get("ship", 0))
 		if mine_s and target_ship == mine_s.ship_id and rel == REL_ENEMY:
-			Clarity.got_hit = 0.45 if not broke else 0.7
-			Clarity.got_hit_dir = (pos - mine_s.global_position).normalized()
 			if broke:
 				CameraShake.request(pos, 0.4, 12.0, "broke")
 
@@ -6822,7 +6830,7 @@ func _ship_alerts() -> void:
 		Sfx.alert("alert_fire")
 	_alert_state.fires = fires
 	_alert_state.holes = holes
-	if offline > _alert_state.offline and seated:   # on foot an empty helm takes systems off, with a sound of its own
+	if offline > _alert_state.offline and seated and me.helm_manned:   # an empty helm takes systems off, with a sound of its own (SelfSound)
 		Sfx.alert("low_energy")
 	_works_again(me, "" if not seated else str(mine.get("seat", "")))
 	# Back after it was wholly down, and holding something again: time to turn towards the enemy.
@@ -13299,6 +13307,34 @@ func _run_crew_test() -> void:
 	te.step(3.0, true)
 	if not NearEnd.is_line(te.now.get("text", "")):
 		fails.append("STANDS: the line about your ship's end gives way to '%s'" % te.now.get("text", ""))
+	# It stands on while it is true: an answer goes to the key row, a loss is read and
+	# it comes back, with the end that near it does not give way (vision, 29 Dec).
+	var ts := TopPlates.new()
+	ts.standing = "REACTOR 40 %: lose it and the ship is lost"
+	ts.my_fight = true
+	var got: Array = []
+	ts.step(0.0, true)
+	got.append(ts.now.get("text", "").left(4))
+	ts.say("TARGET WINDOW: on", TopPlates.REPLY, 0.1, true)
+	ts.say("TEAM Shuttle Mosquito 1 IS A WRECK: go aboard", TopPlates.TAKE, 0.2, true)
+	got.append(ts.now.get("text", "").left(4) + ts.aside.get("text", "").left(4))
+	ts.say("GUN 1 BROKEN", TopPlates.LOSS, 0.3, true)
+	got.append(ts.now.get("text", "").left(4))
+	ts.step(5.0, true)
+	got.append(ts.now.get("text", "").left(4))
+	ts.standing_red = true
+	ts.say("GUN 2 BROKEN", TopPlates.LOSS, 5.1, true)
+	got.append(ts.now.get("text", "").left(4))
+	ts.say("YOUR STATION IS LOST: GUN 1", TopPlates.LOSS, 5.2, true)
+	got.append(ts.now.get("text", "").left(4))
+	ts.step(10.0, true)
+	got.append(ts.now.get("text", "").left(4))
+	ts.standing = ""
+	ts.waiting.clear()
+	ts.step(11.0, true)
+	got.append(ts.now.get("text", "").left(4))
+	if got != ["REAC", "REACTARG", "GUN ", "REAC", "REAC", "YOUR", "REAC", ""]:
+		fails.append("the last warning stands on as %s" % [got])
 	for rk: Array in [["ALARM: an enemy is in your Dart's COCKPIT. It is theirs", TopPlates.TAKE], ["BOARDING POD INCOMING", TopPlates.BOARD], ["GUN 1 BROKEN", TopPlates.LOSS], \
 			["YOUR FIELD POST 1 UNDER ATTACK: in Kera", TopPlates.OWN], ["View: near", TopPlates.REPLY], ["Sensor globe: turns with your heading", TopPlates.REPLY], ["GUN VIEW: move the mouse", TopPlates.REPLY], ["Mara marked: Dart", TopPlates.REPLY], ["FOUND in Kera: a derelict to salvage. Fly there and have a look", TopPlates.NEWS]]:
 		if TopPlates.rank_of(rk[0]) != rk[1]:
