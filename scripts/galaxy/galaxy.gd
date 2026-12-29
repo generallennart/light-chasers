@@ -639,6 +639,8 @@ static func _rock_seed(r: Array) -> int:
 	return int(absf(r[0].x) * 13.0 + absf(r[0].z) * 7.0 + absf(r[0].y) * 3.0)
 
 
+const SPECK := 2800.0   # so many times its radius away a rock is half a pixel wide, and each is a draw of its own
+
 ## A rock's look by kind (system_types ROCK_KINDS): shape first (round,
 ## slab, shard, spire, lumpy), then brightness, then a muted tint (G is
 ## colourblind: colour is never the only cue). Sculpted models from the art.
@@ -651,6 +653,8 @@ func _rock_node(r: Array, kind: String) -> Node3D:
 	var model := WorldArt.rock(r[1], rs, tint, rk.crystals)
 	model.basis = rock_skin(r, kind)
 	holder.add_child(model)
+	for m: GeometryInstance3D in model.get_children():
+		m.visibility_range_end = maxf(float(r[1]) * SPECK, 4000.0)
 	return holder
 
 

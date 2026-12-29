@@ -23,6 +23,7 @@ uniform float murk = 0.0;
 // afar depth is too coarse to tell the two apart, and the halo would show
 // through the disc in hard patches.
 uniform bool solid = false;
+uniform bool whole = false;   // for measuring: draw it also where it has faded to nothing
 varying float cam_d;
 varying float size;   // metres, the star's radius
 
@@ -32,6 +33,14 @@ void vertex() {
 	size = s * body;
 	MODELVIEW_MATRIX = VIEW_MATRIX * mat4(INV_VIEW_MATRIX[0], INV_VIEW_MATRIX[1], INV_VIEW_MATRIX[2], MODEL_MATRIX[3]);
 	MODELVIEW_MATRIX = MODELVIEW_MATRIX * mat4(vec4(s, 0, 0, 0), vec4(0, s, 0, 0), vec4(0, 0, s, 0), vec4(0, 0, 0, 1));
+	if (!whole && face <= 0.0 && near_fade > 0.0 && cam_d <= near_fade * 0.35) {   // faded to nothing: no pixels
+		MODELVIEW_MATRIX[0] = vec4(0.0);
+		MODELVIEW_MATRIX[1] = vec4(0.0);
+	}
+	if (!whole && face > 0.0 && murk <= 0.0 && cam_d <= size * 4.0) {
+		MODELVIEW_MATRIX[0] = vec4(0.0);
+		MODELVIEW_MATRIX[1] = vec4(0.0);
+	}
 	if (face > 0.0) {   // towards the camera, well off the surface, and as large as the disc looks
 		float off = max(s * body * 1.7, cam_d * 0.3);   // from afar depth is too coarse for less: the two would show in patches
 		vec3 c = (MODELVIEW_MATRIX * vec4(0, 0, 0, 1)).xyz;
