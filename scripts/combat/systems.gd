@@ -2185,6 +2185,7 @@ const ROCK_NOTE := "ROCK AHEAD: steer round it"   # as long as it does (vision, 
 const GOAL_BRAKE := 0.9    # m/s at most per metre left
 const GOAL_COAST := 0.95   # m a cruise let go runs on per m/s
 static var GOAL_LEAST := 60.0   # m/s
+const GOAL_LEFT := 1.4     # a cruise begun within this many reaches of a goal leaves it and is not braked by it
 
 static func _goal_brake(s: Node, arena: Node, dir: Vector3, spd: float) -> float:
 	var g = arena.get("galaxy")
@@ -2195,13 +2196,22 @@ static func _goal_brake(s: Node, arena: Node, dir: Vector3, spd: float) -> float
 		var ahead := rel.dot(dir)
 		if ahead <= 0.0 or (rel - dir * ahead).length() > q[2]:
 			continue
-		if not "--goal-brake-blind" in OS.get_cmdline_user_args() and _foe_waits(s, g, q[0], dir):
+		if goal_free(s, g, q, dir) != "":
 			continue
 		var most := maxf(ahead * GOAL_BRAKE, GOAL_LEAST)
 		if spd > most:
 			s.velocity = dir * most
 			spd = most
 	return spd
+
+
+## Why a goal ahead (a row of Galaxy.goals_of) doesn't slow this cruise: "left" = it
+## set off from there, "foe" = an enemy we see waits there; "" = it does. The key's
+## words ask it too.
+static func goal_free(s: Node, g: Node, q: Array, dir: Vector3) -> String:
+	if s.get_meta("cruise_from", Vector3.INF).distance_to(q[0]) < q[2] * GOAL_LEFT:
+		return "left"
+	return "foe" if not "--goal-brake-blind" in OS.get_cmdline_user_args() and _foe_waits(s, g, q[0], dir) else ""
 
 
 ## Does an enemy we see stand at the goal, ahead of us? Then the cruise carries us
@@ -2737,6 +2747,8 @@ static func _step_cruise(s: Node, want: bool, delta: float, arena: Node) -> void
 		s.cruise_cap = -1.0
 	if st != 2:
 		s.set_meta("pulse_t", 0.0)   # galaxy.cruise_mult only runs while cruising
+	if st == 2 and s.cruise_state != 2:
+		s.set_meta("cruise_from", s.global_position)
 	s.cruise_state = st
 	s.cruise = st == 2
 
