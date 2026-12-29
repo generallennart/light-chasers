@@ -7299,6 +7299,12 @@ func _issue_what(it: Dictionary) -> String:
 	return ""
 
 
+## What a ship with this fault cannot do, in the question before "Print anyway"
+## (vision 29 Dec: a ship nobody can fly says so before it is paid).
+const LEADS_TO := {"no_brain": "nobody can fly it", "no_reactor": "has no power", "no_thrust": "can't move",
+	"no_hatch": "crew can't get on or off", "no_deck0": "crew have nowhere to stand"}
+
+
 func _ask_fly(stops: Array) -> void:
 	if _fly_dlg == null:
 		_fly_dlg = AskBox.new()
@@ -7315,7 +7321,8 @@ func _ask_fly(stops: Array) -> void:
 	var lines := []
 	var count := {}
 	for it in stops:
-		var l: String = "%s: %s" % [it.tag, _issue_what(it)] if _issue_what(it) != "" else str(it.tag)
+		var about: String = LEADS_TO.get(it.kind, _issue_what(it))
+		var l: String = "%s: %s" % [it.tag, about] if about != "" else str(it.tag)
 		if not count.has(l):
 			lines.append(l)
 		count[l] = int(count.get(l, 0)) + 1
@@ -9180,6 +9187,9 @@ func _selftest_handplay(fails: Array) -> void:
 		fails.append("BACK TO THE DECK PLAN does not go back")
 	# The problems box names a thing once.
 	var twice := {"tag": "BOXED IN", "kind": "x", "sev": DesignLib.STOP, "cells": []}
+	_ask_fly([{"kind": "no_brain", "tag": "NO COCKPIT", "sev": DesignLib.STOP}])
+	if not _fly_dlg.text.contains("NO COCKPIT: nobody can fly it"):
+		fails.append("the question does not say what a ship without a cockpit cannot do: " + _fly_dlg.text)
 	_ask_fly([twice, twice.duplicate()])
 	if _fly_dlg.text.count("BOXED IN") != 1 or not _fly_dlg.text.contains("BOXED IN x2"):
 		fails.append("the problems box repeats itself: " + _fly_dlg.text)
