@@ -395,6 +395,10 @@ func _do(line: String) -> void:
 					if near.is_empty():
 						break
 					to = near[0].global_position
+				elif w[1] == "spot":   # what `home` last looked at
+					to = _spot
+				elif w[1] == "off":   # straight away from it
+					to = s.global_position * 2.0 - _spot
 				elif w[1] == "base":
 					to = ctl.arena.match_rules.home_base(s.team).global_position
 				else:
@@ -595,6 +599,18 @@ func _do(line: String) -> void:
 			var yes: float = took[0][took[0].size() / 2]
 			var no: float = took[1][took[1].size() / 2]
 			print("[drive] cost %s parts %d with %.1f without %.1f ms: %.1f %%" % [w[1], parts.size(), yes, no, (yes / no - 1.0) * 100.0])
+		"fly":   # fly DESIGN: I sit in such a ship where mine was
+			var a := _arena()
+			var s := _who(a, "me")
+			var id: int = a.spawn_ship_at(s.team, w[1], DesignLib.get_design(w[1]), s.global_position, 0.0, int(s.system))
+			a.ships[id].global_transform = s.global_transform
+			a._put_in_seat(1, id, "helm")
+			a._sync_crew.rpc(a.crew)
+			s.global_position.y += 3000.0
+		"lid":   # lid: how far the shutters of the base I looked at are shut, and how far I am from it
+			for v: Node in get_tree().root.find_children("VaultLid", "", true, false):
+				if v.ship.global_position.distance_to(_spot) < 5.0:
+					print("[drive] lid %.2f at %d m, t %.1f, hits count %.3f" % [v.shut, _who(_arena(), "me").global_position.distance_to(_spot), Defs.game_time(), BattleStations.through(v.ship, v.part, _arena())])
 		"shut":   # shut on | off: the shutters over every Outpost's vault, held so
 			for b in _arena().ships.values():
 				if BattleStations.has(b):

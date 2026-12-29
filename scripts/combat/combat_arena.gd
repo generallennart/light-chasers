@@ -180,6 +180,10 @@ func _ready() -> void:
 			var rl: Node = load("res://scripts/dev/roof_lan_test.gd").new()
 			rl.arena = self
 			add_child(rl)
+		if a.begins_with("--vault-lan="):
+			var vl: Node = load("res://scripts/dev/vault_lan_test.gd").new()
+			vl.arena = self
+			add_child(vl)
 		if a.begins_with("--nest-lan="):
 			var nl: Node = load("res://scripts/dev/nest_lan_test.gd").new()
 			nl.arena = self
