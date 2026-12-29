@@ -2125,13 +2125,17 @@ static func _hero_crates(b: Dictionary, span: Vector2) -> void:
 
 
 ## A desk of screens across the cluster (bridges, control rooms).
+## The captain's table: a round top on a foot, lit from below round its glass.
+## The ship that stands on it is ChartTable, set in by the interior.
 static func _hero_monitors(b: Dictionary, span: Vector2) -> void:
-	_box(b, Vector3(0, 0.45, 0), Vector3(span.x - 0.15, 0.9, span.y - 0.15))
-	var n := maxi(1, int(span.x / SPOT))
-	for k in n:
-		var x := (k + 0.5) * span.x / n - span.x * 0.5
-		_box(b, Vector3(x, 1.12, 0), Vector3(span.x / n - 0.12, 0.44, 0.06), _mat_flat(Color(0.1, 0.12, 0.15)))
-		_box(b, Vector3(x, 1.12, 0.035), Vector3(span.x / n - 0.22, 0.34, 0.02), _light(b, Color("56b4e9") if k % 2 == 0 else b.acc, 0.7))
+	var r := minf(span.x, span.y) * 0.5
+	var dark := _mat_flat(Color(0.12, 0.13, 0.155), 0.5)
+	_cyl(b, Vector3(0, 0.06, 0), r * 0.72, 0.12, dark, Vector3.ZERO, r * 0.62, 16)
+	_cyl(b, Vector3(0, 0.38, 0), r * 0.42, 0.56, null, Vector3.ZERO, r * 0.5, 16)
+	_cyl(b, Vector3(0, 0.70, 0), r * 0.80, 0.10, null, Vector3.ZERO, r, 16)
+	_cyl(b, Vector3(0, 0.765, 0), r, 0.03, _light(b, b.acc, 0.8), Vector3.ZERO, r, 16)
+	_cyl(b, Vector3(0, 0.79, 0), r * 0.94, 0.02, _mat_flat(Color(0.045, 0.07, 0.10), 0.25), Vector3.ZERO, r * 0.94, 16)
+	b["chart"] = true
 
 
 static func _hero_block(b: Dictionary, span: Vector2, col: Color, orb: bool) -> void:
