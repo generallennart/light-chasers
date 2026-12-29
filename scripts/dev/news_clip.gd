@@ -1011,13 +1011,10 @@ func _piled() -> void:
 	var foe: Node = arena.ships.values().filter(func(o): return o.team != _s.team)[0]
 	var hit := func(broke: bool) -> void:
 		arena._impact(_s.to_global(_s.cell_pos(engine)), arena.IMPACT_HULL, foe.ship_id, int(foe.team), "gun1", _s.ship_id, engine, 12.0, broke, "cannon")
-	for type in ["thruster", "armor", "laser", "hull", "cargo"]:
-		for near in [false, true]:
-			_say("%s of ours breaks%s" % [type, ", 3 dB louder" if near else ""])
-			var p := Sfx.play(Sfx.break_sound(type), _s.to_global(_s.cell_pos(engine)), 0.0, 0.0)
-			if near and p:
-				p.max_db += 3.0
-			await _wait(2.0)
+	for type in ["thruster", "laser", "hull", "cargo", "armor", "armor", "armor", "armor", "armor"]:
+		_say("%s of ours breaks" % type)
+		Sfx.part_break(type, _s.to_global(_s.cell_pos(engine)), 0.0, true)
+		await _wait(2.0)
 	_say("own part breaks, alone")
 	Sfx.part_break(_s.types[engine], _s.to_global(_s.cell_pos(engine)), 0.0, true)
 	await _wait(3.0)

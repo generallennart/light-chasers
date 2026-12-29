@@ -95,7 +95,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _tips_wait, _news_soft, _drive_ring, _goal_fight, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _base_sees, _dead_base, _no_command, _roof_small, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _near_far, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _no_cockpit, _seat_pays, _every_page, _hit_marks, _blocked, _line_gap, _tractor_jump, _even_duel, _empty_seats, _news_bright, _gate_named, _names_wait, _fog_lifts, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _end_orders, _deep_scan, _seat_gone, _dead_waits, _shot_off, _fires_at_us, _fires_at_helm, _who_holds, _gas_flash, _unheard, _star_wakes, _let_go, _one_thud, _long_rock, _deck_falls, _yard_lifts, _shell_back, _not_yours, _core_and_seat, _door_drone, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dock_words, _mast, _own_marks, _friend_before, _mate_lost, _called_away, _told_grey, _arc_words, _news_still, _dense_tile, _deck_names, _deck_way, _finds, _vault_shuts, _greets, _jump_words, _dies]:
+	for part: Callable in [_goal, _tips_wait, _news_soft, _drive_ring, _goal_fight, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _base_sees, _dead_base, _no_command, _roof_small, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _near_far, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _no_cockpit, _seat_pays, _every_page, _hit_marks, _blocked, _line_gap, _tractor_jump, _even_duel, _empty_seats, _news_bright, _gate_named, _names_wait, _fog_lifts, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _end_orders, _deep_scan, _seat_gone, _dead_waits, _shot_off, _fires_at_us, _fires_at_helm, _who_holds, _gas_flash, _unheard, _star_wakes, _let_go, _one_thud, _near_voice, _long_rock, _deck_falls, _yard_lifts, _shell_back, _not_yours, _core_and_seat, _door_drone, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dock_words, _mast, _own_marks, _friend_before, _mate_lost, _called_away, _told_grey, _arc_words, _news_still, _dense_tile, _deck_names, _deck_way, _finds, _vault_shuts, _greets, _jump_words, _dies]:
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -8096,6 +8096,47 @@ func _one_thud() -> String:
 	print("[one thud] a launch 400 m off, against one near: for another %.1f, for us %.1f, ours %.1f, for nobody %.1f" % got)
 	if absf(got[0] + 3.0) > 0.1 or got.slice(1).any(func(d): return absf(d) > 0.1):
 		bad += "far launches: %s" % [got]
+	await _leave(was)
+	return bad
+
+
+## A gun, a hit or a blast beside us keeps its voice, however many far ones of the
+## same kind follow; and with six near ones a far one is not heard at all.
+func _near_voice() -> String:
+	if DisplayServer.get_name() == "headless":
+		return "needs a display (xvfb): headless plays no sound, so it would pass whatever the code does"
+	var was: int = await _board("Ranger")
+	await _wait(1.0)
+	var bad := ""
+	var ear: Vector3 = Ear.at(_me)
+	for snd: String in ["cannon_fire_m", "laser_fire_l", "missile_launch_m", "hit_laser", "hit_shield", "explosion_small", "rock_hit"]:
+		Sfx._voices.erase(snd)
+		var near := Sfx.play(snd, ear + Vector3(40, 0, 0))
+		var full: float = near.volume_db
+		for k in 12:
+			Sfx.play(snd, ear + Vector3(0, 0, 900 + 10 * k))
+		await get_tree().process_frame
+		await get_tree().process_frame
+		var kept: bool = is_instance_valid(near) and is_equal_approx(near.volume_db, full) and Sfx._voices[snd].size() <= Sfx.MAX_VOICES
+		Sfx._voices.erase(snd)
+		var six := range(Sfx.MAX_VOICES).map(func(k): return Sfx.play(snd, ear + Vector3(40 + k, 0, 0)))
+		var levels := six.map(func(p): return p.volume_db)
+		var far := Sfx.play(snd, ear + Vector3(0, 0, 1500))
+		var close := Sfx.play(snd, ear + Vector3(0, 0, 10))
+		await get_tree().process_frame
+		await get_tree().process_frame
+		var left := range(six.size()).filter(func(k): return is_instance_valid(six[k]) and is_equal_approx(six[k].volume_db, levels[k])).size()
+		print("[near voice] %s: the near one of thirteen kept %s; of six near ones %d are left, a far one %.0f dB, a close one heard %s" % [snd, kept, left, far.volume_db, close in Sfx._voices[snd]])
+		if not kept or left != Sfx.MAX_VOICES - 1 or far.volume_db > -70.0 or not close in Sfx._voices[snd]:
+			bad += "%s: near kept %s, %d of six left, far %.0f; " % [snd, kept, left, far.volume_db]
+	# Hits through our own hull set their level after they start.
+	Sfx._voices.erase("hit_hull")
+	for k in 8:
+		Sfx.play("hit_hull", ear + Vector3(40, 0, 0))
+	var ours := Sfx.through_hull("hit_hull", ear + Vector3(0, 0, 900), 3.0, null)
+	print("[near voice] a hit through the hull beside eight others: %.1f dB" % ours.volume_db)
+	if ours.volume_db < -20.0:
+		bad += "a hit on us is not heard; "
 	await _leave(was)
 	return bad
 

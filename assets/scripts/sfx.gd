@@ -316,11 +316,36 @@ static func _track(name: String, p: Node) -> void:
 	var list: Array = _voices.get(name, [])
 	list = list.filter(func(x): return is_instance_valid(x))
 	while list.size() >= MAX_VOICES:
-		var old = list.pop_front()
-		if is_instance_valid(old):
-			_fade_out(old, 0.08)
+		var old = _softest(list)
+		list.erase(old)
+		_fade_out(old, 0.08)
 	list.append(p)
 	_voices[name] = list
+
+
+## Who gives up a voice: the one heard least by now, never simply the oldest. In a big
+## fight a gun beside you kept its voice only until six far ones had fired after it.
+static func _softest(list: Array) -> Node:
+	var out: Node = null
+	var low := INF
+	for p: Node in list:
+		var db: float = _heard(p) - TAIL * p.get_playback_position() / maxf(p.stream.get_length(), 0.1)
+		if db < low:
+			low = db
+			out = p
+	return out
+
+
+const TAIL := 24.0   # dB a sound has roughly lost by its end
+
+## dB at the ear, without the buses and the recording's own level.
+static func _heard(p: Node) -> float:
+	if not p is AudioStreamPlayer3D or p.attenuation_model == AudioStreamPlayer3D.ATTENUATION_DISABLED:
+		return p.volume_db
+	var ear = Ear.at(p)
+	if ear == null:
+		return p.volume_db
+	return minf(p.volume_db + linear_to_db(p.unit_size / maxf((ear as Vector3).distance_to(p.global_position), 0.1)), p.max_db)
 
 
 ## Fade a stolen voice out (a hard cut clicks and chops a tail).
@@ -381,7 +406,13 @@ static func play(name: String, pos: Vector3, volume_db := 0.0, pitch_var := 0.06
 	if OS.has_environment("SFX_LOG"):
 		var ear = Ear.at(p)
 		print("SFX %.2f %s vol %.1f dist %d" % [Time.get_ticks_msec() / 1000.0, name, p.volume_db, int((ear as Vector3).distance_to(pos)) if ear != null else -1])
-	_track(name, p)
+	# With all voices taken a far one never takes a near one's: it stays unheard. (A sound
+	# through the hull gets its own level after this, see set_hull, and is heard.)
+	var all: Array = _voices.get(name, []).filter(func(x): return is_instance_valid(x) and x.playing)
+	if all.size() >= MAX_VOICES and all.all(func(x): return _heard(x) - TAIL * x.get_playback_position() / maxf(x.stream.get_length(), 0.1) > _heard(p)):
+		p.volume_db = -80.0
+	else:
+		_track(name, p)
 	if not name.begins_with("sp_") and not name in WORK:
 		combat_ms = Time.get_ticks_msec()
 		if category(name) == "combat":
@@ -747,10 +778,17 @@ static func boom(pos: Vector3, radius: float) -> void:
 
 ## A part broke off: its family's own sound (G: "more than one for any kind
 ## of tile"). Five takes per family, so a chain of break-offs never repeats.
+## Your own ship's machines and rooms (vision 29 Dec): losing one is more than a hit. Not
+## the armour, which goes first and most often. In order: hits, armour, a machine, the ship.
+const OWN_BREAK := 3.0   # dB
+
 static func part_break(type: String, pos: Vector3, volume_db := 0.0, own := false) -> void:
 	var p := play(break_sound(type), pos, volume_db, 0.07)
 	_own_through(p, break_sound(type), own)
 	if own and p:
+		if break_sound(type) != "break_armor":
+			p.max_db += OWN_BREAK
+			p.volume_db += OWN_BREAK
 		var ear = Ear.at(p)
 		var far := 0.0 if ear == null else linear_to_db(p.unit_size / maxf((ear as Vector3).distance_to(pos), 1.0))
 		HitThuds.breaks(p, minf(p.volume_db + far, p.max_db))
