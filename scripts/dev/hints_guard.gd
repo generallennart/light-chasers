@@ -2550,6 +2550,10 @@ func _gun_tab() -> String:
 	_me.target_id = 0
 	foe.queue_free()
 	arena.ships.erase(foe.ship_id)
+	await _leave(was)
+	return out
+
+
 ## Ships of several enemy teams in sight: each name has its team's sign, at a gun
 ## and in the control room too; colour alone told three "Ranger 1" apart there.
 func _signs_at_gun() -> String:
@@ -2589,7 +2593,10 @@ func _signs_at_gun() -> String:
 	var hit: Array = _ctl.under_sight(_me)
 	var would: String = _ctl._markers.would_mark
 	if out == "" and (hit.is_empty() or not would.begins_with(Clarity.part_name(hit[0].types[hit[1]]).to_upper()) or ("DEEP" in would) != (_ctl._markers._would_deep.said != "")):
-		out = "the cross is on %s, and the word above it is '%s'" % [hit, would]
+		out = "the cross is on %s, and the word beside it is '%s'" % [hit, would]
+	for b: Rect2 in Clarity.all_blocks():
+		if out == "" and b != _ctl._markers.would_box and b.intersects(_ctl._markers.would_box.grow(-1.0)):
+			out = "the word beside the cross at %s lies on %s" % [_ctl._markers.would_box, b]
 	var e := InputEventMouseButton.new()
 	e.button_index = MOUSE_BUTTON_LEFT
 	e.pressed = true
@@ -2598,7 +2605,7 @@ func _signs_at_gun() -> String:
 	await _wait(1.0)
 	await _snap("control_marks", true)
 	if out == "" and _ctl._markers.would_mark != "":
-		out = "the marked part is named above the cross a second time: '%s'" % _ctl._markers.would_mark
+		out = "the marked part is named beside the cross a second time: '%s'" % _ctl._markers.would_mark
 	print("[signs] sight on %s, marked ship %d part %d, row %s" % [hit, _me.target_id, _me.target_module, _ctl._volley_bar.mark_now])
 	if out == "" and (_me.target_id != them[1].ship_id or _me.target_module < 0 or not _ctl._volley_bar.mark_now):
 		out = "a click in the control room marks ship %d part %d, row %s" % [_me.target_id, _me.target_module, _ctl._volley_bar.mark_now]

@@ -279,10 +279,11 @@ func _draw() -> void:
 			draw_line(m + d * 8.0, m + d * 16.0, c, 3.0)
 
 
-## In a control room without a gun: the part a click would mark, above the cross,
+## In a control room without a gun: the part a click would mark, right of the cross,
 ## and whether it lies DEEP (weapons, 29 Dec: a marked bridge behind everything
 ## wasted all of a base's guns).
 var would_mark := ""   # guard
+var would_box := Rect2()   # guard
 var _would: Array = []
 var _would_t := -1.0
 var _would_deep := DeepWords.new()
@@ -304,8 +305,8 @@ func _draw_would_mark(font: Font, my_ship: Node) -> void:
 	if deep != "":
 		would_mark += " · " + deep
 	var w := font.get_string_size(would_mark, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
-	var c := size * 0.5
-	var box := Rect2(c.x - w * 0.5 - 6.0, c.y - 66.0, w + 12.0, 21.0)
+	var box := Rect2(size * 0.5 + Vector2(16, 9), Vector2(w + 12.0, 21.0))   # over the cross stand the plates
+	would_box = box
 	draw_rect(box, Color(0.02, 0.03, 0.06, 0.82))
 	draw_string(font, box.position + Vector2(6, 15), would_mark, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color.WHITE)
 	Clarity.add_mark(box)
