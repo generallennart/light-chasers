@@ -1102,6 +1102,8 @@ func _draw_take(r: Rect2, me: Dictionary) -> void:
 	_take_area = Rect2(r.position.x, y, r.size.x, r.end.y - y)
 	_take_scroll = clampi(_take_scroll, 0, maxi(0, rows.size() - fit))
 	var note := []   # of the row pointed at: [its place, words]
+	# Who has just lost their ship looks for this one: the first free row is the pale one.
+	var lost: bool = int(me.get("ship", 0)) == 0
 	for row: Dictionary in rows.slice(_take_scroll, _take_scroll + fit):
 		var b := Rect2(r.position.x, y, r.size.x, 26)
 		draw_rect(b, Color(1, 1, 1, 0.05))
@@ -1111,23 +1113,29 @@ func _draw_take(r: Rect2, me: Dictionary) -> void:
 			sid = free[0]
 		var can := not_yet(sid) == ""
 		var why := not_yet(sid) if not can else cost_word(sid)
-		if can:
+		var lit: bool = can and lost and row.seat == "helm"
+		if lit:
+			lost = false
+			draw_rect(b, MenuLook.LIT)
+		elif can:
 			draw_rect(b, Color(LINE, 0.6), false, 1.0)
+		var ink: Color = MenuLook.INK if lit else TEXT
+		var soft: Color = Color(MenuLook.INK, 0.75) if lit else DIM
 		fly_said[sid] = why
 		var end := b.end.x - 10.0
 		if why != "":
 			end -= _font.get_string_size(why, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
-			_t(Vector2(end, b.position.y + 18), why, TEXT, 13)
+			_t(Vector2(end, b.position.y + 18), why, ink, 13)
 			end -= 14.0
 		if row.ids.size() > 1:
 			var many := "%d there" % row.ids.size()
 			end -= _font.get_string_size(many, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
-			_t(Vector2(end, b.position.y + 18), many, DIM, 12)
+			_t(Vector2(end, b.position.y + 18), many, soft, 12)
 			end -= 14.0
 		if row.jumps >= 0:
 			var fuel := row_fuel(row.jumps)
 			end -= _font.get_string_size(fuel, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
-			_t(Vector2(end, b.position.y + 18), fuel, DIM if row.jumps > 0 else WARN if _can_fill(sid, int(me.team)) else TEXT, 12)
+			_t(Vector2(end, b.position.y + 18), fuel, soft if row.jumps > 0 or lit else WARN if _can_fill(sid, int(me.team)) else TEXT, 12)
 			if row.jumps == 0 and b.has_point(get_local_mouse_position()):
 				note = [b, fill_words(econ()._jump_cost(arena.ships[sid]), econ().docked_base(arena.ships[sid]) != null)]
 		var txt: String = row.text
@@ -1135,7 +1143,7 @@ func _draw_take(r: Rect2, me: Dictionary) -> void:
 			txt = row.short   # why you cannot have it says more than which seat it would be
 		while txt.length() > 4 and _font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x > end - b.position.x - 20.0:
 			txt = txt.trim_suffix("…").left(-1) + "…"
-		_t(b.position + Vector2(10, 18), txt, TEXT, 13)
+		_t(b.position + Vector2(10, 18), txt, ink, 13)
 		take_said[sid] = txt
 		_hits.append([b, _fly.bind(sid, str(row.seat)) if can else _press_no.bind(b, sid)])
 		y += TAKE_STEP
@@ -1570,6 +1578,9 @@ static func silhouette(on: CanvasItem, r: Rect2, d: Dictionary, from_top := [], 
 		var t: String = top[key][0]
 		var at := origin + Vector2(key - mn) * px
 		var cell := Rect2(at + Vector2(0.5, 0.5), Vector2(px - 1, px - 1)) if px >= 3.0 else Rect2(at, Vector2(px, px))
+		if ShipPortrait.drawn():   # its picture comes in a moment: until then its outline, no mosaic
+			on.draw_rect(cell.grow(0.5), Color(0.17, 0.21, 0.27))
+			continue
 		var col: Color = Defs.MODULES.get(t, {}).get("color", Color.GRAY)
 		if top[key][2]:
 			on.draw_rect(cell, Color(col, 0.6), false, 1.0)   # ghost: outline only

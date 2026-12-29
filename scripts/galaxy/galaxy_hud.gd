@@ -3300,7 +3300,7 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 		var known: bool = galaxy.is_known(team, s.id)
 		_map_star(p, s, known, galaxy.type_known(team, s.id), galaxy.visited(team, s.id))
 		if s.id == galaxy.view_system:
-			_you_mark(p, 26.0)
+			_you_corners(p, 29.0)
 		var tk: bool = galaxy.type_known(team, s.id)
 		# One ground under all of a system's words: a lane's line stops at them.
 		var says: Array = [[s.name, 15], [galaxy.type_name(s.id, team), 12]]
@@ -3337,7 +3337,7 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 					_survey_plate(p + Vector2(0, -44), "%s SEES %s" % [Clarity.TEAM_NAMES[int(r.by) % 4], "YOU" if not _watching() else _whose()] if found else "SURVEY", sc)
 					break
 		if s.id == card_sys:
-			draw_arc(p, 30.0, 0, TAU, 32, Color(1, 1, 1, 0.5), 1.0)
+			draw_circle(p, 30.0, Color(1, 1, 1, 0.09))   # pointed at: a light ground, no ring
 		if galaxy.visited(team, s.id):   # homes only where you have been (vision 19 Dec)
 			for h in s.homes:
 				TeamSign.draw(self, p + Vector2(-52, -14 - 29 * s.homes.find(h)), TeamSign.LEAST, h)
@@ -3451,8 +3451,14 @@ func _ship_count(p: Vector2, n: int, team: int) -> void:
 	draw_string(_font, p + Vector2(-10, 5), "%d" % n, HORIZONTAL_ALIGNMENT_CENTER, 20, 14, Color.WHITE)
 
 
+## Where any team's sign may stand: its plain box.
+func _any_sign(p: Vector2) -> void:
+	var box := Rect2(p - Vector2.ONE * TeamSign.LEAST, Vector2.ONE * TeamSign.LEAST * 2.0)
+	draw_rect(box, Color(0.1, 0.12, 0.17))
+	draw_rect(box, Color(0.7, 0.76, 0.86), false, 1.5)
+
+
 func _draw_legend(r: Rect2, team: int) -> void:
-	var other := 1 if team != 1 else 0
 	for k in LEGEND.size():
 		var p := r.position + Vector2(r.size.x * [0.0, 0.25, 0.52, 0.8][k % 4] + 14.0, LEGEND_ROW * (k / 4 + 0.5))
 		var wide := 18.0
@@ -3460,13 +3466,13 @@ func _draw_legend(r: Rect2, team: int) -> void:
 			"ships":
 				_ship_count(p, 2, team)
 			"home":
-				TeamSign.draw(self, p, TeamSign.LEAST, other)
+				_any_sign(p)
 			"seen":
-				TeamSign.draw(self, p, TeamSign.LEAST, other)
+				_any_sign(p)
 				draw_string(_font, p + Vector2(17, 5), "3", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color.WHITE)
 				wide = 30.0
 			"core":
-				_icon(p, "diamond", 7.0, Clarity.glow(other))
+				_icon(p, "diamond", 7.0, Color(0.8, 0.85, 0.92))
 			"dash":
 				_dashes(p, 9.0)
 			"fire":
@@ -3622,8 +3628,26 @@ func _you_spot(p: Vector2, r: float, tw: float) -> Rect2:
 ## The same YOU mark the ship card uses: a white ring with a dark edge and a
 ## "YOU" chip, the brightest thing on the map (vision, audit 2).
 func _you_mark(p: Vector2, r: float, left := false) -> void:
+	_you_ring(p, r)
+	_you_chip(p, r, left)
+
+
+## On the galaxy map a white ring says "under fire": there YOU stands at four corners.
+func _you_corners(p: Vector2, r: float) -> void:
+	for dark: bool in [true, false]:
+		for k in 4:
+			var d := Vector2(1 if k % 2 == 0 else -1, 1 if k < 2 else -1)
+			var c := p + d * r
+			draw_polyline([c - Vector2(d.x * 10.0, 0), c, c - Vector2(0, d.y * 10.0)], Color(0, 0, 0, 0.9) if dark else Color("fffbe8"), 5.0 if dark else 2.5)
+	_you_chip(p, r)
+
+
+func _you_ring(p: Vector2, r: float) -> void:
 	draw_arc(p, r + 1.0, 0, TAU, 32, Color(0, 0, 0, 0.9), 5.0)
 	draw_arc(p, r + 1.0, 0, TAU, 32, Color("fffbe8"), 2.5)
+
+
+func _you_chip(p: Vector2, r: float, left := false) -> void:
 	var you: String = "YOU" if not _watching() or _my_ship() == null else str(_my_ship().mark_name()).to_upper()
 	var tw: float = _font.get_string_size(you, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
 	var chip := Rect2(p + Vector2(r * 0.72 + 2.0, -r * 0.72 - 17.0), Vector2(tw + 8.0, 17.0))

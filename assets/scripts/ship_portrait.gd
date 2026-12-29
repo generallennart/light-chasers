@@ -31,6 +31,11 @@ static func me() -> ShipPortrait:
 	return _me
 
 
+## Are there pictures at all here (none without a screen)?
+static func drawn() -> bool:
+	return DisplayServer.get_name() != "headless"
+
+
 ## plan: straight from above, nose up, the longer side of its cells fills the picture
 ## exactly (a plan can lay its marks over it).
 static func of(design: Dictionary, team := 0, plan := false) -> Texture2D:
