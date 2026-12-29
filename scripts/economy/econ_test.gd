@@ -151,6 +151,48 @@ func _hand_cut_test() -> void:
 	s.alive = false
 	arena.ships.erase(s.ship_id)
 	s.queue_free()
+	_pilot_cut_test(rk, home)
+
+
+## The pilot's own lasers (specs/mining-alone-plan.md): they cut by themselves as
+## ever, half again as fast while the pilot holds the button on a bright piece.
+func _pilot_cut_test(rk: int, home: Vector3) -> void:
+	var p = arena.ships[arena.spawn_design(0, "Prospector", home, 0.0, 0, DesignLib.get_design("Prospector"), econ.rock_sys(rk))]
+	p.set_meta("farm_rock", rk)
+	arena.crew[992] = {"team": 0, "ship": p.ship_id, "seat": "helm", "walk": 0, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {}}
+	p.manned_seats = PackedStringArray(["helm"])
+	var m: Dictionary = econ.asteroids.model(rk)
+	var mine: Array = HandCut.lasers(p, "helm")
+	_check(mine.size() == 2 and HandCut.lasers(p).is_empty(), "both lasers of a Prospector are the pilot's (%s)" % [mine])
+	var open: Array = range(m.pts.size()).filter(func(j): return econ.asteroids.open(rk, j) and mine.all(func(i): return (p.global_transform * p.cell_pos(i)).distance_to(econ.asteroids.world_of(rk, j)) < EconDefs.MINING_RANGE))
+	var step := func(cut: Array) -> float:   # what one step takes off the rock
+		p.inputs["helm"] = {"cut": cut} if not cut.is_empty() else {}
+		for j in m.hp.size():
+			m.hp[j] = 1000.0
+		econ._step_mining(0.05)
+		var off := 0.0
+		for j in m.hp.size():
+			off += 1000.0 - m.hp[j]
+		return off
+	var hp: PackedFloat32Array = m.hp.duplicate()
+	var alone: float = step.call([])
+	var bright: Array = open.filter(func(j): return m.ore[j] == 1)
+	var grey: Array = open.filter(func(j): return m.ore[j] == 0)
+	_check(alone > 0.0, "nobody holds the button: the pilot's lasers cut by themselves")
+	if not bright.is_empty():
+		_check(absf(step.call([rk, bright[0]]) / alone - HandCut.STRENGTH) < 0.01 and m.hp[bright[0]] < 1000.0, "held on a bright piece: half again as fast, that very piece")
+	if not grey.is_empty():
+		_check(absf(step.call([rk, grey[0]]) - alone) < 0.01, "on a grey one no faster and no slower")
+	_check(absf(step.call([rk, 99999]) - alone) < 0.01, "a piece that does not exist changes nothing")
+	arena.crew.erase(992)
+	if not bright.is_empty():
+		_check(absf(step.call([rk, bright[0]]) - alone) < 0.01 or step.call([rk, bright[0]]) == 0.0, "no person at the helm: never faster")
+	m.hp = hp
+	p.alive = false
+	arena.ships.erase(p.ship_id)
+	p.queue_free()
+	_check(Economy.unloaded_words({"ferrite": 160.0}, true) == "UNLOADED · 160 Ferrite · would cost 240 Scrip to buy", "what a load would cost: '%s'" % Economy.unloaded_words({"ferrite": 160.0}, true))
+	_check(Economy.unloaded_words({"ferrite": 1200.0, "volatiles": 30.0}, false) == "UNLOADED · 1,200 Ferrite and 30 Volatiles", "no price where nothing is sold: '%s'" % Economy.unloaded_words({"ferrite": 1200.0, "volatiles": 30.0}, false))
 
 
 func _check(ok: bool, what: String) -> void:
