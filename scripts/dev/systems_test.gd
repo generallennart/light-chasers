@@ -1877,6 +1877,8 @@ func _looks_guard() -> void:
 				if not tutor_hud.CAPS.has(k) and tutor_hud.cap_text(k) == k:
 					raw.append("%s in %s" % [k, f])
 	_check(raw.is_empty(), "every key named in a lesson is shown as a key: %s" % [raw])
+	var pulls: Array = Array(DirAccess.get_files_at("res://scripts/tutorial")).filter(func(f): return f.ends_with(".gd") and RegEx.create_from_string("(?i)drag the \\{MOUSE|you drag").search(FileAccess.get_file_as_string("res://scripts/tutorial/" + f)) != null)
+	_check(pulls.is_empty(), "no lesson says drag: a left drag fires, the mouse is moved: %s" % [pulls])
 	for les in GlanceSheet.courses():
 		var next := GlanceSheet.done_words(les).get_slice("Next: ", 1).trim_suffix(".")
 		_check(GlanceSheet.courses().all(func(o): return o.title != next or GlanceSheet.listed(o)), "%s names a lesson that is on the list as the next one" % les.title)

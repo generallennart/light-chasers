@@ -52,7 +52,7 @@ const COURSES := [
 			"foot": "Losing? Leave when your first system breaks, with fuel in the tank: hold {jump}, with {S} and {cruise}. Inside 300 m their tractor holds you. Then it is too late. Also: {SLIDE} slide sideways, locked on they roll. {U} is free roll: loops and rolls, {U} again levels out.",
 			"cards": [
 				["SPEED AND STOP", "{W} speeds up, {S} brakes. Ships drift on when you let go: brake with {S} to stop.", "speed"],
-				["STEER", "Drag the {MOUSE} the way you want to turn and hold it there. Back to the middle stops the turn. To climb, point the nose up and fly; {Q} {E} only drift up / down slowly.", "turn"],
+				["STEER", "Move the {MOUSE} the way you want to turn and hold it there. Back to the middle stops the turn. To climb, point the nose up and fly; {Q} {E} only drift up / down slowly.", "turn"],
 				["LOCK ON", "{RIGHT CLICK} on a ship locks on: your nose stays on it. {RIGHT CLICK} again lets go. Its corners go thick and swell when it fires at you.", "lock"],
 				["CIRCLE", "Locked on, {A} {D} fly you round it, {W} {S} closer / farther. Shields and guns often face one way: go for the back.", "circle"],
 				["BOOST", "In a fight, hold {cruise} to boost: dodge or close in fast. It burns thruster power. Outside a fight the same key cruises.", "boost"],
