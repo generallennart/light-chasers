@@ -243,9 +243,15 @@ static func get_design(design_name: String) -> Dictionary:
 		return normalize(_saved[design_name])
 	if _remote.has(design_name):
 		return normalize(_remote[design_name])
-	if Designs.ALL.has(design_name):
-		return normalize(Designs.ALL[design_name])
-	return normalize(Designs.ALL[Designs.ORDER[0]])
+	# Our own ships never change: each is read once, and everybody gets a copy.
+	# (Bot teams go through all of them every few seconds.)
+	var ours: String = design_name if Designs.ALL.has(design_name) else str(Designs.ORDER[0])
+	if not _ours.has(ours):
+		_ours[ours] = normalize(Designs.ALL[ours])
+	return _ours[ours].duplicate(true)
+
+
+static var _ours := {}
 
 
 ## Fills in cells (from text layers if needed), seats and class.
