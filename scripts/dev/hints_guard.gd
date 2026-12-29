@@ -95,7 +95,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _tips_wait, _news_soft, _drive_ring, _goal_fight, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _base_sees, _dead_base, _no_command, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _near_far, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _no_cockpit, _seat_pays, _every_page, _hit_marks, _blocked, _line_gap, _tractor_jump, _empty_seats, _news_bright, _gate_named, _names_wait, _fog_lifts, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _end_orders, _deep_scan, _seat_gone, _dead_waits, _shot_off, _fires_at_us, _fires_at_helm, _who_holds, _gas_flash, _unheard, _not_yours, _core_and_seat, _door_drone, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dock_words, _mast, _own_marks, _friend_before, _mate_lost, _called_away, _told_grey, _arc_words, _news_still, _dense_tile, _deck_names, _deck_way, _finds, _vault_shuts, _greets, _jump_words, _dies, _let_go, _deck_falls, _yard_lifts]:
+	for part: Callable in [_goal, _first_ore, _tips_wait, _news_soft, _drive_ring, _goal_fight, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _base_sees, _dead_base, _no_command, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _near_far, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _no_cockpit, _seat_pays, _every_page, _hit_marks, _blocked, _line_gap, _tractor_jump, _empty_seats, _news_bright, _gate_named, _names_wait, _fog_lifts, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _end_orders, _deep_scan, _seat_gone, _dead_waits, _shot_off, _fires_at_us, _fires_at_helm, _who_holds, _gas_flash, _unheard, _not_yours, _core_and_seat, _door_drone, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dock_words, _mast, _own_marks, _friend_before, _mate_lost, _called_away, _told_grey, _arc_words, _news_still, _dense_tile, _deck_names, _deck_way, _finds, _vault_shuts, _greets, _jump_words, _dies, _let_go, _deck_falls, _yard_lifts]:
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -155,6 +155,92 @@ func _tips_wait() -> String:
 			break
 	_ctl.said.disconnect(hear)
 	_ctl.plates.drop(TopPlates.YARD_TIP)
+	return out
+
+
+## The first line of a match: true for the ship, behind everything else, and gone for
+## good once I have mined, also when the game starts anew (vision, 29 Dec).
+func _first_ore() -> String:
+	var line: FirstOre = _ctl.first_ore
+	FirstOre.FILE = "user://seen_guard.cfg"
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(FirstOre.FILE))
+	line.done = false
+	line._hold = []
+	_ctl.goal_read = 99.0
+	var was: int = await _board("Gleaner")
+	var base: Node = arena.match_rules.home_base(int(_me.team))
+	var home: Vector3 = base.global_position + Vector3(0, base.radius + 60.0, 0)
+	var place := [_me.global_position]
+	_hold = func() -> void:
+		_me.velocity = Vector3.ZERO
+		_me.ang_velocity = Vector3.ZERO
+		_me.global_transform = Transform3D(Basis.IDENTITY, place[0])
+	var says := func(want: String) -> String:   # waits for it; what stands instead
+		for k in 60:
+			if line.said == want and (want == "" or line._a >= 1.0):
+				break
+			await _wait(0.2)
+		return line.said
+	var out := ""
+	var on := "First: ore. Your laser mines rocks within 150 m."
+	var off := "First: ore. [N] mines rocks within 150 m."
+	var yard := "First: ore. [Y] prints a miner."
+	var got: String = await says.call(on)
+	await _snap("first_ore_miner")
+	if got != on or line.rect.size.x <= 0.0:
+		out = "in a Gleaner: '%s' at %s" % [got, line.rect]
+	arena.economy.mining_off[_me.ship_id] = true
+	got = await says.call(off)
+	arena.economy.mining_off.erase(_me.ship_id)
+	if out == "" and got != off:
+		out = "its laser off: '%s'" % got
+	# News goes first, and nothing waits for the line.
+	await says.call(on)
+	_ctl._show_notice("CONTRACT DONE: 40 Ferrite")
+	await _wait(0.3)
+	if out == "" and (line.said != "" or str(_ctl.plates.now.get("text", "")) != "CONTRACT DONE: 40 Ferrite"):
+		out = "with news it reads '%s', the news '%s'" % [line.said, _ctl.plates.now.get("text", "")]
+	got = await says.call(on)
+	if out == "" and got != on:
+		out = "after the news: '%s'" % got
+	_tab(true)
+	await _wait(0.4)
+	if out == "" and line.said != "":
+		out = "it stands with Tab held"
+	_tab(false)
+	arena._put_in_seat(1, was, "helm")
+	var gleaner: Node = _me
+	var other: int = await _board("Wayfarer")
+	place[0] = _me.global_position
+	await _wait(2.5)
+	if out == "" and line.said != "":
+		out = "no miner and no dock: '%s'" % line.said
+	place[0] = home
+	got = await says.call(yard)
+	await _snap("first_ore_dock")
+	if out == "" and (got != yard or line.rect.size.x <= 0.0 or Clarity.hud_blocks.any(func(b: Rect2) -> bool: return b.intersects(line.rect))):
+		out = "docked without a miner: '%s' at %s" % [got, line.rect]
+	if out == "" and FirstOre.known():
+		out = "nobody has mined, and it is remembered"
+	# Somebody's laser bites a rock: mine does not count until I am aboard.
+	for id: int in [gleaner.ship_id, _me.ship_id]:
+		for k in 20:
+			arena.economy.view.snap["beams"] = [[id, 0, "rock", 0, Vector3.ZERO]]
+			await get_tree().process_frame
+		if out == "" and line.done != (id == _me.ship_id):
+			out = "a beam of %s ship, and it counts as mined: %s" % ["my" if id == _me.ship_id else "another", line.done]
+	await _wait(2.0)
+	if out == "" and line.said != "":
+		out = "I have mined, and it still says '%s'" % line.said
+	var anew := FirstOre.new()   # the next start, of whatever version
+	anew.controller = _ctl
+	anew.arena = arena
+	add_child(anew)
+	await _wait(2.5)
+	if out == "" and (not anew.done or anew.said != ""):
+		out = "the game starts anew, and who has mined reads '%s'" % anew.said
+	anew.queue_free()
+	await _leave(was)
 	return out
 
 
