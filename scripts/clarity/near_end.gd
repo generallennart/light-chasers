@@ -224,6 +224,7 @@ const SIGN_INK := Color("ffd9cf")   # nearly white: the names are red or blue, a
 
 const TURN := "turn that side away"
 const MEND := "stand up ({man}) and mend it"
+const CUT := "no way to it from this room"   # shot off from it: said plainly, or she looks for the key (film, 29 Dec)
 const MENDS := " MENDS IT"   # a friend stands at it: no order, but good to know
 
 ## What the person at `seat` of ship s can do about e now, "" = nothing. One gunner
@@ -239,7 +240,40 @@ static func order_for(arena: Node, s: Node, me: int, seat: String, e: Dictionary
 	var said := _mender_name(arena, s, me, e.part)
 	if said != "" or e.f > MEND_AT or e.f > PART_AT and people(arena, s).size() < 3:
 		return said
-	return MEND if goes(arena, s, e.part) == me else ""
+	var who := goes(arena, s, e.part)
+	if who == 0 and JobShare.hands(arena, s, 0).is_empty() and cut_off(s, seat, e.part):
+		return CUT
+	return MEND if who == me else ""
+
+
+static var _cut := {}   # [ship, seat, part] -> [when, answer]
+
+## The way inside from this seat to part i is shot away.
+static func cut_off(s: Node, seat: String, i: int) -> bool:
+	if seat == "" or i < 0 or not (seat in s.seats()):
+		return false
+	var key := [s.ship_id, seat, i]
+	var t := Defs.game_time()
+	var had: Array = _cut.get(key, [])
+	if not had.is_empty() and absf(t - had[0]) < 0.5:
+		return had[1]
+	if _cut.size() > 40:
+		_cut.clear()
+	var cut: bool = not ShipInterior.severed_tiles(s).is_empty() \
+		and not ShipInterior.reachable(s, ShipInterior.seat_tile(s, seat)).has(s.cells[i])
+	_cut[key] = [t, cut]
+	return cut
+
+
+## No living reactor of this ship can be walked to from this seat.
+static func no_battery_way(s: Node, seat: String) -> bool:
+	var any := false
+	for i in s.types.size():
+		if s.hp[i] > 0.0 and not s.ghost[i] and Defs.MODULES.get(s.types[i], {}).has("power_out"):
+			any = true
+			if not cut_off(s, seat, i):
+				return false
+	return any
 
 
 static var _mending := {}   # ship id -> the part, until it is whole again

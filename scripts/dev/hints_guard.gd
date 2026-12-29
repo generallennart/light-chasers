@@ -6850,6 +6850,8 @@ func _end_orders() -> String:
 			["the other gunner", other, {950: "helm", 951: near}, useless, [null, null, "", ""]],
 			["gunner, two aboard", near, {950: "helm"}, useless, [null, null, mend, mend]],
 			["gunner, a friend mends", near, {950: "helm", 951: ""}, useless, [null, null, "\nMATE MENDS IT", "\nMATE MENDS IT"]]]:
+		if OS.has_environment("END_SHORT"):
+			break
 		for p in [950, 951]:
 			arena.crew.erase(p)
 			arena.avatar_pos.erase(p)
@@ -6902,6 +6904,34 @@ func _end_orders() -> String:
 			["INCOMING RAM   3 s\npilot: break sideways", false, true], ["TURN AWAY   120 m\nSTAR · kills on touch", false, true]]:
 		if out == "" and _ctl.orders_seat(q[0], q[1]) != q[2]:
 			out = "'%s' counts as an order for %s: %s" % [q[0], "the pilot" if q[1] else "a gunner", not q[2]]
+	# The gun's room shot off from the reactor: no order nobody can follow (film, 29 Dec).
+	for p in [950, 951]:
+		arena.crew.erase(p)
+		arena.avatar_pos.erase(p)
+	put.call(950, "helm")
+	arena._put_in_seat(1, ship.ship_id, other)
+	arena._sync_crew.rpc(arena.crew)
+	var kept := [ship.hp.duplicate(), ship.ghost.duplicate(), ship.lost.duplicate()]
+	var mine: int = ShipInterior.seat_part(ship, other)
+	ship.lost.resize(ship.types.size())
+	st.f = 0.55
+	for i in ship.types.size():
+		if i != mine and i != part and not ship.types[i] in Defs.BRAINS and ship.cells_of(i).any(func(c: Vector3i) -> bool: return ShipInterior.NEIGHBOURS.any(func(d: Vector3i) -> bool: return (c + d) in ship.cells_of(mine))):
+			ship.hp[i] = 0.0
+			ship.ghost[i] = 1
+			ship.lost[i] = 1
+	await _wait(2.5)
+	var no_way: String = _ctl.notice_now()
+	var bar_says: String = _ctl._volley_bar.dry_head(ship, [])
+	print("[end] shot off: '%s' and '%s'" % [no_way.replace("\n", " / "), bar_says])
+	await _snap("end_shot_off", true)
+	if out == "" and (not no_way.ends_with("\n" + NearEnd.CUT) or not "no way to the REACTOR" in bar_says):
+		out = "the gun is shot off from the reactor, and it reads '%s' and '%s'" % [no_way, bar_says]
+	for i in ship.types.size():
+		ship.hp[i] = kept[0][i]
+		ship.ghost[i] = kept[1][i]
+	ship.lost = kept[2]
+	await _wait(1.0)
 	# On foot the arrow leads to the hurt reactor, not only to a broken one.
 	for p in [950, 951]:
 		arena.crew.erase(p)
@@ -7857,7 +7887,7 @@ func _fires_at_us() -> String:
 			if st.hurt[k] > 0.0:
 				_ctl._fx.firing[foes[k].ship_id] = [Defs.game_time(), st.hurt[k]]
 		var see: Basis = get_viewport().get_camera_3d().global_basis
-		foes[0].global_position = from + (st.at if st.way == Vector2.ZERO else see * Vector3(st.way.x, -st.way.y, 0.1) * 300.0)
+		foes[0].global_position = from + (st.at if st.way == Vector2.ZERO else see * Vector3(st.way.x, -st.way.y, st.get("deep", 0.1)) * 300.0)
 		foes[1].global_position = from + Vector3(110, 60, -320)
 		if foes[0].tractor_on != st.pull:
 			foes[0].tractor_on = st.pull
@@ -7907,6 +7937,19 @@ func _fires_at_us() -> String:
 				if k == 0:
 					await _snap("fires_edge", true)
 				out = bad.call("Vanguard", "%s, off the picture to %s" % [seat, st.way]) if out == "" else out
+			# My target fires, with a part marked, half over the edge: two lines there lay on each other (film, 29 Dec).
+			ship.target_id = foes[0].ship_id
+			ship.target_module = foes[0].types.size() - 1
+			for k in 24:
+				st.way = Vector2.RIGHT if k < 12 else Vector2.LEFT
+				st.deep = -0.6 - 0.04 * (k % 12)   # from out of the picture into it
+				await _wait(0.3)
+				if k == 4:
+					await _snap("fires_edge_part", true)
+				if out == "" and m.part_rect.has_area() and (m.on_edge_words(m.part_rect) or m.fire_said.any(func(f): return f[1].intersects(m.part_rect))):
+					out = "%s, way %s, %s: TARGET PART at %s lies on the words %s" % [seat, st.way, st.deep, m.part_rect, m.fire_said]
+			st.deep = 0.1
+			ship.target_module = -1
 			ship.target_id = 0
 			# A ship much hurt: its bar has grown up to the globe (QA, 29 Dec: only the arrow stood).
 			st.tall = true

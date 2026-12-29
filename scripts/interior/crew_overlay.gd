@@ -172,7 +172,12 @@ func _space_doors(s: Node, cam: Camera3D) -> void:
 	var here: Vector3 = controller._walk_pos
 	# A boarder is told of the hole to climb out by (the same as the way in).
 	var climb := [] if ours else Eva.climb_out(s, here, 4.5)
-	for w: Array in Hazards.space_ways(s, Interior.tile_of(here)) if ours else ([] if climb.is_empty() else [[Interior.door_key(climb[1], climb[0]), climb[1], false]]):
+	var ways: Array = Hazards.space_ways(s, Interior.tile_of(here)) if ours else ([] if climb.is_empty() else [[Interior.door_key(climb[1], climb[0]), climb[1], false]])
+	# The same words once, at the nearest: a room shot open on two sides said them twice (film, 29 Dec).
+	ways.sort_custom(func(a: Array, b: Array) -> bool: return Interior.door_mid(a[0]).distance_to(here) < Interior.door_mid(b[0]).distance_to(here))
+	for w: Array in ways:
+		if space_said.any(func(q: Array) -> bool: return q[1] == SPACE_WORDS[w[2]]):
+			continue
 		var mid := Interior.door_mid(w[0])
 		if mid.distance_to(here) > 4.5:
 			continue
