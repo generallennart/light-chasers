@@ -2050,6 +2050,9 @@ func _step_boost(helm: Dictionary, delta: float, arena: Node) -> void:
 	boost_empty = maxf(0.0, boost_empty - delta)
 	if boost_empty > 0.0 and Saws.arms(self).is_empty():
 		boost_empty = 0.0   # the hunt is over: it may run home
+		for i in types.size():
+			if types[i] == "hook":
+				cooldown[i] = minf(cooldown[i], 1.0)
 	var want: bool = helm.get("boost", false) or (shift_boost and helm.get("cruise", false)) or bool(get_meta("dev_boost", false))
 	var why := ""
 	if want:

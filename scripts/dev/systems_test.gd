@@ -1393,6 +1393,8 @@ func _reel_rules() -> void:
 	a.inputs = {"helm": {"boost": true, "saw": true}}
 	a._step_boost(a.inputs.helm, 1.0 / 60.0, arena)
 	_check(not a.boosting and ShipSystems.boost_blocked(a, arena) != "" and a.cooldown[hk] >= Saws.LINE_REST - 1.0, "the saw ship has no boost and no hook for a while (%s, hook %.0f s)" % [ShipSystems.boost_blocked(a, arena), a.cooldown[hk]])
+	var row: String = load("res://scripts/combat/player_controller.gd").tool_line(a, "helm")
+	_check(row.begins_with("HOOK: rests ") and not "CLICK" in row, "its pilot is not told to fire a hook that rests ('%s')" % row)
 	# QA by hand: a lone pilot could not shoot the arm through the bow shield.
 	var bow := range(a.shield_mods.size()).filter(func(q): return a.arc_dir(q).z < -0.5)
 	a._step_shields(1.0 / 60.0)
