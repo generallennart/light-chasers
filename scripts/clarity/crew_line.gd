@@ -12,6 +12,7 @@ extends RefCounted
 const HUD := preload("res://scripts/economy/econ_hud.gd")
 const LOOK := 0.5          # s between two looks
 const YOURS := "YOUR SHIP"   # the picture from outside, on foot
+const DRY_AFTER := 2.0
 const READY := 6.0         # s "ready" stands once the dock is done
 const STOPPED := 5.0       # s "JUMP STOPPED" stands
 const HIT := 5.0           # s a hit counts as being shot at
@@ -89,8 +90,9 @@ static func state(arena: Node, s: Node) -> Array:
 		var yard := RefitYard.in_yard(s)   # also while no part goes in this second: it read "ready"
 		if yard or runs.max() > 0 or short != "" or full:
 			return ["dock", YARD if yard else share if runs[0] else -1, runs[1], runs[2], short, full]
+		# The dock fills it in the first moments: told only when it stays empty (controls' flight, 30 Dec).
 		if g != null and not econ.has_fuel(s):   # else the crew learns it at the gate, a minute a jump (hour for two, 29 Dec)
-			return ["dry"]
+			return ["dry"] if econ.time - float(did.get("came", -100.0)) > DRY_AFTER else ["docked"]
 		if econ.time - float(did.get("last", -100.0)) < READY or econ.time - float(did.get("came", -100.0)) < READY:
 			return ["ready"]
 		return ["docked"]   # as long as the dock holds it: home pay runs, the yard is open (it read "IN CORNIMOR")

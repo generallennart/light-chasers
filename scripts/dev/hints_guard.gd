@@ -1049,7 +1049,9 @@ func _calm_dock() -> String:
 		out = "not docked in peace, nothing tested"
 	elif not eh.calm_dock or plate.size.y > 50.0:
 		out = "in peace at the dock the store plate is %s, with %s" % [plate, eh.calm_said]
-	elif eh.calm_said != PackedStringArray(["[Y] shipyard"]) and eh.calm_said != PackedStringArray(["[Y] shipyard", "CARGO"]):
+	elif eh.calm_said.has("[Y] shipyard") == _ctl._pilot_hud.says_docked():
+		out = "the shipyard's key stands twice or nowhere: the plate %s, the pilot's row '%s'" % [eh.calm_said, _ctl._pilot_hud.row_words]
+	elif Array(eh.calm_said).any(func(t: String) -> bool: return not t in ["[Y] shipyard", "CARGO"]):
 		out = "nothing is wrong, and the plate adds %s" % [eh.calm_said]
 	elif not danger.call().is_empty():
 		out = "docked, and these stand in space: %s" % [danger.call()]
@@ -1060,7 +1062,7 @@ func _calm_dock() -> String:
 	await _snap("calm_dock_fuel")
 	if out == "" and not Array(eh.calm_said).any(func(t: String) -> bool: return t.begins_with("JUMP FUEL: ")):
 		out = "one of two jumps is used, and the plate says %s" % [eh.calm_said]
-	if out == "" and (Clarity.store_plate != plate or _ctl._globe.position != globe):
+	if out == "" and (Clarity.store_plate.position != plate.position or Clarity.store_plate.end.x != plate.end.x or Clarity.store_plate.size.y > 50.0 or _ctl._globe.position != globe):   # one line more, in its own room
 		out = "the fuel line moved the plate %s to %s, the globe %s to %s" % [plate, Clarity.store_plate, globe, _ctl._globe.position]
 	_tab(true)
 	await _wait(1.0)
@@ -11747,7 +11749,7 @@ func _dock_words() -> String:
 	_me.global_position = start
 	y.category = "Offensive"
 	var rows: Array = y.take_rows(arena, _me.team, _me.ship_id, hud.view.snap.get("parked", []))
-	if rows.any(func(q: Dictionary) -> bool: return not " · you " in q.text):
+	if rows.any(func(q: Dictionary) -> bool: return not " · you " in q.text and not " · take the helm" in q.text):
 		out = "a ship to take has another form: %s" % [rows.map(func(q: Dictionary) -> String: return q.text)]
 	print("[hints] to take: ", rows.map(func(q: Dictionary) -> String: return q.text))
 	y.visible = false

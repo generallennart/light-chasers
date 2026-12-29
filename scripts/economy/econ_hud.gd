@@ -1775,7 +1775,7 @@ func _draw_calm(d: Dictionary) -> void:
 	Clarity.add_block(plate)
 	Clarity.store_plate = Rect2(global_position + plate.position, plate.size)
 	Clarity.store_frame = Engine.get_process_frames()
-	Clarity.top_reserved = 12.0 + rows * 19.0
+	Clarity.top_reserved = 12.0 + maxi(rows, 2 if told else 1) * 19.0   # at the dock the globe keeps its place when a line comes here
 	var y := 20.0
 	var xe := _row(x, y, "TEAM STORE", d.ref, d.raw)
 	if econ().arena.get("galaxy") != null:
