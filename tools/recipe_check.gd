@@ -183,6 +183,11 @@ func _hands() -> int:
 	return bad
 
 
+## What a galaxy has once, in the system that suits best.
+func _shared(s: Dictionary) -> Array:
+	return [s.get("sites", []).map(func(q): return q.get("best", false)), var_to_str(s.get("rock_site")), s.features.filter(func(f): return str(f.kind) == "giant_asteroid").size()]
+
+
 func _init() -> void:
 	if OS.has_environment("RECIPE_CODE"):   # only a code (tools/galaxy_lan.sh)
 		print("CODE ", Lib.to_code(Gen.to_recipe(Gen.generate(int(OS.get_environment("GEN_FROM")), {"systems": 4}, 6), "LAN test")))
@@ -230,6 +235,9 @@ func _init() -> void:
 			for s in g.systems:
 				# (The promised rare source moves when the change brings or takes one.)
 				if int(s.id) in [int(g.get("rare_put", -1)), int(g3.get("rare_put", -1))] and g.get("rare_put", -1) != g3.get("rare_put", -1):
+					continue
+				# (So do the one best landing site and the giant asteroid.)
+				if _shared(s) != _shared(g3.systems[int(s.id)]):
 					continue
 				if int(s.id) != pick and g.wormholes.is_empty() and g3.cool.size() + int(pick in g.cool) >= g.cool.size() and not (g.cool == [pick]) and _print_of(s) != _print_of(g3.systems[int(s.id)]):
 					fails += 1

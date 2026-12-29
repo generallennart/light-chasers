@@ -191,6 +191,8 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 		g.lanes.append([a, b, snappedf(ly[a].distance_to(ly[b]), 0.1)])
 	if rolls:   # a saved galaxy keeps the types it was saved with
 		_keep_extremes_off_route(g, rng, settings, types_used, forced)
+	if equal and pins.is_empty() and forced.is_empty() and int(settings.get("merchants", -1)) < 0:
+		_room_for_exchange(g, settings, types_used)
 	# Test lab "start in a system type" (QA: reach it fast): make sure one
 	# neutral system next to team 0's home is that type.
 	var ls := str(settings.get("lab_start", ""))
@@ -1276,6 +1278,21 @@ static func _keep_extremes_off_route(g: Dictionary, rng: RandomNumberGenerator, 
 		g.systems[bad].type = t
 
 
+## One free system at least can hold an Exchange: without one nobody trades
+## (every eighth small galaxy had none, until 29 Dec 2026).
+static func _room_for_exchange(g: Dictionary, settings: Dictionary, used: Dictionary) -> void:
+	var free: Array = g.systems.filter(func(s): return s.homes.is_empty())
+	if free.is_empty() or free.any(func(s): return float(TYPES[s.type].traders) > 0.0):
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash([int(g.seed), "exchange"])
+	for again in 60:
+		var t := _roll_type(rng, settings, used)
+		if float(TYPES[t].traders) > 0.0 and ST.hostility(t) < 4:
+			free[-1].type = t
+			return
+
+
 ## Are all systems except `cut` (and other extreme ones) still connected?
 static func _connected_without(g: Dictionary, cut: int) -> bool:
 	var keep: Array = []
@@ -2126,6 +2143,7 @@ static func _add_cool(g: Dictionary, s: Dictionary, kind: String, settings: Dict
 		return false   # a string through a sun's gas is a way round the street
 	var had: int = s.features.size()
 	var kept: int = s.keep.size() if s.has("keep") else 0
+	var ore: Array = [s.pockets.size(), s.rocks.size(), s.gas.size()]
 	var rng := _srng(s, "cool")
 	if not s.homes.is_empty():
 		rng.seed = hash([int(g.home_seed), "cool"])   # the same in every home
@@ -2145,6 +2163,10 @@ static func _add_cool(g: Dictionary, s: Dictionary, kind: String, settings: Dict
 		s.features.resize(had)
 		if s.has("keep"):
 			s.keep.resize(kept)
+		if s["_equal"]:   # its ore too, or the galaxy differs once it is saved
+			s.pockets.resize(ore[0])
+			s.rocks.resize(ore[1])
+			s.gas.resize(ore[2])
 		return false
 	s["cool_extra"] = kind
 	if kind == "derelict":

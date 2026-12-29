@@ -484,7 +484,7 @@ func _sites() -> void:
 	await _still("sites_7_home")
 	await _key(KEY_ESCAPE)
 	await _frames(3)
-	_p.open(GalaxyLib.fresh(12, 4, 2))   # a magnetar without worlds: a dwarf planet stands in
+	_p.open(GalaxyLib.fresh(58, 4, 2))   # a magnetar without worlds: a dwarf planet stands in
 	await _frames(3)
 	await _open(3)
 	_ok("the dwarf planet is no piece of its own", str(_e.s.planets[-1][3]) == "dwarf" and _e.pieces_of_worlds().size() == _e._world_ids().size() and _e._site_world(0).is_empty())
