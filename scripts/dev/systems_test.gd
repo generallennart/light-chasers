@@ -16,6 +16,8 @@ func _ready() -> void:
 	await _frames(3)
 	if "--own-way" in OS.get_cmdline_user_args():   # that part alone
 		await _keys_own_way()
+	elif "--nose-way" in OS.get_cmdline_user_args():   # that part alone
+		await _nose_way()
 	elif "--first-break" in OS.get_cmdline_user_args():   # that part alone
 		await _first_break()
 	else:
@@ -1614,6 +1616,27 @@ func _keys_own_way() -> void:
 				_check(best > 1.0 or from == -160.0 and way > 0.0, "%s: my ship does not move" % tag)
 
 
+## Without a lock a held key moves the ship that way and no other (QA, 29 Dec: with W
+## it slid 15 to 28 degrees beside its nose, and D alone drove it ahead at full speed).
+func _nose_way() -> void:
+	const DT := 0.05
+	for who: String in ["Dart", "Ranger", "Vanguard"]:
+		var s: Node = (await _pair(who, "Ranger", 3000.0))[0]
+		_occupy(s, "helm")
+		s.manned_seats = PackedStringArray(["helm"])
+		s.helm_manned = true
+		var aim := Vector3(0.6, 0.1, -0.7).normalized()
+		for leg: Array in [["W", Vector3.FORWARD, aim], ["W after a turn", Vector3.FORWARD, aim.rotated(Vector3.UP, 1.5)], ["D", Vector3.RIGHT, aim.rotated(Vector3.UP, 1.5)]]:
+			for k in 400:
+				s.inputs["helm"] = {"pilot": 1, "heading": leg[2], "move": leg[1]}
+				Supply.charge(s, 1.0)
+				s.assign_control()
+				s.simulate(DT, arena)
+			var off: float = rad_to_deg(s.velocity.angle_to(s.global_basis * leg[1]))
+			print("[nose way] %s, %s held: %.1f m/s, %.1f degrees beside it" % [who, leg[0], s.velocity.length(), off])
+			_check(s.velocity.length() > 1.0 and off < 2.0, "%s with %s held flies %.0f degrees beside the way the key says" % [who, leg[0], off])
+
+
 func _pilot_scatter() -> void:
 	var share := {}
 	var added := {}   # ship -> scatter its size adds
@@ -2327,6 +2350,7 @@ func _run() -> void:
 	await _first_break()
 	await _pilot_scatter()
 	await _keys_own_way()
+	await _nose_way()
 	_lead_tie()
 
 	# --- Beam array: burns, heats, chain blows.
