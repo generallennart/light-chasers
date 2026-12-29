@@ -3264,6 +3264,7 @@ func run_vault_bench(spec: String) -> void:
 	# --vault-hand: somebody sits at the roof guns and marks the raiders' guns. Told of every raid: the guns each
 	# raider has a minute after the first shot, and its hull once the roof guns are silent.
 	if "--vault-hand" in OS.get_cmdline_user_args():
+		BattleStations.HAND = true
 		b0.set_meta("bench_hand", true)
 	var minute_said := false
 	var silent_said := false

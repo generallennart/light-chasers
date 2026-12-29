@@ -4,7 +4,7 @@ extends RefCounted
 ##   - LOW AIR: the suit's own two soft notes, once when the air you breathe
 ##     runs low and once more when it starts to hurt. For you alone. A ship that
 ##     blows up in that moment covers them: then they are said again after the bang.
-##   - systems go off because nobody took the helm: the nearest of them winds
+##   - systems go off because nobody took the helm, or an Outpost's command deck fell: the nearest of them winds
 ##     down, once, in every seat (specs/sound-v021-plan.md, 1).
 ##   - a hired crewmate comes aboard: their kit, two steps. For its ship.
 
@@ -44,7 +44,7 @@ static func step(arena: Node, delta: float) -> void:
 ## back at the helm in time: nothing. `look` = time to ask anew what would go.
 static func _helm_off(arena: Node, look: bool) -> void:
 	var s = arena.ships.get(arena._aboard())
-	if s == null or not s.alive or s.helm_manned or not CrewDrones.on(s) or (_off_ship != 0 and _off_ship != s.ship_id):
+	if s == null or not s.alive or s.helm_manned or not (CrewDrones.on(s) or _deck_lost(arena, s)) or (_off_ship != 0 and _off_ship != s.ship_id):
 		_off_ship = 0
 		return
 	if Autopilot.off_in(s) > 0.0:
@@ -64,6 +64,13 @@ static func _helm_off(arena: Node, look: bool) -> void:
 		if s.cell_pos(i).distance_to(ear) < near.distance_to(ear):
 			near = s.cell_pos(i)
 	Sfx.power_off(s.to_global(near), s, near.distance_to(ear))
+
+
+## An Outpost whose command deck fell: its guns go off as a ship's do whose helm stays
+## empty, and its own team hears it in every seat (specs/sound-v024-plan.md, 2). A boarder
+## has only the machine beside them that goes dark.
+static func _deck_lost(arena: Node, s: Node) -> bool:
+	return s.no_command() and int(arena.crew.get(arena.multiplayer.get_unique_id(), {}).get("team", -1)) == s.team
 
 
 ## The rooms aboard leave this one to _helm_off: they do not know which is near.

@@ -328,9 +328,25 @@ static func step(econ: Node, j: Dictionary, yard: Node, delta: float) -> bool:
 	if j.next >= j.order.size():
 		_held_back(econ, j, s, yard)
 		econ.prints.erase(j)
+		econ.yards_at.get_or_add(yard.ship_id, [false, 0, 0])[1] += 1   # finished, as a print is: its last stroke is heard (DockSound)
+		_bell(econ, j, s, yard)
 		econ.arena.log_event("refitted", {"team": j.team, "design": j.design, "value": snappedf(j.value, 1.0)})
 		econ._tell(j.peer, "%s is changed." % j.design)
 	return true
+
+
+## The change is done and whoever ordered it is neither aboard nor near enough to hear the
+## last stroke: the bell of a printed ship, in the same system only. Farther away the
+## line alone says it (vision, 29 Dec).
+static func _bell(econ: Node, j: Dictionary, s: Node, yard: Node) -> void:
+	var c: Dictionary = econ.arena.crew.get(j.peer, {})
+	var at: Node = null
+	for id in [int(c.get("walk", 0)), int(c.get("ship", 0))]:
+		if at == null:
+			at = econ.arena.ships.get(id)
+	if at == null or at == s or at == yard or int(at.system) != int(yard.system) or at.global_position.distance_to(yard.global_position) < DockSound.YARD_HEAR + yard.radius:
+		return
+	econ.arena.ready_bell(j.peer)
 
 
 ## What still keeps the old rooms where they are, "" = nothing.
@@ -539,6 +555,8 @@ static func _swap(econ: Node, j: Dictionary, s: Node, yard: Node) -> Node:
 	j.swapped = true
 	j.started = true
 	j.design = now.design.name   # a ship that took a whole one from the list is called so in the row too
+	if not x.goes.is_empty():
+		econ.yards_at.get_or_add(yard.ship_id, [false, 0, 0])[2] += 1   # heard once: they go all at once (DockSound)
 	arena.log_event("refit_started", {"team": j.team, "design": j.design, "value": snappedf(j.value, 1.0), "goes": x.goes.size(), "comes": x.comes.size()})
 	return now
 

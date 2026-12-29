@@ -1439,6 +1439,9 @@ func _stations_check() -> void:
 	var roofs_: Array = range(op.types.size()).filter(func(i): return BattleStations.is_roof(op, i))
 	var shells0: Dictionary = op.get_meta("battle").shells.duplicate()
 	op.set_meta("bench_hand", true)
+	BattleStations.HAND = false
+	_check(not BattleStations.by_hand(op, gun), "without the switch nobody turns a roof gun by hand")
+	BattleStations.HAND = true
 	var by_hand := []
 	for n in [16, 5, 1, 0]:
 		for r in roofs_:
