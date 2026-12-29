@@ -10860,8 +10860,8 @@ func _crew_test_drone_returns(s: Node, fails: Array) -> void:
 			if s.hp[i] > 0.0 and heart != ("" if s.design.get("base", false) else "destroys the ship, and you with it"):
 				fails.append("sabotage: the last %s says '%s'" % [s.types[i], heart])
 	var hud := preload("res://scripts/clarity/walk_hud.gd")
-	var rows: Array = hud.deadly_last([["Hold R", "break the REACTOR (100 % left): destroys the ship, " + hud.DEADLY], ["", "3 ENEMY CREW LEFT"], ["CLICK", "shoot"]])
-	if rows.size() != 3 or rows[0][0] != "" or rows[2][0] != "Hold R":
+	var rows: Array = hud.deadly_last([["Hold {fix}", "break the REACTOR (100 % left): destroys the ship, " + hud.DEADLY], ["", "3 ENEMY CREW LEFT"], ["CLICK", "shoot"]])
+	if rows.size() != 3 or rows[0][0] != "" or rows[2][0] != "Hold {fix}":
 		fails.append("sabotage: what kills you stands at %s" % [rows])
 	var med: int = -1
 	for i in s.types.size():
