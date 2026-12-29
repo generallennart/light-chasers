@@ -27,7 +27,7 @@ extends Node
 ##   where (my tile, the four beside it, what is shut)
 ##   speed N (the game runs N times as fast; wait counts its seconds)
 
-var _spot := Vector3.ZERO   # what `home` last looked at
+var _spot := Vector3.ZERO   # what `home`, `see` or `give` last looked at
 var dir := ""
 var _n := 0
 var _busy := false
@@ -122,7 +122,6 @@ func _key(name: String, down: bool) -> void:
 	await get_tree().process_frame
 
 
-var _spot := Vector3.ZERO   # what `see` or `give` last looked at
 
 func _arena() -> Node:
 	return get_tree().root.find_children("*", "", true, false).filter(func(q): return q.get("match_rules") != null and q.has_method("request_seat"))[0]
