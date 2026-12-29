@@ -67,6 +67,10 @@ func _ready() -> void:
 		if a.begins_with("--cut-hold="):   # trial: so many cargo cells more, under the belly
 			for k in int(a.get_slice("=", 1)):
 				plan.cells.append(["cargo", k % 4 - 2, -1, k / 4 - 1, "zt", ""])
+		elif a == "--cut-less":   # trial: the second person has one laser less
+			for k in range(plan.cells.size() - 1, -1, -1):
+				if plan.cells[k][0] == "mining" and int(plan.cells[k][2]) == -1:
+					plan.cells[k][0] = "hull"
 		elif a.begins_with("--cut-drop="):   # trial: only so many mining lasers for the pilot
 			var gone := 0
 			for k in range(plan.cells.size() - 1, -1, -1):
@@ -82,6 +86,7 @@ func _ready() -> void:
 		arena.crew[WHO] = {"team": 0, "ship": ship.ship_id, "seat": "control" if who == "hand" else "none" if who == "alone" else "gun1", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0}
 	_t0 = econ.time
 	_told = _t0
+	print("CUT SHIP %s: %d lasers, %d of them worked by hand, hold %d" % [design, ship.types.count("mining"), HandCut.lasers(ship).size(), int(econ.capacity(ship) * 10)])
 	set_physics_process(true)
 
 
@@ -120,6 +125,9 @@ func _physics_process(_dt: float) -> void:
 		print("CUT TRIP %.0f s: %s after %.0f s of %s (mined %d, %.0f of %.0f squares)" % [econ.time - _t0, now, econ.time - _since, _phase, int(econ.stats[0].get("mined", 0)), econ.used(ship.ship_id), econ.capacity(ship)])
 		_phase = now
 		_since = econ.time
+	var home: Node = econ.team_bases(0)[0]
+	if econ.store().squares_used(home) > econ.store().squares_total(home) / 2:
+		econ.clear_materials(home)   # the team spends: a full store lets nobody unload
 	if econ.time - _told >= 60.0:
 		if who == "hand":
 			print("CUT HAND %d ticks beside ore: button down %d %%, every piece hidden by the own hull %d %%, the gun's way shut %d %%" % [_cutting, 100 * _held / maxi(_cutting, 1), 100 * _hidden / maxi(_cutting, 1), 100 * _gun_shut / maxi(_cutting, 1)])
