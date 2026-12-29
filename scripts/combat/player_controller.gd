@@ -2623,7 +2623,7 @@ func _physics_process(delta: float) -> void:
 			_space_hold_fired = true
 			if lesson_blocks_ejump():
 				pass   # Flight School: holding SPACE never jumps you out of the lesson
-			elif arena.get("galaxy") != null:
+			elif arena.get("galaxy") != null and not gate_takes(ship):
 				_ejump_presses += 1
 			else:
 				_jump_presses += 1
@@ -3195,6 +3195,17 @@ func lesson_hushes(token: String) -> bool:
 ## In a lesson that doesn't teach it, holding SPACE never jumps you out.
 func lesson_blocks_ejump() -> bool:
 	return in_lesson() and not bool(arena.tutorial.get("ejump_ok"))
+
+
+## Beside a gate SPACE is the gate's jump, however long it is held: the key row
+## offers nothing else there, and the emergency jump takes 25 s for the same way.
+## Into a hole without return a held key never goes.
+func gate_takes(ship: Node) -> bool:
+	var g: Node = arena.get("galaxy")
+	if g == null or not arena.has_method("jump_allowed") or arena.jump_allowed(ship) != "":
+		return false
+	var nj: Array = g.nearest_jump(ship.global_position, g.ship_system(ship))
+	return nj[0] >= 0 and not g.no_entry(nj[0])
 
 
 func space_hold_frac() -> float:

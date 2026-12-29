@@ -1978,6 +1978,30 @@ func _one_gate() -> String:
 			out = "the way home has no mark on its gate"
 		elif out == "" and named != (link != to):
 			out = "the gate to %s: own name %s, home leads through %s" % [g.system(link).name, named, g.system(to).name]
+	# With one Core in our vault and another aboard, my way is home, not to the first.
+	var mine: Dictionary = rules.cores[1 - team]
+	rules.cores.erase(1 - team)
+	rules.cores[3] = was.merged({"state": "captured", "holder": team, "base": 0, "countdown": 200.0}, true)
+	rules.cores[1 - team] = mine
+	var goals: Array = load("res://scripts/galaxy/objectives.gd").compute(arena, g, rules, team, _me).map(func(q): return q.text)
+	rules.cores.erase(3)
+	print("[gate] two Cores: %s" % [goals])
+	if out == "" and (goals.size() != 2 or not str(goals[0]).begins_with("CARRY THE ")):
+		out = "a Core aboard and one in our vault, and the goals are %s" % [goals]
+	# Beside the gate SPACE is the gate's jump, held or tapped.
+	place[0] = Transform3D(Basis.IDENTITY, g.jump_point(sys, to) + Vector3(0, 0, 300))
+	await _wait(1.5)
+	for held: float in [1.2, 0.15]:
+		_press("jump", true)
+		await _wait(held)
+		_press("jump", false)
+		await _wait(0.5)
+		print("[gate] SPACE for %.2f s: charge %.3f, emergency %s" % [held, _me.jump_charge, _me.has_meta("jump_emergency")])
+		if out == "" and (_me.jump_charge <= 0.0 or _me.has_meta("jump_emergency")):
+			out = "beside the gate SPACE held %.2f s gives charge %.3f, emergency %s" % [held, _me.jump_charge, _me.has_meta("jump_emergency")]
+		_press("jump", true)   # a tap ends it
+		_press("jump", false)
+		await _wait(0.6)
 	rules.cores[1 - team] = was
 	_hold = Callable()
 	return out
