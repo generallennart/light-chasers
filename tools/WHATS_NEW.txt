@@ -22,6 +22,12 @@ has another one.
   guns, point defence and pods.
 - P chooses what stays on when the crew is short; each press now says which
   choice is on.
+- FULL SCREEN from the start. F11 or Alt+Enter changes to a window and back.
+- An emergency jump that charges leaves your boost alone: run while it charges.
+- Names in space come out of a fog one after another, dangers first. News at the
+  top comes in softly, always on the same row.
+- New sounds: a tractor that lets go, a ship being rebuilt, the fall of the
+  command deck, an alarm for low energy.
 - New lesson: HOLD YOUR OUTPOST (TRAINING).
 - The very first start prepares the game for a few minutes, once. The first jump
   no longer stops the picture.
