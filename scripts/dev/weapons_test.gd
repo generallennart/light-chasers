@@ -606,15 +606,28 @@ func _run() -> void:
 		op.online = op.online_plan(brain)
 		return range(op.types.size()).filter(func(i): return Defs.MODULES[op.types[i]].has("weapon") and op.online[i] == 1)
 	var hp_was: Array = Array(op.hp)
+	var lamps: GunLamps = op.find_child("GunLamps", true, false)
+	var burn := []
+	var look := func() -> void:
+		lamps._t = 0.0
+		lamps._process(0.0)
+		burn.append(lamps.lit)
 	var all_on: int = on_now.call(true).size()
+	look.call()
+	op.hp[op.types.find("laser_base")] = 0.0
+	look.call()
+	op.hp[op.types.find("laser_base")] = 1.0
 	op.hp[op.types.find("command")] = 0.0
 	var left: Array = on_now.call(false)
+	look.call()
 	op.hp[op.types.find("gun_desk")] = 0.0
 	var none: int = on_now.call(false).size()
+	look.call()
 	for i in hp_was.size():
 		op.hp[i] = hp_was[i]
 	op._ctl_key = []
 	_check(all_on == 9 and left.size() == 2 and none == 0, "the Outpost's guns: all 9 with the command deck (%d), two by the gun control place alone, far apart (%s), none without both (%d)" % [all_on, left.map(func(i): return op.cells[i]), none])
+	_check(burn == [9, 8, 2, 0], "a lamp burns at every gun of the Outpost that can fire: all, one broken, the command deck lost, gun control lost too (%s)" % [burn])
 	op.target_id = op_id + 1
 	var blind := []
 	var roofs := []
