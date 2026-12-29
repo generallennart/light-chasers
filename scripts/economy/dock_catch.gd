@@ -49,4 +49,4 @@ static func box(s: Node) -> AABB:
 ## Is it slowing ship s now? For the screen, on every peer; keys = what its pilot holds.
 static func acts(s: Node, move: Vector3, arena: Node) -> bool:
 	var most := limit(s, move, arena)
-	return most < INF and (-s.global_basis.z).dot(s.velocity) > most - 1.5 and (-s.global_basis.z).dot(s.velocity) > 1.0
+	return most < INF and (-s.global_basis.z).dot(s.velocity) > most - 1.5 and (-s.global_basis.z).dot(s.velocity) > TOUCH + 1.0
