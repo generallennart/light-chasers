@@ -38,6 +38,14 @@ func _hurt(s: Node, i: int, f: float) -> void:
 	s.hp[i] = s.max_hp[i] * f
 
 
+## A way from the ship to a shooter from whom turning away helps part i, ZERO for none.
+func _open_side(s: Node, i: int) -> Vector3:
+	for d: Vector3 in [Vector3(-0.3, 0, -1), Vector3(0.3, 0, -1), Vector3.UP, Vector3.DOWN, Vector3.LEFT, Vector3.RIGHT, Vector3.BACK, Vector3(0, 1, -1), Vector3(0, -1, -1), Vector3(1, 1, 0), Vector3(-1, 1, 0)]:
+		if NearEnd.turning_helps(s, i, s.global_position + s.global_transform.basis * d.normalized() * 190.0):
+			return d.normalized()
+	return Vector3.ZERO
+
+
 func _run() -> void:
 	while ship() == null:
 		await get_tree().process_frame
@@ -79,6 +87,13 @@ func _run() -> void:
 	_check(str(c.plates.now.get("text", "")).contains(" 28 %: lose it"), "at 28 %% the plate reads '%s'" % c.plates.now.get("text", ""))
 	await _still("own28")
 	# No air in the cockpit too: one order on the screen, the air only its seconds.
+	# Shot from a side where turning helps: today's Ranger has its cockpit behind armour,
+	# from ahead turning is no use, its line gives no order and the air rightly keeps its own.
+	var ahead: Vector3 = foes[0].global_position
+	_check(not NearEnd.turning_helps(s, brain, ahead) or NearEnd.ordering, "turning helps and the line does not say so")
+	var open_side := _open_side(s, brain)
+	_check(open_side != Vector3.ZERO, "from no side does turning help this ship: nothing tested")
+	foes[0].global_position = s.global_position + s.global_transform.basis * open_side * 190.0
 	var tile: Vector3i = ShipInterior.seat_tile(s, "helm")
 	_hurt(s, brain, 1.0)
 	await wait(0.5)

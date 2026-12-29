@@ -24,8 +24,9 @@ static var whole := false        # dev: full tubes at any distance (system_cost.
 var sys: Dictionary = {}
 var index := 0
 var tint := Color(1.0, 0.35, 0.12)
+static var rung := 0         # eruptions called out (guard)
 var _loops: Array = []    # [core mat, halo mat]
-var _cued: Dictionary = {}  # loop slot -> t0 already cued
+var _seen: Dictionary = {}   # [born, seed] of a loop -> how far through its life it was a frame ago
 
 
 static func make_for(s: Dictionary, star_index: int, col: Color) -> StarActivity:
@@ -92,6 +93,7 @@ func _process(_delta: float) -> void:
 	_tubes()
 	var t := now()
 	var list := Phenomena.prominences(sys, t, index)
+	var seen := {}
 	for k in list.size():
 		var lp: Dictionary = list[k]
 		var ps := Phenomena.prominence_state(lp)
@@ -116,12 +118,16 @@ func _process(_delta: float) -> void:
 			m.set_shader_parameter("knee", Phenomena.PROM_KNEE)
 			m.set_shader_parameter("max_reach", Phenomena.PROM_MAX_REACH)
 			m.set_shader_parameter("kink_h", Phenomena.PROM_KINK_H)
-		# Sound: one cue as an erupting loop lets go.
-		if int(lp.fate) != 0 and float(lp.p) >= 0.45 and float(lp.p) < 0.6 and _cued.get(k, -1.0) != float(lp.t0):
-			_cued[k] = float(lp.t0)
+		# Sound: one cue as an erupting loop lets go, never for one that had let go
+		# before you came (every match began with it, heard from beside the star).
+		var who := [lp.t0, lp.seed]
+		seen[who] = float(lp.p)
+		if int(lp.fate) != 0 and float(lp.p) >= 0.45 and float(_seen.get(who, 1.0)) < 0.45:
 			var top := Phenomena.prominence_point(lp, ps, 0.5, t)
 			var at: Vector3 = global_transform * top
+			rung += 1
 			SpaceSound.cue("sp_prominence", at, SpaceSound.reach_at(at))   # near only: the star's heat edge (scale x 6 grew to ~56 km with the 10x stars)
+	_seen = seen
 	for k in range(list.size(), _loops.size()):
 		for m in _loops[k]:
 			m.set_shader_parameter("life", 0.0)

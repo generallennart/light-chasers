@@ -192,9 +192,9 @@ static func _think(econ: Node, t: int) -> void:
 	# Bank for the tier's ship; only a team with almost no warships settles
 	# for a smaller one. A rich team with a full fleet adds a farmer.
 	var bought := _bought(econ)
-	var cat := war_category(int(bought.get(t, 0)) + t, tier)
+	var cat := war_category(int(bought.get(t, 0)) + _start(econ), tier)
 	var list: Array = Designs.CATEGORIES.get(cat, [])
-	if _warheads_now(econ) and tier == 2 and war >= MIN_WARSHIPS and (war + t) % 2 == 0 and launcher_ship(econ, t) == null:
+	if _warheads_now(econ) and tier == 2 and war >= MIN_WARSHIPS and (war + _start(econ)) % 2 == 0 and launcher_ship(econ, t) == null:
 		list = Designs.CATEGORIES["Scouting"]   # one ship that can carry a warhead (Watchtower)
 	if list.is_empty():
 		return
@@ -222,6 +222,13 @@ static func _think(econ: Node, t: int) -> void:
 				return
 	elif farmers < FARMERS_RICH and war >= MIN_WARSHIPS + 2:
 		_order_best(econ, t, Designs.CATEGORIES.get("Farming", []), true)
+
+
+## Where the bots' shopping list begins: another place in every galaxy, the same for
+## all teams in it (BLUE always began with another ship than RED, 29 Dec).
+static func _start(econ: Node) -> int:
+	var g = econ.arena.get("galaxy")
+	return posmod(hash([int(g.data.get("seed", 0)), "list"]), 12) if g != null and g.built else 0
 
 
 static func _warheads_now(econ: Node) -> bool:
@@ -413,7 +420,9 @@ static func _balance_stock(econ: Node, t: int, price: Dictionary) -> void:
 		econ.set_meta("team_bot_trade", last)
 		# Value ratio (Volatiles 2, Ferrite 1) plus the haul loss and margins.
 		var ratio: float = float(EconDefs.MATERIALS[want].value) / float(EconDefs.MATERIALS[sell].value) * 1.6
-		var n: float = minf(spare, short * ratio)
+		# At least one full load: ever smaller trades left a team three Ferrite
+		# short of its first warship for minutes.
+		var n: float = minf(spare, maxf(short * ratio, SELL_LEAST / float(EconDefs.MATERIALS[sell].value)))
 		var got: float = econ.merchants.bot_trade(base, sell, n, want)
 		if got > 0.0:
 			_note(econ, t, "traded %d %s for %d %s" % [int(n), sell, int(got), want])
@@ -430,8 +439,19 @@ static func _order_best(econ: Node, t: int, list: Array, full_only: bool) -> voi
 		_try(econ, t, list[0], false)
 
 
+static var _stopped := {}   # design -> has a must-fix fault; presets never change
+
+
+static func stopped(design: String) -> bool:
+	if not _stopped.has(design):
+		_stopped[design] = DesignLib.check(DesignLib.get_design(design)).issues.any(func(it): return it.sev == DesignLib.STOP)
+	return _stopped[design]
+
+
 static func _try(econ: Node, t: int, design: String, need_full: bool) -> bool:
-	if not DesignLib.names().has(design):
+	# Ready-made ships only, and never through a STOP: a person may say "Print
+	# anyway", a bot has nobody to say it (vision 29 Dec).
+	if not DesignLib.is_preset(design) or stopped(design):
 		return false
 	var q: Dictionary = econ.quote(t, design)
 	if not q.ok or (need_full and not q.full):

@@ -68,6 +68,10 @@ func _ready() -> void:
 	box.add_child(_stats)
 
 
+var deep_words := DeepWords.new()
+var shield_words := ShieldWords.new()
+
+
 func _process(delta: float) -> void:
 	# In a fight the window is about half its area; hold Tab for the full one.
 	# The full window only where it keeps a clear gap to the target's bracket.
@@ -116,6 +120,9 @@ func _process(delta: float) -> void:
 	var tile := ""
 	if mine.target_module >= 0 and mine.target_module < t.types.size():
 		tile = "   " + Clarity.target_part_words(t.types[mine.target_module])
+		var deep := deep_words.of(t, mine.target_module, mine.global_position) if t.team != mine.team else ""
+		if deep != "":
+			tile += "\n" + deep
 	# Numbers only on Tab (G: no winning bar; damage reads from the tiles).
 	if Clarity.informed and _grow > 0.5:   # the numbers need the full window's width
 		_stats.text = "Hull %d %%   Shield %d / %d   Power %s%s\nWorking: %s" % [
@@ -126,6 +133,13 @@ func _process(delta: float) -> void:
 	var off := OffMarks.status(t)
 	if off != "":
 		_stats.text = preload("res://scripts/clarity/volley_bar.gd").wrap_items(_stats.get_theme_font("font"), off, want.x, 13) + ("" if _stats.text == "" else "\n" + _stats.text)
+	elif shield_words.of(mine, t) != "":
+		var line := shield_words.said   # on two lines where one would widen the window
+		if _stats.get_theme_font("font").get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x > want.x:
+			line = line.replace(": ", ":\n")
+		if shield_words.open_said != "":
+			line += "\n" + shield_words.open_said
+		_stats.text = line + ("" if _stats.text == "" else "\n" + _stats.text)
 	var roof := FieldPost.base_words(t) if t.team != mine.team else ""
 	if roof == "":
 		roof = Gunnery.roof_gun_words(t, mine)

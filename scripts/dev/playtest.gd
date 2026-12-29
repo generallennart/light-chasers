@@ -1391,9 +1391,9 @@ func lock_cam() -> void:
 		while d < 900.0:
 			var own_share: float = ctl()._pair_view(ship(), Smooth.pos(ship()) + Vector3.FORWARD * d, foe.radius, null).own
 			var fight: bool = d <= pref * ctl().PAIR_FIGHT
-			if own_share >= ctl().PAIR_IN or (fight and own_share >= ctl().PAIR_FIGHT_IN):
+			if d <= ctl().PAIR_FAR and own_share >= ctl().PAIR_IN or (d <= ctl().PAIR_FAR and fight and own_share >= ctl().PAIR_FIGHT_IN):
 				in_m = d
-			if own_share >= ctl().PAIR_OUT or (fight and own_share >= ctl().PAIR_FIGHT_OUT):
+			if d <= ctl().PAIR_FAR_OUT and own_share >= ctl().PAIR_OUT or (d <= ctl().PAIR_FAR_OUT and fight and own_share >= ctl().PAIR_FIGHT_OUT):
 				out_m = d
 			d += 1.0
 	var edge := (in_m + out_m) * 0.5

@@ -133,10 +133,9 @@ func _ready() -> void:
 			var until: float = Defs.game_time() + float(arg.trim_prefix("--duel-open-watch="))
 			var next := 0.0
 			var warned := false
-			var arrowed := false
 			while Defs.game_time() < until and is_instance_valid(a) and is_instance_valid(b) and a.alive and b.alive:
 				await get_tree().physics_frame
-				# Vision 12-19 r3: INCOMING and the hit arrow fire for a long shot
+				# Vision 12-19 r3: INCOMING fires for a long shot
 				# exactly as for a close one (player's view, not --spectate).
 				var ctl = arena.controller
 				if ctl != null and ctl.get("_fx") != null:
@@ -144,9 +143,6 @@ func _ready() -> void:
 					if txt != "" and not warned:
 						warned = true
 						print("[duel-open] t %.1f INCOMING shown at %d m: %s" % [Defs.game_time() - t0, int(a.global_position.distance_to(b.global_position)), txt])
-				if Clarity.got_hit > 0.0 and not arrowed:
-					arrowed = true
-					print("[duel-open] t %.1f hit arrow shown at %d m (dir %s)" % [Defs.game_time() - t0, int(a.global_position.distance_to(b.global_position)), str(Clarity.got_hit_dir.snapped(Vector3.ONE * 0.01))])
 				if Defs.game_time() >= next:
 					next = Defs.game_time() + 2.0
 					print("[duel-open] t %.0f gap %d m  speed A %.1f B %.1f  B helm %s" % [Defs.game_time() - t0, int(a.global_position.distance_to(b.global_position)), a.velocity.length(), b.velocity.length(), str(b.inputs.get("helm", {}).get("move", "-"))] + "  vol A %s B %s  B guns %s" % [a.get_meta("bot_volley_helm", -1), b.get_meta("bot_volley_helm", -1), str([b.get_meta("bot_volley_gun1", -1), b.get_meta("bot_volley_gun2", -1), b.get_meta("bot_volley_gun3", -1)])])

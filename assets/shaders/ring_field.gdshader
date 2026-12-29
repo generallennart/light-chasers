@@ -37,6 +37,8 @@ uniform float split = 0.0;        // 1 = a bank from rim to rim, no ring (BeltFi
 uniform vec4 split_way;           // the way through (x, z), offset, bow
 uniform float split_funnel = 0.7; // BeltField.SPLIT_FUNNEL
 uniform vec4 split_gap;           // where along the bank it opens, half the gap, half the halves' depth, the opening's place on the way
+uniform vec4 trio = vec4(0.0);    // an orange dwarf's three clusters (BeltField.trio_line): the first one's angle, how far out, radius (0 = none), half a band's width
+uniform vec3 trio_dip = vec3(0.0); // how far out the middle of each band between them runs
 uniform float loose = 0.0;        // 0 = rock ring (faces, dust that closes the view); 1 = asteroid belt (thins out to its edges, clumps, seen through)
 uniform vec3 fill : source_color = vec3(0.0);   // starlight on the dark sides of a belt's rocks
 uniform vec3 tint : source_color = vec3(0.5, 0.46, 0.41);
@@ -105,6 +107,15 @@ float in_ring_fast(vec3 q, out float to_end) {
 			}
 		}
 	}
+	if (trio.z > 0.0) {
+		float on = mod(atan(q.z, q.x) - trio.x, 6.2831853) / 2.0943951;
+		float part = fract(on);
+		float off = min(part, 1.0 - part) * 2.0943951;
+		float across = trio.y * sin(off);
+		float dip = on < 1.0 ? trio_dip.x : on < 2.0 ? trio_dip.y : trio_dip.z;
+		float line = mix(trio.y, dip, smoothstep(0.0, 1.0, off / 1.0471976));
+		rho = 0.5 * (inner + outer) + (rho - line) * 0.5 * (outer - inner) / max(sqrt(max(0.0, trio.z * trio.z - across * across)), trio.w);
+	}
 	if (k0 <= 0.0 || rho < inner || rho > outer) return 0.0;
 	if (loose < 0.5) return 1.0;
 	float w = outer - inner;
@@ -114,6 +125,15 @@ float in_ring_fast(vec3 q, out float to_end) {
 	float yk = q.y / (half_h * core_h);
 	k0 *= mix(edge_k, 1.0, exp(-yk * yk));
 	return k0 * smoothstep(0.0, 0.25, u) * (1.0 - smoothstep(0.7, 1.0, u)) * max(post, mix(0.35, 1.0, smoothstep(0.3, 0.7, cl)));
+}
+
+// Round dots, one at most in each cell, big ones rare.
+float specks(vec3 p) {
+	vec3 i = floor(p);
+	vec3 r = h3(i);
+	float rad = mix(0.12, 0.42, r.x * r.x);
+	vec3 off = p - i - mix(vec3(rad), vec3(1.0 - rad), h3(i + 17.0));
+	return (1.0 - smoothstep(rad * 0.65, rad, length(off))) * (0.45 + 0.55 * r.y);
 }
 
 // A thick ring runs in lanes: long along it, some km wide and less high, bright
@@ -148,7 +168,7 @@ void fragment() {
 	// the camera, a ring seen from outside was cut to a square patch. A belt's
 	// thin haze ends 60 km from the camera, so it fades out with distance.
 	float t1 = min(sp.y, (loose > 0.5 ? start : t0) + 60000.0);
-	if (t1 <= t0) discard;
+	if (t1 <= t0 && trio.z <= 0.0) discard;
 	// The empty middle, from `ea` to `eb` along the ray: nothing to look for there.
 	float ea = 1e9;
 	float eb = -1e9;
@@ -289,6 +309,39 @@ void fragment() {
 		// It lights the dark behind it, but never greys a star or a giant.
 		dsum *= 1.0 - face;
 		trans = 1.0 - cap * (1.0 - face);
+	}
+	// Each cluster of an orange dwarf is a heap of rubble from any distance: from
+	// the gate you see where the three stand (the march above ends 60 km off).
+	for (int k = 0; k < 3; k++) {
+		if (trio.z <= 0.0) break;
+		float ca = trio.x + float(k) * 2.0943951;
+		vec3 sc = trio.z * vec3(1.0, 0.36, 1.0);
+		vec3 oc = (o - vec3(cos(ca), 0.0, sin(ca)) * trio.y) / sc;
+		vec3 dl = d / sc;
+		float a2 = dot(dl, dl);
+		float b = dot(oc, dl);
+		float h = b * b - a2 * (dot(oc, oc) - 1.0);
+		if (h <= 0.0) continue;
+		float ta = max((-b - sqrt(h)) / a2, start);
+		float tb = min((-b + sqrt(h)) / a2, hit_t);
+		if (tb <= ta) continue;
+		vec3 q = o + d * mix(ta, tb, 0.35);
+		float lump = vn3(q / 5200.0 + 2.0) * 0.6 + vn3(q / 1700.0 + 4.0) * 0.4;
+		float far_k = smoothstep(0.85, 1.5, length(oc));   // seen from outside; from within the real rocks do it
+		// Its rim is ragged: lumps stand out of it.
+		float deep = smoothstep(0.12, 0.5, clamp((tb - ta) / (2.0 * trio.z), 0.0, 1.0) + (lump - 0.5) * 0.5);
+		// Its rocks, on the plane through its middle that faces you: round dots
+		// some pixels wide, finer ones as you come near (two sizes, faded over).
+		vec3 to_c = (o - vec3(cos(ca), 0.0, sin(ca)) * trio.y);
+		vec3 pp = to_c - d * dot(to_c, d);
+		float lod = log2(max(length(to_c) * px_rad * 9.0, 60.0));
+		float s0 = exp2(floor(lod));
+		float grain = mix(specks(pp / s0), specks(pp / (s0 * 2.0)), fract(lod));
+		if (fine > 0) grain = max(grain, 0.6 * mix(specks(pp / (s0 * 0.5) + 31.0), specks(pp / s0 + 31.0), fract(lod)));
+		grain *= far_k;
+		float cov = deep * min(0.42 + 0.5 * lump, 0.85) * mix(0.25, 1.0, far_k) * (1.0 - face);
+		dsum += trans * cov * vec3(0.40, 0.375, 0.335) * (0.22 + 0.6 * lump + 1.5 * grain);
+		trans *= 1.0 - cov;
 	}
 	vec3 shine = vec3(0.0);
 	if (loose < 0.5) {

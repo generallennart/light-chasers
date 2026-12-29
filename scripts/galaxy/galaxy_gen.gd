@@ -16,6 +16,7 @@ class_name GalaxyGen
 ## all in one physics world (float precision stays below 1 cm).
 
 const ST := preload("res://scripts/galaxy/system_types.gd")
+const HomeMarks := preload("res://scripts/galaxy/home_marks.gd")
 
 ## Scale (thread "Fill the galaxy with varied systems", G 2026-12-10: big
 ## planets, "you decide" on size). Systems are 40 km discs; the in-system
@@ -84,7 +85,16 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 	rng.seed = dice
 	var n := pins.size() if not pins.is_empty() else system_count(settings, players)
 	var teams := team_count(settings)
-	var g := {"seed": seed_value, "teams": teams, "systems": [], "lanes": [], "wormholes": []}
+	# Equal homes: galaxies saved before the rule keep their old homes.
+	var equal: bool = recipe.is_empty() or int(recipe.get("homes_rule", 1)) >= HOMES_RULE
+	if equal and rolls and not settings.has("_home_try"):
+		settings = settings.duplicate()
+		settings["_home_try"] = _equal_try(seed_value, settings, players)
+	var home_try := int(settings.get("_home_try", 0))
+	var hrng := RandomNumberGenerator.new()
+	hrng.seed = hash([dice, "homes", home_try])
+	var home_size := ""   # the first home decides for all
+	var g := {"seed": seed_value, "teams": teams, "systems": [], "lanes": [], "wormholes": [], "homes_rule": HOMES_RULE if equal else 1}
 
 	# --- Layout: a ring (no dead ends), a line for 3 systems with 2 teams so
 	# a neutral system sits between the homes. 5 systems get one chord,
@@ -142,25 +152,35 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 		for t in teams:
 			if homes[t] == i:
 				home_of.append(t)
-		var type := _roll_home(rng, settings) if not home_of.is_empty() else _roll_type(rng, settings, types_used)
+		var type := _roll_home(hrng if equal else rng, settings, equal) if not home_of.is_empty() else _roll_type(rng, settings, types_used)
+		if equal and not home_of.is_empty():
+			for again in 30:
+				if home_size in ["", ST.home_size(type)]:
+					break
+				type = _roll_home(hrng, settings)
 		# A forced type lands on a home slot only if it could be a home (a
 		# lone hole or strange star as a home would trap the team).
-		if i < forced.size() and TYPES.has(str(forced[i])) and (home_of.is_empty() or ST.home_ok(str(forced[i]))):
+		if i < forced.size() and TYPES.has(str(forced[i])) and (home_of.is_empty() or ST.home_ok(str(forced[i]), equal)):
 			type = str(forced[i])
 		var pin: Dictionary = pins[i] if i < pins.size() else {}
-		if TYPES.has(str(pin.get("type", ""))) and (home_of.is_empty() or ST.home_ok(str(pin.type))):
+		if TYPES.has(str(pin.get("type", ""))) and (home_of.is_empty() or ST.home_ok(str(pin.type), equal)):
 			type = str(pin.type)
+		if not home_of.is_empty():
+			home_size = ST.home_size(type)
 		types_used[type] = int(types_used.get(type, 0)) + 1
 		var nm := _name(rng, names_used)
 		if str(pin.get("name", "")) != "":
 			nm = str(pin.name)
+		var own: Array = [dice, "system", i]
+		if home_try > 0 and not home_of.is_empty():
+			own.append(home_try)
 		g.systems.append({
-			"seed": int(pin.get("seed", hash([dice, "system", i]) & 0x7FFFFFFF)),
+			"seed": int(pin.get("seed", hash(own) & 0x7FFFFFFF)),
 			"id": i, "name": nm, "type": type, "ly": ly[i], "homes": home_of,
 			"offset": Vector3.ZERO,
 			# Look seed for discs etc. (was the system id, so every galaxy's
 			# system 1 hole got the same disc); no rng draw, nothing shifts.
-			"disc_seed": hash([int(pin.get("seed", hash([dice, "system", i]) & 0x7FFFFFFF)), "disc"]) & 0xFFFFF,
+			"disc_seed": hash([int(pin.get("seed", hash(own) & 0x7FFFFFFF)), "disc"]) & 0xFFFFF,
 			"links": [], "jumps": {},
 		})
 	for l in lanes:
@@ -171,6 +191,8 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 		g.lanes.append([a, b, snappedf(ly[a].distance_to(ly[b]), 0.1)])
 	if rolls:   # a saved galaxy keeps the types it was saved with
 		_keep_extremes_off_route(g, rng, settings, types_used, forced)
+	if equal and pins.is_empty() and forced.is_empty() and int(settings.get("merchants", -1)) < 0:
+		_room_for_exchange(g, settings, types_used)
 	# Test lab "start in a system type" (QA: reach it fast): make sure one
 	# neutral system next to team 0's home is that type.
 	var ls := str(settings.get("lab_start", ""))
@@ -342,6 +364,7 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 			turn = gate_angle - atan2(g0.z, g0.x)
 		s["_turn"] = turn
 		s["_gseed"] = int(g.home_seed)   # the homes' shared region
+		s["_equal"] = equal
 		_fill_system(s, srng, settings, not s.homes.is_empty())
 		var t: Dictionary = TYPES[s.type]
 		s["pirate_odds"] = float(t.pirates)
@@ -439,6 +462,8 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 				_add_feature(o, nrng, "strangelet", settings, star_reach(o))
 				o.features[-1]["drifted"] = true
 	_even_ore(g, settings)
+	if equal:
+		_even_worth(g)
 	if recipe.has("home_regions"):
 		g["home_regions"] = recipe.home_regions
 	for i in pins.size():
@@ -510,6 +535,9 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 		if LandingSites.wanted(settings):
 			LandingSites.on_rock(g)
 	_usable_ore(g)
+	for s in g.systems:
+		if s.features.any(func(f): return f.has("trio")):
+			_rich_to_trio(s)
 	_place_finds(g)
 	for s in g.systems:
 		if s.type == "carbon_star" or (SOOT_COST.has(s.type) and s.homes.is_empty()):
@@ -662,7 +690,7 @@ static func to_recipe(g: Dictionary, title := "") -> Dictionary:
 		if s.has("places"):
 			one["places"] = s.places
 		list.append(one)
-	var out := {"v": RECIPE_VERSION, "title": title, "seed": int(g.seed), "home_seed": int(g.get("home_seed", g.seed)), "teams": int(g.teams),
+	var out := {"v": RECIPE_VERSION, "homes_rule": int(g.get("homes_rule", 1)), "title": title, "seed": int(g.seed), "home_seed": int(g.get("home_seed", g.seed)), "teams": int(g.teams),
 		"homes": homes, "lanes": g.lanes.map(func(l): return [int(l[0]), int(l[1])]), "systems": list}
 	if g.has("home_regions"):
 		out["home_regions"] = g.home_regions
@@ -686,6 +714,164 @@ static func home_yield(s: Dictionary) -> float:
 		if str(r[2]) not in ["", "strange_matter"]:
 			sum += float(r[3])
 	return sum
+
+
+## Equal homes (vision 29 Dec 2026): the better placed home wins a match. So all
+## homes of a galaxy are of one size group, hold the same first fields at the
+## same places, and as much ore in reach; a draw whose gates or raid ways differ
+## too much in flight time (HomeMarks) is drawn again. Nothing in a match evens
+## them afterwards.
+const HOMES_RULE := 2
+const HOME_TRIES := 24
+const EVEN_WORTH := 0.06   # so far from the mean may a home lie, in each material
+
+
+## Which draw of the homes is the first one that is equal, or the best of all.
+static func _equal_try(seed_value: int, settings: Dictionary, players: int) -> int:
+	var ask := settings.duplicate()
+	ask["layout_only"] = true
+	var best := 0
+	var least := INF
+	for k in HOME_TRIES:
+		ask["_home_try"] = k
+		var g := generate(seed_value, ask, players)
+		var m := HomeMarks.ways(g, layout_outposts(g), HomeMarks.straight)
+		if m.size() < 2:
+			return 0
+		var off := maxf(HomeMarks.ratio(m, "gate") / HomeMarks.GATE, HomeMarks.ratio(m, "way") / HomeMarks.WAY)
+		if off < least - 0.001:
+			least = off
+			best = k
+		if off <= 0.96:   # (the real clear ways differ a little more than the layout)
+			break
+	return best
+
+
+## Where the Outposts will stand, team -> place, before a system is filled.
+static func layout_outposts(g: Dictionary) -> Dictionary:
+	var homes: Array = g.systems.filter(func(s): return not s.homes.is_empty())
+	var frac := 0.0
+	for s in homes:
+		frac = maxf(frac, outpost_r(s) / radius_of(s))
+	var out := {}
+	for s in homes:
+		var turn := 0.0
+		if not s.links.is_empty():
+			var g0: Vector3 = s.jumps[s.links[0]]
+			turn = home_gate_angle(int(g.home_seed)) - atan2(g0.z, g0.x)
+		for k in s.homes.size():
+			out[int(s.homes[k])] = Basis(Vector3.UP, turn + PI * k) * Vector3(radius_of(s) * frac, 0, 0)
+	return out
+
+
+## The same first fields for every home, in metres from its Outpost: at least
+## what a start needs (HomeMarks.FIRST_ORE), rolled once for the galaxy.
+const FIRST_FIELDS := ["ferrite", "volatiles", "ferrite", "ferrite", "volatiles", "ferrite"]
+static func _first_fields(s: Dictionary, spot: Vector3, settings: Dictionary) -> void:
+	for roll in 20:
+		var rng := RandomNumberGenerator.new()
+		rng.seed = hash([int(s.get("_gseed", 0)), "first fields", roll])
+		var try := {"pockets": [], "rocks": []}
+		for mat in FIRST_FIELDS:
+			if _abund(mat, settings) <= 0.0:
+				continue
+			var off := Vector3(rng.randf_range(600.0, 1900.0), 0, 0).rotated(Vector3.UP, rng.randf_range(0, TAU))
+			off.y = rng.randf_range(-150.0, 150.0)
+			_add_pocket(try, rng, spot + off, mat, rng.randf() < 0.3, rng.randi_range(3, 8), settings, TYPES.common)
+		var enough := true
+		for what in HomeMarks.FIRST_ORE:
+			var got := 0.0
+			for r in try.rocks:
+				if str(r[2]) == what:
+					got += float(r[3])
+			enough = enough and (got >= float(HomeMarks.FIRST_ORE[what]) * 1.2 or _abund(what, settings) <= 0.0)
+		if enough or roll == 19:
+			var n: int = s.pockets.size()
+			for p in try.pockets:
+				p["first"] = true
+				s.pockets.append(p)
+			for r in try.rocks:
+				r[5] = int(r[5]) + n
+				s.rocks.append(r)
+			return
+
+
+## Then what lies in reach is evened, Ferrite and Volatiles each on its own (a
+## home without Volatiles prints nothing): fields of a home that has too much of
+## one hold the other, and the last bit is how much its rocks hold. All homes
+## meet at their mean, so a map has no more ore for it. Not the first fields.
+static func _even_worth(g: Dictionary) -> void:
+	var homes: Array = g.systems.filter(func(s): return not s.homes.is_empty() and s.has("outposts"))
+	for s in homes:
+		for r in s.rocks:
+			r[2] = _usable(str(r[2]), int(r[5]), true)
+		for i in s.pockets.size():
+			s.pockets[i].material = _usable(str(s.pockets[i].material), i, true)
+	if homes.size() < 2:
+		return
+	var mean := {}
+	for what in HomeMarks.FIRST_ORE:
+		mean[what] = homes.reduce(func(sum, s): return sum + _held(s, what), 0.0) / homes.size()
+	for s in homes:
+		_trade_fields(s, mean)
+		for what in mean:
+			var own := _held(s, what)
+			var goal := clampf(own, float(mean[what]) * (1.0 - EVEN_WORTH), float(mean[what]) * (1.0 + EVEN_WORTH))
+			var open := 0.0
+			for r in s.rocks + s.gas:
+				if str(r[2]) == what and not _is_first(s, r):
+					open += float(r[3])
+			if open > 0.0 and goal != own:
+				var k := clampf(1.0 + (goal - own) / open, 0.2, 4.0)
+				for r in s.rocks + s.gas:
+					if str(r[2]) == what and not _is_first(s, r):
+						r[3] = roundf(float(r[3]) * k)
+
+
+static func _held(s: Dictionary, what: String) -> float:
+	return HomeMarks.held(s, s.outposts.values()[0], what)
+
+
+static func _is_first(s: Dictionary, r: Array) -> bool:
+	return r.size() > 5 and int(r[5]) >= 0 and s.pockets[int(r[5])].get("first", false)
+
+
+## Fields change what they hold as long as that brings both materials nearer to the mean.
+static func _trade_fields(s: Dictionary, mean: Dictionary) -> void:
+	var have := {"ferrite": _held(s, "ferrite"), "volatiles": _held(s, "volatiles")}
+	var off := func(f: float, v: float) -> float: return absf(f / maxf(mean.ferrite, 1.0) - 1.0) + absf(v / maxf(mean.volatiles, 1.0) - 1.0)
+	for turn in s.pockets.size():
+		var best := -1
+		var least: float = float(off.call(have.ferrite, have.volatiles)) - 0.02
+		var moved := {}
+		for i in s.pockets.size():
+			var p: Dictionary = s.pockets[i]
+			var m := str(p.material)
+			if p.get("first", false) or not have.has(m):
+				continue
+			var n := 0.0
+			for r in s.rocks:
+				if int(r[5]) == i and str(r[2]) == m:
+					n += float(r[3])
+			var to: float = n if m == "ferrite" else -n
+			var now: float = off.call(have.ferrite - to, have.volatiles + to)
+			if now < least:
+				least = now
+				best = i
+				moved = {"ferrite": have.ferrite - to, "volatiles": have.volatiles + to}
+		if best < 0:
+			return
+		have = moved
+		var field: Dictionary = s.pockets[best]
+		var was := str(field.material)
+		var mat := "volatiles" if was == "ferrite" else "ferrite"
+		var kinds: Array = ST.KINDS_FOR[mat]
+		field.material = mat
+		field.kind = kinds[best % kinds.size()]
+		for r in s.rocks:
+			if int(r[5]) == best and str(r[2]) == was:
+				r[2] = mat
+				r[6] = field.kind
 
 
 ## Fair homes (vision: twice the ore decides a match): the richest home has at
@@ -1095,6 +1281,21 @@ static func _keep_extremes_off_route(g: Dictionary, rng: RandomNumberGenerator, 
 		g.systems[bad].type = t
 
 
+## One free system at least can hold an Exchange: without one nobody trades
+## (every eighth small galaxy had none, until 29 Dec 2026).
+static func _room_for_exchange(g: Dictionary, settings: Dictionary, used: Dictionary) -> void:
+	var free: Array = g.systems.filter(func(s): return s.homes.is_empty())
+	if free.is_empty() or free.any(func(s): return float(TYPES[s.type].traders) > 0.0):
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash([int(g.seed), "exchange"])
+	for again in 60:
+		var t := _roll_type(rng, settings, used)
+		if float(TYPES[t].traders) > 0.0 and ST.hostility(t) < 4:
+			free[-1].type = t
+			return
+
+
 ## Are all systems except `cut` (and other extreme ones) still connected?
 static func _connected_without(g: Dictionary, cut: int) -> bool:
 	var keep: Array = []
@@ -1127,12 +1328,12 @@ static func picked_types(settings: Dictionary) -> Array:
 	return Array(settings.get("system_pick_types", [])).filter(func(t): return TYPES.has(str(t)))
 
 
-static func _roll_home(rng: RandomNumberGenerator, settings: Dictionary) -> String:
+static func _roll_home(rng: RandomNumberGenerator, settings: Dictionary, now := true) -> String:
 	var want := str(settings.get("home_type", ""))
 	if TYPES.has(want):
 		return want
 	var picked := picked_types(settings)
-	var picked_homes := picked.filter(func(t): return ST.home_ok(str(t)))
+	var picked_homes := picked.filter(func(t): return ST.home_ok(str(t), now))
 	if not picked_homes.is_empty():
 		# Ticked types that can be a home: homes roll among them only (a
 		# pick with none falls back to the usual calm homes).
@@ -1146,7 +1347,7 @@ static func _roll_home(rng: RandomNumberGenerator, settings: Dictionary) -> Stri
 	var mult: Dictionary = settings.get("system_weights", {})
 	var w := {}
 	for k in TYPES:
-		if ST.home_ok(k) and not k in bans:
+		if ST.home_ok(k, now) and not k in bans:
 			# Calm homes most often: level 1 x3, level 2 x1.5, level 3 x0.6.
 			w[k] = ST.roll_weight(k) * [0.0, 3.0, 1.5, 0.6][ST.hostility(k)] * float(mult.get(k, 1.0))
 	# Old maps (and tests) keep Common/Rich unless the lobby opens the pool.
@@ -1240,6 +1441,18 @@ static func _hold_band(s: Dictionary, f: Dictionary) -> void:
 			s._hold.append([c.side * t + c.dir * (float(c.off) - float(c.bow) * t * t), half * 1.08 + 600.0])
 		for e: float in [-1.0, 1.0]:   # and the way in and out of the gap
 			s._hold.append([(c.at as Vector3) + c.dir * e * (half + 6000.0), 7000.0])
+		return
+	if f.has("trio"):
+		for c: Vector3 in BeltField.trio_spots(f):
+			s._hold.append([c, float(f.trio.r) + 600.0])
+		for k in 96:
+			var d := Vector3.RIGHT.rotated(Vector3.UP, TAU * k / 96.0)
+			var ln := BeltField.trio_line(f, atan2(d.z, d.x))
+			var open := BeltField.arc_k(f, d * ln.x) <= 0.0
+			s._hold.append([d * ln.x, float(f.trio.band) + 600.0])
+			if open:   # and the way through an opening, before it and behind it
+				for q: float in [-0.08, 0.0, 0.08]:
+					s._hold.append([d * (ln.x + q * radius_of(s)), 7000.0])
 		return
 	for k in 96:
 		var d := Vector3.RIGHT.rotated(Vector3.UP, TAU * k / 96.0) * float(f.mid)
@@ -1377,10 +1590,13 @@ static func _fill_system(s: Dictionary, rng: RandomNumberGenerator, settings: Di
 			_tear_planet(s)
 		elif s.type == "shattered" and _split_planet(s):
 			pass
+		elif s.type == "rich" and not s.has("tangle") and s.jumps.size() < 4:   # (three clusters are never fair to four gates: there it keeps its belt)
+			_make_trio(s, settings, mats)
 		else:
 			_make_belt(s, settings, mats)
 		for f in s.features:
-			_hold_band(s, f)
+			if f.kind == "belt":
+				_hold_band(s, f)
 	# Planets first: big worlds, clear of the star, the gates and each other.
 	var np := rng.randi_range(t.planets[0], t.planets[1])
 	for k in (0 if s.has("chain") else np):
@@ -1419,7 +1635,9 @@ static func _fill_system(s: Dictionary, rng: RandomNumberGenerator, settings: Di
 	if s.has("twin"):
 		s.erase("_hold")   # its ore lies in the discs
 	# Pockets.
-	for k in n_pockets:
+	if home and bool(s.get("_equal", false)):
+		_first_fields(s, outpost_spot, settings)
+	for k in range(6 if home and bool(s.get("_equal", false)) else 0, n_pockets):
 		var mat := _pick_mat(rng, mats, settings)
 		if mat == "":
 			continue
@@ -1943,6 +2161,7 @@ static func _add_cool(g: Dictionary, s: Dictionary, kind: String, settings: Dict
 		return false   # a string through a sun's gas is a way round the street
 	var had: int = s.features.size()
 	var kept: int = s.keep.size() if s.has("keep") else 0
+	var ore: Array = [s.pockets.size(), s.rocks.size(), s.gas.size()]
 	var rng := _srng(s, "cool")
 	if not s.homes.is_empty():
 		rng.seed = hash([int(g.home_seed), "cool"])   # the same in every home
@@ -1962,6 +2181,10 @@ static func _add_cool(g: Dictionary, s: Dictionary, kind: String, settings: Dict
 		s.features.resize(had)
 		if s.has("keep"):
 			s.keep.resize(kept)
+		if s["_equal"]:   # its ore too, or the galaxy differs once it is saved
+			s.pockets.resize(ore[0])
+			s.rocks.resize(ore[1])
+			s.gas.resize(ore[2])
 		return false
 	s["cool_extra"] = kind
 	if kind == "derelict":
@@ -6055,7 +6278,7 @@ const LOBE_AT := 0.5         # of the way from the middle to the gate
 const LOBE_R := 0.19          # system radii, to the middle of its wall
 const LOBE_WALL := 0.155      # one cloud of it
 const LOBE_CLOUDS := 5
-const LOBE_WAY := 130000.0    # m of it crossed at plain pace
+const LOBE_WAY := 112000.0    # m of it crossed at plain pace (130 km: the same map gave 2.8 to 3.4, by where the eruption caught the ship)
 static func _two_lobes(s: Dictionary) -> void:
 	var R := radius_of(s)
 	var ways: Array = s.jumps.values()
@@ -6080,7 +6303,7 @@ static func _two_lobes(s: Dictionary) -> void:
 	for k in 400:
 		var p: Vector3 = (ways[0] as Vector3).lerp(ways[1], (k + 0.5) / 400.0)
 		n += int(s.features.any(func(f): return f.get("lobe", false) and CloudShape.inside(f, p - (f.pos as Vector3))))
-	s["lobe_pace"] = clampf((ways[0] as Vector3).distance_to(ways[1]) * n / 400.0 / LOBE_WAY, 1.0, 1.5)
+	s["lobe_pace"] = clampf((ways[0] as Vector3).distance_to(ways[1]) * n / 400.0 / LOBE_WAY, 1.0, 1.7)
 
 
 ## A cepheid's two broken shells of soot (vision 24 Dec, RS Puppis): the straight
@@ -6288,9 +6511,9 @@ static func way_cost(s: Dictionary) -> float:
 static func _pace_belts(s: Dictionary) -> void:
 	_pace_debris(s)
 	for f in s.features:
-		if f.has("split"):
+		if f.has("split") or f.has("trio"):
 			_pace_bank(s, f)
-	var belts: Array = s.features.filter(func(f): return f.get("stand", false) and not f.get("torn", false) and not f.has("split"))
+	var belts: Array = s.features.filter(func(f): return f.get("stand", false) and not f.get("torn", false) and not f.has("split") and not f.has("trio"))
 	if belts.is_empty() or not s.homes.is_empty():
 		return
 	var gates: Array = s.jumps.values()
@@ -6342,6 +6565,8 @@ static func _pace_belts(s: Dictionary) -> void:
 ## A broken planet's bank is wide, and cut slantwise wider: the speed it lets
 ## ships fly at is set for each way, so that straight takes SPLIT_COST clear ways.
 const SPLIT_COST := 2.6
+const TRIO_COST := 2.45
+const TRIO_CLEAR := 48.0
 const SPLIT_COST_4 := 2.3   # between four gates (four teams): there the shown way is flown quicker than reckoned (3.5, flown 28 Dec)
 static func _pace_bank(s: Dictionary, f: Dictionary) -> void:
 	var gates: Array = s.jumps.values()
@@ -6352,9 +6577,30 @@ static func _pace_bank(s: Dictionary, f: Dictionary) -> void:
 			var a := Vector3(gates[i].x, 0.0, gates[i].z)
 			var b := Vector3(gates[j].x, 0.0, gates[j].z)
 			var rock := 0.0
+			var walls := 0
+			var was := false
 			for k in 400:
-				rock += a.distance_to(b) / 400.0 * float(BeltField.at(f, a.lerp(b, (k + 0.5) / 400.0)))
+				var here := BeltField.at(f, a.lerp(b, (k + 0.5) / 400.0))
+				rock += a.distance_to(b) / 400.0 * float(here)
+				walls += int(here and not was)
+				was = here
 			if rock < 5000.0:
+				continue
+			if f.has("trio"):
+				# An orange dwarf's bands (a Dart's flights on ten ways, 29 Dec): the
+				# clear way takes TRIO_CLEAR s from gate to gate across the system and
+				# less where they stand nearer. Straight takes 43 s in the open and 7 s
+				# more for each band it winds up again after; a band's first 5 km go by
+				# in 4 s while it brakes.
+				var clear := TRIO_CLEAR * a.distance_to(b) / (1.8 * radius_of(s))
+				var way: Array = [a] + clear_way(s, a, b, free)
+				if range(1, way.size() - 1).filter(func(k): return rad_to_deg((way[k] - way[k - 1]).angle_to(way[k + 1] - way[k])) > 50.0).size() > 1:
+					clear += 7.0   # two sharp turns
+				var cloud := 0.0
+				for k in 400:
+					cloud += a.distance_to(b) / 400000.0 * float(cloud_at(s, a.lerp(b, (k + 0.5) / 400.0)))
+				var left := maxf(TRIO_COST * clear - 43.0 - 11.0 * walls - 0.7 * cloud, 10.0)
+				ways.append([Vector2(a.x, a.z), Vector2(b.x, b.z), clampf((rock - 5000.0 * walls) / left, 200.0, 2600.0)])
 				continue
 			# Reckoned from a Dart's flights on eight ways (28 Dec): a clear way takes
 			# 34 s and more for every sharp turn at full speed, straight 36 s in open
@@ -6370,7 +6616,7 @@ static func _pace_bank(s: Dictionary, f: Dictionary) -> void:
 				if gone > 30000.0 and turn > 45.0:
 					way += 2.0 + 10.0 * pow(minf((turn - 45.0) / 25.0, 1.0), 2.0)
 			ways.append([Vector2(a.x, a.z), Vector2(b.x, b.z), clampf(rock / ((SPLIT_COST_4 if gates.size() > 3 else SPLIT_COST) * way - 36.0), 300.0, 1700.0)])
-	f.split["ways"] = ways
+	(f.split if f.has("split") else f.trio)["ways"] = ways
 
 
 ## The same for what never opens on the straight way: a young star's rock ring
@@ -6487,7 +6733,7 @@ static func _stand_belts(s: Dictionary) -> void:
 	for f in s.features.duplicate():
 		if str(f.kind) != "belt" or f.get("disc_ring", false) or f.get("hand", false) or f.get("torn", false):
 			continue
-		if f.has("split"):
+		if f.has("split") or f.has("trio"):
 			if not _belt_open(s):
 				_unstand(f)
 			continue
@@ -6641,6 +6887,149 @@ static func _tear_planet(s: Dictionary) -> void:
 				f.shards.append([c, r])
 				break
 	s.features.append(f)
+
+
+## Orange dwarf (vision 28 Dec, specs/orange-dwarf-plan.md): the rock that a giant
+## planet herds, as Jupiter does the Hilda asteroids: three great clusters at the
+## corners of a triangle, thin bands from one to the next. All the rich ore lies in
+## the clusters, no more in all than before. One stands near each gate, the third
+## as far from both. The openings in the bands lie off the straight ways.
+const TRIO_TLDR := "Three ore clusters hide whoever is in them, and hold the neutronium"
+const TRIO_DESC := "An orange star whose rock is herded by a giant planet: three thick clusters, as far from each other as they can be, and thin bands between them. All the rich ore and all the neutronium lie in the clusters. Among their rocks others see you only within 1.5 km, a cruising ship within 2.5 km, and a shot or a mining laser shows you to everybody here for some seconds. Cruise crawls in the rock; each band has an opening."
+const TRIO_AT := 0.62          # system radii, where a cluster stands
+const TRIO_R := 0.15           # its radius
+const TRIO_DIP := 0.43         # how far out a band's middle runs at least; where a straight
+                               # way passes farther out, the band bends out across it
+const TRIO_BAND := 0.045       # half a band's width
+const TRIO_OPEN := 0.1         # half an opening's width
+const TRIO_OFF := 0.6          # rad from the straight way to an opening
+const TRIO_GIANT := 0.78       # how far out the planet that herds them goes round
+const TRIO_ORE := 2600.0       # m between two rich fields
+static func _make_trio(s: Dictionary, settings: Dictionary, mats: Dictionary) -> void:
+	var R := radius_of(s)
+	var rng := _srng(s, "trio")
+	var gates: Array = s.jumps.values().map(func(g): return Vector3(g.x, 0.0, g.z))
+	var f := {"kind": "belt", "stand": true, "pos": Vector3.ZERO, "radius": R * (TRIO_AT + TRIO_R), "inner": R * (TRIO_AT - TRIO_R), "mid": R * TRIO_AT,
+		"width": R * TRIO_R * 2.0, "half_h": R * Galaxy.PLANE_H * Galaxy.EDGE_STOP * 1.25,
+		"trio": {"turn": 0.0, "at": R * TRIO_AT, "r": R * TRIO_R, "dip": [R * TRIO_DIP, R * TRIO_DIP, R * TRIO_DIP], "band": R * TRIO_BAND}}
+	# Turned so that every gate has a cluster as near as the next gate has, the one
+	# in the middle is as far from all, and no straight way leads through one.
+	var from := rng.randf_range(0.0, TAU)
+	var best := INF
+	var turn := from
+	for k in 60:
+		f.trio.turn = from + TAU / 3.0 * k / 60.0
+		var at := BeltField.trio_spots(f)
+		var near: Array = gates.map(func(g): return at.map(func(c): return (c as Vector3).distance_to(g)).min())
+		var bad: float = (near.max() - near.min()) / R
+		bad += float(at.map(func(c): var d: Array = gates.map(func(g): return (c as Vector3).distance_to(g)); return d.max() - d.min()).min()) / R
+		for i in gates.size():
+			for j in range(i + 1, gates.size()):
+				for c: Vector3 in at:
+					var gap: float = Geometry3D.get_closest_point_to_segment(c, gates[i], gates[j]).distance_to(c)
+					bad += 4.0 * maxf(0.0, TRIO_R + 0.02 - gap / R)
+		if bad < best - 0.0001:
+			best = bad
+			turn = f.trio.turn
+	f.trio.turn = fposmod(turn, TAU)
+	for i in gates.size():
+		for j in range(i + 1, gates.size()):
+			var c: Vector3 = Geometry3D.get_closest_point_to_segment(Vector3.ZERO, gates[i], gates[j])
+			var on := fposmod(atan2(c.z, c.x) - float(f.trio.turn), TAU) / (TAU / 3.0)
+			if c.length() > R * (TRIO_DIP - 0.1) and c.length() < R * 0.7:   # (farther out they are neighbours: that way stays free)
+				f.trio.dip[int(on) % 3] = maxf(f.trio.dip[int(on) % 3], minf(c.length() + R * 0.09, R * TRIO_GIANT))
+	# An opening in each band, where no straight way crosses it.
+	var straight := []
+	for i in gates.size():
+		for j in range(i + 1, gates.size()):
+			for k in 121:
+				var p: Vector3 = (gates[i] as Vector3).lerp(gates[j], k / 120.0)
+				if BeltField.at(f, p):
+					straight.append(atan2(p.z, p.x))
+	var opens := []
+	for k in 3:
+		var most := -INF
+		var where := 0.0
+		var half: float = TRIO_OPEN * R / float(f.trio.dip[k])
+		var edge := asin(TRIO_R / TRIO_AT) + half * 1.1   # it leaves the clusters whole
+		for q in 21:
+			var a: float = f.trio.turn + TAU / 3.0 * k + lerpf(edge, TAU / 3.0 - edge, q / 20.0)
+			var off := PI
+			for c: float in straight:
+				off = minf(off, absf(angle_difference(a, c)))
+			off = -absf(minf(off, TRIO_OFF + 0.5) - TRIO_OFF)
+			if off > most + 0.001:
+				most = off
+				where = a
+		opens.append([where, half])
+	f["arcs"] = []
+	for k in 3:
+		var to: Array = opens[(k + 1) % 3]
+		f.arcs.append([fposmod(float(opens[k][0]) + float(opens[k][1]), TAU), fposmod(float(to[0]) - float(opens[k][0]), TAU) - float(opens[k][1]) - float(to[1]), 0.0])
+	s.features.append(f)
+	# The planet that herds them: outside the band that has most room beside it.
+	var pd: Dictionary = ST.PLANETS["gas"]
+	var pr := minf(float(pd.r[1]) * Space.planet(str(s.type)), _planet_cap(s, pd.r[1]))
+	var spots := range(3).filter(func(k): return float(f.trio.dip[k]) < R * (TRIO_GIANT - 0.2)).map(func(k): return Vector3.RIGHT.rotated(Vector3.UP, -(float(f.trio.turn) + TAU / 3.0 * (k + 0.5))) * R * TRIO_GIANT)
+	spots.sort_custom(func(x, y): return gates.map(func(g): return (g as Vector3).distance_to(x)).min() > gates.map(func(g): return (g as Vector3).distance_to(y)).min())
+	for p: Vector3 in spots:
+		if is_free(s, p, pr + 1500.0):
+			s.planets.append([p, pr, rng.randi(), "gas"])
+			s.keep.append([p, pr * 1.25 + 200.0])
+			s.features.append({"kind": "rings", "pos": p, "radius": pr * 2.1, "planet": s.planets.size() - 1})   # (bare: no ore more than before)
+			break
+	# The fields a belt has strung along it, as many as before.
+	for k in rng.randi_range(5, 9):
+		var mat := _pick_mat(rng, mats, settings)
+		var a: float = f.trio.turn + TAU * rng.randf()
+		if mat != "":
+			_add_pocket(s, rng, Vector3(cos(a), 0.0, sin(a)) * BeltField.trio_line(f, a).x, mat, rng.randf() < 0.25, rng.randi_range(3, 8), settings, TYPES[s.type])
+
+
+## Every rich field goes into the clusters, the fattest first and always into the
+## one that holds least: the three are worth the same. What belongs to something
+## else that people fly to (a wreck's scrap, a plate's) stays with it.
+static func _rich_to_trio(s: Dictionary) -> void:
+	var f: Dictionary = s.features.filter(func(x): return x.has("trio"))[0]
+	var ore := {}
+	for r in s.rocks:
+		ore[int(r[5])] = float(ore.get(int(r[5]), 0.0)) + float(r[3])
+	var own: Array = []
+	for x in s.features:
+		if x.kind != "belt" and x.kind != "rings":
+			own.append(x.pos)
+			own.append_array(x.get("plates", []).map(func(q): return q.pos * 1.06))
+	var free: Array = range(s.pockets.size()).filter(func(n): return not own.any(func(q): return (q as Vector3).distance_to(s.pockets[n].pos) < 400.0))
+	free.sort_custom(func(x, y): return ore.get(x, 0.0) > ore.get(y, 0.0) or (ore.get(x, 0.0) == ore.get(y, 0.0) and x < y))
+	var go: Array = free.filter(func(n): return s.pockets[n].rich)
+	go.append_array(free.filter(func(n): return not s.pockets[n].rich and str(s.pockets[n].material) != "strange_matter"))
+	var rng := _srng(s, "trio ore")
+	var at := BeltField.trio_spots(f)
+	# A field worth more than all else goes to the cluster that is as far from every gate.
+	var fair := {}
+	for c: Vector3 in at:
+		var d: Array = s.jumps.values().map(func(g): return c.distance_to(g))
+		fair[c] = d.max() - d.min()
+	at.sort_custom(func(x, y): return fair[x] < fair[y])
+	var has := [0.0, 0.0, 0.0]
+	var laid: Array = []
+	for n: int in go:
+		if not s.pockets[n].rich and has.min() > has.max() * 0.6:
+			break   # (plain ore only where a map has too little of the rich)
+		var k := has.find(has.min())
+		has[k] += float(ore.get(n, 0.0)) + 1.0
+		var best: Vector3 = at[k]
+		var most := -INF
+		for t in 24:
+			var p: Vector3 = at[k] + Vector3.RIGHT.rotated(Vector3.UP, rng.randf_range(0.0, TAU)) * float(f.trio.r) * 0.82 * sqrt(rng.randf()) + Vector3.UP * rng.randf_range(-500.0, 500.0)
+			var gap: float = laid.reduce(func(m, q): return minf(m, p.distance_to(q)), INF)
+			if gap > most:
+				most = gap
+				best = p
+			if gap > TRIO_ORE * 1.5:
+				break
+		laid.append(best)
+		_move_pocket(s, n, best - (s.pockets[n].pos as Vector3))
 
 
 ## Shattered belt (vision 25 Dec, "the gorge"): a planet broke in two. Its two
@@ -6940,6 +7329,8 @@ static func _turn_content(s: Dictionary, a: float) -> void:
 			pl.yaw -= a
 		for arc in f.get("arcs", []):
 			arc[0] = fposmod(float(arc[0]) - a, TAU)
+		if f.has("trio"):
+			f.trio.turn = fposmod(float(f.trio.turn) - a, TAU)
 		if f.has("split"):
 			for k in ["dir", "side", "at"]:
 				f.split[k] = b * f.split[k]
@@ -7164,9 +7555,10 @@ static func _info(g: Dictionary, s: Dictionary) -> Dictionary:
 		if rare_here.has(m):
 			rare_lines.append([ST.RARE_MATTER[m].name, ST.RARE_MATTER[m].line])
 	var lv := int(s.get("level", ST.hostility(s.type)))
-	return {"tldr": TWIN_TLDR if s.has("twin") else CHAIN_TLDR if s.has("chain") else str(t.tldr), "level": lv, "base_hazards": base_hazards, "rarity": str(ST.RARITY_WORD[ST.rarity(s.type)]),
+	var trio: bool = s.features.any(func(f): return f.has("trio"))
+	return {"tldr": CHAIN_TLDR if s.has("chain") else TWIN_TLDR if s.has("twin") else TRIO_TLDR if trio else str(t.tldr), "level": lv, "base_hazards": base_hazards, "rarity": str(ST.RARITY_WORD[ST.rarity(s.type)]),
 		"size_km": int(round(radius_of(s) * 2.0 / 1000.0)), "home_boost": float(s.get("home_boost", 0.0)),
-		"type_name": str(t.name), "desc": TWIN_DESC if s.has("twin") else CHAIN_DESC if s.has("chain") else str(t.desc),
+		"type_name": str(t.name), "desc": CHAIN_DESC if s.has("chain") else TWIN_DESC if s.has("twin") else TRIO_DESC if trio else str(t.desc),
 		"real": str(t.get("real", "")), "rare_matter": rare_lines,
 		"common": common, "uncommon": uncommon, "rare": rare, "amount": AMOUNT_WORDS[amount_lv],
 		"rock_kinds": rock_kinds, "hazards": hazards, "features": feats, "planets": planets,

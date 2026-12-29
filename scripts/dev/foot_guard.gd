@@ -539,6 +539,7 @@ func _never_deadly() -> String:
 	arena._sync_crew.rpc(arena.crew)
 	var burn: Vector3i = ShipInterior.tiles(_me).keys().filter(func(q): return ShipInterior.walkable(_me, q) and q.distance_to(far) > 3.0 and not Hazards.same_room(_me, q, far))[0]
 	var got := []
+	var back := false   # its air is on the way: then nobody dies in there (the Ranger of 29 Dec has a second door to its cockpit)
 	for k in 4:   # a fire while well and while weak, a cockpit without air while weak, and with nothing to mend it by
 		var said := {}
 		for i in 20:
@@ -548,6 +549,7 @@ func _never_deadly() -> String:
 				_me.air[q] = 3.0 if k >= 2 and Hazards.same_room(_me, helm, q) else 100.0
 			arena.crew[1].hp = Defs.CREW_HP * (1.0 if k in [0, 3] else 0.3)
 			await _wait(0.05)
+			back = back or k == 3 and Hazards.breath(_me, helm).back
 			if i > 6:
 				said[over.job_said] = true
 		await _snap("never_deadly_%d" % k)
@@ -558,7 +560,7 @@ func _never_deadly() -> String:
 	_me.air = air
 	if not got[0].any(func(w): return "FIRE" in w or "EXTINGUISHER" in w):
 		return "a fire and a healthy crew, and the arrow says %s" % [got[0]]
-	if got[1].any(func(w): return "FIRE" in w or "EXTINGUISHER" in w) or got[2].any(func(w): return "BREACH" in w or "fly the ship" in w) or got[3].any(func(w): return "fly the ship" in w):
+	if got[1].any(func(w): return "FIRE" in w or "EXTINGUISHER" in w) or got[2].any(func(w): return "BREACH" in w or "fly the ship" in w) or not back and got[3].any(func(w): return "fly the ship" in w):
 		return "an arrow leads into a room that kills: %s" % [got]
 	# Dying where it burns: an arrow out of that room, or no word of one.
 	_me.fires = {burn: 1.0}
@@ -764,8 +766,7 @@ func _one_order() -> String:
 				_me.fires = fires.duplicate()
 				_me.breaches = holes.duplicate()
 				_me.door_work = work
-				for t: Vector3i in tiles:
-					_me.air[t] = 3.0 if holes.keys().any(func(h): return Hazards.same_room(_me, h, t)) else 100.0
+				_leak(holes)
 				arena.crew[1].hp = Defs.CREW_HP
 				hud._i_flew = 0
 				hud._empty_for = 60.0
@@ -822,7 +823,17 @@ func _two_orders() -> String:
 	var burn: Vector3i = _me.cells[range(_me.types.size()).filter(func(i): return Defs.family(_me.types[i]) == "reactor")[0]]
 	var beside: Vector3i = tiles.keys().filter(func(t): return ShipInterior.walkable(_me, t) and JobShare.fire_first(_me, t) == "beside the cockpit")[0]
 	var chips := {}   # what the chip of a friend said, right ones counted
-	var near: Vector3i = walk[walk.size() / 2]   # where the friend stands
+	# The friend stands in the middle of the list, or as near to that as leaves some
+	# steps to both doors: else their chip has no time to tell.
+	var to_door := []
+	for k: Vector4i in doors.values():
+		for q: Vector3i in ShipInterior.door_tiles(k):
+			to_door.append(CrewDoing.steps(_me, q))
+	var mid := walk.size() / 2
+	var fits := range(walk.size()).filter(func(i: int) -> bool: return to_door.all(func(w: Dictionary) -> bool: return int(w.get(walk[i], 0)) >= 3))
+	fits.sort_custom(func(a: int, b: int) -> bool: return absi(a - mid) < absi(b - mid))
+	var near: Vector3i = walk[mid if fits.is_empty() else fits[0]]
+	print("[two] I stand at %s, my friend at %s, %d of %d places fit" % [far, near, fits.size(), walk.size()])
 	arena.crew[89] = {"team": _me.team, "ship": 0, "seat": "", "walk": _me.ship_id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
 	Net.players[89] = "Mate"
 	var nth := -1
@@ -861,8 +872,7 @@ func _two_orders() -> String:
 					_me.fires = fires.duplicate()
 					_me.breaches = holes.duplicate()
 					_me.door_work = work
-					for t: Vector3i in tiles:
-						_me.air[t] = 3.0 if holes.keys().any(func(h): return Hazards.same_room(_me, h, t)) else 100.0
+					_leak(holes)
 					arena.crew[1].hp = Defs.CREW_HP
 					hud._i_flew = 0
 					hud._empty_for = 60.0
@@ -877,7 +887,7 @@ func _two_orders() -> String:
 					await _snap("two_orders_%d" % bad.size())
 			# I stand at the friend's place now: my friend, at mine, walks to the job
 			# read there, and their chip here names it.
-			var chip := await _chip_of(told[0], far, fires, holes)
+			var chip := await _chip_of(told[0], far, fires, holes, work)
 			if both in [["fire", "reactor door"], ["fire", "helm door"], ["helm hole", "reactor door"]]:   # both screens, the other one on their way
 				var still := "two_" + "_".join(both).replace(" ", "-")
 				await _snap(still + "_friend")
@@ -885,9 +895,11 @@ func _two_orders() -> String:
 				ctl._walk_pos = ShipInterior.tile_center(far)
 				over.share = JobShare.new()
 				over._job_at = []
-				var other := await _chip_of(told[1], near, fires, holes)
+				var other := await _chip_of(told[1], near, fires, holes, work)
 				if other[0] != other[1] and other[1] != "":
 					bad.append("%s: my friend reads '%s', their chip on my screen '%s'" % [both, told[1][2], other[0]])
+				elif other[1] != "":
+					chips[other[1]] = int(chips.get(other[1], 0)) + 1
 				await _snap(still + "_me")
 			if chip[1] != "":
 				chips[chip[1]] = int(chips.get(chip[1], 0)) + 1
@@ -924,9 +936,16 @@ func _two_orders() -> String:
 	return "\n".join(bad)
 
 
+## The air a hole leaves, thin but enough for a fire: below 8 the game puts that out,
+## and which of the two was there changed from frame to frame (29 Dec).
+func _leak(holes: Dictionary) -> void:
+	for t: Vector3i in ShipInterior.tiles(_me):
+		_me.air[t] = 12.0 if holes.keys().any(func(h): return Hazards.same_room(_me, h, t)) else 100.0
+
+
 ## The friend walks from `from` toward the job their own screen gave ([part, kind,
 ## words, ...]): [their chip on my screen, what it has to say, "" = too near to tell].
-func _chip_of(job: Array, from: Vector3i, fires: Dictionary, holes: Dictionary) -> Array:
+func _chip_of(job: Array, from: Vector3i, fires: Dictionary, holes: Dictionary, work: Dictionary) -> Array:
 	var want: String = {"FIRE": "TO THE FIRE", "HULL BREACH": "TO THE BREACH", "BROKEN": "TO THE REPAIR", "COCKPIT": "TO THE COCKPIT", "BOARDER": "TO THE BOARDER"}.get(job[1], "")
 	if want == "":
 		return ["", ""]
@@ -934,7 +953,14 @@ func _chip_of(job: Array, from: Vector3i, fires: Dictionary, holes: Dictionary) 
 	var back := CrewDoing.steps(_me, goal)
 	var bar: Control = ctl.ship_bar
 	bar._doing.forget(89)
-	if int(back.get(from, 0)) < 3:
+	var ways := func(t: Vector3i) -> int:   # as CrewDoing counts: beside the goal is there, and a door has two sides
+		var least := 9999
+		for g: Vector3i in [goal] + (ShipInterior.door_tiles(over._door_seen[0]) if job[1] == "BOARDER" and not over._door_seen.is_empty() else []):
+			var far := CrewDoing.steps(_me, g)
+			for d: Vector3i in [Vector3i.ZERO] + ShipInterior.NEIGHBOURS:
+				least = mini(least, int(far.get(t + d, 9999)))
+		return least
+	if int(back.get(from, 0)) < 3 or ways.call(from) < CrewDoing.STEPS:
 		return ["", ""]
 	var t := from
 	var walks := mini(4, int(back[from]))
@@ -943,6 +969,8 @@ func _chip_of(job: Array, from: Vector3i, fires: Dictionary, holes: Dictionary) 
 		for _k in 6:
 			_me.fires = fires.duplicate()
 			_me.breaches = holes.duplicate()
+			_me.door_work = work   # the boarder keeps at that door while they walk
+			_leak(holes)
 			await _wait(0.05)
 		if k < walks - 1:
 			for d: Vector3i in ShipInterior.NEIGHBOURS:

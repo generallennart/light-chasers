@@ -44,6 +44,12 @@ func _ready() -> void:
 		# -- --offline --spectate --weapons-test --galaxy --seed=3: the
 		# system-local cases only (space-local guard "missile_cross").
 		await _galaxy_cases()
+	elif "--only-stations" in OS.get_cmdline_user_args():
+		await _stations_check()
+	elif "--only-depth" in OS.get_cmdline_user_args():
+		await _depth_check()
+	elif "--only-holds" in OS.get_cmdline_user_args():
+		await _holds_check()
 	elif "--only-point" in OS.get_cmdline_user_args():
 		await _point_check()
 	else:
@@ -594,6 +600,29 @@ func _run() -> void:
 		tg = BaseBot._share_fire(op, tg, arena)
 		shot_at[tg.ship_id] = true
 	_check(shot_at.size() == 2, "the Outpost shares its fire between two raiders (%d shot at)" % shot_at.size())
+	# Somebody at home: the staff call ship and part as with nobody there, until
+	# that person does; then ship and mark stay, and all shoot at them.
+	arena.crew[991] = {"team": 0, "ship": op_id, "seat": "gun1", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0}
+	var think := func() -> void:
+		for k in 3:
+			op.set_meta("staff_turn", -100000)
+			op.set_meta("staff_look", -100000)
+			BaseBot.think(op, "helm", arena)
+	op.target_id = 0
+	op.target_module = -1
+	think.call()
+	_check(op.target_module >= 0, "with a person at one gun the Outpost's staff still call a part to shoot at")
+	var helm := range(raider.types.size()).filter(func(i): return Defs.family(raider.types[i]) in ["helm", "bridge", "command"])[0] as int
+	op.target_id = raider.ship_id
+	op.target_module = helm
+	BaseBot.person_called(op)
+	think.call()
+	_check(op.target_id == raider.ship_id and op.target_module == helm, "what a person at the Outpost marks stays marked (%d part %d, marked %d part %d)" % [op.target_id, op.target_module, raider.ship_id, helm])
+	op.target_module = -1
+	BaseBot.person_called(op)
+	think.call()
+	_check(op.target_id == raider.ship_id and op.target_module >= 0, "the ship a person picked stays picked, the staff call its parts")
+	arena.crew.erase(991)
 	_check(roofs.size() == 2 and bad.is_empty() and blind.size() <= 6, "both roof guns of the Outpost reach a frigate all round (guns %s, blind: %s)" % [roofs, blind.slice(0, 8)])
 
 	# --- Boarding (G Q27): teleporter, shield line of sight, docking spike.
@@ -720,6 +749,9 @@ func _run() -> void:
 	_check(not ks.cell_return() and ks.reactor_store <= hold, "a full store refuses it (the crew keeps it)")
 	await _boost_checks()
 	await _crew_note_check()
+	await _stations_check()
+	await _depth_check()
+	await _holds_check()
 	await _point_check()
 	_check(ks.part_groups().size() == 1, "what is left holds together")
 
@@ -1140,8 +1172,131 @@ func _nebula_cases() -> void:
 	_check(ph.nebula_at(a.global_position, sys) == "" and BotBrain.sees(b, a, arena), "outside the nebula a bot sees a ship 900 m away")
 
 
-## A crewed preset flown alone says WHY parts are off and what turns them on
-## (vision 2026-12-16: Lancer read "OFF, not enough Command Points").
+## Battle stations (scripts/galaxy/battle_stations.gd): an enemy frigate in reach
+## of the heavy roof guns shuts the vault and loads their shells, a corvette or
+## a frigate of the base's own team does not.
+func _stations_check() -> void:
+	var ids := []
+	for e in [["Outpost", 0, Vector3.ZERO], ["Ranger", 1, Vector3(0, 0, -300)], ["Vanguard", 0, Vector3(0, 0, 300)], ["Vanguard", 1, Vector3(5000, 0, 0)]]:
+		ids.append(arena._next_ship_id)
+		arena._next_ship_id += 1
+		arena._spawner.spawn({"id": ids[-1], "team": e[1], "design": e[0], "design_data": Outpost.design() if e[0] == "Outpost" else DesignLib.get_design(e[0]), "slot": 0, "pos": Vector3(0, 2600, 0) + e[2], "yaw": 0.0})
+	await _frames(2)
+	var op = arena.ships[ids[0]]
+	var big = arena.ships[ids[3]]
+	var vault: int = Array(op.types).find("vault")
+	var gun: int = Array(op.types).find("laser_heavy")
+	var state := func() -> Array:
+		op.get_meta("battle", {})["look"] = -1.0
+		return [BattleStations.on(op, arena), BattleStations.weapon(op, gun, arena), snappedf(BattleStations.through(op, vault, arena), 0.01)]
+	BattleStations.on(op, arena)
+	var calm: Array = state.call()
+	_check(calm == [false, "laser_heavy", 1.0], "a corvette and a frigate of its own do not send the Outpost to battle stations (%s)" % [calm])
+	big.global_position = op.global_position + Vector3(400, 0, 0)
+	big.net_pos = big.global_position
+	var up: Array = state.call()
+	_check(up == [true, "laser_shell", snappedf(BattleStations.OPEN_HP / Outpost.VAULT_HP, 0.01)], "an enemy frigate in reach shuts the vault and loads the roof guns' shells (%s)" % [up])
+	var steps := range(BattleStations.SHELLS + 1).map(func(_k): return BattleStations.volley(op, gun, arena))
+	_check(steps.count(1.0) == BattleStations.SHELLS - 1 and steps[-1] == BattleStations.SLOW, "after its %d shells a roof gun fires the odd one only (%s)" % [BattleStations.SHELLS, steps])
+	big.global_position = op.global_position + Vector3(5000, 0, 0)
+	big.net_pos = big.global_position
+	op.get_meta("battle").until = Defs.game_time() + 0.0
+	await _frames(3)
+	var after: Array = state.call()
+	_check(after == calm, "with the frigate gone it stands down (%s)" % [after])
+	for id in ids:
+		var s = arena.ships[id]
+		s.alive = false
+		arena.ships.erase(id)
+		s.queue_free()
+
+
+## DEEP (scripts/combat/part_depth.gd): a frigate's bridge is, from every side;
+## guns, engines and a corvette's cockpit never are.
+func _depth_check() -> void:
+	const SIDES := [Vector3.UP, Vector3.DOWN, Vector3.LEFT, Vector3.RIGHT, Vector3.FORWARD, Vector3.BACK]
+	var bad := []
+	var shares := []
+	for name in ["Ranger", "Lancer", "Halberdier", "Vanguard", "Citadel"]:
+		var id: int = arena._next_ship_id
+		arena._next_ship_id += 1
+		arena._spawner.spawn({"id": id, "team": 0, "design": name, "design_data": DesignLib.get_design(name), "slot": 0, "pos": Vector3(0, 1900, 0), "yaw": 0.0})
+		await _frames(2)
+		var s = arena.ships[id]
+		var t0 := Time.get_ticks_usec()
+		var n := 0
+		for i in s.types.size():
+			var f: String = Defs.family(s.types[i])
+			if not f in ["helm", "bridge", "command", "laser", "cannon", "rocket", "thruster"]:
+				continue
+			n += 1
+			var from := SIDES.filter(func(d): return PartDepth.deep(s, i, s.global_transform * (d * 300.0))).size()
+			var brain: bool = f in ["helm", "bridge", "command"]
+			if brain:
+				shares.append("%s %d %%" % [name, roundi(PartDepth.share(s, i) * 100)])
+			if from > 0 and not brain or brain and (from > 0) != (name in ["Vanguard", "Citadel"]) or name == "Citadel" and brain and from < 6:
+				bad.append("%s %s from %d sides, share %d %%" % [name, s.types[i], from, roundi(PartDepth.share(s, i) * 100)])
+		print("  %s: %.1f ms a part" % [name, (Time.get_ticks_usec() - t0) / 1000.0 / n])
+		if name == "Citadel":   # its armour shot off, the bridge is not deep any more
+			var b: int = range(s.types.size()).filter(func(i): return Defs.family(s.types[i]) in ["bridge", "command"])[0]
+			for i in s.types.size():
+				if i != b and Defs.family(s.types[i]) in ["hull", "armor", "control", "reactor", "shield", "cargo"]:
+					s.hp[i] = 0.0
+			if PartDepth.deep(s, b, s.global_transform * Vector3(0, 0, -300)):
+				bad.append("Citadel's bridge still deep with its hull gone")
+		s.alive = false
+		arena.ships.erase(id)
+		s.queue_free()
+	_check(bad.is_empty(), "DEEP: a frigate's bridge, no gun, engine or corvette's cockpit (%s; wrong: %s)" % [", ".join(shares), bad])
+
+
+## SHIELD HOLDS (scripts/combat/shield_holds.gd): the word comes when most of a
+## ship's damage has long ended on one side's shield; not in the first seconds,
+## not for a teammate, not once the hull takes more, not after a pause.
+func _holds_check() -> void:
+	var id: int = arena._next_ship_id
+	arena._next_ship_id += 1
+	arena._spawner.spawn({"id": id, "team": 0, "design": "Outpost", "design_data": Outpost.design(), "slot": 0, "pos": Vector3(0, 3400, 0), "yaw": 0.0})
+	await _frames(2)
+	var op = arena.ships[id]
+	var front := range(op.shield_mods.size()).filter(func(a): return op.arc_dir(a).is_equal_approx(Vector3.FORWARD))
+	_check(not front.is_empty(), "the Outpost has a shield at its front")
+	var shoot := func(by: int, kind: int, dmg: float) -> void:
+		arena._impact(op.to_global(Vector3(12, 5, -80)), kind, by, 1, "helm", id, 0, dmg, false, "laser")
+	for k in 8:
+		shoot.call(901, arena.IMPACT_SHIELD, 60.0)
+		shoot.call(901, arena.IMPACT_HULL, 30.0)
+	_check(ShieldHolds.side(901, op) == -1, "the first shells on a full shield say nothing")
+	op.get_meta("shield_holds", {}).get(901, {})["since"] = Defs.game_time() - ShieldHolds.AFTER
+	_check(ShieldHolds.side(901, op) in front, "most of 20 s of fire on the front shield: it holds (%d of %s)" % [ShieldHolds.side(901, op), front])
+	_check(ShieldHolds.side(902, op) == -1, "a teammate who does not shoot at it is told nothing")
+	shoot.call(901, arena.IMPACT_HULL, 200.0)
+	_check(ShieldHolds.side(901, op) in front, "a word that stands does not flicker away at once")
+	shoot.call(901, arena.IMPACT_HULL, 700.0)
+	_check(ShieldHolds.side(901, op) == -1, "the hull takes more: it no longer holds")
+	for h in op.get_meta("shield_holds", {}).get(901, {}).get("hits", []):
+		h[0] -= ShieldHolds.SPAN + 1.0
+	shoot.call(901, arena.IMPACT_SHIELD, 100.0)
+	_check(ShieldHolds.side(901, op) in front, "what lies longer back than 20 s no longer counts")
+	op.get_meta("shield_holds", {}).get(901, {})["last"] = Defs.game_time() - ShieldHolds.REST - 1.0
+	shoot.call(901, arena.IMPACT_SHIELD, 100.0)
+	_check(ShieldHolds.side(901, op) == -1, "after a pause the first shells say nothing again")
+	# The way out: from in front of a shield to the nearest place none covers the vault.
+	var vault: Vector3 = op.global_transform * op.cell_pos(Array(op.types).find("vault"))
+	for k in op.shield_mods.size():   # a ship spawned outside a match begins with its shields empty
+		op.shield_arc_hp[k] = op.arc_max(k)
+	var turns := []
+	for az: float in [-15.0, 0.0, 90.0, 180.0]:
+		var at: Vector3 = op.to_global(Vector3(sin(deg_to_rad(az)), 0.05, -cos(deg_to_rad(az))) * 330.0)
+		var way: Vector3 = ShieldHolds.free_place(op, at, vault)
+		turns.append(roundi(rad_to_deg((way - op.global_position).angle_to(at - op.global_position))) if way != Vector3.INF else -1)
+		_check(op.shield_arc_for(at, 0.0, vault) >= 0 and way != Vector3.INF and op.shield_arc_for(way, 0.0, vault) < 0, "from %d degrees round there is a place no shield covers" % az)
+	_check(turns.max() <= 60, "and it is an eighth of the way round or little more (%s degrees)" % [turns])
+	op.alive = false
+	arena.ships.erase(id)
+	op.queue_free()
+
+
 ## A shot goes to the part a person points at, on a target that moves too; a
 ## marked part comes first; hired hands and bots get the ship's middle; a shot
 ## far beside the target stays where it is aimed.
@@ -1190,6 +1345,8 @@ func _point_check() -> void:
 		s.queue_free()
 
 
+## A crewed preset flown alone says WHY parts are off and what turns them on
+## (vision 2026-12-16: Lancer read "OFF, not enough Command Points").
 func _crew_note_check() -> void:
 	var ld := DesignLib.get_design("Lancer")
 	var lid: int = arena._next_ship_id

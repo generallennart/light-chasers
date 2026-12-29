@@ -62,6 +62,11 @@ static func make(f: Dictionary, seed: int, sys := {}) -> RingField:
 		m.set_shader_parameter("split_funnel", BeltField.SPLIT_FUNNEL)
 		m.set_shader_parameter("split_gap", Vector4(float(c.along), float(c.open), float(c.body) * 0.85, (c.at as Vector3).dot(c.dir)))
 		m.set_shader_parameter("shift_max", float(f.radius) * 0.6)   # rock as far as anybody may fly
+	if f.has("trio"):
+		var c: Dictionary = f.trio
+		m.set_shader_parameter("trio", Vector4(float(c.turn), float(c.at), float(c.r), float(c.band)))
+		m.set_shader_parameter("trio_dip", Vector3(c.dip[0], c.dip[1], c.dip[2]))
+		m.set_shader_parameter("shift_max", maxf(0.0, float((c.dip as Array).max()) + float(c.band) - float(f.radius)))
 	if f.get("disc_ring", false):
 		m.set_shader_parameter("glow", STAR_GLOW)
 	else:
@@ -117,7 +122,7 @@ func _process(_dt: float) -> void:
 	m.set_shader_parameter("free_r", 0.0 if whole else get_meta("free", 0.0))
 	var disc: bool = ring.get("disc_ring", false)   # a belt's haze is thinner: fewer steps do
 	m.set_shader_parameter("steps", (18 if disc else 15) if Quality.low() else 44)
-	m.set_shader_parameter("dust_steps", (6 if disc else 4) if Quality.low() else 12)
+	m.set_shader_parameter("dust_steps", (6 if disc else 9 if ring.has("trio") else 4) if Quality.low() else 12)   # (an orange dwarf's bands are thinner than a belt)
 	m.set_shader_parameter("fine", 0 if Quality.low() else 1)
 	var vh: float = float(mv.get("rect", Rect2(0, 0, 1280, 720)).size.y) if mv.has("rect") else 720.0
 	m.set_shader_parameter("px_rad", 2.0 * tan(deg_to_rad(cam.fov) * 0.5) / maxf(vh, 1.0))
@@ -126,9 +131,10 @@ func _process(_dt: float) -> void:
 
 ## How far from the middle no rock and no dust can be, whatever the angle (m).
 ## The shader looks for nothing there. A cell's corner may stand in while its rock
-## stands out, hence the margin. A bank from rim to rim has no empty middle.
+## stands out, hence the margin. A bank from rim to rim has no empty middle,
+## and an orange dwarf's clusters stand where they like.
 static func free_of(f: Dictionary, cell: float) -> float:
-	if f.has("split"):
+	if f.has("split") or f.has("trio"):
 		return 0.0
 	var mid := 0.5 * (float(f.inner) + float(f.radius))
 	var half := 0.5 * (float(f.radius) - float(f.inner))

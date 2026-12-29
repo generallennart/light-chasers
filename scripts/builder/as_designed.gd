@@ -71,7 +71,7 @@ static var _told := {}   # name and cells -> note_of
 static func note_of(d: Dictionary) -> String:
 	var note := str(d.get("note", "")).strip_edges()
 	var name := str(d.get("name", ""))
-	if DesignLib.is_preset(name) or not "Weakness:" in note:
+	if DesignLib.is_preset(name) or (note != "" and not "Weakness:" in note):   # a teammate's comes without a note
 		return note
 	var key := [name, d.get("from", ""), d.get("cells", []).hash()]
 	if not _told.has(key):
@@ -83,7 +83,7 @@ static func note_of(d: Dictionary) -> String:
 		if from == "":
 			_told[key] = ""
 		elif parts.call(DesignLib.normalize(d)) == parts.call(DesignLib.get_design(from)):
-			_told[key] = note
+			_told[key] = str(DesignLib.get_design(from).get("note", ""))
 		else:
 			var had := line(split(DesignLib.check(d).issues, from)[1])
 			_told[key] = "Made from the %s.%s" % [from, " %s." % had if had != "" else ""]

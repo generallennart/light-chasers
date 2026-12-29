@@ -91,8 +91,10 @@ func _process(delta: float) -> void:
 
 
 ## One chip, however many tractors hold: three in a row lay over the fight.
-static func held_words(n: int) -> String:
-	return "TRACTOR HOLDS US" if n == 1 else "%d TRACTORS HOLD US" % n
+## With who holds us and how far that is (vision, 29 Dec: one pulled a ship from 490 m
+## to 83 m unseen); of several, the nearest.
+static func held_words(n: int, who := "", m := 0.0) -> String:
+	return ("TRACTOR HOLDS US" if n == 1 else "%d TRACTORS HOLD US" % n) + ("" if who == "" else " · %s, %s" % [who, Clarity.metres(m)])
 
 
 static func plural(n: int, one: String, many: String) -> String:
@@ -334,12 +336,21 @@ func _draw_outside() -> void:
 	var at := Vector2(18.0, 14.0 + Clarity.top_reserved)
 	var title := "OUTSIDE   any shot close by kills"
 	var tw := _font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
-	var plate := Rect2(at - Vector2(8.0, 4.0), Vector2(tw + 16.0, 54.0))
-	draw_style_box(_plate_box(), plate)
+	var warn := 28.0 if Clarity.suit_fight else 0.0   # room for the triangle: the plate grows to the right, the air stays where it is
+	var plate := Rect2(at - Vector2(8.0, 4.0), Vector2(tw + 16.0 + warn, 54.0))
+	if Clarity.suit_fight:   # a warning while there is somebody to fire that shot
+		draw_rect(plate, DANGER_PLATE)
+		draw_rect(plate, COL.fire, false, 3.0)
+		var m := at + Vector2(11.0, 10.0)
+		draw_colored_polygon(PackedVector2Array([m + Vector2(0, -11), m + Vector2(11, 8), m + Vector2(-11, 8)]), COL.fire)
+		draw_line(m + Vector2(0, -4.5), m + Vector2(0, 2.5), Color.BLACK, 2.5)
+		draw_circle(m + Vector2(0, 5.5), 1.5, Color.BLACK)
+	else:
+		draw_style_box(_plate_box(), plate)
 	Clarity.add_block(plate)
 	Clarity.top_plate = plate
 	Clarity.top_plate_frame = Engine.get_process_frames()
-	_text(at + Vector2(0, 16.0), title, 18, Color(0.85, 0.93, 1.0))
+	_text(at + Vector2(warn, 16.0), title, 18, Color(0.85, 0.93, 1.0))
 	_bar(at + Vector2(0, 26.0), "SUIT AIR", air / Eva.AIR_SECS, Color("8ccbff"), low)
 	_text(at + Vector2(176.0, 40.0), "%d s" % ceili(air), 15, Outside.AMBER if low else Color.WHITE)
 	# What saves your life stands where the eye is, large, at INCOMING's height
@@ -362,7 +373,11 @@ func _draw_outside() -> void:
 
 ## Seated (compact views): only the trouble chips, stacked above the supply
 ## strip on the left, with what to do about it.
+var held_said := ""    # guard: the chip about who holds us, and where it stands
+var held_box := Rect2()
+
 func _draw_seated() -> void:
+	held_said = ""
 	_room_air = 100.0
 	var ship = arena.ships.get(controller.my().get("ship", 0))
 	if ship == null:
@@ -393,9 +408,16 @@ func _draw_seated() -> void:
 	var g: Control = controller.get("_globe")
 	if g and g.visible and g.get_global_rect().intersects(Rect2(x, y, 420.0, 26.0)):
 		y = minf(y, g.get_global_rect().position.y - 32.0)
+		if y < 4.0:   # no room above it either (a long ship bar): beside its foot
+			x = g.get_global_rect().end.x + 8.0
+			y = g.get_global_rect().end.y - 28.0
 	var fixable := false
 	for c in chips:
+		var from := x
 		x += _chip(Vector2(x, y), c[0], c[1]) + 6.0
+		if c[0] == "held":
+			held_said = c[1]
+			held_box = Rect2(global_position + Vector2(from, y), Vector2(x - from - 6.0, 26.0))
 		fixable = fixable or not (c[0] in ["held", "holding"] or c[1].begins_with("AIR RETURNING"))
 	# Standing up fixes fires and broken parts, not a hook.
 	if fixable and air_drawn.is_empty():
@@ -433,6 +455,7 @@ func _chips(ship: Node) -> Array:
 	# Hooks and tractor beams (weapons, branch hooks): who holds whom.
 	var key := "ship:%d" % ship.ship_id
 	var tractors := 0
+	var puller: Node = null
 	for id in arena.ships:
 		var o = arena.ships[id]
 		if not Clarity.here(o):
@@ -444,8 +467,10 @@ func _chips(ship: Node) -> Array:
 				chips.append(["held", "HOOKED BY " + Sides.named(o, o.display_name()).to_upper()])
 		elif str(o.get("tractor_on")) == key:
 			tractors += 1
+			if puller == null or ship.global_position.distance_to(o.global_position) < ship.global_position.distance_to(puller.global_position):
+				puller = o
 	if tractors > 0:   # one chip however many hold (a row of three lay over the fight)
-		chips.append(["held", held_words(tractors)])
+		chips.append(["held", held_words(tractors, "" if Cloak.on(puller) else Sides.named(puller, puller.mark_name()), ship.global_position.distance_to(puller.global_position))])
 	var hk := str(ship.get("hook_on"))
 	if hk.begins_with("ship:"):
 		var o = arena.ships.get(int(hk.get_slice(":", 1)))
@@ -731,6 +756,8 @@ func _big_plate(vs: Vector2, words: String, top: float, act := [], health := -1.
 		Rect2(win.position, win.size) if win != null and win.visible else Rect2(),
 		controller._incoming_rect] + Clarity.card_windows), size_)   # INCOMING may stand on two lines (QA r30)
 	Clarity.add_block(r)
+	Clarity.danger_plate = r
+	Clarity.danger_plate_frame = Engine.get_process_frames()
 	draw_rect(r, DANGER_PLATE)
 	draw_rect(r, COL.fire, false, 3.0)
 	var m := Vector2(r.position.x + 36.0, r.get_center().y + 2.0)

@@ -5,8 +5,8 @@ class_name KeyWords
 
 ## The pilot's bottom row, free and locked on: the same five keys in the same five
 ## places (each slot as wide as the longer of its two wordings).
-const FLY := [["MOUSE", "drag to turn"], ["W S", "speed"], ["A D", "turn"], ["Q E", "up / down"], ["RIGHT CLICK", "lock on"]]
-const LOCK := [["MOUSE", "drag to turn"], ["W S", "closer / farther"], ["A D", "around it"], ["Q E", "over / under"], ["RIGHT CLICK", "let go"]]
+const FLY := [["MOUSE", "move to turn"], ["W S", "speed"], ["A D", "turn"], ["Q E", "up / down"], ["RIGHT CLICK", "lock on"]]
+const LOCK := [["MOUSE", "move to turn"], ["W S", "closer / farther"], ["A D", "around it"], ["Q E", "over / under"], ["RIGHT CLICK", "let go"]]
 ## The gunner's row under the weapon bar.
 const GUN := [["MOUSE", "aim"], ["CLICK", "fire"], ["HOLD RIGHT CLICK", "zoom"]]
 const CUT := ["HOLD CLICK", "cut"]   # a mining laser worked by hand, in place of CLICK fire
@@ -95,6 +95,9 @@ static func lines(r: String, ctl: Node) -> Array:
 				right.append(["T", "next enemy", "next"])
 				right.append([_letter(KEY_Z), "target window" if r == "gunner" else "gun view", "turnview"])
 			else:
+				if ctl.overlooks(ship, me.get("seat", "")) and Clarity.gun_pov:
+					left.append(["CLICK", "mark the enemy part the crew's guns go for", "lock"])
+				right.append(["T", "next enemy", "next"])
 				right.append(["", "No gun is linked to this room", "fire"])
 			right.append([man, "stand up", "walk"])
 		"walk":

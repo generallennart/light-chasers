@@ -215,6 +215,19 @@ static var side_notices: Array = []
 ## You sit in a ship that is in a fight: the top middle has its two fixed
 ## plates, NOW (INCOMING's place) and STANDS (TopPlates).
 static var fight_now := false
+static var walk_fight := false   # I walk in a ship that is in a fight
+static var suit_fight := false   # I float outside in my suit and the ship I left is in a fight
+## Your ship is docked and nobody fights it.
+static var docked_now := false
+## Names of worlds and dangers wait for TAB: in a fight, docked, and at a seat that
+## does not steer, unless one could hurt the ship soon (vision, 29 Dec).
+static var names_wait := false
+## Where small news stands in peace, also while there is none: names in space keep
+## off it, so that none jumps when a line comes (vision, 29 Dec).
+static var news_home := Rect2()
+static var news_home_frame := -10
+static func news_now() -> Rect2:
+	return news_home if Engine.get_process_frames() - news_home_frame <= 1 else Rect2()
 ## What stands at STANDS this frame: the place's name goes to its right end.
 static var stands_rect := Rect2()
 static var stands_frame := -10
@@ -257,9 +270,10 @@ static func fog_sees(eye: Vector3, s: Node, team := -2) -> bool:
 		return false
 	var lim: float = fog_limit
 	if fog_phen != null and is_instance_valid(fog_phen) and d > minf(lim, 300.0):
-		lim = minf(lim, fog_phen.sight_limit(s.global_position, int(s.system) if "system" in s else -1))
-		if "design" in s:
-			lim = minf(lim, VoidSight.limit(fog_phen.galaxy, s))
+		if not "design" in s:
+			lim = minf(lim, fog_phen.sight_limit(s.global_position, int(s.system) if "system" in s else -1))
+		else:
+			lim = minf(lim, VoidSight.reach(fog_phen.galaxy, s))
 			if LightEcho.lit(fog_phen.galaxy, s):
 				lim = fog_limit   # the ring of light is on it
 	return d <= lim
@@ -302,14 +316,11 @@ const LAYER_OUTSIDE := 1 << 10
 ## Render layer only the main view draws (target cards leave it out): shot
 ## tracer ribbons, which the cards don't need since bolts streak there.
 const LAYER_FAR := 1 << 11
-## Hit confirm / got-hit cues on/off (provisional knob).
+## Hit confirm cues on/off (provisional knob).
 static var knob_range_fx := true
-## Seconds left on the hit confirm (your volley landed) and on the "you were
-## hit" cue; markers / pilot camera read them.
+## Seconds left on the hit confirm (your volley landed); markers / pilot camera read it.
 static var hit_confirm := 0.0
 static var hit_confirm_broke := false
-static var got_hit := 0.0
-static var got_hit_dir := Vector3.ZERO
 ## Your ship's misses: [ship_id, local point of the closest pass, seconds left].
 static var misses: Array = []
 ## Screen rects of this frame's combat marks (target bracket + its label,
@@ -719,6 +730,26 @@ static func key_serifs(font: Font, text: String, fs: int) -> Array[Rect2]:
 ## lies on is not drawn at all, no ends stick out of it (vision, 24 Dec).
 static func corner_covered(a: Vector2, b: Vector2) -> bool:
 	return incoming_now.has_area() and incoming_now.grow(4.0).intersects(Rect2(a, Vector2.ZERO).expand(b))
+
+
+## The big danger plate (NOBODY FLIES, NO AIR ...) keeps its place and never covers a
+## corner of the target's bracket: the bracket draws that side in and frames what is
+## seen of the target (vision, 29 Dec). Empty = nothing worth framing is left.
+static var danger_plate := Rect2()
+static var danger_plate_frame := -10
+const PLATE_GAP := 7.0
+static func off_plate(box: Rect2) -> Rect2:
+	if Engine.get_process_frames() - danger_plate_frame > 2:
+		return box
+	var plate := danger_plate.grow(PLATE_GAP)
+	if not plate.intersects(box):
+		return box
+	var best := Rect2()
+	for q: Rect2 in [Rect2(box.position.x, plate.end.y, box.size.x, box.end.y - plate.end.y), Rect2(box.position, Vector2(box.size.x, plate.position.y - box.position.y)),
+			Rect2(box.position, Vector2(plate.position.x - box.position.x, box.size.y)), Rect2(plate.end.x, box.position.y, box.end.x - plate.end.x, box.size.y)]:
+		if minf(q.size.x, q.size.y) >= 20.0 and q.get_area() > best.get_area():
+			best = q
+	return best
 
 
 static func bracket_now() -> Rect2:

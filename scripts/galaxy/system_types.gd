@@ -50,8 +50,8 @@ const T := {
 		"features": {"dust": [0, 1], "nebula_emission": [0, 1], "comet": [0, 1]},
 		"effects": [], "traders": 0.7, "haulers": 2, "pirates": 0.6},
 	"rich": {"name": "Orange dwarf", "group": "gentle", "real": "a K-type star with a metal-rich debris disc", "weight": 18, "home": true, "mood": "rich",
-		"tldr": "Ore-heavy, crowded fields",
-		"desc": "An orange star with thick, rich pockets. Big ships crawl through the crowded fields; pirates come for the ore.",
+		"tldr": "Many ore fields in a crowded belt",
+		"desc": "An orange star with many ore fields, some of them rich. Big ships crawl through its crowded belt; pirates come for the ore.",
 		"star": Color("ffe58a"), "light": 1.15,
 		"body": {"r": 1000.0, "kill": 1.15, "heat": 2.4, "dps": 55.0, "harvest": {"volatiles_ore": 0.5}, "kind": "star"},
 		"pockets": [26, 36], "mats": {"ferrite": 6, "lumen": 4, "volatiles": 1},
@@ -489,8 +489,17 @@ static func radius_m(type: String) -> float:
 
 
 ## May a team start here? Levels 1-3, not the rarest kinds, not the ruins.
-static func home_ok(type: String) -> bool:
-	return hostility(type) <= 3 and rarity(type) in ["common", "uncommon", "rare"] and str(T[type].body.kind) != "hole" and not "tangle" in T[type].effects
+## `now`: by today's rules; galaxies saved before 29 Dec 2026 may start at a flare star.
+static func home_ok(type: String, now := true) -> bool:
+	return (type != "flare" or not now) and hostility(type) <= 3 and rarity(type) in ["common", "uncommon", "rare"] and str(T[type].body.kind) != "hole" and not "tangle" in T[type].effects
+
+
+## The homes of one galaxy are of one size (vision 29 Dec 2026): a trip to a gate
+## takes about 40 s in a small one, 60 in a middle one and 90 in a giant one.
+const SMALL_HOMES := ["red_dwarf", "dwarf", "flare", "quiet_nebula", "rogue"]                    # 54 to 95 km
+const GIANT_HOMES := ["red_giant", "blue_giant", "brown_dwarf", "carbon_star", "cepheid"]   # 320 km
+static func home_size(type: String) -> String:
+	return "small" if type in SMALL_HOMES else "giant" if type in GIANT_HOMES else "middle"
 
 
 const ROCK_KINDS := {

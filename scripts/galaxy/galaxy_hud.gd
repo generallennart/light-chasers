@@ -649,7 +649,7 @@ func _draw_compass(vs: Vector2) -> void:
 			w = win.position.x - 8.0 - x0
 			cx = x0 + w * 0.5
 	compass_box = Rect2(x0, y0, w, 26)
-	if split:
+	if split or not Clarity.fight_now and str(_me().get("seat", "")) not in ["", "helm"]:   # at a gun in peace globe and letter say it (vision, 29 Dec)
 		# The sensor globe already shows N/E/S/W and your heading there;
 		# the strip would only crowd the top of your ship view.
 		w = 0.0
@@ -1797,7 +1797,12 @@ func _draw_pockets(sys: Dictionary, to_map: Callable) -> String:
 		if frac < 0.1:
 			col = col.darkened(0.6)
 		var p: Vector2 = to_map.call(pk.pos)
-		_icon(p, ICONS.get(pk.material, "square"), 6.0 if pk.rich else 4.5, col)
+		if pk.rich:   # rich is told by its double outline, not by colour (vision 28 Dec)
+			_icon(p, ICONS.get(pk.material, "square"), 8.5, col)
+			_icon(p, ICONS.get(pk.material, "square"), 6.8, Color(0.03, 0.04, 0.07))
+			_icon(p, ICONS.get(pk.material, "square"), 4.8, col)
+		else:
+			_icon(p, ICONS.get(pk.material, "square"), 4.0, col)
 		_height_tick(p, pk.pos.y, col)
 		note_marks.append([p, "%s FIELD" % _mat_names([pk.material]).to_upper(),
 			("rich, " if pk.rich else "") + ("not visited: how much is left is unknown" if unseen else "untouched" if frac >= 0.995 else "%d %% left" % roundi(frac * 100.0)), Color.WHITE])
@@ -2887,6 +2892,11 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 				draw_circle(c, 3.5, Color.BLACK)
 				draw_arc(c, maxf(5.0, float(f.get("kill", 60.0)) * scale), 0, TAU, 16, Color(0.95, 0.9, 1.0), 1.5)
 				draw_arc(c, rr, 0, TAU, 32, Color(0.85, 0.85, 1.0, 0.35), 1.0)
+			"belt" when f.has("trio"):   # its three clusters, ringed and named
+				for at: Vector3 in BeltField.trio_spots(f):
+					draw_arc(to_map.call(at), float(f.trio.r) * scale, 0, TAU, 48, Color(0.9, 0.9, 0.86, 0.9), 2.0, true)
+					_ml(to_map.call(at), float(f.trio.r) * scale + 2.0, PhenomenaArt.ORE_NAME, 12, Color(0.92, 0.92, 0.88), true, true)
+					_note(to_map.call(at), PhenomenaArt.ORE_NAME, PhenomenaArt.ORE_LINE.get_slice(" · ", 1), Color(0.92, 0.92, 0.88))
 			"belt" when f.has("split"):   # a broken planet's two halves, the way between them open
 				var sp: Dictionary = f.split
 				for e: float in [-1.0, 1.0]:
@@ -2916,6 +2926,10 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 		if known:
 			_region_notes[name.to_upper()] = SystemTypes.feature_note(str(f.kind)) if not f.get("wide", false) else "Burns you close by and kills on touch."
 		_ml_rank[name.to_upper()] = rank_of_kind(str(f.kind))
+		if f.has("trio"):   # by the middle of one of its bands
+			var turn: float = float(f.trio.turn) + PI / 3.0
+			c = to_map.call(Vector3(cos(turn), 0, sin(turn)) * float(f.trio.dip[0]))
+			rr = float(f.trio.band) * scale
 		if f.has("split"):   # by its two halves, not round the star
 			c = to_map.call(f.split.at)
 			rr = 12.0
