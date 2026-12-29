@@ -270,7 +270,8 @@ func _way_text(tr: Rect2, text: String, own: String, col: Color, core: int, sign
 ## Your own Outpost carries its name (vision, 24 Dec): small in calm flight, as
 ## large as a goal with a full hold or empty magazines, at the helm, out of a
 ## fight and not docked. Only a name on the thing itself: no arrow leads there
-## (G, 9 Dec: no waypoints but for a Core), except while Tab is held.
+## (G, 9 Dec: no waypoints but for a Core), except while Tab is held, and with a
+## full hold: then it stands as Tab shows it until something fits again (vision, 29 Dec).
 ## In a fight it is named only while it matters there (vision, 28 Dec): its plate
 ## UNDER ATTACK stands, or your ship needs the dock.
 var home_said := ""   # guard: the words drawn this frame
@@ -290,7 +291,7 @@ func _draw_home(vs: Vector2) -> void:
 		return
 	var col := Clarity.glow(_my_team())
 	if not arena.same_system(s, b):
-		var path: Array = galaxy.route(galaxy.ship_system(s), galaxy.ship_system(b)) if Clarity.informed and not Clarity.fight_now else []
+		var path: Array = galaxy.route(galaxy.ship_system(s), galaxy.ship_system(b)) if (Clarity.informed or _hold_full(s)) and not Clarity.fight_now else []
 		if not path.is_empty():
 			home_said = "YOUR OUTPOST via %s · gate" % galaxy.system(path[0]).name
 			_waypoint(vs, galaxy.jump_point(galaxy.ship_system(s), path[0]), home_said, col, 0.0, true)
@@ -305,7 +306,7 @@ func _draw_home(vs: Vector2) -> void:
 		home_rect = _name_own(vs, b, home_said, false, Color.WHITE)
 		return
 	home_big = _wants_home(s)
-	home_rect = _name_own(vs, b, home_said, home_big)
+	home_rect = _name_own(vs, b, home_said, home_big, Color.TRANSPARENT, _hold_full(s))
 
 
 ## Hurt so that the dock decides the fight: its end is near, or a part is lost.
@@ -317,7 +318,7 @@ var _own_last := {}   # ship id -> its plates of the last frames: no reason to s
 
 ## A place of yours: its name on it while it is in the picture, small or as large
 ## as a goal; the arrow at the edge only while Tab is held. Returns its plate.
-func _name_own(vs: Vector2, b: Node, name: String, big: bool, ink := Color.TRANSPARENT) -> Rect2:
+func _name_own(vs: Vector2, b: Node, name: String, big: bool, ink := Color.TRANSPARENT, always := false) -> Rect2:
 	var s := _my_ship()
 	var col := Clarity.glow(_my_team()) if ink.a == 0.0 else ink
 	var split: Control = arena.controller._split if arena.controller._split_on() else null
@@ -327,7 +328,7 @@ func _name_own(vs: Vector2, b: Node, name: String, big: bool, ink := Color.TRANS
 	var at = null if cam.is_position_behind(b.global_position) else split._project(0, b.global_position) if split else cam.unproject_position(b.global_position)
 	var view: Rect2 = split.half_rect(0) if split else Rect2(Vector2.ZERO, vs)
 	var there: bool = at != null and view.grow(-24.0).has_point(at)
-	if Clarity.informed or big and there:
+	if Clarity.informed or big and there or always:   # a full hold wants home, wherever that is (vision, 29 Dec): as with Tab
 		_waypoint(vs, b.global_position, name, col, 0.0, true)
 		return Clarity.goal_rect if Clarity.goal_rect_frame == Engine.get_process_frames() else Rect2()
 	if not there:
@@ -426,7 +427,12 @@ func _draw_ore_names(vs: Vector2) -> void:
 ## Something to bring home: nothing more goes in, or no round is left.
 func _wants_home(s: Node) -> bool:
 	var e: Array = arena.economy.view.snap.get("ships", {}).get(s.ship_id, []) if arena.economy and arena.economy.view else []
-	return e.size() > 14 and bool(e[14]) or e.size() > 6 and e[6] > 0 and e[5] == 0
+	return _hold_full(s) or e.size() > 6 and e[6] > 0 and e[5] == 0
+
+
+func _hold_full(s: Node) -> bool:
+	var e: Array = arena.economy.view.snap.get("ships", {}).get(s.ship_id, []) if arena.economy and arena.economy.view else []
+	return e.size() > 14 and bool(e[14])
 
 
 static func _far(m: float) -> String:

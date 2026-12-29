@@ -148,6 +148,17 @@ func _states() -> String:
 		bad = await _look("mine", "MINING · ", false, func():
 			_at(_me, Vector3(0, 6000, 0))
 			_me.set_meta("mined_t", econ.time))
+		if bad == "" and not RegEx.create_from_string("^MINING · \\d+ of \\d+$").search(str(ctl.crew_line().text)):
+			bad = "while mining the line says '%s', not how much is in the hold" % str(ctl.crew_line().text)
+		# All in use, but not full: 95 of 100 is no "no room free" (critic, 29 Dec). Then full: one line, not both.
+		if bad == "":
+			econ.store().put(_me, "ferrite_ore", 99999.0)
+			_me.set_meta("hold_full", true)
+			bad = await _look("full", CrewLine.HOLD_FULL, true, func():
+				_at(_me, Vector3(0, 6000, 0))
+				_me.set_meta("mined_t", econ.time))
+			econ.store().take(_me, "ferrite_ore", 99999.0)
+			_me.remove_meta("hold_full")
 		_me.remove_meta("mined_t")
 	if bad == "":
 		bad = await _look("mend", "DOCKED · repairing ", false, func():

@@ -489,7 +489,7 @@ func _draw_full(x: float, y: float, joined: bool) -> void:
 
 
 ## Once large as it fills, in the words of the cargo row; never in a fight.
-const FULL_WORDS := "HOLD FULL: no room free"
+const FULL_WORDS := CrewLine.HOLD_FULL
 
 func _say_full(was: bool, view: Rect2) -> void:
 	var now := Time.get_ticks_msec() / 1000.0
