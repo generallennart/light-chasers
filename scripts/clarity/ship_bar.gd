@@ -2675,7 +2675,7 @@ func _drone_lines(d: Dictionary) -> Array:
 	elif DRONE_JOB.has(d.job):
 		out.append([{"fire": "Puts out a fire", "breach": "Seals a hull breach", "mend": "Repairs a part", "aim": "Takes aim at a boarder", "shoot": "Shoots at a boarder"}[d.job], PALE])
 	else:
-		out.append(["Mends on its own: fire, then breaches, then parts" if d.kind == "mend" else "Walks to boarders on its own and shoots them", Color(1, 1, 1, 0.85)])
+		out.append(["Mends on its own: fire, then breaches, then parts" if d.kind == "mend" else "Rolls to boarders on its own and shoots them", Color(1, 1, 1, 0.85)])
 	out.append(["Health %d %%" % roundi(d.hp * 100.0), OK if d.hp >= 0.6 else (Clarity.WORN if d.hp >= 0.4 else BAD.lightened(0.3))])
 	return out
 
