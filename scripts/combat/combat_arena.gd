@@ -6351,6 +6351,8 @@ func _lean(pos: Vector3, owner: int, target_ship: int) -> Vector3:
 func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, target_ship: int, module: int, dmg: float, broke: bool, weapon := "", through := false) -> void:
 	if through and ships.has(target_ship) and module >= 0:
 		FabGear.mark_through(ships[target_ship], module)
+	if kind in [IMPACT_HULL, IMPACT_SHIELD] and ships.has(target_ship):
+		ShieldHolds.hit(owner, ships[target_ship], pos, kind == IMPACT_SHIELD, dmg)
 	if DisplayServer.get_name() == "headless":
 		return
 	var rel := relation(owner, team, seat)

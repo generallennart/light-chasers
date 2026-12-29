@@ -86,7 +86,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _dead_base, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _names_wait, _gun_window, _deep, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _lone_raid, _closes, _gas_flash, _one_gate, _arrives, _jumped, _dies]:
+	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _dead_base, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _names_wait, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _lone_raid, _closes, _gas_flash, _one_gate, _arrives, _jumped, _dies]:
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -2779,6 +2779,67 @@ func _foe_in_sight() -> String:
 
 ## DEEP under the part you point at when moving round does not free it, never
 ## together with COVERED, and on the crew's line when it is marked (vision, 29 Dec).
+## SHIELD HOLDS stands in every target window while your fire ends on one side's
+## shield, on its line, whole, inside the window; it goes when you stop.
+func _shield_holds() -> String:
+	var was: int = await _board("Ranger")
+	var s: Node = _me
+	var at: Vector3 = s.global_position
+	arena._put_in_seat(1, s.ship_id, "gun1")
+	arena._sync_crew.rpc(arena.crew)
+	var foe: Node = await _foe("Vanguard", at + Vector3(0, 0, -220))
+	foe.set_meta("tutorial_safe", true)
+	_hold = func() -> void:
+		s.velocity = Vector3.ZERO
+		s.ang_velocity = Vector3.ZERO
+		s.global_transform = Transform3D(Basis.IDENTITY, at)
+		foe.velocity = Vector3.ZERO
+		foe.inputs = {}
+		foe.global_transform = Transform3D(Basis.IDENTITY, at + Vector3(0, 0, -220))
+	s.target_id = foe.ship_id
+	s.target_module = -1
+	await _wait(1.5)
+	var split: Control = _ctl._split
+	var out := ""
+	var hit := func(shield: bool) -> void:
+		ShieldHolds.hit(s.ship_id, foe, foe.to_global(foe.arc_dir(0) * 40.0), shield, 100.0)
+	for who: String in ["gun", "outside", "pilot"]:   # the gunner's small window, the big one with [Z], the pilot's
+		var pov := who == "gun"
+		foe.remove_meta("shield_holds")
+		Clarity.gun_pov = pov
+		if who == "pilot":
+			Clarity.gun_pov = true
+			arena._put_in_seat(1, s.ship_id, "helm")
+			arena._sync_crew.rpc(arena.crew)
+		await _wait(1.0)
+		var said := func() -> String: return _ctl._target_view._stats.text.replace("\n", " ") if pov else split.shield_said
+		for k in 3:
+			hit.call(true)
+		await _wait(0.6)
+		if out == "" and said.call().contains("SHIELD HOLDS"):
+			out = "the first shells on a full shield, and the window says '%s'" % said.call()
+		foe.get_meta("shield_holds")[s.ship_id].since = Defs.game_time() - 25.0
+		hit.call(true)
+		await _wait(0.6)
+		await _snap("shield_holds_%s" % who)
+		if out == "" and not said.call().contains(ShieldWords.HOLDS):
+			out = "20 s of fire on its shield, and the window (%s) says '%s'" % [who, said.call()]
+		if out == "" and who == "outside" and ThemeDB.fallback_font.get_string_size(ShieldWords.HOLDS, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 182.0 > split._rects[1].size.x:
+			out = "the shield's words run out of the big window"
+		foe.get_meta("shield_holds")[s.ship_id].last -= ShieldWords.QUIET + 1.0
+		await _wait(0.6)
+		if out == "" and said.call().contains("SHIELD HOLDS"):
+			out = "I stopped shooting, and the window still says '%s'" % said.call()
+	_hold = Callable()
+	arena.ships.erase(foe.ship_id)
+	foe.queue_free()
+	arena._put_in_seat(1, was, "helm")
+	arena._sync_crew.rpc(arena.crew)
+	_me = arena.ships.get(was)
+	await _wait(0.5)
+	return out
+
+
 ## A mark says who made it, "You" for your own; no name is a seat's name; and the plate
 ## NOBODY FLIES never lies on a corner round the target (vision, 29 Dec).
 func _marked() -> String:
