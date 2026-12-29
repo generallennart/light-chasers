@@ -240,7 +240,7 @@ const COURSES := [
 				["FIRE", "{CLICK}, or hold it to fire each volley as soon as it's charged. The bar shows the charge.", "fire"],
 				["LEAD", "{T} locks the nearest enemy and marks where to aim: shells take time to fly.", "lock"],
 				["ZOOM", "Hold {RIGHT CLICK} to zoom in on far targets.", "zoom"],
-				["TWO VIEWS", "{Z} swaps gun view (aim where the gun points) and target window (the enemy up close).", "view"],
+				["TWO VIEWS", "{Z} swaps gun view (aim where the gun points) and target window (the enemy up close). There {RIGHT CLICK} marks a part: shots go to it, else to the middle.", "view"],
 				["BREAK IT", "Hold {CLICK} with the crosshair on the lead mark until the drone breaks apart.", "kill"],
 			]}},
 	{"id": "beams", "title": "BEAMS", "prefix": 4,

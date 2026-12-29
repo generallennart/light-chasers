@@ -25,7 +25,7 @@ const MIX := {
 	"door_close": [-8.0, 12.0], "hatch": [-6.0, 14.0], "footstep_metal": [-13.0, 6.0], "interior_hum_loop": [-14.0, 10.0],
 	"pickup": [-8.0, 6.0], "put_down": [-8.0, 8.0], "plug_in": [-6.0, 8.0], "charge_loop": [-12.0, 5.0],
 	"cell_ready": [-8.0, 8.0], "power_off": [-7.0, 14.0], "man_station": [-8.0, 6.0], "extinguish_loop": [-8.0, 8.0],
-	"build_place": [-6.0, 0.0], "build_remove": [-6.0, 0.0], "build_invalid": [-6.0, 0.0],
+	"build_place": [-6.0, 0.0], "build_remove": [-6.0, 0.0], "build_invalid": [-6.0, 0.0], "deal_done": [-9.0, 0.0], "ship_bell": [-6.0, 0.0], "shield_back": [-12.0, 0.0],
 	"ui_hover": [-10.0, 0.0], "ui_back": [-6.0, 0.0],
 	"ion_fire": [-6.0, 55.0], "missile_ignite": [-6.0, 70.0], "shot_intercept": [-6.0, 60.0],
 	# v4: every part family breaks with its own sound; ship deaths in beats.
@@ -61,7 +61,7 @@ const MIX := {
 	"emp_hit": [-6.0, 60.0], "stun_hit": [-5.0, 60.0], "ion_hit": [4.0, 50.0], "fire_hit": [-7.0, 60.0], "breach_hit": [-6.0, 60.0], "ward_clap": [0.0, 60.0],
 	# Rocks and folded space (vision 23 Dec): a shot stopped by an asteroid, a ship running into one, a tangle's throat.
 	"match_win": [-5.5, 0.0], "match_lost": [-4.5, 0.0], "core_crack": [-11.0, 0.0], "step_out": [-9.0, 20.0], "step_in": [-6.0, 20.0],
-	"gun_mount": [-9.0, 0.0], "sp_hull_stone": [-3.0, 0.0], "sp_broken_crack": [-6.0, 0.0],
+	"seat_knock": [-6.5, 0.0], "gun_mount": [-9.0, 0.0], "sp_hull_stone": [-3.0, 0.0], "sp_broken_crack": [-6.0, 0.0],
 	"kit_aboard": [-4.0, 20.0], "post_unfold_loop": [-8.0, 60.0], "post_part": [-8.0, 80.0], "post_stands": [-1.0, 80.0], "fab_press": [-14.0, 10.0], "fab_ready": [-5.0, 14.0], "load_switch": [-5.0, 0.0], "plate_bolt": [-4.0, 14.0],
 	"view_moves": [-8.0, 0.0], "mate_step": [-9.0, 6.0], "spill_knock": [-7.0, 20.0],
 	"dry_click": [-10.0, 0.0], "hull_wave": [-2.0, 60.0], "rock_hit": [-2.0, 40.0], "rock_crash": [-6.0, 60.0], "ship_ram": [-5.0, 80.0], "ram_punch": [-1.0, 80.0],
@@ -70,7 +70,7 @@ const MIX := {
 	# The big dangers of space (DangerSound), flat at your ears: these levels are what you hear.
 	"beam_tick": [0.0, 0.0], "field_off": [0.0, 0.0], "field_on": [0.0, 0.0], "echo_charge": [-1.0, 0.0], "echo_flash": [0.0, 0.0], "blast_rise": [-4.0, 0.0], "shield_drain_loop": [-1.0, 0.0],
 	# Mines and the saw: a mine near you, one laid, a disc in a hull, a disc turning free.
-	"mine_tick": [0.0, 0.0], "mine_lay": [-6.0, 0.0], "saw_cut_loop": [-5.0, 40.0], "saw_free_loop": [-8.0, 30.0],
+	"mine_tick": [0.0, 0.0], "mine_lay": [-6.0, 0.0], "saw_cut_loop": [-5.0, 40.0], "saw_free_loop": [-8.0, 30.0], "saw_disc_off": [-3.0, 40.0],
 	# Hidden weapons, wave 2.
 	"halberd_fire": [-1.0, 80.0], "halberd_cut": [-6.0, 80.0], "halberd_sizzle": [-2.0, 80.0], "halberd_wind": [-6.0, 80.0],
 	"array_catch": [-5.0, 60.0], "array_loop": [-12.0, 60.0], "array_hot_loop": [-6.0, 60.0], "array_off": [-6.0, 60.0], "array_eat_loop": [-3.0, 40.0], "array_burst": [-3.0, 110.0],
@@ -118,14 +118,14 @@ const MIN_DB := -40.0
 const MAX_DB := 6.0
 const MUTE_DB := -40.0
 ## Alerts and HUD warnings (Sfx.alert, Sfx.ui with these names).
-const ALERTS := ["core_crack", "match_win", "match_lost", "low_air", "post_blow", "post_silent", "base_blow", "sonar_ping", "ping", "hand_hit", "ship_ready", "alert_fire", "alert_breach", "alert_reactor", "low_energy", "alarm_hit_on_you", "rocket_rattle", "ui_volley_ready", "ui_lock",
+const ALERTS := ["ship_bell", "core_crack", "match_win", "match_lost", "low_air", "post_blow", "post_silent", "base_blow", "sonar_ping", "ping", "hand_hit", "ship_ready", "alert_fire", "alert_breach", "alert_reactor", "alert_end", "low_energy", "alarm_hit_on_you", "rocket_rattle", "ui_volley_ready", "ui_lock",
 	"beam_tick", "field_off", "field_on", "echo_charge", "echo_flash", "blast_rise", "warhead_roar_loop", "warhead_roar_near_loop", "strange_near", "strange_near_loop", "strange_top_loop", "line_strain_loop", "shield_drain_loop", "mine_tick"]
 ## Work is no fight, and space goes on sounding under it (WorkSound).
 const WORK := ["mine_rock_loop", "mine_metal_loop", "mine_piece", "bin_stone", "bin_metal", "hold_full",
 	"dock_out", "dock_in", "dock_work_loop", "yard_loop", "yard_done",
 	"kit_aboard", "post_unfold_loop", "post_part", "post_stands", "fab_press", "fab_ready", "load_switch", "plate_bolt"]
 ## UI clicks and building sounds count as crew & interface.
-const CREW_EXTRA := ["gun_mount", "step_out", "step_in", "view_moves", "mate_step", "spill_knock", "drone_aboard", "crew_fall", "zoltan_burst", "crystal_close", "crystal_open", "airless_loop", "drone_break", "hand_shot", "hand_shot_drone", "wake_medbay", "wake_clone", "wake_tick", "take_throw", "take_drop", "door_bolt", "door_unbolt", "door_pry_loop", "tele_out", "tele_in", "pod_launch", "pod_land", "spike_hit", "hatch_force_loop", "eva_out", "eva_in", "ui_hover", "ui_back", "ui_click", "build_place", "build_remove", "build_invalid"]
+const CREW_EXTRA := ["seat_knock", "gun_mount", "step_out", "step_in", "view_moves", "mate_step", "spill_knock", "drone_aboard", "crew_fall", "zoltan_burst", "crystal_close", "crystal_open", "airless_loop", "drone_break", "hand_shot", "hand_shot_drone", "wake_medbay", "wake_clone", "wake_tick", "take_throw", "take_drop", "door_bolt", "door_unbolt", "door_pry_loop", "tele_out", "tele_in", "pod_launch", "pod_land", "spike_hit", "hatch_force_loop", "eva_out", "eva_in", "ui_hover", "ui_back", "ui_click", "build_place", "build_remove", "build_invalid", "deal_done", "shield_back"]
 ## A short sound per category for the Settings test button.
 const TEST_SOUND := {"master": "explosion_small", "combat": "cannon_fire_m", "space": "sp_thunder", "alerts": "alert_fire", "crew": "door"}
 static var _vol: Dictionary = {}       # category or "master" -> dB
@@ -367,6 +367,8 @@ static func play(name: String, pos: Vector3, volume_db := 0.0, pitch_var := 0.06
 	var busy: int = _voices.get(name, []).filter(func(x): return is_instance_valid(x) and x.playing).size()
 	p.volume_db = m[0] + volume_db - 2.5 * log(1.0 + busy) / log(2.0)   # same-sound pile-up ducks
 	p.unit_size = m[1]
+	if lean:
+		p.panning_strength = LEAN
 	p.max_db = -2.0 if not name.begins_with("death_bam") else 3.0 + m[0]   # close-up cap: however close a fight gets, ordinary shots and hits stop growing here, so the ship death stays clearly the biggest event (vision); the BAMs keep their size steps
 	p.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
 	p.pitch_scale = 1.0 + randf_range(-pitch_var, pitch_var)
@@ -385,6 +387,41 @@ static func play(name: String, pos: Vector3, volume_db := 0.0, pitch_var := 0.06
 		if category(name) == "combat":
 			fight_ms = combat_ms
 	return p
+
+
+## While set, what is played sits clearly in the ear it comes from: a hit on your
+## ship from an enemy you do not see.
+static var lean := false
+const LEAN := 1.4
+
+## The thud of a hit on you, from the side the shot came from. Same level as ui().
+static func thud(volume_db: float, from: Vector3) -> void:
+	var p := ui("alarm_hit_on_you", volume_db)
+	if p == null or not lean:
+		return
+	var q := AudioStreamPlayer3D.new()
+	q.stream = p.stream
+	q.volume_db = p.volume_db + 1.3   # what the leaning takes from the loudest tenth
+	q.bus = p.bus
+	q.attenuation_model = AudioStreamPlayer3D.ATTENUATION_DISABLED
+	q.attenuation_filter_db = 0.0
+	q.panning_strength = LEAN
+	_root().add_child(q)
+	q.global_position = from
+	q.finished.connect(q.queue_free)
+	q.play()
+	p.queue_free()
+
+
+## A press of yours was refused, wherever you pressed: always this one sound,
+## and a hand that presses again at once hears it once.
+static var _refused_ms := -1000
+
+static func refused() -> void:
+	if Time.get_ticks_msec() - _refused_ms < 300:
+		return
+	_refused_ms = Time.get_ticks_msec()
+	ui("build_invalid")
 
 
 ## A flat sound for the HUD (alarms, ready chimes, clicks).
@@ -516,6 +553,11 @@ static func through_hull(name: String, pos: Vector3, dist: float, parent: Node, 
 	return p
 
 
+## s until the news that plays now has been heard.
+static func news_wait() -> float:
+	return maxf(0.0, (_news_free_ms - Time.get_ticks_msec()) / 1000.0)
+
+
 ## Match-wide news, heard the same wherever you are ("core_taken",
 ## "core_delivered", "core_home", "team_out"). mood: 1 good for you (bright),
 ## -1 bad for you (lower, darker), 0 between other teams (plain, 6 dB under).
@@ -553,10 +595,12 @@ static func news(name: String, mood: int) -> void:
 ## the news bus like news(), but at once and without a queue, so it can be
 ## timed and stops when the beats stop.
 static var news_last := ""   # the last news sound asked for, for the guards
+static var news_last_ms := -100000
 
 
 static func news_beat(name: String, db := 0.0) -> void:
 	news_last = name
+	news_last_ms = Time.get_ticks_msec()
 	if not _ok():
 		return
 	var s := stream(name)
@@ -649,11 +693,11 @@ static func part_break(type: String, pos: Vector3, volume_db := 0.0, own := fals
 
 
 ## A shot on a shield, or the shot that takes it down.
-static func shield_hit(down: bool, pos: Vector3, own := false, mine := false) -> void:
+static func shield_hit(down: bool, pos: Vector3, own := false, mine := false, db := 0.0) -> void:
 	var snd := "shield_down" if down else "hit_shield"
-	var p := play(snd, pos, YOUR_HIT_SHIELD if mine and not own and not down else 0.0)
+	var p := play(snd, pos, YOUR_HIT_SHIELD if mine and not own and not down else db)
 	if mine and p:
-		p.set_meta("mine", true)
+		_yours(p, snd)
 	_own_through(p, snd, own)
 
 
@@ -741,9 +785,17 @@ static func hit(pos: Vector3, frac: float, weapon := "", inside := -1.0, mine :=
 	_hit(hit_sound(weapon), pos, lerpf(-7.0, 1.0, clampf(frac / 0.5, 0.0, 1.0)) + (YOUR_HIT if mine and inside < 0.0 else 0.0), inside, mine)
 
 
-const YOUR_HIT := 6.0
+const YOUR_HIT := 9.0
 ## The shield takes the damage, not the news (vision): as loud as your hit on a hull.
-const YOUR_HIT_SHIELD := 11.0
+const YOUR_HIT_SHIELD := 14.0
+## Heard from afar, but never over a danger to your own ship (vision, 28 Dec): close
+## up your hits stop growing here, each at about -23 dB, a volley of them under -19.
+const YOUR_HIT_TOP := {"hit_laser": -12.5, "hit_shield": -12.0, "hit_hull": -9.5, "hit_missile": -9.5}
+
+static func _yours(p: AudioStreamPlayer3D, snd: String) -> void:
+	p.set_meta("mine", true)   # tools/mix_check.py counts your own hits apart
+	p.max_db = YOUR_HIT_TOP.get(snd, p.max_db)
+	p.attenuation_filter_db = 0.0   # distance takes the top end, and a laser's sizzle is nothing else: at 500 m it was gone
 
 
 const ABOARD_HITS := {"hit_hull": 7.3, "hit_missile": 4.5, "": 3.0}   # through your own hull; a shell and a missile stay over a pistol in your room
@@ -757,7 +809,7 @@ static func _hit(snd: String, pos: Vector3, db: float, inside: float, mine := fa
 		duck(-6.0, 0.35, 0.5)
 	var p := through_hull(snd, pos, inside, null, db + ABOARD_HITS.get(snd, ABOARD_HITS[""])) if inside >= 0.0 else play(snd, pos, db + (FAR_SIZZLE if snd == "hit_laser" else 0.0), 0.07)
 	if mine and p:
-		p.set_meta("mine", true)   # tools/mix_check.py counts your own hits apart
+		_yours(p, snd)
 	if heavy and p:
 		p.bus = cat_bus("combat", BUS_BIG)
 
@@ -863,12 +915,12 @@ static func inside_rumble(volume_db := 0.0) -> void:
 	_track("ui:inside_rumble", p)
 
 
-## A ship-state alert (alert_fire, alert_breach, alert_reactor, low_energy):
+## A ship-state alert (alert_fire, alert_breach, alert_reactor, alert_end, low_energy):
 ## short, flat, once per change; the same alert at most every 6 s, a fire or
 ## a hole every 15 s (the ship bar shows each; the first after CALM always rings).
 ## [dB for the first of its kind after CALM s without one, dB for what follows]: the
 ## first says look, the rest only count (vision 28 Dec: dangers aboard over -19).
-const ALERT_DB := {"alert_fire": [4.0, 0.0], "alert_breach": [5.0, 0.0], "alert_reactor": [4.0, 4.0], "low_energy": [6.0, 6.0]}
+const ALERT_DB := {"alert_fire": [4.0, 0.0], "alert_breach": [5.0, 0.0], "alert_reactor": [4.0, 4.0], "alert_end": [-4.0, -4.0], "low_energy": [6.0, 6.0]}
 const CALM := 30000   # ms
 static var _alert_seen := {}   # alert -> when it was last called for, rung or not
 

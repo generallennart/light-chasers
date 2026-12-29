@@ -26,7 +26,7 @@ CUES = ["strange_near", "strange_near_loop", "strange_top_loop", "warhead_doors"
         "wake_medbay", "wake_clone", "wake_tick", "take_throw", "take_drop", "door_bolt", "door_unbolt", "door_pry_loop",
         "hulk_hum_loop", "ship_hum_loop", "flight_low_loop", "flight_high_loop",
         "beam_tick", "sp_pulsar_sweep", "field_off", "field_on", "echo_charge", "echo_flash", "blast_rise", "shield_drain_loop",
-        "mine_tick", "mine_lay", "saw_cut_loop", "saw_free_loop", "sp_dust_loop", "grinder_loop", "grinder_jam", "line_strain_loop",
+        "mine_tick", "mine_lay", "saw_cut_loop", "saw_free_loop", "saw_disc_off", "sp_dust_loop", "grinder_loop", "grinder_jam", "line_strain_loop",
         "match_win", "match_lost", "core_crack", "step_out", "step_in", "view_moves", "mate_step", "spill_knock",
         "gun_mount", "sp_hull_stone", "sp_broken_loop", "sp_broken_crack"]
 # What hit you, by ear: each of these opens unlike the others and unlike all of HIT_OTHERS.
@@ -99,6 +99,17 @@ TOGETHER += [("mate_step", b) for b in ("footstep_metal", "ui_volley_ready", "mi
 TOGETHER += [("gun_mount", b) for b in ("door", "man_station", "view_moves", "dry_click", "ui_volley_ready", "ui_lock", "low_air", "alarm_hit_on_you", "door_bolt", "pickup")]
 TOGETHER += [("sp_hull_stone", b) for b in ("hit_hull", "hull_wave", "alarm_hit_on_you", "rocket_rattle", "rock_hit", "rock_crash", "hit_laser", "mine_tick", "beam_tick")]
 TOGETHER += [("sp_broken_crack", b) for b in ("core_crack", "base_blow", "hit_hull", "cloak_go", "cloak_back")]
+TOGETHER += [("alert_end", b) for b in ("match_win", "team_out_good", "alert_fire", "alert_breach", "alert_reactor", "low_energy", "low_air", "alarm_hit_on_you", "rocket_rattle", "shield_down", "strange_near", "break_bridge", "ui_volley_ready", "ui_lock", "tractor_grab", "ping", "sonar_ping", "base_blow")]
+TOGETHER += [("seat_knock", b) for b in ("spill_knock", "gun_mount", "man_station", "alarm_hit_on_you", "hit_hull", "sp_hull_stone", "rock_hit", "footstep_metal", "door_bolt", "mate_step", "dry_click", "bin_stone", "ui_lock")]
+# A deal is done: goods set down, no part placed, no hit, no yard stroke. A press refused is no alarm and no dry gun.
+TOGETHER += [("deal_done", b) for b in ("build_place", "build_remove", "build_invalid", "put_down", "yard_done", "hit_hull", "alarm_hit_on_you", "dock_out", "dock_in", "fab_ready", "door_bolt")]
+TOGETHER += [("build_invalid", b) for b in ("build_place", "build_remove", "alert_fire", "alert_breach", "alert_reactor", "low_energy", "dry_click", "low_air", "alarm_hit_on_you")]
+CUES += ["deal_done", "build_invalid"]
+# The bell for a lost ship is no ping, no crack of the Core and no horn; the shield that is back is no hit on it and no machine that starts.
+TOGETHER += [("ship_bell", b) for b in ("sonar_ping", "ping", "core_crack", "match_win", "alert_end", "ship_ready", "low_air", "break_medbay", "team_out_good", "core_home_good", "hit_hull")]
+TOGETHER += [("shield_back", b) for b in ("shield_down", "hit_shield", "man_station", "boost_ready", "cell_ready", "field_on", "field_off", "power_off", "door_bolt", "ui_volley_ready", "ui_lock", "low_energy", "alarm_hit_on_you", "deal_done")]
+CUES += ["ship_bell", "shield_back"]
+TOGETHER += [("saw_disc_off", b) for b in ("break_laser", "break_cannon", "break_machine", "break_hull", "hit_hull", "hook_bite", "ship_ram", "saw_cut_loop", "break_armor")]
 TOGETHER += [("view_moves", b) for b in ("man_station", "ui_lock", "dry_click", "ui_volley_ready", "charge_tick", "beam_tick", "ping", "cannon_fire_s", "laser_fire_s")]
 TOGETHER += [(a, b) for a in ("step_out", "step_in") for b in ("eva_out", "eva_in", "footstep_metal", "crew_fall", "hand_hit", "put_down", "pod_land", "spike_hit", "door_bolt")] + [("step_out", "step_in")]
 TOGETHER += [("spill_knock", b) for b in ("rock_hit", "hit_hull", "break_storage", "pod_land", "bin_metal", "bin_stone", "probe_land", "dock_out", "crew_fall")]

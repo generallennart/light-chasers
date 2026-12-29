@@ -30,7 +30,6 @@ var _told_edit := false
 var dev_hold := false             # dev stills: the count stands
 const EDIT_FOR := 30.0            # "really editing": a change in the last 30 s
 var _save_t := 0.0
-var _base_was := false
 var _strip: Control
 var _news: Array[String] = []
 var _news_t := 0.0
@@ -134,7 +133,6 @@ func open(change := "") -> String:
 	_keep = false
 	_news.clear()
 	_hp = -1.0
-	_base_was = false
 	arena.controller.designing = true
 	if not arena.controller.said.is_connected(_on_said):
 		arena.controller.said.connect(_on_said)
@@ -203,7 +201,7 @@ func _process(_delta: float) -> void:
 	_duck_t -= delta
 	if _duck_t <= 0.0 and left < 0.0:
 		_duck_t = 0.5
-		Sfx.duck(-9.0, 0.7, 0.5)   # the match goes on, quieter
+		Sfx.dip_gunfire(-9.0, 0.7, 0.5)   # the fight outside steps back; hits, alarms and crew aboard stay as loud as at a seat
 	# The host pays only for real work (economy): told when it changes.
 	var editing: bool = Time.get_ticks_msec() - builder.edited_ms < EDIT_FOR * 1000.0
 	if editing != _told_edit:
@@ -254,20 +252,12 @@ func _watch(delta: float) -> void:
 			if left < 0.0:
 				left = CLOSE_AFTER
 				_word = bad
-				_alarm()
-			var was := ceili(left)
+				_call_back()
 			if not dev_hold:
 				left -= delta
-			if ceili(left) != was and left > 0.0:
-				_alarm()
 			if left <= 0.0:
 				close(("%s %s" % [s.display_name(), _word] if s != null else bad).to_upper())
 				return
-	var b := _home()
-	var hit: bool = b != null and b != s and Respawn.fighting(arena, b)
-	if hit and not _base_was:
-		_alarm()
-	_base_was = hit
 
 
 # --- Your prints --------------------------------------------------------------------
@@ -319,8 +309,12 @@ func print_line() -> String:
 	return "%s READY: F10, then take it in the shipyard (Y)" % _done
 
 
-func _alarm() -> void:
-	Sfx.ui("alarm_hit_on_you", 0.0)
+## Your ship needs you: the blow that says "we are attacked", once. Never the thud
+## of a hit, which means damage and nothing else. A fire has its own alarm, and
+## where the base is attacked too its news has rung already.
+func _call_back() -> void:
+	if _word != "is on fire" and not (Sfx.news_last == "base_blow" and Time.get_ticks_msec() - Sfx.news_last_ms < 5000):
+		Sfx.news_beat("base_blow", 5.0)
 
 
 func keep_designing() -> void:
@@ -443,8 +437,15 @@ func _draw_strip() -> void:
 	while fs > 10 and font.get_string_size(st.text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > room:
 		fs -= 1
 	var tw := font.get_string_size(st.text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-	_strip.draw_string(font, Vector2(x, 25), st.text, HORIZONTAL_ALIGNMENT_LEFT, room, fs, Color.WHITE)
+	if st.bad or not PageWarn.on():
+		_strip.draw_string(font, Vector2(x, 25), st.text, HORIZONTAL_ALIGNMENT_LEFT, room, fs, Color.WHITE)
 	# Match news (Core, TEAM OUT) beside it, in what is left; else your print.
+	# What is about to hurt you first (PageWarn): in place of where the ship is,
+	# beside the seconds until you are called back.
+	var warn_x := x + tw + 22.0 if st.bad else x
+	PageWarn.page(_strip.get_viewport_rect(), Rect2(warn_x, 7.0, right - warn_x - 8.0, 26.0))
+	if PageWarn.on():
+		return
 	var beside: String = _news[0] if not _news.is_empty() else ("" if st.bad else print_line())
 	if beside != "":
 		var nx := x + tw + 22.0

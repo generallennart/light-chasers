@@ -40,6 +40,7 @@ var _brackets: Array[Rect2] = []
 var part_rect := Rect2()   # the words TARGET PART this frame
 var _pulls := []   # beams and cables on the screen this frame (pull_lines)
 var edge_pack := ShipPack.new()   # far enemies off the screen in one direction: one arrow
+var pod_marks := []   # guard: the parts marked to shoot off for a boarder
 var off_drawn := []   # guard: the off signs on the target this frame
 
 func _draw() -> void:
@@ -79,7 +80,7 @@ func _draw() -> void:
 		var dd: float = cam.global_position.distance_to(s.global_position)
 		order.append([-1.0 if id == locked else dd, id])
 		if not cam.is_position_behind(s.global_position):
-			var rr: float = maxf(10.0, 900.0 * s.radius / maxf(dd, 1.0))
+			var rr: float = maxf(10.0, 900.0 * Saws.frame(s) / maxf(dd, 1.0))
 			_brackets.append(Rect2(cam.unproject_position(s.global_position) - Vector2(rr, rr), Vector2(rr, rr) * 2.0))
 	order.sort_custom(func(a, b): return a[0] < b[0])
 	if my_ship:
@@ -113,7 +114,7 @@ func _draw() -> void:
 		if lost > 0.0:
 			col.a = 1.0 - lost / Clarity.lost_fade
 			var where := Clarity.lost_where()
-			_mark(cam, s.global_position, col, "LOST IN %s" % where, maxf(10.0, 900.0 * s.radius / maxf(dist, 1.0)), false, font, false, s.team == my_team)
+			_mark(cam, s.global_position, col, "LOST IN %s" % where, maxf(10.0, 900.0 * Saws.frame(s) / maxf(dist, 1.0)), false, font, false, s.team == my_team)
 			continue
 		# Short labels for everyone, full numbers for the locked target.
 		# On a spacewalk, the ship your hatch is on is already pointed at by
@@ -146,7 +147,7 @@ func _draw() -> void:
 			continue   # you touch it: nothing to fly to
 		if not off_pack and id != locked and not _off_screen(cam, s.global_position):
 			Clarity.name_said(s.mark_name(), s.global_position)
-		_mark(cam, s.global_position, col, label, maxf(10.0, 900.0 * s.radius / maxf(dist, 1.0)), id == locked, font, false, s.team == my_team, Clarity.strength(s), s.team, s if NearEnd.weak(s) else null)
+		_mark(cam, s.global_position, col, label, maxf(10.0, 900.0 * Saws.frame(s) / maxf(dist, 1.0)), id == locked, font, false, s.team == my_team, Clarity.strength(s), s.team, s if NearEnd.weak(s) else null)
 
 	# Where your team saw a cloaked ship last (the split view draws its own).
 	if my_team >= 0:
@@ -193,6 +194,7 @@ func _draw() -> void:
 	# showing where to point so a shot meets it.
 	var tgt = arena.ships.get(locked) if my_ship else null
 	off_drawn = []
+	pod_marks = []
 	part_rect = Rect2()
 	if tgt and tgt.alive and tgt_seen and Clarity.bracket_now().has_area():
 		var at := func(m: int):
@@ -201,6 +203,10 @@ func _draw() -> void:
 		var mid := cam.unproject_position(tgt.global_position)
 		var tile_px := mid.distance_to(cam.unproject_position(tgt.global_position + cam.global_basis.x * tgt.CELL))
 		off_drawn = OffMarks.on_target(self, font, tgt, at, Clarity.bracket_now(), tile_px, Rect2(Vector2.ZERO, size).grow(-24.0), Clarity.hud_blocks, my_ship.target_module)
+		if tile_px * 0.42 >= 6.0:   # far away its window has them
+			var on := BoarderNeeds.marked(arena, my_ship, str(controller.my().get("seat", "")), multiplayer.get_unique_id(), tgt)
+			pod_marks = BoarderNeeds.draw(self, on, at, Rect2(Vector2.ZERO, size).grow(-24.0), clampf(tile_px * 0.42, 6.0, 12.0), my_ship.target_module)
+	pod_marks += SawOrder.draw(self, arena, my_ship, str(me.get("seat", "")), cam, Rect2(Vector2.ZERO, size).grow(-24.0))
 	if tgt and tgt.alive and tgt_seen:
 		var aim_point: Vector3 = tgt.global_position
 		var has_tile: bool = my_ship.target_module >= 0 and my_ship.target_module < tgt.cells.size()
@@ -514,6 +520,10 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 		# Every name stands on a plate (an edge alone is weak over a star or a
 		# bright cloud), near-black so it melts into dark sky; the target stands
 		# out by white, bracket and the word TARGET (vision r11b).
+		var tie: Array = preload("res://scripts/clarity/split_view.gd").tie_line(own, plate)   # farther off: a line says whose it is
+		if not tie.is_empty():
+			draw_line(tie[0], tie[1], dark, 4.0)
+			draw_line(tie[0], tie[1], Color(col, 0.8 * col.a), 1.5)
 		draw_rect(plate, Color(0.02, 0.03, 0.06, 0.86 * col.a))
 		if sign_w > 0.0:
 			TeamSign.before(self, lp, 13, team)
@@ -537,11 +547,17 @@ func _on_window(r: Rect2) -> bool:
 ## Where a name may stand at its bracket, best place first (its baseline).
 static func name_spots(p: Vector2, r: float, reach: Vector2, lw: float, bar: bool) -> Array:
 	var out := [p + Vector2(-r, -reach.x - 6), p + Vector2(-r, reach.y + (30 if bar else 16)), p + Vector2(-r + 6, -r + 18), p + Vector2(r - lw, -reach.x - 6), p + Vector2(r - lw - 6, -r + 18), p + Vector2(-r + 6, r - 8)]
+	# Last, lines higher and slid sideways: low in the picture, between the ship
+	# bar and the key row, the nearest foe had no name at a gun (28 Dec).
+	var high := []
+	for k in 4:
+		for x: float in [-r, -lw * 0.5, r - lw]:
+			high.append(p + Vector2(x, -reach.x - 6.0 - 22.0 * k))
 	if r >= 40.0 and lw + 12.0 <= r * 2.0:
-		return out
+		return out + high
 	# Too small to hold its name: beside it, never across it (25 Dec: a far
 	# target's name lay on its own bracket and on the sign in the middle).
-	return [out[0], out[1], out[3], p + Vector2(r + 30.0, 5.0), p + Vector2(-r - 30.0 - lw, 5.0)]
+	return [out[0], out[1], out[3], p + Vector2(r + 30.0, 5.0), p + Vector2(-r - 30.0 - lw, 5.0)] + high
 
 
 ## INCOMING has one place all fight long: a name steps off it before the first

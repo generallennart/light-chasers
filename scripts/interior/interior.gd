@@ -1469,7 +1469,49 @@ func _deck(d: int) -> Node3D:
 		n.name = "Deck%d" % d
 		add_child(n)
 		_decks[d] = n
+		_leave(n, _left)
 	return _decks[d]
+
+
+# --- A hidden inside stays behind ---------------------------------------------------
+## Nine in ten nodes of a ship are the rooms on its decks, and nobody looks into
+## most ships. Each time a ship moves, the engine goes through all it carries. So
+## while the inside is hidden its decks do not ride along; the moment it is shown,
+## before anything of it is drawn, they stand in the ship again.
+## Only the decks: this node, the people in it, bay drones and rings always ride
+## with the ship, so interior.global_transform is right at any time. A deck keeps
+## its own `transform`, too. For the world place of a thing ON a deck ask place_of().
+static var rides_always := "--inside-rides" in OS.get_cmdline_user_args()   # the old way back
+var _left := false
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_VISIBILITY_CHANGED or what == NOTIFICATION_ENTER_TREE:
+		var left := not rides_always and not is_visible_in_tree()
+		if left != _left:
+			_left = left
+			for d in _decks:
+				_leave(_decks[d], left)
+
+
+static func _leave(deck: Node3D, left: bool) -> void:
+	if left == deck.top_level:
+		return
+	if left and not deck.find_children("*", "AudioStreamPlayer3D", true, false).is_empty():
+		return   # a fire or a breach is still heard from outside: this deck rides along
+	var at := deck.transform
+	deck.top_level = left
+	deck.transform = at
+
+
+## Where a thing in some ship's inside is in the world, hidden or not.
+static func place_of(n: Node3D) -> Vector3:
+	var deck: Node = n
+	while deck != null and not deck.get_parent() is ShipInterior:
+		deck = deck.get_parent()
+	if deck is Node3D and (deck as Node3D).top_level:
+		return (deck.get_parent() as Node3D).global_transform * n.global_position
+	return n.global_position
 
 
 ## Show the decks up to and including `deck` (the ones above are cut away).

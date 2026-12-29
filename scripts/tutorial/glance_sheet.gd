@@ -217,6 +217,7 @@ func _ready() -> void:
 	sub.modulate = Color(1, 1, 1, 0.6)
 	sub.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(sub)
+	_sub = sub
 	var cards := cards_of(sh)
 	if course.has("needs") and not course.get("whole", false):
 		_parts = shown_parts(course, func(t): return t in only_parts) if only_parts else shown_parts(course)
@@ -259,6 +260,15 @@ func _ready() -> void:
 	back.pressed.connect(_close)
 	foot.add_child(back)
 	back.grab_focus.call_deferred()
+
+
+var _sub: Label   # what stands beside the title gives way to what is about to hurt you
+
+func _process(_delta: float) -> void:
+	if _sub == null:
+		return
+	PageWarn.page(get_global_rect(), Rect2(_sub.global_position + Vector2(12.0, 2.0), Vector2(_sub.size.x - 12.0, 28.0)))
+	_sub.self_modulate.a = 0.0 if PageWarn.on() else 1.0
 
 
 func _card(i: int, c: Array) -> Control:

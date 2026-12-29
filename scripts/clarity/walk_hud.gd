@@ -866,12 +866,47 @@ func _nobody_plate(vs: Vector2) -> void:
 	var place: String = SeatSwap.place(s, "helm").to_lower()
 	var act := ["", "go to the " + place]
 	var at := ShipInterior.seat_tile(s, "helm")
-	if over._no_air(s, at):
+	# Somebody else is led there, or to the boarder at its door, or to what makes
+	# its air bad: their name, and the arrow has another job for you. Known before
+	# any order is chosen: the arrow reads it, and turned every frame otherwise.
+	var helm: int = ShipInterior.seat_part(s, "helm")
+	var airless: bool = over._no_air(s, at)
+	var c: Array = over.cure(s, at) if airless else []
+	var mine: int = multiplayer.get_unique_id()
+	if arena.nearest_free_seat(s, controller._walk_pos) != "helm" and over.share.has_job(mine) and not over.share.job_of(mine) in ([helm] if c.is_empty() else [helm, c[1]]):
+		for job: int in [helm, over.DOOR_JOB - helm] + ([] if c.is_empty() else [c[1]]):
+			if nearer == 0:
+				nearer = over.share.whose(job)
+	if over.door_job != 0 and over.job_part == over.door_job and not over.troubles_said.is_empty():
+		# The arrow leads to the boarder at that door: the plate says the same.
+		act = ["", "a boarder is at the %s: stop them first" % over.door_word.to_lower()]
+		nobody = true
+		air_drawn = [NOBODY, act, _big_plate(vs, NOBODY, _big_top(), act), -1.0]
+		return
+	if not over.troubles_said.is_empty() and over.troubles_said[0] == "FIRE" and Hazards.same_room(s, over.job_at, at):
+		# "Go to the cockpit" into its fire, while the arrow led to the extinguisher.
+		act = ["", "fire in the %s: put it out first" % place]
+		nobody = true
+		air_drawn = [NOBODY, act, _big_plate(vs, NOBODY, _big_top(), act), -1.0]
+		return
+	# A fire that goes before flying, and it is mine.
+	if over.before_fly and over.share.urgent.has(over.job_part) and not over.troubles_said.is_empty() and over.troubles_said[0] == "FIRE":
+		nobody = true
+		act = ["", "fire %s: put it out first" % over.share.urgent[over.job_part]]
+		air_drawn = [NOBODY, act, _big_plate(vs, NOBODY, _big_top(), act), -1.0]
+		return
+	if nearer != 0:
+		nobody = true
+		act = ["", "%s is nearer to the %s" % [SeatSwap.who(nearer), place]]
+		air_drawn = [NOBODY, act, _big_plate(vs, NOBODY, _big_top(), act), -1.0]
+		return
+	# Another hole lies on the way there: the arrow leads to that one first.
+	var first_way: bool = not c.is_empty() and over.job_part != c[1] and over.way_shut(s, helm)
+	if airless and not first_way:
 		# No order that the plate inside takes back (QA r54: in and out nine
 		# times until the ship was dead): first what ends it, else said plainly.
 		if _health() <= over.FIT:
 			return
-		var c: Array = over.cure(s, at)
 		# Where no hand can end it nobody is sent in (vision, 24 Dec).
 		act = ["", "no air in the " + place if c.is_empty() else "no air in the %s: %s first" % [place, {"HULL BREACH": "seal the hull breach",
 			"FIRE": "put out the fire", "BROKEN": "repair the " + ShipInterior.part_name(s.types[c[1]])}[c[0]]]]
@@ -879,12 +914,6 @@ func _nobody_plate(vs: Vector2) -> void:
 		air_drawn = [NOBODY, act, _big_plate(vs, NOBODY, _big_top(), act), -1.0]
 		return
 	nobody = true
-	nearer = over.share.whose(ShipInterior.seat_part(s, "helm"))
-	if nearer != 0 and arena.nearest_free_seat(s, controller._walk_pos) != "helm" and over.share.has_job(multiplayer.get_unique_id()):
-		act = ["", "%s is nearer to the %s" % [SeatSwap.who(nearer), place]]   # the arrow has another job for you
-		air_drawn = [NOBODY, act, _big_plate(vs, NOBODY, _big_top(), act), -1.0]
-		return
-	nearer = 0
 	if over.way_shut(s, ShipInterior.seat_part(s, "helm")):
 		act = ["", ("no air" if not s.air_low.is_empty() else "fire") + " on the way to the " + place]
 	if arena.nearest_free_seat(s, controller._walk_pos) == "helm":
@@ -1026,12 +1055,15 @@ func _air_plate(vs: Vector2, seated: bool) -> void:
 
 ## A friend wants my station (SeatSwap): once and small, over the weapon bar.
 ## What saves you goes before it, and it covers nothing that is there.
+var _knocked := {}       # the question that was heard
 var asked_drawn := []   # guard: [words, rect] of the row last frame, [] = none
 
 func _asked_row(vs: Vector2) -> void:
 	var was: Rect2 = asked_drawn[1] if not asked_drawn.is_empty() else Rect2()
 	asked_drawn = []
 	var a: Dictionary = controller.my().get("asked", {})
+	if a.is_empty():
+		_knocked = {}
 	if a.is_empty() or not air_drawn.is_empty() or controller._incoming.text != "" or Clarity.dialog_open() or arena.person_stun(multiplayer.get_unique_id()) > 0.0:
 		return
 	var who := SeatSwap.who(a.by)
@@ -1060,6 +1092,9 @@ func _asked_row(vs: Vector2) -> void:
 	Clarity.key_string(self, _font, kr.position + Vector2(8.0, 17.5), cap, 15, Clarity.ACT)
 	_text(Vector2(kr.end.x + 8.0, r.position.y + 23.0), act, 16, Clarity.ACT)
 	asked_drawn = ["%s: %s %s" % [words, cap, act], r]
+	if _knocked != a:   # with the row, once for each time they ask
+		_knocked = a.duplicate()
+		Sfx.ui("seat_knock", Sfx.level("seat_knock") + 4.0)   # ui() takes 4 off
 
 
 ## A fire anywhere in the room of tile t: it is at you in seconds.

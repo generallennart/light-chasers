@@ -32,6 +32,13 @@ func _input(e: InputEvent) -> void:
 		return
 	if e is InputEventKey and e.pressed and not e.echo:
 		if e.keycode == KEY_M:
+			var at := get_viewport().gui_get_focus_owner()
+			if at is LineEdit or at is TextEdit:
+				return   # a letter of a name
+			var shop: Control = arena.economy.view.hud if arena.get("economy") != null and arena.economy.view != null else null
+			if shop != null and shop.panel_open():   # it opened behind the yard, and stood there when you closed that (28 Dec)
+				shop.close_panels()
+				map_mode = 0
 			map_mode = (map_mode + 1) % 3
 			queue_redraw()
 		elif e.physical_keycode == Keybinds.key("jump"):
@@ -100,6 +107,7 @@ func _draw() -> void:
 			_draw_status(vs)
 			_draw_goals(vs)
 			_draw_home(vs)
+			_draw_ore_names(vs)
 		if map_mode == 0:
 			_draw_survey_marks(vs)
 			_draw_post_calls(vs)
@@ -247,14 +255,16 @@ func _way_text(tr: Rect2, text: String, own: String, col: Color, core: int, sign
 		Clarity.name_dist(self, _font, at, text, col, 14, 3, 0.7)
 		return
 	draw_string_outline(_font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 3, Color(0, 0, 0, 0.7))
-	draw_string(_font, at, own, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, col)
-	draw_string(_font, at + Vector2(_font.get_string_size(own, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x, 0), text.substr(own.length()), HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color.WHITE)
+	draw_string(_font, at, own, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Clarity.ink(col))
+	draw_string(_font, at + Vector2(_font.get_string_size(own, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x, 0), text.substr(own.length()), HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Clarity.number_ink(col))
 
 
 ## Your own Outpost carries its name (vision, 24 Dec): small in calm flight, as
 ## large as a goal with a full hold or empty magazines, at the helm, out of a
 ## fight and not docked. Only a name on the thing itself: no arrow leads there
 ## (G, 9 Dec: no waypoints but for a Core), except while Tab is held.
+## In a fight it is named only while it matters there (vision, 28 Dec): its plate
+## UNDER ATTACK stands, or your ship needs the dock.
 var home_said := ""   # guard: the words drawn this frame
 var home_rect := Rect2()
 var home_big := false
@@ -263,7 +273,7 @@ func _draw_home(vs: Vector2) -> void:
 	home_said = ""
 	home_rect = Rect2()
 	var s := _my_ship()
-	if s == null or map_mode != 0 or Clarity.walking or Clarity.fight_now or str(_me().get("seat", "")) != "helm" or arena.controller.in_lesson():
+	if s == null or map_mode != 0 or Clarity.walking or str(_me().get("seat", "")) != "helm" or arena.controller.in_lesson():
 		return
 	if _goals.any(func(g): return str(g.mark) == "YOUR OUTPOST"):
 		return   # the goal has the same mark
@@ -272,23 +282,36 @@ func _draw_home(vs: Vector2) -> void:
 		return
 	var col := Clarity.glow(_my_team())
 	if not arena.same_system(s, b):
-		var path: Array = galaxy.route(galaxy.ship_system(s), galaxy.ship_system(b)) if Clarity.informed else []
+		var path: Array = galaxy.route(galaxy.ship_system(s), galaxy.ship_system(b)) if Clarity.informed and not Clarity.fight_now else []
 		if not path.is_empty():
 			home_said = "YOUR OUTPOST via %s · gate" % galaxy.system(path[0]).name
 			_waypoint(vs, galaxy.jump_point(galaxy.ship_system(s), path[0]), home_said, col, 0.0, true)
 		return
-	home_big = _wants_home(s)
 	home_said = "YOUR OUTPOST"
+	if Clarity.fight_now:
+		home_big = false
+		var needs := needs_dock(s) and arena.economy != null and arena.economy.docked_base(s) == null
+		if not needs and not arena.controller.notice_now().begins_with("YOUR OUTPOST UNDER ATTACK"):
+			home_said = ""
+			return
+		home_rect = _name_own(vs, b, home_said, false, Color.WHITE)
+		return
+	home_big = _wants_home(s)
 	home_rect = _name_own(vs, b, home_said, home_big)
+
+
+## Hurt so that the dock decides the fight: its end is near, or a part is lost.
+static func needs_dock(s: Node) -> bool:
+	return not NearEnd.of(s).is_empty() or range(s.types.size()).any(func(i): return s.part_gone(i))
 
 
 var _own_last := {}   # ship id -> its plate last time: no reason to step off itself
 
 ## A place of yours: its name on it while it is in the picture, small or as large
 ## as a goal; the arrow at the edge only while Tab is held. Returns its plate.
-func _name_own(vs: Vector2, b: Node, name: String, big: bool) -> Rect2:
+func _name_own(vs: Vector2, b: Node, name: String, big: bool, ink := Color.TRANSPARENT) -> Rect2:
 	var s := _my_ship()
-	var col := Clarity.glow(_my_team())
+	var col := Clarity.glow(_my_team()) if ink.a == 0.0 else ink
 	var split: Control = arena.controller._split if arena.controller._split_on() else null
 	var cam: Camera3D = split._cams[0] if split else get_viewport().get_camera_3d()
 	if cam == null or s == null:
@@ -301,10 +324,17 @@ func _name_own(vs: Vector2, b: Node, name: String, big: bool) -> Rect2:
 		return Clarity.goal_rect if Clarity.goal_rect_frame == Engine.get_process_frames() else Rect2()
 	if not there:
 		return Rect2()
-	var p: Vector2 = at
-	var text := "%s  %s" % [name, _far(s.global_position.distance_to(b.global_position))]
-	var tw := _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
 	var half := clampf(vs.y / (2.0 * tan(deg_to_rad(cam.fov) * 0.5)) * b.radius * 0.5 / maxf(cam.global_position.distance_to(b.global_position), 1.0), 6.0, 120.0)
+	var plate := _name_beside(at, half, "%s  %s" % [name, _far(s.global_position.distance_to(b.global_position))], Color(col, 0.9), b.ship_id, view)
+	if plate.has_area():
+		Clarity.name_said(name, b.global_position)
+	return plate
+
+
+## A small name by the thing it names, on the first free place round it; none
+## free, no name. key: whose place it was last time (see _own_last).
+func _name_beside(p: Vector2, half: float, text: String, col: Color, key: Variant, view: Rect2) -> Rect2:
+	var tw := _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
 	var ring: Rect2 = Clarity.stick_ring if Engine.get_process_frames() - Clarity.stick_ring_frame <= 2 else Rect2()
 	var spots: Array[Vector2] = []
 	for y: float in [half + 8.0, -half - 26.0, half + 32.0, -half - 50.0, half + 56.0]:
@@ -314,16 +344,67 @@ func _name_own(vs: Vector2, b: Node, name: String, big: bool) -> Rect2:
 	for y: float in [-9.0, -33.0, 15.0, -57.0]:
 		spots.append(Vector2(side, y))
 		spots.append(Vector2(-side, y))
+	var wins := _windows()
 	for o in spots:
 		var r := Rect2(p.x + o.x - tw * 0.5 - 6.0, p.y + o.y, tw + 12.0, 19.0)
-		if view.grow(-6.0).encloses(r) and not Clarity.under_hud(r.grow(4.0)) and not Clarity.under_marks(r, _own_last.get(b.ship_id, Rect2())) and not r.intersects(Clarity.own_ship_now()) and not ring.intersects(r):
+		if view.grow(-6.0).encloses(r) and not wins.any(func(w: Rect2) -> bool: return w.grow(4.0).intersects(r)) and not Clarity.notice_now().intersects(r) and not Clarity.under_hud(r.grow(4.0)) and not Clarity.under_marks(r, _own_last.get(key, Rect2())) and not r.grow(8.0).intersects(Clarity.own_ship_now()) and not ring.intersects(r):
 			draw_rect(r, Color(0, 0, 0, 0.6))
-			_text_c(Vector2(p.x + o.x, r.position.y + 14.0), text, 13, Color(col, 0.9), true)
+			_text_c(Vector2(p.x + o.x, r.position.y + 14.0), text, 13, col, true)
 			Clarity.add_mark(r)
-			_own_last[b.ship_id] = r
-			Clarity.name_said(name, b.global_position)
+			_own_last[key] = r
 			return r
 	return Rect2()
+
+
+## The ore your map knows, on the rocks themselves while Tab is held (vision,
+## 28 Dec): the nearest rock of a field says the field's ore and how far it is.
+## Only what is in the picture, three at most, no arrow (G, 9 Dec: no waypoints)
+## and not in a fight. A system you fly in is watched, so what stands there is
+## what is there now; an empty field is silent. In a cloud only what one sees
+## there has its name (vision, 28 Dec); the map keeps all of it.
+const ORE_NAMES := 3
+var ore_said := {}     # guard: field -> [words, plate, rock]
+var _ore_rock := {}    # field -> the rock that carries its name
+
+func _draw_ore_names(vs: Vector2) -> void:
+	ore_said = {}
+	var s := _my_ship()
+	var econ: Node = arena.economy
+	if s == null or econ == null or not Clarity.informed or map_mode != 0 or Clarity.walking or Clarity.fight_now or str(_me().get("seat", "")) != "helm" or arena.controller.in_lesson():
+		return
+	var split: Control = arena.controller._split if arena.controller._split_on() else null
+	var cam: Camera3D = split._cams[0] if split else get_viewport().get_camera_3d()
+	if cam == null:
+		return
+	var view: Rect2 = (split.half_rect(0) if split else Rect2(Vector2.ZERO, vs)).grow(-24.0)
+	var sys: int = galaxy.ship_system(s)
+	var best := {}   # field -> [metres, rock]
+	for i in mini(econ.rock_info.size(), arena.rocks.size()):
+		var info: Dictionary = econ.rock_info[i]
+		if int(info.system) != sys or int(info.get("pocket", -1)) < 0 or float(info.amount) <= 0.01 or not econ.asteroids.minable(i):
+			continue
+		var d: float = maxf(s.global_position.distance_to(arena.rocks[i][0]) - float(arena.rocks[i][1]), 0.0)
+		# The rock that had the name keeps it until another is clearly nearer.
+		var w: float = d * (0.8 if _ore_rock.get(info.pocket, -1) == i else 1.0)
+		if w < best.get(info.pocket, [INF])[0]:
+			best[info.pocket] = [w, i, d]
+	var solids: Array = galaxy._solids()
+	var fields: Array = best.keys()
+	fields.sort_custom(func(a, b) -> bool: return best[a][0] < best[b][0])
+	for f in fields:
+		var i: int = best[f][1]
+		_ore_rock[f] = i
+		var c: Vector3 = arena.rocks[i][0]
+		if ore_said.size() >= ORE_NAMES or cam.is_position_behind(c) or best[f][2] > Clarity.fog_limit or econ.view != null and econ.view.hud != null and econ.view.hud._point_rock == i or galaxy.hidden_behind(cam.global_position, c, solids):
+			continue   # (the rock under the pointer says more than its name)
+		var at = split._project(0, c) if split else cam.unproject_position(c)
+		if at == null or not view.has_point(at):
+			continue
+		var half := clampf(vs.y / (2.0 * tan(deg_to_rad(cam.fov) * 0.5)) * float(arena.rocks[i][1]) / maxf(cam.global_position.distance_to(c), 1.0), 6.0, 120.0)
+		var text := "%s ORE  %s" % [_mat_names([econ.rock_info[i].material]).to_upper(), _far(best[f][2])]
+		var r := _name_beside(at, half, text, Color.WHITE, "ore%d" % f, view.grow(24.0))
+		if r.has_area():
+			ore_said[f] = [text, r, i]
 
 
 ## Something to bring home: nothing more goes in, or no round is left.
@@ -521,18 +602,23 @@ func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.
 # --- Compass and status --------------------------------------------------------
 
 var compass_box := Rect2()   # guard
+var heading_now := 0.0       # guard
 
 ## Drawn now, name and distance: a lesson's marker there says neither again.
 func _way_named(label: String, pos: Vector3) -> void:
 	Clarity.name_said(label + (" · JUMP GATE" if label.ends_with(" · gate") else ""), pos)
+
 
 func _draw_compass(vs: Vector2) -> void:
 	var split: bool = arena.controller != null and arena.controller._split_on()
 	var cam := get_viewport().get_camera_3d()
 	if cam == null:
 		return
+	if split:
+		cam = arena.controller._split._cams[0]   # the picture you see; the other one stands still behind it: "Heading 000°" all match long
 	var f := -cam.global_basis.z
 	var heading := rad_to_deg(atan2(f.x, -f.z))
+	heading_now = heading
 	var pitch := rad_to_deg(asin(clampf(f.y, -1, 1)))
 	# Top of the left (own ship) view, right of the sensor globe, clear of
 	# the ship title on the right of that view.
@@ -555,7 +641,7 @@ func _draw_compass(vs: Vector2) -> void:
 		x0 = Clarity.top_plate.end.x + 12.0
 		cx = x0 + w * 0.5
 	# Beside a target window, never under its edge (with TAB it is wide).
-	for win: Rect2 in Clarity.card_windows:
+	for win: Rect2 in _windows():
 		if win.position.y < y0 + 30.0 and win.position.x > x0 and win.position.x < x0 + w + 8.0:
 			w = win.position.x - 8.0 - x0
 			cx = x0 + w * 0.5
@@ -1030,10 +1116,20 @@ func _under_globe_room() -> float:
 	if map_mode != 0 and Clarity.under_globe_x < map_left:
 		right = map_left
 	# Nor over a target picture, which grows with Tab.
-	for win: Rect2 in Clarity.card_windows:
+	for win: Rect2 in _windows():
 		if win.position.x > global_position.x + Clarity.under_globe_x + 200.0 and not Clarity.walking:
 			right = minf(right, win.position.x - global_position.x)
 	return right - Clarity.under_globe_x - 14.0
+
+
+## The target windows, the one of a gun seat too, which is no card (28 Dec: with
+## TAB at a gun the line on how to win ran across it, and the compass under it).
+func _windows() -> Array[Rect2]:
+	var out: Array[Rect2] = Clarity.card_windows.duplicate()
+	var seat_win: Control = arena.controller._target_view if arena.controller != null else null
+	if seat_win != null and seat_win.is_visible_in_tree() and seat_win.modulate.a > 0.05:
+		out.append(seat_win.get_global_rect())
+	return out
 
 
 ## Where an open map (system or galaxy) begins on a screen this big.
@@ -1163,6 +1259,8 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 	var R: float = Gen.radius_of(sys)
 	var scale := size * 0.5 / (R * 1.08)
 	draw_rect(Rect2(centre - Vector2(size, size) * 0.5 - Vector2(8, 30), Vector2(size + 16, size + 46)), Color(0.02, 0.03, 0.06, 1.0 if area.size.x <= 0.0 else 0.97))   # no words shine through a map
+	if area.size.x <= 0.0 and map_only.is_empty():
+		PageWarn.page(Rect2(centre - Vector2(size, size) * 0.5 - Vector2(8, 30), Vector2(size + 16, size + 46)))
 	var title := "%s · %s   SYSTEM MAP" % [sys.name, galaxy.type_name(sys_id, team)]
 	if area.size.x > 0.0:
 		title = "NO CONTACTS IN SENSOR RANGE   ·   %s · %s" % [sys.name, galaxy.type_name(sys_id, team)]
@@ -1777,7 +1875,7 @@ func _draw_ships_on(sys_id: int, team: int, to_map: Callable, _scale: float) -> 
 				continue
 			var bw: float = _font.get_string_size(bn, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
 			draw_rect(Rect2(p + Vector2(20 + tm, -17), Vector2(bw + 6, 14)), Color(0.02, 0.03, 0.06, 0.85))
-			draw_string(_font, p + Vector2(23 + tm, -6), bn, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, col)
+			draw_string(_font, p + Vector2(23 + tm, -6), bn, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Clarity.ink(col))
 			_ml_used.append(Rect2(p.x + 21.0 + tm, p.y - 18.0, _font.get_string_size(bn, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 4.0, 15.0))
 			_ml_names.append(_ml_used[-1])
 			if not mine and s.count_alive("vault") > 0:
@@ -1785,7 +1883,7 @@ func _draw_ships_on(sys_id: int, team: int, to_map: Callable, _scale: float) -> 
 				var vn: String = "%s VAULT" % Clarity.TEAM_NAMES[s.team % 4]
 				var vw: float = _font.get_string_size(vn, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
 				draw_rect(Rect2(p + Vector2(20 + tm, 2), Vector2(vw + 6, 15)), Color(0.02, 0.03, 0.06, 0.85))
-				draw_string(_font, p + Vector2(23 + tm, 14), vn, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, col)
+				draw_string(_font, p + Vector2(23 + tm, 14), vn, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Clarity.ink(col))
 				_ml_used.append(Rect2(p.x + 21.0 + tm, p.y + 2.0, vw + 4.0, 15.0))
 				_ml_names.append(_ml_used[-1])
 			continue
@@ -1849,7 +1947,7 @@ func _draw_post_name(s: Node, p: Vector2, col: Color) -> void:
 	while _ml_used.any(func(b): return b.intersects(box)):
 		box.position.y -= 16.0
 	draw_rect(box, Color(0.02, 0.03, 0.06, 0.85))
-	draw_string(_font, box.position + Vector2(3, 12), name, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, col)
+	draw_string(_font, box.position + Vector2(3, 12), name, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Clarity.ink(col))
 	if hit:
 		draw_arc(p, 16.0, 0, TAU, 24, Clarity.AMBER, 2.5, true)
 		draw_string(_font, box.position + Vector2(11 + w, 12), "UNDER ATTACK", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Clarity.AMBER)
@@ -2036,13 +2134,13 @@ func _draw_cores_on(sys_id: int, team: int, to_map: Callable) -> void:
 			var box := Rect2(p + spot, Vector2(ww, TeamSign.SIDE))
 			draw_rect(box, Color(0.02, 0.03, 0.06, 0.85))
 			TeamSign.draw(self, box.position + Vector2.ONE * TeamSign.SIDE * 0.5, TeamSign.LEAST, int(t))
-			draw_string(_font, box.position + Vector2(TeamSign.ROOM, 18), word, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Clarity.glow(int(t)))
+			draw_string(_font, box.position + Vector2(TeamSign.ROOM, 18), word, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Clarity.ink(Clarity.glow(int(t))))
 			_ml_used.append(box)
 			continue
 		var x := TeamSign.ROOM + 23.0
 		var cw: float = _font.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
 		draw_rect(Rect2(p + Vector2(x - 3.0, 2), Vector2(cw + 6, 15)), Color(0.02, 0.03, 0.06, 0.85))
-		draw_string(_font, p + Vector2(x, 14), word, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Clarity.glow(int(t)))
+		draw_string(_font, p + Vector2(x, 14), word, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Clarity.ink(Clarity.glow(int(t))))
 		_ml_used.append(Rect2(p.x + x - 2.0, p.y + 2.0, cw + 4.0, 15.0))
 
 
@@ -2878,6 +2976,7 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 	var fit := map_fit(_font, vs)
 	var size := fit.x
 	draw_rect(Rect2(centre - Vector2(size, size) * 0.5 - Vector2(8, 30), Vector2(size + 16, 30 + size + fit.y)), Color(0.02, 0.03, 0.06))
+	PageWarn.page(Rect2(centre - Vector2(size, size) * 0.5 - Vector2(8, 30), Vector2(size + 16, 30 + size + fit.y)))
 	_map_x = Vector2(centre.x - size * 0.5 - 2.0, centre.x + size * 0.5 + 2.0)
 	_text_c(centre + Vector2(0, -size * 0.5 - 10), "GALAXY  (light-years; M: close)", 16, Color(0.85, 0.9, 1.0))
 	var span := 1.0
@@ -2976,7 +3075,7 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 				seen[st] = int(seen.get(st, 0)) + 1
 		var y := -4.0
 		if mine > 0:
-			draw_string(_font, p + Vector2(-4, y + 9), "%d" % mine, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Clarity.glow(team))
+			draw_string(_font, p + Vector2(-4, y + 9), "%d" % mine, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Clarity.ink(Clarity.glow(team)))
 		# Others by their shape, not in red: with four teams that says nothing.
 		var row := 0
 		for st: int in seen:
@@ -3062,7 +3161,7 @@ func show_end() -> void:
 	title.text = end_title(w, mine, is_out)
 	end_said = [title.text]
 	title.add_theme_font_size_override("font_size", 44)
-	title.add_theme_color_override("font_color", Color.WHITE if w < 0 or is_out or w == mine else Clarity.glow(w))   # about you: white, the frame has the colour
+	title.add_theme_color_override("font_color", Color.WHITE if w < 0 or is_out or w == mine else Clarity.ink(Clarity.glow(w)))   # about you: white, the frame has the colour
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(title)
 	if w >= 0:
@@ -3074,7 +3173,7 @@ func show_end() -> void:
 			l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			l.add_theme_font_size_override("font_size", 28 if is_out and k == 1 else 20)
 			if is_out and k == 1:
-				l.add_theme_color_override("font_color", Clarity.glow(w))
+				l.add_theme_color_override("font_color", Clarity.ink(Clarity.glow(w)))
 			box.add_child(l)
 			end_said.append(l.text)
 	var sub := Label.new()
@@ -3098,7 +3197,7 @@ func show_end() -> void:
 			var l := Label.new()
 			l.text = str(row[k])
 			if k == 0:
-				l.add_theme_color_override("font_color", Clarity.glow(t))
+				l.add_theme_color_override("font_color", Clarity.ink(Clarity.glow(t)))
 			grid.add_child(l)
 	var lesson: bool = arena.controller.in_lesson()
 	if not lesson:   # FIRST MATCH's galaxy is nothing to keep

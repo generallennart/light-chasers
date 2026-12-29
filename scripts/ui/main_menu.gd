@@ -987,14 +987,14 @@ func _refresh_fleet() -> void:
 	# The picker never pretends (vision): with a game on the network,
 	# SKIRMISH joins it, and the host's ships are the fleet.
 	if galaxy:
-		_net_note.text = "Galaxy match found: SKIRMISH joins it. Your own ships print at its shipyard (Y)."
+		_net_note.text = "Galaxy match found: GALAXY MATCH or SKIRMISH joins it. Your own ships print at its shipyard (Y)."
 	elif net:
 		var mine := str(Net.settings.get("my_ship", ""))
 		var what := "You bring %s: it joins your team's fleet and you fly it." % mine
 		if not Net.bring_own:
 			what = ("You crew your team's ship. %s is offered to the host, who may pick it for you." % mine) if not DesignLib.is_preset(mine) \
 				else "You crew your team's ship (the host picks the ships). Tick Bring my own ship to fly %s." % mine
-		_net_note.text = "Network game found: SKIRMISH joins it. " + what
+		_net_note.text = "Network game found: SKIRMISH or GALAXY MATCH joins it. " + what
 
 
 func _refresh_games(games: Array) -> void:
@@ -1093,6 +1093,8 @@ func show_notice(t: String) -> void:
 
 func _set_status(t: String) -> void:
 	_status.text = t
+	if t != "":
+		show_notice(t)   # the line itself is below the fold in a small window (QA, 28 Dec)
 
 
 func _set_buttons(enabled: bool) -> void:

@@ -509,7 +509,9 @@ func _collect() -> void:
 			var job: Dictionary = arena.avatar_job(p) if arena.has_method("avatar_job") else {}
 			if p == me_id and controller.has_method("my_job"):
 				job = controller.my_job()
-			if not job.is_empty():
+			if job.get("kind", "") == BoarderNeeds.KIND:
+				e["way"] = "AT THE POD"
+			elif not job.is_empty():
 				e.job = str(job.get("label", ""))
 				e.kind = str(job.get("kind", ""))
 			elif e.carry > 0:
@@ -517,7 +519,8 @@ func _collect() -> void:
 			# A friend on the way to a fire says so: two got up for one fire,
 			# or neither did (film, 25 Dec).
 			if job.is_empty() and p != me_id and not foe and not foreign and local != null and BotBoard.person(c):
-				e["way"] = _doing.words(p, s, Interior.tile_of(local), e.carry > 0, Defs.game_time())
+				e["foot"] = e.carry > 0 or s.seats().any(func(q: String) -> bool: return _seat_room(q) == e.where.trim_suffix(" ROOM"))
+				e["way"] = _doing.words(p, s, Interior.tile_of(local), e.carry > 0, Defs.game_time(), CrewDoing.told(arena, s, controller._crew_overlay, me, p) if s.team == me.get("team", -1) else [])
 		var robot: bool = not BotBoard.person(c)
 		if robot:
 			e["robot"] = true
@@ -743,7 +746,7 @@ func _note_fight(groups: Dictionary, foreign: bool) -> void:
 	var row := func(t: Vector3i) -> String:
 		for i in _tile_parts(t):
 			var key := _group_key(i)
-			if groups.has(key) and i in groups[key].parts:
+			if groups.has(key) and i in groups[key].get("parts", []):
 				return key
 		return "hull"
 	for d in RoomAlarm.doors(arena, _ship, _doors):
@@ -861,6 +864,23 @@ func _why_off(i: int) -> String:
 	return HelmLines.short_of(_ship, i) if there else "NO CREW"
 
 
+## What is wrong at part m of the ship shown here, one word, the first in the
+## row's own order: for its name beside your ship (vision, 28 Dec: POWER CORE
+## stood there while it burned). "" = only damaged.
+func part_word(ship: Node, m: int) -> String:
+	if ship != _ship:
+		return ""
+	for g: Dictionary in _sys:
+		if m in g.parts:
+			match int(g.state):
+				4:
+					return "FIRE"
+				3:
+					return "BREACH"
+			break
+	return "BROKEN" if not ship.ghost[m] and ship.hp[m] <= 0.0 else ""
+
+
 ## One form for every kind of trouble, in front of the name: "FIRE: BRIDGE",
 ## "BREACH: CORRIDORS", "BROKEN: GUN 2", "EMPTY: THRUSTERS", "NO CREW: GUN 4".
 func _trouble_word(g: Dictionary) -> String:
@@ -971,8 +991,11 @@ static func room_line(runs: int, idle: int) -> String:
 ## Four and more empty gun stations without any trouble: "GUNS 2 TO 5: NO ONE".
 func _folded(rows: Array) -> Array:
 	var quiet := rows.filter(func(g): return g.has("empty") and g.word == "" and int(g.state) <= 1)
-	if quiet.size() < FOLD:
+	if quiet.is_empty() or rows.filter(func(g): return g.has("empty")).size() < FOLD:
 		return rows
+	for g: Dictionary in rows:
+		if g.has("empty") and not g in quiet:
+			g["risen"] = true   # its trouble stands with the alarms, the rows stay as they are
 	var one: Dictionary = quiet[0].duplicate()
 	one["fold"] = quiet.map(func(g): return g.name)
 	one.name = "GUNS " + numbers(one.fold)
@@ -1029,7 +1052,7 @@ static func station_words(line: Dictionary, clone: bool) -> String:
 
 
 func _is_core(g: Dictionary) -> bool:
-	return g.has("seat") or g.key in MAIN or str(g.key).begins_with("gun")
+	return not g.has("risen") and (g.has("seat") or g.key in MAIN or str(g.key).begins_with("gun"))
 
 
 func _row_tag(g: Dictionary) -> String:
@@ -1087,10 +1110,16 @@ func _layout() -> void:
 func _layout_in(vs: Vector2) -> void:
 	_foot = _foot_line()
 	_keys = _key_row()
+	_ask = _ask_rows()
 	_line_chips = false
 	_more = 0
+	_tight = false
 	var room := bar_room(vs, _scale)
+	_alarm_places()
 	var h := _place(0)
+	if h > room:
+		_tight = true
+		h = _place(0)
 	if h > room and _crew.size() + _bots.size() + _drones.size() > 0:
 		_line_chips = true
 		var none := _place(-1)
@@ -1098,6 +1127,46 @@ func _layout_in(vs: Vector2) -> void:
 	_base = Vector2(BAR_W, h)
 	size = _base * _scale
 	position = Vector2(16.0, vs.y - size.y - 12.0)
+
+
+## What already stands never moves for an alarm (vision, 28 Dec: the whole bar went
+## up, 3.1 % of the picture in one frame). The bar stands on the screen's lower edge,
+## so alarms come on top of it, two to a line, and each keeps its place while it
+## lasts. The system's small icon stays in its line too. Only where the bar would
+## reach the globe that way (_tight) all rows stand packed, alarms after the others.
+var _tight := false
+var _places := {}        # key -> its place among the alarms, from below
+var _places_of := 0      # the ship they belong to
+var _wide := {}          # core rows that once needed the whole width keep it
+var _top := PAD          # where the bar's own first line starts, under the alarms
+
+func _alarm_places() -> void:
+	if _places_of != _ship.get_instance_id():
+		_places_of = _ship.get_instance_id()
+		_places.clear()
+		_wide.clear()
+	var now := {}
+	for g: Dictionary in _sys:
+		if _is_main(g) and not _is_core(g):
+			now[g.key] = _row_need(g) > SYS_W or bool(g.get("clone", false))
+	for k in _places.keys():
+		if not now.has(k):
+			_places.erase(k)
+	var taken := {}
+	for k in _places:
+		taken[_places[k]] = true
+		if now[k]:
+			taken[_places[k] + 1] = true
+	for k in now:
+		if _places.has(k):
+			continue
+		var at := 0
+		while taken.has(at) or now[k] and (at % 2 == 1 or taken.has(at + 1)):
+			at += 1
+		_places[k] = at
+		taken[at] = true
+		if now[k]:
+			taken[at + 1] = true
 
 
 ## Height the bar may take, in its own pixels.
@@ -1153,13 +1222,25 @@ func _place(line_rows: int) -> float:
 	_rects = []
 	var full := BAR_W - PAD * 2.0
 	var y := PAD
+	if _foot != "":
+		y += 16.0 * _foot.split("\n").size()
+	var lines := 0
+	for k in _places if not _tight else []:
+		lines = maxi(lines, _places[k] / 2 + 1)
+	for i in _sys.size():
+		if not _tight and _places.has(_sys[i].key) and _is_main(_sys[i]) and not _is_core(_sys[i]):
+			var at: int = _places[_sys[i].key]
+			var need: bool = _row_need(_sys[i]) > SYS_W or bool(_sys[i].get("clone", false))
+			_rects.append([Rect2(PAD + (at % 2) * (SYS_W + GAP), y + (lines - 1 - at / 2) * (SYS_H + GAP), full if need else SYS_W, SYS_H), "sys", i, "alarm"])
+	y += lines * (SYS_H + GAP)
+	_top = y
 	# The keys that are always yours here, as caps on the bar's top line
 	# (they were a floating seat line mid-left; vision batch 3 B).
 	if not _keys.is_empty():
 		y += KEYS_H
 	var anyone: bool = _crew.size() + _bots.size() + _drones.size() > 0
 	if line_rows != 0 and anyone:
-		y += HEAD_H + 4.0
+		y += _head_h() + 4.0
 		if line_rows > 0:
 			var slots := line_rows * 2
 			var bots := mini(1, _bots.size())
@@ -1183,7 +1264,7 @@ func _place(line_rows: int) -> float:
 		y += 4.0
 	elif line_rows == 0 and anyone:
 		var x := PAD
-		y += HEAD_H
+		y += _head_h()
 		for i in _crew.size():
 			if x + CREW_W > BAR_W - PAD + 1.0 and x > PAD:
 				x = PAD
@@ -1232,15 +1313,18 @@ func _place(line_rows: int) -> float:
 			if _is_core(_sys[i]):
 				order.append(i)
 		for i in _sys.size():
-			if not _is_core(_sys[i]):
-				if _is_main(_sys[i]):
-					order.append(i)   # promoted by trouble: after the fixed rows, so those never move
-				else:
-					minis.append(i)
+			if _is_core(_sys[i]):
+				continue
+			if _tight and _is_main(_sys[i]):
+				order.append(i)
+			elif not _is_main(_sys[i]) or not _sys[i].has("door") and not _sys[i].has("risen") and str(_sys[i].get("icon", "")) != "":
+				minis.append(i)
 		for i in order:
 			var g: Dictionary = _sys[i]
 			# A clone cockpit has two things to say on one line, always.
-			var wide: bool = _row_need(g) > SYS_W or bool(g.get("clone", false))
+			var wide: bool = _row_need(g) > SYS_W or bool(g.get("clone", false)) or _wide.has(g.key)
+			if wide:
+				_wide[g.key] = true
 			if open and (wide or x + SYS_W > BAR_W - PAD + 1.0):
 				x = PAD
 				y += SYS_H + GAP
@@ -1264,8 +1348,6 @@ func _place(line_rows: int) -> float:
 			x += MINI + GAP
 		if not minis.is_empty():
 			y += MINI + GAP
-	if _foot != "":
-		y += 16.0 * _foot.split("\n").size()
 	return y + PAD - GAP
 
 
@@ -1303,7 +1385,7 @@ func _needs_hands() -> bool:
 func _draw_keys() -> void:
 	var f := ThemeDB.fallback_font
 	var x := PAD
-	var y := PAD
+	var y := _top
 	for kc in _keys:
 		var cw: float = maxf(16.0, f.get_string_size(kc[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x + 10.0)
 		var cr := Rect2(x, y, cw, 14.0)
@@ -1406,7 +1488,7 @@ func _ramp(f: float) -> Color:
 func _txt(p: Vector2, s: String, sz: int, col: Color, w := -1.0) -> void:
 	var f := ThemeDB.fallback_font
 	draw_string_outline(f, p, s, HORIZONTAL_ALIGNMENT_LEFT, w, sz, 3, Color(0, 0, 0, 0.9))
-	draw_string(f, p, s, HORIZONTAL_ALIGNMENT_LEFT, w, sz, col)
+	draw_string(f, p, s, HORIZONTAL_ALIGNMENT_LEFT, w, sz, Clarity.ink(col))
 
 
 ## The room a name needs at least: twelve letters of it (vision). Marks beside
@@ -1425,6 +1507,47 @@ func _fit(s: String, sz: int, w: float) -> String:
 	while s.length() > 2 and f.get_string_size(s + "…", HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x > w:
 		s = s.left(s.length() - 1)
 	return s.strip_edges() + "…"
+
+
+## CREW ABOARD, or while somebody waits at the pod for what your seat can do: their
+## name, the pod's sign and the request, over their chip (BoarderNeeds), as large as
+## the chip's own name. Whose ship it is about, if not your target, has its own row.
+const ASK_SIZE := 14
+const ASK_ROW := 17.0
+var asked_drawn := ""   # guard: the request as it stands there
+var _ask := []          # its rows, [] = none
+func _ask_rows() -> Array:
+	var me: Dictionary = controller.my()
+	if _ship.team != me.get("team", -1) or int(me.get("ship", 0)) != _ship.ship_id:
+		return []
+	var id: int = controller.multiplayer.get_unique_id()
+	var what := BoarderNeeds.words(arena, _ship, str(me.get("seat", "")), id)
+	if what == "":
+		return []
+	var a := BoarderNeeds.asked(arena, _ship, id)
+	var rows := ["%s · %s" % [_fit(str(Net.players.get(a.peer, "Crew")).to_upper(), ASK_SIZE, 62.0), what]]
+	if a.foe.ship_id != _ship.target_id:
+		rows.append("on " + Sides.named(a.foe))
+	return rows
+
+
+func _head_h() -> float:
+	return HEAD_H if _ask.is_empty() else ASK_ROW * _ask.size() + 5.0
+
+
+func _crew_head(y: float) -> void:
+	asked_drawn = ", ".join(_ask)
+	if _ask.is_empty():
+		_txt(Vector2(PAD, y - 4.0), "CREW ABOARD", 10, Color(1, 1, 1, 0.8))
+		return
+	var top := y - ASK_ROW * _ask.size() - 1.0
+	var sign_mid := Vector2(PAD + 8.0, top + ASK_ROW * 0.5 - 1.0)
+	if BoarderNeeds.SHOOT in _ask[0]:   # the sign the parts themselves wear
+		BoarderNeeds.shoot_at(self, sign_mid, 2.5, 6.5)
+	else:
+		BoarderNeeds.sign_at(self, sign_mid, 7.0)
+	for k in _ask.size():
+		_txt(Vector2(PAD + 21.0, top + 13.0 + ASK_ROW * k), _fit(_ask[k], ASK_SIZE, _base.x - PAD * 2.0 - 21.0), ASK_SIZE, Color.WHITE)
 
 
 func _icon(name: String, r: Rect2, col: Color) -> void:
@@ -1456,11 +1579,11 @@ func _draw() -> void:
 	for r in _rects:
 		if r[1] != "sys" and crew_y < 0.0:
 			crew_y = (r[0] as Rect2).position.y
-		if r[1] == "sys" and sys_y < 0.0:
+		if r[1] == "sys" and sys_y < 0.0 and r.size() == 3:
 			sys_y = (r[0] as Rect2).position.y
 	var f := ThemeDB.fallback_font
 	if crew_y >= 0.0:
-		_txt(Vector2(PAD, crew_y - 4.0), "CREW ABOARD", 10, Color(1, 1, 1, 0.8))
+		_crew_head(crew_y)
 	if sys_y >= 0.0:
 		if foreign:
 			# Not yours: said at once, in the enemy's colour.
@@ -1501,7 +1624,7 @@ func _draw() -> void:
 	# A new trouble: one soft pulse of its row, once (a pale ring that opens
 	# and fades over the neighbours; small and slow, it passes the flash check).
 	for r in _rects:
-		if str(r[1]) == "sys":
+		if str(r[1]) == "sys" and (r[0] as Rect2).size.x >= SYS_W:
 			var g: Dictionary = _sys[r[2]]
 			var age: float = now - float(_since.get(g.key, -100.0))
 			if age < 1.4 and int(g.state) >= 2:
@@ -1513,7 +1636,7 @@ func _draw() -> void:
 	# A dense shell came through whole armour: said on the room that took it, over
 	# its name for a moment. Its icon and what is left of it stay readable.
 	for r in _rects:
-		if str(r[1]) == "sys" and FabGear.shows_through(_ship, _sys[r[2]].parts):
+		if str(r[1]) == "sys" and (r[0] as Rect2).size.x >= SYS_W and FabGear.shows_through(_ship, _sys[r[2]].parts):
 			var rr: Rect2 = r[0]
 			var tw := f.get_string_size(FabGear.THROUGH, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
 			var tag := Rect2(rr.position.x + 26.0, rr.position.y + 1.0, tw + 8.0, 15.0)
@@ -1527,7 +1650,7 @@ func _draw() -> void:
 		for k in fl.size():
 			# A thing to do has its key in a cap (vision, 24 Dec).
 			var fx := PAD
-			var fy: float = _base.y - PAD - 1.0 - 16.0 * (fl.size() - 1 - k)
+			var fy: float = PAD + 11.0 + 16.0 * k
 			for r: Array in controller.cap_runs(fl[k]):
 				var rw := ThemeDB.fallback_font.get_string_size(r[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
 				if r[1]:
@@ -2054,7 +2177,8 @@ func _draw_crew(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
 	var lc := Color(0.75, 0.86, 1.0) if float(e.get("air", 99.0)) > Outside.LOW else Outside.AMBER
 	if e.foe:
 		lc = Color.WHITE
-	if e.job != "" and e.seat == "":
+	var loaded: bool = e.get("foot", false) and e.carry > 0 and not e.kind in ["fire", "breach", "repair", "fix"]
+	if e.job != "" and e.seat == "" and not loaded:
 		# R jobs say one short word (vision: nothing cut at 1280x720).
 		var word: String = job_word(e.kind, e.job, e.job.to_lower())
 		low = "%s · %s" % [where, word]
@@ -2066,6 +2190,11 @@ func _draw_crew(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
 		if e.kind == "fire" and not e.foe:
 			low = word   # the fire stands in its own row: the job alone
 		lc = WARN if e.kind in ["fire", "breach", "repair", "fix"] else lc
+	# On foot in a room with a seat a friend read like the one who sits there.
+	elif e.get("foot", false):
+		low = "HAS A BATTERY" if loaded else "%s · on foot" % where.trim_suffix(" ROOM")
+		if f.get_string_size(low, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x > tw2:
+			low = "on foot"
 	if e.get("way", "") != "":
 		low = e.way
 		lc = Color.WHITE
@@ -2257,6 +2386,41 @@ func _supply_count(g: Dictionary, what: String) -> Array:
 	return out
 
 
+## What a fallen control room takes with it, and what the enemy finds behind it
+## (vision, 28 Dec: a note, no plate). Doors: only with no other such room standing.
+static func fallen_room(s: Node) -> Array[String]:
+	var out: Array[String] = []
+	var rooms := range(s.types.size()).filter(func(i: int) -> bool: return "doors" in Defs.MODULES[s.types[i]].get("controls", []))
+	if rooms.is_empty() or not rooms.any(func(i: int) -> bool: return s.hp[i] <= 0.0):
+		return out
+	if rooms.all(func(i: int) -> bool: return s.hp[i] <= 0.0):
+		out.append("Doors can no longer be locked from afar")
+	for i: int in rooms:
+		if s.hp[i] <= 0.0 and brain_behind(s, i):
+			out.append("The %s is next behind it" % Clarity.brain_word(s).to_lower())
+			break
+	return out
+
+
+## Going aft from part i, is the first part that still stands the cockpit?
+static func brain_behind(s: Node, i: int) -> bool:
+	var at := {}
+	var stern := -999
+	for k in s.types.size():
+		for c: Vector3i in s.cells_of(k):
+			stern = maxi(stern, c.z)
+			if s.hp[k] > 0.0:
+				at[c] = k
+	for c: Vector3i in s.cells_of(i):
+		for z in range(c.z + 1, stern + 1):
+			var k: int = at.get(Vector3i(c.x, c.y, z), -1)
+			if k >= 0:
+				if Defs.family(s.types[k]) in Defs.BRAINS or s.types[k] in Defs.BRAINS:
+					return true
+				break
+	return false
+
+
 func _sys_lines(g: Dictionary) -> Array:
 	var out := []   # [text, colour]
 	var n: int = g.parts.size()
@@ -2301,6 +2465,8 @@ func _sys_lines(g: Dictionary) -> Array:
 				out.append([Keybinds.fmt("%s %s: walk to it, {man} takes it") % [g.by, g.idle], WARN])
 			else:
 				out.append(["%s is at this station" % g.by, Color(1, 1, 1, 0.8)])
+		elif g.broken > 0 and g.broken + g.gone >= n:
+			pass   # one order: BROKEN, below, says where to go and what to hold
 		else:
 			out.append([Keybinds.fmt("NO ONE here: walk to it, {man} to man it"), WARN])
 			if g.key == "control" and not g.get("could", []).is_empty():
@@ -2344,6 +2510,9 @@ func _sys_lines(g: Dictionary) -> Array:
 		out.append(["HULL BREACH: go there, hold %s" % fix, WARN])
 	if g.broken > 0:
 		out.append(["%d of %d BROKEN: go there, hold %s" % [g.broken, n, fix] if n > 1 else "BROKEN: go there, hold %s" % fix, WARN])
+	if g.get("key", "") == "control":
+		for l in fallen_room(_ship):
+			out.append([l, WARN if l.begins_with("The") else Color(1, 1, 1, 0.8)])
 	if int(g.get("probes", 0)) > 0:
 		out.append(["ENEMY PROBE on it: go there, hold %s to tear it off" % fix, WARN])
 	if g.get("hot", false):
@@ -2512,6 +2681,34 @@ func _crew_lines(e: Dictionary) -> Array:
 	return out
 
 
+const OWN_GAP := 12.0     # px a note keeps from your own ship
+var _tip_of := ""         # the row whose note this is
+var _tip_wrap := 0.0      # px its lines break at, 0 = as long as they are
+var tip_said := []        # guard: the note's lines
+
+
+func _seated() -> bool:
+	var me: Dictionary = controller.my()
+	return me.get("seat", "") != "" and me.get("walk", 0) == 0 and Clarity.own_ship_rect.size.x > 0.0
+
+
+const GO_ON := "    "     # a broken line goes on further in: not a new fact
+
+## `text` in lines no wider than `wide`, broken between words.
+static func broken_lines(text: String, f: Font, fs: int, wide: float) -> Array[String]:
+	var out: Array[String] = []
+	var line := ""
+	for word in text.split(" ", false):
+		var more := word if line == "" else line + " " + word
+		if line != "" and f.get_string_size(more, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > wide:
+			out.append(line)
+			line = GO_ON + word
+		else:
+			line = more
+	out.append(line)
+	return out
+
+
 func _draw_tip() -> void:
 	_tip_rect = Rect2()
 	if _ship == null or not visible:
@@ -2557,6 +2754,27 @@ func _draw_tip() -> void:
 	var w := f.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, ts).x + (sign + 6.0 if race != "" else 0.0)
 	for l in lines:
 		w = maxf(w, f.get_string_size(l[0], HORIZONTAL_ALIGNMENT_LEFT, -1, ls).x)
+	# A clear gap to your own ship: where the note would reach it, its lines break.
+	var here := "%s%d" % [_hover_kind, _hover_i]
+	if here != _tip_of:
+		_tip_of = here
+		_tip_wrap = 0.0
+	var own := Clarity.own_ship_rect if _seated() else Rect2()
+	var room := own.position.x - OWN_GAP - 3.0 - (position.x + size.x + 8.0) - 20.0
+	if own.size.x <= 0.0 or room < 150.0 * _scale or room > w + 30.0 or _tip_wrap == 0.0 and room >= w:
+		_tip_wrap = 0.0
+	elif _tip_wrap == 0.0 or _tip_wrap > room or _tip_wrap < room - 40.0:   # (it does not break anew with every sway of the ship)
+		_tip_wrap = room - 8.0
+	if _tip_wrap > 0.0:
+		var cut := []
+		for l in lines:
+			for part in broken_lines(str(l[0]), f, ls, _tip_wrap):
+				cut.append([part, l[1]])
+		lines = cut
+		w = f.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, ts).x + (sign + 6.0 if race != "" else 0.0)
+		for l in lines:
+			w = maxf(w, f.get_string_size(l[0], HORIZONTAL_ALIGNMENT_LEFT, -1, ls).x)
+	tip_said = lines.map(func(l: Array) -> String: return l[0])
 	var lh := ls + 5.0
 	var low := 9.0 if race != "" else 0.0
 	var sz := Vector2(w + 20.0, ts + low + 12.0 + lines.size() * lh + 6.0)
@@ -2576,9 +2794,8 @@ func _draw_tip() -> void:
 	# your own ship, not the target.
 	var hard: Array[Rect2] = []
 	var soft: Array[Rect2] = []
-	var me: Dictionary = controller.my()
-	if me.get("seat", "") != "" and me.get("walk", 0) == 0 and Clarity.own_ship_rect.size.x > 0.0:
-		soft.append(Clarity.own_ship_rect)
+	if own.size.x > 0.0:
+		soft.append(own.grow(OWN_GAP))
 	if Clarity.bracket_now().size.x > 0.0:
 		hard.append(Clarity.bracket_now().grow(4.0))
 	if Engine.get_process_frames() - Clarity.target_frame <= 2 and Clarity.target_label_rect.size.x > 0.0:

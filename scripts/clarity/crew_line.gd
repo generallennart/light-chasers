@@ -4,7 +4,7 @@ extends RefCounted
 ## where it goes (vision 24 Dec, specs/crew-line-plan.md; a whole match as crew
 ## said neither). It stands on the ship bar over the ship's name, in a match with
 ## bases only. One state at a time, the first that is true:
-##   jump, fight, dock, ready, mine, goal (only while a bot flies), here.
+##   jump, fight, dock, ready, docked, mine, goal (only while a bot flies), here.
 ## Under a person it says only what is certain, never what they may intend.
 ## The host looks twice a second and tells the people aboard their own side's
 ## ship; the words are made on each screen.
@@ -76,11 +76,15 @@ static func state(arena: Node, s: Node) -> Array:
 		var runs := []
 		for k in ["mend", "unload", "arm"]:
 			runs.append(int(econ.time - float(did.get(k, -100.0)) < WORKED))
+		var share := mending(health(s))
+		if share < 0:
+			runs[0] = 0   # whole: ready, not "repairing"
 		var short: String = str(did.get("short", "")) if econ.time - float(did.get("short_t", -100.0)) < WORKED else ""
 		if runs.max() > 0 or short != "":
-			return ["dock", snappedi(roundi(100.0 * health(s)), 5) if runs[0] else -1, runs[1], runs[2], short]
+			return ["dock", share if runs[0] else -1, runs[1], runs[2], short]
 		if econ.time - float(did.get("last", -100.0)) < READY or econ.time - float(did.get("came", -100.0)) < READY:
 			return ["ready"]
+		return ["docked"]   # as long as the dock holds it: home pay runs, the yard is open (it read "IN CORNIMOR")
 	var shop: int = econ.merchants.docked(s) if econ.get("merchants") else -1
 	if shop >= 0:
 		return ["shop", shop]
@@ -129,9 +133,10 @@ static func boarded(arena: Node, s: Node) -> bool:
 ## "TARGET Ranger" stood over the own ship).
 static func outside_title(arena: Node, s: Node) -> Array:
 	var on := foe(arena, s)
+	var yours: String = "YOUR " + s.mark_name().to_upper() if s.design.get("base", false) else YOURS   # an Outpost is no ship
 	if on != null:
-		return ["%s · target %s" % [YOURS, called(on)], ", " + Clarity.metres(gap(s, on))]
-	return [YOURS + " · FIGHT" if s.battle_left > Defs.REBUILD_CALM_SECS - HIT or boarded(arena, s) else YOURS, ""]
+		return ["%s · target %s" % [yours, called(on)], ", " + Clarity.metres(gap(s, on))]
+	return [yours + " · FIGHT" if s.battle_left > Defs.REBUILD_CALM_SECS - HIT or boarded(arena, s) else yours, ""]
 
 
 static func called(on: Node) -> String:
@@ -154,6 +159,11 @@ static var _gap := [0, 0, 0, 0.0]
 static func jump_secs(arena: Node, s: Node) -> int:
 	var news: Array = arena.crew_line
 	return int(news[1][2]) if not news.is_empty() and news[0] == s.ship_id and news[1][0] == "jump" else -1
+
+
+## Per cent for "repairing", in steps of five; -1 = whole. Never "repairing 100 %".
+static func mending(whole: float) -> int:
+	return -1 if whole >= 0.9999 else mini(95, snappedi(roundi(100.0 * whole), 5))
 
 
 ## The ship's health with what it lost, 0..1.
@@ -195,6 +205,8 @@ static func words(arena: Node, s: Node) -> Array:
 			return ["DOCKED · " + str(at[int(l[1])][0]) if int(l[1]) < at.size() else "DOCKED", false]
 		"ready":
 			return ["DOCKED · ready", false]
+		"docked":
+			return ["DOCKED", false]
 		"mine":
 			var room := ""
 			if Storage.current != null:
