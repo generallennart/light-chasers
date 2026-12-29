@@ -1,5 +1,5 @@
 extends "res://scripts/dev/lock_shots.gd"
-## A mining ship's pilot sees N with the state it is in, and HOLD FULL without
+## A mining ship's pilot sees N with what a press does, and HOLD FULL without
 ## Tab (specs/hud-doors-shots-hold-xp-plan.md, 3). Needs a display (xvfb):
 ##   --offline --galaxy --seed=5 --pirates=0 --no-bot-teams --no-loading --miner-guard[=DIR]
 
@@ -20,7 +20,7 @@ func _ready() -> void:
 
 
 func _snap(what: String) -> void:
-	await _view.still("" if _dir == "" else "%s/%s_%d.png" % [_dir, what, _size.x])
+	await _view.still("" if _dir == "" else "%s/%s_%d.png" % [_dir, what, get_window().size.x])
 
 
 func _run() -> void:
@@ -29,13 +29,14 @@ func _run() -> void:
 	var dart: Node = arena.ships.get(c.ship)
 	var id: int = arena.spawn_ship_at(c.team, "Gleaner", DesignLib.get_design("Gleaner"), dart.global_position + Vector3(0, 400, 0), 0.0, int(dart.system))
 	await _wait(0.5)
+	var no_laser := await _without_laser(dart)
 	arena._put_in_seat(1, id, "helm")
 	arena._sync_crew.rpc(arena.crew)
 	await _wait(1.0)
 	c = arena.crew[1]
 	_me = arena.ships.get(id)
 	hud = arena.controller._pilot_hud
-	var bad := "" if _me != null and c.seat == "helm" else "not at the helm (%s)" % c
+	var bad := no_laser if _me != null and c.seat == "helm" else "not at the helm (%s)" % c
 	for size: Vector2i in SIZES:
 		if bad == "":
 			_size = size
@@ -48,15 +49,50 @@ func _run() -> void:
 	get_tree().quit(0 if bad == "" else 1)
 
 
+## N at the helm of a ship without a mining laser says so and switches nothing.
+func _without_laser(ship: Node) -> String:
+	arena._put_in_seat(1, ship.ship_id, "helm")
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(1.0)
+	var said := []
+	var hear := func(text: String) -> void: said.append(text)
+	arena.controller.said.connect(hear)
+	var e := InputEventKey.new()
+	e.keycode = KEY_N
+	e.physical_keycode = KEY_N
+	e.pressed = true
+	Input.parse_input_event(e)
+	await _wait(0.6)
+	arena.controller.said.disconnect(hear)
+	await _snap("no_laser")
+	e = e.duplicate()
+	e.pressed = false
+	Input.parse_input_event(e)
+	arena.economy.toggle_mining(ship.ship_id)
+	if ship.types.has("mining"):
+		return "the first ship has a mining laser: this part tests nothing"
+	if not said.any(func(t): return t.begins_with("NO MINING LASER")):
+		return "N without a mining laser: %s" % [said]
+	return "N switches a laser the ship hasn't got" if arena.economy.mining_off.has(ship.ship_id) else ""
+
+
 func _miner() -> String:
 	var econ: Node = arena.economy
 	Clarity.hint_t = 0.0
 	if hud._miner != [true, false]:
 		return "laser on, hold empty: the row knows %s (%s: %s)" % [hud._miner, _me.design.name, econ.view.snap.get("ships", {}).get(_me.ship_id)]
+	await _snap("laser_on")
+	if hud.miner_said != ["N", "switch mining off"]:
+		return "the laser is on, and N says %s" % [hud.miner_said]
+	var more: float = maxf(0.0, hud._row_parts([hud.MINER_ALONE], 14)[1] - hud._row_parts([hud.MINER_WIDE], 14)[1])   # nobody at it: the widest words
+	if hud.miner_end + more > hud.get_viewport_rect().size.x - 4.0:
+		return "N's words end at %.0f of %.0f" % [hud.miner_end + more, hud.get_viewport_rect().size.x]
+	print("MINER N's plate ends at %.0f, with nobody at the laser at %.0f, of %.0f" % [hud.miner_end, hud.miner_end + more, hud.get_viewport_rect().size.x])
 	econ.toggle_mining(_me.ship_id)
 	await _wait(0.6)
-	if hud._miner != [false, false]:
-		return "laser off: the row knows %s" % [hud._miner]
+	await _snap("laser_off")
+	if hud._miner != [false, false] or hud.miner_said != ["N", "switch mining on"]:
+		return "laser off: the row knows %s and says %s" % [hud._miner, hud.miner_said]
 	econ.toggle_mining(_me.ship_id)
 	# Every square in use, and a pickup refused.
 	econ.store().put(_me, "ferrite_ore", 1e6)

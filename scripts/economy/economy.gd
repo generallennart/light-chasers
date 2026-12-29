@@ -479,8 +479,8 @@ func toggle_mining(ship_id: int) -> void:
 	if peer == 0:
 		peer = 1
 	var c = arena.crew.get(peer)
-	if c == null or c.ship != ship_id or c.seat != "helm":
-		return
+	if c == null or c.ship != ship_id or c.seat != "helm" or not arena.ships.has(ship_id) or not arena.ships[ship_id].types.has("mining"):
+		return   # without a laser it switched all the same, and the miner a ship became at the dock had its laser off
 	if mining_off.has(ship_id):
 		mining_off.erase(ship_id)
 	else:

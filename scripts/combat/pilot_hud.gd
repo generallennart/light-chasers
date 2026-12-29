@@ -399,13 +399,15 @@ func _wide(row: Array, ship: Node) -> Array:
 	return out
 
 
-## A ship with a mining laser has one key more, the last (QA round 19): N says
-## the state it is in, and HOLD FULL stands on a plate joined to it, until
-## something fits again (specs/hud-doors-shots-hold-xp-plan.md, 3).
-const MINER_WIDE := ["N", "mining laser off"]
+## A ship with a mining laser has one key more, the last (QA round 19): like
+## every other key it says what a press does ("mining laser on" stood there while it
+## was on, and read as an offer: critic, 29 Dec).
+const MINER_ON := ["N", "switch mining on"]
+const MINER_WIDE := ["N", "switch mining off"]
 ## On, and nobody reaches it: the pilot runs only lasers near the cockpit, the
-## others need somebody in a control room. The screen said nothing (QA, 28 Dec).
-const MINER_ALONE := ["N", "mining laser: no one runs it"]
+## others need somebody in a control room. The screen said nothing (QA, 28 Dec). Short:
+## with longer words the row ran off a screen 1280 wide (29 Dec).
+const MINER_ALONE := ["N", "no one is mining"]
 var _miner_alone := false
 
 
@@ -413,6 +415,8 @@ func _miner_wide() -> Array:
 	return MINER_ALONE if _miner_alone else MINER_WIDE
 
 
+var miner_said := []     # guard: the key and its words
+var miner_end := 0.0     # guard: where its plate ends
 var _miner := []          # [on, hold full], empty without a mining laser
 var _full := false        # nothing more goes in, whatever collects (every ship: vision, 24 Dec)
 const FULL_SAID := 3.0    # s it also stands at the centre when the hold fills (vision)
@@ -441,7 +445,9 @@ func _draw_miner(cx: float, y: float) -> void:
 	# The hints fade once learned; a laser switched off or a full hold is a
 	# state, so it stays.
 	var a := 0.8 if _miner[1] or not _miner[0] or _miner_alone else 0.8 * Clarity.hint_alpha()
-	_keycaps(cx, y, [MINER_ALONE if _miner_alone else ["N", "mining laser %s" % ("on" if _miner[0] else "off")]], Color(1, 1, 1, a), false, [_miner_wide()])
+	miner_said = MINER_ALONE if _miner_alone else MINER_WIDE if _miner[0] else MINER_ON
+	miner_end = cx + float(_row_parts([_miner_wide()], 14)[1]) / 2.0 - 12.0
+	_keycaps(cx, y, [miner_said], Color(1, 1, 1, a), false, [_miner_wide()])
 
 
 ## Once large as it fills, in the words of the cargo row; never in a fight.
