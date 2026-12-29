@@ -66,7 +66,7 @@ static func row(arena: Node, s: Node, here: Vector3) -> String:
 	for one: Array in all:
 		n[one[1]] = int(n.get(one[1], 0)) + 1
 	var who := ", ".join(n.keys().map(func(w): return _count(n[w], w)))
-	return "%s%s LEFT%s: shoot %s, then take the %s" % [who, " and " + _count(watch, "WATCH DRONE") if watch > 0 else "", where, "it" if all.size() + watch == 1 else "them", Clarity.brain_word(s)]
+	return "%s%s LEFT%s: shoot %s, then take the %s" % [who, " and " + _count(watch, "WATCH DRONE") if watch > 0 else "", where, "them", Clarity.brain_word(s)]
 
 
 static func _count(n: int, word: String) -> String:

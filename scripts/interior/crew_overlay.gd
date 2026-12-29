@@ -245,6 +245,7 @@ func _drones(s: Node, cam: Camera3D) -> void:
 	for i in figs:
 		if s.house_drones.has(i) and is_instance_valid(figs[i]):
 			all.append({"seat": "bay%d" % i, "drone": figs[i], "at": s.house_drones[i].at, "bay": s.house_drones[i]})
+	var tag := CrewDrones.tag(s, int(arena.crew.get(multiplayer.get_unique_id(), {}).get("team", -1)))
 	for m in all:
 		var at: Vector3 = m.at if m.has("at") else BotFix.spot(s, str(m.seat))
 		if at.distance_to(here) > Defs.PISTOL_RANGE * 1.2 or not Interior.line_of_sight(s, here, at):
@@ -272,12 +273,12 @@ func _drones(s: Node, cam: Camera3D) -> void:
 			if not m.has("bay"):
 				# Its name too keeps off your own figure: it steps to the side.
 				var at_ := p + Vector2(0, -rr - 8.0)
-				var tw := _font.get_string_size(CrewDrones.word(s), HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x * 0.5 + 6.0
+				var tw := _font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x * 0.5 + 6.0
 				var you := _own_figure(s, cam)
 				if you.intersects(Rect2(at_ - Vector2(tw, 20.0), Vector2(tw * 2.0, 26.0))):
 					at_.x = you.end.x + tw if p.x >= you.get_center().x else you.position.x - tw
 				word_drawn = Rect2(at_ - Vector2(tw - 6.0, 18.0), Vector2(tw * 2.0 - 12.0, 22.0))
-				_label(at_, CrewDrones.word(s), 18, col, 7)
+				_label(at_, tag, 18, col, 7)
 			if m.has("bay") and m.bay.job == "aim" and int(m.bay.get("foe", 0)) == multiplayer.get_unique_id():
 				_turned_on_you(p, float(m.bay.get("aim", 0.0)), cam, col)
 			if m.has("bay"):
@@ -289,7 +290,7 @@ func _drones(s: Node, cam: Camera3D) -> void:
 		var tt := minf((vs.x / 2.0 - 60.0) / maxf(absf(dir.x), 0.001), (vs.y / 2.0 - 60.0) / maxf(absf(dir.y), 0.001))
 		# The word stands behind its arrow, and both step inward off the key
 		# rows and panels (played round, 24 Dec: the arrow lay under a row).
-		var name_ := _drone_name(m.bay, s.house_drones.find_key(m.bay) in after) if m.has("bay") else CrewDrones.word(s)
+		var name_ := _drone_name(m.bay, s.house_drones.find_key(m.bay) in after) if m.has("bay") else tag
 		var nw := _font.get_string_size(name_, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
 		var back := 24.0 + absf(dir.x) * (nw * 0.5 + 8.0) + absf(dir.y) * 12.0
 		var e := cen + dir * tt

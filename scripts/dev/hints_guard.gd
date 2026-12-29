@@ -5304,6 +5304,15 @@ func _mate_told() -> String:
 	if chip.call(0).get("does", "") != "CARRIES" or chip.call(1).is_empty() or bar._crew[0].has("mate"):
 		return "two crewmates: %s" % [bar._crew.map(func(e): return [e.name, e.get("does", "")])]
 	await _snap("mate_carries")
+	# Over a head (vision, 29 Dec): CREWMATE at home, else whose crew it is.
+	var was_team: int = _me.team
+	var said := []
+	for t: int in [was_team, 1 - was_team, MatchRules.PIRATE_TEAM]:
+		_me.team = t
+		said.append(CrewDrones.tag(_me, was_team))
+	_me.team = was_team
+	if said != ["CREWMATE", Clarity.TEAM_NAMES[1 - was_team] + " CREW", "PIRATE"]:
+		return "over a head at home, on an enemy's ship and a pirate's stands %s" % [said]
 	_tab(true)
 	await _wait(0.4)
 	var shots: int = _ctl._volley
@@ -5317,7 +5326,7 @@ func _mate_told() -> String:
 	if rows.map(func(r): return r[1]) != ["carry", "gun1", "gun2", "gun3"]:
 		return "a click on its chip offers %s" % [rows]
 	if not Clarity.travel_row_on() or rows.any(func(r): return (r[0] as Rect2).grow(5.0).intersects(Clarity.travel_row_rect)):
-		return "ITS JOB lies on the travel keys %s" % Clarity.travel_row_rect
+		return "JOB lies on the travel keys %s" % Clarity.travel_row_rect
 	await _click((rows[1][0] as Rect2).get_center())
 	_tab(false)
 	await _wait(0.5)
@@ -6488,6 +6497,8 @@ func _lone_raid() -> String:
 		await _wait(0.8)
 		if not "gun1" in arena.drone_seats(b) or not _ctl.walk_info.get("acts", []).any(func(a): return str(a[1]).begins_with("MAN GUN")):
 			out = "a crewmate at gun 1 (%s), and I read %s" % [arena.drone_seats(b), _ctl.walk_info.get("acts", [])]
+	if out == "" and not _ctl.ship_bar.low_cut.is_empty():
+		out = "a chip of the crew is cut: %s" % [_ctl.ship_bar.low_cut]
 	_hold = Callable()
 	# The next part begins in peace, at the helm.
 	arena.crew.erase(900 + int(foe.ship_id))

@@ -674,7 +674,7 @@ func _draw_menu() -> void:
 	var c := _tipc
 	c.draw_rect(box, Color(0.02, 0.03, 0.06, 1.0))
 	c.draw_rect(box, PALE, false, 1.5)
-	c.draw_string(f, box.position + Vector2(8.0, 18.0 * k), "ITS JOB", HORIZONTAL_ALIGNMENT_LEFT, -1, int(12 * k), PALE)
+	c.draw_string(f, box.position + Vector2(8.0, 18.0 * k), "JOB", HORIZONTAL_ALIGNMENT_LEFT, -1, int(12 * k), PALE)
 	var m := get_local_mouse_position()
 	for i in jobs.size():
 		var r := Rect2(box.position + Vector2(6.0, 26.0 * k + i * (row.y + 4.0)), row)
@@ -690,13 +690,16 @@ func _draw_menu() -> void:
 	Clarity.add_block(_tip_rect)
 
 
-## A crewmate's mark: a square head over square shoulders. No player's sign has
-## a corner, so it never passes for one, in grey neither.
-func _square_head(r: Rect2, col: Color) -> void:
+## A crewmate's mark: a person with a soft cap, a round face, narrow shoulders
+## (G, 29 Dec: people, not to be taken for a drone). No player's sign has a cap.
+func _capped_head(r: Rect2, col: Color) -> void:
 	var k := r.size.y / 14.0
-	var o := r.position + Vector2(r.size.x * 0.5 - 6.0 * k, 0.0)
-	draw_rect(Rect2(o + Vector2(2.5, 0.5) * k, Vector2(7.0, 7.0) * k), col)
-	draw_rect(Rect2(o + Vector2(0.0, 9.0) * k, Vector2(12.0, 5.0) * k), col)
+	var o := r.position + Vector2(r.size.x * 0.5 - 7.0 * k, 0.0)
+	draw_circle(o + Vector2(7.0, 4.2) * k, 3.6 * k, col)
+	draw_rect(Rect2(o + Vector2(3.0, 2.6) * k, Vector2(9.6, 1.6) * k), col)   # the cap's peak, to one side
+	# A gap for the neck: without it the whole reads as an hourglass this small.
+	draw_colored_polygon(PackedVector2Array([o + Vector2(1.8, 14.0) * k, o + Vector2(1.8, 11.0) * k, o + Vector2(3.6, 9.2) * k,
+		o + Vector2(10.4, 9.2) * k, o + Vector2(12.2, 11.0) * k, o + Vector2(12.2, 14.0) * k]), col)
 
 
 ## The drone bays of one row: bodies on the racks, drones out, bays that can
@@ -1828,7 +1831,7 @@ func _draw_bodies(x: float, y: float, b: Dictionary, flies := false) -> float:
 	return x - 11.0 * BayDrones.BODIES
 
 
-## A drone, drawn for 8 x 9 px: square head with one round eye, two legs; one
+## A drone, drawn for 8 x 9 px: a box with one round eye, on two wheels; one
 ## that flies outside has two swept wings instead.
 func _body(r: Rect2, col := OK, flies := false) -> void:
 	var k := r.size.x / 8.0
@@ -1841,8 +1844,9 @@ func _body(r: Rect2, col := OK, flies := false) -> void:
 		return
 	draw_rect(Rect2(r.position, Vector2(8.0, 6.0) * k), col)
 	draw_circle(r.position + Vector2(4.0, 3.0) * k, 1.5 * k, Color(0.05, 0.07, 0.11))
-	draw_line(r.position + Vector2(2.2, 6.0) * k, r.position + Vector2(0.6, 9.0) * k, col, 1.5 * k)
-	draw_line(r.position + Vector2(5.8, 6.0) * k, r.position + Vector2(7.4, 9.0) * k, col, 1.5 * k)
+	# Wheels, never legs: only a person stands on two feet (vision, 29 Dec).
+	draw_circle(r.position + Vector2(1.8, 7.9) * k, 1.4 * k, col)
+	draw_circle(r.position + Vector2(6.2, 7.9) * k, 1.4 * k, col)
 
 
 func _draw_mini(r: Rect2, g: Dictionary, hot: bool) -> void:
@@ -2184,7 +2188,7 @@ func _draw_crew(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
 	if e.foe:   # whose it is, a person or a bot: the word tells them apart (vision)
 		TeamSign.draw(self, br.get_center(), TeamSign.LEAST / _scale, int(arena.crew.get(e.peer, {}).get("team", -1)))
 	elif mate:
-		_square_head(Rect2(br.position + Vector2(6.0, 3.0), Vector2(14.0, 14.0)), Color(1, 1, 1, 0.5) if gone else Color.WHITE)
+		_capped_head(Rect2(br.position + Vector2(6.0, 3.0), Vector2(14.0, 14.0)), Color(1, 1, 1, 0.5) if gone else Color.WHITE)
 	else:
 		draw_string(f, br.position + Vector2((26.0 - tw) * 0.5, 14.0), tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color.BLACK if e.you else Color.WHITE)
 	# Health under the badge: the clarity ramp with a dark edge.
@@ -2249,7 +2253,7 @@ func _draw_crew(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
 		if f.get_string_size(low, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x > tw2:
 			low = "on foot"
 	if e.get("way", "") != "":
-		low = e.way
+		low = str(e.way).replace("COMMAND DECK", "COMMAND")   # as on the small chip: whole, never cut
 		lc = Color.WHITE
 	if mate:
 		low = e.does
@@ -2261,7 +2265,10 @@ func _draw_crew(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
 			low = off
 		lc = Color.WHITE
 	chip_low[e.peer] = low
-	_txt(Vector2(tx, r.position.y + 30.0), _fit(low, 11, tw2), 11, lc)
+	var fits := _fit(low, 11, tw2)
+	if fits != low:
+		low_cut[low] = fits
+	_txt(Vector2(tx, r.position.y + 30.0), fits, 11, lc)
 	if e.get("stuck", false):
 		_cross(Vector2(tx + f.get_string_size(low, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 12.0, r.position.y + 26.0), 3.5)
 
@@ -2269,6 +2276,7 @@ func _draw_crew(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
 ## What this person is good at: the best alone, left of `end`; returns where
 ## the words must stop. On Tab all three, from `end` on (SkillSigns).
 var chip_low := {}       # guard: peer -> the second line
+var low_cut := {}        # guard: second lines that did not fit -> as cut
 var names_drawn := {}    # guard: peer -> the name as cut
 var skills_drawn := {}   # guard: peer -> [[what, level], ...]
 
@@ -2690,14 +2698,14 @@ func _crew_lines(e: Dictionary) -> Array:
 	var out := []
 	if e.has("mate"):
 		if e.get("dead", false):
-			return [["Dead: a working medbay brings it back after the fight", Color(1, 1, 1, 0.85)]]
+			return [["Dead: a working medbay brings them back after the fight", Color(1, 1, 1, 0.85)]]
 		if e.where != "":
 			out.append(["In the %s%s" % [e.where, "  " + _deck_word(e.tile)], Color(1, 1, 1, 0.85)])
 		if e.seat == "" and e.told != CrewDrones.CARRY and CrewDrones.line(arena, _ship) != "" and e.does == _seat_room(e.told):
 			out.append([_sentence(CrewDrones.line(arena, _ship)), PALE])
 		out.append(["Health %d %%" % roundi(e.hp * 100), OK if e.hp >= 0.6 else WARN])
 		out.append([CrewDrones.CARD, Color(1, 1, 1, 0.85)])
-		out.append(["CLICK gives it another job", WARN])
+		out.append(["CLICK gives them another job", WARN])
 		return out
 	var where: String = e.where if e.where != "" else "somewhere aboard"
 	if e.foe and e.tile == null:
