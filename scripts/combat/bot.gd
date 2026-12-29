@@ -121,7 +121,9 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 		if seat == "helm":
 			ship.target_id = target.ship_id if target else 0
 			ship.target_module = -1
-	if target != null and seat == "helm" and ship.design.get("base", false) and not FieldPost.is_post(ship):
+			ship.set_meta("staff_ship", ship.target_id)
+	var staffed: bool = seat == "helm" and ship.design.get("base", false) and not FieldPost.is_post(ship)
+	if target != null and staffed and _staff_may(ship, arena, false):
 		target = _share_fire(ship, target, arena)
 	if target != null and FieldPost.is_post(ship):
 		target = FieldPost.shares_fire(ship, target, arena)
@@ -140,7 +142,7 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 		return {"pilot": 1, "lock": true, "face": Vector3.ZERO, "move": Vector3.ZERO} if seat == "helm" else {}
 	# With no human aboard, the bot crew declares a tile like a player would:
 	# a gun or thruster first.
-	if (seat == "helm" or FieldPost.is_post(ship)) and not arena._has_human(ship.ship_id):   # a post has no helm: its gunners call the part
+	if (staffed and _staff_may(ship, arena, true)) or (seat == "helm" or FieldPost.is_post(ship)) and not arena._has_human(ship.ship_id):   # a post has no helm: its gunners call the part
 		if (ship.design.get("base", false) or looks_again(target)) and Engine.get_physics_frames() - int(ship.get_meta("staff_look", -100000)) >= STAFF_LOOK * Engine.physics_ticks_per_second:
 			ship.set_meta("staff_look", Engine.get_physics_frames())
 			# The Outpost's staff take another part with every volley, so the
@@ -155,6 +157,8 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 			# on its bridge (vision 23 Dec).
 			ship.target_module = _staff_part(ship, target) if ship.design.get("base", false) \
 				else (_open_part(ship, target, TILES) if looks_again(target) else _pick_tile(target))
+		if staffed:
+			ship.set_meta("staff_call", ship.target_module)
 	var to: Vector3 = target.global_position - ship.global_position
 	var dist := to.length()
 	# A chaser declares thrusters (or the jump drive) on a fleeing target.
@@ -307,6 +311,11 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 		point = target.global_transform * target.cell_pos(purpose)
 	elif ship.target_module >= 0 and ship.target_module < target.cells.size():
 		point = target.global_transform * target.cell_pos(ship.target_module)
+	if ship.has_meta("dev_point_at"):   # bench (duel_sim): a person who points at the cockpit
+		var helm := range(target.types.size()).filter(func(i): return target.hp[i] > 0.0 and Defs.family(target.types[i]) in BotAim.HELM)
+		var sees: bool = seat in ship.get_meta("dev_point_at") and not helm.is_empty()
+		point = target.global_transform * target.cell_pos(helm[0]) if sees else target.global_position
+		ship.target_module = helm[0] if sees and ship.has_meta("dev_point_mark") else -1
 	if apart:
 		if float(w.get("damage", 0.0)) <= 0.0:
 			return {}   # a tractor or a hook would only pull us into it
@@ -572,6 +581,23 @@ const STAFF_LOOK := 5.0
 ## (controls, 28 Dec).
 const STAFF_SHARE := 10.0
 
+## May the Outpost's staff call the ship (part: the part) to shoot at? Always with
+## nobody of the team aboard, else only while the call is still their own: what a
+## person marks stays, and the whole crew shoots at it. Until 29 Dec they took it
+## back every ten seconds, and with a person at a gun they called no part at all:
+## the vault fell sooner than with nobody home (crew's raid).
+static func _staff_may(base: Node, arena: Node, part: bool) -> bool:
+	if not arena._has_human(base.ship_id):
+		return true
+	return base.target_module in [-1, base.get_meta("staff_call", -9)] and (part or base.target_id == base.get_meta("staff_ship", 0))
+
+
+## A person aboard chose the ship or the part: the staff follow from now on.
+static func person_called(ship: Node) -> void:
+	ship.remove_meta("staff_ship")
+	ship.remove_meta("staff_call")
+
+
 static func _share_fire(base: Node, target: Node, arena: Node) -> Node:
 	var now := Engine.get_physics_frames()
 	if now - int(base.get_meta("staff_turn", -100000)) < STAFF_SHARE * Engine.physics_ticks_per_second:
@@ -587,6 +613,7 @@ static func _share_fire(base: Node, target: Node, arena: Node) -> Node:
 	near.sort()
 	base.target_id = near[(near.find(target.ship_id) + 1) % near.size()]
 	base.target_module = -1
+	base.set_meta("staff_ship", base.target_id)
 	return arena.ships[base.target_id]
 
 
@@ -643,7 +670,7 @@ static func sees(ship: Node, s: Node, arena: Node) -> bool:
 	if c != null:
 		return s.ship_id in c
 	var d: float = s.global_position.distance_to(ship.global_position)
-	return d <= g.sensor_range(ship) and (g.phenomena == null or d <= g.phenomena.sight_limit(s.global_position, g.ship_system(s))) and d <= VoidSight.limit(g, s)
+	return d <= g.sensor_range(ship) and d <= VoidSight.reach(g, s)
 
 
 ## A silent post is left alone (somebody may want to take it) until a person

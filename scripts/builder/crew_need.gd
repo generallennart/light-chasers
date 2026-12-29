@@ -126,6 +126,8 @@ static func too_many(need: Dictionary, people: int) -> String:
 	return "%s. Your team is %d." % [head(need), people] if people > 0 and need.n > people else ""
 
 
-## People (not bots) on a team, wherever they are; 0 outside a match.
+## People (not bots) on a team, wherever they are; 0 outside a match, and in a
+## lesson, which names a ship that one can fly there (QA, 29 Dec: newcomers
+## stopped at "Your team is 1").
 static func people(arena: Node, team: int) -> int:
-	return 0 if arena == null else arena.crew.values().filter(func(c): return c.team == team and BotBoard.person(c)).size()
+	return 0 if arena == null or (arena.get("controller") != null and arena.controller.in_lesson()) else arena.crew.values().filter(func(c): return c.team == team and BotBoard.person(c)).size()

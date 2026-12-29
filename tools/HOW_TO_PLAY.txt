@@ -9,8 +9,30 @@ LIGHT CHASERS
 To play together: be on the same network. One of you presses SKIRMISH or
 GALAXY MATCH; when the others press either button, they join that game.
 
-NEW IN v0.21 (your base grows, ships look like ships)
+NEW IN v0.22 (bases that defend themselves, a miner for two, fairer homes)
 Everybody in a match needs this same version.
+- EVERY MAP NUMBER GIVES A NEW MAP, once: the homes of all teams are much more
+  equal now, and every galaxy has an Exchange. Galaxies you saved yourself stay.
+- BATTLE STATIONS: an Outpost shuts its vault when an enemy frigate or bigger
+  comes, and its roof guns fire hard shells. Corvettes find the vault open.
+- YOUR OUTPOST IS RAIDED and you stand in it: one key takes the ship at the dock.
+- THE LOOKOUT, sold at your Outpost on the page Your base, tells your team when
+  raiders come, and at which gate.
+- FIRING AT YOU names the ship that shoots at you.
+- THE TANDEM, a mining ship for two: one flies, one aims the laser by hand, which
+  cuts faster.
+- TWO NEW KINDS OF SYSTEM: a wide double star and a chain of worlds. Some orange
+  dwarfs have great ore clusters that hide whoever is in them.
+- A NEW SHIP leaves the yard with a full jump tank, if your store has the
+  Volatiles for it.
+- SHOTS GO WHERE YOU POINT: at the part under your crosshair, not at the ship's
+  middle.
+- THE CONTROL ROOM sees your own ship and the enemy side by side.
+- PRINT ANYWAY prints: the builder warns, it never forbids.
+- YOU HEAR your own hits, a seat taken, a lost lock and an enemy left as a wreck.
+- MINING looks right: the rock glows where the beam cuts.
+
+NEW IN v0.21 (your base grows, ships look like ships)
 - TOGETHER AGAINST BOTS: in the menu, "Players" puts all friends on one team and
   bots fly the others. Before, two friends always landed on opposite teams.
 - ALONE? Switch Bot teams on, or RED has nobody.

@@ -269,7 +269,7 @@ func _spawn_teams() -> void:
 		var centre: Vector3 = galaxy.system(sys).offset
 		var inward := (centre - op).normalized()
 		var yaw := atan2(-inward.x, -inward.z)
-		var base_id: int = arena.spawn_ship_at(t, OutpostDesign.NAME, OutpostDesign.design(), op, yaw, sys)
+		var base_id: int = arena.spawn_ship_at(t, OutpostDesign.NAME, Roof.on(OutpostDesign.design()), op, yaw, sys)
 		arena.ships[base_id].set_meta("haul_time", float(Net.settings.get("base_staff_haul", OutpostDesign.STAFF_HAUL_TIME)))
 		cores[t].base = base_id
 		cores[t].pos = op
@@ -1578,18 +1578,26 @@ func _step_repairs(delta: float) -> void:
 				continue
 			if s.global_position.distance_to(b.global_position) > b.radius + s.radius + OutpostDesign.DOCK_GAP:
 				continue
-			# The most damaged part first (by share of its HP).
-			var worst := -1
-			var worst_f := 1.0
-			for i in s.hp.size():
-				if s.max_hp[i] <= 0.0 or s.hp[i] >= s.max_hp[i] or s.ghost[i]:
-					continue
-				var f: float = s.hp[i] / s.max_hp[i]
-				if f < worst_f:
-					worst_f = f
-					worst = i
-			if worst >= 0:
-				s.heal_module(worst, rate)
+			for i in worst_parts(s, 1):
+				s.heal_module(i, rate)
+
+
+## The n most damaged parts of a ship, by share of their HP, worst first.
+static func worst_parts(s: Node, n: int) -> Array:
+	var out := []
+	for k in n:
+		var worst := -1
+		var worst_f := 1.0
+		for i in s.hp.size():
+			if s.max_hp[i] <= 0.0 or s.hp[i] >= s.max_hp[i] or s.ghost[i] or i in out:
+				continue
+			var f: float = s.hp[i] / s.max_hp[i]
+			if f < worst_f:
+				worst_f = f
+				worst = i
+		if worst >= 0:
+			out.append(worst)
+	return out
 
 
 # --- Elimination and the win --------------------------------------------------------
@@ -2982,6 +2990,20 @@ func _bench_dist() -> float:
 	return 2500.0
 
 
+## The most damaged part first, as people do; a lost one waits for the end of the fight.
+func _bench_mend(s: Node, amount: float) -> void:
+	if s == null or not is_instance_valid(s) or not s.alive:
+		return
+	var worst := -1
+	var least := 0.999
+	for i in s.hp.size():
+		if not s.ghost[i] and not s.part_gone(i) and s.hp[i] / maxf(1.0, s.max_hp[i]) < least:
+			least = s.hp[i] / maxf(1.0, s.max_hp[i])
+			worst = i
+	if worst >= 0:
+		s.heal_module(worst, amount, s.team)
+
+
 func run_vault_bench(spec: String) -> void:
 	# Game time, not wall time (like the match soak): run with --fixed-fps 20.
 	Engine.physics_ticks_per_second = 60 if "--vault-60" in OS.get_cmdline_user_args() else 20
@@ -3079,6 +3101,7 @@ func run_vault_bench(spec: String) -> void:
 	var vault_at := -1.0
 	var base_at := -1.0
 	var first_loss := -1.0
+	var guard: RefCounted = (load("res://scripts/dev/raid_defender.gd") as GDScript).wanted(self, b0, out_dir)
 	while clock - t0 < (float(_vault_secs()) if full else 600.0):
 		for fr in Engine.physics_ticks_per_second / 2:
 			await get_tree().physics_frame
@@ -3086,6 +3109,11 @@ func run_vault_bench(spec: String) -> void:
 				var aim_at = arena.ships.get(b0.target_id)
 				if aim_at and is_instance_valid(aim_at) and b0.target_module < aim_at.types.size():
 					aimed[Defs.family(aim_at.types[b0.target_module])] = true
+			if "--vault-mend" in OS.get_cmdline_user_args():   # somebody aboard each mends, seven tenths of the time
+				for id in ids:
+					_bench_mend(arena.ships.get(id), Defs.REPAIR_RATE * 0.7 / Engine.physics_ticks_per_second)
+			if guard:
+				guard.step(clock - t0, 1.0 / Engine.physics_ticks_per_second)
 			if hover.length() > 0.0:   # held like a pilot who found the spot: nose to the vault
 				for id in ids:
 					var h = arena.ships.get(id)
@@ -3170,6 +3198,8 @@ func run_vault_bench(spec: String) -> void:
 			total += b0.max_hp[i]
 			lost += b0.max_hp[i] - maxf(0.0, b0.hp[i])
 	var secs: float = vault_at if vault_at >= 0.0 else clock - t0
+	if guard:
+		print("VAULT BENCH defender: ", guard.story())
 	print("VAULT BENCH base crew aimed at: ", ", ".join(aimed.keys()))
 	print("VAULT BENCH story: ", ", ".join(notes))
 	print("VAULT BENCH first shot on base at %.0f s; vault %s after it" % [_bench_first - t0 if _bench_first > 0.0 else -1.0,
@@ -5509,7 +5539,7 @@ func run_bots_gather_test() -> void:
 	# One armed ship at the Outpost, so that it does not count as beaten.
 	arena.spawn_ship_at(1, "Dart", DesignLib.get_design("Dart"), b.global_position + Vector3(0, 0, 400), 0.0, sys)
 	var t0 := clock
-	while clock - t0 < 400.0:
+	while clock - t0 < 120.0:
 		await get_tree().physics_frame
 		var d := fleet.map(func(o): return o.global_position.distance_to(b.global_position) if is_instance_valid(o) and o.alive else INF)
 		if d.min() < 3000.0:
@@ -7062,13 +7092,10 @@ func _led_group_check(verbose := false) -> String:
 	var pir: Node = arena.get_node_or_null("Pirates")
 	if pir == null:
 		return ""
-	var sid := -1
-	for sy in galaxy.data.systems:
-		if not galaxy.no_entry(sy.id) and not sy.has("tangle"):
-			sid = sy.id
-			break
-	if sid < 0:
+	var open: Array = galaxy.data.systems.filter(func(sy): return not galaxy.no_entry(sy.id) and not sy.has("tangle")).map(func(sy): return int(sy.id))
+	if open.is_empty():
 		return ""
+	var sid: int = open[0]
 	var at: Vector3 = galaxy.to_world(sid, Vector3(3500, 300, 0))
 	var prey = arena.ships.get(arena.spawn_design(0, "Vanguard", at, 0.0, 0, {}, sid))
 	prey.set_meta("bots_gone", true)
@@ -7079,12 +7106,14 @@ func _led_group_check(verbose := false) -> String:
 	# Somewhere with a straight way in: no cloud, star or rock to go round.
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7
-	for k in 400:
+	for k in 400 * open.size():   # some homes are cloud from rim to rim
+		sid = open[k / 400]
 		at = galaxy.to_world(sid, GalaxyGen._disc_point(rng, 1500.0, GalaxyGen.radius_of(galaxy.system(sid)) * 0.8))
 		var from := at + Vector3(0, 0, 2000)
 		galaxy.place(arena.ships[ids[0]], sid, from)
 		if galaxy.way_round(arena.ships[ids[0]], at) == at and galaxy.safe_detour(from, at, 400.0, sid) == at and galaxy.nearest_jump(at, sid)[1] > 5000.0 \
-				and arena.rocks_near(at, sid).is_empty() and arena.rocks_near(from, sid).is_empty():
+				and arena.rocks_near(at, sid).is_empty() and arena.rocks_near(from, sid).is_empty() \
+				and not galaxy._in_cloud_region(arena.ships[ids[0]]) and galaxy.phenomena.thrust_mult(arena.ships[ids[0]]) >= 1.0:
 			break
 	galaxy.place(prey, sid, at)
 	prey.velocity = Vector3.ZERO

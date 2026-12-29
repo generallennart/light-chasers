@@ -58,12 +58,19 @@ func before_simulate(s: Node) -> void:
 		for i in s.types.size():
 			if not s.ghost[i] and s.max_hp[i] > 0.0 and s.hp[i] < s.max_hp[i] * FLOOR:
 				s.set_module_hp.rpc(i, s.max_hp[i] * FLOOR)
+	if s == ship_of("chaser") and _dist_to("chaser") < CHASER_AT - 80.0:
+		# It never comes as near as the words warn of: there you would be held.
+		var to_you: Vector3 = (my_ship().global_position - s.global_position).normalized()
+		s.velocity = my_ship().velocity + Vector3(s.velocity - my_ship().velocity) - to_you * maxf(0.0, Vector3(s.velocity - my_ship().velocity).dot(to_you))
 	if s == ship_of("shooter"):   # it stays put, so both pictures show it the same size
 		s.velocity = Vector3.ZERO
 	if s != my_ship() or tut.free_play:
 		return
 	# Nothing of yours breaks or runs dry while you practise.
 	for i in s.types.size():
+		# A lucky shot would stop the jump again and again (25 s each time).
+		if tut.step().get("id", "") == "leave" and int(Defs.MODULES[s.types[i]].get("jump", 0)) > 0 and s.hp[i] < s.max_hp[i]:
+			s.set_module_hp.rpc(i, s.max_hp[i])
 		if not s.ghost[i] and s.max_hp[i] > 0.0 and s.hp[i] < s.max_hp[i] * FLOOR:
 			s.set_module_hp.rpc(i, s.max_hp[i] * FLOOR)
 
@@ -242,6 +249,38 @@ func _lone_away() -> bool:
 	return d != null and NpcHands.busy(d)
 
 
+## One more pirate comes: this time you leave.
+func _spawn_chaser() -> void:
+	tut.ejump_ok = true
+	_home = arena.galaxy.ship_system(my_ship())
+	var p := _clear_spot(CHASER_AT, 0.0)
+	var d := _spawn_pirate("chaser", DesignLib.get_design("Dart"), p, _face_me(p), 1.0)
+	if d:
+		d.set_meta("tutorial_safe", true)
+
+
+func _got_away() -> bool:
+	return my_ship() != null and arena.galaxy.ship_system(my_ship()) != _home
+
+
+func _solve_leave() -> void:
+	await _lock_solve("chaser")
+	key(KEY_S, true)
+	key(Keybinds.key("cruise"), true)
+	for tries in 3:
+		key(Keybinds.key("jump"), true)
+		await until(func(): return _got_away() or int(my_ship().jump_kind) == 2, 5.0)
+		key(Keybinds.key("jump"), false)
+		await until(func(): return _got_away() or int(my_ship().jump_kind) != 2, Defs.EMERGENCY_CHARGE + 10.0)
+		if _got_away():
+			break
+	key(Keybinds.key("cruise"), false)
+	key(KEY_S, false)
+
+
+const CHASER_AT := 500.0   # m: far enough to leave, near enough to be a fight
+var _home := -1
+
 const LONE_FIRST := 18.0   # s until its first load: time to lock on and see it shoot
 const AWAY := "**It stopped shooting.** Its pilot is away from the helm, fetching a battery. Close in and fire now: you have about 6 seconds."
 const BACK := "It is back at the helm. The next pause comes in about 20 seconds: stay close, and fire when its shots stop."
@@ -292,7 +331,7 @@ func _steps_all() -> Array:
 			"progress": func(): return clampf(1.0 - _speed() / _top(), 0.0, 1.0),
 			"hint": "In space nothing slows you for you: S brakes.",
 			"solve": func(): key(KEY_W, false); key(KEY_S, true); await until(func(): return _speed() < 2.0, 25.0); key(KEY_S, false)},
-		{"id": "turn", "sheet": 0.1, "sheet_focus": func(): return [[Vector2(0.5, 0.41), 60.0]], "text": "Drag the {MOUSE} to turn: point your nose at the marker.",
+		{"id": "turn", "sheet": 0.1, "sheet_focus": func(): return [[Vector2(0.5, 0.41), 60.0]], "text": "Move the {MOUSE} to turn: point your nose at the marker.",
 			"enter": func(): _set_turn_out(1.0),
 			"check": func(): return _nose_to(_turn_to) < 0.15,
 			"marker": func(): return _turn_to, "label": "TURN HERE",
@@ -302,9 +341,9 @@ func _steps_all() -> Array:
 			"enter": func(): _set_turn_out(-1.0),
 			"check": func(): return _nose_to(_turn_to) < 0.15,
 			"marker": func(): return _turn_to, "label": "TURN HERE",
-			"hint": "The further you drag, the harder you turn. The pull eases off by itself.",
+			"hint": "The further you move it, the harder you turn. The pull eases off by itself.",
 			"solve": func(): await until(func(): aim_step(_turn_to); return _nose_to(_turn_to) < 0.1, 20.0)},
-		{"id": "climb", "text": "Climb 20 m. {Q} only drifts you up slowly: no thruster here pushes up. Faster: drag the {MOUSE} to point your nose up, then {W}.",
+		{"id": "climb", "text": "Climb 20 m. {Q} only drifts you up slowly: no thruster here pushes up. Faster: move the {MOUSE} to point your nose up, then {W}.",
 			"enter": func(): _y0 = my_ship().global_position.y,
 			"check": func(): return my_ship().global_position.y - _y0 > 20.0,
 			"progress": func(): return (my_ship().global_position.y - _y0) / 20.0,
@@ -357,6 +396,14 @@ func _steps_all() -> Array:
 		{"id": "gap", "card": true, "title": "THE SAME GAP IS YOURS",
 			"enter": _send_lone_off,
 			"text": "Alone aboard, you leave the same gap. Get away first, then fetch."},
+		# Vision's words (28 Dec), the same as in F1; never a hull number: ships
+		# were lost with 90 % on the screen.
+		{"id": "leave", "enter": _spawn_chaser,
+			"text": "**Losing?** Leave when your first system breaks, with fuel in the tank: hold {JUMP}, with {S} and {CRUISE}. Inside %d m their tractor holds you. Then it is too late." % int(Defs.WEAPONS.tractor.range),
+			"check": _got_away,
+			"progress": func(): return float(my_ship().jump_charge) if my_ship() != null else 0.0,
+			"hint": "It takes %d s and goes toward the gate your nose points at. A hit on your jump drive stops it: hold {JUMP} again." % int(Defs.EMERGENCY_CHARGE),
+			"solve": _solve_leave, "limit": 90.0},
 		{"id": "locked", "sheet_only": true, "text": "", "sheet": 7.0, "sheet_hide": ["aim"], "sheet_keep": ["window"],
 			"enter": _spawn_shooter, "sheet_out": [],
 			"sheet_moment": func(): await _until_fires(false); _calm_box = _shooter_box(),

@@ -221,7 +221,7 @@ func request(on: int) -> void:
 		return
 	var why := buy(int(c.team), on)
 	if why != "":
-		arena._tile_notice_to(peer, "DEEP SURVEY", why)
+		arena.refuse_peer(peer, "DEEP SURVEY", why)
 
 
 ## Buy a survey of on for team by. Returns "" or why not.

@@ -74,6 +74,7 @@ var _was_at: Dictionary = {}   # host: team -> {system: true}, the step before
 var surveyed: Dictionary = {}
 ## Synced: team -> Survey Data (the research counter).
 var survey_data: Dictionary = {}
+var _data_told := {}   # team -> its first survey line said what the number is for
 ## Synced: team -> Array of enemy ship ids that team's sensors see now.
 var contacts: Dictionary = {}
 var wrecks_seen: Dictionary = {}   # team -> ids of the wrecks its sensors see now (every peer; no memory, like ships)
@@ -760,9 +761,14 @@ func _build_scenery(s: Dictionary, root: Node3D) -> void:
 				# on an arc (never a gap), with a leader down to the rocks.
 				bl.set_meta("ring_f", f)
 				bl.set_meta("region_f", f)
-				if NAMESAKE.get(str(s.type), "") == "belt":
+				if NAMESAKE.get(str(s.type), "") == "belt" and not f.has("trio"):
 					bl.set_meta("namesake", true)
 				root.add_child(bl)
+				for at: Vector3 in (BeltField.trio_spots(f) if f.has("trio") else []):
+					var ol := PhenomenaArt.label(PhenomenaArt.ORE_LINE, at + Vector3(0, float(f.trio.r) * 0.3, 0), Color(0.86, 0.84, 0.78))
+					ol.set_meta("body_local", at)
+					ol.set_meta("namesake", true)   # what this system is about
+					root.add_child(ol)
 			continue
 		if f.kind == "burn_ring" and DisplayServer.get_name() != "headless":
 			# A feeding hole's burning disc names itself like a belt does
@@ -1087,20 +1093,81 @@ func _swallow_gates() -> void:
 var _gate_labels: Array = []   # [Label3D, to, normal text]
 var _gate_label_t := 0.0
 
-func gate_label(to: int, normal: String) -> String:
-	return ("JUMP > %s · LONE BLACK HOLE, NO WAY OUT" % system(to).name) if no_entry(to) else normal
+## The gate's name carries how far the gate is, not how long the lane behind it:
+## a newcomer read "(6.9 ly)" as the way there and cruised 80 km past the gate
+## (29 Dec). The light-years stand on the galaxy map.
+func gate_label(to: int, normal: String, far := -1.0) -> String:
+	if no_entry(to):
+		return "JUMP > %s · LONE BLACK HOLE, NO WAY OUT" % system(to).name
+	return normal if far < 0.0 else "JUMP > %s  (%s)" % [system(to).name, gate_far(far)]
+
+
+## Whole kilometres from 10 km on: tenths only flicker at cruise speed.
+static func gate_far(m: float) -> String:
+	return "%d km" % roundi(m / 1000.0) if m >= 9950.0 else "%.1f km" % (m / 1000.0) if m >= 1000.0 else "%d m" % (roundi(m / 10.0) * 10)
+
+
+## What this ship flies toward: [name, metres, how near counts as there], or
+## ["", 0.0, 0.0] when neither a gate, an Exchange nor its own Outpost lies on
+## its way. Speed counts, not the nose; standing still there is no way.
+const ON_THE_WAY := 0.985   # cosine, about 10 degrees
+func goal_ahead(ship: Node) -> Array:
+	var out := ["", 0.0, 0.0]
+	var v: Vector3 = ship.velocity
+	if v.length() < 5.0:
+		return out
+	var sys := ship_system(ship)
+	var goals: Array = system(sys).links.map(func(to): return [jump_point(sys, to), "gate", JUMP_RANGE])
+	if system(sys).get("merchant", false) and system(sys).has("station"):
+		goals.append([to_world(sys, system(sys).station), "Exchange", STATION_NEAR])
+	var home: Node = arena.match_rules.home_base(ship.team) if arena.match_rules else null
+	if home != null and home.alive and ship_system(home) == sys:
+		goals.append([home.global_position, "Outpost", STATION_NEAR])
+	var best := ON_THE_WAY
+	for g in goals:
+		var d: Vector3 = g[0] - ship.global_position
+		var c := v.normalized().dot(d.normalized())
+		if c > best:
+			best = c
+			out = [g[1], d.length(), g[2]]
+	return out
+
+
+const STATION_NEAR := 900.0
+
+
+## The number that stands on a gate's mark just now, for a gate about `m` away: the
+## cruise words say the same one (at 3.6 km/s they read 6.5 beside 7.0 km).
+var _marked_far: PackedFloat64Array = []
+func far_on_mark(m: float) -> float:
+	var best := m
+	var off := 2000.0
+	for f in _marked_far:
+		if absf(f - m) < off:
+			off = absf(f - m)
+			best = f
+	return best
 
 
 func _refresh_gate_labels(delta: float) -> void:
 	_gate_label_t -= delta
 	if _gate_label_t > 0.0:
 		return
-	_gate_label_t = 1.0
+	_gate_label_t = 0.25
+	var mine: Node = null
+	if arena != null and arena.controller != null:
+		var me: Dictionary = arena.crew.get(multiplayer.get_unique_id(), {})
+		mine = arena.ships.get(int(me.get("ship", 0)) if int(me.get("ship", 0)) != 0 else int(me.get("walk", 0)))
+	_marked_far.clear()
 	for g in _gate_labels:
 		var lbl = g[0]
 		if not is_instance_valid(lbl):
 			continue
-		var txt := gate_label(int(g[1]), str(g[2]))
+		var far := -1.0
+		if mine != null and lbl.is_visible_in_tree() or mine != null and lbl.has_meta("declutter_hidden"):
+			far = mine.global_position.distance_to((lbl.get_parent() as Node3D).to_global(lbl.get_meta("body_local")))
+			_marked_far.append(far)
+		var txt := gate_label(int(g[1]), str(g[2]), far)
 		if lbl.text != txt:
 			lbl.text = txt
 			lbl.modulate = Color("ff6a4a") if no_entry(int(g[1])) else Color("9fd8ff")
@@ -1256,7 +1323,9 @@ func step(delta: float) -> void:
 				if surveyed[team][sys] >= SURVEY_TIME:
 					survey_data[team] += SURVEY_FULL
 					changed = true
-					_announce_team(team, "Survey of %s complete (+%d Survey Data)" % [system(sys).name, SURVEY_FULL])
+					if sys != home_system(team):   # your own home is no news (vision, 29 Dec)
+						_announce_team(team, "Survey of %s complete (+%d Survey Data%s)" % [system(sys).name, SURVEY_FULL, "" if _data_told.has(team) else ": counts on the end table"])
+						_data_told[team] = true
 	for team in _was_at:   # the last ship leaves or is lost: this is what the team saw
 		for sys in _was_at[team]:
 			if not present.get(team, {}).has(sys):
@@ -1500,7 +1569,7 @@ func _update_contacts() -> void:
 				out[s.team].append(e.ship_id)   # the cepheid's ring of light passes over it
 				continue
 			# Dark nebulae hide what is inside them beyond a few hundred metres.
-			if de <= r and (phenomena == null or de <= phenomena.sight_limit(e.global_position, ship_system(e))) and de <= VoidSight.limit(self, e):
+			if de <= r and de <= VoidSight.reach(self, e):
 				out[s.team].append(e.ship_id)
 	contacts = out
 	wrecks_seen = hulks
@@ -1530,13 +1599,13 @@ func _update_void() -> void:
 	var shots := {}
 	var renew: bool = Defs.game_time() >= _void_next
 	for s in arena.ships.values():
-		if not s.alive or s.stowed or s.design.get("base", false) or not VoidSight.here(system(ship_system(s))):
+		if not s.alive or s.stowed or s.design.get("base", false) or not (VoidSight.here(system(ship_system(s))) or VoidSight.in_ore(self, s)):
 			continue
 		var left := VoidSight.shot_left(self, s)
 		if left > 0.0:
-			shots[s.ship_id] = left
+			shots[s.ship_id] = -left if VoidSight.by_laser(self, s) else left
 		if VoidSight.loud(self, s) != "" and (renew or not void_marks.has(s.ship_id)):
-			loud.append([s.ship_id, s.global_position, s.velocity.normalized() if s.velocity.length() > VoidSight.SLOW else Vector3.ZERO, s.team, ship_system(s)])
+			loud.append([s.ship_id, s.global_position, s.velocity.normalized() if s.velocity.length() > VoidSight.SLOW and VoidSight.here(system(ship_system(s))) else Vector3.ZERO, s.team, ship_system(s)])
 	if renew:
 		_void_next = Defs.game_time() + VoidSight.MARK
 	if not loud.is_empty() or not shots.is_empty() or not void_marks.is_empty():
@@ -1553,7 +1622,7 @@ func _sync_void(loud: Array, shots: Dictionary) -> void:
 		void_marks[int(l[0])] = [l[1], l[2], now, int(l[3]), int(l[4])]
 	void_shots = {}
 	for id in shots:
-		void_shots[int(id)] = now + float(shots[id])
+		void_shots[int(id)] = (now + absf(float(shots[id]))) * signf(float(shots[id]))
 
 
 @rpc("authority", "call_remote", "unreliable_ordered")
@@ -1938,6 +2007,8 @@ func _lone_hole_warnings(ship: Node, j: Dictionary) -> void:
 				var c = arena.crew[peer]
 				if c.get("ship", 0) == ship.ship_id or c.get("walk", 0) == ship.ship_id:
 					arena._tile_notice_to(peer, "NO RETURN", steps[k][1])
+					if k != 1:   # the first and the last (vision, 29 Dec)
+						arena.press_heard(peer, arena.LOST)
 			break
 
 
@@ -2689,11 +2760,17 @@ func _label_blocked(r: Rect2, gy: float = 4.0) -> bool:
 	return Clarity.notice_now().size.x > 0.0 and Clarity.notice_now().intersects(g)
 
 
+## The small news: a leader may pass behind it (it is drawn over names).
+static func _is_news(b: Rect2) -> bool:
+	return b in Clarity.side_notices or Clarity.notice_now().size.x > 0.0 and Clarity.notice_now().encloses(b.grow(-2.0))
+
+
 func _line_under_hud(a: Vector2, b: Vector2) -> bool:
+	var huds: Array = Clarity.all_blocks().filter(func(r: Rect2) -> bool: return not _is_news(r)) + Clarity.card_windows
 	var n := maxi(1, int(a.distance_to(b) / 6.0))
 	for i in n + 1:
 		var q := a.lerp(b, float(i) / n)
-		if _label_blocked(Rect2(q - Vector2(2, 2), Vector2(4, 4))) or Clarity.under_marks(Rect2(q - Vector2(2, 2), Vector2(4, 4))):
+		if huds.any(func(r: Rect2) -> bool: return r.intersects(Rect2(q, Vector2.ZERO).grow(6.0))) or Clarity.under_marks(Rect2(q - Vector2(2, 2), Vector2(4, 4))):
 			return true
 	return false
 
@@ -2770,6 +2847,10 @@ func _place_ring_label(l: Label3D, cam: Camera3D) -> void:
 		if f.has("split"):   # a bank from rim to rim: along its middle line
 			var t := (float(k) / 180.0 - 1.0) * float(f.radius)
 			on = (f.split.side as Vector3) * t + (f.split.dir as Vector3) * (float(f.split.off) - float(f.split.bow) * t * t)
+		elif f.has("trio"):   # over its bands: the clusters have names of their own
+			on = on / mid * BeltField.trio_line(f, a).x
+			if BeltField.trio_in(f, on) >= 0:
+				continue
 		var g: Vector3 = par.to_global(on + Vector3(0, w * 0.15, 0))
 		var to: Vector3 = g - cam.global_position
 		var dist := to.length()
@@ -3071,8 +3152,18 @@ static func first_danger(things: Array, at: Vector3, vel: Vector3) -> String:
 		if vel.length() > 20.0 and vel.angle_to(way) < deg_to_rad(35.0) and d / vel.length() < best_t:
 			best = t[0]
 			best_t = d / vel.length()
+	# Three ore clusters are what an orange dwarf is about: their name comes first,
+	# until a danger is the nearer thing on your course (vision, 29 Dec).
+	var ore := INF
+	for t: Array in things:
+		if t[0] == PhenomenaArt.ORE_LINE:
+			ore = minf(ore, at.distance_to(t[1]))
+	if ore < INF and (best == "" or best_t * vel.length() > ore):
+		return PhenomenaArt.ORE_LINE
 	return best if best != "" else near_deadly[0] if near_deadly[0] != "" else near[0]
 
+
+const STAND_PX := 120.0
 
 func _declutter_labels() -> void:
 	if view_system >= _roots.size():
@@ -3162,6 +3253,12 @@ func _declutter_labels() -> void:
 			l.visible = false
 			l.set_meta("declutter_hidden", true)
 			continue
+		# Nor a gate's name in a fight for who does not fly: it lay on the control
+		# room's cross (vision, 29 Dec). The pilot may want to leave through it.
+		if Clarity.fight_now and not Clarity.informed and l.text.begins_with("JUMP > ") and str(my_seat.get("seat", "")) != "helm":
+			l.visible = false
+			l.set_meta("declutter_hidden", true)
+			continue
 		if not l.is_visible_in_tree() or cam.is_position_behind(l.global_position):
 			# Behind you: hidden like the rest (it used to stay visible and
 			# showed up in the room view once you stood up, QA r15).
@@ -3186,7 +3283,9 @@ func _declutter_labels() -> void:
 			continue
 		# Inside nebula cover, names of things past the sight limit stay hidden
 		# with the things themselves (art fogs them; vision r3).
-		if Clarity.fog_limit < INF:
+		# A gate keeps its name: it stands on the chart, and without it a pilot
+		# cruised half a minute through a cloud with nothing to steer by (29 Dec).
+		if Clarity.fog_limit < INF and not l.text.begins_with("JUMP > "):
 			var bpar: Node3D = l.get_parent() as Node3D
 			var bpos: Vector3 = bpar.to_global(l.get_meta("body_local")) if l.has_meta("body_local") and bpar else l.global_position
 			if cam.global_position.distance_to(bpos) > Clarity.fog_limit:
@@ -3264,7 +3363,8 @@ func _declutter_labels() -> void:
 	var kinds := {}   # hazard kind -> shown already (the nearest one)
 	var hazards_shown := 0   # at most HAZARD_LINES_MAX hazard lines at once
 	var discs := _star_discs(cam, split)
-	var huds: Array[Rect2] = Clarity.all_blocks()
+	# Leaders may pass behind small news, or a name would jump when a line comes.
+	var huds: Array[Rect2] = Clarity.all_blocks().filter(func(b: Rect2) -> bool: return not _is_news(b))
 	var own_now := Clarity.own_ship_now()
 	_flat_layer()
 	var arriving := Clarity.since_arrival < ARRIVE_ONE
@@ -3275,7 +3375,7 @@ func _declutter_labels() -> void:
 	else:
 		var flies: Node3D = Clarity.me_ship if is_instance_valid(Clarity.me_ship) else null
 		var things: Array = items.filter(func(i: Array) -> bool: return " · " in i[1].text).map(func(i: Array) -> Array: return [i[1].text, _named_at(i[1])])
-		if not items.any(func(i: Array) -> bool: return i[1].text == _first):
+		if _first == PhenomenaArt.ORE_LINE or not items.any(func(i: Array) -> bool: return i[1].text == _first):
 			_first = first_danger(things, cam.global_position, flies.velocity if flies else Vector3.ZERO)
 		if flies:
 			var nose: Vector3 = -flies.global_basis.z
@@ -3294,14 +3394,15 @@ func _declutter_labels() -> void:
 				_bare_dots.append([it[5], it[1].modulate])
 			continue
 		var r0: Rect2 = it[2]
-		if Clarity.fight_now and not Clarity.informed and _waits_in_fight(it[1]):
+		# In peace only dangers wait ("NAME · effect"): a place keeps its name.
+		if (Clarity.fight_now or Clarity.names_wait and " · " in str(it[1].text)) and not Clarity.informed and _waits_in_fight(it[1]):
 			it[1].visible = false
 			it[1].set_meta("declutter_hidden", true)
 			continue
 		# A crowded arrival: one label per kind of hazard in view, the
 		# nearest (vision on QA r10: six stacked world labels). The others
 		# keep their look in space and get their label as you come closer.
-		if Clarity.fight_now and it[1].has_meta("region_f") and not _region_soon(it[1]):
+		if (Clarity.fight_now or Clarity.names_wait and not Clarity.informed) and it[1].has_meta("region_f") and not _region_soon(it[1]):
 			it[1].visible = false
 			it[1].set_meta("declutter_hidden", true)
 			continue
@@ -3309,7 +3410,7 @@ func _declutter_labels() -> void:
 		# At most three hazard lines at once (vision, QA r11: five piled on
 		# the star at arrival). The nearest three show; the rest join as you
 		# come closer and they become the nearest.
-		if kind != "" and (kinds.has(kind) or hazards_shown >= HAZARD_LINES_MAX or (Clarity.fight_now and it[1].has_meta("star_reach") and not _star_soon(it[1]))):
+		if kind != "" and (kinds.has(kind) or hazards_shown >= HAZARD_LINES_MAX or ((Clarity.fight_now or Clarity.names_wait and not Clarity.informed) and it[1].has_meta("star_reach") and not _star_soon(it[1]))):
 			it[1].visible = false
 			it[1].set_meta("declutter_hidden", true)
 			continue
@@ -3335,7 +3436,7 @@ func _declutter_labels() -> void:
 		var steps: Array = [Vector2.ZERO]
 		var plain_disc: bool = str(it[1].text).begins_with("JUMP") \
 			or it[1].has_meta("site")   # you often fly right at it: it steps off the aim ring; a gate never loses its name to another place in its direction (28 Dec)
-		if hazard or plain_disc or it[1].has_meta("steps_aside"):   # (a landmark keeps its name when you aim at it)
+		if hazard or plain_disc or it[1].has_meta("steps_aside") or it[1].has_meta("label_tab"):   # (a landmark keeps its name when you aim at it, a far star when you ask with TAB)
 			# Nearest first: sideways, then up/down, then both (a crowded
 			# 1280x720 sun view lost the meteor label: vision sun-shield r2).
 			for kk in range(0, 7):
@@ -3349,10 +3450,16 @@ func _declutter_labels() -> void:
 			# quarter width sideways and its leader hung off one end, where
 			# a row up would have kept it over its spot). Stable: up before down.
 			steps.sort_custom(func(a: Vector2, b: Vector2): return a.length() < b.length() - 0.5 or (absf(a.length() - b.length()) <= 0.5 and a.y < b.y))
+		# A gate's name stays where it stood until the view has turned on: on a full
+		# screen it jumped between two places as other names came and went (29 Dec).
+		var stays: bool = str(it[1].text).begins_with("JUMP")
+		if stays and it[1].has_meta("stood") and (it[1].get_meta("stood")[0] as Vector2).distance_to(it[3]) < STAND_PX:
+			steps.push_front(it[1].get_meta("stood")[1])
+		var from: Vector2 = it[3]
 		var r: Rect2 = r0
 		var clash := true
 		var plain_dv = null   # first spot whose only fault is its leader
-		var kills: bool = kind in ["STAR", "SECOND SUN", "COMPANION STAR", "JET"] or "kill" in str(it[1].text)
+		var kills: bool = kind in ["STAR", "SECOND SUN", "COMPANION STAR", "JET"] or "kill" in str(it[1].text) or str(it[1].text).begins_with("JUMP")   # nor a gate its own: it blinked away for single frames (29 Dec)
 		var near_steps := steps.size()
 		if kills:   # what can kill you never loses its name (vision, 24 Dec): any free place will do
 			steps.append_array(_far_steps())
@@ -3371,7 +3478,7 @@ func _declutter_labels() -> void:
 			r = Rect2(r0.position + dv, r0.size)
 			# A full row clear above/below HUD rows (vision, WR stills: the
 			# belt line sat 12 px over the key row and read as part of it).
-			clash = _label_blocked(r, LABEL_HUD_GAP_Y) or Clarity.under_marks(r.grow(6.0))   # combat marks win, and the plate is drawn 6 px wider
+			clash = _label_blocked(r, LABEL_HUD_GAP_Y) or Clarity.news_now().intersects(r.grow_individual(4.0, LABEL_HUD_GAP_Y, 4.0, LABEL_HUD_GAP_Y)) or Clarity.under_marks(r.grow(6.0))   # combat marks win, and the plate is drawn 6 px wider
 			if not clash and Clarity.incoming_keep.size.x > 0.0 and Clarity.incoming_keep.grow_individual(4.0, LABEL_HUD_GAP_Y, 4.0, LABEL_HUD_GAP_Y).intersects(r):
 				clash = true
 			# Never on the aim ring (vision, WR gap still: the belt line's
@@ -3455,6 +3562,8 @@ func _declutter_labels() -> void:
 		# Drawn flat either way (see _flat_labels): the 3D one always hides.
 		it[1].visible = false
 		it[1].set_meta("declutter_hidden", true)
+		if stays and not clash and it[5] != null and not (it[1].has_meta("stood") and it[1].get_meta("stood")[1] == r.position - r0.position and (it[1].get_meta("stood")[0] as Vector2).distance_to(from) < STAND_PX):
+			it[1].set_meta("stood", [from, r.position - r0.position])
 		if not clash:
 			kept.append(r)
 			if it[5] != null:

@@ -19,6 +19,8 @@ const ARM_LINE := "DUST ARM · cruise crawls, grit wears you down, the lanes are
 const WIND_LINE := "STELLAR WIND · pushes you outward, slows you"
 ## A blue giant's radiation zone (Phenomena.giant_rad_at): world label on its
 ## edge, the plate inside and the map word share this one name.
+const ORE_NAME := "ORE CLUSTER"
+const ORE_LINE := "ORE CLUSTER · others see you only within 1.5 km, a shot or a mining laser shows you"   # VoidSight.ORE_SIGHT
 const RAD_BELT_LINE := "RADIATION BELT · drains shields, then hurts crew"
 const HOLE_LABEL := "WANDERING BLACK HOLE · cruise past it close: it slings you, inside the pale ring it kills"
 const PLATE_LABEL := "DYSON PLATE · still works, fills the batteries of ships close to it"
@@ -1179,7 +1181,7 @@ static func derelict_hulk(size: Vector3, seed: int, plate := false) -> Node3D:
 						if not buckets.has(mesh):
 							buckets[mesh] = []
 						buckets[mesh].append(xf)
-	for mesh in buckets:
+	for mesh in buckets.keys():
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		mm.mesh = mesh
@@ -1894,7 +1896,20 @@ static func wormhole(r := 160.0) -> Node3D:
 	dark.material_override = dm
 	dark.scale = Vector3.ONE * r * 0.45
 	n.add_child(dark)
+	n.set_meta("mouth", [m, dark, r * 0.45])
 	return n
+
+
+## How far a mouth stands open, 0..1: its dark throat shrinks to nothing
+## while the bright rim thins out, so no frame jumps (it can fill half the
+## view when you fly in; at most 3 % of the view may jump in a frame).
+static func wormhole_open(mouth: Node3D, k: float) -> void:
+	if not mouth.has_meta("mouth"):
+		return
+	var parts: Array = mouth.get_meta("mouth")
+	(parts[0] as ShaderMaterial).set_shader_parameter("density", 0.85 * k)
+	# By area, not by width: the same bit of the view changes every frame.
+	(parts[1] as Node3D).scale = Vector3.ONE * maxf(float(parts[2]) * sqrt(k), 0.01)
 
 
 ## One-shot effects sent by the host (Phenomena._fx).

@@ -234,7 +234,7 @@ func _show_note() -> void:
 		_note.text = ""
 		return
 	var d := DesignLib.get_design(n)
-	_note.text = str(d.get("note", "")) if str(d.get("note", "")) != "" else "Your design."
+	_note.text = AsDesigned.note_of(d) if AsDesigned.note_of(d) != "" else "Your design."
 
 
 func _picked() -> String:
