@@ -540,10 +540,15 @@ func _look(s: Dictionary) -> void:
 				ctl.dev_input = {"pilot": 1, "lock": false, "heading": -me.global_basis.z, "move": Vector3.ZERO, "volley": volley / 8, "cruise": false}
 			await RenderingServer.frame_post_draw
 			var now: String = ctl._fx.volley_text() if foe == null else ctl.closing.line
+			if ph.clock() - from_t > 2.0 and Clarity.you_rect.end.y * 720.0 / get_viewport().get_visible_rect().size.y > 200.0 and _bad == 0:   # beside the globe, never under the aim ring
+				_check(false, "the YOU plate reaches down to %s at 1280" % Clarity.you_rect)
 			if now != was or was == "" and ph.clock() - from_t > 2.5 and volley < 2:
 				print("WAKE LOOK %.1f s: %s" % [ph.clock() - from_t, now])
 				get_viewport().get_texture().get_image().save_png("%s/%s_%04.1f.png" % [dir, want, ph.clock() - from_t])
 			was = now
+		if foe == null:
+			_check(g._flat_labels.any(func(l: Array) -> bool: return str(l[0]).begins_with("SLEEPING STAR")), "the star has its name at 620 m")
+		print("WAKE LOOK %s %s, YOU plate %s" % [want, "PASS" if _bad == 0 else "FAIL", Clarity.you_rect])
 		return
 	if want == "steps":   # its waking, seen from near, in seconds from the flare
 		for a: float in [-26.0, -21.0, -17.0, -12.0, -6.0, -1.0, 0.8, 2.4, 4.5, 280.0, 299.0, 300.4]:
