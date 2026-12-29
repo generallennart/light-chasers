@@ -471,6 +471,10 @@ func _ready() -> void:
 		var eg: Node = load("res://scripts/dev/echo_guard.gd").new()
 		eg.rules = match_rules
 		add_child(eg)
+	if match_rules and Array(OS.get_cmdline_user_args()).any(func(a): return str(a).begins_with("--arrive-tour=")):
+		var at: Node = load("res://scripts/dev/arrive_tour.gd").new()
+		at.rules = match_rules
+		add_child(at)
 	if "--early-arrow" in OS.get_cmdline_user_args() and match_rules:
 		var ea: Node = load("res://scripts/dev/early_arrow.gd").new()
 		ea.arena = self

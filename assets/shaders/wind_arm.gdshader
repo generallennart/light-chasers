@@ -166,30 +166,43 @@ void fragment() {
 		if (arm_band.x > 0.0) core = min(core, arm_band.x - arm_band.y * FRAY - BULGE - veil_w);   // (a sun's disc lies inside its arm)
 		if (rho < core) out_d = min(abs(out_d) + 100.0, core - rho + 100.0);
 		// Where a turn would be, but the arm has not begun or has ended: empty.
-		if (s.z < arm_r0 - 6000.0 || s.z > arm_r1 + 8000.0) out_d = max(out_d, 2500.0);
+		// No farther at once than its end can be, nor than to where the next turn is
+		// the nearer one: leaps of a fixed length went deep into the torn end by one
+		// column of pixels and not by the next, which stood there as upright cuts.
+		float past = max(arm_r0 - 6000.0 - s.z, s.z - arm_r1 - 8000.0);
+		if (past > 0.0) out_d = max(out_d, clamp(min(past, 0.5 * arm_step / arm_n - abs(s.x)), 100.0, 2500.0));
 		// The arm's distance changes along the ray no faster than the ray moves
 		// in the plane (the winding adds a little): stride over the lane.
 		if (out_d > 60.0) {
-			t += max(out_d * 0.93, 600.0) / hz;
+			// A tightly wound tail runs outward as fast as it runs round, so the
+			// distance along the radius is more than the way to it: by that much
+			// shorter strides, or a ray leaps into its middle and the next one does
+			// not, which stood there as upright cuts.
+			if (arm_ring <= 0.0) {
+				float wound = arm_step / (TAU_ * max(rho - out_d, max(arm_r0, 1.0) * 0.7));
+				out_d /= sqrt(1.0 + wound * wound);
+			}
+			t += max(out_d * 0.93, 160.0) / hz;   // (600 m drew cuts where a ray grazes the bank)
 			fresh = true;
 			continue;
 		}
 		// A ray running along the arm takes longer strides than one across it.
 		float across = abs(dot(d.xz, p.xz)) / max(rho, 1.0);
+		// The samples lie on shells round the camera that are the same for every ray,
+		// 1, 2, 4 or 8 times the shortest step apart. Counted from where a ray came in
+		// (it depends on how many strides it took), whole columns of pixels lay
+		// deeper in the bank than their neighbours: upright cuts through the gas.
 		float dt = clamp(s.y * 0.28 / max(across, 0.4), 450.0, 3600.0) * stride;
+		dt = 450.0 * stride * exp2(floor(log2(dt / (450.0 * stride)) + 0.5));
 		if (fresh) {
-			// Back to where the ray really entered: strides overshoot by a different
-			// amount from one column of pixels to the next, which drew seams.
-			vec2 b2 = p.xz - d.xz * 150.0;
-			vec3 s2 = arm(b2);
-			float before = abs(s2.x) - s2.y * FRAY - BULGE - veil_w;
-			float rate = (before - out_d) / 150.0;
-			if (rate > 0.02 && out_d < 60.0) t -= clamp((60.0 - out_d) / rate, 0.0, 700.0 / hz);
-			t += dt * jit * 0.5;
 			fresh = false;
+			t = (ceil(t / dt - jit) + jit) * dt;
 			p = o + d * t;
 			s = arm(p.xz);
+			rho = length(p.xz);
 		}
+		float next = (floor(t / dt - jit + 0.01) + 1.0 + jit) * dt;
+		dt = next - t;
 		float seen = 2.0;   // distance to the nearest opening, in its radii
 		for (int k = 0; k < 6; k++) {
 			if (k >= hole_n) break;

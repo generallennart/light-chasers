@@ -140,7 +140,12 @@ float specks(vec3 p) {
 // dust and dark dust. Only their light differs: what they hide stays the same.
 float lane_at(vec3 q) {
 	float rho = length(q.xz);
-	float n = vn3(vec3(rho / 5200.0, q.y / 2100.0, atan(q.z, q.x) * 5.0));
+	float a = atan(q.z, q.x);
+	float n = vn3(vec3(rho / 5200.0, q.y / 2100.0, a * 5.0));
+	// Where the angle wraps, both sides fade into each other: it stood there as an
+	// upright edge straight before a ship coming from the west gate.
+	float k = smoothstep(2.6, 3.1415927, abs(a));
+	if (k > 0.0) n = mix(n, vn3(vec3(rho / 5200.0, q.y / 2100.0, (a - sign(a) * 6.2831853) * 5.0)), 0.5 * k);
 	return mix(0.35, 1.65, smoothstep(0.28, 0.72, n));
 }
 
