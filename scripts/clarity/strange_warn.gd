@@ -13,6 +13,9 @@ const ORDER := " · leave this system"
 const SAFE := "safe: in the hangar, behind a shield"
 const HOME := "move your ships; " + BASE_SAFE
 const HELD := " · your shield holds it off"
+const LOW := "SHIELD LOW IN THE WIND · bring it a battery"
+const LOW_SECS := 45.0  # s of shield and battery left: time enough to fetch one
+const LOW_PART := 0.25  # or the shots of a fight have left this little of it
 const EATEN := "strange matter eats it outside without a shield"
 const BASE_SAFE := "the Outpost and the vault are safe"
 
@@ -170,8 +173,19 @@ static func amber(text: String) -> bool:
 	return is_line(text) or text.begins_with(BITTEN) and not text.contains(NO_WAY)
 
 
+static func low(ship: Node) -> bool:
+	var up := 0.0
+	var full := 0.0
+	for a in ship.shield_arc_hp.size():
+		up += ship.shield_arc_hp[a]
+		full += ship.arc_max(a)
+	return up < full * LOW_PART or Phenomena.wind_secs(ship) < LOW_SECS
+
+
 ## The YOU plate in a wind that blows: what still helps before the first bite.
 static func wind_line(ph: Node, ship: Node) -> String:
-	if not bare(ship) or ph.eaten.has(ship.ship_id):
+	if ph.eaten.has(ship.ship_id):
 		return PhenomenaArt.STRANGE_WIND_LINE
+	if not bare(ship):
+		return LOW if low(ship) else PhenomenaArt.STRANGE_WIND_NAME + HELD
 	return PhenomenaArt.STRANGE_WIND_NAME + (" · leave, you have no shield" if bare_design(ship.design) else " · raise shields or leave")

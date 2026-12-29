@@ -1275,7 +1275,7 @@ func _line_with_key(f: Font, at: Vector2, t: String, fs: int, col: Color) -> voi
 
 
 func line_ink(t: String) -> Color:
-	return WreckWarn.COL if t.begins_with("WRECK") else Color("f0c080") if t.begins_with("METEOR") or t.begins_with("LEAVING") or t.begins_with("PLANE LIMIT") or t.begins_with("STAR HEAT") or t.begins_with("JET") or t.begins_with("PULSAR") or (ShadeWay.line() != "" and t.get_slice(" · ", 0) == ShadeWay.line().get_slice(" · ", 0)) or LightEcho.soon(t) or RockRing.soon(t) else Color(0.92, 0.94, 1.0)
+	return WreckWarn.COL if t.begins_with("WRECK") else Color("f0c080") if t.begins_with("METEOR") or t.begins_with("LEAVING") or t.begins_with("PLANE LIMIT") or t.begins_with("STAR HEAT") or t == StrangeWarn.LOW or t.begins_with("JET") or t.begins_with("PULSAR") or (ShadeWay.line() != "" and t.get_slice(" · ", 0) == ShadeWay.line().get_slice(" · ", 0)) or LightEcho.soon(t) or RockRing.soon(t) else Color(0.92, 0.94, 1.0)
 
 
 func _seen_ship() -> Node:

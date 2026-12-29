@@ -1337,6 +1337,27 @@ func _run() -> void:
 					p.pool.append(Array(p.s.shield_arc_hp).map(func(v): return roundi(v)))
 				if p.bit < 0 and int(p.s.get_meta("strange_hits", 0)) > 0:
 					p.bit = secs
+		_check("wind_shield", all.all(func(p): return _ok(p.s) and p.bit < 0), "five kinds of ship, to the star and turned away, full crew: %d of %d whole after 180 s of full wind" % [all.filter(func(p): return _ok(p.s) and p.bit < 0).size(), all.size()])
+		# Its shield shot down, and one nobody brings a battery to: both are bitten.
+		var down := await _spawn("Shell", sy.offset + Vector3(Gen.radius_of(sy) * 0.8, 3000.0, 0))
+		var dry := await _spawn("Shell", sy.offset + Vector3(Gen.radius_of(sy) * 0.8, 3000.0, 900))
+		_shields_up(down)
+		_shields_up(dry)
+		_bare[down.ship_id] = true
+		var ends := [-1, -1]
+		from = ph.clock()
+		while ph.clock() - from < 120.0 and ends.min() < 0:
+			ph.seeds[sy.id].at = ph.clock() - float(ph.seeds[sy.id].dur) * 0.97
+			await get_tree().physics_frame
+			for k in 2:
+				var s: Node = [down, dry][k]
+				if ends[k] < 0 and (not _ok(s) or int(s.get_meta("strange_hits", 0)) > 0):
+					ends[k] = roundi(ph.clock() - from)
+				if k == 1 and _ok(s):
+					s.store[s.shield_mods[0]] = 0.0
+		_check("wind_bare", ends[0] >= 0 and ends[1] >= 30, "shield down: bitten after %d s; no battery: after %d s" % ends)
+		_gone(down)
+		_gone(dry)
 		for p in all:
 			print("WIND SHIELD %s: bitten %s, lost %s, best arc at least %d, arcs every 30 s %s" % [p.n, "never" if p.bit < 0 else "%d s" % p.bit, "never" if p.end < 0 else "%d s" % p.end, roundi(p.low), p.pool])
 			_gone(p.s)

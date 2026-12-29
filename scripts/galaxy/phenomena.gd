@@ -52,6 +52,10 @@ const STRANGE_TOUCH := 0.25        # new rotting parts per second, unshielded, a
 # cost, before they can touch ordinary matter. No shield facing the flux = contact.
 const STRANGE_FLUX_SHIELD := 10.0  # shield HP/s a cloud (flux 1) costs the facing arc
 const STRANGE_WIND := 0.5          # system-wide flux around a strange quark star
+## Shield HP/s a system's full wind costs a ship, whatever its size (knob): a battery
+## segment holds 100, so 5 is three segments a minute, a whole small shield's
+## battery in 80 s: somebody aboard carries for it (vision, 29 Dec).
+const STRANGE_WIND_DRAIN := 5.0
 const STRANGE_BURST_GAP := [140.0, 320.0]
 const STRANGE_BURST_WARN := 20.0
 const STRANGE_BURST := 420.0       # shield HP a crust burst throws at the star-facing arc
@@ -1908,7 +1912,7 @@ func _strangelets(ship: Node, from: Vector3, flux: float, dt: float, whole := fa
 				best = a
 		if best >= 0:
 			var wait: float = ship._arc_delay[best]
-			ship.damage_shield(STRANGE_FLUX_SHIELD * flux * dt, best)
+			ship.damage_shield(wind_drain() * flux / STRANGE_WIND * dt, best)
 			if ship.shield_arc_hp[best] > 0.0:
 				ship._arc_delay[best] = wait   # it is no hit: the shield goes on charging, and pays with batteries
 			return
@@ -1918,6 +1922,20 @@ func _strangelets(ship: Node, from: Vector3, flux: float, dt: float, whole := fa
 		return
 	if randf() < STRANGE_TOUCH * flux * dt:
 		_infect(ship, from)
+
+
+static func wind_drain() -> float:
+	return float(EconDefs.knob("strange_wind_drain", STRANGE_WIND_DRAIN))
+
+
+## Seconds the shields that are up last in a full wind, their batteries counted in.
+static func wind_secs(ship: Node) -> float:
+	var have := 0.0
+	for a in ship.shield_arc_hp.size():
+		if ship.shield_arc_hp[a] > 0.0:
+			var i: int = ship.shield_mods[a]
+			have += ship.shield_arc_hp[a] + (ship.store[i] * float(Defs.MODULES[ship.types[i]].get("seg_hp", 100.0)) if i < ship.store.size() else 0.0)
+	return have / maxf(wind_drain(), 0.01)
 
 
 ## Inside a strange star's wind; around a star that a seed turned it is everywhere.

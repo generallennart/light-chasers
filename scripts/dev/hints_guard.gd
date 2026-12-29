@@ -1388,6 +1388,25 @@ func _strange_bite(sys: int) -> String:
 	await _snap("strange_wind", true)
 	if you.call() != "STRANGELET WIND · raise shields or leave":
 		return "in the wind without a shield up: '%s'" % you.call()
+	var full := func(part: float, seg: float) -> void:
+		for i in _me.shield_arc_hp.size():
+			_me.shield_arc_hp[i] = _me.arc_max(i) * part
+			_me.store[_me.shield_mods[i]] = seg
+	_hold = full.bind(1.0, 4.0)
+	await _wait(0.6)
+	var held: String = you.call()
+	_hold = full.bind(1.0, 0.0)
+	await _wait(0.6)
+	await _snap("strange_low", true)
+	var dry: String = you.call()
+	_hold = full.bind(0.2, 4.0)
+	await _wait(0.6)
+	var shot: String = you.call()
+	_hold = func() -> void:
+		for i in _me.shield_arc_hp.size():
+			_me.shield_arc_hp[i] = 0.0
+	if held != PhenomenaArt.STRANGE_WIND_NAME + StrangeWarn.HELD or dry != StrangeWarn.LOW or shot != StrangeWarn.LOW:
+		return "in the wind behind a shield '%s', its battery empty '%s', shot low '%s'" % [held, dry, shot]
 	ph.eaten[_me.ship_id] = true
 	for _i in 60:   # what stood has its time: a friend's wreck goes before it
 		await _wait(0.25)
