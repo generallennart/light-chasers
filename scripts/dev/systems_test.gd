@@ -1123,6 +1123,11 @@ func _first_match() -> void:
 	# A goal shows only the cards it needs; THE YARD spells the yard page's own words.
 	_check(GlanceSheet.course_by_id("mining:stop,laser,collect").sheet.cards.size() == 3 and GlanceSheet.course_by_id("yard:dock").sheet.cards.size() == 1
 		and GlanceSheet.course_by_id("mining").sheet.cards.size() == 6, "a goal of FIRST MATCH shows only the cards of a sheet that it needs")
+	# The card tells the order every ship starts with. Another start mode: change card and check together (vision, 29 Dec).
+	var fresh: Node = load("res://scripts/combat/combat_ship.gd").new()
+	_check(str(Defs.CP_MODES[fresh.cp_mode].name) == "BALANCED" and str(BuildGlance.CARDS[4][1]).contains("shields and guns go off in turn"),
+		"the building sheet tells the order a ship starts with (%s)" % Defs.CP_MODES[fresh.cp_mode].name)
+	fresh.free()
 	var yard_words := str(GlanceSheet.course_by_id("yard").sheet.cards)
 	_check(preload("res://scripts/economy/shipyard_panel.gd").take_words("Ranger", "helm") in yard_words and "PRINT" in yard_words, "THE YARD spells the buttons as the yard's page does")
 	# A number and its unit stay on one line, in every card of every lesson.
