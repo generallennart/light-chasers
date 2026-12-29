@@ -356,6 +356,9 @@ func _refits(which: String) -> void:
 	if which == "big":
 		await _refits_big(b, bar, id, base)
 		return
+	if which == "grow":
+		await _refits_grow(b, bar, id, base)
+		return
 	if which == "move":
 		await _refits_move(b, bar, id, base)
 		return
@@ -437,7 +440,7 @@ func _refits_move(b, bar: RefitBar, id: int, base: Node) -> void:
 	var ship_cells: Array = Array(ship.cells).duplicate()
 	var cost: Dictionary = bar.q.cost
 	ship.set_module_hp(gun, ship.max_hp[gun] * 0.3)   # as late as can be: the dock mends
-	b.fit_to_ship(true)
+	b.fit_to_ship(true, "now")
 	await _frames(10)
 	_ok(e.prints.any(func(j): return int(j.get("refit", 0)) == id) or arena.ships[id] != ship, "ordered: %s" % b._status.text)
 	var least := 1.0   # the dock mends it from then on, so the first look counts
@@ -462,7 +465,7 @@ func _refits_move(b, bar: RefitBar, id: int, base: Node) -> void:
 	_ok("You stand up until" in bar.words.text, "the seat is told before the press")
 	_ok(get_viewport().get_visible_rect().encloses(bar.get_global_rect()) and not bar.get_global_rect().intersects(b._ed.get_global_rect()), "it covers nothing: %s" % bar.get_global_rect())
 	await _snap("r11-other")
-	b.fit_to_ship(true)
+	b.fit_to_ship(true, "now")
 	var stood := false
 	var kept := true
 	var alarm := false
@@ -509,7 +512,7 @@ func _refits_big(b, bar: RefitBar, id: int, base: Node) -> void:
 	b._rebuild()
 	e.set_materials(base, {"ferrite": 5.0, "volatiles": 0.0})
 	await _frames(15)
-	b.fit_to_ship(true)
+	b.fit_to_ship(true, "now")
 	await _frames(15)
 	_ok("waits for " in mb.print_line() and arena.ships[id].types.size() < 45, "without the goods the ship stays as it is: %s" % mb.print_line())
 	await _snap("r8-waits")
@@ -555,6 +558,35 @@ func _refits_big(b, bar: RefitBar, id: int, base: Node) -> void:
 	_ok(b._fly_dlg != null and b._fly_dlg.visible and not e.prints.any(func(j): return int(j.get("refit", 0)) == id), "a STOP asks once more")
 	await _snap("r7-stop")
 	mb.close()
+
+
+## A Ranger grown into a Vanguard with a store that is short (cold run, 29 Dec).
+func _refits_grow(b, bar: RefitBar, id: int, base: Node) -> void:
+	var e = arena.economy
+	e.set_materials(base, {"ferrite": 90.0, "volatiles": 20.0})
+	# The store lacks something: asked, and WAIT FOR ALL leaves the ship whole.
+	b._load("Vanguard")
+	await _frames(15)
+	b.fit_to_ship()
+	await _frames(5)
+	_ok(b._fly_dlg.visible and "The store lacks " in b._fly_dlg._title.text and e.prints.is_empty(), "a short store is asked about: %s" % b._fly_dlg._title.text)
+	await _snap("r6d-lacks")
+	await _click(b._fly_dlg.buttons["all"].get_global_rect().get_center())
+	await _frames(10)
+	e.set_materials(base, {"ferrite": 1500.0, "volatiles": 380.0})
+	await _wall(3.0)
+	_ok(e.prints.size() == 1 and e.prints[0].all and not e.prints[0].swapped and arena.ships[id].types.size() == 39, "WAIT FOR ALL: with most of it there the ship is still whole: %s" % bar.words.text)
+	e.set_materials(base, {"ferrite": 200.0, "volatiles": 60.0})
+	await _wall(3.0)
+	var grows: Node = arena.ships[id]
+	_ok(e.prints[0].swapped and grows.display_name() == "Vanguard, in the yard", "then it begins, and is called %s" % grows.display_name())
+	await _snap("r6e-works")
+	mb.close()
+	await _frames(20)
+	await _snap("r6f-outside")
+	for k in 3:
+		await _wall(4.0)
+		await _snap("r6g-later%d" % k)
 
 
 func _map() -> int:

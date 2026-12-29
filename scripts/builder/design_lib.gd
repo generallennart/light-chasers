@@ -740,11 +740,13 @@ static func class_score(pc: Vector2i) -> float:
 	return CLASS_POWER_WEIGHT * pc.x + CLASS_CP_WEIGHT * pc.y
 
 
+## What is only planned counts too: a ship is what it was drawn as, whatever
+## stands of it (vision, 29 Dec: half a Redoubt was a "Corvette Redoubt").
 static func class_of(cells: Array) -> String:
 	# Bases are ships without thrusters (economy: a dock makes it a base).
 	if cells.any(func(c): return c[0] == "dock") and not cells.any(func(c): return Defs.family(c[0]) == "thruster"):
 		return "Base"
-	return class_for(power_command(cells))
+	return class_for(power_command(cells.map(func(c): return c.slice(0, 7))))
 
 
 ## Indices of the parts that hang together, face to face, with the ship's

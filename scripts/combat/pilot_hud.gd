@@ -301,7 +301,8 @@ func _draw_simple(ship: Node, v: Array, rect: Rect2, white: Color) -> void:
 				if k < usual.size():
 					old = usual[k][0] + maxf(usual[k][1], held_to[k][1]) + 28.0
 				cx += (now[k][0] + maxf(now[k][1], held_to[k][1]) + 28.0 - old) / 2.0
-		_keycaps(cx, y, row, Color(1, 1, 1, 0.8 if waits else 0.8 * Clarity.hint_alpha()), false, like)
+		if not RefitYard.in_yard(ship):   # speed and turn do nothing there, and nobody said so (vision, 29 Dec)
+			_keycaps(cx, y, row, Color(1, 1, 1, 0.8 if waits else 0.8 * Clarity.hint_alpha()), false, like)
 
 
 ## Preferred spot around the target: a small pin where you will hold, and
@@ -366,6 +367,7 @@ const LOCK_ROW := KeyWords.LOCK
 ## Q E where no thruster pushes that way: the ship only drifts there (0.6 m/s
 ## each second), so the key is grey and says so (vision, 24 Dec).
 const DRIFTS := "drifts"
+const IN_YARD := "leaves the yard: the rest is built when you come back"
 const GREY := Color("8a94a8")
 
 static func drift_words(ship: Node, words: String) -> String:
@@ -1199,6 +1201,8 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 		var cw := "cruise (fast travel)"
 		if ship.cruise_state == 3:
 			cw = "cruise off, slowing down"   # (first: cruise can still read on while it bleeds off)
+		elif RefitYard.in_yard(ship):
+			cw = IN_YARD
 		elif ship.cruise and ship.jump_note == ShipSystems.ROCK_NOTE:
 			cw = ShipSystems.ROCK_NOTE
 		elif core_slows(ship):

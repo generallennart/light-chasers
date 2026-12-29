@@ -2685,7 +2685,7 @@ func _process(delta: float) -> void:
 		var broken := false
 		for i in layout[t]:
 			fresh = minf(fresh, now - ship.hit_time[i])
-			if ship.hp[i] <= 0.0 and not is_structure(ship.types[i]):
+			if ship.hp[i] <= 0.0 and not is_structure(ship.types[i]) and not RefitYard.unmade(ship, i):
 				broken = true
 		var n: Dictionary = _tile_nodes[t]
 		var flash := clampf(1.0 - fresh / 0.6, 0.0, 1.0)
@@ -2767,6 +2767,10 @@ func _process(delta: float) -> void:
 			continue
 		var frac: float = ship.hp[i] / ship.max_hp[i]
 		var online: bool = _seen_on(i) and not dev_off.has(i)
+		var unmade: bool = frac < 1.0 and RefitYard.unmade(ship, i)
+		if unmade:   # dark and whole: nothing in it is broken
+			frac = 1.0
+			online = false
 		var burning: bool = ship.wreck >= 0.0 and not room_off(i) and frac > 0.0
 		# (Not the short dip of a hit: that stays with the lamps.)
 		m.machine["room_light"] = (1.0 - ALERT_DIM * _alert)
@@ -2867,6 +2871,8 @@ func _process(delta: float) -> void:
 			status = "BREAKING UP"
 		if frac > 0.0 and not online:
 			status = "OFF: needs more crew"
+		if unmade:
+			status = "NOT BUILT YET"
 		_set_status(m.label, status)
 
 

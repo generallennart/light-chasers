@@ -541,6 +541,8 @@ func display_name() -> String:
 		return design.name   # a lesson's target: "Pod Practice ship" named two sizes (QA r84)
 	if design["class"] == "Base":
 		return design.name   # "Outpost", never "Base Outpost"
+	if RefitYard.in_yard(self):   # neither the old class nor the new one yet (vision, 29 Dec: "Pod Ranger")
+		return "%s, in the yard" % design.name
 	return "%s %s" % [design["class"], design.name]
 
 
@@ -1577,6 +1579,7 @@ func _hull(count_lost: bool) -> float:
 	return share
 
 
+var raising := {}    # part that never stood and is not whole yet: no alarm for it while the yard builds
 var broke_at := {}   # part -> game time it last broke
 var arm_raised := {}   # broken part -> game time the dock's arm put it back (host)
 
@@ -1587,14 +1590,16 @@ func set_module_hp(i: int, value: float) -> void:
 		arena_node.part_broke(self, i)
 		broke_at[i] = Defs.game_time()
 	hp[i] = value
+	if hurt or value >= max_hp[i]:
+		raising.erase(i)
 	if value > 0.0 and ruin_shown.size() == types.size():
 		ruin_shown[i] = 0
 	if value > 0.0 and ghost[i]:
 		ghost[i] = 0  # The crew built it.
+		if value < max_hp[i] and not (i < lost.size() and lost[i]):
+			raising[i] = true
 		if i < design.cells.size():
 			design.cells[i][7] = false   # from now on it is part of the design (a medbay counts, Respawn)
-			if design.get("class", "Base") != "Base":
-				design["class"] = DesignLib.class_of(design.cells)   # a grown ship is a FRIGATE when the part that tips it stands
 		if i < lost.size():
 			lost[i] = 0
 	if hurt:

@@ -1306,7 +1306,7 @@ func order_print(team: int, design_name: String, peer := -1) -> bool:
 
 ## The builder's FIT IT TO MY SHIP: the drawing for the ship you sit in (RefitYard).
 @rpc("any_peer", "call_local", "reliable")
-func request_refit(ship_id: int, code: String) -> void:
+func request_refit(ship_id: int, code: String, all := false, renamed := false) -> void:
 	if not multiplayer.is_server():
 		return
 	var peer := multiplayer.get_remote_sender_id()
@@ -1316,7 +1316,7 @@ func request_refit(ship_id: int, code: String) -> void:
 	if c == null or arena.team_out(int(c.team)):   # a team that is out only watches
 		return
 	var got: Array = DesignLib.from_code_checked(code, true)
-	var why := str(got[1]) if got[0].is_empty() else RefitYard.order(self, peer, ship_id, got[0])
+	var why := str(got[1]) if got[0].is_empty() else RefitYard.order(self, peer, ship_id, got[0], all, renamed)
 	last_refused = why
 	_answer(peer, "" if why == "" else "The yard can't change your ship. %s" % why, why == "")
 

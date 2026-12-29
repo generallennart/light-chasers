@@ -165,7 +165,7 @@ func _say(arena: Node, s: Node, d: Dictionary) -> void:
 		if not kept.is_empty():
 			words.text += "\nThe yard has set aside %s for it from your store. They come back if you leave or call it off." % " and ".join(kept)
 	elif q.same:
-		words.text = "This is your ship as it flies. Change it here, then the yard fits the change to it."
+		words.text = "This is your ship as it flies. Change it here, then the yard fits the change to it. Or pick a bigger ship from the list below: the yard grows yours into it."
 	else:
 		var have: Dictionary = arena.economy.team_refined(s.team)
 		var all := []

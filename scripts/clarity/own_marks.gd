@@ -79,6 +79,8 @@ func draw(ci: Control, ship: Node, at: Callable, px: float, trouble: Callable) -
 				drawn.append([m, "hole"])
 			_since.erase(m)
 			continue
+		if RefitYard.unmade(ship, m):
+			continue
 		var frac: float = ship.hp[m] / ship.max_hp[m]
 		if frac > 0.0:
 			_since.erase(m)

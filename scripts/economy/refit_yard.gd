@@ -184,8 +184,26 @@ static func at_work(econ: Node, ship_id: int) -> bool:
 	return j != null and j.swapped
 
 
+## The yard is building on this ship right now. Readable on every peer.
+static func in_yard(s: Node) -> bool:
+	if Economy.current == null or Economy.current.view == null:
+		return false
+	for j in Economy.current.view.snap.get("jobs", []):
+		if j.size() > 13 and not j[13].is_empty() and j[6] and int(j[13][0]) == s.ship_id:
+			return true
+	return false
+
+
+## A room that never stood and is not whole yet, on a ship in the yard: it is
+## being built, not broken. No smoke, no red, no sign (vision, 29 Dec).
+static func unmade(s: Node, i: int) -> bool:
+	return s.ghost[i] == 1 and not s.part_gone(i) or s.raising.has(i) and in_yard(s)
+
+
 ## Host: "" = it is in the queue, else why not.
-static func order(econ: Node, peer: int, ship_id: int, design: Dictionary) -> String:
+## all = the ship stays whole until everything lies there; renamed = the drawing is a
+## whole one from the list, and the ship takes its name (vision, 29 Dec).
+static func order(econ: Node, peer: int, ship_id: int, design: Dictionary, all := false, renamed := false) -> String:
 	var s = econ.arena.ships.get(ship_id)
 	if s == null:
 		return "That ship is gone."
@@ -193,8 +211,9 @@ static func order(econ: Node, peer: int, ship_id: int, design: Dictionary) -> St
 	var why := refusal(econ, peer, s, q)
 	if why != "":
 		return why
-	q.design.name = s.design.name   # a changed ship keeps its name; a saved drawing has its own
-	var j := {"refit": ship_id, "works": q.works, "moves": q.moved.values(), "back": {}, "stood": {}, "swapped": false, "wait": "", "team": s.team, "yard": econ.docked_base(s).ship_id, "design": s.design_name,
+	if not renamed or str(design.get("name", "")) == "":
+		q.design.name = s.design.name   # a changed ship keeps its name; a saved drawing has its own
+	var j := {"refit": ship_id, "all": all, "works": q.works, "moves": q.moved.values(), "back": {}, "stood": {}, "swapped": false, "wait": "", "team": s.team, "yard": econ.docked_base(s).ship_id, "design": s.design_name,
 		"data": q.design, "peer": peer, "free": false, "order": q.order, "costs": q.costs, "core": q.order.size() + 1, "next": 0,
 		"work": 0.0, "paid": 0.0, "value": q.value, "launch": false, "left": q.time, "total": q.time, "started": false, "fuel": 0.0, "short": "", "aside": {}, "held": {}}
 	var at: int = econ.prints.size()
@@ -253,7 +272,7 @@ static func step(econ: Node, j: Dictionary, yard: Node, delta: float) -> bool:
 		if not there:
 			if j.work < v:
 				break
-			if not (i >= 0 and econ._rebuild_paid.has(Vector2i(s.ship_id, i))):
+			if not (j.all or i >= 0 and econ._rebuild_paid.has(Vector2i(s.ship_id, i))):
 				if not econ.team_can_pay(j.team, c):
 					j.short = econ._short_of(j.team, c)
 					break
@@ -311,7 +330,7 @@ static func _not_yet(econ: Node, j: Dictionary, s: Node, yard: Node) -> String:
 		var new: Array = j.data.cells[j.order[k]] if j.order[k] >= 0 else []
 		# A cockpit or a reactor that goes counts wherever the new one stands: no
 		# ship lies there without one because the store ran dry.
-		if not new.is_empty() and (DesignLib.covered(new).any(func(p): return gone.has(p)) or x.goes.any(func(i): return heart(s.types[i]) != "" and heart(s.types[i]) == heart(new[0]))):
+		if j.all or not new.is_empty() and (DesignLib.covered(new).any(func(p): return gone.has(p)) or x.goes.any(func(i): return heart(s.types[i]) != "" and heart(s.types[i]) == heart(new[0]))):
 			EconDefs.add_to(need, j.costs[k])
 			j.ready.append(j.order[k])
 	var there: Dictionary = econ.team_refined(j.team)

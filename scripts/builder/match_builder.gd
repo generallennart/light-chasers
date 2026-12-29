@@ -183,7 +183,8 @@ func close(why := "") -> void:
 	c.designing = false
 	c._call("set_designing", [false, false])
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-	c._show_notice(("%s   (your draft is saved: Y, DESIGN A SHIP)" % why) if why != "" else "Your draft is saved: Y, DESIGN A SHIP")
+	var back := "Y, " + ("DESIGN A SHIP" if builder.to_print else "CHANGE MY SHIP")   # the button they came by
+	c._show_notice(("%s   (your draft is saved: %s)" % [why, back]) if why != "" else "Your draft is saved: " + back)
 
 
 ## The match's own 3D picture is off while the builder covers it.
