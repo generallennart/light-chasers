@@ -88,7 +88,7 @@ static func lines(r: String, ctl: Node) -> Array:
 				right.append(["R", "nose to it", "side"])
 			else:
 				if ctl._pilot_hud != null and ship != null and not ctl._pilot_hud._miner_of(ship).is_empty():
-					left.append(["N", "mining laser on, off", "fire"])
+					left.append(["N", "switch mining off / on", "fire"])
 				right.append(["P", "choose what stays on when crew is short" + (", now " + StaysOn.name_of(ship) if ship != null else ""), "cp"])
 			right.append([man, "stand up", "walk"])
 		"gunner", "window", "control":

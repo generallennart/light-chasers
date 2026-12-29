@@ -148,6 +148,23 @@ func _step_calm(ship: Node, t) -> void:
 	calm_now = _calm_a > 0.5
 
 
+## The pilot's own hand at the mining laser (vision, 29 Dec): only while a piece that
+## pays lies under the crosshair in reach. No colour named, "" = nothing to say.
+const HAND_OFFER := "[HOLD CLICK] cut this piece by hand: faster"
+const BY_HAND: String = preload("res://scripts/clarity/gun_sight.gd").BY_HAND
+const HAND_KEEP := 0.25   # s it outlives the piece: between two of them it does not blink
+var _hand := ""
+var _hand_at := -10.0
+func hand_words(ship: Node, seat: String) -> String:
+	var st: String = HandCut.pilot_state(controller.arena, ship)[0] if seat == "helm" else ""
+	if st != "":
+		_hand = BY_HAND if st == "cuts" else HAND_OFFER
+		_hand_at = Defs.game_time()
+	elif Defs.game_time() - _hand_at > HAND_KEEP:
+		_hand = ""
+	return _hand if seat == "helm" else ""
+
+
 const QUIET_AFTER := 6.0   # s "GUNS READY" stands with nothing in reach
 var _quiet_since := 0.0
 
@@ -541,6 +558,8 @@ func _draw() -> void:
 		head_now = doors_line(ship)
 		_tool_row(head_now, 29.0 + low, READY)
 		return
+	if guns.is_empty() and hand_words(ship, seat) != "":
+		_tool_row(_hand, 96.0, READY)   # clear of HOLD SHIFT above it
 	if guns.is_empty():
 		return   # an unarmed seat (a miner's cockpit) needs no volley bar
 	shows = true
@@ -887,6 +906,8 @@ func _draw() -> void:
 	if head.contains("["):
 		_order_head(head)
 		head = ""
+	if hand_words(ship, seat) != "" and head.contains("CLICK"):   # one click, one meaning
+		head = head.get_slice(" - ", 0)
 	var hw := _font.get_string_size(head, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
 	if hw > W + 20.0:
 		# Narrow pane: short words, same facts.
@@ -1013,6 +1034,9 @@ func _draw() -> void:
 	# What the hook or the tractor holds, and how to let go, comes before an
 	# OFF that lasts; how to fire them only when nothing else is told.
 	var tool: String = controller.tool_words(ship, seat)
+	if hand_words(ship, seat) != "":   # the click is for the piece now
+		tool = _hand
+		ore = true
 	if tool == "" and ore:
 		tool = GunCut.cue(controller.arena, ship, controller._turret_pos(ship, seat), controller._aim_dir(ship))
 	# Who mines reads how to cut. What goes off, or is off, is news to them for a

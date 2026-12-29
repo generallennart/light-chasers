@@ -813,6 +813,9 @@ const ANGULAR_DAMPING := 3.0
 ## and the farthest range a lock holds.
 const PILOT_SPEED_FRAC := 1.0
 const LOCK_MAX_RANGE := 900.0
+## Without a lock no key held sideways, up, down or back is slower than this, m/s, however
+## weak that side's thrusters are (as long as the ship itself can fly that fast).
+static var FREE_SIDE_SPEED := 4.0   # var: the systems test sets 0, which is how ships flew before
 ## A locked ship holding its range lets a closing enemy come in (it matches
 ## the enemy's sideways and retreating motion, never its approach) beyond its
 ## own reach or when the pilot set no distance (CombatShip.hold_yields).

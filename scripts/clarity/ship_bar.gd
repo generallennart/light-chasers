@@ -1226,9 +1226,19 @@ static func line_order(crew: Array, n: int) -> Array:
 const LINE_ROW := 21.0
 var _line_y := -1.0
 var line_drawn: Array = []   # guard: [words, width, room for them]
+var line_caps: Array = []    # guard: the keys in caps on it
 
 func line_shown() -> bool:
 	return _ship != null and controller.arena.economy != null and _ship.team == controller.my().get("team", -1) and not _ship.design.get("base", false) and _ship.wreck < 0.0
+
+
+func _line_rect() -> Rect2:
+	return Rect2(PAD, _line_y, BAR_W - PAD * 2.0, LINE_ROW - 4.0)
+
+
+## The line says that the hold is full: pointed at, it says where to empty it.
+func _full_line() -> bool:
+	return _line_y >= 0.0 and str(controller.crew_line().text) in [CrewLine.HOLD_FULL, CrewLine.HOLD_FULL_CREW]
 
 
 func _draw_line() -> void:
@@ -1239,7 +1249,7 @@ func _draw_line() -> void:
 	var l := [said.text, said.warn]
 	if l[0] == "":
 		return
-	var r := Rect2(PAD, _line_y, BAR_W - PAD * 2.0, LINE_ROW - 4.0)
+	var r := _line_rect()
 	# Something is wrong: the words as bright as the calm ones, on amber, behind the
 	# triangle of the amber plates; amber words were the dimmer ones in grey (vision, 29 Dec).
 	draw_rect(r, Color(Clarity.AMBER, 0.38) if l[1] else Color(1, 1, 1, 0.1))
@@ -1253,10 +1263,27 @@ func _draw_line() -> void:
 		draw_line(c + Vector2(0, -3), c + Vector2(0, 1.6), Color.BLACK, 1.8)
 		draw_line(c + Vector2(0, 3), c + Vector2(0, 4.6), Color.BLACK, 1.8)
 		x = 25.0
-	while fs > 10 and f.get_string_size(l[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > r.size.x - x - 5.0:
+	# A system named by hand can have 24 letters: the key counts more than the name,
+	# which hangs beside the station too (lessons, 29 Dec).
+	if l[0].ends_with(CrewLine.TRADE) and controller.cap_line_w(f, l[0], 10) > r.size.x - x - 5.0:
+		l[0] = "AT THE EXCHANGE" + CrewLine.TRADE
+	while fs > 10 and controller.cap_line_w(f, l[0], fs) > r.size.x - x - 5.0:
 		fs -= 1
-	_txt(r.position + Vector2(x, 13.0), l[0], fs, Color.WHITE)
-	line_drawn = [l[0], f.get_string_size(l[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x, r.size.x - x - 5.0]
+	line_drawn = [l[0], controller.cap_line_w(f, l[0], fs), r.size.x - x - 5.0]
+	line_caps.clear()
+	var at := r.position + Vector2(x, 13.0)
+	for run: Array in controller.cap_runs(l[0]):   # a key in it has its cap (AT VASNI EXCHANGE · [Y] trade)
+		var w := f.get_string_size(run[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		if run[1]:
+			var cap := Rect2(at.x + 1.0, r.position.y + 1.5, w + 10.0, r.size.y - 3.0)
+			draw_rect(cap, Color(0.05, 0.07, 0.12, 0.95))
+			draw_rect(cap, Color(1, 1, 1, 0.85), false, 1.0)
+			Clarity.key_string(self, f, at + Vector2(6.0, 0.0), run[0], fs, Color.WHITE)
+			line_caps.append(run[0])
+			at.x += w + 14.0
+		else:
+			_txt(at, run[0], fs, Color.WHITE)
+			at.x += w
 
 
 ## Lays out every chip and row; rows of one-line chips allowed (0 = full
@@ -1516,6 +1543,10 @@ func _hover() -> void:
 				_hover_kind = r[1]
 				_hover_i = r[2]
 				break
+		if _hover_kind == "" and _full_line() and _line_rect().has_point(m):
+			_hover_kind = "line"
+			_hover_i = 0
+			return   # nothing in the rooms to point out
 	# What the ship card and the 3D rooms should point out this frame.
 	if _hover_kind == "":
 		return
@@ -2869,7 +2900,11 @@ func _draw_tip() -> void:
 	for r in _rects:
 		if r[1] == _hover_kind and r[2] == _hover_i:
 			chip = r[0]
-	if _hover_kind == "sys":
+	if _hover_kind == "line":
+		chip = _line_rect()
+		title = "HOLD FULL"
+		lines = [[CrewLine.HOLD_FULL_NEXT, Color.WHITE]]
+	elif _hover_kind == "sys":
 		var g: Dictionary = _sys[_hover_i]
 		title = g.name
 		lines = _sys_lines(g)

@@ -114,7 +114,12 @@ func gather_mult() -> float:
 
 
 func start_bank() -> float:
-	return float(EconDefs.knob("econ_bank", EconDefs.START_BANK))
+	var bank := float(EconDefs.knob("econ_bank", EconDefs.START_BANK))
+	return maxf(0.0, bank - EconDefs.START_MINER_PRICE) if arena.get("galaxy") != null and start_miner() else bank
+
+
+static func start_miner() -> bool:
+	return bool(EconDefs.knob("start_miner", true))
 
 
 func abundance(material: String) -> float:
@@ -341,7 +346,13 @@ func on_rock_mined(by: Node, material: String, units: float) -> void:
 ## since. (All squares in use alone is not it: a half-filled one takes more.)
 func hold_full(s: Node) -> bool:
 	var fits := capacity(s)
-	return fits > 0.0 and store().squares_used(s) >= fits and (s.has_meta("hold_full") or used(s.ship_id) >= fits - 0.001)   # a pickup was refused, or it is full to the brim: never "320 of 320"
+	if fits <= 0.0 or store().squares_used(s) < fits:
+		return false
+	if s.has_meta("hold_full") or used(s.ship_id) >= fits - 0.001:   # a pickup was refused, or it is full to the brim: never "320 of 320"
+		return true
+	# Beside other goods too: no ore aboard finds one more place.
+	var ores: Array = store().store(s.ship_id).keys().filter(Items.is_ore)
+	return not ores.is_empty() and ores.all(func(k: String) -> bool: return store().room_for(s, k) < 0.001)
 
 
 ## A collector or the hull took a pickup aboard.
@@ -402,6 +413,9 @@ func _step_mining(delta: float) -> void:
 			continue   # (a full hold: the lasers rest, and nothing gives the ship away any more)
 		var thaw := WakeStar.thaw(arena.galaxy, s)   # ore in a woken star's light, rare matter not (economy, 29 Dec)
 		var hand := HandCut.piece(arena, s)   # what a person at the control room looks at and cuts
+		var nose := HandCut.piece(arena, s, "helm")   # ... and the pilot, who holds the button on something bright
+		if not HandCut.bright(self, nose):
+			nose = []
 		for i in s.types.size():
 			if s.types[i] != "mining" or s.hp[i] <= 0.0 or not s.is_online(i):
 				continue
@@ -422,6 +436,14 @@ func _step_mining(delta: float) -> void:
 						beams.append([id, i, "rock", hand[0], hit])
 						Skill.earn(arena, HandCut.person(s, arena), "station", Skill.PER_CUT * delta / maxf(1.0, HandCut.lasers(s).size()))
 				continue
+			if not nose.is_empty() and ControlLinks.near_helm(s, i):
+				# Out of this laser's reach: it goes on by itself, as ever.
+				var bit = asteroids.cut_piece(s, nose[0], nose[1], from, HandCut.STRENGTH * EconDefs.CUT_RATE * gather_mult() * delta) if nose[0] is int else null
+				var by_hand: bool = bit != null or nose[0] is String and from.distance_to(wrecks[nose[1]].pos) - wrecks[nose[1]].radius < EconDefs.MINING_RANGE and on_mined(s, "wreck", nose[1], HandCut.STRENGTH * rate)
+				if by_hand:
+					s.set_meta("last_mine", Defs.game_time())
+					beams.append([id, i, "rock", nose[0], bit] if bit != null else [id, i, "wreck", nose[1]])
+					continue
 			var t := _mine_target(from, s)
 			if t.is_empty():
 				continue
@@ -479,8 +501,8 @@ func toggle_mining(ship_id: int) -> void:
 	if peer == 0:
 		peer = 1
 	var c = arena.crew.get(peer)
-	if c == null or c.ship != ship_id or c.seat != "helm":
-		return
+	if c == null or c.ship != ship_id or c.seat != "helm" or not arena.ships.has(ship_id) or not arena.ships[ship_id].types.has("mining"):
+		return   # without a laser it switched all the same, and the miner a ship became at the dock had its laser off
 	if mining_off.has(ship_id):
 		mining_off.erase(ship_id)
 	else:
@@ -514,6 +536,7 @@ func _step_bases(delta: float) -> void:
 			continue
 		var b := docked_base(s)
 		if b == null:
+			_say_unloaded(s)
 			s.remove_meta("dock_load")
 			s.remove_meta("dock_made")
 			s.remove_meta("dock_waits")
@@ -526,11 +549,41 @@ func _step_bases(delta: float) -> void:
 			_dock_did(s, "came")
 		_unload(s, b, delta)
 		_unload_rare(s, b)
+		if time - float(s.get_meta("dock_did", {}).get("unload", time)) > SAY_UNLOADED:
+			_say_unloaded(s)
 		_fuel_at_dock(s)
 		_rearm_at_dock(s)
 		_load_made(s, b)
 		_load_hold(s, delta)
 		_dock_repair(s, b, delta)
+
+
+## What a visit brought, once, when nothing more comes out of the hold (vision, 29
+## Dec: the screen never said what a load was worth). The price is the base's own.
+const SAY_UNLOADED := 1.5   # s without a piece
+const UNLOADED_LEAST := 10.0
+const UNLOADED := "UNLOADED · "
+
+func _say_unloaded(s: Node) -> void:
+	var brought: Dictionary = s.get_meta("dock_brought", {})
+	s.remove_meta("dock_brought")
+	if brought.is_empty() or brought.values().reduce(func(a, n): return a + n, 0.0) < UNLOADED_LEAST:
+		return
+	NextShip.unloaded(self, s.team, brought)
+	var words := unloaded_words(brought, home != null)
+	for p in arena.crew:
+		if arena.crew[p].ship == s.ship_id and BotBoard.person(arena.crew[p]):
+			arena.notify_peer(p, words)
+
+
+static func unloaded_words(brought: Dictionary, sold: bool) -> String:
+	var what := []
+	var costs := 0.0
+	for m in EconDefs.MATERIALS:
+		if brought.get(m, 0.0) >= 0.5:
+			what.append("%s %s" % [Items.num(brought[m]), EconDefs.MATERIALS[m].name])
+			costs += roundf(brought[m]) * HomeMarket.price(m, true)
+	return UNLOADED + " and ".join(what) + (" · would cost %s Scrip to buy" % Items.num(costs) if sold else "")
 
 
 ## The dock is unloading, arming or mending this ship right now (every screen
@@ -627,6 +680,9 @@ func _unload(s: Node, b: Node, delta: float) -> void:
 		store().take(s, k, n)
 		s.remove_meta("hold_full")
 		_dock_works(s, "unload")
+		var brought: Dictionary = s.get_meta("dock_brought", {})
+		brought[m] = brought.get(m, 0.0) + n
+		s.set_meta("dock_brought", brought)
 		budget -= n
 		if Items.is_ore(k):
 			_count(s.team, "unloaded", n * EconDefs.MATERIALS[m].value)
@@ -1738,12 +1794,14 @@ func home_boost(team: int) -> float:
 	return float(g.system(g.home_system(team)).get("home_boost", 0.0))
 
 
+var next_for := {}    # team -> [loads, short kind, the store then] since the last empty hold (NextShip)
+var next_seen := {}   # team -> when that was
 var income_lost := {}   # team -> the material whose income finds no room right now, "" = both: gone, not owed
 var bank_owed := {}   # team -> value of the starting bank that did not fit yet
 
 ## The starting bank sits in the Outpost's cargo bays.
 func _fill_bank(b: Node) -> void:
-	var bank := start_bank() * (1.0 + home_boost(b.team))
+	var bank := start_bank() + float(EconDefs.knob("econ_bank", EconDefs.START_BANK)) * home_boost(b.team)
 	clear_materials(b)
 	bank_owed[b.team] = bank
 	_pay_bank(b)
@@ -2504,6 +2562,7 @@ func _snapshot() -> Dictionary:
 		"nests": arena.get_node("Pirates").nests() if arena.has_node("Pirates") else [],
 		"roofs": roof.snapshot() if roof else {}, "posts": posts.snapshot() if posts else {}, "silent": posts.silent() if posts else {}, "ruins": PostGround.ruins(arena), "kits": posts.kits.duplicate() if posts else {}, "kit_lines": posts.helm_lines() if posts else {},
 		"home": home.snapshot() if home else {},
+		"next": NextShip.snapshot(self),
 		"lost_income": income_lost.duplicate(),
 		"war": war.snapshot(),
 		"owed": bank_owed.duplicate()}   # team -> value of start money waiting for room in the store

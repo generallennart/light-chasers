@@ -2405,8 +2405,13 @@ func _pilot(helm: Dictionary, delta: float, accel: float, thrusters: float, mass
 			for k in 3:
 				along[k] = along[k] + move[k] * most * delta if absf(move[k]) > 0.05 else along[k] if boosting else 0.0
 			goal = want * along
+		var before := velocity
 		_thrust_toward(goal, delta, accel)
-		velocity = velocity.move_toward(Vector3.ZERO, Defs.DAMPING * delta * velocity.length())
+		velocity = _free_drag(want, Vector3.ZERO if cruise else move, before, Defs.PILOT_SPEED_FRAC * accel / Defs.DAMPING, delta)
+		var most := DockCatch.limit(self, move, arena)
+		var nose := -global_basis.z
+		if nose.dot(velocity) > most:   # coming home: the dock catches it
+			velocity -= nose * minf(nose.dot(velocity) - most, (DockCatch.PULL * 2.0 + accel) * delta)
 	# Attitude: turn toward the wanted pose as fast as the ship can and stop
 	# on it without overshoot.
 	var q_err := (want.get_rotation_quaternion() * global_basis.get_rotation_quaternion().inverse()).normalized()
@@ -2423,6 +2428,22 @@ func _pilot(helm: Dictionary, delta: float, accel: float, thrusters: float, mass
 	# ang_velocity is (about +X, about +Y, about -Z), see rotate_object_local below.
 	ang_velocity = ang_velocity.move_toward(Vector3(wl.x, wl.y, -wl.z), lim.y * delta)
 	return true
+
+
+## Free flight slows a ship down by itself. Along a key held sideways, up, down or astern a
+## thruster too weak to reach Defs.FREE_SIDE_SPEED against that is let through up to it (a
+## frigate slid at 1.4 m/s); a stronger one flies as ever, so small steps stay small.
+func _free_drag(pose: Basis, move: Vector3, before: Vector3, top: float, delta: float) -> Vector3:
+	var upto := minf(top, Defs.FREE_SIDE_SPEED)
+	var v := pose.inverse() * velocity
+	if move.x == 0.0 and move.y == 0.0 and move.z <= 0.0 or v.length() > top:
+		return velocity.move_toward(Vector3.ZERO, Defs.DAMPING * delta * velocity.length())
+	var push := pose.inverse() * (velocity - before) / delta
+	for k in 3:
+		var held := absf(move[k]) > 0.05 and not (k == 2 and move.z < 0.0)
+		if not held or v[k] * move[k] <= 0.0 or absf(v[k]) >= upto * absf(move[k]) or absf(push[k]) >= Defs.DAMPING * upto * absf(move[k]):
+			v[k] *= 1.0 - minf(Defs.DAMPING * delta, 1.0)
+	return pose * v
 
 
 ## What the ship's size adds to the scatter of its pilot's guns, in radians.

@@ -262,6 +262,10 @@ func _ready() -> void:
 	gs.controller = self
 	gs.name = "GunSight"
 	layer.add_child(gs)
+	piece_line = preload("res://scripts/clarity/piece_line.gd").new()
+	piece_line.arena = arena
+	piece_line.controller = self
+	layer.add_child(piece_line)
 	var wind_line := preload("res://scripts/clarity/wind_line.gd").new()
 	wind_line.arena = arena
 	wind_line.name = "WindLine"
@@ -394,6 +398,10 @@ func _ready() -> void:
 	jump_plate.controller = self
 	jump_plate.arena = arena
 	layer.add_child(jump_plate)
+	first_ore = FirstOre.new()
+	first_ore.controller = self
+	first_ore.arena = arena
+	layer.add_child(first_ore)
 	# Over the store and the names of stars and worlds, which are layers of their
 	# own: they lay across its boxes (24 Dec).
 	var over := CanvasLayer.new()
@@ -564,6 +572,8 @@ func crew_line() -> Dictionary:
 	var me := _my()
 	var s = arena.ships.get(me.get("ship", 0), arena.ships.get(me.get("walk", 0)))
 	var l: Array = CrewLine.words(arena, s) if s != null else ["", false]
+	if str(l[0]).begins_with("DOCKED") and me.get("seat", "") == "helm" and _pilot_hud != null and _pilot_hud.says_home():
+		l = [CrewLine.place(arena, s), false]   # his own row says it, larger, or that the dock still catches the ship
 	return {"text": l[0], "warn": l[1]}
 
 
@@ -2697,6 +2707,7 @@ func _station_alerts() -> void:
 
 var first_break := FirstBreak.new()
 var jump_plate: JumpPlate = null   # an emergency jump against a tractor, at the helm
+var first_ore: FirstOre   # the first line of a galaxy match, until I have mined once
 var _first_wait := -1.0   # since when its line waits behind a graver one
 
 ## The first system that breaks in a fight, for the pilot alone.
@@ -3290,6 +3301,7 @@ func _physics_process(delta: float) -> void:
 		input = dev_input.duplicate()   # dev tools fly a headless run, or pictures (cool_bench); a copy: "by" below must not fill an empty one
 	elif seat == "helm":
 		input = _pilot_input(ship, delta)
+		_step_sits(ship, input, delta)
 		# Space: jump (at a jump point). Shift held: cruise. K held: detonate charges.
 		if _space_down_at >= 0.0:
 			_space_held += minf(delta, 0.1)
@@ -3322,6 +3334,17 @@ func _physics_process(delta: float) -> void:
 			if _det_hold >= Defs.DETONATE_HOLD and ship.count_alive("charge") > 0:
 				_detonates += 1   # the host sees the hand come off too; this one a lost packet cannot hide
 			_det_hold = 0.0
+		# The hold keeps what the press began: begun on ore it cuts from piece to piece,
+		# begun on anything else it fires on when ore slides under the ring.
+		if not cut_held():
+			_cut_press = ""
+		elif _cut_press == "":
+			_cut_press = "cut" if click_is_cut(ship, seat) else "fire"
+		_cutting = _cut_press == "cut" and not pilot_locked() and HandCut.pilot_may.callv([arena, ship] + pilot_sight(ship))
+		if _cut_press == "cut" and not _cutting:
+			_cut_press = "fire"   # an enemy came: from here on it is a shot
+		if _cutting:
+			input["cut"] = click_cuts(ship, seat, 0.0)
 		input["mine"] = _mine_taps
 		input["cloak"] = _cloak_taps
 		input["saw"] = Input.is_physical_key_pressed(Keybinds.key("saw")) and ship.count_alive("saw") > 0
@@ -3351,12 +3374,12 @@ func _physics_process(delta: float) -> void:
 	# must not do nothing silently (builder cold run 3, vision). Said on the
 	# press, in the builder's CHECKS words, at most once every few seconds.
 	var fire_dev: bool = "--shot-fire-press" in OS.get_cmdline_user_args()
-	if seat == "helm" and ((holding and not _fire_was and no_pilot_gun(ship) and Defs.game_time() - _no_gun_said > NO_GUN_REPEAT) or (fire_dev and Defs.game_time() - _no_gun_said > 3.0)):
+	if seat == "helm" and ((holding and not _fire_was and not _cutting and no_pilot_gun(ship) and Defs.game_time() - _no_gun_said > NO_GUN_REPEAT) or (fire_dev and Defs.game_time() - _no_gun_said > 3.0)):
 		_no_gun_said = Defs.game_time()
 		_show_notice(NO_PILOT_GUN_LINE)
 	var pressed_now := holding and not _fire_was
 	_fire_was = holding
-	if (pressed_now if Cloak.on(ship) else holding or _autofire.get(seat, false)) and not designing and not (seat == "control" and _cutting) and _auto_wait <= 0.0 and seat_charge(ship, seat) >= 1.0:
+	if (pressed_now if Cloak.on(ship) else holding or _autofire.get(seat, false)) and not designing and not _cutting and _auto_wait <= 0.0 and seat_charge(ship, seat) >= 1.0:
 		_volley += 1
 		_auto_wait = 0.6
 	if multiplayer.is_server():
@@ -4714,6 +4737,7 @@ func _place_camera(ship: Node, seat: String, delta: float) -> void:
 ## point), and it never moves twice within EYE_HOLD.
 const EYE_HOLD := 3.0
 var gun_sight: Control
+var piece_line: Control      # the outline of the piece a person cuts by hand
 var _room_eye := -1
 var _room_eye_ship := 0
 var _room_eye_t := -99.0
@@ -4877,6 +4901,7 @@ func digs_now(ship: Node, seat: String) -> bool:
 	return click_is_cut(ship, seat) or (nothing_to_shoot(ship) and HandCut.foe(arena, ship, _camera.global_position, _aim_dir(ship)) == 0)
 
 
+var _cut_press := ""       # what the button now held at the helm began on: "cut" or "fire"
 var _cutting := false      # the button now held at the control room cuts
 var _cut_at := []          # what a click there cuts, looked up at _cut_then
 var _cut_far := false      # ... and ore there that no laser reaches
@@ -4885,26 +4910,41 @@ var _cut_then := -1.0
 
 ## What a click at this seat cuts now (HandCut.click), [] = it fires the guns.
 ## Every word about that button asks here; the button itself asks afresh each tick.
-func click_cuts(ship: Node, seat: String, old := 0.1) -> Array:
-	if seat != "control":
+func click_cuts(ship: Node, seat: String, old := 0.1) -> Array:   # (PieceLine and HUD ask it every frame)
+	if not seat in HandCut.SEATS or seat == "helm" and pilot_locked():
 		return []
 	var now := Defs.game_time()
 	if now - _cut_then >= old or now < _cut_then:
 		_cut_then = now
-		_cut_at = HandCut.click(arena, ship, seat, _camera.global_position, _aim_dir(ship))
-		_cut_far = _cut_at.is_empty() and HandCut.too_far(arena, ship, seat, _camera.global_position, _aim_dir(ship))
+		var see: Array = pilot_sight(ship) if seat == "helm" else [_camera.global_position, _aim_dir(ship)]
+		if seat == "helm" and not HandCut.pilot_may(arena, ship, see[0], see[1]):
+			_cut_at = []
+			_cut_far = false
+			return _cut_at
+		_cut_at = HandCut.click(arena, ship, seat, see[0], see[1])
+		_cut_far = _cut_at.is_empty() and HandCut.too_far(arena, ship, seat, see[0], see[1])
 	return _cut_at
+
+
+## The pilot's line of sight for cutting: from the eye of the big view through the
+## aim ring, which stands on the nose's line as far out as the split view draws it.
+## [eye, direction]. (The big view has its own camera, _camera rests meanwhile.)
+func pilot_sight(ship: Node) -> Array:
+	var cam: Camera3D = _split._cams[0] if _split_on() else _camera
+	var t = arena.ships.get(ship.target_id)
+	var far: float = ship.global_position.distance_to(t.global_position) if t != null and t.alive else 150.0
+	return [cam.global_position, (ship.global_position - ship.global_basis.z * far - cam.global_position).normalized()]
 
 
 ## Ore under the crosshair that no laser reaches: the click does nothing but say so.
 func ore_too_far(ship: Node, seat: String) -> bool:
-	return seat == "control" and click_cuts(ship, seat).is_empty() and _cut_far
+	return seat in HandCut.SEATS and click_cuts(ship, seat).is_empty() and _cut_far
 
 
 ## Whether that button is for cutting: there is something to cut, near or far, or it was
 ## pressed on something and is still held. The gun is still then.
 func click_is_cut(ship: Node, seat: String) -> bool:
-	return seat == "control" and (_cutting or not click_cuts(ship, seat).is_empty() or _cut_far)
+	return seat in HandCut.SEATS and (_cutting or not click_cuts(ship, seat).is_empty() or _cut_far)
 
 
 func _turret_part(ship: Node, seat: String) -> int:
@@ -6228,6 +6268,31 @@ func cut_held() -> bool:
 	return Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not designing
 
 
+## Coming home, for the words in the middle of the pilot's screen: [state, metres to the
+## middle of the dock's base]. "near" = your own Outpost or field post in the last 300 m,
+## "catch" = its dock slows you now (DockCatch), "docked"; "" = none of it, or an enemy
+## near. Flying off with the nose away from it is "" too: SHIFT's words.
+const HOME_NEAR := 300.0
+func homing(ship: Node) -> Array:
+	var econ: Node = arena.economy
+	if ship == null or not ship.alive or econ == null or econ.is_base(ship) or ShipSystems.shift_fight(ship, arena):
+		return ["", 0.0]
+	var b: Node = econ.docked_base(ship)
+	if b != null:
+		var far: float = ship.global_position.distance_to(b.global_position)
+		var keys := Vector3(0, 0, -1) if _key_down("move_forward") and not pilot_locked() else Vector3.ZERO
+		if DockCatch.acts(ship, keys, arena):
+			return ["catch", far]
+		if ship.velocity.length() > 2.0 and DockCatch.way_to(ship, b, -ship.global_basis.z) == INF:
+			return ["", far]
+		return ["docked", far]
+	for o in econ.team_bases(ship.team):
+		var d: float = o.global_position.distance_to(ship.global_position)
+		if d < HOME_NEAR and o.count_alive("dock") > 0 and arena.same_space(o, ship):
+			return ["near", d]
+	return ["", 0.0]
+
+
 ## True while the pilot holds a lock-on pose (and the target still exists).
 func pilot_locked() -> bool:
 	if not _lock_on:
@@ -6333,6 +6398,21 @@ func waiting_keys(of: Array) -> String:
 					break
 		out.append(nm.to_upper())
 	return " ".join(out)
+
+
+## Under fire and no key for a while: the one large order (SitsStill). HUD draws sits.order.
+var sits := SitsStill.new()
+var _sits_volley := 0
+
+func _step_sits(ship: Node, input: Dictionary, delta: float) -> void:
+	var acts: bool = not (input.get("move", Vector3.ZERO) as Vector3).is_zero_approx() or _volley != _sits_volley \
+		or Input.is_physical_key_pressed(Keybinds.key("cruise")) or _space_down_at >= 0.0
+	_sits_volley = _volley
+	var foes: Array = _fx.firing.keys().map(func(id: int) -> Node: return arena.ships.get(id)).filter(func(o: Node) -> bool: return is_instance_valid(o) and o.alive) if _fx != null else []
+	# The last warning, a jump and what holds the ship have their own order in that place.
+	var free: bool = not in_lesson() and NearEnd.shown(ship).is_empty() and ship.jump_charge <= 0.0 and not (jump_plate != null and jump_plate.stands()) \
+		and not ShipSystems.stunned(ship, "helm")
+	sits.step(arena, ship, foes, acts, pilot_locked(), free, delta)
 
 
 func _pilot_input(ship: Node, delta: float) -> Dictionary:
