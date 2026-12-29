@@ -187,6 +187,19 @@ func _states() -> String:
 				_me.get_meta("dock_did", {})[k] = -100.0
 			econ._dock_did(_me, "short", "ferrite")
 			econ._dock_did(_me, "short_t"))
+	if bad == "":   # a full store takes no ore, and the line says so
+		var was: Dictionary = econ.store().store(base.ship_id).duplicate()
+		bad = await _look("full", "DOCKED · store full", true, func():
+			_at(_me, dock)
+			for k in ["mend", "arm", "short_t", "unload"]:
+				_me.get_meta("dock_did", {})[k] = -100.0
+			for i in full.size():
+				_me.hp[i] = full[i]
+			econ.store().put(base, "ferrite", 99999.0)
+			econ.store().put(base, "volatiles", 99999.0)
+			econ.store().put(_me, "ferrite_ore", 99999.0))
+		econ.clear_materials(_me)
+		econ.set_materials(base, was)
 	if bad == "":   # an enemy beside the dock who hits nothing: still a fight, and what the dock does for us
 		var shot := func(at: float, arms: bool) -> void:
 			_at(_me, dock)

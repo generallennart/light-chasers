@@ -190,6 +190,12 @@ const NEIGHBOURS: Array[Vector3i] = [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vect
 ## Tiles a crew member at `from` can walk to (own crew pass closed doors).
 ## `past` (tile, next tile -> bool) false = no step from the one to the other.
 static func reachable(s: Node, from: Vector3i, past := Callable()) -> Dictionary:
+	# Kept with walkable()'s answers, until a part is lost or built (the empty
+	# helm's plate asks in every picture).
+	var kept := _walk_cache(s)
+	var ask := [from, links(s).size()]
+	if not past.is_valid() and kept.has(ask):
+		return kept[ask].duplicate()
 	var seen := {from: true}
 	var todo := [from]
 	while not todo.is_empty():
@@ -199,6 +205,8 @@ static func reachable(s: Node, from: Vector3i, past := Callable()) -> Dictionary
 			if not seen.has(n) and walkable(s, n) and connected(s, t, n) and (not past.is_valid() or past.call(t, n)):
 				seen[n] = true
 				todo.append(n)
+	if not past.is_valid():
+		kept[ask] = seen.duplicate()
 	return seen
 
 
@@ -655,6 +663,23 @@ static func in_reach(s: Node, local: Vector3, module: int) -> bool:
 	return _reach_dist(s, local, module) <= REACH
 
 
+static var _near := []   # [ship, spot, types, floor plan, parts]
+
+
+## The parts within reach of this spot, lowest number first. Asked again and again
+## for the same spot; only another spot or other parts change it.
+static func near_parts(s: Node, local: Vector3) -> PackedInt32Array:
+	var plan := FloorPlan.of_ship(s)
+	var key: int = hash(s.types) ^ hash(s.cells)
+	if _near.is_empty() or _near[0] != s.get_instance_id() or _near[1] != local or _near[2] != key or not is_same(_near[3], plan):
+		var out := PackedInt32Array()
+		for i in s.cells.size():
+			if in_reach(s, local, i):
+				out.append(i)
+		_near = [s.get_instance_id(), local, key, plan, out]
+	return _near[4]
+
+
 ## Flat distance from a body to the nearest cell of a module on its deck.
 static func _reach_dist(s: Node, local: Vector3, module: int) -> float:
 	var deck := tile_of(local).y
@@ -712,9 +737,7 @@ static func work_target(s: Node, local: Vector3, friendly: bool, _carrying := fa
 			return need[1]
 	var best := -1
 	var best_score := INF
-	for i in s.cells.size():
-		if not in_reach(s, local, i):
-			continue
+	for i in near_parts(s, local):
 		var frac: float = s.hp[i] / s.max_hp[i]
 		var d := _reach_dist(s, local, i)
 		var score := INF
@@ -763,9 +786,8 @@ static func use_action(s: Node, local: Vector3, c: Dictionary, crew: Dictionary,
 	var order := []
 	var broken_sink := -1
 	var bay := {}   # a drone bay that can only say why not
-	for i in s.cells.size():
-		if in_reach(s, local, i):
-			order.append([_reach_dist(s, local, i), i])
+	for i in near_parts(s, local):
+		order.append([_reach_dist(s, local, i), i])
 	order.sort()
 	for e in order:
 		var i: int = e[1]
@@ -1136,8 +1158,10 @@ func _ready() -> void:
 			var sp := _ladder_spot(t - Vector3i(0, 1, 0))
 			_ladder(c + sp[0], false, root, sp[1])
 		for i in layout[t]:
-			# One machine per part, in the middle of its footprint.
-			if t == ship.cells[i]:
+			# One machine per part, in the middle of its footprint, once its first
+			# tile one can stand on is laid. (An engine that points to the stern has
+			# its nozzle in the first cell: its room stood empty in every version.)
+			if t == machine_tile(ship, i):
 				var mid: Vector3 = ship.cell_pos(i) / ship.CELL * TILE
 				_build_machine(i, Vector3(mid.x, c.y, mid.z))
 	_dress_corridors(corridor_tiles)
@@ -1706,6 +1730,7 @@ func _update_plan(now: float) -> void:
 
 func show_up_to(deck: int) -> void:
 	_shown_to = deck
+	_rooms_at = -INF
 	for d in _decks:
 		_decks[d].visible = d <= deck
 
@@ -1904,6 +1929,14 @@ func _box(pos: Vector3, size: Vector3, mat: Material, root: Node3D = null) -> Me
 	return m
 
 
+## The tile with which part i gets its machinery: the first one can stand on.
+static func machine_tile(s: Node, i: int) -> Vector3i:
+	for t: Vector3i in s.cells_of(i):
+		if walkable(s, t):
+			return t
+	return s.cells[i]
+
+
 func _build_machine(i: int, floor_center: Vector3) -> void:
 	var type: String = ship.types[i]
 	if is_structure(type):
@@ -1970,6 +2003,17 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 		node.scale = Vector3(k, 1.0, k)
 	root.add_child(node)
 	_add_solids(node, ship.cells[i].y)
+	# A part of several decks has its machines on every one of them: the floor
+	# plan stops you there too, and used to do it with nothing to be seen.
+	for up in range(1, size.y if not plan.is_empty() else 1):
+		var over: Dictionary = RoomArt.plan_machine(type, plan, size.x * FloorPlan.SPOTS, size.z * FloorPlan.SPOTS, RoomArt.metal(ship.team), Clarity.hull(ship.team), false)
+		over.root.position = floor_center + Vector3.UP * (tile_center(ship.cells[i] + Vector3i.UP * up).y - tile_center(ship.cells[i]).y)
+		over.root.scale = node.scale
+		_deck(ship.cells[i].y + up).add_child(over.root)
+		var sign := RoomArt.floor_mark(type, TILE * minf(foot.x, foot.y) * 0.62)
+		sign.position += over.root.position
+		_deck(ship.cells[i].y + up).add_child(sign)
+		machine["decks"] = machine.get("decks", []) + [over]
 	if type in Defs.BRAINS and i == CloneTank.brain(ship) and Respawn.clone_cockpit(ship):
 		# People come back here: the hull's tank, seen from inside, behind the
 		# first seat in the corner nearest you, so it hides no desk. Its cable
@@ -2151,7 +2195,7 @@ func _build_machine(i: int, floor_center: Vector3) -> void:
 		drone.visible = false
 		root.add_child(drone)
 	_machines[i] = {"node": node, "label": label, "col": col, "machine": machine, "icon": icon, "sparks": spark, "sitter": sitter,
-		"drone": drone, "seat": "helm" if type in Defs.BRAINS else seat}
+		"drone": drone, "seat": "helm" if type in Defs.BRAINS else seat, "tile": machine_tile(ship, i)}
 
 
 ## Light as ship state (rooms-alive, vision 18 Dec). In a fight the work
@@ -2598,6 +2642,51 @@ func _follow_bar_pointer() -> void:
 		_crew_ring.visible = false
 
 
+const ROOMS_AGAIN := 0.5   # s: what was built in the rooms since then follows
+var _rooms_at := -INF
+static var rooms_outside := "--rooms-outside" in OS.get_cmdline_user_args()   # dev: the window on foot draws the rooms too, as before
+
+
+## The window on foot shows the ship from outside. It drew every room again, inside
+## the closed hull: three quarters of its pieces.
+func _keep_rooms_in() -> void:
+	var now := Time.get_ticks_msec() / 1000.0
+	if rooms_outside or now < _rooms_at + ROOMS_AGAIN:
+		return
+	_rooms_at = now
+	for v: VisualInstance3D in find_children("*", "VisualInstance3D", true, false):
+		if v.layers & 1:
+			v.layers = v.layers & ~1 | Clarity.LAYER_ROOMS
+	_lamps_under_floors()
+
+
+## The engine lights one picture with 256 lamps at most, picked by chance. Every ship
+## and base has fewer in sight but the Lighthouse (440): there a lamp goes out while
+## a floor lies over it and over all four tiles beside it, nobody sees that room.
+const MANY_LAMPS := 200   # tiles
+var _lamps_for := []      # deck and holes they were last put out for
+
+func _lamps_under_floors() -> void:
+	if _fake_light or _tile_nodes.size() <= MANY_LAMPS:
+		return
+	var now := [_shown_to, hash(ship.get("lost"))]
+	if now == _lamps_for:
+		return
+	_lamps_for = now
+	var top := {}   # x, z -> the highest shown floor there
+	for t: Vector3i in _tile_nodes:
+		if t.y <= _shown_to and not severed(ship, t):
+			top[Vector2i(t.x, t.z)] = maxi(t.y, top.get(Vector2i(t.x, t.z), t.y))
+	for d in _decks:
+		for l: OmniLight3D in _decks[d].find_children("*", "OmniLight3D", true, false):
+			var at := to_local(l.global_position)
+			var c := Vector2i(roundi(at.x / TILE), roundi(at.z / TILE))
+			var under := true
+			for q: Vector2i in [c, c + Vector2i.LEFT, c + Vector2i.RIGHT, c + Vector2i.UP, c + Vector2i.DOWN]:
+				under = under and int(top.get(q, -99)) > int(d)
+			l.layers = 0 if under else Clarity.LAYER_ROOMS
+
+
 func _process(delta: float) -> void:
 	if _hl_mat != null and _hl_node != null:
 		_hl_mat.albedo_color.a = 0.55 + 0.35 * sin(Time.get_ticks_msec() * 0.006)
@@ -2607,6 +2696,7 @@ func _process(delta: float) -> void:
 	# icons and labels catch up the frame it is shown again.
 	if not is_visible_in_tree():
 		return
+	_keep_rooms_in()
 	_follow_bar_pointer()
 	_step_walls(delta)
 	var now := Time.get_ticks_msec() / 1000.0
@@ -2640,10 +2730,15 @@ func _process(delta: float) -> void:
 		var pw := 0.0 if off else (power_rise(main0, t) if not is_structure(ship.types[main0]) else (WRECK_WAY if ship.wreck >= 0.0 else 1.0))
 		# Aboard a wreck only the reactor still burns: its room swells with it.
 		var mood_t := mood * (_wreck_glow() if ship.wreck >= 0.0 and not off else 1.0)
+		# A quiet room looks as it did in the last picture.
+		var quiet: Array = [] if broken or flash > 0.0 or a < AIR_PULSE else [a, pw, mood_t, t.y == _peek_deck, detail]
+		if not quiet.is_empty() and n.get("quiet") == quiet:
+			continue
+		n["quiet"] = quiet
 		var fm: StandardMaterial3D = n.floor
 		if not n.has("albedo"):
 			n["albedo"] = fm.albedo_color
-		fm.albedo_color = (n.albedo as Color).darkened(minf(0.85, AIR_FLOOR_DIM * dk + (PLAN_FLOOR_DIM if t.y == _peek_deck else 0.0) + OFF_FLOOR_DIM * (1.0 - pw)))
+		fm.albedo_color = (n.albedo as Color).darkened(minf(0.85, air_floor(dk) + (PLAN_FLOOR_DIM if t.y == _peek_deck else 0.0) + OFF_FLOOR_DIM * (1.0 - pw)))
 		fm.emission = Color(1.0, 0.9, 0.8) * flash * 0.35 + (FAKE_LIGHT * (1.0 - dk) * mood_t * lerpf(OFF_LAMP, 1.0, pw) if _fake_light else Color.BLACK)
 		var breathe := (0.7 + 0.3 * sin(now * 2.2)) if a < AIR_PULSE else 1.0
 		# FTL: an airless room is STRIPED, a shape and not only a tint (vision,
@@ -2699,7 +2794,12 @@ func _process(delta: float) -> void:
 		var frac: float = ship.hp[i] / ship.max_hp[i]
 		var online: bool = _seen_on(i) and not dev_off.has(i)
 		var burning: bool = ship.wreck >= 0.0 and not room_off(i) and frac > 0.0
+		# (Not the short dip of a hit: that stays with the lamps.)
+		m.machine["room_light"] = (1.0 - ALERT_DIM * _alert)
 		RoomArt.set_working(m.machine, frac, online or burning, now)
+		for over: Dictionary in (m.machine as Dictionary).get("decks", []):
+			over["room_light"] = float(m.machine.room_light) * pow(1.0 - AIR_LAMP_DIM * air_dark(ship.air.get(m.tile + Vector3i.UP, 100.0)), 2.0)
+			RoomArt.set_working(over, frac, online or burning, now)
 		if ship.types[i] == "cloak" and ship.get("_cloak_look"):
 			RoomArt.set_veil(m.machine, ship._cloak_look._lit)
 		if burning:   # a wreck's reactor: its glow is the clock you can see
@@ -2755,12 +2855,13 @@ func _process(delta: float) -> void:
 		# so an airless room is one clear step darker than its neighbours.
 		var mk: Dictionary = m.machine
 		if mk.has("key"):
-			var adk := air_dark(float(ship.air.get(ship.cells[i], 100.0)))
+			var adk := air_dark(float(ship.air.get(m.tile, 100.0)))   # where it stands, not at a nozzle
 			if adk > 0.0:
 				var kd: Dictionary = mk.key
-				(kd.light as OmniLight3D).light_energy *= 1.0 - AIR_LAMP_DIM * adk
-				var km := kd.mat as StandardMaterial3D
-				km.albedo_color.a *= 1.0 - AIR_LAMP_DIM * adk
+				# Twice as hard as the lamps: it is most of the light on the floor.
+				var left := pow(1.0 - AIR_LAMP_DIM * adk, 2.0)
+				(kd.light as OmniLight3D).light_energy *= left
+				(kd.mat as StandardMaterial3D).albedo_color.a *= left
 		var was_on: bool = m.get("on", online and frac > 0.0)   # first seen dark: it is not going off now
 		var on_now: bool = online and frac > 0.0
 		if was_on and not on_now and detail >= 2 and not SelfSound.says_off(ship) and not _blown_off(i):
@@ -3086,7 +3187,14 @@ const AIR_PULSE := 30.0
 # plus the screen grey). Dim it a clear step, keep it readable; the
 # stripes, chip and breathing say NO AIR.
 const AIR_LAMP_DIM := 0.55
-const AIR_FLOOR_DIM := 0.55
+## The floor's own darkening, one for each step of air_dark. Below half of its
+## air a room must be a fifth darker than a healthy one, any room (vision,
+## 29 Dec); the last steps have their stripes and stay readable.
+const AIR_FLOOR_DIM := [0.0, 0.18, 0.46, 0.52, 0.55]
+static func air_floor(dk: float) -> float:
+	return AIR_FLOOR_DIM[roundi(dk * AIR_STEPS.size())]
+
+
 static func air_dark(a: float) -> float:
 	var k := 0
 	for v: float in AIR_STEPS:
@@ -3335,8 +3443,8 @@ static func _pool_mat(col: Color) -> Material:
 	if _pool_tex == null:
 		var g := Gradient.new()
 		g.set_color(0, Color(1, 1, 1, 1))
+		g.set_color(1, Color(1, 1, 1, 0))   # before the point between them
 		g.add_point(0.55, Color(1, 1, 1, 0.55))
-		g.set_color(1, Color(1, 1, 1, 0))
 		var gt := GradientTexture2D.new()
 		gt.gradient = g
 		gt.fill = GradientTexture2D.FILL_RADIAL
