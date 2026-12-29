@@ -84,6 +84,9 @@ func _process(delta: float) -> void:
 
 # --- Damage smoke and fire ------------------------------------------------------
 
+var _damage_key := {}
+
+
 func _update_damage() -> void:
 	for id in _damage.keys():
 		if not arena.ships.has(id):
@@ -92,6 +95,7 @@ func _update_damage() -> void:
 				if is_instance_valid(n):
 					n.queue_free()
 			_damage.erase(id)
+			_damage_key.erase(id)
 	# Walking inside a ship, its interior shows damage FTL-style (sparks, fire,
 	# smoke in the rooms). The outside smoke/fire puffs at its cells would sit
 	# between the close crew camera and the rooms as big soft orbs (QA r2/r3),
@@ -105,6 +109,11 @@ func _update_damage() -> void:
 		# across the sight: thin them to ~30% and fade them further out from
 		# the lens. Everyone else's stay full (art, vision's gun-seat review).
 		var thin: bool = Clarity.gun_pov and Clarity.at_gun and s == _my_ship()
+		# Nothing about it changed since the last look, five times a second.
+		var key := hash([s.hp, s.ghost, s.alive, s == inside, thin, Clarity.damage_fx])
+		if _damage_key.get(id, 0) == key:
+			continue
+		_damage_key[id] = key
 		for e in d.values():
 			if is_instance_valid(e[1]):
 				e[1].visible = s != inside

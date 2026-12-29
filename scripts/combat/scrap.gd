@@ -221,7 +221,7 @@ static func _picture(arena: Node, s: Node, g: PackedInt32Array, mid: Vector3, p:
 	root.name = "Scrap"
 	arena._fx_root.add_child(root)
 	for i in g:
-		var c: Node3D = s._meshes[i].duplicate()
+		var c: Node3D = s.copy_part(i)
 		c.position = s.cell_pos(i) - mid
 		c.visible = true
 		root.add_child(c)

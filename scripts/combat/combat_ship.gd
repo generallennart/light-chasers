@@ -392,6 +392,48 @@ func _ready() -> void:
 		_ask_parts.rpc_id(1)
 
 
+## In another system, in a hangar or out of sight in a cloud (split view's
+## _apply_sight) the ship is not drawn: then its hull does not follow it, each
+## move would go through hundreds of nodes. Its parts keep their numbers and
+## stand on the ship again in the same call that shows it. So on a ship that is
+## not drawn never ask a part where it is in the world: ask cell_pos.
+var _hull_left := false
+static var hull_rides := "--hull-rides" in OS.get_cmdline_user_args()   # dev: the old way, to compare
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_VISIBILITY_CHANGED or what == NOTIFICATION_ENTER_TREE:
+		var left := not hull_rides and not is_visible_in_tree()
+		if left != _hull_left:
+			_hull_left = left
+			for n in _meshes:
+				_stay_or_ride(n, left)
+
+
+## Does any camera (the window, a target's card, the replay) have it in the
+## picture, or nearly? What only shows on it may rest while none has.
+func seen() -> bool:
+	return _eye != null and _eye.is_on_screen()
+
+
+var _eye: VisibleOnScreenNotifier3D
+
+
+static func _stay_or_ride(n: Node3D, left: bool) -> void:
+	if left == n.top_level or (left and not n.find_children("*", "AudioStreamPlayer3D", true, false).is_empty()):
+		return   # what sounds is heard where the ship is
+	var at := n.transform
+	n.top_level = left
+	n.transform = at
+
+
+## A loose copy of part i as it looks now, free of the ship.
+func copy_part(i: int) -> Node3D:
+	var c: Node3D = _meshes[i].duplicate()
+	c.top_level = false
+	return c
+
+
 ## A friend who comes in the middle of a match gets every ship as it was built.
 ## What was shot, lost, rebuilt or taken since is told ship by ship.
 @rpc("any_peer", "reliable")
@@ -650,6 +692,11 @@ func _build_visuals() -> void:
 		GrinderArt.add(self)
 	if "cloak" in types:
 		CloakArt.add(self)
+
+	_eye = VisibleOnScreenNotifier3D.new()
+	_eye.aabb = AABB(Vector3.ONE * -(radius * 1.5 + 30.0), Vector3.ONE * (radius * 3.0 + 60.0))
+	_eye.layers = 0xFFFFF   # whichever layers the camera looks at
+	add_child(_eye)
 
 	_shield_mesh = MeshInstance3D.new()
 	var sm := SphereMesh.new()
@@ -1176,9 +1223,10 @@ func _process(delta: float) -> void:
 		_shield_mesh.visible = bubble
 	if shield_max > 0.0:
 		_shield_mat.albedo_color.a = 0.02 + 0.06 * shield_hp / shield_max
+	var on_view := seen()
 	for i in _barrels.size():
 		var b: Node3D = _barrels[i]
-		if b == null:
+		if b == null or not on_view:
 			continue
 		# A barrel tracks the seat's aim only inside its firing arc; out of arc
 		# it rests along its facing, so it never looks like it can shoot there.
@@ -3146,7 +3194,7 @@ func _break_away(g: PackedInt32Array, wid: int, vel: Vector3, spin: Vector3) -> 
 		arena_node._fx_root.add_child(chunk)
 		chunk.global_transform = global_transform * Transform3D(Basis.IDENTITY, centre)
 		for j in g:
-			var piece: Node3D = _meshes[j].duplicate()
+			var piece: Node3D = copy_part(j)
 			piece.position = cell_pos(j) - centre
 			FarHull.keep_detail(piece)
 			chunk.add_child(piece)
@@ -3178,8 +3226,8 @@ func _shed_shard(i: int) -> void:
 		return
 	var shard := WreckChunk.new()
 	arena_node._fx_root.add_child(shard)
-	shard.global_transform = _meshes[i].global_transform
-	var piece: Node3D = _meshes[i].duplicate()
+	shard.global_transform = global_transform * _meshes[i].transform
+	var piece: Node3D = copy_part(i)
 	piece.transform = Transform3D.IDENTITY
 	piece.scale = Vector3.ONE * 0.8
 	FarHull.keep_detail(piece)
