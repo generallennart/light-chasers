@@ -2571,6 +2571,23 @@ func _follow_bar_pointer() -> void:
 		_crew_ring.visible = false
 
 
+const ROOMS_AGAIN := 0.5   # s: what was built in the rooms since then follows
+var _rooms_at := -INF
+static var rooms_outside := "--rooms-outside" in OS.get_cmdline_user_args()   # dev: the window on foot draws the rooms too, as before
+
+
+## The window on foot shows the ship from outside. It drew every room again, inside
+## the closed hull: three quarters of its pieces.
+func _keep_rooms_in() -> void:
+	var now := Time.get_ticks_msec() / 1000.0
+	if rooms_outside or now < _rooms_at + ROOMS_AGAIN:
+		return
+	_rooms_at = now
+	for v: VisualInstance3D in find_children("*", "VisualInstance3D", true, false):
+		if v.layers & 1:
+			v.layers = v.layers & ~1 | Clarity.LAYER_ROOMS
+
+
 func _process(delta: float) -> void:
 	if _hl_mat != null and _hl_node != null:
 		_hl_mat.albedo_color.a = 0.55 + 0.35 * sin(Time.get_ticks_msec() * 0.006)
@@ -2580,6 +2597,7 @@ func _process(delta: float) -> void:
 	# icons and labels catch up the frame it is shown again.
 	if not is_visible_in_tree():
 		return
+	_keep_rooms_in()
 	_follow_bar_pointer()
 	_step_walls(delta)
 	var now := Time.get_ticks_msec() / 1000.0

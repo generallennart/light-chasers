@@ -8,6 +8,8 @@ extends Node
 ##     [--step-moment=helm|foot|board|gun|map|map2|tab]  with --step-scene=raid: the fight is at
 ##         your own Outpost, and you fly, walk inside it, have two boarders in your
 ##         Vanguard, sit at its gun, or look at the map or the TAB page
+##     [--step-views]  the moment stands still, and each view that is drawn (main view,
+##         windows, globe) is switched off in turn: what it costs, its pieces, triangles
 ##     [--step-nodraw]  with a window: all that a picture needs is there, nothing is drawn
 ## The match starts as it does; ships are added or taken out until SHIPS are
 ## alive: three in eight fight around your ship, the rest are where the match has
@@ -131,6 +133,10 @@ func _run() -> void:
 			await RenderingServer.frame_post_draw
 		get_tree().root.get_texture().get_image().save_png("%s/%s_%d.png" % [OS.get_environment("STEP_DIR"), moment, Quality.level])
 		RenderingServer.render_loop_enabled = not "--step-nodraw" in OS.get_cmdline_user_args()
+	if "--step-views" in OS.get_cmdline_user_args():
+		await _views()
+		get_tree().quit()
+		return
 	_t.clear()
 	var n0 := Engine.get_physics_frames()
 	var w0 := Time.get_ticks_usec()
@@ -211,6 +217,59 @@ func _be_there() -> void:
 			ev.pressed = true
 			Input.parse_input_event(ev)
 	arena._sync_crew.rpc(arena.crew)
+
+
+## ms a picture, middle of several.
+func _drawn(n := 5) -> float:
+	var ms := []
+	await RenderingServer.frame_post_draw
+	await RenderingServer.frame_post_draw
+	for i in n:
+		var t := Time.get_ticks_usec()
+		await RenderingServer.frame_post_draw
+		ms.append((Time.get_ticks_usec() - t) / 1000.0)
+	ms.sort()
+	return ms[n / 2]
+
+
+func _views() -> void:
+	Engine.time_scale = 0.0
+	var all := await _drawn()
+	RenderingServer.render_loop_enabled = false
+	var t := Time.get_ticks_usec()
+	for i in 10:
+		await get_tree().process_frame
+	var bare := (Time.get_ticks_usec() - t) / 10000.0
+	RenderingServer.render_loop_enabled = true
+	print("[step] views %s level %d: a picture %.0f ms, %.0f of it without drawing" % [moment, Quality.level, all, bare])
+	for v: SubViewport in get_tree().root.find_children("*", "SubViewport", true, false):
+		var rid := v.get_viewport_rid()
+		var calls := RenderingServer.viewport_get_render_info(rid, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE, RenderingServer.VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME)
+		if v.render_target_update_mode in [SubViewport.UPDATE_DISABLED, SubViewport.UPDATE_ONCE] or calls == 0:
+			continue
+		var tris := RenderingServer.viewport_get_render_info(rid, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE, RenderingServer.VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME)
+		RenderingServer.viewport_set_active(rid, false)
+		var off := await _drawn()
+		RenderingServer.viewport_set_active(rid, true)
+		var on := await _drawn()
+		print("[step]   %s %s: %.0f ms, %d draw calls, %d triangles" % [v.get_path(), v.size, on - off, calls, tris])
+	var root := get_tree().root
+	if not root.disable_3d:
+		var calls := RenderingServer.viewport_get_render_info(root.get_viewport_rid(), RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE, RenderingServer.VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME)
+		var tris := RenderingServer.viewport_get_render_info(root.get_viewport_rid(), RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE, RenderingServer.VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME)
+		root.disable_3d = true
+		var off := await _drawn()
+		root.disable_3d = false
+		var on := await _drawn()
+		print("[step]   the window itself, space or rooms: %.0f ms, %d draw calls, %d triangles" % [on - off, calls, tris])
+	var layers := root.find_children("*", "CanvasLayer", true, false).filter(func(c: Node) -> bool: return c.visible and c.find_children("*", "SubViewportContainer", true, false).is_empty())
+	for c: CanvasLayer in layers:
+		c.visible = false
+	var no_hud := await _drawn()
+	for c: CanvasLayer in layers:
+		c.visible = true
+	print("[step]   words and plates (%d layers): %.0f ms" % [layers.size(), await _drawn() - no_hud])
+	Engine.time_scale = 1.0
 
 
 ## The k-th floor cell a person can stand on.
