@@ -2128,7 +2128,12 @@ func _event(s: Dictionary, kind: String, now: float, gap: Array, warn: float, ti
 		_events[key] = e
 	if not e.warned and now >= e.next - warn:
 		e.warned = true
-		_announce(s, title, text % int(warn))
+		if kind == "gasflash":   # it burns only who is in a cloud: nobody else is told (vision, 29 Dec)
+			for ship in _ships_in(s):
+				if in_gas(s, ship.global_position):
+					_notice(ship, title, text % int(warn))
+		else:
+			_announce(s, title, text % int(warn))
 		_alert.rpc(s.id, kind, warn)
 	if now >= e.next:
 		e.next = now + randf_range(gap[0], gap[1])
@@ -2434,6 +2439,13 @@ func _torn_apart(s: Dictionary, at: Vector3, r: float, text: String) -> void:
 			var kind: String = ["ferrite_ore", "volatiles_ore", "ferrite", "volatiles"][randi() % 4]
 			if Items.KINDS.has(kind):
 				econ.drift.spawn(kind, randf_range(10.0, 30.0), at + dir * (r + randf_range(200.0, 1500.0)), dir * 8.0, int(s.id))
+
+
+const GAS_EDGE := 150.0   # m round a cloud that count as in it
+
+## The one question of the words and of the rumble: could a gas flash reach me here?
+static func in_gas(s: Dictionary, at: Vector3) -> bool:
+	return s.get("gas", []).any(func(g): return at.distance_to(s.offset + g[0]) < float(g[1]) + GAS_EDGE)
 
 
 func _gas_flash(s: Dictionary) -> void:

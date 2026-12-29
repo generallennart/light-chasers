@@ -3159,6 +3159,11 @@ func _declutter_labels() -> void:
 				l.visible = false
 				l.set_meta("declutter_hidden", true)
 			continue
+		# The gate your way leads through: its way mark names it ("NO WAY OUT" stays).
+		if l.text.begins_with("JUMP > %s  (" % Clarity.way_gate) and Engine.get_process_frames() - Clarity.way_gate_frame <= 2:
+			l.visible = false
+			l.set_meta("declutter_hidden", true)
+			continue
 		# The region you are in: the where-you-are plate says it, so its
 		# world labels hide (vision r13; other regions keep theirs).
 		if l.text == Clarity.plate_body or l.text in Clarity.plate_names:
