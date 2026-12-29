@@ -5517,7 +5517,7 @@ func _collide_rocks(s: Node) -> void:
 			continue
 		var n := away / d
 		var scrap := not scraps.is_empty() and Scrap.owns(self, rk)
-		if rk.size() > 3 and rk[3] == "star" and galaxy and galaxy.phenomena:
+		if rk.size() > 3 and galaxy and galaxy.phenomena and (rk[3] == "star" or WakeStar.deadly_body(galaxy.phenomena, rk)):
 			# A sun is plasma, not a wall (G 19:03): no bounce, you burn up in it.
 			galaxy.phenomena.body_impact(s, rk, 0.0)
 			continue

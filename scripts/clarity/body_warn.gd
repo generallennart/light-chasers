@@ -154,6 +154,9 @@ func _pick() -> Dictionary:
 		var nm: String = "%s %s" % [s.name, char(96 + mini(letter, 26))]
 		found.append(["p%d" % letter, str(info.get("name", "World")).to_upper(), nm, "surface" if solid else "clouds",
 			pos.distance_to(c) - float(p[1]), c, solid])
+	for w in s.get("wake", []):
+		if WakeStar.deadly(w, g.phenomena.clock()):
+			found.append(["wake%s" % w.at, "STAR", s.name, "surface", pos.distance_to(s.offset + w.at) - WakeStar.R, s.offset + w.at, true])
 	var rock := GiantAsteroid.gap(s, pos - s.offset)
 	if rock < INF:
 		found.append(["giant", "GIANT ASTEROID", s.name, "surface", rock, s.offset + GiantAsteroid.of(s).pos, true])

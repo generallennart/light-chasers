@@ -18,7 +18,7 @@ const BURN := 300.0         # s from the flare until the fog is back ...
 const CLOSE := 40.0         # ... of which it closes, from the rim inward
 const REST := 240.0
 const BET_NEAR := 2500.0    # m: who comes this near reads the bet
-const FLARE_REACH := 1500.0 # m: shields go, hull never
+const HOT := 0.35           # from this heat on it kills on touch, as every star
 const ASLEEP := -1.0e6
 static var on := not "--no-wake" in OS.get_cmdline_user_args()
 static var light := _num("--wake-light=", 16000.0)       # m (vision: fly 16 and 21 km)
@@ -104,6 +104,16 @@ static func heat(w: Dictionary, t: float) -> float:
 	return lerpf(0.35, 1.0, smoothstep(0.0, OPEN, a)) * clampf((BURN - a) / CLOSE, 0.0, 1.0)
 
 
+## Awake it is a star like any other: who touches it burns up (vision and art, 29 Dec).
+## Asleep and burnt out it is solid like a rock.
+static func deadly(w: Dictionary, t: float) -> bool:
+	return t >= float(w.t0) and heat(w, t) >= HOT
+
+
+static func deadly_body(ph: Node, b: Array) -> bool:
+	return b.size() > 5 and b[3] == "sleeper" and deadly(ph.galaxy.system(int(b[4])).wake[int(b[5].wake)], ph.clock())
+
+
 ## Only a ship with a person aboard wakes one (vision, 29 Dec: bots not until people
 ## have flown a match with it).
 static func may(arena: Node, ship: Node) -> bool:
@@ -147,8 +157,8 @@ static func label(w: Dictionary, t: float) -> String:
 	if counting(w, t) > 0.0:
 		return "A STAR WAKES in %d s" % ceili(counting(w, t))
 	if reach(w, t) > 0.0:
-		return "AWAKE · the fog is back in %s" % left(w, t)
-	return "SLEEPING STAR · shots wake it for 5 minutes" if sleeps(w, t) else "BURNT OUT · sleeps again in %s" % _min(float(w.t0) + BURN + REST - t)
+		return "AWAKE · %sfog back in %s" % ["kills on touch · " if deadly(w, t) else "", left(w, t)]
+	return "SLEEPING STAR · solid · shots wake it for 5 minutes" if sleeps(w, t) else "BURNT OUT · solid · sleeps again in %s" % _min(float(w.t0) + BURN + REST - t)
 
 
 static func left(w: Dictionary, t: float) -> String:
@@ -166,7 +176,7 @@ static func line(g: Node, ship: Node) -> String:
 	var local: Vector3 = ship.global_position - s.get("offset", Vector3.ZERO)
 	for w in s.get("wake", []):
 		if counting(w, t) > 0.0 and local.distance_to(w.at) < COUNT_NEAR:
-			return "A STAR WAKES in %d s · takes shields within %s" % [ceili(counting(w, t)), Clarity.metres(FLARE_REACH)]
+			return "A STAR WAKES in %d s · %s" % [ceili(counting(w, t)), "get off it, awake it kills on touch" if local.distance_to(w.at) < R + 500.0 else "awake it kills on touch"]
 	for w in s.get("wake", []):
 		if local.distance_to(w.at) < reach(w, t):
 			return "STARLIGHT · the fog comes back in %s" % left(w, t) if t - float(w.t0) > BURN - CLOSE else "STARLIGHT · ore is cut %s, everybody sees you" % times()
@@ -199,13 +209,10 @@ static func hit(ph: Node, sys: int, i: int, damage: float) -> void:
 	ph.arena.log_event("star_woken", {"system": ph.galaxy.system(sys).name, "star": i})
 
 
-## Once, at the flare: shields near it go, and all in the system are told.
+## Once, at the flare: all in the system are told.
 static func step(ph: Node, s: Dictionary, t: float) -> void:
 	for w in s.get("wake", []):
 		if float(w.t0) <= ASLEEP or t < float(w.t0) or float(w.get("told", ASLEEP)) == float(w.t0):
 			continue
 		w["told"] = w.t0
-		for ship in ph._ships_in(s):
-			if ship.global_position.distance_to(s.offset + w.at) < FLARE_REACH + ship.radius:
-				ph._strip_shields(ship)
 		ph._announce(s, "STARLIGHT", "A star has woken for 5 minutes: ore in its light is cut %s, and all see who is there" % times())

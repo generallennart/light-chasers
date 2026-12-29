@@ -2061,7 +2061,7 @@ func body_impact(ship: Node, b: Array, into: float) -> void:
 	if b[3] == "comet":
 		_destroy(ship, "was smashed by a comet", "comet_hit")
 		return
-	if b[3] == "star":
+	if b[3] == "star" or WakeStar.deadly_body(self, b):
 		_destroy(ship, "burned up in the star", "lost_in_star")
 		return
 	if into <= CRASH_SAFE:

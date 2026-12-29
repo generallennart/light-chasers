@@ -72,12 +72,30 @@ func _guard(s: Dictionary) -> void:
 	print("  line: %s" % WakeStar.line(g, a))
 	_check(WakeStar.line(g, a).begins_with("A STAR WAKES in"), "the count is told near it")
 	var hull: float = a.health_fraction()
+	var arcs := Array(a.shield_arc_hp)
 	await _hold([a, far, other], WakeStar.COUNT + WakeStar.OPEN + 1.0)
-	_check(a.health_fraction() >= hull and Array(a.shield_arc_hp).all(func(x): return x < 5.0), "the flare took shields, no hull")
+	_check(a.health_fraction() >= hull and Array(a.shield_arc_hp) == arcs, "the flare takes neither shields nor hull 450 m off (%s)" % [arcs])
 	_check(not GalaxyGen.cloud_at(s, w.at + Vector3(0, 0, 9000)) and g.sensor_range(a) >= 3000.0, "no fog in the light, sensors %d m" % g.sensor_range(a))
 	_check(far.ship_id in g.contacts[0] and a.ship_id in g.contacts[1], "who is in the light is seen from everywhere")
 	_check(not other.ship_id in g.contacts[0], "who is in the fog is not")
 	print("  line: %s" % WakeStar.line(g, a))
+	# A touch: solid while it sleeps and counts, a star like any other from the flare on.
+	var sleeper: Dictionary = s.wake[2]
+	var lie: Node = _ship(s, sleeper.at + Vector3(0, WakeStar.R + 2.0, 0), 0, "Dart")
+	await _hold([a, far, other], 1.0)
+	_check(is_instance_valid(lie) and lie.alive and lie.health_fraction() > 0.99, "lying on it asleep harms nobody")
+	ph.wake_rpc.rpc(int(s.id), 2, ph.clock() + 3.0)
+	for k in 8:
+		if is_instance_valid(lie):
+			lie.global_position = s.offset + sleeper.at + Vector3(0, WakeStar.R + 2.0, 0)
+		await _hold([a, far, other], 0.3)
+	_check(is_instance_valid(lie) and lie.alive and WakeStar.line(g, lie).contains("get off it"), "nor while it counts, and the line says get off: %s" % (WakeStar.line(g, lie) if is_instance_valid(lie) else "lost"))
+	for k in 5:
+		if is_instance_valid(lie) and lie.alive:
+			lie.global_position = s.offset + sleeper.at + Vector3(0, WakeStar.R + 2.0, 0)
+		await _hold([a, far, other], 0.3)
+	_check(not is_instance_valid(lie) or not lie.alive, "awake a touch burns it up: %s" % WakeStar.label(sleeper, ph.clock()))
+	sleeper["t0"] = WakeStar.ASLEEP
 	ph.wake_rpc.rpc(int(s.id), 0, ph.clock() - WakeStar.BURN + 20.0)
 	await _hold([a, far, other], 1.5)
 	print("  line: %s, reach %.0f m" % [WakeStar.line(g, a), WakeStar.reach(w, ph.clock())])
