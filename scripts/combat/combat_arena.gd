@@ -701,6 +701,10 @@ func _ready() -> void:
 			var ds: Node = load("res://scripts/dev/duel_sim.gd").new()
 			ds.arena = self
 			add_child(ds)
+	var lines := CruiseLines.new()
+	lines.name = "CruiseLines"
+	lines.arena = self
+	add_child(lines)
 	var own_snd := OwnShipSound.new()
 	own_snd.name = "OwnShipSound"
 	own_snd.arena = self
