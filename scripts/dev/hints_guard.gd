@@ -6881,10 +6881,27 @@ func _end_orders() -> String:
 				out = "%s, the reactor at %d %%: line '%s', and the ring on the hull does not go with it" % [case[0], roundi(shares[k] * 100.0), said]
 			if out == "" and NearEnd.is_line(said) and _ctl._board_plate() == said.ends_with(NearEnd.MENDS):
 				out = "%s, the reactor at %d %%: '%s' stands on the %s plate" % [case[0], roundi(shares[k] * 100.0), said, "amber" if _ctl._board_plate() else "white"]
+			# Shots that only are counted, or are the pilot's to dodge, leave a gunner's
+			# line as it is, its order and its white (QA, 29 Dec).
+			if out == "" and k == 2 and case[1] != "helm":
+				var plate: bool = _ctl._board_plate()
+				_ctl._shot_incoming = true
+				await _wait(1.5)
+				if _ctl.notice_now() != said or _ctl._board_plate() != plate:
+					out = "%s, INCOMING comes: '%s' turns into '%s', on the %s plate" % [case[0], said, _ctl.notice_now(), "amber" if _ctl._board_plate() else "white"]
+				if case[0] in ["nearest gunner of three", "gunner, a friend mends"]:
+					await _snap("end_incoming_" + case[0].replace(" ", "_").replace(",", ""), true)
+				_ctl._shot_incoming = false
+				await _wait(0.3)
 			if k in [1, 2]:
 				await _snap("end_%s_%d" % [case[0].replace(" ", "_").replace(",", ""), roundi(shares[k] * 100.0)], true)
 			if out == "" and not good:
 				out = "%s, the reactor at %d %%: '%s', it should end with '%s'" % [case[0], roundi(shares[k] * 100.0), said, want]
+	for q: Array in [["", false, false], ["INCOMING  2 lasers S   0.4 s\n1 cannon S", true, false], ["INCOMING  1 rocket S   3.1 s\n[A] or [D]  turn away", true, true],
+			["INCOMING  1 rocket S   3.1 s\npilot: break sideways", false, false], ["INCOMING  1 cannon M   0.9 s\nturn a shield to it", true, true], ["INCOMING  1 cannon M   0.9 s\nturn a shield to it", false, false],
+			["INCOMING RAM   3 s\npilot: break sideways", false, true], ["TURN AWAY   120 m\nSTAR · kills on touch", false, true]]:
+		if out == "" and _ctl.orders_seat(q[0], q[1]) != q[2]:
+			out = "'%s' counts as an order for %s: %s" % [q[0], "the pilot" if q[1] else "a gunner", not q[2]]
 	# On foot the arrow leads to the hurt reactor, not only to a broken one.
 	for p in [950, 951]:
 		arena.crew.erase(p)

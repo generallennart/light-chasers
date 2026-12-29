@@ -1054,10 +1054,25 @@ func _stand_notice() -> void:
 var _fact_only := false   # the line stands without its order
 var _order_at := -INF     # when NOW last had one
 
+## Has the plate at NOW an order for this seat? What only counts the shots that come,
+## or tells the pilot what to do, leaves a gunner's own order standing (QA, 29 Dec: it
+## was gone for 4 of 10 s). A ram, a saw, a warhead, a star always come first.
+static func orders_seat(text: String, helm: bool) -> bool:
+	if not text.begins_with("INCOMING ") or text.begins_with("INCOMING RAM"):
+		return text != ""
+	var second := text.get_slice("\n", 1) if "\n" in text else ""
+	return helm and (second.begins_with("[") or second == "turn a shield to it")
+
+
+func _at_now_orders() -> bool:
+	var me := _my()
+	return _incoming != null and orders_seat(_incoming.text, str(me.get("seat", "")) == "helm" and int(me.get("walk", 0)) == 0)
+
+
 ## NOW has an order for your seat (on foot its plate has none), or had one a second ago:
 ## INCOMING comes and goes with every volley, the line must not change with it.
 func _one_order() -> bool:
-	if plates.busy and not Clarity.walking:
+	if _at_now_orders() and not Clarity.walking:
 		_order_at = _plate_t
 	return not Clarity.walking and _plate_t - _order_at < 1.0
 
@@ -1330,7 +1345,7 @@ var window_ringed := -1   # guard: the part ringed in the picture of your ship o
 ## dying where you sit, or a ram is on its way.
 func _worse_order() -> bool:
 	return way_out_first or walk_hud != null and (walk_hud.shot_now() or walk_hud.dying_now()) \
-		or _incoming != null and ("break sideways" in _incoming.text or "turn away" in _incoming.text)
+		or _at_now_orders() and ("break sideways" in _incoming.text or "turn away" in _incoming.text)
 
 
 func _draw_window_ring() -> void:
