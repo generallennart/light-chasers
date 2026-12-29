@@ -128,6 +128,10 @@ func _odd() -> void:
 	var id: int = arena.spawn_design(0, "Citadel", Vector3(-900, FAR, 300), 0.7, 0, DesignLib.get_design("Citadel"), 0)
 	var s: Node = arena.ships[id]
 	var tiles: Array = s.cell_owner.keys()
+	# A door is only what the drawing has: every one stays, one of them broken, locked, half pried.
+	var doors_as := func(v: String) -> Dictionary:
+		var some: Array = s.door_set.keys().filter(func(k): return s.doors.has(k))
+		return s.doors.merged({some[0]: 2, some[1]: 0}, true) if v == "doors" else {some[2]: true}
 	var set_to := {}
 	var fresh_vars := _vars(s).duplicate(true)
 	for list: Array in [Refit.EACH_PART, Refit.PART_KEYS, Refit.ONE_PART, Refit.EACH_SHIELD, Refit.TILES, Refit.SAME]:
@@ -138,7 +142,7 @@ func _odd() -> void:
 			if list == Refit.PART_KEYS:
 				now = {4: 0.5, 9: 0.25}
 			elif list == Refit.TILES:
-				now = {tiles[3]: 5} if v == "sealed" else ({Vector4i(tiles[3].x, tiles[3].y, tiles[3].z, 1): true} if "door" in v else {tiles[3]: 0.5})
+				now = {tiles[3]: 5} if v == "sealed" else (doors_as.call(v) if "door" in v else {tiles[3]: 0.5})
 			elif list == Refit.EACH_PART and now.is_empty():
 				now.resize(s.types.size())
 			if now is PackedFloat32Array or now is PackedInt32Array or now is PackedByteArray:
