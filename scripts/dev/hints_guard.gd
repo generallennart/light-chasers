@@ -5039,9 +5039,10 @@ func _saw_fell() -> String:
 	Saws.thrown_off(worn, _me, arena)
 	await _wait(1.0)
 	fell = _ctl._incoming.text
+	await _snap("saw_used_up")
 	worn.queue_free()
 	arena.ships.erase(worn.ship_id)
-	if fell != "SAW ARM BROKEN\nit cannot saw you again":
+	if fell != "SAW ARM USED UP\nit cannot saw you again":
 		return "a pass took the last of their arm, and the plate reads '%s'" % fell.replace("\n", " / ")
 	# Our own.
 	var was: int = await _board("Sawfish")
@@ -5056,6 +5057,7 @@ func _saw_fell() -> String:
 	_me.target_id = foe.ship_id
 	Saws.thrown_off(_me, foe, arena)
 	await _wait(1.0)
+	_me.remove_meta("tutorial_safe")   # as in a match: at zero the arm breaks off (Saws)
 	_me._hurt(Saws.arms(_me)[0], 1e6, arena)
 	await _wait(1.0)
 	await _snap("saw_fell_own")
@@ -5063,6 +5065,7 @@ func _saw_fell() -> String:
 	var keys := Saws.words(_me, arena)
 	var boosts := ShipSystems.boost_blocked(_me, arena)
 	var tile: Array = _ctl.ship_bar._sys.filter(func(g): return g.key == "shield").map(func(g): return str(g.word))
+	var arm_row: Array = _ctl.ship_bar._sys.filter(func(g): return g.parts.any(func(i): return _me.types[i] == "saw")).map(func(g): return str(g.word))
 	await _wait(4.5)
 	past = _ctl._incoming.text
 	var still := Saws.words(_me, arena)
@@ -5070,10 +5073,12 @@ func _saw_fell() -> String:
 	arena.ships.erase(foe.ship_id)
 	await _leave(was)
 	print("[hints] the own arm: '%s', shields %s, notice '%s'" % [own.replace("\n", " / "), tile, _ctl.notice_now()])
-	if own != "YOUR SAW ARM IS GONE\nboost is back" or boosts != "" or past != "":
+	if own != "YOUR SAW ARM IS LOST\nboost is back" or boosts != "" or past != "":
 		return "our arm: '%s', boost '%s', 4 s later '%s'" % [own.replace("\n", " / "), boosts, past]
 	if tile.size() != 1 or not str(tile[0]).begins_with("DOWN · "):
 		return "our arm is gone, its shield still down, and the SHIELDS row says %s" % [tile]
+	if arm_row != ["LOST"]:
+		return "our arm is off for good, and its row says %s" % [arm_row]
 	if keys != [false, "saw: arm gone"] or still != keys:
 		return "our arm is gone, and the key row says %s, later %s" % [keys, still]
 	return ""
