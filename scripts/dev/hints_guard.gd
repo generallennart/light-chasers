@@ -292,7 +292,7 @@ func _ring_free() -> String:
 					continue
 				var shown: Rect2 = Clarity.notice_rect if Engine.get_process_frames() - Clarity.notice_frame <= 2 else Rect2()
 				var you: Rect2 = _ctl._body_warn._fog_last if Engine.get_process_frames() - _ctl._body_warn.fog_frame <= 2 else Rect2()
-				seen += int(shown.has_area() and ring.end.y < 160.0)
+				seen += int(shown.has_area() or you.has_area())   # since 28 Dec the view turns with the nose: the ring itself stays low
 				print("[hints] nose %d up%s: ring %s, news %s, YOU %s" % [deg, ", in a fight" if f else "", ring, shown, you])
 				if shown.grow(-4.0).intersects(ring) or you.intersects(ring):
 					bad.append("nose %d up%s: over the aim ring %s stands the news %s or the YOU plate %s" % [deg, ", in a fight" if f else "", ring, shown, you])
@@ -306,7 +306,7 @@ func _ring_free() -> String:
 	await _wait(1.0)
 	if not bad.is_empty():
 		return bad[0] + " (%d in all)" % bad.size()
-	return "" if seen >= 3 else "the ring never came near the news"
+	return "" if seen >= 3 else "news and YOU plate hardly ever stood while I looked"
 
 
 ## News never lies on the aim or on a Core's mark: beside it, or it waits and
