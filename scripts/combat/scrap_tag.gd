@@ -4,13 +4,26 @@ extends Label3D
 ## name, INCOMING and the panels; with no such place it waits (QA, 24 Dec: it
 ## was drawn through the bracket). It stays where it is as long as that is free,
 ## and goes to another place by fading, never in a jump and never onto the hull
-## it names (integration, 24 Dec).
+## it names (integration, 24 Dec). Wrecks in one heap have one name with a count,
+## and no name lies on another (QA, 28 Dec: five on each other in a big Skirmish).
 
 const GAP := 10.0      # px between the hull and the name
 const OUT := 0.15      # s to fade away, and
 const IN := 0.25       # s to come back elsewhere
 
+const HEAP := 90.0     # px between two wrecks that share a name
+const WIDE := 220.0     # px from the wreck that has the name
+const APART := 130.0   # ... until they are so far apart
+
+static var _tags: Array = []   # every tag there is
+static var _frame := -1
+
 var arena: Node
+var own := ""          # its own words, without a count
+var at := Vector2.INF  # its wreck on the screen last frame, INF = not in the picture
+var near := INF        # m to the eye
+var heap := 1          # wrecks it speaks for, 0 = another one speaks for it
+var _head: Node        # the tag that speaks for it
 var hull := AABB()     # of the wreck, in its parent's space
 var drawn := Rect2()   # guard: where it stands on the screen, empty = hidden or on its way out
 
@@ -21,8 +34,45 @@ var _a := 0.0
 @onready var _full := [modulate.a, outline_modulate.a]
 
 
+func _ready() -> void:
+	own = text
+	_tags.append(self)
+
+
+func _exit_tree() -> void:
+	_tags.erase(self)
+
+
+## Once a frame, nearest first: who speaks for whom.
+static func _sort() -> void:
+	if _frame == Engine.get_process_frames():
+		return
+	_frame = Engine.get_process_frames()
+	_tags.sort_custom(func(a, b): return a.near < b.near)
+	var was := {}
+	for t in _tags:
+		was[t] = t._head
+	for t in _tags:
+		t.heap = 1
+		var to: Node = null
+		for o in _tags:   # the nearer ones: beside one of a heap is in it, as long as the heap is not wide
+			if o == t:
+				break
+			var h: Node = o if o._head == null else o._head
+			if t.at.is_finite() and o.at.is_finite() and t.at.distance_to(o.at) < (APART if was.get(t) == h else HEAP) and t.at.distance_to(h.at) < WIDE:
+				to = h
+				break
+		t._head = to
+		if to != null:
+			t.heap = 0
+			to.heap += 1
+
+
 func _process(delta: float) -> void:
+	_sort()
 	drawn = Rect2()
+	at = Vector2.INF
+	near = INF
 	var ctl: Node = arena.controller if is_instance_valid(arena) else null
 	if ctl == null:
 		return
@@ -31,6 +81,9 @@ func _process(delta: float) -> void:
 	if cam == null or cam.is_position_behind(global_position):
 		return
 	var p: Vector2 = split._project(0, global_position) if split else cam.unproject_position(global_position)
+	at = p
+	near = cam.global_position.distance_to(global_position)
+	text = own if heap < 2 else "SCRAP · %d wrecks" % heap
 	var high: float = split.half_rect(0).size.y if split else get_viewport().get_visible_rect().size.y
 	var k := pixel_size * high / (2.0 * tan(deg_to_rad(cam.fov) * 0.5))   # screen px for one of its own
 	var f := font if font else ThemeDB.fallback_font
@@ -41,11 +94,11 @@ func _process(delta: float) -> void:
 	var ys := [body.end.y + GAP + words.y * 0.5, body.position.y - GAP - words.y * 0.5]
 	ys += [ys[0] + words.y, ys[1] - words.y]
 	var rects := ys.map(func(y: float) -> Rect2: return Rect2(Vector2(mid, y) - words * 0.5, words).grow(4.0))
-	var free := _spot >= 0 and not _taken(rects[_spot])
-	if not free and _a <= 0.0:
+	var free := heap > 0 and _spot >= 0 and not _held(rects[_spot])
+	if not free and _a <= 0.0 and heap > 0:
 		_spot = -1
 		for i in rects.size():
-			if not _taken(rects[i]):
+			if not _held(rects[i]):
 				_spot = i
 				free = true
 				break
@@ -58,6 +111,11 @@ func _process(delta: float) -> void:
 	outline_modulate.a = _full[1] * _a
 	if free:
 		drawn = rects[_spot]
+
+
+## Taken by the HUD, or by the name of a nearer wreck.
+func _held(r: Rect2) -> bool:
+	return _taken(r) or _tags.any(func(t: Node) -> bool: return t != self and t.near < near and t._spot >= 0 and t._a > 0.0 and t.drawn.intersects(r))
 
 
 ## The wreck on the screen.

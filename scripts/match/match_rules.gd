@@ -509,7 +509,7 @@ static func spare_count(players: int) -> int:
 ## One starter per player of the biggest team, at least 2 (bots fly the rest).
 func _ships_per_team() -> int:
 	var humans: int = maxi(1, Net.players.size())
-	return clampi(ceili(float(humans) / teams), 2, 5)
+	return clampi(ceili(float(humans) / (1 if Net.settings.get("together", false) else teams)), 2, 5)
 
 
 ## A team's home: the base that holds its Core, else its oldest base with a
@@ -748,7 +748,7 @@ func _step_base_calls() -> void:
 			if clock - float(_told_at.get(b.team, -INF)) < 1.5:
 				continue
 			arena.log_event("base_called", {"team": b.team, "by": int(b.get_meta("foe_hit_team", -1))})
-			arena._warn_team(b.team, "YOUR OUTPOST UNDER ATTACK", "in %s" % galaxy.system(galaxy.ship_system(b)).name)
+			arena._warn_base(b, "YOUR OUTPOST UNDER ATTACK", "in %s" % galaxy.system(galaxy.ship_system(b)).name)
 			arena.news_to(b.team, "base_blow")
 		_base_hits[id] = [n, clock]
 
@@ -3049,6 +3049,24 @@ func run_vault_bench(spec: String) -> void:
 		print("VAULT BENCH crew: %d at guns %s, %d carrying" % [human.get_meta("dev_people").size() - 1, CrewDrones.guns(human), carriers])
 		var stc := Supply.storage()
 		print("VAULT BENCH human aboard: %s, hold %s" % [str(arena._has_human(human.ship_id)), str(stc.store(human.ship_id)) if stc else "-"])
+	# --vault-two: two people in every raider, a pilot and a gunner who also fetches,
+	# reckoned as a gun that never rests and loads that come at half the speed.
+	var two := "--vault-two" in OS.get_cmdline_user_args()
+	if two:
+		for id in ids:
+			arena.ships[id].set_meta("crew_rule", true)
+			arena.ships[id].set_meta("crew_start", 0)
+			arena.ships[id].set_meta("haul_time", LOAD_SECS * 2.0 * arena.ships[id].seats().size())
+			arena.ships[id].set_meta("dev_people", ["helm"] + CrewDrones.guns(arena.ships[id]).slice(0, 1))
+	# --vault-hover=DIST:UP or X:Y:Z: every raider stands that far off, UP degrees above the
+	# base's stern, and never moves (is there a place no gun reaches?).
+	var hover := Vector3.ZERO
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--vault-hover="):
+			var hv := a.trim_prefix("--vault-hover=").split_floats(":")
+			hover = Vector3(0, sin(deg_to_rad(hv[1])), cos(deg_to_rad(hv[1]))) * hv[0]
+			if hv.size() == 3:   # X:Y:Z, metres in the base's own directions (right, up, behind)
+				hover = Vector3(hv[0], hv[1], hv[2])
 	var last_log := 0.0
 	var notes := []   # when the human's ship lost something that matters
 	var aimed := {}   # what the base's crew declared as its target
@@ -3066,6 +3084,13 @@ func run_vault_bench(spec: String) -> void:
 				var aim_at = arena.ships.get(b0.target_id)
 				if aim_at and is_instance_valid(aim_at) and b0.target_module < aim_at.types.size():
 					aimed[Defs.family(aim_at.types[b0.target_module])] = true
+			if hover.length() > 0.0:   # held like a pilot who found the spot: nose to the vault
+				for id in ids:
+					var h = arena.ships.get(id)
+					if h != null and is_instance_valid(h) and h.alive and is_instance_valid(b0):
+						h.global_position = b0.global_transform * hover
+						h.velocity = Vector3.ZERO
+						h.look_at(b0.global_transform * b0.cell_pos(vi))
 			if human and is_instance_valid(human) and human.alive:
 				human.set_meta("test_helm", Bot.think(human, "helm", arena))
 				if carriers > 0:
@@ -3123,6 +3148,9 @@ func run_vault_bench(spec: String) -> void:
 		if first_loss < 0.0 and alive < ids.size():
 			first_loss = clock - t0
 		if alive == 0 or (vault_at >= 0.0 and not full) or base_at >= 0.0:
+			break
+		if human and not full and is_instance_valid(human) and not range(human.types.size()).any(func(k): return human.hp[k] > 0.0 and Defs.family(human.types[k]) in ["laser", "cannon", "rocket"]):
+			notes.append("NO GUN LEFT %.0f s" % (clock - t0))
 			break
 	var left := 0
 	var hull := 0.0

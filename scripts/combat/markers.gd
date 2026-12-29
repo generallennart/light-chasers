@@ -74,7 +74,7 @@ func _draw() -> void:
 	_brackets.clear()
 	for id in arena.ships:
 		var s = arena.ships[id]
-		if not s.alive or s == my_ship or not s.visible or s == controller.dead_watch:
+		if not s.alive or s == my_ship or not s.visible and not Closing.shown.has(id) or s == controller.dead_watch:
 			continue
 		var dd: float = cam.global_position.distance_to(s.global_position)
 		order.append([-1.0 if id == locked else dd, id])
@@ -94,7 +94,7 @@ func _draw() -> void:
 		# when you float outside (QA r5: 35-75 km markers piled up).
 		var eye: Vector3 = my_ship.global_position if my_ship else cam.global_position
 		var lost := 0.0
-		if not Clarity.fog_sees(eye, s):   # sight radius and nebula cover
+		if not Clarity.fog_sees(eye, s) and not Closing.shown.has(id):   # sight radius and nebula cover
 			# Seen a moment ago and swallowed by the murk: fade out with a note,
 			# never blink out (vision).
 			lost = t_now - float(_seen.get(id, -99.0))
@@ -511,6 +511,10 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 		# Every name stands on a plate (an edge alone is weak over a star or a
 		# bright cloud), near-black so it melts into dark sky; the target stands
 		# out by white, bracket and the word TARGET (vision r11b).
+		var tie: Array = preload("res://scripts/clarity/split_view.gd").tie_line(own, plate)   # farther off: a line says whose it is
+		if not tie.is_empty():
+			draw_line(tie[0], tie[1], dark, 4.0)
+			draw_line(tie[0], tie[1], Color(col, 0.8 * col.a), 1.5)
 		draw_rect(plate, Color(0.02, 0.03, 0.06, 0.86 * col.a))
 		if sign_w > 0.0:
 			TeamSign.before(self, lp, 13, team)
@@ -534,11 +538,17 @@ func _on_window(r: Rect2) -> bool:
 ## Where a name may stand at its bracket, best place first (its baseline).
 static func name_spots(p: Vector2, r: float, reach: Vector2, lw: float, bar: bool) -> Array:
 	var out := [p + Vector2(-r, -reach.x - 6), p + Vector2(-r, reach.y + (30 if bar else 16)), p + Vector2(-r + 6, -r + 18), p + Vector2(r - lw, -reach.x - 6), p + Vector2(r - lw - 6, -r + 18), p + Vector2(-r + 6, r - 8)]
+	# Last, lines higher and slid sideways: low in the picture, between the ship
+	# bar and the key row, the nearest foe had no name at a gun (28 Dec).
+	var high := []
+	for k in 4:
+		for x: float in [-r, -lw * 0.5, r - lw]:
+			high.append(p + Vector2(x, -reach.x - 6.0 - 22.0 * k))
 	if r >= 40.0 and lw + 12.0 <= r * 2.0:
-		return out
+		return out + high
 	# Too small to hold its name: beside it, never across it (25 Dec: a far
 	# target's name lay on its own bracket and on the sign in the middle).
-	return [out[0], out[1], out[3], p + Vector2(r + 30.0, 5.0), p + Vector2(-r - 30.0 - lw, 5.0)]
+	return [out[0], out[1], out[3], p + Vector2(r + 30.0, 5.0), p + Vector2(-r - 30.0 - lw, 5.0)] + high
 
 
 ## INCOMING has one place all fight long: a name steps off it before the first

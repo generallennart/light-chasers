@@ -1389,7 +1389,8 @@ func _looks_guard() -> void:
 			[5, "stay %d s." % int(Defs.CAPTURE_HOLD)]]:
 		_check(ps[k[0]].contains(k[1]), "FIELD POST sheet, card %d:%s" % [k[0] + 1, k[1]])
 	var post = arena.ships[arena.spawn_design(1, FieldPost.NAME, Vector3(0, 90000, 0), 0.0, 0, FieldPost.design())]
-	var alone: float = post.max_hp[Hulk.brain(post)] * Hulk.WORKS / (Defs.REPAIR_RATE * Hulk.MEND_OTHERS)
+	post.wreck = 1.0
+	var alone: float = post.max_hp[Hulk.brain(post)] * Hulk.WORKS / (Defs.REPAIR_RATE * Hulk.MEND_OTHERS * FieldPost.mend_worth(post, Hulk.brain(post)))
 	_check(ps[5].contains("alone two minutes") and absf(alone - 120.0) < 8.0, "FIELD POST sheet: rebuilding a silent post's reactor alone takes two minutes (%d s)" % int(alone))
 	arena.ships.erase(post.ship_id)
 	post.queue_free()

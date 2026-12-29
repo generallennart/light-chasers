@@ -868,6 +868,8 @@ func _show_notice(text: String) -> void:
 	said.emit(text)
 	if _notice == null:
 		return
+	if text.begins_with("YOUR ") and TopPlates.is_alarm(text):
+		_alarm_of[text] = _hit_one(text)
 	_core_clock()   # over in this very moment, it must not send the news of it aside
 	if plates.say(text, TopPlates.rank_of(text), _plate_t, Clarity.fight_now, _take_stands()):
 		_stand_notice()
@@ -1010,6 +1012,65 @@ func _run_seed_line() -> void:
 		_notice.text = line
 
 
+## A warning about your base or your Core stands only while it is true and
+## something can still be done (vision, 28 Dec).
+var _alarm_of := {}   # line -> ship id of the base or post it is about, 0 = not known here
+
+var closing := Closing.new()
+
+func _step_closing(delta: float) -> void:
+	if arena.get("galaxy") == null or in_lesson():
+		return
+	match closing.step(arena, Closing.mine(arena, _my()), delta):
+		"new":   # once per meeting, the call with the line
+			Sfx.closing()
+			_show_notice(closing.line)
+			for e: Dictionary in [plates.now] + plates.waiting:
+				if e.get("text", "") == closing.line and e.has("until"):
+					e.until = _plate_t + Closing.STAY + 1.0   # it takes itself down
+		"turn":
+			if plates.turn(closing.was, closing.line):
+				_stand_notice()
+		"over":
+			if plates.drop(closing.was):
+				_notice.modulate.a = 0.0
+
+
+func _step_alarms() -> void:
+	var lines := ([plates.now] + plates.waiting).filter(func(e): return TopPlates.is_alarm(e.get("text", "")))
+	if lines.is_empty():
+		_alarm_of.clear()
+		return
+	var rules = arena.get("match_rules")
+	var team := int(_my().get("team", -1))
+	var core: String = "" if rules == null else str(rules.cores_for(team).get(team, {}).get("state", ""))
+	for e: Dictionary in lines:
+		var text: String = e.text
+		var over := false
+		if text.begins_with("YOUR "):
+			var id := int(_alarm_of.get(text, 0))
+			var hit: Node = arena.ships.get(id)
+			over = id != 0 and (hit == null or not hit.alive or hit.team != team)
+		elif core != "" and not text.contains(Closing.MARK) and _plate_t - float(e.get("since", e.get("t0", _plate_t))) > ALARM_GRACE:
+			over = core != "captured" if text.contains(TopPlates.CORE_HELD) else not core in ["carried", "on_foot"]
+		if over and plates.drop(text):
+			_notice.modulate.a = 0.0
+
+const ALARM_GRACE := 1.5   # s: the news may come before the state it tells of
+
+
+func _hit_one(text: String) -> int:
+	var name := text.trim_prefix("YOUR ").get_slice(" UNDER ATTACK", 0)
+	var team := int(_my().get("team", -1))
+	if name == "OUTPOST":
+		var base: Node = arena.match_rules.home_base(team) if arena.get("match_rules") != null else null
+		return base.ship_id if base != null else 0
+	for s: Node in arena.ships.values():
+		if s.team == team and s.alive and s.mark_name().to_upper() == name:
+			return s.ship_id
+	return 0
+
+
 func _step_notice(delta: float) -> void:
 	_plate_t += delta
 	if _notice_waits and not plates.now.is_empty():   # its seconds wait with it
@@ -1027,6 +1088,8 @@ func _step_notice(delta: float) -> void:
 		if stood and plates.now.is_empty():
 			_notice.modulate.a = 0.0   # at once: the order is the other one now
 	_step_no_lock()
+	_step_alarms()
+	_step_closing(delta)
 	_core_clock()
 	if plates.step(_plate_t, Clarity.fight_now, _take_stands()):
 		if not plates.now.is_empty():
@@ -1260,6 +1323,7 @@ func _draw_answer() -> void:
 ## where you are, or breaks the bridge, the plate stays.
 var _board_rooms := {}    # peer -> [room said last, room now, s in it]
 var _board_breaks := {}   # peer -> true while it breaks the bridge
+var _broke_at := -INF     # when one last did
 var _shot_cut := 0        # the shooter whose room plate went for its own line
 
 func _boarder_watch(delta: float) -> void:
@@ -1278,6 +1342,8 @@ func _boarder_watch(delta: float) -> void:
 	var up: String = plates.now.get("text", "")
 	if _board_rooms.is_empty() and _plate_t - float(plates.now.get("since", 0.0)) > 1.0 and (up.begins_with(TopPlates.ROOMS) or up.begins_with("BOARDER BREAKING")):
 		plates.now = {}   # the last one is dead or gone
+	elif up.begins_with("BOARDER BREAKING") and _plate_t - maxf(_broke_at, float(plates.now.get("since", 0.0))) > 1.0:
+		plates.now = {}   # he has left off: the cockpit is not being broken any more
 	for p in arena.crew:
 		var c: Dictionary = arena.crew[p]
 		if c.team == s.team or int(c.get("walk", 0)) != s.ship_id or float(c.get("dead", 0.0)) > 0.0 or not arena.avatar_pos.has(p):
@@ -1291,6 +1357,7 @@ func _boarder_watch(delta: float) -> void:
 				_show_notice("BOARDER BREAKING THE %s" % room)
 			plates.hold(_plate_t)
 		if breaks:
+			_broke_at = _plate_t
 			_board_breaks[p] = true
 		else:
 			_board_breaks.erase(p)
@@ -1437,10 +1504,12 @@ func _lay_stands() -> bool:
 
 var _notice_board_was := false
 
-## Is the notice a boarders' one: the amber plate, its words right of the sign?
+## Is the notice a warning (boarders, a nearly lost ship, your base or Core): the
+## amber plate, its words in white right of the sign, so that it is the stronger
+## one in grey too (vision, 28 Dec)?
 func _board_plate() -> bool:
 	if not plates.now.is_empty():
-		_notice_board_was = plates.now.rank == TopPlates.BOARD or NearEnd.is_line(plates.now.text)
+		_notice_board_was = plates.now.rank == TopPlates.BOARD or NearEnd.is_line(plates.now.text) or TopPlates.is_alarm(plates.now.text)
 	_notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT if _notice_board_was else HORIZONTAL_ALIGNMENT_CENTER
 	return _notice_board_was
 
@@ -1625,8 +1694,6 @@ func _lay_notice() -> void:
 		Clarity.notice_rect = Rect2(lo - 12.0, _notice.offset_top - 6.0, maxf(1.0, hi - lo) + 24.0, maxf(2.0 * nfs + 12.0, nh))
 		Clarity.notice_frame = Engine.get_process_frames()
 	_notice.add_theme_font_size_override("font_size", nfs)
-	# A base or post of ours under fire is a warning, as its mark is.
-	_notice.add_theme_color_override("font_color", Clarity.AMBER if "UNDER ATTACK" in _notice.text else Color.WHITE)
 	# No words, no plate (a squeezed span on Tab left an empty dark band).
 	_notice.add_theme_stylebox_override("normal", _notice_none if not plate or _notice.text == "" else _notice_board if board else _notice_plate)
 	_notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -1962,6 +2029,20 @@ var ship_bar: Control
 var _tab_freed := false
 ## Walking in a compact view: what walk_hud.gd draws (status + actions).
 var walk_info := {}
+
+
+## Under fire in your own Outpost Y is the ship at the dock while its row stands
+## (vision, 29 Dec), at any other time the yard. True: the key is used up.
+func take_docked() -> bool:
+	var me := _my()
+	var take: Array = walk_info.get("take", []) if int(me.get("walk", 0)) != 0 and me.get("seat", "") == "" else []
+	if take.is_empty() or arena.ships.get(take[1]) == null:
+		return false
+	if take[2]:
+		arena.request_seat.rpc_id(1, take[1], "helm")
+	return true
+
+
 
 
 ## Station broken last frame, per seat of the ship you are on (for banners).
@@ -2556,6 +2637,10 @@ func _physics_process(delta: float) -> void:
 		input["jump"] = _jump_presses
 		input["ejump"] = _ejump_presses
 		input["cruise"] = Input.is_physical_key_pressed(Keybinds.key("cruise"))
+		# "HOLD SHIFT cruise": that alone flies you there. It stood still under the word
+		# CRUISING until you found W (28 Dec). Any key of the hand's own wins.
+		if input.cruise and ship.cruise_state in [1, 2] and not ship.shift_boost and not pilot_locked() and (input.get("move", Vector3.ONE) as Vector3).is_zero_approx():
+			input["move"] = Vector3(0, 0, -1)
 		var k_down: bool = Input.is_physical_key_pressed(KEY_K)
 		if ship.charges_off != _charges_off or (_det_blocked and not k_down):
 			_det_blocked = k_down and ship.charges_off != _charges_off   # a boarder called it off: let go, then hold again
@@ -3422,12 +3507,14 @@ func _fire_pistol() -> void:
 
 
 ## What breaking part i does beyond the damage, for a boarder ("" = nothing
-## special): the last medbay ends respawns aboard, the last cockpit the ship.
+## special): the last medbay ends respawns aboard, the last cockpit or reactor the
+## ship, and everybody in it (combat_ship._check_destroyed; a base goes on without).
 static func sabotage_why(s: Node, i: int) -> String:
-	if s.hp[i] <= 0.0:
+	if s.hp[i] <= 0.0 or not s.alive:
 		return ""
-	if s.types[i] in Defs.BRAINS and s.count_brains() == 1:
-		return "destroys the ship"
+	var last: bool = s.count_brains() == 1 if s.types[i] in Defs.BRAINS else Defs.family(s.types[i]) == "reactor" and s.count_alive("reactor") == 1
+	if last and not s.design.get("base", false):
+		return "destroys the ship, and you with it"
 	if Defs.family(s.types[i]) in Respawn.STATIONS:
 		for k in s.types.size():
 			if k != i and s.hp[k] > 0.0 and not s.ghost[k] and Defs.family(s.types[k]) in Respawn.STATIONS:
@@ -3715,6 +3802,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 		# Compact views: the walk HUD draws status chips and key caps at the
 		# screen edges (clarity/walk_hud.gd); the text block stays empty.
 		var acts := []
+		var take := []
 		for k in range(1, lines.size()):
 			var ln: String = lines[k]
 			if ln.begins_with("ALERT:"):
@@ -3726,8 +3814,12 @@ func _walk_hud(ship: Node, target: int) -> String:
 				acts.append(["", ln])
 		if friendly and ship.design.get("base", false) and arena.economy:
 			# Respawned at base (G: no free ship): the way back into the fight.
-			acts.append(["Y", arena.economy.rejoin_hint(int(me.get("team", 0)))])
-		walk_info = {"ship": ship.ship_id, "friendly": friendly, "hp": me.get("hp", 100.0), "acts": acts}
+			# With nothing wrong here it is what you want: the first row (vision, 28 Dec).
+			var ways: String = arena.economy.rejoin_hint(int(me.get("team", 0)))
+			var team := int(me.get("team", 0))
+			take = BaseRaid.row(arena, ship, multiplayer.get_unique_id()) if _crew_overlay.troubles_said.is_empty() and BaseRaid.on(arena, ship, team) else []   # sent there, or no gun reaches them
+			acts.insert(0 if not take.is_empty() or _crew_overlay.calm_base(ship) else acts.size(), ["Y", ways if take.is_empty() else take[0]])
+		walk_info = {"ship": ship.ship_id, "friendly": friendly, "hp": me.get("hp", 100.0), "acts": acts, "take": take}
 		return ""
 	walk_info = {}
 	return "\n".join(lines).replace("\t", "   ")
@@ -5990,7 +6082,7 @@ func scanned_target() -> Array:
 ## Screen rects of the HUD panels, for labels that must not hide under them.
 func _publish_hud_blocks() -> void:
 	var out: Array[Rect2] = []
-	for c in [own_panel, ship_bar, supply_bars, _volley_bar, _tgt_panel, _globe]:   # globe: notices kept off it
+	for c in [own_panel, ship_bar, supply_bars, _volley_bar, _tgt_panel, _globe, _target_view]:   # globe: notices kept off it; the target window of a gun: HEAT BAND ran into it
 		# A panel faded out to nothing blocks nothing (the hidden target card
 		# in the gun seat swallowed the target's name and bracket corners).
 		if c != null and is_instance_valid(c) and c.is_visible_in_tree() and c.modulate.a > 0.05:

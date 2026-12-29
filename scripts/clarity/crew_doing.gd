@@ -58,14 +58,43 @@ static func _add(out: Dictionary, key: String, words: String, t: Vector3i) -> vo
 	out[key][1].append(t)
 
 
-## The words for one person on foot at `from`, "" = say the room.
-func words(peer: int, s: Node, from: Vector3i, carries: bool, now: float) -> String:
+## The job that person's own arrow and plate give them: [key, words, tiles], [] =
+## none known here. On foot the arrow's own sharing, at a seat who flies next:
+## both screens work it out alike (JobShare).
+static func told(arena: Node, s: Node, over: Control, me: Dictionary, peer: int) -> Array:
+	if over == null:
+		return []
+	var helm := ShipInterior.seat_part(s, "helm")
+	if int(me.get("walk", 0)) != s.ship_id:
+		return ["cockpit", "TO THE COCKPIT", [ShipInterior.seat_tile(s, "helm")]] if over._cockpit_empty(s) and JobShare.who_flies(arena, s, over) == peer else []
+	if not over.share.has_job(peer):
+		return []
+	var job: int = over.share.job_of(peer)
+	if job == over.door_job and job != 0:
+		return ["door", "TO THE BOARDER", ShipInterior.door_tiles(over._door_seen[0]) if not over._door_seen.is_empty() else []]
+	if not over.jobs.has(job):
+		return []
+	match str(over.jobs[job][1]):
+		"COCKPIT": return ["cockpit", "TO THE COCKPIT", [ShipInterior.seat_tile(s, "helm")]] if job == helm else []
+		"FIRE": return ["fire", "", []]
+		"HULL BREACH": return ["breach", "", []]
+		"BROKEN": return ["part %d" % job, "", []]
+	return []
+
+
+## The words for one person on foot at `from`, "" = say the room. Of two things
+## that get nearer, the one they were told (vision, 29 Dec: "TO THE FIRE" on the
+## chip, "go to the cockpit" on that friend's own plate).
+func words(peer: int, s: Node, from: Vector3i, carries: bool, now: float, order: Array = []) -> String:
 	var far := steps(s, from)
 	var was: Dictionary = _seen.get(peer, {})
 	var is_now := {}
 	var best := ""
 	var best_way := 9999
 	var all := goals(s, carries)
+	var mine: String = order[0] if not order.is_empty() else ""
+	if mine != "" and not all.has(mine) and not order[2].is_empty():
+		all[mine] = [order[1], order[2]]
 	for key: String in all:
 		var way := 9999
 		for t: Vector3i in all[key][1]:
@@ -80,9 +109,9 @@ func words(peer: int, s: Node, from: Vector3i, carries: bool, now: float) -> Str
 		elif now - e[2] > STAYS or way > e[1] + 1:
 			e = [way, way, -INF]   # turned away, or stood still: from here on anew
 		is_now[key] = e
-		if e[0] - e[1] >= STEPS and now - e[2] <= STAYS and way < best_way:
+		if e[0] - e[1] >= STEPS and now - e[2] <= STAYS and (way < best_way or key == mine):
 			best = all[key][0]
-			best_way = way
+			best_way = -1 if key == mine else way
 	_seen[peer] = is_now
 	return best
 

@@ -310,10 +310,16 @@ func _tile_word(t: String, at: Vector2, fs: int, ink: Color, pale: bool) -> void
 
 ## Nothing left for the guns of your seat: the one order, with its key. No order
 ## to fetch what is not there, and none while a lesson teaches something else.
-func dry_head(ship: Node) -> String:
+## A friend who brings one, or is led to it, is named instead. empty: those guns.
+var _run := BatteryRun.new()
+
+func dry_head(ship: Node, empty: Array) -> String:
 	var bars = controller.supply_bars
 	if bars != null and bars.hushed():
 		return "NO BATTERY"
+	var friend := _run.line(controller.arena, ship, controller.multiplayer.get_unique_id(), empty.map(func(g): return Supply.source_of(ship, g)), controller._crew_overlay)
+	if friend != "":
+		return friend
 	var src := SupplyBars.source_name(ship)
 	var ready = ship.get("reactor_store")
 	if ready != null and float(ready) < 1.0:
@@ -653,7 +659,7 @@ func _draw() -> void:
 		# one word per meaning, 18 Dec).
 		head = "ALL GUNS AT THIS SEAT LOST" if guns.all(func(gi): return ship.part_gone(gi)) else ""   # broken: the tiles say it
 	elif out_of_battery:
-		head = dry_head(ship)
+		head = dry_head(ship, dry.keys())
 	elif can_fire.is_empty() and not dead.is_empty():
 		head = "%s OFF · %s" % ["GUN" if guns.size() == 1 else "GUNS", MagField.CAUSE]
 	elif can_fire.is_empty() and not dry.is_empty():

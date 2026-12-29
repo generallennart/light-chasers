@@ -118,12 +118,70 @@ func _arena() -> Node:
 
 ## My ship, another armed one of my team, or an enemy's.
 func _who(a: Node, who: String) -> Node:
-	var me: Node = a.ships[a.crew[1].ship if int(a.crew[1].ship) != 0 else a.crew[1].walk]
+	var c: Dictionary = a.crew[multiplayer.get_unique_id()]
+	var me: Node = a.ships[c.ship if int(c.ship) != 0 else c.walk]
 	if who == "me":
 		return me
 	var all: Array = a.ships.values().filter(func(s: Node) -> bool: return s.alive and s != me and s.team in [0, 1] and (s.team == me.team) == (who == "mate") and a.match_rules._fights(s))
 	all.sort_custom(func(x: Node, y: Node) -> bool: return x.radius > y.radius)
 	return all[0]
+
+
+var _hands: Node = null
+
+func _my_hands() -> Node:
+	if _hands == null:
+		_hands = load("res://scripts/dev/drive_hands.gd").new()
+		_hands.arena = _arena()
+		add_child(_hands)
+	return _hands
+
+
+## As a person does at a gun or at the helm: the sight follows the target, a full
+## volley leaves when it bears. Ends early, and says why, when a decision is due.
+func _fight_on(secs: float) -> void:
+	var a := _arena()
+	var id := multiplayer.get_unique_id()
+	var s := _who(a, "me")
+	var seat: String = a.crew[id].seat
+	var ctl: Node = a.controller
+	var t := 0.0
+	var shots := 0
+	var full: float = s.health_fraction()
+	var why := "time"
+	while t < secs:
+		await get_tree().process_frame   # one move per picture: the sight turns once in each
+		t += get_process_delta_time()
+		var foe = a.ships.get(s.target_id)
+		if float(a.crew[id].dead) > 0.0 or not s.alive:
+			why = "I am dead" if s.alive else "my ship is gone"
+			break
+		if a.crew[id].seat != seat or seat == "":
+			why = "not in my seat"
+			break
+		if foe == null or not is_instance_valid(foe) or not foe.alive or foe.wreck >= 0.0:
+			why = "no target"
+			break
+		if ctl._volley_bar.idle.line != "":
+			why = "line: " + ctl._volley_bar.idle.line
+			break
+		if full - s.health_fraction() > 0.12:
+			why = "hull down"
+			break
+		var cam := get_viewport().get_camera_3d()
+		if seat != "helm" and cam != null:
+			var v: Vector3 = cam.global_basis.inverse() * (foe.global_position - cam.global_position).normalized()
+			var e := InputEventMouseMotion.new()
+			e.relative = (Vector2(atan2(v.x, -v.z), -asin(clampf(v.y, -1.0, 1.0))) / ctl.AIM_SENS * 0.5).limit_length(160.0)
+			e.screen_relative = e.relative
+			Input.parse_input_event(e)
+		if s.seat_full_charge(seat) >= 1.0 and IdleGun.bears(a, s, seat) == 1:
+			var mid := get_viewport().get_visible_rect().size / 2.0
+			await _mouse(mid, MOUSE_BUTTON_LEFT, true)
+			await _mouse(mid, MOUSE_BUTTON_LEFT, false)
+			shots += 1
+	var f = a.ships.get(s.target_id)
+	print("[drive] fight %d s, %d volleys, %s. We %d%%, target %s" % [t, shots, why, roundi(100.0 * s.health_fraction()), "none" if f == null else "%s %d%%" % [f.display_name(), roundi(100.0 * f.health_fraction())]])
 
 
 func _do(line: String) -> void:
@@ -197,6 +255,34 @@ func _do(line: String) -> void:
 			s.system = b.system
 			s.global_position = b.global_position + Vector3(0, 60, n.call(2))
 			s.velocity = Vector3.ZERO
+		"fight":   # fight SECONDS: my hands at this seat, until something wants a decision
+			await _fight_on(n.call(1))
+		"crew":   # crew SECONDS: up from the seat and to work: fires, broken parts, batteries
+			await _my_hands().phase_crew(n.call(1))
+		"sit":   # sit SEAT: walk there and sit down
+			print("[drive] sit ", w[1], ": ", await _my_hands().go_sit(w[1]))
+		"gate":   # gate SYSTEM: 300 m before my system's jump point to that one, nose to it
+			var a := _arena()
+			var s := _who(a, "me")
+			var g: Node = a.galaxy
+			for q in g.data.systems:
+				if str(q.name).to_lower() == w[1].to_lower() and g.system(g.ship_system(s)).jumps.has(q.id):
+					var at: Vector3 = g.jump_point(g.ship_system(s), q.id)
+					s.global_position = at + Vector3(0, 0, 300)
+					s.global_basis = Basis.IDENTITY
+					s.velocity = Vector3.ZERO
+		"steer":   # steer DX DY: the left button held, the mouse moves so far (the pilot's drag)
+			var mid := get_viewport().get_visible_rect().size / 2.0
+			await _mouse(mid, MOUSE_BUTTON_LEFT, true)
+			for k in 10:
+				var e := InputEventMouseMotion.new()
+				e.relative = Vector2(n.call(1), n.call(2)) / 10.0
+				e.screen_relative = e.relative
+				e.button_mask = MOUSE_BUTTON_MASK_LEFT
+				e.position = mid
+				get_tree().root.push_input(e)
+				await get_tree().process_frame
+			await _mouse(mid, MOUSE_BUTTON_LEFT, false)
 		"turn":   # turn YAW PITCH: my ship stands so, in degrees
 			var s := _who(_arena(), "me")
 			s.global_basis = Basis.from_euler(Vector3(deg_to_rad(n.call(2)), deg_to_rad(n.call(1)), 0.0))
@@ -226,6 +312,79 @@ func _do(line: String) -> void:
 					s.damage_module(i, 9999.0, 0.0, a)
 					s.damage_module(i, 9999.0, 0.0, a)
 				print("[drive] ", w, " part ", i, " at ", s.cells[i])
+		"four":   # four METRES [live]: a ship of every team in front of me, side by side, held still; live = they fight
+			var a := _arena()
+			var s := _who(a, "me")
+			var cam: Camera3D = a.controller._split._cams[0] if a.controller._split_on() else get_viewport().get_camera_3d()
+			var where := func(t: int) -> Vector3:
+				return cam.project_position(Vector2([430, 500, 960, 760][t], [330, 230, 380, 170][t]), n.call(1) - 40.0 * int(t == 1))
+			var them: Array[Node] = []
+			for t in 4:
+				var id: int = a.spawn_ship_at(t, "Ranger", DesignLib.get_design("Ranger"), where.call(t), 0.0, int(s.system))
+				var q: Node = a.ships[id]
+				if "live" in w:
+					continue
+				q.set_meta("bots_gone", true)
+				a.crew[900 + id] = {"team": t, "ship": id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0}
+				for i in q.types.size() if t == s.team else 0:   # a friend has a name when it is nearly lost
+					if Defs.family(q.types[i]) == "reactor":
+						q.hp[i] = q.max_hp[i] * 0.1
+				them.append(q)
+			for _k in 0 if "live" in w else 40:   # they stay there for the next still
+				for t in 4:
+					them[t].global_position = where.call(t)
+					them[t].velocity = Vector3.ZERO
+				await get_tree().process_frame
+		"aboard":   # aboard DESIGN FAMILY: I stand in that room of the nearest enemy ship of that design, as after a landing
+			var a := _arena()
+			var mine := _who(a, "me")
+			var foes: Array = a.ships.values().filter(func(o: Node) -> bool: return o.alive and o.team != a.crew[1].team and o.design.name == w[1] and o.system == mine.system)
+			foes.sort_custom(func(x, y): return x.global_position.distance_to(mine.global_position) < y.global_position.distance_to(mine.global_position))
+			if not foes.is_empty():
+				var o: Node = foes[0]
+				var i: int = (range(o.types.size()).filter(func(k): return Defs.family(o.types[k]) == w[2]) + [0])[0]
+				a._put_on_foot(1, o.ship_id, ShipInterior.tile_center(ShipInterior.nearest_walkable(o, o.cells[i])))
+				a._sync_crew.rpc(a.crew)
+				print("[drive] aboard %s, %d m off" % [o.display_name(), o.global_position.distance_to(mine.global_position)])
+		"pods":   # pods N: a Wasp of team 1 before my ship, my shield down, N of its crew on the way to me
+			var a := _arena()
+			var s := _who(a, "me")
+			for i in s.types.size():
+				if Defs.family(s.types[i]) == "shield":
+					s.damage_module(i, s.hp[i], 0.0, a)
+			var wid: int = a.spawn_ship_at(1, "Wasp", DesignLib.get_design("Wasp"), s.global_position - s.global_basis.z * 150.0, 0.0, int(s.system))
+			var foe: Node = a.ships[wid]
+			var bays := range(foe.types.size()).filter(func(i): return foe.types[i] == "pod")
+			for k in int(n.call(1)):
+				var id := BotBoard.make(a, foe, ["gun1", "helm"][k % 2])
+				a.bot_minds[id]["on"] = s.ship_id
+				a._launch(id, a.crew[id], foe, bays[k % bays.size()], (s.global_position - foe.global_position).normalized())
+				await _wait(1.0)
+		"foe_at":   # foe_at X Y METRES: the nearest enemy stands there in the picture (1280 x 720)
+			var a := _arena()
+			var s := _who(a, "me")
+			var foes: Array = a.ships.values().filter(func(q): return q.alive and q.team != s.team and q.system == s.system and not q.design.get("base", false))
+			if foes.is_empty():
+				print("[drive] no enemy here")
+				return
+			foes.sort_custom(func(q, o): return q.global_position.distance_to(s.global_position) < o.global_position.distance_to(s.global_position))
+			for _k in 20:   # it stays there for the next still
+				foes[0].global_position = get_viewport().get_camera_3d().project_position(Vector2(n.call(1), n.call(2)), n.call(3))
+				foes[0].velocity = Vector3.ZERO
+				await get_tree().process_frame
+		"hit_home":   # a foe hits our Outpost
+			ShipSystems.mark_foe_hit(_arena().match_rules.home_base(0), 1)
+		"breach", "fire":   # breach/fire FAMILY [n]: a hole or a fire beside that part of my ship
+			var s := _who(_arena(), "me")
+			var these := range(s.types.size()).filter(func(i): return Defs.family(s.types[i]) == w[1] and s.hp[i] > 0.0)
+			var at: Vector3i = ShipSystems._room_of(s, these[int(n.call(2)) if w.size() > 2 else 0])
+			if w[0] == "fire":
+				Hazards._set_fire(s, at, 1.0)
+			else:
+				var b: Dictionary = s.breaches.duplicate()
+				b[at] = 0.0
+				s.breaches = b
+			print("[drive] ", w, " at ", at)
 		"stun":   # as from a stun EMP at the cockpit
 			for a in get_tree().root.find_children("*", "", true, false).filter(func(q): return q.has_method("eva_step_out")):
 				var s: Node = a.ships[a.crew[1].ship if int(a.crew[1].ship) != 0 else a.crew[1].walk]

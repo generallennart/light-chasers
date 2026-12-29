@@ -199,6 +199,7 @@ func host(port: int = GAME_PORT) -> Error:
 		_fail("Could not start a game on port %d (%s)." % [port, error_string(err)])
 		return err
 	multiplayer.multiplayer_peer = peer
+	(multiplayer as SceneMultiplayer).max_sync_packet_size = SYNC_ROOM
 	players = {1: player_name}
 	races = {1: race}
 	names = {}
@@ -249,6 +250,20 @@ func _sync_settings(data: Dictionary, note: String) -> void:
 	settings = data
 	settings_received = true
 	settings_changed.emit(note)
+
+
+const SYNC_ROOM := 1350   # bytes, Godot's own: one packet on the wire
+
+## Host: a ship of so many parts must fit into one sync packet. Godot sends a
+## bigger state not at all: a ship of 420 parts stood still for ever on a
+## friend's screen, and an Outpost under EMP fire for as long as parts were off
+## (28 Dec). What is over the wire's size goes out in pieces. About 700 bytes
+## for any ship, and per part up to: store 1, tile's air 1.3, off 1.25, starts
+## again 1, on 0.13, doors and charges.
+func make_room_for(parts: int) -> void:
+	var api := multiplayer as SceneMultiplayer
+	if api != null and multiplayer.is_server():
+		api.max_sync_packet_size = maxi(api.max_sync_packet_size, 800 + 6 * parts)
 
 
 func join(ip: String, port: int = GAME_PORT) -> Error:
@@ -503,7 +518,7 @@ func _register(name: String, picked := "human") -> void:
 	players[id] = name.strip_edges().left(24) if name.strip_edges() != "" else "Pilot %d" % id
 	races[id] = picked if Skill.RACES.has(picked) else "human"
 	_sync_players.rpc(players)
-	_sync_settings.rpc_id(id, settings, "Match settings: bots %s" % BOT_MODES[settings.bots])
+	_sync_settings.rpc_id(id, settings, "ALL PLAYERS TOGETHER: bots fly the other teams" if settings.get("together", false) and settings.get("mode", "galaxy") == "galaxy" else "Match settings: bots %s" % BOT_MODES[settings.bots])
 	names[id] = players[id]
 	friend_in.emit(id)
 	players_changed.emit()

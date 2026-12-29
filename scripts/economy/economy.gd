@@ -494,6 +494,8 @@ func _step_bases(delta: float) -> void:
 		var b := docked_base(s)
 		if b == null:
 			s.remove_meta("dock_load")
+			s.remove_meta("dock_made")
+			s.remove_meta("dock_waits")
 			s.remove_meta("dock_did")
 			continue
 		if not s.has_meta("dock_did"):
@@ -501,6 +503,7 @@ func _step_bases(delta: float) -> void:
 		_unload(s, b, delta)
 		_unload_rare(s, b)
 		_rearm_at_dock(s)
+		_load_made(s, b)
 		_load_hold(s, delta)
 		_dock_repair(s, b, delta)
 
@@ -614,6 +617,19 @@ func _unload_rare(s: Node, b: Node) -> void:
 		if n > 0.0:
 			_dock_works(s, "unload")
 		store().take(s, kind, n)
+
+
+## Meta "dock_made": {kind: n} that came out of the base's store on this visit.
+func _load_made(s: Node, b: Node) -> void:
+	var came := FabGear.at_dock(s, b, arena._has_human(s.ship_id))
+	s.set_meta("dock_waits", FabGear.waiting(s, b))
+	if came.is_empty():
+		return
+	var all: Dictionary = s.get_meta("dock_made", {}).duplicate()
+	for kind in came:
+		all[kind] = int(all.get(kind, 0)) + int(came[kind])
+	s.set_meta("dock_made", all)
+	_dock_works(s, "arm")
 
 
 func _refine(b: Node, delta: float) -> void:
@@ -2110,7 +2126,44 @@ func step(delta: float) -> void:
 	if _sync_clock >= 0.25:
 		_sync_clock = 0.0
 		if multiplayer.get_peers().size() > 0 or not DisplayServer.get_name() == "headless":
-			view.receive.rpc(_snapshot())
+			_send_view(_snapshot())
+
+
+## The view goes out in parts: only what changed, and everything again every
+## VIEW_ALL seconds for whoever has just joined. Whole it was 6 kB four times a
+## second in one unreliable packet, four times what a packet holds: on a weak
+## WLAN a friend's money and queue stood still (crew, 28 Dec). The rocks are a
+## third of it and need no more than one word a second.
+const VIEW_ALL := 3.0
+var _view_told := {}   # part -> its fingerprint when last sent
+var _view_all := 0.0
+var _view_rocks := 0.0
+
+func _send_view(now: Dictionary) -> void:
+	view.receive(now)
+	if multiplayer.get_peers().is_empty():
+		return
+	var part := view_part(now)
+	if not part.is_empty():
+		view.receive_part.rpc(part)
+
+
+## What the others do not have yet.
+func view_part(now: Dictionary) -> Dictionary:
+	if time - _view_all >= VIEW_ALL:
+		_view_all = time
+		_view_told.clear()
+	var part := {}
+	for k in now:
+		if k == "rocks" and time - _view_rocks < 1.0 and _view_told.has(k):
+			continue
+		var mark := hash(var_to_bytes(now[k]))
+		if _view_told.get(k) != mark:
+			_view_told[k] = mark
+			part[k] = now[k]
+			if k == "rocks":
+				_view_rocks = time
+	return part
 
 
 func _snapshot() -> Dictionary:
@@ -2124,7 +2177,8 @@ func _snapshot() -> Dictionary:
 		ships[id] = [st.get("ferrite_ore", 0.0), st.get("volatiles_ore", 0.0), st.get("ferrite", 0.0),
 			st.get("volatiles", 0.0), capacity(s), a.x, a.y, mining_off.has(id), owner_of.get(id, -1), jumps_left.get(id, 0),
 			store().squares_used(s), st.get("shell", 0.0), st.get("rocket", 0.0),
-			s.get_meta("dock_load", []), hold_full(s), time - float(s.get_meta("dock_works", -10.0)) < 0.5]
+			s.get_meta("dock_load", []), hold_full(s), time - float(s.get_meta("dock_works", -10.0)) < 0.5,
+			s.get_meta("dock_made", {}), s.get_meta("dock_waits", {})]
 	var fabs := {}
 	for id in ships:
 		if arena.ships[id].has_meta("fabs"):

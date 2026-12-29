@@ -64,6 +64,77 @@ static func takes(s: Node, i: int, kind: String) -> bool:
 	return false
 
 
+# --- At the dock ------------------------------------------------------------------
+
+## What a fabricator makes and somebody bolts on or loads by hand.
+const MADE := [PLATE, DENSE, WARHEAD, SEED]
+
+
+## How many of these the parts of this ship could still take, what lies in its hold counted.
+static func wants(s: Node, kind: String) -> int:
+	var n := 0
+	for i in s.types.size():
+		if takes(s, i, kind):
+			n += int(Supply.capacity(s.types[i])) - dense(s, i) if kind == DENSE else 1
+	if kind == PLATE:
+		n = mini(n, MAX_PLATES - plates(s))
+	return maxi(n - int(Storage.current.count(s, kind)), 0)
+
+
+## Host, a ship at its base's dock: one with a machine leaves what it made in the
+## base's store, any other takes from there what its own parts can use, but for
+## miners, whose hold is for ore (the rule of the spare rounds). Before,
+## a plate never left the ship it was pressed in (QA, 28 Dec). Bolting on and
+## loading stay done by hand, so a ship nobody is aboard takes nothing.
+## Returns {kind: how many came aboard}.
+static func at_dock(s: Node, b: Node, somebody: bool) -> Dictionary:
+	var st := Storage.current
+	var came := {}
+	var makes: bool = s.count_alive(Fabricator.PART) > 0
+	for kind in MADE:
+		if makes:
+			var left: float = st.put(b, kind, st.count(s, kind))
+			if left > 0.0:
+				st.take(s, kind, left)
+		elif somebody and not "mining" in s.types and st.count(b, kind) >= 1.0:
+			var n: float = st.put(s, kind, minf(floorf(st.count(b, kind)), wants(s, kind)))
+			if n > 0.0:
+				st.take(b, kind, n)
+				came[kind] = int(n)
+	return came
+
+
+## What lies ready for this ship in the base's store and finds no room in its hold: {kind: n}.
+static func waiting(s: Node, b: Node) -> Dictionary:
+	var out := {}
+	if s.count_alive(Fabricator.PART) > 0 or "mining" in s.types:
+		return out
+	for kind in MADE:
+		var n := mini(int(Storage.current.count(b, kind)), wants(s, kind))
+		if n > 0:
+			out[kind] = n
+	return out
+
+
+## The dock's lines about it: what came aboard, and what waits for want of room.
+static func dock_words(came: Dictionary, waits := {}) -> PackedStringArray:
+	var out := PackedStringArray()
+	if not came.is_empty():
+		out.append(_made_words(came) + " loaded from the base's store")
+	if not waits.is_empty():
+		var one: bool = waits.size() == 1 and waits.values()[0] == 1
+		out.append(_made_words(waits) + (" waits" if one else " wait") + ": no room in the hold")
+	return out
+
+
+static func _made_words(what_n: Dictionary) -> String:
+	var bits := []
+	for kind in what_n:
+		var what: String = Items.label(kind) + ("s" if what_n[kind] > 1 and not Items.label(kind).ends_with("s") else "")
+		bits.append("%d %s" % [what_n[kind], what])
+	return " and ".join(bits) if bits.size() < 3 else ", ".join(bits)
+
+
 # --- The strange loads --------------------------------------------------------------
 
 static func _arm_launcher(s: Node, i: int) -> int:

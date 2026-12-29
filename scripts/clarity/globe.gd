@@ -353,7 +353,7 @@ func _draw_lost() -> void:
 			var ring := MeshInstance3D.new()
 			var tor := TorusMesh.new()
 			tor.inner_radius = 0.8
-			tor.outer_radius = 0.75
+			tor.outer_radius = 1.0
 			ring.mesh = tor
 			ring.material_override = _mat(CloakWords.INK, 0.9)
 			_root.add_child(ring)
@@ -673,7 +673,7 @@ func _draw_zones() -> void:
 		var m := MeshInstance3D.new()
 		var tor := TorusMesh.new()
 		tor.inner_radius = 0.84
-		tor.outer_radius = 0.75
+		tor.outer_radius = 1.0
 		m.mesh = tor
 		m.material_override = _mat(ArtFx.STRANGE_TINT, 1.0)
 		_root.add_child(m)
@@ -748,7 +748,7 @@ func _contact(s: Node) -> Dictionary:
 	var ring := MeshInstance3D.new()
 	var tor := TorusMesh.new()
 	tor.inner_radius = 0.86
-	tor.outer_radius = 0.75
+	tor.outer_radius = 1.0
 	ring.mesh = tor
 	ring.material_override = _mat(LOCK, 1.2)
 	node.add_child(ring)

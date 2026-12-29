@@ -359,6 +359,8 @@ func setup(data: Dictionary) -> void:
 			m *= float(design.structure_hp)
 		elif c[0] == "vault" and design.has("vault_hp"):
 			m *= float(design.vault_hp)
+		elif design.has("reactor_hp") and Defs.family(c[0]) == "reactor":
+			m *= float(design.reactor_hp)
 		elif design.has("systems_hp"):
 			m *= float(design.systems_hp)   # a base's machinery is built heavier than a ship's
 		hp.append(0.0 if is_ghost else m)
@@ -637,7 +639,7 @@ func _build_visuals() -> void:
 	_tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	_tag.position = Vector3(0, radius * 0.6 + 2.0, 0)
 	_tag.font_size = 64
-	_tag.modulate = team_color
+	_tag.modulate = Clarity.ink(team_color)
 	add_child(_tag)
 
 	# Glowing outline around every block; its colour says friend or foe.
@@ -767,7 +769,7 @@ func set_view_team(my_team: int) -> void:
 	# Dark team-hue ink line (art review 2026-12-09): edges and part shapes
 	# read, and the bright glow no longer floods the whole silhouette at range.
 	_outline.albedo_color = Clarity.hull(team).darkened(0.5)
-	_tag.modulate = glow
+	_tag.modulate = Clarity.ink(glow)
 	for i in _mats.size():
 		_paint(i)
 
@@ -1053,6 +1055,7 @@ func _build_sync() -> void:
 	sync.replication_config = cfg
 	sync.replication_interval = 1.0 / 30.0
 	add_child(sync)
+	Net.make_room_for(types.size())
 
 
 var _prev_pos := Vector3.ZERO
@@ -1281,6 +1284,7 @@ func heal_module(i: int, amount: float, by_team := -1) -> void:
 	# Broken parts are fixed by hand for free; destroyed ones need materials.
 	if ghost[i] and Economy.current and not Economy.current.allow_rebuild(self, i, by_team):
 		return
+	amount *= FieldPost.mend_worth(self, i)
 	var rate := amount if hp[i] > 0.0 else amount * 0.4
 	if hp[i] <= 0.0 and ruin.size() == types.size():
 		ruin[i] = 0.0

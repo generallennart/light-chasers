@@ -743,6 +743,10 @@ func _ready() -> void:
 		var ow: Node = load("res://scripts/dev/watch_guard.gd").new()
 		ow.arena = self
 		add_child(ow)
+	if "--base-arcs" in OS.get_cmdline_user_args():
+		var ba: Node = load("res://scripts/dev/base_arcs.gd").new()
+		ba.arena = self
+		add_child(ba)
 	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--help-guard")):
 		var pf: Node = load("res://scripts/dev/help_guard.gd").new()
 		pf.arena = self
@@ -1678,6 +1682,33 @@ func _guard_hud_audit(fails: Array) -> void:
 	for spot: Vector2 in Marks.name_spots(Vector2(640, 360), 16.0, Vector2(16, 16), 180.0, false):
 		if Rect2(spot + Vector2(0, -13), Vector2(180, 16)).intersects(Rect2(624, 344, 32, 32)):
 			fails.append("gun view: a small target's name lies on its bracket")
+	# Without colour a ship's name is no weaker than its metres, and with it each
+	# still reads as its own team (vision, 28 Dec).
+	for t_ink in [0, 1, 2, 3, 8, Sides.TRADER]:
+		var full_ink: Color = Clarity.glow(t_ink)
+		var its_ink: Color = Clarity.ink(full_ink)
+		if Clarity.grey_of(its_ink) < Clarity.grey_of(Clarity.number_ink(full_ink)) or Clarity.grey_of(its_ink) < Clarity.INK_GREY - 0.005:
+			fails.append("team %d: in grey its name is %.2f, its metres %.2f" % [t_ink, Clarity.grey_of(its_ink), Clarity.grey_of(Clarity.number_ink(full_ink))])
+		if absf(angle_difference(its_ink.h * TAU, full_ink.h * TAU)) > deg_to_rad(6.0) or its_ink.s < full_ink.s * 0.5:
+			fails.append("team %d: its name's colour drifts from %s to %s" % [t_ink, full_ink, its_ink])
+	# Red letters stand beside the amber of a place's plate (HEAT BAND) and beside
+	# team yellow: far enough from both, so never lighter than they are now.
+	var red_ink: Color = Clarity.ink(Clarity.TEAM_GLOW[1])
+	for warm: Color in [Clarity.AMBER, Color("ffbf73"), Clarity.TEAM_GLOW[2]]:
+		var turn := rad_to_deg(absf(angle_difference(red_ink.h * TAU, warm.h * TAU)))
+		if turn < 18.0:
+			fails.append("red letters are %.0f degrees of hue from %s" % [turn, warm])
+	if Clarity.grey_of(red_ink) > 0.67:
+		fails.append("red letters are lighter (%.2f) than vision allows" % Clarity.grey_of(red_ink))
+	if Clarity.ink(Clarity.AMBER) != Clarity.AMBER or Clarity.number_ink(Clarity.TARGET) != Color.WHITE:
+		fails.append("letters: a colour that is no team's was changed")
+	# Low in the picture at a gun: ship bar, weapon bar and key row round it (28 Dec).
+	var low := [Rect2(16, 408, 276, 312), Rect2(472, 584, 334, 56), Rect2(439, 642, 402, 30)]
+	for at_low: Array in [[Vector2(407, 693), 20.0], [Vector2(369, 672), 40.0]]:
+		if Marks.name_spots(at_low[0], at_low[1], Vector2(at_low[1], at_low[1]), 137.0, true).all(func(q: Vector2) -> bool:
+				var nr := Rect2(q + Vector2(0, -18), Vector2(137, 26))
+				return nr.end.y > 716.0 or low.any(func(b: Rect2) -> bool: return b.intersects(nr))):
+			fails.append("gun view: a foe low at %s has no room for its name" % at_low[0])
 	Clarity.fight_now = true
 	if not preload("res://scripts/economy/econ_hud.gd").print_hushed(false) or preload("res://scripts/economy/econ_hud.gd").print_hushed(true):
 		fails.append("a print's progress stays in a fight, or goes from the open yard")
@@ -1852,6 +1883,9 @@ func _add_crew(peer: int) -> void:
 	for t in counts.size():
 		if counts[t] < counts[team] and not (match_rules and match_rules.out.has(t)):
 			team = t
+	# The host's choice for a galaxy match (elsewhere the dev flag --together).
+	if Net.settings.get("together", false) and (match_rules != null or "--together" in OS.get_cmdline_user_args()):
+		team = 0
 	var old := _old_place(peer)
 	if not old.is_empty() and old.team < counts.size() and not (match_rules and match_rules.out.has(old.team)):
 		team = old.team
@@ -2254,7 +2288,9 @@ func _hand_shot_fx(ship_id: int, from_l: Vector3, to_l: Vector3, team: int, vict
 	add_child(m)
 	m.global_position = (a + b) / 2.0
 	if len > 0.01:
-		m.look_at(b, Vector3.UP if absf((b - a).normalized().y) < 0.95 else Vector3.RIGHT)
+		# From the shot itself, not from two places: far out in a system a shot at
+		# arm's length is shorter than what look_at can tell apart.
+		m.global_basis = Basis.looking_at((xf.basis * (to_l - from_l)).normalized(), Vector3.UP if absf((b - a).normalized().y) < 0.95 else Vector3.RIGHT)
 	get_tree().create_timer(0.1).timeout.connect(m.queue_free)
 	ArtFx.sparks(self, b, 8, 3.0, 0.3)
 	ArtFx.sparks(self, a, 4, 2.0, 0.15, (b - a).normalized(), 25.0, 0.5)
@@ -2691,6 +2727,13 @@ func request_seat(ship_id: int, seat: String) -> void:
 	var s = ships.get(ship_id)
 	if s == null or not s.alive or s.team != crew[peer].team:
 		return
+	var was := Respawn.aboard(self, peer)
+	Respawn.look(self)
+	var no := Respawn.change_line(Respawn.change(self, peer, s), s)
+	if no != "":
+		notify_peer(peer, no)
+		_sync_crew.rpc(crew)   # their page did not know it yet
+		return
 	if seat == "crew" and match_rules and match_rules.is_base(s):
 		# Into your Outpost on foot: only from a ship docked at it.
 		var from = ships.get(crew[peer].get("ship", 0) if crew[peer].get("ship", 0) != 0 else crew[peer].get("walk", 0))
@@ -2703,17 +2746,42 @@ func request_seat(ship_id: int, seat: String) -> void:
 		# carry, board, or go out the hatch to scavenge.
 		var t := Interior.seat_tile(s, "helm")
 		_put_on_foot(peer, ship_id, Interior.open_spot(s, t, Interior.tile_center(t)))
+		_changed_ship(peer, was, s)
 		_sync_crew.rpc(crew)
 		return
 	if not seat in s.seats() or seat_taken(ship_id, seat):
 		return
 	_put_in_seat(peer, ship_id, seat)
+	_changed_ship(peer, was, s)
 	_sync_crew.rpc(crew)
+
+
+## Host: a player took a seat in another ship than the one they were in. The
+## rest of the team hears once that nobody flies the one they left; not of a ship
+## at the dock, where empty ones lie anyway.
+func _changed_ship(peer: int, was: Node, now: Node) -> void:
+	if was == now or Respawn.is_base(now):
+		return
+	Respawn.changed_ship(self, peer)
+	var said := _left_empty(peer, was)
+	for p in crew:
+		if said != "" and p != peer and crew[p].team == was.team and BotBoard.person(crew[p]):
+			notify_peer(p, said)
+
+
+## What the team hears of the ship `peer` just left for another, "" = nothing.
+func _left_empty(peer: int, was: Node) -> String:
+	if was == null or not was.alive or was.team != crew[peer].team or Respawn.is_base(was) or seat_taken(was.ship_id, "helm") \
+			or economy != null and economy.docked_base(was) != null:
+		return ""
+	var aboard := crew.values().any(func(c): return was.ship_id in [int(c.get("ship", 0)), int(c.get("walk", 0))] and float(c.get("dead", 0.0)) <= 0.0)
+	return "%s: %s" % [was.display_name(), "nobody at the helm" if aboard else "stands empty"]
 
 
 @rpc("authority", "call_local", "reliable")
 func _sync_crew(data: Dictionary) -> void:
 	crew = data
+	_crew_at = Defs.game_time()
 	# A client offers its own ship once the host has it as crew (net review:
 	# a timer could fire before a slow load got its crew entry).
 	if not _pick_sent and not multiplayer.is_server() and crew.has(multiplayer.get_unique_id()):
@@ -3997,6 +4065,19 @@ func steer_pod(dir: Vector3) -> void:
 
 
 
+## A base or post of a team is hit: each of its people reads where. In the same
+## system "here, 180 m" (vision, 28 Dec: "in Senniri" stood there while you were
+## in Senniri), no side, for the words stand still while the ship turns.
+func _warn_base(b: Node, who: String, away: String) -> void:
+	for q in crew:
+		var c: Dictionary = crew[q]
+		if c.team != b.team:
+			continue
+		var s: Node = ships.get(int(c.get("ship", 0)), ships.get(int(c.get("walk", 0))))
+		var near: bool = s != null and s != b and same_system(s, b)
+		_warn_team(b.team, who, "here, " + Clarity.metres(s.global_position.distance_to(b.global_position)) if near else "here" if s == b else away, func(p): return p == q)
+
+
 func _warn_team(team: int, who: String, text: String, whom := Callable()) -> void:
 	if team_out(team):
 		return   # its people watch: nothing is theirs to do
@@ -4194,6 +4275,23 @@ static func tag_slide(r: Rect2, cards: Array) -> float:
 	return 0.0
 
 
+static func same_deck(a: Node3D, b: Node3D) -> bool:
+	return a.get_parent() == b.get_parent() and absf(a.position.y - b.position.y) < 1.5
+
+
+## px a friend's name moves up off a boarder's, who is hand to hand with him:
+## the two names lay on each other and neither could be read (28 Dec).
+func _tag_over_foe(a: Node3D, r: Rect2) -> float:
+	var mine := int(crew.get(multiplayer.get_unique_id(), {}).get("team", -1))
+	if int(a.get_meta("team", -1)) != mine:
+		return 0.0
+	var top := INF
+	for b: Node3D in _avatars.values():
+		if is_instance_valid(b) and b != a and int(b.get_meta("team", -1)) != mine and b.has_meta("tag_at") and same_deck(a, b) and (b.get_meta("tag_at") as Rect2).intersects(r):
+			top = minf(top, b.get_meta("tag_at").position.y)
+	return 0.0 if top == INF else top - 2.0 - r.end.y
+
+
 ## px a name moves where it would stand on your own figure and read as yours
 ## (QA round 45, face to face at one step): under its figure's feet if that
 ## stands nearer to the camera, else over your head.
@@ -4203,8 +4301,8 @@ func _tag_aside(a: Node3D, cam: Camera3D, r: Rect2) -> float:
 		return 0.0
 	var me: Node3D = _avatars.get(multiplayer.get_unique_id())
 	var own: Rect2 = controller._crew_overlay._own_figure(on, cam)
-	if not is_instance_valid(me) or me == a or not own.intersects(r):
-		return 0.0
+	if not is_instance_valid(me) or me == a or not own.intersects(r) or not same_deck(a, me):
+		return 0.0   # one under your floor stays hidden by it: his name stood in your room
 	var feet := cam.unproject_position(a.global_position).y
 	if feet < cam.unproject_position(me.global_position).y:
 		return own.position.y - 4.0 - r.end.y
@@ -4224,9 +4322,10 @@ func _place_name_tag(a: Node3D) -> void:
 		return
 	var size := Vector2(fw, tag.font_size * 1.2) * per_px
 	var move := _tag_aside(a, cam, Rect2(at - size / 2.0, size))
+	tag.no_depth_test = move != 0.0
+	move += _tag_over_foe(a, Rect2(at - size / 2.0 + Vector2(0, move), size))
 	at.y += move
 	tag.offset.y = -move / per_px
-	tag.no_depth_test = move != 0.0
 	a.set_meta("tag_at", Rect2(at - size / 2.0, size))   # guard
 	var d := tag_slide(Rect2(at - size / 2.0, size), Clarity.card_windows)
 	tag.offset.x = 0.0 if d == INF else d / per_px
@@ -4507,7 +4606,7 @@ func _make_avatar(peer: int, team: int) -> Node3D:
 	tag.font_size = 32
 	tag.visible = peer != multiplayer.get_unique_id()   # you know who you are
 	if team != int(crew.get(multiplayer.get_unique_id(), {}).get("team", team)):
-		tag.modulate = Clarity.glow(team)   # an enemy's name in its own colour
+		tag.modulate = Clarity.ink(Clarity.glow(team))   # an enemy's name in its own colour
 	tag.name = "NameTag"
 	a.add_child(tag)
 	return a
@@ -5191,6 +5290,15 @@ func _has_human(ship_id: int) -> bool:
 static var DEV_FIGHT_TRACE := " ".join(OS.get_cmdline_user_args()).contains("--fight-trace=")
 var _respawn_lines := {}      # host: ship id -> {order: [peers], left: s of the head}
 var _respawn_sync_t := 0.0
+var _change_t := 0.0     # since the last look at who fights (Respawn.look)
+var _crew_at := 0.0      # client: when the crew list came
+
+
+## Seconds since the crew list on this computer was true.
+func crew_age() -> float:
+	return 0.0 if multiplayer.is_server() else maxf(0.0, Defs.game_time() - _crew_at)
+
+
 
 
 func _step_respawns(delta: float) -> void:
@@ -7610,13 +7718,17 @@ func _run_smoke_test() -> void:
 	var deadline := Time.get_ticks_msec() + int(SMOKE_TIMEOUT * 1000)
 	var destroyed_modules := 0
 	var stood_up := false
+	var big := 0             # host: the very big ship and when it was moved
+	var big_moved := 0
+	var big_from = null      # client: where it stood first
+	var big_flies := false
 	while Time.get_ticks_msec() < deadline:
 		await get_tree().process_frame
-		if multiplayer.multiplayer_peer == null:
+		if not is_inside_tree() or multiplayer.multiplayer_peer == null:
 			# The host passed and quit first (the client lost its peer): end
 			# instead of hanging on a null peer.
-			print("SMOKE FAIL: lost the connection before passing")
-			get_tree().quit(1)
+			print("SMOKE FAIL: lost the connection before passing%s" % ("" if big_flies or big_from == null else ", and the big ship stood still (its state is too big to be sent: Net.make_room_for)"))
+			(Engine.get_main_loop() as SceneTree).quit(1)
 			return
 		var me := multiplayer.get_unique_id()
 		if multiplayer.is_server():
@@ -7626,7 +7738,12 @@ func _run_smoke_test() -> void:
 					if v <= 0.0:
 						destroyed_modules += 1
 			_smoke_max_crew = maxi(_smoke_max_crew, crew.size())
-			if _smoke_max_crew >= 2 and _smoke_hits >= 10 and destroyed_modules >= 1:
+			if _smoke_max_crew >= 2 and big == 0:
+				big = spawn_design(0, "Big", Vector3(0, 5000, 0), 0.0, 0, _smoke_big(420))
+				big_moved = Time.get_ticks_msec() + 4000
+			elif big > 0 and ships.has(big) and Time.get_ticks_msec() > big_moved:
+				ships[big].position = Vector3(400, 5000, 0)
+			if _smoke_max_crew >= 2 and _smoke_hits >= 10 and destroyed_modules >= 1 and Time.get_ticks_msec() > big_moved + 4000:
 				print("SMOKE PASS host: crew=%d hits=%d broken_modules=%d" % [_smoke_max_crew, _smoke_hits, destroyed_modules])
 				await get_tree().create_timer(1.0).timeout
 				get_tree().quit(0)
@@ -7635,12 +7752,39 @@ func _run_smoke_test() -> void:
 			print("SMOKE client: seated %s on ship %d, standing up" % [crew[me].seat, crew[me].ship])
 			request_stand.rpc_id(1)
 			stood_up = true
+		elif stood_up and not big_flies:
+			for s in ships.values():
+				if s.types.size() > 400:
+					big_from = s.net_p if big_from == null else big_from
+					big_flies = s.net_p.distance_to(big_from) > 200.0
+			if big_flies:
+				print("SMOKE client: a ship of 420 parts flies here too")
 		elif stood_up and crew.has(me) and crew[me].walk != 0 and avatar_pos.has(me):
 			print("SMOKE PASS client: walking on ship %d at %s" % [crew[me].walk, avatar_pos[me][1]])
 			get_tree().quit(0)
 			return
-	print("SMOKE FAIL: hits=%d broken_modules=%d crew=%d" % [_smoke_hits, destroyed_modules, _smoke_max_crew])
+	print("SMOKE FAIL: hits=%d broken_modules=%d crew=%d, client: the big ship %s" % [_smoke_hits, destroyed_modules, _smoke_max_crew,
+		"flies" if big_flies else "was never seen" if big_from == null else "stands still (its state is too big to be sent: Net.make_room_for)"])
 	get_tree().quit(1)
+
+
+## A Vanguard grown to so many parts: more than one packet's worth of state.
+func _smoke_big(parts: int) -> Dictionary:
+	var d: Dictionary = DesignLib.get_design("Vanguard").duplicate(true)
+	d.name = "Big"
+	var used := {}
+	for c in d.cells:
+		for p in DesignLib.covered(c):
+			used[p] = true
+	var edge: Array = used.keys()
+	while d.cells.size() < parts:
+		var p: Vector3i = edge.pop_front()
+		for q: Vector3i in [Vector3i.RIGHT, Vector3i.LEFT, Vector3i.UP, Vector3i.DOWN]:
+			if d.cells.size() < parts and not used.has(p + q):
+				used[p + q] = true
+				edge.append(p + q)
+				d.cells.append(["hull", p.x + q.x, p.y + q.y, p.z + q.z, "", ""])
+	return d
 
 
 ## CI check for crew on foot: repair, refuel, hook boarding and sabotage.
@@ -10816,6 +10960,11 @@ func _crew_test_drone_returns(s: Node, fails: Array) -> void:
 	_step_drone_returns(s, need)
 	if _bots_allowed(s.team, s) and s.drones_down.size() != n - 1:
 		fails.append("drones: none came back out of a fight (%d of %d down)" % [s.drones_down.size(), n])
+	for i in s.types.size() if controller != null else 0:   # the last cockpit and the last reactor take you with them
+		if s.types[i] in Defs.BRAINS and s.count_brains() == 1 or Defs.family(s.types[i]) == "reactor" and s.count_alive("reactor") == 1:
+			var heart: String = controller.sabotage_why(s, i)
+			if s.hp[i] > 0.0 and heart != ("" if s.design.get("base", false) else "destroys the ship, and you with it"):
+				fails.append("sabotage: the last %s says '%s'" % [s.types[i], heart])
 	var med: int = -1
 	for i in s.types.size():
 		if Defs.family(s.types[i]) in Respawn.STATIONS:
@@ -11581,6 +11730,7 @@ func _crew_test_respawn(own: Node, fails: Array) -> void:
 	if Respawn.leave_block(self, a) != "not during a fight":
 		fails.append("respawn: 'Respawn elsewhere' offered in a fight")
 	fight.call(false)
+	_crew_test_change(own, fight, fails)
 	crew = saved_crew
 	avatar_pos = saved_pos
 	own.hp = saved_hp
@@ -11589,6 +11739,77 @@ func _crew_test_respawn(own: Node, fails: Array) -> void:
 	for id in saved_at:
 		if ships.has(id):
 			ships[id].global_position = saved_at[id]
+
+
+## Changing ships (Respawn.change): at once in peace, then CHANGE_COOL s; never
+## out of a fight nor into one; the end of a fight starts the seconds.
+func _crew_test_change(own: Node, fight: Callable, fails: Array) -> void:
+	var lesson = tutorial
+	tutorial = null
+	var past := _change_t
+	var two: Node = ships[spawn_design(own.team, "Dart", own.global_position + Vector3(0, 40000, 0), 0.0, 0, {}, int(own.system))]
+	var mine := func() -> Dictionary: return {"team": own.team, "ship": own.ship_id, "seat": "helm", "walk": 0, "dead": 0.0, "hp": 1.0, "carry": 0, "item": {}}
+	crew = {1: mine.call(), 903: mine.call()}
+	crew[903].seat = "gun9"   # aboard, not at the helm
+	var ask := func(s: Node) -> bool:
+		request_seat(s.ship_id, "helm")
+		return int(crew[1].ship) == s.ship_id
+	var pass_ := func(secs: float) -> void:
+		for k in int(secs * 4.0):
+			Respawn.step(self, 0.25)
+	fight.call(true)
+	pass_.call(1.0)
+	if Respawn.change(self, 1, two).st != "you_fight" or ask.call(two):
+		fails.append("change ship: out of a ship in a fight (%s)" % Respawn.change(self, 1, two))
+	if Respawn.change(self, 1, own).st != "ready":
+		fails.append("change ship: another seat of the own ship is not free in a fight")
+	crew[1] = mine.call()
+	fight.call(false)
+	pass_.call(4.0)
+	crew[1]["hold"] = 0.0
+	var o := {}
+	fight.call(true)
+	pass_.call(1.0)
+	fight.call(false)
+	pass_.call(4.0)
+	o = Respawn.change(self, 1, two)
+	if o.st != "cool" or absf(o.eta - 6.0) > 0.8 or ask.call(two) or not Respawn.change_word(o).begins_with("IN "):
+		fails.append("change ship: 4 s after the fight %s" % o)
+	pass_.call(7.0)
+	if not ask.call(two):
+		fails.append("change ship: 11 s after the fight it is still refused (%s)" % Respawn.change(self, 1, two))
+	var told := [_left_empty(1, own)]
+	crew[903].ship = 0
+	told.append(_left_empty(1, own))
+	crew[903].ship = own.ship_id
+	crew[903].seat = "helm"
+	told.append(_left_empty(1, own))
+	crew[903].seat = "gun9"
+	if told != [own.display_name() + ": nobody at the helm", own.display_name() + ": stands empty", ""]:
+		fails.append("change ship: of the ship left the team hears %s" % [told])
+	o = Respawn.change(self, 1, own)
+	if o.st != "cool" or ask.call(own):
+		fails.append("change ship: hopping back at once (%s)" % o)
+	pass_.call(11.0)
+	fight.call(true)
+	pass_.call(1.0)
+	o = Respawn.change(self, 1, own)
+	if o.st != "it_fights" or ask.call(own):
+		fails.append("change ship: into a ship in a fight (%s)" % o)
+	fight.call(false)
+	pass_.call(1.0)
+	if not ask.call(own):
+		fails.append("change ship: a fight of the other ship holds me up afterwards (%s)" % Respawn.change(self, 1, own))
+	# Waking after a death has paid: no more seconds.
+	crew[1]["hold"] = 9.0
+	Respawn._clear(crew[1])
+	if Respawn.change(self, 1, two).st != "ready":
+		fails.append("change ship: seconds left after waking")
+	two.alive = false
+	ships.erase(two.ship_id)
+	two.queue_free()
+	tutorial = lesson
+	_change_t = past
 
 
 ## HUD death head (23 Dec): a crew-only death keeps its cause on record,
@@ -12412,7 +12633,7 @@ func _run_crew_test() -> void:
 	# reactor instead of losing them.
 	var bwas_seat: String = crew[1].seat
 	var bwas_ship: int = crew[1].ship
-	request_seat(own.ship_id, "crew")
+	_put_on_foot(1, own.ship_id, Interior.open_spot(own, Interior.seat_tile(own, "helm"), Interior.tile_center(Interior.seat_tile(own, "helm"))))
 	own.reactor_store = 0.0
 	crew[1].carry = 2
 	var free_st := ""
@@ -12521,7 +12742,7 @@ func _run_crew_test() -> void:
 	# still come aboard on foot.
 	var was_seat: String = crew[1].seat
 	var was_ship: int = crew[1].ship
-	request_seat(own.ship_id, "crew")
+	_put_on_foot(1, own.ship_id, Interior.open_spot(own, Interior.seat_tile(own, "helm"), Interior.tile_center(Interior.seat_tile(own, "helm"))))
 	if crew[1].walk != own.ship_id or crew[1].seat != "" or not Interior.can_stand(own, avatar_pos[1][1]):
 		fails.append("joining as crew on foot did not put you aboard standing")
 	if was_seat != "":
@@ -12995,6 +13216,18 @@ func _run_crew_test() -> void:
 		var pl := Rect2(first + Vector2(-4, -16), Vector2(wide + 8, 22))
 		if Vector2(640, 357).distance_to(Vector2(640, 357).clamp(pl.position, pl.end)) <= 54.0:
 			fails.append("FIRING AT YOU lies on the aiming circle (attacker at x %d)" % px)
+	# Four teams in one place, as filmed on 28 Dec: the name of the ship at the
+	# circle's left edge went to its right side, onto the next ship's bracket.
+	var at_edge := Rect2(566, 220, 44, 44)
+	var near18 := [Rect2(460, 197, 50, 50), at_edge, Rect2(730, 217, 42, 42)]
+	var p18 := at_edge.get_center()
+	var spots18: Array = SV.beside_ring(p18, 152.0, 14, Rect2(586, 231, 108, 108)) + [p18 + Vector2(-22, -28), p18 + Vector2(-22, 54), p18 + Vector2(130, 54), p18 + Vector2(-182, 6)]
+	var got18: Vector2 = SV.clear_of_ring_first(spots18, 152.0, 14, Rect2(586, 231, 108, 108), near18, at_edge, near18)[0]
+	var plate18 := Rect2(got18 + Vector2(-4, -15), Vector2(160, 21))
+	if SV.at_another(at_edge, plate18, near18) or SV.across_ring(at_edge, plate18, Rect2(586, 231, 108, 108)):
+		fails.append("four ships at the aiming circle: a name stands at another ship (%s)" % plate18)
+	if not SV.at_another(at_edge, Rect2(706, 260, 154, 21), near18) or not SV.across_ring(at_edge, Rect2(706, 260, 154, 21), Rect2(586, 231, 108, 108)):
+		fails.append("four ships at the aiming circle: the place as filmed is not known as wrong")
 	if SV.side_word(Vector3(1, 2, 9)) != "behind" or SV.side_word(Vector3(-9, 2, 1)) != "left" or SV.side_word(Vector3(9, 2, -20)) != "right" or SV.side_word(Vector3(1, 5, -3)) != "above" \
 			or SV.side_line([["Ranger", "left"]], false) != "FIRING AT YOU, out of view: Ranger left" \
 			or SV.side_line([["Dart", "behind"], ["Ranger", ""], ["Dart", "behind"]], true) != "ALSO FIRING AT YOU, out of view: 2x Dart behind, Ranger":

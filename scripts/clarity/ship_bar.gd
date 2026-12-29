@@ -517,7 +517,8 @@ func _collect() -> void:
 			# A friend on the way to a fire says so: two got up for one fire,
 			# or neither did (film, 25 Dec).
 			if job.is_empty() and p != me_id and not foe and not foreign and local != null and BotBoard.person(c):
-				e["way"] = _doing.words(p, s, Interior.tile_of(local), e.carry > 0, Defs.game_time())
+				e["foot"] = e.carry > 0 or s.seats().any(func(q: String) -> bool: return _seat_room(q) == e.where.trim_suffix(" ROOM"))
+				e["way"] = _doing.words(p, s, Interior.tile_of(local), e.carry > 0, Defs.game_time(), CrewDoing.told(arena, s, controller._crew_overlay, me, p) if s.team == me.get("team", -1) else [])
 		var robot: bool = not BotBoard.person(c)
 		if robot:
 			e["robot"] = true
@@ -743,7 +744,7 @@ func _note_fight(groups: Dictionary, foreign: bool) -> void:
 	var row := func(t: Vector3i) -> String:
 		for i in _tile_parts(t):
 			var key := _group_key(i)
-			if groups.has(key) and i in groups[key].parts:
+			if groups.has(key) and i in groups[key].get("parts", []):
 				return key
 		return "hull"
 	for d in RoomAlarm.doors(arena, _ship, _doors):
@@ -859,6 +860,23 @@ func _why_off(i: int) -> String:
 	if there and _ship.lost_brain() >= 0:
 		return "NO " + ShipInterior.module_label(_ship.types[_ship.lost_brain()])   # no crew can stand in for it
 	return HelmLines.short_of(_ship, i) if there else "NO CREW"
+
+
+## What is wrong at part m of the ship shown here, one word, the first in the
+## row's own order: for its name beside your ship (vision, 28 Dec: POWER CORE
+## stood there while it burned). "" = only damaged.
+func part_word(ship: Node, m: int) -> String:
+	if ship != _ship:
+		return ""
+	for g: Dictionary in _sys:
+		if m in g.parts:
+			match int(g.state):
+				4:
+					return "FIRE"
+				3:
+					return "BREACH"
+			break
+	return "BROKEN" if not ship.ghost[m] and ship.hp[m] <= 0.0 else ""
 
 
 ## One form for every kind of trouble, in front of the name: "FIRE: BRIDGE",
@@ -1406,7 +1424,7 @@ func _ramp(f: float) -> Color:
 func _txt(p: Vector2, s: String, sz: int, col: Color, w := -1.0) -> void:
 	var f := ThemeDB.fallback_font
 	draw_string_outline(f, p, s, HORIZONTAL_ALIGNMENT_LEFT, w, sz, 3, Color(0, 0, 0, 0.9))
-	draw_string(f, p, s, HORIZONTAL_ALIGNMENT_LEFT, w, sz, col)
+	draw_string(f, p, s, HORIZONTAL_ALIGNMENT_LEFT, w, sz, Clarity.ink(col))
 
 
 ## The room a name needs at least: twelve letters of it (vision). Marks beside
@@ -2054,7 +2072,8 @@ func _draw_crew(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
 	var lc := Color(0.75, 0.86, 1.0) if float(e.get("air", 99.0)) > Outside.LOW else Outside.AMBER
 	if e.foe:
 		lc = Color.WHITE
-	if e.job != "" and e.seat == "":
+	var loaded: bool = e.get("foot", false) and e.carry > 0 and not e.kind in ["fire", "breach", "repair", "fix"]
+	if e.job != "" and e.seat == "" and not loaded:
 		# R jobs say one short word (vision: nothing cut at 1280x720).
 		var word: String = job_word(e.kind, e.job, e.job.to_lower())
 		low = "%s · %s" % [where, word]
@@ -2066,6 +2085,11 @@ func _draw_crew(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
 		if e.kind == "fire" and not e.foe:
 			low = word   # the fire stands in its own row: the job alone
 		lc = WARN if e.kind in ["fire", "breach", "repair", "fix"] else lc
+	# On foot in a room with a seat a friend read like the one who sits there.
+	elif e.get("foot", false):
+		low = "HAS A BATTERY" if loaded else "%s · on foot" % where.trim_suffix(" ROOM")
+		if f.get_string_size(low, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x > tw2:
+			low = "on foot"
 	if e.get("way", "") != "":
 		low = e.way
 		lc = Color.WHITE
