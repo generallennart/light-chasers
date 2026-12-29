@@ -572,8 +572,9 @@ func before_simulate(s: Node, delta: float) -> void:
 		s.inputs["helm"] = s.get_meta("dev_helm")
 	if is_base(s):
 		# Base staff: the command room is always manned (2 NPC hands), and
-		# its guns fire on their own. Bases never steer.
-		s.helm_manned = true
+		# its guns fire on their own. Bases never steer. With the command deck
+		# broken or lost nobody commands: the 12 s run, then two guns go on.
+		s.helm_manned = not s.no_command()
 		s.crew_aboard = maxi(s.crew_aboard, 2)
 		s.inputs["helm"] = {}
 		for seat in s.seats():

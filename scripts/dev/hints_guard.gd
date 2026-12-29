@@ -95,7 +95,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _goal_fight, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _base_sees, _dead_base, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _near_far, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _names_wait, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _end_orders, _deep_scan, _seat_gone, _dead_waits, _shot_off, _fires_at_us, _fires_at_helm, _who_holds, _gas_flash, _unheard, _not_yours, _core_and_seat, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dock_words, _mast, _own_marks, _friend_before, _mate_lost, _called_away, _told_grey, _arc_words, _news_still, _dense_tile, _deck_names, _deck_way, _finds, _vault_shuts, _greets, _jump_words, _dies]:
+	for part: Callable in [_goal, _goal_fight, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _base_sees, _dead_base, _no_command, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _near_far, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _names_wait, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _end_orders, _deep_scan, _seat_gone, _dead_waits, _shot_off, _fires_at_us, _fires_at_helm, _who_holds, _gas_flash, _unheard, _not_yours, _core_and_seat, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dock_words, _mast, _own_marks, _friend_before, _mate_lost, _called_away, _told_grey, _arc_words, _news_still, _dense_tile, _deck_names, _deck_way, _finds, _vault_shuts, _greets, _jump_words, _dies]:
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -6550,6 +6550,69 @@ func _outpost() -> String:
 	if CrewLine.mending(1.0) != -1 or CrewLine.mending(0.99) != 95 or CrewLine.mending(0.61) != 60:
 		return "repairing: whole %d, nearly whole %d, 61 %% reads %d" % [CrewLine.mending(1.0), CrewLine.mending(0.99), CrewLine.mending(0.61)]
 	return ""
+
+
+## Our Outpost loses its command deck (vision, 29 Dec): one line counts to the rest
+## going off and names the guns that stay, the rows of what is off say NO COMMAND,
+## GUN CONTROL has a row only now, and nothing asks for a pilot or more crew.
+func _no_command() -> String:
+	var own: Node = arena.match_rules.home_base(int(_me.team))
+	var bar: Node = _ctl.ship_bar
+	var deck: int = own.types.find("command")
+	var desk: int = own.types.find("gun_desk")
+	if desk < 0:
+		return "this Outpost has no gun control place"
+	arena._put_on_foot(1, own.ship_id, ShipInterior.tile_center(ShipInterior.nearest_walkable(own, ShipInterior.seat_tile(own, "gun1"))))
+	arena._sync_crew.rpc(arena.crew)
+	var dead := {}
+	_hold = func() -> void:
+		for i in own.types.size():
+			own.hp[i] = 0.0 if dead.has(i) else own.max_hp[i]
+	await _wait(6.0)
+	var row := func(key: String) -> Dictionary:
+		for g: Dictionary in bar._sys:
+			if g.key == key:
+				return g
+		return {}
+	var lines := func() -> String: return " | ".join(HelmLines.lines(arena, own, false).map(func(l): return str(l[0])))
+	if not row.call("gun_desk").is_empty() or lines.call() != "":
+		return "in peace the Outpost's bar has a row GUN CONTROL, or reads '%s'" % lines.call()
+	dead[deck] = true
+	await _wait(3.0)
+	var count: String = lines.call()
+	print("NO COMMAND: ", count, " | ", own.helm_manned, " ", own.helm_empty_for)
+	await _snap("nocommand_count")
+	if not RegEx.create_from_string("GUNS OFF IN \\d+ s · .*GUN \\d.* stay$").search(count) or _ctl.walk_hud.helm_drawn.is_empty():
+		return "the command deck is broken and the line reads '%s'" % count
+	await _wait(Defs.CP_HOLD_SECONDS)
+	var on: Array = range(own.types.size()).filter(func(i): return own.is_online(i) and own.hp[i] > 0.0 and Defs.MODULES[own.types[i]].has("weapon"))
+	for i: int in on:
+		var name: String = str(own.seat_of[i]).replace("gun", "GUN ")
+		if not name in count:
+			return "the line '%s' does not name %s, which still fires" % [count, name]
+	if on.is_empty() or lines.call() != "":
+		return "%d guns are on and the line still reads '%s'" % [on.size(), lines.call()]
+	var name: String = row.call("gun_desk").get("name", "")
+	if name != "GUN CONTROL":
+		return "the row of the gun control place reads '%s'" % name
+	for g: Dictionary in bar._sys:
+		print("NO COMMAND row ", g.name, ": ", g.word, " off ", g.off, " of ", g.parts.size(), " ", bar._sys_lines(g).map(func(l): return l[0]))
+		var off: int = g.parts.filter(func(i): return own.hp[i] > 0.0 and not own.is_online(i)).size()
+		if off > 0 and g.key != "helm" and g.word != "NO COMMAND":
+			return "%s has %d of %d off and reads '%s'" % [g.name, off, g.parts.size(), g.word]
+		if g.word in ["TOO FEW CREW", "NO PILOT", "NO CREW"]:
+			return "%s reads %s, but nobody could stand in for the command deck" % [g.name, g.word]
+	await _snap("nocommand_off")
+	if not "Go there" in str(bar.no_command_lines(own)) or not "COMMAND DECK is BROKEN" in own.offline_note("gun1"):
+		return "a broken command deck: '%s', at a gun '%s'" % [bar.no_command_lines(own), own.offline_note("gun1")]
+	dead[desk] = true
+	await _wait(2.0)
+	if bar.no_command_lines(own).size() != 1 or HelmLines.staying(own) != "":
+		return "gun control is broken too, and pointing reads %s" % [bar.no_command_lines(own)]
+	await _snap("nocommand_none")
+	dead.clear()
+	await _wait(2.0)
+	return "" if row.call("gun_desk").is_empty() else "all is whole again and the row GUN CONTROL stays"
 
 
 ## The Outpost calls when it sees armed ships come (vision, 29 Dec): amber and with the

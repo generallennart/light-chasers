@@ -50,7 +50,7 @@ const ALARM_FILL := Color(0.64, 0.25, 0.0, 0.97)   # a row on fire, a boarder
 const ALARM_EDGE := Color("ffb070")
 const PALE := Color("fffbe8")
 const PLATE := Color(0.02, 0.03, 0.06, 0.84)
-const ORDER := ["helm", "bridge", "command", "control", "reactor", "core", "thruster", "booster", "shield",
+const ORDER := ["helm", "bridge", "command", "gun_desk", "control", "reactor", "core", "thruster", "booster", "shield",
 	"gun1", "gun2", "gun3", "gun4", "guns", "pd", "medbay", "drones", "drones_watch", "drones_guard", "drones_fight", "o2", "jump", "scanner", "deep_scanner", "storage", "pod"]
 ## Parts that are furniture or structure, not a system worth a chip.
 const SKIP := ["hull", "armor", "spikes", "hatch", "extinguisher", "door", "wedge", "nose"]
@@ -267,7 +267,7 @@ func _group_name(key: String, t: String) -> String:
 		return Clarity.brain_word(_ship).replace("COMMAND DECK", "COMMAND")
 	if key == "helm_guns":
 		return "PILOT GUNS"
-	if key.begins_with("gun"):
+	if key.begins_with("gun") and key != "gun_desk":
 		return str(DesignLib.SEAT_NAMES.get(key, "GUNS")).replace("GUNNER", "GUN")
 	if Defs.family(t) == "reactor":
 		# A shuttle's source is its CORE everywhere else on screen (foot
@@ -360,6 +360,13 @@ func _collect() -> void:
 				loose[kind] += 1
 				if t is Vector3i:
 					loose.tiles.append(t)
+	# The gun control place does nothing while the command deck stands: no row in
+	# peace, unless something is wrong in the room (vision, 29 Dec).
+	if not foreign and groups.has("gun_desk") and not HelmLines.no_command(s):
+		var desk: Dictionary = groups.gun_desk
+		if desk.fires + desk.breaches + desk.broken + desk.gone == 0 and not desk.has("door"):
+			groups.erase("gun_desk")
+			keys.erase("gun_desk")
 	# Who mans what.
 	var me_id: int = multiplayer.get_unique_id()
 	var me: Dictionary = controller.my()
@@ -853,6 +860,8 @@ func _why_off(i: int) -> String:
 		return "OFF · " + MagField.CAUSE
 	if ShipSystems.disabled(_ship, i):
 		return ShipSystems.off_word(_ship, i)
+	if HelmLines.no_command(_ship):
+		return "NO COMMAND"
 	# A pilot flies; a gun has a gunner and a shield nobody (vision, 23 Dec):
 	# only the pilot's own station is short of a pilot. Why a crewless ship's
 	# other rooms stand still is on the pointing plate.
@@ -920,7 +929,7 @@ func _trouble_word(g: Dictionary) -> String:
 		return g.why
 	if g.zap > 0:
 		return g.why   # one of several: the row adds how many
-	if g.off > 0 and (g.why == "TOO FEW CREW" or g.why == "NO PILOT" and not Clarity.docked_now):
+	if g.off > 0 and (g.why in ["TOO FEW CREW", "NO COMMAND"] or g.why == "NO PILOT" and not Clarity.docked_now):
 		return g.why   # some of them: the row says how many
 	if int(g.get("probes", 0)) > 0:
 		return "PROBE"   # it works now, and goes off again until somebody tears it off
@@ -979,6 +988,8 @@ func _note_empty(groups: Dictionary) -> void:
 			idle += linked.size() - on
 		elif g.by == "":
 			g["empty"] = true
+			if g.why == "NO COMMAND":
+				continue   # hands would not help the guns that are off
 			g.off = g.zap
 			if g.zap == 0:
 				g.why = ""
@@ -2016,7 +2027,7 @@ func _draw_sys(r: Rect2, g: Dictionary, hot: bool, pulse: float, foreign := fals
 			word = "%d of %d LOST" % [g.gone, n]
 		elif word == "PROBE":
 			word = Keybinds.fmt("PROBE: hold {fix}")
-		elif word in ["TOO FEW CREW", "NO PILOT"] and g.off > 0 and g.off < n - g.broken - g.gone:
+		elif word in ["TOO FEW CREW", "NO PILOT", "NO COMMAND"] and g.off > 0 and g.off < n - g.broken - g.gone:
 			word = "%d of %d OFF" % [g.off, n]
 		elif word in ["OFF", "HACKED"]:
 			word = off_row(word, g.zap, n, g.off_s, g.off_by)
@@ -2622,7 +2633,9 @@ func _sys_lines(g: Dictionary) -> Array:
 		else:
 			out.append(["SUN HEAT: arc at %d %%, %s" % [spct, ["", "holding", "failing", "last charge"][g.sun]],
 				Color("f0c080") if g.sun == 1 else Color("ff8a3d")])
-	if g.off > 0:
+	if g.off > g.zap and HelmLines.no_command(_ship):
+		out.append_array(no_command_lines(_ship))
+	elif g.off > 0:
 		var cure: String = {"NO PILOT": "nobody in the %s" % Clarity.brain_word(_ship)}.get("NO PILOT" if not _ship.helm_manned else g.why, "not enough crew aboard (Command Points)")
 		var brain: int = _ship.lost_brain() if _ship.helm_manned else -1
 		if brain >= 0:
@@ -2681,6 +2694,16 @@ func _sys_lines(g: Dictionary) -> Array:
 					out.append(["NO SPARE %s: %s" % [what.to_upper(), _spares_hint()], WARN])
 				else:
 					out.append(["No spare %s: %s" % [what, "hold kept for ore" if "mining" in _ship.types else "no storage room for them"], Color(1, 1, 1, 0.8)])
+	return out
+
+
+## Why a room of an Outpost without its command deck is off, and what still runs.
+static func no_command_lines(s: Node) -> Array:
+	var broken := HelmLines.command_state(s) == "BROKEN"
+	var out := [["Off: the COMMAND DECK is %s." % HelmLines.command_state(s) + (Keybinds.fmt(" Go there, hold {fix}.") if broken else ""), WARN if broken else PALE]]
+	var stay := HelmLines.staying(s)
+	if stay != "":
+		out.append(["GUN CONTROL still runs %s" % stay.trim_suffix(" stays").trim_suffix(" stay"), PALE])
 	return out
 
 

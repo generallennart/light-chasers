@@ -2581,8 +2581,14 @@ func count_brains() -> int:
 	return n
 
 
+## An Outpost whose command deck is broken or lost: whoever sits at its helm
+## commands nothing, and only the gun control place still gives points.
+func no_command() -> bool:
+	return wreck < 0.0 and "gun_desk" in types and count_brains() == 0
+
+
 func cp_supply(helm := helm_manned) -> int:
-	if "gun_desk" in types and count_brains() == 0:
+	if no_command():
 		return house_cp()   # an Outpost without its command deck: its staff's own points steer nothing
 	var helm_cp := int(design.get("own_cp", 0))   # a field post runs itself
 	if helm:
@@ -2811,6 +2817,9 @@ func offline_note(seat: String = "") -> String:
 		if hit != "":
 			return Keybinds.fmt("HACKED: %s, hold {fix} at the probe") % hit
 		return ""
+	if no_command():
+		var dark := offline_parts("control").size()
+		return "OFF: %d system%s, the COMMAND DECK is %s" % [dark, "" if dark == 1 else "s", HelmLines.command_state(self)]
 	var many := off.contains(",") or off.contains("x ")
 	var short := cp_needed() - cp_supply()
 	var need := "need" if many else "needs"
