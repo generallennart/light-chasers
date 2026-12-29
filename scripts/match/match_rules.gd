@@ -4879,20 +4879,36 @@ func run_bots_rebuild_test() -> void:
 	print("bots rebuild: shot up, %s, room for %d Ferrite" % [econ.team_refined(0), int(st.room_for(b, "ferrite"))])
 	if not await _bots_rebuild_orders("a shot-up Outpost"):
 		return
+	# Shot up while it saves for a raid: both materials at the top of their rooms, the
+	# rest full of ore that nothing refines (map 8, 29 Dec: not a print for 33 minutes).
+	econ.prints = econ.prints.filter(func(j): return j.team != 0)
+	arena.spawn_ship_at(0, "Ranger", with_jump_drive(DesignLib.get_design("Ranger")), b.global_position + Vector3(-160, 0, 60), 0.0, galaxy.ship_system(b))
+	econ.set_materials(b, {})
+	for r in rooms:
+		for i in r.modules:
+			b.set_module_hp(i, b.max_hp[i])
+	for k in rooms.size():
+		st.put(b, "ferrite" if k == 0 else "volatiles" if k == 1 else Items.ore("ferrite"), 1.0e6 if k > 1 else 1.0)
+	st.put(b, "ferrite", 240.0)
+	st.put(b, "volatiles", 160.0)
+	_saving[0] = {"lost": 2, "short": -1.0, "on": true}
+	print("bots rebuild: saving for a raid, %s, room for %d Ferrite, %d Volatiles" % [econ.team_refined(0), int(st.room_for(b, "ferrite")), int(st.room_for(b, "volatiles"))])
+	if not await _bots_rebuild_orders("saving up with a full store", 200.0):
+		return
 	print("BOTS REBUILD TEST PASSED")
 	get_tree().quit(0)
 
 
-func _bots_rebuild_orders(what: String) -> bool:
+func _bots_rebuild_orders(what: String, most := 120.0) -> bool:
 	var econ = arena.economy
 	var t0 := clock
-	while clock - t0 < 120.0:
+	while clock - t0 < most:
 		await get_tree().physics_frame
 		for j in econ.prints:
 			if j.team == 0 and TeamBot._shoots(DesignLib.get_design(j.design).cells.map(func(c): return c[0])):
 				print("bots rebuild: %s, ordered %s after %.0f s" % [what, j.design, clock - t0])
 				return true
-	print("bots rebuild: %s, nothing armed ordered in 120 s, it says '%s', store %s" % [what, econ.get_meta("team_bot_note", {}).get(0, ""), econ.team_refined(0)])
+	print("bots rebuild: %s, nothing armed ordered in %d s, it says '%s', store %s" % [what, int(most), econ.get_meta("team_bot_note", {}).get(0, ""), econ.team_refined(0)])
 	print("BOTS REBUILD TEST FAILED")
 	get_tree().quit(1)
 	return false
