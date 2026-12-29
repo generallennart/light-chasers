@@ -41,7 +41,7 @@ const HALF_KNOWN := 8.0       # s beside a half of the broken planet, then its g
 const HALF_LOW := 0.3         # ... to this: whoever waits there must hear a cloak or a warhead's doors (vision)
 const ASH_COMES := 15.0       # s before a flare star's ash is over you that you hear it ...
 const ASH_GOES := 20.0        # ... and s it thins out before it has rolled past: AshFront.plate counts the same ones
-const BEGINS_DB := -4.0       # dB, a system begins to turn
+const BEGINS_DB := -2.0       # dB, a system begins to turn
 const TURNS_DB := -4.0        # dB, a star turning to strange matter
 const WARN_RISE := 4.0        # s before a warned event: the rising rumble
 
