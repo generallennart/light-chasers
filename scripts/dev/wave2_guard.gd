@@ -183,7 +183,7 @@ func _drones_left(size: Vector2i) -> String:
 	await get_tree().create_timer(0.4).timeout
 	var plates: Array = ctl.ship_bar._sys.map(func(g): return ctl.ship_bar._sys_lines(g).map(func(l): return str(l[0])))
 	foe.hp[hurt] = full
-	if not plates.any(func(q): return "BROKEN" in q) or plates.any(func(q): return q.any(func(w): return "go there" in w or "crew" in w.to_lower() or "nobody" in w)):
+	if not plates.any(func(q): return "BROKEN" in q) or plates.any(func(q): return q.any(func(w): return "go there" in w or "crew" in w.replace("CREW DECK", "").to_lower() or "nobody" in w)):
 		return "pointed at, the enemy's systems say %s" % [plates]
 	if not said.call().begins_with(DronesLeft.LAST + ": ") or not over.drone_said.begins_with(DronesLeft.LAST) or over.arrows_drawn != 1:
 		return "one of the crew aboard: the row says '%s', the arrow '%s' (%d drawn)" % [said.call(), over.drone_said, over.arrows_drawn]
