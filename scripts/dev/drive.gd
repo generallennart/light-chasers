@@ -12,7 +12,7 @@ extends Node
 ##   trade METRES (everybody armed round a merchant's station, two haulers among them)
 ##   pirates METRES (three of them beside your ship)
 ##   nose gate|exchange|base|foe|X,Y,Z SECONDS [letgo] (the mouse holds the nose there; letgo = until the row says LET GO)
-##   hunt DESIGN METRES jump|away|stay (a full enemy ship comes at mine in peace; at its CLOSING line
+##   hunt DESIGN METRES jump|away|stay [ITS_CRUISE_M_S] [MY_SHIP] (a full enemy ship comes at mine in peace; at its CLOSING line
 ##     the pilot starts the emergency jump, away = also backs off locked on; prints how it ends)
 ##   core TEAM me|mate|foe (that ship carries this team's Core now)
 ##   beside TEAM METRES [me|mate|foe] (that ship beside this team's Outpost)
@@ -134,8 +134,16 @@ func _who(a: Node, who: String) -> Node:
 	return all[0]
 
 
-func _hunt(a: Node, design: String, gap: float, what: String) -> void:
+var _comes_in := 900.0   # m/s of cruise; hunt ... SPEED
+func _hunt(a: Node, design: String, gap: float, what: String, ship := "") -> void:
 	var me := _who(a, "me")
+	if ship != "":
+		var own: int = a.spawn_ship_at(int(me.team), ship, DesignLib.get_design(ship), me.global_position + Vector3(0, 400, 0), 0.0, int(me.system))
+		await _wait(0.5)
+		a.economy.jumps_left[own] = 2   # it left the dock with a full tank
+		a.request_seat(own, "helm")
+		await _wait(1.0)
+		me = _who(a, "me")
 	var g = a.match_rules.galaxy
 	var c: Vector3 = g.system(me.system).offset
 	# Empty space, well off the plane's things.
@@ -147,7 +155,11 @@ func _hunt(a: Node, design: String, gap: float, what: String) -> void:
 	await _wait(3.0)
 	var id: int = a.spawn_ship_at(1 - int(me.team), design, DesignLib.get_design(design), me.global_position + dir * gap, 0.0, int(me.system))
 	var foe: Node = a.ships[id]
-	foe.set_meta("dev_people", Array(foe.seats()))
+	for q: Array in [[foe, true], [me, false]]:
+		q[0].set_meta("crew_rule", true)
+		q[0].set_meta("crew_start", 0)
+		q[0].set_meta("dev_people", (["helm"] if q[1] else []) + CrewDrones.guns(q[0]))
+		q[0]._ctl_key = []
 	var ctl: Node = a.controller
 	var t := 0.0
 	var said := -1.0
@@ -158,8 +170,18 @@ func _hunt(a: Node, design: String, gap: float, what: String) -> void:
 	var up: Array = range(me.types.size()).filter(func(i): return me.hp[i] > 0.0)
 	RenderingServer.render_loop_enabled = false
 	var keys := false
+	var far := gap > Galaxy.CRUISE_BLOCK_RANGE
 	while t < 150.0 and me.alive and foe.alive and me.system == from:
 		a.match_rules._bot_state[id] = {"goal": "raid", "dest": me.global_position, "base": me.ship_id, "sys": me.system, "at": 1e9}
+		foe.target_id = me.ship_id
+		# It cruises in as a raider does, until the cruise is refused near a ship it sees.
+		if far:
+			var to: Vector3 = me.global_position - foe.global_position
+			foe.global_basis = Basis.looking_at(to.normalized(), Vector3.UP)
+			foe.velocity = to.normalized() * _comes_in
+			if to.length() < Galaxy.CRUISE_BLOCK_RANGE:
+				far = false
+				foe.cruise_state = 3
 		await get_tree().physics_frame
 		t += get_physics_process_delta_time()
 		var d: float = me.global_position.distance_to(foe.global_position)
@@ -185,7 +207,7 @@ func _hunt(a: Node, design: String, gap: float, what: String) -> void:
 	RenderingServer.render_loop_enabled = true
 	for k in ["Space", "S", "Shift"]:
 		await _key(k, false)
-	out.merge({"said_at": snappedf(said, 0.1), "said_m": roundi(said_m), "end": snappedf(t, 0.1), "alive": me.alive, "away": me.alive and me.system != from, "hull": snappedf(me.health_fraction(), 0.01), "note": me.jump_note})
+	out.merge({"said_at": snappedf(said, 0.1), "said_m": roundi(said_m), "ship": me.display_name(), "comes_in": _comes_in, "charge": ShipSystems.emergency_secs(me, a), "end": snappedf(t, 0.1), "alive": me.alive, "away": me.alive and me.system != from, "hull": snappedf(me.health_fraction(), 0.01), "note": me.jump_note})
 	print("[drive] hunt ", JSON.stringify(out))
 
 
@@ -336,8 +358,14 @@ func _do(line: String) -> void:
 				for i in ids:
 					a.ships[i].global_position = me.global_position + Vector3(n.call(1), 80, 60 * (i % 3))
 				print("[drive] pirates ", ids)
+		"mouse":
+			print("[drive] mouse mode ", Input.mouse_mode, ", window has focus ", DisplayServer.window_is_focused())
+			var pc: Node = _arena().controller
+			var ps: Node = _who(_arena(), "me")
+			print("[drive] lock on ", pc._lock_on, " locked ", pc.pilot_locked(), " target ", ps.target_id, " pick ", pc._pilot_pick(ps), " notice ", pc._notice.text, " a ", pc._notice.modulate.a)
 		"hunt":
-			await _hunt(_arena(), w[1], float(w[2]), w[3])
+			_comes_in = float(w[4]) if w.size() > 4 else 900.0
+			await _hunt(_arena(), w[1], float(w[2]), w[3], w[5] if w.size() > 5 else "")
 		"trade":
 			var a := _arena()
 			var st: Dictionary = a.economy.merchants.stations[0]

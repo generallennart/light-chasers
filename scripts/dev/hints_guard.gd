@@ -5444,8 +5444,15 @@ func _closes() -> String:
 	print("[closing] '%s', then '%s', on the amber plate %s" % [first, later, board])
 	if first != "2 PIRATES CLOSING · 2.0 km" or not board or not later.begins_with("2 PIRATES CLOSING · 1.") or later == first:
 		return "two pirates come, and the plate says '%s', then '%s' (amber plate %s)" % [first, later, board]
+	# Named, so a right click takes it, also past the sight radius.
+	_ctl._pilot_toggle_lock()
+	await _wait(0.2)
+	print("[closing] right click at %d m: locked %s" % [int(st.m), _ctl.pilot_locked()])
+	if not _ctl.pilot_locked():
+		return "the plate names them at %d m and a right click locks on to nobody" % int(st.m)
+	_ctl._pilot_toggle_lock()
 	st.m = 900.0
-	await _wait(4.6)
+	await _wait(4.4)
 	if stands.call() != "" or _ctl.closing.told != n + 1:
 		return "after its seconds it still says '%s', told %d times" % [stands.call(), _ctl.closing.told - n]
 	st.m = 1800.0   # they turn round within the same meeting
