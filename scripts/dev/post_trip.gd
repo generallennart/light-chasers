@@ -101,7 +101,7 @@ func _start() -> void:
 				near += sp[0]
 		print("PTORE %s homes %s: %d value a laser can cut, %d of it within 30 km of the own Outpost" % [sys.get("type", "?"), sys.homes, int(all), int(near)])
 	econ.clear_materials(b)
-	econ.set_materials(b, {"volatiles": KEEP})
+	econ.set_materials(b, {"volatiles": KEEP, "ferrite": KEEP})
 	if "--pure" in OS.get_cmdline_user_args():   # trial: what lies outside the homes is metal, not ore
 		for info in econ.rock_info:
 			if not int(info.get("system", -1)) in homes and EconDefs.MATERIALS.has(info.material):
@@ -185,8 +185,8 @@ func _count() -> void:
 				earned += float(st[k]) * float(EconDefs.MATERIALS[m].value)
 		econ.clear_materials(b)
 		if econ.sys_of(b) == home_sys and b != post:
-			econ.set_materials(b, {"volatiles": KEEP})
-			earned -= KEEP * float(EconDefs.MATERIALS.volatiles.value)
+			econ.set_materials(b, {"volatiles": KEEP, "ferrite": KEEP})
+			earned -= KEEP + KEEP * float(EconDefs.MATERIALS.volatiles.value)
 
 
 func _helm(s: Node, delta: float) -> Dictionary:
