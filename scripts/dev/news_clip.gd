@@ -483,6 +483,8 @@ func _go() -> void:
 			await _loose()
 		"mates":
 			await _mates()
+		"steps":
+			await _steps()
 		"yours":
 			await _yours()
 		"aboard":
@@ -1148,5 +1150,94 @@ func _mates() -> void:
 	_say("a watch drone breaks")
 	arena.bay_drone_gone.rpc(van.ship_id, beside)
 	await _wait(3.0)
+	print("NEWS CLIP DONE")
+	get_tree().quit()
+
+
+## Whose steps one hears, and a watch drone's warning before its first shot.
+func _steps() -> void:
+	var mine := int(_s.team)
+	_at = _s.global_position
+	var van: Node = arena.ships[arena.spawn_ship_at(mine, "Vanguard", DesignLib.get_design("Vanguard"), _at + Vector3(0, -900, 0), 0.0, int(_s.system))]
+	var beside: Vector3 = ShipInterior.tile_center(ShipInterior.nearest_walkable(van, ShipInterior.seat_tile(van, CrewDrones.guns(van)[0])))
+	arena._put_on_foot(1, van.ship_id, beside)
+	await _wait(6.0)
+	var room: Vector3i = ShipInterior.tile_of(beside)
+	var all: Array = ShipInterior.tiles(van).keys().filter(func(q: Vector3i) -> bool: return ShipInterior.walkable(van, q))
+	all.sort_custom(func(a: Vector3i, b: Vector3i) -> bool: return ShipInterior.tile_center(a).distance_to(beside) < ShipInterior.tile_center(b).distance_to(beside))
+	var hidden: Array = all.filter(func(q: Vector3i) -> bool: return q.y == room.y and not ShipInterior.line_of_sight(van, beside, ShipInterior.tile_center(q)))
+	var below: Array = all.filter(func(q: Vector3i) -> bool: return q.y != room.y)
+	var c := {"team": mine, "ship": 0, "seat": "", "walk": van.ship_id, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {}}
+	Net.players[901] = "Anna"
+	for row: Array in [["a friend walks beside me", beside, 0, false], ["a crewmate walks there", beside, 0, true], ["an enemy boarder walks there", beside, 1, false],
+			["a friend behind the wall", null if hidden.is_empty() else ShipInterior.tile_center(hidden[0]), 0, false],
+			["a friend a deck away", null if below.is_empty() else ShipInterior.tile_center(below[0]), 0, false]]:
+		if row[1] == null:
+			continue
+		_say("%s (%.0f m)" % [row[0], (row[1] as Vector3).distance_to(beside)])
+		arena.crew[901] = c.duplicate()
+		arena.crew[901].team = mine if row[2] == 0 else 1 - mine
+		if row[3]:
+			arena.crew[901]["bot"] = BotBoard.mind()
+		var secs := 0.0
+		while secs < 4.0:
+			secs += get_process_delta_time()
+			var out := pingpong(secs * 4.0, 3.0)
+			arena.avatar_pos[901] = [van.ship_id, row[1] + Vector3(1.0 + out if row[1] == beside else out - 1.5, 0, 0.8 if row[1] == beside else 0.0), PI / 2, ""]
+			await get_tree().process_frame
+		arena.crew.erase(901)
+		arena.avatar_pos.erase(901)
+		await _wait(1.0)
+	# An enemy Vanguard with a watch drone, I board it.
+	var foe: Node = arena.ships[arena.spawn_ship_at(1 - mine, "Vanguard", DesignLib.get_design("Vanguard"), _at + Vector3(0, -2500, 0), 0.0, int(_s.system))]
+	for k in 3:
+		arena.crew[910 + k] = {"team": 1 - mine, "ship": foe.ship_id, "seat": ["helm", "control", "gun1"][k], "walk": 0, "hp": 100.0, "dead": 0.0, "carry": 0, "item": {}}
+	var bay: int = range(foe.types.size()).filter(func(i: int) -> bool: return Defs.family(foe.types[i]) == "medbay")[0]
+	foe.types[bay] = "drones_watch"
+	arena._put_on_foot(1, foe.ship_id, beside)
+	await _wait(2.0)
+	for how: String in ["it sees me", "it heard me break its door"]:
+		arena.crew[1].hp = 100.0
+		foe.house_drones = {}
+		BayDrones._minds(foe).erase(bay)
+		foe.remove_meta("drone_turns")
+		var stands := beside + Vector3(4, 0, 0)
+		var me := beside
+		var door := Vector4i.ZERO
+		if how != "it sees me":
+			for k: Vector4i in foe.doors.keys():
+				var t2: Array = ShipInterior.door_tiles(k)
+				if k.w < 2 and t2.all(func(q: Vector3i) -> bool: return ShipInterior.walkable(foe, q)):
+					door = k
+					stands = ShipInterior.tile_center(t2[0])
+					me = ShipInterior.tile_center(t2[1])
+		var hide: Array = all.filter(func(q: Vector3i) -> bool: return q.y != ShipInterior.tile_of(stands).y)
+		arena._put_on_foot(1, foe.ship_id, ShipInterior.tile_center(hide[-1]))
+		await _wait(0.5)
+		BayDrones._put(foe, bay, {"kind": "watch", "hp": BayDrones.HP.watch, "at": stands, "yaw": 0.0, "job": ""})
+		var t := 0.0
+		if door != Vector4i.ZERO:
+			while t < 1.5:
+				t += get_physics_process_delta_time()
+				foe.door_work = {door: [40.0, true]}
+				foe.house_drones[bay].at = stands   # it waits there
+				await get_tree().physics_frame
+			foe.door_work = {}
+			foe.doors[door] = ShipInterior.DOOR_BROKEN
+		print("NEWS drone at %s, mind %s" % [foe.house_drones.get(bay, {}).get("at"), BayDrones._minds(foe).get(bay)])
+		arena._put_on_foot(1, foe.ship_id, me)
+		_say("a watch drone: %s" % how)
+		for q in ["drone_turn", "hand_shot_drone"]:
+			Sfx._voices.erase(q)
+		var at := {}
+		t = 0.0
+		while t < 3.0 and at.size() < 2:
+			await get_tree().process_frame
+			t += get_process_delta_time()
+			for q in ["drone_turn", "hand_shot_drone"]:
+				if not at.has(q) and not Sfx._voices.get(q, []).is_empty():
+					at[q] = t
+		print("NEWS drone %s: %s" % [how, at])
+		await _wait(1.5)
 	print("NEWS CLIP DONE")
 	get_tree().quit()
