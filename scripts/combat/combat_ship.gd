@@ -1074,12 +1074,13 @@ func _show_rounds() -> void:
 			_parts[i].round.visible = hp[i] > 0.0 and not ghost[i] and Supply.shots_left(self, i).x > 0
 
 
-func _move_carry(step: Vector3) -> void:
+func _carried(step: Vector3) -> Vector3:
 	var wx: float = position.x + step.x + _carry.x
 	var wy: float = position.y + step.y + _carry.y
 	var wz: float = position.z + step.z + _carry.z
-	position = Vector3(wx, wy, wz)
-	_carry = Vector3(wx - position.x, wy - position.y, wz - position.z)
+	var p := Vector3(wx, wy, wz)
+	_carry = Vector3(wx - p.x, wy - p.y, wz - p.z)
+	return p
 
 
 ## Per seat: [guns that can fire at the seat's aim now, guns of the seat]
@@ -1238,6 +1239,68 @@ var _alive_sig := 0
 func alive_sig() -> int:
 	_alive_counts()
 	return _alive_sig
+
+
+## Perf: which parts are of a kind that is asked for many times a tick, by index and
+## in order. Only what the part list itself says, so a hit, a mend, an empty battery or
+## an ion hit changes nothing here: whoever asks looks at hp, is_online and store
+## himself, on the host as on a joined computer.
+## "weapon", "bomb", "stun", "boost" (pushes harder while boosting), "scan", "power"
+## (makes energy), a family ("booster", "cargo") or "=type" for one exact type.
+var _of_key := 0
+var _of := {}
+
+func parts_of(what: String) -> PackedInt32Array:
+	var key := hash(types)
+	if key != _of_key:
+		_of_key = key
+		_of = {}
+	var got = _of.get(what)
+	if got == null:
+		got = PackedInt32Array()
+		for i in types.size():
+			if _is_a(types[i], what):
+				got.append(i)
+		_of[what] = got
+	return got
+
+
+static func _is_a(t: String, what: String) -> bool:
+	if what.begins_with("="):
+		return t == what.substr(1)
+	var d: Dictionary = Defs.MODULES.get(t, {})
+	match what:
+		"weapon":
+			return str(d.get("weapon", "")) != ""
+		"bomb":
+			return Defs.WEAPONS.get(str(d.get("weapon", "")), {}).has("turns")
+		"stun":
+			return bool(Defs.WEAPONS.get(str(d.get("weapon", "")), {}).get("stun", false))
+		"boost":
+			return Defs.family(t) == "booster" or Defs.family(t) == "thruster" and float(d.get("boost", 0.0)) > 1.0
+		"scan":
+			return int(d.get("scan_tier", 0)) > 0
+		"power":
+			return d.has("power_out")
+	return Defs.family(t) == what
+
+
+## 1 for each part the trigger loop in simulate() has work with: guns, point
+## defence, wards and mine racks. The rest only counts its rest time down.
+var _acts_key := 0
+var _acts := PackedByteArray()
+
+func _acting() -> PackedByteArray:
+	var key := hash(types)
+	if key != _acts_key or _acts.size() != types.size():
+		_acts_key = key
+		_acts = PackedByteArray()
+		_acts.resize(types.size())
+		for i in types.size():
+			var d: Dictionary = Defs.MODULES[types[i]]
+			if d.has("weapon") or d.has("ward") or d.has("mine_rack") or d.has("point_defense"):
+				_acts[i] = 1
+	return _acts
 
 
 ## True if the ship has any part of this family, alive or not.
@@ -1430,11 +1493,12 @@ func simulate(delta: float, arena: Node) -> void:
 			velocity = velocity.move_toward(Vector3.ZERO, Defs.DAMPING * delta * velocity.length())
 		ang_velocity = ang_velocity.move_toward(Vector3.ZERO, Defs.ANGULAR_DAMPING * delta * maxf(ang_velocity.length(), 0.2))
 	_cruise_bleed(accel / smult if smult > 0.001 else accel, arena, delta)
-	_move_carry(velocity * delta)
-	rotate_object_local(Vector3.RIGHT, ang_velocity.x * delta)
-	rotate_object_local(Vector3.UP, ang_velocity.y * delta)
-	rotate_object_local(Vector3.FORWARD, ang_velocity.z * delta)
-	quaternion = quaternion.normalized()
+	# Place and turn in one write: each write goes through every node of the ship.
+	var turned := basis * Basis(Vector3.RIGHT, ang_velocity.x * delta) * Basis(Vector3.UP, ang_velocity.y * delta) * Basis(Vector3.FORWARD, ang_velocity.z * delta)
+	turned = Basis(turned.get_rotation_quaternion().normalized()) * Basis.from_scale(turned.get_scale())
+	var place := Transform3D(turned, _carried(velocity * delta))
+	if place != transform:
+		transform = place
 
 	# Shields: each generator's arc regenerates on its own after a pause,
 	# only with the reactor running and shield power in the bank.
@@ -1491,7 +1555,12 @@ func simulate(delta: float, arena: Node) -> void:
 	volley_seats = Cloak.hold_fire(self, volley_seats, arena)
 	if charges.size() != types.size():
 		charges.resize(types.size())
+	var acts := _acting()
 	for i in types.size():
+		if acts[i] == 0:
+			if cooldown[i] != 0.0:
+				cooldown[i] = maxf(0.0, cooldown[i] - delta)
+			continue
 		cooldown[i] = maxf(0.0, cooldown[i] - delta)
 		var def: Dictionary = Defs.MODULES[types[i]]
 		if not is_online(i):
@@ -1682,7 +1751,7 @@ func thrust_by_dir() -> Dictionary:
 		for n in e[3]:
 			out[-n] = out.get(-n, 0.0) + t * 0.5
 	if boosting:
-		for i in types.size():
+		for i in parts_of("booster"):
 			if _booster_ready(i):
 				var e := [types[i], cells[i].x, cells[i].y, cells[i].z, "", facing_of[i] if i < facing_of.size() else "", 0]
 				var push := DesignLib.thruster_push(e)
@@ -1726,7 +1795,7 @@ func _booster_ready(i: int) -> bool:
 
 ## Can any part of this ship boost right now (ignoring holds)?
 func can_boost() -> bool:
-	for i in types.size():
+	for i in parts_of("boost"):
 		if hp[i] <= 0.0:
 			continue
 		if Defs.family(types[i]) == "thruster" and float(Defs.MODULES[types[i]].get("boost", 0.0)) > 1.0 and Supply.has_charge(self, i):
@@ -1753,9 +1822,7 @@ func _step_boost(helm: Dictionary, delta: float, arena: Node) -> void:
 	if boosting and not cruise:
 		set_meta("ram_run_until", Defs.game_time() + Defs.RAM_RUN_AFTER)
 	var longer := Skill.lasts(self, "helm")
-	for i in types.size():
-		if Defs.family(types[i]) != "booster":
-			continue
+	for i in parts_of("booster"):
 		var d: Dictionary = Defs.MODULES[types[i]]
 		var burst: float = float(d.burst) * longer
 		if not boost_t.has(i):

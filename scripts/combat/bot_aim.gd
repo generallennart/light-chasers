@@ -32,7 +32,7 @@ static func effect(weapon: String) -> String:
 
 ## The seat's working gun with an effect, else the one given.
 static func effect_gun(ship: Node, seat: String, other: String) -> String:
-	for i in ship.types.size():
+	for i in ship.parts_of("weapon"):
 		if ship.seat_of[i] == seat and ship.hp[i] > 0.0:
 			var w: String = str(Defs.MODULES[ship.types[i]].get("weapon", ""))
 			if effect(w) in WORTH:
@@ -183,19 +183,22 @@ const BOMB_NOSE := 0.996
 
 
 static func stun_loaded(ship: Node) -> bool:
-	return range(ship.types.size()).any(func(i): return Defs.WEAPONS.get(str(Defs.MODULES[ship.types[i]].get("weapon", "")), {}).get("stun", false) and ship.hp[i] > 0.0 and ship.is_online(i) and i < ship.charges.size() and ship.charges[i] >= 0.8)
+	for i in ship.parts_of("stun"):
+		if ship.hp[i] > 0.0 and ship.is_online(i) and i < ship.charges.size() and ship.charges[i] >= 0.8:
+			return true
+	return false
 
 
 static func has_bombs(ship: Node) -> bool:
-	for i in ship.types.size():
-		if ship.hp[i] > 0.0 and Defs.WEAPONS.get(str(Defs.MODULES[ship.types[i]].get("weapon", "")), {}).has("turns"):
+	for i in ship.parts_of("bomb"):
+		if ship.hp[i] > 0.0:
 			return true
 	return false
 
 
 ## The seat's first working gun that is no bomb and no probe.
 static func other_gun(ship: Node, seat: String) -> String:
-	for i in ship.types.size():
+	for i in ship.parts_of("weapon"):
 		var w: String = str(Defs.MODULES[ship.types[i]].get("weapon", ""))
 		if w != "" and ship.hp[i] > 0.0 and not Defs.WEAPONS[w].has("turns") and effect(w) != "hack" and ControlLinks.gun_seat(ship, i, ship.control_guns) == seat:
 			return w
@@ -204,7 +207,7 @@ static func other_gun(ship: Node, seat: String) -> String:
 
 ## The bomb this seat has loaded, or "".
 static func loaded_bomb(ship: Node, seat: String) -> String:
-	for i in ship.types.size():
+	for i in ship.parts_of("bomb"):
 		var w: String = str(Defs.MODULES[ship.types[i]].get("weapon", ""))
 		if w != "" and Defs.WEAPONS.get(w, {}).has("turns") and ship.hp[i] > 0.0 and ship.is_online(i) \
 				and i < ship.charges.size() and ship.charges[i] >= 1.0 and ControlLinks.gun_seat(ship, i, ship.control_guns) == seat:
@@ -221,7 +224,7 @@ static func seat_ready(ship: Node, seat: String, bombs := true) -> bool:
 	var bomb := -1.0
 	var own := -1.0
 	var others := -1.0
-	for i in ship.types.size():
+	for i in ship.parts_of("weapon"):
 		var w: String = str(Defs.MODULES[ship.types[i]].get("weapon", ""))
 		if w == "" or ship.hp[i] <= 0.0 or not ship.is_online(i):
 			continue
