@@ -697,6 +697,9 @@ func _draw_menu() -> void:
 func _capped_head(r: Rect2, col: Color) -> void:
 	var k := r.size.y / 14.0
 	var o := r.position + Vector2(r.size.x * 0.5 - 7.0 * k, 0.0)
+	# On whole pixels of the screen: ten of them make this head, and half of one bends it.
+	var to := get_global_transform_with_canvas()
+	o = to.affine_inverse() * (to * o).round()
 	draw_circle(o + Vector2(7.0, 4.2) * k, 3.6 * k, col)
 	draw_rect(Rect2(o + Vector2(3.0, 2.6) * k, Vector2(9.6, 1.6) * k), col)   # the cap's peak, to one side
 	# A gap for the neck: without it the whole reads as an hourglass this small.
