@@ -90,7 +90,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _dead_base, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _names_wait, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _lone_raid, _closes, _suit_out, _gas_flash, _unheard, _one_gate, _signs_at_gun, _arrives, _jumped, _dies, _dock_words]:
+	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _dead_base, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _names_wait, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _lone_raid, _closes, _suit_out, _gas_flash, _unheard, _one_gate, _signs_at_gun, _way_ahead, _arrives, _jumped, _dies, _dock_words]:
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -2265,6 +2265,48 @@ func _one_gate() -> String:
 	return out
 
 
+## A cruise says how far the gate ahead is and when to let go, W S how fast the
+## ship flies, and a cloud never takes the gate's name (29 Dec).
+func _way_ahead() -> String:
+	var g: Node = arena.galaxy
+	var ph: Node = _ctl._pilot_hud
+	var sys: int = g.ship_system(_me)
+	var link: int = g.system(sys).links[0]
+	var gate: Vector3 = g.jump_point(sys, link)
+	var way: Vector3 = (gate - g.system(sys).offset).normalized().cross(Vector3.UP).normalized()
+	var place := [Transform3D.IDENTITY, Vector3.ZERO]
+	_hold = func() -> void:
+		_me.global_transform = place[0]
+		_me.velocity = place[1]
+	var out := ""
+	for c: Array in [[40000.0, 900.0, "CRUISING · gate 40 km"], [4000.0, 3000.0, "LET GO: gate 4.0 km"], [40000.0, -900.0, "CRUISING"]]:
+		place[0] = Transform3D(Basis.looking_at(-way, Vector3.UP), gate + way * float(c[0]))
+		place[1] = -way * float(c[1])
+		await _wait(0.6)
+		var said: String = ph.cruise_words(_me)
+		var mark: String = g.gate_label(link, "", _me.global_position.distance_to(gate))
+		var speed: String = ph.speed_words(_me)
+		print("[way] %s | %s | %s" % [said, mark, speed])
+		if out == "" and said != c[2]:
+			out = "%d m from the gate at %d m/s the row reads '%s', not '%s'" % [c[0], c[1], said, c[2]]
+		elif out == "" and not g.gate_far(c[0]) in mark:
+			out = "the gate's mark reads '%s' at %d m" % [mark, c[0]]
+	if out == "" and (ph.speed_words(_me) != "back 900 m/s"):
+		out = "flying backwards the key reads '%s'" % ph.speed_words(_me)
+	# A cloud hides ships and worlds, never the gate's name.
+	place[0] = Transform3D(Basis.looking_at(-way, Vector3.UP), gate + way * 15000.0)
+	place[1] = Vector3.ZERO
+	_fog = 600.0
+	await _wait(1.0)
+	var names: Array = g._flat_labels.map(func(it: Array) -> String: return it[0])
+	await _snap("way_ahead_cloud")
+	_fog = 0.0
+	if out == "" and not names.any(func(n: String) -> bool: return n.begins_with("JUMP > ")):
+		out = "in a cloud the gate has no name: %s" % [names]
+	_hold = Callable()
+	return out
+
+
 ## Your Outpost stands behind a gate, in one line with it: the gate keeps its name.
 func _gate_named() -> String:
 	var g: Node = arena.galaxy
@@ -2282,6 +2324,20 @@ func _gate_named() -> String:
 			_me.global_transform = look
 		await _wait(2.5)
 		var names: Array = g._flat_labels.map(func(it: Array) -> String: return it[0])
+		var gone := 0
+		var at_px: Array = []
+		for k in 120:   # and it stays, whatever else is named beside it
+			await get_tree().process_frame
+			var miss: bool = not g._flat_labels.any(func(it: Array) -> bool: return str(it[0]).begins_with("JUMP > %s" % g.system(link).name))
+			gone += int(miss)
+			for it: Array in g._flat_labels:
+				if str(it[0]).begins_with("JUMP > %s" % g.system(link).name) and (at_px.is_empty() or (at_px[-1] - it[1]).length() > 6.0):
+					at_px.append(it[1])
+		print("[hints] its name was away in %d of 120 frames, stood at %s" % [gone, at_px])
+		if out == "" and gone > 0:
+			out = "the name of the gate to %s blinks: away in %d of 120 frames" % [g.system(link).name, gone]
+		elif out == "" and at_px.size() > 3:
+			out = "the name of the gate to %s jumps about: %s" % [g.system(link).name, at_px]
 		await _snap("gate_named_%d" % seen)
 		print("[hints] towards the gate to %s: %s" % [g.system(link).name, names])
 		seen += 1
@@ -6056,6 +6112,12 @@ func _lone_raid() -> String:
 		if not "gun1" in arena.drone_seats(b) or not _ctl.walk_info.get("acts", []).any(func(a): return str(a[1]).begins_with("MAN GUN")):
 			out = "a crewmate at gun 1 (%s), and I read %s" % [arena.drone_seats(b), _ctl.walk_info.get("acts", [])]
 	_hold = Callable()
+	# The next part begins in peace, at the helm.
+	arena.crew.erase(900 + int(foe.ship_id))
+	arena.ships.erase(foe.ship_id)
+	foe.queue_free()
+	arena._put_in_seat(1, _me.ship_id, "helm")
+	await _wait(1.0)
 	return out
 
 
@@ -6089,6 +6151,12 @@ func _closes() -> String:
 		them.clear()
 		_ctl.closing._met = false
 		_ctl.closing._gone = 0.0
+	_me.global_basis = Basis.IDENTITY
+	_ctl._set_heading_from(_me)
+	for o in Closing.foes(arena, _me, Closing.FAR):   # an earlier part's enemy
+		o.alive = false
+		arena.ships.erase(o.ship_id)
+		o.queue_free()
 	await _wait(2.0)
 	if not Closing.foes(arena, _me, Closing.FAR).is_empty() or ShipSystems.in_fight(_me, arena):
 		return "it does not begin in peace: %s" % [Closing.foes(arena, _me, Closing.FAR).map(func(o): return o.display_name())]
@@ -6127,13 +6195,24 @@ func _closes() -> String:
 	await _wait(1.5)
 	await _snap("closing")
 	var later: String = stands.call()
-	if _ctl._split._marks_at.size() < 2:
-		return "'%s' stands, and nothing marks them ahead of me" % later
+	var marks: int = _ctl._split._marks_at.size()
+	for k in 20:   # the list is filled anew each frame: the best of a few
+		await get_tree().process_frame
+		marks = maxi(marks, _ctl._split._marks_at.size())
+	if marks < 2:
+		return "'%s' stands, and nothing marks them ahead of me (%d marks, drawn %s, simple %s, map %s, mine %s, in sight %s, shown %s)" % [later, marks, _ctl._split.visible, Clarity.simple(), Clarity.map_open, _ctl._split.mine.display_name() if _ctl._split.mine else "-", them.map(func(o): return Clarity.in_sight(_me, o)), Closing.shown.keys()]
 	print("[closing] '%s', then '%s', on the amber plate %s" % [first, later, board])
 	if first != "2 PIRATES CLOSING · 2.0 km" or not board or not later.begins_with("2 PIRATES CLOSING · 1.") or later == first:
 		return "two pirates come, and the plate says '%s', then '%s' (amber plate %s)" % [first, later, board]
+	# Named, so a right click takes it, also past the sight radius.
+	_ctl._pilot_toggle_lock()
+	await _wait(0.2)
+	print("[closing] right click at %d m: locked %s" % [int(st.m), _ctl.pilot_locked()])
+	if not _ctl.pilot_locked():
+		return "the plate names them at %d m and a right click locks on to nobody" % int(st.m)
+	_ctl._pilot_toggle_lock()
 	st.m = 900.0
-	await _wait(4.6)
+	await _wait(4.4)
 	if stands.call() != "" or _ctl.closing.told != n + 1:
 		return "after its seconds it still says '%s', told %d times" % [stands.call(), _ctl.closing.told - n]
 	st.m = 1800.0   # they turn round within the same meeting
