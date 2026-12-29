@@ -256,12 +256,15 @@ func _process(delta: float) -> void:
 	if not _warm_done:
 		done = _warmer.progress() * 0.95 if is_instance_valid(_warmer) else 0.0
 	_bar.value = maxf(_bar.value, lerpf(_world_share(), 1.0, done))
+	_pick.loaded = _warm_done and since >= MIN_SECS and _frames >= MIN_FRAMES
+	if _pick.loaded:
+		_label.text = "Ready"   # only the choice of team holds it now
 	_pick.fill(get_tree().current_scene)
 	if FirstStart.running:   # no match to wait for: back to the menu
 		if _warm_done or _t > max_secs:
 			_end_first_start()
 		return
-	if (_warm_done and since >= MIN_SECS and _frames >= MIN_FRAMES and _pick.read()) or _t > max_secs:
+	if (_pick.loaded and _pick.read()) or _t > max_secs:
 		# LAN: the host's cover stays until every player's cover is off (the
 		# match is held for all), never past max_secs.
 		var sc := get_tree().current_scene

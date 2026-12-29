@@ -4,24 +4,53 @@ extends VBoxContainer
 ## Before you wake or not at all (vision, 29 Dec): a home shows where a Core lies.
 ## Whoever clicks nothing wakes where the game put them.
 
-const READ := 6.0      # s the choice stands at least when there is anybody to choose
+static var READ := 6.0      # s the choice stands at least when there is anybody to choose ...
+static var ALL := 20.0      # ... and never longer than this for all clicks together
 
 var _line: Label
+var _says: Label       # what a click does, and the count
+var _sign: Control
+var _team := 0
 var _row: HBoxContainer
 var _shown := ""       # what is drawn, to build it again only when it changes
 var _born := 0         # ticks when it first stood
+var _since := 0        # ticks of the last change of team: the six seconds start again
+var _go := false       # they clicked the team they are in: no more waiting
+var loaded := false    # the game behind the cover is ready (LoadingScreen)
 var _mouse := -1       # the match's own mouse mode, given back at the end
 var _people := false
 
 
 func _init() -> void:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--pick-read="):   # dev: the count on a computer that loads for minutes
+			READ = float(a.trim_prefix("--pick-read="))
+			ALL = maxf(ALL, READ)
 	visible = false
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_theme_constant_override("separation", 8)
+	# Its own dark band: the picture behind may be a star.
+	var band := PanelContainer.new()
+	band.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	band.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	band.add_theme_stylebox_override("panel", MenuLook.box(Color(0.01, 0.015, 0.03, 0.88), Color.TRANSPARENT, 0, Vector2(14, 6), 4))
+	add_child(band)
+	var words := HBoxContainer.new()
+	words.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	words.add_theme_constant_override("separation", 12)
+	band.add_child(words)
+	_sign = Control.new()
+	_sign.custom_minimum_size = Vector2(28, 28)
+	_sign.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_sign.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_sign.draw.connect(func(): TeamSign.draw(_sign, Vector2(14, 14), 10.0, _team))
+	words.add_child(_sign)
 	_line = MenuLook.title("", 26, MenuLook.LIT)
-	_line.add_theme_constant_override("outline_size", 5)   # it stands on the picture itself
-	_line.add_theme_color_override("font_outline_color", Color(0.01, 0.015, 0.03, 0.85))
-	add_child(_line)
+	words.add_child(_line)
+	_says = MenuLook.text("", 18, MenuLook.WORD, 0)
+	_says.autowrap_mode = TextServer.AUTOWRAP_OFF
+	_says.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	words.add_child(_says)
 	_row = HBoxContainer.new()
 	_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_row.add_theme_constant_override("separation", 12)
@@ -52,34 +81,47 @@ func fill(arena: Node) -> void:
 		return
 	if _born == 0:
 		_born = Time.get_ticks_msec()
+		_since = _born
 	visible = true
 	if free:
 		if _mouse < 0 or Input.mouse_mode != Input.MOUSE_MODE_VISIBLE:
 			_mouse = Input.mouse_mode if Input.mouse_mode != Input.MOUSE_MODE_VISIBLE else maxi(_mouse, 0)
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	if mine != _team and _shown != "":
+		_since = Time.get_ticks_msec()   # moved: time to look again
+		_go = false
+	_team = mine
+	_says.text = _saying(free)
+	_says.visible = _says.text != ""
 	var now := str([teams, mine, free, range(teams.size()).map(func(t): return arena.team_out(t))])
 	if now == _shown:
 		return
 	_shown = now
-	_line.text = join_line(teams, mine, me, arena.crew[me].get("back", false)) + ("  ·  click a team to change" if free else "")
+	_line.text = join_line(teams, mine, me, arena.crew[me].get("back", false))
+	_sign.queue_redraw()
 	for c in _row.get_children():
 		_row.remove_child(c)
 		c.queue_free()
 	if not free:
 		return
 	if _clicks.is_empty():
-		for a in OS.get_cmdline_user_args():   # guard: a real mouse click on this team's card
+		for a in OS.get_cmdline_user_args():   # guard: real mouse clicks on these teams' cards
 			if a.begins_with("--pick-click="):
-				_clicks = [int(a.trim_prefix("--pick-click="))]
-				_click.call_deferred(_clicks[0])
+				_clicks = Array(a.trim_prefix("--pick-click=").split(","))
+				_click_all.call_deferred()
 	for t in teams.size():
 		_row.add_child(_card(arena, teams[t], t, t == mine, me))
 
 
 var _clicks := []
 
+func _click_all() -> void:
+	for t in _clicks:
+		await get_tree().create_timer(2.0).timeout
+		await _click(int(t))
+
+
 func _click(team: int) -> void:
-	await get_tree().create_timer(1.0).timeout
 	var at: Vector2 = (_row.get_child(team) as Control).get_global_rect().get_center()
 	for down in [true, false]:
 		var e := InputEventMouseButton.new()
@@ -105,7 +147,11 @@ func _card(arena: Node, people: Array, team: int, mine: bool, me: int) -> Button
 	sign.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	b.add_child(sign)
 	sign.draw.connect(func(): TeamSign.draw(sign, Vector2(35, 22), 9.0, team))
-	b.pressed.connect(func(): arena.choose_team.rpc_id(1, team))
+	b.pressed.connect(func():
+		if team == _team:
+			_go = true
+		else:
+			arena.choose_team.rpc_id(1, team))
 	return b
 
 
@@ -114,9 +160,27 @@ func over(at: Vector2) -> bool:
 	return visible and _row.get_child_count() > 0 and _row.get_global_rect().has_point(at)
 
 
+## What a click does. The count runs only when nothing but the reading holds the cover:
+## while the game still loads, the bar speaks alone.
+func _saying(free: bool) -> String:
+	if not free:
+		return ""
+	var left := left_secs()
+	if _go:
+		return "" if loaded else "starts when it is loaded"
+	if not _people or left <= 0.0:   # it starts by itself as soon as it is loaded
+		return "" if loaded else "click another team to change"
+	return "click your team to start, another to change" + ("  ·  starts in %d s" % ceili(left) if loaded else "")
+
+
+func left_secs() -> float:
+	var now := Time.get_ticks_msec()
+	return minf(READ - (now - _since) / 1000.0, ALL - (now - _born) / 1000.0)
+
+
 ## Long enough to be read and clicked? With nobody else in the match nobody waits.
 func read() -> bool:
-	return not _people or _born > 0 and Time.get_ticks_msec() - _born >= READ * 1000.0
+	return not _people or _go or _born > 0 and left_secs() <= 0.0
 
 
 func shut() -> void:
