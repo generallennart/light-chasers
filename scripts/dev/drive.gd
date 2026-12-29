@@ -548,6 +548,23 @@ func _do(line: String) -> void:
 				me.global_basis = Basis.looking_at(-way, Vector3.UP)
 				me.velocity = Vector3.ZERO
 			print("[drive] world ", big)
+		"site":   # site R SIDE: the nearest landing site, from R of its world's radii off, SIDE degrees round from straight above it
+			var a := _arena()
+			var me := _who(a, "me")
+			var sy: Dictionary = a.galaxy.system(a.galaxy.ship_system(me))
+			var best: Dictionary = {}
+			for si: Dictionary in sy.get("sites", []):
+				var c := LandingSites.centre(sy, si)
+				if best.is_empty() or c.distance_to(me.global_position - sy.offset) < LandingSites.centre(sy, best).distance_to(me.global_position - sy.offset):
+					best = si
+			print("[drive] site ", best)
+			if not best.is_empty():
+				var mid: Vector3 = sy.offset + LandingSites.centre(sy, best)
+				var p: Array = sy.planets[int(best.world)]
+				var way: Vector3 = (sy.offset + (best.pos as Vector3) - mid).normalized().rotated(Vector3.UP, deg_to_rad(n.call(2)))
+				me.global_position = mid + way * float(p[1]) * n.call(1)
+				me.global_basis = Basis.looking_at(-way, Vector3.UP)
+				me.velocity = Vector3.ZERO
 		"breaks":
 			_arena().match_rules.cores[int(n.call(1))].countdown = n.call(2)
 			print("[drive] core ", w[1], " is ", _arena().match_rules.cores[int(n.call(1))])
@@ -749,7 +766,11 @@ func _do(line: String) -> void:
 				return
 			foes.sort_custom(func(q, o): return q.global_position.distance_to(s.global_position) < o.global_position.distance_to(s.global_position))
 			for _k in 20:   # it stays there for the next still
-				foes[0].global_position = get_viewport().get_camera_3d().project_position(Vector2(n.call(1), n.call(2)), n.call(3))
+				var cam := get_viewport().get_camera_3d()
+				var spot := cam.project_position(Vector2(n.call(1), n.call(2)), n.call(3))
+				if cam.global_position.distance_to(s.global_position) > 2000.0:   # drawn round its system's own middle
+					spot += s.global_position - cam.global_position + cam.global_basis.z * 30.0
+				foes[0].global_position = spot
 				foes[0].velocity = Vector3.ZERO
 				await get_tree().process_frame
 		"hit_home":   # a foe hits our Outpost
