@@ -909,6 +909,11 @@ func _show_notice(text: String) -> void:
 		return
 	if text.begins_with("YOUR ") and TopPlates.is_alarm(text) or text.contains(TopPlates.SHIP_HIT + ": "):
 		_alarm_of[text] = _hit_one(text)
+	if SightCall.is_loud(text):
+		Sfx.closing()
+		closing.told += 1
+	if SightCall.is_loud(text) or text.ends_with(SightCall.NEAR):
+		closing.told_by_base(arena, _my())
 	_core_clock()   # over in this very moment, it must not send the news of it aside
 	if plates.say(text, TopPlates.rank_of(text), _plate_t, Clarity.fight_now, _take_stands()):
 		_stand_notice()

@@ -95,7 +95,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _goal_fight, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _dead_base, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _near_far, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _names_wait, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _fires_at_us, _fires_at_helm, _who_holds, _gas_flash, _unheard, _not_yours, _core_and_seat, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dock_words, _mast, _own_marks, _friend_before, _mate_lost, _called_away, _told_grey, _arc_words, _news_still, _dense_tile, _greets, _jump_words, _dies]:
+	for part: Callable in [_goal, _goal_fight, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _base_sees, _dead_base, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _near_far, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _names_wait, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _fires_at_us, _fires_at_helm, _who_holds, _gas_flash, _unheard, _not_yours, _core_and_seat, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dock_words, _mast, _own_marks, _friend_before, _mate_lost, _called_away, _told_grey, _arc_words, _news_still, _dense_tile, _greets, _jump_words, _dies]:
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -6236,6 +6236,121 @@ func _outpost() -> String:
 	return ""
 
 
+## The Outpost calls when it sees armed ships come (vision, 29 Dec): amber and with the
+## call for who is in its system, white and silent elsewhere, quiet after the Lookout,
+## never of a cloaked ship, once a raid, and gone with the first hit.
+func _base_sees() -> String:
+	var rules: Node = arena.match_rules
+	var mine := int(_me.team)
+	var own: Node = rules.home_base(mine)
+	var red: String = Clarity.TEAM_NAMES[1 - mine]
+	var g = arena.galaxy
+	var at := int(own.system)
+	var place := str(g.system(at).name)
+	var out := Vector3.UP
+	var edge: float = minf(g.sensor_range(own), 4000.0) - 100.0   # this system dims what it sees
+	var them: Array[Node] = []
+	var clear := func() -> void:
+		for o in them:
+			arena.crew.erase(950)
+			arena.crew.erase(951)
+			if is_instance_valid(o):
+				o.alive = false
+				arena.ships.erase(o.ship_id)
+				o.queue_free()
+		them.clear()
+		rules.base_sight._met.clear()
+		rules._base_hits[own.ship_id] = [int(own.get_meta("foe_hit_n", 0)), -INF]
+		_ctl.closing._met = false
+		_ctl._show_notice("")
+		_ctl.plates.now = {}
+		_ctl.plates.waiting = []
+	for o in SightCall.seen(arena, own):
+		them.append(o)
+	var far: int = (at + 1) % 3   # seed 5 has three systems
+	var ferry: Node = arena.ships[arena.spawn_ship_at(mine, "Mosquito", DesignLib.get_design("Mosquito"), Vector3(0, 4000, 0), 0.0, far)]
+	ferry.set_meta("bots_gone", true)
+	var bad := ""
+	for what: String in ["home", "elsewhere", "lookout", "lookout, elsewhere", "cloaked", "hit"]:
+		clear.call()
+		if what.ends_with("elsewhere"):
+			arena._put_in_seat(1, ferry.ship_id, "helm")
+		else:
+			arena._put_on_foot(1, own.ship_id, ShipInterior.tile_center(ShipInterior.nearest_walkable(own, ShipInterior.seat_tile(own, "gun1"))))
+		arena._sync_crew.rpc(arena.crew)
+		await _wait(5.0)   # the line that names my seat goes first
+		for k in 2:
+			var kind := "Shade" if what == "cloaked" else "Mosquito"
+			var o: Node = arena.ships[arena.spawn_ship_at(1 - mine, kind, DesignLib.get_design(kind), own.global_position + out * edge + Vector3(80.0 * k, 0, 0), 0.0, at)]
+			o.set_meta("bots_gone", true)
+			them.append(o)
+			if what == "cloaked":
+				arena.crew[950 + k] = {"team": 1 - mine, "ship": o.ship_id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0}   # nobody aboard, no cloak
+				o.cloak = Cloak.HIDDEN
+				o.cloak_t = 60.0
+		var t0 := Defs.game_time()
+		_hold = func() -> void:
+			for k in them.size():
+				if is_instance_valid(them[k]):
+					them[k].global_position = own.global_position + out * maxf(edge - 120.0 * (Defs.game_time() - t0), 1700.0) + Vector3(80.0 * k, 0, 0)
+					them[k].velocity = out * -120.0
+		arena.economy.roof._raids[own.ship_id] = {"told": true, "known": them.map(func(o): return o.ship_id), "first": 0.0, "last": 1e9, "came": [], "gate": "", "words": "", "hits": 0} if what.begins_with("lookout") else {}
+		var eye: int = Roof.parts_of(own, "lookout")[0]
+		if what.begins_with("lookout"):
+			own.set_module_hp(eye, own.max_hp[eye])
+		else:
+			own.set_module_hp(eye, 0.0)
+			own.ghost[eye] = 1
+			arena.economy.roof._raids.erase(own.ship_id)
+		var said: Array = []
+		var hear := func(x: String) -> void:
+			if x != "":
+				said.append(x)
+		_ctl.said.connect(hear)
+		var rang: int = _ctl.closing.told
+		await _wait(3.5)
+		var stood: String = _ctl.notice_now()
+		var board: bool = stood != "" and _ctl._notice.get_theme_stylebox("normal") == _ctl._notice_board
+		if what == "home" and Closing.shown.size() != 2:
+			bad = "the Outpost's line names two raiders, and %d are marked" % Closing.shown.size()
+			break
+		await _snap("base_sees_" + what.replace(", ", "_"))
+		var gone := ""
+		if what == "hit":
+			ShipSystems.mark_foe_hit(own, 1 - mine)
+			await _wait(1.6)
+			gone = _ctl.notice_now()
+		else:
+			await _wait(5.0)
+		if what == "cloaked" and said.filter(func(x): return x.contains(red)).is_empty():
+			for o in them:   # the same two, seen: told at once
+				o.cloak = Cloak.OFF
+			await _wait(3.0)
+			if not said.has("2 %s SHIPS CLOSING · on your Outpost" % red):
+				bad = "two cloaked raiders drop their cloak in sight of my Outpost, and it says %s" % [said]
+				break
+			said = []
+			rang = _ctl.closing.told
+		_ctl.said.disconnect(hear)
+		rang = _ctl.closing.told - rang
+		said = said.filter(func(x): return x.contains(red))
+		print("[sees] %s: said %s, stood '%s', amber %s, calls %d%s" % [what, said, stood, board, rang, "" if gone == "" else ", after the hit '%s'" % gone])
+		var loud := "2 %s SHIPS CLOSING · on your Outpost" % red
+		var want: Array = {"home": [loud, true, 1], "elsewhere": ["HOME: 2 %s SHIPS near your Outpost in %s" % [red, place], false, 0], "lookout": ["HOME: 2 %s SHIPS near your Outpost" % red, false, 0], "lookout, elsewhere": ["", false, 0], "cloaked": ["", false, 0], "hit": [loud, true, 1]}[what]
+		if said != ([want[0]] if want[0] != "" else []) or want[0] != "" and stood != want[0] or board != want[1] or rang != want[2] or gone.contains("CLOSING"):
+			bad = "two raiders in sight of my Outpost, %s: said %s, stood '%s', amber %s, calls %d, after the hit '%s'" % [what, said, stood, board, rang, gone]
+			break
+	_hold = Callable()
+	clear.call()
+	arena.economy.roof._raids.erase(own.ship_id)
+	arena._put_in_seat(1, _me.ship_id, "helm")
+	arena._sync_crew.rpc(arena.crew)
+	arena.ships.erase(ferry.ship_id)
+	ferry.queue_free()
+	await _wait(0.5)
+	return bad
+
+
 ## In a fight: an attack on your base or post and your Core in enemy hands stand
 ## on the warning plate in white, good news never does; and only while it is true
 ## (vision, 28 Dec).
@@ -6494,6 +6609,14 @@ func _lone_raid() -> String:
 ## line for the group, on the amber plate; never of who stands still, is unarmed, a
 ## miner or cloaked, never in a fight; the next meeting is told again.
 func _closes() -> String:
+	var sight: SightCall = arena.match_rules.base_sight   # my own ship's line alone; the Outpost's is _base_sees
+	arena.match_rules.base_sight = null
+	var bad := await _closes_on_me()
+	arena.match_rules.base_sight = sight
+	return bad
+
+
+func _closes_on_me() -> String:
 	var from: Vector3 = _me.global_position
 	var st := {"m": 3400.0, "v": 0.0, "t": Defs.game_time(), "way": -1.0}   # way: -1 ahead of me, 1 behind
 	var them: Array[Node] = []
