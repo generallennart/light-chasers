@@ -95,7 +95,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _tips_wait, _news_soft, _drive_ring, _goal_fight, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _base_sees, _dead_base, _no_command, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _near_far, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _no_cockpit, _seat_pays, _every_page, _hit_marks, _blocked, _line_gap, _tractor_jump, _empty_seats, _news_bright, _gate_named, _names_wait, _fog_lifts, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _saw_free, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _end_orders, _deep_scan, _seat_gone, _dead_waits, _shot_off, _fires_at_us, _fires_at_helm, _who_holds, _gas_flash, _unheard, _not_yours, _core_and_seat, _door_drone, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dock_words, _mast, _own_marks, _friend_before, _mate_lost, _called_away, _told_grey, _arc_words, _news_still, _dense_tile, _deck_names, _deck_way, _finds, _vault_shuts, _greets, _jump_words, _dies, _let_go, _deck_falls, _yard_lifts]:
+	for part: Callable in [_goal, _tips_wait, _news_soft, _drive_ring, _goal_fight, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _base_sees, _dead_base, _no_command, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _near_far, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _no_cockpit, _seat_pays, _every_page, _hit_marks, _blocked, _line_gap, _tractor_jump, _empty_seats, _news_bright, _gate_named, _names_wait, _fog_lifts, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _saw_free, _saw_tore, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _end_orders, _deep_scan, _seat_gone, _dead_waits, _shot_off, _fires_at_us, _fires_at_helm, _who_holds, _gas_flash, _unheard, _not_yours, _core_and_seat, _door_drone, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dock_words, _mast, _own_marks, _friend_before, _mate_lost, _called_away, _told_grey, _arc_words, _news_still, _dense_tile, _deck_names, _deck_way, _finds, _vault_shuts, _greets, _jump_words, _dies, _let_go, _deck_falls, _yard_lifts]:
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -4926,8 +4926,49 @@ func _saw_free() -> String:
 		return "torn free, the arm out of reach: '%s'" % far.replace("\n", " / ")
 	if not RegEx.create_from_string("^FREE · ITS SHIELD IS DOWN FOR \\d+ s\nshoot the saw arm$").search(free) or signed != [arm]:
 		return "torn free the plate reads '%s', signs %s" % [free.replace("\n", " / "), signed]
-	if his.is_empty() or not RegEx.create_from_string("^saw: they tore free, your shield is down for \\d+ s · 5 passes left$").search(his[1]):
+	if his.is_empty() or not RegEx.create_from_string("^saw: 5 passes left$").search(his[1]):
 		return "his own saw reads %s" % [his]
+	return ""
+
+
+## The other seat of the same moment: the saw's own pilot has it on one large plate,
+## the keys say only when they are back, and nothing stands beside them.
+func _saw_tore() -> String:
+	var was: int = await _board("Sawfish")
+	var foe: Node = await _foe("Ranger", _me.global_position + Vector3(0, 0, -150))
+	foe.set_meta("tutorial_safe", true)
+	var at: Vector3 = _me.global_position
+	_hold = func() -> void:
+		_me.velocity = Vector3.ZERO
+		_me.ang_velocity = Vector3.ZERO
+		_me.global_transform = Transform3D(Basis.IDENTITY, at)
+		foe.velocity = Vector3.ZERO
+		foe.global_transform = Transform3D(Basis.IDENTITY, at + Vector3(0, 0, -150))
+	_me.target_id = foe.ship_id
+	await _wait(1.0)
+	var before: String = _ctl._incoming.text
+	Saws.thrown_off(_me, foe, arena)
+	await _wait(1.2)
+	await _snap("saw_tore")
+	var plate: String = _ctl._incoming.text
+	var sizes: Array = _ctl._incoming_fs.duplicate()
+	var row := "%s" % [_ctl._pilot_hud._plates.keys()]
+	var saw := Saws.words(_me, arena)
+	var boost: String = _ctl._pilot_hud.no_boost_words(ShipSystems.boost_blocked(_me, arena))
+	var box: Rect2 = _ctl._incoming_rect
+	_me.boost_empty = 0.0
+	await _wait(0.6)
+	var after: String = _ctl._incoming.text
+	foe.queue_free()
+	arena.ships.erase(foe.ship_id)
+	await _leave(was)
+	print("[hints] torn free, his seat: '%s' at %s px %s, row %s" % [plate.replace("\n", " / "), sizes, box, row])
+	if not RegEx.create_from_string("^THEY TORE FREE\nyour shield is down for \\d+ s$").search(plate) or sizes[0] < 24:
+		return "they tore free, and the saw's pilot reads '%s' at %s px" % [plate.replace("\n", " / "), sizes]
+	if before.begins_with("THEY TORE") or after.begins_with("THEY TORE"):
+		return "nobody tore free (any more), and the plate reads '%s' / '%s'" % [before, after]
+	if saw != [false, "saw: 4 passes left"] or not RegEx.create_from_string("^no boost: back in \\d+ s$").search(boost):
+		return "at the keys: saw %s, boost '%s'" % [saw, boost]
 	return ""
 
 

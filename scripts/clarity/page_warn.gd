@@ -92,7 +92,7 @@ func dangers() -> Array:
 		var body: String = "" if controller.ship_first else controller._body_warn.deadly()
 		if body != "":
 			out.append([one_line(body), Color.WHITE, false, "octagon"])
-		if controller._incoming.text != body and not controller._incoming.text.begins_with(controller.LOOSE):   # in a fight that line takes INCOMING's place
+		if controller._incoming.text != body and not controller.is_fact(controller._incoming.text):   # in a fight that line takes INCOMING's place
 			coming = one_line(controller._incoming.text)
 	var foe: String = arena.boarder_on_you()
 	if coming != "":

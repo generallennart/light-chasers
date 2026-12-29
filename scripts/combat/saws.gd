@@ -244,7 +244,9 @@ static func _tear_out(s: Node, o: Node, k: int, arena: Node) -> void:
 	arena.log_event("saw_torn", {"by": s.display_name(), "ship": o.display_name(), "module": o.types[k], "behind": o.types[gone[1]] if gone.size() > 1 else ""})
 	o.set_meta("last_harm", "sawn open by " + Sides.named(s, s.display_name()))
 	ShipSystems._label_to_crew(arena, o, "TORN FREE: %s lost" % names)
-	ShipSystems._label_to_crew(arena, s, "THEY TORE FREE and lost %s" % names)
+	# The pilot has that on the plate at NOW, large (PlayerController.TORE): here only what it cost them.
+	var told := ShipSystems._label_to_seat(arena, s, "helm", "THEY LOST %s" % names)
+	ShipSystems._label_to_crew(arena, s, "THEY TORE FREE and lost %s" % names, told)
 	gone.sort_custom(func(a, b): return o.max_hp[a] > o.max_hp[b])
 	arena.sawn_off.rpc(s.ship_id, o.ship_id, gone[0])   # one break for the whole lump
 	for n in gone:
@@ -400,8 +402,7 @@ static func words(s: Node, arena: Node) -> Array:
 	if reels(s):
 		return [true, "reel in"]
 	if s.boost_empty > 0.0:
-		var bare := bare_for(s)
-		return [false, "saw: they tore free" + (", your shield is down for %d s" % bare if bare > 0 else "") + " · " + passes_words(s)]
+		return [false, "saw: " + passes_words(s)]   # the plate at NOW has the news and its count (vision, 29 Dec)
 	# "Them" only with somebody there (vision, 28 Dec).
 	var foe = arena.ships.get(s.target_id)
 	return [false, "saw: touch them with the arm · " + passes_words(s)] if foe != null and foe.alive else []

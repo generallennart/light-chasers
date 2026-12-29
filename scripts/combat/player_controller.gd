@@ -1364,7 +1364,7 @@ func _step_notice(delta: float) -> void:
 	plates.hush = _danger_now()
 	plates.tab = Clarity.informed
 	plates.core_out = _core_out()
-	plates.busy = _incoming != null and _incoming.text != "" and not _incoming.text.begins_with(LOOSE)
+	plates.busy = _incoming != null and _incoming.text != "" and not is_fact(_incoming.text)
 	plates.alarm = _alarm_on()
 	var hint: bool = plates.now.get("rank", -1) == TopPlates.HINT
 	var news: bool = plates.now.get("rank", -1) == TopPlates.NEWS
@@ -5380,11 +5380,24 @@ func _pilot_dps(ship: Node) -> float:
 	return sum
 
 
+## The same moment for the saw's own pilot, as large as the plate of who got away: it
+## was the smallest text on the screen (vision, 29 Dec). A fact, so it has no sign.
+const TORE := "THEY TORE FREE"
+
+
+## A plate at NOW that asks for nothing and warns of no blow: no sign, and small news need not wait for it.
+static func is_fact(text: String) -> bool:
+	return text.begins_with(LOOSE) or text.begins_with(TORE)
+
+
 const LOOSE := "FREE · its "   # begins the same as a white fact, where no gun of yours reaches the arm
 
 ## Torn free, for every seat that can't shoot the arm: how long the saw ship is
 ## slow, which the pilot without a gun on it needs most (vision, 29 Dec).
 func _loose_text(ship: Node) -> String:
+	if ship != null and ship.alive and not Clarity.walking and str(_my().get("seat", "")) == "helm" and ship.boost_empty > 0.0 and not Saws.arms(ship).is_empty():
+		var bare := Saws.bare_for(ship)
+		return TORE + ("\nyour shield is down for %d s" % bare if bare > 0 else "")
 	var saw := SawOrder.torn_from(arena, ship) if ship != null and ship.alive and not Clarity.walking else null
 	return "" if saw == null else "FREE · " + torn_words(saw)
 
@@ -5609,7 +5622,7 @@ var incoming_sign := Rect2()   # guard: the sign before the first line, on the p
 
 ## A line of INCOMING; the first one has the danger sign before it.
 static func incoming_w(f: Font, line: String, fs: int, k: int) -> float:
-	return cap_line_w(f, line, fs) + (sign_room(fs) if k == 0 and not line.begins_with(LOOSE) else 0.0)
+	return cap_line_w(f, line, fs) + (sign_room(fs) if k == 0 and not is_fact(line) else 0.0)
 
 
 static func sign_room(fs: int) -> float:
@@ -5638,7 +5651,7 @@ func _draw_incoming() -> void:
 	for k in mini(lines.size(), 2):
 		var fs: int = _incoming_fs[k]
 		var at := Vector2((c.size.x - incoming_w(f, lines[k], fs, k)) * 0.5, 20.0 if Clarity.walking else [28.0, 53.0][k])
-		if k == 0 and not lines[0].begins_with(LOOSE):   # red letters were the dimmest on the screen without colour (vision, 29 Dec)
+		if k == 0 and not is_fact(lines[0]):   # red letters were the dimmest on the screen without colour (vision, 29 Dec)
 			var r := fs * 0.5
 			var mid := Vector2(at.x + r + 1.0, at.y - fs * 0.36)
 			if lines[0].begins_with(SAW_OFF):   # nothing is done to you: something to do now

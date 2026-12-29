@@ -1393,7 +1393,7 @@ static func boost_blocked(s: Node, arena: Node) -> String:
 	if s.jump_charge > 0.0 and s.jump_kind != 2:
 		return "not while a jump charges"
 	if s.boost_empty > 0.0:
-		return "they tore free, back in %d s" % ceili(s.boost_empty)
+		return "back in %d s" % ceili(s.boost_empty)
 	for d in arena.get("docks") if arena.get("docks") != null else []:
 		if int(d.get("a", -1)) == s.ship_id or int(d.get("b", -1)) == s.ship_id:
 			return "not while docked"
@@ -3081,10 +3081,10 @@ static func _label(arena: Node, at: Vector3, text: String, p: Dictionary) -> voi
 	arena.sys_fx.rpc(Fx.LABEL, [at, text, p.owner, p.team, p.seat])
 
 
-static func _label_to_crew(arena: Node, s: Node, text: String) -> void:
+static func _label_to_crew(arena: Node, s: Node, text: String, but: Array = []) -> void:
 	for peer in arena.crew:
 		var c: Dictionary = arena.crew[peer]
-		if (c.ship == s.ship_id or c.walk == s.ship_id) and peer < 900:
+		if not peer in but and (c.ship == s.ship_id or c.walk == s.ship_id) and peer < 900:
 			if peer == arena.multiplayer.get_unique_id():
 				client_fx(arena, Fx.NOTICE, [text])
 			else:
