@@ -645,6 +645,7 @@ func _open_training() -> void:
 		# AT A GLANCE: the one-screen picture sheet of this aspect.
 		var sh := _big_button(r, "AT A GLANCE", Color("8ccbff"), 14)
 		sh.custom_minimum_size = Vector2(124, 34)
+		sh.visible = c.has("sheet") or c.has("builder")   # FIRST MATCH has none: its goals open the other lessons' sheets
 		sh.tooltip_text = "Everything about %s on one screen: pictures and short notes." % str(c.title).to_lower()
 		var b := _big_button(r, "PLAY" if not c.has("builder") else "PLAY  in builder", Color("8ccbff"), 16 if not c.has("builder") else 14)
 		b.custom_minimum_size = Vector2(84 if not c.has("builder") else 140, 34)

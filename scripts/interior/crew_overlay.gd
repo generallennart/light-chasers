@@ -1657,7 +1657,7 @@ func _side_arrow(p: Vector2, figure: Rect2, word: String, wpos: Vector3) -> bool
 	if absf(tip.x - p.x) > 70.0:
 		return false
 	var lw := _cap_width(word, 16)
-	var box := Rect2(minf(tip.x, tip.x + out * (lw + 50.0)), tip.y - 15.0, lw + 50.0, 30.0)
+	var box := Rect2(minf(tip.x, tip.x + out * (lw + 62.0)), tip.y - 15.0, lw + 62.0, 30.0)
 	if Clarity.under_hud(box) or Clarity.notice_now().intersects(box.grow(4.0)) or not get_viewport_rect().encloses(box) or (_edge_used + _scene_arrows).any(func(u: Rect2): return u.intersects(box)):
 		return false
 	var o := Vector2(out, 0)
@@ -1670,7 +1670,7 @@ func _side_arrow(p: Vector2, figure: Rect2, word: String, wpos: Vector3) -> bool
 	_scene_arrows.append(box)
 	Clarity.add_mark(box)
 	Clarity.add_pointer(wpos, box)
-	_label(Vector2(tip.x + out * (48.0 + lw / 2.0), tip.y + 6.0), word, 16, WANT, 3, false, func():
+	_label(Vector2(tip.x + out * (56.0 + lw / 2.0), tip.y + 6.0), word, 16, WANT, 3, false, func():
 		draw_polyline(rim, Color(0, 0, 0, 0.95), 6.0, true)
 		draw_colored_polygon(pts, WANT)
 		draw_polyline(rim, Color.BLACK, 1.5, true)
@@ -1771,21 +1771,28 @@ func _arrow_to(s: Node, cam: Camera3D, i: int, word: String, pulse: float, via =
 		# triangle once the arrow drew after its word).
 		var back: float = 22.0 + absf(d.x) * (lw * 0.5 + 8.0) + absf(d.y) * 10.0
 		var side := d.orthogonal()
+		# The words stand behind the arrow; long ones that find no room there, over or
+		# under it (QA, 29 Dec: they stood 230 px away from an arrow under a lesson's card).
+		var words := -d * back
 		var done := false
-		for rad: float in [0.42, 0.34, 0.26, 0.18]:
-			for slip: float in [0.0, 70.0, -70.0, 140.0, -140.0]:
-				var a2 := c + d * minf(vs.x, vs.y) * rad + side * slip
-				a2.x = minf(a2.x, free.end.x - 60.0)
-				# Where arrow and word really stand (it was tested 22 px behind
-				# the tip, and a slanting arrow's word touched the notice).
-				var rr := Rect2(a2 - d * back + Vector2(-lw * 0.5 - 6.0, -12.0), Vector2(lw + 12.0, 24.0)).merge(Rect2(a2 - Vector2(24, 24), Vector2(48, 48)))
-				var bad: bool = Clarity.under_hud(rr) or Clarity.notice_now().intersects(rr.grow(4.0)) or not Rect2(Vector2.ZERO, vs).encloses(rr)
-				for u: Rect2 in _edge_used + _scene_arrows + [figure]:
-					bad = bad or u.intersects(rr)
-				if not bad:
-					at = a2
-					_edge_used.append(rr)
-					done = true
+		for put: Vector2 in [words, Vector2(0, -38), Vector2(0, 38)]:
+			for rad: float in [0.42, 0.34, 0.26, 0.18]:
+				for slip: float in [0.0, 70.0, -70.0, 140.0, -140.0]:
+					var a2 := c + d * minf(vs.x, vs.y) * rad + side * slip
+					a2.x = minf(a2.x, free.end.x - 60.0)
+					# Where arrow and word really stand (it was tested 22 px behind
+					# the tip, and a slanting arrow's word touched the notice).
+					var rr := Rect2(a2 + put + Vector2(-lw * 0.5 - 6.0, -12.0), Vector2(lw + 12.0, 24.0)).merge(Rect2(a2 - Vector2(24, 24), Vector2(48, 48)))
+					var bad: bool = Clarity.card_rect().intersects(rr) or Clarity.under_hud(rr) or Clarity.notice_now().intersects(rr.grow(4.0)) or not Rect2(Vector2.ZERO, vs).encloses(rr)
+					for u: Rect2 in _edge_used + _scene_arrows + [figure]:
+						bad = bad or u.intersects(rr)
+					if not bad:
+						at = a2
+						words = put
+						_edge_used.append(rr)
+						done = true
+						break
+				if done:
 					break
 			if done:
 				break
@@ -1798,8 +1805,8 @@ func _arrow_to(s: Node, cam: Camera3D, i: int, word: String, pulse: float, via =
 		# The arrow's own box is taken first: no word (its own included, when
 		# it steps aside) is ever drawn under an arrow (vision, fire-spread r1).
 		_placed.append(Rect2(tri[0], Vector2.ZERO).expand(tri[1]).expand(tri[2]).grow(3.0))
-		Clarity.add_pointer(wpos, Rect2(tri[0], Vector2.ZERO).expand(tri[1]).expand(tri[2]).grow(3.0).merge(Rect2(at - d * back + Vector2(-lw * 0.5 - 4.0, -12.0), Vector2(lw + 8.0, 22.0))))
-		_label(at - d * back + Vector2(0, 5), word, 14, WANT, 3, false, func():
+		Clarity.add_pointer(wpos, Rect2(tri[0], Vector2.ZERO).expand(tri[1]).expand(tri[2]).grow(3.0).merge(Rect2(at + words + Vector2(-lw * 0.5 - 4.0, -12.0), Vector2(lw + 8.0, 22.0))))
+		_label(at + words + Vector2(0, 5), word, 14, WANT, 3, false, func():
 			draw_polyline(trim, Color(0, 0, 0, 0.95), 6.0, true)
 			draw_colored_polygon(tri, Color(WANT, 0.6 + 0.4 * pulse))
 			draw_polyline(trim, Color.BLACK, 1.5, true)
