@@ -311,7 +311,7 @@ func _run() -> void:
 	if ctl.watched() == null or ctl.watched().team != 1:
 		_no("after a ship that was taken comes %s" % ctl.watched())
 	# Left behind: grey, and by whose it was.
-	if _me.mark_name() != "Abandoned BLUE Dart 1" or Clarity.ship_glow(_me) != Clarity.glow(-1):
+	if _me.mark_name() != "ABANDONED BLUE Dart 1" or Clarity.ship_glow(_me) != Clarity.glow(-1):
 		_no("a ship left behind is '%s'" % _me.mark_name())
 	# The end, told to somebody who was out long before.
 	rules._eliminate(2, "CORE broke in RED's vault")

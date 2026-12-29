@@ -152,6 +152,15 @@ static func shield_off_secs(s: Node) -> int:
 	return first
 
 
+## Does part i run, as somebody of team `mine` may know it? On an enemy's ship what
+## stands still only for want of crew looks as if it ran: else its rooms, its lamps
+## and its bar would tell when a player comes aboard or dies (vision, 29 Dec).
+static func seen_online(s: Node, i: int, mine: int) -> bool:
+	if s.is_online(i):
+		return true
+	return s.team != mine and s.team >= 0 and s.team != Finds.TEAM and s.wreck < 0.0 and s.alive and not disabled(s, i) and brains_working(s) > 0
+
+
 static func disabled(s: Node, i: int) -> bool:
 	if i < s.ion_t.size() and s.ion_t[i] > 0.0:
 		return true

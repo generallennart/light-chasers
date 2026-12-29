@@ -696,16 +696,26 @@ func _draw() -> void:
 			lows.erase(g)
 		# The mark's room is kept free also while it does not stand: a gun wears one
 		# name in both states (vision, 28 Dec: GRAPPLE HOOK, then HOOK).
+		var kept := 0.0
 		if tail == "" and alive and on and not why.has(g) and not marked:   # (taken off already: HOOK read HO, 28 Dec)
-			room -= _font.get_string_size("NO ARC", HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 10.0
+			kept = _font.get_string_size("NO ARC", HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 10.0
+			room -= kept
+		var shells := 0.0
 		if tail == "" and not signs and not why.has(g):
-			room -= FabGear.draw_tile(self, _font, r, ship, g, Color(0.04, 0.05, 0.08) if on and c >= 1.0 and _calm_a < 0.5 else Color.WHITE)
+			shells = FabGear.draw_tile(self, _font, r, ship, g, Color(0.04, 0.05, 0.08) if on and c >= 1.0 and _calm_a < 0.5 else Color.WHITE)
+			room -= shells
 		for cand in [full_nm + tail, Defs.family(ship.types[g]).to_upper() + tail, tail.strip_edges() if short != "" else full_nm, short if short != "" else full_nm, full_nm, Defs.family(ship.types[g]).to_upper()]:
 			nm = cand
 			if _font.get_string_size(cand, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x <= room:
 				break
+		# Beside the special shells the short name may take the room kept for NO ARC;
+		# where even that is too little the shells say enough, and no name lies on them.
+		if shells > 0.0 and _font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x > room:
+			room += kept + 8.0   # (the tile's right margin is counted twice, here and in draw_tile)
+			if _font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x > room:
+				nm = ""
 		tiles_now[g] = nm
-		if _font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x > room:
+		if nm != "" and _font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x > room:
 			cut_now[g] = nm
 		else:
 			cut_now.erase(g)
@@ -730,7 +740,7 @@ func _draw() -> void:
 	var t_now = arena.ships.get(ship.target_id)
 	var ahead: bool = ready and not quiet and seat == "helm" and (t_now == null or not t_now.alive)
 	click_hits = ready and not quiet and not no_arc and not off_aim and (ahead or shoots.any(func(gi: int) -> bool: return not why.has(gi) and not short.has(gi)))
-	var head := ("GUNS READY" if quiet else ("READY - OUT OF ARC" if no_arc else ("GUNS READY - CLICK FIRES AHEAD" if ahead else "VOLLEY READY - CLICK TO FIRE"))) if ready else ("CHARGING  %d %%" % mini(99, roundi(full * 100.0)) if not guns.is_empty() else "NO GUNS AT THIS SEAT")
+	var head: String = ("GUNS READY" if quiet else ("READY - " + {"arc": "OUT OF ARC"}.get(Clarity.gun_why, why_word(Clarity.gun_why)) if no_arc else ("GUNS READY - CLICK FIRES AHEAD" if ahead else "VOLLEY READY - CLICK TO FIRE"))) if ready else ("CHARGING  %d %%" % mini(99, roundi(full * 100.0)) if not guns.is_empty() else "NO GUNS AT THIS SEAT")
 	var no_cp: bool = guns.all(func(gi): return ship.hp[gi] <= 0.0 or not ship.is_online(gi))
 	if linked and (no_cp or not ship.control_guns):
 		head = "%s OFF: %s" % ["GUNS" if ship.control_guns else "CONTROL ROOM", HelmLines.short_of(ship, _first_off(ship, guns))]   # the ship bar's words; the line below has the cure
@@ -786,7 +796,7 @@ func _draw() -> void:
 	if dazed > 0.0:
 		head = stun_words(dazed)
 	var hit: int = shoots.filter(func(gi): return not why.has(gi) and not short.has(gi)).size()   # broken, dry and switched-off guns hit nothing (QA)
-	if (not why.is_empty() or shoots.any(func(gi): return short.has(gi)) or linked and hit < real.size()) and not far and dazed <= 0.0 and not shoots.is_empty() and not no_cp and not nose_off and not off_aim and not no_foe:
+	if hit < real.size() and (not why.is_empty() or shoots.any(func(gi): return short.has(gi)) or linked) and not far and dazed <= 0.0 and not shoots.is_empty() and not no_cp and not nose_off and not off_aim and not no_foe and not (no_arc and real.size() == 1):   # one gun, and its reason stands here already
 		head += "    %d/%d GUNS CAN HIT IT" % [hit, real.size()]
 	if controller._autofire.get(seat, false) or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 		# Vision 19 Dec: "HOLDING FIRE" read as "not firing" while the button

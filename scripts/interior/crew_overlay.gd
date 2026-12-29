@@ -245,6 +245,7 @@ func _drones(s: Node, cam: Camera3D) -> void:
 	for i in figs:
 		if s.house_drones.has(i) and is_instance_valid(figs[i]):
 			all.append({"seat": "bay%d" % i, "drone": figs[i], "at": s.house_drones[i].at, "bay": s.house_drones[i]})
+	var tag := CrewDrones.tag(s, int(arena.crew.get(multiplayer.get_unique_id(), {}).get("team", -1)))
 	for m in all:
 		var at: Vector3 = m.at if m.has("at") else BotFix.spot(s, str(m.seat))
 		if at.distance_to(here) > Defs.PISTOL_RANGE * 1.2 or not Interior.line_of_sight(s, here, at):
@@ -272,12 +273,12 @@ func _drones(s: Node, cam: Camera3D) -> void:
 			if not m.has("bay"):
 				# Its name too keeps off your own figure: it steps to the side.
 				var at_ := p + Vector2(0, -rr - 8.0)
-				var tw := _font.get_string_size(CrewDrones.word(s), HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x * 0.5 + 6.0
+				var tw := _font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x * 0.5 + 6.0
 				var you := _own_figure(s, cam)
 				if you.intersects(Rect2(at_ - Vector2(tw, 20.0), Vector2(tw * 2.0, 26.0))):
 					at_.x = you.end.x + tw if p.x >= you.get_center().x else you.position.x - tw
 				word_drawn = Rect2(at_ - Vector2(tw - 6.0, 18.0), Vector2(tw * 2.0 - 12.0, 22.0))
-				_label(at_, CrewDrones.word(s), 18, col, 7)
+				_label(at_, tag, 18, col, 7)
 			if m.has("bay") and m.bay.job == "aim" and int(m.bay.get("foe", 0)) == multiplayer.get_unique_id():
 				_turned_on_you(p, float(m.bay.get("aim", 0.0)), cam, col)
 			if m.has("bay"):
@@ -289,7 +290,7 @@ func _drones(s: Node, cam: Camera3D) -> void:
 		var tt := minf((vs.x / 2.0 - 60.0) / maxf(absf(dir.x), 0.001), (vs.y / 2.0 - 60.0) / maxf(absf(dir.y), 0.001))
 		# The word stands behind its arrow, and both step inward off the key
 		# rows and panels (played round, 24 Dec: the arrow lay under a row).
-		var name_ := _drone_name(m.bay, s.house_drones.find_key(m.bay) in after) if m.has("bay") else CrewDrones.word(s)
+		var name_ := _drone_name(m.bay, s.house_drones.find_key(m.bay) in after) if m.has("bay") else tag
 		var nw := _font.get_string_size(name_, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
 		var back := 24.0 + absf(dir.x) * (nw * 0.5 + 8.0) + absf(dir.y) * 12.0
 		var e := cen + dir * tt
@@ -1023,7 +1024,7 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, lo
 			deck = my_deck
 			word = Keybinds.fmt("EXTINGUISHER: press {use}") if Interior.in_reach(s, here, cab) else "EXTINGUISHER: take it first"
 	if deck != my_deck:
-		word = "%s: deck %d, %s" % ["TO THE " + SeatSwap.place(s, "helm") if kind == "COCKPIT" else "TO " + SeatSwap.place(s, s.seat_of[pick]) + (", it reaches them" if raid else "") if kind == "GUN" else "%s · %s" % [kind, room_name], deck - Interior.deck_range(s).x + 1, "up" if deck > my_deck else "down"]
+		word = "%s: %s, %s" % ["TO THE " + SeatSwap.place(s, "helm") if kind == "COCKPIT" else "TO " + SeatSwap.place(s, s.seat_of[pick]) + (", it reaches them" if raid else "") if kind == "GUN" else "%s · %s" % [kind, room_name], DesignLib.deck_name(deck), "up" if deck > my_deck else "down"]
 	job_said = word
 	if kind == "COCKPIT" and controller.walk_hud != null and controller.walk_hud.nobody and controller.walk_hud.nearer == 0 and deck == my_deck:
 		word = ""   # the plate says it, the arrow only shows the way (vision, 24 Dec)
@@ -1084,9 +1085,9 @@ var arrows_drawn := 0   # guard: arrows on the screen, not only meant
 var job_said := ""   # guard: the arrow's words, "" without one
 
 
-## ": deck 2, up"
+## ": DECK +1, up"
 func _stairs(s: Node, deck: int) -> String:
-	return ": deck %d, %s" % [deck - Interior.deck_range(s).x + 1, "up" if deck > Interior.tile_of(controller._walk_pos).y else "down"]
+	return ": %s, %s" % [DesignLib.deck_name(deck), "up" if deck > Interior.tile_of(controller._walk_pos).y else "down"]
 
 
 ## The nearest ladder on your deck that leads toward `deck`, null on it.
@@ -1173,7 +1174,7 @@ static func hazard_word(s: Node, here: Vector3, kind: String, fix: String, part 
 	return "%s: hold %s" % [kind, fix]
 
 
-## No living drone in sight: the way to the nearest (DronesLeft). What saves
+## The last of their crew is not in sight: the way there (DronesLeft). What saves
 ## your life goes before it.
 var _drone_seen := false   # one was marked last frame
 var drone_said := ""       # guard: the arrow's words, "" = no arrow
@@ -1184,15 +1185,14 @@ func _drone_arrow(s: Node, cam: Camera3D) -> void:
 	if _drone_seen or s.charge_hold > 0.0 or arena.person_stun(multiplayer.get_unique_id()) > 0.0 or hud != null and not hud.air_drawn.is_empty():
 		return
 	var here: Vector3 = controller._walk_pos
-	var one = DronesLeft.nearest(DronesLeft.places(arena, s), here)
-	if one == null:
+	var way := DronesLeft.last(arena, s, here)
+	if way == "":
 		return
-	var t := Interior.tile_of(one[0])
+	var t := Interior.tile_of(DronesLeft.places(arena, s)[0][0])
 	var on: Array = Interior.tiles(s).get(t, [])
 	if on.is_empty():
 		return
-	var deck: int = Interior.tile_of(here).y
-	drone_said = one[1] if t.y == deck else "%s: deck %d, %s" % [one[1], t.y - Interior.deck_range(s).x + 1, "up" if t.y > deck else "down"]
+	drone_said = way
 	_arrow_to(s, cam, on[0], drone_said, 0.5 + 0.5 * sin(_t * 5.0), _ladder_to(s, t.y), true, t)
 
 

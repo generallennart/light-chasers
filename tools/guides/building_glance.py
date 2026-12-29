@@ -94,13 +94,13 @@ label(d, 12, 46, "on both sides (Mirror)")
 arrow(d, 110, 78, 172, 248)
 pics.append(p)
 
-# 2 DECKS: building on deck +1, deck 0 shaded under it.
+# 2 DECKS: building on DECK +1, the CREW DECK shaded under it.
 p = cover(shot("van1.png"), (500, 100, 1100, 419))
 d = ImageDraw.Draw(p)
 ring(d, 193, 293, 26)
-label(d, 14, 14, "deck 0, shaded below")
+label(d, 14, 14, "CREW DECK below")
 arrow(d, 110, 46, 184, 262)
-label(d, 626, 14, "you build on deck +1", anchor="ra")
+label(d, 626, 14, "you build on DECK +1", anchor="ra")
 arrow(d, 500, 46, 412, 124)
 pics.append(p)
 

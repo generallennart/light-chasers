@@ -564,6 +564,7 @@ func _build() -> void:
 		rocks_root.name = "Rocks%d" % s.id
 		add_child(rocks_root)
 		_rock_roots.append(rocks_root)
+		CacheRack.add(s)
 		_build_rocks(s, rocks_root, headless)
 	phenomena.setup()
 	# Wormhole mouths (shown only while open).
@@ -601,7 +602,7 @@ func _build_rocks(s: Dictionary, root: Node3D, headless: bool) -> void:
 			"skin": rock_skin(r, kind) * Basis.from_scale(rock_body(r, kind))})
 		var node: Node3D = null
 		if not headless:
-			node = _rock_node(r, kind)
+			node = CacheRack.make(arena, world) if kind == "rack" else _rock_node(r, kind)
 			node.position = world
 			root.add_child(node)
 		arena.rock_nodes.append(node)
@@ -3275,6 +3276,10 @@ func _declutter_labels() -> void:
 			l.visible = false
 			l.set_meta("declutter_hidden", true)
 			continue
+		if l.has_meta("label_within") and cam.global_position.distance_to(l.global_position) > float(l.get_meta("label_within")):
+			l.visible = false
+			l.set_meta("declutter_hidden", true)
+			continue
 		# A far star's name only with Tab: beside "JUMP > Vasni" at the gate it
 		# sent newcomers flying to the star (vision, 24 Dec).
 		# Nor what kills on touch, for a gunner in a base under fire: it cannot
@@ -3458,13 +3463,15 @@ func _declutter_labels() -> void:
 		var on_disc := func(q: Rect2) -> bool: return discs.any(func(dr: Rect2) -> bool: return dr.size.x > 24.0 and disc_hits(dr, q))
 		var no_dot: bool = it[5] == null and hazard and not str(it[1].text).get_slice(" · ", 0) in DISC_NAMES and on_disc.call(Rect2(it[3] - Vector2(3, 3), Vector2(6, 6)))
 		# A plain name on a star's disc reads as that star's name: it hides
-		# until the disc is clear. Only a jump point steps aside instead.
-		if not hazard and not it[1].has_meta("compass") and not str(it[1].text).begins_with("JUMP") and it[1].text != "POINT OF NO RETURN" and on_disc.call(r0):
+		# until the disc is clear. A jump point steps aside instead, and a find
+		# (DERELICT, CACHE): it is told only from near, and you fly right at it.
+		if not hazard and not it[1].has_meta("compass") and not str(it[1].text).begins_with("JUMP") and it[1].text != "POINT OF NO RETURN" and not it[1].has_meta("label_within") and on_disc.call(r0):
 			it[1].visible = false
 			it[1].set_meta("declutter_hidden", true)
 			continue
 		var steps: Array = [Vector2.ZERO]
 		var plain_disc: bool = str(it[1].text).begins_with("JUMP") \
+			or it[1].has_meta("label_within") \
 			or it[1].has_meta("site")   # you often fly right at it: it steps off the aim ring; a gate never loses its name to another place in its direction (28 Dec)
 		if hazard or plain_disc or it[1].has_meta("steps_aside") or it[1].has_meta("label_tab"):   # (a landmark keeps its name when you aim at it, a far star when you ask with TAB)
 			# Nearest first: sideways, then up/down, then both (a crowded
@@ -3732,11 +3739,12 @@ func window_faults() -> Array:
 	return bad
 
 
-## Guard: labels drawn over a ship's name or LAST SEEN this frame.
-func name_faults() -> Array:
+## Guard: labels drawn over a ship's name or LAST SEEN this frame, or over the
+## places given.
+func name_faults(places := []) -> Array:
 	var f: Font = ThemeDB.fallback_font
 	var bad: Array = []
-	for w: Rect2 in arena.controller._split.names_now():
+	for w: Rect2 in arena.controller._split.names_now() if places.is_empty() else places:
 		for it in _flat_labels:
 			var tw := f.get_string_size(it[0], HORIZONTAL_ALIGNMENT_LEFT, -1, it[3]).x
 			if Rect2(it[1] + Vector2(-tw * 0.5 - 6.0, -it[3] * 0.6), Vector2(tw + 12.0, it[3] * 1.3)).intersects(w):

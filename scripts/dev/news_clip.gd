@@ -1107,11 +1107,21 @@ func _mates() -> void:
 	_say("they are shot at the gun")
 	arena.hurt_drone(van, gun, 999.0)
 	await _wait(3.0)
-	_say("one dies on their feet beside me")
-	arena.bay_drone_gone.rpc(van.ship_id, beside, true)
+	_say("a second one is hired")
+	van.crew_drones = 2
+	await _wait(1.5)
+	if van.house_drones.has(-2):
+		var on := BayDrones._minds(van)
+		var d2: Dictionary = van.house_drones[-2].duplicate()
+		d2.at = beside + Vector3(1.5, 0, 0)
+		BayDrones._put(van, -2, d2)
+		on.erase(-2)
+		await _wait(1.5)
+		_say("they die on their feet beside me")
+		BayDrones.hurt(arena, van, -2, 999.0, 0)
 	await _wait(3.0)
 	_say("a watch drone rolls by, ours")
-	var f := RoomArt.drone_figure(mine)
+	var f := WalkerArt.figure(mine, "watch")
 	van.interior.add_child(f)
 	for of: int in [mine, 1 - mine]:
 		if of != mine:
@@ -1122,8 +1132,9 @@ func _mates() -> void:
 			var dt := get_process_delta_time()
 			secs += dt
 			var was := f.position
-			f.position = beside + Vector3(lerpf(-4.0, 4.0, secs / 5.0), 0, 1.0)
+			f.position = beside + Vector3(lerpf(6.0, 1.5, secs / 5.0), 0, 1.0)
 			MateSound.rolls(van, f, {"at": f.position, "kind": "watch"}, was.distance_to(f.position), dt)
+			WalkerArt.pose(f, "walk", secs, secs * 1.6, dt, true)
 			await get_tree().process_frame
 		arena.crew[1].team = mine
 	f.queue_free()

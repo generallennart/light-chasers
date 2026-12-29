@@ -1308,7 +1308,7 @@ func _true_ways() -> String:
 			if over.pointed == null:
 				continue
 			seen += 1
-			stairs += int(over.job_said.contains("deck") or what == "battery" and over.pointed_part < 0)
+			stairs += int(over.job_said.contains("DECK") or what == "battery" and over.pointed_part < 0)
 			var reach := ShipInterior.reachable(_me, here)
 			var ok: bool = over._can_reach(_me, over.pointed_part, reach) if over.pointed_part >= 0 else reach.has(over.pointed)
 			if over.pointed.y != here.y or not ok:
@@ -1641,6 +1641,7 @@ func _ladders() -> String:
 		if not decks.has(goal):
 			continue
 		_foe.drones_down = PackedStringArray(arena.drone_seats(_foe).filter(func(q): return ShipInterior.tile_of(BotFix.spot(_foe, q)).y != goal))
+		_foe.drones_down.append_array(PackedStringArray(arena.drone_seats(_foe).slice(1)))   # an arrow leads only to the last one (vision, 29 Dec)
 		var up: bool = goal > deck
 		var foot: Array = ShipInterior.tiles(_foe).keys().filter(func(t): return t.y == deck and ShipInterior.has_ladder(_foe, t, 1 if up else -1))
 		if foot.is_empty():
@@ -1844,9 +1845,11 @@ func _hunted() -> String:
 	await _wait(0.4)
 	await _snap("enemy_cockpit")
 	var said := str(ctl.walk_info)
-	if bad == "" and (said.contains("CREW ABOARD") or not said.contains("take this ship") or not arena.capture_block(_foe, arena.crew[1].team).begins_with("ENEMY CREW ABOARD")):
+	if bad == "" and (said.contains("CREW ABOARD") or not said.contains("take this ship") or not arena.capture_block(_foe, arena.crew[1].team).begins_with("ENEMY WATCH DRONE")):
 		bad = "at an enemy cockpit with people aboard it says %s" % said
 	_foe.house_drones = {}
+	if bad == "" and not arena.capture_block(_foe, arena.crew[1].team).begins_with("NOT YET: somebody of theirs"):
+		bad = "no watch drone, people aboard, and the try is told '%s'" % arena.capture_block(_foe, arena.crew[1].team)
 	_foe.types[b] = was
 	arena.set_physics_process(true)
 	for k in 3:
