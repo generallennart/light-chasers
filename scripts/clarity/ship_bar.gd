@@ -878,7 +878,7 @@ func _why_off(i: int) -> String:
 		seat = ""   # an empty gun of ours says NO ONE by itself (_note_empty)
 	var there: bool = seat in bots or arena.seat_taken(_ship.ship_id, seat) if seat != "" else not bots.is_empty() or arena.crew_aboard_of(_ship) > 0
 	if there and SeatFirst.why_dark(_ship, i) != "":
-		return SeatFirst.why_dark(_ship, i)
+		return SeatFirst.OFF_BY + SeatFirst.why_dark(_ship, i)
 	if there and SeatFirst.taken(_ship, i) != "":
 		return SeatFirst.taken(_ship, i)
 	if there and _ship.lost_brain() >= 0:
@@ -998,7 +998,7 @@ func _note_empty(groups: Dictionary) -> void:
 			if SeatFirst.dark(_ship, g.seat):   # nor these: P keeps the points for the shields (HUD, 29 Dec)
 				g["dark"] = true
 				g.off = g.parts.filter(func(i): return _ship.hp[i] > 0.0 and not _ship.ghost[i]).size()
-				g.why = StaysOn.name_of(_ship)
+				g.why = SeatFirst.OFF_BY + StaysOn.name_of(_ship)
 				continue
 			g.off = g.zap
 			if g.zap == 0:

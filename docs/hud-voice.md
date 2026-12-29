@@ -40,8 +40,8 @@ Words: the pilot room is COCKPIT, BRIDGE or COMMAND DECK (Clarity.brain_word); "
 
 ## A gun a person sits at comes first, the shields pay only on GUNS FIRST (SeatFirst; vision, 29 Dec; `--no-seat-first`: as before)
 - The row at a gun, only when sitting down switches something off: `[F] MAN GUN 3 · switches off 2 PILOT GUNS`. The pilot's own guns are `PILOT GUNS`, as on the ship bar
-- A gun the shields leave nothing for, amber: `[F] MAN GUN 3 · stays off: SHIELDS FIRST, the pilot's P changes it` (P's choice by its name). On the ship bar it says `SHIELDS FIRST`, not `NO ONE`
-- Whoever sits there anyway: `GUNS OFF: SHIELDS FIRST`, on both bars
+- A gun the shields leave nothing for, amber: `[F] MAN GUN 3 · stays off: SHIELDS FIRST, the pilot's P changes it` (P's choice by its name). On the ship bar it says `OFF · SHIELDS FIRST`, not `NO ONE`
+- Whoever sits there anyway: `GUNS OFF · the pilot's P puts guns first` over the gun bar, under it the true cause as ever (`OFF: 12 systems, the COMMAND DECK is BROKEN`, `OFF: 3x Laser need 2 more crew aboard`); the ship bar's tile says `OFF · SHIELDS FIRST`, `OFF · BALANCED`
 - Everybody aboard, once, when it happens: `GUN 3 ON · 2 PILOT GUNS OFF to pay for it`; the dearest first, shields always by name
 - A part that stands still only for a seat, on the gun bar and the ship bar alike: `GUNS OFF: GUN 1 FIRST`, for several seats `MANNED GUNS FIRST`; once the seat is left, the reason behind it (`NO COMMAND DECK`, `TOO FEW CREW`)
 - The pilot's P names the shields it moves, each time, and nothing else: `GUNS FIRST · 5 SHIELDS OFF`, `SHIELDS FIRST · 5 SHIELDS ON`. When none moves, its own answer; only while pods pay for a seat `BOARDING, after the guns people sit at`
