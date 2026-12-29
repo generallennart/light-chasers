@@ -110,6 +110,10 @@ func _ready() -> void:
 		# A joining player builds the world once the host's settings say
 		# whether this is a galaxy match or a test fight.
 		Net.settings_changed.connect(func(_n): _build_for_mode(), CONNECT_ONE_SHOT)
+	var draw_line := DrawLine.new()   # two people on one drawing
+	draw_line.name = "DrawLine"
+	draw_line.arena = self
+	add_child(draw_line)
 	_ships_root = Node3D.new()
 	_ships_root.name = "Ships"
 	add_child(_ships_root)
@@ -261,6 +265,10 @@ func _ready() -> void:
 			var ss: Node = load("res://scripts/dev/seat_shots.gd").new()
 			ss.arena = self
 			add_child(ss)
+		if a.begins_with("--draw-lan="):
+			var dl: Node = load("res://scripts/dev/draw_lan_test.gd").new()
+			dl.arena = self
+			add_child(dl)
 		if a.begins_with("--carry-test="):
 			var ct: Node = load("res://scripts/dev/carry_test.gd").new()
 			ct.arena = self

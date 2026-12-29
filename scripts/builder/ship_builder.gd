@@ -339,6 +339,8 @@ var _ghost_box: CheckBox
 var _all_box: CheckBox
 var _layer_label: Label
 var _name_edit: LineEdit
+var _save_btn: Button
+var _delete_btn: Button
 var _class_badge: Label
 var _class_bar: ProgressBar
 var _crew_label: Label   # CREW NEEDED: 3
@@ -534,6 +536,10 @@ func _ready() -> void:
 			get_tree().quit()
 		elif a == "--builder-selftest":
 			_selftest()
+		elif a == "--draw-together-test":
+			var dt: Node = load("res://scripts/dev/draw_test.gd").new()
+			dt.b = self
+			add_child(dt)
 		elif a == "--builder-coldrun":
 			var cr: Node = load("res://scripts/builder/cold_run.gd").new()
 			cr.set_meta("builder", self)
@@ -1184,6 +1190,50 @@ func _restore(s: Array) -> void:
 	_rebuild()
 
 
+## The drawing as it stands at a shared table (DrawLine): the other's step comes
+## in, or mine is put right. No new entry for Undo, no word, no sound.
+func take_shared(d: Array) -> void:
+	cells = d[0]
+	_auto = d[1]
+	_suppressed = d[2]
+	doors = d[3]
+	_door_off = d[4]
+	_rebuild_owner()
+	_rebuild()
+
+
+## Another's ship comes onto my grid: name, paint and all. Mine only once saved.
+func take_ship(d: Dictionary) -> void:
+	_parts_mode()
+	_mid_swap = false
+	_last_put = null
+	_apply_design(d)
+	_undo.clear()
+	_redo.clear()
+	_focus()
+	_place_camera(true)
+	_unsaved_pick()
+	_empty_hand()
+	_rebuild()
+
+
+## The list goes back to the ship that is still on the grid.
+func pick_back() -> void:
+	var i := -1 if draw_along.guest() else DesignLib.names().find(design_name)
+	if i >= 0:
+		_load_pick.selected = i
+	else:
+		_unsaved_pick()
+
+
+var draw_along := DrawAlong.new(self)
+
+
+func _shared_line() -> DrawLine:
+	var l: DrawLine = in_match.arena.get_node_or_null("DrawLine") if in_match != null else null
+	return l if l != null and l.shared() and l.builder == self else null
+
+
 var edited_ms := -1000000   # the last real change (MatchBuilder tells the host)
 
 
@@ -1197,6 +1247,9 @@ func _snapshot() -> void:
 
 
 func _do_undo() -> void:
+	if _shared_line():
+		_shared_line().undo()
+		return
 	if _undo.is_empty():
 		return
 	_acts += 1
@@ -1205,6 +1258,9 @@ func _do_undo() -> void:
 
 
 func _do_redo() -> void:
+	if _shared_line():
+		_shared_line().undo(true)
+		return
 	if _redo.is_empty():
 		return
 	_acts += 1
@@ -2608,7 +2664,7 @@ func _boxed_after(p: Vector3i, sz: Vector3i, f: String) -> String:
 ## THE SKIN NEVER BOXES IN (vision 2026-12-19, cold run 1): an auto-skin
 ## cell between a room or system and the walkable ship turns corridor in the
 ## same step. Hand-placed armour stays armour (that keeps BOXED IN + Fix).
-var dig_all := false    # dev: the old way, every corridor tried (draw_test.gd on branch draw-together compares)
+var dig_all := false    # dev: the old way, every corridor tried (--draw-together-test compares)
 var _dig_depth := 3     # how far _open_skin digs a corridor (FitSpots looks nearer)
 var _skin_opened := 0   # skin cells opened into corridor by the last reskin
 var _skin_open_cells := {}
@@ -3082,6 +3138,8 @@ func _draw_side() -> void:
 	if _hover_ok and _hover.z >= g.z0 and _hover.z <= g.z1:
 		var x: float = g.left + (_hover.z - g.z0 + 0.5) * g.cw
 		sd.draw_line(Vector2(x, g.top - 2), Vector2(x, g.top + g.rows * _side_row), Color(1, 1, 1, 0.8), 1.5)
+	if _shared_line():
+		draw_along.draw_side(sd, _shared_line(), g, _side_row)
 	# Up / down buttons at the right.
 	var bx := sd.size.x - 34.0
 	for i in 2:
@@ -4056,6 +4114,7 @@ func _build_ui() -> void:
 	_name_edit.add_theme_font_size_override("font_size", 20)
 	_name_edit.text_changed.connect(func(t): _do_op({"op": "name", "name": t}); _place_decals(); _refresh_info())
 	rbox.add_child(_name_edit)
+	draw_along.build_row(rbox)
 	var crow := HBoxContainer.new()
 	rbox.add_child(crow)
 	_class_badge = Label.new()
@@ -4253,10 +4312,10 @@ func _build_ui() -> void:
 		_ask_unsaved("Load %s" % n, func():
 			_load(n)
 			_empty_hand()))
-	_button(bbox, "Save", _save)
+	_save_btn = _button(bbox, "Save", _save_pressed)
 	_button(bbox, "Copy code", _copy_code)
 	_button(bbox, "Paste code", _paste_code)
-	_button(bbox, "Delete", _delete)
+	_delete_btn = _button(bbox, "Delete", _delete)
 	_status = Label.new()
 	_status.clip_text = false
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -4469,11 +4528,12 @@ func _draw_was(key: String) -> void:
 	b.draw_rect(Rect2(x - 1.0, -2.0, 2.0, b.size.y + 4.0), Color.WHITE)
 
 
-func _button(row: Node, text: String, cb: Callable) -> void:
+func _button(row: Node, text: String, cb: Callable) -> Button:
 	var b := Button.new()
 	b.text = text
 	b.pressed.connect(cb)
 	row.add_child(b)
+	return b
 
 
 func _set_category(i: int) -> void:
@@ -5413,6 +5473,26 @@ func _cell_rect(p: Vector3i, sz := Vector3i.ONE) -> Rect2:
 	return Rect2(o + (Vector2(p.x, p.z) - Vector2(0.5, 0.5)) * _ed_cs, Vector2(sz.x, sz.z) * _ed_cs)
 
 
+## Do parts of the ship or a mark's words lie where these lines at the foot of the
+## grid stand? Then the hints step aside.
+func _foot_taken(font: Font, lines: Array, top: float, foot: float) -> bool:
+	if _ed_cs < 2.0:   # no room for a grid (a game without a window)
+		return false
+	var wide := 0.0
+	for l: String in lines:
+		wide = maxf(wide, font.get_string_size(l, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x)
+	var r := Rect2(6, top, wide + 8, foot - top)
+	if Marks.last_tags.values().any(func(t): return r.intersects(t)):
+		return true
+	var a := ((r.position - _ed_origin()) / _ed_cs + Vector2(0.5, 0.5)).floor()
+	var z := ((r.end - _ed_origin()) / _ed_cs + Vector2(0.5, 0.5)).floor()
+	for x in range(int(a.x), int(z.x) + 1):
+		for y in range(int(a.y), int(z.y) + 1):
+			if _owner.has(Vector3i(x, layer, y)):
+				return true
+	return false
+
+
 var _draw_us := 0
 
 
@@ -5644,6 +5724,8 @@ func _draw_editor_now() -> void:
 		ed.draw_rect(rr, OK_COLOR if _ed_drag == 4 else BAD_COLOR, false, 2.0)
 	if not _hover_fine:
 		fit_spots.draw(ed)
+	if _shared_line():
+		draw_along.draw(ed, _shared_line())
 	_draw_front_plate()
 	var way := _bay_gate()
 	if not way.is_empty():
@@ -5677,11 +5759,16 @@ func _draw_editor_now() -> void:
 		RangeLine.draw(ed, gun, _built_types())
 	if fit_spots.say() != "":
 		lines = [fit_spots.say()]
-	for li in (lines.size() if gun == "" and not (_hover_ok and _card_docked) else 0):
+	var foot := gun == "" and not (_hover_ok and _card_docked)
+	var taken := foot and _foot_taken(font, lines, ed.size.y - 30 - 14 * lines.size(), ed.size.y - 6)
+	if taken and fit_spots.say() != "":   # an answer, not a hint: it stays, on a plate
+		ed.draw_rect(Rect2(6, ed.size.y - 42, font.get_string_size(lines[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 8, 16), Color(0.02, 0.03, 0.05, 0.93))
+	for li in (lines.size() if foot and (not taken or fit_spots.say() != "") else 0):
 		ed.draw_string(font, Vector2(10, ed.size.y - 30 - 14 * (lines.size() - 1 - li)), lines[li], HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1, 1, 1, 0.4 if fit_spots.say() == "" else 0.95))
 	# Deck label.
-	if gun == "" and not (_hover_ok and _card_docked):
-		ed.draw_string(font, Vector2(10, ed.size.y - 12), "DECK %d%s   %d x %d m per cell" % [layer, "  (crew deck)" if layer == 0 else "", DesignLib.CELL_M, DesignLib.CELL_M], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.55, 0.75, 1.0, 0.7))
+	if foot and not taken:
+		var deck := "DECK %d%s   %d x %d m per cell" % [layer, "  (crew deck)" if layer == 0 else "", DesignLib.CELL_M, DesignLib.CELL_M]
+		ed.draw_string(font, Vector2(10, ed.size.y - 12), deck, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.55, 0.75, 1.0, 0.7))
 	# Neighbour decks key, top right: what the ghosts are (hidden under the
 	# Build School card).
 	if _hover_y() > 0.0:
@@ -6820,7 +6907,7 @@ func _clone_line(d: Dictionary) -> String:
 func _unsaved_pick() -> void:
 	if _load_pick:
 		_load_pick.select(-1)
-		_load_pick.text = "%s (new)" % design_name
+		_load_pick.text = design_name if draw_along.guest() else "%s (new)" % design_name
 		_load_pick.custom_minimum_size.x = maxf(170.0, ThemeDB.fallback_font.get_string_size(_load_pick.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 48.0)
 
 
@@ -6849,7 +6936,12 @@ func _mark_saved() -> void:
 
 
 ## Runs `then` now when nothing would be lost, else asks first.
-func _ask_unsaved(what: String, then: Callable) -> void:
+func _ask_unsaved(what: String, then: Callable, asked := false) -> void:
+	var line := _shared_line()
+	if line != null and not asked:
+		# A guest loses nothing: the ship goes on with its owner.
+		draw_along.ask(line, what, _ask_unsaved.bind(what, then, true) if line.owner_id == line.me() else then)
+		return
 	if not _is_unsaved():
 		then.call()
 		return
@@ -6877,11 +6969,7 @@ func _unsaved_answer(a: String) -> void:
 		return
 	if a == "cancel" or (a == "save" and not _save()):
 		# The list goes back to the ship you are still building.
-		var i := DesignLib.names().find(design_name)
-		if i >= 0:
-			_load_pick.selected = i
-		else:
-			_unsaved_pick()
+		pick_back()
 		if a == "cancel":
 			_say("Still building %s." % design_name)
 		return
@@ -6933,6 +7021,13 @@ func _new() -> void:
 	_set_layer(0)
 	_mark_saved()
 	_say("New ship: a cockpit, a power core, a thruster and a hatch. Build around them%s." % ("; the skin follows" if auto_skin else ". Skin is off (K)"))
+
+
+func _save_pressed() -> void:
+	if draw_along.guest():
+		draw_along.save_copy()
+	else:
+		_save()
 
 
 func _save() -> bool:
@@ -6989,6 +7084,9 @@ var _delete_what := ""
 
 ## Asks first: a saved ship is somebody's evening (hand play 2026-12-23).
 func _delete() -> void:
+	if draw_along.guest():   # the name could be one of my own ships too
+		_no(draw_along.not_mine("delete it"))
+		return
 	if DesignLib.is_preset(design_name):
 		_no("Presets can't be deleted.")
 		return
@@ -7249,6 +7347,14 @@ func match_change(n: String) -> void:
 		_empty_hand())
 
 
+## DRAW ALONG in the yard: a teammate's ship onto my grid, mine is asked for first.
+func match_join(owner_id: int) -> void:
+	var line := DrawLine.of(in_match.arena)
+	_ask_unsaved("Draw along with %s" % line._name(owner_id), func():
+		line.leave()
+		line.join(owner_id, self))
+
+
 ## PRINT over a match: save, then order it from your own base's yard.
 func _print(anyway := false) -> void:
 	if in_match.arena.economy == null:
@@ -7260,12 +7366,18 @@ func _print(anyway := false) -> void:
 		_issues = _merge_twins(_storage_fix(_name_skin(AsDesigned.split(ck.issues, _from)[0])))
 		_ask_fly(stops)
 		return
-	if not _as_it_is() and not _save():
-		return
+	var n := design_name
+	if draw_along.guest() and not _as_it_is():
+		n = draw_along.save_copy()
+		if n == "":
+			return
+	elif not _as_it_is():
+		if not _save():
+			return
+		n = design_name
 	# "Ordered" only once the yard has said so: a client's order travels, and
 	# the yard may turn it down.
 	var econ = in_match.arena.economy
-	var n := design_name
 	var code := DesignLib.to_code(_design())
 	_say("%s: the yard is asked." % n)
 	econ.view.answered.connect(func(done: bool, why: String):
@@ -7273,6 +7385,8 @@ func _print(anyway := false) -> void:
 			_ordered = code
 			_show_price()
 			_say("%s is ordered: the line at the top says when it is ready." % n)
+			if _shared_line():
+				_shared_line().ordered()
 		else:
 			_say(why if why != "" else "The yard did not take the order."), CONNECT_ONE_SHOT)
 	econ.ask_print(n)
@@ -9831,7 +9945,7 @@ func _draw_fit_offer(ed: Control, font: Font) -> void:
 		var r := _cell_rect(Vector3i(q.x, layer, q.z))
 		box = r if box.size == Vector2.ZERO else box.merge(r)
 	var view := Rect2(0, 0, ed.size.x, ed.size.y - 66.0)
-	if view.encloses(box):
+	if view.size.y <= 0.0 or view.encloses(box):
 		return
 	var txt := "SHIP PAST THE EDGE     click or HOME: fit the view"
 	var w := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 20.0

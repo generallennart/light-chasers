@@ -219,7 +219,10 @@ func _draw() -> void:
 	var rules = econ().arena.get("match_rules")
 	var dark: Array = rules.dark_lines(int(me.team)) if rules else []
 	PageWarn.page(get_global_rect(), Rect2(global_position + Vector2(150, 13), Vector2(W - 282.0 - 160.0, 26)))
-	if not PageWarn.on() and dark.is_empty():
+	var along: Array = DrawLine.of(econ().arena).to_join() if DrawAlong.on() and MatchBuilder.of(econ().arena).refusal() == "" else []
+	if not PageWarn.on() and dark.is_empty() and not along.is_empty():
+		_draw_along(along)
+	elif not PageWarn.on() and dark.is_empty():
 		_t(Vector2(150, 30), PURPOSE, DIM, 13)
 	elif not PageWarn.on():
 		_t(Vector2(150, 30), str(dark[0]), Color(1, 0.8, 0.6), 18)
@@ -916,6 +919,25 @@ func _draw_detail(r: Rect2, team: int) -> void:
 		var nn := selected
 		_hits.append([b, func(): _press_print(nn)])
 	_design_button(Rect2(b.position.x, b.position.y - 32, b.size.x, 25), "CHANGE THIS SHIP", MatchBuilder.of(econ().arena).refusal() == "", selected)
+
+
+## A teammate is drawing: one line left of DESIGN A SHIP, where the page's own
+## sentence stands else. A second drawing takes the line below.
+func _draw_along(list: Array) -> void:
+	for k in mini(list.size(), 2):
+		var o: Array = list[k]
+		var b := Rect2(W - 282 - 122, 14 + k * 26, 112, 24)
+		var who: String = DrawAlong.names(o[2])
+		var says := "%s %s drawing " % [who, "is" if o[2].size() == 1 else "are"]
+		var from := 150.0 if k == 0 else 330.0
+		var x := b.position.x - 10.0
+		x -= _font.get_string_size(says + o[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+		_t(Vector2(maxf(from, x), 30 + k * 26), _cut(says + o[1], b.position.x - 10.0 - from), TEXT, 13)
+		_button(b, "DRAW ALONG", func():
+			var mb := MatchBuilder.of(econ().arena)
+			if mb.open("") == "":
+				visible = false
+				mb.builder.match_join(o[0]))
 
 
 ## Opens the builder over the match: `change` = the ship to start from. Grey
