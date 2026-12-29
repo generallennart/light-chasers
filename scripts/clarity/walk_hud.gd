@@ -1121,6 +1121,7 @@ func _air_plate(vs: Vector2, seated: bool) -> void:
 	air_drawn = []
 	air_small = false
 	leaving = false
+	takes_ship = false
 	no_way = false
 	going_round = false
 	nobody = false
@@ -1309,6 +1310,7 @@ func _safe_words() -> String:
 	return what + " · air returns, this room is safe"
 
 
+var takes_ship := false   # the plate sends you to a ship: no arrow leads elsewhere
 const CURE_SPARE := 3.0   # s to spare on the way to the repair that brings the air back
 
 func _woke_plate(vs: Vector2) -> void:
@@ -1327,6 +1329,7 @@ func _woke_plate(vs: Vector2) -> void:
 		var fits: bool = not mend.is_empty() and controller._crew_overlay._fit_for(on, mend[2]) and controller._crew_overlay.cure_secs(on, controller._walk_pos, mend) < last - CURE_SPARE
 		var ship_out: String = arena.economy.rejoin_hint(int(controller.my().team)) if not fits and Outpost.is_base(on) and arena.economy else ""
 		if ship_out.begins_with("take") or ship_out.begins_with("join"):   # a ship has air
+			takes_ship = true
 			var cause := "the reactor is " + ("gone" if mend.is_empty() else "broken") if why.ends_with("has no power") else "no room has air"
 			act = ["Y", cause + ": " + ship_out.get_slice(" (", 0).get_slice(" or ", 0)]
 		elif why.begins_with(NO_AIR_MADE) or mend.is_empty():

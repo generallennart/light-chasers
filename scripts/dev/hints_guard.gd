@@ -8567,6 +8567,8 @@ func _wakes_home() -> String:
 			out = "awake at home without air, %s: the plate says %s" % [what, said]
 		if out == "" and led.begins_with("AIR") != (what == "hole"):
 			out = "awake at home without air, %s: the arrow says '%s'" % [what, led]
+		if out == "" and said[1][0] == "Y" and led != "":
+			out = "awake at home, %s: the plate sends to a ship, the arrow says '%s'" % [what, led]
 		if out == "" and (said[1][0] == "Y") != (what in ["lost", "hurt", "too_long"]):
 			out = "awake at home, no room with air, %s: the order is %s" % [what, said[1]]
 		b.ghost[i] = 0

@@ -582,7 +582,7 @@ func _systems(s: Node, cam: Camera3D, me: Dictionary) -> void:
 	# ship bar still shows all of it. With a load in your arms it leads where
 	# that goes, unless your own room burns or a boarder is in it.
 	troubles_said = []
-	if not stunned and not _refuge_arrow(s, cam, pulse) and not _round_arrow(s, cam, pulse):   # who can't move is sent nowhere
+	if not stunned and not (controller.walk_hud != null and controller.walk_hud.takes_ship) and not _refuge_arrow(s, cam, pulse) and not _round_arrow(s, cam, pulse):   # who can't move is sent nowhere
 		var troubles := _trouble_arrows(s, cam, pulse, reach, best >= 0 or PodSight.on) if s.team == me.get("team", -1) else 0
 		if troubles > 0:
 			pass
