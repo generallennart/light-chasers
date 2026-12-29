@@ -248,6 +248,7 @@ static func step(s: Node, delta: float, arena: Node) -> void:
 	Saws.step(s, delta, arena)
 	Grinder.step(s, delta, arena)
 	_step_tractor(s, delta, arena)
+	_step_held(s)
 	_step_hook(s, delta, arena)
 	_step_array(s, delta, arena)
 	pack_ion(s)
@@ -1114,6 +1115,7 @@ static func _tractor_grab(s: Node, i: int, dir: Vector3, w: Dictionary, arena: N
 	var hit := _first_ship_on_ray(s, muzzle, dir, w.range, arena)
 	var best := ""
 	var best_d := INF
+	s.tractor_time = Defs.TRACTOR_HOLD
 	if not hit.is_empty():
 		best = "ship:%d" % hit[0].ship_id
 		best_d = muzzle.distance_to(hit[1])
@@ -1140,14 +1142,23 @@ static func _tractor_grab(s: Node, i: int, dir: Vector3, w: Dictionary, arena: N
 		var tgt = arena.ships.get(s.target_id)
 		if tgt and tgt.alive and arena.same_space(s, tgt) and tgt.global_position.distance_to(muzzle) <= w.range:
 			best = "ship:%d" % tgt.ship_id
+	if best.begins_with("ship:"):
+		var o: Node = arena.ships[int(best.get_slice(":", 1))]
+		var wait := beam_refused(s, o)
+		if wait > 0.0:
+			_label_to_seat(arena, s, ControlLinks.gun_seat(s, i, s.control_guns), "TRACTOR: just held, cannot catch it for %d s" % ceili(wait))
+			return false
+		if _hold_counts(s, o, arena):
+			if Defs.game_time() - o.beam_last > Defs.TRACTOR_REST:
+				o.beam_held = 0.0   # long left alone: a new hold is a whole one
+			s.tractor_time = Defs.TRACTOR_CATCH - o.beam_held
 	if best == "":
 		# Only to the person who pressed: a bot's failed try, over and over,
 		# kept this line on the pilot's screen (QA r18b, 40 s).
-		_label_to_seat(arena, s, ControlLinks.gun_seat(s, i, s.control_guns), "TRACTOR: nothing in reach (%d m)" % int(w.range))
+		_press_empty(arena, _label_to_seat(arena, s, ControlLinks.gun_seat(s, i, s.control_guns), "TRACTOR: nothing in reach (%d m)" % int(w.range)))
 		return false
 	s.tractor_on = best
 	s.tractor_mod = i
-	s.tractor_time = Defs.TRACTOR_HOLD
 	arena.log_event("tractor", {"ship": s.display_name(), "grab": best})
 	return true
 
@@ -1189,6 +1200,22 @@ static func _step_tractor(s: Node, delta: float, arena: Node) -> void:
 	# A boosting target strains the beam: it lets go sooner (never refused).
 	if not end.is_empty() and end[2] != null:
 		s.tractor_time -= delta * maxf(0.0, boost_pull(end[2]) / hold_force(s) - 1.0) * Defs.TRACTOR_STRAIN
+	var held: Node = end[2] if not end.is_empty() else null
+	if held and _hold_counts(s, held, arena):
+		# One clock for all beams on it, kept by the held ship: neither letting go
+		# and catching it again nor a second frigate makes the hold longer.
+		if held.beam_rest > 0.0:
+			s.tractor_on = ""
+			return
+		s.tractor_time = minf(s.tractor_time, Defs.TRACTOR_CATCH - held.beam_held)   # somebody came aboard a ship in tow
+		held.beam_held = maxf(held.beam_held, Defs.TRACTOR_CATCH - s.tractor_time)
+		held.beam_last = Defs.game_time()
+		held.hold_left = snappedf(maxf(0.1, Defs.TRACTOR_CATCH - held.beam_held), 0.1)
+		if s.tractor_time <= 0.0:
+			held.beam_held = 0.0
+			held.beam_rest = Defs.TRACTOR_REST
+			held.beam_free = Defs.game_time() + Defs.TRACTOR_REST
+			arena.log_event("tractor_rest", {"ship": held.display_name()})
 	var w: Dictionary = Defs.WEAPONS.tractor
 	if end.is_empty() or i < 0 or s.hp[i] <= 0.0 or not s.is_online(i) or s.tractor_time <= 0.0 \
 			or s.global_position.distance_to(end[0]) > w.range * 1.25 + (60.0 if trap != "" else 0.0) or not s.has_power():
@@ -1240,6 +1267,25 @@ static func _step_tractor(s: Node, delta: float, arena: Node) -> void:
 			clock = 0.1
 			arena.sys_fx.rpc(Fx.ROCK_MOVE, [k2, arena.rocks[k2][0]])
 		s.set_meta("rock_sync", clock)
+
+
+## Whether this hold runs on the held ship's clock: an enemy's beam on a ship with
+## somebody aboard. A friend's tow and an empty ship to be taken home do not count.
+static func _hold_counts(s: Node, o: Node, arena: Node) -> bool:
+	return o.team != s.team and (arena.crew_aboard_of(o) > 0 or not arena.drone_seats(o).is_empty())
+
+
+## Host: the held ship's two clocks for every screen (hold_left, beam_rest).
+static func _step_held(s: Node) -> void:
+	if s.hold_left > 0.0 and Defs.game_time() - s.beam_last > 0.1:
+		s.hold_left = 0.0
+	if s.beam_rest > 0.0:
+		s.beam_rest = maxf(0.0, ceilf((s.beam_free - Defs.game_time()) * 10.0) / 10.0)
+
+
+## Seconds in which ship s's tractor cannot catch o, because o sat out a whole hold; 0: it can.
+static func beam_refused(s: Node, o: Node) -> float:
+	return o.beam_rest if o != null and o.team != s.team else 0.0
 
 
 # --- Grapple hook ------------------------------------------------------------------------
@@ -1336,11 +1382,13 @@ static func hook_bite_point(o: Node, k: int, a: Vector3) -> Vector3:
 
 ## Why this ship can't boost right now, or "". A hook or tractor does NOT
 ## stop a boost (vision 2026-12-16): the ship strains against it and may
-## tear free. Docked, cruising and a charging jump do.
+## tear free. Docked, cruising and a charging gate jump do. An emergency jump does not
+## (vision, 29 Dec): a Ranger made 9.6 m/s while it charged and the Vanguard behind it
+## 9.3 with its boost, so speed, a small ship's one gift, was gone just then.
 static func boost_blocked(s: Node, arena: Node) -> String:
 	if s.cruise:
 		return "not while cruising"
-	if s.jump_charge > 0.0:
+	if s.jump_charge > 0.0 and s.jump_kind != 2:
 		return "not while a jump charges"
 	for d in arena.get("docks") if arena.get("docks") != null else []:
 		if int(d.get("a", -1)) == s.ship_id or int(d.get("b", -1)) == s.ship_id:
@@ -2621,7 +2669,7 @@ static func _step_emergency_press(s: Node, inp: Dictionary, arena: Node) -> void
 	s.jump_note = ""
 	arena.log_event("emergency_jump_charge", {"ship": s.display_name(), "team": s.team, "to": s.jump_target})
 	if arena.has_method("_warn_team"):
-		arena._warn_team(s.team, "EMERGENCY JUMP", "charging %d s. A hit on the jump drive, a tractor or a docking spike stops it" % int(emergency_secs(s, arena)))
+		arena._warn_team(s.team, "EMERGENCY JUMP", "charging %d s. A hit on the jump drive or a tractor stops it" % int(emergency_secs(s, arena)))
 
 
 ## Host, each tick while an emergency charge runs: false = it did not
@@ -2641,7 +2689,8 @@ static func _step_emergency_charge(s: Node, arena: Node) -> bool:
 		s.jump_charge = 0.0
 		s.remove_meta("jump_emergency")
 		s.remove_meta("ej_drive_hp")
-		s.jump_note = "Emergency jump lost: " + lost
+		s.jump_note = JumpPlate.LOST + lost
+		s.set_meta("jump_stopped", [Defs.game_time(), lost])   # the crew's line tells the others (CrewLine)
 		arena.log_event("emergency_jump_lost", {"ship": s.display_name(), "why": lost})
 		return false
 	if stunned(s, "helm"):
@@ -3050,6 +3099,13 @@ static func _label_to_seat(arena: Node, s: Node, seat: String, text: String) -> 
 			else:
 				arena.sys_fx.rpc_id(peer, Fx.NOTICE, [text])
 	return told
+
+
+## A tractor pressed at nothing, or at a ship it cannot catch: the dry click of a refused
+## shot, for those who pressed (vision, 29 Dec).
+static func _press_empty(arena: Node, told: Array) -> void:
+	for peer: int in told:
+		arena.press_heard(peer, arena.EMPTY)
 
 
 # --- Client visuals -------------------------------------------------------------------------

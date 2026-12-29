@@ -441,13 +441,19 @@ static func _world_name(kind: String) -> String:
 
 
 func kind_name(kind: String) -> String:
-	return "ROCK" if kind == "belt" else PhenomenaArt.region_name(kind, str(recipe().systems[index].type))
+	return "ROCK" if kind == "belt" else PhenomenaArt.region_name(seen_kind(kind), str(recipe().systems[index].type))
+
+
+## Dust laid under a carbon star, or in a shed shell, is soot (GalaxyGen._dust_to_soot).
+func seen_kind(kind: String) -> String:
+	return "soot" if kind == "dust" and Gen.is_soot(s) else kind
 
 
 func kind_does(kind: String) -> String:
 	match kind:
 		"nebula_emission": return "Nobody sees past %d m." % roundi(Phenomena.EMISSION_SIGHT)
 		"nebula_dark": return "Nobody sees past %d m." % roundi(Phenomena.DARK_SIGHT)
+		"dust" when Gen.is_soot(s): return "Slow, harmless. Nobody sees past %d m." % roundi(Phenomena.SOOT_SIGHT)
 	return str(DO.get(kind, ""))
 
 
@@ -961,7 +967,7 @@ func _band(u: Array, lo: float, hi: float) -> PackedVector2Array:
 
 func _draw_region(k: int) -> void:
 	var sh: Dictionary = shapes[k]
-	var col: Color = Hud.CLOUD_MAP_COL.get(str(sh.kind), Color.WHITE)
+	var col: Color = Hud.CLOUD_MAP_COL.get(seen_kind(str(sh.kind)), Color.WHITE)
 	var lo := maxf(float(sh.r) - float(sh.w), 0.01)
 	var hi := float(sh.r) + float(sh.w)
 	var mine: bool = held == ["region", k]
@@ -1127,7 +1133,7 @@ func _draw_map() -> void:
 		name_boxes.append(_name_beside(n[0], n[1], n[2], taken))
 		taken.append(name_boxes[-1])
 	for k in shapes.size():
-		taken.append(_words(_free_name_spot(shapes[k], title(["region", k]), taken), title(["region", k]), 13, Color(Hud.CLOUD_MAP_COL.get(str(shapes[k].kind), Color.WHITE)).lightened(0.45)))
+		taken.append(_words(_free_name_spot(shapes[k], title(["region", k]), taken), title(["region", k]), 13, Color(Hud.CLOUD_MAP_COL.get(seen_kind(str(shapes[k].kind)), Color.WHITE)).lightened(0.45)))
 		name_boxes.append(taken[-1])
 	if not held.is_empty() and held[0] == "region":
 		var hs := handles(held[1])
@@ -1164,7 +1170,7 @@ func _draw_carried(u: float) -> void:
 		var sh := _carried_shape()
 		for run in Gen.shape_runs(sh):
 			var pts := _band(run, maxf(float(sh.r) - float(sh.w), 0.01), float(sh.r) + float(sh.w))
-			map.draw_colored_polygon(pts, Color(Hud.CLOUD_MAP_COL[sh.kind], 0.35))
+			map.draw_colored_polygon(pts, Color(Hud.CLOUD_MAP_COL[seen_kind(str(sh.kind))], 0.35))
 			pts.append(pts[0])
 			map.draw_polyline(pts, Color.WHITE, 1.5, true)
 	else:

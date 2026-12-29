@@ -740,11 +740,13 @@ static func class_score(pc: Vector2i) -> float:
 	return CLASS_POWER_WEIGHT * pc.x + CLASS_CP_WEIGHT * pc.y
 
 
+## What is only planned counts too: a ship is what it was drawn as, whatever
+## stands of it (vision, 29 Dec: half a Redoubt was a "Corvette Redoubt").
 static func class_of(cells: Array) -> String:
 	# Bases are ships without thrusters (economy: a dock makes it a base).
 	if cells.any(func(c): return c[0] == "dock") and not cells.any(func(c): return Defs.family(c[0]) == "thruster"):
 		return "Base"
-	return class_for(power_command(cells))
+	return class_for(power_command(cells.map(func(c): return c.slice(0, 7))))
 
 
 ## Indices of the parts that hang together, face to face, with the ship's
@@ -2115,7 +2117,7 @@ const PART_NAMES := {"hull": "Hull (corridor)", "armor": "Armour", "spikes": "Sp
 	"jump": "Jump drive S", "jump_l": "Jump drive L", "probe2": "Hacking probes II", "ward": "Bomb ward", "drones": "Mending drone", "drones_watch": "Watch drone", "drones_guard": "Guard drone", "drones_fight": "Fighting drone",
 	"reactor_l": "Reactor L", "thruster_l": "Thruster L", "shield_l": "Shield L",
 	"core_s": "Power core", "thruster_s": "Small thruster (2-way)", "wedge": "Armour wedge", "nose": "Armour nose", "storage_l": "Storage block (2x2)",
-	"laser_lite": "Cheap laser", "laser_rapid": "Rapid laser", "laser_m": "Heavy laser M", "laser_heavy": "Slow roof laser", "laser_base": "Outpost laser", "laser_l": "Laser lance L",
+	"laser_lite": "Cheap laser", "laser_rapid": "Rapid laser", "laser_m": "Heavy laser M", "laser_heavy": "Roof laser", "laser_base": "Outpost laser", "laser_l": "Laser lance L",
 	"cannon_lite": "Cheap cannon", "cannon_m": "Cannon M", "cannon_l": "Deck cannon L",
 	"rocket_lite": "Cheap rockets", "rocket_m": "Missile rack M", "rocket_l": "Heavy missile L", "pd_l": "Flak M", "refinery": "Refinery", "fabricator": "Fabricator", "dock": "Dock", "yard": "Ship yard", "lookout": "Lookout", "gun_desk": "Gun control"}
 

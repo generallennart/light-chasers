@@ -1965,6 +1965,12 @@ func _looks_guard() -> void:
 
 
 func _run() -> void:
+	if "--only-runner" in OS.get_cmdline_user_args():
+		await _runner_drive()
+		return
+	if "--only-rest" in OS.get_cmdline_user_args():
+		await _tractor_rest()
+		return
 	await _looks_guard()
 	# --- Ion on hull: part switched off, comes back.
 	var pr := await _pair("Ionizer", "Ranger")
@@ -2449,6 +2455,9 @@ func _run() -> void:
 	for sync in a.find_children("*", "MultiplayerSynchronizer", true, false):
 		told = told or (sync as MultiplayerSynchronizer).replication_config.has_property(NodePath(".:tractor_push"))
 	_check(a.tractor_push and told, "a pushing tractor says so to everybody")
+
+	await _tractor_rest()
+	await _runner_drive()
 
 	# --- Grapple hook: bites a tile, holds a runner, lets go when that tile breaks.
 	pr = await _pair("HookTest", "Ranger", 90.0)
@@ -3196,3 +3205,86 @@ func _staff_go_on(tile: Vector3i) -> void:
 		s.queue_free()
 		arena.ships.erase(s.ship_id)
 	arena.crew = keep
+
+
+## A bot after a runner points at the charging jump drive only where a shot meets it.
+func _runner_drive() -> void:
+	await _clear()
+	var hunter := _spawn(0, "Vanguard", Vector3(0, 400, 0), 0.0)
+	var d: Dictionary = (load("res://scripts/match/match_rules.gd") as GDScript).with_jump_drive(DesignLib.get_design("Ranger"))
+	var runner := _spawn_design(1, "Ranger", d, Vector3(0, 400, -200), 0.0)   # its stern to the hunter
+	await _frames(2)
+	var kinds := []
+	for way in [[0.0, 0.0], [0.0, 0.4], [PI, 0.4], [0.0, 0.4]]:   # turned to, how far its jump is
+		runner.global_basis = Basis(Vector3.UP, way[0])
+		runner.jump_charge = way[1]
+		BotBrain._stop_runner(hunter, runner)
+		kinds.append(Defs.family(runner.types[hunter.target_module]) if hunter.target_module >= 0 else "-")
+	runner.jump_charge = 0.0
+	_check(kinds == ["thruster", "jump", "thruster", "jump"], "a bot shoots at a runner's thrusters, and at its charging jump drive only from where it can hit it (%s)" % [kinds])
+
+
+## Caught is not lost (vision, 29 Dec): after a whole hold no enemy tractor takes that
+## ship for Defs.TRACTOR_REST; a hold it flew out of starts no rest; two frigates, or
+## one that lets go and catches again, hold no longer than one beam.
+func _tractor_rest() -> void:
+	var pr: Array = await _pair("Vanguard", "Ranger", 150.0)
+	var a: Node = pr[0]
+	var b: Node = pr[1]
+	var c: Node = _spawn(0, "Vanguard", b.global_position + Vector3(140, 0, 0), 0.0)
+	await _frames(3)
+	for s: Node in [a, b, c]:
+		s.set_meta("test_helm", {"move": Vector3.ZERO, "turn": Vector3.ZERO})
+	var grab := func(s: Node) -> bool:
+		s.target_id = b.ship_id
+		for i in s.hp.size():
+			s.hp[i] = s.max_hp[i]
+		for i in b.hp.size():
+			b.hp[i] = b.max_hp[i]
+		if s.tractor_on != "":
+			return true
+		return ShipSystems._tractor_grab(s, _find(s, "tractor"), (b.global_position - s.global_position).normalized(), Defs.WEAPONS.tractor, arena)
+	var secs := func(who: Array, n: float) -> Array:   # [s held, longest hold in one go, most beam_rest seen]
+		var on := 0
+		var run := 0
+		var longest := 0
+		var rest := 0.0
+		for f in int(n * 60.0):
+			for s in who:
+				grab.call(s)
+			await _frames(1)
+			var h: bool = ShipSystems.held_by(b, arena) != ""
+			on += int(h)
+			run = run + 1 if h else 0
+			longest = maxi(longest, run)
+			rest = maxf(rest, b.beam_rest)
+		return [on / 60.0, longest / 60.0, rest]
+	# An empty ship may be towed home as long as it takes.
+	var r: Array = await secs.call([a], 14.0)
+	_check(r[0] > 13.0 and r[2] == 0.0, "a ship with nobody aboard has no rest: it can be towed home (%.1f s)" % r[0])
+	a.tractor_on = ""
+	_occupy(b, "helm")
+	# Flown out of reach after 2 s: no rest, it can be caught again at once, for what is left.
+	r = await secs.call([a], 2.0)
+	_check(absf(b.hold_left - (Defs.TRACTOR_CATCH - 2.0)) < 0.5, "a held ship knows how long the hold still lasts (%.1f s after 2)" % b.hold_left)
+	var at: Vector3 = b.global_position
+	b.global_position = a.global_position + (at - a.global_position).normalized() * 600.0
+	await _frames(20)
+	_check(a.tractor_on == "" and b.beam_rest == 0.0 and b.hold_left == 0.0, "flying out of a tractor's reach starts no rest (%.1f)" % b.beam_rest)
+	b.global_position = at
+	r = await secs.call([a, c], 12.0)
+	_check(absf(r[0] - (Defs.TRACTOR_CATCH - 2.0)) < 0.5 and r[2] > 29.0, "caught again it is held only for what is left, also by two frigates (%.1f s, rest %.1f)" % [r[0], r[2]])
+	# Nobody takes it inside the 30 s; a friend's tow may.
+	_check(not grab.call(a) and not grab.call(c) and ShipSystems.beam_refused(a, b) > 15.0, "after a whole hold no enemy tractor takes the ship (%.1f s left)" % b.beam_rest)
+	c.team = b.team
+	_check(grab.call(c), "a friend's tractor may tow it all the same")
+	c.tractor_on = ""
+	c.team = a.team
+	r = await secs.call([a, c], b.beam_rest - 0.5)
+	_check(r[0] == 0.0, "nobody holds it for the whole of the 30 s (%.1f s held)" % r[0])
+	r = await secs.call([a], 12.0)
+	_check(absf(r[0] - Defs.TRACTOR_CATCH) < 0.5 and r[1] < Defs.TRACTOR_CATCH + 0.3, "after the rest it can be caught again, for one hold (%.1f s)" % r[0])
+	# Every screen reads both clocks, and a ship changed at the dock keeps them.
+	var cfg: Array = b.find_children("*", "MultiplayerSynchronizer", true, false)
+	_check(cfg.any(func(y): return y.replication_config.has_property(NodePath(".:hold_left")) and y.replication_config.has_property(NodePath(".:beam_rest"))) and "beam_rest" in Refit.SAME, "both clocks go to every screen")
+	a.tractor_on = ""

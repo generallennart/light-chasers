@@ -294,6 +294,8 @@ func _collect() -> void:
 			continue
 		if s.ghost[i] and not (s.has_method("part_gone") and s.part_gone(i)):
 			continue   # planned, never built
+		if s.raising.has(i) and RefitYard.unmade(s, i):
+			continue   # the yard is at it: no row in red for what nobody broke
 		if BayDrones.shelved(t):
 			continue   # a room and no more: nothing to do or lose there
 		var key := _group_key(i)
@@ -875,6 +877,10 @@ func _why_off(i: int) -> String:
 	if _ship.team == controller.my().get("team", -1):
 		seat = ""   # an empty gun of ours says NO ONE by itself (_note_empty)
 	var there: bool = seat in bots or arena.seat_taken(_ship.ship_id, seat) if seat != "" else not bots.is_empty() or arena.crew_aboard_of(_ship) > 0
+	if there and SeatFirst.why_dark(_ship, i) != "":
+		return SeatFirst.why_dark(_ship, i)
+	if there and SeatFirst.taken(_ship, i) != "":
+		return SeatFirst.taken(_ship, i)
 	if there and _ship.lost_brain() >= 0:
 		return "NO " + ShipInterior.module_label(_ship.types[_ship.lost_brain()])   # no crew can stand in for it
 	return HelmLines.short_of(_ship, i) if there else "NO CREW"
@@ -928,7 +934,7 @@ func _trouble_word(g: Dictionary) -> String:
 		return g.why
 	if g.zap > 0:
 		return g.why   # one of several: the row adds how many
-	if g.off > 0 and (g.why in ["TOO FEW CREW", "NO COMMAND"] or g.why == "NO PILOT" and not Clarity.docked_now):
+	if g.off > 0 and (g.why in ["TOO FEW CREW", "NO COMMAND"] or SeatFirst.is_reason(g.why) or g.why == "NO PILOT" and not Clarity.docked_now):
 		return g.why   # some of them: the row says how many
 	if int(g.get("probes", 0)) > 0:
 		return "PROBE"   # it works now, and goes off again until somebody tears it off
@@ -989,6 +995,11 @@ func _note_empty(groups: Dictionary) -> void:
 			g["empty"] = true
 			if g.why == "NO COMMAND":
 				continue   # hands would not help the guns that are off
+			if SeatFirst.dark(_ship, g.seat):   # nor these: P keeps the points for the shields (HUD, 29 Dec)
+				g["dark"] = true
+				g.off = g.parts.filter(func(i): return _ship.hp[i] > 0.0 and not _ship.ghost[i]).size()
+				g.why = StaysOn.name_of(_ship)
+				continue
 			g.off = g.zap
 			if g.zap == 0:
 				g.why = ""
@@ -1090,7 +1101,7 @@ func _row_tag(g: Dictionary) -> String:
 		return ""   # nobody's seat is empty for nothing: line 2 says who flies, and it is no person
 	if g.key == "control" and not g.get("gunroom", true):
 		return ""   # the small one fires no guns: the ship fights without anybody in it
-	return "NO ONE" if g.has("seat") else ""
+	return "NO ONE" if g.has("seat") and not g.has("dark") else ""
 
 
 func _badge(g: Dictionary) -> String:
@@ -2026,7 +2037,7 @@ func _draw_sys(r: Rect2, g: Dictionary, hot: bool, pulse: float, foreign := fals
 			word = "%d of %d LOST" % [g.gone, n]
 		elif word == "PROBE":
 			word = Keybinds.fmt("PROBE: hold {fix}")
-		elif word in ["TOO FEW CREW", "NO PILOT", "NO COMMAND"] and g.off > 0 and g.off < n - g.broken - g.gone:
+		elif (word in ["TOO FEW CREW", "NO PILOT", "NO COMMAND"] or SeatFirst.is_reason(word)) and g.off > 0 and g.off < n - g.broken - g.gone:
 			word = "%d of %d OFF" % [g.off, n]
 		elif word in ["OFF", "HACKED"]:
 			word = off_row(word, g.zap, n, g.off_s, g.off_by)
@@ -2641,6 +2652,8 @@ func _sys_lines(g: Dictionary) -> Array:
 		var brain: int = _ship.lost_brain() if _ship.helm_manned else -1
 		if brain >= 0:
 			cure = "the %s is %s" % [ShipInterior.module_label(_ship.types[brain]), "LOST" if _ship.part_gone(brain) else "BROKEN"]
+		if g.parts.any(func(i): return SeatFirst.taken(_ship, i) == g.why):
+			cure = "somebody sits at a gun, that one comes first"
 		var rest: int = g.off - (g.zap if g.off_s > 0 else 0)
 		if g.off_s > 0 and g.why == "HACKED":
 			out.append(["%sHACKED for %d s, again and again until the probe is off" % ["%d of %d " % [g.zap, n] if n > 1 else "", g.off_s], WARN])
@@ -2659,6 +2672,8 @@ func _sys_lines(g: Dictionary) -> Array:
 			out.append([ww, OK if ww.contains("READY") else WARN])
 	if g.has("bay") and g.gone < n:
 		out.append_array(_bay_lines(g))
+	if g.key == "helm" and _ship.cp_needed() > 0 and _ship.team == controller.my().get("team", -1):
+		out.append(["Short of crew: %s (the pilot's P changes it)" % StaysOn.name_of(_ship), PALE])
 	if g.state <= 1 and g.off == 0:
 		if g.has("bay") and (g.word != "" or g.pips.all(func(p): return p >= 0.6)):
 			return out

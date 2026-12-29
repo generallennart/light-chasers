@@ -10,7 +10,7 @@ extends RefCounted
 
 ## Comes from the drawing: setup() makes it, nothing goes over.
 const DRAWN := ["ship_id", "design", "types", "cells", "seat_of", "sizes", "cell_owner", "total_cells",
-	"facing_of", "zone_of", "max_hp", "shield_max", "store_max", "feed_of", "store_touch", "shield_mods", "radius"]
+	"facing_of", "zone_of", "max_hp", "shield_max", "store_max", "feed_of", "store_touch", "shield_mods", "radius", "door_set"]
 ## Nodes, what is kept to save work, and numbers packed for the network again
 ## every tick: the new ship makes its own.
 const OWN := ["interior", "arena_node", "_meshes", "_mats", "_outline", "_ink", "_tag", "_view_team", "_barrels",
@@ -25,13 +25,13 @@ const EACH_PART := ["ghost", "hp", "cooldown", "store", "online", "charges", "hi
 	"_worn", "ruin", "lost", "ruin_shown"]
 ## {part: value}
 const PART_KEYS := ["feed_t", "thrift", "worn", "seal_left", "shots_saved", "house_drones", "drone_rack", "boost_t", "boost_cd",
-	"_wind_t", "lost_at", "broke_at", "arm_raised"]
+	"_wind_t", "lost_at", "broke_at", "arm_raised", "raising"]
 ## The number of one part, -1 = none.
 const ONE_PART := ["tractor_mod", "hook_mod", "array_mod", "doors_part", "seed_part"]
 ## One number for every shield, in the order of shield_mods.
 const EACH_SHIELD := ["shield_arc_hp", "_arc_delay"]
 ## {tile or door: value}: gone with the tile.
-const TILES := ["fires", "breaches", "air", "doors", "locked_doors", "air_eaters", "air_low", "sealed", "door_work", "door_set"]
+const TILES := ["fires", "breaches", "air", "doors", "locked_doors", "air_eaters", "air_low", "sealed", "door_work"]
 ## Goes over as it is.
 const SAME := ["team", "system", "design_name", "shield_hp", "alive", "wreck", "aim_gun1", "aim_gun2", "aim_gun3", "aim_gun4",
 	"aim_control", "control_guns", "target_id", "bots_left", "target_module", "reactor_store", "cp_mode",
@@ -40,7 +40,7 @@ const SAME := ["team", "system", "design_name", "shield_hp", "alive", "wreck", "
 	"jump_charge", "jump_target", "jump_note", "jump_kind", "cruise", "loading_in", "fwd_accel", "cruise_state", "cruise_cap",
 	"_cruise_excess", "normal_top", "own_top", "boosting", "shift_boost", "boost_rest", "hook_strain", "shield_heat",
 	"shield_heat_arc", "_heat_acc", "_heat_rate", "stowed", "cloak", "cloak_t", "cloak_seen", "cloak_by", "cloak_lock", "cloak_last",
-	"saws", "tractor_on", "hook_on", "hook_len", "reeling", "tractor_push", "tractor_time", "array_on", "array_heat", "array_locked",
+	"saws", "tractor_on", "hook_on", "hook_len", "reeling", "tractor_push", "tractor_time", "hold_left", "beam_rest", "beam_held", "beam_last", "beam_free", "array_on", "array_heat", "array_locked",
 	"array_end", "last_hit", "last_fired", "battle_left", "_jump_seen", "_det_seen", "wind", "doors_t", "doors_bow", "seed_t",
 	"charges_off", "charge_hold", "velocity", "ang_velocity", "_last_volley", "seat_part", "_queued", "inputs", "name_no",
 	"net_p", "net_q", "net_dirty", "_prev_pos", "_carry", "hold_range", "hold_set", "helm_mode", "helm_face", "_free_roll",
@@ -77,7 +77,7 @@ static func swap(arena: Node, id: int, design: Dictionary) -> Node:
 
 ## Every peer: what the ship is, for the one that takes its place.
 static func keep(ship: Node) -> Dictionary:
-	var was := {"cells": ship.cells, "types": ship.types, "sizes": ship.sizes, "shield_mods": ship.shield_mods,
+	var was := {"cells": ship.cells, "types": ship.types, "sizes": ship.sizes, "shield_mods": ship.shield_mods, "door_set": ship.door_set,
 		"xf": ship.transform, "metas": {}, "marks": ship.design.cells.map(func(c): return c.size() > 7 and c[7])}
 	for list: Array in [EACH_PART, PART_KEYS, ONE_PART, EACH_SHIELD, TILES, SAME]:
 		for v: String in list:
@@ -133,7 +133,18 @@ static func give(ship: Node, was: Dictionary) -> void:
 				now[b] = was[v][a]
 		ship.set(v, now)
 	for v: String in TILES:
-		ship.set(v, _tiles_of(was[v], ship, to, v == "sealed", v in ["doors", "door_set"]))
+		ship.set(v, _tiles_of(was[v], ship, to, v == "sealed"))
+	# The doors are those of the new drawing (QA, 29 Dec: the old ones went over and
+	# walled the new rooms in). Open, broken or locked stays with a door that is still there.
+	var shut: Dictionary = preload("res://scripts/interior/interior.gd").default_doors(ship)
+	for k in shut:
+		shut[k] = was.doors.get(k, shut[k])
+	ship.doors = shut
+	for v: String in ["locked_doors", "door_work"]:
+		var now: Dictionary = ship.get(v)
+		for k in now.keys():
+			if not shut.has(k):
+				now.erase(k)
 
 
 static func _parts_of(d: Dictionary, to: Dictionary) -> Dictionary:
@@ -144,8 +155,7 @@ static func _parts_of(d: Dictionary, to: Dictionary) -> Dictionary:
 	return out
 
 
-## Doors as well: new ones the drawing brings stay what the new ship made them.
-static func _tiles_of(d: Dictionary, ship: Node, to: Dictionary, parts: bool, _doors: bool) -> Dictionary:
+static func _tiles_of(d: Dictionary, ship: Node, to: Dictionary, parts: bool) -> Dictionary:
 	var out := {}
 	for k in d:
 		var at: Vector3i = k if k is Vector3i else Vector3i(k.x, k.y, k.z)

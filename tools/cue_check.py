@@ -122,6 +122,11 @@ CUES += ["vault_shut"]
 # A player's step beside you (a crewmate's is the same boots, softer: no pair).
 TOGETHER += [("player_step", b) for b in ("ui_volley_ready", "mine_tick", "charge_tick", "door_bolt", "hand_shot", "hand_hit", "seat_knock", "drone_turn", "drone_roll_loop", "step_in", "step_out", "sp_star_begins", "ui_lock")]
 CUES += ["player_step"]
+# v0.24: old rooms lifted off at the dock, a shell in the roof gun again, a tractor that lets go.
+TOGETHER += [("yard_lift", b) for b in ("yard_done", "dock_in", "dock_out", "hit_hull", "part_destroyed", "break_hull", "door_broken", "plate_bolt", "vault_shut", "works_again", "ship_ram", "rock_crash", "base_blow", "shell_home", "ship_ready")]
+TOGETHER += [("shell_home", b) for b in ("dry_click", "gun_mount", "load_switch", "man_station", "ui_volley_ready", "cell_ready", "door_bolt", "hit_hull", "warhead_load", "seat_knock", "boost_ready", "ui_lock", "tractor_free", "vault_shut")]
+TOGETHER += [("tractor_free", b) for b in ("tractor_grab", "jump_lost", "jump_tick", "jump_go", "hook_bite", "hook_tear", "shield_back", "shield_down", "ui_lock", "lock_off", "hit_hull", "hit_shield", "hit_laser", "part_destroyed", "closing", "alert_end", "low_energy", "boost_ready", "boost_burst", "cruise_engage", "spike_snap", "power_off")]
+CUES += ["yard_lift", "shell_home", "tractor_free"]
 # A crewmate's request is no refused press, no enemies closing, no knock for your station and no alarm.
 TOGETHER += [("crew_call", b) for b in ("build_invalid", "closing", "seat_knock", "alert_end", "alert_breach", "alert_fire", "alert_reactor", "low_energy", "low_air", "alarm_hit_on_you", "ping", "sonar_ping", "ui_lock", "ui_volley_ready", "man_station", "dry_click", "mine_tick", "beam_tick", "door_bolt", "hand_shot")]
 CUES += ["crew_call"]
@@ -129,6 +134,10 @@ CUES += ["crew_call"]
 TOGETHER += [("sp_star_turns", b) for b in ("strange_take", "strange_near", "sp_quake", "sp_flare", "sp_thunder", "sp_broken_crack", "core_crack", "hit_hull", "hull_wave", "reactor_blast", "explosion_large", "base_blow", "ship_bell", "break_hull")]
 TOGETHER += [("sp_star_begins", b) for b in ("sp_star_turns", "strange_take", "strange_near", "sp_broken_crack", "core_crack", "hit_hull", "hand_shot", "hand_hit", "breach_hit", "shield_down", "crystal_open", "ui_lock", "mine_tick", "charge_tick", "footstep_metal")]
 CUES += ["sp_star_turns", "sp_star_begins", "sp_ash_loop"]
+# A sleeping star that wakes is no danger, no match end, no horn, no strange matter; its count is no engine and no charge.
+TOGETHER += [("sp_wake_swell", b) for b in ("match_win", "match_lost", "sp_star_turns", "sp_star_begins", "strange_take", "strange_near", "sp_flare", "sp_warn_rise", "blast_rise", "ship_bell", "hull_wave")]   # (not its own count: that runs into it)
+TOGETHER += [("sp_wake_count", b) for b in ("sp_warn_rise", "blast_rise", "strange_near", "sp_infall_pressure", "match_win")]
+CUES += ["sp_wake_swell", "sp_wake_count"]
 # The ash front hides you and hurts nobody: it is no grit, no shield running down, no air leaving and no fire.
 TOGETHER += [("sp_ash_loop", b) for b in ("sp_dust_loop", "shield_drain_loop", "breach_loop", "airless_loop", "fire_loop", "extinguish_loop", "sp_field_loop", "flight_low_loop", "saw_free_loop")]
 TOGETHER += [("view_moves", b) for b in ("man_station", "ui_lock", "dry_click", "ui_volley_ready", "charge_tick", "beam_tick", "ping", "cannon_fire_s", "laser_fire_s")]

@@ -334,7 +334,9 @@ func _fall_once() -> void:
 	if tut.sheet_shots != "":
 		_photo = true
 		await tut._sheet_shot(tut.act, tut.step_i, {"id": "back", "sheet": 0.0, "sheet_keep": ["notice"],
-			"sheet_pre": func(): await until(func(): return ctl().notice_now().contains("back in the vault"), 8.0),
+			"sheet_pre": func():
+				await until(func(): return ctl().notice_now().contains("back in the vault"), 8.0)
+				await wait(1.5),   # until the eye is out of the hull it died in
 			"sheet_out": func(): return [_news_box()]})
 		_photo = false
 	await until(func(): return _theirs() == "home", 3.0)
@@ -398,7 +400,7 @@ func steps() -> Array:
 			"skip": func(): arena.request_seat(_own_base().ship_id, "crew"),
 			"hint": "It is the button at the top right of the yard.",
 			"solve": _solve_walk_in, "limit": 40.0},
-		{"id": "own", "sheet": 0.0, "sheet_keep": ["keys"], "sheet_pre": func(): await until(func(): return _grab_frac() > 0.5, 40.0), "sheet_out": func(): return [_shot_box(_me_at(_own_base()), 0.0)],
+		{"id": "own", "sheet": 0.0, "sheet_keep": ["keys"], "sheet_pre": func(): await until(func(): return _grab_frac() > 0.5, 40.0), "sheet_out": func(): return [_shot_box(_me_at(_own_base()), 12.0)],
 			"text": "Walk to **your vault** and hold {USE} for 5 s.",
 			"check": _own_taken,
 			"skip": func():

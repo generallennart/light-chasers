@@ -44,6 +44,8 @@ func _stage(what: String, at: Callable, limit: float) -> void:
 
 
 func _go() -> void:
+	while get_tree().paused or LoadingScreen.active != null:   # its camera visits other systems
+		await get_tree().process_frame
 	await _wait(4.0)
 	var me := multiplayer.get_unique_id()
 	var ship: Node = arena.ships[arena.crew[me].ship]

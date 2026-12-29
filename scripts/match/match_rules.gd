@@ -3156,6 +3156,13 @@ func _bench_mend(s: Node, amount: float) -> void:
 		s.heal_module(worst, amount, s.team)
 
 
+## Guns a raider still has; a lost ship has none, but -1 tells it from a disarmed one.
+func _bench_guns(s: Node) -> int:
+	if s == null or not is_instance_valid(s) or not s.alive:
+		return -1
+	return range(s.types.size()).filter(func(k): return s.hp[k] > 0.0 and Defs.family(s.types[k]) in ["laser", "cannon", "rocket"]).size()
+
+
 func run_vault_bench(spec: String) -> void:
 	# Game time, not wall time (like the match soak): run with --fixed-fps 20.
 	Engine.physics_ticks_per_second = 60 if "--vault-60" in OS.get_cmdline_user_args() else 20
@@ -3254,6 +3261,12 @@ func run_vault_bench(spec: String) -> void:
 			hover = Vector3(0, sin(deg_to_rad(hv[1])), cos(deg_to_rad(hv[1]))) * hv[0]
 			if hv.size() == 3:   # X:Y:Z, metres in the base's own directions (right, up, behind)
 				hover = Vector3(hv[0], hv[1], hv[2])
+	# --vault-hand: somebody sits at the roof guns and marks the raiders' guns. Told of every raid: the guns each
+	# raider has a minute after the first shot, and its hull once the roof guns are silent.
+	if "--vault-hand" in OS.get_cmdline_user_args():
+		b0.set_meta("bench_hand", true)
+	var minute_said := false
+	var silent_said := false
 	var last_log := 0.0
 	var notes := []   # when the human's ship lost something that matters
 	var aimed := {}   # what the base's crew declared as its target
@@ -3275,6 +3288,14 @@ func run_vault_bench(spec: String) -> void:
 			if "--vault-mend" in OS.get_cmdline_user_args():   # somebody aboard each mends, seven tenths of the time
 				for id in ids:
 					_bench_mend(arena.ships.get(id), Defs.REPAIR_RATE * 0.7 / Engine.physics_ticks_per_second)
+			if is_instance_valid(b0) and b0.has_meta("bench_hand"):   # and marks guns, where the game lets anybody
+				var foe = arena.ships.get(b0.target_id)
+				if foe != null and foe.alive and not BattleStations.no_part(b0, foe):
+					var its: Array = range(foe.types.size()).filter(func(k): return foe.hp[k] > 0.0 and Defs.family(foe.types[k]) in ["laser", "cannon", "rocket"])
+					if not its.is_empty() and not b0.target_module in its:
+						b0.target_module = its[0]
+						b0.set_meta("staff_ship", b0.target_id)
+						b0.remove_meta("staff_call")
 			if guard:
 				guard.step(clock - t0, 1.0 / Engine.physics_ticks_per_second)
 			if hover.length() > 0.0:   # held like a pilot who found the spot: nose to the vault
@@ -3338,6 +3359,12 @@ func run_vault_bench(spec: String) -> void:
 			notes.append("VAULT at hull %d%%" % (roundi(human.health_fraction() * 100) if human and is_instance_valid(human) else -1))
 		if _bench_first < 0.0 and is_instance_valid(b0) and (b0.health_fraction() < 0.999 or _shields_hit(b0)):
 			_bench_first = clock
+		if not minute_said and _bench_first >= 0.0 and clock - _bench_first >= 60.0:
+			minute_said = true
+			print("VAULT BENCH after a minute, guns left: ", " ".join(ids.map(func(id): return str(_bench_guns(arena.ships.get(id))))))
+		if not silent_said and is_instance_valid(b0) and not range(b0.types.size()).any(func(k): return b0.types[k] == BattleStations.GUN and b0.hp[k] > 0.0):
+			silent_said = true
+			print("VAULT BENCH roof guns silent at %.0f s, raiders' hull: %s" % [clock - t0, " ".join(ids.map(func(id): return "%.1f" % (arena.ships[id].health_fraction() * 100.0 if arena.ships.has(id) and arena.ships[id].alive else 0.0)))])
 		if base_at < 0.0 and (not is_instance_valid(b0) or not b0.alive):
 			base_at = clock - t0
 		var alive := 0
@@ -5043,14 +5070,14 @@ func run_bots_rebuild_test() -> void:
 	var st = econ.store()
 	econ.set_materials(b, {})
 	var rooms: Array = st.zones(b)
-	for k in range(3, rooms.size()):
+	for k in range(4, rooms.size()):   # Ferrite needs two of them, ore and Volatiles one each
 		for i in rooms[k].modules:
 			b.set_module_hp(i, 0.0)
 	st.put(b, Items.ore("ferrite"), 1.0)
 	st.put(b, "ferrite", 240.0)
 	st.put(b, "volatiles", 5000.0)
 	print("bots rebuild: shot up, %s, room for %d Ferrite" % [econ.team_refined(0), int(st.room_for(b, "ferrite"))])
-	if not await _bots_rebuild_orders("a shot-up Outpost"):
+	if not await _bots_rebuild_orders("a shot-up Outpost", 150.0):
 		return
 	# Shot up while it saves for a raid: both materials at the top of their rooms, the
 	# rest full of ore that nothing refines (map 8, 29 Dec: not a print for 33 minutes).
@@ -5067,6 +5094,23 @@ func run_bots_rebuild_test() -> void:
 	_saving[0] = {"lost": 2, "short": -1.0, "on": true}
 	print("bots rebuild: saving for a raid, %s, room for %d Ferrite, %d Volatiles" % [econ.team_refined(0), int(st.room_for(b, "ferrite")), int(st.room_for(b, "volatiles"))])
 	if not await _bots_rebuild_orders("saving up with a full store", 200.0):
+		return
+	# A team that has just paid for a ship is not stuck at once: its clock starts after the print.
+	var now: float = econ.time
+	var stuck := []
+	for step in [[0.0, true], [200.0, true], [205.0, false], [290.0, false], [300.0, false]]:   # s, a ship is being printed
+		econ.time = now + step[0]
+		econ.prints = econ.prints.filter(func(j): return j.team != 0)
+		if step[1]:
+			econ.prints.append({"team": 0, "free": false})
+		TeamBot._watch_stock(econ, 0)
+		stuck.append(TeamBot._stuck(econ, 0))
+	econ.time = now
+	econ.prints = econ.prints.filter(func(j): return j.team != 0)
+	if stuck != [false, false, false, false, true]:
+		print("bots rebuild: stuck too soon or never after a ship was paid for: %s" % [stuck])
+		print("BOTS REBUILD TEST FAILED")
+		get_tree().quit(1)
 		return
 	print("BOTS REBUILD TEST PASSED")
 	get_tree().quit(0)

@@ -810,36 +810,41 @@ static func ship_death(parent: Node, ship: Node3D, sound := true, own := false, 
 	return chain + 2.0 + stakes
 
 
+const BURNT := Color(0.36, 0.345, 0.33)
+const PLATE := preload("res://assets/textures/materials/metal_grime.png")
+
 ## Something that broke off a ship burns (weapons' WreckChunk): a flying
-## shard (salvage = false) turns to hot char that cools, sheds embers and
+## shard (salvage = false) turns to hot burnt metal that cools, sheds embers and
 ## trails smoke for a few seconds; a drifting salvage section keeps its own
 ## look, scorched darker, with a short smoke trail from the torn side.
 ## Cheap: shared materials per call, puffs go through the SmokeField budget.
 static func burn_piece(root: Node3D, size := 2.0, salvage := false) -> void:
 	if _headless() or root == null or not root.is_inside_tree():
 		return
+	var over: StandardMaterial3D = null
 	var hot: StandardMaterial3D = null
-	var mats := []
 	if salvage:
-		var mul := StandardMaterial3D.new()
-		mul.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		mul.blend_mode = BaseMaterial3D.BLEND_MODE_MUL
-		mul.albedo_color = Color(0.62, 0.6, 0.58)
-		mats.append(mul)
+		over = StandardMaterial3D.new()
+		over.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		over.blend_mode = BaseMaterial3D.BLEND_MODE_MUL
+		over.albedo_color = Color(0.62, 0.6, 0.58)
 	else:
+		# Burnt metal, not coal: as dark as char it was a black box beside the
+		# lit hull. Its faces take the same light (vision, 29 Dec).
 		hot = char_material().duplicate() as StandardMaterial3D
 		hot.vertex_color_use_as_albedo = false
-		hot.albedo_color = Color(0.08, 0.072, 0.066)
+		hot.albedo_color = BURNT
+		hot.albedo_texture = PLATE
+		hot.uv1_triplanar = true
+		hot.uv1_scale = Vector3.ONE * 0.5
 		hot.emission = Color(1.0, 0.33, 0.07)
 		hot.emission_energy_multiplier = 0.35
-		root.create_tween().tween_property(hot, "emission_energy_multiplier", 0.03, 3.0).set_ease(Tween.EASE_OUT)
+		root.create_tween().tween_property(hot, "emission_energy_multiplier", 0.0, 3.0).set_ease(Tween.EASE_OUT)
 	for n in root.find_children("*", "GeometryInstance3D", true, false):
 		var g := n as GeometryInstance3D
-		if salvage:
-			g.material_overlay = mats[0]
-		else:
+		g.material_overlay = over
+		if hot:
 			g.material_override = hot
-			g.material_overlay = null
 	if Clarity.damage_fx and not salvage:
 		sparks(root.get_parent(), root.global_position, 10, 14.0 * U, 0.5, Vector3.ZERO, 180.0, 0.7)
 		var em := CPUParticles3D.new()

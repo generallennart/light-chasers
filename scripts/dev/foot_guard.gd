@@ -183,7 +183,7 @@ func _one_name() -> String:
 			chips[e.foe] = ctl.ship_bar.short_room(e.where)
 		if ctl.walk_hud.room_drawn != room or chips.get(false) != ctl.ship_bar.short_room(room) or chips.get(true) != chips.get(false):
 			bad = "one room has several names: header %s, chips %s, room %s" % [ctl.walk_hud.room_drawn, chips, room]
-		elif not room.get_slice(" ", room.get_slice_count(" ") - 1) in ShipInterior.PLACES:
+		elif not ShipInterior.is_place(room):
 			bad = "the header calls a room %s" % room
 	arena.crew.erase(RAIDER)
 	arena.avatar_pos.erase(RAIDER)
