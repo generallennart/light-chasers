@@ -58,11 +58,11 @@ static func ore_share(r: float) -> float:
 ## shows progress every few seconds and every pickup fits a hold. Capped at
 ## about MAX_CHUNKS per rock; barren rock keeps the plain 6 m lattice.
 const MAX_CHUNKS := 900.0
-static func chunk_size(r: float, amount: float = 0.0) -> float:
+static func chunk_size(r: float, amount: float = 0.0, per_piece := EconDefs.ORE_PER_CHUNK) -> float:
 	var vol := 4.19 * r * r * r
 	if amount <= 0.0:
 		return maxf(EconDefs.CHUNK, r / 6.0)
-	var total := maxf(1.0, amount / EconDefs.ORE_PER_CHUNK / ore_share(r))
+	var total := maxf(1.0, amount / per_piece / ore_share(r))
 	var c := pow(vol / total, 1.0 / 3.0)
 	c = maxf(c, pow(vol / MAX_CHUNKS, 1.0 / 3.0))
 	return clampf(c, 1.5, maxf(1.5, r))
@@ -86,7 +86,7 @@ func model(i: int) -> Dictionary:
 	var rare := Items.is_rare(info.material)
 	# Rare matter: chunks and cutting time of the Ferrite rock it replaces.
 	var worth: float = float(EconDefs.ore_info(info.material).value) / (EconDefs.RARE_ROCK_WORTH if rare else 1.0)
-	var c := chunk_size(r0, float(info.get("start", info.get("amount", 0.0))) * (worth if rare else 1.0) if minable(i) else 0.0)
+	var c := chunk_size(r0, float(info.get("start", info.get("amount", 0.0))) * (worth if rare else 1.0) if minable(i) else 0.0, EconDefs.RARE_PER_CHUNK if rare else EconDefs.ORE_PER_CHUNK)
 	var rng := RandomNumberGenerator.new()
 	var centre: Vector3 = arena.rocks[i][0]
 	rng.seed = hash(Vector3i(roundi(centre.x), roundi(centre.y), roundi(centre.z))) + i * 7919
@@ -345,12 +345,14 @@ func _break(i: int, j: int, by: Node = null) -> void:
 				var push: Vector3 = out * 2.5
 				if by != null:
 					push += (by.global_position - at).normalized() * 1.5
-				# Big rocks hold more per chunk: it breaks into several
-				# pickups of at most two squares each.
+				# It breaks into pickups of at most two squares each, all alike.
+				var share := n / ceilf(n / EconDefs.PIECE_PICKUP)
+				if Items.is_rare(info.material):
+					share = EconDefs.PIECE_PICKUP   # whole units
 				var left := n
 				var k := 0
 				while left > 0.01:
-					var part := minf(left, EconDefs.ORE_PER_CHUNK * 2.0)
+					var part := minf(left, share)
 					var jitter := Vector3(sin(k * 2.4), cos(k * 1.7), sin(k * 3.1)) * 0.8 * minf(k, 1)
 					econ.drift.spawn(EconDefs.rock_goods(info), part, at + jitter * m.c * 0.4, push + jitter, int(info.get("system", -1)))
 					left -= part
@@ -483,44 +485,56 @@ static func ore_mesh(material: String, lump := Color(0.42, 0.42, 0.42), split :=
 	# Vertex colour = shade: the lump stays rock-dark, the studs take the
 	# material's full colour and glow (see _mat).
 	var rare := Items.is_rare(material)
-	_append_shaded(st, chunk_mesh(), Transform3D.IDENTITY, lump.darkened(0.45) if rare else lump)
+	# The stone of an ore piece is darker than any rock and its studs are pale:
+	# one or the other stands out, on a bright rock and on a dark one.
+	_append_shaded(st, chunk_mesh(), Transform3D.IDENTITY, lump.darkened(0.65 if split else 0.45 if rare else 0.0))
 	var mesh := ArrayMesh.new()
 	if split:
 		st.generate_normals()
 		st.commit(mesh)
 		st = SurfaceTool.new()
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	st.set_smooth_group(0 if material == "volatiles" else -1)   # droplets stay round
+	st.set_smooth_group(-1)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 31
-	var stud: Mesh
-	match material:
-		"volatiles":
-			var sm := SphereMesh.new()
-			sm.radius = 0.24
-			sm.height = 0.52
-			sm.radial_segments = 6
-			sm.rings = 3
-			stud = sm
-		_:
-			var bm := BoxMesh.new()
-			bm.size = Vector3.ONE * 0.42
-			stud = bm
-	var many := 12
 	if rare:
-		stud = OreForms.of(material, true)   # the outline it has on the uncut rock
-		var faces: int = stud.surface_get_arrays(0)[Mesh.ARRAY_VERTEX].size() / 3
-		many = clampi(150 / faces, 5, 9)   # a cut rock has hundreds of pieces: Low counts the faces
-	for k in many:
-		var d := Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1)).normalized()
-		var tr := Transform3D(Basis.from_euler(Vector3(rng.randf() * TAU, rng.randf() * TAU, 0)), d * 0.76)   # half out of the stone
-		if rare:
-			tr = Transform3D(Basis(Quaternion(Vector3.UP, d)) * Basis(Vector3.UP, rng.randf() * TAU) * Basis.from_scale(Vector3.ONE * rng.randf_range(0.65, 0.9) * (1.0 + 0.04 * (9 - many))), d * 0.76)
-		_append_shaded(st, stud, tr, Color.WHITE)
+		var form: Mesh = OreForms.of(material, true)   # the outline it has on the uncut rock
+		var faces: int = form.surface_get_arrays(0)[Mesh.ARRAY_VERTEX].size() / 3
+		var many := clampi(150 / faces, 5, 9)   # a cut rock has hundreds of pieces: Low counts the faces
+		for k in many:
+			var d := Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1)).normalized()
+			_append_shaded(st, form, Transform3D(Basis(Quaternion(Vector3.UP, d)) * Basis(Vector3.UP, rng.randf() * TAU) * Basis.from_scale(Vector3.ONE * rng.randf_range(0.65, 0.9) * (1.0 + 0.04 * (9 - many))), d * 0.76), Color.WHITE)
+	else:
+		for k in STUDS:   # evenly round the piece
+			var y := 1.0 - (2.0 * k + 1.0) / STUDS
+			var d := Vector3(sqrt(1.0 - y * y) * cos(k * 2.4), y, sqrt(1.0 - y * y) * sin(k * 2.4))
+			_stud(st, Transform3D(Basis(Quaternion(Vector3.UP, d)) * Basis(Vector3.UP, rng.randf() * TAU), d * 1.1), 8 if material == "volatiles" else 4)
 	st.generate_normals()
 	st.commit(mesh)
 	_ore_meshes[key] = mesh
 	return mesh
+
+
+const STUDS := 7
+
+## What can be cut by hand carries these: studs with a pale top and dark sides, standing
+## out of the stone. Square for Ferrite, round for Volatiles, as their signs are.
+static func _stud(st: SurfaceTool, at: Transform3D, corners: int) -> void:
+	var low: Array = []
+	var top: Array = []
+	for k in corners:
+		var out := Vector3(cos(k * TAU / corners), 0.0, -sin(k * TAU / corners)) * (0.5 if corners == 4 else 0.42)
+		low.append(at * (out * 1.18 + Vector3.DOWN * 0.45))
+		top.append(at * out)
+	for k in corners:
+		var n := (k + 1) % corners
+		for v: Vector3 in [low[k], top[n], low[n], low[k], top[k], top[n]]:
+			st.set_color(Color(0.2, 0.2, 0.2))
+			st.add_vertex(v)
+		if k > 0 and n > 0:
+			for v: Vector3 in [top[0], top[n], top[k]]:
+				st.set_color(Color.WHITE)
+				st.add_vertex(v)
 
 
 static func _append_shaded(st: SurfaceTool, mesh: Mesh, tr: Transform3D, shade: Color) -> void:

@@ -41,6 +41,11 @@ func _ready() -> void:
 	add_child(names)
 
 
+## What the team's store is short of for the next ship that fights (NextShip).
+func next_ship(team: int) -> Dictionary:
+	return NextShip.told(snap, team)
+
+
 func arena() -> Node:
 	return econ.arena
 
@@ -130,6 +135,11 @@ static func stud_look(m: String, cut := false) -> Material:
 		rare.set_shader_parameter("glow", Vector3(c.r, c.g, c.b))
 		rare.set_shader_parameter("cut", 1.0 if cut else 0.0)
 		return rare
+	if cut:   # pale whatever its hue: an eye that sees no hue finds it on every rock
+		var stud := ShaderMaterial.new()
+		stud.shader = preload("res://assets/shaders/ore_stud.gdshader")
+		stud.set_shader_parameter("colour", EconDefs.ore_info(m).color)
+		return stud
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = EconDefs.ore_info(m).color.lightened(0.1)
 	mat.emission_enabled = true

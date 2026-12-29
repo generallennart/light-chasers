@@ -10,6 +10,7 @@ static var FILE := "user://seen.cfg"   # kept over versions: nothing of the vers
 const SECTION := "match"
 const KEY := "mined"
 const YARD := "First: ore. [Y] prints a miner."
+const FREE := "First: ore. [Y] take the miner at this dock."   # one stands at this dock with nobody at its helm: it costs nothing
 const AFTER := 1.0     # s the row must have been free: it does not flicker between two news
 const FADE := 0.2
 const FS := 20
@@ -70,13 +71,22 @@ func _mined(s: Node) -> bool:
 static func words(arena: Node, s: Node) -> String:
 	if s == null or not s.alive or arena.economy.is_base(s):
 		return ""
-	if range(s.types.size()).any(func(i: int) -> bool: return s.types[i] == "mining" and s.hp[i] > 0.0 and not s.ghost[i]):
+	if _mines(s):
 		var e: Array = arena.economy.view.snap.get("ships", {}).get(s.ship_id, [])
 		var off: bool = e.size() > 7 and bool(e[7])
 		# Its laser is on from the start, and N would switch it off: the key only when that helps.
 		return "First: ore. %s mines rocks within %d m%s" % ["[N]" if off else "Your laser", int(EconDefs.MINING_RANGE), " · [M] the map shows ore" if _on_map(arena, s) else "."]
 	var b = arena.economy.docked_base(s)
-	return YARD if b != null and b.count_alive("yard") > 0 else ""
+	if b == null:
+		return ""
+	if arena.ships.values().any(func(o: Node) -> bool: return o != s and o.alive and o.team == s.team and not arena.economy.is_base(o) \
+			and "helm" in o.seats() and not arena.seat_taken(o.ship_id, "helm") and _mines(o) and arena.economy.docked_base(o) == b):
+		return FREE
+	return YARD if b.count_alive("yard") > 0 else ""
+
+
+static func _mines(s: Node) -> bool:
+	return range(s.types.size()).any(func(i: int) -> bool: return s.types[i] == "mining" and s.hp[i] > 0.0 and not s.ghost[i])
 
 
 ## The system map has fields with ore in them: at home from the start, elsewhere once

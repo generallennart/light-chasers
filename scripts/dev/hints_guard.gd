@@ -224,6 +224,29 @@ func _first_ore() -> String:
 	if out == "" and line.said != "":
 		out = "no miner and no dock: '%s'" % line.said
 	place[0] = home
+	# Mining ships nobody flies: one at this dock costs nothing and is named first (economy, 29 Dec).
+	var idle: Array = arena.ships.values().filter(func(o: Node) -> bool: return o != _me and o.team == _me.team and FirstOre._mines(o))
+	var there := [base.global_position + Vector3(base.radius + 60.0, 0, 0)]
+	_hold = func() -> void:
+		_me.velocity = Vector3.ZERO
+		_me.ang_velocity = Vector3.ZERO
+		_me.global_transform = Transform3D(Basis.IDENTITY, place[0])
+		for k in idle.size():
+			if is_instance_valid(idle[k]):
+				idle[k].velocity = Vector3.ZERO
+				idle[k].global_position = there[0] + Vector3(90.0 * k, 0, 0)
+	got = await says.call("First: ore. [Y] take the miner at this dock.")
+	await _snap("first_ore_free")
+	if out == "" and got != "First: ore. [Y] take the miner at this dock.":
+		out = "a miner stands free at the dock: '%s' (%s)" % [got, idle.map(func(o: Node) -> Array: return [o.design.name, o.alive, o.seats(), arena.seat_taken(o.ship_id, "helm"), arena.economy.docked_base(o) == base, o.global_position.distance_to(base.global_position)])]
+	for k in idle.size():   # others sit down at their helms
+		arena.crew[900 + k] = {"team": _me.team, "ship": idle[k].ship_id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+	got = await says.call(yard)
+	for k in idle.size():
+		arena.crew.erase(900 + k)
+	if out == "" and got != yard:
+		out = "somebody flies the free miner, and it says '%s'" % got
+	there[0] = home + Vector3(0, 9000.0, 0)
 	got = await says.call(yard)
 	await _snap("first_ore_dock")
 	if out == "" and (got != yard or line.rect.size.x <= 0.0 or Clarity.hud_blocks.any(func(b: Rect2) -> bool: return b.intersects(line.rect))):
@@ -4367,13 +4390,17 @@ func _ship_ready() -> String:
 		if econ.ready_for.is_empty():
 			return "the Gleaner is never ready"
 		var id: int = econ.ready_for.keys()[0]
+		for _k in 300:   # the check before this one left a fight behind: until it is over the key is not offered
+			if Respawn.change(arena, me, arena.ships[id]).st != "walk":
+				break
+			await _wait(0.1)
 		for _k in 25:   # longer than a line without its ship may stand
 			await _wait(0.1)
 			if _ctl.plates.now.get("text", "") == line:
 				_ctl.plates.now.until = _ctl._plate_t + 60.0   # its time does not run out: only its reason may take it
 		await _snap("ready_" + way)
 		if out == "" and not _ctl.plates.holds(line):
-			out = "a finished ship says nothing in flight: %s" % [_ctl.plates.now]
+			out = "a finished ship says nothing in flight: %s %s" % [_ctl.plates.now, Respawn.change(arena, me, arena.ships[id])]
 		if way == "page":
 			page.open()
 			await _wait(1.0)
