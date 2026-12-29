@@ -1263,7 +1263,7 @@ func _gap(a: Node, b: Node) -> float:
 ## ahead. (They fly on in cruise and wait: 24 Dec two stood 75 km ahead of a
 ## thief at 2 m/s for half an hour.)
 func _takes_over(s: Node) -> Node:
-	if s.team >= teams or _has_person(s.team) or _person_aboard(s) or home_base(s.team) == null or engines_left(s) >= HANDOVER_ENGINES or _blocks(s) != null:
+	if s.team >= teams or _has_person(s.team) or _person_aboard(s) or home_base(s.team) == null or engines_left(s) >= HANDOVER_ENGINES or _blocks(s, not _nearest_fetches) != null:
 		return null
 	var best = null
 	var near := INF
@@ -2074,17 +2074,30 @@ func _raid_aim(s: Node, st: Dictionary) -> void:
 const FETCH_NEAR := 3000.0
 
 func _fetches(s: Node, st: Dictionary) -> bool:
-	var d: float = s.global_position.distance_to(st.dest)
-	if d > FETCH_NEAR or galaxy.ship_system(s) != int(st.sys):
+	if s.global_position.distance_to(st.dest) > FETCH_NEAR or galaxy.ship_system(s) != int(st.sys):
 		return false
+	var d := _core_run(s, st.dest)
 	for id in arena.ships:
 		var o = arena.ships[id]
 		if o != s and o.alive and o.team == s.team and not is_base(o) and not spares.has(id) and arena.same_system(o, s) \
 				and st_prev(o) == "fetch" and not arena.seat_taken(id, "helm"):
-			var od: float = o.global_position.distance_to(st.dest)
+			if o.global_position.distance_to(st.dest) > FETCH_NEAR:
+				continue
+			var od := _core_run(o, st.dest)
 			if od < d or (od == d and id < s.ship_id):
 				return false
 	return true
+
+
+## Seconds until this ship has the Core AWAY m from where it lies, with the engines it
+## has left. The nearest used to take it, whatever it flew: at 8 to 15 m/s the Outpost
+## shot off its engines in a minute, and only the quick ones got out (vision, 29 Dec).
+const AWAY := 1000.0
+static var _nearest_fetches := "--nearest-fetches" in OS.get_cmdline_user_args()   # dev: the old way
+
+func _core_run(s: Node, at: Vector3) -> float:
+	var d: float = s.global_position.distance_to(at)
+	return d if _nearest_fetches else (d + AWAY) / maxf(_forward_speed(s) * 6.0 / Defs.DAMPING, 0.1)
 
 
 func _bot_decide(s: Node) -> Dictionary:
@@ -2280,7 +2293,7 @@ func _escort_goal(s: Node, c: Node) -> Dictionary:
 	if way.get("goal", "") != "carry":
 		return st
 	# Who stops its cruise is shot at first: that is what an escort is for.
-	var foe := _blocks(c) if here == there else null
+	var foe := _blocks(c, not _nearest_fetches and _under_guns(c)) if here == there else null   # beside an Outpost a miner holds up nobody: it is the Outpost
 	if foe:
 		st.dest = foe.global_position
 		if s.target_id != foe.ship_id and not arena._has_human(s.ship_id):
@@ -2291,7 +2304,7 @@ func _escort_goal(s: Node, c: Node) -> Dictionary:
 	# crept after a carrier for eight minutes with their guns on the Outpost and
 	# one Dart at their heels (28 Dec). Out of the Outpost's reach it turns and
 	# fights it: at the same speed nobody shakes off anybody.
-	var pest := _blocks(s)
+	var pest := _blocks(s, not _nearest_fetches and _under_guns(s))
 	if pest and s.target_id != pest.ship_id and not arena._has_human(s.ship_id) and not _pest_free:
 		s.target_id = pest.ship_id
 		s.target_module = -1
@@ -2325,12 +2338,14 @@ func _under_guns(s: Node) -> bool:
 
 
 ## The nearest enemy ship so close to this one (a Core carrier, an escort) that it cannot cruise.
-func _blocks(c: Node) -> Node:
+## `fighters`: only ships that fight. The robbed team's miners at their own dock stopped every
+## hand-over beside an Outpost, and the escorts shot at them (vision, 29 Dec).
+func _blocks(c: Node, fighters := false) -> Node:
 	var foe = null
 	var near: float = Galaxy.CRUISE_BLOCK_RANGE
 	for id in galaxy.contacts.get(c.team, []):
 		var e = arena.ships.get(id)
-		if e and e.alive and not is_base(e) and Galaxy.fight_foe(c, e) and arena.same_system(e, c) and e.global_position.distance_to(c.global_position) < near:
+		if e and e.alive and not is_base(e) and Galaxy.fight_foe(c, e) and arena.same_system(e, c) and e.global_position.distance_to(c.global_position) < near and (not fighters or _fights(e)):
 			near = e.global_position.distance_to(c.global_position)
 			foe = e
 	return foe
