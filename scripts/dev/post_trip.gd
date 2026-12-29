@@ -39,6 +39,8 @@ func _ready() -> void:
 			how = a.get_slice("=", 1)
 		elif a.begins_with("--trip-ships="):
 			many = int(a.get_slice("=", 1))
+		elif a.begins_with("--vein="):   # trial: 1 = the ore of a huge rock lies in its core, 0.15 = all over
+			Net.settings["vein_depth"] = float(a.get_slice("=", 1))
 		elif a.begins_with("--trip-mins="):
 			mins = float(a.get_slice("=", 1))
 
@@ -100,8 +102,13 @@ func _start() -> void:
 		print("PTORE %s homes %s: %d value a laser can cut, %d of it within 30 km of the own Outpost" % [sys.get("type", "?"), sys.homes, int(all), int(near)])
 	econ.clear_materials(b)
 	econ.set_materials(b, {"volatiles": KEEP})
+	var at_field: bool = "--trip-there" in OS.get_cmdline_user_args() and field.is_finite()   # the post stands and the ships are there: only the work counts
+	if at_field:
+		post_at = 0.0
+		post = econ.posts.raise(0, field + Vector3(0, 250, 0), 0.0, field_sys)
+		econ.posts.finish(post)
 	for k in many:
-		var s: Node = arena.ships[arena.spawn_design(0, "Prospector", b.global_position + Vector3(500.0 * k, b.radius + 60.0, 0), 0.0, 0, DesignLib.get_design("Prospector"), home_sys)]
+		var s: Node = arena.ships[arena.spawn_design(0, "Prospector", (field + Vector3(500.0 * k, 600.0, 0)) if at_field else (b.global_position + Vector3(500.0 * k, b.radius + 60.0, 0)), 0.0, 0, DesignLib.get_design("Prospector"), field_sys if at_field else home_sys)]
 		arena.crew[900 + k] = {"team": 0, "ship": s.ship_id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0}
 		econ.jumps_left[s.ship_id] = EconDefs.START_JUMPS
 		if field.is_finite():

@@ -142,7 +142,7 @@ func model(i: int) -> Dictionary:
 		var order := []
 		for j in total:
 			var depth: float = m.pts[j].length() / maxf(r0, 0.01)
-			order.append([depth * (1.0 if r0 > 18.0 else 0.15) + rng.randf() * 0.6, j])
+			order.append([depth * (float(EconDefs.knob("vein_depth", 1.0)) if r0 > 18.0 else 0.15) + rng.randf() * 0.6, j])
 		order.sort()
 		for q in k_ore:
 			ore[order[q][1]] = 1
