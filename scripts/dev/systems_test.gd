@@ -1957,7 +1957,9 @@ func _run() -> void:
 	a.target_module = gone
 	b.set_view_mine(false)
 	_check(b._meshes[gone].visible, "a part that is there is shown")
+	b.set_cutaway(true)
 	b._destroy_part(gone)
+	_check(b.get_meta("hole_edge").layers == Clarity.LAYER_OUTSIDE, "a hole torn while you walk in the ship is not drawn over its rooms")
 	_check(not b._meshes[gone].visible, "a lost part of a foreign ship leaves a hole, not a box")
 	_check(a.target_module == -1, "guns stop aiming at a part once it is lost")
 	b.set_cutaway(true)
