@@ -32,6 +32,12 @@ func _run() -> void:
 	var sys: Dictionary = arena.galaxy.system(sid)
 	var at: Vector3 = home.global_position - sys.offset
 	var on: Vector3 = (at * Vector3(1, 0, 1)).normalized()   # outward: no star between
+	# Where the map has dust of its own, a start in open space (in dust nobody cruises).
+	for k in 12:
+		var way := on.rotated(Vector3.UP, (k + 1) / 2 * 0.25 * (1 if k % 2 else -1))
+		if not DustWay.on_line(sys, at + way * 11000.0, at + way * 16000.0, 0.0):
+			on = way
+			break
 	var cloud := {"kind": "dust", "radius": 2500.0, "pos": at + on * 7000.0}
 	sys.features.append(cloud)
 	arena.galaxy._way_free.clear()
@@ -97,4 +103,7 @@ func _fly(runs: Array, home: Node) -> void:
 				r.done = t
 			if "--door-debug" in OS.get_cmdline_user_args() and t > r.next:
 				r.next = t + 10.0
-				print("  %3.0f s %s %.0f m, v %.0f, cruise %d, helm %s, %s" % [t, r.name, off, s.velocity.length(), s.cruise_state, s.inputs.get("helm", {}), s.jump_note])
+				var g: Node = arena.galaxy
+				var open: Vector3 = g.way_round(s, home.global_position)
+				print("  %3.0f s %s %.0f m, v %.0f, cruise %d, held %s, in dust %s, next corner %.0f m, after the detour %.0f m, %s" % [t, r.name, off, s.velocity.length(), s.cruise_state, s.inputs.get("helm", {}).get("cruise"),
+					Phenomena.grit_at(g.system(s.system), s.global_position - g.system(s.system).offset, 0.0), open.distance_to(s.global_position), g.safe_detour(s.global_position, open, 400.0, s.system).distance_to(s.global_position), s.jump_note])
