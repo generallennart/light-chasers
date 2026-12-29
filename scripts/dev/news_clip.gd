@@ -459,6 +459,10 @@ func _go() -> void:
 			await _wait(4.0)
 		"post":
 			await _post()
+		"command":
+			await _command()
+		"grow":
+			await _grow()
 		"fab":
 			await _fab()
 		"lookout":   # the two that must not be taken for each other, twice
@@ -822,6 +826,66 @@ func _ash(ph: Node) -> void:
 
 
 ## This system begins to turn to strange matter, then its star has turned: from far off, then under our guns.
+## The Outpost's command deck falls: on foot far from it, then at a gun, then at one with a fight outside.
+func _command() -> void:
+	var own: Node = arena.match_rules.home_base(int(_s.team))
+	var deck: int = own.types.find("command")
+	for row: Array in [["on foot at GUN 1", "", false], ["at GUN 1", "gun1", false], ["at GUN 1, a fight outside", "gun1", true]]:
+		own.hp[deck] = own.max_hp[deck]
+		if row[1] == "":
+			arena._put_on_foot(1, own.ship_id, ShipInterior.tile_center(ShipInterior.nearest_walkable(own, ShipInterior.seat_tile(own, "gun1"))))
+		else:
+			arena._put_in_seat(1, own.ship_id, row[1])
+		arena._sync_crew.rpc(arena.crew)
+		await _wait(5.0)
+		var on: Callable = func() -> int: return range(own.types.size()).filter(func(i): return own.is_online(i) and own.hp[i] > 0.0 and Defs.MODULES[own.types[i]].has("weapon")).size()
+		_say("%s: %d guns are on, the command deck breaks" % [row[0], on.call()])
+		own.set_module_hp.rpc(deck, 0.0)
+		var was: int = on.call()
+		for k in 180:
+			if row[2] and k % 12 == 0:
+				Sfx.weapon("cannon_m", own.global_position + Vector3(0, 0, own.radius + 60.0))
+			await _wait(0.1)
+			if on.call() != was:
+				was = on.call()
+				_say("%d guns are on" % was)
+		_say("what stands on the screen: %s" % [HelmLines.lines(arena, own, false).map(func(l): return l[0])])
+
+
+## Your ship grows at the dock (RefitYard): a gun, then a second reactor with its rooms, you at the helm.
+func _grow() -> void:
+	var e: Node = arena.economy
+	var team: int = _s.team
+	var base: Node = e.yard_of(team)
+	var id: int = arena.spawn_design(team, "Ranger", base.global_position + Vector3(0, base.radius + 40.0, 0), 0.0, 0, {}, e.sys_of(base))
+	arena.request_seat.rpc_id(1, id, "helm")
+	e.set_materials(base, {"ferrite": 900.0, "volatiles": 200.0})
+	await _wait(6.0)
+	for n in [1, 2]:
+		_say("ordered: %s" % GrowSteps.ADDS[n - 1][0])
+		var why := RefitYard.order(e, 1, id, GrowSteps.drawing(n))
+		if why != "":
+			_say("REFUSED: " + why)
+		var stood := -1
+		var press := false
+		var arm := false
+		for k in 1200:
+			await _wait(0.1)
+			var s: Node = arena.ships[id]
+			var up: int = range(s.types.size()).filter(func(i): return s.hp[i] > 0.0).size()
+			var runs: bool = DockSound._yards.get(base.ship_id, {}).get("p") != null and is_instance_valid(DockSound._yards[base.ship_id].p)
+			if up != stood or runs != press or is_instance_valid(DockSound._work) != arm:
+				stood = up
+				press = runs
+				arm = is_instance_valid(DockSound._work)
+				_say("%d of %d parts stand; press heard %s, dock's belt heard %s" % [up, s.types.size(), press, arm])
+			if RefitYard.job_of(e, id) == null:
+				break
+		_say("the change is over")
+		await _wait(5.0)
+		_say("5 s later; press heard %s" % is_instance_valid(DockSound._yards.get(base.ship_id, {}).get("p")))
+
+
 func _star_turn() -> void:
 	var ph: Node = arena.galaxy.phenomena
 	var sys := int(_s.system)

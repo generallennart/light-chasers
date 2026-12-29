@@ -273,6 +273,7 @@ static func step(econ: Node, j: Dictionary, yard: Node, delta: float) -> bool:
 	if j.next >= j.order.size():
 		_held_back(econ, j, s, yard)
 		econ.prints.erase(j)
+		econ.yards_at.get_or_add(yard.ship_id, [false, 0])[1] += 1   # finished, as a print is: its last stroke is heard (DockSound)
 		econ.arena.log_event("refitted", {"team": j.team, "design": j.design, "value": snappedf(j.value, 1.0)})
 		econ._tell(j.peer, "%s is changed." % j.design)
 	return true

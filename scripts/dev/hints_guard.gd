@@ -7769,12 +7769,45 @@ func _not_yours() -> String:
 	arena._sync_crew.rpc(arena.crew)
 	await _wait(3.0)
 	Sfx._alert_ms.clear()
-	var ran: int = arena._alert_state.offline
+	var ran: int = arena._alert_state.ran.size()
 	arena.crew.erase(901)
 	arena._sync_crew.rpc(arena.crew)
 	await _wait(Defs.CP_HOLD_SECONDS + 3.0)
-	var off: bool = arena._alert_state.offline > ran
+	var off: bool = arena._alert_state.ran.size() < ran
 	var alarm := Sfx._alert_ms.has("low_energy")
+	# With a pilot: silent for a gun just built that takes the points of another, and for P;
+	# four of the crew gone and something dark for it: the alarm.
+	for p in [901, 902, 903, 904, 905]:
+		arena.crew[p] = {"team": _me.team, "ship": van.ship_id if p == 901 else 0, "seat": "helm" if p == 901 else "", "walk": 0 if p == 901 else van.ship_id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+	for p in [902, 903, 904, 905]:
+		arena.avatar_pos[p] = [van.ship_id, ShipInterior.tile_center(ShipInterior.seat_tile(van, "helm")), 0.0]
+	arena._sync_crew.rpc(arena.crew)
+	var gun: int = range(van.types.size()).filter(func(i): return Defs.MODULES[van.types[i]].has("weapon"))[0]
+	var rows := []
+	var shown := func(what: String, right: bool, act: Callable) -> void:
+		await _wait(2.0)
+		var had: Dictionary = arena._alert_state.ran
+		Sfx._alert_ms.clear()
+		act.call()
+		await _wait(1.5)
+		var lost: bool = had.keys().any(func(i): return van.hp[i] > 0.0 and not arena._alert_state.ran.has(i))
+		rows.append([what, "goes dark %s" % lost, "rings %s" % Sfx._alert_ms.has("low_energy"), Sfx._alert_ms.has("low_energy") == right])
+		print("[not yours] ", rows[-1])
+	await shown.call("four of the crew are gone", true, func() -> void:
+		for p in [902, 903, 904, 905]:
+			arena.crew.erase(p)
+			arena.avatar_pos.erase(p)
+		arena._sync_crew.rpc(arena.crew))
+	# Now they are short, so that both of these take from another.
+	van.hp[gun] = 0.0
+	await shown.call("a gun is built", false, func() -> void: van.hp[gun] = van.max_hp[gun])
+	for k in Defs.CP_MODES.size():
+		await shown.call("P is pressed", false, func() -> void: van.cp_mode = (van.cp_mode + 1) % Defs.CP_MODES.size())
+	if not rows.slice(1).any(func(x): return x[1] == "goes dark true"):
+		return "neither a new gun nor P took anything from another part: this proves nothing"
+	arena.crew.erase(901)
+	if rows.any(func(x): return not x[3]):
+		return "low energy: %s" % [rows.filter(func(x): return not x[3])]
 	arena._put_in_seat(1, _me.ship_id, "helm")
 	arena._sync_crew.rpc(arena.crew)
 	await _wait(0.5)

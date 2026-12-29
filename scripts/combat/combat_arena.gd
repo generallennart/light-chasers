@@ -6939,10 +6939,9 @@ func _reactor_sfx(pos: Vector3) -> void:
 
 ## Sound: state alerts for YOUR ship, once when a state starts (Sfx.alert
 ## rate-limits): a new fire, a new hole, a reactor below 30 % hp, and low
-## energy (the reactor is gone, or systems newly dropped offline for lack of
-## power). At a seat and on foot alike: the rooms are not drawn at the helm, and
+## energy (the Command Points fell and systems went dark for it). At a seat and on foot alike: the rooms are not drawn at the helm, and
 ## as long as they rang the first two, a pilot never heard their ship burn.
-var _alert_state := {"reactor": false, "offline": 0, "ship": -1, "fires": [], "holes": []}
+var _alert_state := {"reactor": false, "ship": -1, "fires": [], "holes": []}   # and of low energy: ran, node, points, flown, fell, dark
 
 var _shield_gone := false
 var _shield_told := -100.0
@@ -6961,19 +6960,20 @@ func _ship_alerts() -> void:
 	if me == null or not is_instance_valid(me) or me.team != mine.get("team", -1):
 		return
 	var crit := false
-	var offline := 0
+	var ran := {}   # what has its Command Points now
 	for i in me.types.size():
 		if me.hp[i] <= 0.0:
 			continue
 		if Defs.family(me.types[i]) == "reactor" and i < me.max_hp.size() and me.hp[i] < 0.3 * me.max_hp[i]:
 			crit = true
-		if not me.is_online(i):
-			offline += 1
+		if i >= me.online.size() or me.online[i] == 1:
+			ran[i] = true   # (hit by ion or hacked is another matter, with sounds of its own)
 	var fires: Array = me.fires.keys()
 	var holes: Array = me.breaches.keys()
 	if sid != _alert_state.ship:
 		_shield_gone = false
-		_alert_state = {"reactor": crit, "offline": offline, "ship": sid, "fires": fires, "holes": holes}   # new ship: no alerts for old news
+		_alert_state = {"reactor": crit, "ship": sid, "fires": fires, "holes": holes, "ran": ran, "node": me.get_instance_id(),
+			"points": me.cp_supply(), "flown": me.helm_manned, "fell": -INF, "dark": -INF}   # new ship: no alerts for old news
 		return
 	# Those that come together ring one after the other, in this order.
 	if crit and not _alert_state.reactor:
@@ -6984,7 +6984,22 @@ func _ship_alerts() -> void:
 		Sfx.alert("alert_fire")
 	_alert_state.fires = fires
 	_alert_state.holes = holes
-	if offline > _alert_state.offline and seated and me.helm_manned:   # an empty helm takes systems off, with a sound of its own (SelfSound)
+	# The ship can no longer feed what is switched on (vision, 29 Dec): its Command Points
+	# fell and something went dark that nobody chose. Silent for a part just built, for P,
+	# for who sits down where. The two may reach a friend's screen one after the other.
+	var points: int = me.cp_supply()
+	var now := Defs.game_time()
+	var same: bool = _alert_state.node == me.get_instance_id() and _alert_state.flown and me.helm_manned
+	if same and points < _alert_state.points:
+		_alert_state.fell = now
+	if same and _alert_state.ran.keys().any(func(i): return me.hp[i] > 0.0 and not ran.has(i)):
+		_alert_state.dark = now
+	if not same:
+		_alert_state.fell = -INF
+		_alert_state.dark = -INF
+	if seated and now - _alert_state.fell < 1.0 and now - _alert_state.dark < 1.0:   # an empty helm takes systems off, with a sound of its own (SelfSound)
+		_alert_state.fell = -INF
+		_alert_state.dark = -INF
 		Sfx.alert("low_energy")
 	_works_again(me, "" if not seated else str(mine.get("seat", "")))
 	# Back after it was wholly down, and holding something again: time to turn towards the enemy.
@@ -6996,7 +7011,10 @@ func _ship_alerts() -> void:
 			_shield_told = Defs.game_time()
 			Sfx.ui("shield_back", Sfx.level("shield_back") + 4.0)   # ui() takes 4 off
 	_alert_state.reactor = crit
-	_alert_state.offline = offline
+	_alert_state.ran = ran
+	_alert_state.points = points
+	_alert_state.flown = me.helm_manned
+	_alert_state.node = me.get_instance_id()   # a ship changed at the dock keeps its number, its parts get new ones
 
 
 ## A part that stood at 0 % works again: heard from it by whoever is on foot aboard
