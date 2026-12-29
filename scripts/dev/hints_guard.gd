@@ -8683,6 +8683,7 @@ func _tractor_jump() -> String:
 		s.global_basis = Basis.IDENTITY
 		s.velocity = st.v
 		s.jump_charge = st.charge
+		s.boosting = st.get("boost", false)
 		s.jump_kind = 2
 		s.jump_note = st.note
 		s.beam_held = 0.0
@@ -8702,20 +8703,24 @@ func _tractor_jump() -> String:
 	var key := "ship:%d" % s.ship_id
 	# name, what is so, key, words that must stand, small, octagon
 	var cases := [
-		["ahead", {}, "HOLD S", ["BACK AWAY", "in 40 m", "Vanguard's tractor stops your jump"], false, false],
-		["near", {"m": 270.0}, "HOLD S", ["BACK AWAY", "31 m too near the Vanguard's tractor"], false, false],
-		["behind", {"m": 340.0, "dir": Vector3(0, 0, 1)}, "RIGHT CLICK", ["LOCK ON, THEN HOLD S", "in 40 m"], false, false],
+		["ahead", {}, "RIGHT CLICK", ["LOCK ON, THEN HOLD S", "in 40 m", "Vanguard's tractor stops your jump"], false, false],
+		["ahead_locked", {"lock": true}, "HOLD S + SHIFT", ["BACK AWAY", "in 40 m"], false, false],
+		["near", {"m": 270.0}, "HOLD S + SHIFT", ["BACK AWAY", "31 m too near the Vanguard's tractor"], false, false],
+		["behind", {"lock": false, "m": 340.0, "dir": Vector3(0, 0, 1)}, "RIGHT CLICK", ["LOCK ON, THEN HOLD S", "in 40 m"], false, false],
 		["beside", {"dir": Vector3(1, 0, 0)}, "RIGHT CLICK", ["LOCK ON, THEN HOLD S"], false, false],
-		["clear", {"dir": Vector3(0, 0, -1), "v": Vector3(0, 0, 8)}, "", ["good: 40 m clear of its tractor"], true, false],
-		["far", {"m": 900.0, "v": Vector3.ZERO}, "", [], false, false],
-		["beam_broken", {"m": 340.0, "hp": 0.0}, "", [], false, false],
-		["stopped", {"m": 290.0, "hp": 250.0, "charge": 0.0, "note": lost, "hold": key}, "", ["JUMP STOPPED", "a tractor · free in ", "{RIGHT CLICK} lock on"], false, true],
+		["clear", {"dir": Vector3(0, 0, -1), "boost": true, "v": Vector3(0, 0, 8)}, "", ["good: 40 m clear of its tractor"], true, false],
+		["far", {"lock": true, "m": 900.0, "boost": false, "v": Vector3.ZERO}, "HOLD S + SHIFT", ["BACK AWAY", "nose to the Vanguard"], false, false],
+		["beam_broken", {"m": 340.0, "hp": 0.0}, "HOLD S + SHIFT", ["BACK AWAY", "nose to the Vanguard · a drive hit stops the jump"], false, false],
+		["no_beam_behind", {"lock": false, "dir": Vector3(0, 0, 1)}, "RIGHT CLICK", ["LOCK ON, THEN HOLD S"], false, false],
+		["no_beam_going", {"lock": true, "dir": Vector3(0, 0, -1), "boost": true, "v": Vector3(0, 0, 8)}, "", ["keep holding S + SHIFT: a drive hit stops the jump"], true, false],
+		["no_beam_far", {"lock": false, "m": 1500.0, "boost": false, "v": Vector3.ZERO}, "", [], false, false],
+		["stopped", {"m": 290.0, "v": Vector3.ZERO, "hp": 250.0, "charge": 0.0, "note": lost, "hold": key}, "", ["JUMP STOPPED", "a tractor · free in ", "{RIGHT CLICK} lock on"], false, true],
 		["still_held", {"lock": true}, "HOLD S", ["BACK AWAY", "the Vanguard's tractor · free in "], false, false],
-		["let_go", {"hold": "", "lock": false}, "", [], false, false],
+		["let_go", {"hold": ""}, "", [], false, false],
 		["free", {"rest": 29.0}, "HOLD SPACE", ["JUMP NOW", "keep S held · no tractor takes you for 29 s"], false, false],
-		["rest_charging", {"rest": 27.0, "note": "EMERGENCY JUMP to Qutir", "charge": 0.3}, "HOLD S", ["BACK AWAY", "nose to the Vanguard · a drive hit stops the jump"], false, false],
-		["rest_good", {"v": Vector3(0, 0, 8)}, "", ["keep holding S: no tractor takes you before the jump"], true, false],
-		["rest_short", {"rest": 14.0, "note": "", "charge": 0.0, "v": Vector3.ZERO}, "", ["no tractor takes you for 14 s"], true, false],
+		["rest_charging", {"rest": 27.0, "note": "EMERGENCY JUMP to Qutir", "charge": 0.3}, "HOLD S + SHIFT", ["BACK AWAY", "nose to the Vanguard · a drive hit stops the jump"], false, false],
+		["rest_good", {"boost": true, "v": Vector3(0, 0, 8)}, "", ["keep holding S + SHIFT: no tractor takes you now"], true, false],
+		["rest_short", {"rest": 14.0, "note": "", "charge": 0.0, "boost": false, "v": Vector3.ZERO}, "", ["no tractor takes you for 14 s"], true, false],
 		["held_no_jump", {"lock": false, "rest": 0.0, "hold": key}, "RIGHT CLICK", ["LOCK ON, THEN HOLD S", "the Vanguard's tractor · free in "], false, false],
 		["held_locked", {"lock": true}, "HOLD S", ["BACK AWAY", "the Vanguard's tractor · free in "], false, false],
 		["drive", {"hold": "", "note": "", "lock": false}, "", [], false, false],
