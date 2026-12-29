@@ -600,6 +600,9 @@ jobs:
       - name: Bots fly round dust close to an Outpost
         if: ${{ !cancelled() && matrix.part == 'travel' }}
         run: timeout 300 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --bots-door-test --seed=3 | tee /tmp/bdt.log; grep -q "BOTS DOOR TEST PASSED" /tmp/bdt.log && ! grep -q "SCRIPT ERROR" /tmp/bdt.log
+      - name: The same with a giant beside the dust
+        if: ${{ !cancelled() && matrix.part == 'travel' }}
+        run: timeout 500 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --bots-door-test --seed=22 --teams=4 | tee /tmp/bdg.log; grep -q "BOTS DOOR TEST PASSED" /tmp/bdg.log && ! grep -q "SCRIPT ERROR" /tmp/bdg.log
       - name: Vault hole test (a room beside a hole you shot lets a Core on foot out; a broken room does not)
         if: ${{ !cancelled() && matrix.part == 'core' }}
         run: timeout 200 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --seed=3 --vault-hole-test | tee /tmp/b.log; grep -q "VAULT HOLE TEST PASSED" /tmp/b.log
