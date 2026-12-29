@@ -1943,7 +1943,8 @@ func _draw_ships_on(sys_id: int, team: int, to_map: Callable, _scale: float) -> 
 		_ml_used.append(Rect2(r[0] - Vector2.ONE * (r[1] + 1.0), Vector2.ONE * (2.0 * r[1] + 2.0)))
 	for r in rings:
 		for k in r[2].size():   # the first beside the ring, the others at the one before
-			_ml_place(r[0] if k == 0 else _ml_used[-1].get_center(), r[1] + 4.0 if k == 0 else 9.0, _ship_call(r[2][k][1]), 12, Clarity.AMBER)
+			_ml_place(r[0] if k == 0 else _ml_used[-1].get_center(), r[1] + 4.0 if k == 0 else 9.0, "     " + _ship_call(r[2][k][1]), 12, Clarity.AMBER)
+			_call_sign(Vector2(_ml_used[-1].position.x + 8.0, _ml_used[-1].get_center().y))
 	for l in CloakWords.lost(arena, team):
 		if galaxy.ship_system(l[0]) == sys_id:
 			var q: Vector2 = to_map.call(galaxy.local_of(l[1]))
@@ -1960,6 +1961,13 @@ var calls_said: Array[int] = []   # guard: ships drawn as shot at, last frame
 func _ship_call(s: Node) -> String:
 	calls_said.append(s.ship_id)
 	return ("%s %s" % [_whose(), s.mark_name().to_upper()] if _watching() else arena.ship_whose(s)) + TopPlates.SHIP_HIT
+
+
+## The small amber triangle before an amber line (vision, 29 Dec: as every amber line has it).
+func _call_sign(c: Vector2) -> void:
+	draw_colored_polygon(PackedVector2Array([c + Vector2(0, -6), c + Vector2(6.5, 5.5), c + Vector2(-6.5, 5.5)]), Clarity.AMBER)
+	draw_line(c + Vector2(0, -2.5), c + Vector2(0, 1.8), Color.BLACK, 1.6)
+	draw_line(c + Vector2(0, 3.0), c + Vector2(0, 4.6), Color.BLACK, 1.6)
 
 
 var posts_said: Array[String] = []   # guard: posts of yours under attack, as told
@@ -3302,15 +3310,16 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 	for h in arena.ships.values():
 		if h.alive and h.team == team and h != _my_ship() and (h.get_meta("post_hit", false) or h.get_meta("ship_hit", false)):
 			var hp: Vector2 = pos.call(galaxy.system(galaxy.ship_system(h)))
-			draw_arc(hp, 33.0, 0, TAU, 32, Clarity.AMBER, 2.5, true)
+			# White: from a jump or two away nobody can put it right now, and amber says they can (vision, 29 Dec).
+			draw_arc(hp, 33.0, 0, TAU, 32, Color.WHITE, 2.5, true)
 			var call := "%s %s UNDER ATTACK" % [_whose(), h.mark_name().to_upper()] if FieldPost.is_post(h) else _ship_call(h)
 			var up: int = calls.get(galaxy.ship_system(h), 0)
 			calls[galaxy.ship_system(h)] = up + 1
 			var half: float = _font.get_string_size(call, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x * 0.5 + 10.0
 			var at_x: float = clampf(hp.x, _map_x.x + half, _map_x.y - half)
 			if up == 0:   # tied to its system: two of them may be under fire
-				draw_line(hp - Vector2(0, 33), hp - Vector2(0, 45), Clarity.AMBER, 2.0)
-			_survey_plate(Vector2(at_x, hp.y - 50.0 - 21.0 * up), call, Clarity.AMBER)
+				draw_line(hp - Vector2(0, 33), hp - Vector2(0, 45), Color.WHITE, 2.0)
+			_survey_plate(Vector2(at_x, hp.y - 50.0 - 21.0 * up), call, Color.WHITE)
 	var known_cores: Dictionary = rules.cores_for(_my_team())
 	var there := {}   # system -> Cores drawn at it
 	for t in known_cores:
