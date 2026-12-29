@@ -1309,6 +1309,39 @@ func _run() -> void:
 	# how many ships live, and how long the others have.
 	# A home that has turned, full wind: how long a crewed ship lives with its first
 	# shield to the star, and with it turned away.
+	# The field that turns with its star: how long do all six pieces take, and does the miner live?
+	if only == "strange_mine":
+		StrangeField.FLAG = true
+		ph.seed_system(sy.id, 1)
+		ph.seeds[sy.id].at = ph.clock() - float(ph.seeds[sy.id].dur) * 0.97
+		await _wait(1.0)
+		var f: Dictionary = ph.strange_field
+		for n in ["Gleaner", "Prospector", "Reclaimer"]:
+			for i in f.rocks:   # whole again for each
+				arena.rock_info[i].amount = float(f.rocks[i])
+				arena.economy.asteroids.renew(i)
+			var first: Vector3 = arena.rocks[f.rocks.keys()[0]][0]
+			var m := await _spawn(n, first + Vector3(0, 0, 200), false)
+			_shields_up(m)
+			var t0: float = ph.clock()
+			var way := 0.0
+			var at: Vector3 = first
+			var done := []
+			for i in f.rocks:
+				var c: Vector3 = arena.rocks[i][0]
+				way += at.distance_to(c) / maxf(float(m.own_top), 5.0)
+				at = c
+				var t1: float = ph.clock()
+				while _ok(m) and ph.clock() - t1 < 90.0 and Storage.current.count(m, "strange_matter") < done.size() + 1:
+					ph.seeds[sy.id].at = ph.clock() - float(ph.seeds[sy.id].dur) * 0.97
+					m.global_position = c + Vector3(0, 0, float(arena.rocks[i][1]) + m.radius + 25.0)
+					m.global_basis = Basis.IDENTITY
+					m.velocity = Vector3.ZERO
+					await get_tree().physics_frame
+				done.append(roundi(ph.clock() - t1))
+			print("STRANGE MINE %s: %s, seconds a piece %s, %d aboard, all %d s and some %d s of way between the rocks; bitten %s; %d mining lasers" % [n, "whole" if _ok(m) else "LOST", done, Storage.current.count(m, "strange_matter") if _ok(m) else -1, ph.clock() - t0, way, ph.eaten.has(m.ship_id), m.types.count("mining")])
+			if is_instance_valid(m):
+				_gone(m)
 	if only == "wind_shield":
 		ph.seed_system(int(sy.id), -1)
 		ph.seeds[sy.id].at = ph.clock() - float(ph.seeds[sy.id].dur) * 0.97   # (no burst yet)

@@ -17,8 +17,10 @@ const LOW := "SHIELD LOW IN THE WIND · bring it a battery"
 const LOW_SECS := 45.0  # s of shield and battery left: time enough to fetch one
 const LOW_PART := 0.25  # or the shots of a fight have left this little of it
 const EATEN := "strange matter eats it outside without a shield"
+const ONE := "one shield: lose it and the ship is lost"   # on the YOU plate, in the yard, in the builder (vision, 29 Dec)
 const BASE_SAFE := "the Outpost and the vault are safe"
 
+const JUMP := "hold [{jump}]: jump out"
 const NAKED := "NO SHIELD IN THE WIND · eaten in "   # the wind's clock, from its first second
 
 const BITTEN := "YOUR SHIP IS BEING EATEN: "
@@ -77,6 +79,16 @@ static func bare(ship: Node) -> bool:
 ## A drawing no built shield of which could hold the wind off.
 static func bare_design(d: Dictionary) -> bool:
 	return not d.cells.any(func(c): return Defs.family(c[0]) == "shield" and not (c.size() > 7 and c[7]))
+
+
+## Only one shield part: once that is shot away, nothing holds the wind off again.
+static func one_shield(d: Dictionary) -> bool:
+	return d.cells.filter(func(c): return Defs.family(c[0]) == "shield" and not (c.size() > 7 and c[7])).size() == 1
+
+
+## The same for a print, where the wind blows once it is done.
+static func one_print(arena: Node, base: Node, d: Dictionary, secs := 0.0) -> bool:
+	return one_shield(d) and eats_print(arena, base, {"cells": []}, secs)
 
 
 ## Would this drawing be eaten when it leaves this team's yard, built in `secs`?
@@ -160,7 +172,12 @@ static func bitten(arena: Node, s: Node) -> String:
 		return ""
 	if not g.phenomena.eaten.has(s.ship_id):
 		var secs: float = g.phenomena.bite_in(s.ship_id)
-		return NAKED + "%d s" % maxi(1, ceili(secs)) if secs >= 0.0 else ""
+		if secs < 0.0:
+			return ""
+		# An order only where this ship can follow it (vision, 29 Dec).
+		var jump: bool = s.jump_charge <= 0.0 and arena.crew.get(arena.multiplayer.get_unique_id(), {}).get("seat", "") == "helm" \
+			and ShipSystems.can_jump_size(s) == "" and g.emergency_allowed(s) == "" and ShipSystems.emergency_secs(s, arena) < secs
+		return NAKED + "%d s" % maxi(1, ceili(secs)) + ("\n" + JUMP if jump else "")
 	var rules = arena.get("match_rules")
 	if rules != null and rules.cores_for(s.team).values().any(func(c): return str(c.state) == "carried" and int(c.carrier) == s.ship_id):
 		return BITTEN + OFF + "\n" + CORE_STAYS
@@ -171,7 +188,7 @@ static func bitten(arena: Node, s: Node) -> String:
 
 ## What stands under the first line is in smaller type.
 static func two_sizes(text: String) -> bool:
-	return is_line(text) or text.begins_with(BITTEN) or text.begins_with(StrangeField.HEAD)
+	return is_line(text) or text.begins_with(NAKED) or text.begins_with(BITTEN) or text.begins_with(StrangeField.HEAD)
 
 
 static func amber(text: String) -> bool:
@@ -192,5 +209,5 @@ static func wind_line(ph: Node, ship: Node) -> String:
 	if ph.eaten.has(ship.ship_id):
 		return PhenomenaArt.STRANGE_WIND_LINE
 	if not bare(ship):
-		return LOW if low(ship) else PhenomenaArt.STRANGE_WIND_NAME + HELD
+		return LOW if low(ship) else PhenomenaArt.STRANGE_WIND_NAME + HELD + (" · " + ONE if one_shield(ship.design) else "")
 	return PhenomenaArt.STRANGE_WIND_NAME + (" · leave, you have no shield" if bare_design(ship.design) else " · raise shields or leave")

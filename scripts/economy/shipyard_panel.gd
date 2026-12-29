@@ -756,7 +756,7 @@ func _card(r: Rect2, n: String, team: int) -> void:
 	draw_rect(Rect2(bar.position, Vector2(bar.size.x * frac, bar.size.y)), ACCENT if q.full else Color(ACCENT, 0.55))
 	var state := "READY TO PRINT" if q.full else ("FLIES NOW, %d PARTS LATER" % q.ghosts if q.ok else "NEED MORE MATERIALS")
 	_t(r.position + Vector2(8, 140), state, TEXT if q.full else (DIM if q.ok else WARN), 12)
-	var miss: Array = (["NO SHIELD"] if _eaten(n) else []) + f.lacks
+	var miss: Array = (["NO SHIELD"] if _eaten(n) else ["ONE SHIELD"] if _thin(n) else []) + f.lacks
 	if not miss.is_empty():
 		var short := []
 		for m in miss:
@@ -790,6 +790,12 @@ func _eaten(n: String) -> bool:
 	var team: int = econ().arena.crew.get(multiplayer.get_unique_id(), {}).get("team", -1)
 	var f := _facts_of(n)
 	return StrangeWarn.eats_print(econ().arena, econ().yard_of(team), f.d, float(_quote_of(team, n).time))
+
+
+func _thin(n: String) -> bool:
+	var team: int = econ().arena.crew.get(multiplayer.get_unique_id(), {}).get("team", -1)
+	var f := _facts_of(n)
+	return StrangeWarn.one_print(econ().arena, econ().yard_of(team), f.d, float(_quote_of(team, n).time))
 
 
 func _draw_detail(r: Rect2, team: int) -> void:
@@ -833,6 +839,8 @@ func _draw_detail(r: Rect2, team: int) -> void:
 		y += 18
 	if _eaten(selected):
 		y = _wrap(Vector2(r.position.x + 12, y + 8), "! " + StrangeWarn.EATEN, r.size.x - 24, WARN, 13) + 2
+	elif _thin(selected):
+		y = _wrap(Vector2(r.position.x + 12, y + 8), "! strange wind outside, " + StrangeWarn.ONE, r.size.x - 24, WARN, 13) + 2
 	for m in f.lacks:
 		_t(Vector2(r.position.x + 12, y + 8), "! " + m, WARN, 13)
 		y += 18

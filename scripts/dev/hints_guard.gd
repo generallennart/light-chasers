@@ -1405,8 +1405,26 @@ func _strange_bite(sys: int) -> String:
 	_hold = func() -> void:
 		for i in _me.shield_arc_hp.size():
 			_me.shield_arc_hp[i] = 0.0
-	if held != PhenomenaArt.STRANGE_WIND_NAME + StrangeWarn.HELD or dry != StrangeWarn.LOW or shot != StrangeWarn.LOW:
+	if not held.begins_with(PhenomenaArt.STRANGE_WIND_NAME + StrangeWarn.HELD) or held.contains(StrangeWarn.ONE) != StrangeWarn.one_shield(_me.design) or dry != StrangeWarn.LOW or shot != StrangeWarn.LOW:
 		return "in the wind behind a shield '%s', its battery empty '%s', shot low '%s'" % [held, dry, shot]
+	# The wind's clock: it counts for all aboard, and a shield that comes up ends it.
+	ph.bench_no_wind = false
+	for _i in 16:
+		await _wait(0.5)
+		if top.call().begins_with(StrangeWarn.NAKED):
+			break
+	await _snap("strange_clock", true)
+	var clock: String = top.call()
+	_hold = full.bind(1.0, 4.0)
+	await _wait(1.0)
+	var back: String = top.call()
+	ph.bench_no_wind = true
+	print("  a clock '%s'" % clock)
+	if not clock.begins_with(StrangeWarn.NAKED) or clock.contains("jump out") != (ShipSystems.can_jump_size(_me) == "" and arena.galaxy.emergency_allowed(_me) == "") or back.begins_with(StrangeWarn.NAKED):
+		return "the wind's clock without a shield '%s', with one up again '%s'" % [clock, back]
+	_hold = func() -> void:
+		for i in _me.shield_arc_hp.size():
+			_me.shield_arc_hp[i] = 0.0
 	ph.eaten[_me.ship_id] = true
 	for _i in 60:   # what stood has its time: a friend's wreck goes before it
 		await _wait(0.25)

@@ -7293,6 +7293,8 @@ func _show_price() -> void:
 		state.append("FLIES NOW, %d PARTS LATER" % q.ghosts if q.ok else "NEED MORE MATERIALS")
 	if _eaten():
 		state.append(StrangeWarn.EATEN)
+	elif StrangeWarn.one_print(econ.arena, econ.yard_of(in_match.me().team), d, float(q.time)):
+		state.append("strange wind outside, " + StrangeWarn.ONE)
 	var loose := DesignLib.loose_count(d)
 	if loose > 0:
 		state.append("%d PART%s NOT ATTACHED: not printed" % [loose, "" if loose == 1 else "S"])

@@ -1963,7 +1963,7 @@ func _wind_on(ship: Node, arc: int, amount: float) -> void:
 ## A clock instead of luck (vision, 29 Dec): so long without a raised shield in the wind,
 ## then it bites. A shield that comes up sets it back; outside the wind it runs back
 ## only as fast as it ran. Knob; 0 = by luck, as before.
-const WIND_CLOCK := 20.0
+const WIND_CLOCK := 30.0   # an emergency jump charges 25
 
 static func wind_clock() -> float:
 	return float(EconDefs.knob("strange_wind_clock", WIND_CLOCK))
