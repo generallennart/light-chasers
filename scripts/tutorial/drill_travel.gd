@@ -196,7 +196,7 @@ func steps() -> Array:
 				await until(func(): aim_step(_gate); return _speed() < 20.0, 20.0)
 				key(KEY_S, false),
 			"limit": 240.0},
-		{"id": "jump", "sheet": 2.0, "sheet_keep": ["volley"], "sheet_focus": func(): return [[_gate, 70.0], [hud_rect("_volley_label"), -1.0]], "text": "Tap {JUMP} to jump through the gate. It charges a few seconds.",
+		{"id": "jump", "sheet": 2.0, "sheet_keep": ["keys"], "sheet_pre": func(): await _row_up(), "sheet_out": func(): return _gate_box(), "text": "Tap {JUMP} to jump through the gate. It charges a few seconds.",
 			"check": func(): return _sys() >= 0 and _sys() != _from_sys,
 			"progress": func(): return float(my_ship().jump_charge) if my_ship() else 0.0,
 			"marker": func(): return _gate, "label": "JUMP GATE",
@@ -237,11 +237,18 @@ func _cruise_box() -> Array:
 	var r: Rect2 = Clarity.travel_row_rect
 	if r.size.x < 1.0:
 		return [{"box": [250, 300, 1010, 560]}]
-	var w := maxf(740.0, r.size.x + 24.0)
+	var w := maxf(670.0, r.size.x + 24.0)   # the ship whole: the row alone would cut its top
 	var x0 := clampf(r.get_center().x - w * 0.5, 0.0, maxf(0.0, 1280.0 - w))
 	var y1 := clampf(r.end.y + 24.0, 260.0, 720.0)
-	var h := w * 260.0 / 760.0
+	var h := w * 0.42
 	return [{"box": [int(x0), int(maxf(0.0, y1 - h)), int(minf(1280.0, x0 + w)), int(y1)]}]
+
+
+## The gate, your ship and the row below it that counts the jump down.
+func _gate_box() -> Array:
+	var r: Rect2 = Clarity.travel_row_rect
+	var w := maxf(640.0, r.size.x + 24.0)
+	return [{"box": [int(640.0 - w * 0.5), 196, int(640.0 + w * 0.5), int(maxf(r.end.y, 540.0) + 14.0)]}]
 
 
 ## Wait (up to 3 s) until the travel row is on screen for the still.

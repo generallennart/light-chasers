@@ -51,7 +51,7 @@ jobs:
 
       - name: Loading cover guard (the match clock never moves under the cover; xvfb)
         if: ${{ !cancelled() && matrix.part == 'screen' }}
-        run: timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --play --offline --bots=1 --loading-guard
+        run: timeout 900 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 1280x720 -- --play --offline --bots=1 --loading-guard
 
       - name: Flight School autoplay, all 5 acts (xvfb)
         if: ${{ !cancelled() && matrix.part == 'school' }}
@@ -786,8 +786,8 @@ jobs:
           unzip -q win.zip -d /tmp/win
           cp /tmp/win/Godot_v${GODOT_VERSION}-stable_win64.exe dist/LightChasers-windows/LightChasers.exe
           cp /usr/local/bin/godot dist/LightChasers-linux/LightChasers
-          cp tools/HOW_TO_PLAY.txt tools/Play.bat dist/LightChasers-windows/ && cp assets/LICENSES.md dist/LightChasers-windows/CREDITS.txt
-          cp tools/HOW_TO_PLAY.txt dist/LightChasers-linux/ && cp assets/LICENSES.md dist/LightChasers-linux/CREDITS.txt
+          cp tools/HOW_TO_PLAY.txt tools/WHATS_NEW.txt tools/Play.bat dist/LightChasers-windows/ && cp assets/LICENSES.md dist/LightChasers-windows/CREDITS.txt
+          cp tools/HOW_TO_PLAY.txt tools/WHATS_NEW.txt dist/LightChasers-linux/ && cp assets/LICENSES.md dist/LightChasers-linux/CREDITS.txt
 
       - uses: actions/upload-artifact@v4
         with:

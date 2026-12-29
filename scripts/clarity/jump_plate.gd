@@ -26,6 +26,7 @@ var _by: Node = null    # whose beam stopped it
 var _gap := INF         # smoothed: how fast it closes, m/s
 var _gap_was := INF
 var _closing := 0.0
+var _out := false       # this pilot is on the way out: orders stand, until neither beam nor its rest is left
 var _big: Node = null   # the big enemy without a tractor the order is about
 
 
@@ -171,15 +172,28 @@ func _shots_order(s: Node, o: Node, why: String) -> Dictionary:
 	return {"title": a[1], "key": a[0], "sub": "nose to %s · a drive hit stops the jump" % name_of(o), "small": false, "red": false}
 
 
-## "keep S held · ": the jump takes 25 s, and backing off is what wins them.
+## "keep S + SHIFT held · ": the jump takes 25 s, and backing off is what wins them (QA, 29 Dec: SHIFT named here too).
 func _still(s: Node) -> String:
-	var a := way(s, puller(s, arena), arena.ships.get(s.target_id) if controller.pilot_locked() else null)
+	var a := _faster(s, way(s, puller(s, arena), arena.ships.get(s.target_id) if controller.pilot_locked() else null))
 	return "keep %s held · " % str(a[0]).trim_prefix("HOLD ") if a[0] != "RIGHT CLICK" else "you are free · "
+
+
+## Orders to get away only for who wants to, by an emergency jump, or is losing by the last
+## warning's own measure: a newcomer in an even duel was told to flee before the first
+## shot (critic, vision, 29 Dec).
+func _leaves(s: Node, held: Array) -> bool:
+	if s.jump_charge > 0.0 and s.jump_kind == 2 or str(s.jump_note).begins_with(LOST) or not NearEnd.shown(s).is_empty():
+		_out = true
+	elif held.is_empty() and s.beam_rest <= 0.0:
+		_out = false
+	return _out
 
 
 ## What is to be said now: {title, key, sub, small, red}, {} = nothing.
 func _state(s: Node, delta: float) -> Dictionary:
 	var now := Defs.game_time()
+	var held := holder(s, arena)
+	var leaves := _leaves(s, held)
 	if s.jump_charge > 0.0:
 		_stopped_at = -100.0
 		var o := puller(s, arena) if s.jump_kind == 2 and arena.get("galaxy") != null else null
@@ -207,13 +221,12 @@ func _state(s: Node, delta: float) -> Dictionary:
 		var sub := "in %d m %s tractor stops your jump" % [roundi(over), whose(o)] if over >= 1.0 else "%d m too near %s tractor" % [ceili(1.0 - over), whose(o)]
 		return {"title": w[1], "key": w[0], "sub": sub, "small": false, "red": false}
 	_gap_was = INF
-	var held := holder(s, arena)
 	if held.is_empty() and s.beam_rest > 0.0 and arena.get("galaxy") != null:
 		_stopped_at = -100.0
 		if puller(s, arena) == null:
 			return {}
 		# Free after a whole hold: the one moment to leave, as long as the jump still fits.
-		if s.beam_rest >= ShipSystems.emergency_secs(s, arena) and FirstBreak.can_leave(s, arena):
+		if leaves and s.beam_rest >= ShipSystems.emergency_secs(s, arena) and FirstBreak.can_leave(s, arena):
 			return {"title": "JUMP NOW", "key": "HOLD " + Keybinds.label("jump").to_upper(), "sub": "%sno tractor takes you for %d s" % [_still(s), ceili(s.beam_rest)], "small": false, "red": false}
 		return {"title": "no tractor takes you for %d s" % ceili(s.beam_rest), "key": "", "sub": "", "small": true, "red": false}
 	var note: String = s.jump_note
@@ -221,10 +234,10 @@ func _state(s: Node, delta: float) -> Dictionary:
 		_stopped_at = -100.0
 		if held.is_empty() or s.hold_left <= 0.0:
 			return {}
-		var do := _held_order(s, held)
+		var do := _held_order(s, held) if leaves else {}
 		if not do.is_empty():
 			return do
-		return {"title": "%s %s holds you · free in %d s" % [whose(held[1]).left(1).to_upper() + whose(held[1]).substr(1), held[0], ceili(s.hold_left)], "key": "", "sub": "", "small": true, "red": true}
+		return {"title": "HELD by %s %s · free in %d s" % [whose(held[1]), held[0], ceili(s.hold_left)], "key": "", "sub": "", "small": true, "red": false}
 	if _stopped_at < 0.0:
 		_stopped_at = now
 	var big := now - _stopped_at < BIG
@@ -328,13 +341,30 @@ func _draw() -> void:
 	drawn = [_said.title, key, _said.sub, r, small, red]
 
 
+## Where the enemies near me are on the screen: the plate never lies on one.
+func _foes() -> Array[Rect2]:
+	var out: Array[Rect2] = []
+	var cam := get_viewport().get_camera_3d()
+	var me: Node = arena.ships.get(controller.my().get("ship", 0))
+	if cam == null or me == null:
+		return out
+	for o: Node in arena.ships.values():
+		if o.team == me.team or not o.alive or not o.visible or cam.is_position_behind(o.global_position):
+			continue
+		var m := cam.global_position.distance_to(o.global_position)
+		if m < 3000.0:
+			var r: float = maxf(30.0, cam.unproject_position(o.global_position + cam.global_basis.x * o.radius).distance_to(cam.unproject_position(o.global_position)) + 12.0)
+			out.append(Rect2(cam.unproject_position(o.global_position) - Vector2(r, r * 0.6), Vector2(2.0 * r, 1.2 * r)))
+	return out
+
+
 ## Right beside my own ship: over it the plate lay on the enemy's corners, and locked on
 ## it sprang about (29 Dec). A ship too wide for that: over it, clear of every mark.
 func _place(box: Vector2) -> Vector2:
 	var vs := get_viewport_rect().size
 	var own: Rect2 = Clarity.own_ship_now()
-	if own.size.x > 0.0 and own.end.x + 20.0 + box.x < vs.x - 8.0:
-		return Vector2(own.end.x + 20.0, clampf(own.get_center().y - box.y * 0.5, 60.0, vs.y - 82.0 - box.y))
+	if own.size.x > 0.0 and own.end.x + 8.0 + box.x <= vs.x - 8.0:   # a wide ship leaves it less room
+		return Vector2(minf(own.end.x + 20.0, vs.x - 8.0 - box.x), clampf(own.get_center().y - box.y * 0.5, 60.0, vs.y - 82.0 - box.y))
 	var x := (vs.x - box.x) * 0.5
 	var from := own.position.y - 12.0 - box.y if own.size.x > 0.0 else vs.y * 0.5
 	var fr := Engine.get_process_frames()
@@ -344,6 +374,7 @@ func _place(box: Vector2) -> Vector2:
 	if Clarity.bracket_now().size.x > 6.0:
 		keep.append(Clarity.bracket_now().grow(3.0))
 	keep.append_array(Clarity.card_windows)
+	keep.append_array(_foes())
 	if controller._volley_bar != null and controller._volley_bar.visible and controller._volley_bar.shows:
 		keep.append(controller._volley_bar.get_global_rect().grow_individual(0.0, 26.0, 0.0, 0.0))
 	if Clarity.travel_row_on():

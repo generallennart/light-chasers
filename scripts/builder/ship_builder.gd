@@ -215,7 +215,7 @@ const PART_HELP := {
 	"jump_l": "Jump drive for any ship size.",
 	"ward": "Stops one fire or breach bomb every 12 s, wherever it hits your ship: put it anywhere.",
 	"drones": "Its bay does not start in a match: people mend.",
-	"drones_watch": "Rolls to boarders and shoots them. Guards your ship while it stands.",
+	"drones_watch": "Rolls to boarders and shoots them. Guards your ship until the drone is destroyed.",
 	"drones_guard": "Flies round your ship and shoots missiles, bombs, pods and enemy drones. Never ships.",
 	"drones_fight": "Goes for the ship your pilot locks on to, else for the nearest that fired at you. Up to 600 m.",
 	"refinery": "Refines raw cargo (bases and big farmers).",
@@ -4186,7 +4186,7 @@ func _build_ui() -> void:
 	_class_note.autowrap_mode = TextServer.AUTOWRAP_WORD
 	_class_note.custom_minimum_size = Vector2(360, 0)
 	rbox.add_child(_class_note)
-	for b in [["guns", "Guns", RangeLine.HELD], ["speed", "Speed", ACCENT], ["turn", "Turn", ACCENT], ["shield", "Shields", Color("9a86ff")], ["hull", "Hull", Color("c8ccd4")], ["power", "Power", WARN]]:
+	for b in [["guns", "Guns", RangeLine.HELD], ["speed", "Speed", ACCENT], ["turn", "Turn", ACCENT], ["shield", "Shields", Color("9a86ff")], ["hull", "Hull", Color("c8ccd4")], ["power", "Uses", WARN]]:
 		_bars[b[0]] = _bar(rbox, b[1], b[2])
 		_bars[b[0]][0].draw.connect(_draw_was.bind(b[0]))
 		if b[0] == "guns":   # reach, how long a load lasts, what has no number
@@ -5269,7 +5269,11 @@ func _refresh_info_now() -> void:
 	_set_bar("turn", st.turn_deg, 100.0, "%.0f deg/s" % st.turn_deg)
 	_set_bar("shield", st.shield, 3000.0, "%d HP, %s" % [st.shield, _count(st.count.get("shield", 0), "arc")])
 	_set_bar("hull", st.hp, 30000.0, "%d HP" % st.hp)
-	_set_bar("power", st.power_used, 600.0, "%d per min" % st.power_used)
+	# What guns, shields and machines use: "Power 0 per min" beside two reactors
+	# read as if they made none (cold run, 29 Dec).
+	_set_bar("power", st.power_used, 600.0, "%d power per min" % st.power_used)
+	_bars.power[0].get_parent().visible = st.power_used > 0
+	_bars.power[0].get_parent().tooltip_text = "Guns, shields and machines, all running. Flying needs batteries too."
 	var guns := []
 	for s in DesignLib.SEAT_ORDER:
 		if st.guns.has(s):

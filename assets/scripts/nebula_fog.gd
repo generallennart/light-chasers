@@ -151,6 +151,7 @@ static var _clouds_hidden := false
 # one frame when it was up (vision 25 Dec).
 static var _walling_until := -1
 static var _clouds_under := false
+var _lit := false   # the eye stands in a woken star's light: the gas goes under the star
 static var _clouds_fade := 1.0
 static var _region_in: Dictionary = {}   # region key -> [frame, prev max inside, max inside]
 static var _wall_k := [0, 0.0, 0.0]   # [frame, last frame's max sight-fog k, this frame's max]
@@ -479,6 +480,9 @@ func _process(dt: float) -> void:
 		_walling_until = Engine.get_process_frames() + 2
 	_lay_clouds_under()
 	_hide_walled_clouds()
+	if feature.has("holes") and parent.is_visible_in_tree():
+		_cut_holes()
+		_lit = WakeStar.in_hole(feature.holes, cam.global_position - parent.global_position + (feature.pos as Vector3), WindArm.clock)
 	# A cloud of a system you are not in, and nothing of it left in the view.
 	var still := k <= 0.0 and k_reg <= 0.0 and want <= 0.0 and _owner != self and not parent.is_visible_in_tree()
 	if still and _still:
@@ -503,15 +507,14 @@ func _process(dt: float) -> void:
 		k = 0.0
 		k_reg = 0.0
 	# The cloud caps its brightest cores only while you are inside it.
-	for c in get_tree().get_nodes_in_group("cloud_volumes") if _vols.is_empty() else []:
-		if parent.is_ancestor_of(c):
-			_vols.append(c)
+	if _vols.is_empty():
+		_find_vols()
 	for v in _vols:
 		if is_instance_valid(v):
 			((v as MeshInstance3D).material_override as ShaderMaterial).set_shader_parameter("inside_k", k_reg)
 			# Inside: the cloud draws before the fog shells (they lie over it), and
 			# both before shots, so a shot is never painted over (vision regions r3).
-			(v as MeshInstance3D).sorting_offset = -2.0e7 if k_reg > 0.0 or feature.has("arm_of") or _clouds_under else 0.0
+			(v as MeshInstance3D).sorting_offset = -2.0e7 if k_reg > 0.0 or feature.has("arm_of") or _clouds_under or _lit else 0.0
 	# Shells round the camera: everything past the sight limit is murk,
 	# also additive things (stars, glows) that ignore depth fog.
 	for sh in _shells:
@@ -576,6 +579,37 @@ func _process(dt: float) -> void:
 	env.fog_depth_begin = lerpf(sight * 30.0, sight * 0.68, e)
 	env.fog_depth_end = lerpf(sight * 45.0, sight * 0.98, e)
 	env.fog_depth_curve = 1.0
+
+
+## The light of the stars that woke in it, as the rules have it (WakeStar.reach).
+func _cut_holes() -> void:
+	if _vols.is_empty():
+		_find_vols()
+	for v in _vols:
+		if not is_instance_valid(v):
+			continue
+		var size: float = (v as MeshInstance3D).scale.x
+		var out := PackedVector4Array()
+		for w in feature.holes:
+			var r := WakeStar.reach(w, WindArm.clock)
+			var at: Vector3 = (w.at as Vector3) - (feature.pos as Vector3)
+			if r > 0.0 and at.length() < r * 1.8 + size:
+				at /= size
+				out.append(Vector4(at.x, at.y, at.z, r / size))
+		var m := (v as MeshInstance3D).material_override as ShaderMaterial
+		if out.is_empty() and not m.has_meta("holes"):
+			continue
+		m.set_meta("holes", true)
+		m.set_shader_parameter("hole_n", out.size())
+		while out.size() < WakeStar.N:
+			out.append(Vector4.ZERO)
+		m.set_shader_parameter("hole", out)
+
+
+func _find_vols() -> void:
+	for c in get_tree().get_nodes_in_group("cloud_volumes"):
+		if get_parent().is_ancestor_of(c):
+			_vols.append(c)
 
 
 func _exit_tree() -> void:

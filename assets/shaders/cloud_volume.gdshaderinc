@@ -61,6 +61,12 @@ uniform vec3 ix[12];                     // inverse lobe basis columns * cloud r
 uniform vec3 iy[12];
 uniform vec3 iz[12];
 uniform float lw[12];                    // 1 = wisp lobe
+// Light of a star that woke in it (WakeStar): the gas is gone within w of xyz
+// (cloud space), and what stands round it is lit from there.
+const int MAX_HOLES = 5;
+uniform int hole_n = 0;
+uniform vec4 hole[5];
+uniform vec3 hole_col = vec3(1.0, 0.78, 0.6);
 // Value noise from a tiling 32^3 RGBA texture (4 channels, one fetch each).
 uniform sampler3D noise_tex : repeat_enable, filter_linear;
 // Inside: a clear pocket round the camera.
@@ -292,6 +298,40 @@ void fragment() {
 		inside += s1 - s0;
 		at_t = s1;
 	}
+	// A woken star's light is cut out of these stretches: no step is spent in it.
+	for (int w = 0; w < MAX_HOLES; w++) {
+		if (w >= hole_n) break;
+		vec3 v = ro - hole[w].xyz;
+		float B = dot(v, rd);
+		float R = hole[w].w * 0.97;
+		float D = B * B - dot(v, v) + R * R;
+		if (D <= 0.0) continue;
+		D = sqrt(D) * smoothstep(0.0, 0.12, D / (R * R));
+		float h0 = -B - D;
+		float h1 = -B + D;
+		for (int k = 0; k < MAX_LOBES; k++) {
+			if (k >= gn) break;
+			if (h1 <= ga[k] || h0 >= gb[k]) continue;
+			if (h0 > ga[k] && h1 < gb[k] && gn < MAX_LOBES) {   // it lies in the middle: two stretches, in order
+				for (int j = gn; j > k; j--) {
+					ga[j] = ga[j - 1];
+					gb[j] = gb[j - 1];
+				}
+				gn++;
+				gb[k] = h0;
+				ga[k + 1] = h1;
+				k++;
+			} else if (h0 > ga[k]) {
+				gb[k] = min(gb[k], h0);
+			} else {
+				ga[k] = min(h1, gb[k]);
+			}
+		}
+	}
+	if (hole_n > 0) {
+		inside = 0.0;
+		for (int k = 0; k < gn; k++) inside += gb[k] - ga[k];
+	}
 	if (inside <= 0.0) discard;
 	// From afar the cloud covers few pixels, so it can take more steps for the
 	// same cost; more steps = no visible step dither (vision r4: no dot print).
@@ -333,6 +373,16 @@ void fragment() {
 		if (rq > 1.15) continue;                                     // between lobes: nothing
 		float wd = length((MODEL_MATRIX * vec4(q, 1.0)).xyz - CAMERA_POSITION_WORLD);
 		float pocket = smoothstep(near_from, near_to, wd);
+		float glow = 0.0;
+		for (int w = 0; w < MAX_HOLES; w++) {
+			if (w >= hole_n) break;
+			float e = length(q - hole[w].xyz) / hole[w].w;
+			if (e < 1.8) {
+				e += (tn(q * ns * 0.9 + seed).g - 0.5) * 0.16;   // a torn edge, no ball
+				pocket *= smoothstep(0.97, 1.12, e);
+				glow = max(glow, 1.0 - smoothstep(1.0, 1.7, e));
+			}
+		}
 		float knot;
 		float hz;
 		float d = dens(q, rq, lq, wisp, far_k, knot, hz);
@@ -366,6 +416,7 @@ void fragment() {
 			// light, not more cover. Up close it stays a dark, dull body.
 			c = tint.rgb * (0.24 + 0.75 * d) * mix(0.6, 1.25, far_k) + tint.rgb * mix(2.4, 1.3, shed) * rim * rim;
 		}
+		c += hole_col * glow * (0.1 + 0.55 * d);
 		if (echo_r > 0.0) {
 			// Soft in front (half as long as the glow behind it): it rolls over
 			// a ship in seconds, it never flashes.
