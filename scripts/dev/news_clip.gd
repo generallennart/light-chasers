@@ -466,6 +466,8 @@ func _go() -> void:
 			await _wait(4.0)
 		"post":
 			await _post()
+		"losses":
+			await _losses()
 		"bed":
 			await _bed()
 		"piled":
@@ -988,6 +990,41 @@ func _roof() -> void:
 			break
 ## A tractor takes us and lets go; it slips; ours takes them and lets go; a press at nothing.
 ## The ship's hum in quiet flight, and over it the softest things that are news.
+## A ship loses a gun, an engine and a generator in turn, 80 m before us, then ours does.
+func _losses() -> void:
+	var foe: Node = arena.ships.values().filter(func(o): return o.team != _s.team)[0]
+	foe.set_meta("dev_helm", {})
+	foe.set_meta("test_helm", {})
+	_at = _s.global_position
+	foe.global_transform = Transform3D(Basis(_s.global_basis.y.normalized(), 0.9) * _s.global_basis, _s.global_position - _s.global_basis.z * 80.0 + _s.global_basis.y * 8.0)
+	foe.velocity = Vector3.ZERO
+	await _wait(3.0)
+	for own: bool in [false, true]:
+		var s: Node = _s if own else foe
+		var by: Node = foe if own else _s
+		for want: Array in [["cannon", "laser", "rocket"], ["thruster"], ["shield"], ["armor"], ["reactor"]]:
+			var is_it := func(i: int) -> bool: return s.hp[i] > 0.0 and Defs.family(s.types[i]) in want
+			var got: Array = range(s.types.size()).filter(is_it)
+			if got.is_empty():
+				continue
+			var i: int = got[0]
+			var at: Vector3 = s.to_global(s.cell_pos(i))
+			_say("%s: one hit" % ("ours" if own else "theirs"))
+			arena._impact(at, arena.IMPACT_HULL, by.ship_id, int(by.team), "gun1", s.ship_id, i, 12.0, false, "cannon")
+			await _wait(1.5)
+			_say("%s: %s breaks, shot" % ["ours" if own else "theirs", s.types[i]])
+			arena._impact(at, arena.IMPACT_HULL, by.ship_id, int(by.team), "gun1", s.ship_id, i, 50.0, true, "cannon")
+			s.set_module_hp(i, 0.0)
+			await _wait(3.0)
+			if want[0] == "reactor":
+				continue
+			got = range(s.types.size()).filter(is_it)
+			if not got.is_empty():
+				_say("%s: %s breaks, burnt" % ["ours" if own else "theirs", s.types[got[0]]])
+				s.set_module_hp(got[0], 0.0)
+				await _wait(3.0)
+
+
 func _bed() -> void:
 	_at = _s.global_position
 	var flat := func(snd: String, db: float) -> void:   # a loop from outside, at the level it has in the game
