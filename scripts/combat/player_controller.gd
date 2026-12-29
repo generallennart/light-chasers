@@ -379,6 +379,10 @@ func _ready() -> void:
 	vb.arena = arena
 	layer.add_child(vb)
 	_volley_bar = vb
+	jump_plate = JumpPlate.new()
+	jump_plate.controller = self
+	jump_plate.arena = arena
+	layer.add_child(jump_plate)
 	# Over the store and the names of stars and worlds, which are layers of their
 	# own: they lay across its boxes (24 Dec).
 	var over := CanvasLayer.new()
@@ -1121,6 +1125,8 @@ static func orders_seat(text: String, helm: bool) -> bool:
 
 func _at_now_orders() -> bool:
 	var me := _my()
+	if jump_plate != null and jump_plate.orders():
+		return true
 	return _incoming != null and orders_seat(_incoming.text, str(me.get("seat", "")) == "helm" and int(me.get("walk", 0)) == 0)
 
 
@@ -1631,8 +1637,13 @@ var _board_breaks := {}   # peer -> true while it breaks the bridge
 var _broke_at := -INF     # when one last did
 var _shot_cut := 0        # the shooter whose room plate went for its own line
 
+var stays_on := StaysOn.new()
+
 func _boarder_watch(delta: float) -> void:
 	var me := _my()
+	var chose := stays_on.answer(arena.ships.get(me.get("ship", 0)), str(me.get("seat", "")))
+	if chose != "":
+		_show_notice(chose)
 	var s = arena.ships.get(me.get("ship", 0), arena.ships.get(me.get("walk", 0)))
 	if s == null or not s.alive or s.team != int(me.get("team", -1)) or float(me.get("dead", 0.0)) > 0.0:
 		_board_rooms.clear()
@@ -2551,6 +2562,7 @@ func _station_alerts() -> void:
 
 
 var first_break := FirstBreak.new()
+var jump_plate: JumpPlate = null   # an emergency jump against a tractor, at the helm
 var _first_wait := -1.0   # since when its line waits behind a graver one
 
 ## The first system that breaks in a fight, for the pilot alone.
@@ -3004,6 +3016,8 @@ func _update_volley_label() -> void:
 	var ram: Array = ShipSystems.ram_coming(ship, arena) if ship and ship.alive else []
 	_incoming.text = incoming_shown(_dead_since >= 0.0, "INCOMING RAM   %d s
 %s" % [maxi(1, ceili(ram[0])), _ram_words(ship, ram)] if not ram.is_empty() else _fx.incoming_text(dodge_words(ship)))
+	if ram.is_empty() and jump_plate != null and jump_plate.orders() and not Clarity.walking:
+		_incoming.text = _incoming.text.get_slice("\n", 0)   # shots: the fact, the order is to get away
 	if _dead_since < 0.0 and _warhead_text(ship) != "":
 		_incoming.text = _warhead_text(ship)   # the biggest blow there is
 	# A disc in your hull ends the ship, a shot does not (it was hidden behind them).
@@ -5864,7 +5878,11 @@ func _pod_hint(ship: Node) -> String:
 func _systems_line(ship: Node, seat: String) -> String:
 	var out := []
 	if seat == "helm":
-		if ship.jump_charge > 0.0:
+		if jump_plate != null and jump_plate.stands():
+			pass   # said there, once
+		elif ship.jump_note.begins_with(JumpPlate.LOST):
+			pass   # it was said, big, when it happened: over now, the key row has what works
+		elif ship.jump_charge > 0.0:
 			# The travel row already says "SPACE cancel the jump".
 			# Two whole lines, never one that wraps mid-thought (QA r10 read
 			# "...slow charge," as cut): how far and how long, then why.
@@ -5971,7 +5989,10 @@ static func tool_line(ship: Node, seat: String, offer := true) -> String:
 			var man: bool = Grinder.hooked(ship) != 0   # that line pulls by itself
 			out.append("HOOK HOLDS%s, %d m line%s   [CLICK] let go" % [" SOMEBODY" if man else "", int(ship.hook_len), "" if pilot or man else "   [E] reel in   [Q] pay out"])
 		elif w == "tractor" and ship.tractor_on != "":
-			out.append("TRACTOR HOLDS %s%s   [CLICK] let go" % [ship.tractor_on.to_upper(), "" if pilot else "   [Q] push"])
+			out.append("TRACTOR HOLDS %s%s   [CLICK] let go" % [JumpPlate.caught(ship, ship.arena_node), "" if pilot else "   [Q] push"])
+		elif w == "tractor" and ShipSystems.beam_refused(ship, ship.arena_node.ships.get(ship.target_id)) > 0.0:
+			# A fact of the seat, white: it sat out a whole hold (vision, 29 Dec).
+			out.append("TRACTOR: just held, cannot catch it for %d s" % ceili(ShipSystems.beam_refused(ship, ship.arena_node.ships.get(ship.target_id))))
 		elif idle and offer:
 			out.append("[CLICK] grab with the tractor, 300 m" if w == "tractor" else "[CLICK] fire the hook, 260 m" + hook_bites(ship))
 	if out.size() == 2 and out[0].begins_with("HOOK HOLDS") and out[1].begins_with("TRACTOR HOLDS"):

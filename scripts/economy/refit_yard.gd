@@ -413,28 +413,16 @@ static func pay_held(econ: Node) -> void:
 ## rooms do not count: they are not built yet.
 static func homeless(econ: Node, s: Node, goes: Array) -> Dictionary:
 	var st: Dictionary = econ.store().store(s.ship_id)
-	var sizes: Array = []
+	var zs := []
 	for z in econ.store().zones(s):
-		var left := 0
+		var cells := []
 		for i in z.modules:
 			if not i in goes:
-				left += s.cells_of(i).size() * Items.SQUARES_PER_CELL
-		if left > 0:
-			sizes.append(left)
-	sizes.sort()
-	sizes.reverse()
-	var out := {}
-	for kind in Items.ORDER:   # as Storage._layout fills them
-		var n := float(st.get(kind, 0.0))
-		if n <= 0.0001:
-			continue
-		var need: int = Items.squares_for(kind, n)
-		var got := 0
-		while got < need and not sizes.is_empty():
-			got += int(sizes.pop_front())
-		if got < need:
-			out[kind] = n - got * Items.per_square(kind)
-	return out
+				cells.append_array(s.cells_of(i))
+		if not cells.is_empty():
+			zs.append({"cells": cells, "squares": cells.size() * Items.SQUARES_PER_CELL})
+	zs.sort_custom(func(a, b): return a.squares > b.squares)
+	return Storage.lay_out(zs, st, econ.store().lies.get(s.ship_id, {})).short
 
 
 static func _swap(econ: Node, j: Dictionary, s: Node, yard: Node) -> Node:
@@ -530,7 +518,7 @@ static func _seats_back(econ: Node, j: Dictionary, s: Node) -> void:
 	for p in j.stood.keys():
 		var seat: String = j.stood[p][0]
 		var part: int = Interior.seat_part(s, seat)
-		if part < 0 or s.hp[part] <= 0.0:
+		if part < 0 or s.hp[part] < minf(j.back.get(part, [s.max_hp[part]])[0], s.max_hp[part]) * 0.98:   # one touch of R is no bridge (QA, 29 Dec)
 			continue
 		var c: Dictionary = arena.crew.get(p, {})
 		var here: bool = int(c.get("walk", 0)) == s.ship_id and float(c.get("dead", 0.0)) <= 0.0 and arena.avatar_pos.has(p) and arena.avatar_pos[p][0] == s.ship_id

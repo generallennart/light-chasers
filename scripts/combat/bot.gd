@@ -138,6 +138,8 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 	Warhead.bot_choice(ship, seat, target, arena)
 	# Dev: a stand-in for a passive player who locked on and holds, touching
 	# nothing else (duel audit --fsm-passive, vision 19 Dec / QA r14).
+	if ship.has_meta("dev_back") and seat == "helm":   # hold bench: nose and shield to the enemy, S held (controls' way out)
+		return {"pilot": 1, "lock": true, "face": Vector3.ZERO, "move": Vector3(0, 0, 1), "boost": bool(ship.get_meta("dev_back")), "volley": _volley(ship, seat, true)}
 	if ship.has_meta("dev_hold_lock"):
 		return {"pilot": 1, "lock": true, "face": Vector3.ZERO, "move": Vector3.ZERO} if seat == "helm" else {}
 	# With no human aboard, the bot crew declares a tile like a player would:
