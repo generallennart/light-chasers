@@ -223,6 +223,8 @@ static func update(arena: Node, ship: Node, hud = null, force := false) -> void:
 		clear()
 	# Ready before it is needed; faster once the cruise is held.
 	var ready: bool = build(g, sid0, sy0, g.phenomena.clock() if g.get("phenomena") else 0.0, BUILD_MS if w[0] == "" else BUILD_MS * 4.0)
+	if active and ready and _climb_step(g, sid0, sy0, BUILD_MS):
+		_next = 0.0
 	var now := Defs.game_time()
 	if w[0] != "":
 		_seen = now
@@ -290,6 +292,8 @@ static func update(arena: Node, ship: Node, hud = null, force := false) -> void:
 	# The ways are open in the system's plane, and a gate lies up to some kilometres off
 	# it: there a cloud can close what is free below (seed 5: a Vanguard 9 km up was led
 	# into dust and crept there for good). So the way comes down at its first corner.
+	if not kept or (gl != null and gl[1] == "goal"):
+		_goal_y = gpos.y
 	gpos.y = 0.0
 	if active and kind == "nebula" and (gpos + off - goal).length() > 5000.0:
 		active = false   # another goal: is round quicker there too?
@@ -299,7 +303,7 @@ static func update(arena: Node, ship: Node, hud = null, force := false) -> void:
 		_next = 0.0
 		return
 	if pts.is_empty():
-		pts = _route(g, sid, sy, local, gpos, t)
+		pts = _climb(g, sid, sy, _route(g, sid, sy, local, gpos, t), t)
 	# What only slows is often crossed quicker than flown round (and in a nebula
 	# nobody sees far): an arrow only where going round saves time. The way out of
 	# a soot cloud led back to where the ship came from, again and again (map 11).
@@ -827,6 +831,67 @@ static func _level(sy: Dictionary, pts: Array, t: float) -> Array:
 			pts.insert(1, m)
 			break
 	return pts
+
+
+## A gate may lie 20 km over the plane: with all corners in the plane the whole climb
+## was left for the last leg (crew, 29 Dec: 38 km before the gate it went steeply up).
+## So the corners rise evenly on the way there, where every leg stays free up there too.
+static var _goal_y := 0.0
+static func _climb(g, sid: int, sy: Dictionary, pts: Array, t: float) -> Array:
+	if absf(_goal_y) < 2000.0 or pts.size() < 3:
+		return pts
+	var flat := Vector3(1, 0, 1)
+	var all := 0.0
+	for i in range(1, pts.size()):
+		all += ((pts[i] - pts[i - 1]) * flat).length()
+	var out: Array = [pts[0]]
+	var gone := 0.0
+	for i in range(1, pts.size()):
+		gone += ((pts[i] - pts[i - 1]) * flat).length()
+		out.append(Vector3(pts[i].x, lerpf(pts[0].y, _goal_y, gone / maxf(all, 1.0)), pts[i].z))
+	# Looked at once for the same corners, a little per frame (whole it takes 5 to 25 ms).
+	var key := [sid, pts.slice(1), signf(_goal_y)]
+	if key != _climb_key or Defs.game_time() - _climb_t > 15.0 and _climb_todo.is_empty():
+		var was: bool = _climb_free and _climb_key[0] == sid and (_climb_key[1] as Array).slice(-key[1].size()) == key[1]   # a corner behind you changes nothing
+		_climb_key = key
+		_climb_t = Defs.game_time()
+		_climb_free = was
+		_climb_todo = {"pts": pts, "out": out, "i": 1, "q": 1, "t": t}
+	return out if _climb_free else pts
+
+
+## True when the look is through and the way has changed by it.
+static func _climb_step(g, sid: int, sy: Dictionary, ms: float) -> bool:
+	if _climb_todo.is_empty() or _climb_key[0] != sid:
+		return false
+	var d := _climb_todo
+	var t0 := Time.get_ticks_usec()
+	while d.i < d.out.size():
+		var a: Vector3 = d.out[d.i - 1]
+		var b: Vector3 = d.out[d.i]
+		var n := clampi(int((b - a).length() / 1000.0), 8, 80)
+		while d.q <= n:
+			var k := float(d.q) / n
+			if _in_any(g, sid, sy, a.lerp(b, k), d.t) and not _in_any(g, sid, sy, (d.pts[d.i - 1] as Vector3).lerp(d.pts[d.i], k), d.t):
+				var was: bool = _climb_free
+				_climb_free = false
+				_climb_todo = {}
+				return was
+			d.q += 1
+			if Time.get_ticks_usec() - t0 > ms * 1000.0:
+				return false
+		d.i += 1
+		d.q = 1
+	_climb_todo = {}
+	var new := not _climb_free
+	_climb_free = true
+	return new
+
+
+static var _climb_todo := {}
+static var _climb_key := []
+static var _climb_t := -1000.0
+static var _climb_free := false
 
 
 static func _no_dust(sy: Dictionary, a: Vector3, b: Vector3, t: float) -> bool:
