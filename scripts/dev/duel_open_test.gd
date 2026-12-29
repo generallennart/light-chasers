@@ -289,11 +289,12 @@ func _matrix(spec: String) -> void:
 			var tt: float = r.t if r.t >= 0.0 else 999.0
 			print("FSM %-14s vs %-14s gap %4d m  first harm %s%s" % [r.pair[0], r.pair[1], int(r.gap), ("%.1f s" % tt) if tt < 999.0 else ("> %d s" % int(secs)), ("  EARLY (<3 s)" if tt < 3.0 else "") + (("  (first shot %.1f s at %d m)" % [r.fire[0], int(r.fire[1])]) if r.has("fire") else "")])
 			# Two equal ships can miss each other for 20 s by chance (1 mirror in
-			# about 170): one second fight. A ship that cannot hurt itself fails both.
-			if mirrors and tt > secs and not again.has(r.pair[0]):
-				again[r.pair[0]] = true
+			# about 170; two Darts, when one holds still: 12 of 123, and 4 of 163
+			# before a lock stopped lending speed, 29 Dec): up to two more fights. A ship that cannot hurt itself fails all.
+			if mirrors and tt > secs and int(again.get(r.pair[0], 0)) < 2:
+				again[r.pair[0]] = int(again.get(r.pair[0], 0)) + 1
 				pairs.append(r.pair)
-				print("FSM SECOND FIGHT for " + r.pair[0])
+				print("FSM FIGHT %d for %s" % [again[r.pair[0]] + 1, r.pair[0]])
 			else:
 				slowest.append([tt, "%s vs %s" % r.pair])
 			if dist_mode:
@@ -320,7 +321,7 @@ func _matrix(spec: String) -> void:
 		# Preset duel audit (vision 12-19): every offered preset lands harm
 		# (or its effect) on its own mirror inside --fsm-secs (20 s).
 		var bad: Array = slowest.filter(func(e): return e[0] > secs)
-		print("PRESET DUEL AUDIT%s %s" % [" (passive mirror)" if passive else "", ("PASS (%d presets, second fight: %s)" % [slowest.size(), ", ".join(again.keys()) if not again.is_empty() else "none"]) if bad.is_empty() else "FAIL: " + str(bad)])
+		print("PRESET DUEL AUDIT%s %s" % [" (passive mirror)" if passive else "", ("PASS (%d presets, fought again: %s)" % [slowest.size(), ", ".join(again.keys()) if not again.is_empty() else "none"]) if bad.is_empty() else "FAIL: " + str(bad)])
 		get_tree().quit(0 if bad.is_empty() else 1)
 		return
 	if "--fsm-dist" in OS.get_cmdline_user_args():
