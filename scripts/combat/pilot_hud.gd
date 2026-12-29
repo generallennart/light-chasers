@@ -1073,7 +1073,7 @@ func cruise_words(ship: Node) -> String:
 	if ahead[0] == "":
 		return "CRUISING"
 	var near: bool = float(ahead[1]) < maxf(ship.velocity.length() * LET_GO, ahead[2])
-	return ("LET GO: %s %s" if near else "CRUISING · %s %s") % [ahead[0], g.gate_far(ahead[1])]
+	return ("LET GO: %s %s" if near else "CRUISING · %s %s") % [ahead[0], g.gate_far(g.far_on_mark(ahead[1]) if ahead[0] == "gate" else ahead[1])]
 
 
 ## Beside a gate the held key is the gate's own jump (controller.gate_takes).

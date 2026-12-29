@@ -2321,6 +2321,20 @@ func _gate_named() -> String:
 			_me.global_transform = look
 		await _wait(2.5)
 		var names: Array = g._flat_labels.map(func(it: Array) -> String: return it[0])
+		var gone := 0
+		var at_px: Array = []
+		for k in 120:   # and it stays, whatever else is named beside it
+			await get_tree().process_frame
+			var miss: bool = not g._flat_labels.any(func(it: Array) -> bool: return str(it[0]).begins_with("JUMP > %s" % g.system(link).name))
+			gone += int(miss)
+			for it: Array in g._flat_labels:
+				if str(it[0]).begins_with("JUMP > %s" % g.system(link).name) and (at_px.is_empty() or (at_px[-1] - it[1]).length() > 6.0):
+					at_px.append(it[1])
+		print("[hints] its name was away in %d of 120 frames, stood at %s" % [gone, at_px])
+		if out == "" and gone > 0:
+			out = "the name of the gate to %s blinks: away in %d of 120 frames" % [g.system(link).name, gone]
+		elif out == "" and at_px.size() > 3:
+			out = "the name of the gate to %s jumps about: %s" % [g.system(link).name, at_px]
 		await _snap("gate_named_%d" % seen)
 		print("[hints] towards the gate to %s: %s" % [g.system(link).name, names])
 		seen += 1
