@@ -1498,9 +1498,10 @@ func _draw() -> void:
 	var armed: bool = docked != null and Array(docked.types).any(func(t): return Supply.ammo_kind(t) != "")
 	if armed and rows == 3:
 		rows = 4
-	var shop: bool = docked != null and not _docked_station(docked).is_empty()   # at an Exchange
-	if shop:
-		rows += 1
+	# At an Exchange: the ship bar's line names it with its key ("AT VASNI EXCHANGE · [Y] trade"),
+	# so the plate does not say it again (vision, 29 Dec). Only a dock's line hides that one.
+	var at_shop: bool = docked != null and not _docked_station(docked).is_empty()
+	var shop: bool = at_shop and is_docked
 	if is_docked:
 		rows += 1 if Economy.load_words(mine_e[13] if mine_e.size() > 13 else []).is_empty() else 2
 	var made: PackedStringArray = FabGear.dock_words(mine_e[16], mine_e[17]) if is_docked and mine_e.size() > 17 else PackedStringArray()
@@ -1523,7 +1524,7 @@ func _draw() -> void:
 	var income: Array = snap.get("home", {}).get(team, [])
 	var my_id := multiplayer.get_unique_id()
 	var at_home: bool = not income.is_empty() and my_id in income[1]
-	var full: bool = is_docked or shop or _panel.visible or map_open or Clarity.informed or at_home
+	var full: bool = is_docked or at_shop or _panel.visible or map_open or Clarity.informed or at_home
 	# The yard has its own store line and print queue: this block would only
 	# show half cut behind it (vision 2026-12-23).
 	if _yard.visible or _post.visible:
@@ -1550,6 +1551,7 @@ func _draw() -> void:
 		war_card = []
 		is_docked = false
 		shop = false
+		at_shop = false
 		if not snap.get("lost_income", {}).has(team):
 			waits = ""
 		mine_e = []
@@ -1563,7 +1565,7 @@ func _draw() -> void:
 	if calm_dock:
 		_draw_calm({"x": x, "me": me, "ref": ref, "raw": raw, "waits": waits, "lost": snap.get("lost_income", {}).has(team),
 			"full": sq_used >= int(cap), "fill": "%d of %d full" % [sq_used, int(cap)], "scrip": float(snap.get("merchants", {}).get("scrip", {}).get(team, 0.0)),
-			"e": mine_e, "ship": docked, "armed": armed, "shop": shop, "docked": is_docked, "made": made, "war": war, "war_card": war_card})
+			"e": mine_e, "ship": docked, "armed": armed, "shop": shop, "at_shop": at_shop, "docked": is_docked, "made": made, "war": war, "war_card": war_card})
 		_draw_jobs_and_notices(snap, team)
 		return
 	# In a fight what comes in at home, or waits there, is no news: two rows less, so
@@ -1672,11 +1674,8 @@ func _draw() -> void:
 		if s and "mining" in s.types:
 			_text(Vector2(xs, y), "MINING %s (N)" % ("OFF" if e[7] else "ON"), DIM, 13)
 		shop_shown = shop
-		if shop:
-			_caps(Vector2(x, y + 19), "[Y] trade", DIM, 13)
-			y += 19
 		if is_docked:
-			_caps(Vector2(x, y + 19), "[Y] %s" % ("add to this post" if _post.post() != null else "shipyard"), DIM, 13)
+			_caps(Vector2(x, y + 19), "[Y] trade" if shop else "[Y] %s" % ("add to this post" if _post.post() != null else "shipyard"), DIM, 13)
 			var words: Array = loading
 			if not words.is_empty():
 				var xl := x + _text(Vector2(x, y + 38), words[0], WARN if words[2] else DIM, 13) + 12
@@ -1734,7 +1733,8 @@ func _draw_calm(d: Dictionary) -> void:
 	for l: String in d.made:
 		below.append([l, {}, false])
 	below.append_array(d.war)
-	var rows: int = (2 if d.docked or d.shop else 1) + below.size()
+	var key_row: bool = d.docked or d.at_shop and _short_of(d)
+	var rows: int = (2 if key_row else 1) + below.size()
 	var plate := Rect2(x - 12, 4, STORE_W, 8 + rows * 19)
 	draw_rect(plate, Color(0.03, 0.04, 0.07, 0.7))
 	Clarity.add_block(plate)
@@ -1750,12 +1750,14 @@ func _draw_calm(d: Dictionary) -> void:
 		_text(Vector2(xe, y), d.fill, WARN if d.lost else DIM, 13)
 		calm_said.append(d.fill)
 	shop_shown = d.shop
-	if d.docked or d.shop:
+	if key_row:
 		y += 19
 		var way: String = "[Y] trade" if d.shop else "[Y] %s" % ("add to this post" if _post.post() != null else "shipyard")
-		_caps(Vector2(x, y), way, DIM, 13)
-		calm_said.append(way)
-		var xs := x + 120.0 if not way.ends_with("post") else x + 160.0
+		var xs := x
+		if d.docked:
+			_caps(Vector2(x, y), way, DIM, 13)
+			calm_said.append(way)
+			xs += 120.0 if not way.ends_with("post") else 160.0
 		var s: Node = d.ship
 		if not e.is_empty() and s != null:
 			if d.armed and e[6] > 0 and e[5] * 2 <= e[6]:
@@ -1783,6 +1785,17 @@ func _draw_calm(d: Dictionary) -> void:
 		calm_said.append(l[0])
 	if not d.war_card.is_empty():
 		_caps(Vector2(x + 330.0, y), "[HOLD TAB] about it", DIM, 13)
+
+
+## Something of the ship's own to say in the calm plate: rounds down to half, a tank
+## that is not full, ore aboard. At an Exchange the row stands only for that.
+func _short_of(d: Dictionary) -> bool:
+	var e: Array = d.e
+	if e.is_empty() or d.ship == null:
+		return false
+	return d.armed and e[6] > 0 and e[5] * 2 <= e[6] \
+			or econ().arena.get("galaxy") != null and e.size() > 9 and e[9] < EconDefs.START_JUMPS and not _slow_jump(d.ship) \
+			or float(e[0]) + float(e[1]) + float(e[2]) + float(e[3]) >= 1.0 and e[4] > 0 and Storage.current != null
 
 
 ## Near enough to a gate to jump there next: now the missing fuel costs a minute.
