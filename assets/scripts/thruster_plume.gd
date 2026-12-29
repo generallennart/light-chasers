@@ -19,6 +19,7 @@ var _throttle := 0.15
 var _ember: MeshInstance3D
 var _ember_mat: StandardMaterial3D
 var _t := 0.0
+var _dark := 0
 
 
 func _ready() -> void:
@@ -69,6 +70,14 @@ static func top_speed(ship: Node) -> float:
 func _process(delta: float) -> void:
 	if _ship == null or delta <= 0.0 or not is_instance_valid(_ship):
 		return
+	if _ship.has_method("seen") and not _ship.seen() and _ship.get("boosting") != true:   # nobody sees it burn (a boost leaves a trail that may be seen)
+		_dark = 2
+		return
+	if _dark == 2:   # seen again: how the ship flies is known from the next frame on
+		_dark = 1
+		_prev_pos = _ship.global_position
+		_prev_vel = _ship.get("velocity") if _ship.get("velocity") != null else Vector3.ZERO
+		return
 	var vel := (_ship.global_position - _prev_pos) / delta
 	_prev_pos = _ship.global_position
 	var acc := (vel - _prev_vel) / delta
@@ -90,7 +99,8 @@ func _process(delta: float) -> void:
 	elif booster:
 		want = 0.0
 	_rest_ember(rest if (booster or (_boost_known == 1)) and not boosting else 0.0)
-	_throttle = lerpf(_throttle, clampf(want, 0.0 if booster else 0.12, 1.0), clampf(delta * (9.0 if boosting else 5.0), 0.0, 1.0))
+	_throttle = lerpf(_throttle, clampf(want, 0.0 if booster else 0.12, 1.0), 1.0 if _dark == 1 else clampf(delta * (9.0 if boosting else 5.0), 0.0, 1.0))
+	_dark = 0
 	_mat.set_shader_parameter("throttle", _throttle)
 	if booster:
 		if _tint0 == null:

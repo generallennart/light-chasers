@@ -508,6 +508,9 @@ func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.
 				draw_rect(tr, Color(0.0, 0.0, 0.0, 0.7))
 				_way_text(tr, text, label if who != "" else "", col, core, sign_w)
 				_way_named(label, pos)
+				if label.ends_with(" · gate"):
+					Clarity.way_gate = label.get_slice(" via ", 1).trim_suffix(" · gate")
+					Clarity.way_gate_frame = Engine.get_process_frames()
 			Clarity.add_mark(Rect2(p - Vector2(16, 16), Vector2(32, 32)).merge(tr))
 			Clarity.goal_rect = Rect2(p - Vector2(16, 16), Vector2(32, 32)).merge(tr)
 			Clarity.goal_rect_frame = Engine.get_process_frames()
@@ -1261,7 +1264,7 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 	var scale := size * 0.5 / (R * 1.08)
 	draw_rect(Rect2(centre - Vector2(size, size) * 0.5 - Vector2(8, 30), Vector2(size + 16, size + 46)), Color(0.02, 0.03, 0.06, 1.0 if area.size.x <= 0.0 else 0.97))   # no words shine through a map
 	if area.size.x <= 0.0 and map_only.is_empty():
-		PageWarn.page(Rect2(centre - Vector2(size, size) * 0.5 - Vector2(8, 30), Vector2(size + 16, size + 46)))
+		PageWarn.page(Rect2(centre - Vector2(size, size) * 0.5 - Vector2(8, 30), Vector2(size + 16, size + 46)), PageWarn.top(vs))
 	var title := "%s · %s   SYSTEM MAP" % [sys.name, galaxy.type_name(sys_id, team)]
 	if area.size.x > 0.0:
 		title = "NO CONTACTS IN SENSOR RANGE   ·   %s · %s" % [sys.name, galaxy.type_name(sys_id, team)]
@@ -3041,7 +3044,7 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 	var fit := map_fit(_font, vs)
 	var size := fit.x
 	draw_rect(Rect2(centre - Vector2(size, size) * 0.5 - Vector2(8, 30), Vector2(size + 16, 30 + size + fit.y)), Color(0.02, 0.03, 0.06))
-	PageWarn.page(Rect2(centre - Vector2(size, size) * 0.5 - Vector2(8, 30), Vector2(size + 16, 30 + size + fit.y)))
+	PageWarn.page(Rect2(centre - Vector2(size, size) * 0.5 - Vector2(8, 30), Vector2(size + 16, 30 + size + fit.y)), PageWarn.top(vs))
 	_map_x = Vector2(centre.x - size * 0.5 - 2.0, centre.x + size * 0.5 + 2.0)
 	_text_c(centre + Vector2(0, -size * 0.5 - 10), "GALAXY  (light-years; M: close)", 16, Color(0.85, 0.9, 1.0))
 	var span := 1.0

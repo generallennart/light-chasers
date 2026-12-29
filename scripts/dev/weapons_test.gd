@@ -765,7 +765,7 @@ func _run() -> void:
 	arena.crew[991].seat = "control"
 	await _frames(2)
 	_check(cs.control_guns and ControlLinks.gun_seat(cs, lz, true) == "control", "the control room takes over an unmanned linked gun")
-	_check(ControlLinks.mining_manned(cs, mz, arena), "the control room mans a linked mining laser")
+	_check(not ControlLinks.mining_manned(cs, mz, arena), "a mining laser beside the cockpit is the pilot's alone, not the control room's")
 	arena._projectiles.clear()
 	cs.cooldown[lz] = 0.0
 	cs.inputs["control"] = {"aim": -cs.global_basis.z, "volley": 1}

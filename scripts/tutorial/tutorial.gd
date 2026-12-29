@@ -191,7 +191,7 @@ const COURSES := [
 		"sheet": {"sub": "earning materials and money",
 			"cards": [
 				["THE ROCK", "Fly close to a rock and stop: the mining laser reaches 150 m.", "stop"],
-				["THE LASER", "Nose on the rock, {N} turns the mining laser on. Loose ore floats free.", "laser"],
+				["THE LASER", "Nose on the rock, {N} turns the mining laser on. Loose ore floats free. Aimed by hand from a control room it cuts faster.", "laser"],
 				["THE COLLECTOR", "Ore near your ship is pulled aboard into storage: one kind per room.", "collect"],
 				["DOCKING", "Fly into a station's ring and stop: you're docked. Jobs you finished pay out.", "dock"],
 				["TRADING", "{Y} opens the station panel: sell ore, buy what's cheap here. {Y} closes it.", "trade"],

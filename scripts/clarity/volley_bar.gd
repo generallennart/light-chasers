@@ -229,6 +229,7 @@ func _linked_tile(r: Rect2, ship: Node, g: int, why: String, dry: String, off: i
 const OFF_AFTER := 0.3    # s the nose is off before the bar says so
 const OFF_KEEP := 0.02    # rad less once it is said, so that it never flickers
 var _off_s := 0.0
+var no_foe := false       # a control room's guns bear on no enemy in reach: NO ARC TO ANY ENEMY
 var no_shot := false      # the line says NO SHOT: tiles and the click key say it too
 var click_hits := false   # a click now sends a loaded gun's shot at something it hits (Gunnery.on_target); the ready tick asks it
 var nose_off := false     # locked on, and every gun of the pilot fires past the target
@@ -394,6 +395,7 @@ func _draw() -> void:
 	var was_off := nose_off
 	nose_off = false
 	no_shot = false
+	no_foe = false
 	shows = false
 	strip = false
 	head_now = ""
@@ -414,6 +416,8 @@ func _draw() -> void:
 	my_seat = seat
 	# A planned (ghost) gun isn't a gun yet: the crew still has to build it.
 	var guns: Array = ControlLinks.guns_at(ship, seat)
+	if controller.digs_now(ship, seat):   # the tiles of its lasers stand there (GunSight)
+		guns = []
 	var linked := seat == "control"
 	if linked:   # a gunner's guns side by side: they share one number
 		var by := {}
@@ -435,7 +439,7 @@ func _draw() -> void:
 		head_now = HelmLines.dry(ship)
 		_tool_row(head_now, 29.0, READY)
 		return
-	if guns.is_empty() and seat == "control" and ship.control_manned("doors"):
+	if guns.is_empty() and seat == "control" and ship.control_manned("doors") and HandCut.lasers(ship).is_empty():   # (at mining lasers the ship bar's key row has it: vision, 29 Dec)
 		shows = true
 		head_now = doors_line(ship)
 		_tool_row(head_now, 29.0, READY)
@@ -462,6 +466,17 @@ func _draw() -> void:
 			var r: String = Gunnery.can_bear(ship, g, d)
 			if r != "":
 				why[g] = r
+	# A control room's gun with nobody locked: where it bears on no enemy in its
+	# reach it says so, it is not READY for the empty sky (vision, 29 Dec).
+	no_foe = false
+	if linked and (t == null or not t.alive) and not controller.nothing_to_shoot(ship):
+		var foes: Array = controller.arena.ships.values().filter(func(o: Node) -> bool: return o.alive and o.team != ship.team and controller.arena.same_space(ship, o) and not Cloak.hides(o, ship.team))
+		for g in guns:
+			var near: Array = foes.filter(func(o: Node) -> bool: return ship.global_position.distance_to(o.global_position) <= Defs.part_reach(ship.types[g]))
+			if not why.has(g) and not near.is_empty() and near.all(func(o: Node) -> bool: return IdleGun.why(ship, g, o) != ""):
+				why[g] = IdleGun.why(ship, g, near[0])
+				no_foe = true
+		no_foe = no_foe and guns.all(func(g: int) -> bool: return why.has(g) or ship.hp[g] <= 0.0)
 	# The pilot's fixed guns fire along the nose: with a side shown, or flying free,
 	# they pass the target by, whatever their charge (vision, 25 and 28 Dec).
 	var off_it := guns.filter(func(g): return ship.hp[g] > 0.0 and _passes_by(ship, g, t, was_off)) if seat == "helm" else []
@@ -717,12 +732,14 @@ func _draw() -> void:
 				break
 	if off_aim and ready and head == "VOLLEY READY - CLICK TO FIRE":
 		head = "NO ARC TO THE TARGET" if no_side else "GUNS READY - AIM AT THE TARGET"
+	if no_foe and head.begins_with("VOLLEY READY"):
+		head = "NO ARC TO ANY ENEMY"
 	if ship.wind.size() > 5 and int(ship.wind[5]) in guns:
 		head = "WIND-UP %.1f s · stay on target" % ship.wind[0]
 	if dazed > 0.0:
 		head = stun_words(dazed)
 	var hit: int = shoots.filter(func(gi): return not why.has(gi) and not short.has(gi)).size()   # broken, dry and switched-off guns hit nothing (QA)
-	if (not why.is_empty() or shoots.any(func(gi): return short.has(gi)) or linked and hit < real.size()) and not far and dazed <= 0.0 and not shoots.is_empty() and not no_cp and not nose_off and not off_aim:
+	if (not why.is_empty() or shoots.any(func(gi): return short.has(gi)) or linked and hit < real.size()) and not far and dazed <= 0.0 and not shoots.is_empty() and not no_cp and not nose_off and not off_aim and not no_foe:
 		head += "    %d/%d GUNS CAN HIT IT" % [hit, real.size()]
 	if controller._autofire.get(seat, false) or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 		# Vision 19 Dec: "HOLDING FIRE" read as "not firing" while the button
@@ -731,7 +748,7 @@ func _draw() -> void:
 		# (out of range, nothing loaded, lost) get no promise added.
 		if head.begins_with("CHARGING"):
 			head += "    FIRES WHEN CHARGED"
-		elif ready and arrays.is_empty() and not Clarity.gun_blocked() and not head.contains("[") and not off_aim:
+		elif ready and arrays.is_empty() and not Clarity.gun_blocked() and not head.contains("[") and not off_aim and not no_foe:
 			head += "    FIRING"
 	if ready and Cloak.on(ship):   # the first click only asks (Cloak.hold_fire)
 		head = "CLOAK ON - CLICK TWICE TO END IT AND FIRE"

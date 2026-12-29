@@ -172,7 +172,6 @@ func _run() -> void:
 	# showcase skips only that range check) and it is gone.
 	await until(12.8)
 	if foe.alive:
-		gx._jump_flash.rpc(foe.global_position, foe.global_position)
 		gx.on_jump(foe, -1)
 
 

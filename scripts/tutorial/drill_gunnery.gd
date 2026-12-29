@@ -50,6 +50,8 @@ func setup_host() -> void:
 
 func before_simulate(s: Node) -> void:
 	super.before_simulate(s)
+	if s == my_ship() and _joined > 0 and arena.crew.has(FRIEND):
+		s.inputs["helm"] = {"volley": _joined}   # Anna fires along (she holds a seat: seat_input never asks for it)
 	var d := ship_of("drone")
 	if s == d and _moving and d != null:
 		# Slides side to side across the cannon's front so leading matters.
@@ -215,11 +217,7 @@ func _engine_gone() -> bool:
 	return d == null or not d.alive or (_engine >= 0 and d.hp[_engine] <= 0.0)
 
 
-## With the mark set your ship's pilot guns join in: every gun follows it.
 func seat_input(s: Node, seat: String) -> bool:
-	if s == my_ship() and seat == "helm" and tut.lesson == self and not tut.free_play and tut.step().get("id", "") == "part":
-		s.inputs[seat] = {"volley": _joined}
-		return true
 	if my_ship() != null and s != my_ship() and s.team == my_ship().team and tut.lesson == self and not tut.free_play and tut.step().get("id", "") == "part":
 		s.inputs[seat] = {}
 		s.velocity = Vector3.ZERO   # your team's other ships wait where they are

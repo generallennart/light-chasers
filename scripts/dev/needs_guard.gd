@@ -133,5 +133,9 @@ func _go() -> void:
 	await _nobody_flies()
 	_guns = false   # shot off: nothing left to mark or to ask for
 	await _case("gunner_done", "shot", "", false)
+	var calls: int = arena.controller.ship_bar.calls
+	print("[needs] %d calls" % calls)
+	if calls != 4 and DisplayServer.get_name() != "headless":   # one for each thing asked, none for the same again
+		_bad.append("%d calls for 4 requests" % calls)
 	print("NEEDS GUARD ", "PASS" if _bad.is_empty() else "FAIL: %s" % "; ".join(_bad))
 	get_tree().quit(0 if _bad.is_empty() else 1)

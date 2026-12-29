@@ -371,6 +371,10 @@ static func named_by_core(s: Node) -> bool:
 
 static var goal_rect := Rect2()
 static var goal_rect_frame := -10
+## The system a gate leads to whose way mark names it now ("... via Corpeos ·
+## gate 172 km"): the gate's own name goes, one spot has one name.
+static var way_gate := ""
+static var way_gate_frame := -10
 
 ## Goal marks in the picture (a Core, home), last frame's and this one's: no
 ## notice lies on them or on the aim (vision, 24 Dec).

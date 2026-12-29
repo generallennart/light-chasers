@@ -13,10 +13,11 @@ const TINT := Color(0.82, 0.9, 1.0)
 var ship: Node3D
 var _jets := {}        # name -> CPUParticles3D
 var _prev_vel := Vector3.ZERO
+var _prev_at := Vector3.ZERO
 var _prev_basis := Basis.IDENTITY
 var _acc_s := Vector3.ZERO   # smoothed local acceleration
 var _yaw_s := 0.0
-static var _mesh: QuadMesh
+static var _mesh: ArrayMesh
 static var _mat: StandardMaterial3D
 
 
@@ -31,13 +32,12 @@ static func attach(s: Node3D) -> void:
 
 func _ready() -> void:
 	if _mesh == null:
-		_mesh = QuadMesh.new()
-		_mesh.size = Vector2(1.0, 1.0)
+		_mesh = _flame()
 		_mat = StandardMaterial3D.new()
 		_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-		_mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+		_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 		_mat.vertex_color_use_as_albedo = true
 		var gt := GradientTexture2D.new()   # soft round puff, never a square
 		gt.fill = GradientTexture2D.FILL_RADIAL
@@ -72,25 +72,26 @@ func _ready() -> void:
 		p.material_override = _mat
 		p.emitting = false
 		p.amount = 8
-		p.lifetime = 0.38
-		p.local_coords = false
+		p.lifetime = 0.22
+		p.local_coords = true   # they stay with the ship: at speed loose puffs hung in space as white balls
+		p.particle_flag_align_y = true
 		p.position = spots[k][0]
 		p.direction = spots[k][1]
 		p.spread = 9.0
 		p.gravity = Vector3.ZERO
-		p.initial_velocity_min = 9.0
-		p.initial_velocity_max = 16.0
-		p.damping_min = 14.0
-		p.damping_max = 22.0
-		p.scale_amount_min = r * 0.1
-		p.scale_amount_max = r * 0.16
+		p.initial_velocity_min = 2.0
+		p.initial_velocity_max = 5.0
+		p.damping_min = 6.0
+		p.damping_max = 10.0
+		p.scale_amount_min = r * 0.09
+		p.scale_amount_max = r * 0.13
 		var sc := Curve.new()
 		sc.add_point(Vector2(0.0, 0.35))
 		sc.add_point(Vector2(0.3, 1.0))
 		sc.add_point(Vector2(1.0, 1.6))
 		p.scale_amount_curve = sc
 		var g := Gradient.new()
-		g.set_color(0, Color(TINT.r * 1.6, TINT.g * 1.6, TINT.b * 1.6, 0.9))
+		g.set_color(0, Color(TINT.r, TINT.g, TINT.b, 0.55))
 		g.set_color(1, Color(TINT.r, TINT.g, TINT.b, 0.0))
 		p.color_ramp = g
 		p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -109,6 +110,11 @@ func _process(delta: float) -> void:
 		return
 	var vel: Vector3 = ship.get("velocity")
 	var b := ship.global_basis.orthonormalized()
+	# A jump, a dock or a new life moves it at once: that is no manoeuvre.
+	if ship.global_position.distance_to(_prev_at) > maxf(400.0, vel.length() * delta * 4.0):
+		_prev_vel = vel
+		_prev_basis = b
+	_prev_at = ship.global_position
 	var acc := b.inverse() * ((vel - _prev_vel) / delta)
 	_prev_vel = vel
 	# Yaw rate from the basis change (rad/s, + = turning left).
@@ -129,3 +135,14 @@ func _process(delta: float) -> void:
 	_jets.nr.emitting = side < -A or turn > T
 	_jets.tr.emitting = side < -A or turn < -T
 	_jets.nf.emitting = brake > A
+
+
+## One jet: two long thin sheets crossed, so it is a streak from every side, rooted at the hull.
+static func _flame() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for ax: Vector3 in [Vector3.RIGHT, Vector3.BACK]:
+		for c: Vector2 in [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 0), Vector2(1, 1), Vector2(0, 1)]:
+			st.set_uv(c)
+			st.add_vertex(ax * (c.x - 0.5) * 0.45 + Vector3.UP * c.y * 2.6)
+	return st.commit()

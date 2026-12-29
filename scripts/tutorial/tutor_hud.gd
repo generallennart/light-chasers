@@ -1016,7 +1016,7 @@ func _named_there(s: Vector2) -> bool:
 	# Or the one just before or behind it: two rocks on one spot of the screen
 	# would stand there as one rock with two distances.
 	var cam := get_viewport().get_camera_3d()
-	if cam and Engine.get_process_frames() - int(EconHud.rock_named[1]) <= 2 and _where is Vector3 and one_spot(EconHud.rock_named[0], _where, cam.global_position):
+	if cam and Engine.get_process_frames() - int(EconHud.rock_where[1]) <= 2 and _where is Vector3 and one_spot(EconHud.rock_where[0], _where, cam.global_position):
 		return true
 	if _where is Vector3 and Clarity.is_named(_label, _where):
 		return true

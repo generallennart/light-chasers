@@ -224,6 +224,66 @@ const GLEANER := {
 	},
 }
 
+const TANDEM := {
+	"name": "Tandem", "category": "Farming", "size": "M",
+	"note": "Mining ship for two: the pilot's cockpit runs two mining lasers, the big control room runs three more. The hump on its roof is the hold. Job: bring home more ore than one miner can. For one pilot the Prospector is the better buy: here three lasers stand still while the control room is empty. Weakness: slow, wide, no shield, and its one gun needs a gunner or the control room. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
+	"facings": {"-1,1,-5": "front"},
+	"layers": {
+		2: [
+			". . . . . . . . . . . . . ",
+			". . . . . . . . . . . . . ",
+			". . . . . . . . . . . . . ",
+			". . . . . . . . . . . . . ",
+			". . . . . . . . . . . . . ",
+			". . . . . . . . . . . . . ",
+			". . . . . QaQa. . . . . . ",
+			". . . . . QaQa. . . . . . ",
+			". . . . . . . . . . . . . ",
+			". . . . . . . . . . . . . ",
+			". . . . . . . . . . . . . ",
+		],
+		1: [
+			". . . . . w1+ . . . . . . ",
+			". . . . . + + . . . . . . ",
+			". . . . . + + . . . . . . ",
+			". . . . . h h . . . . . . ",
+			". . . . . . . . . . . . . ",
+			". . . . . . . . . . . . . ",
+			". . . . . QbQbQb. . . . . ",
+			". . . . . QbQbQb. . . . . ",
+			". . . + + QbQbQb. . . . . ",
+			". . . + + . . . . . . . . ",
+			". . . . . . . . . . . . . ",
+		],
+		0: [
+			". N + # N + . . N + N + . ",
+			"Tb+ + # + + . # + + + + Tb",
+			"+ + + H + + & # + + + + + ",
+			"~ h h h h h h h h h h h # ",
+			"# R + h h h h $ + + h B # ",
+			"# + + h h h h + + + h + # ",
+			"# h i h h h h + + + h m # ",
+			"Trh h h h h h h h h h h Tl",
+			"+ T T j + # # # # # T T + ",
+			". + + + + . . . . . + + . ",
+			". . . . . . . . . . . . . ",
+		],
+		-1: [
+			". . . . . . . . . N + . . ",
+			". . . . . . . . . + + . . ",
+			". . . . . . . . . + + . . ",
+			". . . . . . . . . . . . . ",
+			". . . . . . . . . . . . . ",
+			". . . . . . . . . . . . . ",
+			". . . . . . . . . . . . . ",
+			". . . . . . . . . . . . . ",
+			". . . . . . . . . . . . . ",
+			". . . . . . . . . . . . . ",
+			". . . . . . . . . . . . . ",
+		],
+	},
+}
+
 const PROSPECTOR := {
 	"name": "Prospector", "category": "Farming", "size": "M",
 	"note": "Solo miner: two mining lasers, a collector, four cargo bays. Job: mine alone and carry a lot home. Its two lasers are one gunner seat: a second player there cuts ore by hand. Weakness: slow, no gun for the pilot and no shield.",
@@ -931,7 +991,7 @@ const MALLET := {
 const CATEGORIES := {
 	"Frame": ["Sparrow", "Frame M", "Frame L"],
 	"Allrounder": ["Wayfarer", "Ranger", "Vanguard"],
-	"Farming": ["Gleaner", "Prospector", "Reclaimer"],
+	"Farming": ["Gleaner", "Prospector", "Tandem", "Reclaimer"],
 	"Scouting": ["Mosquito", "Pathfinder", "Watchtower"],
 	"Defensive": ["Shell", "Redoubt", "Citadel"],
 	"Offensive": ["Dart", "Lancer", "Ravager"],
@@ -1490,8 +1550,8 @@ const SAWFISH := {
 
 ## Loadable by name for our tests, in no list a player sees.
 const NOT_LISTED := ["Anvil"]
-const ORDER := ["Sparrow", "Frame M", "Frame L", "Wayfarer", "Ranger", "Vanguard", "Gleaner", "Prospector", "Reclaimer", "Mosquito", "Pathfinder", "Watchtower", "Shell", "Redoubt", "Citadel", "Dart", "Lancer", "Ravager", "Hive", "Needle", "Wasp", "Siege Barge", "Beacon", "Lighthouse", "Mallet",
+const ORDER := ["Sparrow", "Frame M", "Frame L", "Wayfarer", "Ranger", "Vanguard", "Gleaner", "Prospector", "Tandem", "Reclaimer", "Mosquito", "Pathfinder", "Watchtower", "Shell", "Redoubt", "Citadel", "Dart", "Lancer", "Ravager", "Hive", "Needle", "Wasp", "Siege Barge", "Beacon", "Lighthouse", "Mallet",
 	"Ionizer", "Stun Ranger", "Ward Ranger", "Halberdier", "Prism", "Tug", "Bomber", "Firestarter", "Hacker", "Minelayer", "Forge", "Sawfish", "Shade", "Thresher", "Outpost", "Anvil"]
-const ALL := {"Sparrow": FRAME_S, "Frame M": FRAME_M, "Frame L": FRAME_L, "Wayfarer": WAYFARER, "Ranger": RANGER, "Vanguard": VANGUARD, "Gleaner": GLEANER, "Prospector": PROSPECTOR, "Reclaimer": RECLAIMER, "Mosquito": GLINT, "Pathfinder": PATHFINDER, "Watchtower": WATCHTOWER, "Shell": SHELL, "Redoubt": REDOUBT, "Citadel": CITADEL, "Dart": DART, "Lancer": LANCER, "Ravager": RAVAGER, "Hive": HIVE, "Needle": NEEDLE, "Wasp": WASP, "Siege Barge": SIEGE_BARGE, "Beacon": BEACON, "Lighthouse": LIGHTHOUSE, "Mallet": MALLET,
+const ALL := {"Sparrow": FRAME_S, "Frame M": FRAME_M, "Frame L": FRAME_L, "Wayfarer": WAYFARER, "Ranger": RANGER, "Vanguard": VANGUARD, "Gleaner": GLEANER, "Prospector": PROSPECTOR, "Tandem": TANDEM, "Reclaimer": RECLAIMER, "Mosquito": GLINT, "Pathfinder": PATHFINDER, "Watchtower": WATCHTOWER, "Shell": SHELL, "Redoubt": REDOUBT, "Citadel": CITADEL, "Dart": DART, "Lancer": LANCER, "Ravager": RAVAGER, "Hive": HIVE, "Needle": NEEDLE, "Wasp": WASP, "Siege Barge": SIEGE_BARGE, "Beacon": BEACON, "Lighthouse": LIGHTHOUSE, "Mallet": MALLET,
 	"Ionizer": IONIZER, "Stun Ranger": STUN_RANGER, "Ward Ranger": WARD_RANGER, "Halberdier": HALBERDIER, "Prism": PRISM, "Tug": TUG, "Bomber": BOMBER,
 	"Firestarter": FIRESTARTER, "Hacker": HACKER, "Minelayer": MINELAYER, "Sawfish": SAWFISH, "Shade": SHADE, "Thresher": THRESHER, "Forge": FORGE, "Outpost": OUTPOST, "Anvil": ANVIL}

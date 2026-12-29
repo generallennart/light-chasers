@@ -143,7 +143,8 @@ func _draw() -> void:
 			label = "%s  %s  %s%s" % [Clarity.target_word(s), Sides.titled(s), Clarity.metres(shown), CloakWords.plate(s)]
 			if Clarity.informed:   # health numbers only on Tab (G)
 				label += "  hull %d %%" % roundi(s.health_fraction() * 100)
-		if label.begins_with("YOUR SHIP") and controller.near_hull(controller._eva_pos(), s):
+		var out_at = controller._eva_pos()   # null for the one frame in which the ship was lost
+		if label.begins_with("YOUR SHIP") and out_at != null and controller.near_hull(out_at, s):
 			continue   # you touch it: nothing to fly to
 		if not off_pack and id != locked and not _off_screen(cam, s.global_position):
 			Clarity.name_said(s.mark_name(), s.global_position)
