@@ -62,6 +62,12 @@ static func row(s: Node, seat: String) -> String:
 	return "" if off.is_empty() else " · switches off " + HelmLines.parts(s, off, true)
 
 
+## The rooms aboard leave a part that pays for a seat to the news: its own crew hears one
+## winding down in every seat. A boarder has only the machine beside them that goes dark.
+static func says_off(s: Node, i: int) -> bool:
+	return on and _crew_of == s.ship_id and i in toll(s).off
+
+
 ## P's choice, said only while a seat really takes from it.
 static func choice(s: Node) -> String:
 	return "" if toll(s).off.is_empty() else "%s, after the guns people sit at" % Defs.CP_MODES[clampi(s.cp_mode, 0, Defs.CP_MODES.size() - 1)].name
@@ -72,10 +78,14 @@ var _sat := PackedStringArray()
 var _mode := -1
 var _sig := []
 var _paid := false
+var dark: Array = []       # what went off just now because somebody sat down: heard aboard, once (SelfSound.wind_down)
+static var _crew_of := 0   # the ship of ours we are aboard
 
 ## Every peer, for whoever is aboard s: the line when a seat begins to take from
 ## others, and the pilot's when P's choice changes. "" = nothing new.
 func news(s: Node, seat: String) -> String:
+	dark = []
+	_crew_of = s.ship_id if s != null else 0
 	if not on or s == null or not s.alive:
 		_of = 0
 		return ""
@@ -87,7 +97,8 @@ func news(s: Node, seat: String) -> String:
 	if _of == s.ship_id:
 		for q: String in s.manned_seats:
 			if line == "" and not q in _sat:
-				line = _line(s, [q], price(s, q))
+				dark = price(s, q)
+				line = _line(s, [q], dark)
 		if line == "" and _mode != s.cp_mode and seat == "helm":
 			line = choice(s)
 		if line == "" and not _paid:   # the bridge went, or P chose: the guns stay, others pay

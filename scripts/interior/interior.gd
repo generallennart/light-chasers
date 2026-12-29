@@ -2842,7 +2842,7 @@ func _process(delta: float) -> void:
 				(kd.mat as StandardMaterial3D).albedo_color.a *= left
 		var was_on: bool = m.get("on", online and frac > 0.0)   # first seen dark: it is not going off now
 		var on_now: bool = online and frac > 0.0
-		if was_on and not on_now and detail >= 2 and not SelfSound.says_off(ship) and not _blown_off(i):
+		if was_on and not on_now and detail >= 2 and not SelfSound.says_off(ship) and not SeatFirst.says_off(ship, i) and not _blown_off(i):
 			Sfx.power_off((m.machine.root as Node3D).global_position)
 		m["on"] = on_now
 		# The three FTL states stay apart: broken = wrench + sparks.

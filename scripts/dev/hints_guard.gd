@@ -9582,6 +9582,7 @@ func _seat_price() -> String:
 	print("[hints] at the gun: %s" % row)
 	if off.is_empty() or not want in row or "COMMAND DECK" in row or "TOO FEW" in row:
 		return "gun 1 costs %s, and the row reads %s" % [off.map(func(i): return s.types[i]), row]
+	Sfx._voices.erase("power_off")
 	arena._put_in_seat(1, s.ship_id, "gun1")
 	arena._sync_crew.rpc(arena.crew)
 	await _wait(0.4)
@@ -9593,6 +9594,10 @@ func _seat_price() -> String:
 	print("[hints] sat down: %s, off %s" % [lines, gone.map(func(i): return s.types[i])])
 	if not guns.all(func(i): return s.is_online(i)) or str(gone) != str(off):
 		return "at gun 1 the guns run %s, off are %s, the row said %s" % [guns.map(func(i): return s.is_online(i)), gone, off]
+	var heard: int = Sfx._voices.get("power_off", []).size()
+	print("[hints] what pays for the seat winds down, heard %d times" % heard)
+	if heard != 1 and DisplayServer.get_name() != "headless":
+		return "sat down, %s went off, and the winding down rang %d times" % [HelmLines.parts(s, off, true), heard]
 	if lines.count("GUN 1 ON · %s OFF to pay for it" % HelmLines.parts(s, off, true)) != 1:
 		return "sat down, and the news was %s" % [lines]
 	stand.call()
