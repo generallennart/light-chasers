@@ -786,11 +786,14 @@ func _refine(b: Node, delta: float) -> void:
 func _dock_repair(s: Node, b: Node, delta: float) -> void:
 	if s.battle_left > 0.0 or b.battle_left > 0.0:
 		return
+	var yard := RefitYard.at_work(self, s.ship_id)
 	for i in s.types.size():
+		if yard and s.raising.has(i):
+			continue   # begun by hand: the person or the yard goes on, one touch in each room is no shortcut
 		if s.hp[i] > 0.0 and s.hp[i] < s.max_hp[i]:
 			s.heal_module(i, EconDefs.DOCK_REPAIR_HP * delta)
 			_dock_works(s, "mend")
-	if RefitYard.at_work(self, s.ship_id):
+	if yard:
 		return   # the yard builds its new parts first
 	for i in s.types.size():
 		if s.hp[i] > 0.0:
@@ -832,7 +835,7 @@ func allow_rebuild(s: Node, i: int, by_team := -1) -> bool:
 	var key := Vector2i(s.ship_id, i)
 	if _rebuild_paid.has(key):
 		return true
-	var cost := EconDefs.part_cost(s.types[i])
+	var cost := _build_cost(s, i)
 	var paid := ship_pay(s.ship_id, cost)
 	if not paid and docked_base(s) and team_can_pay(s.team, cost):
 		team_pay(s.team, cost)
@@ -852,7 +855,7 @@ func can_rebuild(s: Node, i: int, by_team := -1) -> bool:
 		return _wreck_rebuild(s, i, by_team, false)
 	if _is_paid(Vector2i(s.ship_id, i)):
 		return true
-	var cost := EconDefs.part_cost(s.types[i])
+	var cost := _build_cost(s, i)
 	if is_base(s):
 		return team_can_pay(s.team, cost)
 	if can_pay(hold(s.ship_id).ref, cost):
@@ -1399,6 +1402,14 @@ func add_to_base(base_id: int, what: String) -> void:
 		_tell(peer, "Your Outpost: " + why)
 		return
 	roof.buy(b, what)
+
+
+## What a person pays who builds part i. In the yard the same as the yard: a new gun
+## comes with its rounds (29 Dec: by hand they were a present).
+func _build_cost(s: Node, i: int) -> Dictionary:
+	if s.ghost[i] and not s.part_gone(i) and (RefitYard.at_work(self, s.ship_id) or RefitYard.in_yard(s)):
+		return _part_cost_full(s.types[i])
+	return EconDefs.part_cost(s.types[i])
 
 
 func _part_cost_full(t: String) -> Dictionary:

@@ -333,6 +333,7 @@ func _refit_checks(b: Node) -> void:
 	_check(absf(econ.refined(b.ship_id, "ferrite") - out) < 0.1 and econ.held_owed.is_empty(), "it comes in as soon as there is room (%.0f)" % econ.refined(b.ship_id, "ferrite"))
 	now = arena.ships[id]
 	_rounds_kept(b)
+	_paid_once(b)
 	_grown(b)
 	_tank_waits(b)
 	_moved(b)
@@ -343,6 +344,52 @@ func _refit_checks(b: Node) -> void:
 	now.alive = false
 	arena.ships.erase(id)
 	now.queue_free()
+
+
+## A room's goods are paid once, whoever builds it: the yard, a person, or one after
+## the other (vision, 29 Dec).
+func _paid_once(b: Node) -> void:
+	for all in [false, true]:
+		for who in ["yard", "person", "a touch, then the yard", "in turn"]:
+			var s: Node = arena.ships[arena.spawn_design(0, "Ranger", b.global_position + Vector3(0, b.radius + 40.0, 0), 0.0, 0, {}, econ.sys_of(b))]
+			var id: int = s.ship_id
+			econ.clear_materials(s)
+			s.set_meta("take_along", {})
+			arena.crew[990] = {"team": 0, "ship": id, "seat": "helm", "walk": 0, "dead": 0.0}
+			econ.clear_materials(b)
+			econ.set_materials(b, {"ferrite": 2000.0, "volatiles": 600.0})
+			var d: Dictionary = DesignLib.get_design("Vanguard")
+			var cost: Dictionary = RefitYard.quote(econ, s, d).cost
+			var had: Dictionary = econ.team_refined(0).duplicate()
+			var why: String = RefitYard.order(econ, 990, id, d, all)
+			var hands := 0
+			var steps := 0
+			while not econ.prints.is_empty() and steps < 900:
+				steps += 1
+				econ._step_prints(0.5)
+				econ._clear_paid()
+				var now: Node = arena.ships[id]
+				if econ.prints.is_empty() or not econ.prints[0].swapped:
+					continue
+				for i in now.types.size():
+					if now.hp[i] < now.max_hp[i] and (who == "person" or who == "in turn" and i % 2 == 0 or who.begins_with("a touch") and now.hp[i] <= 0.0):
+						now.heal_module(i, 5.0 if who.begins_with("a touch") else 40.0, 0)
+						hands += 1
+				econ._clear_paid()
+				econ._dock_repair(now, b, 0.5)
+			var spent := {}
+			var off := 0.0
+			for m in cost:
+				spent[m] = snappedf(had.get(m, 0.0) - econ.team_refined(0).get(m, 0.0), 0.1)
+				off = maxf(off, absf(spent[m] - cost[m]))
+			var ship: Node = arena.ships[id]
+			var left: Array = range(ship.types.size()).filter(func(i): return ship.hp[i] <= 0.0)
+			_check(why == "" and econ.prints.is_empty() and left.is_empty() and off < 0.5 and had.get("ferrite", 0.0) > cost.ferrite and (hands > 0) == (who != "yard") and (steps > 200 or not who.begins_with("a touch")),
+				"a change is paid once, built by %s%s: %s of %s, %.0f s %s" % [who, ", waited for all" if all else "", spent, cost, steps * 0.5, [why, left.size(), had, Array(ship.store).reduce(func(x, y): return x + y, 0.0)]])
+			econ.prints.clear()
+			ship.alive = false
+			arena.ships.erase(id)
+			ship.queue_free()
 
 
 ## Rockets of a hold that goes, the store full of Ferrite: the change begins, and
