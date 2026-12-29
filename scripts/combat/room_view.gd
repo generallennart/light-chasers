@@ -25,6 +25,7 @@ const PLATES_LOW := 0.12     # their lower edge, with a gap: he stands below it 
 const PLATES_LEFT := 0.5     # ... or, side by side, left of them
 const PLATES_WIDE := 0.36    # ... but no higher than under INCOMING, which can grow as wide
 const BAR_RIGHT := 0.955     # and right of the ship bar
+const CORNERS := 1.17        # his corners stand so much wider than he is
 const GAP := 0.05         # tan of the air between your ship and the enemy over it
 
 var ctl: Node
@@ -234,13 +235,14 @@ func _beside_plates(xf: Transform3D, fov: float) -> Array:
 	var z := maxf(-q.z, 1.0)
 	var tn := tan(deg_to_rad(fov) * 0.5)
 	var room := BAR_RIGHT - PLATES_LEFT
-	tn *= clampf(_foe_r * 2.0 / z / tn / room, 1.0, 1.4)
+	var wide := _foe_r * CORNERS
+	tn *= clampf(wide * 2.0 / z / tn / room, 1.0, 1.4)
 	var x := q.x / z / tn
-	var half := _foe_r / z / tn
+	var half := wide / z / tn
 	var to := minf(x, -PLATES_LEFT - half)
 	to = maxf(to, minf(x, -BAR_RIGHT + half))
 	xf.basis = xf.basis * Basis(Vector3.UP, atan(to * tn) - atan(x * tn))
-	var top := q.y / z / tn + half * 1.1
+	var top := q.y / z / tn + half
 	if top > PLATES_WIDE:
 		xf.basis = xf.basis * Basis(Vector3.RIGHT, atan(top * tn) - atan(PLATES_WIDE * tn))
 	return [xf, rad_to_deg(atan(tn)) * 2.0]
