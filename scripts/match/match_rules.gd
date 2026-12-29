@@ -5051,6 +5051,23 @@ func run_bots_rebuild_test() -> void:
 	print("bots rebuild: saving for a raid, %s, room for %d Ferrite, %d Volatiles" % [econ.team_refined(0), int(st.room_for(b, "ferrite")), int(st.room_for(b, "volatiles"))])
 	if not await _bots_rebuild_orders("saving up with a full store", 200.0):
 		return
+	# A team that has just paid for a ship is not stuck at once: its clock starts after the print.
+	var now: float = econ.time
+	var stuck := []
+	for step in [[0.0, true], [200.0, true], [205.0, false], [290.0, false], [300.0, false]]:   # s, a ship is being printed
+		econ.time = now + step[0]
+		econ.prints = econ.prints.filter(func(j): return j.team != 0)
+		if step[1]:
+			econ.prints.append({"team": 0, "free": false})
+		TeamBot._watch_stock(econ, 0)
+		stuck.append(TeamBot._stuck(econ, 0))
+	econ.time = now
+	econ.prints = econ.prints.filter(func(j): return j.team != 0)
+	if stuck != [false, false, false, false, true]:
+		print("bots rebuild: stuck too soon or never after a ship was paid for: %s" % [stuck])
+		print("BOTS REBUILD TEST FAILED")
+		get_tree().quit(1)
+		return
 	print("BOTS REBUILD TEST PASSED")
 	get_tree().quit(0)
 
