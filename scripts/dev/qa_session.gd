@@ -140,6 +140,9 @@ func wait_respawn(limit: float) -> bool:
 		if (not tried_y or (printed and now_s() - last_y > 15.0)) and now_s() - t > 12.0 and arena.galaxy != null and me().get("walk", 0) != 0:
 			tried_y = true
 			last_y = now_s()
+			if printed and _m_short(int(me().team)) != "":   # the yard waits for a material: buy that one
+				qa("respawn_short", {"of": _m_short(int(me().team))})
+				await _m_market(_m_short(int(me().team)))
 			await tap(KEY_Y)
 			await wait(1.0)
 			await shot("shipyard")
@@ -160,7 +163,7 @@ func wait_respawn(limit: float) -> bool:
 				if pr == "" and arena.economy != null:   # what stands there is too dear: a cheaper one, the dearest I can pay
 					await tap(KEY_Y)
 					await wait(0.6)
-					for w in ["Vanguard", "Ranger", "Gleaner", "Dart", "Mosquito"]:
+					for w in ["Ranger", "Gleaner", "Dart", "Mosquito"]:   # no ship at all: nobody waits for a frigate (match of 29 Dec: ten minutes)
 						if _m_can(int(me().team), w):
 							pr = w if await _m_yard(w) else ""
 							qa("respawn_print", {"design": w, "pressed": pr != ""})
@@ -8641,6 +8644,11 @@ func _wheel_at(n: Control, rc: Rect2, button: MouseButton) -> void:
 
 ## A frame of ours stands still for want of a material ("" = none does).
 func _m_short(team: int) -> String:
+	if multiplayer.is_server():
+		for j in arena.economy.prints:
+			if j.team == team and str(j.get("short", "")) != "":
+				return str(j.short)
+		return ""
 	for j in arena.economy.view.snap.get("jobs", []):
 		if j[0] == team and j.size() > 10 and str(j[10]) != "":
 			return str(j[10])
