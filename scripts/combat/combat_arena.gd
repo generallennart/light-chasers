@@ -657,6 +657,10 @@ func _ready() -> void:
 		var mk: Node = load("res://scripts/dev/mine_keys.gd").new()
 		mk.arena = self
 		add_child(mk)
+	if "--paint-guard" in OS.get_cmdline_user_args():
+		var pg: Node = load("res://scripts/dev/paint_guard.gd").new()
+		pg.arena = self
+		add_child(pg)
 	if "--lan-watch" in OS.get_cmdline_user_args():
 		var lw: Node = load("res://scripts/dev/lan_watch.gd").new()
 		lw.arena = self
@@ -1598,6 +1602,12 @@ func _guard_hud_audit(fails: Array) -> void:
 			or Walk.air_act("NO AIR IS COMING: O2 generator is broken", false)[0] != "" \
 			or Walk.air_act("FIRE in this room", false)[0] == "" or Walk.air_act("FIRE in this room", false, false, false) != ["", "step to the fire"]:
 		fails.append("lost air: the plate names the wrong cause")
+	var gassy := {"offset": Vector3(5000, 0, 0), "gas": [[Vector3(1000, 0, 0), 400.0], [Vector3(-2000, 0, 0), 300.0]]}
+	for q: Array in [[6000.0, true], [6500.0, true], [6600.0, false], [5000.0, false], [3000.0, true]]:
+		if Phenomena.in_gas(gassy, Vector3(q[0], 0, 0)) != q[1]:
+			fails.append("gas flash: at %d m told %s" % [int(q[0]), not q[1]])
+	if Phenomena.in_gas({"offset": Vector3.ZERO}, Vector3.ZERO):
+		fails.append("gas flash: told where there is no cloud")
 	for d: Array in [[720.0, "720 m"], [999.4, "999 m"], [999.6, "1.0 km"], [1702.0, "1.7 km"]]:
 		if Clarity.metres(d[0]) != d[1]:
 			fails.append("a distance of %s reads %s" % [d[0], Clarity.metres(d[0])])
@@ -2605,9 +2615,6 @@ func _home_rebuild_wait(peer: int) -> float:
 func _put_in_seat(peer: int, ship_id: int, seat: String) -> void:
 	if team_out(int(crew[peer].team)):
 		return   # they watch: no way back into a body
-	if ships.has(ship_id) and ships[ship_id].inputs.has(seat):   # the clicks of whoever sat there are not theirs
-		ships[ship_id].inputs[seat] = ships[ship_id].inputs[seat].duplicate()
-		ships[ship_id].inputs[seat].erase("volley")
 	if ships.has(ship_id) and not ships[ship_id].design.get("base", false):
 		crew[peer]["home"] = ships[ship_id].get_meta("slot", 0)
 		crew[peer]["own"] = ship_id   # the ship you last sat in (yard prints all share slot 0)
@@ -2768,6 +2775,8 @@ func request_seat(ship_id: int, seat: String) -> void:
 	var no := Respawn.change_line(Respawn.change(self, peer, s), s)
 	if no != "":
 		notify_peer(peer, no)
+		if economy:
+			economy._answer(peer, "", false)   # it sounds like any refused press
 		_sync_crew.rpc(crew)   # their page did not know it yet
 		return
 	if seat == "crew" and match_rules and match_rules.is_base(s):
@@ -2850,6 +2859,7 @@ func submit_input(ship_id: int, seat: String, input: Dictionary) -> void:
 		return
 	var s = ships.get(ship_id)
 	if s:
+		input["by"] = peer   # whose count "volley" is: it stays with them, whatever seat they take
 		s.inputs[seat] = input
 
 
@@ -10869,6 +10879,12 @@ func _crew_test_capture(fails: Array) -> void:
 	var ht := Interior.seat_tile(cs, "helm")
 	_put_on_foot(1, cid, Interior.tile_center(ht))
 	# Hand guns by ear: full in your room, 12 dB down at the part farthest from you.
+	# Heard from the stern: a cockpit amidships has nothing that far away.
+	var stern: Vector3i = cs.cells[0]
+	for c: Vector3i in cs.cells:
+		if c.y == 0 and c.z > stern.z:
+			stern = c
+	_put_on_foot(1, cid, Interior.tile_center(Interior.nearest_walkable(cs, stern)))
 	var ear := _ear_in(cs)
 	var falls := [0.0, 0.0]
 	for i in cs.types.size():
@@ -10876,6 +10892,7 @@ func _crew_test_capture(fails: Array) -> void:
 	falls[0] = Sfx.hull_db(_hand_reach(cs, ear + Vector3(0, 0, 3)))
 	if falls[0] < -0.5 or falls[1] > -11.5:
 		fails.append("hand guns by ear: %.1f dB in your room, %.1f at the far end (want 0 and -12)" % falls)
+	_put_on_foot(1, cid, Interior.tile_center(ht))
 	_update_bots_gone(cs)
 	request_sit()
 	if _captures.has(1):

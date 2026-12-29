@@ -2,6 +2,8 @@ extends Node
 ## Dev: what a gunner who cuts ore adds (GunCut). A bot flies a miner through the
 ## rocks nearest to its home, from 200 m off, with bots alone, and with a person at the gun who keeps the button down whenever a rock is in
 ## reach: "gunner" hunts the bright pieces it can see, "lazy" aims at the middle.
+## "hand": a person at the control room with the lasers worked by hand (HandCut), half a second to find
+## each new piece; it also counts how often the own hull hides every bright piece, or the piece looked at.
 ##   --headless --fixed-fps 30 -- --offline --galaxy --spectate --pirates=0 --bots=1 --no-bot-teams --seed=N --cut-bench=MINUTES [--cut-ship=Prospector] [--cut-who=gunner]
 
 const WHO := 900
@@ -19,6 +21,15 @@ var _phase := "start"
 var _since := 0.0
 var _mined_was := 0
 var _bears := 0
+var _cutting := 0      # ticks with ore in the lasers' reach
+var _hidden := 0       # ... of them with no piece the eye can see past the own hull
+var _gun_shut := 0     # ... and with the gun's own way to the piece looked at shut
+var _held := 0
+var _look: Array = []
+var _find := 0.0
+var _wait := 0.0
+var _phase := ""
+var _since := 0.0
 
 
 func _ready() -> void:
@@ -70,7 +81,7 @@ func _ready() -> void:
 	# Somebody of the team who is not aboard.
 	arena.crew[WHO + 1] = {"team": 0, "ship": 0, "seat": "", "walk": base.ship_id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0}
 	if who != "nobody":
-		arena.crew[WHO] = {"team": 0, "ship": ship.ship_id, "seat": "gun1", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0}
+		arena.crew[WHO] = {"team": 0, "ship": ship.ship_id, "seat": "control" if who == "hand" else "none" if who == "alone" else "gun1", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0}
 	_t0 = econ.time
 	_told = _t0
 	set_physics_process(true)
@@ -81,7 +92,9 @@ func _physics_process(_dt: float) -> void:
 		print("CUT BENCH the ship is lost at %.1f min" % ((econ.time - _t0) / 60.0))
 		get_tree().quit(1)
 		return
-	if who != "nobody":
+	if who == "hand":
+		_hand(_dt)
+	elif not who in ["nobody", "alone"]:
 		var k := GunCut.rock_near(arena, ship)
 		var aim: Vector3 = (arena.rocks[k][0] - ship.global_position).normalized() if k >= 0 else -ship.global_basis.z
 		if who == "gunner" and k >= 0 and ship.seat_full_charge("gun1") < 1.0:
@@ -104,17 +117,14 @@ func _physics_process(_dt: float) -> void:
 			_shots += 1
 		ship.inputs["gun1"] = {"aim": aim, "volley": _shots}
 	var st1: String = ship.get_meta("farm_state", "-")
-	var docked: bool = econ.docked_base(ship) != null
-	var now := "home, unloading" if docked and st1 == "home" else "on the way home" if st1 == "home" \
-		else "cutting" if int(econ.stats[0].get("mined", 0)) > _mined_was else "looking for a rock"
-	if st1 != "home" and _phase == "cutting":
-		now = "cutting"
+	var now := "at the dock" if econ.docked_base(ship) != null and st1 == "home" else "way home" if st1 == "home" else "cutting" if not HandCut.rock(arena, ship).is_empty() else "way out"
 	if now != _phase:
-		print("CUT TRIP %.0f s: %s after %.0f s of %s (mined %d, aboard %d, %.0f of %.0f squares)" % [econ.time - _t0, now, econ.time - _since, _phase, int(econ.stats[0].get("mined", 0)), int(econ.stats[0].get("collected", 0)), econ.used(ship.ship_id), econ.capacity(ship)])
+		print("CUT TRIP %.0f s: %s after %.0f s of %s (mined %d, %.0f of %.0f squares)" % [econ.time - _t0, now, econ.time - _since, _phase, int(econ.stats[0].get("mined", 0)), econ.used(ship.ship_id), econ.capacity(ship)])
 		_phase = now
 		_since = econ.time
-		_mined_was = int(econ.stats[0].get("mined", 0))
 	if econ.time - _told >= 60.0:
+		if who == "hand":
+			print("CUT HAND %d ticks beside ore: button down %d %%, every piece hidden by the own hull %d %%, the gun's way shut %d %%" % [_cutting, 100 * _held / maxi(_cutting, 1), 100 * _hidden / maxi(_cutting, 1), 100 * _gun_shut / maxi(_cutting, 1)])
 		_told = econ.time
 		print("CUT gun reaches the middle of the rock %d of %d looks" % [_bears, _near])
 		print("CUT min %d: mined %d, aboard %d, state %s, %d m off, %.0f m/s" % [roundi((econ.time - _t0) / 60.0), int(econ.stats[0].get("mined", 0)), int(econ.stats[0].get("collected", 0)), ship.get_meta("farm_state", "-"),
@@ -171,3 +181,77 @@ func _rare_count(home: int) -> void:
 			n[where + rare] += 1
 	print("RARE ROCKS seed %s: %s" % [arena.galaxy.data.get("seed", "?"), n])
 	get_tree().quit()
+
+
+## The eye over the control room's gun, as the player controller puts it.
+func _eye(dir: Vector3) -> Vector3:
+	var guns := ControlLinks.guns_at(ship, "control")
+	var at: int = guns[0] if not guns.is_empty() else HandCut.lasers(ship)[0]
+	var u: float = ship.CELL / 3.0
+	return ship.global_transform * ship.cell_pos(at) - dir * 6.0 * u + ship.global_basis.y * 1.6 * u
+
+
+## Whether a live part of the own ship stands between the eye and a point.
+func _covered(from: Vector3, to: Vector3) -> bool:
+	var a: Vector3 = ship.global_transform.affine_inverse() * from
+	var b: Vector3 = ship.global_transform.affine_inverse() * to
+	var way := b - a
+	var guns := ControlLinks.guns_at(ship, "control")
+	for k in range(int(6.5 * ship.CELL / 3.0 / 0.5), int(minf(way.length(), ship.radius * 2.0) / 0.5)):   # from the gun on: behind it the eye is inside the roof, which is not drawn
+		var i: int = ship.cell_owner.get(Vector3i(((a + way.normalized() * (k * 0.5)) / ship.CELL).round()), -1)
+		if i >= 0 and ship.hp[i] > 0.0 and not ship.ghost[i] and not i in guns:
+			return true
+	return false
+
+
+func _hand(dt: float) -> void:
+	var input := {"aim": -ship.global_basis.z, "volley": 0}
+	ship.inputs["control"] = input
+	var rock := HandCut.rock(arena, ship)
+	if rock.is_empty():
+		_look = []
+		return
+	_cutting += 1
+	_find -= dt
+	_wait -= dt
+	if _wait <= 0.0 and (_look.is_empty() or not econ.asteroids.open(_look[0], _look[1]) or not HandCut.reach(ship, HandCut.lasers(ship), econ.asteroids.world_of(_look[0], _look[1]))):
+		_wait = 0.2
+		if not _look.is_empty():
+			_find = 0.5
+		_look = _next(rock[0])
+	if _look.is_empty():
+		_hidden += 1
+		return
+	if not econ.asteroids.open(_look[0], _look[1]):
+		return
+	var at: Vector3 = econ.asteroids.world_of(_look[0], _look[1])
+	var dir: Vector3 = (at - ship.global_position).normalized()
+	var guns := ControlLinks.guns_at(ship, "control")
+	if not guns.is_empty() and Gunnery.can_bear(ship, guns[0], (at - ship.global_transform * ship.cell_pos(guns[0])).normalized()) != "":
+		_gun_shut += 1
+	if _find > 0.0:
+		return
+	_held += 1
+	input["aim"] = dir
+	input["cut"] = _look
+
+
+## The bright piece nearest to the eye that it can see, else the grey one that
+## lies before the nearest bright one; [] = the own hull hides them all.
+func _next(k: int) -> Array:
+	var m: Dictionary = econ.asteroids.model(k)
+	var best := []
+	var least := INF
+	for bright in [true, false]:
+		for j in m.pts.size():
+			if m.alive[j] == 0 or (m.ore[j] == 1) != bright and bright or not econ.asteroids.open(k, j):
+				continue
+			var at: Vector3 = econ.asteroids.world_of(k, j)
+			var eye := _eye((at - ship.global_position).normalized())
+			var d := eye.distance_to(at)
+			if d < least and HandCut.reach(ship, HandCut.lasers(ship), at) and econ.asteroids.struck(k, eye, (at - eye).normalized(), true) == j and not _covered(eye, at):
+				least = d
+				best = [k, j]
+		if not best.is_empty():
+			break
+	return best

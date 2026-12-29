@@ -52,7 +52,9 @@ static func _source(s: Node, from: Vector3, kind: String) -> Array:
 ## from the seat, trips a minute, the median trip in s and the share of the time
 ## something stood empty.
 static func run(s: Node, rates: PackedFloat32Array) -> Dictionary:
-	var n: int = s.seats().size()
+	# --carry=alone:1 : the pilot has nobody aboard, and the gunners' guns rest.
+	var alone: bool = knobs.has("alone")
+	var n: int = 1 if alone else s.seats().size()
 	var most := maxi(1, n - 1)
 	var home := ShipInterior.tile_center(ShipInterior.seat_tile(s, "helm" if n == 1 else s.seats()[-1]))
 	var full: PackedFloat32Array = s.store_max.duplicate()
@@ -67,7 +69,7 @@ static func run(s: Node, rates: PackedFloat32Array) -> Dictionary:
 			hold += float(d.get("power_store", Supply.REACTOR_STORE))
 		var k := "cockpit" if fam in Defs.BRAINS or s.types[i] in Defs.BRAINS else ("thruster" if fam == "thruster" else "guns")
 		full[i] *= float(knobs[k])
-		if rates[i] > 0.0 and full[i] > 0.0:
+		if rates[i] > 0.0 and full[i] > 0.0 and not (alone and str(s.seat_of[i]).begins_with("gun")):
 			parts.append(i)
 	var store := full.duplicate()
 	var ready := hold

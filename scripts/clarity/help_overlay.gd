@@ -84,7 +84,7 @@ func _draw() -> void:
 	for k: String in spots:
 		if calls.has(k) and laid.has("call " + k):
 			_callout(laid["call " + k], spots[k][1], spots[k][2])
-	PageWarn.page(Rect2(Vector2.ZERO, vs), laid.plate)
+	PageWarn.page(Rect2(Vector2.ZERO, vs), PageWarn.top(vs))
 	if line != "" and not PageWarn.on():
 		var r: Rect2 = laid.plate
 		draw_rect(r, PANEL)

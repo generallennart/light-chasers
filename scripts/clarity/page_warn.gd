@@ -9,6 +9,9 @@ extends Control
 
 const H := 26.0
 const YOU := Color("fffbe8")
+const RED := Color(1.0, 0.45, 0.35)
+## Over a page that leaves the top of the view free (both maps, F1): one place.
+const TOP := 18.0
 
 static var _page := Rect2()
 static var _head := Rect2()
@@ -19,6 +22,11 @@ static var said_rect := Rect2()   # guard: where
 
 var controller: Node
 var arena: Node
+
+
+## The place for a page that leaves the top of the view free.
+static func top(vs: Vector2) -> Rect2:
+	return Rect2(0.0, TOP, vs.x, H)
 
 
 static func page(r: Rect2, head := Rect2()) -> void:
@@ -52,35 +60,40 @@ func _process(_delta: float) -> void:
 	queue_redraw()
 
 
-## [words, ink, it is about you (YOU chip)] of the worst thing there is, [] = none.
-func worst() -> Array:
+## Everything that hurts you or is about to, [words, ink, it is about you (YOU
+## chip)], the deadliest first (vision, 29 Dec): fire and no air where you are,
+## what kills the ship on touch, shots (at the ship or at you: one thing), then
+## what only hurts.
+func dangers() -> Array:
 	var me: Dictionary = controller.my()
+	var out: Array = []
 	if me.is_empty() or float(me.get("dead", 0.0)) > 0.0:
-		return []
-	var red := Color(1.0, 0.45, 0.35)
-	# 1. You yourself: shot at, then what you breathe and stand in.
-	var foe: String = arena.boarder_on_you()
-	if foe != "":
-		return [foe + " SHOOTS YOU", red, true]
-	var id: int = me.get("walk", 0) if int(me.get("walk", 0)) != 0 else me.get("ship", 0) if me.get("seat", "") != "" else 0
-	var on: Node = arena.ships.get(id)
+		return out
+	var walks: bool = int(me.get("walk", 0)) != 0
+	var on: Node = arena.ships.get(int(me.walk) if walks else int(me.get("ship", 0)) if me.get("seat", "") != "" else 0)
 	if on != null and on.alive and on.wreck < 0.0:
-		var t: Vector3i = ShipInterior.tile_of(controller._walk_pos) if int(me.get("walk", 0)) != 0 else ShipInterior.seat_tile(on, me.seat)
+		var t: Vector3i = ShipInterior.tile_of(controller._walk_pos) if walks else ShipInterior.seat_tile(on, me.seat)
 		if controller.walk_hud.room_burns(on, t) and not Skill.race(me).has("fireproof"):
-			return ["THIS ROOM: FIRE", red, true]
+			out.append(["THIS ROOM: FIRE", RED, true])
 		var br := Hazards.breath(on, t, me)
 		if br.left >= 0.0:
-			return [controller.walk_hud.air_words(br.air), red, true]
-	# 2. What kills the ship on touch, then what is on its way to it.
+			out.append([controller.walk_hud.air_words(br.air), RED, true])
 	var ship: Node = arena.ships.get(int(me.get("ship", 0)))
+	var coming := ""
 	if ship != null and ship.alive:
 		var body: String = "" if controller.ship_first else controller._body_warn.deadly()
-		var words: String = body if body != "" else controller._incoming.text
-		if words != "":
-			return [one_line(words), red, false]
-	# 3. What hurts here.
-	var harm: Array = controller._body_warn.harm
-	return [harm[0], controller._body_warn.line_ink(harm[0]), true] if not harm.is_empty() else []
+		if body != "":
+			out.append([one_line(body), RED, false])
+		if controller._incoming.text != body:   # in a fight that line takes INCOMING's place
+			coming = one_line(controller._incoming.text)
+	var foe: String = arena.boarder_on_you()
+	if coming != "":
+		out.append([coming, RED, false])
+	elif foe != "":
+		out.append([foe + " SHOOTS YOU", RED, true])
+	for h: String in controller._body_warn.harm:
+		out.append([h, controller._body_warn.line_ink(h), true])
+	return out
 
 
 ## "TURN AWAY   300 m\nSTAR · kills on touch" on one line. Keys are left out:
@@ -95,21 +108,24 @@ func _draw() -> void:
 	said_rect = Rect2()
 	if not up() or controller == null:
 		return
-	var w := worst()
-	if w.is_empty():
+	var all := dangers()
+	if all.is_empty():
 		return
+	var w: Array = all[0]
+	var more := "" if all.size() < 2 else "  ·  %d MORE" % (all.size() - 1)
 	var f := ThemeDB.fallback_font
 	var room := _head if _head.has_area() else Rect2(20.0, maxf(2.0, _page.position.y - H - 6.0), size.x - 40.0, H)
 	var chip: float = f.get_string_size("YOU", HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 8.0
 	var pad := chip + 18.0 if w[2] else 12.0
 	var t: String = w[0]
 	var fs := 16
-	while fs > 12 and f.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > room.size.x - pad - 12.0:
+	while fs > 12 and f.get_string_size(t + more, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > room.size.x - pad - 12.0:
 		fs -= 1
-	while " · " in t and f.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > room.size.x - pad - 12.0:
+	while " · " in t and f.get_string_size(t + more, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > room.size.x - pad - 12.0:
 		t = t.left(t.rfind(" · ")).strip_edges()   # whole parts from the front
+	t += more
 	var bw := f.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + pad + 12.0
-	var x := room.position.x if _head.has_area() and _head.position.x < size.x * 0.4 else room.get_center().x - bw * 0.5
+	var x := room.position.x if _head.has_area() and _head.position.x > 0.0 else room.get_center().x - bw * 0.5
 	var r := Rect2(roundf(x), roundf(room.get_center().y - H * 0.5), bw, H)
 	draw_rect(r, Color(0.02, 0.02, 0.03, 0.96))
 	var rule: Color = YOU if w[2] else w[1]

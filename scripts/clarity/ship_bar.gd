@@ -1111,6 +1111,7 @@ func _layout_in(vs: Vector2) -> void:
 	_foot = _foot_line()
 	_keys = _key_row()
 	_ask = _ask_rows()
+	_call()
 	_line_chips = false
 	_more = 0
 	_tight = false
@@ -1397,6 +1398,13 @@ func _draw_keys() -> void:
 		x += f.get_string_size(kc[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 7.0
 
 
+## "Ben brings a battery" and the like, "" = nobody does (BatteryRun).
+var _run := BatteryRun.new()
+func _friend_fetches() -> String:
+	var dry: Array = range(_ship.types.size()).filter(func(i): return _ship.store_max[i] > 0.0 and _ship.store[i] < 1.0 and Supply.kind(_ship.types[i]) == "energy")
+	return _run.line(controller.arena, _ship, controller.multiplayer.get_unique_id(), dry, controller._crew_overlay)
+
+
 func _foot_line() -> String:
 	if _ship.team != controller.my().get("team", -1):
 		return ""
@@ -1419,6 +1427,8 @@ func _foot_line() -> String:
 		var bar: Control = controller._volley_bar
 		if (batt or rounds == "") and bar != null and bar.is_visible_in_tree() and bar.head_now.begins_with("NO BATTERY: "):
 			pass   # said once, over the guns (vision, 25 Dec)
+		elif (batt or rounds == "") and _friend_fetches() != "":
+			out.append(_friend_fetches())   # a pilot without guns has no such line over them
 		elif batt or rounds == "":
 			# No order to fetch what is not there (vision, 24 Dec).
 			out.append("Fetch a battery at the %s%s" % [SupplyBars.source_name(_ship), ("  (%d ready)" % int(ready)) if ready != null else ""] if ready == null or float(ready) >= 1.0
@@ -1529,6 +1539,20 @@ func _ask_rows() -> Array:
 	if a.foe.ship_id != _ship.target_id:
 		rows.append("on " + Sides.named(a.foe))
 	return rows
+
+
+## The request calls once, with its words: not again for the same one within CALL_AGAIN,
+## and after an alarm, never over it (vision, 29 Dec).
+const CALL_AGAIN := 20.0
+var calls := 0        # guard
+var _called := {}     # who|what -> game time it last stood there
+func _call() -> void:
+	if _ask.is_empty():
+		return
+	var now := Defs.game_time()
+	if now - float(_called.get(_ask[0], -INF)) < CALL_AGAIN or Sfx.crew_call():
+		calls += int(now - float(_called.get(_ask[0], -INF)) >= CALL_AGAIN)
+		_called[_ask[0]] = now
 
 
 func _head_h() -> float:
