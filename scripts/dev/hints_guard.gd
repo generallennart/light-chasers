@@ -5986,6 +5986,8 @@ func _sits_quiet() -> String:
 	arena._put_in_seat(1, id, "helm")
 	arena._sync_crew.rpc(arena.crew)
 	says.append(["takes the helm of the next ship", await kept.call()])
+	await full.call()   # on a slow machine it had lost some charge before its pilot sat, and a click at a gun half loaded fires nothing
+	print("[hints] the next ship's gun stands at %.2f" % _me.charges[gun])
 	_ctl._volley += 1
 	var fires: bool = not await kept.call()
 	print("[hints] quiet when one %s, a click there fires %s" % [says, fires])
