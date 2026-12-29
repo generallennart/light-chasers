@@ -14,7 +14,7 @@ H=$(cd "$(dirname "$0")" && pwd)
 # record DIR FRAMES ARGS...
 record() {
 	d=$1; q=$2; shift 2
-	timeout 600 xvfb-run -a -s "-screen 0 1280x720x24" "$G" --rendering-driver opengl3 --write-movie "$d/a.avi" --fixed-fps 30 --quit-after "$q" --path "$H/.." --resolution 1280x720 -- \
+	timeout 1500 xvfb-run -a -s "-screen 0 1280x720x24" "$G" --rendering-driver opengl3 --write-movie "$d/a.avi" --fixed-fps 30 --quit-after "$q" --path "$H/.." --resolution 1280x720 -- \
 		--offline --test-mode --bots=3 "$@" > "$d/log" 2>&1
 }
 

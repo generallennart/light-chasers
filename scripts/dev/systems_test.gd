@@ -4,6 +4,7 @@ extends Node
 ## Prints SYSTEMS TEST PASS or the list of failures and quits.
 
 const Pirates := preload("res://scripts/match/pirates.gd")
+const Supply := preload("res://scripts/combat/supply.gd")
 const Interior := preload("res://scripts/interior/interior.gd")
 
 var arena: Node
@@ -13,7 +14,9 @@ var fails: Array = []
 func _ready() -> void:
 	Net.settings.bots = Net.BOTS_DUMMIES   # crews count for control, nobody fires
 	await _frames(3)
-	if "--first-break" in OS.get_cmdline_user_args():   # that part alone
+	if "--own-way" in OS.get_cmdline_user_args():   # that part alone
+		await _keys_own_way()
+	elif "--first-break" in OS.get_cmdline_user_args():   # that part alone
 		await _first_break()
 	else:
 		await _run()
@@ -55,9 +58,12 @@ const TEST_DESIGNS := {
 
 
 func _spawn(team: int, design: String, pos: Vector3, yaw := 0.0) -> Node:
+	return _spawn_design(team, design, DesignLib.normalize(TEST_DESIGNS[design]) if TEST_DESIGNS.has(design) else DesignLib.get_design(design), pos, yaw)
+
+
+func _spawn_design(team: int, design: String, d: Dictionary, pos: Vector3, yaw := 0.0) -> Node:
 	var id: int = arena._next_ship_id
 	arena._next_ship_id += 1
-	var d := DesignLib.normalize(TEST_DESIGNS[design]) if TEST_DESIGNS.has(design) else DesignLib.get_design(design)
 	arena._spawner.spawn({"id": id, "team": team, "design": design, "design_data": d, "slot": 0, "pos": pos, "yaw": yaw})
 	var s = arena.ships[id]
 	return s
@@ -900,6 +906,59 @@ func _npc_hands() -> void:
 	await _clear()
 
 
+## The lessons' cards at 1280 x 720, hint open: no word is wider than the
+## narrowest card, and the wide card ends above the crosshair.
+func _lesson_cards() -> void:
+	var hud: Control = preload("res://scripts/tutorial/tutor_hud.gd").new()
+	add_child(hud)
+	hud.set_process(false)
+	hud._why.visible = true
+	hud._card.visible = true
+	var wide := []
+	var deep := []
+	var seen := 0
+	for f in DirAccess.get_files_at("res://scripts/tutorial"):
+		if not f.ends_with(".gd"):
+			continue
+		var steps := FileAccess.get_file_as_string("res://scripts/tutorial/" + f).split("{\"id\": \"")
+		for step in steps.slice(1):
+			var words := _written(step, "text")
+			if words == "":
+				continue
+			seen += 1
+			var name := "%s/%s" % [f, step.get_slice("\"", 0)]
+			if step.contains("\"card\": true"):
+				hud._why_title.text = _written(step, "title")
+				hud._why_text.text = hud._plain(words)
+				for i in 2:
+					await get_tree().process_frame
+					hud._why.reset_size()
+				if hud._why.size.x > 900.0 or hud._why.size.y > 500.0:
+					deep.append("%s %s" % [name, hud._why.size])
+				continue
+			hud._fill_line(words)
+			hud._hint.text = hud._plain(_written(step, "hint"))
+			hud._hint.visible = hud._hint.text != ""
+			for w: float in [360.0, hud.CARD_W]:
+				for i in 3:
+					await get_tree().process_frame
+					hud._card.size = Vector2(w, 0)
+				if hud._card.size.x > w + 1.0:
+					wide.append("%s %d" % [name, hud._card.size.x])
+				elif w == hud.CARD_W and hud._card.size.y > 330.0:
+					deep.append("%s %d" % [name, hud._card.size.y])
+	_check(seen > 150, "the lessons' cards are measured (%d)" % seen)
+	_check(wide.is_empty(), "no word on a lesson's card is wider than the card: %s" % [wide])
+	_check(deep.is_empty(), "a lesson's card ends above the crosshair, its hint open: %s" % [deep])
+	hud.free()
+
+
+## The words a lesson's step has under this key, as its script has them.
+func _written(step: String, key: String) -> String:
+	var m := RegEx.create_from_string("\"%s\": \"((?:[^\"\\\\]|\\\\.)*)\"" % key).search(step)
+	return "" if m == null else m.get_string(1).c_unescape().replace("%d", "30").replace("%s", "station")
+
+
 ## The smallest ship flies round a base from its bow to its stern: no gun fires
 ## at it that the target window's line did not count (vision 28 Dec). lap in frames.
 func _line_tells_true(what: String, design: Dictionary, bow: Vector3, must: Array, lap: int) -> void:
@@ -955,6 +1014,42 @@ func _wreck_lesson() -> void:
 	for side: float in [-1.0, 1.0]:
 		var in_way := _before_the_cockpit(t, drill, side)
 		_check(in_way.is_empty(), "TAKE A WRECK: from the %s nothing stands before the cockpit: %s" % ["left" if side < 0.0 else "right", in_way])
+	await _clear()
+
+
+## GETTING ACROSS: its Wasp has a gun and a pod room, the pod lands on the first
+## ship and never on the second while its point defence works; and the sheet's
+## numbers are the game's.
+func _pod_lesson() -> void:
+	var drill := load("res://scripts/tutorial/drill_pod.gd")
+	await _clear()
+	var wasp := _spawn_design(0, "Wasp", DesignLib.normalize(drill.wasp()), Vector3(0, 400, 0), 0.0)
+	await _frames(2)
+	_check("gun1" in wasp.seats() and wasp.types.has("pod") and not wasp.types.has("hook"), "GETTING ACROSS: its Wasp has a gun to sit at, a pod and no hook: %s" % [wasp.seats()])
+	for guarded: bool in [false, true]:
+		var foe := _spawn_design(1, "Practice ship", DesignLib.normalize(drill.target(guarded)), Vector3(0, 400, -drill.OVER), PI)
+		await _frames(2)
+		foe.online.fill(1)
+		var bay: int = wasp.types.find("pod")
+		var pod := PodFlight.start(arena, wasp, bay, (foe.global_position - wasp.global_transform * wasp.cell_pos(bay)).normalized())
+		var end := str(PodFlight.course(arena, pod, Defs.POD_FUEL_TIME).end)
+		_check(end == ("shot" if guarded else "hull"), "GETTING ACROSS: %s point defence the pod ends '%s'" % ["with" if guarded else "without", end])
+		if guarded:
+			foe.damage_module(foe.types.find("pd"), 9999.0, 0.0, arena)
+			await _frames(2)
+			end = str(PodFlight.course(arena, pod, Defs.POD_FUEL_TIME).end)
+			_check(end == "hull", "GETTING ACROSS: its point defence shot off, the pod ends '%s'" % end)
+		foe.global_position += Vector3(0, 0, -5000)
+	var words := ""
+	for c in load("res://scripts/tutorial/tutorial.gd").COURSES:
+		if c.id == "across":
+			words = str(c.sheet)
+	var small: Dictionary = Defs.MODULES.teleporter.teleport
+	var big: Dictionary = Defs.MODULES.teleporter_l.teleport
+	for w: String in ["for %d s" % int(Defs.POD_FUEL_TIME), "up to %d m, the big one %d m" % [int(small.range), int(big.range)],
+			"Within %d m" % int(Defs.MODULES.dock_spike.spike.range), "both ways for %d s" % int(Boarding.SPIKE_OPEN)]:
+		_check(words.contains(w), "GETTING ACROSS: the sheet says '%s'" % w)
+	_check(int(small.shield_pass) == 0 and int(big.shield_pass) == 1, "GETTING ACROSS: the big teleporter gets through one small shield, the other through none")
 	await _clear()
 
 
@@ -1288,6 +1383,49 @@ func _ram_rules() -> void:
 ## A big ship's pilot scatters more, but never beyond the cap, and every bolt
 ## stays inside the ring the pilot sees (vision 23 Dec: a Vanguard hit a still
 ## ship at 75 m with 44 of 100). Prints the share of hits for four ships.
+## Locked on, W never flies my ship back and S never ahead, however the enemy flies
+## (vision, 28 Dec). A fast enemy on a straight line; the keys are held 12 s, then let go.
+func _keys_own_way() -> void:
+	const DT := 0.05
+	var one: Node = (await _pair("Ranger", "Ranger", 300.0))[0]
+	one.hold_range = 300.0
+	var said := [-1.0, 1.0, 0.0].map(func(push): return preload("res://scripts/combat/pilot_hud.gd").lock_words(one, push, "lets it come closer"))
+	_check(said == ["LOCKED ON · closing", "LOCKED ON · backing off", "LOCKED ON · keeping 300 m · lets it come closer"], "the lock's line with W, S and no key: %s" % [said])
+	for who: String in ["Vanguard", "Ranger"]:
+		for way: float in [15.0, -15.0, 4.0, -4.0, 0.0]:   # m/s towards me
+			for from: float in [-600.0, -160.0, 250.0]:   # W from afar and from near, S
+				var push := signf(from)
+				var two := await _pair(who, "Ranger", absf(from))
+				var s: Node = two[0]
+				var foe: Node = two[1]
+				_occupy(s, "helm")
+				s.manned_seats = PackedStringArray(["helm"])
+				s.helm_manned = true
+				s.target_id = foe.ship_id
+				s.velocity = Vector3.ZERO
+				var worst := 0.0     # m/s the wrong way
+				var best := 0.0      # the right way
+				var first := -1.0    # s until the guns reach
+				for k in 240:
+					s.inputs["helm"] = {"pilot": 1, "lock": true, "face": Vector3.ZERO, "move": Vector3(0, 0, push)}
+					Supply.charge(s, 1.0)
+					s.assign_control()
+					s.simulate(DT, arena)
+					var away: Vector3 = foe.global_position.direction_to(s.global_position)
+					var gap: float = foe.global_position.distance_to(s.global_position)
+					foe.velocity = away * way if gap > s.radius + foe.radius + 12.0 or way < 0.0 else Vector3.ZERO
+					foe.global_position += foe.velocity * DT
+					var own: float = s.velocity.dot(away) * push
+					worst = minf(worst, own)
+					best = maxf(best, own)
+					if first < 0.0 and gap <= s.weapon_reach():
+						first = (k + 1) * DT
+				var tag := "%s, %s held from %.0f m, the enemy at %+.0f m/s" % [who, "W" if push < 0.0 else "S", absf(from), way]
+				print("[own way] %s: right way up to %.1f, wrong way %.1f m/s, in reach after %.1f s" % [tag, best, worst, first])
+				_check(worst > -0.3, "%s: my ship flies the other way at %.1f m/s" % [tag, -worst])
+				_check(best > 1.0 or from == -160.0 and way > 0.0, "%s: my ship does not move" % tag)
+
+
 func _pilot_scatter() -> void:
 	var share := {}
 	var added := {}   # ship -> scatter its size adds
@@ -1639,6 +1777,18 @@ func _run() -> void:
 	_check(not b._meshes[gone].visible, "the hole stays when the hull is opened and closed")
 	b.set_view_mine(true)
 	_check(not b._meshes[gone].visible and b._plans[gone].visible, "aboard, only the edges of the lost part show where to rebuild")
+	b.lost_at[gone] = Defs.game_time() - b.LOST_MARK - 0.1
+	b._show_plan(gone)
+	_check(not b._plans[gone].visible, "after %d s the hole speaks for itself" % int(b.LOST_MARK))
+	Clarity.informed = true
+	b._show_plan(gone)
+	_check(b._plans[gone].visible, "Tab shows again where it was")
+	Clarity.informed = false
+	ArtFx._note_blast(b, ArtFx.chain_time(b.types.size()), Vector3(4, 0, 0))
+	var blast := ArtFx.blast_of(b.ship_id)
+	_check(is_equal_approx(ArtFx.burn_secs(blast), ArtFx.chain_time(b.types.size())) and ArtFx.blast_place(blast).distance_to(b.global_position) < 0.5, "a ship that blows up can be looked at until its blast")
+	ArtFx._blasts.erase(b.ship_id)
+	_check(ArtFx.blast_of(b.ship_id).is_empty(), "and no longer")
 	b.set_view_mine(false)
 	_check(not b._plans[gone].visible, "off that ship again, the edges are gone")
 	b.set_view_mine(true)
@@ -1984,6 +2134,7 @@ func _run() -> void:
 
 	await _first_break()
 	await _pilot_scatter()
+	await _keys_own_way()
 	_lead_tie()
 
 	# --- Beam array: burns, heats, chain blows.
@@ -2167,6 +2318,8 @@ func _run() -> void:
 	await _probe_on_armour()
 	await _nobody_sits()
 	await _wreck_lesson()
+	await _pod_lesson()
+	await _lesson_cards()
 	await _no_crash()
 	await _npc_hands()
 	await _hull_number()

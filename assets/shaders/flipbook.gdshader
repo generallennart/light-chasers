@@ -12,6 +12,8 @@ uniform float spin = 0.0;         // radians, so puffs don't all look alike
 uniform vec3 tint = vec3(1.0);
 uniform float soot = 1.0;         // < 1: thinner dark smoke, the fire itself stays
 uniform float soft = 0.0;         // extra fade (0..1) when a ship pushes through
+uniform float rim = 0.0;          // a dark ring round a blast in its first moment, seen far away only
+varying float small;
 uniform float loop_speed = 0.0;   // > 0: plays on its own, looping (fire loops)
 uniform float loop_offset = 0.0;
 uniform bool upright = false;     // fire: turn only around Y, stay upright
@@ -19,6 +21,8 @@ uniform bool upright = false;     // fire: turn only around Y, stay upright
 // white orbs): invisible closer than near_from metres, full at near_to.
 uniform float near_from = 1.5;
 uniform float near_to = 6.0;
+
+global uniform float lc_px;   // drawn pixels in one layout pixel (Quality.view_px)
 
 void vertex() {
 	// Billboard: keep the model's scale, face the camera.
@@ -33,6 +37,9 @@ void vertex() {
 		MODELVIEW_MATRIX = VIEW_MATRIX * mat4(INV_VIEW_MATRIX[0], INV_VIEW_MATRIX[1], INV_VIEW_MATRIX[2], MODEL_MATRIX[3]);
 	}
 	MODELVIEW_MATRIX = MODELVIEW_MATRIX * mat4(vec4(s, 0, 0, 0), vec4(0, s, 0, 0), vec4(0, 0, s, 0), vec4(0, 0, 0, 1));
+	float d = max(-MODELVIEW_MATRIX[3].z, 0.1);
+	float across = s * abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y / lc_px * 0.5 / d;
+	small = 1.0 - smoothstep(16.0, 32.0, across);
 }
 
 vec4 sample_frame(float f, vec2 uv) {
@@ -60,4 +67,10 @@ void fragment() {
 	float fire = clamp((px.r - px.b) * 3.0 / max(px.a, 0.05), 0.0, 1.0);
 	ALBEDO = px.rgb * tint * mix(0.8, brightness, fire) * k;
 	ALPHA = px.a * k * mix(soot, 1.0, fire);
+	if (rim > 0.0) {
+		float r = length(c);
+		float ring = smoothstep(0.24, 0.34, r) * (1.0 - smoothstep(0.44, 0.5, r));
+		float rag = 0.6 + 0.4 * sin(atan(c.y, c.x) * 5.0 + spin) * sin(atan(c.y, c.x) * 3.0 - spin * 2.0);   // torn, never a drawn circle
+		ALPHA = max(ALPHA, rim * rag * ring * (1.0 - smoothstep(0.1, 0.35, frame)) * smoothstep(80.0, 200.0, -VERTEX.z) * small);
+	}
 }

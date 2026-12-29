@@ -193,7 +193,7 @@ const PART_HELP := {
 	"control": "A crew seat for the ship's doors and cameras: open, close and lock down doors from here (only while someone mans it). Cheap.",
 	"control_l": "Big control room: doors, cameras, drones and scanners, and it links nearby guns and mining lasers so one player works them all. Only while manned.",
 	"deep_scanner": "Like the scanner, but sees much farther (sensor range x1.8) and also shows enemy crew, fires and breaches.",
-	"mining": "Cuts asteroid chunks loose and salvages wrecks.",
+	"mining": "Cuts asteroid chunks loose and salvages wrecks. At a big control room you aim it by hand, and aimed by hand it cuts faster.",
 	"collector": "Tractor beams pull drifting ore and salvage into storage (150 m, 4 beams).",
 	"cargo": "Holds 4 squares of cargo, each one kind of thing (goods, shells, batteries). Raidable.",
 	"ion": "Strips shields and switches parts off: 2 bolts every 7 s, each takes a shield layer or a part for 5 s.",
@@ -1200,7 +1200,7 @@ func _do_undo() -> void:
 		return
 	_acts += 1
 	_redo.append(_state())
-	_restore(_undo.pop_back())
+	_step_to(_undo.pop_back())
 
 
 func _do_redo() -> void:
@@ -1208,7 +1208,16 @@ func _do_redo() -> void:
 		return
 	_acts += 1
 	_undo.append(_state())
-	_restore(_redo.pop_back())
+	_step_to(_redo.pop_back())
+
+
+## Undo and redo sound like what they do: a part goes, or one comes (back).
+func _step_to(to: Array) -> void:
+	var had := cells.size() - _auto.size() + doors.size()   # the skin that fills a gap by itself is no part
+	var same: bool = to[0] == cells and to[3] == doors
+	_restore(to)
+	if not same:
+		_sfx("build_remove" if cells.size() - _auto.size() + doors.size() < had else "build_place")
 
 
 func _in_bounds(p: Vector3i) -> bool:
@@ -1987,7 +1996,7 @@ func _new_zone() -> String:
 ## Shift+drag: fill (or clear) a rectangle on this deck, part by part.
 func _fill_rect(a: Vector3i, b: Vector3i, add: bool) -> void:
 	if add and _hand_empty:
-		_say("Your hand is empty: pick a part on the left.")
+		_no("Your hand is empty: pick a part on the left.")
 		return
 	if add and array_view.kit:
 		array_view.kit_place(a)
@@ -2709,7 +2718,7 @@ func _paint_at(p: Vector3i, add: bool) -> void:
 		return
 	_last_painted = p
 	if add and _hand_empty:
-		_say("Your hand is empty: pick a part on the left.")
+		_no("Your hand is empty: pick a part on the left.")
 		return
 	if add:
 		var f := _way(p)
@@ -3315,6 +3324,7 @@ func _toggle_door(on: bool) -> void:
 			_do_op({"op": "door", "k": k, "on": on})
 			changed = true
 	if changed:
+		_sfx("build_place" if on else "build_remove")
 		var hatch := Doorways.is_deck_hatch(_hover_door)
 		_say(("Added %s." if on else "Removed %s.") % ("a ladder hatch" if hatch else "a door") + (" Mirror copy too." if _door_sym(_hover_door).size() > 1 else ""))
 		_rebuild()
@@ -4863,6 +4873,12 @@ func _count(n: int, one: String, many := "") -> String:
 var _refused_at = null   # the cell a refusal on the status line is about
 
 
+## A press that is refused: why, and the sound every refusal has.
+func _no(t: String) -> void:
+	_say(t)
+	Sfx.refused()
+
+
 func _say(t: String, two_lines := false) -> void:
 	_ed_dirty = true
 	_refused_at = null
@@ -5278,7 +5294,7 @@ func _editor_input(event: InputEvent) -> void:
 				_snapshot()
 				_toggle_door(b == MOUSE_BUTTON_LEFT)
 			elif not _door_v.is_empty():
-				_say("%s: %s" % [_door_v.head, _door_v.why])
+				_no("%s: %s" % [_door_v.head, _door_v.why])
 		elif b == MOUSE_BUTTON_LEFT and view_axis != 0 and _fit_btn.has_point(event.position):
 			_set_view(0)
 		elif b == MOUSE_BUTTON_LEFT and _fit_btn.has_point(event.position):
@@ -6754,7 +6770,7 @@ func _new() -> void:
 func _save() -> bool:
 	var d := _design()
 	if d.name == "" or d.name == "Unnamed":
-		_say("Give the ship a name first.")
+		_no("Give the ship a name first.")
 		return false
 	var copied := ""
 	var other := ""
@@ -6769,7 +6785,7 @@ func _save() -> bool:
 		_name_edit.text = d.name
 	var err := DesignLib.save(d)
 	if err != "":
-		_say(err)
+		_no(err)
 		return false
 	_home = d.name
 	_refresh_lists()
@@ -6800,10 +6816,10 @@ var _delete_what := ""
 ## Asks first: a saved ship is somebody's evening (hand play 2026-12-23).
 func _delete() -> void:
 	if DesignLib.is_preset(design_name):
-		_say("Presets can't be deleted.")
+		_no("Presets can't be deleted.")
 		return
 	if not DesignLib.has(design_name):
-		_say("%s is not saved, so there is nothing to delete." % design_name)
+		_no("%s is not saved, so there is nothing to delete." % design_name)
 		return
 	if _delete_dlg == null:
 		_delete_dlg = AskBox.new()
@@ -7012,7 +7028,7 @@ func match_change(n: String) -> void:
 ## PRINT over a match: save, then order it from your own base's yard.
 func _print(anyway := false) -> void:
 	if in_match.arena.economy == null:
-		_say("No yard in this match.")
+		_no("No yard in this match.")
 		return
 	var ck := DesignLib.check(_design())
 	var stops: Array = ck.issues.filter(func(it): return it.sev == DesignLib.STOP or it.kind in DesignLib.BLOCKING)

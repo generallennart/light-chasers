@@ -133,9 +133,10 @@ static func boarded(arena: Node, s: Node) -> bool:
 ## "TARGET Ranger" stood over the own ship).
 static func outside_title(arena: Node, s: Node) -> Array:
 	var on := foe(arena, s)
+	var yours: String = "YOUR " + s.mark_name().to_upper() if s.design.get("base", false) else YOURS   # an Outpost is no ship
 	if on != null:
-		return ["%s · target %s" % [YOURS, called(on)], ", " + Clarity.metres(gap(s, on))]
-	return [YOURS + " · FIGHT" if s.battle_left > Defs.REBUILD_CALM_SECS - HIT or boarded(arena, s) else YOURS, ""]
+		return ["%s · target %s" % [yours, called(on)], ", " + Clarity.metres(gap(s, on))]
+	return [yours + " · FIGHT" if s.battle_left > Defs.REBUILD_CALM_SECS - HIT or boarded(arena, s) else yours, ""]
 
 
 static func called(on: Node) -> String:

@@ -1072,3 +1072,15 @@ out("plate_bolt", [[L(F("v22", 349398), start=t, dur=0.3, pitch=0.85, hp=200, fo
 out("post_silent", [[L(F("v22", 866648), start=24.3, dur=2.6, pitch=0.75, hp=110, fin=0.02, fout=0.5)]], tilt=(0.4, 0.4), peak=-3.0)
 # The last warning before your ship is lost (NearEnd's plate): the stall horn of a real light aeroplane, two blasts.
 out("alert_end", [[L(S("Beechcraft Baron 58 - t12"), start=12.0, at=t, dur=d, hp=250, lp=5000, fin=0.004, fout=0.05) for t, d in ((0.0, 0.26), (0.36, 0.5))]], tilt=(0.5, 0.5))
+# ==== after v0.21: a friend stands at your station and wants it (28 Dec) ============================
+# Knuckles on a metal door, one quick knocking. A tap on the hull (damage) is one dull blow, this is two light ones.
+out("seat_knock", [[L(F("v22", 661640), start=0.17, dur=0.42, pitch=1.25, hp=600, fout=0.12, snap=True)]], tilt=(0.5, 0.5))
+# A deal is done (bought, sold, ordered, hired): a big box of goods is set down.
+out("deal_done", [[L(S("Big Cardboard Box Impact_ 02"), start=0.24, dur=0.4, hp=260, fout=0.12)]], tilt=(0.5, 0.5))
+# A ship of your team is lost: one stroke of a real ship's bell, lower than it is.
+out("ship_bell", [[L(F("v22", 353233), start=0.08, dur=2.6, pitch=0.6, hp=220, fout=1.2, snap=True)]], tilt=(0.5, 0.5))
+# Your shield is back: a real switch closes and the current behind it holds.
+out("shield_back", [[L(S("Electric, Switch ON OFF, power, turn-on, medium frequency"), start=0.08, dur=1.1, pitch=1.45, hp=220, sat=6, fout=0.45, snap=True, env=[(0, 0.35), (0.07, 0.35), (0.16, 1.0), (1.1, 1.0)])]], tilt=(0.5, 0.5))
+# ==== after v0.21: a saw's arm is shot off (28 Dec, specs/saw-look-plan.md) ==========================
+# Its disc comes off the axle and sails away: metal lets go (a hubcap), and the free saw's own whirr falls and thins out.
+out("saw_disc_off", [[L(S("EFX INT Metal Impact Hubcap Rolling Ring Out 03 C"), dur=0.5, pitch=p, hp=220, fout=0.35, sat=6, snap=True), L(F("dg", 512992), start=15.0, at=0.06, dur=1.5, glide=(0.95, 0.32), hp=250, gain=-3, env=[(0, 1.0), (0.5, 0.9), (1.5, 0.15)], fin=0.02, fout=0.4, notch=(398.0,))] for p in (1.0, 0.92)], tilt=(0.4, 0.5), peak=-3.0)

@@ -7,9 +7,15 @@ extends RefCounted
 
 const LOOK := 0.25       # s between two looks
 const SEATED := 1000.0   # who sits gets only what nobody on foot is led to
+const OWN_ROOM := 400.0  # fire, hole or boarder in a person's own room is theirs, whatever else is open
+const ONE_FLIES := 200.0 # of two on foot one flies, before the second fire (vision, 28 Dec): both plates sent them there, and nobody went to the reactor's door
+const DOOR_JOB := -(1 << 40)   # no person's number reaches it: job = this - the part behind the door
+const DOOR_FIRST := 350.0   # a boarder at the reactor's or cockpit's door never waits (vision, 29 Dec)
+const FIRE_FIRST := 300.0   # ... but a fire at the reactor or beside the cockpit goes before that (vision, 29 Dec)
 const TAKEN := 10000.0   # a job a friend is led to comes after all others
 
 var given := {}          # job -> the friend who is led to it (never you)
+var urgent := {}         # fires that go before flying: job -> where, in words
 var _had := {}           # person -> job, also you: a step does not swap two people
 var _at := -1.0
 
@@ -35,6 +41,14 @@ func look(arena: Node, s: Node, me: int, here: Vector3, found: Dictionary, now: 
 		return
 	_at = now
 	var mates := hands(arena, s, me)
+	if BaseRaid.on(arena, s, s.team):
+		mates.erase(BaseRaid.flier(arena, s))   # goes to the ship at the dock
+	urgent = {}
+	for job in found:
+		if found[job][1] == "FIRE" and found[job][3] is Vector3i:
+			var word := fire_first(s, found[job][3])
+			if word != "":
+				urgent[job] = word
 	given = {}
 	if seated.is_empty() and (mates.is_empty() or found.size() < 2):
 		_had = {}
@@ -58,6 +72,14 @@ func look(arena: Node, s: Node, me: int, here: Vector3, found: Dictionary, now: 
 				continue
 			# What the job is worth is the same for all, only the way differs.
 			var cost: float = f[0] - way.call(here, f[3]) + way.call(at, f[3]) + (SEATED if p in seated else 0.0)
+			if f[1] in ["FIRE", "HULL BREACH", "BOARDER"] and int(job) > DOOR_JOB / 2 and Hazards.same_room(s, ShipInterior.tile_of(at), t):
+				cost -= OWN_ROOM
+			elif int(job) <= DOOR_JOB / 2:
+				cost -= DOOR_FIRST
+			elif urgent.has(job):
+				cost -= FIRE_FIRST
+			elif f[1] == "COCKPIT" and not found.has(DOOR_JOB - int(job)):   # a boarder at its door: who stops them flies
+				cost -= ONE_FLIES
 			pairs.append([cost - (stick if _had.get(p, null) == job else 0.0), p, job])
 	pairs.sort_custom(func(a, b): return a[0] < b[0] if absf(a[0] - b[0]) > 0.01 else a[1] < b[1] if a[1] != b[1] else a[2] < b[2])
 	_had = {}
@@ -69,6 +91,27 @@ func look(arena: Node, s: Node, me: int, here: Vector3, found: Dictionary, now: 
 		gone[q[2]] = true
 		if q[1] != me:
 			given[q[2]] = q[1]
+
+
+## A fire that takes the ship with it: where it burns, "" = any other. Beside the
+## cockpit = in it, or one doorway from it.
+static func fire_first(s: Node, t: Vector3i) -> String:
+	var tiles := ShipInterior.tiles(s)
+	var on: Array = tiles.get(t, [])
+	if on.is_empty():
+		return ""
+	if Defs.family(s.types[on[0]]) == "reactor":
+		return "in the %s room" % ShipInterior.part_name(s.types[on[0]]).to_lower()
+	var helm := ShipInterior.seat_part(s, "helm")
+	for q: Vector3i in tiles:
+		if not helm in tiles[q]:
+			continue
+		if Hazards.same_room(s, t, q):
+			return "in the cockpit"
+		for d: Vector3i in ShipInterior.NEIGHBOURS:
+			if d.y == 0 and ShipInterior.walkable(s, q + d) and ShipInterior.connected(s, q, q + d) and Hazards.same_room(s, t, q + d):
+				return "beside the cockpit"
+	return ""
 
 
 ## Who is led to that job, 0 = nobody but maybe you.

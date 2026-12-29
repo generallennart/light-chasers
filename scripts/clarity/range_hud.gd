@@ -184,7 +184,7 @@ func _draw_jumps(mine: Node) -> void:
 			continue
 		Clarity.add_mark(box)
 		draw_rect(box, Color(0, 0, 0, 0.6))
-		draw_string(f, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, col)
+		draw_string(f, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Clarity.ink(col))
 
 
 ## Hook bites (weapons, branch hooks): the tile the harpoon holds is the one
@@ -244,7 +244,7 @@ func _draw_hooks(mine: Node) -> void:
 			continue
 		Clarity.add_mark(box)
 		draw_rect(box, Color(0, 0, 0, 0.55))
-		draw_string(f, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, col)
+		draw_string(f, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Clarity.ink(col))
 
 
 var held_at := Rect2()       # guard: where the words stand, no area = the chip says it
@@ -289,6 +289,6 @@ func _held_words(f: Font, text: String, p: Vector2, r: float, sz: Vector2, col: 
 		draw_line(from, end, col, 1.5)
 		draw_rect(box, Color(0, 0, 0, 0.75))
 		draw_rect(box, col, false, 1.5)
-		draw_string(f, at + Vector2(4, 14), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, col)
+		draw_string(f, at + Vector2(4, 14), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Clarity.ink(col))
 		return
 	_held_off = Vector2.INF

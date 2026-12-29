@@ -221,6 +221,10 @@ func _ready() -> void:
 			var bl: Node = load("res://scripts/dev/board_lan_test.gd").new()
 			bl.arena = self
 			add_child(bl)
+		if a.begins_with("--across-shots"):
+			var acs: Node = load("res://scripts/dev/across_shots.gd").new()
+			acs.arena = self
+			add_child(acs)
 		if a.begins_with("--pod-guard"):
 			var pg: Node = load("res://scripts/dev/pod_dodge.gd" if "--pod-dodge" in " ".join(OS.get_cmdline_user_args()) else "res://scripts/dev/pod_guard.gd").new()
 			pg.arena = self
@@ -641,6 +645,14 @@ func _ready() -> void:
 		var mk: Node = load("res://scripts/dev/mine_keys.gd").new()
 		mk.arena = self
 		add_child(mk)
+	if "--lan-watch" in OS.get_cmdline_user_args():
+		var lw: Node = load("res://scripts/dev/lan_watch.gd").new()
+		lw.arena = self
+		add_child(lw)
+	if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--step-bench=")):
+		var hb: Node = load("res://scripts/dev/step_bench.gd").new()
+		hb.arena = self
+		add_child(hb)
 	if Array(OS.get_cmdline_user_args()).any(func(v): return v.begins_with("--warhead-bench=")):
 		var mb: Node = load("res://scripts/dev/warhead_bench.gd").new()
 		mb.arena = self
@@ -706,6 +718,10 @@ func _ready() -> void:
 		tour.arena = self
 		tour.name = "RoomTour"
 		add_child(tour)
+	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--inside-guard=")):
+		var ig: Node = load("res://scripts/dev/inside_guard.gd").new()
+		ig.arena = self
+		add_child(ig)
 	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--drone-shots=")):
 		var dr: Node = load("res://scripts/dev/drone_shots.gd").new()
 		dr.arena = self
@@ -1226,8 +1242,8 @@ func rocks_near(pos: Vector3, sys := -1) -> Array:
 	if galaxy.phenomena:
 		# Moving rocks (drifters, fast runners) and huge bodies (stars, worlds,
 		# shell plates, comets) are not in the grid: checked directly.
-		for i in galaxy.phenomena.movers():
-			if float(rocks[i][1]) > ROCK_GONE and (i >= rock_info.size() or int(rock_info[i].get("system", sys)) == sys) and pos.distance_to(rocks[i][0]) < ROCK_CELL + ROCK_MARGIN:
+		for i in galaxy.phenomena.movers_in(sys):
+			if float(rocks[i][1]) > ROCK_GONE and pos.distance_to(rocks[i][0]) < ROCK_CELL + ROCK_MARGIN:
 				extra.append(rocks[i])
 		extra.append_array(galaxy.phenomena.bodies_near(pos, sys))
 	if _rock_grid_size != rocks.size():
@@ -1686,6 +1702,33 @@ func _guard_hud_audit(fails: Array) -> void:
 	for spot: Vector2 in Marks.name_spots(Vector2(640, 360), 16.0, Vector2(16, 16), 180.0, false):
 		if Rect2(spot + Vector2(0, -13), Vector2(180, 16)).intersects(Rect2(624, 344, 32, 32)):
 			fails.append("gun view: a small target's name lies on its bracket")
+	# Without colour a ship's name is no weaker than its metres, and with it each
+	# still reads as its own team (vision, 28 Dec).
+	for t_ink in [0, 1, 2, 3, 8, Sides.TRADER]:
+		var full_ink: Color = Clarity.glow(t_ink)
+		var its_ink: Color = Clarity.ink(full_ink)
+		if Clarity.grey_of(its_ink) < Clarity.grey_of(Clarity.number_ink(full_ink)) or Clarity.grey_of(its_ink) < Clarity.INK_GREY - 0.005:
+			fails.append("team %d: in grey its name is %.2f, its metres %.2f" % [t_ink, Clarity.grey_of(its_ink), Clarity.grey_of(Clarity.number_ink(full_ink))])
+		if absf(angle_difference(its_ink.h * TAU, full_ink.h * TAU)) > deg_to_rad(6.0) or its_ink.s < full_ink.s * 0.5:
+			fails.append("team %d: its name's colour drifts from %s to %s" % [t_ink, full_ink, its_ink])
+	# Red letters stand beside the amber of a place's plate (HEAT BAND) and beside
+	# team yellow: far enough from both, so never lighter than they are now.
+	var red_ink: Color = Clarity.ink(Clarity.TEAM_GLOW[1])
+	for warm: Color in [Clarity.AMBER, Color("ffbf73"), Clarity.TEAM_GLOW[2]]:
+		var turn := rad_to_deg(absf(angle_difference(red_ink.h * TAU, warm.h * TAU)))
+		if turn < 18.0:
+			fails.append("red letters are %.0f degrees of hue from %s" % [turn, warm])
+	if Clarity.grey_of(red_ink) > 0.67:
+		fails.append("red letters are lighter (%.2f) than vision allows" % Clarity.grey_of(red_ink))
+	if Clarity.ink(Clarity.AMBER) != Clarity.AMBER or Clarity.number_ink(Clarity.TARGET) != Color.WHITE:
+		fails.append("letters: a colour that is no team's was changed")
+	# Low in the picture at a gun: ship bar, weapon bar and key row round it (28 Dec).
+	var low := [Rect2(16, 408, 276, 312), Rect2(472, 584, 334, 56), Rect2(439, 642, 402, 30)]
+	for at_low: Array in [[Vector2(407, 693), 20.0], [Vector2(369, 672), 40.0]]:
+		if Marks.name_spots(at_low[0], at_low[1], Vector2(at_low[1], at_low[1]), 137.0, true).all(func(q: Vector2) -> bool:
+				var nr := Rect2(q + Vector2(0, -18), Vector2(137, 26))
+				return nr.end.y > 716.0 or low.any(func(b: Rect2) -> bool: return b.intersects(nr))):
+			fails.append("gun view: a foe low at %s has no room for its name" % at_low[0])
 	Clarity.fight_now = true
 	if not preload("res://scripts/economy/econ_hud.gd").print_hushed(false) or preload("res://scripts/economy/econ_hud.gd").print_hushed(true):
 		fails.append("a print's progress stays in a fight, or goes from the open yard")
@@ -1801,6 +1844,7 @@ func _wreck_fx(ship_id: int) -> void:
 	var s = ships.get(ship_id)
 	if s == null or DisplayServer.get_name() == "headless":
 		return
+	_toll(s, 0.0)
 	for i in s.types.size():
 		if Defs.family(s.types[i]) in Defs.BRAINS:
 			_explode(s.global_transform * s.cell_pos(i), s.CELL * 1.6)
@@ -2264,7 +2308,9 @@ func _hand_shot_fx(ship_id: int, from_l: Vector3, to_l: Vector3, team: int, vict
 	add_child(m)
 	m.global_position = (a + b) / 2.0
 	if len > 0.01:
-		m.look_at(b, Vector3.UP if absf((b - a).normalized().y) < 0.95 else Vector3.RIGHT)
+		# From the shot itself, not from two places: far out in a system a shot at
+		# arm's length is shorter than what look_at can tell apart.
+		m.global_basis = Basis.looking_at((xf.basis * (to_l - from_l)).normalized(), Vector3.UP if absf((b - a).normalized().y) < 0.95 else Vector3.RIGHT)
 	get_tree().create_timer(0.1).timeout.connect(m.queue_free)
 	ArtFx.sparks(self, b, 8, 3.0, 0.3)
 	ArtFx.sparks(self, a, 4, 2.0, 0.15, (b - a).normalized(), 25.0, 0.5)
@@ -2410,6 +2456,7 @@ func _capture_ship(s: Node, peer: int) -> void:
 @rpc("authority", "call_local", "reliable")
 func _wreck_taken(ship_id: int) -> void:
 	if ships.has(ship_id):
+		ships[ship_id].set_meta("tolled", null)   # it can be lost again
 		Hulk.recolour(ships[ship_id])
 
 
@@ -4039,6 +4086,19 @@ func steer_pod(dir: Vector3) -> void:
 
 
 
+## A base or post of a team is hit: each of its people reads where. In the same
+## system "here, 180 m" (vision, 28 Dec: "in Senniri" stood there while you were
+## in Senniri), no side, for the words stand still while the ship turns.
+func _warn_base(b: Node, who: String, away: String) -> void:
+	for q in crew:
+		var c: Dictionary = crew[q]
+		if c.team != b.team:
+			continue
+		var s: Node = ships.get(int(c.get("ship", 0)), ships.get(int(c.get("walk", 0))))
+		var near: bool = s != null and s != b and same_system(s, b)
+		_warn_team(b.team, who, "here, " + Clarity.metres(s.global_position.distance_to(b.global_position)) if near else "here" if s == b else away, func(p): return p == q)
+
+
 func _warn_team(team: int, who: String, text: String, whom := Callable()) -> void:
 	if team_out(team):
 		return   # its people watch: nothing is theirs to do
@@ -4236,6 +4296,23 @@ static func tag_slide(r: Rect2, cards: Array) -> float:
 	return 0.0
 
 
+static func same_deck(a: Node3D, b: Node3D) -> bool:
+	return a.get_parent() == b.get_parent() and absf(a.position.y - b.position.y) < 1.5
+
+
+## px a friend's name moves up off a boarder's, who is hand to hand with him:
+## the two names lay on each other and neither could be read (28 Dec).
+func _tag_over_foe(a: Node3D, r: Rect2) -> float:
+	var mine := int(crew.get(multiplayer.get_unique_id(), {}).get("team", -1))
+	if int(a.get_meta("team", -1)) != mine:
+		return 0.0
+	var top := INF
+	for b: Node3D in _avatars.values():
+		if is_instance_valid(b) and b != a and int(b.get_meta("team", -1)) != mine and b.has_meta("tag_at") and same_deck(a, b) and (b.get_meta("tag_at") as Rect2).intersects(r):
+			top = minf(top, b.get_meta("tag_at").position.y)
+	return 0.0 if top == INF else top - 2.0 - r.end.y
+
+
 ## px a name moves where it would stand on your own figure and read as yours
 ## (QA round 45, face to face at one step): under its figure's feet if that
 ## stands nearer to the camera, else over your head.
@@ -4245,8 +4322,8 @@ func _tag_aside(a: Node3D, cam: Camera3D, r: Rect2) -> float:
 		return 0.0
 	var me: Node3D = _avatars.get(multiplayer.get_unique_id())
 	var own: Rect2 = controller._crew_overlay._own_figure(on, cam)
-	if not is_instance_valid(me) or me == a or not own.intersects(r):
-		return 0.0
+	if not is_instance_valid(me) or me == a or not own.intersects(r) or not same_deck(a, me):
+		return 0.0   # one under your floor stays hidden by it: his name stood in your room
 	var feet := cam.unproject_position(a.global_position).y
 	if feet < cam.unproject_position(me.global_position).y:
 		return own.position.y - 4.0 - r.end.y
@@ -4266,9 +4343,10 @@ func _place_name_tag(a: Node3D) -> void:
 		return
 	var size := Vector2(fw, tag.font_size * 1.2) * per_px
 	var move := _tag_aside(a, cam, Rect2(at - size / 2.0, size))
+	tag.no_depth_test = move != 0.0
+	move += _tag_over_foe(a, Rect2(at - size / 2.0 + Vector2(0, move), size))
 	at.y += move
 	tag.offset.y = -move / per_px
-	tag.no_depth_test = move != 0.0
 	a.set_meta("tag_at", Rect2(at - size / 2.0, size))   # guard
 	var d := tag_slide(Rect2(at - size / 2.0, size), Clarity.card_windows)
 	tag.offset.x = 0.0 if d == INF else d / per_px
@@ -4564,7 +4642,7 @@ func _make_avatar(peer: int, team: int) -> Node3D:
 	tag.font_size = 32
 	tag.visible = peer != multiplayer.get_unique_id()   # you know who you are
 	if team != int(crew.get(multiplayer.get_unique_id(), {}).get("team", team)):
-		tag.modulate = Clarity.glow(team)   # an enemy's name in its own colour
+		tag.modulate = Clarity.ink(Clarity.glow(team))   # an enemy's name in its own colour
 	tag.name = "NameTag"
 	a.add_child(tag)
 	return a
@@ -6197,6 +6275,37 @@ func relation(owner: int, team: int, seat: String) -> int:
 	return REL_ALLY if team == me.team else REL_ENEMY
 
 
+## What breaks out there loud is theirs: a friend's part or shield is softer, one
+## that your own shot broke a little louder (vision, 28 Dec).
+const FRIEND_BREAKS := -6.0
+const YOU_BROKE := 3.0
+
+func _break_db(s: Node, inside: float, yours: bool) -> float:
+	if inside >= 0.0 or s == null or not is_instance_valid(s):
+		return 0.0
+	if s.team == crew.get(multiplayer.get_unique_id(), {}).get("team", -1):
+		return FRIEND_BREAKS
+	return YOU_BROKE if yours else 0.0
+
+
+## A hit on your ship by an enemy you do not see sounds from their side: the ear
+## hangs behind the ship and would hear every hit in the middle. As far away as
+## the hit itself, so its level stays. A help only; the screen says it too.
+const LEAN_FROM := 45.0   # degrees off the view
+
+func _lean(pos: Vector3, owner: int, target_ship: int) -> Vector3:
+	var by = ships.get(owner)
+	if Ear.node == null or not is_instance_valid(Ear.node) or by == null or not is_instance_valid(by) or _aboard() != target_ship:
+		return pos
+	var to: Vector3 = Ear.node.to_local(by.global_position)
+	if to.length() < 1.0 or to.angle_to(Vector3.FORWARD) < deg_to_rad(LEAN_FROM):
+		return pos
+	var side := to.x / to.length()
+	if absf(side) < 0.15:   # right behind, above or below: neither ear
+		return pos
+	return Ear.node.to_global(Vector3(signf(side) * 0.9, 0.0, -0.44) * Ear.node.global_position.distance_to(pos))
+
+
 ## Every hit, shield hit and near miss shows where it landed, in the colour
 ## of who fired it, with a floating number naming what it did.
 @rpc("authority", "call_local", "unreliable")
@@ -6209,6 +6318,8 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 	var col: Color = shot_color(rel, team)
 	var big := 1.5 if rel == REL_ME else 1.0
 	var ours: bool = rel in [REL_ME, REL_CREW] and owner != target_ship
+	var heard := _lean(pos, owner, target_ship) if rel == REL_ENEMY else pos
+	Sfx.lean = heard != pos
 	match kind:
 		IMPACT_HULL:
 			# Volley weight: hits on the ship you are on are felt (view shake by
@@ -6239,15 +6350,17 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 				if weapon == "halberd":
 					Sfx.cut_break(hs.types[module] if ok_part else "hull", pos, Defs.HALBERD_SWEEP_TIME)
 				else:
-					Sfx.part_break(hs.types[module] if ok_part else "hull", pos, 0.0, inside >= 0.0)
+					Sfx.part_break(hs.types[module] if ok_part else "hull", heard, _break_db(hs, inside, ours), inside >= 0.0)
 			elif weapon not in ["ram", "crash", "halberd", "probe", "probe2"]:   # these have their own sound (ships_crashed, halberd_heard, ShipSystems.hack)
 				var mx: float = hs.max_hp[module] if ok_part and module < hs.max_hp.size() else 100.0
-				Sfx.hit(pos, dmg / maxf(mx, 1.0), weapon, inside, ours)
+				Sfx.hit(heard, dmg / maxf(mx, 1.0), weapon, inside, ours)
 		IMPACT_SHIELD:
 			if broke or weapon != "halberd":
-				Sfx.shield_hit(broke, pos, _inside_dist(target_ship, pos) >= 0.0, ours)
+				var in_ours := _inside_dist(target_ship, pos)
+				Sfx.shield_hit(broke, heard, in_ours >= 0.0, ours, _break_db(ships.get(target_ship), in_ours, ours) if broke else 0.0)
 			if Sfx.hit_sound(weapon) == "hit_heavy":
 				Sfx.blast_under(weapon, pos, _inside_dist(target_ship, pos))
+	Sfx.lean = false
 	match kind:
 		IMPACT_HULL:
 			# Far away the family burst is small: one soft marker in the
@@ -6287,7 +6400,9 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 	var mine := rel in [REL_ME, REL_CREW, REL_ALLY]
 	var on_us: bool = s != null and rel == REL_ENEMY and s.team == crew.get(multiplayer.get_unique_id(), {}).get("team", -1)
 	if on_us and kind == IMPACT_HULL and s.ship_id == crew.get(multiplayer.get_unique_id(), {}).get("ship", -1):
-		Sfx.ui("alarm_hit_on_you", -2.0)   # shots landing on YOUR ship: a felt hull thud nothing else uses
+		Sfx.lean = heard != pos
+		Sfx.thud(-2.0, heard)   # shots landing on YOUR ship: a felt hull thud nothing else uses
+		Sfx.lean = false
 		Sfx.inside_rumble(0.0)
 	# The split view shows shield pips: only "SHIELD DOWN" needs words there.
 	if kind == IMPACT_SHIELD and not broke and Clarity.split():
@@ -6418,6 +6533,8 @@ func _ship_death_fx(ship_id: int, pos: Vector3, size: float, two := false) -> vo
 	if DisplayServer.get_name() == "headless":
 		return
 	var s = ships.get(ship_id)
+	if s and is_instance_valid(s):
+		_toll(s, -1.0)
 	if s and is_instance_valid(s) and s.get_meta("erased", false):
 		ArtFx.strange_death(_fx_root, s, s.get_meta("erased_at", Vector3.ZERO), Sfx.STRANGE_TAKE)
 	elif s and is_instance_valid(s):
@@ -6429,6 +6546,31 @@ func _ship_death_fx(ship_id: int, pos: Vector3, size: float, two := false) -> vo
 		get_tree().create_timer(ArtFx.last_chain_time).timeout.connect(_rumble_near.bind(pos, maxf(size, 12.0)))
 	else:
 		_explode(pos, size)
+
+
+## A ship of your team is lost: one stroke of a ship's bell when the blast has died
+## away, wherever you are. Never for the ship you are aboard, never for an enemy, a
+## base or a post (they have news of their own). Two ships are two strokes. Most
+## ships stay behind as a wreck: the stroke is for that moment, not again when the
+## wreck blows. chain = s until the last blast, -1: the show just started knows.
+const TOLL_AFTER := 2.6   # s after the breakup
+const TOLL_GAP := 1.5
+var _toll_free := 0.0     # s, Defs.game_time
+
+func _toll(s: Node, chain: float) -> void:
+	if s.has_meta("tolled"):
+		return
+	s.set_meta("tolled", true)   # your own wreck does not ring either when it blows, whatever you fly by then
+	var me: Dictionary = crew.get(multiplayer.get_unique_id(), {})
+	if s.team != me.get("team", -1) or Respawn.is_base(s) or s.has_meta("post") \
+			or s.ship_id in [me.get("ship", 0), me.get("walk", 0), me.get("last_ship", 0), _aboard()]:   # who died with it sits nowhere
+		return
+	await get_tree().process_frame   # the breakup's length is known once its picture stands
+	var now := Defs.game_time()
+	var at := maxf(now + (chain if chain >= 0.0 else ArtFx.last_chain_time) + TOLL_AFTER, _toll_free)
+	_toll_free = at + TOLL_GAP
+	await get_tree().create_timer(at - now).timeout
+	Sfx.news_beat("ship_bell")
 
 
 @rpc("authority", "call_local", "unreliable")
@@ -6443,6 +6585,11 @@ func _reactor_sfx(pos: Vector3) -> void:
 ## power). At a seat and on foot alike: the rooms are not drawn at the helm, and
 ## as long as they rang the first two, a pilot never heard their ship burn.
 var _alert_state := {"reactor": false, "offline": 0, "ship": -1, "fires": [], "holes": []}
+
+var _shield_gone := false
+var _shield_told := -100.0
+const SHIELD_AGAIN := 10.0   # s
+const SHIELD_HOLDS := 0.3    # of its strength; the first spark of it would send you forward too soon
 
 func _ship_alerts() -> void:
 	if DisplayServer.get_name() == "headless" or Engine.get_physics_frames() % 10 != 0:
@@ -6467,6 +6614,7 @@ func _ship_alerts() -> void:
 	var fires: Array = me.fires.keys()
 	var holes: Array = me.breaches.keys()
 	if sid != _alert_state.ship:
+		_shield_gone = false
 		_alert_state = {"reactor": crit, "offline": offline, "ship": sid, "fires": fires, "holes": holes}   # new ship: no alerts for old news
 		return
 	if fires.any(func(t): return not _alert_state.fires.has(t)):
@@ -6479,6 +6627,14 @@ func _ship_alerts() -> void:
 		Sfx.alert("alert_reactor")
 	if offline > _alert_state.offline and seated:   # on foot an empty helm takes systems off, with a sound of its own
 		Sfx.alert("low_energy")
+	# Back after it was wholly down, and holding something again: time to turn towards the enemy.
+	if me.shield_max <= 0.0 or not me.shield_up():
+		_shield_gone = me.shield_max > 0.0
+	elif _shield_gone and seated and me.shield_hp >= SHIELD_HOLDS * me.shield_max:
+		_shield_gone = false
+		if Defs.game_time() - _shield_told > SHIELD_AGAIN:
+			_shield_told = Defs.game_time()
+			Sfx.ui("shield_back", Sfx.level("shield_back") + 4.0)   # ui() takes 4 off
 	_alert_state.reactor = crit
 	_alert_state.offline = offline
 
@@ -6693,14 +6849,22 @@ const BASE_NEWS_IN_FIGHT := {"post_blow": [11.0, -9.0, 0.4, 0.3], "post_silent":
 
 @rpc("authority", "reliable")
 func _team_news(snd: String, times: int) -> void:
+	if snd == "sonar_ping":
+		# "They see you" comes with a theft too: after the news of it. The gunfire steps
+		# back for each ping: who does not hear that they are seen was not told (vision, 28 Dec).
+		await get_tree().process_frame
+		while Sfx.news_wait() > 0.0:
+			await get_tree().create_timer(Sfx.news_wait() + 0.6).timeout   # its end rings on
+		for k in times:
+			Sfx.dip_gunfire(-9.0, 0.5, 0.3)
+			Sfx.news_beat(snd, 4.0 + 2.0 * k)
+			await get_tree().create_timer(0.9).timeout
+		return
 	var fight: bool = BASE_NEWS_IN_FIGHT.has(snd) and Time.get_ticks_msec() - Sfx.fight_ms < OwnShipSound.FIGHT_MS
 	Sfx.news_beat(snd, BASE_NEWS_IN_FIGHT[snd][0] if fight else 0.0)
 	if fight:
 		var dip: Array = BASE_NEWS_IN_FIGHT[snd]
 		Sfx.dip_gunfire(dip[1], dip[2], dip[3])
-	if times > 1:
-		await get_tree().create_timer(0.9).timeout
-		Sfx.news_beat(snd, 3.0)
 
 
 ## Every peer: a weapon did something special to a ship (EMP, stun, ion, fire
@@ -6742,7 +6906,7 @@ func part_broke(s: Node, i: int) -> void:
 		if snd not in _break_queue:
 			_break_queue.append(snd)
 	elif in_view_system(galaxy.ship_system(s) if galaxy else -1):
-		Sfx.part_break(s.types[i], s.to_global(s.cell_pos(i)))
+		Sfx.part_break(s.types[i], s.to_global(s.cell_pos(i)), _break_db(s, -1.0, false))
 
 
 ## The pilot's first broken system in a fight: as loud as the news above, whatever
@@ -11879,7 +12043,7 @@ func _run_crew_test() -> void:
 	# Death view guard (vision r12): own ship's breakup held first, then the
 	# killcam, then allies, all on game seconds (the clock is physics delta).
 	var PC = load("res://scripts/combat/player_controller.gd")
-	if PC.dead_phase(1.0, true) != "hold" or PC.dead_phase(PC.BREAKUP_HOLD + 0.5, true) != "replay" \
+	if PC.dead_phase(6.0, true, 6.5) != "hold" or PC.dead_phase(7.0, true, 6.5) != "replay" or PC.dead_phase(1.0, true) != "hold" or PC.dead_phase(PC.BREAKUP_HOLD + 0.5, true) != "replay" \
 			or PC.dead_phase(PC.BREAKUP_HOLD + PC.KC_SECONDS + 0.1, true) != "watch" or PC.dead_phase(PC.BREAKUP_HOLD + 0.5, false) != "watch":
 		fails.append("death view phases wrong (hold, replay, watch)")
 	var pc_src: String = PC.source_code
@@ -13084,6 +13248,18 @@ func _run_crew_test() -> void:
 		var pl := Rect2(first + Vector2(-4, -16), Vector2(wide + 8, 22))
 		if Vector2(640, 357).distance_to(Vector2(640, 357).clamp(pl.position, pl.end)) <= 54.0:
 			fails.append("FIRING AT YOU lies on the aiming circle (attacker at x %d)" % px)
+	# Four teams in one place, as filmed on 28 Dec: the name of the ship at the
+	# circle's left edge went to its right side, onto the next ship's bracket.
+	var at_edge := Rect2(566, 220, 44, 44)
+	var near18 := [Rect2(460, 197, 50, 50), at_edge, Rect2(730, 217, 42, 42)]
+	var p18 := at_edge.get_center()
+	var spots18: Array = SV.beside_ring(p18, 152.0, 14, Rect2(586, 231, 108, 108)) + [p18 + Vector2(-22, -28), p18 + Vector2(-22, 54), p18 + Vector2(130, 54), p18 + Vector2(-182, 6)]
+	var got18: Vector2 = SV.clear_of_ring_first(spots18, 152.0, 14, Rect2(586, 231, 108, 108), near18, at_edge, near18)[0]
+	var plate18 := Rect2(got18 + Vector2(-4, -15), Vector2(160, 21))
+	if SV.at_another(at_edge, plate18, near18) or SV.across_ring(at_edge, plate18, Rect2(586, 231, 108, 108)):
+		fails.append("four ships at the aiming circle: a name stands at another ship (%s)" % plate18)
+	if not SV.at_another(at_edge, Rect2(706, 260, 154, 21), near18) or not SV.across_ring(at_edge, Rect2(706, 260, 154, 21), Rect2(586, 231, 108, 108)):
+		fails.append("four ships at the aiming circle: the place as filmed is not known as wrong")
 	if SV.side_word(Vector3(1, 2, 9)) != "behind" or SV.side_word(Vector3(-9, 2, 1)) != "left" or SV.side_word(Vector3(9, 2, -20)) != "right" or SV.side_word(Vector3(1, 5, -3)) != "above" \
 			or SV.side_line([["Ranger", "left"]], false) != "FIRING AT YOU, out of view: Ranger left" \
 			or SV.side_line([["Dart", "behind"], ["Ranger", ""], ["Dart", "behind"]], true) != "ALSO FIRING AT YOU, out of view: 2x Dart behind, Ranger":

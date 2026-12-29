@@ -1039,7 +1039,7 @@ func request_print_code(code: String) -> void:
 	if d.is_empty():
 		var why := str(got[1])
 		last_refused = "The yard can't print this ship. %s%s" % [why[0].to_upper() + why.substr(1), "" if why.ends_with(".") else "."]
-		_tell(peer, last_refused)
+		_answer(peer, last_refused, false)
 		return
 	var who := str(Net.players.get(peer, "Pilot %d" % peer))
 	var key := DesignLib.take_remote(d, who)
@@ -1103,7 +1103,7 @@ func request_print(design_name: String) -> void:
 	if c == null or arena.team_out(int(c.team)):   # a team that is out only watches
 		return
 	if not DesignLib.has(design_name):
-		_tell(peer, "The yard can't print %s: the host does not have that ship." % design_name)
+		_answer(peer, "The yard can't print %s: the host does not have that ship." % design_name, false)
 		return
 	order_print(c.team, design_name, peer)
 
@@ -1145,11 +1145,11 @@ const NO_BASES := "A yard prints ships, not bases: this design has a dock and no
 ## helm, reactor and thrusters exist; the rest stay ghost parts.
 func order_print(team: int, design_name: String, peer := -1) -> bool:
 	if yard_of(team) == null:
-		_tell(peer, "No shipyard: your team needs a base with a yard.")
+		_answer(peer, "No shipyard: your team needs a base with a yard.", false)
 		return false
 	var d := DesignLib.flying(DesignLib.get_design(design_name))
 	if base_design(d):
-		_tell(peer, NO_BASES)
+		_answer(peer, NO_BASES, false)
 		return false
 	var order := []
 	var core := 0
@@ -1181,13 +1181,14 @@ func order_print(team: int, design_name: String, peer := -1) -> bool:
 	prints.append({"team": team, "yard": at.ship_id if at != null else 0, "design": design_name, "peer": peer, "free": false, "order": order, "costs": costs,
 		"core": core, "next": 0, "work": 0.0, "paid": 0.0, "value": total, "launch": false,
 		"left": EconDefs.print_time(total), "total": EconDefs.print_time(total), "started": false})
+	_answer(peer, "", true)
 	return true
 
 
 ## A FIELD POST KIT: printed in even slices, never launched half done.
 func order_kit(team: int, peer := -1) -> bool:
 	if posts == null or yard_of(team) == null:
-		_tell(peer, "No shipyard: your team needs a base with a yard.")
+		_answer(peer, "No shipyard: your team needs a base with a yard.", false)
 		return false
 	var order := range(20)
 	var at = arena.ships.get(int(arena.crew.get(peer, {}).get("walk", 0)))
@@ -1195,6 +1196,7 @@ func order_kit(team: int, peer := -1) -> bool:
 		"order": order, "costs": order.map(func(_k): return FieldPost.cost_of(FieldPost.KIT_VALUE / order.size())),
 		"core": order.size(), "next": 0, "work": 0.0, "paid": 0.0, "value": FieldPost.KIT_VALUE, "launch": false, "kit": true,
 		"left": EconDefs.print_time(FieldPost.KIT_VALUE), "total": EconDefs.print_time(FieldPost.KIT_VALUE), "started": false})
+	_answer(peer, "", true)
 	return true
 
 
@@ -1219,7 +1221,7 @@ func post_action(what: String, post_id := 0, addition := "") -> void:
 			return
 		var why: String = posts.load_kit(s) if what == "load" else posts.unfold_refusal(s)
 		if why != "":
-			_tell(peer, "FIELD POST: " + why)
+			_answer(peer, "FIELD POST: " + why, false)
 		elif what == "unfold":
 			posts.unfold(s)
 		return
@@ -1373,8 +1375,8 @@ func request_frame_rest(index: int, design: String) -> void:
 	if c == null or index < 0 or index >= prints.size() or prints[index].team != c.team or prints[index].design != design:
 		return
 	var got: Dictionary = home.buy_lack(c.team, print_lacks()[index], str(prints[index].get("short", "")))
-	_tell(peer, "Bought %s for the %s" % [", ".join(got.keys().map(func(m): return "%s %s" % [Items.num(got[m]), Items.label(m)])), design] if not got.is_empty()
-		else "Not enough Scrip or storage room")
+	_answer(peer, "Bought %s for the %s" % [", ".join(got.keys().map(func(m): return "%s %s" % [Items.num(got[m]), Items.label(m)])), design] if not got.is_empty()
+		else "Not enough Scrip or storage room", not got.is_empty())
 
 
 func _next_value(j: Dictionary) -> float:
@@ -1981,14 +1983,14 @@ func request_trade(kind: String, n: float, buy: bool) -> void:
 		return
 	var s = arena.ships.get(c.ship if c.ship != 0 else c.walk)
 	if s == null or not s.alive or s.team != c.team or merchants.docked(s) < 0:
-		_tell(peer, "Dock at a merchant station to trade")
+		_answer(peer, "Dock at a merchant station to trade", false)
 		return
 	if buy:
 		var got: float = merchants.buy(s, kind, n)
-		_tell(peer, ("Bought %s %s" % [Items.num(got), Items.label(kind)]) if got > 0.0 else "Not enough Scrip or storage room")
+		_answer(peer, ("Bought %s %s" % [Items.num(got), Items.label(kind)]) if got > 0.0 else "Not enough Scrip or storage room", got > 0.0)
 	else:
 		var pay: float = merchants.sell(s, kind, n)
-		_tell(peer, ("Sold for %s Scrip" % Items.num(pay)) if pay > 0.0 else "Nothing of that to sell")
+		_answer(peer, ("Sold for %s Scrip" % Items.num(pay)) if pay > 0.0 else "Nothing of that to sell", pay > 0.0)
 
 
 ## Trade at your own base (home_market.gd): n units of a kind, or with
@@ -2004,16 +2006,16 @@ func request_home_trade(kind: String, n: float, buy: bool, design := "") -> void
 	if c == null or arena.team_out(int(c.team)):   # a team that is out only watches
 		return
 	if home.base_of(c.team) == null:
-		_tell(peer, "Your base has no working dock: no trade")
+		_answer(peer, "Your base has no working dock: no trade", false)
 	elif design != "":
 		var got := home.buy_rest(c.team, design) if DesignLib.has(design) else 0.0
-		_tell(peer, ("Bought %d value of materials" % int(got)) if got > 0.0 else "Not enough Scrip or storage room")
+		_answer(peer, ("Bought %d value of materials" % int(got)) if got > 0.0 else "Not enough Scrip or storage room", got > 0.0)
 	elif buy:
 		var got := home.buy(c.team, kind, n)
-		_tell(peer, ("Bought %s %s" % [Items.num(got), Items.label(kind)]) if got > 0.0 else "Not enough Scrip or storage room")
+		_answer(peer, ("Bought %s %s" % [Items.num(got), Items.label(kind)]) if got > 0.0 else "Not enough Scrip or storage room", got > 0.0)
 	else:
 		var pay := home.sell(c.team, kind, n)
-		_tell(peer, ("Sold for %s Scrip" % Items.num(pay)) if pay > 0.0 else "Nothing of that to sell")
+		_answer(peer, ("Sold for %s Scrip" % Items.num(pay)) if pay > 0.0 else "Nothing of that to sell", pay > 0.0)
 
 
 ## One NPC crewmate (CrewDrones) for the ship this player is aboard, docked at a
@@ -2031,19 +2033,29 @@ func request_crew_drone() -> void:
 	var s = arena.ships.get(c.ship if c.ship != 0 else c.walk)
 	var why := CrewDrones.refusal(s)
 	if s == null or s.team != c.team or not CrewDrones.on(s):
-		_tell(peer, "Board your ship to hire crewmates for it")
+		_answer(peer, "Board your ship to hire crewmates for it", false)
 	elif docked_base(s) == null:
-		_tell(peer, "Dock at your base to hire a crewmate")
+		_answer(peer, "Dock at your base to hire a crewmate", false)
 	elif why != "":
-		_tell(peer, "%s: %s" % [s.display_name(), why])
+		_answer(peer, "%s: %s" % [s.display_name(), why], false)
 	elif not team_can_pay(s.team, CrewDrones.cost()):
-		_tell(peer, "Not enough %s for a crewmate" % EconDefs.MATERIALS[_short_of(s.team, CrewDrones.cost())].name)
+		_answer(peer, "Not enough %s for a crewmate" % EconDefs.MATERIALS[_short_of(s.team, CrewDrones.cost())].name, false)
 	else:
 		team_pay(s.team, CrewDrones.cost())
 		s.crew_drones += 1
 		_count(s.team, "crew_drones", 1)
 		arena.log_event("crewmate_hired", {"ship": s.display_name(), "team": s.team, "now": s.crew_drones})
+		_answer(peer, "", true)
 		_tell_team(s.team, "%s has a new crewmate aboard: %d of %d" % [s.display_name(), s.crew_drones, CrewDrones.room(s)])
+
+
+## The answer to a press: its words, if any, and for whoever pressed one sound
+## for "done" (bought, sold, ordered, hired) and one for "refused".
+func _answer(peer: int, text: String, done: bool) -> void:
+	if text != "":
+		_tell(peer, text)
+	if peer > 0 and (peer in multiplayer.get_peers() or peer == multiplayer.get_unique_id()):
+		view.pressed.rpc_id(peer, done)
 
 
 func _tell(peer: int, text: String) -> void:
