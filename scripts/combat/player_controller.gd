@@ -383,6 +383,10 @@ func _ready() -> void:
 	jump_plate.controller = self
 	jump_plate.arena = arena
 	layer.add_child(jump_plate)
+	first_ore = FirstOre.new()
+	first_ore.controller = self
+	first_ore.arena = arena
+	layer.add_child(first_ore)
 	# Over the store and the names of stars and worlds, which are layers of their
 	# own: they lay across its boxes (24 Dec).
 	var over := CanvasLayer.new()
@@ -2657,6 +2661,7 @@ func _station_alerts() -> void:
 
 var first_break := FirstBreak.new()
 var jump_plate: JumpPlate = null   # an emergency jump against a tractor, at the helm
+var first_ore: FirstOre   # the first line of a galaxy match, until I have mined once
 var _first_wait := -1.0   # since when its line waits behind a graver one
 
 ## The first system that breaks in a fight, for the pilot alone.

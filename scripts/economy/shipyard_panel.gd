@@ -59,11 +59,27 @@ func open() -> void:
 	econ().ask_team_designs.rpc_id(1)
 	size = Vector2(W, H)
 	position = ((get_viewport_rect().size - size) * 0.5).floor()
-	if not _user_picked:
+	if FirstOre.stands(econ().arena):
+		_miner_pick()
+	elif not _user_picked:
 		_default_pick()
 	if selected == "":
 		var l := _designs(category)
 		selected = l[0] if not l.is_empty() else ""
+
+
+## "First: ore. [Y] prints a miner." is the line: the yard opens on the miners
+## (vision, 29 Dec), on the cheapest the team can pay, else the cheapest.
+func _miner_pick() -> void:
+	var me := _me()
+	var best_key := Vector2(INF, INF)
+	for n in _designs("Farming") if not me.is_empty() else []:
+		var q: Dictionary = econ().quote(int(me.team), n)
+		var key := Vector2(0.0 if q.full else (1.0 if q.ok else 2.0), float(q.value))
+		if DesignLib.get_design(n).cells.any(func(c): return c[0] == "mining") and (key.x < best_key.x or key.x == best_key.x and key.y < best_key.y):
+			best_key = key
+			category = "Farming"
+			selected = n
 
 
 ## QA r8: with no spare left, the yard opened on the Gleaner (no guns, no jump
@@ -539,7 +555,7 @@ func _draw_kit(r: Rect2, team: int) -> void:
 	var x := r.position.x + 250.0
 	var y := r.position.y + 34.0
 	_t(Vector2(x, y), "FIELD POST KIT", TEXT, 20)
-	y = _wrap(Vector2(x, y + 28), "A small base for open space: a dock, a refinery, four storages, two lasers and two point defence guns. Unfold it beside a far ore field, unload there, and add to it later.", r.size.x - 270.0, TEXT, 14) + 6
+	y = _wrap(Vector2(x, y + 28), "A small base for open space: a dock that mends and rearms, a refinery, four storages, two lasers and two point defence guns. Your forward base near a fight, or beside ore too far from home. Add to it later.", r.size.x - 270.0, TEXT, 14) + 6
 	var key := Keybinds.label("kit")
 	for l: Array in [["1.  Print it here (%d s)." % int(EconDefs.print_time(FieldPost.KIT_VALUE))],
 			["2.  Dock here with one empty storage room and load it at the helm:", key],
@@ -1226,9 +1242,9 @@ var _take_scroll := 0
 var _take_area := Rect2()
 
 ## One form for every row, a spare or a friend's ship (vision, 29 Dec):
-## "Mosquito · you fly it". The lessons spell it the same.
+## "Mosquito · take the helm". The lessons spell it the same.
 static func take_words(design: String, seat: String) -> String:
-	return "%s · %s" % [design, "you fly it" if seat == "helm" else "you sit in the control room" if seat == "control" \
+	return "%s · %s" % [design, "take the helm" if seat == "helm" else "you sit in the control room" if seat == "control" \
 		else "you are %s" % DesignLib.SEAT_NAMES.get(seat, seat)]
 
 
