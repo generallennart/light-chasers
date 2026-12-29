@@ -11,13 +11,15 @@ extends "res://scripts/tutorial/drill_vault.gd"
 
 const RAIDERS := {"one": "Mosquito", "two": "Dart"}
 const RING := 330.0          # m from the Outpost's middle: every way round a gun reaches
-const RISE := 0.5            # they circle above the crew deck's plane
+const RISE := -0.53          # they come from below ...
+const FROM := TAU * 0.25     # ... and one side: there GUN 2 has them in plain sight and all its four barrels bear (QA: at GUN 1 the Outpost's own engines hid them)
+const APART := 0.09          # rad to either side of it, and as far as each sways to and fro
 const COME_FROM := 720.0     # m: within reach by the time you are at the first ladder
 const FAR := 850.0           # m: no gun reaches (640), and the fight still goes on (FIGHT_SIGHT)
 const DASH := 150.0          # m/s in and out
-const STROLL := 5.0          # m/s round the ring: slow, so that a shot straight at one hits (first raider down in under a minute)
+const STROLL := 5.0          # m/s to and fro on the ring: slow, so that a shot straight at one hits (first raider down in under a minute)
 const AWAY_FOR := 9.0        # s out there once the row has been on the screen
-const SOFT := 0.43           # of every part of theirs: one gun by hand gets one down in under a minute
+const SOFT := 0.5           # of every part of theirs: one gun by hand gets one down in under a minute
 const HOLDS := 0.5           # the least their shots leave of the vault, the reactor and you
 
 var _here := false           # the raid is on
@@ -77,16 +79,17 @@ func _raid_comes() -> void:
 	b.set_meta("tutorial_safe", true)   # what breaks stays where it is
 	var k := 0
 	for r in RAIDERS:
-		var a := TAU * (0.12 + 0.5 * k)
+		var a := FROM + APART * (2 * k - 1)
 		var s := spawn(r, RIVAL, RAIDERS[r], b.global_position + _on_ring(a, COME_FROM), 0.0, true)
 		if s != null:
 			s.set_meta("ring", a)
+			s.set_meta("home", a)
 			s.set_meta("dist", COME_FROM)
 		k += 1
 
 
 func _on_ring(a: float, dist: float) -> Vector3:
-	return Vector3(sin(a), RISE, cos(a)).normalized() * dist
+	return _own_base().global_basis * Vector3(sin(a), RISE, cos(a)).normalized() * dist
 
 
 func _raiders() -> Array:
@@ -113,7 +116,12 @@ func before_simulate(s: Node) -> void:
 	var dt := get_physics_process_delta_time()
 	var want := FAR if _out else RING
 	var d: float = move_toward(float(s.get_meta("dist")), want, DASH * dt)
-	var a: float = float(s.get_meta("ring")) + (STROLL / RING) * dt
+	var home: float = s.get_meta("home")
+	var way: float = s.get_meta("way", 1.0)
+	var a: float = float(s.get_meta("ring")) + way * (STROLL / RING) * dt
+	if absf(a - home) > APART * 0.8:
+		a = clampf(a, home - APART * 0.8, home + APART * 0.8)
+		s.set_meta("way", -way)
 	s.set_meta("dist", d)
 	s.set_meta("ring", a)
 	var p: Vector3 = b.global_position + _on_ring(a, d)
@@ -137,7 +145,7 @@ func tick(delta: float) -> void:
 	if tut.lesson != self or not _here:
 		return
 	var b := _own_base()
-	for i in [_vault(b), _heart()]:
+	for i in [_vault(b)] + ([_heart()] if tut.step().get("id", "") != "reactor" else []):   # there you mend it yourself, all the way
 		if i >= 0 and b.hp[i] > 0.0:
 			b.hp[i] = maxf(b.hp[i], b.max_hp[i] * HOLDS)
 	me().hp = maxf(float(me().get("hp", Defs.CREW_HP)), Defs.CREW_HP * HOLDS)
@@ -388,6 +396,8 @@ func end_faults() -> PackedStringArray:
 	var out := PackedStringArray()
 	if no_paths > 0:
 		out.append("end/%d times there was no way to walk to the part the step names" % no_paths)
+	if _yard_stuck:
+		out.append("end/the shipyard stayed open after you walked in")
 	for k: String in ["gun", "reactor", "none"]:
 		if not _heard.has(k):
 			out.append("end/the game never gave the order the lesson teaches: %s" % k)
@@ -427,13 +437,13 @@ func steps() -> Array:
 			"text": "Raiders come for your Core, and they come in numbers. A lone ship that meets a raid at the dock is lost within a minute. Your Outpost has guns: use them."},
 		{"id": "walk", "sheet": 0.0, "sheet_keep": ["window"], "enter": beat_arm, "sheet_pre": beat_pre, "sheet_post": beat_post, "sheet_out": func(): return [_yard_box()],
 			"text": "You are docked at your Outpost. Press {Y}, then **Walk into the Outpost** at the top.",
-			"check": _in_own, "dodge": _yard_rect, "skip": _skip_in,
+			"check": _in_own, "over": _yard_free, "skip": _skip_in,
 			"hint": "It is the button at the top right of the yard.",
 			"solve": _solve_walk_in, "limit": 40.0},
 		{"id": "gun", "enter": func():
 				beat_arm()
-				_raid_comes(), "sheet": 0.0, "sheet_keep": ["labels"], "sheet_pre": beat_pre, "sheet_post": beat_post, "sheet_out": func(): return [_shot_box(_me_at(_own_base()), -22.0)],
-			"text": "Here they come. Follow the **arrow**: it leads to a gun that reaches them now. Sit down with {MAN}.",
+				_raid_comes(), "sheet": 0.0, "sheet_keep": ["labels"], "sheet_pre": beat_pre, "sheet_post": beat_post, "sheet_moment": func(): await until(func() -> bool: return not Clarity.incoming_now.has_area(), 8.0), "sheet_out": [{"box": [480, 36, 1130, 475]}],
+			"text": "Here they come. Follow the **arrow** to a gun that reaches them now, and sit down **at that gun** with {MAN}.",
 			"check": _at_gun, "skip": _skip_seat,
 			"hint": "{UP} and {DOWN} climb the ladders.",
 			"solve": _follow_to_gun, "limit": 90.0},
