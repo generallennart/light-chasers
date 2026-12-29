@@ -95,7 +95,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _tips_wait, _news_soft, _drive_ring, _goal_fight, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _base_sees, _dead_base, _no_command, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _near_far, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _no_cockpit, _seat_pays, _every_page, _hit_marks, _blocked, _line_gap, _tractor_jump, _empty_seats, _news_bright, _gate_named, _names_wait, _fog_lifts, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _end_orders, _deep_scan, _seat_gone, _dead_waits, _shot_off, _fires_at_us, _fires_at_helm, _who_holds, _gas_flash, _unheard, _not_yours, _core_and_seat, _door_drone, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dock_words, _mast, _own_marks, _friend_before, _mate_lost, _called_away, _told_grey, _arc_words, _news_still, _dense_tile, _deck_names, _deck_way, _finds, _vault_shuts, _greets, _jump_words, _dies, _let_go, _deck_falls, _yard_lifts]:
+	for part: Callable in [_goal, _tips_wait, _news_soft, _drive_ring, _goal_fight, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _base_sees, _dead_base, _no_command, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _near_far, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _no_cockpit, _seat_pays, _every_page, _hit_marks, _blocked, _line_gap, _tractor_jump, _even_duel, _empty_seats, _news_bright, _gate_named, _names_wait, _fog_lifts, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _end_orders, _deep_scan, _seat_gone, _dead_waits, _shot_off, _fires_at_us, _fires_at_helm, _who_holds, _gas_flash, _unheard, _not_yours, _core_and_seat, _door_drone, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dock_words, _mast, _own_marks, _friend_before, _mate_lost, _called_away, _told_grey, _arc_words, _news_still, _dense_tile, _deck_names, _deck_way, _finds, _vault_shuts, _greets, _jump_words, _dies, _let_go, _deck_falls, _yard_lifts]:
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -9079,8 +9079,9 @@ func _tractor_jump() -> String:
 		["rest_charging", {"rest": 27.0, "note": "EMERGENCY JUMP to Qutir", "charge": 0.3}, "HOLD S + SHIFT", ["BACK AWAY", "nose to the Vanguard · a drive hit stops the jump"], false, false],
 		["rest_good", {"boost": true, "v": Vector3(0, 0, 8)}, "", ["keep holding S + SHIFT: no tractor takes you now"], true, false],
 		["rest_short", {"rest": 14.0, "note": "", "charge": 0.0, "boost": false, "v": Vector3.ZERO}, "", ["no tractor takes you for 14 s"], true, false],
-		["held_no_jump", {"lock": false, "rest": 0.0, "hold": key}, "RIGHT CLICK", ["LOCK ON, THEN HOLD S", "the Vanguard's tractor · free in "], false, false],
-		["held_locked", {"lock": true}, "HOLD S", ["BACK AWAY", "the Vanguard's tractor · free in "], false, false],
+		["over", {"lock": false, "rest": 0.0}, "", [], false, false],
+		["held_no_jump", {"hold": key}, "", ["HELD by the Vanguard's tractor · free in "], true, false],
+		["held_locked", {"lock": true}, "", ["HELD by the Vanguard's tractor · free in "], true, false],
 		["drive", {"hold": "", "note": "", "lock": false}, "", [], false, false],
 		["drive_hit", {"note": JumpPlate.LOST + "the jump drive was hit"}, "", ["JUMP STOPPED", "your drive was hit"], false, true]]
 	for c: Array in cases:
@@ -9112,6 +9113,62 @@ func _tractor_jump() -> String:
 	_hold = Callable()
 	s.jump_charge = 0.0
 	s.jump_note = ""
+	arena.ships.erase(foe.ship_id)
+	foe.queue_free()
+	arena._put_in_seat(1, was, "helm")
+	return out
+
+
+## Two whole Vanguards, one beam: a fact, small and white, no order to flee before the
+## first shot. Losing by the last warning's measure: the order. Free again and whole: no
+## JUMP NOW. Never on the enemy (critic, vision, 29 Dec).
+func _even_duel() -> String:
+	var was: int = await _board("Vanguard")
+	var s: Node = _me
+	var jp: JumpPlate = _ctl.jump_plate
+	var at: Vector3 = s.global_position + Vector3(0, 4000, 0)
+	var foe: Node = await _foe("Vanguard", at + Vector3(0, 0, -230))
+	foe.set_meta("tutorial_safe", true)
+	var beam: int = foe.types.find("tractor")
+	var brain: int = NearEnd.last_of(s, "brain")
+	s.remove_meta("tutorial_safe")   # NearEnd says nothing for a safe ship
+	var st := {"hold": true, "low": false, "rest": 0.0, "to": Vector3(0, 0, -230)}
+	_hold = func() -> void:
+		s.global_position = at
+		s.global_basis = Basis.IDENTITY
+		s.velocity = Vector3.ZERO
+		s.jump_charge = 0.0
+		s.jump_note = ""
+		s.beam_held = 0.0
+		s.beam_rest = st.rest
+		s.beam_free = Defs.game_time() + st.rest
+		arena.economy.jumps_left[s.ship_id] = 2
+		for i in s.types.size():
+			s.hp[i] = s.max_hp[i] * (0.3 if i == brain and st.low else 1.0)
+		if is_instance_valid(foe):
+			foe.global_position = at + st.to
+			foe.velocity = Vector3.ZERO
+			foe.tractor_on = "ship:%d" % s.ship_id if st.hold else ""
+			foe.tractor_time = 9.0
+			foe.tractor_mod = beam
+			foe.hp[beam] = foe.max_hp[beam]
+	var out := ""
+	for c: Array in [["whole", {}, false], ["whole_high", {"to": Vector3(20, 45, -225)}, false], ["whole_locked", {"lock": true, "to": Vector3(0, 0, -230)}, false], ["let_go", {"hold": false, "rest": 29.0}, false], ["again", {"hold": true, "rest": 0.0, "lock": false}, false], ["losing", {"low": true}, true], ["losing_high", {"to": Vector3(20, 45, -225)}, true]]:
+		for k: String in c[1]:
+			st[k] = c[1][k]
+		if st.get("lock", false) != _ctl.pilot_locked():
+			await _right_click()
+		await _wait(1.6)
+		await _snap("even_" + c[0], true)
+		var d: Array = jp.drawn
+		print("[even] %s: %s | near the end %s" % [c[0], d, NearEnd.shown(s)])
+		if out != "":
+			continue
+		if d.is_empty() or (d[1] != "") != c[2] or d[4] == c[2] or not c[2] and d[5]:
+			out = "two Vanguards, %s: the plate says %s" % [c[0], d]
+		elif jp._foes().any(func(r: Rect2) -> bool: return r.intersects(d[3])) or (d[3] as Rect2).intersects(Clarity.own_ship_now()):
+			out = "two Vanguards, %s: the plate at %s lies on a ship: %s, mine %s" % [c[0], d[3], jp._foes(), Clarity.own_ship_now()]
+	_hold = Callable()
 	arena.ships.erase(foe.ship_id)
 	foe.queue_free()
 	arena._put_in_seat(1, was, "helm")
