@@ -103,7 +103,7 @@ func _goal() -> String:
 	_hold = Callable()
 	var told := func() -> bool: return _ctl._notice.modulate.a > 0.5 and str(_ctl.plates.now.get("text", "")) == Objectives.WIN
 	var t := 0.0
-	while _ctl.goal_read == 0.0 and t < 15.0:
+	while not told.call() and t < 15.0:   # (YOU ARE: PILOT of the stage may have cut it off already)
 		await _wait(0.2)
 		t += 0.2
 	if not told.call():
