@@ -102,6 +102,7 @@ func _try(name: String, way: String, place: String) -> Dictionary:
 			s.set_meta("bot_flee", true)
 		if way == "back":
 			s.set_meta("dev_back", true)
+			s.autopilot = {}   # else the arena takes a locked bot's helm from it after one step: 0.6 of the speed and no S (every row before 29 Dec, 20:00)
 			# SHIFT held: also while the jump charges (today a charging jump forbids the boost), only in the hold, or never.
 			s.set_meta("dev_boost", {"all": true, "hold": charge <= 0.0, "no": false}[_arg("boost", "no")])
 		await _frames(1)
