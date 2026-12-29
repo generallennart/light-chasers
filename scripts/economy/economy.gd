@@ -409,10 +409,10 @@ func _step_mining(delta: float) -> void:
 			var from: Vector3 = s.global_transform * s.cell_pos(i)
 			if HandCut.by_hand(s, i, arena):
 				if hand.size() == 2 and hand[0] is String:
-					if from.distance_to(wrecks[hand[1]].pos) - wrecks[hand[1]].radius < EconDefs.MINING_RANGE and on_mined(s, "wreck", hand[1], rate):
+					if from.distance_to(wrecks[hand[1]].pos) - wrecks[hand[1]].radius < EconDefs.MINING_RANGE and on_mined(s, "wreck", hand[1], HandCut.STRENGTH * rate):
 						beams.append([id, i, "wreck", hand[1]])
 				elif not hand.is_empty():
-					var hit = asteroids.cut_piece(s, hand[0], hand[1], from, EconDefs.CUT_RATE * gather_mult() * delta)
+					var hit = asteroids.cut_piece(s, hand[0], hand[1], from, HandCut.STRENGTH * EconDefs.CUT_RATE * gather_mult() * delta)
 					if hit != null:
 						beams.append([id, i, "rock", hand[0], hit])
 						Skill.earn(arena, HandCut.person(s, arena), "station", Skill.PER_CUT * delta / maxf(1.0, HandCut.lasers(s).size()))

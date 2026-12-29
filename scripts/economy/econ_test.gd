@@ -131,6 +131,7 @@ func _hand_cut_test() -> void:
 		var was: float = m.hp[at[1]]
 		econ._step_mining(0.05)
 		_check(beams.call().size() == 2 and m.hp[at[1]] < was and beams.call().all(func(b): return b[4] == econ.asteroids.world_of(rk, at[1])), "held: both cut that very piece")
+		_check(absf(was - m.hp[at[1]] - 2.0 * 1.5 * EconDefs.CUT_RATE * econ.gather_mult() * 0.05) < 0.001, "each half again as fast as a pilot's (%.2f)" % (was - m.hp[at[1]]))
 		_check(econ.asteroids.pick_chunk(rk, home, at[1]) != at[1], "the pilot's laser takes another piece")
 		m.hp[at[1]] = 0.001
 		econ._step_mining(0.05)

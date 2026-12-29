@@ -10,6 +10,10 @@ extends RefCounted
 ## Which piece a person at the control room of ship s works on: their computer
 ## says it in its input ("cut": [rock, piece]), the host checks it.
 
+## Every mining laser a person aims from a seat, on every ship, cuts this many
+## times as fast as one nobody aims, ore and wrecks alike (vision, 29 Dec).
+const STRENGTH := 1.5
+
 
 ## Whether mining laser i of ship s is worked by a person's hand now. Host.
 static func by_hand(s: Node, i: int, arena: Node) -> bool:
@@ -95,3 +99,9 @@ static func piece(arena: Node, s: Node) -> Array:
 	if cut[0] < 0 or cut[0] >= mini(econ.rock_info.size(), arena.rocks.size()) or not GunCut._ore(econ, s, cut[0]):
 		return []
 	return cut if econ.asteroids.open(cut[0], cut[1]) else []
+
+
+## The nearest rock with ore a laser worked by hand reaches: [rock], [] = none.
+static func rock(arena: Node, s: Node) -> Array:
+	var k := GunCut.rock_near(arena, s)
+	return [] if k < 0 else [k]
