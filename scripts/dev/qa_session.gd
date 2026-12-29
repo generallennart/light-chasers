@@ -10862,6 +10862,8 @@ func _adealt() -> Dictionary:
 ## the enemy Outpost there, along CLEAR WAY or straight, and what holds the cruise.
 ## --qa-to=home --qa-out [--qa-up=9]: the other way, from so many km over home to the gate.
 func scene_wayto() -> void:
+	if "--qa-dark" in OS.get_cmdline_user_args():
+		RenderingServer.render_loop_enabled = false
 	get_window().size = Vector2i(1280, 720)
 	var gx = arena.galaxy
 	var to := -1
@@ -12427,7 +12429,7 @@ func _refit_note(what: String) -> void:
 			t[k] = int(t.get(k, 0)) + 1
 		out["class"] = s.design.get("class", "")
 		out["parts"] = s.types.size()
-		out["planned"] = Array(s.ghost).count(true)
+		out["planned"] = Array(s.ghost).filter(func(g): return bool(g)).size()
 		out["rooms"] = t
 		out["speed"] = snappedf(s.velocity.length(), 0.1)
 	var ec = arena.economy
@@ -12512,65 +12514,70 @@ func scene_refitduo() -> void:
 	await shot("refit_%s_aboard" % _duo_me)
 	# 1. The guest stands in the medbay while it becomes a scanner.
 	var b: Node = null
-	if own:
+	var legs := _qa_opt("legs", "one,wait,grow")
+	if "one" in legs:
+		if own:
+			b = await _refit_open()
+			if b == null:
+				return
+			await shot("refit_owner_same")
+			await _refit_swap(b, "medbay_s", "scanner")
+			await _wall(1.0)
+			qa("refit", {"button": b.refit_bar.btn.text.strip_edges(), "price": b.refit_bar.price.get_parsed_text(), "words": b.refit_bar.words.text})
+			await shot("refit_owner_change")
+		await _duo_meet("press1", 200.0)
+		_refit_worst = [0.0, 0.0]
+		if own:
+			await _duo_button("FIT IT TO MY SHIP")
+		for k in 12:
+			await _wall(1.0)
+			if k in [1, 3, 5, 8]:
+				await shot("refit_%s_one_%d" % [_duo_me, k])
+		_refit_note("one changed")
+	elif own and "wait" in legs:
 		b = await _refit_open()
-		if b == null:
-			return
-		await shot("refit_owner_same")
-		await _refit_swap(b, "medbay_s", "scanner")
-		await _wall(1.0)
-		qa("refit", {"button": b.refit_bar.btn.text.strip_edges(), "price": b.refit_bar.price.get_parsed_text(), "words": b.refit_bar.words.text})
-		await shot("refit_owner_change")
-	await _duo_meet("press1", 200.0)
-	_refit_worst = [0.0, 0.0]
-	if own:
-		await _duo_button("FIT IT TO MY SHIP")
-	for k in 12:
-		await _wall(1.0)
-		if k in [1, 3, 5, 8]:
-			await shot("refit_%s_one_%d" % [_duo_me, k])
-	_refit_note("one changed")
 	await _duo_meet("one")
 	# 2. What the store cannot pay: scanner back to a medbay.
-	if own:
-		stock.call(5.0, 5.0)
-		await _wall(1.0)
-		await _refit_swap(b, "scanner", "medbay_s")
-		await _wall(1.0)
-		qa("refit", {"button": b.refit_bar.btn.text.strip_edges(), "price": b.refit_bar.price.get_parsed_text(), "words": b.refit_bar.words.text})
-		await shot("refit_owner_short")
-		await _duo_button("FIT IT TO MY SHIP")
-		await _wall(4.0)
-		qa("refit", {"button": b.refit_bar.btn.text.strip_edges(), "words": b.refit_bar.words.text})
-		_refit_note("two waits")
-		await shot("refit_owner_waits")
-		stock.call(20.0, 5.0)   # a little comes in: is it set aside?
-		await _wall(4.0)
-		qa("refit", {"button": b.refit_bar.btn.text.strip_edges(), "words": b.refit_bar.words.text})
-		_refit_note("two waits, a little came")
-		await _duo_button("CALL IT OFF")
-		await _wall(2.5)
-		_refit_note("two called off")
-		await shot("refit_owner_off")
-		# 3. Order again, fly away, come back.
-		await _duo_button("FIT IT TO MY SHIP")
-		await _wall(3.0)
-		_refit_note("three waits")
-	await _duo_meet("two", 200.0)
-	await shot("refit_%s_two" % _duo_me)
-	if own:
-		await _duo_key(KEY_F10)
-		await _wall(1.0)
-		await _refit_away(y)
-		_refit_note("three away")
-		await shot("refit_owner_away")
-		stock.call(400.0, 200.0)
-		await _wall(5.0)
-		_refit_note("three away, the store is full")
-		await _refit_back(y)
-		await _wall(12.0)
-		_refit_note("three back")
-		await shot("refit_owner_back")
+	if "wait" in legs:
+		if own:
+			stock.call(5.0, 5.0)
+			await _wall(1.0)
+			await _refit_swap(b, "cargo", "scanner")
+			await _wall(1.0)
+			qa("refit", {"button": b.refit_bar.btn.text.strip_edges(), "price": b.refit_bar.price.get_parsed_text(), "words": b.refit_bar.words.text})
+			await shot("refit_owner_short")
+			await _duo_button("FIT IT TO MY SHIP")
+			await _wall(4.0)
+			qa("refit", {"button": b.refit_bar.btn.text.strip_edges(), "words": b.refit_bar.words.text})
+			_refit_note("two waits")
+			await shot("refit_owner_waits")
+			stock.call(20.0, 5.0)   # a little comes in: is it set aside?
+			await _wall(4.0)
+			qa("refit", {"button": b.refit_bar.btn.text.strip_edges(), "words": b.refit_bar.words.text})
+			_refit_note("two waits, a little came")
+			await _duo_button("CALL IT OFF")
+			await _wall(2.5)
+			_refit_note("two called off")
+			await shot("refit_owner_off")
+			# 3. Order again, fly away, come back.
+			await _duo_button("FIT IT TO MY SHIP")
+			await _wall(3.0)
+			_refit_note("three waits")
+		await _duo_meet("two", 200.0)
+		await shot("refit_%s_two" % _duo_me)
+		if own:
+			await _duo_key(KEY_F10)
+			await _wall(1.0)
+			await _refit_away(y)
+			_refit_note("three away")
+			await shot("refit_owner_away")
+			stock.call(400.0, 200.0)
+			await _wall(5.0)
+			_refit_note("three away, the store is full")
+			await _refit_back(y)
+			await _wall(12.0)
+			_refit_note("three back")
+			await shot("refit_owner_back")
 	await _duo_meet("three", 300.0)
 	_refit_note("after three")
 	# 4 and 5. A bigger change with the guest at the gun; away in the middle of it.
@@ -12600,20 +12607,19 @@ func scene_refitduo() -> void:
 			for x in [wide + 1, -wide - 1]:
 				if b._owner.has(Vector3i(x - signi(x), 0, z)) and not b._owner.has(Vector3i(x, 0, z)):
 					spots.append([x, z])
-		await _duo_put(b, "cargo", spots)
+		await _duo_put(b, _qa_opt("grow", "cargo"), spots.slice(0, 16))
 		await _wall(1.0)
 		qa("refit", {"button": b.refit_bar.btn.text.strip_edges(), "price": b.refit_bar.price.get_parsed_text(), "words": b.refit_bar.words.text})
 		await shot("refit_owner_bigger")
 	await _duo_meet("press4", 200.0)
 	if own:
 		await _duo_button("FIT IT TO MY SHIP")
+		await _duo_button("Fit anyway")
 		w0 = wall_s()
 		var s4: Node = _refit_ship()
-		while wall_s() - w0 < 60.0 and Array(_refit_ship().ghost).count(true) == 0:
+		while wall_s() - w0 < 60.0 and Array(_refit_ship().ghost).filter(func(g): return bool(g)).size() == 0:
 			await get_tree().process_frame
-		await _wall(3.0)
 		_refit_note("four at work")
-		await shot("refit_owner_works")
 		await _duo_key(KEY_F10)
 		await _refit_away(y)
 		_refit_note("four away in the middle")
@@ -12621,7 +12627,7 @@ func scene_refitduo() -> void:
 		await _wall(3.0)
 		_refit_note("four back")
 		w0 = wall_s()
-		while wall_s() - w0 < 90.0 and Array(_refit_ship().ghost).count(true) > 0:
+		while wall_s() - w0 < 90.0 and Array(_refit_ship().ghost).filter(func(g): return bool(g)).size() > 0:
 			await get_tree().process_frame
 		await _wall(3.0)
 	_refit_note("four ready")
@@ -12661,3 +12667,168 @@ func _refit_back(y: Node) -> void:
 	key(KEY_S, false)
 	await wait(2.0)
 	qa("refit", {"back_after_s": roundi(now_s() - t), "docked": arena.economy.docked_base(_refit_ship()) != null, "speed": snappedf(_refit_ship().velocity.length(), 0.1)})
+
+
+## --qa-scene=storejam: a miner with a full hold of ore docks at an Outpost whose store
+## is nearly full, three holds one after the other. Does the refinery go on, or does ore
+## in the last empty storage stop everything for good (29 Dec)?
+func scene_storejam() -> void:
+	if "--qa-dark" in OS.get_cmdline_user_args():
+		RenderingServer.render_loop_enabled = false
+	var ec = arena.economy
+	var y: Node = ec.yard_of(int(me().team))
+	var gx = arena.galaxy
+	var s = await scene_ship(_qa_opt("ship", "Prospector"), int(ec.sys_of(y)), gx.local_of(y.global_position) + Vector3(0, y.radius + 60.0, 0), Vector3.ZERO)
+	var st = ec.store()
+	for full in [580.0, 880.0, 1180.0]:
+		ec.set_materials(y, {})
+		y.set_meta("refine_buf", {})
+		st.put(y, "ferrite", full)
+		st.put(y, "volatiles", 152.0)
+		var moved := []
+		for hold in 3:
+			ec.clear_materials(s)
+			for k in 40:
+				st.put(s, "ferrite_ore" if hold != 1 else "volatiles_ore", 20.0)
+			var had: float = st.count(s, "ferrite_ore") + st.count(s, "volatiles_ore")
+			var t := now_s()
+			var still := now_s()
+			var last := 0.0
+			while now_s() - t < 90.0 and st.count(s, "ferrite_ore") + st.count(s, "volatiles_ore") > 0.5 and now_s() - still < 15.0:
+				await wait(1.0)
+				var sum: float = st.count(y, "ferrite") + st.count(y, "volatiles")
+				if absf(sum - last) > 0.05:
+					still = now_s()
+				last = sum
+			moved.append([roundi(had), roundi(st.count(s, "ferrite_ore") + st.count(s, "volatiles_ore")), roundi(now_s() - t)])
+		var ore := 0.0
+		var was := -1.0
+		while true:   # until it is refined, or nothing has moved for 15 s
+			ore = st.count(y, "ferrite_ore") + st.count(y, "volatiles_ore")
+			if ore < 0.5 or absf(ore - was) < 0.05:
+				break
+			was = ore
+			await wait(15.0)
+		qa("storejam", {"ferrite_at_start": full, "holds [had, left, s]": moved, "ore_left_in_store": snappedf(ore, 0.1), "stands_still": ore > 0.5, "docked": ec.docked_base(s) != null, "store": ec.team_refined(int(me().team))})
+	qa("storejam_end", {})
+
+
+# --- A star of strange matter (strange-field efc2d345b) -----------------------------
+
+func _wind_words() -> Array:
+	return _screen_words().filter(func(w):
+		var u := str(w).to_upper()
+		return "STRANGE" in u or "WIND" in u or "SHIELD" in u and "EATEN" in u or "CLEAR WAY" in u or "CRUISE" in u or "EATEN" in u)
+
+
+## Runs until `secs` are over or `stop` says so; every new set of words goes to the log.
+func _wind_watch(tag: String, s: Node, secs: float, each: Callable, stop: Callable) -> void:
+	var ph = arena.galaxy.phenomena
+	var t0 := now_s()
+	var was := ""
+	while now_s() - t0 < secs and is_instance_valid(s) and s.alive and not stop.call():
+		each.call(now_s() - t0)
+		await get_tree().physics_frame
+		if Engine.get_physics_frames() % 15 == 0:
+			var w := " | ".join(_wind_words().map(func(x): return str(x).replace("\n", " / ").left(150)))
+			var key_ := RegEx.create_from_string("[0-9][0-9.,]*").sub(w, "#", true)
+			if key_ != was:
+				was = key_
+				qa("wind", {"in": tag, "s": snappedf(now_s() - t0, 0.1), "says": w, "bite_in": snappedf(ph.bite_in(s.ship_id), 0.1), "shield": roundi(Array(s.shield_arc_hp).max() if s.shield_arc_hp.size() > 0 else 0.0), "eaten": ph.eaten.has(s.ship_id), "v": roundi(s.velocity.length()), "km": snappedf(arena.galaxy.local_of(s.global_position).length() / 1000.0, 0.1)})
+	qa("wind_end", {"in": tag, "s": snappedf(now_s() - t0, 0.1), "alive": is_instance_valid(s) and s.alive, "eaten": is_instance_valid(s) and ph.eaten.has(s.ship_id), "sys": arena.galaxy.system(arena.galaxy.ship_system(s)).name if is_instance_valid(s) and s.alive else "", "hull": snappedf(s.health_fraction(), 0.01) if is_instance_valid(s) and s.alive else 0.0})
+
+
+## --qa-scene=strangewind --qa-legs=home,star,through,hold. home: my own system turned
+## by a seed, with a shield, with it shot down, and a Dart without one. star (needs
+## --system-types=common,strange,common): a Dart with SHIFT straight at it; through: a
+## Vanguard behind its shield, which falls on the way. hold: strange matter aboard.
+func scene_strangewind() -> void:
+	if "--qa-dark" in OS.get_cmdline_user_args():
+		RenderingServer.render_loop_enabled = false
+	get_window().size = Vector2i(1280, 720)
+	var legs := _qa_opt("legs", "home")
+	var gx = arena.galaxy
+	var ph = gx.phenomena
+	var home: int = _base_of(int(me().team)).system
+	var gate: Vector3 = gx.system(home).jumps.values()[0]
+	var none := func(_t: float) -> void: pass
+	var never := func() -> bool: return false
+	if "hold" in legs:
+		var s = await scene_ship("Vanguard", home, gate * 0.8, Vector3.ZERO)
+		stock_ship(s)
+		await wait(2.0)
+		var st = arena.economy.store()
+		var got: float = st.put(s, "strange_matter", 5.0)
+		qa("wind", {"in": "hold", "aboard": got})
+		await _wind_watch("hold, shield up", s, 12.0, none, never)
+		await _wind_watch("hold, shield down", s, 14.0, func(t: float) -> void:
+			for i in s.shield_arc_hp.size():
+				s.shield_arc_hp[i] = 0.0 if t < 5.0 else s.arc_max(i), never)
+		await _wind_watch("hold, shield down for good", s, 14.0, func(_t: float) -> void:
+			for i in s.shield_arc_hp.size():
+				s.shield_arc_hp[i] = 0.0, never)
+	if "home" in legs:
+		ph.seed_system(home, -1)
+		await wait(1.0)
+		var d: float = ph.seeds[home].dur
+		ph._sync_seed.rpc(home, ph.clock() - d, d, -1)
+		var s = await scene_ship("Vanguard", home, gate * 0.6, gate)
+		stock_ship(s)
+		await _wind_watch("home, one shield up", s, 40.0, none, never)
+		await shot("wind_home_shield")
+		await _wind_watch("home, shield shot down, back after 12 s", s, 30.0, func(t: float) -> void:
+			for i in s.shield_arc_hp.size():
+				if t < 12.0:
+					s.shield_arc_hp[i] = 0.0
+				elif t < 12.2:
+					s.shield_arc_hp[i] = s.arc_max(i) * 0.5, never)
+		var dart = await scene_ship("Dart", home, gate * 0.6, gate)
+		stock_ship(dart)
+		var press := {"at": -1.0}
+		await _wind_watch("home, a Dart without a shield, SPACE when it says so", dart, 45.0, func(t: float) -> void:
+			if press.at < 0.0 and str(_wind_words()).contains("jump out"):
+				press.at = t
+			if press.at >= 0.0 and t > press.at + 1.5:
+				key(KEY_SPACE, true), func() -> bool: return gx.ship_system(dart) != home)
+		key(KEY_SPACE, false)
+		await wait(3.0)
+		qa("wind", {"in": "after the jump", "sys": gx.system(gx.ship_system(dart)).name if is_instance_valid(dart) and dart.alive else "lost", "eaten": is_instance_valid(dart) and ph.eaten.has(dart.ship_id)})
+	var star := -1
+	for i in gx.system_count():
+		if GalaxyGen.strange_wind(gx.system(i)) > 0.0:
+			star = i
+	qa("wind", {"strange_star": gx.system(star).name if star >= 0 else "none", "wind_km": snappedf(GalaxyGen.strange_wind(gx.system(star)) / 1000.0, 0.1) if star >= 0 else 0.0})
+	if star >= 0 and "star" in legs:
+		var js: Array = gx.system(star).jumps.values()
+		var to: Vector3 = js[js.size() - 1]
+		var from: Vector3 = js[0]
+		if js.size() < 2:
+			to = -from
+		for straight in [true, false]:
+			var s = await scene_ship("Dart", star, from * 0.9 if not straight else -to * 0.8, Vector3.ZERO if straight else to)
+			stock_ship(s)
+			var goal: Vector3 = gx.to_world(star, Vector3.ZERO if straight else to)
+			key(KEY_W, true)
+			key(KEY_SHIFT, true)
+			await _wind_watch("SHIFT straight at the star" if straight else "gate to gate after CLEAR WAY", s, 60.0 if straight else 240.0, func(_t: float) -> void:
+				steer_to(goal if straight else nav_to(goal)), func() -> bool: return not straight and s.global_position.distance_to(goal) < 5000.0)
+			key(KEY_SHIFT, false)
+			key(KEY_W, false)
+			await shot("wind_star_%s" % ("straight" if straight else "round"))
+	if star >= 0 and "through" in legs:
+		var from: Vector3 = gx.system(star).jumps.values()[0]
+		for falls in [false, true]:
+			var s = await scene_ship("Vanguard", star, from * 0.6, Vector3.ZERO)
+			stock_ship(s)
+			var goal: Vector3 = gx.to_world(star, -from * 0.6 + Vector3(0, 2500.0, 0))
+			var wind: float = GalaxyGen.strange_wind(gx.system(star))
+			key(KEY_W, true)
+			key(KEY_SHIFT, true)
+			await _wind_watch("through behind the shield" if not falls else "through, the shield falls inside", s, 200.0, func(_t: float) -> void:
+				steer_to(goal)
+				if falls and gx.local_of(s.global_position).length() < wind * 0.6:
+					for i in s.shield_arc_hp.size():
+						s.shield_arc_hp[i] = 0.0, func() -> bool: return s.global_position.distance_to(goal) < 4000.0 or ph.eaten.has(s.ship_id))
+			key(KEY_SHIFT, false)
+			key(KEY_W, false)
+			await wait(3.0)
