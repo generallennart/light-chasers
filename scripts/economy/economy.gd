@@ -792,7 +792,8 @@ func _dock_repair(s: Node, b: Node, delta: float) -> void:
 		if s.hp[i] > 0.0:
 			continue
 		var cost := EconDefs.part_cost(s.types[i])
-		if not team_can_pay(s.team, cost):
+		var paid := _rebuild_paid.has(Vector2i(s.ship_id, i))   # by the crew's own start on it, or by a change at the yard
+		if not paid and not team_can_pay(s.team, cost):
 			_dock_did(s, "short", _short_of(s.team, cost))
 			_dock_did(s, "short_t")
 			return
@@ -800,7 +801,8 @@ func _dock_repair(s: Node, b: Node, delta: float) -> void:
 		_dock_work[s.ship_id] = _dock_work.get(s.ship_id, 0.0) + EconDefs.print_rate() * delta
 		if _dock_work[s.ship_id] >= EconDefs.value_of(cost):
 			_dock_work[s.ship_id] = 0.0
-			team_pay(s.team, cost)
+			if not paid:
+				team_pay(s.team, cost)
 			s.set_module_hp.rpc(i, s.max_hp[i])
 		return
 
@@ -1423,6 +1425,8 @@ func cancel_print(index: int) -> void:
 	if j.team != c.team or j.free or j.started:
 		return  # Parts already built are paid for: no refunds.
 	prints.remove_at(index)
+	if j.has("refit"):
+		RefitYard.give_back(self, j, yard_for(j))
 
 
 ## What each yard is at: ship_id -> [printing (false = its material is short), prints finished].

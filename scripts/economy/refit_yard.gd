@@ -14,7 +14,6 @@ extends RefCounted
 const Interior := preload("res://scripts/interior/interior.gd")
 const MIN_TIME := 5.0        # s, the quickest change
 const SMALL := 200.0         # value (10 s of the yard): goes next, before ships that wait
-const AHEAD := 600.0         # value the store must hold before a room goes, at most
 const PLAIN := ["hull", "armor", "spikes"]
 const STATIONS := ["medbay", "medbay_s"]
 
@@ -155,7 +154,7 @@ static func order(econ: Node, peer: int, ship_id: int, design: Dictionary) -> St
 		return why
 	var j := {"refit": ship_id, "swapped": false, "wait": "", "team": s.team, "yard": econ.docked_base(s).ship_id, "design": s.design_name,
 		"data": q.design, "peer": peer, "free": false, "order": q.order, "costs": q.costs, "core": q.order.size() + 1, "next": 0,
-		"work": 0.0, "paid": 0.0, "value": q.value, "launch": false, "left": q.time, "total": q.time, "started": false, "fuel": 0.0, "short": ""}
+		"work": 0.0, "paid": 0.0, "value": q.value, "launch": false, "left": q.time, "total": q.time, "started": false, "fuel": 0.0, "short": "", "aside": {}}
 	var at: int = econ.prints.size()
 	if q.value <= SMALL:
 		at = 0
@@ -180,6 +179,7 @@ static func aboard(arena: Node, ship_id: int) -> Array:
 static func step(econ: Node, j: Dictionary, yard: Node, delta: float) -> bool:
 	var s = econ.arena.ships.get(j.refit)
 	if s == null or not s.alive or s.team != j.team:
+		give_back(econ, j, yard)
 		econ.prints.erase(j)
 		return false
 	j.wait = ""
@@ -189,6 +189,7 @@ static func step(econ: Node, j: Dictionary, yard: Node, delta: float) -> bool:
 			econ.prints.erase(j)
 			econ._tell(j.peer, "%s left the yard: the dock builds the rest when you come back." % j.design)
 		else:
+			give_back(econ, j, yard)   # the team can use it meanwhile
 			j.wait = "waits until the ship is docked"
 		return false
 	if Respawn.fighting(econ.arena, s) or Respawn.fighting(econ.arena, yard):
@@ -239,18 +240,30 @@ static func _not_yet(econ: Node, j: Dictionary, s: Node, yard: Node) -> String:
 				var c: Dictionary = econ.arena.crew[p]
 				if float(c.get("dead", 0.0)) > 0.0 and int(c.get("rs", {}).get("to", 0)) == s.ship_id:
 					return "waits: somebody wakes up in the medbay"
-	# The old part goes only when the new one can be paid (economy's answer 1).
+	# Nothing goes before the goods for all that takes its place lie there (vision,
+	# 29 Dec). They are set aside as they come: a store may hold less than a
+	# frigate needs, and nobody else spends them under the yard's hands.
 	var need := {}
+	j["ready"] = []   # the new parts it pays
 	var gone := {}
 	for i in x.goes:
 		for cell in s.cells_of(i):
 			gone[cell] = true
 	for k in j.order.size():
-		if j.order[k] >= 0 and EconDefs.value_of(need) < AHEAD and DesignLib.covered(j.data.cells[j.order[k]]).any(func(p): return gone.has(p)):
+		if j.order[k] >= 0 and DesignLib.covered(j.data.cells[j.order[k]]).any(func(p): return gone.has(p)):
 			EconDefs.add_to(need, j.costs[k])
-	if not econ.team_can_pay(j.team, need):
-		j.short = econ._short_of(j.team, need)
-		var lack: float = float(need[j.short]) - float(econ.team_refined(j.team).get(j.short, 0.0))
+			j.ready.append(j.order[k])
+	var there: Dictionary = econ.team_refined(j.team)
+	var lack := 0.0
+	for m in need:
+		var more: float = minf(float(need[m]) - float(j.aside.get(m, 0.0)), float(there.get(m, 0.0)))
+		if more > 0.0:
+			econ.team_pay(j.team, {m: more})
+			j.aside[m] = float(j.aside.get(m, 0.0)) + more
+		if float(need[m]) - float(j.aside.get(m, 0.0)) > maxf(lack, 0.01):
+			lack = float(need[m]) - float(j.aside.get(m, 0.0))
+			j.short = m
+	if j.short != "":
 		return "waits for %s %s, stays as it is until then" % [Items.num(ceilf(lack)), Items.label(j.short)]
 	var over := homeless(econ, s, x.goes)
 	for kind in over:
@@ -259,6 +272,19 @@ static func _not_yet(econ: Node, j: Dictionary, s: Node, yard: Node) -> String:
 		if econ.store().room_for(yard, kind) < over[kind] - 0.01:
 			return "waits: the store is full, %s %s still lie in the hold" % [Items.num(ceilf(over[kind])), Items.label(kind)]
 	return ""
+
+
+## Goods set aside for a change that waits, back into the store; what finds no
+## room there is owed, as with the start money.
+static func give_back(econ: Node, j: Dictionary, yard: Node) -> void:
+	for m in j.aside:
+		var n := float(j.aside[m])
+		if n < 0.01:
+			continue
+		var got: float = econ.store().put(yard, m, n) if yard != null else 0.0
+		if n - got > 0.01:
+			econ.bank_owed[j.team] = float(econ.bank_owed.get(j.team, 0.0)) + EconDefs.value_of({m: n - got})
+	j.aside = {}
 
 
 ## {kind: units} that have no place aboard once these rooms are gone. The new
@@ -313,6 +339,13 @@ static func _swap(econ: Node, j: Dictionary, s: Node, yard: Node) -> Node:
 				paid.append(Vector2i(k.x, x.kept[k.y]))
 	for k in paid:
 		econ._rebuild_paid[k] = true
+	# What was set aside has paid these; what is over (a part was mended since) comes back.
+	for k in j.order.size():
+		if j.order[k] in j.ready:
+			econ._rebuild_paid[Vector2i(s.ship_id, j.order[k])] = true
+			for m in j.costs[k]:
+				j.aside[m] = float(j.aside.get(m, 0.0)) - float(j.costs[k][m])
+	give_back(econ, j, yard)
 	econ._dock_work.erase(s.ship_id)
 	var now := Refit.swap(arena, s.ship_id, d)
 	econ.store()._zone_cache.erase(now.ship_id)
