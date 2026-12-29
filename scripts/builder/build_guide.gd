@@ -660,7 +660,7 @@ func _rev_next() -> String:
 			return "Open the [b]Power & drive[/b] tab (outlined)."
 		return "Pick [b]Thruster[/b] (outlined)."
 	if b.facing != "back":
-		return "Click [b]v[/b] (back) under WHICH WAY IT FACES (outlined)."
+		return "Click [b]v[/b] (back) under %s (outlined)." % str(b._facing_title.text).get_slice("  ", 0)   # its heading, whatever it says
 	return "Click the marked spot."
 
 
