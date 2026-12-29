@@ -228,7 +228,8 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 			var help: Array = ST.home_help(s.type)
 			var k := float(settings.get("home_boost", 1.0))
 			s["home_boost"] = float(help[0]) * k
-			s["home_scout"] = bool(help[1]) and k > 0.0
+			s["home_spares"] = int(round(float(help[1]) * k))
+			s["home_scout"] = bool(help[2]) and k > 0.0
 	# Laid out on a square grid round the origin (not one long row): space is
 	# Space.SCALE times bigger now, and single-precision floats lose detail
 	# far from the origin (2 m cells must not jitter).

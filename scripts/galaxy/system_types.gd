@@ -425,19 +425,19 @@ const LEVEL_WORD := ["", "VERY SAFE", "AVERAGE", "RISKY", "VERY DANGEROUS", "LET
 
 
 ## Start help for teams whose home is a rougher system (G, 2026-12-10):
-## [extra starting money share, neighbours scouted].
-## A dark or empty home gets scouting too; never a ship more, every team starts
-## with the same first fleet (vision 29 Dec 2026). Lobby knob "home_boost" scales all of it. G (third
+## [extra starting money share, extra spare ships, neighbours scouted].
+## Money alone does not fix every home: a dark or empty home gets spares
+## or scouting too. Lobby knob "home_boost" scales all of it. G (third
 ## review): rather more than less; flagged for playtesting.
 const HOME_HELP := {
-	"common": [0.0, false], "rich": [0.0, false], "red_dwarf": [0.15, false],
-	"quiet_nebula": [0.5, true], "binary": [0.1, false], "red_giant": [0.15, false],
-	"brown_dwarf": [0.45, false], "wide_binary": [0.2, false], "dwarf": [0.5, false],
-	"shattered": [0.4, false], "cepheid": [0.45, false], "carbon_star": [0.45, true],
-	"protoplanetary": [0.3, false], "rogue": [0.7, true],
-	"flare": [0.75, false], "wolf_rayet": [0.75, false], "nebula": [0.7, true],
-	"planetary_nebula": [0.8, false], "blue_giant": [0.9, false], "tzo": [0.9, true],
-	"boson": [0.75, true], "cataclysmic": [1.0, false],
+	"common": [0.0, 0, false], "rich": [0.0, 0, false], "red_dwarf": [0.15, 0, false],
+	"quiet_nebula": [0.5, 0, true], "binary": [0.1, 0, false], "red_giant": [0.15, 0, false],
+	"brown_dwarf": [0.45, 0, false], "wide_binary": [0.2, 0, false], "dwarf": [0.5, 1, false],
+	"shattered": [0.4, 1, false], "cepheid": [0.45, 0, false], "carbon_star": [0.45, 0, true],
+	"protoplanetary": [0.3, 1, false], "rogue": [0.7, 0, true],
+	"flare": [0.75, 1, false], "wolf_rayet": [0.75, 1, false], "nebula": [0.7, 0, true],
+	"planetary_nebula": [0.8, 1, false], "blue_giant": [0.9, 1, false], "tzo": [0.9, 1, true],
+	"boson": [0.75, 0, true], "cataclysmic": [1.0, 1, false],
 }
 
 
@@ -468,7 +468,7 @@ static func family_of(type: String) -> String:
 
 
 static func home_help(type: String) -> Array:
-	return HOME_HELP.get(type, [0.0, false])
+	return HOME_HELP.get(type, [0.0, 0, false])
 
 
 static func hostility(type: String) -> int:

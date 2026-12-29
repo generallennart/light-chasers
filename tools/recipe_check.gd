@@ -10,7 +10,7 @@ const Lib := preload("res://scripts/galaxy/galaxy_lib.gd")
 ## Everything a system holds, except what follows from its neighbours.
 func _print_of(s: Dictionary) -> int:
 	var c := s.duplicate()
-	for k in ["info", "home_boost", "home_scout"]:
+	for k in ["info", "home_boost", "home_spares", "home_scout"]:
 		c.erase(k)
 	return hash(var_to_str(c))
 

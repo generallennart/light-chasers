@@ -2269,6 +2269,8 @@ func card_lines(sys_id: int, my_t: int, full := false) -> Array:
 	var help: Array = []
 	if own_home and float(inf.home_boost) > 0.0:
 		help.append("+%d %% starting money" % int(float(inf.home_boost) * 100.0))
+	if own_home and int(sysd.get("home_spares", 0)) > 0:
+		help.append("+%d spare ship" % int(sysd.home_spares))
 	if own_home and sysd.get("home_scout", false):
 		help.append("neighbours scouted")
 	lines.append(["%s · %d km across%s" % [inf.rarity, int(inf.size_km), ("   · rough home: " + ", ".join(help)) if not help.is_empty() else ""], 12, Color(0.7, 0.75, 0.85)])
