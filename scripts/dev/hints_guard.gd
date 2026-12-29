@@ -185,6 +185,23 @@ func _goal() -> String:
 	await _wait(0.2)
 	if twice:
 		return "with Tab the goal stands twice, or not in the list"
+	# A danger goes, and news that waited comes a frame later: the goal does not flash before it.
+	_ctl._shot_incoming = true
+	await _wait(1.0)
+	_ctl.plates.now = {}
+	_ctl._notice.text = ""
+	_ctl.goal_read = 0.0
+	_ctl._shot_incoming = false
+	var flash := false
+	for k in 6:
+		await get_tree().process_frame
+		flash = flash or str(_ctl.plates.now.get("text", "")) == Objectives.WIN
+	if flash:
+		return "a danger went, and the goal stood there in the very next frames, before the news"
+	t = 0.0
+	while not told.call() and t < 6.0:
+		await _wait(0.2)
+		t += 0.2
 	_ctl._show_notice("CONTRACT DONE: 40 Ferrite")   # cut off: it comes again
 	await _wait(0.5)
 	var cut: bool = told.call()
