@@ -114,6 +114,113 @@ def core_pack(b, p, g, f):
     box(b, (0.1, 0.2, 0.06), (0, 0.3, z - 0.22), DARK, bevel=0.015)            # clamp to the back
 
 
+# The match Core where it stands or drifts (vision, 30 Dec: one crystal everywhere,
+# the carrier's). CoreArt puts stone and holder together.
+STONE = ((0.0, 0.0), (0.42, 0.3), (0.62, 0.3), (1.24, 0.0))   # y, r: the pack's crystal one and a half times, its lower point free
+
+
+def _stone(g, k=1.0, y0=0.0):
+    shade = [1.0, 0.62, 0.85, 0.5, 0.95, 0.7]
+    low = g.verts.new((0, y0 + STONE[0][0] * k, 0))
+    tip = g.verts.new((0, y0 + STONE[3][0] * k, 0))
+    pts = [[g.verts.new((math.cos(math.radians(60 * i + 30)) * r * k, y0 + y * k, math.sin(math.radians(60 * i + 30)) * r * k)) for i in range(6)]
+           for y, r in STONE[1:3]]
+    for i in range(6):
+        n = (i + 1) % 6
+        paint(g, [g.faces.new((low, pts[0][i], pts[0][n]))], shade[(i + 1) % 6])
+        paint(g, [g.faces.new((pts[0][i], pts[1][i], pts[1][n], pts[0][n]))], shade[(i + 2) % 6])
+        paint(g, [g.faces.new((pts[1][i], tip, pts[1][n]))], shade[(i + 4) % 6])
+
+
+def core_stone(b, p, g, f):
+    # Alone, its lower point at the origin; 1.24 m tall.
+    _stone(g)
+
+
+def _sign(b, p, y, z, w=0.44):
+    # The sloping plate CoreArt lays the team's sign on, as on the pack.
+    from mathutils import Matrix
+    t = Matrix.Rotation(math.radians(-45), 3, "X")
+    box(p, (w, w * 0.91, 0.04), (0, y, z), 1.0, bevel=0.02, rot=t)
+    box(b, (w * 0.82, w * 0.73, 0.05), (0, y + 0.008, z + 0.008), BLACK, bevel=0.02, rot=t)
+
+
+def _cradle(b, p, full):
+    # Its place in the vault: 0.66 m square, back to the wall (-z). A stepped foot
+    # with a socket, four claws, and a back plate with the crystal's own outline
+    # cut out black: empty, one sees what is missing.
+    from mathutils import Matrix, Vector
+    cyl(b, 0.33, 0.31, 0.1, (0, 0.05, 0), "y", 6, DARK, cap_shade=SEAM)
+    cyl(b, 0.27, 0.23, 0.18, (0, 0.19, -0.02), "y", 6, M, cap_shade=SEAM)
+    torus(p, 0.2, 0.025, (0, 0.285, -0.02), "y", 6, 4, 1.0)
+    cyl(b, 0.17, 0.17, 0.01, (0, 0.286, -0.02), "y", 6, 0.03)                  # the socket
+    box(b, (0.66, 1.5, 0.05), (0, 0.78, -0.31), M, bevel=0.02)                  # back plate
+    for x in (-0.31, 0.31):
+        box(b, (0.06, 1.56, 0.1), (x, 0.78, -0.28), DARK, bevel=0.015)
+    box(b, (0.68, 0.08, 0.12), (0, 1.55, -0.28), DARK, bevel=0.02)
+    for k, z, col in ((1.16, -0.283, 0.95), (1.0, -0.281, 0.02)):               # pale rim, black hollow
+        half = [(0.62 * 0.0, 0.0), (0.3, 0.42), (0.3, 0.62), (0.0, 1.24)]
+        mid = 0.62
+        ring = [(x, y) for x, y in half] + [(-x, y) for x, y in reversed(half[1:3])]
+        f = b.faces.new([b.verts.new((x * (k if k > 1 else 1.0), 0.24 + mid + (y - mid) * (1.0 + (k - 1.0) * 0.55), z)) for x, y in ring])
+        paint(b, [f], col)
+    for a in range(4):
+        q = math.radians(45 + 90 * a)
+        x, z = math.cos(q), math.sin(q)
+        lean = 0.0 if full else 0.75
+        foot = Vector((x * 0.24, 0.28, z * 0.24 - 0.02))
+        tilt = Matrix.Rotation(lean, 3, Vector((z, 0, -x)))
+        cyl(b, 0.022, 0.022, 0.4, tuple(foot + tilt @ Vector((x * 0.07, 0.2, z * 0.07))), "y", 6, DARK, rot=tilt)
+        box(p, (0.07, 0.13, 0.07), tuple(foot + tilt @ Vector((x * 0.06, 0.43, z * 0.06))), 1.0, bevel=0.012, rot=tilt)
+    _sign(b, p, 0.17, 0.29)
+
+
+def core_cradle(b, p, g, f):
+    _cradle(b, p, True)
+
+
+def core_cradle_empty(b, p, g, f):
+    _cradle(b, p, False)
+
+
+def core_straps(b, p, g, f):
+    # Aboard a ship, and for a stolen one: a low shoe, a collar and four belts to
+    # rings in the deck; 0.66 m square. Plain and in a hurry, no place of honour.
+    from mathutils import Vector
+    box(b, (0.66, 0.05, 0.66), (0, 0.025, 0), DARK, bevel=0.015)
+    cyl(b, 0.2, 0.17, 0.12, (0, 0.1, 0), "y", 6, SEAM, cap_shade=BLACK)
+    for y in (0.62, 0.7):
+        torus(b, 0.33, 0.018, (0, y, 0), "y", 6, 4, DARK)
+    for a in range(4):
+        q = math.radians(45 + 90 * a)
+        lo, hi = Vector((math.cos(q) * 0.41, 0.07, math.sin(q) * 0.41)), Vector((math.cos(q) * 0.32, 0.66, math.sin(q) * 0.32))
+        d = hi - lo
+        rot = Vector((0, 1, 0)).rotation_difference(d).to_matrix()
+        box(p, (0.055, d.length, 0.016), tuple((lo + hi) / 2), 1.0, rot=rot)
+        torus(b, 0.035, 0.01, (lo.x, 0.07, lo.z), "x", 8, 4, SEAM)
+        box(b, (0.075, 0.09, 0.03), tuple(lo + d * 0.45), 0.9, bevel=0.008, rot=rot)      # buckle
+    _sign(b, p, 0.14, 0.33, 0.38)
+
+
+def core_loose(b, p, g, f):
+    # Adrift: the crystal 6 m tall about its middle, in a collar torn from its
+    # cradle, with three plates for the sign (CoreArt), one always in sight.
+    from mathutils import Matrix
+    k = 6.0 / 1.24
+    _stone(g, k, -3.0)
+    y = 0.52 * k - 3.0
+    torus(b, 1.56, 0.13, (0, y + 0.42, 0), "y", 6, 5, DARK)
+    torus(b, 1.56, 0.13, (0, y - 0.42, 0), "y", 6, 5, DARK)
+    for a in range(3):
+        t = Matrix.Rotation(math.tau * a / 3, 3, "Y")
+        c = t @ __import__("mathutils").Vector((0, y, 1.62))
+        box(p, (1.7, 1.55, 0.12), tuple(c), 1.0, bevel=0.06, rot=t)
+        box(b, (1.4, 1.27, 0.15), tuple(c + t @ __import__("mathutils").Vector((0, 0, 0.02))), BLACK, bevel=0.05, rot=t)
+        for x in (-1, 1):
+            q = t @ Matrix.Rotation(x * 0.62, 3, "Y")
+            box(b, (0.16, 1.5 - 0.35 * (a == 1 and x == 1), 0.16), tuple(q @ __import__("mathutils").Vector((0, y, 1.55))), SEAM, bevel=0.03, rot=q)
+
+
 def crate(b, p, g, f):
     box(p, (0.4, 0.32, 0.4), (0, 0, 0), 1.0, bevel=0.02, inset=0.03, inset_depth=0.015)
     for x in (-0.19, 0.19):
@@ -148,7 +255,8 @@ def cell_socket(b, p, g, f):
 
 
 PROPS = {"cell": cell, "extinguisher": extinguisher, "repair_tool": repair_tool,
-         "ammo_shell": ammo_shell, "ammo_rocket": ammo_rocket, "core": core, "core_pack": core_pack, "crate": crate,
+         "ammo_shell": ammo_shell, "ammo_rocket": ammo_rocket, "core": core, "core_pack": core_pack, "core_stone": core_stone, "core_cradle": core_cradle, "core_cradle_empty": core_cradle_empty,
+         "core_straps": core_straps, "core_loose": core_loose, "crate": crate,
          "cell_rack": cell_rack, "cell_socket": cell_socket}
 
 
