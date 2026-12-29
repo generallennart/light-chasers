@@ -86,7 +86,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _gun_window, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _lone_raid, _arrives, _jumped, _dies]:
+	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _dead_base, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _gun_window, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _lone_raid, _arrives, _jumped, _dies]:
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -1818,6 +1818,64 @@ func _side_on() -> String:
 ## 28 Dec: it lay across the rock, the Exchange and the gate).
 ## "HOLD SHIFT cruise": a newcomer holds Shift and nothing else (28 Dec: it stood
 ## still under the word CRUISING). It flies off; with S held too it does not.
+## An enemy Outpost near me: with a gun left SHIFT boosts, without one it cruises and
+## the row says so; for all else beside it the fight goes on (vision, 29 Dec).
+func _dead_base() -> String:
+	var base: Node = arena.match_rules.home_base(1 - int(_me.team))
+	if base == null:
+		return "there is no enemy Outpost"
+	var was: int = await _board("Ranger")
+	var s: Node = _me
+	var home: int = int(s.system)
+	s.system = base.system
+	var out_way: Vector3 = (base.global_position - (arena.galaxy.system(base.system).offset as Vector3)).normalized()
+	var at: Vector3 = base.global_position + out_way.cross(Vector3.UP).normalized() * (base.radius + s.radius + 250.0)
+	var left := [1]
+	var pin := [true]
+	_hold = func() -> void:
+		var n := 0
+		for i in base.types.size():
+			if DesignLib.is_weapon(base.types[i]):
+				n += 1
+				base.hp[i] = base.max_hp[i] if n <= left[0] else 0.0
+		s.set_meta("foe_hit_t", -100.0)   # (its shots at me are a fight of their own)
+		for i in s.types.size():
+			s.hp[i] = s.max_hp[i]
+		for id in arena.ships:   # their ships near it are a fight of their own, too
+			var o: Node = arena.ships[id]
+			if o != base and o.team != s.team and o.global_position.distance_to(at) < 9000.0:
+				o.global_position += Vector3(0, 12000, 0)
+		if pin[0]:
+			s.global_position = at
+			s.velocity = Vector3.ZERO
+			s.global_basis = Basis.looking_at((at - base.global_position).normalized(), Vector3.UP)
+	await _wait(1.0)
+	_ctl._set_heading_from(s)
+	var out := ""
+	for guns: int in [1, 0]:
+		left[0] = guns
+		pin[0] = true
+		await _wait(4.0)
+		var row: String = _ctl._pilot_hud.shift_words
+		var fight: bool = ShipSystems.in_fight(s, arena)
+		pin[0] = false
+		_shift(true)
+		await _wait(3.0)
+		var state: int = s.cruise_state
+		await _snap("dead_base_%d" % guns)
+		print("[hints] Outpost with %d gun(s): '%s', held '%s', cruise state %d, %d m/s, %d m off, a fight for all else %s, why '%s'" % [guns, row, _ctl._pilot_hud.shift_words, state, s.velocity.length(), s.global_position.distance_to(base.global_position), fight, ShipSystems._fight_why(s, arena)])
+		_shift(false)
+		if out == "" and (guns == 1) != (state == 0):
+			out = "an Outpost with %d gun(s) beside me: SHIFT reads '%s', cruise state %d" % [guns, row, state]
+		if out == "" and guns == 0 and not row.begins_with("cruise"):
+			out = "a dead Outpost beside me: SHIFT reads '%s'" % row
+		if out == "" and not fight:
+			out = "beside an enemy Outpost with %d gun(s) the fight is over for everything" % guns
+	s.system = home
+	await _leave(was)
+	return out
+
+
 func _shift_alone() -> String:
 	var was: int = await _board("Ranger")
 	_me.velocity = Vector3.ZERO

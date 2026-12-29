@@ -1054,7 +1054,7 @@ func _why_no_cruise(ship: Node) -> String:
 	var g = arena.get("galaxy")
 	if g == null:
 		return ""
-	if ShipSystems.in_fight(ship, arena):
+	if ShipSystems.in_fight(ship, arena, true):
 		return " (no cruise in a fight)"
 	return " (no cruise: enemy near)" if g.in_fight(ship) else " (cruise is back in a moment)"
 
@@ -1111,7 +1111,7 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 			whites.append([shift, "BOOSTING" if ship.boosting else "boost" + _why_no_cruise(ship)])
 		else:
 			greys.append([shift, bwhy.substr(0, 52)])
-	elif ship.cruise_state in [1, 2] and ShipSystems.in_fight(ship, arena):
+	elif ship.cruise_state in [1, 2] and ShipSystems.in_fight(ship, arena, true):
 		whites.append([shift, "CRUISING, enemy near: let go, then %s boosts" % Keybinds.label("cruise").to_upper()])
 	elif dust_words(ship, _in_dust(ship)) != "":
 		greys.append([shift, dust_words(ship, _in_dust(ship))])
@@ -1216,7 +1216,7 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 				FirstTime.mark("jump")
 				controller._show_notice("JUMP GATE: tap %s to jump to %s. It charges a few seconds; tap again to cancel" % [space, dest])
 		else:
-			var fighting: bool = ShipSystems.in_fight(ship, arena) or ship.shift_boost   # one row, one fight: SHIFT's words still said so (vision, 28 Dec)
+			var fighting: bool = ShipSystems.in_fight(ship, arena, true) or ship.shift_boost   # one row, one fight: SHIFT's words still said so (vision, 28 Dec)
 			# Away from a jump point SPACE held = emergency jump; say why not
 			# when that is refused too.
 			if controller.lesson_blocks_ejump():
