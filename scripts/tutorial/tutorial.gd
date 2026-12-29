@@ -184,7 +184,7 @@ const COURSES := [
 			]}},
 	{"id": "mining", "title": "MINING AND TRADE", "prefix": 1,
 		"blurb": "Take a contract at the Exchange, mine ore from a rock, swap a battery on the way, dock and trade.",
-		"done": "You can earn: mine, carry, dock, sell and buy.[?field_post Ore far from home? Your team can put a FIELD POST beside it: see its sheet.] Next: THE MATCH.",
+		"done": "You can earn: mine, carry, dock, sell and buy.[?field_post Your team can also put up a forward base, a FIELD POST: see its sheet.] Next: THE MATCH.",
 		"acts": [{"id": "mine", "title": "THE JOB", "script": "res://scripts/tutorial/act_mine.gd"},
 			{"id": "trade", "title": "THE EXCHANGE", "script": "res://scripts/tutorial/act_trade.gd"}],
 		"length": "4 min",
@@ -192,9 +192,9 @@ const COURSES := [
 			"foot": "Raiders come while you mine? Hold {jump} at once, lock one on ({RIGHT CLICK}) and back away with {S} and {cruise} while it charges: a tractor within 300 m stops the jump. No distance is safe standing still.",
 			"cards": [
 				["THE ROCK", "Fly close to a rock and stop: the mining laser reaches 150 m.", "stop"],
-				["THE LASER", "Nose on the rock, {N} turns the mining laser on. Loose ore floats free. Aimed by hand from a control room it cuts faster.", "laser"],
+				["THE LASER", "Nose on the rock and it cuts by itself; {N} switches it off and on. Loose ore floats free. Aimed by hand from a control room it cuts faster.", "laser"],
 				["THE COLLECTOR", "Ore near your ship is pulled aboard into storage: one kind per room.", "collect"],
-				["DOCKING", "Fly into a station's ring and stop: you're docked. A contract whose goods you carry pays out.", "dock"],
+				["DOCKING", "Fly into a station's ring and stop: you're docked. A contract whose goods you carry pays out. At your own base the hold unloads by itself.", "dock"],
 				["TRADING", "{Y} opens the station panel: sell ore, buy what's cheap here. CONTRACTS pay a delivery about %d times its goods, to the first team that brings them. Your yard at home lists them too." % int(Merchants.DELIVER_PAY), "trade"],
 				["MONEY AT HOME", "Your base earns Scrip by itself, %d a minute, and %d more for each of you who is at home. {Y} there also buys and sells materials, always at a worse price than an Exchange." % [int(HomeMarket.TEAM_PER_MIN), int(HomeMarket.HOME_PER_MIN)], "home", {"needs": "passive_money"}],
 			]}},
@@ -233,7 +233,7 @@ const COURSES := [
 		"sheet": {"sub": "raiders come and you are home alone",
 			"cards": [
 				["GET IN", "Docked at your Outpost, press {Y} and pick Walk into the Outpost. A lone ship at the dock is lost within a minute.", "walk"],
-				["A GUN FIRST", "Follow the arrow: it leads to a gun that reaches a raider now. No arrow? No gun reaches them: wait near one.", "gun"],
+				["A GUN FIRST", "Follow the arrow: it leads to a gun that reaches a raider now. No arrow? No gun reaches them: wait near one. Command deck lost: shields and most guns go off. A gun you sit at still fires.", "gun"],
 				["THE REACTOR", "What burns or has no air where you stand comes first, then the reactor: the guns need it. The rest waits until they are gone.", "reactor"],
 				["HELP MUST COME", "You gain time, no more. Your friends read YOUR OUTPOST UNDER ATTACK wherever they are: they must come home. If your Core is taken, you have 5 minutes from when it lies in their Outpost.", "home"],
 			]}},
@@ -393,7 +393,7 @@ const COURSES := [
 		"sheet": {"sub": "a small base you build yourself",
 			"cards": [
 				["BUY THE KIT", "At your yard ({Y}), for 576 Ferrite and 192 Volatiles. It fills one storage room: docked, tap {kit} to load it. If your ship dies, the kit floats free and anyone can take it.", "buy"],
-				["PICK A PLACE", "Beside ore that lies far from home. Not near a gate or an enemy base: the line at the top says how far. Two for each team.", "place"],
+				["PICK A PLACE", "Near a fight, or beside ore too far from home. Not near a gate or an enemy base: the line at the top says how far. Two for each team.", "place"],
 				["UNFOLD IT", "Slow down, hold {kit} for 1 s, then stay within 100 m for 60 s. Until then it can't shoot back.", "unfold"],
 				["USE IT", "Dock to unload, rearm and mend. {Y} there adds guns, a shield, storage or a medbay.", "use"],
 				["LANDING SITE", "Marked ground on a moon or world. Unfold on it as anywhere. The ground covers one end of the post, so nobody can attack from below.", "site"],
@@ -441,6 +441,17 @@ const COURSES := [
 				["WAIT", "The yard builds while you fly. A line under the globe says how long it still takes.", "wait"],
 				["TAKE IT", "{Y} again, then \"Ranger · you fly it\": you sit in its cockpit.", "take"],
 				["CHANGE YOUR SHIP", "Docked at home, out of a fight: {Y}, CHANGE MY SHIP. Swap rooms, then FIT IT TO MY SHIP. Only new parts cost; old ones bring nothing back. The yard builds alone. Hold {fix} in a room not built yet and it is done sooner.", "change"],
+			]}},
+	# No drill either: a sleeping star is part of a system's map, not of a lesson.
+	{"id": "stars", "title": "SLEEPING STARS",
+		"blurb": "Dark balls in a stellar nursery. Shots wake one: a few minutes of light, in the middle of the fog.",
+		"sheet": {"sub": "a light in the fog that anybody can switch on",
+			"cards": [
+				["SHOOT IT AWAKE", "It hides in a STELLAR NURSERY, dark and solid. Hold your guns on it: STAR WARMS counts the seconds.", "wake"],
+				["GET OFF IT", "From then on it takes %d s until it burns. Awake it kills on touch: be gone by then." % int(WakeStar.COUNT), "off"],
+				["ITS LIGHT", "For %d minutes the fog is gone around it, and ore is cut twice as fast there. But every team sees who is in the light." % int(WakeStar.BURN / 60.0), "light"],
+				["WHO IS ALONE", "Waking it takes a ship with guns. Until that ship is back, the miner works alone in the light. An armed enemy is called at first sight: a miner who leaves then mostly gets home.", "call"],
+				["HOW LONG", "The map shows how long the light still lasts. Burnt out, it can't be woken for %d minutes." % int(WakeStar.REST / 60.0), "sleep"],
 			]}},
 ]
 
