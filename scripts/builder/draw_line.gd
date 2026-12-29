@@ -42,6 +42,7 @@ var _hand_sent: Array = []
 var _hand_t := 0.0
 var _shut := false                  # "Alone" was pressed: not offered until the builder opens anew
 var _said_name := ""
+var _look := []                     # the owner's name and paint as last told to the others
 var _spread_t := 0.0
 
 const HAND_EVERY := 0.1             # s
@@ -203,6 +204,11 @@ func _process(delta: float) -> void:
 	if owner_id == 0 or _desk == null:   # another ship on my grid: I have left
 		return
 	_show_hand(delta)
+	if _table != null and _look != [builder.design_name, builder.paint]:
+		_look = [builder.design_name, builder.paint.duplicate()]
+		for p in members:
+			if p != me():
+				_say.rpc_id(p, "look", _look)
 	for p in members:
 		_name(p)
 	_sum_t += delta
@@ -404,6 +410,9 @@ func _asked(from: int, what: String, a: Array) -> void:
 			if from in members and a.size() == 2:
 				_flush()
 				_answer(_table.take(from, int(a[0]), a[1]))
+		"ordered":
+			if from in members:
+				_tell_ordered(from)
 		"leave":
 			_drop(from)
 
@@ -450,10 +459,7 @@ func _said(from: int, what: String, a: Array) -> void:
 					told.emit("You draw along on %s's %s." % [_name(from), a[2]])
 				hands.clear()
 				_mine.clear()
-			if builder.design_name != a[2]:
-				builder.design_name = a[2]
-				if builder._name_edit:
-					builder._name_edit.text = a[2]
+			_dress(a[2], {})
 			_desk = DrawSteps.Desk.new(me(), a[0], a[1], _settle)
 			_ship_no = builder._ship_no
 			_wait_whole = false
@@ -468,9 +474,43 @@ func _said(from: int, what: String, a: Array) -> void:
 		"who":
 			members = a[0]
 			changed.emit()
+		"look":
+			_dress(a[0], a[1])
+		"ordered":
+			if a[0] != me():
+				told.emit("%s has ordered this ship. Your team's store paid." % _name(a[0]))
 		"end":
 			told.emit("%s draws alone now. The ship on your grid is your own copy." % _name(from))
 			_alone()
+
+
+## The owner's name for the ship, and its paint.
+func _dress(ship: String, paint: Dictionary) -> void:
+	if builder.design_name != ship:
+		builder.design_name = ship
+		if builder._name_edit:
+			builder._name_edit.text = ship
+	for k in ["shade", "pattern"]:
+		if paint.has(k) and builder.paint[k] != int(paint[k]):
+			builder._set_paint(k, int(paint[k]))
+			_rev = builder._rev   # no step of mine
+	builder._ed_dirty = true
+
+
+## My order of this ship is taken: the others hear it, or they order it again.
+func ordered() -> void:
+	if owner_id == me():
+		_tell_ordered(me())
+	else:
+		_ask.rpc_id(owner_id, "ordered", [])
+
+
+func _tell_ordered(who: int) -> void:
+	for p in members:
+		if p != me():
+			_say.rpc_id(p, "ordered", [who])
+	if who != me():
+		told.emit("%s has ordered this ship. Your team's store paid." % _name(who))
 
 
 func _later(f: Callable) -> void:

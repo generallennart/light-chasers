@@ -77,13 +77,14 @@ func _go() -> void:
 	b = mb.builder
 	await _wait(1.0)
 	if role == "owner":
-		line.offer(b)
+		if line.owner_id == 0:   # the open builder offers it by itself
+			line.offer(b)
 	else:
-		if not await _until(func(): return not line.drawings.is_empty(), 20.0):
+		if not await _until(func(): return not line.to_join().is_empty(), 20.0):
 			await _end("I never hear that my teammate draws")
 			return
 		b._new()
-		line.join(line.drawings.keys()[0], b)
+		line.join(line.to_join()[0][0], b)
 	if not await _until(func(): return line.shared() and line._desk != null, 20.0):
 		await _end("we never come together")
 		return
@@ -98,6 +99,8 @@ func _go() -> void:
 			await _wait(0.05)
 			b._do_undo()
 		steps += int(b._acts != was)
+		if n % 20 == 19:
+			print("DRAWLAN %s: %d of 60 after %d s" % [role, n + 1, Time.get_ticks_msec() / 1000])
 		await _wait(0.1)
 	_finished.rpc()
 	if not await _until(func(): return _done_there and line._desk.waiting.is_empty(), 30.0):
@@ -115,6 +118,10 @@ func _go() -> void:
 		await _end("nothing was drawn: nothing is proved")
 		return
 	print("DRAWLAN %s: %d actions, same ship of %d parts, %d of my steps to undo" % [role, steps, b.cells.size(), line._desk.undo.size()])
+	why = await _guest_buttons()
+	if why != "":
+		await _end(why)
+		return
 	# One is gone without a word, the other draws on with what stands there.
 	if not multiplayer.is_server():
 		await _wait(1.0)
@@ -133,3 +140,39 @@ func _go() -> void:
 	await _wait(0.5)
 	b._do_undo()
 	await _end("" if DrawSteps.sum(_five()) == stood else "alone again, and Undo does not bring my part back")
+
+
+## Name and paint are the owner's and travel; a guest's Save is a copy beside a
+## ship of the same name, and Delete takes nothing.
+func _guest_buttons() -> String:
+	if role == "owner":
+		b._name_edit.text = "Joint"
+		b._name_edit.text_changed.emit("Joint")
+		b._set_paint("shade", 2)
+		return "" if await _until(func(): return _done_buttons, 30.0) else "the guest never tried its buttons"
+	if not await _until(func(): return b.design_name == "Joint" and int(b.paint.shade) == 2, 15.0):
+		return "the owner's name and paint never come: %s, %s" % [b.design_name, b.paint]
+	var own := DesignLib.get_design("Dart").duplicate(true)
+	own.name = "Joint"
+	DesignLib.save(own)
+	var was := DesignLib.to_code(DesignLib.get_design("Joint"))
+	b._save_btn.pressed.emit()
+	b._save_btn.pressed.emit()
+	b._delete_btn.pressed.emit()
+	await _wait(0.3)
+	var copies := DesignLib.names().filter(func(n): return n.begins_with("Joint"))
+	if copies.size() != 2 or DesignLib.to_code(DesignLib.get_design("Joint")) != was or b.design_name != "Joint" or not line.shared():
+		return "a guest's Save and Delete: %s, the drawing is called %s, together %s" % [copies, b.design_name, line.shared()]
+	if b._delete_dlg != null and b._delete_dlg.visible or b._name_edit.editable:
+		return "a guest can delete or name the owner's ship"
+	_buttons_done.rpc()
+	await _wait(0.5)
+	return ""
+
+
+var _done_buttons := false
+
+
+@rpc("any_peer", "reliable")
+func _buttons_done() -> void:
+	_done_buttons = true

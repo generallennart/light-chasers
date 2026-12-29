@@ -339,6 +339,8 @@ var _ghost_box: CheckBox
 var _all_box: CheckBox
 var _layer_label: Label
 var _name_edit: LineEdit
+var _save_btn: Button
+var _delete_btn: Button
 var _class_badge: Label
 var _class_bar: ProgressBar
 var _crew_label: Label   # CREW NEEDED: 3
@@ -4310,10 +4312,10 @@ func _build_ui() -> void:
 		_ask_unsaved("Load %s" % n, func():
 			_load(n)
 			_empty_hand()))
-	_button(bbox, "Save", _save)
+	_save_btn = _button(bbox, "Save", _save_pressed)
 	_button(bbox, "Copy code", _copy_code)
 	_button(bbox, "Paste code", _paste_code)
-	_button(bbox, "Delete", _delete)
+	_delete_btn = _button(bbox, "Delete", _delete)
 	_status = Label.new()
 	_status.clip_text = false
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -4526,11 +4528,12 @@ func _draw_was(key: String) -> void:
 	b.draw_rect(Rect2(x - 1.0, -2.0, 2.0, b.size.y + 4.0), Color.WHITE)
 
 
-func _button(row: Node, text: String, cb: Callable) -> void:
+func _button(row: Node, text: String, cb: Callable) -> Button:
 	var b := Button.new()
 	b.text = text
 	b.pressed.connect(cb)
 	row.add_child(b)
+	return b
 
 
 func _set_category(i: int) -> void:
@@ -5470,6 +5473,22 @@ func _cell_rect(p: Vector3i, sz := Vector3i.ONE) -> Rect2:
 	return Rect2(o + (Vector2(p.x, p.z) - Vector2(0.5, 0.5)) * _ed_cs, Vector2(sz.x, sz.z) * _ed_cs)
 
 
+## A dark plate behind a line at the foot of the grid, only where a part of the
+## ship lies under it. True when there is one.
+func _foot_plate(ed: Control, font: Font, text: String, size: int, base: float) -> bool:
+	if _ed_cs < 2.0:   # no room for a grid (a game without a window)
+		return false
+	var r := Rect2(6, base - size, font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x + 8, size + 3)
+	var a := ((r.position - _ed_origin()) / _ed_cs + Vector2(0.5, 0.5)).floor()
+	var z := ((r.end - _ed_origin()) / _ed_cs + Vector2(0.5, 0.5)).floor()
+	for x in range(int(a.x), int(z.x) + 1):
+		for y in range(int(a.y), int(z.y) + 1):
+			if _owner.has(Vector3i(x, layer, y)):
+				ed.draw_rect(r, Color(0.02, 0.03, 0.05, 0.85))
+				return true
+	return false
+
+
 var _draw_us := 0
 
 
@@ -5737,10 +5756,13 @@ func _draw_editor_now() -> void:
 	if fit_spots.say() != "":
 		lines = [fit_spots.say()]
 	for li in (lines.size() if gun == "" and not (_hover_ok and _card_docked) else 0):
-		ed.draw_string(font, Vector2(10, ed.size.y - 30 - 14 * (lines.size() - 1 - li)), lines[li], HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1, 1, 1, 0.4 if fit_spots.say() == "" else 0.95))
+		var over := _foot_plate(ed, font, lines[li], 11, ed.size.y - 30 - 14 * (lines.size() - 1 - li))
+		ed.draw_string(font, Vector2(10, ed.size.y - 30 - 14 * (lines.size() - 1 - li)), lines[li], HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1, 1, 1, 0.95 if fit_spots.say() != "" else 0.75 if over else 0.4))
 	# Deck label.
 	if gun == "" and not (_hover_ok and _card_docked):
-		ed.draw_string(font, Vector2(10, ed.size.y - 12), "DECK %d%s   %d x %d m per cell" % [layer, "  (crew deck)" if layer == 0 else "", DesignLib.CELL_M, DesignLib.CELL_M], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.55, 0.75, 1.0, 0.7))
+		var deck := "DECK %d%s   %d x %d m per cell" % [layer, "  (crew deck)" if layer == 0 else "", DesignLib.CELL_M, DesignLib.CELL_M]
+		_foot_plate(ed, font, deck, 12, ed.size.y - 12)
+		ed.draw_string(font, Vector2(10, ed.size.y - 12), deck, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.55, 0.75, 1.0, 0.7))
 	# Neighbour decks key, top right: what the ghosts are (hidden under the
 	# Build School card).
 	if _hover_y() > 0.0:
@@ -6910,8 +6932,9 @@ func _mark_saved() -> void:
 ## Runs `then` now when nothing would be lost, else asks first.
 func _ask_unsaved(what: String, then: Callable, asked := false) -> void:
 	var line := _shared_line()
-	if line != null and line.owner_id == line.me() and not asked:
-		draw_along.ask(line, what, _ask_unsaved.bind(what, then, true))
+	if line != null and not asked:
+		# A guest loses nothing: the ship goes on with its owner.
+		draw_along.ask(line, what, _ask_unsaved.bind(what, then, true) if line.owner_id == line.me() else then)
 		return
 	if not _is_unsaved():
 		then.call()
@@ -6994,6 +7017,13 @@ func _new() -> void:
 	_say("New ship: a cockpit, a power core, a thruster and a hatch. Build around them%s." % ("; the skin follows" if auto_skin else ". Skin is off (K)"))
 
 
+func _save_pressed() -> void:
+	if draw_along.guest():
+		draw_along.save_copy()
+	else:
+		_save()
+
+
 func _save() -> bool:
 	var d := _design()
 	if d.name == "" or d.name == "Unnamed":
@@ -7048,6 +7078,9 @@ var _delete_what := ""
 
 ## Asks first: a saved ship is somebody's evening (hand play 2026-12-23).
 func _delete() -> void:
+	if draw_along.guest():   # the name could be one of my own ships too
+		_no(draw_along.not_mine("delete it"))
+		return
 	if DesignLib.is_preset(design_name):
 		_no("Presets can't be deleted.")
 		return
@@ -7327,12 +7360,18 @@ func _print(anyway := false) -> void:
 		_issues = _merge_twins(_storage_fix(_name_skin(AsDesigned.split(ck.issues, _from)[0])))
 		_ask_fly(stops)
 		return
-	if not _as_it_is() and not _save():
-		return
+	var n := design_name
+	if draw_along.guest() and not _as_it_is():
+		n = draw_along.save_copy()
+		if n == "":
+			return
+	elif not _as_it_is():
+		if not _save():
+			return
+		n = design_name
 	# "Ordered" only once the yard has said so: a client's order travels, and
 	# the yard may turn it down.
 	var econ = in_match.arena.economy
-	var n := design_name
 	var code := DesignLib.to_code(_design())
 	_say("%s: the yard is asked." % n)
 	econ.view.answered.connect(func(done: bool, why: String):
@@ -7340,6 +7379,8 @@ func _print(anyway := false) -> void:
 			_ordered = code
 			_show_price()
 			_say("%s is ordered: the line at the top says when it is ready." % n)
+			if _shared_line():
+				_shared_line().ordered()
 		else:
 			_say(why if why != "" else "The yard did not take the order."), CONNECT_ONE_SHOT)
 	econ.ask_print(n)
@@ -9898,7 +9939,7 @@ func _draw_fit_offer(ed: Control, font: Font) -> void:
 		var r := _cell_rect(Vector3i(q.x, layer, q.z))
 		box = r if box.size == Vector2.ZERO else box.merge(r)
 	var view := Rect2(0, 0, ed.size.x, ed.size.y - 66.0)
-	if view.encloses(box):
+	if view.size.y <= 0.0 or view.encloses(box):
 		return
 	var txt := "SHIP PAST THE EDGE     click or HOME: fit the view"
 	var w := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 20.0

@@ -70,8 +70,67 @@ func build_row(box: Control) -> void:
 	box.add_child(row)
 
 
+## I draw on a teammate's ship.
+func guest() -> bool:
+	var line: DrawLine = b._shared_line()
+	return line != null and line.owner_id != line.me()
+
+
+func _owner() -> String:
+	var line: DrawLine = b._shared_line()
+	return line._name(line.owner_id) if line else ""
+
+
+func not_mine(what: String) -> String:
+	return "This is %s's ship: only %s can %s." % [_owner(), _owner(), what]
+
+
+var _copy := ["", 0, -1]   # my copy of their ship: its name, whose, which
+
+
+## A guest's Save: a copy among my own ships, the drawing goes on as it is. A
+## second one writes over the first. "" = it did not work.
+func save_copy() -> String:
+	var line: DrawLine = b._shared_line()
+	var d: Dictionary = b._design()
+	if d.name == "" or d.name == "Unnamed":
+		b._no("The ship has no name yet: %s gives it one." % _owner())
+		return ""
+	if _copy[0] != "" and _copy[1] == line.owner_id and _copy[2] == b._ship_no and DesignLib.has(_copy[0]):
+		d.name = _copy[0]
+	elif DesignLib.is_preset(d.name):
+		d.name = DesignLib.free_name(d.name + " mk2")
+	elif DesignLib.has(d.name):
+		d.name = DesignLib.free_name(d.name)
+	var err := DesignLib.save(d)
+	if err != "":
+		b._no(err)
+		return ""
+	_copy = [d.name, line.owner_id, b._ship_no]
+	b._refresh_lists()
+	b.pick_back()
+	b._say("Your own copy is saved as %s. You still draw on %s's ship." % [d.name, _owner()])
+	return d.name
+
+
+## What the buttons do for a guest: the ship's name, paint and end are its owner's.
+func _buttons() -> void:
+	var g := guest()
+	b._save_btn.text = "Save copy" if g else "Save"
+	b._save_btn.tooltip_text = "A copy among your own ships. %s's ship stays as it is." % _owner() if g else ""
+	b._delete_btn.modulate.a = 0.4 if g else 1.0
+	b._delete_btn.tooltip_text = not_mine("delete it") if g else ""
+	b._name_edit.editable = not g
+	b._name_edit.tooltip_text = not_mine("name it") if g else ""
+	b._paint_row.modulate.a = 0.4 if g else 1.0
+	b._test_btn.tooltip_text = "Your team's store pays, whoever of you presses it." if b._shared_line() else ""
+	for c in b._shade_buttons + b._pattern_buttons:
+		c.disabled = g
+
+
 func refresh(line: DrawLine) -> void:
-	if row == null:
+	_buttons()
+	if row == null:   # switched off
 		return
 	row.visible = line != null
 	if line:
@@ -84,7 +143,8 @@ func refresh(line: DrawLine) -> void:
 			_who.text = said
 
 
-## New, Load and Paste change the ship for everybody: the owner is asked once.
+## New, Load and Paste change the ship for everybody: the owner is asked once. A
+## guest leaves the ship by them.
 func ask(line: DrawLine, what: String, then: Callable) -> void:
 	_then = then
 	if _ask == null:
@@ -97,6 +157,11 @@ func ask(line: DrawLine, what: String, then: Callable) -> void:
 				go.call()
 			else:
 				b.pick_back())
+	if guest():
+		_ask.ask("You draw on %s's ship" % _owner(),
+			"%s: you go on alone, on another ship.\n%s's ship stays, with all you built on it.\n\nFor a copy of your own press Save copy first." % [what, _owner()],
+			[["stay", "Stay"], ["go", what]], "stay")
+		return
 	var others := names(line.members.filter(func(p): return p != line.me()).map(func(p): return line._name(p)))
 	_ask.ask("%s drawing along too" % (others + (" is" if line.members.size() == 2 else " are")),
 		"%s: the ship on both grids changes.\n\nTo keep this one with %s, go on building." % [what, others] if line.members.size() == 2 else "%s: the ship on every grid changes.\n\nTo keep this one, go on building." % what,
