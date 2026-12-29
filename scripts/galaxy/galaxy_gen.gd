@@ -390,7 +390,7 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 				if s.has("tangle"):
 					var hub: Dictionary = s.tangle.hollows.filter(func(h): return int(h.gate) < 0)[0]
 					s["station"] = hub.pos + Vector3(0, 0, float(hub.r) * 0.3)
-			if s.type in BELT_TYPES and not s.has("tangle") and not s.has("chain") and not s.has("twin"):
+			if s.type in BELT_TYPES and not s.has("tangle") and not s.has("twin") and not s.has("chain"):
 				_clouds_by_gates(s, Basis(), star_reach(s))
 			if s.type in ["colliding_wind", "binary"]:
 				s.features.append(WindArm.make(s) if s.type == "colliding_wind" else WindArm.make_ring(s))
@@ -1367,10 +1367,10 @@ static func _fill_system(s: Dictionary, rng: RandomNumberGenerator, settings: Di
 	if s.type == "merging_bh":
 		var gas: Array = WindArm.HOLLOW.map(func(k): return radius_of(s) * float(k))
 		_hold_band(s, {"mid": (gas[0] + gas[1]) * 0.5, "width": gas[1] - gas[0]})
-	if not home and s.type == "red_dwarf" and not s.has("tangle"):
-		_make_chain(s)
 	if not home and s.type == "wide_binary":
 		_make_twin(s)
+	if not home and s.type == "red_dwarf" and not s.has("tangle"):
+		_make_chain(s)
 	var band_first: bool = not home and s.type in ["rich", "dwarf", "flare", "shattered", RockRing.TYPE]
 	if band_first:
 		if s.type == "dwarf":
@@ -6420,7 +6420,7 @@ static func _empty_way(s: Dictionary, stood := false) -> bool:
 
 
 static func _make_belt(s: Dictionary, settings: Dictionary, mats: Dictionary, force := false, wide := false) -> void:
-	if not (s.type in BELT_TYPES or s.type == RockRing.TYPE) or s.has("tangle") or s.has("chain") or s.has("twin"):
+	if not (s.type in BELT_TYPES or s.type == RockRing.TYPE) or s.has("tangle") or s.has("twin") or s.has("chain"):
 		return
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash([int(s.seed), str(s.type), "belt", force])
@@ -7164,9 +7164,9 @@ static func _info(g: Dictionary, s: Dictionary) -> Dictionary:
 		if rare_here.has(m):
 			rare_lines.append([ST.RARE_MATTER[m].name, ST.RARE_MATTER[m].line])
 	var lv := int(s.get("level", ST.hostility(s.type)))
-	return {"tldr": CHAIN_TLDR if s.has("chain") else TWIN_TLDR if s.has("twin") else str(t.tldr), "level": lv, "base_hazards": base_hazards, "rarity": str(ST.RARITY_WORD[ST.rarity(s.type)]),
+	return {"tldr": TWIN_TLDR if s.has("twin") else CHAIN_TLDR if s.has("chain") else str(t.tldr), "level": lv, "base_hazards": base_hazards, "rarity": str(ST.RARITY_WORD[ST.rarity(s.type)]),
 		"size_km": int(round(radius_of(s) * 2.0 / 1000.0)), "home_boost": float(s.get("home_boost", 0.0)),
-		"type_name": str(t.name), "desc": CHAIN_DESC if s.has("chain") else TWIN_DESC if s.has("twin") else str(t.desc),
+		"type_name": str(t.name), "desc": TWIN_DESC if s.has("twin") else CHAIN_DESC if s.has("chain") else str(t.desc),
 		"real": str(t.get("real", "")), "rare_matter": rare_lines,
 		"common": common, "uncommon": uncommon, "rare": rare, "amount": AMOUNT_WORDS[amount_lv],
 		"rock_kinds": rock_kinds, "hazards": hazards, "features": feats, "planets": planets,

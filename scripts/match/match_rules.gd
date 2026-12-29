@@ -2162,7 +2162,7 @@ static var _pest_free := "--escorts-pestered" in OS.get_cmdline_user_args()   # 
 func _under_guns(s: Node) -> bool:
 	return galaxy.contacts.get(s.team, []).any(func(id):
 		var e = arena.ships.get(id)
-		return e != null and e.alive and is_base(e) and e.team != s.team and not out.has(e.team) and arena.same_system(e, s) and e.global_position.distance_to(s.global_position) < Galaxy.CRUISE_BLOCK_RANGE)
+		return e != null and e.alive and is_base(e) and e.team != s.team and not out.has(e.team) and arena.same_system(e, s) and e.global_position.distance_to(s.global_position) < Galaxy.CRUISE_BLOCK_RANGE and not ShipSystems.spent_base(e))
 
 
 ## The nearest enemy ship so close to this one (a Core carrier, an escort) that it cannot cruise.
