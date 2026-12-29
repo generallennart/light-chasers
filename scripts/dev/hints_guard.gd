@@ -6178,6 +6178,7 @@ func _suit_out() -> String:
 	while not Closing.MARK in _ctl.notice_now() and t < 6.0:
 		await _wait(0.1)
 		t += 0.1
+	await _wait(0.6)   # the second one comes within its range a moment later
 	var said: String = _ctl.notice_now()
 	await _snap("suit_closing", true)
 	st.m = 320.0
