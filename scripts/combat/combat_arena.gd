@@ -1663,7 +1663,7 @@ func _guard_hud_audit(fails: Array) -> void:
 		fails.append("lost air: the plate's words")
 	own.breaches = keep_holes
 	own.air = keep_air
-	# Tab on foot: the numbers give way to "DECK 1 of 2" on the same line.
+	# Tab on foot: the numbers give way to the deck's name on the same line.
 	var Card := preload("res://scripts/combat/ship_panel.gd")
 	var full := "Hull 100 %   Gun power 80 %   Reactor OK"
 	if Card.fit_line2(ThemeDB.fallback_font, full, 900.0) != full or Card.fit_line2(ThemeDB.fallback_font, full, 160.0).contains("Reactor") \

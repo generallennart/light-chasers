@@ -18,6 +18,12 @@ const SAVE_DIR := "user://designs"
 
 ## Where saved designs live: SAVE_DIR, or --designs-dir=PATH (dev: two game
 ## instances on one machine with their own saved ships, LAN guard tests).
+## The one name of a deck, in the builder and aboard (vision, 29 Dec): the crew
+## deck is cell row 0. It is a name, so in capitals also inside a sentence.
+static func deck_name(y: int) -> String:
+	return "CREW DECK" if y == 0 else "DECK %+d" % y
+
+
 static func save_dir() -> String:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--designs-dir="):

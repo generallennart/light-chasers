@@ -185,7 +185,7 @@ func _drones_left(size: Vector2i) -> String:
 		foe.drones_down = down
 		await get_tree().create_timer(0.3).timeout
 		_snap("person_aboard_%d" % down.size(), size)
-		if over.drone_said != "" or over.arrows_drawn != 0 or hud.rows_drawn.any(func(r): return "DECK " in str(r[0]) and ("CREW" in str(r[0]) or "BOT" in str(r[0]))) or said.call() != "":
+		if over.drone_said != "" or over.arrows_drawn != 0 or hud.rows_drawn.any(func(r): return "DECK " in str(r[0]) and not "p to " in str(r[0]) and not "down to " in str(r[0]) and ("CREW" in str(r[0]) or "BOT" in str(r[0]))) or said.call() != "":
 			bad = "a person aboard, %d drones down, and the screen tells of a place: arrow '%s' (%d), rows %s" % [down.size(), over.drone_said, over.arrows_drawn, hud.rows_drawn.map(func(r): return r[0])]
 	arena.crew.erase(9901)
 	arena.avatar_pos.erase(9901)
