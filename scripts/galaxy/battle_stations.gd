@@ -43,7 +43,7 @@ static func reach() -> float:
 ## The base asks every frame (CombatShip): left to its own shots, which come rarely
 ## once the shells are gone, it thought the enemy had left and filled them up.
 static func on(base: Node, arena: Node) -> bool:
-	if not has(base):
+	if arena == null or not has(base):   # no arena round a picture of it (ShipPortrait)
 		return false
 	if not arena.multiplayer.is_server():
 		return told(base)   # a guest's own look would miss what only the base's team sees
