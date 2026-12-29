@@ -70,7 +70,7 @@ func open() -> void:
 		selected = l[0] if not l.is_empty() else ""
 
 
-## "First: ore. [Y] prints a miner." is the line: the yard opens on the miners
+## "First: ore. The shipyard prints a miner." is the line: the yard opens on the miners
 ## (vision, 29 Dec), on the cheapest the team can pay, else the cheapest.
 func _miner_pick() -> void:
 	var me := _me()
@@ -84,7 +84,7 @@ func _miner_pick() -> void:
 			selected = n
 
 
-## "Your team's store pays for a Ranger: [Y] is the yard.": it opens on that ship.
+## "Your team's store pays for a Ranger.": it opens on that ship.
 func _named_pick(ship: String) -> void:
 	for cat: String in CATEGORY_ORDER:
 		if not cat in [BASE_KIT, YOUR_BASE, MARKET, SURVEY] and ship in _designs(cat):

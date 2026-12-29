@@ -1111,6 +1111,11 @@ func says_docked() -> bool:
 	return home_now == "docked" and Engine.get_process_frames() - home_frame <= 3
 
 
+## The same, or that the dock still catches the ship: no DOCKED beside it (vision, 30 Dec).
+func says_home() -> bool:
+	return says_docked() or home_now == "catch" and Engine.get_process_frames() - home_frame <= 3
+
+
 ## Under fire and doing nothing (SitsStill): one LARGE order stands where SHIFT and SPACE
 ## stand, on the amber plate of an order, the same size and place for "lock on" and "leave".
 var sits_drawn := []   # guard: key, words, rect

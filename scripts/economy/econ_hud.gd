@@ -791,7 +791,7 @@ func _foe_near() -> bool:
 
 const TAP_MS := 250
 var _y_down := -1   # when that key went down
-const NO_LASER := "NO MINING LASER on this ship: the yard prints a miner"
+const NO_LASER := "NO MINING LASER on this ship: the shipyard prints a miner"
 
 
 func _unhandled_input(event: InputEvent) -> void:

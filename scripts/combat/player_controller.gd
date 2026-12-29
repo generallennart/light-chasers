@@ -561,8 +561,8 @@ func crew_line() -> Dictionary:
 	var me := _my()
 	var s = arena.ships.get(me.get("ship", 0), arena.ships.get(me.get("walk", 0)))
 	var l: Array = CrewLine.words(arena, s) if s != null else ["", false]
-	if str(l[0]).begins_with("DOCKED") and me.get("seat", "") == "helm" and _pilot_hud != null and _pilot_hud.says_docked():
-		l = [CrewLine.place(arena, s), false]   # his key row says it, larger
+	if str(l[0]).begins_with("DOCKED") and me.get("seat", "") == "helm" and _pilot_hud != null and _pilot_hud.says_home():
+		l = [CrewLine.place(arena, s), false]   # his own row says it, larger, or that the dock still catches the ship
 	return {"text": l[0], "warn": l[1]}
 
 
@@ -6201,7 +6201,7 @@ func cut_held() -> bool:
 ## Coming home, for the words in the middle of the pilot's screen: [state, metres to the
 ## middle of the dock's base]. "near" = your own Outpost or field post in the last 300 m,
 ## "catch" = its dock slows you now (DockCatch), "docked"; "" = none of it, or an enemy
-## near. Docked with the nose away from it, on the way out, is "" too: SHIFT's words.
+## near. Flying off with the nose away from it is "" too: SHIFT's words.
 const HOME_NEAR := 300.0
 func homing(ship: Node) -> Array:
 	var econ: Node = arena.economy
@@ -6213,7 +6213,7 @@ func homing(ship: Node) -> Array:
 		var keys := Vector3(0, 0, -1) if _key_down("move_forward") and not pilot_locked() else Vector3.ZERO
 		if DockCatch.acts(ship, keys, arena):
 			return ["catch", far]
-		if DockCatch.way_to(ship, b, -ship.global_basis.z) == INF:
+		if ship.velocity.length() > 2.0 and DockCatch.way_to(ship, b, -ship.global_basis.z) == INF:
 			return ["", far]
 		return ["docked", far]
 	for o in econ.team_bases(ship.team):

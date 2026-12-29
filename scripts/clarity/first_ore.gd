@@ -13,8 +13,12 @@ const LOAD := "load"        # I brought ore home
 const PRINT := "print"      # my team printed a ship
 const PLAYED := "matches"   # matches I was in for the first ten minutes
 const FREE := "First: ore. [Y] take the miner at this dock."   # one stands at this dock with nobody at its helm: it costs nothing
-const YARD := "First: ore. [Y] prints a miner."
-const PAYS := "Your team's store pays for a %s: [Y] is the yard."
+const YARD := "First: ore. [Y] shipyard: it prints a miner."
+const PAYS := "Your team's store pays for a %s: [Y] shipyard."
+# The same while [Y] shipyard stands on the screen anyway: a key is said once (vision, 30 Dec).
+const FREE_BARE := "First: ore. Take the miner at this dock."
+const YARD_BARE := "First: ore. The shipyard prints a miner."
+const PAYS_BARE := "Your team's store pays for a %s."
 const MAP := "First: ore. [M] the map shows where."
 const CLOSER := "Fly up to the rock: your laser reaches %d m."
 const LASER := "[N] switch mining on."
@@ -152,6 +156,11 @@ func _watch(s: Node, team: int, t: float) -> void:
 	done = has.size() == 2
 
 
+## Whether [Y] shipyard stands in the pilot's row or on the store's plate now.
+func key_shown() -> bool:
+	return arena.controller._pilot_hud.says_docked() or arena.economy.view.hud.calm_said.has("[Y] shipyard")
+
+
 ## The row that is true for this ship and my seat: [row, sentence, ship it names].
 func _find(s: Node, seat: String) -> Array:
 	var none := ["", "", ""]
@@ -169,12 +178,12 @@ func _find(s: Node, seat: String) -> Array:
 		if miners.any(func(o: Node) -> bool: return arena.seat_taken(o.ship_id, "helm")):
 			return none   # a friend mines: the team needs one, not everybody in one
 		if miners.any(func(o: Node) -> bool: return arena.economy.docked_base(o) == b):
-			return ["free", FREE, ""]
-		return ["yard", YARD, ""] if yard and not printing else none
+			return ["free", FREE_BARE if key_shown() else FREE, ""]
+		return ["yard", YARD_BARE if key_shown() else YARD, ""] if yard and not printing else none
 	if not has.has(PRINT) and not printing and (not ore or b != null) and (teller.is_valid() or arena.economy.view.has_method("next_ship")):
 		var n: Dictionary = teller.call(int(s.team)) if teller.is_valid() else arena.economy.view.call("next_ship", int(s.team))
 		if not n.is_empty() and bool(n.pays) and (helm or yard):
-			return ["pays", PAYS % n.ship, str(n.ship)]
+			return ["pays", (PAYS_BARE if key_shown() else PAYS) % n.ship, str(n.ship)]
 		if not n.is_empty() and not bool(n.pays) and not ore:
 			var loads := int(n.get("loads", 0))
 			return ["short", SHORT_1 % n.ship if loads == 1 else SHORT_N % [loads, n.ship] if loads > 1 else SHORT_OF % [n.short, n.ship], ""]

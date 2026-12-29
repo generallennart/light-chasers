@@ -214,9 +214,9 @@ func _first_ore() -> String:
 			fails.append("%s: '%s' instead of '%s'" % [what, got, want])
 		elif want != "" and (line.rect.size.x <= 0.0 or Clarity.hud_blocks.any(func(b: Rect2) -> bool: return b.intersects(line.rect))):
 			fails.append("%s: it stands at %s, over something else" % [what, line.rect])
-	var pays := "Your team's store pays for a Ranger: [Y] is the yard."
-	var yard := "First: ore. [Y] prints a miner."
-	var free := "First: ore. [Y] take the miner at this dock."
+	var pays := "Your team's store pays for a Ranger."   # [Y] shipyard stands in the row or at the store: never twice
+	var yard := "First: ore. The shipyard prints a miner."
+	var free := "First: ore. Take the miner at this dock."
 	var map := "First: ore. [M] the map shows where."
 	var closer := "Fly up to the rock: your laser reaches 150 m."
 	# Row 3, in a miner at the dock; the yard opens on that ship.
@@ -500,7 +500,7 @@ func _comes_home() -> String:
 	var dock := roundi(EconDefs.DOCK_RANGE + base.radius)
 	var out := ""
 	for step: Array in [["far", 600.0, true, 0.0, "cruise (fast travel)"], ["near", 281.0, true, 0.0, "YOUR OUTPOST 281 m · docks at %d m" % dock],
-			["docked", dock - 15.0, true, 0.0, "DOCKED, shipyard"], ["nose off", dock - 15.0, false, 0.0, "cruise (fast travel)"], ["back", dock - 15.0, true, 0.0, "DOCKED, shipyard"]]:
+			["docked", dock - 15.0, true, 0.0, "DOCKED, shipyard"], ["nose off", dock - 15.0, false, 0.0, "DOCKED, shipyard"], ["leaving", dock - 15.0, false, 10.0, "cruise (fast travel)"], ["back", dock - 15.0, true, 0.0, "DOCKED, shipyard"]]:
 		at[0] = step[1]
 		at[1] = step[2]
 		at[2] = step[3]
@@ -517,7 +517,7 @@ func _comes_home() -> String:
 			out = "%s: the row says '%s', not '%s'" % [step[0], ph.row_words, step[4]]
 		elif step[4].begins_with("DOCKED") and (bar.begins_with("DOCKED") or store.has("[Y] shipyard")):
 			out = "%s: said twice, in the ship bar '%s', at the store %s" % [step[0], bar, store]
-		elif step[0] == "nose off" and not bar.begins_with("DOCKED"):
+		elif step[0] == "leaving" and not bar.begins_with("DOCKED"):
 			out = "leaving, the ship bar says '%s'" % bar
 		elif step[0] == "near" and named != "":
 			out = "near: the name on it says '%s' as well" % named
@@ -534,6 +534,8 @@ func _comes_home() -> String:
 	print("[hints] home, caught: row '%s', state %s" % [ph.row_words, _ctl.homing(_me)])
 	if out == "" and not ph.row_words.begins_with("the dock is catching you"):
 		out = "flown in with the key held the row says '%s'" % ph.row_words
+	if out == "" and _ctl.crew_line().text.begins_with("DOCKED"):
+		out = "still caught, and the ship bar says '%s'" % _ctl.crew_line().text
 	Input.action_release("move_forward")
 	at[2] = 0.0
 	await _wait(1.0)
@@ -1429,13 +1431,15 @@ func _at_post() -> String:
 		while off[0] > post.radius + 60.0:   # flies in
 			off[0] -= 12.0
 			await _wait(0.05)
+		# At rest the pilot's own row says DOCKED, in a fight or for the others the ship bar.
+		var tells := func() -> String: return _ctl._pilot_hud.row_words if _ctl._pilot_hud.says_docked() else str(_ctl.crew_line().text)
 		var said := {}
 		var t := 0.0
-		while t < 12.0 and not (_me.hp[i] >= _me.max_hp[i] * 0.99 and str(_ctl.crew_line().text) in ["DOCKED", "DOCKED · ready"]):
-			said[str(_ctl.crew_line().text)] = true
+		while t < 12.0 and not (_me.hp[i] >= _me.max_hp[i] * 0.99 and tells.call().begins_with("DOCKED") and not "repairing" in tells.call()):
+			said[tells.call()] = true
 			await _wait(0.25)
 			t += 0.25
-		said[str(_ctl.crew_line().text)] = true
+		said[tells.call()] = true
 		await _snap("at_post_" + stage)
 		print("HINTS at a %s post: cockpit %.0f to %.0f of %.0f after %.1f s, the bar said %s, the plate %s" % [stage, hurt, _me.hp[i], _me.max_hp[i], t, said.keys(), econ.view.hud.calm_said])
 		if not said.keys().any(func(w: String) -> bool: return w.begins_with("DOCKED")):
