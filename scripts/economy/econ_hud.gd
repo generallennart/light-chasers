@@ -759,7 +759,7 @@ func _process(delta: float) -> void:
 			modal = modal.merge(c.get_global_rect()) if modal.size.x > 0.0 else c.get_global_rect()
 	Clarity.modal_rect = modal
 	if modal.has_area() and not _yard.visible:   # the yard names the place in its head itself
-		PageWarn.page(modal)
+		PageWarn.page(modal, PageWarn.top(get_viewport().get_visible_rect().size) if modal.position.y >= PageWarn.TOP + PageWarn.H + 4.0 else Rect2())   # where it stands over the maps
 	if _panel.visible:
 		_panel_clock += delta
 		if _panel_clock > 0.5 and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):   # a page made anew under a press ate the click
