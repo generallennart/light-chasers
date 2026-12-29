@@ -1291,7 +1291,8 @@ func _draw_system_map(vs: Vector2, sys_id: int, area := Rect2()) -> void:
 	var scale := size * 0.5 / (R * 1.08)
 	draw_rect(Rect2(centre - Vector2(size, size) * 0.5 - Vector2(8, 30), Vector2(size + 16, size + 46)), Color(0.02, 0.03, 0.06, 1.0 if area.size.x <= 0.0 else 0.97))   # no words shine through a map
 	if area.size.x <= 0.0 and map_only.is_empty():
-		PageWarn.page(Rect2(centre - Vector2(size, size) * 0.5 - Vector2(8, 30), Vector2(size + 16, size + 46)), PageWarn.top(vs))
+		_map_sky(Rect2(centre - Vector2(size, size) * 0.5 - Vector2(8, 0), Vector2(size + 16, size)))
+	PageWarn.page(Rect2(centre - Vector2(size, size) * 0.5 - Vector2(8, 30), Vector2(size + 16, size + 46)), PageWarn.top(vs))
 	var title := "%s · %s   SYSTEM MAP" % [sys.name, galaxy.type_name(sys_id, team)]
 	if area.size.x > 0.0:
 		title = "NO CONTACTS IN SENSOR RANGE   ·   %s · %s" % [sys.name, galaxy.type_name(sys_id, team)]
@@ -2373,7 +2374,7 @@ func card_lines(sys_id: int, my_t: int, full := false) -> Array:
 	var gc := _level_col(lvl)
 	var sysd: Dictionary = galaxy.system(sys_id)
 	lines.append(["%s · %s" % [galaxy.system(sys_id).name, inf.type_name], 16, Color(0.92, 0.94, 1.0)])
-	lines.append(["HOSTILITY %d · %s   %s" % [lvl, SystemTypes.LEVEL_WORD[clampi(lvl, 0, 5)], ("The two holes have merged" if ph0 and ph0.merged(sysd) else inf.tldr) if lvl == int(inf.level) else ("Nothing left but the hole" if galaxy.is_lone_hole(sys_id) else "Converted to strange matter")], 14, gc])
+	lines.append(["HOSTILITY %d · %s\n%s" % [lvl, SystemTypes.LEVEL_WORD[clampi(lvl, 0, 5)], ("The two holes have merged" if ph0 and ph0.merged(sysd) else inf.tldr) if lvl == int(inf.level) else ("Nothing left but the hole" if galaxy.is_lone_hole(sys_id) else "Converted to strange matter")], 14, gc])
 	# From afar (vision 19 Dec): name, type, size, hostility, the type's
 	# hazards and what it tends to hold. Traders, pirates, homes and finds
 	# read "not scouted", the same on every system, until your team goes
@@ -2388,7 +2389,7 @@ func card_lines(sys_id: int, my_t: int, full := false) -> Array:
 		help.append("+%d spare ship" % int(sysd.home_spares))
 	if own_home and sysd.get("home_scout", false):
 		help.append("neighbours scouted")
-	lines.append(["%s · %d km across%s" % [inf.rarity, int(inf.size_km), ("   · rough home: " + ", ".join(help)) if not help.is_empty() else ""], 12, Color(0.7, 0.75, 0.85)])
+	lines.append(["%s · %d km across%s" % [inf.rarity, int(inf.size_km), ("\nrough home: " + ", ".join(help)) if not help.is_empty() else ""], 12, Color(0.7, 0.75, 0.85)])
 	var ph = galaxy.get("phenomena")
 	if ph and sysd.has("devour_at"):
 		if ph.devoured(sysd):
@@ -2483,8 +2484,13 @@ func _two_even(t: String, w: float, size: int) -> String:
 
 
 func _draw_card_lines(lines: Array, at: Vector2, w: float, vs: Vector2, gc: Color) -> void:
-	# Measure (wrapped) and draw.
-	lines = lines.map(func(l): return [_two_even(str(l[0]), w - 20.0, l[1]), l[1], l[2]])
+	# Measure (wrapped) and draw, no wider than its longest line.
+	lines = lines.map(func(l): return [str(l[0]) if "\n" in str(l[0]) else _two_even(str(l[0]), w - 20.0, l[1]), l[1], l[2]])
+	var longest := 0.0
+	for l in lines:
+		for part in str(l[0]).split("\n"):
+			longest = maxf(longest, _font.get_string_size(part, HORIZONTAL_ALIGNMENT_LEFT, -1, l[1]).x)
+	w = minf(w, longest + 26.0)
 	var h := 12.0
 	var heights: Array = []
 	for l in lines:
@@ -3168,7 +3174,11 @@ func _draw_features(sys: Dictionary, to_map: Callable, scale: float, now: float,
 
 # --- Galaxy map -----------------------------------------------------------------
 
-const MAP_FOOTER := "Hold TAB and point at a system for its notes (with CTRL: full detail). Number in a system: your ships. Ring round it: one of yours is under fire there. Shape with a number: ships of that team your sensors see, shape alone: its home. Diamonds: Cores. Skull: pirate nest, with a number: pirates seen. Disc: EXCHANGE."
+const MAP_FOOTER := "Hold TAB and point at a system for its notes (with CTRL: full detail)."
+## What the marks on the galaxy map mean, each beside its own drawing.
+const LEGEND := [["ships", "your ships"], ["home", "a team's home"], ["seen", "ships in sight"], ["core", "a Core"],
+	["dash", "not visited yet"], ["fire", "yours under fire"], ["nest", "pirate nest"], ["shop", "Exchange"]]
+const LEGEND_ROW := 24.0
 var _map_x := Vector2.ZERO   # left and right end of the galaxy map's words
 
 
@@ -3188,7 +3198,7 @@ static func map_fit(font: Font, vs: Vector2) -> Vector2:
 	var side := minf(vs.x, vs.y) * 0.8
 	var foot := 0.0
 	for k in 40:
-		foot = 8.0 + font.get_multiline_string_size(MAP_FOOTER, HORIZONTAL_ALIGNMENT_LEFT, side, 12).y + 4.0
+		foot = 8.0 + font.get_multiline_string_size(MAP_FOOTER, HORIZONTAL_ALIGNMENT_LEFT, side, 12).y + 6.0 + LEGEND_ROW * 2.0
 		if vs.y * 0.5 + 20.0 + side * 0.5 + foot <= vs.y - 6.0:
 			break
 		side -= 8.0
@@ -3288,9 +3298,7 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 	for s in galaxy.data.systems:
 		var p: Vector2 = pos.call(s)
 		var known: bool = galaxy.is_known(team, s.id)
-		var col: Color = Gen.TYPES[s.type].star if known else Color(0.5, 0.5, 0.6)
-		draw_circle(p, 20.0, Color(col, 0.25))
-		draw_arc(p, 20.0, 0, TAU, 32, col, 2.0)
+		_map_star(p, s, known, galaxy.type_known(team, s.id), galaxy.visited(team, s.id))
 		if s.id == galaxy.view_system:
 			_you_mark(p, 26.0)
 		var tk: bool = galaxy.type_known(team, s.id)
@@ -3352,7 +3360,7 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 				seen[st] = int(seen.get(st, 0)) + 1
 		var y := -4.0
 		if mine > 0:
-			draw_string(_font, p + Vector2(-4, y + 9), "%d" % mine, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Clarity.ink(Clarity.glow(team)))
+			_ship_count(p, mine, team)
 		# Others by their shape, not in red: with four teams that says nothing.
 		var row := 0
 		for st: int in seen:
@@ -3397,8 +3405,80 @@ func _draw_galaxy_map(vs: Vector2) -> void:
 		_draw_info_card(card_sys, Vector2(centre.x + size * 0.5 + 24.0, centre.y - size * 0.5 - 30.0), vs)
 	# As many lines as it takes: map_fit makes room for them (audit 2, 29 Dec).
 	draw_multiline_string(_font, centre + Vector2(-size * 0.5, size * 0.5 + 8),
-		MAP_FOOTER if not _watching() else MAP_FOOTER.replace("your ships", _whose() + "'s ships").replace("one of yours", "one of them").replace("your sensors", "its sensors"),
+		MAP_FOOTER,
 		HORIZONTAL_ALIGNMENT_LEFT, size, 12, -1, Color(0.75, 0.8, 0.9))
+	_draw_legend(Rect2(centre + Vector2(-size * 0.5, size * 0.5 + fit.y - LEGEND_ROW * 2.0 - 4.0), Vector2(size, LEGEND_ROW * 2.0)), team)
+
+
+## Stars behind the galaxy map: few and faint, always the same ones.
+func _map_sky(r: Rect2) -> void:
+	var dice := RandomNumberGenerator.new()
+	dice.seed = 11
+	for k in 120:
+		var big := dice.randf()
+		draw_circle(r.position + Vector2(dice.randf(), dice.randf()) * r.size, 0.5 + 0.6 * big * big, Color(0.8, 0.88, 1.0, 0.08 + 0.26 * big))
+
+
+## A system as its star looks from afar: its light, its kind. Grey while nobody
+## knows it, a broken ring until one of yours has been there.
+func _map_star(p: Vector2, s: Dictionary, known: bool, told: bool, been: bool) -> void:
+	draw_circle(p, 24.0, Color(0.02, 0.03, 0.06, 0.8))
+	var col: Color = Gen.TYPES[s.type].star if known or told else Color(0.5, 0.5, 0.6)
+	var st: Dictionary = Gen.star_of(s) if known or told else {}
+	if st.get("kind", "") == "hole":
+		GalaxiesPanel.shine(self, p, 26.0, Color(col, 0.5))
+		draw_circle(p, 9.0, Color.BLACK)
+		draw_arc(p, 9.0, 0, TAU, 32, Color(1.0, 0.95, 0.85), 1.5, true)
+	else:
+		GalaxiesPanel.shine(self, p, 46.0 if been else 36.0, col)
+		draw_circle(p, 8.0 if been else 6.0, col)
+		draw_circle(p, 5.0 if been else 3.0, col.lerp(Color.WHITE, 0.6))
+	if been:
+		draw_arc(p, 20.0, 0, TAU, 40, Color(col, 0.9), 1.5, true)
+	else:
+		_dashes(p, 20.0)
+
+
+func _dashes(p: Vector2, r: float) -> void:
+	for k in 8:
+		draw_arc(p, r, TAU * k / 8.0, TAU * (k + 0.5) / 8.0, 5, Color(0.7, 0.76, 0.86, 0.8), 1.5, true)
+
+
+## How many of your ships are there: a dark plate, so that no star outshines it.
+func _ship_count(p: Vector2, n: int, team: int) -> void:
+	draw_circle(p, 10.0, Color(0.02, 0.03, 0.06, 0.92))
+	draw_arc(p, 10.0, 0, TAU, 24, Clarity.glow(team), 1.5, true)
+	draw_string(_font, p + Vector2(-10, 5), "%d" % n, HORIZONTAL_ALIGNMENT_CENTER, 20, 14, Color.WHITE)
+
+
+func _draw_legend(r: Rect2, team: int) -> void:
+	var other := 1 if team != 1 else 0
+	for k in LEGEND.size():
+		var p := r.position + Vector2(r.size.x * [0.0, 0.25, 0.52, 0.8][k % 4] + 14.0, LEGEND_ROW * (k / 4 + 0.5))
+		var wide := 18.0
+		match LEGEND[k][0]:
+			"ships":
+				_ship_count(p, 2, team)
+			"home":
+				TeamSign.draw(self, p, TeamSign.LEAST, other)
+			"seen":
+				TeamSign.draw(self, p, TeamSign.LEAST, other)
+				draw_string(_font, p + Vector2(17, 5), "3", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color.WHITE)
+				wide = 30.0
+			"core":
+				_icon(p, "diamond", 7.0, Clarity.glow(other))
+			"dash":
+				_dashes(p, 9.0)
+			"fire":
+				draw_arc(p, 9.0, 0, TAU, 24, Color.WHITE, 2.5, true)
+			"nest":
+				skull(self, p, 9.0)
+			"shop":
+				draw_circle(p, 5.0, Color("d8d4c8"))
+		var says: String = LEGEND[k][1]
+		if _watching():
+			says = says.replace("yours", "one").replace("your ships", "their ships")
+		draw_string(_font, p + Vector2(wide, 5), says, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.82, 0.87, 0.95))
 
 
 # --- End of match --------------------------------------------------------------
