@@ -535,6 +535,42 @@ func _do(line: String) -> void:
 			me.global_basis = Basis.looking_at(to.rotated(Vector3.UP, 0.12), Vector3.UP)
 			me.velocity = Vector3.ZERO
 			print("[drive] rock ", best, " ", w[1], " r ", a.rocks[best][1])
+		"post":   # post METRES: a finished field post of my team, so far before my nose
+			var a: Node = _arena()
+			var me: Node = _who(a, "me")
+			var p: Node = a.ships[a.spawn_design(me.team, FieldPost.NAME, me.global_position, 0.0, 0, FieldPost.design(), a.economy.sys_of(me))]
+			p.global_position = me.global_transform * Vector3(0, 0, -(n.call(1) + p.radius + me.radius))
+			print("[drive] post r ", p.radius, " docked ", a.economy.docked_base(me) == p)
+		"row":   # row METRES MATERIAL MATERIAL ...: copies of such rocks, all 9 m, side by side before my nose
+			var a: Node = _arena()
+			var me: Node = _who(a, "me")
+			for k in range(2, w.size()):
+				var at := -1
+				for i in a.rocks.size():
+					if a.economy.rock_info[i].material == w[k] and a.rock_nodes[i] != null and (at < 0 or absf(a.rocks[i][1] - 9.0) < absf(a.rocks[at][1] - 9.0)):
+						at = i
+				if at < 0:
+					print("[drive] no rock of ", w[k])
+					continue
+				var c: Node3D = a.rock_nodes[at].duplicate()
+				a.add_child(c)
+				c.visible = true
+				c.scale *= 9.0 / a.rocks[at][1]
+				c.global_position = me.global_transform * Vector3((k - (w.size() + 1) * 0.5) * 22.0, 4.0, -(n.call(1) + 9.0 + me.radius))
+				print("[drive] row ", w[k], " r ", a.rocks[at][1])
+		"home":   # home METRES TURN [UP] [foe]: my ship so far from my (the enemy's) Outpost's hull, TURN degrees round it, nose to it
+			var me: Node = _who(_arena(), "me")
+			var b: Node = _arena().match_rules.home_base(1 - me.team if "foe" in w else me.team)
+			var off := Vector3(0, 0, -1).rotated(Vector3.UP, deg_to_rad(n.call(2)))
+			me.global_position = b.to_global(off * (b.radius + n.call(1)) + Vector3.UP * (n.call(3) if w.size() > 3 else 0.0))
+			me.global_basis = Basis.looking_at(b.global_position - me.global_position, Vector3.UP)
+			me.velocity = Vector3.ZERO
+			print("[drive] home r ", b.radius, " windows ", ShipInterior.window_faces(b).size())
+		"lights":   # what the dock lights of every base show me
+			for s in _arena().ships.values():
+				var l: Node = s.find_child("DockLights", true, false)
+				if l != null:
+					print("[drive] base of team ", s.team, " lit ", l.lit, " berth ", l.berth, " docked ", _arena().economy.docked_base(_who(_arena(), "me")) == s, " away ", roundi(s.global_position.distance_to(_who(_arena(), "me").global_position)))
 		"shoot":
 			await RenderingServer.frame_post_draw
 			get_viewport().get_texture().get_image().save_png("%s/%s.png" % [dir, w[1]])
@@ -550,6 +586,9 @@ func _do(line: String) -> void:
 					s.store[Supply.cockpit_of(s)] = s.store_max[Supply.cockpit_of(s)] * n.call(1)
 					continue
 				var these := range(s.types.size()).filter(func(i): return Defs.family(s.types[i]) == w[1] and s.hp[i] > 0.0)
+				if "home" in w:   # stand window N home: in my Outpost, at its Nth window
+					s = a.match_rules.home_base(s.team)
+					these = ShipInterior.window_faces(s).map(func(f): return int(f[4]))
 				var i: int = these[int(n.call(2)) if w.size() > 2 else 0]
 				if w[0] == "stand":
 					a._put_on_foot(1, s.ship_id, ShipInterior.tile_center(s.cells[i]))
