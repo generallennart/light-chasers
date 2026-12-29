@@ -7854,6 +7854,12 @@ func _selftest_hidden_wave(fails: Array) -> void:
 		var said: Array = tags.call("no_way_out")
 		if said.is_empty() != (ways[-1] != "none") or not said.all(func(it): return "pod" in it.text and it.sev == DesignLib.STOP and it.fix.is_empty()):
 			fails.append("pod room: its way out is %s, CHECKS says %s" % [ways[-1], said.map(func(it): return it.text)])
+		# The game says the same of the ship that flies: skin or not, closed in or open.
+		var ship = load("res://scripts/combat/combat_ship.gd").new()
+		ship.setup({"id": 95, "team": 0, "design": "x", "design_data": _design(), "pos": Vector3.ZERO})
+		if OutDrones.pod_shut(ship, ship.types.find("pod")) != (ways[-1] == "none"):
+			fails.append("pod room: the builder's way out is %s, in play it is %s" % [ways[-1], "closed" if ways[-1] != "none" else "open"])
+		ship.free()
 		if y != 0:
 			for z in [3, 4]:
 				put.call("hull", Vector3i(0, y, z))

@@ -1818,7 +1818,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		_carry_miss("hatch")
 		_call("eva_exit")
 	elif _is_key(event, "use"):
-		if _my().get("walk", 0) != 0 and _on_pod_bay() and _my().get("carry", 0) == 0 and arena.ships[_my().walk].pod_ready(_pod_bay()):
+		if _my().get("walk", 0) != 0 and _on_pod_bay() and _my().get("carry", 0) == 0 and arena.ships[_my().walk].pod_ready(_pod_bay()) \
+				and PodSight.shut(arena.ships[_my().walk], _pod_bay()) and not _use_hits_door():   # a door in reach comes first: the row says so
+			arena._tile_notice("POD", PodSight.NO_WAY)
+			RefusedShot.click()
+		elif _my().get("walk", 0) != 0 and _on_pod_bay() and _my().get("carry", 0) == 0 and arena.ships[_my().walk].pod_ready(_pod_bay()) \
+				and not PodSight.shut(arena.ships[_my().walk], _pod_bay()):
 			PodSight.at_pod(arena, self, arena.ships[_my().walk], _pod_bay())
 			if PodSight.deadly():
 				_pod_hold = 0.0   # it would kill you: only for who means it (_step_pod_sight)
@@ -4998,6 +5003,8 @@ func _pod_hint(ship: Node) -> String:
 		if not ship.helm_manned and bay in HelmLines.off_now(ship):
 			return ""   # the room's own line says NO PILOT, the arrow leads to the cockpit
 		return "the pilot sets BOARDING priority (P), or more crew comes aboard"
+	if PodSight.shut(ship, bay):
+		return "POD: " + PodSight.NO_WAY
 	if not ship.pod_loaded:
 		return "POD EMPTY · bring a battery from the %s ({use})" % supply_bars.source_name(ship).to_lower()
 	if bay >= 0 and not ship.pod_ready(bay):
