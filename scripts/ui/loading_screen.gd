@@ -123,6 +123,11 @@ func _ready() -> void:
 	box.add_child(_tip)
 	if FirstStart.running:
 		max_secs = FirstStart.SECS
+		_slow = Label.new()
+		_slow.text = FirstStart.SLOW_LINE
+		_slow.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_slow.modulate.a = 0.0   # its place is kept, nothing hops
+		box.add_child(_slow)
 		var skip := Label.new()
 		skip.text = FirstStart.SKIP_LINE
 		skip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -168,6 +173,8 @@ func _process(delta: float) -> void:
 				get_viewport().get_texture().get_image().save_png(a.trim_prefix("--loading-shot="))
 	if _fading:
 		return
+	if _slow:
+		_slow.modulate.a = 1.0 if (_warmer.slow_step() if is_instance_valid(_warmer) else FirstStart.slow and not _warm_done) else 0.0
 	if FirstStart.running and _skip:
 		_end_first_start()
 		return
@@ -189,7 +196,7 @@ func _process(delta: float) -> void:
 	_frames += 1
 	if "--loading-guard" in OS.get_cmdline_user_args() and _frames < 15:
 		_guard_keys()
-	if not _warmed and _frames >= 2:
+	if not _warmed and _frames >= (4 if FirstStart.running else 2):   # its line is read first
 		_warmed = true
 		_warm(get_tree().current_scene)
 	var since := _t - _world_t
@@ -235,6 +242,7 @@ func _warm(scene: Node) -> void:
 
 var _warmer: Node = null
 var _skip := false
+var _slow: Label
 var _born := Time.get_ticks_msec()   # _t runs slower than the clock while a picture takes long
 
 

@@ -1034,12 +1034,12 @@ func _draw() -> void:
 			what = "OFF: %d systems" % (what.count(",") + 1)
 		var by_loss := note[cut] == ","
 		var cure := note.substr(cut + (2 if by_loss else 1))
-		var line := "%s%s%s" % [what, ", " if by_loss else " ", cure.replace("   (P: what stays on)", "   [P] choose what stays on").replace(" (Command Points)", "")]
+		var line := "%s%s%s" % [what, ", " if by_loss else " ", cure.replace("   (P: what stays on)", "   %s   [P] change" % StaysOn.name_of(ship)).replace(" (Command Points)", "")]
 		if Defs.game_time() - _off_at > OFF_WHOLE and not Clarity.informed:
-			_tool_row(off_short(note, ship.offline_parts("control").size()), 91.0 + note_dy, ink)
+			_tool_row(off_short(note, ship.offline_parts("control").size(), StaysOn.name_of(ship)), 91.0 + note_dy, ink)
 			note = ""
 		elif W < W_MAX:
-			note = what + "\n" + cure.replace("   (P: what stays on)", "  ·  P: choose what stays on")
+			note = what + "\n" + cure.replace("   (P: what stays on)", "  ·  %s, P changes it" % StaysOn.name_of(ship))
 		else:
 			# One line, its key in a cap: two reached into the bottom keys
 			# of a ship with a saw (vision's worst case, 24 Dec).
@@ -1088,8 +1088,8 @@ var _off_told := ""
 var _off_at := -100.0
 
 
-static func off_short(note: String, n: int) -> String:
-	return "%s%d system%s OFF" % ["[P] " if note.contains("(P:") else "", n, "" if n == 1 else "s"]
+static func off_short(note: String, n: int, choice: String) -> String:
+	return "%d system%s OFF%s" % [n, "" if n == 1 else "s", "   %s   [P] change" % choice if note.contains("(P:") else ""]
 
 
 const HEAT := Color("c06a14")

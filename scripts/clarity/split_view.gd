@@ -1425,6 +1425,13 @@ func _mark_label(font: Font, p: Vector2, r: float, text: String, col: Color, siz
 	if lock_line.size() == 2:
 		var crossed := func(at: Vector2) -> bool: return line_before(lock_line[0], lock_line[1], Rect2(at + Vector2(-4, -size - 1), Vector2(w + 8, size + 7)))[1] != lock_line[1]
 		tries = tries.filter(func(at: Vector2) -> bool: return not crossed.call(at)) + tries.filter(crossed)
+	# Nor under the small ring where your guns fire: just locked on, with the nose still
+	# beside the target, FIRING AT YOU read "RING AT YOU" (vision, 29 Dec).
+	var aim := Clarity.nose_now()
+	if aim.has_area():
+		aim = Rect2(aim.position - global_position, aim.size).grow(-4.0)
+		var under := func(at: Vector2) -> bool: return aim.intersects(Rect2(at + Vector2(-4, -size - 1), Vector2(w + 8, size + 7)))
+		tries = tries.filter(func(at: Vector2) -> bool: return not under.call(at)) + tries.filter(under)
 	for at in tries:
 		var plate := Rect2(at + Vector2(-4, -size - 1), Vector2(w + 8, size + 7))
 		if tm > 0.0:

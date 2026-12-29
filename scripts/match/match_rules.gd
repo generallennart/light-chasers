@@ -5070,14 +5070,14 @@ func run_bots_rebuild_test() -> void:
 	var st = econ.store()
 	econ.set_materials(b, {})
 	var rooms: Array = st.zones(b)
-	for k in range(3, rooms.size()):
+	for k in range(4, rooms.size()):   # Ferrite needs two of them, ore and Volatiles one each
 		for i in rooms[k].modules:
 			b.set_module_hp(i, 0.0)
 	st.put(b, Items.ore("ferrite"), 1.0)
 	st.put(b, "ferrite", 240.0)
 	st.put(b, "volatiles", 5000.0)
 	print("bots rebuild: shot up, %s, room for %d Ferrite" % [econ.team_refined(0), int(st.room_for(b, "ferrite"))])
-	if not await _bots_rebuild_orders("a shot-up Outpost"):
+	if not await _bots_rebuild_orders("a shot-up Outpost", 150.0):
 		return
 	# Shot up while it saves for a raid: both materials at the top of their rooms, the
 	# rest full of ore that nothing refines (map 8, 29 Dec: not a print for 33 minutes).
@@ -5094,6 +5094,23 @@ func run_bots_rebuild_test() -> void:
 	_saving[0] = {"lost": 2, "short": -1.0, "on": true}
 	print("bots rebuild: saving for a raid, %s, room for %d Ferrite, %d Volatiles" % [econ.team_refined(0), int(st.room_for(b, "ferrite")), int(st.room_for(b, "volatiles"))])
 	if not await _bots_rebuild_orders("saving up with a full store", 200.0):
+		return
+	# A team that has just paid for a ship is not stuck at once: its clock starts after the print.
+	var now: float = econ.time
+	var stuck := []
+	for step in [[0.0, true], [200.0, true], [205.0, false], [290.0, false], [300.0, false]]:   # s, a ship is being printed
+		econ.time = now + step[0]
+		econ.prints = econ.prints.filter(func(j): return j.team != 0)
+		if step[1]:
+			econ.prints.append({"team": 0, "free": false})
+		TeamBot._watch_stock(econ, 0)
+		stuck.append(TeamBot._stuck(econ, 0))
+	econ.time = now
+	econ.prints = econ.prints.filter(func(j): return j.team != 0)
+	if stuck != [false, false, false, false, true]:
+		print("bots rebuild: stuck too soon or never after a ship was paid for: %s" % [stuck])
+		print("BOTS REBUILD TEST FAILED")
+		get_tree().quit(1)
 		return
 	print("BOTS REBUILD TEST PASSED")
 	get_tree().quit(0)
