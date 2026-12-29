@@ -87,19 +87,7 @@ const CORE_LIGHT := Color(1.0, 0.95, 0.86)
 
 static func core_pack(team: int) -> Node3D:
 	var p := Art.prop("core_pack", Clarity.hull(team))
-	var tilt := Basis(Vector3.RIGHT, -PI / 4.0)
-	var ground := QuadMesh.new()   # black under the sign in any light
-	ground.size = Vector2(0.35, 0.31)
-	for k in 2:
-		var part := MeshInstance3D.new()
-		part.mesh = ground if k == 0 else TeamSign.mesh(team % 4, 0.125)
-		var pm := StandardMaterial3D.new()
-		pm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		pm.albedo_color = TeamSign.DARK if k == 0 else TeamSign.PALE
-		pm.cull_mode = BaseMaterial3D.CULL_DISABLED
-		part.material_override = pm
-		part.transform = Transform3D(tilt, Vector3(0, 0.0905 + 0.004 * k, 0.3625 + 0.004 * k))
-		p.add_child(part)
+	CoreArt.sign_on(p, team, Transform3D(Basis(Vector3.RIGHT, -PI / 4.0), Vector3(0, 0.0785, 0.3505)), 0.176)
 	var stone := ShaderMaterial.new()
 	stone.shader = preload("res://assets/shaders/core_crystal.gdshader")
 	(p.get_node("core_pack__g") as MeshInstance3D).material_override = stone

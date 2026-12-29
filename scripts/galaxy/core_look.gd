@@ -12,6 +12,7 @@ extends RefCounted
 ##   - a loose one is a small thing one finds when one is there: no halo that keeps its
 ##     size on the screen, and nothing past the dust's sight.
 
+const TO_CAMERA := 0.8      # rad
 const WALL := 0.56          # m from the room's middle to a place at its wall
 
 
@@ -45,7 +46,9 @@ static func places(s: Node) -> Array[Transform3D]:
 
 ## Its back (-z) to `wall`.
 static func _facing(at: Vector3, wall: Vector3) -> Transform3D:
-	return Transform3D(Basis.looking_at(wall, Vector3.UP), at)
+	# At a side wall it turns towards the stern, where the camera on foot looks from:
+	# edge on, neither the sign nor the empty cradle's outline would show.
+	return Transform3D(Basis(Vector3.UP, wall.x * TO_CAMERA) * Basis.looking_at(wall, Vector3.UP), at)
 
 
 static func _across(s: Node, room: Vector3i, d: Vector3i) -> bool:
