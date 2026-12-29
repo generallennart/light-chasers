@@ -57,6 +57,7 @@ func _draw() -> void:
 		_cut_seat(cam, ship, seat)
 		return
 	cut_now = {}
+	arc_said = ""
 	var dir: Vector3 = controller._aim_dir(ship)
 	var from: Vector3 = controller._turret_pos(ship, seat)
 	var font := ThemeDB.fallback_font
@@ -147,7 +148,9 @@ func _draw() -> void:
 			return
 		var still: bool = ship.design.get("base", false)   # a base turns for nobody
 		_label(font, p, blocked_words("" if still else clears(ship, g, ControlLinks.dir_of(ship, g, eye, dir, reach))) if why == "blocked" \
-			else "OUT OF ARC" + ((": " + aim_word) if aim_word != "" else "") + ("" if still else "   or the pilot " + turn), BAD)
+			else arc_words(aim_word, "" if still else turn), BAD)
+		if why == "arc":
+			arc_said = arc_words(aim_word, "" if still else turn)
 		if why == "arc" and not cam.is_position_behind(from + face * reach):
 			# Arrow from the X back toward the middle of the cone.
 			var c := cam.unproject_position(from + face * reach)
@@ -165,6 +168,7 @@ func _draw() -> void:
 			_label(font, p, "%d OF %d GUNS BEAR" % [ok, alive], SIGHT)
 
 
+var arc_said := ""   # guard: the line past the edge of the arc, "" = not said
 var from_now := ""   # guard: the gun the view is from, as written
 
 ## The control room names the gun it looks from, over the bar's head word.
@@ -228,6 +232,14 @@ func _turn_word(ship: Node, g: int, dir: Vector3) -> String:
 		# +y cross = counter-clockwise from above = a left turn in Godot.
 		return "TURN LEFT" if fh.cross(ah).y > 0.0 else "TURN RIGHT"
 	return "NOSE UP" if a.y > f.y else "NOSE DOWN"
+
+
+## Past the edge of the gun's reach: which way to aim, or what the pilot does. With
+## no way to name (the cone lies behind you) still a whole sentence (vision, 29 Dec).
+static func arc_words(aim: String, turn: String) -> String:
+	if aim == "":
+		return "OUT OF ARC · aim elsewhere" + ("" if turn == "" else ", or the pilot " + turn)
+	return "OUT OF ARC: " + aim + ("" if turn == "" else "   or the pilot " + turn)
 
 
 ## The hull is in the way: one sentence, and only advice that helps (vision, 29 Dec).
