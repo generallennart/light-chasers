@@ -174,7 +174,7 @@ static func fit_line2(font: Font, line: String, room: float) -> String:
 	return "   ".join(bits)
 
 
-## "DECK 2 of 3", or "SEEING DECK 1 (below)" while peeking; "" on one deck.
+## "DECK +1", or "SHOWING CREW DECK (below)" while peeking; "" on one deck.
 func deck_words() -> String:
 	var m := _my_deck()
 	if m == -999:
@@ -184,8 +184,8 @@ func deck_words() -> String:
 		return ""
 	var pk := _peek()
 	if pk != -999:
-		return "SHOWING DECK %d (%s)" % [pk - r.x + 1, "above" if pk > m else "below"]
-	return "DECK %d of %d" % [m - r.x + 1, r.y - r.x + 1]
+		return "SHOWING %s (%s)" % [DesignLib.deck_name(pk), "above" if pk > m else "below"]
+	return DesignLib.deck_name(m)
 
 
 func _draw() -> void:
@@ -194,7 +194,7 @@ func _draw() -> void:
 	var font := ThemeDB.fallback_font
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE * _scale)
 	draw_rect(Rect2(Vector2.ZERO, _base), Color(0.02, 0.03, 0.06, 0.78))
-	var title_col := Clarity.TARGET if show_target else (Clarity.ink(Clarity.glow(_ship.team)) if _ship != null else Color("4fc3f7"))
+	var title_col := Clarity.TARGET if show_target else (Clarity.ink(Clarity.ship_glow(_ship)) if _ship != null else Color("4fc3f7"))
 	var title: String = (Clarity.target_word(_ship) + "  " + Sides.titled(_ship)) if show_target else "YOUR SHIP  " + _ship.display_name()
 	# Boarding (capture review r1): the ship you walk is someone else's until
 	# it is taken. Say whose (clarity's words), in their colour, with a
@@ -234,7 +234,7 @@ func _draw() -> void:
 		line2 = "%s DOWN" % src.to_upper()   # the one thing worth saying unasked
 	if _dk_line2 and dk != "":
 		# The deck stands on this line too: say less, never one over the other
-		# ("Reactor OK" lay on "DECK 1 of 2", builder's find 23 Dec).
+		# ("Reactor OK" lay on the deck, builder's find 23 Dec).
 		line2 = fit_line2(font, line2, _base.x - 20.0 - 14.0 - font.get_string_size(dk, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x)
 	draw_string(font, Vector2(10, 38), line2, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.85, 0.85, 0.9))
 	# The ship bar says SHIP AIR already; the card says it only without a bar

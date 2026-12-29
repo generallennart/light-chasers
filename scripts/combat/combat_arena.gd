@@ -1311,12 +1311,16 @@ func rock_gone(i: int) -> void:
 func rocks_near(pos: Vector3, sys := -1) -> Array:
 	if galaxy == null:
 		var left: Array = rocks if _rocks_left.is_empty() else _rocks_left
+		if not find_bodies.is_empty():
+			left = left + FindBody.near(self, pos, sys)
 		return left if scraps.is_empty() else left + Scrap.near(self, pos, sys)
 	# Space-local: a position names no system once systems are stacked, so
 	# callers pass their ship's system (sys < 0 falls back to system_of).
 	if sys < 0:
 		sys = galaxy.system_of(pos)
 	var extra: Array = [] if scraps.is_empty() else Scrap.near(self, pos, sys)
+	if not find_bodies.is_empty():
+		extra.append_array(FindBody.near(self, pos, sys))
 	if not ground_works.is_empty():
 		extra.append_array(PostGround.near(self, pos, sys))
 	if galaxy.phenomena:
@@ -1700,7 +1704,7 @@ func _guard_hud_audit(fails: Array) -> void:
 		fails.append("lost air: the plate's words")
 	own.breaches = keep_holes
 	own.air = keep_air
-	# Tab on foot: the numbers give way to "DECK 1 of 2" on the same line.
+	# Tab on foot: the numbers give way to the deck's name on the same line.
 	var Card := preload("res://scripts/combat/ship_panel.gd")
 	var full := "Hull 100 %   Gun power 80 %   Reactor OK"
 	if Card.fit_line2(ThemeDB.fallback_font, full, 900.0) != full or Card.fit_line2(ThemeDB.fallback_font, full, 160.0).contains("Reactor") \
@@ -1930,6 +1934,7 @@ func _ship_blows(s: Node) -> void:
 
 
 var scraps: Array = []   # every peer: the pieces adrift (Scrap)
+var find_bodies: Array = []   # every peer: the broken ships among the finds (FindBody)
 
 
 @rpc("authority", "call_local", "reliable")
@@ -1946,6 +1951,8 @@ func ask_scraps() -> void:
 	if multiplayer.is_server():
 		for d in Scrap.about(self):
 			_scrap_apart.rpc_id(_sender(), d)
+		if economy:
+			economy.tell_finds(_sender())
 
 
 ## The death of a ship that stays as a wreck: a burst at each lost cockpit and
@@ -5527,6 +5534,11 @@ func _collide_rocks(s: Node) -> void:
 		return
 	for rk in rocks_near(s.global_position, int(s.system)):
 		var away: Vector3 = s.global_position - rk[0]
+		if rk.size() == 2 and away.length() < rk[1] + s.radius + 6.0:   # 6: a rack's corners
+			var find := FindBody.of(self, rk)
+			if not find.is_empty():
+				FindBody.meet(self, s, rk, find)
+				continue
 		var reach: float = rk[1] + s.radius * 0.7
 		var d := away.length()
 		if d >= reach or d < 0.01:
@@ -5691,7 +5703,7 @@ func _nearest_enemy(team: int, pos: Vector3, sys: int = -1) -> int:
 	for s in ships_in(sys):
 		var id: int = s.ship_id
 		if s.team != team and s.alive and not Cloak.hides(s, team):
-			var d: float = s.global_position.distance_squared_to(pos) + (1e12 if Sides.is_trader(s) else 0.0)   # any foe before a trader
+			var d: float = s.global_position.distance_squared_to(pos) + (1e12 if Sides.harmless(s) else 0.0)   # any foe before a trader
 			if d < best_d:
 				best_d = d
 				best = id
@@ -8521,7 +8533,7 @@ func _crew_test_take_wreck(fails: Array, w: Node) -> void:
 		var at: Vector3 = Interior.tile_center(tl)
 		var job: Array = overlay.wreck_job(w, at)
 		var off: bool = tl.y != w.cells[brain].y
-		if Interior.in_reach(w, at, brain) != job.is_empty() or (not job.is_empty() and (job[0] != brain or ("deck" in job[1]) != off)) or ("deck" in Hulk.take_line(w, mine, at)) != off:
+		if Interior.in_reach(w, at, brain) != job.is_empty() or (not job.is_empty() and (job[0] != brain or ("DECK" in job[1]) != off)) or ("DECK" in Hulk.take_line(w, mine, at)) != off:
 			fails.append("wreck take: from %s the way to the cockpit reads %s, '%s'" % [tl, job, Hulk.take_line(w, mine, at)])
 			break
 	# R beside it mends the cockpit, not whatever is worse next to it.

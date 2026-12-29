@@ -57,6 +57,8 @@ func _host() -> void:
 	if arena.crew[foe].team == s.team:
 		await _end("the client is on the host's team")
 		return
+	if arena.economy:
+		arena.economy.spawn_find({"kind": "derelict", "tier": 2, "seed": 7, "sys": -1, "pos": Vector3(0, 3000, 0)})
 	# Only the take is tested: the host's own player is dead and waits.
 	arena._kill(1, "shot:%d" % foe)
 	arena._sync_crew.rpc(arena.crew)
@@ -438,6 +440,19 @@ func _client() -> void:
 		await _end("a late joiner is not told of the pieces")
 		return
 	var late := await _off_least()
+	if arena.economy:   # a broken ship among the finds is solid, so whoever joins late must have it
+		if not await _until(func(): return arena.find_bodies.size() == 2, 3.0):
+			await _end("the broken ship the host laid out is not here (%d halves)" % arena.find_bodies.size())
+			return
+		var wid: int = arena.find_bodies[0].wid
+		var there: Vector3 = arena.find_bodies[0].world[0][0]
+		arena.economy.view.wreck_removed(wid)
+		await _wait(0.5)
+		arena.ask_scraps.rpc_id(1)
+		if not await _until(func(): return arena.find_bodies.size() == 2, 3.0) or (arena.find_bodies[0].world[0][0] as Vector3).distance_to(there) > 0.1:
+			await _end("a late joiner is not told of the broken ship")
+			return
+		print("CAPTURE a late joiner is told of the broken ship")
 	print("CAPTURE pieces: %.2f m from where the host has them, told late %.2f m" % [off, late])
 	if off > 1.0 or late > 1.0:
 		await _end("the pieces are elsewhere than on the host")

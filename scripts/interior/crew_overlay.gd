@@ -1040,7 +1040,7 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, lo
 			deck = my_deck
 			word = Keybinds.fmt("EXTINGUISHER: press {use}") if Interior.in_reach(s, here, cab) else "EXTINGUISHER: take it first"
 	if deck != my_deck:
-		word = "%s: deck %d, %s" % ["TO THE " + SeatSwap.place(s, "helm") if kind == "COCKPIT" else "TO " + SeatSwap.place(s, s.seat_of[pick]) + (", it reaches them" if raid else "") if kind == "GUN" else "%s · %s" % ["MEND" if kind == "BROKEN" and s.hp[pick] > 0.0 else kind, room_name], deck - Interior.deck_range(s).x + 1, "up" if deck > my_deck else "down"]
+		word = "%s: %s, %s" % ["TO THE " + SeatSwap.place(s, "helm") if kind == "COCKPIT" else "TO " + SeatSwap.place(s, s.seat_of[pick]) + (", it reaches them" if raid else "") if kind == "GUN" else "%s · %s" % ["MEND" if kind == "BROKEN" and s.hp[pick] > 0.0 else kind, room_name], DesignLib.deck_name(deck), "up" if deck > my_deck else "down"]
 	job_said = word
 	if kind == "COCKPIT" and controller.walk_hud != null and controller.walk_hud.nobody and controller.walk_hud.nearer == 0 and deck == my_deck:
 		word = ""   # the plate says it, the arrow only shows the way (vision, 24 Dec)
@@ -1101,9 +1101,9 @@ var arrows_drawn := 0   # guard: arrows on the screen, not only meant
 var job_said := ""   # guard: the arrow's words, "" without one
 
 
-## ": deck 2, up"
+## ": DECK +1, up"
 func _stairs(s: Node, deck: int) -> String:
-	return ": deck %d, %s" % [deck - Interior.deck_range(s).x + 1, "up" if deck > Interior.tile_of(controller._walk_pos).y else "down"]
+	return ": %s, %s" % [DesignLib.deck_name(deck), "up" if deck > Interior.tile_of(controller._walk_pos).y else "down"]
 
 
 ## The nearest ladder on your deck that leads toward `deck`, null on it.
@@ -1209,7 +1209,7 @@ func _drone_arrow(s: Node, cam: Camera3D) -> void:
 	if on.is_empty():
 		return
 	var deck: int = Interior.tile_of(here).y
-	drone_said = one[1] if t.y == deck else "%s: deck %d, %s" % [one[1], t.y - Interior.deck_range(s).x + 1, "up" if t.y > deck else "down"]
+	drone_said = one[1] if t.y == deck else "%s: %s, %s" % [one[1], DesignLib.deck_name(t.y), "up" if t.y > deck else "down"]
 	_arrow_to(s, cam, on[0], drone_said, 0.5 + 0.5 * sin(_t * 5.0), _ladder_to(s, t.y), true, t)
 
 

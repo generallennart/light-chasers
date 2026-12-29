@@ -811,11 +811,15 @@ static func _shift() -> int:
 	return dev_team_shift
 
 static func hull(team: int) -> Color:
+	if team == Finds.TEAM:
+		team = -1   # nobody's, no pirate
 	if team >= 4:
 		return NPC_HULL
 	return TEAM_HULL[posmod(team + _shift(), 4)] if team >= 0 else Color("6b7280")
 
 static func glow(team: int) -> Color:
+	if team == Finds.TEAM:
+		team = -1
 	if team == Sides.TRADER:
 		return TRADER_GLOW
 	if team >= 4:
@@ -852,9 +856,9 @@ static func _is_team(col: Color) -> bool:
 	return full.is_equal_approx(NPC_GLOW) or full.is_equal_approx(TRADER_GLOW) or TEAM_GLOW.any(func(c: Color) -> bool: return full.is_equal_approx(c))
 
 
-## A ship's colour: its team's, grey once that team is out and nobody flies it.
+## A ship's colour: its team's, grey where nobody owns it.
 static func ship_glow(s: Node) -> Color:
-	return glow(-1) if s.has_method("left_behind") and s.left_behind() else glow(s.team)
+	return glow(-1) if Sides.is_free(s) else glow(s.team)
 
 
 static var view := View.AUTO
@@ -1167,6 +1171,8 @@ static func panel_env(world: World3D) -> Environment:
 ## What a locked ship is called before its name: a wreck is no target
 ## (vision 23 Dec). WRECK = can be taken, SCRAP = only its material.
 static func target_word(s: Node) -> String:
+	if Sides.is_free(s):
+		return "ABANDONED"
 	if s == null or s.get("_hulk") == null:
 		return "TARGET"
 	if FieldPost.is_post(s):

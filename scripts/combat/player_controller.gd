@@ -794,7 +794,7 @@ func _lock_target() -> void:
 		var s = arena.ships[id]
 		if Hulk.boardable(s, me.team) and s.visible and Clarity.here(s) and not _own_wreck_waits(arena.ships[on_ship], s):
 			var d: float = (s.global_position - _camera.global_position).normalized().dot(fwd)
-			if Sides.is_trader(s):
+			if Sides.harmless(s):
 				d = minf(d, 0.94 + (d - 0.94) * 0.01)   # only with no foe near the cross
 			if d > best_dot:
 				best_dot = d
@@ -816,7 +816,7 @@ func nearest_lockable() -> int:
 	for id in arena.ships:
 		var s = arena.ships[id]
 		if Hulk.boardable(s, me.team) and s.visible and Clarity.here(s) and not _own_wreck_waits(from, s):
-			var d: float = s.global_position.distance_squared_to(from.global_position) + (1e12 if Sides.is_trader(s) else 0.0)
+			var d: float = s.global_position.distance_squared_to(from.global_position) + (1e12 if Sides.harmless(s) else 0.0)
 			if d < best_d:
 				best_d = d
 				best = id
@@ -4034,14 +4034,13 @@ func _walk_hud(ship: Node, target: int) -> String:
 			if ask_row != "":
 				lines.append(ask_row)
 	# At a ladder: one row naming where each key takes you (G split F from
-	# the ladders; vision: "[SPACE] up to DECK 3   [C] down to DECK 1").
+	# the ladders; vision: "[SPACE] up to DECK +1   [C] down to DECK -1").
 	var lt := Interior.tile_of(_walk_pos)
-	var dr: Vector2i = Interior.deck_range(ship)
 	var lad := []
 	if Interior.has_ladder(ship, lt, 1):
-		lad.append(["{ladder_up}", "up to DECK %d" % (lt.y + 1 - dr.x + 1)])
+		lad.append(["{ladder_up}", "up to " + DesignLib.deck_name(lt.y + 1)])
 	if Interior.has_ladder(ship, lt, -1):
-		lad.append(["{ladder_down}", "down to DECK %d" % (lt.y - 1 - dr.x + 1)])
+		lad.append(["{ladder_down}", "down to " + DesignLib.deck_name(lt.y - 1)])
 	if not lad.is_empty():
 		var row: String = lad[0][0] + ": " + lad[0][1]
 		if lad.size() > 1:
@@ -6200,7 +6199,7 @@ func _pilot_pick(ship: Node, front_only := false) -> int:
 		var score: float = -ang - to.length() / 100.0
 		if not s.alive:
 			score -= WRECK_PICK   # a wreck never takes the lock from a living enemy nearby
-		elif Sides.is_trader(s):
+		elif Sides.harmless(s):
 			score -= Sides.TRADER_PICK   # nor does a trader
 		if score > best_score:
 			best_score = score

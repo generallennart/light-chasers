@@ -2300,6 +2300,7 @@ static func _cruise_avoid(s: Node, arena: Node, coasting := false) -> void:
 	spd = _goal_brake(s, arena, dir, spd)
 	var near := []          # [sideways offset, room it needs] of every rock ahead
 	var first := INF        # m to the nearest one in the way
+	var what := "an asteroid"
 	for rk in arena.rocks_near(s.global_position, int(s.system)):
 		var rel: Vector3 = rk[0] - s.global_position
 		var ahead: float = rel.dot(dir)
@@ -2309,10 +2310,10 @@ static func _cruise_avoid(s: Node, arena: Node, coasting := false) -> void:
 		var clear: float = rk[1] + s.radius + 6.0
 		if side.length() < clear + CRUISE_DODGE_FAR:
 			near.append([side, clear])
-		if side.length() < clear:
-			first = minf(first, maxf(ahead - rk[1] - s.radius, 1.0))
+		if side.length() < clear and maxf(ahead - rk[1] - s.radius, 1.0) < first:
+			first = maxf(ahead - rk[1] - s.radius, 1.0)
+			what = FindBody.word(arena, rk)
 	var pace := 0.0   # what a ship in the way makes along our line
-	var what := "an asteroid"
 	if not arena.seat_taken(s.ship_id, "helm") and not "--old-ships-ahead" in OS.get_cmdline_user_args():
 		for q in _ships_ahead(s, arena):
 			near.append([q[0], q[1]])

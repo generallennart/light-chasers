@@ -71,7 +71,7 @@ static func state(arena: Node, s: Node) -> Array:
 		var runs := served(arena.economy, s)
 		return ["dock_fight", "mending" if runs[0] else "arming" if runs[2] else ""]
 	var on := foe(arena, s)
-	if on != null:
+	if on != null and ShipSystems.fight_foe(s, on):   # a free ship or a trader aimed at is no fight (vision, 29 Dec)
 		return ["fight", on.ship_id]
 	if s.last_hit > Defs.game_time() - HIT or boarded(arena, s):
 		return ["fight", 0]

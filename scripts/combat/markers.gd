@@ -151,7 +151,7 @@ func _draw() -> void:
 			continue
 		if id != locked and s.design.get("base", false) and Clarity.named_by_core(s):
 			continue   # the mark of the Core in its vault names the place
-		var label := "%s · %s%s" % [s.mark_name(), Clarity.metres(shown), CloakWords.plate(s)]
+		var label := "%s · %s%s" % [Sides.mark(s), Clarity.metres(shown), CloakWords.plate(s)]
 		if off_pack:
 			label = ShipPack.plate(off_pack, arena.ships)
 		if Engine.get_process_frames() - controller.eva_frame <= 2 and s == Clarity.my_ship(arena, controller.my()):
@@ -168,7 +168,7 @@ func _draw() -> void:
 			continue   # you touch it: nothing to fly to
 		if not off_pack and id != locked and not _off_screen(cam, s.global_position):
 			Clarity.name_said(s.mark_name(), s.global_position)
-		_mark(cam, s.global_position, col, label, _half(cam, s, dist), id == locked, font, false, s.team == my_team, Clarity.strength(s), s.team, s if NearEnd.weak(s) else null)
+		_mark(cam, s.global_position, col, label, _half(cam, s, dist), id == locked, font, false, s.team == my_team, -1.0 if Sides.is_free(s) else Clarity.strength(s), Finds.TEAM if Sides.is_free(s) else s.team, s if NearEnd.weak(s) else null)
 
 	# Where your team saw a cloaked ship last (the split view draws its own).
 	if my_team >= 0:
@@ -604,7 +604,7 @@ func _mark(cam: Camera3D, world: Vector3, col: Color, label: String, r: float, l
 		var dia := PackedVector2Array([p + Vector2(0, -r), p + Vector2(r, 0), p + Vector2(0, r), p + Vector2(-r, 0), p + Vector2(0, -r)])
 		draw_polyline(dia, dark, 4.5)
 		draw_polyline(dia, col, 2.0)
-	elif team == Sides.TRADER and not locked:
+	elif team in [Sides.TRADER, Finds.TEAM] and not locked:
 		pass   # no threat, no corners
 	elif friendly and not locked:
 		pass   # round corners, once its name has a place: the two never come alone

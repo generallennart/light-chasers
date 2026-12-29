@@ -2,7 +2,7 @@ extends Node
 ## Dev: play the game by hand from a shell, for cold runs (--drive=DIR).
 ## Write lines into DIR/cmd; when they are done DIR/shot.png is new and
 ## DIR/done holds how many batches ran. Lines:
-##   move X Y | click X Y | right X Y | double X Y | drag X Y X2 Y2
+##   move X Y | click X Y | right X Y | double X Y | drag X Y X2 Y2 | press X Y | release X Y
 ##   wheel X Y N (up > 0) | key NAME (Ctrl+Z, Escape, T) | hold NAME SECONDS
 ##   down NAME | up NAME (held over several shots) | type TEXT | wait SECONDS
 ##   board SHIP SEAT (of your team, at once; SEAT crew = on foot)
@@ -121,6 +121,8 @@ func _key(name: String, down: bool) -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
 
+
+var _spot := Vector3.ZERO   # what `see` or `give` last looked at
 
 func _arena() -> Node:
 	return get_tree().root.find_children("*", "", true, false).filter(func(q): return q.get("match_rules") != null and q.has_method("request_seat"))[0]
@@ -552,6 +554,8 @@ func _do(line: String) -> void:
 					to = s.global_position * 2.0 - _spot
 				elif w[1] == "base":
 					to = ctl.arena.match_rules.home_base(s.team).global_position
+				elif w[1] == "find":   # what `give` put there last
+					to = _spot
 				else:
 					var q: PackedFloat64Array = w[1].split_floats(",")
 					to = Vector3(q[0], q[1], q[2])
@@ -854,11 +858,40 @@ func _do(line: String) -> void:
 					if (q.alive or Hulk.is_wreck(q)) and (w[1] == "nest" and str(q.design.get("name", "")).to_lower().contains("nest") or w[1] == "post" and FieldPost.is_post(q) or w[1] == str(q.design.get("name", "")).to_lower()):
 						at = q.global_position
 						me.system = q.system
+			if w[1] == "find":   # see find M TURN YAW KIND: the nearest such find of the map
+				for sy in a.galaxy.system_count():
+					for f in a.galaxy.system(sy).get("finds", []):
+						if f.kind == w[5]:
+							at = a.galaxy.to_world(sy, f.pos)
+							me.system = sy
+				print("[drive] find ", w[5], " ", at, " in ", me.system)
 			var way := Vector3(0, 0.12, 1).normalized().rotated(Vector3.UP, deg_to_rad(n.call(3)))
 			me.global_position = at + way * n.call(2)
 			me.global_basis = Basis.looking_at(-way, Vector3.UP).rotated(Vector3.UP, deg_to_rad(n.call(4) if w.size() > 4 else 0.0))
 			me.velocity = Vector3.ZERO
+			_spot = at
 			print("[drive] see ", w[1], " ", at)
+		"claim":   # somebody of my team has sat down in the abandoned ship
+			for q in _arena().ships.values():
+				if q.team == Finds.TEAM:
+					_arena().economy.finds.claim(q, int(_who(_arena(), "me").team))
+		"give":   # give KIND METRES SIDE [TIER] [SEED]: a find so far before my nose
+			var a := _arena()
+			var me := _who(a, "me")
+			var at: Vector3 = me.global_position + me.global_basis * Vector3(n.call(3), 0, -n.call(2))
+			_spot = at
+			print("[drive] give ", a.economy.spawn_find({"kind": w[1], "tier": int(n.call(4)) if w.size() > 4 else 1, "pos": at, "sys": int(me.system), "seed": int(n.call(5)) if w.size() > 5 else 7}))
+		"rack":   # rack METRES: my ship so far before the rack of a cache the map has, nose to it (the goods are out)
+			var a := _arena()
+			var me := _who(a, "me")
+			for i: int in a.rock_info.size():
+				if a.rock_info[i].get("rock_kind", "") == "rack":
+					_spot = a.rocks[i][0]
+					a.galaxy.place(me, int(a.rock_info[i].system), _spot + Vector3(0, 0, n.call(1)))
+					me.global_basis = Basis.IDENTITY
+					me.velocity = Vector3.ZERO
+					break
+			print("[drive] rack ", _spot)
 		"yaw":   # my ship turns by so many degrees
 			_who(_arena(), "me").rotate_y(deg_to_rad(n.call(1)))
 			_who(_arena(), "me").velocity = Vector3.ZERO
@@ -1055,6 +1088,7 @@ func _do(line: String) -> void:
 				var at: Vector3 = a.avatar_pos[1][1] if a.avatar_pos.has(1) else Vector3.ZERO
 				var t: Vector3i = ShipInterior.tile_of(at)
 				print("[drive] where ", at, " tile ", t, " of ", s.display_name())
+				print("[drive]   ladders up at ", ShipInterior.tiles(s).keys().filter(func(q): return ShipInterior.has_ladder(s, q, 1)))
 				for d: Vector3i in [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 0, 1), Vector3i(0, 0, -1)]:
 					print("[drive]   ", d, " ", ShipInterior.room_here(s, ShipInterior.tile_center(t + d)), " walkable ", ShipInterior.walkable(s, t + d), " connected ", ShipInterior.connected(s, t, t + d), " shut ", ShipInterior.door_blocks(s, t, t + d))
 		"speed": Engine.time_scale = n.call(1)
@@ -1100,6 +1134,8 @@ func _do(line: String) -> void:
 					if w[0] == "double":
 						await _mouse(at, b, true, true)
 						await _mouse(at, b, false)
+				"press": await _mouse(at, MOUSE_BUTTON_LEFT, true)
+				"release": await _mouse(at, MOUSE_BUTTON_LEFT, false)
 				"drag":
 					var to := Vector2(n.call(3), n.call(4))
 					await _mouse(at, MOUSE_BUTTON_LEFT, true)

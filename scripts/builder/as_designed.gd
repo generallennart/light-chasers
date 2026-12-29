@@ -5,7 +5,7 @@ class_name AsDesigned
 ## change made new is a tip. "from" in a design = the ship of ours it began as.
 
 const WORDS := {"thrust_back": "no reverse", "thrust_side": "no sidestep", "slow": "slow", "no_medbay": "no medbay",
-	"no_pilot_gun": "no gun for the pilot", "exposed": "a bare power core", "open_line": "no armour before the cockpit",
+	"no_pilot_gun": "no gun for the pilot",  "pilot_scatter": "pilot guns that scatter far out", "exposed": "a bare power core", "open_line": "no armour before the cockpit",
 	"ram_reach": "a ram breaks through the bow", "base": "it can't move"}
 
 static var _had := {}   # ship -> [[kind, parts named], ...]
