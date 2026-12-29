@@ -1782,7 +1782,7 @@ func _nearly_dry(full: PackedFloat32Array, cockpit: int) -> String:
 
 
 func _cloaked() -> String:
-	var at: Vector3 = _me.global_position
+	var at: Vector3 = _me.global_position + Vector3(0, 6000, 0)   # out of the Outpost's guns: a hit ends a cloak
 	var foe: Node = await _foe("Ranger", at + Vector3(0, 0, -500))
 	foe.types[foe.types.find("control")] = "cloak"
 	var way := [Basis.IDENTITY]
