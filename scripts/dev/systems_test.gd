@@ -1137,6 +1137,14 @@ func _first_match() -> void:
 			if box.intersects(Rect2(582, 382, 36, 36)) or (box.get_center() - Vector2(600, 400)).dot(dir) > 0.0:
 				on_it.append([k, w])
 	_check(on_it.is_empty(), "a lesson's edge arrow never lies on its own words: %s" % [on_it])
+	# A lesson's ship made from a real one lacks what would spoil the lesson, also
+	# when that ship is drawn anew (29 Dec: DISRUPT's gunner had a heavy laser).
+	for lesson_ship: Array in [["DISRUPT", load("res://scripts/tutorial/drill_disrupt.gd").ionizer(), "gun1", ["ion"]], ["GETTING ACROSS", load("res://scripts/tutorial/drill_pod.gd").wasp(), "gun1", ["laser_m"]]]:
+		var plan: Dictionary = DesignLib.normalize(lesson_ship[1])
+		var ship: Node = _spawn_design(0, str(lesson_ship[0]), plan, Vector3(0, 900, 0), 0.0)
+		await _frames(1)
+		var has: Array = range(ship.types.size()).filter(func(k): return ship.seat_of[k] == lesson_ship[2] and Defs.MODULES.get(ship.types[k], {}).has("weapon")).map(func(k): return ship.types[k])
+		_check(has == lesson_ship[3], "%s: at %s stands only what the lesson needs: %s" % [lesson_ship[0], lesson_ship[2], has])
 	# QA's round with a clock (29 Dec): the load buys the fighter, nobody is told
 	# there that the team is too small, and a goal's page is short.
 	var price: Dictionary = EconDefs.design_cost(DesignLib.flying(DesignLib.get_design(drill.FIGHTER)))
