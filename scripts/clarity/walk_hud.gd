@@ -1158,6 +1158,8 @@ func _air_plate(vs: Vector2, seated: bool) -> void:
 				no_way = true
 				air_small = _t - _cut_from > AIR_BIG
 				act = ["", "" if air_small else NO_WAY]
+				if air_small and seated and ends <= 0.0 and controller.life_left < INF:   # the big plate had your health: the line says how long (vision, 29 Dec)
+					words = LAST % maxi(1, floori(controller.life_left))
 				air_drawn = [words, act, _small_plate(vs, words, true) if air_small else _big_plate(vs, words, _big_top(), act, left, true), -1.0 if air_small else left]
 				return
 			going_round = not seated
@@ -1186,7 +1188,7 @@ func _air_plate(vs: Vector2, seated: bool) -> void:
 	# long you last (vision, 24 Dec). Under GET_OUT s the way out has it.
 	if seated and controller.ship_first:
 		air_small = true
-		words = ("FIRE HERE" if _burns else "NO AIR HERE") + ": you last %d s" % maxi(1, floori(controller.life_left))
+		words = ("FIRE HERE: you last %d s" if _burns else LAST) % maxi(1, floori(controller.life_left))
 		air_drawn = [words, ["", ""], _small_plate(vs, words), -1.0]
 		return
 	if seated and NearEnd.ordering and not controller.way_out_first:
@@ -1202,6 +1204,7 @@ func _air_plate(vs: Vector2, seated: bool) -> void:
 
 const NO_WAY := "cut off, no way out: you will respawn"
 var going_round := false   # on foot: the plate sends you round outside, the arrow leads there
+const LAST := "NO AIR HERE: you last %d s"
 const AIR_BIG := 3.0    # s the plate stands big, then it is one line: it lay on the target for half a minute (vision, 29 Dec)
 const AIR_LAST := 10.0  # s before the end it is big again
 var no_way := false   # no air, no way out: the weapon bar speaks of no staying

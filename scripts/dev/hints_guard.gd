@@ -3159,12 +3159,15 @@ func _room_view() -> String:
 	var out := ""
 	var side := Basis(Vector3.UP, 1.4)
 	for c: Array in [["ahead", Basis.IDENTITY, Vector3(0, 0, -150)], ["behind", Basis.IDENTITY, Vector3(20, 30, 130)], ["climbs", Basis(Vector3.RIGHT, 1.0), Vector3(0, 0, -160)],
-			["far", Basis.IDENTITY, Vector3(0, 0, -420)], ["far_climbs", Basis(Vector3.RIGHT, 0.9), Vector3(0, 0, -420)], ["far_banks", side * Basis(Vector3.BACK, 1.2), Vector3(0, -120, -400)], ["far_under", Basis.IDENTITY, Vector3(60, -330, -200)], ["near", Basis.IDENTITY, Vector3(0, 0, -105)]]:
+			["far", Basis.IDENTITY, Vector3(0, 0, -420)], ["far_climbs", Basis(Vector3.RIGHT, 0.9), Vector3(0, 0, -420)], ["far_banks", side * Basis(Vector3.BACK, 1.2), Vector3(0, -120, -400)], ["far_under", Basis.IDENTITY, Vector3(60, -330, -200)], ["near", Basis.IDENTITY, Vector3(0, 0, -105)],
+			["out_140", Basis.IDENTITY, Vector3(0, 0, -140)], ["out_175", Basis.IDENTITY, Vector3(0, 0, -175)], ["out_200", Basis.IDENTITY, Vector3(0, 0, -200)], ["out_230", side, Vector3(0, 20, -230)], ["out_260", Basis.IDENTITY, Vector3(0, 0, -260)]]:   # she backs off: both ships whole (film, 29 Dec)
 		pose.turn = c[1]
 		pose.at = c[2]
 		await _wait(4.5)
 		await _snap("room_" + c[0])
-		out = _room_shows(foe, c[0]) if out == "" else out
+		var shows := _room_shows(foe, c[0])
+		print("[room] %s: pair %s, '%s'" % [c[0], v.pair, shows])
+		out = shows if out == "" else out
 		if out == "" and (get_viewport().get_visible_rect().size * 0.5 + v.cross).distance_to(get_viewport().get_camera_3d().unproject_position(foe.global_position)) > 8.0:
 			out = "%s: my hand is still, and the cross at %s is not on the enemy" % [c[0], v.cross]
 	# He flies round me, closer than a turn of the whole view can keep up with.
@@ -8848,6 +8851,8 @@ func _shot_off() -> String:
 			await _wait(2.5)
 			await _snap("cut_no_air_no_way_line", true)
 			print("[cut] later: air %s, small %s" % [hud.air_drawn, hud.air_small])
+			if not "you last" in str(hud.air_drawn[0]):
+				out = "no air and no way: the line does not say how long you last: %s" % [hud.air_drawn]
 			if not hud.air_small or hud.air_drawn[2].size.y > 30.0 or hud.air_drawn[2].end.y > 300.0:
 				out = "no air and no way: after 3 s the plate still stands big: %s" % [hud.air_drawn]
 	# Up: the arrow to the hole, then outside the way in, never back into the same room.
