@@ -12310,6 +12310,9 @@ func scene_lastwarn() -> void:
 	get_tree().physics_frame.connect(func() -> void:
 		if not is_instance_valid(s) or not s.alive:
 			return
+		for q in arena.crew:   # nobody of us dies of it
+			if arena.crew[q].team == s.team:
+				arena.crew[q]["hp"] = Defs.CREW_HP
 		for i in s.hp.size():
 			if not s.part_gone(i):
 				s.hp[i] = s.max_hp[i] * (st.f if i == part else 1.0)
@@ -12360,39 +12363,301 @@ func scene_lastwarn() -> void:
 	put.call(950, "Ben", "helm")
 	put.call(951, "Cem", seats[-1])
 	arena._sync_crew.rpc(arena.crew)
-	qa("lastwarn", {"part": s.types[part], "kind": kind, "me": mine, "cem": seats[-1], "people": NearEnd.people(arena, s).size()})
+	qa("lastwarn", {"part": s.types[part], "kind": kind, "me": mine, "cem": seats[-1], "people": (load("res://scripts/clarity/near_end.gd") as GDScript).call("people", arena, s).size()})
 	await run.call("whole", 1.0, 1.0, 4.0, [])
-	await run.call("three", 0.85, 0.55, 15.0, [6.0, 13.0])
-	st.f = 0.5
-	put.call(951, "Cem", "")
-	await run.call("cem_mends", 0.5, 0.75, 12.0, [2.0, 7.0])
-	await run.call("healed", 1.0, 1.0, 5.0, [])
-	put.call(951, "Cem", seats[-1])
-	await run.call("three_red", 0.35, 0.2, 8.0, [6.0])
-	put.call(951, "Cem", "")
-	await run.call("cem_mends_red", 0.2, 0.45, 12.0, [3.0, 9.0])
-	await run.call("healed", 1.0, 1.0, 5.0, [])
-	arena.crew.erase(951)
-	arena.avatar_pos.erase(951)
-	await run.call("two", 0.85, 0.5, 15.0, [6.0, 13.0])
-	await run.call("healed", 1.0, 1.0, 5.0, [])
-	put.call(951, "Cem", seats[-1])
-	# On foot: the fire in the reactor's room goes first.
-	st.f = 0.7
-	await run.call("up", 0.7, 0.7, 3.0, [])
-	await tap(Keybinds.key("man"))
-	await run.call("foot_no_fire", 0.7, 0.7, 4.0, [2.0])
-	var burn := Vector3i(s.cells[part])
-	for t: Vector3i in s.cells_of(part):
-		if Interior.walkable(s, t):
-			burn = t
-	var fire := func() -> void: s.fires = {burn: 1.0}
-	get_tree().physics_frame.connect(fire)
-	await run.call("foot_fire", 0.7, 0.65, 6.0, [3.0])
-	var p := path_to(s, my_tile(), stand)
-	await walk_to(p[maxi(0, p.size() - 3)] if p.size() > 0 else stand, 20.0, "fire")
-	await run.call("foot_fire_near", 0.65, 0.65, 4.0, [2.0])
-	get_tree().physics_frame.disconnect(fire)
-	s.fires = {}
-	await run.call("foot_fire_out", 0.65, 0.65, 5.0, [3.0])
+	var legs := _qa_opt("legs", "three,two,foot")
+	var p := []
+	if "three" in legs:
+		await run.call("three", 0.85, 0.55, 15.0, [6.0, 13.0])
+		st.f = 0.5
+		put.call(951, "Cem", "")
+		await run.call("cem_mends", 0.5, 0.75, 12.0, [2.0, 7.0])
+		await run.call("healed", 1.0, 1.0, 5.0, [])
+		put.call(951, "Cem", seats[-1])
+		await run.call("three_red", 0.35, 0.2, 8.0, [6.0])
+		put.call(951, "Cem", "")
+		await run.call("cem_mends_red", 0.2, 0.45, 12.0, [3.0, 9.0])
+		await run.call("healed", 1.0, 1.0, 5.0, [])
+	if "two" in legs:
+		arena.crew.erase(951)
+		arena.avatar_pos.erase(951)
+		await run.call("two", 0.85, 0.5, 15.0, [6.0, 13.0])
+		await run.call("healed", 1.0, 1.0, 5.0, [])
+	if "foot" in legs:
+		put.call(951, "Cem", seats[-1])
+		# On foot: the fire in the reactor's room goes first.
+		st.f = 0.7
+		await run.call("up", 0.7, 0.7, 3.0, [])
+		await tap(Keybinds.key("man"))
+		await run.call("foot_no_fire", 0.7, 0.7, 4.0, [2.0])
+		var burn := Vector3i(s.cells[part])
+		for t: Vector3i in s.cells_of(part):
+			if Interior.walkable(s, t):
+				burn = t
+		var fire := func() -> void: s.fires = {burn: 1.0}
+		get_tree().physics_frame.connect(fire)
+		await run.call("foot_fire", 0.7, 0.65, 6.0, [3.0])
+		p = path_to(s, my_tile(), stand)
+		await walk_to(p[maxi(0, p.size() - 3)] if p.size() > 0 else stand, 20.0, "fire")
+		await run.call("foot_fire_near", 0.65, 0.65, 4.0, [2.0])
+		get_tree().physics_frame.disconnect(fire)
+		s.fires = {}
+		await run.call("foot_fire_out", 0.65, 0.65, 5.0, [3.0])
 	qa("lastwarn_end", {"alive": s.alive, "path": p.size()})
+
+
+# --- One ship changed at the dock, two people aboard (refit-button, two linked games) ---
+
+var _refit_worst := [0.0, 0.0]   # the longest picture so far, and when
+
+
+func _refit_ship() -> Node:
+	var c: Dictionary = me()
+	var id := int(c.get("ship", 0))
+	return arena.ships.get(id if id != 0 else int(c.get("walk", 0)))
+
+
+func _refit_note(what: String) -> void:
+	var s := _refit_ship()
+	var out := {"at": what, "seat": me().get("seat", ""), "walk": me().get("walk", 0), "worst_ms": roundi(_refit_worst[0] * 1000.0)}
+	if s != null:
+		var t := {}
+		for i in s.types.size():
+			var k: String = s.types[i] + (" (planned)" if s.ghost[i] else "")
+			t[k] = int(t.get(k, 0)) + 1
+		out["class"] = s.design.get("class", "")
+		out["parts"] = s.types.size()
+		out["planned"] = Array(s.ghost).count(true)
+		out["rooms"] = t
+		out["speed"] = snappedf(s.velocity.length(), 0.1)
+	var ec = arena.economy
+	var y: Node = ec.yard_of(int(me().team))
+	out["store"] = ec.team_refined(int(me().team))
+	out["queue"] = ec.view.snap.get("jobs", []).map(func(j): return j.slice(0, 14)).map(func(j): return str(j).left(160))
+	out["notice"] = str(ctl()._notice.text).replace("\n", " / ") if ctl()._notice.modulate.a > 0.1 else ""
+	_refit_worst = [0.0, 0.0]
+	qa("refit", out)
+
+
+## CHANGE MY SHIP by the mouse: [builder] or [] with the reason in the log.
+func _refit_open() -> Node:
+	await tap(KEY_Y)
+	await _wall(1.5)
+	var p := _yard_panel()
+	if p == null:
+		qa("refit", {"no_yard": ctl()._notice.text})
+		return null
+	await shot("refit_%s_yard" % _duo_me)
+	var w: float = p.W
+	await _duo_mouse(p.get_global_transform_with_canvas() * Rect2(w - 282 - p.MINE_W, 10, p.MINE_W - 8, 28).get_center(), MOUSE_BUTTON_LEFT)
+	await _wall(2.5)
+	var mb = arena.get_node_or_null("MatchBuilder")
+	if mb == null or mb.builder == null or not mb.is_open:
+		qa("refit", {"no_builder": MatchBuilder.of(arena).refusal()})
+		return null
+	return mb.builder
+
+
+## A room out with the right button, another of the same size in its place.
+func _refit_swap(b: Node, from: String, to: String) -> bool:
+	for c: Vector3i in b.cells.keys():
+		if b.cells[c][0] == from:
+			b.layer = c.y
+			b._rebuild()
+			await _wall(0.5)
+			await _duo_mouse(_duo_cell(b, [c.x, c.z]), MOUSE_BUTTON_RIGHT)
+			await _wall(0.5)
+			if to != "":
+				await _duo_put(b, to, [[c.x, c.z]])
+			return true
+	qa("refit", {"no_room": from})
+	return false
+
+
+## --qa-scene=refitduo, --qa-duo=owner (hosts, at the helm) and guest. Builder's five
+## points. The ship, the store and where the guest stands are set by the scene; yard,
+## builder, buttons and the flight away and back are the mouse and the keys.
+func scene_refitduo() -> void:
+	_duo_me = _qa_opt("duo", "owner")
+	var own := _duo_me == "owner"
+	get_window().size = Vector2i(1280, 720)
+	var w0 := wall_s()
+	while arena.crew.size() < 2 and wall_s() - w0 < 120.0:
+		await get_tree().process_frame
+	get_tree().process_frame.connect(func() -> void:
+		var d: float = get_process_delta_time()
+		if d > _refit_worst[0]:
+			_refit_worst = [d, now_s()])
+	ctl().said.connect(func(t): qa("said", {"to": _duo_me, "text": str(t).replace("\n", " / ")}))
+	await _wall(4.0)
+	await _duo_meet("here", 200.0)
+	var ec = arena.economy
+	var pal: int = 0
+	var y: Node = ec.yard_of(int(me().team))
+	var stock := func(f: float, v: float) -> void: ec.set_materials(y, {"ferrite": f, "volatiles": v})
+	if own:
+		for q in arena.crew:
+			if q != multiplayer.get_unique_id():
+				pal = q
+		var id: int = arena.spawn_design(int(me().team), "Ranger", y.global_position + Vector3(0, y.radius + 40.0, 0), 0.0, 0, {}, ec.sys_of(y))
+		stock.call(900.0, 300.0)
+		await _wall(1.0)
+		var s: Node = arena.ships[id]
+		arena._put_on_foot(pal, id, Interior.tile_center(Interior.nearest_walkable(s, s.cells[s.types.find("medbay_s")])))
+		arena._put_in_seat(multiplayer.get_unique_id(), id, "helm")
+		arena._sync_crew.rpc(arena.crew)
+	await _duo_meet("aboard")
+	await _wall(3.0)
+	_refit_note("aboard")
+	await shot("refit_%s_aboard" % _duo_me)
+	# 1. The guest stands in the medbay while it becomes a scanner.
+	var b: Node = null
+	if own:
+		b = await _refit_open()
+		if b == null:
+			return
+		await shot("refit_owner_same")
+		await _refit_swap(b, "medbay_s", "scanner")
+		await _wall(1.0)
+		qa("refit", {"button": b.refit_bar.btn.text.strip_edges(), "price": b.refit_bar.price.get_parsed_text(), "words": b.refit_bar.words.text})
+		await shot("refit_owner_change")
+	await _duo_meet("press1", 200.0)
+	_refit_worst = [0.0, 0.0]
+	if own:
+		await _duo_button("FIT IT TO MY SHIP")
+	for k in 12:
+		await _wall(1.0)
+		if k in [1, 3, 5, 8]:
+			await shot("refit_%s_one_%d" % [_duo_me, k])
+	_refit_note("one changed")
+	await _duo_meet("one")
+	# 2. What the store cannot pay: scanner back to a medbay.
+	if own:
+		stock.call(5.0, 5.0)
+		await _wall(1.0)
+		await _refit_swap(b, "scanner", "medbay_s")
+		await _wall(1.0)
+		qa("refit", {"button": b.refit_bar.btn.text.strip_edges(), "price": b.refit_bar.price.get_parsed_text(), "words": b.refit_bar.words.text})
+		await shot("refit_owner_short")
+		await _duo_button("FIT IT TO MY SHIP")
+		await _wall(4.0)
+		qa("refit", {"button": b.refit_bar.btn.text.strip_edges(), "words": b.refit_bar.words.text})
+		_refit_note("two waits")
+		await shot("refit_owner_waits")
+		stock.call(20.0, 5.0)   # a little comes in: is it set aside?
+		await _wall(4.0)
+		qa("refit", {"button": b.refit_bar.btn.text.strip_edges(), "words": b.refit_bar.words.text})
+		_refit_note("two waits, a little came")
+		await _duo_button("CALL IT OFF")
+		await _wall(2.5)
+		_refit_note("two called off")
+		await shot("refit_owner_off")
+		# 3. Order again, fly away, come back.
+		await _duo_button("FIT IT TO MY SHIP")
+		await _wall(3.0)
+		_refit_note("three waits")
+	await _duo_meet("two", 200.0)
+	await shot("refit_%s_two" % _duo_me)
+	if own:
+		await _duo_key(KEY_F10)
+		await _wall(1.0)
+		await _refit_away(y)
+		_refit_note("three away")
+		await shot("refit_owner_away")
+		stock.call(400.0, 200.0)
+		await _wall(5.0)
+		_refit_note("three away, the store is full")
+		await _refit_back(y)
+		await _wall(12.0)
+		_refit_note("three back")
+		await shot("refit_owner_back")
+	await _duo_meet("three", 300.0)
+	_refit_note("after three")
+	# 4 and 5. A bigger change with the guest at the gun; away in the middle of it.
+	if own:
+		stock.call(6000.0, 3000.0)
+		var s: Node = _refit_ship()
+		arena._put_in_seat(pal, s.ship_id, s.seats().filter(func(x): return str(x).begins_with("gun"))[0])
+		arena._sync_crew.rpc(arena.crew)
+		await _wall(2.0)
+	await _duo_meet("gun")
+	await shot("refit_%s_gun" % _duo_me)
+	if own:
+		b = await _refit_open()
+		if b == null:
+			return
+		var top := -99
+		var wide := 0
+		for c: Vector3i in b._owner:
+			if c.y == 0:
+				top = maxi(top, c.z)
+				wide = maxi(wide, c.x)
+		b.layer = 0
+		b._rebuild()
+		await _wall(0.5)
+		var spots := []
+		for z in range(top, top - 9, -1):
+			for x in [wide + 1, -wide - 1]:
+				if b._owner.has(Vector3i(x - signi(x), 0, z)) and not b._owner.has(Vector3i(x, 0, z)):
+					spots.append([x, z])
+		await _duo_put(b, "cargo", spots)
+		await _wall(1.0)
+		qa("refit", {"button": b.refit_bar.btn.text.strip_edges(), "price": b.refit_bar.price.get_parsed_text(), "words": b.refit_bar.words.text})
+		await shot("refit_owner_bigger")
+	await _duo_meet("press4", 200.0)
+	if own:
+		await _duo_button("FIT IT TO MY SHIP")
+		w0 = wall_s()
+		var s4: Node = _refit_ship()
+		while wall_s() - w0 < 60.0 and Array(_refit_ship().ghost).count(true) == 0:
+			await get_tree().process_frame
+		await _wall(3.0)
+		_refit_note("four at work")
+		await shot("refit_owner_works")
+		await _duo_key(KEY_F10)
+		await _refit_away(y)
+		_refit_note("four away in the middle")
+		await _refit_back(y)
+		await _wall(3.0)
+		_refit_note("four back")
+		w0 = wall_s()
+		while wall_s() - w0 < 90.0 and Array(_refit_ship().ghost).count(true) > 0:
+			await get_tree().process_frame
+		await _wall(3.0)
+	_refit_note("four ready")
+	await _duo_meet("four", 300.0)
+	_refit_note("the end")
+	await shot("refit_%s_end" % _duo_me)
+	await _duo_meet("end")
+
+
+## Away from the dock with W until the yard has no hold on it, and back with S and W by
+## what docked_base says.
+func _refit_away(y: Node) -> void:
+	var s := _refit_ship()
+	var t := now_s()
+	key(KEY_W, true)
+	while arena.economy.docked_base(_refit_ship()) != null and now_s() - t < 40.0:
+		await get_tree().process_frame
+	await wait(3.0)
+	key(KEY_W, false)
+	s = _refit_ship()
+	qa("refit", {"away_after_s": roundi(now_s() - t), "m": roundi(s.global_position.distance_to(y.global_position))})
+
+
+func _refit_back(y: Node) -> void:
+	var t := now_s()
+	key(KEY_S, true)
+	while arena.economy.docked_base(_refit_ship()) == null and now_s() - t < 60.0:
+		await get_tree().process_frame
+	if arena.economy.docked_base(_refit_ship()) != null and _refit_ship().velocity.length() > 2.0:
+		key(KEY_S, false)
+		key(KEY_W, true)
+		while _refit_ship().velocity.length() > 2.0 and now_s() - t < 90.0:
+			await get_tree().process_frame
+			if _refit_ship().velocity.dot(-_refit_ship().global_basis.z) > 0.0:
+				break
+		key(KEY_W, false)
+	key(KEY_S, false)
+	await wait(2.0)
+	qa("refit", {"back_after_s": roundi(now_s() - t), "docked": arena.economy.docked_base(_refit_ship()) != null, "speed": snappedf(_refit_ship().velocity.length(), 0.1)})
