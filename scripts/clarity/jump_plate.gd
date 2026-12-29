@@ -10,6 +10,8 @@ const CLEAR := 10.0     # m beyond the beam's reach that count as clear
 const BIG := 4.0        # s "JUMP STOPPED" stands big
 const BIG_HELD := 1.0   # s of it while a beam holds: then its order stands in this place
 const LEAST := 1.0      # s one wording stands at least
+static var SHIFT_TOO: String:
+	get: return " + " + Keybinds.label("cruise").to_upper()
 const LOST := "Emergency jump lost: "
 
 var controller: Node
@@ -152,11 +154,19 @@ func _held_order(s: Node, held: Array) -> Dictionary:
 	return {"title": w[1], "key": w[0], "sub": "%s tractor · free in %d s" % [whose(held[1]), ceili(s.hold_left)], "small": false, "red": false}
 
 
+## Locked and backing off, SHIFT too, as long as it works: 15 m/s instead of 9 (weapons,
+## 29 Dec). Never before the lock, and not while a beam holds (vision).
+func _faster(s: Node, a: Array) -> Array:
+	if a[0] == "RIGHT CLICK" or not s.can_boost() and not s.boosting or ShipSystems.boost_blocked(s, arena) != "":
+		return a
+	return [a[0] + SHIFT_TOO, a[1]]
+
+
 ## No beam to fear, only its shots at our stern: bow to it and away. Done: small, and why.
 func _shots_order(s: Node, o: Node, why: String) -> Dictionary:
-	var a := way(s, o, arena.ships.get(s.target_id) if controller.pilot_locked() else null)
+	var a := _faster(s, way(s, o, arena.ships.get(s.target_id) if controller.pilot_locked() else null))
 	# The key stays in it: "good" and JUMP NOW both let the pilot take his hand off S (controls, 29 Dec).
-	if a[0] != "RIGHT CLICK" and s.velocity.dot((s.global_position - o.global_position).normalized()) > 2.0:
+	if a[0] != "RIGHT CLICK" and (s.boosting or not SHIFT_TOO in a[0]) and s.velocity.dot((s.global_position - o.global_position).normalized()) > 2.0:
 		return {"title": "keep holding %s: %s" % [str(a[0]).trim_prefix("HOLD "), why], "key": "", "sub": "", "small": true, "red": false}
 	return {"title": a[1], "key": a[0], "sub": "nose to %s · a drive hit stops the jump" % name_of(o), "small": false, "red": false}
 
@@ -189,11 +199,11 @@ func _state(s: Node, delta: float) -> Dictionary:
 		var left: float = (1.0 - s.jump_charge) * float(s.get_meta("jump_need", ShipSystems.emergency_secs(s, arena)))
 		if s.beam_rest > 0.0 and s.beam_rest >= left:
 			# No beam takes it before the jump: what is left are the shots at its stern.
-			return _shots_order(s, o, "no tractor takes you before the jump")
+			return _shots_order(s, o, "no tractor takes you now")
 		var mine: float = s.velocity.dot((s.global_position - o.global_position).normalized())
-		if over >= CLEAR and mine > 2.0 and _closing < 1.0:
+		var w := _faster(s, way(s, o, arena.ships.get(s.target_id) if controller.pilot_locked() else null))
+		if over >= CLEAR and mine > 2.0 and _closing < 1.0 and (s.boosting or not SHIFT_TOO in w[0]):
 			return {"title": "good: %d m clear of its tractor" % roundi(over), "key": "", "sub": "", "small": true, "red": false}
-		var w := way(s, o, arena.ships.get(s.target_id) if controller.pilot_locked() else null)
 		var sub := "in %d m %s tractor stops your jump" % [roundi(over), whose(o)] if over >= 1.0 else "%d m too near %s tractor" % [ceili(1.0 - over), whose(o)]
 		return {"title": w[1], "key": w[0], "sub": sub, "small": false, "red": false}
 	_gap_was = INF
