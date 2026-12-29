@@ -46,11 +46,20 @@ static func on(base: Node, arena: Node) -> bool:
 	if now >= st.look:
 		st.look = now + 0.5
 		if _big_near(base, arena):
+			if now > st.until:
+				st["since"] = now
 			if now > st.until:   # it was calm: the crew has filled the guns since
 				for i in st.shells:
 					st.shells[i] = minf(SHELLS, st.shells[i] + (now - st.until) / REFILL)
 			st.until = now + STAY
 	return now <= st.until
+
+
+const LID_FALLS := 2.0            # s until the shutters lie (VaultLid.FALL and its bars)
+
+## Do the shutters lie over the vault, so that a shot bursts on them?
+static func lid_down(base: Node, arena: Node) -> bool:
+	return on(base, arena) and Defs.game_time() - float(base.get_meta("battle").get("since", 0.0)) >= LID_FALLS
 
 
 static func _big_near(base: Node, arena: Node) -> bool:

@@ -2755,6 +2755,8 @@ func hull_entry(from: Vector3, to: Vector3):
 	var b: Vector3 = inv * to
 	if last_ray_tank != Vector3.INF:
 		return global_transform * last_ray_tank
+	if last_ray_lid != Vector3.INF:
+		return global_transform * last_ray_lid
 	var box := AABB(Vector3(last_ray_cell) * CELL - Vector3.ONE * CELL * 0.5, Vector3.ONE * CELL)
 	var hit = box.intersects_segment(a, b)
 	if hit == null:
@@ -2804,6 +2806,26 @@ var _tank_solid: Array = []
 var last_ray_tank := Vector3.INF   # the last raycast_module met the clone tank here
 
 
+var last_ray_lid := Vector3.INF   # ... or an Outpost's shut vault lid here
+
+## Where the way a->b (ship space) first meets the shut lid over the vault, 0..1, or
+## 2 = never. What looks solid is solid (vision, 29 Dec): a shot bursts on it and is a
+## hit on the shut vault. Open, the frames stop nothing.
+func _lid_met(a: Vector3, b: Vector3) -> float:
+	if not BattleStations.has(self) or arena_node == null or a.is_equal_approx(b):
+		return 2.0
+	var v := types.find("vault")
+	if v < 0 or ghost[v] or hp[v] <= 0.0:
+		return 2.0
+	var box := AABB(VaultLid.BOX.position + cell_pos(v), VaultLid.BOX.size)
+	if box.has_point(a):
+		return 2.0   # already in it: never stuck there
+	var met = box.intersects_segment(a, b)
+	if met == null or not BattleStations.lid_down(self, arena_node):
+		return 2.0
+	return a.distance_to(met) / a.distance_to(b)
+
+
 ## Finds the alive module cell hit by a segment (world space), or -1.
 func raycast_module(from: Vector3, to: Vector3) -> int:
 	var inv := global_transform.affine_inverse()
@@ -2811,12 +2833,19 @@ func raycast_module(from: Vector3, to: Vector3) -> int:
 	var b := inv * to
 	var tank := _tank_met(a, b)
 	last_ray_tank = Vector3.INF
+	var lid := _lid_met(a, b)
+	last_ray_lid = Vector3.INF
 	var steps := int(ceil(a.distance_to(b) / (0.35 * CELL))) + 1
 	for s in steps + 1:
 		if float(s) / float(steps) >= tank:
 			last_ray_tank = a.lerp(b, tank)
 			last_ray_cell = cells[_tank_solid[0]]
 			return _tank_solid[0]
+		if float(s) / float(steps) >= lid:
+			last_ray_lid = a.lerp(b, lid)
+			var v := types.find("vault")
+			last_ray_cell = cells[v]
+			return v
 		var p := a.lerp(b, float(s) / float(steps))
 		var c := Vector3i(roundi(p.x / CELL), roundi(p.y / CELL), roundi(p.z / CELL))
 		var idx: int = cell_owner.get(c, -1)
