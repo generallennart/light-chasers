@@ -113,6 +113,9 @@ func _hunt(s: Dictionary, f: Dictionary) -> void:
 			if p.rich and BeltField.trio_in(f, p.pos) == k:
 				spots.append(p.pos)
 				break
+	# FRIEND=Ranger: one of the miner's team comes from 1.2 km, FRIEND_S seconds after the hunter's first shot.
+	var FRIEND := OS.get_environment("FRIEND")
+	var FRIEND_S := float(OS.get_environment("FRIEND_S"))
 	var got := {true: 0, false: 0}
 	var n := {true: 0, false: 0}
 	for k in ([int(OS.get_environment("ORE_ONE"))] if OS.has_environment("ORE_ONE") else range(spots.size())):
@@ -143,6 +146,10 @@ func _hunt(s: Dictionary, f: Dictionary) -> void:
 				var mark := 0.0
 				var pause := 0.0     # the hunter lifts SHIFT when his cruise breaks off and presses again: then it boosts (QA, 29 Dec)
 				var flew := false
+				var shot := -1.0     # the hunter's first shot, and the miner's first hit
+				var hit := -1.0
+				var whole: float = m.health_fraction()
+				var friend: Node = null
 				var way: Vector3 = -m.global_basis.z
 				while t < (500.0 if VoidSight.NO_CRUISE else 130.0 if not REAL else 100.0 if told < 0.0 else told + 150.0) and (under < 5.0 or REAL) and a.alive and m.alive:
 					var d: float = a.global_position.distance_to(m.global_position)
@@ -152,6 +159,14 @@ func _hunt(s: Dictionary, f: Dictionary) -> void:
 						told = t
 						at = d
 						off = a.velocity.length()
+					if shot < 0.0 and Defs.game_time() - float(a.get_meta("last_fire", -100.0)) < 0.5:
+						shot = t
+					if hit < 0.0 and m.health_fraction() < whole - 0.001:
+						hit = t
+					if FRIEND != "" and friend == null and shot >= 0.0 and t >= shot + FRIEND_S:
+						friend = _ship(s, m.global_position - s.offset + (m.global_position - a.global_position).normalized() * 1200.0 + Vector3(0, 200, 0), 1, FRIEND)
+						friend.set_meta("lab_crew", "hostile")
+						all.append(friend)
 					var goes: bool = leaves and told >= 0.0 and t > told + REACT
 					if not goes:
 						m.set_meta("last_mine", Defs.game_time())
@@ -183,7 +198,8 @@ func _hunt(s: Dictionary, f: Dictionary) -> void:
 				n[leaves] += int(met)
 				var safe: bool = m.alive and (under < 5.0 or REAL)
 				got[leaves] += int(met and safe)
-				print("ORE HUNT cluster %d from %.0f deg, %s: told at %.0f m (hunter %.0f m/s), nearest %.0f m, %s after %.0f s%s" % [k, rad_to_deg(ang), "leaves" if leaves else "stays", at, off, least, "never came" if not met else "away" if safe else "CAUGHT", t, "" if not REAL else ", hunter %s, miner's hull %.0f %%, in his reach %.0f s" % ["lives" if a.alive else "LOST", 100.0 * m.health_fraction(), under]])
+				print("ORE HUNT cluster %d from %.0f deg, %s: told at %.0f m (hunter %.0f m/s), nearest %.0f m, %s after %.0f s%s" % [k, rad_to_deg(ang), "leaves" if leaves else "stays", at, off, least, "never came" if not met else "away" if safe else "CAUGHT", t, "" if not REAL else ", hunter %s, miner's hull %.0f %%, in his reach %.0f s" % ["lives" if a.alive else "LOST", 100.0 * m.health_fraction(), under]]
+					+ ("" if not REAL else ", first shot %.0f s, first hit %.0f s, friend %s" % [shot, hit, "none" if friend == null else "lives" if friend.alive else "LOST"]))
 				for x in all:
 					if is_instance_valid(x):
 						x.queue_free()
