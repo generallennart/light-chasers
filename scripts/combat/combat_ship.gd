@@ -1689,6 +1689,7 @@ func simulate(delta: float, arena: Node) -> void:
 		else:
 			_clicks[hand] = v
 	volley_seats = Cloak.hold_fire(self, volley_seats, arena)
+	BattleStations.on(self, arena)   # a base keeps its watch while its guns are silent too
 	if charges.size() != types.size():
 		charges.resize(types.size())
 	var acts := _acting()
@@ -1771,7 +1772,7 @@ func simulate(delta: float, arena: Node) -> void:
 				cooldown[i] = w.charge
 				Supply.use(self, i)
 			continue
-		cooldown[i] = w.charge * (Defs.HELM_COOLDOWN_MULT if seat == "helm" else 1.0)
+		cooldown[i] = w.charge * (Defs.HELM_COOLDOWN_MULT if seat == "helm" else 1.0) * BattleStations.volley(self, i, arena)
 		var dense := FabGear.spend(self, i)
 		var work: bool = GunCut.works(arena, self, i, dir)   # ore, not a fight
 		var src := Supply.source_of(self, i)
@@ -1819,7 +1820,7 @@ func simulate(delta: float, arena: Node) -> void:
 			var side := qdir.cross(global_basis.y).normalized() * 0.7
 			for bi in barrels:
 				var off := side * (float(bi) - (barrels - 1) * 0.5) * 2.0 if barrels > 1 else Vector3.ZERO
-				arena.fire(self, Defs.MODULES[types[m]].weapon, muzzle + off, qdir * Clarity.speed(wd) + velocity, seat_of[m], bool(q[4]))
+				arena.fire(self, BattleStations.weapon(self, m, arena), muzzle + off, qdir * Clarity.speed(wd) + velocity, seat_of[m], bool(q[4]))
 
 
 # --- Pilot assists (lock-on and free flight) -------------------------------------
@@ -2997,6 +2998,7 @@ func _hurt(i: int, amount: float, arena: Node) -> void:
 	if hp[i] <= 0.0:
 		_ruin(i, amount, arena)
 		return
+	amount *= BattleStations.through(self, i, arena)
 	last_hit = Defs.game_time()
 	ShipSystems.on_part_hit(self, i, amount, arena)
 	if hp[i] <= 0.0:
@@ -3237,6 +3239,8 @@ func break_off_loose(arena: Node, lost := -1) -> void:
 		if gi == main:
 			continue
 		var g: Array = groups[gi]
+		if design.get("base", false) and g.size() > groups[main].size():
+			continue   # shot loose round its heart, a base does not lose the bigger half, guns and all
 		if lost >= 0:
 			var touched := false
 			for j in g:

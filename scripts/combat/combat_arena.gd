@@ -4728,6 +4728,7 @@ func lock_target(ship_id: int, target_id: int) -> void:
 	ships[ship_id].cloak_lock = 0
 	ships[ship_id].target_id = target_id if ships.has(target_id) else 0
 	ships[ship_id].target_module = -1
+	Bot.person_called(ships[ship_id])
 
 
 ## Anyone aboard declares a target tile (one module of an enemy ship), FTL /
@@ -4749,6 +4750,7 @@ func declare_tile(ship_id: int, target_id: int, module: int, stepping := false) 
 		return
 	s.target_id = target_id
 	s.target_module = module
+	Bot.person_called(s)
 	var who := str(Net.players.get(peer, "Crew"))
 	var label: String = ("%s %s" % [t.design.name, Clarity.part_name(t.types[module]).to_upper()]) if module >= 0 else str(t.design.name)
 	# Everybody aboard reads that it lies deep, nobody has to point again.
