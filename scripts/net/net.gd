@@ -62,6 +62,8 @@ var _ann_thread: Thread
 var _ann_mutex := Mutex.new()
 var _ann_msg := PackedByteArray()
 var _ann_run := false
+## Written under the title of the start menu, so friends can see who has which one.
+const VERSION := "v0.23.1"
 ## "ip:port" -> {ip, port, name, players, seen}
 var _games: Dictionary = {}
 
