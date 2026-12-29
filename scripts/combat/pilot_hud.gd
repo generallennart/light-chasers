@@ -1072,7 +1072,8 @@ func cruise_words(ship: Node) -> String:
 	var ahead: Array = g.goal_ahead(ship)
 	if ahead[0] == "":
 		return "CRUISING"
-	var near: bool = float(ahead[1]) < maxf(ship.velocity.length() * LET_GO, ahead[2])
+	# Let go now and it ends well inside; from here on it is never too late.
+	var near: bool = float(ahead[1]) < maxf(ship.velocity.length() * (LET_GO if "--no-goal-brake" in OS.get_cmdline_user_args() else ShipSystems.GOAL_COAST) + ahead[2] * 0.8, ahead[2])
 	return ("LET GO: %s %s" if near else "CRUISING · %s %s") % [ahead[0], g.gate_far(g.far_on_mark(ahead[1]) if ahead[0] == "gate" else ahead[1])]
 
 

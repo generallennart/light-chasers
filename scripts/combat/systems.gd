@@ -2178,6 +2178,30 @@ const ROCK_HOLDS := 40.0            # m/s: a rock that brakes a cruise under thi
 const ROCK_NOTE := "ROCK AHEAD: steer round it"   # as long as it does (vision, 24 Dec: the row said CRUISING at 4 m/s)
 
 
+## A cruise that goes for a gate, an Exchange or the own Outpost is no faster than
+## the way left allows, as before a rock: at 3 km/s the moment to let go was 0.4 s
+## long, and a second late ended 4 km behind the gate (29 Dec). Whoever flies past
+## farther off than its reach is not slowed.
+const GOAL_BRAKE := 0.9    # m/s at most per metre left
+const GOAL_COAST := 0.95   # m a cruise let go runs on per m/s
+const GOAL_LEAST := 60.0   # m/s
+
+static func _goal_brake(s: Node, arena: Node, dir: Vector3, spd: float) -> float:
+	var g = arena.get("galaxy")
+	if g == null or not g.built or "--no-goal-brake" in OS.get_cmdline_user_args():
+		return spd
+	for q: Array in g.goals_of(s):
+		var rel: Vector3 = q[0] - s.global_position
+		var ahead := rel.dot(dir)
+		if ahead <= 0.0 or (rel - dir * ahead).length() > q[2]:
+			continue
+		var most := maxf(ahead * GOAL_BRAKE, GOAL_LEAST)
+		if spd > most:
+			s.velocity = dir * most
+			spd = most
+	return spd
+
+
 ## Is a rock so close before the nose that a cruise may not go faster than ROCK_HOLDS?
 static func _rock_before(s: Node, arena: Node) -> bool:
 	var nose: Vector3 = -s.global_basis.z
@@ -2235,6 +2259,7 @@ static func _cruise_avoid(s: Node, arena: Node, coasting := false) -> void:
 	var dir: Vector3 = s.velocity / spd
 	var reach: float = spd * CRUISE_LOOKAHEAD
 	var dt: float = s.get_physics_process_delta_time()
+	spd = _goal_brake(s, arena, dir, spd)
 	var near := []          # [sideways offset, room it needs] of every rock ahead
 	var first := INF        # m to the nearest one in the way
 	for rk in arena.rocks_near(s.global_position, int(s.system)):

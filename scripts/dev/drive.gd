@@ -163,7 +163,7 @@ func _brake(a: Node, far: float, hand: float) -> void:
 			up = true
 			out.merge({"let_go_at": roundi(d), "went": roundi(s.velocity.length())})
 			await _key("Shift", false)
-		if up and (t - told > hand + 1.0 and s.velocity.length() < 60.0 or t - told > hand + 12.0):
+		if up and (t - told > hand + 0.5 and s.velocity.length() < 60.0 or t - told > hand + 12.0):
 			out.merge({"stops_at": roundi(d), "secs": snappedf(t - told - hand, 0.1), "in_reach": d <= Galaxy.JUMP_RANGE})
 			break
 		var rel: Vector2 = ctl.stick_toward(s, gate)
