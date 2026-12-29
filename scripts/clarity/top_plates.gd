@@ -90,7 +90,39 @@ const ANSWERS := ["TARGET ", "No enemy in sight", "GUN VIEW", "FREE ROLL", "NO P
 	"POD: ", "DOCKING SPIKE: ", "SPIKE: ", "TELEPORTER: ", "SEEDER EMPTY", "DEEP SURVEY: ", "CORE: Taking", "CORE: The vault is empty", "CORE: No ship of yours", "TAKE STOPPED: you left"]
 
 
+## Who plays for whom, who left and who is back (who_plays.gd says them): white news
+## without a sound, after every warning, and told once the fight is over however long
+## it was (vision, 29 Dec).
+const PLAY_FOR := "YOU PLAY FOR "
+const PLAYS_FOR := " plays for "
+const LEFT := " left the game"
+const BACK := " is back"
+
+static func is_people(text: String) -> bool:
+	return text.begins_with(PLAY_FOR) or text.ends_with(LEFT) or text.ends_with(BACK) or text.contains(PLAYS_FOR)
+
+
+## Where the team's name begins that has its sign in such a line, -1 without one.
+static func team_at(text: String) -> int:
+	if text.begins_with(PLAY_FOR):
+		return PLAY_FOR.length()
+	return text.rfind(PLAYS_FOR) + PLAYS_FOR.length() if text.contains(PLAYS_FOR) else -1
+
+
+## "Sam is back" while "Sam left the game" still waits: neither tells anything any more.
+func _met_again(text: String) -> bool:
+	for pair: Array in [[LEFT, BACK], [BACK, LEFT]]:
+		if text.ends_with(pair[0]):
+			var other: String = text.trim_suffix(pair[0]) + pair[1]
+			if waiting.any(func(e: Dictionary) -> bool: return e.text == other):
+				waiting = waiting.filter(func(e: Dictionary) -> bool: return e.text != other)
+				return true
+	return false
+
+
 static func rank_of(text: String) -> int:
+	if is_people(text):   # first: a player's name may be any word
+		return NEWS
 	if text.begins_with("Running slow") or text == Objectives.WIN:   # how the match is won waits while a danger stands (vision, 28 Dec: it stood over SAW IN YOUR SAW ARM)
 		return HINT
 	if StaysOn.is_line(text):
@@ -160,6 +192,13 @@ static func _moved(old: String, new: String) -> bool:
 	return old.begins_with(ROOMS) or old.begins_with("BOARDING POD INCOMING") or old.begins_with("BOARDERS AT THE ") and old.contains(" HATCH")
 
 
+## Harmless news and hints come in over a moment, so that nothing flashes; what orders
+## or answers something comes at once, at full strength (vision, 29 Dec).
+static func soft(text: String, rank := rank_of(text)) -> bool:
+	return not is_alarm(text) and not text.contains(Roof.RAIDERS) and (rank == NEWS or rank == HINT \
+			or rank == REPLY and not StaysOn.is_line(text) and not text.contains(" marked: ") and not ANSWERS.any(func(w): return text.begins_with(w)))
+
+
 static func stay_of(rank: int, text := "") -> float:
 	return Watching.READ if text.begins_with("YOUR TEAM IS OUT") else StrangeWarn.STAY if StrangeWarn.is_line(text) else BOARD_STAY if rank == BOARD else STAY
 
@@ -172,7 +211,7 @@ const SHIP_HIT := " UNDER FIRE"   # an empty ship of yours (vision, 29 Dec): nev
 const MORE := "  ·  %d MORE"   # as over a page (PageWarn)
 
 static func is_alarm(text: String) -> bool:
-	return text.begins_with("YOUR ") and text.contains(" UNDER ATTACK") or text.contains(SHIP_HIT) and not far_friend(text) or text.contains(" STOLE YOUR CORE") or text.contains(CORE_HELD) or text.contains(Closing.MARK)
+	return not is_people(text) and (text.begins_with("YOUR ") and text.contains(" UNDER ATTACK") or text.contains(SHIP_HIT) and not far_friend(text) or text.contains(" STOLE YOUR CORE") or text.contains(CORE_HELD) or text.contains(Closing.MARK))
 
 
 ## "BEN'S GLEANER UNDER FIRE: in Kera": a friend no help reaches in time, a white line.
@@ -206,6 +245,8 @@ func unsay_wreck(title: String) -> void:
 ## True when it stands at once.
 func say(text: String, rank: int, t: float, fight: bool, blocked := false) -> bool:
 	waiting = waiting.filter(func(w): return w.text != text and not _moved(w.text, text))
+	if _met_again(text):
+		return false
 	if text.contains(SHIP_HIT + ": "):
 		unsay_ship(text.get_slice(SHIP_HIT, 0))   # said again, with what is true now
 	if _moved(now.get("text", ""), text):
@@ -379,7 +420,7 @@ func _step(t: float, fight: bool, blocked: bool) -> bool:
 			if w.rank == NEWS:
 				w.t0 += maxf(t - _step_t, 0.0)
 	_step_t = t
-	waiting = waiting.filter(func(e): return t - e.t0 < ((INF if e.text.contains(WRECK) or e.text.contains(SHIP_HIT) else CORE_WAIT if core_out or e.text.begins_with(Roof.RAIDERS) else NEWS_WAIT) if e.rank == NEWS else INF) and not _too_late(e, t))
+	waiting = waiting.filter(func(e): return t - e.t0 < ((INF if is_people(e.text) or e.text.contains(WRECK) or e.text.contains(SHIP_HIT) else CORE_WAIT if core_out or e.text.begins_with(Roof.RAIDERS) else NEWS_WAIT) if e.rank == NEWS else INF) and not _too_late(e, t))
 	if not aside.is_empty() and t >= aside.until:
 		aside = {}
 	var was: String = now.get("text", "")
