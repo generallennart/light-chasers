@@ -61,7 +61,7 @@ const MIX := {
 	"emp_hit": [-6.0, 60.0], "stun_hit": [-5.0, 60.0], "ion_hit": [4.0, 50.0], "fire_hit": [-7.0, 60.0], "breach_hit": [-6.0, 60.0], "ward_clap": [0.0, 60.0],
 	# Rocks and folded space (vision 23 Dec): a shot stopped by an asteroid, a ship running into one, a tangle's throat.
 	"match_win": [-5.5, 0.0], "match_lost": [-4.5, 0.0], "core_crack": [-11.0, 0.0], "step_out": [-9.0, 20.0], "step_in": [-6.0, 20.0],
-	"seat_knock": [-6.5, 0.0], "crew_call": [-5.0, 0.0], "gun_mount": [-9.0, 0.0], "sp_hull_stone": [-3.0, 0.0], "sp_broken_crack": [-6.0, 0.0],
+	"seat_knock": [-6.5, 0.0], "crew_call": [-5.0, 0.0], "lock_off": [-6.0, 0.0], "wreck_down": [-6.5, 200.0], "gun_mount": [-9.0, 0.0], "sp_hull_stone": [-3.0, 0.0], "sp_broken_crack": [-6.0, 0.0],
 	"kit_aboard": [-4.0, 20.0], "post_unfold_loop": [-8.0, 60.0], "post_part": [-8.0, 80.0], "post_stands": [-1.0, 80.0], "fab_press": [-14.0, 10.0], "fab_ready": [-5.0, 14.0], "load_switch": [-5.0, 0.0], "plate_bolt": [-4.0, 14.0],
 	"view_moves": [-8.0, 0.0], "mate_step": [-9.0, 6.0], "spill_knock": [-7.0, 20.0],
 	"dry_click": [-10.0, 0.0], "hull_wave": [-2.0, 60.0], "rock_hit": [-2.0, 40.0], "rock_crash": [-6.0, 60.0], "ship_ram": [-5.0, 80.0], "ram_punch": [-1.0, 80.0],
@@ -125,7 +125,7 @@ const WORK := ["mine_rock_loop", "mine_metal_loop", "mine_piece", "bin_stone", "
 	"dock_out", "dock_in", "dock_work_loop", "yard_loop", "yard_done",
 	"kit_aboard", "post_unfold_loop", "post_part", "post_stands", "fab_press", "fab_ready", "load_switch", "plate_bolt"]
 ## UI clicks and building sounds count as crew & interface.
-const CREW_EXTRA := ["seat_knock", "crew_call", "gun_mount", "step_out", "step_in", "view_moves", "mate_step", "spill_knock", "drone_aboard", "crew_fall", "zoltan_burst", "crystal_close", "crystal_open", "airless_loop", "drone_break", "hand_shot", "hand_shot_drone", "wake_medbay", "wake_clone", "wake_tick", "take_throw", "take_drop", "door_bolt", "door_unbolt", "door_pry_loop", "tele_out", "tele_in", "pod_launch", "pod_land", "spike_hit", "hatch_force_loop", "eva_out", "eva_in", "ui_hover", "ui_back", "ui_click", "build_place", "build_remove", "build_invalid", "deal_done", "shield_back"]
+const CREW_EXTRA := ["lock_off", "seat_knock", "crew_call", "gun_mount", "step_out", "step_in", "view_moves", "mate_step", "spill_knock", "drone_aboard", "crew_fall", "zoltan_burst", "crystal_close", "crystal_open", "airless_loop", "drone_break", "hand_shot", "hand_shot_drone", "wake_medbay", "wake_clone", "wake_tick", "take_throw", "take_drop", "door_bolt", "door_unbolt", "door_pry_loop", "tele_out", "tele_in", "pod_launch", "pod_land", "spike_hit", "hatch_force_loop", "eva_out", "eva_in", "ui_hover", "ui_back", "ui_click", "build_place", "build_remove", "build_invalid", "deal_done", "shield_back"]
 ## A short sound per category for the Settings test button.
 const TEST_SOUND := {"master": "explosion_small", "combat": "cannon_fire_m", "space": "sp_thunder", "alerts": "alert_fire", "crew": "door"}
 static var _vol: Dictionary = {}       # category or "master" -> dB

@@ -1899,6 +1899,7 @@ func _wreck_fx(ship_id: int) -> void:
 	if s == null or DisplayServer.get_name() == "headless":
 		return
 	_toll(s, 0.0)
+	_beaten(s)
 	for i in s.types.size():
 		if Defs.family(s.types[i]) in Defs.BRAINS:
 			_explode(s.global_transform * s.cell_pos(i), s.CELL * 1.6)
@@ -2397,7 +2398,7 @@ func _start_capture(peer: int, s: Node) -> void:
 	var why := capture_block(s, c.team)
 	if why != "":
 		if why != "no":
-			notify_peer(peer, why)
+			refuse_peer(peer, why)
 		return
 	if _captures.has(peer):
 		return
@@ -2805,16 +2806,14 @@ func request_seat(ship_id: int, seat: String) -> void:
 	Respawn.look(self)
 	var no := Respawn.change_line(Respawn.change(self, peer, s), s)
 	if no != "":
-		notify_peer(peer, no)
-		if economy:
-			economy._answer(peer, "", false)   # it sounds like any refused press
+		refuse_peer(peer, no)
 		_sync_crew.rpc(crew)   # their page did not know it yet
 		return
 	if seat == "crew" and match_rules and match_rules.is_base(s):
 		# Into your Outpost on foot: only from a ship docked at it.
 		var from = ships.get(crew[peer].get("ship", 0) if crew[peer].get("ship", 0) != 0 else crew[peer].get("walk", 0))
 		if not match_rules.can_walk_in(from, s):
-			notify_peer(peer, "Dock at your Outpost to walk in.")
+			refuse_peer(peer, "Dock at your Outpost to walk in.")
 			return
 	if seat == "crew":
 		# G 2026-12-10: an extra player is never a downside. With every seat
@@ -3098,7 +3097,7 @@ func change_race(r: String) -> void:
 	var peer := _sender()
 	var why := Skill.change_block(self, peer)
 	if why != "":
-		_tile_notice_to(peer, "RACE", why)
+		refuse_peer(peer, "RACE", why)
 		return
 	Skill.become(self, peer, r)
 
@@ -3115,7 +3114,7 @@ func close_room() -> void:
 	var s = ships.get(c.walk)
 	var part := RoomSeal.room_at(s, Interior.tile_of(avatar_pos[peer][1])) if s else -1
 	if part < 0:
-		_tile_notice_to(peer, "NO ROOM HERE", "stand in a room, a corridor cannot be closed")
+		refuse_peer(peer, "NO ROOM HERE", "stand in a room, a corridor cannot be closed")
 		return
 	_seal_ready[peer] = _time + RoomSeal.COOL
 	log_event("room_closed", {"peer": peer, "ship": s.display_name(), "type": s.types[part]})
@@ -3490,7 +3489,7 @@ func lock_door(ship_id: int, k: Vector4i, on: bool) -> void:
 	if not _may_work_door(_actor(), s, k):
 		return
 	if on and door_attacked(s, k):
-		notify_peer(_actor(), "BOARDERS ARE BREAKING THIS DOOR: shoot them, it cannot be locked now")
+		refuse_peer(_actor(), "BOARDERS ARE BREAKING THIS DOOR: shoot them, it cannot be locked now")
 		return
 	_set_door(s, k, Interior.DOOR_CLOSED)
 	if on:
@@ -3557,7 +3556,7 @@ func switch_shells() -> void:
 				if Fabricator.switch(w, i):
 					_shells_switched.rpc(w.ship_id, FabGear.pack(w), _sender())
 				elif j.get("kind", "") == Fabricator.STRANGE:
-					notify_peer(_sender(), "First take out what the fabricator makes now, then switch")
+					refuse_peer(_sender(), "First take out what the fabricator makes now, then switch")
 				return
 	if s == null or str(c.get("seat", "")) == "":
 		return
@@ -3829,7 +3828,7 @@ func eva_enter_as(peer: int) -> void:
 		return
 	var w: Dictionary = ways[0]
 	if w.ship.sealed.has(w.tile):
-		_tile_notice_to(peer, "CRYSTAL WALL", "nobody gets in for %d s" % ceili(w.ship.seal_left.get(w.ship.sealed[w.tile], 0.0)))
+		refuse_peer(peer, "CRYSTAL WALL", "nobody gets in for %d s" % ceili(w.ship.seal_left.get(w.ship.sealed[w.tile], 0.0)))
 		return
 	if not Hulk.ours(w.ship, e.team) and w.hatch and not e.has("forcing"):
 		# G 2026-12-10: boarding by an enemy hatch takes a long, visible
@@ -4121,7 +4120,7 @@ func launch_pod(aim: Vector3 = Vector3.ZERO) -> void:
 		if home.types[i] == "pod" and home.hp[i] > 0.0:
 			bay = i
 	if bay >= 0 and not home.is_online(bay):
-		_tile_notice_to(peer, "POD", "No Command Points for the pod bay: the pilot must free CP (P) or more crew come aboard")
+		refuse_peer(peer, "POD", "No Command Points for the pod bay: the pilot must free CP (P) or more crew come aboard")
 		return
 	if bay < 0 or not home.pod_ready(bay) or not home.pod_back(bay, _time):
 		return
@@ -5087,7 +5086,7 @@ func leave_body() -> void:
 	var peer := _sender()
 	var why := Respawn.leave_block(self, peer)
 	if why != "":
-		notify_peer(peer, "No respawn elsewhere: %s" % why)
+		refuse_peer(peer, "No respawn elsewhere: %s" % why)
 		return
 	log_event("left_body", {"peer": peer})
 	_kill(peer, "left")
@@ -5262,6 +5261,41 @@ func _small_to(peer: int, text: String) -> void:
 		_small(text)
 	elif multiplayer.get_peers().has(peer):
 		_small.rpc_id(peer, text)
+
+
+## Host: how a press sounds to the one who pressed, when there is nothing else to hear.
+const NO := 0       # it cannot be done: the refused press of the yard and the builder
+const EMPTY := 1    # there is nothing in it: the dry click of a gun
+const LOST := 2     # go on and the ship is lost: the stall horn, for everyone aboard
+
+func press_heard(peer: int, how := NO) -> void:
+	if peer == multiplayer.get_unique_id():
+		_press_heard(how)
+	elif multiplayer.get_peers().has(peer):
+		_press_heard.rpc_id(peer, how)
+
+
+var presses_heard := []   # guard: what rang on this screen
+
+@rpc("authority", "reliable")
+func _press_heard(how: int) -> void:
+	presses_heard.append(how)
+	match how:
+		EMPTY:
+			RefusedShot.click()
+		LOST:
+			Sfx.alert("alert_end")
+		_:
+			Sfx.refused()
+
+
+## A press that is refused: the words and the sound of it, for the one who pressed.
+func refuse_peer(peer: int, title: String, note := "", how := NO) -> void:
+	if note == "":
+		notify_peer(peer, title)
+	else:
+		_tile_notice_to(peer, title, note)
+	press_heard(peer, how)
 
 
 func _tile_notice_to(peer: int, title: String, note: String) -> void:
@@ -6602,6 +6636,24 @@ func _ship_death_fx(ship_id: int, pos: Vector3, size: float, two := false) -> vo
 		get_tree().create_timer(ArtFx.last_chain_time).timeout.connect(_rumble_near.bind(pos, maxf(size, 12.0)))
 	else:
 		_explode(pos, size)
+
+
+## A ship that is not your team's stays behind as a wreck: its machines run down, from
+## where it lies, once the burst at its cockpit is over. Your own team's has the bell.
+## Close up it grows no louder (vision, 29 Dec: under -19, far below a ship's death).
+const BEATEN_AFTER := 0.35  # s
+const BEATEN_HEAR := 1500.0 # m
+const BEATEN_TOP := -11.5   # dB; the loudest you ever hear it is about -20
+
+func _beaten(s: Node) -> void:
+	if s.team == int(crew.get(multiplayer.get_unique_id(), {}).get("team", -1)) or s.has_meta("post") or Respawn.is_base(s):
+		return
+	await get_tree().create_timer(BEATEN_AFTER).timeout
+	if not is_instance_valid(s) or not s.visible or s.wreck < 0.0:
+		return
+	var p := _play_near("wreck_down", s.global_position, 0.0, s, BEATEN_HEAR)
+	if p:
+		p.max_db = BEATEN_TOP
 
 
 ## A ship of your team is lost: one stroke of a ship's bell when the blast has died

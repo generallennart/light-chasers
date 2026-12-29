@@ -90,7 +90,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _dead_base, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _names_wait, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _lone_raid, _closes, _suit_out, _gas_flash, _one_gate, _signs_at_gun, _arrives, _jumped, _dies]:
+	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _dead_base, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _names_wait, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _lone_raid, _closes, _suit_out, _gas_flash, _unheard, _one_gate, _signs_at_gun, _arrives, _jumped, _dies]:
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -6231,6 +6231,109 @@ func _gas_flash() -> String:
 	s["gas"] = was
 	ph._events.erase("%d:gasflash" % s.id)
 	return out
+
+
+## What had no sound up to v0.21 (specs/sound-count-v022.md): an enemy left as a wreck,
+## TURN AWAY, a jump into a lone black hole, refused presses at the helm, a lost lock.
+func _unheard() -> String:
+	var bad := []
+	var rang := func(cue: String) -> int:   # players of it since they were last forgotten
+		return Sfx._voices.get(cue, []).size()
+	var clear := func() -> void:
+		await _wait(0.5)
+		for q in ["wreck_down", "ui:build_invalid", "ui:lock_off", "ui:dry_click"]:
+			Sfx._voices.erase(q)
+		Sfx._alert_ms.clear()
+		arena.presses_heard.clear()
+	var want := func(what: String, got: Variant, right: Variant) -> void:
+		print("[unheard] %s: %s" % [what, got])
+		if got != right:
+			bad.append("%s: %s, not %s" % [what, got, right])
+	var home: Vector3 = _me.global_position
+	var at: Vector3 = home + Vector3(0, 2500, 0)
+	var stand := [at]   # a lambda keeps its own copy of a plain value
+	_hold = func() -> void:
+		_me.velocity = Vector3.ZERO
+		_me.global_position = stand[0]
+	# A beaten enemy, far off, near; and a friend's ship, which has its bell.
+	for row: Array in [["enemy 300 m off", 1 - int(_me.team), 300.0, 1], ["enemy 4 km off", 1 - int(_me.team), 4000.0, 0], ["friend 300 m off", int(_me.team), 300.0, 0]]:
+		await clear.call()
+		var id: int = arena.spawn_ship_at(row[1], "Ranger", DesignLib.get_design("Ranger"), at + Vector3(0, 0, -row[2]), 0.0, int(_me.system))
+		await _wait(0.4)
+		var o: Node = arena.ships[id]
+		Hulk.start(arena, o)
+		arena._wreck_fx.rpc(id)
+		await _wait(0.8)
+		want.call("wreck of an " + row[0] if row[3] == 1 else "wreck, " + row[0], rang.call("wreck_down"), row[3])
+		if row[3] == 1:
+			var p: AudioStreamPlayer3D = Sfx._voices["wreck_down"][0]
+			print("[unheard] at %d m its level is %.1f dB, at most %.1f" % [int(row[2]), p.volume_db - 20.0 * log(float(row[2]) / p.unit_size) / log(10.0), p.max_db])
+		arena.remove_ship(id) if arena.has_method("remove_ship") else o.set("visible", false)
+	# Refused at the helm.
+	await clear.call()
+	_me.target_id = 0
+	at += Vector3(0, 9000, 0)   # nobody in sight up there
+	stand[0] = at
+	_ctl._lock_on = false
+	await _wait(1.0)
+	_ctl._pilot_toggle_lock()
+	var none: bool = _ctl._no_lock != "" and not _ctl._lock_on
+	want.call("lock with nobody there", [none, rang.call("ui:build_invalid")], [true, 1])
+	await clear.call()
+	_ctl._jump_presses += 1
+	await _wait(0.5)
+	want.call("jump away from a gate", arena.presses_heard.duplicate(), [arena.NO])
+	# The lock goes by itself; letting go is silent.
+	for own in [true, false]:
+		await clear.call()
+		var foe: Node = await _foe("Ranger", at + Vector3(0, 0, -400))
+		_ctl._call("lock_target", [_me.ship_id, foe.ship_id])
+		_me.target_id = foe.ship_id
+		_ctl._lock_on = true
+		await _wait(0.5)
+		var was_on: bool = _ctl._lock_on
+		if own:
+			_ctl._pilot_toggle_lock()
+		else:
+			arena.galaxy.place(foe, (int(_me.system) + 1) % arena.galaxy.data.systems.size(), Vector3(0, 30000, 0) + arena.galaxy.system((int(_me.system) + 1) % arena.galaxy.data.systems.size()).offset)
+		await _wait(0.8)
+		want.call("lock let go" if own else "lock lost", [was_on, rang.call("ui:lock_off")], [true, 0 if own else 1])
+	# A jump with no way back: at the first and the last of its three lines.
+	await clear.call()
+	var g: Node = arena.galaxy
+	var to := (int(_me.system) + 1) % int(g.data.systems.size())
+	var kind: String = g.data.systems[to].type
+	g.data.systems[to].type = "lone_bh"
+	var j := {"to": to, "warned": 0, "total": 10.0, "t": 10.0}
+	var heard := []
+	for left: float in [9.8, 4.9, 2.9]:
+		j.t = left
+		g._lone_hole_warnings(_me, j)
+		heard.append(arena.presses_heard.size())
+	g.data.systems[to].type = kind
+	want.call("a jump into a lone hole", [heard, arena.presses_heard.all(func(q: int) -> bool: return q == arena.LOST)], [[1, 1, 2], true])
+	# Down to a world: once when it turns red, again only after it was clear.
+	await clear.call()
+	var w: Control = _ctl._body_warn
+	var sy: Dictionary = g.system(int(_me.system))
+	if sy.planets.is_empty():
+		bad.append("no world here to fly at")
+	else:
+		var c: Vector3 = sy.offset + sy.planets[0][0]
+		var r := float(sy.planets[0][1])
+		var said := []
+		var before: int = w.rings
+		for h: float in [9000.0, 150.0, 0.5 * (w.DANGER_M + w.CAUTION_M), 150.0, 20000.0, 150.0]:   # third: orange, not yet clear
+			stand[0] = c + Vector3.UP * (r + h)
+			g.place(_me, int(_me.system), stand[0])
+			await _wait(1.2)
+			said.append([int(h), int(w._w.get("level", -1)), w.rings - before])
+		print("[unheard] over a world: ", said)
+		if said.map(func(q: Array) -> int: return q[2]) != [0, 1, 1, 1, 1, 2]:
+			bad.append("TURN AWAY over a world: %s" % [said])
+	g.place(_me, int(_me.system), home)   # the next part starts from here
+	_hold = Callable()
+	return "; ".join(bad)
 
 
 ## On foot in your own Outpost: with nothing wrong no arrow, and the way to a
