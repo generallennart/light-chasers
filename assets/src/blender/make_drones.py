@@ -52,21 +52,25 @@ def mend():
 
 
 def watch():
-    """A wedge with corners on four rollers, a barrel on top. Nothing round and
-    pale: that is a player's helmet, seen from above."""
+    """A black wedge with corners on four rollers, a barrel on top. Nothing round
+    and pale: that is a player's helmet, seen from above. Its mark from every
+    side: four horns at its corners, each with a lit tip (vision, 29 Dec)."""
     def body(s, p, g, v):
-        box(s, (0.6, 0.2, 0.82), (0, -0.08, 0), DARKS, 0.02)
-        box(s, (0.5, 0.2, 0.5), (0, 0.08, 0.14), DARKS, 0.02)
-        box(s, (0.5, 0.05, 0.36), (0, 0.075, -0.24), SEAM, 0.01, rot=eul(-0.52, 0, 0))     # the sloped front
-        for sx in (-1, 1):                                                                  # side plates and a lit line on each: found at once in a dark room
-            box(p, (0.07, 0.2, 0.84), (0.32 * sx, -0.04, 0.0), PLATE, 0.012)
-            box(g, (0.032, 0.02, 0.6), (0.32 * sx, 0.068, 0.06), 1.0)
-        box(p, (0.5, 0.03, 0.12), (0, 0.19, 0.32), PLATE, 0.008)
+        dark = 0.2
+        box(s, (0.6, 0.2, 0.82), (0, -0.08, 0), dark, 0.02, seam=dark)
+        box(s, (0.5, 0.2, 0.5), (0, 0.08, 0.14), dark, 0.02, seam=dark)
+        box(s, (0.5, 0.05, 0.36), (0, 0.075, -0.24), DARKS, 0.01, rot=eul(-0.52, 0, 0), seam=DARKS)   # the sloped front
+        for sx in (-1, 1):
+            box(s, (0.07, 0.18, 0.84), (0.32 * sx, -0.05, 0.0), dark, 0.012, seam=dark)
+            box(p, (0.02, 0.06, 0.6), (0.36 * sx, -0.04, 0.0), PLATE, 0.004)
+            for z in (-0.38, 0.38):
+                box(s, (0.075, 0.56, 0.075), (0.33 * sx, 0.24, z), dark, 0.012, seam=dark)
+                box(g, (0.085, 0.1, 0.085), (0.33 * sx, 0.55, z), 1.0, 0.012, seam=1.0)
         box(g, (0.24, 0.06, 0.03), (0, 0.06, 0.395), 1.0)                                   # a light behind: its eye faces away from you
-        box(s, (0.2, 0.22, 0.2), (0, 0.26, 0.08), SEAM, 0.015)                              # the post of its gun
+        box(s, (0.2, 0.22, 0.2), (0, 0.26, 0.08), DARKS, 0.015, seam=DARKS)                 # the post of its gun
 
     def gun(s, p, g, v):
-        box(s, (0.24, 0.16, 0.36), (0, 0, 0.04), SEAM, 0.015)
+        box(s, (0.24, 0.16, 0.36), (0, 0, 0.04), DARKS, 0.015, seam=DARKS)
         box(p, (0.1, 0.03, 0.28), (0, 0.085, 0.05), PLATE, 0.008)
         cyl(s, 0.045, 0.045, 0.3, (0, 0, -0.24), "z", 10, BLACK)
 
