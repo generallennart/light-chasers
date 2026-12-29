@@ -268,11 +268,12 @@ static func step(econ: Node, j: Dictionary, yard: Node, delta: float) -> bool:
 		var i: int = j.order[j.next]
 		var c: Dictionary = j.costs[j.next]
 		var v: float = j.works[j.next]
-		var there: bool = i >= 0 and s.hp[i] > 0.0   # somebody aboard built it by hand
+		var begun: bool = i >= 0 and s.hp[i] > 0.0   # somebody aboard builds it by hand: paid with the first touch
+		var there: bool = begun and s.hp[i] >= s.max_hp[i] * 0.98   # and done. One touch in each room is not a built ship.
 		if not there:
 			if j.work < v:
 				break
-			if not (j.all or i >= 0 and econ._rebuild_paid.has(Vector2i(s.ship_id, i))):
+			if not (j.all or begun or i >= 0 and econ._rebuild_paid.has(Vector2i(s.ship_id, i))):
 				if not econ.team_can_pay(j.team, c):
 					j.short = econ._short_of(j.team, c)
 					break
@@ -280,7 +281,7 @@ static func step(econ: Node, j: Dictionary, yard: Node, delta: float) -> bool:
 			j.work -= v
 			if i >= 0:
 				var was: Array = j.back.get(i, [s.max_hp[i], -1.0])   # a moved part comes back as it was
-				s.set_module_hp.rpc(i, minf(was[0], s.max_hp[i]))
+				s.set_module_hp.rpc(i, maxf(s.hp[i], minf(was[0], s.max_hp[i])))
 				if was[1] >= 0.0:
 					s.store[i] = was[1]
 				econ._dock_works(s, "mend")
@@ -376,8 +377,11 @@ static func call_off(econ: Node, peer: int, ship_id: int) -> String:
 ## What a change still lacks: neither set aside nor paid.
 static func rest(econ: Node, j: Dictionary) -> Dictionary:
 	var out := {}
+	var s = econ.arena.ships.get(j.refit)
 	for k in range(j.next, j.order.size()):
 		var i: int = j.order[k]
+		if j.swapped and s != null and i >= 0 and s.hp[i] > 0.0:
+			continue   # begun by hand, so it is paid
 		# Before it begins only what it waits for: the new parts in an old one's place.
 		if (not econ._rebuild_paid.has(Vector2i(j.refit, i))) if j.swapped else (not j.has("ready") or i in j.ready):
 			EconDefs.add_to(out, j.costs[k])

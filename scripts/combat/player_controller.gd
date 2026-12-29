@@ -4281,6 +4281,13 @@ func _walk_hud(ship: Node, target: int) -> String:
 			lines.append("%s LOST: not enough parts to rebuild" % Interior.part_name(ship.types[target]).to_upper())
 		elif friendly and ship.part_gone(target):
 			lines.append("%s LOST: hold {fix} to rebuild (costs parts)" % Interior.part_name(ship.types[target]).to_upper())
+		elif friendly and RefitYard.in_yard(ship) and RefitYard.unmade(ship, target):
+			# A person can build it, and the yard is done sooner by it (vision asked, 29 Dec).
+			var room: String = Interior.part_name(ship.types[target])
+			if ship.hp[target] <= 0.0 and Economy.current and not Economy.current.can_rebuild(ship, target, int(me.get("team", -1))):
+				lines.append("%s NOT BUILT YET: the store lacks the goods" % room.to_upper())
+			else:
+				lines.append("Hold {fix}: BUILD the %s%s, then the yard is done sooner" % [room, "" if key_down(Keybinds.key("fix")) else " (%d %%)" % roundi(100.0 * ship.hp[target] / maxf(ship.max_hp[target], 1.0))])
 		elif not friendly and ship.types[target] == "charge" and ship.hp[target] > 0.0:
 			lines.append("Hold {fix}: DEFUSE the charge" + (": it calls the blast off" if ship.charge_hold > 0.0 else ""))
 		else:
