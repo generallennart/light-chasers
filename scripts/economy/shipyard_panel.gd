@@ -685,8 +685,8 @@ func _draw_survey(r: Rect2, team: int) -> void:
 		draw_rect(row, ACCENT if ok else Color(LINE, 0.5), false, 1.0)
 		draw_rect(Rect2(row.position, Vector2(5, row.size.y)), Color(Clarity.glow(on), 1.0 if ok else 0.45))
 		_t(row.position + Vector2(18, 24), "Survey %s" % Clarity.TEAM_NAMES[on % 4], TEXT if ok else DIM, 17)
-		_t(row.position + Vector2(18, 45), "%s %s · %s" % ["Next:" if sv.shut_why(team, on) in ["charging", "wait"] else "Shows", sv.stage_words(sv.stage_next(team, on)),
-			"free" if sv.no_cost() else "%s Scrip" % Items.num(sv.price(team, on))], TEXT if ok else DIM, 14)
+		_t(row.position + Vector2(18, 45), "%s %s.  Price: %s" % ["Next:" if sv.shut_why(team, on) in ["charging", "wait"] else "Shows", sv.stage_words(sv.stage_next(team, on)),
+			sv.price_words(team, on)], TEXT if ok else DIM, 14)
 		_wrap(row.position + Vector2(18, 68), sv.card_line(team, on), row.size.x - 210.0, TEXT if ok else DIM, 13)
 		var b := Rect2(row.end.x - 164, row.position.y + 36, 148, 34)
 		if ok:
