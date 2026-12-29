@@ -1721,6 +1721,7 @@ func _update_plan(now: float) -> void:
 
 func show_up_to(deck: int) -> void:
 	_shown_to = deck
+	_rooms_at = -INF
 	for d in _decks:
 		_decks[d].visible = d <= deck
 
@@ -2594,6 +2595,34 @@ func _keep_rooms_in() -> void:
 	for v: VisualInstance3D in find_children("*", "VisualInstance3D", true, false):
 		if v.layers & 1:
 			v.layers = v.layers & ~1 | Clarity.LAYER_ROOMS
+	_lamps_under_floors()
+
+
+## The engine lights one picture with 256 lamps at most, picked by chance. Every ship
+## and base has fewer in sight but the Lighthouse (440): there a lamp goes out while
+## a floor lies over it and over all four tiles beside it, nobody sees that room.
+const MANY_LAMPS := 200   # tiles
+var _lamps_for := []      # deck and holes they were last put out for
+
+func _lamps_under_floors() -> void:
+	if _fake_light or _tile_nodes.size() <= MANY_LAMPS:
+		return
+	var now := [_shown_to, hash(ship.get("lost"))]
+	if now == _lamps_for:
+		return
+	_lamps_for = now
+	var top := {}   # x, z -> the highest shown floor there
+	for t: Vector3i in _tile_nodes:
+		if t.y <= _shown_to and not severed(ship, t):
+			top[Vector2i(t.x, t.z)] = maxi(t.y, top.get(Vector2i(t.x, t.z), t.y))
+	for d in _decks:
+		for l: OmniLight3D in _decks[d].find_children("*", "OmniLight3D", true, false):
+			var at := to_local(l.global_position)
+			var c := Vector2i(roundi(at.x / TILE), roundi(at.z / TILE))
+			var under := true
+			for q: Vector2i in [c, c + Vector2i.LEFT, c + Vector2i.RIGHT, c + Vector2i.UP, c + Vector2i.DOWN]:
+				under = under and int(top.get(q, -99)) > int(d)
+			l.layers = 0 if under else Clarity.LAYER_ROOMS
 
 
 func _process(delta: float) -> void:
