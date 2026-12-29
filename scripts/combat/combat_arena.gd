@@ -10854,6 +10854,11 @@ func _crew_test_drone_returns(s: Node, fails: Array) -> void:
 	_step_drone_returns(s, need)
 	if _bots_allowed(s.team, s) and s.drones_down.size() != n - 1:
 		fails.append("drones: none came back out of a fight (%d of %d down)" % [s.drones_down.size(), n])
+	for i in s.types.size() if controller != null else 0:   # the last cockpit and the last reactor take you with them
+		if s.types[i] in Defs.BRAINS and s.count_brains() == 1 or Defs.family(s.types[i]) == "reactor" and s.count_alive("reactor") == 1:
+			var heart: String = controller.sabotage_why(s, i)
+			if s.hp[i] > 0.0 and heart != ("" if s.design.get("base", false) else "destroys the ship, and you with it"):
+				fails.append("sabotage: the last %s says '%s'" % [s.types[i], heart])
 	var med: int = -1
 	for i in s.types.size():
 		if Defs.family(s.types[i]) in Respawn.STATIONS:

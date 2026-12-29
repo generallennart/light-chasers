@@ -3475,12 +3475,14 @@ func _fire_pistol() -> void:
 
 
 ## What breaking part i does beyond the damage, for a boarder ("" = nothing
-## special): the last medbay ends respawns aboard, the last cockpit the ship.
+## special): the last medbay ends respawns aboard, the last cockpit or reactor the
+## ship, and everybody in it (combat_ship._check_destroyed; a base goes on without).
 static func sabotage_why(s: Node, i: int) -> String:
-	if s.hp[i] <= 0.0:
+	if s.hp[i] <= 0.0 or not s.alive:
 		return ""
-	if s.types[i] in Defs.BRAINS and s.count_brains() == 1:
-		return "destroys the ship"
+	var last: bool = s.count_brains() == 1 if s.types[i] in Defs.BRAINS else Defs.family(s.types[i]) == "reactor" and s.count_alive("reactor") == 1
+	if last and not s.design.get("base", false):
+		return "destroys the ship, and you with it"
 	if Defs.family(s.types[i]) in Respawn.STATIONS:
 		for k in s.types.size():
 			if k != i and s.hp[k] > 0.0 and not s.ghost[k] and Defs.family(s.types[k]) in Respawn.STATIONS:
