@@ -4390,13 +4390,17 @@ func _ship_ready() -> String:
 		if econ.ready_for.is_empty():
 			return "the Gleaner is never ready"
 		var id: int = econ.ready_for.keys()[0]
+		for _k in 300:   # the check before this one left a fight behind: until it is over the key is not offered
+			if Respawn.change(arena, me, arena.ships[id]).st != "walk":
+				break
+			await _wait(0.1)
 		for _k in 25:   # longer than a line without its ship may stand
 			await _wait(0.1)
 			if _ctl.plates.now.get("text", "") == line:
 				_ctl.plates.now.until = _ctl._plate_t + 60.0   # its time does not run out: only its reason may take it
 		await _snap("ready_" + way)
 		if out == "" and not _ctl.plates.holds(line):
-			out = "a finished ship says nothing in flight: %s" % [_ctl.plates.now]
+			out = "a finished ship says nothing in flight: %s %s" % [_ctl.plates.now, Respawn.change(arena, me, arena.ships[id])]
 		if way == "page":
 			page.open()
 			await _wait(1.0)
