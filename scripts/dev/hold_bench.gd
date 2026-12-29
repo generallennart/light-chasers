@@ -21,6 +21,26 @@ static func _arg(what: String, none: String) -> String:
 func _ready() -> void:
 	Net.settings.bots = 1
 	await _frames(3)
+	if "--hold-speeds" in OS.get_cmdline_user_args():
+		for n: String in ["Dart", "Mosquito", "Ranger", "Lancer", "Wasp", "Tandem", "Vanguard", "Redoubt", "Beacon", "Lighthouse", "Ravager", "Citadel"]:
+			await _clear()
+			var q: Node = _spawn_design(1, n, (load("res://scripts/match/match_rules.gd") as GDScript).with_jump_drive(DesignLib.get_design(n)), Vector3(0, 400, 0), 0.0)
+			if q == null:
+				continue
+			await _frames(30)
+			var row := ""
+			for b in [false, true]:
+				q.boosting = b
+				var by_dir: Dictionary = q.thrust_by_dir()
+				for d in [["ahead", Vector3i(0, 0, -1)], ["astern", Vector3i(0, 0, 1)], ["side", Vector3i(1, 0, 0)], ["up", Vector3i(0, 1, 0)]]:
+					row += " %s%s %.1f" % [d[0], "+" if b else "", by_dir.get(d[1], 0.0) * 6.0 / float(q.total_cells) / Defs.DAMPING]
+			q.boosting = false
+			var thr := 0.0
+			for e in q._thruster_list():
+				thr += e[1]
+			print("SPEED %-10s %-9s cells %d |%s" % [n, q.design.get("class", ""), q.total_cells, row])
+		get_tree().quit(0)
+		return
 	for ship: String in _arg("bench", "Ranger").split(","):
 		for way: String in _arg("ways", "fight,mark,run,both").split(","):
 			await _tries(ship, way)
@@ -82,6 +102,8 @@ func _try(name: String, way: String, place: String) -> Dictionary:
 			s.set_meta("bot_flee", true)
 		if way == "back":
 			s.set_meta("dev_back", true)
+			# SHIFT held: also while the jump charges (today a charging jump forbids the boost), only in the hold, or never.
+			s.set_meta("dev_boost", {"all": true, "hold": charge <= 0.0, "no": false}[_arg("boost", "no")])
 		await _frames(1)
 		if not is_instance_valid(s) or not s.alive or not is_instance_valid(by) or not by.alive:
 			break
@@ -106,6 +128,7 @@ func _try(name: String, way: String, place: String) -> Dictionary:
 			r.jump = now
 			break
 		if "--hold-story" in OS.get_cmdline_user_args() and int(now) != int(now - 1.0 / 60.0) and int(now) % 3 == 0:
+			print("    boosting %s power %s batt %s dirs %s vel_away %.1f vel_by %.1f" % [s.boosting, s.has_power(), str(range(s.types.size()).filter(func(i): return Defs.family(s.types[i]) == "thruster").map(func(i): return "%.1f/%.1f%s" % [s.store[i], s.store_max[i], "" if s.hp[i] > 0.0 else "x"])), s.thrust_by_dir(), s.velocity.dot((s.global_position - by.global_position).normalized()), by.velocity.dot((s.global_position - by.global_position).normalized())])
 			print("  %2d s gap %d | runs %d m/s, nose %d deg off away, power %.1f, thrusters %d, hull %d%% | chaser %d m/s boost %s" % [now, gap, s.velocity.length(), roundi(rad_to_deg((-s.global_basis.z).angle_to(s.global_position - by.global_position))), s.reactor_store, s.count_alive("thruster"), roundi(s.health_fraction() * 100.0), by.velocity.length(), by.boosting])
 		if on and not held:
 			freed = now
