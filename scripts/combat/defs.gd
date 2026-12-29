@@ -482,6 +482,10 @@ const STUN_TIME := 3.0           # crew at stations in the blast lose control
 ## Fire and breach bombs pass through shields (FTL). Knob while G decides.
 const BOMBS_PIERCE_SHIELDS := true
 const HALBERD_SWEEP := 12.0      # metres swept across the target (4 cells)
+# A breaking part, s after the break: picture and recording use the same times (POPS and
+# SPUTTERS in assets/src/sfx/build_sfx.py: change both, never one).
+const SHELL_POPS := [0.25, 0.42, 0.70, 0.95]
+const ENGINE_SPUTTERS := [0.45, 0.75]
 const HALBERD_SWEEP_TIME := 0.6
 const HALBERD_WIND := 3.0         # s from the trigger to the cut: whoever is aimed at sees it and can turn a shield (vision 23 Dec)
 const HALBERD_ONE_LAYER_MULT := 0.5

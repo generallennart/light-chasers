@@ -818,8 +818,14 @@ static func boom(pos: Vector3, radius: float) -> void:
 ## the armour, which goes first and most often. In order: hits, armour, a machine, the ship.
 const OWN_BREAK := 3.0   # dB
 
-static func part_break(type: String, pos: Vector3, volume_db := 0.0, own := false) -> void:
-	var p := play(break_sound(type), pos, volume_db, 0.07)
+const ON_BEAT := ["break_cannon", "break_rocket", "break_thruster"]   # their pops stand at the picture's times: hardly any change of pitch
+
+static func part_break(type: String, pos: Vector3, volume_db := 0.0, own := false, small := false) -> AudioStreamPlayer3D:
+	var p := play(break_sound(type), pos, volume_db + (BreakSound.SMALL if small else 0.0), 0.02 if break_sound(type) in ON_BEAT else 0.07)
+	if small and p:   # no last breath
+		var tw: Tween = p.create_tween()
+		tw.tween_interval(BreakSound.SMALL_CUT)
+		tw.tween_callback(_fade_out.bind(p, 0.15))
 	_own_through(p, break_sound(type), own)
 	if own and p:
 		if break_sound(type) != "break_armor":
@@ -828,6 +834,7 @@ static func part_break(type: String, pos: Vector3, volume_db := 0.0, own := fals
 		var ear = Ear.at(p)
 		var far := 0.0 if ear == null else linear_to_db(p.unit_size / maxf((ear as Vector3).distance_to(pos), 1.0))
 		HitThuds.breaks(p, minf(p.volume_db + far, p.max_db))
+	return p
 
 
 ## A shot on a shield, or the shot that takes it down.

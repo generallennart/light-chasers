@@ -95,7 +95,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _tips_wait, _news_soft, _drive_ring, _goal_fight, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _base_sees, _dead_base, _no_command, _roof_small, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _near_far, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _no_cockpit, _seat_pays, _every_page, _hit_marks, _blocked, _line_gap, _tractor_jump, _even_duel, _empty_seats, _news_bright, _gate_named, _names_wait, _fog_lifts, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _end_orders, _deep_scan, _seat_gone, _dead_waits, _shot_off, _fires_at_us, _fires_at_helm, _who_holds, _gas_flash, _unheard, _star_wakes, _let_go, _one_thud, _near_voice, _count_room, _long_rock, _deck_falls, _yard_lifts, _shell_back, _not_yours, _core_and_seat, _door_drone, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dock_words, _mast, _own_marks, _friend_before, _mate_lost, _called_away, _told_grey, _arc_words, _news_still, _dense_tile, _deck_names, _deck_way, _finds, _vault_shuts, _greets, _jump_words, _dies]:
+	for part: Callable in [_goal, _tips_wait, _news_soft, _drive_ring, _goal_fight, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _base_sees, _dead_base, _no_command, _roof_small, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _near_far, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _no_cockpit, _seat_pays, _every_page, _hit_marks, _blocked, _line_gap, _tractor_jump, _even_duel, _empty_seats, _news_bright, _gate_named, _names_wait, _fog_lifts, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _end_orders, _deep_scan, _seat_gone, _dead_waits, _shot_off, _fires_at_us, _fires_at_helm, _who_holds, _gas_flash, _unheard, _star_wakes, _let_go, _one_thud, _near_voice, _count_room, _long_rock, _every_break, _deck_falls, _yard_lifts, _shell_back, _not_yours, _core_and_seat, _door_drone, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dock_words, _mast, _own_marks, _friend_before, _mate_lost, _called_away, _told_grey, _arc_words, _news_still, _dense_tile, _deck_names, _deck_way, _finds, _vault_shuts, _greets, _jump_words, _dies]:
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -8219,6 +8219,79 @@ func _count_room() -> String:
 	if is_instance_valid(near):
 		near.queue_free()
 	here.queue_free()
+	await _leave(was)
+	return bad
+
+
+## A part that breaks is heard once, whatever broke it: by a shot, by anything else, never
+## twice, not deep inside a ship you are not aboard, not while the ship dies. What breaks
+## beside a large one is small, and of a whole pile only three are heard.
+func _every_break() -> String:
+	if DisplayServer.get_name() == "headless":
+		return "needs a display (xvfb): headless plays no sound, so it would pass whatever the code does"
+	var bad := ""
+	var was: int = await _board("Ranger")
+	var foe_id: int = arena.spawn_design(1 - int(_me.team), "Reclaimer", _me.global_position + Vector3(0, 0, -150), 0.0, 0, {}, _me.system)
+	var foe: Node = arena.ships[foe_id]
+	foe.set_meta("dev_helm", {})
+	foe.set_meta("test_helm", {})
+	await _wait(1.0)
+	var plain := func(s: Node, i: int) -> bool: return s.hp[i] > 0.0 and not arena._is_news(s.types[i]) and not Defs.family(s.types[i]) in ["reactor", "cargo"]
+	var out: Array = range(foe.types.size()).filter(func(i): return plain.call(foe, i) and BreakSound.seen(foe, i))
+	var deep := []   # few ships have a part wrapped up on all six sides
+	var big: Node
+	for n: String in ["Citadel", "Redoubt", "Siege Barge", "Lighthouse", "Ravager"]:
+		big = arena.ships[arena.spawn_design(1 - int(_me.team), n, _me.global_position + Vector3(0, 0, -400), 0.0, 0, {}, _me.system)]
+		await _wait(0.3)
+		deep = range(big.types.size()).filter(func(i): return not BreakSound.seen(big, i) and not arena._is_news(big.types[i]))
+		print("[break] %s: %d parts deep inside" % [n, deep.size()])
+		if not deep.is_empty():
+			break
+		arena.remove_ship(big.ship_id) if arena.has_method("remove_ship") else big.queue_free()
+	var mine: Array = range(_me.types.size()).filter(func(i): return plain.call(_me, i))
+	print("[break] foe: %d parts look out, wrapped up: %s" % [out.size(), big.types[deep[0]] if deep else "-"])
+	var count := func(what: Callable) -> Array:
+		await _wait(0.7)   # the small ones before it are over
+		for n: String in Sfx._voices.keys():
+			if n.begins_with("break_"):
+				Sfx._voices.erase(n)
+		var seen := {}
+		what.call()
+		for k in 10:
+			await _wait(0.05)
+			for n: String in Sfx._voices:
+				if n.begins_with("break_"):
+					for p in Sfx._voices[n]:
+						if is_instance_valid(p):
+							seen[p.get_instance_id()] = n
+		return [seen.size(), seen.values()]
+	var shot := func(s: Node, i: int) -> void:
+		arena._impact(s.to_global(s.cell_pos(i)), arena.IMPACT_HULL, _me.ship_id if s == foe else foe_id, int(_me.team if s == foe else foe.team), "gun1", s.ship_id, i, 50.0, true, "cannon")
+	var rows := [
+		["burnt", 1, func(): foe.set_module_hp(out[0], 0.0)],
+		["shot, the hit told first", 1, func():
+			shot.call(foe, out[1])
+			foe.set_module_hp(out[1], 0.0)],
+		["shot, the hit told last", 1, func():
+			foe.set_module_hp(out[2], 0.0)
+			shot.call(foe, out[2])],
+		["my own, burnt", 1, func(): _me.set_module_hp(mine[0], 0.0)],
+		["six at once", 3, func():
+			for k in range(3, 9):
+				foe.set_module_hp(out[k], 0.0)],
+	]
+	if deep.is_empty():
+		bad += "no part deep inside to try; "
+	else:
+		rows.insert(3, ["deep inside, burnt", 0, func(): BreakSound.broke(big, deep[0])])
+	rows.append(["while the ship dies", 0, func():
+		foe.set_module_hp(out[9], 0.0)
+		foe.alive = false])
+	for row: Array in rows:
+		var got: Array = await count.call(row[2])
+		print("[break] %s: heard %s" % [row[0], got[1]])
+		if got[0] != row[1]:
+			bad += "%s: heard %d, not %d; " % [row[0], got[0], row[1]]
 	await _leave(was)
 	return bad
 

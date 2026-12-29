@@ -6729,10 +6729,12 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 			if broke and ok_part and inside >= 0.0:
 				hs.set_meta("heard_break", [module, Defs.game_time()])
 			if broke and not (ok_part and _is_news(hs.types[module])):   # those: part_broke
+				if ok_part:
+					BreakSound.rang(hs, module)
 				if weapon == "halberd":
 					Sfx.cut_break(hs.types[module] if ok_part else "hull", pos, Defs.HALBERD_SWEEP_TIME)
 				else:
-					Sfx.part_break(hs.types[module] if ok_part else "hull", heard, _break_db(hs, inside, ours), inside >= 0.0)
+					Sfx.part_break(hs.types[module] if ok_part else "hull", heard, _break_db(hs, inside, ours), inside >= 0.0, ok_part and not BreakSound.large(hs, module))
 			elif weapon not in ["ram", "crash", "halberd", "probe", "probe2"]:   # these have their own sound (ships_crashed, halberd_heard, ShipSystems.hack)
 				var mx: float = hs.max_hp[module] if ok_part and module < hs.max_hp.size() else 100.0
 				Sfx.hit(heard, dmg / maxf(mx, 1.0), weapon, inside, ours)
@@ -7146,6 +7148,7 @@ func _boost_sounds() -> void:
 	_wind_sounds()
 	_charge_sounds()
 	_step_break_news(get_physics_process_delta_time())
+	BreakSound.step(self)
 	_hulk_hums()
 	_cruise_sounds(mine)
 	_jump_sounds(mine)
@@ -7372,7 +7375,10 @@ func _is_news(type: String) -> bool:
 ## Every peer (from ship.set_module_hp, so whatever broke it): the crew hear the
 ## parts above at full strength anywhere aboard, others as an ordinary break.
 func part_broke(s: Node, i: int) -> void:
-	if DisplayServer.get_name() == "headless" or not _is_news(s.types[i]):
+	if DisplayServer.get_name() == "headless":
+		return
+	if not _is_news(s.types[i]):
+		BreakSound.broke(s, i)
 		return
 	var snd := Sfx.break_sound(s.types[i])
 	if _aboard() == s.ship_id:
@@ -7388,7 +7394,8 @@ func first_break_heard(s: Node, type: String) -> void:
 	if DisplayServer.get_name() == "headless" or _is_news(type):
 		return
 	Sfx.duck(-6.0, 0.8, 0.5, [Sfx.BUS_OUT])
-	Sfx.through_hull(Sfx.break_sound(type), s.global_position, 0.0, null)
+	if not BreakSound.raised(s, type):
+		Sfx.through_hull(Sfx.break_sound(type), s.global_position, 0.0, null)
 
 
 ## Plays the waiting news one after the other, the most urgent first.
