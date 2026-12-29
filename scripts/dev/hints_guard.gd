@@ -42,6 +42,11 @@ func _process(_delta: float) -> void:
 		arena.match_rules.clock = _stands_at
 	if _fog > 0.0:
 		Clarity.fog_limit = _fog
+	if _you_line != "":
+		_ctl._body_warn._whole_line = _you_line
+
+
+var _you_line := ""   # a line of the YOU plate where there is none
 
 
 func _snap(what: String, grey := false) -> void:
@@ -90,7 +95,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _dead_base, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _names_wait, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _fires_at_us, _gas_flash, _unheard, _not_yours, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dies, _dock_words, _mast]:
+	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _dead_base, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _names_wait, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _fires_at_us, _gas_flash, _unheard, _not_yours, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dies, _dock_words, _mast, _news_still]:
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -4644,7 +4649,9 @@ func _titles() -> String:
 	arena.avatar_pos[962] = [_me.ship_id, here + Vector3(0.1, 0, -1.3), 0.0]
 	await _wait(0.6)
 	await _snap("names_hand_to_hand")
-	var names := [961, 962].map(func(p): return arena._avatars[p].get_meta("tag_at"))
+	var names := [961, 962].map(func(p): return arena._avatars[p].get_meta("tag_at", null))
+	if names.has(null):
+		return "the names of two hand to hand were never placed: %s" % [names]
 	arena.crew.erase(962)
 	arena.avatar_pos.erase(962)
 	# The plate goes when he leaves off, not when its six seconds are up.
@@ -8091,4 +8098,94 @@ func _mast() -> String:
 	arena.ships.erase(id)
 	s.queue_free()
 	await _wait(0.5)
+	return out
+
+
+## News near a star, with a line on the YOU plate: the plates take their places
+## once and stay. They gave way to each other in turn, 40 times in 8 s, and
+## what stood beside them hopped along (art's film, 29 Dec).
+func _news_still() -> String:
+	var g: Node = arena.galaxy
+	var sys: Dictionary = g.system(g.ship_system(_me))
+	var star: Array = g.phenomena.stars(sys)[0]
+	var r: float = star[1].r
+	_me.set_meta("tutorial_safe", true)
+	var was: Transform3D = _me.global_transform
+	var place := [was]
+	var sway := [0.0]   # m: the ship drifts to the star and back, as a flown one does
+	_hold = func() -> void:
+		_me.velocity = Vector3.ZERO
+		_me.global_transform = place[0].translated(Vector3(0, 0, sway[0] * (1.0 if Engine.get_physics_frames() / 6 % 2 == 0 else -1.0)))
+	var wide := func() -> float: return g._star_discs(_ctl._split._cams[0] if _ctl._split_on() else get_viewport().get_camera_3d(), _ctl._split if _ctl._split_on() else null).map(func(d: Rect2) -> float: return d.size.x).reduce(func(a: float, b: float) -> float: return maxf(a, b), 0.0) / get_viewport().get_visible_rect().size.x
+	var out := ""
+	var bad := 0
+	var all := 0
+	var unread: Array = []
+	var news := ["STRANGE MATTER: The star of %s has turned to strange matter: the whole system is converting (60 %%)" % sys.name, "Ranger printed: take it at the Outpost"]
+	for far: float in [0.0, 3.0, 4.0, 6.0, 10.0]:   # radii; 0 = where the star is just too wide to keep off
+		for tilt: float in [0.0, -0.18, 0.18]:
+			var at := func(k: float) -> void:
+				var from: Vector3 = star[0] + Vector3(0.0, r * 0.3, r * k)
+				place[0] = Transform3D(Basis.looking_at(star[0] - from, Vector3.UP) * Basis(Vector3.RIGHT, tilt), from)
+			sway[0] = 0.0
+			at.call(maxf(far, 4.0))
+			await _wait(0.6)
+			if far == 0.0:
+				var lo := 1.5
+				var hi := 12.0
+				for _k in 9:
+					at.call((lo + hi) * 0.5)
+					await _wait(0.4)
+					if wide.call() > 0.35:
+						lo = (lo + hi) * 0.5
+					else:
+						hi = (lo + hi) * 0.5
+				at.call((lo + hi) * 0.5)
+				sway[0] = r * (lo + hi) * 0.01
+				await _wait(0.4)
+				print("[still] the star is %.3f of the view wide at %.2f radii, split %s, %s" % [wide.call(), (lo + hi) * 0.5, _ctl._split_on(), _ctl._star_edges(get_viewport().get_visible_rect().size)])
+			for you: String in ["", "ION NEBULA · shields recharge slower"]:
+				_you_line = you
+				for text: String in news:
+					_ctl.plates = TopPlates.new()   # what stood or waits is gone
+					_ctl._notice.text = ""
+					await _wait(0.3)
+					_ctl._show_notice(text)
+					await _wait(0.8)
+					var last: Array = []
+					var hops := [0, 0, 0]
+					var seen := {}
+					var across := false
+					for _k in 40:
+						await get_tree().process_frame
+						if not _ctl._notice.text.begins_with(text.left(12)):   # other news, or it is over
+							last = []
+							continue
+						var now := [Clarity.notice_now(), Clarity.you_now(), Clarity.travel_row_rect]
+						if (now[0] as Rect2).intersects(_ctl._globe.get_global_rect()):
+							across = true
+						for i in 3 if not last.is_empty() else 0:
+							if now[i].has_area() and last[i].has_area() and (now[i] as Rect2).position.distance_to(last[i].position) > 6.0:
+								hops[i] += 1
+						last = now
+						seen[now[0]] = true
+					if seen.is_empty():
+						unread.append([text.left(9), _ctl._notice.text.left(30)])
+					all += 1
+					if hops[0] + hops[1] + hops[2] > 2 or across:
+						bad += 1
+						print("[still] star at %.0f radii, tilt %.2f, YOU '%s', news '%s': hops news %d, YOU %d, keys %d, over the globe %s; news at %s" % [far, tilt, you.left(9), text.left(9), hops[0], hops[1], hops[2], across, seen.keys().slice(0, 3)])
+						if bad < 4:
+							await _snap("still_%d_a" % bad)
+							await get_tree().process_frame
+							await _snap("still_%d_b" % bad)
+						out = "%d of %d places near a star: the plates hop %s or lie on the globe (%s)" % [bad, all, hops, across]
+	print("[still] %d of %d places hop or lie on the globe, not shown: %s" % [bad, all, unread])
+	if out == "" and unread.size() > all / 4:
+		out = "%d of %d lines never came: %s" % [unread.size(), all, unread]
+	_you_line = ""
+	_ctl._show_notice("")
+	place[0] = was
+	await _wait(0.3)
+	_hold = Callable()
 	return out
