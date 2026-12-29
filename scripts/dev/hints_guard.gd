@@ -10174,7 +10174,8 @@ func _own_marks() -> String:
 
 
 ## A friend between me and my target: its corners never lie in the target's bracket, its
-## name stands beside it, and no corners come without a name (vision, 29 Dec).
+## name stands beside it. In a fight its corners stand at every seat within 1200 m, its
+## name only within 6 degrees of the aim, nearly lost, or with TAB (FriendMark).
 func _friend_before() -> String:
 	var was: int = await _board("Vanguard")
 	var s: Node = _me
@@ -10220,11 +10221,32 @@ func _friend_before() -> String:
 				out = "%s: a friend's corners %s lie in the target's bracket %s" % [seat[0], m.mate_corners, b]
 			elif said.any(func(e: Array) -> bool: return e[2].has_area() and e[1].intersects(b)):
 				out = "%s: a friend's name %s lies in the target's bracket %s" % [seat[0], said, b]
-			elif m.mate_corners.size() > m.mates_said.size():
-				out = "%s: %d friends in corners, %d names" % [seat[0], m.mate_corners.size(), m.mates_said.size()]
+			elif m.mate_corners.is_empty() and said.is_empty():
+				out = "%s %.2f: the friend has neither corners nor a name" % [seat[0], k]
+			elif k < 0.0 and not said.is_empty():
+				out = "%s: far from the aim, and the friend is named: %s" % [seat[0], said]
+			elif said.any(func(e: Array) -> bool: return " m" in e[0]):
+				out = "%s: a friend's metres without TAB: %s" % [seat[0], said]
 			clear += int(not said.is_empty())
 	if out == "" and clear < 5:
-		out = "the friend had its name only %d times of 10" % clear
+		out = "the friend before the target had its name only %d times of 8" % clear
+	# The same rule at the helm: beside the target corners alone, with TAB name and metres,
+	# out of reach nothing, a wreck no corners.
+	arena._put_in_seat(1, s.ship_id, "helm")
+	arena._sync_crew.rpc(arena.crew)
+	Clarity.gun_pov = pov
+	for case: Array in [["beside", at + Vector3(-90, 20, -240), false, true, false], ["tab", at + Vector3(-90, 20, -240), true, true, true], ["far", at + Vector3(500, 0, -1300), false, false, false], ["ahead", at + Vector3(45, -35, -600), false, true, true]]:
+		where[0] = case[1]
+		_tab(case[2])
+		await _wait(1.0)
+		await _snap("friend_helm_" + case[0], true)
+		var v: Control = _ctl._split
+		var name_at: Array = v.names_said.get(mate.ship_id, ["", Rect2(), -10])
+		var told: bool = Engine.get_process_frames() - int(name_at[2]) <= 4
+		print("[hints] friend at the helm, %s: corners %s, name %s %s" % [case[0], v.mate_corners, told, name_at])
+		if out == "" and (v.mate_corners.is_empty() == case[3] or told != case[4] or told and (" m" in name_at[0]) != case[2]):
+			out = "the helm, friend %s: corners %s, name %s" % [case[0], v.mate_corners, name_at if told else "none"]
+	_tab(false)
 	Clarity.gun_pov = pov
 	s.target_id = 0
 	for q: Node in [foe, mate]:

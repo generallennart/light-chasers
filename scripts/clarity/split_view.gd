@@ -1893,6 +1893,7 @@ func died_ink(now: float) -> float:
 	return clampf(1.0 - (now - target_died) / FADE, 0.0, 1.0)
 
 
+var mate_corners := []   # guard: friends' round corners of this frame
 var aimed_trader := 0   # Sides: its name shows in any fight
 func _simple_marks(font: Font) -> void:
 	_names_frame = Engine.get_process_frames()
@@ -1949,7 +1950,9 @@ func _simple_marks(font: Font) -> void:
 				pack_team[id] = o.team
 				pack_far[id] = o.global_position.distance_to(mine.global_position)
 	TeamSign.see(sides if controller.watched() == null else [0, 1])   # a watcher belongs to nobody: always the signs
-	aimed_trader = Sides.aimed_trader(mine.global_position, controller.pilot_heading() if controller.my().get("seat", "") == "helm" else (aim_point - mine.global_position if aim_point != null else -_cams[0].global_basis.z), others_here)
+	var my_aim: Vector3 = controller.pilot_heading() if controller.my().get("seat", "") == "helm" else (aim_point - mine.global_position if aim_point != null else -_cams[0].global_basis.z)
+	aimed_trader = Sides.aimed_trader(mine.global_position, my_aim, others_here)
+	mate_corners.clear()
 	pack.find(pack_marks, pack_far, pack_team, shooters if "--shot-firing" in OS.get_cmdline_user_args() else controller._fx.firing, Defs.game_time())
 	edge_pack.find_edge(off_dirs, pack_far, pack_team, shooters, Defs.game_time())
 	for id in order:
@@ -1970,7 +1973,7 @@ func _simple_marks(font: Font) -> void:
 		_fog_seen[id] = now_s
 		# Friends wear their team colour; one that is nearly lost gets its name.
 		var friend: bool = s.team == mine.team and s.alive
-		if friend and not NearEnd.weak(s) or Clarity.sheet_no_marks:
+		if friend and not NearEnd.weak(s) and not FriendMark.shows(s, mine.global_position) or Clarity.sheet_no_marks:
 			continue
 		var in_pack := pack.of(id)
 		if in_pack:
@@ -2003,11 +2006,11 @@ func _simple_marks(font: Font) -> void:
 			var fr := maxf(14.0, _tile_px(0, s) * Saws.frame(s) * 0.8)
 			# Not where your target's bracket is: then its name alone (vision, 29 Dec).
 			var clash := Clarity.bracket_now().has_area() and Clarity.bracket_now().intersects(Rect2(p - Vector2(fr, fr), Vector2(fr, fr) * 2.0))
-			if _mark_label(font, p, fr, "%s · %s" % [s.mark_name(), far], col, 14, true, false, "", s) and not clash:
-				for k in 4:
-					var cc := p + Vector2(1, 1).rotated(k * PI * 0.5) * fr * 0.6
-					draw_arc(cc, fr * 0.4, k * PI * 0.5, (k + 1) * PI * 0.5, 8, Color(0, 0, 0, 0.75), 4.5)
-					draw_arc(cc, fr * 0.4, k * PI * 0.5, (k + 1) * PI * 0.5, 8, col, 2.0)
+			if clash or FriendMark.named(s, mine.global_position, my_aim):
+				_mark_label(font, p, fr, FriendMark.words(s, far), col, 14, true, false, "", s)
+			if not clash:
+				FriendMark.corners(self, p, fr, col)
+				mate_corners.append(Rect2(p - Vector2(fr, fr), Vector2(fr, fr) * 2.0))
 				Clarity.add_mark(Rect2(p - Vector2(fr, fr), Vector2(fr, fr) * 2.0))   # a sun's name lay across it
 			continue
 		if se[1] and not hid:
