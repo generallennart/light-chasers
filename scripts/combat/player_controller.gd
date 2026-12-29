@@ -1308,7 +1308,7 @@ func _draw_window_ring() -> void:
 		PodSight.draw(_window_ring, _window_cam, _window_ring.size)
 		return
 	var s: Node = arena.ships.get(int(_my().get("walk", 0)))
-	var e := NearEnd.of(s)
+	var e := NearEnd.shown(s)
 	if not _window.visible or int(e.get("part", -1)) < 0:
 		return
 	var at: Vector3 = s.global_transform * s.cell_pos(e.part)
@@ -1329,36 +1329,62 @@ func _near_end() -> void:
 	# turn away below).
 	var sawn: bool = s != null and not Saws.on_us(s, arena).is_empty()
 	var gone: bool = sawn or s == null or s.team != me.get("team", -1) or float(me.get("dead", 0.0)) > 0.0
+	var seat := str(me.get("seat", ""))
+	var shooter: Node = arena.ships.get(_fx.last_shooter) if _fx and Clarity.fight_now and seat == "helm" else null
+	if shooter != null and not shooter.alive:
+		shooter = null
+	var e := {} if gone else NearEnd.of(s)
+	var order := ""
+	if not gone and Clarity.fight_now:
+		order = _end_order(s, seat, e, shooter)
+		if e.is_empty():   # sooner in a fight, but only to a seat that can do something about it (vision, 29 Dec)
+			e = NearEnd.early(s) if order != "" and not order.ends_with(NearEnd.MENDS) else {}
+			if not e.is_empty():
+				NearEnd.early_ship = s.ship_id
+				NearEnd.early_frame = Engine.get_process_frames()
 	# Mended, dead, or another part is nearer: the line goes with what it said.
-	plates.waiting = plates.waiting.filter(func(w): return not NearEnd.is_line(w.text) or not gone and NearEnd.holds(w.text, NearEnd.of(s)))
-	if NearEnd.is_line(_notice.text) and (gone or not NearEnd.holds(_notice.text, NearEnd.of(s))):
+	plates.waiting = plates.waiting.filter(func(w): return not NearEnd.is_line(w.text) or NearEnd.holds(w.text, e))
+	if NearEnd.is_line(_notice.text) and not NearEnd.holds(_notice.text, e):
 		if NearEnd.is_line(str(plates.now.get("text", ""))):
 			plates.now = {}
 		_notice.modulate.a = 0.0
 	elif NearEnd.is_line(str(plates.now.get("text", ""))):
 		# The share runs along, the same as in the ship bar's row.
-		var live: String = "%s %s" % [NearEnd.of(s).word, NearEnd.share(NearEnd.of(s))] + plates.now.text.substr(plates.now.text.find(":"))
+		var live: String = "%s %s" % [e.word, NearEnd.share(e)] + plates.now.text.substr(plates.now.text.find(":"))
 		if _worse_order():   # only one order on the screen, the one that saves you sooner
 			live = live.get_slice("\n", 0)
+		else:   # its order comes and goes as it is true; once it only stands, one at NOW goes before it
+			live = live.get_slice("\n", 0) + ("" if order == "" or plates.now.has("rest") and _one_order() else "\n" + order)
 		if live != plates.now.text:
 			plates.now.text = live
 			_stand_notice()
-		NearEnd.ordering = live.contains(NearEnd.TURN)
+		NearEnd.ordering = live.contains(NearEnd.TURN) and not plates.now.has("rest")
 	if _window_ring != null:
 		_window_ring.queue_redraw()
 	if gone:
 		return
 	if Clarity.fight_now or Clarity.walk_fight:
-		plates.standing = near_end.standing(s)
-		plates.standing_red = plates.standing != "" and NearEnd.red(NearEnd.of(s))
+		plates.standing = near_end.standing(s, e, "" if _worse_order() or _one_order() else order)
+		plates.standing_red = plates.standing != "" and NearEnd.red(e)
 	var sooner: bool = WarheadWarn.active or (_body_warn != null and _body_warn.now_words() != "") \
 		or str(plates.now.get("text", "")).begins_with("STRANGE SEED ARMED")
-	var shooter: Node = arena.ships.get(_fx.last_shooter) if _fx and Clarity.fight_now and str(me.get("seat", "")) == "helm" and not _worse_order() else null
-	var line := near_end.tell(s, shooter if shooter != null and shooter.alive else null, sooner)
+	var line := near_end.tell(s, e, "" if _worse_order() else order, sooner)
 	if line != "":
 		_show_notice(line)
-		if NearEnd.of(s).kind != "heart" or not NearEnd.red(NearEnd.of(s)):   # a reactor that far down rings by itself (arena._ship_alerts)
+		if e.kind != "heart" or not NearEnd.red(e):   # a reactor that far down rings by itself (arena._ship_alerts)
 			Sfx.alert("alert_end")
+
+
+const ORDER_LOOK := 0.5   # s between two looks: a turn must not flicker with every metre
+var _end_said := [-1.0, -1, ""]   # [when, part, order]
+
+## What my seat can do about the part that ends the ship next, or will soon.
+func _end_order(s: Node, seat: String, e: Dictionary, shooter: Node) -> String:
+	var about := e if not e.is_empty() else NearEnd.early(s)
+	var part := int(about.get("part", -1)) + (1000 if e.is_empty() else 0)   # another step, another look
+	if part != int(_end_said[1]) or absf(_plate_t - float(_end_said[0])) > ORDER_LOOK:
+		_end_said = [_plate_t, part, NearEnd.order_for(arena, s, multiplayer.get_unique_id(), seat, about, shooter)]
+	return _end_said[2]
 
 
 ## "No enemy in sight" goes the moment one is: in fog a ship that closes in is
