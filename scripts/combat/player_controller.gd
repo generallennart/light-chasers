@@ -1273,7 +1273,8 @@ func _step_closing(delta: float) -> void:
 		return
 	match closing.step(arena, Closing.mine(arena, _my()), delta):
 		"new":   # once per meeting, the call with the line
-			Sfx.closing()
+			if closing.rings():
+				Sfx.closing()
 			_show_notice(closing.line)
 			for e: Dictionary in [plates.now] + plates.waiting:
 				if e.get("text", "") == closing.line and e.has("until"):

@@ -477,6 +477,8 @@ func _go() -> void:
 			await _ash(ph)
 		"wakes":
 			await _star_wakes(ph)
+		"warms":
+			await _star_warms(ph)
 		"starturn":
 			await _star_turn()
 		"wreck":
@@ -824,6 +826,52 @@ func _ash(ph: Node) -> void:
 
 
 ## This system begins to turn to strange matter, then its star has turned: from far off, then under our guns.
+## Our shots on a sleeping star from 450 m, then in its light a Ranger is in sight at 8.6 km and
+## closes in after 10 s, another after 40 s (flags as "wakes").
+func _star_warms(ph: Node) -> void:
+	var sys: Dictionary = arena.galaxy.data.systems.filter(func(x: Dictionary) -> bool: return x.has("wake"))[0]
+	var w: Dictionary = sys.wake[0]
+	var star: Vector3 = sys.offset + w.at
+	var side: Vector3 = (sys.offset - star).normalized()
+	_s.set_meta("bots_gone", true)
+	for off: float in [450.0]:
+		_at = star + side * off
+		arena.galaxy.place(_s, int(sys.id), _at)
+		_s.look_at(star, Vector3.UP)
+		w["hurt"] = 0.0
+		await _wait(4.0)
+		_say("our guns on the star, %d m off" % int(off))
+		for k in 12:   # below what wakes it
+			WakeStar.hit(ph, int(sys.id), 0, WakeStar.NEED / 13.0)
+			arena._impact.rpc(star + side * WakeStar.R, arena.IMPACT_ROCK, _s.ship_id, _s.team, "helm", 0, -1, 10.0, false, "laser")
+			await _wait(0.5)
+		_say("%d %% warm" % int(100.0 * float(w.hurt) / WakeStar.NEED))
+	w["t0"] = ph.clock() - 20.0
+	w["told"] = w.t0
+	for late: float in [10.0, 40.0]:
+		_at = star + side * 5000.0
+		arena.galaxy.place(_s, int(sys.id), _at)
+		await _wait(3.0)
+		_say("a Ranger 8.6 km off in our light, near after %d s" % int(late))
+		var foe: Node = arena.ships[arena.spawn_ship_at(1 - int(_s.team), "Ranger", DesignLib.get_design("Ranger"), _at + side.cross(Vector3.UP).normalized() * 8600.0, 0.0, int(sys.id))]
+		foe.set_meta("bots_gone", true)
+		foe.set_meta("tutorial_safe", true)
+		var way := side.cross(Vector3.UP).normalized()
+		var end: float = arena._time + late + 6.0
+		var said := false
+		while arena._time < end:
+			var near: bool = arena._time > end - 6.0
+			if near and not said:
+				said = true
+				_say("it is 1.7 km off and comes")
+			foe.global_position = _at + way * (1700.0 if near else 8600.0)
+			foe.velocity = way * -40.0
+			await get_tree().physics_frame
+		foe.global_position = _at + way * 90000.0
+		foe.alive = false
+		await _wait(1.0 if late > 30.0 else 34.0)   # forgotten between the two
+
+
 ## A sleeping star wakes, near it, then far off (--seed=1 --systems=3 --system-types=common,nebula,common).
 func _star_wakes(ph: Node) -> void:
 	var sys: Dictionary = arena.galaxy.data.systems.filter(func(x: Dictionary) -> bool: return x.has("wake"))[0]
