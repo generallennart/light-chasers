@@ -4343,8 +4343,6 @@ func _build_ui() -> void:
 	rbox.move_child(_checks, at_checks + 2)
 	# What the ship is, at a glance: its systems, then its description in
 	# full (it used to run out of the status line, vision 2026-12-18).
-	rbox.move_child(_sys_title, at_checks + 3)
-	rbox.move_child(_sys_flow, at_checks + 4)
 	_about = Label.new()
 	_about.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_about.custom_minimum_size = Vector2(300, 0)
@@ -4354,8 +4352,8 @@ func _build_ui() -> void:
 	# The numbers change with every part: bars and Command Points right
 	# under the systems; the size note, stats and the prose after them
 	# (vision 2026-12-18: all five bars + CP in view at 1280 x 720).
-	var at := at_checks + 5
-	for k in ["guns", "speed", "turn", "shield", "hull", "power"]:
+	var at := at_checks + 3
+	for k in ["guns", "speed", "turn", "shield", "hull"]:
 		rbox.move_child(_bars[k][0].get_parent(), at)
 		at += 1
 		if k == "guns":
@@ -4364,11 +4362,18 @@ func _build_ui() -> void:
 		if k == "speed":
 			rbox.move_child(_speed_more, at)
 			at += 1
-	rbox.move_child(_cp_label, at)
-	rbox.move_child(_cp_bar, at + 1)
-	rbox.move_child(_class_note, at + 2)
-	rbox.move_child(_stats, at + 3)
-	rbox.move_child(_about, at + 4)
+	# Less to read at once (vision, 29 Dec): name, class, one line that says what
+	# is wrong, five bars. The rest folds, and stays as you left it.
+	_sheet_btn = Button.new()
+	_sheet_btn.focus_mode = Control.FOCUS_NONE
+	_sheet_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_sheet_btn.add_theme_font_size_override("font_size", 13)
+	_sheet_btn.pressed.connect(func(): _open_sheet(not _sheet_open))
+	rbox.add_child(_sheet_btn)
+	rbox.move_child(_bars.power[0].get_parent(), -1)
+	for n in [_sheet_btn, _sys_title, _sys_flow, _bars.power[0].get_parent(), _cp_label, _cp_bar, _class_note, _stats, _about]:
+		rbox.move_child(n, -1)
+	_sheet_open = bool(_cfg_get("sheet_open", false))
 	rbox.move_child(_class_next, _class_badge.get_parent().get_index() + 1)
 	_class_tip = _panel(Vector2.ZERO, Vector2.ZERO)
 	var why := Label.new()
@@ -4879,6 +4884,8 @@ func _set_tool(t: String) -> void:
 var _hand_title: Label
 var _seat_say: Label
 var _speed_more: Label
+var _sheet_btn: Button
+var _sheet_open := false
 
 
 ## Doors in the hand, or the part again: what a click makes is what the
@@ -5327,6 +5334,7 @@ func _refresh_info_now() -> void:
 	if _about:
 		_about.text = AsDesigned.note_of(d)
 		_about.visible = _about.text != ""
+	_fold_sheet()
 	var parted := AsDesigned.split(ck.issues, _from)
 	_as_designed = parted[1]
 	_issues = _merge_twins(_storage_fix(_name_skin(parted[0])))
@@ -7458,7 +7466,7 @@ func _as_designed_test() -> Array:
 		_load(n)
 		_refresh_info_now()
 		var says := _checks.get_parsed_text()
-		if not _issues.is_empty() or not "Ready to fly" in says or "As designed" in says:
+		if not _issues.is_empty() or not "READY TO FLY" in says or "As designed" in says:
 			bad.append("%s, as it is, shows tips: %s" % [n, says.left(80)])
 	_load("Dart")   # no reverse from the start
 	design_name = "My dart"
@@ -10889,6 +10897,8 @@ func _show_in_checks(i: int) -> void:
 
 func _fill_checks() -> void:
 	_checks.clear()
+	_must.visible = _musts.any(func(m): return not m[1])
+	_checks_title.visible = _must.visible
 	var shown := 0
 	# Advice folds until opened, so must-fix lines stand alone and a fresh
 	# frame reads as all ticks (vision 2026-12-19 (d)); only a tip one click
@@ -10983,9 +10993,11 @@ func _fill_checks() -> void:
 		_checks.pop()
 	if shown == 0 and tips == 0:
 		_checks.push_color(Color("8ccbff"))
-		_checks.add_text("Ready to fly." if ours else "Ready to fly: nothing missing.")
+		_checks.push_bold()
+		_checks.add_text("READY TO FLY")
 		_checks.pop()
-		if ours and AsDesigned.weakness(note) != "":
+		_checks.pop()
+		if _sheet_open and ours and AsDesigned.weakness(note) != "":
 			_checks.push_color(Color("9fb4d0"))
 			_checks.add_text("\n" + AsDesigned.weakness(note))
 			_checks.pop()
@@ -11228,6 +11240,7 @@ func _medbay_doors() -> void:
 ## Must-have strip above the checks: a tick or a cross per thing every ship
 ## needs (shape, not colour, tells which).
 func _draw_musts() -> void:
+	# They stand only while one is missing (see _fill_checks).
 	var font := ThemeDB.fallback_font
 	var x := 8.0   # inner padding, as the CHECKS text
 	var y := 0.0
@@ -11255,6 +11268,23 @@ func _draw_musts() -> void:
 	var need := y + h
 	if absf(_must.custom_minimum_size.y - need) > 0.5:
 		_must.custom_minimum_size.y = need
+
+
+## Folds and opens what is only for who wants to know more.
+func _fold_sheet() -> void:
+	if _sheet_btn == null:
+		return
+	_sheet_btn.text = "LESS ABOUT THIS SHIP" if _sheet_open else "MORE ABOUT THIS SHIP"
+	for n: Control in [_sys_title, _sys_flow, _cp_label, _cp_bar, _class_note, _stats, _speed_more]:
+		n.visible = _sheet_open
+	for n: Control in [_class_next, _guns_more, _about, _bars.power[0].get_parent()]:   # these may have nothing to say
+		n.visible = n.visible and _sheet_open
+
+
+func _open_sheet(on: bool) -> void:
+	_sheet_open = on
+	_cfg_set("sheet_open", on)
+	_refresh_info_now()
 
 
 ## Room the Build School card takes at the top of the grid.
