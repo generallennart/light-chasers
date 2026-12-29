@@ -467,7 +467,7 @@ func _look(s: Dictionary) -> void:
 		get_viewport().get_texture().get_image().save_png("%s/map.png" % dir)
 		return
 	if want == "steps":   # its waking, seen from near, in seconds from the flare
-		for a: float in [-20.0, -5.0, -1.0, 0.8, 1.6, 2.4, 4.5, 280.0]:
+		for a: float in [-26.0, -21.0, -17.0, -12.0, -6.0, -1.0, 0.8, 2.4, 4.5, 280.0, 299.0, 300.4]:
 			for k in 12:
 				w["t0"] = ph.clock() - a
 				w["told"] = w.t0

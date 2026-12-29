@@ -34,7 +34,10 @@ void fragment() {
 	// Its heart, seen where the dust is thin and only by who looks straight in.
 	float breath = 0.75 + 0.25 * sin(TIME * 0.8);
 	float thin = smoothstep(0.50 + 0.12 * heat, 0.34, n);
+	// It stirs from the count's first seconds, long before the dust gives way.
+	float stir = smoothstep(0.0, 0.09, heat);
 	dust += vec3(0.34, 0.05, 0.045) * thin * face * face * ember * breath;
+	dust += vec3(0.62, 0.20, 0.08) * smoothstep(0.56, 0.36, n) * face * stir * (0.8 + 0.2 * breath);
 	// Awake: grains on a warm disc, redder to its rim as every star is.
 	float grain = texture(noise_tex, at * 0.42 + vec3(TIME * 0.012, 0.0, -TIME * 0.009)).a;
 	float fine = texture(noise_tex, at * 1.1 + vec3(0.0, TIME * 0.01, 0.0)).b;
