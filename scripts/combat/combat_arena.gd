@@ -5187,9 +5187,10 @@ func _physics_process(delta: float) -> void:
 		if s.bots_left != s.has_meta("bots_gone"):
 			s.bots_left = s.has_meta("bots_gone")
 		s.crew_aboard = _crew_aboard(s)
-		var sat := PackedStringArray()
+		# In the order they sat down: a gun never pays for the gun of who came later (SeatFirst).
+		var sat := PackedStringArray(Array(s.manned_seats).filter(func(q): return q in s.seats() and seat_taken(id, q)))
 		for seat in s.seats():
-			if seat_taken(id, seat):
+			if not seat in sat and seat_taken(id, seat):
 				sat.append(seat)
 		s.manned_seats = sat
 		s.helm_manned = seat_taken(id, "helm") or ((bot_at(s, "helm") and not s.bot_out.has("helm") or lab_crew(s) == "idle" or (_dummy_crew(s.team) and lab_crew(s) == "")) and "helm" in s.seats())

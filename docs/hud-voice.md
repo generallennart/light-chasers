@@ -38,6 +38,14 @@ Words: the pilot room is COCKPIT, BRIDGE or COMMAND DECK (Clarity.brain_word); "
 - Seat line (text form, top left): `Ship  PILOT  F stand up  Tab info  F1 help`
 - First gate notice: `JUMP GATE: tap SPACE to jump to X. It charges a few seconds; tap again to cancel`
 
+## A gun a person sits at comes first, the shields pay only on GUNS FIRST (SeatFirst; vision, 29 Dec; `--no-seat-first`: as before)
+- The row at a gun, only when sitting down switches something off: `[F] MAN GUN 3 · switches off 2 PILOT GUNS`. The pilot's own guns are `PILOT GUNS`, as on the ship bar
+- A gun the shields leave nothing for, amber: `[F] MAN GUN 3 · stays off: SHIELDS FIRST, the pilot's P changes it` (P's choice by its name). On the ship bar it says `SHIELDS FIRST`, not `NO ONE`
+- Whoever sits there anyway: `GUNS OFF: SHIELDS FIRST`, on both bars
+- Everybody aboard, once, when it happens: `GUN 3 ON · 2 PILOT GUNS OFF to pay for it`; the dearest first, shields always by name
+- The pilot's P: its own answer; only while pods pay for a seat `BOARDING, after the guns people sit at`
+- F1 at a gun: `A gun you sit at fires before point defence, pods and the pilot's guns. It takes the shields only on GUNS FIRST`
+
 ## Gun seat (gun_sight, volley_bar)
 - Until the first shot: `[MOUSE] aim  [CLICK] fire  [HOLD RIGHT CLICK] zoom`
 - `T: lock the nearest enemy (shows where to lead)`
