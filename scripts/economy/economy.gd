@@ -1804,7 +1804,26 @@ func on_join(peer: int) -> bool:
 		"free": true, "seat": true, "left": 0.0, "total": 0.0, "started": true})
 	add_spares(t, roundi(players_seen[t] * EconDefs.SPARE_SHARE))
 	_step_prints(0.0)
+	if c.get("ship", 0) != 0:
+		join_ships[peer] = c.ship
 	return c.get("ship", 0) != 0
+
+
+var join_ships := {}   # peer -> the free ship their coming brought
+
+## They take another team while the cover is up: the ship made for them goes again.
+func take_back_join(peer: int) -> void:
+	var c: Dictionary = arena.crew.get(peer, {})
+	var t := int(c.get("team", -1))
+	if t >= 0 and t < players_seen.size():
+		players_seen[t] = maxi(int(players_seen[t]) - 1, 0)
+	prints = prints.filter(func(j): return not (j.get("free", false) and int(j.get("peer", -1)) == peer))
+	var id := int(join_ships.get(peer, 0))
+	join_ships.erase(peer)
+	if arena.ships.has(id) and int(c.get("ship", 0)) == id:
+		var s: Node = arena.ships[id]
+		arena.ships.erase(id)
+		s.queue_free()
 
 
 func is_parked(id: int) -> bool:

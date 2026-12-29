@@ -44,6 +44,7 @@ var _view: TextureRect
 var _view_i := 1
 var _name: Label      # what is being loaded
 var _goal: Label      # and what it is about
+var _pick: TeamPick   # which team you wake in: chosen here or not at all
 var _shown := 0       # tips so far
 static var _seen := -1      # the view of the loading before: not twice in a row
 var _root: Control
@@ -113,6 +114,8 @@ func _ready() -> void:
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.add_theme_constant_override("separation", 8)
 	_root.add_child(box)
+	_pick = TeamPick.new()
+	box.add_child(_pick)
 	_name = MenuLook.title("", 34, MenuLook.WORD, 2)
 	box.add_child(_name)
 	_goal = MenuLook.text("", 18, MenuLook.WORD, 0)
@@ -253,11 +256,12 @@ func _process(delta: float) -> void:
 	if not _warm_done:
 		done = _warmer.progress() * 0.95 if is_instance_valid(_warmer) else 0.0
 	_bar.value = maxf(_bar.value, lerpf(_world_share(), 1.0, done))
+	_pick.fill(get_tree().current_scene)
 	if FirstStart.running:   # no match to wait for: back to the menu
 		if _warm_done or _t > max_secs:
 			_end_first_start()
 		return
-	if (_warm_done and since >= MIN_SECS and _frames >= MIN_FRAMES) or _t > max_secs:
+	if (_warm_done and since >= MIN_SECS and _frames >= MIN_FRAMES and _pick.read()) or _t > max_secs:
 		# LAN: the host's cover stays until every player's cover is off (the
 		# match is held for all), never past max_secs.
 		var sc := get_tree().current_scene
@@ -340,6 +344,8 @@ func _hold_match(on: bool) -> void:
 func _input(event: InputEvent) -> void:
 	if FirstStart.running and event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
 		_skip = true
+	if event is InputEventMouse and _pick != null and _pick.over(event.position):
+		return   # a click on a team
 	if not _fading and event.is_pressed() and (event is InputEventKey or event is InputEventMouseButton or event is InputEventJoypadButton):
 		get_viewport().set_input_as_handled()
 
@@ -368,6 +374,7 @@ func _guard_keys() -> void:
 
 func _finish() -> void:
 	_fading = true
+	_pick.shut()
 	_hold_match(false)
 	print("[loading] cover off after %.1f s (world %s, warm %s)" % [_t, _world_t >= 0.0, _warm_done])
 	_fade()
