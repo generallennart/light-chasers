@@ -8,8 +8,8 @@ extends Node3D
 ## go to coarser ones beside it, where their shape is off by less than OFF pixels.
 ## Whoever fills the MultiMesh anew calls renew().
 
-const OFF := 0.35         # pixels
-const USE := [1, 3, 4]    # which of the coarser models (Coarser): 76, 18 and 8 triangles for a rock
+const OFF := 0.45         # pixels: at 0.7 the facets of rocks ten pixels wide went soft
+const USE := [0, 1, 3, 4] # which of the coarser models (Coarser): 154, 76, 18 and 8 triangles for a rock
 const STRIDE := 80.0      # m the camera moves before they are dealt out anew
 
 static var whole := false     # dev: every stone in full (system_cost.gd)
@@ -23,10 +23,12 @@ var _size := PackedFloat32Array()
 var _at := Vector3.INF
 var _step := STRIDE
 var _zoom := 0.0
+var _box := 0.0
 
 
-## Null where the mesh has no coarser ones.
-static func beside(stones: MultiMeshInstance3D) -> StoneRanks:
+## Null where the mesh has no coarser ones. box: the stones' shader lays them
+## round the camera in a box this wide, over and over (BeltRocks).
+static func beside(stones: MultiMeshInstance3D, box := 0.0) -> StoneRanks:
 	var r := Coarser.ranks(stones.multimesh.mesh)
 	if r.size() <= USE[-1]:
 		return null
@@ -34,6 +36,7 @@ static func beside(stones: MultiMeshInstance3D) -> StoneRanks:
 	n.name = "StoneRanks"
 	n.add_to_group("stone_ranks")
 	n._of = stones
+	n._box = box
 	keep_whole(stones)
 	for k: int in USE:
 		var mm := MultiMesh.new()
@@ -46,6 +49,7 @@ static func beside(stones: MultiMeshInstance3D) -> StoneRanks:
 		mi.material_override = stones.material_override
 		mi.cast_shadow = stones.cast_shadow
 		mi.visibility_range_end = stones.visibility_range_end
+		mi.custom_aabb = stones.custom_aabb
 		n.add_child(mi)
 		n._others.append([float(r[k][0]), mi])
 	n.renew()
@@ -99,8 +103,9 @@ func deal() -> void:
 		parts.append(PackedFloat32Array())
 		from.append(float(o[0]) * _zoom / OFF)
 	var nearest := INF
+	var half := Vector3.ONE * _box * 0.5
 	for i in _where.size():
-		var far := _at.distance_to(_where[i])
+		var far := _at.distance_to(_where[i]) if _box == 0.0 else ((_where[i] - _at + half).posmod(_box) - half).length()
 		nearest = minf(nearest, far)
 		far = (far - maxf(STRIDE, far * 0.1)) / _size[i]
 		var k := 0
@@ -108,7 +113,7 @@ func deal() -> void:
 			while k < from.size() and far > from[k]:
 				k += 1
 		parts[k].append_array(_all.slice(i * _wide, (i + 1) * _wide))
-	_step = maxf(STRIDE, nearest * 0.1)   # a field far away changes slowly
+	_step = maxf(STRIDE, nearest * 0.1) if _box == 0.0 else STRIDE   # a field far away changes slowly
 	_put(_of.multimesh, parts[0])
 	for k in _others.size():
 		_put(_others[k][1].multimesh, parts[k + 1])
