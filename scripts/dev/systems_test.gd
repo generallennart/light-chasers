@@ -1413,6 +1413,19 @@ func _reel_rules() -> void:
 	a._step_boost({}, 1.0 / 60.0, arena)
 	a._step_shields(1.0 / 60.0)
 	_check(a.boost_empty == 0.0 and bow.all(func(q): return a.shield_arc_hp[q] == 0.0), "the arm gone: its boost is back at once, its shield is not")
+	b.target_id = a.ship_id
+	b.target_module = arm
+	var used: bool = Saws.used_up(a)
+	Saws.step(a, 1.0 / 60.0, arena)
+	a.battle_left = 10.0
+	a.heal_module(arm, 50.0, a.team)
+	_check(a.part_gone(arm) and a.hp[arm] <= 0.0 and b.target_module == -1, "it broke off: nobody mends it in the same fight, nobody has it marked")
+	a.ghost[arm] = 0
+	a.lost[arm] = 0
+	a.hp[arm] = 20.0
+	Saws.step(a, 1.0 / 60.0, arena)
+	a._hurt(arm, 30.0, arena)
+	_check(used and Saws.arms(a).is_empty() and not Saws.used_up(a), "and everybody can tell an arm that a pass used up from one that was shot off")
 	a.hp[arm] = a.max_hp[arm]
 	a.hp[hk] = a.max_hp[hk]
 	a.boost_empty = 0.0

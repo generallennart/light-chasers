@@ -3419,6 +3419,14 @@ func _destroy_part(i: int) -> void:
 	if i < _mats.size():
 		_paint(i)
 
+## Every peer: a failed pass, not a shot, took the last of its saw arm (Saws.used_up).
+var saw_used := false
+
+@rpc("authority", "call_local", "reliable")
+func saw_worn(used: bool) -> void:
+	saw_used = used
+
+
 ## Speed (m/s) a broken-off section drifts away from its ship at, plus spin.
 const BREAK_DRIFT := 3.0
 const BREAK_SPIN := 0.5

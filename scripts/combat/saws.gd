@@ -152,6 +152,14 @@ static func reeled_by(s: Node, arena: Node) -> Node:
 static func step(s: Node, delta: float, arena: Node) -> void:
 	if not "saw" in s.types:
 		return
+	if not s.has_meta("tutorial_safe"):
+		# At zero the arm breaks off: nobody mends it in the same fight, nobody marks it.
+		for i in s.types.size():
+			if s.types[i] == "saw" and s.hp[i] <= 0.0 and not s.ghost[i]:
+				s._destroy_part.rpc(i)
+				s.break_off_loose(arena, i)
+	if s.saw_used and not arms(s).is_empty():
+		s.saw_worn.rpc(false)   # built anew
 	var out := PackedInt32Array()
 	if s.alive and holds(s) and not s.cruise:
 		for i in arms(s):
@@ -276,6 +284,8 @@ static func thrown_off(s: Node, o: Node, arena: Node) -> void:
 	for i in arms(s):
 		if BARE > 0.0:
 			bare(s, i, o, arena)
+		if s.hp[i] <= s.max_hp[i] * TEETH and arms(s).size() == 1:
+			s.saw_worn.rpc(true)   # told before the arm falls, so no screen calls it shot
 		s._hurt(i, s.max_hp[i] * TEETH, arena)
 
 
@@ -309,6 +319,11 @@ static func passes(s: Node) -> int:
 	for i in arms(s):
 		most = maxi(most, ceili(s.hp[i] / (s.max_hp[i] * TEETH) - 0.01))
 	return most
+
+
+## Every peer: is the arm gone because a pass took the last of it (false: shot off)?
+static func used_up(s: Node) -> bool:
+	return s.saw_used and arms(s).is_empty()
 
 
 ## Every peer, for the plate: the part this ship loses if it tears free now, -1 = none.
