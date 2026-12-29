@@ -46,6 +46,7 @@ static func make(f: Dictionary, seed: int, centre: Node3D) -> BeltRocks:
 	n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	n.top_level = true
 	n.custom_aabb = AABB(Vector3.ONE * -1e7, Vector3.ONE * 2e7)
+	StoneRanks.beside(n, BOX)
 	return n
 
 

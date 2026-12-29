@@ -885,11 +885,18 @@ static func _frame_caps(l: Label) -> Array[Rect2]:
 	return out
 
 
+## You switched the shells: the line that told you how has done its work (vision, 29 Dec).
+func unsay_shells() -> void:
+	for text: String in ([plates.now, plates.aside] + plates.waiting).map(func(e: Dictionary) -> String: return e.get("text", "")):
+		if (text.begins_with(FabGear.SITS) or text.begins_with(Warhead.SITS)) and plates.drop(text) and _notice != null:
+			_notice.modulate.a = 0.0
+
+
 func _show_notice(text: String) -> void:
 	said.emit(text)
 	if _notice == null:
 		return
-	if text.begins_with("YOUR ") and TopPlates.is_alarm(text):
+	if text.begins_with("YOUR ") and TopPlates.is_alarm(text) or text.contains(TopPlates.SHIP_HIT + ": "):
 		_alarm_of[text] = _hit_one(text)
 	_core_clock()   # over in this very moment, it must not send the news of it aside
 	if plates.say(text, TopPlates.rank_of(text), _plate_t, Clarity.fight_now, _take_stands()):
@@ -1131,7 +1138,7 @@ func _step_closing(delta: float) -> void:
 
 
 func _step_alarms() -> void:
-	var lines := ([plates.now] + plates.waiting).filter(func(e): return TopPlates.is_alarm(e.get("text", "")))
+	var lines := ([plates.now] + plates.waiting).filter(func(e): return TopPlates.is_alarm(e.get("text", "")) or e.get("text", "").contains(TopPlates.SHIP_HIT + ": "))
 	if lines.is_empty():
 		_alarm_of.clear()
 		return
@@ -1141,10 +1148,17 @@ func _step_alarms() -> void:
 	for e: Dictionary in lines:
 		var text: String = e.text
 		var over := false
-		if text.begins_with("YOUR "):
+		if text.begins_with("YOUR ") or text.contains(TopPlates.SHIP_HIT + ": "):
 			var id := int(_alarm_of.get(text, 0))
 			var hit: Node = arena.ships.get(id)
 			over = id != 0 and (hit == null or not hit.alive or hit.team != team)
+			if not over and hit != null and e != plates.now and text.contains(TopPlates.SHIP_HIT):   # it waits, and we fly on
+				var cut := text.find(TopPlates.MORE.left(5))
+				var fresh: String = text.get_slice(": ", 0) + ": " + arena.ship_place(hit, multiplayer.get_unique_id()) + ("" if cut < 0 else text.substr(cut))
+				_alarm_of.erase(text)
+				_alarm_of[fresh] = id
+				e.text = fresh
+				continue
 		elif core != "" and not text.contains(Closing.MARK) and _plate_t - float(e.get("since", e.get("t0", _plate_t))) > ALARM_GRACE:
 			over = core != "captured" if text.contains(TopPlates.CORE_HELD) else not core in ["carried", "on_foot"]
 		if over and plates.drop(text):
@@ -1160,7 +1174,7 @@ func _hit_one(text: String) -> int:
 		var base: Node = arena.match_rules.home_base(team) if arena.get("match_rules") != null else null
 		return base.ship_id if base != null else 0
 	for s: Node in arena.ships.values():
-		if s.team == team and s.alive and s.mark_name().to_upper() == name:
+		if s.team == team and s.alive and (s.mark_name().to_upper() == name or text.begins_with(arena.ship_whose(s) + TopPlates.SHIP_HIT)):
 			return s.ship_id
 	return 0
 
@@ -2245,22 +2259,6 @@ var ship_bar: Control
 var _tab_freed := false
 ## Walking in a compact view: what walk_hud.gd draws (status + actions).
 var walk_info := {}
-
-
-## Under fire in your own Outpost Y is the ship at the dock while its row stands
-## (vision, 29 Dec), at any other time the yard. True: the key is used up.
-func take_docked() -> bool:
-	var me := _my()
-	var take: Array = walk_info.get("take", []) if int(me.get("walk", 0)) != 0 and me.get("seat", "") == "" else []
-	if take.is_empty() or arena.ships.get(take[1]) == null:
-		return false
-	if take[2]:
-		arena.request_seat.rpc_id(1, take[1], "helm")
-	else:
-		Sfx.refused()   # its row counts down
-	return true
-
-
 
 
 ## Station broken last frame, per seat of the ship you are on (for banners).
@@ -4133,7 +4131,6 @@ func _walk_hud(ship: Node, target: int) -> String:
 		# Compact views: the walk HUD draws status chips and key caps at the
 		# screen edges (clarity/walk_hud.gd); the text block stays empty.
 		var acts := []
-		var take := []
 		for k in range(1, lines.size()):
 			var ln: String = lines[k]
 			if ln.begins_with("ALERT:"):
@@ -4148,9 +4145,10 @@ func _walk_hud(ship: Node, target: int) -> String:
 			# With nothing wrong here it is what you want: the first row (vision, 28 Dec).
 			var ways: String = arena.economy.rejoin_hint(int(me.get("team", 0)))
 			var team := int(me.get("team", 0))
-			take = BaseRaid.row(arena, ship, multiplayer.get_unique_id()) if _crew_overlay.troubles_said.is_empty() and BaseRaid.on(arena, ship, team) else []   # sent there, or no gun reaches them
-			acts.insert(0 if not take.is_empty() or _crew_overlay.calm_base(ship) else acts.size(), ["Y", ways if take.is_empty() else take[0]])
-		walk_info = {"ship": ship.ship_id, "friendly": friendly, "hp": me.get("hp", 100.0), "acts": acts, "take": take}
+			acts.insert(0 if _crew_overlay.calm_base(ship) else acts.size(), ["Y", ways])
+			if _crew_overlay.troubles_said.is_empty() and BaseRaid.on(arena, ship, team) and BaseRaid.reaching(arena, ship).is_empty():
+				acts.push_front(["", BaseRaid.NO_GUN])   # why the arrow has gone (vision, 29 Dec)
+		walk_info = {"ship": ship.ship_id, "friendly": friendly, "hp": me.get("hp", 100.0), "acts": acts}
 		return ""
 	walk_info = {}
 	return "\n".join(lines).replace("\t", "   ")

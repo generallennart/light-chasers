@@ -129,6 +129,44 @@ const SUBSTITUTE := {
 ## parts can always fly.
 const CRITICAL := ["helm", "bridge", "command", "reactor", "thruster", "reactor_l", "thruster_l", "core_s", "thruster_s",
 	"jump", "jump_l"]   # launched early a Vanguard flew 35 km to a gate it could not use (crew, 28 Dec)
+## Then this, whatever order the ship was drawn in: a Vanguard with one room
+## changed used to leave the yard with its corridors and stores and without a
+## gun (29 Dec). Air before guns: a ship without a gun is weak, one without air
+## kills its own crew (vision, 29 Dec). Families; "gun" = whatever fires; what is not named comes
+## before the plates.
+const PRINT_AFTER := ["hull", "hatch", "o2", "gun", "shield", "control", "medbay", "", "armor", "cargo"]
+
+
+## [what is printed when, how many of them a ship needs to fly at all]: indices
+## into d.cells, doors as -1, -2 ... Planned parts are not printed.
+static func print_order(d: Dictionary) -> Array:
+	var first := []
+	var rest := []
+	for i in d.cells.size():
+		if d.cells[i].size() > 7 and d.cells[i][7]:
+			continue
+		if d.cells[i][0] in CRITICAL:
+			first.push_front(i)
+		else:
+			rest.append(i)
+	# Within a family the cheap ones first (the most guns for what is there),
+	# then by name: the yard and the builder tell the same parts for one ship.
+	var rank := func(i: int) -> Array:
+		var t: String = d.cells[i][0]
+		var f: String = t if t == "hatch" else ("gun" if Defs.MODULES[t].has("weapon") else Defs.family(t))
+		var price := 0.0
+		var c := part_cost(t)
+		for m in c:
+			price += c[m]
+		return [PRINT_AFTER.find(f if f in PRINT_AFTER else ""), price, t, i]
+	var turn := {}
+	for i in rest:
+		turn[i] = rank.call(i)
+	rest.sort_custom(func(a, b): return turn[a] < turn[b])
+	# Doors with the parts it flies by: whoever launches early can walk.
+	for n in Doorways.of_design(d).size():
+		first.append(-1 - n)
+	return [first + rest, first.size()]
 
 # --- Gathering ------------------------------------------------------------------
 ## Value per second per mining laser on a good source (45 per minute).
@@ -366,3 +404,46 @@ static func draw_sign(on: CanvasItem, at: Vector2, m: String, size: float) -> vo
 			var c := at + Vector2(0, size * 0.15)
 			on.draw_circle(c, r, col)
 			on.draw_colored_polygon(PackedVector2Array([c + Vector2(-r * 0.92, -r * 0.35), c + Vector2(r * 0.92, -r * 0.35), at + Vector2(0, -size * 0.6)]), col)
+
+
+## How much of the price the team cannot pay yet, in words. A count of parts
+## went up when a big room went out and ten bits of corridor filled the hole.
+static func later(q: Dictionary) -> String:
+	var share := 1.0 - paid_share(q)
+	for w in LATER:
+		if share < w[0]:
+			return w[1]
+	return LATER[-1][1]
+
+
+## Up to this share of the price: these words (vision, 29 Dec).
+const LATER := [[0.1, "a few parts come later"], [0.3, "about a quarter comes later"], [0.42, "about a third comes later"],
+	[0.6, "about half comes later"], [1.01, "most of it comes later"]]
+
+
+## What of it you would miss, guns first: "Heavy laser M, O2 generator, Control
+## room and more". Corridor, plates and stores have no name here.
+static func later_what(q: Dictionary, most := 3) -> String:
+	var rank := func(t: String) -> int:
+		if Defs.MODULES[t].has("weapon"):
+			return 0
+		return ["o2", "shield", "jump", "control", "medbay"].find(Defs.family(t)) + 1 if Defs.family(t) in ["o2", "shield", "jump", "control", "medbay"] else 9
+	var n := {}
+	for t: String in q.get("later", []):
+		if not Defs.family(t) in ["hull", "armor", "cargo", "spikes"]:
+			n[t] = n.get(t, 0) + 1
+	var kinds: Array = n.keys()
+	kinds.sort_custom(func(a, b): return rank.call(a) < rank.call(b))
+	var said := kinds.slice(0, most).map(func(t): return ("%d " % n[t] if n[t] > 1 else "") + DesignLib._plain(t))
+	return ", ".join(said) + (" and more" if kinds.size() > most else "")
+
+
+## 0..1: the part of a price (Economy.quote) that lies in the store.
+static func paid_share(q: Dictionary) -> float:
+	var need := 0.0
+	var got := 0.0
+	for m in q.cost:
+		var v: float = MATERIALS[m].value
+		need += q.cost[m] * v
+		got += minf(q.have.get(m, 0.0), q.cost[m]) * v
+	return clampf(got / maxf(need, 1.0), 0.0, 1.0)

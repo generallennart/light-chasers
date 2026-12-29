@@ -13,6 +13,7 @@ class_name Warhead
 ## {part: true} (switched to). Synced: doors_part, doors_t. How one gets into
 ## the launcher (fabricator, dock) is economy's: load_one().
 
+const SITS := "Normal rockets: "   # the line for whoever sits down at it begins so
 const WEAPON := "antimatter_warhead"
 const LAUNCHER := "rocket_l"
 const ROOF_WAY := 40        # cells over its roof that must be free
@@ -144,7 +145,7 @@ static func person_sits(s: Node, seat: String, peer: int, arena: Node) -> void:
 	for i in s.types.size():
 		if s.seat_of[i] == seat and loaded(s, i):
 			arm(s, i, false)
-			arena.notify_peer(peer, "Normal rockets: {shells} for the antimatter warhead")
+			arena.notify_peer(peer, SITS + "{shells} for the antimatter warhead")
 
 
 static func tile_word(s: Node, i: int) -> String:

@@ -2032,8 +2032,11 @@ func _simple_marks(font: Font) -> void:
 							draw_rect(q, col)
 						_bracket.append([a, b, col])
 						continue
-					draw_line(corner, corner - Vector2(cx * kk, 0), col, w)
-					draw_line(corner, corner - Vector2(0, cy * kk), col, w)
+					var legs := [corner - Vector2(cx * kk, 0), corner - Vector2(0, cy * kk)]
+					for q: Vector2 in legs:   # a dark edge, as your target's have: red on red ash was gone (vision, 29 Dec)
+						draw_line(corner + (corner - q).normalized() * (w * 0.5 + 1.5), q - (corner - q).normalized() * 1.5, Color(0, 0, 0, 0.8), w + 3.0)
+					for q: Vector2 in legs:
+						draw_line(corner, q, col, w)
 			if is_t:
 				_off_target(s, p, r, font)
 				_target_box = Rect2(p - Vector2(r, r), Vector2(r, r) * 2.0).grow(thick)
