@@ -1111,6 +1111,16 @@ func _first_match() -> void:
 	_check(way_code.count("_way_text(") == way_code.count("_way_named(") and "_way_named(" in way_code, "a goal line counts as naming its place where its words are drawn, and only there")
 	_check(hud_named.one_spot(Vector3(8, 0, -443), Vector3(0, 0, -495), Vector3.ZERO) and not hud_named.one_spot(Vector3(80, 0, -443), Vector3(0, 0, -495), Vector3.ZERO), "two rocks in one line get one name and one distance, two apart keep theirs")
 	var foot := str(GlanceSheet.course_by_id("flying").sheet.foot)
+	# The F1 help says how to leave a lost fight in the same words.
+	var leave_steps: Array = FileAccess.get_file_as_string("res://scripts/tutorial/drill_flying.gd").split("\n")
+	var leave_line := ""
+	for l: String in leave_steps:
+		if "**Losing?** Leave" in l:
+			leave_line = l
+	var help_says := " ".join(KeyWords.leave_words())
+	for w: Array in [["{JUMP}", Keybinds.label("jump").to_upper()], ["{S}", KeyWords._caps("S")], ["{CRUISE}", Keybinds.label("cruise").to_upper()], ["%d m", "%d m" % int(Defs.WEAPONS.tractor.range)], ["**", ""]]:
+		leave_line = leave_line.replace(w[0], w[1])
+	_check(help_says in leave_line, "the lesson and the F1 help say how to leave a fight in the same words: %s | %s" % [help_says, leave_line.strip_edges()])
 	_check("Inside %d m their tractor" % int(Defs.WEAPONS.tractor.range) in foot, "FLYING AND FIGHTING: the sheet names the tractor's true reach")
 	var says := [495.0, 999.7, 5631.0, 9960.0, 172456.0].map(func(d): return Clarity.way_off(d))
 	_check(says == ["495 m", "1.0 km", "5.6 km", "10 km", "172 km"], "a far place reads in km: %s" % [says])
