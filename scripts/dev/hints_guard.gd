@@ -7105,9 +7105,10 @@ func _calm_base() -> String:
 		await _snap("base_" + what.replace(" ", "_"))
 		var acts: Array = _ctl.walk_info.get("acts", [])
 		var first: bool = not acts.is_empty() and acts[0][0] == "Y"
-		var calm: bool = what in ["calm", "calm again", "mended", "sealed", "boarder gone", "attacked"]   # attacked, and no gun reaches anybody: your ship first (vision, 29 Dec)
+		var calm: bool = what in ["calm", "calm again", "mended", "sealed", "boarder gone", "attacked"]
 		print("[hints] Outpost %s: arrow '%s', troubles %s, rows %s" % [what, over.job_said, over.troubles_said, acts])
-		if calm != first or calm != (over.job_said == "" and over.troubles_said.is_empty()):
+		# Attacked, and nobody is near any more: no order, a ship neither (vision, 29 Dec), and no word on "them".
+		if (calm and what != "attacked") != first or calm != (over.job_said == "" and over.troubles_said.is_empty()) or ["", BaseRaid.NO_GUN] in acts:
 			out = "in the Outpost, %s: the arrow says '%s' %s, the rows are %s" % [what, over.job_said, over.troubles_said, acts]
 			break
 	b.fires.clear()
