@@ -5562,6 +5562,10 @@ func _cut_words() -> String:
 		print("[hints] Tandem, enemy near %s: %s, gun tiles %s, '%s'" % [foe_near, sight.cut_now, bar.tiles_now, bar.head_now])
 		if out == "" and foe_near and bar.head_now.contains("READY - CLICK") != (side < 0.0):
 			out = "Tandem, an enemy %s: the bar says '%s'" % ["behind and below" if side > 0.0 else "ahead", bar.head_now]
+		var click: Array = sight.keys_now.filter(func(k: Array) -> bool: return k[0] == "CLICK")
+		print("[hints] CLICK there: %s" % [click])
+		if out == "" and foe_near and not click.is_empty() and (float(click[0][2]) == 1.0) != (side < 0.0):
+			out = "Tandem, an enemy %s: CLICK fire is lit %s" % ["behind and below" if side > 0.0 else "ahead", click]
 		if foe_near == bar.tiles_now.is_empty() or not foe_near and sight.cut_now.get("word", "") == "":
 			out = "Tandem, enemy near %s: the seat reads %s, gun tiles %s" % [foe_near, sight.cut_now, bar.tiles_now]
 		if foe != null:

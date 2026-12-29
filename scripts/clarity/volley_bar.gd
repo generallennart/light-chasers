@@ -229,6 +229,7 @@ func _linked_tile(r: Rect2, ship: Node, g: int, why: String, dry: String, off: i
 const OFF_AFTER := 0.3    # s the nose is off before the bar says so
 const OFF_KEEP := 0.02    # rad less once it is said, so that it never flickers
 var _off_s := 0.0
+var no_foe := false       # a control room's guns bear on no enemy in reach: NO ARC TO ANY ENEMY
 var no_shot := false      # the line says NO SHOT: tiles and the click key say it too
 var click_hits := false   # a click now sends a loaded gun's shot at something it hits (Gunnery.on_target); the ready tick asks it
 var nose_off := false     # locked on, and every gun of the pilot fires past the target
@@ -394,6 +395,7 @@ func _draw() -> void:
 	var was_off := nose_off
 	nose_off = false
 	no_shot = false
+	no_foe = false
 	shows = false
 	strip = false
 	head_now = ""
@@ -466,7 +468,7 @@ func _draw() -> void:
 				why[g] = r
 	# A control room's gun with nobody locked: where it bears on no enemy in its
 	# reach it says so, it is not READY for the empty sky (vision, 29 Dec).
-	var no_foe := false
+	no_foe = false
 	if linked and (t == null or not t.alive) and not controller.nothing_to_shoot(ship):
 		var foes: Array = controller.arena.ships.values().filter(func(o: Node) -> bool: return o.alive and o.team != ship.team and controller.arena.same_space(ship, o) and not Cloak.hides(o, ship.team))
 		for g in guns:
