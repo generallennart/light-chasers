@@ -435,6 +435,10 @@ func _docked() -> String:
 		_me.velocity = Vector3.ZERO
 		_me.global_position = place[0]
 	await _wait(1.0)
+	for k in 60:   # the part before this one ends in a staged fight
+		if not Clarity.fight_now:
+			break
+		await _wait(0.5)
 	var out := ""
 	if arena.economy.docked_base(_me) == null:
 		out = "the ship is not docked at its own base"
@@ -7519,6 +7523,11 @@ func _every_page() -> String:
 	_hold = func() -> void:
 		s.velocity = Vector3.ZERO
 		s.global_position = at[0]
+		for k in arena.galaxy.phenomena._events:   # the star's own flare says nothing in between: the Exchange may stand beside any star
+			var ev: Dictionary = arena.galaxy.phenomena._events[k]
+			if float(ev.get("next", INF)) < arena._time + 120.0:
+				ev.next = arena._time + 400.0
+				ev.warned = false
 		_ctl._shot_incoming = "shot" in danger[0]
 		if "fire" in danger[0]:
 			s.fires[seat] = 1.0

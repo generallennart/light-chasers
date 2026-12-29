@@ -4930,6 +4930,8 @@ func _physics_process(delta: float) -> void:
 		return
 	SeatSwap.step(self)
 	_time += delta
+	if Engine.get_physics_frames() % 6 == 0:
+		Net.fit_room(ships)
 	_step_covers()
 	_step_lab_drill(delta)
 	for id in ships:
