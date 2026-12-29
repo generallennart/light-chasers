@@ -535,7 +535,7 @@ func _survey_open(team: int) -> bool:
 func _draw_kit(r: Rect2, team: int) -> void:
 	draw_rect(r, Color(0.06, 0.08, 0.12, 0.95))
 	var d := FieldPost.design()
-	silhouette(self, Rect2(r.position + Vector2(20, 20), Vector2(200, 340)), d)
+	silhouette(self, Rect2(r.position + Vector2(20, 20), Vector2(200, 340)), d, [], team)
 	var x := r.position.x + 250.0
 	var y := r.position.y + 34.0
 	_t(Vector2(x, y), "FIELD POST KIT", TEXT, 20)
@@ -797,7 +797,7 @@ func _card(r: Rect2, n: String, team: int) -> void:
 	draw_rect(r, ACCENT if on else Color(LINE, 0.7), false, 3.0 if on else 1.0)
 	var f := _facts_of(n)
 	var d: Dictionary = f.d
-	silhouette(self, Rect2(r.position + Vector2(8, 8), Vector2(96, 96)), d, f.top)
+	silhouette(self, Rect2(r.position + Vector2(8, 8), Vector2(96, 96)), d, f.top, team)
 	var q := _quote_of(team, n)
 	var cls: String = f["class"]
 	if category == "Team designs":
@@ -890,7 +890,7 @@ func _draw_detail(r: Rect2, team: int) -> void:
 	var many := CrewNeed.too_many(st.crew, CrewNeed.people(econ().arena, team))
 	_t(r.position + Vector2(12, 26), selected, TEXT, 20)
 	_t(r.position + Vector2(12, 46), str(f["class"]) + ("" if st.crew.n == 0 or many != "" else " · " + CrewNeed.head(st.crew)), ACCENT, 13)
-	silhouette(self, Rect2(r.position + Vector2(75, 52), Vector2(120, 70)), d, f.top)
+	silhouette(self, Rect2(r.position + Vector2(75, 52), Vector2(120, 80)), d, f.top, team)
 	var y := r.position.y + 138
 	var lines := [
 		"Value %s  ·  prints in %d s" % [Items.num(q.value), int(q.time)],
@@ -1538,7 +1538,14 @@ func _icon(at: Vector2, m: String, sz: float) -> void:
 
 ## Top-down view of a design: every cell coloured by its part (topmost deck
 ## wins), weapons marked with a dot, the nose at the top.
-static func silhouette(on: CanvasItem, r: Rect2, d: Dictionary, from_top := []) -> void:
+static func silhouette(on: CanvasItem, r: Rect2, d: Dictionary, from_top := [], team := 0) -> void:
+	var pic := ShipPortrait.of(d, team)
+	if pic != null:
+		var side := minf(r.size.x, r.size.y)
+		on.draw_texture_rect(pic, Rect2(r.get_center() - Vector2.ONE * side * 0.5, Vector2.ONE * side), false)
+		return
+	if DisplayServer.get_name() != "headless" and not ShipPortrait.me().taken.is_connected(on.queue_redraw):
+		ShipPortrait.me().taken.connect(on.queue_redraw)
 	if from_top.is_empty():
 		from_top = seen_from_top(d)
 	var top: Dictionary = from_top[0]

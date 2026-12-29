@@ -206,8 +206,9 @@ func _process(delta: float) -> void:
 	_t += delta
 	if not _fading:
 		_say_what()
-	if _t >= TIP_SECS * (_shown + 1):
-		_shown = int(_t / TIP_SECS)
+	var stood := (Time.get_ticks_msec() - _born) / 1000.0
+	if stood >= TIP_SECS * (_shown + 1):
+		_shown = int(stood / TIP_SECS)
 		_tip_i = (_tip_i + 1) % TIPS.size()
 		if _shown % TIPS_A_VIEW == 0:
 			_view_i = _view_i % VIEWS + 1

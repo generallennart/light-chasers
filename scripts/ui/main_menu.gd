@@ -141,6 +141,12 @@ func _build_home() -> void:
 	var school := MenuLook.choice("FLIGHT SCHOOL", "New here? Start with this. A short story, alone." if fresh else "Done. Play it again any time.", fresh)
 	school.pressed.connect(func(): _start_tutorial(Tut.next_chapter()))
 	col.add_child(school)
+	if fresh:   # while a friend's game waits, JOIN is the one lit plate
+		var calm := MenuLook.choice("FLIGHT SCHOOL", "New here? Start with this. A short story, alone.")
+		calm.pressed.connect(func(): _start_tutorial(Tut.next_chapter()))
+		calm.visible = false
+		col.add_child(calm)
+		_school = [school, calm]
 	_play = MenuLook.choice("PLAY WITH FRIENDS", "One of you starts a game, the others join it.", not fresh)
 	_play.pressed.connect(func(): _show_page("friends"))
 	col.add_child(_play)
@@ -173,7 +179,6 @@ func _build_home() -> void:
 		if t.strip_edges() != "":
 			Net.keep_name(t.strip_edges()))
 	who.add_child(_name_edit)
-	who.add_child(RacePanel.button(self))
 	col.add_child(who)
 	var version := Label.new()
 	version.name = "Version"
@@ -191,6 +196,9 @@ func _open_settings() -> void:
 	add_child(sp)
 
 
+var _school: Array = []   # [lit, calm]: the same button in two dresses
+
+
 ## A friend's game: seen at once, joined with one press, wherever one is in the menu.
 func _build_join_plate() -> void:
 	_join_plate = PanelContainer.new()
@@ -198,7 +206,7 @@ func _build_join_plate() -> void:
 	_join_plate.add_theme_stylebox_override("panel", MenuLook.box(MenuLook.PLATE, MenuLook.LIT, 3, Vector2(20, 14)))
 	_join_plate.anchor_left = 1.0
 	_join_plate.anchor_right = 1.0
-	_join_plate.offset_left = -600
+	_join_plate.offset_left = -620
 	_join_plate.offset_right = -40
 	_join_plate.offset_top = 32
 	_join_plate.visible = false
@@ -211,6 +219,9 @@ func _fill_join_plate(games: Array) -> void:
 		c.queue_free()
 	var others := Net.other_games()
 	_join_plate.visible = not games.is_empty() or not others.is_empty()
+	if not _school.is_empty():
+		_school[0].visible = games.is_empty()
+		_school[1].visible = not games.is_empty()
 	if not _join_plate.visible:
 		return
 	var v := VBoxContainer.new()
@@ -234,7 +245,7 @@ func _join_row(g: Dictionary) -> Control:
 	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	t.add_theme_constant_override("separation", 0)
 	row.add_child(t)
-	var a := MenuLook.title(str(g.name), 20)
+	var a := MenuLook.title(str(g.name), 26)
 	a.clip_text = true
 	t.add_child(a)
 	var n := int(g.players)
@@ -242,12 +253,27 @@ func _join_row(g: Dictionary) -> Control:
 	d.text = "%s · %d player%s" % ["Galaxy match" if str(g.get("mode", "test")) == "galaxy" else "Quick fight", n, "" if n == 1 else "s"]
 	d.add_theme_color_override("font_color", MenuLook.SOFT)
 	t.add_child(d)
-	var j := MenuLook.choice("JOIN", "", true, 58)
-	j.custom_minimum_size.x = 150
+	var j := MenuLook.choice("JOIN", "", true, 66)
+	j.custom_minimum_size.x = 130
 	j.set_meta("starts", true)
 	j.pressed.connect(_start_join.bind(g.ip, g.port))
 	row.add_child(j)
 	return row
+
+
+## Who you are aboard: one of eight. Beside the match it is for, with what it means;
+## the first page does not ask a newcomer (vision, 29 Dec).
+func _race_row(parent: Control) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	var b := RacePanel.button(self)
+	b.custom_minimum_size = Vector2(230, 40)
+	row.add_child(b)
+	var l := Label.new()
+	l.text = "What you are aboard. Human is good at everything."
+	l.add_theme_color_override("font_color", MenuLook.SOFT)
+	row.add_child(l)
+	parent.add_child(row)
 
 
 # --- The pages ---------------------------------------------------------------
@@ -395,6 +421,7 @@ func _build_friends() -> void:
 	join_ip.pressed.connect(func(): _start_join(_ip_edit.text.strip_edges()))
 	row.add_child(join_ip)
 	v.add_child(row)
+	_race_row(v)
 
 
 ## Two friends always landed in opposite teams (vision, 28 Dec): the host may put
@@ -430,6 +457,7 @@ func _build_alone() -> void:
 	_ship_pair(v)
 	_solo_note = MenuLook.text("", 15)
 	v.add_child(_solo_note)
+	_race_row(v)
 
 
 var _solo_note: Label
@@ -1234,6 +1262,10 @@ func _start_join(ip: String, port: int = Net.GAME_PORT) -> void:
 		_set_status("Type an address first.")
 		return
 	_apply_name()
+	for g in Net.games():   # the cover says at once what is joined; the host's rules come a moment later
+		if g.ip == ip:
+			Net.settings.mode = str(g.get("mode", "test"))
+	Net.settings.erase("tutorial")
 	Net.my_pick = str(Net.settings.get("my_ship", ""))   # the host's settings replace it on join
 	_set_buttons(false)
 	_set_status("Joining %s..." % ip)

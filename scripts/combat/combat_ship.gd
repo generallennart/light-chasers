@@ -399,7 +399,7 @@ func setup(data: Dictionary) -> void:
 
 
 func _ready() -> void:
-	if not multiplayer.is_server():
+	if not multiplayer.is_server() and ship_id > 0:   # below 0: only a picture's (FxWarm, ShipPortrait), the host knows none
 		_ask_parts.rpc_id(1)
 
 
