@@ -860,6 +860,13 @@ func _draw_notice_small() -> void:
 	for k in _notice_small.size():
 		var y := _notice.size.y - box.get_margin(SIDE_BOTTOM) - row * (_notice_small.size() - k) + font.get_ascent(small) + (row - font.get_height(small)) * 0.35
 		_notice.draw_string(font, Vector2(box.get_margin(SIDE_LEFT), y), _notice_small[k], HORIZONTAL_ALIGNMENT_LEFT, -1, small, Color.WHITE)
+		var line: String = _notice_small[k]   # the frame round its key, as in the large line
+		var from := line.find(CAP_L)
+		var to := line.find(CAP_R, from + CAP_L.length()) if from >= 0 else -1
+		if to > from:
+			var x0 := font.get_string_size(line.substr(0, from + CAP_L.length()), HORIZONTAL_ALIGNMENT_LEFT, -1, small).x
+			var x1 := font.get_string_size(line.substr(0, to), HORIZONTAL_ALIGNMENT_LEFT, -1, small).x
+			_notice.draw_rect(Rect2(box.get_margin(SIDE_LEFT) + x0 - 4.0, y - font.get_ascent(small) * 0.92, x1 - x0 + 6.0, font.get_ascent(small) * 1.15), Color(1, 1, 1, 0.9), false, 1.5)
 
 
 var notice_caps: Array[Rect2] = []   # guard: the caps drawn in the notice last

@@ -1424,6 +1424,8 @@ func _strange_bite(sys: int) -> String:
 			_me.shield_arc_hp[i] = 0.0
 	if not held.begins_with(PhenomenaArt.STRANGE_WIND_NAME + StrangeWarn.HELD) or held.contains(StrangeWarn.ONE) != StrangeWarn.one_shield(_me.design) or dry != StrangeWarn.LOW or shot != StrangeWarn.LOW:
 		return "in the wind behind a shield '%s', its battery empty '%s', shot low '%s'" % [held, dry, shot]
+	if arena.economy != null:   # a dry tank takes 60 s: no order then
+		arena.economy.jumps_left[_me.ship_id] = 2
 	# The wind's clock: it counts for all aboard, and a shield that comes up ends it.
 	ph.bench_no_wind = false
 	for _i in 16:
@@ -1437,7 +1439,7 @@ func _strange_bite(sys: int) -> String:
 	var back: String = top.call()
 	ph.bench_no_wind = true
 	print("  a clock '%s'" % clock)
-	if not clock.begins_with(StrangeWarn.NAKED) or clock.contains("jump out") != (ShipSystems.can_jump_size(_me) == "" and arena.galaxy.emergency_allowed(_me) == "") or back.begins_with(StrangeWarn.NAKED):
+	if not clock.begins_with(StrangeWarn.NAKED) or clock.contains("jump out") != (ShipSystems.can_jump_size(_me) == "") or back.begins_with(StrangeWarn.NAKED):
 		return "the wind's clock without a shield '%s', with one up again '%s'" % [clock, back]
 	_hold = func() -> void:
 		for i in _me.shield_arc_hp.size():
@@ -1509,6 +1511,7 @@ func _strange_yard() -> String:
 	page.selected = "Shell"
 	page._press_print("Shell")
 	await _wait(0.3)
+	await _snap("strange_yard_one", true)
 	var shielded: bool = econ.prints.size() == 1
 	econ.prints.clear()
 	print("  a bot's Shell: ", TeamBot._lives(econ, team, "Shell"), " ", TeamBot.stopped("Shell"), " ", econ.quote(team, "Shell"))

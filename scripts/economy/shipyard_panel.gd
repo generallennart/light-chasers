@@ -799,7 +799,7 @@ func _card(r: Rect2, n: String, team: int) -> void:
 		x += 13 + _need(Vector2(x + 13, py), Items.num(need), short, 12) + 8
 	_t(Vector2(x, py), "%d s" % int(q.time), DIM, 12)
 	price_said[n] = [said, x + 34.0 <= r.end.x]
-	if n == cheapest():
+	if n == cheapest() and not _eaten(n) and not _thin(n) and f.lacks.is_empty():   # a warning takes its place
 		_t(r.position + Vector2(112, 96), CHEAPEST[0], TEXT, 11)
 		_t(r.position + Vector2(112, 108), CHEAPEST[1], TEXT, 11)
 	# Affordability: a bar of how much of the ship storage pays now.

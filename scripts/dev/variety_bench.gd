@@ -1342,6 +1342,44 @@ func _run() -> void:
 			print("STRANGE MINE %s: %s, seconds a piece %s, %d aboard, all %d s and some %d s of way between the rocks; bitten %s; %d mining lasers" % [n, "whole" if _ok(m) else "LOST", done, Storage.current.count(m, "strange_matter") if _ok(m) else -1, ph.clock() - t0, way, ph.eaten.has(m.ship_id), m.types.count("mining")])
 			if is_instance_valid(m):
 				_gone(m)
+	if only == "wind_jump":   # no shield left in the wind: SPACE held so many seconds after the count began
+		ph.seed_system(int(sy.id), -1)
+		ph.seeds[sy.id].at = ph.clock() - float(ph.seeds[sy.id].dur) * 0.97
+		var fly: Array = []
+		for design: String in DesignLib.names():
+			if fly.size() >= 15:
+				break
+			for press: float in [1.0, 3.0, 4.5]:
+				var s := await _spawn(design, sy.offset + Vector3(Gen.radius_of(sy) * 0.8, 900.0 + fly.size() * 600.0, 0))
+				if ShipSystems.can_jump_size(s) != "" or s.shield_mods.is_empty():
+					_gone(s)
+					break
+				arena.economy.jumps_left[s.ship_id] = 2
+				s.set_meta("dev_helm", {"pilot": 1, "lock": false, "heading": -s.global_basis.z, "move": Vector3(0, 0, -1), "volley": 0, "ejump": 0})
+				fly.append({"s": s, "n": design, "press": press, "began": -1.0, "out": -1.0, "bit": -1.0, "hold": s.global_position, "note": ""})
+		while fly.any(func(p): return p.out < 0.0 and p.bit < 0.0):
+			ph.seeds[sy.id].at = ph.clock() - float(ph.seeds[sy.id].dur) * 0.97
+			await get_tree().physics_frame
+			for p in fly:
+				if p.out >= 0.0 or p.bit >= 0.0:
+					continue
+				var s: Node = p.s
+				if not _ok(s) or ph.eaten.has(s.ship_id):
+					p.bit = ph.clock() - p.began
+					continue
+				if arena.galaxy.ship_system(s) != int(sy.id):
+					p.out = ph.clock() - p.began
+					continue
+				for i in s.shield_arc_hp.size():
+					s.shield_arc_hp[i] = 0.0
+				if p.began < 0.0 and ph.bite_in(s.ship_id) >= 0.0:
+					p.began = ph.clock()
+				if p.began >= 0.0 and ph.clock() - p.began >= p.press:
+					s.get_meta("dev_helm").ejump = 1
+				p.note = s.jump_note if s.jump_note != "" else p.note
+		for p in fly:
+			print("WIND JUMP %s, SPACE at %.1f s: %s %s" % [p.n, p.press, "OUT after %.1f s" % p.out if p.out >= 0.0 else "BITTEN after %.1f s" % p.bit, p.note])
+		_check("wind_jump", not fly.is_empty() and fly.all(func(p): return p.out >= 0.0), "%d of %d out of the wind before the bite" % [fly.filter(func(p): return p.out >= 0.0).size(), fly.size()])
 	if only == "wind_shield":
 		ph.seed_system(int(sy.id), -1)
 		ph.seeds[sy.id].at = ph.clock() - float(ph.seeds[sy.id].dur) * 0.97   # (no burst yet)
