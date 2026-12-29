@@ -866,14 +866,16 @@ func _words(lines: Array, s: Vector2, r: float, tip: Vector2, skip: Rect2, stars
 		Vector2(s.x - r - 16.0 - size.x, s.y - size.y * 0.5), Vector2(s.x + r + 16.0, s.y - size.y * 0.5)]
 	var free := func(k: int, strict: bool) -> bool:
 		var b := Rect2(spots[k], size)
-		return get_viewport_rect().encloses(b) and not _blocked(b, skip) \
+		return get_viewport_rect().encloses(b) and not _blocked(b, skip) and not Clarity.own_ship_rect.intersects(b) \
 			and not (strict and (_on_aim(b) or stars.any(func(d: Rect2) -> bool: return Galaxy.disc_hits(d, b))))
 	var k := -1
 	for strict: bool in [true, false]:   # it stays where it is as long as it can, so it does not hop
 		for n: int in [_spot, 0, 1, 2, 3]:
 			if k < 0 and free.call(n, strict):
 				k = n
-	_spot = maxi(k, 0)
+	if k < 0:   # no free place (just out of a jump): the ring alone, never words on your ship
+		return
+	_spot = k
 	var box := Rect2(spots[_spot], size)
 	words_at = box
 	words_off = Clarity.own_ship_rect
