@@ -82,7 +82,7 @@ func _miner() -> String:
 	if hud._miner != [true, false]:
 		return "laser on, hold empty: the row knows %s (%s: %s)" % [hud._miner, _me.design.name, econ.view.snap.get("ships", {}).get(_me.ship_id)]
 	await _snap("laser_on")
-	if hud.miner_said != ["N", "switch laser off"]:
+	if hud.miner_said != ["N", "switch mining off"]:
 		return "the laser is on, and N says %s" % [hud.miner_said]
 	var more: float = maxf(0.0, hud._row_parts([hud.MINER_ALONE], 14)[1] - hud._row_parts([hud.MINER_WIDE], 14)[1])   # nobody at it: the widest words
 	if hud.miner_end + more > hud.get_viewport_rect().size.x - 4.0:
@@ -91,7 +91,7 @@ func _miner() -> String:
 	econ.toggle_mining(_me.ship_id)
 	await _wait(0.6)
 	await _snap("laser_off")
-	if hud._miner != [false, false] or hud.miner_said != ["N", "switch laser on"]:
+	if hud._miner != [false, false] or hud.miner_said != ["N", "switch mining on"]:
 		return "laser off: the row knows %s and says %s" % [hud._miner, hud.miner_said]
 	econ.toggle_mining(_me.ship_id)
 	# Every square in use, and a pickup refused.

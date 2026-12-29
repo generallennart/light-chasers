@@ -402,12 +402,12 @@ func _wide(row: Array, ship: Node) -> Array:
 ## A ship with a mining laser has one key more, the last (QA round 19): like
 ## every other key it says what a press does ("mining laser on" stood there while it
 ## was on, and read as an offer: critic, 29 Dec).
-const MINER_ON := ["N", "switch laser on"]
-const MINER_WIDE := ["N", "switch laser off"]
+const MINER_ON := ["N", "switch mining on"]
+const MINER_WIDE := ["N", "switch mining off"]
 ## On, and nobody reaches it: the pilot runs only lasers near the cockpit, the
 ## others need somebody in a control room. The screen said nothing (QA, 28 Dec). Short:
 ## with longer words the row ran off a screen 1280 wide (29 Dec).
-const MINER_ALONE := ["N", "no one at the laser"]
+const MINER_ALONE := ["N", "no one is mining"]
 var _miner_alone := false
 
 
