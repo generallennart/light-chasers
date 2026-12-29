@@ -23,7 +23,7 @@ static func read(n: String) -> Dictionary:
 ## Advice that one of our ships may carry when it is the ship's point: the
 ## words its description then owes (vision 23 Dec: no red fault on a ship we
 ## ship; a tip only if the text says so).
-const OWES := {"thrust_back": ["brake"], "thrust_side": ["sidestep"], "no_medbay": ["CLONE COCKPIT"], "exposed": ["bare"],
+const OWES := {"pilot_scatter": ["scatter far out"], "thrust_back": ["brake"], "thrust_side": ["sidestep"], "no_medbay": ["CLONE COCKPIT"], "exposed": ["bare"],
 	"no_pilot_gun": ["gunner"], "blast_beside": ["its own cockpit"], "base": ["base"], "slow": ["slow"]}
 ## "ram_reach" and "open_line" owe nothing: a small ship has no room to hide behind.
 

@@ -2,7 +2,7 @@ extends Node
 ## Dev: play the game by hand from a shell, for cold runs (--drive=DIR).
 ## Write lines into DIR/cmd; when they are done DIR/shot.png is new and
 ## DIR/done holds how many batches ran. Lines:
-##   move X Y | click X Y | right X Y | double X Y | drag X Y X2 Y2
+##   move X Y | click X Y | right X Y | double X Y | drag X Y X2 Y2 | press X Y | release X Y
 ##   wheel X Y N (up > 0) | key NAME (Ctrl+Z, Escape, T) | hold NAME SECONDS
 ##   down NAME | up NAME (held over several shots) | type TEXT | wait SECONDS
 ##   board SHIP SEAT (of your team, at once; SEAT crew = on foot)
@@ -755,6 +755,7 @@ func _do(line: String) -> void:
 				var at: Vector3 = a.avatar_pos[1][1] if a.avatar_pos.has(1) else Vector3.ZERO
 				var t: Vector3i = ShipInterior.tile_of(at)
 				print("[drive] where ", at, " tile ", t, " of ", s.display_name())
+				print("[drive]   ladders up at ", ShipInterior.tiles(s).keys().filter(func(q): return ShipInterior.has_ladder(s, q, 1)))
 				for d: Vector3i in [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 0, 1), Vector3i(0, 0, -1)]:
 					print("[drive]   ", d, " ", ShipInterior.room_here(s, ShipInterior.tile_center(t + d)), " walkable ", ShipInterior.walkable(s, t + d), " connected ", ShipInterior.connected(s, t, t + d), " shut ", ShipInterior.door_blocks(s, t, t + d))
 		"speed": Engine.time_scale = n.call(1)
@@ -800,6 +801,8 @@ func _do(line: String) -> void:
 					if w[0] == "double":
 						await _mouse(at, b, true, true)
 						await _mouse(at, b, false)
+				"press": await _mouse(at, MOUSE_BUTTON_LEFT, true)
+				"release": await _mouse(at, MOUSE_BUTTON_LEFT, false)
 				"drag":
 					var to := Vector2(n.call(3), n.call(4))
 					await _mouse(at, MOUSE_BUTTON_LEFT, true)

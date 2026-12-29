@@ -2612,7 +2612,7 @@ static func gate_secs(s: Node, arena: Node) -> float:
 ## 60 s stood there beside a lesson that says 25).
 static func emergency_words(s: Node, arena: Node, stopped := true) -> String:
 	var secs := emergency_secs(s, arena)
-	return "(%d s%s%s)" % [int(secs), ": no jump fuel" if secs > Defs.EMERGENCY_CHARGE else "", ", can be stopped" if stopped else ""]
+	return "(%d s%s%s)" % [int(secs), ": jump tank empty" if secs > Defs.EMERGENCY_CHARGE else "", ", can be stopped" if stopped else ""]
 
 
 static func can_jump_size(s: Node) -> String:
@@ -2882,9 +2882,9 @@ static func _step_jump(s: Node, delta: float, arena: Node) -> void:
 	if s.has_meta("jump_emergency"):
 		why_slow = "EMERGENCY JUMP to %s" % arena.galaxy.system(s.jump_target).name if arena.get("galaxy") else "EMERGENCY JUMP"
 		if need >= Defs.JUMP_CHARGE_NO_FUEL:
-			why_slow += " (no jump fuel: slow)"
+			why_slow += " (jump tank empty: slow)"
 	elif need > Defs.JUMP_CHARGE:
-		why_slow = "no jump fuel: this jump takes %d s" % roundi(need)   # in the store's words, whose line rests (vision, 24 Dec)
+		why_slow = "jump tank empty: this jump takes %d s" % roundi(need)   # in the store's words, whose line rests (vision, 24 Dec)
 	if s.last_hit > Defs.game_time() - 5.0 and Defs.JUMP_CHARGE_UNDER_FIRE > need:
 		need = Defs.JUMP_CHARGE_UNDER_FIRE
 		why_slow = "UNDER FIRE: slow charge"

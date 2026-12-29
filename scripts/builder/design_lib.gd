@@ -16,14 +16,14 @@ class_name DesignLib
 const SAVE_DIR := "user://designs"
 
 
-## Where saved designs live: SAVE_DIR, or --designs-dir=PATH (dev: two game
-## instances on one machine with their own saved ships, LAN guard tests).
 ## The one name of a deck, in the builder and aboard (vision, 29 Dec): the crew
 ## deck is cell row 0. It is a name, so in capitals also inside a sentence.
 static func deck_name(y: int) -> String:
 	return "CREW DECK" if y == 0 else "DECK %+d" % y
 
 
+## Where saved designs live: SAVE_DIR, or --designs-dir=PATH (dev: two game
+## instances on one machine with their own saved ships, LAN guard tests).
 static func save_dir() -> String:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--designs-dir="):
@@ -47,6 +47,14 @@ const WEAPONS := ["laser", "cannon", "rocket", "laser_lite", "laser_rapid", "las
 ## A part a crew seat fires: listed above or any Defs entry with "weapon".
 static func is_weapon(t: String) -> bool:
 	return t in WEAPONS or Defs.MODULES.get(t, {}).has("weapon")
+
+
+## Does this gun get wilder with the size of the ship when the pilot fires it?
+static func scatters(t: String) -> bool:
+	if not is_weapon(t):
+		return false
+	var w: Dictionary = Defs.WEAPONS.get(Defs.MODULES[t].get("weapon", ""), {})
+	return w.get("kind", "") == "" and not w.has("homing") and not w.has("straight")
 
 
 ## Out of the prototype: in LATER_PARTS or marked "hidden" in Defs.
@@ -1381,7 +1389,7 @@ static func check(d: Dictionary) -> Dictionary:
 		if c[2] == 0 and Defs.family(c[0]) != "armor":
 			deck += 1
 	if deck == 0 and not cells.is_empty():
-		add.call("no_deck0", STOP, "NO CREW DECK", "Nothing on the crew deck (deck 0): crew have nowhere to stand.")
+		add.call("no_deck0", STOP, "NO CREW DECK", "Nothing on the CREW DECK: crew have nowhere to stand.")
 	# Connected to the helm, face to face.
 	var seen_held := held_parts(cells)
 	if not seen_held.is_empty():
@@ -1442,6 +1450,19 @@ static func check(d: Dictionary) -> Dictionary:
 				if at.has(p + Vector3i(0, 0, -k)):
 					add.call("pilot_gun_blocked", ADVICE, "LINE BLOCKED", "The pilot's %s is blocked by a part in front of it: pilot guns fire straight ahead." % _plain(c[0]), covered(c) + [p + Vector3i(0, 0, -k)])
 					break
+	# Not one gun can shoot: a fault, not six ticks and a folded tip (cold run
+	# of 29 Dec). One blocked gun among good ones stays a tip.
+	var shooters := cells.filter(func(c): return is_weapon(c[0]) and Defs.WEAPONS.get(Defs.MODULES[c[0]].get("weapon", ""), {}).get("kind", "") != "tractor")
+	if not shooters.is_empty():
+		var stuck := {}
+		for it in issues:
+			if it.kind in ["gun_into_hull", "pilot_gun_blocked"]:
+				stuck[it.cells[0]] = true
+		if shooters.all(func(c): return stuck.has(covered(c)[0])):
+			issues.assign(issues.filter(func(it): return not it.kind in ["gun_into_hull", "pilot_gun_blocked"]))
+			var one: bool = shooters.size() == 1
+			add.call("no_gun_fires", STOP, "NO GUN CAN FIRE", "%s into your own ship. Put one where no part of it stands in front." % ("The only gun shoots" if one else ("Both guns shoot" if shooters.size() == 2 else "All %d guns shoot" % shooters.size())),
+				shooters.reduce(func(acc, c): return acc + covered(c), []))
 	# Cosmoteer: thrusters need clear space behind the nozzle, guns need a
 	# way out of the hull.
 	for c in cells:
@@ -1591,6 +1612,11 @@ static func check(d: Dictionary) -> Dictionary:
 	var real_guns := cells.filter(func(c): return is_weapon(c[0]) and not (c.size() > 7 and c[7]))
 	if not real_guns.is_empty() and pilot_guns.is_empty():
 		add.call("no_pilot_gun", ADVICE, "NO PILOT GUN", "The pilot has no gun: alone, this ship can't shoot. Give one gun to P.")
+	# Every gun is the pilot's on a ship so big that they miss: said on the card
+	# of the gun only, until 0 of 8 shots hit a ship that held still (29 Dec).
+	if not real_guns.is_empty() and pilot_guns.size() == real_guns.size() and pilot_guns.any(func(c): return scatters(c[0])) \
+			and is_equal_approx(Defs.helm_scatter(at.size()), Defs.HELM_SPREAD_MAX) and not d.get("base", false):
+		add.call("pilot_scatter", ADVICE, "PILOT GUNS SCATTER", "On a ship this big they miss far targets. A gunner's guns do not: pick the gun, set WHO FIRES IT to 1, click the old one.", pilot_guns.reduce(func(acc, c): return acc + covered(c), []))
 	# A mining laser without anybody to run it stays dark, and nothing in the
 	# match says why (QA in the Forge, 28 Dec).
 	var idle := [] if d.get("base", false) else cells.filter(func(c): return Defs.family(c[0]) == "mining" and not (c.size() > 7 and c[7]) and CrewNeed.nobody_mines(cells, c))
@@ -1834,7 +1860,7 @@ static func must_haves(cells: Array, issues: Array) -> Array:
 		["Cockpit", not kinds.has("no_brain") and not cells.is_empty()],
 		["Reactor", not kinds.has("no_reactor") and not cells.is_empty()],
 		["Thrusters", not kinds.has("no_thrust") and not cells.is_empty()],
-		["Hatch", not kinds.has("no_hatch") and not cells.is_empty()],
+		["Hatch", not kinds.has("no_hatch") and cells.any(func(c): return Defs.family(c[0]) == "hatch" and not is_ghost(c))],
 		["Doors", not (kinds.has("no_door") or kinds.has("sealed")) and not cells.is_empty()],
 		["Attached", not kinds.has("loose") and not cells.is_empty()],
 	]
