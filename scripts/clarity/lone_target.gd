@@ -38,7 +38,7 @@ func step(arena: Node, shown: Array, t: float) -> void:
 
 
 func _away(n: Node, was: Dictionary) -> void:
-	if n is VisualInstance3D and not n is Light3D and n.layers & 1:
+	if n is VisualInstance3D and not n is Light3D and not n is VisibleOnScreenNotifier3D and n.layers & 1:   # (that one draws nothing)
 		was[n.get_instance_id()] = n.layers
 		n.layers = n.layers & ~1 | Clarity.LAYER_FAR
 	for c in n.get_children():

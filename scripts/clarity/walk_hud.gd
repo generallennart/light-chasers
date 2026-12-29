@@ -740,6 +740,8 @@ func _big_plate(vs: Vector2, words: String, top: float, act := [], health := -1.
 		Rect2(win.position, win.size) if win != null and win.visible else Rect2(),
 		controller._incoming_rect] + Clarity.card_windows), size_)   # INCOMING may stand on two lines (QA r30)
 	Clarity.add_block(r)
+	Clarity.danger_plate = r
+	Clarity.danger_plate_frame = Engine.get_process_frames()
 	draw_rect(r, DANGER_PLATE)
 	draw_rect(r, COL.fire, false, 3.0)
 	var m := Vector2(r.position.x + 36.0, r.get_center().y + 2.0)

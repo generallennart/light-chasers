@@ -684,15 +684,20 @@ static func is_person(who: String) -> bool:
 	return who in Net.players.values() or not Array(who.split(" ")).any(func(w): return w.length() > 2 and w == w.to_upper() and w != w.to_lower())
 
 
-func on_ping(who: String, label: String) -> void:
+## The line of a mark: "You marked: ...", "Anna marked: ..." (vision, 29 Dec: marked, never "pinged").
+static func mark_line(who: String, label: String, mine: bool) -> String:
+	return "%s marked: %s" % ["You" if mine else who, label]
+
+
+func on_ping(who: String, label: String, mine := false) -> void:
 	if _notice:
 		if in_lesson() and arena.tutorial.holds_back(who):
 			return
 		# A team warning (all-caps title, e.g. EMERGENCY JUMP) is not a person
-		# pinging: "EMERGENCY JUMP: charging 25 s ..." (one voice).
+		# marking: "EMERGENCY JUMP: charging 25 s ..." (one voice).
 		if who == "SCOUTING" and arrival.holds("SCOUTING: " + label, _plate_t, _show_notice):
 			return
-		_show_notice(who if label == "" else ("%s pinged: %s" if is_person(who) else "%s: %s") % [who, label])
+		_show_notice(who if label == "" else mark_line(who, label, mine) if mine or is_person(who) else "%s: %s" % [who, label])
 
 
 func send_ping(ship_id: int, local: Vector3, label: String) -> void:
@@ -725,7 +730,7 @@ func _ping_crosshair() -> void:
 		var local: Vector3 = hit_ship.global_transform.affine_inverse() * point
 		var m: int = hit_ship.nearest_module(local + Vector3(0, 0.9, 0), 99.0)
 		var verb := "attack" if hit_ship.team != _my().get("team", 0) else "help"
-		send_ping(hit_ship.ship_id, hit_ship.cell_pos(m) if m >= 0 else local, "%s %s %s" % [verb, hit_ship.design.name, hit_ship.types[m] if m >= 0 else ""])
+		send_ping(hit_ship.ship_id, hit_ship.cell_pos(m) if m >= 0 else local, "%s %s %s" % [verb, hit_ship.design.name, Clarity.part_name(hit_ship.types[m]).to_upper() if m >= 0 else ""])
 	else:
 		send_ping(0, point, "asteroid" if hit_rock else "go here")
 
@@ -1202,6 +1207,8 @@ func _step_notice(delta: float) -> void:
 	_boarder_watch(delta)
 	_near_end()
 	RefusedShot.watch(arena.ships.get(int(_my().get("ship", 0))), str(_my().get("seat", "")))
+	var mine = arena.ships.get(int(_my().get("ship", 0)))
+	RefusedShot.watch_hold(mine != null and str(_my().get("seat", "")) == "control" and _cutting and cut_held(), mine != null and _pilot_hud._hold_full(mine))
 	_lay_answer()
 
 
@@ -1863,6 +1870,13 @@ static func no_pilot_gun(ship: Node) -> bool:
 var _was_dead := false   # the spectator view you are in began with a death (not a fresh join)
 
 
+var _aboard_was := 0   # the ship you were in a frame ago
+
+## You sit in another ship than the one you were in, without having walked there.
+static func changed_ship(was: int, me: Dictionary) -> bool:
+	return was != 0 and int(me.get("ship", 0)) != 0 and int(me.ship) != was
+
+
 ## The line that greets you in a seat: who you are on a first spawn, "back"
 ## only after a death.
 static func spawn_line(after_death: bool, seat_name: String, ship_name: String) -> String:
@@ -2127,8 +2141,15 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and overlooks(arena.ships.get(_my().get("ship", 0)), _my().get("seat", "")):
 		_mark_from_control(arena.ships[_my().ship])
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and _my().get("seat", "") != "":
+		var ship = arena.ships.get(_my().get("ship", 0))
+		if ship != null and not click_cuts(ship, _my().seat, 0.0).is_empty():
+			RefusedShot.cut(ship, _my().seat, _pilot_hud._hold_full(ship))
+			return   # that press cuts, the gun stays still
+		if ship != null and ore_too_far(ship, _my().seat):
+			RefusedShot._refuse()
+			return   # ore too, only out of reach
 		_volley += 1
-		RefusedShot.press(arena.ships.get(_my().get("ship", 0)), _my().seat)
+		RefusedShot.press(ship, _my().seat)
 
 
 func _call(method: String, args: Array = []) -> void:
@@ -2769,6 +2790,10 @@ func _physics_process(delta: float) -> void:
 			# over LAN was greeted with it); a first seat says who you are.
 			_show_notice(spawn_line(_was_dead, DesignLib.SEAT_NAMES.get(me.seat, me.seat), arena.ships[me.ship].display_name()))
 			Clarity.hint_t = 0.0   # key hints show again for the new seat
+		elif _dead_since < 0.0 and me.get("seat", "") != "" and changed_ship(_aboard_was, me) and arena.ships.has(me.ship):
+			# Straight into another ship, from the shipyard: it says which one you have.
+			_show_notice(spawn_line(false, DesignLib.SEAT_NAMES.get(me.seat, me.seat), arena.ships[me.ship].display_name()))
+			Clarity.hint_t = 0.0
 		elif _dead_since >= 0.0 and arena.ships.has(me.get("walk", 0)):
 			var rs = arena.ships[me.walk]
 			if rs.design.get("base", false) and arena.economy:
@@ -2781,6 +2806,7 @@ func _physics_process(delta: float) -> void:
 		_dead_since = -1.0
 		_was_dead = false
 		dead_watch = null
+	_aboard_was = int(me.get("ship", 0) if me.get("seat", "") != "" else me.get("walk", 0))
 	if me.get("seat", "") != "helm":
 		_forget_target = true   # away from the helm, a bot may pick targets there
 		_pilot_away = true
@@ -2849,7 +2875,12 @@ func _physics_process(delta: float) -> void:
 			input["eye"] = eye_gun(ship, seat)
 			input["reach"] = eye_reach(ship, _turret_pos(ship, seat))
 			if cut_held():
-				input["cut"] = HandCut.under(arena, ship, _camera.global_position, _aim_dir(ship))   # a mining laser by hand
+				# A mining laser by hand. Held on from one piece to the next the button
+				# goes on cutting: no volley from the gun in between.
+				input["cut"] = click_cuts(ship, seat, 0.0)
+				_cutting = not input.cut.is_empty() or ore_too_far(ship, seat) or (_cutting and HandCut.foe(arena, ship, _camera.global_position, _aim_dir(ship)) == 0)
+			else:
+				_cutting = false
 		# Tractor beam: pulls by default, Q held pushes.
 		input["tractor"] = 1.0 if Input.is_physical_key_pressed(KEY_Q) else -1.0
 		# Grapple hook line: Q pays out, E reels in, otherwise it holds.
@@ -2867,7 +2898,7 @@ func _physics_process(delta: float) -> void:
 		_show_notice(NO_PILOT_GUN_LINE)
 	var pressed_now := holding and not _fire_was
 	_fire_was = holding
-	if (pressed_now if Cloak.on(ship) else holding or _autofire.get(seat, false)) and not designing and _auto_wait <= 0.0 and seat_charge(ship, seat) >= 1.0:
+	if (pressed_now if Cloak.on(ship) else holding or _autofire.get(seat, false)) and not designing and not (seat == "control" and _cutting) and _auto_wait <= 0.0 and seat_charge(ship, seat) >= 1.0:
 		_volley += 1
 		_auto_wait = 0.6
 	if multiplayer.is_server():
@@ -4346,11 +4377,43 @@ func _turret_pos(ship: Node, seat: String, smooth := false) -> Vector3:
 	return x * ship.cell_pos(part) if part >= 0 else x.origin
 
 
-## A control room that works mining lasers and has a gun, too: while there is
-## nothing to shoot its seat speaks of cutting, not of the gun (crew, 29 Dec:
-## BLOCKED BY OUR HULL stood over a rock its lasers were cutting).
+## A control room that works mining lasers and has a gun, too: while its click cuts,
+## or there is nothing to shoot, its seat speaks of cutting, not of the gun (crew,
+## 29 Dec: BLOCKED BY OUR HULL stood over a rock its lasers were cutting).
 func digs_now(ship: Node, seat: String) -> bool:
-	return seat == "control" and nothing_to_shoot(ship) and not HandCut.lasers(ship).is_empty()
+	if seat != "control" or HandCut.lasers(ship).is_empty():
+		return false
+	return click_is_cut(ship, seat) or (nothing_to_shoot(ship) and HandCut.foe(arena, ship, _camera.global_position, _aim_dir(ship)) == 0)
+
+
+var _cutting := false      # the button now held at the control room cuts
+var _cut_at := []          # what a click there cuts, looked up at _cut_then
+var _cut_far := false      # ... and ore there that no laser reaches
+var _cut_then := -1.0
+
+
+## What a click at this seat cuts now (HandCut.click), [] = it fires the guns.
+## Every word about that button asks here; the button itself asks afresh each tick.
+func click_cuts(ship: Node, seat: String, old := 0.1) -> Array:
+	if seat != "control":
+		return []
+	var now := Defs.game_time()
+	if now - _cut_then >= old or now < _cut_then:
+		_cut_then = now
+		_cut_at = HandCut.click(arena, ship, seat, _camera.global_position, _aim_dir(ship))
+		_cut_far = _cut_at.is_empty() and HandCut.too_far(arena, ship, seat, _camera.global_position, _aim_dir(ship))
+	return _cut_at
+
+
+## Ore under the crosshair that no laser reaches: the click does nothing but say so.
+func ore_too_far(ship: Node, seat: String) -> bool:
+	return seat == "control" and click_cuts(ship, seat).is_empty() and _cut_far
+
+
+## Whether that button is for cutting: there is something to cut, near or far, or it was
+## pressed on something and is still held. The gun is still then.
+func click_is_cut(ship: Node, seat: String) -> bool:
+	return seat == "control" and (_cutting or not click_cuts(ship, seat).is_empty() or _cut_far)
 
 
 func _turret_part(ship: Node, seat: String) -> int:
