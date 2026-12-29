@@ -139,6 +139,7 @@ func open(change := "", mine: Node = null) -> String:
 		arena.controller.said.connect(_on_said)
 	arena.controller._call("set_designing", [true, false])
 	_told_edit = false
+	builder.to_print = mine == null
 	if mine != null:
 		builder.match_mine(mine)
 	elif change != "":

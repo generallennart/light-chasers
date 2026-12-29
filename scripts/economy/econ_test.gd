@@ -322,16 +322,18 @@ func _refit_checks(b: Node) -> void:
 	d.cells = d.cells.filter(func(c): return not Vector3i(c[1], c[2], c[3]) in gone)
 	econ.set_materials(b, {"ferrite": 1.0e6, "volatiles": 1.0e6})
 	_check(RefitYard.order(econ, 990, id, d) == "", "a ship may lose its hold")
-	econ._step_prints(1.0)
-	says = econ.prints[0].wait if not econ.prints.is_empty() else ""
-	var stays: bool = arena.ships[id] == now
-	econ.set_materials(b, {"ferrite": 0.0, "volatiles": 50.0})
 	var doors: float = RefitYard.quote(econ, now, d).cost.get("ferrite", 0.0)   # the walls stand elsewhere: a few new doors
+	var before: float = econ.refined(b.ship_id, "ferrite") + full
 	for k in 10:
 		econ._step_prints(1.0)
-	_check(full > 0.0 and stays and "the store is full" in says and econ.refined(b.ship_id, "ferrite") == full - doors and econ.prints.is_empty(),
-		"a hold goes only when the store has room for its goods (%.0f of %.0f, %s, %s)" % [econ.refined(b.ship_id, "ferrite"), full, says, econ.prints.map(func(j): return j.wait)])
+	var out: float = econ.held_owed.get(0, {}).get("ferrite", 0.0)
+	_check(full > 0.0 and out > 0.0 and arena.ships[id] != now and econ.prints.is_empty() and absf(econ.refined(b.ship_id, "ferrite") + out + doors - before) < 0.1,
+		"a hold goes at once, and what the full store cannot take is owed (%.0f of %.0f, %s)" % [out, full, econ.prints.map(func(j): return j.wait)])
+	econ.clear_materials(b)
+	econ._step_prints(1.0)
+	_check(absf(econ.refined(b.ship_id, "ferrite") - out) < 0.1 and econ.held_owed.is_empty(), "it comes in as soon as there is room (%.0f)" % econ.refined(b.ship_id, "ferrite"))
 	now = arena.ships[id]
+	_rounds_kept(b)
 	_grown(b)
 	_moved(b)
 	arena.crew = crew_was
@@ -341,6 +343,67 @@ func _refit_checks(b: Node) -> void:
 	now.alive = false
 	arena.ships.erase(id)
 	now.queue_free()
+
+
+## Rockets of a hold that goes, the store full of Ferrite: the change begins, and
+## they are all there again however it ends (cold run, 29 Dec).
+func _rounds_kept(b: Node) -> void:
+	for how in ["done", "away", "lost", "off"]:
+		var s: Node = arena.ships[arena.spawn_design(0, "Vanguard", b.global_position + Vector3(0, b.radius + 40.0, 0), 0.0, 0, {}, econ.sys_of(b))]
+		var id: int = s.ship_id
+		econ.clear_materials(s)
+		s.set_meta("take_along", {})
+		arena.crew[990] = {"team": 0, "ship": id, "seat": "helm", "walk": 0, "dead": 0.0}
+		var st: Storage = Storage.current
+		for k in st.store(id).keys():
+			st.take(s, k, 1.0e9)
+		st.put(s, "rocket", 24.0)
+		# Its hold goes, a bigger one comes elsewhere: the Citadel's.
+		var d: Dictionary = DesignLib.get_design("Citadel")
+		econ.clear_materials(b)
+		for k in st.store(b.ship_id).keys():
+			st.take(b, k, 1.0e9)
+		var fill := func():   # every storage taken by something else
+			for k in ["ferrite", "volatiles", "shell"] + Items.ORDER:
+				if not k in ["rocket", "core"]:
+					st.put(b, k, 1.0e9)
+		fill.call()
+		var had := st.count(s, "rocket")
+		var all := func() -> float:
+			var n: float = st.count(b, "rocket") + econ.held_owed.get(0, {}).get("rocket", 0.0)
+			for j in econ.prints:
+				n += j.get("held", {}).get("rocket", 0.0)
+			return n + (st.count(arena.ships[id], "rocket") if arena.ships.has(id) and arena.ships[id].alive else 0.0)
+		var why: String = RefitYard.order(econ, 990, id, d)
+		var held := 0.0
+		if how == "off":
+			why += RefitYard.call_off(econ, 990, id)
+		else:
+			econ.prints[0].aside = RefitYard.quote(econ, s, d).cost   # paid already, so that the store stays full
+			econ._step_prints(0.5)
+			held = econ.prints[0].held.get("rocket", 0.0)
+			if how == "away":
+				arena.ships[id].global_position += Vector3(0, 9000, 0)
+			elif how == "lost":
+				arena.ships[id].alive = false
+			for k in 400:
+				if econ.prints.is_empty():
+					break
+				fill.call()
+				econ._step_prints(1.0)
+		if how == "lost":
+			had = held   # what still lay aboard is lost with the ship
+		_check(why == "" and had > 0.0 and (held > 0.0) == (how != "off") and econ.prints.is_empty() and absf(all.call() - had) < 0.01 and (how != "done" or st.count(arena.ships[id], "rocket") > 0.0),
+			"rockets without room in the store hold no change up and none is lost, %s: %.0f held, %.0f of %.0f there, %s" % [how, held, all.call(), had, [why, econ.held_owed]])
+		econ.prints.clear()
+		econ.held_owed.clear()
+		econ.bank_owed.erase(0)
+		for k in st.store(b.ship_id).keys():
+			st.take(b, k, 1.0e9)
+		s = arena.ships[id]
+		s.alive = false
+		arena.ships.erase(id)
+		s.queue_free()
 
 
 ## A part that only moves costs the yard's time: it keeps its damage and its load.
