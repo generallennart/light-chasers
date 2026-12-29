@@ -21,6 +21,7 @@ const STROLL := 5.0          # m/s to and fro on the ring: slow, so that a shot 
 const AWAY_FOR := 9.0        # s out there once the row has been on the screen
 const SOFT := 0.5           # of every part of theirs: one gun by hand gets one down in under a minute
 const HOLDS := 0.5           # the least their shots leave of the vault, the reactor and you
+const RUNS := 0.1            # of the reactor: that much of a mend and the step is done, 12 s of holding (QA: half of it took 63 s, long after the guns had power again)
 
 var _here := false           # the raid is on
 var _out := false            # the last one keeps out of reach
@@ -53,6 +54,7 @@ func _put_back() -> void:
 			place(o, _friends[id])
 	if b != null:
 		b.remove_meta("tutorial_safe")
+		b.remove_meta("bots_sit")
 		b.fires = {}
 		b.breaches = {}
 		for i in b.types.size():
@@ -228,7 +230,7 @@ func _break_reactor() -> void:
 
 func _reactor_up() -> bool:
 	var b := _own_base()
-	return _reactor >= 0 and b.hp[_reactor] >= b.max_hp[_reactor] * HOLDS
+	return _reactor >= 0 and b.hp[_reactor] >= b.max_hp[_reactor] * RUNS
 
 
 func _fly_off() -> void:
@@ -255,6 +257,8 @@ func _leave_hole() -> void:
 		if t.y == 0 and b.hp[i] > 0.0 and Interior.walkable(b, t) and (best == null or (t - from).length_squared() < ((best as Vector3i) - from).length_squared()):
 			best = t
 	_hole = best
+	b.set_meta("bots_sit", true)   # this one is yours: else the staff shuts it before you are there (QA)
+	b.bot_out = {}
 	b.breaches = {_hole: 0.0}
 
 
@@ -457,7 +461,7 @@ func steps() -> Array:
 				_break_reactor(), "sheet": 0.0, "sheet_keep": ["labels"], "sheet_pre": beat_pre, "sheet_post": beat_post, "sheet_out": func(): return [_shot_box(_me_at(_own_base()), -60.0, 610.0)],
 			"text": "One down, but your **reactor** broke: no power for the guns. Stand up with {MAN}, go there and hold {FIX}.",
 			"check": _reactor_up, "skip": func(): _own_base().set_module_hp.rpc(_reactor, _own_base().max_hp[_reactor]),
-			"progress": func(): return _own_base().hp[_reactor] / (_own_base().max_hp[_reactor] * HOLDS) if _reactor >= 0 else 0.0,
+			"progress": func(): return _own_base().hp[_reactor] / (_own_base().max_hp[_reactor] * RUNS) if _reactor >= 0 else 0.0,
 			"hint": "What burns or has no air where you stand comes first, then the reactor. The rest waits until they are gone.",
 			"solve": func(): await _mend_at(_heart(), _reactor_up, 40.0), "limit": 100.0},
 		{"id": "away", "enter": _fly_off, "text": "The last one flew too far out: **no gun reaches it**. Nothing is wrong. Wait near a gun until the arrow is back.",
@@ -469,7 +473,6 @@ func steps() -> Array:
 			"solve": func(): await _shoot_until(func(): return _raiders().is_empty(), 100.0), "limit": 130.0},
 		{"id": "mend", "enter": _leave_hole, "text": "They are gone, **now** you mend. Stand up, go to the **hole** and hold {FIX}.",
 			"check": _hole_shut, "skip": func(): _own_base().breaches = {},
-			"marker": func(): return _own_base().to_global(Interior.tile_center(_hole)) if _hole != null else null, "label": "HOLE",
 			"hint": "While they shoot, a hole in another room is no order: they break parts faster than one person mends.",
 			"solve": func(): await _mend_at(Interior.tiles(_own_base())[_hole][0], _hole_shut, 30.0), "limit": 90.0},
 		{"id": "home", "sheet_only": true, "text": "", "enter": _friend_home, "sheet": 1.0, "sheet_hide": ["aim", "marks", "clock"],
