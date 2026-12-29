@@ -172,7 +172,12 @@ func _space_doors(s: Node, cam: Camera3D) -> void:
 	var here: Vector3 = controller._walk_pos
 	# A boarder is told of the hole to climb out by (the same as the way in).
 	var climb := [] if ours else Eva.climb_out(s, here, 4.5)
-	for w: Array in Hazards.space_ways(s, Interior.tile_of(here)) if ours else ([] if climb.is_empty() else [[Interior.door_key(climb[1], climb[0]), climb[1], false]]):
+	var ways: Array = Hazards.space_ways(s, Interior.tile_of(here)) if ours else ([] if climb.is_empty() else [[Interior.door_key(climb[1], climb[0]), climb[1], false]])
+	# The same words once, at the nearest: a room shot open on two sides said them twice (film, 29 Dec).
+	ways.sort_custom(func(a: Array, b: Array) -> bool: return Interior.door_mid(a[0]).distance_to(here) < Interior.door_mid(b[0]).distance_to(here))
+	for w: Array in ways:
+		if space_said.any(func(q: Array) -> bool: return q[1] == SPACE_WORDS[w[2]]):
+			continue
 		var mid := Interior.door_mid(w[0])
 		if mid.distance_to(here) > 4.5:
 			continue
@@ -245,6 +250,7 @@ func _drones(s: Node, cam: Camera3D) -> void:
 	for i in figs:
 		if s.house_drones.has(i) and is_instance_valid(figs[i]):
 			all.append({"seat": "bay%d" % i, "drone": figs[i], "at": s.house_drones[i].at, "bay": s.house_drones[i]})
+	var tag := CrewDrones.tag(s, int(arena.crew.get(multiplayer.get_unique_id(), {}).get("team", -1)))
 	for m in all:
 		var at: Vector3 = m.at if m.has("at") else BotFix.spot(s, str(m.seat))
 		if at.distance_to(here) > Defs.PISTOL_RANGE * 1.2 or not Interior.line_of_sight(s, here, at):
@@ -272,12 +278,12 @@ func _drones(s: Node, cam: Camera3D) -> void:
 			if not m.has("bay"):
 				# Its name too keeps off your own figure: it steps to the side.
 				var at_ := p + Vector2(0, -rr - 8.0)
-				var tw := _font.get_string_size(CrewDrones.word(s), HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x * 0.5 + 6.0
+				var tw := _font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x * 0.5 + 6.0
 				var you := _own_figure(s, cam)
 				if you.intersects(Rect2(at_ - Vector2(tw, 20.0), Vector2(tw * 2.0, 26.0))):
 					at_.x = you.end.x + tw if p.x >= you.get_center().x else you.position.x - tw
 				word_drawn = Rect2(at_ - Vector2(tw - 6.0, 18.0), Vector2(tw * 2.0 - 12.0, 22.0))
-				_label(at_, CrewDrones.word(s), 18, col, 7)
+				_label(at_, tag, 18, col, 7)
 			if m.has("bay") and m.bay.job == "aim" and int(m.bay.get("foe", 0)) == multiplayer.get_unique_id():
 				_turned_on_you(p, float(m.bay.get("aim", 0.0)), cam, col)
 			if m.has("bay"):
@@ -289,7 +295,7 @@ func _drones(s: Node, cam: Camera3D) -> void:
 		var tt := minf((vs.x / 2.0 - 60.0) / maxf(absf(dir.x), 0.001), (vs.y / 2.0 - 60.0) / maxf(absf(dir.y), 0.001))
 		# The word stands behind its arrow, and both step inward off the key
 		# rows and panels (played round, 24 Dec: the arrow lay under a row).
-		var name_ := _drone_name(m.bay, s.house_drones.find_key(m.bay) in after) if m.has("bay") else CrewDrones.word(s)
+		var name_ := _drone_name(m.bay, s.house_drones.find_key(m.bay) in after) if m.has("bay") else tag
 		var nw := _font.get_string_size(name_, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
 		var back := 24.0 + absf(dir.x) * (nw * 0.5 + 8.0) + absf(dir.y) * 12.0
 		var e := cen + dir * tt
@@ -910,6 +916,16 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, lo
 				continue   # destroyed: nothing to fix by hand
 			if not found.has(i):
 				add.call(i, s.cells[i], "BROKEN")
+		# Hurt, not broken, and the ship ends with it: whoever is on foot in the fight
+		# is led there, before anything broken (vision, 29 Dec: the plate sends a gunner).
+		var last_part: int = NearEnd.to_mend(s) if ShipSystems.in_fight(s, arena) else -1
+		if last_part >= 0 and not found.has(last_part) and _can_reach(s, last_part, reach):
+			add.call(last_part, s.cells[last_part], "BROKEN")
+			if found.has(last_part):
+				found[last_part][0] -= WORTH["BROKEN"]
+				for i in found:   # a fire in its room eats what you mend
+					if found[i][1] == "FIRE" and Hazards.same_room(s, found[last_part][3], found[i][3]):
+						found[last_part][0] = maxf(found[last_part][0], found[i][0] + STICK + 1.0)
 	var raid := BaseRaid.on(arena, s, controller.my().get("team", -1))
 	if raid:
 		BaseRaid.sort_jobs(arena, s, multiplayer.get_unique_id(), found, here, DECK_WAY, reach, mend)
@@ -1005,12 +1021,14 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, lo
 		word = "TO THE %s: fly the ship" % SeatSwap.place(s, "helm")
 	elif kind == "GUN":
 		word = "TO %s: it %s" % [SeatSwap.place(s, s.seat_of[pick]), "reaches them" if raid else "bears again"]
-	elif raid and kind == "BROKEN" and Defs.family(s.types[pick]) == "reactor" and deck == my_deck and not Interior.in_reach(s, here, pick):
+	elif raid and kind == "BROKEN" and s.hp[pick] <= 0.0 and Defs.family(s.types[pick]) == "reactor" and deck == my_deck and not Interior.in_reach(s, here, pick):
 		word = BaseRaid.REACTOR
 	elif kind == "BOARDER":
 		word = word if pick != 0 else kind
 	elif deck == my_deck and hazard_word(s, here, kind, fix, pick).ends_with(fix):
 		word = hazard_word(s, here, kind, fix, pick)
+	if kind == "BROKEN" and s.hp[pick] > 0.0:   # it still works: the last cockpit or reactor
+		word = word.replace("BROKEN", "MEND")
 	if kind == "FIRE" and not (deck == my_deck and spot == Interior.tile_of(here)):
 		# Decided once for a fire, not again at every step.
 		var cab := _cabinet(s, Interior.tile_center(spot), reach, _cab_first == 1 and _cab_deck == my_deck)
@@ -1023,7 +1041,7 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, lo
 			deck = my_deck
 			word = Keybinds.fmt("EXTINGUISHER: press {use}") if Interior.in_reach(s, here, cab) else "EXTINGUISHER: take it first"
 	if deck != my_deck:
-		word = "%s: %s, %s" % ["TO THE " + SeatSwap.place(s, "helm") if kind == "COCKPIT" else "TO " + SeatSwap.place(s, s.seat_of[pick]) + (", it reaches them" if raid else "") if kind == "GUN" else "%s · %s" % [kind, room_name], DesignLib.deck_name(deck), "up" if deck > my_deck else "down"]
+		word = "%s: %s, %s" % ["TO THE " + SeatSwap.place(s, "helm") if kind == "COCKPIT" else "TO " + SeatSwap.place(s, s.seat_of[pick]) + (", it reaches them" if raid else "") if kind == "GUN" else "%s · %s" % ["MEND" if kind == "BROKEN" and s.hp[pick] > 0.0 else kind, room_name], DesignLib.deck_name(deck), "up" if deck > my_deck else "down"]
 	job_said = word
 	if kind == "COCKPIT" and controller.walk_hud != null and controller.walk_hud.nobody and controller.walk_hud.nearer == 0 and deck == my_deck:
 		word = ""   # the plate says it, the arrow only shows the way (vision, 24 Dec)
@@ -1173,7 +1191,7 @@ static func hazard_word(s: Node, here: Vector3, kind: String, fix: String, part 
 	return "%s: hold %s" % [kind, fix]
 
 
-## No living drone in sight: the way to the nearest (DronesLeft). What saves
+## The last of their crew is not in sight: the way there (DronesLeft). What saves
 ## your life goes before it.
 var _drone_seen := false   # one was marked last frame
 var drone_said := ""       # guard: the arrow's words, "" = no arrow
@@ -1184,15 +1202,14 @@ func _drone_arrow(s: Node, cam: Camera3D) -> void:
 	if _drone_seen or s.charge_hold > 0.0 or arena.person_stun(multiplayer.get_unique_id()) > 0.0 or hud != null and not hud.air_drawn.is_empty():
 		return
 	var here: Vector3 = controller._walk_pos
-	var one = DronesLeft.nearest(DronesLeft.places(arena, s), here)
-	if one == null:
+	var way := DronesLeft.last(arena, s, here)
+	if way == "":
 		return
-	var t := Interior.tile_of(one[0])
+	var t := Interior.tile_of(DronesLeft.places(arena, s)[0][0])
 	var on: Array = Interior.tiles(s).get(t, [])
 	if on.is_empty():
 		return
-	var deck: int = Interior.tile_of(here).y
-	drone_said = one[1] if t.y == deck else "%s: %s, %s" % [one[1], DesignLib.deck_name(t.y), "up" if t.y > deck else "down"]
+	drone_said = way
 	_arrow_to(s, cam, on[0], drone_said, 0.5 + 0.5 * sin(_t * 5.0), _ladder_to(s, t.y), true, t)
 
 

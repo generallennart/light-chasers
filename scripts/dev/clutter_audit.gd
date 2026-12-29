@@ -43,7 +43,8 @@ func _look() -> void:   # after the drawing: every plate is this frame's
 		if not r.has_area():
 			continue
 		if absf(_at.get_or_add(k, r.position.y) - r.position.y) > 1.0:
-			_fail("%s moved from y %d to %d" % [k, _at[k], r.position.y])
+			_fail("%s moved from y %d to %d: %s, there stood %s, the notice %s '%s' at %.2f, what is held %s" % [k, _at[k], r.position.y, r,
+				Clarity.all_blocks().filter(func(b: Rect2) -> bool: return b.intersects(Rect2(r.position.x, _at[k], r.size.x, r.size.y)) and b != r), Clarity.notice_now(), ctl._notice.text, ctl._notice.modulate.a, Clarity.incoming_keep])
 		for o: String in all:
 			if o != k and (all[o] as Rect2).has_area() and r.intersects(all[o]):
 				_fail("%s %s and %s %s touch" % [k, r, o, all[o]])
@@ -140,6 +141,9 @@ func _ready() -> void:
 			arena.crew.erase(9100)   # the boarder is dead, the star far
 			arena.avatar_pos.erase(9100)
 			arena.controller._body_warn._scan = 0.0
+		if k == 21:
+			# A thruster breaks: its news comes to the plate whose long words are just back (integration, 29 Dec).
+			s.set_module_hp(range(s.types.size()).filter(func(i: int) -> bool: return Defs.family(s.types[i]) == "thruster" and s.hp[i] > 0.0)[0], 0.0)
 		if k == 23:
 			# Your own room burns and you are nearly dead: the way out has NOW.
 			s.fires = {Interior.seat_tile(s, "helm"): 0.8}

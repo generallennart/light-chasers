@@ -127,7 +127,9 @@ func _process(_delta: float) -> void:
 		position.x = 16.0
 		if _beside and Clarity.bar_h > 0.0:
 			position = Vector2(16.0, 12.0 + Clarity.top_reserved)
-	queue_redraw()
+	# Folded away it is drawn now and then only, for what the drawing itself notes (_hatch_seen).
+	if modulate.a > 0.0 or Engine.get_process_frames() % 30 == 0:
+		queue_redraw()
 
 
 ## Walking aboard this ship: the deck you stand on; -999 otherwise.
@@ -289,7 +291,7 @@ func _draw() -> void:
 			var col := Clarity.wear(frac)
 			if frac <= 0.0:
 				col = Color(0.15, 0.12, 0.12)
-			var off: bool = frac > 0.0 and not _ship.is_online(i)
+			var off: bool = frac > 0.0 and not ShipSystems.seen_online(_ship, i, int(controller.my().get("team", _ship.team)) if controller != null else _ship.team)
 			if off:
 				# OFFLINE (no control): dark tile, diagonal hatching.
 				draw_rect(r, Color(0.13, 0.14, 0.17))
@@ -348,7 +350,7 @@ func _draw() -> void:
 		draw_rect(r, Color(Clarity.TARGET, 0.3 + 0.25 * pulse))
 		draw_rect(r.grow(1.5), Color(0, 0, 0, 0.9), false, 5.0)
 		draw_rect(r, Clarity.TARGET, false, 3.0)
-		draw_string(font, Vector2(10, _base.y - 22), (Clarity.target_part_words(_ship.types[mine.target_module]) + "  (all guns aim here)") if _ship.hp[mine.target_module] > 0.0 else ("TARGET PART %s: click another" % ("LOST" if _ship.part_gone(mine.target_module) else "BROKEN")), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Clarity.TARGET)
+		draw_string(font, Vector2(10, _base.y - 22), (Clarity.target_part_words(_ship, mine.target_module, _ship.arena_node) + "  (all guns aim here)") if _ship.hp[mine.target_module] > 0.0 else ("TARGET PART %s: click another" % ("LOST" if _ship.part_gone(mine.target_module) else "BROKEN")), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Clarity.TARGET)
 	if show_target:
 		var roof := FieldPost.base_words(_ship) if mine and _ship.team != mine.team else ""
 		if roof == "":

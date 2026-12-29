@@ -313,6 +313,9 @@ const NPC_GLOW := Color("2ee8b0")   # bright mint glow (clarity, colourblind-che
 ## Render layer for things only the OUTSIDE window may see (your hull
 ## while you walk inside it). Main cameras leave it out then.
 const LAYER_OUTSIDE := 1 << 10
+## Render layer of the rooms you walk in: the OUTSIDE window leaves them out, they
+## are inside the closed hull there (and stuck out of it).
+const LAYER_ROOMS := 1 << 12
 ## Render layer only the main view draws (target cards leave it out): shot
 ## tracer ribbons, which the cards don't need since bolts streak there.
 const LAYER_FAR := 1 << 11
@@ -562,8 +565,8 @@ static func dialog_open() -> bool:
 ## The part the pilot called for every gun (vision 23 Dec): one wording in the
 ## gun window, under the bracket and in the Tab plan. Never "AIMING AT": a
 ## gunner may aim elsewhere.
-static func target_part_words(type: String) -> String:
-	return "TARGET PART: " + part_name(type).to_upper()
+static func target_part_words(s: Node, part: int, arena: Node) -> String:
+	return "TARGET PART: " + VaultWords.part_name(s, part, arena)
 
 
 static func card_rect() -> Rect2:
@@ -621,6 +624,17 @@ static func extra_blocks() -> Array[Rect2]:
 	if Engine.get_process_frames() - _extra_frame <= 1:
 		return _extra
 	return []
+
+
+## The boxes under_hud() asks, as they stand now.
+static func under_hud_blocks() -> Array[Rect2]:
+	var out: Array[Rect2] = hud_blocks.duplicate()
+	var f := Engine.get_process_frames()
+	if f - _extra_frame <= 1:
+		out.append_array(_extra)
+	if f - _extra_prev_frame <= 2:
+		out.append_array(_extra_prev)
+	return out
 
 
 ## True if a label at r would sit under a HUD panel or another screen mark.
@@ -695,6 +709,7 @@ static func under_hud_row(r: Rect2, skip: Rect2) -> bool:
 ## Written by gun_sight each frame; the weapon bar reads it so it never says
 ## "CLICK TO FIRE" over an OUT OF ARC cross.
 static var gun_bears := true
+static var gun_why := "arc"   # and if not, why: "arc", "blocked", "slow"
 ## Where the gun sight's crosshair is drawn (labels keep off it).
 static var gun_sight_at := Vector2(-999, -999)
 ## The locked target's bracket on screen (markers.gd, each frame it draws).

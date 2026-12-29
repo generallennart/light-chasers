@@ -152,6 +152,15 @@ static func shield_off_secs(s: Node) -> int:
 	return first
 
 
+## Does part i run, as somebody of team `mine` may know it? On an enemy's ship what
+## stands still only for want of crew looks as if it ran: else its rooms, its lamps
+## and its bar would tell when a player comes aboard or dies (vision, 29 Dec).
+static func seen_online(s: Node, i: int, mine: int) -> bool:
+	if s.is_online(i):
+		return true
+	return s.team != mine and s.team >= 0 and s.team != Finds.TEAM and s.wreck < 0.0 and s.alive and not disabled(s, i) and brains_working(s) > 0
+
+
 static func disabled(s: Node, i: int) -> bool:
 	if i < s.ion_t.size() and s.ion_t[i] > 0.0:
 		return true
@@ -2300,6 +2309,7 @@ static func _cruise_avoid(s: Node, arena: Node, coasting := false) -> void:
 	spd = _goal_brake(s, arena, dir, spd)
 	var near := []          # [sideways offset, room it needs] of every rock ahead
 	var first := INF        # m to the nearest one in the way
+	var what := "an asteroid"
 	for rk in arena.rocks_near(s.global_position, int(s.system)):
 		var rel: Vector3 = rk[0] - s.global_position
 		var ahead: float = rel.dot(dir)
@@ -2309,10 +2319,10 @@ static func _cruise_avoid(s: Node, arena: Node, coasting := false) -> void:
 		var clear: float = rk[1] + s.radius + 6.0
 		if side.length() < clear + CRUISE_DODGE_FAR:
 			near.append([side, clear])
-		if side.length() < clear:
-			first = minf(first, maxf(ahead - rk[1] - s.radius, 1.0))
+		if side.length() < clear and maxf(ahead - rk[1] - s.radius, 1.0) < first:
+			first = maxf(ahead - rk[1] - s.radius, 1.0)
+			what = FindBody.word(arena, rk)
 	var pace := 0.0   # what a ship in the way makes along our line
-	var what := "an asteroid"
 	if not arena.seat_taken(s.ship_id, "helm") and not "--old-ships-ahead" in OS.get_cmdline_user_args():
 		for q in _ships_ahead(s, arena):
 			near.append([q[0], q[1]])

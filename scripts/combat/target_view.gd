@@ -119,7 +119,7 @@ func _process(delta: float) -> void:
 	_title.text = "%s  %s   %s" % [Clarity.target_word(t), Sides.titled(t), Clarity.metres(dist)]
 	var tile := ""
 	if mine.target_module >= 0 and mine.target_module < t.types.size():
-		tile = "   " + "TARGET PART: " + VaultWords.part_name(t, mine.target_module, mine.arena_node)
+		tile = "   " + Clarity.target_part_words(t, mine.target_module, mine.arena_node)
 		var deep := deep_words.of(t, mine.target_module, mine.global_position) if t.team != mine.team else ""
 		if deep == "":
 			deep = VaultWords.line(t, mine.target_module, mine.arena_node, mine.team)

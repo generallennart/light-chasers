@@ -1,79 +1,70 @@
 class_name DronesLeft
 extends RefCounted
-## What a boarder is told about the crew without people still aboard: how many,
-## and the way to the nearest (vision, 24 Dec). Only those that keep a ship
-## from being taken (arena.capture_block). A watch drone is counted, never
-## placed: where it is stays hidden until you see it (vision, 24 Dec).
-## NEVER a person nor a person's place: while anybody lives aboard there is no
-## count, no deck and no arrow. Where people are is the Slug's gift.
+## What a boarder is told about the crew that are not players (NPCs, hired
+## crewmates): how many, and the way to the last one (vision, 29 Dec). Only those
+## that keep a ship from being taken (arena.capture_block). A watch drone is
+## counted, never placed: where it is stays hidden until you see it.
+## NEVER where a PLAYER is, nor whether one is aboard: nothing here may change when
+## a player comes aboard, leaves or dies. Before 29 Dec all of this was silent
+## while a player was there, which told it.
 
 
-## What the machines on their feet are called, for "ENEMY WATCH DRONES ABOARD".
-static func guard_word(s: Node) -> String:
-	var kinds := {}
-	for i: int in s.house_drones:
-		if s.house_drones[i].kind in GUARDS and BayDrones.running(s, i):
-			kinds[s.house_drones[i].kind] = true
-	return BayDrones.NAMES[kinds.keys()[0]] if kinds.size() == 1 else "DRONE"
+## Is there a crew to be counted on this ship?
+static func _counts(s: Node) -> bool:
+	return s != null and s.alive and s.wreck < 0.0 and not s.design.get("base", false)
 
 
-const GUARDS := ["watch", "crew"]   # as BayDrones.guards counts them
-
-## [place in the ship, its name] of each one alive, [] = none, or a person is there.
+## [place in the ship, whose crew: "RED CREW", "PIRATE"] of each one alive.
 static func places(arena: Node, s: Node) -> Array:
 	var out := []
-	if s == null or not s.alive or s.wreck >= 0.0 or s.design.get("base", false) or arena.crew_aboard_of(s) > 0:
+	if not _counts(s):
 		return out
+	var who := CrewDrones.tag(s, int(arena.crew.get(arena.multiplayer.get_unique_id(), {}).get("team", -1)))
 	for seat: String in arena.drone_seats(s):
-		out.append([BotFix.spot(s, seat), CrewDrones.word(s)])
+		out.append([BotFix.spot(s, seat), who])
 	for i: int in s.house_drones:
 		if s.house_drones[i].kind == "crew" and BayDrones.running(s, i):
-			out.append([s.house_drones[i].at, BayDrones.NAMES[s.house_drones[i].kind]])
+			out.append([s.house_drones[i].at, who])
+	for p: int in arena.crew:   # one of theirs who was out boarding and is back on their feet
+		var c: Dictionary = arena.crew[p]
+		if not BotBoard.person(c) and c.team == s.team and int(c.get("walk", 0)) == s.ship_id and float(c.get("dead", 0.0)) <= 0.0 and arena.avatar_pos.has(p):
+			out.append([arena.avatar_pos[p][1], who])
 	return out
 
 
-## The nearest of them from `here`: one on your deck goes before any other.
-static func nearest(all: Array, here: Vector3) -> Variant:
-	var deck := ShipInterior.tile_of(here).y
-	var out = null
-	var best := INF
-	for one: Array in all:
-		var at: Vector3 = one[0]
-		var t := ShipInterior.tile_of(at)
-		var d := absi(t.y - deck) * 1000.0 + at.distance_to(here)
-		if d < best:
-			best = d
-			out = one
-	return out
+## The way to the last of them, "" = more than one is left, or none.
+## Short: the row names the deck, and beside your own figure at the ladder there is
+## room for no more (foot guard _below, 29 Dec).
+static func last(arena: Node, s: Node, here: Vector3) -> String:
+	var all := places(arena, s)
+	if all.size() != 1:
+		return ""
+	var deck: int = ShipInterior.tile_of(all[0][0]).y
+	var mine := ShipInterior.tile_of(here).y
+	return LAST if deck == mine else "%s, %s" % [LAST, "up" if deck > mine else "down"]
 
 
-## The row at the bottom, "" = no drones to tell of.
+const LAST := "LAST OF THE CREW"
+
+
+## The row at the bottom, "" = nobody to tell of: "RED CREW ABOARD: 3. Shoot them,
+## then take the BRIDGE", "LAST OF THE CREW: DECK +1. Shoot them, ...", a watch
+## drone only by its number: "RED CREW ABOARD: 3, WATCH DRONE: 1. Shoot them, ...".
 static func row(arena: Node, s: Node, here: Vector3) -> String:
 	var all := places(arena, s)
-	var watch := _watching(arena, s)
-	if all.is_empty():
-		return "" if watch == 0 else "%s LEFT: shoot %s, then take the %s" % [_count(watch, "WATCH DRONE"), "it" if watch == 1 else "them", Clarity.brain_word(s)]
-	var deck: int = ShipInterior.tile_of(nearest(all, here)[0]).y
-	var decks := ShipInterior.deck_range(s)
-	var where := ""
-	if decks.x != decks.y:
-		# Beside a watch drone the place says whose it is: never the drone's.
-		var whose: String = str(nearest(all, here)[1]).to_lower() + " " if watch > 0 else ""
-		where = ", %son %s" % [("nearest " if all.size() > 1 else ("the " if watch > 0 else "")) + whose, "this deck" if deck == ShipInterior.tile_of(here).y else DesignLib.deck_name(deck)]
-	# "3 ENEMY CREW LEFT, nearest on DECK +1"; a watch drone only by its number:
-	# "3 ENEMY CREW and 1 WATCH DRONE LEFT, nearest crew on DECK +1".
-	var n := {}
-	for one: Array in all:
-		n[one[1]] = int(n.get(one[1], 0)) + 1
-	var who := ", ".join(n.keys().map(func(w): return _count(n[w], w)))
-	return "%s%s LEFT%s: shoot %s, then take the %s" % [who, " and " + _count(watch, "WATCH DRONE") if watch > 0 else "", where, "it" if all.size() + watch == 1 else "them", Clarity.brain_word(s)]
+	var watch := _watching(s)
+	if all.is_empty() and watch == 0:
+		return ""
+	var said := []
+	if all.size() == 1:
+		var deck: int = ShipInterior.tile_of(all[0][0]).y
+		said.append("%s: %s" % [LAST, "this deck" if deck == ShipInterior.tile_of(here).y else DesignLib.deck_name(deck)])
+	elif all.size() > 1:
+		said.append("%s ABOARD: %d" % ["PIRATES" if all[0][1] == "PIRATE" else all[0][1], all.size()])
+	if watch > 0:
+		said.append("WATCH DRONE%s: %d" % ["" if watch == 1 else "S", watch])
+	return "%s. Shoot %s, then take the %s" % [", ".join(said), "it" if all.is_empty() and watch == 1 else "them", Clarity.brain_word(s)]
 
 
-static func _count(n: int, word: String) -> String:
-	return "%d %s" % [n, "ENEMY CREW" if word == "CREW" else word if n == 1 else CrewDrones.several(word)]
-
-
-static func _watching(arena: Node, s: Node) -> int:
-	if s == null or not s.alive or s.wreck >= 0.0 or s.design.get("base", false) or arena.crew_aboard_of(s) > 0:
-		return 0
-	return s.house_drones.keys().filter(func(i): return s.house_drones[i].kind == "watch" and BayDrones.running(s, i)).size()
+static func _watching(s: Node) -> int:
+	return s.house_drones.keys().filter(func(i): return s.house_drones[i].kind == "watch" and BayDrones.running(s, i)).size() if _counts(s) else 0

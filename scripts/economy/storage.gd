@@ -212,7 +212,7 @@ func fill(ship: Node) -> float:
 ## plus every empty storage. A base keeps an empty storage each for Ferrite and
 ## Volatiles: one material filling every room would end all printing for good.
 ## `contents`: what a client sees in it (view()); the host leaves it out.
-func room_for(ship: Node, kind: String, contents := {}) -> float:
+func room_for(ship: Node, kind: String, contents := {}, refining := false) -> float:
 	var st: Dictionary = contents if not contents.is_empty() else store(ship.ship_id)
 	var lay := _layout(ship, st)
 	var cap := Items.per_square(kind)
@@ -223,14 +223,49 @@ func room_for(ship: Node, kind: String, contents := {}) -> float:
 	var kept := _base_keeps(ship, kind, lay)
 	for zi in lay.free.slice(0, maxi(0, lay.free.size() - kept)):   # keeps the smallest
 		sq += lay.zones[zi].squares
-	return maxf(0.0, sq * cap - have)
+	var n := maxf(0.0, sq * cap - have)
+	if n > 0.0 and not refining and lay.zones.size() >= 4 and "refinery" in ship.types and Outpost.is_base(ship):
+		return minf(n, _refinery_leaves(ship, kind, st, lay))
+	return n
 
 
-## Adds up to n; returns how many went in.
-func put(ship: Node, kind: String, n: float) -> float:
+## How much of `kind` a refining base takes so that all its ore can still be refined.
+## A storage holds one kind, and ore needs four times the space of what comes out of it:
+## with ore in the last empty storage its output had nowhere to go, so nothing refined and
+## nothing unloaded for good (29 Dec: two matches for two stood still from minute 10 and 14).
+func _refinery_leaves(ship: Node, kind: String, st: Dictionary, lay: Dictionary) -> float:
+	var ore := Items.is_ore(kind)
+	var m := Items.material(kind)
+	if not m in EconDefs.SLICE:   # shells, fuel, rare matter: only the storages nobody waits for
+		m = ""
+	var waits: Dictionary = ship.get_meta("refine_buf", {})
+	var open := {}   # material -> what its own storages still take, less the ore that waits for it
+	for q in EconDefs.SLICE:
+		var sq := 0
+		for zi in lay.taken.get(q, []):
+			sq += lay.zones[zi].squares
+		open[q] = sq * Items.per_square(q) - st.get(q, 0.0) - st.get(Items.ore(q), 0.0) - waits.get(q, 0.0)
+	var free: Array = lay.free.duplicate()   # biggest first
+	for q in EconDefs.SLICE:   # the other material's ore, or its first unit: from the smallest
+		var lacks: float = -open[q] if lay.taken.has(q) else maxf(1.0, -open[q])
+		while q != m and lacks > 0.001 and not free.is_empty():
+			lacks -= lay.zones[free.pop_back()].squares * Items.per_square(q)
+	var size := func(zis: Array, of: String) -> float:
+		return zis.reduce(func(a, zi): return a + lay.zones[zi].squares, 0) * Items.per_square(of)
+	if not ore or m == "":
+		return maxf(0.0, size.call(free, kind) + (open[m] if m != "" else size.call(lay.taken.get(kind, []), kind) - st.get(kind, 0.0)))
+	var best := 0.0
+	for k in free.size() + 1:   # k more storages for the ore, the rest for what comes out of it
+		var goes_in: float = size.call(lay.taken.get(kind, []) + free.slice(0, k), kind) - st.get(kind, 0.0)
+		best = maxf(best, minf(goes_in, open[m] + size.call(free.slice(k), m)))
+	return best
+
+
+## Adds up to n; returns how many went in. `refining`: it comes out of the refinery.
+func put(ship: Node, kind: String, n: float, refining := false) -> float:
 	if not Items.KINDS.has(kind):
 		return 0.0   # not a storable item (an extinguisher goes back to its cabinet)
-	var got := minf(n, room_for(ship, kind))
+	var got := minf(n, room_for(ship, kind, {}, refining))
 	if got <= 0.0:
 		return 0.0
 	var st := store(ship.ship_id)

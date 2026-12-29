@@ -20,10 +20,14 @@ class Plan extends Node:
 	var cells: Array = []
 	var seat_of: Array = []
 
+	func cell_pos(i: int) -> Vector3:   # a gun with no side of its own looks outward (Gunnery.gun_dir)
+		return Vector3(cells[i]) * CELL
 
-static func make(design: String, seed: int) -> Node3D:
-	var root := Node3D.new()
-	root.name = "BrokenHull"
+
+## Which parts are left, in which half, and how the halves lie. By the seed alone,
+## so the bodies ships run into (FindBody) are where the picture is, on a host
+## without a screen too.
+static func layout(design: String, seed: int) -> Dictionary:
 	var d: Dictionary = DesignLib.get_design(design)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed
@@ -42,7 +46,6 @@ static func make(design: String, seed: int) -> Node3D:
 	var side := []      # 0 / 1 = which half, by part
 	var sizes := []
 	var entries := []
-	var models := 0
 	for e: Array in d.cells:
 		var at := Vector3(e[1], e[2], e[3])
 		var across: float = at.x if ax == 2 else at.z
@@ -59,6 +62,62 @@ static func make(design: String, seed: int) -> Node3D:
 		sizes.append(DesignLib.footprint(e[0], e[6] if e.size() > 6 else 0))
 		for p: Vector3i in DesignLib.covered(e):
 			owner[p] = n
+	var poses := []
+	for half in 2:
+		var way := Vector3.ZERO
+		way[ax] = -1.0 if half == 0 else 1.0
+		var at := way * CELL * APART + Vector3(0, rng.randf_range(-0.8, 0.8), 0)
+		# Its back is broken: the halves stand at an angle, seen from any side.
+		var turn := Vector3.ZERO
+		turn[2 - ax] = (BENT if half == 0 else -BENT) * (1.0 if ax == 2 else -1.0)
+		turn.y = (BENT if half == 0 else -BENT) * 0.6
+		turn[ax] = rng.randf_range(-0.35, 0.35)
+		poses.append(Transform3D(Basis.from_euler(turn), at))
+	return {"plan": plan, "owner": owner, "side": side, "sizes": sizes, "entries": entries, "ax": ax, "long": long, "tear": tear, "middle": middle, "poses": poses}
+
+
+## [{at, parts, balls: [[centre, radius], ...]}, ...] of a layout, which it uses up:
+## spheres round blocks of two squares, as Scrap has them.
+static func halves(l: Dictionary) -> Array:
+	var out := []
+	for half in 2:
+		var blocks := {}
+		for p: Vector3i in l.owner:
+			if l.side[l.owner[p]] == half:
+				var k := Vector3i((Vector3(p) / 2.0).floor())
+				if not blocks.has(k):
+					blocks[k] = []
+				blocks[k].append((Vector3(p) - l.middle) * CELL)
+		var balls := []
+		for k: Vector3i in blocks:
+			var m := Vector3.ZERO
+			for c: Vector3 in blocks[k]:
+				m += c
+			m /= blocks[k].size()
+			var r := 0.0
+			for c: Vector3 in blocks[k]:
+				r = maxf(r, m.distance_to(c))
+			balls.append([m, r + CELL * 0.5])
+		if not balls.is_empty():
+			out.append({"at": l.poses[half], "parts": l.side.count(half), "balls": balls})
+	l.plan.free()
+	return out
+
+
+static func make(design: String, seed: int) -> Node3D:
+	var root := Node3D.new()
+	root.name = "BrokenHull"
+	var l := layout(design, seed)
+	var plan: Plan = l.plan
+	var owner: Dictionary = l.owner
+	var side: Array = l.side
+	var sizes: Array = l.sizes
+	var entries: Array = l.entries
+	var ax: int = l.ax
+	var long: float = l.long
+	var tear: float = l.tear
+	var middle: Vector3 = l.middle
+	var models := 0
 	for half in 2:
 		var sound := SurfaceTool.new()
 		var burnt := SurfaceTool.new()
@@ -96,15 +155,7 @@ static func make(design: String, seed: int) -> Node3D:
 			had[int(by_tear)] = true
 			part.root.free()
 		var h := Node3D.new()
-		var way := Vector3.ZERO
-		way[ax] = -1.0 if half == 0 else 1.0
-		h.position = way * CELL * APART + Vector3(0, rng.randf_range(-0.8, 0.8), 0)
-		# Its back is broken: the halves stand at an angle, seen from any side.
-		var turn := Vector3.ZERO
-		turn[2 - ax] = (BENT if half == 0 else -BENT) * (1.0 if ax == 2 else -1.0)
-		turn.y = (BENT if half == 0 else -BENT) * 0.6
-		turn[ax] = rng.randf_range(-0.35, 0.35)
-		h.rotation = turn
+		h.transform = l.poses[half]
 		root.add_child(h)
 		for k in 2:
 			if had[k]:

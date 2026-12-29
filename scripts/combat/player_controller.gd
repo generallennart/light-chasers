@@ -484,7 +484,7 @@ func _build_window(layer: CanvasLayer) -> void:
 	_window_cam = Camera3D.new()
 	_window_cam.far = Clarity.far()
 	_window_cam.fov = 34
-	_window_cam.cull_mask = CloudHalf.other_view(_window_cam.cull_mask)
+	_window_cam.cull_mask = CloudHalf.other_view(_window_cam.cull_mask) & ~Clarity.LAYER_ROOMS
 	sub.add_child(_window_cam)
 	_window_cam.current = true
 	_window_ring = Control.new()
@@ -519,17 +519,28 @@ func _name_window(ship: Node) -> void:
 	var f := _window_title.get_theme_font("font")
 	if not _window_title.has_meta("size"):
 		_window_title.set_meta("size", _window_title.get_theme_font_size("font_size"))
-	var fs: int = _window_title.get_meta("size")
-	var words: String = t[0]
-	for _k in 3:   # smaller first: "YOUR OUTPOST · target Vangu…" named nobody (29 Dec)
-		if f.get_string_size(words + t[1], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > 316.0:
-			fs -= 1
-	_window_title.add_theme_font_size_override("font_size", fs)
-	while words.length() > 8 and f.get_string_size(words + t[1], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > 316.0:
-		words = words.trim_suffix("…").left(-1) + "…"   # the name is cut, never the metres
-	_window_title.text = words + t[1]
+	var fit := fit_title(f, t[0], t[1], _window_title.get_meta("size"))
+	_window_title.add_theme_font_size_override("font_size", fit[1])
+	_window_title.text = fit[0] + t[1]
 	_window_title.add_theme_color_override("font_color", Color.WHITE if hot else Color("4fc3f7"))
 	_window_style.border_color = FIGHT_RED if hot else Color("4fc3f7")
+
+
+## The title in one line: [words, letter size]. It gives up YOUR first, then some
+## size; the name and the metres stay whole (vision, 29 Dec: "target Mosqui…" named
+## nobody). Only a name nobody could fit is cut.
+const TITLE_W := 316.0
+static func fit_title(f: Font, words: String, tail: String, fs: int) -> Array:
+	var wide := func(w: String, size: int) -> float:   # (as wide as the longest metres: no words change while they count down)
+		return f.get_string_size(w, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x + (0.0 if tail == "" else maxf(f.get_string_size(tail, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x, f.get_string_size(", 9.9 km", HORIZONTAL_ALIGNMENT_LEFT, -1, size).x))
+	if wide.call(words, fs) > TITLE_W and " · " in words:
+		words = words.trim_prefix("YOUR ")
+	for _k in 3:
+		if wide.call(words, fs) > TITLE_W:
+			fs -= 1
+	while words.length() > 8 and wide.call(words, fs) > TITLE_W:
+		words = words.trim_suffix("…").left(-1) + "…"
+	return [words, fs]
 
 
 ## The crew's line for the ship bar (CrewLine), "" for none.
@@ -898,6 +909,11 @@ func _show_notice(text: String) -> void:
 		return
 	if text.begins_with("YOUR ") and TopPlates.is_alarm(text) or text.contains(TopPlates.SHIP_HIT + ": "):
 		_alarm_of[text] = _hit_one(text)
+	if SightCall.is_loud(text):
+		Sfx.closing()
+		closing.told += 1
+	if SightCall.is_loud(text) or text.ends_with(SightCall.NEAR):
+		closing.told_by_base(arena, _my())
 	_core_clock()   # over in this very moment, it must not send the news of it aside
 	if plates.say(text, TopPlates.rank_of(text), _plate_t, Clarity.fight_now, _take_stands()):
 		_stand_notice()
@@ -1054,10 +1070,25 @@ func _stand_notice() -> void:
 var _fact_only := false   # the line stands without its order
 var _order_at := -INF     # when NOW last had one
 
+## Has the plate at NOW an order for this seat? What only counts the shots that come,
+## or tells the pilot what to do, leaves a gunner's own order standing (QA, 29 Dec: it
+## was gone for 4 of 10 s). A ram, a saw, a warhead, a star always come first.
+static func orders_seat(text: String, helm: bool) -> bool:
+	if not text.begins_with("INCOMING ") or text.begins_with("INCOMING RAM"):
+		return text != ""
+	var second := text.get_slice("\n", 1) if "\n" in text else ""
+	return helm and (second.begins_with("[") or second == "turn a shield to it")
+
+
+func _at_now_orders() -> bool:
+	var me := _my()
+	return _incoming != null and orders_seat(_incoming.text, str(me.get("seat", "")) == "helm" and int(me.get("walk", 0)) == 0)
+
+
 ## NOW has an order for your seat (on foot its plate has none), or had one a second ago:
 ## INCOMING comes and goes with every volley, the line must not change with it.
 func _one_order() -> bool:
-	if plates.busy and not Clarity.walking:
+	if _at_now_orders() and not Clarity.walking:
 		_order_at = _plate_t
 	return not Clarity.walking and _plate_t - _order_at < 1.0
 
@@ -1345,7 +1376,7 @@ var window_ringed := -1   # guard: the part ringed in the picture of your ship o
 ## dying where you sit, or a ram is on its way.
 func _worse_order() -> bool:
 	return way_out_first or walk_hud != null and (walk_hud.shot_now() or walk_hud.dying_now()) \
-		or _incoming != null and ("break sideways" in _incoming.text or "turn away" in _incoming.text)
+		or _at_now_orders() and ("break sideways" in _incoming.text or "turn away" in _incoming.text)
 
 
 func _draw_window_ring() -> void:
@@ -1360,7 +1391,7 @@ func _draw_window_ring() -> void:
 		PodSight.draw(_window_ring, _window_cam, _window_ring.size)
 		return
 	var s: Node = arena.ships.get(int(_my().get("walk", 0)))
-	var e := NearEnd.of(s)
+	var e := NearEnd.shown(s)
 	if not _window.visible or int(e.get("part", -1)) < 0:
 		return
 	var at: Vector3 = s.global_transform * s.cell_pos(e.part)
@@ -1381,9 +1412,22 @@ func _near_end() -> void:
 	# turn away below).
 	var sawn: bool = s != null and not Saws.on_us(s, arena).is_empty()
 	var gone: bool = sawn or s == null or s.team != me.get("team", -1) or float(me.get("dead", 0.0)) > 0.0
+	var seat := str(me.get("seat", ""))
+	var shooter: Node = arena.ships.get(_fx.last_shooter) if _fx and Clarity.fight_now and seat == "helm" else null
+	if shooter != null and not shooter.alive:
+		shooter = null
+	var e := {} if gone else NearEnd.of(s)
+	var order := ""
+	if not gone and Clarity.fight_now:
+		order = _end_order(s, seat, e, shooter)
+		if e.is_empty():   # sooner in a fight, but only to a seat that can do something about it (vision, 29 Dec)
+			e = NearEnd.early(s) if order != "" and not order.ends_with(NearEnd.MENDS) else {}
+			if not e.is_empty():
+				NearEnd.early_ship = s.ship_id
+				NearEnd.early_frame = Engine.get_process_frames()
 	# Mended, dead, or another part is nearer: the line goes with what it said.
-	plates.waiting = plates.waiting.filter(func(w): return not NearEnd.is_line(w.text) or not gone and NearEnd.holds(w.text, NearEnd.of(s)))
-	if NearEnd.is_line(_notice.text) and (gone or not NearEnd.holds(_notice.text, NearEnd.of(s))):
+	plates.waiting = plates.waiting.filter(func(w): return not NearEnd.is_line(w.text) or NearEnd.holds(w.text, e))
+	if NearEnd.is_line(_notice.text) and not NearEnd.holds(_notice.text, e):
 		if NearEnd.is_line(str(plates.now.get("text", ""))):
 			plates.now = {}
 		_notice.modulate.a = 0.0
@@ -1391,28 +1435,41 @@ func _near_end() -> void:
 		plates.now = {}   # mended or lost in the frame before it came up: there is no share to run along (29 Dec)
 	elif NearEnd.is_line(str(plates.now.get("text", ""))):
 		# The share runs along, the same as in the ship bar's row.
-		var live: String = "%s %s" % [NearEnd.of(s).word, NearEnd.share(NearEnd.of(s))] + plates.now.text.substr(plates.now.text.find(":"))
+		var live: String = "%s %s" % [e.word, NearEnd.share(e)] + plates.now.text.substr(plates.now.text.find(":"))
 		if _worse_order():   # only one order on the screen, the one that saves you sooner
 			live = live.get_slice("\n", 0)
+		else:   # its order comes and goes as it is true; once it only stands, one at NOW goes before it
+			live = live.get_slice("\n", 0) + ("" if order == "" or plates.now.has("rest") and _one_order() and not order.ends_with(NearEnd.MENDS) else "\n" + order)
 		if live != plates.now.text:
 			plates.now.text = live
 			_stand_notice()
-		NearEnd.ordering = live.contains(NearEnd.TURN)
+		NearEnd.ordering = live.contains(NearEnd.TURN) and not plates.now.has("rest")
 	if _window_ring != null:
 		_window_ring.queue_redraw()
 	if gone:
 		return
 	if Clarity.fight_now or Clarity.walk_fight:
-		plates.standing = near_end.standing(s)
-		plates.standing_red = plates.standing != "" and NearEnd.red(NearEnd.of(s))
+		plates.standing = near_end.standing(s, e, "" if _worse_order() or _one_order() and not order.ends_with(NearEnd.MENDS) else order)   # a friend at it is no order
+		plates.standing_red = plates.standing != "" and NearEnd.red(e)
 	var sooner: bool = WarheadWarn.active or (_body_warn != null and _body_warn.now_words() != "") \
 		or str(plates.now.get("text", "")).begins_with("STRANGE SEED ARMED")
-	var shooter: Node = arena.ships.get(_fx.last_shooter) if _fx and Clarity.fight_now and str(me.get("seat", "")) == "helm" and not _worse_order() else null
-	var line := near_end.tell(s, shooter if shooter != null and shooter.alive else null, sooner)
+	var line := near_end.tell(s, e, "" if _worse_order() else order, sooner)
 	if line != "":
 		_show_notice(line)
-		if NearEnd.of(s).kind != "heart" or not NearEnd.red(NearEnd.of(s)):   # a reactor that far down rings by itself (arena._ship_alerts)
+		if not NearEnd.in_hand(line) and (e.kind != "heart" or not NearEnd.red(e)):   # a reactor that far down rings by itself (arena._ship_alerts)
 			Sfx.alert("alert_end")
+
+
+const ORDER_LOOK := 0.5   # s between two looks: a turn must not flicker with every metre
+var _end_said := [-1.0, -1, ""]   # [when, part, order]
+
+## What my seat can do about the part that ends the ship next, or will soon.
+func _end_order(s: Node, seat: String, e: Dictionary, shooter: Node) -> String:
+	var about := e if not e.is_empty() else NearEnd.early(s)
+	var part := int(about.get("part", -1)) + (1000 if e.is_empty() else 0)   # another step, another look
+	if part != int(_end_said[1]) or absf(_plate_t - float(_end_said[0])) > ORDER_LOOK:
+		_end_said = [_plate_t, part, NearEnd.order_for(arena, s, multiplayer.get_unique_id(), seat, about, shooter)]
+	return _end_said[2]
 
 
 ## "No enemy in sight" goes the moment one is: in fog a ship that closes in is
@@ -1679,7 +1736,7 @@ var _notice_board_was := false
 ## one in grey too (vision, 28 Dec)?
 func _board_plate() -> bool:
 	if not plates.now.is_empty():
-		_notice_board_was = plates.now.rank == TopPlates.BOARD or NearEnd.is_line(plates.now.text) or TopPlates.is_alarm(plates.now.text)
+		_notice_board_was = plates.now.rank == TopPlates.BOARD or NearEnd.is_line(plates.now.text) and not NearEnd.in_hand(plates.now.text) or TopPlates.is_alarm(plates.now.text)
 	_notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT if _notice_board_was else HORIZONTAL_ALIGNMENT_CENTER
 	return _notice_board_was
 
@@ -2617,6 +2674,8 @@ func _process(delta: float) -> void:
 		_target_view.visible = _target_view.visible and tg != null and (tg.alive or tg.wreck >= 0.0)
 	# The target cards replace the target panel in the split views.
 	var tp_off: bool = _split_on() or (Clarity.gun_pov and Clarity.at_gun)   # gun view: the window is enough
+	if _tgt_panel.modulate.a <= 0.0 and not tp_off:
+		_tgt_panel.queue_redraw()   # not drawn while it was away
 	_tgt_panel.modulate.a = 0.0 if tp_off else 1.0
 	_tgt_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE if tp_off else Control.MOUSE_FILTER_STOP
 	_cross.visible = _dead_since < 0.0 and not _my().has("pod") and not watching.on() and not _split_on() and (not (Clarity.gun_pov and Clarity.at_gun) or overlooks(arena.ships.get(_my().get("ship", 0)), _my().get("seat", "")))   # gun_sight draws its own
@@ -4116,13 +4175,9 @@ func _walk_hud(ship: Node, target: int) -> String:
 				pass   # the big plate (capture_hud) says it
 			elif DronesLeft.row(arena, ship, _walk_pos) != "":
 				pass   # the row below says how many and where
-			elif arena.crew_aboard_of(ship) == 0 and ship.crew_aboard > 0:
-				lines.append("ENEMY %s ABOARD: shoot them, then take the %s" % [CrewDrones.several(CrewDrones.word(ship)), Clarity.brain_word(ship)])
-			elif ship.crew_aboard <= 0 and BayDrones.guards(ship) > 0:
-				lines.append("ENEMY %sS ABOARD: shoot them, then take the %s" % [DronesLeft.guard_word(ship), Clarity.brain_word(ship)])
 			else:
-				# With people aboard too: that they are there is told only to
-				# whoever tries to take it (vision, 24 Dec; arena.capture_block).
+				# Whoever is aboard: that is told only to whoever tries to take it, and
+				# never whether it is a player (vision, 24 and 29 Dec; arena.capture_block).
 				lines.append("{man}: take this ship (%s)" % Clarity.brain_word(ship))
 		if ship.team == Finds.TEAM:
 			# Galaxy find: say on the spot what to do with it (vision: a lone

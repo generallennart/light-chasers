@@ -6,7 +6,7 @@ extends RefCounted
 ##     blows up in that moment covers them: then they are said again after the bang.
 ##   - systems go off because nobody took the helm: the nearest of them winds
 ##     down, once, in every seat (specs/sound-v021-plan.md, 1).
-##   - a hired crew drone comes aboard: set down, then its motor. For its ship.
+##   - a hired crewmate comes aboard: their kit, two steps. For its ship.
 
 const LOOK := 0.2
 const AGAIN := 10.0        # s of good air before it may warn anew
@@ -115,7 +115,7 @@ static func _drone(arena: Node) -> void:
 		var at: Vector3 = arena._ear_in(s)
 		if not s.hand_seats.is_empty():
 			at = ShipInterior.tile_center(ShipInterior.seat_tile(s, s.hand_seats[-1]))
-		Sfx.through_hull("drone_aboard", s.to_global(at), arena._ear_in(s).distance_to(at), s)
+		Sfx.through_hull("mate_aboard", s.to_global(at), arena._ear_in(s).distance_to(at), s)
 	if s != null and s.ship_id == _ship:
 		for seat: String in s.hand_seats:
 			if not seat in _sits:
