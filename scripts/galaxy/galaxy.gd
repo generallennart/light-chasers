@@ -3245,6 +3245,10 @@ func _declutter_labels() -> void:
 			l.visible = false
 			l.set_meta("declutter_hidden", true)
 			continue
+		if l.has_meta("label_within") and cam.global_position.distance_to(l.global_position) > float(l.get_meta("label_within")):
+			l.visible = false
+			l.set_meta("declutter_hidden", true)
+			continue
 		# A far star's name only with Tab: beside "JUMP > Vasni" at the gate it
 		# sent newcomers flying to the star (vision, 24 Dec).
 		# Nor what kills on touch, for a gunner in a base under fire: it cannot

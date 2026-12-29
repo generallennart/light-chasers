@@ -589,7 +589,7 @@ func _pick_cards() -> void:
 			continue   # a watcher's window is the pilot's target and nothing else (vision, 28 Dec)
 		elif controller._fx.shooters.has(id):
 			score -= 10000.0
-		elif d > CARD_RANGE or Sides.is_trader(s):   # (a trader comes below, after any foe)
+		elif d > CARD_RANGE or Sides.harmless(s):   # (a trader comes below, after any foe)
 			continue
 		scored.append([score, id])
 	scored.sort()
@@ -605,7 +605,7 @@ func _pick_cards() -> void:
 				continue
 			# Any foe before a trader, also one far off (controls, 29 Dec: a trader at 825 m
 			# stood there with an enemy nearer).
-			var far: float = s.global_position.distance_to(mine.global_position) + (100000.0 if Sides.is_trader(s) else 0.0)
+			var far: float = s.global_position.distance_to(mine.global_position) + (100000.0 if Sides.harmless(s) else 0.0)
 			if s.alive and s.team != mine.team and Clarity.in_sight(mine, s) and far < bd:
 				# Galaxy match: only what your team's sensors see in this system.
 				if arena.galaxy and not id in arena.galaxy.contacts.get(mine.team, []):
@@ -1656,7 +1656,7 @@ func _brackets(font: Font) -> void:
 		var kk := minf(box.size.x, box.size.y) * 0.2
 		if s == locked:
 			framed = [full, []]
-		for cx in [-1, 1] if box.has_area() else []:
+		for cx in [-1, 1] if box.has_area() and (s == locked or not Sides.harmless(s)) else []:
 			for cy in [-1, 1]:
 				var corner := Vector2(box.end.x if cx > 0 else box.position.x, box.end.y if cy > 0 else box.position.y)
 				if Clarity.corner_covered(corner, corner - Vector2(cx * kk, cy * kk)):
@@ -2011,7 +2011,7 @@ func _simple_marks(font: Font) -> void:
 			for cx in [-1, 1] if box.has_area() else []:
 				for cy in [-1, 1]:
 					var corner := Vector2(box.end.x if cx > 0 else box.position.x, box.end.y if cy > 0 else box.position.y)
-					if Clarity.corner_covered(corner, corner - Vector2(cx * kk, cy * kk)) or Sides.is_trader(s) and not is_t:   # no threat, no corners
+					if Clarity.corner_covered(corner, corner - Vector2(cx * kk, cy * kk)) or Sides.harmless(s) and not is_t:   # no threat, no corners
 						continue
 					shown += int(not PaneMask.hides(Rect2(corner, Vector2.ZERO).expand(corner - Vector2(cx * kk, cy * kk))))   # behind a panel it tells nothing
 					corners_drawn.append(Rect2(corner, Vector2.ZERO).expand(corner - Vector2(cx * kk, cy * kk)))
@@ -2178,9 +2178,9 @@ func _simple_marks(font: Font) -> void:
 				# attackers side by side had no room for four plates.
 				fire_marked[id] = true
 			elif not Clarity.named_by_core(s):
-				if _mark_label(font, p, r, "%s · %s" % [s.mark_name(), far], col, 14, true, true, "", s) and Sides.is_trader(s):
+				if _mark_label(font, p, r, "%s · %s" % [Sides.mark(s), far], col, 14, true, true, "", s) and Sides.harmless(s):
 					_thread(p, _names_placed.back(), col)
-			if not dead:
+			if not dead and not Sides.is_free(s):
 				Clarity.health_bar(self, p + Vector2(0, r + 8.0), maxf(40.0, r * 2.0), Clarity.strength(s))
 			Clarity.add_mark(Rect2(p - Vector2(r, r + 26.0), Vector2(maxf(r * 2.0, 160.0), r * 2.0 + 30.0)))
 			if firing and not fire_marked.has(id):
@@ -2193,7 +2193,7 @@ func _simple_marks(font: Font) -> void:
 			var c := _rects[0].get_center()
 			var dir := (p - c).normalized()
 			# Name it too: off screen (and in murk) you cannot look and check.
-			var txt := ("%s %s · %s%s" % [Clarity.target_word(s), s.mark_name(), far, hot]) if is_t or dead else ("%s · %s" % [s.mark_name(), far])
+			var txt := ("%s %s · %s%s" % [Clarity.target_word(s), s.mark_name().trim_prefix("ABANDONED "), far, hot]) if is_t or dead else ("%s · %s" % [Sides.mark(s), far])
 			if off_pack:
 				txt = ShipPack.plate(off_pack, arena.ships)
 			elif not is_t and not firing and Clarity.named_by_core(s):
@@ -2373,7 +2373,7 @@ func _simple_card(font: Font) -> void:
 	_lock_a = move_toward(_lock_a, float(locked), get_process_delta_time() / WINDOW_FADE)
 	_card_frame(hr, _lock_a, _win_a)
 	# Hull % only on Tab (G: no winning bar; damage reads from the tiles).
-	var title := "%s%s   %s%s" % [Clarity.target_word(s) + "  " if locked else "", Sides.titled(s), Clarity.metres(s.global_position.distance_to(mine.global_position)), ("   hull %d %%" % roundi(s.health_fraction() * 100)) if Clarity.informed else ""]
+	var title := "%s%s   %s%s" % [Clarity.target_word(s) + "  " if locked or Sides.is_free(s) else "", Sides.titled(s), Clarity.metres(s.global_position.distance_to(mine.global_position)), ("   hull %d %%" % roundi(s.health_fraction() * 100)) if Clarity.informed else ""]
 	# A title is never cut by its own frame (QA r11: "... Vanguard  71"):
 	# the class word goes first, then the type shrinks; the distance stays.
 	var tfs := 18
@@ -2607,7 +2607,7 @@ func _card(c: int, font: Font) -> void:
 	draw_rect(Rect2(hr.position, Vector2(hr.size.x, TITLE_H)), bg)
 	var died := 0.0 if locked else died_ink(Time.get_ticks_msec() / 1000.0)
 	draw_rect(hr, Clarity.TARGET if locked else Color(1, 1, 1, 0.2).lerp(Clarity.TARGET, died), false, 3.0 if locked else 1.0 + 2.0 * died)
-	var title: String = "%d  %s%s" % [c + 1, Clarity.target_word(s) + "  " if locked else "", Sides.titled(s)]
+	var title: String = "%d  %s%s" % [c + 1, Clarity.target_word(s) + "  " if locked or Sides.is_free(s) else "", Sides.titled(s)]
 	var tm := _title_sign(s)
 	if tm > 0.0:
 		TeamSign.draw(self, hr.position + Vector2(20, 17), TeamSign.LEAST, s.team)
