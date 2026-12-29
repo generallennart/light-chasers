@@ -1135,8 +1135,10 @@ func _ready() -> void:
 			var sp := _ladder_spot(t - Vector3i(0, 1, 0))
 			_ladder(c + sp[0], false, root, sp[1])
 		for i in layout[t]:
-			# One machine per part, in the middle of its footprint.
-			if t == ship.cells[i]:
+			# One machine per part, in the middle of its footprint, once its first
+			# tile one can stand on is laid. (An engine that points to the stern has
+			# its nozzle in the first cell: its room stood empty in every version.)
+			if t == machine_tile(ship, i):
 				var mid: Vector3 = ship.cell_pos(i) / ship.CELL * TILE
 				_build_machine(i, Vector3(mid.x, c.y, mid.z))
 	_dress_corridors(corridor_tiles)
@@ -1881,6 +1883,14 @@ func _box(pos: Vector3, size: Vector3, mat: Material, root: Node3D = null) -> Me
 	m.position = pos
 	(root if root else self).add_child(m)
 	return m
+
+
+## The tile with which part i gets its machinery: the first one can stand on.
+static func machine_tile(s: Node, i: int) -> Vector3i:
+	for t: Vector3i in s.cells_of(i):
+		if walkable(s, t):
+			return t
+	return s.cells[i]
 
 
 func _build_machine(i: int, floor_center: Vector3) -> void:
