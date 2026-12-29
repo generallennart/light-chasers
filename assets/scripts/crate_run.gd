@@ -9,7 +9,7 @@ signal landed(at: Vector3)   # one crate went into the dock (sound)
 
 const MOST := 6          # a visit
 const EVERY := 2.2       # s between two
-const PACE := 16.0       # m/s
+const WAY := 3.5         # s from ship to dock, however far
 const SIZE := 2.4        # m
 const SEEN := 700.0      # m from the eye: no crate starts farther off
 
@@ -75,7 +75,7 @@ func _send() -> void:
 	crate.mesh = _crate(ore)
 	add_child(crate)
 	crate.position = path[0]
-	_under_way.append([crate, 0.0, maxf((way + lift) / PACE, 2.0), path])
+	_under_way.append([crate, 0.0, WAY, path])
 
 
 static func _along(p: Array, t: float) -> Vector3:
@@ -150,6 +150,16 @@ static func _crate(material: String) -> Mesh:
 	lamp.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	lamp.albedo_color = CacheRack.LAMP
 	mesh.surface_set_material(1, lamp)
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var box := BoxMesh.new()
+	box.size = Vector3.ONE * SIZE * 1.16
+	box.flip_faces = true   # seen from inside: a dark edge round the crate, before a bright world too
+	st.append_from(box, 0, Transform3D.IDENTITY)
+	st.commit(mesh)
+	var edge := StandardMaterial3D.new()
+	edge.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	edge.albedo_color = Color(0.03, 0.03, 0.035)
+	mesh.surface_set_material(2, edge)
 	_meshes[material] = mesh
 	return mesh
 
