@@ -10914,3 +10914,72 @@ func scene_turnline() -> void:
 				qa("turnline", {"off": w.left(60), "at": snappedf(now_s() - t0, 0.1)})
 		was = now
 	qa("turnline_end", {"lines": counts, "me_in": gx.system(gx.ship_system(ship())).name if ship() != null else "", "hull": snappedf(ship().health_fraction(), 0.01) if ship() != null else -1})
+
+
+## --qa-scene=cloakhits [--qa-rounds=15] [--qa-forced]: an enemy Shade with a cloak
+## before my Ranger. I shoot it with real clicks, it goes (its cloak is started for
+## it), stays hidden under my nose while marks on its hull fade and smoke changes,
+## then my next shots hit it and it shows itself again. Every round a new time.
+## 29 Dec: did the game stand still when it came back? Drawn only.
+func scene_cloakhits() -> void:
+	var gx = arena.galaxy
+	var home: int = _base_of(int(me().team)).system
+	var at: Vector3 = gx.system(home).jumps.values()[0] * 0.9
+	var s = await scene_ship("Ranger", home, at, at * 0.5)
+	stock_ship(s)
+	var f: Vector3 = -s.global_basis.z
+	var id: int = arena.spawn_design(1 - int(me().team), "Shade", s.global_position + f * float(_qa_opt("gap", "170")), 0.0, 0, DesignLib.get_design("Shade"), home)
+	var foe: Node = arena.ships[id]
+	foe.set_meta("coast", true)
+	stock_ship(foe)
+	await wait(1.0)
+	var forced := "--qa-forced" in OS.get_cmdline_user_args()
+	var fx = arena.find_children("*", "", true, false).filter(func(n): return n.has_method("_pin") and n.has_method("_update_lights"))
+	var backs := 0
+	var most := 0
+	var hits := 0
+	for r in int(_qa_opt("rounds", "15")):
+		if not is_instance_valid(foe) or not foe.alive:
+			break
+		for i in foe.hp.size():
+			if not foe.part_gone(i):
+				foe.hp[i] = Defs.MODULES[foe.types[i]].hp
+		foe.cloak = Cloak.OFF
+		foe.velocity = Vector3.ZERO
+		s.velocity = Vector3.ZERO
+		if not ctl().pilot_locked():
+			steer_to(foe.global_position)
+			await wait(0.4)
+			await click(MOUSE_BUTTON_RIGHT)
+		var h0: float = foe.health_fraction()
+		var t := now_s()
+		while now_s() - t < 3.0:
+			steer_to(foe.global_position)
+			await click(MOUSE_BUTTON_LEFT)
+			await get_tree().physics_frame
+		await wait(1.2)   # my last shots land
+		if foe.cloak == Cloak.OFF:
+			Cloak.start(foe, arena)
+		t = now_s()
+		var hidden := false
+		while now_s() - t < 16.0 and Cloak.on(foe):
+			steer_to(foe.global_position)
+			hidden = hidden or foe.cloak == Cloak.HIDDEN
+			if foe._cloak_look != null:
+				most = maxi(most, foe._cloak_look._put_out.size())
+			if not "--qa-plain" in OS.get_cmdline_user_args() and Engine.get_physics_frames() % 10 == 0 and (hidden or now_s() - t > 1.6):   # smoke and fire on its parts come and go
+				var i: int = randi() % foe.hp.size()
+				if not Defs.family(foe.types[i]) in ["cloak", "reactor", "helm", "battery", "power", "heart"] and not foe.part_gone(i):
+					foe.hp[i] = Defs.MODULES[foe.types[i]].hp * [1.0, 0.5, 0.2][randi() % 3]
+				if forced and not fx.is_empty():
+					fx[0]._pin(foe, foe.cell_pos(randi() % foe.hp.size()), Color.ORANGE, false)
+			await get_tree().physics_frame
+			if hidden and now_s() - t > 10.0:   # now I shoot at the place where it is
+				await click(MOUSE_BUTTON_LEFT)
+		backs += int(hidden and not Cloak.on(foe))
+		hits += int(h0 > foe.health_fraction())
+		await wait(2.5)
+		qa("cloakhits", {"round": r, "hidden": hidden, "ended": not Cloak.on(foe), "back": backs, "put_out_most": most, "put_out_now": foe._cloak_look._put_out.size() if foe._cloak_look != null else -1, "hull": snappedf(foe.health_fraction(), 0.01), "locked": ctl().pilot_locked()})
+		if r == 0:
+			await shot("cloak_back")
+	qa("cloakhits_end", {"backs": backs, "hit_rounds": hits, "most": most})
