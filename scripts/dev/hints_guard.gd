@@ -5504,9 +5504,9 @@ func _cut_words() -> String:
 		await _wait(0.4)
 		await _snap("cut_seat_" + ["grey", "bright"][want])
 		print("[hints] %s piece: %s, keys %s" % [["grey", "bright"][want], sight.cut_now, sight.keys_now.map(func(k: Array) -> String: return "%s %s" % [k[0], k[1]])])
-		if sight.cut_now.get("word", "") != [ "no ore", name_is][want] or not sight.cut_now.ready:
+		if sight.cut_now.get("word", "") != [ "no ore", name_is][want] or sight.cut_now.ready != (want == 1):
 			out = "a %s piece under the sight reads %s" % [["grey", "bright"][want], sight.cut_now]
-		elif not sight.keys_now.any(func(k: Array) -> bool: return k[0] == "HOLD CLICK"):
+		elif not sight.keys_now.any(func(k: Array) -> bool: return k[0] == "HOLD CLICK" and (k[2] == 1.0) == (want == 1)):
 			out = "beside ore the key row has no HOLD CLICK: %s" % [sight.keys_now]
 		if out != "":
 			break
@@ -5537,20 +5537,23 @@ func _cut_words() -> String:
 		t.ang_velocity = Vector3.ZERO
 		t.global_position = at_rock
 		t.global_basis = Basis.IDENTITY
-	for foe_near: bool in [false, true]:
+	for side: float in [0.0, 1.0, -1.0]:   # nobody, an enemy behind and below, one ahead and above
+		var foe_near := side != 0.0
 		if out != "":
 			break
 		var foe: Node = null
 		if foe_near:
-			foe = await _foe("Ranger", at_rock + Vector3(0, 0, 220))
+			foe = await _foe("Ranger", at_rock + Vector3(0, -90, 180) if side > 0.0 else at_rock + Vector3(0, 60, -200))
 			foe.set_meta("tutorial_safe", true)
 		await _wait(1.0)
 		for _k in 10:
 			look.call(c)
 			await _wait(0.1)
-		await _snap("cut_seat_gun_" + ("foe" if foe_near else "rock"))
+		await _snap("cut_seat_gun_" + ["ahead", "rock", "behind"][int(side) + 1])
 		var bar: Control = _ctl._volley_bar
-		print("[hints] Tandem, enemy near %s: %s, gun tiles %s" % [foe_near, sight.cut_now, bar.tiles_now])
+		print("[hints] Tandem, enemy near %s: %s, gun tiles %s, '%s'" % [foe_near, sight.cut_now, bar.tiles_now, bar.head_now])
+		if out == "" and foe_near and bar.head_now.contains("READY - CLICK") != (side < 0.0):
+			out = "Tandem, an enemy %s: the bar says '%s'" % ["behind and below" if side > 0.0 else "ahead", bar.head_now]
 		if foe_near == bar.tiles_now.is_empty() or not foe_near and sight.cut_now.get("word", "") == "":
 			out = "Tandem, enemy near %s: the seat reads %s, gun tiles %s" % [foe_near, sight.cut_now, bar.tiles_now]
 		if foe != null:

@@ -365,7 +365,7 @@ func _cut_seat(cam: Camera3D, ship: Node, seat: String) -> void:
 		_label(font, p, word, SIGHT if word != "no ore" else Color(1, 1, 1, 0.75))
 	# One tile a laser, where every other seat has its guns.
 	var tile := "OFF" if not on else "" if full or not _cut.is_empty() or not _cut_far else "TOO FAR"
-	var ready := on and not full and not _cut.is_empty()
+	var ready := on and not full and not _cut.is_empty() and word != "no ore"   # bare rock: nothing worth cutting (vision, 29 Dec)
 	var w := minf(230.0, 460.0 / mine.size())
 	var box := Rect2(size.x / 2.0 - w * mine.size() / 2.0, size.y - 118.0, w * mine.size(), 32.0)
 	for k in mine.size():
@@ -383,7 +383,7 @@ func _cut_seat(cam: Camera3D, ship: Node, seat: String) -> void:
 	# The key that cuts, only while there is something to cut.
 	var row: Array = [KeyWords.GUN[0] + [1.0], KeyWords.GUN[2] + [1.0]]
 	if on and not full and not _cut.is_empty():   # never offered where the click cuts nothing (vision, 29 Dec)
-		row.insert(1, KeyWords.CUT + [1.0])
+		row.insert(1, KeyWords.CUT + [1.0 if ready else 0.35])   # (dim over bare rock: the click still clears it away)
 	keys_now = row
 	_caps(font, Vector2(size.x / 2.0, box.end.y + 29.0), row, SIGHT)
 	keys_box = _caps_box
