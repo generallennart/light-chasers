@@ -1805,19 +1805,14 @@ static func notice_col(t: String) -> Color:
 	return TEXT if t.begins_with("HOME:") or t.begins_with(Roof.RAIDERS) or t.begins_with("FOUND in") or t.begins_with("CONTRACT DONE") or t.begins_with(GunCut.PILOT_LINE) or t.contains(READY) else WARN
 
 
-## The one line about what finds no room: income that is lost stands before
-## start money that only waits, both end by spending.
+## The one line about what finds no room: income that is lost. Start money that
+## only waits is said in the yard alone, where it is spent (vision, 29 Dec: it
+## was the first line a newcomer read).
 static func waiting_words(snap: Dictionary, team: int) -> String:
 	var lost: Dictionary = snap.get("lost_income", {})
 	if lost.has(team):
 		return "STORE FULL: income is lost until you spend" if lost[team] == "" else "%s FULL: its income is lost until you spend" % Items.label(lost[team]).to_upper()
-	var owed := int(snap.get("owed", {}).get(team, 0.0))
-	return owed_words(owed) if owed > 0 else ""
-
-
-## Start money the full store could not take yet.
-static func owed_words(n: int) -> String:
-	return "+%d start money waits: the store is full, spend some" % n
+	return ""
 
 
 ## The line by the keys says it while such a jump charges: once is enough.
