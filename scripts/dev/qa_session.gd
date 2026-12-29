@@ -13012,3 +13012,65 @@ func scene_refitshot() -> void:
 	if "cockpit2" in legs:
 		await _rs_leg("cockpit2", "Dart", "Wayfarer", 0.0, "new")
 	qa("rs_end", {})
+
+
+## A home whose star has turned: what the yard says of ships with none and with one
+## shield, and the builder over it. --qa-scene=windyard
+func scene_windyard() -> void:
+	var gx = arena.galaxy
+	var ph = gx.phenomena
+	var hb = _base_of(me().team)
+	var home: int = int(hb.system)
+	ph.seed_system(home, -1)
+	await wait(1.0)
+	var d: float = ph.seeds[home].dur
+	ph._sync_seed.rpc(home, ph.clock() - d, d, -1)
+	arena.economy.set_materials(hb, {"ferrite": 2500.0, "volatiles": 700.0})
+	var s = await scene_ship("Vanguard", home, gx.local_of(hb.global_position) + Vector3(0, hb.radius + 60.0, 0), Vector3.ZERO)
+	stock_ship(s)
+	await wait(2.0)
+	await shot("windyard_docked")
+	if "--qa-watch" in OS.get_cmdline_user_args():   # nobody does anything at the dock
+		for k in 30:
+			var bat := {}
+			for i in s.types.size():
+				if Defs.family(s.types[i]) in ["shield", "reactor"]:
+					bat[s.types[i]] = [snappedf(s.store[i], 0.1), roundi(s.hp[i])]
+			qa("windyard", {"shield": s.shield_arc_hp.map(func(x): return roundi(x)) if s.shield_arc_hp is Array else str(s.shield_arc_hp), "bat": bat, "bite_in": snappedf(ph.bite_in(s.ship_id), 0.1), "eaten": ph.eaten.has(s.ship_id), "docked": arena.economy.docked_base(s) != null})
+			await wait(3.0)
+			if not is_instance_valid(s) or not s.alive:
+				break
+		qa("windyard_end", {})
+		return
+	get_tree().physics_frame.connect(func() -> void:
+		if Engine.get_physics_frames() % 30 == 0 and is_instance_valid(s) and s.alive:
+			qa("windyard_shield", {"hp": str(s.shield_arc_hp), "store": s.store[s.types.find("shield")] if s.types.has("shield") else -1, "bite": snappedf(ph.bite_in(s.ship_id), 0.1)}))
+	await tap(KEY_Y)
+	await wait(1.5)
+	var p := _yard_panel()
+	if p == null:
+		qa("windyard", {"no_yard": ctl()._notice.text})
+		return
+	for want in ["Wayfarer", "Vanguard", "Citadel"]:
+		for cat in p.CATEGORY_ORDER:
+			if want in p._designs(cat):
+				p.category = cat
+				p.selected = want
+				p._user_picked = true
+				break
+		await wait(1.0)
+		qa("windyard", {"ship": want, "none": p._eaten(want), "one": p._thin(want)})
+		await shot("windyard_%s" % want)
+	var w: float = p.W
+	var mine := Rect2(w - 282, 10, 186, 28)
+	await _duo_mouse(p.get_global_transform_with_canvas() * mine.get_center(), MOUSE_BUTTON_LEFT)
+	await _wall(3.0)
+	await shot("windyard_builder")
+	var mb = arena.get_node_or_null("MatchBuilder")
+	if mb != null and mb.builder != null and mb.is_open:
+		await _duo_button("New")
+		await _duo_button("Start")
+		await _wall(2.0)
+		await shot("windyard_builder_none")
+		qa("windyard", {"builder": _screen_words().filter(func(x): return "shield" in str(x).to_lower() or "wind" in str(x).to_lower())})
+	qa("windyard_end", {})
