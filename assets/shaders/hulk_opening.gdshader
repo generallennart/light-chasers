@@ -12,8 +12,12 @@ uniform float min_px = 9.0;   // half a cell never shrinks under half of this on
 
 // Far away the opening stays a small steady light, so "take it here" still
 // reads at the edge of a fight. TANGENT and BINORMAL span the opening.
+uniform vec2 fades = vec2(1e7, 2e7);   // m, gone at the second (an abandoned ship's light is no beacon)
+varying float near_k;
+
 void vertex() {
 	float d = length((MODELVIEW_MATRIX * vec4(VERTEX, 1.0)).xyz);
+	near_k = 1.0 - smoothstep(fades.x, fades.y, d);
 	float px = 2.0 * d / (abs(PROJECTION_MATRIX[1][1]) * (VIEWPORT_SIZE.y / lc_px));
 	float grow = max(0.0, px * min_px * 0.5 - 1.0);
 	VERTEX += (TANGENT * (UV.x * 2.0 - 1.0) + BINORMAL * (UV.y * 2.0 - 1.0)) * grow + NORMAL * grow * 0.3;
@@ -33,5 +37,5 @@ void fragment() {
 	float spill = exp(-max(d, 0.0) * 7.0) * 0.55;                    // on the plating around it
 	spill *= 1.0 - smoothstep(0.8, 1.0, max(abs(p.x), abs(p.y)));
 	ALBEDO = warm_white * mix(0.80, 1.0, lip);
-	ALPHA = max(hole, spill) * lit;
+	ALPHA = max(hole, spill) * lit * near_k;
 }

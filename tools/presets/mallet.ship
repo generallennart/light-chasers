@@ -2,7 +2,7 @@ name: Mallet
 const: MALLET
 category: Offensive
 size: M
-note: Gun corvette: two pilot cannons and a rocket. Job: hit hard in the first pass. No medbay on purpose: a CLONE COCKPIT. Weakness: no shield, and its crew come back slowly.
+note: Gun corvette: two pilot cannons and a rocket. Job: hit hard in the first pass. No medbay on purpose: a CLONE COCKPIT. Weakness: no shield, guns that scatter far out, and its crew come back slowly.
 deck 1:
 . . . . . . . . 
 . . . . . . . . 

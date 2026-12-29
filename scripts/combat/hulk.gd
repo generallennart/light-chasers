@@ -218,13 +218,13 @@ static func brain(s: Node) -> int:
 	return -1
 
 
-## " (deck 2, up)" when part i is not on the deck of `near`.
+## " (DECK +1, up)" when part i is not on the deck of `near`.
 static func where(s: Node, i: int, near) -> String:
 	if near == null or i < 0:
 		return ""
 	var from: int = ShipInterior.tile_of(near).y
 	var to: int = s.cells[i].y
-	return "" if to == from else " (deck %d, %s)" % [to - ShipInterior.deck_range(s).x + 1, "up" if to > from else "down"]
+	return "" if to == from else " (%s, %s)" % [DesignLib.deck_name(to), "up" if to > from else "down"]
 
 
 ## Host: the hold at the cockpit is done. It is a living ship again, with no

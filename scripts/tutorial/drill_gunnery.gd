@@ -168,15 +168,25 @@ var _joined := 0
 var _fired := 0                 # your volleys before the mark
 var _nose_shots := 0            # shots of the pilot's guns that followed the mark
 
+var _range_clear := false       # your team's other ships wait far behind you
+
+## Nobody but the target stands in the line of fire: your team's shuttle came to
+## look, and its name lay over the drone's.
+func _clear_range() -> void:
+	var s := my_ship()
+	var f: Vector3 = -s.global_basis.z
+	f.y = 0.0
+	for o in arena.ships.values():
+		if o != s and not o.design.get("base", false) and arena.same_space(s, o) and o.global_position.distance_to(s.global_position) < 2000.0:
+			place(o, o.global_position - f.normalized() * 6000.0)
+	_range_clear = true
+
+
 func _spawn_hull() -> void:
 	var s := my_ship()
 	var f: Vector3 = -s.global_basis.z
 	f.y = 0.0
-	# What is left of the drone, and your team's shuttle that came to look, leave
-	# the line of fire.
-	for o in arena.ships.values():
-		if o != s and not o.design.get("base", false) and arena.same_space(s, o) and o.global_position.distance_to(s.global_position) < 2000.0:
-			place(o, o.global_position - f.normalized() * 6000.0)
+	_clear_range()   # what is left of the drone leaves the line of fire
 	s.target_id = 0
 	s.target_module = -1
 	Net.players[FRIEND] = "Anna"
@@ -226,7 +236,7 @@ func _engine_gone() -> bool:
 
 
 func seat_input(s: Node, seat: String) -> bool:
-	if my_ship() != null and s != my_ship() and s.team == my_ship().team and tut.lesson == self and not tut.free_play and tut.step().get("id", "") == "part":
+	if my_ship() != null and s != my_ship() and s.team == my_ship().team and tut.lesson == self and not tut.free_play and _range_clear:
 		s.inputs[seat] = {}
 		s.velocity = Vector3.ZERO   # your team's other ships wait where they are
 		return true
@@ -295,6 +305,9 @@ func _aim_at(p: Vector3) -> void:
 		var cam := get_viewport().get_camera_3d()
 		if cam and not cam.is_position_behind(p):
 			get_viewport().warp_mouse(cam.unproject_position(p))
+		elif cam:   # behind you: turn to the side it lies on
+			var vs := get_viewport().get_visible_rect().size
+			get_viewport().warp_mouse(Vector2(vs.x * (0.93 if cam.global_basis.x.dot(p - cam.global_position) > 0.0 else 0.07), vs.y * 0.5))
 		return
 	var local_d: Vector3 = (s.global_basis.inverse() * (p - _turret())).normalized()
 	var yaw := atan2(-local_d.x, -local_d.z)
@@ -372,7 +385,7 @@ func _steps_all() -> Array:
 		{"id": "intro", "card": true, "title": "GUNNERY",
 			"text": "You sit at the cannon on top of a Ranger. In a match a friend flies it; here it holds still. You aim and fire at a practice drone ahead. Nothing here can hurt you."},
 		# QA r18: AIM tight on the X and its words, so they read big.
-		{"id": "aim", "sheet_out": [{"box": [505, 350, 775, 422]}], "sheet": 0.1, "sheet_pre": func(): await wait(1.2),
+		{"id": "aim", "sheet_out": [{"box": [445, 328, 835, 422]}], "sheet": 0.1, "sheet_pre": func(): await wait(1.2),
 			"sheet_post": func():
 				_aside = false
 				# back toward the drone: a gun POV swung past its arc can leave
@@ -386,12 +399,15 @@ func _steps_all() -> Array:
 					var ld: Vector3 = (s.global_basis.inverse() * (_drone_at() - _turret())).normalized()
 					c._aim_yaw = atan2(-ld.x, -ld.z),
 			"text": "Move the {MOUSE} to aim the cannon. Put the crosshair on the drone.",
-			"enter": func(): _spawn_drone(); _aside = tut.sheet_shots != "",
+			"enter": func(): _clear_range(); _spawn_drone(); _aside = tut.sheet_shots != "",
 			"check": func(): return not _aside and _on_drone() < 0.06,
 			"marker": func(): return _mark("drone"), "label": "DRONE",
 			"hint": "The dashed edge is how far the turret can turn.",
-			"solve": func(): await until(func(): _aim_at(ship_of("drone").global_position); return _on_drone() < 0.03, 20.0)},
-		{"id": "fire", "sheet": 1.5, "sheet_keep": ["volley"], "sheet_focus": func(): return [Rect2(474.0, 592.0, 332.0, 112.0)], "text": "{CLICK} to fire. Hit the drone.",
+			"solve": func():
+				await until(func(): _aim_at(ship_of("drone").global_position); return not _aside, 60.0)   # the still is slow to take
+				await until(func(): _aim_at(ship_of("drone").global_position); return _on_drone() < 0.03, 20.0),
+			"limit": 90.0},
+		{"id": "fire", "sheet": 1.5, "sheet_keep": ["volley"], "sheet_focus": func(): return [Rect2(474.0, 574.0, 332.0, 130.0)], "text": "{CLICK} to fire. Hit the drone.",
 			"check": func(): return _health("drone") < 0.97,
 			"marker": func(): return _mark("drone"), "label": "DRONE",
 			"hint": "The bar at the bottom fills while the gun charges: it fires when full.",
@@ -406,7 +422,7 @@ func _steps_all() -> Array:
 					await tap(KEY_T)
 					if await until(_target_locked, 2.0):
 						break},
-		{"id": "zoom", "sheet_out": [{"to": "gunnery/lock", "box": [565, 295, 845, 455]}, {"to": "gunnery/zoom", "box": [565, 295, 845, 455], "pair": ["view", [565, 295, 845, 455]], "captions": ["normal", "holding RIGHT CLICK"]}], "sheet": 0.1, "sheet_keep": ["window"], "enter": beat_arm,
+		{"id": "zoom", "sheet_out": [{"to": "gunnery/lock", "box": [565, 285, 885, 465]}, {"to": "gunnery/zoom", "box": [565, 285, 885, 465], "pair": ["view", [565, 285, 885, 465]], "captions": ["normal", "holding RIGHT CLICK"]}], "sheet": 0.1, "sheet_keep": ["window"], "enter": beat_arm,
 			"sheet_pre": func(): await beat_pre(); await wait(1.2), "sheet_post": beat_post,
 			"text": "Hold {RIGHT CLICK} to zoom in.",
 			"check": func(): return Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) and (tut.sheet_shots == "" or _beat_go),
@@ -417,7 +433,7 @@ func _steps_all() -> Array:
 			"check": func(): return Clarity.gun_pov != _z0,
 			"hint": "Gun view aims where the gun points. The target window shows the enemy up close.",
 			"solve": func(): await beat(); await tap(KEY_Z)},
-		{"id": "view2", "sheet_out": [{"to": "gunnery/view", "box": [744, 0, 1280, 306], "pair": ["view", [565, 295, 845, 455]], "height": 230, "captions": ["gun view", "target window"], "caption_size": 26}], "sheet_only": true, "sheet": 0.5, "sheet_keep": ["window"], "text": "",
+		{"id": "view2", "sheet_out": [{"to": "gunnery/view", "box": [744, 0, 1280, 460], "pair": ["view", [565, 285, 885, 465]], "height": 230, "captions": ["gun view", "target window"], "caption_size": 26}], "sheet_only": true, "sheet": 0.5, "sheet_keep": ["window"], "text": "",
 			# The still waits for the target window to be fully up (a still
 			# taken while it fades in left the HUD flag flickering).
 			"sheet_pre": func():

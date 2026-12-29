@@ -413,6 +413,8 @@ static func pierce_hit(s: Node, first: int, from: Vector3, vel_dir: Vector3, w: 
 		# Dealt: HP lost, or for a broken part the wear toward destroying it.
 		var dealt: float = before - s.hp[m] if before > 0.0 else deal
 		hits.append([m, dealt, s.hp[m] <= 0.0 and (before > 0.0 or s.ghost[m] != was_ghost), passed])
+		if m == first and s.last_ray_lid != Vector3.INF:
+			break   # it burst on the shut vault's lid, nothing goes on from there
 		if through:
 			dmg *= 1.0 - FabGear.DENSE_HOLE   # what the hole took is missing behind it
 			passed = true

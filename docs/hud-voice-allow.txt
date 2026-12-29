@@ -30,4 +30,3 @@ DUST CLOUD · slows ships, grit hurts	the watcher's words are put in by the code
 HOOK HOLDS, 80 m line   [E] reel in   [Q] pay out   [CLICK] let go	player_controller.gd, written in two halves; the check lays the words out over other lines and is left with one
 SLING · world 3, 1.4x faster for 12 s, the next tail adds more	one word after a number
 BEN'S GLEANER UNDER FIRE: 4.2 km	top_plates.gd puts the friend's name in
-BEN'S GLEANER UNDER FIRE: in Kera	top_plates.gd puts the friend's name in

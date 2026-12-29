@@ -34,6 +34,7 @@ const ROW_H := 54.0
 const HEAD_H := 48.0
 const HEAD_R := 30.0      # the right column has only one small line on top
 const ROW_MIN := 35.0
+const LINE_H := 17.0
 const ASIDE := 14.0       # air beside the weapon bar
 const TOP_ROOM := 212.0   # the plate and the callouts stand above the columns
 const FOOT := 12.0
@@ -43,6 +44,7 @@ const WARN_W := 480.0
 
 ## What the last frame drew: name -> rect (guards and stills).
 var laid := {}
+var rows := {}            # "left" / "right" -> the rect of each row's words, from top to bottom
 var _calls_for := ""      # the layout the callouts were placed for
 var _low := Rect2()       # the weapon bar and the key rows under it, at their largest since the help opened
 var _lows: Array[Rect2] = []   # its pieces
@@ -76,10 +78,12 @@ func _draw() -> void:
 	for k: String in spots:
 		if spots[k][2] != "":
 			calls[k] = [spots[k][1], _call_size(spots[k][2])]
-	var key := str([_lows, vs, cols[0].size(), cols[1].size(), show, plate, least, calls])
+	var w := col_w(vs, show)
+	var needs := [_needs(cols[0], w), _needs(cols[1], w - ASIDE)]
+	var key := str([_lows, vs, needs, show, plate, least, calls])
 	if key != _calls_for:
 		_calls_for = key
-		laid = layout(vs, cols[0].size(), cols[1].size(), show, plate, calls, _lows, least)
+		laid = layout(vs, cols[0].size(), cols[1].size(), show, plate, calls, _lows, least, needs.map(_sum))
 	_column(cols[0], laid.left, false, KeyWords.ROLES[role])
 	_column(cols[1], laid.right, true, "F1 or Esc closes this help")
 	for k: String in spots:
@@ -142,19 +146,44 @@ func role_dead() -> bool:
 	return _low_for.begins_with("dead") and controller.respawn_picker != null
 
 
+## How wide one column is.
+static func col_w(vs: Vector2, show: Dictionary) -> float:
+	var x0 := (show.bar as Rect2).end.x + 12.0 if show.has("bar") else 24.0
+	return minf(COL_W, (vs.x - 24.0 - x0 - 12.0) / 2.0)
+
+
+static func _sum(a: Array) -> float:
+	return a.reduce(func(t: float, v: float) -> float: return t + v, 0.0)
+
+
+## The least height of every row: a sentence of three lines needs more than a
+## word (29 Dec: the rows were all alike, how to leave a fight lay on its neighbours).
+func _needs(items: Array, w: float) -> Array:
+	return items.map(func(it: Array) -> float: return maxf(ROW_MIN, _lines(it[1], _words_w(it, w), 15).size() * LINE_H + 6.0))
+
+
+## The room a row's words have beside its key cap.
+func _words_w(it: Array, w: float) -> float:
+	return w - (58.0 + (_cap_w(it[0]) if it[0] != "" else -10.0) + 22.0)
+
+
+func _cap_w(k: String) -> float:
+	return maxf(30.0, _font.get_string_size(k, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + 16.0)
+
+
 ## Where everything of the help stands (QA of the yellow sheet, 23 Dec: at
 ## 1280x720 its boxes lay on each other and on what they explain). The two
 ## columns stand along the bottom, the left one beside the ship bar, above what
 ## the match writes low in the middle; what is
 ## shown stays free; every callout takes the free place nearest to its point,
 ## or none.
-static func layout(vs: Vector2, n_left: int, n_right: int, show: Dictionary, plate: Vector2, calls: Dictionary, lows: Array[Rect2] = [], least_plate := 0.0) -> Dictionary:
+static func layout(vs: Vector2, n_left: int, n_right: int, show: Dictionary, plate: Vector2, calls: Dictionary, lows: Array[Rect2] = [], least_plate := 0.0, needs := []) -> Dictionary:
 	var out := {}
 	var foot := vs.y - FOOT
 	var x0 := 24.0
 	if show.has("bar"):
 		x0 = (show.bar as Rect2).end.x + 12.0
-	var w := minf(COL_W, (vs.x - 24.0 - x0 - 12.0) / 2.0)
+	var w := col_w(vs, show)
 	for side in [["left", n_left], ["right", n_right]]:
 		var head: float = HEAD_H if side[0] == "left" else HEAD_R
 		var x: float = x0 if side[0] == "left" else vs.x - 24.0 - w
@@ -169,8 +198,8 @@ static func layout(vs: Vector2, n_left: int, n_right: int, show: Dictionary, pla
 		var r := Rect2()
 		for foot_here: float in feet if not lows.is_empty() else [feet[0]]:
 			# Lower rows rather than no room for the words above it, or a cut window.
-			var least: float = side[1] * ROW_MIN + head
-			var h: float = clampf(foot_here - TOP_ROOM, least, side[1] * ROW_H + head)
+			var least: float = (side[1] * ROW_MIN if needs.is_empty() else needs[0 if side[0] == "left" else 1]) + head
+			var h: float = clampf(foot_here - TOP_ROOM, least, maxf(least, side[1] * ROW_H + head))
 			var aside := ASIDE if side[0] == "right" and foot_here > feet[0] else 0.0
 			r = Rect2(x + aside, foot_here - h, w - aside, h)
 			for b: Rect2 in show.values():
@@ -243,19 +272,25 @@ func _column(items: Array, box: Rect2, right: bool, title: String) -> void:
 	draw_string(_font, box.position + Vector2(14.0, 20.0 if right else 26.0), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 18 if not right else 13,
 		ACCENT if not right else Color(1, 1, 1, 0.6))
 	var head := HEAD_R if right else HEAD_H
-	var row_h := (box.size.y - head) / maxf(items.size(), 1.0)
+	var needs := _needs(items, box.size.x)
+	var spare := (box.size.y - head - _sum(needs)) / maxf(items.size(), 1.0)
+	var y := head - 4.0
+	var said: Array[Rect2] = []
 	for k in items.size():
 		var it: Array = items[k]
-		var at := box.position + Vector2(0.0, head - 4.0 + k * row_h + (row_h - ROW_H) / 2.0)
+		var row_h: float = needs[k] + spare
+		var at := box.position + Vector2(0.0, y + (row_h - ROW_H) / 2.0)
+		y += row_h
 		_pictogram(it[2], at + Vector2(30.0, ROW_H / 2.0 - 2.0))
 		var kw := _keycap(at + Vector2(58.0, 12.0), it[0]) if it[0] != "" else -10.0
-		_wrap(at + Vector2(58.0 + kw + 10.0, 26.0), it[1], box.size.x - (58.0 + kw + 22.0), 15)
+		said.append(_wrap(at + Vector2(58.0 + kw + 10.0, 26.0), it[1], _words_w(it, box.size.x), 15))
+	rows["right" if right else "left"] = said
 
 
 func _keycap(at: Vector2, k: String) -> float:
 	var fs := 14
 	var tw := _font.get_string_size(k, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-	var r := Rect2(at, Vector2(maxf(30.0, tw + 16.0), 28.0))
+	var r := Rect2(at, Vector2(_cap_w(k), 28.0))
 	draw_rect(r, Color(0.1, 0.13, 0.2))
 	draw_rect(r, KEY_COL, false, 1.5)
 	draw_line(r.position + Vector2(2, r.size.y + 1.5), r.end + Vector2(-2, 1.5), Color(KEY_COL, 0.5), 2.5)
@@ -275,10 +310,12 @@ func _lines(s: String, w: float, fs: int) -> PackedStringArray:
 
 
 ## Words beside a key cap: one line level with it, two or three around it.
-func _wrap(at: Vector2, s: String, w: float, fs: int) -> void:
+## Gives back where they stand.
+func _wrap(at: Vector2, s: String, w: float, fs: int) -> Rect2:
 	var ls := _lines(s, w, fs)
 	for k in ls.size():
-		draw_string(_font, at + Vector2(0.0, 6.0 + (k - (ls.size() - 1) / 2.0) * 17.0), ls[k], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1, 1, 1, 0.92))
+		draw_string(_font, at + Vector2(0.0, 6.0 + (k - (ls.size() - 1) / 2.0) * LINE_H), ls[k], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1, 1, 1, 0.92))
+	return Rect2(at.x, at.y - ls.size() * LINE_H / 2.0, w, ls.size() * LINE_H)
 
 
 ## Little drawings, about 36 px, so a glance says what the key does.

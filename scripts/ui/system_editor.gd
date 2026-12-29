@@ -1470,7 +1470,7 @@ func _fill_checks() -> void:
 		var badge := Control.new()
 		badge.custom_minimum_size = Vector2(26, 26)
 		badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		badge.draw.connect(func(): Marks.badge(badge, Vector2(13, 13), m.stop, k + 1, 11.0))
+		badge.draw.connect(func(): Marks.badge(badge, Vector2(13, 13), m.stop, k + 1, 9.5))
 		h.add_child(badge)
 		var b := _button(h, "mark%d" % k, SystemEdit.TITLES.get(m.kind, ""), func():
 			_mark_at = k

@@ -70,6 +70,44 @@ static func wear(s: Node, way_list: Array) -> HulkLook:
 	return h
 
 
+## Only the light in the ways in, calm, on a ship that is no wreck (FindLook).
+## It is no beacon: never seen from farther off than the ship (vision, 29 Dec).
+const DOOR_FADES := Vector2(600.0, 1100.0)   # m
+const DOOR_SPILL := 2.0   # cells: a longer one read as an engine burning (vision, 29 Dec)
+static func door_light(s: Node, way_list: Array) -> HulkLook:
+	var h := HulkLook.new()
+	h.name = "DoorLight"
+	h.ship = s
+	for w: Dictionary in way_list:
+		w["no_spill"] = Vector3i(w.dir) == Vector3i.BACK   # beside the engines it would be one
+	h.set_ways(way_list)
+	for mi: MeshInstance3D in [h._open, h._shafts]:
+		var m := mi.material_override as ShaderMaterial
+		m.shader = _in_fog(m.shader)
+		m.set_shader_parameter("fades", DOOR_FADES)
+	(h._open.material_override as ShaderMaterial).set_shader_parameter("min_px", 6.0)
+	var spill := h._shafts.material_override as ShaderMaterial
+	spill.set_shader_parameter("min_px", 0.0)
+	spill.set_shader_parameter("keep", DOOR_SPILL / SHAFT)
+	spill.set_shader_parameter("strength", 1.0)
+	return h
+
+
+## The same light, but dust and clouds swallow it as they do the ship.
+static var _fogged := {}
+static func _in_fog(from: Shader) -> Shader:
+	if not _fogged.has(from):
+		var s := Shader.new()
+		s.code = from.code.replace("fog_disabled, ", "")
+		_fogged[from] = s
+	return _fogged[from]
+
+
+## Both of them, for FxWarm: drawn once while the game loads.
+static func fogged() -> Array:
+	return [_in_fog(_shader_mat("res://assets/shaders/hulk_opening.gdshader").shader), _in_fog(_shader_mat("res://assets/shaders/hulk_shaft.gdshader").shader)]
+
+
 ## The reactors' glow: one draw call for the plates, one per reactor for the
 ## light round them (four at most).
 func _make_heat(whole: PackedInt32Array) -> void:
@@ -296,6 +334,8 @@ func set_ways(list: Array) -> void:
 			op.set_normal(n)
 			op.set_tangent(Plane(u, 1.0 if n.cross(u).dot(v) > 0.0 else -1.0))
 			op.add_vertex(p[k])
+		if w.get("no_spill", false):
+			continue
 		# The shaft opens slowly; its sides are soft, so it needs no cap.
 		var r0 := cell * 0.26
 		var r1 := cell * 0.80

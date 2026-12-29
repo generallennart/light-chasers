@@ -98,7 +98,7 @@ static func rank_of(text: String) -> int:
 	if text.begins_with(TAKING) or text.begins_with("SHIP LOST") or text.contains(" SHOOTS AT YOU:") \
 			or text.begins_with("LOW HEALTH") or (text.contains(WRECK) and (text.begins_with("YOUR ") or text.ends_with(Hulk.OURS))):
 		return TAKE
-	if text.begins_with("BOARD") or text.begins_with("ALARM"):
+	if text.begins_with("BOARD") or text.begins_with("ALARM") or text == BayDrones.HEARD:
 		return BOARD
 	if text.begins_with("YOUR STATION IS ") or text.contains(" BROKEN") or FirstBreak.is_line(text) or text.begins_with("LAST ") or text.begins_with("EMERGENCY JUMP"):
 		return LOSS
@@ -117,7 +117,7 @@ static func rank_of(text: String) -> int:
 
 
 ## The orders of what you lost: they send you away from your seat.
-const AWAY := [", go there and hold {fix}", ", suit up or rebuild", ". Stand up ({man}), walk to it, hold {fix}"]
+const AWAY := [", go there and hold {fix}", ", suit up or rebuild", ". Stand up ({man}), walk to it, hold {fix}", StrangeWarn.ORDER]
 
 
 ## What a line says without the order in it. While NOW has a plate, that one's order is
@@ -159,7 +159,7 @@ static func _moved(old: String, new: String) -> bool:
 
 
 static func stay_of(rank: int, text := "") -> float:
-	return Watching.READ if text.begins_with("YOUR TEAM IS OUT") else BOARD_STAY if rank == BOARD else STAY
+	return Watching.READ if text.begins_with("YOUR TEAM IS OUT") else StrangeWarn.STAY if StrangeWarn.is_line(text) else BOARD_STAY if rank == BOARD else STAY
 
 
 ## Something of yours is hit or taken and can still be saved: these lines have the
@@ -232,12 +232,24 @@ func say(text: String, rank: int, t: float, fight: bool, blocked := false) -> bo
 		else:
 			waiting.append(e)
 		return false
+	# The count to a wind that eats ships has its whole time: only boarders, your own
+	# end and an alarm go before it.
+	if _count_keeps(e):
+		if rank == REPLY:
+			aside = {"text": text, "until": t + ASIDE_STAY}
+		else:
+			waiting.append(e)
+		return false
 	var in_line: bool = rank == NEWS and now.get("rank", -1) == NEWS and now.text != text and not text.begins_with(Roof.RAIDERS)   # one after another
 	if _later(e) or blocked or in_line or (rank == NEWS and core_of(now.get("text", "")) != "") or ((hush or tab or core_out or _yours_stands(text)) and rank == NEWS) or (rank == HINT and (hush or busy or alarm or fight or now.has("rest"))) or (fight and not _may_cut(e, t)):
 		waiting.append(e)
 		return false
 	_put(e, t)
 	return true
+
+
+func _count_keeps(e: Dictionary) -> bool:
+	return StrangeWarn.is_line(now.get("text", "")) and e.rank > BOARD and not StrangeWarn.is_line(e.text) and not is_alarm(e.text)
 
 
 ## What happened to you or your ship stands: small news comes after it, not over it.
@@ -271,8 +283,8 @@ func _put(e: Dictionary, t: float) -> void:
 		elif now.text.contains(SEEN) and core_of(e.text) != "":
 			aside = {"text": now.text, "until": t + ASIDE_STAY}
 		elif t - now.since < LEAST:
-			waiting.push_front({"text": now.text, "rank": now.rank, "t0": t, "left": stay_of(now.rank)})
-		elif now.rank <= BOARD and now.until - t > 0.5:
+			waiting.push_front({"text": now.text, "rank": now.rank, "t0": t, "left": stay_of(now.rank, now.text)})
+		elif (now.rank <= BOARD or StrangeWarn.is_line(now.text)) and now.until - t > 0.5:
 			waiting.push_front({"text": now.text, "rank": now.rank, "t0": t, "left": now.until - t})
 	now = {"text": e.text, "rank": e.rank, "since": t, "until": t + e.left}
 
@@ -370,7 +382,7 @@ func _step(t: float, fight: bool, blocked: bool) -> bool:
 		if now.get("rank", -1) == REPLY:
 			aside = {"text": now.text, "until": t + ASIDE_STAY}
 		elif not now.is_empty() and not was.begins_with(TAKING):   # the plate there says the same
-			waiting.push_front({"text": now.text, "rank": now.rank, "t0": t, "left": stay_of(now.rank)})
+			waiting.push_front({"text": now.text, "rank": now.rank, "t0": t, "left": stay_of(now.rank, now.text)})
 		now = {}
 		return was != ""
 	var best := -1
@@ -383,7 +395,7 @@ func _step(t: float, fight: bool, blocked: bool) -> bool:
 			best = i
 	if best >= 0 and waiting[best].rank == NEWS and now.get("rank", -1) == NEWS:
 		best = -1
-	if best >= 0 and (now.is_empty() or now.has("clock") or now.has("rest") or now.rank != ENDS and t - now.since >= LEAST):
+	if best >= 0 and (now.is_empty() or now.has("clock") or now.has("rest") or now.rank != ENDS and t - now.since >= LEAST and not _count_keeps(waiting[best])):
 		var e: Dictionary = waiting.pop_at(best)
 		_put(e, t)
 	return was != now.get("text", "")

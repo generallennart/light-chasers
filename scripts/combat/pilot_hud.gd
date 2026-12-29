@@ -588,7 +588,13 @@ func _keycaps(cx: float, y: float, items: Array, col: Color, big := false, like 
 			var n: Array = it.duplicate()
 			n[1] = _wrap2(str(it[1]))
 			wrapped.append(n)
-		var forms := [items, short, wrapped]
+		# Three keys at once (thrusters empty, a battery is ready, an enemy near) were too
+		# wide for that: every reason on two lines (29 Dec, it stood over your ship and its bar).
+		var tight := short.map(func(it: Array) -> Array:
+			var n: Array = it.duplicate()
+			n[1] = _wrap2(str(it[1]), ROW_TIGHT)
+			return n)
+		var forms := [items, short, wrapped, tight]
 		# Last: only what a key does now, without the words on what does not work yet.
 		var bare := wrapped.filter(func(it): return it[0] != "")
 		if not bare.is_empty() and bare.size() < wrapped.size():
@@ -623,7 +629,7 @@ func _keycaps(cx: float, y: float, items: Array, col: Color, big := false, like 
 			_row_last = []
 		if _row_last.size() == 3:
 			var lcx: float = float(_row_last[1])
-			for fi in mini(forms.size(), 3):   # (never held in the barest form: the words come back as soon as they fit)
+			for fi in 4:   # (never held in the barest form: the words come back as soon as they fit)
 				var lp: Array = _row_parts(forms[fi], fs)
 				var lsx: float = lcx + _tail(forms[fi], fs, forms[0].size()) - float(lp[1]) / 2.0
 				var lr := Rect2(lsx - 10.0, float(_row_last[2]), float(lp[1]) - 2.0, back.size.y)
@@ -673,10 +679,10 @@ func _keycaps(cx: float, y: float, items: Array, col: Color, big := false, like 
 			# No free place at all: still never cut by the ship bar (QA r11:
 			# "HOLD SHIFT" lost its left end). The narrowest form, pushed
 			# clear of the left panels.
-			var np: Array = _row_parts(wrapped, fs)
+			var np: Array = _row_parts(tight, fs)
 			var ntotal: float = np[1]
 			var nsx: float = clampf(cx - ntotal / 2.0, minf(left_end + 22.0, vw - 8.0 - ntotal), maxf(left_end + 22.0, vw - 8.0 - ntotal))
-			items = wrapped
+			items = tight
 			parts = np[0]
 			total = ntotal
 			x = nsx
@@ -776,6 +782,7 @@ func _draw_plate(key: String, x: float, y: float, fs: int) -> void:
 ## line (QA r18: "no boost: not while / a jump charges" wrapped):
 ## vision's words "no boost while jump charges" / "... while cruising" / "... while docked".
 const ROW_ONE_LINE := 30   # words shorter than this are never wrapped
+const ROW_TIGHT := 16      # and where nothing else fits
 static func no_boost_words(why: String) -> String:
 	if why.begins_with("not while "):
 		return "no boost while " + why.substr(10).trim_prefix("a ")
@@ -784,8 +791,8 @@ static func no_boost_words(why: String) -> String:
 
 ## Long words split onto two lines at the space nearest the middle,
 ## preferring a clause break (", " or ": ").
-func _wrap2(t: String) -> String:
-	if t.length() < ROW_ONE_LINE:
+func _wrap2(t: String, one_line := ROW_ONE_LINE) -> String:
+	if t.length() < one_line:
 		return t
 	var mid := t.length() / 2
 	var best := -1
@@ -846,6 +853,8 @@ static func dust_words(ship: Node, inside: bool) -> String:
 	if (ShipSystems.is_dust_note(ship.jump_note) and ship.cruise_state != 2) or shot_dust_stop:
 		if ClearWay.active:
 			return CLEAR_LONG.replace("dust", ClearWay.kind)
+		if ShipSystems.is_wind_note(ship.jump_note):
+			return "no cruise in the strange wind: raise a shield" if ship.jump_note == ShipSystems.WIND_IN else "cruise stopped: strange wind ahead, no shield up"
 		return "cruise stopped: dust ahead, grit hurts above %d m/s" % int(Phenomena.GRIT_SPEED)
 	return ""
 
@@ -1104,13 +1113,15 @@ func _draw_way_out(ship: Node, cx: float, y: float) -> void:
 
 ## A fight or not, never both on one screen (vision, 28 Dec): cruise is refused
 ## with a foe in sight, too, and for some seconds after a fight.
+const IN_FIGHT := " (no cruise in a fight)"
+const ENEMY_NEAR := " (no cruise: enemy near)"
 func _why_no_cruise(ship: Node) -> String:
 	var g = arena.get("galaxy")
 	if g == null:
 		return ""
 	if ShipSystems.in_fight(ship, arena, true):
-		return " (no cruise in a fight)"
-	return " (no cruise: enemy near)" if g.in_fight(ship) else " (cruise is back in a moment)"
+		return IN_FIGHT
+	return ENEMY_NEAR if g.in_fight(ship) else " (cruise is back in a moment)"
 
 
 func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
@@ -1162,11 +1173,15 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 		elif bwhy != "":
 			bwhy = no_boost_words(bwhy)
 		if bwhy == "":
-			whites.append([shift, "BOOSTING" if ship.boosting else "boost" + _why_no_cruise(ship)])
+			var why := _why_no_cruise(ship)
+			# Who holds it down reads too why it does not cruise (29 Dec); in a fight that is plain.
+			whites.append([shift, "BOOSTING" + (why if why == ENEMY_NEAR else "") if ship.boosting else "boost" + why])
 		else:
 			greys.append([shift, bwhy.substr(0, 52)])
-	elif ship.cruise_state in [1, 2] and ShipSystems.in_fight(ship, arena, true):
-		whites.append([shift, "CRUISING, enemy near: let go, then %s boosts" % Keybinds.label("cruise").to_upper()])
+	elif ship.cruise_state in [1, 2] and _why_no_cruise(ship) in [IN_FIGHT, ENEMY_NEAR]:
+		# The same question the speed asks (galaxy.in_fight, 1500 m): CRUISING stood
+		# there at 16 m/s with an enemy 950 m off (flown, 29 Dec).
+		whites.append([shift, "NO CRUISE, enemy near: let go, then %s boosts" % Keybinds.label("cruise").to_upper(), Clarity.AMBER])
 	elif dust_words(ship, _in_dust(ship)) != "":
 		greys.append([shift, dust_words(ship, _in_dust(ship))])
 	elif _edge_blocked(ship):
@@ -1285,13 +1300,13 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 				greys.append([space, "jump at a gate"])   # one short line (vision: status lines are one line)
 			elif not fighting and now - _space_flash >= 4.0 and arena.economy and (ship.forward_dry() or arena.economy.docked_base(ship) != null or arena.crew_line.size() > 1 and arena.crew_line[1][0] == "shop"):
 				pass   # at your own dock nobody flees, nor at an Exchange (vision, 24 Dec), and with dry thrusters one order stands; the key itself still answers
-			elif not fighting and now - _space_flash >= 4.0 and not Clarity.informed and not controller.in_lesson() and not controller._body_warn.harmed():
-				pass   # calm flight: with TAB, with the key, in a fight or where something hurts you (vision, 25 Dec)
+			elif not fighting and not Closing.about and now - _space_flash >= 4.0 and not Clarity.informed and not controller.in_lesson() and not controller._body_warn.harmed():
+				pass   # calm flight: with TAB, with the key, in a fight, from the word CLOSING on, or where something hurts you (vision, 25 Dec)
 			elif _ejump_why == "":
 				# Names where it goes: the system whose gate the nose points at.
 				var et: int = arena.galaxy.emergency_target(ship)
 				var where: String = (" to %s" % arena.galaxy.system(et).name) if et >= 0 else ""
-				whites.append(["HOLD " + space, "emergency jump%s %s" % [where, ShipSystems.emergency_words(ship, arena, fighting)]])
+				whites.append(["HOLD " + space, "emergency jump%s %s" % [where, ShipSystems.emergency_words(ship, arena, fighting or Closing.about)]])
 				if controller.first_break.key_bright(ship, arena, controller._plate_t):
 					bright_key = whites[-1][0]   # the first system broke: from now on leaving is worth a thought
 			else:

@@ -1316,6 +1316,29 @@ func _stations_check() -> void:
 	big.cloak = Cloak.OFF
 	var up: Array = state.call()
 	_check(up == [true, "laser_shell", snappedf(BattleStations.OPEN_HP / Outpost.VAULT_HP, 0.01)], "an enemy frigate in reach shuts the vault and loads the roof guns' shells (%s)" % [up])
+	# The shut lid stops what flies along over the vault, on its way to another part.
+	var over: Vector3 = op.cell_pos(vault) + VaultLid.BOX.get_center() + Vector3(0, 0.6, 0)
+	var skim := func(up_by: float) -> Array:
+		var from: Vector3 = op.global_transform * (over + Vector3(0, up_by, -4.3))
+		var to: Vector3 = op.global_transform * (over + Vector3(0, up_by, 40.0))
+		var m: int = op.raycast_module(from, to)
+		var vault0: float = op.hp[vault]
+		var hurt: Array = Gunnery.pierce_hit(op, m, from, (to - from).normalized(), Defs.WEAPONS.cannon_m, arena).map(func(h): return h[0]) if m == vault else []
+		op.hp[vault] = vault0
+		return [m == vault, hurt == [vault]]
+	_check(BattleStations.lid_since(self) == -BattleStations.LID_FALLS, "a guest, who has no note of the shutters, can look at a shut vault")
+	op.get_meta("battle").since = Defs.game_time() - 1.0
+	op.get_meta("battle").until = Defs.game_time() + 60.0
+	op.get_meta("battle").look = Defs.game_time() + 60.0
+	var falling: Array = skim.call(0.0)
+	op.get_meta("battle").since = Defs.game_time() - 3.0
+	var on_it: Array = skim.call(0.0)
+	var past: Array = skim.call(3.0)
+	op.get_meta("battle").until = -INF
+	var open: Array = skim.call(0.0)
+	_check(on_it == [true, true] and not past[0] and not open[0] and not falling[0], "a shot along the shut vault's lid bursts there and is a hit on the vault, 3 m higher, or with the lid open or still falling, it flies on (%s, %s, %s, %s)" % [on_it, past, open, falling])
+	op.get_meta("battle").until = Defs.game_time() + BattleStations.STAY
+	op.get_meta("battle").look = -1.0
 	var steps := range(BattleStations.SHELLS + 1).map(func(_k): return BattleStations.volley(op, gun, arena))
 	_check(steps.count(1.0) == BattleStations.SHELLS - 1 and steps[-1] == BattleStations.SLOW, "after its %d shells a roof gun fires the odd one only (%s)" % [BattleStations.SHELLS, steps])
 	big.global_position = op.global_position + Vector3(5000, 0, 0)
@@ -1764,6 +1787,8 @@ func _sun_sit() -> void:
 
 ## Stands in for the arena: only rocks where the test puts them.
 class RockField extends Node:
+	var find_bodies: Array = []
+	var rock_info: Array = []
 	var ships := {}
 	var person := false
 	func same_system(_a: Node, _b: Node) -> bool:

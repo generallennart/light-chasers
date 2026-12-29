@@ -43,6 +43,11 @@ static func up() -> bool:
 	return Engine.get_process_frames() - _page_frame <= 2
 
 
+## The page that covers the view, empty without one.
+static func page_now() -> Rect2:
+	return _page if up() else Rect2()
+
+
 ## The line stands: its place in the page's head is taken.
 static func on() -> bool:
 	return Engine.get_process_frames() - _on_frame <= 2
@@ -148,5 +153,6 @@ func _draw() -> void:
 	_on_frame = Engine.get_process_frames()
 	said = t
 	said_rect = r
+	Clarity.add_block(r)   # a ship's name at the edge stuck out from under it (29 Dec)
 	said_sign = w[3]
 	said_at = r.position.x + pad
