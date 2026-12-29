@@ -11354,3 +11354,31 @@ func scene_endpage() -> void:
 		await wait(0.7)
 		await shot("end_key_%s" % OS.get_keycode_string(k))
 		qa("endpage_key", {"key": OS.get_keycode_string(k), "buttons": _button_texts()})
+
+
+## --qa-scene=syncfull, two joined games: my Outpost gets more and more holes and
+## fires (STAGED, three of each every 4 s), as in a raid. Host and friend print what each
+## sees of it: where the two part, the state no longer arrives.
+func scene_syncfull() -> void:
+	if multiplayer.is_server():
+		while arena.crew.keys().filter(func(q): return q != 1 and BotBoard.person(arena.crew[q])).is_empty():
+			await get_tree().physics_frame
+	await wait(6.0)
+	var b = _base_of(0)
+	var t0 := now_s()
+	var k := 0
+	while now_s() - t0 < (48.0 if multiplayer.is_server() else 400.0):
+		if multiplayer.is_server():
+			for n in (12 if now_s() - t0 < 26.0 else 0):
+				k = (k + 37) % b.types.size()
+				if b.types[k] != "vault" and not "reactor" in b.types[k]:
+					b.set_module_hp.rpc(k, 0.0)
+					b.fires[b.cells[k]] = 1.0
+		await wait(4.0)
+		var big := []
+		for c in b.get_children():
+			if c is MultiplayerSynchronizer:
+				for q in c.replication_config.get_properties():
+					big.append([var_to_bytes(b.get(str(q).trim_prefix(".:"))).size(), str(q).trim_prefix(".:")])
+		big.sort_custom(func(x, y): return x[0] > y[0])
+		qa("syncfull", {"big": big.slice(0, 7), "sum": big.reduce(func(m, x): return m + x[0], 0), "broken": Array(b.hp).filter(func(h): return h <= 0.0).size(),"host": multiplayer.is_server(), "s": roundi(now_s()), "parts": b.types.size(), "room": (multiplayer as SceneMultiplayer).max_sync_packet_size, "fires": b.fires.size(), "holes": b.breaches.size(), "oxygen": str(b.oxygen).left(6)})
