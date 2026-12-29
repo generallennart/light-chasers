@@ -42,8 +42,8 @@ const PLANS := {
 	"shield": ["x.x", ".s.", "...", "...", "x.x", "x.x"],
 	"shield_l": ["x....x", ".s..s.", "......", "..xx..", "..xx..", "x....x"],
 	# Medium guns: barrel and breech in front, loading station behind.
-	"laser_m": ["xxx", "x.x", "...", "x.x", ".s.", "..."],
-	"cannon_m": ["xxx", "x.x", "...", "x.x", ".s.", "..."],
+	"laser_m": ["x.xx.x", "..xx..", "..xx..", "..xx..", ".s....", "......", "......", "......", "x....x"],
+	"cannon_m": ["x.xx....x", "..xx.....", "..xx.....", "..xx.....", ".s.......", ".........", ".........", ".........", "x.......x"],
 	"rocket_m": ["xxx", "x.x", "...", "x.x", ".s.", "..."],
 	"pd_l": ["xxx", "x.x", "...", "x.x", ".s.", "..."],
 	"laser_l": ["xx..xx", "x....x", "......", "..xx..", ".s..s.", "......"],
