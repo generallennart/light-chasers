@@ -45,6 +45,8 @@ func _ready() -> void:
 	if type != "all":
 		list = list.slice(0, 1)
 	for x in OS.get_cmdline_user_args():   # --cross-at=3600: the same trip that many seconds into a match
+		if x.begins_with("--cross-drop="):
+			drop = int(x.trim_prefix("--cross-drop="))
 		if x.begins_with("--cross-at="):
 			rules.arena._time += float(x.trim_prefix("--cross-at="))
 			await get_tree().create_timer(1.0).timeout
@@ -156,6 +158,9 @@ func _start(s: Dictionary, a: Vector3, b: Vector3, ship: String, up: float) -> D
 func _steer(s: Dictionary, b: Vector3, r: Dictionary) -> void:
 	if r.done or not is_instance_valid(r.me) or not r.me.alive:
 		return
+	if drop > 0 and r.has("chain") and (r.has("drop") or rules.galaxy.phenomena.chain_run(r.me) >= drop):
+		_let_go(s, r)
+		return
 	var goal: Vector3 = s.offset + b
 	if r.has("chain"):
 		var tails: Array = s.features.filter(func(f): return f.kind == "world_tail")
@@ -197,11 +202,27 @@ func _steer(s: Dictionary, b: Vector3, r: Dictionary) -> void:
 		"cruise": (-r.me.global_basis.z).dot(to.normalized()) > (0.2 if s.features.any(func(f): return f.has("split") or f.has("trio")) or r.has("chain") else 0.6)})   # (into a gorge, along a chain and through an ore belt's opening a pilot holds SHIFT through the turns)
 
 
+## --cross-drop=N: after the Nth sling the hand lets SHIFT go, W held and the
+## mouse still, for 40 s (vision 29 Dec: that costs time, never the ship).
+var drop := 0
+func _let_go(s: Dictionary, r: Dictionary) -> void:
+	var t := float(Engine.get_physics_frames()) * get_physics_process_delta_time()
+	if not r.has("drop"):
+		r.merge({"drop": t, "still": -r.me.global_basis.z, "near": INF, "v0": r.me.velocity.length()})
+	var now: float = rules.galaxy.phenomena.clock()
+	for p in s.planets:
+		r.near = minf(r.near, (r.me.global_position - s.offset).distance_to(GalaxyGen.planet_pos(p, now)) - float(p[1]))
+	r.me.set_meta("dev_helm", {"pilot": 1, "lock": false, "heading": r.still, "move": Vector3(0, 0, -1), "volley": 0, "cruise": false})
+	if t - float(r.drop) > 40.0:
+		r.done = true
+		print("CROSS DROP %s seed %d %s%s: let go after sling %d at %.0f m/s; 40 s later %.0f m/s, never nearer to a world than %.1f km, hull %.0f%%" % ["ok  " if rules._hp_sum(r.me) >= r.hp * 0.99 else "OVER", int(rules.galaxy.data.seed), r.who, " back" if r.back else "", drop, r.v0, r.me.velocity.length(), r.near / 1000.0, 100.0 * rules._hp_sum(r.me) / r.hp])
+
+
 ## What a person does with it (--cross-hand): sees where to go HAND_LATE s late,
 ## moves the mouse there no faster than HAND_TURN, a few degrees off, and looks
 ## again twice a second.
-const HAND_LATE := 0.3
-const HAND_TURN := 1.6      # rad/s
+var HAND_LATE := float(OS.get_environment("HAND_LATE")) if OS.has_environment("HAND_LATE") else 0.3   # (1.0: somebody new to it)
+var HAND_TURN := float(OS.get_environment("HAND_TURN")) if OS.has_environment("HAND_TURN") else 1.6    # rad/s
 const HAND_OFF := 2.0       # degrees
 const HAND_MOST := 0.75     # of the straight way (vision, 28 Dec)
 var hand := "--cross-hand" in OS.get_cmdline_user_args()

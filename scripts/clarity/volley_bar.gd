@@ -110,6 +110,7 @@ var tiles_now := {}   # guard: gun -> what its tile says
 var note_rect := Rect2()   # guard: the plate of the line under it
 var note_now := ""   # guard: what it says
 var caps_now := {}   # guard: your own guns under a grey cap
+var cut_now := {}   # guard: gun -> a name its tile has no room for
 var capped := {}   # guard: the seats whose guns pass the target by
 var my_seat := ""
 const CAP := Color(0.62, 0.64, 0.7)   # on a gun that cannot bear
@@ -587,7 +588,8 @@ func _draw() -> void:
 		# Name fitted to the room left by the X / NO ARC marks: long form,
 		# then the plain name, then the family ("LASER"), never cut mid-word.
 		var room := r.size.x - 12.0 - (28.0 if not alive else 0.0)
-		if (why.has(g) or short.has(g) and not far) and alive and on and not (dry.has(g) and out_of_battery):
+		var marked: bool = (why.has(g) or short.has(g) and not far) and alive and on and not (dry.has(g) and out_of_battery)
+		if marked:
 			room -= _font.get_string_size("TOO FAR" if not why.has(g) else "NO ARC", HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 10.0
 		# The whole array is one weapon to its gunner, not its aperture.
 		var full_nm: String = "BEAM ARRAY" if ship.types[g] == "aperture" else Clarity.part_name(ship.types[g]).to_upper()
@@ -614,7 +616,7 @@ func _draw() -> void:
 			lows.erase(g)
 		# The mark's room is kept free also while it does not stand: a gun wears one
 		# name in both states (vision, 28 Dec: GRAPPLE HOOK, then HOOK).
-		if tail == "" and alive and on and not why.has(g):
+		if tail == "" and alive and on and not why.has(g) and not marked:   # (taken off already: HOOK read HO, 28 Dec)
 			room -= _font.get_string_size("NO ARC", HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 10.0
 		if tail == "" and not signs and not why.has(g):
 			room -= FabGear.draw_tile(self, _font, r, ship, g, Color(0.04, 0.05, 0.08) if on and c >= 1.0 and _calm_a < 0.5 else Color.WHITE)
@@ -623,6 +625,10 @@ func _draw() -> void:
 			if _font.get_string_size(cand, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x <= room:
 				break
 		tiles_now[g] = nm
+		if _font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x > room:
+			cut_now[g] = nm
+		else:
+			cut_now.erase(g)
 		# The name reads at every charge level (vision r13: "CHEAP CANN" on
 		# the fill, "ON" dark on dark): dark on the full pale tile, else
 		# white with a dark edge that holds on the fill and on the empty part.

@@ -142,7 +142,7 @@ func _draw() -> void:
 		if why == "slow":
 			_label(font, p, "TOO SLOW TO FOLLOW A SHIP THIS SMALL", BAD)
 			return
-		_label(font, p, ("OUT OF ARC" if why == "arc" else "BLOCKED BY OUR HULL") + ((": " + aim_word) if aim_word != "" else "") + "   or the pilot " + turn, BAD)
+		_label(font, p, ("OUT OF ARC" if why == "arc" else "BLOCKED BY OUR HULL") + ((": " + aim_word) if aim_word != "" else "") + ("" if ship.design.get("base", false) else "   or the pilot " + turn), BAD)   # a base turns for nobody
 		if why == "arc" and not cam.is_position_behind(from + face * reach):
 			# Arrow from the X back toward the middle of the cone.
 			var c := cam.unproject_position(from + face * reach)

@@ -192,7 +192,7 @@ func _draw() -> void:
 	var font := ThemeDB.fallback_font
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE * _scale)
 	draw_rect(Rect2(Vector2.ZERO, _base), Color(0.02, 0.03, 0.06, 0.78))
-	var title_col := Clarity.TARGET if show_target else (Clarity.glow(_ship.team) if _ship != null else Color("4fc3f7"))
+	var title_col := Clarity.TARGET if show_target else (Clarity.ink(Clarity.glow(_ship.team)) if _ship != null else Color("4fc3f7"))
 	var title: String = (Clarity.target_word(_ship) + "  " + Sides.titled(_ship)) if show_target else "YOUR SHIP  " + _ship.display_name()
 	# Boarding (capture review r1): the ship you walk is someone else's until
 	# it is taken. Say whose (clarity's words), in their colour, with a

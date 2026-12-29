@@ -96,6 +96,10 @@ func _run() -> void:
 	_at[_me] = _me.global_position + Vector3(0, 700, 0)
 	await _wait(0.5)
 	var dir := ODD.normalized()
+	if "--wreck-part=low" in OS.get_cmdline_user_args():
+		await _low()
+		_end()
+		return
 	if "--wreck-part=hatch" in OS.get_cmdline_user_args():
 		await _hatch()
 		_end()
@@ -172,6 +176,7 @@ func _run() -> void:
 	_at.erase(foe)
 	foe.queue_free()
 	await _silent()
+	await _low()
 	await _hatch()
 	_end()
 
@@ -201,6 +206,23 @@ func _silent() -> void:
 	await _wait(1.0)
 	_check(not str(Clarity.target_text).contains("WRECK"), "the locked silent post reads '%s'" % Clarity.target_text)
 	await _shot("silent-locked")
+
+
+## Low in the picture, between the ship bar, your own ship and the key rows, a
+## wreck keeps at least its clock (film, 28 Dec: a bracket and not a word).
+func _low() -> void:
+	arena.lock_target(_me.ship_id, 0)
+	var w := _wreck(200.0, ODD.normalized())
+	await _wait(1.0)
+	var split: Control = ctl._split
+	for at: Vector2 in [Vector2(440, 535), Vector2(430, 500), Vector2(480, 470), Vector2(840, 540), Vector2(800, 480)]:
+		w.wreck = 50.0
+		_at[w] = split._cams[0].project_position(at, 120.0)
+		await _wait(0.5)
+		var said: Array = split.names_said.get(w.ship_id, ["", Rect2(), 0])
+		_check(str(said[0]).contains("blows in") and Engine.get_process_frames() - int(said[2]) <= 2, "a wreck low in the picture at %s reads '%s'" % [at, said[0]])
+		await _shot("low_%d_%d" % [at.x, at.y])
+	w.queue_free()
 
 
 ## Outside in a suit: a place's name just behind your hatch keeps off its words.
