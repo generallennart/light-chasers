@@ -18,6 +18,7 @@ const HAND := true                # a person at a roof gun: see by_hand
 const HAND_REACH := 640.0         # m: a small ship further off than this dodges even a person's shells
 const HAND_FAR := HAND_REACH / 0.98   # where that ends: the weapon bar counts a gun as reaching from 0.98 of it (VolleyBar.EDGE), so all say 640
 const FAR_SCATTER := 0.006         # rad each way past HAND_REACH: the shells find the ship, seldom the part. 0.03, 0.012: a frigate at 690 m went unhurt; 0: it lost every gun on its way in
+const SMALL_SCATTER := 0.03       # rad each way at a small ship: see no_part
 const OPEN_HP := 3.0              # the vault's multiplier with the shutters open (Outpost.VAULT_HP with them shut)
 
 
@@ -108,10 +109,19 @@ static func _big_near(base: Node, arena: Node) -> bool:
 static func scatter(base: Node, i: int, arena: Node) -> float:
 	if not is_roof(base, i):
 		return 0.0
+	if no_part(base, base.enemy_target()):
+		return SMALL_SCATTER
 	for s in arena.ships.values():
 		if s.alive and s.team != base.team and arena.same_space(base, s) and s.global_position.distance_to(base.global_position) <= HAND_FAR:
 			return 0.0
 	return FAR_SCATTER
+
+
+## An Outpost's guns hit a small ship, never a chosen part of it. A Ranger has three
+## guns and each dies from one volley: once somebody at home marked them, three
+## Rangers had none left after 45 s, whoever fired (specs/small-ship-marks-plan.md).
+static func no_part(base: Node, target: Node) -> bool:
+	return target != null and has(base) and not target.design.get("base", false) and not str(target.design.get("class", "")) in Defs.WEAPONS[GUN].tracks
 
 
 ## A volley of part i leaves: how many charges until the next one.
