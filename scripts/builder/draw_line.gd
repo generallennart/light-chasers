@@ -5,10 +5,13 @@ extends Node
 ## The one whose drawing it is (the owner) keeps the table: steps go in there one
 ## after the other and the answer goes to everybody, so all end with the same
 ## ship. The host only passes on who draws what in which team, and lays no skin.
-## Not switched on: no button leads here yet.
+## Nothing is laid out while nobody has joined: drawing alone costs nothing.
+## What it looks like: DrawAlong, which also holds the switch.
 ##   of(arena).offer(builder)     my drawing can be joined
 ##   of(arena).join(owner, builder)
 ##   of(arena).leave()            I go on alone with what is on my grid
+##   of(arena).go_alone()         the button: the same, and nobody joins again
+##   opened(builder), closed()    the builder over the match comes and goes
 
 signal changed                      # who draws, who is in
 signal told(text: String)
@@ -32,6 +35,17 @@ var _wait_whole := false
 var _sum_t := 0.0
 var _all := {}                      # host: owner -> [name, peers, team]
 var _lag: Array = []                # dev: [when, call]
+var hands := {}                     # peer -> [ms, cell or null, deck, part or "", turn]
+var flashes: Array = []             # [until ms, peer, anchor, size, stands (false = taken out)]
+var _mine := {}                     # anchors of what I set at this table
+var _hand_sent: Array = []
+var _hand_t := 0.0
+var _shut := false                  # "Alone" was pressed: not offered until the builder opens anew
+var _said_name := ""
+var _spread_t := 0.0
+
+const HAND_EVERY := 0.1             # s
+const HAND_GONE := 4000             # ms without word: the hand is off the grid
 
 
 static func of(a: Node) -> DrawLine:
@@ -65,9 +79,29 @@ func offer(b: Node) -> void:
 	builder = b
 	owner_id = me()
 	members = [me()]
-	_begin(DrawSteps.copy(_five()), 0)
-	_table = DrawSteps.Table.new(_desk.truth, _settle)
 	_tell_host()
+
+
+## The builder over the match opens: my drawing can be joined from now on.
+func opened(b: Node) -> void:
+	builder = b
+	_shut = false
+	if owner_id == 0:
+		offer(b)
+
+
+## It closes, by me or by an attack. My own table stays while others are at it;
+## at another's I have gone, with my copy.
+func closed() -> void:
+	if owner_id == me() and members.size() > 1:
+		return
+	leave()
+
+
+func go_alone() -> void:
+	_shut = true
+	leave()
+	told.emit("You draw alone now. The ship on your grid is yours.")
 
 
 func join(from: int, b: Node) -> void:
@@ -83,6 +117,7 @@ func join(from: int, b: Node) -> void:
 func leave() -> void:
 	if owner_id == 0:
 		return
+	_wipe()
 	if owner_id == me():
 		for p in members:
 			if p != me():
@@ -97,12 +132,25 @@ func leave() -> void:
 
 
 func _alone() -> void:
+	_wipe()
 	owner_id = 0
 	members = []
 	_desk = null
 	_table = null
 	_wait_whole = false
 	changed.emit()
+
+
+func _wipe() -> void:
+	hands.clear()
+	flashes.clear()
+	_mine.clear()
+	_hand_sent = []
+
+
+## Is my builder on the screen?
+func _shown() -> bool:
+	return is_instance_valid(builder) and builder.in_match != null and builder.in_match.is_open
 
 
 func _begin(d: Array, seq: int) -> void:
@@ -140,9 +188,21 @@ func _settle(d: Array) -> void:
 func _process(delta: float) -> void:
 	while not _lag.is_empty() and Time.get_ticks_msec() >= _lag[0][0]:
 		(_lag.pop_front()[1] as Callable).call()
-	if owner_id == 0 or _desk == null or not is_instance_valid(builder):
+	if not _all.is_empty():   # whoever came into the match since
+		_spread_t += delta
+		if _spread_t > SUM_EVERY:
+			_spread_t = 0.0
+			_spread()
+	if owner_id == 0 or not is_instance_valid(builder):
+		return
+	if owner_id == me() and builder.design_name != _said_name:
+		_tell_host()
+	if _desk == null:
 		return
 	_flush()
+	if owner_id == 0 or _desk == null:   # another ship on my grid: I have left
+		return
+	_show_hand(delta)
 	for p in members:
 		_name(p)
 	_sum_t += delta
@@ -167,9 +227,11 @@ func _flush() -> void:
 			_desk = DrawSteps.Desk.new(me(), _table.d, 0, _settle)
 			for p in members:
 				if p != me():
-					_whole(p)
+					_whole(p, true)
+			_mine.clear()
 		else:
 			leave()
+			told.emit("You draw alone now. The ship on your grid is yours.")
 		return
 	_send(_desk.changed(_desk.view, _five(), "", builder._acts))
 
@@ -214,14 +276,18 @@ func _answer(r: Dictionary) -> void:
 		_hear(r)
 
 
-func _whole(to: int) -> void:
-	_say.rpc_id(to, "whole", [DrawSteps.copy(_table.d), _table.seq, builder.design_name, members])
+## anew = another ship than before: it comes with its paint and its origin.
+func _whole(to: int, anew := false) -> void:
+	_say.rpc_id(to, "whole", [DrawSteps.copy(_table.d), _table.seq, builder.design_name, members, DesignLib.to_code(builder._design()) if anew else ""])
 
 
 func _hear(r: Dictionary) -> void:
 	if _desk == null:
 		return
 	_flush()   # what I did in this very frame counts as done before
+	if _desk == null:
+		return
+	_mark(r)
 	var no := _desk.hear(r)
 	if _desk.lost:
 		if not _wait_whole:
@@ -230,8 +296,68 @@ func _hear(r: Dictionary) -> void:
 		return
 	if not no.is_empty():
 		var part = no.get("part")
-		told.emit("%s was first here%s." % [_name(owner_id) if members.size() < 3 or r.by != me() else "Somebody", ": " + builder._pname(part[0]) if part != null else ""])
+		var first := members.filter(func(p): return p != me())
+		told.emit("%s was first here%s." % [_name(first[0]) if first.size() == 1 else "Somebody", ": " + builder._pname(part[0]) if part != null else ""])
 	_show()
+
+
+## What a step of another did, for one second on the grid; and a word when they
+## took out a part of mine.
+func _mark(r: Dictionary) -> void:
+	if not r.ok:
+		return
+	var out := []
+	for p: Vector3i in r.done[DrawSteps.CELLS]:
+		var was = r.done[DrawSteps.CELLS][p][0]
+		var now = r.done[DrawSteps.CELLS][p][1]
+		if r.by == me():
+			if now != null:
+				_mine[p] = true
+			else:
+				_mine.erase(p)
+			continue
+		var e: Array = was if now == null else now
+		if was != null and _mine.erase(p) and (now == null or now[0] != was[0]):
+			out.append("corridor" if was[0] == "hull" else builder._pname(was[0]))
+		flashes.append([Time.get_ticks_msec() + int(DrawAlong.FLASH * 1000.0), r.by, p, DesignLib.footprint(e[0], e[3]), now != null])
+	if not out.is_empty():
+		told.emit("%s took out your %s%s." % [_name(r.by), out[0], "" if out.size() == 1 else " and %d more" % (out.size() - 1)])
+
+
+# --- The hands --------------------------------------------------------------------
+
+func _show_hand(delta: float) -> void:
+	_hand_t += delta
+	if _hand_t < HAND_EVERY:
+		return
+	_hand_t = 0.0
+	var now := Time.get_ticks_msec()
+	flashes = flashes.filter(func(f): return f[0] > now)
+	for p in hands.keys():
+		if now - hands[p][0] > HAND_GONE or not p in members:
+			hands.erase(p)
+			builder._ed_dirty = true
+	if not flashes.is_empty():
+		builder._ed_dirty = true
+	var h := [null, builder.layer, "", 0]
+	if _shown() and builder._hover_ok and builder.view_axis == 0:
+		h = [builder._hover, builder.layer, "" if builder._hand_empty or builder.door_mode else builder.tool, builder.rot]
+	if h == _hand_sent and Engine.get_process_frames() % 20 != 0:
+		return
+	_hand_sent = h
+	for p in members:
+		if p != me() and p in multiplayer.get_peers():
+			_hand.rpc_id(p, h)
+
+
+@rpc("any_peer", "unreliable_ordered")
+func _hand(h: Array) -> void:
+	var from := multiplayer.get_remote_sender_id()
+	if not from in members or not is_instance_valid(builder) or h.size() != 4 or not (h[0] == null or h[0] is Vector3i) \
+			or not (h[2] is String) or h[2] != "" and not Defs.MODULES.has(h[2]):
+		return
+	hands[from] = [Time.get_ticks_msec(), h[0], int(h[1]), h[2], int(h[3])]
+	builder._ed_dirty = true
 
 
 var _names := {}   # as long as we draw: whoever is gone is no longer in the list
@@ -251,7 +377,7 @@ func _ask(what: String, a: Array) -> void:
 
 
 func _asked(from: int, what: String, a: Array) -> void:
-	if owner_id != me() or _table == null or _team(from) != _team(me()):
+	if owner_id != me() or _team(from) != _team(me()) or (_table == null and what != "join"):
 		if what in ["join", "step", "whole"]:
 			_say.rpc_id(from, "end", [])
 		return
@@ -261,9 +387,13 @@ func _asked(from: int, what: String, a: Array) -> void:
 				if members.size() >= MOST:
 					_say.rpc_id(from, "end", [])
 					return
+				if _table == null:   # the first to join: only now is a table laid
+					_begin(DrawSteps.copy(_five()), 0)
+					_table = DrawSteps.Table.new(_desk.truth, _settle)
 				_flush()
 				members.append(from)
-			_whole(from)
+				told.emit("%s draws along on your ship." % _name(from))
+			_whole(from, true)
 			_say_who()
 		"whole":
 			if from in members:
@@ -279,7 +409,15 @@ func _asked(from: int, what: String, a: Array) -> void:
 func _drop(peer: int) -> void:
 	if peer in members and owner_id == me() and peer != me():
 		members.erase(peer)
+		hands.erase(peer)
 		_say_who()
+		if members.size() == 1:
+			told.emit("%s has gone. You draw alone now." % _name(peer))
+			_desk = null
+			_table = null
+			_wipe()
+			if not _shown() and builder.in_match != null and DrawAlong.on():
+				leave()
 
 
 func _say_who() -> void:
@@ -303,7 +441,13 @@ func _said(from: int, what: String, a: Array) -> void:
 	match what:
 		"whole":
 			members = a[3]
-			if builder.design_name != a[2] or _desk == null:
+			if a[4] != "":
+				var got := DesignLib.read_code(a[4])
+				if got[1] == "":
+					builder.take_ship(got[0])
+				hands.clear()
+				_mine.clear()
+			if builder.design_name != a[2]:
 				builder.design_name = a[2]
 				if builder._name_edit:
 					builder._name_edit.text = a[2]
@@ -346,6 +490,7 @@ func _gone(peer: int) -> void:
 # --- Who draws what: the host tells the team -----------------------------------
 
 func _tell_host() -> void:
+	_said_name = builder.design_name
 	_drawing.rpc_id(1, builder.design_name if owner_id == me() else "", members)
 
 
@@ -371,7 +516,20 @@ func _spread() -> void:
 		_list.rpc_id(p, mine)
 
 
+## [owner, name of the ship, names of all who draw it] for the yard's page: what
+## I could join, never my own nor one that is full.
+func to_join() -> Array:
+	var out := []
+	for o in drawings:
+		var who: Array = drawings[o][1]
+		if o != me() and not me() in who and who.size() < MOST and o in multiplayer.get_peers():
+			out.append([o, drawings[o][0], who.map(func(p): return _name(p))])
+	return out
+
+
 @rpc("authority", "call_local", "reliable")
 func _list(mine: Dictionary) -> void:
+	if mine == drawings:
+		return
 	drawings = mine
 	changed.emit()

@@ -1200,6 +1200,32 @@ func take_shared(d: Array) -> void:
 	_rebuild()
 
 
+## Another's ship comes onto my grid: name, paint and all. Mine only once saved.
+func take_ship(d: Dictionary) -> void:
+	_parts_mode()
+	_mid_swap = false
+	_last_put = null
+	_apply_design(d)
+	_undo.clear()
+	_redo.clear()
+	_focus()
+	_place_camera(true)
+	_unsaved_pick()
+	_rebuild()
+
+
+## The list goes back to the ship that is still on the grid.
+func pick_back() -> void:
+	var i := DesignLib.names().find(design_name)
+	if i >= 0:
+		_load_pick.selected = i
+	else:
+		_unsaved_pick()
+
+
+var draw_along := DrawAlong.new(self)
+
+
 func _shared_line() -> DrawLine:
 	var l: DrawLine = in_match.arena.get_node_or_null("DrawLine") if in_match != null else null
 	return l if l != null and l.shared() and l.builder == self else null
@@ -3109,6 +3135,8 @@ func _draw_side() -> void:
 	if _hover_ok and _hover.z >= g.z0 and _hover.z <= g.z1:
 		var x: float = g.left + (_hover.z - g.z0 + 0.5) * g.cw
 		sd.draw_line(Vector2(x, g.top - 2), Vector2(x, g.top + g.rows * _side_row), Color(1, 1, 1, 0.8), 1.5)
+	if _shared_line():
+		draw_along.draw_side(sd, _shared_line(), g, _side_row)
 	# Up / down buttons at the right.
 	var bx := sd.size.x - 34.0
 	for i in 2:
@@ -4083,6 +4111,7 @@ func _build_ui() -> void:
 	_name_edit.add_theme_font_size_override("font_size", 20)
 	_name_edit.text_changed.connect(func(t): _do_op({"op": "name", "name": t}); _place_decals(); _refresh_info())
 	rbox.add_child(_name_edit)
+	draw_along.build_row(rbox)
 	var crow := HBoxContainer.new()
 	rbox.add_child(crow)
 	_class_badge = Label.new()
@@ -5671,6 +5700,8 @@ func _draw_editor_now() -> void:
 		ed.draw_rect(rr, OK_COLOR if _ed_drag == 4 else BAD_COLOR, false, 2.0)
 	if not _hover_fine:
 		fit_spots.draw(ed)
+	if _shared_line():
+		draw_along.draw(ed, _shared_line())
 	_draw_front_plate()
 	var way := _bay_gate()
 	if not way.is_empty():
@@ -6876,7 +6907,11 @@ func _mark_saved() -> void:
 
 
 ## Runs `then` now when nothing would be lost, else asks first.
-func _ask_unsaved(what: String, then: Callable) -> void:
+func _ask_unsaved(what: String, then: Callable, asked := false) -> void:
+	var line := _shared_line()
+	if line != null and line.owner_id == line.me() and not asked:
+		draw_along.ask(line, what, _ask_unsaved.bind(what, then, true))
+		return
 	if not _is_unsaved():
 		then.call()
 		return
@@ -6904,11 +6939,7 @@ func _unsaved_answer(a: String) -> void:
 		return
 	if a == "cancel" or (a == "save" and not _save()):
 		# The list goes back to the ship you are still building.
-		var i := DesignLib.names().find(design_name)
-		if i >= 0:
-			_load_pick.selected = i
-		else:
-			_unsaved_pick()
+		pick_back()
 		if a == "cancel":
 			_say("Still building %s." % design_name)
 		return
@@ -7274,6 +7305,14 @@ func match_change(n: String) -> void:
 	_ask_unsaved("Change %s" % n, func():
 		_load(n)
 		_empty_hand())
+
+
+## DRAW ALONG in the yard: a teammate's ship onto my grid, mine is asked for first.
+func match_join(owner_id: int) -> void:
+	var line := DrawLine.of(in_match.arena)
+	_ask_unsaved("Draw along with %s" % line._name(owner_id), func():
+		line.leave()
+		line.join(owner_id, self))
 
 
 ## PRINT over a match: save, then order it from your own base's yard.
