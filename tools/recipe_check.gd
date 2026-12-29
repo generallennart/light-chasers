@@ -8,11 +8,19 @@ const Lib := preload("res://scripts/galaxy/galaxy_lib.gd")
 
 
 ## Everything a system holds, except what follows from its neighbours.
-func _print_of(s: Dictionary) -> int:
+func _print_of(s: Dictionary, but := []) -> int:
 	var c := s.duplicate()
-	for k in ["info", "home_boost", "home_spares", "home_scout"]:
+	for k in ["info", "home_boost", "home_spares", "home_scout"] + but:
 		c.erase(k)
 	return hash(var_to_str(c))
+
+
+## The system with the galaxy's one best landing site (LandingSites._best), -1 without.
+func _best_site(g: Dictionary) -> int:
+	for s in g.systems:
+		if s.get("sites", []).any(func(si): return si.best):
+			return int(s.id)
+	return -1
 
 
 ## The rolled and hand-made worlds. A landing site's own world comes after them:
@@ -183,6 +191,11 @@ func _hands() -> int:
 	return bad
 
 
+## What a galaxy has once, in the system that suits best.
+func _shared(s: Dictionary) -> Array:
+	return [s.get("sites", []).map(func(q): return q.get("best", false)), var_to_str(s.get("rock_site")), s.features.filter(func(f): return str(f.kind) == "giant_asteroid").size()]
+
+
 func _init() -> void:
 	if OS.has_environment("RECIPE_CODE"):   # only a code (tools/galaxy_lan.sh)
 		print("CODE ", Lib.to_code(Gen.to_recipe(Gen.generate(int(OS.get_environment("GEN_FROM")), {"systems": 4}, 6), "LAN test")))
@@ -227,14 +240,20 @@ func _init() -> void:
 			var g3 := Gen.generate(1, {"recipe": rec}, 2)
 			if g3.systems[pick].type == g.systems[pick].type or g3.systems[pick].name != "Edited":
 				print("FAIL seed %d the edited system did not change" % seed); fails += 1
+			var tops := [_best_site(g), _best_site(g3)]
 			for s in g.systems:
+				# The one best landing site may move too, and its rich field stands beside it.
+				var but: Array = ["sites", "rock_site", "pockets", "rocks"] if tops[0] != tops[1] and int(s.id) in tops else []
 				# (The promised rare source moves when the change brings or takes one.)
 				if int(s.id) in [int(g.get("rare_put", -1)), int(g3.get("rare_put", -1))] and g.get("rare_put", -1) != g3.get("rare_put", -1):
 					continue
-				if int(s.id) != pick and g.wormholes.is_empty() and g3.cool.size() + int(pick in g.cool) >= g.cool.size() and not (g.cool == [pick]) and _print_of(s) != _print_of(g3.systems[int(s.id)]):
+				# (So do the one best landing site and the giant asteroid.)
+				if _shared(s) != _shared(g3.systems[int(s.id)]):
+					continue
+				if int(s.id) != pick and g.wormholes.is_empty() and g3.cool.size() + int(pick in g.cool) >= g.cool.size() and not (g.cool == [pick]) and _print_of(s, but) != _print_of(g3.systems[int(s.id)], but):
 					fails += 1
 					for k in s:
-						if var_to_str(s[k]) != var_to_str(g3.systems[int(s.id)].get(k)) and not k in ["info"]:
+						if var_to_str(s[k]) != var_to_str(g3.systems[int(s.id)].get(k)) and not k in ["info"] + but:
 							print("FAIL seed %d editing system %d changed %s of %s" % [seed, pick, k, s.name])
 		print("RECIPE seed %d: %d systems, %d bytes, %s" % [seed, g.systems.size(), text.length(), "same" if same else "DIFFERS"])
 	fails += _refuses() + _edits() + _hands()

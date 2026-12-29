@@ -62,6 +62,8 @@ static func in_arc(s: Node, i: int, dir: Vector3) -> bool:
 	if arc >= 180.0:
 		return true
 	var f := gun_dir(s, i)
+	if f.y < -0.5:   # hung under the belly
+		arc = float(Defs.WEAPONS.get(Defs.MODULES[s.types[i]].get("weapon", ""), {}).get("arc_down", arc))
 	var local: Vector3 = s.global_basis.inverse() * dir
 	if absf(f.y) < 0.5:
 		local.y *= Defs.ARC_VERTICAL
@@ -248,7 +250,7 @@ static func shot_dir(s: Node, i: int, dir: Vector3, keep := 0.0) -> Vector3:
 	var w := weapon_of(s, i)
 	if w.is_empty() or not w.has("speed") or arena == null:
 		return dir
-	return s._assist(dir, s.global_transform * s.cell_pos(i), w, (Defs.HELM_AIM_ASSIST if s.seat_of[i] == "helm" else Defs.AIM_ASSIST) - keep, arena)
+	return s._assist(dir, s.global_transform * s.cell_pos(i), w, (Defs.HELM_AIM_ASSIST if s.seat_of[i] == "helm" else Defs.AIM_ASSIST) - keep, arena, "", s.person_aims(s.seat_of[i], arena))
 
 
 ## All of it for one gun at its seat's aim: it stands, reaches t, bears and is on it.

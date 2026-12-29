@@ -44,6 +44,9 @@ func arena() -> Node:
 
 var _stud_mats := {}     # material -> its look and shape, one for all rocks
 var _stud_meshes := {}
+var _faces := {}        # a rock's mesh -> its faces, to stand the ore on
+const CLUMPS := 5       # on a common rock
+const CLUMP := 4        # pieces in each
 
 
 ## Rocks get a material look: Ferrite rocks carry little square studs, ice
@@ -77,28 +80,69 @@ func _dress_rocks() -> void:
 		var rare: bool = Items.is_rare(m)
 		var size := clampf(r * 0.22, 0.8, 3.0) / unit   # in the rock's own space
 		var at: Array[Transform3D] = []
-		for k in (12 if rare else 6):
-			var dir := Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1)).normalized()
-			var spot: Vector3 = skin * dir * 0.9
-			if rare:
+		if rare:
+			for k in 12:
+				var dir := Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1)).normalized()
+				var spot: Vector3 = skin * dir * 0.9
 				var stand := Basis(Quaternion(Vector3.UP, spot.normalized()))
 				at.append(Transform3D(stand * Basis.from_scale(Vector3(size * 0.8, size * rng.randf_range(2.2, 4.0), size * 0.8)), spot))
-			else:
-				var turn := Basis.from_euler(Vector3(rng.randf() * TAU, rng.randf() * TAU, 0))
-				at.append(Transform3D(turn * Basis.from_scale(Vector3.ONE * size), spot))
+		else:
+			# Ore grows out of the stone in clumps: a big one half sunk in, small
+			# ones leaning out round its foot, the bare stone between them.
+			for k in CLUMPS:
+				var dir := Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1)).normalized()
+				var foot := _ground(body, skin, dir)
+				var up := foot.basis.y
+				var turn := rng.randf() * TAU
+				for q in CLUMP:
+					var a := turn + TAU * q / (CLUMP - 1) + rng.randf_range(-0.4, 0.4)
+					var out := (foot.basis.x * cos(a) + foot.basis.z * sin(a)) * (0.0 if q == 0 else 1.0)
+					var big := size * (1.2 if q == 0 else rng.randf_range(0.45, 0.8))
+					var lean := (up + out * rng.randf_range(0.3, 0.7)).normalized()
+					var stand := Basis(Quaternion(Vector3.UP, lean)) * Basis(Vector3.UP, rng.randf() * TAU)
+					var tall := 1.25 if q == 0 else 1.0
+					at.append(Transform3D(stand * Basis.from_scale(Vector3(big, big * tall, big)), foot.origin + out * size * 1.15 + lean * big * 0.05))
 		rock.add_child(_studs(m, at, size * unit * (4.0 if rare else 1.4)))
+
+
+## Bright ore, on the uncut rock and in its pieces (Asteroids).
+static func stud_look(m: String) -> StandardMaterial3D:
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = EconDefs.ore_info(m).color.lightened(0.2 if Items.is_rare(m) else 0.1)
+	mat.emission_enabled = true
+	mat.emission = EconDefs.ore_info(m).color
+	mat.emission_energy_multiplier = 1.2 if Items.is_rare(m) else 0.15
+	return mat
+
+
+## Where the stone's face is in that direction, in the rock's own space; its
+## normal is the basis' y.
+func _ground(body: Node3D, skin: Basis, dir: Vector3) -> Transform3D:
+	var at: Vector3 = skin * dir * 0.9
+	var up := at.normalized()
+	var stone: MeshInstance3D = body as MeshInstance3D
+	if stone == null and body != null and body.get_child_count() > 0:
+		stone = body.get_child(0) as MeshInstance3D   # a galaxy rock holds its model one level down
+	if stone != null and stone.mesh != null:
+		var mesh: Mesh = stone.mesh
+		if not _faces.has(mesh):
+			_faces[mesh] = mesh.generate_triangle_mesh()
+		var far := mesh.get_aabb().size.length()
+		var hit: Dictionary = (_faces[mesh] as TriangleMesh).intersect_ray(dir * far, -dir) if _faces[mesh] != null else {}
+		if not hit.is_empty():
+			at = body.transform * (hit.position as Vector3)
+			up = (body.transform.basis.inverse().transposed() * (hit.normal as Vector3)).normalized()
+			if up.dot(at) < 0.0:
+				up = -up
+			up = (up + at.normalized()).normalized()   # never flat along a steep face
+	return Transform3D(Basis(Quaternion(Vector3.UP, up)), at)
 
 
 ## A rock's studs in one piece. One by one they were 800 pieces to draw in an
 ## ordinary system. From so far off that the longest is under a pixel they rest.
 func _studs(m: String, at: Array[Transform3D], longest: float) -> MultiMeshInstance3D:
 	if not _stud_mats.has(m):
-		var mat := StandardMaterial3D.new()
-		mat.albedo_color = EconDefs.ore_info(m).color.lightened(0.2)
-		mat.emission_enabled = true
-		mat.emission = EconDefs.ore_info(m).color
-		mat.emission_energy_multiplier = 1.2 if Items.is_rare(m) else 0.3
-		_stud_mats[m] = mat
+		_stud_mats[m] = stud_look(m)
 		var mesh: Mesh
 		if m == "ferrite":
 			mesh = BoxMesh.new()
@@ -110,8 +154,8 @@ func _studs(m: String, at: Array[Transform3D], longest: float) -> MultiMeshInsta
 			mesh = SphereMesh.new()
 			mesh.radius = 0.5
 			mesh.height = 1.4
-			mesh.radial_segments = 20
-			mesh.rings = 10
+			mesh.radial_segments = 12
+			mesh.rings = 6
 		_stud_meshes[m] = mesh
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
@@ -154,6 +198,7 @@ func receive(data: Dictionary) -> void:
 			econ.rock_info[i].amount = amounts[i]
 	_update_rocks()
 	FieldPosts.receive(arena().ships, data)
+	Roof.receive(arena().ships, data)
 	if not _headless:
 		for id in arena().ships:
 			FabGear.show(arena().ships[id])
@@ -213,29 +258,31 @@ func _draw_beams() -> void:
 	var list: Array = snap.get("beams", [])
 	while _beam_nodes.size() < list.size():
 		var mi := beam_look()
-		# Sparks and grit where the beam bites (world space, so they hang
-		# in place as the rock turns).
+		# A few chips drift off where it bites, slowly: fast sparks mean a hit.
 		var fx := CPUParticles3D.new()
 		fx.local_coords = false
-		fx.amount = 18
-		fx.lifetime = 0.45
-		fx.spread = 60.0
+		fx.amount = 8
+		fx.lifetime = 1.8
+		fx.spread = 50.0
 		fx.direction = Vector3.UP
-		fx.initial_velocity_min = 4.0
-		fx.initial_velocity_max = 9.0
+		fx.initial_velocity_min = 1.5
+		fx.initial_velocity_max = 3.5
 		fx.gravity = Vector3.ZERO
-		fx.damping_min = 2.0
-		fx.damping_max = 4.0
+		fx.angle_max = 360.0
 		fx.scale_amount_min = 0.5
 		fx.scale_amount_max = 1.2
-		var pm := SphereMesh.new()
-		pm.radius = 0.09
-		pm.height = 0.18
-		pm.radial_segments = 4
-		pm.rings = 2
+		var small := Curve.new()
+		small.add_point(Vector2(0.0, 1.0))
+		small.add_point(Vector2(0.6, 0.9))
+		small.add_point(Vector2(1.0, 0.0))
+		fx.scale_amount_curve = small
+		var pm := PrismMesh.new()
+		pm.size = Vector3(0.34, 0.3, 0.26)
 		var pmat := StandardMaterial3D.new()
-		pmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		pmat.vertex_color_use_as_albedo = true
+		pmat.roughness = 1.0
+		pmat.emission_enabled = true
+		pmat.emission = Color(0.25, 0.25, 0.25)
 		pm.material = pmat
 		fx.mesh = pm
 		add_child(fx)
@@ -248,6 +295,7 @@ func _draw_beams() -> void:
 		var spark: CPUParticles3D = mi.get_meta("fx")
 		if spark.emitting != mi.visible:
 			spark.emitting = mi.visible
+	_draw_bites()
 
 
 func _beam_one(k: int, mi: MeshInstance3D, list: Array) -> void:
@@ -283,16 +331,66 @@ func _beam_one(k: int, mi: MeshInstance3D, list: Array) -> void:
 		mi.visible = false
 		return
 	mi.visible = true
-	# Steady, muted, a slow shimmer only: fast flashes mean danger.
+	# Steady and muted, grains of ore run home along it: a weapon's never do.
 	var mat: ShaderMaterial = mi.material_override
-	mat.set_shader_parameter("color", Color(col.lightened(0.35), 0.45 + 0.1 * sin(Time.get_ticks_msec() / 400.0 + k)))
+	mat.set_shader_parameter("color", Color(col.lightened(0.35), 0.5))
+	mat.set_shader_parameter("len", len)
 	mi.global_position = (from + to) * 0.5
 	var up := (to - from).normalized()
 	var side := up.cross(Vector3.UP if absf(up.y) < 0.95 else Vector3.RIGHT).normalized()
 	mi.global_basis = Basis(side, up * len, side.cross(up))
 	fx.global_position = to
 	fx.direction = (from - to).normalized()
-	fx.color = col.lightened(0.7)
+	fx.color = col.lightened(0.35)
+	_bite(mi, to + (from - to).normalized() * 0.5)
+
+
+## The hot spots: [where, heat 0..1]. One under each beam, and those it has moved
+## on from, which cool where they are.
+const BITES := 48
+const COOL := 1.6      # s
+var _bites: Array = []
+var _bite_mm: MultiMesh
+
+
+func _bite(mi: Node, at: Vector3) -> void:
+	var b: Array = mi.get_meta("bite", [])
+	if b.is_empty() or b[1] <= 0.0 or (b[0] as Vector3).distance_to(at) > 1.0:
+		b = [at, 0.05]
+		mi.set_meta("bite", b)
+		_bites.append(b)
+		if _bites.size() > BITES:
+			_bites.pop_front()
+	b[0] = at
+	b[1] = minf(b[1] + get_process_delta_time() * (1.0 / COOL + 2.0), 1.0 + get_process_delta_time() / COOL)
+
+
+func _draw_bites() -> void:
+	if _bites.is_empty() and (_bite_mm == null or _bite_mm.visible_instance_count == 0):
+		return
+	if _bite_mm == null:
+		_bite_mm = MultiMesh.new()
+		_bite_mm.transform_format = MultiMesh.TRANSFORM_3D
+		_bite_mm.use_custom_data = true
+		var q := QuadMesh.new()
+		q.size = Vector2.ONE * 2.0
+		_bite_mm.mesh = q
+		_bite_mm.instance_count = BITES
+		var node := MultiMeshInstance3D.new()
+		node.multimesh = _bite_mm
+		var mat := ShaderMaterial.new()
+		mat.shader = preload("res://assets/shaders/mining_bite.gdshader")
+		node.material_override = mat
+		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		node.extra_cull_margin = 16384.0
+		add_child(node)
+	for b: Array in _bites:
+		b[1] -= get_process_delta_time() / COOL
+	_bites = _bites.filter(func(b): return b[1] > 0.0)
+	_bite_mm.visible_instance_count = _bites.size()
+	for i in _bites.size():
+		_bite_mm.set_instance_transform(i, Transform3D(Basis.IDENTITY, _bites[i][0]))
+		_bite_mm.set_instance_custom_data(i, Color(_bites[i][1], 0, 0, 0))
 
 
 # --- Wrecks ----------------------------------------------------------------------
@@ -474,6 +572,13 @@ func pressed(done: bool) -> void:
 		Sfx.ui("deal_done", Sfx.level("deal_done") + 4.0)   # ui() takes 4 off
 	else:
 		Sfx.refused()
+
+
+@rpc("authority", "call_local", "reliable")
+func unnotice(text: String) -> void:
+	var ctl = econ.arena.controller
+	if ctl:
+		ctl.plates.drop(text)
 
 
 @rpc("authority", "call_local", "reliable")

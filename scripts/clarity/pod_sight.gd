@@ -67,8 +67,21 @@ static func aim(ctl: Node, home: Node) -> Vector3:
 	return (home.global_basis.orthonormalized() * Basis.from_euler(Vector3(ctl._look_pitch, ctl._walk_yaw, 0.0)) * Vector3.FORWARD).normalized()
 
 
+const NO_WAY := "NO WAY OUT, every side of its bay is walled in"
+static var _shut := [0, -1, -9.0, false]   # ship, bay, when looked at, closed in
+
+## Closed in on every side, the bay lets no pod out: refused, as at a drone bay (28 Dec).
+static func shut(home: Node, bay: int) -> bool:
+	if home == null or bay < 0:
+		return false
+	var now := Time.get_ticks_msec() / 1000.0
+	if _shut[0] != home.get_instance_id() or _shut[1] != bay or now - _shut[2] > 0.25:
+		_shut = [home.get_instance_id(), bay, now, OutDrones.pod_shut(home, bay)]
+	return _shut[3]
+
+
 static func at_pod(arena: Node, ctl: Node, home: Node, bay: int) -> void:
-	if home == null or bay < 0 or not home.is_online(bay) or not home.pod_ready(bay):
+	if home == null or bay < 0 or not home.is_online(bay) or not home.pod_ready(bay) or shut(home, bay):
 		clear()
 		return
 	dir = aim(ctl, home)

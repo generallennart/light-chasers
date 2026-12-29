@@ -143,7 +143,7 @@ func steps() -> Array:
 	return [
 		{"id": "intro", "card": true, "title": "TRAVEL",
 			"text": "Systems are big. Cruise gets you across one fast; jump gates take you to the next system; an emergency jump gets you out from anywhere, slowly. Nothing here can hurt you."},
-		{"id": "aim", "text": "The marker is a **jump gate**. Drag the {MOUSE} to point your nose at it.",
+		{"id": "aim", "text": "The marker is a **jump gate**. Move the {MOUSE} to point your nose at it.",
 			"enter": _ensure_gate,
 			"check": func(): return _nose_off(_gate) < 0.12,
 			"marker": func(): return _gate, "label": "JUMP GATE",
@@ -216,7 +216,7 @@ func steps() -> Array:
 			"limit": 80.0},
 		{"id": "ejump", "text": "Far from any gate, hold {JUMP} to start an **emergency jump**.",
 			"check": func(): return _charging(2),
-			"hint": "It jumps toward the gate your nose points at, but takes 25 s, and anyone who hits your jump drive stops it.",
+			"hint": "It jumps toward the gate your nose points at, but takes 25 s, without jump fuel 60 s. Anyone who hits your jump drive stops it.",
 			"solve": func():
 				key(Keybinds.key("jump"), true)
 				await until(func(): return _charging(2), 8.0)

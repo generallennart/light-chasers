@@ -61,3 +61,30 @@ static func weakness(note: String) -> String:
 	if not "Weakness:" in note:
 		return ""
 	return "Weakness: " + note.get_slice("Weakness:", 1).get_slice(". Flown alone", 0).strip_edges().trim_suffix(".") + "."
+
+
+static var _told := {}   # name and cells -> note_of
+
+## What a card says of a ship. Ours: its own note. A changed copy of ours no longer:
+## "one gun" stood on a Wayfarer with three (28 Dec). It says what it was made from
+## and which of that ship's shortcomings it still has.
+static func note_of(d: Dictionary) -> String:
+	var note := str(d.get("note", "")).strip_edges()
+	var name := str(d.get("name", ""))
+	if DesignLib.is_preset(name) or (note != "" and not "Weakness:" in note):   # a teammate's comes without a note
+		return note
+	var key := [name, d.get("from", ""), d.get("cells", []).hash()]
+	if not _told.has(key):
+		var from := origin(d)
+		var parts := func(q: Dictionary) -> Array:
+			var out: Array = q.cells.map(func(c): return str(c))
+			out.sort()
+			return out
+		if from == "":
+			_told[key] = ""
+		elif parts.call(DesignLib.normalize(d)) == parts.call(DesignLib.get_design(from)):
+			_told[key] = str(DesignLib.get_design(from).get("note", ""))
+		else:
+			var had := line(split(DesignLib.check(d).issues, from)[1])
+			_told[key] = "Made from the %s.%s" % [from, " %s." % had if had != "" else ""]
+	return _told[key]

@@ -98,6 +98,26 @@ func _ready() -> void:
 		add_child(p)
 		_jets[k] = p
 	_prev_basis = ship.global_basis.orthonormalized()
+	_root_at_hull.call_deferred(spots)
+
+
+## Each jet sits on the part nearest to its corner, at that part's outer side:
+## by the ship's radius alone they hung beside a small or narrow hull.
+func _root_at_hull(spots: Dictionary) -> void:
+	if not ship.has_method("cell_pos") or ship.get("types") == null:
+		return
+	var n: int = ship.types.size()
+	for k: String in spots:
+		var want: Vector3 = spots[k][0]
+		var out: Vector3 = spots[k][1]
+		var best := INF
+		for i in n:
+			var c: Vector3 = ship.cell_pos(i)
+			# Outermost on its side first, then near the corner.
+			var d := absf(c.z - want.z) + absf(c.y) * 0.5 - c.dot(out) * 1.5 if out.x != 0.0 else absf(c.x) + absf(c.y) * 0.5 - c.dot(out) * 1.5
+			if d < best:
+				best = d
+				_jets[k].position = c + out * Unit.CELL * 0.45
 
 
 func _process(delta: float) -> void:

@@ -222,7 +222,7 @@ func _draw_card() -> void:
 	for i in _said.facts.size():
 		card.draw_string(font, Vector2(146, 60 + i * 16), _said.facts[i], HORIZONTAL_ALIGNMENT_LEFT, 250, 12, Color(0.75, 0.8, 0.88))
 	var x := 410.0
-	var note: String = str(_said.d.get("note", "")).strip_edges()
+	var note: String = AsDesigned.note_of(_said.d)
 	var say := note_shown(note, w - x)
 	card.draw_multiline_string(font, Vector2(x, 26), say, HORIZONTAL_ALIGNMENT_LEFT, w - x, 12, -1, Color(0.9, 0.93, 0.97))
 

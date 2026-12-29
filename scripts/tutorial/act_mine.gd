@@ -178,7 +178,7 @@ func _collect_box() -> Dictionary:
 	var c: Dictionary = screen_box(my_ship().global_position, 420.0, 240.0, 62.0, "mining/collect")
 	c.box[1] -= 60
 	c.box[3] -= 60
-	c["above"] = [12, 25, 362, 47]
+	c["above"] = [12, 44, 362, 66]
 	return c
 
 
@@ -192,7 +192,7 @@ func steps() -> Array:
 			"marker": rock_pos, "label": "FERRITE ROCK",
 			"hint": "The nose follows the mouse. W pushes you forward, S backward, Q and E up and down.",
 			"solve": _solve_fly, "limit": 30.0},
-		{"id": "stop", "sheet_out": [{"to": "mining/stop", "box": [520, 238, 1020, 538]}], "sheet": 0.8, "sheet_keep": ["labels"], "sheet_focus": func(): return [[rock_pos(), 60.0], [my_ship().global_position, -60.0]], "text": "Let go of {W} and your ship slows to a **stop**. {S} brakes harder.",
+		{"id": "stop", "sheet_out": [{"to": "mining/stop", "box": [370, 238, 728, 538]}], "sheet": 0.8, "sheet_keep": ["labels"], "sheet_focus": func(): return [[rock_pos(), 60.0], [my_ship().global_position, -60.0]], "text": "Let go of {W} and your ship slows to a **stop**. {S} brakes harder.",
 			"check": func(): return _speed() < STOP_SPEED and _rock_gap() < 115.0,
 			"progress": func(): return clampf(1.0 - (_speed() - STOP_SPEED) / 60.0, 0.0, 1.0),
 			"marker": rock_pos, "label": "FERRITE ROCK",

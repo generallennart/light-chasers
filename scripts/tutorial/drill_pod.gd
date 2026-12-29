@@ -320,7 +320,7 @@ func _steps_all() -> Array:
 			"check": _pd_gone,
 			"marker": func(): return part_world(ship_of("drone"), _pd()), "label": "POINT DEFENCE",
 			"progress": func(): return 1.0 - ship_of("drone").hp[_pd()] / ship_of("drone").max_hp[_pd()] if _pd() >= 0 else 1.0,
-			"hint": "No mark: shots go to the middle.",
+			"hint": "No mark: a shot goes to the part you point at.",
 			"solve": _gun_down, "limit": 90.0},
 		{"id": "again", "text": "Back to the **pod room**, look at the ship until it says **LANDS ABOARD**, and press {USE}.",
 			"check": func(): return _saw("again", _aboard_it()),

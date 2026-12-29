@@ -65,14 +65,15 @@ func _body(k: int) -> Vector2:
 	return Vector2.ZERO
 
 
-## The first galaxy from 9 on with a neutral protoplanetary system: what lies on
+## The first galaxy from 20 on with a neutral protoplanetary system: what lies on
 ## a map number changes with the generator.
 var _fresh_seed := 0
 func _fresh() -> Dictionary:
 	if _fresh_seed == 0:
-		_fresh_seed = 9
+		_fresh_seed = 20
 		while not _has_disc(GalaxyLib.fresh(_fresh_seed, 4, 2)) and _fresh_seed < 200:
 			_fresh_seed += 1
+		print("GALAXIES fresh map ", _fresh_seed)
 	return GalaxyLib.fresh(_fresh_seed, 4, 2)
 
 
@@ -484,7 +485,7 @@ func _sites() -> void:
 	await _still("sites_7_home")
 	await _key(KEY_ESCAPE)
 	await _frames(3)
-	_p.open(GalaxyLib.fresh(12, 4, 2))   # a magnetar without worlds: a dwarf planet stands in
+	_p.open(GalaxyLib.fresh(58, 4, 2))   # a magnetar without worlds: a dwarf planet stands in
 	await _frames(3)
 	await _open(3)
 	_ok("the dwarf planet is no piece of its own", str(_e.s.planets[-1][3]) == "dwarf" and _e.pieces_of_worlds().size() == _e._world_ids().size() and _e._site_world(0).is_empty())

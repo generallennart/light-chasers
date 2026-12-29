@@ -34,6 +34,7 @@ const QUEST_LIFE := 480.0          # seconds a contract stays open
 const QUEST_GAP := 90.0            # seconds before a new contract replaces a done one
 const BOUNTY_PER_PIRATE := 120.0
 const BOUNTY_RANGE := 1500.0       # nearest team ship this close gets the credit
+const DELIVERIES := [90.0, 135.0]   # a trip there and back is six minutes: 45 paid less than standing at home (bench, 28 Dec)
 const SURVEY_SHARE := 0.25         # share of new contracts that are surveys
 const SURVEY_TIME := 20.0          # seconds a scanner ship must stay in the system
 const SURVEY_NO_SCANNER := 0.5     # progress rate for a ship without a scanner
@@ -226,8 +227,15 @@ func _new_quest(k: int, now: float) -> Dictionary:
 	var st: Dictionary = stations[k]
 	var id := _next_quest_id
 	_next_quest_id += 1
-	if _rng.randf() < 0.6:
-		var n: float = [45.0, 90.0, 135.0][_rng.randi_range(0, 2)]
+	# Each Exchange opens with the small delivery: a second person who reads the
+	# board in the first minute finds something to load (in two galaxies of six
+	# there was nothing, 28 Dec 2026).
+	var opens: bool = not st.has("opened")
+	st["opened"] = true
+	# And one of its contracts is always a delivery: who came home for the next load
+	# found two surveys on the board and flew empty for ten minutes (29 Dec 2026).
+	if _rng.randf() < 0.6 or opens or not st.quests.any(func(q): return q.kind == "deliver"):
+		var n: float = DELIVERIES[0 if opens else _rng.randi_range(0, DELIVERIES.size() - 1)]
 		var reward := roundf(n * _base_value(st.want) * 2.2)
 		return {"id": id, "kind": "deliver", "item": st.want, "n": n, "reward": reward, "until": now + QUEST_LIFE,
 			"text": "Deliver %d %s here" % [int(n), Items.label(st.want)]}
@@ -236,9 +244,33 @@ func _new_quest(k: int, now: float) -> Dictionary:
 	if roll < SURVEY_SHARE / 0.4 and target >= 0:
 		return {"id": id, "kind": "survey", "sys": target, "n": SURVEY_TIME, "done": {}, "reward": SURVEY_REWARD, "until": now + QUEST_LIFE,
 			"text": "Survey %s: keep a ship there for %d s (%d s without a scanner)" % [econ.arena.galaxy.system(target).name, int(SURVEY_TIME), int(SURVEY_TIME / SURVEY_NO_SCANNER)]}
+	var pir = econ.arena.get_node_or_null("Pirates")
+	if not _lone_done and pir != null and pir.spawn_lone(int(st.sys), _lone_spot(st)):
+		_lone_done = true
+		return {"id": id, "kind": "bounty", "n": 1.0, "done": {}, "reward": BOUNTY_PER_PIRATE, "until": now + QUEST_LIFE,
+			"text": "Destroy 1 pirate ship in %s" % econ.arena.galaxy.system(st.sys).name}
 	var count := _rng.randi_range(2, 3)
 	return {"id": id, "kind": "bounty", "n": float(count), "done": {}, "reward": BOUNTY_PER_PIRATE * count, "until": now + QUEST_LIFE,
 		"text": "Destroy %d pirate ships in %s" % [count, econ.arena.galaxy.system(st.sys).name]}
+
+
+var _lone_done := false   # the match's first bounty has been posted
+const LONE_OFF := 5000.0   # m from the Exchange, on the side away from the gates
+
+
+func _lone_spot(st: Dictionary) -> Vector3:
+	var g = econ.arena.galaxy
+	var gates := Vector3.ZERO
+	for to in g.system(st.sys).get("links", []):
+		gates += (g.jump_point(int(st.sys), int(to)) - st.pos).normalized()
+	var away := Vector3(-gates.x, 0, -gates.z)
+	return st.pos + (away.normalized() if away.length() > 0.1 else Vector3.RIGHT) * LONE_OFF
+
+
+## What a contract asks, short enough for the shipyard's board: the first words
+## of the Exchange's own sentence.
+static func short_words(text: String) -> String:
+	return text.get_slice(":", 0).trim_suffix(" here").get_slice(" in ", 0)
 
 
 ## A system other than the station's own that a ship can come back from.
@@ -266,6 +298,7 @@ func _step_surveys(delta: float) -> void:
 	if g == null:
 		return
 	var there := {}   # sys -> {team: best progress rate}
+	var who := {}   # [system, team] -> the ship that surveys it
 	for id in econ.arena.ships:
 		var s = econ.arena.ships[id]
 		if s.alive and s.team < 8 and not econ.is_base(s):
@@ -273,7 +306,9 @@ func _step_surveys(delta: float) -> void:
 			if not there.has(sys):
 				there[sys] = {}
 			var rate: float = 1.0 if _has_scanner(s) else SURVEY_NO_SCANNER
-			there[sys][s.team] = maxf(there[sys].get(s.team, 0.0), rate)
+			if rate > there[sys].get(s.team, 0.0):
+				there[sys][s.team] = rate
+				who[[sys, s.team]] = s
 	for st in stations:
 		for q in st.quests.duplicate():
 			if q.kind != "survey" or not there.has(q.sys):
@@ -288,11 +323,25 @@ func _step_surveys(delta: float) -> void:
 					st.quests.erase(q)
 					st.next_quest = econ.time + QUEST_GAP
 					econ._tell_team(t, "CONTRACT DONE: %s  +%s Scrip" % [q.text.get_slice(":", 0), Items.num(q.reward)])
+					_paid(who[[q.sys, t]])
 					break
+
+
+func quest(id: int) -> Dictionary:
+	for st in stations:
+		for q in st.quests:
+			if q.id == id:
+				return q
+	return {}
 
 
 func step(delta: float, now: float) -> void:
 	_step_surveys(delta)
+	# Goods taken along for a contract that is over are plain cargo again.
+	for id in econ.arena.ships:
+		var s = econ.arena.ships[id]
+		if s.has_meta("take_along_for"):
+			econ.count_along(s)
 	for k in stations.size():
 		var st: Dictionary = stations[k]
 		for g in st.demand:
@@ -316,6 +365,23 @@ func _turn_in(ship: Node) -> void:
 			stations[k].quests.erase(q)
 			stations[k].next_quest = econ.time + QUEST_GAP
 			econ._tell_team(ship.team, "CONTRACT DONE: %s  +%s Scrip" % [q.text, Items.num(q.reward)])
+			_paid(ship)
+
+
+const PAID_AFTER := 1.0   # s: the dock or the wreck rings first
+
+## A contract is done: whoever is aboard the ship that did it hears the sound of a
+## deal, once however many were done together; the rest of the team reads it (vision, 29 Dec).
+func _paid(ship: Node) -> void:
+	if econ.time - float(ship.get_meta("paid_at", -INF)) < PAID_AFTER:
+		return
+	ship.set_meta("paid_at", econ.time)
+	var id: int = ship.ship_id
+	econ.get_tree().create_timer(PAID_AFTER, false).timeout.connect(func() -> void:
+		var crew: Dictionary = econ.arena.crew
+		for peer: int in crew:
+			if id in [int(crew[peer].get("ship", 0)), int(crew[peer].get("walk", 0))] and int(crew[peer].team) == int(econ.arena.ships[id].team if econ.arena.ships.has(id) else -1):
+				econ._answer(peer, "", true))
 
 
 ## Docked ships hand in deliveries on their own (host, each tick).
@@ -353,6 +419,7 @@ func on_pirate_killed(p: Node) -> void:
 				st.quests.erase(q)
 				st.next_quest = econ.time + QUEST_GAP
 				econ._tell_team(best.team, "CONTRACT DONE: %s  +%s Scrip" % [q.text, Items.num(q.reward)])
+				_paid(best)
 
 
 ## For the economy snapshot.
@@ -365,6 +432,6 @@ func snapshot() -> Dictionary:
 			prices[g] = [snappedf(buy_price(k, g), 0.01), snappedf(sell_price(k, g), 0.01)]
 		var qs := []
 		for q in st.quests:
-			qs.append([q.id, q.kind, q.text, q.reward, q.until, q.get("done", {})])
+			qs.append([q.id, q.kind, q.text, q.reward, q.until, q.get("done", {}), q.get("item", ""), q.n])
 		out.append([st.name, st.pos, st.want, st.cheap, prices, qs, st.sys, st.next_quest if st.quests.size() < MAX_QUESTS else -1.0])
 	return {"stations": out, "scrip": scrip.duplicate()}

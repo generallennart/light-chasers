@@ -9,7 +9,7 @@
 # Usage: tools/travel_guard.sh [godot] [seeds, comma list] [presets, comma list or "all"]
 # Full round (vision's rule): tools/travel_guard.sh godot 2,3,5,7,8,9,10,11,12,34 all
 GODOT=${1:-godot}
-SEEDS=${2:-3,8,10}
+SEEDS=${2:-3,10,12}
 SHIPS=${3:-all}
 ONLY=()
 [ "$SHIPS" != all ] && ONLY=("--travel-only=$SHIPS")
