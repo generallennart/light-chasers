@@ -639,6 +639,7 @@ func _refresh_galaxies() -> void:
 ## The Galaxies screen. PLAY there always starts your own game.
 func _open_galaxies() -> GalaxiesPanel:
 	var gp := GalaxiesPanel.new()
+	gp.theme = MenuLook.theme()
 	gp.recipe = Net.settings.get("recipe", {}).duplicate(true)
 	gp.closed.connect(func():
 		_refresh_galaxies()

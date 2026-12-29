@@ -1045,7 +1045,7 @@ func _diamond(c: Vector2, r: float, col: Color) -> void:
 
 
 func _draw_map() -> void:
-	map.draw_rect(Rect2(Vector2.ZERO, map.size), Color(0.015, 0.022, 0.045))
+	GalaxiesPanel.sky(map)
 	var c := on_map(Vector2.ZERO)
 	var u := _unit()
 	map.draw_circle(c, u, Color(0.035, 0.05, 0.09))
@@ -1065,6 +1065,8 @@ func _draw_map() -> void:
 	var reach := Gen.star_reach(s) / R
 	if st.kind != "none":
 		map.draw_circle(c, reach * u, Color(t.star, 0.16))
+		if st.kind != "hole":
+			GalaxiesPanel.shine(map, c, maxf(float(st.r) / R * u, 6.0) * 4.0, t.star)
 		map.draw_circle(c, maxf(float(st.r) / R * u, 6.0), Color.BLACK if st.kind == "hole" else t.star)
 		if st.kind == "hole":
 			map.draw_arc(c, maxf(float(st.r) / R * u, 6.0), 0, TAU, 32, Color.WHITE, 2.0, true)
@@ -1286,7 +1288,8 @@ func _wrap(l: Label, wide: float) -> Label:
 
 func _build() -> void:
 	var bg := ColorRect.new()
-	bg.color = Color("0a0f1b")
+	bg.color = MenuLook.PLATE.darkened(0.25)
+	bg.color.a = 1.0
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(bg)
@@ -1303,8 +1306,8 @@ func _build() -> void:
 	_head.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_button(top, "undo", "Undo", undo, "Ctrl+Z")
 	_button(top, "redo", "Redo", redo, "Ctrl+Y")
-	_button(top, "fly", "FLY HERE (T)", fly, "Try this system in your own ship, alone. Esc brings you back.\nT with the mouse on the map: you start at that spot.", PALE, 17)
-	_button(top, "back", "Back to the galaxy (Esc)", leave, "", Color("4fd18b"))
+	_button(top, "fly", "FLY HERE (T)", fly, "Try this system in your own ship, alone. Esc brings you back.\nT with the mouse on the map: you start at that spot.", MenuLook.LIT, 17)
+	_button(top, "back", "Back to the galaxy (Esc)", leave)
 	var mid := panel._row(v, 10)
 	mid.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_hand = VBoxContainer.new()

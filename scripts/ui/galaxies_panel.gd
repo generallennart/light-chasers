@@ -365,6 +365,31 @@ func _pic(i: int) -> Dictionary:
 
 # --- Drawing ------------------------------------------------------------------
 
+## A few faint stars behind a map, always the same ones.
+static func sky(ci: Control) -> void:
+	ci.draw_rect(Rect2(Vector2.ZERO, ci.size), Color(0.015, 0.022, 0.045))
+	var r := RandomNumberGenerator.new()
+	r.seed = 7
+	for k in 170:
+		var q := Vector2(r.randf(), r.randf()) * ci.size
+		var big := r.randf()
+		ci.draw_circle(q, 0.6 + 0.7 * big * big, Color(0.8, 0.88, 1.0, 0.12 + 0.4 * r.randf() * big))
+
+
+## The light round a star.
+static var _halo: GradientTexture2D
+static func shine(ci: CanvasItem, c: Vector2, r: float, col: Color) -> void:
+	if _halo == null:
+		_halo = GradientTexture2D.new()
+		_halo.fill = GradientTexture2D.FILL_RADIAL
+		_halo.fill_from = Vector2(0.5, 0.5)
+		_halo.fill_to = Vector2(1.0, 0.5)
+		_halo.gradient = Gradient.new()
+		_halo.gradient.offsets = PackedFloat32Array([0.0, 0.25, 0.55, 1.0])
+		_halo.gradient.colors = PackedColorArray([Color(1, 1, 1, 0.9), Color(1, 1, 1, 0.35), Color(1, 1, 1, 0.1), Color(1, 1, 1, 0)])
+	ci.draw_texture_rect(_halo, Rect2(c - Vector2(r, r), Vector2(r, r) * 2.0), false, col)
+
+
 func _picture(ci: Control, c: Vector2, r: float, i: int) -> void:
 	var t: Dictionary = Gen.TYPES[recipe.systems[i].type]
 	var p := _pic(i)
@@ -375,6 +400,8 @@ func _picture(ci: Control, c: Vector2, r: float, i: int) -> void:
 		return
 	ci.draw_texture_rect(p.tex, Rect2(c - Vector2(r, r) * 1.1, Vector2(r, r) * 2.2), false)
 	if p.kind != "none":
+		if p.kind != "hole":
+			shine(ci, c, maxf(p.star * r, r * 0.05) * 5.0, t.star)
 		if p.heat > p.star:
 			ci.draw_circle(c, p.heat * r, Color(t.star, 0.25))
 		ci.draw_circle(c, maxf(p.star * r, r * 0.05), Color.BLACK if p.kind == "hole" else t.star)
@@ -432,7 +459,7 @@ func _words(c: Vector2, t: String, size: int, col: Color) -> void:
 
 
 func _draw_map() -> void:
-	map.draw_rect(Rect2(Vector2.ZERO, map.size), Color(0.015, 0.022, 0.045))
+	sky(map)
 	var over := _system_under(_mouse)
 	var lane := _lane_under(_mouse) if over < 0 and _drag_from < 0 and _hit(_mouse)[0] == "" else -1
 	for k in recipe.lanes.size():
@@ -563,22 +590,24 @@ func _unhandled_key_input(e: InputEvent) -> void:
 
 # --- Controls ---------------------------------------------------------------------
 
+const PAD := Vector2(11, 6)
 func _button(parent: Control, id: String, text: String, does: Callable, tip := "", col := BLUE, font := 15) -> Button:
 	var b := Button.new()
 	b.text = text
 	b.tooltip_text = tip
 	b.add_theme_font_size_override("font_size", font)
-	for st in ["normal", "hover", "pressed", "disabled"]:
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = col.darkened({"normal": 0.68, "hover": 0.5, "pressed": 0.38, "disabled": 0.85}[st])
-		if st == "pressed":
-			sb.border_color = Color.WHITE
-			sb.set_border_width_all(2)
-		sb.set_corner_radius_all(5)
-		sb.set_content_margin_all(6)
-		sb.content_margin_left = 11
-		sb.content_margin_right = 11
-		b.add_theme_stylebox_override(st, sb)
+	if col == MenuLook.LIT:   # the one to press
+		b.add_theme_stylebox_override("normal", MenuLook.box(col, Color.TRANSPARENT, 0, PAD))
+		b.add_theme_stylebox_override("hover", MenuLook.box(Color.WHITE, MenuLook.SKY, 2, PAD))
+		b.add_theme_stylebox_override("pressed", MenuLook.box(col.darkened(0.2), MenuLook.SKY, 2, PAD))
+		for w in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+			b.add_theme_color_override(w, MenuLook.INK)
+	else:   # as on the start page; a colour of its own tints the plate
+		var tint := 0.0 if col == BLUE else 0.22
+		b.add_theme_stylebox_override("normal", MenuLook.box(MenuLook.KEY.lerp(Color(col, 1.0), tint), Color(MenuLook.EDGE, 0.8), 1, PAD))
+		b.add_theme_stylebox_override("hover", MenuLook.box(MenuLook.KEY_OVER.lerp(Color(col, 1.0), tint), MenuLook.WORD, 1, PAD))
+		b.add_theme_stylebox_override("pressed", MenuLook.box(Color(0.2, 0.32, 0.5), Color.WHITE, 2, PAD))
+		b.add_theme_stylebox_override("disabled", MenuLook.box(Color(0.06, 0.07, 0.09, 0.6), Color(0.3, 0.34, 0.4, 0.5), 1, PAD))
 	b.pressed.connect(does)
 	parent.add_child(b)
 	if id != "":
@@ -604,7 +633,8 @@ func _row(parent: Control, gap := 8) -> HBoxContainer:
 
 func _build() -> void:
 	var bg := ColorRect.new()
-	bg.color = Color("0a0f1b")
+	bg.color = MenuLook.PLATE.darkened(0.25)
+	bg.color.a = 1.0
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(bg)
@@ -618,7 +648,7 @@ func _build() -> void:
 	m.add_child(v)
 	# Top: name, keep it, share it, play it.
 	var top := _row(v)
-	_label(top, "GALAXIES", 24)
+	top.add_child(MenuLook.title("GALAXIES", 28))
 	name_edit = LineEdit.new()
 	name_edit.placeholder_text = "Name this galaxy"
 	name_edit.max_length = GalaxyLib.TITLE_MAX
@@ -635,7 +665,7 @@ func _build() -> void:
 			_say("Can't paste: %s." % got[1])
 		else:
 			_sure(func(): open(got[0], "Pasted: %s" % got[0].title)), "Opens a galaxy from a code you copied.")
-	_button(top, "play", "PLAY", _on_play, "Start a match in this galaxy. Friends on your network can join.", Color("4fd18b"), 18).custom_minimum_size.x = 110
+	_button(top, "play", "PLAY", _on_play, "Start a match in this galaxy. Friends on your network can join.", MenuLook.LIT, 18).custom_minimum_size.x = 110
 	_button(top, "back", "Back (Esc)", leave)
 	var mid := _row(v, 10)
 	mid.size_flags_vertical = Control.SIZE_EXPAND_FILL
