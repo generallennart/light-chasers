@@ -273,16 +273,19 @@ static func thrown_off(s: Node, o: Node, arena: Node) -> void:
 			s.cooldown[i] = maxf(s.cooldown[i], LINE_REST)
 	for i in arms(s):
 		if BARE > 0.0:
-			bare(s, i)
+			bare(s, i, o, arena)
 		s._hurt(i, s.max_hp[i] * TEETH, arena)
 
 
 ## The shields over a saw arm go down until the boost is back (QA by hand, 29 Dec: "shoot
 ## the saw arm" could not be done alone, the bow shield took every volley and refilled).
-static func bare(s: Node, arm: int) -> void:
+static func bare(s: Node, arm: int, by: Node, arena: Node) -> void:
 	var way: Vector3 = s.cell_pos(arm).normalized()
 	for a in s.shield_mods.size():
 		if s.arc_dir(a).dot(way) > 0.5:
+			if s.shield_arc_hp[a] > 1.0:   # it breaks before everybody's eyes and ears, as if shot down by the one who tore free
+				var at: Vector3 = s.global_transform * (s.cell_pos(s.shield_mods[a]) + s.arc_dir(a) * s.shield_reach(a))
+				arena._impact.rpc(at, arena.IMPACT_SHIELD, by.ship_id, by.team, "helm", s.ship_id, -1, 0.0, true)
 			s.shield_arc_hp[a] = 0.0
 			s._arc_delay[a] = maxf(s._arc_delay[a], BARE)
 
