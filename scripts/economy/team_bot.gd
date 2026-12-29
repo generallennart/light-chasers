@@ -403,9 +403,11 @@ static func _fits(zones: Array, need: Dictionary, share: float) -> bool:
 ## Volatiles for 33 minutes, two miners with full holds and the income lost). So
 ## the ship is started with what there is, or the smallest armed one instead,
 ## and the income pays the rest.
-## Only more than there was is hope: the team's own trips take jump fuel out and
-## 20 Volatiles come in again, up and down for ever (v0.23, seed 4).
+## Only a good deal more than there was is hope: the team's own trips take jump fuel out
+## and 20 Volatiles come in again, up and down for ever (v0.23, seed 4), or 20 Ferrite
+## every minute and a half kept a team without one armed ship waiting for seven minutes.
 const STUCK := 90.0   # s
+const HOPE := 50.0    # so much more of one material within that time
 const SPENT := 100.0  # gone at one look: something was paid, not a jump tank filled
 static func _stuck(econ: Node, t: int) -> bool:
 	var seen: Dictionary = econ.get_meta("team_bot_stock", {})
@@ -419,7 +421,7 @@ static func _watch_stock(econ: Node, t: int) -> void:
 	var have: Dictionary = econ.team_refined(t)
 	# A ship being paid for takes all that comes in: the clock starts after it.
 	if not seen.has(t) or econ.prints.any(func(j): return j.team == t and not j.free) \
-			or have.keys().any(func(k): return float(have[k]) - float(seen[t][0].get(k, 0.0)) > 5.0) \
+			or have.keys().any(func(k): return float(have[k]) - float(seen[t][0].get(k, 0.0)) >= HOPE) \
 			or seen[t][2].keys().any(func(k): return float(seen[t][2][k]) - float(have.get(k, 0.0)) > SPENT):
 		seen[t] = [have.duplicate(), econ.time, have.duplicate()]
 	seen[t][2] = have.duplicate()

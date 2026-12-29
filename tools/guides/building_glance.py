@@ -63,10 +63,10 @@ def arrow(d, x0, y0, x1, y1, col=MARK):
     d.polygon(pts, fill=col, outline=(0, 0, 0))
 
 
-def octagon(d, x, y, r, col):
-    import math
-    pts = [(x + r * math.cos(math.pi / 8 + k * math.pi / 4), y + r * math.sin(math.pi / 8 + k * math.pi / 4)) for k in range(8)]
-    d.polygon(pts, fill=col, outline=(0, 0, 0))
+def outline(d, x, y, r, col):
+    pts = [(x, y - r), (x + r, y + r * 0.8), (x - r, y + r * 0.8), (x, y - r), (x + r, y + r * 0.8)]
+    d.line(pts, fill=(0, 0, 0), width=9, joint="curve")
+    d.line(pts, fill=col, width=4, joint="curve")
 
 
 def triangle(d, x, y, r, col):
@@ -119,11 +119,11 @@ pics.append(p)
 p = cover(shot("cold.png"), (630, 390, 1070, 624))
 d = ImageDraw.Draw(p)
 d.rectangle((440, 0, W, H), fill=DARK)
-octagon(d, 468, 110, 20, STOP)
-label(d, 468, 110, "1", (255, 255, 255), 20, "mm", plate=False)
+triangle(d, 468, 110, 22, STOP)
+label(d, 468, 116, "1", (255, 255, 255), 18, "mm", plate=False)
 label(d, 498, 86, "won't work")
 label(d, 498, 112, "well: fix it", MARK, 18)
-triangle(d, 468, 220, 20, MARK)
+outline(d, 468, 220, 20, MARK)
 label(d, 498, 198, "advice:")
 label(d, 498, 224, "could be", MARK, 18)
 label(d, 498, 246, "better", MARK, 18)

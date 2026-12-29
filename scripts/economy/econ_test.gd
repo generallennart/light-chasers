@@ -333,10 +333,10 @@ func _refit_checks(b: Node) -> void:
 	_check(absf(econ.refined(b.ship_id, "ferrite") - out) < 0.1 and econ.held_owed.is_empty(), "it comes in as soon as there is room (%.0f)" % econ.refined(b.ship_id, "ferrite"))
 	now = arena.ships[id]
 	_rounds_kept(b)
+	_goods_stay(b)
 	_paid_once(b)
 	_by_hand(b)
 	_sooner(b)
-	_goods_stay(b)
 	_doors_of(b)
 	_grown(b)
 	_tank_waits(b)
