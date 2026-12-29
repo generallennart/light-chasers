@@ -16,6 +16,7 @@ const TINT := Color(0.44, 0.42, 0.4)
 var field: BeltField
 var sys := -1
 var _mmis: Array = []      # one MultiMeshInstance3D per rock mesh
+var _ranks: Array = []     # beside each: its far rocks as coarser ones (StoneRanks, or null)
 var _fit: Array = []       # per variant: 1 / farthest vertex from the mesh centre
 var _last := Vector3(INF, INF, INF)
 var _t := 0.0
@@ -61,6 +62,7 @@ func _ready() -> void:
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(mi)
 		_mmis.append(mi)
+		_ranks.append(StoneRanks.beside(mi))
 
 
 func _process(dt: float) -> void:
@@ -76,6 +78,9 @@ func _process(dt: float) -> void:
 		if _last.x != INF:
 			for mi in _mmis:
 				(mi as MultiMeshInstance3D).multimesh.instance_count = 0
+			for r in _ranks:
+				if r != null:
+					r.renew()
 			_last = Vector3(INF, INF, INF)
 		return
 	if local.distance_to(_last) < REFRESH_MOVE and _t > 0.0:
@@ -108,3 +113,5 @@ func _fill(list: Array) -> void:
 			var k: float = float(b[1]) * float(_fit[v])
 			basis = basis.scaled(Vector3(k, k * rng.randf_range(0.7, 1.0), k * rng.randf_range(0.75, 1.0)))
 			mm.set_instance_transform(i, Transform3D(basis, b[0]))
+		if _ranks[v] != null:
+			_ranks[v].renew()

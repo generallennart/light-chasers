@@ -34,6 +34,7 @@ static func make(f: Dictionary, seed: int, centre: Node3D) -> BeltRocks:
 		b = b.scaled(Vector3(r, r * rng.randf_range(0.6, 1.0), r * rng.randf_range(0.7, 1.1)))
 		mm.set_instance_transform(i, Transform3D(b, p))
 	n.multimesh = mm
+	StoneRanks.keep_whole(n)   # its shader lays the stones round the camera
 	var m := ShaderMaterial.new()
 	m.shader = preload("res://assets/shaders/belt_rocks.gdshader")
 	if f.has("split"):
