@@ -38,7 +38,7 @@ const SAME := ["team", "system", "design_name", "shield_hp", "alive", "wreck", "
 	"crew_aboard", "helm_manned", "helm_empty_for", "auto_state", "auto_lost", "auto_kept", "auto_name", "cp_used", "oxygen", "air_dt",
 	"pod_loaded", "pods_out", "bot_out", "seal_out", "wearing", "fire_clock", "shield_hit_time", "mag_dead", "hacks", "stun",
 	"jump_charge", "jump_target", "jump_note", "jump_kind", "cruise", "loading_in", "fwd_accel", "cruise_state", "cruise_cap",
-	"_cruise_excess", "normal_top", "own_top", "boosting", "shift_boost", "boost_rest", "hook_strain", "shield_heat",
+	"_cruise_excess", "normal_top", "own_top", "boosting", "shift_boost", "boost_rest", "boost_empty", "hook_strain", "shield_heat",
 	"shield_heat_arc", "_heat_acc", "_heat_rate", "stowed", "cloak", "cloak_t", "cloak_seen", "cloak_by", "cloak_lock", "cloak_last",
 	"saws", "tractor_on", "hook_on", "hook_len", "reeling", "tractor_push", "tractor_time", "hold_left", "beam_rest", "beam_held", "beam_last", "beam_free", "array_on", "array_heat", "array_locked",
 	"array_end", "last_hit", "last_fired", "battle_left", "_jump_seen", "_det_seen", "wind", "doors_t", "doors_bow", "seed_t",

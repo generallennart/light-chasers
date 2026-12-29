@@ -28,6 +28,10 @@ func _ready() -> void:
 	for i in 3:
 		await get_tree().physics_frame
 	for s in ships:
+		var chase := Array(OS.get_cmdline_user_args()).filter(func(v): return v.begins_with("--saw-chase="))
+		if not chase.is_empty():
+			await _chase(s, float(chase[0].trim_prefix("--saw-chase=")))
+			continue
 		var said := []
 		for flees in ([true, false] if way == "plate" else [true]):
 			var free := 0
@@ -45,6 +49,74 @@ func _ready() -> void:
 			said.append("%s: free in %d of %d, dead %d, sawn on for %.1f s, %.1f rooms lost, each %s" % ["boosts away" if flees else "does nothing", free, TRIES, dead, bitten, rooms, sides])
 		print("SAW BENCH %s, %s after %.0f s | %s" % [s, way, REACT, " | ".join(said)])
 	get_tree().quit()
+
+
+## --saw-chase=70: a hooked ship tears free and flees on, the Sawfish (a bot, its hook
+## too) hunts it. How often it is caught again, how far it gets. --saw-rest=HOOK:DISC:BOOST:TEETH:THROW.
+func _chase(s: String, secs: float) -> void:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--saw-rest="):
+			var r := a.trim_prefix("--saw-rest=").split_floats(":")
+			Saws.LINE_REST = r[0]
+			Saws.FREE = r[1]
+			Saws.TORN = maxf(Saws.TORN, r[1])
+			Saws.BOOST_REST = r[2]
+			Saws.TEETH = r[3]
+			Saws.OFF = r[4]
+	for k in TRIES:
+		await _clear()
+		var b: Node = _spawn(1, s, Vector3(0, 400, 0), 0.0)
+		var yaw := TAU * k / TRIES
+		var a: Node = _spawn(0, "Sawfish", b.global_position + Vector3(sin(yaw), 0, cos(yaw)) * (b.radius + 150.0), yaw)
+		_occupy(a)
+		_occupy(b)
+		for i in 3:
+			await get_tree().physics_frame
+		var from: Vector3 = a.global_transform * Vector3(0, 0, -a.radius)
+		ShipSystems.hook_latch(a, "helm", b, b.raycast_module(from, b.global_position), arena)
+		var began := -1.0
+		var line := 0       # times hooked again
+		var disc := 0       # times torn off the disc
+		var held: bool = a.hook_on != ""
+		var freed := 0.0
+		var first := -1.0
+		var gaps := []
+		var astern := false
+		var t := 0.0
+		while t < secs + 20.0:
+			t += 1.0 / 60.0
+			a.inputs = {"helm": Saws.bot_think(a, b, arena) if not Saws.arms(a).is_empty() else {}}
+			if a.reeling and began < 0.0:
+				began = t
+			if held and a.hook_on == "" and first < 0.0:
+				first = t
+			if not held and a.hook_on != "":
+				line += 1
+			held = a.hook_on != ""
+			var until: float = b.get_meta("saw_free", {}).get(a.ship_id, 0.0)
+			if until > freed:
+				freed = until
+				disc += 1
+				first = t if first < 0.0 else first
+			var give := {"pilot": 1, "move": Vector3.ZERO, "heading": -b.global_basis.z, "boost": false}
+			if began >= 0.0 and t > began + REACT:
+				var away: Vector3 = (b.global_position - a.global_position).normalized()
+				if first < 0.0:   # the plate's way out; it stays with it
+					astern = Saws.back_off(b, a)
+				give.move = Vector3(0, 0, 1 if astern else -1)
+				give.heading = -away if astern else away
+				give.boost = true
+			b.inputs = {"helm": give}
+			await get_tree().physics_frame
+			if not is_instance_valid(b) or not b.alive or not is_instance_valid(a) or not a.alive:
+				break
+			if first >= 0.0 and gaps.size() < int((t - first) / 10.0):
+				gaps.append("%d m (%d/%d)" % [b.global_position.distance_to(a.global_position) - a.radius - b.radius, b.velocity.length(), a.velocity.length()])
+			if first >= 0.0 and t > first + secs:
+				break
+		var up: bool = is_instance_valid(b) and b.alive
+		print("SAW CHASE %s rest %.0f:%.0f:%.0f:%.2f:%.0f side %d | free after %.1f s, hooked again %d, torn off the disc %d, lost %d parts, %s, arm %s | gap every 10 s (speed: it/Sawfish) %s" % [s, Saws.LINE_REST, Saws.FREE, Saws.BOOST_REST, Saws.TEETH, Saws.OFF, k, first,
+			line, disc, range(b.types.size()).filter(func(i): return b.hp[i] <= 0.0).size() if up else -1, "alive" if up else "DEAD at %.0f s" % t, "gone" if not is_instance_valid(a) or Saws.arms(a).is_empty() else "%d HP" % a.hp[Saws.arms(a)[0]], gaps])
 
 
 func _cut(design: String, flees: bool, k: int) -> Array:

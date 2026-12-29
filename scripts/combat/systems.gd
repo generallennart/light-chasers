@@ -1330,6 +1330,8 @@ static func hook_release(s: Node, arena: Node, why: String) -> void:
 	s.hook_on = ""
 	s.hook_mod = -1
 	s.hook_strain = 0.0
+	if why == "torn free" and o:
+		Saws.thrown_off(s, o, arena)
 	if o and why != "let go":
 		_label_to_crew(arena, o, "THEIR HOOK IS OFF: " + why)
 
@@ -1390,6 +1392,8 @@ static func boost_blocked(s: Node, arena: Node) -> String:
 		return "not while cruising"
 	if s.jump_charge > 0.0 and s.jump_kind != 2:
 		return "not while a jump charges"
+	if s.boost_empty > 0.0:
+		return "they tore free, back in %d s" % ceili(s.boost_empty)
 	for d in arena.get("docks") if arena.get("docks") != null else []:
 		if int(d.get("a", -1)) == s.ship_id or int(d.get("b", -1)) == s.ship_id:
 			return "not while docked"
@@ -1627,7 +1631,8 @@ static func _step_hook(s: Node, delta: float, arena: Node) -> void:
 	s.hook_strain = strain
 	if strain >= 1.0:
 		s.hook_strain = 0.0
-		o._hurt(k, Defs.HOOK_TEAR_DAMAGE, arena)
+		# A saw's line costs a ship that boosts in time nothing: the bitten part stays (its plate says so).
+		o._hurt(k, minf(Defs.HOOK_TEAR_DAMAGE, o.hp[k] * 0.5) if "saw" in s.types else Defs.HOOK_TEAR_DAMAGE, arena)
 		s._hurt(i, Defs.HOOK_TEAR_LAUNCHER_DAMAGE, arena)
 		hook_release(s, arena, "torn free")
 		o._check_destroyed(arena)

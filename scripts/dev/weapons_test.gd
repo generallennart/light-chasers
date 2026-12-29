@@ -140,7 +140,9 @@ func _run() -> void:
 	for t in Defs.MODULES:
 		if Defs.MODULES[t].get("hidden", false) and not Defs.MODULES[t].has("base_only"):
 			hidden += 1
-	_check(hidden == 3 and not Defs.MODULES.laser.has("hidden") and not Defs.MODULES.tractor.has("hidden"), "3 later parts hidden (tractor back in), prototype parts shown")
+	_check(hidden == 2 and not Defs.MODULES.saw.has("hidden") and not Defs.MODULES.laser.has("hidden") and not Defs.MODULES.tractor.has("hidden"), "2 later parts hidden (saw and tractor shown), prototype parts shown")
+	# Bots pick from CATEGORIES alone; they do not fly the saw well enough to buy it (vision, 29 Dec).
+	_check("Sawfish" in DesignLib.group("Boarding") and not Designs.CATEGORIES.values().any(func(l: Array) -> bool: return "Sawfish" in l), "a person finds the Sawfish under Boarding, bots never buy it")
 
 	# --- Arcs and own-part blocking.
 	var pr := await _two("ArcTest", "Wall", 1)
