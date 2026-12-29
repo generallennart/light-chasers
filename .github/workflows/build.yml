@@ -240,7 +240,7 @@ jobs:
         run: |
           timeout 600 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 640x360 -- --offline --galaxy --quality=low --seed=5 --systems=3 --pirates=0 --no-bot-teams --site-guard | tee /tmp/site_guard.log
           grep -q "SITE GUARD PASS" /tmp/site_guard.log
-          for seed in 1 8; do   # the giant asteroid's two level places
+          for seed in 3 8; do   # the giant asteroid's two level places
             timeout 600 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . --resolution 640x360 -- --offline --galaxy --quality=low --seed=$seed --site-rock --systems=3 --pirates=0 --no-bot-teams --site-guard | tee /tmp/site_guard.log
             grep -q "SITE GUARD PASS" /tmp/site_guard.log
           done
@@ -368,6 +368,9 @@ jobs:
       - name: Voice check (every player line in docs/hud-voice.md is still in the code)
         if: ${{ !cancelled() && matrix.part == 'lan' }}
         run: python3 tools/voice_check.py
+      - name: Node keys (no endless loop over a dictionary whose nodes were freed; QA, 29 Dec)
+        if: ${{ !cancelled() && matrix.part == 'lan' }}
+        run: python3 tools/nodekey_check.py
       - name: Pale rings (no yellow callout in the training sheets' pictures - yellow is only the yellow team)
         run: python3 -m pip install --quiet --break-system-packages pillow && python3 tools/guides/pale_rings.py
 

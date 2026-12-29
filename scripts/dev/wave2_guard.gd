@@ -76,7 +76,7 @@ func _physics_process(_d: float) -> void:
 
 func _process(_d: float) -> void:
 	if _flying:   # no autopilot in the way of the run
-		for s in _run:
+		for s in _run.keys():
 			s.velocity = _run[s]
 			s.ang_velocity = Vector3.ZERO
 	if _arm > 0.0:
@@ -266,7 +266,7 @@ func _halberd(size: Vector2i) -> String:
 		var hp0: float = Array(foe.hp).reduce(func(a, b): return a + b, 0.0)
 		ctl.hit_words._rows.clear()
 		# With the aim help a click gets: the line reckons with it too.
-		var dir: Vector3 = me._assist(Gunnery.fire_dir(me, g, ctl._aim_dir(me)), me.global_transform * me.cell_pos(g), Defs.WEAPONS.halberd, Defs.AIM_ASSIST, arena)
+		var dir: Vector3 = me._assist(Gunnery.fire_dir(me, g, ctl._aim_dir(me)), me.global_transform * me.cell_pos(g), Defs.WEAPONS.halberd, Defs.AIM_ASSIST, arena, "", true)
 		ShipSystems.fire_special(me, g, dir, arena)
 		await _frames(3)
 		var lost: float = hp0 - Array(foe.hp).reduce(func(a, b): return a + b, 0.0)

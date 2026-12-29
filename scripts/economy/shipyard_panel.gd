@@ -642,7 +642,7 @@ func _draw_detail(r: Rect2, team: int) -> void:
 	# Buying what is missing goes before the ship's description when both don't fit.
 	var no_ship: bool = f.base
 	var rest_h := _draw_rest(r, team, selected, {} if no_ship else cost, y)
-	var note: String = d.get("note", "")
+	var note: String = AsDesigned.note_of(d)
 	var room := r.end.y - maxf(rest_h, 106.0 if not q.ok else 86.0) - y
 	y = _wrap(Vector2(r.position.x + 12, y + 8), brief(note, _font, r.size.x - 24, room), r.size.x - 24, DIM, 12)
 	# Print button.

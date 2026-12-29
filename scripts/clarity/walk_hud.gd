@@ -935,7 +935,8 @@ var air_small := false   # the plate is only its words and seconds: the cockpit'
 
 ## The same at a gun (vision, 28 Dec): with two people aboard the gunner shot on
 ## while the ship drifted, and read nothing. Who left the helm for a job and is
-## alive has the seconds the seat is held for them.
+## alive has the seconds the seat is held for them. A lesson holds the ship still
+## for you, and its card says so.
 var _pilot := 0        # who flew last
 func _nobody_flies(vs: Vector2) -> void:
 	var s: Node = arena.ships.get(controller.my().ship)
@@ -951,7 +952,7 @@ func _nobody_flies(vs: Vector2) -> void:
 	_empty_for += get_process_delta_time()
 	var was: Dictionary = arena.crew.get(_pilot, {})
 	var at_work: bool = was.get("walk", 0) == s.ship_id and float(was.get("dead", 0.0)) <= 0.0
-	if over._hushed("job_seat") or _empty_for < (LEFT_FOR if at_work else NOBODY_AFTER):
+	if over._hushed("job_seat") or controller.in_lesson() and arena.tutorial.safe() or _empty_for < (LEFT_FOR if at_work else NOBODY_AFTER):
 		return
 	nobody = true
 	var place: String = SeatSwap.place(s, "helm").to_lower()

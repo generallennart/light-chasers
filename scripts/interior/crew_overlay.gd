@@ -166,10 +166,13 @@ var space_said := []   # guard: [[key, words, place], ...]
 
 func _space_doors(s: Node, cam: Camera3D) -> void:
 	space_said.clear()
-	if s.interior == null or not Hulk.ours(s, int(controller.my().get("team", -1))):
+	if s.interior == null:
 		return
+	var ours := Hulk.ours(s, int(controller.my().get("team", -1)))
 	var here: Vector3 = controller._walk_pos
-	for w: Array in Hazards.space_ways(s, Interior.tile_of(here)):
+	# A boarder is told of the hole to climb out by (the same as the way in).
+	var climb := [] if ours else Eva.climb_out(s, here, 4.5)
+	for w: Array in Hazards.space_ways(s, Interior.tile_of(here)) if ours else ([] if climb.is_empty() else [[Interior.door_key(climb[1], climb[0]), climb[1], false]]):
 		var mid := Interior.door_mid(w[0])
 		if mid.distance_to(here) > 4.5:
 			continue

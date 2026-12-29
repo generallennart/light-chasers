@@ -292,7 +292,7 @@ func _ring_free() -> String:
 					continue
 				var shown: Rect2 = Clarity.notice_rect if Engine.get_process_frames() - Clarity.notice_frame <= 2 else Rect2()
 				var you: Rect2 = _ctl._body_warn._fog_last if Engine.get_process_frames() - _ctl._body_warn.fog_frame <= 2 else Rect2()
-				seen += int(shown.has_area() and ring.end.y < 160.0)
+				seen += int(shown.has_area() or you.has_area())   # since 28 Dec the view turns with the nose: the ring itself stays low
 				print("[hints] nose %d up%s: ring %s, news %s, YOU %s" % [deg, ", in a fight" if f else "", ring, shown, you])
 				if shown.grow(-4.0).intersects(ring) or you.intersects(ring):
 					bad.append("nose %d up%s: over the aim ring %s stands the news %s or the YOU plate %s" % [deg, ", in a fight" if f else "", ring, shown, you])
@@ -306,7 +306,7 @@ func _ring_free() -> String:
 	await _wait(1.0)
 	if not bad.is_empty():
 		return bad[0] + " (%d in all)" % bad.size()
-	return "" if seen >= 3 else "the ring never came near the news"
+	return "" if seen >= 3 else "news and YOU plate hardly ever stood while I looked"
 
 
 ## News never lies on the aim or on a Core's mark: beside it, or it waits and
@@ -2352,7 +2352,7 @@ func _lone() -> String:
 	for f in spots:
 		f.set_meta("tutorial_safe", true)
 	_hold = func() -> void:
-		for f in spots:
+		for f in spots.keys():
 			f.velocity = Vector3.ZERO
 			f.ang_velocity = Vector3.ZERO
 			f.global_position = spots[f]
@@ -2380,6 +2380,33 @@ func _lone() -> String:
 		if out == "" and _pieces(foe, card) < 1:
 			out = "the target is not in its own window"
 	_tab(false)
+	# Parts come and go on the ships beside it, then I jump: the host stood still
+	# here for good (QA, 29 Dec: freed nodes were keys of the list of layers).
+	var bits: Array[MeshInstance3D] = []
+	for round in 7:
+		for o in near:
+			for _k in 40 if round == 0 else 10:
+				var b := MeshInstance3D.new()
+				o.add_child(b)
+				bits.append(b)
+		await _wait(LoneTarget.AGAIN + 0.1)
+		if round < 6:
+			for _k in 10 * near.size():
+				bits.pop_at(randi() % bits.size()).free()
+	if out == "" and not bits.all(func(b: MeshInstance3D) -> bool: return b.layers == Clarity.LAYER_FAR):
+		out = "a part built beside the target stands in its window"
+	var here := int(_me.system)
+	var place: Vector3 = _me.global_position
+	_hold = Callable()
+	arena.galaxy.place(_me, (here + 1) % arena.galaxy.data.systems.size(), Vector3(0, 40000, 0))
+	await _wait(1.5)
+	if out == "" and not _ctl.lone.moved.is_empty():
+		out = "after the jump %d ships are still on another layer" % _ctl.lone.moved.size()
+	if out == "" and not bits.all(func(b: MeshInstance3D) -> bool: return b.layers == 1):
+		out = "after the jump a part still stands on another layer"
+	for b in bits:
+		b.free()
+	arena.galaxy.place(_me, here, place)
 	_me.target_id = 0
 	get_viewport().warp_mouse(Vector2(8, 400))
 	var left := 1
