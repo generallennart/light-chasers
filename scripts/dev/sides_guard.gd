@@ -110,6 +110,16 @@ func _run() -> void:
 		_no("the lock steps through the sides %s" % [got])
 	if ctl.nearest_lockable() != grey.ship_id or arena._nearest_enemy(_me.team, _me.global_position, int(_me.system)) != grey.ship_id:
 		_no("the nearest to lock is not the nearest foe")
+	near = _at.duplicate()
+	for s: Node in [grey, red, pirate]:   # the same foes at 700 m, the traders nearer
+		_at[s] = [near[s][0], near[s][1], 700.0]
+	_me.target_id = 0
+	await _wait(1.5)
+	if ctl._split.cards.is_empty() or Sides.is_trader(ctl._split.cards[0]):
+		_no("foes at 700 m, and the window shows a trader")
+	for s: Node in [grey, red, pirate]:
+		_at[s] = near[s]
+	await _wait(0.6)
 	for s: Node in [trader, pirate]:
 		_me.target_id = s.ship_id
 		await _wait(1.2)

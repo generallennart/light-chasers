@@ -137,6 +137,8 @@ func _process(delta: float) -> void:
 		var line := shield_words.said   # on two lines where one would widen the window
 		if _stats.get_theme_font("font").get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x > want.x:
 			line = line.replace(": ", ":\n")
+		if shield_words.open_said != "":
+			line += "\n" + shield_words.open_said
 		_stats.text = line + ("" if _stats.text == "" else "\n" + _stats.text)
 	var roof := FieldPost.base_words(t) if t.team != mine.team else ""
 	if roof == "":

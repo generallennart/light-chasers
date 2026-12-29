@@ -22,15 +22,15 @@ Words: the pilot room is COCKPIT, BRIDGE or COMMAND DECK (Clarity.brain_word); "
 - A new line needs its test in dev/help_guard.gd: it presses every key the page names.
 
 ## Cockpit, flying (pilot_hud)
-- `[MOUSE] drag to turn  [W S] speed  [A D] turn  [Q E] up / down  [RIGHT CLICK] lock on`
+- `[MOUSE] move to turn  [W S] speed 16 m/s  [A D] turn  [Q E] up / down  [RIGHT CLICK] lock on`
 - `[Q E] drifts` in grey where no thruster pushes up or down (vision, 24 Dec); with one of the two, `up / drifts`.
 - Locked on: `[A D  Q E] fly around it  [W S] closer / farther  [R] nose  [RIGHT CLICK] let go`
   - Hold line on the locked row (CombatShip.hold_yields): `LOCKED ON · keeping 640 m · lets it come closer` (no distance set, or beyond your reach: a closing enemy may come nearer) / `... backs off if it comes closer` (you set it with W/S inside your reach: the ship keeps it) / `... it cannot move` (a station, a wreck, or a ship with no working thruster: PilotHud.hold_words)
 - A key still held from circling when the target dies or the lock breaks does nothing until you let go; its place in the row says `[A D] let go of D to steer` in the pale colour with a heavy frame round the key, gone the moment you release.
 - Travel row (one line, just under your ship):
-  - `[HOLD SHIFT] cruise (fast travel)` / `CRUISING`; with a Core aboard that holds it back, amber: `CORE ABOARD: half cruise` (the word follows the speed knob; no plain fraction = `slower cruise`); while a rock holds the cruise, amber: `ROCK AHEAD: steer round it` (vision, 24 Dec: CRUISING at 4 m/s was a lie)
+  - `[HOLD SHIFT] cruise (fast travel)` / `CRUISING · gate 89 km` (gate, Exchange or Outpost, only when the nose is on it) / two seconds before it `[SHIFT] LET GO: gate 6.7 km`, the key lit; with a Core aboard that holds it back, amber: `CORE ABOARD: half cruise` (the word follows the speed knob; no plain fraction = `slower cruise`); while a rock holds the cruise, amber: `ROCK AHEAD: steer round it` (vision, 24 Dec: CRUISING at 4 m/s was a lie)
   - In a fight: `[HOLD SHIFT] boost (no cruise in a fight)`, with a foe in sight and no fight yet `boost (no cruise: enemy near)`, just after a fight `boost (cruise is back in a moment)` (a fight or not, never both on one screen; vision, 28 Dec) / `BOOSTING` / grey `no boost: reason`
-  - At a gate: `[SPACE] jump to X`
+  - At a gate: `[SPACE] jump to X`; its mark in space: `JUMP > X  (137 km)`, the way to the gate, also from inside a cloud
   - Into a lone black hole: `[SPACE] jump to X: LONE BLACK HOLE, certain death` in orange; its gate mark reads `JUMP > X · LONE BLACK HOLE, NO WAY OUT` (red-orange)
   - Away from a gate: `[HOLD SPACE] emergency jump to X (25 s)`, in a fight `(25 s, can be stopped)` (without fuel it takes 60 s, and the row says so); docked at your own base the row leaves it out until the key is pressed (vision, 24 Dec)
   - Grey: `[SPACE] no jump: reason`
@@ -407,6 +407,7 @@ On a small plate beside the bracket of the ship that was hit, never on its hull:
 - Maps: `RED SHIPS AND CORE · survey`, `RED SEES THIS · your ships and Core`. A colon only before a key or a reason, ` · ` between a name and its effect, every number says what it counts.
 
 ## Cool things a crew can use (variety, 23 Dec)
+- An orange dwarf's three clusters: `ORE CLUSTER · others see you only within 1.5 km, a shot or a mining laser shows you`, the same line in the world and on the YOU plate, `ORE CLUSTER` on the map. In the clusters `SEEN BY ALL · you fired, 4 s` and `SEEN BY ALL · your mining laser, 4 s`. While you cruise there: `ORE CLUSTER · you cruise: others see you within 2.5 km` (so for every place that hides: a cruising ship is seen from 2.5 km). Guard: `--ore-guard`; `--ore-hunt` flies a hunter at a miner who leaves and one who stays.
 - A red dwarf's chain of worlds: `WORLD'S TAIL · cruise through it: it slings you on` in the world, `CHAIN OF WORLDS` on the map; the YOU plate `WORLD'S TAIL · others see you only within 1.5 km, keep [SHIFT] held through the tails` (`BY A WORLD · ...` close to one), and once slung `SLING · world 3, 1.4x faster for 12 s, the next tail adds more` (at the first world instead `keep [SHIFT] held through the tails`).
 - World labels, name · what it does: `COSMIC STRING · ...`, `WANDERING BLACK HOLE · cruise past it close: it slings you, inside the pale ring it kills`, `ROGUE PLANET · hides ships close to it and carries them across`, `DYSON PLATE · still works, fills the batteries of ships close to it`, `COMET · the head kills on touch, the tail hides you`, `ANTIMATTER TRAP · do not shoot, tow it or empty it by hand` (`EMPTY TRAP · harmless`).
 - The YOU plate says when it works, how much, and when it ends: `COSMIC STRING · carries you, 1.5x faster` / `· ends in 12 km`; `BLACK HOLE · this close it slings you 2.6x faster`; `ROGUE PLANET · carries you, others see you only within 1,500 m · passes the gate to Kadra in 4 min` / `· lets you go at the rim`; `DYSON PLATE · come within 1500 m: it fills your batteries` / `· fills your batteries, 62 %` / `· batteries full`; `COMET TAIL · others see you only within 400 m`.
@@ -595,7 +596,7 @@ On a small plate beside the bracket of the ship that was hit, never on its hull:
 - SEEN means one thing in every place that hides you (starless void, nebula, soot, comet's tail, cloak): that ship has you in its sight now, `SEEN by RED Dart, 240 m`, the nearest one. A foe your own team does not see is never named, by no line: the rule stands instead, which is true all the same.
 - Slow in a starless void, nobody in sight: `SLOW AND DARK · seen only within 300 m`. Never UNSEEN: the game cannot promise it. It stands on the plate for 6 s when it becomes true, then small on the crew line, `IN X · slow and dark`; with Tab the whole line is a row at the top. Docked at home it is not said, only `SEEN by ...`.
 - In a fight neither of the two stands. What brings others does: `SEEN BY ALL · you fired, 4 s`, `SEEN BY ALL · too fast`, `SEEN BY ALL · cruising`, `SEEN BY ALL · you carry a Core`, white, off the place of INCOMING.
-- Guards: `--seen-guard` (drawn, a pirate locked at 211 m), `--void-guard` (the rule).
+- Guards: `--seen-guard` (drawn, a pirate locked at 211 m), `--void-guard` (the rule), `--ore-guard` (in ore clusters).
 
 ## The boarding pod (specs/pod-aim-plan.md, vision 28 Dec; clarity/pod_sight.gd, combat/pod_flight.gd)
 - At a loaded pod the window is its sight: from the pod's nose along your look, larger, a ring where you look, the dotted way, a square where it lands, a cross where it ends. Two rows: what comes of it, then what that means or what to do. White = it lands, amber = you die.

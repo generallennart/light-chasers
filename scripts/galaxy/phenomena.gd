@@ -1329,7 +1329,7 @@ func _step_forces(ship: Node, s: Dictionary, local: Vector3, delta: float) -> vo
 	if galaxy.belts and ship.velocity.length() > BeltField.ROCK_SPEED and not carried(ship):
 		var rock: Dictionary = galaxy.belts.stand_at(int(s.id), local)
 		if not rock.is_empty() and not rock.get("torn", false):
-			var most: float = maxf(BeltField.split_speed(rock, local), BeltField.ROCK_SPEED) if rock.has("split") else BeltField.ROCK_SPEED
+			var most: float = maxf(BeltField.split_speed(rock, local), BeltField.ROCK_SPEED) if rock.has("split") else maxf(BeltField.trio_speed(rock, local), BeltField.ROCK_SPEED) if rock.has("trio") else BeltField.ROCK_SPEED
 			ship.velocity = ship.velocity.lerp(ship.velocity.limit_length(most), 1.0 - exp(-BeltField.ROCK_DRAG * delta))
 	for f in s.features:
 		if f.kind == "primordial_bh" or f.kind == "wandering_bh":
@@ -2253,6 +2253,9 @@ static func _belt_spot(f: Dictionary, local: Vector3) -> Vector3:
 		var on := local + (f.split.dir as Vector3) * (clampf(x, -half, half) - x)
 		var short := maxf(0.0, 1500.0 - BeltField.split_past(f, on))
 		return on + (f.split.side as Vector3) * short * (1.0 if on.dot(f.split.side) > float(f.split.along) else -1.0)
+	if f.has("trio"):   # the nearest cluster, its edge or where you are in it
+		var at: Vector3 = BeltField.trio_spots(f).reduce(func(x, y): return x if local.distance_to(x) < local.distance_to(y) else y)
+		return Vector3(at.x, local.y, at.z) + (Vector3(local.x - at.x, 0.0, local.z - at.z)).limit_length(float(f.trio.r) - 1000.0)
 	var rho := clampf(Vector2(local.x, local.z).length(), float(f.inner) + 1000.0, float(f.radius) - 1000.0)
 	var ang := atan2(local.z, local.x)
 	var best := INF

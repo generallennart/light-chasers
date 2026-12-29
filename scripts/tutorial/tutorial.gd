@@ -414,7 +414,7 @@ const COURSES := [
 				["AT YOUR OUTPOST", "Stop beside it: you dock, and your ore goes into the team's store. Printing is paid from there.", "dock"],
 				["PICK AND PRINT", "{Y} opens the yard. Pick a ship: at the right stands what it costs. Then press PRINT.", "pick"],
 				["WAIT", "The yard builds while you fly. A line under the globe says how long it still takes.", "wait"],
-				["TAKE IT", "{Y} again, then \"Join Ranger as PILOT\": you sit in its cockpit.", "take"],
+				["TAKE IT", "{Y} again, then \"Ranger · you fly it\": you sit in its cockpit.", "take"],
 			]}},
 	# A sheet without a drill; not listed while its parts are hidden ("needs").
 	{"id": "fabricator", "title": "FABRICATOR", "needs": ["fabricator"], "whole": true,

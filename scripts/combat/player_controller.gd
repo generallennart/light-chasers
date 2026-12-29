@@ -5973,7 +5973,7 @@ func _pilot_next_target() -> void:
 	var list := []
 	for id in arena.ships:
 		var s = arena.ships[id]
-		if s.team != ship.team and s.alive and s.visible and arena.same_space(s, ship):
+		if s.team != ship.team and s.alive and _seen(s) and arena.same_space(s, ship):
 			list.append([s.global_position.distance_to(ship.global_position), id])
 	Sides.foes_first(list, arena.ships)
 	if list.is_empty():
@@ -6001,6 +6001,12 @@ func _own_wreck_waits(ship: Node, t: Node) -> bool:
 		and o.global_position.distance_to(ship.global_position) < Defs.FIGHT_SIGHT)
 
 
+## In sight, or named by the CLOSING line: that one has its corners and its name
+## on the screen from 2 km, and a right click on it did nothing at all (29 Dec).
+func _seen(s: Node) -> bool:
+	return s.visible or Closing.shown.has(s.ship_id)
+
+
 ## The enemy nearest the middle of the pilot's view; any enemy if none is near.
 func _pilot_pick(ship: Node, front_only := false) -> int:
 	var fwd := pilot_heading()
@@ -6008,7 +6014,7 @@ func _pilot_pick(ship: Node, front_only := false) -> int:
 	var best_score := -INF
 	for id in arena.ships:
 		var s = arena.ships[id]
-		if not Hulk.boardable(s, ship.team) or not s.visible or not arena.same_space(s, ship) or _own_wreck_waits(ship, s):
+		if not Hulk.boardable(s, ship.team) or not _seen(s) or not arena.same_space(s, ship) or _own_wreck_waits(ship, s):
 			continue
 		var to: Vector3 = s.global_position - ship.global_position
 		if front_only and to.dot(fwd) <= 0.0:
