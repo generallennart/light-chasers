@@ -1046,7 +1046,7 @@ func _draw() -> void:
 	elif not note.begins_with("OFF:"):
 		_off_told = ""   # nothing off any more: the next one is news
 	if note != "" and note == HelmLines.goes_off(ship):
-		if HelmLines.no_command(ship) and not HelmLines.hands_wanted(ship):
+		if HelmLines.no_command(ship):
 			ink = Color(0.86, 0.92, 1.0, 0.9)   # nothing left to do about it: it tells
 		# One row; at a gun over the bar: under it is your own hull (vision, 28 Dec).
 		_tool_row(note, GUN_NOTE_Y if Clarity.gun_pov and Clarity.at_gun else 91.0 + note_dy, ink)

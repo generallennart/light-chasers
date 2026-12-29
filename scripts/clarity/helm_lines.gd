@@ -43,7 +43,8 @@ static func held(s: Node, to: Node) -> String:
 static func lines(arena: Node, s: Node, quiet: bool) -> Array:
 	var out := []
 	if no_command(s):
-		return [[goes_off(s), hands_wanted(s)]] if goes_off(s) != "" else out
+		# Whoever walks about can do something: amber, with the sign of it (vision, 29 Dec).
+		return [[goes_off(s), true, "do"], ["A gun you sit at fires", true, "do"]] if goes_off(s) != "" else out
 	var place: String = SeatSwap.place(s, "helm").to_lower()
 	match Autopilot.state(s):
 		"distance":
@@ -165,10 +166,6 @@ static func fires_by_hand(s: Node, seat: String) -> String:
 		return ""
 	return ", it fires while you sit at it" if guns.size() == 1 else ", all %d guns fire while you sit there" % guns.size()
 
-
-## One of the guns that stay has nobody at it: somebody aboard can still do something.
-static func hands_wanted(s: Node) -> bool:
-	return staying_guns(s).any(func(i): return not CrewDrones.worked(s, i))
 
 static var _manned_at := []
 static var _manned := PackedByteArray()

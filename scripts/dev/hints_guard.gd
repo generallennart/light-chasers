@@ -6586,7 +6586,7 @@ func _no_command() -> String:
 	var count: String = lines.call()
 	print("NO COMMAND: ", count, " | ", own.helm_manned, " ", own.helm_empty_for)
 	await _snap("nocommand_count")
-	if not RegEx.create_from_string("GUNS OFF IN \\d+ s · .*GUN \\d.* stay$").search(count) or _ctl.walk_hud.helm_drawn.is_empty():
+	if not RegEx.create_from_string("GUNS OFF IN \\d+ s · .*GUN \\d.* stay \\| A gun you sit at fires$").search(count) or _ctl.walk_hud.helm_drawn.is_empty():
 		return "the command deck is broken and the line reads '%s'" % count
 	await _wait(Defs.CP_HOLD_SECONDS)
 	var on: Array = range(own.types.size()).filter(func(i): return own.is_online(i) and own.hp[i] > 0.0 and Defs.MODULES[own.types[i]].has("weapon"))
@@ -6609,6 +6609,13 @@ func _no_command() -> String:
 	await _snap("nocommand_off")
 	if not "Go there" in str(bar.no_command_lines(own)) or not "COMMAND DECK is BROKEN" in own.offline_note("gun1"):
 		return "a broken command deck: '%s', at a gun '%s'" % [bar.no_command_lines(own), own.offline_note("gun1")]
+	_ctl._show_help = true
+	await _wait(0.6)
+	await _snap("nocommand_f1")
+	_ctl._show_help = false
+	if not "a gun you sit at always fires" in str(KeyWords.lines("walk", _ctl)):
+		return "F1 in the Outpost does not say that a gun you sit at always fires"
+	await _wait(0.4)
 	# A person at a gun fires it without a command deck (the rule of every ship): the
 	# key says so, and it is true at the seat.
 	var key: String = str(_ctl.walk_info.get("acts", []).map(func(a): return str(a[1])).filter(func(t): return t.begins_with("MAN GUN")))
