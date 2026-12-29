@@ -16070,3 +16070,101 @@ func scene_dekeys() -> void:
 			await wait(0.8)
 			qa("de", {"y": lap[0], "yard": _yard_panel() != null, "seat": me().get("seat", ""), "words": _screen_words().slice(0, 6)})
 	qa("de", {"END": true, "f": is_instance_valid(f)})
+
+
+## --qa-scene=aimfight [--qa-ship=Ranger --qa-foe=Ranger --qa-legs=range,duel --qa-fly=lock|free]:
+## what my guns hit against what my nose points at, then a real fight. --qa-oldaim: each gun
+## picks its own part again, as up to v0.24.
+func scene_aimfight() -> void:
+	if "--qa-oldaim" in OS.get_cmdline_user_args() and "NOSE" in load("res://scripts/combat/gunnery.gd"):
+		load("res://scripts/combat/gunnery.gd").NOSE = false
+	get_window().size = Vector2i(1280, 720)
+	var home: int = int(arena.economy.sys_of(_base_of(int(me().team))))
+	var at: Vector3 = arena.galaxy.system(home).jumps.values()[0] * 0.8
+	var s = await scene_ship(_qa_opt("ship", "Ranger"), home, at, at * 0.5)
+	stock_ship(s)
+	var ctx := func() -> bool: return is_instance_valid(s) and s.alive
+	if "range" in _qa_opt("legs", "range,duel"):
+		for d in [120.0, 300.0]:
+			for turn in [PI * 0.5, PI]:   # broadside, nose to nose
+				var f: Node = arena.ships[arena.spawn_design(1 - int(me().team), _qa_opt("foe", "Ranger"), s.global_position - s.global_basis.z * (d + s.radius), s.rotation.y + turn, 0, {}, home)]
+				f.set_meta("lab_crew", "empty")
+				await wait(1.0)
+				var spots: Array = range(f.types.size()).filter(func(i): return f.hp[i] > 0.0 and f.types[i] in ["helm", "thruster", "reactor", "reactor_s", "laser", "laser_lite", "cannon", "storage", "storage_s", "nose"])
+				spots = spots.slice(0, 40).filter(func(i): return spots.find(i) % maxi(1, spots.size() / 5) == 0)
+				var sum := [0.0, 0.0, 0.0]   # on the pointed part, beside it, elsewhere
+				if _qa_opt("range", "free") != "free":   # lock: held on by the lock; once: locked and let go
+					for n in 2 if _qa_opt("range", "free") == "once" else 1:
+						steer_to(f.global_position)
+						await wait(1.0)
+						await click(MOUSE_BUTTON_RIGHT)
+						await wait(0.6)
+				for i in spots:
+					for k in f.types.size():   # whole and bare each time
+						f.hp[k] = f.max_hp[k] if "max_hp" in f else f.hp[k]
+					var bare: Array = range(f.types.size()).filter(func(k): return "shield" in f.types[k])
+					for k in bare:
+						f.hp[k] = 0.0
+					var want: Vector3 = f.global_transform * f.cell_pos(i)
+					var t0 := now_s()
+					while now_s() - t0 < 6.0 and nose_error_to(want) > 0.4 and ctx.call():
+						steer_to(want)
+						await get_tree().physics_frame
+					var h0: Array = Array(f.hp)
+					var v0: float = now_s()
+					var n := 0
+					while now_s() - v0 < 11.0 and ctx.call():
+						steer_to(want)
+						if s.seat_full_charge("helm") >= 1.0 and nose_error_to(want) < 0.8:
+							await click(MOUSE_BUTTON_LEFT)
+							n += 1
+							await wait(0.8)
+						await get_tree().physics_frame
+					var on := 0.0
+					var near := 0.0
+					var off := 0.0
+					for k in f.types.size():
+						var lost: float = float(h0[k]) - f.hp[k]
+						if lost <= 0.3:
+							continue
+						if k == i:
+							on += lost
+						elif f.cell_pos(k).distance_to(f.cell_pos(i)) < f.CELL * 1.8:
+							near += lost
+						else:
+							off += lost
+					sum = [sum[0] + on, sum[1] + near, sum[2] + off]
+					qa("aim", {"at": "%s %s" % [f.types[i], f.cells[i]], "gap": d, "turn": roundi(rad_to_deg(turn)), "err": snappedf(nose_error_to(want), 0.1), "volleys": n, "on": roundi(on), "beside": roundi(near), "off": roundi(off), "locked": ctl().pilot_locked(), "target": s.target_id == f.ship_id})
+				qa("aim_sum", {"gap": d, "turn": roundi(rad_to_deg(turn)), "on_beside_off": sum.map(func(x): return roundi(x))})
+				f.damage_module(0, 1.0, 0.0, arena)
+				arena.remove_ship(f.ship_id) if arena.has_method("remove_ship") else f.set("global_position", f.global_position + Vector3(0, 9000, 0))
+				await wait(1.0)
+	if "duel" in _qa_opt("legs", "range,duel"):
+		var f2: Node = arena.ships[arena.spawn_design(1 - int(me().team), _qa_opt("foe", "Ranger"), s.global_position - s.global_basis.z * 700.0, s.rotation.y + PI, 0, {}, home)]
+		stock_ship(f2)
+		_foe_people(f2, s)
+		_raid = {"haul": [], "ships": [], "fetch": []}   # even: as many hands on both ships
+		_raid_people(f2, true, 2, 1.0)
+		_raid_people(s, false, 2, 1.0)
+		var t1 := now_s()
+		if _qa_opt("fly", "lock") == "lock":
+			while now_s() - t1 < 180.0 and ctx.call() and is_instance_valid(f2) and f2.alive:
+				await phase_pilot(20.0)
+		else:   # a newcomer: never locks, nose on them, holds the button
+			var vol := 0
+			while now_s() - t1 < 180.0 and ctx.call() and is_instance_valid(f2) and f2.alive:
+				var gap: float = s.global_position.distance_to(f2.global_position)
+				steer_to(f2.global_position + (f2.velocity - s.velocity) * (gap / 480.0))
+				key(KEY_W, gap > 220.0)
+				key(KEY_S, gap < 120.0)
+				var spot2: Vector3 = f2.global_position + (f2.velocity - s.velocity) * (gap / 450.0)
+				if s.seat_full_charge("helm") >= 1.0 and nose_error_to(spot2) < float(_qa_opt("steady", "6")):   # 6 = sloppy, 1.5 = waits for the ship to come under the nose
+					var hp0: float = Array(f2.hp).reduce(func(x, y): return x + y, 0.0)
+					await click(MOUSE_BUTTON_LEFT)
+					vol += 1
+					qa("free_shot", {"gap": roundi(gap), "off_deg": snappedf(nose_error_to(spot2), 0.1), "ship_deg": snappedf(rad_to_deg(atan(f2.radius / gap)), 0.1), "target": s.target_id, "their_v": roundi(f2.velocity.length()), "hp": roundi(hp0), "words": _screen_words().filter(func(w): return "LOCK" in str(w).to_upper() or "CLICK" in str(w).to_upper()).slice(0, 3)})
+					await wait(0.3)
+				await get_tree().physics_frame
+				await tick("duel")
+			qa("aim_free", {"volleys": vol})
+		qa("aim_duel", {"ship": _qa_opt("ship", "Ranger"), "foe": _qa_opt("foe", "Ranger"), "fly": _qa_opt("fly", "lock"), "secs": roundi(now_s() - t1), "me": snappedf(s.health_fraction(), 0.01) if ctx.call() else 0.0, "them": snappedf(f2.health_fraction(), 0.01) if is_instance_valid(f2) and f2.alive else 0.0})
