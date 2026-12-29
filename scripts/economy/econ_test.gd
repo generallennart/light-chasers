@@ -306,6 +306,7 @@ func _refit_checks(b: Node) -> void:
 	_check(full > 0.0 and stays and "the store is full" in says and econ.refined(b.ship_id, "ferrite") == full and econ.prints.is_empty(),
 		"a hold goes only when the store has room for its goods (%.0f of %.0f, %s, %s)" % [econ.refined(b.ship_id, "ferrite"), full, says, econ.prints.map(func(j): return j.wait)])
 	now = arena.ships[id]
+	_grown(b)
 	arena.crew = crew_was
 	arena.avatar_pos.erase(991)
 	arena.avatar_pos.erase(992)
@@ -313,6 +314,67 @@ func _refit_checks(b: Node) -> void:
 	now.alive = false
 	arena.ships.erase(id)
 	now.queue_free()
+
+
+## A ship may grow into a bigger class, but never for less than the recipe of what it
+## becomes (vision, 29 Dec), and it is a FRIGATE when the part that tips it stands.
+func _grown(b: Node) -> void:
+	var cheap := []
+	var worth := func(n: String) -> float: return EconDefs.design_value(DesignLib.flying(DesignLib.get_design(n)))
+	var tips := []
+	for n in ["Wayfarer", "Dart", "Ranger", "Lancer"]:
+		var s: Node = arena.ships[arena.spawn_design(0, n, b.global_position + Vector3(0, b.radius + 40.0, 0), 0.0, 0, {}, econ.sys_of(b))]
+		var id: int = s.ship_id
+		for to in ["Ranger", "Vanguard", "Citadel"]:
+			var q: Dictionary = RefitYard.quote(econ, s, DesignLib.get_design(to))
+			if worth.call(n) + q.value < worth.call(to) - 0.01:
+				cheap.append([n, to, worth.call(n) + q.value, worth.call(to)])
+		if n == "Ranger":
+			# Step by step: another room, then the whole of a Vanguard around it.
+			var paid: float = worth.call(n)
+			var d: Dictionary = s.design.duplicate(true)
+			var right := 0
+			for p in s.cell_owner:
+				right = maxi(right, p.x)
+			var first := d.duplicate(true)
+			first.erase("doors")
+			var drive := 0.0   # the yard's free gift to every printed ship
+			for c in d.cells:
+				if Defs.family(c[0]) == "jump":
+					drive += EconDefs.value_of(EconDefs.part_cost(c[0]))
+			var recipe := 0.0
+			for k in 3:   # a second Ranger beside the first, in two steps; then a Vanguard
+				if k < 2:
+					var add: Array = d.cells.filter(func(c): return k == 1 or Defs.family(c[0]) in ["hull", "armor"]).duplicate(true)
+					for c in add:
+						c[1] += right * 2 + 1
+					first.cells = d.cells.duplicate(true) + add
+				else:
+					recipe = EconDefs.design_value(DesignLib.normalize(first))
+					_check(paid + drive >= recipe - 0.01 and s.hp.count(0.0) == 0, "a ship grown in two steps paid %.0f, its recipe is %.0f with a drive of %.0f that is free, %d parts missing" % [paid, recipe, drive, s.hp.count(0.0)])
+					first = DesignLib.get_design("Vanguard")
+				var q2: Dictionary = RefitYard.quote(econ, s, first)
+				paid += q2.value
+				arena.crew[990] = {"team": 0, "ship": id, "seat": "helm", "walk": 0, "dead": 0.0}
+				econ.prints.clear()
+				econ.set_materials(b, {"ferrite": 3000.0, "volatiles": 900.0})
+				var why: String = RefitYard.order(econ, 990, id, first)
+				tips.append([q2.becomes, str(arena.ships[id].design["class"]), why])
+				for i in 400:
+					if econ.prints.is_empty():
+						break
+					if i % 20 == 0:
+						econ.set_materials(b, {"ferrite": 900.0, "volatiles": 400.0})
+					econ._step_prints(1.0)
+					var word := str(arena.ships[id].design["class"])
+					if i == 0 or word != tips[-1][1]:
+						tips[-1].insert(1, word)
+				s = arena.ships[id]
+			_check(tips[2][0] == "Frigate" and "Corvette" in tips[2] and s.design["class"] == "Frigate" and s.display_name() == "Frigate Vanguard", "it changes its class when the part that tips it stands: %s" % [tips])
+		s.alive = false
+		arena.ships.erase(id)
+		s.queue_free()
+	_check(cheap.is_empty(), "a grown ship never costs less than its last drawing %s" % [cheap])
 
 
 ## The shipyard's board of contracts: goods go aboard at the dock, stay there,

@@ -47,7 +47,8 @@ static func diff(s: Node, d: Dictionary) -> Dictionary:
 
 
 ## What the change costs and how long the yard is at it: {cost, value, time,
-## goes: words, order, costs}. Readable on every peer (the builder's button).
+## goes, words, order, costs, class = what it will be, becomes = the class if it is
+## another one than now, else "", crew}. Readable on every peer (the builder's button).
 static func quote(econ: Node, s: Node, design: Dictionary) -> Dictionary:
 	var made := drawing(econ, design)
 	var d: Dictionary = made[0]
@@ -65,7 +66,8 @@ static func quote(econ: Node, s: Node, design: Dictionary) -> Dictionary:
 	for c in costs:
 		EconDefs.add_to(cost, c)
 	var value := EconDefs.value_of(cost)
-	return {"design": d, "goes": x.goes, "kept": x.kept, "order": order, "costs": costs, "cost": cost, "value": value,
+	var cls := DesignLib.class_of(d.cells)
+	return {"class": cls, "becomes": cls if cls != str(s.design.get("class", "")) else "", "crew": CrewNeed.of(d.cells).n, "design": d, "goes": x.goes, "kept": x.kept, "order": order, "costs": costs, "cost": cost, "value": value,
 		"time": maxf(MIN_TIME, EconDefs.print_time(value)) if not order.is_empty() else 0.0, "words": goes_words(s, x.goes),
 		"same": x.goes.is_empty() and order.is_empty()}
 
@@ -135,7 +137,7 @@ static func order(econ: Node, peer: int, ship_id: int, design: Dictionary) -> St
 	var why := refusal(econ, peer, s, q)
 	if why != "":
 		return why
-	var j := {"refit": ship_id, "swapped": false, "wait": "", "team": s.team, "yard": econ.docked_base(s).ship_id, "design": s.display_name(),
+	var j := {"refit": ship_id, "swapped": false, "wait": "", "team": s.team, "yard": econ.docked_base(s).ship_id, "design": s.design_name,
 		"data": q.design, "peer": peer, "free": false, "order": q.order, "costs": q.costs, "core": q.order.size() + 1, "next": 0,
 		"work": 0.0, "paid": 0.0, "value": q.value, "launch": false, "left": q.time, "total": q.time, "started": false, "fuel": 0.0, "short": ""}
 	var at: int = econ.prints.size()
@@ -202,7 +204,7 @@ static func step(econ: Node, j: Dictionary, yard: Node, delta: float) -> bool:
 		j.paid += v
 		j.next += 1
 		j.started = true
-	j.left = j.total * (1.0 - j.paid / maxf(j.value, 0.01)) if j.value > 0.0 else 0.0
+	j.left = maxf(0.0, j.total * (1.0 - (j.paid + clampf(j.work, 0.0, econ._next_value(j))) / maxf(j.value, 0.01))) if j.value > 0.0 else 0.0
 	if j.next >= j.order.size():
 		econ.prints.erase(j)
 		econ.arena.log_event("refitted", {"team": j.team, "design": j.design, "value": snappedf(j.value, 1.0)})

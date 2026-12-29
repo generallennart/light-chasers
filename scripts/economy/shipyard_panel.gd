@@ -1150,6 +1150,8 @@ func _draw_queue(r: Rect2, team: int) -> void:
 		elif not j[6]:
 			# Whose turn it is, or that the frame starts; what it lacks stands below.
 			txt = ship if not lack.is_empty() else "%s  ·  %s" % [ship, "next" if shown > 1 else "starting"]
+		elif not change.is_empty():
+			txt = "%s  ·  %d %%  ·  %d s left" % [ship, int(done * 100.0), ceili(float(j[4]))]
 		else:
 			txt = "%s  ·  %d %%  ·  %d parts to go%s" % [ship, int(done * 100.0), int(j[7]), "  ·  launching" if j[8] else ""]
 		if not j[6] or (j[9] and not j[8]):   # a button stands at the end of the row

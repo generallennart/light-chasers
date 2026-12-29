@@ -1524,6 +1524,8 @@ func set_module_hp(i: int, value: float) -> void:
 		ghost[i] = 0  # The crew built it.
 		if i < design.cells.size():
 			design.cells[i][7] = false   # from now on it is part of the design (a medbay counts, Respawn)
+			if design.get("class", "Base") != "Base":
+				design["class"] = DesignLib.class_of(design.cells)   # a grown ship is a FRIGATE when the part that tips it stands
 		if i < lost.size():
 			lost[i] = 0
 	if hurt:
