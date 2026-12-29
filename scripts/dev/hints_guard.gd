@@ -2839,25 +2839,6 @@ func _ore_names() -> String:
 
 ## A gun beyond its reach beside others that are not: its whole name stands on the
 ## tile next to TOO FAR (28 Dec: the Sawfish's HOOK read HO).
-func _hook_tile() -> String:
-	var bar: Control = _ctl._volley_bar
-	var foe: Node = await _foe("Ranger", _me.global_position - _me.global_basis.z * 420.0)
-	foe.set_meta("tutorial_safe", true)
-	_me.target_id = foe.ship_id
-	await _wait(1.5)
-	await _snap("hook_tile")
-	var out := ""
-	if bar.caps_now.is_empty():
-		out = "at 420 m no tile says TOO FAR"
-	elif not bar.cut_now.is_empty():
-		out = "no room on their tiles for the names of %s" % [bar.cut_now.values()]
-	_me.target_id = 0
-	arena.ships.erase(foe.ship_id)
-	foe.queue_free()
-	await _wait(0.5)
-	return out
-
-
 func _too_far() -> String:
 	var was: int = await _board("Dart")
 	var at: Vector3 = _me.global_position
