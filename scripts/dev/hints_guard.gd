@@ -90,7 +90,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _dead_base, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _names_wait, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _fires_at_us, _gas_flash, _unheard, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dies, _dock_words, _mast]:
+	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _dead_base, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _names_wait, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _fires_at_us, _who_holds, _gas_flash, _unheard, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dies, _dock_words, _mast]:
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -7287,7 +7287,7 @@ func _fires_at_us() -> String:
 		o.set_meta("bots_gone", true)
 		foes.append(o)
 	var m: Control = _ctl._markers
-	var st := {"way": Vector2.ZERO, "hurt": [100.0, 30.0], "at": Vector3(0, 40, -300), "turn": Basis.IDENTITY}
+	var st := {"way": Vector2.ZERO, "hurt": [100.0, 30.0], "at": Vector3(0, 40, -300), "turn": Basis.IDENTITY, "pull": ""}
 	_hold = func() -> void:
 		ship.global_position = from
 		ship.velocity = Vector3.ZERO
@@ -7299,6 +7299,8 @@ func _fires_at_us() -> String:
 		var see: Basis = get_viewport().get_camera_3d().global_basis
 		foes[0].global_position = from + (st.at if st.way == Vector2.ZERO else see * Vector3(st.way.x, -st.way.y, 0.1) * 300.0)
 		foes[1].global_position = from + Vector3(110, 60, -320)
+		if foes[0].tractor_on != st.pull:
+			foes[0].tractor_on = st.pull
 	var out := ""
 	var bad := func(name: String, where: String) -> String:
 		var said: Array = m.fire_said
@@ -7314,6 +7316,13 @@ func _fires_at_us() -> String:
 		for b: Rect2 in Clarity.card_windows + [Clarity.incoming_now, plate, Clarity.own_ship_now()]:
 			if b.has_area() and b.intersects(r):
 				return "%s: the words at %s lie on %s" % [where, r, b]
+		if st.pull != "":   # and who holds us, on none of them
+			var held: Rect2 = _ctl.walk_hud.held_box
+			if _ctl.walk_hud.held_said == "":
+				return "%s: a tractor holds us and no chip says it" % where
+			for b: Rect2 in [Clarity.incoming_now, plate, r, _ctl.ship_bar.get_global_rect(), _ctl._globe.get_global_rect()]:
+				if b.has_area() and b.intersects(held):
+					return "%s: '%s' at %s lies on %s" % [where, _ctl.walk_hud.held_said, held, b]
 		return "" if get_viewport().get_visible_rect().encloses(r) else "%s: the words at %s leave the picture" % [where, r]
 	arena.crew[950] = {"team": ship.team, "ship": ship.ship_id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
 	for seat: String in ["gun1", "control"]:
@@ -7343,6 +7352,7 @@ func _fires_at_us() -> String:
 		# Every way he can stand to a turning ship, with the two plates of the middle.
 		for also: String in ["", ", INCOMING", ", NOBODY FLIES"]:
 			_ctl._shot_incoming = also == ", INCOMING"
+			st.pull = "ship:%d" % ship.ship_id
 			if also == ", NOBODY FLIES":
 				arena.crew.erase(950)
 				await _wait(8.0)   # it takes its time
@@ -7357,6 +7367,7 @@ func _fires_at_us() -> String:
 					await _snap("fires_%s_%s%s" % [seat, c[0], also.replace(", ", "_").replace(" ", "_").to_lower()], true)
 				out = bad.call("Vanguard", "%s, %s%s" % [seat, c[0], also]) if out == "" else out
 		_ctl._shot_incoming = false
+		st.pull = ""
 		arena.crew[950] = {"team": ship.team, "ship": ship.ship_id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
 		st.turn = Basis.IDENTITY
 		st.at = Vector3(0, 40, -300)
@@ -7374,6 +7385,53 @@ func _fires_at_us() -> String:
 		arena.ships.erase(o.ship_id)
 		o.queue_free()
 	foes.clear()
+	await _leave(was)
+	return out
+
+
+## A ship so damaged that its bar reaches the globe, nobody at the helm and a tractor
+## on it: who holds us stands beside the globe, never on the plate (QA, 29 Dec).
+func _who_holds() -> String:
+	var was: int = await _board("Vanguard")
+	var ship: Node = _me
+	var foe: Node = await _foe("Vanguard", ship.global_position + Vector3(0, 0, -200))
+	foe.set_meta("tutorial_safe", true)
+	ship.set_meta("tutorial_safe", true)
+	for i in ship.types.size():
+		if not Defs.family(ship.types[i]) in ["hull", "armor", "reactor", "guns", "control"] and not ship.types[i] in Defs.BRAINS:
+			ship.hp[i] = 0.0
+	var from: Vector3 = ship.global_position
+	_hold = func() -> void:
+		ship.global_position = from
+		ship.velocity = Vector3.ZERO
+		foe.global_position = from + Vector3(-60, 20, -150)
+		foe.velocity = Vector3.ZERO
+		foe.tractor_on = "ship:%d" % ship.ship_id
+	var out := ""
+	var beside := 0
+	for seat: String in ["gun1", "control"]:
+		arena._put_in_seat(1, ship.ship_id, seat)
+		arena._sync_crew.rpc(arena.crew)
+		await _wait(8.5)   # nobody flies: it takes its time
+		await _snap("who_holds_" + seat, true)
+		var hud: Control = _ctl.walk_hud
+		var held: Rect2 = hud.held_box
+		var globe: Rect2 = _ctl._globe.get_global_rect()
+		var plate: Rect2 = Clarity.danger_plate if Engine.get_process_frames() - Clarity.danger_plate_frame <= 2 else Rect2()
+		print("[holds] %s: '%s' at %s, plate %s, bar %s, globe %s" % [seat, hud.held_said, held, plate, _ctl.ship_bar.get_global_rect(), globe])
+		beside += int(held.position.x >= globe.end.x)
+		if out == "" and (hud.held_said == "" or not plate.has_area()):
+			out = "%s: '%s' and the plate %s: nothing was tested" % [seat, hud.held_said, plate]
+		for b: Rect2 in [plate, globe, _ctl.ship_bar.get_global_rect(), Clarity.incoming_now]:
+			if out == "" and b.has_area() and b.intersects(held):
+				out = "%s: '%s' at %s lies on %s" % [seat, hud.held_said, held, b]
+		for q: Rect2 in _ctl._markers.names_said:
+			if out == "" and q.intersects(held):
+				out = "%s: '%s' at %s lies on the name %s" % [seat, hud.held_said, held, q]
+	if out == "" and beside == 0:
+		out = "the ship bar never reached the globe: the narrow place was not tested"
+	arena.ships.erase(foe.ship_id)
+	foe.queue_free()
 	await _leave(was)
 	return out
 
