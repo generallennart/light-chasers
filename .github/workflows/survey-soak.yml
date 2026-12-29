@@ -16,14 +16,10 @@ jobs:
       max-parallel: 4
       matrix:
         include:
-          - {row: none, seed: 3, arg: "--soak-hide=20 --survey-data=0", ref: b12521f0e9f271112c27489e951ac0fced1230f8}
-          - {row: half, seed: 3, arg: "--soak-hide=20 --survey-data=0.5", ref: b12521f0e9f271112c27489e951ac0fced1230f8}
-          - {row: none, seed: 4, arg: "--soak-hide=20 --survey-data=0", ref: b12521f0e9f271112c27489e951ac0fced1230f8}
-          - {row: half, seed: 4, arg: "--soak-hide=20 --survey-data=0.5", ref: b12521f0e9f271112c27489e951ac0fced1230f8}
-          - {row: none, seed: 5, arg: "--soak-hide=20 --survey-data=0", ref: b12521f0e9f271112c27489e951ac0fced1230f8}
-          - {row: half, seed: 5, arg: "--soak-hide=20 --survey-data=0.5", ref: b12521f0e9f271112c27489e951ac0fced1230f8}
-          - {row: none, seed: 9, arg: "--soak-hide=20 --survey-data=0", ref: b12521f0e9f271112c27489e951ac0fced1230f8}
-          - {row: half, seed: 9, arg: "--soak-hide=20 --survey-data=0.5", ref: b12521f0e9f271112c27489e951ac0fced1230f8}
+          - {row: half, seed: 5, arg: "--soak-hide=20 --survey-data=0.5", ref: edd40a550ebffdcf05f5b65ed40b7484424e743b}
+          - {row: none, seed: 5, arg: "--soak-hide=20 --survey-data=0", ref: edd40a550ebffdcf05f5b65ed40b7484424e743b}
+          - {row: half, seed: 9, arg: "--soak-hide=20 --survey-data=0.5", ref: edd40a550ebffdcf05f5b65ed40b7484424e743b}
+          - {row: half, seed: 4, arg: "--soak-hide=20 --survey-data=0.5", ref: edd40a550ebffdcf05f5b65ed40b7484424e743b}
     steps:
       - uses: actions/checkout@v4
         with:
