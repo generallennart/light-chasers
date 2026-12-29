@@ -749,7 +749,7 @@ static func is_danger_row(what: String) -> bool:
 ## A warning without a key: the same amber plate, a triangle instead of the
 ## flame, and always above everything else.
 static func is_warning_row(what: String) -> bool:
-	return what.begins_with("NO SHIELD UP") or what.contains(SHOOTS)
+	return what.begins_with("NO SHIELD UP") or what.contains(SHOOTS) or what.contains(SeatFirst.WAY_OUT)
 
 
 static func warnings_first(acts: Array) -> Array:

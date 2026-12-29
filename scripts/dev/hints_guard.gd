@@ -9628,6 +9628,18 @@ func _seat_price() -> String:
 			[kind.call(["shield"], 4) + kind.call(["pd"], 3), "4 SHIELDS AND 3 POINT DEFENCE"], [kind.call(["shield"], 1), "SHIELD"]]:
 		if HelmLines.parts(s, c[0], true) != c[1]:
 			return "the price of %s reads '%s', not '%s'" % [c[0].map(func(i): return s.types[i]), HelmLines.parts(s, c[0], true), c[1]]
+	# The shields leave nothing for all four seats: gun 3 stays dark, and says so in
+	# amber with the way out, before anybody sits down. GUNS FIRST has it run.
+	for k in 3:
+		Net.players[962 + k] = ["Eli", "Fay", "Gus"][k]
+		arena.crew[962 + k] = {"team": s.team, "ship": s.ship_id, "seat": ["gun1", "gun2", "gun4"][k], "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+	var out := await _seat_dark(s, lines)
+	for k in 3:
+		arena.crew.erase(962 + k)
+		Net.players.erase(962 + k)
+	if out != "":
+		return out
+	s.cp_mode = 2
 	# Dana takes the gun, I fly: P says what comes before its choice, only while it does.
 	arena.crew[961].seat = "gun1"
 	arena._put_in_seat(1, s.ship_id, "helm")
@@ -9638,7 +9650,7 @@ func _seat_price() -> String:
 		arena.cycle_cp_mode()
 		await _wait(0.4)
 		var name: String = Defs.CP_MODES[s.cp_mode].name
-		var takes: bool = not SeatFirst.toll(s).off.is_empty()
+		var takes: bool = SeatFirst.choice(s) != ""   # only BOARDING gives up what it put first
 		if "GUNS OFF" in _ctl._volley_bar.head_now and _ctl._volley_bar.head_now != "GUNS OFF: NO COMMAND DECK":
 			return "the bridge is broken, and my guns read '%s'" % _ctl._volley_bar.head_now   # the ship bar's reason
 		if takes:
@@ -9647,6 +9659,46 @@ func _seat_price() -> String:
 		if lines.any(func(l): return l.begins_with(name + ", after the guns people sit at")) != takes:
 			return "P chose %s, the gun takes from it: %s, and it says %s" % [name, takes, lines]
 		lines.clear()
+	return ""
+
+
+func _seat_dark(s: Node, lines: Array) -> String:
+	var gun: int = Array(s.seat_of).find("gun3")
+	arena._put_on_foot(1, s.ship_id, ShipInterior.open_spot(s, s.cells[gun], ShipInterior.tile_center(s.cells[gun])))
+	arena._sync_crew.rpc(arena.crew)
+	s.cp_mode = 3
+	arena._put_in_seat(1, s.ship_id, "gun3")
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(0.5)
+	if SeatFirst.choice(s) != "BOARDING, after the guns people sit at":   # pods pay, too
+		return "BOARDING with four gunners: P says '%s', off are %s" % [SeatFirst.choice(s), SeatFirst.toll(s).off.map(func(i): return s.types[i])]
+	arena._put_on_foot(1, s.ship_id, ShipInterior.open_spot(s, s.cells[gun], ShipInterior.tile_center(s.cells[gun])))
+	arena._sync_crew.rpc(arena.crew)
+	for m in [2, 1]:
+		s.cp_mode = m
+		await _wait(1.0)
+		var shields := func() -> Array: return range(s.types.size()).filter(func(i): return Defs.family(s.types[i]) == "shield" and s.is_online(i))
+		var up: Array = shields.call()
+		var row: Array = _ctl.walk_info.get("acts", []).filter(func(a): return "MAN GUN 3" in str(a[1]))
+		print("[hints] gun 3, %s: %s" % [StaysOn.name_of(s), row])
+		await _snap("seat_dark" if m == 2 else "seat_guns_first")
+		if row.size() != 1 or (m == 2) != (str(row[0][1]) == "MAN GUN 3 · off: SHIELDS FIRST, the pilot's P changes it"):
+			return "%s: at gun 3 the row reads %s" % [StaysOn.name_of(s), row]
+		if (str(row[0][0]) == "") != (m == 2) or preload("res://scripts/clarity/walk_hud.gd").is_warning_row(str(row[0][1])) != (m == 2):
+			return "%s: the row's key or colour is wrong: %s" % [StaysOn.name_of(s), row]
+		lines.clear()
+		arena._put_in_seat(1, s.ship_id, "gun3")
+		arena._sync_crew.rpc(arena.crew)
+		await _wait(1.0)
+		await _snap("seat_dark_sat" if m == 2 else "seat_guns_first_sat")
+		var runs := range(s.types.size()).filter(func(i): return s.seat_of[i] == "gun3" and s.hp[i] > 0.0).map(func(i): return s.is_online(i))
+		print("[hints] at gun 3, %s: runs %s, bar '%s', said %s" % [StaysOn.name_of(s), runs, _ctl._volley_bar.head_now, lines])
+		if runs.has(m == 2) or runs.is_empty():
+			return "%s: the guns of gun 3 run: %s" % [StaysOn.name_of(s), runs]
+		if m == 2 and (shields.call() != up or not "SHIELDS FIRST" in _ctl._volley_bar.head_now or lines.any(func(l): return l.begins_with("GUN 3 ON"))):
+			return "SHIELDS FIRST: shields %s, then %s; the bar says '%s', the news %s" % [up, shields.call(), _ctl._volley_bar.head_now, lines]
+		arena._put_on_foot(1, s.ship_id, ShipInterior.open_spot(s, s.cells[gun], ShipInterior.tile_center(s.cells[gun])))
+		arena._sync_crew.rpc(arena.crew)
 	return ""
 
 

@@ -869,6 +869,8 @@ func _why_off(i: int) -> String:
 	if _ship.team == controller.my().get("team", -1):
 		seat = ""   # an empty gun of ours says NO ONE by itself (_note_empty)
 	var there: bool = seat in bots or arena.seat_taken(_ship.ship_id, seat) if seat != "" else not bots.is_empty() or arena.crew_aboard_of(_ship) > 0
+	if there and SeatFirst.why_dark(_ship, i) != "":
+		return SeatFirst.why_dark(_ship, i)
 	if there and _ship.lost_brain() >= 0:
 		return "NO " + ShipInterior.module_label(_ship.types[_ship.lost_brain()])   # no crew can stand in for it
 	return HelmLines.short_of(_ship, i) if there else "NO CREW"

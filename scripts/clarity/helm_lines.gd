@@ -96,6 +96,8 @@ static func back(s: Node) -> String:
 ## (vision, 25 Dec: one cause, one name): NO PILOT when somebody at the helm
 ## would turn it on, TOO FEW CREW when somebody flies and it is still too few.
 static func short_of(s: Node, i: int) -> String:
+	if SeatFirst.why_dark(s, i) != "":
+		return SeatFirst.why_dark(s, i)
 	if s.helm_manned:   # a lost bridge is the cause, as on the ship bar: no crew stands in for it
 		return "TOO FEW CREW" if s.lost_brain() < 0 else "NO " + ShipInterior.module_label(s.types[s.lost_brain()])
 	var at := [s.get_instance_id(), Engine.get_process_frames()]   # one plan a frame for all rows

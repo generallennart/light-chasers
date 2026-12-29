@@ -2688,16 +2688,26 @@ func control_plan(prio: int, helm := helm_manned) -> Array:
 			off.erase(i)
 	var hands: Array = SeatFirst.hands(self)
 	if hands.any(func(i): return off.has(i)):
-		# A gun somebody sits at is paid first, and on even if that takes all there
-		# is. From the top of the order down everything keeps its place while the
-		# points last, so the last in it are given up first; nothing new comes on.
+		# A gun somebody sits at is paid before the pilot's lasers, point defence and
+		# pods; before the shields only on GUNS FIRST (vision, 29 Dec: guns for shields
+		# won nothing and cost one fight in three). Otherwise it has what the shields
+		# leave, and stays dark without. From the top of the order down everything keeps
+		# its place while the points last; nothing new comes on.
+		var kept := [] if mode.order[0] == "guns" else order.filter(func(i): return Defs.family(types[i]) == "shield" and not off.has(i))
 		used = 0
-		for i in hands:
-			used = mini(budget, used + int(Defs.MODULES[types[i]].cp))
-			off.erase(i)
+		for i in kept:
+			used += int(Defs.MODULES[types[i]].cp)
+		var ran := hands.filter(func(i): return not off.has(i))   # what runs anyway is not lost to a gun that comes
+		for i in ran + hands.filter(func(i): return not i in ran):
+			var c: int = Defs.MODULES[types[i]].cp
+			if kept.is_empty() or used + c <= budget:   # no shield in its way: on, even where the points do not reach
+				used = mini(budget, used + c)
+				off.erase(i)
+			else:
+				off[i] = true
 		for i in order:
 			var c: int = Defs.MODULES[types[i]].cp
-			if i in hands or off.has(i):
+			if i in hands or i in kept or off.has(i):
 				continue
 			if used + c <= budget:
 				used += c
