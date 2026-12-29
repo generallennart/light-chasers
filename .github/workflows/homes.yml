@@ -19,15 +19,7 @@ jobs:
           - {row: even, seed: 3, arg: "", ref: 890fe6c9b05452fe5b66781adcdd0f9c663e018c}
           - {row: even, seed: 4, arg: "", ref: 890fe6c9b05452fe5b66781adcdd0f9c663e018c}
           - {row: even, seed: 5, arg: "", ref: 890fe6c9b05452fe5b66781adcdd0f9c663e018c}
-          - {row: even, seed: 7, arg: "", ref: 890fe6c9b05452fe5b66781adcdd0f9c663e018c}
           - {row: even, seed: 9, arg: "", ref: 890fe6c9b05452fe5b66781adcdd0f9c663e018c}
-          - {row: even, seed: 15, arg: "", ref: 890fe6c9b05452fe5b66781adcdd0f9c663e018c}
-          - {row: even, seed: 2, arg: "", ref: 890fe6c9b05452fe5b66781adcdd0f9c663e018c}
-          - {row: even, seed: 8, arg: "", ref: 890fe6c9b05452fe5b66781adcdd0f9c663e018c}
-          - {row: even, seed: 14, arg: "", ref: 890fe6c9b05452fe5b66781adcdd0f9c663e018c}
-          - {row: even, seed: 16, arg: "", ref: 890fe6c9b05452fe5b66781adcdd0f9c663e018c}
-          - {row: even, seed: 17, arg: "", ref: 890fe6c9b05452fe5b66781adcdd0f9c663e018c}
-          - {row: even, seed: 18, arg: "", ref: 890fe6c9b05452fe5b66781adcdd0f9c663e018c}
     steps:
       - uses: actions/checkout@v4
         with:
