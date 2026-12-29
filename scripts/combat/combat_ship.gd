@@ -1511,7 +1511,9 @@ func _hull(count_lost: bool) -> float:
 			continue
 		total += max_hp[i]
 		cur += 0.0 if ghost[i] else hp[i]
-	return cur / total if total > 0.0 else 0.0
+	if total <= 0.0:   # nothing stands: shot to pieces, or the yard has not begun yet
+		return 0.0 if range(hp.size()).any(func(i): return part_gone(i)) else 1.0
+	return cur / total
 
 
 @rpc("authority", "call_local", "reliable")
@@ -3440,6 +3442,20 @@ func enemy_target() -> Node:
 	return t if t != null and is_instance_valid(t) and t.alive and t.team != team else null
 
 
+## No cockpit or bridge (`brain`), or no reactor, any more. One the yard still
+## has to build in a changed ship is not lost (cold run at the dock, 29 Dec).
+func core_lost(brain: bool) -> bool:
+	if (count_brains() if brain else count_alive("reactor")) > 0:
+		return false
+	var planned := false
+	for i in types.size():
+		if types[i] in Defs.BRAINS if brain else Defs.family(types[i]) == "reactor":
+			if not ghost[i] or part_gone(i):
+				return true
+			planned = true
+	return not planned
+
+
 func _check_destroyed(arena: Node) -> void:
 	if not alive or has_meta("mercy"):
 		return
@@ -3450,7 +3466,7 @@ func _check_destroyed(arena: Node) -> void:
 	# A home base is no ship (vision 23 Dec): losing its reactor or command
 	# room shuts things down, only wrecking the whole structure ends it. A field
 	# post without its reactor is a wreck to take (vision 24 Dec).
-	var heart_gone: bool = count_alive("reactor") == 0 if FieldPost.is_post(self) else (not design.get("base", false) and (count_brains() == 0 or count_alive("reactor") == 0))
+	var heart_gone: bool = count_alive("reactor") == 0 if FieldPost.is_post(self) else (not design.get("base", false) and (core_lost(true) or core_lost(false)))
 	var wrecked: bool = Outpost.hull_left(self) < Outpost.WRECKED_BELOW if design.get("base", false) else rest_fraction() < 0.35
 	if wrecked or heart_gone:
 		alive = false

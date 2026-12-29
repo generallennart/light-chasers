@@ -27,6 +27,11 @@ func on() -> bool:
 	return not _items.is_empty()
 
 
+## A part is on the mouse, or the mouse is down on one.
+func held() -> bool:
+	return _armed or on()
+
+
 ## The mouse goes down on a part, the hand empty.
 func press(cell: Vector3i, at: Vector2) -> bool:
 	_armed = b._hand_empty and not b.door_mode and b._owner.has(cell) and not b._auto.has(b._owner[cell])

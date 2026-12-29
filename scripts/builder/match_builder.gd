@@ -231,7 +231,7 @@ func _process(_delta: float) -> void:
 		_told_edit = editing
 		arena.controller._call("set_designing", [true, editing])
 	_save_t += delta
-	if _save_t > 10.0:
+	if _save_t > 10.0 and not builder.part_move.held():   # the draft would put the dragged part back
 		_save_t = 0.0
 		builder.keep_draft()
 	if not _news.is_empty():
