@@ -3814,6 +3814,11 @@ func _hurt_crew_inside(delta: float) -> void:
 		if heal > 0.0 and vs.alive and vs.team == c.team and c.hp < Skill.top_hp(c):
 			c.hp = minf(Skill.top_hp(c), c.hp + heal * delta)
 			changed = true
+		if c.has("eyes"):   # just woken (Respawn.EYES)
+			c.eyes -= delta
+			if c.eyes <= 0.0 or suited:
+				c.erase("eyes")
+			dmg = 0.0
 		if dmg > 0.0 and not c.get("covered", false):
 			c.hp -= dmg * delta
 			if tutorial and tutorial.safe():
@@ -9538,6 +9543,22 @@ func _crew_test_breath(fails: Array) -> void:
 	_put_in_seat(1, s.ship_id, seat)
 	if crew[1].hp > 40.0:
 		fails.append("air: sitting down heals (40 -> %.0f)" % crew[1].hp)
+	# Woken where there has been no air for long: whole until the picture is there, then it counts.
+	crew[1]["race"] = "human"
+	s.fires = {}
+	s.breaches = {t: 0.0}
+	for k in s.air:
+		s.air[k] = 0.0
+		s.air_low[k] = Defs.game_time() - 60.0
+	Respawn.wake(self, 1, s)
+	_put_on_foot(1, s.ship_id, Interior.tile_center(t))   # not at a medbay that heals meanwhile
+	var woken := []
+	for secs in [Respawn.EYES - 0.1, 1.2]:
+		for k in roundi(secs * 10.0):
+			_hurt_crew_inside(0.1)
+		woken.append(crew[1].hp)
+	if woken[0] != Skill.top_hp(crew[1]) or absf(Skill.top_hp(crew[1]) - woken[1] - Skill.top_hp(crew[1]) / 30.0 * 1.0) > 0.8 or crew[1].has("eyes"):
+		fails.append("air: woken without air, health at the end of the black and 1 s on: %s" % [woken])
 	# Bots: nobody of flesh aboard.
 	_put_on_foot(1, 0, Vector3.ZERO)
 	crew[1].walk = 0
