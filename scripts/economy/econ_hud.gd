@@ -1470,10 +1470,12 @@ func _draw() -> void:
 			"e": mine_e, "ship": docked, "armed": armed, "shop": shop, "docked": is_docked, "made": made, "war": war, "war_card": war_card})
 		_draw_jobs_and_notices(snap, team)
 		return
-	# Under fire what comes in at home is no news: one row less, so the clock's
-	# row keeps clear of INCOMING (shape guard).
-	if Clarity.incoming_now.has_area():
+	# In a fight what comes in at home, or waits there, is no news: two rows less, so
+	# the clock's row keeps clear of INCOMING (shape guard). For the whole fight: the
+	# globe stands under these rows and would hop with every shot.
+	if Clarity.incoming_now.has_area() or Clarity.incoming_keep.has_area():
 		income = []
+		waits = ""
 	if not income.is_empty():
 		rows += 1   # Scrip gets a row of its own
 	if waits != "":
