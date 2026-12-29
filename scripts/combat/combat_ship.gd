@@ -2681,13 +2681,6 @@ func control_plan(prio: int, helm := helm_manned) -> Array:
 		# is away. A mode picked with [P] stands (vision, 24 Dec).
 		var pds: Array = groups.defence.filter(func(i): return Defs.family(types[i]) == "pd")
 		order = pds + order.filter(func(i): return not i in pds)
-	# A base that lost its command deck: the gun control place holds two guns, the
-	# first and the one farthest from it, so that they see all round (vision, 29 Dec).
-	if not helm and count_brains() == 0 and house_cp() > 0 and not groups.guns.is_empty():
-		var one: int = groups.guns[0]
-		var far: Array = groups.guns.duplicate()
-		far.sort_custom(func(a, b): return cell_pos(a).distance_squared_to(cell_pos(one)) > cell_pos(b).distance_squared_to(cell_pos(one)))
-		order = far.slice(0, 1) + [one] + order.filter(func(i): return i != one and i != far[0])
 	# A gun nobody can fire comes last of all: a ship never switches off what its
 	# people can use to feed what nobody sits at (vision, 24 Dec).
 	if CrewDrones.on(self):
@@ -2699,6 +2692,14 @@ func control_plan(prio: int, helm := helm_manned) -> Array:
 		if "control" in manned_seats:
 			var desk := order.filter(func(i): return Defs.family(types[i]) == "control")
 			order = desk + order.filter(func(i): return not i in desk)
+	# A base that lost its command deck: the gun control place holds two guns, the
+	# first and the one farthest from it, so that they see all round (vision, 29 Dec),
+	# whoever sits where: this comes last.
+	if not helm and count_brains() == 0 and house_cp() > 0 and not groups.guns.is_empty():
+		var one: int = groups.guns[0]
+		var far: Array = groups.guns.duplicate()
+		far.sort_custom(func(a, b): return cell_pos(a).distance_squared_to(cell_pos(one)) > cell_pos(b).distance_squared_to(cell_pos(one)))
+		order = far.slice(0, 1) + [one] + order.filter(func(i): return i != one and i != far[0])
 	var budget := cp_supply(helm)
 	var used := 0
 	for i in order:
