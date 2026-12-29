@@ -9318,10 +9318,11 @@ func _vault_shuts() -> String:
 			big[0].velocity = Vector3.ZERO
 			big[0].global_position = at + s.global_basis * (Vector3(150, 40, 60) if big[1] else Vector3(0, 0, 4000))
 	await _wait(3.0)
+	var plain := func(t: String) -> String: return RegEx.create_from_string("Vanguard \\d+").sub(t, "Vanguard")   # an earlier check may have left one
 	var heard := []
 	var hear := func(t: String) -> void:
 		if "VAULT SHUT" in t:
-			heard.append(RegEx.create_from_string("Vanguard \\d+ ").sub(t, "Vanguard "))   # an earlier check may have left one
+			heard.append(plain.call(t))
 	_ctl.said.connect(hear)
 	var reads := func() -> Array:
 		return [VaultWords.part_name(base, vault, arena), VaultWords.line(base, vault, arena, int(s.team))]
@@ -9346,7 +9347,7 @@ func _vault_shuts() -> String:
 		out = "the target window says '%s'" % _ctl._split.vault_said
 	if out == "" and heard != ["%s VAULT SHUT: Ben's Vanguard is near" % Clarity.TEAM_NAMES[int(base.team)]]:
 		out = "the raider hears %s" % [heard]
-	if out == "" and VaultWords.whose(big[0], big[0]) != "your Vanguard":
+	if out == "" and plain.call(VaultWords.whose(big[0], big[0])) != "your Vanguard":
 		out = "aboard the frigate it is %s" % VaultWords.whose(big[0], big[0])
 	if out == "" and not BattleStations.told(base):
 		out = "a guest is not told that the vault is shut"
