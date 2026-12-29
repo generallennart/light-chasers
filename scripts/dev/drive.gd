@@ -1056,6 +1056,10 @@ func _do(line: String) -> void:
 					them[t].global_position = where.call(t)
 					them[t].velocity = Vector3.ZERO
 				await get_tree().process_frame
+		"mate":   # mate DESIGN METRES: a crewed ship of ours beside mine, it fights by itself
+			var a := _arena()
+			var s := _who(a, "me")
+			a.spawn_ship_at(int(s.team), w[1], DesignLib.get_design(w[1]), s.global_position + s.global_basis * Vector3(n.call(2), 30.0, 0.0), 0.0, int(s.system))
 		"foes":   # foes DESIGN N METRES: N of them of the next team before my ship, crewed, and they fight
 			var a := _arena()
 			var s := _who(a, "me")

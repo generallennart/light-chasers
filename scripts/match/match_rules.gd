@@ -2684,7 +2684,10 @@ func _step_saving() -> void:
 		return
 	for t in teams:
 		var v: Dictionary = _saving.get_or_add(t, {"lost": 0, "short": -1.0, "on": false})
-		if out.has(t) or home_base(t) == null or _has_person(t) or not arena._bots_allowed(t):
+		# Nobody left with an Outpost: no raid to save for, the last ships must be found
+		# (a team bought Rangers for half an hour and no deep survey, 29 Dec 2026).
+		var bases := range(teams).any(func(o): return o != t and not out.has(o) and home_base(o) != null)
+		if out.has(t) or not bases or home_base(t) == null or _has_person(t) or not arena._bots_allowed(t):
 			_saving.erase(t)
 			continue
 		if _raid_ready(t, "") or not _beaten(t).is_empty():
@@ -5059,8 +5062,8 @@ func run_bots_rebuild_test() -> void:
 			b.set_module_hp(i, b.max_hp[i])
 	for k in rooms.size():
 		st.put(b, "ferrite" if k == 0 else "volatiles" if k == 1 else Items.ore("ferrite"), 1.0e6 if k > 1 else 1.0)
-	st.put(b, "ferrite", 240.0)
-	st.put(b, "volatiles", 160.0)
+	st.put(b, "ferrite", 240.0, true)   # past the room the store keeps for its ore
+	st.put(b, "volatiles", 160.0, true)
 	_saving[0] = {"lost": 2, "short": -1.0, "on": true}
 	print("bots rebuild: saving for a raid, %s, room for %d Ferrite, %d Volatiles" % [econ.team_refined(0), int(st.room_for(b, "ferrite")), int(st.room_for(b, "volatiles"))])
 	if not await _bots_rebuild_orders("saving up with a full store", 200.0):
@@ -7934,12 +7937,16 @@ func _clear_way_outposts(s: Node) -> int:
 				if Phenomena.grit_at(sy, s.global_position - sy.offset, clock) or galaxy.belts.in_disc_ring(sid, s.global_position - sy.offset) or not galaxy.belts.stand_at(sid, s.global_position - sy.offset).is_empty():
 					continue
 				ClearWay.shot = "belt"
-				ClearWay.update(arena, s, null, true)
+				for _k in 4000:   # whether going round is quicker is reckoned a slice at a time
+					ClearWay.update(arena, s, null, true)
+					if ClearWay.active or ClearWay.no_way:
+						break
 				ClearWay.shot = ""
 				var said: String = ClearWay.crawl_line()
+				var led: bool = ClearWay.active   # an arrow only where round it is quicker (vision, 29 Dec)
 				ClearWay._seen_in -= 2.0
 				ClearWay.update(arena, s, null, true)
-				if said == "" or not ClearWay.active or ClearWay.crawl_line() != "" or ClearWay.plate().contains("out of"):
+				if said == "" or ClearWay.active != led or ClearWay.crawl_line() != "" or ClearWay.plate().contains("out of"):
 					print("CLEAR WAY out of a belt: '%s' in it, then '%s' with '%s'  FAIL" % [said, ClearWay.crawl_line(), ClearWay.plate()])
 					fails += 1
 				ClearWay.clear()
