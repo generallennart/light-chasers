@@ -521,6 +521,22 @@ func _comes_home() -> String:
 			out = "leaving, the ship bar says '%s'" % bar
 		elif step[0] == "near" and named != "":
 			out = "near: the name on it says '%s' as well" % named
+	# Flown in with the key for ahead held: the dock slows her, and the row says so.
+	# Before it does, on the last metres, she is docked already, never "cruise".
+	Input.action_press("move_forward")
+	at[2] = 6.0
+	await _wait(1.0)
+	if out == "" and not ph.row_words.begins_with("DOCKED"):
+		out = "the last metres flown in the row says '%s'" % ph.row_words
+	at[2] = DockCatch.limit(_me, Vector3(0, 0, -1), arena)
+	await _wait(1.0)
+	await _snap("home_catch")
+	print("[hints] home, caught: row '%s', state %s" % [ph.row_words, _ctl.homing(_me)])
+	if out == "" and not ph.row_words.begins_with("the dock is catching you"):
+		out = "flown in with the key held the row says '%s'" % ph.row_words
+	Input.action_release("move_forward")
+	at[2] = 0.0
+	await _wait(1.0)
 	# Hurt: the dock mends, and the row says how far it is.
 	for i in _me.types.size():
 		_me.hp[i] = _me.max_hp[i] * 0.4

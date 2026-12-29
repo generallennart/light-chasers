@@ -6201,7 +6201,7 @@ func cut_held() -> bool:
 ## Coming home, for the words in the middle of the pilot's screen: [state, metres to the
 ## middle of the dock's base]. "near" = your own Outpost or field post in the last 300 m,
 ## "catch" = its dock slows you now (DockCatch), "docked"; "" = none of it, or an enemy
-## near. Docked and off again (W held, or the nose away from it) is "" too: SHIFT's words.
+## near. Docked with the nose away from it, on the way out, is "" too: SHIFT's words.
 const HOME_NEAR := 300.0
 func homing(ship: Node) -> Array:
 	var econ: Node = arena.economy
@@ -6210,11 +6210,10 @@ func homing(ship: Node) -> Array:
 	var b: Node = econ.docked_base(ship)
 	if b != null:
 		var far: float = ship.global_position.distance_to(b.global_position)
-		var keys := Vector3(0, 0, -1) if _key_down("W") and not pilot_locked() else Vector3.ZERO
+		var keys := Vector3(0, 0, -1) if _key_down("move_forward") and not pilot_locked() else Vector3.ZERO
 		if DockCatch.acts(ship, keys, arena):
 			return ["catch", far]
-		var leaves: bool = keys.z < 0.0 and ship.velocity.length() > DockCatch.TOUCH + 1.0
-		if leaves or DockCatch.way_to(ship, b, -ship.global_basis.z) == INF:
+		if DockCatch.way_to(ship, b, -ship.global_basis.z) == INF:
 			return ["", far]
 		return ["docked", far]
 	for o in econ.team_bases(ship.team):
