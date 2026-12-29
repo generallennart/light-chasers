@@ -230,9 +230,11 @@ static func fire_dir(s: Node, i: int, aim: Vector3) -> Vector3:
 	return s.global_basis * gun_dir(s, i)
 
 
+static var NOSE := true   # false = as up to v0.24, for the duel bench (--duel-nose=old)
+
 ## Is gun i the pilot's and aimed with the ship's nose?
 static func by_nose(s: Node, i: int) -> bool:
-	return s.seat_of[i] == "helm" and gun_dir(s, i) == DIRS.front
+	return NOSE and s.seat_of[i] == "helm" and gun_dir(s, i) == DIRS.front
 
 
 static var _on := {}     # this frame's answers
