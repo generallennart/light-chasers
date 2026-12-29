@@ -303,6 +303,13 @@ static func trio_in(f: Dictionary, local: Vector3) -> int:
 	return -1
 
 
+static func in_ore(s: Dictionary, local: Vector3) -> bool:
+	for f in s.get("features", []):
+		if f.has("trio"):
+			return trio_in(f, local) >= 0
+	return false
+
+
 ## As split_speed; off every straight way the rock's own pace.
 const TRIO_SPEED := 450.0      # m/s, a Dart's cruise among the ore
 const TRIO_WAY := 5000.0       # m beside a straight way where its speed still counts as much as this

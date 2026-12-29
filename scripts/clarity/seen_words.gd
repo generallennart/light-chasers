@@ -46,7 +46,7 @@ static func line(g: Node, s: Node) -> String:
 	var o := watcher(g, s)
 	if o != null:
 		return by(s, o)
-	return DARK % Clarity.metres(VoidSight.UNSEEN) if VoidSight.limit(g, s) < INF else ""
+	return DARK % Clarity.metres(VoidSight.UNSEEN) if VoidSight.limit(g, s) == VoidSight.UNSEEN else ""
 
 
 ## SLOW AND DARK is news for NEWS seconds; then it rests in small letters on the crew

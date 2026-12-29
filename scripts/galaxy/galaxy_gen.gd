@@ -6534,6 +6534,8 @@ static func _tear_planet(s: Dictionary) -> void:
 ## corners of a triangle, thin bands from one to the next. All the rich ore lies in
 ## the clusters, no more in all than before. One stands near each gate, the third
 ## as far from both. The openings in the bands lie off the straight ways.
+const TRIO_TLDR := "Three ore clusters hide whoever is in them"
+const TRIO_DESC := "An orange star whose rock is herded by a giant planet: three thick clusters, as far from each other as they can be, and thin bands between them. All the rich ore lies in the clusters. Among their rocks others see you only from close by, but a shot or a mining laser shows you to everybody here for some seconds. Cruise crawls in the rock; each band has an opening."
 const TRIO_AT := 0.62          # system radii, where a cluster stands
 const TRIO_R := 0.15           # its radius
 const TRIO_DIP := 0.43         # how far out a band's middle runs at least; where a straight
@@ -7191,9 +7193,10 @@ static func _info(g: Dictionary, s: Dictionary) -> Dictionary:
 		if rare_here.has(m):
 			rare_lines.append([ST.RARE_MATTER[m].name, ST.RARE_MATTER[m].line])
 	var lv := int(s.get("level", ST.hostility(s.type)))
-	return {"tldr": CHAIN_TLDR if s.has("chain") else str(t.tldr), "level": lv, "base_hazards": base_hazards, "rarity": str(ST.RARITY_WORD[ST.rarity(s.type)]),
+	var trio: bool = s.features.any(func(f): return f.has("trio"))
+	return {"tldr": CHAIN_TLDR if s.has("chain") else TRIO_TLDR if trio else str(t.tldr), "level": lv, "base_hazards": base_hazards, "rarity": str(ST.RARITY_WORD[ST.rarity(s.type)]),
 		"size_km": int(round(radius_of(s) * 2.0 / 1000.0)), "home_boost": float(s.get("home_boost", 0.0)),
-		"type_name": str(t.name), "desc": CHAIN_DESC if s.has("chain") else str(t.desc),
+		"type_name": str(t.name), "desc": CHAIN_DESC if s.has("chain") else TRIO_DESC if trio else str(t.desc),
 		"real": str(t.get("real", "")), "rare_matter": rare_lines,
 		"common": common, "uncommon": uncommon, "rare": rare, "amount": AMOUNT_WORDS[amount_lv],
 		"rock_kinds": rock_kinds, "hazards": hazards, "features": feats, "planets": planets,

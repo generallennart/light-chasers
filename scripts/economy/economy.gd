@@ -411,8 +411,10 @@ func _step_mining(delta: float) -> void:
 				# collector (or the hull) brings it aboard.
 				var at = asteroids.cut(s, i, t[1], from, EconDefs.CUT_RATE * gather_mult() * delta)
 				if at != null:
+					s.set_meta("last_mine", Defs.game_time())   # it shows in an ore cluster (VoidSight)
 					beams.append([id, i, "rock", t[1], at])
 			elif on_mined(s, t[0], t[1], rate):
+				s.set_meta("last_mine", Defs.game_time())
 				beams.append([id, i, t[0], t[1]])
 
 

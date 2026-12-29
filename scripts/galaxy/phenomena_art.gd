@@ -17,6 +17,8 @@ const ARM_LINE := "DUST ARM · cruise crawls, grit wears you down, the lanes are
 const WIND_LINE := "STELLAR WIND · pushes you outward, slows you"
 ## A blue giant's radiation zone (Phenomena.giant_rad_at): world label on its
 ## edge, the plate inside and the map word share this one name.
+const ORE_NAME := "ORE CLUSTER"
+const ORE_LINE := "ORE CLUSTER · others see you only within 1.5 km, a shot or a mining laser shows you"   # VoidSight.ORE_SIGHT
 const RAD_BELT_LINE := "RADIATION BELT · drains shields, then hurts crew"
 const HOLE_LABEL := "WANDERING BLACK HOLE · cruise past it close: it slings you, inside the pale ring it kills"
 const PLATE_LABEL := "DYSON PLATE · still works, fills the batteries of ships close to it"

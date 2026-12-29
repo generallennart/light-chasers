@@ -17,6 +17,8 @@ const DASHES := [[0.0, 0.42], [0.52, 0.74], [0.84, 0.96]]   # a broken line: no 
 const NEAR := 400.0      # m: closer than this no streak (behind your own ship it was a white road across the view)
 const FAR_K := 0.04      # ... and at least this share of its distance, so it reads right across the void
 const TYPE := "rogue"
+const ORE_SIGHT := 1500.0   # m: how far off a ship in an orange dwarf's ore cluster shows (vision 28 Dec) ...
+                            # ... unless it fired or mined in the last SHOT s: then to all, as in the void
 
 var galaxy: Node
 var _im := ImmediateMesh.new()
@@ -27,8 +29,17 @@ static func here(s: Dictionary) -> bool:
 	return str(s.get("type", "")) == TYPE
 
 
-## What gives this ship away: "" (nothing), "cruising", "fast" or "fired".
+## In one of an orange dwarf's ore clusters (GalaxyGen._make_trio)? Speed does
+## not give you away among the rock, a shot or a mining laser does.
+static func in_ore(g, ship: Node) -> bool:
+	var s: Dictionary = g.system(g.ship_system(ship))
+	return BeltField.in_ore(s, ship.global_position - s.get("offset", Vector3.ZERO))
+
+
+## What gives this ship away: "" (nothing), "cruising", "fast", "fired" or "mined".
 static func loud(g, ship: Node) -> String:
+	if in_ore(g, ship):
+		return "" if shot_left(g, ship) <= 0.0 else "mined" if by_laser(g, ship) else "fired"
 	if ship.velocity.length() > SLOW:
 		return "cruising" if int(ship.get("cruise_state")) == 2 else "fast"
 	return "fired" if shot_left(g, ship) > 0.0 else ""
@@ -37,13 +48,27 @@ static func loud(g, ship: Node) -> String:
 ## s until its last shot is forgotten. The host knows; clients are told.
 static func shot_left(g, ship: Node) -> float:
 	if g.multiplayer.is_server():
-		return maxf(0.0, SHOT - (Defs.game_time() - float(ship.get_meta("last_fire", -100.0))))
-	return maxf(0.0, float(g.void_shots.get(ship.ship_id, 0.0)) - Defs.game_time())
+		var last := float(ship.get_meta("last_fire", -100.0))
+		if in_ore(g, ship):
+			last = maxf(last, float(ship.get_meta("last_mine", -100.0)))
+		return maxf(0.0, SHOT - (Defs.game_time() - last))
+	return maxf(0.0, absf(float(g.void_shots.get(ship.ship_id, 0.0))) - Defs.game_time())
+
+
+## Was it a mining laser, not a gun, that shows it last? (Clients: a time below 0.)
+static func by_laser(g, ship: Node) -> bool:
+	if g.multiplayer.is_server():
+		return float(ship.get_meta("last_mine", -100.0)) > float(ship.get_meta("last_fire", -100.0))
+	return float(g.void_shots.get(ship.ship_id, 0.0)) < 0.0
 
 
 ## How far off this ship can be seen at most because of the dark.
 static func limit(g, ship: Node) -> float:
-	if not here(g.system(g.ship_system(ship))) or ship.design.get("base", false):
+	if ship.design.get("base", false):
+		return INF
+	if in_ore(g, ship):
+		return ORE_SIGHT if loud(g, ship) == "" else INF
+	if not here(g.system(g.ship_system(ship))):
 		return INF
 	return UNSEEN if loud(g, ship) == "" else INF
 
@@ -51,7 +76,7 @@ static func limit(g, ship: Node) -> float:
 ## The pilot's line for the plate at the top, "" outside the void (words and
 ## place agreed with the HUD 24 Dec).
 static func line(g, rules, ship: Node) -> String:
-	if not here(g.system(g.ship_system(ship))):
+	if not here(g.system(g.ship_system(ship))) and not in_ore(g, ship):
 		return ""
 	if rules != null and rules.has_method("carried_core") and rules.carried_core(ship.ship_id) >= 0:
 		return "SEEN BY ALL · you carry a Core"
@@ -62,6 +87,8 @@ static func line(g, rules, ship: Node) -> String:
 			return "SEEN BY ALL · too fast"
 		"fired":
 			return "SEEN BY ALL · you fired, %d s" % ceili(shot_left(g, ship))
+		"mined":
+			return "SEEN BY ALL · your mining laser, %d s" % ceili(shot_left(g, ship))
 	return SeenWords.line(g, ship)
 
 

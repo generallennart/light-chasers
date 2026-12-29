@@ -763,6 +763,10 @@ func _build_scenery(s: Dictionary, root: Node3D) -> void:
 				if NAMESAKE.get(str(s.type), "") == "belt":
 					bl.set_meta("namesake", true)
 				root.add_child(bl)
+				for at: Vector3 in (BeltField.trio_spots(f) if f.has("trio") else []):
+					var ol := PhenomenaArt.label(PhenomenaArt.ORE_LINE, at + Vector3(0, float(f.trio.r) * 0.3, 0), Color(0.86, 0.84, 0.78))
+					ol.set_meta("body_local", at)
+					root.add_child(ol)
 			continue
 		if f.kind == "burn_ring" and DisplayServer.get_name() != "headless":
 			# A feeding hole's burning disc names itself like a belt does
@@ -1518,13 +1522,13 @@ func _update_void() -> void:
 	var shots := {}
 	var renew: bool = Defs.game_time() >= _void_next
 	for s in arena.ships.values():
-		if not s.alive or s.stowed or s.design.get("base", false) or not VoidSight.here(system(ship_system(s))):
+		if not s.alive or s.stowed or s.design.get("base", false) or not (VoidSight.here(system(ship_system(s))) or VoidSight.in_ore(self, s)):
 			continue
 		var left := VoidSight.shot_left(self, s)
 		if left > 0.0:
-			shots[s.ship_id] = left
+			shots[s.ship_id] = -left if VoidSight.by_laser(self, s) else left
 		if VoidSight.loud(self, s) != "" and (renew or not void_marks.has(s.ship_id)):
-			loud.append([s.ship_id, s.global_position, s.velocity.normalized() if s.velocity.length() > VoidSight.SLOW else Vector3.ZERO, s.team, ship_system(s)])
+			loud.append([s.ship_id, s.global_position, s.velocity.normalized() if s.velocity.length() > VoidSight.SLOW and VoidSight.here(system(ship_system(s))) else Vector3.ZERO, s.team, ship_system(s)])
 	if renew:
 		_void_next = Defs.game_time() + VoidSight.MARK
 	if not loud.is_empty() or not shots.is_empty() or not void_marks.is_empty():
@@ -1541,7 +1545,7 @@ func _sync_void(loud: Array, shots: Dictionary) -> void:
 		void_marks[int(l[0])] = [l[1], l[2], now, int(l[3]), int(l[4])]
 	void_shots = {}
 	for id in shots:
-		void_shots[int(id)] = now + float(shots[id])
+		void_shots[int(id)] = (now + absf(float(shots[id]))) * signf(float(shots[id]))
 
 
 @rpc("authority", "call_remote", "unreliable_ordered")
@@ -2760,6 +2764,10 @@ func _place_ring_label(l: Label3D, cam: Camera3D) -> void:
 		if f.has("split"):   # a bank from rim to rim: along its middle line
 			var t := (float(k) / 180.0 - 1.0) * float(f.radius)
 			on = (f.split.side as Vector3) * t + (f.split.dir as Vector3) * (float(f.split.off) - float(f.split.bow) * t * t)
+		elif f.has("trio"):   # over its bands: the clusters have names of their own
+			on = on / mid * BeltField.trio_line(f, a).x
+			if BeltField.trio_in(f, on) >= 0:
+				continue
 		var g: Vector3 = par.to_global(on + Vector3(0, w * 0.15, 0))
 		var to: Vector3 = g - cam.global_position
 		var dist := to.length()
