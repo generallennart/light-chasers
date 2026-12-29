@@ -1349,7 +1349,7 @@ func step(delta: float) -> void:
 					survey_data[team] += SURVEY_FULL
 					changed = true
 					if sys != home_system(team):   # your own home is no news (vision, 29 Dec)
-						_announce_team(team, "Survey of %s complete (+%d Survey Data%s)" % [system(sys).name, SURVEY_FULL, "" if _data_told.has(team) else ": counts on the end table"])
+						_announce_team(team, "Survey of %s complete (+%d Survey Data%s)" % [system(sys).name, SURVEY_FULL, "" if _data_told.has(team) else ": helps pay a deep survey"])
 						_data_told[team] = true
 	for team in _was_at:   # the last ship leaves or is lost: this is what the team saw
 		for sys in _was_at[team]:

@@ -747,7 +747,7 @@ func _draw_status(vs: Vector2) -> void:
 	var mins := int(rules.clock) / 60
 	var secs := int(rules.clock) % 60
 	var line := "%d:%02d   %s · %s   Survey Data %d   M: map" % [mins, secs, sys.name, galaxy.type_name(sys.id, team),
-		int(galaxy.survey_data.get(team, 0))]
+		rules.survey.data_left(team) if rules.get("survey") else int(galaxy.survey_data.get(team, 0))]
 	# Beside an open map the column is a few letters wide (one word a line,
 	# 24 Dec): it goes under the globe, as wide as the map leaves.
 	var globe: Control = arena.controller._globe if arena.controller else null
