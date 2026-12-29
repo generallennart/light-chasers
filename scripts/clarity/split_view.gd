@@ -1233,7 +1233,7 @@ func _ship_parts(i: int, ship: Node, font: Font) -> void:
 	var k := clampf(px * 0.32, 4.0, 14.0)
 	var small := px < 14.0
 	var placed: Array[Rect2] = []   # labels already drawn: never overlap two
-	var ending := NearEnd.of(ship)   # the part that ends this ship next, when that is near
+	var ending := NearEnd.shown(ship)   # the part that ends this ship next, when that is near
 	var end_part: int = ending.get("part", -1)
 	var ring_at := Vector2.INF
 	var ring_r := 0.0

@@ -1932,7 +1932,7 @@ func _draw_sys(r: Rect2, g: Dictionary, hot: bool, pulse: float, foreign := fals
 		draw_rect(r, PALE, false, 1.5)
 	else:
 		draw_rect(r, Color(1, 1, 1, 0.22), false, 1.0)
-	var ending := NearEnd.of(_ship)
+	var ending := NearEnd.shown(_ship)
 	var ends: bool = int(ending.get("part", -1)) in g.parts
 	if ends:   # the row that ends the ship stands out from every other trouble
 		draw_rect(r.grow(1.5), Color(NearEnd.colour(ending), 0.8 + 0.2 * pulse), false, 4.0)

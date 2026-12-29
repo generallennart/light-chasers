@@ -812,8 +812,10 @@ const BURN_NEAR := 6.0   # m its end may lie off our hull's ball: the shield
 ## hurts us most is named, the others are counted. FIRE_HELD bridges two volleys.
 const FIRE_HELD := 2.0   # s after its last shot was on the way
 const WORSE := 1.4       # another must hurt so much more to take the words
+const NAME_HELD := 1.5   # s a name stands before another ship may take it (QA, 29 Dec: seven names in 30 s, one gone after 0.7 s)
 var firing := {}         # ship id -> [game time of its last shot on the way, damage on the way, fading]
 var fires_most := 0      # ship id, 0 = nobody
+var _fires_since := -99.0   # when that name came up
 var _fire_t := 0.0
 
 func _see_fire() -> void:
@@ -831,9 +833,15 @@ func _see_fire() -> void:
 			firing[id] = [now, maxf(float(shooters[id]), firing[id][1] if firing.has(id) else 0.0)]
 	if not firing.has(fires_most):
 		fires_most = 0
+	if fires_most != 0 and now - _fires_since < NAME_HELD and now >= _fires_since:
+		return
+	var most := fires_most
 	for id: int in firing:
-		if fires_most == 0 or firing[id][1] > firing[fires_most][1] * WORSE:
-			fires_most = id
+		if most == 0 or firing[id][1] > firing[most][1] * WORSE:
+			most = id
+	if most != fires_most:
+		fires_most = most
+		_fires_since = now
 
 
 ## " · 1 MORE" when others than the `named` ones fire too.

@@ -910,6 +910,16 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, lo
 				continue   # destroyed: nothing to fix by hand
 			if not found.has(i):
 				add.call(i, s.cells[i], "BROKEN")
+		# Hurt, not broken, and the ship ends with it: whoever is on foot in the fight
+		# is led there, before anything broken (vision, 29 Dec: the plate sends a gunner).
+		var last_part: int = NearEnd.to_mend(s) if ShipSystems.in_fight(s, arena) else -1
+		if last_part >= 0 and not found.has(last_part) and _can_reach(s, last_part, reach):
+			add.call(last_part, s.cells[last_part], "BROKEN")
+			if found.has(last_part):
+				found[last_part][0] -= WORTH["BROKEN"]
+				for i in found:   # a fire in its room eats what you mend
+					if found[i][1] == "FIRE" and Hazards.same_room(s, found[last_part][3], found[i][3]):
+						found[last_part][0] = maxf(found[last_part][0], found[i][0] + STICK + 1.0)
 	var raid := BaseRaid.on(arena, s, controller.my().get("team", -1))
 	if raid:
 		BaseRaid.sort_jobs(arena, s, multiplayer.get_unique_id(), found, here, DECK_WAY, reach, mend)
@@ -1005,12 +1015,14 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, lo
 		word = "TO THE %s: fly the ship" % SeatSwap.place(s, "helm")
 	elif kind == "GUN":
 		word = "TO %s: it %s" % [SeatSwap.place(s, s.seat_of[pick]), "reaches them" if raid else "bears again"]
-	elif raid and kind == "BROKEN" and Defs.family(s.types[pick]) == "reactor" and deck == my_deck and not Interior.in_reach(s, here, pick):
+	elif raid and kind == "BROKEN" and s.hp[pick] <= 0.0 and Defs.family(s.types[pick]) == "reactor" and deck == my_deck and not Interior.in_reach(s, here, pick):
 		word = BaseRaid.REACTOR
 	elif kind == "BOARDER":
 		word = word if pick != 0 else kind
 	elif deck == my_deck and hazard_word(s, here, kind, fix, pick).ends_with(fix):
 		word = hazard_word(s, here, kind, fix, pick)
+	if kind == "BROKEN" and s.hp[pick] > 0.0:   # it still works: the last cockpit or reactor
+		word = word.replace("BROKEN", "MEND")
 	if kind == "FIRE" and not (deck == my_deck and spot == Interior.tile_of(here)):
 		# Decided once for a fire, not again at every step.
 		var cab := _cabinet(s, Interior.tile_center(spot), reach, _cab_first == 1 and _cab_deck == my_deck)
@@ -1023,7 +1035,7 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, lo
 			deck = my_deck
 			word = Keybinds.fmt("EXTINGUISHER: press {use}") if Interior.in_reach(s, here, cab) else "EXTINGUISHER: take it first"
 	if deck != my_deck:
-		word = "%s: %s, %s" % ["TO THE " + SeatSwap.place(s, "helm") if kind == "COCKPIT" else "TO " + SeatSwap.place(s, s.seat_of[pick]) + (", it reaches them" if raid else "") if kind == "GUN" else "%s · %s" % [kind, room_name], DesignLib.deck_name(deck), "up" if deck > my_deck else "down"]
+		word = "%s: %s, %s" % ["TO THE " + SeatSwap.place(s, "helm") if kind == "COCKPIT" else "TO " + SeatSwap.place(s, s.seat_of[pick]) + (", it reaches them" if raid else "") if kind == "GUN" else "%s · %s" % ["MEND" if kind == "BROKEN" and s.hp[pick] > 0.0 else kind, room_name], DesignLib.deck_name(deck), "up" if deck > my_deck else "down"]
 	job_said = word
 	if kind == "COCKPIT" and controller.walk_hud != null and controller.walk_hud.nobody and controller.walk_hud.nearer == 0 and deck == my_deck:
 		word = ""   # the plate says it, the arrow only shows the way (vision, 24 Dec)
