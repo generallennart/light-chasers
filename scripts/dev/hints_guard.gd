@@ -5946,7 +5946,11 @@ func _cut_words() -> String:
 	for row: Array in [["beside the rock", 45.0, 1.0, "", true], ["400 m away", 400.0, 0.0, "TOO FAR", false]]:
 		if out != "":
 			break
-		spot[0] = c + Vector3(0, 0, float(arena.rocks[rk][1]) + row[1])
+		# Far off: on the side where no other rock with ore is in the lasers' reach.
+		for way: Vector3 in [Vector3.BACK, Vector3.RIGHT, Vector3.LEFT, Vector3.UP, Vector3.DOWN, Vector3.FORWARD]:
+			spot[0] = c + way * (float(arena.rocks[rk][1]) + row[1])
+			if row[2] == 1.0 or not range(econ.rock_info.size()).any(func(k: int) -> bool: return GunCut._ore(econ, s, k) and spot[0].distance_to(arena.rocks[k][0]) - float(arena.rocks[k][1]) < EconDefs.MINING_RANGE + 40.0):
+				break
 		await _wait(0.6)
 		look.call(c if row[2] == 0.0 else c + Vector3(0, 4000, 0))
 		await _wait(0.8)
