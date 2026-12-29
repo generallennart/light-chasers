@@ -45,6 +45,7 @@ static func make(s: Dictionary) -> WakeArt:
 		glow.visible = false
 		n.add_child(glow)
 		var word := PhenomenaArt.label("", (w.at as Vector3) + Vector3.UP * WakeStar.R * 1.5, Color.WHITE)
+		word.set_meta("no_rest", true)   # a count may run in it
 		word.set_meta("body_local", w.at)
 		word.set_meta("disc_r", WakeStar.R)
 		n.add_child(word)

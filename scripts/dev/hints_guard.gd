@@ -2856,8 +2856,8 @@ func _mine_rest() -> String:
 	await _wait(0.5)
 	_hold = Callable()
 	print("[rest] at a rock with ore: %s, ten seconds on %s, with TAB %s" % [first, then, asked])
-	# (a place that hurts nobody keeps its name; so does what comes nearer or is close enough to kill)
-	var soft := then.filter(func(n: String) -> bool: return n in first and Galaxy.HURTS.any(func(w: String) -> bool: return w in n) and not NamesRest.stands(n.get_slice(" · ", 0)))
+	# (what comes nearer or is close enough to kill keeps its name)
+	var soft := then.filter(func(n: String) -> bool: return n in first and n != PhenomenaArt.ORE_LINE and not NamesRest.stands(n.get_slice(" · ", 0)))
 	if not soft.is_empty():
 		return "ten seconds at a rock, and %s still stand" % [soft]
 	return "TAB brings none of %s back" % [first] if asked.size() < mini(first.size(), 1) else ""

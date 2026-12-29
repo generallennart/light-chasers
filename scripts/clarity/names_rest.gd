@@ -27,11 +27,14 @@ static func clear() -> void:
 static func can_rest(l: Label3D) -> bool:
 	if not " · " in l.text or l.text.begins_with("JUMP") or l.text.begins_with("WORMHOLE") or l.text == PhenomenaArt.ORE_LINE:
 		return false
-	for m in ["compass", "label_zone", "label_within", "site", "reads_from", "first_out", "label_tab"]:
+	for m in ["compass", "label_zone", "label_within", "site", "reads_from", "first_out", "label_tab", "no_rest"]:
 		if l.has_meta(m):
 			return false
-	return l.has_meta("region_f") or l.has_meta("star_reach") or l.has_meta("rest_r") or deadly(l) \
-		or Galaxy.HURTS.any(func(w: String) -> bool: return w in l.text.get_slice(" · ", 1))
+	return true   # also what hurts nobody: it greets you, TAB and the map have it after (vision, 29 Dec)
+
+
+static func harms(l: Label3D) -> bool:
+	return l.has_meta("star_reach") or l.has_meta("rest_r") or deadly(l) or Galaxy.HURTS.any(func(w: String) -> bool: return w in l.text.get_slice(" · ", 1))
 
 
 static func deadly(l: Label3D) -> bool:
@@ -76,6 +79,8 @@ static func _body_comes(l: Label3D, g: Node, ship: Node3D, now: float) -> bool:
 			mid = (l.get_parent() as Node3D).global_position
 			r = float(l.get_meta(m))
 	var gap := ship.global_position.distance_to(mid) - r
+	if not harms(l):   # only your own way there is a reason
+		return _nearer(l, gap, now) and ship.velocity.length() > CLOSING
 	return gap <= 0.0 or deadly(l) and gap < ship.boost_speed() * g.STAR_SOON or _nearer(l, gap, now)
 
 
