@@ -10,6 +10,10 @@ extends RefCounted
 ## Which piece a person at the control room of ship s works on: their computer
 ## says it in its input ("cut": [rock, piece]), the host checks it.
 
+## A laser aimed by hand cuts half again as fast, ore and wrecks alike: two people
+## on the Tandem bring home 1.8 to 2 Prospectors' loads (vision and economy, 29 Dec).
+const STRENGTH := 1.5
+
 
 ## Whether mining laser i of ship s is worked by a person's hand now. Host.
 static func by_hand(s: Node, i: int, arena: Node) -> bool:
