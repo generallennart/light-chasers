@@ -2295,7 +2295,18 @@ func _pilot(helm: Dictionary, delta: float, accel: float, thrusters: float, mass
 		var detour: Array = get_meta("cruise_detour", [])
 		if cruise and not detour.is_empty() and Engine.get_physics_frames() - int(detour[1]) <= 2 and thrust_dir.dot(detour[0]) < 0.95 * thrust_dir.length():
 			thrust_dir = (detour[0] as Vector3) * thrust_dir.length()
-		_thrust_toward(velocity + thrust_dir.limit_length(1.0) * 1000.0, delta, accel)
+		var push := thrust_dir.limit_length(1.0) * 1000.0
+		if not _acc_dir.is_empty():
+			# Each side's thrusters by how far the wish points that way: with W held, a nose
+			# a hair beside the aim called for all of them, and the ship slid 15 to 28
+			# degrees beside its nose for as long (QA, 29 Dec).
+			var loc := global_basis.inverse() * thrust_dir.limit_length(1.0)
+			for k in 3:
+				var di := Vector3i.ZERO
+				di[k] = 1 if loc[k] > 0.0 else -1
+				loc[k] = signf(loc[k]) * minf(1.0, absf(loc[k]) * 10.0) * maxf(float(_acc_dir.get(di, accel)), Defs.DRIFT_ACCEL) * delta
+			push = global_basis * loc
+		_thrust_toward(velocity + push, delta, accel)
 		velocity = velocity.move_toward(Vector3.ZERO, Defs.DAMPING * delta * velocity.length())
 	# Attitude: turn toward the wanted pose as fast as the ship can and stop
 	# on it without overshoot.
