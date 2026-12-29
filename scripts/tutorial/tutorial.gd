@@ -450,7 +450,7 @@ const COURSES := [
 				["SHOOT IT AWAKE", "It hides in a STELLAR NURSERY, dark and solid. A few seconds of your guns wake it.", "wake"],
 				["GET OFF IT", "From then on it takes %d s until it burns. Awake it kills on touch: be gone by then." % int(WakeStar.COUNT), "off"],
 				["ITS LIGHT", "For %d minutes the fog is gone around it, and ore is cut twice as fast there. But every team sees who is in the light." % int(WakeStar.BURN / 60.0), "light"],
-				["WHO WAKES IT", "The map shows how long the light still lasts. Whoever flew off to wake it hurries back: the miner is alone until then. Burnt out, it can't be woken for %d minutes." % int(WakeStar.REST / 60.0), "sleep"],
+				["WHO WAKES IT", "The map shows how long the light still lasts. Waking it takes a ship with guns. Until that ship is back, the miner works alone in the light. Burnt out, it can't be woken for %d minutes." % int(WakeStar.REST / 60.0), "sleep"],
 			]}},
 ]
 
