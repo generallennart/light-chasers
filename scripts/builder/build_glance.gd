@@ -18,7 +18,7 @@ const CARDS := [
 	["DECKS", "Ships are 3D: you build one deck at a time. Q / E (or the side view) change deck. The deck below shows through, shaded, so decks line up."],
 	["ROOMS, DOORS, ROUTES", "Every room shows its icon and colour. Blue lines are the crew's walk routes; a room needs a door to be reached (Doors, D). Hover anything to read it."],
 	["CHECKS", "Filled triangle: the ship won't work well until you fix it. Outline: advice, it could be better. Click a check to see where; Fix does it for you."],
-	["CREW AND COMMAND POINTS", "P guns fire with the pilot, numbered guns need a gunner (Tab picks who). Every crew member aboard adds Command Points; short of them, some systems stay off."],
+	["CREW AND COMMAND POINTS", "P guns fire with the pilot, numbered guns need a gunner (Tab picks who). Every crew member aboard adds Command Points; short of them, some systems stay off, and a gun a person sits at comes first."],
 	["TEST FLIGHT", "TEST FLIGHT (T) flies your ship right now against the ship you pick. Save keeps it, Copy code shares it."],
 ]
 const HUE := Color("8ccbff")
