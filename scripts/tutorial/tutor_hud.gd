@@ -1071,7 +1071,8 @@ func _hud_rects() -> Array:
 	var out := []
 	var mine := _card.get_global_rect() if _card else Rect2()
 	for b in Clarity.hud_blocks:
-		if not (b as Rect2).is_equal_approx(mine) and not mine.encloses(b as Rect2):
+		# (Its own block may still have last frame's height, a line taller.)
+		if not _is_own(b, mine) and not mine.encloses(b as Rect2):
 			out.append(b)
 	return out
 
