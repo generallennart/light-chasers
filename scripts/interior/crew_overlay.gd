@@ -1999,6 +1999,15 @@ func _danger(s: Node, cam: Camera3D, me: Dictionary) -> void:
 		under = big.intersects(Rect2(r.position - Vector2(80.0, 32.0), Vector2(bw + 80.0, 52.0)))
 		if under:
 			r.position.y = maxf(r.position.y, big.end.y + 13.0)
+	if not under:   # the bar and its word stand under the order line and the lesson's card, never between them
+		var inv := get_global_transform_with_canvas().affine_inverse()
+		var tops: Array[Rect2] = Clarity.hud_blocks.duplicate()
+		if Engine.get_process_frames() - Clarity.top_card_frame <= 2:
+			tops.append(Clarity.top_card)
+		tops.sort_custom(func(u: Rect2, v: Rect2) -> bool: return u.position.y < v.position.y)
+		for b in tops:
+			if b.end.y < get_viewport_rect().size.y * 0.5 and (inv * b).intersects(Rect2(r.position - Vector2(6.0, 28.0), Vector2(bw + 12.0, 44.0))):
+				r.position.y = (inv * b).end.y + 32.0
 	draw_rect(r.grow(3.0), DIM)
 	draw_rect(Rect2(r.position, Vector2(bw * hp, r.size.y)), health_col(hp))
 	# Quarter ticks: the amount reads without the number.

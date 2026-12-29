@@ -6030,6 +6030,7 @@ func _step_projectiles(delta: float) -> void:
 					# Pierce: the shot goes on through parts, armour soaks.
 					var shooter = ships.get(p.owner)
 					s.set_meta("last_harm", "%s%s from %s" % ["DENSE shell, " if p.get("dense", false) else "", Clarity.part_name(p.weapon), shooter.display_name() if shooter else "an enemy"])
+					Deeds.harm(s, p.owner, p.team)
 					var hits: Array = Gunnery.pierce_hit(s, m, from, p.vel.normalized(), w, self, p.get("dense", false))
 					if hits.any(func(h): return h[3]):
 						FabGear.warn(s, self)
@@ -6048,7 +6049,7 @@ func _step_projectiles(delta: float) -> void:
 					_tell_shooters(p.owner, sid, 0)
 					if s.alive and s.team != p.team:
 						Skill.hit(self, p.owner, str(p.seat))
-						Deeds.struck(self, s, p.owner, str(p.seat))
+						Deeds.struck(self, p.owner, str(p.seat))
 					log_event("hit", {"weapon": p.weapon, "on": s.types[m], "ship": s.display_name()})
 					_smoke_hits += 1
 					sim_landed[p.weapon] = sim_landed.get(p.weapon, 0) + 1

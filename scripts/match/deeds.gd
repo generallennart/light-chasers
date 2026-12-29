@@ -3,6 +3,7 @@ class_name Deeds
 ## Kept by name: whoever drops out and comes back goes on counting. No score, no order,
 ## and nothing that shames anybody. Bots and hired crewmates are not counted.
 
+const LATE := 180.0      # s: who was here for less came in the last minutes
 const LAST_HIT := 15.0   # s: a ship lost within this time after your hit is yours
 ## what it is: [the words after the number, what "most" says, what somebody is called who did
 ## mostly this, about how much of it fills an evening]
@@ -41,17 +42,44 @@ static func at_seat(arena: Node, ship_id: int, seat: String) -> int:
 static func fly(arena: Node, secs: float) -> void:
 	for p in arena.crew:
 		var c: Dictionary = arena.crew[p]
-		if str(c.get("seat", "")) == "helm" and Net.players.has(p):
-			var s: Node = arena.ships.get(int(c.get("ship", 0)))
-			if s != null and s.alive:
-				add(arena, p, "km", s.velocity.length() * secs / 1000.0)
+		var s: Node = arena.ships.get(int(c.get("ship", 0)))
+		if s == null or not s.alive:
+			continue
+		var seat := str(c.get("seat", ""))
+		if seat == "helm":
+			add(arena, p, "km", s.velocity.length() * secs / 1000.0)
+		add(arena, p, "secs", secs)
+		var who := str(Net.players.get(p, ""))
+		if arena.deeds.has(who):   # where they spent the evening: a seat, or on foot aboard which design
+			var at: Dictionary = arena.deeds[who].get_or_add("at", {})
+			var k := seat if seat != "" else "aboard the " + str(s.design_name)
+			at[k] = float(at.get(k, 0.0)) + secs
 
 
-## An enemy Core came home: everybody aboard brought it, not the pilot alone.
-static func core(arena: Node, ship_id: int) -> void:
+## [word, line] for somebody with nothing to count: the place they held longest.
+static func spent(d: Dictionary, clock: float) -> Array:
+	var at: Dictionary = d.get("at", {})
+	var best := ""
+	for k: String in at:
+		if best == "" or float(at[k]) > float(at[best]):
+			best = k
+	if best == "" or (float(d.get("secs", 0.0)) < LATE and clock > LATE * 2.0):
+		return ["CREW", "joined late"]
+	var mins := "%d min " % maxi(1, roundi(float(at[best]) / 60.0))
+	if best == "helm":
+		return ["PILOT", mins + "at the helm"]
+	if best.begins_with("gun"):
+		return ["GUNNER", mins + "at Gun " + best.trim_prefix("gun")]
+	if best == "control":
+		return ["CREW", mins + "in the control room"]
+	return ["CREW", mins + best]
+
+
+## What a ship did, everybody aboard did: a Core brought home, a ship beaten.
+static func aboard(arena: Node, ship_id: int, kind: String) -> void:
 	for p in arena.crew:
-		if int(arena.crew[p].get("ship", 0)) == ship_id and Net.players.has(p):
-			add(arena, p, "cores", 1.0)
+		if int(arena.crew[p].get("ship", 0)) == ship_id:
+			add(arena, p, kind, 1.0)
 
 
 static func printed(arena: Node, peer: int, design: String) -> void:
@@ -68,7 +96,7 @@ static func called(d: Dictionary) -> String:
 		if share > most:
 			most = share
 			best = KINDS[kind][2]
-	return best if best != "" else "CREW"
+	return best
 
 
 ## One line for the whole table, "" when nothing was printed twice.
@@ -80,19 +108,26 @@ static func table_line(prints: Dictionary) -> String:
 	return "" if best == "" or int(prints[best]) < 2 else "Ship of the evening: the %s, printed %d times." % [best, prints[best]]
 
 
-static func struck(arena: Node, target: Node, ship_id: int, seat: String) -> void:
+## A hit on a ship goes to whoever sat at the gun.
+static func struck(arena: Node, ship_id: int, seat: String) -> void:
 	var p := at_seat(arena, ship_id, seat)
 	if p != 0:
 		add(arena, p, "hits", 1.0)
-		target.set_meta("struck_by", [p, Defs.game_time()])
-	elif target.has_meta("struck_by"):
-		target.remove_meta("struck_by")   # a bot's hit since: not yours
 
 
+## Whose shot met this ship last, person or bot.
+static func harm(target: Node, ship_id: int, team: int) -> void:
+	target.set_meta("harmed_by", [ship_id, team, Defs.game_time()])
+
+
+## A ship beaten counts for its team and for everybody aboard the ship that did it.
 static func lost(arena: Node, ship: Node) -> void:
-	var by: Array = ship.get_meta("struck_by", [])
-	if not by.is_empty() and Defs.game_time() - float(by[1]) <= LAST_HIT:
-		add(arena, by[0], "ships", 1.0)
+	var by: Array = ship.get_meta("harmed_by", [])
+	if by.is_empty() or by[1] == ship.team or Defs.game_time() - float(by[2]) > LAST_HIT:
+		return
+	if arena.match_rules != null and arena.match_rules.stats.has(by[1]):
+		arena.match_rules.stats[by[1]].kills += 1
+	aboard(arena, by[0], "ships")
 
 
 static func count(kind: String, n: float) -> String:

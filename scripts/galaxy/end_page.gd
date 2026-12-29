@@ -6,7 +6,7 @@ extends Control
 
 const DIM := Color(0.02, 0.025, 0.045, 0.62)
 const LINE_LETTERS := 64   # a person's line, two side by side at 1280
-const HEADS := ["Ships lost", "Value lost", "Cores taken", "Cores home", "Survey Data"]
+const HEADS := ["Cores home", "Cores taken", "Ships beaten", "Survey Data", "Ships lost", "Value lost"]
 
 
 func build(hud: Node, said: Array, winner: int, mine: int, keep: Control, leave: Button) -> PanelContainer:
@@ -67,7 +67,7 @@ func build(hud: Node, said: Array, winner: int, mine: int, keep: Control, leave:
 				deeds[p[1]] = {"team": t}
 	if not deeds.is_empty():
 		box.add_child(HSeparator.new())
-		box.add_child(_people(deeds))
+		box.add_child(_people(deeds, rules.clock))
 	var fun := Deeds.table_line(hud.arena.deeds_prints)
 	if fun != "":
 		var l := MenuLook.title(fun, 16, MenuLook.LIT)
@@ -119,7 +119,7 @@ func _teams(hud: Node, winner: int) -> Control:
 		people.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		grid.add_child(people)
 		var st: Dictionary = rules.stats.get(t, {})
-		for v in [st.get("ships_lost", 0), st.get("value_lost", 0), st.get("cores_taken", 0), st.get("cores_delivered", 0), hud.galaxy.survey_data.get(t, 0)]:
+		for v in [st.get("cores_delivered", 0), st.get("cores_taken", 0), st.get("kills", 0), hud.galaxy.survey_data.get(t, 0), st.get("ships_lost", 0), st.get("value_lost", 0)]:
 			var l := MenuLook.title(Deeds.count("", float(v)), 17, MenuLook.WORD, 0)
 			l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 			grid.add_child(l)
@@ -127,7 +127,7 @@ func _teams(hud: Node, winner: int) -> Control:
 
 
 ## What everybody did: sign, name, what they were, and up to three things, the most first.
-func _people(deeds: Dictionary) -> Control:
+func _people(deeds: Dictionary, clock: float) -> Control:
 	var grid := GridContainer.new()
 	grid.columns = 1 if deeds.size() <= 3 else 2 if deeds.size() <= 10 else 3
 	var three := grid.columns == 3
@@ -148,7 +148,7 @@ func _people(deeds: Dictionary) -> Control:
 		head.add_theme_constant_override("separation", 10)
 		var nm := MenuLook.title(who, 17, MenuLook.WORD, 0)
 		head.add_child(nm)
-		head.add_child(MenuLook.title(Deeds.called(deeds[who]), 15, MenuLook.SKY, 1))
+		head.add_child(MenuLook.title(Deeds.called(deeds[who]) if not Deeds.line(who, deeds).is_empty() else Deeds.spent(deeds[who], clock)[0], 15, MenuLook.SKY, 1))
 		words.add_child(head)
 		var line := Deeds.line(who, deeds)
 		var said := ""
@@ -156,7 +156,7 @@ func _people(deeds: Dictionary) -> Control:
 			var more: String = str(e[0]) if said == "" else said + "  ·  " + str(e[0])
 			if more.length() <= (42 if three else LINE_LETTERS):
 				said = more
-		var l := MenuLook.text(said if said != "" else "was part of it", 14, MenuLook.SOFT, 300 if three else 430)
+		var l := MenuLook.text(said if said != "" else Deeds.spent(deeds[who], clock)[1], 14, MenuLook.SOFT, 300 if three else 430)
 		l.autowrap_mode = TextServer.AUTOWRAP_OFF
 		l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		words.add_child(l)

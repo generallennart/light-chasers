@@ -1607,7 +1607,7 @@ func _try_deliver(t: int, carrier: Node) -> void:
 		c.sys = galaxy.ship_system(b)
 		if stats.has(carrier.team):
 			stats[carrier.team].cores_delivered += 1
-		Deeds.core(arena, carrier.ship_id)
+		Deeds.aboard(arena, carrier.ship_id, "cores")
 		arena.log_event("core_delivered", {"team": t, "to": carrier.team})
 		_core_sound(t, "core_set", "core_delivered", carrier.team, t)
 		# Each side in its own words, and what is at stake (vision, 24 Dec).

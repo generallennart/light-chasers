@@ -914,6 +914,7 @@ static func _fire_halberd(s: Node, i: int, dir: Vector3, w: Dictionary, arena: N
 					if not done.has(e.part):
 						done[e.part] = float(k) / HALBERD_STEPS
 					share[e.part] = maxf(share.get(e.part, 0.0), Defs.HALBERD_ONE_LAYER_MULT if e.layers == 1 else 1.0)
+			Deeds.harm(t, s.ship_id, s.team)
 			for m in done:
 				var before: float = t.hp[m]
 				t.damage_module(m, minf(w.damage, t.max_hp[m] * Defs.HALBERD_CUT) * share[m], 0.0, arena)
@@ -926,6 +927,7 @@ static func _fire_halberd(s: Node, i: int, dir: Vector3, w: Dictionary, arena: N
 			arena._tell_shooters(s.ship_id, t.ship_id, 0)
 			if t.alive and t.team != s.team:
 				Skill.hit(arena, s.ship_id, s.seat_of[i])
+				Deeds.struck(arena, s.ship_id, s.seat_of[i])
 			arena.log_event("hit", {"weapon": "halberd", "on": "%d parts" % done.size(), "ship": t.display_name()})
 	if t == null or (t.team == s.team and not Gunnery.friendly_fire()):
 		arena.log_event("halberd_miss", {"ship": s.display_name()})

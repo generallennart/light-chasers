@@ -36,9 +36,12 @@ func _ready() -> void:
 		var n := ["Dana", "Sam", "Mia", "Tom", "Jonas", "Lea", "Ben", "Nora", "Felix", "Ida"]
 		for k in n.size():
 			arena.deeds[n[k]] = {"team": k % rules.teams, "ships": float((k + 1) % 4), "hits": 7.0 * ((k * 3) % 8), "fix": 31.0 * ((k * 5 + 2) % 7), "ore": 120.0 * (k % 3), "loads": float((k * 7) % 9), "hand": float(k % 2) * 4.0, "built": float((k * 2) % 5), "km": 137.0 * ((k * 4) % 9)}
+		arena.deeds.Dana = {"team": 0, "secs": 2000.0, "at": {"helm": 1860.0, "gun1": 140.0}}   # three with nothing to count
+		arena.deeds.Ben = {"team": 6 % rules.teams, "secs": 2700.0, "at": {"aboard the Vanguard": 2400.0, "gun2": 300.0}}
+		arena.deeds.Ida = {"team": 9 % rules.teams, "secs": 100.0, "at": {"gun2": 100.0}}
 		if "--end-two" in OS.get_cmdline_user_args():
 			arena.deeds = {"Dana": arena.deeds.Dana, "Sam": arena.deeds.Sam}
-		arena.deeds_prints = {"Ranger": 7, "Gleaner": 4}
+		arena.deeds_prints = {"Ranger": 2 if arena.deeds.size() == 2 else 7, "Gleaner": 4 if arena.deeds.size() > 2 else 0}
 	rules._show_end()
 	await get_tree().create_timer(1.0).timeout
 	await RenderingServer.frame_post_draw

@@ -113,6 +113,7 @@ static func rows(arena_: Node, me: int) -> Control:
 	for t in teams.size():
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 8)
+		row.tooltip_text = "Teams are chosen while joining."
 		var sign := Control.new()
 		sign.custom_minimum_size = Vector2(22, 22)
 		var team: int = t
