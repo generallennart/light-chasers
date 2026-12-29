@@ -6003,7 +6003,7 @@ func _gas_flash() -> String:
 	return out
 
 
-## What had no sound up to v0.21 (specs/sound-count-v022.md):
+## What had no sound up to v0.21 (specs/sound-count-v022.md): an enemy left as a wreck,
 ## TURN AWAY, a jump into a lone black hole, refused presses at the helm, a lost lock.
 func _unheard() -> String:
 	var bad := []
@@ -6011,7 +6011,7 @@ func _unheard() -> String:
 		return Sfx._voices.get(cue, []).size()
 	var clear := func() -> void:
 		await _wait(0.5)
-		for q in ["ui:build_invalid", "ui:lock_off", "ui:dry_click"]:
+		for q in ["wreck_down", "ui:build_invalid", "ui:lock_off", "ui:dry_click"]:
 			Sfx._voices.erase(q)
 		Sfx._alert_ms.clear()
 		arena.presses_heard.clear()
@@ -6025,6 +6025,20 @@ func _unheard() -> String:
 	_hold = func() -> void:
 		_me.velocity = Vector3.ZERO
 		_me.global_position = stand[0]
+	# A beaten enemy, far off, near; and a friend's ship, which has its bell.
+	for row: Array in [["enemy 300 m off", 1 - int(_me.team), 300.0, 1], ["enemy 4 km off", 1 - int(_me.team), 4000.0, 0], ["friend 300 m off", int(_me.team), 300.0, 0]]:
+		await clear.call()
+		var id: int = arena.spawn_ship_at(row[1], "Ranger", DesignLib.get_design("Ranger"), at + Vector3(0, 0, -row[2]), 0.0, int(_me.system))
+		await _wait(0.4)
+		var o: Node = arena.ships[id]
+		Hulk.start(arena, o)
+		arena._wreck_fx.rpc(id)
+		await _wait(0.8)
+		want.call("wreck of an " + row[0] if row[3] == 1 else "wreck, " + row[0], rang.call("wreck_down"), row[3])
+		if row[3] == 1:
+			var p: AudioStreamPlayer3D = Sfx._voices["wreck_down"][0]
+			print("[unheard] at %d m its level is %.1f dB, at most %.1f" % [int(row[2]), p.volume_db - 20.0 * log(float(row[2]) / p.unit_size) / log(10.0), p.max_db])
+		arena.remove_ship(id) if arena.has_method("remove_ship") else o.set("visible", false)
 	# Refused at the helm.
 	await clear.call()
 	_me.target_id = 0

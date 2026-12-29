@@ -1891,6 +1891,7 @@ func _wreck_fx(ship_id: int) -> void:
 	if s == null or DisplayServer.get_name() == "headless":
 		return
 	_toll(s, 0.0)
+	_beaten(s)
 	for i in s.types.size():
 		if Defs.family(s.types[i]) in Defs.BRAINS:
 			_explode(s.global_transform * s.cell_pos(i), s.CELL * 1.6)
@@ -6625,6 +6626,24 @@ func _ship_death_fx(ship_id: int, pos: Vector3, size: float, two := false) -> vo
 		get_tree().create_timer(ArtFx.last_chain_time).timeout.connect(_rumble_near.bind(pos, maxf(size, 12.0)))
 	else:
 		_explode(pos, size)
+
+
+## A ship that is not your team's stays behind as a wreck: its machines run down, from
+## where it lies, once the burst at its cockpit is over. Your own team's has the bell.
+## Close up it grows no louder (vision, 29 Dec: under -19, far below a ship's death).
+const BEATEN_AFTER := 0.35  # s
+const BEATEN_HEAR := 1500.0 # m
+const BEATEN_TOP := -11.5   # dB; the loudest you ever hear it is about -20
+
+func _beaten(s: Node) -> void:
+	if s.team == int(crew.get(multiplayer.get_unique_id(), {}).get("team", -1)) or s.has_meta("post") or Respawn.is_base(s):
+		return
+	await get_tree().create_timer(BEATEN_AFTER).timeout
+	if not is_instance_valid(s) or not s.visible or s.wreck < 0.0:
+		return
+	var p := _play_near("wreck_down", s.global_position, 0.0, s, BEATEN_HEAR)
+	if p:
+		p.max_db = BEATEN_TOP
 
 
 ## A ship of your team is lost: one stroke of a ship's bell when the blast has died
