@@ -19,6 +19,7 @@ var prefix := ""
 var rooms: PackedStringArray = []
 var wait := 1.6
 var film := 0
+var cost := 0
 var round := false
 var shift := Vector3.ZERO
 
@@ -32,6 +33,8 @@ func _ready() -> void:
 			wait = float(a.trim_prefix("--tour-secs="))
 		elif a == "--tour-round":
 			round = true
+		elif a.begins_with("--tour-cost="):
+			cost = int(a.trim_prefix("--tour-cost="))
 		elif a.begins_with("--tour-film="):
 			film = int(a.trim_prefix("--tour-film="))
 		elif a.begins_with("--tour-shift="):
@@ -68,6 +71,16 @@ func _ready() -> void:
 		arena._put_on_foot(me, s.ship_id, spot(s, i))
 		arena._sync_crew(arena.crew)
 		await tree.create_timer(wait).timeout
+		if cost > 0:   # --tour-cost=N: the middle of N frames, walking to and fro; run it alone
+			var took := []
+			var at: Vector3 = spot(s, i)
+			for k in cost:
+				arena._put_on_foot(me, s.ship_id, at + Vector3(0.4 * sin(k * 0.3), 0, 0))
+				var f0 := Time.get_ticks_usec()
+				await tree.process_frame
+				took.append((Time.get_ticks_usec() - f0) / 1000.0)
+			took.sort()
+			print("ROOM TOUR cost %s middle %.1f ms of %d, a quarter each way %.1f to %.1f" % [r, took[cost / 2], cost, took[cost / 4], took[cost * 3 / 4]])
 		var t0 := Time.get_ticks_usec()
 		for k in PERF_FRAMES:
 			await tree.process_frame
