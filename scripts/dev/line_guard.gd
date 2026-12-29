@@ -172,6 +172,25 @@ func _states() -> String:
 				_me.get_meta("dock_did", {})[k] = -100.0
 			econ._dock_did(_me, "short", "ferrite")
 			econ._dock_did(_me, "short_t"))
+	if bad == "":   # an enemy beside the dock who hits nothing: still a fight, and what the dock does for us
+		var shot := func(at: float, arms: bool) -> void:
+			_at(_me, dock)
+			_at(_foe, dock + Vector3(0, 0, at))
+			_foe.inputs = {}
+			_me.last_hit = -100.0
+			for i in full.size():
+				_me.hp[i] = full[i]
+			for k in ["mend", "unload", "arm", "short_t", "last", "came"]:
+				_me.get_meta("dock_did", {})[k] = -100.0
+			if arms:
+				econ._dock_did(_me, "arm")
+		bad = await _look("dock_fight", "FIGHT AT THE DOCK · arming", true, func(): shot.call(400.0, true))
+		if bad == "":
+			bad = await _look("dock_fight_only", "FIGHT AT THE DOCK", true, func(): shot.call(400.0, false))
+			if bad == "" and ctl.crew_line().text != "FIGHT AT THE DOCK":
+				bad = "nothing is served, and the line says '%s'" % ctl.crew_line().text
+		if bad == "":
+			bad = await _look("dock_quiet", "DOCKED", false, func(): shot.call(5000.0, false))
 	if bad == "":
 		bad = await _fights()
 	_hold = Callable()

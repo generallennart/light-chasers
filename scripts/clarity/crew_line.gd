@@ -65,6 +65,11 @@ static func state(arena: Node, s: Node) -> Array:
 		if g != null and (to < 0 or not to in g.system(g.ship_system(s)).links):
 			to = g.nearest_jump(s.global_position, g.ship_system(s))[0]
 		return ["jump", to, ceili((1.0 - s.jump_charge) * need)]
+	# In the dock's reach a fight keeps its line: the ship is served, so staying has a
+	# use, and once it leaves the line goes (vision, 29 Dec, specs/docked-under-fire-plan.md).
+	if arena.economy.docked_base(s) != null and not boarded(arena, s) and ShipSystems.in_fight(s, arena):
+		var runs := served(arena.economy, s)
+		return ["dock_fight", "mending" if runs[0] else "arming" if runs[2] else ""]
 	var on := foe(arena, s)
 	if on != null:
 		return ["fight", on.ship_id]
@@ -73,12 +78,8 @@ static func state(arena: Node, s: Node) -> Array:
 	var econ: Node = arena.economy
 	if econ.docked_base(s) != null:
 		var did: Dictionary = s.get_meta("dock_did", {})
-		var runs := []
-		for k in ["mend", "unload", "arm"]:
-			runs.append(int(econ.time - float(did.get(k, -100.0)) < WORKED))
+		var runs := served(econ, s)
 		var share := mending(health(s))
-		if share < 0:
-			runs[0] = 0   # whole: ready, not "repairing"
 		var short: String = str(did.get("short", "")) if econ.time - float(did.get("short_t", -100.0)) < WORKED else ""
 		if runs.max() > 0 or short != "":
 			return ["dock", share if runs[0] else -1, runs[1], runs[2], short]
@@ -107,6 +108,17 @@ static func state(arena: Node, s: Node) -> Array:
 		if GOALS.has(goal):
 			return ["goal", goal, to if to != here else -1, here]
 	return ["here", here]
+
+
+## What the dock did for s a moment ago: [mends, unloads, arms], 0 or 1.
+static func served(econ: Node, s: Node) -> Array:
+	var did: Dictionary = s.get_meta("dock_did", {})
+	var runs := []
+	for k in ["mend", "unload", "arm"]:
+		runs.append(int(econ.time - float(did.get(k, -100.0)) < WORKED))
+	if mending(health(s)) < 0:
+		runs[0] = 0   # whole: ready, not "repairing"
+	return runs
 
 
 static func bot_flies(arena: Node, s: Node) -> bool:
@@ -189,6 +201,8 @@ static func words(arena: Node, s: Node) -> Array:
 			return ["JUMP TO %s IN %d s" % [_system(arena, l[1]), l[2]] if int(l[1]) >= 0 else "JUMP IN %d s" % l[2], false]
 		"fight":
 			return ["", false]   # who sits there sees it, the picture from outside says it on foot (clarity)
+		"dock_fight":
+			return ["FIGHT AT THE DOCK" + ("" if l[1] == "" else " · " + str(l[1])), true]
 		"dock":
 			var bits := ["DOCKED"]
 			if int(l[1]) >= 0:
