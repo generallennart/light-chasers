@@ -6385,6 +6385,7 @@ func _calm() -> String:
 		return "with Tab the hold (%s) or the line '%s' is not whole" % [hud.hold_shown, bar.note_now]
 	# P answers each time, in a fight too: what the choice does once, then its name,
 	# and the calm line keeps it (vision, 29 Dec).
+	var told := {}
 	for k in 8:
 		for down: bool in [true, false]:
 			var e := InputEventKey.new()
@@ -6395,7 +6396,15 @@ func _calm() -> String:
 			await get_tree().process_frame
 		await _wait(0.6)
 		var name := StaysOn.name_of(_me)
-		var want: String = name + (": " + StaysOn.WHAT[name] if k < 4 else "")
+		var had: int = SeatFirst.shields_on(_me, k % 4)
+		var has: int = SeatFirst.shields_on(_me, _me.cp_mode)
+		if not told.has(name) and has == had:
+			told[name] = true
+			name += ": " + StaysOn.WHAT[name]
+		elif has != had:
+			name += " · %d SHIELD%s %s" % [absi(has - had), "" if absi(has - had) == 1 else "S", "ON" if has > had else "OFF"]
+		var want := name
+		name = StaysOn.name_of(_me)
 		var said: Array = [_ctl.plates.now.get("text", ""), _ctl.plates.aside.get("text", "")]
 		print("[hints] P %d: %s, under the bar '%s'" % [k + 1, said, bar.note_now])
 		if k in [1, 5]:
@@ -9965,19 +9974,37 @@ func _seat_price() -> String:
 	arena._sync_crew.rpc(arena.crew)
 	await _wait(1.0)
 	lines.clear()
+	var read := {}
 	for k in 4:
 		arena.cycle_cp_mode()
 		await _wait(0.4)
 		var name: String = Defs.CP_MODES[s.cp_mode].name
 		var takes: bool = SeatFirst.choice(s) != ""   # only BOARDING gives up what it put first
-		if "GUNS OFF" in _ctl._volley_bar.head_now and _ctl._volley_bar.head_now != "GUNS OFF: NO COMMAND DECK":
-			return "the bridge is broken, and my guns read '%s'" % _ctl._volley_bar.head_now   # the ship bar's reason
+		var guns_off := range(s.types.size()).filter(func(i): return s.seat_of[i] == "helm" and Defs.MODULES[s.types[i]].has("weapon") and s.hp[i] > 0.0 and not s.is_online(i))
+		var why := "" if guns_off.is_empty() else "GUN 1 FIRST" if guns_off[0] in SeatFirst.toll(s).off else "NO COMMAND DECK"
+		var head: String = _ctl._volley_bar.head_now
+		print("[hints] my own guns off: %d, over the bar '%s'" % [guns_off.size(), head])
+		if "GUNS OFF" in head and head != "GUNS OFF: " + why:
+			return "my guns are off for %s, and the bar reads '%s'" % [why, head]
+		var tile: Dictionary = _ctl.ship_bar._sys.filter(func(g): return str(g.name) == "PILOT GUNS")[0]
+		if "GUNS OFF" in head and tile.word != why:
+			return "over the gun bar '%s', on the ship bar '%s'" % [head, tile.word]
+		read[why] = true
 		if takes:
 			await _snap("seat_choice")
 		print("[hints] P: %s, takes %s, said %s" % [name, takes, lines])
 		if lines.any(func(l): return l.begins_with(name + ", after the guns people sit at")) != takes:
 			return "P chose %s, the gun takes from it: %s, and it says %s" % [name, takes, lines]
 		lines.clear()
+	if not read.has("GUN 1 FIRST"):
+		return "nowhere did the gun at GUN 1 take my guns: %s" % [read.keys()]
+	# Dana stands up: the reason behind it at once.
+	arena.crew[961].seat = ""
+	arena.crew[961].ship = 0
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(0.4)
+	if "FIRST" in _ctl._volley_bar.head_now:
+		return "nobody sits at GUN 1 any more, and the bar reads '%s'" % _ctl._volley_bar.head_now
 	return ""
 
 

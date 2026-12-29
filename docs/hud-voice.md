@@ -43,7 +43,8 @@ Words: the pilot room is COCKPIT, BRIDGE or COMMAND DECK (Clarity.brain_word); "
 - A gun the shields leave nothing for, amber: `[F] MAN GUN 3 · stays off: SHIELDS FIRST, the pilot's P changes it` (P's choice by its name). On the ship bar it says `SHIELDS FIRST`, not `NO ONE`
 - Whoever sits there anyway: `GUNS OFF: SHIELDS FIRST`, on both bars
 - Everybody aboard, once, when it happens: `GUN 3 ON · 2 PILOT GUNS OFF to pay for it`; the dearest first, shields always by name
-- The pilot's P: its own answer; only while pods pay for a seat `BOARDING, after the guns people sit at`
+- A part that stands still only for a seat, on the gun bar and the ship bar alike: `GUNS OFF: GUN 1 FIRST`, for several seats `MANNED GUNS FIRST`; once the seat is left, the reason behind it (`NO COMMAND DECK`, `TOO FEW CREW`)
+- The pilot's P names the shields it moves, each time, and nothing else: `GUNS FIRST · 5 SHIELDS OFF`, `SHIELDS FIRST · 5 SHIELDS ON`. When none moves, its own answer; only while pods pay for a seat `BOARDING, after the guns people sit at`
 - F1 at a gun: `A gun you sit at fires before point defence, pods and the pilot's guns. It takes the shields only on GUNS FIRST`
 
 ## Gun seat (gun_sight, volley_bar)
