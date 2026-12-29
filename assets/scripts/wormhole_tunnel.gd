@@ -39,12 +39,19 @@ var _fall := 0.0
 var _t := 0.0
 var _echoes: Array = []           # Node3D copies of the ship's look
 var _hidden: Array = []           # [node, was_visible]
+var _old_pic: ImageTexture = null
+var _veil: TextureRect = null     # the departure view, fading over the whole view
+var _veil_t := 0.0
+var _was_at := Vector3.INF
+var _open := 1.0                  # how far the mouths stand open (see hide_while_inside)
 var _span := 20.0                 # m: the ship's length
 var _sources: Array = []          # [{meshes: Array, size: float}]
 var _passers: Array = []          # [{root, src, d, x, y, spin: Vector3, size}]
 var _rng := RandomNumberGenerator.new()
 var _old_t := -1.0                # time of the departure snapshot
+const MOUTH_SHUT := 0.5           # s a mouth takes to close round you, and to open again
 const SWAP_BLEND := 0.6           # s both skies show after the swap
+const LEAP := 1000.0              # m in one frame: that was the swap
 
 
 func _ready() -> void:
@@ -164,7 +171,8 @@ func echo_scenery(nodes: Array) -> void:
 				_sources.append({"node": n, "meshes": ms})
 
 
-## Nodes on the path (the wormhole mouths): hidden while space is folded.
+## Nodes on the path (the wormhole mouths): they close softly round you as
+## space folds and stay hidden inside.
 func hide_while_inside(nodes: Array) -> void:
 	for n in nodes:
 		if n is Node3D and is_instance_valid(n):
@@ -185,7 +193,8 @@ func before_swap() -> void:
 	var img := cam.get_viewport().get_texture().get_image()
 	if img == null or img.is_empty():
 		return
-	_mat.set_shader_parameter("old_tex", ImageTexture.create_from_image(img))
+	_old_pic = ImageTexture.create_from_image(img)
+	_mat.set_shader_parameter("old_tex", _old_pic)
 	_old_t = _t
 
 
@@ -231,16 +240,43 @@ func _process(delta: float) -> void:
 		# at 0.5), then let it go over SWAP_BLEND.
 		om = 1.0 - smoothstep(0.0, SWAP_BLEND, since - (0.0 if p >= 0.5 else 1e9))
 	_mat.set_shader_parameter("old_mix", om * fold)
+	_blend_places(delta)
 	if _echoes.is_empty() and ship != null and is_instance_valid(ship) and Engine.get_process_frames() % 10 == 0:
 		set_ship(ship)
 	var grow := smoothstep(0.2, 0.7, fold)
 	_place_echoes(cam, grow)
 	_fly_passers(cam, delta, grow)
+	_open = move_toward(_open, 1.0 if fold < 0.1 else 0.0, delta / MOUTH_SHUT)
 	for h in _hidden:
 		if is_instance_valid(h[0]):
-			(h[0] as Node3D).visible = bool(h[1]) and fold < 0.5
+			(h[0] as Node3D).visible = bool(h[1]) and _open > 0.0
+			PhenomenaArt.wormhole_open(h[0], _open)
 	if p >= 1.0:
 		queue_free()
+
+
+## Dust and clouds are drawn over the fold, so inside them the blend of the two
+## skies never showed and the swap was a cut of the whole view (49 % of it in one
+## frame). The departure view fades over everything instead.
+func _blend_places(delta: float) -> void:
+	if ship != null and is_instance_valid(ship):
+		var at := ship.global_position
+		if _was_at != Vector3.INF and at.distance_to(_was_at) > LEAP and _old_pic != null and _veil == null:
+			_veil = TextureRect.new()
+			_veil.texture = _old_pic
+			_veil.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			_veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			add_child(_veil)
+			_veil_t = 0.0
+		_was_at = at
+	if _veil == null or not is_instance_valid(_veil):
+		return
+	PhenomenaArt.place_over_view(_veil, self)
+	_veil.modulate.a = 1.0 - smoothstep(0.0, 1.0, _veil_t / SWAP_BLEND)
+	_veil_t += delta
+	if _veil_t > SWAP_BLEND:
+		_veil.queue_free()
+		_old_pic = null
 
 
 func _ship_dist(cam: Camera3D) -> float:
@@ -303,7 +339,14 @@ func _fly_passers(cam: Camera3D, delta: float, grow: float) -> void:
 		var src: Dictionary = _sources[_rng.randi() % _sources.size()]
 		if not is_instance_valid(src.node):
 			return
+		# A mouth that closed round you still drifts past as an open one.
+		PhenomenaArt.wormhole_open(src.node, 1.0)
 		var r: Array = _copy_look(src.node, src.meshes.filter(func(m): return is_instance_valid(m)))
+		if src.node.has_meta("mouth"):
+			for m: MeshInstance3D in (r[0] as Node3D).find_children("*", "MeshInstance3D", true, false):
+				if m.material_override:
+					m.material_override = m.material_override.duplicate()
+			PhenomenaArt.wormhole_open(src.node, _open if _hidden.any(func(h): return h[0] == src.node) else 1.0)
 		var root: Node3D = r[0]
 		var side := 1.0 if _rng.randf() < 0.5 else -1.0
 		var size_m := _span * _rng.randf_range(1.0, 3.5)
@@ -328,6 +371,9 @@ func _fly_passers(cam: Camera3D, delta: float, grow: float) -> void:
 
 
 func _exit_tree() -> void:
+	if _veil != null and is_instance_valid(_veil):
+		_veil.queue_free()
 	for h in _hidden:
 		if is_instance_valid(h[0]):
+			PhenomenaArt.wormhole_open(h[0], 1.0)
 			(h[0] as Node3D).visible = bool(h[1])

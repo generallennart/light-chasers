@@ -1874,7 +1874,20 @@ static func wormhole(r := 160.0) -> Node3D:
 	dark.material_override = dm
 	dark.scale = Vector3.ONE * r * 0.45
 	n.add_child(dark)
+	n.set_meta("mouth", [m, dark, r * 0.45])
 	return n
+
+
+## How far a mouth stands open, 0..1: its dark throat shrinks to nothing
+## while the bright rim thins out, so no frame jumps (it can fill half the
+## view when you fly in; at most 3 % of the view may jump in a frame).
+static func wormhole_open(mouth: Node3D, k: float) -> void:
+	if not mouth.has_meta("mouth"):
+		return
+	var parts: Array = mouth.get_meta("mouth")
+	(parts[0] as ShaderMaterial).set_shader_parameter("density", 0.85 * k)
+	# By area, not by width: the same bit of the view changes every frame.
+	(parts[1] as Node3D).scale = Vector3.ONE * maxf(float(parts[2]) * sqrt(k), 0.01)
 
 
 ## One-shot effects sent by the host (Phenomena._fx).
