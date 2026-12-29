@@ -2659,6 +2659,8 @@ func _sys_lines(g: Dictionary) -> Array:
 			out.append([ww, OK if ww.contains("READY") else WARN])
 	if g.has("bay") and g.gone < n:
 		out.append_array(_bay_lines(g))
+	if g.key == "helm" and _ship.cp_needed() > 0 and _ship.team == controller.my().get("team", -1):
+		out.append(["Short of crew: %s (the pilot's P changes it)" % StaysOn.name_of(_ship), PALE])
 	if g.state <= 1 and g.off == 0:
 		if g.has("bay") and (g.word != "" or g.pips.all(func(p): return p >= 0.6)):
 			return out
