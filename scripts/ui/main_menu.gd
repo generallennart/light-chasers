@@ -28,6 +28,9 @@ var _host_rows: Array = []    # options the host decides: hidden while a network
 
 
 func _ready() -> void:
+	if FirstStart.needed():   # no menu yet: it comes when the game is prepared
+		FirstStart.begin(get_tree())
+		return
 	# Back from a builder test flight: the menu's own mode returns.
 	if Net.settings.has("mode_before_test"):
 		Net.settings.mode = Net.settings["mode_before_test"]
@@ -54,8 +57,6 @@ func _ready() -> void:
 		show_notice(Net.last_fail)
 		Net.last_fail = ""
 	_handle_command_line()
-	if FirstStart.needed():
-		FirstStart.begin.call_deferred()
 	if not GalaxiesPanel.flown.is_empty():   # back from FLY HERE: the editor as you left it
 		_open_galaxies()
 

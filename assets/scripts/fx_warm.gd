@@ -46,7 +46,9 @@ func _ready() -> void:
 		if n is Node3D and n.visible and not n in _brief:
 			n.visible = false
 			_todo.append(n)
-	_whole = maxi(_todo.size() * 2 + _in_fog.size(), 1)
+	for n in _todo:
+		_whole += 2 * _weight(n)
+	_whole += _in_fog.size() * SLOW
 
 
 ## The next free spot in a small grid across the view (local space).
@@ -73,6 +75,7 @@ func _build() -> void:
 		mi.position = _slot()
 		mi.extra_cull_margin = 16384.0
 		add_child(mi)
+	_slow = get_children()
 	var before := get_child_count()
 	# 2. The effects themselves: they build their own materials (Standard
 	#    variants: additive, alpha, unshaded, billboards, particle meshes).
@@ -299,8 +302,8 @@ func _process(_d: float) -> void:
 		if is_instance_valid(_todo[_next]):
 			_todo[_next].visible = true
 			_shown.append(_todo[_next])
+			_drawn += SLOW if _way == 2 else _weight(_todo[_next])
 		_next += 1
-		_drawn += 1
 
 
 ## Three ways the same things are drawn: plain; with an omni light near (fireballs and
@@ -310,6 +313,7 @@ func _process(_d: float) -> void:
 func _next_way() -> bool:
 	_way += 1
 	_next = 0
+	_lot = 1   # the fog's first pieces are the dearest of all
 	if _way == 1:
 		var o := OmniLight3D.new()
 		o.name = "WarmOmni"
@@ -327,6 +331,15 @@ func _next_way() -> bool:
 ## How much is done, 0 to 1 (the loading screen's bar).
 func progress() -> float:
 	return clampf(float(_drawn) / _whole, 0.0, 1.0)
+
+
+## A piece with a shader of its own takes about ten times as long as a ship's part: the
+## bar counts it so, else it creeps and then leaps.
+const SLOW := 10
+var _slow := []
+
+func _weight(n: Node) -> int:
+	return SLOW if n in _slow else 1
 
 
 var _way := 0
