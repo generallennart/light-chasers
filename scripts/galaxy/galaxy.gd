@@ -1253,6 +1253,12 @@ func _process(delta: float) -> void:
 			af = AshFront.make(vs)
 			_roots[view_system].add_child(af)
 		af.update(self, phenomena.clock())
+	if vs.has("wake") and phenomena and DisplayServer.get_name() != "headless":
+		var wa := _roots[view_system].get_node_or_null("WakeArt") as WakeArt
+		if wa == null:
+			wa = WakeArt.make(vs)
+			_roots[view_system].add_child(wa)
+		wa.update(vs, phenomena.clock())
 	if RockRing.here(vs) and phenomena and DisplayServer.get_name() != "headless":
 		RockRingArt.show_in(_roots[view_system], vs, phenomena.clock())
 	if vs.get("turns", false) and _centre_nodes.has(view_system):

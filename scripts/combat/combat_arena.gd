@@ -5857,7 +5857,7 @@ func _step_projectiles(delta: float) -> void:
 			var c := Geometry3D.get_closest_point_to_segment(rk[0], from, to)
 			if c.distance_to(rk[0]) <= rk[1]:
 				if rk.size() > 2 and galaxy and galaxy.phenomena:
-					galaxy.phenomena.body_shot(rk, c, float(w.get("damage", 0.0)))
+					galaxy.phenomena.body_shot(rk, c, float(w.get("damage", 0.0)), int(p.owner))
 				_impact.rpc(c, IMPACT_ROCK, p.owner, p.team, p.seat, 0, -1, 0.0, false)
 				sim_rock_hits += 1
 				hit = true

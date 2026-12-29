@@ -94,6 +94,22 @@ static func reach(w: Dictionary, t: float) -> float:
 	return light * minf(smoothstep(0.0, OPEN, a), clampf((BURN - a) / CLOSE, 0.0, 1.0))
 
 
+## How hot it glows, 0 asleep .. 1 awake: it warms while it counts, never at once.
+static func heat(w: Dictionary, t: float) -> float:
+	var a := t - float(w.t0)
+	if a < -COUNT or a >= BURN:
+		return 0.0
+	if a < 0.0:
+		return 0.35 * smoothstep(-COUNT, 0.0, a)
+	return lerpf(0.35, 1.0, smoothstep(0.0, OPEN, a)) * clampf((BURN - a) / CLOSE, 0.0, 1.0)
+
+
+## Only a ship with a person aboard wakes one (vision, 29 Dec: bots not until people
+## have flown a match with it).
+static func may(arena: Node, ship: Node) -> bool:
+	return ship != null and (ship.has_meta("test_helm") or ship.has_meta("dev_helm") or not arena.people_on(ship).is_empty())
+
+
 static func in_hole(holes: Array, local: Vector3, t: float) -> bool:
 	for w in holes:
 		if float(w.t0) > ASLEEP and local.distance_to(w.at) < reach(w, t):
@@ -157,7 +173,7 @@ static func line(g: Node, ship: Node) -> String:
 	# The bet, before the first shot: what it gives, for how long, and its price.
 	for w in s.get("wake", []):
 		if sleeps(w, t) and local.distance_to(w.at) < BET_NEAR:
-			return "SLEEPING STAR · shots wake it: 5 min of light, ore is cut %s, every team here sees you" % times()
+			return "SLEEPING STAR · shots wake it: ore is cut %s for 5 min · every team in this system sees it, alone that is a risk" % times()
 	return ""
 
 

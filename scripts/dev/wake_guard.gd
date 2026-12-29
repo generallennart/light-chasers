@@ -22,7 +22,9 @@ func _ready() -> void:
 		get_tree().quit(1)
 		return
 	var s: Dictionary = list[0]
-	if "--wake-bet" in OS.get_cmdline_user_args():
+	if Array(OS.get_cmdline_user_args()).any(func(x): return str(x).begins_with("--wake-look=")):
+		await _look(s)
+	elif "--wake-bet" in OS.get_cmdline_user_args():
 		Engine.physics_ticks_per_second = 30
 		DT = 1.0 / 30.0
 		await _bet(s)
@@ -52,6 +54,12 @@ func _guard(s: Dictionary) -> void:
 	a.look_at(at)
 	await _hold([a, far, other], 1.5)
 	_check(g.sensor_range(a) == 400.0 and not far.ship_id in g.contacts[0], "asleep: sensors 400 m, a ship 9 km off unseen")
+	var metas: Array = [far.has_meta("dev_helm"), far.has_meta("test_helm")]
+	for m in ["dev_helm", "test_helm"]:
+		far.remove_meta(m)
+	for k in 30:
+		g.phenomena.body_shot([at, WakeStar.R, "body", "sleeper", int(s.id), {"wake": 0}], at, 50.0, far.ship_id)
+	_check(float(w.hurt) == 0.0 and float(w.t0) <= WakeStar.ASLEEP, "a bot's 1500 damage leaves it asleep (metas before: %s)" % [metas])
 	var t := 0.0
 	var volley := 0
 	while float(w.t0) <= WakeStar.ASLEEP and t < 40.0:
@@ -354,3 +362,91 @@ func _ship(s: Dictionary, local: Vector3, team: int, design: String) -> Node:
 	var me: Node = rules.arena.ships[id]
 	g.place(me, s.id, s.offset + local)
 	return me
+
+
+## --wake-look=DIR (needs a screen, no --spectate, --fixed-fps 20): the same view asleep
+## and awake, a picture and the time of a frame each. env STAR, SPOTS=in,rim,fog,gate.
+func _look(s: Dictionary) -> void:
+	var dir := ""
+	for x in OS.get_cmdline_user_args():
+		if x.begins_with("--wake-look="):
+			dir = x.trim_prefix("--wake-look=")
+	DirAccess.make_dir_recursive_absolute(dir)
+	var ph: Node = g.phenomena
+	var me: Node = rules.arena.ships.get(rules.arena.crew.get(multiplayer.get_unique_id(), {}).get("ship", 0))
+	var i := int(OS.get_environment("STAR"))
+	var w: Dictionary = s.wake[i]
+	var gate: Vector3 = s.jumps.values()[0]
+	for q: Vector3 in s.jumps.values():
+		if q.distance_to(w.at) < gate.distance_to(w.at):
+			gate = q
+	g.place(me, int(s.id), s.offset + w.at + Vector3.UP * 3000.0)
+	var out: Vector3 = (gate - w.at).normalized()
+	var spots := {
+		"near": [w.at + out.rotated(Vector3.UP, PI * 0.5) * 420.0, w.at],
+		"mid": [w.at + out.rotated(Vector3.UP, PI * 0.5) * 750.0, w.at],
+		"far": [w.at + out.rotated(Vector3.UP, PI * 0.5) * 5000.0, w.at],
+		"in": [w.at + out * 3000.0 + Vector3.UP * 500.0, w.at],
+		"rim": [w.at + out * WakeStar.light * 0.8 + Vector3.UP * 500.0, w.at - out * 20000.0],
+		"out": [w.at + out * WakeStar.light * 0.6 + Vector3.UP * 500.0, w.at + out * 40000.0],
+		"gate": [gate * 0.985 + Vector3.UP * 200.0, w.at],
+		"high": [w.at + out * 10000.0 + Vector3.UP * 70000.0, w.at]}
+	var want := OS.get_environment("SPOTS")
+	if OS.get_environment("FLASH") != "":   # how much brighter or darker the whole picture gets from one frame to the next (--fixed-fps 30)
+		var at: Array = spots[OS.get_environment("FLASH")]
+		w["t0"] = ph.clock() + 3.0
+		w["told"] = w.t0
+		var was := -1.0
+		var most := 0.0
+		var worst := 0.0
+		var lo := 1.0
+		var hi := 0.0
+		while ph.clock() < float(w.t0) + 7.0:
+			me.global_position = s.offset + at[0]
+			me.velocity = Vector3.ZERO
+			me.look_at(s.offset + at[1], Vector3.UP)
+			await RenderingServer.frame_post_draw
+			var img := get_viewport().get_texture().get_image()
+			img.resize(16, 9, Image.INTERPOLATE_TRILINEAR)
+			var lum := 0.0
+			for x in 16:
+				for y in 9:
+					lum += img.get_pixel(x, y).get_luminance() / 144.0
+			lo = minf(lo, lum)
+			hi = maxf(hi, lum)
+			if was >= 0.0 and ph.clock() > float(w.t0) - 2.5 and absf(lum - was) > most:
+				most = absf(lum - was)
+				worst = ph.clock() - float(w.t0)
+			was = lum
+		print("WAKE LOOK FLASH %s: the picture changes by %.2f %% of full white a frame at most, %.1f s after the flare; from %.2f to %.2f" % [OS.get_environment("FLASH"), most * 100.0, worst, lo, hi])
+		return
+	if want == "map":
+		w["t0"] = ph.clock() - 30.0
+		s.wake[1]["t0"] = ph.clock() + 7.0
+		for k in 40:
+			rules._hud.map_mode = 1
+			await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png("%s/map.png" % dir)
+		return
+	for name_ in spots:
+		if want != "" and not name_ in want.split(","):
+			continue
+		var took := {false: [], true: []}
+		for turn in 2:
+			for awake: bool in [false, true]:
+				w["t0"] = ph.clock() - 30.0 if awake else WakeStar.ASLEEP
+				w["told"] = w.t0
+				for k in 46 + 5:
+					me.global_position = s.offset + spots[name_][0]
+					me.velocity = Vector3.ZERO
+					me.look_at(s.offset + spots[name_][1], Vector3.UP)
+					me.hp = me.max_hp.duplicate()
+					var t := Time.get_ticks_usec()
+					await RenderingServer.frame_post_draw
+					if k >= 46:
+						took[awake].append((Time.get_ticks_usec() - t) / 1000.0)
+				if turn == 0:
+					get_viewport().get_texture().get_image().save_png("%s/%s_%s.png" % [dir, name_, "awake" if awake else "asleep"])
+		for a: bool in took:
+			took[a].sort()
+		print("WAKE LOOK %s %s: asleep %d ms, awake %d ms" % [["low", "medium", "high"][Quality.level], name_, roundi(took[false][5]), roundi(took[true][5])])

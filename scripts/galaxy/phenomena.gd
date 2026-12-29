@@ -2079,8 +2079,8 @@ func body_impact(ship: Node, b: Array, into: float) -> void:
 
 
 ## A shot hit a body. Antimatter knots go off.
-func body_shot(b: Array, at: Vector3, damage := 0.0) -> void:
-	if b[3] == "sleeper":
+func body_shot(b: Array, at: Vector3, damage := 0.0, by := 0) -> void:
+	if b[3] == "sleeper" and WakeStar.may(arena, arena.ships.get(by)):
 		WakeStar.hit(self, b[4], b[5].wake, damage)
 	if b[3] != "antimatter":
 		return
