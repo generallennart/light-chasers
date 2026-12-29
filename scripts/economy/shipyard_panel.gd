@@ -591,7 +591,8 @@ func _draw_base(r: Rect2, me: Dictionary) -> void:
 	var have: Dictionary = econ().team_refined(b.team)
 	for what: String in Roof.ADDITIONS:
 		var a: Dictionary = Roof.ADDITIONS[what]
-		var row := Rect2(x, y, r.end.x - x, 58)
+		var says: PackedStringArray = str(a.line).split("\n")
+		var row := Rect2(x, y, r.end.x - x, 41 + 17 * says.size())
 		if row.has_point(get_local_mouse_position()):
 			over = what
 		draw_rect(row, Color(1, 1, 1, 0.09 if over == what else 0.04))
@@ -599,7 +600,8 @@ func _draw_base(r: Rect2, me: Dictionary) -> void:
 			draw_rect(Rect2(row.position, Vector2(4, row.size.y)), ACCENT)
 		_t(row.position + Vector2(14, 24), a.name, TEXT, 16)
 		var full: bool = what == "storage" and Storage.current.room_for(b, "ferrite") < 1.0
-		_t(row.position + Vector2(14, 45), a.line + (". Your store is full." if full else ""), TEXT if full else DIM, 13)   # why now, as a fact
+		for k in says.size():
+			_t(row.position + Vector2(14, 45 + 17 * k), says[k] + (". Your store is full." if full and k == says.size() - 1 else ""), TEXT if full else DIM, 13)   # why now, as a fact
 		var cost := FieldPost.cost_of(float(a.price))
 		var cx := row.end.x - 236.0
 		for m in cost:
@@ -622,7 +624,7 @@ func _draw_base(r: Rect2, me: Dictionary) -> void:
 			draw_rect(button, Color(LINE, 0.4), false, 1.0)
 			var ww := _font.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
 			_t(button.position + Vector2((button.size.x - ww) * 0.5, 22), word, DIM, 13)
-		y += 64.0
+		y += row.size.y + 6.0
 	var waits: bool = not todo.is_empty() and EconDefs.value_of(have) < 20.0
 	_t(Vector2(x, y + 16), "It waits for materials." if waits else "Paid from your base's storage as it grows.", WARN if waits else DIM, 13)
 	_draw_roof(plan, b, mine, over)
