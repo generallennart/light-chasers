@@ -2404,6 +2404,14 @@ func _aim_lines(i: int, s: Node, font: Font) -> void:
 		var dir := (want - m).normalized()
 		if seat == "helm":
 			dir = Gunnery.fire_dir(mine, g, dir)   # pilot guns fire along their mount
+		if mine.target_id == s.ship_id and not (mine.target_module >= 0 and mine.target_module < s.cells.size()):
+			# No part marked: the shot is pulled to the part you point at, so
+			# the line ends on that one.
+			var part: int = mine.pointed_part(s, m, dir, Clarity.speed(Gunnery.weapon_of(mine, g)))
+			if part >= 0:
+				var to_part: Vector3 = (s.global_transform * s.cell_pos(part) - m).normalized()
+				if dir.angle_to(to_part) <= (Defs.HELM_AIM_ASSIST if seat == "helm" else Defs.AIM_ASSIST):
+					dir = to_part
 		# The weapons thread's prediction: arc, own parts in the way, shields,
 		# rocks, allies; the straight line at the gun's full range.
 		var ph: Dictionary = ShipSystems.predict_hit(mine, g, dir)
