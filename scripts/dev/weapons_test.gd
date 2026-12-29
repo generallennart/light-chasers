@@ -1672,6 +1672,8 @@ func _sun_sit() -> void:
 
 ## Stands in for the arena: only rocks where the test puts them.
 class RockField extends Node:
+	var find_bodies: Array = []
+	var rock_info: Array = []
 	var ships := {}
 	var person := false
 	func same_system(_a: Node, _b: Node) -> bool:
