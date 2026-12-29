@@ -511,9 +511,21 @@ func _solve_medbay() -> void:
 	var i := _medbay()
 	await _break_way(Interior.nearest_walkable(them(), Vector3i(them().cells[i])))
 	await walk_to(them(), i)
-	key(Keybinds.key("fix"), true)
-	await until(func(): return _medbay_broken() or not _aboard(), 20.0)
-	key(Keybinds.key("fix"), false)
+	# R works on the machine you stand nearest to and face, one job a press:
+	# step up until the row names the medbay, and press again if it named another.
+	for tries in 4:
+		await wait(0.3)
+		if _medbay_broken() or not _aboard():
+			return
+		var at: Vector3 = Interior.near_cell_point(them(), i, my_local()) - (my_local() as Vector3)
+		ctl()._walk_yaw = atan2(-at.x, -at.z)
+		key(KEY_W, true)
+		await until(func(): return not _aboard() or ctl().fix_now == ["part", i], 1.0)
+		key(KEY_W, false)
+		key(Keybinds.key("fix"), true)
+		await wait(0.2)   # until then "done" is still the last press's
+		await until(func(): return _medbay_broken() or not _aboard() or ctl()._fix_mem.done, 12.0)
+		key(Keybinds.key("fix"), false)
 
 
 func end_faults() -> PackedStringArray:

@@ -105,7 +105,7 @@ static func use(arena: Node, peer: int, s: Node, tile: Vector3i) -> void:
 			if d[side[0]] == s.ship_id and Vector3i(d[side[1]]) == tile and arena.ships.has(d[side[2]]):
 				var other: Node = arena.ships[d[side[2]]]
 				if other.sealed.has(Vector3i(d[side[3]])):
-					arena._tile_notice_to(peer, "CRYSTAL WALL", "nobody gets in for %d s" % ceili(other.seal_left.get(other.sealed[Vector3i(d[side[3]])], 0.0)))
+					arena.refuse_peer(peer, "CRYSTAL WALL", "nobody gets in for %d s" % ceili(other.seal_left.get(other.sealed[Vector3i(d[side[3]])], 0.0)))
 					return
 				arena._put_on_foot(peer, other.ship_id, Interior.tile_center(Vector3i(d[side[3]])))
 				if other.team != s.team:
@@ -122,7 +122,7 @@ static func use(arena: Node, peer: int, s: Node, tile: Vector3i) -> void:
 	if is_teleporter(s.types[i]):
 		var why := teleport_block(s, i, t)
 		if why != "":
-			arena._tile_notice_to(peer, "TELEPORTER", why)
+			arena.refuse_peer(peer, "TELEPORTER", why)
 			return
 		if s.store_max[i] > 0.0:
 			s.store[i] -= 1.0
@@ -180,14 +180,14 @@ static func spot_line(arena: Node, s: Node, tile: Vector3i, team: int) -> String
 static func _fire_spike(arena: Node, peer: int, s: Node, i: int, t) -> void:
 	var sp: Dictionary = Defs.MODULES[s.types[i]].spike
 	if arena._time < s.get_meta("spike_ready_at", 0.0):
-		arena._tile_notice_to(peer, "DOCKING SPIKE", "Reloading the spike")
+		arena.refuse_peer(peer, "DOCKING SPIKE", "Reloading the spike", arena.EMPTY)
 		return
 	for d in arena.docks:
 		if d.a == s.ship_id or d.b == s.ship_id:
 			return
 	var why := spike_block(arena, s, i, t)
 	if why != "":
-		arena._tile_notice_to(peer, "DOCKING SPIKE", why)
+		arena.refuse_peer(peer, "DOCKING SPIKE", why)
 		return
 	var origin: Vector3 = s.global_transform * s.cell_pos(i)
 	var to_t: Vector3 = t.global_position - origin
@@ -230,10 +230,10 @@ static func _fire_spike(arena: Node, peer: int, s: Node, i: int, t) -> void:
 static func _arm_seeder(arena: Node, peer: int, s: Node, i: int) -> void:
 	var g = arena.get("galaxy")
 	if g == null or g.get("phenomena") == null:
-		arena._tile_notice_to(peer, "STRANGE SEED", "Only works in a galaxy: there is no system here to seed")
+		arena.refuse_peer(peer, "STRANGE SEED", "Only works in a galaxy: there is no system here to seed")
 		return
 	if FabGear.seedless(s, i):
-		arena._tile_notice_to(peer, "SEEDER EMPTY", "Needs a Strange seed: a fabricator makes one from 6 Strange matter")
+		arena.refuse_peer(peer, "SEEDER EMPTY", "Needs a Strange seed: a fabricator makes one from 6 Strange matter", arena.EMPTY)
 		return
 	if s.seed_part == i:
 		_seed_off(s)

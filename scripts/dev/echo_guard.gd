@@ -71,7 +71,7 @@ func _check(ok: bool, what: String) -> void:
 
 func _hold(g: Node, s: Dictionary, ships: Dictionary, secs: float) -> void:
 	for i in int(secs * 60.0):
-		for x in ships:
+		for x in ships.keys():
 			x.velocity = Vector3.ZERO
 			x.global_position = s.offset + ships[x]
 		await get_tree().physics_frame

@@ -5,6 +5,7 @@ extends Control
 ## tutorial menu (F10). Colours from the clarity palette (deutan/protan safe):
 ## sky blue = you/done, pale = the thing to look at, white text.
 
+const EconHud := preload("res://scripts/economy/econ_hud.gd")
 const C_PANEL := Color(0.05, 0.07, 0.12, 0.88)
 const C_EDGE := Color("8ccbff")
 const C_DONE := Color("8ccbff")
@@ -214,18 +215,32 @@ func set_chapter(i: int, title: String, steps: int) -> void:
 	_steps = maxi(1, steps)
 
 
+## [the count at the card's head, its words] for step `i`. Where goals are
+## numbered ("#n" in their words), head and words both count goals; the start
+## and the end are none (vision, 29 Dec: "8" in the words, "9 / 10" at the head).
+static func with_count(steps: Array, i: int, total: int) -> Array:
+	var words := str(steps[i].get("text", "")) if i < steps.size() else ""
+	var goals := range(steps.size()).filter(func(k): return "#n" in str(steps[k].get("text", "")))
+	if goals.is_empty():
+		return ["%d / %d" % [i + 1, total], words]
+	var n := goals.find(i) + 1
+	return ["%d / %d" % [n, goals.size()] if n > 0 else "", words.replace("#n", str(n))]
+
+
 func show_step(i: int, st: Dictionary) -> void:
 	_index = i
 	_progress = -1.0
 	_done_flash = 0.0
 	# A label may be a function: the light can lead you by stages.
+	_spot = 0
 	_label_now = st.label if st.get("label") is Callable else Callable()
 	_label = str(_label_now.call()) if _label_now.is_valid() else str(st.get("label", ""))
 	_ring_marker = str(st.get("marker_style", "ring")) == "ring"
 	_hint_text = _plain(str(st.get("hint", "")))
 	_hint.visible = false
 	_hint.text = _hint_text
-	_count.text = "%d / %d" % [i + 1, _steps]
+	var said := with_count(tut.steps if tut else [], i, _steps)
+	_count.text = said[0]
 	var is_card: bool = st.get("card", false)
 	_why.visible = is_card
 	_card.visible = not is_card
@@ -235,7 +250,7 @@ func show_step(i: int, st: Dictionary) -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		_why_btn.grab_focus.call_deferred()
 	else:
-		_fill_line(str(st.text))
+		_fill_line(said[1])
 		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and not _menu.visible:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	_ring.visible = st.has("progress")
@@ -286,7 +301,10 @@ func show_drill_done(c: Dictionary) -> void:
 	_done_text.text = _plain(GlanceSheet.done_words(c))
 	_done_builder.visible = false
 	_done_again.visible = true
-	_done_next.grab_focus.call_deferred()
+	# FIRST MATCH ends with the match: nothing is left to play on in.
+	var over: bool = tut.arena.match_rules != null and tut.arena.match_rules.winner != -2
+	_done_next.visible = not over
+	(_done_again if over else _done_next).grab_focus.call_deferred()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 
@@ -339,7 +357,7 @@ static func cap_text(k: String) -> String:
 
 
 func _plain(t: String) -> String:
-	var out := GlanceSheet.when_built(t).replace("**", "")
+	var out := GlanceSheet.keep_units(GlanceSheet.when_built(t)).replace("**", "")
 	for k in CAPS:
 		out = out.replace("{%s}" % k, CAPS[k])
 	var re := RegEx.create_from_string("\\{([^}]+)\\}")
@@ -349,10 +367,10 @@ func _plain(t: String) -> String:
 
 
 func _fill_line(t: String) -> void:
-	t = GlanceSheet.when_built(t)
+	t = GlanceSheet.keep_units(GlanceSheet.when_built(t))
 	for c in _line.get_children():
 		c.queue_free()
-	var re := RegEx.create_from_string("\\{[^}]+\\}|\\*\\*[^*]+\\*\\*|[^\\s{*]+")
+	var re := RegEx.create_from_string("\\{[^}]+\\}|\\*\\*[^*]+\\*\\*|[^ \\t\\n{*]+")
 	for m in re.search_all(t):
 		var tok: String = m.get_string()
 		var last: Node = _line.get_child(_line.get_child_count() - 1) if _line.get_child_count() > 0 else null
@@ -422,16 +440,20 @@ func _process(delta: float) -> void:
 		var hide: bool = not tut.free_play and not tut.step().get("outside", false)
 		ctl._window.modulate.a = 0.0 if hide and not PodSight.on else 1.0
 	_done_flash = maxf(0.0, _done_flash - delta * 1.2)
+	if _why.visible:
+		Clarity.add_block(_why.get_global_rect())   # names in the world keep off the start card
 	var vp := get_viewport_rect().size
 	# The card sits in the free band at the top: right of the sensor globe,
 	# left of the target window (when one is open top right).
 	var left := 330.0
 	var right := vp.x - 12.0
+	var under := SIDE_TOP   # the side column begins under every window there
 	if ctl and ctl._split_on():
 		right = minf(right, ctl._split.half_rect(0).end.x - 12.0)
 		var r1: Rect2 = ctl._split.half_rect(1)
 		if r1.size.x > 0.0 and r1.position.y < 220.0 and r1.position.x > left:
 			right = minf(right, r1.position.x - 12.0)
+			under = maxf(under, r1.end.y + 10.0)
 	# The gun seat's target window (top right) stays readable too (QA r11:
 	# the Gunnery card covered its title).
 	var tp = ctl.get("_target_view") if ctl else null
@@ -439,15 +461,18 @@ func _process(delta: float) -> void:
 		var tr: Rect2 = (tp as Control).get_global_rect()
 		if tr.position.y < 220.0 and tr.position.x > left:
 			right = minf(right, tr.position.x - 12.0)
+			under = maxf(under, tr.end.y + 10.0)
 	# The pod's sight on foot: a lesson speaks of the very words on it.
 	var pw = ctl.get("_window") if ctl else null
 	if pw and is_instance_valid(pw) and (pw as Control).is_visible_in_tree():
 		var pr: Rect2 = (pw as Control).get_global_rect()
 		if pr.position.y < 260.0 and pr.position.x > left:
 			right = minf(right, pr.position.x - 12.0)
+			under = maxf(under, pr.end.y + 10.0)
 	# The galaxy status column (top right while walking) stays readable.
 	if Clarity.under_globe_x > vp.x * 0.5 and Clarity.under_globe < 300.0:
 		right = minf(right, Clarity.under_globe_x - 16.0)
+		under = maxf(under, Clarity.under_globe + 10.0)
 	# The SUPPLY panel beside the globe stays readable: the card starts right of it.
 	if ctl and ctl.get("supply_bars") and ctl.supply_bars.visible and ctl.supply_bars.position.y < 220.0:
 		left = maxf(left, ctl.supply_bars.position.x + ctl.supply_bars.size.x + 12.0)
@@ -482,12 +507,20 @@ func _process(delta: float) -> void:
 		_card.scale = Vector2(k, k)
 	else:
 		_card.scale = Vector2.ONE
+	_to_side(vp, under)
+	var hs := 13 if _side else 15   # the lesson's name and the count keep to the narrow column
+	var hint := roundi(_side_hint / _side_k) if _side or _flat else HINT_FS
+	if _hint.get_theme_font_size("font_size") != hint:
+		_hint.add_theme_font_size_override("font_size", hint)
+	if _header.get_theme_font_size("font_size") != hs:
+		_header.add_theme_font_size_override("font_size", hs)
+		_count.add_theme_font_size_override("font_size", hs)
 	# Clarity keeps its own HUD clear of the card.
 	if _card.visible:
 		Clarity.top_card = _card.get_global_rect()
 		Clarity.top_card_frame = Engine.get_process_frames()
 	# The game's own notices (pings, scouting, lock lost) go under the card.
-	if ctl and ctl.get("_notice") and _card.visible:
+	if ctl and ctl.get("_notice") and _card.visible and not _side:
 		ctl._notice.offset_top = maxf(ctl._notice.offset_top, _card.position.y + _card.size.y + 10.0)
 	_why.reset_size()
 	_why.position = (vp - _why.size) * 0.5 - Vector2(0, 60)
@@ -501,6 +534,106 @@ func _process(delta: float) -> void:
 	_marker.queue_redraw()
 	if _done_flash > 0.0:
 		_bar.queue_redraw()
+
+
+const SIDE_TOP := 160.0   # under the band where the game's own notices stand
+const SIDE_W := 388.0
+var _side := false        # the card stands in the right column
+var _side_y := 0.0
+var _side_k := 1.0
+var _side_over := 0
+const HINT_FS := 18
+const HINT_MIN := 14
+var _side_hint := HINT_FS   # the hint's letters on the screen, whatever the card's scale
+var _side_step := ""
+
+## What a card never covers (vision, 29 Dec): the INCOMING line, the place kept
+## for it in a fight, and the ring where you aim.
+static func never_covered() -> Array[Rect2]:
+	var out: Array[Rect2] = [Clarity.incoming_now, Clarity.incoming_keep]
+	if Engine.get_process_frames() - Clarity.stick_ring_frame <= 2:
+		out.append(Clarity.stick_ring)
+	return out.filter(func(b: Rect2) -> bool: return b.has_area())
+
+
+static func covers(card: Rect2, keep: Array[Rect2]) -> bool:
+	return keep.any(func(b: Rect2) -> bool: return b.intersects(card))
+
+
+## The right column's rect for a card `h` high at scale `k`, right of all `keep`.
+## Empty when the column is too short or narrow for any card.
+static func side_rect(vp: Vector2, y: float, h: float, k: float, keep: Array[Rect2]) -> Rect2:
+	var x := vp.x - 12.0 - SIDE_W
+	for b in keep:
+		if b.end.x < vp.x * 0.75:
+			x = maxf(x, b.end.x + 8.0)
+	var w := vp.x - 12.0 - x
+	return Rect2() if w < 320.0 or vp.y - SIDE_FLOOR - y < 150.0 else Rect2(x, y, w, h * k)
+
+
+const SIDE_FLOOR := 84.0   # the row of keys at the bottom
+
+## At the top a tall card reaches down over INCOMING and the aim ring. Then it
+## goes to the right column, under the target window, and stays there as long as
+## the step or the fight lasts, so it does not hop.
+func _to_side(vp: Vector2, under: float) -> void:
+	var keep := never_covered()
+	var step := "%s/%s/%d" % [_header.text, _count.text, _index]
+	if step != _side_step:
+		_side_step = step
+		_side_k = 1.0
+		_side_hint = HINT_FS
+		_side = _side and Clarity.incoming_keep.has_area()
+		_flat = _flat and Clarity.incoming_keep.has_area()
+	if not _side and not _flat:
+		_side_y = 0.0
+		_side_k = 1.0
+		if not _card.visible or not covers(_card.get_global_rect(), keep):
+			_toast.visible = true
+			return
+		_side = true
+	_side_y = maxf(_side_y, under)   # a lock that comes and goes does not move it
+	var hgt := _card.get_combined_minimum_size().y
+	var room := vp.y - SIDE_FLOOR - _side_y
+	var r := side_rect(vp, _side_y, hgt, _side_k, keep)
+	if not r.has_area():
+		# A gunner's window fills the right half: the card stays at the top, flat
+		# enough to end above them.
+		_side = false
+		_flat = true
+		var x := _card.position.x   # as wide as there is room beside the globe
+		var globe = tut.arena.controller.get("_globe") if tut and tut.arena and tut.arena.controller else null
+		if globe and (globe as Control).is_visible_in_tree():
+			x = minf(x, (globe as Control).get_global_rect().end.x + 10.0)
+		r = Rect2(x, _card.position.y, _card.position.x + _card.size.x - x, 0)
+		room = flat_room(r, keep)
+	else:
+		_flat = false
+	_toast.visible = not _flat
+	# Smaller letters also need fewer lines, hence the root. The new height is
+	# known only some pictures later, and a hint that comes up is at first counted
+	# far too tall: only a height that lasts counts.
+	_side_over = _side_over + 1 if hgt * _side_k > room else 0
+	if _side_over > 4:
+		_side_over = 0
+		if _hint.visible and _side_hint > HINT_MIN:   # the hint first, the card's main words last (vision, 29 Dec)
+			_side_hint = HINT_MIN
+		else:
+			_side_k = clampf(_side_k * sqrt(room / (hgt * _side_k)) - 0.01, 0.72, 1.0)
+	_card.scale = Vector2(_side_k, _side_k)
+	_card.size = Vector2(r.size.x / _side_k, 0)
+	_card.position = r.position
+
+
+var _flat := false   # at the top, but no lower than INCOMING
+
+## How high a card at `at` may be before it meets one of `keep`.
+static func flat_room(at: Rect2, keep: Array[Rect2]) -> float:
+	var end := 1000.0
+	for b in keep:
+		if b.position.x < at.end.x and b.end.x > at.position.x:
+			end = minf(end, b.position.y - 6.0)
+	return maxf(end - at.position.y, 40.0)
 
 
 func _draw_ring() -> void:
@@ -557,7 +690,7 @@ func _draw_marker() -> void:
 	var s: Vector2 = rect.position + cam.unproject_position(p) * (view[2] as Vector2)
 	var margin := 60.0
 	var inner := rect.grow(-margin)
-	if _card.visible:
+	if _card.visible and not _side:
 		# Never hide the marker under the instruction card.
 		var top := _card.position.y + _card.size.y + 70.0
 		inner = Rect2(inner.position.x, maxf(inner.position.y, top), inner.size.x, inner.end.y - maxf(inner.position.y, top))
@@ -568,12 +701,16 @@ func _draw_marker() -> void:
 	if held.size != Vector2.ZERO:
 		_word_by(held)
 		return
-	var on_screen := not behind and inner.size.y > 0.0 and inner.has_point(s)
+	# The HUD's own goal mark stands on it, with ring, name and distance: only
+	# the triangle joins it, and no block pushes its words away. That sign is
+	# never under the card, so close under the card counts as in view too.
+	var goal_here := not behind and Engine.get_process_frames() - Clarity.goal_rect_frame <= 2 and goal_at(Clarity.goal_rect, s)
+	var on_screen := goal_here or not behind and inner.size.y > 0.0 and inner.has_point(s)
 	# A thing hidden behind a HUD window (the target window, top right) gets
 	# its ring just outside that window, with a pointer towards it.
 	var hidden_at := Vector2.INF
-	if on_screen:
-		for w in _hud_windows():
+	if on_screen and not goal_here:
+		for w in _hud_windows() + ([_card.get_global_rect()] if _side else []):
 			var wr := (w as Rect2).grow(8.0)
 			if wr.has_point(s):
 				hidden_at = s
@@ -588,7 +725,9 @@ func _draw_marker() -> void:
 			var dv := (hidden_at - s).normalized()
 			var b := s + dv * (r + 6.0)
 			_marker.draw_colored_polygon(PackedVector2Array([b + dv * 16.0, b + dv.orthogonal() * 9.0, b - dv.orthogonal() * 9.0]), C_LOOK)
-		if _ring_marker:
+		if goal_here:
+			r = 16.0
+		elif _ring_marker:
 			_marker.draw_arc(s, r + 2.0, 0, TAU, 40, Color(0, 0, 0, 0.6), 6.0, true)
 			_marker.draw_arc(s, r, 0, TAU, 40, C_LOOK, 3.5, true)
 		else:
@@ -596,6 +735,8 @@ func _draw_marker() -> void:
 		var tip := s + Vector2(0, -r - 8.0 - 6.0 * pulse)
 		# Ship labels from the HUD keep clear of the ring and its words.
 		var own := Rect2(s - Vector2(maxf(r, 70.0), r + 34.0), Vector2(maxf(r, 70.0) * 2.0, r * 2.0 + 90.0))
+		if goal_here:
+			own = Rect2(s - Vector2(70, r + 34.0), Vector2(140, 34))
 		Clarity.add_block(own)
 		var skip := own
 		# Triangle and word step clear of key rows and HUD blocks (clarity):
@@ -605,6 +746,11 @@ func _draw_marker() -> void:
 		# A name plate in its way: the triangle points up from below instead,
 		# its leader would cross the letters.
 		var plate_over := _plates_now().any(func(n: Array) -> bool: return (n[1] as Rect2).intersects(over))
+		# The news too, over the triangle's whole swing, or it would hop up and down.
+		var hands: Node = tut.arena.controller if tut and tut.arena else null
+		var news: Control = hands._notice if hands else null
+		if news and news.is_visible_in_tree() and news.get_global_rect().grow(3.0).intersects(Rect2(s + Vector2(-12, -r - 31.0), Vector2(24, 24))):
+			plate_over = true
 		var tri_lift := 0.0 if plate_over else _free_lift(over, skip)
 		if tri_lift > 0.0:
 			_marker.draw_line(tip, tip - Vector2(0, tri_lift), Color(0, 0, 0, 0.6), 4.0, true)
@@ -628,34 +774,15 @@ func _draw_marker() -> void:
 		# A step word ("KEEP THE NOSE ON IT") stays; the thing's own name does not.
 		var same_name := on_target and _label != "" and Clarity.target_text.to_lower().contains(_label.to_lower())
 		var named := _named_there(s)
-		if _label != "" and not same_name and not named:
-			var f := get_theme_default_font()
-			var tw := f.get_string_size(_label, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
-			var lp := s + Vector2(-tw * 0.5, r + 26.0)
-			var wr := Rect2(lp - Vector2(4, 18), Vector2(tw + 8, 24))
-			if _blocked(wr, skip):
-				# Below is taken: rise in steps while it stays under the ring,
-				# else stand above the triangle and keep rising from there.
-				var placed := false
-				for k in range(1, 3):
-					if not _blocked(Rect2(wr.position - Vector2(0, 8.0 * k), wr.size), skip):
-						lp.y -= 8.0 * k
-						placed = true
-						break
-				if not placed:
-					var base := Vector2(lp.x, tip.y - 22.0)
-					var up := _free_lift(Rect2(base - Vector2(4, 18), wr.size), skip)
-					lp = base - Vector2(0, maxf(up, 0.0))
-			_marker.draw_string_outline(f, lp, _label, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, 6, Color(0, 0, 0, 0.85))
-			_marker.draw_string(f, lp, _label, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, C_LOOK)
 		# Same number as TARGET and HOLDING: from your ship, not the camera.
 		var dist := Clarity.range_to(p, cam)
+		var lines: Array = []
+		if _label != "" and not same_name and not named:
+			lines.append([_label, 18, C_LOOK])
 		if dist > 60.0 and not on_target and not named:
-			var dt := Clarity.metres(dist)
-			var f2 := get_theme_default_font()
-			var dw := f2.get_string_size(dt, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
-			_marker.draw_string_outline(f2, s + Vector2(-dw * 0.5, r + 46.0), dt, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, 5, Color(0, 0, 0, 0.85))
-			_marker.draw_string(f2, s + Vector2(-dw * 0.5, r + 46.0), dt, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(1, 1, 1, 0.8))
+			lines.append([Clarity.metres(dist), 15, Color(1, 1, 1, 0.8)])
+		if not lines.is_empty():
+			_words(lines, s, r, tip, skip, _star_boxes(cam))
 		return
 	# Edge arrow.
 	var local := cam.global_basis.inverse() * (p - cam.global_position)
@@ -665,7 +792,7 @@ func _draw_marker() -> void:
 	dir = dir.normalized()
 	# Edge arrows live in the free part of the view (never under the card).
 	var free := rect.grow(-70.0)
-	if _card.visible:
+	if _card.visible and not _side:
 		var top2 := _card.position.y + _card.size.y + 40.0
 		if top2 > free.position.y:
 			free = Rect2(free.position.x, top2, free.size.x, maxf(40.0, free.end.y - top2))
@@ -688,16 +815,101 @@ func _draw_marker() -> void:
 	if _label != "" and not _named_there(at):
 		var f := get_theme_default_font()
 		var tw := f.get_string_size(_label, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x
-		var lp := at - dir * 40.0 - Vector2(tw * 0.5, -6)
-		# Keep the words off HUD panels (ship map, supply strip...): try beside
-		# the arrow, then above or below it.
-		for off in [Vector2.ZERO, Vector2(0, -34), Vector2(0, 34), Vector2(tw * 0.5 + 34.0, 0), Vector2(-tw * 0.5 - 34.0, 0)]:
-			var tr := Rect2(lp + off - Vector2(4, 18), Vector2(tw + 8, 24))
-			if not _blocked(tr, Rect2()) and rect.encloses(tr):
-				lp += off
-				break
-		_marker.draw_string_outline(f, lp, _label, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, 6, Color(0, 0, 0, 0.85))
-		_marker.draw_string(f, lp, _label, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, C_LOOK)
+		var size := Vector2(tw + 8, 24)
+		var arrow := Rect2(at - Vector2(18, 18), Vector2(36, 36))
+		var box := edge_words(at, dir, size)
+		# Keep the words off HUD panels (ship map, supply strip...) and off the
+		# arrow itself: behind it, else above, below or beside it.
+		var placed := false
+		for strict: bool in [true, false]:
+			for off: Vector2 in [Vector2.ZERO, Vector2(0, -34), Vector2(0, 34), Vector2(size.x * 0.5 + 34.0, 0), Vector2(-size.x * 0.5 - 34.0, 0),
+					Vector2(size.x * 0.5 + 72.0, 0), Vector2(-size.x * 0.5 - 72.0, 0)]:
+				var tr := Rect2(box.position + off, size)
+				if not placed and not _blocked(tr, Rect2()) and rect.encloses(tr) and not tr.intersects(arrow) and not (strict and _on_aim(tr)):
+					box = tr
+					placed = true
+		words_at = box
+		words_off = arrow
+		_words_frame = Engine.get_process_frames()
+		_say(box, _label, 17, C_LOOK)
+
+
+## Where an edge arrow's words stand: behind it on its own line, far enough back
+## that even a long name keeps off it ("YOUR OUTPOST" had the arrow on its S).
+static func edge_words(at: Vector2, dir: Vector2, size: Vector2) -> Rect2:
+	var back := INF   # until the box is clear of the arrow, along either axis
+	if absf(dir.x) > 0.01:
+		back = (size.x * 0.5 + 24.0) / absf(dir.x)
+	if absf(dir.y) > 0.01:
+		back = minf(back, (size.y * 0.5 + 24.0) / absf(dir.y))
+	return Rect2(at - dir * back - size * 0.5, size)
+
+
+## Guard: where the marker's words were last drawn, and what they keep off.
+var words_at := Rect2()
+var words_off := Rect2()
+var _words_frame := -10
+
+func words_fault() -> String:
+	if Engine.get_process_frames() - _words_frame > 2 or not words_at.intersects(words_off):
+		return ""
+	return "%s on %s" % [words_at, words_off]
+
+
+var _spot := 0
+
+## The marker's name and distance as one block: under the ring, else over the
+## triangle, else beside it; never on your own ship, a star's glare or a panel.
+func _words(lines: Array, s: Vector2, r: float, tip: Vector2, skip: Rect2, stars: Array) -> void:
+	var f := get_theme_default_font()
+	var w := 0.0
+	for l: Array in lines:
+		w = maxf(w, f.get_string_size(l[0], HORIZONTAL_ALIGNMENT_LEFT, -1, l[1]).x)
+	var size := Vector2(w + 8, 22.0 * lines.size() + 2.0)
+	var mid := s.x - size.x * 0.5
+	var spots := [Vector2(mid, s.y + r + 8.0), Vector2(mid, minf(tip.y - 22.0, s.y - r) - size.y),
+		Vector2(s.x - r - 16.0 - size.x, s.y - size.y * 0.5), Vector2(s.x + r + 16.0, s.y - size.y * 0.5)]
+	var free := func(k: int, strict: bool) -> bool:
+		var b := Rect2(spots[k], size)
+		return get_viewport_rect().encloses(b) and not _blocked(b, skip) and not Clarity.own_ship_rect.intersects(b) \
+			and not (strict and (_on_aim(b) or stars.any(func(d: Rect2) -> bool: return Galaxy.disc_hits(d, b))))
+	var k := -1
+	for strict: bool in [true, false]:   # it stays where it is as long as it can, so it does not hop
+		for n: int in [_spot, 0, 1, 2, 3]:
+			if k < 0 and free.call(n, strict):
+				k = n
+	if k < 0:   # no free place (just out of a jump): the ring alone, never words on your ship
+		return
+	_spot = k
+	var box := Rect2(spots[_spot], size)
+	words_at = box
+	words_off = Clarity.own_ship_rect
+	_words_frame = Engine.get_process_frames()
+	Clarity.add_block(box)
+	for i in lines.size():
+		var lw := f.get_string_size(lines[i][0], HORIZONTAL_ALIGNMENT_LEFT, -1, lines[i][1]).x + 8.0
+		_say(Rect2(box.position + Vector2((size.x - lw) * 0.5, 22.0 * i), Vector2(lw, 24)), lines[i][0], lines[i][1], lines[i][2])
+
+
+## On your own ship, or on the ring where you aim.
+func _on_aim(r: Rect2) -> bool:
+	return Clarity.own_ship_rect.intersects(r) or Engine.get_process_frames() - Clarity.stick_ring_frame <= 2 and Clarity.stick_ring.intersects(r)
+
+
+func _say(box: Rect2, words: String, fs: int, col: Color) -> void:
+	var f := get_theme_default_font()
+	var at := box.position + Vector2(4, 18)
+	_marker.draw_string_outline(f, at, words, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 6, Color(0, 0, 0, 0.85))
+	_marker.draw_string(f, at, words, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+
+
+## The stars on screen with the glare round them.
+func _star_boxes(cam: Camera3D) -> Array:
+	var g = tut.arena.get("galaxy")
+	var ctl = tut.arena.controller
+	if g == null:
+		return []
+	return g._star_discs(cam, ctl._split if ctl._split_on() else null).map(func(d: Rect2) -> Rect2: return d.grow(d.size.x * 0.2))
 
 
 ## The free place for the edge arrow nearest its own line.
@@ -781,6 +993,8 @@ func marker_on_hud() -> bool:
 
 func _blocked(r: Rect2, skip: Rect2) -> bool:
 	var g := r.grow(3.0)
+	if _card.visible and _card.get_global_rect().intersects(g):
+		return true
 	if _under_hud(g) or _plates_now().any(func(n: Array) -> bool: return (n[1] as Rect2).intersects(g)):
 		return true
 	# Clarity's per-frame blocks, minus the marker's own (this frame's and the
@@ -794,7 +1008,7 @@ func _blocked(r: Rect2, skip: Rect2) -> bool:
 	for l in lists:
 		for b in l:
 			var br := b as Rect2
-			if _is_own(br, skip):
+			if _is_own(br, skip) or _is_own(br, words_at):
 				continue
 			if br.intersects(g):
 				return true
@@ -803,8 +1017,25 @@ func _blocked(r: Rect2, skip: Rect2) -> bool:
 ## A ship's own name plate beside the marked spot already says the step's word
 ## ("Practice hull 190 m" and HULL lay on each other, QA r84).
 func _named_there(s: Vector2) -> bool:
+	# The rock before a miner's nose stands named with its distance (econ_hud).
+	# Or the one just before or behind it: two rocks on one spot of the screen
+	# would stand there as one rock with two distances.
+	var cam := get_viewport().get_camera_3d()
+	if cam and Engine.get_process_frames() - int(EconHud.rock_where[1]) <= 2 and _where is Vector3 and one_spot(EconHud.rock_where[0], _where, cam.global_position):
+		return true
+	if _where is Vector3 and Clarity.is_named(_label, _where):
+		return true
 	return _label != "" and _plates_now().any(func(n: Array) -> bool:
 		return (n[1] as Rect2).grow(90.0).has_point(s) and str(n[0]).to_lower().contains(_label.to_lower()))
+
+
+## The HUD's goal mark is its 32 px sign merged with its words: is that sign at `s`?
+static func goal_at(mark: Rect2, s: Vector2) -> bool:
+	return mark.grow(1.0).encloses(Rect2(s - Vector2(14, 14), Vector2(28, 28)))
+
+
+static func one_spot(a: Vector3, b: Vector3, eye: Vector3) -> bool:
+	return a.distance_to(b) < 5.0 or (a - eye).angle_to(b - eye) < deg_to_rad(4.0)
 
 
 func _plates_now() -> Array:
@@ -845,7 +1076,8 @@ func _hud_rects() -> Array:
 	var out := []
 	var mine := _card.get_global_rect() if _card else Rect2()
 	for b in Clarity.hud_blocks:
-		if not (b as Rect2).is_equal_approx(mine) and not mine.encloses(b as Rect2):
+		# (Its own block may still have last frame's height, a line taller.)
+		if not _is_own(b, mine) and not mine.encloses(b as Rect2):
 			out.append(b)
 	return out
 
@@ -861,6 +1093,8 @@ func card_fault() -> String:
 		return "past the screen's edge %s" % r
 	if r.grow(12.0).has_point(vp.get_center()):
 		return "over the crosshair %s" % r
+	if covers(r, never_covered()):
+		return "over INCOMING or the aim ring %s: %s" % [r, never_covered()]
 	for b in _hud_rects():
 		var over: Rect2 = (b as Rect2).intersection(r)
 		if over.size.x > 6.0 and over.size.y > 6.0:

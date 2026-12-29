@@ -33,6 +33,7 @@ func _host() -> void:
 	arena.economy.set_materials(b, {"ferrite": 400, "volatiles": 200})   # one crewmate, not two
 	var s = arena.ships[arena.spawn_design(team, "Vanguard", b.global_position + Vector3(0, b.radius + 60.0, 0), 0.0, 0, {}, arena.economy.sys_of(b))]
 	arena._put_in_seat(pal, s.ship_id, "helm")
+	arena.crew[pal]["for_test"] = true   # your start ship can be a Vanguard too: a slow host found the client gone with its test done in that one
 	arena._sync_crew.rpc(arena.crew)
 	if not await _until(func(): return s.crew_drones == 0, 20.0) or not arena.drone_seats(s).is_empty():
 		await _end("a ship nobody paid for has %d crewmates, %s manned, the client sits at %s" % [s.crew_drones, arena.drone_seats(s), arena.crew.get(pal)])
@@ -63,7 +64,7 @@ func _client() -> void:
 	var me := multiplayer.get_unique_id()
 	var mine := func():
 		return arena.ships.get(arena.crew.get(me, {}).get("ship", 0))
-	if not await _until(func(): return mine.call() != null and mine.call().design.name == "Vanguard" and mine.call().crew_drones == 0, 90.0):
+	if not await _until(func(): return arena.crew.get(me, {}).has("for_test") and mine.call() != null and mine.call().design.name == "Vanguard" and mine.call().crew_drones == 0, 90.0):
 		await _end("I never sit in my Vanguard")
 		return
 	var s = mine.call()

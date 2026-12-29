@@ -21,7 +21,7 @@ var _glass: ShaderMaterial
 var _line: ShaderMaterial
 var _dark: ShaderMaterial
 var _gone := {}             # parts whose hull is not drawn
-var _put_out := {}          # other things on the hull -> what they had before
+var _put_out := {}          # other things on the hull, by instance id (a freed node as a key: lone_target.gd) -> what they had before
 var _bow := 0.0
 var _stern := 0.0
 var _swept := 0.0
@@ -207,23 +207,23 @@ func _dress(on: bool) -> void:
 				continue
 			_dim(c)
 	elif not _put_out.is_empty():
-		for n in _put_out:
-			if is_instance_valid(n):
-				if n is Light3D:
-					n.light_cull_mask = _put_out[n]
-				else:
-					n.layers = _put_out[n]
+		for k: int in _put_out:
+			var n := instance_from_id(k)
+			if n is Light3D:
+				n.light_cull_mask = _put_out[k]
+			elif n is VisualInstance3D:
+				n.layers = _put_out[k]
 		_put_out.clear()
 
 
 func _dim(n: Node) -> void:
 	if n is Light3D:
 		if n.light_cull_mask != 0:
-			_put_out[n] = n.light_cull_mask
+			_put_out[n.get_instance_id()] = n.light_cull_mask
 			n.light_cull_mask = 0
 	elif n is VisualInstance3D:
 		if n.layers != 0:
-			_put_out[n] = n.layers
+			_put_out[n.get_instance_id()] = n.layers
 			n.layers = 0
 	for c in n.get_children():
 		_dim(c)
