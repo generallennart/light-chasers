@@ -189,7 +189,33 @@ func _states() -> String:
 			bad = await _look("dock_fight_only", "FIGHT AT THE DOCK", true, func(): shot.call(400.0, false))
 			if bad == "" and ctl.crew_line().text != "FIGHT AT THE DOCK":
 				bad = "nothing is served, and the line says '%s'" % ctl.crew_line().text
-		if bad == "":
+		if bad == "":   # 700 m off, it shoots and misses
+			bad = await _look("dock_missed", "FIGHT AT THE DOCK", true, func():
+				shot.call(700.0, false)
+				_foe.set_meta("last_fire", Defs.game_time()))
+		_foe.set_meta("last_fire", -100.0)
+		if bad == "":   # ... or hits every 7 s
+			bad = await _look("dock_hit", "FIGHT AT THE DOCK", true, func():
+				shot.call(700.0, false)
+				if Defs.game_time() - float(_me.get_meta("foe_hit_t", -100.0)) >= 7.0:
+					_me.set_meta("foe_hit_t", Defs.game_time()))
+			var hit_hold := _hold
+			for k in 80 if bad == "" else 0:   # over a whole round of it, never a calm word between
+				await _wait(0.1)
+				if not str(ctl.crew_line().text).begins_with("FIGHT AT THE DOCK"):
+					bad = "hit every 7 s, after %.1f s the line says '%s'" % [k * 0.1, ctl.crew_line().text]
+					break
+			_hold = hit_hold
+		if bad == "":   # out of the dock's reach, the enemy with us: the line is gone
+			_hold = func():
+				_at(_me, Vector3(0, 6000, 0))
+				_at(_foe, Vector3(0, 6000, 400))
+				_me.last_hit = Defs.game_time()
+			await _wait(1.0)
+			if ctl.crew_line().text != "":
+				bad = "left the dock, and the line says '%s'" % ctl.crew_line().text
+		_me.set_meta("foe_hit_t", -100.0)
+		if bad == "":   # the enemy left
 			bad = await _look("dock_quiet", "DOCKED", false, func(): shot.call(5000.0, false))
 	if bad == "":
 		bad = await _fights()
