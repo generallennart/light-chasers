@@ -247,7 +247,8 @@ static func every_spot(cells: Array) -> Array:
 
 ## Part indices no crew member can walk to from the helm with these doors
 ## (walkable parts only; armour does not count).
-static func unreachable(cells: Array, doors: Array) -> Array:
+## reached, when given, is filled with every cell they do walk to.
+static func unreachable(cells: Array, doors: Array, reached := {}) -> Array:
 	var lay := _layout(cells)
 	var at: Dictionary = lay[0]
 	var types: Array = lay[1]
@@ -258,7 +259,8 @@ static func unreachable(cells: Array, doors: Array) -> Array:
 	for k in doors:
 		built[k] = true
 	var start := _start(at, types, cells, plan)
-	var seen := {start: true}
+	var seen := reached
+	seen[start] = true
 	var todo := [start]
 	while not todo.is_empty():
 		var t: Vector3i = todo.pop_back()
