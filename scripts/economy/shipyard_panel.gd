@@ -997,6 +997,7 @@ func _design_button(b: Rect2, label: String, can: bool, change: String, mine: No
 const DOCK_HIGH := 60.0
 const DOCK_CELLS := 3
 const DOCK_HEAD := "YOU ARE IN A FIGHT: TAKE A SHIP AT YOUR DOCK"
+var dock_head := ""   # guard: the heading, as written
 var _dock_ids := []   # the ships named on top of the page this frame
 
 ## In a fight, first of all on the page: the ships at the dock you lie at, the only
@@ -1017,7 +1018,10 @@ func _draw_dock(r: Rect2, me: Dictionary) -> float:
 		return 0.0
 	for row: Dictionary in rows:
 		_dock_ids.append_array(row.ids)
-	_t(r.position + Vector2(0, 14), DOCK_HEAD, TEXT, 14)
+	# A boarder aboard your own ship shuts every way: said once, not in each cell (QA, 29 Dec).
+	var shut: bool = not Respawn.is_base(here) and Respawn.boarded(arena, here)
+	dock_head = "%s: shoot them, then change" % Respawn.change_word({"st": "boarder_here"}) if shut else DOCK_HEAD
+	_t(r.position + Vector2(0, 14), dock_head, TEXT, 14)
 	_take_scroll = clampi(_take_scroll, 0, maxi(0, rows.size() - DOCK_CELLS))
 	_take_area = r
 	if rows.size() > DOCK_CELLS:
@@ -1033,6 +1037,8 @@ func _draw_dock(r: Rect2, me: Dictionary) -> float:
 		if end == "":
 			end = "FLY IT"
 		fly_said[sid] = end
+		if shut:
+			end = ""
 		var b := Rect2(x, r.position.y + 21, wide, 34)
 		draw_rect(b, Color(0.16, 0.36, 0.5, 0.95) if no == "" else Color(1, 1, 1, 0.06))
 		if no == "":

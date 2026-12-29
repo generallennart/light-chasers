@@ -9550,6 +9550,11 @@ func _change_over(page: Control, yard: Node, id: int) -> String:
 	await _snap("change_over_refused")
 	if out == "" and not page._no_line.contains("Shoot them, then change"):
 		out = "refused, and the page says '%s'" % page._no_line
+	arena.crew[960].walk = _me.ship_id   # now in the ship I sit in
+	await _wait(1.0)
+	await _snap("change_over_here")
+	if out == "" and (page.dock_head != "A BOARDER IS ABOARD YOUR SHIP: shoot them, then change" or page.take_said.get(id, "") != "Gleaner · you fly it"):
+		out = "a boarder aboard my own ship: heading '%s', row '%s'" % [page.dock_head, page.take_said.get(id, "")]
 	arena.crew.erase(960)
 	await _wait(1.0)
 	await _snap("change_over_page")
@@ -9565,6 +9570,8 @@ func _change_over(page: Control, yard: Node, id: int) -> String:
 	print("[hints] over: %s" % [_ctl.walk_info])
 	if out == "" and (page.visible or int(arena.crew[me].walk) != yard.ship_id or not str(_ctl.walk_info).contains("TO YOUR GLEANER IN ")):
 		out = "pressed at the dock, and on foot the screen says %s" % [_ctl.walk_info]
+	if out == "" and _ctl._crew_overlay.job_said != "":
+		out = "on the way, and an arrow says '%s'" % _ctl._crew_overlay.job_said
 	await _wait(10.0)
 	if out == "" and int(arena.crew[me].ship) != id:
 		out = "after the way on foot I sit in %d" % arena.crew[me].ship

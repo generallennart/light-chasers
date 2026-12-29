@@ -4351,7 +4351,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 			var ways: String = arena.economy.rejoin_hint(int(me.get("team", 0)))
 			var team := int(me.get("team", 0))
 			acts.insert(0 if _crew_overlay.calm_base(ship) else acts.size(), ["Y", ways])
-			if _crew_overlay.troubles_said.is_empty() and BaseRaid.on(arena, ship, team) and BaseRaid.raided(arena, ship) and BaseRaid.reaching(arena, ship).is_empty():
+			if not me.has("over") and _crew_overlay.troubles_said.is_empty() and BaseRaid.on(arena, ship, team) and BaseRaid.raided(arena, ship) and BaseRaid.reaching(arena, ship).is_empty():
 				acts.push_front(["", BaseRaid.NO_GUN])   # why the arrow has gone (vision, 29 Dec)
 		walk_info = {"ship": ship.ship_id, "friendly": friendly, "hp": me.get("hp", 100.0), "acts": acts}
 		return ""
