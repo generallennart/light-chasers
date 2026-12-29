@@ -204,6 +204,7 @@ func _designs(cat: String) -> Array:
 
 func _draw() -> void:
 	_hits.clear()
+	short_said.clear()
 	var me := _me()
 	if me.is_empty():
 		return
@@ -505,7 +506,7 @@ func _draw_kit(r: Rect2, team: int) -> void:
 		var short: bool = float(have.get(m, 0.0)) + 0.5 < cost[m]
 		ok = ok and not short
 		_icon(Vector2(cx + 7, y - 5), m, 13)
-		cx += 18 + _t(Vector2(cx + 18, y), "%d" % int(cost[m]), WARN if short else TEXT, 15) + 16
+		cx += 18 + _need(Vector2(cx + 18, y), "%d" % int(cost[m]), short, 15) + 16
 	if not ok:
 		_t(Vector2(cx, y), "It prints as far as your store reaches, then waits.", DIM, 13)
 	var b2 := Rect2(x, r.end.y - 54, 300, 38)
@@ -556,7 +557,7 @@ func _draw_base(r: Rect2, me: Dictionary) -> void:
 		var cx := row.end.x - 236.0
 		for m in cost:
 			_icon(Vector2(cx, row.position.y + 28), m, 12)
-			cx += 16 + _t(Vector2(cx + 11, row.position.y + 33), "%d" % int(cost[m]), WARN if not what in mine and float(have.get(m, 0.0)) + 0.5 < cost[m] else TEXT, 14) + 12
+			cx += 16 + _need(Vector2(cx + 11, row.position.y + 33), "%d" % int(cost[m]), not what in mine and float(have.get(m, 0.0)) + 0.5 < cost[m], 14) + 12
 		var button := Rect2(row.end.x - 118, row.position.y + 12, 108, 34)
 		var word := ""
 		if todo.has(what):
@@ -730,8 +731,23 @@ func _card(r: Rect2, n: String, team: int) -> void:
 	_t(r.position + Vector2(112, 24), n, TEXT, 16)
 	_t(r.position + Vector2(112, 44), cls.to_upper(), ACCENT, 12)
 	var st: Dictionary = f.stats
-	_t(r.position + Vector2(112, 62), CrewNeed.head(st.crew), DIM if CrewNeed.too_many(st.crew, CrewNeed.people(econ().arena, team)) == "" else WARN, 12)
-	_t(r.position + Vector2(112, 80), "%s value · %d s" % [Items.num(q.value), int(q.time)], DIM, 12)
+	_need(r.position + Vector2(112, 62), CrewNeed.head(st.crew), CrewNeed.too_many(st.crew, CrewNeed.people(econ().arena, team)) != "", 12, DIM)
+	# In the goods the team holds, never in a value nobody has (vision, 29 Dec);
+	# amber only for what is short now.
+	var x := r.position.x + 112.0
+	var py := r.position.y + 80.0
+	var said := {}
+	var have: Dictionary = econ().team_refined(team)
+	for m in ["ferrite", "volatiles"]:
+		var need: float = q.cost.get(m, 0.0)
+		if need <= 0.0:
+			continue
+		var short: bool = float(have.get(m, 0.0)) + 0.5 < need
+		said[m] = [Items.num(need), short]
+		_icon(Vector2(x + 5, py - 4), m, 10)
+		x += 13 + _need(Vector2(x + 13, py), Items.num(need), short, 12) + 8
+	_t(Vector2(x, py), "%d s" % int(q.time), DIM, 12)
+	price_said[n] = [said, x + 34.0 <= r.end.x]
 	# Affordability: a bar of how much of the ship storage pays now.
 	var frac := _paid_share(team, q)
 	var bar := Rect2(r.position + Vector2(8, 114), Vector2(r.size.x - 16, 8))
@@ -779,7 +795,7 @@ func _draw_detail(r: Rect2, team: int) -> void:
 	for m in ["ferrite", "volatiles"]:
 		_icon(Vector2(cx + 7, y + 2), m, 12)
 		var short: bool = have.get(m, 0.0) + 0.5 < cost.get(m, 0.0)
-		cx += 18 + _t(Vector2(cx + 18, y + 7), Items.num(cost.get(m, 0.0)), WARN if short else TEXT, 14) + 14
+		cx += 18 + _need(Vector2(cx + 18, y + 7), Items.num(cost.get(m, 0.0)), short, 14) + 14
 	y += 22
 	# The yard fits a jump drive to a design without one (galaxy matches):
 	# say so before the click, and that it is free (cold run 4).
@@ -854,7 +870,7 @@ func _draw_take(r: Rect2, me: Dictionary) -> void:
 			_t(Vector2(r.position.x + 10, y + 39), w[0], w[1], 12)
 			y += 13
 		y += 55
-	_t(Vector2(r.position.x, y - (8 if y > r.position.y + 24 else 10)), "TAKE A SHIP", DIM, 13)
+	_t(Vector2(r.position.x, y - (8 if y > r.position.y + 24 else 10)), TAKE_HEAD, DIM, 13)
 	var rows := take_rows(arena, int(me.team), int(me.get("ship", 0)), hud.view.snap.get("parked", []))
 	if rows.is_empty():
 		_t(Vector2(r.position.x, y + 16), "No free ships or seats right now.", DIM, 13)
@@ -920,6 +936,7 @@ func not_yet(sid: int) -> String:
 	return "" if s == null else Respawn.change_word(Respawn.change(arena, multiplayer.get_unique_id(), s))
 
 
+var price_said := {}   # guard: design -> [{good: [number, short]}, it fits the card]
 var fly_said := {}   # guard: ship id -> what stands where one flies it
 
 static var _worth := {}   # ship id -> value of its design: counted once, the page is drawn every frame
@@ -930,9 +947,17 @@ static func _worth_of(s: Node) -> float:
 	return _worth[s.get_instance_id()]
 
 
+const TAKE_HEAD := "TAKE A SHIP: here already, costs nothing"   # (vision, 29 Dec: the free choice did not say it is free)
 const TAKE_STEP := 30.0
 var _take_scroll := 0
 var _take_area := Rect2()
+
+## One form for every row, a spare or a friend's ship (vision, 29 Dec):
+## "Mosquito · you fly it". The lessons spell it the same.
+static func take_words(design: String, seat: String) -> String:
+	return "%s · %s" % [design, "you fly it" if seat == "helm" else "you sit in the control room" if seat == "control" \
+		else "you are %s" % DesignLib.SEAT_NAMES.get(seat, seat)]
+
 
 ## The ships of a team you can board, best first: a seat beside somebody of your
 ## team, then ships nobody flies (the newest and dearest first), parked spares
@@ -959,12 +984,12 @@ static func take_rows(arena: Node, team: int, mine: int, parked: Array) -> Array
 			if arena.crew[p].ship == id and with == "" and Net.players.has(p):
 				with = SeatSwap.who(p)
 		var spare: bool = id in parked
-		var key := [s.design.name, seat, spare, with if with == "" else str(id)]
+		var key := [s.design.name, seat, with if with == "" else str(id)]
 		if rows.has(key):
 			rows[key].ids.append(id)
+			rows[key].parked = rows[key].parked and spare
 			continue
-		var words: String = "Take the parked spare %s (pilot)" % s.design.name if spare \
-			else "Join %s as %s" % [s.design.name, DesignLib.SEAT_NAMES.get(seat, seat)]
+		var words := take_words(s.design.name, seat)
 		rows[key] = {"ids": [id], "seat": seat, "parked": spare, "with": with, "value": _worth_of(s),
 			"text": words + (", with %s" % with if with != "" else "")}
 	var out: Array = rows.values()
@@ -1224,6 +1249,20 @@ func _paid_share(team: int, q: Dictionary) -> float:
 func _t(at: Vector2, s: String, col: Color, sz: int) -> float:
 	draw_string(_font, at, s, HORIZONTAL_ALIGNMENT_LEFT, -1, sz, col)
 	return _font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x
+
+
+## A number that must be there. What is short stands dark on an amber plate, what
+## is there bare: told apart without colour too (vision, 29 Dec: in grey the
+## Mallet's Ferrite, short, and its Volatiles looked the same).
+var short_said := {}   # guard: words -> their plate, of the last frame
+func _need(at: Vector2, s: String, short: bool, sz: int, col := TEXT) -> float:
+	if not short:
+		return _t(at, s, col, sz)
+	var w := _font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x
+	var plate := Rect2(at + Vector2(0.0, -sz), Vector2(w + 6.0, sz + 4.0))
+	draw_rect(plate, WARN)
+	short_said[s] = plate
+	return _t(at + Vector2(3.0, 0.0), s, BG, sz) + 6.0   # the plate begins where a bare number does, off its sign
 
 
 ## The sentences of a ship's description that fit above the buttons: its
