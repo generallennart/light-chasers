@@ -10,6 +10,7 @@ extends Node
 var rules: Node
 var g: Node
 var _bad := 0
+var SETTLE := int(OS.get_environment("SETTLE")) if OS.has_environment("SETTLE") else 46   # frames until the fog has closed (1.5 s of game time)
 var DT := 1.0 / 60.0
 
 
@@ -459,16 +460,24 @@ func _look(s: Dictionary) -> void:
 			me.look_at(s.offset + at[1], Vector3.UP)
 			await RenderingServer.frame_post_draw
 			var img := get_viewport().get_texture().get_image()
-			img.resize(16, 9, Image.INTERPOLATE_TRILINEAR)
-			var lum := 0.0
-			for x in 16:
-				for y in 9:
-					lum += img.get_pixel(x, y).get_luminance() / 144.0
+			var since: float = ph.clock() - float(w.t0)
+			if OS.has_environment("TRACE") and since > 2.0 and since < 2.35:
+				img.save_png("%s/flash_%.3f.png" % [dir, since])
+			# Every seventh pixel of the whole picture: shrunk to 16 x 9 a plate that stepped
+			# aside counted as 3 % of flash (it was 0.1, 29 Dec).
+			img.convert(Image.FORMAT_L8)
+			var px := img.get_data()
+			var sum := 0
+			for k in range(0, px.size(), 7):
+				sum += px[k]
+			var lum := sum * 7.0 / px.size() / 255.0
 			lo = minf(lo, lum)
 			hi = maxf(hi, lum)
 			if was >= 0.0 and ph.clock() > float(w.t0) - 2.5 and absf(lum - was) > most:
 				most = absf(lum - was)
 				worst = ph.clock() - float(w.t0)
+			if OS.has_environment("TRACE"):
+				print("  flash %.3f s: %.4f" % [ph.clock() - float(w.t0), lum])
 			was = lum
 		print("WAKE LOOK FLASH %s: the picture changes by %.2f %% of full white a frame at most, %.1f s after the flare; from %.2f to %.2f" % [OS.get_environment("FLASH"), most * 100.0, worst, lo, hi])
 		return
@@ -500,14 +509,14 @@ func _look(s: Dictionary) -> void:
 			for awake: bool in [false, true]:
 				w["t0"] = ph.clock() + (9.0 if name_.begins_with("count") else -30.0) if awake else WakeStar.ASLEEP
 				w["told"] = w.t0
-				for k in 46 + 5:
+				for k in SETTLE + 5:
 					me.global_position = s.offset + spots[name_][0]
 					me.velocity = Vector3.ZERO
 					me.look_at(s.offset + spots[name_][1], Vector3.UP)
 					me.hp = me.max_hp.duplicate()
 					var t := Time.get_ticks_usec()
 					await RenderingServer.frame_post_draw
-					if k >= 46:
+					if k >= SETTLE:
 						took[awake].append((Time.get_ticks_usec() - t) / 1000.0)
 				if turn == 0:
 					get_viewport().get_texture().get_image().save_png("%s/%s_%s.png" % [dir, name_, "awake" if awake else "asleep"])
