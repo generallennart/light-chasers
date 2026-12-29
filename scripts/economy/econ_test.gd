@@ -251,8 +251,7 @@ func _refit_checks(b: Node) -> void:
 	var d: Dictionary = s.design.duplicate(true)
 	var none: String = RefitYard.order(econ, 990, id, d)
 	d.cells = d.cells.filter(func(c): return Vector3i(c[1], c[2], c[3]) != at)
-	d.cells.append(["storage_l", at.x, at.y, at.z, "", "", 0, false])
-	d.erase("doors")
+	d.cells.append(["storage_l", at.x, at.y, at.z, "", "", 0, false])   # its doors stay: a new one would be paid from the store, which is emptied below
 	var x: Dictionary = RefitYard.quote(econ, s, d)
 	econ.set_materials(b, {"ferrite": 5.0, "volatiles": 5.0})
 	var gunner: String = RefitYard.order(econ, 992, id, d)
