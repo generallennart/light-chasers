@@ -249,12 +249,13 @@ func _draw() -> void:
 			var at := tp + Vector2(off, 4)
 			var bk := Clarity.bracket_now()   # its top 20 px are the name's
 			for cand: Vector2 in [tp + Vector2(off, 4), tp + Vector2(-off - tw, 4), tp + Vector2(-tw * 0.5, off + 14.0), tp + Vector2(-tw * 0.5, -off - 4.0), tp + Vector2(-tw * 0.5, off + 34.0), tp + Vector2(-tw * 0.5, -off - 24.0), tp + Vector2(-tw * 0.5, off + 54.0), tp + Vector2(off + 44.0, 4), tp + Vector2(-off - tw - 44.0, 4),
-					Vector2(bk.get_center().x - tw * 0.5, bk.end.y + 18.0), Vector2(bk.end.x + 10.0, tp.y + 4.0), Vector2(bk.position.x - tw - 10.0, tp.y + 4.0)]:
+					Vector2(bk.get_center().x - tw * 0.5, bk.end.y + 18.0), Vector2(bk.end.x + 10.0, tp.y + 4.0), Vector2(bk.position.x - tw - 10.0, tp.y + 4.0),
+					Vector2(bk.get_center().x - tw * 0.5, bk.end.y + 44.0), Vector2(bk.get_center().x - tw * 0.5, bk.position.y - 8.0)]:
 				var cr := Rect2(cand + Vector2(-2, -13), Vector2(tw + 4.0, 17.0))
-				if on_corner(cr, bk):
-					continue   # never across the bracket's corners (vision 25 Dec)
+				if on_corner(cr, bk) or _on_other(cr, cam.unproject_position(tgt.global_position)):
+					continue   # never across the bracket's corners (vision 25 Dec), nor a mark of the ship beside it (29 Dec)
 				# Gun view: the sight sits at screen centre; keep the name off it.
-				var sight := Clarity.gun_pov and Clarity.at_gun and cr.grow(28.0).has_point(Clarity.gun_sight_at)
+				var sight := Clarity.gun_pov and Clarity.at_gun and cr.grow(6.0 if _own.has_area() else 28.0).has_point(Clarity.gun_sight_at)
 				if not sight and not _on_window(cr) and not _names_placed.any(func(n: Rect2) -> bool: return n.intersects(cr)) and not cr.grow(9.0).has_point(lead_p) and not Clarity.under_hud(cr) and Rect2(Vector2.ZERO, size).encloses(cr):
 					at = cand
 					break
@@ -287,6 +288,12 @@ func _draw() -> void:
 			draw_line(m + d * 8.0, m + d * 16.0, c, 3.0)
 
 
+## Does `r` lie on another ship's bracket than the one round `p`, or on my own ship
+## seen from outside?
+func _on_other(r: Rect2, p: Vector2) -> bool:
+	return r.intersects(_own) or _brackets.any(func(b: Rect2) -> bool: return b.get_center().distance_to(p) > 1.0 and b.grow(3.0).intersects(r))
+
+
 ## In a control room without a gun: the part a click would mark, right of the cross,
 ## and whether it lies DEEP (weapons, 29 Dec: a marked bridge behind everything
 ## wasted all of a base's guns).
@@ -314,6 +321,12 @@ func _draw_would_mark(font: Font, my_ship: Node) -> void:
 		would_mark += " · " + deep
 	var w := font.get_string_size(would_mark, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
 	var box := Rect2(size * 0.5 + Vector2(16, 9), Vector2(w + 12.0, 21.0))   # over the cross stand the plates
+	var on: Vector2 = get_viewport().get_camera_3d().unproject_position(t.global_position)
+	for at: Vector2 in [Vector2(16, 9), Vector2(-28.0 - w, 9), Vector2(-w * 0.5 - 6.0, 34), Vector2(-w * 0.5 - 6.0, -40)]:
+		var free := Rect2(size * 0.5 + at, box.size)
+		if not _on_other(free, on) and not _names_placed.any(func(q: Rect2) -> bool: return q.intersects(free)):
+			box = free
+			break
 	would_box = box
 	draw_rect(box, Color(0.02, 0.03, 0.06, 0.82))
 	draw_string(font, box.position + Vector2(6, 15), would_mark, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color.WHITE)

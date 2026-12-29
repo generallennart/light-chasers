@@ -2603,6 +2603,8 @@ func _signs_at_gun() -> String:
 	var would: String = _ctl._markers.would_mark
 	if out == "" and (hit.is_empty() or not would.begins_with(Clarity.part_name(hit[0].types[hit[1]]).to_upper()) or ("DEEP" in would) != (_ctl._markers._would_deep.said != "")):
 		out = "the cross is on %s, and the word beside it is '%s'" % [hit, would]
+	if out == "" and m._on_other(m.would_box, get_viewport().get_camera_3d().unproject_position(them[1].global_position)):
+		out = "the word beside the cross at %s lies on another ship's mark %s" % [m.would_box, m._brackets]
 	for b: Rect2 in Clarity.all_blocks():
 		if out == "" and b != _ctl._markers.would_box and b.intersects(_ctl._markers.would_box.grow(-1.0)):
 			out = "the word beside the cross at %s lies on %s" % [_ctl._markers.would_box, b]
@@ -2613,6 +2615,9 @@ func _signs_at_gun() -> String:
 	_ctl._unhandled_input(e)
 	await _wait(1.0)
 	await _snap("control_marks", true)
+	var beside := get_viewport().get_camera_3d().unproject_position(them[1].global_position)
+	if out == "" and (not m.part_rect.has_area() or m._on_other(m.part_rect, beside)):
+		out = "the words TARGET PART at %s lie on another ship's mark %s" % [m.part_rect, m._brackets]
 	if out == "" and _ctl._markers.would_mark != "":
 		out = "the marked part is named beside the cross a second time: '%s'" % _ctl._markers.would_mark
 	print("[signs] sight on %s, marked ship %d part %d, row %s" % [hit, _me.target_id, _me.target_module, _ctl._volley_bar.mark_now])

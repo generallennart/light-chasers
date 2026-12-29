@@ -4251,13 +4251,13 @@ var _room_eye := -1
 var _room_eye_ship := 0
 var _room_eye_t := -99.0
 
-## A control room that runs no gun sees the whole fight from outside its ship, and
+## A control room that runs no gun and no mining laser sees the whole fight from outside its ship, and
 ## a click marks what the crew's guns go for (vision, 29 Dec).
 const OVER_BACK := 4.7   # radii of the ship behind it
 const OVER_UP := 1.1     # and above it
 
 func overlooks(ship: Node, seat: String) -> bool:
-	return seat == "control" and ship != null and eye_gun(ship, seat) < 0 and ControlLinks.guns_at(ship, seat).is_empty()
+	return seat == "control" and ship != null and eye_gun(ship, seat) < 0 and ControlLinks.guns_at(ship, seat).is_empty() and HandCut.lasers(ship).is_empty()
 
 
 ## The part under the sight, or the ship nearest to it when the sight is beside
