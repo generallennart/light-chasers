@@ -71,6 +71,7 @@ func _draw() -> void:
 	# spot or drop to the bracket alone. Every bracket on screen is taken
 	# ground for the other ships' names.
 	var order: Array = []
+	var sides := []   # enemy teams in sight: from the second on each name has its team's sign
 	_brackets.clear()
 	for id in arena.ships:
 		var s = arena.ships[id]
@@ -78,10 +79,14 @@ func _draw() -> void:
 			continue
 		var dd: float = cam.global_position.distance_to(s.global_position)
 		order.append([-1.0 if id == locked else dd, id])
+		if s.team != my_team and not s.team in sides and (Closing.shown.has(id) or Clarity.fog_sees(my_ship.global_position if my_ship else cam.global_position, s)) \
+				and (s.team in [0, 1, 2, 3] or TeamSign.OTHERS.has(s.team)):
+			sides.append(s.team)
 		if not cam.is_position_behind(s.global_position):
 			var rr: float = maxf(10.0, 900.0 * s.radius / maxf(dd, 1.0))
 			_brackets.append(Rect2(cam.unproject_position(s.global_position) - Vector2(rr, rr), Vector2(rr, rr) * 2.0))
 	order.sort_custom(func(a, b): return a[0] < b[0])
+	TeamSign.see(sides)   # at a gun, in the control room and outside too, not only at the helm (29 Dec)
 	if my_ship:
 		_find_edge_packs(cam, my_ship, order)
 	else:

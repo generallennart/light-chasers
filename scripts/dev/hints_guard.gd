@@ -86,7 +86,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _too_far, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _empty_seats, _news_bright, _gate_named, _gun_window, _one_page, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _calm, _calm_tile, _heading, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _lone_raid, _closes, _gas_flash, _one_gate, _arrives, _jumped, _dies]:   # the ones that move the ship away last
+	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _too_far, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _empty_seats, _news_bright, _gate_named, _gun_window, _one_page, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _calm, _calm_tile, _heading, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _lone_raid, _closes, _gas_flash, _one_gate, _signs_at_gun, _arrives, _jumped, _dies]:   # the ones that move the ship away last
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -2034,6 +2034,45 @@ func _gate_named() -> String:
 
 
 ## At a gun nothing from space is written over the target window.
+## Ships of several enemy teams in sight: each name has its team's sign, at a gun
+## and in the control room too; colour alone told three "Ranger 1" apart there.
+func _signs_at_gun() -> String:
+	var was: int = await _board("Vanguard")
+	var from: Vector3 = _me.global_position
+	var them: Array[Node] = []
+	_hold = func() -> void:
+		_me.velocity = Vector3.ZERO
+		_me.global_position = from
+		_me.global_basis = Basis.IDENTITY
+		for k in them.size():
+			them[k].velocity = Vector3.ZERO
+			them[k].global_position = from + Vector3(-90.0 + 90.0 * k, -40, -300)
+	var out := ""
+	for n in [1, 3]:
+		while them.size() < n:
+			var id: int = arena.spawn_ship_at(them.size() + 1, "Ranger", DesignLib.get_design("Ranger"), from + Vector3(0, 0, -300), 0.0, int(_me.system))
+			arena.ships[id].set_meta("bots_gone", true)
+			them.append(arena.ships[id])
+		for seat: String in ["gun1", "control"]:
+			arena._put_in_seat(1, _me.ship_id, seat)
+			arena._sync_crew.rpc(arena.crew)
+			await _wait(1.5)
+			await RenderingServer.frame_post_draw
+			var seen := {}
+			for d: Array in TeamSign.drawn:
+				seen[d[0]] = true
+			await _snap("signs_%s_%d" % [seat, n])
+			print("[signs] %d enemy teams, %s: signs of %s" % [n, seat, seen.keys()])
+			if out == "" and (n == 1 and seen.has(1) or n == 3 and not seen.has_all([1, 2, 3])):
+				out = "%d enemy teams in sight from %s, and the signs drawn are %s" % [n, seat, seen.keys()]
+	for o in them:
+		arena.ships.erase(o.ship_id)
+		o.queue_free()
+	_hold = Callable()
+	await _leave(was)
+	return out
+
+
 func _gun_window() -> String:
 	var was: int = await _board("Vanguard")
 	arena._put_in_seat(1, _me.ship_id, "gun1")
