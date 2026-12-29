@@ -120,7 +120,7 @@ static func floor_icon(type: String, size_m: float) -> Dictionary:
 ## width, in the room's colour at low brightness, so you name a room at a
 ## glance from the crew camera). The small floor icon keeps telling state.
 static func floor_mark(type: String, size_m: float) -> Sprite3D:
-	var g := _flat_sprite(tex("icon_" + icon_name(type)), size_m)
+	var g := _flat_sprite(bar_icon(type) if RoomLook.calm else tex("icon_" + icon_name(type)), size_m * (0.6 if RoomLook.calm else 1.0))
 	g.name = "FloorMark"
 	# Above the floor plates of the machine spots (0.03), under everything
 	# else; full strength (vision r2: a clear value step over the floor in
@@ -137,6 +137,8 @@ static var pale_floors := not "--dark-floors" in OS.get_cmdline_user_args()
 
 
 static func floor_color(type: String, room := true) -> Color:
+	if RoomLook.calm:
+		return Color(0.44, 0.44, 0.45).lerp(accent(type), 0.12) if room else Color(0.13, 0.135, 0.15)
 	if pale_floors:
 		return Color(0.56, 0.55, 0.53).lerp(accent(type), 0.06) if room else Color(0.4, 0.41, 0.43)
 	return Color(0.36, 0.35, 0.33).lerp(accent(type), 0.14) if room else Color(0.38, 0.39, 0.41)

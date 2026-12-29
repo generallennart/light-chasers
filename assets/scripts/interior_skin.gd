@@ -60,6 +60,19 @@ static func floor_plates(tile: float, variant := 0) -> Mesh:
 	return _done(key, st)
 
 
+## One floor for the whole ship (v0.25): one even plate a tile, a fine seam around
+## it, nothing that reads as a pattern from the crew's camera.
+static func floor_calm(tile: float) -> Mesh:
+	var key := "calm:%.1f" % tile
+	if _cache.has(key):
+		return _cache[key]
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_cube(st, Vector3(0, -0.12, 0), Vector3(tile, 0.2, tile), 0.5, 0.3)
+	_cube(st, Vector3(0, -0.025, 0), Vector3(tile - 0.03, 0.05, tile - 0.03), 0.8, 0.55)
+	return _done(key, st)
+
+
 ## Corridor deck: a dark frame with grating bars across, a guide strip down
 ## the middle is drawn by the caller.
 static func floor_grate(tile: float) -> Mesh:
