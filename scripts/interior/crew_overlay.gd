@@ -593,13 +593,60 @@ func _systems(s: Node, cam: Camera3D, me: Dictionary) -> void:
 			pass
 		elif best >= 0:
 			var bd: int = s.cells[best].y
-			_arrow_to(s, cam, best, ("PLUG IN HERE" if carrying else "LOAD HERE") if bd == Interior.tile_of(here).y else "TO " + (SeatSwap.place(s, s.seat_of[best]) if s.seat_of[best] != "" else "THE " + Interior.place_name(s.types[best])) + _stairs(s, bd), pulse, _ladder_to(s, bd), true)
+			job_said = ("PLUG IN HERE" if carrying else "LOAD HERE") if bd == Interior.tile_of(here).y else "TO " + (SeatSwap.place(s, s.seat_of[best]) if s.seat_of[best] != "" else "THE " + Interior.place_name(s.types[best])) + _stairs(s, bd)
+			_arrow_to(s, cam, best, job_said, pulse, _ladder_to(s, bd), true)
 		elif not carrying and holding == "" and action.is_empty() and troubles_said.is_empty():
 			_next_job(s, cam, low_any, pulse, _clear if not _clear.is_empty() else reach)
+		elif carrying and troubles_said.is_empty() and s.team == me.get("team", -1) and not _hushed("job_battery") and Interior.spare_battery(s):
+			_spare(s, cam, pulse, _clear if not _clear.is_empty() else reach)
 	if not stunned:
 		_key_brackets(s, cam)
 		_fix_light(s, cam)
 	_room_names(s, cam)
+
+
+## A battery in your arms and every part is full (vision, 30 Dec): in a fight to the
+## part that empties first, else back into the reactor.
+func _spare(s: Node, cam: Camera3D, pulse: float, reach: Dictionary) -> void:
+	var here: Vector3 = controller._walk_pos
+	var fight: bool = s.battle_left > 0.0
+	var pick := -1
+	var best := INF
+	for i in s.types.size():
+		if s.hp[i] <= 0.0 or not _can_reach(s, i, reach) or _shut(s, s.cells[i]):
+			continue
+		var d := Interior.tile_center(s.cells[i]).distance_to(here)
+		if fight and Supply.kind(s.types[i]) == "energy" and s.store_max[i] > 0.0 and s.seat_of[i] != "" and _used(s, i):
+			d += s.store_max[i] * 100.0   # the fewest shots
+		elif fight or Defs.family(s.types[i]) != "reactor":
+			continue
+		if d < best:
+			best = d
+			pick = i
+	if pick < 0 or fight and Interior.in_reach(s, here, pick):
+		return
+	var deck: int = s.cells[pick].y
+	job_said = "TO THE %s: put it back" % Interior.source_word(s.types[pick])
+	if fight:
+		job_said = "TO %s: it needs a battery next" % (SeatSwap.place(s, s.seat_of[pick]) if s.seat_of[pick] != "helm" else "THE " + SeatSwap.place(s, "helm"))
+	elif Interior.in_reach(s, here, pick):
+		job_said = Keybinds.fmt("PUT IT BACK: press {use}")
+	if deck != Interior.tile_of(here).y:
+		job_said = job_said.get_slice(":", 0) + _stairs(s, deck)
+	job_part = pick
+	_arrow_to(s, cam, pick, job_said, pulse, _ladder_to(s, deck), deck != Interior.tile_of(here).y)
+
+
+## Seconds until the reactor has a battery ready, every working part that needs one being
+## empty; -1 = one is ready, some part still has energy, or nothing makes any.
+func dry_secs(s: Node) -> int:
+	if s.design.get("base", false) or float(s.reactor_store) >= 1.0 or not BatteryRun.all_dry(s, self):
+		return -1
+	var make := 0.0
+	for i in s.types.size():
+		if s.hp[i] > 0.0:
+			make += float(Defs.MODULES[s.types[i]].get("power_out", 0.0))
+	return ceili((1.0 - float(s.reactor_store)) / make) if make > 0.0 else -1
 
 
 ## G's ninth belief: a first-timer on foot sees one useful thing to do from
@@ -774,14 +821,55 @@ func _look_ways(s: Node, from: Vector3i, _reach_now: Dictionary) -> void:
 func clear_from(s: Node, from: Vector3i) -> Dictionary:
 	if s.fires.is_empty() and s.air_low.is_empty():
 		return {}
-	var bad := {}
-	for t: Vector3i in Interior.tiles(s):
-		if _shut(s, t) and not Hazards.same_room(s, from, t):
-			bad[t] = true
+	var bad := bad_rooms(s, from)
 	if bad.is_empty():
 		return {}
 	# You may look into a bad room, not walk on through it into the next.
 	return Interior.reachable(s, from, func(a: Vector3i, b: Vector3i) -> bool: return not bad.has(a) or Hazards.same_room(s, a, b))
+
+
+## The tiles of other rooms that burn or have no air.
+func bad_rooms(s: Node, from: Vector3i) -> Dictionary:
+	var bad := {}
+	if not s.fires.is_empty() or not s.air_low.is_empty():
+		for t: Vector3i in Interior.tiles(s):
+			if _shut(s, t) and not Hazards.same_room(s, from, t):
+				bad[t] = true
+	return bad
+
+
+## What the way on the floor never leads over: they, but for the room it leads to.
+func _bars(s: Node, to: Vector3i) -> Dictionary:
+	var bad := {} if _clear.is_empty() else bad_rooms(s, Interior.tile_of(controller._walk_pos))
+	for t: Vector3i in bad.keys():
+		if Hazards.same_room(s, to, t):
+			bad.erase(t)
+	return bad
+
+
+var way_fire := -1       # the part whose fire blocks the only way to the empty cockpit, -1 = none
+var _way_fire_at := -10.0
+var _way_fire: Variant = null
+
+## The first fire on the only way to part i that is put out from where nothing burns
+## you (vision, 30 Dec), null = none.
+func fire_in_way(s: Node, here: Vector3, i: int) -> Variant:
+	if _t - _way_fire_at < 0.25 and _t >= _way_fire_at and (_way_fire == null or s.fires.has(_way_fire)):
+		return _way_fire
+	_way_fire_at = _t
+	_way_fire = null
+	var w = BayDrones.way(s, here, func(p: Vector3, _u: Vector3i) -> bool: return Interior.in_reach(s, p, i))
+	if w == null:
+		return null
+	var was := Interior.tile_of(here)
+	for q: Vector3i in w:
+		var t := Interior.tile_of(BayDrones._pos(q))
+		if s.fires.has(t):
+			if not s.fires.has(was) and was.y == t.y and (not _no_air(s, was) or Hazards.same_room(s, was, Interior.tile_of(here))):
+				_way_fire = t
+			break
+		was = t
+	return _way_fire
 
 
 ## No way to part i but through a room that burns or has no air.
@@ -994,10 +1082,16 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, lo
 			if found[i][1] == "FIRE" and Hazards.same_room(s, Interior.tile_of(here), found[i][3]):
 				own_fire[i] = found[i][0]
 				found[i][0] = WORTH["BOARDER DOOR"] - 1.0
+	way_fire = -1
 	if not "job_seat" in quiet and not _foe_near and _cockpit_empty(s):
 		for i in s.types.size():
 			if s.types[i] in Defs.BRAINS and s.hp[i] > 0.0 and _can_reach(s, i, reach) and not found.has(i):
 				add.call(i, s.cells[i], "COCKPIT")
+				# No way there but through fire: the first one on it, put out from the next room.
+				var f = null if found.has(i) or "job_fire" in quiet else fire_in_way(s, here, i)
+				if f != null and not layout.get(f, []).is_empty():
+					way_fire = layout[f][0]
+					found[way_fire] = [Interior.tile_center(f).distance_to(here) + WORTH["FIRE"], "FIRE", f.y, f]
 				break
 	if not "job_broken" in quiet:
 		for i in s.types.size():
@@ -1076,7 +1170,7 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, lo
 		if ShipSystems.in_fight(s, arena):
 			var ends: int = NearEnd.to_mend(s)
 			for i in found:
-				if found[i][1] == "COCKPIT" or i == ends:
+				if found[i][1] == "COCKPIT" or i == ends or i == way_fire:
 					cost = maxf(cost, found[i][0] + 0.5)
 		else:
 			cost = WORTH["HEAL"] - 49.0
@@ -1142,6 +1236,8 @@ func _trouble_arrows(s: Node, cam: Camera3D, pulse: float, reach: Dictionary, lo
 		word = word if pick != 0 else kind
 	elif deck == my_deck and hazard_word(s, here, kind, fix, pick).ends_with(fix):
 		word = hazard_word(s, here, kind, fix, pick)
+	if kind == "FIRE" and pick == way_fire and not (deck == my_deck and word.ends_with(fix)):
+		word = "PUT OUT THE FIRE: it blocks the way to the %s" % Clarity.brain_word(s).to_lower()
 	if kind == "BROKEN" and s.hp[pick] > 0.0:   # it still works: the last cockpit or reactor
 		word = word.replace("BROKEN", "MEND")
 	if kind == "FIRE" and not (deck == my_deck and spot == Interior.tile_of(here)):
@@ -1461,6 +1557,20 @@ func _next_job(s: Node, cam: Camera3D, low_any: bool, pulse: float, reach: Dicti
 					# A key only where it works at once (QA's played round: the
 					# cap stood there from two rooms away).
 					word = Keybinds.fmt("TAKE A BATTERY: hold {use}") if Interior.in_reach(s, here, i) else "TO THE %s: take a battery" % Interior.source_word(s.types[i])
+	# Everything is empty and the reactor makes the first: wait for it there, and know where it goes.
+	var secs := dry_secs(s) if pick < 0 and low_any and not "job_battery" in quiet else -1
+	if secs >= 0:
+		for i in s.types.size():
+			if Defs.MODULES.get(s.types[i], {}).has("power_out") and s.hp[i] > 0.0 and _can_reach(s, i, reach) and not _shut(s, s.cells[i]):
+				var d := Interior.tile_center(s.cells[i]).distance_to(here)
+				if d < best_d:
+					best_d = d
+					pick = i
+		if pick >= 0:
+			var to := BatteryRun.goal(s, Interior.tile_center(s.cells[pick]), self)
+			word = "%s: a battery in %d s" % ["WAIT HERE" if Interior.in_reach(s, here, pick) else "TO THE " + Interior.source_word(s.types[pick]), maxi(1, secs)]
+			if to >= 0:
+				word += ", %s first" % (SeatSwap.place(s, s.seat_of[to]) if s.seat_of[to] != "" and s.seat_of[to] != "helm" else "the " + (SeatSwap.place(s, "helm") if s.seat_of[to] == "helm" else Interior.place_name(s.types[to])))
 	# A gun somebody fires is short of rounds: from the hold. What the ship bar
 	# marks is what the arrow wants (QA: it said "TO GUN 1" beside LOW MISSILES).
 	var dry := _dry_gun(s) if CrewDrones.on(s) and not "job_battery" in quiet and not low_any else ""
@@ -1484,6 +1594,8 @@ func _next_job(s: Node, cam: Camera3D, low_any: bool, pulse: float, reach: Dicti
 				continue   # a crewmate sits there, and it fires nothing (vision, 29 Dec)
 			if not bot and st != "helm" and (st in s.crew_jobs or CrewDrones.GONE + st in s.crew_jobs):
 				bot = true   # a hired crewmate is on the way there, or comes back to it: it would turn round (QA, 29 Dec)
+			if bot and s.store_max[i] > 0.0 and s.store[i] <= 0.05:
+				continue   # nobody takes a seat without power from a crewmate (vision, 30 Dec)
 			if bot and weak:
 				continue   # what a crewmate holds is no order for who is weak (vision, 30 Dec)
 			var d := Interior.tile_center(s.cells[i]).distance_to(here) + (1000.0 if bot else 0.0)   # an empty one first
@@ -1913,7 +2025,7 @@ func _arrow_to(s: Node, cam: Camera3D, i: int, word: String, pulse: float, via =
 
 ## The way there on the floor (WayLine): each mark lies flat, a dark rim round it.
 func _way_line(s: Node, cam: Camera3D) -> void:
-	var way := WayLine.look(s, controller._walk_pos, pointed, pointed_part, _t)
+	var way := WayLine.look(s, controller._walk_pos, pointed, pointed_part, _t, _bars(s, pointed))
 	way_metres = WayLine.metres(way)
 	_way_end = Vector2.INF
 	if way_metres < WayLine.LEAST:
@@ -2085,7 +2197,7 @@ func _low_words(s: Node, boarding: bool, bad_room: bool) -> String:
 		return "LOW HEALTH: get away from the boarders"
 	for i in s.types.size():
 		if Defs.family(s.types[i]) == "medbay" and s.hp[i] > 0.0 and not s.ghost[i]:
-			return "LOW HEALTH: the MEDBAY heals you, fly first" if job_said.ends_with("fly the ship") else "LOW HEALTH: stand in the MEDBAY to heal"
+			return "LOW HEALTH: the MEDBAY heals you, fly first" if job_said.ends_with("fly the ship") else "LOW HEALTH: the MEDBAY heals you, the fire first" if way_fire >= 0 and job_part == way_fire else "LOW HEALTH: stand in the MEDBAY to heal"
 	return "LOW HEALTH: stay out of the fight"
 
 

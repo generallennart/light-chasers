@@ -68,7 +68,7 @@ func _run() -> void:
 		_size = size
 		get_window().size = size
 		await _wait(0.3)
-		for part: Callable in [_dead_ends, _weak, _to_bridge, _on_the_floor, _one_name, _wake_no_air, _plate_at_once, _arrows, _over_tip, _way_out, _stays_chosen, _airless_helm, _never_deadly, _way_shut, _fetch_stands, _fetch_rounds, _nobody_flies, _one_order, _two_orders, _one_goal, _shares, _mend_now, _idle_gun, _sits_again, _boarder_down, _boarder_breaks, _ahead, _below, _health_line, _hunted, _rows, _free_gun, _true_ways]:   # the last breaks the ship
+		for part: Callable in [_dead_ends, _do_ends, _weak, _to_bridge, _on_the_floor, _one_name, _wake_no_air, _plate_at_once, _arrows, _over_tip, _way_out, _stays_chosen, _airless_helm, _never_deadly, _way_shut, _fetch_stands, _fetch_rounds, _nobody_flies, _one_order, _two_orders, _one_goal, _shares, _mend_now, _idle_gun, _sits_again, _boarder_down, _boarder_breaks, _ahead, _below, _health_line, _hunted, _rows, _free_gun, _true_ways]:   # the last breaks the ship
 			if part_only != "" and not String(part.get_method()) in part_only.split(",") or part_only == "" and part == _dead_ends:
 				continue
 			if bad == "":
@@ -238,6 +238,153 @@ func _weak() -> String:
 			out = "%s: the arrow says '%s'" % [c[0], said]
 	_me.hp[bay] = full
 	arena.crew[1].hp = Skill.top_hp(arena.crew[1])
+	_me.remove_meta("dev_people")
+	_foe.global_position = was
+	return out
+
+
+## Three moments that said nothing, or sent you to a seat without power (vision, 30 Dec):
+## each line is done here as it stands, and it has to work: a battery nothing wants, a
+## fire on the only way to the empty cockpit while you are weak, and no battery anywhere.
+func _do_ends() -> String:
+	var here := _far_spot()
+	var use := Keybinds.key("use")
+	var fix := Keybinds.key("fix")
+	var was: Vector3 = _foe.global_position
+	var hp: PackedFloat32Array = _me.hp.duplicate()
+	var full: PackedFloat32Array = _me.store_max.duplicate()
+	var fight := [false]
+	var held := [true]
+	var health := [1.0]
+	var out := ""
+	var step := func(secs: float) -> void:
+		for k in ceili(secs / 0.05):
+			_me.set_meta("dev_people", _me.seats() if held[0] else [])
+			_foe.global_position = _me.global_position + Vector3(0, 0, -300.0 if fight[0] else -9000.0)
+			_me.battle_left = 5.0 if fight[0] else 0.0
+			_me.set_meta("foe_hit_t", Defs.game_time() if fight[0] else -100.0)
+			_me.last_hit = Defs.game_time() if fight[0] else -100.0
+			await _wait(0.05)
+	var stand := func(at: Vector3) -> void:
+		arena._put_on_foot(1, _me.ship_id, at)
+		arena._sync_crew.rpc(arena.crew)
+		over._job_at = []
+	var end_of_way := func() -> Vector3:
+		var w := WayLine.look(_me, ctl._walk_pos, over.pointed, over.pointed_part, Time.get_ticks_usec() / 1.0e6 + 5000.0, over._bars(_me, over.pointed))
+		return w[-1] if w.size() > 1 else ctl._walk_pos
+	ctl.bot_drive = true
+	# 1. A battery nothing wants: back into the reactor.
+	if "pod" in _me.types:
+		_me.load_pods()
+	_me.store = full.duplicate()
+	_me.fires.clear()
+	_me.reactor_store = 1.5
+	stand.call(ShipInterior.tile_center(here))
+	arena.crew[1].carry = 1
+	arena._sync_crew.rpc(arena.crew)
+	await step.call(1.5)
+	var row: String = ShipInterior.use_action(_me, ctl._walk_pos, arena.crew[1], arena.crew, 1).get("text", "")
+	print("[ends] still wanting: %s" % [range(_me.types.size()).filter(func(i): return _me.cell_sink_wants(i)).map(func(i): return [_me.types[i], _me.cells[i], over._can_reach(_me, i, {}), _me.store[i], _me.store_max[i]])])
+	print("[ends] battery, nothing wants it: arrow '%s', row '%s'" % [over.job_said, row])
+	await _snap("ends_1_battery")
+	if not "put it back" in over.job_said or not "NOTHING NEEDS A BATTERY" in row:
+		out = "a battery nothing wants: '%s', '%s'" % [over.job_said, row]
+	stand.call(end_of_way.call())
+	arena.crew[1].carry = 1
+	await step.call(0.8)
+	await _snap("ends_1_at_reactor")
+	var pool: float = _me.reactor_store
+	print("[ends] at the end of the way: '%s'" % over.job_said)
+	ctl._use_first = true   # a tap
+	ctl.bot_keys[use] = true
+	await step.call(0.4)
+	ctl.bot_keys.erase(use)
+	await step.call(0.3)
+	print("[ends] carries %d, the reactor had %.1f, has %.1f" % [arena.crew[1].carry, pool, _me.reactor_store])
+	if out == "" and (int(arena.crew[1].carry) != 0 or _me.reactor_store < pool + 0.9):
+		out = "the battery did not go back"
+	# ... in a fight it is kept, for the part that empties next.
+	fight[0] = true
+	stand.call(ShipInterior.tile_center(here))
+	arena.crew[1].carry = 1
+	await step.call(1.0)
+	await _snap("ends_1_fight")
+	print("[ends] in a fight: '%s'" % over.job_said)
+	if out == "" and not "needs a battery next" in over.job_said and over.job_said != "PLUG IN HERE":   # (a gun has fired: it wants one now)
+		out = "a battery in a fight: '%s'" % over.job_said
+	arena.crew[1].carry = 0
+	# 2. Weak, nobody flies, fire on every way: the first fire, put out from the next room.
+	held[0] = false
+	stand.call(ShipInterior.tile_center(here))
+	var ring := []
+	for t: Vector3i in ShipInterior.tiles(_me):
+		if ShipInterior.walkable(_me, t) and not Hazards.same_room(_me, here, t) and ShipInterior.FLAT.any(func(d): return Hazards.same_room(_me, here, t + d) and ShipInterior.connected(_me, t, t + d)):
+			ring.append(t)
+	for t in ring:
+		_me.fires[t] = 1.0
+	await step.call(0.4)
+	arena.crew[1].hp = Skill.top_hp(arena.crew[1]) * 0.25
+	await step.call(1.5)
+	await _snap("ends_2_fire")
+	print("[ends] weak, fire on %d of %d ways: '%s' to %s, plate '%s'" % [ring.size(), ring.size(), over.job_said, over.pointed, ctl.plates.now.get("text", "")])
+	if out == "" and "stand in the MEDBAY" in ctl.plates.now.get("text", ""):
+		out = "sent to the fire, the plate says '%s'" % ctl.plates.now.text
+	if out == "" and not "blocks the way" in over.job_said and not over.job_said.begins_with("FIRE: hold"):
+		out = "fire on the way: '%s'" % over.job_said
+	var fire = over.pointed
+	stand.call(end_of_way.call())
+	arena.crew[1].hp = Skill.top_hp(arena.crew[1]) * 0.25
+	await step.call(0.8)
+	await _snap("ends_2_at_fire")
+	var before: float = arena.crew[1].hp
+	var at := ShipInterior.tile_of(ctl._walk_pos)
+	ctl.bot_keys[fix] = true
+	var secs := 0.0
+	while _me.fires.has(fire) and secs < 12.0:
+		await step.call(0.25)
+		secs += 0.25
+	ctl.bot_keys.erase(fix)
+	print("[ends] from %s the fire at %s: %s after %.1f s, health %.1f, was %.1f" % [at, fire, "burns" if _me.fires.has(fire) else "out", secs, arena.crew[1].hp, before])
+	if out == "" and (_me.fires.has(fire) or arena.crew[1].hp < before - 0.5):
+		out = "the fire on the way was not put out unharmed"
+	_me.fires.clear()
+	arena.crew[1].hp = Skill.top_hp(arena.crew[1])
+	# 3. No battery anywhere, the reactor makes one.
+	for h in [true, false]:
+		held[0] = h
+		stand.call(ShipInterior.tile_center(here))
+		_me.reactor_store = 0.0
+		for i in _me.store.size():
+			_me.store[i] = 0.0
+		fight[0] = false
+		await step.call(1.0)
+		await _snap("ends_3_dry_" + ("held" if h else "empty"))
+		print("[ends] dry, seats %s: '%s'" % ["held" if h else "empty", over.job_said])
+		if out == "" and not (" a battery in " in over.job_said and "first" in over.job_said):
+			out = "no battery anywhere: '%s'" % over.job_said
+	stand.call(end_of_way.call())
+	await step.call(0.5)
+	var line: String = over.job_said
+	secs = 0.0
+	while _me.reactor_store < 1.0 and secs < 30.0:
+		await step.call(0.25)
+		secs += 0.25
+	await step.call(0.3)
+	print("[ends] '%s', one was ready after %.1f s, then '%s'" % [line, secs, over.job_said])
+	await _snap("ends_3_ready")
+	var n := RegEx.create_from_string("in (\\d+) s").search(line)
+	if out == "" and (n == null or absf(n.get_string(1).to_float() - secs) > 2.0 or not "TAKE A BATTERY" in over.job_said):
+		out = "waiting for the battery: '%s', %.1f s, then '%s'" % [line, secs, over.job_said]
+	arena.crew[1].carry = 1
+	arena._sync_crew.rpc(arena.crew)
+	await step.call(0.5)
+	print("[ends] with it in hand: '%s'" % over.job_said)
+	if out == "" and not (SeatSwap.place(_me, "helm") in over.job_said or over.job_said == "PLUG IN HERE"):
+		out = "the first battery goes elsewhere: '%s'" % over.job_said
+	ctl.bot_drive = false
+	arena.crew[1].carry = 0
+	_me.store = full.duplicate()
+	_me.hp = hp
 	_me.remove_meta("dev_people")
 	_foe.global_position = was
 	return out
@@ -736,9 +883,9 @@ func _stays_chosen() -> String:
 		ctl._walk_pos = ShipInterior.tile_center(spots[k % mini(3, spots.size())])
 		await _wait(0.1)
 		if k > 1:
-			words[over.job_said.get_slice(":", 0).get_slice(" ", 0)] = true
+			words[over.job_said.get_slice(":", 0).get_slice(" ", 0)] = over.job_said
 	_me.fires = {}
-	return "" if words.size() == 1 else "fire or extinguisher, step by step: %s" % [words.keys()]
+	return "" if words.size() == 1 else "fire or extinguisher, step by step: %s" % [words]
 
 
 ## A cockpit without air in a fight: the order outside is one the plate inside

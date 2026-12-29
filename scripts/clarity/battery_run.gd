@@ -27,18 +27,30 @@ static func goal(s: Node, from: Vector3, over: Control) -> int:
 	var clear: Dictionary = over.clear_from(s, at)
 	var best := -1
 	var best_d := INF
+	var dry := all_dry(s, over)
 	for i in s.types.size():
 		var d: float = ShipInterior.tile_center(s.cells[i]).distance_to(from)
 		if s.types[i] == "pod" and s.hp[i] > 0.0 and not s.pod_ready(i):
 			pass   # its launch charge
 		elif Supply.kind(s.types[i]) == "energy" and i < s.store_max.size() and s.store_max[i] > 0.0 and Supply.wants_battery(s, i):
-			d += pull(s, i) + (0.0 if over._used(s, i) else 1000.0)
+			d += pull(s, i) + (0.0 if over._used(s, i) else 1000.0) - (500.0 if dry and s.types[i] in Defs.BRAINS else 0.0)
 		else:
 			continue
 		if d < best_d and over._can_reach(s, i, reach) and over._can_reach(s, i, clear):
 			best_d = d
 			best = i
 	return best
+
+
+## Not one part somebody uses has energy left: the cockpit gets the first battery (vision, 30 Dec).
+static func all_dry(s: Node, over: Control) -> bool:
+	var some := false
+	for i in s.types.size():
+		if Supply.kind(s.types[i]) == "energy" and i < s.store_max.size() and s.store_max[i] > 0.0 and s.hp[i] > 0.0 and over._used(s, i):
+			some = true
+			if s.store[i] > 0.05:
+				return false
+	return some
 
 
 ## A fire or a boarder in the room at `from`: it goes before what is carried.

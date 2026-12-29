@@ -3492,6 +3492,9 @@ func use_item(ship_id: int, delta: float, first: bool) -> void:
 			if s.has_method("cell_source_take") and not s.cell_source_take(m):
 				return
 			c.carry = int(c.get("carry", 0)) + 1
+		"put_cell":
+			s.reactor_store += 1.0   # (over what it holds: Supply cuts it)
+			c.carry = maxi(0, int(c.get("carry", 0)) - 1)
 		"take_ext":
 			c["item"] = {"kind": "extinguisher", "n": 1, "ship": s.ship_id, "from": m}
 		"drone_start":

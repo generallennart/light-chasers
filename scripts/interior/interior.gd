@@ -812,6 +812,9 @@ static func use_action(s: Node, local: Vector3, c: Dictionary, crew: Dictionary,
 				broken_sink = i
 			if ok and wants:
 				return {"do": "plug", "module": i, "hold": true, "time": quick * Defs.CELL_PLUG_TIME, "text": "Hold {use}: plug a battery into the %s" % module_label(t).get_slice("\n", 0)}
+			# Nothing wants it: back where it came from (vision, 30 Dec). In a fight you keep it.
+			if t == "reactor" and ok and c.get("team", -1) == s.team and spare_battery(s) and s.battle_left <= 0.0:
+				return {"do": "put_cell", "module": i, "hold": false, "text": "{use}: put the BATTERY back, nothing needs it"}
 			# Arms not full: more batteries from the reactor (G answer 9).
 			if not arms_full and t == "reactor" and ok and (s.cell_source_ready(i) if s.has_method("cell_source_ready") else true):
 				return {"do": "take_cell", "module": i, "hold": true, "time": quick * Defs.CELL_PICKUP_TIME, "text": "Hold {use}: take another BATTERY (%d / %d)" % [int(c.get("carry", 0)), Skill.arms(c)]}
@@ -868,12 +871,21 @@ static func use_action(s: Node, local: Vector3, c: Dictionary, crew: Dictionary,
 						near_i = i
 		if near_i >= 0:
 			return {"do": "", "module": -1, "near": near_i, "hold": false, "text": head + ": the %s needs one. Step closer and hold {use}" % module_label(Defs.family(s.types[near_i])).get_slice("\n", 0)}
+		if c.get("team", -1) == s.team and spare_battery(s):
+			if s.battle_left > 0.0:
+				return {"do": "", "module": -1, "hold": false, "text": head + ": all are full, the fight empties one soon"}
+			return {"do": "", "module": -1, "hold": false, "text": Keybinds.fmt("NOTHING NEEDS A BATTERY · [{use}] put it back at the %s") % source_word(Array(s.types).filter(func(t): return Defs.family(t) == "reactor")[0]) if s.has_power() else "NOTHING NEEDS A BATTERY: no reactor to put it back in"}
 		return {"do": "", "module": -1, "hold": false, "text": head + ": walk to a gun, shield, cockpit, thruster or pod bay and hold {use}"}
 	if holding == FabGear.PLATE and FabGear.plates(s) >= FabGear.MAX_PLATES:
 		return {"do": "", "module": -1, "hold": false, "text": "This ship has its %d Neutronium plates: keep this one until one breaks" % FabGear.MAX_PLATES}
 	if holding != "" and holding != "extinguisher" and econ:
 		return {"do": "", "module": -1, "hold": false, "text": econ.item_label(peer)}
 	return {}
+
+
+## No part of this ship that works wants a battery: one in your arms has nowhere to go.
+static func spare_battery(s: Node) -> bool:
+	return not range(s.types.size()).any(func(i: int) -> bool: return s.cell_sink_wants(i))
 
 
 ## Would part i take carried goods of this kind? (Storage's sinks are per

@@ -17,15 +17,15 @@ static var _way := PackedVector3Array()
 
 ## The way on this deck, in the ship's own metres, [] = none or none needed. `part` >= 0:
 ## to where its key works; else to the tile `to`.
-static func look(s: Node, from: Vector3, to: Vector3i, part: int, now: float) -> PackedVector3Array:
-	var goal := [s.ship_id, to, part]
+static func look(s: Node, from: Vector3, to: Vector3i, part: int, now: float, bars := {}) -> PackedVector3Array:
+	var goal := [s.ship_id, to, part, bars.size()]
 	if goal == _goal and now - _asked < AGAIN and now >= _asked:
 		return _way
 	_asked = now
 	_goal = goal
 	_way = PackedVector3Array()
-	var good := func(p: Vector3, u: Vector3i) -> bool: return ShipInterior.in_reach(s, p, part) if part >= 0 else u == to
-	var spots = BayDrones.way(s, from, good)
+	var good := func(p: Vector3, u: Vector3i) -> bool: return ShipInterior.in_reach(s, p, part) if part >= 0 else _at_fire(s, p, u, to) if s.fires.has(to) else u == to
+	var spots = BayDrones.way(s, from, good, Vector3.INF, bars)
 	if spots == null or (spots as Array).is_empty():
 		return _way
 	var pts := PackedVector3Array([from])
@@ -45,6 +45,14 @@ static func look(s: Node, from: Vector3, to: Vector3i, part: int, now: float) ->
 		i = k
 	_way = out
 	return _way
+
+
+## Where the key puts the fire at `to` out and it does not burn you: the next tile.
+static func _at_fire(s: Node, p: Vector3, u: Vector3i, to: Vector3i) -> bool:
+	if u == to:
+		return true
+	var c := ShipInterior.tile_center(to)
+	return u - to in ShipInterior.FLAT and not s.fires.has(u) and ShipInterior.connected(s, u, to) and Vector2(p.x - c.x, p.z - c.z).length() <= ShipInterior.REACH - 0.1
 
 
 static func _free(s: Node, a: Vector3, b: Vector3) -> bool:

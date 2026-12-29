@@ -215,7 +215,7 @@ static func _floor(s: Node) -> Dictionary:
 ## The shortest way from `from` to the first spot `good` says yes to: a list
 ## of spots, [] = already there, null = no way. Locked doors are passed (they
 ## cost a wait), closed rooms are not entered.
-static func way(s: Node, from: Vector3, good: Callable, avoid := Vector3.INF) -> Variant:
+static func way(s: Node, from: Vector3, good: Callable, avoid := Vector3.INF, bars := {}) -> Variant:   # bars: tiles never walked on
 	var ground := _floor(s)
 	var a := _spot(from)
 	var lost := not ground.has(a)   # the floor under it is shot away: first back onto what is left
@@ -254,6 +254,8 @@ static func way(s: Node, from: Vector3, good: Callable, avoid := Vector3.INF) ->
 			if avoid != Vector3.INF and _pos(n).distance_to(avoid) < minf(1.2, _pos(q).distance_to(avoid)):
 				continue   # not through them
 			var u: Vector3i = ground[n]
+			if bars.has(u):
+				continue
 			if u != t and (not ShipInterior.connected(s, t, u) or RoomSeal.stops(s, t, u)):
 				continue
 			back[n] = q
