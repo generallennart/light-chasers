@@ -1856,6 +1856,13 @@ static func no_pilot_gun(ship: Node) -> bool:
 var _was_dead := false   # the spectator view you are in began with a death (not a fresh join)
 
 
+var _aboard_was := 0   # the ship you were in a frame ago
+
+## You sit in another ship than the one you were in, without having walked there.
+static func changed_ship(was: int, me: Dictionary) -> bool:
+	return was != 0 and int(me.get("ship", 0)) != 0 and int(me.ship) != was
+
+
 ## The line that greets you in a seat: who you are on a first spawn, "back"
 ## only after a death.
 static func spawn_line(after_death: bool, seat_name: String, ship_name: String) -> String:
@@ -2750,6 +2757,10 @@ func _physics_process(delta: float) -> void:
 			# over LAN was greeted with it); a first seat says who you are.
 			_show_notice(spawn_line(_was_dead, DesignLib.SEAT_NAMES.get(me.seat, me.seat), arena.ships[me.ship].display_name()))
 			Clarity.hint_t = 0.0   # key hints show again for the new seat
+		elif _dead_since < 0.0 and me.get("seat", "") != "" and changed_ship(_aboard_was, me) and arena.ships.has(me.ship):
+			# Straight into another ship, from the shipyard: it says which one you have.
+			_show_notice(spawn_line(false, DesignLib.SEAT_NAMES.get(me.seat, me.seat), arena.ships[me.ship].display_name()))
+			Clarity.hint_t = 0.0
 		elif _dead_since >= 0.0 and arena.ships.has(me.get("walk", 0)):
 			var rs = arena.ships[me.walk]
 			if rs.design.get("base", false) and arena.economy:
@@ -2762,6 +2773,7 @@ func _physics_process(delta: float) -> void:
 		_dead_since = -1.0
 		_was_dead = false
 		dead_watch = null
+	_aboard_was = int(me.get("ship", 0) if me.get("seat", "") != "" else me.get("walk", 0))
 	if me.get("seat", "") != "helm":
 		_forget_target = true   # away from the helm, a bot may pick targets there
 		_pilot_away = true
