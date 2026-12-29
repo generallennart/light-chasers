@@ -1044,6 +1044,12 @@ func phase_travel(secs: float) -> void:
 		if want_cruise != _cruising:
 			_cruising = want_cruise
 			key(KEY_SHIFT, want_cruise)
+		elif want_cruise and _m_far > 0.0 and not "--qa-hold-shift" in OS.get_cmdline_user_args() and ship().velocity.length() < 60.0 and now_s() - _again_t > 6.0:   # it only boosts: let go and press again
+			_again_t = now_s()
+			qa("shift_again", {"fight": ShipSystems.shift_fight(ship(), arena), "v": roundi(ship().velocity.length())})
+			key(KEY_SHIFT, false)
+			await wait(0.3)
+			key(KEY_SHIFT, true)
 		if now_s() - _last_travel_log > 10.0:
 			_last_travel_log = now_s()
 			qa("travel_leg", {"here": here, "to": r[0], "dist": roundi(d), "speed": roundi(ship().velocity.length()), "cruise": ship().get("cruise"), "thr_empty": _thrusters_empty(ship()),
@@ -1367,12 +1373,15 @@ func phase_core(secs: float) -> void:
 
 
 ## Far legs inside a system: steer by the route, cruise when lined up.
+var _hold_to := Vector3.INF   # SHIFT stays down till this place, whatever I steer at
+
+
 func cruise_toward(p: Vector3) -> float:
 	var wp := nav_to(p)
 	var d := steer_to(wp)
 	if dust_guard():
 		return d
-	var want: bool = ship().global_position.distance_to(p) > maxf(900.0, ship().velocity.length() * 3.0) \
+	var want: bool = ship().global_position.distance_to(_hold_to if _hold_to != Vector3.INF else p) > maxf(320.0 if _m_far > 0.0 else 900.0, ship().velocity.length() * 3.0) \
 		and absf(rad_to_deg((-ship().global_transform.basis.z).angle_to(wp - ship().global_position))) < (75.0 if _cruising else 30.0)
 	if want != _cruising:
 		_cruising = want
@@ -7950,6 +7959,7 @@ func _m_armed(s: Node) -> bool:
 
 
 ## To a place in this system with the real keys, and stand still there.
+var _again_t := 0.0
 var _m_far := 0.0    # m: from here on I cruise (0 = the match pilot's own numbers)
 var _m_rock := -1    # this rock and no other
 
@@ -9632,6 +9642,7 @@ func scene_tails() -> void:
 				continue
 			goal = m
 			break
+		_hold_to = gx.to_world(int(sy.id), b)
 		cruise_toward(gx.to_world(int(sy.id), goal))
 		top = maxf(top, s.velocity.length())
 		var n: int = gx.phenomena.chain_run(s)
@@ -10261,3 +10272,99 @@ func scene_rangerwalk() -> void:
 		if not pics.is_empty() and now_s() - t1 >= pics[0]:
 			await shot("rw_control_%s" % str(pics.pop_front()).replace(".", "p"))
 	qa("rw_end", {"alive": s.alive, "offline": s.offline_parts("control").map(func(q): return s.types[q])})
+
+
+## RED's three Rangers come through the gate for my Outpost while I am one system
+## away in a Ranger. --qa-warned: I turn home at RAIDERS AT HOME (the lookout),
+## else when the Outpost is hit. 3 s to react, then by hand home and into them.
+func scene_lookout() -> void:
+	get_window().size = Vector2i(1280, 720)
+	var gx = arena.galaxy
+	var mr = arena.match_rules
+	var team: int = me().team
+	var warned := "--qa-warned" in OS.get_cmdline_user_args()
+	var hb = _base_of(team)
+	var home: int = hb.system
+	var next: int = -1
+	var enemy: int = gx.home_system(1 - team)
+	for i in gx.system_count():
+		if i != home and gx.route(home, i).size() == 1 and (next < 0 or i != enemy):
+			next = i
+	var g: Vector3 = gx.jump_point(next, home)
+	var out: Vector3 = (gx.to_world(next, Vector3.ZERO) - g).normalized()
+	var s = await scene_ship("Ranger", next, gx.local_of(g) + out * 40000.0, gx.local_of(g) + out * 80000.0)
+	stock_ship(s)
+	await wait(8.0)
+	arena.economy.jumps_left[s.ship_id] = 2   # as in the ships a match begins with
+	_raid = {"haul": [], "ships": [], "fetch": []}
+	get_tree().physics_frame.connect(_raid_haul)
+	var from: Vector3 = gx.jump_point(home, enemy if gx.route(enemy, home).size() == 1 else next)
+	var foes := []
+	for k in int(_qa_opt("raiders", "3")):
+		var d: Vector3 = (hb.global_position - from).normalized()
+		var id: int = arena.spawn_design(1 - team, "Ranger", from + d * 300.0 + d.cross(Vector3.UP).normalized() * (k - 1) * 150.0, atan2(-d.x, -d.z), 2, DesignLib.get_design("Ranger"), home)
+		foes.append(arena.ships[id])
+		stock_ship(arena.ships[id])
+		mr._bot_state[id] = {"goal": "raid", "dest": hb.global_position, "base": hb.ship_id, "sys": home, "at": 1e9}
+	var t0 := now_s()
+	var at := {}
+	_lookout_log(foes, hb, t0, at)
+	qa("lookout", {"home": gx.system(home).name, "me_in": gx.system(next).name, "gate_km": roundi(from.distance_to(hb.global_position) / 1000.0), "raiders": foes.size(), "warned": warned, "roof": str(hb.get_meta("roof_own", []))})
+	while now_s() - t0 < 600.0 and not at.has("warn" if warned else "hit"):
+		await get_tree().physics_frame
+	await wait(3.0)
+	at.leave = roundi(now_s() - t0)
+	qa("lookout_leave", at)
+	while now_s() - t0 < 900.0 and s.alive and not at.has("core") and foes.any(func(f): return is_instance_valid(f) and f.alive):
+		if me().get("seat", "") != "helm" and not await go_sit("helm"):
+			await wait(1.0)
+			continue
+		if gx.ship_system(s) != home:
+			goal_override = home
+			travel_only = true
+			await phase_travel(200.0)
+			travel_only = false
+			goal_override = -1
+			if gx.ship_system(s) == home:
+				at.home_system = roundi(now_s() - t0)
+			continue
+		if _m_threats(1500.0).is_empty():
+			_m_far = 250.0
+			await _m_go(hb.global_position, hb.radius + 250.0, 200.0)
+			await wait(0.5)
+			continue
+		if not at.has("there"):
+			at.there = roundi(now_s() - t0)
+			qa("lookout_there", at.duplicate())
+		await _m_fight(120.0)
+	qa("lookout_end", {"at": at, "me": s.alive, "hull": snappedf(s.health_fraction(), 0.01), "raiders_left": foes.filter(func(f): return is_instance_valid(f) and f.alive).size(), "outpost": snappedf(hb.health_fraction(), 0.01)})
+
+
+func _lookout_log(foes: Array, hb: Node, t0: float, at: Dictionary) -> void:
+	var line := 0.0
+	var mr = arena.match_rules
+	var team: int = hb.team
+	while is_instance_valid(hb) and not at.has("core"):
+		await get_tree().physics_frame
+		var t := roundi(now_s() - t0)
+		for f in foes:   # the crew sits down at the guns once the base is near (seated from the start the bot does not cruise)
+			if is_instance_valid(f) and f.alive and not f.has_meta("dev_people") and f.global_position.distance_to(hb.global_position) < 3000.0:
+				_raid_people(f, true, 9, 1.0)
+		if not at.has("warn") and (Engine.get_physics_frames() % 40 == 0 and _screen_words().any(func(w): return "RAIDERS AT HOME" in w) or "RAIDERS AT HOME" in str(ctl()._notice.text) or arena.economy.roof != null and arena.economy.roof._raids.get(hb.ship_id, {}).get("told", false)):
+			at.warn = t
+			qa("lookout_warned", {"at_s": t, "text": str(ctl()._notice.text)})
+			await shot("warned")
+		if not at.has("hit") and Defs.game_time() - float(hb.get_meta("foe_hit_t", -100.0)) < 1.0:
+			at.hit = t
+			qa("lookout_hit", {"at_s": t})
+			await shot("hit")
+		if not at.has("vault") and mr.vault_index(hb) < 0:
+			at.vault = t
+		if str(mr.cores[team].state) != "home":
+			at.core = t
+			qa("lookout_core", {"at_s": t, "state": mr.cores[team].state})
+		if now_s() > line:
+			line = now_s() + 10.0
+			var v: int = mr.vault_index(hb)
+			qa("lookout_10s", {"s": t, "km": foes.map(func(f): return snappedf(f.global_position.distance_to(hb.global_position) / 1000.0, 0.1) if is_instance_valid(f) and f.alive else -1), "foes": foes.map(func(f): return snappedf(f.health_fraction(), 0.01) if is_instance_valid(f) and f.alive else 0),
+				"outpost": snappedf(hb.health_fraction(), 0.01), "vault": roundi(hb.hp[v]) if v >= 0 else -1, "me": snappedf(ship().health_fraction(), 0.01) if ship() != null else -1})
