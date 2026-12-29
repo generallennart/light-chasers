@@ -245,7 +245,7 @@ func _draw() -> void:
 	var wb := font.get_string_size(b, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 	var w := TeamSign.ROOM + wa + wb + font.get_string_size(_name + c, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 24.0
 	plate = Rect2(roundf((size.x - w) * 0.5), 10.0, w, 34.0)
-	draw_rect(plate, Color(0.02, 0.03, 0.06, 0.86))
+	MenuLook.ground(self, plate, 0.86)
 	var at := plate.position + Vector2(12, 24)
 	TeamSign.before(self, at, fs, _team)
 	at.x += TeamSign.ROOM
@@ -275,7 +275,7 @@ func _keys(font: Font) -> void:
 	for e: Array in row:
 		var k: String = e[0]
 		var cap := Rect2(x, box.position.y + 5.0, 24.0, 22.0)
-		draw_rect(cap, Color(0.02, 0.03, 0.06, 0.9))
+		MenuLook.ground(self, cap, 0.9)
 		draw_rect(cap, Color.WHITE, false, 1.5)
 		Clarity.key_string(self, font, Vector2(x + 12.0 - font.get_string_size(k, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x * 0.5, box.position.y + 21.0), k, fs, Color.WHITE)
 		draw_string(font, Vector2(x + 32.0, box.position.y + 21.0), e[1], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE)

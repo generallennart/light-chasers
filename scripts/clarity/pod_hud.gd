@@ -85,7 +85,7 @@ func _draw() -> void:
 	var hw := font.get_string_size(hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
 	var hx := c.x - (kw + 8.0 + hw) * 0.5
 	var cap := Rect2(hx, size.y - 40.0, kw, 24.0)
-	draw_rect(cap.grow_individual(6.0, 3.0, hw + 16.0, 3.0), Color(0.02, 0.03, 0.06, 0.7))
+	MenuLook.ground(self, cap.grow_individual(6.0, 3.0, hw + 16.0, 3.0), 0.7)
 	draw_rect(cap, Color(0.05, 0.07, 0.12))
 	draw_rect(cap, Color.WHITE, false, 1.5)
 	draw_string(font, cap.position + Vector2(7, 17), "MOUSE", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color.WHITE)

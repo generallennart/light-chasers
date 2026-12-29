@@ -189,7 +189,7 @@ func _ready() -> void:
 	_notice.draw.connect(_draw_notice_small)
 	_notice.draw.connect(_draw_core_bar)
 	_notice_plate = StyleBoxFlat.new()
-	_notice_plate.bg_color = Color(0.02, 0.03, 0.06, 0.9)   # holds over a white moon
+	_notice_plate.bg_color = Color(MenuLook.PLATE.darkened(0.35), 0.9)   # holds over a white moon
 	_notice_plate.set_content_margin_all(6.0)
 	_notice_plate.set_corner_radius_all(4)
 	_notice_board = _notice_plate.duplicate()   # boarders: the amber plate of what hurts you
@@ -414,7 +414,7 @@ func _ready() -> void:
 	# Over a white-hot star the status lines (JUMP CHARGING, CRUISING) must
 	# still read (vision): a dark backing behind the text.
 	vbg = StyleBoxFlat.new()
-	vbg.bg_color = Color(0.02, 0.03, 0.06, 0.82)   # the weapon bar caption's plate (vision 19 Dec)
+	vbg.bg_color = Color(MenuLook.PLATE.darkened(0.35), 0.82)   # the weapon bar caption's plate (vision 19 Dec)
 	vbg.content_margin_left = 10
 	vbg.content_margin_right = 10
 	vbg.content_margin_top = 2
@@ -470,7 +470,7 @@ const FIGHT_RED := Color("ff4a3d")
 func _build_window(layer: CanvasLayer) -> void:
 	_window = PanelContainer.new()
 	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.02, 0.03, 0.06, 0.85)
+	style.bg_color = Color(MenuLook.PLATE.darkened(0.35), 0.85)
 	style.border_color = Color("4fc3f7")
 	style.set_border_width_all(2)
 	style.set_content_margin_all(4)

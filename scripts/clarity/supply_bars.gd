@@ -259,7 +259,7 @@ func _draw() -> void:
 	var ship := _ship()
 	if ship == null:
 		return
-	draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.03, 0.06, 0.78))
+	MenuLook.ground(self, Rect2(Vector2.ZERO, size), 0.78)
 	var hs: int = Clarity.sun_heat_state(ship)
 	var shield_last := false
 	if hs > 0:

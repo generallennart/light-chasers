@@ -1651,7 +1651,7 @@ func _draw() -> void:
 	var now := Time.get_ticks_msec() / 1000.0
 	var pulse := 0.5 + 0.5 * sin(now * 6.0)
 	# Dark enough to read over a lit room or a sun.
-	draw_style_box(MenuLook.box(Color(MenuLook.PLATE, 0.88), Color(MenuLook.EDGE, 0.55), 1, Vector2.ZERO, 5), Rect2(Vector2.ZERO, _base))
+	MenuLook.ground(self, Rect2(Vector2.ZERO, _base), 0.9)
 	var me: Dictionary = controller.my()
 	var foreign: bool = _ship.team != me.get("team", -1)
 	var crew_y := -1.0

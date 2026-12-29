@@ -714,7 +714,7 @@ func _draw_compass(vs: Vector2) -> void:
 	if _on_incoming(Rect2(hp + Vector2(-4, -15), Vector2(_font.get_string_size(hl, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 8.0, 20))):
 		return
 	if Clarity.walking and Engine.get_process_frames() - Clarity.tab_info_frame <= 2:   # a plate as under the lines below: a lit room swallowed both bare lines
-		draw_rect(Rect2(hp.x - 6.0, hp.y - 36.0, Clarity.tab_info_rect.size.x + 4.0, 43.0), Color(0.02, 0.03, 0.06, 0.82))
+		MenuLook.ground(self, Rect2(hp.x - 6.0, hp.y - 36.0, Clarity.tab_info_rect.size.x + 4.0, 43.0), 0.82)
 	_text_l(hp, hl, 13, Color(0.75, 0.85, 1.0, 0.9))
 	# World labels step clear of it (QA r13: STAR/HEAT BAND overprinted it).
 	Clarity.add_block(Rect2(hp + Vector2(-4, -15), Vector2(_font.get_string_size(hl, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 8.0, 20)))
@@ -1197,7 +1197,7 @@ func _core_chip(p: Vector2, t: String, col: Color, loud: bool, team := -1) -> fl
 	for k in rows.size():
 		var r := Rect2(rows[k].position + Vector2(0, under), rows[k].size)
 		var side := tm if k == 0 else 0.0
-		draw_rect(r, Color(0.02, 0.03, 0.06, 0.78))
+		MenuLook.ground(self, r, 0.78)
 		if side > 0.0:
 			TeamSign.draw(self, r.position + Vector2.ONE * tm * 0.5, TeamSign.LEAST, team)
 		else:
@@ -1243,7 +1243,7 @@ func _draw_dark(vs: Vector2, y: float) -> void:
 		return
 	var w := maxf(_font.get_string_size(d[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x, _font.get_string_size(d[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x) + 28.0
 	var box := Rect2(vs.x * 0.5 - w * 0.5, y - 24.0, w, 56.0)
-	draw_rect(box, Color(0.02, 0.03, 0.06, 0.85))
+	MenuLook.ground(self, box, 0.85)
 	draw_rect(Rect2(box.position, Vector2(4.0, box.size.y)), Clarity.glow(_my_team()))
 	_text_c(Vector2(vs.x * 0.5, y), d[0], 20, Color(1, 0.8, 0.6))
 	_text_c(Vector2(vs.x * 0.5, y + 22.0), d[1], 16, Color(0.9, 0.93, 1.0))
@@ -1931,7 +1931,7 @@ func _draw_ships_on(sys_id: int, team: int, to_map: Callable, _scale: float) -> 
 				_draw_post_name(s, p, col)
 				continue
 			var bw: float = _font.get_string_size(bn, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
-			draw_rect(Rect2(p + Vector2(20 + tm, -17), Vector2(bw + 6, 14)), Color(0.02, 0.03, 0.06, 0.85))
+			MenuLook.ground(self, Rect2(p + Vector2(20 + tm, -17), Vector2(bw + 6, 14)), 0.85)
 			draw_string(_font, p + Vector2(23 + tm, -6), bn, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Clarity.ink(col))
 			_ml_used.append(Rect2(p.x + 21.0 + tm, p.y - 18.0, _font.get_string_size(bn, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 4.0, 15.0))
 			_ml_names.append(_ml_used[-1])
@@ -1939,7 +1939,7 @@ func _draw_ships_on(sys_id: int, team: int, to_map: Callable, _scale: float) -> 
 				# The place, never what is inside it (the Core may be elsewhere).
 				var vn: String = "%s VAULT" % Clarity.TEAM_NAMES[s.team % 4]
 				var vw: float = _font.get_string_size(vn, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
-				draw_rect(Rect2(p + Vector2(20 + tm, 2), Vector2(vw + 6, 15)), Color(0.02, 0.03, 0.06, 0.85))
+				MenuLook.ground(self, Rect2(p + Vector2(20 + tm, 2), Vector2(vw + 6, 15)), 0.85)
 				draw_string(_font, p + Vector2(23 + tm, 14), vn, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Clarity.ink(col))
 				_ml_used.append(Rect2(p.x + 21.0 + tm, p.y + 2.0, vw + 4.0, 15.0))
 				_ml_names.append(_ml_used[-1])
@@ -2047,7 +2047,7 @@ func _draw_post_name(s: Node, p: Vector2, col: Color) -> void:
 	var box := Rect2(p + Vector2(20, -34), Vector2(w + more + 6.0, 15.0))
 	while _ml_used.any(func(b): return b.intersects(box)):
 		box.position.y -= 16.0
-	draw_rect(box, Color(0.02, 0.03, 0.06, 0.85))
+	MenuLook.ground(self, box, 0.85)
 	draw_string(_font, box.position + Vector2(3, 12), name, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Clarity.ink(col))
 	if hit:
 		draw_arc(p, 16.0, 0, TAU, 24, Clarity.AMBER, 2.5, true)
@@ -2095,7 +2095,7 @@ func _draw_survey_marks(vs: Vector2) -> void:
 func _survey_plate(p: Vector2, t: String, col: Color) -> void:
 	var w: float = _font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
 	var box := Rect2(p.x - w * 0.5 - 6.0, p.y - 14.0, w + 12.0, 19.0)
-	draw_rect(box, Color(0.02, 0.03, 0.06, 0.9))
+	MenuLook.ground(self, box, 0.9)
 	draw_rect(Rect2(box.position, Vector2(3.0, box.size.y)), col)
 	draw_string(_font, Vector2(p.x - w * 0.5, p.y), t, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.96, 0.94, 0.9, col.a))
 	_ml_used.append(box)
@@ -2241,14 +2241,14 @@ func _draw_cores_on(sys_id: int, team: int, to_map: Callable) -> void:
 		# both pushed right of the parked ships, on backings (audit 2).
 		if c.state != "home":   # at home the Outpost's sign stands for both
 			var box := Rect2(p + spot, Vector2(ww, TeamSign.SIDE))
-			draw_rect(box, Color(0.02, 0.03, 0.06, 0.85))
+			MenuLook.ground(self, box, 0.85)
 			TeamSign.draw(self, box.position + Vector2.ONE * TeamSign.SIDE * 0.5, TeamSign.LEAST, int(t))
 			draw_string(_font, box.position + Vector2(TeamSign.ROOM, 18), word, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Clarity.ink(Clarity.glow(int(t))))
 			_ml_used.append(box)
 			continue
 		var x := TeamSign.ROOM + 23.0
 		var cw: float = _font.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
-		draw_rect(Rect2(p + Vector2(x - 3.0, 2), Vector2(cw + 6, 15)), Color(0.02, 0.03, 0.06, 0.85))
+		MenuLook.ground(self, Rect2(p + Vector2(x - 3.0, 2), Vector2(cw + 6, 15)), 0.85)
 		draw_string(_font, p + Vector2(x, 14), word, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Clarity.ink(Clarity.glow(int(t))))
 		_ml_used.append(Rect2(p.x + x - 2.0, p.y + 2.0, cw + 4.0, 15.0))
 

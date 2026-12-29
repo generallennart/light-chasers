@@ -40,7 +40,7 @@ func _draw() -> void:
 	var r := Rect2(Vector2(b.get_center().x - SIZE.x / 2.0, b.position.y - SIZE.y - 5.0), SIZE)
 	drawn = r.grow(3.0)
 	Clarity.add_block(drawn)
-	draw_rect(drawn, Color(0.02, 0.03, 0.06, 0.86))
+	MenuLook.ground(self, drawn, 0.86)
 	var f := clampf(ram.speed / TOP, 0.0, 1.0)
 	draw_rect(Rect2(r.position, Vector2(SIZE.x * f, SIZE.y)), COL if ram.speed >= Defs.RAM_MIN_SPEED else Color("8a94a8"))
 	draw_rect(r, Color(COL, 0.6), false, 1.0)

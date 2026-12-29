@@ -874,7 +874,7 @@ func _draw_kit_line(line: Array) -> void:
 		if said.intersects(box):
 			at.y += said.end.y + 6.0 - box.position.y
 			box.position.y = said.end.y + 6.0
-	draw_rect(box, Color(0.03, 0.04, 0.07, 0.8))
+	MenuLook.ground(self, box, 0.8)
 	if _kit_held > 0.0:
 		draw_rect(Rect2(box.position, Vector2(box.size.x * minf(_kit_held / KIT_HOLD, 1.0), box.size.y)), Color(TODO, 0.3))
 	if todo:
@@ -1235,7 +1235,7 @@ func _draw_guidance(snap: Dictionary, me: Dictionary, sid: int, e: Array, is_doc
 	if step != "" and _kit_line()[0] == "":
 		var w := _font.get_string_size(step, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
 		var at := Vector2(vs.x * 0.5 - w * 0.5, 70)
-		draw_rect(Rect2(at.x - 10, at.y - 18, w + 20, 26), Color(0.03, 0.04, 0.07, 0.6))
+		MenuLook.ground(self, Rect2(at.x - 10, at.y - 18, w + 20, 26), 0.6)
 		_text(at, step, WARN if to_home else TEXT, 16)
 	# Merchant stations in the system you are in.
 	var g = arena.get("galaxy")
@@ -1352,7 +1352,7 @@ func _draw_rock_name(s: Node3D) -> void:
 	_rock_box = box
 	rock_named = words
 	Clarity.add_block(box)   # region labels step clear
-	draw_rect(box, Color(0.03, 0.04, 0.07, 0.75))
+	MenuLook.ground(self, box, 0.75)
 	_text(p, words, TEXT, 15)
 	rock_where = [at, Engine.get_process_frames()]
 
@@ -1451,7 +1451,7 @@ func _card(lines: Array) -> void:
 	var w: float = lines.map(func(l): return _font.get_string_size(l, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x).max() + 24.0
 	var vs := get_viewport_rect().size
 	var r := Rect2(floorf((vs.x - w) * 0.5), floorf(vs.y * 0.54), w, 12 + lines.size() * 19)
-	draw_rect(r, Color(0.03, 0.04, 0.07, 0.92))
+	MenuLook.ground(self, r, 0.92)
 	draw_rect(r, Color(1, 1, 1, 0.35), false, 1.0)
 	Clarity.add_block(r)
 	for k in lines.size():
@@ -1612,7 +1612,7 @@ func _draw() -> void:
 		Clarity.top_reserved = 12.0 + rows * 19.0
 		_draw_jobs_and_notices(snap, team)
 		return
-	draw_rect(Rect2(x - 12, 4, STORE_W, 8 + rows * 19), Color(0.03, 0.04, 0.07, 0.7))
+	MenuLook.ground(self, Rect2(x - 12, 4, STORE_W, 8 + rows * 19), 0.7)
 	Clarity.add_block(Rect2(x - 12, 4, STORE_W, 8 + rows * 19))   # world labels step clear (QA r13)
 	Clarity.store_plate = Rect2(global_position + Vector2(x - 12, 4), Vector2(STORE_W, 8 + rows * 19))
 	Clarity.store_frame = Engine.get_process_frames()
@@ -1761,7 +1761,7 @@ func _draw_calm(d: Dictionary) -> void:
 	below.append_array(d.war)
 	var rows: int = (2 if d.docked or d.shop else 1) + below.size()
 	var plate := Rect2(x - 12, 4, STORE_W, 8 + rows * 19)
-	draw_rect(plate, Color(0.03, 0.04, 0.07, 0.7))
+	MenuLook.ground(self, plate, 0.7)
 	Clarity.add_block(plate)
 	Clarity.store_plate = Rect2(global_position + plate.position, plate.size)
 	Clarity.store_frame = Engine.get_process_frames()
@@ -1940,12 +1940,12 @@ func _draw_jobs_and_notices(snap: Dictionary, team: int) -> void:
 		var kw := 32.0 if key else 0.0
 		var px := minf(Clarity.under_globe_x, get_viewport_rect().size.x - lw - kw - 22.0)
 		var plate := Rect2(px - 6.0, py - PRINT_SIZE - 2.0, lw + kw + 18.0, PRINT_SIZE + 10.0)
-		draw_rect(plate, Color(0.02, 0.03, 0.06, 0.78))
+		MenuLook.ground(self, plate, 0.78)
 		draw_rect(Rect2(plate.position, Vector2(4.0, plate.size.y)), Clarity.glow(team))
 		_text(Vector2(px + 4.0, py + 2.0), label, Clarity.glow(team).lerp(Color.WHITE, 0.45) if j[6] else TEXT, PRINT_SIZE)
 		if key:
 			var cap := Rect2(px + 4.0 + lw + 10.0, plate.position.y + 2.0, 22.0, plate.size.y - 4.0)
-			draw_rect(cap, Color(0.02, 0.03, 0.06, 0.9))
+			MenuLook.ground(self, cap, 0.9)
 			draw_rect(cap, Color.WHITE, false, 1.5)
 			Clarity.key_string(self, _font, Vector2(cap.get_center().x - _font.get_string_size("Y", HORIZONTAL_ALIGNMENT_LEFT, -1, PRINT_SIZE).x * 0.5, py + 2.0), "Y", PRINT_SIZE, Color.WHITE)
 			job_said[-1] += " [Y]"
@@ -2004,7 +2004,7 @@ func _draw_rock_word() -> void:
 			break
 		box.position.y += 30.0
 	rock_word_box = box
-	draw_rect(Rect2(box.position - global_position, box.size), Color(0.02, 0.03, 0.06, 0.95))
+	MenuLook.ground(self, Rect2(box.position - global_position, box.size), 0.95)
 	draw_rect(Rect2(box.position - global_position, box.size), Color.WHITE, false, 1.5)
 	_text(box.position - global_position + Vector2(10.0, 18.0), rock_said, Color.WHITE, 15)
 
@@ -2086,7 +2086,7 @@ func _draw_notices() -> void:
 				w[1] += get_process_delta_time()
 			break
 		ny = box.position.y - global_position.y + 19.0
-		draw_rect(Rect2(box.position - global_position, box.size), Color(0.02, 0.03, 0.06, 0.82))
+		MenuLook.ground(self, Rect2(box.position - global_position, box.size), 0.82)
 		for l in lines:
 			var lw := _font.get_string_size(l, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
 			_text(Vector2(mid - lw * 0.5, ny), l, notice_col(str(n[0])), 18)
