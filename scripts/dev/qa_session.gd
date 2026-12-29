@@ -8046,11 +8046,16 @@ func _m_defend(team: int) -> bool:
 	var parked: Array = arena.ships.values().filter(func(o): return is_instance_valid(o) and o.alive and o.team == team and not ec.is_base(o) and _m_armed(o) and o.health_fraction() > 0.5 \
 		and not arena.seat_taken(o.ship_id, "helm") and o.global_position.distance_to(b.global_position) < b.radius + 300.0)
 	parked.sort_custom(func(x, y): return dear.call(x) > dear.call(y))
+	if s == null:   # on foot in a ship that flies: only its pilot can bring me home
+		var w = arena.ships.get(int(me().get("walk", 0)))
+		if w != null and not ec.is_base(w) and ec.docked_base(w) == null:
+			await wait(2.0)
+			return true
 	var at_home: bool = s == null or ec.docked_base(s) != null
 	if at_home and not parked.is_empty() and (s == null or not _m_armed(s) or dear.call(parked[0]) > dear.call(s)):
 		var ok := await _m_take(parked[0].ship_id)
 		qa("defend_take", {"ship": parked[0].display_name(), "ok": ok, "after_call": roundi(now_s() - _m_call_at)})
-	elif s != null and not at_home and _m_threats(1500.0).is_empty():
+	elif s != null and not at_home and (_m_threats(1500.0).is_empty() or not _m_armed(s)):   # an unarmed miner runs home whatever is near
 		await _m_dock()
 	elif s != null and _m_armed(s) and not _m_threats(1800.0).is_empty():
 		qa("defend_fight", {"ship": s.display_name(), "foes": _m_threats(1800.0).map(func(e): return "%s %.2f" % [e.display_name(), e.health_fraction()]), "base": snappedf(b.health_fraction(), 0.01)})
@@ -11871,3 +11876,78 @@ func scene_slip() -> void:
 				qa("slip", {"ship": n, "s": roundi(now_s() - t0), "mps": snappedf(s.velocity.length(), 0.1), "forward": snappedf(-v.z, 0.1), "side": snappedf(v.x, 0.1), "up": snappedf(v.y, 0.1), "off_nose_deg": roundi(rad_to_deg(s.velocity.angle_to(-s.global_basis.z))), "nose_off_aim_deg": snappedf(rad_to_deg((-s.global_basis.z).angle_to(far - s.global_position)), 0.01)})
 		key(KEY_W, false)
 		at += Vector3(0, 1500, 0)
+
+
+## --qa-scene=homealone: I walk in my own Outpost, a Ranger stands at the dock, five
+## raiders come. What does the screen send me to, and does it lead there?
+func scene_homealone() -> void:
+	get_window().size = Vector2i(1280, 720)
+	var team: int = me().team
+	var b := _base_of(team)
+	arena._put_on_foot(1, b.ship_id, Interior.tile_center(b.cells[b.types.find("medbay")] if b.types.has("medbay") else b.cells[0]))
+	arena._sync_crew.rpc(arena.crew)
+	await wait(1.0)
+	_m_stage_raid(0.0, team)
+	await wait(1.0)
+	for o in arena.ships.values():
+		if o.team != team and not MatchRules.is_base(o) and o.global_position.distance_to(b.global_position) < 4000.0:
+			var off: Vector3 = o.global_position - b.global_position
+			o.global_position = b.global_position + off.normalized() * (off.length() - 1950.0)
+	var t0 := now_s()
+	var was := []
+	var pics := 0
+	while now_s() - t0 < 60.0 and b.alive:
+		await wait(1.0)
+		if pics < 6 and now_s() - t0 > [2.0, 10.0, 18.0, 28.0, 40.0, 55.0][pics]:
+			pics += 1
+			await shot("home_%d" % roundi(now_s() - t0))
+		var w: Array = _screen_words()
+		if w != was:
+			was = w
+			qa("homealone", {"s": roundi(now_s() - t0), "words": w})
+
+
+## --qa-scene=whylost [--qa-what=reactor|cockpit]: my Ranger loses its reactor (or its
+## cockpit) first. What do the words after it name?
+func scene_whylost() -> void:
+	get_window().size = Vector2i(1280, 720)
+	var home: int = _base_of(int(me().team)).system
+	var at: Vector3 = arena.galaxy.system(home).jumps.values()[0] * 0.8
+	for what in ["reactor", "cockpit"]:
+		var s = await scene_ship("Ranger", home, at, Vector3.ZERO)
+		stock_ship(s)
+		await wait(3.0)
+		var full: Array = Array(s.hp)
+		var foe: int = arena.spawn_design(1 - int(me().team), "Ranger", s.global_position + s.global_basis.x * 300.0, atan2(s.global_basis.x.x, s.global_basis.x.z), 0, DesignLib.get_design("Ranger"), home)
+		var o: Node = arena.ships[foe]
+		stock_ship(o)
+		_raid = {"haul": [], "ships": [], "fetch": []}
+		_raid_people(o, true, 9, 1.0)
+		arena.match_rules._bot_state[foe] = {"goal": "raid", "dest": s.global_position, "base": s.ship_id, "sys": home, "at": 1e9}
+		var g0 := now_s()   # its real shots hit me before the part goes: the harm on record is theirs
+		while now_s() - g0 < 40.0 and not " from " in str(s.get_meta("last_harm", "")):
+			arena.match_rules._raid_aim(o, arena.match_rules._bot_state[foe])
+			for i in s.hp.size():
+				if not s.part_gone(i):
+					s.hp[i] = full[i]
+			await get_tree().physics_frame
+		var hit: Array = range(s.types.size()).filter(func(i): return ("core" in s.types[i] or "reactor" in s.types[i]) if what == "reactor" else s.types[i] in ["helm", "bridge"])
+		qa("whylost", {"take": what, "harm": str(s.get_meta("last_harm", "")), "parts": hit.map(func(i): return s.types[i])})
+		for i in hit:
+			s.damage_module(i, 9999.0, 0.0, arena)
+		var t0 := now_s()
+		var was := []
+		while now_s() - t0 < 14.0:
+			await wait(0.5)
+			var w: Array = _screen_words()
+			if w != was:
+				was = w
+				qa("whylost", {"take": what, "s": snappedf(now_s() - t0, 0.1), "words": w})
+			if roundi((now_s() - t0) * 2.0) in [6, 16]:
+				await shot("lost_%s" % what)
+		if arena.ships.has(foe):
+			arena.ships[foe].queue_free()
+			arena.ships.erase(foe)
+		while float(me().get("dead", 0.0)) > 0.0 and now_s() - t0 < 60.0:
+			await wait(1.0)
+		at *= 0.98
