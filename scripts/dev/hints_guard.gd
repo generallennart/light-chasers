@@ -10494,7 +10494,7 @@ func _seat_dark(s: Node, lines: Array) -> String:
 		print("[hints] at gun 3, %s: runs %s, bar '%s', said %s" % [StaysOn.name_of(s), runs, _ctl._volley_bar.head_now, lines])
 		if runs.has(m != 1) or runs.is_empty():
 			return "%s: the guns of gun 3 run: %s" % [StaysOn.name_of(s), runs]
-		if m != 1 and (shields.call() != up or not StaysOn.name_of(s) in _ctl._volley_bar.head_now or lines.any(func(l): return l.begins_with("GUN 3 ON"))):
+		if m != 1 and (shields.call() != up or _ctl._volley_bar.head_now != "GUNS OFF · the pilot's P puts guns first" or lines.any(func(l): return l.begins_with("GUN 3 ON"))):
 			return "%s: shields %s, then %s; the bar says '%s', the news %s" % [StaysOn.name_of(s), up, shields.call(), _ctl._volley_bar.head_now, lines]
 		arena._put_on_foot(1, s.ship_id, ShipInterior.open_spot(s, s.cells[gun], ShipInterior.tile_center(s.cells[gun])))
 		arena._sync_crew.rpc(arena.crew)

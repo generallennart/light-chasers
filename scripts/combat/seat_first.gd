@@ -103,6 +103,9 @@ static func row(s: Node, seat: String) -> String:
 	return "{man}: " + man + hand + ("" if off.is_empty() else " · switches off " + HelmLines.parts(s, off, true))
 
 const DARK := " · stays off: "
+## At the seat itself (vision, 29 Dec: "GUNS OFF: BALANCED" told nobody anything who had
+## never pressed P). True on every order that leaves a gun dark: on GUNS FIRST none is.
+const HELPS := " · the pilot's P puts guns first"
 
 
 ## The rooms aboard leave a part that pays for a seat to the news: its own crew hears one

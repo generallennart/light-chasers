@@ -803,6 +803,8 @@ func _draw() -> void:
 		# Any seat: switched off for want of crew is no charge to wait for (28 Dec:
 		# a lone pilot read CHARGING 0 % for good).
 		head = "%s OFF: %s" % ["GUN" if guns.size() == 1 else "GUNS", HelmLines.short_of(ship, _first_off(ship, guns))]
+		if SeatFirst.why_dark(ship, _first_off(ship, guns)) != "":
+			head = head.get_slice(":", 0) + SeatFirst.HELPS   # the line below says what is short
 	# Every gun gone: no charge to wait for (a "CHARGING 0%" here reads as broken HUD).
 	if not guns.is_empty() and guns.all(func(gi): return ship.hp[gi] <= 0.0):
 		# BROKEN can be fixed by hand, LOST is rebuilt after the fight (vision's
