@@ -1053,6 +1053,8 @@ func _step_tips() -> void:
 ## screen said it). It waits for cover, news, map and danger; cut off early it
 ## comes again until it has been read.
 const GOAL_STAY := 7.0
+const GOAL_AFTER := 0.5   # s the top stands free before it speaks
+var _free_at := 0.0
 var goal_read := 0.0
 
 func _step_goal() -> void:
@@ -1063,6 +1065,9 @@ func _step_goal() -> void:
 			_notice.text = ""
 			_notice.modulate.a = 0.0
 		return
+	# Cut off it does not queue: let out first, it stood one frame before the news behind it.
+	if plates.waiting.any(func(e: Dictionary) -> bool: return e.text == Objectives.WIN):
+		plates.waiting = plates.waiting.filter(func(e: Dictionary) -> bool: return e.text != Objectives.WIN)
 	if goal_read >= GOAL_STAY - 1.0:
 		return
 	if plates.now.get("text", "") == Objectives.WIN:
@@ -1072,6 +1077,9 @@ func _step_goal() -> void:
 	if _plate_t < 2.0 or LoadingScreen.active != null or in_lesson() or rules == null or not Objectives.told(rules, int(_my().get("team", -1))):
 		return
 	if Clarity.fight_now or tips_shut() or plates.hush or plates.busy or plates.alarm or not plates.now.is_empty() or not plates.waiting.is_empty() or not notice_idle():
+		_free_at = _plate_t
+		return
+	if _plate_t - _free_at < GOAL_AFTER:   # news that waited too comes a frame later and took its place: a flicker (29 Dec)
 		return
 	_show_notice(Objectives.WIN)
 	if plates.now.get("text", "") == Objectives.WIN:
