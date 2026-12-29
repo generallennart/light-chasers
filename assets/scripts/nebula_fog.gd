@@ -391,6 +391,9 @@ static func _env(from: Node) -> Environment:
 	return (list[0] as WorldEnvironment).environment
 
 
+var _still := false
+
+
 func _process(dt: float) -> void:
 	var cam := seen_from()
 	var parent := get_parent() as Node3D
@@ -429,6 +432,11 @@ func _process(dt: float) -> void:
 		_walling_until = Engine.get_process_frames() + 2
 	_lay_clouds_under()
 	_hide_walled_clouds()
+	# A cloud of a system you are not in, and nothing of it left in the view.
+	var still := k <= 0.0 and k_reg <= 0.0 and want <= 0.0 and _owner != self and not parent.is_visible_in_tree()
+	if still and _still:
+		return
+	_still = still
 	if sight > 0.0:
 		# Overlapping nebulas hand the wall over: crossing from one into the next
 		# keeps the fog up (no thin-then-thick dip, and the clouds stay hidden).

@@ -1081,6 +1081,8 @@ out("deal_done", [[L(S("Big Cardboard Box Impact_ 02"), start=0.24, dur=0.4, hp=
 out("ship_bell", [[L(F("v22", 353233), start=0.08, dur=2.6, pitch=0.6, hp=220, fout=1.2, snap=True)]], tilt=(0.5, 0.5))
 # Armed enemies close in on you in peace: a wooden ratchet, two quick turns, the old gas alarm of the trenches.
 out("closing", [[L(F("n", 375708), start=0.55, dur=0.38, pitch=0.66, hp=300, sat=8, fout=0.06, snap=True), L(F("n", 375708), start=1.02, dur=0.5, pitch=0.7, hp=300, sat=8, at=0.46, fout=0.12)]], tilt=(0.4, 0.2))
+# A crewmate asks you for something: the buzzer inside an old office telephone, two short calls.
+out("crew_call", [[L(F("call", 763483), start=0.565, dur=0.15, pitch=0.75, hp=300, fin=0.004, fout=0.02), L(F("call", 763483), start=2.575, dur=0.26, pitch=0.75, at=0.25, hp=300, fin=0.004, fout=0.04)]], tilt=(0.5, 0.5))
 # A mended part works again: an electric mower is switched on and its motor runs up.
 out("works_again", [[L(S("Electric_Mower_Engine_Isolated_running_turn_on_off"), start=0.05, dur=1.1, pitch=1.6, hp=240, sat=8, fout=0.3, snap=True, env=[(0, 0.3), (0.06, 0.3), (0.14, 1.0), (1.1, 1.0)])]], tilt=(0.5, 0.5))
 # Your shield is back: a real switch closes and the current behind it holds.
