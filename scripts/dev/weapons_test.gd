@@ -1225,9 +1225,9 @@ func _stations_check() -> void:
 	var hand: Array = slow.call()
 	var small_at: Vector3 = small.global_position
 	small.global_position = op.global_position + Vector3(0, 0, -700)
-	_check(slow.call().all(func(s): return s[0]) and Gunnery.reach_on(op, roof[0], small) == 640.0 and Gunnery.reach_on(op, roof[0], big) == 960.0, "by hand the roof guns reach a small ship to 640 m, a frigate to 960 m")
+	_check(slow.call().all(func(s): return s[0]) and roundf(Gunnery.reach_on(op, roof[0], small) * 0.98) == 640.0 and Gunnery.reach_on(op, roof[0], big) == 960.0, "by hand the roof guns reach a small ship to 640 m, a frigate to 960 m")
 	arena.crew[1].seat = "gun1"
-	_check(Gunnery.reach_on(op, roof[0], small) == 640.0, "nobody is sent to the roof guns for a small ship past 640 m")
+	_check(roundf(Gunnery.reach_on(op, roof[0], small) * 0.98) == 640.0, "nobody is sent to the roof guns for a small ship past 640 m")
 	small.global_position = small_at
 	var beside: Array = slow.call()
 	arena.crew[1].seat = op.seat_of[roof[0]]

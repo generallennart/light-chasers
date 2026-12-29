@@ -101,7 +101,7 @@ static func blocker(s: Node, i: int, dir: Vector3) -> int:
 ## also while nobody sits there yet: who is sent to it must reach something. 0 = no reach of its own.
 static func reach_on(s: Node, i: int, target: Node) -> float:
 	var reach := Defs.part_reach(s.types[i])
-	return minf(reach, BattleStations.HAND_REACH) if target != null and BattleStations.is_roof(s, i) \
+	return minf(reach, BattleStations.HAND_FAR) if target != null and BattleStations.is_roof(s, i) \
 		and not target.design.get("base", false) and not str(target.design.get("class", "")) in Defs.WEAPONS.laser_heavy.tracks else reach
 
 
@@ -113,7 +113,7 @@ static func too_slow_for(s: Node, i: int, target: Node, shown := false) -> bool:
 	var tracks: Array = Defs.WEAPONS.get(Defs.MODULES[s.types[i]].get("weapon", ""), {}).get("tracks", [])
 	return target != null and not tracks.is_empty() and not target.design.get("base", false) \
 		and not str(target.design.get("class", "")) in tracks and not (BattleStations.hand_seen(s, i) if shown \
-		else BattleStations.by_hand(s, i) and s.global_position.distance_to(target.global_position) <= BattleStations.HAND_REACH)
+		else BattleStations.by_hand(s, i) and s.global_position.distance_to(target.global_position) <= BattleStations.HAND_FAR)
 
 
 ## A base's slow roof lasers: do they shoot at us? Players must see why a
