@@ -1903,6 +1903,9 @@ func _looks_guard() -> void:
 	_check(str(tc.sheet.cards[3][1]).contains(" for %d s " % int(Grinder.CUT)), "THRESHER sheet: how long cutting the line takes")
 	_check(tc.get("needs", []) == ["grinder"] and GlanceSheet.listed(tc) == GlanceSheet.buildable("grinder"), "THRESHER sheet is listed only with the grinder")
 	var bc := GlanceSheet.course_by_id("bombs")
+	# FIRST MATCH was in no list: "whole" asked it for parts it does not need (29 Dec).
+	var gone: Array = GlanceSheet.courses().filter(func(o): return not o.has("needs") and not GlanceSheet.listed(o)).map(func(o): return o.title)
+	_check(gone.is_empty(), "every lesson that needs no part is in the list, missing: %s" % [gone])
 	_check(GlanceSheet.listed(bc) == bc.needs.all(GlanceSheet.buildable), "BOMBS is listed only once its three parts are")
 	_check(says[2].contains(" %d s " % int(Defs.EMP_TIME)), "DISRUPT sheet, card 3 stands alone: %d s off" % int(Defs.EMP_TIME))
 	# The BEAMS sheet and the Halberd's card say what the guns do.
