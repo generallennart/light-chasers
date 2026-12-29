@@ -2693,10 +2693,7 @@ func online_plan(helm: bool) -> PackedByteArray:
 	for i in types.size():
 		on[i] = 0 if off.has(i) else 1
 	if not helm and Defs.SOLO_STATION_STAYS_ON:
-		# The station a player physically mans keeps working (vision knob).
-		for i in types.size():
-			if hp[i] > 0.0 and seat_of[i] in manned_seats:
-				on[i] = 1
+		_man_stations(on)
 	if not helm and crew_aboard > 0:
 		# Everybody up and fighting a fire: the drones inside still help (vision).
 		for i in types.size():
@@ -2708,6 +2705,17 @@ func online_plan(helm: bool) -> PackedByteArray:
 		if i >= 0 and i < types.size() and hp[i] > 0.0:
 			on[i] = 1
 	return on
+
+
+## The station a player physically mans keeps working (vision knob). True = one came on.
+func _man_stations(on: PackedByteArray) -> bool:
+	var more := false
+	if Defs.SOLO_STATION_STAYS_ON:
+		for i in types.size():
+			if hp[i] > 0.0 and seat_of[i] in manned_seats and on[i] == 0:
+				on[i] = 1
+				more = true
+	return more
 
 
 ## Host: switch systems on in the pilot's priority order until the budget
@@ -2722,6 +2730,8 @@ func assign_control() -> void:
 		# a gun they sit down at goes on. A lost cockpit: what was on runs on.
 		helm_empty_for += get_physics_process_delta_time()
 		if count_brains() == 0:
+			if _man_stations(online):
+				pack_online()
 			return
 		helm = true
 	# Perf: same parts alive, same crew, same mode as last tick: same answer.
@@ -2731,6 +2741,8 @@ func assign_control() -> void:
 		return
 	_ctl_key = key
 	online = online_plan(helm)
+	if not helm_manned:   # also in those first seconds (vision, 29 Dec: at a gun, and it said TOO FEW CREW)
+		_man_stations(online)
 	cp_used = control_plan(cp_mode, helm)[0]
 	pack_online()
 
