@@ -7,7 +7,7 @@ extends "res://scripts/tutorial/drill_take.gd"
 ## and a fresh wreck stands there with its clock at 60 s.
 
 const FAR := 58.0          # m, ship to ship
-const LEFT := 0.25         # rad; further round, the reactor beside the cockpit is in the way
+const LEFT := 0.18         # rad; further round, the reactor before the cockpit is in the way
 
 var _blown := 0
 var _shut := false

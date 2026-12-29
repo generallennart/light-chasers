@@ -11,6 +11,18 @@ door 1,0,0: back
 door 1,0,0: up
 door 0,0,1: right
 door 1,0,1: back
+door -1,0,-2: back
+door 1,0,-1: back
+deck -1:
+. . . . . . . 
+. . . . . . . 
+. . . . . . . 
+. . . . . . . 
+. . . # . . . 
+. . . # . . . 
+. . . . . . . 
+. . . . . . . 
+. . . . . . . 
 deck 1:
 . . . . . . . 
 . . . . . . . 
@@ -26,8 +38,8 @@ deck 0:
 . LpTb# TbLp. 
 . Lph @ @ Lp. 
 TrR R @ @ h Tl
-TrR R H h h Tl
-~ h h h B B # 
+TrR R # h h Tl
+~ h h H B B # 
 # QaQah m i # 
 T QaQah QbQbT 
 T . J . QbQbT 
