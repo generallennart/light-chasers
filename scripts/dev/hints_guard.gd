@@ -4181,6 +4181,7 @@ func _lone_raid() -> String:
 		if stands[0] != Vector3.ZERO:
 			ShipSystems.mark_foe_hit(b, 1 - int(b.team))
 			b.set_meta("last_action", Defs.game_time())
+	var raid := _hold
 	arena._put_on_foot(1, b.ship_id, ShipInterior.tile_center(here))
 	arena._sync_crew.rpc(arena.crew)
 	# From which side do guns reach it, and where is it past them all?
@@ -4199,9 +4200,11 @@ func _lone_raid() -> String:
 	var mates := []
 	# A ship at the dock goes first (vision, 29 Dec): with an enemy aboard it, or
 	# somebody in its seat, there is none.
-	var docked: Array = arena.ships.values().filter(func(o): return o.alive and o.team == b.team and arena.economy.is_parked(o.ship_id))
+	var docked: Array = arena.ships.values().filter(func(o): return o.alive and o.team == b.team and not Respawn.is_base(o) and (arena.economy.is_parked(o.ship_id) or Respawn.at_dock(arena, o, b)))
 	if docked.is_empty():
 		return "no ship at the dock to be sent to"
+	docked.sort_custom(func(x, y): return [BaseRaid.worth(x), x.ship_id] > [BaseRaid.worth(y), y.ship_id])
+	var best: Node = docked[0]
 	var free := func(yes: bool, foe_in: bool) -> void:
 		for k in docked.size():
 			arena.crew.erase(60 + k)
@@ -4213,6 +4216,7 @@ func _lone_raid() -> String:
 				arena.avatar_pos[60 + k] = [docked[k].ship_id, Vector3.ZERO, 0.0]
 	for what: String in ["ship", "ship, own room", "ship, two", "ship, foe aboard", "reactor", "whole", "holes", "own room", "two", "past", "three", "over"]:
 		free.call(what.begins_with("ship"), what == "ship, foe aboard")
+		arena.crew[1]["hold"] = 0.0   # I left my ship long ago
 		st.holes = {} if what == "whole" else {away[0]: 0.0}
 		st.fires = {} if what == "whole" else {away[-1]: 0.6}
 		st.broken = [fam.call("cargo")[0]] if what != "whole" else []
@@ -4245,7 +4249,7 @@ func _lone_raid() -> String:
 		var kinds: Array = over.jobs.values().map(func(j): return j[1])
 		print("[raid] %s: arrow %s '%s', jobs %s, first row %s" % [what, first, over.job_said, kinds, acts.slice(0, 1)])
 		var good := false
-		var fly: bool = not acts.is_empty() and str(acts[0][1]).begins_with("take a spare ship")
+		var fly: bool = not acts.is_empty() and str(acts[0][1]) == "take the %s at the dock" % best.design.name
 		match what:
 			"ship": good = first == "" and over.job_said == "" and fly
 			"ship, own room": good = first == "HULL BREACH" and not fly
@@ -4270,6 +4274,37 @@ func _lone_raid() -> String:
 		await _snap("lone_here")
 		if _ctl.notice_now() != "YOUR OUTPOST UNDER ATTACK: here":
 			out = "I stand in my Outpost under fire and the news says '%s'" % _ctl.notice_now()
+	# Y is that ship only while its row stands (vision, 29 Dec): it counts down
+	# after a change of ship, and with an enemy aboard the key is the yard again.
+	var yard: Node = arena.economy.view.hud
+	for what: String in ["foe aboard", "cooling", "ready"] if out == "" else []:
+		st.holes = {}
+		st.fires = {}
+		st.broken = []
+		stands[0] = hit
+		_hold = raid
+		free.call(true, what == "foe aboard")
+		arena.crew[1]["hold"] = 8.0 if what == "cooling" else 0.0
+		await _wait(1.5)
+		var row: Array = (_ctl.walk_info.get("acts", []) + [["", ""]])[0]
+		await _snap("dock_" + what.replace(" ", "_"))
+		_press_key(KEY_Y, true)
+		_press_key(KEY_Y, false)
+		await _wait(0.9)
+		var at: Dictionary = arena.crew[1]
+		var open: bool = yard.panel_open()
+		print("[raid] Y, %s: the row %s, the yard open %s, I am in ship %d seat '%s' (the best is %d)" % [what, row, open, int(at.ship), at.seat, best.ship_id])
+		var good := false
+		match what:
+			"foe aboard": good = open and int(at.ship) != best.ship_id and not str(row[1]).begins_with("take the ")
+			"cooling": good = not open and int(at.ship) != best.ship_id and str(row[1]).begins_with("take the %s at the dock IN " % best.design.name)
+			"ready": good = not open and int(at.ship) == best.ship_id and at.seat == "helm"
+		if open:
+			_press_key(KEY_Y, true)
+			_press_key(KEY_Y, false)
+		if not good:
+			out = "Y under fire, %s: the row says %s, the yard is open %s, I sit in ship %d '%s'" % [what, row, open, int(at.ship), at.seat]
+			break
 	# At a gun a crewmate holds: one key takes the seat.
 	if out == "":
 		arena._put_on_foot(1, b.ship_id, ShipInterior.tile_center(ShipInterior.nearest_walkable(b, ShipInterior.seat_tile(b, "gun1"))))

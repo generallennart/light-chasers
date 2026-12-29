@@ -35,18 +35,50 @@ static func guns(arena: Node, s: Node) -> Array:
 		return q.begins_with("gun") and i >= 0 and s.hp[i] > 0.0 and absf(now - float(_good.get([s.ship_id, q], -99.0))) < LOST and not arena.seat_taken(s.ship_id, q))
 
 
-## A ship at the dock that may be taken: with an enemy aboard it may not.
-static func ship(arena: Node, team: int) -> bool:
-	if not arena.economy.rejoin_hint(team).begins_with("take a spare ship"):
-		return false
-	var parked: Array = arena.economy.view.snap.get("parked", []) if not arena.multiplayer.is_server() and arena.economy.view else []
-	return arena.ships.values().any(func(o: Node) -> bool:
-		return o.alive and o.team == team and (arena.economy.is_parked(o.ship_id) or o.ship_id in parked) and not arena.seat_taken(o.ship_id, "helm") and not Respawn.boarded(arena, o))
+## The dearest armed ship that may be taken here, a parked spare or one that lies at
+## the dock with nobody at its helm, null = none.
+## With an enemy aboard it may not (Respawn.change, crew's rule).
+static func ship(arena: Node, s: Node) -> Node:
+	var econ: Node = arena.economy
+	var parked: Array = econ.view.snap.get("parked", []) if not arena.multiplayer.is_server() and econ.view else []
+	var best: Node = null
+	for id: int in arena.ships:
+		var o: Node = arena.ships[id]
+		if not o.alive or o.team != s.team or Respawn.is_base(o) or not (econ.is_parked(id) or id in parked or Respawn.at_dock(arena, o, s)) \
+				or arena.seat_taken(id, "helm") or not armed(o) or Respawn.boarded(arena, o):
+			continue
+		if best == null or [worth(o), id] > [worth(best), best.ship_id]:
+			best = o
+	return best
+
+
+static var _worth := {}   # instance -> value: counted once, asked every frame
+
+static func worth(s: Node) -> float:
+	if not _worth.has(s.get_instance_id()):
+		_worth[s.get_instance_id()] = EconDefs.design_value(s.design)
+	return _worth[s.get_instance_id()]
+
+
+static func armed(s: Node) -> bool:
+	return s.design.cells.any(func(c: Array) -> bool: return DesignLib.is_weapon(c[0]) and not c[0] in ["tractor", "hook", "probe", "probe2"])
+
+
+## The first row of whoever is sent there: [words, ship id, may it be pressed].
+## The press is the change of ship the yard's page asks for, nothing more.
+static func row(arena: Node, s: Node, me: int) -> Array:
+	var o := ship(arena, s)
+	if o == null:
+		return []
+	var may: Dictionary = Respawn.change(arena, me, o)
+	if not may.st in ["ready", "cool"]:
+		return []
+	return ["take the %s at the dock%s" % [o.design.name, " " + Respawn.change_word(may) if may.st == "cool" else ""], o.ship_id, may.st == "ready"]
 
 
 ## Who is sent to that ship, 0 = nobody: one at a time, the same on every screen.
 static func flier(arena: Node, s: Node) -> int:
-	if not SHIP_FIRST or not ship(arena, s.team):
+	if not SHIP_FIRST or ship(arena, s) == null:
 		return 0
 	var who := inside(arena, s)
 	return who.min() if not who.is_empty() else 0

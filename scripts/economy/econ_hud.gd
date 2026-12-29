@@ -652,6 +652,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		if event.keycode == KEY_Y or (event.keycode == KEY_ESCAPE and panel_open()):
 			# A team that is out watches: it has no yard any more (QA, 28 Dec).
 			var open: bool = not panel_open() and event.keycode == KEY_Y and not _out()
+			if open and econ().arena.controller.take_docked():
+				get_viewport().set_input_as_handled()
+				return
 			_panel.visible = false
 			_yard.visible = false
 			_post.visible = false
