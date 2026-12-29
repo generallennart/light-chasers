@@ -268,7 +268,9 @@ static func words(arena: Node, s: Node) -> Array:
 			return [" · ".join(bits), l[4] != "" or l[5]]
 		"shop":
 			var at: Array = arena.economy.view.snap.get("merchants", {}).get("stations", [])
-			return ["DOCKED · " + str(at[int(l[1])][0]) if int(l[1]) < at.size() else "DOCKED", false]
+			# You trade by being near: nothing holds the ship there and nothing mends it, so
+			# it is not docked (critic, 29 Dec: said of a ship in open space).
+			return ["AT " + str(at[int(l[1])][0]).to_upper() if int(l[1]) < at.size() else "AT AN EXCHANGE", false]
 		"dry":
 			return ["DOCKED · JUMP TANK EMPTY", true]
 		"ready":

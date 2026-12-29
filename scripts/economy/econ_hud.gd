@@ -1193,7 +1193,7 @@ func _draw_guidance(snap: Dictionary, me: Dictionary, sid: int, e: Array, is_doc
 		var full: bool = not e.is_empty() and e[4] > 0 and e.size() > 10 and e[10] >= e[4]
 		var farmer: bool = "mining" in s.types and s.has_family("cargo")
 		if not station.is_empty():
-			step = "DOCKED AT %s: Y to trade and take contracts" % station[0]
+			step = "AT %s: Y to trade and take contracts" % station[0]
 		elif is_docked:
 			step = "DOCKED: cargo unloads, guns rearm, parts are rebuilt.  Y: print ships"
 		elif farmer and full:
