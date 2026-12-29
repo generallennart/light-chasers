@@ -287,6 +287,8 @@ static func _not_yet(econ: Node, j: Dictionary, s: Node, yard: Node) -> String:
 			j.costs[k] = econ._part_cost_full(j.data.cells[j.order[k]][0])
 	if core_goes(econ, s, x.goes):
 		return "waits: the Core lies in a room that goes"
+	if s.health_fraction() < 0.5:   # under work every lost room counts (CombatShip._hull)
+		return "waits: the dock first rebuilds what was shot off"
 	for i in x.goes:
 		if s.types[i] in STATIONS and not x.kept.keys().any(func(k): return s.types[k] in STATIONS and s.hp[k] > 0.0):
 			for p in econ.arena.crew:

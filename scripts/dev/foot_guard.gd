@@ -1607,6 +1607,9 @@ func _ahead() -> String:
 ## A notice has its dark plate, cut to its words, from its first frame (it
 ## stood bare over lit walls, vision 24 Dec).
 func _plate_at_once() -> String:
+	if int(arena.crew[1].get("walk", 0)) == 0:   # run alone: at the helm the plate is laid narrower, in two lines
+		arena._put_on_foot(1, _me.ship_id, ShipInterior.open_spot(_me, ShipInterior.seat_tile(_me, "helm"), ShipInterior.tile_center(ShipInterior.seat_tile(_me, "helm"))))
+		await _wait(0.5)
 	for words: String in ["WATCH DRONE has seen you", "A WATCH DRONE SHOOTS AT YOU: [CLICK] the marked one, 6 hits"]:
 		ctl._notice.text = ""
 		await _wait(0.2)
@@ -1840,17 +1843,18 @@ func _hunted() -> String:
 	# At its cockpit: the key as on any ship; that people live aboard is told
 	# only to whoever presses it.
 	_foe.house_drones = {}   # a watch drone is counted, also here (29 Dec): this case is about people alone
+	_foe.set_meta("bots_gone", true)   # nor is a bot to sit down in the seat Cleo leaves
 	arena.crew[9610].seat = "gun2"
 	ctl._walk_pos = ShipInterior.tile_center(ShipInterior.seat_tile(_foe, "helm"))
 	arena.avatar_pos[1] = [_foe.ship_id, ctl._walk_pos, 0.0]
 	await _wait(0.4)
 	await _snap("enemy_cockpit")
 	var said := str(ctl.walk_info)
-	if bad == "" and (said.contains("CREW ABOARD") or not said.contains("take this ship") or not arena.capture_block(_foe, arena.crew[1].team).begins_with("ENEMY WATCH DRONE")):
+	if bad == "" and (said.contains("CREW ABOARD") or not said.contains("take this ship")):
 		bad = "at an enemy cockpit with people aboard it says %s" % said
-	_foe.house_drones = {}
 	if bad == "" and not arena.capture_block(_foe, arena.crew[1].team).begins_with("NOT YET: somebody of theirs"):
 		bad = "no watch drone, people aboard, and the try is told '%s'" % arena.capture_block(_foe, arena.crew[1].team)
+	_foe.remove_meta("bots_gone")
 	_foe.types[b] = was
 	arena.set_physics_process(true)
 	for k in 3:

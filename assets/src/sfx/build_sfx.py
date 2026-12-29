@@ -1044,6 +1044,8 @@ out("view_moves", [[L(S("Switch,ElectricalPanelBreaker,On"), dur=0.3, pitch=0.75
 # A crewmate walks: boots on a steel deck, a person's (G, 29 Dec: crewmates are people).
 BOOT = lambda n: S("FS Metal Soldier Walk N0%d" % n)
 out("mate_step", [[L(BOOT(n), dur=0.3, pitch=p, hp=250, fout=0.15, sat=4, snap=True)] for n, p in ((1, 1.12), (5, 1.08), (1, 1.04), (5, 1.16))], tilt=(0.4, 0.5), peak=-3.0)
+# Another player walks: the same boots, a heavier person in a suit.
+out("player_step", [[L(BOOT(n), dur=0.34, pitch=p, hp=190, lp=3000, fout=0.17, sat=4, snap=True)] for n, p in ((1, 0.9), (5, 0.87), (1, 0.94), (5, 0.92))], tilt=(0.4, 0.5), peak=-3.0)
 # Goods drift out of a broken cargo bay and knock along the hull outside.
 BOX = lambda k: S("Metal Tackle Box " + k)
 out("spill_knock", [[L(BOX("From Metal Bucket, 03"), at=0.27, dur=0.4, pitch=0.7, hp=180, lp=3500, fout=0.2, snap=True), L(BOX("Onto Wood Table, 01"), start=0.58, at=0.0, dur=0.4, pitch=1.1, hp=180, lp=3500, fout=0.2, snap=True),

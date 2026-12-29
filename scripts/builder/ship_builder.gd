@@ -5903,7 +5903,7 @@ func _draw_editor_now() -> void:
 		["walk", "crew walk routes"],
 		["door", "door (Doors tool: D)"],
 		["ladder", "ladder to the deck above or below"],
-		["stop", "must fix: striped"],
+		["stop", "will not work: striped"],
 		["advice", "advice: dashed"],
 	]
 	if not interior_view:
@@ -7572,6 +7572,14 @@ func _print(anyway := false) -> void:
 		return
 	if not anyway and _stops_asked("print"):
 		return
+	if not anyway and _eaten():
+		_fly_what = "print"
+		_fly_box().ask("Eaten outside", "This ship has no shield. Your system is turned to strange matter: its wind eats ships without a shield.\n\nPrint anyway: it waits outside your yard, unprotected.",
+			[["stay", "Back"], ["fly", "Print anyway"]], "stay")
+		_sfx("build_invalid")
+		return
+	if not _as_it_is() and not _save():
+		return
 	var n := design_name
 	if draw_along.guest() and not _as_it_is():
 		n = draw_along.save_copy()
@@ -7598,6 +7606,15 @@ func _print(anyway := false) -> void:
 	econ.ask_print(n)
 
 
+## No shield, and the wind of a seeded system blows round your yard, or will when this one is done.
+func _eaten() -> bool:
+	var econ = in_match.arena.economy
+	if econ == null or in_match.me().is_empty():
+		return false
+	var team: int = in_match.me().team
+	return StrangeWarn.eats_print(econ.arena, econ.yard_of(team), _design(), float(econ.quote_design(team, _design()).time))
+
+
 ## The price beside PRINT, and what your team still misses for it.
 func _show_price() -> void:
 	var econ = in_match.arena.economy
@@ -7616,6 +7633,10 @@ func _show_price() -> void:
 			else:
 				all.append("[color=#%s]! %s of %s %s[/color]" % [ERR.to_html(false), Items.num(has), Items.num(roundf(q.cost[m])), Items.label(m)])
 	var state := []
+	if _eaten():
+		state.append(StrangeWarn.EATEN)
+	elif StrangeWarn.one_print(econ.arena, econ.yard_of(in_match.me().team), d, float(q.time)):
+		state.append("strange wind outside, " + StrangeWarn.ONE)
 	var loose := DesignLib.loose_count(d)
 	if not q.full:   # with loose parts beside it the names give way, or PRINT leaves the screen
 		state.append("FLIES NOW, %s%s" % [EconDefs.later(q), (": " + EconDefs.later_what(q)) if EconDefs.later_what(q) != "" and loose == 0 else ""] if q.ok else "NEED MORE MATERIALS")
@@ -7683,8 +7704,7 @@ const LEADS_TO := {"no_brain": "nobody can fly it", "no_reactor": "has no power"
 var _fly_what := ""   # what "anyway" stands for: "print", "fit" (over a match) or a test flight
 
 
-func _ask_fly(stops: Array, what := "") -> void:
-	_fly_what = what
+func _fly_box() -> AskBox:
 	if _fly_dlg == null:
 		_fly_dlg = AskBox.new()
 		_ui.add_child(_fly_dlg)
@@ -7695,8 +7715,13 @@ func _ask_fly(stops: Array, what := "") -> void:
 				_print(true)
 			elif a == "fly":
 				_test(true)
-			elif not _issues.is_empty():
+			elif a != "stay" and not _issues.is_empty():
 				_goto_issue(0))
+	return _fly_dlg
+
+
+func _ask_fly(stops: Array, what := "") -> void:
+	_fly_what = what
 	# Names only, one line each (vision 2026-12-19 (e)): the long lines are
 	# in CHECKS, Show me goes there.
 	var lines := []
@@ -7719,7 +7744,7 @@ func _ask_fly(stops: Array, what := "") -> void:
 		go = "Print anyway: " + ("print it as it is." if loose == 0 else DesignLib.left_behind(loose) + ", not paid either.")
 	elif loose > 0:
 		go = "Fly anyway: %s." % DesignLib.left_behind(loose)
-	_fly_dlg.ask("This ship has problems", "\n".join(lines) + "\n\nShow me: go to the first one.\n" + go,
+	_fly_box().ask("This ship has problems", "\n".join(lines) + "\n\nShow me: go to the first one.\n" + go,
 		[["show", "Show me"], ["fly", "Fit anyway" if what == "fit" else "Print anyway" if in_match else "Fly anyway"]], "show")
 	_sfx("build_invalid")
 
@@ -10153,27 +10178,29 @@ func _analysis() -> Dictionary:
 	return _ana
 
 
-## Badge shapes, so the kind of problem never rests on colour alone (G is
-## deutan/protan): STOP = octagon, ADVICE = triangle.
+## The badge as a small picture. The kind never rests on colour alone (G is
+## deutan/protan): STOP = a filled triangle, ADVICE = an outline (Marks).
 func _shape_texture(stop: bool) -> Texture2D:
 	var key := "stop" if stop else "advice"
 	if _shape_tex.has(key):
 		return _shape_tex[key]
 	var n := 32
 	var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
-	var poly := Marks.shape_points(stop, Vector2(n, n) * 0.5, n * 0.46)
+	var poly := Marks.shape_points(Vector2(n, n) * 0.5, n * 0.37)
+	var inner := Marks.shape_points(Vector2(n, n) * 0.5, n * 0.17)
 	var col := BAD_COLOR if stop else WARN
 	for y in n:
 		for x in n:
-			if Geometry2D.is_point_in_polygon(Vector2(x + 0.5, y + 0.5), poly):
+			var at := Vector2(x + 0.5, y + 0.5)
+			if Geometry2D.is_point_in_polygon(at, poly) and (stop or not Geometry2D.is_point_in_polygon(at, inner)):
 				img.set_pixel(x, y, col)
-	# White bar (stop) / mark (advice) in the middle.
-	for y in range(int(n * 0.28), int(n * 0.62)):
-		for x in range(int(n * 0.44), int(n * 0.56)):
-			img.set_pixel(x, y, Color(0.02, 0.03, 0.05) if not stop else Color.WHITE)
-	for y in range(int(n * 0.68), int(n * 0.78)):
-		for x in range(int(n * 0.44), int(n * 0.56)):
-			img.set_pixel(x, y, Color(0.02, 0.03, 0.05) if not stop else Color.WHITE)
+	if stop:   # a white "!"
+		for y in range(int(n * 0.36), int(n * 0.6)):
+			for x in range(int(n * 0.44), int(n * 0.56)):
+				img.set_pixel(x, y, Color.WHITE)
+		for y in range(int(n * 0.66), int(n * 0.76)):
+			for x in range(int(n * 0.44), int(n * 0.56)):
+				img.set_pixel(x, y, Color.WHITE)
 	_shape_tex[key] = ImageTexture.create_from_image(img)
 	return _shape_tex[key]
 
@@ -10443,7 +10470,7 @@ func _draw_first_steps(ed: Control, font: Font) -> float:
 	var lines := [
 		["1", "Pick a part on the left."],
 		["2", "Click the grid to place it. Right-click removes it."],
-		["3", "Mend what has a round orange mark in CHECKS (right). A yellow triangle is only advice."],
+		["3", "Mend what has a filled triangle in CHECKS (right). An outlined one is only advice."],
 		["4", "Press TEST\u00a0FLIGHT (bottom right)."],
 	]
 	var at := _fs_step()

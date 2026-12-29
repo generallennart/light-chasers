@@ -130,13 +130,13 @@ const LAYERS := {
 	],
 	1: [
 		"L1. . . . . . . . . . . . . ",
-		". . . . . . . . . . . . . . ",
+		". . . . . G G . . . . . . . ",
 		". . G G . G G . . G G . . . ",
 		"# h G G . h Sf. . G G . h # ",
 		"Sl. h . . . . . . . h . Sr. ",
 		". . G G . . . . . G G . . . ",
 		". . G G . . h . . G G . . . ",
-		"L3. . . . . Sb. . . . . L5. ",
+		"L3. G G . . Sb. . . . . L5. ",
 		". . . . . . . . . . . . . . ",
 		". . . . . . . . . . . . . . ",
 	],
@@ -251,30 +251,25 @@ static func design() -> Dictionary:
 	return d
 
 
-## Each cargo group on a deck is its own storage room (G Q6: one kind per
-## storage), so the base can hold ore, refined goods and ammo side by side.
-## Zone ids go in the seat field ("z" + letter), as the builder writes them.
+## Every two cells of cargo side by side are a storage of their own (one kind each,
+## G Q6), so the base holds ore, refined goods and ammo and still has several left
+## for Ferrite: with 6 storages of 4 a full base kept 320, too little for any ship
+## (economy, 29 Dec). Zone ids go in the seat field ("z" + letter), as the builder
+## writes them.
 static func _zone_cargo(cells: Array) -> void:
 	var at := {}
 	for k in cells.size():
 		if cells[k][0] == "cargo":
 			at[Vector3i(cells[k][1], cells[k][2], cells[k][3])] = k
 	var letter := 0
-	var done := {}
-	for p in at:
-		if done.has(p):
+	for p: Vector3i in at:
+		if cells[at[p]][4] != "":
 			continue
 		var zid := "z" + String.chr(97 + letter % 26) + ("" if letter < 26 else str(letter / 26))
 		letter += 1
-		var todo := [p]
-		done[p] = true
-		while not todo.is_empty():
-			var c: Vector3i = todo.pop_back()
-			cells[at[c]][4] = zid
-			for d in [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 0, 1), Vector3i(0, 0, -1)]:
-				if at.has(c + d) and not done.has(c + d):
-					done[c + d] = true
-					todo.append(c + d)
+		for c: Vector3i in [p, p + Vector3i(1, 0, 0)]:
+			if at.has(c):
+				cells[at[c]][4] = zid
 
 
 ## What bot staff aim at on a raider: never its guns. When they did, a raider

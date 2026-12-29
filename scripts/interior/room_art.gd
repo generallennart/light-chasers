@@ -24,7 +24,7 @@ const ICON_DIR := "res://assets/icons/rooms/"
 const ICONS := {"helm": "helm", "bridge": "helm", "command": "helm", "reactor": "reactor", "thruster": "engine",
 	"shield": "shield", "laser": "laser", "cannon": "cannon", "rocket": "rocket", "pd": "pd", "medbay": "medbay",
 	"clone": "clone", "pod": "pod", "o2": "o2", "scanner": "scanner", "deep_scanner": "scanner", "extinguisher": "extinguisher",
-	"hatch": "hatch", "cargo": "cargo", "jump": "jump", "jump_l": "jump", "vault": "reactor", "control": "control",
+	"hatch": "hatch", "cargo": "cargo", "jump": "jump", "jump_l": "jump", "vault": "reactor", "control": "control", "gun_desk": "control",
 	# r5 (vision passed): every room type its own symbol.
 	"teleporter": "teleporter", "emitter": "emitter", "prism": "prism", "ward": "ward", "dock": "dock",
 	"yard": "yard", "gun_desk": "gun_desk", "drones": "bay_mend", "drones_watch": "bay_watch", "drones_guard": "bay_guard", "drones_fight": "bay_fight", "charge": "charge", "mines": "mines", "saw": "saw", "grinder": "grinder", "cloak": "cloak", "ram": "ram", "dock_spike": "dock_spike",

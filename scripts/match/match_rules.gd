@@ -118,6 +118,8 @@ func _request_state() -> void:
 	if multiplayer.is_server():
 		var peer := multiplayer.get_remote_sender_id()
 		_sync.rpc_id(peer, _state(arena.eyes(peer)))
+		if galaxy != null and galaxy.phenomena != null:
+			galaxy.phenomena.tell_seeds(peer)
 
 
 func _peer_team(peer: int) -> int:
@@ -570,8 +572,9 @@ func before_simulate(s: Node, delta: float) -> void:
 		s.inputs["helm"] = s.get_meta("dev_helm")
 	if is_base(s):
 		# Base staff: the command room is always manned (2 NPC hands), and
-		# its guns fire on their own. Bases never steer.
-		s.helm_manned = true
+		# its guns fire on their own. Bases never steer. With the command deck
+		# broken or lost nobody commands: the 12 s run, then two guns go on.
+		s.helm_manned = not s.no_command()
 		s.crew_aboard = maxi(s.crew_aboard, 2)
 		s.inputs["helm"] = {}
 		for seat in s.seats():
@@ -916,6 +919,11 @@ func _shipless(c: Dictionary) -> bool:
 	return (sh == null or not sh.alive or is_base(sh)) and (wk == null or not wk.alive or is_base(wk))
 
 
+## The wind of a system turned to strange matter blows round this spare's hangar, and it has no shield.
+func _eaten_out_there(s: Node) -> bool:
+	return galaxy != null and StrangeWarn.eats_print(arena, arena.ships.get(int(s.get_meta("hangar_of", -1))), s.design)
+
+
 ## Bot crews respawn too: when a team flown by bots has fewer ships out than
 ## it started with, a bot takes a spare from the base (like a player would).
 func _step_bot_spares() -> void:
@@ -932,6 +940,8 @@ func _step_bot_spares() -> void:
 			var s = arena.ships[id]
 			if s.team != t or not s.alive or is_base(s):
 				continue
+			if spares.has(id) and s.stowed and _eaten_out_there(s):
+				continue   # it stays in: nobody flies a ship without a shield into that wind (vision, 29 Dec)
 			if spares.has(id):
 				spare_id = id
 				n_spares += 1
@@ -1688,18 +1698,42 @@ func _step_repairs(delta: float) -> void:
 				continue
 			if s.global_position.distance_to(b.global_position) > b.radius + s.radius + OutpostDesign.DOCK_GAP:
 				continue
-			for i in worst_parts(s, 1):
-				s.heal_module(i, rate)
+			arm_mends(s, rate)
+
+
+static func arm_mends(s: Node, amount: float) -> void:
+	for i in arm_part(s):
+		var broken: bool = s.hp[i] <= 0.0
+		s.heal_module(i, amount)
+		if broken and s.hp[i] > 0.0:
+			s.arm_raised[i] = Defs.game_time()
+
+
+## Broken again so soon after the arm put it back: that blow hurts nobody in its
+## room (vision, 29 Dec). The arm must never be what kills its own crew.
+static func arm_spares(s: Node, i: int) -> bool:
+	return s.hp[i] <= 0.0 and Defs.game_time() - float(s.arm_raised.get(i, -INF)) < BROKEN_WAITS
+
+
+## What the dock's arm mends next: [part], [] = nothing. A part shot down a moment ago
+## waits: mended by 10 HP at a time it broke again every second, and that killed
+## whoever stood in its room (29 Dec).
+static func arm_part(s: Node) -> Array:
+	var now := Defs.game_time()
+	return worst_parts(s, 1, s.broke_at.keys().filter(func(i: int) -> bool: return s.hp[i] <= 0.0 and now - float(s.broke_at[i]) < BROKEN_WAITS))
+
+
+const BROKEN_WAITS := 10.0   # s the dock's arm leaves a part alone that was just shot down
 
 
 ## The n most damaged parts of a ship, by share of their HP, worst first.
-static func worst_parts(s: Node, n: int) -> Array:
+static func worst_parts(s: Node, n: int, but := []) -> Array:
 	var out := []
 	for k in n:
 		var worst := -1
 		var worst_f := 1.0
 		for i in s.hp.size():
-			if s.max_hp[i] <= 0.0 or s.hp[i] >= s.max_hp[i] or s.ghost[i] or i in out:
+			if s.max_hp[i] <= 0.0 or s.hp[i] >= s.max_hp[i] or s.ghost[i] or i in out or i in but:
 				continue
 			var f: float = s.hp[i] / s.max_hp[i]
 			if f < worst_f:

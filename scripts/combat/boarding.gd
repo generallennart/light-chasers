@@ -297,7 +297,8 @@ static func _step_seeders(arena: Node, delta: float) -> void:
 			FabGear.set_seedless(s, i, true)   # a new seed can be carried in
 		else:
 			s._destroy_part.rpc(i)   # the seed is spent
-		arena._warn_team(s.team, "STRANGE SEED", "Seed released: this system is turning into strange matter. Leave within minutes")
+		arena._warn_team(s.team, "STRANGE SEED", "Seed released: %s is turning into strange matter" % g.system(sys).name,
+			g.phenomena.away_from.bind(sys))   # who is there reads the count (StrangeWarn)
 
 
 static func step(arena: Node, delta: float) -> void:

@@ -577,6 +577,20 @@ func seats() -> Array:
 	return design.seats
 
 
+## Every part of this station is shot away: nobody sits down at it. (The helm of a
+## wreck or a base has its own rules.)
+func seat_gone(seat: String) -> bool:
+	if seat == "helm" or wreck >= 0.0:
+		return false
+	var any := false
+	for i in types.size():
+		if seat_of[i] == seat:
+			if not part_gone(i):
+				return false
+			any = true
+	return any
+
+
 ## Control room (G answer 28): is `kind` ("doors", "cameras", "drones",
 ## "scanners", "guns", "mining") run from a MANNED, working, online control
 ## seat right now? Host and clients (crew is synced).
@@ -1301,6 +1315,15 @@ func scan_tier() -> int:
 	return best
 
 
+## What my scanners see inside t now, my locked enemy: 0 nothing, 1 rooms, 2 people
+## too. One rule for the picture and for the word aboard the ship looked into.
+func looks_inside(t: Node) -> int:
+	if not alive or t == null or not t.alive or t.team == team or target_id != t.ship_id or system != t.system \
+			or global_position.distance_to(t.global_position) > Defs.SCAN_RANGE:
+		return 0
+	return scan_tier()
+
+
 ## Ship-local centre of module i in metres.
 ## Centre of module i's footprint, ship-local metres.
 func cell_pos(i: int) -> Vector3:
@@ -1523,10 +1546,13 @@ func rest_fraction() -> float:
 	return _hull(false)
 
 
-## A ship under work is reckoned as at least this share of the finished ship:
-## with two of 23 rooms standing one shell said 42 %, and one storage cell more
-## ended it (QA, 29 Dec). Weaker than a whole ship, but no small room ends it.
+## A ship under work: every room lost counts against at least this share of the
+## finished ship, so with two of 23 rooms standing one storage cell no longer
+## ends it (QA, 29 Dec). But never against more than WORK_LAST times what has
+## stood: when nine tenths of that are gone the ship ends, however little it was
+## (else the yard waits, nobody can end it, and both sides stand there).
 const WORK_HULL := 0.5
+const WORK_LAST := 1.4
 
 func _hull(count_lost: bool) -> float:
 	var total := 0.0
@@ -1544,16 +1570,22 @@ func _hull(count_lost: bool) -> float:
 	var all := total + gone
 	var share := cur / (all if count_lost else total) if total > 0.0 else 0.0
 	if planned > 0.0:
-		var of := maxf(all, WORK_HULL * (all + planned))
-		share = maxf(share, (of - all + cur) / of)
+		if all <= 0.0:
+			return 1.0   # the yard has not begun yet
+		var of := maxf(all, minf(WORK_HULL * (all + planned), WORK_LAST * all))
+		share = (of - all + cur) / of
 	return share
 
+
+var broke_at := {}   # part -> game time it last broke
+var arm_raised := {}   # broken part -> game time the dock's arm put it back (host)
 
 @rpc("authority", "call_local", "reliable")
 func set_module_hp(i: int, value: float) -> void:
 	var hurt := value < hp[i]
 	if hurt and value <= 0.0 and alive and not ghost[i] and arena_node:
 		arena_node.part_broke(self, i)
+		broke_at[i] = Defs.game_time()
 	hp[i] = value
 	if value > 0.0 and ruin_shown.size() == types.size():
 		ruin_shown[i] = 0
@@ -2553,8 +2585,14 @@ func count_brains() -> int:
 	return n
 
 
+## An Outpost whose command deck is broken or lost: whoever sits at its helm
+## commands nothing, and only the gun control place still gives points.
+func no_command() -> bool:
+	return wreck < 0.0 and "gun_desk" in types and count_brains() == 0
+
+
 func cp_supply(helm := helm_manned) -> int:
-	if "gun_desk" in types and count_brains() == 0:
+	if no_command():
 		return house_cp()   # an Outpost without its command deck: its staff's own points steer nothing
 	var helm_cp := int(design.get("own_cp", 0))   # a field post runs itself
 	if helm:
@@ -2643,13 +2681,6 @@ func control_plan(prio: int, helm := helm_manned) -> Array:
 		# is away. A mode picked with [P] stands (vision, 24 Dec).
 		var pds: Array = groups.defence.filter(func(i): return Defs.family(types[i]) == "pd")
 		order = pds + order.filter(func(i): return not i in pds)
-	# A base that lost its command deck: the gun control place holds two guns, the
-	# first and the one farthest from it, so that they see all round (vision, 29 Dec).
-	if not helm and count_brains() == 0 and house_cp() > 0 and not groups.guns.is_empty():
-		var one: int = groups.guns[0]
-		var far: Array = groups.guns.duplicate()
-		far.sort_custom(func(a, b): return cell_pos(a).distance_squared_to(cell_pos(one)) > cell_pos(b).distance_squared_to(cell_pos(one)))
-		order = far.slice(0, 1) + [one] + order.filter(func(i): return i != one and i != far[0])
 	# A gun nobody can fire comes last of all: a ship never switches off what its
 	# people can use to feed what nobody sits at (vision, 24 Dec).
 	if CrewDrones.on(self):
@@ -2661,6 +2692,14 @@ func control_plan(prio: int, helm := helm_manned) -> Array:
 		if "control" in manned_seats:
 			var desk := order.filter(func(i): return Defs.family(types[i]) == "control")
 			order = desk + order.filter(func(i): return not i in desk)
+	# A base that lost its command deck: the gun control place holds two guns, the
+	# first and the one farthest from it, so that they see all round (vision, 29 Dec),
+	# whoever sits where: this comes last.
+	if not helm and count_brains() == 0 and house_cp() > 0 and not groups.guns.is_empty():
+		var one: int = groups.guns[0]
+		var far: Array = groups.guns.duplicate()
+		far.sort_custom(func(a, b): return cell_pos(a).distance_squared_to(cell_pos(one)) > cell_pos(b).distance_squared_to(cell_pos(one)))
+		order = far.slice(0, 1) + [one] + order.filter(func(i): return i != one and i != far[0])
 	var budget := cp_supply(helm)
 	var used := 0
 	for i in order:
@@ -2783,6 +2822,9 @@ func offline_note(seat: String = "") -> String:
 		if hit != "":
 			return Keybinds.fmt("HACKED: %s, hold {fix} at the probe") % hit
 		return ""
+	if no_command():
+		var dark := offline_parts("control").size()
+		return "OFF: %d system%s, the COMMAND DECK is %s" % [dark, "" if dark == 1 else "s", HelmLines.command_state(self)]
 	var many := off.contains(",") or off.contains("x ")
 	var short := cp_needed() - cp_supply()
 	var need := "need" if many else "needs"
