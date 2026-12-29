@@ -1196,6 +1196,13 @@ func _refresh_gate_labels(delta: float) -> void:
 			lbl.modulate = Color("ff6a4a") if no_entry(int(g[1])) else Color("9fd8ff")
 
 
+## The camera that draws the picture. At the helm it is the split view's: the
+## window's own camera then stands still wherever it was last (or at 0, 0, 0).
+func eye() -> Camera3D:
+	var cam: Camera3D = PhenomenaArt.main_view(self).get("cam")
+	return cam if cam != null else get_viewport().get_camera_3d()
+
+
 func _process(delta: float) -> void:
 	_refresh_gate_labels(delta)
 	if not built:
@@ -1212,12 +1219,13 @@ func _process(delta: float) -> void:
 	_tangle_view()
 	_swallow_gates()
 	# The star lights the scene from where it really is.
-	var cam := get_viewport().get_camera_3d()
+	var cam: Camera3D = eye()
 	if cam and cam.global_position.y > -20000.0:
 		var star: Vector3 = system(view_system).offset
 		var dir: Vector3 = cam.global_position - star
 		if dir.length() > 1.0:
 			_sun.look_at_from_position(Vector3.ZERO, dir.normalized() + Vector3(0, 0.0001, 0), Vector3.UP)
+			WorldArt.turn_fills(arena if arena else get_parent(), -dir.normalized())
 	var now: float = arena.match_rules.clock if arena.match_rules else 0.0
 	for n in get_tree().get_nodes_in_group("meteor_fields"):
 		n.rotation.y = fmod(StormShape.spin(n.get_meta("storm")) * now, TAU)
@@ -1265,6 +1273,12 @@ func _process(delta: float) -> void:
 			af = AshFront.make(vs)
 			_roots[view_system].add_child(af)
 		af.update(self, phenomena.clock())
+	if vs.has("wake") and phenomena and DisplayServer.get_name() != "headless":
+		var wa := _roots[view_system].get_node_or_null("WakeArt") as WakeArt
+		if wa == null:
+			wa = WakeArt.make(vs)
+			_roots[view_system].add_child(wa)
+		wa.update(vs, phenomena.clock())
 	if RockRing.here(vs) and phenomena and DisplayServer.get_name() != "headless":
 		RockRingArt.show_in(_roots[view_system], vs, phenomena.clock())
 	if vs.get("turns", false) and _centre_nodes.has(view_system):
@@ -1584,6 +1598,7 @@ func _update_contacts() -> void:
 		hulks[t] = []
 	var list: Array = arena.ships.values()
 	var echo_lit: Array = list.filter(func(e): return e.alive and LightEcho.lit(self, e)).map(func(e): return e.ship_id)
+	var starlit: Array = list.filter(func(e): return e.alive and WakeStar.lit_ship(self, e)).map(func(e): return e.ship_id) if phenomena else []
 	for s in list:
 		if not s.alive or not out.has(s.team):
 			continue
@@ -1605,6 +1620,9 @@ func _update_contacts() -> void:
 				continue
 			if phenomena and phenomena.in_lens(e):
 				out[s.team].append(e.ship_id)   # who sits in the lens shows to all
+				continue
+			if e.ship_id in starlit and s.global_position.distance_to(e.global_position) <= WakeStar.shown:
+				out[s.team].append(e.ship_id)   # it stands in a woken star's light
 				continue
 			if e.ship_id in echo_lit:
 				out[s.team].append(e.ship_id)   # the cepheid's ring of light passes over it
@@ -2685,6 +2703,10 @@ var _label_scan_t := -10.0
 ## declutter's kept list, [text, centre px, colour, font px].
 var _flat_labels: Array = []
 var _flat_ctl: Control = null
+var _flat_by := {}       # Label3D -> its entry in _flat_labels
+var _going: Array = []   # [entry, since]: names the fog has just closed over
+var _flat_t := 0.0
+var _flat_sys := -1
 
 
 func _flat_layer() -> void:
@@ -2714,8 +2736,17 @@ func _draw_flat_labels() -> void:
 			_flat_ctl.draw_circle(bd[0], 4.5, Color(0, 0, 0, 0.8))
 			_flat_ctl.draw_circle(bd[0], 2.8, bd[1])
 	var note := Clarity.notice_now()
+	for g: Array in _going:   # the plate alone, no line, and under those that stand
+		var gone: Array = (g[0] as Array).duplicate()
+		gone[7] = float(gone[7]) * (1.0 - (_flat_t - float(g[1])) / FogNames.EACH)
+		var gw := f.get_string_size(gone[0], HORIZONTAL_ALIGNMENT_LEFT, -1, gone[3]).x
+		var gat: Vector2 = gone[1] + Vector2(-gw * 0.5, gone[3] * 0.35)
+		var gbox := Rect2(gat + Vector2(-6.0, -gone[3] * 0.95), Vector2(gw + 12.0, gone[3] * 1.3))
+		if gone[7] > 0.0 and not _label_blocked(gbox):
+			placed.append([gone, gat, gbox])
 	for it in _flat_labels:
 		var fs: int = it[3]
+		var ink: float = it[7]
 		var w := f.get_string_size(it[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 		var at: Vector2 = it[1] + Vector2(-w * 0.5, fs * 0.35)
 		var box := Rect2(at + Vector2(-6.0, -fs * 0.95), Vector2(w + 12.0, fs * 1.3))
@@ -2741,14 +2772,14 @@ func _draw_flat_labels() -> void:
 			var dot_ok: bool = it[4] != null and not Clarity.own_ship_now().grow(4.0).has_point(b2) and not _label_blocked(Rect2(b2 - Vector2(6, 6), Vector2(12, 12))) and not Clarity.under_marks(Rect2(b2 - Vector2(6, 6), Vector2(12, 12))) \
 				and Rect2(Vector2.ZERO, _flat_ctl.size).grow(-6.0).has_point(b2)   # a dot off screen: the edge tick points instead
 			if dot_ok and b2.distance_to(tip) > 10.0 and not box.has_point(b2) and not _line_under_hud(tip, b2):
-				_flat_ctl.draw_line(tip, b2, Color(0, 0, 0, 0.7), 3.0)
-				_flat_ctl.draw_line(tip, b2, Color(it[2], 0.6), 1.2)
+				_flat_ctl.draw_line(tip, b2, Color(0, 0, 0, 0.7 * ink), 3.0)
+				_flat_ctl.draw_line(tip, b2, Color(it[2], 0.6 * ink), 1.2)
 				_tied.append(it[0])
 			if dot_ok and it.size() > 5 and it[5]:
 				LandingSites.draw_sign(_flat_ctl, b2)
 			elif dot_ok:
-				_flat_ctl.draw_circle(b2, 4.5, Color(0, 0, 0, 0.8))
-				_flat_ctl.draw_circle(b2, 2.8, it[2])
+				_flat_ctl.draw_circle(b2, 4.5, Color(0, 0, 0, 0.8 * ink))
+				_flat_ctl.draw_circle(b2, 2.8, Color(it[2], it[2].a * ink))
 			elif b2.distance_to(tip) > 10.0:
 				# Dot and leader both lost under the HUD: a small tick on the
 				# label's own edge still says which way its thing lies (vision).
@@ -2756,14 +2787,15 @@ func _draw_flat_labels() -> void:
 				var side := d.orthogonal() * 5.0
 				var tri := PackedVector2Array([tip + d * 11.0, tip + d * 2.0 + side, tip + d * 2.0 - side])
 				_tied.append(it[0])
-				_flat_ctl.draw_colored_polygon(tri, Color(0, 0, 0, 0.85))
-				_flat_ctl.draw_colored_polygon(PackedVector2Array([tip + d * 9.0, tip + d * 3.0 + side * 0.6, tip + d * 3.0 - side * 0.6]), it[2])
+				_flat_ctl.draw_colored_polygon(tri, Color(0, 0, 0, 0.85 * ink))
+				_flat_ctl.draw_colored_polygon(PackedVector2Array([tip + d * 9.0, tip + d * 3.0 + side * 0.6, tip + d * 3.0 - side * 0.6]), Color(it[2], it[2].a * ink))
 		placed.append([it, at, box])
 	for pl in placed:
 		var it: Array = pl[0]
 		var at: Vector2 = pl[1]
 		var box: Rect2 = pl[2]
 		var fs: int = it[3]
+		var ink: float = it[7]
 		# Never over the big notice line, even on the frame it appears
 		# (HUD thread, QA r14: the compass "S" printed over SCOUTING).
 		if Clarity.notice_now().size.x > 0.0 and Clarity.notice_now().intersects(box):
@@ -2777,13 +2809,13 @@ func _draw_flat_labels() -> void:
 			continue
 		# Dark backing: readable on a white-hot star disc (HEAT BAND); opaque
 		# enough to hide a leader passing behind.
-		_flat_ctl.draw_rect(box, Color(0.0, 0.0, 0.0, 0.7))
+		_flat_ctl.draw_rect(box, Color(0.0, 0.0, 0.0, 0.7 * ink))
 		# A thin edge in the label's colour: on black sky the backing alone does
 		# not show (vision 23 Dec). A compass letter is no plate.
 		if not is_compass_letter(str(it[0])):
-			_flat_ctl.draw_rect(box, Color(it[2], 0.4), false, 1.0)
-		_flat_ctl.draw_string_outline(f, at, it[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, maxi(4, fs / 3), Color(0, 0, 0, 0.9))
-		_flat_ctl.draw_string(f, at, it[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, it[2])
+			_flat_ctl.draw_rect(box, Color(it[2], 0.4 * ink), false, 1.0)
+		_flat_ctl.draw_string_outline(f, at, it[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, maxi(4, fs / 3), Color(0, 0, 0, 0.9 * ink))
+		_flat_ctl.draw_string(f, at, it[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(it[2], it[2].a * ink))
 
 
 const COMPASS_MARGIN := 8.0
@@ -3016,30 +3048,54 @@ func _star_discs(cam: Camera3D, split) -> Array[Rect2]:
 		var r: float = float(st[1].r) * 1.08   # disc plus its rim glow
 		if str(st[1].kind) in HOLES:
 			r = float(st[1].kill) * HOLE_DARK
-		var d: float = cp.distance_to(c)
-		if d <= r or cam.is_position_behind(c):
-			continue
-		# The sphere's true outline as the lens draws it: its silhouette
-		# circle projected (a close giant off the view's centre is drawn
-		# far wider than r/d says; vision disc group: a W on the giant).
-		var dir: Vector3 = (c - cp) / d
-		var sc: Vector3 = cp + dir * (d * d - r * r) / d
-		var sr: float = r * sqrt(d * d - r * r) / d
-		var u: Vector3 = dir.cross(Vector3.UP if absf(dir.y) < 0.95 else Vector3.RIGHT).normalized()
-		var v: Vector3 = dir.cross(u)
-		var box = null
-		for k in 24:
-			var a := TAU * k / 24.0
-			var q: Vector3 = sc + (u * cos(a) + v * sin(a)) * sr
-			if cam.is_position_behind(q):
-				continue
-			var p = split._project(0, q) if split else cam.unproject_position(q)
-			if p == null:
-				continue
-			box = Rect2(p, Vector2.ZERO) if box == null else (box as Rect2).expand(p)
-		if box != null and (box as Rect2).size.x > 12.0:
-			out.append(box)
+		var disc := _disc(c, r, cam, split)
+		if disc.has_area():
+			out.append(disc)
 	return out
+
+
+## Worlds and whatever else says how big it is (meta "disc_r" on its name): [disc, middle, r].
+## Another thing's name keeps off them while it has room elsewhere (vision, 29 Dec: SLEEPING
+## STAR across the star that is awake, so one star read as both).
+func _named_discs(cam: Camera3D, split, items: Array) -> Array:
+	var out := []
+	var all := _solids()
+	for it: Array in items:
+		if it[1].has_meta("disc_r"):
+			all.append([_named_at(it[1]), float(it[1].get_meta("disc_r"))])
+	for so: Array in all:
+		var disc := _disc(so[0], so[1], cam, split)
+		if disc.size.x > 24.0:
+			out.append([disc, so[0], float(so[1])])
+	return out
+
+
+func _disc(c: Vector3, r: float, cam: Camera3D, split) -> Rect2:
+	var cp: Vector3 = cam.global_position
+	var d: float = cp.distance_to(c)
+	if d <= r or cam.is_position_behind(c):
+		return Rect2()
+	# The sphere's true outline as the lens draws it: its silhouette
+	# circle projected (a close giant off the view's centre is drawn
+	# far wider than r/d says; vision disc group: a W on the giant).
+	var dir: Vector3 = (c - cp) / d
+	var sc: Vector3 = cp + dir * (d * d - r * r) / d
+	var sr: float = r * sqrt(d * d - r * r) / d
+	var u: Vector3 = dir.cross(Vector3.UP if absf(dir.y) < 0.95 else Vector3.RIGHT).normalized()
+	var v: Vector3 = dir.cross(u)
+	var box = null
+	for k in 24:
+		var a := TAU * k / 24.0
+		var q: Vector3 = sc + (u * cos(a) + v * sin(a)) * sr
+		if cam.is_position_behind(q):
+			continue
+		var p = split._project(0, q) if split else cam.unproject_position(q)
+		if p == null:
+			continue
+		box = Rect2(p, Vector2.ZERO) if box == null else (box as Rect2).expand(p)
+	if box != null and (box as Rect2).size.x > 12.0:
+		return box
+	return Rect2()
 
 
 ## Hides every space label of the view system and the sky beacons (3D form).
@@ -3219,6 +3275,8 @@ func _declutter_labels() -> void:
 	if cam == null or Clarity.map_open or Clarity.modal_rect.size.x > 0.0 or Clarity.walking or Clarity.replay_on:   # on foot the view is the rooms, not space
 		if not _flat_labels.is_empty() or not _bare_dots.is_empty():
 			_flat_labels = []
+			_flat_by = {}
+			_going = []
 			_bare_dots = []
 			if _flat_ctl:
 				_flat_ctl.queue_redraw()
@@ -3230,6 +3288,14 @@ func _declutter_labels() -> void:
 		return
 	# Labels made later (phenomena, finds, dust clouds) join on a rescan
 	# every 2 s (v0.15: DUST CLOUD and COSMIC STRING sat on each other).
+	_flat_t += get_process_delta_time()
+	var now_f := _flat_t
+	_going = _going.filter(func(g: Array) -> bool: return now_f - float(g[1]) < FogNames.EACH)
+	if view_system != _flat_sys:
+		_flat_sys = view_system
+		_flat_by = {}
+		_going = []
+		FogNames.clear()
 	var now_l := Time.get_ticks_msec() / 1000.0
 	if now_l - _label_scan_t > 2.0:
 		_label_scan_t = now_l
@@ -3268,6 +3334,8 @@ func _declutter_labels() -> void:
 			twin = phenomena.stars(data.systems[view_system]).slice(0, 2)
 	var my_seat: Dictionary = arena.crew.get(multiplayer.get_unique_id(), {}) if arena else {}
 	var in_raid: bool = Clarity.fight_now and BaseRaid.on(arena, arena.ships.get(int(my_seat.get("ship", 0))), int(my_seat.get("team", -1))) if arena else false
+	var flown: Node = arena.ships.get(int(my_seat.get("ship", 0))) if arena else null
+	var in_light: bool = phenomena != null and flown != null and flown.alive and WakeStar.lit_ship(self, flown)
 	for l in _label_cache[view_system]:
 		if not is_instance_valid(l):
 			continue
@@ -3327,7 +3395,8 @@ func _declutter_labels() -> void:
 			l.visible = false   # its distance plate has the name
 			l.set_meta("declutter_hidden", true)
 			continue
-		if not Clarity.plate_names.is_empty() and " · " in l.text and l.text.get_slice(" · ", 0) in Clarity.plate_names:
+		# (Not a sleeping star: the plate tells the bet, the name says WHICH dark lump it is.)
+		if not Clarity.plate_names.is_empty() and not l.has_meta("reads_from") and " · " in l.text and l.text.get_slice(" · ", 0) in Clarity.plate_names:
 			l.visible = false
 			l.set_meta("declutter_hidden", true)
 			continue
@@ -3338,10 +3407,20 @@ func _declutter_labels() -> void:
 		if Clarity.fog_limit < INF and not l.text.begins_with("JUMP > "):
 			var bpar: Node3D = l.get_parent() as Node3D
 			var bpos: Vector3 = bpar.to_global(l.get_meta("body_local")) if l.has_meta("body_local") and bpar else l.global_position
-			if cam.global_position.distance_to(bpos) > Clarity.fog_limit:
+			if cam.global_position.distance_to(bpos) > maxf(Clarity.fog_limit, float(l.get_meta("reads_from", 0.0))):   # a sleeping star: as far as your guns
+				if _flat_by.has(l):   # it stood here a moment ago: softly gone
+					_going.append([_flat_by[l], now_f])
+				FogNames.hide(l)
+				l.remove_meta("stood")
 				l.visible = false
 				l.set_meta("declutter_hidden", true)
 				continue
+		# In a woken star's light the fog is gone: "nobody sees past 600 m" beside
+		# "everybody sees you" was no help (QA round 72).
+		if in_light and l.text.begins_with(PhenomenaArt.REGION_NAME["nebula_emission"]):
+			l.visible = false
+			l.set_meta("declutter_hidden", true)
+			continue
 		# A landing site your team has not seen has no name yet.
 		if l.has_meta("site") and arena and not site_known(int(arena.crew.get(multiplayer.get_unique_id(), {}).get("team", -1)), view_system, l.get_meta("site")[3]):
 			l.visible = false
@@ -3410,6 +3489,7 @@ func _declutter_labels() -> void:
 	var kept: Array[Rect2] = []
 	var kept_lines: Array = []   # [tip, dot] of every kept leader
 	var flat: Array = []
+	var flat_by := {}
 	var kinds := {}   # hazard kind -> shown already (the nearest one)
 	var hazards_shown := 0   # at most HAZARD_LINES_MAX hazard lines at once
 	var discs := _star_discs(cam, split)
@@ -3441,8 +3521,22 @@ func _declutter_labels() -> void:
 		+ ([Clarity.notice_now()] as Array[Rect2] if Clarity.notice_now().size.x > 0.0 else [] as Array[Rect2]))
 	var marks := _lone_rects(Clarity.marks_now())
 	var whole := Rect2(Vector2.ZERO, vs).grow(-4.0)
+	var worlds := _named_discs(cam, split, items)
+	# Out of the fog: what hurts comes first, then the nearest (vision, 29 Dec).
+	var inks := {}
+	var queue: Array = items.filter(func(i: Array) -> bool: return FogNames.waits(i[1]))
+	var said := {}
+	for hurts: bool in [true, false]:
+		for i: Array in queue:
+			var words := str(i[1].text)
+			var name_of := words.get_slice(" · ", 0)
+			var effect := words.get_slice(" · ", 1) if " · " in words else ""
+			if HURTS.any(func(w: String) -> bool: return w in effect) != hurts or effect != "" and said.has(name_of):
+				continue
+			said[name_of] = true
+			inks[i[1]] = FogNames.ink(i[1], now_f, Clarity.informed or name_of in ["STAR", "SECOND SUN", "COMPANION STAR", "JET"] or "kill" in words or i[1].has_meta("first_out"))   # (a sleeping star a gun can reach: its label sets it)
 	for it in items:
-		if arriving and " · " in it[1].text and it[1].text != _first and it[1].text != aimed:
+		if arriving and " · " in it[1].text and it[1].text != _first and it[1].text != aimed and not it[1].has_meta("first_out"):
 			it[1].visible = false
 			it[1].set_meta("declutter_hidden", true)
 			if it[5] != null:
@@ -3490,7 +3584,14 @@ func _declutter_labels() -> void:
 			it[1].visible = false
 			it[1].set_meta("declutter_hidden", true)
 			continue
+		# Out of the fog a moment ago: it waits its turn, and takes no place before.
+		var ink: float = inks.get(it[1], 0.0 if FogNames.waits(it[1]) else 1.0)
+		if ink <= 0.0:
+			it[1].visible = false
+			it[1].set_meta("declutter_hidden", true)
+			continue
 		var steps: Array = [Vector2.ZERO]
+		var over := func(dv: Vector2) -> bool: return worlds.any(func(w: Array) -> bool: return disc_hits(w[0], Rect2(r0.position + dv, r0.size)) and _named_at(it[1]).distance_to(w[1]) > float(w[2]) * 1.3)
 		var plain_disc: bool = str(it[1].text).begins_with("JUMP") \
 			or it[1].has_meta("label_within") \
 			or it[1].has_meta("site")   # you often fly right at it: it steps off the aim ring; a gate never loses its name to another place in its direction (28 Dec)
@@ -3508,16 +3609,29 @@ func _declutter_labels() -> void:
 			# quarter width sideways and its leader hung off one end, where
 			# a row up would have kept it over its spot). Stable: up before down.
 			steps.sort_custom(func(a: Vector2, b: Vector2): return a.length() < b.length() - 0.5 or (absf(a.length() - b.length()) <= 0.5 and a.y < b.y))
+			if not worlds.is_empty():
+				for w: Array in worlds:   # right beside it, on the row where the name wants to be or near it
+					if whole.intersects(w[0]):
+						for kk in [0, -1, 1, -2, 2]:
+							steps.append(Vector2(w[0].end.x + 8.0 - r0.position.x, r0.size.y * 1.1 * kk))
+							steps.append(Vector2(w[0].position.x - 8.0 - r0.end.x, r0.size.y * 1.1 * kk))
+				if r0.end.x > whole.end.x or r0.position.x < whole.position.x:   # or just whole at the edge of the screen
+					for kk in range(-6, 7):
+						steps.append(Vector2((whole.end.x - 1.0 - r0.end.x) if r0.end.x > whole.end.x else (whole.position.x + 1.0 - r0.position.x), r0.size.y * 1.1 * kk))
+				var free := steps.filter(func(dv: Vector2) -> bool: return not over.call(dv))
+				free.sort_custom(func(a: Vector2, b: Vector2) -> bool: return a.length() < b.length() - 0.5 or absf(a.length() - b.length()) <= 0.5 and a.y < b.y)
+				steps = free + steps.filter(over)
 		# A gate's name stays where it stood until the view has turned on: on a full
 		# screen it jumped between two places as other names came and went (29 Dec).
-		var stays: bool = str(it[1].text).begins_with("JUMP")
-		if stays and it[1].has_meta("stood") and (it[1].get_meta("stood")[0] as Vector2).distance_to(it[3]) < STAND_PX:
+		# So does a danger's: AWAKE stood in three places in five frames as the fog lifted.
+		var stays: bool = str(it[1].text).begins_with("JUMP") or hazard
+		if stays and it[1].has_meta("stood") and (it[1].get_meta("stood")[0] as Vector2).distance_to(it[3]) < STAND_PX and not over.call(it[1].get_meta("stood")[1]):
 			steps.push_front(it[1].get_meta("stood")[1])
 		var from: Vector2 = it[3]
 		var r: Rect2 = r0
 		var clash := true
 		var plain_dv = null   # first spot whose only fault is its leader
-		var kills: bool = kind in ["STAR", "SECOND SUN", "COMPANION STAR", "JET"] or "kill" in str(it[1].text) or str(it[1].text).begins_with("JUMP")   # nor a gate its own: it blinked away for single frames (29 Dec)
+		var kills: bool = kind in ["STAR", "SECOND SUN", "COMPANION STAR", "JET"] or "kill" in str(it[1].text) or str(it[1].text).begins_with("JUMP") or it[1].has_meta("first_out")   # nor a gate its own: it blinked away for single frames (29 Dec); nor a star your guns can wake
 		var near_steps := steps.size()
 		if kills:   # what can kill you never loses its name (vision, 24 Dec): any free place will do
 			steps.append_array(_far_steps())
@@ -3640,8 +3754,10 @@ func _declutter_labels() -> void:
 				kinds[kind] = true
 				hazards_shown += 1
 			var lc: Color = it[1].modulate
-			flat.append([it[1].text, it[3], Color(lc.r, lc.g, lc.b, maxf(lc.a, 0.8)), clampi(it[4], 11, 22), it[5], it[1].text == LandingSites.WORD, toward])
+			flat.append([it[1].text, it[3], Color(lc.r, lc.g, lc.b, maxf(lc.a, 0.8)), clampi(it[4], 11, 22), it[5], it[1].text == LandingSites.WORD, toward, ink])
+			flat_by[it[1]] = flat.back()
 	_flat_labels = flat
+	_flat_by = flat_by
 	if _flat_ctl:
 		_flat_ctl.queue_redraw()
 

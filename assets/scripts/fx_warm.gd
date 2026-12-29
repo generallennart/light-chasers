@@ -328,6 +328,12 @@ func _next_way() -> bool:
 	return _way < 3 and not _todo.is_empty()
 
 
+## A picture is coming that may stand for many seconds: the first ones, and the fog's
+## first pieces. The loading screen says so before it.
+func slow_step() -> bool:
+	return _brief_left > 0 or (_way == 1 and _next >= _todo.size()) or (_way == 2 and _next < 16)
+
+
 ## How much is done, 0 to 1 (the loading screen's bar).
 func progress() -> float:
 	return clampf(float(_drawn) / _whole, 0.0, 1.0)

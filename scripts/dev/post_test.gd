@@ -54,7 +54,7 @@ func _host() -> void:
 	g.place(s, sys, home.global_position + home.global_basis.x * (home.radius + 30.0))
 	s.velocity = Vector3.ZERO
 	await _until(func(): return posts.carries(s), 60.0)
-	await _wait(8.0)   # the client reads why it may not unfold beside its home
+	await _wait(16.0)   # the client reads why it may not unfold beside its home
 	for k in 400:
 		var at: Vector3 = home.global_position + Vector3.RIGHT.rotated(Vector3.UP, k * 2.4) * (2000.0 + 150.0 * k)
 		if posts.refusal(s.team, at, sys) == "":
@@ -72,9 +72,13 @@ func _host() -> void:
 	var her: Node = arena.ships[arena.spawn_ship_at(s.team, "Ranger", DesignLib.get_design("Ranger"), home.global_position + Vector3(0, 9000, 0), 0.0, sys)]
 	her.set_meta("bots_gone", true)
 	await _wait(3.0)
+	var w0 := Time.get_ticks_msec()
+	var g0 := Defs.game_time()
 	for k in 16:
 		ShipSystems.mark_foe_hit(her, 1 - int(s.team))
 		await _wait(0.25)
+	await _until(func(): return not MatchRules._fired_on(her, MatchRules.SHIP_SAFE), 60.0)
+	print("POST host: under fire for %.1f s in the game, %.1f s by the wall" % [Defs.game_time() - g0, (Time.get_ticks_msec() - w0) / 1000.0])
 
 
 func _done(ok: bool, what: String) -> void:
@@ -120,8 +124,13 @@ func _client() -> void:
 	var built: bool = await _until(func(): return p.count_alive("medbay") == 1, 40.0)
 	# The map's ring comes over the wire, and goes again.
 	var hit := func() -> bool: return arena.ships.values().any(func(q): return q.team == arena.crew[me].team and q.get_meta("ship_hit", false))
-	if not await _until(hit, 20.0) or not await _until(func(): return not hit.call(), 20.0):
-		_done(false, "a ship of my team was shot at: marked %s" % hit.call())
+	var got: bool = await _until(hit, 20.0)
+	var w0 := Time.get_ticks_msec()
+	var g0 := Defs.game_time()
+	var gone: bool = await _until(func(): return not hit.call(), 60.0)   # 14 s of the host, who runs slower on a busy machine
+	print("POST client: marked %s, gone %s after %.1f s by the wall, %.1f s in the game" % [got, gone, (Time.get_ticks_msec() - w0) / 1000.0, Defs.game_time() - g0])
+	if not got or not gone:
+		_done(false, "a ship of my team was shot at: marked %s, %s" % [hit.call(), arena.ships.values().filter(func(q): return q.team == arena.crew[me].team and q.get_meta("ship_hit", false)).map(func(q): return q.mark_name())])
 		return
 	print("POST client: a ship shot at was marked, and no longer once it was quiet")
 	_done(unseen and built and not FieldPosts.hidden(p, bed) and p.mark_name() == "Field post 1",

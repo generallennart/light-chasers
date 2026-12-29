@@ -13,6 +13,7 @@ const HUD := preload("res://scripts/economy/econ_hud.gd")
 const LOOK := 0.5          # s between two looks
 const YOURS := "YOUR SHIP"   # the picture from outside, on foot
 const READY := 6.0         # s "ready" stands once the dock is done
+const STOPPED := 5.0       # s "JUMP STOPPED" stands
 const HIT := 5.0           # s a hit counts as being shot at
 const WORKED := 1.5        # s the dock's work counts as running
 const BOT_FIGHT := 1500.0  # m: farther off a bot is only on its way to it
@@ -65,6 +66,9 @@ static func state(arena: Node, s: Node) -> Array:
 		if g != null and (to < 0 or not to in g.system(g.ship_system(s)).links):
 			to = g.nearest_jump(s.global_position, g.ship_system(s))[0]
 		return ["jump", to, ceili((1.0 - s.jump_charge) * need)]
+	var stop: Array = s.get_meta("jump_stopped", [])
+	if not stop.is_empty() and Defs.game_time() - float(stop[0]) < STOPPED:
+		return ["jump_off", "TRACTOR" if "tractor" in stop[1] else "HOOK" if "hook" in stop[1] else "DOCKING SPIKE" if "spike" in stop[1] else "DRIVE HIT"]
 	# In the dock's reach a fight keeps its line: the ship is served, so staying has a
 	# use, and once it leaves the line goes (vision, 29 Dec, specs/docked-under-fire-plan.md).
 	if arena.economy != null and arena.economy.docked_base(s) != null and not boarded(arena, s) and ShipSystems.in_fight(s, arena):
@@ -82,8 +86,9 @@ static func state(arena: Node, s: Node) -> Array:
 		var share := mending(health(s))
 		var short: String = str(did.get("short", "")) if econ.time - float(did.get("short_t", -100.0)) < WORKED else ""
 		var full: bool = runs[1] == 0 and econ.time - float(did.get("full_t", -100.0)) < WORKED
-		if runs.max() > 0 or short != "" or full:
-			return ["dock", share if runs[0] else -1, runs[1], runs[2], short, full]
+		var yard := RefitYard.in_yard(s)   # also while no part goes in this second: it read "ready"
+		if yard or runs.max() > 0 or short != "" or full:
+			return ["dock", YARD if yard else share if runs[0] else -1, runs[1], runs[2], short, full]
 		if g != null and not econ.has_fuel(s):   # else the crew learns it at the gate, a minute a jump (hour for two, 29 Dec)
 			return ["dry"]
 		if econ.time - float(did.get("last", -100.0)) < READY or econ.time - float(did.get("came", -100.0)) < READY:
@@ -92,12 +97,16 @@ static func state(arena: Node, s: Node) -> Array:
 	var shop: int = econ.merchants.docked(s) if econ.get("merchants") else -1
 	if shop >= 0:
 		return ["shop", shop]
+	if econ.hold_full(s) and not bot:   # before the laser's last beam: the two never stand together (vision, 29 Dec)
+		return ["full"]
 	for b in econ.beams:
 		if b[0] == s.ship_id:
 			s.set_meta("mined_t", econ.time)
 			break
 	if econ.time - float(s.get_meta("mined_t", -100.0)) < 3.0:   # between two rocks it is still mining
-		return ["mine"]
+		return ["hold"]
+	if not bot and ore_aboard(econ, s):
+		return ["hold"]
 	var here: int = g.ship_system(s) if g != null else -1
 	if bot:
 		var goal := ""
@@ -113,8 +122,37 @@ static func state(arena: Node, s: Node) -> Array:
 	return ["here", here]
 
 
+const YARD := -2   # in place of the share: a change at the dock, nothing was broken
+
 ## The hold is not emptied, and what to do about it.
 const FULL := "store full, load stays: spend some"
+
+
+## Nothing more goes in. It said so, and nobody learned that the dock empties it (critic, 29 Dec).
+## The order is the pilot's, who can fly home; everybody else aboard reads the fact.
+const HOLD_FULL := "HOLD FULL: fly home, it unloads by itself"
+const HOLD_FULL_CREW := "HOLD FULL · it unloads at home"
+
+
+static func at_helm(arena: Node, s: Node) -> bool:
+	var me: Dictionary = arena.crew.get(arena.multiplayer.get_unique_id(), {})
+	return int(me.get("ship", 0)) == s.ship_id and str(me.get("seat", "")) == "helm" and int(me.get("walk", 0)) == 0
+
+
+static func ore_aboard(econ: Node, s: Node) -> bool:
+	var st: Dictionary = econ.store().store(s.ship_id)
+	return st.keys().any(func(k: String) -> bool: return Items.is_ore(k) and float(st[k]) >= 1.0)
+
+
+## "140 of 160": the ore aboard, of all that fits where no other goods lie. "" = no such room.
+static func ore_count(squares: Array) -> String:
+	var have := 0.0
+	var fits := 0.0
+	for q: Dictionary in squares:
+		if q.kind == "" or Items.is_ore(q.kind):
+			have += q.n
+			fits += Items.per_square("ferrite_ore")
+	return "" if fits <= 0.0 else "%d of %d" % [floori(have), roundi(fits)]
 
 
 ## What the dock did for s a moment ago: [mends, unloads, arms], 0 or 1.
@@ -206,6 +244,8 @@ static func words(arena: Node, s: Node) -> Array:
 	match str(l[0]):
 		"jump":
 			return ["JUMP TO %s IN %d s" % [_system(arena, l[1]), l[2]] if int(l[1]) >= 0 else "JUMP IN %d s" % l[2], false]
+		"jump_off":
+			return ["JUMP STOPPED: " + str(l[1]), true]
 		"fight":
 			return ["", false]   # who sits there sees it, the picture from outside says it on foot (clarity)
 		"dock_fight":
@@ -214,6 +254,8 @@ static func words(arena: Node, s: Node) -> Array:
 			var bits := ["DOCKED"]
 			if int(l[1]) >= 0:
 				bits.append("repairing %d %%" % l[1])
+			elif int(l[1]) == YARD:
+				bits.append("the yard builds")
 			if l[2]:
 				bits.append("unloading")
 			if l[3]:
@@ -232,15 +274,13 @@ static func words(arena: Node, s: Node) -> Array:
 			return ["DOCKED · ready", false]
 		"docked":
 			return ["DOCKED", false]
-		"mine":
-			var room := ""
-			if Storage.current != null:
-				room = HUD.free_rooms_words(HUD.hold_rooms(Storage.current.squares(s, Storage.current.view(s.ship_id))))
-			# Its own tools broken: the gunner's laser is what cuts (vision: MINING
-			# beside a chip that says BROKEN reads as two opposite words).
-			var tools := range(s.types.size()).filter(func(i): return s.types[i] == "mining")
-			var by := "MINING BY GUN" if not tools.is_empty() and tools.all(func(i): return s.hp[i] <= 0.0) else "MINING"
-			return [by + ("" if room == "" else " · " + room), room.begins_with("no room")]
+		"hold":
+			# The count, not the free rooms: "no room free" stood over a hold with 20 to
+			# go, and read as full while the laser cut on (critic, 29 Dec).
+			var room := ore_count(Storage.current.squares(s, Storage.current.view(s.ship_id))) if Storage.current != null else ""
+			return ["HOLD" if room == "" else "HOLD · " + room, false]
+		"full":
+			return [HOLD_FULL, true] if at_helm(arena, s) else [HOLD_FULL_CREW, false]
 		"goal":
 			var what: String = GOALS.get(l[1], "")
 			return ["TO %s · %s" % [_system(arena, l[2]), what] if int(l[2]) >= 0 else what.to_upper(), false]

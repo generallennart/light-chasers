@@ -93,6 +93,8 @@ const ANSWERS := ["TARGET ", "No enemy in sight", "GUN VIEW", "FREE ROLL", "NO P
 static func rank_of(text: String) -> int:
 	if text.begins_with("Running slow") or text == Objectives.WIN:   # how the match is won waits while a danger stands (vision, 28 Dec: it stood over SAW IN YOUR SAW ARM)
 		return HINT
+	if StaysOn.is_line(text):
+		return REPLY
 	if NearEnd.is_line(text):
 		return ENDS   # it waited 7 s behind GUN 1 BROKEN and an ally's wreck
 	if text.begins_with(TAKING) or text.begins_with("SHIP LOST") or text.contains(" SHOOTS AT YOU:") \
@@ -158,6 +160,13 @@ static func _moved(old: String, new: String) -> bool:
 	return old.begins_with(ROOMS) or old.begins_with("BOARDING POD INCOMING") or old.begins_with("BOARDERS AT THE ") and old.contains(" HATCH")
 
 
+## Harmless news and hints come in over a moment, so that nothing flashes; what orders
+## or answers something comes at once, at full strength (vision, 29 Dec).
+static func soft(text: String, rank := rank_of(text)) -> bool:
+	return not is_alarm(text) and not text.contains(Roof.RAIDERS) and (rank == NEWS or rank == HINT \
+			or rank == REPLY and not StaysOn.is_line(text) and not text.contains(" marked: ") and not ANSWERS.any(func(w): return text.begins_with(w)))
+
+
 static func stay_of(rank: int, text := "") -> float:
 	return Watching.READ if text.begins_with("YOUR TEAM IS OUT") else StrangeWarn.STAY if StrangeWarn.is_line(text) else BOARD_STAY if rank == BOARD else STAY
 
@@ -170,7 +179,7 @@ const SHIP_HIT := " UNDER FIRE"   # an empty ship of yours (vision, 29 Dec): nev
 const MORE := "  ·  %d MORE"   # as over a page (PageWarn)
 
 static func is_alarm(text: String) -> bool:
-	return text.begins_with("YOUR ") and text.contains(" UNDER ATTACK") or text.contains(SHIP_HIT) and not far_friend(text) or text.contains(" STOLE YOUR CORE") or text.contains(CORE_HELD) or text.contains(Closing.MARK)
+	return text.begins_with("YOUR ") and text.contains(" UNDER ATTACK") or text.contains(SHIP_HIT) and not far_friend(text) or text.contains(" STOLE YOUR CORE") or text.contains(CORE_HELD) or Closing.calls(text)
 
 
 ## "BEN'S GLEANER UNDER FIRE: in Kera": a friend no help reaches in time, a white line.
@@ -210,6 +219,11 @@ func say(text: String, rank: int, t: float, fight: bool, blocked := false) -> bo
 		now = {}   # they are not there any more: a wrong room helps nobody
 	if blocked and text.begins_with(TAKING):
 		return false
+	if StaysOn.is_line(text):   # P again: the last answer is not true any more
+		if StaysOn.is_line(now.get("text", "")):
+			now = {}
+		if StaysOn.is_line(aside.get("text", "")):
+			aside = {}
 	var e := {"text": text, "rank": rank, "t0": t, "left": stay_of(rank, text)}
 	if rank == REPLY and (blocked or hush or (fight and not _may_cut(e, t))):
 		aside = {"text": text, "until": t + ASIDE_STAY}
@@ -323,6 +337,14 @@ func drop_all(tail: String) -> bool:
 
 func holds(text: String) -> bool:
 	return text in [now.get("text", ""), aside.get("text", "")] or waiting.any(func(w): return w.text == text)
+
+
+## What a first match teaches: nobody needs it this second, so it never stands over a
+## question, a page or the yard (vision, 29 Dec: PlayerController.tips_shut).
+const YARD_TIP := "Your saved ships print at the shipyard: Y (also in F1)."
+
+static func is_tip(text: String) -> bool:
+	return text == Objectives.WIN or text == YARD_TIP
 
 
 ## Per frame. True when another notice stands than before (or none).

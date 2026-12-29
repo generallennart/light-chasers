@@ -73,7 +73,7 @@ static func look(s: Node, at := PART_AT) -> Dictionary:
 static func last_of(s: Node, kind: String) -> int:
 	var found := -1
 	for i in s.types.size():
-		if s.ghost[i] or s.hp[i] <= 0.0 or not (s.types[i] in Defs.BRAINS if kind == "brain" else Defs.family(s.types[i]) == "reactor"):
+		if s.ghost[i] or s.hp[i] <= 0.0 or s.raising.has(i) and RefitYard.unmade(s, i) or not (s.types[i] in Defs.BRAINS if kind == "brain" else Defs.family(s.types[i]) == "reactor"):
 			continue
 		if found >= 0:
 			return -1

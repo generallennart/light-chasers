@@ -4,6 +4,8 @@ extends RefCounted
 ## GALAXIES TEST PASS/FAIL and quits; the last step presses PLAY and leaves
 ## the match to the run's own checks (--map-hash).
 
+const Gen = preload("res://scripts/galaxy/galaxy_gen.gd")
+
 var _p: GalaxiesPanel
 var _dir := ""
 var _fails := 0
@@ -82,7 +84,48 @@ func _types() -> Array:
 	return _p.recipe.systems.map(func(s): return [s.type, s.name, s.seed])
 
 
+## A piece laid by hand adds one and takes nothing away, whatever the clouds are
+## made of; a system that was a home for a moment has its Exchange again
+## (played cold, 29 Dec: a new cloud wiped the soot of a red giant).
+static func nothing_lost() -> Array:
+	var out: Array = []
+	var kinds := func(l: Array) -> Array:
+		var k: Array = l.map(func(sh): return str(sh.kind))
+		k.sort()
+		return k
+	var r0 := GalaxyLib.fresh(4711, 4, 2)
+	var free: int = range(4).filter(func(i): return not SystemEdit.is_home(r0, i))[0]
+	for type in ["red_giant", "cepheid", "carbon_star", "microquasar", "yellow_star" if Gen.TYPES.has("yellow_star") else "common"]:
+		var r := GalaxyLib.set_type(r0, free, type)
+		var s: Dictionary = SystemEdit.look(r, free).s
+		var was: Array = SystemEdit.shapes(r, free, s)
+		var clouds: int = s.features.filter(func(f): return str(f.kind) in ["soot", "jet_lobe"]).size()
+		var more := {"kind": "nebula_emission", "r": 0.7, "w": 0.12, "from": 0.2, "to": 1.4, "gaps": []}
+		var r2 := SystemEdit.with_shapes(r, free, s, was + [more])
+		var s2: Dictionary = SystemEdit.look(r2, free).s
+		if kinds.call(SystemEdit.shapes(r2, free, s2)) != kinds.call(was + [more]):
+			out.append("%s: %s and a new cloud are %s" % [type, kinds.call(was), kinds.call(SystemEdit.shapes(r2, free, s2))])
+		if clouds > 0 and not s2.features.any(func(f): return str(f.kind) in ["soot", "jet_lobe"]):
+			out.append("%s: its own clouds are gone" % type)
+	var four: Array = range(4).map(func(k): return {"kind": "belt" if k < 2 else "dust", "r": 0.3 + 0.18 * k, "w": 0.06, "from": 0.0, "to": 5.0, "gaps": []})
+	if GalaxyLib.clean_shapes(four)[0].size() != 4:
+		out.append("a rolled system with four regions loses them all")
+	var t := r0.duplicate(true)
+	t.systems[free]["trader"] = true
+	var back := GalaxyLib.resize(GalaxyLib.resize(t, 4, 4, 5), 4, 2, 6)
+	if not SystemEdit.is_home(back, free) and not back.systems[free].trader:
+		out.append("two teams, four, two again: the Exchange is gone")
+	var old: int = t.homes[0]
+	t.systems[old].type = "red_dwarf" if Gen.TYPES.has("red_dwarf") else t.systems[old].type
+	var moved := GalaxyLib.set_home(GalaxyLib.set_home(t, 0, free), 0, old)
+	if not moved.systems[free].trader:
+		out.append("the home moved there and back: the Exchange is gone")
+	return out
+
+
 func run(menu: Control, dir: String) -> void:
+	var lost := nothing_lost()
+	_ok("a piece by hand takes nothing away: %s" % [lost], lost.is_empty())
 	_dir = dir
 	_tree = menu.get_tree()
 	_tree.root.disable_3d = true   # slow machines: only the screen itself

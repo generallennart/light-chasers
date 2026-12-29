@@ -340,7 +340,8 @@ func on_rock_mined(by: Node, material: String, units: float) -> void:
 ## Nothing more goes in: the last pickup was refused and no square came free
 ## since. (All squares in use alone is not it: a half-filled one takes more.)
 func hold_full(s: Node) -> bool:
-	return s.has_meta("hold_full") and capacity(s) > 0.0 and store().squares_used(s) >= capacity(s)
+	var fits := capacity(s)
+	return fits > 0.0 and store().squares_used(s) >= fits and (s.has_meta("hold_full") or used(s.ship_id) >= fits - 0.001)   # a pickup was refused, or it is full to the brim: never "320 of 320"
 
 
 ## A collector or the hull took a pickup aboard.
@@ -399,6 +400,7 @@ func _step_mining(delta: float) -> void:
 		var s = arena.ships[id]
 		if not s.alive or mining_off.has(id) or not s.has_power() or hold_full(s):
 			continue   # (a full hold: the lasers rest, and nothing gives the ship away any more)
+		var thaw := WakeStar.thaw(arena.galaxy, s)   # ore in a woken star's light, rare matter not (economy, 29 Dec)
 		var hand := HandCut.piece(arena, s)   # what a person at the control room looks at and cuts
 		for i in s.types.size():
 			if s.types[i] != "mining" or s.hp[i] <= 0.0 or not s.is_online(i):
@@ -414,7 +416,7 @@ func _step_mining(delta: float) -> void:
 						beams.append([id, i, "wreck", hand[1]])
 						s.set_meta("last_mine", Defs.game_time())
 				elif not hand.is_empty():
-					var hit = asteroids.cut_piece(s, hand[0], hand[1], from, HandCut.STRENGTH * EconDefs.CUT_RATE * gather_mult() * delta)
+					var hit = asteroids.cut_piece(s, hand[0], hand[1], from, HandCut.STRENGTH * EconDefs.CUT_RATE * gather_mult() * (1.0 if Items.is_rare(rock_info[hand[0]].material) else thaw) * delta)
 					if hit != null:
 						s.set_meta("last_mine", Defs.game_time())
 						beams.append([id, i, "rock", hand[0], hit])
@@ -426,7 +428,7 @@ func _step_mining(delta: float) -> void:
 			if t[0] == "rock":
 				# Cosmoteer: the laser breaks chunks; ore floats free and a
 				# collector (or the hull) brings it aboard.
-				var at = asteroids.cut(s, i, t[1], from, EconDefs.CUT_RATE * gather_mult() * delta, hand[1] if hand.size() == 2 and hand[0] is int and hand[0] == t[1] else -1)
+				var at = asteroids.cut(s, i, t[1], from, EconDefs.CUT_RATE * gather_mult() * (1.0 if Items.is_rare(rock_info[t[1]].material) else thaw) * delta, hand[1] if hand.size() == 2 and hand[0] is int and hand[0] == t[1] else -1)
 				if at != null:
 					s.set_meta("last_mine", Defs.game_time())   # it shows in an ore cluster (VoidSight)
 					beams.append([id, i, "rock", t[1], at])
@@ -786,11 +788,14 @@ func _refine(b: Node, delta: float) -> void:
 func _dock_repair(s: Node, b: Node, delta: float) -> void:
 	if s.battle_left > 0.0 or b.battle_left > 0.0:
 		return
+	var yard := RefitYard.at_work(self, s.ship_id)
 	for i in s.types.size():
+		if yard and s.raising.has(i):
+			continue   # begun by hand: the person or the yard goes on, one touch in each room is no shortcut
 		if s.hp[i] > 0.0 and s.hp[i] < s.max_hp[i]:
 			s.heal_module(i, EconDefs.DOCK_REPAIR_HP * delta)
 			_dock_works(s, "mend")
-	if RefitYard.at_work(self, s.ship_id):
+	if yard:
 		return   # the yard builds its new parts first
 	for i in s.types.size():
 		if s.hp[i] > 0.0:
@@ -832,7 +837,7 @@ func allow_rebuild(s: Node, i: int, by_team := -1) -> bool:
 	var key := Vector2i(s.ship_id, i)
 	if _rebuild_paid.has(key):
 		return true
-	var cost := EconDefs.part_cost(s.types[i])
+	var cost := _build_cost(s, i)
 	var paid := ship_pay(s.ship_id, cost)
 	if not paid and docked_base(s) and team_can_pay(s.team, cost):
 		team_pay(s.team, cost)
@@ -852,7 +857,7 @@ func can_rebuild(s: Node, i: int, by_team := -1) -> bool:
 		return _wreck_rebuild(s, i, by_team, false)
 	if _is_paid(Vector2i(s.ship_id, i)):
 		return true
-	var cost := EconDefs.part_cost(s.types[i])
+	var cost := _build_cost(s, i)
 	if is_base(s):
 		return team_can_pay(s.team, cost)
 	if can_pay(hold(s.ship_id).ref, cost):
@@ -1306,7 +1311,7 @@ func order_print(team: int, design_name: String, peer := -1) -> bool:
 
 ## The builder's FIT IT TO MY SHIP: the drawing for the ship you sit in (RefitYard).
 @rpc("any_peer", "call_local", "reliable")
-func request_refit(ship_id: int, code: String) -> void:
+func request_refit(ship_id: int, code: String, all := false, renamed := false) -> void:
 	if not multiplayer.is_server():
 		return
 	var peer := multiplayer.get_remote_sender_id()
@@ -1316,7 +1321,7 @@ func request_refit(ship_id: int, code: String) -> void:
 	if c == null or arena.team_out(int(c.team)):   # a team that is out only watches
 		return
 	var got: Array = DesignLib.from_code_checked(code, true)
-	var why := str(got[1]) if got[0].is_empty() else RefitYard.order(self, peer, ship_id, got[0])
+	var why := str(got[1]) if got[0].is_empty() else RefitYard.order(self, peer, ship_id, got[0], all, renamed)
 	last_refused = why
 	_answer(peer, "" if why == "" else "The yard can't change your ship. %s" % why, why == "")
 
@@ -1401,6 +1406,14 @@ func add_to_base(base_id: int, what: String) -> void:
 	roof.buy(b, what)
 
 
+## What a person pays who builds part i. In the yard the same as the yard: a new gun
+## comes with its rounds (29 Dec: by hand they were a present).
+func _build_cost(s: Node, i: int) -> Dictionary:
+	if s.ghost[i] and not s.part_gone(i) and (RefitYard.at_work(self, s.ship_id) or RefitYard.in_yard(s)):
+		return _part_cost_full(s.types[i])
+	return EconDefs.part_cost(s.types[i])
+
+
 func _part_cost_full(t: String) -> Dictionary:
 	var c := EconDefs.part_cost(t)
 	if EconDefs.AMMO.has(t):
@@ -1446,7 +1459,7 @@ func cancel_print(index: int) -> void:
 
 
 ## What each yard is at: ship_id -> [printing (false = its material is short), prints finished].
-var yards_at := {}
+var yards_at := {}   # base -> [the press runs, prints and changes done, old rooms lifted off (RefitYard)]
 
 
 var held_owed := {}   # team -> {kind: units} a changed ship's old hold left without room anywhere
@@ -1478,7 +1491,7 @@ func _step_prints(delta: float) -> void:
 		if j.has("refit"):
 			if RefitYard.step(self, j, yard, delta):
 				busy[yard.ship_id] = true
-				yards_at.get_or_add(yard.ship_id, [false, 0])[0] = j.short == ""
+				yards_at.get_or_add(yard.ship_id, [false, 0, 0])[0] = j.short == ""
 			continue
 		busy[yard.ship_id] = true
 		j.work = minf(j.work + EconDefs.print_rate() * delta, EconDefs.print_rate() * 2.0 + _next_value(j))
@@ -1499,7 +1512,7 @@ func _step_prints(delta: float) -> void:
 				j.started = true
 				arena.log_event("print_started", {"team": j.team, "design": j.design, "value": j.value})
 		j.left = EconDefs.print_time(j.value - j.paid)
-		var at: Array = yards_at.get_or_add(yard.ship_id, [false, 0])
+		var at: Array = yards_at.get_or_add(yard.ship_id, [false, 0, 0])
 		at[0] = j.short == ""
 		var done: bool = j.next >= j.order.size()
 		if done or (j.launch and j.next >= j.core):

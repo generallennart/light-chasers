@@ -352,13 +352,21 @@ const WEAPONS := {
 	# Roof gun of a base: "tracks" = the only ship classes it can follow. Two of
 	# them together get through a frigate's shield; at 27 a bolt they killed
 	# every lone frigate, at 20 they broke its guns before the vault opened.
+	# Further than a frigate's missiles (900 m): at 640 m it stood at 690 m and
+	# opened the vault without a scratch (specs/base-outreached-plan.md).
 	"laser_heavy": {"type": Dmg.LASER, "damage": 9.0, "burst": 3, "burst_gap": 0.14, "speed": 480.0,
-		"charge": 5.0, "range": 640.0, "fuel": 1.6, "dmg_vs_shield": 0.5, "splash": 0.0,
+		"charge": 5.0, "range": 960.0, "fuel": 1.6, "dmg_vs_shield": 0.5, "splash": 0.0,
 		"battery": 4, "arc": 180.0, "pierce": 0, "barrels": 2, "look": "bolt", "size": [0.4, 9.0], "color": Color("ff5252"),
+		"tracks": ["Frigate", "Juggernaut", "Behemoth"]},
+	# What a person's roof gun goes on with once its hard shells are gone (BattleStations.PLAIN).
+	# With 9 a bolt three Rangers by hand opened 0 of 3 vaults, with nothing 5 of 8 (controls, 29 Dec).
+	"laser_plain": {"type": Dmg.LASER, "damage": 3.0, "burst": 3, "burst_gap": 0.14, "speed": 480.0,
+		"charge": 5.0, "range": 960.0, "fuel": 1.6, "dmg_vs_shield": 0.5, "splash": 0.0,
+		"battery": 4, "arc": 180.0, "pierce": 0, "barrels": 2, "look": "bolt", "size": [0.3, 7.0], "color": Color("ff5252"),
 		"tracks": ["Frigate", "Juggernaut", "Behemoth"]},
 	# What it fires at battle stations (BattleStations), while its shells last.
 	"laser_shell": {"type": Dmg.LASER, "damage": 36.0, "burst": 3, "burst_gap": 0.14, "speed": 480.0,
-		"charge": 5.0, "range": 640.0, "fuel": 1.6, "dmg_vs_shield": 0.5, "splash": 0.0,
+		"charge": 5.0, "range": 960.0, "fuel": 1.6, "dmg_vs_shield": 0.5, "splash": 0.0,
 		"battery": 4, "arc": 180.0, "pierce": 0, "barrels": 2, "look": "bolt", "size": [0.5, 10.0], "color": Color("ffb74d"),
 		"tracks": ["Frigate", "Juggernaut", "Behemoth"]},
 	# Lance: three heavy bolts that burn through a part each.
@@ -486,7 +494,14 @@ const ARRAY_BOT_VENT := 12.0     # the same on a ship without humans: its bots w
 const ARRAY_BLAST_DAMAGE := 90.0
 const ARRAY_HOT := 60.0          # above this heat a lost piece blows the whole chain; below it the beam only weakens
 const TRACTOR_ACCEL := 10.0      # m/s^2 shared between the two ends by mass
-const TRACTOR_HOLD := 10.0       # seconds before it lets go by itself
+const TRACTOR_HOLD := 10.0       # seconds before it lets go by itself: rocks, friends, empty ships
+## ... and an enemy with somebody aboard. A trial of 5 s changed nothing by hand: 1 of 10
+## home with either (controls, 29 Dec), so it stays 10 until we know what kills them.
+const TRACTOR_CATCH := 10.0
+## Caught is not lost (vision 29 Dec, trial for v0.24): after a full hold no enemy
+## tractor takes that ship again for this long. One emergency jump (25 s) and 5 s to
+## see that you are free. Bots who back off nose on: 11 of 60 home; by hand 4 of 10 (before: held again at once).
+const TRACTOR_REST := 30.0
 ## Grapple hook (PROVISIONAL knobs). The line is as long as the gap when the
 ## harpoon bit; it never stretches past HOOK_SNAP x that, then it snaps.
 ## The gunner reels in (E / pull) or pays out (Q / push) at HOOK_REEL m/s.

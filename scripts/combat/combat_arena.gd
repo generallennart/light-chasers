@@ -339,6 +339,11 @@ func _ready() -> void:
 			sl.arena = self
 			sl.role = a.trim_prefix("--strange-lan=")
 			add_child(sl)
+		if a.begins_with("--wake-lan="):
+			var wk: Node = load("res://scripts/dev/wake_lan.gd").new()
+			wk.arena = self
+			wk.role = a.trim_prefix("--wake-lan=")
+			add_child(wk)
 		if a.begins_with("--wind-look="):
 			var wl: Node = load("res://scripts/dev/wind_look.gd").new()
 			wl.arena = self
@@ -442,6 +447,10 @@ func _ready() -> void:
 		var gg: Node = load("res://scripts/dev/giant_guard.gd").new()
 		gg.rules = match_rules
 		add_child(gg)
+	if "--wake-guard" in OS.get_cmdline_user_args() and match_rules:
+		var wg: Node = load("res://scripts/dev/wake_guard.gd").new()
+		wg.rules = match_rules
+		add_child(wg)
 	if "--ore-guard" in OS.get_cmdline_user_args() and match_rules:
 		var og: Node = load("res://scripts/dev/ore_guard.gd").new()
 		og.rules = match_rules
@@ -790,6 +799,10 @@ func _ready() -> void:
 			var cb: Node = load("res://scripts/dev/crew_busy.gd").new()
 			cb.arena = self
 			add_child(cb)
+		if a.begins_with("--hold-bench="):
+			var hb: Node = load("res://scripts/dev/hold_bench.gd").new()
+			hb.arena = self
+			add_child(hb)
 		if a.begins_with("--duel-sim="):
 			var ds: Node = load("res://scripts/dev/duel_sim.gd").new()
 			ds.arena = self
@@ -1430,7 +1443,7 @@ func _host_wants_galaxy() -> bool:
 	if not "--galaxy" in args:
 		# Existing test tools run the scenario fights unless asked otherwise.
 		for a in args:
-			if a.begins_with("--duel-sim=") or a.begins_with("--crew-busy=") or a.begins_with("--fight-trace=") or a.begins_with("--ram-bench=") or a.begins_with("--mine-bench=") or a.begins_with("--warhead-bench=") or a.begins_with("--saw-bench=") or a.begins_with("--cloak-bench=") or a.begins_with("--hide-bench=") or a.begins_with("--probe-bench=") or a.begins_with("--boost-clip") or a in ["--smoke-test", "--bot-haul-test", "--rounds-test", "--crew-test", "--eva-guard-test", "--shake-test", "--systems-test", "--weapons-test", "--duel-open-test", "--arc-report", "--design-audit", "--economy", "--econ-test", "--greed-test"] or a.begins_with("--sim=") or a.begins_with("--playtest="):
+			if a.begins_with("--duel-sim=") or a.begins_with("--hold-bench=") or a.begins_with("--crew-busy=") or a.begins_with("--fight-trace=") or a.begins_with("--ram-bench=") or a.begins_with("--mine-bench=") or a.begins_with("--warhead-bench=") or a.begins_with("--saw-bench=") or a.begins_with("--cloak-bench=") or a.begins_with("--hide-bench=") or a.begins_with("--probe-bench=") or a.begins_with("--boost-clip") or a in ["--smoke-test", "--bot-haul-test", "--rounds-test", "--crew-test", "--eva-guard-test", "--shake-test", "--systems-test", "--weapons-test", "--duel-open-test", "--arc-report", "--design-audit", "--economy", "--econ-test", "--greed-test"] or a.begins_with("--sim=") or a.begins_with("--playtest="):
 				return false
 	return str(Net.settings.get("mode", "galaxy")) == "galaxy"
 
@@ -3407,7 +3420,14 @@ func work(ship_id: int, module: int, delta: float, hold := 0) -> void:
 		return
 	var had: float = s.hp[module]
 	if ours:
+		var anew: bool = s.ghost[module]
+		var whole: bool = s.hp[module] >= s.max_hp[module]
+		fix *= RefitYard.hand(s, module, peer)
 		s.heal_module(module, Defs.REPAIR_RATE * delta * fix * Hulk.mend_rate(s, c.team), c.team)
+		if anew and not s.ghost[module]:
+			_by_hand[Vector2i(s.ship_id, module)] = true
+		if not whole and s.hp[module] >= s.max_hp[module] and _by_hand.erase(Vector2i(s.ship_id, module)):
+			_hand_built.rpc(s.ship_id, module)
 		Skill.earn_mend(self, peer, s, module, had, minf(Defs.REPAIR_RATE * delta * fix * Hulk.mend_rate(s, c.team), s.max_hp[module]), delta)
 	else:
 		s.damage_module(module, Defs.SABOTAGE_RATE * delta * Skill.rate(c, "fight"), 0.0, self)
@@ -3815,6 +3835,11 @@ func _hurt_crew_inside(delta: float) -> void:
 		if heal > 0.0 and vs.alive and vs.team == c.team and c.hp < Skill.top_hp(c):
 			c.hp = minf(Skill.top_hp(c), c.hp + heal * delta)
 			changed = true
+		if c.has("eyes"):   # just woken (Respawn.EYES)
+			c.eyes -= delta
+			if c.eyes <= 0.0 or suited:
+				c.erase("eyes")
+			dmg = 0.0
 		if dmg > 0.0 and not c.get("covered", false):
 			c.hp -= dmg * delta
 			if tutorial and tutorial.safe():
@@ -4968,6 +4993,8 @@ func declare_tile(ship_id: int, target_id: int, module: int, stepping := false) 
 	var t = ships[target_id]
 	if module >= t.types.size() or (module >= 0 and t.part_gone(module)) or Cloak.hides(t, c.team) or not same_space(s, t):
 		return
+	if BattleStations.no_part(s, t):
+		module = -1
 	s.target_id = target_id
 	s.target_module = module
 	Bot.person_called(s)
@@ -5194,9 +5221,10 @@ func _physics_process(delta: float) -> void:
 		if s.bots_left != s.has_meta("bots_gone"):
 			s.bots_left = s.has_meta("bots_gone")
 		s.crew_aboard = _crew_aboard(s)
-		var sat := PackedStringArray()
+		# In the order they sat down: a gun never pays for the gun of who came later (SeatFirst).
+		var sat := PackedStringArray(Array(s.manned_seats).filter(func(q): return q in s.seats() and seat_taken(id, q)))
 		for seat in s.seats():
-			if seat_taken(id, seat):
+			if not seat in sat and seat_taken(id, seat):
 				sat.append(seat)
 		s.manned_seats = sat
 		s.helm_manned = seat_taken(id, "helm") or ((bot_at(s, "helm") and not s.bot_out.has("helm") or lab_crew(s) == "idle" or (_dummy_crew(s.team) and lab_crew(s) == "")) and "helm" in s.seats())
@@ -5465,6 +5493,14 @@ func ship_ready(id: int, peer: int) -> void:
 			_ship_ready_heard.rpc_id(p)
 
 
+## Host: the bell of a ship that is ready, for one person.
+func ready_bell(peer: int) -> void:
+	if peer == multiplayer.get_unique_id():
+		_ship_ready_heard()
+	elif multiplayer.get_peers().has(peer):
+		_ship_ready_heard.rpc_id(peer)
+
+
 ## Whoever ordered it; the whole team when it is the only ship they have (they
 ## were all waiting for it).
 func ready_ears(id: int, peer: int) -> Array:
@@ -5627,7 +5663,7 @@ func _collide_rocks(s: Node) -> void:
 			continue
 		var n := away / d
 		var scrap := not scraps.is_empty() and Scrap.owns(self, rk)
-		if rk.size() > 3 and rk[3] == "star" and galaxy and galaxy.phenomena:
+		if rk.size() > 3 and galaxy and galaxy.phenomena and (rk[3] == "star" or WakeStar.deadly_body(galaxy.phenomena, rk)):
 			# A sun is plasma, not a wall (G 19:03): no bounce, you burn up in it.
 			galaxy.phenomena.body_impact(s, rk, 0.0)
 			continue
@@ -5967,7 +6003,7 @@ func _step_projectiles(delta: float) -> void:
 			var c := Geometry3D.get_closest_point_to_segment(rk[0], from, to)
 			if c.distance_to(rk[0]) <= rk[1]:
 				if rk.size() > 2 and galaxy and galaxy.phenomena:
-					galaxy.phenomena.body_shot(rk, c)
+					galaxy.phenomena.body_shot(rk, c, float(w.get("damage", 0.0)), int(p.owner))
 				_impact.rpc(c, IMPACT_ROCK, p.owner, p.team, p.seat, 0, -1, 0.0, false)
 				sim_rock_hits += 1
 				hit = true
@@ -5987,6 +6023,7 @@ func _step_projectiles(delta: float) -> void:
 			# ship that fired is safe (its guns cannot shoot through it).
 			if not (s.alive or s.wreck >= 0.0) or not _shot_in(p, s) or s.ship_id == p.owner or (s.team == p.team and s.wreck < 0.0 and not Gunnery.friendly_fire()):
 				continue
+			w = BattleStations.against(p.weapon, s)
 			var closest := Geometry3D.get_closest_point_to_segment(s.global_position, from, to)
 			var dist := closest.distance_to(s.global_position)
 			var sb: Array = shields_met(s, from, to, w, delta) if dist <= s.shield_radius() + s.velocity.length() * delta else []
@@ -6409,6 +6446,7 @@ func point_defense(ship: Node, module: int, spot = null) -> float:
 
 @rpc("authority", "call_local", "reliable")
 func _spawn_proj_visual(id: int, weapon: String, pos: Vector3, vel: Vector3, target: int, owner: int, team: int, seat: String, module := -1, sys := -1, dense := false) -> void:
+	BattleStations.saw_shot(self, ships.get(owner), weapon, pos, vel, seat)
 	if DisplayServer.get_name() == "headless":
 		return
 	# Colour says WHO fired: you (yellow, biggest), your ship's crew (white),
@@ -6951,10 +6989,9 @@ func _reactor_sfx(pos: Vector3) -> void:
 
 ## Sound: state alerts for YOUR ship, once when a state starts (Sfx.alert
 ## rate-limits): a new fire, a new hole, a reactor below 30 % hp, and low
-## energy (the reactor is gone, or systems newly dropped offline for lack of
-## power). At a seat and on foot alike: the rooms are not drawn at the helm, and
+## energy (the Command Points fell and systems went dark for it). At a seat and on foot alike: the rooms are not drawn at the helm, and
 ## as long as they rang the first two, a pilot never heard their ship burn.
-var _alert_state := {"reactor": false, "offline": 0, "ship": -1, "fires": [], "holes": []}
+var _alert_state := {"reactor": false, "ship": -1, "fires": [], "holes": []}   # and of low energy: ran, node, points, flown, fell, dark
 
 var _shield_gone := false
 var _shield_told := -100.0
@@ -6973,19 +7010,20 @@ func _ship_alerts() -> void:
 	if me == null or not is_instance_valid(me) or me.team != mine.get("team", -1):
 		return
 	var crit := false
-	var offline := 0
+	var ran := {}   # what has its Command Points now
 	for i in me.types.size():
 		if me.hp[i] <= 0.0:
 			continue
 		if Defs.family(me.types[i]) == "reactor" and i < me.max_hp.size() and me.hp[i] < 0.3 * me.max_hp[i]:
 			crit = true
-		if not me.is_online(i):
-			offline += 1
+		if i >= me.online.size() or me.online[i] == 1:
+			ran[i] = true   # (hit by ion or hacked is another matter, with sounds of its own)
 	var fires: Array = me.fires.keys()
 	var holes: Array = me.breaches.keys()
 	if sid != _alert_state.ship:
 		_shield_gone = false
-		_alert_state = {"reactor": crit, "offline": offline, "ship": sid, "fires": fires, "holes": holes}   # new ship: no alerts for old news
+		_alert_state = {"reactor": crit, "ship": sid, "fires": fires, "holes": holes, "ran": ran, "node": me.get_instance_id(),
+			"points": me.cp_supply(), "flown": me.helm_manned, "fell": -INF, "dark": -INF}   # new ship: no alerts for old news
 		return
 	# Those that come together ring one after the other, in this order.
 	if crit and not _alert_state.reactor:
@@ -6996,7 +7034,22 @@ func _ship_alerts() -> void:
 		Sfx.alert("alert_fire")
 	_alert_state.fires = fires
 	_alert_state.holes = holes
-	if offline > _alert_state.offline and seated and me.helm_manned:   # an empty helm takes systems off, with a sound of its own (SelfSound)
+	# The ship can no longer feed what is switched on (vision, 29 Dec): its Command Points
+	# fell and something went dark that nobody chose. Silent for a part just built, for P,
+	# for who sits down where. The two may reach a friend's screen one after the other.
+	var points: int = me.cp_supply()
+	var now := Defs.game_time()
+	var same: bool = _alert_state.node == me.get_instance_id() and _alert_state.flown and me.helm_manned
+	if same and points < _alert_state.points:
+		_alert_state.fell = now
+	if same and _alert_state.ran.keys().any(func(i): return me.hp[i] > 0.0 and not ran.has(i)):
+		_alert_state.dark = now
+	if not same:
+		_alert_state.fell = -INF
+		_alert_state.dark = -INF
+	if seated and now - _alert_state.fell < 1.0 and now - _alert_state.dark < 1.0:   # an empty helm takes systems off, with a sound of its own (SelfSound)
+		_alert_state.fell = -INF
+		_alert_state.dark = -INF
 		Sfx.alert("low_energy")
 	_works_again(me, "" if not seated else str(mine.get("seat", "")))
 	# Back after it was wholly down, and holding something again: time to turn towards the enemy.
@@ -7008,7 +7061,10 @@ func _ship_alerts() -> void:
 			_shield_told = Defs.game_time()
 			Sfx.ui("shield_back", Sfx.level("shield_back") + 4.0)   # ui() takes 4 off
 	_alert_state.reactor = crit
-	_alert_state.offline = offline
+	_alert_state.ran = ran
+	_alert_state.points = points
+	_alert_state.flown = me.helm_manned
+	_alert_state.node = me.get_instance_id()   # a ship changed at the dock keeps its number, its parts get new ones
 
 
 ## A part that stood at 0 % works again: heard from it by whoever is on foot aboard
@@ -7038,6 +7094,22 @@ func _works_again(s: Node, seat: String) -> void:
 				_works_told = Defs.game_time()
 				var at: Vector3 = s.to_global(s.cell_pos(i))
 				Sfx.through_hull("works_again", at, maxf(0.0, _inside_dist(s.ship_id, at)), s)
+
+
+var _by_hand := {}   # host: parts somebody began to build by hand where nothing stood
+
+## A room that was planned or lost stands, and a hand built it: without this, being done
+## sounded like letting go too early. What the dock or the yard builds stays silent
+## (vision, 29 Dec). For those on foot aboard, as a mend is.
+@rpc("authority", "call_local", "reliable")
+func _hand_built(ship_id: int, part: int) -> void:
+	var s = ships.get(ship_id)
+	if DisplayServer.get_name() == "headless" or s == null or _aboard() != ship_id or str(crew.get(multiplayer.get_unique_id(), {}).get("seat", "")) != "":
+		return
+	if Defs.game_time() - _works_told > WORKS_GAP:
+		_works_told = Defs.game_time()
+		var at: Vector3 = s.to_global(s.cell_pos(part))
+		Sfx.through_hull("works_again", at, maxf(0.0, _inside_dist(ship_id, at)), s)
 
 
 ## Sound: the fight boost (synced boosting / boost_rest). Any ship's burst
@@ -7095,6 +7167,8 @@ func _boost_sounds() -> void:
 	RaceSound.step(self, get_physics_process_delta_time())
 	SelfSound.step(self, get_physics_process_delta_time())
 	_grab_sounds()
+	TractorSound.step(self)
+	ShellSound.step(self)
 	_hatch_force_sound()
 	_door_pry_sound()
 	_wake_sounds()
@@ -9495,6 +9569,22 @@ func _crew_test_breath(fails: Array) -> void:
 	_put_in_seat(1, s.ship_id, seat)
 	if crew[1].hp > 40.0:
 		fails.append("air: sitting down heals (40 -> %.0f)" % crew[1].hp)
+	# Woken where there has been no air for long: whole until the picture is there, then it counts.
+	crew[1]["race"] = "human"
+	s.fires = {}
+	s.breaches = {t: 0.0}
+	for k in s.air:
+		s.air[k] = 0.0
+		s.air_low[k] = Defs.game_time() - 60.0
+	Respawn.wake(self, 1, s)
+	_put_on_foot(1, s.ship_id, Interior.tile_center(t))   # not at a medbay that heals meanwhile
+	var woken := []
+	for secs in [Respawn.EYES - 0.1, 1.2]:
+		for k in roundi(secs * 10.0):
+			_hurt_crew_inside(0.1)
+		woken.append(crew[1].hp)
+	if woken[0] != Skill.top_hp(crew[1]) or absf(Skill.top_hp(crew[1]) - woken[1] - Skill.top_hp(crew[1]) / 30.0 * 1.0) > 0.8 or crew[1].has("eyes"):
+		fails.append("air: woken without air, health at the end of the black and 1 s on: %s" % [woken])
 	# Bots: nobody of flesh aboard.
 	_put_on_foot(1, 0, Vector3.ZERO)
 	crew[1].walk = 0

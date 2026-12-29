@@ -54,9 +54,10 @@ static func clone_cockpit(s: Node) -> bool:
 
 
 ## Battery segments per second the clone tank takes from the cockpit, on duty
-## or not; 0 on a ship with a medbay.
+## or not; 0 on a ship with a medbay, and while the yard works on the ship: its
+## medbay may come last, and the bridge was nearly empty by then (cold run, 29 Dec).
 static func drain(s: Node) -> float:
-	if not clone_cockpit(s):
+	if not clone_cockpit(s) or Economy.current != null and RefitYard.at_work(Economy.current, s.ship_id):
 		return 0.0
 	if not s.has_meta("clone_cells"):
 		s.set_meta("clone_cells", DesignLib.owners(s.design.cells).size())
@@ -387,6 +388,11 @@ static func _clear(c: Dictionary) -> void:
 		c.erase(k)
 
 
+## Nobody loses health where they woke before they can see it (vision, 29 Dec; QA: three
+## times dead in a room without air): the black lifts for 0.8 s, and a friend's screen
+## is a little behind. Counted down by CombatArena._hurt_crew_inside.
+const EYES := 2.0   # s. Knob
+
 ## On foot at the station, whole.
 static func wake(arena: Node, peer: int, s: Node) -> void:
 	var c: Dictionary = arena.crew[peer]
@@ -395,6 +401,7 @@ static func wake(arena: Node, peer: int, s: Node) -> void:
 	c.dead = 0.0
 	c.hp = Skill.top_hp(c)
 	_clear(c)
+	c["eyes"] = EYES
 	arena._put_on_foot(peer, s.ship_id, at)
 	arena.log_event("respawned", {"peer": peer, "ship": s.display_name(), "part": s.types[i] if i >= 0 else "none"})
 

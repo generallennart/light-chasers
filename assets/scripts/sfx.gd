@@ -61,7 +61,7 @@ const MIX := {
 	"emp_hit": [-6.0, 60.0], "stun_hit": [-5.0, 60.0], "ion_hit": [4.0, 50.0], "fire_hit": [-7.0, 60.0], "breach_hit": [-6.0, 60.0], "ward_clap": [0.0, 60.0],
 	# Rocks and folded space (vision 23 Dec): a shot stopped by an asteroid, a ship running into one, a tangle's throat.
 	"match_win": [-5.5, 0.0], "match_lost": [-4.5, 0.0], "core_crack": [-11.0, 0.0], "step_out": [-9.0, 20.0], "step_in": [-6.0, 20.0],
-	"seat_knock": [-6.5, 0.0], "crew_call": [-5.0, 0.0], "lock_off": [-6.0, 0.0], "wreck_down": [-6.5, 200.0], "vault_shut": [-5.0, 200.0], "gun_mount": [-9.0, 0.0], "sp_hull_stone": [-3.0, 0.0], "sp_broken_crack": [-6.0, 0.0],
+	"seat_knock": [-6.5, 0.0], "crew_call": [-5.0, 0.0], "lock_off": [-6.0, 0.0], "wreck_down": [-6.5, 200.0], "vault_shut": [-5.0, 200.0], "gun_mount": [-9.0, 0.0], "yard_lift": [-9.0, 70.0], "shell_home": [-14.0, 0.0], "tractor_free": [-6.0, 0.0], "sp_hull_stone": [-3.0, 0.0], "sp_broken_crack": [-6.0, 0.0],
 	"kit_aboard": [-4.0, 20.0], "post_unfold_loop": [-8.0, 60.0], "post_part": [-8.0, 80.0], "post_stands": [-1.0, 80.0], "fab_press": [-14.0, 10.0], "fab_ready": [-5.0, 14.0], "load_switch": [-5.0, 0.0], "plate_bolt": [-4.0, 14.0],
 	"view_moves": [-8.0, 0.0], "mate_step": [-12.0, 6.0], "spill_knock": [-7.0, 20.0],
 	"dry_click": [-10.0, 0.0], "hull_wave": [-2.0, 60.0], "rock_hit": [-2.0, 40.0], "rock_crash": [-6.0, 60.0], "ship_ram": [-5.0, 80.0], "ram_punch": [-1.0, 80.0],
@@ -122,10 +122,10 @@ const ALERTS := ["closing", "ship_bell", "core_crack", "match_win", "match_lost"
 	"beam_tick", "field_off", "field_on", "echo_charge", "echo_flash", "blast_rise", "warhead_roar_loop", "warhead_roar_near_loop", "strange_near", "strange_near_loop", "strange_top_loop", "line_strain_loop", "shield_drain_loop", "mine_tick"]
 ## Work is no fight, and space goes on sounding under it (WorkSound).
 const WORK := ["mine_rock_loop", "mine_metal_loop", "mine_piece", "bin_stone", "bin_metal", "hold_full",
-	"dock_out", "dock_in", "dock_work_loop", "yard_loop", "yard_done",
+	"dock_out", "dock_in", "dock_work_loop", "yard_loop", "yard_done", "yard_lift",
 	"kit_aboard", "post_unfold_loop", "post_part", "post_stands", "fab_press", "fab_ready", "load_switch", "plate_bolt"]
 ## UI clicks and building sounds count as crew & interface.
-const CREW_EXTRA := ["drone_roll_loop", "player_step", "lock_off", "seat_knock", "crew_call", "gun_mount", "step_out", "step_in", "view_moves", "mate_step", "spill_knock", "mate_aboard", "crew_fall", "zoltan_burst", "crystal_close", "crystal_open", "airless_loop", "drone_break", "hand_shot", "hand_shot_drone", "wake_medbay", "wake_clone", "wake_tick", "take_throw", "take_drop", "door_bolt", "door_unbolt", "door_pry_loop", "tele_out", "tele_in", "pod_launch", "pod_land", "spike_hit", "hatch_force_loop", "eva_out", "eva_in", "ui_hover", "ui_back", "ui_click", "build_place", "build_remove", "build_invalid", "deal_done", "shield_back"]
+const CREW_EXTRA := ["shell_home", "drone_roll_loop", "player_step", "lock_off", "seat_knock", "crew_call", "gun_mount", "step_out", "step_in", "view_moves", "mate_step", "spill_knock", "mate_aboard", "crew_fall", "zoltan_burst", "crystal_close", "crystal_open", "airless_loop", "drone_break", "hand_shot", "hand_shot_drone", "wake_medbay", "wake_clone", "wake_tick", "take_throw", "take_drop", "door_bolt", "door_unbolt", "door_pry_loop", "tele_out", "tele_in", "pod_launch", "pod_land", "spike_hit", "hatch_force_loop", "eva_out", "eva_in", "ui_hover", "ui_back", "ui_click", "build_place", "build_remove", "build_invalid", "deal_done", "shield_back"]
 ## A short sound per category for the Settings test button.
 const TEST_SOUND := {"master": "explosion_small", "combat": "cannon_fire_m", "space": "sp_thunder", "alerts": "alert_fire", "crew": "door"}
 static var _vol: Dictionary = {}       # category or "master" -> dB
@@ -669,6 +669,11 @@ static func weapon(type: String, pos: Vector3, volume_db := 0.0) -> void:
 	for suf in ["_s", "_m", "_l"]:
 		if type.ends_with(suf):
 			size = suf.substr(1)
+	# An Outpost's roof guns by ear: hard shells, plain bolts by hand, their own (specs/sound-v024-plan.md, 3).
+	if type == "laser_shell":
+		size = "l"
+	elif type == "laser_plain":
+		size = "s"
 	var fam := "laser_fire_"
 	if "cannon" in type or "gun" in type or "bullet" in type or "flak" in type:
 		fam = "cannon_fire_"
@@ -803,6 +808,23 @@ static func break_sound(type: String) -> String:
 ## every third volley under your own point defence and parts breaking (mix round).
 static func hit(pos: Vector3, frac: float, weapon := "", inside := -1.0, mine := false) -> void:
 	_hit(hit_sound(weapon), pos, lerpf(-7.0, 1.0, clampf(frac / 0.5, 0.0, 1.0)) + (YOUR_HIT if mine and inside < 0.0 else 0.0), inside, mine)
+
+
+const STAR_HIT_MS := 500   # no faster than that, whatever the guns do
+static var _star_ms := -STAR_HIT_MS
+
+## `warm` 0 to 1: how far the shots have woken the star.
+static func star_hit(pos: Vector3, warm: float) -> void:
+	if Time.get_ticks_msec() - _star_ms < STAR_HIT_MS:
+		return
+	_star_ms = Time.get_ticks_msec()
+	warm = clampf(warm, 0.0, 1.0)
+	var p := play("rock_hit", pos, lerpf(-1.5, 1.5, warm), 0.0)
+	if p:   # from its side, as loud at 100 m as at 3 km
+		p.attenuation_model = AudioStreamPlayer3D.ATTENUATION_DISABLED
+		p.attenuation_filter_db = 0.0
+		p.pitch_scale = lerpf(0.85, 1.05, warm)
+		p.set_meta("mine", true)
 
 
 const YOUR_HIT := 9.0

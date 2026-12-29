@@ -1,2 +1,2 @@
 @echo off
-start "" "%~dp0LightChasers.exe"
+start "" "%~dp0LightChasers.exe" --fullscreen

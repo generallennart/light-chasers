@@ -539,7 +539,7 @@ func _draw_kit(r: Rect2, team: int) -> void:
 	var x := r.position.x + 250.0
 	var y := r.position.y + 34.0
 	_t(Vector2(x, y), "FIELD POST KIT", TEXT, 20)
-	y = _wrap(Vector2(x, y + 28), "A small base for open space: a dock, a refinery, four storages, two lasers and two point defence guns. Unfold it beside a far ore field, unload there, and add to it later.", r.size.x - 270.0, TEXT, 14) + 6
+	y = _wrap(Vector2(x, y + 28), "A small base for open space: a dock that mends and rearms, a refinery, four storages, two lasers and two point defence guns. Your forward base near a fight, or beside ore too far from home. Add to it later.", r.size.x - 270.0, TEXT, 14) + 6
 	var key := Keybinds.label("kit")
 	for l: Array in [["1.  Print it here (%d s)." % int(EconDefs.print_time(FieldPost.KIT_VALUE))],
 			["2.  Dock here with one empty storage room and load it at the helm:", key],
@@ -1387,7 +1387,9 @@ func _draw_queue(r: Rect2, team: int) -> void:
 			# Whose turn it is, or that the frame starts; what it lacks stands below.
 			txt = ship if not lack.is_empty() else "%s  ·  %s" % [ship, "next" if shown > 1 else "starting"]
 		elif not change.is_empty():
-			txt = "%s  ·  %d %%  ·  %d s left" % [ship, int(done * 100.0), ceili(float(j[4]))]
+			txt = "%s  ·  %d %%" % [ship, int(done * 100.0)]
+			if str(j[10]) == "":   # the clock stands while it waits for goods
+				txt += "  ·  %d s left" % ceili(float(j[4]))
 		else:
 			txt = "%s  ·  %d %%  ·  %d parts to go%s" % [ship, int(done * 100.0), int(j[7]), "  ·  launching" if j[8] else ""]
 		if not j[6] or (j[9] and not j[8]):   # a button stands at the end of the row
