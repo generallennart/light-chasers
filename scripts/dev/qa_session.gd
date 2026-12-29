@@ -8159,6 +8159,8 @@ func _m_goods(s: Node) -> float:
 ## Out to a rock, cut till the hold is full or the rock is gone.
 var _m_kind := ""   # only rocks of this kind
 
+var _m_drop := false   # hands off the rock
+
 func _m_mine(secs: float) -> void:
 	if ship() != null and not ship().types.has("mining"):   # I sit in the warship after all
 		qa("match_mine", {"no_laser": ship().display_name()})
@@ -8203,7 +8205,7 @@ func _m_mine(secs: float) -> void:
 		await _m_tick()
 		if ship() == null:
 			break
-		if not _m_threats(1400.0).is_empty() or _m_called():
+		if _m_drop or not _m_threats(1400.0).is_empty() or _m_called():
 			break
 		var g := _m_goods(s)
 		if g > last + 0.5:
@@ -11223,11 +11225,28 @@ func scene_fireat() -> void:
 		_raid_people(o, true, 9, 1.0)
 		mr._bot_state[id] = {"goal": "raid", "dest": s.global_position, "base": s.ship_id, "sys": home, "at": 1e9}
 		foes.append(o)
+	var args := OS.get_cmdline_user_args()
+	if "--qa-beam" in args:   # a third that burns me with a beam array and sends no shots
+		var pid: int = arena.spawn_design(1 - int(me().team), "Prism", s.global_position - side * 260.0, atan2(-side.x, -side.z), 0, DesignLib.get_design("Prism"), home)
+		var pr: Node = arena.ships[pid]
+		stock_ship(pr)
+		_raid_people(pr, true, 9, 1.0)
+		mr._bot_state[pid] = {"goal": "raid", "dest": s.global_position, "base": s.ship_id, "sys": home, "at": 1e9}
+		foes.append(pr)
 	get_tree().physics_frame.connect(_raid_haul)
 	var aim := func() -> void:
 		for o in foes:
 			if is_instance_valid(o) and o.alive and mr._bot_state.has(o.ship_id):
 				mr._raid_aim(o, mr._bot_state[o.ship_id])
+				if "--qa-hold" in args and o == foes[0] and o.types.has("tractor"):
+					o.tractor_on = "ship:%d" % s.ship_id
+					o.tractor_mod = o.types.find("tractor")
+					o.tractor_time = 5.0
+				if o.types.has("aperture") and o.get_meta("dev_people", []).size() > 1:
+					o.array_mod = o.types.find("aperture")
+					o.array_on = true
+					o.array_heat = 0.0
+					o.array_locked = false
 	get_tree().physics_frame.connect(aim)
 	var m = ctl()._markers
 	var free_gun: Array = s.seats().filter(func(x): return str(x).begins_with("gun"))
@@ -11239,7 +11258,7 @@ func scene_fireat() -> void:
 				out.append([" + ".join(sp.fire_marked.keys().map(func(id): return arena.ships[id].display_name() if arena.ships.has(id) else "?")), r])
 		return out
 	var only := OS.get_cmdline_user_args()
-	for seat in (["helm"] if "--qa-helm" in only else ["control"] if "--qa-control" in only else ["helm", free_gun[0], "control"]):
+	for seat in (["helm"] if "--qa-helm" in only else [free_gun[0]] if "--qa-gun" in only else ["control"] if "--qa-control" in only else ["helm", free_gun[0], "control"]):
 		for i in s.hp.size():   # I live through all of it
 			if not s.part_gone(i):
 				s.hp[i] = full[i]
@@ -11259,7 +11278,21 @@ func scene_fireat() -> void:
 		var known := {}
 		var astray := {}
 		var unsaid := {}
-		while now_s() - t0 < 16.0 and s.alive:
+		var fx = ctl()._fx
+		var one_rule: bool = "fires_most" in fx
+		var most := 0
+		var turns := []      # [s, who the words name now]
+		var gaps := 0
+		var more := {}       # what the words count -> frames
+		while now_s() - t0 < (30.0 if "--qa-long" in args else 16.0) and s.alive:
+			if one_rule:
+				if fx.fires_most != most:
+					if most != 0 and fx.fires_most == 0:
+						gaps += 1
+					most = fx.fires_most
+					turns.append([snappedf(now_s() - t0, 0.1), arena.ships[most].display_name() if arena.ships.has(most) else "-"])
+				var c := "%d firing%s" % [fx.firing.size(), fx.fire_more()]
+				more[c] = int(more.get(c, 0)) + 1
 			for i in s.hp.size():   # I live through all of it, whatever they shoot
 				if not s.part_gone(i):
 					s.hp[i] = full[i]
@@ -11276,6 +11309,9 @@ func scene_fireat() -> void:
 			fires += dt if not firing.is_empty() else 0.0
 			var all_said := " ".join(said_now.call().map(func(q): return str(q[0])))
 			if not ctl()._fx.shooters.is_empty() and all_said == "":
+				if not "silent" in over:
+					over["silent"] = {"who": arena.ships[fx.fires_most].display_name() if one_rule and arena.ships.has(fx.fires_most) else "?", "packs": m.edge_pack.packs.size(), "arrows": m.edge_arrows.duplicate(), "words": m.edge_words.duplicate()}
+					await shot("fire_%s_silent" % seat)
 				unsaid["shots on the way, nothing said"] = snappedf(float(unsaid.get("shots on the way, nothing said", 0.0)) + dt, 0.01)
 			for o in foes.filter(func(q): return is_instance_valid(q)):
 				for i in o.hp.size():
@@ -11323,7 +11359,7 @@ func scene_fireat() -> void:
 			elif gone < 0.0 and said_now.call().is_empty():
 				gone = now_s() - lastfire
 		await shot("fire_%s_after" % seat)
-		qa("fireat", {"astray_s": astray, "shoots_unsaid_s": unsaid, "alive": s.alive, "seat": seat, "real": me().get("seat", ""), "fires_s": roundi(fires), "said_s": roundi(said), "words": words, "wrong": wrong, "over": over, "gone_after": snappedf(gone, 0.1), "hull": snappedf(s.health_fraction(), 0.01)})
+		qa("fireat", {"names": turns, "gaps": gaps, "count": more, "burnt": foes.filter(func(q): return q.types.has("aperture")).map(func(q): return [q.array_on, fx.burns(q, s) if one_rule else false]), "astray_s": astray, "shoots_unsaid_s": unsaid, "alive": s.alive, "seat": seat, "real": me().get("seat", ""), "fires_s": roundi(fires), "said_s": roundi(said), "words": words, "wrong": wrong, "over": over, "gone_after": snappedf(gone, 0.1), "hull": snappedf(s.health_fraction(), 0.01)})
 		for o in foes:
 			o.set_meta("dev_people", ["helm"] + CrewDrones.guns(o).slice(0, 9))
 			o._ctl_key = []
@@ -11952,3 +11988,167 @@ func scene_whylost() -> void:
 		while float(me().get("dead", 0.0)) > 0.0 and now_s() - t0 < 60.0:
 			await wait(1.0)
 		at *= 0.98
+
+
+## --qa-scene=minerjump [--qa-foe=Dart] [--qa-gap=4500] [--qa-wait=0]: alone in a
+## Gleaner I cut a rock (real keys). An enemy comes from far off. As soon as CLOSING
+## stands (plus --qa-wait s) I let go of the laser and hold SPACE. Do I get away?
+func scene_minerjump() -> void:
+	get_window().size = Vector2i(1280, 720)
+	await frames(3)
+	var gx = arena.galaxy
+	var home: int = _base_of(int(me().team)).system
+	var nx: int = gx.route(home, 1 if home != 1 else 0)[0]
+	var s = await scene_ship(_qa_opt("ship", "Gleaner"), nx, gx.system(nx).jumps.values()[0] * 0.97, Vector3.ZERO)
+	stock_ship(s)
+	await wait(1.0)
+	_m_kind = "ferrite"
+	_m_mine(400.0)   # goes on by itself
+	var w0 := now_s()
+	while _m_what != "cutting" and now_s() - w0 < 400.0:
+		await wait(0.5)
+	await wait(8.0)
+	var full := 0.0
+	for h in s.hp:
+		full += h
+	var from: Vector3 = s.global_position
+	var out: Vector3 = (from - gx.to_world(nx, Vector3.ZERO)).normalized().rotated(Vector3.UP, 0.8)
+	var n := _qa_opt("foe", "Dart")
+	var gap := float(_qa_opt("gap", "4500"))
+	var foe: Node = arena.ships[arena.spawn_design(1 - int(me().team), n, from + out * gap, atan2(out.x, out.z), 2, DesignLib.get_design(n), nx)]
+	stock_ship(foe)
+	_foe_people(foe, s)
+	qa("minerjump", {"doing": _m_what, "me": s.display_name(), "foe": foe.display_name(), "gap": roundi(gap), "jump_words": str(ctl().get("_ejump_why"))})
+	arena.economy.jumps_left[s.ship_id] = 2   # it left the dock with a full tank
+	var far := [true]
+	var fly := func() -> void:   # it cruises in as a raider does, until cruise is refused near a ship it sees
+		if not is_instance_valid(foe) or not foe.alive or not is_instance_valid(s) or not s.alive or gx.ship_system(s) != nx:
+			return
+		arena.match_rules._bot_state[foe.ship_id] = {"goal": "raid", "dest": s.global_position, "base": s.ship_id, "sys": nx, "at": 1e9}
+		foe.target_id = s.ship_id
+		if far[0]:
+			var to: Vector3 = s.global_position - foe.global_position
+			foe.global_basis = Basis.looking_at(to.normalized(), Vector3.UP)
+			foe.velocity = to.normalized() * 900.0
+			if to.length() < Galaxy.CRUISE_BLOCK_RANGE:
+				far[0] = false
+				foe.cruise_state = 3
+	get_tree().physics_frame.connect(fly)
+	var t0 := now_s()
+	var seen := -1.0
+	var row := -1.0
+	var held := -1.0
+	var hit := -1.0
+	var near := gap
+	var say := 0.0
+	while now_s() - t0 < 120.0 and s.alive and ship() == s and gx.ship_system(s) == nx:
+		await get_tree().process_frame
+		if gx.ship_system(s) != nx:
+			break
+		var t := now_s() - t0
+		var d: float = foe.global_position.distance_to(s.global_position) if is_instance_valid(foe) else -1.0
+		near = minf(near, d)
+		var words := " | ".join(_screen_words())
+		if seen < 0.0 and " CLOSING · " in words:
+			seen = t
+			qa("minerjump_says", {"what": "CLOSING", "s": snappedf(t, 0.1), "gap": roundi(d)})
+			await shot("mj_closing")
+		if row < 0.0 and "emergency jump" in str(ctl()._pilot_hud.space_words):
+			row = t
+			qa("minerjump_says", {"what": "HOLD SPACE", "s": snappedf(t, 0.1), "gap": roundi(d)})
+			await shot("mj_row")
+		if held < 0.0 and (row if _qa_opt("by", "") == "row" else seen) >= 0.0 and t >= (row if _qa_opt("by", "") == "row" else seen) + float(_qa_opt("wait", "0")):
+			held = t
+			_m_drop = true
+			for k in [KEY_W, KEY_S, KEY_A, KEY_D, KEY_SHIFT]:
+				key(k, false)
+			key(KEY_SPACE, true)
+		var hp := 0.0
+		for h in s.hp:
+			hp += h
+		if hit < 0.0 and hp < full - 1.0:
+			hit = t
+			qa("minerjump_says", {"what": "first hit", "s": snappedf(t, 0.1), "gap": roundi(d)})
+		if t > say:
+			say = t + 1.0
+			qa("minerjump_t", {"s": snappedf(t, 0.1), "gap": roundi(d), "foe_v": roundi(foe.velocity.length()) if is_instance_valid(foe) else 0, "charge": s.jump_charge, "hull": snappedf(s.health_fraction(), 0.01), "space": str(ctl()._pilot_hud.space_words) if ctl()._pilot_hud != null else ""})
+	key(KEY_SPACE, false)
+	await wait(0.5)
+	qa("minerjump_end", {"away": s.alive and gx.ship_system(s) != nx, "s": snappedf(now_s() - t0, 0.1), "closing_s": seen, "row_s": row, "held_s": held, "hit_s": hit, "nearest": roundi(near), "hull": snappedf(s.health_fraction(), 0.01) if is_instance_valid(s) else 0.0})
+	await shot("mj_end")
+
+
+## --qa-scene=finds [--qa-only=cache] [--qa-list]: to each rare find of this map, looks
+## from three distances, then W held straight at it: does it take my Dart apart?
+func scene_finds() -> void:
+	get_window().size = Vector2i(1280, 720)
+	var gx = arena.galaxy
+	var all := []   # where the map itself puts them (a cache has its rack only there)
+	for sy in gx.data.systems:
+		for f in sy.get("finds", []):
+			all.append([str(f.kind), int(sy.id), f])
+	qa("finds_here", {"all": all.map(func(q): return "%s in %s" % [q[0], gx.system(q[1]).name])})
+	if "--qa-list" in OS.get_cmdline_user_args():
+		return
+	var n := 0
+	for q in all:
+		if _qa_opt("only", q[0]) != q[0]:
+			continue
+		n += 1
+		var home: int = q[1]
+		var at: Vector3 = q[2].pos
+		arena.economy.finds.open(q[2], gx.system(home), int(me().team))
+		await wait(1.0)
+		var side := Vector3(cos(n * 2.1), 0.12, sin(n * 2.1)).normalized()
+		var s = await scene_ship("Dart", home, at + side * 900.0, at)
+		stock_ship(s)
+		await wait(2.0)
+		var goal: Vector3 = gx.to_world(home, at)
+		for gap in [400.0, 200.0, 90.0]:
+			s.global_position = goal + side * gap
+			s.velocity = Vector3.ZERO
+			var w1 := now_s()
+			while now_s() - w1 < 5.0:
+				steer_to(goal - Vector3(0, gap * 0.12, 0))   # a little under it: over my own hull I see it
+				await get_tree().physics_frame
+			await shot("find%d_%d" % [n, gap])
+		s.global_position = gx.to_world(home, at + side * 400.0)
+		s.velocity = Vector3.ZERO
+		var w2 := now_s()
+		while now_s() - w2 < 5.0:
+			steer_to(goal)
+			await get_tree().physics_frame
+		var hp0: Array = Array(s.hp)
+		key(KEY_W, true)
+		var t0 := now_s()
+		var least := INF
+		while now_s() - t0 < 40.0 and s.alive:
+			if s.global_position.distance_to(goal) > 40.0:
+				steer_to(goal)
+			await get_tree().physics_frame
+			var d: float = s.global_position.distance_to(gx.to_world(home, at))
+			if d > least + 60.0:
+				break
+			least = minf(least, d)
+		key(KEY_W, false)
+		var lost := []
+		for i in s.hp.size():
+			if s.hp[i] < hp0[i] - 0.5:
+				lost.append("%s %d of %d" % [s.types[i], roundi(maxf(s.hp[i], 0.0)), roundi(hp0[i])])
+		qa("find_ram", {"n": n, "nearest": roundi(least), "hull": snappedf(s.health_fraction(), 0.01) if s.alive else 0.0, "lost": lost, "harm": str(s.get_meta("last_harm", ""))})
+		await shot("find%d_after" % n)
+
+
+## --qa-scene=hullmake: can the broken hull of a find be made of every ship it is dealt?
+func scene_hullmake() -> void:
+	var B = load("res://assets/scripts/broken_hull.gd")
+	for row in [["Ranger", "Lancer", "Pathfinder"], ["Vanguard", "Ravager", "Redoubt"]]:
+		for d in row:
+			var bad := 0
+			for k in 12:
+				var n = B.make(d, k + 1)
+				if n == null:
+					bad += 1
+				else:
+					n.free()
+			qa("hullmake", {"ship": d, "of": 12, "nothing": bad})
