@@ -73,6 +73,9 @@ func _guard(s: Dictionary) -> void:
 		await _hold([a, far, other], DT)
 		t += DT
 	a.remove_meta("dev_helm")
+	var secs := WakeStar.seconds(a, "helm")
+	_check(WakeStar.warms({"t0": WakeStar.ASLEEP, "hurt": 180.0}, 100.0, 6.0) == "STAR WARMS · 3 of 6 s" and secs > 4.0 and secs < t + 2.0, "half way it says 3 of 6 s; a Ranger's own guns need %.1f s" % secs)
+	_check(WakeArt.reads_from(a) > 700.0 and WakeArt.reads_from(a) < 1100.0, "its name reads from %.0f m for a Ranger" % WakeArt.reads_from(a))
 	_check(t < 15.0 and t > 6.0, "a Ranger's shots wake it in %.1f s (hurt %.0f)" % [t, w.hurt])
 	print("  line: %s" % WakeStar.line(g, a))
 	_check(WakeStar.line(g, a).begins_with("A STAR WAKES in"), "the count is told near it")
@@ -83,6 +86,16 @@ func _guard(s: Dictionary) -> void:
 	_check(not GalaxyGen.cloud_at(s, w.at + Vector3(0, 0, 9000)) and g.sensor_range(a) >= 3000.0, "no fog in the light, sensors %d m" % g.sensor_range(a))
 	_check(far.ship_id in g.contacts[0] and a.ship_id in g.contacts[1], "who is in the light is seen from everywhere")
 	_check(not other.ship_id in g.contacts[0], "who is in the fog is not")
+	# The call: at first sight, amber, once; not in the fog, not once more when it stays.
+	var ear := Closing.new()
+	var calls: Array = []
+	for k in 480:
+		if ear.step(rules.arena, a, DT) == "new":
+			calls.append(ear.line)
+		await _hold([a, far, other], DT)
+	_check(calls == ["%s DART IN SIGHT · 8.6 km" % Clarity.TEAM_NAMES[1]] and TopPlates.is_alarm(calls[0]), "an armed enemy in sight is called once in the light: %s" % [calls])
+	var dark := Closing.new()
+	_check(dark.step(rules.arena, other, DT) == "" and dark.line == "", "nobody calls in the fog")
 	print("  line: %s" % WakeStar.line(g, a))
 	# A touch: solid while it sleeps and counts, a star like any other from the flare on.
 	var sleeper: Dictionary = s.wake[2]
@@ -242,7 +255,8 @@ func _hunt(s: Dictionary) -> void:
 ## --wake-bet: the miner really cuts, for as long as the light lasts, a hunter in the
 ## system; alone or (GUARD=Ranger) with a friend beside. What is in the hold of a miner
 ## who lives counts. A miner alone leaves REACT s after seeing the hunter; with a guard
-## when 15 % of the hull are gone, or when the guard is lost. env STAR, ONLY, TRY (another start), NEAR=1, HUNTER=none.
+## when 15 % of the hull are gone, or when the guard is lost. CALL=1: it leaves 2 s after the
+## call "RED RANGER IN SIGHT" (Closing, as on its screen), guard or not; STAY=1: never. env STAR, ONLY, TRY (another start), NEAR=1, HUNTER=none.
 func _bet(s: Dictionary) -> void:
 	var ph: Node = g.phenomena
 	var arena: Node = rules.arena
@@ -302,6 +316,10 @@ func _bet(s: Dictionary) -> void:
 	var way := Vector3.ZERO
 	var whole: float = m.health_fraction()
 	var looked := false
+	var ear := Closing.new()
+	var called := -1.0
+	var stays := OS.get_environment("STAY") == "1"
+	var by_call := OS.get_environment("CALL") == "1"
 	while t < WakeStar.BURN - WakeStar.CLOSE + 60.0 and m.alive:
 		if shone < 0.0 and WakeStar.reach(s.wake[i], ph.clock()) > 0.0:
 			shone = t
@@ -311,7 +329,15 @@ func _bet(s: Dictionary) -> void:
 		if told and saw < 0.0:
 			saw = t
 		var guarded: bool = b != null and is_instance_valid(b) and b.alive
-		if not goes and (t >= WakeStar.BURN - WakeStar.CLOSE or arena.economy.hold_full(m) or (m.health_fraction() < whole - 0.15 if guarded else saw >= 0.0 and t > saw + 2.0 and hunts)):
+		if ear.step(arena, m, DT) == "new":
+			print("  %.0f s: %s (the hunter is %.1f km off)" % [t, ear.line, d / 1000.0])
+			if called < 0.0 and ear.line.contains(Closing.SIGHT):
+				called = t
+		if by_call and not goes and called >= 0.0 and t > called + 2.0 and hunts:
+			goes = true
+			why = "called"
+			got = t
+		if not goes and (t >= WakeStar.BURN - WakeStar.CLOSE or arena.economy.hold_full(m) or (m.health_fraction() < whole - 0.15 if guarded and not stays else not stays and not by_call and saw >= 0.0 and t > saw + 2.0 and hunts)):
 			goes = true
 			why = "hold full" if arena.economy.hold_full(m) else "to the end" if t >= WakeStar.BURN - WakeStar.CLOSE else "hit" if guarded else "saw him" if b == null else "guard lost"
 			got = t
@@ -498,6 +524,30 @@ func _look(s: Dictionary) -> void:
 			rules._hud.map_mode = 1
 			await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png("%s/map.png" % dir)
+		return
+	if want == "shoot" or want == "sight":   # its name and the line of who fires at it; the call in its light
+		var ctl: Node = rules.arena.controller
+		var foe: Node = _ship(s, w.at + out * 8000.0, 1 - me.team, "Ranger") if want == "sight" else null
+		w["t0"] = ph.clock() - 1.0 if foe else WakeStar.ASLEEP
+		w["told"] = w.t0
+		var from_t: float = ph.clock()
+		var was := ""
+		var volley := 0
+		while ph.clock() - from_t < 16.0:
+			me.global_position = s.offset + w.at + out.rotated(Vector3.UP, PI * 0.5) * 620.0
+			me.velocity = Vector3.ZERO
+			me.look_at(s.offset + (w.at if foe == null else w.at + out * 8000.0), Vector3.UP)
+			if foe:
+				foe.velocity = Vector3.ZERO
+			elif ph.clock() - from_t > 3.0:
+				volley += 1
+				ctl.dev_input = {"pilot": 1, "lock": false, "heading": -me.global_basis.z, "move": Vector3.ZERO, "volley": volley / 8, "cruise": false}
+			await RenderingServer.frame_post_draw
+			var now: String = ctl._fx.volley_text() if foe == null else ctl.closing.line
+			if now != was or was == "" and ph.clock() - from_t > 2.5 and volley < 2:
+				print("WAKE LOOK %.1f s: %s" % [ph.clock() - from_t, now])
+				get_viewport().get_texture().get_image().save_png("%s/%s_%04.1f.png" % [dir, want, ph.clock() - from_t])
+			was = now
 		return
 	if want == "steps":   # its waking, seen from near, in seconds from the flare
 		for a: float in [-26.0, -21.0, -17.0, -12.0, -6.0, -1.0, 0.8, 2.4, 4.5, 280.0, 299.0, 300.4]:

@@ -1271,7 +1271,7 @@ func _step_alarms() -> void:
 				_alarm_of[fresh] = id
 				e.text = fresh
 				continue
-		elif core != "" and not text.contains(Closing.MARK) and _plate_t - float(e.get("since", e.get("t0", _plate_t))) > ALARM_GRACE:
+		elif core != "" and not Closing.calls(text) and _plate_t - float(e.get("since", e.get("t0", _plate_t))) > ALARM_GRACE:
 			over = core != "captured" if text.contains(TopPlates.CORE_HELD) else not core in ["carried", "on_foot"]
 		if over and plates.drop(text):
 			_notice.modulate.a = 0.0

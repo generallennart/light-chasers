@@ -166,6 +166,35 @@ static func label(w: Dictionary, t: float) -> String:
 	return "SLEEPING STAR · solid · shots wake it for 5 minutes" if sleeps(w, t) else "BURNT OUT · solid · sleeps again in %s" % _min(float(w.t0) + BURN + REST - t)
 
 
+## The star a shot at `pos` has hit, {} = none.
+static func at(g: Node, sys: int, pos: Vector3) -> Dictionary:
+	var s: Dictionary = g.system(sys)
+	for w in s.get("wake", []):
+		if (pos - s.offset).distance_to(w.at) < R + 30.0:
+			return w
+	return {}
+
+
+## s this seat's guns take to wake one, all hits; 0 = they have no steady rate.
+static func seconds(ship: Node, seat: String) -> float:
+	var sum := 0.0
+	for i in ship.types.size():
+		if ship.hp[i] > 0.0 and ship.seat_of[i] == seat and ship.is_online(i) and Defs.MODULES[ship.types[i]].has("weapon"):
+			sum += GunSum.dps(ship.types[i])
+	return NEED / sum if sum > 0.0 else 0.0
+
+
+## In place of the volley's line, for who shoots at one; "" = it does not sleep.
+static func warms(w: Dictionary, t: float, secs: float) -> String:
+	if counting(w, t) > 0.0:
+		return "THE STAR WAKES"
+	if not sleeps(w, t):
+		return ""
+	var k := clampf(float(w.hurt) / NEED, 0.0, 1.0)
+	var n := maxi(1, ceili(secs))
+	return "STAR WARMS · %d %%" % floori(k * 100.0) if secs <= 0.0 else "STAR WARMS · %d of %d s" % [floori(k * n), n]
+
+
 static func left(w: Dictionary, t: float) -> String:
 	return _min(float(w.t0) + BURN - t)
 
@@ -214,6 +243,7 @@ static func hit(ph: Node, sys: int, i: int, damage: float) -> void:
 		w.hurt = 0.0
 	w.hit_t = t
 	w.hurt = float(w.hurt) + damage
+	ph.warm_rpc.rpc(sys, i, w.hurt)
 	if float(w.hurt) < NEED:
 		return
 	w.hurt = 0.0

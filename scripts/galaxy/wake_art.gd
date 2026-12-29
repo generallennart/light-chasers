@@ -52,6 +52,7 @@ static func make(s: Dictionary) -> WakeArt:
 
 
 func update(s: Dictionary, t: float) -> void:
+	var reads := reads_from(Clarity.me_ship)
 	for i in _stars.size():
 		var w: Dictionary = s.wake[i]
 		var h := WakeStar.heat(w, t)
@@ -61,3 +62,15 @@ func update(s: Dictionary, t: float) -> void:
 		p[1].set_shader_parameter("heat", h)
 		p[2].visible = h > 0.0
 		p[3].text = WakeStar.label(w, t)
+		p[3].set_meta("reads_from", reads)
+
+
+## Named from where your guns reach it, though the fog hides more (vision, 29 Dec: at
+## 620 m it was a dark lump without a word, and nobody knew that it can be shot).
+static func reads_from(ship: Variant) -> float:
+	var far := 0.0
+	if is_instance_valid(ship) and "types" in ship:
+		for i in ship.types.size():
+			if GunSum.plain(ship.types[i]):
+				far = maxf(far, float(Defs.WEAPONS[Defs.MODULES[ship.types[i]].weapon].range))
+	return far + WakeStar.R + 60.0   # + the camera behind the ship

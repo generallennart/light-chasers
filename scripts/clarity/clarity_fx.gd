@@ -467,6 +467,8 @@ func on_impact(pos: Vector3, kind: int, rel: int, col: Color, target_ship: int, 
 	var s = arena.ships.get(target_ship)
 	if rel == arena.REL_ME:
 		_add_to_volley(kind, s, module, dmg, broke, weapon)
+		if kind == arena.IMPACT_ROCK:
+			_on_star(pos)
 		if through and not FabGear.THROUGH in _batch.notes:
 			_batch.notes.push_front(FabGear.THROUGH)   # what the rare shell bought
 	if not Clarity.trails:
@@ -683,10 +685,28 @@ func _add_to_volley(kind: int, s: Node, module: int, dmg: float, broke: bool, we
 			_batch.notes.append("ROCK")
 
 
+## A shot on a sleeping star is a hit on it, no miss on a rock (QA round 72, vision).
+func _on_star(pos: Vector3) -> void:
+	var g = arena.get("galaxy")
+	var me := _my_ship()
+	if g == null or g.phenomena == null or me == null:
+		return
+	var w := WakeStar.at(g, g.ship_system(me), pos)
+	if w.is_empty():
+		return
+	_batch.notes.erase("ROCK")
+	_batch.hits += 1
+	_batch["star"] = [w, WakeStar.seconds(me, str(controller._my().get("seat", "")))]
+
+
 ## "VOLLEY 3/4 HIT   -90 REACTOR  LASER BROKEN", shown for a few seconds.
 func volley_text() -> String:
 	if _batch.is_empty() or Defs.game_time() - _batch.last > 3.5:
 		return ""
+	if _batch.has("star"):
+		var l := WakeStar.warms(_batch.star[0], arena.galaxy.phenomena.clock(), _batch.star[1])
+		if l != "":
+			return l
 	return volley_line(_batch, Clarity.informed)
 
 
