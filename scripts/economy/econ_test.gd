@@ -580,6 +580,7 @@ func _board_checks(st: Dictionary, m) -> void:
 	_refit_checks(b)
 	st.quests.erase(q)
 	m.step(0.0, econ.time)
+	econ.set_materials(b, {"ferrite": 50.0, "volatiles": 50.0})   # the changes above may have filled the store
 	econ._unload(s, b, 100.0)
 	_check(Storage.current.count(s, "volatiles") == 0.0 and econ.load_why(s, "volatiles", 9000.0) != "", "a contract that is over leaves plain cargo: the dock takes it back")
 	_check(Merchants.short_words("Deliver 90 Ferrite here") == "Deliver 90 Ferrite" and Merchants.short_words("Survey Nyil: keep a ship there for 20 s") == "Survey Nyil"
