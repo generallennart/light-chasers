@@ -179,6 +179,7 @@ const WAYS := [
 	[Vector3i(-4, 1, -1), Vector3i(-4, 1, 0)], [Vector3i(-4, 1, 0), Vector3i(-4, 1, 1)],   # storage on the left
 	[Vector3i(0, 1, 1), Vector3i(0, 1, 2)], [Vector3i(-1, 1, -1), Vector3i(0, 1, -1)], [Vector3i(4, 1, -2), Vector3i(4, 1, -1)],    # front shield; storage on the right, never only through a Lookout nobody bought
 	[Vector3i(4, 1, -1), Vector3i(5, 1, -1)], [Vector3i(5, 1, -1), Vector3i(6, 1, -1)],   # the second way to the storage on the right (builder: nine rooms hung on one ladder)
+	[Vector3i(4, 1, -1), Vector3i(4, 1, 0)],   # joins the two: without it each ladder had its own half
 	[Vector3i(6, 1, -1), Vector3i(6, 1, 0)], [Vector3i(6, 1, 2), Vector3i(6, 1, 3)],     # right shield
 ]
 
