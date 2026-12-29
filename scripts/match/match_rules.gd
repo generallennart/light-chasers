@@ -1998,6 +1998,8 @@ func _bot_decide(s: Node) -> Dictionary:
 			continue
 		if bot_posts and bot_posts.covered(s, e.global_position):
 			continue
+		if _under_their_guns(s, e):
+			continue
 		if shy and shy.team == e.team and e.global_position.distance_to(shy.global_position) < GATHER_SHY:
 			continue
 		var d: float = e.global_position.distance_to(s.global_position)
@@ -2295,8 +2297,8 @@ func _raid_together(s: Node, b: Node) -> bool:
 	if int(r.get("base", 0)) != b.ship_id:
 		r = {"base": b.ship_id, "since": -1.0, "go": false}
 		_raids[s.team] = r
-	if arena.same_system(s, b) and s.global_position.distance_to(b.global_position) < GATHER_IN:
-		return true
+	if arena.same_system(s, b) and s.global_position.distance_to(b.global_position) < GATHER_IN and (r.go or _half_raids):
+		return true   # who comes close by chance waits with the others, it used to raid alone
 	var place := _gather_place(s.team, b)
 	var all := 0.0
 	var there := 0.0
@@ -2652,6 +2654,27 @@ func _place_in(sys: int, pick: int) -> Vector3:
 const OUTMATCH := 0.5
 const OUTMATCH_NEAR := 1200.0
 const HOME_GUNS := 700.0
+
+## Does this prey stand where an enemy Outpost shoots at who comes for it? Then
+## only a raid that has gone in follows it there. Ships that came for a look, or
+## alone, saw a miner at the dock and flew under the guns: 17 of 29 small visits
+## began like that and lost 13 ships, no vault was opened (29 Dec 2026).
+const GUNS_WIDE := 400.0   # m more than the guns reach: who shoots at the prey stands closer
+static var _old_hunt := "--old-hunt" in OS.get_cmdline_user_args()   # dev: the old way
+
+func _under_their_guns(s: Node, prey: Node) -> bool:
+	if _old_hunt:
+		return false
+	for ot in teams:
+		var b := home_base(ot) if ot != s.team and not out.has(ot) else null
+		if b == null or not arena.same_system(b, prey) or prey.global_position.distance_to(b.global_position) > b.radius + HOME_GUNS + GUNS_WIDE:
+			continue
+		var r: Dictionary = _raids.get(s.team, {})
+		if r.get("go", false) and int(r.get("base", 0)) == b.ship_id or ot in _beaten(s.team):
+			return false
+		return b.has_power() and range(b.types.size()).any(func(i): return b.hp[i] > 0.0 and Defs.WEAPONS.has(b.types[i]))
+	return false
+
 
 func _outmatched(s: Node, prey: Node) -> bool:
 	var home := home_base(s.team)
