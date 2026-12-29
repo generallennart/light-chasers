@@ -504,7 +504,7 @@ func _draw() -> void:
 		for st: String in by:
 			guns.append_array(by[st])
 	var gone := gone_line(ship) if linked else guns_gone(ship, seat) if guns.is_empty() and seat.begins_with("gun") else ""
-	if gone != "" and str(controller.plates.now.get("text", "")).begins_with("YOUR STATION IS LOST"):
+	if gone != "" and str(controller.plates.now.get("text", "")).begins_with("YOUR STATION IS LOST") and not gone.begins_with("CUT OFF"):
 		return   # said at the top just now: it stands here once that has gone
 	if gone != "":
 		shows = true
@@ -740,7 +740,9 @@ func _draw() -> void:
 		if probe.size() > 0 and tail.contains(" HACK") or tail.contains("  PROBE ON"):
 			short = "HACKING %d s" % probe[2] if probe[2] > 0 else ("CLICK: HACK" if on and c >= 1.0 else "PROBE IS ON")
 		if alive and not dry.has(g) and not dead.has(g) and not offs.has(g):
-			room -= _low_sign(r, ship, g, _font.get_string_size("NO ARC", HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 10.0 if why.has(g) and on else 0.0)
+			var arc := _font.get_string_size("NO ARC", HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 10.0
+			var plain := _font.get_string_size(Defs.family(ship.types[g]).to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+			room -= _low_sign(r, ship, g, arc if why.has(g) and on else 0.0, room - plain - (0.0 if marked else arc))
 		else:
 			_low_at.erase(g)
 			lows.erase(g)
@@ -764,11 +766,12 @@ func _draw() -> void:
 			room += kept + 8.0   # (the tile's right margin is counted twice, here and in draw_tile)
 			if _font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x > room:
 				nm = ""
-		tiles_now[g] = nm
 		if nm != "" and _font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x > room:
 			cut_now[g] = nm
+			nm = ""   # the whole name or none, never "CA" (vision, 29 Dec)
 		else:
 			cut_now.erase(g)
+		tiles_now[g] = nm
 		# The name reads at every charge level (vision r13: "CHEAP CANN" on
 		# the fill, "ON" dark on dark): dark on the full pale tile, else
 		# white with a dark edge that holds on the fill and on the empty part.
@@ -990,7 +993,7 @@ func _draw() -> void:
 	elif note == "" and _new_foe(ship):
 		note = CrewDrones.line(arena, ship)   # said when it changes, also over a lasting OFF line
 		ink = Color(0.86, 0.92, 1.0, 0.9)
-	elif note == "" and ship.offline_summary() != "":
+	elif note == "" and ship.offline_summary() != "" and not _others_off(ship, seat):
 		note = ship.offline_note(seat)
 		if (head.begins_with("OFF BY ") or head.begins_with("HACKED")) and (note.begins_with("OFF ") or note.begins_with("HACKED")) and not note.contains(" need"):
 			note = meanwhile(ship, seat)   # the head has said the rest
@@ -1065,6 +1068,13 @@ func _draw() -> void:
 		draw_multiline_string_outline(_font, Vector2(nx, 90 + note_dy), note, HORIZONTAL_ALIGNMENT_CENTER, nw, 13, 2, 5, Color(0, 0, 0, 0.9))
 		draw_multiline_string(_font, Vector2(nx, 90 + note_dy), note, HORIZONTAL_ALIGNMENT_CENTER, nw, 13, 2, ink)
 		Clarity.add_block(Rect2(get_global_rect().position + Vector2(nx, 74 + note_dy), Vector2(nw, 40)))
+
+
+## In a fight a gunner is not told what lacks crew elsewhere: the ship bar shows it
+## (TOO FEW CREW), and nothing at this seat changes it. A gun of this seat is told.
+static func _others_off(ship: Node, seat: String) -> bool:
+	var off: Array = ship.offline_parts("control")
+	return Clarity.fight_now and seat.begins_with("gun") and not off.is_empty() and not off.any(func(i: int) -> bool: return ship.seat_of[i] == seat)
 
 
 ## What is off for lack of crew stands whole for a moment when it changes and
@@ -1215,8 +1225,9 @@ static func low_left(ship: Node, g: int) -> int:
 
 
 ## Nearly empty, at the right end of its tile: the store's sign and how many
-## shots are left. Returns the width it took.
-func _low_sign(r: Rect2, ship: Node, g: int, right: float) -> float:
+## shots are left; the number alone where the word would leave less than `free` px,
+## so that the gun keeps its name. Returns the width it took.
+func _low_sign(r: Rect2, ship: Node, g: int, right: float, free: float) -> float:
 	lows.erase(g)
 	var left := low_left(ship, g)
 	if left == 0 or FabGear.tile_word(ship, g) != "":
@@ -1224,8 +1235,11 @@ func _low_sign(r: Rect2, ship: Node, g: int, right: float) -> float:
 		return 0.0
 	if not _low_at.has(g):
 		_low_at[g] = Defs.game_time()
-	var words := "%d LEFT" % left if r.size.x > 130.0 else str(left)
+	var words := "%d LEFT" % left
 	var tw := _font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+	if r.size.x <= 130.0 or tw + 34.0 > free:
+		words = str(left)
+		tw = _font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
 	var w := tw + 26.0
 	var t := clampf((Defs.game_time() - float(_low_at[g])) / LOW_PULSE, 0.0, 1.0)
 	var box := Rect2(r.end.x - right - w - 4.0, r.position.y + 5.0, w, r.size.y - 10.0)
@@ -1241,7 +1255,7 @@ func _low_sign(r: Rect2, ship: Node, g: int, right: float) -> float:
 		draw_colored_polygon(PackedVector2Array([c + Vector2(-3.5, -2.0), c + Vector2(0, -8.0), c + Vector2(3.5, -2.0)]), ink)
 	draw_string(_font, Vector2(box.position.x + 20.0, c.y + 4.5), words, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, ink)
 	lows[g] = words
-	return w + 8.0
+	return w + 2.0 if words == str(left) else w + 8.0
 
 
 ## Why a crew seat cannot volley at all, or "": every gun it has is lost,

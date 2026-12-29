@@ -1607,6 +1607,9 @@ func _ahead() -> String:
 ## A notice has its dark plate, cut to its words, from its first frame (it
 ## stood bare over lit walls, vision 24 Dec).
 func _plate_at_once() -> String:
+	if int(arena.crew[1].get("walk", 0)) == 0:   # run alone: at the helm the plate is laid narrower, in two lines
+		arena._put_on_foot(1, _me.ship_id, ShipInterior.open_spot(_me, ShipInterior.seat_tile(_me, "helm"), ShipInterior.tile_center(ShipInterior.seat_tile(_me, "helm"))))
+		await _wait(0.5)
 	for words: String in ["WATCH DRONE has seen you", "A WATCH DRONE SHOOTS AT YOU: [CLICK] the marked one, 6 hits"]:
 		ctl._notice.text = ""
 		await _wait(0.2)
