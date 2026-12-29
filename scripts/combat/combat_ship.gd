@@ -577,6 +577,20 @@ func seats() -> Array:
 	return design.seats
 
 
+## Every part of this station is shot away: nobody sits down at it. (The helm of a
+## wreck or a base has its own rules.)
+func seat_gone(seat: String) -> bool:
+	if seat == "helm" or wreck >= 0.0:
+		return false
+	var any := false
+	for i in types.size():
+		if seat_of[i] == seat:
+			if not part_gone(i):
+				return false
+			any = true
+	return any
+
+
 ## Control room (G answer 28): is `kind` ("doors", "cameras", "drones",
 ## "scanners", "guns", "mining") run from a MANNED, working, online control
 ## seat right now? Host and clients (crew is synced).
@@ -1301,6 +1315,15 @@ func scan_tier() -> int:
 	return best
 
 
+## What my scanners see inside t now, my locked enemy: 0 nothing, 1 rooms, 2 people
+## too. One rule for the picture and for the word aboard the ship looked into.
+func looks_inside(t: Node) -> int:
+	if not alive or t == null or not t.alive or t.team == team or target_id != t.ship_id or system != t.system \
+			or global_position.distance_to(t.global_position) > Defs.SCAN_RANGE:
+		return 0
+	return scan_tier()
+
+
 ## Ship-local centre of module i in metres.
 ## Centre of module i's footprint, ship-local metres.
 func cell_pos(i: int) -> Vector3:
@@ -1523,10 +1546,13 @@ func rest_fraction() -> float:
 	return _hull(false)
 
 
-## A ship under work is reckoned as at least this share of the finished ship:
-## with two of 23 rooms standing one shell said 42 %, and one storage cell more
-## ended it (QA, 29 Dec). Weaker than a whole ship, but no small room ends it.
+## A ship under work: every room lost counts against at least this share of the
+## finished ship, so with two of 23 rooms standing one storage cell no longer
+## ends it (QA, 29 Dec). But never against more than WORK_LAST times what has
+## stood: when nine tenths of that are gone the ship ends, however little it was
+## (else the yard waits, nobody can end it, and both sides stand there).
 const WORK_HULL := 0.5
+const WORK_LAST := 1.4
 
 func _hull(count_lost: bool) -> float:
 	var total := 0.0
@@ -1544,8 +1570,10 @@ func _hull(count_lost: bool) -> float:
 	var all := total + gone
 	var share := cur / (all if count_lost else total) if total > 0.0 else 0.0
 	if planned > 0.0:
-		var of := maxf(all, WORK_HULL * (all + planned))
-		share = maxf(share, (of - all + cur) / of)
+		if all <= 0.0:
+			return 1.0   # the yard has not begun yet
+		var of := maxf(all, minf(WORK_HULL * (all + planned), WORK_LAST * all))
+		share = (of - all + cur) / of
 	return share
 
 

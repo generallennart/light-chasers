@@ -2912,9 +2912,13 @@ func request_seat(ship_id: int, seat: String) -> void:
 	var s = ships.get(ship_id)
 	if s == null or not s.alive or s.team != crew[peer].team:
 		return
-	var was := Respawn.aboard(self, peer)
 	Respawn.look(self)
-	var no := Respawn.change_line(Respawn.change(self, peer, s), s)
+	var may := Respawn.change(self, peer, s)
+	if may.st == "walk":
+		Respawn.go_over(self, peer, s, seat)
+		_sync_crew.rpc(crew)
+		return
+	var no := Respawn.change_line(may, s)
 	if no != "":
 		refuse_peer(peer, no)
 		_sync_crew.rpc(crew)   # their page did not know it yet
@@ -2925,6 +2929,13 @@ func request_seat(ship_id: int, seat: String) -> void:
 		if not match_rules.can_walk_in(from, s):
 			refuse_peer(peer, "Dock at your Outpost to walk in.")
 			return
+	take_place(peer, s, seat)
+
+
+## Host: peer is in ship s now, at that seat or on foot ("crew").
+func take_place(peer: int, s: Node, seat: String) -> void:
+	var ship_id: int = s.ship_id
+	var was := Respawn.aboard(self, peer)
 	if seat == "crew":
 		# G 2026-12-10: an extra player is never a downside. With every seat
 		# taken (a one-seat shuttle) you still come aboard on foot: repair,
@@ -3130,7 +3141,7 @@ func nearest_free_seat(s: Node, local: Vector3) -> String:
 			continue
 		var center := Interior.tile_center(Interior.seat_tile(s, seat))
 		var d := Vector2(center.x - local.x, center.z - local.z).length()
-		if d <= best_d and not seat_taken(s.ship_id, seat):
+		if d <= best_d and not seat_taken(s.ship_id, seat) and not s.seat_gone(seat):
 			best_d = d
 			best = seat
 	return best
@@ -4667,7 +4678,10 @@ func _update_avatars() -> void:
 			walked = maxf(walked, STRIDE * 0.7)   # the first step comes soon
 		if walked > STRIDE:
 			walked = 0.0
-			Sfx.play("footstep_metal", a.global_position, -4.0 if peer != multiplayer.get_unique_id() else 0.0)
+			if peer == multiplayer.get_unique_id():
+				Sfx.play("footstep_metal", a.global_position)
+			else:
+				MateSound.foot(s, "mate_step" if c.has("bot") else "player_step", a.global_position, target)
 		a.set_meta("walked", walked if step < 2.0 else 0.0)
 		var hands: Dictionary = controller._crew_overlay.action if peer == multiplayer.get_unique_id() and controller and controller._crew_overlay else avatar_job(peer)
 		HandSound.step(self, s, peer, a, Interior.tile_of(target), hands,
@@ -8938,7 +8952,7 @@ func _crew_test_gives_up(fails: Array) -> void:
 		fails.append("gives up: a place picked by hand is taken away")
 	go.call(true, false, true)
 	var eyes := [s, home].map(func(x): return Controller.watch_words(x, Clarity.my_ship(self, crew[1])))
-	if eyes[0] != "WATCHING your Vanguard" or not eyes[1].begins_with("WATCHING ally: "):
+	if eyes[0] != "" or not eyes[1].begins_with("WATCHING ally: "):
 		fails.append("dead, whose ship you see: %s" % [eyes])
 	var said: String = Respawn.why(self, 1, home).lines[0]
 	s.hp[brain] = s.max_hp[brain]
@@ -11775,7 +11789,7 @@ func _guard_respawn_hud(fails: Array) -> void:
 			var said: String = rp.fit_line(ps, rp.W - rp.BIG_W - 22.0, font)
 			if not said.contains("back aboard your ") or font.get_string_size(said, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x > rp.W - rp.BIG_W - 22.0 - 96.0:
 				fails.append("respawn plate, long names: '%s' of %s" % [said, ps.lines])
-			if people.is_empty() and nm == was_name and said != "back aboard your %s, NO PILOT till then" % nm:
+			if people.is_empty() and nm == was_name and said != "back aboard your %s" % nm:
 				fails.append("respawn plate, nobody flies: '%s'" % said)
 	ship.design.name = was_name
 	crew.erase(9903)

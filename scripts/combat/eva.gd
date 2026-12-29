@@ -124,6 +124,10 @@ static func entries(arena: Node, team: int, near: Vector3, max_d: float, sys: in
 				continue
 			out.append({"ship": s, "tile": ways[h], "pos": p2, "hatch": false})
 	out.sort_custom(func(a, b): return a.pos.distance_to(near) < b.pos.distance_to(near))
+	if max_d <= ENTER_DIST and out.size() > 1:   # both in reach: into the ship, not back into a room that is cut off
+		var back: Array = out.filter(func(w: Dictionary) -> bool: return w.ship.team == team and not WayRound.leads_home(w.ship, w.tile))
+		if not back.is_empty():
+			out = out.filter(func(w: Dictionary) -> bool: return not w in back) + back
 	return out
 
 

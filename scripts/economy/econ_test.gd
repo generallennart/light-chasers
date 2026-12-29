@@ -1194,6 +1194,93 @@ func _let_out_checks(s: Node) -> void:
 	pir.free()
 
 
+## In a fight at your own dock from one ship into the other, never faster than on
+## foot through the Outpost, never with a boarder aboard, none away from the dock
+## (vision, 29 Dec).
+func _over_checks(base: Node) -> void:
+	var out: Vector3 = base.global_basis.y * (base.radius + 30.0)
+	var two := []
+	for n in ["Tandem", "Ranger"]:
+		two.append(arena.ships[arena.spawn_design(0, n, base.global_position + out + base.global_basis.x * 40.0 * two.size(), 0.0, 0, {}, int(base.system))])
+	var fight := func(on: bool) -> void:
+		for s in two:
+			s.set_meta("foe_hit_t", Defs.game_time() if on else -100.0)
+	var keep: Dictionary = arena.crew[1].duplicate(true)
+	var past: float = arena._change_t
+	var sit := func() -> void:
+		arena._put_in_seat(1, two[0].ship_id, "helm")
+		arena.crew[1]["hold"] = 0.0
+		arena.crew[1].erase("over")
+	var at := func() -> int: return maxi(int(arena.crew[1].ship), int(arena.crew[1].walk))
+	var ask := func() -> void: arena.request_seat.rpc_id(1, two[1].ship_id, "helm")
+	var wait := func(secs: float) -> void:
+		for k in roundi(secs * 2.0):
+			fight.call(true)
+			Respawn._step_change(arena, 0.5)
+	sit.call()
+	fight.call(true)
+	ask.call()
+	_check(at.call() == base.ship_id and int(arena.crew[1].ship) == 0, "at the dock in a fight: out of the ship, on foot in the Outpost (%s)" % [arena.crew[1]])
+	wait.call(Respawn.CHANGE_COOL - 1.0)
+	_check(at.call() == base.ship_id, "a second before the time is up they are still in the Outpost")
+	wait.call(1.5)
+	_check(int(arena.crew[1].ship) == two[1].ship_id and arena.crew[1].seat == "helm" and not arena.crew[1].has("over"), "after %d s they fly the other ship (%s)" % [Respawn.CHANGE_COOL, arena.crew[1]])
+	_check(two[0].alive and not arena.seat_taken(two[0].ship_id, "helm"), "the ship they left stays, empty")
+	# A boarder aboard either one, before the press or while on the way.
+	for k in 2:
+		sit.call()
+		arena.crew[991] = {"team": 1, "ship": 0, "seat": "", "walk": two[k].ship_id, "hp": 100.0, "dead": 0.0, "carry": 0}
+		fight.call(true)
+		ask.call()
+		var o := Respawn.change(arena, 1, two[1])
+		_check(at.call() == two[0].ship_id and o.st == ["boarder_here", "boarder_there"][k] and "Shoot them" in Respawn.change_line(o, two[1]), "a boarder aboard %s: refused, and told what works (%s)" % [["the ship they are in", "the other"][k], Respawn.change_line(o, two[1])])
+		arena.crew.erase(991)
+	sit.call()
+	fight.call(true)
+	ask.call()
+	wait.call(3.0)
+	arena.crew[991] = {"team": 1, "ship": 0, "seat": "", "walk": two[1].ship_id, "hp": 100.0, "dead": 0.0, "carry": 0}
+	wait.call(8.0)
+	_check(at.call() == base.ship_id and not arena.crew[1].has("over"), "a boarder on the way: they stay in the Outpost")
+	arena.crew.erase(991)
+	# Whoever takes a gun of the Outpost has thought better of it.
+	sit.call()
+	fight.call(true)
+	ask.call()
+	wait.call(2.0)
+	var gun: Array = Array(base.seats()).filter(func(q: String) -> bool: return q.begins_with("gun"))
+	if not gun.is_empty():
+		arena._put_in_seat(1, base.ship_id, gun[0])
+		wait.call(10.0)
+		_check(int(arena.crew[1].ship) == base.ship_id, "at a gun of the Outpost they stay there")
+	# So has whoever walks somewhere else; a step on the spot does not count.
+	for far: float in [1.0, 5.0]:
+		sit.call()
+		fight.call(true)
+		ask.call()
+		wait.call(3.0)
+		if arena.avatar_pos.has(1):
+			arena.avatar_pos[1][1] += Vector3(far, 0, 0)
+		wait.call(8.0)
+		_check((int(arena.crew[1].ship) == two[1].ship_id) == (far < 3.0) and not arena.crew[1].has("over"), "%d m on foot while on the way: %s" % [far, "they still change" if far < 3.0 else "called off, they stay"])
+	# Away from the dock nothing changes.
+	for k in 2:
+		sit.call()
+		var was: Vector3 = two[k].global_position
+		two[k].global_position += out.normalized() * 3000.0
+		fight.call(true)
+		ask.call()
+		var o := Respawn.change(arena, 1, two[1])
+		_check(at.call() == two[0].ship_id and o.st == "you_fight" and "Dock" in Respawn.change_line(o, two[1]), "%s is not docked: refused, and told what works (%s)" % [["their ship", "the other"][k], Respawn.change_line(o, two[1])])
+		two[k].global_position = was
+	fight.call(false)
+	arena.crew[1] = keep
+	arena._change_t = past
+	for s in two:
+		arena.ships.erase(s.ship_id)
+		s.queue_free()
+
+
 ## TAKE A SHIP at the yard: seven ships and four rows hid the one just paid for (QA, 28 Dec).
 func _take_checks(base: Node) -> void:
 	var made := []
@@ -1711,6 +1798,12 @@ class SeedPlace extends Node:
 
 	func ship_system(_s: Node) -> int:
 		return 3
+
+	func system(sys: int) -> Dictionary:
+		return {"id": sys, "name": "Kera"}
+
+	func away_from(_peer: int, _sys: int) -> bool:
+		return false
 
 	func seed_system(sys: int, _team := -1) -> void:
 		seeded = sys
@@ -2680,6 +2773,7 @@ func _econ_test() -> void:
 				arena.crew[1] = {"team": 0, "ship": 0, "seat": "", "walk": c.walk, "hp": 100.0, "dead": 0.0, "carry": 0}
 				arena.request_seat.rpc_id(1, spare2, "helm")
 				_check(spare2 != 0 and arena.crew[1].ship == spare2, "the host takes a spare from the yard panel too")
+				_over_checks(base)
 				# QA r8: with every spare taken the Y hint must not offer one.
 				_check(econ.spare_for(0) != 0 or not econ.rejoin_hint(0).begins_with("take a spare"), "the Y hint offers a spare only while one is parked (%s)" % econ.rejoin_hint(0))
 				var pick := load("res://scripts/economy/shipyard_panel.gd")

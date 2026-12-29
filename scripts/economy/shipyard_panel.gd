@@ -261,22 +261,29 @@ func _draw() -> void:
 	if door != null:
 		_button(Rect2(W - 282, 45, 270, 21), "Walk into the Outpost: your Core's vault", func(): econ().arena.request_seat.rpc_id(1, door.ship_id, "crew"))
 	draw_line(Vector2(12, 70), Vector2(W - 12, 70), Color(LINE, 0.6), 1.0)
-	_draw_categories(Rect2(12, 80, 160, 380))
+	var dy := _draw_dock(Rect2(12, 74, W - 24, DOCK_HIGH), me)   # in a fight the ships at your dock come first
+	_draw_categories(Rect2(12, 80 + dy, 160, 380))
 	if category == BASE_KIT:
-		_draw_kit(Rect2(182, 80, W - 194, 380), me.team)
+		_draw_kit(Rect2(182, 80 + dy, W - 194, 380), me.team)
 	elif category == YOUR_BASE:
-		_draw_base(Rect2(182, 80, W - 194, 380), me)
+		_draw_base(Rect2(182, 80 + dy, W - 194, 380), me)
 	elif category == MARKET:
-		_draw_market(Rect2(182, 80, W - 194, 380), me.team)
+		_draw_market(Rect2(182, 80 + dy, W - 194, 380), me.team)
 	elif category == SURVEY and _survey() != null:
-		_draw_survey(Rect2(182, 80, W - 194, 380), me.team)
+		_draw_survey(Rect2(182, 80 + dy, W - 194, 380), me.team)
 	else:
-		_draw_cards(Rect2(182, 80, 2 * (CARD.x + 8), 380), me.team)
-		_draw_detail(Rect2(W - 282, 80, 270, 380), me.team)
-		_draw_board(Rect2(182, 80 + 344, 2 * CARD.x + 8, 40), me)
-	draw_line(Vector2(12, 470), Vector2(W - 12, 470), Color(LINE, 0.6), 1.0)
-	_draw_take(Rect2(12, 478, 400, 150), me)
-	_draw_queue(Rect2(424, 478, W - 436, 150), me.team)
+		_draw_cards(Rect2(182, 80 + dy, 2 * (CARD.x + 8), 380), me.team)
+		_draw_detail(Rect2(W - 282, 80 + dy, 270, 380), me.team)
+		_draw_board(Rect2(182, 80 + dy + 344, 2 * CARD.x + 8, 40), me)
+	draw_line(Vector2(12, 470 + dy), Vector2(W - 12, 470 + dy), Color(LINE, 0.6), 1.0)
+	_draw_take(Rect2(12, 478 + dy, 400, 150 - dy), me)
+	if Defs.game_time() < _no_till and _no_words(_no_sid) == _no_line:   # gone once it is no longer true
+		var w := _font.get_string_size(_no_line, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 20.0
+		var no := Rect2(clampf(_no_at.position.x, 8.0, maxf(8.0, W - 8.0 - w)), _no_at.end.y + 1.0 if _no_at.position.y < 140.0 else _no_at.position.y - 25.0, w, 24.0)
+		draw_rect(no, Color(0.04, 0.06, 0.09, 0.98))
+		draw_rect(no, Color(LINE, 0.8), false, 1.0)
+		_t(no.position + Vector2(10, 17), _no_line, TEXT, 13)
+	_draw_queue(Rect2(424, 478 + dy, W - 436, 150 - dy), me.team)
 
 
 ## What the nearest Exchange pays for just now (vision 28 Dec): a notice board,
@@ -462,6 +469,8 @@ func _draw_rest(r: Rect2, team: int, design: String, cost: Dictionary, top: floa
 	if b.position.y - 6.0 - _lines(why, r.size.x - 24, 12) * 16.0 < top:
 		why = short
 	var lines := _lines(why, r.size.x - 24, 12)
+	if b.position.y - 6.0 - lines * 16.0 < top - 4.0:   # no room left under the warnings: they go first
+		return REST_TOP + 6.0
 	_wrap(Vector2(b.position.x, b.position.y - 6 - (lines - 1) * 16), why, b.size.x, DIM, 12)
 	return REST_TOP + 6.0 + lines * 16.0
 
@@ -813,7 +822,7 @@ func _card(r: Rect2, n: String, team: int) -> void:
 		x += 13 + _need(Vector2(x + 13, py), Items.num(need), short, 12) + 8
 	_t(Vector2(x, py), "%d s" % int(q.time), DIM, 12)
 	price_said[n] = [said, x + 34.0 <= r.end.x]
-	if n == cheapest():
+	if n == cheapest() and not _eaten(n) and not _thin(n) and f.lacks.is_empty():   # a warning takes its place
 		_t(r.position + Vector2(112, 96), CHEAPEST[0], TEXT, 11)
 		_t(r.position + Vector2(112, 108), CHEAPEST[1], TEXT, 11)
 	# Affordability: a bar of how much of the ship storage pays now.
@@ -823,13 +832,13 @@ func _card(r: Rect2, n: String, team: int) -> void:
 	draw_rect(Rect2(bar.position, Vector2(bar.size.x * frac, bar.size.y)), ACCENT if q.full else Color(ACCENT, 0.55))
 	var state := "READY TO PRINT" if q.full else ("FLIES NOW, %s" % EconDefs.later(q) if q.ok else "NEED MORE MATERIALS")
 	_t(r.position + Vector2(8, 140), state, TEXT if q.full else (DIM if q.ok else WARN), 12)
-	var miss: Array = f.lacks
+	var miss: Array = (["NO SHIELD"] if _eaten(n) else ["ONE SHIELD"] if _thin(n) else []) + f.lacks
 	if not miss.is_empty():
 		var short := []
 		for m in miss:
 			short.append(m.get_slice(":", 0))
 		_t(r.position + Vector2(112, 98), "! " + " · ".join(short), WARN, 11)
-	elif q.ok and not q.full and EconDefs.later_what(q) != "":
+	elif q.ok and not q.full and EconDefs.later_what(q) != "" and n != cheapest():   # the line under the bar says it too
 		_t(r.position + Vector2(112, 98), "later: " + EconDefs.later_what(q, 1), WARN, 11)
 	var nn := n
 	_hits.append([r, func():
@@ -847,8 +856,24 @@ func _press_print(n: String) -> void:
 			if it.sev == DesignLib.STOP:
 				_sure = [n, str(it.tag)]
 				return
+	if _sure[0] != n and _eaten(n):
+		_sure = [n, "NO SHIELD"]
+		return
 	_sure = ["", ""]
 	econ().ask_print(n)
+
+
+## Your yard's system has turned to strange matter, or has when this one is done.
+func _eaten(n: String) -> bool:
+	var team: int = econ().arena.crew.get(multiplayer.get_unique_id(), {}).get("team", -1)
+	var f := _facts_of(n)
+	return StrangeWarn.eats_print(econ().arena, econ().yard_of(team), f.d, float(_quote_of(team, n).time))
+
+
+func _thin(n: String) -> bool:
+	var team: int = econ().arena.crew.get(multiplayer.get_unique_id(), {}).get("team", -1)
+	var f := _facts_of(n)
+	return StrangeWarn.one_print(econ().arena, econ().yard_of(team), f.d, float(_quote_of(team, n).time))
 
 
 func _draw_detail(r: Rect2, team: int) -> void:
@@ -896,6 +921,10 @@ func _draw_detail(r: Rect2, team: int) -> void:
 	if many != "":
 		_t(Vector2(r.position.x + 12, y + 8), "! " + many, WARN, 13)
 		y += 18
+	if _eaten(selected):
+		y = _wrap(Vector2(r.position.x + 12, y + 8), "! " + StrangeWarn.EATEN, r.size.x - 24, WARN, 13) + 2
+	elif _thin(selected):
+		y = _wrap(Vector2(r.position.x + 12, y + 8), "! strange wind outside, " + StrangeWarn.ONE, r.size.x - 24, WARN, 13) + 2
 	for m in f.lacks:
 		_t(Vector2(r.position.x + 12, y + 8), "! " + m, WARN, 13)
 		y += 18
@@ -965,6 +994,62 @@ func _design_button(b: Rect2, label: String, can: bool, change: String, mine: No
 				visible = false])
 
 
+const DOCK_HIGH := 60.0
+const DOCK_CELLS := 3
+const DOCK_HEAD := "YOU ARE IN A FIGHT: TAKE A SHIP AT YOUR DOCK"
+var _dock_ids := []   # the ships named on top of the page this frame
+
+## In a fight, first of all on the page: the ships at the dock you lie at, the only
+## ones you can have now (vision, 29 Dec). Says how far the rest moves down.
+func _draw_dock(r: Rect2, me: Dictionary) -> float:
+	_dock_ids = []
+	var arena: Node = econ().arena
+	var here := Respawn.aboard(arena, multiplayer.get_unique_id())
+	var fights: Array = me.get("fights", [])
+	if here == null or fights.is_empty():
+		return 0.0
+	var rows := take_rows(arena, int(me.team), int(me.get("ship", 0)), hud.view.snap.get("parked", []),
+		hud.view.snap.get("ships", {}) if arena.get("galaxy") != null else {})
+	for row: Dictionary in rows:
+		row.ids = row.ids.filter(func(id: int) -> bool: return Respawn.at_my_dock(arena, here, arena.ships.get(id)))
+	rows = rows.filter(func(row: Dictionary) -> bool: return not row.ids.is_empty())
+	if rows.is_empty() or not (here.ship_id in fights or rows.any(func(row: Dictionary) -> bool: return row.ids.any(func(id: int) -> bool: return id in fights))):
+		return 0.0
+	for row: Dictionary in rows:
+		_dock_ids.append_array(row.ids)
+	_t(r.position + Vector2(0, 14), DOCK_HEAD, TEXT, 14)
+	_take_scroll = clampi(_take_scroll, 0, maxi(0, rows.size() - DOCK_CELLS))
+	_take_area = r
+	if rows.size() > DOCK_CELLS:
+		var said := "%d more: mouse wheel" % (rows.size() - DOCK_CELLS)
+		_t(Vector2(r.end.x - _font.get_string_size(said, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x, r.position.y + 14), said, TEXT, 13)
+	var wide := (r.size.x - 10.0 * (DOCK_CELLS - 1)) / DOCK_CELLS
+	var x := r.position.x
+	for row: Dictionary in rows.slice(_take_scroll, _take_scroll + DOCK_CELLS):
+		var free: Array = row.ids.filter(func(id: int) -> bool: return not_yet(id) == "")
+		var sid: int = row.ids[0] if free.is_empty() else free[0]
+		var no := not_yet(sid)
+		var end := no if no != "" else cost_word(sid)
+		if end == "":
+			end = "FLY IT"
+		fly_said[sid] = end
+		var b := Rect2(x, r.position.y + 21, wide, 34)
+		draw_rect(b, Color(0.16, 0.36, 0.5, 0.95) if no == "" else Color(1, 1, 1, 0.06))
+		if no == "":
+			draw_rect(b, ACCENT, false, 1.5)
+		var end_x := b.end.x - 10.0 - _font.get_string_size(end, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+		_t(Vector2(end_x, b.position.y + 23), end, TEXT, 14)
+		var txt: String = row.text
+		if _font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x > end_x - b.position.x - 24.0:
+			txt = row.short
+		txt = _cut(txt, end_x - b.position.x - 24.0, 15)
+		take_said[sid] = txt
+		_t(b.position + Vector2(10, 23), txt, TEXT, 15)
+		_hits.append([b, _fly.bind(sid, str(row.seat)) if no == "" else _press_no.bind(b, sid)])
+		x += wide + 10.0
+	return DOCK_HIGH + 4.0
+
+
 func _draw_take(r: Rect2, me: Dictionary) -> void:
 	var arena: Node = econ().arena
 	var y := r.position.y + 24
@@ -976,13 +1061,20 @@ func _draw_take(r: Rect2, me: Dictionary) -> void:
 		_draw_crewmates(Rect2(r.position.x, y, r.size.x, 26), here)
 		# Short lines in this column, so that TAKE A SHIP keeps its place.
 		var card := CrewDrones.CARD.rsplit(". ", true, 1)
-		var words := [[card[0] + ".", DIM], [card[1] + " Lost with the ship, no money back.", DIM]]
+		var words := [] if not _dock_ids.is_empty() else [[card[0] + ".", DIM], [card[1] + " Lost with the ship, no money back.", DIM]]
 		for line: String in CrewDrones.alone(arena, here):
-			words.append([line, TEXT])
+			if _dock_ids.is_empty():   # in a fight at the dock the list above needs the room
+				words.append([line, TEXT])
 		for w: Array in words:
 			_t(Vector2(r.position.x + 10, y + 39), w[0], w[1], 12)
 			y += 13
 		y += 55
+	if not _dock_ids.is_empty():
+		var far := take_rows(arena, int(me.team), int(me.get("ship", 0)), []).filter(func(row: Dictionary) -> bool: return not row.ids.any(func(id: int) -> bool: return id in _dock_ids)).size()
+		if far > 0:
+			_t(Vector2(r.position.x, y - 8), "Ships away from your dock: after the fight.", DIM, 13)
+		_take_area = Rect2()
+		return
 	_t(Vector2(r.position.x, y - (8 if y > r.position.y + 24 else 10)), TAKE_HEAD, DIM, 13)
 	var rows := take_rows(arena, int(me.team), int(me.get("ship", 0)), hud.view.snap.get("parked", []),
 		hud.view.snap.get("ships", {}) if arena.get("galaxy") != null else {})
@@ -1002,8 +1094,9 @@ func _draw_take(r: Rect2, me: Dictionary) -> void:
 		var free: Array = row.ids.filter(func(id: int) -> bool: return not_yet(id) == "")   # of several alike one that may be had
 		if not free.is_empty():
 			sid = free[0]
-		var why := not_yet(sid)
-		if why == "":
+		var can := not_yet(sid) == ""
+		var why := not_yet(sid) if not can else cost_word(sid)
+		if can:
 			draw_rect(b, Color(LINE, 0.6), false, 1.0)
 		fly_said[sid] = why
 		var end := b.end.x - 10.0
@@ -1029,8 +1122,7 @@ func _draw_take(r: Rect2, me: Dictionary) -> void:
 			txt = txt.trim_suffix("…").left(-1) + "…"
 		_t(b.position + Vector2(10, 18), txt, TEXT, 13)
 		take_said[sid] = txt
-		if why == "":
-			_hits.append([b, _fly.bind(sid, str(row.seat))])
+		_hits.append([b, _fly.bind(sid, str(row.seat)) if can else _press_no.bind(b, sid)])
 		y += TAKE_STEP
 	if not note.is_empty():
 		var at: Rect2 = note[0]
@@ -1064,7 +1156,34 @@ func _fly(sid: int, seat: String) -> void:
 func not_yet(sid: int) -> String:
 	var arena: Node = econ().arena
 	var s = arena.ships.get(sid)
-	return "" if s == null else Respawn.change_word(Respawn.change(arena, multiplayer.get_unique_id(), s))
+	var o := Respawn.change(arena, multiplayer.get_unique_id(), s) if s != null else {"st": "ready"}
+	return "" if o.st == "walk" else Respawn.change_word(o)
+
+
+## What the change costs you now, "" = nothing: in a fight at your dock the way on foot.
+func cost_word(sid: int) -> String:
+	var arena: Node = econ().arena
+	var s = arena.ships.get(sid)
+	var o := Respawn.change(arena, multiplayer.get_unique_id(), s) if s != null else {"st": "ready"}
+	return Respawn.change_word(o) if o.st == "walk" else ""
+
+
+var _no_line := ""    # why the row just pressed gives you no ship, and what works instead
+var _no_sid := 0
+var _no_at := Rect2()
+var _no_till := -1.0
+
+func _press_no(b: Rect2, sid: int) -> void:
+	_no_line = _no_words(sid)
+	_no_sid = sid
+	_no_at = b
+	_no_till = Defs.game_time() + 5.0 if _no_line != "" else -1.0
+
+
+func _no_words(sid: int) -> String:
+	var arena: Node = econ().arena
+	var s = arena.ships.get(sid)
+	return "" if s == null else Respawn.change_line(Respawn.change(arena, multiplayer.get_unique_id(), s), s)
 
 
 var price_said := {}   # guard: design -> [{good: [number, short]}, it fits the card]
@@ -1210,6 +1329,8 @@ func _draw_queue(r: Rect2, team: int) -> void:
 	# What I ordered and nobody flies yet, first of all (HUD 28 Dec: the page said
 	# "Nothing printing" the moment the ship was done).
 	for id in ready_ships(econ().arena, hud.view.snap.get("ready", {}), multiplayer.get_unique_id()):
+		if id in _dock_ids:
+			continue   # it stands on top of the page
 		if y + 30.0 > r.end.y + 2.0:
 			hidden += 1
 			continue
@@ -1219,11 +1340,13 @@ func _draw_queue(r: Rect2, team: int) -> void:
 		var fly := Rect2(row.end.x - QUEUE_BUTTON - 4, y + 3, QUEUE_BUTTON, 24)
 		_t(row.position + Vector2(10, 20), _cut(ready_words(econ().arena.ships[id].design.name), fly.position.x - row.position.x - 18.0), TEXT, 13)
 		var why := not_yet(id)
-		fly_said[id] = "FLY IT" if why == "" else why
+		var cost := cost_word(id)
+		fly_said[id] = why if why != "" else "FLY IT" if cost == "" else "FLY IT: " + cost
 		if why == "":
-			_button(fly, "FLY IT", _fly.bind(id, "helm"))
+			_button(fly, "FLY IT" if cost == "" else cost, _fly.bind(id, "helm"))
 		else:   # what cannot be pressed is bare words, never a dim frame
 			_t(Vector2(fly.end.x - 8.0 - _font.get_string_size(why, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x, row.position.y + 20), why, TEXT, 13)
+			_hits.append([row, _press_no.bind(row, id)])
 		y += 34.0
 	# My own change stands first: its row, with CALL IT OFF, was "1 more" (cold run, 29 Dec).
 	var rows := range(jobs.size())
@@ -1328,8 +1451,8 @@ static func ready_words(design: String) -> String:
 	return "%s IS READY" % design.to_upper()
 
 
-func _cut(s: String, width: float) -> String:
-	while s.length() > 4 and _font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x > width:
+func _cut(s: String, width: float, fs := 13) -> String:
+	while s.length() > 4 and _font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > width:
 		s = s.trim_suffix("…").left(-1) + "…"
 	return s
 

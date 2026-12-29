@@ -1554,6 +1554,9 @@ func _draw() -> void:
 			waits = ""
 		mine_e = []
 		rows = 1
+	# Start money that waits is no news in a fight, nor to the dead while theirs goes on (vision, 29 Dec).
+	if Clarity.fight_seen and not (map_open or _panel.visible) and not snap.get("lost_income", {}).has(team):
+		waits = ""
 	# In peace two lines at the dock, the rest when it matters (vision, 29 Dec: six
 	# lines from the first second, and none of them asked for anything).
 	calm_dock = not (brief or Clarity.informed or map_open or _panel.visible or econ().arena.controller.in_lesson())
@@ -1986,10 +1989,18 @@ func _draw_rock_word() -> void:
 	_text(box.position - global_position + Vector2(10.0, 18.0), rock_said, Color.WHITE, 15)
 
 
+var _home_waits := []   # HOME: lines held back by a fight
 func _draw_notices() -> void:
 	_draw_rock_word()
 	var now := _clock
 	_notices = _notices.filter(func(n): return n[1] > now)
+	if Clarity.fight_seen:   # good news from home waits for the end of the fight (vision, 29 Dec)
+		_home_waits.append_array(_notices.filter(func(n): return str(n[0]).begins_with("HOME:")))
+		_notices = _notices.filter(func(n): return not str(n[0]).begins_with("HOME:"))
+	elif not _home_waits.is_empty():
+		_home_waits.map(func(n): n[1] = now + 6.0)
+		_notices.append_array(_home_waits)
+		_home_waits = []
 	if Clarity.map_open:
 		_notice_rects = []
 		Clarity.side_notices = []
@@ -2162,8 +2173,10 @@ func _refresh_panel() -> void:
 		b.text = ("Take spare %s (pilot)" if parked else ("Join %s as crew on foot (repair, carry, board, scavenge)" if free_seat == "crew" else "Join %s as %s")) % ([s.design.name] if parked else ([s.design.name] if free_seat == "crew" else [s.design.name, DesignLib.SEAT_NAMES.get(free_seat, free_seat)]))
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		var seat_to := free_seat
-		var why := Respawn.change_word(Respawn.change(arena, multiplayer.get_unique_id(), s))
-		if why == "":
+		var may := Respawn.change(arena, multiplayer.get_unique_id(), s)
+		var why := Respawn.change_word(may)
+		if why == "" or may.st == "walk":
+			b.text += "" if why == "" else "  ·  " + why
 			b.pressed.connect(func(): arena.request_seat.rpc_id(1, id, seat_to))
 		else:   # not now: words without a frame
 			b.text += "  ·  " + why

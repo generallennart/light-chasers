@@ -277,7 +277,7 @@ func _way_home() -> Variant:
 		return null
 	if not _aboard_own():
 		# Beside the hole its own words lead you out; then your ship.
-		return my_ship().global_position if ctl()._crew_overlay.space_said.is_empty() else null
+		return my_ship().global_position if not ctl()._crew_overlay.space_beside else null
 	return _gate(false) if _in_their_sys() else _own_base().global_position
 
 
