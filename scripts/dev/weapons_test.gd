@@ -596,6 +596,9 @@ func _run() -> void:
 		elif not op.types[i] in ["hull", "cargo"]:
 			far["%s %s" % [op.types[i], op.cells[i]]] = snappedf(there, 0.1)
 	_check(stuck.is_empty(), "on foot from the bed to every room of the Outpost (not: %s; metres %s)" % [stuck, far])
+	var stores: Array = DesignLib.storage_zones(drawn)
+	var goods: int = drawn.filter(func(c): return c[0] == "cargo").size()
+	_check(stores.size() >= 12 and goods >= 25, "the Outpost has at least 12 storages and 25 cells of cargo, so six kinds of goods leave room for a ship's Ferrite (%d, %d)" % [stores.size(), goods])
 	# Its command deck lost: the gun control place keeps two guns, that lost too none.
 	op.cp_mode = 0
 	op._ctl_key = []
