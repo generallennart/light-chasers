@@ -390,7 +390,7 @@ const COURSES := [
 		"blurb": "A room that turns rare matter into armour plates, dense shells and warheads.",
 		"done": "You can make dense shells and plates, load and bolt them on.[?grinder Next: THRESHER.]",
 		"acts": [{"id": "drill_fab", "title": "FABRICATOR", "script": "res://scripts/tutorial/drill_fab.gd"}],
-		"length": "5 min",
+		"length": "4 min",
 		"sheet": {"sub": "a room that makes gear out of rare matter",
 			"cards": [
 				["WHAT IT MAKES", "No menu: what you bring decides. Heavy metals make %d dense shells, which armour doesn't stop. Neutronium makes a plate for an armour block, strange matter a warhead." % int(Fabricator.RECIPES.heavy_metals.n), "makes"],
