@@ -1382,11 +1382,13 @@ static func hook_bite_point(o: Node, k: int, a: Vector3) -> Vector3:
 
 ## Why this ship can't boost right now, or "". A hook or tractor does NOT
 ## stop a boost (vision 2026-12-16): the ship strains against it and may
-## tear free. Docked, cruising and a charging jump do.
+## tear free. Docked, cruising and a charging gate jump do. An emergency jump does not
+## (vision, 29 Dec): a Ranger made 9.6 m/s while it charged and the Vanguard behind it
+## 9.3 with its boost, so speed, a small ship's one gift, was gone just then.
 static func boost_blocked(s: Node, arena: Node) -> String:
 	if s.cruise:
 		return "not while cruising"
-	if s.jump_charge > 0.0:
+	if s.jump_charge > 0.0 and s.jump_kind != 2:
 		return "not while a jump charges"
 	for d in arena.get("docks") if arena.get("docks") != null else []:
 		if int(d.get("a", -1)) == s.ship_id or int(d.get("b", -1)) == s.ship_id:

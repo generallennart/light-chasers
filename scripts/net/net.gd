@@ -505,8 +505,10 @@ func other_games() -> Array:
 	return _games.values().filter(func(g): return g.version != version)
 
 
+## Which one both should have is said, or two friends each fetch the other's.
 func other_version(g: Dictionary) -> String:
-	return "%s has %s, you have %s. Everyone needs the same version." % [g.name, g.version, version]
+	var newer: String = g.version if g.version.begins_with("v") and g.version.naturalnocasecmp_to(version) > 0 else version
+	return "%s has %s, you have %s. Both need %s." % [g.name, g.version, version, newer]
 
 
 # --- Player list ------------------------------------------------------------
