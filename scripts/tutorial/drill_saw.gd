@@ -220,7 +220,7 @@ func _steps_all() -> Array:
 	return [
 		{"id": "intro", "card": true, "title": "SAW",
 			"text": "A **saw** eats whatever it touches, and it only reaches %d m. You start in a Sawfish." % roundi(Saws.REACH * my_ship().CELL if my_ship() else 6)},
-		{"id": "hook", "enter": _put_raft, "sheet": 0.0, "sheet_out": [{"to": "saw/hook", "box": [386, 14, 984, 349]}], "sheet_hide": ["marks", "aim"], "sheet_pre": _pose_hook, "sheet_post": _thaw_cam,
+		{"id": "hook", "enter": _put_raft, "sheet": 0.0, "sheet_out": [{"to": "saw/hook", "box": [386, 14, 984, 314]}], "sheet_hide": ["marks", "aim"], "sheet_pre": _pose_hook, "sheet_post": _thaw_cam,
 			"text": "You fly a Sawfish. First hold them: point your nose at the hull and click. The **grapple** bites, but never through a raised shield. Theirs is down now.",
 			"check": func(): return _hooked,
 			"marker": _drone_at, "label": "HULL",
@@ -233,10 +233,10 @@ func _steps_all() -> Array:
 			"solve": _saw_solve, "limit": 90.0},
 		{"id": "onyou", "enter": _put_sawyer, "sheet": 0.0, "sheet_out": [{"to": "saw/onyou", "box": [330, 140, 883, 540]}], "sheet_hide": ["marks", "aim"],
 			"sheet_pre": _pose_onyou, "sheet_post": _thaw_cam,
-			"text": "One of theirs saws at your bow. This lesson mends what it eats until you answer. Hold {S} and {CRUISE}: a **boost** away from the arm tears you free. You lose the part it is in and the part behind.",
+			"text": "One of theirs saws at your bow. This lesson mends what it eats until you answer. Hold {S} and {CRUISE}: a **boost** away from the arm within a second or two, and you are free. You lose the part it is in and the part behind.",
 			"check": func(): return _free and Defs.game_time() - _look_t > 2.0,
 			"marker": func(): return _mark("foe"), "label": "SAWFISH",
 			"solve": _free_solve, "limit": 60.0},
 		{"id": "end", "card": true, "title": "SAW",
-			"text": "A saw wins only while they stay: hold them first, and never sit still when one touches you."},
+			"text": "A saw wins only while they stay: hold them first, and never sit still when one touches you. A Sawfish without its arm rarely gets away: pull out before you lose it."},
 	]
