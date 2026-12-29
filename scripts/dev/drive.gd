@@ -532,6 +532,22 @@ func _do(line: String) -> void:
 				me.global_basis = Basis.looking_at(-way, Vector3.UP)
 				me.velocity = Vector3.ZERO
 			print("[drive] star ", sy.name, " ", ph.seed_progress(sy), " r ", GalaxyGen.star_of(sy).r, " off ", me.global_position.distance_to(sy.offset))
+		"world":   # world R SIDE: the system's biggest world, from R of its radii off, SIDE degrees round from the star
+			var a := _arena()
+			var me := _who(a, "me")
+			var sy: Dictionary = a.galaxy.system(a.galaxy.ship_system(me))
+			var big: Array = []
+			for p in sy.planets:
+				if big.is_empty() or float(p[1]) > float(big[1]):
+					big = p
+			if not big.is_empty():
+				var at: Vector3 = big[0]
+				var sun: Vector3 = (sy.offset - at).normalized()
+				var way := sun.rotated(Vector3.UP, deg_to_rad(n.call(2)))
+				me.global_position = at + way * float(big[1]) * n.call(1)
+				me.global_basis = Basis.looking_at(-way, Vector3.UP)
+				me.velocity = Vector3.ZERO
+			print("[drive] world ", big)
 		"breaks":
 			_arena().match_rules.cores[int(n.call(1))].countdown = n.call(2)
 			print("[drive] core ", w[1], " is ", _arena().match_rules.cores[int(n.call(1))])

@@ -1027,6 +1027,7 @@ func _apply_mood(sys: int) -> void:
 		WorldArt.set_mood(arena if arena else get_parent(), ma[0], ma[1], Vector3.ZERO, ma[2])
 	var t: Dictionary = Gen.TYPES[s.type]
 	WorldArt.paint_light(_sun, t.star, float(t.get("light", 1.1)))
+	WorldArt.paint_day(1.0 if s.type == "strange" else 0.0)
 	for r in _roots.size():
 		_roots[r].visible = r == sys
 		_rock_roots[r].visible = r == sys
@@ -1230,6 +1231,7 @@ func _process(delta: float) -> void:
 				var was: Dictionary = SystemTypes.T[cs.type]
 				var to: Dictionary = SystemTypes.T["strange"]
 				WorldArt.paint_light(_sun, (was.star as Color).lerp(to.star, shut), lerpf(float(was.get("light", 1.1)), float(to.get("light", 1.1)), shut))
+				WorldArt.paint_day(shut)
 		if phenomena and "jets" in SystemTypes.T[cs.type].effects:
 			PhenomenaArt.set_jets(cn, cs, phenomena.clock(), Gen.radius_of(cs))
 	var vs := system(view_system)

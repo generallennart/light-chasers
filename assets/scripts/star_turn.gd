@@ -7,7 +7,7 @@ class_name StarTurn
 
 const SHADER := preload("res://assets/shaders/star_turn.gdshader")
 const PLATES := 36
-const LAST := 6      # close together at the end, on every side
+const LAST := 8      # stay open all round until the count is at zero, then close together
 static var _mesh: ArrayMesh
 
 
@@ -68,12 +68,18 @@ static func _plates() -> ArrayMesh:
 		if out.all(func(o: Vector3) -> bool: return o.angle_to(d) > 0.27):
 			out.append(d)
 			far.append(rng.randf_range(1.02, 1.1))
-	# It begins in four places far apart, so from any side one sees some of it
-	# closed and some still burning until the end.
+	# It begins in four places far apart, so from any side one sees some of it closed.
 	var near := func(i: int) -> float:
 		return [Vector3(1, 1, 1), Vector3(-1, -1, 1), Vector3(-1, 1, -1), Vector3(1, -1, -1)].map(func(q: Vector3) -> float: return out[i].dot(q)).max()
 	var order := range(PLATES)
 	order.sort_custom(func(i: int, j: int) -> bool: return near.call(i) > near.call(j))
+	# The last ones lie spread over the whole ball: from any side some stand open
+	# and burn until the end (vision: it must not look shut while the count runs).
+	var last := [order[-1]]
+	while last.size() < LAST:
+		var apart := func(i: int) -> float: return last.map(func(j: int) -> float: return out[i].angle_to(out[j])).min()
+		last.append(order.reduce(func(best: int, i: int) -> int: return i if apart.call(i) > apart.call(best) else best))
+	order = order.filter(func(i: int) -> bool: return i not in last) + last
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for i in PLATES:
