@@ -1,21 +1,22 @@
 class_name WalkerArt
 extends RefCounted
-## The drones that walk out of a bay (specs/drones-look-plan.md, passed by
-## vision 23 Dec): an eye with a job, told apart by shape and in grey.
-##   mend   low and wide, four bent legs, a tank, two tool arms
-##   watch  tall and dark, two legs bent back like a bird's, a barrel on top
+## The drones that roll out of a bay (specs/crewmate-look-plan.md, vision 29 Dec):
+## plainly machines, no head, arm or leg, nothing upright on two feet; people
+## alone have those. Told apart by shape and in grey.
+##   mend   a tool box on two belts, a tank, a nozzle
+##   watch  a dark wedge on four rollers, a barrel on top
 ## Models: make_drones.py. Same origin as a crew figure (body centre 0.9 m
-## over the floor, -Z ahead). Feet and hands are put where they belong and the
-## joints follow (two bones), so nothing slides or stretches.
+## over the floor, -Z ahead).
 ##   var f := WalkerArt.figure(team, "mend")
 ##   WalkerArt.pose(f, "walk" | "stand" | "mend" | "breach" | "fire" | "aim"
 ##                     | "shoot" | "off", seconds, metres walked, delta)
 
 const FLOOR := -0.9
 const PATH := "res://assets/models/crew/drone_%s.glb"
-## [upper, lower] length of each limb, as make_drones.py builds them.
-const LIMBS := {"mend_leg": [0.34, 0.54], "mend_arm": [0.3, 0.32], "watch_leg": [0.46, 0.6]}
-const STRIDE := {"mend": 0.55, "watch": 0.9}    # m walked per full step cycle
+const HULL := {"mend": -0.62, "watch": -0.66}      # the middle of its body, from the origin
+const WHEEL := {"mend": 0.1, "watch": 0.11}        # radius: how fast they turn
+const SIDES := {"mend": [Vector3(-0.3, -0.18, 0), Vector3(0.3, -0.18, 0)],
+	"watch": [Vector3(-0.2, -0.13, -0.28), Vector3(0.2, -0.13, -0.28), Vector3(-0.2, -0.13, 0.28), Vector3(0.2, -0.13, 0.28)]}
 const BLEND := 0.18                             # s from one posture to the next
 
 static var _meshes := {}
@@ -69,20 +70,17 @@ static func figure(team: int, kind: String) -> Node3D:
 		return node
 	var body: Node3D = put.call("body", "Body", root)
 	var e: Node3D = put.call("eye", "Eye", body)
+	var under: Array = SIDES[kind]
+	for k in under.size():
+		put.call("belt" if kind == "mend" else "wheel", "Wheel%d" % k, root)
 	if kind == "mend":
-		e.position = Vector3(0, 0.06, -0.37)
-		for k in 4:
-			put.call("thigh", "Thigh%d" % k, root)
-			put.call("shin", "Shin%d" % k, root)
-		put.call("upper", "ArmL", root)
-		put.call("fore", "ForeL", root)
-		put.call("upper", "ArmR", root)
-		var tool: Node3D = put.call("tool", "ForeR", root)
-		(put.call("tip", "Tip", tool) as Node3D).position.y = -0.36
+		e.position = Vector3(-0.09, -0.02, -0.33)
+		var tool: Node3D = put.call("tool", "Tool", body)
+		(put.call("tip", "Tip", tool) as Node3D).position.z = -0.43
 	else:
-		e.position = Vector3(0, -0.02, -0.27)
+		e.position = Vector3(0, -0.07, -0.43)
 		var gun: Node3D = put.call("gun", "Gun", body)
-		gun.position = Vector3(0, 0.29, 0.02)
+		gun.position = Vector3(0, 0.43, 0.06)
 		var barrel: Node3D = put.call("barrel", "Barrel", gun)
 		(put.call("tip", "Tip", barrel) as Node3D).position.z = -0.38
 		var beam := SpotLight3D.new()   # its lamp: goes sharp on whoever it has seen
@@ -91,10 +89,6 @@ static func figure(team: int, kind: String) -> Node3D:
 		beam.spot_range = 9.0
 		beam.visible = false
 		e.add_child(beam)
-		for k in 2:
-			put.call("thigh", "Thigh%d" % k, root)
-			put.call("shin", "Shin%d" % k, root)
-			put.call("foot", "Foot%d" % k, root)
 	root.set_meta("kind", kind)
 	root.set_meta("lights", lights)
 	root.set_meta("glow", mats["__g"])
@@ -105,37 +99,15 @@ static func figure(team: int, kind: String) -> Node3D:
 	return root
 
 
-## Two bones from a to b with the knee towards `pole`.
-static func _limb(up: Node3D, low: Node3D, a: Vector3, b: Vector3, pole: Vector3, bones: Array) -> void:
-	var l1: float = bones[0]
-	var l2: float = bones[1]
-	var way := b - a
-	var d := clampf(way.length(), absf(l1 - l2) + 0.01, l1 + l2 - 0.002)
-	way = way.normalized()
-	var along := (l1 * l1 - l2 * l2 + d * d) / (2.0 * d)
-	var side := (pole - way * pole.dot(way)).normalized()
-	var knee := a + way * along + side * sqrt(maxf(l1 * l1 - along * along, 0.0))
-	up.transform = Transform3D(_down(knee - a, side), a)
-	low.transform = Transform3D(_down(a + way * d - knee, side), knee)
-
-
-## A basis whose -Y runs along `dir`.
-static func _down(dir: Vector3, hint: Vector3) -> Basis:
-	var y := -dir.normalized()
-	var x := y.cross(hint)
-	x = x.normalized() if x.length() > 0.01 else y.cross(Vector3(0.3, 0.2, 1)).normalized()
-	return Basis(x, y, x.cross(y))
-
-
 ## Slides a number of this figure towards its new value, so postures blend.
 static func _to(now: Dictionary, k: String, v: float, delta: float) -> float:
 	now[k] = move_toward(float(now.get(k, v)), v, delta / BLEND)
 	return smoothstep(0.0, 1.0, float(now[k]))
 
 
-## `gone` = metres walked so far: the legs move by the way made, not by time.
-## going: its feet move although the state says something else (a watch drone
-## that walks and aims).
+## `gone` = metres walked so far: the wheels turn by the way made, not by time.
+## going: it rolls although the state says something else (a watch drone
+## that drives and aims).
 static func pose(fig: Node3D, state: String, t: float, gone: float, delta: float, going := false) -> void:
 	var now: Dictionary = fig.get_meta("now")
 	var kind: String = fig.get_meta("kind")
@@ -149,78 +121,59 @@ static func pose(fig: Node3D, state: String, t: float, gone: float, delta: float
 		fig.set_meta("lit", lit)
 		for mi: MeshInstance3D in fig.get_meta("lights"):
 			mi.material_override = fig.get_meta("glow" if lit else "dark")
-	var cyc := gone / float(STRIDE[kind]) * TAU
+	var body: Node3D = fig.get_node("Body")
+	# It leans back a little when it sets off, forward when it stops; without
+	# power it sinks onto its belly, a corner first.
+	var pull := walk - float(now.get("was", walk))
+	now["was"] = walk
+	now["lean"] = lerpf(float(now.get("lean", 0.0)), clampf(pull / maxf(delta, 0.001) * 0.014, -0.08, 0.08), minf(1.0, delta * 9.0))
+	body.position = Vector3(0, float(HULL[kind]) + 0.008 * sin(gone * 9.0) * walk - 0.06 * off, 0)
+	body.rotation = Vector3(float(now.lean) + 0.05 * off, 0, 0.09 * off)
+	_wheels(fig, kind, gone)
 	if kind == "mend":
-		_mend(fig, now, state, t, cyc, walk, off, delta)
+		_mend(fig, now, state, t, off, delta)
 	else:
-		_watch(fig, now, state, t, cyc, walk, off, delta)
+		_watch(fig, now, state, t, walk, off, delta)
+
+
+static func _wheels(fig: Node3D, kind: String, gone: float) -> void:
+	var under: Array = SIDES[kind]
+	for k in under.size():
+		var w: Node3D = fig.get_node("Wheel%d" % k)
+		w.position = Vector3(0, HULL[kind], 0) + under[k]
+		if kind == "watch":
+			w.rotation.x = -fposmod(gone / float(WHEEL[kind]), TAU)
 
 
 static func _fold(fig: Node3D, kind: String) -> void:
 	for mi: MeshInstance3D in fig.get_meta("lights"):
 		mi.material_override = fig.get_meta("dark")
 	fig.get_node("Body").transform = Transform3D.IDENTITY
-	for k in (4 if kind == "mend" else 2):
-		var sx := -1.0 if k % 2 == 0 else 1.0
-		var thigh: Node3D = fig.get_node("Thigh%d" % k)
-		var shin: Node3D = fig.get_node("Shin%d" % k)
-		if kind == "mend":
-			var z := 0.17 if k >= 2 else -0.14
-			_limb(thigh, shin, Vector3(sx * 0.24, 0, z), Vector3(sx * 0.34, -0.17, z * 0.4), Vector3(sx * 0.25, 1, z), LIMBS.mend_leg)
-		else:
-			var ankle := Vector3(sx * 0.3, -0.18, -0.1)
-			_limb(thigh, shin, Vector3(sx * 0.17, -0.08, 0.08), ankle, Vector3(sx * 0.5, 0.25, 1), LIMBS.watch_leg)
-			(fig.get_node("Foot%d" % k) as Node3D).transform = Transform3D(Basis.IDENTITY, ankle + Vector3(0, -0.03, -0.04))
-	if kind == "watch":
+	var under: Array = SIDES[kind]
+	for k in under.size():
+		(fig.get_node("Wheel%d" % k) as Node3D).transform = Transform3D(Basis.IDENTITY, under[k])
+	if kind == "watch":   # its gun down on its back, the barrel drawn in
+		(fig.get_node("Body/Gun") as Node3D).position.y = 0.3
 		(fig.get_node("Body/Gun/Barrel") as Node3D).position.z = -0.02
 		(fig.get_node("Body/Gun/Barrel/Tip") as Node3D).visible = false
 		return
-	for s in 2:
-		var sx := -1.0 if s == 0 else 1.0
-		_limb(fig.get_node("ArmL" if s == 0 else "ArmR"), fig.get_node("ForeL" if s == 0 else "ForeR"), Vector3(sx * 0.2, 0.03, -0.24), Vector3(sx * 0.1, -0.12, -0.36), Vector3(sx, 0, 0.4), LIMBS.mend_arm)
-	(fig.get_node("ForeR/Tip") as Node3D).scale = Vector3.ONE * 0.45
+	(fig.get_node("Body/Tool") as Node3D).transform = Transform3D(Basis.IDENTITY, Vector3(0.1, 0.2, -0.02))
+	(fig.get_node("Body/Tool/Tip") as Node3D).scale = Vector3.ONE * 0.45
 
 
-## Where a foot is in its cycle: [forward -0.5..0.5, lift 0..1].
-static func _step(c: float) -> Vector2:
-	var u := fposmod(c / TAU, 1.0)
-	if u < 0.55:                                     # on the floor, going back under the body
-		return Vector2(0.5 - u / 0.55, 0.0)
-	var v := (u - 0.55) / 0.45
-	return Vector2(-0.5 + smoothstep(0.0, 1.0, v), sin(v * PI))
-
-
-static func _mend(fig: Node3D, now: Dictionary, state: String, t: float, cyc: float, walk: float, off: float, delta: float) -> void:
+static func _mend(fig: Node3D, now: Dictionary, state: String, t: float, off: float, delta: float) -> void:
 	var work := _to(now, "work", 1.0 if state in ["mend", "breach", "fire"] else 0.0, delta)
-	var y := lerpf(-0.44 + 0.015 * sin(cyc * 2.0) * walk, -0.74, off)
-	var body: Node3D = fig.get_node("Body")
-	body.position = Vector3(0, y, 0.02)
-	body.rotation = Vector3(0.14 * work * (1.0 - off), 0, 0.03 * sin(cyc) * walk)
-	for k in 4:
-		var sx := -1.0 if k % 2 == 0 else 1.0
-		var back := k >= 2
-		var st := _step(cyc + (0.0 if k in [0, 3] else PI)) * walk
-		var foot := Vector3(sx * lerpf(0.47, 0.56, off), FLOOR + 0.035 + st.y * 0.12, (0.42 if back else -0.36) - st.x * 0.28)
-		var hip := body.transform * Vector3(sx * 0.24, 0.0, 0.2 if back else -0.17)
-		_limb(fig.get_node("Thigh%d" % k), fig.get_node("Shin%d" % k), hip, foot, Vector3(sx * 0.9, lerpf(1.6, 0.35, off), 0.5 if back else -0.5), LIMBS.mend_leg)
-	# Hands: tucked in front of the eye's sides; at work both reach ahead and up.
-	var sway := Vector3(sin(t * 2.3) * 0.05, sin(t * 3.1) * 0.04, 0) * work
-	for s in 2:
-		var sx := -1.0 if s == 0 else 1.0
-		var root := body.transform * Vector3(sx * 0.2, 0.03, -0.24)
-		var rest := Vector3(sx * 0.15, y - 0.12, -0.6)
-		var busy := Vector3(sx * 0.17 - (0.05 if s == 1 else 0.0), y + (0.42 if s == 1 else 0.24), -0.72) + (sway if s == 1 else -sway * 0.4)
-		var hand := rest.lerp(busy, work)
-		hand = hand.lerp(Vector3(sx * 0.3, FLOOR + 0.05, -0.62), off)
-		_limb(fig.get_node("ArmL" if s == 0 else "ArmR"), fig.get_node("ForeL" if s == 0 else "ForeR"), root, hand, Vector3(sx, 0.35 + work, 0.1), LIMBS.mend_arm)
-	(fig.get_node("ForeR/Tip") as Node3D).scale = Vector3.ONE * lerpf(0.45, 1.25, work)
+	var tool: Node3D = fig.get_node("Body/Tool")   # at work it comes forward, rises and sweeps
+	tool.position = Vector3(0.1, lerpf(0.21, 0.27, work), lerpf(-0.02, -0.2, work))
+	tool.rotation = Vector3(0.5 * work + 0.1 * sin(t * 3.1) * work - 0.3 * off, 0.22 * sin(t * 2.3) * work, 0)
+	(tool.get_node("Tip") as Node3D).scale = Vector3.ONE * lerpf(0.45, 1.25, work)
 	_stream(fig, "Sparks", state in ["mend", "breach"])
 	_stream(fig, "Cloud", state == "fire")
 
 
-## What comes out of the working hand: sparks as when crew repair, or a cloud.
+## What comes out of its nozzle: sparks as when crew repair, or a cloud.
 static func _stream(fig: Node3D, which: String, on: bool) -> void:
-	var tip: Node3D = fig.get_node("ForeR/Tip")
+	var tip: Node3D = fig.get_node("Body/Tool/Tip")
 	var p := tip.get_node_or_null(which) as CPUParticles3D
 	if p == null:
 		if not on or not fig.is_inside_tree():
@@ -247,7 +200,7 @@ static func _cloud() -> CPUParticles3D:
 	p.mesh = ball
 	p.amount = 26
 	p.lifetime = 0.7
-	p.direction = Vector3(0, -1, 0)      # out of the nozzle
+	p.direction = Vector3(0, 0, -1)      # out of the nozzle
 	p.spread = 14.0
 	p.gravity = Vector3.ZERO
 	p.initial_velocity_min = 1.2
@@ -264,7 +217,7 @@ static func _cloud() -> CPUParticles3D:
 	return p
 
 
-## Shot to pieces: its limbs and body drop where it stood, lie there for three
+## Shot to pieces: its gun, wheels and body drop where it stood, lie there for three
 ## seconds and sink away. No fire and no scorch: that would read as damage to
 ## the ship.
 static func fall_apart(fig: Node3D) -> void:
@@ -272,6 +225,13 @@ static func fall_apart(fig: Node3D) -> void:
 		mi.material_override = fig.get_meta("dark")
 	for q in fig.find_children("*", "CPUParticles3D", true, false):
 		(q as CPUParticles3D).emitting = false
+	for loose in ["Gun", "Tool"]:
+		var part := fig.get_node_or_null("Body/" + loose) as Node3D
+		if part != null:
+			var at: Transform3D = (fig.get_node("Body") as Node3D).transform * part.transform
+			part.get_parent().remove_child(part)
+			fig.add_child(part)
+			part.transform = at
 	var n := 0
 	for part: Node3D in fig.get_children():
 		n += 1
@@ -292,20 +252,9 @@ static func fall_apart(fig: Node3D) -> void:
 	end.tween_callback(fig.queue_free)
 
 
-static func _watch(fig: Node3D, now: Dictionary, state: String, t: float, cyc: float, walk: float, off: float, delta: float) -> void:
+static func _watch(fig: Node3D, now: Dictionary, state: String, t: float, walk: float, off: float, delta: float) -> void:
 	var aim := _to(now, "aim", 1.0 if state in ["aim", "shoot"] else 0.0, delta * 0.5)
 	var body: Node3D = fig.get_node("Body")
-	var y := lerpf(lerpf(0.2 + 0.03 * cos(cyc * 2.0) * walk, 0.06, aim), -0.62, off)
-	body.position = Vector3(0, y, 0)
-	body.rotation = Vector3(0.12 * off, 0.1 * sin(t * 0.8) * (1.0 - aim) * (1.0 - walk) * (1.0 - off), 0)
-	for k in 2:
-		var sx := -1.0 if k == 0 else 1.0
-		var st := _step(cyc + PI * k) * walk
-		var foot := Vector3(sx * lerpf(lerpf(0.2, 0.36, aim), 0.42, off), FLOOR + 0.035 + st.y * 0.2, -st.x * 0.5 + lerpf(0.02, 0.1, off) + (0.1 * -sx * aim))
-		var hip := body.transform * Vector3(sx * 0.17, -0.08, 0.08)
-		var ankle := foot + Vector3(0, 0.03, 0.04)
-		_limb(fig.get_node("Thigh%d" % k), fig.get_node("Shin%d" % k), hip, ankle, Vector3(sx * lerpf(0.12, 1.4, off), lerpf(0.0, 0.3, off), 1.0), LIMBS.watch_leg)
-		(fig.get_node("Foot%d" % k) as Node3D).position = foot
 	# The lamp: wide and calm, then a second long sharper and sharper on you.
 	var eye: Node3D = body.get_node("Eye")
 	var sharp := _to(now, "sharp", 1.0 if state in ["aim", "shoot"] else 0.0, delta * 0.35)
@@ -318,7 +267,7 @@ static func _watch(fig: Node3D, now: Dictionary, state: String, t: float, cyc: f
 	beam.spot_angle = lerpf(48.0, 9.0, sharp)
 	beam.light_energy = lerpf(1.0, 14.0, sharp)
 	var gun: Node3D = body.get_node("Gun")
-	gun.rotation.x = -0.35 * off
+	gun.rotation = Vector3(-0.35 * off, 0.45 * sin(t * 0.8) * (1.0 - aim) * (1.0 - walk) * (1.0 - off), 0)   # looks about while it waits
 	var kick := 0.0
 	if now.has("fired"):
 		kick = maxf(0.0, 1.0 - (t - float(now.fired)) / 0.18)

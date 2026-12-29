@@ -587,6 +587,40 @@ func _close_up(at: Vector3, from: Vector3, up: Vector3, path: String) -> void:
 	ctl.set_process(true)
 	ctl._split.set_process(true)
 
+## Dev: a Vanguard at the dock gets a hold in place of its medbay (RefitYard), behind
+## a Ranger that is being printed: PREFIX_wait.png, _work.png (the yard), _hud.png.
+func _refit_shots(prefix: String, e: Node, yard: Node, team: int) -> void:
+	var me: int = multiplayer.get_unique_id()
+	var s: Node = e.arena.ships[e.arena.spawn_design(team, "Vanguard", yard.global_position + Vector3(0, yard.radius + 40.0, 0), 0.0, 0, {}, e.sys_of(yard))]
+	e.arena.request_seat.rpc_id(1, s.ship_id, "helm")
+	await get_tree().create_timer(1.5).timeout
+	e.set_materials(yard, {"ferrite": 900.0, "volatiles": 200.0})
+	var d: Dictionary = s.design.duplicate(true)
+	for c in d.cells:
+		if c[0] == "medbay":
+			c[0] = "storage_l"
+	d.erase("doors")
+	print("REFIT SHOT ", RefitYard.order(e, me, s.ship_id, d), "|", RefitYard.quote(e, s, d).words)
+	e.set_materials(yard, {"ferrite": 5.0, "volatiles": 0.0})
+	e.order_print(team, "Ranger", me)
+	_yard.open()
+	e._step_prints(0.1)
+	await get_tree().create_timer(0.8).timeout
+	get_viewport().get_texture().get_image().save_png("%s_wait.png" % prefix)
+	_yard.visible = false
+	await get_tree().create_timer(0.6).timeout
+	get_viewport().get_texture().get_image().save_png("%s_hud_wait.png" % prefix)
+	e.set_materials(yard, {"ferrite": 900.0, "volatiles": 200.0})
+	e._step_prints(1.0)
+	e.prints[0].work = -1.0e4   # it stands still for the picture
+	await get_tree().create_timer(0.8).timeout
+	get_viewport().get_texture().get_image().save_png("%s_hud.png" % prefix)
+	_yard.open()
+	await get_tree().create_timer(0.8).timeout
+	get_viewport().get_texture().get_image().save_png("%s_work.png" % prefix)
+	get_tree().quit(0)
+
+
 ## Dev: the yard with the base's market in the states of
 ## BUY THE REST, and the store plate on foot in the base: PREFIX_rest.png ...
 func _home_shots(prefix: String) -> void:
@@ -603,6 +637,9 @@ func _home_shots(prefix: String) -> void:
 	_yard.category = "Allrounder"
 	_yard.selected = "Wayfarer"
 	_yard._user_picked = true
+	if "--home-refit" in OS.get_cmdline_user_args():
+		await _refit_shots(prefix, e, yard, team)
+		return
 	for st in [] if "--home-frame" in OS.get_cmdline_user_args() else [["full", 1.1, 340.0, 600.0], ["rest", 0.85, 640.0, 600.0], ["market", 0.7, 3000.0, 90.0], ["scrip", 0.7, 120.0, 600.0], ["broke", 0.7, 0.0, 600.0]]:
 		e.set_materials(yard, {"ferrite": cost.ferrite * st[1], "volatiles": cost.volatiles * st[1]})
 		e.merchants.scrip[team] = st[2]
@@ -1517,6 +1554,9 @@ func _draw() -> void:
 			waits = ""
 		mine_e = []
 		rows = 1
+	# Start money that waits is no news in a fight, nor to the dead while theirs goes on (vision, 29 Dec).
+	if Clarity.fight_seen and not (map_open or _panel.visible) and not snap.get("lost_income", {}).has(team):
+		waits = ""
 	# In peace two lines at the dock, the rest when it matters (vision, 29 Dec: six
 	# lines from the first second, and none of them asked for anything).
 	calm_dock = not (brief or Clarity.informed or map_open or _panel.visible or econ().arena.controller.in_lesson())
@@ -1854,7 +1894,11 @@ func _draw_jobs_and_notices(snap: Dictionary, team: int) -> void:
 		if j[3]:
 			continue
 		ahead += 1
-		if str(j[10] if j.size() > 10 else "") != "" and (j[6] or econ().yard_of(team) != null):
+		var change: Array = j[13] if j.size() > 13 else []   # a change to a ship at the dock (RefitYard)
+		if not change.is_empty():
+			label = "Change: %s  ·  %s" % [j[1], change[1]] if str(change[1]) != "" else (queued_words("Change: %s" % j[1], true, ahead == 1) if not j[6]
+				else "Changing %s  %d %%  ·  %s" % [j[1], int(100.0 * (1.0 - j[4] / maxf(j[5], 0.01))), "%d s left" % ceili(j[4]) if str(j[10]) == "" else "waits for %s" % Items.label(j[10])])
+		elif str(j[10] if j.size() > 10 else "") != "" and (j[6] or econ().yard_of(team) != null):
 			# The clock stands while the yard has nothing to print with (24 Dec: "6 s left" for two minutes).
 			# An order that has not begun names its material as well (28 Dec).
 			var gap := float(j[12].get(j[10], 0.0)) if j.size() > 12 else 0.0
@@ -1893,11 +1937,13 @@ func _draw_jobs_and_notices(snap: Dictionary, team: int) -> void:
 ## What a rock is, for who points at it with TAB (vision, 28 Dec): a fact, no order.
 ## Nothing stands there until then (G: information only on pointing).
 var rock_said := ""        # guard
+var rock_word_box := Rect2()   # its plate; no ore's name lies under it
 var _point_rock := -1
 const CUT_BY := "cut by a mining laser or a gunner's gun"
 const ROCK_SEEN := 3000.0  # m: as far as a ship sees others
 func _draw_rock_word() -> void:
 	rock_said = ""
+	rock_word_box = Rect2()
 	_point_rock = -1
 	var arena: Node = econ().arena
 	var ship: Node = arena.ships.get(int(_me().get("ship", 0)))
@@ -1937,15 +1983,24 @@ func _draw_rock_word() -> void:
 		if not Clarity.under_hud(box):
 			break
 		box.position.y += 30.0
+	rock_word_box = box
 	draw_rect(Rect2(box.position - global_position, box.size), Color(0.02, 0.03, 0.06, 0.95))
 	draw_rect(Rect2(box.position - global_position, box.size), Color.WHITE, false, 1.5)
 	_text(box.position - global_position + Vector2(10.0, 18.0), rock_said, Color.WHITE, 15)
 
 
+var _home_waits := []   # HOME: lines held back by a fight
 func _draw_notices() -> void:
 	_draw_rock_word()
 	var now := _clock
 	_notices = _notices.filter(func(n): return n[1] > now)
+	if Clarity.fight_seen:   # good news from home waits for the end of the fight (vision, 29 Dec)
+		_home_waits.append_array(_notices.filter(func(n): return str(n[0]).begins_with("HOME:")))
+		_notices = _notices.filter(func(n): return not str(n[0]).begins_with("HOME:"))
+	elif not _home_waits.is_empty():
+		_home_waits.map(func(n): n[1] = now + 6.0)
+		_notices.append_array(_home_waits)
+		_home_waits = []
 	if Clarity.map_open:
 		_notice_rects = []
 		Clarity.side_notices = []
@@ -2118,8 +2173,10 @@ func _refresh_panel() -> void:
 		b.text = ("Take spare %s (pilot)" if parked else ("Join %s as crew on foot (repair, carry, board, scavenge)" if free_seat == "crew" else "Join %s as %s")) % ([s.design.name] if parked else ([s.design.name] if free_seat == "crew" else [s.design.name, DesignLib.SEAT_NAMES.get(free_seat, free_seat)]))
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		var seat_to := free_seat
-		var why := Respawn.change_word(Respawn.change(arena, multiplayer.get_unique_id(), s))
-		if why == "":
+		var may := Respawn.change(arena, multiplayer.get_unique_id(), s)
+		var why := Respawn.change_word(may)
+		if why == "" or may.st == "walk":
+			b.text += "" if why == "" else "  ·  " + why
 			b.pressed.connect(func(): arena.request_seat.rpc_id(1, id, seat_to))
 		else:   # not now: words without a frame
 			b.text += "  ·  " + why

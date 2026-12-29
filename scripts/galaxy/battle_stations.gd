@@ -36,6 +36,8 @@ static func reach() -> float:
 static func on(base: Node, arena: Node) -> bool:
 	if not has(base):
 		return false
+	if not arena.multiplayer.is_server():
+		return told(base)   # a guest's own look would miss what only the base's team sees
 	var st: Dictionary = base.get_meta("battle", {})
 	if st.is_empty():
 		st = {"look": -1.0, "until": -INF, "shells": {}}
@@ -44,6 +46,8 @@ static func on(base: Node, arena: Node) -> bool:
 	if now >= st.look:
 		st.look = now + 0.5
 		if _big_near(base, arena):
+			if now > st.until:
+				st["since"] = now
 			if now > st.until:   # it was calm: the crew has filled the guns since
 				for i in st.shells:
 					st.shells[i] = minf(SHELLS, st.shells[i] + (now - st.until) / REFILL)
@@ -51,13 +55,35 @@ static func on(base: Node, arena: Node) -> bool:
 	return now <= st.until
 
 
+const LID_FALLS := 2.0            # s until the shutters lie (VaultLid.FALL and its bars)
+
+## Do the shutters lie over the vault, so that a shot bursts on them?
+static func lid_down(base: Node, arena: Node) -> bool:
+	return on(base, arena) and Defs.game_time() - lid_since(base) >= LID_FALLS
+
+
+## When they began to fall. A guest has no such note (only `told`): there they lie at once.
+static func lid_since(base: Node) -> float:
+	return float(base.get_meta("battle", {}).get("since", -LID_FALLS))
+
+
 static func _big_near(base: Node, arena: Node) -> bool:
-	for s in arena.ships.values():
-		if s.alive and s.team != base.team and str(s.design.get("class", "")) in Defs.WEAPONS[GUN].tracks \
+	return not big_near(base, arena).is_empty()
+
+
+## What a guest is told: the last byte of the base's charges (CombatShip.pack_interior).
+static func told(base: Node) -> bool:
+	return not base.charge_bytes.is_empty() and base.charge_bytes[-1] == 1
+
+
+## The enemies near that are big enough to shut the vault. A guest does not know what
+## the base's team sees.
+static func big_near(base: Node, arena: Node) -> Array:
+	var knows: bool = arena.multiplayer.is_server()
+	return arena.ships.values().filter(func(s: Node) -> bool:
+		return s.alive and s.team != base.team and str(s.design.get("class", "")) in Defs.WEAPONS[GUN].tracks \
 				and arena.same_space(base, s) and s.global_position.distance_to(base.global_position) <= reach() \
-				and arena.Bot.sees(base, s, arena):   # else its shutters gave a cloaked frigate away (vision, 29 Dec)
-			return true
-	return false
+				and (not knows or arena.Bot.sees(base, s, arena)))   # else its shutters gave a cloaked frigate away (vision, 29 Dec)
 
 
 ## A volley of part i leaves: how many charges until the next one.

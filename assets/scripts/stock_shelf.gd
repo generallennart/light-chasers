@@ -13,7 +13,7 @@ extends Node3D
 const RACK := Vector2(0.325, 0.60)     # m, one of the rack's trays: 4 wide, 2 deep
 const RACK_Y := 0.86
 const BIN := Vector2(0.62, 0.62)
-const BIN_Y := 0.98
+const BIN_Y := 0.70                     # the crate's floor; its rim is at 1.02
 const BIG := 1.45                      # a small thing may stand this much bigger than in the hands
 
 static var _baked := {}   # kind -> [mesh, AABB]
@@ -46,7 +46,7 @@ static func bins(spots: Array, paint: Color, glow: Color, squeeze: float) -> Sto
 		m.position = at
 		r.add_child(m)
 		r.frame.append(m)
-		r._trays.append([at + Vector3.UP * BIN_Y, BIN - Vector2(0.06, 0.06)])
+		r._trays.append([at + Vector3.UP * BIN_Y, BIN - Vector2(0.10, 0.10)])
 	return r
 
 

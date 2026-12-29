@@ -106,7 +106,7 @@ static func name_dist(on: CanvasItem, font: Font, at: Vector2, text: String, col
 	var b := found[-1].get_end()
 	var num := number_ink(col)
 	col = ink(col)
-	for run: Array in [[text.left(a), 0, col], [text.substr(a, b - a), a, num], [text.substr(b), b, col]]:
+	for run: Array in [[text.left(a), 0, col], [text.substr(a, b - a), a, num], [text.substr(b), b, Color(1, 1, 1, col.a) if text.ends_with(" MORE") else col]]:   # "· 1 MORE" belongs to the warning, not to the name (vision, 29 Dec)
 		if run[0] != "":
 			on.draw_string(font, at + Vector2(font.get_string_size(text.left(run[1]), HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x, 0), run[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, run[2])
 
@@ -215,6 +215,8 @@ static var side_notices: Array = []
 ## You sit in a ship that is in a fight: the top middle has its two fixed
 ## plates, NOW (INCOMING's place) and STANDS (TopPlates).
 static var fight_now := false
+static var fight_seen := false   # fight_now, or you are dead and the ship you wait for fights: names wait
+static var wait_ship: Node = null  # that ship: metres are counted from it
 static var walk_fight := false   # I walk in a ship that is in a fight
 static var suit_fight := false   # I float outside in my suit and the ship I left is in a fight
 ## Your ship is docked and nobody fights it.
@@ -313,6 +315,9 @@ const NPC_GLOW := Color("2ee8b0")   # bright mint glow (clarity, colourblind-che
 ## Render layer for things only the OUTSIDE window may see (your hull
 ## while you walk inside it). Main cameras leave it out then.
 const LAYER_OUTSIDE := 1 << 10
+## Render layer of the rooms you walk in: the OUTSIDE window leaves them out, they
+## are inside the closed hull there (and stuck out of it).
+const LAYER_ROOMS := 1 << 12
 ## Render layer only the main view draws (target cards leave it out): shot
 ## tracer ribbons, which the cards don't need since bolts streak there.
 const LAYER_FAR := 1 << 11
@@ -370,8 +375,8 @@ static var way_home := ""
 static var way_home_fx := ""
 ## The main goal's piece on screen (diamond or edge arrow + words), from
 ## galaxy_hud._waypoint. It has priority: CLEAR WAY steps off it.
-## The base whose vault holds the Core that the way mark names: the mark is the
-## base's label too, one place has one name (vision, 25 Dec).
+## The base whose vault holds the Core that the way mark names, or the ship that
+## carries it: the mark is its label too, one place has one name (vision, 25 Dec).
 static var core_base := 0
 static var core_base_frame := -10
 
@@ -562,8 +567,8 @@ static func dialog_open() -> bool:
 ## The part the pilot called for every gun (vision 23 Dec): one wording in the
 ## gun window, under the bracket and in the Tab plan. Never "AIMING AT": a
 ## gunner may aim elsewhere.
-static func target_part_words(type: String) -> String:
-	return "TARGET PART: " + part_name(type).to_upper()
+static func target_part_words(s: Node, part: int, arena: Node) -> String:
+	return "TARGET PART: " + VaultWords.part_name(s, part, arena)
 
 
 static func card_rect() -> Rect2:
@@ -621,6 +626,17 @@ static func extra_blocks() -> Array[Rect2]:
 	if Engine.get_process_frames() - _extra_frame <= 1:
 		return _extra
 	return []
+
+
+## The boxes under_hud() asks, as they stand now.
+static func under_hud_blocks() -> Array[Rect2]:
+	var out: Array[Rect2] = hud_blocks.duplicate()
+	var f := Engine.get_process_frames()
+	if f - _extra_frame <= 1:
+		out.append_array(_extra)
+	if f - _extra_prev_frame <= 2:
+		out.append_array(_extra_prev)
+	return out
 
 
 ## True if a label at r would sit under a HUD panel or another screen mark.
@@ -695,6 +711,7 @@ static func under_hud_row(r: Rect2, skip: Rect2) -> bool:
 ## Written by gun_sight each frame; the weapon bar reads it so it never says
 ## "CLICK TO FIRE" over an OUT OF ARC cross.
 static var gun_bears := true
+static var gun_why := "arc"   # and if not, why: "arc", "blocked", "slow"
 ## Where the gun sight's crosshair is drawn (labels keep off it).
 static var gun_sight_at := Vector2(-999, -999)
 ## The locked target's bracket on screen (markers.gd, each frame it draws).
@@ -796,11 +813,15 @@ static func _shift() -> int:
 	return dev_team_shift
 
 static func hull(team: int) -> Color:
+	if team == Finds.TEAM:
+		team = -1   # nobody's, no pirate
 	if team >= 4:
 		return NPC_HULL
 	return TEAM_HULL[posmod(team + _shift(), 4)] if team >= 0 else Color("6b7280")
 
 static func glow(team: int) -> Color:
+	if team == Finds.TEAM:
+		team = -1
 	if team == Sides.TRADER:
 		return TRADER_GLOW
 	if team >= 4:
@@ -837,9 +858,9 @@ static func _is_team(col: Color) -> bool:
 	return full.is_equal_approx(NPC_GLOW) or full.is_equal_approx(TRADER_GLOW) or TEAM_GLOW.any(func(c: Color) -> bool: return full.is_equal_approx(c))
 
 
-## A ship's colour: its team's, grey once that team is out and nobody flies it.
+## A ship's colour: its team's, grey where nobody owns it.
 static func ship_glow(s: Node) -> Color:
-	return glow(-1) if s.has_method("left_behind") and s.left_behind() else glow(s.team)
+	return glow(-1) if Sides.is_free(s) else glow(s.team)
 
 
 static var view := View.AUTO
@@ -878,6 +899,8 @@ static var me_ship: Node3D = null
 static func range_to(p: Vector3, cam: Node3D = null) -> float:
 	if me_ship != null and is_instance_valid(me_ship) and me_ship.is_inside_tree():
 		return me_ship.global_position.distance_to(p)
+	if wait_ship != null and is_instance_valid(wait_ship) and wait_ship.is_inside_tree():
+		return wait_ship.global_position.distance_to(p)
 	if cam != null and is_instance_valid(cam):
 		return cam.global_position.distance_to(p)
 	return 0.0
@@ -1152,6 +1175,8 @@ static func panel_env(world: World3D) -> Environment:
 ## What a locked ship is called before its name: a wreck is no target
 ## (vision 23 Dec). WRECK = can be taken, SCRAP = only its material.
 static func target_word(s: Node) -> String:
+	if Sides.is_free(s):
+		return "ABANDONED"
 	if s == null or s.get("_hulk") == null:
 		return "TARGET"
 	if FieldPost.is_post(s):

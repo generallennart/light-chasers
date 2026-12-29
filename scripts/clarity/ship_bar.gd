@@ -273,6 +273,8 @@ func _group_name(key: String, t: String) -> String:
 		# A shuttle's source is its CORE everywhere else on screen (foot
 		# line, arrows, tutorial): the row says the same word.
 		return preload("res://scripts/clarity/supply_bars.gd").source_name(_ship)
+	if key == "vault":
+		return VaultWords.part_name(_ship, _ship.types.find(t), arena)   # shut while a frigate raids
 	var n := Interior.part_name(Defs.family(t))
 	return {"THRUSTER": "THRUSTERS", "SHIELD GEN": "SHIELDS", "MISSILES": "MISSILES"}.get(n, n).trim_suffix(" DRONE BAY") + (" DRONE" if key in BAYS else "")
 
@@ -312,7 +314,7 @@ func _collect() -> void:
 			g.broken += 1
 		elif not foreign and ShipSystems.probed(s, i):
 			g["probes"] = int(g.get("probes", 0)) + 1
-		if not gone and frac > 0.0 and not s.is_online(i):
+		if not gone and frac > 0.0 and not ShipSystems.seen_online(s, i, int(controller.my().get("team", -1))):
 			g.off += 1
 			var why := _why_off(i) if not ShipSystems.mag_dead(s, i) else "OFF · " + MagField.CAUSE
 			if why in ["OFF", "HACKED"]:
@@ -674,7 +676,7 @@ func _draw_menu() -> void:
 	var c := _tipc
 	c.draw_rect(box, Color(0.02, 0.03, 0.06, 1.0))
 	c.draw_rect(box, PALE, false, 1.5)
-	c.draw_string(f, box.position + Vector2(8.0, 18.0 * k), "ITS JOB", HORIZONTAL_ALIGNMENT_LEFT, -1, int(12 * k), PALE)
+	c.draw_string(f, box.position + Vector2(8.0, 18.0 * k), "JOB", HORIZONTAL_ALIGNMENT_LEFT, -1, int(12 * k), PALE)
 	var m := get_local_mouse_position()
 	for i in jobs.size():
 		var r := Rect2(box.position + Vector2(6.0, 26.0 * k + i * (row.y + 4.0)), row)
@@ -690,13 +692,19 @@ func _draw_menu() -> void:
 	Clarity.add_block(_tip_rect)
 
 
-## A crewmate's mark: a square head over square shoulders. No player's sign has
-## a corner, so it never passes for one, in grey neither.
-func _square_head(r: Rect2, col: Color) -> void:
+## A crewmate's mark: a person with a soft cap, a round face, narrow shoulders
+## (G, 29 Dec: people, not to be taken for a drone). No player's sign has a cap.
+func _capped_head(r: Rect2, col: Color) -> void:
 	var k := r.size.y / 14.0
-	var o := r.position + Vector2(r.size.x * 0.5 - 6.0 * k, 0.0)
-	draw_rect(Rect2(o + Vector2(2.5, 0.5) * k, Vector2(7.0, 7.0) * k), col)
-	draw_rect(Rect2(o + Vector2(0.0, 9.0) * k, Vector2(12.0, 5.0) * k), col)
+	var o := r.position + Vector2(r.size.x * 0.5 - 7.0 * k, 0.0)
+	# On whole pixels of the screen: ten of them make this head, and half of one bends it.
+	var to := get_global_transform_with_canvas()
+	o = to.affine_inverse() * (to * o).round()
+	draw_circle(o + Vector2(7.0, 4.2) * k, 3.6 * k, col)
+	draw_rect(Rect2(o + Vector2(3.0, 2.6) * k, Vector2(9.6, 1.6) * k), col)   # the cap's peak, to one side
+	# A gap for the neck: without it the whole reads as an hourglass this small.
+	draw_colored_polygon(PackedVector2Array([o + Vector2(1.8, 14.0) * k, o + Vector2(1.8, 11.0) * k, o + Vector2(3.6, 9.2) * k,
+		o + Vector2(10.4, 9.2) * k, o + Vector2(12.2, 11.0) * k, o + Vector2(12.2, 14.0) * k]), col)
 
 
 ## The drone bays of one row: bodies on the racks, drones out, bays that can
@@ -762,7 +770,7 @@ func _note_fight(groups: Dictionary, foreign: bool) -> void:
 			groups[key]["shot"] = true
 		elif _loose_shot == "":
 			var dk := _deck_word(t)
-			_loose_shot = Interior.room_here(_ship, Interior.tile_center(t)) + (", " + dk.get_slice(" of", 0) if dk != "" else "")
+			_loose_shot = Interior.room_here(_ship, Interior.tile_center(t)) + (", " + dk if dk != "" else "")
 
 
 func _seat_room(seat: String) -> String:
@@ -1454,10 +1462,12 @@ func _foot_line() -> String:
 						elif rounds == "":
 							rounds = str(p[2])
 		var bar: Control = controller._volley_bar
-		if (batt or rounds == "") and bar != null and bar.is_visible_in_tree() and bar.head_now.begins_with("NO BATTERY: "):
+		if (batt or rounds == "") and bar != null and bar.is_visible_in_tree() and (bar.head_now.begins_with("NO BATTERY: ") or bar.head_now.begins_with("CUT OFF")):
 			pass   # said once, over the guns (vision, 25 Dec)
 		elif (batt or rounds == "") and _friend_fetches() != "":
 			out.append(_friend_fetches())   # a pilot without guns has no such line over them
+		elif (batt or rounds == "") and (NearEnd.no_battery_way(_ship, str(controller.my().get("seat", ""))) or Clarity.walking and not WayRound.cut(_ship, ShipInterior.tile_of(controller._walk_pos)).is_empty()):
+			out.append("No way to the %s from this room" % SupplyBars.source_name(_ship))
 		elif batt or rounds == "":
 			# No order to fetch what is not there (vision, 24 Dec).
 			out.append("Fetch a battery at the %s%s" % [SupplyBars.source_name(_ship), ("  (%d ready)" % int(ready)) if ready != null else ""] if ready == null or float(ready) >= 1.0
@@ -1640,7 +1650,7 @@ func _draw() -> void:
 	if sys_y >= 0.0:
 		if foreign:
 			# Not yours: said at once, in the enemy's colour.
-			_txt(Vector2(PAD, sys_y - 4.0), ("ENEMY " if _ship.design.get("base", false) else "ENEMY SHIP  ") + _ship.design.name.to_upper(), 11, Clarity.glow(_ship.team))
+			_txt(Vector2(PAD, sys_y - 4.0), ("ABANDONED SHIP  " if Sides.is_free(_ship) else "ENEMY " if _ship.design.get("base", false) else "ENEMY SHIP  ") + _ship.design.name.to_upper(), 11, Clarity.ship_glow(_ship))
 		else:
 			_head(PAD, sys_y, _ship.design.name.to_upper(), Color(1, 1, 1, 0.8))
 		if _ship.oxygen < 99.5 and not foreign:
@@ -1828,7 +1838,7 @@ func _draw_bodies(x: float, y: float, b: Dictionary, flies := false) -> float:
 	return x - 11.0 * BayDrones.BODIES
 
 
-## A drone, drawn for 8 x 9 px: square head with one round eye, two legs; one
+## A drone, drawn for 8 x 9 px: a box with one round eye, on two wheels; one
 ## that flies outside has two swept wings instead.
 func _body(r: Rect2, col := OK, flies := false) -> void:
 	var k := r.size.x / 8.0
@@ -1841,8 +1851,9 @@ func _body(r: Rect2, col := OK, flies := false) -> void:
 		return
 	draw_rect(Rect2(r.position, Vector2(8.0, 6.0) * k), col)
 	draw_circle(r.position + Vector2(4.0, 3.0) * k, 1.5 * k, Color(0.05, 0.07, 0.11))
-	draw_line(r.position + Vector2(2.2, 6.0) * k, r.position + Vector2(0.6, 9.0) * k, col, 1.5 * k)
-	draw_line(r.position + Vector2(5.8, 6.0) * k, r.position + Vector2(7.4, 9.0) * k, col, 1.5 * k)
+	# Wheels, never legs: only a person stands on two feet (vision, 29 Dec).
+	draw_circle(r.position + Vector2(1.8, 7.9) * k, 1.4 * k, col)
+	draw_circle(r.position + Vector2(6.2, 7.9) * k, 1.4 * k, col)
 
 
 func _draw_mini(r: Rect2, g: Dictionary, hot: bool) -> void:
@@ -1864,6 +1875,8 @@ func _draw_mini(r: Rect2, g: Dictionary, hot: bool) -> void:
 	if hot:
 		draw_rect(r.grow(2.0), PALE, false, 2.0)
 	_icon(g.icon, Rect2(r.position + Vector2(5.5, 3.0), Vector2(20, 20)), col)
+	if str(g.name).ends_with(" · SHUT"):
+		VaultWords.bars(self, Rect2(r.position + Vector2(5.5, 3.0), Vector2(20, 20)))
 	if g.has("shot"):
 		RoomAlarm.burst(self, r.position + Vector2(23.0, 9.0), 6.0)
 	var br := Rect2(r.position.x + 4.0, r.end.y - 6.0, r.size.x - 8.0, 3.0)
@@ -1928,7 +1941,7 @@ func _draw_sys(r: Rect2, g: Dictionary, hot: bool, pulse: float, foreign := fals
 		draw_rect(r, PALE, false, 1.5)
 	else:
 		draw_rect(r, Color(1, 1, 1, 0.22), false, 1.0)
-	var ending := NearEnd.of(_ship)
+	var ending := NearEnd.shown(_ship)
 	var ends: bool = int(ending.get("part", -1)) in g.parts
 	if ends:   # the row that ends the ship stands out from every other trouble
 		draw_rect(r.grow(1.5), Color(NearEnd.colour(ending), 0.8 + 0.2 * pulse), false, 4.0)
@@ -1952,6 +1965,8 @@ func _draw_sys(r: Rect2, g: Dictionary, hot: bool, pulse: float, foreign := fals
 		_icon(badge, Rect2(bc - Vector2(8, 8), Vector2(16, 16)), Color.WHITE)
 	else:
 		_icon(g.icon, ir, col)
+		if str(g.name).ends_with(" · SHUT"):
+			VaultWords.bars(self, ir)
 		if all_off:
 			# Switched off: hatched, like the ship card.
 			for o in [5.0, 11.0, 17.0]:
@@ -2184,7 +2199,7 @@ func _draw_crew(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
 	if e.foe:   # whose it is, a person or a bot: the word tells them apart (vision)
 		TeamSign.draw(self, br.get_center(), TeamSign.LEAST / _scale, int(arena.crew.get(e.peer, {}).get("team", -1)))
 	elif mate:
-		_square_head(Rect2(br.position + Vector2(6.0, 3.0), Vector2(14.0, 14.0)), Color(1, 1, 1, 0.5) if gone else Color.WHITE)
+		_capped_head(Rect2(br.position + Vector2(6.0, 3.0), Vector2(14.0, 14.0)), Color(1, 1, 1, 0.5) if gone else Color.WHITE)
 	else:
 		draw_string(f, br.position + Vector2((26.0 - tw) * 0.5, 14.0), tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color.BLACK if e.you else Color.WHITE)
 	# Health under the badge: the clarity ramp with a dark edge.
@@ -2249,7 +2264,7 @@ func _draw_crew(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
 		if f.get_string_size(low, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x > tw2:
 			low = "on foot"
 	if e.get("way", "") != "":
-		low = e.way
+		low = str(e.way).replace("COMMAND DECK", "COMMAND")   # as on the small chip: whole, never cut
 		lc = Color.WHITE
 	if mate:
 		low = e.does
@@ -2261,7 +2276,10 @@ func _draw_crew(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
 			low = off
 		lc = Color.WHITE
 	chip_low[e.peer] = low
-	_txt(Vector2(tx, r.position.y + 30.0), _fit(low, 11, tw2), 11, lc)
+	var fits := _fit(low, 11, tw2)
+	if fits != low:
+		low_cut[low] = fits
+	_txt(Vector2(tx, r.position.y + 30.0), fits, 11, lc)
 	if e.get("stuck", false):
 		_cross(Vector2(tx + f.get_string_size(low, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 12.0, r.position.y + 26.0), 3.5)
 
@@ -2269,6 +2287,7 @@ func _draw_crew(r: Rect2, e: Dictionary, hot: bool, pulse: float) -> void:
 ## What this person is good at: the best alone, left of `end`; returns where
 ## the words must stop. On Tab all three, from `end` on (SkillSigns).
 var chip_low := {}       # guard: peer -> the second line
+var low_cut := {}        # guard: second lines that did not fit -> as cut
 var names_drawn := {}    # guard: peer -> the name as cut
 var skills_drawn := {}   # guard: peer -> [[what, level], ...]
 
@@ -2386,7 +2405,7 @@ func _deck_word(t) -> String:
 	var r := Interior.deck_range(_ship)
 	if r.y <= r.x:
 		return ""
-	return "DECK %d of %d" % [t.y - r.x + 1, r.y - r.x + 1]
+	return DesignLib.deck_name(t.y)
 
 
 ## What is empty, by name (vision r12: "EMPTY must say what is empty"):
@@ -2474,6 +2493,27 @@ static func brain_behind(s: Node, i: int) -> bool:
 	return false
 
 
+## An enemy's system, for a boarder: its state and no more. Nothing to mend here (the
+## plate said "BROKEN: go there, hold R"), and nothing of who is at it (vision, 29 Dec).
+func _theirs(g: Dictionary, n: int) -> Array:
+	var out := []
+	var of := func(k: int, word: String) -> String: return "%d of %d %s" % [k, n, word] if n > 1 else word
+	if g.fires > 0:
+		out.append(["FIRE", BAD.lightened(0.3)])
+	if g.breaches > 0:
+		out.append(["HULL BREACH", WARN])
+	if g.gone > 0:
+		out.append([of.call(g.gone, "LOST"), Color(1, 1, 1, 0.85)])
+	if g.broken > 0:
+		out.append([of.call(g.broken, "BROKEN"), Color(1, 1, 1, 0.85)])
+	if g.off > 0 and g.off_s > 0:
+		out.append(["%s for %d s" % [of.call(g.zap, "OFF"), g.off_s], Color(1, 1, 1, 0.85)])
+	if out.is_empty() and not g.pips.is_empty():
+		var worst: float = g.pips.min()
+		out.append(["Working" if worst >= 0.6 else "Damaged, still working (%d %%)" % roundi(worst * 100), Color(1, 1, 1, 0.85)])
+	return out
+
+
 func _sys_lines(g: Dictionary) -> Array:
 	var out := []   # [text, colour]
 	var n: int = g.parts.size()
@@ -2490,6 +2530,9 @@ func _sys_lines(g: Dictionary) -> Array:
 				same = false
 		if dk != "":
 			out.append([dk if same else "on several decks", Color(1, 1, 1, 0.8)])
+	if _ship.team != int(controller.my().get("team", -1)) and _ship.team != Finds.TEAM and _ship.wreck < 0.0:
+		out.append_array(_theirs(g, n))
+		return out
 	if g.has("seat"):
 		if g.you:
 			out.append(["You are at this station", PALE])
@@ -2675,7 +2718,7 @@ func _drone_lines(d: Dictionary) -> Array:
 	elif DRONE_JOB.has(d.job):
 		out.append([{"fire": "Puts out a fire", "breach": "Seals a hull breach", "mend": "Repairs a part", "aim": "Takes aim at a boarder", "shoot": "Shoots at a boarder"}[d.job], PALE])
 	else:
-		out.append(["Mends on its own: fire, then breaches, then parts" if d.kind == "mend" else "Walks to boarders on its own and shoots them", Color(1, 1, 1, 0.85)])
+		out.append(["Mends on its own: fire, then breaches, then parts" if d.kind == "mend" else "Rolls to boarders on its own and shoots them", Color(1, 1, 1, 0.85)])
 	out.append(["Health %d %%" % roundi(d.hp * 100.0), OK if d.hp >= 0.6 else (Clarity.WORN if d.hp >= 0.4 else BAD.lightened(0.3))])
 	return out
 
@@ -2690,14 +2733,14 @@ func _crew_lines(e: Dictionary) -> Array:
 	var out := []
 	if e.has("mate"):
 		if e.get("dead", false):
-			return [["Dead: a working medbay brings it back after the fight", Color(1, 1, 1, 0.85)]]
+			return [["Dead: a working medbay brings them back after the fight", Color(1, 1, 1, 0.85)]]
 		if e.where != "":
 			out.append(["In the %s%s" % [e.where, "  " + _deck_word(e.tile)], Color(1, 1, 1, 0.85)])
 		if e.seat == "" and e.told != CrewDrones.CARRY and CrewDrones.line(arena, _ship) != "" and e.does == _seat_room(e.told):
 			out.append([_sentence(CrewDrones.line(arena, _ship)), PALE])
 		out.append(["Health %d %%" % roundi(e.hp * 100), OK if e.hp >= 0.6 else WARN])
 		out.append([CrewDrones.CARD, Color(1, 1, 1, 0.85)])
-		out.append(["CLICK gives it another job", WARN])
+		out.append(["CLICK gives them another job", WARN])
 		return out
 	var where: String = e.where if e.where != "" else "somewhere aboard"
 	if e.foe and e.tile == null:

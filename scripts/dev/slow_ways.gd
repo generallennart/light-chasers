@@ -27,6 +27,7 @@ func _run() -> void:
 			seeds = int(a.get_slice("=", 1))
 	var sums := [0, 0, 0, 0]
 	var slowest := 0.0
+	var early := [0, 0, 0.0]   # arrows from the start of the cruise, those to a slower way, seconds saved
 	for t in Gen.TYPES:
 		if (only != "" and not t in only.split(",")) or t == "tangle":
 			continue
@@ -63,6 +64,19 @@ func _run() -> void:
 						lines += 1
 						var straight := fly(g, s, [a, b])
 						var way := fly(g, s, [a] + Gen.clear_way(s, a, b, free) + [b])
+						# The arrow from the start of the cruise (29 Dec): never to a slower way.
+						while not ClearWay.build(g, int(s.id), s, g.phenomena.clock(), 1000.0):
+							pass
+						var ahead := ClearWay._first_held(g, int(s.id), s, a, b)
+						if ahead != "":
+							var way0 := ClearWay.way(g, int(s.id), s, a, b, g.phenomena.clock())
+							if way0.size() > 2 and ClearWay.leads(g, int(s.id), s, way0, ahead):
+								var shown := fly(g, s, way0)
+								early[0] += 1
+								early[2] += straight.t - shown.t
+								if shown.t > straight.t + 5.0:
+									early[1] += 1
+									print("  EARLY WRONG %s seed %d %s gate %d to %s: straight %.0f s, arrow %.0f s, ahead %s, held %s" % [t, sd, s.name, j, k, straight.t, shown.t, ahead, shown.why])
 						# Lost where no arrow comes: held there, and round is quicker.
 						if straight.has("held_at"):
 							# Where the arrow would come up: is what it says true?
@@ -98,9 +112,10 @@ func _run() -> void:
 			print("  ", l)
 		print("ARROW %s: held in a nebula on %d lines, arrow on %d, leads wrong on %d, wrongly says no way on %d" % [t, nebulae, arrows, wrong, silent])
 		print("SLOW %s: %d of %d lines %s%s" % [t, bad, lines, held.keys(), " | " + str(worst.said) if bad > 0 else ""])
+	print("SLOW EARLY: %d arrows from the start, %d to a slower way, %.0f s saved each" % [early[0], early[1], early[2] / maxi(early[0], 1)])
 	print("SLOW looking takes %.1f ms at most" % slowest)
 	print("SLOW DONE: %d held, %d arrows, %d wrong, %d wrongly silent" % sums)
-	get_tree().quit(0 if sums[2] == 0 else 1)   # (never led to a slower way; silent ones are for later)
+	get_tree().quit(0 if sums[2] == 0 and early[1] == 0 else 1)   # (never led to a slower way; silent ones are for later)
 
 
 func fly(g: Node, s: Dictionary, pts: Array, v0 := 0.0) -> Dictionary:

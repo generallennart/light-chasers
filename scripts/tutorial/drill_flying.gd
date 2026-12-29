@@ -224,11 +224,13 @@ func _until_fires(on: bool) -> void:
 			return false
 		return not on or sin(Defs.game_time() * TAU * 0.9) > 0.7, 24.0)
 	if on:
+		ctl()._incoming.modulate.a = 0.0   # its plate reaches over the ship's corner
 		Engine.time_scale = 0.02   # the shots must still be in the air when the still is taken
 
 
 func _shooter_box() -> Array:
-	return screen_box(_mark("shooter"), 260.0, 250.0).box   # FIRING AT YOU stands over the corners
+	var c: Array = screen_box(_mark("shooter"), 290.0, 184.0).box
+	return [int(c[0]) + 65, int(c[1]) + 12, int(c[2]) + 65, int(c[3]) + 12]   # with TARGET below and FIRING AT YOU on the right
 
 
 ## THE PAUSE (G: an NPC is "leagues worse than a player"; NpcHands): a pirate
@@ -394,7 +396,7 @@ func _steps_all() -> Array:
 			"solve": func(): await until(func(): return ship_of("shooter") != null, 10.0); await _lock_solve("shooter"); await until(func(): return tut._t_step > 14.0, 30.0)},
 		{"id": "fired", "sheet_only": true, "text": "", "sheet": 0.5, "sheet_hide": ["aim"], "sheet_keep": ["window"],
 			"sheet_moment": func(): await _until_fires(true),
-			"sheet_post": func(): Engine.time_scale = 1.0,
+			"sheet_post": func(): Engine.time_scale = 1.0; ctl()._incoming.modulate.a = 1.0,
 			"sheet_out": func(): return [{"to": "flying/lock", "box": _shooter_box(), "pair": ["locked", _calm_box], "captions": ["locked on", "it fires at you"], "caption_size": 20}],
 			"check": func(): return tut._t_step > 26.0,
 			"solve": func(): await until(func(): return tut._t_step > 26.0, 40.0), "limit": 60.0},
