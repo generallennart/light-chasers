@@ -303,6 +303,7 @@ var charge_hold := 0.0                  # synced: seconds the pilot has held K o
 var velocity := Vector3.ZERO
 var ang_velocity := Vector3.ZERO  # local: x pitch, y yaw, z roll
 var _last_volley: Dictionary = {}   # seat -> volley counter already fired
+static var _clicks: Dictionary = {}   # peer -> their volley counter as last seen, in whatever ship and seat
 var seat_part := {}                 # seat -> [part, target ship, frame]: what a bot there aims at (BotAim)
 var _queued: Array = []             # [delay, module, dir, pilot scatter] shots of a burst still to fire
 var radius := 4.0
@@ -1550,14 +1551,24 @@ func simulate(delta: float, arena: Node) -> void:
 	var spread := helm_scatter()
 	# Seats that clicked since last tick fire every charged weapon they own.
 	var volley_seats := []
+	var hands := {}
+	if arena.get("crew") != null:
+		for peer in arena.crew:
+			if arena.crew[peer].get("ship", 0) == ship_id:
+				hands[arena.crew[peer].get("seat", "")] = peer
 	for seat in seats():
 		var inp: Dictionary = inputs.get(seat, {})
-		var v: int = inp.get("volley", 0)
-		if ShipSystems.stunned(self, seat):
-			continue   # the click waits until the stun wears off
-		if v != _last_volley.get(seat, 0):
-			_last_volley[seat] = v
+		if not inp.has("volley") or ShipSystems.stunned(self, seat):
+			continue   # nobody clicks here; or the click waits until the stun wears off
+		var v: int = inp.volley
+		var hand: int = hands.get(seat, 0)   # 0 = a bot
+		# Who sits down brings the count of their last seat along: that is no click.
+		if v != (_last_volley.get(seat, 0) if hand == 0 else _clicks.get(hand, 0)):
 			volley_seats.append(seat)
+		if hand == 0:
+			_last_volley[seat] = v
+		else:
+			_clicks[hand] = v
 	volley_seats = Cloak.hold_fire(self, volley_seats, arena)
 	if charges.size() != types.size():
 		charges.resize(types.size())
