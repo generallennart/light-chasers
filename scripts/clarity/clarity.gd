@@ -202,6 +202,17 @@ static var side_notices: Array = []
 ## You sit in a ship that is in a fight: the top middle has its two fixed
 ## plates, NOW (INCOMING's place) and STANDS (TopPlates).
 static var fight_now := false
+## Your ship is docked and nobody fights it.
+static var docked_now := false
+## Names of worlds and dangers wait for TAB: in a fight, docked, and at a seat that
+## does not steer, unless one could hurt the ship soon (vision, 29 Dec).
+static var names_wait := false
+## Where small news stands in peace, also while there is none: names in space keep
+## off it, so that none jumps when a line comes (vision, 29 Dec).
+static var news_home := Rect2()
+static var news_home_frame := -10
+static func news_now() -> Rect2:
+	return news_home if Engine.get_process_frames() - news_home_frame <= 1 else Rect2()
 ## What stands at STANDS this frame: the place's name goes to its right end.
 static var stands_rect := Rect2()
 static var stands_frame := -10

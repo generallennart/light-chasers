@@ -1341,6 +1341,7 @@ func _draw() -> void:
 		_draw_kit_line(kit)
 	if not map_open and not _panel.visible and docked != null and me.get("seat", "") == "helm":
 		_draw_rock_name(docked)
+	calm_dock = false
 	if not full:
 		Clarity.top_reserved = 0.0
 		_draw_jobs_and_notices(snap, team)
@@ -1359,6 +1360,15 @@ func _draw() -> void:
 			waits = ""
 		mine_e = []
 		rows = 1
+	# In peace two lines at the dock, the rest when it matters (vision, 29 Dec: six
+	# lines from the first second, and none of them asked for anything).
+	calm_dock = not (brief or Clarity.informed or map_open or _panel.visible or econ().arena.controller.in_lesson())
+	if calm_dock:
+		_draw_calm({"x": x, "me": me, "ref": ref, "raw": raw, "waits": waits, "lost": snap.get("lost_income", {}).has(team),
+			"full": sq_used >= int(cap), "fill": "%d of %d full" % [sq_used, int(cap)], "scrip": float(snap.get("merchants", {}).get("scrip", {}).get(team, 0.0)),
+			"e": mine_e, "ship": docked, "armed": armed, "shop": shop, "docked": is_docked, "made": made, "war": war, "war_card": war_card})
+		_draw_jobs_and_notices(snap, team)
+		return
 	# Under fire what comes in at home is no news: one row less, so the clock's
 	# row keeps clear of INCOMING (shape guard).
 	if Clarity.incoming_now.has_area():
@@ -1489,6 +1499,81 @@ func _draw() -> void:
 
 
 var inks_now := {}   # guard: line -> it is amber
+var calm_dock := false     # the plate is down to what matters now
+var calm_said: PackedStringArray = []   # guard: what stands on its second line and below
+
+
+## The store plate at a dock in peace: store and Scrip, below it the way into the
+## yard, and to the right of that only what is not as it should be: rounds down to
+## half, a tank that is not full, ore aboard. Nothing below moves when one comes.
+func _draw_calm(d: Dictionary) -> void:
+	calm_said = []
+	var x: float = d.x
+	var e: Array = d.e
+	# On foot aboard a ship the rooms are what matters: it waits for Tab.
+	if d.ship != null and str(d.me.get("seat", "")) == "" and not d.lost:
+		Clarity.top_reserved = 0.0
+		return
+	var below := []   # rows of their own: seldom, and each wants something done
+	if d.waits != "":
+		below.append([d.waits, {}, d.lost])
+	inks_now["waits"] = d.lost
+	if d.docked and e.size() > 13:
+		var bill: Array = Economy.load_words(e[13])
+		if not bill.is_empty() and bill[2]:
+			below.append(bill)
+	for l: String in d.made:
+		below.append([l, {}, false])
+	below.append_array(d.war)
+	var rows: int = (2 if d.docked or d.shop else 1) + below.size()
+	var plate := Rect2(x - 12, 4, STORE_W, 8 + rows * 19)
+	draw_rect(plate, Color(0.03, 0.04, 0.07, 0.7))
+	Clarity.add_block(plate)
+	Clarity.store_plate = Rect2(global_position + plate.position, plate.size)
+	Clarity.store_frame = Engine.get_process_frames()
+	Clarity.top_reserved = 12.0 + rows * 19.0
+	var y := 20.0
+	var xe := _row(x, y, "TEAM STORE", d.ref, d.raw)
+	if econ().arena.get("galaxy") != null:
+		_scrip_icon(Vector2(xe + 6, y - 5), 12)
+		xe += 30.0 + _text(Vector2(xe + 16, y), scrip_text(d.scrip, false), TEXT, 14)
+	if d.full:
+		_text(Vector2(xe, y), d.fill, WARN if d.lost else DIM, 13)
+		calm_said.append(d.fill)
+	shop_shown = d.shop
+	if d.docked or d.shop:
+		y += 19
+		var way: String = "[Y] trade" if d.shop else "[Y] %s" % ("add to this post" if _post.post() != null else "shipyard")
+		_caps(Vector2(x, y), way, DIM, 13)
+		calm_said.append(way)
+		var xs := x + 120.0 if not way.ends_with("post") else x + 160.0
+		var s: Node = d.ship
+		if not e.is_empty() and s != null:
+			if d.armed and e[6] > 0 and e[5] * 2 <= e[6]:
+				var t := "AMMO %d/%d" % [e[5], e[6]]
+				xs += _text(Vector2(xs, y), t, WARN if e[5] == 0 else TEXT, 13) + 14
+				calm_said.append(t)
+			if econ().arena.get("galaxy") != null and e.size() > 9 and e[9] < EconDefs.START_JUMPS and not _slow_jump(s):
+				var jumps := Economy.fuel_jumps(e[9], e[3], Galaxy.jump_volatiles(s))
+				var gate: bool = jumps <= 0 and _at_gate(s)
+				var t := "JUMP FUEL: %s" % ("none" if jumps <= 0 else "%d jump%s" % [jumps, "" if jumps == 1 else "s"])
+				xs += _text(Vector2(xs, y), t, WARN if gate else TEXT, 13) + 14
+				inks_now["fuel"] = gate
+				calm_said.append(t)
+			var cargo := float(e[0]) + float(e[1]) + float(e[2]) + float(e[3])
+			if cargo >= 1.0 and e[4] > 0 and Storage.current != null:
+				var rooms := hold_rooms(Storage.current.squares(s, Storage.current.view(s.ship_id)))
+				_hold(Vector2(xs, y - 12), rooms)
+				calm_said.append("CARGO")
+	for l: Array in below:
+		y += 19
+		var xw := x + _caps(Vector2(x, y), l[0], WARN if l[2] else (TEXT if not l[1].is_empty() else DIM), 13) + 12
+		for m in l[1]:
+			_icon(Vector2(xw, y - 5), m, 10.0)
+			xw += 9 + _text(Vector2(xw + 9, y), "%d" % roundi(l[1][m]), TEXT, 13) + 12
+		calm_said.append(l[0])
+	if not d.war_card.is_empty():
+		_caps(Vector2(x + 330.0, y), "[HOLD TAB] about it", DIM, 13)
 
 
 ## Near enough to a gate to jump there next: now the missing fuel costs a minute.

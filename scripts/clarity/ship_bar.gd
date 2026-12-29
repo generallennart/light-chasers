@@ -906,11 +906,13 @@ func _trouble_word(g: Dictionary) -> String:
 		return _empty_word(g)
 	if float(g.get("air", 100.0)) < 30.0:
 		return "LOW AIR"
-	if g.off > 0 and g.off == n - g.broken - g.gone:
+	if g.why == "NO PILOT" and g.zap == 0 and Clarity.docked_now:
+		pass   # nobody has to fly at a dock (vision, 29 Dec)
+	elif g.off > 0 and g.off == n - g.broken - g.gone:
 		return g.why
 	if g.zap > 0:
 		return g.why   # one of several: the row adds how many
-	if g.off > 0 and g.why in ["TOO FEW CREW", "NO PILOT"]:
+	if g.off > 0 and (g.why == "TOO FEW CREW" or g.why == "NO PILOT" and not Clarity.docked_now):
 		return g.why   # some of them: the row says how many
 	if int(g.get("probes", 0)) > 0:
 		return "PROBE"   # it works now, and goes off again until somebody tears it off
@@ -961,6 +963,8 @@ func _note_empty(groups: Dictionary) -> void:
 		if g.by == "" and _ship.control_guns and not room.is_empty() and str(room.by) != "" and not linked.is_empty():
 			g.by = room.by
 			g["linked"] = linked.size()
+			if room.you:
+				g["yours"] = true   # you fire it from the control room: YOU, never your own initials
 			# Only those that are on (QA, 25 Dec: "runs 2 guns", and both were off).
 			var on: int = linked.filter(func(i): return _ship.is_online(i)).size()
 			runs += on
@@ -1056,7 +1060,7 @@ func _is_core(g: Dictionary) -> bool:
 
 
 func _row_tag(g: Dictionary) -> String:
-	if g.you:
+	if g.you or g.has("yours"):
 		return "YOU"
 	if g.parts.size() > 0 and g.gone == g.parts.size():
 		return ""   # a lost station has nobody at it (its bot chip says NO STATION)
@@ -2464,7 +2468,8 @@ func _sys_lines(g: Dictionary) -> Array:
 			for l: Array in HelmLines.lines(arena, _ship, false):
 				out.append([l[0], WARN if l[1] else PALE])
 		elif g.has("linked"):
-			out.append(["%s fires %s from the control room" % [g.by, "it" if g.linked == n else "%d of %d" % [g.linked, n]], Color(1, 1, 1, 0.8)])
+			var which: String = "it" if g.linked == n else "%d of %d" % [g.linked, n]
+			out.append([("You fire %s from the control room" % which) if g.has("yours") else "%s fires %s from the control room" % [g.by, which], Color(1, 1, 1, 0.8)])
 		elif g.has("fold"):
 			out.append([Keybinds.fmt("NO ONE at %d gun stations: walk to one, {man} to man it") % g.fold.size(), WARN])
 		elif g.key == "control" and g.by == "" and not g.get("gunroom", true):

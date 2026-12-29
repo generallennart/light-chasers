@@ -803,6 +803,10 @@ func _ready() -> void:
 		var hg: Node = load("res://scripts/dev/hints_guard.gd").new()
 		hg.arena = self
 		add_child(hg)
+	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--first-minute")):
+		var fm: Node = load("res://scripts/dev/first_minute.gd").new()
+		fm.arena = self
+		add_child(fm)
 	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--room-guard")):
 		var rg: Node = load("res://scripts/dev/room_guard.gd").new()
 		rg.arena = self
