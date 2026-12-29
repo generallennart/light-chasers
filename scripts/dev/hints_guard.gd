@@ -95,7 +95,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _tips_wait, _news_soft, _drive_ring, _goal_fight, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _base_sees, _dead_base, _no_command, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _near_far, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _no_cockpit, _seat_pays, _every_page, _hit_marks, _blocked, _line_gap, _tractor_jump, _empty_seats, _news_bright, _gate_named, _names_wait, _fog_lifts, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _end_orders, _deep_scan, _seat_gone, _dead_waits, _shot_off, _fires_at_us, _fires_at_helm, _who_holds, _gas_flash, _unheard, _not_yours, _core_and_seat, _door_drone, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dock_words, _mast, _own_marks, _friend_before, _mate_lost, _called_away, _told_grey, _arc_words, _news_still, _dense_tile, _deck_names, _deck_way, _finds, _vault_shuts, _greets, _jump_words, _dies, _let_go, _deck_falls, _yard_lifts]:
+	for part: Callable in [_goal, _tips_wait, _news_soft, _drive_ring, _goal_fight, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _base_sees, _dead_base, _no_command, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _near_far, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _no_cockpit, _seat_pays, _every_page, _hit_marks, _blocked, _line_gap, _tractor_jump, _empty_seats, _news_bright, _gate_named, _gate_foe, _names_wait, _fog_lifts, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _end_orders, _deep_scan, _seat_gone, _dead_waits, _shot_off, _fires_at_us, _fires_at_helm, _who_holds, _gas_flash, _unheard, _not_yours, _core_and_seat, _door_drone, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dock_words, _mast, _own_marks, _friend_before, _mate_lost, _called_away, _told_grey, _arc_words, _news_still, _dense_tile, _deck_names, _deck_way, _finds, _vault_shuts, _greets, _jump_words, _dies, _let_go, _deck_falls, _yard_lifts]:
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -2788,6 +2788,55 @@ func _gate_named() -> String:
 			out = "the gate to %s, 15 km ahead, has no name: %s" % [g.system(link).name, names]
 	_hold = Callable()
 	return out if seen > 0 else "no gate here"
+
+
+## A ship that comes into sight beside a gate: its name and the gate's never lie on
+## each other, from the first frame on (vision, 29 Dec: a lesson's picture).
+func _gate_foe() -> String:
+	var g: Node = arena.galaxy
+	var sys: int = g.ship_system(_me)
+	var gate: Vector3 = g.jump_point(sys, g.system(sys).links[0])
+	var base: Node = arena.economy.team_bases(int(_me.team))[0]
+	var way: Vector3 = (gate - base.global_position).normalized()
+	var at: Vector3 = gate - way * 15000.0
+	var look := Transform3D(Basis.looking_at(way, Vector3.UP), at)
+	var foe: Node = await _foe("Ranger", at - way * 2000.0)
+	foe.set_meta("tutorial_safe", true)
+	var spot := [at - way * 9000.0]
+	_hold = func() -> void:
+		_me.velocity = Vector3.ZERO
+		_me.global_transform = look
+		foe.velocity = Vector3.ZERO
+		foe.global_position = spot[0]
+	_ctl._set_heading_from(_me)
+	await _wait(2.5)
+	var out := ""
+	var met := 0
+	for off: Vector2 in [Vector2(0, 0), Vector2(-0.05, 0.02), Vector2(-0.1, 0), Vector2(-0.15, 0.03), Vector2(0.05, 0.05), Vector2(0.1, 0), Vector2(0, 0.08), Vector2(0, -0.05), Vector2(-0.05, -0.05), Vector2(0.15, 0.05)]:
+		spot[0] = at - way * 60000.0
+		await _wait(1.2)
+		spot[0] = at + look.basis * (Vector3(off.x, off.y, -1.0) * 900.0)
+		var on := []
+		for k in 50:
+			await RenderingServer.frame_post_draw
+			var his: Array = _ctl._split.names_said.get(foe.ship_id, [])
+			if his.is_empty() or Engine.get_process_frames() - int(his[2]) > 1:
+				continue
+			met += 1
+			for it: Array in g._flat_labels:
+				if str(it[0]).begins_with("JUMP > "):
+					var w: float = ThemeDB.fallback_font.get_string_size(it[0], HORIZONTAL_ALIGNMENT_LEFT, -1, it[3]).x
+					var box := Rect2(it[1] + Vector2(-w * 0.5 - 6.0, -it[3] * 0.6), Vector2(w + 12.0, it[3] * 1.3))
+					if box.intersects(his[1]):
+						if on.is_empty():
+							await _snap("gate_foe_%d_%d" % [off.x * 100, off.y * 100])
+						on.append([k, box, his[1]])
+		print("[hints] a ship beside a gate, %s aside: the two names lie on each other in %d frames %s" % [off, on.size(), on.slice(0, 2)])
+		if out == "" and not on.is_empty():
+			out = "a ship %s beside a gate: its name lies on the gate's in %d frames, first %s" % [off, on.size(), on[0]]
+	foe.queue_free()
+	_hold = Callable()
+	return out if out != "" or met > 200 else "the ship's name stood in %d frames only: nothing tested" % met
 
 
 ## In a fight the name of a world that cannot hurt you soon waits for TAB, a near one

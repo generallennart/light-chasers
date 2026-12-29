@@ -1426,6 +1426,12 @@ func _mark_label(font: Font, p: Vector2, r: float, text: String, col: Color, siz
 		aim = Rect2(aim.position - global_position, aim.size).grow(-4.0)
 		var under := func(at: Vector2) -> bool: return aim.intersects(Rect2(at + Vector2(-4, -size - 1), Vector2(w + 8, size + 7)))
 		tries = tries.filter(func(at: Vector2) -> bool: return not under.call(at)) + tries.filter(under)
+	# Nor on a gate's name that stands there already: the gate steps aside only a frame
+	# later, and for that frame they lay on each other (vision, 29 Dec).
+	var gates := Clarity.gates_now()
+	if not gates.is_empty():
+		var meets := func(at: Vector2) -> bool: return gates.any(func(b: Rect2) -> bool: return b.grow(8.0).intersects(Rect2(at + Vector2(-4, -size - 7), Vector2(w + 8, size + 13))))
+		tries = tries.filter(func(at: Vector2) -> bool: return not meets.call(at)) + tries.filter(meets)
 	for at in tries:
 		var plate := Rect2(at + Vector2(-4, -size - 1), Vector2(w + 8, size + 7))
 		if tm > 0.0:

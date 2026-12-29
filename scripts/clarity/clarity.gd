@@ -436,6 +436,14 @@ static func nose_now() -> Rect2:
 
 
 
+## Where the names of gates stand (galaxy.gd sets them): a ship's name goes beside them.
+static var gate_names: Array[Rect2] = []
+static var gate_names_frame := -10
+
+static func gates_now() -> Array[Rect2]:
+	return gate_names if Engine.get_process_frames() - gate_names_frame <= 2 else [] as Array[Rect2]
+
+
 static func add_mark(r: Rect2) -> void:
 	var f := Engine.get_process_frames()
 	if f != _marks_frame:

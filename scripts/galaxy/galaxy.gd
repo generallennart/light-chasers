@@ -3739,6 +3739,8 @@ func _declutter_labels() -> void:
 			flat_by[it[1]] = flat.back()
 	_flat_labels = flat
 	_flat_by = flat_by
+	Clarity.gate_names.assign(items.filter(func(i: Array) -> bool: return flat_by.has(i[1]) and str(i[1].text).begins_with("JUMP")).map(func(i: Array) -> Rect2: return Rect2(i[3] - (i[2] as Rect2).size * 0.5, (i[2] as Rect2).size)))
+	Clarity.gate_names_frame = Engine.get_process_frames()
 	if _flat_ctl:
 		_flat_ctl.queue_redraw()
 
