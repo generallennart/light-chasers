@@ -1307,6 +1307,40 @@ func _run() -> void:
 		_gone(far)
 	# One part is eaten and nothing more comes in (shield up, or out of the wind):
 	# how many ships live, and how long the others have.
+	# A home that has turned, full wind: how long a crewed ship lives with its first
+	# shield to the star, and with it turned away.
+	if only == "wind_shield":
+		ph.seed_system(int(sy.id), -1)
+		ph.seeds[sy.id].at = ph.clock() - float(ph.seeds[sy.id].dur) * 0.97   # (no burst yet)
+		var all: Array = []
+		for design: String in ["Shell", "Vanguard", "Reclaimer", "Watchtower", "Citadel"]:
+			for away: bool in [false, true]:
+				var s := await _spawn(design, sy.offset + Vector3(Gen.radius_of(sy) * 0.8, 900.0, all.size() * 900.0))
+				s.set_meta("lab_crew", "hostile")   # a whole crew of its own, at the helm nobody turns it
+				_face_star(s, sy, 0)
+				if away:
+					s.global_transform.basis = Basis(Vector3.UP, PI) * s.global_transform.basis
+				_shields_up(s)
+				all.append({"s": s, "at": s.global_transform, "n": "%s, %s" % [design, "turned away" if away else "to the star"], "bit": -1, "low": 1.0e9, "end": -1, "pool": []})
+		var from: float = ph.clock()
+		while ph.clock() - from < 180.0:
+			ph.seeds[sy.id].at = ph.clock() - float(ph.seeds[sy.id].dur) * 0.97
+			await get_tree().physics_frame
+			for p in all:
+				var secs := roundi(ph.clock() - from)
+				if not _ok(p.s):
+					p.end = secs if p.end < 0 else p.end
+					continue
+				p.s.global_transform = p.at
+				p.low = minf(p.low, Array(p.s.shield_arc_hp).max())
+				if secs % 30 == 0 and p.pool.size() <= secs / 30:
+					p.pool.append(Array(p.s.shield_arc_hp).map(func(v): return roundi(v)))
+				if p.bit < 0 and int(p.s.get_meta("strange_hits", 0)) > 0:
+					p.bit = secs
+		for p in all:
+			print("WIND SHIELD %s: bitten %s, lost %s, best arc at least %d, arcs every 30 s %s" % [p.n, "never" if p.bit < 0 else "%d s" % p.bit, "never" if p.end < 0 else "%d s" % p.end, roundi(p.low), p.pool])
+			_gone(p.s)
+		ph.seeds.erase(sy.id)
 	if only == "one_bite":
 		for design: String in ["Dart", "Gleaner", "Ranger", "Shell", "Vanguard"]:
 			var ships: Array = []

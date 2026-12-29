@@ -46,6 +46,7 @@ const RADIATION_CREW := 3.0        # crew HP/s in rooms with no shield up
 const STRANGE_ROT := 6.0           # HP/s on a strange part, at least...
 const STRANGE_ROT_FRAC := 0.3      # ...this share of its max HP per second (~3 s a part)
 const STRANGE_SPREAD := 3.0        # seconds between the rot creeping one part further (faster as it grows)
+static var WHOLE_SHIP: bool = not "--shield-side" in OS.get_cmdline_user_args()   # see _strangelets; the switch flies the rule of before 29 Dec
 const STRANGE_TOUCH := 0.25        # new rotting parts per second, unshielded, at flux 1
 # Strangelets are charged nuggets: a ship's shield field deflects them, at a
 # cost, before they can touch ordinary matter. No shield facing the flux = contact.
@@ -200,6 +201,7 @@ var _harvest_t: Dictionary = {}
 var _vines_by_sys: Dictionary = {}   # tangled space: system -> per hollow [vine spheres]
 var _storm_t: Dictionary = {}
 var bench_no_wind := false        # variety bench: test clouds without the system wind
+var eaten: Dictionary = {}        # ship_id -> true, every peer: strange matter is in it
 var _strange: Dictionary = {}      # ship_id -> {module: last hp}
 var _strange_t: Dictionary = {}
 var _string_cd: Dictionary = {}
@@ -572,6 +574,8 @@ func away_from(peer: int, sys: int) -> bool:
 func tell_seeds(peer: int) -> void:
 	for sys in seeds:
 		_sync_seed.rpc_id(peer, sys, seeds[sys].at, seeds[sys].dur, seeds[sys].team)
+	for id in eaten:
+		_sync_eaten.rpc_id(peer, id, true)
 	for key in seed_seen:
 		_sync_seed_seen.rpc_id(peer, key)
 
@@ -1534,7 +1538,7 @@ func _tick(ship: Node, s: Dictionary, local: Vector3, dt: float) -> void:
 			_notice(ship, "SHOCK SHELL", "The supernova's shock front tore through the hull")
 	if "strangelets" in effects(s) and not bench_no_wind and in_strange_wind(s, local):
 		var sp := seed_progress(s)
-		_strangelets(ship, s.offset, STRANGE_WIND * (1.0 if sp < 0.0 else clampf((sp - 0.5) * 2.0, 0.2, 1.0)), dt)
+		_strangelets(ship, s.offset, STRANGE_WIND * (1.0 if sp < 0.0 else clampf((sp - 0.5) * 2.0, 0.2, 1.0)), dt, WHOLE_SHIP)
 	if harvest_frac > 0.1 and not harvest.is_empty():
 		_harvest(ship, harvest, harvest_frac)
 	_contain(ship, dt)
@@ -1896,7 +1900,18 @@ func _cut(ship: Node, a: Vector3, b: Vector3) -> void:
 ## deflects them at a shield cost. Only where no shield faces the flux do they
 ## touch the hull; touched parts convert and the conversion creeps to their
 ## neighbours, faster and faster. Repair does not cure it (G: doom).
-func _strangelets(ship: Node, from: Vector3, flux: float, dt: float) -> void:
+func _strangelets(ship: Node, from: Vector3, flux: float, dt: float, whole := false) -> void:
+	if whole:   # a system's wind comes from everywhere: one raised shield keeps the whole ship, the fullest pays
+		var best := -1
+		for a in ship.shield_arc_hp.size():
+			if ship.shield_arc_hp[a] > 0.0 and (best < 0 or ship.shield_arc_hp[a] > ship.shield_arc_hp[best]):
+				best = a
+		if best >= 0:
+			var wait: float = ship._arc_delay[best]
+			ship.damage_shield(STRANGE_FLUX_SHIELD * flux * dt, best)
+			if ship.shield_arc_hp[best] > 0.0:
+				ship._arc_delay[best] = wait   # it is no hit: the shield goes on charging, and pays with batteries
+			return
 	var arc: int = ship.shield_arc_for(from, 0.0) if ship.has_method("shield_arc_for") else -1
 	if arc >= 0 and arc < ship.shield_arc_hp.size() and ship.shield_arc_hp[arc] > 0.0:
 		ship.damage_shield(STRANGE_FLUX_SHIELD * flux * dt, arc)
@@ -1946,7 +1961,7 @@ func _contain(ship: Node, dt: float) -> void:
 				bays.append(i)
 		if not bays.is_empty():
 			ship.set_meta("contain_hits", int(ship.get_meta("contain_hits", 0)) + 1)
-			_rot(ship, bays[randi() % bays.size()], "CONTAINMENT LOST", "No shield holds the strange matter: it is eating your ship. Raise a shield or dump it")
+			_rot(ship, bays[randi() % bays.size()], "CONTAINMENT LOST", "No shield held the strange matter in your hold")
 
 
 func _infect(ship: Node, from: Vector3) -> void:
@@ -1959,7 +1974,7 @@ func _infect(ship: Node, from: Vector3) -> void:
 	if scored.is_empty():
 		return
 	scored.sort_custom(func(x, y): return x[0] > y[0])
-	_rot(ship, scored[randi() % mini(scored.size(), 4)][1], "STRANGE MATTER", "No shield faced the strangelets: a part is converting to strange matter and it spreads. Repair cannot stop it; get out and raise shields")
+	_rot(ship, scored[randi() % mini(scored.size(), 4)][1], "STRANGE MATTER", "")
 
 
 func _rot(ship: Node, i: int, title: String, text: String) -> void:
@@ -1972,7 +1987,17 @@ func _rot(ship: Node, i: int, title: String, text: String) -> void:
 	if Defs.family(ship.types[i]) == "cargo":
 		ship.set_meta("strange_hold_hits", int(ship.get_meta("strange_hold_hits", 0)) + 1)
 	if st.size() == 1:
-		_notice(ship, title, text)
+		_sync_eaten.rpc(ship.ship_id, true)   # its crew's plate: StrangeWarn.bitten
+		if text != "":
+			_notice(ship, title, text)
+
+
+@rpc("authority", "call_local", "reliable")
+func _sync_eaten(id: int, on: bool) -> void:
+	if on:
+		eaten[id] = true
+	else:
+		eaten.erase(id)
 
 
 ## Crust burst: a strangelet front sweeps out from the star. Shadow saves you;
@@ -2003,6 +2028,8 @@ func _step_strange(ship: Node, dt: float) -> void:
 	for i in st.keys():
 		if ship.hp[i] <= 0.0:
 			st.erase(i)
+			if st.is_empty():   # the only eaten part broke off before it spread
+				_sync_eaten.rpc(ship.ship_id, false)
 			continue
 		# Repair does not cure it (G: an infected part spells doom): strange
 		# matter converts what touches it, so only losing the part stops it.

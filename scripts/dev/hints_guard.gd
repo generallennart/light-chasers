@@ -1365,11 +1365,60 @@ func _star_line() -> String:
 	if out == "" and (read.filter(func(l): return "has turned" in l).size() != 1 or small.call() != ""):
 		out = "its star turns: %s, you '%s'" % [read, small.call()]
 	if out == "":
+		out = await _strange_bite(sys)
+	if out == "":
 		out = await _strange_yard()
 	ph.seeds.erase(sys)
 	ph._star_told.erase(sys)
 	_hold = Callable()
 	return out
+
+
+## The wind before the first bite and after it: one true order each time.
+func _strange_bite(sys: int) -> String:
+	var ph: Node = arena.galaxy.phenomena
+	var you := func() -> String: return _ctl._body_warn._burn_line
+	var top := func() -> String: return str(_ctl.plates.now.get("text", "")) if _ctl._notice.visible and _ctl._notice.modulate.a > 0.5 else ""
+	var keep := _hold
+	ph.bench_no_wind = true   # no bite but mine
+	_hold = func() -> void:
+		for i in _me.shield_arc_hp.size():
+			_me.shield_arc_hp[i] = 0.0
+	await _wait(1.0)
+	await _snap("strange_wind", true)
+	if you.call() != "STRANGELET WIND · raise shields or leave":
+		return "in the wind without a shield up: '%s'" % you.call()
+	ph.eaten[_me.ship_id] = true
+	for _i in 60:   # what stood has its time: a friend's wreck goes before it
+		await _wait(0.25)
+		if top.call().begins_with(StrangeWarn.BITTEN):
+			break
+	await _snap("strange_bitten", true)
+	var bit: String = top.call()
+	var near: Vector3 = _me.global_position
+	arena.galaxy.place(_me, sys, near + Vector3(0, 9000, 0))   # nobody near
+	await _wait(1.0)
+	await _snap("strange_alone", true)
+	var alone: String = top.call()
+	var c: Dictionary = arena.match_rules.cores[int(_me.team)]
+	var was := c.duplicate()
+	c.merge({"state": "carried", "carrier": _me.ship_id}, true)
+	await _wait(1.0)
+	await _snap("strange_core", true)
+	var core: String = top.call()
+	c.clear()
+	c.merge(was)
+	arena.galaxy.place(_me, sys, near)
+	ph.eaten.erase(_me.ship_id)
+	_hold = keep
+	await _wait(1.0)
+	var over: String = top.call()
+	if over.contains(TopPlates.WRECK):
+		over = ""
+	ph.bench_no_wind = false
+	if bit != StrangeWarn.BITTEN + StrangeWarn.OFF + "\n" + StrangeWarn.CREEPS or alone != StrangeWarn.BITTEN + StrangeWarn.NO_WAY or not StrangeWarn.CORE_STAYS in core or StrangeWarn.BITTEN in over:
+		return "being eaten: near a friend '%s', alone '%s', with the Core '%s', whole again '%s'" % [bit, alone, core, over]
+	return ""
 
 
 ## What an earlier part broke or shot at would speak meanwhile.

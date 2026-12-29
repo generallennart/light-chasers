@@ -16,6 +16,13 @@ const HELD := " · your shield holds it off"
 const EATEN := "strange matter eats it outside without a shield"
 const BASE_SAFE := "the Outpost and the vault are safe"
 
+const BITTEN := "YOUR SHIP IS BEING EATEN: "
+const OFF := "get off it"
+const NO_WAY := "nothing stops it"      # with nowhere to go: only the fact, in white
+const CREEPS := "strange matter spreads from part to part, repair can't stop it"
+const CORE_STAYS := "the Core survives and drifts loose here: fetch it with another ship"
+const NEAR := 3000.0    # m: a ship or base of yours that somebody in a suit or a new seat may reach
+
 ## The large plate stands: the YOU plate leaves it the word.
 static var large := false
 
@@ -138,3 +145,33 @@ func _end() -> String:
 	was = line
 	line = ""
 	return "over"
+
+
+## A part of it is strange matter: from then on it is lost, with a shield and in any
+## other system too (G; vision, 29 Dec). For everybody aboard, as long as it is so.
+static func bitten(arena: Node, s: Node) -> String:
+	var g = arena.get("galaxy")
+	if g == null or s == null or not s.alive or s.design.get("base", false) or not g.phenomena.eaten.has(s.ship_id):
+		return ""
+	var rules = arena.get("match_rules")
+	if rules != null and rules.cores_for(s.team).values().any(func(c): return str(c.state) == "carried" and int(c.carrier) == s.ship_id):
+		return BITTEN + OFF + "\n" + CORE_STAYS
+	var way: bool = s.pod_loaded or arena.ships.values().any(func(o: Node) -> bool: return o != s and o.alive and o.team == s.team and not o.stowed \
+		and not g.phenomena.eaten.has(o.ship_id) and arena.same_system(o, s) and o.global_position.distance_to(s.global_position) < NEAR)
+	return BITTEN + (OFF + "\n" + CREEPS if way else NO_WAY)
+
+
+## What stands under the first line is in smaller type.
+static func two_sizes(text: String) -> bool:
+	return is_line(text) or text.begins_with(BITTEN)
+
+
+static func amber(text: String) -> bool:
+	return is_line(text) or text.begins_with(BITTEN) and not text.contains(NO_WAY)
+
+
+## The YOU plate in a wind that blows: what still helps before the first bite.
+static func wind_line(ph: Node, ship: Node) -> String:
+	if not bare(ship) or ph.eaten.has(ship.ship_id):
+		return PhenomenaArt.STRANGE_WIND_LINE
+	return PhenomenaArt.STRANGE_WIND_NAME + (" · leave, you have no shield" if bare_design(ship.design) else " · raise shields or leave")

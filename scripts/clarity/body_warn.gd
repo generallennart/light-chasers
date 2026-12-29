@@ -344,9 +344,9 @@ func _fog() -> void:
 		elif Phenomena.giant_rad_at(bs, ms.global_position - bs.get("offset", Vector3.ZERO)) >= 0.0:
 			_burn_line = PhenomenaArt.RAD_ZONE_LINE   # the blue giant's zone (same slot: one line per place)
 		elif GalaxyGen.strange_wind(bs) > 0.0 and Phenomena.in_strange_wind(bs, ms.global_position - bs.get("offset", Vector3.ZERO)):
-			_burn_line = PhenomenaArt.STRANGE_WIND_LINE
+			_burn_line = StrangeWarn.wind_line(g.phenomena, ms)
 		elif g.phenomena.star_turned(bs):   # by a seed: its wind is everywhere
-			_burn_line = PhenomenaArt.STRANGE_WIND_LINE
+			_burn_line = StrangeWarn.wind_line(g.phenomena, ms)
 		elif g.phenomena.in_radiation_belt(bs, ms.global_position - bs.get("offset", Vector3.ZERO)):
 			_burn_line = rad_belt_line(ms)
 		elif Phenomena.in_charged_belt(bs, ms.global_position - bs.get("offset", Vector3.ZERO)):

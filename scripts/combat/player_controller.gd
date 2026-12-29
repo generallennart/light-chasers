@@ -841,16 +841,23 @@ static func cap_text(text: String) -> String:
 	return text.replace("[", CAP_L).replace("]", CAP_R)
 
 
+## How wide the notice is; one with smaller lines under it as wide as its longest.
+func _notice_width(font: Font, fs: int) -> float:
+	var lines: Array = Array(_notice.text.split("\n")) if not _notice_small.is_empty() else [_notice.text]
+	return lines.map(func(l: String) -> float: return font.get_string_size(l, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x).max()
+
+
+const SMALL := 0.78
 var _notice_small: Array = []   # lines of the notice in smaller type, drawn in the room its text leaves
 
 func _draw_notice_small() -> void:
-	if _notice_small.is_empty() or not StrangeWarn.is_line(_notice.text):
+	if _notice_small.is_empty() or not StrangeWarn.two_sizes(_notice.text):
 		return
 	var font := _notice.get_theme_font("font")
 	var fs := _notice.get_theme_font_size("font_size")
 	var box := _notice.get_theme_stylebox("normal")
 	var row := font.get_height(fs) + _notice.get_theme_constant("line_spacing")
-	var small := roundi(fs * 0.78)
+	var small := roundi(fs * SMALL)
 	for k in _notice_small.size():
 		var y := _notice.size.y - box.get_margin(SIDE_BOTTOM) - row * (_notice_small.size() - k) + font.get_ascent(small) + (row - font.get_height(small)) * 0.35
 		_notice.draw_string(font, Vector2(box.get_margin(SIDE_LEFT), y), _notice_small[k], HORIZONTAL_ALIGNMENT_LEFT, -1, small, Color.WHITE)
@@ -1049,9 +1056,13 @@ func _stand_notice() -> void:
 	_fact_only = _one_order()
 	_notice.text = whole_brackets(cap_text(Keybinds.fmt((TopPlates.fact(plates.now.text) if _fact_only else plates.now.text) + _fight_said)))
 	_notice_small = []
-	if StrangeWarn.is_line(_notice.text):   # what is safe stands smaller under the count (vision, 29 Dec)
+	if StrangeWarn.two_sizes(_notice.text):   # what is safe stands smaller under the count (vision, 29 Dec)
 		_notice_small = _notice.text.split("\n").slice(1)
-		_notice.text = _notice.text.get_slice("\n", 0) + "\n\u00a0".repeat(_notice_small.size())   # their room
+		var font := _notice.get_theme_font("font")
+		var gap: float = font.get_string_size("\u00a0", HORIZONTAL_ALIGNMENT_LEFT, -1, 26).x
+		_notice.text = _notice.text.get_slice("\n", 0)
+		for l: String in _notice_small:   # their room, as wide as they are drawn
+			_notice.text += "\n" + "\u00a0".repeat(maxi(1, ceili(font.get_string_size(l, HORIZONTAL_ALIGNMENT_LEFT, -1, 26).x * SMALL * 1.08 / gap)))
 	_notice.queue_redraw()
 	_notice.modulate.a = 1.0
 	if plates.now.text.begins_with("TARGET DESTROYED"):   # so much else changes in that frame: it fades in (art, 29 Dec)
@@ -1147,6 +1158,7 @@ func _step_closing(delta: float) -> void:
 
 
 var strange := StrangeWarn.new()
+var _eaten_was := ""   # the plate of a ship that strange matter eats, "" = it is whole
 
 ## Your system turns to strange matter: the count, large, to everybody in it.
 func _step_strange(delta: float) -> void:
@@ -1372,7 +1384,11 @@ func _near_end() -> void:
 	# With a saw in the hull only its plate speaks (QA round 95: tear free above,
 	# turn away below).
 	var sawn: bool = s != null and not Saws.on_us(s, arena).is_empty()
-	var gone: bool = sawn or s == null or s.team != me.get("team", -1) or float(me.get("dead", 0.0)) > 0.0
+	var eaten := StrangeWarn.bitten(arena, StrangeWarn.mine(arena, me)) if not in_lesson() else ""
+	if eaten != "" and _eaten_was == "":
+		Sfx.alert("alert_end")
+	_eaten_was = eaten
+	var gone: bool = eaten != "" or sawn or s == null or s.team != me.get("team", -1) or float(me.get("dead", 0.0)) > 0.0
 	# Mended, dead, or another part is nearer: the line goes with what it said.
 	plates.waiting = plates.waiting.filter(func(w): return not NearEnd.is_line(w.text) or not gone and NearEnd.holds(w.text, NearEnd.of(s)))
 	if NearEnd.is_line(_notice.text) and (gone or not NearEnd.holds(_notice.text, NearEnd.of(s))):
@@ -1390,6 +1406,12 @@ func _near_end() -> void:
 		NearEnd.ordering = live.contains(NearEnd.TURN)
 	if _window_ring != null:
 		_window_ring.queue_redraw()
+	if eaten != "":   # it stands as long as it is true, in a fight or not
+		plates.standing = eaten
+		plates.standing_red = true
+		if plates.now.has("rest") and plates.now.text != eaten:   # a friend came near, or left
+			plates.now.text = eaten
+			_stand_notice()
 	if gone:
 		return
 	if Clarity.fight_now or Clarity.walk_fight:
@@ -1668,7 +1690,7 @@ var _notice_board_was := false
 ## one in grey too (vision, 28 Dec)?
 func _board_plate() -> bool:
 	if not plates.now.is_empty():
-		_notice_board_was = plates.now.rank == TopPlates.BOARD or NearEnd.is_line(plates.now.text) or StrangeWarn.is_line(plates.now.text) or TopPlates.is_alarm(plates.now.text)
+		_notice_board_was = plates.now.rank == TopPlates.BOARD or NearEnd.is_line(plates.now.text) or StrangeWarn.amber(plates.now.text) or TopPlates.is_alarm(plates.now.text)
 	_notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT if _notice_board_was else HORIZONTAL_ALIGNMENT_CENTER
 	return _notice_board_was
 
@@ -1768,7 +1790,7 @@ func _lay_notice() -> void:
 	var line_h := nfont.get_height(nfs)
 	var board := _board_plate()
 	var extra := 48.0 if board else 20.0
-	var words_w: float = nfont.get_string_size(_notice.text, HORIZONTAL_ALIGNMENT_LEFT, -1, nfs).x + extra
+	var words_w: float = _notice_width(nfont, nfs) + extra
 	if _notice.text == "":   # none now: where the next would stand
 		words_w = 560.0
 	# Never wider than its words: a short one lay on the target window.
@@ -1819,7 +1841,7 @@ func _lay_notice() -> void:
 	# Every notice sits on a dark plate cut to its text (a white line over a
 	# white-hot star or a lit hull could not be read; first-timer audit).
 	if _notice.text != "":
-		var tw: float = _notice.get_theme_font("font").get_string_size(_notice.text, HORIZONTAL_ALIGNMENT_LEFT, -1, nfs).x + extra
+		var tw: float = _notice_width(nfont, nfs) + extra
 		if tw > hi - lo and tw - extra < 2.0 * (hi - lo - extra):   # two lines of about the same length, no last word alone
 			tw = maxf(tw - extra, 0.0) * 0.58 + extra
 		if tw < hi - lo:
