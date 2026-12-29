@@ -6817,6 +6817,23 @@ func _unheard() -> String:
 		if said.map(func(q: Array) -> int: return q[2]) != [0, 1, 1, 1, 1, 2]:
 			bad.append("TURN AWAY over a world: %s" % [said])
 	g.place(_me, int(_me.system), home)   # the next part starts from here
+	# Your system's star turns to strange matter: once, and not for a system you are not in.
+	stand[0] = home
+	var ph: Node = g.phenomena
+	var turns := []
+	for sys: int in [to, int(_me.system)]:
+		Sfx._voices.erase("sp_star_turns")
+		ph.seed_system(sys, -1)
+		await _wait(0.5)
+		ph.seeds[sys].at = ph.clock() - float(ph.seeds[sys].dur) * 0.6 + 1.0   # it turns in a second
+		await _wait(0.6)
+		var early: int = rang.call("sp_star_turns")
+		await _wait(2.5)
+		turns.append([early, rang.call("sp_star_turns"), ph._star_told.has(sys)])
+		await _wait(3.0)
+		turns.append(rang.call("sp_star_turns"))
+		ph.seeds.erase(sys)
+	want.call("a star turns: elsewhere, here", turns, [[0, 0, true], 0, [0, 1, true], 1])
 	_hold = Callable()
 	return "; ".join(bad)
 

@@ -734,6 +734,8 @@ static func _star_body(st: Dictionary, col: Color, ty := "", seed := 0, sys := {
 	body.scale = Vector3.ONE * r
 	body.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	n.add_child(body)
+	n.set_meta("star_r", r)   # a strange seed closes crystal over it (StarTurn)
+	n.set_meta("star_body", body)
 	# Space bends a little round a star (stars behind it slide off its limb).
 	n.add_child(lens_warp(r, r * 3.2, r * 0.4))   # slight: shots there fly straight (vision rule)
 	# Weather: prominence loops that hang, drain and erupt (deep red plasma,

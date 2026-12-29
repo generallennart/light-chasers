@@ -1223,6 +1223,8 @@ func _process(delta: float) -> void:
 		var cn: Node3D = _centre_nodes[sid]
 		if phenomena and "pulsating" in SystemTypes.T[cs.type].effects:
 			cn.scale = Vector3.ONE * phenomena.pulse_scale(cs)
+		if phenomena and phenomena.seeds.has(sid) and _roots[sid].visible:
+			StarTurn.show_on(cn, clampf(phenomena.seed_progress(cs) / Phenomena.STAR_TURNS, 0.0, 1.0))
 		if phenomena and "jets" in SystemTypes.T[cs.type].effects:
 			PhenomenaArt.set_jets(cn, cs, phenomena.clock(), Gen.radius_of(cs))
 	var vs := system(view_system)
