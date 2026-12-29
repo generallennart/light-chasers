@@ -648,7 +648,7 @@ func _draw_base(r: Rect2, me: Dictionary) -> void:
 	_draw_roof(plan, b, mine, over)
 
 
-## The Outpost from above: grey, what is added in its colour, a free place as an
+## The Outpost from above as it looks, what is added in its colour, a free place as an
 ## outline; the row under the mouse lights its place.
 func _draw_roof(r: Rect2, b: Node, mine: Array, over: String) -> void:
 	var mn := Vector2(1e9, 1e9)
@@ -659,8 +659,14 @@ func _draw_roof(r: Rect2, b: Node, mine: Array, over: String) -> void:
 	var n := mx - mn + Vector2.ONE
 	var px := floorf(minf(r.size.x / n.x, r.size.y / n.y))
 	var o := r.position + Vector2((r.size.x - n.x * px) * 0.5, 0.0)
+	var pic := ShipPortrait.of(b.design, b.team, true)
+	if pic != null:
+		var side := maxf(n.x, n.y) * px
+		draw_texture_rect(pic, Rect2(o + (n * px - Vector2.ONE * side) * 0.5, Vector2.ONE * side), false)
+	elif DisplayServer.get_name() != "headless" and not ShipPortrait.me().taken.is_connected(queue_redraw):
+		ShipPortrait.me().taken.connect(queue_redraw)
 	for c: Vector3i in b.cell_owner:
-		if c.y == 0 and not b.ghost[b.cell_owner[c]]:
+		if pic == null and c.y == 0 and not b.ghost[b.cell_owner[c]]:
 			draw_rect(Rect2(o + (Vector2(c.x, c.z) - mn) * px, Vector2(px - 1, px - 1)), Color(0.24, 0.29, 0.34))
 	for what in Roof.ADDITIONS:
 		for i in Roof.parts_of(b, what):
@@ -672,7 +678,7 @@ func _draw_roof(r: Rect2, b: Node, mine: Array, over: String) -> void:
 			if not b.ghost[i]:
 				draw_rect(box.grow(-1.0), Color(Defs.MODULES[b.types[i]].color))
 			else:
-				draw_rect(box.grow(-1.0), Color(0.05, 0.07, 0.1))
+				draw_rect(box.grow(-1.0), Color(0.05, 0.07, 0.1, 0.55 if pic != null else 1.0))
 				draw_rect(box.grow(-1.0), Color(TEXT, 0.9) if what in mine else Color(ACCENT, 0.7), false, 1.0)
 			if what == over:
 				draw_rect(box, Color("fffbe8"), false, 2.0)
@@ -685,7 +691,10 @@ func _draw_roof(r: Rect2, b: Node, mine: Array, over: String) -> void:
 			spots[key] = at if not spots.has(key) else Vector2(minf(at.x, spots[key].x), maxf(at.y, spots[key].y))
 		for key in spots:
 			var sz := DesignLib.footprint(b.types[Roof.parts_of(b, what)[0]], 0)
-			_t(spots[key] + Vector2(0, px * sz.z + 14.0), Roof.ADDITIONS[what].name, TEXT, 12)
+			var at: Vector2 = spots[key] + Vector2(0, px * sz.z + 14.0)
+			var word: String = Roof.ADDITIONS[what].name
+			draw_rect(Rect2(at + Vector2(-2, -12), Vector2(_font.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 6, 16)), Color(0.05, 0.07, 0.1, 0.85))
+			_t(at, word, TEXT, 12)
 
 
 func _survey() -> DeepSurvey:

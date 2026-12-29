@@ -17,7 +17,8 @@ varying vec2 at;            // in heights
 void vertex() {
 	float on = step(0.5, length(MODEL_MATRIX[0].xyz));
 	vec3 p = (VIEW_MATRIX * vec4(MODEL_MATRIX[3].xyz, 1.0)).xyz;
-	float px = length(p) * 2.0 / (abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y);
+	// A flat view (a portrait) has no distance: [3][3] is 1 there.
+	float px = mix(length(p), 1.0, PROJECTION_MATRIX[3][3]) * 2.0 / (abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y);
 	vec2 r = max(LAMP, LEAST * px);
 	vec3 to = normalize(p);
 	vec3 up = mat3(VIEW_MATRIX) * MODEL_MATRIX[1].xyz;

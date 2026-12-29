@@ -4,7 +4,7 @@ extends Control
 ## and four bars measured against a Human, straight from Skill.RACES. Opens
 ## from the button beside your name in the main menu and from Esc in a match,
 ## where another race is only for your own base and starts your levels again.
-## Art's figures go into the empty top of each card (`figure`).
+## Each card shows its race as it walks through the ship; the one you point at turns.
 
 signal picked(r: String)
 signal closed
@@ -13,7 +13,7 @@ const LINE := {
 	"human": "Good at everything: starts skilled, learns fastest",
 	"engi": "Mends twice as fast, hits half as hard. Quick with loads",
 	"mantis": "Hits twice as hard, mends half as fast. Quick with empty arms",
-	"zoltan": "Its room's system uses half the energy (does not add to STATION levels). Bursts when it dies",
+	"zoltan": "Its room's system uses half the energy. Bursts when it dies",
 	"slug": "Senses the rooms enemies are in. Cannot be stunned",
 	"lanius": "Needs no air, and takes it from its room: friends too",
 	"rock": "Hard to kill, slow. Fire cannot hurt it",
@@ -25,6 +25,10 @@ const FULL := Color("8ccbff")
 var now := "human"
 var block := ""          # why no other race can be taken right now
 var in_match := false
+var team := 0            # whose colours the figures wear
+var _turning := []       # [view, figure] under the mouse
+const FIGURE_H := 150.0
+const TURNED := 0.45
 
 
 static func saved() -> String:
@@ -59,15 +63,14 @@ func _ready() -> void:
 	veil.color = Color(0.02, 0.03, 0.05)
 	veil.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	add_child(veil)
+	theme = MenuLook.theme()
 	var mid := CenterContainer.new()
 	mid.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	add_child(mid)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 14)
 	mid.add_child(box)
-	var t := Label.new()
-	t.text = "YOUR RACE"
-	t.add_theme_font_size_override("font_size", 30)
+	var t := MenuLook.title("YOUR RACE", 32)
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(t)
 	var note := Label.new()
@@ -95,7 +98,7 @@ func _card(r: String) -> Control:
 	var mine := r == now
 	var b := Button.new()
 	b.name = r
-	b.custom_minimum_size = Vector2(146, 414)
+	b.custom_minimum_size = Vector2(148, 508)
 	b.disabled = block != "" and not mine
 	for st in ["normal", "hover", "pressed", "disabled", "focus"]:
 		var sb := StyleBoxFlat.new()
@@ -123,16 +126,12 @@ func _card(r: String) -> Control:
 	n.text = r.to_upper()
 	n.add_theme_font_size_override("font_size", 21)
 	v.add_child(n)
-	var you := Label.new()
-	you.text = "YOU" if mine else ""
-	you.add_theme_font_size_override("font_size", 14)
-	you.add_theme_color_override("font_color", Color("fffbe8"))
-	v.add_child(you)
+	v.add_child(_figure(r, b, mine))
 	var l := Label.new()
 	l.text = LINE[r]
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD
 	l.add_theme_font_size_override("font_size", 15)
-	l.custom_minimum_size = Vector2(0, 172)
+	l.custom_minimum_size = Vector2(0, 124)
 	v.add_child(l)
 	var c := {"race": r, "skill": Skill.fresh({"race": r})}
 	var man := {"race": "human", "skill": Skill.fresh({"race": "human"})}
@@ -141,6 +140,56 @@ func _card(r: String) -> Control:
 			["CARRY", Skill.arms(c) * Skill.rate(c, "carry") / (Skill.arms(man) * Skill.rate(man, "carry"))]]:
 		v.add_child(_bar(q[0], q[1]))
 	return b
+
+
+## The race itself, whole, a little from the side.
+func _figure(r: String, card: Button, mine: bool) -> Control:
+	var box := SubViewportContainer.new()
+	box.custom_minimum_size = Vector2(126, FIGURE_H)
+	box.stretch = true
+	box.mouse_filter = MOUSE_FILTER_IGNORE
+	var view := SubViewport.new()
+	view.own_world_3d = true
+	view.transparent_bg = true
+	view.msaa_3d = Viewport.MSAA_4X
+	view.render_target_update_mode = SubViewport.UPDATE_ONCE
+	box.add_child(view)
+	var body: Dictionary = CrewArt.avatar(maxi(0, team), r)
+	var turn := Node3D.new()
+	turn.rotation.y = TURNED
+	turn.add_child(body.root)
+	view.add_child(turn)
+	var cam := Camera3D.new()
+	cam.fov = 24.0
+	cam.position = Vector3(0, 0.47, -4.9)
+	cam.rotation = Vector3(-0.09, PI, 0)
+	var e := Environment.new()
+	e.background_mode = Environment.BG_COLOR
+	e.background_color = Color(0, 0, 0, 0)
+	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	e.ambient_light_color = Color(0.7, 0.8, 1.0)
+	e.ambient_light_energy = 0.55
+	cam.environment = e
+	view.add_child(cam)
+	var sun := DirectionalLight3D.new()
+	sun.rotation = Vector3(-0.7, PI + 0.6, 0)
+	sun.light_energy = 1.3
+	view.add_child(sun)
+	card.mouse_entered.connect(func(): _turning = [view, turn])
+	card.mouse_exited.connect(func():
+		if _turning and _turning[0] == view:
+			_turning = [])
+	if mine:
+		var you := MenuLook.title("YOU", 14, Color("fffbe8"))
+		you.position = Vector2(0, 0)
+		box.add_child(you)
+	return box
+
+
+func _process(delta: float) -> void:
+	if _turning:
+		_turning[1].rotation.y += delta * 1.2
+		_turning[0].render_target_update_mode = SubViewport.UPDATE_ONCE
 
 
 ## A bar with a mark where a Human stands; the word carries the meaning.

@@ -263,6 +263,7 @@ func open_races() -> void:
 	p.now = str(arena.crew.get(multiplayer.get_unique_id(), {}).get("race", "human"))
 	p.block = Skill.change_block(arena, multiplayer.get_unique_id())
 	p.in_match = true
+	p.team = int(arena.crew.get(multiplayer.get_unique_id(), {}).get("team", 0))
 	add_child(p)
 	_races = p
 	p.picked.connect(func(r): arena.controller._call("change_race", [r]))

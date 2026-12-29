@@ -14,7 +14,8 @@ uniform vec2 fade_m = vec2(215.0, 262.0); // m from the camera, about 30 m more 
 varying float seen;
 
 void vertex() {
-	float far = max(-(MODELVIEW_MATRIX * vec4(VERTEX, 1.0)).z, 0.1);
+	// A flat view (a ship's portrait) has no distance: [3][3] is 1 there.
+	float far = mix(max(-(MODELVIEW_MATRIX * vec4(VERTEX, 1.0)).z, 0.1), 1.0, PROJECTION_MATRIX[3][3]);
 	seen = smoothstep(fade_px.x, fade_px.y, UV2.x * cell_m * VIEWPORT_SIZE.y * abs(PROJECTION_MATRIX[1][1]) * 0.5 / far) * (1.0 - smoothstep(fade_m.x, fade_m.y, far));
 }
 

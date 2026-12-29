@@ -31,15 +31,17 @@ static func me() -> ShipPortrait:
 	return _me
 
 
-static func of(design: Dictionary, team := 0) -> Texture2D:
+## plan: straight from above, nose up, the longer side of its cells fills the picture
+## exactly (a plan can lay its marks over it).
+static func of(design: Dictionary, team := 0, plan := false) -> Texture2D:
 	if DisplayServer.get_name() == "headless" or design.get("cells", []).is_empty():
 		return null
-	var k := "%d|%d" % [hash(design.cells) ^ hash(design.get("paint", 0)), team]
+	var k := "%d|%d%s" % [hash(design.cells) ^ hash(design.get("paint", 0)), team, "|plan" if plan else ""]
 	if _done.has(k):
 		return _done[k]
 	var m := me()
 	if not m._wait.any(func(w): return w[0] == k):
-		m._wait.append([k, design, team])
+		m._wait.append([k, design, team, plan])
 	return null
 
 
@@ -87,10 +89,11 @@ func _take(w: Array) -> void:
 	var sh = s.get("_shield_mesh")
 	if sh is Node3D:
 		sh.visible = false
-	_frame(w[1], s)
 	if OS.is_stdout_verbose():
 		print("[portrait] %s built in %.1f ms" % [w[1].get("name", "?"), (Time.get_ticks_usec() - t0) / 1000.0])
-	await get_tree().process_frame   # its parts dress themselves in their first frame
+	await get_tree().process_frame   # its parts dress themselves in their first frame,
+	await get_tree().process_frame   # which comes after this signal
+	_frame(w[1], s, w[3])   # now, with what they put on (a field post's mast)
 	_vp.render_target_update_mode = SubViewport.UPDATE_ONCE
 	await RenderingServer.frame_post_draw
 	var img := _vp.get_texture().get_image()
@@ -106,7 +109,18 @@ func _take(w: Array) -> void:
 
 
 ## The ship fills the picture, whatever its size.
-func _frame(design: Dictionary, s: Node3D) -> void:
+func _frame(design: Dictionary, s: Node3D, plan := false) -> void:
+	if plan:
+		var mn := Vector3.INF
+		var mx := -Vector3.INF
+		for c in design.cells:
+			for p: Vector3i in DesignLib.covered(c):
+				mn = mn.min(Vector3(p))
+				mx = mx.max(Vector3(p))
+		var n := mx - mn + Vector3.ONE
+		_cam.size = maxf(n.x, n.z) * CELL
+		_cam.global_transform = Transform3D(Basis(Vector3.RIGHT, Vector3.FORWARD, Vector3.UP), (mn + mx) * 0.5 * CELL + Vector3.UP * 60.0)
+		return
 	var b := Basis.looking_at(-LOOK.normalized(), Vector3.UP)
 	var lo := Vector3.INF
 	var hi := -Vector3.INF
@@ -123,7 +137,7 @@ func _frame(design: Dictionary, s: Node3D) -> void:
 		if not m.is_visible_in_tree() or m.mesh == null:
 			continue
 		var a := m.global_transform * m.get_aabb()
-		if a.size.length() > most:
+		if a.size.length() > most and not m.get_parent() is PostMast:
 			continue
 		for k in 8:
 			var v := a.get_endpoint(k) * b
