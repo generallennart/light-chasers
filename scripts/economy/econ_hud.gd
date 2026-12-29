@@ -1680,7 +1680,7 @@ func _draw() -> void:
 					xs += 16 + _text(Vector2(xs + 16, y), Items.num(filled[1]), DIM, 13) + 14
 				inks_now["fuel"] = at_gate
 		if s and "mining" in s.types:
-			_text(Vector2(xs, y), "MINING %s (N)" % ("OFF" if e[7] else "ON"), DIM, 13)
+			_text(Vector2(xs, y), "MINING %s" % ("OFF" if e[7] else "ON"), DIM, 13)
 		shop_shown = shop
 		if is_docked:
 			_caps(Vector2(x, y + 19), "[Y] trade" if shop else "[Y] %s" % ("add to this post" if _post.post() != null else "shipyard"), DIM, 13)

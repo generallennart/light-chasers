@@ -1,5 +1,5 @@
 extends "res://scripts/dev/lock_shots.gd"
-## A mining ship's pilot sees N with the state it is in, and HOLD FULL without
+## A mining ship's pilot sees N with what a press does, and HOLD FULL without
 ## Tab (specs/hud-doors-shots-hold-xp-plan.md, 3). Needs a display (xvfb):
 ##   --offline --galaxy --seed=5 --pirates=0 --no-bot-teams --no-loading --miner-guard[=DIR]
 
@@ -81,10 +81,18 @@ func _miner() -> String:
 	Clarity.hint_t = 0.0
 	if hud._miner != [true, false]:
 		return "laser on, hold empty: the row knows %s (%s: %s)" % [hud._miner, _me.design.name, econ.view.snap.get("ships", {}).get(_me.ship_id)]
+	await _snap("laser_on")
+	if hud.miner_said != ["N", "switch laser off"]:
+		return "the laser is on, and N says %s" % [hud.miner_said]
+	var more: float = maxf(0.0, hud._row_parts([hud.MINER_ALONE], 14)[1] - hud._row_parts([hud.MINER_WIDE], 14)[1])   # nobody at it: the widest words
+	if hud.miner_end + more > hud.get_viewport_rect().size.x - 4.0:
+		return "N's words end at %.0f of %.0f" % [hud.miner_end + more, hud.get_viewport_rect().size.x]
+	print("MINER N's plate ends at %.0f, with nobody at the laser at %.0f, of %.0f" % [hud.miner_end, hud.miner_end + more, hud.get_viewport_rect().size.x])
 	econ.toggle_mining(_me.ship_id)
 	await _wait(0.6)
-	if hud._miner != [false, false]:
-		return "laser off: the row knows %s" % [hud._miner]
+	await _snap("laser_off")
+	if hud._miner != [false, false] or hud.miner_said != ["N", "switch laser on"]:
+		return "laser off: the row knows %s and says %s" % [hud._miner, hud.miner_said]
 	econ.toggle_mining(_me.ship_id)
 	# Every square in use, and a pickup refused.
 	econ.store().put(_me, "ferrite_ore", 1e6)
