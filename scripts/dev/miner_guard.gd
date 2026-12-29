@@ -20,7 +20,7 @@ func _ready() -> void:
 
 
 func _snap(what: String) -> void:
-	await _view.still("" if _dir == "" else "%s/%s_%d.png" % [_dir, what, _size.x])
+	await _view.still("" if _dir == "" else "%s/%s_%d.png" % [_dir, what, get_window().size.x])
 
 
 func _run() -> void:
@@ -29,13 +29,14 @@ func _run() -> void:
 	var dart: Node = arena.ships.get(c.ship)
 	var id: int = arena.spawn_ship_at(c.team, "Gleaner", DesignLib.get_design("Gleaner"), dart.global_position + Vector3(0, 400, 0), 0.0, int(dart.system))
 	await _wait(0.5)
+	var no_laser := await _without_laser(dart)
 	arena._put_in_seat(1, id, "helm")
 	arena._sync_crew.rpc(arena.crew)
 	await _wait(1.0)
 	c = arena.crew[1]
 	_me = arena.ships.get(id)
 	hud = arena.controller._pilot_hud
-	var bad := "" if _me != null and c.seat == "helm" else "not at the helm (%s)" % c
+	var bad := no_laser if _me != null and c.seat == "helm" else "not at the helm (%s)" % c
 	for size: Vector2i in SIZES:
 		if bad == "":
 			_size = size
@@ -46,6 +47,33 @@ func _run() -> void:
 				bad = await preload("res://scripts/dev/notice_check.gd").run(self, _me, ["helm", "foot"])
 	print("MINER GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
 	get_tree().quit(0 if bad == "" else 1)
+
+
+## N at the helm of a ship without a mining laser says so and switches nothing.
+func _without_laser(ship: Node) -> String:
+	arena._put_in_seat(1, ship.ship_id, "helm")
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(1.0)
+	var said := []
+	var hear := func(text: String) -> void: said.append(text)
+	arena.controller.said.connect(hear)
+	var e := InputEventKey.new()
+	e.keycode = KEY_N
+	e.physical_keycode = KEY_N
+	e.pressed = true
+	Input.parse_input_event(e)
+	await _wait(0.6)
+	arena.controller.said.disconnect(hear)
+	await _snap("no_laser")
+	e = e.duplicate()
+	e.pressed = false
+	Input.parse_input_event(e)
+	arena.economy.toggle_mining(ship.ship_id)
+	if ship.types.has("mining"):
+		return "the first ship has a mining laser: this part tests nothing"
+	if not said.any(func(t): return t.begins_with("NO MINING LASER")):
+		return "N without a mining laser: %s" % [said]
+	return "N switches a laser the ship hasn't got" if arena.economy.mining_off.has(ship.ship_id) else ""
 
 
 func _miner() -> String:
