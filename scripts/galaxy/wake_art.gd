@@ -63,6 +63,8 @@ func update(s: Dictionary, t: float) -> void:
 		p[1].set_shader_parameter("heat", h)
 		p[2].visible = h > 0.0
 		p[3].text = WakeStar.label(w, t)
+		if WakeStar.sleeps(w, t) and "SLEEPING STAR" in Clarity.plate_names:
+			p[3].text = "SLEEPING STAR · solid"   # the YOU plate says the rest (clarity, 29 Dec)
 		p[3].set_meta("reads_from", reads)
 		if WakeStar.sleeps(w, t):   # one that can be shot: its name comes in the first frame out of the fog
 			p[3].set_meta("first_out", true)

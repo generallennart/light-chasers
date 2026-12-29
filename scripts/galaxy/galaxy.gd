@@ -3536,7 +3536,7 @@ func _declutter_labels() -> void:
 			said[name_of] = true
 			inks[i[1]] = FogNames.ink(i[1], now_f, Clarity.informed or name_of in ["STAR", "SECOND SUN", "COMPANION STAR", "JET"] or "kill" in words or i[1].has_meta("first_out"))   # (a sleeping star a gun can reach: its label sets it)
 	for it in items:
-		if arriving and " · " in it[1].text and it[1].text != _first and it[1].text != aimed:
+		if arriving and " · " in it[1].text and it[1].text != _first and it[1].text != aimed and not it[1].has_meta("first_out"):
 			it[1].visible = false
 			it[1].set_meta("declutter_hidden", true)
 			if it[5] != null:
@@ -3631,7 +3631,7 @@ func _declutter_labels() -> void:
 		var r: Rect2 = r0
 		var clash := true
 		var plain_dv = null   # first spot whose only fault is its leader
-		var kills: bool = kind in ["STAR", "SECOND SUN", "COMPANION STAR", "JET"] or "kill" in str(it[1].text) or str(it[1].text).begins_with("JUMP")   # nor a gate its own: it blinked away for single frames (29 Dec)
+		var kills: bool = kind in ["STAR", "SECOND SUN", "COMPANION STAR", "JET"] or "kill" in str(it[1].text) or str(it[1].text).begins_with("JUMP") or it[1].has_meta("first_out")   # nor a gate its own: it blinked away for single frames (29 Dec); nor a star your guns can wake
 		var near_steps := steps.size()
 		if kills:   # what can kill you never loses its name (vision, 24 Dec): any free place will do
 			steps.append_array(_far_steps())

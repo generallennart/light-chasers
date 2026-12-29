@@ -3408,8 +3408,14 @@ func work(ship_id: int, module: int, delta: float, hold := 0) -> void:
 		return
 	var had: float = s.hp[module]
 	if ours:
+		var anew: bool = s.ghost[module]
+		var whole: bool = s.hp[module] >= s.max_hp[module]
 		fix *= RefitYard.hand(s, module, peer)
 		s.heal_module(module, Defs.REPAIR_RATE * delta * fix * Hulk.mend_rate(s, c.team), c.team)
+		if anew and not s.ghost[module]:
+			_by_hand[Vector2i(s.ship_id, module)] = true
+		if not whole and s.hp[module] >= s.max_hp[module] and _by_hand.erase(Vector2i(s.ship_id, module)):
+			_hand_built.rpc(s.ship_id, module)
 		Skill.earn_mend(self, peer, s, module, had, minf(Defs.REPAIR_RATE * delta * fix * Hulk.mend_rate(s, c.team), s.max_hp[module]), delta)
 	else:
 		s.damage_module(module, Defs.SABOTAGE_RATE * delta * Skill.rate(c, "fight"), 0.0, self)
@@ -5468,6 +5474,14 @@ func ship_ready(id: int, peer: int) -> void:
 			_ship_ready_heard.rpc_id(p)
 
 
+## Host: the bell of a ship that is ready, for one person.
+func ready_bell(peer: int) -> void:
+	if peer == multiplayer.get_unique_id():
+		_ship_ready_heard()
+	elif multiplayer.get_peers().has(peer):
+		_ship_ready_heard.rpc_id(peer)
+
+
 ## Whoever ordered it; the whole team when it is the only ship they have (they
 ## were all waiting for it).
 func ready_ears(id: int, peer: int) -> Array:
@@ -6954,10 +6968,9 @@ func _reactor_sfx(pos: Vector3) -> void:
 
 ## Sound: state alerts for YOUR ship, once when a state starts (Sfx.alert
 ## rate-limits): a new fire, a new hole, a reactor below 30 % hp, and low
-## energy (the reactor is gone, or systems newly dropped offline for lack of
-## power). At a seat and on foot alike: the rooms are not drawn at the helm, and
+## energy (the Command Points fell and systems went dark for it). At a seat and on foot alike: the rooms are not drawn at the helm, and
 ## as long as they rang the first two, a pilot never heard their ship burn.
-var _alert_state := {"reactor": false, "offline": 0, "ship": -1, "fires": [], "holes": []}
+var _alert_state := {"reactor": false, "ship": -1, "fires": [], "holes": []}   # and of low energy: ran, node, points, flown, fell, dark
 
 var _shield_gone := false
 var _shield_told := -100.0
@@ -6976,19 +6989,20 @@ func _ship_alerts() -> void:
 	if me == null or not is_instance_valid(me) or me.team != mine.get("team", -1):
 		return
 	var crit := false
-	var offline := 0
+	var ran := {}   # what has its Command Points now
 	for i in me.types.size():
 		if me.hp[i] <= 0.0:
 			continue
 		if Defs.family(me.types[i]) == "reactor" and i < me.max_hp.size() and me.hp[i] < 0.3 * me.max_hp[i]:
 			crit = true
-		if not me.is_online(i):
-			offline += 1
+		if i >= me.online.size() or me.online[i] == 1:
+			ran[i] = true   # (hit by ion or hacked is another matter, with sounds of its own)
 	var fires: Array = me.fires.keys()
 	var holes: Array = me.breaches.keys()
 	if sid != _alert_state.ship:
 		_shield_gone = false
-		_alert_state = {"reactor": crit, "offline": offline, "ship": sid, "fires": fires, "holes": holes}   # new ship: no alerts for old news
+		_alert_state = {"reactor": crit, "ship": sid, "fires": fires, "holes": holes, "ran": ran, "node": me.get_instance_id(),
+			"points": me.cp_supply(), "flown": me.helm_manned, "fell": -INF, "dark": -INF}   # new ship: no alerts for old news
 		return
 	# Those that come together ring one after the other, in this order.
 	if crit and not _alert_state.reactor:
@@ -6999,7 +7013,22 @@ func _ship_alerts() -> void:
 		Sfx.alert("alert_fire")
 	_alert_state.fires = fires
 	_alert_state.holes = holes
-	if offline > _alert_state.offline and seated and me.helm_manned:   # an empty helm takes systems off, with a sound of its own (SelfSound)
+	# The ship can no longer feed what is switched on (vision, 29 Dec): its Command Points
+	# fell and something went dark that nobody chose. Silent for a part just built, for P,
+	# for who sits down where. The two may reach a friend's screen one after the other.
+	var points: int = me.cp_supply()
+	var now := Defs.game_time()
+	var same: bool = _alert_state.node == me.get_instance_id() and _alert_state.flown and me.helm_manned
+	if same and points < _alert_state.points:
+		_alert_state.fell = now
+	if same and _alert_state.ran.keys().any(func(i): return me.hp[i] > 0.0 and not ran.has(i)):
+		_alert_state.dark = now
+	if not same:
+		_alert_state.fell = -INF
+		_alert_state.dark = -INF
+	if seated and now - _alert_state.fell < 1.0 and now - _alert_state.dark < 1.0:   # an empty helm takes systems off, with a sound of its own (SelfSound)
+		_alert_state.fell = -INF
+		_alert_state.dark = -INF
 		Sfx.alert("low_energy")
 	_works_again(me, "" if not seated else str(mine.get("seat", "")))
 	# Back after it was wholly down, and holding something again: time to turn towards the enemy.
@@ -7011,7 +7040,10 @@ func _ship_alerts() -> void:
 			_shield_told = Defs.game_time()
 			Sfx.ui("shield_back", Sfx.level("shield_back") + 4.0)   # ui() takes 4 off
 	_alert_state.reactor = crit
-	_alert_state.offline = offline
+	_alert_state.ran = ran
+	_alert_state.points = points
+	_alert_state.flown = me.helm_manned
+	_alert_state.node = me.get_instance_id()   # a ship changed at the dock keeps its number, its parts get new ones
 
 
 ## A part that stood at 0 % works again: heard from it by whoever is on foot aboard
@@ -7041,6 +7073,22 @@ func _works_again(s: Node, seat: String) -> void:
 				_works_told = Defs.game_time()
 				var at: Vector3 = s.to_global(s.cell_pos(i))
 				Sfx.through_hull("works_again", at, maxf(0.0, _inside_dist(s.ship_id, at)), s)
+
+
+var _by_hand := {}   # host: parts somebody began to build by hand where nothing stood
+
+## A room that was planned or lost stands, and a hand built it: without this, being done
+## sounded like letting go too early. What the dock or the yard builds stays silent
+## (vision, 29 Dec). For those on foot aboard, as a mend is.
+@rpc("authority", "call_local", "reliable")
+func _hand_built(ship_id: int, part: int) -> void:
+	var s = ships.get(ship_id)
+	if DisplayServer.get_name() == "headless" or s == null or _aboard() != ship_id or str(crew.get(multiplayer.get_unique_id(), {}).get("seat", "")) != "":
+		return
+	if Defs.game_time() - _works_told > WORKS_GAP:
+		_works_told = Defs.game_time()
+		var at: Vector3 = s.to_global(s.cell_pos(part))
+		Sfx.through_hull("works_again", at, maxf(0.0, _inside_dist(ship_id, at)), s)
 
 
 ## Sound: the fight boost (synced boosting / boost_rest). Any ship's burst
@@ -7098,6 +7146,7 @@ func _boost_sounds() -> void:
 	RaceSound.step(self, get_physics_process_delta_time())
 	SelfSound.step(self, get_physics_process_delta_time())
 	_grab_sounds()
+	TractorSound.step(self)
 	_hatch_force_sound()
 	_door_pry_sound()
 	_wake_sounds()

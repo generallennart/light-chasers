@@ -1458,7 +1458,7 @@ func cancel_print(index: int) -> void:
 
 
 ## What each yard is at: ship_id -> [printing (false = its material is short), prints finished].
-var yards_at := {}
+var yards_at := {}   # base -> [the press runs, prints and changes done, old rooms lifted off (RefitYard)]
 
 
 var held_owed := {}   # team -> {kind: units} a changed ship's old hold left without room anywhere
@@ -1490,7 +1490,7 @@ func _step_prints(delta: float) -> void:
 		if j.has("refit"):
 			if RefitYard.step(self, j, yard, delta):
 				busy[yard.ship_id] = true
-				yards_at.get_or_add(yard.ship_id, [false, 0])[0] = j.short == ""
+				yards_at.get_or_add(yard.ship_id, [false, 0, 0])[0] = j.short == ""
 			continue
 		busy[yard.ship_id] = true
 		j.work = minf(j.work + EconDefs.print_rate() * delta, EconDefs.print_rate() * 2.0 + _next_value(j))
@@ -1511,7 +1511,7 @@ func _step_prints(delta: float) -> void:
 				j.started = true
 				arena.log_event("print_started", {"team": j.team, "design": j.design, "value": j.value})
 		j.left = EconDefs.print_time(j.value - j.paid)
-		var at: Array = yards_at.get_or_add(yard.ship_id, [false, 0])
+		var at: Array = yards_at.get_or_add(yard.ship_id, [false, 0, 0])
 		at[0] = j.short == ""
 		var done: bool = j.next >= j.order.size()
 		if done or (j.launch and j.next >= j.core):

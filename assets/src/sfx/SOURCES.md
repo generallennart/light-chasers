@@ -236,6 +236,8 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | GDC 2020 | Sound Sower - Electric Field | Electric, Switch ON OFF, power, turn-on, medium frequency, motor, pulse, hum.wav |
 | GDC 2020 | Coll Anderson - Metal Movement | EFX INT Metal Impact Hubcap Rolling Ring Out 03 C.wav |
 | GDC 2017 | Hammer & Spark Audio Production - Warrior IFV Custom Vehicle Recording | WR_INT_Turret Movements_Short_Troop Area POV_Mono.wav |
+| GDC 2018 | Alexander Kopeikin - Prepared Piano | piano 1805 gesture strings impact heavy metal bar 02 mk-50.wav |
+| GDC 2019 | Eiravaein Works - Nocked | Nocked,archery,firing,loose,crossbow1,carbonbolt,atbow,snap,buzz,airy,bright,alt.wav |
 
 ## Freesound (all CC0 1.0, public domain; credited anyway)
 
@@ -443,3 +445,5 @@ CC BY-NC sound in it), 177556 (synthesised sounds and files of unknown licence m
 | [853654](https://freesound.org/s/853654/) | glenm8 | gong_brown_80cm_flumies | a sleeping star wakes |
 | [788403](https://freesound.org/s/788403/) | darkleaves | Ricks Shruti | a sleeping star wakes, the seconds before it |
 | [778358](https://freesound.org/s/778358/) | YannSauvin | Hot air balloon burner | a sleeping star wakes |
+| [529698](https://freesound.org/s/529698/) | grizzer | GIANT MAGNETIC CRANE | the yard lifts the old rooms off a ship |
+| [854481](https://freesound.org/s/854481/) | qubodup | Mortar Shell Loading Slide | a roof gun has a hard shell again |
