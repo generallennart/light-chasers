@@ -6,7 +6,7 @@ class_name NearEnd
 
 const PART_AT := 0.6      # the last cockpit or reactor: told from here down
 const EARLY_AT := 0.8     # ... and from here in a fight, to a seat with something to do about it (vision, 29 Dec)
-const MEND_AT := 0.8       # from here one gunner leaves the gun for it (bench: --end-bench --end-mend)
+const MEND_AT := 0.8       # from here one gunner leaves the gun for it (96 fights, 29 Dec: mending did not cost wins; not that it helps)
 const FOOT_AT := 0.8       # ... and whoever is on foot in the fight already is led there
 const WHOLE_AT := 0.5     # the whole ship
 const RED_AT := 0.3       # amber above, red with a sign from here down

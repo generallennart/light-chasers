@@ -6354,7 +6354,23 @@ func _lone_raid() -> String:
 		return "no place where two guns of the Outpost reach a raider"
 	var out := ""
 	var mates := []
-	for what: String in ["reactor", "whole", "holes", "own room", "two", "past", "past, own room", "three", "over"]:
+	# On its deck the broken reactor has its own word, from afar it is a room's name.
+	var floor_of: Array = tiles.filter(func(t): return t.y == b.cells[core].y and not ShipInterior.in_reach(b, ShipInterior.tile_center(t), core))
+	if floor_of.is_empty():
+		return "nobody can stand away from the Outpost's reactor on its deck"
+	floor_of.sort_custom(func(x, y): return Vector3(x - b.cells[core]).length_squared() < Vector3(y - b.cells[core]).length_squared())
+	st.broken = [core]
+	arena._put_on_foot(1, b.ship_id, ShipInterior.tile_center(floor_of[-1]))
+	arena._sync_crew.rpc(arena.crew)
+	arena.crew[1]["hold"] = 0.0
+	await _wait(2.6)
+	print("[raid] on the reactor's deck: '%s'" % over.job_said)
+	await _snap("lone_reactor_deck")
+	if over.job_part != core or not over.job_said.begins_with(BaseRaid.REACTOR):
+		out = "the Outpost's reactor is broken on my deck, and the arrow says '%s'" % over.job_said
+	arena._put_on_foot(1, b.ship_id, ShipInterior.tile_center(here))
+	arena._sync_crew.rpc(arena.crew)
+	for what: String in [] if out != "" else ["reactor", "whole", "holes", "own room", "two", "past", "past, own room", "three", "over"]:
 		arena.crew[1]["hold"] = 0.0   # I left my ship long ago
 		st.holes = {} if what == "whole" else {away[0]: 0.0}
 		st.fires = {} if what == "whole" else {away[-1]: 0.6}
