@@ -2642,6 +2642,7 @@ func _ore_names() -> String:
 		_me.ang_velocity = Vector3.ZERO
 		_me.global_position = spot
 		_me.look_at(rock)
+	await _wait(0.2)   # it looks there first: the view took the way it pointed before
 	_ctl._set_heading_from(_me)
 	await _wait(1.5)
 	var out := "" if gh.ore_said.is_empty() else "without TAB: %s" % gh.ore_said
@@ -5304,9 +5305,10 @@ func _every_page() -> String:
 		"builder": [func() -> void: mb.open(), func() -> void: mb.close()]}
 	var out := ""
 	var was: Vector3 = _me.global_position
+	var up := maxf(9000.0, GalaxyGen.radius_of(arena.galaxy.system(int(_me.system))) * arena.galaxy.PLANE_H * 1.15)   # above the plane, in a big system too
 	for shot: bool in [false, true]:
 		for name_: String in pages:
-			_me.global_position = was + Vector3(0, 9000, 0)
+			_me.global_position = was + Vector3(0, up, 0)
 			_me.velocity = Vector3.ZERO
 			_ctl._shot_incoming = shot
 			pages[name_][0].call()
