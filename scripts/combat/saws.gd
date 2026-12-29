@@ -181,6 +181,7 @@ static func step(s: Node, delta: float, arena: Node) -> void:
 				ShipSystems.mark_foe_hit(o, s.team)
 				Cloak.hull_hit(o, arena)
 				if whole > 0.0 and o.hp[k] <= 0.0:
+					arena.sawn_off.rpc(s.ship_id, o.ship_id, k)
 					arena.log_event("saw_cut", {"by": s.display_name(), "ship": o.display_name(), "module": o.types[k]})
 				o._check_destroyed(arena)
 			s.set_meta("saw_due_%d" % i, due)
@@ -243,6 +244,8 @@ static func _tear_out(s: Node, o: Node, k: int, arena: Node) -> void:
 	o.set_meta("last_harm", "sawn open by " + Sides.named(s, s.display_name()))
 	ShipSystems._label_to_crew(arena, o, "TORN FREE: %s lost" % names)
 	ShipSystems._label_to_crew(arena, s, "THEY TORE FREE and lost %s" % names)
+	gone.sort_custom(func(a, b): return o.max_hp[a] > o.max_hp[b])
+	arena.sawn_off.rpc(s.ship_id, o.ship_id, gone[0])   # one break for the whole lump
 	for n in gone:
 		if o.hp[n] > 0.0:
 			o._hurt(n, o.hp[n], arena)
