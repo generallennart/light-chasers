@@ -484,7 +484,7 @@ func _build_window(layer: CanvasLayer) -> void:
 	_window_cam = Camera3D.new()
 	_window_cam.far = Clarity.far()
 	_window_cam.fov = 34
-	_window_cam.cull_mask = CloudHalf.other_view(_window_cam.cull_mask)
+	_window_cam.cull_mask = CloudHalf.other_view(_window_cam.cull_mask) & ~Clarity.LAYER_ROOMS
 	sub.add_child(_window_cam)
 	_window_cam.current = true
 	_window_ring = Control.new()
@@ -909,6 +909,11 @@ func _show_notice(text: String) -> void:
 		return
 	if text.begins_with("YOUR ") and TopPlates.is_alarm(text) or text.contains(TopPlates.SHIP_HIT + ": "):
 		_alarm_of[text] = _hit_one(text)
+	if SightCall.is_loud(text):
+		Sfx.closing()
+		closing.told += 1
+	if SightCall.is_loud(text) or text.ends_with(SightCall.NEAR):
+		closing.told_by_base(arena, _my())
 	_core_clock()   # over in this very moment, it must not send the news of it aside
 	if plates.say(text, TopPlates.rank_of(text), _plate_t, Clarity.fight_now, _take_stands()):
 		_stand_notice()
@@ -2669,6 +2674,8 @@ func _process(delta: float) -> void:
 		_target_view.visible = _target_view.visible and tg != null and (tg.alive or tg.wreck >= 0.0)
 	# The target cards replace the target panel in the split views.
 	var tp_off: bool = _split_on() or (Clarity.gun_pov and Clarity.at_gun)   # gun view: the window is enough
+	if _tgt_panel.modulate.a <= 0.0 and not tp_off:
+		_tgt_panel.queue_redraw()   # not drawn while it was away
 	_tgt_panel.modulate.a = 0.0 if tp_off else 1.0
 	_tgt_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE if tp_off else Control.MOUSE_FILTER_STOP
 	_cross.visible = _dead_since < 0.0 and not _my().has("pod") and not watching.on() and not _split_on() and (not (Clarity.gun_pov and Clarity.at_gun) or overlooks(arena.ships.get(_my().get("ship", 0)), _my().get("seat", "")))   # gun_sight draws its own
@@ -4179,8 +4186,8 @@ func _walk_hud(ship: Node, target: int) -> String:
 			elif DronesLeft.row(arena, ship, _walk_pos) != "":
 				pass   # the row below says how many and where
 			else:
-				# With people aboard too: that they are there is told only to
-				# whoever tries to take it (vision, 24 Dec; arena.capture_block).
+				# Whoever is aboard: that is told only to whoever tries to take it, and
+				# never whether it is a player (vision, 24 and 29 Dec; arena.capture_block).
 				lines.append("{man}: take this ship (%s)" % Clarity.brain_word(ship))
 		if ship.team == Finds.TEAM:
 			# Galaxy find: say on the spot what to do with it (vision: a lone

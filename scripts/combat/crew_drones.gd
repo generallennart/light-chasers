@@ -81,6 +81,13 @@ static func tag(s: Node, mine: int) -> String:
 	return "%s CREW" % Clarity.TEAM_NAMES[s.team] if s.team < Clarity.TEAM_NAMES.size() else "CREW"
 
 
+## The body of somebody without a player (vision, 29 Dec): "mate", the small one
+## with the cap, for hired crewmates, an Outpost's staff, pirates and traders;
+## "human", as a player's, for the crews of bot teams, who play as players do.
+static func body(s: Node) -> String:
+	return "mate" if on(s) or s.design.get("base", false) or s.team > 3 else "human"
+
+
 static func several(one: String) -> String:
 	return one if one == "CREW" else one + "S"
 

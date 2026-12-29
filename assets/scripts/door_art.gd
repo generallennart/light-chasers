@@ -194,6 +194,12 @@ static func make(opening: float, h: float, hatch := false, skip := 0) -> Node3D:
 
 ## Ease the door toward its state (call each frame; delta 1.0 snaps).
 static func set_state(d: Node3D, state: int, delta := 1.0, locked := false) -> void:
+	# A door that has come to rest stays as it is until something changes.
+	var ask := state * 2 + int(locked)
+	if state != BROKEN and int(d.get_meta("rests", -1)) == ask:
+		return
+	var glow_was: float = (d.get_node("Glow") as MeshInstance3D).transparency
+	var half_was := [(d.get_node("Half0") as Node3D).scale.x, (d.get_node("Half1") as Node3D).scale.x]
 	var k := clampf(delta * 10.0, 0.0, 1.0)
 	var glow := d.get_node("Glow") as MeshInstance3D
 	var cap := d.get_node("Cap") as MeshInstance3D
@@ -242,3 +248,6 @@ static func set_state(d: Node3D, state: int, delta := 1.0, locked := false) -> v
 			leaf.material_override = _mat("leaf")
 			pivot.rotation = Vector3.ZERO
 			pivot.scale.y = 1.0
+	var rests: bool = glow_was == glow.transparency and half_was == [(d.get_node("Half0") as Node3D).scale.x, (d.get_node("Half1") as Node3D).scale.x]
+	d.set_meta("rests", ask if rests and int(d.get_meta("asked", -1)) == ask else -1)
+	d.set_meta("asked", ask)

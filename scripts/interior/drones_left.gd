@@ -9,17 +9,6 @@ extends RefCounted
 ## while a player was there, which told it.
 
 
-## What the machines on their feet are called, for "ENEMY WATCH DRONES ABOARD".
-static func guard_word(s: Node) -> String:
-	var kinds := {}
-	for i: int in s.house_drones:
-		if s.house_drones[i].kind in GUARDS and BayDrones.running(s, i):
-			kinds[s.house_drones[i].kind] = true
-	return BayDrones.NAMES[kinds.keys()[0]] if kinds.size() == 1 else "DRONE"
-
-
-const GUARDS := ["watch", "crew"]   # as BayDrones.guards counts them
-
 ## Is there a crew to be counted on this ship?
 static func _counts(s: Node) -> bool:
 	return s != null and s.alive and s.wreck < 0.0 and not s.design.get("base", false)

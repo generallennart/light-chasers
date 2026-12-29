@@ -481,6 +481,8 @@ func _go() -> void:
 			await _wreck()
 		"loose":
 			await _loose()
+		"mates":
+			await _mates()
 		"yours":
 			await _yours()
 		"aboard":
@@ -1071,6 +1073,80 @@ func _loose() -> void:
 		await _wait(2.0)
 		_say("beside the hired gunner: they die at the gun")
 		arena.hurt_drone(van, guns[0], 999.0)
+	await _wait(3.0)
+	print("NEWS CLIP DONE")
+	get_tree().quit()
+
+
+## People and machines by ear: a player falls, a crewmate comes aboard, walks to a
+## gun, dies there, one dies on their feet; a crewmate's pistol and a watch drone's,
+## and a watch drone breaks.
+func _mates() -> void:
+	var mine := int(_s.team)
+	_at = _s.global_position
+	var van: Node = arena.ships[arena.spawn_ship_at(mine, "Vanguard", DesignLib.get_design("Vanguard"), _at + Vector3(0, -900, 0), 0.0, int(_s.system))]
+	var gun: String = CrewDrones.guns(van)[0]
+	var beside: Vector3 = ShipInterior.tile_center(ShipInterior.nearest_walkable(van, ShipInterior.seat_tile(van, gun)))
+	arena._put_on_foot(1, van.ship_id, beside)
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(6.0)
+	_say("a player falls beside me")
+	arena._floor_heard("crew_fall", van.ship_id, beside)
+	await _wait(3.0)
+	_say("a crewmate is hired")
+	van.crew_drones = 1
+	await _wait(3.0)
+	_say("told to sit at %s, they walk there" % gun)
+	CrewDrones.give(arena, van, 0, gun)
+	var t := 0.0
+	while not gun in van.hand_seats and t < 40.0:
+		await _wait(0.5)
+		t += 0.5
+	_say("they sit after %.0f s" % t)
+	await _wait(2.0)
+	_say("they are shot at the gun")
+	arena.hurt_drone(van, gun, 999.0)
+	await _wait(3.0)
+	_say("a second one is hired")
+	van.crew_drones = 2
+	await _wait(1.5)
+	if van.house_drones.has(-2):
+		var on := BayDrones._minds(van)
+		var d2: Dictionary = van.house_drones[-2].duplicate()
+		d2.at = beside + Vector3(1.5, 0, 0)
+		BayDrones._put(van, -2, d2)
+		on.erase(-2)
+		await _wait(1.5)
+		_say("they die on their feet beside me")
+		BayDrones.hurt(arena, van, -2, 999.0, 0)
+	await _wait(3.0)
+	_say("a watch drone rolls by, ours")
+	var f := WalkerArt.figure(mine, "watch")
+	van.interior.add_child(f)
+	for of: int in [mine, 1 - mine]:
+		if of != mine:
+			_say("the same as a boarder hears an enemy's")
+			arena.crew[1].team = of
+		var secs := 0.0
+		while secs < 5.0:
+			var dt := get_process_delta_time()
+			secs += dt
+			var was := f.position
+			f.position = beside + Vector3(lerpf(6.0, 1.5, secs / 5.0), 0, 1.0)
+			MateSound.rolls(van, f, {"at": f.position, "kind": "watch"}, was.distance_to(f.position), dt)
+			WalkerArt.pose(f, "walk", secs, secs * 1.6, dt, true)
+			await get_tree().process_frame
+		arena.crew[1].team = mine
+	f.queue_free()
+	await _wait(1.0)
+	for machine: bool in [false, true]:
+		_say("a watch drone shoots twice" if machine else "a crewmate shoots twice")
+		for k in 2:
+			arena._hand_shot_fx.rpc(van.ship_id, beside + Vector3(0, 1, 0), beside + Vector3(2, 1, 0), mine, 0, 0, machine)
+			await _wait(0.8)
+		await _wait(1.0)
+	_say("a watch drone breaks")
+	arena.bay_drone_gone.rpc(van.ship_id, beside)
 	await _wait(3.0)
 	print("NEWS CLIP DONE")
 	get_tree().quit()

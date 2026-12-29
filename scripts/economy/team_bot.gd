@@ -165,8 +165,11 @@ static func _think(econ: Node, t: int) -> void:
 		var next := cheapest_armed(econ, t, true)
 		var price: Dictionary = econ.quote(t, next).cost
 		_note(econ, t, "saving up for a raid: " + next)
-		if not _try(econ, t, next, not _store_full(econ, t, price)):
-			_balance_stock(econ, t, price)
+		if _try(econ, t, next, not _store_full(econ, t, price)):
+			return
+		_balance_stock(econ, t, price)
+		if _stuck(econ, t):   # what is left of the store never holds a corvette's reactor
+			_try(econ, t, cheapest_armed(econ, t), false)
 		return
 	if armed >= MIN_WARSHIPS:
 		_had(econ)[t] = true
@@ -385,7 +388,26 @@ static func _fits(zones: Array, need: Dictionary, share: float) -> bool:
 
 ## The price does not fit the store, and the store holds its share of it: time
 ## to start the print, which is paid part by part as income comes in.
+## Nothing has come in or gone out for this long: waiting for more is waiting for
+## ever (map 8 of 29 Dec: refinery gone, ore in the rooms, 240 Ferrite and 160
+## Volatiles for 33 minutes, two miners with full holds and the income lost). So
+## the ship is started with what there is, or the smallest armed one instead,
+## and the income pays the rest.
+const STUCK := 90.0   # s
+static func _stuck(econ: Node, t: int) -> bool:
+	var seen: Dictionary = econ.get_meta("team_bot_stock", {})
+	var have: Dictionary = econ.team_refined(t)
+	var was: Array = seen.get(t, [{}, econ.time])
+	if was[0].is_empty() or have.keys().any(func(k): return absf(float(have[k]) - float(was[0].get(k, 0.0))) > 5.0):
+		seen[t] = [have.duplicate(), econ.time]
+		econ.set_meta("team_bot_stock", seen)
+		return false
+	return econ.time - float(was[1]) > STUCK
+
+
 static func _store_full(econ: Node, t: int, need: Dictionary) -> bool:
+	if _stuck(econ, t):
+		return true
 	var target := _target(econ, t, need)
 	var have: Dictionary = econ.team_refined(t)
 	return need.keys().any(func(k): return target[k] < float(need[k]) - 0.5) \

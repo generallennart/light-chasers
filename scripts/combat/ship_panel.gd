@@ -127,7 +127,9 @@ func _process(_delta: float) -> void:
 		position.x = 16.0
 		if _beside and Clarity.bar_h > 0.0:
 			position = Vector2(16.0, 12.0 + Clarity.top_reserved)
-	queue_redraw()
+	# Folded away it is drawn now and then only, for what the drawing itself notes (_hatch_seen).
+	if modulate.a > 0.0 or Engine.get_process_frames() % 30 == 0:
+		queue_redraw()
 
 
 ## Walking aboard this ship: the deck you stand on; -999 otherwise.

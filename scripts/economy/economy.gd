@@ -604,6 +604,7 @@ const UNLOAD_RESERVE := 2
 func _unload(s: Node, b: Node, delta: float) -> void:
 	var budget := EconDefs.UNLOAD_RATE * delta
 	var st: Dictionary = store().store(s.ship_id)
+	var stays := false
 	for k in Items.ORDER:
 		var m := Items.material(k)
 		if m == "" or not st.has(k) or budget <= 0.0:
@@ -619,6 +620,7 @@ func _unload(s: Node, b: Node, delta: float) -> void:
 				give = minf(give, partial)
 		var n: float = store().put(b, k, give) if give > 0.0 else 0.0
 		if n <= 0.0:
+			stays = stays or st[k] - _along(s, k) >= 1.0
 			continue
 		store().take(s, k, n)
 		s.remove_meta("hold_full")
@@ -626,6 +628,8 @@ func _unload(s: Node, b: Node, delta: float) -> void:
 		budget -= n
 		if Items.is_ore(k):
 			_count(s.team, "unloaded", n * EconDefs.MATERIALS[m].value)
+	if stays:   # a full store takes no more: the crew's line says why the hold stays full
+		_dock_did(s, "full_t")
 
 
 ## The dock fills the jump tank, paid in Volatiles. Before, a ship had fuel for
@@ -766,7 +770,7 @@ func _refine(b: Node, delta: float) -> void:
 			have += pull
 		var n: float = minf(rate, have)
 		if n > 0.0:
-			n = store().put(b, m, n)
+			n = store().put(b, m, n, true)
 			have -= n
 			rate -= n
 			_count(b.team, "refined", n * EconDefs.MATERIALS[m].value)
