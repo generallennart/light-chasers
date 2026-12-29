@@ -296,6 +296,7 @@ func _step_surveys(delta: float) -> void:
 	if g == null:
 		return
 	var there := {}   # sys -> {team: best progress rate}
+	var who := {}   # [system, team] -> the ship that surveys it
 	for id in econ.arena.ships:
 		var s = econ.arena.ships[id]
 		if s.alive and s.team < 8 and not econ.is_base(s):
@@ -303,7 +304,9 @@ func _step_surveys(delta: float) -> void:
 			if not there.has(sys):
 				there[sys] = {}
 			var rate: float = 1.0 if _has_scanner(s) else SURVEY_NO_SCANNER
-			there[sys][s.team] = maxf(there[sys].get(s.team, 0.0), rate)
+			if rate > there[sys].get(s.team, 0.0):
+				there[sys][s.team] = rate
+				who[[sys, s.team]] = s
 	for st in stations:
 		for q in st.quests.duplicate():
 			if q.kind != "survey" or not there.has(q.sys):
@@ -318,6 +321,7 @@ func _step_surveys(delta: float) -> void:
 					st.quests.erase(q)
 					st.next_quest = econ.time + QUEST_GAP
 					econ._tell_team(t, "CONTRACT DONE: %s  +%s Scrip" % [q.text.get_slice(":", 0), Items.num(q.reward)])
+					_paid(who[[q.sys, t]])
 					break
 
 
@@ -359,6 +363,23 @@ func _turn_in(ship: Node) -> void:
 			stations[k].quests.erase(q)
 			stations[k].next_quest = econ.time + QUEST_GAP
 			econ._tell_team(ship.team, "CONTRACT DONE: %s  +%s Scrip" % [q.text, Items.num(q.reward)])
+			_paid(ship)
+
+
+const PAID_AFTER := 1.0   # s: the dock or the wreck rings first
+
+## A contract is done: whoever is aboard the ship that did it hears the sound of a
+## deal, once however many were done together; the rest of the team reads it (vision, 29 Dec).
+func _paid(ship: Node) -> void:
+	if econ.time - float(ship.get_meta("paid_at", -INF)) < PAID_AFTER:
+		return
+	ship.set_meta("paid_at", econ.time)
+	var id: int = ship.ship_id
+	econ.get_tree().create_timer(PAID_AFTER, false).timeout.connect(func() -> void:
+		var crew: Dictionary = econ.arena.crew
+		for peer: int in crew:
+			if id in [int(crew[peer].get("ship", 0)), int(crew[peer].get("walk", 0))] and int(crew[peer].team) == int(econ.arena.ships[id].team if econ.arena.ships.has(id) else -1):
+				econ._answer(peer, "", true))
 
 
 ## Docked ships hand in deliveries on their own (host, each tick).
@@ -396,6 +417,7 @@ func on_pirate_killed(p: Node) -> void:
 				st.quests.erase(q)
 				st.next_quest = econ.time + QUEST_GAP
 				econ._tell_team(best.team, "CONTRACT DONE: %s  +%s Scrip" % [q.text, Items.num(q.reward)])
+				_paid(best)
 
 
 ## For the economy snapshot.
