@@ -64,6 +64,19 @@ static func holes(team: int) -> Array:
 	return [[Vector2(-0.36, -0.06), 0.25], [Vector2(0.36, -0.06), 0.25], [Vector2(0.0, 0.4), 0.13]] if team == Sides.PIRATE else []
 
 
+## The shape laid whole into a round of 1: [its middle, how large]. In the world
+## a round patch says whose it is, a square plate which room (vision, 29 Dec).
+## The moon keeps a wider margin: with its back at the rim it reads as an eye.
+static func fit(team: int) -> Array:
+	var box := Rect2(points(team)[0], Vector2.ZERO)
+	for p in points(team):
+		box = box.expand(p)
+	var reach := 0.0
+	for p in points(team):
+		reach = maxf(reach, p.distance_to(box.get_center()))
+	return [box.get_center(), (0.84 if team == 0 else 0.93) / reach]
+
+
 ## The sign on a canvas. `radius` = half the shape; the square is 1.45 times that.
 static func draw(on: CanvasItem, centre: Vector2, radius: float, team: int) -> void:
 	var p := points(team)
