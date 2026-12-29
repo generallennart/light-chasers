@@ -4251,7 +4251,8 @@ const OVER_BACK := 4.7   # radii of the ship behind it
 const OVER_UP := 1.1     # and above it
 
 func overlooks(ship: Node, seat: String) -> bool:
-	return seat == "control" and ship != null and eye_gun(ship, seat) < 0 and ControlLinks.guns_at(ship, seat).is_empty()
+	return seat == "control" and ship != null and eye_gun(ship, seat) < 0 and ControlLinks.guns_at(ship, seat).is_empty() \
+			and HandCut.lasers(ship).is_empty()   # else its click cuts, and it looks from the laser
 
 
 ## The part under the sight, or the ship nearest to it when the sight is beside
