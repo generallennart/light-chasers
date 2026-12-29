@@ -1305,6 +1305,24 @@ func _run() -> void:
 			"separation %d -> %d m at 95%%; merged: one hole %s; near ship %d%% -> %d%%, far %d%% -> %d%%; hole 60 s later %d m from centre" % [sep0, sep9, one, hn, _hp(near), hf, _hp(far), int(p1.length())])
 		_gone(near)
 		_gone(far)
+	# One part is eaten and nothing more comes in (shield up, or out of the wind):
+	# how many ships live, and how long the others have.
+	if only == "one_bite":
+		for design: String in ["Dart", "Gleaner", "Ranger", "Shell", "Vanguard"]:
+			var ships: Array = []
+			for k in 8:
+				ships.append(await _spawn(design, sy.offset + Vector3(Gen.radius_of(sy) * 0.8 + k * 400.0, 900.0, 0)))
+			var from: float = ph.clock()
+			for s in ships:
+				ph._infect(s, s.global_position + Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * 5000.0)
+			var ends: Array = []
+			while ph.clock() - from < 150.0:
+				await _wait(1.0)
+				while ends.size() < ships.filter(func(s): return not _ok(s)).size():
+					ends.append(roundi(ph.clock() - from))
+			print("ONE BITE %s: %d of 8 live, hulls %s, the others lost after %s s" % [design, 8 - ends.size(), ships.filter(func(s): return _ok(s)).map(func(s): return _hp(s)), ends])
+			for s in ships:
+				_gone(s)
 	# Strange seed: about 7 minutes; hidden until an ally sees it or the star turns.
 	if _want("seed") and int(galaxy.data.teams) > 0:
 		var other := -1

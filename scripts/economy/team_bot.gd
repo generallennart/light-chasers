@@ -129,7 +129,8 @@ static func _think(econ: Node, t: int) -> void:
 			j["bot_next"] = j.next
 			j["bot_since"] = econ.time
 		if j.started and j.next >= j.get("core", 0) and not j.get("launch", false):
-			if econ.time - float(j.get("bot_since", econ.time)) > LAUNCH_AFTER:
+			# (Not into a wind that eats it: its shield is built first.)
+			if econ.time - float(j.get("bot_since", econ.time)) > LAUNCH_AFTER and not _eaten_so_far(econ, t, j):
 				econ.launch_now(t, j.design)
 		if str(j.get("short", "")) != "":
 			var left := {}   # what the rest of it costs
@@ -183,8 +184,13 @@ static func _think(econ: Node, t: int) -> void:
 	if armed >= MIN_WARSHIPS and _fund_survey(econ, t):
 		return   # a beaten or hiding enemy: find it before the next big ship
 	if farmers < FARMERS:
-		_order_best(econ, t, Designs.CATEGORIES.get("Farming", []), false)
-		return
+		var turned := StrangeWarn.eats_print(econ.arena, econ.yard_of(t), {"cells": []})
+		_order_best(econ, t, Designs.CATEGORIES.get("Farming", []), turned)
+		if not turned:
+			return
+		# Only the dearest miner has a shield: a cheap shielded warship comes before it.
+		if econ.prints.any(func(j): return j.team == t and not j.free):
+			return
 	var tier := 0
 	for wt in WAR_TIERS:
 		if minute >= wt[0]:
@@ -445,6 +451,15 @@ static func _order_best(econ: Node, t: int, list: Array, full_only: bool) -> voi
 ## (vision, 29 Dec).
 static func _lives(econ: Node, t: int, design: String) -> bool:
 	return not StrangeWarn.eats_print(econ.arena, econ.yard_of(t), DesignLib.get_design(design), float(econ.quote(t, design).time))
+
+
+## A print as far as it is built would leave the yard without a shield, into that wind.
+static func _eaten_so_far(econ: Node, t: int, j: Dictionary) -> bool:
+	var built: Array = []
+	for i in j.order.slice(0, j.next):
+		if i >= 0:
+			built.append(j.data.cells[i])
+	return StrangeWarn.eats_print(econ.arena, econ.yard_of(t), {"cells": built})
 
 
 static func _living(econ: Node, t: int, list: Array) -> Array:
