@@ -530,6 +530,7 @@ func _step_bases(delta: float) -> void:
 		if b == null:
 			_say_unloaded(s)
 			s.remove_meta("dock_load")
+			s.remove_meta("dock_crates")
 			s.remove_meta("dock_made")
 			s.remove_meta("dock_waits")
 			s.remove_meta("dock_did")
@@ -562,10 +563,15 @@ func _say_unloaded(s: Node) -> void:
 	if brought.is_empty() or brought.values().reduce(func(a, n): return a + n, 0.0) < UNLOADED_LEAST:
 		return
 	NextShip.unloaded(self, s.team, brought)
+	var paid := NextShip.paid(self, s.team, brought)
 	var words := unloaded_words(brought, home != null)
 	for p in arena.crew:
 		if arena.crew[p].ship == s.ship_id and BotBoard.person(arena.crew[p]):
 			arena.notify_peer(p, words)
+			if not paid.is_empty() and p == multiplayer.get_unique_id():
+				view.load_paid(paid)
+			elif not paid.is_empty() and multiplayer.get_peers().has(p):
+				view.load_paid.rpc_id(p, paid)
 
 
 static func unloaded_words(brought: Dictionary, sold: bool) -> String:
@@ -623,6 +629,36 @@ func _mend_medbay(b: Node, delta: float) -> void:
 		arena.log_event("base_medbay_mended", {"team": b.team})
 
 
+## Goods went into the store just now: every screen lets crates cross (CrateRun), one
+## run a visit, for as long as something really goes over. [base, main material, when]
+func _crates_run(s: Node, b: Node, m: String) -> void:
+	var run: Array = s.get_meta("dock_crates", [])
+	if run.is_empty():
+		var held := {m: 0.0}
+		for k in store().store(s.ship_id):
+			if Items.material(k) != "":
+				held[Items.material(k)] = held.get(Items.material(k), 0.0) + float(store().store(s.ship_id)[k])
+		for o in held:
+			if held[o] > held[m]:
+				m = o
+		run = [b.ship_id, m, time]
+	run[2] = time
+	s.set_meta("dock_crates", run)
+
+
+## ship -> [base, material] of all whose load goes ashore right now.
+func _crates_now() -> Dictionary:
+	var out := {}
+	for id in arena.ships:
+		var run: Array = arena.ships[id].get_meta("dock_crates", [])
+		if not run.is_empty() and time - run[2] < CRATES_GO_ON:
+			out[id] = [run[0], run[1]]
+	return out
+
+
+const CRATES_GO_ON := 0.7   # s without a piece: the run is over
+
+
 func _mend_time() -> float:
 	return maxf(0.1, float(EconDefs.knob("econ_medbay_mend_time", EconDefs.MEDBAY_MEND_TIME)))
 
@@ -675,6 +711,7 @@ func _unload(s: Node, b: Node, delta: float) -> void:
 		var brought: Dictionary = s.get_meta("dock_brought", {})
 		brought[m] = brought.get(m, 0.0) + n
 		s.set_meta("dock_brought", brought)
+		_crates_run(s, b, m)
 		budget -= n
 		if Items.is_ore(k):
 			_count(s.team, "unloaded", n * EconDefs.MATERIALS[m].value)
@@ -2530,6 +2567,7 @@ func _snapshot() -> Dictionary:
 		"nests": arena.get_node("Pirates").nests() if arena.has_node("Pirates") else [],
 		"roofs": roof.snapshot() if roof else {}, "posts": posts.snapshot() if posts else {}, "silent": posts.silent() if posts else {}, "ruins": PostGround.ruins(arena), "kits": posts.kits.duplicate() if posts else {}, "kit_lines": posts.helm_lines() if posts else {},
 		"home": home.snapshot() if home else {},
+		"crates": _crates_now(),
 		"next": NextShip.snapshot(self),
 		"lost_income": income_lost.duplicate(),
 		"war": war.snapshot(),

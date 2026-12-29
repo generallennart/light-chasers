@@ -12,6 +12,7 @@ var _list: VBoxContainer
 var _panel_clock := 0.0
 var _kit_held := 0.0
 var _post: Control                 # post_panel.gd
+var load_picture := preload("res://scripts/economy/load_picture.gd").new()
 var _yard: Control                 # shipyard_panel.gd
 
 const TEXT := Color("e8e4da")
@@ -29,6 +30,8 @@ func _ready() -> void:
 		# QA r16 repro (clarity): the yard's refusal over a crowded view.
 		_notices.append(["The yard can't print this ship. NO COCKPIT: nobody can fly it. Add a Cockpit (Command tab).", 1.0e6, 1])
 	_build_panel()
+	load_picture.econ = econ()
+	add_child(load_picture)
 	_yard = load("res://scripts/economy/shipyard_panel.gd").new()
 	_yard.hud = self
 	_yard.visible = false
@@ -1713,6 +1716,16 @@ var calm_dock := false     # the plate is down to what matters now
 var calm_said: PackedStringArray = []   # guard: what stands on its second line and below
 
 
+## The name of a paid ship that waits for me, "" = none: the news of it goes after a few
+## seconds, and nothing else told of it (critic, 30 Dec).
+func waiting_ship() -> String:
+	var arena: Node = econ().arena
+	for id in _yard.ready_ships(arena, econ().view.snap.get("ready", {}), multiplayer.get_unique_id()):
+		if not arena.seat_taken(id, "helm"):
+			return str(arena.ships[id].design.name).to_upper()
+	return ""
+
+
 ## The store plate at a dock in peace: store and Scrip, below it the way into the
 ## yard, and to the right of that only what is not as it should be: rounds down to
 ## half, a tank that is not full, ore aboard. Nothing below moves when one comes.
@@ -1734,6 +1747,9 @@ func _draw_calm(d: Dictionary) -> void:
 			below.append(bill)
 	for l: String in d.made:
 		below.append([l, {}, false])
+	var paid := waiting_ship()
+	if paid != "":
+		below.append([paid + (" READY" if d.docked else " READY at your base"), {}, false])
 	below.append_array(d.war)
 	var rows: int = (2 if d.docked or d.shop else 1) + below.size()
 	var plate := Rect2(x - 12, 4, STORE_W, 8 + rows * 19)

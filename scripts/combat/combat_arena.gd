@@ -306,6 +306,10 @@ func _ready() -> void:
 			var et: Node = load("res://scripts/dev/end_lan_test.gd").new()
 			et.arena = self
 			add_child(et)
+		if a.begins_with("--crates-test="):
+			var lt: Node = load("res://scripts/dev/crates_lan_test.gd").new()
+			lt.arena = self
+			add_child(lt)
 		if a.begins_with("--post-test="):
 			var ft: Node = load("res://scripts/dev/post_test.gd").new()
 			ft.arena = self

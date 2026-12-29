@@ -108,3 +108,33 @@ static func snapshot(econ: Node) -> Dictionary:
 static func told(snap: Dictionary, team: int) -> Dictionary:
 	var e: Array = snap.get("next", {}).get(team, [])
 	return {} if e.size() < 4 else {"ship": e[0], "pays": e[1], "loads": e[2], "short": EconDefs.MATERIALS[e[3]].name if e[3] != "" else ""}
+
+
+## Host, a hold is empty: [ship, share paid before this load, share paid now], [] = no
+## ship to show. The ship in print that still waits for goods, else the next one.
+static func paid(econ: Node, team: int, brought: Dictionary) -> Array:
+	var have: Dictionary = econ.team_refined(team)
+	EconDefs.add_to(have, econ.team_raw(team))
+	var cost := {}
+	var spent := 0.0
+	var n := ""
+	for j in econ.prints:
+		if j.team == team and not j.free and j.has("costs") and j.next < j.costs.size():
+			n = j.design
+			for c: Dictionary in j.costs.slice(j.next):
+				EconDefs.add_to(cost, c)
+			for c: Dictionary in j.costs.slice(0, j.next):
+				spent += EconDefs.value_of(c)
+			break
+	if n == "":
+		n = ship()
+		if n == "":
+			return []
+		cost = econ.bill_of(DesignLib.get_design(n)).cost
+	var whole := spent + EconDefs.value_of(cost)
+	var share := func(less: Dictionary) -> float:
+		var got := {}
+		for m in cost:
+			got[m] = clampf(have.get(m, 0.0) - less.get(m, 0.0), 0.0, cost[m])
+		return (spent + EconDefs.value_of(got)) / maxf(whole, 1.0)
+	return [n, share.call(brought), share.call({})]
