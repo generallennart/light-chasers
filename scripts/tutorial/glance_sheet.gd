@@ -73,7 +73,7 @@ static func cards_of(sheet: Dictionary) -> Array:
 ## A course about parts nobody can build yet stays off the lists.
 static func listed(c: Dictionary) -> bool:
 	if c.get("whole", false):   # its parts are one gun: useless until all of them can be built
-		return c.needs.all(buildable)
+		return c.get("needs", []).all(buildable)
 	return not c.has("needs") or c.needs.any(buildable)
 
 

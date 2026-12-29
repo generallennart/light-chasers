@@ -936,14 +936,22 @@ def stock_rack(b, p, g, s, k):
 
 
 def stock_bin(b, p, g, s, k):
-    """One tray on a stand for a corner of the one-cell storage, true metres.
-    High: from every side you see into it, over the near wall too."""
-    box(b, (0.56, 0.08, 0.56), (0, 0.04, 0), SEAM, bevel=0.015)
-    box(b, (0.36, 0.84, 0.36), (0, 0.48, 0), 0.62, bevel=0.02)
-    box(p, (0.62, 0.06, 0.62), (0, 0.93, 0), 1.0)
-    _tray(b, k, 0.62, 0.62, 0, 0.98, 0)
+    """An open crate on a foot for a corner of the one-cell storage, true metres.
+    Deep, so an empty one is a box with nothing in it and not a table; the rim
+    stays where it was, so from every side you look into it over the near wall."""
+    box(b, (0.52, 0.08, 0.52), (0, 0.04, 0), SEAM, bevel=0.015)
+    box(b, (0.30, 0.44, 0.30), (0, 0.28, 0), 0.62, bevel=0.02)
+    box(b, (0.60, 0.05, 0.60), (0, 0.655, 0), 0.62)
+    box(k, (0.55, 0.012, 0.55), (0, 0.686, 0), 1.0)
+    for i in (-1, 1):   # slats on the crate's floor
+        box(b, (0.55, 0.012, 0.07), (0, 0.694, i * 0.14), 0.40)
     for sx, sz in ((0, 1), (0, -1), (1, 0), (-1, 0)):
-        box(k, (0.22 if sx == 0 else 0.012, 0.50, 0.22 if sz == 0 else 0.012), (sx * 0.182, 0.52, sz * 0.182), 1.0)
+        lx, lz = (0.62, 0.03) if sx == 0 else (0.03, 0.56)
+        box(b, (lx, 0.46, lz), (sx * 0.295, 0.75, sz * 0.295), 0.80)
+        box(p, (lx + (0.03 if sx == 0 else 0.03), 0.05, lz + 0.03), (sx * 0.295, 1.0, sz * 0.295), 1.0)
+    for x in (-0.30, 0.30):
+        for z in (-0.30, 0.30):
+            box(b, (0.07, 0.47, 0.07), (x, 0.75, z), 0.55)
 
 
 def gear_wall(b, p, g, s, k):

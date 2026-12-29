@@ -549,7 +549,7 @@ jobs:
           GEN_PART=cool timeout 900 godot --headless --path . -s tools/variety_gen_check.gd
           GEN_PART=sweep GEN_SEEDS=6 timeout 900 godot --headless --path . -s tools/variety_gen_check.gd
           LANE_SEEDS=3 timeout 600 godot --headless --path . -s tools/lanes_check.gd
-          set -o pipefail   # every home of 80 maps an equal start (scripts/galaxy/home_marks.gd)
+          set -o pipefail   # on 80 maps no home leads too far (HomeMarks.egregious)
           HOME_TEAMS=2 HOME_SEEDS=40 timeout 600 godot --headless --path . -s tools/home_marks.gd | grep "^MARKS"
           HOME_TEAMS=3 HOME_SEEDS=20 timeout 600 godot --headless --path . -s tools/home_marks.gd | grep "^MARKS"
           HOME_TEAMS=4 HOME_SEEDS=20 timeout 600 godot --headless --path . -s tools/home_marks.gd | grep "^MARKS"
@@ -559,6 +559,20 @@ jobs:
         run: |
           timeout 900 godot --headless --fixed-fps 20 --path . -- --offline --galaxy --spectate --bots=1 --no-bot-teams --pirates=0 --seed=3 --slow-ways=common,rich,quiet_nebula,rogue,blue_giant,shattered,red_giant,brown_dwarf,wolf_rayet --slow-seeds=2 2>&1 | tee /tmp/slow_ways.log | grep "^ARROW\|^SLOW DONE\|LED WRONG\|SAYS NO"
           grep -q "^SLOW DONE: .* arrows, 0 wrong," /tmp/slow_ways.log
+
+      - name: No moving world runs into a gate, an Outpost or an Exchange (20 maps)
+        if: ${{ !cancelled() && matrix.part == 'travel' }}
+        run: |
+          DRIFT_TEAMS=2 DRIFT_SYSTEMS=5 DRIFT_FROM=6 DRIFT_SEEDS=10 timeout 300 godot --headless --path . -s tools/drift_check.gd
+          DRIFT_TEAMS=4 DRIFT_FROM=18 DRIFT_SEEDS=10 timeout 300 godot --headless --path . -s tools/drift_check.gd
+
+      - name: The arrow from the start of the cruise, never into dust or a closed ring, no blinking (maps 5, 9)
+        if: ${{ !cancelled() && matrix.part == 'travel' }}
+        run: |
+          for s in 5 9; do
+            timeout 600 godot --headless --fixed-fps 20 --path . -- --offline --galaxy --spectate --bots=1 --no-bot-teams --pirates=0 --seed=$s --early-arrow 2>&1 | tee /tmp/early_arrow.log | grep "^EARLY"
+            grep -q "^EARLY ARROW GUARD PASS" /tmp/early_arrow.log || exit 1
+          done
 
       - name: CLEAR WAY stays out of a closed dust ring and shows the way over it (maps 3, 9, 15)
         if: ${{ !cancelled() && matrix.part == 'travel' }}
@@ -711,6 +725,9 @@ jobs:
       - name: Buying an addition to the Outpost from the second player's machine
         if: ${{ !cancelled() && matrix.part == 'lan' }}
         run: timeout 240 bash tools/roof_lan.sh godot
+      - name: A guest sees the shutters over a vault shut and open
+        if: ${{ !cancelled() && matrix.part == 'lan' }}
+        run: timeout 240 bash tools/vault_lan.sh godot
 
       - name: Drones outside over LAN (the second player sees and hits them)
         if: ${{ !cancelled() && matrix.part == 'lan' }}

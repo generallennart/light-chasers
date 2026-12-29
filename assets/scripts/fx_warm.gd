@@ -160,6 +160,7 @@ func _build() -> void:
 			cfx.set("_ripple_shader", rs)   # the same Shader object the game then uses
 		inline.append(rs)
 	inline.append_array(preload("res://scripts/clarity/wind_line.gd").all_shaders())   # a Halberd's first wind-up
+	inline.append_array(preload("res://assets/scripts/hulk_look.gd").fogged())   # the light at a derelict's open doors
 	for sh in inline:
 		var im := ShaderMaterial.new()
 		im.shader = sh

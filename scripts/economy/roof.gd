@@ -15,7 +15,7 @@ const PLACES := 3                  # additions a team may have at a time
 ## name, line, price. The Lookout is thin on purpose: the first shuttle can shoot it
 ## off, and then the team is told nothing (vision, 28 Dec, outpost-first-addition-plan.md).
 const ADDITIONS := {
-	"lookout": {"name": "Lookout", "line": "Tells you of raiders, and at which gate", "price": 350.0},
+	"lookout": {"name": "Lookout", "line": "Tells you of raiders the moment they\ncome through a gate: how many,\nand which gate", "price": 350.0},
 	"storage": {"name": "Storage", "line": "Two more storage rooms", "price": 130.0},
 }
 const LOOK_EVERY := 0.5      # s between two looks
@@ -154,7 +154,7 @@ func step(delta: float) -> void:
 			b.set_module_hp.rpc(i, b.max_hp[i])
 			var what: String = b.design.roof[i]
 			if not j.todo.any(func(k): return b.design.roof[k] == what):
-				econ._tell_team(b.team, "%s ready at your Outpost: %s" % [str(ADDITIONS[what].name).to_upper(), str(ADDITIONS[what].line).to_lower()])
+				econ._tell_team(b.team, "%s ready at your Outpost: %s" % [str(ADDITIONS[what].name).to_upper(), str(ADDITIONS[what].line).replace("\n", " ").to_lower()])
 		if j.todo.is_empty():
 			j.work = 0.0
 

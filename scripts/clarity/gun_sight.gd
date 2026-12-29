@@ -57,6 +57,7 @@ func _draw() -> void:
 		_cut_seat(cam, ship, seat)
 		return
 	cut_now = {}
+	arc_said = ""
 	var dir: Vector3 = controller._aim_dir(ship)
 	var from: Vector3 = controller._turret_pos(ship, seat)
 	var font := ThemeDB.fallback_font
@@ -100,6 +101,7 @@ func _draw() -> void:
 		elif b in ["blocked", "slow"]:
 			why = b
 	Clarity.gun_bears = ok > 0
+	Clarity.gun_why = why
 	Clarity.gun_bears_frame = Engine.get_process_frames()
 	if eye >= 0:
 		_from_gun(font, ship, eye)
@@ -147,7 +149,9 @@ func _draw() -> void:
 			return
 		var still: bool = ship.design.get("base", false)   # a base turns for nobody
 		_label(font, p, blocked_words("" if still else clears(ship, g, ControlLinks.dir_of(ship, g, eye, dir, reach))) if why == "blocked" \
-			else "OUT OF ARC" + ((": " + aim_word) if aim_word != "" else "") + ("" if still else "   or the pilot " + turn), BAD)
+			else arc_words(aim_word, "" if still else turn), BAD)
+		if why == "arc":
+			arc_said = arc_words(aim_word, "" if still else turn)
 		if why == "arc" and not cam.is_position_behind(from + face * reach):
 			# Arrow from the X back toward the middle of the cone.
 			var c := cam.unproject_position(from + face * reach)
@@ -165,6 +169,7 @@ func _draw() -> void:
 			_label(font, p, "%d OF %d GUNS BEAR" % [ok, alive], SIGHT)
 
 
+var arc_said := ""   # guard: the line past the edge of the arc, "" = not said
 var from_now := ""   # guard: the gun the view is from, as written
 
 ## The control room names the gun it looks from, over the bar's head word.
@@ -228,6 +233,14 @@ func _turn_word(ship: Node, g: int, dir: Vector3) -> String:
 		# +y cross = counter-clockwise from above = a left turn in Godot.
 		return "TURN LEFT" if fh.cross(ah).y > 0.0 else "TURN RIGHT"
 	return "NOSE UP" if a.y > f.y else "NOSE DOWN"
+
+
+## Past the edge of the gun's reach: which way to aim, or what the pilot does. With
+## no way to name (the cone lies behind you) still a whole sentence (vision, 29 Dec).
+static func arc_words(aim: String, turn: String) -> String:
+	if aim == "":
+		return "OUT OF ARC · aim elsewhere" + ("" if turn == "" else ", or the pilot " + turn)
+	return "OUT OF ARC: " + aim + ("" if turn == "" else "   or the pilot " + turn)
 
 
 ## The hull is in the way: one sentence, and only advice that helps (vision, 29 Dec).
@@ -364,15 +377,19 @@ func _cut_seat(cam: Camera3D, ship: Node, seat: String) -> void:
 	var tile := "OFF" if not on else "" if full or not _cut.is_empty() or not _cut_far else "TOO FAR"
 	var ready := on and not full and not _cut.is_empty() and word != "no ore"   # bare rock: nothing worth cutting (vision, 29 Dec)
 	var w := minf(230.0, 460.0 / mine.size())
+	# The name is smaller where the word beside it needs the room (three lasers: MINING LASERTOO FAR, 29 Dec).
+	var tw := font.get_string_size(tile, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 10.0 if tile != "" else 0.0
+	var fs := 13
+	while fs > 9 and font.get_string_size("MINING LASER", HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > w - 18.0 - tw:
+		fs -= 1
 	var box := Rect2(size.x / 2.0 - w * mine.size() / 2.0, size.y - 118.0, w * mine.size(), 32.0)
 	for k in mine.size():
 		var r := Rect2(box.position.x + k * w, box.position.y, w - 2.0, box.size.y)
 		draw_rect(r, Bar.READY if ready else Color(0.05, 0.07, 0.11, 0.92))
 		draw_rect(r, Color(0, 0, 0, 0.8) if ready else Color(1, 1, 1, 0.45), false, 1.5)
-		draw_string(font, r.position + Vector2(8, 21), "MINING LASER", HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 12.0, 13, Color(0.04, 0.05, 0.08) if ready else Color.WHITE)
+		draw_string(font, r.position + Vector2(8, 21), "MINING LASER", HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 12.0, fs, Color(0.04, 0.05, 0.08) if ready else Color.WHITE)
 		if tile != "":
-			var tw := font.get_string_size(tile, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
-			draw_string(font, Vector2(r.end.x - tw - 8.0, r.position.y + 20.0), tile, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color.WHITE)
+			draw_string(font, Vector2(r.end.x - tw + 2.0, r.position.y + 20.0), tile, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color.WHITE)
 	Clarity.add_block(to_global_rect(box))
 	# While it cuts: a hand is worth more than nobody's (crew's rule for every ship).
 	cuts = on and not full and not _cut.is_empty() and controller.cut_held()
@@ -386,7 +403,7 @@ func _cut_seat(cam: Camera3D, ship: Node, seat: String) -> void:
 	keys_now = row
 	_caps(font, Vector2(size.x / 2.0, box.end.y + 29.0), row, SIGHT)
 	keys_box = _caps_box
-	cut_now = {"word": word, "tile": tile, "head": head, "ready": ready}
+	cut_now = {"word": word, "tile": tile, "head": head, "ready": ready, "crowded": font.get_string_size("MINING LASER", HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > w - 18.0 - tw}
 
 
 ## The gun's cone, drawn as a dashed ring of directions at the arc angle
