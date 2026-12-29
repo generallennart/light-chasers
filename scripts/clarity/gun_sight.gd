@@ -179,11 +179,12 @@ var far_said := ""   # guard: the line about far shots, as written
 ## (BattleStations.scatter; vision, 29 Dec: the seat says the truth).
 static func far_words(arena_: Node, ship: Node, guns: Array, t: Node) -> String:
 	if t != null and t.alive and BattleStations.no_part(ship, t):
-		return BattleStations.SMALL_WORDS
+		# Farther out nothing hits it at all, and the lines above say so (QA, 29 Dec).
+		return BattleStations.SMALL_WORDS if ship.global_position.distance_to(t.global_position) <= BattleStations.HAND_REACH else ""
 	if t == null or not t.alive or ship.target_module < 0 or not guns.any(func(i: int) -> bool: return ship.hp[i] > 0.0 and BattleStations.scatter(ship, i, arena_) > 0.0 \
 			and ship.global_position.distance_to(t.global_position) <= Gunnery.reach_on(ship, i, t)):
 		return ""
-	return "FAR SHOTS HIT THE SHIP, NOT THE PART YOU CHOSE"
+	return "FAR SHOTS HIT THE SHIP, NOT THE MARKED PART"
 
 
 var arc_said := ""   # guard: the line past the edge of the arc, "" = not said
