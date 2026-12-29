@@ -7846,6 +7846,7 @@ func _mate_lost() -> String:
 		var id: int = arena.spawn_ship_at(case[0], "Dart", DesignLib.get_design("Dart"), _me.global_position + Vector3(0, 4000, 0), 0.0, int(_me.system))
 		await _wait(0.3)
 		var q: Node = arena.ships[id]
+		var say: String = case[2] % q.mark_name() if case[2] != "" else ""   # (the ship is gone by the time it is asked)
 		q.set_meta("flew", case[1])
 		_ctl.plates.aside = {}
 		q.hp.fill(0.0)
@@ -7859,8 +7860,8 @@ func _mate_lost() -> String:
 				heard.append(t)
 				await _snap("mate_lost_%d" % case[1], true)
 		print("[hints] a ship lost: ", heard)
-		if out == "" and heard != ([case[2] % q.mark_name()] if case[2] != "" else []):
-			out = "a lost ship of team %d is told as %s, not '%s'" % [case[0], heard, case[2]]
+		if out == "" and heard != ([say] if say != "" else []):
+			out = "a lost ship of team %d is told as %s, not '%s'" % [case[0], heard, say]
 		await _wait(TopPlates.LOST_STAY)
 	Net.players.erase(977)
 	# The queue by itself: it waits for the danger plate, and falls when old.
