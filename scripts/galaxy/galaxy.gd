@@ -3407,15 +3407,11 @@ func _declutter_labels() -> void:
 		if Clarity.fog_limit < INF and not l.text.begins_with("JUMP > "):
 			var bpar: Node3D = l.get_parent() as Node3D
 			var bpos: Vector3 = bpar.to_global(l.get_meta("body_local")) if l.has_meta("body_local") and bpar else l.global_position
-<<<<<<< HEAD
 			if cam.global_position.distance_to(bpos) > maxf(Clarity.fog_limit, float(l.get_meta("reads_from", 0.0))):   # a sleeping star: as far as your guns
-=======
-			if cam.global_position.distance_to(bpos) > Clarity.fog_limit:
 				if _flat_by.has(l):   # it stood here a moment ago: softly gone
 					_going.append([_flat_by[l], now_f])
 				FogNames.hide(l)
 				l.remove_meta("stood")
->>>>>>> origin/fog-names
 				l.visible = false
 				l.set_meta("declutter_hidden", true)
 				continue

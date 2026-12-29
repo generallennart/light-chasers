@@ -46,6 +46,7 @@ static func make(s: Dictionary) -> WakeArt:
 		n.add_child(glow)
 		var word := PhenomenaArt.label("", (w.at as Vector3) + Vector3.UP * WakeStar.R * 1.5, Color.WHITE)
 		word.set_meta("body_local", w.at)
+		word.set_meta("disc_r", WakeStar.R)
 		n.add_child(word)
 		n._stars.append([m, gm, glow, word])
 	return n
@@ -63,6 +64,10 @@ func update(s: Dictionary, t: float) -> void:
 		p[2].visible = h > 0.0
 		p[3].text = WakeStar.label(w, t)
 		p[3].set_meta("reads_from", reads)
+		if WakeStar.sleeps(w, t):   # one that can be shot: its name comes in the first frame out of the fog
+			p[3].set_meta("first_out", true)
+		elif p[3].has_meta("first_out"):
+			p[3].remove_meta("first_out")
 
 
 ## Named from where your guns reach it, though the fog hides more (vision, 29 Dec: at
