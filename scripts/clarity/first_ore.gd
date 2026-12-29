@@ -241,6 +241,8 @@ func _row_free() -> bool:
 		return false
 	if c.goal_read < c.GOAL_STAY - 1.0 and Objectives.told(rules, int(c.my().get("team", -1))):
 		return false   # how the match is won comes first
+	if not Clarity.side_notices.is_empty():
+		return false   # the base's own news (HOME, the yard, the store)
 	return not (Clarity.fight_now or Clarity.walk_fight or Clarity.suit_fight or Clarity.map_open or Clarity.informed or Clarity.dialog_open() or c.tips_shut() \
 			or p.hush or p.busy or p.alarm or not p.now.is_empty() or not p.waiting.is_empty() or not c.notice_idle() or float(c.my().get("dead", 0.0)) > 0.0)
 

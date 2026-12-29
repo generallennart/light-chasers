@@ -240,6 +240,11 @@ func _first_ore() -> String:
 	if line.said != "" or str(_ctl.plates.now.get("text", "")) != "CONTRACT DONE: 40 Ferrite":
 		fails.append("with news it reads '%s', the news '%s'" % [line.said, _ctl.plates.now.get("text", "")])
 	await row.call("after the news", map)
+	econ.view.notice("HOME: you earn 25 Scrip a minute for your team")
+	await _wait(0.5)
+	if line.said != "" or Clarity.side_notices.is_empty():
+		fails.append("with the base's news it reads '%s'" % line.said)
+	await row.call("after the base's news", map)
 	_tab(true)
 	await _wait(0.4)
 	if line.said != "":
