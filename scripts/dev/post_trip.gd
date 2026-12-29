@@ -87,11 +87,13 @@ func _start() -> void:
 		return
 	for sp in _spots(field_sys):
 		if sp[1] == field:
+			for sys in g.data.systems:
+				print("PTSYS %d %s %s homes %s links %s" % [int(sys.id), sys.name, sys.get("type", "?"), sys.homes, sys.links])
 			print("PTRIP field worth %d in system %d, %d m from the gate home" % [int(sp[0]), field_sys, 0 if field_sys == home_sys else int(field.distance_to(g.jump_point(field_sys, home_sys)))])
 	econ.clear_materials(b)
 	econ.set_materials(b, {"volatiles": KEEP})
 	for k in many:
-		var s: Node = arena.ships[arena.spawn_design(0, "Prospector", b.global_position + Vector3(60.0 * k, b.radius + 60.0, 0), 0.0, 0, DesignLib.get_design("Prospector"), home_sys)]
+		var s: Node = arena.ships[arena.spawn_design(0, "Prospector", b.global_position + Vector3(500.0 * k, b.radius + 60.0, 0), 0.0, 0, DesignLib.get_design("Prospector"), home_sys)]
 		arena.crew[900 + k] = {"team": 0, "ship": s.ship_id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0}
 		econ.jumps_left[s.ship_id] = EconDefs.START_JUMPS
 		if field.is_finite():
@@ -118,7 +120,8 @@ func _physics_process(delta: float) -> void:
 		if not is_instance_valid(s) or not s.alive:
 			_end("a ship is lost")
 			return
-		s.set_meta("test_helm", _helm(s, delta))
+		# One after the other: side by side they rammed each other on the way.
+		s.set_meta("test_helm", _helm(s, delta) if t > 40.0 * crew.find(s) else {"move": Vector3.ZERO, "turn": Vector3.ZERO})
 	if how in ["post", "homepost"] and post == null:
 		if post_at < 0.0 and crew.any(func(s): return g.ship_system(s) == field_sys and s.global_position.distance_to(field) < 1500.0):
 			post_at = t + FieldPost.UNFOLD_TIME
@@ -126,10 +129,28 @@ func _physics_process(delta: float) -> void:
 		if post_at > 0.0 and t >= post_at:
 			post = econ.posts.raise(0, field + Vector3(0, 250, 0), 0.0, field_sys)
 			econ.posts.finish(post)
+	if fmod(t, 20.0) < delta:   # somebody aboard mends one broken part in 20 s
+		for s in crew:
+			for i in s.types.size():
+				if s.hp[i] > 0.0 and s.hp[i] < s.max_hp[i] * 0.5 and not s.ghost[i]:
+					print("PTMEND %.1f min #%d %s" % [t / 60.0, s.ship_id, s.types[i]])
+					s.set_module_hp.rpc(i, s.max_hp[i])
+					break
 	if t >= next:
 		next = t + 60.0
 		_count()
 		print("PTRIP min %d earned %d | %s" % [int(t / 60.0), int(earned), "; ".join(crew.map(func(s): return "sys %d %s hold %d of %d, %d m/s" % [g.ship_system(s), s.get_meta("farm_state", "mine"), int(econ.used(s.ship_id)), int(econ.capacity(s)), int(s.velocity.length())]))])
+		for s in crew:   # why one stands still
+			if s.velocity.length() < 20.0:
+				var k: int = s.get_meta("farm_rock", -1)
+				var to: int = home_sys if s.get_meta("farm_state", "mine") == "home" and post == null else field_sys
+				var here: int = g.ship_system(s)
+				var why := ""
+				if here != to:
+					why = "gate %d m, jump '%s' charge %.1f tank %d" % [int(s.global_position.distance_to(g.jump_point(here, g.route(here, to)[0]))), g.jump_allowed(s), s.jump_charge, int(econ.jumps_left.get(s.ship_id, 0))]
+				elif k >= 0:
+					why = "rock %d of %s %d, %d m, lasers %s" % [k, econ.rock_info[k].material, int(econ.rock_info[k].amount), int(s.global_position.distance_to(arena.rocks[k][0]) - arena.rocks[k][1]), range(s.types.size()).filter(func(i): return s.types[i] == "mining").map(func(i): return s.is_online(i) and ControlLinks.mining_manned(s, i, arena))]
+				print("PTSTILL #%d hull %.2f %s | broken %s" % [s.ship_id, s.health_fraction(), why, range(s.types.size()).filter(func(i): return s.hp[i] <= 0.0).map(func(i): return s.types[i])])
 	if t >= mins * 60.0:
 		_count()
 		_end("time")
