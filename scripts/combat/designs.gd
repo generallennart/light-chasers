@@ -123,6 +123,42 @@ const WAYFARER := {
 	},
 }
 
+const HOLDFAST := {
+	"name": "Holdfast", "category": "Defensive", "size": "M",
+	"note": "Long corvette for a pilot and a gunner: two rooms or plates between the cockpit and the bow, the stern and both sides. One laser in the bow for the pilot, a cannon turret on top, a small medbay. Job: bring its crew home. It lives about twice as long as a Ranger and outruns nothing. Weakness: slow, few guns, no shield.",
+	"facings": {"0,1,-2": "front"},
+	"layers": {
+		1: [
+			". . . . . . . ",
+			". . . . . . . ",
+			". . . . . . . ",
+			". . . C1+ . . ",
+			". . . + + . . ",
+			". . . . . . . ",
+			". . . . . . . ",
+			". . . . . . . ",
+			". . . . . . . ",
+			". . . . . . . ",
+			". . . . . . . ",
+			". . . . . . . ",
+		],
+		0: [
+			". . TbLpTb. . ",
+			". # + + + # . ",
+			"# # h h h # # ",
+			"# @ + h QaQa# ",
+			"# + + # QaQa# ",
+			"# i # # # m # ",
+			"# h h H h B # ",
+			"TrR + h h + Tl",
+			"+ + + h h h + ",
+			"~ h # # QbQb# ",
+			"T h h h QbQbT ",
+			"+ . . J . . + ",
+		],
+	},
+}
+
 const RANGER := {
 	"name": "Ranger", "category": "Allrounder", "size": "M",
 	"note": "Two-player corvette: a pilot laser on each flank, a gunner's cannon turret on top, the control room and a block of armour before the cockpit. A small medbay. Job: the first real crew ship. Weakness: a ram breaks its bow, no shield.",
@@ -1001,7 +1037,7 @@ const CATEGORIES := {
 ## them once every part of theirs can be built.
 ## A group's fourth ship and up stand here too: the three above are the sizes
 ## S, M and L the bot teams buy by.
-const JOINS_LATER := {"Allrounder": ["Ward Ranger", "Tug", "Stun Ranger"], "Offensive": ["Mallet", "Halberdier", "Prism", "Ionizer", "Firestarter", "Hive", "Minelayer", "Hacker"], "Scouting": ["Shade"], "Farming": ["Forge", "Thresher"], "Boarding": ["Bomber", "Sawfish"]}
+const JOINS_LATER := {"Defensive": ["Holdfast"], "Allrounder": ["Ward Ranger", "Tug", "Stun Ranger"], "Offensive": ["Mallet", "Halberdier", "Prism", "Ionizer", "Firestarter", "Hive", "Minelayer", "Hacker"], "Scouting": ["Shade"], "Farming": ["Forge", "Thresher"], "Boarding": ["Bomber", "Sawfish"]}
 
 
 # --- Workstream D test ships (new weapons and systems) ---------------------------
@@ -1550,8 +1586,8 @@ const SAWFISH := {
 
 ## Loadable by name for our tests, in no list a player sees.
 const NOT_LISTED := ["Anvil"]
-const ORDER := ["Sparrow", "Frame M", "Frame L", "Wayfarer", "Ranger", "Vanguard", "Gleaner", "Prospector", "Tandem", "Reclaimer", "Mosquito", "Pathfinder", "Watchtower", "Shell", "Redoubt", "Citadel", "Dart", "Lancer", "Ravager", "Hive", "Needle", "Wasp", "Siege Barge", "Beacon", "Lighthouse", "Mallet",
+const ORDER := ["Sparrow", "Frame M", "Frame L", "Wayfarer", "Ranger", "Vanguard", "Gleaner", "Prospector", "Tandem", "Reclaimer", "Mosquito", "Pathfinder", "Watchtower", "Shell", "Holdfast", "Redoubt", "Citadel", "Dart", "Lancer", "Ravager", "Hive", "Needle", "Wasp", "Siege Barge", "Beacon", "Lighthouse", "Mallet",
 	"Ionizer", "Stun Ranger", "Ward Ranger", "Halberdier", "Prism", "Tug", "Bomber", "Firestarter", "Hacker", "Minelayer", "Forge", "Sawfish", "Shade", "Thresher", "Outpost", "Anvil"]
-const ALL := {"Sparrow": FRAME_S, "Frame M": FRAME_M, "Frame L": FRAME_L, "Wayfarer": WAYFARER, "Ranger": RANGER, "Vanguard": VANGUARD, "Gleaner": GLEANER, "Prospector": PROSPECTOR, "Tandem": TANDEM, "Reclaimer": RECLAIMER, "Mosquito": GLINT, "Pathfinder": PATHFINDER, "Watchtower": WATCHTOWER, "Shell": SHELL, "Redoubt": REDOUBT, "Citadel": CITADEL, "Dart": DART, "Lancer": LANCER, "Ravager": RAVAGER, "Hive": HIVE, "Needle": NEEDLE, "Wasp": WASP, "Siege Barge": SIEGE_BARGE, "Beacon": BEACON, "Lighthouse": LIGHTHOUSE, "Mallet": MALLET,
+const ALL := {"Sparrow": FRAME_S, "Frame M": FRAME_M, "Frame L": FRAME_L, "Wayfarer": WAYFARER, "Ranger": RANGER, "Vanguard": VANGUARD, "Gleaner": GLEANER, "Prospector": PROSPECTOR, "Tandem": TANDEM, "Reclaimer": RECLAIMER, "Mosquito": GLINT, "Pathfinder": PATHFINDER, "Watchtower": WATCHTOWER, "Shell": SHELL, "Holdfast": HOLDFAST, "Redoubt": REDOUBT, "Citadel": CITADEL, "Dart": DART, "Lancer": LANCER, "Ravager": RAVAGER, "Hive": HIVE, "Needle": NEEDLE, "Wasp": WASP, "Siege Barge": SIEGE_BARGE, "Beacon": BEACON, "Lighthouse": LIGHTHOUSE, "Mallet": MALLET,
 	"Ionizer": IONIZER, "Stun Ranger": STUN_RANGER, "Ward Ranger": WARD_RANGER, "Halberdier": HALBERDIER, "Prism": PRISM, "Tug": TUG, "Bomber": BOMBER,
 	"Firestarter": FIRESTARTER, "Hacker": HACKER, "Minelayer": MINELAYER, "Sawfish": SAWFISH, "Shade": SHADE, "Thresher": THRESHER, "Forge": FORGE, "Outpost": OUTPOST, "Anvil": ANVIL}
