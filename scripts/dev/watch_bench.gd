@@ -14,6 +14,7 @@ const STARTS := 5
 var arena: Node
 var bad := []
 var hits := 1.0        # share of a person's shots that hit
+var _waits := ""       # where the drone stands before anybody comes
 var _rng := RandomNumberGenerator.new()
 
 
@@ -36,7 +37,7 @@ func _go() -> void:
 	await get_tree().create_timer(1.0).timeout
 	arena.set_physics_process(false)
 	print("WATCH hp %d, %.0f damage every %.2f s, aim %.1f, pace %.2f, hits %.2f, stops at %.1f m" % [BayDrones.HP.watch, BayDrones.WATCH_DAMAGE, BayDrones.WATCH_GAP, BayDrones.AIM, BayDrones.HUNT, hits, BayDrones.STOP_AT])
-	for n: String in SHIPS:
+	for n: String in _ships():
 		var s: Node = arena.ships[arena.spawn_design(0, n, Vector3(0, 4000, 0), 0.0, 0)]
 		await get_tree().process_frame
 		_ship(s, n)
@@ -44,6 +45,14 @@ func _go() -> void:
 	# be down well before (vision and QA round 38, 24 Dec).
 	print("WATCH GUARD PASS" if bad.is_empty() else "WATCH GUARD FAIL: " + "; ".join(bad))
 	get_tree().quit(0 if bad.is_empty() else 1)
+
+
+## --ships=Ranger,Wasp: only those.
+func _ships() -> Array:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--ships="):
+			return Array(a.trim_prefix("--ships=").split(","))
+	return SHIPS
 
 
 func _ship(s: Node, title: String) -> void:
@@ -111,12 +120,15 @@ func _ship(s: Node, title: String) -> void:
 	s.queue_free()
 
 
+## --trace: with --spots, where drone and runner are every half second.
 func _spot(s: Node, i: int, goal: Vector3i, from: Array, title: String) -> void:
 	var was: String = s.types[i]
 	s.types[i] = "drones_watch"
+	if OS.get_cmdline_user_args().has("--trace"):
+		print("TRACE ---- %s %s, seat %s, starts %s" % [title, was, goal, from])
 	var ran := from.map(func(t): return _run(s, i, goal, [t], "run"))
 	var fought := from.map(func(t): return _run(s, i, goal, [t], "fight"))
-	print("SPOT %-10s %s, %d tiles from the seat: runners stood %s s, drone beaten %d of %d" % [title, was, _path(s, s.cells[i], goal).size() - 1, ran.map(func(x): return snappedf(x.stood, 0.1)), fought.filter(func(x): return x.killed).size(), from.size()])
+	print("SPOT %-10s %s, %d tiles from the seat, waits %s: runners stood %s s, drone beaten %d of %d" % [title, was, _path(s, s.cells[i], goal).size() - 1, _waits, ran.map(func(x): return snappedf(x.stood, 0.1)), fought.filter(func(x): return x.killed).size(), from.size()])
 	s.types[i] = was
 
 
@@ -147,6 +159,9 @@ func _run(s: Node, bay: int, goal: Vector3i, from: Array, how: String) -> Dictio
 		for k in 1200:   # out before anybody comes: it is at its post
 			s.set_meta("drone_bots", 9.0)
 			BayDrones.step(arena, s, DT)
+	if s.house_drones.has(bay):
+		var at := ShipInterior.tile_of(s.house_drones[bay].at)
+		_waits = "%d tiles off%s" % [_path(s, at, goal).size() - 1, "" if ShipInterior.line_of_sight(s, s.house_drones[bay].at, ShipInterior.tile_center(goal)) else ", seat out of sight"]
 	var pups := []
 	for k in from.size():
 		var id := 9700 + k
@@ -160,6 +175,10 @@ func _run(s: Node, bay: int, goal: Vector3i, from: Array, how: String) -> Dictio
 		t += DT
 		s.set_meta("drone_bots", 9.0)
 		BayDrones.step(arena, s, DT)
+		if OS.get_cmdline_user_args().has("--trace") and how == "run" and s.house_drones.has(bay) and fmod(t, 0.5) < DT and arena.avatar_pos.has(pups[0].id):
+			var hd: Dictionary = s.house_drones[bay]
+			var pp: Vector3 = arena.avatar_pos[pups[0].id][1]
+			print("TRACE %4.1f drone %s %s%s, person %s, %.1f m, sees %s" % [t, ShipInterior.tile_of(hd.at), hd.job, " waits at a door" if not s.door_work.is_empty() else "", ShipInterior.tile_of(pp), pp.distance_to(hd.at), ShipInterior.line_of_sight(s, hd.at, pp)])
 		for p in pups:
 			if not arena.avatar_pos.has(p.id):
 				p.lost = Defs.CREW_HP

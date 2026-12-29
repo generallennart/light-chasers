@@ -573,8 +573,14 @@ static func _watch(arena: Node, s: Node, d: Dictionary, m: Dictionary, delta: fl
 				them = arena.avatar_pos[q][1]
 		var w = way(s, d.at, func(p, _t): return spot.call(p, KEEP, STOP_AT + 0.4), them)
 		if w == null and s.door_work.values().any(func(q): return q[1]):
-			# They break a door: it waits for them on its own side of it.
-			w = way(s, d.at, func(p, t): return p.distance_to(them) >= KEEP and p.distance_to(them) <= 5.0 and t.y == ShipInterior.tile_of(them).y, them)
+			# They break a door: it waits where it sees that door, else the way there
+			# can lead over another deck (Prospector, 29 Dec). Never next to it.
+			var at_work: Array = s.door_work.keys().filter(func(k): return s.door_work[k][1] and ShipInterior.door_mid(k).distance_to(them) < 2.5)
+			if not at_work.is_empty():
+				w = way(s, d.at, func(p, t): return t.y == at_work[0].y and p.distance_to(them) >= KEEP and p.distance_to(them) <= Defs.PISTOL_RANGE \
+					and ShipInterior.door_tiles(at_work[0]).any(func(q): return ShipInterior.line_of_sight(s, p, ShipInterior.tile_center(q))), them)
+			if w == null:
+				w = way(s, d.at, func(p, t): return p.distance_to(them) >= KEEP and p.distance_to(them) <= 5.0 and t.y == ShipInterior.tile_of(them).y, them)
 		elif w == null:   # in a small room: from its doorway
 			w = way(s, d.at, func(p, _t): return spot.call(p, ELBOW, STOP_AT + 0.4), them)
 			if w == null:
