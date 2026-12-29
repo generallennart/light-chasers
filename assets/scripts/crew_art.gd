@@ -61,18 +61,51 @@ static var _outlines: Dictionary = {}   # mesh -> outline mesh
 ## Dark ink shell: an outline mesh with merged normals (Mesh.create_outline),
 ## so flat-shaded boxes get one closed line instead of broken shards.
 static func _ink(team: int) -> StandardMaterial3D:
+	if RoomLook.calm and _inks.has(team):
+		return _inks[team]
 	var ink := StandardMaterial3D.new()
 	ink.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	ink.cull_mode = BaseMaterial3D.CULL_BACK   # create_outline flips winding
 	ink.albedo_color = Clarity.hull(team).darkened(0.7)
 	if RoomLook.calm:   # pale: the suit is a middle grey and so is many a floor, this line is lighter than either
 		ink.albedo_color = Clarity.hull(team).lerp(Color.WHITE, 0.7)
+		_inks[team] = ink
+		_side_line(team)
 	return ink
+
+
+## Whose side somebody is on, told without colour (vision, 29 Dec): the pale line
+## round your own people is whole, round everybody else's it is broken.
+static var _inks := {}      # team -> its line, one for all of them
+static var _mine := -1      # the team of whoever looks, -1 = nobody's: every line whole
+static var _broken: Texture2D
+const DASH := 0.17          # m, a light or a dark piece of a broken line
+
+static func seen_by(team: int) -> void:
+	if team == _mine:
+		return
+	_mine = team
+	for t: int in _inks:
+		_side_line(t)
+
+
+static func _side_line(team: int) -> void:
+	var ink: StandardMaterial3D = _inks[team]
+	var foe := _mine >= 0 and team != _mine
+	if foe and _broken == null:
+		var img := Image.create(64, 64, false, Image.FORMAT_L8)
+		for y in 64:
+			for x in 64:
+				img.set_pixel(x, y, Color.WHITE if posmod(x + y / 2, 64) < 34 else Color(0.03, 0.03, 0.03))
+		_broken = ImageTexture.create_from_image(img)
+	ink.albedo_texture = _broken if foe else null
+	ink.uv1_triplanar = foe
+	ink.uv1_scale = Vector3.ONE / (DASH * 2.0)
 
 
 static func _outline(mi: MeshInstance3D, ink: Material, margin := 0.018) -> void:
 	if not _outlines.has(mi.mesh):
-		_outlines[mi.mesh] = Coarser.of(ink_shell(mi.mesh, margin))
+		_outlines[mi.mesh] = Coarser.of(ink_shell(mi.mesh, margin * (1.6 if RoomLook.calm else 1.0)))
 	var o := MeshInstance3D.new()
 	o.name = "ink"
 	o.mesh = _outlines[mi.mesh]

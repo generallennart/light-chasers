@@ -8,7 +8,7 @@ extends Node
 ## @shell:23 (any storable kind): that is all the ship has in its hold.
 ## @out: the bay's drone is started. @battery, @hold-ferrite: in my hands.
 ## @run: a saw turns. @forming-20: somebody is coming back since 20 s. --tour-film=N: N pictures in a row instead of one.
-## @seen: people in the four nearest rooms, no air in the fifth; measures whether they stand out (STANDS OUT PASS). @gasp: no air in the nearest.
+## @seen: people in the four nearest rooms, no air in the fifth; measures whether they stand out (STANDS OUT PASS). @pair: friend and foe side by side. @gasp: no air in the nearest.
 ## --tour-round: as QA stands (vision's rule, 24 Dec): from the first step inside
 ## and from the middle, looking four ways: eight stills, _d0.._d3 and _m0.._m3.
 ## --tour-shift=X,Z: metres off the room's middle. --tour-secs=N: wait per room.
@@ -306,7 +306,7 @@ func _set_state(s: Node, i: int, state: String) -> Callable:
 			s.fires[s.cells[i]] = 1.0
 		"breach":
 			s.breaches[s.cells[i]] = 0.15
-		"seen", "gasp":   # in the four nearest rooms: a teammate, a boarder, a hired crewmate and a watch drone of the enemy; a fifth without air
+		"seen", "pair", "gasp":   # in the four nearest rooms: a teammate, a boarder, a hired crewmate and a watch drone of the enemy; a fifth without air
 			var rooms_by := {}
 			for t: Vector3i in ShipInterior.tiles(s):
 				var q: int = ShipInterior.tiles(s)[t][0]
@@ -327,6 +327,21 @@ func _set_state(s: Node, i: int, state: String) -> Callable:
 				return t.queue_free
 			near.sort_custom(func(a, b): return rooms_by[a][0] < rooms_by[b][0])
 			var figs := []
+			if state == "pair":   # a teammate and a boarder side by side in each: who is who, in grey?
+				var twos := []
+				for k in mini(4, near.size()):
+					for e in 2:
+						var ours: bool = (e == 0) == (k in [1, 2])
+						var kind: String = ["human", "mate", "human", "mate"][k]
+						var f := RoomArt.crew_figure(s.team if ours else 1 - s.team, kind)
+						var dk: Node3D = s.interior._deck(s.cells[i].y)
+						dk.add_child(f)
+						f.position = dk.transform.affine_inverse() * (ShipInterior.tile_center(rooms_by[near[k]][1]) + Vector3(e * 1.1 - 0.55, 0, 0.1))
+						f.rotation.y = 2.4 + e * 1.2
+						twos.append(f)
+						print("ROOM TOUR pair: ", s.types[near[k]], " ", ["left", "right"][e], " ", "ours" if ours else "theirs")
+				return func(): twos.map(func(g): g.queue_free())
+			var twos := []
 			for k in mini(4, near.size()):
 				var f: Node3D = [RoomArt.crew_figure.bind(s.team, "human"), RoomArt.crew_figure.bind(1 - s.team, "human"), RoomArt.crew_figure.bind(s.team, "mate"), WalkerArt.figure.bind(1 - s.team, "watch")][k].call()
 				s.interior._deck(rooms_by[near[k]][1].y).add_child(f)
