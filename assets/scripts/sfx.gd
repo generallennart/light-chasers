@@ -516,6 +516,11 @@ static func through_hull(name: String, pos: Vector3, dist: float, parent: Node, 
 	return p
 
 
+## s until the news that plays now has been heard.
+static func news_wait() -> float:
+	return maxf(0.0, (_news_free_ms - Time.get_ticks_msec()) / 1000.0)
+
+
 ## Match-wide news, heard the same wherever you are ("core_taken",
 ## "core_delivered", "core_home", "team_out"). mood: 1 good for you (bright),
 ## -1 bad for you (lower, darker), 0 between other teams (plain, 6 dB under).
