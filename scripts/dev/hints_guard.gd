@@ -10062,7 +10062,9 @@ func _every_page() -> String:
 	var was: Transform3D = s.global_transform
 	var up := maxf(9000.0, GalaxyGen.radius_of(arena.galaxy.system(int(s.system))) * arena.galaxy.PLANE_H * 1.15)   # above the plane, in a big system too
 	var home: int = s.system
-	var at := [was.origin + Vector3(0, up, 0)]
+	var over := Vector3(was.origin.x, arena.galaxy.system(home).offset.y + up, was.origin.z)   # from the plane, wherever an earlier part left the ship
+	var at := [over]
+	print("[hints] every page from ", was.origin, ", over ", over)
 	var seat: Vector3i = ShipInterior.seat_tile(s, "helm")
 	var danger := [""]
 	_hold = func() -> void:
@@ -10103,7 +10105,7 @@ func _every_page() -> String:
 				at[0] = st.pos + (st.pos - under).normalized() * 150.0
 			arena.galaxy.place(s, int(st.get("sys", 0)), at[0])
 		elif s.system != home:
-			at[0] = was.origin + Vector3(0, up, 0)
+			at[0] = over
 			arena.galaxy.place(s, home, at[0])
 		danger[0] = row[1]
 		if "boarder" in row[1]:   # (not before: with a boarder aboard the builder does not open)
