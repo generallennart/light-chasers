@@ -20,6 +20,7 @@ func _ready() -> void:
 		await _first_break()
 	else:
 		await _run()
+		await _what_ended()
 	print("SYSTEMS TEST %s" % ("PASS" if fails.is_empty() else "FAIL"))
 	for f in fails:
 		print("  FAIL: ", f)
@@ -67,6 +68,17 @@ func _spawn_design(team: int, design: String, d: Dictionary, pos: Vector3, yaw :
 	arena._spawner.spawn({"id": id, "team": team, "design": design, "design_data": d, "slot": 0, "pos": pos, "yaw": yaw})
 	var s = arena.ships[id]
 	return s
+
+
+## What ended the ship: the reactor, though its blast takes the cockpit too. Last of
+## all: the wrecks it leaves would lie in the way of the others.
+func _what_ended() -> void:
+	for kind: String in ["heart", "brain"]:
+		var pr: Array = await _pair("Ranger", "Vanguard", 300.0)
+		var a: Node = pr[0]
+		var last: int = NearEnd.last_of(a, kind)
+		a.damage_module(last, 9999.0, 0.0, arena)
+		_check(not a.alive and NearEnd.why(a) == kind, "the Ranger's %s goes first, and the line after death names it (%s; cockpit left: %d)" % [kind, NearEnd.why(a), a.count_brains()])
 
 
 func _pair(a: String, b: String, gap := 60.0) -> Array:
