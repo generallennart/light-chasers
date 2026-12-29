@@ -120,7 +120,7 @@ func _arena() -> Node:
 ## My ship, another armed one of my team, or an enemy's.
 func _who(a: Node, who: String) -> Node:
 	var c: Dictionary = a.crew[multiplayer.get_unique_id()]
-	var me: Node = a.ships[c.ship if int(c.ship) != 0 else c.walk]
+	var me: Node = a.ships[c.ship if int(c.ship) != 0 else c.walk if int(c.walk) != 0 else int(a.evas[multiplayer.get_unique_id()].from)]   # outside: the ship I left
 	if who == "me":
 		return me
 	var all: Array = a.ships.values().filter(func(s: Node) -> bool: return s.alive and s != me and s.team in [0, 1] and (s.team == me.team) == (who == "mate") and a.match_rules._fights(s))
@@ -221,7 +221,7 @@ func _do(line: String) -> void:
 				print("[drive] raid with ", k)
 		"pirates":
 			for a in get_tree().root.find_children("*", "", true, false).filter(func(q): return q.get("match_rules") != null and q.has_method("request_seat")):
-				var me: Node = a.ships[a.crew[1].ship if int(a.crew[1].ship) != 0 else a.crew[1].walk]
+				var me: Node = _who(a, "me")
 				var ids: Array = a.get_node("Pirates")._spawn_group(me.system, "roam", me.global_position + Vector3(n.call(1), 80, 0), 3)
 				for i in ids:
 					a.ships[i].global_position = me.global_position + Vector3(n.call(1), 80, 60 * (i % 3))
@@ -350,6 +350,24 @@ func _do(line: String) -> void:
 					them[t].global_position = where.call(t)
 					them[t].velocity = Vector3.ZERO
 				await get_tree().process_frame
+		"outside":   # outside [METRES] [N]: N plates of my ship's back are hurt, and I float in my suit so far over the first, looking at it
+			var a := _arena()
+			var s := _who(a, "me")
+			var top := {}   # the topmost part of each column
+			for i in s.types.size():
+				var c: Vector3i = s.cells[i]
+				if not top.has(Vector2i(c.x, c.z)) or s.cells[top[Vector2i(c.x, c.z)]].y < c.y:
+					top[Vector2i(c.x, c.z)] = i
+			var plates: Array = top.values().filter(func(i: int) -> bool: return Defs.family(s.types[i]) in ShipInterior.STRUCTURE)
+			plates.sort_custom(func(x: int, y: int) -> bool: return s.cell_pos(x).length() < s.cell_pos(y).length())
+			for i: int in plates.slice(0, int(n.call(2)) if w.size() > 2 else 3):
+				s.hp[i] = s.max_hp[i] * 0.3
+			var up: Vector3 = s.global_basis.y
+			a.eva_start(1, s.global_transform * s.cell_pos(plates[0]) + up * (n.call(1) if w.size() > 1 else 4.0), s.velocity, s)
+			await _wait(0.5)
+			a.controller._walk_yaw = 0.0
+			a.controller._look_pitch = -0.7
+			print("[drive] outside over part ", plates[0], " of ", s.display_name(), ", ", plates.size(), " plates on its back")
 		"aboard":   # aboard DESIGN FAMILY: I stand in that room of the nearest enemy ship of that design, as after a landing
 			var a := _arena()
 			var mine := _who(a, "me")
@@ -375,7 +393,7 @@ func _do(line: String) -> void:
 				a.bot_minds[id]["on"] = s.ship_id
 				a._launch(id, a.crew[id], foe, bays[k % bays.size()], (s.global_position - foe.global_position).normalized())
 				await _wait(1.0)
-		"rock":   # rock DESIGN METRES: I fly that ship, its nose to the nearest full rock of this system
+		"rock_ship":   # rock_ship DESIGN METRES: I fly that ship, its nose to the nearest full rock of this system
 			var a := _arena()
 			var s := _who(a, "me")
 			var best := -1

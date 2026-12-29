@@ -1942,6 +1942,8 @@ func _lone_hole_warnings(ship: Node, j: Dictionary) -> void:
 				var c = arena.crew[peer]
 				if c.get("ship", 0) == ship.ship_id or c.get("walk", 0) == ship.ship_id:
 					arena._tile_notice_to(peer, "NO RETURN", steps[k][1])
+					if k != 1:   # the first and the last (vision, 29 Dec)
+						arena.press_heard(peer, arena.LOST)
 			break
 
 

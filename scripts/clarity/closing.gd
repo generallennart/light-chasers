@@ -27,11 +27,12 @@ var _t := 0.0
 var _next := 0.0
 
 
-## The ship you are aboard while it is one of your team's, at a seat or on foot.
+## The ship you are aboard while it is one of your team's, at a seat or on foot. In
+## your suit the one you left: any shot close by kills you there (29 Dec).
 static func mine(arena: Node, me: Dictionary) -> Node:
-	if me.is_empty() or float(me.get("dead", 0.0)) > 0.0 or me.get("eva", false) or me.has("pod"):
+	if me.is_empty() or float(me.get("dead", 0.0)) > 0.0 or me.has("pod"):
 		return null
-	var s: Node = arena.ships.get(int(me.get("ship", 0)) if int(me.get("ship", 0)) != 0 else int(me.get("walk", 0)))
+	var s: Node = arena.ships.get(int(me.get("out_of", 0)) if me.get("eva", false) else int(me.get("ship", 0)) if int(me.get("ship", 0)) != 0 else int(me.get("walk", 0)))
 	return s if s != null and s.alive and s.team == me.team else null
 
 

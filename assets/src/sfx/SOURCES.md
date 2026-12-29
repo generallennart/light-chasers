@@ -434,3 +434,5 @@ CC BY-NC sound in it), 177556 (synthesised sounds and files of unknown licence m
 | [353233](https://freesound.org/s/353233/) | Sojan | Ship Bell Single Ring | a ship of your team is lost |
 | [375708](https://freesound.org/s/375708/) | sgossner | Ratchet (ratchet1.wav) | armed enemies close in on you |
 | [763483](https://freesound.org/s/763483/) | tt_runscript | KS-20419L1 telephone buzzer | a crewmate asks you for something |
+| [207321](https://freesound.org/s/207321/) | PatrickLieberkind | Machine Shutdown | an enemy ship you beat is a wreck, its machines run down |
+| [829850](https://freesound.org/s/829850/) | V0iDin6 | Industrial light switch | your lock on a target is lost |

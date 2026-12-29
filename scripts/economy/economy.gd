@@ -2099,10 +2099,11 @@ func _jump_cost(s: Node) -> float:
 
 
 ## Away from the dock: Volatiles bought or refined on the way go into the tank
-## first. A contract's goods never do.
+## first. A contract's goods never do, nor what a pirate nest guards: it never
+## jumps, and the map says how much there is to win.
 func _fuel_from_hold(s: Node) -> void:
 	var had := int(jumps_left.get(s.ship_id, 0))
-	if had >= EconDefs.START_JUMPS:
+	if had >= EconDefs.START_JUMPS or s.has_meta("scrap_share"):
 		return
 	var n := _jump_cost(s)
 	if store().count(s, "volatiles") - _along(s, "volatiles") + 0.001 >= n and ship_pay(s.ship_id, {"volatiles": n}):
