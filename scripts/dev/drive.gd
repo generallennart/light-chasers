@@ -321,12 +321,17 @@ func _do(line: String) -> void:
 				for i in a.rocks.size():
 					if a.economy.rock_info[i].material == w[k] and a.rock_nodes[i] != null and (at < 0 or absf(a.rocks[i][1] - 9.0) < absf(a.rocks[at][1] - 9.0)):
 						at = i
-				if at < 0:
-					print("[drive] no rock of ", w[k])
-					continue
+				var made := at < 0   # none in this galaxy: a Ferrite rock with that ore on it
+				if made:
+					for i in a.rocks.size():
+						if a.economy.rock_info[i].material == "ferrite" and a.rock_nodes[i] != null and (at < 0 or absf(a.rocks[i][1] - 9.0) < absf(a.rocks[at][1] - 9.0)):
+							at = i
 				var c: Node3D = a.rock_nodes[at].duplicate()
 				a.add_child(c)
 				c.visible = true
+				if made:
+					c.get_node("Studs").free()
+					a.economy.view.dress(c, w[k], a.rocks[at][1], RandomNumberGenerator.new())
 				c.scale *= 9.0 / a.rocks[at][1]
 				c.global_position = me.global_transform * Vector3((k - (w.size() + 1) * 0.5) * 22.0, 4.0, -(n.call(1) + 9.0 + me.radius))
 				print("[drive] row ", w[k], " r ", a.rocks[at][1])

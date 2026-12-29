@@ -454,10 +454,8 @@ static func ore_mesh(material: String, lump := Color(0.42, 0.42, 0.42), split :=
 		var d := Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1)).normalized()
 		var tr := Transform3D(Basis.from_euler(Vector3(rng.randf() * TAU, rng.randf() * TAU, 0)), d * 0.56)
 		if rare:
-			var spike := PrismMesh.new()
-			spike.size = Vector3(0.22, rng.randf_range(0.7, 1.3), 0.22)
-			stud = spike
-			tr = Transform3D(Basis(Quaternion(Vector3.UP, d)), d * 0.75)
+			stud = OreForms.of(material)   # the same form as on the uncut rock
+			tr = Transform3D(Basis(Quaternion(Vector3.UP, d)) * Basis(Vector3.UP, rng.randf() * TAU) * Basis.from_scale(Vector3.ONE * rng.randf_range(0.6, 0.85)), d * 0.6)
 		_append_shaded(st, stud, tr, Color.WHITE)
 	st.generate_normals()
 	st.commit(mesh)
