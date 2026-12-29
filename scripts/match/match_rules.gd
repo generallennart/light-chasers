@@ -8374,10 +8374,12 @@ func _shot_clear_way(what: String) -> void:
 		while not ClearWay.build(galaxy, sid, sy, clock, 50.0):
 			pass
 		print("[shot] grid of %s ready after %d more ms, kinds %s" % [sy.name, (Time.get_ticks_usec() - t0) / 1000, ClearWay.kinds_in(sy)])
+		if k == "nebula":   # held in it at the slowest cruise, the picture too
+			get_tree().process_frame.connect(func():
+				if is_instance_valid(s):
+					s.cruise = true)
 		var until := Time.get_ticks_msec() + 9000
 		while Time.get_ticks_msec() < until or (k == "nebula" and not ClearWay.active and not ClearWay.no_way and Time.get_ticks_msec() < until + 90000):
-			if k == "nebula":   # held in it at the slowest cruise
-				s.cruise = true
 			await get_tree().process_frame
 		print("[shot] clear way %.0f%% in a region, %s in %s (%s): '%s' %s, goal %s, crawl line '%s'" % [ClearWay.share_blocked(galaxy) * 100.0, k, sy.name, sy.type, ClearWay.plate(), "up" if ClearWay.active else "MISSING", ClearWay.goal_kind, ClearWay.crawl_line()])
 		return
