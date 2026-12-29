@@ -720,7 +720,7 @@ func _draw_survey(r: Rect2, team: int) -> void:
 		var b := Rect2(row.end.x - 164, row.position.y + 36, 148, 34)
 		if ok:
 			var target: int = on
-			_button(b, "Send survey", func(): sv.request.rpc_id(1, target))
+			_button(b, "SEND SURVEY", func(): sv.request.rpc_id(1, target))
 		else:
 			_off(b, sv.shut_word(team, on))
 		y += 116.0
@@ -1403,9 +1403,9 @@ func _draw_queue(r: Rect2, team: int) -> void:
 		var idx := k
 		var b := Rect2(row.end.x - QUEUE_BUTTON - 4, row.position.y + 3, QUEUE_BUTTON, 24)
 		if not j[6]:
-			_button(b, "CALL IT OFF" if not change.is_empty() else "Cancel", func(): econ().cancel_print.rpc_id(1, idx))
+			_button(b, "CALL IT OFF" if not change.is_empty() else "CANCEL", func(): econ().cancel_print.rpc_id(1, idx))
 		elif j[9] and not j[8]:
-			_button(b, "Launch now", func(): econ().launch_print.rpc_id(1, idx))
+			_button(b, "LAUNCH NOW", func(): econ().launch_print.rpc_id(1, idx))
 		if not lack.is_empty():
 			_draw_lack(Rect2(row.position.x, row.position.y + 27, row.size.x, 27), team, idx, str(j[1]), lack, str(j[10]), before)
 			before = before if before != "" else str(j[1])
