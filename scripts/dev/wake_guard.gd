@@ -478,6 +478,7 @@ func _look(s: Dictionary) -> void:
 					await get_tree().process_frame
 					for c in get_tree().root.find_children("*", "CanvasLayer", true, false):
 						_no_plates(c)
+					rules.arena.controller._notice.self_modulate.a = 0.0   # (hints and news)
 				await RenderingServer.frame_post_draw
 				if ph.clock() - float(w.t0) >= part[1]:
 					get_viewport().get_texture().get_image().save_jpg("%s/%s_%04d.jpg" % [dir, part[0], n], 0.95)
