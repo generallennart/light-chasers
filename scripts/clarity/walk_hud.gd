@@ -303,7 +303,7 @@ func _draw_all() -> void:
 		_plate_fix = air_drawn[1][1]
 	elif not air_drawn.is_empty() or str(arena.avatar_job(multiplayer.get_unique_id()).get("kind", "")) != "fire":
 		_plate_fix = ""
-	acts = warnings_first(place_danger(acts.map(under_plate.bind(_plate_fix)), _danger_top))
+	acts = deadly_last(warnings_first(place_danger(acts.map(under_plate.bind(_plate_fix)), _danger_top)))
 	var plain0 := acts.find_custom(func(a): return not is_danger_row(str(a[1])) and not is_warning_row(str(a[1])))
 	var by := vs.y - 22.0
 	# Rows sit in the free span between the HUD panels at the bottom corners
@@ -654,6 +654,14 @@ static func is_warning_row(what: String) -> bool:
 
 static func warnings_first(acts: Array) -> Array:
 	return acts.filter(func(a): return is_warning_row(str(a[1]))) + acts.filter(func(a): return not is_warning_row(str(a[1])))
+
+
+## What kills you when you do it is never the first row, so never the white one: it
+## stands below the order to shoot (vision, 29 Dec).
+const DEADLY := "and you with it"
+
+static func deadly_last(acts: Array) -> Array:
+	return acts.filter(func(a): return not str(a[1]).ends_with(DEADLY)) + acts.filter(func(a): return str(a[1]).ends_with(DEADLY))
 
 
 static func is_fix_row(key: String) -> bool:
