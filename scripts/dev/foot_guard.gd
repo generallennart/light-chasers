@@ -1839,6 +1839,7 @@ func _hunted() -> String:
 		bad = "people aboard, and the key row tells it: '%s'" % clicks[0][1]
 	# At its cockpit: the key as on any ship; that people live aboard is told
 	# only to whoever presses it.
+	_foe.house_drones = {}   # a watch drone is counted, also here (29 Dec): this case is about people alone
 	arena.crew[9610].seat = "gun2"
 	ctl._walk_pos = ShipInterior.tile_center(ShipInterior.seat_tile(_foe, "helm"))
 	arena.avatar_pos[1] = [_foe.ship_id, ctl._walk_pos, 0.0]

@@ -9581,7 +9581,8 @@ func _vault_shuts() -> String:
 		out = "with a frigate near the vault reads %s" % [r]
 	if out == "" and _ctl._split.vault_said != "VAULT " + str(r[1]):
 		out = "the target window says '%s'" % _ctl._split.vault_said
-	if out == "" and heard != ["%s VAULT SHUT: Ben's Vanguard is near" % Clarity.TEAM_NAMES[int(base.team)]]:
+	# (In the whole test it is "Vanguard 2": an earlier part has one of its own.)
+	if out == "" and (heard.size() != 1 or not heard[0].begins_with("%s VAULT SHUT: Ben's Vanguard" % Clarity.TEAM_NAMES[int(base.team)]) or not heard[0].ends_with(" is near")):
 		out = "the raider hears %s" % [heard]
 	if out == "" and VaultWords.whose(big[0], big[0]) != "your Vanguard":
 		out = "aboard the frigate it is %s" % VaultWords.whose(big[0], big[0])
