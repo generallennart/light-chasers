@@ -1767,7 +1767,7 @@ static func scrip_text(scrip: float, tab: bool) -> String:
 ## filmed on 25 Dec). It is back when the fight is over, and with Tab. It makes
 ## room for "2 PIRATES CLOSING" too: that lay half over it and the target window.
 static func print_hushed(yard_open: bool) -> bool:
-	return (Clarity.fight_now or Clarity.suit_fight or not Closing.shown.is_empty()) and not (Clarity.informed or yard_open)
+	return (Clarity.fight_now or Clarity.walk_fight or Clarity.suit_fight or not Closing.shown.is_empty()) and not (Clarity.informed or yard_open)
 
 
 ## An order that has not begun and lacks nothing: whose turn it is, as the yard's page says it.

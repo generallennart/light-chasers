@@ -20,6 +20,7 @@ static var clock_fn: Callable
 var sys: Dictionary = {}
 var index := 0
 var tint := Color(1.0, 0.35, 0.12)
+static var rung := 0         # eruptions called out (guard)
 var _loops: Array = []    # [core mat, halo mat]
 var _seen: Dictionary = {}   # [born, seed] of a loop -> how far through its life it was a frame ago
 
@@ -113,6 +114,7 @@ func _process(_delta: float) -> void:
 		if int(lp.fate) != 0 and float(lp.p) >= 0.45 and float(_seen.get(who, 1.0)) < 0.45:
 			var top := Phenomena.prominence_point(lp, ps, 0.5, t)
 			var at: Vector3 = global_transform * top
+			rung += 1
 			SpaceSound.cue("sp_prominence", at, SpaceSound.reach_at(at))   # near only: the star's heat edge (scale x 6 grew to ~56 km with the 10x stars)
 	_seen = seen
 	for k in range(list.size(), _loops.size()):
