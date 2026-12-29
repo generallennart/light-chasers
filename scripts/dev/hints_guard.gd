@@ -2418,7 +2418,8 @@ func _window_true(split: Control) -> String:
 
 ## Drawn things of a ship that a camera with this mask sees.
 func _pieces(n: Node, mask: int) -> int:
-	var c := int(n is VisualInstance3D and not n is Light3D and n.is_visible_in_tree() and n.layers & mask != 0)
+	# (A notifier only tells whether its ship is on the screen, it draws nothing.)
+	var c := int(n is VisualInstance3D and not n is Light3D and not n is VisibleOnScreenNotifier3D and n.is_visible_in_tree() and n.layers & mask != 0)
 	for k in n.get_children():
 		c += _pieces(k, mask)
 	return c
