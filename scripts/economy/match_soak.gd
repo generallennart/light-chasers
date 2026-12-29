@@ -542,6 +542,13 @@ func _track_thefts(rules: Node, t: float) -> void:
 						if Defs.family(by.types[i]) == "thruster":
 							by._destroy_part(i)
 			on.loose = false
+			var bb: Node = rules.home_base(team)
+			if bb and _staged and int(t) != int(on.get("tick", -1)) and t - float(on.get("t0", t)) < 90.0:
+				if not on.has("t0"):
+					on["t0"] = t
+				on["tick"] = int(t)
+				var loc: Vector3 = bb.to_local(by.global_position)
+				print("[soak] TTR %d m v %.0f guns %d engines %.2f az %d y %d %s" % [int(by.global_position.distance_to(bb.global_position)), by.velocity.length(), Gunnery.guns_facing(bb, by).size(), rules.engines_left(by), int(rad_to_deg(atan2(loc.x, loc.z))), int(loc.y), by.display_name()])
 			if by.ship_id != int(on.get("id", by.ship_id)):
 				var old = arena.ships.get(int(on.id))
 				var over: bool = rules.handed_over > int(on.get("overs", 0))
@@ -636,6 +643,13 @@ func _stage_theft(rules: Node, t: float) -> void:
 			arena.spawn_ship_at(0, design, rules.with_jump_drive(DesignLib.get_design(design)), b.global_position + Vector3(120.0 * n, 0, b.radius + 250.0), 0.0, arena.galaxy.ship_system(b))
 			n += 1
 		b.hp[rules.vault_index(b)] = 0.0
+		# A raid has shot down who stood at the dock before the vault opens: else a Mosquito
+		# beside it had the Core back after a second, on three maps of eight.
+		for id in arena.ships.keys():
+			var o = arena.ships[id]
+			if o.team == 1 and not econ.is_base(o) and arena.same_system(o, b) and o.global_position.distance_to(b.global_position) < 200.0:
+				arena.ships.erase(id)
+				o.queue_free()
 		if parts.size() > 2:   # ":free": nobody is there to stop them
 			econ.team_bots_on = false
 			for id in arena.ships.keys():

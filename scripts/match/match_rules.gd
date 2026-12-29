@@ -2076,6 +2076,8 @@ const FETCH_NEAR := 3000.0
 func _fetches(s: Node, st: Dictionary) -> bool:
 	if s.global_position.distance_to(st.dest) > FETCH_NEAR or galaxy.ship_system(s) != int(st.sys):
 		return false
+	if _tough_fetches and not _nearest_fetches:
+		return _toughest_thief(s, st) == s
 	var d := _core_run(s, st.dest)
 	for id in arena.ships:
 		var o = arena.ships[id]
@@ -2087,6 +2089,50 @@ func _fetches(s: Node, st: Dictionary) -> bool:
 			if od < d or (od == d and id < s.ship_id):
 				return false
 	return true
+
+
+static var _tough_fetches := not "--quick-fetches" in OS.get_cmdline_user_args()
+const RUN_ALIKE := 1.5   # as quick with the Core, within this
+
+## Seconds with the Core's own limit on speed counted in, holding SHIFT.
+func _thief_run(s: Node, at: Vector3) -> float:
+	return s.global_position.distance_to(at) / maxf(s.boost_speed(), 0.1) + AWAY / maxf(minf(carrier_speed(s), s.boost_speed()), 0.1)
+
+
+func _engine_hp(s: Node) -> float:
+	return s._thruster_list().reduce(func(sum, e): return sum + (maxf(s.hp[e[0]], 0.0) if e[2].z < 0.0 else 0.0), 0.0)
+
+
+## Seconds until the robbed team has a ship at its loose Core, as far as this team sees.
+func _rival_there(s: Node, at: Vector3) -> float:
+	var soon := INF
+	for id in galaxy.contacts.get(s.team, []):
+		var e = arena.ships.get(id)
+		if e and e.alive and e.team != s.team and not is_base(e) and Galaxy.fight_foe(s, e) and arena.same_system(e, s) and e.global_position.distance_to(at) < FETCH_NEAR:
+			soon = minf(soon, e.global_position.distance_to(at) / maxf(e.boost_speed(), 0.1))
+	return soon
+
+
+## Of the raiders about as quick with the Core as the quickest: the one whose engines take most.
+## Would the others have it first, the first there grabs it (a friend can take it over).
+func _toughest_thief(s: Node, st: Dictionary) -> Node:
+	var runs := {}
+	for o in arena.ships.values():
+		if o == s or (o.alive and o.team == s.team and not is_base(o) and not spares.has(o.ship_id) and arena.same_system(o, s) and st_prev(o) == "fetch" \
+				and not arena.seat_taken(o.ship_id, "helm") and o.global_position.distance_to(st.dest) <= FETCH_NEAR):
+			runs[o] = _thief_run(o, st.dest)
+	var quick: float = runs.values().min()
+	var best: Node = null
+	var there := func(o: Node) -> float: return o.global_position.distance_to(st.dest) / maxf(o.boost_speed(), 0.1)
+	var rival := _rival_there(s, st.dest)
+	for o in runs:
+		if runs[o] <= quick * RUN_ALIKE and (best == null or _engine_hp(o) > _engine_hp(best) or (_engine_hp(o) == _engine_hp(best) and o.ship_id < best.ship_id)):
+			best = o
+	if best != null and there.call(best) > rival:
+		for o in runs:
+			if there.call(o) < there.call(best):
+				best = o
+	return best
 
 
 ## Seconds until this ship has the Core AWAY m from where it lies, with the engines it
@@ -3117,6 +3163,11 @@ func _steer(s: Node, dest: Vector3, stop: float, cruise_min := 1500.0) -> void:
 		dest = by_base
 		stop = 0.0
 		cruise_min = minf(cruise_min, BASE_NEAR)   # only passing: no crawl from 1.5 km out
+	if _by_side and carried_core(s.ship_id) >= 0 and int(s.cruise_state) == 0:
+		var out_by := _weak_side(s, dest)
+		if out_by != dest:
+			dest = out_by
+			stop = 0.0
 	s.set_meta("turn_at", [dest, Defs.game_time()])
 	var to: Vector3 = dest - s.global_position
 	var dist := to.length()
@@ -3157,7 +3208,73 @@ func _steer(s: Node, dest: Vector3, stop: float, cruise_min := 1500.0) -> void:
 	# a trip of 13 minutes (24 Dec). --old-let-go shows the difference.
 	var running: bool = int(s.cruise_state) == 2 and not _old_let_go
 	var brake: float = 3.0 if _old_let_go else (0.0 if passing else CRUISE_COAST)
-	s.inputs["helm"] = {"move": move, "turn": turn, "volley": volley, "cruise": dist > maxf(cruise_min, spd * brake) and local.z < (CRUISE_BEND if running else -0.9) and not _base_ahead(s) and not _goes_dark(s)}
+	s.inputs["helm"] = {"move": move, "turn": turn, "volley": volley, "boost": _runs(s), "cruise": not _runs(s) and dist > maxf(cruise_min, spd * brake) and local.z < (CRUISE_BEND if running else -0.9) and not _base_ahead(s) and not _goes_dark(s)}
+
+
+## A thief under the Outpost's guns holds SHIFT, as a person does.
+static var _boosts := not "--thief-no-shift" in OS.get_cmdline_user_args()
+
+func _runs(s: Node) -> bool:
+	return _boosts and carried_core(s.ship_id) >= 0 and int(s.cruise_state) == 0 and _under_guns(s)
+
+
+static var _by_side := not "--thief-straight" in OS.get_cmdline_user_args()
+const SIDE_LOOK := [150.0, 300.0, 450.0, 700.0]   # m from the Outpost where the guns are counted
+
+## Can a side be flown: nothing on it that kills or burns, no dust to creep through. A gun
+## is never dodged into a star (vision, 29 Dec).
+func _side_open(sys: int, from: Vector3, base: Vector3, d: Vector3, deadly: Array) -> bool:
+	for m in SIDE_CLEAR:
+		var p: Vector3 = base + d * m
+		if not galaxy.cruise_danger_at(p, deadly, 150.0, sys).is_empty() or (galaxy.phenomena and not galaxy.phenomena.heat_on(p, sys).is_empty()):
+			return false
+	var sd: Dictionary = galaxy.system(sys)
+	return not DustWay.has_dust(sd) or not DustWay.on_line(sd, from - sd.offset, base + d * float(SIDE_CLEAR[-1]) - sd.offset, galaxy.phenomena.clock() if galaxy.phenomena else 0.0)
+
+const SIDE_CLEAR := [200.0, 400.0, 600.0, 800.0, 1000.0, 1300.0, 1600.0, 2000.0]   # m
+
+
+## The way out from under an enemy Outpost for a ship with a Core: toward the side where
+## the fewest of its guns reach, as the target window tells a person. A base never turns.
+func _weak_side(s: Node, dest: Vector3) -> Vector3:
+	for id in galaxy.contacts.get(s.team, []):
+		var b = arena.ships.get(id)
+		if b == null or not b.alive or not is_base(b) or b.team == s.team or not arena.same_system(b, s) or b.global_position.distance_to(s.global_position) > UNDER_IT:
+			continue
+		var had: Array = s.get_meta("way_out", [])
+		if had.size() == 3 and had[0] == b.ship_id and clock - float(had[2]) < 60.0:
+			return b.global_position + (had[1] as Vector3) * 2000.0
+		var guns: Array = range(b.types.size()).filter(func(i): return b.hp[i] > 0.0 and b.switched_on(i) and Defs.family(b.types[i]) in ["laser", "cannon", "rocket"])
+		var best := INF
+		var way := Vector3.ZERO
+		var here: Vector3 = (s.global_position - b.global_position).normalized()
+		var ahead: Vector3 = -s.global_basis.z
+		var sys: int = galaxy.ship_system(s)
+		var deadly: Array = galaxy.hazard_volumes(sys)
+		for el in [0, 20, -20, 40, -40, 60, -60]:
+			for az in range(0, 360, 15):
+				var d: Vector3 = Vector3(0, 0, 1).rotated(Vector3.RIGHT, deg_to_rad(-el)).rotated(Vector3.UP, deg_to_rad(az))
+				if not _side_open(sys, s.global_position, b.global_position, d, deadly):
+					continue
+				var n := 0.0
+				for m in SIDE_LOOK:
+					for i in guns:
+						var to: Vector3 = b.global_position + d * m - b.to_global(b.cell_pos(i))
+						if Gunnery.in_arc(b, i, to) and Gunnery.blocker(b, i, to) < 0:
+							n += 1.0 / SIDE_LOOK.size()
+				# Turning costs a light ship about a gun's worth of time for half a turn.
+				n += ahead.angle_to(d) / PI * 0.8 + here.angle_to(d) / PI * 0.8 + s.global_position.direction_to(dest).angle_to(d) / PI * 0.1
+				if n < best:
+					best = n
+					way = d
+		if way == Vector3.ZERO:
+			return dest   # nothing but fire and dust around it: the usual way
+		s.set_meta("way_out", [b.ship_id, way, clock])
+		return b.global_position + way * 2000.0
+	return dest
+
+
+const UNDER_IT := 1200.0   # m from an enemy Outpost: here a thief still leaves by its weak side
 
 
 ## Bots hide in the starless void as a player would: with an enemy near that
@@ -4765,7 +4882,7 @@ func run_bots_theft_test() -> void:
 
 
 # --- Test: --core-handover-test: a crippled thief gives the Core to a friend --------
-# Vision 24 Dec, three cases: handed over; no friend near; an enemy near. And
+# Vision 24 Dec: handed over; no friend near; an enemy near, or only its miner. And
 # never with a person aboard. --no-handover shows that it catches.
 
 func run_core_handover_test() -> void:
@@ -4777,7 +4894,9 @@ func run_core_handover_test() -> void:
 	var gate: Vector3 = galaxy.jump_point(sid, galaxy.route(sid, galaxy.ship_system(home_base(1)))[0])
 	var at: Vector3 = b.global_position + (gate - b.global_position).normalized() * 12000.0
 	var bad := []
-	for case in ["handed over", "no friend near", "an enemy near", "a person aboard"]:
+	for case in ["handed over", "no friend near", "an enemy near", "a miner near", "a person aboard"]:
+		if "--handover-only" in OS.get_cmdline_user_args() and not case.ends_with(" near"):
+			continue
 		for id in arena.ships.keys():
 			var o = arena.ships[id]
 			if not is_base(o):
@@ -4801,8 +4920,8 @@ func run_core_handover_test() -> void:
 			pal = put.call(1, "Dart", Vector3(1200, 0, 0))
 			kept[pal.ship_id] = true
 		var foe: Node = null
-		if case == "an enemy near":
-			foe = put.call(0, "Prospector", Vector3(-900, 0, 0))   # no fighter: it just sits there
+		if case in ["an enemy near", "a miner near"]:   # who fights holds it up, the miner at its dock does not (vision, 29 Dec)
+			foe = put.call(0, "Dart" if case == "an enemy near" else "Prospector", Vector3(-900, 0, 0))
 			kept[foe.ship_id] = true
 		if case == "a person aboard":
 			arena.crew[901] = {"team": 0, "ship": 0, "seat": "", "walk": thief.ship_id, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
@@ -4822,6 +4941,10 @@ func run_core_handover_test() -> void:
 			if foe and is_instance_valid(foe) and is_instance_valid(thief):
 				foe.global_position = thief.global_position + Vector3(-900, 0, 0)
 				foe.velocity = Vector3.ZERO
+				for n in [foe, pal]:   # who wins is not asked here
+					if is_instance_valid(n):
+						for i in n.hp.size():
+							n.hp[i] = n.max_hp[i]
 				if not foe.ship_id in galaxy.contacts.get(1, []) and clock - t0 > 3.0:
 					unseen = true   # in a cloud: whom nobody senses holds nobody up (as with the cruise)
 			if ahead and st_prev(pal) == "escort":
@@ -4838,7 +4961,7 @@ func run_core_handover_test() -> void:
 		print("core handover, %s: engines %d %%, %s, the thief does %.0f m/s" % [case, roundi(engines_left(thief) * 100.0), "over after %.0f s" % took if took >= 0.0 else "not handed over", thief.velocity.length()])
 		if unseen:
 			print("core handover: nobody sensed the enemy here, the case says nothing on this map")
-		elif (took >= 0.0) != (case == "handed over"):
+		elif (took >= 0.0) != (case in ["handed over", "a miner near"]):
 			bad.append(case)
 		if case == "handed over" and took >= 0.0:
 			var far: Vector3 = pal.global_position
@@ -4958,7 +5081,7 @@ func run_core_fetch_test() -> void:
 		bad.append("(the Outpost was moved)")
 	var whole := "--fetch-home" in OS.get_cmdline_user_args()   # dev: one trip to its end, the enemy vault
 	print("core fetch: vault %.0f m from the Outpost's middle, radius %.0f" % [core_at.distance_to(b.global_position), b.radius])
-	for turn in ([0.0, 90.0, 180.0, 270.0] if "--all-sides" in OS.get_cmdline_user_args() else [0.0, 180.0]):
+	for turn in ([] if "--thief-only" in OS.get_cmdline_user_args() else [0.0, 90.0, 180.0, 270.0] if "--all-sides" in OS.get_cmdline_user_args() else [0.0, 180.0]):
 		await get_tree().physics_frame
 		cores[0].state = "home"
 		_drop_core(0, core_at, "test")
@@ -4991,6 +5114,10 @@ func run_core_fetch_test() -> void:
 			bad.append(int(turn))
 		arena.ships.erase(id)
 		s.queue_free()
+	var side: String = _thief_side_check(b, sid, core_at)
+	print("core fetch: thief and way out: %s" % (side if side != "" else "a Ranger before a Dart, by the weak side, never through antimatter"))
+	if side != "":
+		bad.append("(%s)" % side)
 	var fell: String = await _base_falls()
 	print("core fetch: the Outpost falls with its Core inside: %s" % (fell if fell != "" else "the Core floats free, its team plays on"))
 	if fell != "":
@@ -5000,6 +5127,55 @@ func run_core_fetch_test() -> void:
 	else:
 		print("CORE FETCH TEST FAILED: from %s degrees" % [bad])
 	get_tree().quit(0 if bad.is_empty() else 1)
+
+
+## Who takes the Core and which way it goes (vision, 29 Dec). "" = right.
+func _thief_side_check(b: Node, sid: int, core_at: Vector3) -> String:
+	cores[0].state = "home"
+	_drop_core(0, core_at, "test")
+	cores[0].sys = sid
+	var two := []
+	for design in ["Dart", "Ranger"]:
+		var id: int = arena.spawn_ship_at(1, design, with_jump_drive(DesignLib.get_design(design)), core_at + Vector3(200.0 + two.size() * 60.0, 0, 0), 0.0, sid)
+		two.append(arena.ships[id])
+		_bot_state[id] = {"goal": "fetch", "dest": core_at, "sys": sid, "at": clock}
+	var said := ""
+	for id in arena.ships.keys():   # what the yard printed meanwhile would be a rival
+		var o = arena.ships[id]
+		if o.team == 0 and not is_base(o):
+			arena.ships.erase(id)
+			o.queue_free()
+	print("core fetch: with the Core %.0f s by Dart, %.0f s by Ranger; engines %.0f and %.0f HP" % [_thief_run(two[0], core_at), _thief_run(two[1], core_at), _engine_hp(two[0]), _engine_hp(two[1])])
+	if _toughest_thief(two[0], _bot_state[two[0].ship_id]) != two[1]:
+		said = "the Dart takes it before the Ranger"
+	var far: Vector3 = b.global_position + Vector3(50000, 0, 0)
+	galaxy.contacts.get_or_add(1, [])
+	if not b.ship_id in galaxy.contacts[1]:
+		galaxy.contacts[1].append(b.ship_id)
+	var way: Vector3 = b.global_position.direction_to(_weak_side(two[1], far))
+	var guns := func(d: Vector3) -> int:
+		two[1].global_position = b.global_position + d * 450.0
+		return Gunnery.guns_facing(b, two[1]).size()
+	var straight: int = guns.call(Vector3.RIGHT)
+	var by_side: int = guns.call(way)
+	print("core fetch: %d guns reach it straight on, %d on the side it takes" % [straight, by_side])
+	if by_side >= straight:
+		said += " no weaker side found"
+	# The same side with antimatter on it: another one.
+	var sd: Dictionary = galaxy.system(sid)
+	var hot: Dictionary = {"kind": "antimatter", "pos": b.global_position + way * 800.0 - sd.offset, "radius": 200.0}
+	sd.features.append(hot)
+	two[1].global_position = core_at + Vector3(260.0, 0, 0)
+	two[1].remove_meta("way_out")
+	var other: Vector3 = b.global_position.direction_to(_weak_side(two[1], far))
+	sd.features.erase(hot)
+	if rad_to_deg(other.angle_to(way)) < 20.0:
+		said += " it leaves through antimatter"
+	for s in two:
+		arena.ships.erase(s.ship_id)
+		_bot_state.erase(s.ship_id)
+		s.queue_free()
+	return said.strip_edges()
 
 
 ## An Outpost shot to a wreck with the vault whole (vision 23 Dec, G's rules):
