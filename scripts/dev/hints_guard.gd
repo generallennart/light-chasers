@@ -7129,6 +7129,44 @@ func _core_and_seat() -> String:
 		arena.crew.erase(901)
 		arena.crew[1].team = mine
 		await _wait(1.2)
+	# Crewmates and bot boarders are people, softer than a player; a watch drone is a machine (G, 29 Dec).
+	arena._put_on_foot(1, van.ship_id, ShipInterior.tile_center(ShipInterior.nearest_walkable(van, ShipInterior.seat_tile(van, "helm"))))
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(0.5)
+	var here: Vector3 = arena._ear_in(van)
+	var loud := {}
+	for row: Array in [["a player falls", func() -> void: arena._floor_heard("crew_fall", van.ship_id, here), "crew_fall", "drone_break"],
+			["a crewmate falls at a station", func() -> void: arena.hurt_drone(van, "helm", 999.0), "crew_fall", "drone_break"],
+			["a crewmate falls on their feet", func() -> void: arena.bay_drone_gone.rpc(van.ship_id, here, true), "crew_fall", "drone_break"],
+			["a watch drone breaks", func() -> void: arena.bay_drone_gone.rpc(van.ship_id, here), "drone_break", "crew_fall"],
+			["crew at a station shoots", func() -> void: arena._hand_shot_fx.rpc(van.ship_id, here, here + Vector3(1, 0, 0), mine), "hand_shot", "hand_shot_drone"],
+			["a watch drone shoots", func() -> void: arena._hand_shot_fx.rpc(van.ship_id, here, here + Vector3(1, 0, 0), mine, 0, 0, true), "hand_shot_drone", "hand_shot"]]:
+		for q in ["crew_fall", "drone_break", "hand_shot", "hand_shot_drone"]:
+			Sfx._voices.erase(q)
+		row[1].call()
+		if row[0].begins_with("a crewmate falls"):   # heard as the figure lands
+			want.call(row[0] + ", at once", Sfx._voices.get("crew_fall", []).size(), 0)
+			await _wait(0.6)
+		var rang: Array = Sfx._voices.get(row[2], [])
+		want.call(row[0], [rang.size(), Sfx._voices.get(row[3], []).size()], [1, 0])
+		loud[row[0]] = rang[0].volume_db if rang.size() > 0 else 0.0
+		await _wait(1.2)
+	# A watch drone rolls: heard while it drives, silent when it stands.
+	var f := Node3D.new()
+	van.interior.add_child(f)
+	f.position = here
+	var d := {"at": here, "kind": "watch"}
+	var rolling := []
+	for made: float in [0.05, 0.0]:
+		for k in 40:
+			MateSound.rolls(van, f, d, made, 0.05)
+			await get_tree().process_frame
+		rolling.append(f.has_node("Roll"))
+	f.queue_free()
+	want.call("a watch drone drives, stands", rolling, [true, false])
+	print("[core and seat] levels ", loud)
+	if loud["a crewmate falls on their feet"] > loud["a player falls"] - 5.0:
+		bad.append("a crewmate falls as loud as a player")
 	arena._put_in_seat(1, _me.ship_id, "helm")
 	arena._sync_crew.rpc(arena.crew)
 	await _wait(0.5)

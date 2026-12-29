@@ -2261,7 +2261,7 @@ func hurt_drone(s: Node, seat: String, damage: float, by := 0) -> void:
 	var key := [s.ship_id, seat]
 	_drone_hp[key] = float(_drone_hp.get(key, Defs.DRONE_HP)) - damage
 	if _drone_hp[key] <= 0.0:
-		_floor_heard.rpc("drone_break", s.ship_id, Interior.tile_center(Interior.seat_tile(s, seat)), true)
+		_floor_heard.rpc("crew_fall", s.ship_id, Interior.tile_center(Interior.seat_tile(s, seat)), true, true)
 		drone_down(s, seat, by)
 
 
@@ -2296,6 +2296,8 @@ func bay_drone_shoots(s: Node, from: Vector3, p: int) -> void:
 func bay_drone_gone(ship_id: int, at: Vector3, person := false) -> void:
 	var s = ships.get(ship_id)
 	if person:   # no sparks and no metal: they fall (a boarder's figure here, a crewmate's in BayDrones.look)
+		if s != null and s.alive and at.length() <= s.radius:
+			_floor_heard("crew_fall", ship_id, at, false, true)
 		for p in _avatars.keys():
 			var a = _avatars[p]
 			if is_instance_valid(a) and a.has_meta("bot") and s != null and a.get_parent() == s.interior and a.position.distance_to(at) < 2.0:
@@ -2321,7 +2323,7 @@ func bay_drone_gone(ship_id: int, at: Vector3, person := false) -> void:
 ## Host: one drone shot at crew p. True when it killed them.
 func _drone_hits(s: Node, from: Vector3, p: int, damage := Defs.DRONE_DAMAGE, who := "", shots := ceili(Defs.DRONE_HP / Defs.PISTOL_DAMAGE)) -> bool:
 	var c: Dictionary = crew[p]
-	_hand_shot_fx.rpc(s.ship_id, from, (avatar_pos[p][1] as Vector3) + Vector3(0, 1.0, 0), s.team, p)
+	_hand_shot_fx.rpc(s.ship_id, from, (avatar_pos[p][1] as Vector3) + Vector3(0, 1.0, 0), s.team, p, 0, who != "")   # who: a watch drone, else its crew
 	if not c.has("drone_told"):
 		# Once per boarding: who is shooting you and what to do.
 		c["drone_told"] = true
@@ -2399,7 +2401,7 @@ const HAND_HIT_DB := -3.0   # you are hit: louder than the shot itself, it means
 ## sparks where it lands. In the shooter team's glow colour; yours are
 ## near-white (G's shot rule: your own shots fffbe8).
 @rpc("authority", "call_local", "unreliable")
-func _hand_shot_fx(ship_id: int, from_l: Vector3, to_l: Vector3, team: int, victim := 0, by := 0) -> void:   # by: the peer or BotBoard id who shot, 0 = a drone
+func _hand_shot_fx(ship_id: int, from_l: Vector3, to_l: Vector3, team: int, victim := 0, by := 0, machine := false) -> void:   # by: the peer or BotBoard id who shot, 0 = crew at a station or a drone (machine)
 	RoomAlarm.note_shot(self, ship_id, from_l)
 	if victim != 0 and victim == multiplayer.get_unique_id():
 		_shot_at_me = [by, ship_id, Defs.game_time()]
@@ -2408,7 +2410,7 @@ func _hand_shot_fx(ship_id: int, from_l: Vector3, to_l: Vector3, team: int, vict
 	var s = ships.get(ship_id)
 	if s and _aboard() == ship_id:   # heard all over that ship, and nowhere else
 		var mine_db := HAND_OWN_DB if by == multiplayer.get_unique_id() else 0.0
-		Sfx.through_hull("hand_shot_drone" if by == 0 or BotBoard.is_bot(self, by) else "hand_shot", s.to_global(from_l), _hand_reach(s, from_l), s, mine_db)
+		Sfx.through_hull("hand_shot_drone" if machine else "hand_shot", s.to_global(from_l), _hand_reach(s, from_l), s, mine_db)
 		if victim != 0 and victim == multiplayer.get_unique_id():
 			Sfx.ui("hand_hit", HAND_HIT_DB + 4.0)   # ui() takes 4 off
 	if s == null or s.interior == null or not s.interior.is_visible_in_tree():
@@ -7077,17 +7079,20 @@ const FLOOR_HEAR := 25.0
 const FLOOR_WALL := 8.0   # m a wall adds
 
 @rpc("authority", "call_local", "reliable")
-func _floor_heard(snd: String, ship_id: int, local: Vector3, seated := false) -> void:
+func _floor_heard(snd: String, ship_id: int, local: Vector3, seated := false, npc := false) -> void:
+	if npc:   # their figure falls first: heard as it lands (CrewArt.fall)
+		await get_tree().create_timer(CrewArt.FALL_T - 0.1).timeout
 	var s = ships.get(ship_id)
 	if DisplayServer.get_name() == "headless" or s == null or _aboard() != ship_id:
 		return
 	var ear := _ear_in(s)
 	var ours: bool = int(crew.get(multiplayer.get_unique_id(), {}).get("team", s.team)) == s.team
-	if seated and not ours and not Hazards.same_room(s, Interior.tile_of(ear), Interior.tile_of(local)):
+	var seen := Interior.line_of_sight(s, ear, local)
+	if seated and not ours and not Hazards.same_room(s, Interior.tile_of(ear), Interior.tile_of(local)) and not (npc and seen):
 		return   # who sits where must not reach a boarder through a wall
-	var db := MateSound.SOFTER if snd == "drone_break" and ours else 0.0   # one of our hired ones: softer than a person
+	var db := MateSound.SOFTER if npc else 0.0   # nobody plays them: softer than a player (vision, 29 Dec)
 	var d := ear.distance_to(local)
-	if not Interior.line_of_sight(s, ear, local):
+	if not seen:
 		d += FLOOR_WALL
 	if d < FLOOR_HEAR:
 		Sfx.through_hull(snd, s.global_transform * local, d, null, linear_to_db(sqrt(clampf((FLOOR_HEAR - d) / (FLOOR_HEAR - 3.0) * 3.0 / maxf(d, 3.0), 0.0001, 1.0))) + db)
