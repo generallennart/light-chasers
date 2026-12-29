@@ -577,6 +577,20 @@ func seats() -> Array:
 	return design.seats
 
 
+## Every part of this station is shot away: nobody sits down at it. (The helm of a
+## wreck or a base has its own rules.)
+func seat_gone(seat: String) -> bool:
+	if seat == "helm" or wreck >= 0.0:
+		return false
+	var any := false
+	for i in types.size():
+		if seat_of[i] == seat:
+			if not part_gone(i):
+				return false
+			any = true
+	return any
+
+
 ## Control room (G answer 28): is `kind` ("doors", "cameras", "drones",
 ## "scanners", "guns", "mining") run from a MANNED, working, online control
 ## seat right now? Host and clients (crew is synced).
@@ -1299,6 +1313,15 @@ func scan_tier() -> int:
 		if hp[i] > 0.0 and is_online(i):
 			best = maxi(best, int(Defs.MODULES[types[i]].get("scan_tier", 0)))
 	return best
+
+
+## What my scanners see inside t now, my locked enemy: 0 nothing, 1 rooms, 2 people
+## too. One rule for the picture and for the word aboard the ship looked into.
+func looks_inside(t: Node) -> int:
+	if not alive or t == null or not t.alive or t.team == team or target_id != t.ship_id or system != t.system \
+			or global_position.distance_to(t.global_position) > Defs.SCAN_RANGE:
+		return 0
+	return scan_tier()
 
 
 ## Ship-local centre of module i in metres.

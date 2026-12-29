@@ -260,7 +260,8 @@ func _draw() -> void:
 			Clarity.add_mark(Rect2(tp - Vector2(14, 14), Vector2(28, 28)))
 			var there := Rect2(at + Vector2(-2, -13), Vector2(tw + 4.0, 17.0))
 			# At the edge its arrow has the name and FIRING AT YOU: the part stands in the target window (film, 29 Dec).
-			if placed or not on_edge_words(there) and Rect2(Vector2.ZERO, size).encloses(there):
+			# While the target window is up it has these words: only the square here (vision, 29 Dec).
+			if not window_says(tn) and (placed or not on_edge_words(there) and Rect2(Vector2.ZERO, size).encloses(there)):
 				part_rect = there
 				Clarity.add_mark(part_rect)
 				draw_string_outline(font, at, tn, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 4, Color(0, 0, 0, 0.8))
@@ -726,6 +727,11 @@ func _on_window(r: Rect2) -> bool:
 	var tv: Control = controller._target_view
 	return Clarity.card_windows.any(func(c: Rect2) -> bool: return c.intersects(r)) \
 		or (is_instance_valid(tv) and tv.is_visible_in_tree() and tv.modulate.a > 0.05 and tv.get_global_rect().intersects(r))
+
+
+func window_says(words: String) -> bool:
+	var tv: Control = controller._target_view
+	return is_instance_valid(tv) and tv.is_visible_in_tree() and tv.modulate.a > 0.05 and words in tv._stats.text
 
 
 ## Where a name may stand at its bracket, best place first (its baseline).

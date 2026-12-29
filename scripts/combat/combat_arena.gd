@@ -3130,7 +3130,7 @@ func nearest_free_seat(s: Node, local: Vector3) -> String:
 			continue
 		var center := Interior.tile_center(Interior.seat_tile(s, seat))
 		var d := Vector2(center.x - local.x, center.z - local.z).length()
-		if d <= best_d and not seat_taken(s.ship_id, seat):
+		if d <= best_d and not seat_taken(s.ship_id, seat) and not s.seat_gone(seat):
 			best_d = d
 			best = seat
 	return best

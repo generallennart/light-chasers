@@ -2927,6 +2927,8 @@ func _update_volley_label() -> void:
 	_volley_label.modulate = Color.WHITE if ready else Color(1, 1, 1, 0.75)   # never blue on an orange star
 
 
+var _station_told := []   # ["YOUR STATION IS LOST ...", ship, seat]: it goes when you do
+
 func _physics_process(delta: float) -> void:
 	var me := _my()
 	if not _headless:
@@ -2950,6 +2952,14 @@ func _physics_process(delta: float) -> void:
 				sh.interior.set_detail(scanned[1])
 			else:
 				sh.set_cutaway(false)
+	var told: String = plates.now.get("text", "")
+	if not told.begins_with("YOUR STATION IS "):
+		_station_told = []
+	elif _station_told.is_empty() or _station_told[0] != told:
+		_station_told = [told, me.get("ship", 0), me.get("seat", "")]
+	elif me.get("walk", 0) != 0 or _station_told[1] != me.get("ship", 0) or _station_told[2] != me.get("seat", ""):   # up from it, or at another: heard
+		if plates.drop(told):
+			_notice.modulate.a = 0.0
 	if _greeted != "" and _greeted_at != [int(me.get("ship", 0)), me.get("seat", "")]:   # another seat or ship by now
 		if plates.drop(_greeted):
 			_notice.modulate.a = 0.0
@@ -6785,11 +6795,9 @@ func scanned_target() -> Array:
 	var mine = arena.ships.get(me.get("ship", 0) if me.get("ship", 0) != 0 else me.get("walk", 0))
 	if mine == null or mine.team != me.get("team", -1):
 		return []
-	var tier: int = mine.scan_tier()
 	var t = arena.ships.get(mine.target_id)
-	if tier <= 0 or t == null or not t.alive or t.team == mine.team:
-		return []
-	if t.global_position.distance_to(mine.global_position) > Defs.SCAN_RANGE:
+	var tier: int = mine.looks_inside(t)
+	if tier <= 0:
 		return []
 	return [t.ship_id, tier]
 
