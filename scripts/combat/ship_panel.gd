@@ -352,18 +352,23 @@ func _draw() -> void:
 		draw_rect(r, Clarity.TARGET, false, 3.0)
 		draw_string(font, Vector2(10, _base.y - 22), (Clarity.target_part_words(_ship, mine.target_module, _ship.arena_node) + "  (all guns aim here)") if _ship.hp[mine.target_module] > 0.0 else ("TARGET PART %s: click another" % ("LOST" if _ship.part_gone(mine.target_module) else "BROKEN")), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Clarity.TARGET)
 	if show_target:
-		var roof := FieldPost.base_words(_ship) if mine and _ship.team != mine.team else ""
+		var roof := Gunnery.roof_seen_words(_ship, mine)
+		if roof == "" and mine and _ship.team != mine.team:
+			roof = FieldPost.base_words(_ship)
 		if roof == "":
 			roof = Gunnery.roof_gun_words(_ship, mine)
 		if roof != "":
 			draw_string(font, Vector2(10, _base.y - 36), roof, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.85, 0.85, 0.9))
 		# The part under the pointer, before the click: does it lie deep?
-		var part := _part_at(get_local_mouse_position() / _scale) if mine and _ship.team != mine.team else -1
+		var small := BattleStations.no_part(mine, _ship)
+		var part := _part_at(get_local_mouse_position() / _scale) if mine and _ship.team != mine.team and not small else -1
 		var deep := deep_words.of(_ship, part, mine.global_position) if part >= 0 else ""
 		if deep == "" and part >= 0:
 			deep = VaultWords.line(_ship, part, _ship.arena_node, mine.team)
 		if deep != "":
 			draw_string(font, Vector2(10, _base.y - 8), "%s · %s" % [Clarity.part_name(_ship.types[part]).to_upper(), deep], HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color.WHITE)
+		elif small:
+			draw_string(font, Vector2(10, _base.y - 8), BattleStations.SMALL_WORDS, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color.WHITE)
 		else:
 			draw_string(font, Vector2(10, _base.y - 8), "Alt frees the mouse: click a part: it is the TARGET PART", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.7, 0.7, 0.8))
 	elif _door_control():
@@ -537,9 +542,9 @@ func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		var pos: Vector2 = event.position / _scale
 		var best := _part_at(pos)
-		if best >= 0:
-			var me: Dictionary = controller.my()
-			var mine = arena.ships.get(me.get("ship", 0), arena.ships.get(me.get("walk", 0)))
+		var me: Dictionary = controller.my()
+		var mine = arena.ships.get(me.get("ship", 0), arena.ships.get(me.get("walk", 0)))
+		if best >= 0 and not BattleStations.no_part(mine, _ship):
 			# Clicking the declared tile again clears it.
 			controller.declare_tile(_ship.ship_id, -1 if mine and mine.target_module == best else best)
 			accept_event()
