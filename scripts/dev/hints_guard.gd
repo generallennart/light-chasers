@@ -953,7 +953,8 @@ func _own_place() -> String:
 	full[0] = true
 	await _wait(0.6)
 	ph._full_at = Time.get_ticks_msec() / 1000.0   # (the still takes its time)
-	if not gh.home_big or ph.full_plate.size.x <= 0.0 or ph.full_centre.size.x <= 0.0:
+	await _wait(0.2)
+	if not gh.home_big or ph.full_plate.has_area() or ph.full_centre.size.x <= 0.0:
 		return "the hold is full: name large %s, plate %s, centre %s" % [gh.home_big, ph.full_plate, ph.full_centre]
 	await _snap("home_full")
 	# Behind me too, without Tab, as Tab shows it; and with room again only in the picture.
@@ -974,7 +975,10 @@ func _own_place() -> String:
 	await _wait(1.5)
 	if not behind.has_area() or gone.has_area():
 		return "my Outpost is behind me: with a full hold its mark is %s, with room again %s" % [behind, gone]
-	ph._full_at = Time.get_ticks_msec() / 1000.0
+	ph._full_at = -100.0   # the large plate has had its time: now the small one
+	await _wait(0.3)
+	if not ph.full_plate.has_area() or ph.full_centre.has_area():
+		return "3 s after the hold filled: small %s, large %s" % [ph.full_plate, ph.full_centre]
 	# Pointed at with TAB it says where to empty it.
 	if ph.full_said != "":
 		return "nobody points at HOLD FULL, and it says '%s'" % ph.full_said

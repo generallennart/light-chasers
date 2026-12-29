@@ -458,7 +458,7 @@ var full_tip := Rect2()   # guard: where
 ## HOLD FULL, small, over the key row until there is room: joined to N where the
 ## ship has a mining laser, else over the row's right end.
 func _draw_full(x: float, y: float, joined: bool) -> void:
-	if Clarity.dialog_open():
+	if Clarity.dialog_open() or full_centre.has_area():   # the large plate says it (critic, 29 Dec: three times at once)
 		return
 	var words := "HOLD FULL"
 	var w := 26.0 + _font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 10.0
@@ -478,7 +478,7 @@ func _draw_full(x: float, y: float, joined: bool) -> void:
 		var tw := _font.get_string_size(FULL_NEXT, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 20.0
 		var tip := Rect2(minf(r.position.x, get_viewport_rect().size.x - 8.0 - tw), r.position.y - 32.0, tw, 26.0)
 		var bar: Rect2 = controller._volley_bar.get_global_rect()
-		for b: Rect2 in [_row_back, Rect2(bar.position, Vector2(bar.size.x, controller._volley_bar.ROW_Y))]:   # over them, never among their words
+		for b: Rect2 in [_row_back, Clarity.travel_row_rect if Clarity.travel_row_on() else Rect2(), Rect2(bar.position, Vector2(bar.size.x, controller._volley_bar.ROW_Y))]:   # over them, never among their words
 			if tip.intersects(b):
 				tip.position.y = b.position.y - 30.0
 		full_tip = tip
