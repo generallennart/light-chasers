@@ -29,5 +29,5 @@ def big(im, k):
 stack(cut("shoot/shoot_14.2", (410, 36, 870, 310)), big(cut("shoot/shoot_14.2", (552, 638, 726, 666)), 1.4)).save(f"{out}/wake.png")
 stack(big(cut("leave/leave_700_50", (446, 50, 834, 102)), 1.3), cut("leave/leave_700_50", (400, 156, 1020, 530))).save(f"{out}/off.png")
 stack(big(cut("steps/step_022.4", (400, 74, 880, 100)), 1.3), cut("steps/step_022.4", (360, 156, 1080, 530))).save(f"{out}/light.png")
-cut("sight/sight_01.2", (252, 70, 900, 520)).save(f"{out}/call.png")
+cut("sight/sight_01.2", (252, 70, 900, 460)).save(f"{out}/call.png")
 cut("map/map", (370, 262, 810, 442)).save(f"{out}/sleep.png")
