@@ -151,6 +151,8 @@ func teleport(local: Vector3) -> void:
 	_walk_pos = local
 
 
+var _range_hud: Control
+
 func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--walk-cam=") and WALK_CAMS.has(a.trim_prefix("--walk-cam=")):
@@ -246,6 +248,7 @@ func _ready() -> void:
 	PaneMask.put_on(_split, false)
 	layer.move_child(_split, 0)
 	var rh := preload("res://scripts/clarity/range_hud.gd").new()
+	_range_hud = rh
 	rh.arena = arena
 	rh.controller = self
 	layer.add_child(rh)
@@ -5333,7 +5336,7 @@ func _systems_line(ship: Node, seat: String) -> String:
 		# while the travel row is not showing (it says it already; vision r5).
 		# The simple view has it as a key row (PilotHud._draw_way_out).
 		if not Clarity.travel_row_on() and _split_on() and not Clarity.simple() and arena.get("galaxy") != null and arena.galaxy.emergency_allowed(ship) == "" and ship.jump_charge <= 0.0 and Defs.game_time() - float(ship.last_hit) < 10.0:
-			out.append("HOLD %s: emergency jump (%d s, can be stopped)" % [Keybinds.label("jump").to_upper(), int(ShipSystems.emergency_secs(ship, arena))])
+			out.append("HOLD %s: emergency jump %s" % [Keybinds.label("jump").to_upper(), ShipSystems.emergency_words(ship, arena)])
 		if ship.count_alive("charge") > 0 and _det_hold <= 0.0 and not lesson_hushes("detonate"):   # while held, the weapon bar's place says it
 			var nc: int = ship.count_alive("charge")
 			out.append("HOLD K %d s: arm %d charge%s, opens every inner door" % [int(Defs.DETONATE_HOLD), nc, "" if nc == 1 else "s"])
@@ -5787,6 +5790,8 @@ const PAIR_OUT := 0.075    # ... narrower than this it goes (Vanguard on a Range
 const PAIR_FIGHT := 1.35   # x BotBrain.preferred_range: inside this a fight is on, so the pair view
 const PAIR_FIGHT_IN := 0.07    # holds down to these smaller shares (a shuttle against a frigate)
 const PAIR_FIGHT_OUT := 0.06
+const PAIR_FAR := 270.0        # m: from farther off never the pair view, however long your ship is
+const PAIR_FAR_OUT := 324.0    # ... and on beyond this (a Lighthouse had it past 600 m: the enemy a dot, itself small at the edge)
 const PAIR_DWELL := 4.0    # s: at least this long between two switches on one target
 var _pair := false         # locked on in the pair view
 var _pair_hold := false    # ... with the ship that holds us in the frame
@@ -5882,9 +5887,11 @@ func _pair_view(ship: Node, en: Vector3, en_r: float, holder: Node) -> Dictionar
 
 ## Does the pair view fit now? Looser when it is already on (hysteresis).
 func _pair_fits(ship: Node, t: Node, own: float, on: bool) -> bool:
+	var d := Smooth.pos(t).distance_to(Smooth.pos(ship))
+	if d > (PAIR_FAR_OUT if on else PAIR_FAR):
+		return false
 	if own >= (PAIR_OUT if on else PAIR_IN):
 		return true
-	var d := Smooth.pos(t).distance_to(Smooth.pos(ship))
 	return d <= BotBrain.preferred_range(t, ship) * PAIR_FIGHT and own >= (PAIR_FIGHT_OUT if on else PAIR_FIGHT_IN)
 
 
@@ -6133,13 +6140,14 @@ func _place_cam(rot: Basis, at: Vector3, fov: float, own: Vector3) -> Transform3
 ## much higher, clears the volley bar and its title line.
 var _far_lift := 0.0
 const BAR_TITLE := 26.0   # px the bar's title line and a gap take above it
+const BAR_CLEAR := 40.0   # ... from behind: a gap you see (vision 29 Dec: a Lighthouse's stern stood on CHARGING)
 
 func _bar_overlap(ship: Node, cam: Transform3D) -> float:
 	if _volley_bar == null or not _volley_bar.visible or not _volley_bar.shows:
 		return 0.0
 	var h := get_viewport().get_visible_rect().size.y
 	var tn := tan(deg_to_rad(70.0 if _split_on() else 75.0) * 0.5)
-	var floor_y := 1.0 - (_volley_bar.global_position.y - BAR_TITLE) / h * 2.0   # -1 bottom, 1 top
+	var floor_y := 1.0 - (_volley_bar.global_position.y - BAR_CLEAR) / h * 2.0   # -1 bottom, 1 top
 	var inv := cam.affine_inverse() * Smooth.xf(ship)
 	var box := PilotHud.ship_box(ship)
 	var need := 0.0
@@ -6157,7 +6165,7 @@ func _bar_need(ship: Node, cam: Transform3D, fov: float) -> float:
 	var vs := get_viewport().get_visible_rect().size
 	var tn := tan(deg_to_rad(fov) * 0.5)
 	var bar := _volley_bar.get_global_rect()
-	var floor_y := 1.0 - (bar.position.y - BAR_TITLE) / vs.y * 2.0
+	var floor_y := 1.0 - (bar.position.y - BAR_CLEAR) / vs.y * 2.0
 	var inv := cam.affine_inverse() * Smooth.xf(ship)
 	var box := PilotHud.ship_box(ship)
 	var low := INF
