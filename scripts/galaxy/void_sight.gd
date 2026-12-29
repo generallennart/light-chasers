@@ -89,6 +89,13 @@ static func reach(g, ship: Node) -> float:
 	return maxf(r, CRUISE_SEEN) if cruising(ship) else r
 
 
+## Among an ore cluster's rock one hears a cruising ship this far, wherever it is
+## (QA, 29 Dec: told at 2.5 km nobody got away from a Dart, it does 700 m/s in there).
+const ORE_HEARS := 8000.0
+static func hears(g, s: Node, e: Node, d: float) -> bool:
+	return d <= ORE_HEARS and cruising(e) and in_ore(g, s)
+
+
 ## The pilot's line for the plate at the top, "" outside the void (words and
 ## place agreed with the HUD 24 Dec).
 static func line(g, rules, ship: Node) -> String:

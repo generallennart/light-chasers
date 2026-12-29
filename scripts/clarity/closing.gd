@@ -45,6 +45,15 @@ static func foes(arena: Node, s: Node, within: float) -> Array:
 	return out
 
 
+## Near enough to be told of: a cruising ship sooner, from an ore cluster soonest.
+static func _near(arena: Node, s: Node, o: Node) -> bool:
+	var d: float = o.global_position.distance_to(s.global_position)
+	if d < (maxf(NEAR, VoidSight.CRUISE_SEEN) if VoidSight.cruising(o) else NEAR):
+		return true
+	var g = arena.get("galaxy")
+	return g != null and VoidSight.hears(g, s, o, d)
+
+
 static func comes(s: Node, o: Node) -> bool:
 	return o.velocity.dot((s.global_position - o.global_position).normalized()) > COMES
 
@@ -79,13 +88,13 @@ func step(arena: Node, s: Node, delta: float) -> String:
 	var past := LOOK + _t - _next
 	_next = _t + LOOK
 	var fight := ShipSystems.in_fight(s, arena)
-	var all := foes(arena, s, maxf(FAR, VoidSight.CRUISE_SEEN))
+	var all := foes(arena, s, maxf(FAR, VoidSight.ORE_HEARS))
 	_gone = 0.0 if not all.is_empty() or fight else _gone + past
 	if _gone >= AGAIN:
 		_met = false
 	if fight:
 		_met = true   # met without a word: what fires at you needs none
-	var near := all.filter(func(o): return o.global_position.distance_to(s.global_position) < (maxf(NEAR, VoidSight.CRUISE_SEEN) if VoidSight.cruising(o) else NEAR) and comes(s, o))
+	var near := all.filter(func(o): return comes(s, o) and _near(arena, s, o))
 	if line == "":
 		if _met or near.is_empty():
 			return ""

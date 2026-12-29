@@ -93,7 +93,7 @@ func _ready() -> void:
 	get_tree().quit(int(_bad > 0))
 
 
-## --ore-hunt: a Gleaner cuts rich ore, a Ranger cruises at its mark from 9 km
+## --ore-hunt: a Gleaner cuts rich ore, a Ranger cruises at its mark from 11 km
 ## off. The miner leaves REACT s after the closing line, away from the hunter with
 ## SHIFT held, or goes on cutting. Vision's mark: who leaves gets away more often
 ## than not, who stays does not. Two hunts at a time, far apart.
@@ -112,7 +112,12 @@ func _hunt(s: Dictionary, f: Dictionary) -> void:
 	for k in ([int(OS.get_environment("ORE_ONE"))] if OS.has_environment("ORE_ONE") else range(spots.size())):
 		for ang: float in [0.0, 2.1, 4.2]:
 			for leaves: bool in [true, false]:
-				var a: Node = _ship(s, spots[k] + Vector3(cos(ang), 0.02, sin(ang)) * 9000.0, 0, OS.get_environment("HUNTER") if OS.has_environment("HUNTER") else "Ranger")
+				var from: Vector3 = spots[k] + Vector3(cos(ang), 0.02, sin(ang)) * 11000.0
+				for i in 40:   # never in a rock
+					if g.arena.rocks.all(func(r): return r[0].distance_to(s.offset + from) > float(r[1]) + 150.0):
+						break
+					from = spots[k] + (from - spots[k]).rotated(Vector3.UP, 0.05)
+				var a: Node = _ship(s, from, 0, OS.get_environment("HUNTER") if OS.has_environment("HUNTER") else "Ranger")
 				var m: Node = _ship(s, spots[k] + Vector3(0, 60, 0), 1, "Gleaner")
 				for x in [a, m]:
 					x.set_meta("lab_crew", "hostile")
@@ -126,6 +131,8 @@ func _hunt(s: Dictionary, f: Dictionary) -> void:
 				var under := 0.0     # s in the guns' reach
 				var know: Vector3 = m.global_position
 				var mark := 0.0
+				var pause := 0.0     # the hunter lifts SHIFT when his cruise breaks off and presses again: then it boosts (QA, 29 Dec)
+				var flew := false
 				var way: Vector3 = -m.global_basis.z
 				while t < 100.0 and under < 5.0 and a.alive and m.alive:
 					var d: float = a.global_position.distance_to(m.global_position)
@@ -148,7 +155,9 @@ func _hunt(s: Dictionary, f: Dictionary) -> void:
 						mark = t + VoidSight.MARK
 						know = m.global_position
 					var to: Vector3 = know - a.global_position
-					a.set_meta("dev_helm", {"pilot": 1, "lock": false, "heading": to.normalized(), "move": Vector3(0, 0, -1) if to.length() > 300.0 else Vector3.ZERO, "volley": 0, "cruise": to.length() > 1000.0})
+					pause = 0.4 if flew and int(a.cruise_state) != 2 else maxf(0.0, pause - 1.0 / 60.0)
+					flew = int(a.cruise_state) == 2
+					a.set_meta("dev_helm", {"pilot": 1, "lock": false, "heading": to.normalized(), "move": Vector3(0, 0, -1) if to.length() > 300.0 else Vector3.ZERO, "volley": 0, "cruise": pause <= 0.0 and to.length() > 300.0 and (-a.global_basis.z).dot(to.normalized()) > 0.9})
 					if OS.has_environment("CROSS_TRACE") and int(t * 60.0) % 120 == 0:
 						print("  %.0f s: %.0f m apart, hunter %.0f m/s (cruise %d), miner %.0f m/s (cruise %d), sees %s / %s" % [t, d, a.velocity.length(), a.cruise_state, m.velocity.length(), m.cruise_state, m.ship_id in g.contacts[0], a.ship_id in g.contacts[1]])
 					if t > 25.0 and d > 7000.0:
@@ -162,7 +171,7 @@ func _hunt(s: Dictionary, f: Dictionary) -> void:
 				for x in [a, m]:
 					x.queue_free()
 				await _hold([], 0.5)   # gone before the next two meet
-	print("ORE HUNT seed %d, cruisers seen from %.1f km: who leaves gets away %d of %d, who stays %d of %d" % [int(g.data.seed), VoidSight.CRUISE_SEEN / 1000.0, got[true], n[true], got[false], n[false]])
+	print("ORE HUNT seed %d, cruisers heard from %.1f km: who leaves gets away %d of %d, who stays %d of %d" % [int(g.data.seed), VoidSight.ORE_HEARS / 1000.0, got[true], n[true], got[false], n[false]])
 
 
 func _check(ok: bool, what: String) -> void:

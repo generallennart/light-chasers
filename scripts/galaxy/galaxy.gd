@@ -1508,7 +1508,7 @@ func _update_contacts() -> void:
 				out[s.team].append(e.ship_id)   # the cepheid's ring of light passes over it
 				continue
 			# Dark nebulae hide what is inside them beyond a few hundred metres.
-			if de <= r and de <= VoidSight.reach(self, e):
+			if de <= r and de <= VoidSight.reach(self, e) or VoidSight.hears(self, s, e, de):
 				out[s.team].append(e.ship_id)
 	contacts = out
 	wrecks_seen = hulks
