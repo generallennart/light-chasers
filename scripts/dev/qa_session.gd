@@ -22,6 +22,7 @@ var stats := {"phases": {}, "deaths": 0, "kills": 0, "walk_stuck": 0, "unreachab
 
 
 func _ready() -> void:
+	key(KEY_F13, false)   # the hints name the letters of my keyboard from the start
 	super._ready()
 	# Software GL in xvfb draws ~4 fps; let physics catch up so game time
 	# keeps pace with wall time (the default 8 steps a frame halves it).
@@ -706,6 +707,31 @@ var travel_only := false   # --qa-travel-only: just fly the route (navigation ch
 var _last_hollow := -1
 
 
+## A short press of the printed Y (the yard) stays short, also where a frame takes a second.
+func tap(k: Key) -> void:
+	key(k, true)
+	if k != KEY_Y or _kb != "de":
+		await frames(2)
+	key(k, false)
+
+
+## My hands sit on a German keyboard, as G's do (critic, 29 Dec): the letter the
+## screen names lies on the other spot for Y and Z. --qa-keyboard=us is the old one.
+static var _kb := ""
+func key(k: Key, down: bool) -> void:
+	if _kb == "":
+		_kb = str(_qa_opt("keyboard", "de"))
+		if _kb == "de" and "layout" in load("res://scripts/combat/keybinds.gd"):
+			load("res://scripts/combat/keybinds.gd").layout = {KEY_Z: KEY_Y, KEY_Y: KEY_Z}
+	var e := InputEventKey.new()
+	e.keycode = k
+	e.physical_keycode = k
+	if _kb == "de" and k in [KEY_Y, KEY_Z]:
+		e.physical_keycode = KEY_Z if k == KEY_Y else KEY_Y
+	e.pressed = down
+	Input.parse_input_event(e)
+
+
 func steer_to(p: Vector3) -> float:
 	var s = ship()
 	if s == null:
@@ -731,6 +757,15 @@ func steer_to(p: Vector3) -> float:
 		# Pitch by asin: with the point behind the ship an atan2 pitch reads
 		# ~180 deg and tips the ship nose-up instead of turning it round.
 		var err := Vector2(atan2(loc.x, -loc.z), -asin(clampf(loc.y, -1.0, 1.0)))
+		# Nose steeply up or down: left and right of the ship flip with every
+		# degree, a hand that follows them circles there for minutes (v0.24,
+		# friend of a slow host). A person levels out: pull by the world.
+		var nose: Vector3 = -s.global_basis.z
+		if absf(nose.y) > 0.8:
+			var to_w: Vector3 = (p - s.global_position).normalized()
+			err = Vector2(-wrapf(atan2(-to_w.x, -to_w.z) - atan2(-nose.x, -nose.z), -PI, PI), -(asin(clampf(to_w.y, -1.0, 1.0)) - asin(clampf(nose.y, -1.0, 1.0))))
+			if absf(err.y) > 0.4:
+				err.x = 0.0
 		var gain: float = maxf(0.6, lim * dt * 2.5)
 		var want: Vector2 = (err / gain).limit_length(1.0) * ctl().STICK_PX
 		e.relative = want - ctl()._stick_px
@@ -15987,3 +16022,43 @@ func scene_yardearly() -> void:
 	await wait(12.0 if multiplayer.is_server() else 0.5)
 
 var _sf_hp := {}
+
+
+## --qa-scene=dekeys: Y held slides, Y tapped opens the yard, in flight, locked on, at a gun; Z at a gun.
+func scene_dekeys() -> void:
+	var home: int = int(arena.economy.sys_of(_base_of(int(me().team))))
+	var at: Vector3 = arena.galaxy.system(home).jumps.values()[0] * 0.6
+	var s = await scene_ship(_qa_opt("ship", "Ranger"), home, at, at * 0.5)
+	stock_ship(s)
+	await wait(2.0)
+	for lap in [["held 2 s", 2.0], ["held 0.4 s", 0.4], ["short", 0.1], ["yard open, short again", 0.1]]:
+		var p0: Vector3 = s.global_position
+		var side: Vector3 = s.global_basis.x
+		key(KEY_Y, true)
+		await wait(lap[1])
+		key(KEY_Y, false)
+		await wait(0.6)
+		qa("de", {"y": lap[0], "side_m": snappedf((s.global_position - p0).dot(side), 0.1), "yard": _yard_panel() != null, "seat": me().get("seat", ""), "words": _key_words()})
+		await wait(2.0)
+	var f: Node = arena.ships[arena.spawn_design(1 - int(me().team), "Dart", s.global_position - s.global_basis.z * 300.0, s.rotation.y, home)]
+	await wait(1.0)
+	await click(MOUSE_BUTTON_RIGHT)
+	await wait(1.0)
+	for lap in [["locked, held", 1.0], ["locked, short", 0.1]]:
+		var up: Vector3 = s.global_basis.y
+		key(KEY_Y, true)
+		await wait(lap[1])
+		key(KEY_Y, false)
+		await wait(0.8)
+		qa("de", {"y": lap[0], "locked": ctl().pilot_locked(), "rolled": roundi(rad_to_deg(up.angle_to(s.global_basis.y))), "yard": _yard_panel() != null})
+		await wait(1.0)
+	var foot: Array = s.seats().filter(func(x): return str(x).begins_with("gun"))
+	if not foot.is_empty():
+		arena._put_in_seat(1, s.ship_id, foot[0])
+		arena._sync_crew.rpc(arena.crew)
+		await wait(1.5)
+		for lap in [["at a gun", KEY_Y], ["at a gun again", KEY_Y], ["at a gun, Z", KEY_Z]]:
+			await tap(lap[1])
+			await wait(0.8)
+			qa("de", {"y": lap[0], "yard": _yard_panel() != null, "seat": me().get("seat", ""), "words": _screen_words().slice(0, 6)})
+	qa("de", {"END": true, "f": is_instance_valid(f)})
