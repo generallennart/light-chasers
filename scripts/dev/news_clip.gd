@@ -19,12 +19,14 @@ extends Node
 ##   deals (the same, drawn: trade, a print and refusals at the yard, the builder's refusals, undo, redo, then an attack that calls you back),
 ##   lost (as load: parts and a shield break at a friend's and at an enemy's; an enemy, a friend, then two friends close together are lost),
 ##   sides (as load: hits from ahead, the right, behind, the left; our shield goes down and comes back),
+##   free (the same: a tractor lets go), command (your Outpost's command deck falls), grow (your ship is changed at the dock),
 ##   fab (the same: a fabricator at work, its tray, the switch, a plate, a strange warhead), people (the same: hole, hatch, a person's steps, the view, a cargo bay breaks).
 
 var arena: Node
 var part := ""
 var _s: Node
 var _at := Vector3.INF
+var _beams := []            # [ship, what its tractor holds], kept so each frame
 var _go_on := Vector3.INF    # held speed, m/s
 
 
@@ -48,6 +50,8 @@ func _say(t: String) -> void:
 
 
 func _physics_process(_d: float) -> void:
+	for b in _beams:
+		b[0].tractor_on = b[1]
 	if _go_on != Vector3.INF and is_instance_valid(_s):
 		_s.velocity = _go_on
 	if _at != Vector3.INF and is_instance_valid(_s):
@@ -459,6 +463,12 @@ func _go() -> void:
 			await _wait(4.0)
 		"post":
 			await _post()
+		"free":
+			await _free()
+		"command":
+			await _command()
+		"grow":
+			await _grow()
 		"fab":
 			await _fab()
 		"lookout":   # the two that must not be taken for each other, twice
@@ -822,6 +832,96 @@ func _ash(ph: Node) -> void:
 
 
 ## This system begins to turn to strange matter, then its star has turned: from far off, then under our guns.
+## The Outpost's command deck falls: on foot far from it, then at a gun, then at one with a fight outside.
+func _command() -> void:
+	var own: Node = arena.match_rules.home_base(int(_s.team))
+	var deck: int = own.types.find("command")
+	for row: Array in [["on foot at GUN 1", "", false], ["at GUN 1", "gun1", false], ["at GUN 1, a fight outside", "gun1", true]]:
+		own.hp[deck] = own.max_hp[deck]
+		if row[1] == "":
+			arena._put_on_foot(1, own.ship_id, ShipInterior.tile_center(ShipInterior.nearest_walkable(own, ShipInterior.seat_tile(own, "gun1"))))
+		else:
+			arena._put_in_seat(1, own.ship_id, row[1])
+		arena._sync_crew.rpc(arena.crew)
+		await _wait(5.0)
+		var on: Callable = func() -> int: return range(own.types.size()).filter(func(i): return own.is_online(i) and own.hp[i] > 0.0 and Defs.MODULES[own.types[i]].has("weapon")).size()
+		_say("%s: %d guns are on, the command deck breaks" % [row[0], on.call()])
+		own.set_module_hp.rpc(deck, 0.0)
+		var was: int = on.call()
+		for k in 180:
+			if row[2] and k % 12 == 0:
+				Sfx.weapon("cannon_m", own.global_position + Vector3(0, 0, own.radius + 60.0))
+			await _wait(0.1)
+			if on.call() != was:
+				was = on.call()
+				_say("%d guns are on" % was)
+		_say("what stands on the screen: %s" % [HelmLines.lines(arena, own, false).map(func(l): return l[0])])
+
+
+## A tractor takes us and lets go; it slips; ours takes them and lets go; a press at nothing.
+func _free() -> void:
+	arena.request_seat.rpc_id(1, _s.ship_id, "helm")
+	var foe: Node = arena.ships[arena.spawn_ship_at(1 - int(_s.team), "Vanguard", DesignLib.get_design("Vanguard"), _s.global_position + Vector3(150, 0, -300), 0.0, int(_s.system))]
+	foe.set_meta("bots_gone", true)
+	foe.set_meta("tutorial_safe", true)
+	_s.set_meta("bots_gone", true)   # our own gunners would shoot over it
+	_at = _s.global_position
+	_beams = [[foe, ""], [_s, ""]]
+	await _wait(4.0)
+	for row: Array in [["it takes us", 0, true, 4.0], ["it lets go", 0, false, 4.0], ["it takes us", 0, true, 3.0], ["it slips", 0, false, 0.4], ["and has us again", 0, true, 3.0], ["it lets go", 0, false, 4.0],
+			["we take it", 1, true, 4.0], ["we let go", 1, false, 4.0]]:
+		_say(row[0])
+		_beams[row[1]][1] = "ship:%d" % (_s if row[1] == 0 else foe).ship_id if row[2] else ""
+		await _wait(row[3])
+	_beams = []
+	_say("the tractor pressed at nothing")
+	arena.press_heard(1, arena.EMPTY)
+	await _wait(2.0)
+	_say("with their guns: it takes us, it lets go")
+	_beams = [[foe, "ship:%d" % _s.ship_id]]
+	for k in 60:
+		if k == 30:
+			_say("it lets go")
+			_beams[0][1] = ""
+		if k % 8 == 0:
+			Sfx.weapon("cannon_m", _s.global_position + Vector3(0, 0, -_s.radius - 40.0))
+		await _wait(0.1)
+
+
+## Your ship grows at the dock (RefitYard): a gun, then a second reactor with its rooms, you at the helm.
+func _grow() -> void:
+	var e: Node = arena.economy
+	var team: int = _s.team
+	var base: Node = e.yard_of(team)
+	var id: int = arena.spawn_design(team, "Ranger", base.global_position + Vector3(0, base.radius + 40.0, 0), 0.0, 0, {}, e.sys_of(base))
+	arena.request_seat.rpc_id(1, id, "helm")
+	e.set_materials(base, {"ferrite": 900.0, "volatiles": 200.0})
+	await _wait(6.0)
+	for n in [1, 2]:
+		_say("ordered: %s" % GrowSteps.ADDS[n - 1][0])
+		var why := RefitYard.order(e, 1, id, GrowSteps.drawing(n))
+		if why != "":
+			_say("REFUSED: " + why)
+		var stood := -1
+		var press := false
+		var arm := false
+		for k in 1200:
+			await _wait(0.1)
+			var s: Node = arena.ships[id]
+			var up: int = range(s.types.size()).filter(func(i): return s.hp[i] > 0.0).size()
+			var runs: bool = DockSound._yards.get(base.ship_id, {}).get("p") != null and is_instance_valid(DockSound._yards[base.ship_id].p)
+			if up != stood or runs != press or is_instance_valid(DockSound._work) != arm:
+				stood = up
+				press = runs
+				arm = is_instance_valid(DockSound._work)
+				_say("%d of %d parts stand; press heard %s, dock's belt heard %s" % [up, s.types.size(), press, arm])
+			if RefitYard.job_of(e, id) == null:
+				break
+		_say("the change is over")
+		await _wait(5.0)
+		_say("5 s later; press heard %s" % is_instance_valid(DockSound._yards.get(base.ship_id, {}).get("p")))
+
+
 func _star_turn() -> void:
 	var ph: Node = arena.galaxy.phenomena
 	var sys := int(_s.system)
