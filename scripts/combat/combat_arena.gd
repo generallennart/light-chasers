@@ -468,6 +468,12 @@ func _ready() -> void:
 		var ht: Node = load("res://scripts/dev/home_times.gd").new()
 		ht.arena = self
 		add_child(ht)
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--slow-ways") and match_rules:
+			var sw: Node = load("res://scripts/dev/slow_ways.gd").new()
+			sw.arena = self
+			sw.only = a.trim_prefix("--slow-ways").trim_prefix("=")
+			add_child(sw)
 	if "--bots-warhead-test" in OS.get_cmdline_user_args() and match_rules:
 		var bw: Node = load("res://scripts/dev/bots_warhead_test.gd").new()
 		bw.arena = self
