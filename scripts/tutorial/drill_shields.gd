@@ -45,7 +45,8 @@ func _shield_down() -> bool:
 func _arm_target() -> void:
 	var d := ship_of("target")
 	if d:
-		d.remove_meta("tutorial_safe")
+		# (Its cockpit and core still hold: whoever kept the button down blew it
+		# up a second after the shield, before it had cracked, 30 Dec.)
 		# A shield out-regenerates one cheap laser (40/s): this one is low
 		# on power, so its battery runs flat and the shield stays down.
 		for k in d.shield_arc_hp.size():
@@ -68,6 +69,23 @@ func _wear_target() -> void:
 		for i in d.types.size():
 			if Defs.family(d.types[i]) != "shield" and d.max_hp[i] > 0.0:
 				d.set_module_hp.rpc(i, minf(d.hp[i], d.max_hp[i] * 0.34))
+
+
+const WATCH := 5.0   # s to see parts go red, smoke and crack
+var _early := false  # guard: the target was gone before you were asked to break it
+
+func _let_break() -> void:
+	var d := ship_of("target")
+	_early = d == null or not d.alive
+	if d:
+		d.remove_meta("tutorial_safe")
+		for i in parts(d, "helm"):
+			d.set_module_hp.rpc(i, d.max_hp[i] * 0.34)   # shots of the step before left it at nothing
+	_aim_at_part("target", "helm")
+
+
+func end_faults() -> PackedStringArray:
+	return PackedStringArray(["end/the target blew up before its parts had cracked"] if _early else [])
 
 
 ## The SHIELDS picture: close on the target from your side, taken the
@@ -300,7 +318,7 @@ func _steps_all() -> Array:
 				sheet_cam_off(); _posing = false; _wear_target()
 				my_ship().target_id = _tgt_keep,   # the pose raised some parts: back to worn, or BREAK IT dragged on past its limit while the crew patched
 			"sheet_focus": func(): return [[_mark("target"), -1.0]], "sheet_scale": 1.3,
-			"enter": _wear_target,
+			"enter": _wear_target, "min_time": WATCH,
 			"check": _cracked,
 			"marker": func(): return _mark("target"), "label": "TARGET",
 			"hint": "Cracked parts are close to breaking. Your own ship shows its damage the same way.",
@@ -309,7 +327,7 @@ func _steps_all() -> Array:
 		# Now the whole ship whole and clean, no bracket, its cockpit ringed.
 		{"id": "break", "sheet_out": func(): return [screen_box(_part_mark("target"), 420.0, 300.0, 40.0)].map(func(b): b["slide"] = true; return b),
 			"sheet": 1.0, "sheet_hide": ["aim", "marks"], "text": "Break its **cockpit**: a ship is out when its cockpit or its power core breaks.",
-			"enter": func(): _aim_at_part("target", "helm"),
+			"enter": _let_break,
 			"sheet_pre": func():
 				_pose_clean()
 				_tgt_keep = my_ship().target_id

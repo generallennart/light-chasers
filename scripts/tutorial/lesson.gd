@@ -531,3 +531,28 @@ func screen_box(p: Variant, w: float, h: float, ring_r := 0.0, to := "") -> Dict
 	if to != "":
 		d["to"] = to
 	return d
+
+
+# --- The maps ----------------------------------------------------------------------
+
+var _hud: Node = null
+
+## The galaxy HUD (maps): found by its script, it has no fixed name.
+func _maps() -> int:
+	if _hud == null or not is_instance_valid(_hud):
+		for n in get_tree().root.find_children("*", "Control", true, false):
+			var sc = n.get_script()
+			if sc and str(sc.resource_path).ends_with("galaxy_hud.gd"):
+				_hud = n
+				break
+	return int(_hud.get("map_mode")) if _hud else -1
+
+
+## Beside the open map, under the notes on its star: at the top the card lay
+## over the map's name and those notes.
+func _beside_map() -> Rect2:
+	if _maps() <= 0:
+		return Rect2()
+	var vs: Vector2 = _hud.get_viewport_rect().size
+	var x: float = vs.x - _hud.map_left_edge(vs) + 12.0
+	return Rect2(x, vs.y * 0.36, vs.x - 12.0 - x, vs.y * 0.4)

@@ -2840,7 +2840,7 @@ func _label_blocked(r: Rect2, gy: float = 4.0) -> bool:
 
 ## The small news: a leader may pass behind it (it is drawn over names).
 static func _is_news(b: Rect2) -> bool:
-	return b in Clarity.side_notices or Clarity.notice_now().size.x > 0.0 and Clarity.notice_now().encloses(b.grow(-2.0))
+	return b in Clarity.side_notices or Clarity.notice_now().size.x > 0.0 and Clarity.notice_now().grow(2.0).encloses(b)   # (a block under 4 px high has nothing left to shrink)
 
 
 func _line_under_hud(a: Vector2, b: Vector2) -> bool:

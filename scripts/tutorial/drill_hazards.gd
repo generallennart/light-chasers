@@ -39,7 +39,6 @@ var _star_c := Vector3.ZERO
 var _star_r := 0.0
 var _warn: Node = null
 var _calm := false   # after the star: fires stay out until free play
-var _hud: Control = null
 # The stop's hazard: is this world point inside it, and which way is out.
 var _inside := Callable()
 var _out_dir := Vector3.ZERO
@@ -683,14 +682,6 @@ func tick(delta: float) -> void:
 
 # --- Autoplay ----------------------------------------------------------------
 
-func _maps() -> int:
-	if _hud == null or not is_instance_valid(_hud):
-		for n in get_tree().root.find_children("*", "Control", true, false):
-			var sc = n.get_script()
-			if sc and str(sc.resource_path).ends_with("galaxy_hud.gd"):
-				_hud = n
-				break
-	return int(_hud.get("map_mode")) if _hud else -1
 
 
 func _press_map_until(mode: int) -> void:
@@ -745,10 +736,10 @@ func steps() -> Array:
 	return [
 		{"id": "intro", "card": true, "title": "HAZARDS",
 			"text": "Every hazard has a label: **NAME · what it does**. Read it before you go in. Your ship has a front shield, and its parts can't break in this drill."},
-		{"id": "map", "sheet": 1.5, "sheet_out": [{"to": "hazards/map", "box": [345, 125, 770, 415], "ring": [445, 354, 21]}], "text": "{M}: the **system map**. Grey is a ring of rock, brown is dust. Find the ring's **openings**.",
+		{"id": "map", "over": _beside_map, "sheet": 1.5, "sheet_out": [{"to": "hazards/map", "box": [345, 125, 770, 415], "ring": [445, 354, 21]}], "text": "{M}: the **system map**. Grey is a ring of rock, brown is dust. Find the ring's **openings**.",
 			"check": func(): return _maps() == 1 and tut._t_step > 3.0,
 			"solve": func(): await _press_map_until(1)},
-		{"id": "close", "text": "Close the map ({M} twice).",
+		{"id": "close", "over": _beside_map, "text": "{M} twice closes the map.",
 			"check": func(): return _maps() == 0,
 			"solve": func(): await _press_map_until(0)},
 		{"id": "ring", "sheet": 1.0, "sheet_pre": func(): await sheet_cam(_gap_edge, _gap_out, 5000.0), "sheet_post": sheet_cam_off, "sheet_out": [], "text": "Cruise crawls inside the rock. Go **round to the opening** and through it: {CRUISE}.",
