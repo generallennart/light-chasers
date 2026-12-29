@@ -494,7 +494,8 @@ func _ready() -> void:
 			var sw: Node = load("res://scripts/dev/slow_ways.gd").new()
 			sw.arena = self
 			sw.only = a.trim_prefix("--slow-ways").trim_prefix("=")
-			add_child(sw)	if "--bots-door-test" in OS.get_cmdline_user_args() and match_rules:
+			add_child(sw)
+	if "--bots-door-test" in OS.get_cmdline_user_args() and match_rules:
 		var bd: Node = load("res://scripts/dev/bots_door_test.gd").new()
 		bd.arena = self
 		add_child(bd)

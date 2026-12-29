@@ -598,7 +598,9 @@ jobs:
         run: timeout 120 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --bots-save-test --seed=3 | tee /tmp/bsv.log; grep -q "BOTS SAVE TEST PASSED" /tmp/bsv.log && ! grep -q "SCRIPT ERROR" /tmp/bsv.log
 
       - name: Bots - a look at the enemy's Outpost goes on until somebody has looked
+        if: ${{ !cancelled() && matrix.part == 'core' }}
         run: timeout 300 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --bots-look-test --seed=3 | tee /tmp/blk.log; grep -q "BOTS LOOK TEST PASSED" /tmp/blk.log && ! grep -q "SCRIPT ERROR" /tmp/blk.log
+
       - name: A crippled Core thief hands the Core to a sound friend, not with an enemy or a person there
         if: ${{ !cancelled() && matrix.part == 'core' }}
         run: timeout 240 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --core-handover-test --seed=3 | tee /tmp/cho.log; grep -q "CORE HANDOVER TEST PASSED" /tmp/cho.log && ! grep -q "SCRIPT ERROR" /tmp/cho.log
