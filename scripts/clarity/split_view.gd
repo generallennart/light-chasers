@@ -635,6 +635,8 @@ func _side_basis(i: int, line: Vector3, delta: float) -> Basis:
 	var up := Vector3.UP
 	if absf(line.dot(up)) > 0.95:
 		up = mine.global_basis.y
+		if absf(line.dot(up)) > 0.95:   # straight over a level ship: its nose is up in the picture
+			up = -mine.global_basis.z
 	var y := (up - line * line.dot(up)).normalized()
 	var want := Basis(line, y, line.cross(y)).rotated(line, -TILT).orthonormalized()
 	if i >= 1:

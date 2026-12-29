@@ -3737,11 +3737,12 @@ func window_faults() -> Array:
 	return bad
 
 
-## Guard: labels drawn over a ship's name or LAST SEEN this frame.
-func name_faults() -> Array:
+## Guard: labels drawn over a ship's name or LAST SEEN this frame, or over the
+## places given.
+func name_faults(places := []) -> Array:
 	var f: Font = ThemeDB.fallback_font
 	var bad: Array = []
-	for w: Rect2 in arena.controller._split.names_now():
+	for w: Rect2 in arena.controller._split.names_now() if places.is_empty() else places:
 		for it in _flat_labels:
 			var tw := f.get_string_size(it[0], HORIZONTAL_ALIGNMENT_LEFT, -1, it[3]).x
 			if Rect2(it[1] + Vector2(-tw * 0.5 - 6.0, -it[3] * 0.6), Vector2(tw + 12.0, it[3] * 1.3)).intersects(w):

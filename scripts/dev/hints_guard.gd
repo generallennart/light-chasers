@@ -1707,8 +1707,28 @@ func _dry() -> String:
 		if ("THRUSTERS EMPTY" in ph.shift_words) != (c[0] >= 0.0) or c[1] != "" and not c[1] in row or c[0] >= 0.0 and "CRUISING" in row:
 			_hold = Callable()
 			return "SHIFT held, thrusters dry %s, %d ready: the row says '%s'" % [c[0] >= 0.0, int(c[0]), row]
+	# With an enemy near a third key joins them: still under the guns (29 Dec: over your
+	# ship, its left end on the ship bar).
+	var foe: Node = await _foe("Bomber", _me.global_position - _me.global_basis.z * 300.0)
+	_hold = func() -> void:
+		_me.store = full.duplicate()
+		for i: int in drives:
+			_me.store[i] = 0.0
+		_me.reactor_store = 4.0
+	await _wait(1.5)
+	await _snap("dry_row_foe")
+	var three := "%s | %s at %s" % [ph.shift_words, ph.row_words, ph._row_back]
+	var off: bool = not "emergency jump" in ph.row_words or not "bring a battery" in ph.row_words
+	var lies: bool = ph._row_back.position.x < _ctl.ship_bar.position.x + _ctl.ship_bar.size.x or ph._row_back.intersects(Clarity.own_ship_now()) or ph._row_back.position.y < _ctl._volley_bar.global_position.y
+	print("[hints] thrusters dry, an enemy near: ", three)
+	foe.alive = false
+	arena.ships.erase(foe.ship_id)
+	foe.queue_free()
 	_hold = Callable()
 	_me.store = full.duplicate()
+	if off or lies:
+		return "thrusters dry with an enemy near, the row %s: %s" % ["misses a key" if off else "is off its place", three]
+	await _wait(0.5)
 	var bad := await _no_battery(full, brain[0])
 	return bad if bad != "" else await _nearly_dry(full, brain[0])
 
@@ -2358,14 +2378,14 @@ func _way_ahead() -> String:
 	if out == "" and (ph.speed_words(_me) != "back 900 m/s"):
 		out = "flying backwards the key reads '%s'" % ph.speed_words(_me)
 	# An enemy we see waits at the gate: the cruise isn't slowed there, and the key says so.
-	var foe: Node = await _foe("Ranger", gate + way * 700.0)
+	var foe: Node = await _foe("Ranger", gate + way * 1000.0)
 	foe.set_meta("tutorial_safe", true)
 	var hold_me := _hold
 	_hold = func() -> void:
 		hold_me.call()
 		foe.velocity = Vector3.ZERO
 		foe.inputs = {}
-		foe.global_position = gate + way * 700.0
+		foe.global_position = gate + way * 1000.0   # (near enough to be seen on a map with haze, too)
 	for c: Array in [[2700.0, 1200.0, "LET GO: gate 2.7 km · enemy at the gate, no slowing"], [2900.0, 900.0, "CRUISING · gate 2.9 km · enemy at the gate, no slowing"]]:
 		place[0] = Transform3D(Basis.looking_at(-way, Vector3.UP), gate + way * float(c[0]))
 		place[1] = -way * float(c[1])
@@ -4875,6 +4895,17 @@ func _warhead() -> String:
 		_ctl._set_heading_from(_me)
 		await _wait(0.8)
 		var text: String = _ctl._incoming.text
+		var lies := 0   # a star's name stood across WARHEAD (29 Dec)
+		var said_on := []
+		for _k in (4 if e[0] == "left_near" else 0):   # (its flight is short)
+			await RenderingServer.frame_post_draw
+			var sign: Rect2 = _ctl._body_warn._way_own if _ctl._body_warn.warhead_rect.has_area() else Rect2()
+			var over: Array = arena.galaxy.name_faults([sign]) if sign.has_area() else []
+			lies += int(not over.is_empty())
+			said_on = over if not over.is_empty() else said_on
+		print("[warhead] %s: names on its sign in %d of 4 pictures %s" % [e[0], lies, said_on])
+		if lies > 1:
+			return "a warhead, %s: %s" % [e[0], said_on]
 		await _snap("warhead_%s" % e[0])
 		var order := text.get_slice("\n", 1)
 		if not text.begins_with("ANTIMATTER WARHEAD   ") or order != e[3]:
@@ -5573,6 +5604,11 @@ func _marks() -> String:
 				out = "%s: the plate of %s leaves the screen: %s" % [g.system(k).name, what, gh.note_box]
 			elif gh.note_box.has_point(get_viewport().get_mouse_position()) or gh._you_box.has_area() and gh.note_box.intersects(gh._you_box):
 				out = "%s: the plate of %s at %s lies on it, or on YOU %s" % [g.system(k).name, what, gh.note_box, gh._you_box]
+			var twice := {}   # a home's ore fields that say the same are one line (29 Dec)
+			for k2 in range(0, gh.note_lines.size() - 1):
+				if str(gh.note_lines[k2]).ends_with(" FIELD") and twice.has(str(gh.note_lines[k2]) + gh.note_lines[k2 + 1]):
+					out = "%s: the plate of %s says the same twice: %s" % [g.system(k).name, what, gh.note_lines]
+				twice[str(gh.note_lines[k2]) + gh.note_lines[k2 + 1]] = true
 			if not told.has(what.get_slice(" TO ", 0)):
 				told[what.get_slice(" TO ", 0)] = words
 				await _snap("mark_" + what.get_slice(" TO ", 0).to_lower().replace(" ", "_").replace(">", "to"))
@@ -5981,6 +6017,8 @@ func _sits_quiet() -> String:
 	arena._put_in_seat(1, id, "helm")
 	arena._sync_crew.rpc(arena.crew)
 	says.append(["takes the helm of the next ship", await kept.call()])
+	await full.call()   # on a slow machine it had lost some charge before its pilot sat, and a click at a gun half loaded fires nothing
+	print("[hints] the next ship's gun stands at %.2f" % _me.charges[gun])
 	_ctl._volley += 1
 	var fires: bool = not await kept.call()
 	print("[hints] quiet when one %s, a click there fires %s" % [says, fires])
@@ -7683,8 +7721,10 @@ func _fires_at_us() -> String:
 		o.set_meta("bots_gone", true)
 		foes.append(o)
 	var m: Control = _ctl._markers
-	var st := {"way": Vector2.ZERO, "hurt": [100.0, 30.0], "at": Vector3(0, 40, -300), "turn": Basis.IDENTITY, "pull": ""}
+	var st := {"way": Vector2.ZERO, "hurt": [100.0, 30.0], "at": Vector3(0, 40, -300), "turn": Basis.IDENTITY, "pull": "", "tall": false}
 	_hold = func() -> void:
+		if st.tall:
+			Clarity.add_block(Rect2(15, 255, 320, 460))
 		ship.global_position = from
 		ship.velocity = Vector3.ZERO
 		ship.global_basis = st.turn
@@ -7744,6 +7784,15 @@ func _fires_at_us() -> String:
 					await _snap("fires_edge", true)
 				out = bad.call("Vanguard", "%s, off the picture to %s" % [seat, st.way]) if out == "" else out
 			ship.target_id = 0
+			# A ship much hurt: its bar has grown up to the globe (QA, 29 Dec: only the arrow stood).
+			st.tall = true
+			for k in 7:
+				st.way = Vector2.from_angle(PI * 0.75 + PI * 0.5 * k / 6.0)
+				await _wait(0.4)
+				if k == 2:
+					await _snap("fires_tall", true)
+				out = bad.call("Vanguard", "%s, a tall ship bar, off the picture to %s" % [seat, st.way]) if out == "" else out
+			st.tall = false
 			st.way = Vector2.ZERO
 		# Every way he can stand to a turning ship, with the two plates of the middle.
 		for also: String in ["", ", INCOMING", ", NOBODY FLIES"]:
@@ -7849,6 +7898,20 @@ func _fires_at_helm() -> String:
 	st.hurt = [100.0, 400.0]
 	await _wait(0.4)
 	out = bad.call("Ranger", " · 1 MORE", "the other hurts more") if out == "" else out
+	# Three alike in turn: a name can be read before the next one comes (QA, 29 Dec).
+	var names := []
+	for k in 24:
+		st.hurt = [900.0, 100.0] if k % 4 < 2 else [100.0, 900.0]
+		fx.firing.clear()
+		await _wait(0.25)
+		if names.is_empty() or names[-1][0] != fx.fires_most:
+			names.append([fx.fires_most, Defs.game_time()])
+	for k in range(1, names.size() - 1):
+		if out == "" and names[k + 1][1] - names[k][1] < fx.NAME_HELD - 0.3:
+			out = "a name stands only %.1f s" % (names[k + 1][1] - names[k][1])
+	print("[helm] in turn: %d names in 6 s" % names.size())
+	st.hurt = [100.0, 900.0]
+	await _wait(2.5)
 	st.hurt = [0.0, 0.0]
 	await _wait(1.4)
 	out = bad.call("Ranger", " · 1 MORE", "between two volleys") if out == "" else out
