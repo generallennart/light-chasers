@@ -44,6 +44,8 @@ var hover_card := -1                 # card whose title bar is under the cursor
 ## galaxy HUD draws the system map there, else a short note.
 var idle_rect := Rect2()
 var hit_tile := -1                   # what a shot from your ship would really hit
+var deep_words := DeepWords.new()
+var note_said := ""   # guard: the words under the pointed part's name
 var hit_shield := false              # ...or a shield arc that faces you first
 ## World point under the cursor that gunners aim at (with lead), or null.
 var aim_point = null
@@ -422,6 +424,9 @@ func _fade_window(delta: float) -> void:
 	if not Clarity.simple():
 		_win_ship = null
 		_win_a = 0.0
+		# This picture does not fade. It stayed as clear as the small window had been
+		# left: [Z] at a gun showed the target's marks and no ship (29 Dec).
+		_holders[1].modulate.a = 1.0
 		return
 	if not is_instance_valid(_win_ship):
 		_win_ship = null
@@ -1013,13 +1018,19 @@ func _draw() -> void:
 					note = "COVERED from where you are: hits %s first" % Clarity.part_name(hover_ship.types[hit_tile]).to_upper()
 				if hit_shield:
 					note = ("SHIELD facing you takes it first.  " if not covered else "SHIELD first, then %s.  " % Clarity.part_name(hover_ship.types[hit_tile]).to_upper()) + "Move around it or break the arc"
+				# Behind armour wherever you stand: that before all else, for moving
+				# round is what the other two advise.
+				var deep: String = deep_words.of(hover_ship, hover_tile, mine.global_position) if hover_ship.team != mine.team else ""
+				if deep != "":
+					note = deep
+				note_said = note
 				# Keep the text inside the view: flip to the left side if needed.
 				var nw := font.get_string_size(note, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
 				var lx: float = p.x + r + 6.0
 				if lx + nw > _rects[i].end.x - 6.0:
 					lx = maxf(_rects[i].position.x + 6.0, p.x - r - 6.0 - nw)
 				_label(font, Vector2(lx, p.y - r), "%s  %d %%" % [Clarity.part_name(hover_ship.types[hover_tile]).to_upper(), roundi(frac * 100)], Color.WHITE, 18)
-				_label(font, Vector2(lx, p.y - r + 20), note, Color(1, 1, 1, 0.85) if (covered or hit_shield) else Color(1, 1, 1, 0.7), 14)
+				_label(font, Vector2(lx, p.y - r + 20), note, Color(1, 1, 1, 0.85) if (covered or hit_shield or deep != "") else Color(1, 1, 1, 0.7), 14)
 	# Pilot: where the nose guns point, at the target's distance.
 	window_ring = false
 	if controller.my().get("seat", "") == "helm" and not Clarity.sheet_no_aim:

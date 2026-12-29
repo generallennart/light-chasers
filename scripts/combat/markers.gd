@@ -72,6 +72,7 @@ func _draw() -> void:
 	# spot or drop to the bracket alone. Every bracket on screen is taken
 	# ground for the other ships' names.
 	var order: Array = []
+	var sides := []   # enemy teams in sight: from the second on each name has its team's sign
 	_brackets.clear()
 	for id in arena.ships:
 		var s = arena.ships[id]
@@ -79,10 +80,14 @@ func _draw() -> void:
 			continue
 		var dd: float = cam.global_position.distance_to(s.global_position)
 		order.append([-1.0 if id == locked else dd, id])
+		if s.team != my_team and not s.team in sides and (Closing.shown.has(id) or Clarity.fog_sees(my_ship.global_position if my_ship else cam.global_position, s)) \
+				and (s.team in [0, 1, 2, 3] or TeamSign.OTHERS.has(s.team)):
+			sides.append(s.team)
 		if not cam.is_position_behind(s.global_position):
 			var rr: float = maxf(10.0, 900.0 * Saws.frame(s) / maxf(dd, 1.0))
 			_brackets.append(Rect2(cam.unproject_position(s.global_position) - Vector2(rr, rr), Vector2(rr, rr) * 2.0))
 	order.sort_custom(func(a, b): return a[0] < b[0])
+	TeamSign.see(sides)   # at a gun, in the control room and outside too, not only at the helm (29 Dec)
 	if my_ship:
 		_find_edge_packs(cam, my_ship, order)
 	else:
@@ -254,6 +259,9 @@ func _draw() -> void:
 			draw_string_outline(font, at, tn, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 4, Color(0, 0, 0, 0.8))
 			draw_string(font, at, tn, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, TARGET)
 
+	if my_ship and controller.overlooks(my_ship, str(me.get("seat", ""))):
+		_draw_would_mark(font, my_ship)
+
 	# Team pings.
 	var now := Time.get_ticks_msec() / 1000.0
 	for pg in arena.pings.duplicate():
@@ -272,6 +280,39 @@ func _draw() -> void:
 		var m := size / 2.0
 		for d in [Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]:
 			draw_line(m + d * 8.0, m + d * 16.0, c, 3.0)
+
+
+## In a control room without a gun: the part a click would mark, right of the cross,
+## and whether it lies DEEP (weapons, 29 Dec: a marked bridge behind everything
+## wasted all of a base's guns).
+var would_mark := ""   # guard
+var would_box := Rect2()   # guard
+var _would: Array = []
+var _would_t := -1.0
+var _would_deep := DeepWords.new()
+
+func _draw_would_mark(font: Font, my_ship: Node) -> void:
+	would_mark = ""
+	var now := Time.get_ticks_msec() / 1000.0
+	if now - _would_t > 0.15:
+		_would_t = now
+		_would = controller.under_sight(my_ship)
+	if _would.is_empty() or not is_instance_valid(_would[0]) or not _would[0].alive:
+		return
+	var t: Node = _would[0]
+	var i: int = _would[1]
+	if i < 0 or i >= t.types.size() or t.ship_id == my_ship.target_id and i == my_ship.target_module:
+		return   # the ship's own name, or TARGET PART, says it
+	would_mark = Clarity.part_name(t.types[i]).to_upper()
+	var deep := _would_deep.of(t, i, my_ship.global_position)
+	if deep != "":
+		would_mark += " · " + deep
+	var w := font.get_string_size(would_mark, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+	var box := Rect2(size * 0.5 + Vector2(16, 9), Vector2(w + 12.0, 21.0))   # over the cross stand the plates
+	would_box = box
+	draw_rect(box, Color(0.02, 0.03, 0.06, 0.82))
+	draw_string(font, box.position + Vector2(6, 15), would_mark, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color.WHITE)
+	Clarity.add_mark(box)
 
 
 ## Do words at `r` cross a corner of the target's bracket (its rect as Clarity

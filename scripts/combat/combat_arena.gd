@@ -816,6 +816,10 @@ func _ready() -> void:
 		var hg: Node = load("res://scripts/dev/hints_guard.gd").new()
 		hg.arena = self
 		add_child(hg)
+	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--first-minute")):
+		var fm: Node = load("res://scripts/dev/first_minute.gd").new()
+		fm.arena = self
+		add_child(fm)
 	if Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--room-guard")):
 		var rg: Node = load("res://scripts/dev/room_guard.gd").new()
 		rg.arena = self
@@ -4727,6 +4731,10 @@ func declare_tile(ship_id: int, target_id: int, module: int, stepping := false) 
 	s.target_module = module
 	var who := str(Net.players.get(peer, "Crew"))
 	var label: String = ("target %s %s" % [t.design.name, Clarity.part_name(t.types[module])]) if module >= 0 else "target %s" % t.design.name
+	# Everybody aboard reads that it lies deep, nobody has to point again.
+	var deep := DeepWords.words(PartDepth.cover(t, module, s.global_position)) if module >= 0 and t.team != s.team else ""
+	if deep != "":
+		label += " · " + deep
 	for p in crew:
 		if stepping and p == peer:
 			continue   # stepping through with a key: the line under the bar tells them

@@ -1716,6 +1716,8 @@ func _lay_notice() -> void:
 	var board := _board_plate()
 	var extra := 48.0 if board else 20.0
 	var words_w: float = nfont.get_string_size(_notice.text, HORIZONTAL_ALIGNMENT_LEFT, -1, nfs).x + extra
+	if _notice.text == "":   # none now: where the next would stand
+		words_w = 560.0
 	# Never wider than its words: a short one lay on the target window.
 	var need := minf(minf(560.0, words_w), nvs.x - 40.0)
 	nblocks = nblocks.filter(func(b: Rect2) -> bool: return b.size.x < nvs.x * 0.6 and b != _notice_block and not b in Clarity.side_notices)
@@ -1745,6 +1747,11 @@ func _lay_notice() -> void:
 		for k in tops.size():
 			if best < 0 and spans[k].y - spans[k].x >= minf(need, 260.0):
 				best = k
+	if best >= 0 and _notice.text == "" and not Clarity.walking and not Clarity.map_open:
+		var mid0: float = (spans[best].x + spans[best].y) * 0.5
+		Clarity.news_home = Rect2(mid0 - need * 0.5 - 12.0, tops[best] - 6.0, need + 24.0, line_h + 22.0)
+	if not Clarity.fight_now and not Clarity.walking and not Clarity.map_open:
+		Clarity.news_home_frame = Engine.get_process_frames()   # while one stands its place stays the same
 	var plate := false
 	if best >= 0:
 		_notice.offset_top = tops[best]
@@ -2126,6 +2133,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED else Input.MOUSE_MODE_CAPTURED
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and _my().get("walk", 0) != 0:
 		_fire_pistol()
+	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and overlooks(arena.ships.get(_my().get("ship", 0)), _my().get("seat", "")):
+		_mark_from_control(arena.ships[_my().ship])
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and _my().get("seat", "") != "":
 		var ship = arena.ships.get(_my().get("ship", 0))
 		if ship != null and not click_cuts(ship, _my().seat, 0.0).is_empty():
@@ -2454,6 +2463,10 @@ func _process(delta: float) -> void:
 	_seat_sound = seat_snd
 	var fs = arena.ships.get(_my().get("ship", 0))
 	Clarity.fight_now = fs != null and fs.alive and _my().get("seat", "") != "" and float(_my().get("dead", 0.0)) <= 0.0 and ShipSystems.in_fight(fs, arena)
+	var aboard = fs if fs != null else arena.ships.get(_my().get("walk", 0))
+	Clarity.docked_now = aboard != null and aboard.alive and not Clarity.fight_now and arena.economy != null and not ShipSystems.in_fight(aboard, arena) \
+			and (arena.economy.docked_base(aboard) != null or arena.economy.merchants != null and arena.economy.merchants.docked(aboard) >= 0)
+	Clarity.names_wait = Clarity.fight_now or not in_lesson() and (Clarity.docked_now or str(_my().get("seat", "")) not in ["", "helm"])
 	_step_arrival()
 	_step_goal()
 	_step_alone()
@@ -2500,7 +2513,7 @@ func _process(delta: float) -> void:
 	var tp_off: bool = _split_on() or (Clarity.gun_pov and Clarity.at_gun)   # gun view: the window is enough
 	_tgt_panel.modulate.a = 0.0 if tp_off else 1.0
 	_tgt_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE if tp_off else Control.MOUSE_FILTER_STOP
-	_cross.visible = _dead_since < 0.0 and not _my().has("pod") and not watching.on() and not _split_on() and not (Clarity.gun_pov and Clarity.at_gun)   # gun_sight draws its own
+	_cross.visible = _dead_since < 0.0 and not _my().has("pod") and not watching.on() and not _split_on() and (not (Clarity.gun_pov and Clarity.at_gun) or overlooks(arena.ships.get(_my().get("ship", 0)), _my().get("seat", "")))   # gun_sight draws its own
 	var seat_now: String = _my().get("seat", "")
 	if Clarity.split() and seat_now != "" and seat_now != "helm" and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not _freed_once:
 		# Gunners aim with the cursor in the split view.
@@ -4200,6 +4213,15 @@ func _place_camera(ship: Node, seat: String, delta: float) -> void:
 		var turret := _turret_pos(ship, seat, true)
 		var dir := _aim_dir(ship)
 		var up: Vector3 = Smooth.xf(ship).basis.y
+		if overlooks(ship, seat):
+			# No gun to look from: the whole ship from outside, the way you look,
+			# not the room's own place under the hull (it filled half the picture).
+			# It lies whole between the sight and the rows, wherever you turn.
+			if absf(dir.dot(up)) < 0.99:
+				var look := Basis.looking_at(dir, up)
+				_camera.global_basis = look
+				_camera.global_position = Smooth.xf(ship).origin - dir * ship.radius * OVER_BACK * maxf(_zoom, 1.0) + look.y * ship.radius * OVER_UP * maxf(_zoom, 1.0)
+			return
 		# From just over the gun (G Q30): your eye sits behind and above the
 		# barrel, so the crosshair is where it shoots.
 		var u := Unit.CELL / 3.0   # tuned on 3 m cells; follows the grid unit
@@ -4217,6 +4239,59 @@ var gun_sight: Control
 var _room_eye := -1
 var _room_eye_ship := 0
 var _room_eye_t := -99.0
+
+## A control room that runs no gun sees the whole fight from outside its ship, and
+## a click marks what the crew's guns go for (vision, 29 Dec).
+const OVER_BACK := 4.7   # radii of the ship behind it
+const OVER_UP := 1.1     # and above it
+
+func overlooks(ship: Node, seat: String) -> bool:
+	return seat == "control" and ship != null and eye_gun(ship, seat) < 0 and ControlLinks.guns_at(ship, seat).is_empty()
+
+
+## The part under the sight, or the ship nearest to it when the sight is beside
+## one: [ship, part or -1], empty when nobody is near.
+const MARK_BESIDE := 0.07   # rad
+
+func under_sight(ship: Node) -> Array:
+	var from := _camera.global_position
+	var dir := -_camera.global_basis.z
+	var best: Node = null
+	var least := MARK_BESIDE
+	for s: Node in arena.ships.values():
+		if s.team == ship.team or not Hulk.boardable(s, ship.team) or not s.visible or not Clarity.here(s) or not Clarity.in_sight(ship, s):
+			continue
+		var to: Vector3 = s.global_position - from
+		if to.dot(dir) <= 0.0:
+			continue
+		var off: float = dir.angle_to(to) - atan2(s.radius, to.length())
+		if off < least:
+			least = off
+			best = s
+	if best == null:
+		return []
+	var part := -1
+	var near := Unit.CELL * 2.0
+	for i: int in best.types.size() if least <= 0.0 else 0:
+		if best.part_gone(i):
+			continue
+		var to: Vector3 = best.global_transform * best.cell_pos(i) - from
+		var d := (to - dir * to.dot(dir)).length()
+		if Defs.family(best.types[i]) in ["hull", "armor"]:   # a room beside it is what you mean
+			d += Unit.CELL
+		if d < near:
+			near = d
+			part = i
+	return [best, part]
+
+
+func _mark_from_control(ship: Node) -> void:
+	var hit := under_sight(ship)
+	if hit.is_empty():
+		_show_notice("Nobody there to mark: put the cross on an enemy")
+		return
+	_call("declare_tile", [ship.ship_id, hit[0].ship_id, hit[1]])
+
 
 func eye_gun(ship: Node, seat: String) -> int:
 	return _room_eye if seat == "control" and ship.ship_id == _room_eye_ship and _room_eye < ship.types.size() else -1

@@ -649,7 +649,7 @@ func _draw_compass(vs: Vector2) -> void:
 			w = win.position.x - 8.0 - x0
 			cx = x0 + w * 0.5
 	compass_box = Rect2(x0, y0, w, 26)
-	if split:
+	if split or not Clarity.fight_now and str(_me().get("seat", "")) not in ["", "helm"]:   # at a gun in peace globe and letter say it (vision, 29 Dec)
 		# The sensor globe already shows N/E/S/W and your heading there;
 		# the strip would only crowd the top of your ship view.
 		w = 0.0

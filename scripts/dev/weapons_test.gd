@@ -44,6 +44,8 @@ func _ready() -> void:
 		# -- --offline --spectate --weapons-test --galaxy --seed=3: the
 		# system-local cases only (space-local guard "missile_cross").
 		await _galaxy_cases()
+	elif "--only-depth" in OS.get_cmdline_user_args():
+		await _depth_check()
 	elif "--only-point" in OS.get_cmdline_user_args():
 		await _point_check()
 	else:
@@ -720,6 +722,7 @@ func _run() -> void:
 	_check(not ks.cell_return() and ks.reactor_store <= hold, "a full store refuses it (the crew keeps it)")
 	await _boost_checks()
 	await _crew_note_check()
+	await _depth_check()
 	await _point_check()
 	_check(ks.part_groups().size() == 1, "what is left holds together")
 
@@ -1140,8 +1143,45 @@ func _nebula_cases() -> void:
 	_check(ph.nebula_at(a.global_position, sys) == "" and BotBrain.sees(b, a, arena), "outside the nebula a bot sees a ship 900 m away")
 
 
-## A crewed preset flown alone says WHY parts are off and what turns them on
-## (vision 2026-12-16: Lancer read "OFF, not enough Command Points").
+## DEEP (scripts/combat/part_depth.gd): a frigate's bridge is, from every side;
+## guns, engines and a corvette's cockpit never are.
+func _depth_check() -> void:
+	const SIDES := [Vector3.UP, Vector3.DOWN, Vector3.LEFT, Vector3.RIGHT, Vector3.FORWARD, Vector3.BACK]
+	var bad := []
+	var shares := []
+	for name in ["Ranger", "Lancer", "Halberdier", "Vanguard", "Citadel"]:
+		var id: int = arena._next_ship_id
+		arena._next_ship_id += 1
+		arena._spawner.spawn({"id": id, "team": 0, "design": name, "design_data": DesignLib.get_design(name), "slot": 0, "pos": Vector3(0, 1900, 0), "yaw": 0.0})
+		await _frames(2)
+		var s = arena.ships[id]
+		var t0 := Time.get_ticks_usec()
+		var n := 0
+		for i in s.types.size():
+			var f: String = Defs.family(s.types[i])
+			if not f in ["helm", "bridge", "command", "laser", "cannon", "rocket", "thruster"]:
+				continue
+			n += 1
+			var from := SIDES.filter(func(d): return PartDepth.deep(s, i, s.global_transform * (d * 300.0))).size()
+			var brain: bool = f in ["helm", "bridge", "command"]
+			if brain:
+				shares.append("%s %d %%" % [name, roundi(PartDepth.share(s, i) * 100)])
+			if from > 0 and not brain or brain and (from > 0) != (name in ["Vanguard", "Citadel"]) or name == "Citadel" and brain and from < 6:
+				bad.append("%s %s from %d sides, share %d %%" % [name, s.types[i], from, roundi(PartDepth.share(s, i) * 100)])
+		print("  %s: %.1f ms a part" % [name, (Time.get_ticks_usec() - t0) / 1000.0 / n])
+		if name == "Citadel":   # its armour shot off, the bridge is not deep any more
+			var b: int = range(s.types.size()).filter(func(i): return Defs.family(s.types[i]) in ["bridge", "command"])[0]
+			for i in s.types.size():
+				if i != b and Defs.family(s.types[i]) in ["hull", "armor", "control", "reactor", "shield", "cargo"]:
+					s.hp[i] = 0.0
+			if PartDepth.deep(s, b, s.global_transform * Vector3(0, 0, -300)):
+				bad.append("Citadel's bridge still deep with its hull gone")
+		s.alive = false
+		arena.ships.erase(id)
+		s.queue_free()
+	_check(bad.is_empty(), "DEEP: a frigate's bridge, no gun, engine or corvette's cockpit (%s; wrong: %s)" % [", ".join(shares), bad])
+
+
 ## A shot goes to the part a person points at, on a target that moves too; a
 ## marked part comes first; hired hands and bots get the ship's middle; a shot
 ## far beside the target stays where it is aimed.
@@ -1190,6 +1230,8 @@ func _point_check() -> void:
 		s.queue_free()
 
 
+## A crewed preset flown alone says WHY parts are off and what turns them on
+## (vision 2026-12-16: Lancer read "OFF, not enough Command Points").
 func _crew_note_check() -> void:
 	var ld := DesignLib.get_design("Lancer")
 	var lid: int = arena._next_ship_id
