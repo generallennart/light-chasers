@@ -214,6 +214,8 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | GDC 2017 | Mechanical Wave - Rock,Brick and Dirt - Part 02 | Rock Hit and Bounce Dirt_RBDII 06.wav |
 | GDC 2020 | PMSFX - Shattering Bricks | PM_SB_SOURCE_16 Impact brick rock dirt gravel single hit.wav, PM_SB_SOURCE_61 Impact brick rock dirt gravel single hit.wav |
 | GDC 2024 | BluezoneCorp - Stone Impact | Bluezone_BC0297_stone_impact_hammer_015.wav |
+| GDC 2024 | Pole Position - Beechcraft Baron 58 1969 | Beechcraft Baron 58 - t12 - VAR SFX - Stall Warning - MS Decoded - RSM191.wav |
+| GDC 2024 | Mechanical Wave - Cardboard and Paper | OBJPack_Big Cardboard Box Impact_ 02_MWSFX_CDAP.wav |
 | GDC 2017 | Gamemaster Audio -  Explosion Sound Pack | explosion_med_long_tail_01.wav |
 | GDC 2018 | SoundMorph - STEAMPUNK WEAPONS | Steampunk Weapons - Firestorm Flamer - set_1.wav |
 | GDC 2017 | Fascinated Sound - Scene Shop Tool Box | Compressed Air 06 Hiss and Spurt.wav |
@@ -227,9 +229,10 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | GDC 2015 | Timothy McHugh -  Barefoot on Metal | FOOTSTEP - Metal Board Land Barefoot Male - 1.wav |
 | GDC 2018 | UberDuo - The Cabin Audio Playset | Switch,ElectricalPanelBreaker,On.wav |
 | GDC 2017 | SoundHolder -  Metal Contact | contact small metal box lid subtle hits with finger resonate mono.wav |
-| GDC 2020 | Badlands Sound - Fishing Tackle Box | Setting Down Metal Tackle Box From Metal Bucket, 03.wav |
 | GDC 2020 | Badlands Sound - Fishing Tackle Box | Picking Up Metal Tackle Box Onto Wood Table, 01.wav |
 | GDC 2020 | Badlands Sound - Fishing Tackle Box | Lifting Metal Tackle Box From Metal Bucket, 01.wav |
+| GDC 2020 | Sound Sower - Electric Field | Electric, Switch ON OFF, power, turn-on, medium frequency, motor, pulse, hum.wav |
+| GDC 2020 | Coll Anderson - Metal Movement | EFX INT Metal Impact Hubcap Rolling Ring Out 03 C.wav |
 | GDC 2017 | Hammer & Spark Audio Production - Warrior IFV Custom Vehicle Recording | WR_INT_Turret Movements_Short_Troop Area POV_Mono.wav |
 
 ## Freesound (all CC0 1.0, public domain; credited anyway)
@@ -387,7 +390,7 @@ CC BY-NC sound in it), 177556 (synthesised sounds and files of unknown licence m
 | [164215](https://freesound.org/s/164215/) | J.Zazvurek | Metronom.wav | mine near |
 | [475427](https://freesound.org/s/475427/) | o_ciz | Valve_1(air, release).wav | mine laid |
 | [347446](https://freesound.org/s/347446/) | Kinoton | Angle grinder on/off grinding | saw in a hull |
-| [512992](https://freesound.org/s/512992/) | be_a_hero_not_a_patriot | angle grinder, electric, big (230), Flex, grinding metal | saw turning free |
+| [512992](https://freesound.org/s/512992/) | be_a_hero_not_a_patriot | angle grinder, electric, big (230), Flex, grinding metal | saw turning free, a saw's disc sails away |
 | [627070](https://freesound.org/s/627070/) | nicoproson | SAND POUR.wav | dust along the hull |
 | [685765](https://freesound.org/s/685765/) | J3TTF | Blocked Vacuum Cleaner + Rundown (Henry Hoover) | ship cloaks |
 | [838726](https://freesound.org/s/838726/) | Sanderboah | CRT TV turn on and off | ship cloaks |
@@ -426,3 +429,7 @@ CC BY-NC sound in it), 177556 (synthesised sounds and files of unknown licence m
 | [217173](https://freesound.org/s/217173/) | lolamadeus | Metal Till Cash Drawer Slide In And Out.wav | the fabricator is ready |
 | [267895](https://freesound.org/s/267895/) | rammbostein | Mosin Nagant Bolt (fast).wav | what a gun or the fabricator takes is switched |
 | [349398](https://freesound.org/s/349398/) | sevenbsb | Air Impact Wrench | a Neutronium plate is bolted on |
+| [661640](https://freesound.org/s/661640/) | bruno.auzet | knocking on metalic door.wav | a friend wants your station |
+| [353233](https://freesound.org/s/353233/) | Sojan | Ship Bell Single Ring | a ship of your team is lost |
+| [375708](https://freesound.org/s/375708/) | sgossner | Ratchet (ratchet1.wav) | armed enemies close in on you |
+| [763483](https://freesound.org/s/763483/) | tt_runscript | KS-20419L1 telephone buzzer | a crewmate asks you for something |

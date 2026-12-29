@@ -15,6 +15,7 @@ const LEAST := 6           # parts; a smaller ship leaves one wreck as before
 const MAX_PAIRS := 6       # one more: the oldest pair goes (no economy: nobody mines them)
 const LIFE := 90.0         # s without an economy
 const FADE := 5.0
+const IN_FIRE := 1.8       # s after the blast without its pale edge and its name: the fire is the picture
 const SHOVE := 8.0         # m/s, how hard a piece pushes what it overlaps
 
 
@@ -22,7 +23,7 @@ const SHOVE := 8.0         # m/s, how hard a piece pushes what it overlaps
 static func falls_apart(arena: Node, s: Node) -> bool:
 	if s.design.get("base", false) or s.has_meta("lab_crew") or s.has_meta("tutorial_ship") or s.get_meta("erased", false):
 		return false
-	if arena.tutorial and not arena.tutorial.free_play:
+	if arena.tutorial and not arena.tutorial.free_play and not s.has_meta("lesson_scrap"):   # THRESHER is about the pieces
 		return false
 	if s.has_meta("heat_t") and arena._time - float(s.get_meta("heat_t")) < Economy.BURN_WINDOW:
 		return false   # burned up in a star
@@ -136,6 +137,10 @@ static func _place(arena: Node, p: Dictionary) -> void:
 		if p.wid < 0 and p.t > LIFE - FADE:
 			p.node.scale = Vector3.ONE * maxf(0.05, (LIFE - p.t) / FADE)
 		p.node.visible = p.t >= 0.0 and arena.in_view_system(p.sys)
+		var edge := p.node.get_node_or_null("StarEdge") as Node3D
+		if edge:
+			edge.visible = p.t >= IN_FIRE
+		_cool(p)
 
 
 ## The bodies near a point, as arena.rocks_near lists rocks: [centre, radius].
@@ -216,17 +221,44 @@ static func _balls(s: Node, g: PackedInt32Array, mid: Vector3) -> Array:
 	return out
 
 
+## Out of the blast the pieces come as dark and hot as the hull burned, and pale
+## as they cool: turning pale at once was a flash and looked like a new ship.
+static func _cool(p: Dictionary) -> void:
+	if not p.has("hot"):
+		return
+	var k := smoothstep(0.0, IN_FIRE, p.t)
+	for h in p.hot:
+		var m: StandardMaterial3D = h[1]
+		m.albedo_color = Color(BURNT.lerp(h[2].albedo_color, k), h[2].albedo_color.a)
+		m.emission = EMBER.lerp(h[2].emission, k)
+		if k >= 1.0 and is_instance_valid(h[0]):
+			h[0].material_override = h[2]
+	if k >= 1.0:
+		p.erase("hot")
+
+
+const BURNT := Color(0.07, 0.06, 0.055)
+const EMBER := Color(0.1, 0.035, 0.01)
+
+
 static func _picture(arena: Node, s: Node, g: PackedInt32Array, mid: Vector3, p: Dictionary, named: bool) -> Node3D:
 	var root := Node3D.new()
 	root.name = "Scrap"
 	arena._fx_root.add_child(root)
 	for i in g:
-		var c: Node3D = s._meshes[i].duplicate()
+		var c: Node3D = s.copy_part(i)
 		c.position = s.cell_pos(i) - mid
 		c.visible = true
 		root.add_child(c)
 		HulkLook.char_all(c)
 	_melt(root)
+	if p.t < IN_FIRE:
+		p["hot"] = []
+		for c in root.get_children():
+			if c is MeshInstance3D and c.material_override is StandardMaterial3D:
+				var own: StandardMaterial3D = c.material_override.duplicate()
+				p.hot.append([c, own, c.material_override])
+				c.material_override = own
 	root.add_child(FarHull.piece(s, g, mid, p.r))
 	root.add_child(FarHull.edge(s, g, mid, true))
 	if named:
@@ -242,6 +274,7 @@ static func _picture(arena: Node, s: Node, g: PackedInt32Array, mid: Vector3, p:
 			tag.position = Vector3.ZERO
 			tag.set_script(preload("res://scripts/combat/scrap_tag.gd"))   # clear of the target's bracket and the panels
 			tag.arena = arena
+			tag.piece = p
 			for c in root.get_children():
 				if c is MeshInstance3D and c.mesh:
 					var box: AABB = c.transform * c.mesh.get_aabb()

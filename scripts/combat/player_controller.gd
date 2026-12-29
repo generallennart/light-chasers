@@ -90,6 +90,9 @@ var _freed_once := false
 var _tgt_panel: Control
 var _globe: Control
 var _was_ready := false
+var _tick_due := true        # no "volley ready" tick yet for this charge
+var _tick_at := -100.0
+const TICK_AGAIN := 5.0      # s: a target that dances on the edge of the reach does not tick each time
 var _incoming: Label
 var _incoming_back: Control   # its dark plate and its two lines
 var _notice_plate: StyleBoxFlat
@@ -147,6 +150,8 @@ const FACE_SNAP := 0.2
 func teleport(local: Vector3) -> void:
 	_walk_pos = local
 
+
+var _range_hud: Control
 
 func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
@@ -243,6 +248,7 @@ func _ready() -> void:
 	PaneMask.put_on(_split, false)
 	layer.move_child(_split, 0)
 	var rh := preload("res://scripts/clarity/range_hud.gd").new()
+	_range_hud = rh
 	rh.arena = arena
 	rh.controller = self
 	layer.add_child(rh)
@@ -378,6 +384,13 @@ func _ready() -> void:
 	over.layer = 60
 	over.add_child(_help_overlay)
 	add_child(over)
+	var page_layer := CanvasLayer.new()
+	page_layer.layer = 92   # over every page, the builder's strip too
+	page_warn = PageWarn.new()
+	page_warn.controller = self
+	page_warn.arena = arena
+	page_layer.add_child(page_warn)
+	add_child(page_layer)
 	_volley_label = Label.new()
 	_volley_label.add_theme_font_size_override("font_size", 18)
 	_volley_label.add_theme_constant_override("outline_size", 6)
@@ -532,6 +545,7 @@ static func outside_at(vs: Vector2) -> Vector2:
 
 
 func _place_volley_label() -> void:
+	_volley_label.visible = not PageWarn.up()   # under a page's edge it stuck out half covered (vision, 29 Dec)
 	var vs := get_viewport().get_visible_rect().size
 	if _split and _split_on() and Clarity.simple():
 		# SIMPLE: centred under your ship, above the one-line pilot hints.
@@ -590,7 +604,7 @@ func _place_volley_label() -> void:
 		var pw: float = minf(tw + 24.0, 640.0)
 		var plate := Rect2(Vector2(vs.x / 2.0 - pw / 2.0, _volley_label.position.y), Vector2(pw, lsz.y))
 		var sr: Rect2 = Clarity.own_ship_now()
-		var hull := sr.grow_individual(-sr.size.x * 0.1, -sr.size.y * 0.1, -sr.size.x * 0.1, 2.0) if sr.size.x > 0.0 else Rect2()
+		var hull := sr.grow(preload("res://scripts/clarity/ship_bar.gd").OWN_GAP) if sr.size.x > 0.0 else Rect2()   # the gap every note keeps (vision, 29 Dec: EMERGENCY JUMP touched it)
 		var row: Rect2 = Clarity.travel_row_rect if Clarity.travel_row_on() or Engine.get_process_frames() - PilotHud.way_out_frame <= 2 else Rect2()
 		# ...nor on the TARGET name line or its bracket (a gunless Bomber's
 		# "HOLD K: detonate" lay across "TARGET Corvette Ranger").
@@ -609,8 +623,8 @@ func _place_volley_label() -> void:
 				tries.append(row.end.y + 4.0)
 				tries.append(row.position.y - 4.0 - lsz.y)
 			if hull.size.x > 0.0:
-				tries.append(hull.end.y + 8.0)
-				tries.append(hull.position.y - 6.0 - lsz.y)
+				tries.append(hull.end.y + 1.0)
+				tries.append(hull.position.y - 1.0 - lsz.y)
 				if row.size.x > 0.0:
 					tries.append(minf(hull.position.y, row.position.y) - 6.0 - lsz.y)
 			# Any free height: down from where it stood first, then up.
@@ -865,6 +879,8 @@ func _show_notice(text: String) -> void:
 	said.emit(text)
 	if _notice == null:
 		return
+	if text.begins_with("YOUR ") and TopPlates.is_alarm(text):
+		_alarm_of[text] = _hit_one(text)
 	_core_clock()   # over in this very moment, it must not send the news of it aside
 	if plates.say(text, TopPlates.rank_of(text), _plate_t, Clarity.fight_now, _take_stands()):
 		_stand_notice()
@@ -874,7 +890,53 @@ var plates := TopPlates.new()
 var _plate_t := 0.0
 var arrival := Arrival.new()   # what a new place says, one line at a time
 
+const YardPage := preload("res://scripts/economy/shipyard_panel.gd")
+var _ready_told := {}   # the line of a finished ship -> the latest moment it may stand without its ship
+
+## "GLEANER IS READY at your base: [Y] and FLY IT" goes the moment somebody sits in
+## that ship, also while it still waits, and is not said again after the yard's
+## page has said it (vision, 28 Dec: it came to a pilot who flew the ship already).
+func _ready_lines() -> void:
+	var view = arena.economy.view if arena.economy != null else null
+	var lines: Array = ([plates.now] + plates.waiting).map(func(e): return str(e.get("text", ""))).filter(func(t): return t.ends_with(Economy.READY_LINE) or t.ends_with(Economy.READY_BARE))
+	if view == null or lines.is_empty():
+		_ready_told.clear()
+		return
+	var me := multiplayer.get_unique_id()
+	var mine := {}   # name -> the ship of that name I would sit in first
+	for id in YardPage.ready_ships(arena, view.snap.get("ready", {}), me):
+		mine.get_or_add(str(arena.ships[id].design.name).to_upper(), arena.ships[id])
+	for t: String in lines:
+		var ship_name := t.trim_suffix(Economy.READY_LINE).trim_suffix(Economy.READY_BARE)
+		if not _ready_told.has(ship_name):
+			_ready_told[ship_name] = _plate_t + 1.5   # it may be here before the news of the ship
+		var there: bool = mine.has(ship_name)
+		if there:
+			_ready_told[ship_name] = _plate_t
+		if there and view.hud._yard.visible or not there and _plate_t > _ready_told[ship_name]:
+			if plates.drop(t):
+				_notice.modulate.a = 0.0
+		elif there:   # the key only while it helps: ready, or in a few seconds (vision, 28 Dec)
+			var says: String = ship_name + (Economy.READY_LINE if Respawn.change(arena, me, mine[ship_name]).st in ["ready", "cool"] else Economy.READY_BARE)
+			if says != t and plates.turn(t, says):
+				_stand_notice()
+
+
+var lone := LoneTarget.new()
+
+func _step_lone() -> void:
+	if _headless:
+		return
+	var shown: Array = []
+	if _split_on():
+		shown = _split.cards.filter(func(s): return is_instance_valid(s))
+	elif _target_view != null and _target_view.is_visible_in_tree() and is_instance_valid(_target_view._shown):
+		shown = [_target_view._shown]
+	lone.step(arena, shown, _plate_t)
+
+
 func _step_arrival() -> void:
+	_ready_lines()
 	Clarity.since_arrival = _plate_t - arrival.at
 	if not arrival.say.is_valid():
 		arrival.say = func(text: String, secs: float) -> void:
@@ -913,7 +975,7 @@ func _step_goal() -> void:
 	var rules = arena.match_rules
 	if _plate_t < 2.0 or LoadingScreen.active != null or in_lesson() or rules == null or not Objectives.told(rules, int(_my().get("team", -1))):
 		return
-	if Clarity.fight_now or Clarity.map_open or Clarity.dialog_open() or plates.hush or plates.busy or not plates.now.is_empty() or not plates.waiting.is_empty() or not notice_idle():
+	if Clarity.fight_now or Clarity.map_open or Clarity.dialog_open() or plates.hush or plates.busy or plates.alarm or not plates.now.is_empty() or not plates.waiting.is_empty() or not notice_idle():
 		return
 	_show_notice(Objectives.WIN)
 	if plates.now.get("text", "") == Objectives.WIN:
@@ -948,7 +1010,7 @@ func _step_alone() -> void:
 	if s == null or alone_said.has(s.ship_id) or str(_my().get("seat", "")) != "helm" or in_lesson() or arena.match_rules == null or LoadingScreen.active != null:
 		return
 	if goal_read < GOAL_STAY - 1.0 and Objectives.told(arena.match_rules, int(_my().get("team", -1))) \
-			or Clarity.fight_now or Clarity.map_open or Clarity.informed or Clarity.dialog_open() or plates.hush or plates.busy or not plates.now.is_empty() or not plates.waiting.is_empty() or not notice_idle():
+			or Clarity.fight_now or Clarity.map_open or Clarity.informed or Clarity.dialog_open() or plates.hush or plates.busy or plates.alarm or not plates.now.is_empty() or not plates.waiting.is_empty() or not notice_idle():
 		return
 	var line := alone_words(s)
 	if line == "":
@@ -960,12 +1022,27 @@ func _step_alone() -> void:
 
 
 
+const DEAD_IN := 0.15   # s
 func _stand_notice() -> void:
 	_fight_said = _fight_tail()
-	_notice.text = whole_brackets(cap_text(Keybinds.fmt(plates.now.text + _fight_said)))
+	_fact_only = _one_order()
+	_notice.text = whole_brackets(cap_text(Keybinds.fmt((TopPlates.fact(plates.now.text) if _fact_only else plates.now.text) + _fight_said)))
 	_notice.modulate.a = 1.0
+	if plates.now.text.begins_with("TARGET DESTROYED"):   # so much else changes in that frame: it fades in (art, 29 Dec)
+		_notice.self_modulate.a = 0.0
 	if _notice.is_inside_tree():
 		_lay_notice()
+
+
+var _fact_only := false   # the line stands without its order
+var _order_at := -INF     # when NOW last had one
+
+## NOW has an order for your seat (on foot its plate has none), or had one a second ago:
+## INCOMING comes and goes with every volley, the line must not change with it.
+func _one_order() -> bool:
+	if plates.busy and not Clarity.walking:
+		_order_at = _plate_t
+	return not Clarity.walking and _plate_t - _order_at < 1.0
 
 
 ## The owners' plate (capture_hud) has the notices' place.
@@ -979,6 +1056,13 @@ var _notice_waits := false   # no place clear of the aim and of a Core's mark: h
 func _danger_now() -> bool:
 	return _body_warn != null and _body_warn.now_words() != "" \
 		or walk_hud != null and walk_hud.visible and (not walk_hud.air_drawn.is_empty() or walk_hud.run_drawn.has_area())
+
+
+## Something is wrong aboard your own ship that somebody has to go and end. A part that
+## stays broken is no alarm: hints would wait for good.
+func _alarm_on() -> bool:
+	var s = Clarity.me_ship
+	return s != null and is_instance_valid(s) and s.alive and (not s.fires.is_empty() or not s.breaches.is_empty() or arena.boarders_aboard(s) > 0)
 
 
 ## "STRANGE SEED ARMED: in 16 s ...": the same seconds as the plate in its room.
@@ -1007,15 +1091,83 @@ func _run_seed_line() -> void:
 		_notice.text = line
 
 
+## A warning about your base or your Core stands only while it is true and
+## something can still be done (vision, 28 Dec).
+var _alarm_of := {}   # line -> ship id of the base or post it is about, 0 = not known here
+
+var closing := Closing.new()
+
+func _step_closing(delta: float) -> void:
+	if arena.get("galaxy") == null or in_lesson():
+		return
+	match closing.step(arena, Closing.mine(arena, _my()), delta):
+		"new":   # once per meeting, the call with the line
+			Sfx.closing()
+			_show_notice(closing.line)
+			for e: Dictionary in [plates.now] + plates.waiting:
+				if e.get("text", "") == closing.line and e.has("until"):
+					e.until = _plate_t + Closing.STAY + 1.0   # it takes itself down
+		"turn":
+			if plates.turn(closing.was, closing.line):
+				_stand_notice()
+		"over":
+			if plates.drop(closing.was):
+				_notice.modulate.a = 0.0
+	# INCOMING never moves and is never covered: this line goes for it.
+	if closing.line != "" and _incoming_rect.has_area() and plates.now.get("text", "") == closing.line and _incoming_rect.grow(4.0).intersects(_notice.get_global_rect()):
+		closing._end()
+		plates.drop(closing.was)
+		_notice.modulate.a = 0.0
+
+
+func _step_alarms() -> void:
+	var lines := ([plates.now] + plates.waiting).filter(func(e): return TopPlates.is_alarm(e.get("text", "")))
+	if lines.is_empty():
+		_alarm_of.clear()
+		return
+	var rules = arena.get("match_rules")
+	var team := int(_my().get("team", -1))
+	var core: String = "" if rules == null else str(rules.cores_for(team).get(team, {}).get("state", ""))
+	for e: Dictionary in lines:
+		var text: String = e.text
+		var over := false
+		if text.begins_with("YOUR "):
+			var id := int(_alarm_of.get(text, 0))
+			var hit: Node = arena.ships.get(id)
+			over = id != 0 and (hit == null or not hit.alive or hit.team != team)
+		elif core != "" and not text.contains(Closing.MARK) and _plate_t - float(e.get("since", e.get("t0", _plate_t))) > ALARM_GRACE:
+			over = core != "captured" if text.contains(TopPlates.CORE_HELD) else not core in ["carried", "on_foot"]
+		if over and plates.drop(text):
+			_notice.modulate.a = 0.0
+
+const ALARM_GRACE := 1.5   # s: the news may come before the state it tells of
+
+
+func _hit_one(text: String) -> int:
+	var name := text.trim_prefix("YOUR ").get_slice(" UNDER ATTACK", 0)
+	var team := int(_my().get("team", -1))
+	if name == "OUTPOST":
+		var base: Node = arena.match_rules.home_base(team) if arena.get("match_rules") != null else null
+		return base.ship_id if base != null else 0
+	for s: Node in arena.ships.values():
+		if s.team == team and s.alive and s.mark_name().to_upper() == name:
+			return s.ship_id
+	return 0
+
+
 func _step_notice(delta: float) -> void:
 	_plate_t += delta
+	_step_lone()
 	if _notice_waits and not plates.now.is_empty():   # its seconds wait with it
 		plates.now.until += delta
 	_run_seed_line()
 	plates.hush = _danger_now()
+	plates.tab = Clarity.informed
 	plates.core_out = _core_out()
 	plates.busy = _incoming != null and _incoming.text != ""
+	plates.alarm = _alarm_on()
 	var hint: bool = plates.now.get("rank", -1) == TopPlates.HINT
+	var news: bool = plates.now.get("rank", -1) == TopPlates.NEWS
 	if not plates.now.is_empty() and _notice.modulate.a <= 0.05:
 		plates.now = {}   # somebody took it down (its reason is gone)
 	if WreckWarn.active:
@@ -1024,12 +1176,16 @@ func _step_notice(delta: float) -> void:
 		if stood and plates.now.is_empty():
 			_notice.modulate.a = 0.0   # at once: the order is the other one now
 	_step_no_lock()
+	_step_alarms()
+	_step_closing(delta)
 	_core_clock()
 	if plates.step(_plate_t, Clarity.fight_now, _take_stands()):
 		if not plates.now.is_empty():
 			_stand_notice()
-		elif _take_stands() or (hint and (plates.busy or plates.hush or Clarity.fight_now)):
+		elif _take_stands() or (hint and (plates.busy or plates.hush or plates.alarm or Clarity.fight_now)) or (news and plates.tab):
 			_notice.modulate.a = 0.0
+	elif _fact_only != _one_order() and not plates.now.is_empty() and TopPlates.fact(plates.now.text) != plates.now.text:
+		_stand_notice()
 	if plates.now.is_empty():
 		_notice.modulate.a = move_toward(_notice.modulate.a, 0.0, delta / NEWS_LEAVES)
 	if plates.clock_stands():
@@ -1045,6 +1201,7 @@ func _step_notice(delta: float) -> void:
 		_notice.queue_redraw()
 	_boarder_watch(delta)
 	_near_end()
+	RefusedShot.watch(arena.ships.get(int(_my().get("ship", 0))), str(_my().get("seat", "")))
 	_lay_answer()
 
 
@@ -1189,6 +1346,8 @@ func _near_end() -> void:
 	var line := near_end.tell(s, shooter if shooter != null and shooter.alive else null, sooner)
 	if line != "":
 		_show_notice(line)
+		if NearEnd.of(s).kind != "heart" or not NearEnd.red(NearEnd.of(s)):   # a reactor that far down rings by itself (arena._ship_alerts)
+			Sfx.alert("alert_end")
 
 
 ## "No enemy in sight" goes the moment one is: in fog a ship that closes in is
@@ -1254,6 +1413,7 @@ func _draw_answer() -> void:
 ## where you are, or breaks the bridge, the plate stays.
 var _board_rooms := {}    # peer -> [room said last, room now, s in it]
 var _board_breaks := {}   # peer -> true while it breaks the bridge
+var _broke_at := -INF     # when one last did
 var _shot_cut := 0        # the shooter whose room plate went for its own line
 
 func _boarder_watch(delta: float) -> void:
@@ -1272,6 +1432,8 @@ func _boarder_watch(delta: float) -> void:
 	var up: String = plates.now.get("text", "")
 	if _board_rooms.is_empty() and _plate_t - float(plates.now.get("since", 0.0)) > 1.0 and (up.begins_with(TopPlates.ROOMS) or up.begins_with("BOARDER BREAKING")):
 		plates.now = {}   # the last one is dead or gone
+	elif up.begins_with("BOARDER BREAKING") and _plate_t - maxf(_broke_at, float(plates.now.get("since", 0.0))) > 1.0:
+		plates.now = {}   # he has left off: the cockpit is not being broken any more
 	for p in arena.crew:
 		var c: Dictionary = arena.crew[p]
 		if c.team == s.team or int(c.get("walk", 0)) != s.ship_id or float(c.get("dead", 0.0)) > 0.0 or not arena.avatar_pos.has(p):
@@ -1285,6 +1447,7 @@ func _boarder_watch(delta: float) -> void:
 				_show_notice("BOARDER BREAKING THE %s" % room)
 			plates.hold(_plate_t)
 		if breaks:
+			_broke_at = _plate_t
 			_board_breaks[p] = true
 		else:
 			_board_breaks.erase(p)
@@ -1381,10 +1544,24 @@ func in_part(s: Node, part: int) -> bool:
 
 ## In a fight the notice has one place that never moves (vision, 24 Dec): over
 ## INCOMING, between what stands left and right of it. False = no room there.
+var _ring_there := Rect2()   # the aim ring in the notice's band, and till when it counts
+var _ring_until := -1.0
+var _ring_right := false
 func _lay_stands() -> bool:
 	var vs := get_viewport().get_visible_rect().size
 	var top := TopPlates.STANDS_Y
-	var span := stands_span(vs, _stands_blocks())
+	var blocks := _stands_blocks()
+	# Nose far up: the ring where your guns fire stands in this band. Beside it then, and
+	# for a moment longer, so that the words do not swing with it.
+	if Clarity.nose_now().intersects(Rect2(0.0, top - 6.0, vs.x, TopPlates.STANDS_END - top + 6.0)):
+		_ring_there = Clarity.nose_now()
+		if _plate_t >= _ring_until:   # the roomier side, and it stays there
+			var room := stands_span(vs, blocks)
+			_ring_right = room.y - _ring_there.end.x > _ring_there.position.x - room.x
+		_ring_until = _plate_t + 1.0
+	if _plate_t < _ring_until:
+		blocks.append(Rect2(0.0, 0.0, _ring_there.end.x, 200.0) if _ring_right else Rect2(_ring_there.position.x, 0.0, vs.x, 200.0))
+	var span := stands_span(vs, blocks)
 	var words := _notice.text
 	if span.y - span.x < 200.0:
 		# With Tab the store, its lines and the grown target window leave no room
@@ -1431,10 +1608,12 @@ func _lay_stands() -> bool:
 
 var _notice_board_was := false
 
-## Is the notice a boarders' one: the amber plate, its words right of the sign?
+## Is the notice a warning (boarders, a nearly lost ship, your base or Core): the
+## amber plate, its words in white right of the sign, so that it is the stronger
+## one in grey too (vision, 28 Dec)?
 func _board_plate() -> bool:
 	if not plates.now.is_empty():
-		_notice_board_was = plates.now.rank == TopPlates.BOARD or NearEnd.is_line(plates.now.text)
+		_notice_board_was = plates.now.rank == TopPlates.BOARD or NearEnd.is_line(plates.now.text) or TopPlates.is_alarm(plates.now.text)
 	_notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT if _notice_board_was else HORIZONTAL_ALIGNMENT_CENTER
 	return _notice_board_was
 
@@ -1528,6 +1707,9 @@ func _lay_notice() -> void:
 	for b: Rect2 in nblocks:
 		if b.end.y + 10.0 > _notice.offset_top and b.end.y + 10.0 + line_h < nvs.y * 0.34:
 			tops.append(b.end.y + 10.0)
+	for b: Rect2 in sights:
+		if b.end.y + 10.0 > _notice.offset_top and b.end.y < nvs.y * 0.25:   # a ring near the top edge: under it
+			tops.append(b.end.y + 10.0)
 	# The Tab lines and the Core's: blocks like the rest, so that under them the
 	# width is measured anew (24 Dec: it ran out over the big target picture).
 	for info: Array in [[Clarity.tab_info_rect, Clarity.tab_info_frame], [Clarity.core_line_rect, Clarity.core_line_frame]]:
@@ -1596,7 +1778,7 @@ func _lay_notice() -> void:
 	# (vision, 28 Dec: the Exchange cut the line on how to win).
 	var shut_out := false
 	if _notice.text != "" and Clarity.modal_rect.has_area():
-		var over := notice_over(Clarity.modal_rect, Rect2(lo, _notice.offset_top, hi - lo, 0.0), nfont, nfs, _notice.text, extra, nblocks, nvs.x)
+		var over := notice_over(PageWarn.over(Clarity.modal_rect), Rect2(lo, _notice.offset_top, hi - lo, 0.0), nfont, nfs, _notice.text, extra, nblocks, nvs.x)
 		shut_out = not over.has_area()
 		if not shut_out:
 			_notice.offset_top = over.position.y
@@ -1607,6 +1789,8 @@ func _lay_notice() -> void:
 	# Nor on Net's HOST NOT RESPONDING lines (they are drawn over everything).
 	if _notice.text != "":
 		_notice.offset_top = notice_below(_notice.offset_top, lo, maxf(1.0, hi - lo), 2.0 * nfs + 12.0, Net.quiet_rect())
+		if PageWarn.on():   # F1: under the line that says what hurts you
+			_notice.offset_top = notice_below(_notice.offset_top, lo, maxf(1.0, hi - lo), 2.0 * nfs + 12.0, PageWarn.said_rect.grow(6.0))
 	if _notice.text != "" and _notice.visible:
 		var words := _notice.get_theme_font("font").get_multiline_string_size(_notice.text, HORIZONTAL_ALIGNMENT_LEFT, maxf(1.0, hi - lo - extra), nfs)
 		var plate_rect := Rect2(lo, _notice.offset_top, hi - lo, words.y + 12.0)
@@ -1619,8 +1803,6 @@ func _lay_notice() -> void:
 		Clarity.notice_rect = Rect2(lo - 12.0, _notice.offset_top - 6.0, maxf(1.0, hi - lo) + 24.0, maxf(2.0 * nfs + 12.0, nh))
 		Clarity.notice_frame = Engine.get_process_frames()
 	_notice.add_theme_font_size_override("font_size", nfs)
-	# A base or post of ours under fire is a warning, as its mark is.
-	_notice.add_theme_color_override("font_color", Clarity.AMBER if "UNDER ATTACK" in _notice.text else Color.WHITE)
 	# No words, no plate (a squeezed span on Tab left an empty dark band).
 	_notice.add_theme_stylebox_override("normal", _notice_none if not plate or _notice.text == "" else _notice_board if board else _notice_plate)
 	_notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -1970,6 +2152,22 @@ var _tab_freed := false
 var walk_info := {}
 
 
+## Under fire in your own Outpost Y is the ship at the dock while its row stands
+## (vision, 29 Dec), at any other time the yard. True: the key is used up.
+func take_docked() -> bool:
+	var me := _my()
+	var take: Array = walk_info.get("take", []) if int(me.get("walk", 0)) != 0 and me.get("seat", "") == "" else []
+	if take.is_empty() or arena.ships.get(take[1]) == null:
+		return false
+	if take[2]:
+		arena.request_seat.rpc_id(1, take[1], "helm")
+	else:
+		Sfx.refused()   # its row counts down
+	return true
+
+
+
+
 ## Station broken last frame, per seat of the ship you are on (for banners).
 var _broken_seen := {}
 var _broken_ship := 0
@@ -2062,9 +2260,12 @@ func _station_alerts() -> void:
 		for st in sh.seats():
 			_broken_seen[st] = Clarity.station_broken(sh, st)
 		return
+	_first_break(sh)
 	for st in sh.seats():
 		var b: bool = Clarity.station_broken(sh, st)
-		if b and not _broken_seen.get(st, false):
+		if b and not _broken_seen.get(st, false) and _my().get("seat", "") == "helm" and st != "helm" and first_break.covers(st, _plate_t):
+			pass   # the line of the first break has it
+		elif b and not _broken_seen.get(st, false):
 			var who: String = Clarity.seat_player(arena, on, st)
 			var mine: bool = _my().get("seat", "") == st and _my().get("ship", 0) == on
 			# The broken thing is the station, not the person: "GUN 1", and the
@@ -2077,6 +2278,30 @@ func _station_alerts() -> void:
 					else ("%s BROKEN%s" % [nm, (": " + who + "'s station") if who != "" else ""]))
 		_broken_seen[st] = b
 	_loss_alerts(sh)
+
+
+var first_break := FirstBreak.new()
+var _first_wait := -1.0   # since when its line waits behind a graver one
+
+## The first system that breaks in a fight, for the pilot alone.
+func _first_break(sh: Node) -> void:
+	if _my().get("seat", "") != "helm":
+		first_break.ship_id = 0
+		return
+	if first_break.line != "" and _first_wait >= 0.0:
+		if plates.now.get("text", "") == first_break.line:
+			_first_wait = -1.0
+		elif _plate_t - _first_wait > FirstBreak.WAITS:
+			plates.drop(first_break.line)
+			_first_wait = -1.0
+	var said := first_break.step(sh, ShipSystems.in_fight(sh, arena), _plate_t)
+	if said.has("turn") and plates.turn(said.turn[0], said.turn[1]):
+		_stand_notice()
+	if said.has("sound"):
+		arena.first_break_heard(sh, said.sound)
+	if said.get("say", "") != "":
+		_first_wait = _plate_t
+		_show_notice(said.say)
 
 
 ## What you have lost that changes what you do next, said once in the line for
@@ -2192,18 +2417,23 @@ func _process(delta: float) -> void:
 				_notice.text = ""
 				_notice.modulate.a = 0.0
 				break
-	if seat_snd != _seat_sound and _camera:
-		if _my().get("walk", 0) != 0 or _seat_sound != "":
-			Sfx.play("man_station", Ear.at(self))   # at your own ear
+	if _camera:
+		# Sitting down, standing up, and from helm to helm: always the one sound, not
+		# where a match or a new life only puts you.
+		var sat := "" if _my().is_empty() or float(_my().get("dead", 0.0)) > 0.0 else "%s@%d" % [seat_snd, int(_my().get("ship", 0)) if seat_snd != "" else 0]
+		if sat != _sat and sat != "" and _sat != "":
+			Sfx.play("man_station", Ear.at(self), 0.0, 0.0, Ear.node if is_instance_valid(Ear.node) else null)   # it goes along with your ear to the new place
 			if seat_snd != "" and not _headless:
 				FirstTime.mark("man")   # first-time hints fade (tutorial thread)
-		_seat_sound = seat_snd
+		_sat = sat
+	_seat_sound = seat_snd
 	var fs = arena.ships.get(_my().get("ship", 0))
 	Clarity.fight_now = fs != null and fs.alive and _my().get("seat", "") != "" and float(_my().get("dead", 0.0)) <= 0.0 and ShipSystems.in_fight(fs, arena)
 	_step_arrival()
 	_step_goal()
 	_step_alone()
 	_step_notice(delta)
+	_notice.self_modulate.a = move_toward(_notice.self_modulate.a, 1.0, get_process_delta_time() / DEAD_IN)
 	_lay_notice()
 	Clarity.walking = _my().get("walk", 0) != 0 and _my().get("seat", "") == ""
 	var me_id: int = _my().get("ship", 0) if _my().get("ship", 0) != 0 else _my().get("walk", 0)
@@ -2467,9 +2697,17 @@ func _update_volley_label() -> void:
 		_incoming.text = _incoming.text.get_slice("\n", 0)
 	_place_incoming()
 	var ready: bool = lines.size() > 0 and lines[0].begins_with("VOLLEY READY")
-	if ready and not _was_ready:
+	if not ready:
+		_tick_due = true   # fired, or charging
+	# The tick means "a click hits something" (vision, 28 Dec: it rang at 690 m with a
+	# reach of 549 m, and not when the reach was there). The bar knows; nobody fires from the builder.
+	var hits: bool = ready and not designing and (_volley_bar.click_hits if _volley_bar != null and _volley_bar.visible and _volley_bar.shows else true)
+	var tick_now := Defs.game_time()
+	if hits and not _was_ready and (_tick_due or tick_now - _tick_at > TICK_AGAIN):
 		Clarity.sound("ui_volley_ready")
-	_was_ready = ready
+		_tick_due = false
+		_tick_at = tick_now
+	_was_ready = hits
 	_volley_label.modulate = Color.WHITE if ready else Color(1, 1, 1, 0.75)   # never blue on an orange star
 
 
@@ -2552,13 +2790,17 @@ func _physics_process(delta: float) -> void:
 			_space_hold_fired = true
 			if lesson_blocks_ejump():
 				pass   # Flight School: holding SPACE never jumps you out of the lesson
-			elif arena.get("galaxy") != null:
+			elif arena.get("galaxy") != null and not gate_takes(ship):
 				_ejump_presses += 1
 			else:
 				_jump_presses += 1
 		input["jump"] = _jump_presses
 		input["ejump"] = _ejump_presses
 		input["cruise"] = Input.is_physical_key_pressed(Keybinds.key("cruise"))
+		# "HOLD SHIFT cruise": that alone flies you there. It stood still under the word
+		# CRUISING until you found W (28 Dec). Any key of the hand's own wins.
+		if input.cruise and ship.cruise_state in [1, 2] and not ship.shift_boost and not pilot_locked() and (input.get("move", Vector3.ONE) as Vector3).is_zero_approx():
+			input["move"] = Vector3(0, 0, -1)
 		var k_down: bool = Input.is_physical_key_pressed(KEY_K)
 		if ship.charges_off != _charges_off or (_det_blocked and not k_down):
 			_det_blocked = k_down and ship.charges_off != _charges_off   # a boarder called it off: let go, then hold again
@@ -2583,6 +2825,8 @@ func _physics_process(delta: float) -> void:
 		if seat == "control":
 			input["eye"] = eye_gun(ship, seat)
 			input["reach"] = eye_reach(ship, _turret_pos(ship, seat))
+			if cut_held():
+				input["cut"] = HandCut.under(arena, ship, _camera.global_position, _aim_dir(ship))   # a mining laser by hand
 		# Tractor beam: pulls by default, Q held pushes.
 		input["tractor"] = 1.0 if Input.is_physical_key_pressed(KEY_Q) else -1.0
 		# Grapple hook line: Q pays out, E reels in, otherwise it holds.
@@ -2604,6 +2848,7 @@ func _physics_process(delta: float) -> void:
 		_volley += 1
 		_auto_wait = 0.6
 	if multiplayer.is_server():
+		input["by"] = multiplayer.get_unique_id()   # as submit_input does
 		ship.inputs[seat] = input
 	else:
 		arena.submit_input.rpc_id(1, ship.ship_id, seat, input)
@@ -2747,6 +2992,9 @@ func _walk(ship: Node, delta: float) -> void:
 		_walk_pos = Interior.tile_center(Interior.nearest_walkable(ship, Interior.tile_of(_walk_pos)))
 	var a: Dictionary = _crew_overlay.action if _crew_overlay else {}
 	var job := "" if a.is_empty() else "%s|%s|%.2f" % [a.get("kind", ""), a.get("label", ""), float(a.get("frac", 0.0))]
+	var asks := BoarderNeeds.job(delta)
+	if job == "":
+		job = asks
 	if multiplayer.is_server():
 		arena.avatar_state(ship.ship_id, _walk_pos, _face_yaw, job)
 	else:
@@ -3122,6 +3370,17 @@ func lesson_blocks_ejump() -> bool:
 	return in_lesson() and not bool(arena.tutorial.get("ejump_ok"))
 
 
+## Beside a gate SPACE is the gate's jump, however long it is held: the key row
+## offers nothing else there, and the emergency jump takes 25 s for the same way.
+## Into a hole without return a held key never goes.
+func gate_takes(ship: Node) -> bool:
+	var g: Node = arena.get("galaxy")
+	if g == null or not arena.has_method("jump_allowed") or arena.jump_allowed(ship) != "":
+		return false
+	var nj: Array = g.nearest_jump(ship.global_position, g.ship_system(ship))
+	return nj[0] >= 0 and not g.no_entry(nj[0])
+
+
 func space_hold_frac() -> float:
 	if _space_down_at < 0.0 or _space_hold_fired or lesson_blocks_ejump():
 		return 0.0
@@ -3136,7 +3395,8 @@ static func _is_key(event: InputEvent, action: String) -> bool:
 	return ek.physical_keycode == k or (ek.physical_keycode == KEY_NONE and ek.keycode == k)
 var _crew_overlay: Control
 var _dev_action: Dictionary = {}   # review shots only (--shot-bar)
-var _seat_sound := ""   # last seat, for the man_station sound
+var _seat_sound := ""   # last seat
+var _sat := ""          # seat and ship as last heard, "" = none or dead
 var _dev_peek := _dev_peek_arg()   # review shots: --peek-deck[=up]
 static func _dev_peek_arg() -> String:
 	for a in OS.get_cmdline_user_args():
@@ -3401,7 +3661,7 @@ func _fire_pistol() -> void:
 				continue
 			var fig = m.get("drone")
 			if fig != null and fig.visible and m.get("drone_live", false):
-				var d2 := aim_on(_camera.global_position, fwd, fig.global_position + Vector3(0, 0.8, 0), ws.interior.global_basis.y.normalized(), 0.5)
+				var d2 := aim_on(_camera.global_position, fwd, Interior.place_of(fig) + Vector3(0, 0.8, 0), ws.interior.global_basis.y.normalized(), 0.5)
 				var seat_at := Interior.tile_center(Interior.seat_tile(ws, str(m.get("seat", ""))))
 				if d2 > best_dot and Interior.line_of_sight(ws, _walk_pos, seat_at):
 					best_dot = d2
@@ -3425,12 +3685,14 @@ func _fire_pistol() -> void:
 
 
 ## What breaking part i does beyond the damage, for a boarder ("" = nothing
-## special): the last medbay ends respawns aboard, the last cockpit the ship.
+## special): the last medbay ends respawns aboard, the last cockpit or reactor the
+## ship, and everybody in it (combat_ship._check_destroyed; a base goes on without).
 static func sabotage_why(s: Node, i: int) -> String:
-	if s.hp[i] <= 0.0:
+	if s.hp[i] <= 0.0 or not s.alive:
 		return ""
-	if s.types[i] in Defs.BRAINS and s.count_brains() == 1:
-		return "destroys the ship"
+	var last: bool = s.count_brains() == 1 if s.types[i] in Defs.BRAINS else Defs.family(s.types[i]) == "reactor" and s.count_alive("reactor") == 1
+	if last and not s.design.get("base", false):
+		return "destroys the ship, and you with it"
 	if Defs.family(s.types[i]) in Respawn.STATIONS:
 		for k in s.types.size():
 			if k != i and s.hp[k] > 0.0 and not s.ghost[k] and Defs.family(s.types[k]) in Respawn.STATIONS:
@@ -3718,6 +3980,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 		# Compact views: the walk HUD draws status chips and key caps at the
 		# screen edges (clarity/walk_hud.gd); the text block stays empty.
 		var acts := []
+		var take := []
 		for k in range(1, lines.size()):
 			var ln: String = lines[k]
 			if ln.begins_with("ALERT:"):
@@ -3729,8 +3992,12 @@ func _walk_hud(ship: Node, target: int) -> String:
 				acts.append(["", ln])
 		if friendly and ship.design.get("base", false) and arena.economy:
 			# Respawned at base (G: no free ship): the way back into the fight.
-			acts.append(["Y", arena.economy.rejoin_hint(int(me.get("team", 0)))])
-		walk_info = {"ship": ship.ship_id, "friendly": friendly, "hp": me.get("hp", 100.0), "acts": acts}
+			# With nothing wrong here it is what you want: the first row (vision, 28 Dec).
+			var ways: String = arena.economy.rejoin_hint(int(me.get("team", 0)))
+			var team := int(me.get("team", 0))
+			take = BaseRaid.row(arena, ship, multiplayer.get_unique_id()) if _crew_overlay.troubles_said.is_empty() and BaseRaid.on(arena, ship, team) else []   # sent there, or no gun reaches them
+			acts.insert(0 if not take.is_empty() or _crew_overlay.calm_base(ship) else acts.size(), ["Y", ways if take.is_empty() else take[0]])
+		walk_info = {"ship": ship.ship_id, "friendly": friendly, "hp": me.get("hp", 100.0), "acts": acts, "take": take}
 		return ""
 	walk_info = {}
 	return "\n".join(lines).replace("\t", "   ")
@@ -3989,9 +4256,20 @@ func _turret_pos(ship: Node, seat: String, smooth := false) -> Vector3:
 	return x * ship.cell_pos(part) if part >= 0 else x.origin
 
 
+## A control room that works mining lasers and has a gun, too: while there is
+## nothing to shoot its seat speaks of cutting, not of the gun (crew, 29 Dec:
+## BLOCKED BY OUR HULL stood over a rock its lasers were cutting).
+func digs_now(ship: Node, seat: String) -> bool:
+	return seat == "control" and nothing_to_shoot(ship) and not HandCut.lasers(ship).is_empty()
+
+
 func _turret_part(ship: Node, seat: String) -> int:
 	if eye_gun(ship, seat) >= 0:
 		return _room_eye
+	if seat == "control":   # no gun of its own: it looks from the mining laser it works by hand
+		var cut := HandCut.lasers(ship)
+		if not cut.is_empty():
+			return cut[0]
 	for i in ship.types.size():
 		if ship.seat_of[i] == seat:
 			return i
@@ -4171,7 +4449,7 @@ func _update_dead_view(me: Dictionary, delta: float) -> void:
 		# or a suit the hold showed empty space under one small line (QA r15).
 		_dead_hold = _last_ship_id != 0 and not (arena.ships.has(_last_ship_id) and arena.ships[_last_ship_id].alive) \
 			and Defs.game_time() - _last_ship_at < DEAD_HOLD_FRESH
-		_kc_start(now + (BREAKUP_HOLD if _dead_hold else 0.0))
+		_kc_start(now + (_breakup_secs() if _dead_hold else 0.0))
 		# A notice from the moment before ("GUN 1 BROKEN") is no longer true:
 		# it lay across the death banner (QA r10). News of a Core stays: it is
 		# where the Core went as its carrier fell.
@@ -4181,7 +4459,9 @@ func _update_dead_view(me: Dictionary, delta: float) -> void:
 	var wait: float = me.get("dead", 0.0)
 	var watch: Node = null
 	var label := ""
-	if _dead_hold and dead_phase(now - _dead_since, _kc_at >= 0.0) == "hold" and _hud:
+	if _dead_hold and dead_phase(now - _dead_since, _kc_at >= 0.0, _breakup_secs()) == "hold" and _hud:
+		if _kc_at >= 0.0:
+			_kc_at = _dead_since + _breakup_secs()   # the news of the blast may come a moment later
 		# The camera stays where it was, on your own ship, while it breaks
 		# up (vision r12); only then the replay and your allies.
 		dead_watch = null
@@ -4222,6 +4502,8 @@ func _update_dead_view(me: Dictionary, delta: float) -> void:
 	dead_watch = watch
 	watch_count = team_ships.size()
 	_dead_cam_at = ["watch" if watch else "orbit", weakref(watch), Vector3.ZERO, Engine.get_physics_frames()]
+	if _dead_hold and _kc_at >= 0.0 and now < _kc_at + REPLAY_FADE:
+		_dead_cam_at[0] = "hold"   # the replay still fades in over your own wreck
 	if not Smooth.on:
 		_dead_camera_place()
 	# Only you died (outside, out of air, shot) while your ship flies on:
@@ -4490,6 +4772,10 @@ func _saw_text(ship: Node) -> String:
 		return ""
 	var on := Saws.on_us(ship, arena)
 	var pilot: bool = _my().get("seat", "") == "helm" and int(_my().get("walk", 0)) == 0
+	# At a gun: that gun's own order while it reaches the part, else the title alone,
+	# never the pilot's (vision, 28 Dec).
+	var shoot := SawOrder.of(arena, ship, "" if int(_my().get("walk", 0)) != 0 else str(_my().get("seat", "")))
+	var mine: String = "" if shoot.is_empty() else shoot[2]
 	var boosts: bool = ship.can_boost() and ShipSystems.boost_blocked(ship, arena) == ""
 	var lost := Saws.price(ship, arena)
 	if lost >= 0 and lost < ship.types.size() and Saws.vital(ship, lost):
@@ -4498,11 +4784,11 @@ func _saw_text(ship: Node) -> String:
 		# costs nothing while the teeth only scrape.
 		var scrapes := Saws.scrapes(ship, lost, on[1])
 		var title := "SAW %s YOUR %s\n" % ["AT" if scrapes else "IN", Clarity.part_name(ship.types[lost]).to_upper()]
-		if not scrapes and pilot and Saws.back_off(ship, on[1]) and _pilot_dps(ship) * ship.hp[lost] / Saws.EAT > Saws.arms(on[1]).reduce(func(a, i): return maxf(a, on[1].hp[i]), 0.0):
-			return title + "shoot the saw arm"
-		var free := "get clear" + (", it only scrapes yet" if scrapes else "")
+		if mine != "":
+			return title + mine
 		if not pilot:
-			return title + "pilot: " + free
+			return title.strip_edges()
+		var free := "get clear" + (", it only scrapes yet" if scrapes else "")
 		var k0 := Keybinds.key_name(KEY_S if Saws.back_off(ship, on[1]) else KEY_W)
 		return title + ("[%s] + [HOLD %s]  " % [k0, Keybinds.label("cruise").to_upper()] if boosts else "[HOLD %s]  " % k0) + free
 	if lost >= 0 and lost < ship.types.size():
@@ -4512,19 +4798,19 @@ func _saw_text(ship: Node) -> String:
 		var after := Saws.ends_next(ship, lost, on[1])   # the last moment at which it helps
 		var both := " and the part behind" if Saws.price_behind(ship, arena) >= 0 and after < 0 else ""
 		var costs := ": you lose it" + both if after < 0 else " now: you lose only it"   # never as if it cost the cockpit (QA round 97)
-		var way := "pilot: tear free" + costs.replace(":", ",")   # one colon a line
+		var way := mine
 		if pilot:
 			var key := Keybinds.key_name(KEY_S if Saws.back_off(ship, on[1]) else KEY_W)
 			way = ("[%s] + [HOLD %s]  " % [key, Keybinds.label("cruise").to_upper()]) if boosts else "[HOLD %s]  " % key
 			way += "tear free" + costs
 		var next := ", %s NEXT" % Clarity.part_name(ship.types[after]).to_upper() if after >= 0 else ""
-		return "SAW IN YOUR %s%s\n%s" % [Clarity.part_name(ship.types[lost]).to_upper(), next, way]
+		return ("SAW IN YOUR %s%s\n%s" % [Clarity.part_name(ship.types[lost]).to_upper(), next, way]).strip_edges()
 	if Saws.reeled_by(ship, arena) == null:
 		return ""
-	var out := "shoot its hook launcher"
-	if boosts:
-		out = "[HOLD %s]  boost, it tears the line" % Keybinds.label("cruise").to_upper() if pilot else "pilot: boost, it tears the line"
-	return "SAW PULLS YOU IN\n" + out
+	var out := mine
+	if boosts and pilot:
+		out = "[HOLD %s]  boost, it tears the line" % Keybinds.label("cruise").to_upper()
+	return ("SAW PULLS YOU IN\n" + out).strip_edges()
 
 
 ## An enemy mine in our way (Mines.ahead), for the pilot; "" = none.
@@ -4650,7 +4936,7 @@ func _put_incoming() -> void:
 	_incoming_rect = Rect2()
 	if _incoming_back:
 		_incoming_back.visible = false   # no words, no plate
-	if _incoming == null or _incoming.text == "":
+	if _incoming == null or _incoming.text == "" or PageWarn.up():   # a page covers the view: its head says it
 		return
 	var f: Font = _incoming.get_theme_font("font")
 	var vw: float = _incoming.get_viewport_rect().size.x
@@ -4681,6 +4967,7 @@ func _put_incoming() -> void:
 
 
 var _incoming_fs := [26, 18]
+var page_warn: PageWarn   # what is about to hurt you, over every page
 
 ## How wide INCOMING may be, centred, before it meets a window beside it. All of
 ## the screen's middle when a block stands across it (it steps below then).
@@ -4761,16 +5048,21 @@ func _dead_camera_place() -> void:
 		# From the side you looked from, close: the hull fills the middle.
 		_camera.current = true
 		var from: Vector3 = _last_view_xf.origin - _last_ship_pos
+		var b := ArtFx.blast_of(_last_ship_id)
+		var at := _last_ship_pos if b.is_empty() else ArtFx.blast_place(b)   # it drifts as it burns
 		if from.length() < 1.0:
 			from = Vector3(0, 0.4, 1)
-		_camera.global_position = _last_ship_pos + from.normalized() * (_last_ship_r * 1.5 + 6.0)
-		_camera.look_at(_last_ship_pos, _last_view_xf.basis.y)
+		# It steps back while the fire runs through the ship: the great blast
+		# then has room, and lights less of the screen at once.
+		var back := 1.0 if b.is_empty() else 1.0 + BLAST_BACK * smoothstep(0.0, ArtFx.burn_secs(b), Defs.game_time() - b.since)
+		_camera.global_position = at + from.normalized() * (_last_ship_r * 1.5 + 6.0) * back
+		_camera.look_at(at, _last_view_xf.basis.y)
 		_camera.fov = _last_view_fov
 	elif kind == "stay":
 		_camera.current = true
 		_camera.global_transform = _watch_xf
 	elif kind == "orbit":
-		var t := Time.get_ticks_msec() / 6000.0
+		var t := Time.get_ticks_msec() / 30000.0   # slow: near rocks that sweep by flicker
 		_camera.global_position = Vector3(cos(t) * 260, 90, sin(t) * 260)
 		_camera.look_at(Vector3.ZERO, Vector3.UP)
 
@@ -4864,16 +5156,24 @@ func _kc_record(delta: float) -> void:
 
 
 ## Seconds the camera stays on your own ship as it breaks up, before the
-## killcam (vision r12, QA clip-death-no-clicks).
+## killcam (vision r12, QA clip-death-no-clicks): these at least, and until its
+## great blast is over (vision, 28 Dec: a frigate burns 4.5 s before that). The
+## clock that brings you back runs all the while.
 const BREAKUP_HOLD := 3.0
+const BLAST_LOOK_OWN := 2.0
+const BLAST_BACK := 0.15
+
+func _breakup_secs() -> float:
+	var b := ArtFx.blast_of(_last_ship_id)
+	return BREAKUP_HOLD if b.is_empty() else maxf(BREAKUP_HOLD, ArtFx.burn_secs(b) + BLAST_LOOK_OWN)
 
 
 ## Which part of the death view runs `t` game seconds after death:
 ## "hold" (own ship breaking up), "replay" (killcam) or "watch" (allies).
-static func dead_phase(t: float, has_replay: bool) -> String:
-	if t < BREAKUP_HOLD:
+static func dead_phase(t: float, has_replay: bool, hold := BREAKUP_HOLD) -> String:
+	if t < hold:
 		return "hold"
-	if has_replay and t < BREAKUP_HOLD + KC_SECONDS:
+	if has_replay and t < hold + KC_SECONDS:
 		return "replay"
 	return "watch"
 
@@ -4887,6 +5187,11 @@ func _kc_start(now: float) -> void:
 	_kc_skip = false
 	_kc_at = now if not _kc_frames.is_empty() else -1.0
 
+
+## The replay fades in and out: a hard cut from the lit smoke of your ship to
+## dark space changed the light on up to 14 % of the screen in one frame.
+const REPLAY_FADE := 0.5
+var _kc_out: Tween
 
 ## Shows the replay frame for now; false once it is over (or skipped).
 func _kc_play(now: float) -> bool:
@@ -4941,6 +5246,10 @@ func _kc_play(now: float) -> bool:
 		_kc_tex.set_image(_kc_frames[k])
 	_kc_rect.texture = _kc_tex
 	_kc_rect.visible = true
+	if _kc_out:
+		_kc_out.kill()
+		_kc_out = null
+	_kc_rect.modulate.a = clampf((now - _kc_at) / REPLAY_FADE, 0.0, 1.0)
 	_kc_ring.queue_redraw()
 	Clarity.replay_on = true
 	return true
@@ -4948,8 +5257,12 @@ func _kc_play(now: float) -> bool:
 
 func _kc_hide() -> void:
 	Clarity.replay_on = false
-	if _kc_rect:
-		_kc_rect.visible = false
+	if _kc_rect and _kc_rect.visible and _kc_out == null:
+		_kc_out = create_tween()
+		_kc_out.tween_property(_kc_rect, "modulate:a", 0.0, REPLAY_FADE)
+		_kc_out.tween_callback(func():
+			_kc_rect.visible = false
+			_kc_out = null)
 
 
 func _hud_text(ship: Node, seat: String) -> String:
@@ -5089,7 +5402,7 @@ func _systems_line(ship: Node, seat: String) -> String:
 		# while the travel row is not showing (it says it already; vision r5).
 		# The simple view has it as a key row (PilotHud._draw_way_out).
 		if not Clarity.travel_row_on() and _split_on() and not Clarity.simple() and arena.get("galaxy") != null and arena.galaxy.emergency_allowed(ship) == "" and ship.jump_charge <= 0.0 and Defs.game_time() - float(ship.last_hit) < 10.0:
-			out.append("HOLD %s: emergency jump (%d s, can be stopped)" % [Keybinds.label("jump").to_upper(), int(ShipSystems.emergency_secs(ship, arena))])
+			out.append("HOLD %s: emergency jump %s" % [Keybinds.label("jump").to_upper(), ShipSystems.emergency_words(ship, arena)])
 		if ship.count_alive("charge") > 0 and _det_hold <= 0.0 and not lesson_hushes("detonate"):   # while held, the weapon bar's place says it
 			var nc: int = ship.count_alive("charge")
 			out.append("HOLD K %d s: arm %d charge%s, opens every inner door" % [int(Defs.DETONATE_HOLD), nc, "" if nc == 1 else "s"])
@@ -5193,6 +5506,11 @@ func _control_line(ship: Node, seat: String) -> String:
 
 
 # --- Pilot ------------------------------------------------------------------------
+
+## The fire button is held at a seat, not over a page.
+func cut_held() -> bool:
+	return Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not designing
+
 
 ## True while the pilot holds a lock-on pose (and the target still exists).
 func pilot_locked() -> bool:
@@ -5543,6 +5861,8 @@ const PAIR_OUT := 0.075    # ... narrower than this it goes (Vanguard on a Range
 const PAIR_FIGHT := 1.35   # x BotBrain.preferred_range: inside this a fight is on, so the pair view
 const PAIR_FIGHT_IN := 0.07    # holds down to these smaller shares (a shuttle against a frigate)
 const PAIR_FIGHT_OUT := 0.06
+const PAIR_FAR := 270.0        # m: from farther off never the pair view, however long your ship is
+const PAIR_FAR_OUT := 324.0    # ... and on beyond this (a Lighthouse had it past 600 m: the enemy a dot, itself small at the edge)
 const PAIR_DWELL := 4.0    # s: at least this long between two switches on one target
 var _pair := false         # locked on in the pair view
 var _pair_hold := false    # ... with the ship that holds us in the frame
@@ -5638,9 +5958,11 @@ func _pair_view(ship: Node, en: Vector3, en_r: float, holder: Node) -> Dictionar
 
 ## Does the pair view fit now? Looser when it is already on (hysteresis).
 func _pair_fits(ship: Node, t: Node, own: float, on: bool) -> bool:
+	var d := Smooth.pos(t).distance_to(Smooth.pos(ship))
+	if d > (PAIR_FAR_OUT if on else PAIR_FAR):
+		return false
 	if own >= (PAIR_OUT if on else PAIR_IN):
 		return true
-	var d := Smooth.pos(t).distance_to(Smooth.pos(ship))
 	return d <= BotBrain.preferred_range(t, ship) * PAIR_FIGHT and own >= (PAIR_FIGHT_OUT if on else PAIR_FIGHT_IN)
 
 
@@ -5695,8 +6017,11 @@ func _pair_cam(ship: Node, v: Dictionary, delta: float) -> void:
 ## (pair view: framed as before; far view: it keeps facing it), so the kill
 ## is the picture (G's ship-death clip standard), not a snap away. Steering, a
 ## new lock or another enemy firing at you ends that at once.
-const KILL_HOLD := 3.5
+const KILL_HOLD := 3.5       # s at least, and until its great blast is over:
+const BLAST_LOOK_FOE := 1.5   # s after that
 var _kill_hold := 0.0
+var _kill_id := 0
+var _kill_age := 0.0
 var _kill_at := Vector3.ZERO
 var _kill_r := 10.0
 var _framed_id := 0
@@ -5728,6 +6053,8 @@ var _bar_lift := 0.0     # half screen heights your ship is raised by to clear t
 var _back_tele := 0.0
 var _back_want := Quaternion.IDENTITY   # last frame's goal
 var _back_at := Vector3.ZERO   # ... and where it had your ship on screen
+var _chase_in := Vector2i(-1, -1)   # [ship, its system] the view last stood behind
+var _arrive_snap := 0.0
 var _chase_snap := false       # the new view starts at its goal at once: the glide does the easing
 var _out_rot := Quaternion.IDENTITY   # last frame's camera
 var _out_at := Vector3.ZERO
@@ -5841,12 +6168,18 @@ func _cam_want(ship: Node, delta: float) -> Transform3D:
 			var was = arena.ships.get(_framed_id)
 			if was == null or not was.alive:
 				_kill_hold = KILL_HOLD   # it died while locked: hold on the wreck
+				_kill_id = _framed_id
+				_kill_age = 0.0
 				_note_held_keys()
 			else:
 				_glide()   # let go of it, or out of sight
 			_framed_id = 0
 		if _kill_hold > 0.0:
-			_kill_hold -= delta
+			_kill_age += delta
+			var b := ArtFx.blast_of(_kill_id)
+			_kill_hold = (KILL_HOLD if b.is_empty() else maxf(KILL_HOLD, ArtFx.burn_secs(b) + BLAST_LOOK_FOE)) - _kill_age
+			if not b.is_empty():
+				_kill_at = ArtFx.blast_place(b)
 			if _kill_hold <= 0.0 or _steers() or _under_fire():
 				_leave_wreck()
 		if _back and _steers():
@@ -5880,13 +6213,14 @@ func _place_cam(rot: Basis, at: Vector3, fov: float, own: Vector3) -> Transform3
 ## much higher, clears the volley bar and its title line.
 var _far_lift := 0.0
 const BAR_TITLE := 26.0   # px the bar's title line and a gap take above it
+const BAR_CLEAR := 40.0   # ... from behind: a gap you see (vision 29 Dec: a Lighthouse's stern stood on CHARGING)
 
 func _bar_overlap(ship: Node, cam: Transform3D) -> float:
 	if _volley_bar == null or not _volley_bar.visible or not _volley_bar.shows:
 		return 0.0
 	var h := get_viewport().get_visible_rect().size.y
 	var tn := tan(deg_to_rad(70.0 if _split_on() else 75.0) * 0.5)
-	var floor_y := 1.0 - (_volley_bar.global_position.y - BAR_TITLE) / h * 2.0   # -1 bottom, 1 top
+	var floor_y := 1.0 - (_volley_bar.global_position.y - BAR_CLEAR) / h * 2.0   # -1 bottom, 1 top
 	var inv := cam.affine_inverse() * Smooth.xf(ship)
 	var box := PilotHud.ship_box(ship)
 	var need := 0.0
@@ -5904,7 +6238,7 @@ func _bar_need(ship: Node, cam: Transform3D, fov: float) -> float:
 	var vs := get_viewport().get_visible_rect().size
 	var tn := tan(deg_to_rad(fov) * 0.5)
 	var bar := _volley_bar.get_global_rect()
-	var floor_y := 1.0 - (bar.position.y - BAR_TITLE) / vs.y * 2.0
+	var floor_y := 1.0 - (bar.position.y - BAR_CLEAR) / vs.y * 2.0
 	var inv := cam.affine_inverse() * Smooth.xf(ship)
 	var box := PilotHud.ship_box(ship)
 	var low := INF
@@ -5930,11 +6264,101 @@ func _on_screen(xf: Transform3D, fov: float, p: Vector3) -> Vector3:
 	return Vector3(q.x / zt, q.y / zt, -log(zt))
 
 
+## The aim ring in free flight (vision, 28 Dec, specs/aim-ring-plan.md): its middle
+## keeps to a share of the half picture, up and down.
+## Upward the whole ring (RING_R, its outer edge) stays under the row of warnings
+## at the top (body_warn: 13 % of the picture down, one plate under a news line).
+const RING_R := 54.0      # px
+const RING_ROW := 26.0    # px, that row's lower edge below its 13 %
+const RING_SOFT := 0.09   # radians before that in which the view begins to follow
+## Downward its inner circle stays over the upper edge of your own ship, or the
+## ship hides what you dive at (specs/dive-view-plan.md).
+const RING_AIM := 30.0        # px, that circle (15) and as much air
+const RING_DIVE_SOFT := 0.06  # radians
+const RING_ROOM := 60.0   # px from the edge for a whole ring, while the view still comes after a hard pull
+
+## The highest the middle of the ring may stand, as a share of the half picture,
+## with this much air between the ring and the row.
+static func ring_top(tall: float, air: float) -> float:
+	return 1.0 - (tall * 0.13 + RING_ROW + RING_R + air) / (tall * 0.5)
+
+
+## Angle of the ring over the middle of the picture, from the one it would have with
+## the view following half way.
+static func ring_height(a: float, fov: float, tall: float, low: float) -> float:
+	var from := atan(ring_top(tall, 8.0) * tan(deg_to_rad(fov) * 0.5)) - RING_SOFT
+	if a > from:
+		return from + RING_SOFT * (1.0 - exp((from - a) / RING_SOFT))
+	var to := low + RING_DIVE_SOFT
+	return a if a >= to else to - RING_DIVE_SOFT * (1.0 - exp((a - to) / RING_DIVE_SOFT))
+
+
+## The corners of a ship's hull and the top of its clone tank, in its own space.
+static func ship_marks(ship: Node) -> Array:
+	var box := PilotHud.ship_box(ship)
+	var out := range(8).map(func(k): return box.get_endpoint(k))
+	var tank: Array = ship._tank_body()
+	if not tank.is_empty():
+		out.append(tank[2] + Vector3(0, tank[3], 0))
+	return out
+
+
+## How low the ring may sink: the angle over the middle of the picture at which its
+## inner circle just clears your ship, which tilts in the picture with it. The camera
+## hangs at (0, 0.55, 3) ship radii * zoom.
+func _ring_low(ship: Node, fov: float, tall: float) -> float:
+	var key := [ship.ship_id, ship.radius, _zoom, fov, tall]
+	if key == _ring_low_key:
+		return _ring_low_is
+	_ring_low_key = key
+	var marks := ship_marks(ship)
+	var arm: Vector3 = Vector3(0, 0.55, 3.0) * ship.radius * _zoom
+	var gap := RING_AIM / (tall * 0.5) * tan(deg_to_rad(fov) * 0.5)
+	var lo := -0.3
+	var hi := RING_LEVEL - RING_DIVE_SOFT   # never so high that level flight changes
+	for i in 10:
+		var a := (lo + hi) * 0.5
+		var tilt := Basis(Vector3.RIGHT, a)
+		var top := -INF
+		for at: Vector3 in marks:
+			var c := tilt * at - arm
+			top = maxf(top, c.y / maxf(-c.z, 0.1))
+		if tan(a) - gap > top:
+			hi = a
+		else:
+			lo = a
+	_ring_low_is = hi
+	return hi
+
+const RING_LEVEL := 0.16   # radians the ring stands over the middle in level flight
+var _ring_low_key := []
+var _ring_low_is := 0.0
+
+
+## The view b, tilted as far as it needs for the whole ring to be in it.
+func _ring_whole(b: Basis, fwd: Vector3) -> Basis:
+	var q := b.inverse() * fwd
+	if q.z > -0.05:   # a turn about: it swings round by itself
+		return b
+	var tall := get_viewport().get_visible_rect().size.y
+	var at := atan2(q.y, -q.z)
+	var most := atan((ring_top(tall, 0.0) if at > 0.0 else 1.0 - RING_ROOM / (tall * 0.5)) * tan(deg_to_rad(pilot_fov(70.0)) * 0.5))
+	return b if absf(at) <= most else (b * Basis(Vector3.RIGHT, at - signf(at) * most)).orthonormalized()
+
+
 func _chase_cam(ship: Node, delta: float) -> Transform3D:
 	var r: float = ship.radius
 	var want: Transform3D
 	var zm: float = _zoom
-	var snap := _chase_snap
+	# Out of a jump the view stands behind the ship at once: turning there
+	# whipped the whole sky past in a fifth of a second. A client may hear of
+	# the new system a tick before the new heading, so for a moment.
+	var here := Vector2i(ship.ship_id, ship.system)
+	if here.x == _chase_in.x and here.y != _chase_in.y:
+		_arrive_snap = 0.15
+	_chase_in = here
+	_arrive_snap = maxf(0.0, _arrive_snap - delta)
+	var snap := _chase_snap or _arrive_snap > 0.0
 	_chase_snap = false
 	if acro and not pilot_locked():
 		# Free roll: the camera is fixed to the ship, rolls and loops with it.
@@ -5958,12 +6382,14 @@ func _chase_cam(ship: Node, delta: float) -> Transform3D:
 			flat = -_pilot_xform.basis.z
 			flat.y = 0.0
 		# Yaw follows the nose; pitch follows only half of it, so climbing
-		# and diving show without the horizon swinging.
-		var pitch := asin(clampf(fwd.y, -1.0, 1.0)) * 0.5
-		var b := Basis.looking_at(flat.normalized(), Vector3.UP) * Basis(Vector3.RIGHT, pitch - 0.16)
+		# and diving show without the horizon swinging. Where that would take
+		# the aim ring out of the middle of the picture, it follows fully.
+		var nose := asin(clampf(fwd.y, -1.0, 1.0))
+		var tall := get_viewport().get_visible_rect().size.y
+		var b := Basis.looking_at(flat.normalized(), Vector3.UP) * Basis(Vector3.RIGHT, nose - ring_height(nose * 0.5 + RING_LEVEL, pilot_fov(70.0), tall, _ring_low(ship, pilot_fov(70.0), tall)))
 		want = Transform3D(b, Smooth.pos(ship) + b * (Vector3(0, r * 0.55, r * 3.0) * zm))
 		var kb := clampf(delta * 5.0, 0.0, 1.0) if not snap else 1.0
-		_pilot_xform = Transform3D(_pilot_xform.basis.slerp(want.basis, kb).orthonormalized(), want.origin)
+		_pilot_xform = Transform3D(_ring_whole(_pilot_xform.basis.slerp(want.basis, kb).orthonormalized(), fwd), want.origin)
 		# Position always exactly behind (no lag sideways), only the turn eases.
 		_pilot_xform.origin = Smooth.pos(ship) + _pilot_xform.basis * (Vector3(0, r * 0.55, r * 3.0) * zm)
 		return _pilot_xform
@@ -5995,7 +6421,7 @@ func scanned_target() -> Array:
 ## Screen rects of the HUD panels, for labels that must not hide under them.
 func _publish_hud_blocks() -> void:
 	var out: Array[Rect2] = []
-	for c in [own_panel, ship_bar, supply_bars, _volley_bar, _tgt_panel, _globe]:   # globe: notices kept off it
+	for c in [own_panel, ship_bar, supply_bars, _volley_bar, _tgt_panel, _globe, _target_view]:   # globe: notices kept off it; the target window of a gun: HEAT BAND ran into it
 		# A panel faded out to nothing blocks nothing (the hidden target card
 		# in the gun seat swallowed the target's name and bracket corners).
 		if c != null and is_instance_valid(c) and c.is_visible_in_tree() and c.modulate.a > 0.05:

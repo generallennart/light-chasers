@@ -4,6 +4,7 @@ extends Node
 ## Prints SYSTEMS TEST PASS or the list of failures and quits.
 
 const Pirates := preload("res://scripts/match/pirates.gd")
+const Supply := preload("res://scripts/combat/supply.gd")
 const Interior := preload("res://scripts/interior/interior.gd")
 
 var arena: Node
@@ -13,7 +14,12 @@ var fails: Array = []
 func _ready() -> void:
 	Net.settings.bots = Net.BOTS_DUMMIES   # crews count for control, nobody fires
 	await _frames(3)
-	await _run()
+	if "--own-way" in OS.get_cmdline_user_args():   # that part alone
+		await _keys_own_way()
+	elif "--first-break" in OS.get_cmdline_user_args():   # that part alone
+		await _first_break()
+	else:
+		await _run()
 	print("SYSTEMS TEST %s" % ("PASS" if fails.is_empty() else "FAIL"))
 	for f in fails:
 		print("  FAIL: ", f)
@@ -52,9 +58,12 @@ const TEST_DESIGNS := {
 
 
 func _spawn(team: int, design: String, pos: Vector3, yaw := 0.0) -> Node:
+	return _spawn_design(team, design, DesignLib.normalize(TEST_DESIGNS[design]) if TEST_DESIGNS.has(design) else DesignLib.get_design(design), pos, yaw)
+
+
+func _spawn_design(team: int, design: String, d: Dictionary, pos: Vector3, yaw := 0.0) -> Node:
 	var id: int = arena._next_ship_id
 	arena._next_ship_id += 1
-	var d := DesignLib.normalize(TEST_DESIGNS[design]) if TEST_DESIGNS.has(design) else DesignLib.get_design(design)
 	arena._spawner.spawn({"id": id, "team": team, "design": design, "design_data": d, "slot": 0, "pos": pos, "yaw": yaw})
 	var s = arena.ships[id]
 	return s
@@ -897,6 +906,59 @@ func _npc_hands() -> void:
 	await _clear()
 
 
+## The lessons' cards at 1280 x 720, hint open: no word is wider than the
+## narrowest card, and the wide card ends above the crosshair.
+func _lesson_cards() -> void:
+	var hud: Control = preload("res://scripts/tutorial/tutor_hud.gd").new()
+	add_child(hud)
+	hud.set_process(false)
+	hud._why.visible = true
+	hud._card.visible = true
+	var wide := []
+	var deep := []
+	var seen := 0
+	for f in DirAccess.get_files_at("res://scripts/tutorial"):
+		if not f.ends_with(".gd"):
+			continue
+		var steps := FileAccess.get_file_as_string("res://scripts/tutorial/" + f).split("{\"id\": \"")
+		for step in steps.slice(1):
+			var words := _written(step, "text")
+			if words == "":
+				continue
+			seen += 1
+			var name := "%s/%s" % [f, step.get_slice("\"", 0)]
+			if step.contains("\"card\": true"):
+				hud._why_title.text = _written(step, "title")
+				hud._why_text.text = hud._plain(words)
+				for i in 2:
+					await get_tree().process_frame
+					hud._why.reset_size()
+				if hud._why.size.x > 900.0 or hud._why.size.y > 500.0:
+					deep.append("%s %s" % [name, hud._why.size])
+				continue
+			hud._fill_line(words)
+			hud._hint.text = hud._plain(_written(step, "hint"))
+			hud._hint.visible = hud._hint.text != ""
+			for w: float in [360.0, hud.CARD_W]:
+				for i in 3:
+					await get_tree().process_frame
+					hud._card.size = Vector2(w, 0)
+				if hud._card.size.x > w + 1.0:
+					wide.append("%s %d" % [name, hud._card.size.x])
+				elif w == hud.CARD_W and hud._card.size.y > 330.0:
+					deep.append("%s %d" % [name, hud._card.size.y])
+	_check(seen > 150, "the lessons' cards are measured (%d)" % seen)
+	_check(wide.is_empty(), "no word on a lesson's card is wider than the card: %s" % [wide])
+	_check(deep.is_empty(), "a lesson's card ends above the crosshair, its hint open: %s" % [deep])
+	hud.free()
+
+
+## The words a lesson's step has under this key, as its script has them.
+func _written(step: String, key: String) -> String:
+	var m := RegEx.create_from_string("\"%s\": \"((?:[^\"\\\\]|\\\\.)*)\"" % key).search(step)
+	return "" if m == null else m.get_string(1).c_unescape().replace("%d", "30").replace("%s", "station")
+
+
 ## The smallest ship flies round a base from its bow to its stern: no gun fires
 ## at it that the target window's line did not count (vision 28 Dec). lap in frames.
 func _line_tells_true(what: String, design: Dictionary, bow: Vector3, must: Array, lap: int) -> void:
@@ -944,7 +1006,7 @@ func _wreck_lesson() -> void:
 	await _frames(2)
 	var gone: Array = drill.before_cockpit(t)
 	var kinds: Array = gone.map(func(i): return Defs.family(t.types[i]))
-	_check(kinds.all(func(k): return k in ["armor", "hull", "thruster", "laser"]), "TAKE A WRECK: its %s loses nothing it needs: %s" % [drill.SHIP, kinds])
+	_check(kinds.all(func(k): return k in ["armor", "hull", "thruster", "laser", "control"]), "TAKE A WRECK: its %s loses nothing it needs: %s" % [drill.SHIP, kinds])
 	if not gone.is_empty():
 		_check(_before_the_cockpit(t, drill, 1.0) != [], "TAKE A WRECK: the check sees what stands before the cockpit")
 	drill.open_nose(t)
@@ -952,6 +1014,42 @@ func _wreck_lesson() -> void:
 	for side: float in [-1.0, 1.0]:
 		var in_way := _before_the_cockpit(t, drill, side)
 		_check(in_way.is_empty(), "TAKE A WRECK: from the %s nothing stands before the cockpit: %s" % ["left" if side < 0.0 else "right", in_way])
+	await _clear()
+
+
+## GETTING ACROSS: its Wasp has a gun and a pod room, the pod lands on the first
+## ship and never on the second while its point defence works; and the sheet's
+## numbers are the game's.
+func _pod_lesson() -> void:
+	var drill := load("res://scripts/tutorial/drill_pod.gd")
+	await _clear()
+	var wasp := _spawn_design(0, "Wasp", DesignLib.normalize(drill.wasp()), Vector3(0, 400, 0), 0.0)
+	await _frames(2)
+	_check("gun1" in wasp.seats() and wasp.types.has("pod") and not wasp.types.has("hook"), "GETTING ACROSS: its Wasp has a gun to sit at, a pod and no hook: %s" % [wasp.seats()])
+	for guarded: bool in [false, true]:
+		var foe := _spawn_design(1, "Practice ship", DesignLib.normalize(drill.target(guarded)), Vector3(0, 400, -drill.OVER), PI)
+		await _frames(2)
+		foe.online.fill(1)
+		var bay: int = wasp.types.find("pod")
+		var pod := PodFlight.start(arena, wasp, bay, (foe.global_position - wasp.global_transform * wasp.cell_pos(bay)).normalized())
+		var end := str(PodFlight.course(arena, pod, Defs.POD_FUEL_TIME).end)
+		_check(end == ("shot" if guarded else "hull"), "GETTING ACROSS: %s point defence the pod ends '%s'" % ["with" if guarded else "without", end])
+		if guarded:
+			foe.damage_module(foe.types.find("pd"), 9999.0, 0.0, arena)
+			await _frames(2)
+			end = str(PodFlight.course(arena, pod, Defs.POD_FUEL_TIME).end)
+			_check(end == "hull", "GETTING ACROSS: its point defence shot off, the pod ends '%s'" % end)
+		foe.global_position += Vector3(0, 0, -5000)
+	var words := ""
+	for c in load("res://scripts/tutorial/tutorial.gd").COURSES:
+		if c.id == "across":
+			words = str(c.sheet)
+	var small: Dictionary = Defs.MODULES.teleporter.teleport
+	var big: Dictionary = Defs.MODULES.teleporter_l.teleport
+	for w: String in ["for %d s" % int(Defs.POD_FUEL_TIME), "up to %d m, the big one %d m" % [int(small.range), int(big.range)],
+			"Within %d m" % int(Defs.MODULES.dock_spike.spike.range), "both ways for %d s" % int(Boarding.SPIKE_OPEN)]:
+		_check(words.contains(w), "GETTING ACROSS: the sheet says '%s'" % w)
+	_check(int(small.shield_pass) == 0 and int(big.shield_pass) == 1, "GETTING ACROSS: the big teleporter gets through one small shield, the other through none")
 	await _clear()
 
 
@@ -1285,6 +1383,49 @@ func _ram_rules() -> void:
 ## A big ship's pilot scatters more, but never beyond the cap, and every bolt
 ## stays inside the ring the pilot sees (vision 23 Dec: a Vanguard hit a still
 ## ship at 75 m with 44 of 100). Prints the share of hits for four ships.
+## Locked on, W never flies my ship back and S never ahead, however the enemy flies
+## (vision, 28 Dec). A fast enemy on a straight line; the keys are held 12 s, then let go.
+func _keys_own_way() -> void:
+	const DT := 0.05
+	var one: Node = (await _pair("Ranger", "Ranger", 300.0))[0]
+	one.hold_range = 300.0
+	var said := [-1.0, 1.0, 0.0].map(func(push): return preload("res://scripts/combat/pilot_hud.gd").lock_words(one, push, "lets it come closer"))
+	_check(said == ["LOCKED ON · closing", "LOCKED ON · backing off", "LOCKED ON · keeping 300 m · lets it come closer"], "the lock's line with W, S and no key: %s" % [said])
+	for who: String in ["Vanguard", "Ranger"]:
+		for way: float in [15.0, -15.0, 4.0, -4.0, 0.0]:   # m/s towards me
+			for from: float in [-600.0, -160.0, 250.0]:   # W from afar and from near, S
+				var push := signf(from)
+				var two := await _pair(who, "Ranger", absf(from))
+				var s: Node = two[0]
+				var foe: Node = two[1]
+				_occupy(s, "helm")
+				s.manned_seats = PackedStringArray(["helm"])
+				s.helm_manned = true
+				s.target_id = foe.ship_id
+				s.velocity = Vector3.ZERO
+				var worst := 0.0     # m/s the wrong way
+				var best := 0.0      # the right way
+				var first := -1.0    # s until the guns reach
+				for k in 240:
+					s.inputs["helm"] = {"pilot": 1, "lock": true, "face": Vector3.ZERO, "move": Vector3(0, 0, push)}
+					Supply.charge(s, 1.0)
+					s.assign_control()
+					s.simulate(DT, arena)
+					var away: Vector3 = foe.global_position.direction_to(s.global_position)
+					var gap: float = foe.global_position.distance_to(s.global_position)
+					foe.velocity = away * way if gap > s.radius + foe.radius + 12.0 or way < 0.0 else Vector3.ZERO
+					foe.global_position += foe.velocity * DT
+					var own: float = s.velocity.dot(away) * push
+					worst = minf(worst, own)
+					best = maxf(best, own)
+					if first < 0.0 and gap <= s.weapon_reach():
+						first = (k + 1) * DT
+				var tag := "%s, %s held from %.0f m, the enemy at %+.0f m/s" % [who, "W" if push < 0.0 else "S", absf(from), way]
+				print("[own way] %s: right way up to %.1f, wrong way %.1f m/s, in reach after %.1f s" % [tag, best, worst, first])
+				_check(worst > -0.3, "%s: my ship flies the other way at %.1f m/s" % [tag, -worst])
+				_check(best > 1.0 or from == -160.0 and way > 0.0, "%s: my ship does not move" % tag)
+
+
 func _pilot_scatter() -> void:
 	var share := {}
 	var added := {}   # ship -> scatter its size adds
@@ -1347,6 +1488,136 @@ func _find(s: Node, type: String) -> int:
 	return s.types.find(type)
 
 
+## The pilot's line for the first broken system (vision, 28 Dec): once per fight,
+## only for what counts, right in its words, and SPACE never bright while the jump
+## is refused.
+func _first_break() -> void:
+	var pr: Array = await _pair("Vanguard", "Vanguard", 400.0)
+	var a: Node = pr[0]
+	var b: Node = pr[1]
+	var fb := FirstBreak.new()
+	var t := [100.0]   # a closure changes what is in it, not a plain number
+	var all := func(fam: String) -> Array: return range(a.types.size()).filter(func(i): return FirstBreak.key_of(a, i) == fam and not a.ghost[i])
+	var brk := func(i: int): a.hp[i] = 0.0
+	var mend := func():
+		for i in a.types.size():
+			if not a.ghost[i]:
+				a.hp[i] = a.max_hp[i]
+	# What does not count, in a fight and with every one of them gone.
+	fb.step(a, true, t[0])
+	for i in a.types.size():
+		if Defs.family(a.types[i]) in ["armor", "hull", "wedge", "nose", "hatch", "corridor", "cargo", "storage_l", "storage", "pd"] or a.types[i].begins_with("storage"):
+			brk.call(i)
+	var loud := 0
+	for k in 40:
+		t[0] += 0.05
+		loud += int(not fb.step(a, true, t[0]).is_empty())
+	_check(loud == 0 and not fb.key_bright(a, arena, t[0]), "first break: hull, armour, storage and point defence say nothing")
+	mend.call()
+	# No fight, no line: a rock or a dock.
+	fb = FirstBreak.new()
+	fb.step(a, false, t[0])
+	brk.call(all.call("shield")[0])
+	for k in 60:
+		t[0] += 0.05
+		loud += int(not fb.step(a, false, t[0]).is_empty())
+	_check(loud == 0, "first break: nothing outside a fight")
+	mend.call()
+	# One thruster, then three systems of one blow, then more later: one line.
+	fb = FirstBreak.new()
+	fb.step(a, true, t[0])
+	var th: Array = all.call("thruster")
+	var said: Array = []
+	var turned: Array = []
+	var went := func(secs: float, fight: bool):
+		for k in roundi(secs / 0.05):
+			t[0] += 0.05
+			var r: Dictionary = fb.step(a, fight, t[0])
+			if r.has("say"):
+				said.append(r)
+			if r.has("turn"):
+				turned.append(r.turn[1])
+	brk.call(th[0])
+	went.call(0.3, true)
+	_check(said.size() == 1 and said[0].say == "THRUSTER BROKEN, 1 of %d" % th.size() and TopPlates.rank_of(said[0].say) == TopPlates.LOSS, "first break: one thruster within 0.3 s, and how many (%s)" % [said])
+	_check(fb.key_bright(a, arena, t[0]), "first break: SPACE is bright with it")
+	b.tractor_on = "ship:%d" % a.ship_id
+	_check(not fb.key_bright(a, arena, t[0]), "first break: not bright while a tractor holds the ship")
+	b.tractor_on = ""
+	var drives: Array = range(a.types.size()).filter(func(i): return int(Defs.MODULES[a.types[i]].get("jump", 0)) > 0)
+	for i in drives:
+		brk.call(i)
+	_check(not drives.is_empty() and not fb.key_bright(a, arena, t[0]), "first break: not bright without a jump drive")
+	mend.call()
+	brk.call(th[0])
+	a.jump_charge = 0.5
+	_check(not fb.key_bright(a, arena, t[0]), "first break: not bright while a jump charges")
+	a.jump_charge = 0.0
+	for i in all.call("shield") + all.call("control"):
+		brk.call(i)
+	went.call(0.2, true)
+	_check(said.size() == 1 and turned == ["SHIELDS AND CONTROL BROKEN · 1 MORE"], "first break: more within a second joins the line, gravest first (%s)" % [turned])
+	for i in all.call("medbay"):
+		brk.call(i)
+	var three: String = FirstBreak.words(a, ["medbay", "thruster", "shield", "control"])
+	_check(three == "SHIELDS AND CONTROL BROKEN · 2 MORE", "first break: two kinds named, the rest counted (%s)" % three)
+	for i in all.call("medbay"):
+		a.hp[i] = a.max_hp[i]
+	went.call(4.0, true)
+	_check(not fb.key_bright(a, arena, t[0]), "first break: SPACE is plain again after 4 s")
+	for i in all.call("reactor") + all.call("medbay"):
+		brk.call(i)
+	went.call(20.0, true)
+	_check(said.size() == 1 and turned.size() == 1, "first break: once per fight, whatever breaks later (%d lines)" % said.size())
+	# The next fight has its own.
+	mend.call()
+	went.call(FirstBreak.CALM + 1.0, false)
+	for i in all.call("gun:helm").slice(0, 1):
+		brk.call(i)
+	went.call(0.5, true)
+	_check(said.size() == 2 and said[1].say == "PILOT GUN BROKEN, 1 of 2", "first break: a new fight says it again (%s)" % [said.slice(1).map(func(r): return r.say)])
+	# Whatever breaks first and whatever goes with it, the line names something that
+	# counts, and a thing that does not count never uses it up.
+	var counts := ["REACTOR", "SHIELD", "CONTROL", "O2", "JUMP DRIVE", "MEDBAY", "GUN", "THRUSTER", Clarity.brain_word(a)]
+	var bad: Array = []
+	for i in a.types.size():
+		if a.ghost[i]:
+			continue
+		mend.call()
+		var one := FirstBreak.new()
+		one.step(a, true, 0.0)
+		brk.call(i)
+		var first: Dictionary = {}
+		for k in range(1, 30):
+			var r: Dictionary = one.step(a, true, k * 0.05)
+			first = r if first.is_empty() else first
+		var key1 := FirstBreak.key_of(a, i)
+		if key1 == "":
+			brk.call(th[0])   # later in the same fight
+			for k in range(40, 50):
+				var r: Dictionary = one.step(a, true, k * 0.05)
+				first = r if first.is_empty() else first
+			if not str(first.get("say", "")).begins_with("THRUSTER"):
+				bad.append([a.types[i], first])
+		elif not key1 in FirstBreak.OWN_LINE and not counts.any(func(w): return w in str(first.get("say", ""))):
+			bad.append([a.types[i], first])
+	_check(bad.is_empty(), "first break: the one line always names a thing that counts %s" % [bad.slice(0, 4)])
+	# Every single part of every kind: named, and never as storage or a raw word.
+	mend.call()
+	var odd: Array = []
+	for i in a.types.size():
+		var key := FirstBreak.key_of(a, i)
+		if key == "" or a.ghost[i]:
+			continue
+		brk.call(i)
+		var w := FirstBreak.words(a, [key])
+		if w == "" and not key in FirstBreak.OWN_LINE or w != w.replace("1 of", "1 OF").to_upper().replace("1 OF", "1 of") or "_" in w or w != "" and not FirstBreak.is_line(w):
+			odd.append([a.types[i], w])
+		a.hp[i] = a.max_hp[i]
+	_check(odd.is_empty(), "first break: every part that counts has its words %s" % [odd])
+	_check(not FirstBreak.is_line("SHIP LOST: Ranger") and not FirstBreak.is_line("LOCK LOST: too far"), "first break: other LOST lines keep their place")
+
+
 func _check(ok: bool, what: String) -> void:
 	if not ok:
 		fails.append(what)
@@ -1389,7 +1660,8 @@ func _looks_guard() -> void:
 			[5, "stay %d s." % int(Defs.CAPTURE_HOLD)]]:
 		_check(ps[k[0]].contains(k[1]), "FIELD POST sheet, card %d:%s" % [k[0] + 1, k[1]])
 	var post = arena.ships[arena.spawn_design(1, FieldPost.NAME, Vector3(0, 90000, 0), 0.0, 0, FieldPost.design())]
-	var alone: float = post.max_hp[Hulk.brain(post)] * Hulk.WORKS / (Defs.REPAIR_RATE * Hulk.MEND_OTHERS)
+	post.wreck = 1.0
+	var alone: float = post.max_hp[Hulk.brain(post)] * Hulk.WORKS / (Defs.REPAIR_RATE * Hulk.MEND_OTHERS * FieldPost.mend_worth(post, Hulk.brain(post)))
 	_check(ps[5].contains("alone two minutes") and absf(alone - 120.0) < 8.0, "FIELD POST sheet: rebuilding a silent post's reactor alone takes two minutes (%d s)" % int(alone))
 	arena.ships.erase(post.ship_id)
 	post.queue_free()
@@ -1505,6 +1777,18 @@ func _run() -> void:
 	_check(not b._meshes[gone].visible, "the hole stays when the hull is opened and closed")
 	b.set_view_mine(true)
 	_check(not b._meshes[gone].visible and b._plans[gone].visible, "aboard, only the edges of the lost part show where to rebuild")
+	b.lost_at[gone] = Defs.game_time() - b.LOST_MARK - 0.1
+	b._show_plan(gone)
+	_check(not b._plans[gone].visible, "after %d s the hole speaks for itself" % int(b.LOST_MARK))
+	Clarity.informed = true
+	b._show_plan(gone)
+	_check(b._plans[gone].visible, "Tab shows again where it was")
+	Clarity.informed = false
+	ArtFx._note_blast(b, ArtFx.chain_time(b.types.size()), Vector3(4, 0, 0))
+	var blast := ArtFx.blast_of(b.ship_id)
+	_check(is_equal_approx(ArtFx.burn_secs(blast), ArtFx.chain_time(b.types.size())) and ArtFx.blast_place(blast).distance_to(b.global_position) < 0.5, "a ship that blows up can be looked at until its blast")
+	ArtFx._blasts.erase(b.ship_id)
+	_check(ArtFx.blast_of(b.ship_id).is_empty(), "and no longer")
 	b.set_view_mine(false)
 	_check(not b._plans[gone].visible, "off that ship again, the edges are gone")
 	b.set_view_mine(true)
@@ -1848,7 +2132,9 @@ func _run() -> void:
 		fair = fair and (b.hp[i] < full[i]) == open_.has(i)
 	_check(fair and not open_.is_empty() and not shut.is_empty(), "only the parts outside the shield are cut (%d cut, %d behind it)" % [open_.size(), shut.size()])
 
+	await _first_break()
 	await _pilot_scatter()
+	await _keys_own_way()
 	_lead_tie()
 
 	# --- Beam array: burns, heats, chain blows.
@@ -2032,6 +2318,8 @@ func _run() -> void:
 	await _probe_on_armour()
 	await _nobody_sits()
 	await _wreck_lesson()
+	await _pod_lesson()
+	await _lesson_cards()
 	await _no_crash()
 	await _npc_hands()
 	await _hull_number()

@@ -114,11 +114,17 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 	var apart := (seat != "helm" or ship.has_meta("bench_apart")) and target != null and _shoots_apart(ship, target, arena)
 	if target != null and not apart and not sees(ship, target, arena):   # wrecks are no contacts
 		target = null
+	if target != null and arena.team_out(target.team) and not arena._has_human(ship.ship_id):
+		target = null   # its team went out: nobody is left to fight
 	if not apart and (target == null or not target.alive or target.team == ship.team):
 		target = _target(ship, arena)
 		if seat == "helm":
 			ship.target_id = target.ship_id if target else 0
 			ship.target_module = -1
+	if target != null and seat == "helm" and ship.design.get("base", false) and not FieldPost.is_post(ship):
+		target = _share_fire(ship, target, arena)
+	if target != null and FieldPost.is_post(ship):
+		target = FieldPost.shares_fire(ship, target, arena)
 	if target == null:
 		var hunt := Cloak.bot_search(ship, seat, arena) if ship.cloak_lock != 0 and not arena._has_human(ship.ship_id) else {}
 		if not hunt.is_empty():
@@ -137,7 +143,9 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 	if (seat == "helm" or FieldPost.is_post(ship)) and not arena._has_human(ship.ship_id):   # a post has no helm: its gunners call the part
 		if (ship.design.get("base", false) or looks_again(target)) and Engine.get_physics_frames() - int(ship.get_meta("staff_look", -100000)) >= STAFF_LOOK * Engine.physics_ticks_per_second:
 			ship.set_meta("staff_look", Engine.get_physics_frames())
-			if not _open_to(ship, target, ship.target_module):
+			# The Outpost's staff take another part with every volley, so the
+			# damage spreads over the raider's hull.
+			if not _open_to(ship, target, ship.target_module) or ship.design.get("base", false):
 				ship.target_module = -1
 		if dist_to(ship, target) < Saws.SHOOT_IT and not Saws.arms(target).is_empty():
 			ship.target_module = Saws.arms(target)[0]   # with its saw gone it has nothing left up close
@@ -233,7 +241,8 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 		move.y += sin(now * 0.45 + ship.ship_id * 1.7) * 0.25
 		var mines := Mines.bot_sees(arena, ship)
 		# Steer around asteroids ahead.
-		for rk in arena.rocks_near(ship.global_position, int(ship.system)) + mines:
+		var near: Array = arena.rocks_near(ship.global_position, int(ship.system)) + mines
+		for rk in near:
 			var rel: Vector3 = ship.global_basis.inverse() * (rk[0] - ship.global_position)
 			if rel.z < 0.0 and rel.z > -60.0 and Vector2(rel.x, rel.y).length() < rk[1] + ship.radius + 4.0:
 				turn.y = -1.0 if rel.x < 0.0 else 1.0
@@ -258,7 +267,7 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 			if local.z > 0.0:
 				turn.y = 1.0 if local.x <= 0.0 else -1.0
 			move = Vector3(0.0, 0.0, -1.0 if local.z < -0.8 else -0.3)
-			for rk in arena.rocks_near(ship.global_position, int(ship.system)) + mines:
+			for rk in near:
 				var rel2: Vector3 = ship.global_basis.inverse() * (rk[0] - ship.global_position)
 				if rel2.z < 0.0 and rel2.z > -90.0 and Vector2(rel2.x, rel2.y).length() < rk[1] + ship.radius + 6.0:
 					turn.y = -1.0 if rel2.x < 0.0 else 1.0
@@ -415,13 +424,13 @@ static func _aim_part(ship: Node, seat: String, weapon: String, target: Node, ar
 ## can bear (friendly fire is full, G).
 static func _clear_shot(ship: Node, seat: String, aim: Vector3) -> bool:
 	var any := false
-	for i in ship.types.size():
+	for i in ship.parts_of("weapon"):
 		if ship.seat_of[i] != seat or ship.hp[i] <= 0.0 or not Defs.MODULES[ship.types[i]].has("weapon"):
 			continue
 		var dir: Vector3 = Gunnery.fire_dir(ship, i, aim)
 		if Gunnery.can_bear(ship, i, dir) != "":
 			continue
-		if Gunnery.friendly_fire() and Gunnery.predict_hit(ship, i, dir).ally:
+		if Gunnery.friendly_fire() and Gunnery.ally_hit(ship, i, dir):
 			return false
 		any = true
 	return any
@@ -448,7 +457,7 @@ static func _best_side(ship: Node) -> Vector3:
 	if ship.has_meta(key) and Engine.get_physics_frames() - int(ship.get_meta(key + "_f", 0)) < 120:
 		return ship.get_meta(key)
 	var score := {}
-	for i in ship.types.size():
+	for i in ship.parts_of("weapon"):
 		var md: Dictionary = Defs.MODULES[ship.types[i]]
 		if ship.hp[i] <= 0.0 or not md.has("weapon") or Defs.family(ship.types[i]) == "pd":
 			continue
@@ -483,7 +492,7 @@ static var broadside_in_reach: bool = not "--bot-no-broadside" in OS.get_cmdline
 ## dist; ZERO when nothing reaches yet.
 static func _reach_side(ship: Node, target: Node, dist: float) -> Vector3:
 	var score := {}
-	for i in ship.types.size():
+	for i in ship.parts_of("weapon"):
 		var md: Dictionary = Defs.MODULES[ship.types[i]]
 		if ship.hp[i] <= 0.0 or not md.has("weapon") or Defs.family(ship.types[i]) == "pd" or not Defs.WEAPONS.has(md.weapon):
 			continue
@@ -558,14 +567,38 @@ static func _pick_tile(target: Node, families := TILES) -> int:
 const STAFF_LOOK := 5.0
 
 
+## The Outpost's staff turn to the next raider in reach every STAFF_SHARE: all fire
+## on one ship killed one of three corvettes while the others had no scratch
+## (controls, 28 Dec).
+const STAFF_SHARE := 10.0
+
+static func _share_fire(base: Node, target: Node, arena: Node) -> Node:
+	var now := Engine.get_physics_frames()
+	if now - int(base.get_meta("staff_turn", -100000)) < STAFF_SHARE * Engine.physics_ticks_per_second:
+		return target
+	base.set_meta("staff_turn", now)
+	var near := []
+	for id in arena.ships:
+		var s = arena.ships[id]
+		if s.alive and s.team != base.team and arena.same_space(base, s) and dist_to(base, s) < Defs.WEAPONS.laser_base.range and sees(base, s, arena):
+			near.append(id)
+	if near.size() < 2:
+		return target
+	near.sort()
+	base.target_id = near[(near.find(target.ship_id) + 1) % near.size()]
+	base.target_module = -1
+	return arena.ships[base.target_id]
+
+
 ## A part the base can really hit from here: nothing of the raider stands in
 ## front of it. Staff who picked any part shot for minutes at a stern engine
 ## through the whole hull, and the raider left unhurt (1 raid in 5).
 static func _staff_part(base: Node, target: Node) -> int:
-	if not FieldPost.is_post(base) or str(target.design.get("class", "")) in Defs.WEAPONS.laser_heavy.tracks:
+	if not FieldPost.is_post(base):
 		return _open_part(base, target, Outpost.STAFF_AIM)
-	var part := _open_part(base, target, FieldPost.STAFF_AIM)
-	return part if part >= 0 else _open_part(base, target, FieldPost.STAFF_AIM_LAST)
+	if str(target.design.get("class", "")) in Defs.WEAPONS.laser_heavy.tracks:
+		return _open_part(base, target, FieldPost.STAFF_AIM_BIG)
+	return FieldPost.staff_part(base, target)
 
 
 ## A post stands still and so does who fights it: a gun on its far side stayed
@@ -639,7 +672,9 @@ static func _target(ship: Node, arena: Node):
 	var best_d := INF
 	for id in arena.ships:
 		var s = arena.ships[id]
-		if s.team != ship.team and s.alive and not s.stowed and arena.same_space(s, ship):
+		if s.team == ship.team or s.global_position.distance_squared_to(ship.global_position) >= best_d:
+			continue   # a nearer one is found already
+		if s.alive and not s.stowed and arena.same_space(s, ship):
 			# NPC haulers are fair game for pirates only; team bots leave
 			# them alone (players may still attack them).
 			if s.team == Haulers.TRADER_TEAM and ship.team != 8:
@@ -664,7 +699,7 @@ static func _target(ship: Node, arena: Node):
 
 
 static func _weapon_for(ship: Node, seat: String) -> String:
-	for i in ship.types.size():
+	for i in ship.parts_of("weapon"):
 		if ship.seat_of[i] == seat and Defs.MODULES[ship.types[i]].has("weapon"):
 			return Defs.MODULES[ship.types[i]].weapon
 	return "laser"

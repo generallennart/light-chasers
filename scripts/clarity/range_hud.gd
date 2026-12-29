@@ -90,7 +90,9 @@ func _draw() -> void:
 			var c := area.get_center()
 			var half := area.size * 0.5 - Vector2(34, 34)
 			var s := minf(half.x / maxf(absf(d2.x), 0.001), half.y / maxf(absf(d2.y), 0.001))
-			var at := c + d2 * s
+			var at := hit_spot(c, d2, s, area)
+			hit_at = Rect2(at, Vector2.ZERO).grow(HIT_R)
+			hit_frame = Engine.get_process_frames()
 			var k: float = clampf(Clarity.got_hit / 0.45, 0.0, 1.0)
 			var col := Color(Color("ff9a1f"), 0.95 * k)
 			var n := d2.orthogonal()
@@ -101,6 +103,47 @@ func _draw() -> void:
 				draw_polyline(pts, Color(col, col.a * (1.0 - j * 0.25)), 4.0)
 	_draw_jumps(mine)
 	_draw_hooks(mine)
+
+
+const HIT_R := 28.0          # the three chevrons with their edge
+var hit_at := Rect2()        # guard: where they stand
+var hit_frame := -10
+
+## The chevrons' place, the one rule for it: out towards the hit as far as the edge,
+## or as far as something to read lets them (vision, 29 Dec: they lay across the
+## target's name and across "farther"); no room on that way, so round the edge to the
+## free place nearest to its side. Never on your own ship. They point the true way everywhere.
+func hit_spot(c: Vector2, way: Vector2, edge: float, area: Rect2) -> Vector2:
+	var out := edge
+	while out > 90.0:
+		if not _taken(c + way * out):
+			return c + way * out
+		out -= 6.0
+	var half := area.size * 0.5 - Vector2(34, 34)
+	for step in range(1, 45):
+		for turn: float in [step * 0.05, step * -0.05]:   # rad: the free place nearest to its side
+			var w := way.rotated(turn)
+			var p := c + w * minf(half.x / maxf(absf(w.x), 0.001), half.y / maxf(absf(w.y), 0.001))
+			if not _taken(p):
+				return p
+	return c + way * edge
+
+
+func _taken(p: Vector2) -> bool:
+	var r := Rect2(p, Vector2.ZERO).grow(HIT_R)
+	var rows: Array = Clarity.card_windows + Clarity.all_blocks()
+	rows.append_array([Clarity.own_ship_now(), Clarity.incoming_now, Clarity.top_plate])
+	var vb: Control = controller._volley_bar
+	if vb != null and vb.is_visible_in_tree() and vb.shows:
+		rows.append(vb.get_global_rect())
+	var ph: Control = controller._pilot_hud
+	if ph != null and ph.is_visible_in_tree():
+		rows.append_array(ph.small_rows)
+		if Engine.get_process_frames() - ph.way_out_frame <= 2:
+			rows.append(ph.way_out_rect)
+	if Clarity.travel_row_on():
+		rows.append(Clarity.travel_row_rect)
+	return Clarity.under_hud(r) or rows.any(func(b: Rect2) -> bool: return b.has_area() and b.intersects(r))
 
 
 ## Jump charge cue (G 21:37: FTL-style disengage that is "easily stopped").
@@ -166,7 +209,7 @@ func _draw_jumps(mine: Node) -> void:
 			continue
 		Clarity.add_mark(box)
 		draw_rect(box, Color(0, 0, 0, 0.6))
-		draw_string(f, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, col)
+		draw_string(f, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Clarity.ink(col))
 
 
 ## Hook bites (weapons, branch hooks): the tile the harpoon holds is the one
@@ -226,7 +269,7 @@ func _draw_hooks(mine: Node) -> void:
 			continue
 		Clarity.add_mark(box)
 		draw_rect(box, Color(0, 0, 0, 0.55))
-		draw_string(f, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, col)
+		draw_string(f, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Clarity.ink(col))
 
 
 var held_at := Rect2()       # guard: where the words stand, no area = the chip says it
@@ -271,6 +314,6 @@ func _held_words(f: Font, text: String, p: Vector2, r: float, sz: Vector2, col: 
 		draw_line(from, end, col, 1.5)
 		draw_rect(box, Color(0, 0, 0, 0.75))
 		draw_rect(box, col, false, 1.5)
-		draw_string(f, at + Vector2(4, 14), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, col)
+		draw_string(f, at + Vector2(4, 14), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Clarity.ink(col))
 		return
 	_held_off = Vector2.INF

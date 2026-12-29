@@ -295,7 +295,10 @@ func _init() -> void:
 						if float(pl[1]) < maxf(prom, Gen.giant_zone(s)) + 2000.0:
 							print("FAIL seed %d %s %s at %d m inside the giant's loops or zone (%d m)" % [seed, s.type, pl[0], int(pl[1]), int(maxf(prom, Gen.giant_zone(s)))]); fails += 1
 						continue
-					if float(pl[1]) < inner * (LandingSites.TIGHT if pl[0] == "home moon" else 1.0) - 1.0 or float(pl[1]) < prom + 2000.0 or loop_angle > 0.5:
+					# (A wide binary's Exchange stands in the street between its two
+					# discs, vision 28 Dec: there only the loops and the look count.)
+					var least := inner * (LandingSites.TIGHT if pl[0] == "home moon" else 1.0) - 1.0 if not (s.has("twin") and pl[0] == "Exchange") else 0.0
+					if float(pl[1]) < least or float(pl[1]) < prom + 2000.0 or loop_angle > 0.5:
 						print("FAIL seed %d %s %s at %d m (inner orbit %d, prominence reach %d, loop %.2f rad)" % [seed, s.type, pl[0], int(pl[1]), int(inner), int(prom), loop_angle]); fails += 1
 				if not big_body and inner < float(st.r) * Space.INNER_ORBIT + float(st.binary) - 1.0:
 					print("FAIL seed %d %s inner orbit capped at %.1f star radii" % [seed, s.type, inner / float(st.r)]); fails += 1

@@ -117,6 +117,30 @@ func _mend_drone() -> void:
 				d.set_module_hp.rpc(i, d.max_hp[i])
 
 
+func _part_marked() -> bool:
+	var s := my_ship()
+	var d := ship_of("drone")
+	return s != null and d != null and s.target_id == d.ship_id and s.target_module >= 0
+
+
+func _mark_one() -> void:
+	if Clarity.gun_pov:
+		await tap(KEY_Z)
+	var split: Control = ctl()._split
+	await until(func(): return not Clarity.gun_pov and split.cursor_aims("gun1"), 5.0)
+	for _k in 4:
+		await until(func():
+			var at = split._project(1, _drone_at())
+			if at != null:
+				get_viewport().warp_mouse(at)
+			return split.hover_ship == ship_of("drone"), 5.0)
+		free_button(MOUSE_BUTTON_RIGHT, true)
+		await wait(0.2)
+		free_button(MOUSE_BUTTON_RIGHT, false)
+		if await until(_part_marked, 2.0):
+			return
+
+
 ## Now it may break. Until here it could not: your pilot shoots what you lock,
 ## and had it dead in 8 s while you were still reading about the views.
 func _drone_breaks() -> void:
@@ -288,6 +312,11 @@ func _steps_all() -> Array:
 				await wait(0.6),
 			"check": func(): return tut._t_step > 5.0,
 			"solve": func(): await until(func(): return tut._t_step > 5.0, 10.0)},
+		{"id": "mark", "text": "In the target window {RIGHT CLICK} marks a part. Your shots then go there, else to the middle. **Mark one**.",
+			"enter": func(): my_ship().target_module = -1,
+			"check": _part_marked,
+			"hint": "{Z} opens the target window.",
+			"solve": _mark_one, "limit": 40.0},
 		{"id": "kill", "enter": _drone_breaks, "sheet_out": [{"box": [470, 270, 810, 460], "ring": [640, 366, 44]}], "sheet": 0.3,
 			"sheet_pre": func(): await until(func(): return _health("drone") < 0.55 or _dead("drone"), 30.0), "sheet_focus": func(): return [[_lead_point(), 22.0], [_drone_at(), -40.0]], "text": "Lead it and break the drone.",
 			"check": func(): return _dead("drone"),

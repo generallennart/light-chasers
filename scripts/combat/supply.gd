@@ -50,7 +50,17 @@ const PILOT_VOLLEY_COST := 1.0
 const SCALE := 16.0
 
 
+static var _kind_of := {}
+
 static func kind(type: String) -> String:
+	var k = _kind_of.get(type)
+	if k == null:
+		k = _kind(type)
+		_kind_of[type] = k
+	return k
+
+
+static func _kind(type: String) -> String:
 	var def: Dictionary = Defs.MODULES.get(type, {})
 	if def.has("battery") and not def.has("power_out"):
 		return "energy"
@@ -133,8 +143,8 @@ static func source_of(s: Node, i: int) -> int:
 ## The working command part with a battery the pilot sits at (best first).
 static func cockpit_of(s: Node) -> int:
 	for b in ["command", "bridge", "helm"]:
-		for i in s.types.size():
-			if s.types[i] == b and s.hp[i] > 0.0 and s.store_max.size() > i and s.store_max[i] > 0.0:
+		for i in s.parts_of("=" + b):
+			if s.hp[i] > 0.0 and s.store_max.size() > i and s.store_max[i] > 0.0:
 				return i
 	return -1
 
@@ -361,9 +371,9 @@ static func step(s: Node, delta: float, arena: Node) -> void:
 	# Reactors produce.
 	var make := 0.0
 	var hold := 0.0
-	for i in s.types.size():
+	for i in s.parts_of("power"):
 		var d: Dictionary = Defs.MODULES[s.types[i]]
-		if s.hp[i] > 0.0 and d.has("power_out"):
+		if s.hp[i] > 0.0:
 			make += float(d.power_out)
 			hold += float(d.get("power_store", REACTOR_STORE))
 	s.reactor_store = minf(hold, s.reactor_store + make * delta)
@@ -371,16 +381,16 @@ static func step(s: Node, delta: float, arena: Node) -> void:
 		_bot_haul(s, delta)
 	_clone_drain(s, delta, arena)
 	_helm_drain(s, delta)
+	if bot:
+		return   # nothing feeds itself on a ship without people
 	var has_storage := false
-	for i in s.types.size():
-		if Defs.family(s.types[i]) == "cargo" and s.hp[i] > 0.0:
+	for i in s.parts_of("cargo"):
+		if s.hp[i] > 0.0:
 			has_storage = true
 			break
 	for i in s.types.size():
 		var cap: float = s.store_max[i]
 		if cap <= 0.0 or s.hp[i] <= 0.0 or s.store[i] >= cap:
-			continue
-		if bot:
 			continue
 		if kind(s.types[i]) == "energy":
 			var r: int = s.feed_of[i]
@@ -495,10 +505,14 @@ static func _bot_haul(s: Node, delta: float) -> void:
 
 ## The ship's storage (economy thread's Storage.current: one kind per square,
 ## always present). Until that branch lands, storage holds endless rounds.
+static var _storage_script: Script = null
+
 static func storage() -> Object:
-	if not ResourceLoader.exists("res://scripts/economy/storage.gd"):
-		return null
-	return load("res://scripts/economy/storage.gd").get("current")
+	if _storage_script == null:
+		if not ResourceLoader.exists("res://scripts/economy/storage.gd"):
+			return null
+		_storage_script = load("res://scripts/economy/storage.gd")
+	return _storage_script.get("current")
 
 
 static func _storage_has(s: Node, c: int, k: String, arena: Node) -> bool:

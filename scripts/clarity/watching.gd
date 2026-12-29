@@ -250,7 +250,7 @@ func _draw() -> void:
 	TeamSign.before(self, at, fs, _team)
 	at.x += TeamSign.ROOM
 	draw_string(font, at, a, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE)
-	draw_string(font, at + Vector2(wa, 0), b, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Clarity.glow(_team))
+	draw_string(font, at + Vector2(wa, 0), b, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Clarity.ink(Clarity.glow(_team)))
 	draw_string(font, at + Vector2(wa + wb, 0), _name + c, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE)
 	Clarity.add_block(plate)
 	if around().size() > 1 and not Clarity.map_open:

@@ -128,8 +128,13 @@ func _studs(m: String, at: Array[Transform3D], longest: float) -> MultiMeshInsta
 	return studs
 
 
+## What changed of the host's snapshot (Economy.view_part).
+@rpc("authority", "call_remote", "reliable")
+func receive_part(part: Dictionary) -> void:
+	receive(snap.merged(part, true))
+
+
 ## Snapshot from the host (Economy._snapshot).
-@rpc("authority", "call_local", "unreliable_ordered")
 func receive(data: Dictionary) -> void:
 	snap = data
 	if not multiplayer.is_server():
@@ -187,20 +192,27 @@ func _process(_delta: float) -> void:
 
 # --- Mining beams ---------------------------------------------------------------
 
+## The beam itself, 1 m long along its Y axis; "color" on its material is the light's.
+static func beam_look() -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 1.0   # mining_beam.gdshader gives it its width
+	cm.bottom_radius = 1.0
+	cm.height = 1.0
+	cm.radial_segments = 8
+	cm.cap_top = false
+	cm.cap_bottom = false
+	mi.mesh = cm
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://assets/shaders/mining_beam.gdshader")
+	mi.material_override = mat
+	return mi
+
+
 func _draw_beams() -> void:
 	var list: Array = snap.get("beams", [])
 	while _beam_nodes.size() < list.size():
-		var mi := MeshInstance3D.new()
-		var cm := CylinderMesh.new()
-		cm.top_radius = 0.3
-		cm.bottom_radius = 0.3
-		cm.height = 1.0
-		cm.radial_segments = 6
-		mi.mesh = cm
-		var mat := StandardMaterial3D.new()
-		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		mi.material_override = mat
+		var mi := beam_look()
 		# Sparks and grit where the beam bites (world space, so they hang
 		# in place as the rock turns).
 		var fx := CPUParticles3D.new()
@@ -272,8 +284,8 @@ func _beam_one(k: int, mi: MeshInstance3D, list: Array) -> void:
 		return
 	mi.visible = true
 	# Steady, muted, a slow shimmer only: fast flashes mean danger.
-	var mat: StandardMaterial3D = mi.material_override
-	mat.albedo_color = Color(col.lightened(0.35), 0.45 + 0.1 * sin(Time.get_ticks_msec() / 400.0 + k))
+	var mat: ShaderMaterial = mi.material_override
+	mat.set_shader_parameter("color", Color(col.lightened(0.35), 0.45 + 0.1 * sin(Time.get_ticks_msec() / 400.0 + k)))
 	mi.global_position = (from + to) * 0.5
 	var up := (to - from).normalized()
 	var side := up.cross(Vector3.UP if absf(up.y) < 0.95 else Vector3.RIGHT).normalized()
@@ -294,6 +306,7 @@ func wreck_added(id: int, pos: Vector3, radius: float, cells: Array, basis: Basi
 	add_child(root)
 	root.global_position = pos
 	root.global_basis = basis
+	root.set_meta("radius", radius)   # HandCut looks for it under the crosshair
 	# Broken ship parts, not crates (vision): real part models, half of them
 	# the charred, bitten wreck stub and half a scorched grey body (its paint
 	# burnt off), plus a torn plate or spar here and there. Silhouettes say
@@ -448,6 +461,19 @@ func adopt_wreck(id: int, node: Node3D) -> void:
 func wreck_value(id: int) -> float:
 	var w = snap.get("wrecks", {}).get(id)
 	return w[2] if w else 0.0
+
+
+var answers: Array[bool] = []   # guard: what this PC was answered
+
+
+## A press of yours was carried out, or refused.
+@rpc("authority", "call_local", "reliable")
+func pressed(done: bool) -> void:
+	answers.append(done)
+	if done:
+		Sfx.ui("deal_done", Sfx.level("deal_done") + 4.0)   # ui() takes 4 off
+	else:
+		Sfx.refused()
 
 
 @rpc("authority", "call_local", "reliable")

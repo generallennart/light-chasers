@@ -61,7 +61,7 @@ var last_fight: Dictionary = {} # "a|b" (a < b) -> Defs.game_time() of the last 
 var last_seen: Dictionary = {}  # "by>on" -> clock of the buyer's last contact with any ship of on
 var open_secs: Dictionary = {"A": 0.0, "B": 0.0, "C": 0.0}   # soak: seconds a pair was open, by rule
 var bought: Array = []          # soak: [minute, by, on, rule, stage]
-var leads: Dictionary = {}      # bot team -> {"areas": [...], "until"}
+var leads: Dictionary = {}      # bot team -> {"on": whom it looks for, "areas": [...], "until"}
 var near: Dictionary = {}       # bot team -> {"on", "sys", "c"}: where its last survey of on found them
 var _rich_at: Dictionary = {}   # bot team -> clock since when it can pay for the exact survey
 var evade: Dictionary = {}      # ship id -> {"dest", "sys", "until"}
@@ -73,8 +73,12 @@ var _rng := RandomNumberGenerator.new()
 func _ready() -> void:
 	_rng.seed = 7741
 	if "--map-hash" in OS.get_cmdline_user_args() and not multiplayer.is_server():   # tools/galaxy_lan.sh: what a friend's shipyard shows
-		while arena.economy == null or arena.economy.view.snap.is_empty():
+		while arena.economy == null or not arena.economy.view.snap.has_all(["ships", "merchants"]):
 			await get_tree().process_frame
+		for id in arena.ships:   # ... and how long a full ship's jump takes there
+			if arena.economy.view.snap["ships"].get(id, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0])[9] > 0:
+				print("[survey] jump %d s" % roundi(ShipSystems.emergency_secs(arena.ships[id], arena)))
+				break
 		print("[survey] purse %s" % Items.num(scrip(0)))
 
 
@@ -326,7 +330,7 @@ func step(delta: float) -> void:
 		if now >= float(evade[id].until):
 			evade.erase(id)
 	for t in leads.keys():
-		if now >= float(leads[t].until) or leads[t].areas.is_empty():
+		if now >= float(leads[t].until) or leads[t].areas.is_empty() or rules.out.has(int(leads[t].on)):
 			leads.erase(t)
 	_bots_buy()
 
@@ -391,7 +395,7 @@ func _land(c: Dictionary) -> void:
 	_tell_team(by, "%s FOUND" % onn, "%d %s on your maps" % [areas.size(), ("place" if st >= 3 else "area") + ("" if areas.size() == 1 else "s")])
 	print("[survey] LANDED T%d->T%d stage %d: %d areas, r %.0f m" % [by, on, st, areas.size(), biggest])
 	if TeamBot._is_bot_team(arena, by):
-		leads[by] = {"areas": _sweep(areas), "until": rules.clock + knob("survey_bot_lead", BOT_LEAD)}
+		leads[by] = {"on": on, "areas": _sweep(areas), "until": rules.clock + knob("survey_bot_lead", BOT_LEAD)}
 		_rich_at.erase(by)
 		if not areas.is_empty():
 			var a0: Dictionary = areas[0]
@@ -530,7 +534,7 @@ func _follow(res: Dictionary) -> void:
 	var spots := []
 	for e in res.exact:
 		spots.append({"sys": int(e[2]), "c": galaxy.local_of(e[1]), "r": 0.0, "core": false, "n": 1})
-	leads[by] = {"areas": spots, "until": float(res.until) + knob("survey_bot_lead", BOT_LEAD)}
+	leads[by] = {"on": int(res.on), "areas": spots, "until": float(res.until) + knob("survey_bot_lead", BOT_LEAD)}
 	near[by] = {"on": int(res.on), "sys": spots[0].sys, "c": spots[0].c}
 
 

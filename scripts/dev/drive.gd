@@ -14,6 +14,7 @@ extends Node
 ##   core TEAM me|mate|foe (that ship carries this team's Core now)
 ##   beside TEAM METRES [me|mate|foe] (that ship beside this team's Outpost)
 ##   turn YAW PITCH (your ship stands so, in degrees)
+##   rock METRES [UP] (your ship so far off the skin of the nearest big rock with ore, nose to it, the rock UP metres over the nose)
 ##   breaks TEAM SECONDS (what is left of the countdown of its Core)
 ##   shoot NAME (a still into DIR/NAME.png)
 ##   wound SHARE (your ship keeps that share of every part)
@@ -283,6 +284,20 @@ func _do(line: String) -> void:
 				get_tree().root.push_input(e)
 				await get_tree().process_frame
 			await _mouse(mid, MOUSE_BUTTON_LEFT, false)
+		"rock":   # rock METRES [UP]: the nearest rock with ore lies so far ahead, UP metres over the nose
+			var ar := _arena()
+			var s := _who(ar, "me")
+			var ec = ar.economy
+			var near := -1
+			for i in ec.rock_info.size():
+				if ec.rock_info[i].amount > 1.0 and ar.rocks[i][1] >= 10.0 and ec.asteroids.minable(i) and ec.same_sys(ec.rock_sys(i), ec.sys_of(s)) and (near < 0
+						or ar.rocks[i][0].distance_to(s.global_position) < ar.rocks[near][0].distance_to(s.global_position)):
+					near = i
+			if near >= 0:
+				s.global_basis = Basis.IDENTITY
+				s.global_position = ar.rocks[near][0] + Vector3(0, -(n.call(2) if w.size() > 2 else 0.0), ar.rocks[near][1] + s.radius + n.call(1))
+				s.velocity = Vector3.ZERO
+				print("[drive] rock %d, radius %.0f" % [near, ar.rocks[near][1]])
 		"turn":   # turn YAW PITCH: my ship stands so, in degrees
 			var s := _who(_arena(), "me")
 			s.global_basis = Basis.from_euler(Vector3(deg_to_rad(n.call(2)), deg_to_rad(n.call(1)), 0.0))
@@ -312,6 +327,90 @@ func _do(line: String) -> void:
 					s.damage_module(i, 9999.0, 0.0, a)
 					s.damage_module(i, 9999.0, 0.0, a)
 				print("[drive] ", w, " part ", i, " at ", s.cells[i])
+		"four":   # four METRES [live]: a ship of every team in front of me, side by side, held still; live = they fight
+			var a := _arena()
+			var s := _who(a, "me")
+			var cam: Camera3D = a.controller._split._cams[0] if a.controller._split_on() else get_viewport().get_camera_3d()
+			var where := func(t: int) -> Vector3:
+				return cam.project_position(Vector2([430, 500, 960, 760][t], [330, 230, 380, 170][t]), n.call(1) - 40.0 * int(t == 1))
+			var them: Array[Node] = []
+			for t in 4:
+				var id: int = a.spawn_ship_at(t, "Ranger", DesignLib.get_design("Ranger"), where.call(t), 0.0, int(s.system))
+				var q: Node = a.ships[id]
+				if "live" in w:
+					continue
+				q.set_meta("bots_gone", true)
+				a.crew[900 + id] = {"team": t, "ship": id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0}
+				for i in q.types.size() if t == s.team else 0:   # a friend has a name when it is nearly lost
+					if Defs.family(q.types[i]) == "reactor":
+						q.hp[i] = q.max_hp[i] * 0.1
+				them.append(q)
+			for _k in 0 if "live" in w else 40:   # they stay there for the next still
+				for t in 4:
+					them[t].global_position = where.call(t)
+					them[t].velocity = Vector3.ZERO
+				await get_tree().process_frame
+		"aboard":   # aboard DESIGN FAMILY: I stand in that room of the nearest enemy ship of that design, as after a landing
+			var a := _arena()
+			var mine := _who(a, "me")
+			var foes: Array = a.ships.values().filter(func(o: Node) -> bool: return o.alive and o.team != a.crew[1].team and o.design.name == w[1] and o.system == mine.system)
+			foes.sort_custom(func(x, y): return x.global_position.distance_to(mine.global_position) < y.global_position.distance_to(mine.global_position))
+			if not foes.is_empty():
+				var o: Node = foes[0]
+				var i: int = (range(o.types.size()).filter(func(k): return Defs.family(o.types[k]) == w[2]) + [0])[0]
+				a._put_on_foot(1, o.ship_id, ShipInterior.tile_center(ShipInterior.nearest_walkable(o, o.cells[i])))
+				a._sync_crew.rpc(a.crew)
+				print("[drive] aboard %s, %d m off" % [o.display_name(), o.global_position.distance_to(mine.global_position)])
+		"pods":   # pods N: a Wasp of team 1 before my ship, my shield down, N of its crew on the way to me
+			var a := _arena()
+			var s := _who(a, "me")
+			for i in s.types.size():
+				if Defs.family(s.types[i]) == "shield":
+					s.damage_module(i, s.hp[i], 0.0, a)
+			var wid: int = a.spawn_ship_at(1, "Wasp", DesignLib.get_design("Wasp"), s.global_position - s.global_basis.z * 150.0, 0.0, int(s.system))
+			var foe: Node = a.ships[wid]
+			var bays := range(foe.types.size()).filter(func(i): return foe.types[i] == "pod")
+			for k in int(n.call(1)):
+				var id := BotBoard.make(a, foe, ["gun1", "helm"][k % 2])
+				a.bot_minds[id]["on"] = s.ship_id
+				a._launch(id, a.crew[id], foe, bays[k % bays.size()], (s.global_position - foe.global_position).normalized())
+				await _wait(1.0)
+		"rock":   # rock DESIGN METRES: I fly that ship, its nose to the nearest full rock of this system
+			var a := _arena()
+			var s := _who(a, "me")
+			var best := -1
+			for k in a.rocks.size():
+				if a.economy.rock_sys(k) == int(s.system) and a.economy.rock_info[k].amount > 50.0 and (best < 0 or a.rocks[k][0].distance_to(s.global_position) < a.rocks[best][0].distance_to(s.global_position)):
+					best = k
+			if best < 0:
+				print("[drive] no rock here")
+				return
+			var at: Vector3 = a.rocks[best][0]
+			var id: int = a.spawn_ship_at(s.team, w[1], DesignLib.get_design(w[1]), at + Vector3(0, 0, float(a.rocks[best][1]) + n.call(2)), 0.0, int(s.system))
+			a._put_in_seat(1, id, "helm")
+			a._sync_crew.rpc(a.crew)
+			await _wait(0.5)
+			a.ships[id].global_transform = Transform3D(Basis.IDENTITY, at + Vector3(0, 0, float(a.rocks[best][1]) + n.call(2)))
+			a.ships[id].velocity = Vector3.ZERO
+			print("[drive] in a ", w[1], " at rock ", best)
+		"foe_at":   # foe_at X Y METRES: the nearest enemy stands there in the picture (1280 x 720)
+			var a := _arena()
+			var s := _who(a, "me")
+			var foes: Array = a.ships.values().filter(func(q): return q.alive and q.team != s.team and q.system == s.system and not q.design.get("base", false))
+			if foes.is_empty():
+				print("[drive] no enemy here")
+				return
+			foes.sort_custom(func(q, o): return q.global_position.distance_to(s.global_position) < o.global_position.distance_to(s.global_position))
+			for _k in 20:   # it stays there for the next still
+				foes[0].global_position = get_viewport().get_camera_3d().project_position(Vector2(n.call(1), n.call(2)), n.call(3))
+				foes[0].velocity = Vector3.ZERO
+				await get_tree().process_frame
+		"hit_home":   # a foe hits our Outpost
+			ShipSystems.mark_foe_hit(_arena().match_rules.home_base(0), 1)
+		"news":   # news WORDS: said at the top, as the game says it
+			_arena().controller._show_notice(line.substr(5))
+			await _wait(0.3)
+			print("[drive] news at ", Clarity.notice_rect, ", aim ring ", Clarity.stick_ring, ", sights ", Clarity.sights())
 		"breach", "fire":   # breach/fire FAMILY [n]: a hole or a fire beside that part of my ship
 			var s := _who(_arena(), "me")
 			var these := range(s.types.size()).filter(func(i): return Defs.family(s.types[i]) == w[1] and s.hp[i] > 0.0)
