@@ -230,6 +230,11 @@ static func fire_dir(s: Node, i: int, aim: Vector3) -> Vector3:
 	return s.global_basis * gun_dir(s, i)
 
 
+## Is gun i the pilot's and aimed with the ship's nose?
+static func by_nose(s: Node, i: int) -> bool:
+	return s.seat_of[i] == "helm" and gun_dir(s, i) == DIRS.front
+
+
 static var _on := {}     # this frame's answers
 static var _on_frame := -1
 
@@ -280,7 +285,7 @@ static func shot_dir(s: Node, i: int, dir: Vector3, keep := 0.0) -> Vector3:
 	var w := weapon_of(s, i)
 	if w.is_empty() or not w.has("speed") or arena == null:
 		return dir
-	return s._assist(dir, s.global_transform * s.cell_pos(i), w, (Defs.HELM_AIM_ASSIST if s.seat_of[i] == "helm" else Defs.AIM_ASSIST) - keep, arena, "", s.person_aims(s.seat_of[i], arena))
+	return s._assist(dir, s.global_transform * s.cell_pos(i), w, (Defs.HELM_AIM_ASSIST if s.seat_of[i] == "helm" else Defs.AIM_ASSIST) - keep, arena, "", s.person_aims(s.seat_of[i], arena), by_nose(s, i))
 
 
 ## All of it for one gun at its seat's aim: it stands, reaches t, bears and is on it.

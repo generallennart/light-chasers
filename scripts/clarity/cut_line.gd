@@ -31,7 +31,7 @@ func plan(g: int) -> Dictionary:
 	var ship = arena.ships.get(controller.my().get("ship", 0))
 	var seat: String = controller.my().get("seat", "")
 	var d: Vector3 = Gunnery.fire_dir(ship, g, -ship.global_basis.z if seat == "helm" else controller._aim_dir(ship))
-	d = ship._assist(d, ship.global_transform * ship.cell_pos(g), Defs.WEAPONS.halberd, Defs.HELM_AIM_ASSIST if seat == "helm" else Defs.AIM_ASSIST, arena, "", true)
+	d = ship._assist(d, ship.global_transform * ship.cell_pos(g), Defs.WEAPONS.halberd, Defs.HELM_AIM_ASSIST if seat == "helm" else Defs.AIM_ASSIST, arena, "", true, Gunnery.by_nose(ship, g))
 	var p := ShipSystems.halberd_plan(ship, g, d, arena)
 	p["bears"] = Gunnery.can_bear(ship, g, d) == ""
 	_plans[g] = [now, p]

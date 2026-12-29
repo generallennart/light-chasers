@@ -789,7 +789,7 @@ static func _step_wind(s: Node, delta: float, arena: Node) -> void:
 		var seat := ControlLinks.gun_seat(s, i, s.control_guns)
 		var w: Dictionary = Defs.WEAPONS.halberd
 		var dir: Vector3 = Gunnery.fire_dir(s, i, s._aim_for(seat).normalized())
-		dir = s._assist(dir, s.global_transform * s.cell_pos(i), w, Defs.HELM_AIM_ASSIST if seat == "helm" else Defs.AIM_ASSIST, arena, "", s.person_aims(seat, arena))
+		dir = s._assist(dir, s.global_transform * s.cell_pos(i), w, Defs.HELM_AIM_ASSIST if seat == "helm" else Defs.AIM_ASSIST, arena, "", s.person_aims(seat, arena), Gunnery.by_nose(s, i))
 		if not s.alive or s.hp[i] <= 0.0 or not s.is_online(i) or not s.has_power() or disabled(s, i) or stunned(s, seat) or Gunnery.can_bear(s, i, dir) != "":
 			s._wind_t.erase(i)
 			continue
