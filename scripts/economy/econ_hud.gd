@@ -88,7 +88,7 @@ func _yard_hint_once() -> void:
 	var own := DesignLib.names().filter(func(n): return not DesignLib.is_preset(n))
 	if own.is_empty():
 		return
-	econ().arena.notify_peer(multiplayer.get_unique_id(), "Your saved ships print at the shipyard: Y (also in F1).")
+	econ().arena.notify_peer(multiplayer.get_unique_id(), TopPlates.YARD_TIP)
 	FirstTime.mark("yard_saved")
 
 

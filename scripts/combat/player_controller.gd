@@ -934,6 +934,9 @@ func unsay_shells() -> void:
 
 
 func _show_notice(text: String) -> void:
+	if text == TopPlates.YARD_TIP and tips_shut():
+		_yard_tip = true   # said when the screen is free again
+		return
 	said.emit(text)
 	if _notice == null:
 		return
@@ -1016,6 +1019,36 @@ func _step_arrival() -> void:
 	arrival.step(_plate_t, s.ship_id, sys, str(g.system(sys).name), g.type_name(sys, s.team), Clarity.fight_now or plates.hush or plates.busy)
 	Clarity.since_arrival = _plate_t - arrival.at   # this frame: else all names flash once
 
+## A question, a page or the builder has the screen, or the yard works on my ship:
+## no tip of the first match now (vision, 29 Dec: it ran across the builder's bar).
+func tips_shut() -> bool:
+	return designing or Clarity.dialog_open() or Clarity.map_open or _in_yard()
+
+
+func _in_yard() -> bool:
+	var s = arena.ships.get(int(_my().get("ship", 0)) if int(_my().get("ship", 0)) != 0 else int(_my().get("walk", 0)))
+	return s != null and RefitYard.in_yard(s)
+
+
+var _yard_tip := false   # it waits
+
+func _step_tips() -> void:
+	if not tips_shut():
+		if _yard_tip and notice_idle() and plates.now.is_empty() and plates.waiting.is_empty() and not Clarity.fight_now:
+			_yard_tip = false
+			_show_notice(TopPlates.YARD_TIP)
+		return
+	for e: Dictionary in [plates.now] + plates.waiting:
+		var text := str(e.get("text", ""))
+		if TopPlates.is_tip(text):   # the goal comes again by itself (_step_goal)
+			_yard_tip = _yard_tip or text == TopPlates.YARD_TIP
+			if plates.drop(text):
+				_notice.text = ""
+				_notice.modulate.a = 0.0
+	if designing or _in_yard():
+		_yard_tip = false   # they are there: nothing to tell any more
+
+
 ## How a match is won, said once at its start (vision, 24 Dec: nothing on the
 ## screen said it). It waits for cover, news, map and danger; cut off early it
 ## comes again until it has been read.
@@ -1038,7 +1071,7 @@ func _step_goal() -> void:
 	var rules = arena.match_rules
 	if _plate_t < 2.0 or LoadingScreen.active != null or in_lesson() or rules == null or not Objectives.told(rules, int(_my().get("team", -1))):
 		return
-	if Clarity.fight_now or Clarity.map_open or Clarity.dialog_open() or plates.hush or plates.busy or plates.alarm or not plates.now.is_empty() or not plates.waiting.is_empty() or not notice_idle():
+	if Clarity.fight_now or tips_shut() or plates.hush or plates.busy or plates.alarm or not plates.now.is_empty() or not plates.waiting.is_empty() or not notice_idle():
 		return
 	_show_notice(Objectives.WIN)
 	if plates.now.get("text", "") == Objectives.WIN:
@@ -2752,6 +2785,7 @@ func _process(delta: float) -> void:
 			or _dead_hold and float(_my().get("dead", 0.0)) > 0.0   # my ship went down in it: no names over its end (film, 29 Dec)
 	Clarity.names_wait = Clarity.fight_seen or not in_lesson() and (Clarity.docked_now or str(_my().get("seat", "")) not in ["", "helm"])
 	_step_arrival()
+	_step_tips()
 	_step_goal()
 	_step_alone()
 	_step_notice(delta)
