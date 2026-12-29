@@ -117,6 +117,11 @@ TOGETHER += [("closing", b) for b in ("alert_end", "alert_breach", "alert_fire",
 CUES += ["closing"]
 TOGETHER += [("drone_roll_loop", b) for b in ("repair_loop", "extinguish_loop", "door_pry_loop", "grinder_loop", "saw_cut_loop", "hatch_force_loop", "fire_loop", "breach_loop", "mate_step", "drone_turn")]
 CUES += ["drone_roll_loop"]
+TOGETHER += [("vault_shut", b) for b in ("base_blow", "hit_hull", "hit_heavy", "part_destroyed", "explosion_small", "explosion_large", "pod_land", "spike_hit", "dock_in", "dock_out", "core_set", "core_grab", "core_taken_good", "core_taken_bad", "door_bolt", "door_broken", "cannon_fire_m", "cannon_fire_l", "wreck_down", "ship_bell", "break_cannon", "break_laser")]
+CUES += ["vault_shut"]
+# A player's step beside you (a crewmate's is the same boots, softer: no pair).
+TOGETHER += [("player_step", b) for b in ("ui_volley_ready", "mine_tick", "charge_tick", "door_bolt", "hand_shot", "hand_hit", "seat_knock", "drone_turn", "drone_roll_loop", "step_in", "step_out", "sp_star_begins", "ui_lock")]
+CUES += ["player_step"]
 # A crewmate's request is no refused press, no enemies closing, no knock for your station and no alarm.
 TOGETHER += [("crew_call", b) for b in ("build_invalid", "closing", "seat_knock", "alert_end", "alert_breach", "alert_fire", "alert_reactor", "low_energy", "low_air", "alarm_hit_on_you", "ping", "sonar_ping", "ui_lock", "ui_volley_ready", "man_station", "dry_click", "mine_tick", "beam_tick", "door_bolt", "hand_shot")]
 CUES += ["crew_call"]

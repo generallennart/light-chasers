@@ -264,6 +264,8 @@ var zone_names := {}       # zone -> its plate in a duel (_draw_zone_names)
 var _strange_line := "" # in the zone a strange warhead left (StrangeZone)
 var _near_line := ""   # a radiation cloud close by while the plate says STAR GLARE
 var _string_line := "" # beside a cosmic string: whether it carries you
+var _seed_last := false   # its last minute, and your ship has no shield
+var _seed_line := ""   # this system turns to strange matter: how long until its wind blows
 var _burn_line := ""   # inside a feeding hole's burning disc: its line
 ## Inside a Wolf-Rayet shell's wind right now (Phenomena.in_shell_wind, the
 ## host's own check): chevrons beside your ship show which way it shoves you.
@@ -328,6 +330,8 @@ func _fog() -> void:
 	# line above is about sight, from the camera).
 	_region = ""
 	_string_line = ""
+	_seed_line = ""
+	_seed_last = false
 	_burn_line = ""
 	_whole_line = ""
 	_near_line = ""
@@ -342,15 +346,17 @@ func _fog() -> void:
 		elif Phenomena.giant_rad_at(bs, ms.global_position - bs.get("offset", Vector3.ZERO)) >= 0.0:
 			_burn_line = PhenomenaArt.RAD_ZONE_LINE   # the blue giant's zone (same slot: one line per place)
 		elif GalaxyGen.strange_wind(bs) > 0.0 and Phenomena.in_strange_wind(bs, ms.global_position - bs.get("offset", Vector3.ZERO)):
-			_burn_line = PhenomenaArt.STRANGE_WIND_LINE
+			_burn_line = StrangeWarn.wind_line(g.phenomena, ms)
 		elif g.phenomena.star_turned(bs):   # by a seed: its wind is everywhere
-			_burn_line = PhenomenaArt.STRANGE_WIND_LINE
+			_burn_line = StrangeWarn.wind_line(g.phenomena, ms)
 		elif g.phenomena.in_radiation_belt(bs, ms.global_position - bs.get("offset", Vector3.ZERO)):
 			_burn_line = rad_belt_line(ms)
 		elif Phenomena.in_charged_belt(bs, ms.global_position - bs.get("offset", Vector3.ZERO)):
 			_burn_line = charged_line(ms)
 		elif not MagField.of(bs).is_empty():
 			_burn_line = MagField.line(bs, ms.global_position - bs.get("offset", Vector3.ZERO), ms.velocity)
+		_seed_line = StrangeWarn.you(g.phenomena, int(bs.id), ms)
+		_seed_last = StrangeWarn.last(g.phenomena, int(bs.id), ms)
 		_string_line = tow_line(g, ms)
 		if _string_line == "":
 			_string_line = string_line(g, ms, bs)
@@ -1120,6 +1126,8 @@ func _harm_now() -> Array:
 		out.append(REGION_LINES[_region])
 	if _burn_line != "":
 		out.append(_burn_line)
+	if _seed_last:
+		out.append(_seed_line)
 	if _in_storm:
 		out.append("METEOR FIELD · rocks hit you, shields and point defence stop them")
 	if _edge_plane != 0:
@@ -1175,6 +1183,8 @@ func _draw_fog() -> void:
 		lines.push_front(WreckWarn.line())
 	if _burn_line != "":
 		lines.append(_burn_line)
+	if _seed_line != "" and not StrangeWarn.large:   # the large plate says it
+		lines.append(_seed_line)
 	if _whole_line != "":
 		lines.append(_whole_line)
 	if _near_line != "":
@@ -1270,7 +1280,7 @@ func _line_with_key(f: Font, at: Vector2, t: String, fs: int, col: Color) -> voi
 
 
 func line_ink(t: String) -> Color:
-	return WreckWarn.COL if t.begins_with("WRECK") else Color("f0c080") if t.begins_with("METEOR") or t.begins_with("LEAVING") or t.begins_with("PLANE LIMIT") or t.begins_with("STAR HEAT") or t.begins_with("JET") or t.begins_with("PULSAR") or (ShadeWay.line() != "" and t.get_slice(" · ", 0) == ShadeWay.line().get_slice(" · ", 0)) or LightEcho.soon(t) or RockRing.soon(t) else Color(0.92, 0.94, 1.0)
+	return WreckWarn.COL if t.begins_with("WRECK") else Color("f0c080") if t.begins_with("METEOR") or t.begins_with("LEAVING") or t.begins_with("PLANE LIMIT") or t.begins_with("STAR HEAT") or t == StrangeWarn.LOW or t.begins_with("JET") or t.begins_with("PULSAR") or (ShadeWay.line() != "" and t.get_slice(" · ", 0) == ShadeWay.line().get_slice(" · ", 0)) or LightEcho.soon(t) or RockRing.soon(t) else Color(0.92, 0.94, 1.0)
 
 
 func _seen_ship() -> Node:

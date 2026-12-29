@@ -33,7 +33,10 @@ static func mark(s: Node, i: int) -> void:
 		# Lost while somebody walks in the opened ship: only the window outside sees it.
 		e.layers = Clarity.LAYER_OUTSIDE if s.get("_cutaway") != null and s._cutaway != -999 else 1
 		s.set_meta("hole_edge", e)
-		s.add_child(e)
+		if s.is_node_ready():
+			s.add_child(e)
+		else:
+			s.add_child.call_deferred(e)   # a ship that arrives with holes in it (a late joiner, a refit)
 	if s.part_gone(i) != e._born.has(i):
 		if e._born.has(i):
 			e._born.erase(i)

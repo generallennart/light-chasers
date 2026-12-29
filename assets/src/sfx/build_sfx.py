@@ -1044,6 +1044,8 @@ out("view_moves", [[L(S("Switch,ElectricalPanelBreaker,On"), dur=0.3, pitch=0.75
 # A crewmate walks: boots on a steel deck, a person's (G, 29 Dec: crewmates are people).
 BOOT = lambda n: S("FS Metal Soldier Walk N0%d" % n)
 out("mate_step", [[L(BOOT(n), dur=0.3, pitch=p, hp=250, fout=0.15, sat=4, snap=True)] for n, p in ((1, 1.12), (5, 1.08), (1, 1.04), (5, 1.16))], tilt=(0.4, 0.5), peak=-3.0)
+# Another player walks: the same boots, a heavier person in a suit.
+out("player_step", [[L(BOOT(n), dur=0.34, pitch=p, hp=190, lp=3000, fout=0.17, sat=4, snap=True)] for n, p in ((1, 0.9), (5, 0.87), (1, 0.94), (5, 0.92))], tilt=(0.4, 0.5), peak=-3.0)
 # Goods drift out of a broken cargo bay and knock along the hull outside.
 BOX = lambda k: S("Metal Tackle Box " + k)
 out("spill_knock", [[L(BOX("From Metal Bucket, 03"), at=0.27, dur=0.4, pitch=0.7, hp=180, lp=3500, fout=0.2, snap=True), L(BOX("Onto Wood Table, 01"), start=0.58, at=0.0, dur=0.4, pitch=1.1, hp=180, lp=3500, fout=0.2, snap=True),
@@ -1112,3 +1114,7 @@ out("sp_star_begins", [[L(F("lake", 737896), start=29.63, dur=1.7, pitch=0.8, hp
 out("sp_ash_loop", [[L(F("ash", 825860), start=4.0, dur=11.0, pitch=0.8, hp=220, lp=2600, **BED)]], loop=True, tilt=(0.5, 0.5), peak=-4.0)
 # A watch or mending drone drives by on its wheels: an empty steel cart on a concrete floor, made smaller.
 out("drone_roll_loop", [[L(F("roll", 877756), start=13.0, dur=1.9, pitch=1.6, hp=600, fin=0.02, fout=0.02)]], loop=True, tilt=(0.4, 0.5), peak=-3.0)
+# The shutters over an Outpost's vault land: the steel door of a real prison cell slams, slower and bigger than it is.
+# (Its first moment has no low end: nobody may take it for a Core set down or a gun. The weight comes right after.)
+out("vault_shut", [[L(F("vlt", 214234), start=2.9, dur=1.9, pitch=0.66, hp=420, fout=1.0, snap=True),
+    L(F("vlt", 214234), start=10.52, at=0.14, dur=1.35, pitch=0.66, hp=110, lp=500, fin=0.1, gain=2, fout=0.9)]], tilt=(0.4, 0.5))

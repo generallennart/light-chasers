@@ -439,3 +439,4 @@ CC BY-NC sound in it), 177556 (synthesised sounds and files of unknown licence m
 | [737896](https://freesound.org/s/737896/) | Vrymaa | Ice - Lake fractures | a system begins to turn to strange matter, its star has turned |
 | [825860](https://freesound.org/s/825860/) | Vrymaa | Desert sand - Dune atmosphere | a flare star's ash front is over you |
 | [877756](https://freesound.org/s/877756/) | AcousticEel | Rolling Metal Cart/Table | a watch or mending drone rolls by |
+| [214234](https://freesound.org/s/214234/) | kd_jack | Cell door | the shutters over an Outpost's vault land |

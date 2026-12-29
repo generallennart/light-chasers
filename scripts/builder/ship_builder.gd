@@ -591,6 +591,7 @@ func _process(delta: float) -> void:
 		if _price_t <= 0.0:
 			_price_t = 0.5
 			_show_price()
+			refit_bar.refresh()
 	_sync_toggles()
 	_place_checks_glow()
 	_place_flight_hint()
@@ -4427,6 +4428,8 @@ func _build_ui() -> void:
 		_price.tooltip_text = "What your team has of what this ship costs at the yard"
 		bbox.add_child(_price)
 		bbox.move_child(_price, tb.get_index())
+		refit_bar = RefitBar.new(self)
+		_ui.add_child(refit_bar)
 		tb.text = "  PRINT  (T)  "   # the way back is on the strip
 	else:
 		_button(bbox, "Menu", _to_menu)
@@ -5053,6 +5056,12 @@ func _relayout() -> void:
 	var top_y: float = _top_panel.offset_bottom + 6.0
 	var sh := _side_height()
 	var side_bottom := -58.0
+	if refit_bar and refit_bar.visible:
+		refit_bar.offset_left = left_w + 2.0
+		refit_bar.offset_right = left_w + 2.0 + minf(620.0, vs.x - left_w - right_w - 4.0)
+		refit_bar.offset_bottom = side_bottom
+		refit_bar.offset_top = side_bottom - refit_bar.get_combined_minimum_size().y
+		side_bottom = refit_bar.offset_top - 4.0
 	_side.offset_left = left_w + 2.0
 	_side.offset_right = left_w + 2.0 + minf(620.0, vs.x - left_w - right_w - 4.0)
 	_side.offset_bottom = side_bottom
@@ -5894,7 +5903,7 @@ func _draw_editor_now() -> void:
 		["walk", "crew walk routes"],
 		["door", "door (Doors tool: D)"],
 		["ladder", "ladder to the deck above or below"],
-		["stop", "must fix: striped"],
+		["stop", "will not work: striped"],
 		["advice", "advice: dashed"],
 	]
 	if not interior_view:
@@ -6977,11 +6986,13 @@ func _apply_design(d: Dictionary) -> void:
 	_set_paint("shade", paint.shade)
 
 
-func _load(n: String) -> void:
+## `given`: this very drawing instead of the saved one of that name.
+func _load(n: String, given := {}) -> void:
 	_parts_mode()
+	from_new = false
 	_fs_fresh = false
 	_one_told.clear()
-	var d := DesignLib.get_design(n)
+	var d := DesignLib.get_design(n) if given.is_empty() else given
 	_last_put = null
 	_mid_swap = false
 	if layer != 0:
@@ -7087,8 +7098,12 @@ func _unsaved_answer(a: String) -> void:
 		_say("Saved %s. %s" % [kept, _status.tooltip_text])
 
 
+var from_new := false   # begun with New: no ship at the dock turns into it
+
+
 func _new() -> void:
 	_parts_mode()
+	from_new = true
 	_fs_fresh = true
 	_snapshot()
 	_shown.clear()   # another ship: the bars have nothing to compare with
@@ -7307,6 +7322,7 @@ func _land() -> void:
 # --- Over a running match (MatchBuilder) --------------------------------------------
 
 var _price: RichTextLabel
+var refit_bar: RefitBar   # over a match: FIT IT TO MY SHIP
 var _ordered := ""                 # code of the ship you ordered last
 var _price_t := 0.0
 
@@ -7447,13 +7463,98 @@ func _load_draft() -> bool:
 	return true
 
 
-## CHANGE THIS SHIP in the yard.
+## EDIT THIS DESIGN in the yard.
 func match_change(n: String) -> void:
 	if n == design_name and not _is_unsaved():
 		return
 	_ask_unsaved("Change %s" % n, func():
 		_load(n)
 		_empty_hand())
+
+
+## CHANGE MY SHIP in the yard: the ship you sit in, as it flies. It need not be
+## among your own drawings (a friend's print, or what the yard fitted to it).
+func match_mine(s: Node) -> void:
+	var d := DesignLib.normalize(s.design)
+	for c in d.cells:
+		c[7] = false   # what the dock still owes is part of the drawing
+	if DesignLib.to_code(d) == DesignLib.to_code(_design()):
+		return
+	var ship_name := str(d.name)
+	var n: String = _fit_as.get(s.ship_id, ship_name)   # what my last change of it was saved as: no new "mk3" each time
+	d.name = n
+	if DesignLib.has(n) and not DesignLib.is_preset(n) and DesignLib.to_code(DesignLib.get_design(n)) != DesignLib.to_code(d):
+		d.name = DesignLib.free_name(n)   # your drawing of that name has gone on since: it is not written over
+	_ask_unsaved("Change your ship", func():
+		_load(d.name, d)
+		_empty_hand()
+		if mirror and not _alike(d):
+			_mirror_box.button_pressed = false   # its copy would hang beside the ship
+		_say("Your %s as it flies. Change it, then press FIT IT TO MY SHIP." % ship_name))
+
+
+var _fit_as := {}   # {ship: the drawing its last change was saved as}
+
+
+## Does a mirror copy of every part have its twin?
+func _alike(d: Dictionary) -> bool:
+	var has := {}
+	for c in d.cells:
+		has[Vector3i(c[1], c[2], c[3])] = c
+	for c in d.cells:
+		var o = has.get(_mirror_of(Vector3i(c[1], c[2], c[3]), DesignLib.footprint(c[0], c[6])))
+		if o == null or o[0] != c[0]:
+			return false
+	return true
+
+
+## FIT IT TO MY SHIP: the yard changes the ship you sit in to this drawing.
+func fit_to_ship(anyway := false) -> void:
+	var arena: Node = in_match.arena
+	var s := RefitBar.my_ship(arena)
+	refit_bar.refresh()
+	if s == null or refit_bar.btn.disabled:
+		return
+	if not anyway and _stops_asked("fit"):
+		return
+	if draw_along.guest():
+		if not _as_it_is() and draw_along.save_copy() == "":
+			return
+	elif not _as_it_is() and not _save():
+		return
+	var econ = arena.economy
+	_say("The yard is asked.")
+	econ.view.answered.connect(func(done: bool, why: String):
+		if done:
+			if not draw_along.guest():
+				_fit_as[s.ship_id] = design_name
+			_say(ORDERED)
+		else:
+			_say(why if why != "" else "The yard did not take the order.")
+		refit_bar.refresh(), CONNECT_ONE_SHOT)
+	econ.request_refit.rpc_id(1, s.ship_id, DesignLib.to_code(_design()))
+
+
+## CALL IT OFF: the change that still waits in the yard's queue.
+func fit_off() -> void:
+	var s := RefitBar.ordered_ship(in_match.arena)
+	if s == null:
+		return
+	in_match.arena.economy.view.answered.connect(func(done: bool, why: String):
+		_say("Called off: your ship stays as it is." if done else why)
+		refit_bar.refresh(), CONNECT_ONE_SHOT)
+	in_match.arena.economy.request_refit_off.rpc_id(1, s.ship_id)
+
+
+## A ship with a STOP is asked about once more, never refused (G). true = asked.
+func _stops_asked(what: String) -> bool:
+	var ck := DesignLib.check(_design())
+	var stops: Array = ck.issues.filter(func(it): return it.sev == DesignLib.STOP or it.kind in DesignLib.BLOCKING)
+	if stops.is_empty():
+		return false
+	_issues = _merge_twins(_storage_fix(_name_skin(AsDesigned.split(ck.issues, _from)[0])))
+	_ask_fly(stops, what)
+	return true
 
 
 ## DRAW ALONG in the yard: a teammate's ship onto my grid, mine is asked for first.
@@ -7469,11 +7570,15 @@ func _print(anyway := false) -> void:
 	if in_match.arena.economy == null:
 		_no("No yard in this match.")
 		return
-	var ck := DesignLib.check(_design())
-	var stops: Array = ck.issues.filter(func(it): return it.sev == DesignLib.STOP or it.kind in DesignLib.BLOCKING)
-	if not stops.is_empty() and not anyway:
-		_issues = _merge_twins(_storage_fix(_name_skin(AsDesigned.split(ck.issues, _from)[0])))
-		_ask_fly(stops)
+	if not anyway and _stops_asked("print"):
+		return
+	if not anyway and _eaten():
+		_fly_what = "print"
+		_fly_box().ask("Eaten outside", "This ship has no shield. Your system is turned to strange matter: its wind eats ships without a shield.\n\nPrint anyway: it waits outside your yard, unprotected.",
+			[["stay", "Back"], ["fly", "Print anyway"]], "stay")
+		_sfx("build_invalid")
+		return
+	if not _as_it_is() and not _save():
 		return
 	var n := design_name
 	if draw_along.guest() and not _as_it_is():
@@ -7501,6 +7606,15 @@ func _print(anyway := false) -> void:
 	econ.ask_print(n)
 
 
+## No shield, and the wind of a seeded system blows round your yard, or will when this one is done.
+func _eaten() -> bool:
+	var econ = in_match.arena.economy
+	if econ == null or in_match.me().is_empty():
+		return false
+	var team: int = in_match.me().team
+	return StrangeWarn.eats_print(econ.arena, econ.yard_of(team), _design(), float(econ.quote_design(team, _design()).time))
+
+
 ## The price beside PRINT, and what your team still misses for it.
 func _show_price() -> void:
 	var econ = in_match.arena.economy
@@ -7519,14 +7633,51 @@ func _show_price() -> void:
 			else:
 				all.append("[color=#%s]! %s of %s %s[/color]" % [ERR.to_html(false), Items.num(has), Items.num(roundf(q.cost[m])), Items.label(m)])
 	var state := []
+	if _eaten():
+		state.append(StrangeWarn.EATEN)
+	elif StrangeWarn.one_print(econ.arena, econ.yard_of(in_match.me().team), d, float(q.time)):
+		state.append("strange wind outside, " + StrangeWarn.ONE)
 	var loose := DesignLib.loose_count(d)
 	if not q.full:   # with loose parts beside it the names give way, or PRINT leaves the screen
 		state.append("FLIES NOW, %s%s" % [EconDefs.later(q), (": " + EconDefs.later_what(q)) if EconDefs.later_what(q) != "" and loose == 0 else ""] if q.ok else "NEED MORE MATERIALS")
 	if loose > 0:
 		state.append("%d PART%s NOT ATTACHED: not printed" % [loose, "" if loose == 1 else "S"])
+	var again: bool = _ordered != "" and DesignLib.to_code(d) == _ordered
+	_test_btn.text = "  PRINT ANOTHER  (T)  " if again else "  PRINT A NEW ONE  (T)  " if refit_bar.visible else "  PRINT  (T)  "
+	# The names give way, never the button (QA, 29 Dec: it ran over the edge).
+	var room := get_viewport().get_visible_rect().size.x - 60.0
+	for o in _price.get_parent().get_children():
+		if o != _price and o.visible:
+			room -= o.get_combined_minimum_size().x + 6.0
+	if not state.is_empty() and ThemeDB.fallback_font.get_string_size("   ".join(state), HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x > room:
+		state[0] = state[0].get_slice(": ", 0)
+	if not state.is_empty() and ThemeDB.fallback_font.get_string_size("   ".join(state), HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x > room:
+		state[0] = state[0].get_slice(", ", 0)
 	_price.text = " · ".join(all) + ("" if state.is_empty() else "\n" + "   ".join(state))
-	_test_btn.text = "  PRINT ANOTHER  (T)  " if _ordered != "" and DesignLib.to_code(d) == _ordered else "  PRINT  (T)  "
+	main_button(_test_btn, not again and not refit_bar.visible)   # one click must not order a whole second ship by mistake
 
+
+## The one button that is the point of the page has a heavy frame: told by its
+## form, not by its colour alone (vision, 29 Dec).
+func main_button(btn: Button, on: bool) -> void:
+	if btn.get_meta("main", null) == on:
+		return
+	btn.set_meta("main", on)
+	btn.add_theme_color_override("font_color", WARN if on else Color(0.8, 0.85, 0.92))
+	for look in ["normal", "hover"]:
+		if not on:
+			btn.remove_theme_stylebox_override(look)
+			continue
+		var f := StyleBoxFlat.new()
+		f.bg_color = Color(0.16, 0.2, 0.28) if look == "normal" else Color(0.22, 0.28, 0.38)
+		f.border_color = WARN
+		f.set_border_width_all(3)
+		f.set_corner_radius_all(4)
+		f.set_content_margin_all(5)
+		btn.add_theme_stylebox_override(look, f)
+
+
+const ORDERED := "Ordered: the line at the top says how far your change is."
 
 var _fly_dlg: AskBox
 
@@ -7550,17 +7701,27 @@ const LEADS_TO := {"no_brain": "nobody can fly it", "no_reactor": "has no power"
 	"no_gun_fires": "can't shoot"}
 
 
-func _ask_fly(stops: Array) -> void:
+var _fly_what := ""   # what "anyway" stands for: "print", "fit" (over a match) or a test flight
+
+
+func _fly_box() -> AskBox:
 	if _fly_dlg == null:
 		_fly_dlg = AskBox.new()
 		_ui.add_child(_fly_dlg)
 		_fly_dlg.answered.connect(func(a):
-			if a == "fly" and in_match:
+			if a == "fly" and _fly_what == "fit":
+				fit_to_ship(true)
+			elif a == "fly" and in_match:
 				_print(true)
 			elif a == "fly":
 				_test(true)
-			elif not _issues.is_empty():
+			elif a != "stay" and not _issues.is_empty():
 				_goto_issue(0))
+	return _fly_dlg
+
+
+func _ask_fly(stops: Array, what := "") -> void:
+	_fly_what = what
 	# Names only, one line each (vision 2026-12-19 (e)): the long lines are
 	# in CHECKS, Show me goes there.
 	var lines := []
@@ -7577,12 +7738,14 @@ func _ask_fly(stops: Array) -> void:
 		lines.append("... and %d more" % more)
 	var loose := DesignLib.loose_count(_design())
 	var go := "Fly anyway: test it as it is."
-	if in_match:
+	if what == "fit":
+		go = "Fit anyway: your ship becomes this" + ("." if loose == 0 else ", %s." % DesignLib.left_behind(loose))
+	elif in_match:
 		go = "Print anyway: " + ("print it as it is." if loose == 0 else DesignLib.left_behind(loose) + ", not paid either.")
 	elif loose > 0:
 		go = "Fly anyway: %s." % DesignLib.left_behind(loose)
-	_fly_dlg.ask("This ship has problems", "\n".join(lines) + "\n\nShow me: go to the first one.\n" + go,
-		[["show", "Show me"], ["fly", "Print anyway" if in_match else "Fly anyway"]], "show")
+	_fly_box().ask("This ship has problems", "\n".join(lines) + "\n\nShow me: go to the first one.\n" + go,
+		[["show", "Show me"], ["fly", "Fit anyway" if what == "fit" else "Print anyway" if in_match else "Fly anyway"]], "show")
 	_sfx("build_invalid")
 
 
@@ -10015,27 +10178,29 @@ func _analysis() -> Dictionary:
 	return _ana
 
 
-## Badge shapes, so the kind of problem never rests on colour alone (G is
-## deutan/protan): STOP = octagon, ADVICE = triangle.
+## The badge as a small picture. The kind never rests on colour alone (G is
+## deutan/protan): STOP = a filled triangle, ADVICE = an outline (Marks).
 func _shape_texture(stop: bool) -> Texture2D:
 	var key := "stop" if stop else "advice"
 	if _shape_tex.has(key):
 		return _shape_tex[key]
 	var n := 32
 	var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
-	var poly := Marks.shape_points(stop, Vector2(n, n) * 0.5, n * 0.46)
+	var poly := Marks.shape_points(Vector2(n, n) * 0.5, n * 0.37)
+	var inner := Marks.shape_points(Vector2(n, n) * 0.5, n * 0.17)
 	var col := BAD_COLOR if stop else WARN
 	for y in n:
 		for x in n:
-			if Geometry2D.is_point_in_polygon(Vector2(x + 0.5, y + 0.5), poly):
+			var at := Vector2(x + 0.5, y + 0.5)
+			if Geometry2D.is_point_in_polygon(at, poly) and (stop or not Geometry2D.is_point_in_polygon(at, inner)):
 				img.set_pixel(x, y, col)
-	# White bar (stop) / mark (advice) in the middle.
-	for y in range(int(n * 0.28), int(n * 0.62)):
-		for x in range(int(n * 0.44), int(n * 0.56)):
-			img.set_pixel(x, y, Color(0.02, 0.03, 0.05) if not stop else Color.WHITE)
-	for y in range(int(n * 0.68), int(n * 0.78)):
-		for x in range(int(n * 0.44), int(n * 0.56)):
-			img.set_pixel(x, y, Color(0.02, 0.03, 0.05) if not stop else Color.WHITE)
+	if stop:   # a white "!"
+		for y in range(int(n * 0.36), int(n * 0.6)):
+			for x in range(int(n * 0.44), int(n * 0.56)):
+				img.set_pixel(x, y, Color.WHITE)
+		for y in range(int(n * 0.66), int(n * 0.76)):
+			for x in range(int(n * 0.44), int(n * 0.56)):
+				img.set_pixel(x, y, Color.WHITE)
 	_shape_tex[key] = ImageTexture.create_from_image(img)
 	return _shape_tex[key]
 
@@ -10305,7 +10470,7 @@ func _draw_first_steps(ed: Control, font: Font) -> float:
 	var lines := [
 		["1", "Pick a part on the left."],
 		["2", "Click the grid to place it. Right-click removes it."],
-		["3", "Mend what has a round orange mark in CHECKS (right). A yellow triangle is only advice."],
+		["3", "Mend what has a filled triangle in CHECKS (right). An outlined one is only advice."],
 		["4", "Press TEST\u00a0FLIGHT (bottom right)."],
 	]
 	var at := _fs_step()
