@@ -29,7 +29,7 @@ const FADE := 0.35            # share of the way to the new level per tick
 const BEDS := {
 	"sp_star_loop": -14.0, "sp_hole_loop": -11.0, "sp_white_loop": -15.0, "sp_jet_loop": -13.0,
 	"sp_nebula_loop": -20.0, "sp_storm_loop": -8.0, "sp_strange_loop": -7.0, "sp_tangle_loop": -8.0,
-	"sp_pulsar_loop": -11.0, "sp_field_loop": -11.0, "sp_dust_loop": -12.0, "sp_broken_loop": -19.0,
+	"sp_pulsar_loop": -11.0, "sp_field_loop": -11.0, "sp_dust_loop": -12.0, "sp_broken_loop": -19.0, "sp_ash_loop": -22.0,
 }
 const GRIT_LOUD := 700.0      # m/s through dust at which the grit on the hull is at its loudest
 ## Space never masks the fight (vision): beds dip under combat sounds and alerts.
@@ -39,6 +39,9 @@ const RING_LEAD := 3.0         # s before thrown rock reaches you that you hear 
 const HURT := 0.6              # an event that hurts your ship is heard at least at this level, however far off it is
 const HALF_KNOWN := 8.0       # s beside a half of the broken planet, then its grinding sinks ...
 const HALF_LOW := 0.3         # ... to this: whoever waits there must hear a cloak or a warhead's doors (vision)
+const ASH_COMES := 15.0       # s before a flare star's ash is over you that you hear it ...
+const ASH_GOES := 20.0        # ... and s it thins out before it has rolled past: AshFront.plate counts the same ones
+const BEGINS_DB := -2.0       # dB, a system begins to turn
 const TURNS_DB := -4.0        # dB, a star turning to strange matter
 const WARN_RISE := 4.0        # s before a warned event: the rising rumble
 
@@ -224,6 +227,10 @@ func _measure(L: Vector3) -> Dictionary:
 			if not RockRing.misses(s, fr[0], local, now):
 				var gap := absf(Vector2(local.x, local.z).length() - float(fr[1]))
 				take.call("sp_field_loop", near(gap, RockRing.THICK, RockRing.THICK + RockRing.speed(s) * RING_LEAD), s.offset, 1.0)
+	# A flare star's ash: flowing sand, no harm in it.
+	if s.has("ash"):
+		var ash := ash_over(s, local, now)
+		take.call("sp_ash_loop", ash[0], L + ash[1], 1.0)
 	# Meteor fields.
 	for f in s.get("storms", []):
 		var d := local.distance_to(f.pos)
@@ -235,6 +242,25 @@ func _measure(L: Vector3) -> Dictionary:
 	for bed in beds_off:
 		out.erase(bed)
 	return out
+
+
+## [0..1, from where] of the ash front at a place in its system: from the star's side
+## as it comes, all round inside, off to the rim as it leaves (specs/sound-ash-front-plan.md).
+static func ash_over(s: Dictionary, local: Vector3, t: float) -> Array:
+	var f := AshFront.at_time(s, t)
+	if f.is_empty():
+		return [0.0, Vector3.UP]
+	var w := 0.9 * AshFront.half_at(f, absf(angle_difference(float(f.ang), atan2(local.z, local.x))))   # as AshFront.passes_in
+	var gap := Vector2(local.x, local.z).length() - float(f.r)
+	var comes := (gap - w) / float(f.speed)
+	var goes := (gap + w) / float(f.speed)
+	if w < 1.0 or goes <= 0.0 or comes >= ASH_COMES:
+		return [0.0, Vector3.UP]
+	var out := Vector3(local.x, 0.0, local.z).normalized()
+	var early := clampf(comes / ASH_COMES, 0.0, 1.0)
+	var late := 1.0 - clampf(goes / ASH_GOES, 0.0, 1.0)
+	var lvl := (1.0 - early) * (1.0 - late) * float(f.k) * near(absf(local.y), float(f.half_h), float(f.half_h) + 1500.0)
+	return [lvl, (Vector3.UP * (1.0 - maxf(minf(early * 3.0, 1.0), late)) - out * minf(early * 3.0, 1.0) + out * late).normalized() * 100.0]
 
 
 func _drive(bed: String, lvl: float, L: Vector3, src: Vector3, pitch: float) -> void:
@@ -265,16 +291,22 @@ func _drive(bed: String, lvl: float, L: Vector3, src: Vector3, pitch: float) -> 
 		p.play(randf() * maxf(p.stream.get_length() - 0.5, 0.0))
 
 
-## A seeded system's star turns to strange matter: lake ice breaks, once, for
-## everybody in that system and equally loud anywhere in it (vision, 29 Dec): from
-## now on its wind eats ships. Who comes later hears the bed.
+## A seeded system: fine cracks run through the ice as it begins to turn, the ice
+## breaks when its star has turned and its wind eats ships. Each once, for everybody
+## in that system and equally loud anywhere in it (vision, 29 Dec). Who comes later
+## hears the bed.
 func _star_turns(L: Vector3) -> void:
 	var ph := _ph()
+	for sys: int in _turning.keys():
+		if not ph.seeds.has(sys):
+			_turning.erase(sys)   # healed or a new match: the next seed is heard again
 	for sys: int in ph.seeds:
 		var s: Dictionary = galaxy.system(sys)
 		var p: float = ph.seed_progress(s)
 		if p >= Phenomena.STAR_TURNS and float(_turning.get(sys, 1.0)) < Phenomena.STAR_TURNS and _sys_at(L) == sys:
 			_at("sp_star_turns", L, s.offset, TURNS_DB)
+		elif not _turning.has(sys) and p < 0.01 and _sys_at(L) == sys:
+			_at("sp_star_begins", L, s.offset, BEGINS_DB)
 		_turning[sys] = p
 
 
