@@ -2830,6 +2830,7 @@ static func _home_region(s: Dictionary, own_gates: Array, hubs: Array, reach: fl
 	var dl: Array = tp.info.get("detours", [])
 	if float(s.lane.cover) < LANE_COVER - 0.02 and not dl.is_empty() and dl.max() - dl.min() <= 0.03:
 		_home_fill(s, rng, own_gates, hubs, 0.03, d_copy)
+	_home_door(s, own_gates)
 	if OS.has_environment("REGION_DEBUG"):
 		print("HOME %s after fill cover %.2f detour %.3f build %s" % [name, float(s.lane.cover), _home_detour(s, own_gates, Basis()), str(tp.info.get("detours", []))])
 		var _ls: Array = s.features.filter(func(f): return f.get("region", "") == "lane")
@@ -3153,6 +3154,80 @@ static func _home_plug(R: float, lo: float, hz: float, _arr: Vector3, _op: Vecto
 		var a := a0 + TAU * float(k) / float(n)
 		out.append({"kind": kind, "radius": pr, "pos": Vector3(cos(a), 0.0, sin(a)) * cr, "region": "lane", "shape": shape, "lobe_seed": hash([aseed, "plug", k]) % 1000000007, "plug": true})
 	return out
+
+
+## A home's dust collar gets one door. Whoever flew over its rim was caught in the
+## middle: dust stops every cruise (29 Dec: 12 of 40 homes, 6 minutes at 9 m/s and
+## still inside). One opening is no way past the star, so nobody saves by it; it
+## lies as far from the Outpost and the gates as the clouds outside allow.
+const DOOR_GRID := 96
+static func _home_door(s: Dictionary, gates: Array) -> void:
+	var plugs: Array = s.features.filter(func(f): return f.get("plug", false) and str(f.kind) == "dust")
+	if plugs.is_empty():
+		return
+	var R := radius_of(s)
+	var n := DOOR_GRID
+	var c := R * 2.2 / n
+	var held := PackedInt32Array()   # clouds over each cell
+	held.resize(n * n)
+	var by := []                      # the cells of each collar cloud
+	for f in s.features:
+		if str(f.kind) != "dust" or not f.has("pos") or f.has("arm"):
+			continue
+		var mine := PackedInt32Array()
+		var p: Vector3 = f.pos
+		var w := float(f.radius) * 1.3
+		for z in range(maxi(0, int((p.z - w) / c + n * 0.5)), mini(n - 1, int((p.z + w) / c + n * 0.5)) + 1):
+			for x in range(maxi(0, int((p.x - w) / c + n * 0.5)), mini(n - 1, int((p.x + w) / c + n * 0.5)) + 1):
+				if CloudShape.inside(f, Vector3((x + 0.5 - n * 0.5) * c, 0.0, (z + 0.5 - n * 0.5) * c) - p):
+					held[z * n + x] += 1
+					mine.append(z * n + x)
+		if f.get("plug", false):
+			by.append(mine)
+	var in_it := (plugs[0].pos as Vector3).length() / c
+	var shut := _shut_in(held, n, in_it)
+	if shut < 4:
+		return
+	var away: Array = [Vector3(outpost_r(s), 0, 0)] + gates
+	var order: Array = range(plugs.size())
+	var near := func(k: int) -> float: return away.map(func(q): return absf(angle_difference(atan2(q.z, q.x), atan2(plugs[k].pos.z, plugs[k].pos.x)))).min()
+	order.sort_custom(func(a, b): return near.call(a) > near.call(b))
+	for wide in [1, 2, 3, 4, 5]:   # as few clouds as open it
+		for k: int in order:
+			var out: Array = range(wide).map(func(i): return (k + i) % plugs.size())
+			var t := held.duplicate()
+			for i in out:
+				for q in by[i]:
+					t[q] -= 1
+			if _shut_in(t, n, in_it) < shut * 0.1:
+				for i in out:
+					s.features.erase(plugs[i])
+				return
+
+
+## Free cells within so many of the middle no way leads to from outside. A way is
+## two cells wide at least.
+static func _shut_in(held: PackedInt32Array, n: int, within: float) -> int:
+	var seen := PackedByteArray()
+	seen.resize(n * n)
+	var todo := PackedInt32Array([0])
+	seen[0] = 1
+	while not todo.is_empty():
+		var i := todo[todo.size() - 1]
+		todo.remove_at(todo.size() - 1)
+		for d: int in [1, -1, n, -n]:
+			var j := i + d
+			if j < 0 or j >= n * n or (absi(d) == 1 and j / n != i / n) or seen[j] or held[j] > 0:
+				continue
+			var side := n if absi(d) == 1 else 1   # room beside it, too
+			if (j + side >= n * n or held[j + side] > 0) and (j - side < 0 or held[j - side] > 0):
+				continue
+			seen[j] = 1
+			todo.append(j)
+	var shut := 0
+	for i in n * n:
+		shut += int(held[i] == 0 and not seen[i] and Vector2(i % n + 0.5 - n * 0.5, i / n + 0.5 - n * 0.5).length() < within)
+	return shut
 
 
 ## Fill types: clouds on a jittered hex grid over the play disc, each shrunk
