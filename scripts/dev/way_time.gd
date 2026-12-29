@@ -17,6 +17,10 @@ func _ready() -> void:
 	for x in OS.get_cmdline_user_args():
 		if x.begins_with("--way-time="):
 			design = x.trim_prefix("--way-time=")
+	if "--way-legs" in OS.get_cmdline_user_args():
+		_legs(g, rules)
+		get_tree().quit(0)
+		return
 	if "--way-paper" in OS.get_cmdline_user_args():
 		_paper(g, rules)
 		get_tree().quit(0)
@@ -65,6 +69,9 @@ func _ready() -> void:
 		var pressed := -1.0
 		ClearWay.clear()
 		for x in OS.get_cmdline_user_args():
+			if x.begins_with("--way-at="):   # already so far on the straight line to the first gate, and stopped (crew, 29 Dec)
+				s.global_position = home.global_position.lerp(goal0, float(x.trim_prefix("--way-at=")))
+				s.look_at(goal0, Vector3.UP)
 			if x.begins_with("--way-put="):   # x,z in km, vx, vz in km/s, in the first system between
 				var q := x.trim_prefix("--way-put=").split_floats(",")
 				var ps: int = g.route(hs, end_sys)[0]
@@ -156,6 +163,12 @@ func _paper(g: Node, rules: Node) -> void:
 		while not ClearWay.build(g, way[i], sy, 0.0, 1000.0):
 			pass
 		var flat := Vector3(1, 0, 1)
+		var us := [Time.get_ticks_usec()]
+		ClearWay._first_held(g, way[i], sy, a * flat, b * flat)
+		us.append(Time.get_ticks_usec())
+		ClearWay._route(g, way[i], sy, a * flat, b * flat, 0.0)
+		us.append(Time.get_ticks_usec())
+		print("STEP %s: what lies ahead %.1f ms, the route %.1f ms" % [sy.type, (us[1] - us[0]) / 1000.0, (us[2] - us[1]) / 1000.0])
 		var round_: Array = _run(g, way[i], sy, ClearWay.way(g, way[i], sy, a * flat, b * flat, 0.0))
 		var on: Array = _run(g, way[i], sy, [a, b])
 		var best: Array = round_ if round_[0] < on[0] or on[2] else on
@@ -201,3 +214,40 @@ func _run(g: Node, sid: int, sy: Dictionary, pts: Array, open := false) -> Array
 			if t > 900.0:
 				return [t, held, dust]
 	return [t, held, dust]
+
+
+## --way-legs: from places over the whole system at several heights, does the arrow's
+## first leg run into dust (a cruise stops at it)? Crew's flight on map 5, 29 Dec.
+func _legs(g: Node, rules: Node) -> void:
+	var rng := RandomNumberGenerator.new()
+	for team in 2:
+		var home: Node = rules.home_base(team)
+		var sid: int = g.ship_system(home)
+		var sy: Dictionary = g.system(sid)
+		var R := GalaxyGen.radius_of(sy)
+		while not ClearWay.build(g, sid, sy, 0.0, 1000.0):
+			pass
+		for h in [0.0, 3000.0, 6000.0, 9000.0, 14000.0]:
+			if h > R * 0.09:
+				continue
+			rng.seed = 5
+			var n := 0
+			var bad := 0
+			var said := ""
+			for k in 400:
+				var a := Vector3(R * sqrt(rng.randf()), 0, 0).rotated(Vector3.UP, rng.randf() * TAU)
+				a.y = h
+				if Phenomena.grit_at(sy, a, 0.0) or GalaxyGen.cloud_at(sy, a) or a.length() < R * 0.3:
+					continue
+				for to in sy.jumps:
+					var b: Vector3 = sy.jumps[to] * Vector3(1, 0, 1)
+					var p := ClearWay._route(g, sid, sy, a, b, 0.0)
+					n += 1
+					for q in 100:
+						var at: Vector3 = a.lerp(p[1], q / 100.0)
+						if Phenomena.grit_at(sy, at, 0.0):
+							bad += 1
+							if said == "":
+								said = "from %s to %s, dust after %.0f km" % [(a / 1000.0).round(), ((p[1] as Vector3) / 1000.0).round(), a.distance_to(at) / 1000.0]
+							break
+			print("LEGS seed %d %s height %.0f km: %d of %d first legs run into dust; %s" % [int(g.data.seed), sy.type, h / 1000.0, bad, n, said])
