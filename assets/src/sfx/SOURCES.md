@@ -238,6 +238,10 @@ may not be sold as-is or re-released as a sound library. Bundles: sonniss.com/ga
 | GDC 2017 | Hammer & Spark Audio Production - Warrior IFV Custom Vehicle Recording | WR_INT_Turret Movements_Short_Troop Area POV_Mono.wav |
 | GDC 2018 | Alexander Kopeikin - Prepared Piano | piano 1805 gesture strings impact heavy metal bar 02 mk-50.wav |
 | GDC 2019 | Eiravaein Works - Nocked | Nocked,archery,firing,loose,crossbow1,carbonbolt,atbow,snap,buzz,airy,bright,alt.wav |
+| GDC 2024 | Pole Position - The Metal Hit Sweeteners Library | Toolbox - DROP.wav |
+| GDC 2017 | Borg Sound - Gym weights | Gym, Foley, Barbell steel bar, place back in metal stand.wav |
+| GDC 2019 | Pole Position - Cromwell 1943 | Cromwell_t9_Var_SFX_Loaders_Hatch_XY_RSM191.wav |
+| GDC 2026 | InMotionAudio - Instrument Case | OBJLug_CaseDown_Concrete12_InMotionAudio_InstrumentCase.wav |
 
 ## Freesound (all CC0 1.0, public domain; credited anyway)
 

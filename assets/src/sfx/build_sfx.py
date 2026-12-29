@@ -406,8 +406,8 @@ out("break_machine", [[L(c, dur=0.7, fout=0.35, snap=True), L(sp, start=ss, at=0
 # by one; missile rack = one rocket burns loose and pops. Point defence, hooks and tractors keep break_weapon.
 TUBE = [(F("bk", 558969), 0.0), (S("Rupture - Bulb_Impact_03"), 0.0), (S("BC0274_glass_impact_break_small_014"), 0.0), (S("Glass,Shards,Smash"), 0.0)]
 out("break_laser", [[L(g, start=gs, dur=0.6, hp=2500, fout=0.3, snap=True), L(S("BC0274_glass_impact_break_small_014"), dur=0.4, gain=-3, hp=2500, fout=0.2, snap=True),
-        L(F("bk", 210878), start=0.3 + 1.1 * i, at=0.16, dur=0.7, gain=0, hp=500, fin=0.02, fout=0.45), L(SMALL_BLAST[(i + 1) % 5], at=0.16, dur=0.4, gain=-10, fout=0.2, snap=True)]
-    for i, (g, gs) in enumerate(TUBE)], tilt=(0.5, 0.5))
+        L(F("bk", 210878), start=0.3 + 1.1 * i, at=0.16, dur=0.7, gain=0, hp=500, fin=0.02, fout=0.45), L(SMALL_BLAST[(i + 1) % 5], at=0.1, dur=0.5, gain=0, lp=1200, pitch=0.85, fout=0.3, snap=True)]
+    for i, (g, gs) in enumerate(TUBE)], tilt=(0.5, 0.5))   # the blast gives it body: distance took the glass
 CUT = [(0.0, 1.0), (0.07, 1.0), (0.12, 0.0)]   # a gap after the first stroke
 COOK = [(0.0, 0.17, 0.41, 0.52, 0.83), (0.0, 0.24, 0.35, 0.68, 0.78), (0.0, 0.13, 0.30, 0.62, 0.90), (0.0, 0.28, 0.46, 0.57, 0.88)]
 out("break_cannon", [[L(SMALL_BLAST[(i + 2 * k) % 5], at=t, dur=0.35, env=None if k else CUT, pitch=1.15 - 0.07 * k, gain=(0, -4, -2, -6, -4)[k], lp=2600 if k else 1300, fout=0.2, snap=True) for k, t in enumerate(ts)]
@@ -1135,3 +1135,16 @@ out("shell_home", [[L(F("ev", 854481), dur=0.6, pitch=0.8, hp=220, sat=14, fout=
 # A tractor lets go: a crossbow let loose, slowed, and long steel strings under load that swing free. The opposite of the clamp that took you.
 out("tractor_free", [[L(S("crossbow1,carbonbolt,atbow"), dur=0.6, pitch=0.42, hp=190, lp=1500, sat=8, fout=0.7, snap=True),
     L(S("piano 1805 gesture strings impact heavy metal bar 02"), start=0.0, at=0.03, dur=1.2, pitch=0.8, hp=200, lp=3500, gain=-5, fout=0.9, snap=True)]], tilt=(0.5, 0.5))
+
+# ---- v0.25: the reward at the dock (specs/sound-reward-plan.md) ---------------------------------
+# A crate from your hold is set down in the Outpost: a full steel toolbox set down on a floor, made bigger and duller. The last one is fuller.
+BOX = S("Metal Hit Sweeteners Library/Toolbox - DROP")
+out("crate_down", [[L(BOX, start=t, dur=0.42, pitch=0.7, hp=170, lp=3200, fout=0.25)] for t in (0.10, 3.62, 5.32, 7.24, 8.90, 12.38, 15.86)], tilt=(0.4, 0.4), peak=-3.0)
+out("crate_last", [[L(BOX, start=t, dur=0.75, pitch=0.55, hp=140, lp=3200, sat=4, fout=0.45)] for t in (1.89, 14.13)], tilt=(0.4, 0.4), peak=-3.0)
+# A part of the ship your team saves for is paid: a steel bar slides back into its steel stand, slowed. It must not ring: no slot machine.
+GYMB = S("Barbell steel bar, place back in metal stand")
+out("part_paid", [[L(GYMB, start=t, dur=0.42, pitch=0.6, hp=190, lp=4200, sat=6, fin=0.05, fout=0.22)] for t in (1.10, 4.12, 8.24, 11.46, 16.61, 20.05)], tilt=(0.4, 0.4), peak=-3.0)
+# ... and the whole ship is paid: a tank's hatch falls shut.
+out("ship_paid", [[L(S("Cromwell_t9_Var_SFX_Loaders_Hatch"), start=1.13, dur=1.0, pitch=0.85, hp=130, sat=5, fout=0.5)]], tilt=(0.5, 0.5), peak=-3.0)
+# Your dock has you: a hard case set down, slow and dull, one soft clack.
+out("dock_has", [[L(S("OBJLug_CaseDown_Concrete12"), start=0.02, dur=0.35, pitch=0.6, hp=170, lp=900, sat=6, fout=0.25, fin=0.012)]], tilt=(0.5, 0.5), peak=-3.0)

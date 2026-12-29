@@ -95,7 +95,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _first_ore, _hand_line, _comes_home, _sits_still, _tips_wait, _news_soft, _drive_ring, _goal_fight, _by_myself, _sky, _alone, _own_place, _at_post, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _base_sees, _dead_base, _no_command, _roof_small, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _near_far, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _no_cockpit, _seat_pays, _every_page, _hit_marks, _blocked, _line_gap, _tractor_jump, _even_duel, _empty_seats, _news_bright, _gate_named, _names_wait, _fog_lifts, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _end_orders, _deep_scan, _seat_gone, _dead_waits, _shot_off, _fires_at_us, _fires_at_helm, _who_holds, _gas_flash, _unheard, _star_wakes, _let_go, _deck_falls, _yard_lifts, _shell_back, _not_yours, _core_and_seat, _door_drone, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dock_words, _mast, _own_marks, _friend_before, _mate_lost, _called_away, _told_grey, _arc_words, _news_still, _dense_tile, _deck_names, _deck_way, _finds, _vault_shuts, _greets, _jump_words, _dies]:
+	for part: Callable in [_goal, _first_ore, _hand_line, _comes_home, _sits_still, _tips_wait, _news_soft, _drive_ring, _goal_fight, _by_myself, _sky, _alone, _own_place, _at_post, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _base_sees, _dead_base, _no_command, _roof_small, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _near_far, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _no_cockpit, _seat_pays, _every_page, _hit_marks, _blocked, _line_gap, _tractor_jump, _even_duel, _empty_seats, _news_bright, _gate_named, _names_wait, _fog_lifts, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _end_orders, _deep_scan, _seat_gone, _dead_waits, _shot_off, _fires_at_us, _fires_at_helm, _who_holds, _gas_flash, _unheard, _star_wakes, _let_go, _deck_falls, _yard_lifts, _shell_back, _not_yours, _core_and_seat, _door_drone, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dock_words, _mast, _own_marks, _friend_before, _mate_lost, _called_away, _told_grey, _arc_words, _news_still, _dense_tile, _deck_names, _deck_way, _finds, _vault_shuts, _greets, _jump_words, _dies, _one_thud, _near_voice, _count_room, _long_rock, _dock_reward]:
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -8497,6 +8497,323 @@ func _let_go() -> String:
 	return "; ".join(bad)
 
 
+## Many hits on us at once: every one thuds, their sum stays under one ceiling, and an own
+## part's break or the hull alarm stays above it. Far launches step back unless meant for us.
+func _one_thud() -> String:
+	if DisplayServer.get_name() == "headless":
+		return "needs a display (xvfb): headless plays no sound, so it would pass whatever the code does"
+	var was: int = await _board("Ranger")
+	var ship: Node = _me
+	await _wait(1.0)
+	var bad := ""
+	for row: Array in [["one", 1, 0.0], ["nine at once", 9, 0.0], ["nine in a row", 9, 0.05], ["nine and a break", 9, 0.05], ["nine and the hull alarm", 9, 0.05]]:
+		HitThuds._live.clear()
+		HitThuds._hits.clear()
+		var above := 0
+		HitThuds._above.clear()
+		var top := -90.0
+		var over := false
+		var softest := 0.0
+		for i in row[1]:
+			Sfx._hit("hit_hull", ship.global_position, 0.0, 3.0)
+			Sfx.thud(-2.0, ship.global_position)
+			if not HitThuds._live.is_empty():
+				softest = minf(softest, HitThuds._live[-1].volume_db)
+			if i == 4 and "break" in row[0]:
+				Sfx.part_break("thruster", ship.global_position, 0.0, true)
+			if i == 4 and "alarm" in row[0]:
+				Sfx._ring_alert("alert_breach", 0.0)
+			top = maxf(top, HitThuds.now_db())
+			above = maxi(above, HitThuds._above.size())
+			over = over or HitThuds.now_db() > HitThuds._ceiling() + 0.1
+			if row[2] > 0.0:
+				await _wait(row[2])
+				over = over or HitThuds.now_db() > HitThuds._ceiling() + 0.1
+		print("[one thud] %s: loudest %.1f, softest thud at %.1f, over %s, things above them %d" % [row[0], top, softest, over, above])
+		if row[0] == "nine at once":   # two more follow, and nobody takes the voice of the first
+			var first: Node = HitThuds._live[0]
+			var most := 1
+			var kept := true
+			for k in 6:
+				await _wait(0.05)
+				most = maxi(most, HitThuds._live.size())
+				kept = kept and (not is_instance_valid(first) or first.volume_db > -6.5)
+				over = over or HitThuds.now_db() > HitThuds._ceiling() + 0.1
+			print("[one thud] nine at once: %d are heard, the first keeps its level %s" % [most, kept])
+			if most != 3 or not kept or HitThuds._waiting != 0:
+				bad += "nine at once: %d heard, the first whole %s; " % [most, kept]
+		if over or top > HitThuds.CEILING + 0.1:
+			bad += "%s: %.1f dB; " % [row[0], top]
+		if row[1] == 1 and absf(top + 16.7) > 0.3:
+			bad += "one thud alone is %.1f dB; " % top
+		if row[0] == "nine in a row" and softest < -14.0:
+			bad += "in a row one thud falls to %.1f; " % softest
+		if ("and" in row[0]) and above != 1:
+			bad += "%s: nothing stays above the thuds; " % row[0]
+		await _wait(1.5)
+	# A missile leaves far off: for somebody else, for us, from us; and nearby.
+	var ear: Vector3 = Ear.at(ship)
+	var foe := int(ship.ship_id) + 5000
+	var level := func(far: float, target: int, owner: int) -> float:
+		Sfx._voices.erase("missile_launch_m")
+		arena._spawn_proj_visual(990000 + int(far) + target + owner, "rocket_m", ear + Vector3(far, 0, 0), Vector3(0, 0, 50), target, owner, 1 - int(ship.team), "gun1", -1, int(ship.system))
+		return Sfx._voices.missile_launch_m[-1].volume_db
+	var near: float = level.call(250.0, foe, foe)
+	var got := [level.call(400.0, foe, foe) - near, level.call(400.0, int(ship.ship_id), foe) - near, level.call(400.0, foe, int(ship.ship_id)) - near, level.call(400.0, 0, foe) - near]
+	print("[one thud] a launch 400 m off, against one near: for another %.1f, for us %.1f, ours %.1f, for nobody %.1f" % got)
+	if absf(got[0] + 3.0) > 0.1 or got.slice(1).any(func(d): return absf(d) > 0.1):
+		bad += "far launches: %s" % [got]
+	await _leave(was)
+	return bad
+
+
+## A gun, a hit or a blast beside us keeps its voice, however many far ones of the
+## same kind follow; and with six near ones a far one is not heard at all.
+func _near_voice() -> String:
+	if DisplayServer.get_name() == "headless":
+		return "needs a display (xvfb): headless plays no sound, so it would pass whatever the code does"
+	var was: int = await _board("Ranger")
+	await _wait(1.0)
+	var bad := ""
+	var ear: Vector3 = Ear.at(_me)
+	for snd: String in ["cannon_fire_m", "laser_fire_l", "missile_launch_m", "hit_laser", "hit_shield", "explosion_small", "rock_hit"]:
+		Sfx._voices.erase(snd)
+		var near := Sfx.play(snd, ear + Vector3(40, 0, 0))
+		var full: float = near.volume_db
+		for k in 12:
+			Sfx.play(snd, ear + Vector3(0, 0, 900 + 10 * k))
+		await get_tree().process_frame
+		await get_tree().process_frame
+		var kept: bool = is_instance_valid(near) and is_equal_approx(near.volume_db, full) and Sfx._voices[snd].size() <= Sfx.MAX_VOICES
+		Sfx._voices.erase(snd)
+		var six := range(Sfx.MAX_VOICES).map(func(k): return Sfx.play(snd, ear + Vector3(40 + k, 0, 0)))
+		var levels := six.map(func(p): return p.volume_db)
+		var far := Sfx.play(snd, ear + Vector3(0, 0, 1500))
+		var close := Sfx.play(snd, ear + Vector3(0, 0, 10))
+		await get_tree().process_frame
+		await get_tree().process_frame
+		var left := range(six.size()).filter(func(k): return is_instance_valid(six[k]) and is_equal_approx(six[k].volume_db, levels[k])).size()
+		print("[near voice] %s: the near one of thirteen kept %s; of six near ones %d are left, a far one %.0f dB, a close one heard %s" % [snd, kept, left, far.volume_db, close in Sfx._voices[snd]])
+		if not kept or left != Sfx.MAX_VOICES - 1 or far.volume_db > -70.0 or not close in Sfx._voices[snd]:
+			bad += "%s: near kept %s, %d of six left, far %.0f; " % [snd, kept, left, far.volume_db]
+	# Faint far ones do not push the near one down, equal ones still do.
+	for snd: String in ["cannon_fire_m", "missile_launch_m"]:
+		Sfx._voices.erase(snd)
+		var alone: float = Sfx.play(snd, ear + Vector3(40, 0, 0)).volume_db
+		Sfx._voices.erase(snd)
+		for k in 4:
+			Sfx.play(snd, ear + Vector3(0, 0, 1200))
+		var after: float = Sfx.play(snd, ear + Vector3(40, 0, 0)).volume_db
+		var second: float = Sfx.play(snd, ear + Vector3(40, 0, 0)).volume_db
+		print("[near voice] %s after four far ones: %.1f dB, a second near one %.1f dB" % [snd, after - alone, second - alone])
+		if absf(after - alone) > 0.1 or absf(second - alone + 2.5) > 0.1:
+			bad += "%s starts %.1f dB softer for far ones, %.1f for a near one; " % [snd, after - alone, second - alone]
+	# Hits through our own hull set their level after they start.
+	Sfx._voices.erase("hit_hull")
+	for k in 8:
+		Sfx.play("hit_hull", ear + Vector3(40, 0, 0))
+	var ours := Sfx.through_hull("hit_hull", ear + Vector3(0, 0, 900), 3.0, null)
+	print("[near voice] a hit through the hull beside eight others: %.1f dB" % ours.volume_db)
+	if ours.volume_db < -20.0:
+		bad += "a hit on us is not heard; "
+	await _leave(was)
+	return bad
+
+
+## Every sound that carries a count makes the ship's own hum step back while it is heard,
+## one too far off does not; and the hum has a volume of its own.
+func _count_room() -> String:
+	if DisplayServer.get_name() == "headless":
+		return "needs a display (xvfb): headless plays no sound, so it would pass whatever the code does"
+	var was: int = await _board("Ranger")
+	await _wait(1.0)
+	var own: Node = arena.get_node("OwnShipSound")
+	var bad := ""
+	var here := Node3D.new()
+	_me.add_child(here)
+	for snd: String in Sfx.COUNTS:
+		if Sfx.stream(snd) == null:
+			bad += "no sound %s; " % snd
+			continue
+		Sfx._counting.clear()
+		Sfx._count_ms = -100000
+		var p: Node = Sfx.loop(snd, here) if snd.ends_with("_loop") else (Sfx.danger(snd) if float(Sfx.MIX.get(snd, [0.0, 60.0])[1]) == 0.0 else Sfx.play(snd, Ear.at(_me)))
+		if p is AudioStreamPlayer3D:
+			p.unit_size = maxf(p.unit_size, 10.0)
+		await get_tree().process_frame
+		if not Sfx.counting():
+			bad += "%s makes no room; " % snd
+		p.queue_free()
+	await get_tree().process_frame
+	Sfx._count_ms = -100000
+	var far := Sfx.play("jump_tick", Ear.at(_me) + Vector3(0, 0, 60000))
+	await get_tree().process_frame
+	if Sfx.counting():
+		bad += "a jump 60 km off makes room; "
+	far.queue_free()
+	Sfx._count_ms = -100000
+	for k in 60:
+		await get_tree().process_frame
+	var before: float = own._p.ship_hum_loop.volume_db
+	var near := Sfx.danger("mine_tick")
+	var under := 0.0
+	var least := before
+	for k in 20:   # the least of it: sound runs by the wall's clock, a slow guard's game does not
+		await get_tree().process_frame
+		under = minf(under, own._room)
+		least = minf(least, own._p.ship_hum_loop.volume_db)
+	if under > -6.0 or least > before - 3.0:
+		bad += "the hum goes from %.1f to %.1f only; " % [before, least]
+	# A second count four seconds after the first: down once, not down, up and down again.
+	if is_instance_valid(near):
+		near.stop()
+	Sfx._counting.clear()
+	Sfx._count_ms = Time.get_ticks_msec() - 4000
+	var most := -100.0
+	for k in 10:
+		await get_tree().process_frame
+		if Time.get_ticks_msec() - Sfx._count_ms < 4900:
+			most = maxf(most, own._room)
+	if most > -6.0:
+		bad += "between two counts the hum comes back to %.1f; " % most
+	Sfx._count_ms = -100000
+	await _wait(3.0)
+	if own._room < -0.5:
+		bad += "after the last count the hum stays at %.1f; " % own._room
+	if own._p.ship_hum_loop.bus != Sfx.cat_bus("hum", Sfx.BUS_IN) or AudioServer.get_bus_index(own._p.ship_hum_loop.bus) < 0:
+		bad += "the hum has no volume of its own; "
+	print("[count room] %d counts, the hum %.1f dB, during a tick %.1f, room %.1f" % [Sfx.COUNTS.size(), before, least, under])
+	if is_instance_valid(near):
+		near.queue_free()
+	here.queue_free()
+	await _leave(was)
+	return bad
+
+
+## The dock has you: one clack as you come in, none when you begin there. Of many crates at
+## most six are heard, the last one always, the conveyor steps back meanwhile. A part paid
+## is one sound, a whole ship ends in the hatch, and the bell of a ship comes after it.
+func _dock_reward() -> String:
+	if DisplayServer.get_name() == "headless":
+		return "needs a display (xvfb): headless plays no sound, so it would pass whatever the code does"
+	var bad := ""
+	var e: Node = arena.economy
+	var base: Node = e.yard_of(int(_me.team))
+	var home: Vector3 = _me.global_position
+	var sys: int = _me.system
+	var rang := func(n: String) -> int: return Sfx._voices.get(n, []).size()
+	_me.system = base.system
+	var out: Vector3 = base.global_position + Vector3(0, base.radius + 900.0, 0)
+	var dock: Vector3 = base.global_position + Vector3(0, base.radius + 60.0, 0)
+	var got := []
+	for spot: Vector3 in [out, dock, out, dock]:   # in, out and in again at once: one clack
+		Sfx._voices.erase("dock_has")
+		for k in 30:
+			_me.global_position = spot
+			_me.velocity = Vector3.ZERO
+			await _wait(0.1)
+		got.append(rang.call("dock_has"))
+	print("[dock reward] clacks out, in, out, in: ", got)
+	if got != [0, 1, 0, 0]:
+		bad += "clacks out, in, out, in %s; " % [got]
+	Sfx._voices.erase("dock_has")
+	DockSound._has_t = -100.0
+	for k in 50:   # flies past at 60 m/s, in reach for 3 s
+		_me.global_position = dock if k >= 10 and k < 40 else out
+		_me.velocity = Vector3(60, 0, 0)
+		await _wait(0.1)
+	if rang.call("dock_has") != 0:
+		bad += "a clack for a ship that only flies past; "
+	for v: float in [20.0, 3.0]:   # caught by the dock: once it lies there, not on the way in
+		for k in 12:
+			_me.global_position = dock
+			_me.velocity = Vector3(v, 0, 0)
+			await _wait(0.1)
+		print("[dock reward] in reach at %.0f m/s: %d clacks" % [v, rang.call("dock_has")])
+		if rang.call("dock_has") != (1 if v < 4.0 else 0):
+			bad += "in reach at %.0f m/s: %d clacks; " % [v, rang.call("dock_has")]
+	Sfx._voices.erase("dock_has")
+	DockSound._ship = 0   # as if you came aboard here
+	for k in 20:
+		_me.global_position = dock
+		await _wait(0.1)
+	if rang.call("dock_has") != 0:
+		bad += "a clack for a ship that lay there already; "
+	DockSound._crates = 0
+	var heard := 0
+	var least := 0.0
+	for k in 14:
+		if DockSound.crate(arena, _me, base, base.global_position, k == 13):
+			heard += 1
+		await _wait(0.4)
+		least = minf(least, DockSound._room)
+	print("[dock reward] of 14 crates %d heard, the conveyor %.1f dB" % [heard, least])
+	if heard != 6 or least > -5.9:
+		bad += "of 14 crates %d heard, conveyor %.1f dB; " % [heard, least]
+	if DockSound.crate(arena, null, base, base.global_position, true):
+		bad += "a crate of somebody else is heard aboard your ship; "
+	await _wait(3.0)
+	if DockSound._room < -0.1:
+		bad += "the conveyor stays down; "
+	for n in ["ui:part_paid", "ui:ship_paid"]:
+		Sfx._voices.erase(n)
+	Sfx.news_rung.erase("ship_ready")
+	DockSound.paid(arena, 4, 0.6, true)
+	arena._ship_ready_heard()
+	var seen := {}   # a part's sound is over before the sweep is: count each as it comes
+	var early := 0
+	for k in 18:
+		await _wait(0.05)
+		for n in ["ui:part_paid", "ui:ship_paid"]:
+			for p in Sfx._voices.get(n, []):
+				if is_instance_valid(p):
+					seen.get_or_add(n, {})[p.get_instance_id()] = true
+		if k == 10:
+			early = int(Sfx.news_rung.get("ship_ready", 0))
+	var row := [seen.get("ui:part_paid", {}).size(), seen.get("ui:ship_paid", {}).size(), early]
+	for k in 60:
+		await _wait(0.1)
+		if int(Sfx.news_rung.get("ship_ready", 0)) > 0:
+			break
+	row.append(int(Sfx.news_rung.get("ship_ready", 0)))
+	print("[dock reward] parts, hatch, bell too early, bell: ", row)
+	if row != [4, 1, 0, 1]:
+		bad += "parts, hatch, bell too early, bell: %s; " % [row]
+	_me.system = sys
+	_me.global_position = home
+	return bad
+
+
+## A laser on one rock for minutes: it sinks twice, is news again at the next rock, and is
+## gone the moment the hold is full.
+func _long_rock() -> String:
+	if DisplayServer.get_name() == "headless":
+		return "needs a display (xvfb): headless plays no sound, so it would pass whatever the code does"
+	var was: int = await _board("Prospector")
+	await _wait(1.0)
+	WorkSound._full = false
+	var i: int = _me.types.find("mining")
+	var now := 1000.0
+	var got := []
+	#             rock, s at it
+	for row: Array in [[7, 4.0], [7, 12.0], [7, 20.0], [8, 3.0], [7, 3.0], [8, 12.0]]:
+		for k in int(row[1] * 10.0):
+			now += 0.1
+			WorkSound._laser(arena, [_me.ship_id, i, "rock", row[0]], now)
+		got.append(roundi(WorkSound._lasers["%d/%d" % [_me.ship_id, i]].p.volume_db))
+	var from: int = got[0]
+	got = got.map(func(v): return v - from)
+	WorkSound._full = true
+	WorkSound._lasers.clear()
+	WorkSound._laser(arena, [_me.ship_id, i, "rock", 8], now + 0.1)
+	var left := WorkSound._lasers.size()
+	WorkSound._full = false
+	WorkSound._worked.clear()
+	print("[long rock] after 4, 16, 36 s, a new rock, back at once, 18 s on: %s; lasers with a full hold: %d" % [got, left])
+	await _leave(was)
+	return "" if got.slice(0, 4) == [0, -10, -14, 0] and got[4] > -4 and got[5] == -10 and left == 0 else "levels %s, lasers with a full hold %d" % [got, left]
+
+
 ## An Outpost's command deck falls: what goes off for it is heard at a gun, once, and not before.
 func _deck_falls() -> String:
 	if DisplayServer.get_name() == "headless":
@@ -8800,6 +9117,8 @@ func _star_wakes() -> String:
 			var hum: Array = Sfx._voices.get("sp_wake_count", [])
 			if from < 0.0 and not hum.is_empty() and is_instance_valid(hum[0]) and hum[0].get_playback_position() > 0.0:
 				from = hum[0].get_playback_position()
+		if Sfx.counting() != (row[4] == 1):   # the ship's own hum makes room for it
+			bad += "%s: our own hum steps back %s; " % [row[0], Sfx.counting()]
 		await _wait(maxf(0.0, float(row[3])) + 3.0)
 		var got := [Sfx._voices.get("sp_wake_count", []).size(), Sfx._voices.get("sp_wake_swell", []).size()]
 		print("[star wakes] %s: hum and swell %s, the hum at %.1f s of it" % [row[0], got, from])
@@ -8831,6 +9150,8 @@ func _star_wakes() -> String:
 	sy.erase("wake")
 	stand[0] = home
 	await _wait(0.3)
+	if Sfx.counting():
+		bad += "our own hum never comes back; "
 	_hold = Callable()
 	return bad
 
