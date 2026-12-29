@@ -2459,10 +2459,38 @@ func pilot_scatter() -> float:
 	return wide + Defs.GUN_SPREAD + helm_scatter()
 
 
+var _nose_foe := 0        # under_nose's answer of this tick
+var _nose_tick := -1
+
+## Nothing locked: the enemy in sight (within Defs.FIGHT_SIGHT) that the pilot points at (the one
+## nearest to the nose's line, its hull no farther off it than the help reaches), or null.
+## For the shot alone, nothing is locked or marked by it. Asked once a tick for all guns.
+func under_nose(dir: Vector3, arena: Node) -> Node:
+	if _nose_tick == Engine.get_physics_frames():
+		return arena.ships.get(_nose_foe)
+	_nose_tick = Engine.get_physics_frames()
+	_nose_foe = 0
+	var least := INF
+	for id in arena.ships:
+		var o: Node = arena.ships[id]
+		if o == self or not o.alive or not ShipSystems.fight_foe(self, o) or not arena.same_space(self, o) or Cloak.hides(o, team):
+			continue
+		var to: Vector3 = o.global_position - global_position
+		if to.length() > Defs.FIGHT_SIGHT + o.radius:
+			continue
+		var off := dir.angle_to(to)
+		if off < least and off - atan2(o.radius, to.length()) < Defs.HELM_AIM_ASSIST:
+			least = off
+			_nose_foe = id
+	return arena.ships.get(_nose_foe)
+
+
 ## Aim helper: if the shot points close enough to the declared target tile
 ## (or the locked ship), steer it onto the tile with lead.
 func _assist(dir: Vector3, muzzle: Vector3, w: Dictionary, max_angle: float, arena: Node, seat := "", person := false, pilot := false) -> Vector3:
 	var t = arena.ships.get(target_id)
+	if t == null and person and pilot:
+		t = under_nose(dir, arena)
 	if t == null or not (t.alive or t.wreck >= 0.0) or not arena.same_space(self, t):
 		return dir
 	# A pilot points with the nose, from the ship's middle: asked from each gun, two
