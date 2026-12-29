@@ -121,6 +121,8 @@ func _key(name: String, down: bool) -> void:
 	await get_tree().process_frame
 
 
+var _spot := Vector3.ZERO   # what `see` or `give` last looked at
+
 func _arena() -> Node:
 	return get_tree().root.find_children("*", "", true, false).filter(func(q): return q.get("match_rules") != null and q.has_method("request_seat"))[0]
 
@@ -596,12 +598,14 @@ func _do(line: String) -> void:
 			me.global_position = at + way * n.call(2)
 			me.global_basis = Basis.looking_at(-way, Vector3.UP).rotated(Vector3.UP, deg_to_rad(n.call(4) if w.size() > 4 else 0.0))
 			me.velocity = Vector3.ZERO
+			_spot = at
 			print("[drive] see ", w[1], " ", at)
 		"bare":   # bare NAME: a still of space alone, no plate, no word
 			for q in get_tree().root.find_children("*", "Control", true, false):
 				if q.get("_subs") is Array and q.get("_holders") is Array:
 					await RenderingServer.frame_post_draw
 					q._subs[0].get_texture().get_image().save_png("%s/%s.png" % [dir, w[1]])
+					print("[drive] bare ", w[1], " at ", q._subs[0].get_camera_3d().unproject_position(_spot))
 		"claim":   # somebody of my team has sat down in the abandoned ship
 			for q in _arena().ships.values():
 				if q.team == Finds.TEAM:
@@ -610,6 +614,7 @@ func _do(line: String) -> void:
 			var a := _arena()
 			var me := _who(a, "me")
 			var at: Vector3 = me.global_position + me.global_basis * Vector3(n.call(3), 0, -n.call(2))
+			_spot = at
 			print("[drive] give ", a.economy.spawn_find({"kind": w[1], "tier": int(n.call(4)) if w.size() > 4 else 1, "pos": at, "sys": int(me.system), "seed": 7}))
 		"yaw":   # my ship turns by so many degrees
 			_who(_arena(), "me").rotate_y(deg_to_rad(n.call(1)))

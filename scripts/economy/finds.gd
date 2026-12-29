@@ -128,8 +128,8 @@ func spawn_find(find: Dictionary) -> int:
 func _derelict(pos: Vector3, t: int, rng: RandomNumberGenerator, sys := -1) -> int:
 	var v: float = DERELICT_VALUE[t]
 	var pool := {"ferrite": roundf(v * 0.6), "volatiles": roundf(v * 0.4 / 2.0)}
-	# Its look: a preset of the same size class, broken in two (BrokenHull).
-	var names: Array = HALF_SHIPS[t]
+	# Its look: a preset, a corvette at least, broken in two (BrokenHull).
+	var names: Array = HALF_SHIPS[maxi(t, 1)]   # half a shuttle would be too small to see
 	var was: String = names[rng.randi_range(0, names.size() - 1)]
 	var radius := 10.0 + 8.0 * t
 	return econ.add_wreck(pos, radius, pool, -1, null, true, [],
