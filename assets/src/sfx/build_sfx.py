@@ -671,6 +671,10 @@ out("core_grab", [[L(S("tiger_ii_t29_var_sfx_hatch_close_slam"), start=5.9, dur=
     L(S("Metal_Chain_Hit_10"), at=0.03, dur=0.5, pitch=0.8, hp=250, gain=-6, fout=0.35, snap=True)]], tilt=(0.5, 0.6))
 out("core_drop", [[L(F("m", 640204), start=0.15, dur=0.8, pitch=0.9, hp=220, fout=0.5, snap=True), L(S("Metal_Plate_Hit_02_06"), at=0.01, dur=0.6, pitch=0.6, hp=250, lp=5000, gain=-1, fout=0.4, snap=True),
     L(F("m", 640204), start=0.15, at=0.38, dur=0.5, pitch=1.1, hp=220, gain=-7, fout=0.35, snap=True)]], tilt=(0.5, 0.6))
+# LOOSE: the same drop as news for everybody, dull and deep for its owners. Its low end is cut:
+# its carrier blows up in that moment, and a blast must not swallow it (cue_check).
+core("core_loose", lambda k, lp: [L(F("m", 640204), start=0.15, dur=0.8, pitch=1.0 * k, hp=1200, lp=lp, fout=0.5, snap=True), L(S("Metal_Plate_Hit_02_06"), at=0.01, dur=0.6, pitch=0.6 * k, hp=900, lp=lp, gain=-1, fout=0.4, snap=True),
+    L(F("m", 640204), start=0.15, at=0.38, dur=0.5, pitch=1.1 * k, hp=220, lp=lp, gain=-7, fout=0.35, snap=True)], sub=-14)
 out("core_handoff", [[L(S("Metal_Chain_Hit_10"), dur=0.35, pitch=0.7, hp=200, gain=-3, fout=0.25, snap=True),
     L(S("tiger_ii_t29_var_sfx_hatch_close_slam"), start=0.4, at=0.28, dur=0.6, pitch=0.85, hp=120, fout=0.4, snap=True)]], tilt=(0.5, 0.6))
 out("core_set", [[L(F("co", 541029), dur=0.9, pitch=1.4, hp=60, lp=3000, gain=-16, fout=0.6, snap=True), L(F("co", 814976), start=2.95, at=0.0, dur=0.8, pitch=0.8, hp=250, fout=0.5, snap=True)]], tilt=(0.5, 0.6))
@@ -1101,3 +1105,7 @@ out("wreck_down", [[L(OFFM, start=0.3, dur=2.8, glide=(1.1, 0.38), hp=230, sat=8
 out("lock_off", [[L(F("v22", 829850), dur=0.3, pitch=0.7, hp=220, lp=3500, fout=0.2, snap=True)]], tilt=(0.5, 0.5), peak=-3.0)
 # A star turns to strange matter: the ice of a whole lake breaks (the same matter as the strange warhead's ice, far bigger).
 out("sp_star_turns", [[L(F("lake", 737896), start=43.74, dur=4.2, pitch=0.65, hp=230, fin=0.03, fout=1.2)]], tilt=(0.5, 0.5), peak=-1.0)
+# ... and as the system begins to turn: hair cracks in the same ice, high and thin, minutes before it breaks.
+out("sp_star_begins", [[L(F("lake", 737896), start=29.63, dur=1.7, pitch=0.8, hp=230, fin=0.01, fout=0.5, sat=6)]], tilt=(0.5, 0.5), peak=-3.0)
+# A flare star's ash rolls over you: a dune's sand that flows and flows. It hurts nobody, so it is wide and soft beside the grit of sp_dust_loop.
+out("sp_ash_loop", [[L(F("ash", 825860), start=4.0, dur=11.0, pitch=0.8, hp=220, lp=2600, **BED)]], loop=True, tilt=(0.5, 0.5), peak=-4.0)

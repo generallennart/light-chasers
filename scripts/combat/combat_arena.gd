@@ -413,6 +413,10 @@ func _ready() -> void:
 		var og: Node = load("res://scripts/dev/ore_guard.gd").new()
 		og.rules = match_rules
 		add_child(og)
+	if "--ash-guard" in OS.get_cmdline_user_args() and match_rules:
+		var ag: Node = load("res://scripts/dev/ash_guard.gd").new()
+		ag.rules = match_rules
+		add_child(ag)
 	if "--void-guard" in OS.get_cmdline_user_args() and match_rules:
 		var vg: Node = load("res://scripts/dev/void_guard.gd").new()
 		vg.rules = match_rules
@@ -425,6 +429,14 @@ func _ready() -> void:
 		var eg: Node = load("res://scripts/dev/echo_guard.gd").new()
 		eg.rules = match_rules
 		add_child(eg)
+	if "--ring-arrow" in OS.get_cmdline_user_args() and match_rules:
+		var ra: Node = load("res://scripts/dev/ring_arrow.gd").new()
+		ra.arena = self
+		add_child(ra)
+	if "--home-way" in OS.get_cmdline_user_args() and match_rules:
+		var hw: Node = load("res://scripts/dev/home_way.gd").new()
+		hw.rules = match_rules
+		add_child(hw)
 	if "--chain-ram" in OS.get_cmdline_user_args() and match_rules:
 		var ram: Node = load("res://scripts/dev/chain_ram.gd").new()
 		ram.rules = match_rules
@@ -1844,9 +1856,11 @@ func _on_ship_destroyed(ship: Node) -> void:
 	var stays := Hulk.stays(self, ship)
 	if stays:
 		_wreck_fx.rpc(ship.ship_id)
+	var told := []   # who was aboard has the story of their own
 	for peer in crew:
 		if crew[peer].ship == ship.ship_id or crew[peer].walk == ship.ship_id:
 			_kill(peer)
+			told.append(peer)
 			crew[peer]["cause"] = str(ship.get_meta("last_harm", ""))
 			if crew[peer]["cause"] == ShipSystems.CHARGE_HARM and crew[peer].team != ship.team:
 				crew[peer]["cause"] = "charge_ship"   # a boarder: it was not their ship
@@ -1868,6 +1882,7 @@ func _on_ship_destroyed(ship: Node) -> void:
 			economy.ship_lost(ship)   # parts and cargo stay aboard the wreck
 	elif not match_rules and not tutorial and not _slot_left(ship.team, ship.get_meta("slot", 0)):
 		_rebuild_queue.append({"team": ship.team, "design": ship.design_name, "slot": ship.get_meta("slot", 0), "at": _time + Defs.SHIP_REBUILD_TIME, "was": ship.ship_id})
+	_tell_lost(ship, told, stays)
 	if stays:
 		Hulk.start(self, ship)
 		return
@@ -2221,7 +2236,7 @@ func hurt_drone(s: Node, seat: String, damage: float, by := 0) -> void:
 	var key := [s.ship_id, seat]
 	_drone_hp[key] = float(_drone_hp.get(key, Defs.DRONE_HP)) - damage
 	if _drone_hp[key] <= 0.0:
-		_floor_heard.rpc("drone_break", s.ship_id, Interior.tile_center(Interior.seat_tile(s, seat)))   # as one on its feet
+		_floor_heard.rpc("drone_break", s.ship_id, Interior.tile_center(Interior.seat_tile(s, seat)), true)
 		drone_down(s, seat, by)
 
 
@@ -2777,6 +2792,10 @@ func _kill(peer: int, cause := "") -> void:
 	if fell != null and fell.alive and avatar_pos.has(peer) and avatar_pos[peer][0] == fell.ship_id and not fell.has_meta("erased") \
 			and not Skill.race(crew[peer]).has("blast"):   # a Zoltan leaves only light
 		_floor_heard.rpc("crew_fall", fell.ship_id, avatar_pos[peer][1])
+	var sat = ships.get(int(crew[peer].get("ship", 0)))
+	if sat != null and sat.alive and fell == null and crew[peer].get("seat", "") != "" and cause != "left" and not sat.has_meta("erased") \
+			and not Skill.race(crew[peer]).has("blast"):   # at a station as on foot (vision, 29 Dec)
+		_floor_heard.rpc("crew_fall", sat.ship_id, Interior.tile_center(Interior.seat_tile(sat, crew[peer].seat)), true)
 	Respawn.died(self, peer)
 	crew[peer].dead = Defs.RESPAWN_TIME
 	crew[peer].erase("ended")
@@ -3592,6 +3611,8 @@ func _shells_switched(ship_id: int, gear: Array, by: int) -> void:
 	if not multiplayer.is_server():
 		FabGear.unpack(s, gear)   # at once, not with the next snapshot
 	if by == multiplayer.get_unique_id():
+		if controller:
+			controller.unsay_shells()
 		Sfx.ui("load_switch", Sfx.level("load_switch") + 4.0)   # ui() takes 4 off
 
 
@@ -4179,6 +4200,84 @@ func _warn_base(b: Node, who: String, away: String) -> void:
 		_warn_team(b.team, who, "here, " + Clarity.metres(s.global_position.distance_to(b.global_position)) if near else "here" if s == b else away, func(p): return p == q)
 
 
+## The people of its team aboard ship s, who flies it first. Every peer.
+func people_on(s: Node) -> Array:
+	var out: Array = crew.keys().filter(func(q: int) -> bool:
+		var c: Dictionary = crew[q]
+		return c.team == s.team and c.get("dead", 0.0) <= 0.0 and s.ship_id in [int(c.get("ship", 0)), int(c.get("walk", 0))] and Net.players.has(q) and not BotBoard.is_bot(self, q))
+	out.sort_custom(func(a: int, b: int) -> bool: return (crew[a].seat == "helm") as int > (crew[b].seat == "helm") as int)
+	return out
+
+
+## Its name in a line for the whole team: "BEN'S GLEANER", empty "YOUR GLEANER".
+func ship_whose(s: Node) -> String:
+	var who := people_on(s)
+	return "%s %s" % ["YOUR" if who.is_empty() else str(Net.players[who[0]]).to_upper() + "'S", s.mark_name().to_upper()]
+
+
+## A ship of the team is shot at, empty or with a friend aboard, and `more` others
+## beside it. Who is aboard or near sees it. A friend in another system: said, without
+## the bell, for nobody gets there in time (vision, 29 Dec).
+func warn_ship(s: Node, more := 0) -> void:
+	var there := people_on(s)
+	for q in crew:
+		var c: Dictionary = crew[q]
+		if c.team != s.team or q in there:
+			continue
+		var on: Node = ships.get(int(c.get("ship", 0)), ships.get(int(c.get("walk", 0))))
+		var here: bool = on != null and same_system(on, s)
+		if here and not there.is_empty() and on.global_position.distance_to(s.global_position) < Defs.FIGHT_SIGHT:
+			continue
+		_warn_team(s.team, ship_whose(s) + TopPlates.SHIP_HIT,
+			ship_place(s, q) + ("" if more == 0 else TopPlates.MORE % more), func(p): return p == q)
+		if here or there.is_empty():
+			news_to(s.team, "base_blow", 1, q)
+
+
+## Where ship s is, for person q of its team. Every peer.
+func ship_place(s: Node, q: int) -> String:
+	var base: Node = economy.docked_base(s)
+	var c: Dictionary = crew.get(q, {})
+	var on: Node = ships.get(int(c.get("ship", 0)), ships.get(int(c.get("walk", 0))))
+	var at := "at the dock" if base != null else "here" if people_on(s).is_empty() else ""
+	if on == null or not same_system(on, s):
+		var away: String = "in %s" % galaxy.system(galaxy.ship_system(s)).name
+		return at + " " + away if base != null else away
+	return at if on == base else at + (", " if at != "" else "") + Clarity.metres(on.global_position.distance_to(s.global_position))
+
+
+## Nobody shoots at it any more: the line goes for whoever has not read it yet.
+func ship_safe(team: int, ship: String) -> void:
+	for q in crew:
+		if crew[q].team == team:
+			if q == multiplayer.get_unique_id():
+				_ship_safe(ship)
+			elif multiplayer.get_peers().has(q):
+				_ship_safe.rpc_id(q, ship)
+
+
+@rpc("authority", "reliable")
+func _ship_safe(ship: String) -> void:
+	if controller:
+		controller.plates.unsay_ship(ship)
+
+
+## For the maps of its team: which of its ships are shot at now (meta "ship_hit").
+func ships_hit(team: int, ids: Array) -> void:
+	for q in crew:
+		if crew[q].team == team:
+			if q == multiplayer.get_unique_id():
+				_ships_hit(ids)
+			elif multiplayer.get_peers().has(q):
+				_ships_hit.rpc_id(q, ids)
+
+
+@rpc("authority", "reliable")
+func _ships_hit(ids: Array) -> void:
+	for s in ships.values():
+		s.set_meta("ship_hit", s.ship_id in ids)
+
+
 func _warn_team(team: int, who: String, text: String, whom := Callable()) -> void:
 	if team_out(team):
 		return   # its people watch: nothing is theirs to do
@@ -4418,7 +4517,9 @@ func _place_name_tag(a: Node3D) -> void:
 	var f: Font = tag.font if tag.font else ThemeDB.fallback_font
 	var fw := f.get_string_size(tag.text, HORIZONTAL_ALIGNMENT_LEFT, -1, tag.font_size).x
 	var at := cam.unproject_position(tag.global_position)
-	var per_px := cam.unproject_position(tag.global_position + cam.global_basis.x * tag.pixel_size * tag.global_basis.get_scale().x).x - at.x
+	# Over 4 m, not over one of its pixels: far from the middle of the map that step
+	# is too small for the numbers, and names lay on each other (29 Dec).
+	var per_px := (cam.unproject_position(tag.global_position + cam.global_basis.x * 4.0).x - at.x) / 4.0 * tag.pixel_size * tag.global_basis.get_scale().x
 	if per_px <= 0.0:
 		return
 	var size := Vector2(fw, tag.font_size * 1.2) * per_px
@@ -4930,6 +5031,8 @@ func _physics_process(delta: float) -> void:
 		return
 	SeatSwap.step(self)
 	_time += delta
+	if Engine.get_physics_frames() % 6 == 0:
+		Net.fit_room(ships)
 	_step_covers()
 	_step_lab_drill(delta)
 	for id in ships:
@@ -5267,6 +5370,26 @@ func _ship_ready_heard() -> void:
 func _notice(text: String) -> void:
 	if controller:
 		controller._show_notice(text.replace("{shells}", Keybinds.label("shells")))   # your key, not the host's
+
+
+## A ship of the team is lost: told once to everybody of it who was not aboard and
+## cannot save the wreck (those read IS A WRECK), with the name of who flew it.
+func _tell_lost(s: Node, told: Array, stays: bool) -> void:
+	if s.has_meta("lab_crew") or s.has_meta("post") or Respawn.is_base(s) or team_out(s.team):
+		return
+	for p: int in crew:
+		if crew[p].team == s.team and not p in told and BotBoard.person(crew[p]) and not (stays and Hulk.can_reach(self, p, s)):
+			var text := Hulk.lost_words(s, p)
+			if p == multiplayer.get_unique_id():
+				_ship_lost(text)
+			elif multiplayer.get_peers().has(p):
+				_ship_lost.rpc_id(p, text)
+
+
+@rpc("authority", "reliable")
+func _ship_lost(text: String) -> void:
+	if controller:
+		controller.plates.lost(text, controller._plate_t)
 
 
 ## The small white line under the news: nothing you must act on.
@@ -6898,16 +7021,20 @@ const FLOOR_HEAR := 25.0
 const FLOOR_WALL := 8.0   # m a wall adds
 
 @rpc("authority", "call_local", "reliable")
-func _floor_heard(snd: String, ship_id: int, local: Vector3) -> void:
+func _floor_heard(snd: String, ship_id: int, local: Vector3, seated := false) -> void:
 	var s = ships.get(ship_id)
 	if DisplayServer.get_name() == "headless" or s == null or _aboard() != ship_id:
 		return
 	var ear := _ear_in(s)
+	var ours: bool = int(crew.get(multiplayer.get_unique_id(), {}).get("team", s.team)) == s.team
+	if seated and not ours and not Hazards.same_room(s, Interior.tile_of(ear), Interior.tile_of(local)):
+		return   # who sits where must not reach a boarder through a wall
+	var db := MateSound.SOFTER if snd == "drone_break" and ours else 0.0   # one of our hired ones: softer than a person
 	var d := ear.distance_to(local)
 	if not Interior.line_of_sight(s, ear, local):
 		d += FLOOR_WALL
 	if d < FLOOR_HEAR:
-		Sfx.through_hull(snd, s.global_transform * local, d, null, linear_to_db(sqrt(clampf((FLOOR_HEAR - d) / (FLOOR_HEAR - 3.0) * 3.0 / maxf(d, 3.0), 0.0001, 1.0))))
+		Sfx.through_hull(snd, s.global_transform * local, d, null, linear_to_db(sqrt(clampf((FLOOR_HEAR - d) / (FLOOR_HEAR - 3.0) * 3.0 / maxf(d, 3.0), 0.0001, 1.0))) + db)
 
 
 ## Point defence at `a` fires at `b`: what saves you is heard (vision 24 Dec).
@@ -6988,11 +7115,11 @@ func spike_snapped(at: Vector3, a_id: int, b_id: int) -> void:
 
 ## Host: a sound that goes with words the team gets at the same moment. times:
 ## struck once or twice, the second one nearer.
-func news_to(team: int, snd: String, times := 1) -> void:
+func news_to(team: int, snd: String, times := 1, only := 0) -> void:
 	if team_out(team):
 		return
 	for q in crew:
-		if crew[q].team == team:
+		if crew[q].team == team and only in [0, q]:
 			if q == multiplayer.get_unique_id():
 				_team_news(snd, times)
 			elif multiplayer.get_peers().has(q):
@@ -13218,7 +13345,7 @@ func _run_crew_test() -> void:
 	tp.say("KERA · Red giant", TopPlates.NEWS, 0.8, false)
 	if TopPlates.core_of(tp.now.get("text", "")) == "":
 		fails.append("the name of a place pushes the Core's order away")
-	for core26: Array in [["RED HAS YOUR CORE: take it back within 5 min or your team is out", "YOUR"], ["CORE: Your team has its Core back. It is off enemy maps.", "YOUR"], ["CORE: RED retook their Core. It is off your maps.", "RED"], ["CORE: The vault is empty: RED hid its Core somewhere else", ""], ["GUN 1 BROKEN", ""]]:
+	for core26: Array in [["RED HAS YOUR CORE: take it back within 5 min or your team is out", "YOUR"], ["CORE: Your team has its Core back. It is off enemy maps.", "YOUR"], ["CORE: RED retook their Core. It is off your maps.", "RED"], ["CORE: " + CoreWords.back(1, 0, false), "RED"], ["CORE: " + CoreWords.back(1, 1, false), "YOUR"], ["CORE: The vault is empty: RED hid its Core somewhere else", ""], ["GUN 1 BROKEN", ""]]:
 		if TopPlates.core_of(core26[0]) != core26[1]:
 			fails.append("'%s' is taken for news of the Core '%s'" % [core26[0], TopPlates.core_of(core26[0])])
 	# What ends your ship stands over all of it, in one piece (clarity, 24 Dec).

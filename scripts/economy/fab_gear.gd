@@ -37,6 +37,7 @@ const THROUGH := "THROUGH ARMOUR"
 const THROUGH_SHOWN := 2.5   # s, on the room's row aboard the ship that was hit
 const WARN := "Dense shells go through your armour. Shields and Neutronium plates stop them."
 const WARN_GAP := 60.0
+const SITS := "Normal shells: "   # the line for whoever sits down at such a gun begins so
 
 
 static func register(st: Storage) -> void:
@@ -284,7 +285,7 @@ static func person_sits(s: Node, seat: String, peer: int, arena: Node) -> void:
 	if n > 0 and (was or not told.has([peer, seat])):
 		told[[peer, seat]] = true
 		s.set_meta("dense_told", told)
-		arena.notify_peer(peer, "Normal shells: {shells} for dense, %d left" % n)
+		arena.notify_peer(peer, SITS + "{shells} for dense, %d left" % n)
 
 
 ## Every peer: part i was struck behind its armour. Shown on its room's row.

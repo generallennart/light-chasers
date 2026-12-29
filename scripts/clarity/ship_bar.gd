@@ -1211,14 +1211,23 @@ func _draw_line() -> void:
 	if l[0] == "":
 		return
 	var r := Rect2(PAD, _line_y, BAR_W - PAD * 2.0, LINE_ROW - 4.0)
-	draw_rect(r, Color(1, 1, 1, 0.1))
+	# Something is wrong: the words as bright as the calm ones, on amber, behind the
+	# triangle of the amber plates; amber words were the dimmer ones in grey (vision, 29 Dec).
+	draw_rect(r, Color(Clarity.AMBER, 0.38) if l[1] else Color(1, 1, 1, 0.1))
 	draw_rect(Rect2(r.position, Vector2(3.0, r.size.y)), Clarity.AMBER if l[1] else Color.WHITE)
 	var f := ThemeDB.fallback_font
 	var fs := 13
-	while fs > 10 and f.get_string_size(l[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > r.size.x - 14.0:
+	var x := 9.0
+	if l[1]:
+		var c := r.position + Vector2(13.5, r.size.y * 0.5)
+		draw_colored_polygon(PackedVector2Array([c + Vector2(0, -6.5), c + Vector2(7, 5.5), c + Vector2(-7, 5.5)]), Color.WHITE)
+		draw_line(c + Vector2(0, -3), c + Vector2(0, 1.6), Color.BLACK, 1.8)
+		draw_line(c + Vector2(0, 3), c + Vector2(0, 4.6), Color.BLACK, 1.8)
+		x = 25.0
+	while fs > 10 and f.get_string_size(l[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > r.size.x - x - 5.0:
 		fs -= 1
-	_txt(r.position + Vector2(9.0, 13.0), l[0], fs, Clarity.AMBER if l[1] else Color.WHITE)
-	line_drawn = [l[0], f.get_string_size(l[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x, r.size.x - 14.0]
+	_txt(r.position + Vector2(x, 13.0), l[0], fs, Color.WHITE)
+	line_drawn = [l[0], f.get_string_size(l[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x, r.size.x - x - 5.0]
 
 
 ## Lays out every chip and row; rows of one-line chips allowed (0 = full
@@ -1374,32 +1383,48 @@ func _key_row() -> Array:
 		if seat == "control" and _ship.has_method("control_manned") and _ship.control_manned("doors"):
 			out.append([Keybinds.fmt("{lockdown}").to_upper(), "doors"])
 	out.append(["HOLD TAB", "point"])
-	if not (out[0][1] == "stand up and fix" and out.size() > 2):   # a gunner's row is full then
-		out.append(["F1", "help"])
+	out.append(["F1", "help"])   # it never goes because a neighbour got longer (vision, 29 Dec): the row closes up
 	return out
 
 
 ## Seated with a fire, a hole or a broken system aboard: the one thing to do
-## about it. The rows say what and where.
+## about it. The rows say what and where. Behind a gun that can hit somebody only for
+## what ends the fight or the ship (MendNow, vision, 29 Dec); the rest keeps its mark.
 func _needs_hands() -> bool:
 	var me: Dictionary = controller.my()
 	return me.get("seat", "") != "" and me.get("walk", 0) == 0 and _ship.team == me.get("team", -1) \
-		and controller.walk_hud.air_drawn.is_empty() and _sys.any(func(g): return g.fires > 0 or g.breaches > 0 or g.broken > 0)
+		and controller.walk_hud.air_drawn.is_empty() and _sys.any(func(g): return g.fires > 0 or g.breaches > 0 or g.broken > 0) \
+		and MendNow.why(controller.arena, _ship, me.seat) != ""
 
+
+## [room inside a key, after it, after its word]: the loose row, or closed up.
+const KEY_GAPS := [[10.0, 4.0, 7.0], [6.0, 3.0, 4.0]]
+
+func _keys_wide(gaps: Array) -> float:
+	var f := ThemeDB.fallback_font
+	var w := -float(gaps[2])
+	for kc in _keys:
+		w += maxf(16.0, f.get_string_size(kc[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x + gaps[0]) + gaps[1] + f.get_string_size(kc[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + gaps[2]
+	return w
+
+
+var keys_end := 0.0   # guard: the row's right end, in the bar's own px
 
 func _draw_keys() -> void:
 	var f := ThemeDB.fallback_font
 	var x := PAD
+	var gaps: Array = KEY_GAPS[0] if PAD + _keys_wide(KEY_GAPS[0]) <= size.x / _scale - PAD else KEY_GAPS[1]
 	var y := _top
 	for kc in _keys:
-		var cw: float = maxf(16.0, f.get_string_size(kc[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x + 10.0)
+		var cw: float = maxf(16.0, f.get_string_size(kc[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x + gaps[0])
 		var cr := Rect2(x, y, cw, 14.0)
 		draw_rect(cr, Color(0.05, 0.07, 0.12, 0.95))
 		draw_rect(cr, Color(1, 1, 1, 0.85), false, 1.0)
 		Clarity.key_string(self, f, Vector2(x + (cw - f.get_string_size(kc[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x) * 0.5, y + 10.5), kc[0], 9, Color.WHITE)
-		x += cw + 4.0
+		x += cw + gaps[1]
 		_txt(Vector2(x, y + 11.0), kc[1], 10, Clarity.ACT if kc[1] == "stand up and fix" else Color(1, 1, 1, 0.85))
-		x += f.get_string_size(kc[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 7.0
+		x += f.get_string_size(kc[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + gaps[2]
+	keys_end = x - gaps[2]
 
 
 ## "Ben brings a battery" and the like, "" = nobody does (BatteryRun).

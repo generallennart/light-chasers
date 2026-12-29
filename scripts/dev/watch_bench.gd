@@ -14,6 +14,10 @@ const STARTS := 5
 var arena: Node
 var bad := []
 var hits := 1.0        # share of a person's shots that hit
+var _waits := ""       # where the drone stands before anybody comes
+var _second := -1      # the bay of a second drone
+var _inside := 0.0     # s the two stood inside each other
+var _stood := []
 var _rng := RandomNumberGenerator.new()
 
 
@@ -36,7 +40,7 @@ func _go() -> void:
 	await get_tree().create_timer(1.0).timeout
 	arena.set_physics_process(false)
 	print("WATCH hp %d, %.0f damage every %.2f s, aim %.1f, pace %.2f, hits %.2f, stops at %.1f m" % [BayDrones.HP.watch, BayDrones.WATCH_DAMAGE, BayDrones.WATCH_GAP, BayDrones.AIM, BayDrones.HUNT, hits, BayDrones.STOP_AT])
-	for n: String in SHIPS:
+	for n: String in _ships():
 		var s: Node = arena.ships[arena.spawn_design(0, n, Vector3(0, 4000, 0), 0.0, 0)]
 		await get_tree().process_frame
 		_ship(s, n)
@@ -44,6 +48,14 @@ func _go() -> void:
 	# be down well before (vision and QA round 38, 24 Dec).
 	print("WATCH GUARD PASS" if bad.is_empty() else "WATCH GUARD FAIL: " + "; ".join(bad))
 	get_tree().quit(0 if bad.is_empty() else 1)
+
+
+## --ships=Ranger,Wasp: only those.
+func _ships() -> Array:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--ships="):
+			return Array(a.trim_prefix("--ships=").split(","))
+	return SHIPS
 
 
 func _ship(s: Node, title: String) -> void:
@@ -63,7 +75,7 @@ func _ship(s: Node, title: String) -> void:
 		rooms.sort_custom(func(x, y): return [_path(s, s.cells[x], goal).size(), x] < [_path(s, s.cells[y], goal).size(), y])
 	if OS.get_cmdline_user_args().has("--spots"):
 		for i in rooms:
-			_spot(s, i, goal, from, title)
+			_spot(s, i, goal, from, title, rooms if i == rooms[0] or i == rooms[-1] else [])
 	var bay: int = -1 if rooms.is_empty() else rooms[0]
 	if bay < 0:
 		print("WATCH %s: no room for a bay" % title)
@@ -111,12 +123,30 @@ func _ship(s: Node, title: String) -> void:
 	s.queue_free()
 
 
-func _spot(s: Node, i: int, goal: Vector3i, from: Array, title: String) -> void:
+## --trace: with --spots, where drone and runner are every half second.
+func _spot(s: Node, i: int, goal: Vector3i, from: Array, title: String, rooms := []) -> void:
 	var was: String = s.types[i]
 	s.types[i] = "drones_watch"
+	if OS.get_cmdline_user_args().has("--trace"):
+		print("TRACE ---- %s %s, seat %s, starts %s" % [title, was, goal, from])
 	var ran := from.map(func(t): return _run(s, i, goal, [t], "run"))
 	var fought := from.map(func(t): return _run(s, i, goal, [t], "fight"))
-	print("SPOT %-10s %s, %d tiles from the seat: runners stood %s s, drone beaten %d of %d" % [title, was, _path(s, s.cells[i], goal).size() - 1, ran.map(func(x): return snappedf(x.stood, 0.1)), fought.filter(func(x): return x.killed).size(), from.size()])
+	print("SPOT %-10s %s, %d tiles from the seat, waits %s: runners stood %s s, drone beaten %d of %d" % [title, was, _path(s, s.cells[i], goal).size() - 1, _waits, ran.map(func(x): return snappedf(x.stood, 0.1)), fought.filter(func(x): return x.killed).size(), from.size()])
+	# Two who run from different ends, then the same with a second drone.
+	if not rooms.is_empty():
+		var j: int = rooms[(rooms.find(i) + 1) % rooms.size()]
+		var both := range(from.size()).map(func(k): return _run(s, i, goal, [from[k], from[(k + 2) % from.size()]], "run"))
+		var was2: String = s.types[j]
+		s.types[j] = "drones_watch"
+		_second = j
+		_inside = 0.0
+		var four := range(from.size()).map(func(k): return _run(s, i, goal, [from[k], from[(k + 2) % from.size()]], "run"))
+		_second = -1
+		s.types[j] = was2
+		print("PAIR %-10s two runners stood %s s, all down %d; with two drones %s s, all down %d, the drones inside each other %.1f s" % [title, both.map(func(x): return snappedf(x.stood, 0.1)), both.filter(func(x): return x.dead).size(),
+			four.map(func(x): return snappedf(x.stood, 0.1)), four.filter(func(x): return x.dead).size(), _inside])
+		if _inside > 3.0:   # cornered in a small cockpit there may be no free floor for a moment
+			bad.append("%s: two drones stand inside each other" % title)
 	s.types[i] = was
 
 
@@ -144,9 +174,14 @@ func _run(s: Node, bay: int, goal: Vector3i, from: Array, how: String) -> Dictio
 	s.remove_meta("drone_minds")
 	if how != "none":
 		BayDrones.start(arena, s, bay)
+		if _second >= 0 and _second != bay:
+			BayDrones.start(arena, s, _second)
 		for k in 1200:   # out before anybody comes: it is at its post
 			s.set_meta("drone_bots", 9.0)
 			BayDrones.step(arena, s, DT)
+	if s.house_drones.has(bay):
+		var at := ShipInterior.tile_of(s.house_drones[bay].at)
+		_waits = "%d tiles off%s" % [_path(s, at, goal).size() - 1, "" if ShipInterior.line_of_sight(s, s.house_drones[bay].at, ShipInterior.tile_center(goal)) else ", seat out of sight"]
 	var pups := []
 	for k in from.size():
 		var id := 9700 + k
@@ -160,6 +195,17 @@ func _run(s: Node, bay: int, goal: Vector3i, from: Array, how: String) -> Dictio
 		t += DT
 		s.set_meta("drone_bots", 9.0)
 		BayDrones.step(arena, s, DT)
+		if s.house_drones.has(bay) and _second != bay and s.house_drones.has(_second):
+			var here := [s.house_drones[bay].at, s.house_drones[_second].at]
+			if here == _stood and here[0].distance_to(here[1]) < 0.6:
+				_inside += DT   # both stand still in one place; passing each other is fine
+				if OS.get_cmdline_user_args().has("--trace") and fmod(_inside, 0.5) < DT:
+					print("INSIDE at %.1f s: %s / %s, minds %s" % [t, s.house_drones[bay], s.house_drones[_second], s.get_meta("drone_minds", {})])
+			_stood = here
+		if OS.get_cmdline_user_args().has("--trace") and how == "run" and s.house_drones.has(bay) and fmod(t, 0.5) < DT and arena.avatar_pos.has(pups[0].id):
+			var hd: Dictionary = s.house_drones[bay]
+			var pp: Vector3 = arena.avatar_pos[pups[0].id][1]
+			print("TRACE %4.1f drone %s %s%s, person %s, %.1f m, sees %s" % [t, ShipInterior.tile_of(hd.at), hd.job, " waits at a door" if not s.door_work.is_empty() else "", ShipInterior.tile_of(pp), pp.distance_to(hd.at), ShipInterior.line_of_sight(s, hd.at, pp)])
 		for p in pups:
 			if not arena.avatar_pos.has(p.id):
 				p.lost = Defs.CREW_HP

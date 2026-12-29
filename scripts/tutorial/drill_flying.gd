@@ -228,14 +228,14 @@ func _until_fires(on: bool) -> void:
 
 
 func _shooter_box() -> Array:
-	var c: Array = screen_box(_mark("shooter"), 232.0, 200.0).box
-	return [c[0], int(c[1]) + 14, c[2], c[3]]   # clear of the INCOMING plate above
+	return screen_box(_mark("shooter"), 260.0, 250.0).box   # FIRING AT YOU stands over the corners
 
 
 ## THE PAUSE (G: an NPC is "leagues worse than a player"; NpcHands): a pirate
 ## alone aboard leaves its helm for every load. It has a match's own hands here,
 ## so its pause is the real one: 6 s about every 28.
 func _spawn_lone() -> void:
+	_send_off("shooter")   # only there for LOCK ON's picture
 	var p := _clear_spot(260.0, 0.0)
 	var d := _spawn_pirate("lone", DesignLib.get_design("Dart"), p, _face_me(p), 1.0)
 	if d:
@@ -304,13 +304,18 @@ func _struck() -> bool:
 
 ## Far behind you, out of your lock: the lesson ends in quiet.
 func _send_lone_off() -> void:
+	_send_off("lone")
+
+
+func _send_off(who: String) -> void:
+	var d := ship_of(who)
+	if d == null:
+		return
 	key(KEY_D, false)
 	if ctl().pilot_locked():
 		ctl()._pilot_toggle_lock()
-	var d := ship_of("lone")
-	if d:
-		place(d, d.global_position + Vector3(0, 0, 9000).rotated(Vector3.UP, my_ship().rotation.y))
-		d.set_meta("lesson_done", true)
+	place(d, d.global_position + Vector3(0, 0, 9000).rotated(Vector3.UP, my_ship().rotation.y))
+	d.set_meta("lesson_done", true)
 
 
 func steps() -> Array:
@@ -382,6 +387,17 @@ func _steps_all() -> Array:
 			"marker": func(): return _part_mark("drone"), "label": "DRONE",
 			"hint": "Your guns fire where your nose points. The bar at the bottom fills until the next volley is ready.",
 			"solve": func(): await _hold_fire_until(func(): return _dead("drone"), 50.0), "limit": 60.0},
+		{"id": "locked", "sheet_only": true, "text": "", "sheet": 7.0, "sheet_hide": ["aim"], "sheet_keep": ["window"],
+			"enter": _spawn_shooter, "sheet_out": [],
+			"sheet_moment": func(): await _until_fires(false); _calm_box = _shooter_box(),
+			"check": func(): return tut._t_step > 14.0,
+			"solve": func(): await until(func(): return ship_of("shooter") != null, 10.0); await _lock_solve("shooter"); await until(func(): return tut._t_step > 14.0, 30.0)},
+		{"id": "fired", "sheet_only": true, "text": "", "sheet": 0.5, "sheet_hide": ["aim"], "sheet_keep": ["window"],
+			"sheet_moment": func(): await _until_fires(true),
+			"sheet_post": func(): Engine.time_scale = 1.0,
+			"sheet_out": func(): return [{"to": "flying/lock", "box": _shooter_box(), "pair": ["locked", _calm_box], "captions": ["locked on", "it fires at you"], "caption_size": 20}],
+			"check": func(): return tut._t_step > 26.0,
+			"solve": func(): await until(func(): return tut._t_step > 26.0, 40.0), "limit": 60.0},
 		{"id": "alone", "text": "One pirate, alone aboard. It shoots, so lock on ({RIGHT CLICK}), keep circling and watch it.",
 			"enter": _spawn_lone,
 			"check": func(): return tut._t_step > 6.0 and _lone_away(),
@@ -404,15 +420,4 @@ func _steps_all() -> Array:
 			"progress": func(): return float(my_ship().jump_charge) if my_ship() != null else 0.0,
 			"hint": "It takes %d s and goes toward the gate your nose points at. A hit on your jump drive stops it: hold {JUMP} again." % int(Defs.EMERGENCY_CHARGE),
 			"solve": _solve_leave, "limit": 90.0},
-		{"id": "locked", "sheet_only": true, "text": "", "sheet": 7.0, "sheet_hide": ["aim"], "sheet_keep": ["window"],
-			"enter": _spawn_shooter, "sheet_out": [],
-			"sheet_moment": func(): await _until_fires(false); _calm_box = _shooter_box(),
-			"check": func(): return tut._t_step > 14.0,
-			"solve": func(): await until(func(): return ship_of("shooter") != null, 10.0); await _lock_solve("shooter"); await until(func(): return tut._t_step > 14.0, 30.0)},
-		{"id": "fired", "sheet_only": true, "text": "", "sheet": 0.5, "sheet_hide": ["aim"], "sheet_keep": ["window"],
-			"sheet_moment": func(): await _until_fires(true),
-			"sheet_post": func(): Engine.time_scale = 1.0,
-			"sheet_out": func(): return [{"to": "flying/lock", "box": _shooter_box(), "pair": ["locked", _calm_box], "captions": ["locked on", "it fires at you"], "caption_size": 20}],
-			"check": func(): return tut._t_step > 26.0,
-			"solve": func(): await until(func(): return tut._t_step > 26.0, 40.0), "limit": 60.0},
 	]

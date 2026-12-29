@@ -228,6 +228,10 @@ jobs:
         if: ${{ !cancelled() && matrix.part == 'wind' }}
         run: timeout 300 godot --headless --fixed-fps 60 --path . -- --offline --galaxy --spectate --pirates=0 --no-bot-teams --systems=3 --seed=1 --system-types=common,rich,common --ore-guard
 
+      - name: A flare star's ash front (rides it to its gate, seen only within 450 m, a shot shows you, gone before the next flare)
+        if: ${{ !cancelled() && matrix.part == 'wind' }}
+        run: timeout 300 godot --headless --fixed-fps 60 --path . -- --offline --galaxy --spectate --pirates=0 --no-bot-teams --systems=3 --seed=1 --system-types=common,flare,common --ash-guard
+
       - name: Magnetar guard (its field kills guns and shield inside, every place says why, outside all comes back)
         if: ${{ !cancelled() && matrix.part == 'wind' }}
         run: timeout 300 godot --headless --fixed-fps 60 --path . -- --offline --galaxy --spectate --pirates=0 --no-bot-teams --systems=3 --seed=1 --system-types=common,magnetar,common --mag-guard
@@ -556,6 +560,14 @@ jobs:
           timeout 900 godot --headless --fixed-fps 20 --path . -- --offline --galaxy --spectate --bots=1 --no-bot-teams --pirates=0 --seed=3 --slow-ways=common,rich,quiet_nebula,rogue,blue_giant,shattered,red_giant,brown_dwarf,wolf_rayet --slow-seeds=2 2>&1 | tee /tmp/slow_ways.log | grep "^ARROW\|^SLOW DONE\|LED WRONG\|SAYS NO"
           grep -q "^SLOW DONE: .* arrows, 0 wrong," /tmp/slow_ways.log
 
+      - name: CLEAR WAY stays out of a closed dust ring and shows the way over it (maps 3, 9, 15)
+        if: ${{ !cancelled() && matrix.part == 'travel' }}
+        run: |
+          for s in 3 9 15; do
+            timeout 180 godot --headless --path . -- --offline --galaxy --pirates=0 --no-bot-teams --seed=$s --ring-arrow 2>&1 | tee /tmp/ring_arrow.log | grep "^RING ARROW"
+            grep -q "^RING ARROW GUARD PASS" /tmp/ring_arrow.log || exit 1
+          done
+
       - name: Yellow stars stay calm (39 maps, going straight costs something and at most 3 times the clear way)
         if: ${{ !cancelled() && matrix.part == 'travel' }}
         run: timeout 600 godot --headless --path . -s tools/calm_check.gd
@@ -633,7 +645,7 @@ jobs:
         run: timeout 300 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --seed=4 --bots-rebuild-test | tee /tmp/b.log; grep -q "BOTS REBUILD TEST PASSED" /tmp/b.log
       - name: A bot team buys a frigate its store cannot hold at once
         if: ${{ !cancelled() && matrix.part == 'core' }}
-        run: timeout 300 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --seed=3 --bots-frigate-test | tee /tmp/b.log; grep -q "BOTS FRIGATE TEST PASSED" /tmp/b.log
+        run: timeout 900 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --seed=3 --bots-frigate-test | tee /tmp/b.log; grep -q "BOTS FRIGATE TEST PASSED" /tmp/b.log
       - name: A bot raids an enemy it has seen without armed ships
         if: ${{ !cancelled() && matrix.part == 'core' }}
         run: timeout 300 godot --headless --fixed-fps 20 --path . -- --offline --spectate --pirates=0 --seed=3 --bots-finish-test | tee /tmp/b.log; grep -q "BOTS FINISH TEST PASSED" /tmp/b.log

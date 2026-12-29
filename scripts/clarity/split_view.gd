@@ -973,8 +973,7 @@ func _draw() -> void:
 			_card_frame(_card_last, _lock_a, _win_a)
 	else:
 		# Your ship's view: your parts and facing, brackets on every other ship.
-		_ship_parts(0, mine, font)
-		_facing(0, mine)
+		_ship_parts(0, mine, font)   # (no arrow for its nose: nobody could say what it meant, vision, 29 Dec)
 		_brackets(font)
 		_last_seen(font)
 		_own_header(font)
@@ -1179,7 +1178,7 @@ func _tile_px(i: int, ship: Node) -> float:
 ## Broken parts get a red X and damaged parts a ring, seen through the hull;
 ## reactor and helm (lose either and the ship is finished) get diamonds.
 ## Below this a part is "about to break" and gets cracks on the cards.
-const NEAR_BREAK := 0.3
+const NEAR_BREAK := OwnMarks.NEAR_BREAK
 
 
 ## Would one of the pilot's guns hit the target now?
@@ -1212,6 +1211,7 @@ func _other_hulls(t: Node) -> Array[Rect2]:
 	return out
 
 
+var target_name := Rect2()   # guard: the plate of the target's name in the big view
 var rings_drawn := []   # guard: [view, ship id, part] of this frame
 
 
@@ -1242,15 +1242,7 @@ func _ship_parts(i: int, ship: Node, font: Font) -> void:
 				# it alone. A BROKEN part (still there) keeps the white X below.
 				var hp_ = _project(i, ship.global_transform * ship.cell_pos(m))
 				if hp_ != null and _rects[i].has_point(hp_) and not (i == 0 and _in_sign(hp_, k)):
-					var q := k * 0.75
-					var rr := Rect2(hp_ - Vector2(q, q), Vector2(q, q) * 2.0)
-					var col := Color("ffb070", a)
-					draw_rect(rr, Color(0, 0, 0, 0.55 * a))
-					for e in 4:
-						var c0: Vector2 = [rr.position, Vector2(rr.end.x, rr.position.y), rr.end, Vector2(rr.position.x, rr.end.y)][e]
-						var c1: Vector2 = [Vector2(rr.end.x, rr.position.y), rr.end, Vector2(rr.position.x, rr.end.y), rr.position][e]
-						draw_line(c0, c0.lerp(c1, 0.35), col, 2.0)
-						draw_line(c1, c1.lerp(c0, 0.35), col, 2.0)
+					OwnMarks.hole(self, hp_, k, a)
 			continue  # Planned, never built: nothing (it was never there).
 		var frac: float = ship.hp[m] / ship.max_hp[m]
 		var critical: bool = Defs.family(ship.types[m]) == "reactor" or ship.types[m] in Defs.BRAINS   # a frigate's bridge had no mark
@@ -1264,11 +1256,7 @@ func _ship_parts(i: int, ship: Node, font: Font) -> void:
 		if critical and frac > 0.0:
 			var cc := Clarity.ACT if Defs.family(ship.types[m]) == "reactor" else Color(0.5, 0.95, 1.0)
 			var d := k + 3.0
-			var dia := PackedVector2Array([p + Vector2(0, -d), p + Vector2(d, 0), p + Vector2(0, d), p + Vector2(-d, 0), p + Vector2(0, -d)])
-			# Black edge: the reactor diamond must not melt into red
-			# panels, which turn olive for deutan/protan eyes.
-			draw_polyline(dia, Color.BLACK, 5.0)
-			draw_polyline(dia, cc, 2.0)
+			OwnMarks.diamond(self, p, d, cc)
 			if m == end_part:
 				ring_at = p
 				ring_r = d + 7.0
@@ -1290,16 +1278,13 @@ func _ship_parts(i: int, ship: Node, font: Font) -> void:
 			own_marks.append(Rect2(p - Vector2(k, k), Vector2(k, k) * 2.0))
 		if frac <= 0.0:
 			var c := Color.WHITE
-			draw_line(p + Vector2(-k, -k), p + Vector2(k, k), Color.BLACK, 6.0)
-			draw_line(p + Vector2(-k, k), p + Vector2(k, -k), Color.BLACK, 6.0)
-			draw_line(p + Vector2(-k, -k), p + Vector2(k, k), c, 3.0)
-			draw_line(p + Vector2(-k, k), p + Vector2(k, -k), c, 3.0)
-			if not small and ship.types[m] != "hull" and ship.types[m] != "armor" and ship.types[m] != "spikes":
+			OwnMarks.cross(self, p, k)
+			if not small and not ship.types[m] in OwnMarks.BARE:
 				_part_label(font, placed, p + Vector2(k + 3, 5), Clarity.part_name(ship.types[m]).to_upper() + (_own_trouble(ship, m) if i == 0 else ""), c, 13, i == 0)
 		else:
 			# Damaged: a ring; near breaking: cracks too (G: "red or smoking or
 			# cracked tiles"), more of them the closer it is.
-			Clarity.cracks(self, p, k * 0.9, ship.ship_id * 1000 + m, 1 if frac >= 0.2 else (2 if frac >= 0.1 else 3), Color("ffb070"))
+			OwnMarks.cracked(self, p, k, ship, m, frac)
 	if ring_at != Vector2.INF:   # over every other mark; its sign on the side away from the ship's middle
 		var mid = _project(i, ship.global_position)
 		var out: Vector2 = ring_at - mid if mid != null and ring_at.distance_to(mid) > 2.0 else Vector2(-1, -1)
@@ -1601,9 +1586,7 @@ var own_labels := {}   # guard: words beside your own ship this frame -> rect
 ## A part label that is skipped when it would overlap one already drawn.
 ## " · FIRE" behind the name of a part of your own ship, in the ship bar's word.
 func _own_trouble(ship: Node, m: int) -> String:
-	var bar = controller.get("ship_bar") if controller != null else null
-	var word: String = bar.part_word(ship, m) if bar != null else ""
-	return " · " + word if word != "" else ""
+	return controller.part_trouble(ship, m) if controller != null else ""
 
 
 func _part_label(font: Font, placed: Array[Rect2], at: Vector2, text: String, col: Color, size: int, beside := false) -> void:
@@ -2001,12 +1984,14 @@ func _simple_marks(font: Font) -> void:
 		if friend and se[1] and not hid:
 			# The round corners of free flight tie the name to its ship.
 			var fr := maxf(14.0, _tile_px(0, s) * Saws.frame(s) * 0.8)
-			for k in 4:
-				var cc := p + Vector2(1, 1).rotated(k * PI * 0.5) * fr * 0.6
-				draw_arc(cc, fr * 0.4, k * PI * 0.5, (k + 1) * PI * 0.5, 8, Color(0, 0, 0, 0.75), 4.5)
-				draw_arc(cc, fr * 0.4, k * PI * 0.5, (k + 1) * PI * 0.5, 8, col, 2.0)
-			Clarity.add_mark(Rect2(p - Vector2(fr, fr), Vector2(fr, fr) * 2.0))   # a sun's name lay across it
-			_mark_label(font, p, fr, "%s · %s" % [s.mark_name(), far], col, 14, true, false, "", s)
+			# Not where your target's bracket is: then its name alone (vision, 29 Dec).
+			var clash := Clarity.bracket_now().has_area() and Clarity.bracket_now().intersects(Rect2(p - Vector2(fr, fr), Vector2(fr, fr) * 2.0))
+			if _mark_label(font, p, fr, "%s · %s" % [s.mark_name(), far], col, 14, true, false, "", s) and not clash:
+				for k in 4:
+					var cc := p + Vector2(1, 1).rotated(k * PI * 0.5) * fr * 0.6
+					draw_arc(cc, fr * 0.4, k * PI * 0.5, (k + 1) * PI * 0.5, 8, Color(0, 0, 0, 0.75), 4.5)
+					draw_arc(cc, fr * 0.4, k * PI * 0.5, (k + 1) * PI * 0.5, 8, col, 2.0)
+				Clarity.add_mark(Rect2(p - Vector2(fr, fr), Vector2(fr, fr) * 2.0))   # a sun's name lay across it
 			continue
 		if se[1] and not hid:
 			var r := maxf(14.0 if not is_t else 26.0, _tile_px(0, s) * Saws.frame(s) * 0.8)
@@ -2039,8 +2024,11 @@ func _simple_marks(font: Font) -> void:
 							draw_rect(q, col)
 						_bracket.append([a, b, col])
 						continue
-					draw_line(corner, corner - Vector2(cx * kk, 0), col, w)
-					draw_line(corner, corner - Vector2(0, cy * kk), col, w)
+					var legs := [corner - Vector2(cx * kk, 0), corner - Vector2(0, cy * kk)]
+					for q: Vector2 in legs:   # a dark edge, as your target's have: red on red ash was gone (vision, 29 Dec)
+						draw_line(corner + (corner - q).normalized() * (w * 0.5 + 1.5), q - (corner - q).normalized() * 1.5, Color(0, 0, 0, 0.8), w + 3.0)
+					for q: Vector2 in legs:
+						draw_line(corner, q, col, w)
 			if is_t and firing and shown >= 2 and not Clarity.informed:
 				fire_marked[id] = true
 			if is_t:
@@ -2108,6 +2096,11 @@ func _simple_marks(font: Font) -> void:
 						var lr := Rect2(tr[0] - Vector2(6, 20), Vector2(tr[2] + 12.0, 27))
 						return not others.any(func(o: Rect2): return o.intersects(lr))
 					tries = tries.filter(bare) + tries.filter(func(tr): return not bare.call(tr))
+				# Then off the ring where your nose points: it lay on the word TARGET (vision, 29 Dec).
+				var ring := Clarity.nose_now()
+				if ring.has_area():
+					var free := func(tr: Array) -> bool: return not ring.grow(2.0).intersects(Rect2(tr[0] - Vector2(6, 20) + global_position, Vector2(tr[2] + 12.0, 27)))
+					tries = tries.filter(free) + tries.filter(func(tr): return not free.call(tr))
 				for tr in tries:
 					var sp: Vector2 = tr[0]
 					tt = tr[1]
@@ -2142,6 +2135,7 @@ func _simple_marks(font: Font) -> void:
 					placed = near < 170.0
 				# Nowhere near it, and the target window's title says the same: no
 				# name at the bracket, never one across other words.
+				target_name = Rect2(lp - Vector2(6, 20), Vector2(tw + 12.0, 27)) if placed else Rect2()
 				var told: bool = placed or not (_rects.size() > 1 and _holders[1].visible)
 				if not placed and told:
 					# Never under the target window: flip to the other side.

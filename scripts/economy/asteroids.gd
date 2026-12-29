@@ -506,14 +506,16 @@ static func ore_mesh(material: String, lump := Color(0.42, 0.42, 0.42), split :=
 			var bm := BoxMesh.new()
 			bm.size = Vector3.ONE * 0.42
 			stud = bm
-	for k in (9 if rare else 12):
+	var many := 12
+	if rare:
+		stud = OreForms.of(material, true)   # the outline it has on the uncut rock
+		var faces: int = stud.surface_get_arrays(0)[Mesh.ARRAY_VERTEX].size() / 3
+		many = clampi(150 / faces, 5, 9)   # a cut rock has hundreds of pieces: Low counts the faces
+	for k in many:
 		var d := Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1)).normalized()
 		var tr := Transform3D(Basis.from_euler(Vector3(rng.randf() * TAU, rng.randf() * TAU, 0)), d * 0.76)   # half out of the stone
 		if rare:
-			var spike := PrismMesh.new()
-			spike.size = Vector3(0.22, rng.randf_range(0.7, 1.3), 0.22)
-			stud = spike
-			tr = Transform3D(Basis(Quaternion(Vector3.UP, d)), d * 0.75)
+			tr = Transform3D(Basis(Quaternion(Vector3.UP, d)) * Basis(Vector3.UP, rng.randf() * TAU) * Basis.from_scale(Vector3.ONE * rng.randf_range(0.65, 0.9) * (1.0 + 0.04 * (9 - many))), d * 0.76)
 		_append_shaded(st, stud, tr, Color.WHITE)
 	st.generate_normals()
 	st.commit(mesh)
@@ -578,7 +580,7 @@ func _ore_piece(material: String, tint: Color) -> Mesh:
 	if not _pieces.has(key):
 		var mesh: ArrayMesh = ore_mesh(material, Color(0.82, 0.82, 0.82), true).duplicate()
 		mesh.surface_set_material(0, WorldArt.rock_material(tint))
-		mesh.surface_set_material(1, preload("res://scripts/economy/econ_view.gd").stud_look(material))
+		mesh.surface_set_material(1, preload("res://scripts/economy/econ_view.gd").stud_look(material, true))
 		_pieces[key] = mesh
 	return _pieces[key]
 

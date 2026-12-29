@@ -110,6 +110,7 @@ const CALM_SKY := [
 const PLANET_COLS := [Color(0.55, 0.48, 0.38), Color(0.42, 0.44, 0.46), Color(0.5, 0.47, 0.36),
 	Color(0.38, 0.36, 0.34), Color(0.58, 0.55, 0.5), Color(0.46, 0.4, 0.34)]
 
+static var _globe: Mesh = null       # one smooth ball for every world
 static var _rock_meshes: Array = []      # [[body, crystal or null], ...]
 const ROCK_SHADER := preload("res://assets/shaders/rock.gdshader")
 static var _rock_mats: Dictionary = {}
@@ -367,7 +368,7 @@ static func _load_rocks() -> void:
 			var root: Node = (load(path) as PackedScene).instantiate()
 			var b := root.find_child("body", true, false)
 			var c := root.find_child("crystal", true, false)
-			pair[0] = b.mesh if b is MeshInstance3D else null
+			pair[0] = Coarser.of(b.mesh) if b is MeshInstance3D else null
 			pair[1] = c.mesh if c is MeshInstance3D else null
 			root.free()
 		if pair[0] == null:
@@ -486,13 +487,15 @@ static func planet(radius: float, seed: int, light_dir := Vector3.UP, force_kind
 	}
 	var pick: int = rng.randi() % palettes[kind].size()
 	var pal: Array = palettes[kind][pick]
-	var sm := SphereMesh.new()
-	sm.radius = 1.0
-	sm.height = 2.0
-	sm.radial_segments = 96
-	sm.rings = 48
+	if _globe == null:
+		var sm := SphereMesh.new()
+		sm.radius = 1.0
+		sm.height = 2.0
+		sm.radial_segments = 96
+		sm.rings = 48
+		_globe = Coarser.of(sm)
 	var body := MeshInstance3D.new()
-	body.mesh = sm
+	body.mesh = _globe
 	var mat := ShaderMaterial.new()
 	mat.shader = PLANET
 	mat.set_shader_parameter("kind", kind)
@@ -519,7 +522,7 @@ static func planet(radius: float, seed: int, light_dir := Vector3.UP, force_kind
 	root.add_child(body)
 	if kind < 4 and (kind != 3 or rng.randf() < 0.5):
 		var atmo := MeshInstance3D.new()
-		atmo.mesh = sm
+		atmo.mesh = _globe
 		var am := ShaderMaterial.new()
 		am.shader = PLANET_ATMO
 		var tint: Color = {0: Color(0.9, 0.75, 0.55), 1: Color(0.45, 0.65, 1.0), 2: Color(0.6, 0.8, 1.0), 3: Color(1.0, 0.45, 0.2)}[kind]
@@ -608,6 +611,7 @@ static func meteor_field(radius: float, seed: int, count := 320, lobes: Array = 
 		mi.multimesh = mm
 		mi.material_override = mat
 		root.add_child(mi)
+		StoneRanks.beside(mi)
 	# A few big slow boulders that catch the light: the field has landmarks
 	# from afar. Inside the lobe bodies, well clear of the edges.
 	var bodies: Array = []
