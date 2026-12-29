@@ -555,4 +555,4 @@ func _beside_map() -> Rect2:
 		return Rect2()
 	var vs: Vector2 = _hud.get_viewport_rect().size
 	var x: float = vs.x - _hud.map_left_edge(vs) + 12.0
-	return Rect2(x, vs.y * 0.36, vs.x - 12.0 - x, vs.y * 0.4)
+	return Rect2(x, vs.y * 0.385, vs.x - 12.0 - x, vs.y * 0.4)
