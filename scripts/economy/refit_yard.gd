@@ -278,9 +278,13 @@ static func step(econ: Node, j: Dictionary, yard: Node, delta: float) -> bool:
 ## What still keeps the old rooms where they are, "" = nothing.
 static func _not_yet(econ: Node, j: Dictionary, s: Node, yard: Node) -> String:
 	var x := diff(s, j.data)   # it may have lost a part or been mended since
-	for k in j.order.size():   # a part that was to move is shot by now: made new
-		if j.order[k] in j.moves:
-			j.costs[k] = {} if j.order[k] in x.moved.values() else econ._part_cost_full(j.data.cells[j.order[k]][0])
+	for k in j.order.size():   # shot by now: made new, and paid; mended by now: it moves, free
+		if j.order[k] in x.moved.values():
+			j.costs[k] = {}
+			if not j.order[k] in j.moves:
+				j.moves.append(j.order[k])
+		elif j.order[k] in j.moves:
+			j.costs[k] = econ._part_cost_full(j.data.cells[j.order[k]][0])
 	if core_goes(econ, s, x.goes):
 		return "waits: the Core lies in a room that goes"
 	for i in x.goes:

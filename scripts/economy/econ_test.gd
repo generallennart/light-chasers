@@ -333,6 +333,7 @@ func _refit_checks(b: Node) -> void:
 		"a hold goes only when the store has room for its goods (%.0f of %.0f, %s, %s)" % [econ.refined(b.ship_id, "ferrite"), full, says, econ.prints.map(func(j): return j.wait)])
 	now = arena.ships[id]
 	_grown(b)
+	_moved(b)
 	arena.crew = crew_was
 	arena.avatar_pos.erase(991)
 	arena.avatar_pos.erase(992)
@@ -340,6 +341,53 @@ func _refit_checks(b: Node) -> void:
 	now.alive = false
 	arena.ships.erase(id)
 	now.queue_free()
+
+
+## A part that only moves costs the yard's time: it keeps its damage and its load.
+## Shot before the yard begins it is made new and paid; mended before that it moves.
+func _moved(b: Node) -> void:
+	for how in ["whole", "shot", "mended"]:
+		var s: Node = arena.ships[arena.spawn_design(0, "Vanguard", b.global_position + Vector3(0, b.radius + 40.0, 0), 0.0, 0, {}, econ.sys_of(b))]
+		var id: int = s.ship_id
+		econ.clear_materials(s)
+		arena.crew[990] = {"team": 0, "ship": id, "seat": "helm", "walk": 0, "dead": 0.0}
+		var gun: int = range(s.types.size()).filter(func(i): return s.store_max[i] > 0.0 and Array(s.types).count(s.types[i]) == 1 or Defs.family(s.types[i]) == "laser")[0]
+		var kind: String = s.types[gun]
+		var d: Dictionary = s.design.duplicate(true)
+		d.erase("doors")
+		var c: Array = d.cells.filter(func(e): return Vector3i(e[1], e[2], e[3]) == s.cells[gun])[0]
+		var to := Vector3i.ZERO
+		for n in 1000:   # the first free place on the hull that does not touch the old one
+			to = Vector3i(n % 10 - 5, n / 100 - 4, n / 10 % 10 - 5)
+			c[1] = to.x
+			c[2] = to.y
+			c[3] = to.z
+			if not DesignLib.covered(c).any(func(e): return s.cell_owner.has(e)) and DesignLib.loose_count(d) == 0:
+				break
+		var price: float = EconDefs.value_of(econ._part_cost_full(kind))
+		var hurt: float = s.max_hp[gun] * 0.5
+		s.hp[gun] = 0.0 if how == "mended" else hurt
+		s.store[gun] = s.store_max[gun] * 0.25
+		var q: Dictionary = RefitYard.quote(econ, s, d)
+		var yes: String = RefitYard.order(econ, 990, id, d)
+		s.hp[gun] = 0.0 if how == "shot" else hurt
+		econ.set_materials(b, {"ferrite": 900.0, "volatiles": 900.0})
+		var had: float = EconDefs.value_of(econ.team_refined(0))
+		var steps := 0
+		while not econ.prints.is_empty() and steps < 200:
+			econ._step_prints(0.5)
+			steps += 1
+		var paid: float = had - EconDefs.value_of(econ.team_refined(0))
+		var now: Node = arena.ships[id]
+		var there: Array = range(now.types.size()).filter(func(i): return now.types[i] == kind and now.cells[i] == to)
+		var free: bool = how != "shot"
+		var doors: float = EconDefs.value_of(q.cost) - (price if how == "mended" else 0.0)
+		_check(yes == "" and there.size() == 1 and absf(paid - doors - (0.0 if free else price)) < 0.5 and q.value >= price
+			and is_equal_approx(now.hp[there[0]], now.max_hp[there[0]] * (0.5 if free else 1.0)) and (not free or absf(now.store[there[0]] - now.store_max[there[0]] * 0.25) < 0.05 * maxf(1.0, now.store_max[there[0]])),
+			"a %s that moves, %s: paid %.0f of %.0f, doors %.0f, %.1f s, part %s, %s" % [kind, how, paid, price, doors, steps * 0.5, there.map(func(i): return [now.hp[i], now.max_hp[i], now.store[i], now.store_max[i]]), yes])
+		now.alive = false
+		arena.ships.erase(id)
+		now.queue_free()
 
 
 ## A ship may grow into a bigger class, but never for less than the recipe of what it
@@ -406,7 +454,7 @@ func _grown(b: Node) -> void:
 					if i == 0 or word != tips[-1][1]:
 						tips[-1].insert(1, word)
 				s = arena.ships[id]
-			_check(tips[2][0] == "Frigate" and "Corvette" in tips[2] and s.design["class"] == "Frigate" and s.display_name() == "Frigate Vanguard", "it changes its class when the part that tips it stands: %s" % [tips])
+			_check(tips[2][0] == "Frigate" and "Corvette" in tips[2] and s.design["class"] == "Frigate" and s.display_name() == "Frigate Ranger", "it keeps its name and changes its class when the part that tips it stands: %s" % [tips])
 		s.alive = false
 		arena.ships.erase(id)
 		s.queue_free()
