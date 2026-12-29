@@ -317,8 +317,8 @@ const COURSES := [
 		"sheet": {"sub": "eating what you touch",
 			"cards": [
 				["GET CLOSE", "A saw arm reaches %d m. Hold a slow ship with the grapple first, %d m far. A raised shield stops the grapple." % [Saws.REACH * 2, int(Defs.WEAPONS.hook.range)], "hook"],
-				["SAW", "Touch them with the arm and hold {saw}. It eats one part after the other, through shields and armour.", "saw"],
-				["SAW IN YOUR SHIP", "Boost away from the arm to tear free. When it is ahead of you, that is {S} and {cruise}. You lose the part it is in and the part behind.", "onyou"],
+				["SAW", "Touch them with the arm and hold {saw}. It eats one part after the other, through shields and armour. A Sawfish without its arm rarely gets away: pull out before you lose it.", "saw"],
+				["SAW IN YOUR SHIP", "Boost away from the arm within a second or two of the warning and you are free. When it is ahead of you, that is {S} and {cruise}. You lose the part it is in and the part behind.", "onyou"],
 			]}},
 	{"id": "crew", "title": "CREW AND REPAIRS", "prefix": 4,
 		"blurb": "Walk your ship: mend a broken part, put out a fire, seal a hull breach, climb ladders, peek at other decks, man a station.",
