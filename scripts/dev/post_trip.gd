@@ -1,0 +1,185 @@
+extends Node
+## Bench: is a field post worth its 960? Prospectors work for some minutes and
+## what reaches a base is counted, in value (specs/what-is-worth-buying-plan.md).
+##   home  they never leave the home system
+##   away  the best field one gate away, unloaded at home
+##   post  the same field, unloaded at a field post beside it (it opens 60 s after the first ship is there)
+##   homepost  the best field of the home system far from the Outpost, with a post
+##   godot --headless --fixed-fps 20 --path . -- --offline --galaxy --economy --spectate --bots=1 --no-bot-teams --pirates=0 --seed=3 --post-trip=away --trip-ships=2 --trip-mins=20
+
+const KEEP := 200.0   # Volatiles left at home for the jump tanks
+
+var rules: Node
+var arena: Node
+var econ: Node
+var g: Node
+var how := "home"
+var many := 1
+var mins := 20.0
+var t := 0.0
+var earned := 0.0
+var home_sys := 0
+var field_sys := 0
+var field := Vector3.INF
+var crew: Array = []
+var pressed := {}
+var post_at := -1.0
+var post: Node = null
+var next := 0.0
+var spent := {"way": 0.0, "cut": 0.0, "dock": 0.0}
+var trips := 0
+var jumps := 0
+
+
+func _ready() -> void:
+	Engine.physics_ticks_per_second = 20
+	Engine.max_physics_steps_per_frame = 1
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--post-trip="):
+			how = a.get_slice("=", 1)
+		elif a.begins_with("--trip-ships="):
+			many = int(a.get_slice("=", 1))
+		elif a.begins_with("--trip-mins="):
+			mins = float(a.get_slice("=", 1))
+
+
+## The richest spots of a system, best first: [worth, place].
+func _spots(sys: int) -> Array:
+	var worth := {}
+	for k in econ.rock_info.size():
+		var info: Dictionary = econ.rock_info[k]
+		if int(info.get("system", -1)) == sys and EconDefs.MATERIALS.has(info.material) and econ.asteroids.minable(k) and not Items.is_rare(info.material):
+			var at: Vector3 = ((arena.rocks[k][0] - g.system(sys).offset) / 1500.0).round() * 1500.0 + g.system(sys).offset
+			worth[at] = worth.get(at, 0.0) + info.amount * EconDefs.MATERIALS[info.material].value
+	var out := worth.keys().map(func(at): return [worth[at], at])
+	out.sort_custom(func(a, b): return a[0] > b[0])
+	return out
+
+
+func _start() -> void:
+	arena = rules.arena
+	econ = arena.economy
+	g = rules.galaxy
+	econ.team_bots_on = false
+	econ.bank_owed.erase(0)
+	var b: Node = econ.team_bases(0)[0]
+	home_sys = econ.sys_of(b)
+	field_sys = home_sys
+	var homes := range(8).filter(func(k): return k < econ.stats.size()).map(func(k): return g.home_system(k))
+	if how in ["away", "post"]:
+		var best := 0.0
+		for sys in g.data.systems:
+			var id := int(sys.id)
+			if id in homes or g.route(home_sys, id).size() != 1:
+				continue
+			for sp in _spots(id):
+				if sp[0] > best and econ.posts.refusal(0, sp[1] + Vector3(0, 250, 0), id) == "":
+					best = sp[0]
+					field = sp[1]
+					field_sys = id
+	elif how == "homepost":
+		for sp in _spots(home_sys):
+			if econ.posts.refusal(0, sp[1] + Vector3(0, 250, 0), home_sys) == "":
+				field = sp[1]
+				break
+	if how != "home" and not field.is_finite():
+		_end("no field that may hold a post")
+		return
+	for sp in _spots(field_sys):
+		if sp[1] == field:
+			print("PTRIP field worth %d in system %d, %d m from the gate home" % [int(sp[0]), field_sys, 0 if field_sys == home_sys else int(field.distance_to(g.jump_point(field_sys, home_sys)))])
+	econ.clear_materials(b)
+	econ.set_materials(b, {"volatiles": KEEP})
+	for k in many:
+		var s: Node = arena.ships[arena.spawn_design(0, "Prospector", b.global_position + Vector3(60.0 * k, b.radius + 60.0, 0), 0.0, 0, DesignLib.get_design("Prospector"), home_sys)]
+		arena.crew[900 + k] = {"team": 0, "ship": s.ship_id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0}
+		econ.jumps_left[s.ship_id] = EconDefs.START_JUMPS
+		if field.is_finite():
+			s.set_meta("farm_at", field)
+		crew.append(s)
+
+
+func _end(why: String) -> void:
+	print("PTRIP END %s ships %d: %d value in %.1f min = %.0f a minute, %d loads, %d jumps, one ship's time: way %d %%, cutting %d %%, dock %d %%; post opened at %.1f (%s)" % [how, many, int(earned), t / 60.0, earned / maxf(t / 60.0, 0.1), trips, jumps,
+		int(100.0 * spent.way / maxf(t * many, 1.0)), int(100.0 * spent.cut / maxf(t * many, 1.0)), int(100.0 * spent.dock / maxf(t * many, 1.0)), post_at / 60.0, why])
+	set_physics_process(false)
+	get_tree().quit()
+
+
+func _physics_process(delta: float) -> void:
+	if rules == null or rules.galaxy == null or rules.arena.economy == null:
+		return
+	if crew.is_empty():
+		if not rules.arena.economy.team_bases(0).is_empty() and not rules.arena.economy.rock_info.is_empty():
+			_start()
+		return
+	t += delta
+	for s in crew:
+		if not is_instance_valid(s) or not s.alive:
+			_end("a ship is lost")
+			return
+		s.set_meta("test_helm", _helm(s, delta))
+	if how in ["post", "homepost"] and post == null:
+		if post_at < 0.0 and crew.any(func(s): return g.ship_system(s) == field_sys and s.global_position.distance_to(field) < 1500.0):
+			post_at = t + FieldPost.UNFOLD_TIME
+			print("PTRIP %.1f min: first ship at the field, the post unfolds" % (t / 60.0))
+		if post_at > 0.0 and t >= post_at:
+			post = econ.posts.raise(0, field + Vector3(0, 250, 0), 0.0, field_sys)
+			econ.posts.finish(post)
+	if t >= next:
+		next = t + 60.0
+		_count()
+		print("PTRIP min %d earned %d | %s" % [int(t / 60.0), int(earned), "; ".join(crew.map(func(s): return "sys %d %s hold %d of %d, %d m/s" % [g.ship_system(s), s.get_meta("farm_state", "mine"), int(econ.used(s.ship_id)), int(econ.capacity(s)), int(s.velocity.length())]))])
+	if t >= mins * 60.0:
+		_count()
+		_end("time")
+
+
+## What lies at the bases is the team's; it is spent at once, a full store lets nobody unload.
+func _count() -> void:
+	for b in econ.team_bases(0):
+		var st: Dictionary = econ.store().store(b.ship_id)
+		for k in st:
+			var m := Items.material(k)
+			if m != "" and EconDefs.MATERIALS.has(m):
+				earned += float(st[k]) * float(EconDefs.MATERIALS[m].value)
+		econ.clear_materials(b)
+		if econ.sys_of(b) == home_sys and b != post:
+			econ.set_materials(b, {"volatiles": KEEP})
+			earned -= KEEP * float(EconDefs.MATERIALS.volatiles.value)
+
+
+func _helm(s: Node, delta: float) -> Dictionary:
+	var here: int = g.ship_system(s)
+	var state: String = s.get_meta("farm_state", "mine")
+	if econ.used(s.ship_id) >= econ.capacity(s) * FarmBot.FULL or s.has_meta("hold_full"):
+		state = "home"
+	elif state == "home" and econ.used(s.ship_id) < 1.0:
+		state = "mine"
+		trips += 1
+	s.set_meta("farm_state", state)
+	var to := field_sys
+	if state == "home" and post == null:
+		to = home_sys
+	var k: int = s.get_meta("farm_rock", -1)
+	if state == "home" and econ.docked_base(s) != null:
+		spent.dock += delta
+	elif state == "mine" and here == to and k >= 0 and s.global_position.distance_to(arena.rocks[k][0]) < arena.rocks[k][1] + FarmBot.HOVER + 40.0:
+		spent.cut += delta
+	else:
+		spent.way += delta
+	if here == to:
+		if s.get_meta("was_sys", here) != here:
+			jumps += 1
+		s.set_meta("was_sys", here)
+		return FarmBot.think(s, "helm", arena, econ)
+	var nxt: int = g.route(here, to)[0]
+	var gate: Vector3 = g.jump_point(here, nxt)
+	if s.global_position.distance_to(gate) < g.JUMP_RANGE * 0.8:
+		var dep: Array = g.depart_helm(s, nxt)
+		if dep[1] and s.jump_charge <= 0.0 and t - pressed.get(s, -99.0) > 3.0:
+			s.jump_target = nxt
+			dep[0]["jump"] = s._jump_seen + 1
+			pressed[s] = t
+		return dep[0]
+	return FarmBot.steer(s, arena, gate, 200.0)

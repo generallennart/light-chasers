@@ -501,6 +501,10 @@ func _ready() -> void:
 		var ct := preload("res://scripts/dev/contract_trip.gd").new()
 		ct.rules = match_rules
 		add_child(ct)
+	if match_rules and Array(OS.get_cmdline_user_args()).any(func(x): return x.begins_with("--post-trip=")):
+		var pt := preload("res://scripts/dev/post_trip.gd").new()
+		pt.rules = match_rules
+		add_child(pt)
 	if match_rules and "--fab-trip" in OS.get_cmdline_user_args():
 		var ft := preload("res://scripts/dev/fab_trip.gd").new()
 		ft.rules = match_rules
