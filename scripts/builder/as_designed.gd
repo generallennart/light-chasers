@@ -81,10 +81,47 @@ static func note_of(d: Dictionary) -> String:
 			out.sort()
 			return out
 		if from == "":
-			_told[key] = ""
+			_told[key] = by_parts(d)
 		elif parts.call(DesignLib.normalize(d)) == parts.call(DesignLib.get_design(from)):
 			_told[key] = str(DesignLib.get_design(from).get("note", ""))
 		else:
 			var had := line(split(DesignLib.check(d).issues, from)[1])
 			_told[key] = "Made from the %s.%s" % [from, " %s." % had if had != "" else ""]
 	return _told[key]
+
+
+## The card of a ship somebody built from nothing: what its parts are good for and
+## what it lacks, in the words our own ships' cards use (vision, 29 Dec: a first
+## ship is worth taking into a match). "" until it can fly.
+static func by_parts(d: Dictionary) -> String:
+	var cells: Array = d.get("cells", []).filter(func(c): return not DesignLib.is_ghost(c))
+	var fams := cells.map(func(c): return Defs.family(c[0]))
+	if not "thruster" in fams or not "reactor" in fams or not fams.any(func(f): return f in Defs.BRAINS):
+		return ""
+	var st := DesignLib.stats({"cells": cells})
+	var gun := GunSum.of(cells)
+	var small: bool = str(st["class"]).to_lower() in ["pod", "shuttle"]
+	var crewed: int = st.crew.guns.size() + st.crew.room
+	var job := "look around and carry people, never fight"
+	if "mining" in fams:
+		job = "mine ore and bring it home" + (", and shoot back on the way" if gun.dps > 0.0 else ", never fight")
+	elif "pod" in fams or "dock_spike" in fams:
+		job = "bring people aboard an enemy"
+	elif gun.dps > 0.0 and small:
+		job = "chase small ships and miners, and leave big ones to friends"
+	elif gun.dps > 0.0 and crewed > 0:
+		job = "fly round an enemy while your gunner%s shoot%s" % (["", "s"] if crewed == 1 else ["s", ""])
+	elif gun.dps > 0.0:
+		job = "keep the nose on one enemy and shoot"
+	elif not gun.plus.is_empty():
+		job = "help the ships that carry the guns"
+	var lacks := []
+	if st.shield <= 0.0:
+		lacks.append("no shield")
+	if gun.dps > 0.0 and gun.shield < gun.dps * 0.7:
+		lacks.append("its guns do little to shields")
+	if st.top_speed < Defs.SLOW_TIP_SPEED:
+		lacks.append("slow")
+	if st.back_speed <= 0.0:
+		lacks.append("it can't fly backwards")
+	return "Job: %s.%s" % [job, " Weakness: %s." % ", ".join(lacks.slice(0, 3)) if not lacks.is_empty() else ""]

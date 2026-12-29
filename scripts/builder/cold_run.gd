@@ -154,6 +154,9 @@ func _run() -> void:
 	if "--coldrun-respawn" in OS.get_cmdline_user_args():
 		await _run_respawn()
 		return
+	if "--coldrun-school" in OS.get_cmdline_user_args():
+		await _run_school()
+		return
 	if "--coldrun-tools" in OS.get_cmdline_user_args():
 		await _run_tools()
 		return
@@ -981,3 +984,97 @@ func _fix_by_click(kind: String) -> void:
 	await _wait(1.5)
 	await _snap("fixed")
 	_log("pressed Fix after %d clicks: status '%s'; CHECKS %s; class %s" % [clicks, _status(), _issue_tags(), DesignLib.class_of(b._design().cells)])
+
+
+## --coldrun-school: Build School as somebody who has never seen the builder, with
+## --builder-guide. Reads every word once at READ words a second, looks for each
+## thing it was told to press, then clicks it for real. Prints the time of each step.
+const READ := 3.0      # words a second: a slow, careful reader
+const LOOK := 1.5      # s to find a thing on the page
+
+
+func _read(what: String) -> void:
+	await _wait(what.split(" ", false).size() / READ + 0.5)
+
+
+func _find_then(p: Vector2, button := MOUSE_BUTTON_LEFT) -> void:
+	await _wait(LOOK)
+	await _click(p, button)
+	await _wait(0.3)
+
+
+func _on(c: Control) -> Vector2:
+	return c.get_global_rect().get_center()
+
+
+func _part(tab: String, t: String) -> void:
+	if not b._part_buttons.has(t):
+		await _wait(LOOK)
+		await _press(tab)
+		await _wait(0.4)
+	await _find_then(_on(b._part_buttons[t]))
+
+
+func _run_school() -> void:
+	var g = b._guide
+	while g == null or not g.active() or not b._icons_done:
+		await get_tree().process_frame
+		g = b._guide
+	_game_t = 0.0
+	var clicks := 0
+	while g.active():
+		var i: int = g.index
+		var began := _game_t
+		var asks: String = g._plain(g.steps[i].text)
+		var key: String = str(g.steps[i].get("does", ""))
+		await _read(asks)
+		match key:
+			"reactor":
+				await _part("Power & drive", "reactor")
+				await _find_then(_cell(Vector3i(-2, 0, -1)))
+			"thruster":
+				await _part("Power & drive", "thruster")
+				await _find_then(_cell(Vector3i(-2, 0, 2)))
+			"hatch", "mend":
+				await _wait(LOOK)
+				for k in b._issues.size():
+					if b._issues[k].kind == ("no_hatch" if key == "hatch" else "no_door"):
+						b._on_check_meta("fix:%d" % k)   # the link sits inside the text
+						break
+				if key == "mend":
+					await _find_then(_on(b._door_box))
+			"doors":
+				await _find_then(_on(b._door_box))
+				await _find_then((_cell(Vector3i(-2, 0, 1)) + _cell(Vector3i(-2, 0, 2))) * 0.5, MOUSE_BUTTON_RIGHT)
+			"gun":
+				await _part("Weapons", "laser_lite")
+				if g.steps[i].has("next"):
+					await _read(g._plain(str(g.steps[i].next.call())))
+				await _find_then(_cell(Vector3i(-1, 0, -2)))
+			"deck":
+				await _find_then(_on(b._deck_up_btn))
+			"turret":
+				await _part("Weapons", "laser")
+				await _find_then(_on(b._seat_buttons.gun1))
+				await _find_then(_cell(Vector3i(0, 1, 0)))
+			"tips":
+				await _find_then(b._checks.get_global_rect().position + Vector2(60, 12))
+				await _wait(LOOK)
+				for k in b._issues.size():
+					if b._issues[k].sev == DesignLib.ADVICE:
+						b._on_check_meta("go:%d" % k)
+						break
+			"fly", "fly2":
+				await _find_then(_on(b._test_btn))
+				_log("SCHOOL %-9s %5.1f s" % [key, _game_t - began])
+				_log("SCHOOL FLIES after %.0f s" % _game_t)
+				get_tree().quit(0)
+				return
+		var t := 0.0
+		while g.active() and g.index == i and t < 6.0:
+			await _wait(0.1)
+			t += 0.1
+		_log("SCHOOL %-9s %5.1f s  %s" % [key, _game_t - began, "" if g.index != i else "STUCK: " + _status()])
+		if g.active() and g.index == i:
+			get_tree().quit(1)
+			return

@@ -663,6 +663,7 @@ func _process(delta: float) -> void:
 		if not _fitted and _ed.size.x > 10.0:
 			_fitted = true
 			_ed_fit()
+		_keep_in_view()
 	if _storage_late and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 		_storage_late = false
 		_info_dirty = true
@@ -3243,9 +3244,9 @@ func _key(event: InputEventKey) -> void:
 		if idx < parts.size():
 			_set_fs(true, _placed_by_hand)
 			_set_tool(parts[idx])
-	elif k == KEY_BRACKETLEFT:
+	elif event.physical_keycode == KEY_BRACKETLEFT:   # the two keys right of P, whatever is printed on them
 		_open_tab((_cat - 1 + _categories().size()) % _categories().size())
-	elif k == KEY_BRACKETRIGHT:
+	elif event.physical_keycode == KEY_BRACKETRIGHT:
 		_open_tab((_cat + 1) % _categories().size())
 	elif k == KEY_Q or k == KEY_PAGEDOWN:
 		_step_slice(-1)
@@ -3825,7 +3826,7 @@ func _build_ui() -> void:
 	lbox.add_theme_constant_override("separation", 6)
 	lbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	lroot.add_child(lbox)
-	_title(lbox, "PARTS   [ ] category   1-0 pick")
+	_title(lbox, "PARTS   %s %s category   1-0 pick" % [KEY_BRACKETLEFT, KEY_BRACKETRIGHT].map(func(k): return char(Keybinds._letter(k))))   # as printed on this keyboard
 	_cat_tabs = HBoxContainer.new()
 	var flow := HFlowContainer.new()
 	flow.custom_minimum_size = Vector2(310, 0)
@@ -5529,6 +5530,57 @@ func _set_view(v: int) -> void:
 const FIT_RING := 2.0
 
 
+## A ship that was all in the picture stays so when the builder changes its own
+## window: another deck, the side view, a gun's reach bar, a taller card. What the
+## person did (a wheel turn, a drag, a part built past the edge) stays theirs.
+var _win_was := []
+var _whole_seen := false
+var _fit_was := []   # zoom and place of the last fit: still the same = nobody moved it since
+
+
+func _keep_in_view() -> void:
+	var win := [layer, view_axis, _reach_bar(), _guide.steps.size() if _guide and _guide.active() else 0, _ed.size, snappedf(_hover_y(), 1.0)]
+	if win != _win_was and not _win_was.is_empty():
+		var was := [_ed_cs, _ed_pan]
+		if _whole_seen and not _ship_in_view():
+			_ed_fit()
+		elif was == _fit_was and win[3] != _win_was[3]:   # a lesson ends or begins: the ship takes the room it leaves
+			_ed_fit()
+			if _ed_cs < was[0] * 1.12:
+				_ed_cs = was[0]
+				_ed_pan = was[1]
+				_fit_was = was
+		_ed_dirty = true
+	_win_was = win
+	_whole_seen = _ship_in_view()
+
+
+func _reach_bar() -> bool:   # wherever the mouse is: the view must not jump as it comes and goes
+	return not _hand_empty and not door_mode and RangeLine.reach(tool) > 0.0
+
+
+## The part of the grid that nothing of the builder's covers.
+func _free_view() -> Rect2:
+	var top := _hover_y()
+	return Rect2(0, top, _ed.size.x, _ed.size.y - top - _foot_room())
+
+
+## The key hints, or the bar with the reach of the gun in hand.
+func _foot_room() -> float:
+	return RangeLine.H + RangeLine.ROW + 8.0 if _reach_bar() else 52.0
+
+
+func _ship_in_view() -> bool:
+	if view_axis != 0:
+		return true
+	var box := Rect2()
+	for q: Vector3i in _owner:
+		var r := _cell_rect(Vector3i(q.x, layer, q.z))
+		box = r if box.size == Vector2.ZERO else box.merge(r)
+	var see := _free_view()
+	return see.size.y <= 0.0 or see.encloses(box)
+
+
 func _refit_after_layout() -> void:
 	_relayout()
 	await get_tree().process_frame
@@ -5554,9 +5606,10 @@ func _ed_fit() -> void:
 	# Room at the top for a guide card (Build School or START HERE).
 	var top := maxf(_hover_y(), 152.0 + 34.0 if _first_steps_left() > 0 and not (_guide and _guide.active()) and view_axis == 0 else 0.0)   # + FRONT under the card
 	# And at the foot for the key hints, where the cursor card docks.
-	var foot := 52.0
+	var foot := _foot_room()
 	_ed_cs = clampf(minf(_ed.size.x / span.x, (_ed.size.y - top - foot) / span.y), 6.0, 56.0)
 	_ed_pan = -(lo + hi) * 0.5 * _ed_cs + Vector2(0, (top - foot) * 0.5)
+	_fit_was = [_ed_cs, _ed_pan]
 
 
 ## Deck buttons: every deck the ship uses, plus one free deck above and below.
@@ -6488,6 +6541,7 @@ func _open_glance() -> void:
 		_parts_mode()
 		_ed_fit())
 	_glance.play_school.connect(func(): _ask_unsaved("Start Build School", _start_guide))
+	_glance.play_more.connect(func(): _ask_unsaved("Start the lesson", _start_guide.bind("more")))
 	_glance.play_fix.connect(func(): _ask_unsaved("Start the lesson", _start_guide.bind("fix")))
 
 
@@ -7614,6 +7668,7 @@ func _test(anyway := false) -> void:
 	_fs_finish()   # flown once: START HERE has done its work (vision 2026-12-23)
 	if not (_guide and _guide.active()):   # the lesson sets its own target
 		_cfg_set("test_mode", _mode_pick.selected)
+	BuildGuide.flown = design_name if _guide and _guide.active() and _guide.lesson == "school" else ""
 	Net.settings.builder_design = design_name
 	Net.session_started.connect(func(): LoadingScreen.go(get_tree(), ARENA), CONNECT_ONE_SHOT)
 	Net.start_offline()
@@ -7640,6 +7695,9 @@ func _land() -> void:
 	if was.layer != 0:
 		_set_layer(was.layer)
 	_say("Back from your flight. %s is saved." % design_name)
+	if BuildGuide.flown == design_name and not _cfg_get("school_offered", false):
+		_start_guide.call_deferred("offer")
+	BuildGuide.flown = ""
 
 
 # --- Over a running match (MatchBuilder) --------------------------------------------
@@ -9911,6 +9969,22 @@ func _selftest_handplay(fails: Array) -> void:
 			if _more_below.visible and cr.position.y < bar - 1.0 and cr.end.y > bar + 1.0:
 				fails.append("%s: MORE BELOW cuts a row of ON THIS SHIP (%s, bar at %d)" % [n, cr, bar])
 				break
+	# A ship all in the picture stays so on another deck and beside a gun's reach bar.
+	for n in ["Ranger", "Vanguard", "Dart"]:
+		_load(n)
+		_empty_hand()
+		_side_open = false
+		_set_layer(0)
+		for f in 6:
+			await get_tree().process_frame
+		_ed_fit()
+		await get_tree().process_frame
+		for what: Callable in [func(): _set_layer(1), func(): _set_tool("laser"), func(): _set_layer(0), func(): _empty_hand()]:
+			what.call()
+			for f in 8:
+				await get_tree().process_frame
+			if not _ship_in_view():
+				fails.append("%s runs past the edge by the builder's own doing (deck %d, reach bar %s)" % [n, layer, _reach_bar()])
 	_load("Dart")
 	await get_tree().process_frame
 	# The ship list: every ship, on the screen, off the button; a click
@@ -9920,6 +9994,8 @@ func _selftest_handplay(fails: Array) -> void:
 	open_btn.pressed.emit()
 	await get_tree().process_frame
 	await get_tree().process_frame
+	if _ship_list._mark != DesignLib.names().all(func(n): return DesignLib.is_preset(n)):
+		fails.append("ship list: START HERE stands there although you have ships of your own, or is missing")
 	var lr := _ship_list._box.get_global_rect()
 	if _ship_list.rows.size() != DesignLib.names().size() or not get_viewport().get_visible_rect().encloses(lr) or lr.intersects(_load_pick.get_global_rect()):
 		fails.append("ship list: %d of %d ships, box %s, button %s" % [_ship_list.rows.size(), DesignLib.names().size(), lr, _load_pick.get_global_rect()])
@@ -11138,10 +11214,11 @@ func _fill_checks() -> void:
 		if not it.fix.is_empty():
 			_checks.add_text("  ")
 			_checks.push_meta("fix:%d" % i)
-			_checks.push_color(Color("8ccbff"))
+			# A plate to hit, not a word: three letters were easy to miss (by hand, 29 Dec).
+			_checks.push_bgcolor(Color("8ccbff"))
+			_checks.push_color(Color(0.03, 0.06, 0.1))
 			_checks.push_bold()
-			_checks.push_underline()
-			_checks.add_text("Fix")
+			_checks.add_text("\u00a0\u00a0Fix\u00a0\u00a0")
 			_checks.pop()
 			_checks.pop()
 			_checks.pop()

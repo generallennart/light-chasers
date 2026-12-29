@@ -16,6 +16,8 @@ var _box: PanelContainer
 var _cols: HBoxContainer
 var _title: Label
 const ShipyardPanel := preload("res://scripts/economy/shipyard_panel.gd")
+const FIRST := "Sparrow"   # the frame a first ship starts from
+var _mark := false         # START HERE stands on it, until you have a ship of your own
 const CARD_H := 134.0
 const ROW_H := 36.0     # a row shows the ship itself, name and class beside it
 const PIC := 40.0
@@ -88,6 +90,7 @@ func open(title: String, by: Control, now: String, drawn := {}) -> void:
 			own.append(n)
 		else:
 			kinds.get_or_add(kind, []).append(n)
+	_mark = own.is_empty() and not drawn.is_empty()
 	if own.is_empty():
 		_group(_column(), "YOUR SHIPS", [], now)
 	for i in range(0, own.size(), OWN_ROWS):
@@ -146,6 +149,18 @@ func _group(col: VBoxContainer, head: String, names: Array, now: String) -> void
 			sb.set_corner_radius_all(4)
 			sb.content_margin_left = 6.0
 			b.add_theme_stylebox_override("normal", sb)
+		if _mark and n == FIRST:
+			var here := StyleBoxFlat.new()
+			here.bg_color = Color(0.2, 0.19, 0.06) if n != now else Color(0.12, 0.28, 0.42)
+			here.border_color = Color("f0e442")
+			here.set_border_width_all(2)
+			here.set_corner_radius_all(4)
+			b.add_theme_stylebox_override("normal", here)
+			var tag := Label.new()
+			tag.text = "START HERE"
+			_beside(tag, 11, Color("f0e442"), 0.0, 20.0)
+			tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			b.add_child.call_deferred(tag)
 		var k := Label.new()
 		k.text = row_word(n)
 		_beside(k, 11, Color(0.62, 0.7, 0.82), 20.0, ROW_H)

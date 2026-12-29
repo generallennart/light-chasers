@@ -10,6 +10,7 @@ extends Control
 signal closed
 signal play_school   # "Play Build School" pressed (the builder starts the guide)
 signal start_here
+signal play_more     # its second half
 signal play_fix      # "Fix this ship" pressed (the builder starts that lesson)
 
 const PICS := "res://assets/guides/building/%d.png"
@@ -81,20 +82,35 @@ func _ready() -> void:
 	v.add_child(foot)
 	if _with_school:
 		var card := Button.new()
-		card.text = "Show START HERE again"
+		card.text = "Show the START HERE card"
 		card.add_theme_font_size_override("font_size", 15)
 		card.pressed.connect(func(): start_here.emit(); _close())
-		foot.add_child(card)
+		foot.set_meta("card", card)   # after the lessons
 		var school := Button.new()
-		school.text = "Play Build School  (guided, 3 min)"
+		school.text = "START HERE: Build School  (2 min)"
+		var here := StyleBoxFlat.new()
+		here.bg_color = Color(0.2, 0.19, 0.06)
+		here.border_color = Color("f0e442")
+		here.set_border_width_all(2)
+		here.set_corner_radius_all(4)
+		here.set_content_margin_all(6)
+		school.add_theme_stylebox_override("normal", here)
 		school.add_theme_font_size_override("font_size", 15)
 		school.pressed.connect(func(): play_school.emit(); _close())
 		foot.add_child(school)
+		var more := Button.new()
+		more.text = "Doors, decks, gunners  (2 min)"
+		more.add_theme_font_size_override("font_size", 15)
+		more.pressed.connect(func(): play_more.emit(); _close())
+		foot.add_child(more)
+		(func(): more.visible = has_connections("play_more")).call_deferred()   # the menu's sheet leads into the first half
 		var fix := Button.new()
-		fix.text = "Play Fix this ship  (guided, 3 min)"
+		fix.text = "Fix this ship  (3 min)"
 		fix.add_theme_font_size_override("font_size", 15)
 		fix.pressed.connect(func(): play_fix.emit(); _close())
 		foot.add_child(fix)
+	if _with_school:
+		foot.add_child(foot.get_meta("card"))
 	var back := Button.new()
 	back.text = "Back  (Esc)"
 	back.add_theme_font_size_override("font_size", 15)

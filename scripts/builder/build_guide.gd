@@ -25,8 +25,18 @@ var _text: RichTextLabel
 var _flash := 0.0
 var _hover_held := 0.0
 var _t := 0.0
-## "school" = Build School (a new ship from a cockpit), "fix" = Fix this ship
+## "school" = Build School (a new ship from a cockpit to its first flight), "more" =
+## its second half (doors, a second deck, a gunner, tips), "fix" = Fix this ship
 ## (a broken Ranger: read the checks list, Fix, right-click, refit, fly).
+## Ten steps in one took a careful reader 160 s to the first flight, and half of
+## them were no part of a first ship (measured 29 Dec, --coldrun-school).
+const HEADS := {"school": "BUILD SCHOOL", "more": "DOORS, DECKS, GUNNERS", "fix": "FIX THIS SHIP", "offer": "BUILD SCHOOL"}
+## The thruster's only way in: without it nobody walks there.
+static var DOOR := Doorways.key(Vector3i(-2, 0, 1), Vector3i(-2, 0, 2))
+static var flown := ""           # the school's ship that has just taken off
+var _on_btn: Button              # "Go on", only on the offer after the flight
+var _skip_btn: Button
+var _jump_btn: Button            # beside it, for a ship that can't leave the star system
 var lesson := "school"
 var _ex_blocks: Array = []     # fix lesson: blocks behind the back thrusters
 var _line_blocks: Array = []   # fix lesson: armour in front of the pilot lasers
@@ -69,10 +79,26 @@ func _ready() -> void:
 	_head.add_theme_color_override("font_color", MARK)
 	_head.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(_head)
+	_jump_btn = Button.new()
+	_jump_btn.text = "Add jump drive"
+	_jump_btn.focus_mode = Control.FOCUS_NONE
+	_jump_btn.visible = false
+	_jump_btn.pressed.connect(_add_jump)
+	row.add_child(_jump_btn)
+	_on_btn = Button.new()
+	_on_btn.text = "Go on"
+	_on_btn.focus_mode = Control.FOCUS_NONE
+	_on_btn.visible = false
+	_on_btn.pressed.connect(func():
+		lesson = "more"
+		begin())
+	row.add_child(_on_btn)
 	var skip := Button.new()
+	_skip_btn = skip
 	skip.text = "End guide"
 	skip.focus_mode = Control.FOCUS_NONE
-	skip.add_theme_font_size_override("font_size", 12)
+	for q in [_jump_btn, _on_btn, skip]:
+		q.add_theme_font_size_override("font_size", 14)
 	skip.pressed.connect(stop)
 	row.add_child(skip)
 	_text = RichTextLabel.new()
@@ -91,8 +117,84 @@ func begin() -> void:
 	if lesson == "fix":
 		_begin_fix()
 		return
-	steps = _steps()
+	if lesson == "more":
+		_begin_more()
+		return
+	if lesson == "offer":
+		b._cfg_set("school_offered", true)   # once: afterwards it stands under Learn (vision, 29 Dec)
+		_open([{"does": "offer", "text": _offer_text(), "check": func(): return false}])
+		return
 	mark_seen()
+	_frame()
+	_open(_steps())
+	_say_opening()
+
+
+## After the first flight: what the ship is good for, that it is kept, and whether
+## it can leave the star system.
+func _offer_text() -> String:
+	var job := AsDesigned.note_of(b._design()).get_slice(". Weakness", 0).trim_prefix("Job: ").trim_suffix(".")
+	return "[b]%s[/b] is saved: a shipyard prints it in a match.%s %s\nNext, 2 minutes: doors, a second deck, a gun for a friend." % [b.design_name,
+		"" if job == "" else " Its job: %s." % job,
+		"It jumps between star systems." if _jumps() else "It has [b]no jump drive[/b]: it can't leave its star system."]
+
+
+func _jumps() -> bool:
+	return b.cells.values().any(func(e): return int(Defs.MODULES[e[0]].get("jump", 0)) > 0)
+
+
+## The small jump drive, on the end of the ship's middle, under the armour there.
+func _add_jump() -> void:
+	var own: Array = b._owner.keys().filter(func(p): return p.y == 0 and not b._auto.has(b._owner[p]))
+	for x in [0, -1, 1, -2, 2]:
+		var col: Array = own.filter(func(p): return p.x == x).map(func(p): return p.z)
+		if col.is_empty() or Defs.family(b.cells[b._owner[Vector3i(x, 0, col.max())]][0]) == "thruster":
+			continue
+		b._set_layer(0)
+		b._set_tool("jump")
+		b._paint_at(Vector3i(x, 0, col.max() + 1), true)
+		b._empty_hand()
+		if _jumps():
+			break
+	b._refresh_info_now()
+	b._save()
+	_jump_btn.visible = not _jumps()
+	steps[0].text = _offer_text()
+
+
+func _open(list: Array) -> void:
+	steps = list
+	visible = true
+	_jump_btn.visible = lesson == "offer" and not _jumps()
+	_on_btn.visible = lesson == "offer"
+	_skip_btn.text = "Not now" if lesson == "offer" else "End guide"
+	_go(0)
+
+
+## The second half goes on with the school's ship; any other ship makes place for it.
+func _begin_more() -> void:
+	if not _school_ship():
+		_frame()
+		for part in ["reactor", "thruster", "hatch", "gun"]:
+			b._refresh_info_now()
+			await _solve_part(part)
+		b._refresh_info_now()
+		b._mark_saved()
+	b._parts_mode()
+	b._set_layer(0)
+	_open(_more_steps())
+
+
+## Still as the school left it, where the second half works on it?
+func _school_ship() -> bool:
+	var c: Dictionary = b.cells
+	var at := func(p: Vector3i) -> String: return str(c[p][0]) if c.has(p) else ""
+	return at.call(Vector3i(0, 0, -2)) == "helm" and at.call(Vector3i(0, 0, -1)) == "hull" and at.call(Vector3i(-1, 0, -2)) == "laser_lite" \
+		and _count("thruster") >= 2 and _has("hatch") and not b._owner.keys().any(func(p): return p.y == 1 and c[b._owner[p]][0] != "hatch" and not c[b._owner[p]][0] in ["armor", "hull"]) and _issue("no_door") < 0
+
+
+## A cockpit and a corridor, nothing else.
+func _frame() -> void:
 	b._snapshot()
 	b.cells.clear()
 	b._auto.clear()
@@ -129,9 +231,6 @@ func begin() -> void:
 	b._rebuild()
 	b._mark_saved()   # the bare frame is no work to lose
 	b._refresh_info_now()
-	visible = true
-	_say_opening()
-	_go(0)
 
 
 ## The lesson's own status line, said after the builder's open has written its
@@ -148,6 +247,11 @@ func _say_opening() -> void:
 func stop() -> void:
 	index = -1
 	visible = false
+	if lesson == "offer":
+		if b._side:
+			b._side.visible = true
+		b._say("Doors, decks and gunners wait under Learn.")
+		return
 	if b._side:
 		b._side.visible = true
 	b._say("Lesson ended. LEARN (top bar) starts it again." if lesson == "fix" else "Guide ended. LEARN (top bar) starts it again.")
@@ -188,7 +292,7 @@ func _go(i: int) -> void:
 		# The card's height changes per step and with it the grid: keep the
 		# whole ship centred and clear of the key legend at the grid's foot.
 		_pan_later(b.cells.keys())
-	_head.text = "%s   %d / %d" % ["FIX THIS SHIP" if lesson == "fix" else "BUILD SCHOOL", i + 1, steps.size()]
+	_head.text = HEADS[lesson] + ("   %d / %d" % [i + 1, steps.size()] if lesson != "offer" else "")
 	_text.text = st.text
 	if i > 0:
 		b._sfx("build_place")
@@ -398,45 +502,55 @@ func _cells(a: Vector3i, sz: Vector3i) -> Array:
 
 func _steps() -> Array:
 	return [
-		{"text": "This is a ship's [b]cockpit[/b] on a corridor. Every ship needs power: pick the [b]Reactor[/b] and click the marked spot. Mirror is on, so you get one on each side.",
+		{"does": "reactor", "text": "This is a [b]cockpit[/b] on a corridor. It needs power: pick the [b]Reactor[/b] and click the yellow spot. Mirror builds the other side too.",
 			"ui": func(): return _part_button("reactor"),
 			"cells": func(): return _cells(Vector3i(-2, 0, -1), Vector3i(2, 1, 2)), "here": "REACTOR HERE",
 			"check": func(): return _has("reactor")},
-		{"text": "Now it needs to move: pick a [b]Thruster[/b] and click the marked spot at the back. The arrow on it shows which way it pushes.",
+		{"does": "thruster", "text": "Now it needs to move: pick a [b]Thruster[/b] and click the yellow spot. Its arrow shows which way it pushes.",
 			"ui": func(): return _part_button("thruster"),
 			"cells": func(): return _cells(Vector3i(-2, 0, 2), Vector3i(1, 1, 2)), "here": "THRUSTER HERE",
 			"check": func(): return _count("thruster") >= 2},
-		{"text": "See the marks on the ship and the list on the right: [b]NO HATCH[/b]. Crew need a way on and off. Click [b]Fix[/b] in the list, or place a Hatch on the dashed spot.",
+		{"does": "hatch", "text": "Marks on the ship and the list on the right say what is missing: [b]NO HATCH[/b], nobody can get on or off. Click [b]Fix[/b] in the list.",
 			"ui": func(): return b._checks,
 			"check": func(): return _has("hatch")},
-		{"walk": true, "text": "The blue lines are where your crew walk; the orange gaps are [b]doors[/b], added by themselves. Press [b]Doors (D)[/b] and [b]right-click[/b] the orange door next to the cockpit.",
-			"ui": func(): return b._door_box if not b.door_mode else null,
-			"door": func(): return Doorways.key(Vector3i(0, 0, -2), Vector3i(0, 0, -1)), "here": "RIGHT-CLICK",
-			"check": func(): return _issue("no_door") >= 0},
-		{"text": "Now part of the ship is [b]crossed out[/b]: crew can't walk there. Marks tell you what is missing and where. Click [b]Fix[/b] on it (or left-click the wall), then [b]D[/b] again.",
-			"ui": func(): return b._checks if _issue("no_door") >= 0 else b._door_box,
-			"check": func(): return _issue("no_door") < 0 and not b.door_mode},
-		{"text": "Add a gun: pick the [b]Cheap laser[/b] (Weapons).",
-			"next": func(): return "Its card, lower left: [b]value[/b] is the price, [b]CP[/b] what the people aboard must command, [b]power[/b] the batteries it uses up. [b]P[/b] means the pilot fires it, straight ahead. Now click the marked spot." if b.tool == "laser_lite" and not b._hand_empty else "",
+		{"does": "gun", "text": "Add a gun: pick the [b]Cheap laser[/b] (Weapons).",
+			"next": func(): return "Its card, lower left, says what it costs and needs; [b]P[/b] means the pilot fires it, straight ahead. Now click the marked spot." if b.tool == "laser_lite" and not b._hand_empty else "",
 			"ui": func(): return _part_button("laser_lite"),
 			"enter": func():
-				b._set_seat("helm")
+				b._set_seat("helm", false)
 				b._empty_hand(),   # else a click on the yellow spot lays the gun you happened to hold
 			"cells": func(): return [Vector3i(-1, 0, -2)], "here": "GUN HERE",
 			"check": func(): return _has("laser", func(_p, e): return e[1] == "helm")},
-		{"text": "Ships grow up too. Press [b]Deck up (E)[/b]: the CREW DECK shows through, shaded, so you can build on top of it.",
+		{"does": "fly", "text": "It flies and it shoots. Press [b]TEST FLIGHT[/b]: a target that holds still waits for you.",
+			"ui": func(): return b._test_btn,
+			"enter": func(): b._mode_pick.select(1),
+			"check": func(): return false},
+	]
+
+
+func _more_steps() -> Array:
+	return [
+		{"does": "doors", "walk": true, "text": "The blue lines are where your crew walk; the orange gaps are [b]doors[/b], added by themselves. Press [b]Doors (D)[/b] and [b]right-click[/b] the orange door of the left thruster.",
+			"ui": func(): return b._door_box if not b.door_mode else null,
+			"door": func(): return DOOR, "here": "RIGHT-CLICK",
+			"check": func(): return _issue("no_door") >= 0},
+		{"does": "mend", "text": "Now part of the ship is [b]crossed out[/b]: crew can't walk there. Marks tell you what is missing and where. Click [b]Fix[/b] on it (or left-click the wall), then [b]D[/b] again.",
+			"ui": func(): return b._checks if _issue("no_door") >= 0 else b._door_box,
+			"check": func(): return _issue("no_door") < 0 and not b.door_mode},
+		{"does": "deck", "text": "Ships grow up too. Press [b]Deck up (E)[/b]: the CREW DECK shows through, shaded, so you can build on top of it.",
 			"ui": func(): return b._deck_up_btn,
 			"check": func(): return b.layer == 1},
-		{"text": "Pick the [b]Laser S[/b], click [b]1[/b] beside WHO FIRES IT (a gunner aims it freely), and place it on the marked spot. A ladder hatch is added by itself.",
+		{"does": "turret", "text": "Pick the [b]Laser S[/b], click [b]1[/b] beside WHO FIRES IT (a gunner aims it freely), and place it on the marked spot. A ladder hatch is added by itself.",
 			"ui": func(): return _part_button("laser") if b.tool != "laser" else (b._seat_buttons.get("gun1") if b.seat != "gun1" else null),
+			"enter": func(): b._empty_hand(),
 			"cells": func(): return _cells(Vector3i(0, 1, 0), Vector3i(1, 1, 2)), "here": "TURRET HERE",
 			"next": func(): return "This gun is still the pilot's ([b]P[/b]): click [b]1[/b], then click the gun again." if _has("laser", func(p, e): return p.y >= 1 and e[1] == "helm") else "",
 			"check": func(): return _has("laser", func(p, e): return p.y >= 1 and e[1] == "gun1")},
-		{"text": "An [b]outlined triangle[/b] is advice: the ship works, but could be better. Click the [b]tips[/b] in the list to open them, then point at one: the ship shows the place it means. Tips never stop you.",
+		{"does": "tips", "text": "An [b]outlined triangle[/b] is advice: the ship works, but could be better. Click the [b]tips[/b] in the list to open them, then point at one: the ship shows the place it means. Tips never stop you.",
 			"ui": func(): return b._checks,
 			"enter": func(): b._set_layer(0),
 			"check": func(): return _hovered_advice()},
-		{"text": "Your first ship. Give it a name (top right), then press [b]TEST FLIGHT[/b]: you fly it against a target that holds still.",
+		{"does": "fly2", "text": "Your first real ship. Give it a name (top right) and press [b]TEST FLIGHT[/b].",
 			"ui": func(): return b._test_btn,
 			"enter": func(): b._mode_pick.select(1),
 			"check": func(): return false},
@@ -468,11 +582,45 @@ func run_autoplay() -> void:
 			DirAccess.make_dir_recursive_absolute(shots)
 	while not b._icons_done:
 		await get_tree().process_frame   # part thumbnails ready before step 1
+	if lesson == "school":   # the second half right after, as if back from the flight
+		fails.append_array(await _play_all(shots, ""))
+		b._save()
+		lesson = "offer"
+		begin()
+		if shots != "":
+			await _shot(shots + "/guide_offer.png")
+		if _jumps() or not "no jump drive" in _text.text:
+			fails.append("the offer does not say that the ship can't jump: %s" % _plain(_text.text))
+		_jump_btn.pressed.emit()
+		if not _jumps() or _jump_btn.visible or b._issues.any(func(x): return x.sev == DesignLib.STOP) or b._is_unsaved():
+			fails.append("one click does not add a jump drive to a sound, saved ship")
+		if shots != "":
+			await _shot(shots + "/guide_offer2.png")
+		_on_btn.pressed.emit()
+		if lesson != "more" or not active() or not _school_ship():
+			fails.append("Go on does not go on with the school's ship")
+		fails.append_array(await _play_all(shots, "more_"))
+		_frame()   # and from Learn, over any other ship
+		await _begin_more()
+		if not _school_ship() or b._issues.any(func(x): return x.sev == DesignLib.STOP):
+			fails.append("the second half from Learn has no sound ship to start with")
+	else:
+		fails.append_array(await _play_all(shots, ""))
+	print("%s %s %s" % ["FIX LESSON" if lesson == "fix" else "BUILD GUIDE", "PASS" if fails.is_empty() else "FAIL", "; ".join(fails)])
+	get_tree().quit(0 if fails.is_empty() else 1)
+
+
+func _shot(path: String) -> void:
+	for f in 4:
+		await get_tree().process_frame
+	get_viewport().get_texture().get_image().save_png(path)
+
+
+func _play_all(shots: String, tag: String) -> Array:
+	var fails := []
 	for i in steps.size():
 		if shots != "":
-			for f in 4:
-				await get_tree().process_frame
-			get_viewport().get_texture().get_image().save_png("%s/guide_%02d.png" % [shots, i + 1])
+			await _shot("%s/guide_%s%02d.png" % [shots, tag, i + 1])
 		if i == steps.size() - 1:
 			break
 		if lesson == "fix" and steps[i].has("cells"):
@@ -501,8 +649,7 @@ func run_autoplay() -> void:
 		if index == i:
 			fails.append("step %d stuck: %s" % [i + 1, _plain(steps[i].text)])
 			break
-	print("%s %s %s" % ["FIX LESSON" if lesson == "fix" else "BUILD GUIDE", "PASS" if fails.is_empty() else "FAIL", "; ".join(fails)])
-	get_tree().quit(0 if fails.is_empty() else 1)
+	return fails
 
 
 func _click_cell(p: Vector3i, button: MouseButton) -> void:
@@ -516,39 +663,42 @@ func _solve(i: int) -> void:
 	if lesson == "fix":
 		await _solve_fix(i)
 		return
-	match i:
-		0:
+	await _solve_part(steps[i].does)
+
+
+func _solve_part(what: String) -> void:
+	match what:
+		"reactor":
 			b._set_tool("reactor")
 			await _click_cell(Vector3i(-2, 0, -1), MOUSE_BUTTON_LEFT)
-		1:
+		"thruster":
 			b._set_tool("thruster")
 			await _click_cell(Vector3i(-2, 0, 2), MOUSE_BUTTON_LEFT)
-		2:
+		"hatch":
 			var k := _issue("no_hatch")
 			if k >= 0:
 				b._on_check_meta("fix:%d" % k)
-		3:
+		"doors":
 			if not b.door_mode:
 				b._door_box.button_pressed = true
-			var dk: Vector4i = Doorways.key(Vector3i(0, 0, -2), Vector3i(0, 0, -1))
-			b._hover_door = dk
+			b._hover_door = DOOR
 			b._toggle_door(false)
-		4:
+		"mend":
 			var k := _issue("no_door")
 			if k >= 0:
 				b._on_check_meta("fix:%d" % k)
 			b._door_box.button_pressed = false
-		5:
+		"gun":
 			b._set_tool("laser_lite")
 			b._set_seat("helm")
 			await _click_cell(Vector3i(-1, 0, -2), MOUSE_BUTTON_LEFT)
-		6:
+		"deck":
 			b._deck_up_btn.pressed.emit()
-		7:
+		"turret":
 			b._set_tool("laser")
 			b._set_seat("gun1")
 			await _click_cell(Vector3i(0, 1, 0), MOUSE_BUTTON_LEFT)
-		8:
+		"tips":
 			for j in b._issues.size():
 				if b._issues[j].sev == DesignLib.ADVICE:
 					b._on_check_meta("go:%d" % j)
