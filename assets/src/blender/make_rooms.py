@@ -358,53 +358,210 @@ def capbank(b, p, g, s, k):
     box(p, (0.92, 0.04, 0.02), (0, 0.97, 0.16), 1.0)
 
 
-def gun_cannon(b, p, g, s, k):
-    """The cannon's landmark, 1.3 m wide, 2.6 m deep, 2.4 m tall, at its true
-    size: seen over the 1.5 m walls. A square breech block with the fat barrel
-    into the hull (-Z), and one great shell point up in the hoist beside it."""
-    box(k, (1.3, 0.08, 2.6), (0, 0.04, 0), 1.0)
-    box(b, (0.6, 0.6, 1.1), (-0.3, 0.36, 0.55), DARK)
-    box(b, (0.7, 0.85, 1.05), (-0.3, 1.08, 0.6), M, bevel=0.05)
-    cyl(b, 0.27, 0.24, 1.4, (-0.3, 1.08, -0.6), "z", 14, SEAM)
-    cyl(b, 0.29, 0.29, 0.2, (0.36, 0.18, 0.6), "y", 14, DARK)
-    cyl(b, 0.24, 0.24, 1.35, (0.36, 0.95, 0.6), "y", 14, 0.6)
-    cyl(p, 0.24, 0.15, 0.42, (0.36, 1.83, 0.6), "y", 14, 1.0)
-    cyl(p, 0.15, 0.015, 0.36, (0.36, 2.22, 0.6), "y", 14, 1.0)
-    box(b, (0.12, 1.7, 0.14), (0.36, 0.85, 0.27), DARK)
+# Landmarks of the gun rooms (vision, 30 Dec): known from the doorway in grey.
+# Only the slim part is tall (2.4 m, seen over the 1.5 m walls); whatever could
+# hide a person ends at SHOULDER. st: 0 whole, 1 worn (below half), 2 broken.
+SHOULDER = 1.15
 
 
-def gun_laser(b, p, g, s, k):
-    """The laser's landmark, same room on the floor: a slim column with four
-    round plates that grow smaller upward, and a short thin barrel from its
-    head into the hull (-Z)."""
-    box(k, (1.3, 0.08, 2.6), (0, 0.04, 0), 1.0)
-    cyl(b, 0.45, 0.4, 0.34, (0, 0.25, 0.6), "y", 20, DARK)
-    cyl(g, 0.12, 0.12, 1.75, (0, 1.25, 0.6), "y", 12, 1.0)
-    for i, r in enumerate((0.62, 0.52, 0.42, 0.32)):
-        cyl(b, r, r, 0.1, (0, 0.62 + i * 0.42, 0.6), "y", 24, M)
-    box(b, (0.34, 0.3, 0.34), (0, 2.2, 0.6), M, bevel=0.03)
-    cyl(b, 0.08, 0.08, 1.7, (0, 2.2, -0.4), "z", 10, SEAM)
+def _shell(b, p, k, at, r, st, lean=0.0):
+    """One great shell, point up, 2.4 m to its tip; lean = fallen against the breech."""
+    from mathutils import Vector
+    x, y0, z = at
+    foot = Vector((x, y0, z))
+    t = rz(lean)
+    rot = t if lean else None
+
+    def on(y):
+        return tuple(foot + t @ Vector((0, y, 0)))
+    cyl(b, r * 1.14, r * 1.14, 0.07, on(0.035), "y", 16, SEAM, rot=rot)                 # rim the hoist holds
+    cyl(b, r * 0.94, r * 0.94, 0.05, on(0.09), "y", 16, DARK, rot=rot)
+    cyl(b, r, r, 1.06, on(0.64), "y", 16, 0.88, rot=rot)                               # case
+    cyl(b, r, r * 0.88, 0.07, on(1.205), "y", 16, SEAM, rot=rot)                       # shoulder
+    cyl(b, r * 0.88, r * 0.88, 0.14, on(1.31), "y", 16, 0.95, rot=rot)                 # the shot itself, bare steel
+    cyl(p, r * 0.92, r * 0.92, 0.07, on(1.415), "y", 16, 1.0, rot=rot)                 # driving band
+    for lo, hi, r1, r2 in ((1.45, 1.66, 0.88, 0.80), (1.66, 1.86, 0.80, 0.62), (1.86, 2.02, 0.62, 0.38), (2.02, 2.12, 0.38, 0.14)):
+        cyl(p if lo > 1.6 else b, r * r1 - 0.008, r * r2, hi - lo + 0.02, on((lo + hi) / 2 - 0.01), "y", 16, 1.0 if lo > 1.6 else 0.95, rot=rot)
+    cyl(k, r * 0.14, 0.012, 0.07, on(2.155), "y", 8, 1.0, rot=rot)                      # fuse
 
 
-def gun_cannon_s(b, p, g, s, k):
-    """The small cannon's landmark on one spot: the same great shell."""
-    box(k, (0.66, 0.08, 0.66), (0, 0.04, 0), 1.0)
-    box(b, (0.6, 0.9, 0.26), (0, 0.5, -0.2), M, bevel=0.03)
-    cyl(b, 0.25, 0.25, 0.2, (0, 0.18, 0.06), "y", 14, DARK)
-    cyl(b, 0.21, 0.21, 1.3, (0, 0.92, 0.06), "y", 14, 0.6)
-    cyl(p, 0.21, 0.13, 0.4, (0, 1.77, 0.06), "y", 14, 1.0)
-    cyl(p, 0.13, 0.015, 0.33, (0, 2.13, 0.06), "y", 14, 1.0)
+def _breech(b, p, g, s, k, x, z, w, h, d, st):
+    """The gun's closed end: a square block in a cradle, its round door toward
+    the crew (+Z), swung open and hanging when broken."""
+    y = SHOULDER - h / 2 - 0.02
+    box(b, (w * 0.8, y - h / 2, d * 0.8), (x, (y - h / 2) / 2 + 0.06, z), DARK, bevel=0.02)          # cradle
+    for sx in (-1, 1):
+        box(b, (0.05, y + 0.06, d * 0.5), (x + sx * (w / 2 + 0.01), (y + 0.06) / 2 + 0.05, z - 0.05), SEAM, bevel=0.015)
+        cyl(b, 0.1, 0.1, 0.05, (x + sx * (w / 2 + 0.05), y, z - 0.05), "x", 12, DARK, cap_shade=M)  # trunnions it kicks in
+    box(b, (w, h, d), (x, y, z), 0.5, bevel=0.045, inset=0.05)
+    box(p, (w + 0.012, 0.06, d + 0.012), (x, y + h * 0.33, z), 1.0)                                  # band in the room's colour
+    r = min(w, h) * 0.36
+    front = z + d / 2
+    torus(b, r + 0.03, 0.035, (x, y, front), "z", 20, 6, DARK)
+    if st < 2:
+        cyl(b, r, r * 0.92, 0.09, (x, y, front + 0.045), "z", 20, 0.42, cap_shade=0.62)              # the door
+        cyl(b, r * 0.4, r * 0.34, 0.06, (x, y, front + 0.115), "z", 12, DARK)
+        for i in range(3):
+            q = i * math.tau / 3 + 0.5 + st * 0.35
+            box(b, (r * 1.3, 0.035, 0.035), (x + math.cos(q) * r * 0.42, y + math.sin(q) * r * 0.42, front + 0.13), 0.95, rot=rz(q))
+    else:
+        cyl(k, r, r, 0.02, (x, y, front + 0.012), "z", 20, 1.0)                                      # the bore stands open
+        cyl(b, r, r * 0.92, 0.09, (x - r * 1.15, y - r * 0.5, front + r * 0.75), "x", 20, SEAM, cap_shade=DARK, rot=rz(0.35))
+    box(k, (0.17, 0.11, 0.02), (x + w * 0.27, y - h * 0.36, front + 0.012), 1.0)
+    box(s, (0.14, 0.08, 0.01), (x + w * 0.27, y - h * 0.36, front + 0.024), 1.0)                     # rounds
+    box(g, (0.08, 0.03, 0.02), (x - w * 0.27, y - h * 0.36, front + 0.014), 1.0)                     # ready lamp
+    return y
 
 
-def gun_laser_s(b, p, g, s, k):
-    """The small laser's landmark on one spot: the same column of plates."""
-    box(k, (0.66, 0.08, 0.66), (0, 0.04, 0), 1.0)
-    cyl(b, 0.3, 0.26, 0.3, (0, 0.23, 0), "y", 18, DARK)
-    cyl(g, 0.08, 0.08, 1.75, (0, 1.2, 0), "y", 10, 1.0)
-    for i, r in enumerate((0.38, 0.32, 0.26, 0.2)):
-        cyl(b, r, r, 0.08, (0, 0.58 + i * 0.42, 0), "y", 20, M)
-    box(b, (0.24, 0.24, 0.24), (0, 2.12, 0), M, bevel=0.02)
-    cyl(b, 0.06, 0.06, 0.2, (0, 2.12, -0.2), "z", 10, SEAM)
+def gun_cannon(b, p, g, s, k, st=0):
+    """The cannon's landmark at its true size, 1.3 m wide, 2.6 m deep: a square
+    breech with a fat barrel into the hull (-Z), and beside it one great shell
+    point up in its hoist, the same shell as the sign on the floor."""
+    box(k, (1.3, 0.06, 2.6), (0, 0.03, 0), 1.0)
+    for x in (-0.63, 0.63):
+        box(b, (0.04, 0.08, 2.6), (x, 0.04, 0), SEAM)
+    y = _breech(b, p, g, s, k, -0.28, 0.55, 0.66, 0.72, 0.95, st)
+    for z, r, d in ((-0.02, 0.29, 0.22), (-0.55, 0.23, 0.95), (-1.12, 0.27, 0.3)):                   # barrel in three steps
+        cyl(b, r, r, d, (-0.28, y, z), "z", 16, SEAM if d < 0.5 else M, cap_shade=DARK)
+    torus(p, 0.235, 0.02, (-0.28, y, -0.75), "z", 16, 4, 1.0)
+    box(b, (0.5, y - 0.2, 0.12), (-0.28, (y - 0.2) / 2 + 0.05, -0.95), DARK, bevel=0.02)             # its rest
+    for x in (-0.5, -0.06):
+        cyl(b, 0.05, 0.05, 0.9, (x, y + 0.25, -0.35), "z", 8, DARK)                                  # recoil cylinders
+        cyl(b, 0.032, 0.032, 0.35, (x, y + 0.25, -0.9), "z", 8, 0.95)
+    # The hoist: a shoe, two slim rails, one clamp as high as a shoulder.
+    X = 0.36
+    box(b, (0.52, 0.16, 0.56), (X, 0.13, 0.55), DARK, bevel=0.03)
+    for sx in (-1, 1):
+        box(b, (0.05, SHOULDER - 0.1, 0.08), (X + sx * 0.255, SHOULDER / 2, 0.42), SEAM, bevel=0.01)
+    for h in ((0.62, 1.02) if st == 0 else (0.62,)):
+        torus(b, 0.245, 0.025, (X, h, 0.55), "y", 18, 4, DARK)
+    _shell(b, p, k, (X, 0.21, 0.55), 0.21, st, 0.2 if st == 2 else 0.07 * st)
+    # Two rounds lie ready on the way from the hoist to the breech's far side.
+    box(b, (0.46, 0.05, 0.5), (X, 0.36, -0.35), SEAM)
+    box(b, (0.42, 0.3, 0.44), (X, 0.19, -0.35), DARK, bevel=0.02)
+    for x in ((X - 0.1, X + 0.1) if st < 2 else (X - 0.1,)):
+        cyl(b, 0.075, 0.075, 0.34, (x, 0.46, -0.3), "z", 10, 0.62)
+        cyl(p, 0.022, 0.075, 0.14, (x, 0.46, -0.54), "z", 10, 1.0)
+    if st == 1:
+        cyl(b, 0.245, 0.245, 0.03, (X + 0.05, 1.0, 0.56), "y", 18, DARK, rot=rz(-0.28), cap1=False, cap2=False)   # its clamp has slipped
+    if st == 2:
+        box(b, (0.42, 0.03, 0.3), (0.3, 0.09, 1.1), SEAM, bevel=0.01, rot=ry(0.5))                   # a plate has come off
+
+
+def gun_cannon_s(b, p, g, s, k, st=0):
+    """The small cannon's landmark on one spot: the same shell before a narrow
+    breech."""
+    box(k, (0.66, 0.06, 0.66), (0, 0.03, 0), 1.0)
+    box(b, (0.6, SHOULDER - 0.3, 0.2), (0, (SHOULDER - 0.3) / 2 + 0.05, -0.22), 0.45, bevel=0.03, inset=0.04)
+    box(p, (0.61, 0.05, 0.21), (0, SHOULDER - 0.36, -0.22), 1.0)
+    box(b, (0.44, 0.14, 0.42), (0, 0.12, 0.08), DARK, bevel=0.025)
+    for sx in (-1, 1):
+        box(b, (0.04, SHOULDER - 0.2, 0.06), (sx * 0.225, SHOULDER / 2 - 0.05, 0.0), SEAM, bevel=0.01)
+    for h in ((0.55, 0.95) if st == 0 else (0.55,)):
+        torus(b, 0.2, 0.022, (0, h, 0.08), "y", 16, 4, DARK)
+    _shell(b, p, k, (0.12 if st == 2 else 0.0, 0.19, 0.08), 0.17, st, 0.17 if st == 2 else -0.06 * st)
+    box(g, (0.1, 0.03, 0.02), (0.2, 0.14, 0.295), 1.0)
+    box(k, (0.16, 0.1, 0.02), (-0.2, 0.2, 0.3), 1.0)
+    box(s, (0.13, 0.07, 0.01), (-0.2, 0.2, 0.312), 1.0)
+
+
+def _stack(b, p, g, k, at, y0, top, plates, r, st):
+    """A slim lit column with round plates threaded on it that grow smaller
+    upward. Broken: dark, its head snapped off, one plate hangs, one lies below."""
+    from mathutils import Vector
+    x, _, z = at
+    h = top - y0
+    end = top if st < 2 else y0 + h * 0.62
+    cyl(g, r, r, end - y0, (x, (y0 + end) / 2, z), "y", 12, 1.0)                        # the light
+    for a in range(3):                                                                 # three rods hold the plates
+        q = a * math.tau / 3 + 0.4
+        rr = r + 0.045
+        cyl(b, 0.014, 0.014, end - y0, (x + math.cos(q) * rr, (y0 + end) / 2, z + math.sin(q) * rr), "y", 6, SEAM)
+    for i, (y, pr) in enumerate(plates):
+        t = None
+        if st == 2 and y > end - 0.05:
+            continue
+        if (st == 2 and i == 1) or (st == 1 and i in (0, 2)):
+            t = rz(0.3 if st == 2 else (0.13 if i == 0 else -0.24))
+        c = Vector((x, y, z))
+        q = t if t is not None else rz(0)
+        cyl(b, pr * 0.9, pr, 0.035, tuple(c + q @ Vector((0, -0.03, 0))), "y", 24, SEAM, rot=q)
+        cyl(b, pr, pr, 0.045, tuple(c + q @ Vector((0, 0.01, 0))), "y", 24, 0.78, cap_shade=0.9, rot=q)
+        cyl(p, pr * 0.62, pr * 0.62, 0.02, tuple(c + q @ Vector((0, 0.04, 0))), "y", 20, 1.0, rot=q)
+        cyl(b, r + 0.075, r + 0.06, 0.05, tuple(c + q @ Vector((0, 0.07, 0))), "y", 12, DARK, rot=q)
+    if st < 2:
+        cyl(b, r + 0.08, r + 0.03, 0.1, (x, top + 0.04, z), "y", 12, SEAM)              # head
+        sphere(b, r + 0.02, (x, top + 0.09, z), 2, M)
+    else:
+        for a in range(5):                                                             # splinters of the glass
+            q = a * 1.26
+            cyl(k, 0.03, 0.004, 0.16 + 0.05 * (a % 2), (x + math.cos(q) * r * 0.7, end + 0.06, z + math.sin(q) * r * 0.7), "y", 4, 1.0)
+
+
+def gun_laser(b, p, g, s, k, st=0):
+    """The laser's landmark at its true size, 1.3 m wide, 2.6 m deep: a slim lit
+    column with four plates over a round foot, and a thin barrel through lens
+    rings from the foot into the hull (-Z)."""
+    box(k, (1.3, 0.06, 2.6), (0, 0.03, 0), 1.0)
+    for x in (-0.63, 0.63):
+        box(b, (0.04, 0.08, 2.6), (x, 0.04, 0), SEAM)
+    Z = 0.6
+    cyl(b, 0.56, 0.5, 0.14, (0, 0.13, Z), "y", 20, DARK)
+    cyl(b, 0.44, 0.40, 0.44, (0, 0.42, Z), "y", 20, M, cap_shade=SEAM)
+    torus(p, 0.435, 0.022, (0, 0.55, Z), "y", 20, 4, 1.0)
+    for a in range(6):
+        q = a * math.tau / 6 + 0.52
+        box(b, (0.07, 0.4, 0.1), (math.sin(q) * 0.44, 0.38, Z + math.cos(q) * 0.44), SEAM, bevel=0.012, rot=ry(q))
+    box(k, (0.26, 0.15, 0.03), (0, 0.4, Z + 0.43), 1.0)
+    box(s, (0.22, 0.11, 0.01), (0, 0.4, Z + 0.45), 1.0)                                # charge
+    _stack(b, p, g, k, (0, 0, Z), 0.62, 2.24, ((0.80, 0.52), (1.10, 0.42), (1.48, 0.29), (1.84, 0.22)), 0.085, st)
+    # The barrel: thin, through three lens rings, low enough to look over.
+    y = 0.46
+    cyl(b, 0.09, 0.09, 1.5, (0, y, -0.55), "z", 12, M, cap_shade=SEAM)
+    for i, z in enumerate((-0.15, -0.55, -0.95)):
+        torus(b, 0.2 - i * 0.02, 0.035, (0, y, z), "z", 18, 5, SEAM)
+        torus(g, 0.16 - i * 0.02, 0.018, (0, y, z), "z", 18, 4, 1.0)
+        box(b, (0.1, y - 0.2, 0.08), (0, (y - 0.2) / 2 + 0.05, z), DARK)
+    for x in (-0.45, 0.45):                                                           # two flat tanks beside it, piped to the foot
+        cyl(b, 0.13, 0.13, 0.95, (x, 0.2, -0.65), "z", 14, 0.7, cap_shade=SEAM)
+        for z in (-1.0, -0.3):
+            torus(b, 0.135, 0.016, (x, 0.2, z), "z", 14, 4, DARK)
+        cyl(b, 0.03, 0.03, 0.4, (x, 0.24, 0.0), "z", 6, SEAM)
+    if st == 2:
+        cyl(b, 0.29, 0.29, 0.045, (0.42, 0.24, Z + 0.52), "y", 24, SEAM, cap_shade=0.6, rot=rz(0.25) @ rx(0.9))   # a plate lies against the foot
+
+
+def gun_laser_s(b, p, g, s, k, st=0):
+    """The small laser's landmark on one spot: the same column."""
+    box(k, (0.66, 0.06, 0.66), (0, 0.03, 0), 1.0)
+    cyl(b, 0.32, 0.29, 0.1, (0, 0.11, 0), "y", 18, DARK)
+    cyl(b, 0.25, 0.23, 0.36, (0, 0.34, 0), "y", 18, M, cap_shade=SEAM)
+    torus(p, 0.245, 0.018, (0, 0.45, 0), "y", 18, 4, 1.0)
+    box(k, (0.2, 0.13, 0.03), (0, 0.33, 0.245), 1.0)
+    box(s, (0.16, 0.09, 0.01), (0, 0.33, 0.265), 1.0)
+    cyl(b, 0.055, 0.055, 0.2, (0, 0.36, -0.28), "z", 10, SEAM)
+    _stack(b, p, g, k, (0, 0, 0), 0.52, 2.2, ((0.70, 0.32), (1.03, 0.27), (1.42, 0.21), (1.80, 0.16)), 0.065, st)
+    if st == 2:
+        cyl(b, 0.21, 0.21, 0.04, (0.2, 0.2, 0.3), "y", 20, SEAM, cap_shade=0.6, rot=rx(1.1))
+
+
+def _burn(bm, st, seed):
+    """Worn: soot on some faces and bare pale steel on a few. Broken: burnt all
+    over, in patches."""
+    import random
+    rnd = random.Random(seed)
+    spots = [(rnd.uniform(-0.6, 0.6), rnd.uniform(0.3, 1.6), rnd.uniform(-0.3, 1.1)) for _ in range(3)]
+    lay = bm.loops.layers.color.active or bm.loops.layers.float_color.active
+    if lay is None:
+        return
+    for f in bm.faces:
+        c = f.calc_center_median()
+        d = min(math.dist((c.x, c.y, c.z), q) for q in spots)
+        m = (0.3 if d < 0.5 else 0.85) if st == 1 else (0.3 if d < 0.5 else 0.55)
+        m *= rnd.uniform(0.85, 1.0)
+        for l in f.loops:
+            v = l[lay]
+            l[lay] = (v[0] * m, v[1] * m, v[2] * m, v[3])
 
 
 # --- Roll-out heroes (vision r3: every room type to the reactor standard) ------
@@ -1065,10 +1222,21 @@ MODELS = {"feed_riser": feed_riser, "console": console, "chair": chair, "reactor
           "respawn_bed": respawn_bed, "respawn_arch": respawn_arch, "respawn_body": respawn_body, "queue_mark": queue_mark}
 
 
+# What stands there instead below half its strength, and broken (RoomModels.set_state).
+LANDMARKS = {"gun_cannon": gun_cannon, "gun_laser": gun_laser, "gun_cannon_s": gun_cannon_s, "gun_laser_s": gun_laser_s}
+for _n, _f in LANDMARKS.items():
+    MODELS[_n + "_worn"] = lambda b, p, g, s, k, f=_f: f(b, p, g, s, k, 1)
+    MODELS[_n + "_broken"] = lambda b, p, g, s, k, f=_f: f(b, p, g, s, k, 2)
+
+
 def build(name, fn):
     reset_scene()
     parts = {"": new_bm(), "__p": new_bm(), "__g": new_bm(), "__s": new_bm(), "__k": new_bm()}
     fn(parts[""], parts["__p"], parts["__g"], parts["__s"], parts["__k"])
+    st = 1 if name.endswith("_worn") else 2 if name.endswith("_broken") else 0
+    if st:
+        for suf in ("", "__p"):
+            _burn(parts[suf], st, len(name))
     objs = []
     for suf, bm in parts.items():
         if len(bm.faces) == 0:

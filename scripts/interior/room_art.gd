@@ -818,6 +818,7 @@ static func set_working(m: Dictionary, frac: float, online: bool, now: float) ->
 			# Damaged: screens show static and drop out now and then.
 			p = 0.05 if fmod(now * 3.1 + (n as Node).get_instance_id() * 0.013, 1.0) < 0.18 else 0.5
 		RoomModels.set_power(n, p)
+		RoomModels.set_state(n, frac)
 	for mat: StandardMaterial3D in m.lights:
 		var e: float = mat.get_meta("energy", 1.4)
 		var c: Color = mat.get_meta("col", Color.WHITE)
