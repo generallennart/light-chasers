@@ -364,8 +364,19 @@ func _docked() -> String:
 		out = "in calm flight the row says '%s'" % ph.space_words
 	_tab(true)
 	await _wait(0.5)
-	if out == "" and (not ph.space_words.begins_with("emergency jump to ") or not ph.space_words.ends_with(" s)")):
+	if out == "" and (not ph.space_words.begins_with("emergency jump to ") or "can be stopped" in ph.space_words):
 		out = "in calm flight with TAB the row says '%s'" % ph.space_words
+	# Without jump fuel it takes longer, and the row says why (vision, 29 Dec).
+	var tank: int = arena.economy.jumps_left.get(_me.ship_id, 0)
+	for free: int in [2, 0]:
+		arena.economy.jumps_left[_me.ship_id] = free
+		await _wait(0.4)
+		var want := "(25 s)" if free > 0 else "(60 s: no jump fuel)"
+		print("[hints] %d free jumps: '%s'" % [free, ph.space_words])
+		await _snap("jump_fuel_%d" % free)
+		if out == "" and arena.economy.refined(_me.ship_id, "volatiles") < 1.0 and not ph.space_words.ends_with(want):
+			out = "%d free jumps in the tanks, and the row says '%s'" % [free, ph.space_words]
+	arena.economy.jumps_left[_me.ship_id] = tank
 	_tab(false)
 	await _wait(0.5)
 	var warn: Control = _ctl._body_warn

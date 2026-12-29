@@ -2575,6 +2575,13 @@ static func emergency_secs(s: Node, arena: Node) -> float:
 	return Defs.EMERGENCY_CHARGE if fuel_ok else maxf(Defs.EMERGENCY_CHARGE, Defs.JUMP_CHARGE_NO_FUEL)
 
 
+## The same for the key rows, with the reason when it is the long one (vision, 29 Dec:
+## 60 s stood there beside a lesson that says 25).
+static func emergency_words(s: Node, arena: Node, stopped := true) -> String:
+	var secs := emergency_secs(s, arena)
+	return "(%d s%s%s)" % [int(secs), ": no jump fuel" if secs > Defs.EMERGENCY_CHARGE else "", ", can be stopped" if stopped else ""]
+
+
 static func can_jump_size(s: Node) -> String:
 	var reach := 0
 	for i in s.types.size():

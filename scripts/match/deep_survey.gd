@@ -75,6 +75,10 @@ func _ready() -> void:
 	if "--map-hash" in OS.get_cmdline_user_args() and not multiplayer.is_server():   # tools/galaxy_lan.sh: what a friend's shipyard shows
 		while arena.economy == null or arena.economy.view.snap.is_empty():
 			await get_tree().process_frame
+		for id in arena.ships:   # ... and how long a full ship's jump takes there
+			if arena.economy.view.snap.ships.get(id, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0])[9] > 0:
+				print("[survey] jump %d s" % roundi(ShipSystems.emergency_secs(arena.ships[id], arena)))
+				break
 		print("[survey] purse %s" % Items.num(scrip(0)))
 
 

@@ -1031,7 +1031,7 @@ func _draw_way_out(ship: Node, cx: float, y: float) -> void:
 	if _way_bright:
 		bright_key = "HOLD " + Keybinds.label("jump").to_upper()
 	_way_fixed = true
-	_keycaps(cx, y, [["HOLD " + Keybinds.label("jump").to_upper(), "emergency jump (%d s, can be stopped)" % int(ShipSystems.emergency_secs(ship, arena))]], Color(1, 1, 1, 0.9), true)
+	_keycaps(cx, y, [["HOLD " + Keybinds.label("jump").to_upper(), "emergency jump " + ShipSystems.emergency_words(ship, arena)]], Color(1, 1, 1, 0.9), true)
 	_way_fixed = false
 	way_out_rect = _row_back
 	Clarity.travel_row_rect = _row_back
@@ -1219,7 +1219,7 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 				# Names where it goes: the system whose gate the nose points at.
 				var et: int = arena.galaxy.emergency_target(ship)
 				var where: String = (" to %s" % arena.galaxy.system(et).name) if et >= 0 else ""
-				whites.append(["HOLD " + space, "emergency jump%s (%d s%s)" % [where, int(ShipSystems.emergency_secs(ship, arena)), ", can be stopped" if fighting else ""]])
+				whites.append(["HOLD " + space, "emergency jump%s %s" % [where, ShipSystems.emergency_words(ship, arena, fighting)]])
 				if controller.first_break.key_bright(ship, arena, controller._plate_t):
 					bright_key = whites[-1][0]   # the first system broke: from now on leaving is worth a thought
 			else:

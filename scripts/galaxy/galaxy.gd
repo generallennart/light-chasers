@@ -1867,9 +1867,13 @@ static func jump_volatiles(ship: Node) -> int:
 
 func jump_fuel_ok(ship: Node) -> bool:
 	var eco = arena.get_node_or_null("Economy")
-	if eco and eco.has_method("has_fuel"):
-		return eco.has_fuel(ship, jump_volatiles(ship))
-	return true
+	if eco == null or not eco.has_method("has_fuel"):
+		return true
+	if not multiplayer.is_server():
+		# Tanks and stores live on the host: a friend read "60 s" with fuel aboard.
+		var e: Array = eco.view.snap.get("ships", {}).get(ship.ship_id, [])
+		return e.size() < 10 or Economy.fuel_jumps(int(e[9]), float(e[3]), jump_volatiles(ship)) > 0
+	return eco.has_fuel(ship, jump_volatiles(ship))
 
 
 ## Fallback jump charge, used when the hyperdrive part (weapons branch) is
