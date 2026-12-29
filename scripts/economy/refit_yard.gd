@@ -196,7 +196,7 @@ static func order(econ: Node, peer: int, ship_id: int, design: Dictionary) -> St
 	q.design.name = s.design.name   # a changed ship keeps its name; a saved drawing has its own
 	var j := {"refit": ship_id, "works": q.works, "moves": q.moved.values(), "back": {}, "stood": {}, "swapped": false, "wait": "", "team": s.team, "yard": econ.docked_base(s).ship_id, "design": s.design_name,
 		"data": q.design, "peer": peer, "free": false, "order": q.order, "costs": q.costs, "core": q.order.size() + 1, "next": 0,
-		"work": 0.0, "paid": 0.0, "value": q.value, "launch": false, "left": q.time, "total": q.time, "started": false, "fuel": 0.0, "short": "", "aside": {}}
+		"work": 0.0, "paid": 0.0, "value": q.value, "launch": false, "left": q.time, "total": q.time, "started": false, "fuel": 0.0, "short": "", "aside": {}, "held": {}}
 	var at: int = econ.prints.size()
 	if q.value <= SMALL:
 		at = 0
@@ -222,12 +222,14 @@ static func step(econ: Node, j: Dictionary, yard: Node, delta: float) -> bool:
 	var s = econ.arena.ships.get(j.refit)
 	if s == null or not s.alive or s.team != j.team:
 		give_back(econ, j, yard)
+		_held_back(econ, j, null, yard)
 		econ.prints.erase(j)
 		return false
 	j.wait = ""
 	j.short = ""
 	if econ.docked_base(s) != yard:
 		if j.swapped:   # planned parts are left: any dock builds them, as with a ship launched early
+			_held_back(econ, j, null, yard)
 			econ.prints.erase(j)
 			econ._tell(j.peer, "%s left the yard: the dock builds the rest when you come back." % j.design)
 		else:
@@ -269,6 +271,7 @@ static func step(econ: Node, j: Dictionary, yard: Node, delta: float) -> bool:
 	_seats_back(econ, j, s)
 	j.left = maxf(0.0, j.total * (1.0 - (j.paid + clampf(j.work, 0.0, econ._next_value(j))) / maxf(j.value, 0.01))) if j.value > 0.0 else 0.0
 	if j.next >= j.order.size():
+		_held_back(econ, j, s, yard)
 		econ.prints.erase(j)
 		econ.arena.log_event("refitted", {"team": j.team, "design": j.design, "value": snappedf(j.value, 1.0)})
 		econ._tell(j.peer, "%s is changed." % j.design)
@@ -328,8 +331,6 @@ static func _not_yet(econ: Node, j: Dictionary, s: Node, yard: Node) -> String:
 	for kind in over:
 		if over[kind] > float(econ.store().count(s, kind)) - econ._along(s, kind) + 0.01:
 			return "waits: goods of a contract lie in a room that goes"
-		if econ.store().room_for(yard, kind) < over[kind] - 0.01:
-			return "waits: the store is full, %s %s still lie in the hold" % [Items.num(ceilf(over[kind])), Items.label(kind)]
 	return ""
 
 
@@ -379,6 +380,35 @@ static func give_back(econ: Node, j: Dictionary, yard: Node) -> void:
 	j.aside = {}
 
 
+## What found no room when the old rooms went: into the ship (null = it left or is
+## lost), then into the store. The rest is owed to the team by its kind and comes
+## in as soon as there is room: nothing the yard holds is ever lost (vision, 29 Dec).
+static func _held_back(econ: Node, j: Dictionary, s: Node, yard: Node) -> void:
+	for kind in j.held:
+		var n := float(j.held[kind])
+		for to in [s, yard]:
+			if to != null and n > 0.0:
+				n -= econ.store().put(to, kind, n)
+		if n > 0.0001:
+			var owed: Dictionary = econ.held_owed.get_or_add(j.team, {})
+			owed[kind] = float(owed.get(kind, 0.0)) + n
+	j.held = {}
+
+
+## Host, once a second: what is still owed of it, into the team's bases.
+static func pay_held(econ: Node) -> void:
+	for team in econ.held_owed.keys():
+		var owed: Dictionary = econ.held_owed[team]
+		for kind in owed.keys():
+			for b in econ.team_bases(team):
+				if owed[kind] > 0.0:
+					owed[kind] -= econ.store().put(b, kind, owed[kind])
+			if owed[kind] <= 0.0001:
+				owed.erase(kind)
+		if owed.is_empty():
+			econ.held_owed.erase(team)
+
+
 ## {kind: units} that have no place aboard once these rooms are gone. The new
 ## rooms do not count: they are not built yet.
 static func homeless(econ: Node, s: Node, goes: Array) -> Dictionary:
@@ -426,7 +456,11 @@ static func _swap(econ: Node, j: Dictionary, s: Node, yard: Node) -> Node:
 			econ._tell(p, "The yard begins on this ship. %s" % words)
 	var over := homeless(econ, s, x.goes)
 	for kind in over:
-		econ.store().put(yard, kind, econ.store().take(s, kind, over[kind]))
+		var n: float = econ.store().take(s, kind, over[kind])
+		n -= econ.store().put(yard, kind, n)
+		if n > 0.0001:   # a storage holds one kind: a store with free squares may still take no rockets (cold run, 29 Dec)
+			j.held[kind] = n
+			econ._tell(j.peer, "The yard keeps %s %s from the old hold for you." % [Items.num(ceilf(n)), Items.label(kind)])
 	var paid := []
 	for k in econ._rebuild_paid.keys():
 		if k.x == s.ship_id:

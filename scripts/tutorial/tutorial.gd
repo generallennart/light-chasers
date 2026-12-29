@@ -68,7 +68,7 @@ const COURSES := [
 				["CRUISE", "Point your nose first, then hold {W} and {cruise}: fast travel inside a system. Cruise turns wide and won't start in a fight.", "cruise"],
 				["SLOW DOWN", "Let go of {cruise} early: cruise ends a few seconds later. {S} brakes.", "arrive"],
 				["JUMP GATES", "Near a gate, tap {jump} to jump to the next system. It charges a few seconds; tap again to cancel.", "jump"],
-				["EMERGENCY JUMP", "Anywhere else, hold {jump}: it goes toward the gate your nose points at. With jump fuel it takes 25 s, without 60 s. Tap {jump} to cancel; a hit on your jump drive or a tractor stops it too.", "cancel"],
+				["EMERGENCY JUMP", "Anywhere else, hold {jump}: it goes toward the gate your nose points at. With jump fuel it takes 25 s, without 60 s. Tap {jump} to cancel; a hit on your jump drive stops it too. So does a tractor within 300 m, and few get away from one: stay farther out.", "cancel"],
 			]}},
 	{"id": "power", "title": "POWER AND SUPPLY", "prefix": 4,
 		"blurb": "Run a battery flat, fetch a new one from the reactor, plug it in, carry shells from storage to the cannon.",
@@ -440,7 +440,7 @@ const COURSES := [
 				["PICK AND PRINT", "{Y} opens the yard. Pick a ship: at the right stands what it costs. Then press PRINT.", "pick"],
 				["WAIT", "The yard builds while you fly. A line under the globe says how long it still takes.", "wait"],
 				["TAKE IT", "{Y} again, then \"Ranger · you fly it\": you sit in its cockpit.", "take"],
-				["CHANGE YOUR SHIP", "Docked at home, out of a fight: {Y}, CHANGE MY SHIP. Swap rooms, then FIT IT TO MY SHIP. Only new parts cost; old ones bring nothing back.", "change"],
+				["CHANGE YOUR SHIP", "Docked at home, out of a fight: {Y}, CHANGE MY SHIP. Swap rooms, then FIT IT TO MY SHIP. Only new parts cost; old ones bring nothing back. The yard builds alone. Hold {fix} in a room not built yet and it is done sooner.", "change"],
 			]}},
 	# No drill either: a sleeping star is part of a system's map, not of a lesson.
 	{"id": "stars", "title": "SLEEPING STARS",
