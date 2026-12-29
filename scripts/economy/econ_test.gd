@@ -1369,6 +1369,17 @@ func _base_checks() -> void:
 	var drawn := {"name": "Drawn base", "cells": [["helm", 0, 0, 0], ["dock", 0, 0, 2]]}
 	_check(Economy.base_design(drawn) and Economy.base_design(home.design) and not Economy.base_design(ship.design), "a drawn design with a dock and no thrusters is a base")
 	_check(Panel.lacks(drawn) == [Panel.NO_SHIP] and not econ.order_print(0, "Outpost") and econ.prints.is_empty(), "the yard prints no bases")
+	# One room changed puts it last in the drawing: the yard still builds the same way round.
+	var van := DesignLib.get_design("Vanguard")
+	var turned: Dictionary = van.duplicate(true)
+	turned["doors"] = Doorways.to_list(Doorways.of_design(van))
+	turned.cells.reverse()
+	var turns := func(d: Dictionary) -> Array:
+		return EconDefs.print_order(d)[0].map(func(i): return "door" if i < 0 else ("flies" if d.cells[i][0] in EconDefs.CRITICAL else d.cells[i][0]))
+	var kinds: Array = turns.call(van)
+	var gun_at := kinds.find_custom(func(k): return Defs.MODULES.get(k, {}).has("weapon"))
+	_check(gun_at > 0 and gun_at < kinds.find("armor") and gun_at < kinds.find("cargo"), "the yard prints guns before plates and stores")
+	_check(kinds == turns.call(turned), "and in the same order however the ship was drawn")
 	# The host saves a changed ship under the same name while the first is printing.
 	var as_ordered := DesignLib._named(DesignLib.get_design("Ranger"), "Order Test")
 	DesignLib.add_remote(as_ordered)
@@ -1423,6 +1434,36 @@ func _base_checks() -> void:
 	_check(econ.wreck_rate(0, w, "ferrite") == EconDefs.SALVAGE_ENEMY and econ.wreck_rate(1, w, "ferrite") == EconDefs.SALVAGE_ENEMY, "a base's wreck pays its owner no more than anyone else")
 	arena.ships.erase(two.ship_id)
 	two.queue_free()
+
+
+## "Print anyway" (G: a warning never blocks): every ship with a STOP leaves
+## the yard, and the match goes on with it.
+func _anyway_checks() -> void:
+	var takes := {"no cockpit": ["cockpit", "bridge", "command"], "no reactor": ["reactor"], "no thrusters": ["thruster"], "no medbay": ["medbay"], "no hatch": ["hatch"]}
+	var bad := []
+	for what in takes:
+		var d: Dictionary = DesignLib.get_design("Vanguard").duplicate(true)
+		d.name = "Anyway, " + what
+		d.cells = d.cells.filter(func(c): return not takes[what].any(func(t): return Defs.family(c[0]).begins_with(t) or c[0].begins_with(t)))
+		var stops: Array = DesignLib.check(d).issues.filter(func(it): return it.sev == DesignLib.STOP)
+		var got: Array = DesignLib.from_code_checked(DesignLib.to_code(d), true)
+		if stops.is_empty() or got[1] != "":
+			bad.append("%s: %d stops, %s" % [what, stops.size(), got[1]])
+			continue
+		var before: Array = arena.ships.keys()
+		var key := DesignLib.take_remote(got[0], "Anna")
+		if not econ.order_print(0, key, 1):
+			bad.append(what + ": not ordered")
+			continue
+		var j: Dictionary = econ.prints.back()
+		econ.prints.erase(j)
+		econ._finish(j)
+		for id in arena.ships.keys():
+			if not id in before:
+				got = [arena.ships[id]]
+		if got.size() != 1 or not got[0].alive:
+			bad.append(what + ": never left the yard")
+	_check(bad.is_empty(), "every ship with a STOP is printed when you say so %s" % [bad])
 
 
 ## FIELD POST (specs/field-post-plan.md): kit, where, unfolding, additions, loss.
@@ -1656,6 +1697,7 @@ func _trade_test() -> void:
 	if _phase == 0:
 		_rock_cut_check()
 		_base_checks()
+		_anyway_checks()
 		if econ.posts:
 			_post_checks()
 		_check(Supply.ammo_kind("strange_launcher") == "" and Supply.ammo_kind("rocket_l") == "rocket" and EconDefs.value_of(EconDefs.AMMO.strange_launcher.cost) == 730.0
