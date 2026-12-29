@@ -190,7 +190,7 @@ const COURSES := [
 		"length": "4 min",
 		"sheet": {"sub": "earning materials and money",
 			"cards": [
-				["THE ROCK", "Fly close to a rock and stop: the mining laser reaches 150 m. CLOSING while you mine? Hold {jump} at once: you jump out of the system, it costs your jump fuel.", "stop"],
+				["THE ROCK", "Fly close to a rock and stop: the mining laser reaches 150 m. CLOSING while you mine? Hold {jump} at once: %d s later you jump out of the system, it costs your jump fuel. Pressing {jump} again stops it." % int(Defs.EMERGENCY_CHARGE), "stop"],
 				["THE LASER", "Nose on the rock, {N} turns the mining laser on. Loose ore floats free. Aimed by hand from a control room it cuts faster.", "laser"],
 				["THE COLLECTOR", "Ore near your ship is pulled aboard into storage: one kind per room.", "collect"],
 				["DOCKING", "Fly into a station's ring and stop: you're docked. Jobs you finished pay out.", "dock"],
