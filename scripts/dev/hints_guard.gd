@@ -5592,7 +5592,7 @@ func _nest_pointed(gh: Control, nest: Node, guard: Node, sys: int) -> String:
 		return wrong
 	g.known[_me.team][sys] = 0
 	await _wait(0.4)
-	var afar := ["GATE TO", "WORMHOLE", "LANDING", "HEAT", "DISC", "RADIATION"]   # known from afar, like the card
+	var afar := ["GATE TO", "WORMHOLE", "LANDING", "HEAT", "SUNS SWING", "OPENING", "DISC", "RADIATION"]   # known from afar, like the card
 	if gh.note_said != "" or gh.note_marks.any(func(m): return not afar.any(func(w): return str(m[1]).begins_with(w))):
 		return "nobody scouted here, and the map says '%s' of %s" % [gh.note_said, gh.note_marks.map(func(m): return m[1])]
 	g.known[_me.team][sys] = 2
