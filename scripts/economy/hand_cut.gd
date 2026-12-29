@@ -141,10 +141,22 @@ static func _bright_near(arena: Node, s: Node, from: Vector3, dir: Vector3, seat
 			if off < deg_to_rad(SNAP):
 				near_by.append([off, j])
 	near_by.sort()
-	for e: Array in near_by.slice(0, 4):   # the first of them that can be seen
-		if under(arena, s, from, (a.world_of(at[0], e[1]) - from).normalized(), seat) == [at[0], e[1]]:
-			return [at[0], e[1]]
+	var mine := lasers(s, seat)
+	for side in [true, false]:   # this side of the rock has none left: one at its back, as a laser alone does
+		for e: Array in near_by:
+			if (faces(a, at[0], e[1], from) if side else a._exposed(m, e[1])) and reach(s, mine, a.world_of(at[0], e[1])):
+				return [at[0], e[1]]
 	return at
+
+
+## Whether a piece of a rock is open on the side of the rock that is turned to the eye.
+## (Its middle may lie behind the edge of a neighbour: a side of it is seen all the same.)
+static func faces(a: Node, k: int, j: int, from: Vector3) -> bool:
+	var m: Dictionary = a.model(k)
+	if m.alive[j] == 0 or not a._exposed(m, j):
+		return false
+	var to_eye: Vector3 = (from - a.arena.rocks[k][0]).normalized()
+	return m.pts[j].length() < m.c or m.pts[j].normalized().dot(to_eye) > 0.3
 
 
 const SEATS := ["control", "helm"]

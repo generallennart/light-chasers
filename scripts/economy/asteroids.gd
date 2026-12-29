@@ -138,11 +138,13 @@ func model(i: int) -> Dictionary:
 		k_ore = clampi(roundi(total * ore_share(r0)), 1, total)
 		if rare:
 			k_ore = floori(amount / ceilf(amount / k_ore))   # whole pieces only
-		# Big rocks keep their vein in the core; small ones are ore all over.
+		# Ore all over, a little more towards the core: from wherever a ship stands it
+		# sees some to cut (30 Dec; big rocks kept it in the core, and the hand had
+		# nothing to do once two or three pieces were gone). Rare matter stays inside.
 		var order := []
 		for j in total:
 			var depth: float = m.pts[j].length() / maxf(r0, 0.01)
-			order.append([depth * (float(EconDefs.knob("vein_depth", 1.0)) if r0 > 18.0 else 0.15) + rng.randf() * 0.6, j])
+			order.append([depth * (float(EconDefs.knob("vein_depth", 0.15)) if r0 > 18.0 else 0.15) + rng.randf() * 0.6, j])
 		order.sort()
 		for q in k_ore:
 			ore[order[q][1]] = 1

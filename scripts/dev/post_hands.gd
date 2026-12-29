@@ -179,15 +179,15 @@ func _aim(k: int, middle: Vector3) -> void:
 	var m: Dictionary = a.model(k)
 	if _piece < 0 or _piece >= m.pts.size() or not a.open(k, _piece) or _look <= 0.0:
 		var had := _piece
-		if _piece < 0 or _piece >= m.pts.size() or not a.open(k, _piece) or HandCut.under(arena, s, see[0], (a.world_of(k, _piece) - see[0]).normalized(), "helm") != [k, _piece]:
+		if _piece < 0 or _piece >= m.pts.size() or not a.open(k, _piece) or not a._exposed(m, _piece):
 			_piece = -1
 			var least := INF
 			for j in m.pts.size():
 				if m.ore[j] != 1 or not a.open(k, j):
 					continue
 				var d: Vector3 = (a.world_of(k, j) - see[0]).normalized()
-				var off: float = see[1].angle_to(d)
-				if off < least and HandCut.under(arena, s, see[0], d, "helm") == [k, j]:
+				var off: float = see[1].angle_to(d) + (0.0 if HandCut.faces(a, k, j, see[0]) else 9.0)
+				if off < least and a._exposed(m, j):
 					least = off
 					_piece = j
 		_look = 0.4
@@ -204,6 +204,10 @@ func _aim(k: int, middle: Vector3) -> void:
 	var cuts: Array = ctl().click_cuts(s, "helm", 0.0)
 	_steer(see[1], see[1] if _held and cuts.size() == 2 and HandCut.bright(econ, cuts) else (a.world_of(k, _piece) - see[0]).normalized())
 	_hold(true)
+	if Engine.get_physics_frames() % 60 == 0:
+		var open_ore := range(m.pts.size()).filter(func(j: int) -> bool: return m.ore[j] == 1 and m.alive[j] == 1 and a._exposed(m, j))
+		print("[hand] AT t %.0f cutting %s may %s cuts %s bright %s off %.1f deg piece %d r %.0f open %d seen %d reach %d dist %.0f" % [_at_rock, ctl()._cutting, HandCut.pilot_may(arena, s, see[0], see[1]), cuts, cuts.size() == 2 and HandCut.bright(econ, cuts), rad_to_deg(see[1].angle_to(a.world_of(k, _piece) - see[0])), _piece, m.r0, open_ore.size(),
+			open_ore.filter(func(j: int) -> bool: return HandCut.faces(a, k, j, see[0])).size(), open_ore.filter(func(j: int) -> bool: return HandCut.reach(s, HandCut.lasers(s, "helm"), a.world_of(k, j))).size(), s.global_position.distance_to(arena.rocks[k][0]) - m.r0])
 	if ctl()._cutting and HandCut.bright(econ, ctl().click_cuts(s, "helm")):
 		_on += dt
 
