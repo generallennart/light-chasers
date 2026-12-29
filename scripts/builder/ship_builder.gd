@@ -1662,7 +1662,10 @@ func _cursor_card(ed: Control, font: Font) -> void:
 		else:
 			var gone = _swap_at(_hover, sz)
 			if _same_here(_hover, sz):
-				rows.append(["%s is already here" % nm, Color(1, 1, 1, 0.8), 15, ""])
+				if DesignLib.is_weapon(tool) and cells[_hover][1] != seat:   # the way to give a gun to somebody else
+					rows.append(["CLICK: %s fires this %s" % ["the pilot" if seat == "helm" else str(DesignLib.SEAT_NAMES[seat]).to_lower(), nm], OK_COLOR.lightened(0.25), 15, "ok"])
+				else:
+					rows.append(["%s is already here" % nm, Color(1, 1, 1, 0.8), 15, ""])
 			elif gone != null:
 				var was := _pname(cells[gone][0])
 				rows.append([("CLICK: swap %s for %s" % [was, nm]) if was != nm else ("CLICK: turn this %s" % nm), WARN, 15, "warn"])
@@ -1951,9 +1954,17 @@ func _why_not(p: Vector3i, sz: Vector3i, f: String) -> String:
 		var b = _blockers(p, sz)
 		if b == null:
 			return "X  off the building area"
-		for a in b:
-			if not _swappable(a):
-				return "X  %s is in the way (right-click removes it)" % _stands(a)
+		var stay: Array = b.filter(func(a): return not _swappable(a))
+		if not stay.is_empty():   # all that has to go at once, and what need not (cold run of 29 Dec)
+			var names := []
+			for a in stay:
+				if not _stands(a) in names:
+					names.append(_stands(a) if names.is_empty() else _stands(a).replace("The ", "the "))
+			var what: String = names[0] if names.size() == 1 else (" and ".join(PackedStringArray(names)) if names.size() == 2 else "%s, %s and %d more" % [names[0], names[1], names.size() - 2])
+			var brain: Array = b.filter(func(a): return _swappable(a) and cells[a][0] in Defs.BRAINS)
+			var one := stay.size() == 1
+			return "X  %s %s in the way (right-click removes %s)%s" % [what, "is" if one else "are", "it" if one else "them",
+				": the %s is swapped by itself" % _pname(cells[brain[0]][0]) if not brain.is_empty() else ""]
 		return "X  %s and %s are in the way (right-click removes them)" % [_stands(b[0]), _stands(b[1]).replace("The ", "the ")]
 	var ex := _exhaust_conflict(p, tool, f, rot, _swap_at(p, sz))
 	if ex != "":
@@ -3228,9 +3239,9 @@ func _key(event: InputEventKey) -> void:
 			_set_fs(true, _placed_by_hand)
 			_set_tool(parts[idx])
 	elif k == KEY_BRACKETLEFT:
-		_set_category((_cat - 1 + _categories().size()) % _categories().size())
+		_open_tab((_cat - 1 + _categories().size()) % _categories().size())
 	elif k == KEY_BRACKETRIGHT:
-		_set_category((_cat + 1) % _categories().size())
+		_open_tab((_cat + 1) % _categories().size())
 	elif k == KEY_Q or k == KEY_PAGEDOWN:
 		_step_slice(-1)
 	elif k == KEY_E or k == KEY_PAGEUP:
@@ -3801,7 +3812,7 @@ func _build_ui() -> void:
 		b.text = cats[i][0]
 		b.toggle_mode = true
 		b.add_theme_font_size_override("font_size", 13)
-		b.pressed.connect(_set_category.bind(i))
+		b.pressed.connect(_open_tab.bind(i))
 		flow.add_child(b)
 		for st in ["normal", "hover", "pressed", "hover_pressed"]:   # a little less air: three rows, not four
 			var sb: StyleBox = b.get_theme_stylebox(st).duplicate()
@@ -4568,6 +4579,15 @@ func _button(row: Node, text: String, cb: Callable) -> Button:
 	return b
 
 
+## Another tab of parts: what you held stays behind, or the next click would
+## build a part you no longer see (cold run of 29 Dec).
+func _open_tab(i: int) -> void:
+	var held: bool = not _hand_empty and not door_mode
+	_set_category(i)
+	if held and not (ArrayView.KIT if array_view.kit else tool) in _cat_parts(i):
+		_empty_hand()
+
+
 func _set_category(i: int) -> void:
 	_cat = i
 	for k in _categories().size():
@@ -4699,7 +4719,7 @@ func _fill_elsewhere(tab: String) -> void:
 		b.tooltip_text = "Opens the tab %s." % e[1]
 		b.mouse_entered.connect(func(): b.modulate.a = 1.0)
 		b.mouse_exited.connect(func(): b.modulate.a = 0.62)
-		b.pressed.connect(_set_category.bind(to))
+		b.pressed.connect(_open_tab.bind(to))
 		var tv := VBoxContainer.new()
 		tv.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		tv.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -4843,10 +4863,7 @@ const SCATTER := "Pilot guns scatter on a ship this big: add gunner seats."
 ## Is that true for this gun, fired from this seat, on the ship as it stands?
 ## Homing missiles steer themselves, a harpoon flies straight.
 func _scatters(t: String, s: String) -> bool:
-	if s != "helm" or not DesignLib.is_weapon(t):
-		return false
-	var w: Dictionary = Defs.WEAPONS.get(Defs.MODULES[t].get("weapon", ""), {})
-	if w.get("kind", "") != "" or w.has("homing") or w.has("straight"):
+	if s != "helm" or not DesignLib.scatters(t):
 		return false
 	return is_equal_approx(Defs.helm_scatter(_owner.values().filter(func(a): return not cells[a][4]).size()), Defs.HELM_SPREAD_MAX)
 
@@ -10273,6 +10290,8 @@ func _draw_first_steps(ed: Control, font: Font) -> float:
 		["4", "Press TEST\u00a0FLIGHT (bottom right)."],
 	]
 	var at := _fs_step()
+	if at == 3:   # the rest is done: one line, the grid is yours again
+		lines = lines.slice(3)
 	var w := minf(520.0, ed.size.x - 40.0)
 	# A long step wraps to a second line rather than being cut.
 	var lh: Array[float] = []
@@ -10294,7 +10313,7 @@ func _draw_first_steps(ed: Control, font: Font) -> float:
 		if i > 0:
 			y += lh[i - 1]
 		var c := Vector2(r.position.x + 18.0, y - 5.0)
-		var done := i < at
+		var done := i < at and lines.size() > 1
 		if done:
 			# Ticked: a check mark in a hollow ring, the line dimmed.
 			ed.draw_arc(c, 8.0, 0.0, TAU, 20, OK_COLOR, 2.0)

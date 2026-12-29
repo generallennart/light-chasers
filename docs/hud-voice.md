@@ -362,6 +362,9 @@ On a small plate beside the bracket of the ship that was hit, never on its hull:
 - `OPEN LINE` (vision, 24 Dec): `A shot from the front meets no armour and no shield on its way to the bridge. Put one block of armour in between.` Quiet like the ram line: no mark on the grid until the tips are open.
 - `NO GUN CAN FIRE` (orange): `Both guns shoot into your own ship. Put one where no part of it stands in front.` One blocked gun among good ones stays the tip `GUN BLOCKED`.
 - Under the class: `Size 9. CORVETTE from 11: guns and shields add to it.` A Fix that would bring a new fault: `Nothing changed: a Fix of NO STRAFE would bring SHIELD COVERED.`
+- `PILOT GUNS SCATTER` (tip, only when every gun is the pilot's): `On a ship this big they miss far targets. A gunner's guns do not: pick the gun, set WHO FIRES IT to 1, click the old one.` On the card then: `CLICK: gunner 1 fires this Laser S`.
+- What stands in the way is named at once: `Outer hatch and Power core are in the way (right-click removes them)`, and below it `The Cockpit is swapped by itself`.
+- Another tab of parts empties the hand. START HERE is one line, `Press TEST FLIGHT (bottom right).`, once the first three are done.
 - One name for a deck, here and aboard, always in capitals: `CREW DECK`, `DECK +1`, `DECK -1` (`DesignLib.deck_name`).
 - One part, one name: CHECKS, cards and status use the tile's name (`DesignLib.PART_NAMES`): `Cockpit`, `Power core`, `The gunner's Laser S is buried`. A guard runs every preset and every part.
 - A mark on screen blinks in place; the grid moves only for a spot outside the picture, by as little as it takes. What a Fix added blinks twice.

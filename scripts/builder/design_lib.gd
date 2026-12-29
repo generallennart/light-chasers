@@ -49,6 +49,14 @@ static func is_weapon(t: String) -> bool:
 	return t in WEAPONS or Defs.MODULES.get(t, {}).has("weapon")
 
 
+## Does this gun get wilder with the size of the ship when the pilot fires it?
+static func scatters(t: String) -> bool:
+	if not is_weapon(t):
+		return false
+	var w: Dictionary = Defs.WEAPONS.get(Defs.MODULES[t].get("weapon", ""), {})
+	return w.get("kind", "") == "" and not w.has("homing") and not w.has("straight")
+
+
 ## Out of the prototype: in LATER_PARTS or marked "hidden" in Defs.
 static func is_later(t: String) -> bool:
 	if t == Fabricator.PART:
@@ -1604,6 +1612,11 @@ static func check(d: Dictionary) -> Dictionary:
 	var real_guns := cells.filter(func(c): return is_weapon(c[0]) and not (c.size() > 7 and c[7]))
 	if not real_guns.is_empty() and pilot_guns.is_empty():
 		add.call("no_pilot_gun", ADVICE, "NO PILOT GUN", "The pilot has no gun: alone, this ship can't shoot. Give one gun to P.")
+	# Every gun is the pilot's on a ship so big that they miss: said on the card
+	# of the gun only, until 0 of 8 shots hit a ship that held still (29 Dec).
+	if not real_guns.is_empty() and pilot_guns.size() == real_guns.size() and pilot_guns.any(func(c): return scatters(c[0])) \
+			and is_equal_approx(Defs.helm_scatter(at.size()), Defs.HELM_SPREAD_MAX) and not d.get("base", false):
+		add.call("pilot_scatter", ADVICE, "PILOT GUNS SCATTER", "On a ship this big they miss far targets. A gunner's guns do not: pick the gun, set WHO FIRES IT to 1, click the old one.", pilot_guns.reduce(func(acc, c): return acc + covered(c), []))
 	# A mining laser without anybody to run it stays dark, and nothing in the
 	# match says why (QA in the Forge, 28 Dec).
 	var idle := [] if d.get("base", false) else cells.filter(func(c): return Defs.family(c[0]) == "mining" and not (c.size() > 7 and c[7]) and CrewNeed.nobody_mines(cells, c))
