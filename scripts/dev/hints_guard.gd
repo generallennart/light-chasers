@@ -2571,6 +2571,8 @@ func _lone() -> String:
 				o.add_child(b)
 				bits.append(b)
 		await _wait(LoneTarget.AGAIN + 0.1)
+		for _o in arena.ships.size():   # one ship in a picture is looked through
+			await get_tree().process_frame
 		if round < 6:
 			for _k in 10 * near.size():
 				bits.pop_at(randi() % bits.size()).free()

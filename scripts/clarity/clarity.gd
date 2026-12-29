@@ -313,6 +313,9 @@ const NPC_GLOW := Color("2ee8b0")   # bright mint glow (clarity, colourblind-che
 ## Render layer for things only the OUTSIDE window may see (your hull
 ## while you walk inside it). Main cameras leave it out then.
 const LAYER_OUTSIDE := 1 << 10
+## Render layer of the rooms you walk in: the OUTSIDE window leaves them out, they
+## are inside the closed hull there (and stuck out of it).
+const LAYER_ROOMS := 1 << 12
 ## Render layer only the main view draws (target cards leave it out): shot
 ## tracer ribbons, which the cards don't need since bolts streak there.
 const LAYER_FAR := 1 << 11
@@ -621,6 +624,17 @@ static func extra_blocks() -> Array[Rect2]:
 	if Engine.get_process_frames() - _extra_frame <= 1:
 		return _extra
 	return []
+
+
+## The boxes under_hud() asks, as they stand now.
+static func under_hud_blocks() -> Array[Rect2]:
+	var out: Array[Rect2] = hud_blocks.duplicate()
+	var f := Engine.get_process_frames()
+	if f - _extra_frame <= 1:
+		out.append_array(_extra)
+	if f - _extra_prev_frame <= 2:
+		out.append_array(_extra_prev)
+	return out
 
 
 ## True if a label at r would sit under a HUD panel or another screen mark.
