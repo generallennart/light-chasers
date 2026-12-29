@@ -101,7 +101,7 @@ func _build_ui() -> void:
 	box.add_child(title)
 	var version := Label.new()
 	version.name = "Version"
-	version.text = "%s · everyone in a match needs the same version" % Net.version
+	version.text = "%s · everyone in a match needs the same version · F11: full screen or window" % Net.version
 	version.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	version.add_theme_font_size_override("font_size", 15)
 	version.modulate = Color(1, 1, 1, 0.7)
