@@ -8403,6 +8403,8 @@ func _shot_off() -> String:
 			await _wait(2.5)
 			await _snap("cut_no_air_no_way_line", true)
 			print("[cut] later: air %s, small %s" % [hud.air_drawn, hud.air_small])
+			if not "you last" in str(hud.air_drawn[0]):
+				out = "no air and no way: the line does not say how long you last: %s" % [hud.air_drawn]
 			if not hud.air_small or hud.air_drawn[2].size.y > 30.0 or hud.air_drawn[2].end.y > 300.0:
 				out = "no air and no way: after 3 s the plate still stands big: %s" % [hud.air_drawn]
 	# Up: the arrow to the hole, then outside the way in, never back into the same room.
