@@ -27,6 +27,7 @@ var part := ""
 var _s: Node
 var _at := Vector3.INF
 var _beams := []            # [ship, what its tractor holds], kept so each frame
+var _each := Callable()      # each frame
 var _go_on := Vector3.INF    # held speed, m/s
 
 
@@ -52,6 +53,8 @@ func _say(t: String) -> void:
 func _physics_process(_d: float) -> void:
 	for b in _beams:
 		b[0].tractor_on = b[1]
+	if _each.is_valid():
+		_each.call()
 	if _go_on != Vector3.INF and is_instance_valid(_s):
 		_s.velocity = _go_on
 	if _at != Vector3.INF and is_instance_valid(_s):
@@ -371,6 +374,8 @@ func _go() -> void:
 					await _wait(1.0)
 					_say("the station says '%s', of %d guns" % [preload("res://scripts/clarity/volley_bar.gd").seat_out(_s, seat), range(_s.types.size()).filter(func(i): return ControlLinks.gun_seat(_s, i, _s.control_guns) == seat and Defs.MODULES[_s.types[i]].has("weapon")).size()])
 					await _wait(2.0)
+		"saw":   # as load, --my-ship=Ranger --enemy-ship=Sawfish: the one being cut; both Sawfish and --saws: the one who saws
+			await _saw("--saws" in OS.get_cmdline_user_args())
 		"disc":   # a saw's arm is shot off twice: 40 m from us, then 15 m; then our own
 			if "--fight" in OS.get_cmdline_user_args():
 				_shots()
@@ -920,6 +925,87 @@ func _grow() -> void:
 		_say("the change is over")
 		await _wait(5.0)
 		_say("5 s later; press heard %s" % is_instance_valid(DockSound._yards.get(base.ship_id, {}).get("p")))
+
+
+## Hook, line, disc and arm of a saw, from one end: `ours` = we saw them.
+func _saw(ours: bool) -> void:
+	var foe: Node = arena.ships.values().filter(func(t): return t.team != _s.team)[0]
+	var by: Node = _s if ours else foe
+	var o: Node = foe if ours else _s
+	foe.set_meta("bots_gone", true)
+	foe.set_meta("tutorial_safe", true)
+	_s.set_meta("bots_gone", true)
+	arena.crew[901] = {"team": foe.team, "ship": foe.ship_id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+	arena._sync_crew.rpc(arena.crew)
+	for i in o.types.size():
+		o.max_hp[i] = Defs.MODULES[o.types[i]].hp
+		o.hp[i] = o.max_hp[i]
+	var arm: int = Saws.arms(by)[0]
+	var hook: int = Array(by.types).find("hook")
+	var on: Basis = o.global_basis
+	# Its disc comes in from the right, half a cell deep at `gap` 0.
+	var side := func(gap: float) -> void:
+		by.global_basis = on * Basis.looking_at(Vector3.LEFT, Vector3.UP)
+		by.global_position = o.global_position + on * Vector3(0, 0, 4) + by.global_position - by.to_global(Saws.disc(by, arm)) + on.x * gap
+	var edge := 0.0
+	side.call(60.0)
+	for k in 240:   # where the teeth first touch, then one cell further in
+		side.call(60.0 - k * 0.25)
+		if not Saws.touched(by, arm, arena).is_empty():
+			edge = 60.0 - k * 0.25
+			break
+	_say("%s saws %s, teeth touch %.1f m from its middle" % [by.display_name(), o.display_name(), edge])
+	var st := {"gap": edge + 90.0, "saw": false, "free": false}
+	_each = func() -> void:
+		if st.free:
+			return
+		side.call(st.gap)
+		by.velocity = Vector3.ZERO
+		o.velocity = Vector3.ZERO
+		by.inputs["helm"] = {"saw": st.saw, "move": Vector3.ZERO, "volley": 0}
+	await _wait(3.0)
+	var part: int = 0
+	for n in ["let go", "torn free", "the hooked part broke", "the hook launcher broke"]:
+		if hook < 0:
+			_say("no hook on it")
+			break
+		part = range(o.types.size()).filter(func(i): return o.hp[i] > 0.0)[0]
+		foe.set_meta("saw_free", {})
+		_say("the hook bites")
+		ShipSystems.hook_latch(by, "", o, part, arena)
+		await _wait(2.5)
+		_say("the line: %s" % n)
+		ShipSystems.hook_release(by, arena, n)
+		await _wait(2.5)
+	_say("the saw starts, 90 m away")
+	st.saw = true
+	await _wait(4.0)
+	_say("it comes in")
+	while st.gap > edge:
+		st.gap = maxf(edge, st.gap - 1.5)
+		await _wait(0.05)
+	_say("the teeth scrape")
+	await _wait(4.0)
+	st.gap = edge - 3.0
+	_say("the disc is in")
+	for k in 60:
+		await _wait(0.1)
+		var hit: Array = Saws.touched(by, arm, arena)
+		if k % 10 == 0:
+			_say("it eats %s, %d rooms stand" % ["nothing" if hit.is_empty() else "%s, %.1f cells" % [o.types[hit[1]], hit[2]], range(o.types.size()).filter(func(i): return o.hp[i] > 0.0).size()])
+	var hit: Array = Saws.touched(by, arm, arena)
+	if not hit.is_empty():
+		_say("torn free")
+		Saws._tear_out(by, o, hit[1], arena)
+	st.gap = edge + 30.0
+	await _wait(5.0)
+	st.gap = edge - 3.0
+	_say("in again")
+	await _wait(3.0)
+	_say("the arm is shot off")
+	by.set_module_hp.rpc(arm, 0.0)
+	await _wait(5.0)
+	_each = Callable()
 
 
 func _star_turn() -> void:

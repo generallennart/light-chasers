@@ -229,6 +229,7 @@ func _sail(a: Dictionary) -> void:
 	var lie: Basis = a.lie
 	var turn: float = a.turn
 	var spin: float = maxf(a.speed, SPIN * 0.5)
+	a.speed = 0.0   # nothing turns here any more: its whirr came back after the disc had left
 	var move := func(t: float) -> void:
 		var small := 1.0 - smoothstep(SAIL - 0.5, SAIL, t)
 		var turned := turn - spin * t * (1.0 - 0.12 * t)
@@ -271,7 +272,7 @@ func _process(delta: float) -> void:
 			_sail(a)
 		a.arm.visible = whole
 		a.seen = true
-		a.speed = move_toward(a.speed, SPIN if turning.has(i) else 0.0, SPIN * delta / WIND_UP)
+		a.speed = move_toward(a.speed, SPIN if turning.has(i) and whole else 0.0, SPIN * delta / WIND_UP)
 		if a.speed > 0.0:
 			a.turn = fposmod(a.turn - a.speed * delta, TAU)
 			(a.lines as Node3D).basis = (a.lie as Basis) * Basis(Vector3.UP, a.turn)
