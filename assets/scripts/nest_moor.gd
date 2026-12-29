@@ -2,7 +2,8 @@ class_name NestMoor
 extends Node3D
 ## The cables that moor a pirate nest to its rock (NestRock), and two dead ships
 ## lashed to the stone: burnt, holed, without lamps, names or anything to take.
-## They lie so close to the rock that it stops what is shot at them.
+## They lie so close to the rock that it stops what is shot at them, at its sides:
+## never behind the nest, where a pilot comes in (weapons, 29 Dec).
 ## Two meshes, two draws. When the nest is gone its cables are gone too.
 
 const HULLS := ["Dart", "Mosquito"]
@@ -19,7 +20,7 @@ var _t := 0.0
 
 
 ## `at` and `rock` in the world.
-static func make(on: Node, nest_at: Vector3, rock_at: Vector3, r: float, system: int) -> NestMoor:
+static func make(on: Node, nest_at: Vector3, rock_at: Vector3, r: float, turn: float, system: int) -> NestMoor:
 	var m := NestMoor.new()
 	m.name = "NestMoor"
 	m.arena = on
@@ -27,8 +28,9 @@ static func make(on: Node, nest_at: Vector3, rock_at: Vector3, r: float, system:
 	m.sys = system
 	m.position = rock_at
 	var up := (nest_at - rock_at).normalized()
-	var side := up.cross(Vector3.BACK if absf(up.z) < 0.9 else Vector3.RIGHT).normalized()
-	var ahead := side.cross(up)
+	var stands := Basis(Vector3.UP, turn)   # as the nest does
+	var side := stands.x
+	var ahead := -stands.z
 	var hub := nest_at - rock_at
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -41,7 +43,7 @@ static func make(on: Node, nest_at: Vector3, rock_at: Vector3, r: float, system:
 	var tied := SurfaceTool.new()
 	tied.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for k in HULLS.size():
-		var out: Vector3 = (side * (1.0 if k == 0 else -0.8) + up * (0.45 if k == 0 else 0.15) + ahead * (0.35 if k == 0 else -0.75)).normalized()
+		var out: Vector3 = (side * (1.0 if k == 0 else -1.0) + up * (0.3 if k == 0 else -0.05) + ahead * (0.35 if k == 0 else 0.6)).normalized()
 		var along := out.cross(up).normalized().rotated(out, 0.5 - 1.3 * k)
 		var lies := Transform3D(Basis(along, out, along.cross(out)).orthonormalized(), out * r * 0.93)
 		_dead_ship(dead, HULLS[k], lies, 40 + k)

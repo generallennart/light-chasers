@@ -568,7 +568,7 @@ func _build() -> void:
 		_build_rocks(s, rocks_root, headless)
 		if not headless:
 			for q in s.nest_rocks:
-				rocks_root.add_child(NestMoor.make(arena, s.offset + q[0], s.offset + q[1], NestRock.R, s.id))
+				rocks_root.add_child(NestMoor.make(arena, s.offset + q[0], s.offset + q[1], NestRock.R, NestRock.turn_of(q[0]), s.id))
 	phenomena.setup()
 	# Wormhole mouths (shown only while open).
 	for w in data.get("wormholes", []):

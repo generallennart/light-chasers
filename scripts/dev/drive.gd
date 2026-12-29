@@ -568,6 +568,11 @@ func _do(line: String) -> void:
 			print("[drive] home r ", b.radius, " windows ", ShipInterior.window_faces(b).size())
 		"fuel":   # a full jump tank, as the dock gives
 			_arena().economy.jumps_left[_who(_arena(), "me").ship_id] = 2
+		"silence":   # the nearest field post falls silent
+			for q in _arena().ships.values():
+				if FieldPost.is_post(q):
+					q.damage_module(q.types.find("reactor"), 1e6, 0.0, _arena())
+					print("[drive] post wreck ", Hulk.is_wreck(q))
 		"see":   # see exchange|nest|post METRES TURN: alone before such a place, nose to it
 			var a := _arena()
 			var me := _who(a, "me")
@@ -577,7 +582,7 @@ func _do(line: String) -> void:
 				me.system = int(a.economy.merchants.stations[0].sys)
 			else:
 				for q in a.ships.values():
-					if q.alive and (w[1] == "nest" and str(q.design.get("name", "")).to_lower().contains("nest") or w[1] == "post" and q.display_name().to_lower().contains("post")):
+					if (q.alive or Hulk.is_wreck(q)) and (w[1] == "nest" and str(q.design.get("name", "")).to_lower().contains("nest") or w[1] == "post" and FieldPost.is_post(q)):
 						at = q.global_position
 						me.system = q.system
 			var way := Vector3(0, 0.12, 1).normalized().rotated(Vector3.UP, deg_to_rad(n.call(3)))

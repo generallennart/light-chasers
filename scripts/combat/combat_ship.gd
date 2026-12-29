@@ -678,6 +678,8 @@ func _build_visuals() -> void:
 	add_child(_win)
 	if Outpost.is_base(self) and "dock" in types:
 		_win.add_child(DockLights.make(self))   # rides with the windows
+	if PostMast.wants(self):
+		add_child(PostMast.make(self))
 	_sign = HullSign.make(self)
 	if _sign:
 		add_child(_sign)
