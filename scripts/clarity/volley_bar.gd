@@ -112,7 +112,6 @@ const ROW_LIFT := 6.0  # px a note stands lower for that row
 const ROW_Y := 42.0  # where the pilot's key row stands, under the tiles
 var idle := IdleGun.new()   # a gunner without a shot
 var head_now := ""   # guard: the line over the bar
-var click_hits := false   # a click now fires at what is in reach (with no lock: straight ahead)
 var head_rect := Rect2()   # guard: a title with a key, in the bar's own places
 var signs_now := 0         # guard: tiles that show an empty battery
 var tiles_now := {}   # guard: gun -> what its tile says
@@ -401,7 +400,6 @@ func _draw() -> void:
 	click_hits = false
 	head_rect = Rect2()
 	signs_now = 0
-	click_hits = false
 	tiles_now.clear()
 	note_rect = Rect2()
 	note_now = ""
@@ -749,7 +747,6 @@ func _draw() -> void:
 		head = idle.line
 	_calm = quiet and head == ""
 	head_now = head
-	click_hits = ready and (head.begins_with("VOLLEY READY") or head.begins_with("READY   ") or head.begins_with("GUNS READY - CLICK FIRES AHEAD"))
 	if head.contains("["):
 		_order_head(head)
 		head = ""
