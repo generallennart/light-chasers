@@ -143,7 +143,8 @@ func _draw() -> void:
 				aim_word = ("AIM RIGHT" if av.x > 0.0 else "AIM LEFT") if absf(av.x) >= absf(av.y) else ("AIM DOWN" if av.y > 0.0 else "AIM UP")
 		var turn := _turn_word(ship, g, dir).to_lower().replace("turn ", "turns ").replace("nose ", "noses ")
 		if why == "slow":
-			_label(font, p, "TOO SLOW TO FOLLOW A SHIP THIS SMALL", BAD)
+			var by_hand: bool = guns.any(func(i: int) -> bool: return BattleStations.by_hand(ship, i))
+			_label(font, p, "SHIPS THIS SMALL: WITHIN %d m" % int(BattleStations.HAND_REACH) if by_hand else "TOO SLOW TO FOLLOW A SHIP THIS SMALL", BAD)
 			return
 		var still: bool = ship.design.get("base", false)   # a base turns for nobody
 		_label(font, p, blocked_words("" if still else clears(ship, g, ControlLinks.dir_of(ship, g, eye, dir, reach))) if why == "blocked" \

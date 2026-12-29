@@ -96,6 +96,14 @@ static func blocker(s: Node, i: int, dir: Vector3) -> int:
 	return -1
 
 
+## How far gun i reaches THIS target, m: a roof gun's hard shells fly further than a
+## person can hit a small ship with them (BattleStations.HAND_REACH). 0 = no reach of its own.
+static func reach_on(s: Node, i: int, target: Node) -> float:
+	var reach := Defs.part_reach(s.types[i])
+	return minf(reach, BattleStations.HAND_REACH) if target != null and BattleStations.by_hand(s, i) \
+		and not target.design.get("base", false) and not str(target.design.get("class", "")) in Defs.WEAPONS.laser_heavy.tracks else reach
+
+
 ## A gun with "tracks" turns too slowly for ships of any other class, unless a
 ## person sits at it (the Outpost's roof guns, BattleStations.by_hand). Never
 ## true without a target: a gunner may still shoot into the open.
@@ -103,7 +111,8 @@ static func blocker(s: Node, i: int, dir: Vector3) -> int:
 static func too_slow_for(s: Node, i: int, target: Node, shown := false) -> bool:
 	var tracks: Array = Defs.WEAPONS.get(Defs.MODULES[s.types[i]].get("weapon", ""), {}).get("tracks", [])
 	return target != null and not tracks.is_empty() and not target.design.get("base", false) \
-		and not str(target.design.get("class", "")) in tracks and not (BattleStations.hand_seen(s, i) if shown else BattleStations.by_hand(s, i))
+		and not str(target.design.get("class", "")) in tracks and not (BattleStations.hand_seen(s, i) if shown \
+		else BattleStations.by_hand(s, i) and s.global_position.distance_to(target.global_position) <= BattleStations.HAND_REACH)
 
 
 ## A base's slow roof lasers: do they shoot at us? Players must see why a
@@ -114,14 +123,22 @@ static func roof_gun_words(target: Node, mine: Node) -> String:
 	var up := range(target.types.size()).filter(func(i: int) -> bool: return target.types[i] == "laser_heavy" and target.hp[i] > 0.0)
 	if up.is_empty():
 		return ""
-	return "ROOF LASERS: too slow to hit a ship this small" if up.all(func(i: int) -> bool: return too_slow_for(target, i, mine, true)) else "ROOF LASERS: can hit a ship your size"
+	return "ROOF LASERS: too slow to hit a ship this small" if up.all(func(i: int) -> bool: return too_slow_for(target, i, mine, true)) else "ROOF LASERS: can hit a ship your size to %d m" \
+		% int(BattleStations.reach() if str(mine.design.get("class", "")) in Defs.WEAPONS.laser_heavy.tracks else BattleStations.HAND_REACH)
 
 
 ## The same line once a roof gun has fired at a ship of my size: then it comes before
-## what the base is a match for (vision, 29 Dec). "" = nothing seen yet.
+## what the base is a match for (vision, 29 Dec). "" = nothing seen yet. A frigate reads
+## how far they reach before it is there: they outreach all it has.
+const WARN_REACH := 1.7   # from this many times their reach on
 static func roof_seen_words(target: Node, mine: Node) -> String:
-	if target == null or mine == null or target.team == mine.team or str(mine.design.get("class", "")) in Defs.WEAPONS.laser_heavy.tracks \
-			or not range(target.types.size()).any(func(i: int) -> bool: return target.hp[i] > 0.0 and BattleStations.hand_seen(target, i)):
+	if target == null or mine == null or target.team == mine.team or not target.alive:
+		return ""
+	if str(mine.design.get("class", "")) in Defs.WEAPONS.laser_heavy.tracks:
+		var up := range(target.types.size()).any(func(i: int) -> bool: return target.types[i] == "laser_heavy" and target.hp[i] > 0.0)
+		var near: bool = mine.system == target.system and mine.global_position.distance_to(target.global_position) < WARN_REACH * BattleStations.reach()
+		return "ROOF LASERS reach you to %d m" % int(BattleStations.reach()) if up and near else ""
+	if not range(target.types.size()).any(func(i: int) -> bool: return target.hp[i] > 0.0 and BattleStations.hand_seen(target, i)):
 		return ""
 	return roof_gun_words(target, mine)
 
@@ -271,7 +288,7 @@ static func click_hits(s: Node, i: int, t: Node, aim: Vector3) -> bool:
 	if t == null or not t.alive or s.hp[i] <= 0.0 or not arena.same_space(s, t):
 		return false
 	var m: Vector3 = s.global_transform * s.cell_pos(i)
-	var reach := Defs.part_reach(s.types[i])
+	var reach := reach_on(s, i, t)
 	var dir := fire_dir(s, i, aim)
 	return (reach <= 0.0 or m.distance_to(t.global_position) <= reach + t.radius) and can_bear(s, i, shot_dir(s, i, dir)) == "" and on_target(s, i, t, dir)
 

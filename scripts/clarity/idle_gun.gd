@@ -32,8 +32,8 @@ static func bears(arena: Node, s: Node, seat: String) -> int:
 		if s.hp[i] <= 0.0 or not Defs.MODULES[s.types[i]].has("weapon") or ControlLinks.gun_seat(s, i, s.get("control_guns") == true) != seat \
 				or not s.is_online(i) or not Supply.can_fire(s, i):
 			continue
-		var reach := Defs.part_reach(s.types[i])
 		for t in foes:
+			var reach := Gunnery.reach_on(s, i, t)
 			if reach > 0.0 and s.global_position.distance_to(t.global_position) > reach:
 				continue
 			any = true

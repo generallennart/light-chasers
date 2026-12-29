@@ -1192,8 +1192,14 @@ func _stations_check() -> void:
 	BattleStations.on(op, arena)
 	var calm: Array = state.call()
 	_check(calm == [false, "laser_heavy", 1.0], "a corvette and a frigate of its own do not send the Outpost to battle stations (%s)" % [calm])
-	big.global_position = op.global_position + Vector3(400, 0, 0)
+	big.global_position = op.global_position + Vector3(890, 0, 0)   # as far as its missiles fly
 	big.net_pos = big.global_position
+	var longest := ""   # what a raider can have that flies further than the roof guns
+	for t in Defs.MODULES:
+		var w: String = str(Defs.MODULES[t].get("weapon", ""))
+		if w != "" and not Defs.MODULES[t].get("hidden", false) and float(Defs.WEAPONS[w].get("damage", 0.0)) > 0.0 and Defs.WEAPONS[w].range >= BattleStations.reach():
+			longest += t + " "
+	_check(longest == "rocket_l ", "no gun but the slow large missile outreaches an Outpost's roof guns (%s)" % [longest])
 	big.cloak = Cloak.HIDDEN
 	big.cloak_seen = 0
 	var hidden: Array = state.call()
@@ -1217,6 +1223,10 @@ func _stations_check() -> void:
 	var slow := func() -> Array: return roof.map(func(i): return [Gunnery.too_slow_for(op, i, small), BattleStations.weapon(op, i, arena)])
 	arena.crew = {1: {"team": 0, "ship": op.ship_id, "seat": op.seat_of[roof[0]], "walk": 0, "carry": 0, "hp": 100.0, "dead": 0.0}}
 	var hand: Array = slow.call()
+	var small_at: Vector3 = small.global_position
+	small.global_position = op.global_position + Vector3(0, 0, -700)
+	_check(slow.call().all(func(s): return s[0]) and Gunnery.reach_on(op, roof[0], small) == 640.0 and Gunnery.reach_on(op, roof[0], big) == 960.0, "by hand the roof guns reach a small ship to 640 m, a frigate to 960 m")
+	small.global_position = small_at
 	arena.crew[1].seat = "gun1"
 	var beside: Array = slow.call()
 	arena.crew[1].seat = op.seat_of[roof[0]]
@@ -1227,6 +1237,11 @@ func _stations_check() -> void:
 	op.hp[roof[0]] = op.max_hp[roof[0]]
 	var told := func() -> Array: return [Gunnery.roof_gun_words(op, small).get_slice(": ", 1), Gunnery.roof_seen_words(op, small) != ""]
 	var before: Array = told.call()
+	big.global_position = op.global_position + Vector3(1500, 0, 0)
+	var warned := [Gunnery.roof_seen_words(op, big)]
+	big.global_position = op.global_position + Vector3(5000, 0, 0)
+	warned.append(Gunnery.roof_seen_words(op, big))
+	_check(warned == ["ROOF LASERS reach you to 960 m", ""], "a frigate reads how far the roof guns reach before it is there (%s)" % [warned])
 	var at: Vector3 = op.to_global(op.cell_pos(roof[0]))
 	var shoots := func(at_it: Vector3) -> Array:
 		arena._spawn_proj_visual(-77, "laser_shell", at, (at_it - at).normalized() * 200.0, small.ship_id, op.ship_id, 0, op.seat_of[roof[0]])
@@ -1235,7 +1250,7 @@ func _stations_check() -> void:
 	var wide: Array = shoots.call(small.global_position + Vector3(0, 200, 0))
 	var fired: Array = shoots.call(small.global_position)
 	const SPARED := ["too slow to hit a ship this small", false]
-	_check(before == SPARED and wide == SPARED and fired == ["can hit a ship your size", true], "raiders read that a roof gun follows them once it has fired at one, not when somebody sits down (%s, %s, %s)" % [before, wide, fired])
+	_check(before == SPARED and wide == SPARED and fired == ["can hit a ship your size to 640 m", true], "raiders read that a roof gun follows them once it has fired at one, not when somebody sits down (%s, %s, %s)" % [before, wide, fired])
 	for k in BattleStations.SHELLS:
 		BattleStations.volley(op, roof[0], arena)
 	var fed := func(secs: float) -> float:
