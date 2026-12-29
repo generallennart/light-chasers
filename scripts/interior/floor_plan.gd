@@ -23,39 +23,44 @@ const MACHINE := "x"
 ## Per part type, rows front to back, SPOTS characters per cell across.
 ## Types not listed get GENERIC per cell (machine in the corners, station in
 ## the middle, doors possible on every side).
+## Few machines, one of them big (vision, 29 Dec): where it stands tells the
+## room before its sign does. A door can stand at every middle of an outer edge.
+## Rows and size must fit the part (audit): else it gets GENERIC and looks like
+## every other room.
 const PLANS := {
 	"hull": ["...", "...", "..."],
 	"hatch": ["...", ".s.", "..."],
 	"extinguisher": ["...", ".s.", "..."],
 	"helm": ["x.x", ".s.", "..."],
-	"bridge": ["x.xx.x", ".s..s.", "......", "......", "......", "......"],
-	"command": ["x.xx.xx.x", ".s..s..s.", ".........", ".........", ".........", ".........", ".........", ".........", "........."],
+	"bridge": ["x.xx.x", ".s..s.", "......", "......", "..xx..", "..xx..", "......", "......", "x....x"],
+	"command": ["x.xx.xx.xx.x", ".s..s..s..s.", "............", "............", "............", "x....xx....x", "x....xx....x", "............", "............", "............", "............", "x.xx....xx.x"],
 	# Control rooms: a monitor wall in front, the operator right behind it.
-	"control": ["xxx", ".s.", "..."],
-	"control_l": ["xxxxxx", ".s..s.", "......", "......", "......", "......"],
+	"control": ["x.xx.x", ".s..s.", "..xx..", "..xx..", "......", "x....x"],
+	"control_l": ["x.xx.xx.x", ".s..s..s.", ".........", ".........", ".........", ".....xx..", ".....xx..", ".........", "x.......x"],
 	"core_s": ["x.x", ".s.", "x.x"],
 	"reactor": ["x....x", "......", "..xx..", "..xx..", ".s..s.", "x....x"],
 	"reactor_l": ["x.......x", ".........", ".........", "...xxx...", "...xxx...", "...xxx...", ".........", ".s..s..s.", "x.......x"],
 	# Thrusters: engine room in front, nozzle behind (turned to the exhaust).
 	"thruster": ["x.x", ".s.", "x.x", "xxx", "xxx", "xxx"],
-	"thruster_l": ["x....x", ".s..s.", "x....x", "xxxxxx", "xxxxxx", "xxxxxx"],
-	"shield": ["x.x", ".s.", "...", "...", "x.x", "x.x"],
-	"shield_l": ["x....x", ".s..s.", "......", "..xx..", "..xx..", "x....x"],
-	# Medium guns: barrel and breech in front, loading station behind.
+	"thruster_l": ["x....x", ".s..s.", "......", "......", "......", "......", "..xx..", "..xx..", "x.xx.x"],
+	"shield": ["x....x", ".s..s.", "......", "..xx..", "..xx..", "..xx..", "......", "......", "x....x"],
+	"shield_l": ["x.......x", ".s..s..s.", ".........", ".........", ".........", ".........", ".........", ".........", "..xx.xx..", "..xx.xx..", ".........", ".........", ".........", ".........", ".........", ".........", ".........", "x.......x"],
+	# Guns: the gun itself in the middle of the front wall, its loading station
+	# behind it, free floor all round. Rockets lie on a rack further back.
 	"laser_m": ["x.xx.x", "..xx..", "..xx..", "..xx..", ".s....", "......", "......", "......", "x....x"],
 	"cannon_m": ["x.xx....x", "..xx.....", "..xx.....", "..xx.....", ".s.......", ".........", ".........", ".........", "x.......x"],
-	"rocket_m": ["xxx", "x.x", "...", "x.x", ".s.", "..."],
+	"rocket_m": ["x....x", ".s..s.", "......", "..xx..", "..xx..", "......", "......", "......", "x.xx.x"],
 	"pd_l": ["xxx", "x.x", "...", "x.x", ".s.", "..."],
-	"laser_l": ["xx..xx", "x....x", "......", "..xx..", ".s..s.", "......"],
-	"laser_base": ["xxx", "x.x", "...", "x.x", ".s.", "..."],
-	"laser_heavy": ["xx..xx", "x....x", "......", "..xx..", ".s..s.", "......"],
-	"cannon_l": ["xx..xx", "x....x", "......", "..xx..", ".s..s.", "......"],
-	"rocket_l": ["xx..xx", "x....x", "......", "..xx..", ".s..s.", "......"],
-	"mining": ["xxx", "xxx", "xxx", "x.x", ".s.", "..."],
+	"laser_l": ["x.xx.x", "..xx..", "..xx..", "..xx..", ".s....", "......", "......", "......", "......", "......", "......", "x.xx.x"],
+	"laser_base": ["x.xx.x", "..xx..", "..xx..", "..xx..", ".s....", "......", "......", "......", "x....x"],
+	"laser_heavy": ["x.xx.x", "..xx..", "..xx..", "..xx..", ".s....", "......", "......", "......", "......", "......", "......", "x.xx.x"],
+	"cannon_l": ["x.xx.xx.xx.x", ".....xx.....", ".....xx.....", ".....xx.....", "....s.......", "............", "............", "............", "............", "............", "............", "x.xx....xx.x"],
+	"rocket_l": ["x.......x", ".s..s..s.", ".........", ".........", ".........", ".....xx..", ".....xx..", ".........", ".........", ".........", ".........", "x.xx.xx.x"],
+	"mining": ["x.xx.x", "..xx..", "..xx..", "......", ".s..s.", "......", "......", "......", "x....x"],
 	"medbay": ["x.xx.x", ".s....", "..xx..", "..xx..", "......", "x....x"],   # the respawn bed in the middle: in sight whichever way you look (QA round 51); the healing bed on a wall
 	"medbay_s": ["x.x", "s..", "x..", "x..", "...", "x.x"],   # 1x2: the one bed is the respawn bed
 	"pod": ["x..", ".s.", "x.x", "x.x", "...", "..x"],   # the pod on one side of the middle, its battery post on the other (PodStand)
-	"deep_scanner": ["x.x", ".s.", "...", "...", "x.x", "x.x"],
+	"deep_scanner": ["x.......x", ".s..s..s.", ".........", ".........", ".........", ".....xx..", ".....xx..", ".........", "x.......x"],
 	"o2": ["x..", ".s.", "..."],
 	"gun_desk": ["x.x", "...", ".x."],   # one stands at its desk, whose back is to the wall; no seat (vision, 29 Dec)
 	# The press in the middle, IN and OUT in two opposite corners: whichever way
@@ -64,6 +69,8 @@ const PLANS := {
 	# Their machine fills the front wall.
 	"grinder": ["xxx", ".s.", "x.x", "x.x", ".s.", "x.x"],
 	"saw": ["xxx", ".s.", "x.x", "x.x", ".s.", "x.x"],
+	"cannon": ["x.xx.x", "..xx..", "..xx..", "..xx..", ".s....", "x....x"],
+	"rocket": ["x....x", ".s..s.", "..xx..", "..xx..", "......", "x....x"],
 	"cargo": ["x.x", "...", "x.x"],
 	"storage_l": ["x.xx.x", "......", "x.xx.x", "x.xx.x", "......", "x.xx.x"],
 }
@@ -217,6 +224,9 @@ static func audit() -> Array:
 		if not Doorways.walkable_type(t):
 			continue
 		var size: Vector3i = Defs.MODULES[t].get("size", Vector3i.ONE)
+		var rows: Array = PLANS.get(t, [])
+		if not rows.is_empty() and (rows.size() != size.z * SPOTS or str(rows[0]).length() != size.x * SPOTS):
+			out.append("%s: its own floor plan is for another size, %d x %d cells" % [t, size.x, size.z])
 		var plan := of_part(t, size, 0, "")
 		var open_spots := []
 		for cz in size.z:
