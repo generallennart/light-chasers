@@ -86,7 +86,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _dead_base, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _names_wait, _gun_window, _deep, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _lone_raid, _closes, _arrives, _jumped, _dies]:
+	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _dead_base, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _names_wait, _gun_window, _deep, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _lone_raid, _closes, _gas_flash, _one_gate, _arrives, _jumped, _dies]:
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -450,8 +450,19 @@ func _docked() -> String:
 		out = "in calm flight the row says '%s'" % ph.space_words
 	_tab(true)
 	await _wait(0.5)
-	if out == "" and (not ph.space_words.begins_with("emergency jump to ") or not ph.space_words.ends_with(" s)")):
+	if out == "" and (not ph.space_words.begins_with("emergency jump to ") or "can be stopped" in ph.space_words):
 		out = "in calm flight with TAB the row says '%s'" % ph.space_words
+	# Without jump fuel it takes longer, and the row says why (vision, 29 Dec).
+	var tank: int = arena.economy.jumps_left.get(_me.ship_id, 0)
+	for free: int in [2, 0]:
+		arena.economy.jumps_left[_me.ship_id] = free
+		await _wait(0.4)
+		var want := "(25 s)" if free > 0 else "(60 s: no jump fuel)"
+		print("[hints] %d free jumps: '%s'" % [free, ph.space_words])
+		await _snap("jump_fuel_%d" % free)
+		if out == "" and arena.economy.refined(_me.ship_id, "volatiles") < 1.0 and not ph.space_words.ends_with(want):
+			out = "%d free jumps in the tanks, and the row says '%s'" % [free, ph.space_words]
+	arena.economy.jumps_left[_me.ship_id] = tank
 	_tab(false)
 	await _wait(0.5)
 	var warn: Control = _ctl._body_warn
@@ -2187,6 +2198,66 @@ func _news_bright() -> String:
 	return out
 
 
+## The way home with their Core leads through a gate: its way mark names it, and
+## "JUMP > X" does not stand beside it; every other gate keeps its name.
+func _one_gate() -> String:
+	var g: Node = arena.galaxy
+	var rules: Node = arena.match_rules
+	var team := int(_me.team)
+	var foe: Node = rules.home_base(1 - team)
+	var was: Dictionary = rules.cores[1 - team].duplicate(true)
+	var sys := int(foe.system)
+	var to: int = g.route(sys, int(rules.home_base(team).system))[0]
+	var place := [Transform3D.IDENTITY]
+	_hold = func() -> void:
+		_me.velocity = Vector3.ZERO
+		_me.system = sys
+		_me.global_transform = place[0]
+	rules.cores[1 - team].merge({"state": "carried", "carrier": _me.ship_id, "holder": -1}, true)
+	var out := ""
+	for link: int in g.system(sys).links:
+		var gate: Vector3 = g.jump_point(sys, link)
+		var way: Vector3 = (gate - g.system(sys).offset).normalized().cross(Vector3.UP).normalized()
+		place[0] = Transform3D(Basis.looking_at(-way.rotated(Vector3.UP, 0.12), Vector3.UP), gate + way * 9000.0)
+		await _wait(2.5)
+		var names: Array = g._flat_labels.map(func(it: Array) -> String: return it[0])
+		await _snap("one_gate_%s" % ("home" if link == to else "other%d" % link))
+		var marked: bool = Clarity.way_gate == g.system(to).name and Engine.get_process_frames() - Clarity.way_gate_frame <= 3
+		var named: bool = names.any(func(n: String) -> bool: return n.begins_with("JUMP > %s" % g.system(link).name))
+		print("[gate] towards %s (home leads through %s): way mark %s, own name %s" % [g.system(link).name, g.system(to).name, marked, named])
+		if out == "" and link == to and not marked:
+			out = "the way home has no mark on its gate"
+		elif out == "" and named != (link != to):
+			out = "the gate to %s: own name %s, home leads through %s" % [g.system(link).name, named, g.system(to).name]
+	# With one Core in our vault and another aboard, my way is home, not to the first.
+	var mine: Dictionary = rules.cores[1 - team]
+	rules.cores.erase(1 - team)
+	rules.cores[3] = was.merged({"state": "captured", "holder": team, "base": 0, "countdown": 200.0}, true)
+	rules.cores[1 - team] = mine
+	var goals: Array = load("res://scripts/galaxy/objectives.gd").compute(arena, g, rules, team, _me).map(func(q): return q.text)
+	rules.cores.erase(3)
+	print("[gate] two Cores: %s" % [goals])
+	if out == "" and (goals.size() != 2 or not str(goals[0]).begins_with("CARRY THE ")):
+		out = "a Core aboard and one in our vault, and the goals are %s" % [goals]
+	# Beside the gate SPACE is the gate's jump, held or tapped.
+	place[0] = Transform3D(Basis.IDENTITY, g.jump_point(sys, to) + Vector3(0, 0, 300))
+	await _wait(1.5)
+	for held: float in [1.2, 0.15]:
+		_press("jump", true)
+		await _wait(held)
+		_press("jump", false)
+		await _wait(0.5)
+		print("[gate] SPACE for %.2f s: charge %.3f, emergency %s" % [held, _me.jump_charge, _me.has_meta("jump_emergency")])
+		if out == "" and (_me.jump_charge <= 0.0 or _me.has_meta("jump_emergency")):
+			out = "beside the gate SPACE held %.2f s gives charge %.3f, emergency %s" % [held, _me.jump_charge, _me.has_meta("jump_emergency")]
+		_press("jump", true)   # a tap ends it
+		_press("jump", false)
+		await _wait(0.6)
+	rules.cores[1 - team] = was
+	_hold = Callable()
+	return out
+
+
 ## Your Outpost stands behind a gate, in one line with it: the gate keeps its name.
 func _gate_named() -> String:
 	var g: Node = arena.galaxy
@@ -3003,6 +3074,20 @@ func _rock_word() -> String:
 	_ctl._set_heading_from(_me)
 	await _wait(1.5)
 	var out := "" if econ.view.hud.rock_said == "" else "without TAB it says '%s'" % econ.view.hud.rock_said
+	# Its name at the nose: whole, also beside a print's long line, and not in a fight.
+	var eh: Control = econ.view.hud
+	var job := {"team": int(_me.team), "design": "Prospector", "peer": -1, "yard": 0, "free": false, "order": range(40), "costs": range(40).map(func(_k): return {"ferrite": 25.0}),
+		"core": 1, "next": 0, "work": 0.0, "paid": 0.0, "value": 1000.0, "launch": false, "left": 60.0, "total": 60.0, "started": true}
+	econ.prints.append(job)
+	for off: float in [64.0, 0.0]:
+		eh._rock_name_spot = 1 if off == 0.0 else 0
+		await _wait(1.0)
+		var under: Array = Clarity.all_blocks().filter(func(b: Rect2) -> bool: return b != eh._rock_box and b.intersects(eh._rock_box))
+		print("[rock] '%s' at %s, under %s, place %d" % [eh.rock_named, eh._rock_box, under, eh._rock_name_spot])
+		if out == "" and (not " rock  " in eh.rock_named or not under.is_empty()):
+			out = "the rock's name '%s' at %s, under %s" % [eh.rock_named, eh._rock_box, under]
+	await _snap("rock_name")
+	econ.prints.erase(job)
 	_tab(true)
 	await _wait(0.8)
 	var split: Control = _ctl._split
@@ -5775,6 +5860,29 @@ func _closes() -> String:
 	return ""
 
 
+## A gas flash is told to who is in a cloud, and to nobody else (vision, 29 Dec).
+func _gas_flash() -> String:
+	_hold = Callable()
+	var ph: Node = arena.galaxy.phenomena
+	var s: Dictionary = arena.galaxy.system(int(_me.system))
+	var was: Array = s.get("gas", [])
+	var out := ""
+	for far: float in [9000.0, 0.0]:
+		s["gas"] = [[_me.global_position - s.offset + Vector3(far, 0, 0), 600.0]]
+		ph._events["%d:gasflash" % s.id] = {"next": arena._time + 3.0, "warned": false}
+		_ctl.plates.now = {}
+		_ctl.plates.waiting = []
+		ph._event(s, "gasflash", arena._time, [500.0, 600.0], 4.0, "GAS FLASH", "A gas cloud is about to flash (%d s): leave the clouds")
+		await _wait(0.6)
+		var told: bool = "GAS FLASH" in _ctl.notice_now()
+		print("[gas] a cloud %d m away: '%s'" % [int(far), _ctl.notice_now()])
+		if told != (far == 0.0) and out == "":
+			out = "a gas flash, the cloud %d m away, and I read '%s'" % [int(far), _ctl.notice_now()]
+	s["gas"] = was
+	ph._events.erase("%d:gasflash" % s.id)
+	return out
+
+
 ## On foot in your own Outpost: with nothing wrong no arrow, and the way to a
 ## ship is the first row; a fire, a broken machine or an attack brings the
 ## arrow back (vision, 28 Dec).
@@ -6146,6 +6254,118 @@ func _bright_key() -> String:
 	return out
 
 
+## Locked on from afar the longest ship stands before you in the middle, not small
+## at the edge beside an enemy that is a dot; close by both are in the picture.
+func _long_ship() -> String:
+	return await _lock_long(_long_views)
+
+## The shortest one keeps the same gap to the weapon bar.
+func _short_ship() -> String:
+	var small := "Dart"
+	for n: String in DesignLib.names():
+		if not DesignLib.get_design(n).get("category", "") in ["", "Base", "Test", "Frame"] and _long(n) < _long(small):
+			small = n
+	return await _lock_long(_stern_gap, small)
+
+func _long_slow() -> String:
+	return await _lock_long(_long_through)
+
+func _long_hit() -> String:
+	return await _lock_long(_long_shot)
+
+
+func _lock_long(part: Callable, design := "Lighthouse") -> String:
+	var was: int = await _board(design)
+	var s: Node = _me
+	var at: Vector3 = s.global_position
+	var gap := [350.0]
+	var foe: Node = await _foe("Ranger", at + Vector3(0, 0, -350))
+	foe.set_meta("tutorial_safe", true)
+	_hold = func() -> void:
+		s.velocity = Vector3.ZERO
+		s.global_position = at
+		s.global_basis = Basis.IDENTITY
+		foe.velocity = Vector3.ZERO
+		foe.global_position = at + Vector3(0, 0, -gap[0])
+		foe.inputs = {}
+	_ctl._set_heading_from(s)
+	await _wait(0.5)
+	await _right_click()
+	var out: String = await part.call(gap)
+	arena.ships.erase(foe.ship_id)
+	foe.queue_free()
+	await _leave(was)
+	return out
+
+
+func _stern_gap(_gap: Array) -> String:
+	await _wait(3.0)
+	await _snap("short_ship")
+	var gap: float = _ctl._volley_bar.global_position.y - 18.0 - Clarity.own_ship_rect.end.y
+	print("[hints] the shortest ship %s: %.0f px over the bar's head line" % [Clarity.own_ship_rect, gap])
+	return "" if _ctl.pilot_locked() and not _ctl._pair and gap >= 20.0 else "the shortest ship locked on at 350 m stands %.0f px over the weapon bar's head line" % gap
+
+
+func _long_views(gap: Array) -> String:
+	var out := ""
+	for row: Array in [[350.0, false], [200.0, true], [300.0, true], [350.0, false], [600.0, false]]:
+		gap[0] = row[0]
+		await _wait(5.8)   # the dwell and the glide
+		await _snap("long_ship_%d" % row[0])
+		var own: Rect2 = Clarity.own_ship_rect
+		var mid: float = get_viewport().get_visible_rect().size.x * 0.5
+		print("[hints] Lighthouse on a Ranger at %d m: close view %s, ship %s" % [row[0], _ctl._pair, own])
+		if out == "" and (not _ctl.pilot_locked() or _ctl._pair != row[1] or not row[1] and absf(own.get_center().x - mid) > 40.0):
+			out = "the longest ship locked on at %d m: close view %s, it stands at %s" % [row[0], _ctl._pair, own]
+		var head: float = _ctl._volley_bar.global_position.y - 18.0
+		if out == "" and not row[1] and head - own.end.y < 20.0:
+			out = "at %d m the stern stands %.0f px over the weapon bar's head line" % [row[0], head - own.end.y]
+		if out == "" and Clarity.card_windows.is_empty():
+			out = "at %d m the target window is not up" % row[0]
+	return out
+
+
+func _long_through(gap: Array) -> String:
+	var out := ""
+	# Slowly through the two distances and back: one change each way.
+	gap[0] = 200.0
+	await _wait(5.8)
+	for row: Array in [[200.0, 335.0, true], [335.0, 260.0, false]]:
+		var on: bool = _ctl._pair
+		var turns := 0
+		var where := 0.0
+		for k in 50:
+			gap[0] = lerpf(row[0], row[1], k / 49.0)
+			await _wait(0.2)
+			if _ctl._pair != on:
+				on = _ctl._pair
+				turns += 1
+				where = gap[0]
+		print("[hints] Lighthouse from %d to %d m: %d change(s), at %d m" % [row[0], row[1], turns, where])
+		if out == "" and (turns != 1 or on == row[2]):
+			out = "from %d to %d m the view of the longest ship changes %d times" % [row[0], row[1], turns]
+	return out
+
+
+func _long_shot(gap: Array) -> String:
+	var out := ""
+	await _wait(3.0)
+	# Shot from behind: the arrow at the edge lies on no key row and not on my ship.
+	for dir: Vector3 in [Vector3(0, 0, 1), Vector3(1, 0, 0.6), Vector3(-1, 0, 0), Vector3(0, 1, 0), Vector3(0.6, 1, 0)]:
+		gap[0] = 350.0
+		await _wait(0.6)
+		Clarity.got_hit_dir = dir
+		Clarity.got_hit = 1.5
+		await _wait(0.1)
+		var mark: Rect2 = _ctl._range_hud.hit_at
+		var over: Array = _ctl._pilot_hud.small_rows.filter(func(b: Rect2) -> bool: return b.intersects(mark))
+		print("[hints] hit from %s: arrow %s" % [dir, mark])
+		await _snap("long_ship_hit_%s" % str(dir).validate_filename())
+		if out == "" and (Engine.get_process_frames() - _ctl._range_hud.hit_frame > 30 or not over.is_empty() or mark.intersects(Clarity.own_ship_rect) or Clarity.under_hud(mark)):
+			out = "hit from %s: the arrow %s lies on something: rows %s, ship %s" % [dir, mark, over, Clarity.own_ship_rect]
+	return out
+
+
 func _long(design: String) -> int:
 	var z := [99, -99]
 	for e: Array in DesignLib.normalize(DesignLib.get_design(design)).cells:
@@ -6276,8 +6496,8 @@ func _hit_marks() -> String:
 			Clarity.got_hit_dir = cam.global_basis * Vector3(way.x, -way.y, 0.0)
 			Clarity.got_hit = 0.45
 		await RenderingServer.frame_post_draw
-		if k == 14:
-			await _snap("hit_marks")
+		if k in [2, 5, 14]:
+			await _snap("hit_marks_%d" % k)
 		var r: Rect2 = hud.hit_at
 		var on: Array = Clarity.card_windows.filter(func(b: Rect2) -> bool: return b.intersects(r))
 		var from: Vector2 = r.get_center() - get_viewport().get_visible_rect().size * 0.5
@@ -6285,7 +6505,7 @@ func _hit_marks() -> String:
 			out = "way %d: no chevrons" % k
 		elif not on.is_empty():
 			out = "way %d: the chevrons at %s lie on the target window %s" % [k, r, on[0]]
-		elif absf(from.angle_to(way)) > 0.35:
+		elif absf(from.angle_to(way)) > 0.35 and (absf(from.angle_to(way)) > 1.3 or from.length() < 300.0):   # (no room that way: round the edge)
 			out = "way %d: they stand at %s, off that side" % [k, r]
 		print("[hints] hit from %s: chevrons at %s" % [way, r.get_center()])
 	Clarity.got_hit = 0.0

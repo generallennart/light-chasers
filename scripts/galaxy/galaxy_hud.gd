@@ -504,6 +504,9 @@ func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.
 			if not Clarity.under_hud(tr):
 				draw_rect(tr, Color(0.0, 0.0, 0.0, 0.7))
 				_way_text(tr, text, label if who != "" else "", col, core, sign_w)
+				if label.ends_with(" · gate"):
+					Clarity.way_gate = label.get_slice(" via ", 1).trim_suffix(" · gate")
+					Clarity.way_gate_frame = Engine.get_process_frames()
 			Clarity.add_mark(Rect2(p - Vector2(16, 16), Vector2(32, 32)).merge(tr))
 			Clarity.goal_rect = Rect2(p - Vector2(16, 16), Vector2(32, 32)).merge(tr)
 			Clarity.goal_rect_frame = Engine.get_process_frames()

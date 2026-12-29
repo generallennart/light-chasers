@@ -7,7 +7,7 @@ extends "res://scripts/tutorial/drill_take.gd"
 ## and a fresh wreck stands there with its clock at 60 s.
 
 const FAR := 58.0          # m, ship to ship
-const LEFT := 0.45         # rad
+const LEFT := 0.25         # rad; further round, the reactor beside the cockpit is in the way
 
 var _blown := 0
 var _shut := false
@@ -111,7 +111,8 @@ func tick(_delta: float) -> void:
 
 ## The Ranger wears armour before its cockpit, and tick() keeps every other part
 ## whole: no shot ever reached the cockpit. So its whole nose is gone before you
-## come, three cells wide: your shot from the side goes in, and so do you.
+## come, three cells wide: your shot from the side goes in, and so do you. Its
+## reactor stays (it stands beside the cockpit): the lesson is about it.
 static func open_nose(t: Node) -> void:
 	for i: int in before_cockpit(t):
 		t._destroy_part.rpc(i)
@@ -121,7 +122,7 @@ static func open_nose(t: Node) -> void:
 ## bit to the side. The systems test asks what the lesson takes from its ship.
 static func before_cockpit(t: Node) -> Array:
 	var brain: Vector3i = t.cells[range(t.types.size()).filter(func(i): return Defs.family(t.types[i]) == "helm")[0]]
-	return range(t.types.size()).filter(func(i): return not t.ghost[i] and t.cells_of(i).any(func(c): return absi(c.x - brain.x) <= 1 and c.y == brain.y and c.z < brain.z))
+	return range(t.types.size()).filter(func(i): return not t.ghost[i] and Defs.family(t.types[i]) != "reactor" and t.cells_of(i).any(func(c): return absi(c.x - brain.x) <= 1 and c.y == brain.y and c.z < brain.z))
 
 
 func _break_cockpit(t: Node) -> void:

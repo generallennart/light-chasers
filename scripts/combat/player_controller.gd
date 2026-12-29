@@ -151,6 +151,8 @@ func teleport(local: Vector3) -> void:
 	_walk_pos = local
 
 
+var _range_hud: Control
+
 func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--walk-cam=") and WALK_CAMS.has(a.trim_prefix("--walk-cam=")):
@@ -246,6 +248,7 @@ func _ready() -> void:
 	PaneMask.put_on(_split, false)
 	layer.move_child(_split, 0)
 	var rh := preload("res://scripts/clarity/range_hud.gd").new()
+	_range_hud = rh
 	rh.arena = arena
 	rh.controller = self
 	layer.add_child(rh)
@@ -2153,6 +2156,8 @@ func take_docked() -> bool:
 		return false
 	if take[2]:
 		arena.request_seat.rpc_id(1, take[1], "helm")
+	else:
+		Sfx.refused()   # its row counts down
 	return true
 
 
@@ -2407,12 +2412,16 @@ func _process(delta: float) -> void:
 				_notice.text = ""
 				_notice.modulate.a = 0.0
 				break
-	if seat_snd != _seat_sound and _camera:
-		if _my().get("walk", 0) != 0 or _seat_sound != "":
-			Sfx.play("man_station", Ear.at(self))   # at your own ear
+	if _camera:
+		# Sitting down, standing up, and from helm to helm: always the one sound, not
+		# where a match or a new life only puts you.
+		var sat := "" if _my().is_empty() or float(_my().get("dead", 0.0)) > 0.0 else "%s@%d" % [seat_snd, int(_my().get("ship", 0)) if seat_snd != "" else 0]
+		if sat != _sat and sat != "" and _sat != "":
+			Sfx.play("man_station", Ear.at(self), 0.0, 0.0, Ear.node if is_instance_valid(Ear.node) else null)   # it goes along with your ear to the new place
 			if seat_snd != "" and not _headless:
 				FirstTime.mark("man")   # first-time hints fade (tutorial thread)
-		_seat_sound = seat_snd
+		_sat = sat
+	_seat_sound = seat_snd
 	var fs = arena.ships.get(_my().get("ship", 0))
 	Clarity.fight_now = fs != null and fs.alive and _my().get("seat", "") != "" and float(_my().get("dead", 0.0)) <= 0.0 and ShipSystems.in_fight(fs, arena)
 	var aboard = fs if fs != null else arena.ships.get(_my().get("walk", 0))
@@ -2775,7 +2784,7 @@ func _physics_process(delta: float) -> void:
 			_space_hold_fired = true
 			if lesson_blocks_ejump():
 				pass   # Flight School: holding SPACE never jumps you out of the lesson
-			elif arena.get("galaxy") != null:
+			elif arena.get("galaxy") != null and not gate_takes(ship):
 				_ejump_presses += 1
 			else:
 				_jump_presses += 1
@@ -3355,6 +3364,17 @@ func lesson_blocks_ejump() -> bool:
 	return in_lesson() and not bool(arena.tutorial.get("ejump_ok"))
 
 
+## Beside a gate SPACE is the gate's jump, however long it is held: the key row
+## offers nothing else there, and the emergency jump takes 25 s for the same way.
+## Into a hole without return a held key never goes.
+func gate_takes(ship: Node) -> bool:
+	var g: Node = arena.get("galaxy")
+	if g == null or not arena.has_method("jump_allowed") or arena.jump_allowed(ship) != "":
+		return false
+	var nj: Array = g.nearest_jump(ship.global_position, g.ship_system(ship))
+	return nj[0] >= 0 and not g.no_entry(nj[0])
+
+
 func space_hold_frac() -> float:
 	if _space_down_at < 0.0 or _space_hold_fired or lesson_blocks_ejump():
 		return 0.0
@@ -3369,7 +3389,8 @@ static func _is_key(event: InputEvent, action: String) -> bool:
 	return ek.physical_keycode == k or (ek.physical_keycode == KEY_NONE and ek.keycode == k)
 var _crew_overlay: Control
 var _dev_action: Dictionary = {}   # review shots only (--shot-bar)
-var _seat_sound := ""   # last seat, for the man_station sound
+var _seat_sound := ""   # last seat
+var _sat := ""          # seat and ship as last heard, "" = none or dead
 var _dev_peek := _dev_peek_arg()   # review shots: --peek-deck[=up]
 static func _dev_peek_arg() -> String:
 	for a in OS.get_cmdline_user_args():
@@ -5373,7 +5394,7 @@ func _systems_line(ship: Node, seat: String) -> String:
 		# while the travel row is not showing (it says it already; vision r5).
 		# The simple view has it as a key row (PilotHud._draw_way_out).
 		if not Clarity.travel_row_on() and _split_on() and not Clarity.simple() and arena.get("galaxy") != null and arena.galaxy.emergency_allowed(ship) == "" and ship.jump_charge <= 0.0 and Defs.game_time() - float(ship.last_hit) < 10.0:
-			out.append("HOLD %s: emergency jump (%d s, can be stopped)" % [Keybinds.label("jump").to_upper(), int(ShipSystems.emergency_secs(ship, arena))])
+			out.append("HOLD %s: emergency jump %s" % [Keybinds.label("jump").to_upper(), ShipSystems.emergency_words(ship, arena)])
 		if ship.count_alive("charge") > 0 and _det_hold <= 0.0 and not lesson_hushes("detonate"):   # while held, the weapon bar's place says it
 			var nc: int = ship.count_alive("charge")
 			out.append("HOLD K %d s: arm %d charge%s, opens every inner door" % [int(Defs.DETONATE_HOLD), nc, "" if nc == 1 else "s"])
@@ -5832,6 +5853,8 @@ const PAIR_OUT := 0.075    # ... narrower than this it goes (Vanguard on a Range
 const PAIR_FIGHT := 1.35   # x BotBrain.preferred_range: inside this a fight is on, so the pair view
 const PAIR_FIGHT_IN := 0.07    # holds down to these smaller shares (a shuttle against a frigate)
 const PAIR_FIGHT_OUT := 0.06
+const PAIR_FAR := 270.0        # m: from farther off never the pair view, however long your ship is
+const PAIR_FAR_OUT := 324.0    # ... and on beyond this (a Lighthouse had it past 600 m: the enemy a dot, itself small at the edge)
 const PAIR_DWELL := 4.0    # s: at least this long between two switches on one target
 var _pair := false         # locked on in the pair view
 var _pair_hold := false    # ... with the ship that holds us in the frame
@@ -5927,9 +5950,11 @@ func _pair_view(ship: Node, en: Vector3, en_r: float, holder: Node) -> Dictionar
 
 ## Does the pair view fit now? Looser when it is already on (hysteresis).
 func _pair_fits(ship: Node, t: Node, own: float, on: bool) -> bool:
+	var d := Smooth.pos(t).distance_to(Smooth.pos(ship))
+	if d > (PAIR_FAR_OUT if on else PAIR_FAR):
+		return false
 	if own >= (PAIR_OUT if on else PAIR_IN):
 		return true
-	var d := Smooth.pos(t).distance_to(Smooth.pos(ship))
 	return d <= BotBrain.preferred_range(t, ship) * PAIR_FIGHT and own >= (PAIR_FIGHT_OUT if on else PAIR_FIGHT_IN)
 
 
@@ -6020,6 +6045,8 @@ var _bar_lift := 0.0     # half screen heights your ship is raised by to clear t
 var _back_tele := 0.0
 var _back_want := Quaternion.IDENTITY   # last frame's goal
 var _back_at := Vector3.ZERO   # ... and where it had your ship on screen
+var _chase_in := Vector2i(-1, -1)   # [ship, its system] the view last stood behind
+var _arrive_snap := 0.0
 var _chase_snap := false       # the new view starts at its goal at once: the glide does the easing
 var _out_rot := Quaternion.IDENTITY   # last frame's camera
 var _out_at := Vector3.ZERO
@@ -6178,13 +6205,14 @@ func _place_cam(rot: Basis, at: Vector3, fov: float, own: Vector3) -> Transform3
 ## much higher, clears the volley bar and its title line.
 var _far_lift := 0.0
 const BAR_TITLE := 26.0   # px the bar's title line and a gap take above it
+const BAR_CLEAR := 40.0   # ... from behind: a gap you see (vision 29 Dec: a Lighthouse's stern stood on CHARGING)
 
 func _bar_overlap(ship: Node, cam: Transform3D) -> float:
 	if _volley_bar == null or not _volley_bar.visible or not _volley_bar.shows:
 		return 0.0
 	var h := get_viewport().get_visible_rect().size.y
 	var tn := tan(deg_to_rad(70.0 if _split_on() else 75.0) * 0.5)
-	var floor_y := 1.0 - (_volley_bar.global_position.y - BAR_TITLE) / h * 2.0   # -1 bottom, 1 top
+	var floor_y := 1.0 - (_volley_bar.global_position.y - BAR_CLEAR) / h * 2.0   # -1 bottom, 1 top
 	var inv := cam.affine_inverse() * Smooth.xf(ship)
 	var box := PilotHud.ship_box(ship)
 	var need := 0.0
@@ -6202,7 +6230,7 @@ func _bar_need(ship: Node, cam: Transform3D, fov: float) -> float:
 	var vs := get_viewport().get_visible_rect().size
 	var tn := tan(deg_to_rad(fov) * 0.5)
 	var bar := _volley_bar.get_global_rect()
-	var floor_y := 1.0 - (bar.position.y - BAR_TITLE) / vs.y * 2.0
+	var floor_y := 1.0 - (bar.position.y - BAR_CLEAR) / vs.y * 2.0
 	var inv := cam.affine_inverse() * Smooth.xf(ship)
 	var box := PilotHud.ship_box(ship)
 	var low := INF
@@ -6314,7 +6342,15 @@ func _chase_cam(ship: Node, delta: float) -> Transform3D:
 	var r: float = ship.radius
 	var want: Transform3D
 	var zm: float = _zoom
-	var snap := _chase_snap
+	# Out of a jump the view stands behind the ship at once: turning there
+	# whipped the whole sky past in a fifth of a second. A client may hear of
+	# the new system a tick before the new heading, so for a moment.
+	var here := Vector2i(ship.ship_id, ship.system)
+	if here.x == _chase_in.x and here.y != _chase_in.y:
+		_arrive_snap = 0.15
+	_chase_in = here
+	_arrive_snap = maxf(0.0, _arrive_snap - delta)
+	var snap := _chase_snap or _arrive_snap > 0.0
 	_chase_snap = false
 	if acro and not pilot_locked():
 		# Free roll: the camera is fixed to the ship, rolls and loops with it.

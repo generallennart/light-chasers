@@ -375,6 +375,24 @@ func _do(line: String) -> void:
 				a.bot_minds[id]["on"] = s.ship_id
 				a._launch(id, a.crew[id], foe, bays[k % bays.size()], (s.global_position - foe.global_position).normalized())
 				await _wait(1.0)
+		"rock":   # rock DESIGN METRES: I fly that ship, its nose to the nearest full rock of this system
+			var a := _arena()
+			var s := _who(a, "me")
+			var best := -1
+			for k in a.rocks.size():
+				if a.economy.rock_sys(k) == int(s.system) and a.economy.rock_info[k].amount > 50.0 and (best < 0 or a.rocks[k][0].distance_to(s.global_position) < a.rocks[best][0].distance_to(s.global_position)):
+					best = k
+			if best < 0:
+				print("[drive] no rock here")
+				return
+			var at: Vector3 = a.rocks[best][0]
+			var id: int = a.spawn_ship_at(s.team, w[1], DesignLib.get_design(w[1]), at + Vector3(0, 0, float(a.rocks[best][1]) + n.call(2)), 0.0, int(s.system))
+			a._put_in_seat(1, id, "helm")
+			a._sync_crew.rpc(a.crew)
+			await _wait(0.5)
+			a.ships[id].global_transform = Transform3D(Basis.IDENTITY, at + Vector3(0, 0, float(a.rocks[best][1]) + n.call(2)))
+			a.ships[id].velocity = Vector3.ZERO
+			print("[drive] in a ", w[1], " at rock ", best)
 		"foe_at":   # foe_at X Y METRES: the nearest enemy stands there in the picture (1280 x 720)
 			var a := _arena()
 			var s := _who(a, "me")
