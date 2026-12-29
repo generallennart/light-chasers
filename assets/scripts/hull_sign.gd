@@ -39,7 +39,8 @@ const TILE := 64         # px a shape on the shared picture
 
 var ship: Node
 var _at: Array = []      # [cell, side, part, half its plate, how far it is moved, half its plate for who is aboard]
-var _mine := false       # the player here is aboard
+var _age := 0            # frames since it was made: until it is seen it may change
+var _mine := false       # the player here is aboard, or watches it
 static var _paint_all: ShaderMaterial
 
 
@@ -152,15 +153,64 @@ static func _half_mine(owner: Dictionary, d: Vector3i) -> float:
 	return maxf(LEAST, sqrt((side.size() + SLANT * top.size()) * MINE) * 0.5)
 
 
+## The ship whose people you see with: yours, or the one you watch while you are dead or a
+## spectator. With none (in a suit, a pod, the hold after death) the last one stands: a sign
+## never changes its size while you look at it, only with the cut to another ship.
+static var _of := [-1, 0]   # [frame, ship id]
+
+static func _aboard(ctl: Node) -> int:
+	if _of[0] != Engine.get_process_frames():
+		_of[0] = Engine.get_process_frames()
+		var me: Dictionary = ctl.my()
+		var id := maxi(int(me.get("ship", 0)), int(me.get("walk", 0)))
+		var seen = ctl.dead_watch
+		if id == 0 and seen != null and is_instance_valid(seen):
+			id = seen.ship_id
+		elif id != 0 and id != _of[1]:
+			_cut = _of[0]   # another ship under you: the picture jumps, however near it lies
+		if id != 0:
+			_of[1] = id
+	return _of[1]
+
+
 func _process(_d: float) -> void:
-	if ship == null or (Engine.get_process_frames() + ship.get_instance_id()) % 8 != 0:
+	var ctl = ship.arena_node.get("controller") if ship and ship.arena_node else null
+	if ctl == null:
 		return
-	var ctl = ship.arena_node.get("controller") if ship.arena_node else null
-	var me: Dictionary = ctl.my() if ctl else {}
-	var now: bool = ship.ship_id in [int(me.get("ship", 0)), int(me.get("walk", 0))]
-	if now != _mine:
+	var now: bool = _aboard(ctl) == ship.ship_id
+	_look()
+	if now != _mine and (_age < 3 or not _in_sight()):
 		_mine = now
 		redraw()
+	_age += 1
+
+
+## Where the picture is drawn from, once a frame, and when it last jumped.
+static var _eye: Camera3D
+static var _stood := Vector3.ZERO
+static var _looked := -1
+static var _cut := -9
+const CUT := 15.0   # m in one frame
+
+func _look() -> void:
+	var f := Engine.get_process_frames()
+	if _looked == f:
+		return
+	_looked = f
+	var cam: Camera3D = PhenomenaArt.main_view(self).get("cam")
+	if cam == null:
+		cam = get_viewport().get_camera_3d()
+	if cam != _eye or cam != null and cam.global_position.distance_to(_stood) > CUT:
+		_cut = f
+	_eye = cam
+	_stood = cam.global_position if cam else Vector3.ZERO
+
+
+## Does anybody see it change? Not under a cut, not from inside, not out of the picture.
+func _in_sight() -> bool:
+	if _eye == null or Engine.get_process_frames() - _cut <= 2 or _eye.cull_mask & layers == 0:
+		return false
+	return _eye.get_frustum().all(func(p: Plane) -> bool: return p.distance_to(ship.global_position) < ship.radius)
 
 
 func _ready_look() -> void:

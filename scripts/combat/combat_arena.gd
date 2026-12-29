@@ -454,6 +454,10 @@ func _ready() -> void:
 		var vg: Node = load("res://scripts/dev/void_guard.gd").new()
 		vg.rules = match_rules
 		add_child(vg)
+	if "--own-look-guard" in OS.get_cmdline_user_args() and match_rules:
+		var lg: Node = load("res://scripts/dev/own_look_guard.gd").new()
+		lg.arena = self
+		add_child(lg)
 	if "--mag-guard" in OS.get_cmdline_user_args() and match_rules:
 		var mg: Node = load("res://scripts/dev/mag_guard.gd").new()
 		mg.rules = match_rules

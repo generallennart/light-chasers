@@ -349,7 +349,10 @@ func _feed_shots(cam: Camera3D, dt: float) -> void:
 		if d2 > sight or d2 < 1.0:
 			continue
 		var rel: Vector3 = (sh as Node3D).global_position - cp
-		segs.append([d2 * 0.5, rel, rel, float(sh.radius) * 0.8 / d2, 0.5])
+		# Not behind the ship you sit in, little behind a near one: a dark hull needs the bright haze (29 Dec).
+		var far: float = smoothstep(4.0, 16.0, d2 / float(sh.radius))
+		if far > 0.0:
+			segs.append([d2 * 0.5, rel, rel, float(sh.radius) * 0.8 / d2, 0.5 * far])
 	segs.sort_custom(func(x, y): return x[0] < y[0])
 	var a := PackedVector4Array()
 	var b := PackedVector4Array()
@@ -376,8 +379,8 @@ func _star_faces(amount: float) -> void:
 
 ## A bright haze lights what flies in it, from all sides and a little: without that your
 ## own hull was a dark shape before it (vision, 29 Dec). As dim as a side away from the star:
-## at 2.4 the hull is as light as the haze and melts into it in grey. None in dark clouds: they hide.
-const HAZE_LIGHT := 1.7
+## lighter, and a hull melts into the haze in grey (own_look_guard measures it). None in dark clouds: they hide.
+const HAZE_LIGHT := 1.0
 
 func _haze(env: Environment, amount: float) -> void:
 	var was: Color = env.get_meta(CLEAR).ambient
