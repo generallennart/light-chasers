@@ -2788,7 +2788,11 @@ func _shield_holds() -> String:
 	var at: Vector3 = s.global_position
 	arena._put_in_seat(1, s.ship_id, "gun1")
 	arena._sync_crew.rpc(arena.crew)
-	var foe: Node = await _foe("Vanguard", at + Vector3(0, 0, -220))
+	var id: int = arena.spawn_ship_at(1 - int(s.team), "Outpost", Outpost.design(), at + Vector3(0, 0, -260), 0.0, int(s.system))
+	arena.crew[900 + id] = {"team": 1 - int(s.team), "ship": id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0}
+	await _wait(0.5)
+	var foe: Node = arena.ships[id]
+	s.set_meta("tutorial_safe", true)
 	foe.set_meta("tutorial_safe", true)
 	_hold = func() -> void:
 		s.velocity = Vector3.ZERO
@@ -2796,7 +2800,7 @@ func _shield_holds() -> String:
 		s.global_transform = Transform3D(Basis.IDENTITY, at)
 		foe.velocity = Vector3.ZERO
 		foe.inputs = {}
-		foe.global_transform = Transform3D(Basis.IDENTITY, at + Vector3(0, 0, -220))
+		foe.global_transform = Transform3D(Basis.IDENTITY, at + Vector3(0, 0, -260))
 	s.target_id = foe.ship_id
 	s.target_module = -1
 	await _wait(1.5)
@@ -2819,19 +2823,41 @@ func _shield_holds() -> String:
 		await _wait(0.6)
 		if out == "" and said.call().contains("SHIELD HOLDS"):
 			out = "the first shells on a full shield, and the window says '%s'" % said.call()
-		foe.get_meta("shield_holds")[s.ship_id].since = Defs.game_time() - 25.0
+		foe.get_meta("shield_holds")[s.ship_id].since = Defs.game_time() - ShieldHolds.AFTER - 5.0
 		hit.call(true)
-		await _wait(0.6)
+		await _wait(1.3)
 		await _snap("shield_holds_%s" % who)
+		var open: String = _ctl._target_view.shield_words.open_said if pov else split.open_said
+		if out == "" and not open in ShieldWords.OPEN:
+			out = "an Outpost's shield holds, there is a way round it, and the window (%s) says '%s'" % [who, open]
 		if out == "" and not said.call().contains(ShieldWords.HOLDS):
 			out = "20 s of fire on its shield, and the window (%s) says '%s'" % [who, said.call()]
-		if out == "" and who == "outside" and ThemeDB.fallback_font.get_string_size(ShieldWords.HOLDS, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 182.0 > split._rects[1].size.x:
+		if out == "" and who == "outside" and ThemeDB.fallback_font.get_string_size(ShieldWords.HOLDS, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 28.0 > split._rects[1].size.x:
 			out = "the shield's words run out of the big window"
 		foe.get_meta("shield_holds")[s.ship_id].last -= ShieldWords.QUIET + 1.0
 		await _wait(0.6)
 		if out == "" and said.call().contains("SHIELD HOLDS"):
 			out = "I stopped shooting, and the window still says '%s'" % said.call()
+	# From every side: the way it names does lead to an open place, as I steer; there it falls silent.
 	_hold = Callable()
+	var ways := {}
+	var hub: Vector3 = foe.global_position
+	for k in 72:
+		var from: Vector3 = Vector3(0, 0, 260).rotated(Vector3.RIGHT, -[0.0, 0.35, 1.2][k / 24]).rotated(Vector3.UP, TAU * (k % 24) / 24.0)
+		s.global_transform = Transform3D(Basis.looking_at(-from, Vector3.UP), hub + from)
+		var w := ShieldWords.open_way(s, foe)
+		var word: String = ShieldWords.OPEN[w] if w >= 0 else "open here" if ShieldHolds._open(foe, s.global_position, hub) else "none"
+		ways[word] = int(ways.get(word, 0)) + 1
+		if w < 0:
+			continue
+		var dir: Vector3 = [-s.global_basis.x, s.global_basis.x, s.global_basis.y, -s.global_basis.y][w]
+		var axis: Vector3 = from.cross(dir).normalized()
+		var there := range(1, 19).filter(func(d: int) -> bool: return ShieldHolds._open(foe, hub + from.rotated(axis, deg_to_rad(5.0 * d)), hub))
+		if out == "" and (there.is_empty() or (from.rotated(axis, 0.1) - from).dot(dir) <= 0.0):
+			out = "from %s it says '%s', and that way no place is open" % [from, word]
+	print("[hints] round an Outpost: %s" % ways)
+	if out == "" and not (ways.has("open here") and ways.has("OPEN FROM ABOVE")):
+		out = "round an Outpost it only ever says %s" % ways
 	arena.ships.erase(foe.ship_id)
 	foe.queue_free()
 	arena._put_in_seat(1, was, "helm")

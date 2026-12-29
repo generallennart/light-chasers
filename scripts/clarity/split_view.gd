@@ -46,6 +46,7 @@ var idle_rect := Rect2()
 var hit_tile := -1                   # what a shot from your ship would really hit
 var deep_words := DeepWords.new()
 var shield_words := ShieldWords.new()
+var open_said := ""     # guard: the line under it, OPEN FROM ABOVE
 var shield_said := ""   # guard: SHIELD HOLDS as the window writes it, "" = not there
 var note_said := ""   # guard: the words under the pointed part's name
 var hit_shield := false              # ...or a shield arc that faces you first
@@ -2410,6 +2411,7 @@ func _simple_card(font: Font) -> void:
 	_guns_facing(font, s)
 	var off := OffMarks.status(s)
 	shield_said = ""
+	open_said = ""
 	_off_lines = 1
 	if s.cloak == Cloak.FADING and s.team != mine.team:
 		_window_words(font, hr, CloakWords.window(s))
@@ -2436,6 +2438,10 @@ func _simple_card(font: Font) -> void:
 	elif shield_words.of(mine, s) != "":
 		shield_said = shield_words.said
 		_window_words(font, hr, shield_said)
+		open_said = shield_words.open_said
+		if open_said != "":
+			_off_lines = 2
+			_label(font, hr.position + Vector2(12, 73), open_said, Color.WHITE, 15)
 	elif s.alive and s.shield_max > 0.0 and s.shield_hp <= 1.0:
 		_label(font, hr.position + Vector2(12, 54), "SHIELD DOWN", Color(0.75, 0.65, 1.0), 15)
 	# Where its crew comes back (vision 23 Dec): a thing to aim at.
@@ -2622,13 +2628,13 @@ func _card(c: int, font: Font) -> void:
 		var bx := hr.position.x + 14.0
 		draw_rect(Rect2(bx, hr.position.y + 52, w, 6), Color(0.15, 0.15, 0.25))
 		draw_rect(Rect2(bx, hr.position.y + 52, w * clampf(s.shield_hp / s.shield_max, 0.0, 1.0), 6), Color(0.6, 0.5, 1.0))
-		var holds := shield_words.of(mine, s) if c == 0 else ""
-		if c == 0:
-			shield_said = holds
-		if holds != "":
-			_label(font, Vector2(bx + w + 8, hr.position.y + 62), holds, Color.WHITE, 12)   # clear of the signs above it
-		else:
-			_label(font, Vector2(bx + w + 8, hr.position.y + 62), "SHIELD" if s.shield_hp > 1.0 else "SHIELD DOWN", Color(0.7, 0.6, 1.0), 12)
+		_label(font, Vector2(bx + w + 8, hr.position.y + 62), "SHIELD" if s.shield_hp > 1.0 else "SHIELD DOWN", Color(0.7, 0.6, 1.0), 12)
+	if c == 0:   # both lines together, under the bar of distance
+		shield_said = shield_words.of(mine, s) if s.shield_max > 0.0 else ""
+		open_said = shield_words.open_said if shield_said != "" else ""
+		var sy := hr.position.y + TITLE_H + (40.0 if TakeWords.friends(arena, s, mine.team) == 0 or s.team == mine.team else 74.0)
+		_label(font, Vector2(hr.position.x + 14, sy), shield_said, Color.WHITE, 15)
+		_label(font, Vector2(hr.position.x + 14, sy + 20.0), open_said, Color.WHITE, 15)
 	if firing:
 		_fire_words(font, hr.position + Vector2(hr.size.x - 190, 56), _at_you(), 18)
 	_lane(c, Rect2(hr.position.x + 14, hr.position.y + TITLE_H + 8, hr.size.x - 28, 14))
