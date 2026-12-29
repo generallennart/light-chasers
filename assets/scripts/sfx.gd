@@ -849,6 +849,23 @@ static func hit(pos: Vector3, frac: float, weapon := "", inside := -1.0, mine :=
 	_hit(hit_sound(weapon), pos, lerpf(-7.0, 1.0, clampf(frac / 0.5, 0.0, 1.0)) + (YOUR_HIT if mine and inside < 0.0 else 0.0), inside, mine)
 
 
+const STAR_HIT_MS := 500   # no faster than that, whatever the guns do
+static var _star_ms := -STAR_HIT_MS
+
+## `warm` 0 to 1: how far the shots have woken the star.
+static func star_hit(pos: Vector3, warm: float) -> void:
+	if Time.get_ticks_msec() - _star_ms < STAR_HIT_MS:
+		return
+	_star_ms = Time.get_ticks_msec()
+	warm = clampf(warm, 0.0, 1.0)
+	var p := play("rock_hit", pos, lerpf(-1.5, 1.5, warm), 0.0)
+	if p:   # from its side, as loud at 100 m as at 3 km
+		p.attenuation_model = AudioStreamPlayer3D.ATTENUATION_DISABLED
+		p.attenuation_filter_db = 0.0
+		p.pitch_scale = lerpf(0.85, 1.05, warm)
+		p.set_meta("mine", true)
+
+
 const YOUR_HIT := 9.0
 ## The shield takes the damage, not the news (vision): as loud as your hit on a hull.
 const YOUR_HIT_SHIELD := 14.0

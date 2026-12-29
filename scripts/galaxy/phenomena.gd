@@ -232,6 +232,10 @@ func setup() -> void:
 		traps = Traps.new(self)
 		add_child(traps)
 	traps.setup()
+	for s in galaxy.data.systems:
+		WakeStar.setup(s)
+	if galaxy.data.systems.any(func(s): return s.has("wake")) and is_inside_tree() and not multiplayer.is_server():
+		ask_wake.rpc_id(1)   # joined late: some may be awake
 	# Solid bodies (stars, worlds, moons, Dyson plates, antimatter knots): they
 	# block flight and shots through arena.rocks_near, like huge rocks.
 	for s in galaxy.data.systems:
@@ -263,6 +267,8 @@ func setup() -> void:
 				list.append([s.offset + f.pos, f.radius, "body", "rogue", s.id, {"feature": fi}])
 			elif f.kind == "companion":
 				list.append([s.offset + f.pos, f.radius, "body", "star", s.id, {"feature": fi, "companion": true}])
+		for wi in s.get("wake", []).size():
+			list.append([s.offset + s.wake[wi].at, WakeStar.R, "body", "sleeper", s.id, {"wake": wi}])
 		if s.has("tangle"):
 			# Thorn vines: chains of spheres along each capsule, per hollow
 			# (bodies_near only looks at the hollow a point is in).
@@ -1175,6 +1181,8 @@ func time_scale(ship: Node) -> float:
 ## Sensor range at a ship (type rule, then nebulae it sits in).
 func sensor_mult(pos: Vector3, in_sys := -1) -> float:
 	var s: Dictionary = galaxy.system(galaxy.system_of(pos) if in_sys < 0 else in_sys)
+	if WakeStar.lit(s, pos - s.offset, clock()):
+		return 1.0
 	return float(ST.T[s.type].get("sensor", 1.0))
 
 
@@ -2236,7 +2244,7 @@ func body_impact(ship: Node, b: Array, into: float) -> void:
 	if b[3] == "comet":
 		_destroy(ship, "was smashed by a comet", "comet_hit")
 		return
-	if b[3] == "star":
+	if b[3] == "star" or WakeStar.deadly_body(self, b):
 		_destroy(ship, "burned up in the star", "lost_in_star")
 		return
 	if into <= CRASH_SAFE:
@@ -2247,14 +2255,16 @@ func body_impact(ship: Node, b: Array, into: float) -> void:
 	# the nose, 35 m/s wrecks the ship.
 	var per := (into - CRASH_SAFE) * CRASH_DAMAGE * (VINE_DAMAGE if b[3] == "vine" else 1.0)
 	var count := clampi(int(ship.types.size() * clampf(into / 60.0, 0.08, 0.65)), 2, 120)
-	ship.set_meta("last_harm", "crashed into a %s at %d m/s" % [{"planet": "world", "plate": "shell plate", "rogue": "rogue planet", "giant": "giant asteroid", "vine": "thorn vine"}.get(b[3], b[3]), roundi(into)])
+	ship.set_meta("last_harm", "crashed into a %s at %d m/s" % [{"planet": "world", "sleeper": "sleeping star", "plate": "shell plate", "rogue": "rogue planet", "giant": "giant asteroid", "vine": "thorn vine"}.get(b[3], b[3]), roundi(into)])
 	arena.log_event("world_crash", {"ship": ship.display_name(), "team": ship.team, "speed": snappedf(into, 0.1), "parts": count})
 	_hit_facing(ship, contact, count, per)
 	_fx.rpc(2, contact, n)
 
 
 ## A shot hit a body. Antimatter knots go off.
-func body_shot(b: Array, at: Vector3) -> void:
+func body_shot(b: Array, at: Vector3, damage := 0.0, by := 0) -> void:
+	if b[3] == "sleeper" and WakeStar.may(arena, arena.ships.get(by)):
+		WakeStar.hit(self, b[4], b[5].wake, damage)
 	if b[3] != "antimatter":
 		return
 	var key := Traps.key(b[4], b[5].feature)
@@ -2312,7 +2322,8 @@ func _step_events(s: Dictionary, now: float) -> void:
 			_events[key]["done"] = true
 			_merger(s)
 	_step_consumption(s, now)
-	for f in s.features:
+	WakeStar.step(self, s, now)
+	for f in s.features if not s.has("wake") else []:   # its flare took the place of the random flashes
 		if f.kind == "gas_flash":
 			_event(s, "gasflash", now, GASFLASH_GAP, 4.0, "GAS FLASH", "A gas cloud is about to flash (%d s): leave the clouds")
 			break
@@ -2356,6 +2367,33 @@ func _event(s: Dictionary, kind: String, now: float, gap: Array, warn: float, ti
 			"lbv":
 				_flare(s, 3.0)
 				_erupt(s)
+
+
+## A sleeping star wakes (WakeStar): the time of its flare, the same on every machine.
+@rpc("authority", "call_local", "reliable")
+func wake_rpc(sys: int, i: int, t0: float) -> void:
+	var w: Array = galaxy.system(sys).get("wake", [])
+	if i < w.size():
+		w[i]["t0"] = t0
+
+
+## How far the shots have come, for the line of whoever fires.
+@rpc("authority", "call_remote", "unreliable_ordered")
+func warm_rpc(sys: int, i: int, hurt: float) -> void:
+	var w: Array = galaxy.system(sys).get("wake", [])
+	if i < w.size():
+		w[i]["hurt"] = hurt
+		w[i]["hit_t"] = clock()
+
+
+@rpc("any_peer", "reliable")
+func ask_wake() -> void:
+	if not multiplayer.is_server():
+		return
+	for s in galaxy.data.systems:
+		for i in s.get("wake", []).size():
+			if float(s.wake[i].t0) > WakeStar.ASLEEP:
+				wake_rpc.rpc_id(multiplayer.get_remote_sender_id(), int(s.id), i, float(s.wake[i].t0))
 
 
 var _ash_told := 0.0

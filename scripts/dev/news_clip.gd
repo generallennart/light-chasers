@@ -19,6 +19,7 @@ extends Node
 ##   deals (the same, drawn: trade, a print and refusals at the yard, the builder's refusals, undo, redo, then an attack that calls you back),
 ##   lost (as load: parts and a shield break at a friend's and at an enemy's; an enemy, a friend, then two friends close together are lost),
 ##   sides (as load: hits from ahead, the right, behind, the left; our shield goes down and comes back),
+##   roof (the same: at an Outpost's roof guns, the last hard shells, weak bolts, a shell is back),
 ##   free (the same: a tractor lets go), command (your Outpost's command deck falls), grow (your ship is changed at the dock),
 ##   piled (as load: thuds of hits on us alone, nine together, with an own part's break, with the hull alarm; launches near and far),
 ##   fab (the same: a fabricator at work, its tray, the switch, a plate, a strange warhead), people (the same: hole, hatch, a person's steps, the view, a cargo bay breaks).
@@ -470,6 +471,8 @@ func _go() -> void:
 			await _free()
 		"command":
 			await _command()
+		"roof":
+			await _roof()
 		"grow":
 			await _grow()
 		"fab":
@@ -488,6 +491,10 @@ func _go() -> void:
 			await _beaten()
 		"ash":
 			await _ash(ph)
+		"wakes":
+			await _star_wakes(ph)
+		"warms":
+			await _star_warms(ph)
 		"starturn":
 			await _star_turn()
 		"wreck":
@@ -834,7 +841,85 @@ func _ash(ph: Node) -> void:
 	grit.queue_free()
 
 
-## This system begins to turn to strange matter, then its star has turned: from far off, then under our guns.
+## Our shots on a sleeping star from 450 m, then in its light a Ranger is in sight at 8.6 km and
+## closes in after 10 s, another after 40 s (flags as "wakes").
+func _star_warms(ph: Node) -> void:
+	var sys: Dictionary = arena.galaxy.data.systems.filter(func(x: Dictionary) -> bool: return x.has("wake"))[0]
+	var w: Dictionary = sys.wake[0]
+	var star: Vector3 = sys.offset + w.at
+	var side: Vector3 = (sys.offset - star).normalized()
+	_s.set_meta("bots_gone", true)
+	for off: float in [450.0]:
+		_at = star + side * off
+		arena.galaxy.place(_s, int(sys.id), _at)
+		_s.look_at(star, Vector3.UP)
+		w["hurt"] = 0.0
+		await _wait(4.0)
+		_say("our guns on the star, %d m off" % int(off))
+		for k in 12:   # below what wakes it
+			WakeStar.hit(ph, int(sys.id), 0, WakeStar.NEED / 13.0)
+			arena._impact.rpc(star + side * WakeStar.R, arena.IMPACT_ROCK, _s.ship_id, _s.team, "helm", 0, -1, 10.0, false, "laser")
+			await _wait(0.5)
+		_say("%d %% warm" % int(100.0 * float(w.hurt) / WakeStar.NEED))
+	w["t0"] = ph.clock() - 20.0
+	w["told"] = w.t0
+	for late: float in [10.0, 40.0]:
+		_at = star + side * 5000.0
+		arena.galaxy.place(_s, int(sys.id), _at)
+		await _wait(3.0)
+		_say("a Ranger 8.6 km off in our light, near after %d s" % int(late))
+		var foe: Node = arena.ships[arena.spawn_ship_at(1 - int(_s.team), "Ranger", DesignLib.get_design("Ranger"), _at + side.cross(Vector3.UP).normalized() * 8600.0, 0.0, int(sys.id))]
+		foe.set_meta("bots_gone", true)
+		foe.set_meta("tutorial_safe", true)
+		var way := side.cross(Vector3.UP).normalized()
+		var end: float = arena._time + late + 6.0
+		var said := false
+		while arena._time < end:
+			var near: bool = arena._time > end - 6.0
+			if near and not said:
+				said = true
+				_say("it is 1.7 km off and comes")
+			foe.global_position = _at + way * (1700.0 if near else 8600.0)
+			foe.velocity = way * -40.0
+			await get_tree().physics_frame
+		foe.global_position = _at + way * 90000.0
+		foe.alive = false
+		await _wait(1.0 if late > 30.0 else 34.0)   # forgotten between the two
+
+
+## A sleeping star wakes, near it, then far off (--seed=1 --systems=3 --system-types=common,nebula,common).
+func _star_wakes(ph: Node) -> void:
+	var sys: Dictionary = arena.galaxy.data.systems.filter(func(x: Dictionary) -> bool: return x.has("wake"))[0]
+	for row: Array in [["2 km off", 0, 2000.0, false], ["2 km off, our guns firing", 1, 2000.0, true], ["12 km off, no count here", 2, 12000.0, false]]:
+		var w: Dictionary = sys.wake[row[1]]
+		var star: Vector3 = sys.offset + w.at
+		var side: Vector3 = (sys.offset - star).normalized()
+		arena.galaxy.place(_s, int(sys.id), star + side * float(row[2]))
+		_at = star + side * float(row[2])
+		_s.look_at(star, Vector3.UP)
+		await _wait(5.0)
+		_say("a star %s sleeps" % row[0])
+		await _wait(2.0)
+		ph.wake_rpc.rpc(int(sys.id), row[1], ph.clock() + WakeStar.COUNT)
+		_say("its count begins")
+		for k in int(WakeStar.COUNT) + 12:
+			if row[3]:
+				for i in _s.types.size():
+					if Defs.MODULES[_s.types[i]].has("weapon"):
+						Sfx.weapon(_s.types[i], _s.to_global(_s.cell_pos(i)))
+			await _wait(1.0)
+			if k == int(WakeStar.COUNT) - 1:
+				_say("the flare")
+			elif k == int(WakeStar.COUNT) + 8:
+				_say("awake")
+	_at = sys.offset + sys.wake[0].at + Vector3(0, 0, 700)
+	arena.galaxy.place(_s, int(sys.id), _at)
+	_say("700 m beside the first one, awake")
+	await _wait(1.0)
+	print("NEWS bed %s, heat %.2f, %d m" % [SpaceSound._inst._level, WakeStar.heat(sys.wake[0], ph.clock()), int(_s.global_position.distance_to(sys.offset + sys.wake[0].at))])
+	await _wait(6.0)
+
+
 ## The Outpost's command deck falls: on foot far from it, then at a gun, then at one with a fight outside.
 func _command() -> void:
 	var own: Node = arena.match_rules.home_base(int(_s.team))
@@ -861,6 +946,43 @@ func _command() -> void:
 		_say("what stands on the screen: %s" % [HelmLines.lines(arena, own, false).map(func(l): return l[0])])
 
 
+## You at an Outpost's roof guns: the last hard shells, weak bolts, the guns rest, a shell is back.
+func _roof() -> void:
+	var own: Node = arena.match_rules.home_base(int(_s.team))
+	var guns: Array = range(own.types.size()).filter(func(i): return BattleStations.is_roof(own, i))
+	var seat: String = own.seat_of[guns[0]]
+	var foe: Node = arena.ships[arena.spawn_ship_at(1 - int(own.team), "Vanguard", DesignLib.get_design("Vanguard"), own.global_position + own.global_basis * Vector3(0, 260, 500), 0.0, int(own.system))]
+	foe.set_meta("tutorial_safe", true)
+	foe.set_meta("bots_gone", true)
+	arena._put_in_seat(1, own.ship_id, seat)
+	arena._sync_crew.rpc(arena.crew)
+	arena.lock_target(own.ship_id, foe.ship_id)
+	await _wait(5.0)
+	BattleStations.on(own, arena)
+	own.get_meta("battle").shells = {}
+	for i in guns:
+		own.get_meta("battle").shells[i] = 2.0
+	var ctl: Node = arena.get_node("Controller")
+	_say("at %s, %d hard shells left, a Vanguard at 560 m; I fire" % [seat, BattleStations.shells_left(own)])
+	ctl._autofire[seat] = true
+	var said := ""
+	for k in 300:
+		await _wait(0.1)
+		var now := "%d hard shells, the seat reads '%s'" % [BattleStations.shells_left(own), BattleStations.shell_words(own, guns)]
+		if now != said:
+			said = now
+			_say(now)
+	ctl._autofire[seat] = false
+	_say("the Vanguard is gone, the guns rest")
+	foe.global_position += Vector3(0, 40000, 0)
+	for k in 700:
+		await _wait(0.1)
+		var now := "%d hard shells, the seat reads '%s'" % [BattleStations.shells_left(own), BattleStations.shell_words(own, guns)]
+		if now != said:
+			said = now
+			_say(now)
+		if BattleStations.shells_left(own) >= 6:
+			break
 ## A tractor takes us and lets go; it slips; ours takes them and lets go; a press at nothing.
 ## Many hits at once: one ceiling for their thuds, and what says that the ship breaks stays above.
 func _piled() -> void:
@@ -1000,6 +1122,8 @@ func _grow() -> void:
 		_say("5 s later; press heard %s" % is_instance_valid(DockSound._yards.get(base.ship_id, {}).get("p")))
 
 
+## This system begins to turn to strange matter, then its star has turned: from far off, then under our guns.
+## This system begins to turn to strange matter, then its star has turned: from far off, then under our guns.
 func _star_turn() -> void:
 	var ph: Node = arena.galaxy.phenomena
 	var sys := int(_s.system)

@@ -159,6 +159,8 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 			# on its bridge (vision 23 Dec).
 			ship.target_module = _staff_part(ship, target) if ship.design.get("base", false) \
 				else (_open_part(ship, target, TILES) if looks_again(target) else _pick_tile(target))
+		if BattleStations.no_part(ship, target):
+			ship.target_module = -1   # nobody marks a part of a small ship there, the staff neither
 		if staffed:
 			ship.set_meta("staff_call", ship.target_module)
 	var to: Vector3 = target.global_position - ship.global_position
