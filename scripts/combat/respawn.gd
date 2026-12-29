@@ -280,7 +280,7 @@ static func died(arena: Node, peer: int) -> void:
 
 
 static func step(arena: Node, delta: float) -> void:
-	var changed := false
+	var changed := _step_change(arena, delta)
 	var lines := {}   # ship id -> peers headed into its line
 	for peer in arena.crew.keys():
 		var c: Dictionary = arena.crew[peer]
@@ -383,7 +383,7 @@ static func _step_lines(arena: Node, lines: Dictionary, delta: float) -> bool:
 
 
 static func _clear(c: Dictionary) -> void:
-	for k in ["rs", "pick", "cool", "gave_up"]:
+	for k in ["rs", "pick", "cool", "gave_up", "hold"]:
 		c.erase(k)
 
 
@@ -447,6 +447,126 @@ static func _people(arena: Node, s: Node) -> Array:
 	return out
 
 
+# --- Changing ships (specs/change-ship-plan.md, vision 28 Dec) ----------------
+## Not out of a fight, not into one, and CHANGE_COOL s between two changes; the
+## end of a fight starts them too. Every seat of the ship you are aboard, your
+## Outpost, hatches and pods stay free: those are ways you walk. So do lessons and
+## the Test lab.
+## In crew[peer] while alive: "hold" (s until the next change), "fights" (ships
+## of your team in a fight; OUTSIDE = you yourself, where no ship of yours holds you).
+
+const CHANGE_COOL := 10.0
+const OUTSIDE := -1
+const LOOK := 0.5   # s between two looks at who fights
+
+
+## Whether this living player is in a fight, wherever they are.
+static func you_fight(arena: Node, peer: int) -> bool:
+	var c: Dictionary = arena.crew[peer]
+	if arena.evas.has(peer):
+		var e: Dictionary = arena.evas[peer]
+		for id in arena.ships:
+			var o = arena.ships[id]
+			if o.alive and o.team != c.team and ShipSystems.fight_foe_team(c.team, o) and not Cloak.hides(o, c.team) \
+					and arena.galaxy_system_of(o) == int(e.get("sys", -1)) and o.global_position.distance_to(e.pos) < Defs.FIGHT_RANGE:
+				return true
+		return false
+	var s := aboard(arena, peer)
+	return c.has("pod") or s != null and s.alive and (s.team != c.team or fighting(arena, s))
+
+
+## The ship you sit in or walk in, null = none.
+static func aboard(arena: Node, peer: int) -> Node:
+	var c: Dictionary = arena.crew[peer]
+	var s = arena.ships.get(int(c.get("ship", 0)))
+	return s if s != null else arena.ships.get(int(c.get("walk", 0)))
+
+
+## How ship s stands for a living player who wants to change to it: {st, eta}.
+##  "you_fight", "it_fights", "cool" (eta s to go), "ready". Every peer may ask:
+##  the host's look at the fights is what all of them go by.
+static func change(arena: Node, peer: int, s: Node) -> Dictionary:
+	var c: Dictionary = arena.crew.get(peer, {})
+	var from: Node = null if c.is_empty() else aboard(arena, peer)
+	if arena.tutorial or Net.settings.has("lab_seat") or c.is_empty() or s == from or is_base(s):
+		return {"st": "ready", "eta": 0.0}
+	var fights: Array = c.get("fights", [])
+	var home: bool = from != null and is_base(from) and from.team == c.team
+	if not home:
+		if OUTSIDE in fights or from != null and from.ship_id in fights:
+			return {"st": "you_fight", "eta": 0.0}
+	# From your own Outpost you walk over the dock into a ship that lies there:
+	# whoever defends the base must be able to put to sea. Never into a ship with
+	# a boarder aboard (vision 29 Dec).
+	if s.ship_id in fights and (boarded(arena, s) or not (home and at_dock(arena, s, from))):
+		return {"st": "it_fights", "eta": 0.0}
+	# A joined computer counts by its own clock, but only the host says "ready":
+	# a host under load is the slower of the two.
+	var hold := float(c.get("hold", 0.0))
+	var eta := maxf(0.1, hold - arena.crew_age()) if hold > 0.0 else 0.0
+	return {"st": "cool" if eta > 0.0 else "ready", "eta": eta}
+
+
+static func at_dock(arena: Node, s: Node, base: Node) -> bool:
+	return arena.economy != null and arena.economy.docked_base(s) == base
+
+
+## The words of an answer, "" = ready.
+static func change_word(o: Dictionary) -> String:
+	match o.st:
+		"you_fight": return "YOU ARE IN A FIGHT"
+		"it_fights": return "IT IS IN A FIGHT"
+		"cool": return "IN %d s" % _secs(o.eta)
+	return ""
+
+
+## The same as a sentence, for whoever asked and was refused.
+static func change_line(o: Dictionary, s: Node) -> String:
+	match o.st:
+		"you_fight": return "NOT NOW: you are in a fight"
+		"it_fights": return "NOT NOW: %s is in a fight" % s.display_name()
+		"cool": return "Next change of ship in %d s" % _secs(o.eta)
+	return ""
+
+
+## Host: they changed to another ship now.
+static func changed_ship(arena: Node, peer: int) -> void:
+	arena.crew[peer]["hold"] = CHANGE_COOL
+
+
+## Host: who fights, twice a second, and the seconds until the next change.
+static func _step_change(arena: Node, delta: float) -> bool:
+	arena._change_t += delta
+	if arena._change_t < LOOK:
+		return false
+	var past: float = arena._change_t
+	arena._change_t = 0.0
+	return look(arena, past)
+
+
+static func look(arena: Node, past := 0.0) -> bool:
+	var changed := false
+	var teams := {}   # team -> its ships in a fight
+	for peer in arena.crew:
+		var c: Dictionary = arena.crew[peer]
+		if c.has("bot") or float(c.get("dead", 0.0)) > 0.0:
+			continue
+		if not teams.has(c.team):
+			teams[c.team] = arena._sorted_ship_ids().filter(func(id): return arena.ships[id].alive and arena.ships[id].team == c.team and fighting(arena, arena.ships[id]))
+		var f: Array = teams[c.team].duplicate()
+		var s := aboard(arena, peer)
+		if (s == null or s.team != c.team or arena.evas.has(peer)) and you_fight(arena, peer):
+			f.push_front(OUTSIDE)
+		if f != c.get("fights", []):
+			c["fights"] = f
+			changed = true
+		var in_it: bool = OUTSIDE in f or s != null and not is_base(s) and s.ship_id in f
+		var hold := float(c.get("hold", 0.0))
+		c["hold"] = CHANGE_COOL if in_it else maxf(0.0, hold - past)
+		changed = changed or hold > 0.0 and c.hold <= 0.0
+	return changed
+
+
 ## "" when you may leave your body and wake elsewhere, else why not. Only out
 ## of a fight: in one it would be a free way off a losing ship.
 static func leave_block(arena: Node, peer: int) -> String:
@@ -457,20 +577,11 @@ static func leave_block(arena: Node, peer: int) -> String:
 		return "not in a lesson"
 	if c.has("pod"):
 		return "not in a boarding pod"
-	if arena.evas.has(peer):
-		var e: Dictionary = arena.evas[peer]
-		for id in arena.ships:
-			var o = arena.ships[id]
-			if o.alive and o.team != c.team and ShipSystems.fight_foe_team(c.team, o) and not Cloak.hides(o, c.team) \
-					and arena.galaxy_system_of(o) == int(e.get("sys", -1)) and o.global_position.distance_to(e.pos) < Defs.FIGHT_RANGE:
-				return "not during a fight"
-		return ""
-	var s = arena.ships.get(int(c.get("ship", 0)))
-	if s == null:
-		s = arena.ships.get(int(c.get("walk", 0)))
-	if s == null or not s.alive:
-		return "you are not aboard anything"
-	return "not during a fight" if s.team != c.team or fighting(arena, s) else ""
+	if not arena.evas.has(peer):
+		var s := aboard(arena, peer)
+		if s == null or not s.alive:
+			return "you are not aboard anything"
+	return "not during a fight" if you_fight(arena, peer) else ""
 
 
 ## What a ship's station shows (art, ship bar), the same on every peer:

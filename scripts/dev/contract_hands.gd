@@ -161,6 +161,8 @@ func _fly(to: int, where: Callable, within: float) -> bool:
 		var way: Vector3 = g.way_round(ship(), goal)
 		way = g.safe_detour(ship().global_position, way, 400.0, here)
 		way = arena.match_rules.round_base(ship(), way)
+		if next < 0 and d < 1500.0:
+			way = goal   # the last stretch by eye: led round a rock beside the Exchange it circled for ten minutes
 		steer_to(way)
 		# Straight ahead and far out nothing needs a quick hand: a slow machine may
 		# catch up. Turning, the hand has to see what it does.
@@ -169,7 +171,7 @@ func _fly(to: int, where: Callable, within: float) -> bool:
 		var left: float = ship().global_position.distance_to(way) - (reach if way == goal else 0.0)
 		# Past the goal a person turns first and speeds up again when the nose is on it;
 		# this hand kept Shift down in the turn and circled an Exchange for 12 minutes.
-		_shift(left > maxf(300.0, ship().velocity.length() * 1.6) and _off < (1.2 if d > 15000.0 else 0.2))   # far out it turns in cruise, as people do
+		_shift((next >= 0 or d > 1500.0) and left > maxf(300.0, ship().velocity.length() * 1.6) and _off < (1.2 if d > 15000.0 else 0.2))   # far out it turns in cruise, as people do
 		var on: bool = _off < 0.5 or d > 8000.0
 		if on != _ahead:
 			_ahead = on

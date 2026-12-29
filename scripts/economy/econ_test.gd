@@ -1514,6 +1514,7 @@ func _roof_checks() -> void:
 	calm.say("ALONE ABOARD: you fly. GUN 1 needs a second person", TopPlates.OWN, 10.0, false)
 	var over: bool = calm.say(want, TopPlates.rank_of(want), 11.0, false)
 	var fight := TopPlates.new()
+	fight.say("GUN 1 BROKEN", TopPlates.LOSS, 9.5, true)
 	fight.say(want, TopPlates.rank_of(want), 10.0, true)
 	fight.step(45.0, true)
 	fight.step(46.0, false)
