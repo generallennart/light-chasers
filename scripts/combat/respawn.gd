@@ -456,10 +456,12 @@ static func _people(arena: Node, s: Node) -> Array:
 ## In a fight one way stays open (vision, 29 Dec): from a ship at your Outpost's
 ## dock into another at the same dock, on foot through the Outpost, CHANGE_COOL s
 ## in which you sit in neither ("over": [ship, seat]); never with a boarder aboard
-## one of them. The ship you leave stands there and can be shot.
+## one of them. The ship you leave stands there and can be shot. Walk away, take a
+## station or step out, and it is called off.
 
 const CHANGE_COOL := 10.0
 const OUTSIDE := -1
+const WALK_OFF := 3.0   # m on foot that call off the way to the other ship
 const LOOK := 0.5   # s between two looks at who fights
 
 
@@ -566,6 +568,8 @@ static func _step_over(arena: Node) -> bool:
 			no = "NOT NOW: %s has left the dock" % s.display_name()
 		elif boarded(arena, s):
 			no = change_line({"st": "boarder_there"}, s)
+		elif _walked_off(arena, peer, c):
+			no = "CALLED OFF: you stay in the Outpost"
 		elif float(c.get("hold", 0.0)) > 0.0:
 			continue
 		var seat: String = c.over[1]
@@ -579,6 +583,17 @@ static func _step_over(arena: Node) -> bool:
 			seat = "crew" if free.is_empty() else str(free[0])
 		arena.take_place(peer, s, seat)
 	return changed
+
+
+## Whoever walks somewhere else stays (vision, 29 Dec). The first second does not
+## count: their computer may still tell of the ship they left.
+static func _walked_off(arena: Node, peer: int, c: Dictionary) -> bool:
+	var at: Array = arena.avatar_pos.get(peer, [])
+	if at.is_empty() or int(at[0]) != int(c.walk) or float(c.get("hold", 0.0)) > CHANGE_COOL - 1.0:
+		return false
+	if c.over.size() < 3:
+		c.over.append(at[1])
+	return (at[1] as Vector3).distance_to(c.over[2]) > WALK_OFF
 
 
 ## The words of an answer, "" = ready.

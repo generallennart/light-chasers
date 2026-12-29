@@ -8327,6 +8327,10 @@ func _change_over(page: Control, yard: Node, id: int) -> String:
 	await _snap("change_over_page")
 	if out == "" and not str(page.fly_said.get(id, "")).ends_with("10 s ON FOOT"):
 		out = "at the dock in a fight the page says '%s'" % page.fly_said.get(id, "")
+	if out == "" and page._no_words(page._no_sid) == page._no_line:
+		out = "the boarder is gone, and the page still says '%s'" % page._no_line
+	if out == "" and (not id in page._dock_ids or not page._hits.any(func(h: Array) -> bool: return h[0].position.y < 140.0 and h[1] is Callable and h[1].get_method() == &"_fly" and id in h[1].get_bound_arguments())):
+		out = "in a fight the ship at your dock does not stand on top of the page"
 	page._fly(id, "helm")
 	await _wait(1.5)
 	await _snap("change_over_on_foot")

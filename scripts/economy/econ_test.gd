@@ -1022,6 +1022,16 @@ func _over_checks(base: Node) -> void:
 		arena._put_in_seat(1, base.ship_id, gun[0])
 		wait.call(10.0)
 		_check(int(arena.crew[1].ship) == base.ship_id, "at a gun of the Outpost they stay there")
+	# So has whoever walks somewhere else; a step on the spot does not count.
+	for far: float in [1.0, 5.0]:
+		sit.call()
+		fight.call(true)
+		ask.call()
+		wait.call(3.0)
+		if arena.avatar_pos.has(1):
+			arena.avatar_pos[1][1] += Vector3(far, 0, 0)
+		wait.call(8.0)
+		_check((int(arena.crew[1].ship) == two[1].ship_id) == (far < 3.0) and not arena.crew[1].has("over"), "%d m on foot while on the way: %s" % [far, "they still change" if far < 3.0 else "called off, they stay"])
 	# Away from the dock nothing changes.
 	for k in 2:
 		sit.call()
