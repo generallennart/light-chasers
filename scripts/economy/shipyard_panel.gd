@@ -890,7 +890,7 @@ func _draw_detail(r: Rect2, team: int) -> void:
 	var many := CrewNeed.too_many(st.crew, CrewNeed.people(econ().arena, team))
 	_t(r.position + Vector2(12, 26), selected, TEXT, 20)
 	_t(r.position + Vector2(12, 46), str(f["class"]) + ("" if st.crew.n == 0 or many != "" else " · " + CrewNeed.head(st.crew)), ACCENT, 13)
-	silhouette(self, Rect2(r.position + Vector2(75, 52), Vector2(120, 80)), d, f.top, team)
+	silhouette(self, Rect2(r.position + Vector2(75, 52), Vector2(120, 74)), d, f.top, team)
 	var y := r.position.y + 138
 	var lines := [
 		"Value %s  ·  prints in %d s" % [Items.num(q.value), int(q.time)],

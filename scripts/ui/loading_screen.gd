@@ -17,12 +17,13 @@ const TIPS := [
 	"{use} opens doors, picks things up and puts them back.",
 	"{man} sits you down at a station or gets you up again.",
 	"Hold {cruise} to cruise: fast travel inside a system.",
-	"{jump} jumps through a gate to another system.",
+	"Near a gate, tap {jump} to jump to the next system.",
 	"Esc opens the menu: settings, sound and keys are there.",
 	"Cruise does not protect you: suns and their flares kill.",
-	"Lost parts can be rebuilt once the fight has been calm for a while.",
-	"Every ship you lose costs its build price, never your progress.",
-	"On a spacewalk, hold {fix} at your hull: plates mend three times as fast from outside.",
+	"A lost part: hold {fix} there once the fight is over. It costs materials.",
+	"A lost ship is a setback, not the end: your team prints another at its Outpost.",
+	"F1 shows the keys for where you are right now.",
+	"Docked at your Outpost, Y opens the yard.",
 ]
 const TIP_SECS := 9.0       # time to read one twice
 ## Our own views of the game behind the words: plain pictures, there from the first frame.
