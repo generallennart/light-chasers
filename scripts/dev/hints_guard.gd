@@ -4285,6 +4285,15 @@ func _rock_word() -> String:
 	await _wait(0.5)
 	var said: String = econ.view.hud.rock_said
 	await _snap("rock_word")
+	# Pure metal between the homes: the same rock by its other name.
+	econ.rock_info[k]["pure"] = true
+	await _wait(0.4)
+	var want_pure := "PURE %s · comes aboard refined: four times as much fits" % str(EconDefs.ore_info(econ.rock_info[k].material).name).to_upper()
+	if out == "" and econ.view.hud.rock_said != ("RARE" if Items.is_rare(econ.rock_info[k].material) else want_pure):
+		out = "pointed at a pure rock it says '%s'" % econ.view.hud.rock_said
+	await _snap("rock_word_pure")
+	econ.rock_info[k].erase("pure")
+	await _wait(0.4)
 	print("[hints] rock under the pointer at %s: '%s'" % [p, said])
 	var plate: Rect2 = econ.view.hud.rock_word_box
 	for o: Array in arena.match_rules._hud.ore_said.values():
