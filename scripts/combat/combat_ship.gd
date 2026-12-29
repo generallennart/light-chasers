@@ -2406,7 +2406,7 @@ func _pilot(helm: Dictionary, delta: float, accel: float, thrusters: float, mass
 				along[k] = along[k] + move[k] * most * delta if absf(move[k]) > 0.05 else along[k] if boosting else 0.0
 			goal = want * along
 		_thrust_toward(goal, delta, accel)
-		velocity = velocity.move_toward(Vector3.ZERO, Defs.DAMPING * delta * velocity.length())
+		velocity = _free_drag(want, Vector3.ZERO if cruise else move, Defs.PILOT_SPEED_FRAC * accel / Defs.DAMPING, delta)
 	# Attitude: turn toward the wanted pose as fast as the ship can and stop
 	# on it without overshoot.
 	var q_err := (want.get_rotation_quaternion() * global_basis.get_rotation_quaternion().inverse()).normalized()
@@ -2423,6 +2423,20 @@ func _pilot(helm: Dictionary, delta: float, accel: float, thrusters: float, mass
 	# ang_velocity is (about +X, about +Y, about -Z), see rotate_object_local below.
 	ang_velocity = ang_velocity.move_toward(Vector3(wl.x, wl.y, -wl.z), lim.y * delta)
 	return true
+
+
+## Free flight slows a ship down by itself, but not along a key held sideways, up, down or
+## astern: there a weak thruster pushes on until the ship is as fast as ahead, as it is with
+## the lock (one key, one speed; before, a frigate's A and D gave a quarter of that).
+func _free_drag(pose: Basis, move: Vector3, top: float, delta: float) -> Vector3:
+	var keep := 1.0 - minf(Defs.DAMPING * delta, 1.0)
+	var v := pose.inverse() * velocity
+	if move.x == 0.0 and move.y == 0.0 and move.z <= 0.0 or v.length() > top:
+		return velocity * keep
+	for k in 3:
+		if not (absf(move[k]) > 0.05 and v[k] * move[k] > 0.0 and absf(v[k]) < top * absf(move[k])) or k == 2 and move.z < 0.0:
+			v[k] *= keep
+	return pose * v
 
 
 ## What the ship's size adds to the scatter of its pilot's guns, in radians.

@@ -15,7 +15,10 @@ func _ready() -> void:
 	Net.settings.bots = Net.BOTS_DUMMIES   # crews count for control, nobody fires
 	await _frames(3)
 	if "--lock-free" in OS.get_cmdline_user_args():
-		await _lock_free()
+		if "--stops" in OS.get_cmdline_user_args():
+			await _lock_free_stops()
+		else:
+			await _lock_free()
 		get_tree().quit()
 		return
 	if "--own-way" in OS.get_cmdline_user_args():   # that part alone
@@ -3313,3 +3316,60 @@ func _lock_free() -> void:
 							break
 					row.append("%.1f/%.1f" % [top, t90])
 		print("[lock free] %s | %s" % [n, " | ".join(row)])
+
+
+## --lock-free --stops: how far a ship runs on in free flight: every key let go, S against W, and
+## a pilot with 0.3 s of reaction who comes to rest 150 m to the side, to the right and astern.
+func _lock_free_stops() -> void:
+	const DT := 0.05
+	for n in ["Mosquito", "Dart", "Gleaner", "Ranger", "Vanguard", "Citadel"]:
+		var two := await _pair(n, "Ranger", 5000.0)
+		var s: Node = two[0]
+		_occupy(s, "helm")
+		s.manned_seats = PackedStringArray(["helm"])
+		s.helm_manned = true
+		s.target_id = 0
+		var fly := func(move: Vector3) -> void:
+			s.inputs["helm"] = {"pilot": 1, "lock": false, "heading": Vector3.FORWARD, "move": move, "boost": false}
+			Supply.charge(s, 1.0)
+			s.assign_control()
+			s.simulate(DT, arena)
+		var row := []
+		for dir: Vector3 in [Vector3.FORWARD, Vector3.RIGHT, Vector3.BACK]:
+			s.velocity = Vector3.ZERO
+			for k in 300:
+				fly.call(dir)
+			var v0: float = s.velocity.length()
+			var at: Vector3 = s.global_position
+			var t := 0.0
+			while s.velocity.length() > 0.5 and t < 60.0:
+				fly.call(Vector3.ZERO)
+				t += DT
+			row.append("%s %.1f m/s, let go: rest after %.1f s, %.0f m" % [{Vector3.FORWARD: "W", Vector3.RIGHT: "D", Vector3.BACK: "S"}[dir], v0, t, at.distance_to(s.global_position)])
+			s.velocity = dir * v0
+			at = s.global_position
+			t = 0.0
+			while s.velocity.dot(dir) > 0.0 and t < 60.0:
+				fly.call(-dir)
+				t += DT
+			row.append("other key: %.1f s, %.0f m" % [t, at.distance_to(s.global_position)])
+		for dir: Vector3 in [Vector3.RIGHT, Vector3.BACK]:
+			s.velocity = Vector3.ZERO
+			var from: Vector3 = s.global_position
+			var past := 0.0
+			var t := 0.0
+			var say := Vector3.ZERO
+			var late := []
+			while t < 180.0:
+				var left: float = 150.0 - (s.global_position - from).dot(dir)
+				var v: float = s.velocity.dot(dir)
+				past = maxf(past, -left)
+				if absf(left) < 5.0 and absf(v) < 0.5:
+					break
+				# as people do: let go in time, the other key when it would still run past
+				late.append(dir if left > v * 2.9 + 4.0 else -dir if left < v * 1.2 or left < -4.0 else Vector3.ZERO)
+				say = late.pop_front() if late.size() > 6 else Vector3.ZERO
+				fly.call(say)
+				t += DT
+			row.append("150 m %s: %.0f s, %.0f m past it" % ["to the right" if dir.x > 0.0 else "astern", t, past])
+		print("[stops] %s | %s" % [n, " | ".join(row)])
