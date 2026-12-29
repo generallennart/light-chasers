@@ -3205,7 +3205,7 @@ func run_vault_bench(spec: String) -> void:
 			hover = Vector3(0, sin(deg_to_rad(hv[1])), cos(deg_to_rad(hv[1]))) * hv[0]
 			if hv.size() == 3:   # X:Y:Z, metres in the base's own directions (right, up, behind)
 				hover = Vector3(hv[0], hv[1], hv[2])
-	# --vault-hand: somebody sits at the roof guns. Told of every raid: the guns each
+	# --vault-hand: somebody sits at the roof guns and marks the raiders' guns. Told of every raid: the guns each
 	# raider has a minute after the first shot, and its hull once the roof guns are silent.
 	if "--vault-hand" in OS.get_cmdline_user_args():
 		b0.set_meta("bench_hand", true)
@@ -3232,6 +3232,14 @@ func run_vault_bench(spec: String) -> void:
 			if "--vault-mend" in OS.get_cmdline_user_args():   # somebody aboard each mends, seven tenths of the time
 				for id in ids:
 					_bench_mend(arena.ships.get(id), Defs.REPAIR_RATE * 0.7 / Engine.physics_ticks_per_second)
+			if is_instance_valid(b0) and b0.has_meta("bench_hand"):   # and marks guns, where the game lets anybody
+				var foe = arena.ships.get(b0.target_id)
+				if foe != null and foe.alive and not BattleStations.no_part(b0, foe):
+					var its: Array = range(foe.types.size()).filter(func(k): return foe.hp[k] > 0.0 and Defs.family(foe.types[k]) in ["laser", "cannon", "rocket"])
+					if not its.is_empty() and not b0.target_module in its:
+						b0.target_module = its[0]
+						b0.set_meta("staff_ship", b0.target_id)
+						b0.remove_meta("staff_call")
 			if guard:
 				guard.step(clock - t0, 1.0 / Engine.physics_ticks_per_second)
 			if hover.length() > 0.0:   # held like a pilot who found the spot: nose to the vault

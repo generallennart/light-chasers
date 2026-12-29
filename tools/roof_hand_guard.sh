@@ -3,8 +3,9 @@
 # Usage: roof_hand_guard.sh [godot] [seeds]. REPLAY=dir judges old logs.
 #   three Rangers  never without guns inside a minute of their first shot (once a part
 #                  of them could be marked, all three were after 45 s)
-#   one Vanguard   standing off at 690, 800 or 930 m it never silences the roof guns
-#                  unhurt (at 640 m of reach it did, in every version up to v0.22)
+#   one Vanguard   standing off at 690, 800 or 930 m for some four minutes it is hurt (90 to
+#                  94 % measured) and never silences the roof guns unhurt. With 640 m
+#                  of reach, as up to v0.22, it opened the vault from there at 100 %
 # About 5 min on four cores.
 set -u
 GODOT=${1:-godot}
@@ -36,7 +37,10 @@ for f in "$OUT"/*.log; do
 	V_*) said=$(grep '^VAULT BENCH roof guns silent' "$f")
 		echo "$tag | ${said:-the roof guns were never silenced}"
 		hull=$(echo "$said" | sed -nE 's/.*hull: ([0-9.]+).*/\1/p')
-		[ -z "$hull" ] || awk "BEGIN { exit !($hull < 99.0) }" || bad "$tag: the frigate silenced the roof guns unhurt ($hull %)" ;;
+		[ -z "$hull" ] || awk "BEGIN { exit !($hull < 99.0) }" || bad "$tag: the frigate silenced the roof guns unhurt ($hull %)"
+		end=$(sed -nE 's/^VAULT BENCH V.*avg hull ([0-9]+)%.*/\1/p' "$f")
+		echo "$tag | hull at the end ${end:-?} %"
+		[ "${end:-100}" -le 97 ] || bad "$tag: a frigate stands there and nothing hurts it" ;;
 	esac
 done
 [ $fail = 0 ] && echo "ROOF HAND GUARD PASS" || { echo "ROOF HAND GUARD FAIL (logs in $OUT)"; exit 1; }
