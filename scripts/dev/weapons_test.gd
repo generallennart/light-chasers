@@ -1130,6 +1130,19 @@ func _boost_checks() -> void:
 	b.cruise = true
 	_check(ShipSystems.boost_blocked(b, arena) != "", "no boost while cruising")
 	b.cruise = false
+	var charging := []   # an emergency jump lets the engines boost, a gate jump does not (vision, 29 Dec)
+	for kind in [2, 1]:
+		b.inputs["helm"] = {"boost": true, "move": Vector3(0, 0, -1)}
+		for f in 3:
+			b.jump_charge = 0.3
+			b.jump_kind = kind
+			b._step_boost(b.inputs["helm"], 1.0 / 60.0, arena)
+		charging.append(b.boosting)
+	b.jump_charge = 0.0
+	b.jump_kind = 0
+	b.inputs["helm"] = {}
+	await _frames(2)
+	_check(charging == [true, false] and not b.boosting, "a charging emergency jump leaves the boost, a gate jump takes it (%s)" % [charging])
 	# Cruise can't start in a fight; a running cruise keeps going while held.
 	b.set_meta("last_fire", Defs.game_time())
 	b.inputs["helm"] = {"cruise": true}

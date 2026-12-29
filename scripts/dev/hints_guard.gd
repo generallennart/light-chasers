@@ -95,7 +95,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _tips_wait, _goal_fight, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _base_sees, _dead_base, _no_command, _roof_small, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _near_far, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _no_cockpit, _seat_pays, _every_page, _hit_marks, _blocked, _line_gap, _tractor_jump, _empty_seats, _news_bright, _gate_named, _names_wait, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _end_orders, _deep_scan, _seat_gone, _dead_waits, _shot_off, _fires_at_us, _fires_at_helm, _who_holds, _gas_flash, _unheard, _let_go, _deck_falls, _yard_lifts, _shell_back, _not_yours, _core_and_seat, _door_drone, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dock_words, _mast, _own_marks, _friend_before, _mate_lost, _called_away, _told_grey, _arc_words, _news_still, _dense_tile, _deck_names, _deck_way, _finds, _vault_shuts, _greets, _jump_words, _dies]:
+	for part: Callable in [_goal, _tips_wait, _drive_ring, _goal_fight, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _base_sees, _dead_base, _no_command, _roof_small, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _near_far, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _no_cockpit, _seat_pays, _every_page, _hit_marks, _blocked, _line_gap, _tractor_jump, _empty_seats, _news_bright, _gate_named, _names_wait, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _end_orders, _deep_scan, _seat_gone, _dead_waits, _shot_off, _fires_at_us, _fires_at_helm, _who_holds, _gas_flash, _unheard, _let_go, _deck_falls, _yard_lifts, _shell_back, _not_yours, _core_and_seat, _door_drone, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dock_words, _mast, _own_marks, _friend_before, _mate_lost, _called_away, _told_grey, _arc_words, _news_still, _dense_tile, _deck_names, _deck_way, _finds, _vault_shuts, _greets, _jump_words, _dies]:
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -1853,8 +1853,8 @@ func _hook_words() -> String:
 	return ""
 
 
-func _foe(design: String, at: Vector3) -> Node:
-	var id: int = arena.spawn_ship_at(1 - int(_me.team), design, DesignLib.get_design(design), at, 0.0, int(_me.system))
+func _foe(design: String, at: Vector3, plan := DesignLib.get_design(design)) -> Node:
+	var id: int = arena.spawn_ship_at(1 - int(_me.team), design, plan, at, 0.0, int(_me.system))
 	# A stand-in at its helm: without one its systems switch off.
 	arena.crew[900 + id] = {"team": 1 - int(_me.team), "ship": id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0}
 	await _wait(0.5)
@@ -5502,6 +5502,65 @@ func _jump_words() -> String:
 	return out
 
 
+## The ring on a jumping enemy's drive, and the words to hit it, only where a shot from
+## me meets the drive; covered it is the quiet ring and what to do (vision, 29 Dec).
+func _drive_ring() -> String:
+	var rh: Control = _ctl.get_tree().root.find_children("*", "Control", true, false).filter(func(c): return "jump_words" in c).front()
+	var was_target: int = _me.target_id
+	var out := ""
+	var seen := {}
+	for row: Array in [["Ranger", "bow", 0.0, 260.0], ["Ranger", "stern", PI, 260.0], ["Ranger", "side", PI / 2.0, 260.0], ["Vanguard", "bow", 0.0, 320.0], ["Vanguard", "stern", PI, 320.0],
+			["Citadel", "bow", 0.0, 420.0], ["Citadel", "stern", PI, 420.0], ["Citadel", "deep", PI, 420.0], ["Ranger", "far", PI, 1050.0]]:
+		var plan: Dictionary = DesignLib.get_design(row[0])
+		if row[1] == "deep":   # no ship of ours has its drive that deep: one somebody built
+			plan.cells = plan.cells.filter(func(c): return c[0] != "jump_l")
+			for c: Array in plan.cells:
+				if c[1] == -2 and c[2] == 0 and c[3] == 1:
+					c[0] = "jump"
+		var foe: Node = await _foe(row[0], _me.global_position + _me.global_basis * Vector3(0, 30, -row[3]), plan)
+		var began := Defs.game_time()
+		var drives := range(foe.types.size()).filter(func(i): return foe.hp[i] > 0.0 and not foe.ghost[i] and float(Defs.MODULES[foe.types[i]].get("jump", 0)) > 0.0)
+		_hold = func() -> void:
+			foe.jump_charge = 0.2 + (Defs.game_time() - began) / Defs.EMERGENCY_CHARGE
+			foe.jump_note = "EMERGENCY JUMP"
+			foe.global_position = _me.global_position + _me.global_basis * Vector3(0, 30, -row[3])
+			foe.global_basis = _me.global_basis * Basis(Vector3.UP, PI + row[2])   # 0 = nose on
+			_me.target_id = foe.ship_id
+		await _wait(1.5)
+		await _snap("drive_%s_%s" % [str(row[0]).to_lower(), row[1]])
+		var said := str((rh.jump_words.get(foe.ship_id, [""]) as Array)[0])
+		var rings: Array = (rh.jump_rings.get(foe.ship_id, [[]]) as Array)[0] if "jump_rings" in rh else drives.map(func(i): return [i, "shoot"])
+		# What a shot meets, tile by tile, from my ship to the drive.
+		var free := drives.any(func(i):
+			var at: Vector3 = foe.global_transform * foe.cell_pos(i)
+			return foe.raycast_module(_me.global_position, at + (at - _me.global_position).normalized() * 0.4 * foe.CELL) == i)
+		print("[hints] drive ring, %s %s (my guns reach %d m): drives %s free %s, said '%s', rings %s" % [row[0], row[1], DriveMark.reach(_me), drives, free, said, rings])
+		var hit := said.contains("HIT THE JUMP DRIVE")
+		var shoot := rings.any(func(r): return r[1] == "shoot")
+		if out == "" and not drives.is_empty():
+			if not said.begins_with("JUMPING OUT"):
+				out = "%s %s: nothing says that they jump out ('%s')" % [row[0], row[1], said]
+			elif RegEx.create_from_string("^JUMPING OUT  \\d+ s").search(said) == null:
+				out = "%s %s: no seconds left in '%s'" % [row[0], row[1], said]
+			elif row[1] == "far":
+				if hit or not rings.is_empty():
+					out = "a drive no gun reaches is marked: '%s' %s" % [said, rings]
+			elif hit != free or shoot != free:
+				out = "%s %s: a shot %s the drive, the screen says '%s' with %s" % [row[0], row[1], "meets" if free else "does not meet", said, rings]
+			elif not free and (not said.contains("DRIVE DEEP: covered from " if row[1] == "deep" else "DRIVE COVERED: move and it is free") or rings.is_empty()):
+				out = "%s %s: a covered drive is not called so: '%s' with %s" % [row[0], row[1], said, rings]
+		if not drives.is_empty() and row[1] != "far":
+			seen[free] = true
+		_hold = Callable()
+		arena.ships.erase(foe.ship_id)
+		foe.queue_free()
+		await _wait(0.3)
+	_me.target_id = was_target
+	if out == "" and seen.size() < 2:
+		out = "the staging never showed a free and a covered drive (%s)" % [seen]
+	return out
+
+
 ## Who you are is said of the seat you sit in: it goes when you take another, also
 ## while it waits (seen 29 Dec: YOU ARE: PILOT of Corvette Sawfish at a Vanguard's gun).
 func _greets() -> String:
@@ -8924,6 +8983,7 @@ func _tractor_jump() -> String:
 		s.global_basis = Basis.IDENTITY
 		s.velocity = st.v
 		s.jump_charge = st.charge
+		s.boosting = st.get("boost", false)
 		s.jump_kind = 2
 		s.jump_note = st.note
 		s.beam_held = 0.0
@@ -8943,20 +9003,24 @@ func _tractor_jump() -> String:
 	var key := "ship:%d" % s.ship_id
 	# name, what is so, key, words that must stand, small, octagon
 	var cases := [
-		["ahead", {}, "HOLD S", ["BACK AWAY", "in 40 m", "Vanguard's tractor stops your jump"], false, false],
-		["near", {"m": 270.0}, "HOLD S", ["BACK AWAY", "31 m too near the Vanguard's tractor"], false, false],
-		["behind", {"m": 340.0, "dir": Vector3(0, 0, 1)}, "RIGHT CLICK", ["LOCK ON, THEN HOLD S", "in 40 m"], false, false],
+		["ahead", {}, "RIGHT CLICK", ["LOCK ON, THEN HOLD S", "in 40 m", "Vanguard's tractor stops your jump"], false, false],
+		["ahead_locked", {"lock": true}, "HOLD S + SHIFT", ["BACK AWAY", "in 40 m"], false, false],
+		["near", {"m": 270.0}, "HOLD S + SHIFT", ["BACK AWAY", "31 m too near the Vanguard's tractor"], false, false],
+		["behind", {"lock": false, "m": 340.0, "dir": Vector3(0, 0, 1)}, "RIGHT CLICK", ["LOCK ON, THEN HOLD S", "in 40 m"], false, false],
 		["beside", {"dir": Vector3(1, 0, 0)}, "RIGHT CLICK", ["LOCK ON, THEN HOLD S"], false, false],
-		["clear", {"dir": Vector3(0, 0, -1), "v": Vector3(0, 0, 8)}, "", ["good: 40 m clear of its tractor"], true, false],
-		["far", {"m": 900.0, "v": Vector3.ZERO}, "", [], false, false],
-		["beam_broken", {"m": 340.0, "hp": 0.0}, "", [], false, false],
-		["stopped", {"m": 290.0, "hp": 250.0, "charge": 0.0, "note": lost, "hold": key}, "", ["JUMP STOPPED", "a tractor · free in ", "{RIGHT CLICK} lock on"], false, true],
+		["clear", {"dir": Vector3(0, 0, -1), "boost": true, "v": Vector3(0, 0, 8)}, "", ["good: 40 m clear of its tractor"], true, false],
+		["far", {"lock": true, "m": 900.0, "boost": false, "v": Vector3.ZERO}, "HOLD S + SHIFT", ["BACK AWAY", "nose to the Vanguard"], false, false],
+		["beam_broken", {"m": 340.0, "hp": 0.0}, "HOLD S + SHIFT", ["BACK AWAY", "nose to the Vanguard · a drive hit stops the jump"], false, false],
+		["no_beam_behind", {"lock": false, "dir": Vector3(0, 0, 1)}, "RIGHT CLICK", ["LOCK ON, THEN HOLD S"], false, false],
+		["no_beam_going", {"lock": true, "dir": Vector3(0, 0, -1), "boost": true, "v": Vector3(0, 0, 8)}, "", ["keep holding S + SHIFT: a drive hit stops the jump"], true, false],
+		["no_beam_far", {"lock": false, "m": 1500.0, "boost": false, "v": Vector3.ZERO}, "", [], false, false],
+		["stopped", {"m": 290.0, "v": Vector3.ZERO, "hp": 250.0, "charge": 0.0, "note": lost, "hold": key}, "", ["JUMP STOPPED", "a tractor · free in ", "{RIGHT CLICK} lock on"], false, true],
 		["still_held", {"lock": true}, "HOLD S", ["BACK AWAY", "the Vanguard's tractor · free in "], false, false],
-		["let_go", {"hold": "", "lock": false}, "", [], false, false],
+		["let_go", {"hold": ""}, "", [], false, false],
 		["free", {"rest": 29.0}, "HOLD SPACE", ["JUMP NOW", "keep S held · no tractor takes you for 29 s"], false, false],
-		["rest_charging", {"rest": 27.0, "note": "EMERGENCY JUMP to Qutir", "charge": 0.3}, "HOLD S", ["BACK AWAY", "nose to the Vanguard · a drive hit stops the jump"], false, false],
-		["rest_good", {"v": Vector3(0, 0, 8)}, "", ["keep holding S: no tractor takes you before the jump"], true, false],
-		["rest_short", {"rest": 14.0, "note": "", "charge": 0.0, "v": Vector3.ZERO}, "", ["no tractor takes you for 14 s"], true, false],
+		["rest_charging", {"rest": 27.0, "note": "EMERGENCY JUMP to Qutir", "charge": 0.3}, "HOLD S + SHIFT", ["BACK AWAY", "nose to the Vanguard · a drive hit stops the jump"], false, false],
+		["rest_good", {"boost": true, "v": Vector3(0, 0, 8)}, "", ["keep holding S + SHIFT: no tractor takes you now"], true, false],
+		["rest_short", {"rest": 14.0, "note": "", "charge": 0.0, "boost": false, "v": Vector3.ZERO}, "", ["no tractor takes you for 14 s"], true, false],
 		["held_no_jump", {"lock": false, "rest": 0.0, "hold": key}, "RIGHT CLICK", ["LOCK ON, THEN HOLD S", "the Vanguard's tractor · free in "], false, false],
 		["held_locked", {"lock": true}, "HOLD S", ["BACK AWAY", "the Vanguard's tractor · free in "], false, false],
 		["drive", {"hold": "", "note": "", "lock": false}, "", [], false, false],
@@ -9539,7 +9603,13 @@ func _shot_off() -> String:
 		st.way = c[2]
 		st.air = c[3]
 		st.fight = c[4]
-		await _wait(2.0 if st.fight else 14.0)
+		if c[0] == "no_air_no_way":   # it stands big for 3 s only: look while it stands, a slow machine came too late
+			for k in 20:
+				await _wait(0.1)
+				if hud.no_way == true and not hud.air_drawn.is_empty():
+					break
+		else:
+			await _wait(2.0 if st.fight else 14.0)
 		var m: String = WayRound.metres(way)
 		var want: String = c[5] % [Keybinds.label("man").to_upper(), m] if "%s" in c[5] else c[5]
 		var act: String = c[6] % m if "%s" in c[6] else c[6]
@@ -9554,7 +9624,11 @@ func _shot_off() -> String:
 		elif c[0].begins_with("no_air_no_way") and hud.no_way != true:
 			out = "%s: the air's plate does not know that there is no way" % c[0]
 		if out == "" and c[0] == "no_air_no_way":   # then it is one line to the end, off the target
-			await _wait(2.5)
+			await _wait(2.0)
+			for k in 20:   # by the plate itself, not by the clock: the look before may have come early
+				if hud.air_small and "you last" in str(hud.air_drawn):
+					break
+				await _wait(0.1)
 			await _snap("cut_no_air_no_way_line", true)
 			print("[cut] later: air %s, small %s" % [hud.air_drawn, hud.air_small])
 			if not "you last" in str(hud.air_drawn[0]):
