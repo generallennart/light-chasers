@@ -10337,7 +10337,7 @@ func scene_lookout() -> void:
 			_lookout_mate(mt, foes)
 	at.leave = roundi(now_s() - t0)
 	qa("lookout_leave", at)
-	while now_s() - t0 < 900.0 and s.alive and not at.has("core") and foes.any(func(f): return is_instance_valid(f) and f.alive):
+	while now_s() - t0 < 900.0 and is_instance_valid(s) and s.alive and not at.has("core") and foes.any(func(f): return is_instance_valid(f) and f.alive):
 		if me().get("seat", "") != "helm" and not await go_sit("helm"):
 			await wait(1.0)
 			continue
@@ -10368,12 +10368,12 @@ func scene_lookout() -> void:
 				mr._bot_state[near[k].ship_id] = {"goal": "raid", "dest": ship().global_position, "base": ship().ship_id, "sys": home, "at": 1e9}
 		await _close_in(_m_threats(1500.0)[0], 350.0, 60.0)
 		await _m_fight(120.0)
-	if not s.alive:
+	if not is_instance_valid(s) or not s.alive:
 		at.me_lost = roundi(now_s() - t0)
 		qa("lookout_me_lost", {"at_s": at.me_lost, "raiders": foes.filter(func(f): return is_instance_valid(f) and f.alive).size()})
 	while "--qa-mate" in OS.get_cmdline_user_args() and now_s() - t0 < 700.0 and not at.has("core") and foes.any(func(f): return is_instance_valid(f) and f.alive):   # how it ends without me
 		await get_tree().physics_frame
-	qa("lookout_end", {"at": at, "me": s.alive, "hull": snappedf(s.health_fraction(), 0.01), "raiders_left": foes.filter(func(f): return is_instance_valid(f) and f.alive).size(), "outpost": snappedf(hb.health_fraction(), 0.01)})
+	qa("lookout_end", {"at": at, "me": is_instance_valid(s) and s.alive, "hull": snappedf(s.health_fraction(), 0.01) if is_instance_valid(s) else 0.0, "raiders_left": foes.filter(func(f): return is_instance_valid(f) and f.alive).size(), "outpost": snappedf(hb.health_fraction(), 0.01)})
 
 
 ## Nose at a foe, W and SHIFT, no lock: the way a person closes the last kilometre.
@@ -10620,3 +10620,137 @@ func _afired() -> Dictionary:
 
 func _adealt() -> Dictionary:
 	return arena.get("qa_dealt") if arena.get("qa_dealt") != null else {}
+
+
+## --qa-scene=wayto --qa-to=NAME [--qa-straight]: from the gate of that system to
+## the enemy Outpost there, along CLEAR WAY or straight, and what holds the cruise.
+func scene_wayto() -> void:
+	get_window().size = Vector2i(1280, 720)
+	var gx = arena.galaxy
+	var to := -1
+	for i in gx.system_count():
+		if gx.system(i).name == _qa_opt("to", "Niulpe"):
+			to = i
+	var goal: Node = null
+	for id in arena.ships:
+		if MatchRules.is_base(arena.ships[id]) and int(arena.ships[id].system) == to:
+			goal = arena.ships[id]
+	var g: Vector3 = gx.system(to).jumps.values()[0]
+	var s = await scene_ship(_qa_opt("ship", "Ranger"), to, g * 0.99, gx.local_of(goal.global_position))
+	stock_ship(s)
+	var sd: Dictionary = gx.system(to)
+	qa("wayto_sys", {"name": sd.name, "type": sd.type, "radius_km": roundi(GalaxyGen.radius_of(sd) / 1000.0), "features": sd.features.map(func(f): return str(f.keys()).left(120)).slice(0, 12), "clouds": str(sd.get("clouds", sd.get("nebulae", []))).left(600)})
+	var t0 := now_s()
+	var last := -99.0
+	var held := {}
+	var was := ""
+	key(KEY_W, true)
+	while now_s() - t0 < 500.0 and is_instance_valid(s) and s.alive and s.global_position.distance_to(goal.global_position) > 3000.0:
+		cruise_toward(goal.global_position if "--qa-straight" in OS.get_cmdline_user_args() else nav_to(goal.global_position))
+		await get_tree().physics_frame
+		var l: Vector3 = s.global_position - sd.offset
+		var why: String = str(gx.phenomena.shadow_why(s.global_position, to))
+		if gx.belts.crawl_at(to, l) != 1.0:
+			why += " crawl"
+		if gx.belts.in_band(to, l, 1500.0):
+			why += " band"
+		if gx.call("_cloud_at", sd, l):
+			why += " cloud"
+		if s.velocity.length() < 1500.0 and now_s() - t0 > 10.0:
+			held[why] = held.get(why, 0.0) + get_physics_process_delta_time()
+		if now_s() - last > 10.0 or why != was:
+			last = now_s()
+			was = why
+			qa("wayto", {"s": roundi(now_s() - t0), "km": roundi(s.global_position.distance_to(goal.global_position) / 1000.0), "v": roundi(s.velocity.length()), "why": why, "arrow": ClearWay.active, "arrow_km": roundi(ClearWay.point.distance_to(s.global_position) / 1000.0) if ClearWay.active else -1, "kind_of": str(ClearWay.kind), "screen": _screen_words().filter(func(w): return "CLOUD" in w.to_upper() or "WAY" in w or "CRUISE" in w.to_upper() or "SLOW" in w.to_upper())})
+	qa("wayto_end", {"secs": roundi(now_s() - t0), "km_left": roundi(s.global_position.distance_to(goal.global_position) / 1000.0), "slow_s": held, "type": sd.type})
+
+
+## --qa-scene=cloudmap --qa-to=NAME: how much of each way gate to gate and gate to
+## Outpost lies in cloud, straight. No flight.
+func scene_cloudmap() -> void:
+	var gx = arena.galaxy
+	for i in gx.system_count():
+		var sd: Dictionary = gx.system(i)
+		var spots := {}
+		for k in sd.jumps:
+			spots["gate " + str(gx.system(int(k)).name)] = sd.jumps[k]
+		for id in arena.ships:
+			if MatchRules.is_base(arena.ships[id]) and int(arena.ships[id].system) == i:
+				spots["Outpost"] = arena.ships[id].global_position - sd.offset
+		var ks := spots.keys()
+		for a in ks.size():
+			for b in range(a + 1, ks.size()):
+				var n := 0
+				for q in 400:
+					n += int(GalaxyGen.cloud_at(sd, (spots[ks[a]] as Vector3).lerp(spots[ks[b]], (q + 0.5) / 400.0)))
+				var km: float = (spots[ks[a]] as Vector3).distance_to(spots[ks[b]]) / 1000.0
+				qa("cloudmap", {"sys": sd.name, "type": sd.type, "from": ks[a], "to": ks[b], "km": roundi(km), "in_cloud_km": roundi(km * n / 400.0)})
+
+
+## --qa-scene=wrecks [--qa-rounds=12]: enemies in a clump before my nose, the
+## first one locked with a right click; all lose parts, the locked one becomes a
+## wreck and I keep pointing at it, then the others. 29 Dec: does the game freeze?
+func scene_wrecks() -> void:
+	get_window().size = Vector2i(1280, 720)
+	var gx = arena.galaxy
+	var home: int = _base_of(int(me().team)).system
+	var at: Vector3 = gx.system(home).jumps.values()[0] * 0.9
+	var kinds: Array = _qa_opt("foes", "Ranger,Dart,Ranger,Mosquito").split(",")
+	var own := "--qa-own" in OS.get_cmdline_user_args()   # my own ship loses parts too and is the last wreck of the round
+	var s = await scene_ship(_qa_opt("ship", "Ranger"), home, at, at * 0.5)
+	stock_ship(s)
+	var dice := RandomNumberGenerator.new()
+	dice.seed = int(_qa_opt("dice", "1"))
+	var wrecks := 0
+	for r in int(_qa_opt("rounds", "12")):
+		var f: Vector3 = -s.global_basis.z
+		var side: Vector3 = f.cross(Vector3.UP).normalized()
+		var foes := []
+		for k in 4:
+			var team: int = int(me().team) if k == 3 else 1 - int(me().team)   # one of mine beside them
+			var id: int = arena.spawn_design(team, kinds[k], s.global_position + f * 260.0 + side * (k - 1) * 75.0, 0.0, 0, DesignLib.get_design(kinds[k]), home)
+			foes.append(arena.ships[id])
+			foes[-1].set_meta("coast", true)
+		await wait(1.0)
+		var t0 := now_s()
+		while now_s() - t0 < 6.0 and not (ctl().pilot_locked() and target() == foes[0]):
+			steer_to(foes[0].global_position)
+			await get_tree().physics_frame
+			if nose_error_to(foes[0].global_position) < 4.0 and Engine.get_physics_frames() % 40 == 0:
+				await click(MOUSE_BUTTON_RIGHT)
+		var locked: bool = target() == foes[0]
+		var most := 0
+		for q in int(_qa_opt("shell", "30")):   # parts go, on every one of them
+			for o in foes + ([s] if own else []):
+				if is_instance_valid(o) and o.alive:
+					var live: Array = range(o.types.size()).filter(func(i): return o.hp[i] > 0.0 and not Defs.family(o.types[i]) in ["helm", "reactor", "core", "bridge"])
+					if live.size() > 4 and (q < 30 or q % 6 == 0):   # after that slowly, so fires and sparks come and go
+						o.damage_module(live[dice.randi() % live.size()], 400.0, 0.0, arena)
+			await wait(0.25)
+			if is_instance_valid(foes[0]) and foes[0].alive and ship() != null and target() != foes[0]:   # it stays my target through all of it
+				steer_to(foes[0].global_position)
+				if q % 4 == 0 and nose_error_to(foes[0].global_position) < 6.0:
+					await click(MOUSE_BUTTON_RIGHT)
+			if ctl().get("lone") != null:
+				most = maxi(most, ctl().lone.moved.size())
+		for o in ([foes[1], foes[2], foes[3], s, foes[0]] if own else foes):   # the locked one first, my nose stays on it (own: I die while it is still in my window)
+			if not is_instance_valid(o) or not o.alive:
+				continue
+			for i in o.types.size():
+				if Defs.family(o.types[i]) in ["helm", "bridge"]:
+					o.damage_module(i, 9999.0, 0.0, arena)
+			wrecks += int(not o.alive)
+			var t1 := now_s()
+			while now_s() - t1 < (6.0 if o == foes[0] else 2.0):
+				if is_instance_valid(foes[0]) and ship() != null:
+					steer_to(foes[0].global_position)
+				await get_tree().physics_frame
+		var lone = ctl().get("lone")
+		qa("wrecks", {"round": r, "locked": locked, "wrecks": wrecks, "still_locked": ctl().pilot_locked(), "window": str(ctl()._target_view._shown.display_name()) if ctl()._target_view != null and is_instance_valid(ctl()._target_view._shown) else "", "moved": lone.moved.size() if lone != null else -1, "moved_most": most, "split": ctl()._split_on()})
+		if own:
+			s = await scene_ship(_qa_opt("ship", "Ranger"), home, at + Vector3(0, 0, 3000.0 * (r + 1)), at * 0.5)
+			stock_ship(s)
+		else:
+			s.global_position += side * 3000.0   # on to a clean place, away from all of them at once
+		await wait(1.0)
+	qa("wrecks_end", {"wrecks": wrecks})
