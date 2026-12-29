@@ -150,8 +150,12 @@ static func ore_aboard(econ: Node, s: Node) -> bool:
 static func ore_count(squares: Array) -> String:
 	var have := 0.0
 	var fits := 0.0
+	var others := {}   # storages where other goods lie: their empty squares take no ore ("240 of 280" stood over a full hold, 30 Dec)
 	for q: Dictionary in squares:
-		if q.kind == "" or Items.is_ore(q.kind):
+		if q.kind != "" and not Items.is_ore(q.kind):
+			others[q.get("zone", -1)] = true
+	for q: Dictionary in squares:
+		if (q.kind == "" and not others.has(q.get("zone", -2))) or Items.is_ore(q.kind):
 			have += q.n
 			fits += Items.per_square("ferrite_ore")
 	return "" if fits <= 0.0 else "%d of %d" % [floori(have), roundi(fits)]
