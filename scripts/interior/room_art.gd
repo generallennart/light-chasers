@@ -818,6 +818,7 @@ static func set_working(m: Dictionary, frac: float, online: bool, now: float) ->
 			# Damaged: screens show static and drop out now and then.
 			p = 0.05 if fmod(now * 3.1 + (n as Node).get_instance_id() * 0.013, 1.0) < 0.18 else 0.5
 		RoomModels.set_power(n, p)
+		RoomModels.set_state(n, frac)
 	for mat: StandardMaterial3D in m.lights:
 		var e: float = mat.get_meta("energy", 1.4)
 		var c: Color = mat.get_meta("col", Color.WHITE)
@@ -1871,7 +1872,7 @@ static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: 
 				b["hero_pos"] = hp
 				# 2 x 2 m heroes (crates) shrink onto one spot.
 				var kh: float = 0.62 if b.hero_model in ["crates", "rocket_rack", "holo_table"] else 1.0
-				var paint_h: Color = b.acc if b.has("kit") else b.team
+				var paint_h: Color = b.acc if b.has("kit") or b.hero_model.begins_with("gun_") else b.team
 				_model(b, b.hero_model, paint_h, b.acc, hp, yaw2, kh).set_meta("solid", true)
 				var spin: String = "emitter_ring" if b.hero_model == "emitter" else (b.kit[4] if b.has("kit") else "")
 				if spin != "" and RoomModels.has(spin):

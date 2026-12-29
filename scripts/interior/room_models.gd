@@ -116,7 +116,30 @@ static func make(name: String, paint: Color, accent: Color, screen := SCREEN_COL
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(mi)
 	root.set_meta("screens", screens)
+	if has(name + "_worn"):   # a landmark: it stands there hurt or broken, not only dark (set_state)
+		var looks := [root.get_children()]
+		for st in ["_worn", "_broken"]:
+			var n := make(name + st, paint, accent, screen)
+			n.visible = false
+			root.add_child(n)
+			screens.append_array(n.get_meta("screens"))
+			looks.append([n])
+		root.set_meta("looks", looks)
 	return root
+
+
+## Whole, worn below half its strength, broken: which of its forms stands there.
+static func set_state(node: Node, frac: float) -> void:
+	if not node.has_meta("looks"):
+		return
+	var st := 2 if frac <= 0.0 else (1 if frac < 0.5 else 0)
+	if int(node.get_meta("look", 0)) == st:
+		return
+	node.set_meta("look", st)
+	var looks: Array = node.get_meta("looks")
+	for k in looks.size():
+		for n: Node3D in looks[k]:
+			n.visible = k == st
 
 
 static var _solids: Dictionary = {}
