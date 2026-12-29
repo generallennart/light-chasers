@@ -3,6 +3,7 @@ extends "res://scripts/dev/hired_shots.gd"
 ## fly and turn here while you sit down, stand up, board the other one, stand by a
 ## fire and a breach, leave them burning, and see the other ship break up. Before
 ## every single frame is drawn each inside that shows must stand exactly in its ship,
+## each part of a hull that shows on its ship (CombatShip._stay_or_ride; --hull-rides is the old way),
 ## and place_of() must know where things on a hidden deck would be. Also stills, to
 ## lay beside those of --inside-rides (the old way): in a sealed copy
 ## (tools/step_seal.sh) both must be the same pictures.
@@ -12,6 +13,8 @@ var _frames := 0
 var _shown := 0
 var _hidden := 0
 var _opened := 0
+var _hull := 0
+var _unseen := 0
 var _was := {}
 var _bad: Array = []
 var _ahead := false
@@ -34,6 +37,14 @@ func _check() -> void:
 		var s = arena.ships[id]
 		if not is_instance_valid(s) or not s.is_inside_tree() or s.interior == null or not s.interior.is_inside_tree():
 			continue
+		if s.is_visible_in_tree():   # the hull too: every part on its ship
+			_hull += 1
+			for i in s._meshes.size():
+				var n: Node3D = s._meshes[i]
+				if not n.global_transform.is_equal_approx(s.global_transform * n.transform):
+					_wrong("frame %d: part %d of %s is %.2f m off its ship" % [_frames, i, s.design.name, n.global_position.distance_to(s.global_transform * n.position)])
+		else:
+			_unseen += 1
 		var inside: Node3D = s.interior
 		var shows: bool = inside.is_visible_in_tree()
 		if shows and not _was.get(id, false):
@@ -105,6 +116,23 @@ func _go() -> void:
 	arena._sync_crew.rpc(arena.crew)
 	await _wait(1.5)
 	await _at_once("06_outside_again")
+	_ahead = true
+	await _wait(0.5)
+	await _at_once("06b_the_other_ship")
+	var plates: Array = range(_foe.types.size()).filter(func(q): return _foe.types[q] in ["hull", "armor", "cargo"])
+	for k in 3:   # out of sight, it loses a part there, and back
+		_foe.stowed = true
+		await _wait(0.4)
+		var i: int = plates[k * 3]
+		_foe.damage_module(i, _foe.hp[i] * [0.5, 1.0, 0.9][k], 0.0, arena)
+		await _wait(0.3)
+		await _at_once("06c_gone_%d" % k)
+		_foe.stowed = false
+		await _at_once("06d_back_at_once_%d" % k)
+		await _at_once("06e_back_%d" % k)
+	await _wait(1.0)
+	await _at_once("06f_back_later")
+	_ahead = false
 	var ft: Array = ShipInterior.tiles(_foe).keys().filter(func(q): return ShipInterior.walkable(_foe, q) and ShipInterior.walkable(_foe, q + Vector3i(0, 0, 1)))
 	for k in 5:   # in and out, at once
 		_look(_foe, ShipInterior.tile_center(ft[0]), ShipInterior.tile_center(ft[0] + Vector3i(0, 0, 1)))
@@ -136,7 +164,8 @@ func _go() -> void:
 		await _wait(0.7)
 		await _at_once("13_break_up_%d" % k)
 	print("[inside] %d frames, a deck shown %d times and hidden %d times, %d times somebody looked in" % [_frames, _shown, _hidden, _opened])
-	if _opened < 12 or _shown < 100 or _hidden < 100:
+	print("[inside] a hull in sight %d times, out of sight %d times" % [_hull, _unseen])
+	if _opened < 12 or _shown < 100 or _unseen < 30 or _hidden < 100:
 		_wrong("too little was seen")
 	print("INSIDE GUARD PASS" if _bad.is_empty() else "INSIDE GUARD FAIL: %d faults" % _bad.size())
 	get_tree().quit(0 if _bad.is_empty() else 1)

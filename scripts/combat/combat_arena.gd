@@ -649,6 +649,10 @@ func _ready() -> void:
 		var mk: Node = load("res://scripts/dev/mine_keys.gd").new()
 		mk.arena = self
 		add_child(mk)
+	if "--paint-guard" in OS.get_cmdline_user_args():
+		var pg: Node = load("res://scripts/dev/paint_guard.gd").new()
+		pg.arena = self
+		add_child(pg)
 	if "--lan-watch" in OS.get_cmdline_user_args():
 		var lw: Node = load("res://scripts/dev/lan_watch.gd").new()
 		lw.arena = self
