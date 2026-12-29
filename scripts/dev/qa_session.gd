@@ -10531,7 +10531,7 @@ func _cluster_prey(sys: Dictionary, pool: Array) -> void:
 	var hunter := _qa_opt("hunter", "Ranger")
 	var rich: Array = pool.filter(func(i): return float(arena.economy.rock_info[i].amount) > 60.0)
 	for r in int(_qa_opt("rounds", "6")):
-		var leaves := r % 2 == 0
+		var leaves := r % 2 == 0 or "--qa-leave" in OS.get_cmdline_user_args()
 		var pick: int = rich[(r / 2 * 7 + 3) % rich.size()]
 		var rp: Vector3 = arena.rocks[pick][0]
 		var s = await scene_ship("Gleaner", sid, gx.system(sid).offset * 0.0 + gx.local_of(rp) + Vector3(0, 0, 1) * (arena.rocks[pick][1] + 75.0), gx.local_of(rp))
@@ -10605,7 +10605,7 @@ func _cluster_prey(sys: Dictionary, pool: Array) -> void:
 		key(KEY_SHIFT, false)
 		qa("prey", {"round": r, "hunter": hunter, "leaves": leaves, "told_s": snappedf(told, 0.1), "told_m": roundi(at), "words": words, "nearest": roundi(least), "caught": under >= 5.0 or not s.alive, "hidden_after_line": snappedf(hidden, 0.1), "cruised": shift_ok, "secs": roundi(now_s() - t0), "hull": snappedf(s.health_fraction(), 0.01) if is_instance_valid(s) else 0.0})
 		a.queue_free()
-		await wait(2.0)
+		await wait(26.0)   # with the next start it is more than 30 s: a new meeting for the CLOSING line
 
 
 ## The plate about being seen: every change with its time.
