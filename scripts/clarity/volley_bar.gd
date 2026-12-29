@@ -380,7 +380,28 @@ func dry_head(ship: Node, empty: Array) -> String:
 
 
 ## A title with a key in it, whole on the bar's width.
-func _order_head(line: String) -> void:
+## Your control room is gone and you sit on in it (vision, 29 Dec), "" = it stands.
+func gone_line(ship: Node) -> String:
+	var i := ShipInterior.seat_part(ship, "control")
+	if i < 0 or ship.hp[i] > 0.0:
+		return ""
+	return "CONTROL ROOM %s" % ("LOST" if ship.part_gone(i) else "BROKEN") + ("" if _air_orders() else Keybinds.fmt(": [{man}] stand up"))
+
+
+## A gunner's seat whose guns all broke off, "" = it has one, or never had any.
+func guns_gone(ship: Node, seat: String) -> String:
+	var mine: Array = range(ship.types.size()).filter(func(i: int) -> bool: return ship.seat_of[i] == seat and Defs.MODULES[ship.types[i]].has("weapon"))
+	if mine.is_empty() or not mine.all(func(i: int) -> bool: return ship.part_gone(i)):
+		return ""
+	return "ALL GUNS HERE LOST" + ("" if _air_orders() else Keybinds.fmt(": [{man}] stand up"))
+
+
+## The air's or a boarder's plate has the same key already.
+func _air_orders() -> bool:
+	return controller.walk_hud != null and controller.walk_hud.visible and not controller.walk_hud.air_drawn.is_empty() and str(controller.walk_hud.air_drawn[1][0]) != ""
+
+
+func _order_head(line: String, low := 0.0) -> void:
 	var room := W + 60.0 if W >= W_MAX else W
 	for text: String in [line, line.get_slice(" (", 0), line.get_slice(" (", 0).replace("stand up, ", "")]:
 		line = text
@@ -391,7 +412,7 @@ func _order_head(line: String) -> void:
 		fs -= 1
 	var w: float = controller.cap_line_w(_font, line, fs)
 	var x := (W - w) / 2.0
-	var plate := Rect2(x - 8.0, -17.0, w + 16.0, 24.0)
+	var plate := Rect2(x - 8.0, low - 17.0, w + 16.0, 24.0)
 	head_rect = plate
 	draw_rect(plate, Color(0.02, 0.03, 0.06, 0.82))
 	Clarity.add_block(Rect2(global_position + plate.position, plate.size))
@@ -399,10 +420,10 @@ func _order_head(line: String) -> void:
 		var tw := _font.get_string_size(r[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 		if r[1]:
 			draw_rect(Rect2(x + 1.0, plate.position.y + 2.0, tw + 10.0, plate.size.y - 4.0), Color(1, 1, 1, 0.8), false, 1.5)
-			Clarity.key_string(self, _font, Vector2(x + 6.0, 0.0), r[0], fs, Color.WHITE)
+			Clarity.key_string(self, _font, Vector2(x + 6.0, low), r[0], fs, Color.WHITE)
 			x += tw + 14.0
 		else:
-			draw_string(_font, Vector2(x, 0.0), r[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE)
+			draw_string(_font, Vector2(x, low), r[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE)
 			x += tw
 
 
@@ -463,6 +484,14 @@ func _draw() -> void:
 		guns = []
 		for st: String in by:
 			guns.append_array(by[st])
+	var gone := gone_line(ship) if linked else guns_gone(ship, seat) if guns.is_empty() and seat.begins_with("gun") else ""
+	if gone != "" and str(controller.plates.now.get("text", "")).begins_with("YOUR STATION IS LOST"):
+		return   # said at the top just now: it stands here once that has gone
+	if gone != "":
+		shows = true
+		head_now = gone
+		_order_head(head_now, 47.0 if linked and controller.overlooks(ship, seat) else 0.0)   # under your own ship, never on it
+		return
 	var eye: int = controller.eye_gun(ship, seat)
 	var dazed: float = ship.stun.get(seat, 0.0)
 	if seat == "helm" and controller._det_hold > 0.0 and dazed <= 0.0:
@@ -754,7 +783,7 @@ func _draw() -> void:
 	if not guns.is_empty() and guns.all(func(gi): return ship.hp[gi] <= 0.0):
 		# BROKEN can be fixed by hand, LOST is rebuilt after the fight (vision's
 		# one word per meaning, 18 Dec).
-		head = "ALL GUNS AT THIS SEAT LOST" if guns.all(func(gi): return ship.part_gone(gi)) else ""   # broken: the tiles say it
+		head = (guns_gone(ship, seat) if seat != "helm" else "ALL GUNS HERE LOST") if guns.all(func(gi): return ship.part_gone(gi)) else ""   # broken: the tiles say it
 	elif out_of_battery:
 		head = dry_head(ship, dry.keys())
 	elif can_fire.is_empty() and not dead.is_empty():

@@ -27,6 +27,7 @@ const COL := {
 	"air": Color("7fd0ff"),
 	"held": Color.WHITE,
 	"holding": Color("8ccbff"),
+	"scan": Color.WHITE,
 }
 var _tex := {}
 var _seated := false
@@ -240,9 +241,17 @@ func _draw_all() -> void:
 	var chips := _chips(ship)
 	var bar0: Control = controller.get("ship_bar")
 	if Clarity.supply_in_bar and bar0 != null and bar0.visible:
-		chips = chips.filter(func(c): return c[0] in ["air", "held", "holding"])
+		chips = chips.filter(func(c): return c[0] in ["air", "held", "holding", "scan"])
+	scan_said = ""
 	for c in chips:
+		if c[0] == "scan":
+			continue
 		cx += _chip(Vector2(cx, y), c[0], c[1]) + 8.0
+	for c in chips:
+		if c[0] == "scan":   # its own row: beside TRACTOR HOLDS US it ran into your ship's picture
+			y += 0.0 if chips.size() == 1 else 32.0
+			scan_said = c[1]
+			scan_box = Rect2(global_position + Vector2(x, y), Vector2(_chip(Vector2(x, y), c[0], c[1]), 26.0))
 	if chips.is_empty():
 		y -= 30.0
 	# Why the air goes, once per episode: armed again once the room recovers.
@@ -375,9 +384,12 @@ func _draw_outside() -> void:
 ## strip on the left, with what to do about it.
 var held_said := ""    # guard: the chip about who holds us, and where it stands
 var held_box := Rect2()
+var scan_said := ""    # guard: the chip about a deep scanner that sees inside
+var scan_box := Rect2()
 
 func _draw_seated() -> void:
 	held_said = ""
+	scan_said = ""
 	_room_air = 100.0
 	var ship = arena.ships.get(controller.my().get("ship", 0))
 	if ship == null:
@@ -397,7 +409,7 @@ func _draw_seated() -> void:
 	var bar: Control = controller.get("ship_bar")
 	var barred: bool = Clarity.supply_in_bar and bar != null and bar.visible
 	if barred:
-		chips = chips.filter(func(c): return c[0] in ["held", "holding"])
+		chips = chips.filter(func(c): return c[0] in ["held", "holding", "scan"])
 	if chips.is_empty():
 		return
 	var sb: Control = controller.supply_bars
@@ -412,6 +424,7 @@ func _draw_seated() -> void:
 			x = g.get_global_rect().end.x + 8.0
 			y = g.get_global_rect().end.y - 28.0
 	var fixable := false
+	var first := x
 	for c in chips:
 		if c[0] == "held":
 			var at := held_place(c[1], Vector2(x, y))
@@ -420,9 +433,17 @@ func _draw_seated() -> void:
 			_chip(at.position, c[0], c[1], at.size.y > 30.0)
 			Clarity.add_block(held_box)   # names and arrows keep off it
 			x = at.end.x + 6.0
+		elif c[0] == "scan":
+			var over := held_place(c[1], Vector2(first, y - (32.0 if chips.size() > 1 else 0.0)))
+			if held_said != "" and held_box.intersects(over):
+				over.position.y = held_box.position.y - 32.0
+			scan_said = c[1]
+			scan_box = Rect2(global_position + over.position, over.size)
+			_chip(over.position, c[0], c[1])
+			Clarity.add_block(scan_box)
 		else:
 			x += _chip(Vector2(x, y), c[0], c[1]) + 6.0
-		fixable = fixable or not (c[0] in ["held", "holding"] or c[1].begins_with("AIR RETURNING"))
+		fixable = fixable or not (c[0] in ["held", "holding", "scan"] or c[1].begins_with("AIR RETURNING"))
 	# Standing up fixes fires and broken parts, not a hook.
 	var my: Dictionary = controller.my()
 	if fixable and air_drawn.is_empty() and MendNow.why(controller.arena, controller.arena.ships.get(int(my.get("ship", 0))), str(my.get("seat", ""))) != "":
@@ -476,12 +497,28 @@ func _chips(ship: Node) -> Array:
 				puller = o
 	if tractors > 0:   # one chip however many hold (a row of three lay over the fight)
 		chips.append(["held", held_words(tractors, "" if Cloak.on(puller) else Sides.named(puller, puller.mark_name()), ship.global_position.distance_to(puller.global_position))])
+	var eyes := scan_words(arena, ship)
+	if eyes != "":
+		chips.append(["scan", eyes])
 	var hk := str(ship.get("hook_on"))
 	if hk.begins_with("ship:"):
 		var o = arena.ships.get(int(hk.get_slice(":", 1)))
 		if o and o.alive:
 			chips.append(["holding", "OUR HOOK HOLDS " + Sides.named(o, o.display_name()).to_upper()])
 	return chips
+
+
+## "DEEP SCAN: RED sees inside your ship" for as long as it lasts, "" = nobody
+## does. The deep scanner is the one part that shows people, so they are told
+## (vision, 29 Dec); not that nobody looks: that would say who is aboard there.
+static func scan_words(a: Node, ship: Node) -> String:
+	var who := []
+	for id in a.ships:
+		var o = a.ships[id]
+		if o.team != ship.team and o.target_id == ship.ship_id and o.looks_inside(ship) >= 2 and not Sides.word(int(o.team)) in who:
+			who.append(Sides.word(int(o.team)))
+	who.sort()
+	return "" if who.is_empty() else "DEEP SCAN: %s %s inside your ship" % [" and ".join(who), "sees" if who.size() == 1 else "see"]
 
 
 func _bar(p: Vector2, label: String, f: float, col: Color, low: bool) -> void:
@@ -1114,8 +1151,24 @@ func _air_plate(vs: Vector2, seated: bool) -> void:
 		air_small = true
 		air_drawn = [words, ["", ""], _small_plate(vs, words), -1.0]
 		return
+	if seated and ends > 0.0 and not _burns and not controller.way_out_first and _air_line(ends):
+		air_drawn = [words, ["", ""], _small_plate(vs, words), -1.0]
+		return
 	# On foot the bar over your head stands right under the plate.
 	air_drawn = [words, act, _big_plate(vs, words, _big_top(), act, hp if seated else -1.0), hp if seated else -1.0]
+
+
+const AIR_BIG := 3.0    # s the plate stands big, then it is one line: it lay on the target for half a minute (vision, 29 Dec)
+const AIR_LAST := 10.0  # s before the end it is big again
+var _air_from := -1.0   # when this count began, and when it last stood
+var _air_at := -9.0
+
+## True while NO AIR HERE IN 27 s is only its line.
+func _air_line(ends: float) -> bool:
+	if _t - _air_at > 2.0:
+		_air_from = _t
+	_air_at = _t
+	return _t - _air_from > AIR_BIG and ends > AIR_LAST
 
 
 ## A friend wants my station (SeatSwap): once and small, over the weapon bar.
