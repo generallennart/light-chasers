@@ -39,16 +39,18 @@ var _fall := 0.0
 var _t := 0.0
 var _echoes: Array = []           # Node3D copies of the ship's look
 var _hidden: Array = []           # [node, was_visible]
-var _old_pic: ImageTexture = null
+var _copy: SubViewport = null     # the departure view (before_swap)
+var _old_pic: Texture2D = null
 var _veil: TextureRect = null     # the departure view, fading over the whole view
 var _veil_t := 0.0
 var _was_at := Vector3.INF
+var _was_sys := -1
 var _open := 1.0                  # how far the mouths stand open (see hide_while_inside)
 var _span := 20.0                 # m: the ship's length
 var _sources: Array = []          # [{meshes: Array, size: float}]
 var _passers: Array = []          # [{root, src, d, x, y, spin: Vector3, size}]
 var _rng := RandomNumberGenerator.new()
-var _old_t := -1.0                # time of the departure snapshot
+var _leap_t := -1.0               # when the ship was in the other place
 const MOUTH_SHUT := 0.5           # s a mouth takes to close round you, and to open again
 const SWAP_BLEND := 0.6           # s both skies show after the swap
 const LEAP := 1000.0              # m in one frame: that was the swap
@@ -185,17 +187,29 @@ func set_progress(p: float) -> void:
 
 ## Call right before swapping the system (sky, light): the departure view
 ## is kept so copies of both skies show for a moment (no cut). Called by
-## itself at p 0.47 if galaxy does not.
+## itself too, at p 0.36.
 func before_swap() -> void:
 	var cam := _cam()
-	if cam == null or _old_t >= 0.0:
+	if cam == null or _leap_t >= 0.0:
 		return
-	var img := cam.get_viewport().get_texture().get_image()
-	if img == null or img.is_empty():
+	if _copy != null:
 		return
-	_old_pic = ImageTexture.create_from_image(img)
+	# A running copy of the view, kept on the graphics card: the last frame
+	# before the swap is what fades. (One picture taken early let everything
+	# that drifts past hop back in the swap, and reading it back cost a frame.)
+	var view := cam.get_viewport()
+	_copy = SubViewport.new()
+	_copy.disable_3d = true
+	_copy.size = view.size   # its texture tells a wrong size for the window
+	_copy.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	var r := TextureRect.new()
+	r.texture = view.get_texture()
+	r.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	r.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_copy.add_child(r)
+	add_child(_copy)
+	_old_pic = _copy.get_texture()
 	_mat.set_shader_parameter("old_tex", _old_pic)
-	_old_t = _t
 
 
 func _cam() -> Camera3D:
@@ -231,22 +245,25 @@ func _process(delta: float) -> void:
 	_mat.set_shader_parameter("aspect", vs.x / maxf(vs.y, 1.0))
 	# The way ahead drifts off the middle (no symmetry about the screen).
 	_mat.set_shader_parameter("centre", Vector2(0.5 + 0.16 * sin(_t * 0.37 + 1.0), 0.46 + 0.1 * cos(_t * 0.29)))
-	if p >= 0.47 and _old_t < 0.0:
-		before_swap()
-	var om := 0.0
-	if _old_t >= 0.0:
-		var since := _t - _old_t
-		# Hold the old sky until the swap has surely happened (galaxy swaps
-		# at 0.5), then let it go over SWAP_BLEND.
-		om = 1.0 - smoothstep(0.0, SWAP_BLEND, since - (0.0 if p >= 0.5 else 1e9))
-	_mat.set_shader_parameter("old_mix", om * fold)
 	_blend_places(delta)
+	# Early: a friend's computer may hear of the swap
+	# sooner than its own ride gets there, and then there was no picture.
+	if _leap_t < 0.0 and p >= 0.36:
+		before_swap()
+	if _leap_t < 0.0 and p >= 0.6:
+		_leap_t = _t   # nobody told us the ship: the swap has surely happened
+	var om := 0.0
+	# At a gun the picture has the plates in it: folded, they would be smears.
+	if _old_pic != null and _leap_t >= 0.0 and not PhenomenaArt.main_view(self).is_empty():
+		om = 1.0 - smoothstep(0.0, SWAP_BLEND, _t - _leap_t)
+	_mat.set_shader_parameter("old_mix", om * fold)
 	if _echoes.is_empty() and ship != null and is_instance_valid(ship) and Engine.get_process_frames() % 10 == 0:
 		set_ship(ship)
 	var grow := smoothstep(0.2, 0.7, fold)
 	_place_echoes(cam, grow)
 	_fly_passers(cam, delta, grow)
-	_open = move_toward(_open, 1.0 if fold < 0.1 else 0.0, delta / MOUTH_SHUT)
+	# Shut from the first moment, while it is still small; open again before the ride ends.
+	_open = move_toward(_open, 1.0 if p > 0.5 and fold < 0.35 else 0.0, delta / MOUTH_SHUT)
 	for h in _hidden:
 		if is_instance_valid(h[0]):
 			(h[0] as Node3D).visible = bool(h[1]) and _open > 0.0
@@ -261,14 +278,20 @@ func _process(delta: float) -> void:
 func _blend_places(delta: float) -> void:
 	if ship != null and is_instance_valid(ship):
 		var at := ship.global_position
-		if _was_at != Vector3.INF and at.distance_to(_was_at) > LEAP and _old_pic != null and _veil == null:
+		# Over the network the word of the new system and the new place come apart.
+		var sys: int = ship.system if "system" in ship else -1
+		if _was_at != Vector3.INF and (sys != _was_sys or at.distance_to(_was_at) > LEAP) and _old_pic != null and _leap_t < 0.0:
+			_leap_t = _t
+			_copy.render_target_update_mode = SubViewport.UPDATE_DISABLED
 			_veil = TextureRect.new()
 			_veil.texture = _old_pic
 			_veil.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 			_veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			add_child(_veil)
+			_veil.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)   # a gunner's view has no split to sit in
 			_veil_t = 0.0
 		_was_at = at
+		_was_sys = sys
 	if _veil == null or not is_instance_valid(_veil):
 		return
 	PhenomenaArt.place_over_view(_veil, self)
@@ -276,7 +299,6 @@ func _blend_places(delta: float) -> void:
 	_veil_t += delta
 	if _veil_t > SWAP_BLEND:
 		_veil.queue_free()
-		_old_pic = null
 
 
 func _ship_dist(cam: Camera3D) -> float:

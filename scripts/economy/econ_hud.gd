@@ -1242,7 +1242,7 @@ func _row(x: float, y: float, label: String, ref: Dictionary, raw: Dictionary) -
 
 func _draw() -> void:
 	var snap: Dictionary = view.snap
-	if snap.is_empty():
+	if not snap.has("ships"):   # just joined: only a part of it is here
 		return
 	var me := _me()
 	if me.is_empty():
