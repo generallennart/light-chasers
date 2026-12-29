@@ -190,6 +190,10 @@ func _carry_host(ship: String, foe: String, breaks: bool) -> void:
 	var worst := 99.0   # the clock's least, and how often I had to break off
 	var offs := 0
 	var runs := []
+	var press := 0
+	var pressed := -9.0
+	if OS.has_environment("WIND_CLOCK"):
+		Net.settings["strange_wind_clock"] = float(OS.get_environment("WIND_CLOCK"))
 	var off := false
 	var next := 0.0
 	while t < 215.0 and is_instance_valid(s) and s.alive and arena.crew.size() > 1:
@@ -204,9 +208,16 @@ func _carry_host(ship: String, foe: String, breaks: bool) -> void:
 				runs.append([roundi(t), "shield part %d" % Array(s.shield_mods).map(func(i): return s.hp[i]).max(), "%d m" % (enemy.global_position.distance_to(s.global_position) if enemy != null and is_instance_valid(enemy) else 0.0)])
 		var run: bool = breaks and enemy != null and is_instance_valid(enemy) and (left >= 0.0 or off and Array(s.shield_arc_hp).max() < s.arc_max(0) * 0.9)
 		offs += int(run and not off)
+		if left >= 0.0 and s.jump_charge <= 0.0 and Array(s.shield_mods).all(func(i): return s.hp[i] <= 0.0) and t > pressed + 2.0:
+			press += 1   # no shield part left to raise: SPACE held, away from here
+			pressed = t
+			runs.append([roundi(t), "SPACE", "%d s left" % left])
+		if g.ship_system(s) != sys:
+			print("CARRY host: OUT OF THE WIND after %.0f s with %.0f s left on the clock, eaten %s" % [t, g.phenomena.wind_clock() - g.phenomena.bare_secs(id), g.phenomena.eaten.has(id)])
+			break
 		off = run
 		var way: Vector3 = (s.global_position - enemy.global_position).normalized() if run else Vector3(cos(t * 0.1), 0, sin(t * 0.1))
-		s.set_meta("dev_helm", {"pilot": 1, "lock": false, "heading": way, "move": Vector3(0, 0, -1), "volley": 0, "cruise": run and (-s.global_basis.z).dot(way) > 0.9})
+		s.set_meta("dev_helm", {"pilot": 1, "lock": false, "heading": way, "move": Vector3(0, 0, -1), "volley": 0, "ejump": press, "cruise": run and (-s.global_basis.z).dot(way) > 0.9})
 		await get_tree().physics_frame
 		t += get_physics_process_delta_time()
 	if is_instance_valid(s):
