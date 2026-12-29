@@ -30,6 +30,7 @@ const GAP := 0.05         # tan of the air between your ship and the enemy over 
 
 var ctl: Node
 var foe_id := 0           # who is in the picture, 0 = nobody
+var first := 0            # who comes first when nobody is locked (the dead: the one that hurts us)
 var pair := false         # side by side (else he stands over your ship)
 var cross := Vector2.ZERO # px from the middle of the picture
 var off := Vector2.ZERO   # ... from the enemy: it goes along with him until your hand moves it
@@ -83,20 +84,28 @@ func _choose(ship: Node) -> Node:
 	var t = ctl.arena.ships.get(ship.target_id)
 	if t != null and _seen(ship, t):
 		return t
+	var hurts = ctl.arena.ships.get(first)
+	if hurts != null and _seen(ship, hurts):
+		return hurts
 	var best: Node = null
 	var least := INF
 	for s: Node in ctl.arena.ships.values():
-		if Sides.is_trader(s) or not _seen(ship, s):
+		if Sides.harmless(s) or not _seen(ship, s):
 			continue
 		var d: float = s.global_position.distance_to(ship.global_position)
 		if d < least:
 			least = d
 			best = s
 	var now = ctl.arena.ships.get(foe_id)
-	if best != null and best != now and now != null and _seen(ship, now) and not Sides.is_trader(now) \
+	if best != null and best != now and now != null and _seen(ship, now) and not Sides.harmless(now) \
 			and (_foe_t < DWELL or least > now.global_position.distance_to(ship.global_position) * NEARER):
 		return now
 	return best
+
+
+## Is there anybody for this view, or did it lose them only just now?
+func has_foe(ship: Node) -> bool:
+	return _choose(ship) != null or on() and foe_id != 0
 
 
 func _seen(ship: Node, s: Node) -> bool:

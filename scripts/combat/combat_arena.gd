@@ -110,6 +110,10 @@ func _ready() -> void:
 		# A joining player builds the world once the host's settings say
 		# whether this is a galaxy match or a test fight.
 		Net.settings_changed.connect(func(_n): _build_for_mode(), CONNECT_ONE_SHOT)
+	var draw_line := DrawLine.new()   # two people on one drawing
+	draw_line.name = "DrawLine"
+	draw_line.arena = self
+	add_child(draw_line)
 	_ships_root = Node3D.new()
 	_ships_root.name = "Ships"
 	add_child(_ships_root)
@@ -204,6 +208,10 @@ func _ready() -> void:
 			var hs: Node = load("res://scripts/dev/hired_shots.gd").new()
 			hs.arena = self
 			add_child(hs)
+		if a.begins_with("--mate-shots="):
+			var hm: Node = load("res://scripts/dev/mate_shots.gd").new()
+			hm.arena = self
+			add_child(hm)
 		if a.begins_with("--cut-bench="):
 			var cb: Node = load("res://scripts/dev/cut_bench.gd").new()
 			cb.arena = self
@@ -265,6 +273,22 @@ func _ready() -> void:
 			var ss: Node = load("res://scripts/dev/seat_shots.gd").new()
 			ss.arena = self
 			add_child(ss)
+		if a.begins_with("--draw-lan="):
+			var dl: Node = load("res://scripts/dev/draw_lan_test.gd").new()
+			dl.arena = self
+			add_child(dl)
+		if a.begins_with("--refit-lan="):
+			var rl: Node = load("res://scripts/dev/refit_lan_test.gd").new()
+			rl.arena = self
+			add_child(rl)
+		if a.begins_with("--refit-play="):
+			var rp: Node = load("res://scripts/dev/refit_play_test.gd").new()
+			rp.arena = self
+			add_child(rp)
+		if a.begins_with("--refit-test"):
+			var rt: Node = load("res://scripts/dev/refit_test.gd").new()
+			rt.arena = self
+			add_child(rt)
 		if a.begins_with("--carry-test="):
 			var ct: Node = load("res://scripts/dev/carry_test.gd").new()
 			ct.arena = self
@@ -277,6 +301,10 @@ func _ready() -> void:
 			var wt: Node = load("res://scripts/dev/war_test.gd").new()
 			wt.arena = self
 			add_child(wt)
+		if a.begins_with("--end-test="):
+			var et: Node = load("res://scripts/dev/end_lan_test.gd").new()
+			et.arena = self
+			add_child(et)
 		if a.begins_with("--post-test="):
 			var ft: Node = load("res://scripts/dev/post_test.gd").new()
 			ft.arena = self
@@ -433,10 +461,19 @@ func _ready() -> void:
 		var eg: Node = load("res://scripts/dev/echo_guard.gd").new()
 		eg.rules = match_rules
 		add_child(eg)
+	if "--early-arrow" in OS.get_cmdline_user_args() and match_rules:
+		var ea: Node = load("res://scripts/dev/early_arrow.gd").new()
+		ea.arena = self
+		add_child(ea)
 	if "--ring-arrow" in OS.get_cmdline_user_args() and match_rules:
 		var ra: Node = load("res://scripts/dev/ring_arrow.gd").new()
 		ra.arena = self
 		add_child(ra)
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--way-time") and match_rules:
+			var wt: Node = load("res://scripts/dev/way_time.gd").new()
+			wt.arena = self
+			add_child(wt)
 	if "--home-way" in OS.get_cmdline_user_args() and match_rules:
 		var hw: Node = load("res://scripts/dev/home_way.gd").new()
 		hw.rules = match_rules
@@ -1290,12 +1327,16 @@ func rock_gone(i: int) -> void:
 func rocks_near(pos: Vector3, sys := -1) -> Array:
 	if galaxy == null:
 		var left: Array = rocks if _rocks_left.is_empty() else _rocks_left
+		if not find_bodies.is_empty():
+			left = left + FindBody.near(self, pos, sys)
 		return left if scraps.is_empty() else left + Scrap.near(self, pos, sys)
 	# Space-local: a position names no system once systems are stacked, so
 	# callers pass their ship's system (sys < 0 falls back to system_of).
 	if sys < 0:
 		sys = galaxy.system_of(pos)
 	var extra: Array = [] if scraps.is_empty() else Scrap.near(self, pos, sys)
+	if not find_bodies.is_empty():
+		extra.append_array(FindBody.near(self, pos, sys))
 	if not ground_works.is_empty():
 		extra.append_array(PostGround.near(self, pos, sys))
 	if galaxy.phenomena:
@@ -1450,6 +1491,7 @@ func env_thrust_mult(ship: Node) -> float:
 
 func _make_ship(data: Dictionary) -> Node:
 	var ship := CombatShip.new()
+	var was = ships.get(int(data.id)) if data.has("refit") else null
 	ship.setup(data)
 	ship.system = int(data.get("sys", -1))
 	ship.name_no = int(data.get("no", 0))
@@ -1466,10 +1508,17 @@ func _make_ship(data: Dictionary) -> Node:
 	ship.interior = inside
 	ship.arena_node = self
 	ship.add_child.call_deferred(inside)
-	ship.tree_exiting.connect(func(): ships.erase(ship.ship_id))
+	ship.tree_exiting.connect(func():
+		if ships.get(ship.ship_id) == ship:   # a changed ship stands in its place already (Refit)
+			ships.erase(ship.ship_id))
 	if multiplayer.is_server():
 		ship.destroyed.connect(_on_ship_destroyed)
 		ship.doors = Interior.default_doors(ship)
+	if data.has("refit"):
+		ship.name = "Ship%d_%d" % [ship.ship_id, data.refit]   # the old one is still there for a moment
+		if was != null:
+			Refit.give(ship, Refit.keep(was))
+			was.visible = false
 	return ship
 
 
@@ -1679,7 +1728,7 @@ func _guard_hud_audit(fails: Array) -> void:
 		fails.append("lost air: the plate's words")
 	own.breaches = keep_holes
 	own.air = keep_air
-	# Tab on foot: the numbers give way to "DECK 1 of 2" on the same line.
+	# Tab on foot: the numbers give way to the deck's name on the same line.
 	var Card := preload("res://scripts/combat/ship_panel.gd")
 	var full := "Hull 100 %   Gun power 80 %   Reactor OK"
 	if Card.fit_line2(ThemeDB.fallback_font, full, 900.0) != full or Card.fit_line2(ThemeDB.fallback_font, full, 160.0).contains("Reactor") \
@@ -1909,6 +1958,7 @@ func _ship_blows(s: Node) -> void:
 
 
 var scraps: Array = []   # every peer: the pieces adrift (Scrap)
+var find_bodies: Array = []   # every peer: the broken ships among the finds (FindBody)
 
 
 @rpc("authority", "call_local", "reliable")
@@ -1925,6 +1975,8 @@ func ask_scraps() -> void:
 	if multiplayer.is_server():
 		for d in Scrap.about(self):
 			_scrap_apart.rpc_id(_sender(), d)
+		if economy:
+			economy.tell_finds(_sender())
 
 
 ## The death of a ship that stays as a wreck: a burst at each lost cockpit and
@@ -2083,15 +2135,21 @@ func capture_block(s: Node, team: int) -> String:
 		return Hulk.take_line(s, team) if not Hulk.needs(s).is_empty() else ""
 	if s == null or not s.alive or s.team == team or s.design.get("base", false):
 		return "no"
-	if crew_aboard_of(s) > 0:
-		return "ENEMY CREW ABOARD: kill them, then take the %s" % Clarity.brain_word(s)
-	if _bots_allowed(s.team, s) and not drone_seats(s).is_empty():
-		return "ENEMY %s ABOARD: shoot them, then take the %s" % [CrewDrones.several(CrewDrones.word(s)), Clarity.brain_word(s)]
+	# Whether one of them is a player is never told (vision, 29 Dec): the same
+	# words for a player and for crew. Watch drones first: they are seen anyway,
+	# and with a player aboard too the words must be no others.
+	var watch: int = s.house_drones.keys().filter(func(i): return s.house_drones[i].kind == "watch" and BayDrones.running(s, i)).size()
+	if watch > 0:
+		return "ENEMY WATCH DRONE%s ABOARD: shoot %s, then take the %s" % ["" if watch == 1 else "S", "it" if watch == 1 else "them", Clarity.brain_word(s)]
+	if crew_aboard_of(s) > 0 or _bots_allowed(s.team, s) and not drone_seats(s).is_empty() or BayDrones.guards(s) > 0:
+		return STILL_ABOARD
 	if _bots_allowed(s.team, s):
 		return "Not yet: hold on, its crew is leaving"   # same tick as the wipe
-	if BayDrones.guards(s) > 0:
-		return "ENEMY %sS ABOARD: shoot them, then take the %s" % [DronesLeft.guard_word(s), Clarity.brain_word(s)]
 	return ""
+
+
+const STILL_ABOARD := "NOT YET: somebody of theirs is still aboard"
+const ABOARD_AGAIN := "TAKE STOPPED: somebody of theirs is aboard again"
 
 
 # --- Drone bodies: bot crews you can kill (vision, capture rule 3) ------------------
@@ -2240,7 +2298,7 @@ func hurt_drone(s: Node, seat: String, damage: float, by := 0) -> void:
 	var key := [s.ship_id, seat]
 	_drone_hp[key] = float(_drone_hp.get(key, Defs.DRONE_HP)) - damage
 	if _drone_hp[key] <= 0.0:
-		_floor_heard.rpc("drone_break", s.ship_id, Interior.tile_center(Interior.seat_tile(s, seat)), true)
+		_floor_heard.rpc("crew_fall", s.ship_id, Interior.tile_center(Interior.seat_tile(s, seat)), true, true)
 		drone_down(s, seat, by)
 
 
@@ -2270,10 +2328,33 @@ func bay_drone_shoots(s: Node, from: Vector3, p: int) -> void:
 	_drone_hits(s, from + Vector3(0, 0.4, 0), p, BayDrones.WATCH_DAMAGE, "WATCH DRONE", ceili(BayDrones.HP.watch / Defs.PISTOL_DAMAGE))
 
 
-## Every peer: a drone out of a bay burst.
+## Every peer: watch drone `bay` heard door k being broken (BayDrones.hears).
 @rpc("authority", "call_local", "reliable")
-func bay_drone_gone(ship_id: int, at: Vector3) -> void:
+func bay_drone_hears(ship_id: int, bay: int, k: Vector4i) -> void:
 	var s = ships.get(ship_id)
+	if s != null and s.alive and DisplayServer.get_name() != "headless":
+		BayDrones.hears(self, s, bay, k, multiplayer.get_unique_id())
+
+
+## Every peer: a drone out of a bay burst, or a person without a player fell.
+@rpc("authority", "call_local", "reliable")
+func bay_drone_gone(ship_id: int, at: Vector3, person := false) -> void:
+	var s = ships.get(ship_id)
+	if person:   # no sparks and no metal: they fall (a boarder's figure here, a crewmate's in BayDrones.look)
+		if s != null and s.alive and at.length() <= s.radius:
+			_floor_heard("crew_fall", ship_id, at, false, true)
+		for p in _avatars.keys():
+			var a = _avatars[p]
+			if is_instance_valid(a) and a.has_meta("bot") and s != null and a.get_parent() == s.interior and a.position.distance_to(at) < 2.0:
+				_avatars.erase(p)
+				a.get_node("NameTag").visible = false
+				var body: Node3D = a.get_node("Body")
+				FoeGhost.put(body, false, Color.WHITE)
+				body.reparent(s.interior)
+				a.queue_free()
+				RoomArt.crew_fall(body, at.y - Interior.BODY_Y)
+				break
+		return
 	if s != null and s.alive and at.length() <= s.radius:
 		_floor_heard("drone_break", ship_id, at)
 	elif s != null and s.alive and DisplayServer.get_name() != "headless" and _seen_by_ear(s):
@@ -2287,7 +2368,7 @@ func bay_drone_gone(ship_id: int, at: Vector3) -> void:
 ## Host: one drone shot at crew p. True when it killed them.
 func _drone_hits(s: Node, from: Vector3, p: int, damage := Defs.DRONE_DAMAGE, who := "", shots := ceili(Defs.DRONE_HP / Defs.PISTOL_DAMAGE)) -> bool:
 	var c: Dictionary = crew[p]
-	_hand_shot_fx.rpc(s.ship_id, from, (avatar_pos[p][1] as Vector3) + Vector3(0, 1.0, 0), s.team, p)
+	_hand_shot_fx.rpc(s.ship_id, from, (avatar_pos[p][1] as Vector3) + Vector3(0, 1.0, 0), s.team, p, 0, who != "")   # who: a watch drone, else its crew
 	if not c.has("drone_told"):
 		# Once per boarding: who is shooting you and what to do.
 		c["drone_told"] = true
@@ -2365,7 +2446,7 @@ const HAND_HIT_DB := -3.0   # you are hit: louder than the shot itself, it means
 ## sparks where it lands. In the shooter team's glow colour; yours are
 ## near-white (G's shot rule: your own shots fffbe8).
 @rpc("authority", "call_local", "unreliable")
-func _hand_shot_fx(ship_id: int, from_l: Vector3, to_l: Vector3, team: int, victim := 0, by := 0) -> void:   # by: the peer or BotBoard id who shot, 0 = a drone
+func _hand_shot_fx(ship_id: int, from_l: Vector3, to_l: Vector3, team: int, victim := 0, by := 0, machine := false) -> void:   # by: the peer or BotBoard id who shot, 0 = crew at a station or a drone (machine)
 	RoomAlarm.note_shot(self, ship_id, from_l)
 	if victim != 0 and victim == multiplayer.get_unique_id():
 		_shot_at_me = [by, ship_id, Defs.game_time()]
@@ -2374,7 +2455,7 @@ func _hand_shot_fx(ship_id: int, from_l: Vector3, to_l: Vector3, team: int, vict
 	var s = ships.get(ship_id)
 	if s and _aboard() == ship_id:   # heard all over that ship, and nowhere else
 		var mine_db := HAND_OWN_DB if by == multiplayer.get_unique_id() else 0.0
-		Sfx.through_hull("hand_shot_drone" if by == 0 or BotBoard.is_bot(self, by) else "hand_shot", s.to_global(from_l), _hand_reach(s, from_l), s, mine_db)
+		Sfx.through_hull("hand_shot_drone" if machine else "hand_shot", s.to_global(from_l), _hand_reach(s, from_l), s, mine_db)
 		if victim != 0 and victim == multiplayer.get_unique_id():
 			Sfx.ui("hand_hit", HAND_HIT_DB + 4.0)   # ui() takes 4 off
 	if s == null or s.interior == null or not s.interior.is_visible_in_tree():
@@ -2483,12 +2564,8 @@ func _step_captures(delta: float) -> void:
 		if why != "":
 			if Hulk.is_wreck(s):
 				_stop_capture(peer, "TAKE STOPPED: " + ("another team is aboard. Kill them, then press {man} again" if others_aboard(s, c.team) > 0 else Hulk.take_line(s, c.team)))
-			elif crew_aboard_of(s) > 0:
-				var how := "came back aboard"
-				for q in crew:
-					if crew[q].team == s.team and crew[q].walk == s.ship_id and _time - float(crew[q].get("woke", -100.0)) < 3.0:
-						how = "woke in the " + Respawn.station_word(s)
-				_stop_capture(peer, "TAKE STOPPED: an owner %s. Kill them, then press {man} again" % how, "your crew is back aboard your %%s. Hold the %s" % Clarity.brain_word(s))
+			elif why == STILL_ABOARD:   # who, and that they woke in the medbay, is not told (vision, 29 Dec)
+				_stop_capture(peer, ABOARD_AGAIN, "your crew is back aboard your %%s. Hold the %s" % Clarity.brain_word(s))
 			else:
 				_stop_capture(peer, why, "your %s is still yours")
 			continue
@@ -2843,9 +2920,13 @@ func request_seat(ship_id: int, seat: String) -> void:
 	var s = ships.get(ship_id)
 	if s == null or not s.alive or s.team != crew[peer].team:
 		return
-	var was := Respawn.aboard(self, peer)
 	Respawn.look(self)
-	var no := Respawn.change_line(Respawn.change(self, peer, s), s)
+	var may := Respawn.change(self, peer, s)
+	if may.st == "walk":
+		Respawn.go_over(self, peer, s, seat)
+		_sync_crew.rpc(crew)
+		return
+	var no := Respawn.change_line(may, s)
 	if no != "":
 		refuse_peer(peer, no)
 		_sync_crew.rpc(crew)   # their page did not know it yet
@@ -2856,6 +2937,13 @@ func request_seat(ship_id: int, seat: String) -> void:
 		if not match_rules.can_walk_in(from, s):
 			refuse_peer(peer, "Dock at your Outpost to walk in.")
 			return
+	take_place(peer, s, seat)
+
+
+## Host: peer is in ship s now, at that seat or on foot ("crew").
+func take_place(peer: int, s: Node, seat: String) -> void:
+	var ship_id: int = s.ship_id
+	var was := Respawn.aboard(self, peer)
 	if seat == "crew":
 		# G 2026-12-10: an extra player is never a downside. With every seat
 		# taken (a one-seat shuttle) you still come aboard on foot: repair,
@@ -3061,7 +3149,7 @@ func nearest_free_seat(s: Node, local: Vector3) -> String:
 			continue
 		var center := Interior.tile_center(Interior.seat_tile(s, seat))
 		var d := Vector2(center.x - local.x, center.z - local.z).length()
-		if d <= best_d and not seat_taken(s.ship_id, seat):
+		if d <= best_d and not seat_taken(s.ship_id, seat) and not s.seat_gone(seat):
 			best_d = d
 			best = seat
 	return best
@@ -3657,7 +3745,7 @@ var _pickup_key: Dictionary = {}   # peer -> "do:module" of the hold in progress
 ## Host: a hit on part `module` hurts everyone standing in it (G 2026-12-10,
 ## FTL: even when the part holds). PROVISIONAL amount Defs.CREW_IMPACT_DAMAGE.
 func crew_impact(s: Node, module: int) -> void:
-	if not multiplayer.is_server():
+	if not multiplayer.is_server() or MatchRules.arm_spares(s, module):
 		return
 	var cells: Array = s.cells_of(module)
 	for peer in crew.keys():
@@ -4209,7 +4297,7 @@ func people_on(s: Node) -> Array:
 	var out: Array = crew.keys().filter(func(q: int) -> bool:
 		var c: Dictionary = crew[q]
 		return c.team == s.team and c.get("dead", 0.0) <= 0.0 and s.ship_id in [int(c.get("ship", 0)), int(c.get("walk", 0))] and Net.players.has(q) and not BotBoard.is_bot(self, q))
-	out.sort_custom(func(a: int, b: int) -> bool: return (crew[a].seat == "helm") as int > (crew[b].seat == "helm") as int)
+	out.sort_custom(func(a: int, b: int) -> bool: return crew[a].seat == "helm" and crew[b].seat != "helm")   # ("x as int > y" is an error in the game: two aboard under fire)
 	return out
 
 
@@ -4598,14 +4686,17 @@ func _update_avatars() -> void:
 			walked = maxf(walked, STRIDE * 0.7)   # the first step comes soon
 		if walked > STRIDE:
 			walked = 0.0
-			Sfx.play("footstep_metal", a.global_position, -4.0 if peer != multiplayer.get_unique_id() else 0.0)
+			if peer == multiplayer.get_unique_id():
+				Sfx.play("footstep_metal", a.global_position)
+			else:
+				MateSound.foot(s, "mate_step" if c.has("bot") else "player_step", a.global_position, target)
 		a.set_meta("walked", walked if step < 2.0 else 0.0)
 		var hands: Dictionary = controller._crew_overlay.action if peer == multiplayer.get_unique_id() and controller and controller._crew_overlay else avatar_job(peer)
 		HandSound.step(self, s, peer, a, Interior.tile_of(target), hands,
 			fixing or peer != multiplayer.get_unique_id() and hands.get("kind", "") in ["repair", "fire", "breach", "sabotage"])
 		a.rotation = Vector3(0, avatar_pos[peer][2], 0)
-		if c.has("bot"):   # a drone's body: nothing in its hands
-			RoomArt.drone_pose(a.get_node("Body"), "work", Time.get_ticks_msec() / 1000.0)
+		if c.has("bot"):   # nothing in their hands
+			RoomArt.crew_pose(a.get_node("Body"), "walk" if spd > 0.3 else "idle", spd, Time.get_ticks_msec() / 1000.0)
 			a.visible = inside.detail >= 2
 			var own: Array = avatar_pos.get(multiplayer.get_unique_id(), [0, Vector3.ZERO])
 			FoeGhost.put(a.get_node("Body"), own[0] == c.walk and c.team != crew[multiplayer.get_unique_id()].team and FoeGhost.shows(own[1], target), Clarity.glow(c.team))
@@ -4781,7 +4872,13 @@ static func _wear_core(body: Node3D, team: int) -> void:
 
 
 func _other_race(a: Node3D, peer: int) -> bool:
-	return crew.has(peer) and str(a.get_node("Body").get_meta("race", "human")) != str(crew[peer].get("race", "human"))
+	return crew.has(peer) and str(a.get_node("Body").get_meta("race", "human")) != _race_of(peer)
+
+
+## A boarder without a player: as at the station it came from (CrewDrones.body).
+func _race_of(peer: int) -> String:
+	var c: Dictionary = crew.get(peer, {})
+	return "mate" if c.has("bot") and int(c.get("team", 0)) > 3 else str(c.get("race", "human"))
 
 
 ## The word over somebody aboard: an enemy is never called crew (vision, 24 Dec);
@@ -4793,17 +4890,17 @@ func _tag_word(peer: int) -> String:
 	if int(c.get("team", mine)) == mine:
 		return "CREW" if bot else str(Net.players.get(peer, "Crew"))
 	var s = ships.get(int(c.get("walk", 0)))
-	return "BOARDER" if s != null and Hulk.ours(s, mine) else "ENEMY CREW" if bot else str(Net.players.get(peer, "ENEMY"))
+	return "BOARDER" if s != null and Hulk.ours(s, mine) else (CrewDrones.tag(s, mine) if s != null else "ENEMY CREW") if bot else str(Net.players.get(peer, "ENEMY"))
 
 
 func _make_avatar(peer: int, team: int) -> Node3D:
 	var a := Node3D.new()
 	a.set_meta("team", team)
 	var bot := BotBoard.is_bot(self, peer)
-	var body := RoomArt.drone_figure(team) if bot else RoomArt.crew_figure(team, str(crew.get(peer, {}).get("race", "human")))
+	var body := RoomArt.crew_figure(team, _race_of(peer))
 	body.name = "Body"
 	if bot:
-		body.position.y = BotBoard.STANDS
+		a.set_meta("bot", true)
 	a.add_child(body)
 	var tag := Label3D.new()
 	tag.text = _tag_word(peer)
@@ -5508,6 +5605,11 @@ func _collide_rocks(s: Node) -> void:
 		return
 	for rk in rocks_near(s.global_position, int(s.system)):
 		var away: Vector3 = s.global_position - rk[0]
+		if rk.size() == 2 and away.length() < rk[1] + s.radius + 6.0:   # 6: a rack's corners
+			var find := FindBody.of(self, rk)
+			if not find.is_empty():
+				FindBody.meet(self, s, rk, find)
+				continue
 		var reach: float = rk[1] + s.radius * 0.7
 		var d := away.length()
 		if d >= reach or d < 0.01:
@@ -5672,7 +5774,7 @@ func _nearest_enemy(team: int, pos: Vector3, sys: int = -1) -> int:
 	for s in ships_in(sys):
 		var id: int = s.ship_id
 		if s.team != team and s.alive and not Cloak.hides(s, team):
-			var d: float = s.global_position.distance_squared_to(pos) + (1e12 if Sides.is_trader(s) else 0.0)   # any foe before a trader
+			var d: float = s.global_position.distance_squared_to(pos) + (1e12 if Sides.harmless(s) else 0.0)   # any foe before a trader
 			if d < best_d:
 				best_d = d
 				best = id
@@ -6976,6 +7078,7 @@ func _boost_sounds() -> void:
 	_cruise_sounds(mine)
 	_jump_sounds(mine)
 	_cloak_sounds()
+	VaultSound.step(self, get_physics_process_delta_time())
 	WarheadSound.step(self)
 	WarheadArt.step(self)
 	WorkSound.step(self, get_physics_process_delta_time())
@@ -7030,17 +7133,20 @@ const FLOOR_HEAR := 25.0
 const FLOOR_WALL := 8.0   # m a wall adds
 
 @rpc("authority", "call_local", "reliable")
-func _floor_heard(snd: String, ship_id: int, local: Vector3, seated := false) -> void:
+func _floor_heard(snd: String, ship_id: int, local: Vector3, seated := false, npc := false) -> void:
+	if npc:   # their figure falls first: heard as it lands (CrewArt.fall)
+		await get_tree().create_timer(CrewArt.FALL_T - 0.1).timeout
 	var s = ships.get(ship_id)
 	if DisplayServer.get_name() == "headless" or s == null or _aboard() != ship_id:
 		return
 	var ear := _ear_in(s)
 	var ours: bool = int(crew.get(multiplayer.get_unique_id(), {}).get("team", s.team)) == s.team
-	if seated and not ours and not Hazards.same_room(s, Interior.tile_of(ear), Interior.tile_of(local)):
+	var seen := Interior.line_of_sight(s, ear, local)
+	if seated and not ours and not Hazards.same_room(s, Interior.tile_of(ear), Interior.tile_of(local)) and not (npc and seen):
 		return   # who sits where must not reach a boarder through a wall
-	var db := MateSound.SOFTER if snd == "drone_break" and ours else 0.0   # one of our hired ones: softer than a person
+	var db := MateSound.SOFTER if npc else 0.0   # nobody plays them: softer than a player (vision, 29 Dec)
 	var d := ear.distance_to(local)
-	if not Interior.line_of_sight(s, ear, local):
+	if not seen:
 		d += FLOOR_WALL
 	if d < FLOOR_HEAR:
 		Sfx.through_hull(snd, s.global_transform * local, d, null, linear_to_db(sqrt(clampf((FLOOR_HEAR - d) / (FLOOR_HEAR - 3.0) * 3.0 / maxf(d, 3.0), 0.0001, 1.0))) + db)
@@ -8503,7 +8609,7 @@ func _crew_test_take_wreck(fails: Array, w: Node) -> void:
 		var at: Vector3 = Interior.tile_center(tl)
 		var job: Array = overlay.wreck_job(w, at)
 		var off: bool = tl.y != w.cells[brain].y
-		if Interior.in_reach(w, at, brain) != job.is_empty() or (not job.is_empty() and (job[0] != brain or ("deck" in job[1]) != off)) or ("deck" in Hulk.take_line(w, mine, at)) != off:
+		if Interior.in_reach(w, at, brain) != job.is_empty() or (not job.is_empty() and (job[0] != brain or ("DECK" in job[1]) != off)) or ("DECK" in Hulk.take_line(w, mine, at)) != off:
 			fails.append("wreck take: from %s the way to the cockpit reads %s, '%s'" % [tl, job, Hulk.take_line(w, mine, at)])
 			break
 	# R beside it mends the cockpit, not whatever is worse next to it.
@@ -8857,7 +8963,7 @@ func _crew_test_gives_up(fails: Array) -> void:
 		fails.append("gives up: a place picked by hand is taken away")
 	go.call(true, false, true)
 	var eyes := [s, home].map(func(x): return Controller.watch_words(x, Clarity.my_ship(self, crew[1])))
-	if eyes[0] != "WATCHING your Vanguard" or not eyes[1].begins_with("WATCHING ally: "):
+	if eyes[0] != "" or not eyes[1].begins_with("WATCHING ally: "):
 		fails.append("dead, whose ship you see: %s" % [eyes])
 	var said: String = Respawn.why(self, 1, home).lines[0]
 	s.hp[brain] = s.max_hp[brain]
@@ -11147,7 +11253,10 @@ func _crew_test_capture(fails: Array) -> void:
 	request_sit()
 	if _captures.has(1):
 		fails.append("capture: started while an owner crewman is aboard")
+	var with_player := capture_block(cs, mine)
 	crew[9101].dead = 5.0   # the wipe: the crewman...
+	if with_player != STILL_ABOARD or not drone_seats(cs).is_empty() and capture_block(cs, mine) != with_player:
+		fails.append("capture: the words tell a player from the crew ('%s', '%s')" % [with_player, capture_block(cs, mine)])
 	if not drone_seats(cs).is_empty():
 		request_sit()
 		if _captures.has(1):
@@ -11691,7 +11800,7 @@ func _guard_respawn_hud(fails: Array) -> void:
 			var said: String = rp.fit_line(ps, rp.W - rp.BIG_W - 22.0, font)
 			if not said.contains("back aboard your ") or font.get_string_size(said, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x > rp.W - rp.BIG_W - 22.0 - 96.0:
 				fails.append("respawn plate, long names: '%s' of %s" % [said, ps.lines])
-			if people.is_empty() and nm == was_name and said != "back aboard your %s, NO PILOT till then" % nm:
+			if people.is_empty() and nm == was_name and said != "back aboard your %s" % nm:
 				fails.append("respawn plate, nobody flies: '%s'" % said)
 	ship.design.name = was_name
 	crew.erase(9903)
@@ -13084,6 +13193,7 @@ func _run_crew_test() -> void:
 		_put_in_seat(1, was_ship, was_seat)
 	# Every preset: ladders climb both ways; F at a ladder foot never seats you
 	# on another deck (QA r4, Ranger).
+	var empty_before := {}
 	for dn in DesignLib.names():
 		var lid: int = _next_ship_id
 		_next_ship_id += 1
@@ -13095,6 +13205,11 @@ func _run_crew_test() -> void:
 			fails.append("%s %s" % [dn, p])
 		for p in Interior.sink_audit(ls):
 			fails.append("%s %s" % [dn, p])
+		for i in ls.types.size():   # rooms are laid tile by tile where one can stand: elsewhere no machinery is built
+			if ls.cells_of(i).any(func(t): return Interior.walkable(ls, t)) and not Interior.walkable(ls, Interior.machine_tile(ls, i)):
+				fails.append("%s: the %s room %d stays without its machinery" % [dn, ls.types[i], i])
+			if Interior.walkable(ls, Interior.machine_tile(ls, i)) and not Interior.walkable(ls, ls.cells[i]):
+				empty_before[dn] = empty_before.get(dn, []) + [ls.types[i]]
 		for t in Interior.tiles(ls):
 			if Interior.has_ladder(ls, t, 1):
 				var foot: Vector3 = Interior.tile_center(t) + (Interior.ladder_spot_of(ls, t)[0] as Vector3)
@@ -13103,6 +13218,7 @@ func _run_crew_test() -> void:
 					fails.append("%s ladder %s: F seats you on another deck (%s)" % [dn, str(t), st])
 		ships.erase(lid)
 		ls.queue_free()
+	print("[crew-test] rooms whose machine fills their first cell: ", empty_before)
 	# Guard (HUD thread): on Tab the room names are flat words drawn by
 	# crew_overlay from interior.near_flat, and no world-size room label
 	# shows (vision batch 3; lost once in a merge).

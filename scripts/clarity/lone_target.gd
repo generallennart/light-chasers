@@ -14,7 +14,7 @@ const AGAIN := 0.5     # s: what was built deeper in a ship since then follows; 
 ## 29 Dec; tools/nodekey_check.py looks for more of that kind).
 var moved := {}        # ship id -> {instance id of a node: its layers before}; guard
 var _heard := {}       # ship id -> its instance id
-var _next := 0.0
+var _seen_at := {}     # ship id -> when it was last looked through
 
 
 ## shown: the ships in windows now, [] = no window is open.
@@ -30,14 +30,18 @@ func step(arena: Node, shown: Array, t: float) -> void:
 	for id in moved.keys():
 		if not want.has(id):
 			_back(id)
-	var again := t >= _next
-	if again:
-		_next = t + AGAIN
+	# One ship in a picture is looked through again, the longest waiting first: all of
+	# them in one was a stutter twice a second.
+	var again := -1
+	for id in want:
+		if moved.has(id) and t >= float(_seen_at.get(id, 0.0)) + AGAIN and (again < 0 or _seen_at[id] < _seen_at[again]):
+			again = id
 	for id in want:
 		if not moved.has(id):
 			want[id].child_entered_tree.connect(_joined.bind(id), CONNECT_DEFERRED)
 			_heard[id] = want[id].get_instance_id()
-		if again or not moved.has(id):
+		if id == again or not moved.has(id):
+			_seen_at[id] = t
 			_away(want[id], moved.get_or_add(id, {}))
 
 
@@ -49,11 +53,14 @@ func _joined(n: Node, id: int) -> void:
 
 
 func _away(n: Node, was: Dictionary) -> void:
-	if n is VisualInstance3D and not n is Light3D and not n is VisibleOnScreenNotifier3D and n.layers & 1:   # (that one draws nothing)
-		was[n.get_instance_id()] = n.layers
-		n.layers = n.layers & ~1 | Clarity.LAYER_FAR
-	for c in n.get_children():
-		_away(c, was)
+	# The engine looks through the ship: node by node in script it was 12 ms, twice a second.
+	var all: Array[Node] = n.find_children("*", "VisualInstance3D", true, false)
+	if n is VisualInstance3D:
+		all.append(n)
+	for v: VisualInstance3D in all:
+		if v.layers & 1 and not v is Light3D and not v is VisibleOnScreenNotifier3D:   # (that one draws nothing)
+			was[v.get_instance_id()] = v.layers
+			v.layers = v.layers & ~1 | Clarity.LAYER_FAR
 
 
 func _back(id: int) -> void:
@@ -67,3 +74,4 @@ func _back(id: int) -> void:
 	if ship != null:
 		ship.child_entered_tree.disconnect(_joined)
 	_heard.erase(id)
+	_seen_at.erase(id)
