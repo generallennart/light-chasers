@@ -1380,8 +1380,8 @@ func _reel_rules() -> void:
 	_check(a.hook_len < long - 5.0 and a.reeling and Saws.reeled_by(b, arena) == a, "with it the line gets shorter, and the other ship knows at once")
 	tick.call(1, false)
 	_check(a.hook_on != "" and Saws.reeled_by(b, arena) == null, "let go: it holds, nobody pulls")
-	# Vision, 29 Dec: it costs the runner nothing and the saw a third of its arm; thrown
-	# clear, no boost and no hook for a while. The third failed pass ends the hunt.
+	# Vision, 29 Dec: it costs the runner nothing and the saw a fifth of its arm; thrown
+	# clear, no boost and no hook for a while. The fifth failed pass ends the hunt.
 	var arm: int = _find(a, "saw")
 	var held_by: int = _find(b, "armor")
 	b.hp[held_by] = 20.0
@@ -1393,14 +1393,24 @@ func _reel_rules() -> void:
 	a.inputs = {"helm": {"boost": true, "saw": true}}
 	a._step_boost(a.inputs.helm, 1.0 / 60.0, arena)
 	_check(not a.boosting and ShipSystems.boost_blocked(a, arena) != "" and a.cooldown[hk] >= Saws.LINE_REST - 1.0, "the saw ship has no boost and no hook for a while (%s, hook %.0f s)" % [ShipSystems.boost_blocked(a, arena), a.cooldown[hk]])
+	# QA by hand: a lone pilot could not shoot the arm through the bow shield.
+	var bow := range(a.shield_mods.size()).filter(func(q): return a.arc_dir(q).z < -0.5)
+	a._step_shields(1.0 / 60.0)
+	_check(not bow.is_empty() and bow.all(func(q): return a.shield_arc_hp[q] == 0.0) and Saws.bare_for(a) >= int(Saws.BARE) - 1, "its bow shield is down, the arm lies bare for %d s" % Saws.bare_for(a))
 	var teeth := [roundi(100.0 * a.hp[arm] / a.max_hp[arm])]
-	for k in 2:
+	var left := [Saws.passes(a)]
+	for k in 4:
 		b.hp[held_by] = b.max_hp[held_by]
 		a.hp[hk] = a.max_hp[hk]
 		ShipSystems.hook_latch(a, "helm", b, held_by, arena)
 		tick.call(int(60 * ShipSystems.SAW_TEAR) + 20, true)
 		teeth.append(roundi(100.0 * a.hp[arm] / a.max_hp[arm]))
-	_check(teeth[0] in range(64, 69) and teeth[1] in range(30, 35) and Saws.arms(a).is_empty(), "each ship that tears free breaks a third of the arm, the third pass the rest (%s %% left)" % [teeth])
+		left.append(Saws.passes(a))
+	_check(teeth[0] in range(78, 82) and teeth[3] in range(18, 22) and Saws.arms(a).is_empty(), "each ship that tears free breaks a fifth of the arm, the fifth pass the rest (%s %% left)" % [teeth])
+	_check(left == [4, 3, 2, 1, 0], "and the arm says how many passes it has left %s" % [left])
+	a._step_boost({}, 1.0 / 60.0, arena)
+	a._step_shields(1.0 / 60.0)
+	_check(a.boost_empty == 0.0 and bow.all(func(q): return a.shield_arc_hp[q] == 0.0), "the arm gone: its boost is back at once, its shield is not")
 	a.hp[arm] = a.max_hp[arm]
 	a.hp[hk] = a.max_hp[hk]
 	a.boost_empty = 0.0

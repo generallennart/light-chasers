@@ -29,7 +29,8 @@ const HOOK_AT := 150.0      # m from which a bot fires its hook on the way in
 const HOOK_REST := 20.0     # s after a line came off in which a bot does not fire the next
 static var LINE_REST := 20.0   # s the hook rests once a ship has torn free of it (vision, 29 Dec: else they cling for a minute and nobody wins)
 static var BOOST_REST := 20.0  # s until the one who was torn off can boost again
-static var TEETH := 0.34       # share of the arm that breaks off each time
+static var TEETH := 0.2        # share of the arm that breaks off each time
+static var BARE := 20.0        # s its bow shield stays down (0 = it stands): the hunted pilot can shoot the arm
 const SLOW := 4.0          # s after which the slowest bot pilot answers a saw
 const SHOOT_IT := 250.0    # m from which bots aim at an enemy's saw arm
 const TOLD := 20.0         # m: bots start their saw this close
@@ -256,7 +257,7 @@ static func _tear_out(s: Node, o: Node, k: int, arena: Node) -> void:
 
 
 ## A ship has torn free of s (vision, 29 Dec): the blow throws both apart, the boost of
-## s is empty and fills again, its hooks rest, and the disc loses teeth: three passes
+## s is empty and fills again, its hooks rest, and the disc loses teeth: five passes
 ## that fail end the hunt. The controls stay. Without all this the Sawfish, faster
 ## than all it hunts, hung on them for a minute (QA).
 static func thrown_off(s: Node, o: Node, arena: Node) -> void:
@@ -271,7 +272,38 @@ static func thrown_off(s: Node, o: Node, arena: Node) -> void:
 		if s.types[i] == "hook":
 			s.cooldown[i] = maxf(s.cooldown[i], LINE_REST)
 	for i in arms(s):
+		if BARE > 0.0:
+			bare(s, i)
 		s._hurt(i, s.max_hp[i] * TEETH, arena)
+
+
+## The shields over a saw arm go down until the boost is back (QA by hand, 29 Dec: "shoot
+## the saw arm" could not be done alone, the bow shield took every volley and refilled).
+static func bare(s: Node, arm: int) -> void:
+	var way: Vector3 = s.cell_pos(arm).normalized()
+	for a in s.shield_mods.size():
+		if s.arc_dir(a).dot(way) > 0.5:
+			s.shield_arc_hp[a] = 0.0
+			s._arc_delay[a] = maxf(s._arc_delay[a], BARE)
+
+
+## Every peer: s until the shield over its saw arm may come back, 0 = it is not down.
+static func bare_for(s: Node) -> int:
+	var left := 0
+	for i in arms(s):
+		var way: Vector3 = s.cell_pos(i).normalized()
+		for a in mini(s.shield_mods.size(), s.reboot_bytes.size()):
+			if s.arc_dir(a).dot(way) > 0.5:
+				left = maxi(left, s.reboot_bytes[a])
+	return left
+
+
+## Every peer: how many more ships may tear free before the arm is gone, 0 = no arm.
+static func passes(s: Node) -> int:
+	var most := 0
+	for i in arms(s):
+		most = maxi(most, ceili(s.hp[i] / (s.max_hp[i] * TEETH) - 0.01))
+	return most
 
 
 ## Every peer, for the plate: the part this ship loses if it tears free now, -1 = none.
@@ -365,7 +397,7 @@ static func words(s: Node, arena: Node) -> Array:
 	if reels(s):
 		return [true, "reel in"]
 	if s.boost_empty > 0.0:
-		return [false, "saw: they tore free, a third of the arm broke off"]
+		return [false, "saw: they tore free, a fifth of the arm broke off"]
 	# "Them" only with somebody there (vision, 28 Dec).
 	var foe = arena.ships.get(s.target_id)
 	return [false, "saw: touch them with the arm"] if foe != null and foe.alive else []

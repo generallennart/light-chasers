@@ -1634,6 +1634,33 @@ func set_module_hp(i: int, value: float) -> void:
 
 # --- Host simulation ------------------------------------------------------------
 
+func _step_shields(delta: float) -> void:
+	# Shields: each generator's arc regenerates on its own after a pause,
+	# only with the reactor running and shield power in the bank.
+	var shields_on := has_power()
+	shield_max = 0.0
+	var total := 0.0
+	for a in shield_mods.size():
+		var amax: float = arc_max(a)
+		var sdef: Dictionary = Defs.MODULES[types[shield_mods[a]]]
+		if hp[shield_mods[a]] <= 0.0 or not shields_on or not is_online(shield_mods[a]):
+			shield_arc_hp[a] = 0.0
+			continue
+		shield_max += amax
+		_arc_delay[a] -= delta
+		var rb: int = clampi(ceili(_arc_delay[a]), 0, 255) if shield_arc_hp[a] <= 0.0 else 0
+		if reboot_bytes.size() != shield_mods.size():
+			reboot_bytes.resize(shield_mods.size())
+		if reboot_bytes[a] != rb:
+			reboot_bytes[a] = rb
+		if _arc_delay[a] <= 0.0 and shield_arc_hp[a] < amax:
+			# Regeneration spends the generator's own battery (Supply).
+			var regen: float = Supply.shield_draw(self, shield_mods[a], minf(float(sdef.regen) * delta, amax - shield_arc_hp[a]))
+			shield_arc_hp[a] = minf(amax, shield_arc_hp[a] + regen)
+		total += shield_arc_hp[a]
+	shield_hp = total
+
+
 func simulate(delta: float, arena: Node) -> void:
 	if not alive:
 		return
@@ -1729,30 +1756,7 @@ func simulate(delta: float, arena: Node) -> void:
 	if place != transform:
 		transform = place
 
-	# Shields: each generator's arc regenerates on its own after a pause,
-	# only with the reactor running and shield power in the bank.
-	var shields_on := has_power()
-	shield_max = 0.0
-	var total := 0.0
-	for a in shield_mods.size():
-		var amax: float = arc_max(a)
-		var sdef: Dictionary = Defs.MODULES[types[shield_mods[a]]]
-		if hp[shield_mods[a]] <= 0.0 or not shields_on or not is_online(shield_mods[a]):
-			shield_arc_hp[a] = 0.0
-			continue
-		shield_max += amax
-		_arc_delay[a] -= delta
-		var rb: int = clampi(ceili(_arc_delay[a]), 0, 255) if shield_arc_hp[a] <= 0.0 else 0
-		if reboot_bytes.size() != shield_mods.size():
-			reboot_bytes.resize(shield_mods.size())
-		if reboot_bytes[a] != rb:
-			reboot_bytes[a] = rb
-		if _arc_delay[a] <= 0.0 and shield_arc_hp[a] < amax:
-			# Regeneration spends the generator's own battery (Supply).
-			var regen: float = Supply.shield_draw(self, shield_mods[a], minf(float(sdef.regen) * delta, amax - shield_arc_hp[a]))
-			shield_arc_hp[a] = minf(amax, shield_arc_hp[a] + regen)
-		total += shield_arc_hp[a]
-	shield_hp = total
+	_step_shields(delta)
 	# Star heat level for the sheen/HUD (heat arrives in 0.25 s chunks).
 	_heat_rate = lerpf(_heat_rate, _heat_acc / maxf(delta, 0.001), 1.0 - exp(-delta * 1.5))
 	_heat_acc = 0.0
@@ -2044,6 +2048,8 @@ func can_boost() -> bool:
 func _step_boost(helm: Dictionary, delta: float, arena: Node) -> void:
 	# dev_boost: clip tools hold boost from a real pilot seat.
 	boost_empty = maxf(0.0, boost_empty - delta)
+	if boost_empty > 0.0 and Saws.arms(self).is_empty():
+		boost_empty = 0.0   # the hunt is over: it may run home
 	var want: bool = helm.get("boost", false) or (shift_boost and helm.get("cruise", false)) or bool(get_meta("dev_boost", false))
 	var why := ""
 	if want:
