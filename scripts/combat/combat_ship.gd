@@ -2297,7 +2297,21 @@ func _pilot(helm: Dictionary, delta: float, accel: float, thrusters: float, mass
 		var detour: Array = get_meta("cruise_detour", [])
 		if cruise and not detour.is_empty() and Engine.get_physics_frames() - int(detour[1]) <= 2 and thrust_dir.dot(detour[0]) < 0.95 * thrust_dir.length():
 			thrust_dir = (detour[0] as Vector3) * thrust_dir.length()
-		_thrust_toward(velocity + thrust_dir.limit_length(1.0) * 1000.0, delta, accel)
+		var goal := velocity + thrust_dir.limit_length(1.0) * 1000.0
+		if not cruise and not _acc_dir.is_empty() and move.length() > 0.05:
+			# The keys say which way: along those the engines push, across them the ship
+			# comes to rest, so it flies where the pilot points; a boost keeps the old way
+			# (who breaks aside before a ram needs it). A push without measure
+			# called for all side thrusters while the nose stood half a degree beside the
+			# aim: with W held it slid 15 to 28 degrees beside its nose (QA, 29 Dec).
+			var most := 0.0
+			for d in _acc_dir:
+				most = maxf(most, _acc_dir[d])
+			var along := want.inverse() * velocity
+			for k in 3:
+				along[k] = along[k] + move[k] * most * delta if absf(move[k]) > 0.05 else along[k] if boosting else 0.0
+			goal = want * along
+		_thrust_toward(goal, delta, accel)
 		velocity = velocity.move_toward(Vector3.ZERO, Defs.DAMPING * delta * velocity.length())
 	# Attitude: turn toward the wanted pose as fast as the ship can and stop
 	# on it without overshoot.
