@@ -28,7 +28,8 @@ static func face(weight := 600, spread := 0) -> Font:
 	if not _faces.has(k):
 		var f := FontVariation.new()
 		f.base_font = load(FACE_PATH)
-		f.variation_opentype = {"wght": weight}
+		# The axis is named by its number: as the word "wght" it is silently left out.
+		f.variation_opentype = {TextServerManager.get_primary_interface().name_to_tag("wght"): weight}
 		f.spacing_glyph = spread
 		_faces[k] = f
 	return _faces[k]
