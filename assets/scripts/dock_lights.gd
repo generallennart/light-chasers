@@ -2,27 +2,27 @@ class_name DockLights
 extends Node3D
 ## The way home (specs/quiet-part-looks-plan.md, 4). Two rows of small steady
 ## lights round a base's deck come on when a ship of YOUR team is near. Docked,
-## the rows on the side nearest your ship join into one closed line. That line
-## means "docked" and nothing else. Only the base's own team sees any of it.
+## the lamps on the side nearest your ship close up to one tight row round it and
+## the other sides go dark. That means "docked" and nothing else. Only the base's own team sees any of it.
 ## Four small meshes, one a side; a side that is dark is not drawn.
 
 const NEAR := 700.0      # m from the base's hull: the lights come on
 const COME := 1.2        # s to light up
-const JOIN := 0.6        # s for the dots to join
+const JOIN := 0.6        # s for the lamps to close up
 const PROUD := 0.12      # m outside the hull
 const OVER := 0.15       # m over the deck's edge and under it
 const POLL := 0.25       # s
-const STAY := 1.2        # another side must be so much nearer to take the line over
+const STAY := 1.2        # another side must be so much nearer to take the row over
 const SIDES := [Vector3.RIGHT, Vector3.LEFT, Vector3.BACK, Vector3.FORWARD]
 
 static var _shader: Shader = preload("res://assets/shaders/dock_lights.gdshader")
 
 var ship: Node
-var berth := -1          # the side with the closed line, -1 = you are not docked here
+var berth := -1          # the side with the closed row, -1 = you are not docked here
 var lit := false
 var _half := Vector3.ZERO
 var _mid := Vector3.ZERO
-var _on := 0.0
+var _on := [0.0, 0.0, 0.0, 0.0]
 var _shut := [0.0, 0.0, 0.0, 0.0]
 var _rows: Array[MeshInstance3D] = []
 var _gone := -1
@@ -54,17 +54,17 @@ func _process(delta: float) -> void:
 	if _t <= 0.0:
 		_t = POLL
 		_look()
-	var on := move_toward(_on, 1.0 if lit else 0.0, delta / COME)
 	for k in 4:
 		var shut := move_toward(_shut[k], 1.0 if k == berth and lit else 0.0, delta / JOIN)
-		if on == _on and shut == _shut[k]:
+		var on := move_toward(_on[k], 1.0 if lit and (berth < 0 or k == berth) else 0.0, delta / COME)
+		if on == _on[k] and shut == _shut[k]:
 			continue
 		_shut[k] = shut
+		_on[k] = on
 		_rows[k].visible = on > 0.0 or shut > 0.0
 		var mat: ShaderMaterial = _rows[k].material_override
 		mat.set_shader_parameter("on", on)
 		mat.set_shader_parameter("shut", shut)
-	_on = on
 
 
 ## Who looks, who is near, who is docked.

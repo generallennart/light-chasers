@@ -307,6 +307,29 @@ func _do(line: String) -> void:
 			me.global_basis = Basis.looking_at(to.rotated(Vector3.UP, 0.12), Vector3.UP)
 			me.velocity = Vector3.ZERO
 			print("[drive] rock ", best, " ", w[1], " r ", a.rocks[best][1])
+		"post":   # post METRES: a finished field post of my team, so far before my nose
+			var a: Node = _arena()
+			var me: Node = _who(a, "me")
+			var p: Node = a.ships[a.spawn_design(me.team, FieldPost.NAME, me.global_position, 0.0, 0, FieldPost.design(), a.economy.sys_of(me))]
+			p.global_position = me.global_transform * Vector3(0, 0, -(n.call(1) + p.radius + me.radius))
+			print("[drive] post r ", p.radius, " docked ", a.economy.docked_base(me) == p)
+		"row":   # row METRES MATERIAL MATERIAL ...: copies of such rocks, all 9 m, side by side before my nose
+			var a: Node = _arena()
+			var me: Node = _who(a, "me")
+			for k in range(2, w.size()):
+				var at := -1
+				for i in a.rocks.size():
+					if a.economy.rock_info[i].material == w[k] and a.rock_nodes[i] != null and (at < 0 or absf(a.rocks[i][1] - 9.0) < absf(a.rocks[at][1] - 9.0)):
+						at = i
+				if at < 0:
+					print("[drive] no rock of ", w[k])
+					continue
+				var c: Node3D = a.rock_nodes[at].duplicate()
+				a.add_child(c)
+				c.visible = true
+				c.scale *= 9.0 / a.rocks[at][1]
+				c.global_position = me.global_transform * Vector3((k - (w.size() + 1) * 0.5) * 22.0, 4.0, -(n.call(1) + 9.0 + me.radius))
+				print("[drive] row ", w[k], " r ", a.rocks[at][1])
 		"home":   # home METRES TURN [UP] [foe]: my ship so far from my (the enemy's) Outpost's hull, TURN degrees round it, nose to it
 			var me: Node = _who(_arena(), "me")
 			var b: Node = _arena().match_rules.home_base(1 - me.team if "foe" in w else me.team)
