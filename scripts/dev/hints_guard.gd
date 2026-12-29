@@ -5026,6 +5026,23 @@ func _saw_fell() -> String:
 		return "the arm of a ship that never sawed us fell, and the plate reads '%s'" % stranger.replace("\n", " / ")
 	if not free.begins_with("FREE") or fell != "SAW ARM SHOT OFF\nit cannot saw you again" or signs != [] or past != "":
 		return "their arm: before '%s', shot off '%s', signs %s, 4 s later '%s'" % [free.replace("\n", " / "), fell.replace("\n", " / "), signs, past]
+	# Used up by a pass that failed: broken, not shot off.
+	var worn: Node = await _foe("Sawfish", at[0] + Vector3(0, 0, -150))
+	arm = Saws.arms(worn)[0]
+	till = Time.get_ticks_msec() + 1500
+	while Time.get_ticks_msec() < till:
+		worn.saws = PackedInt32Array([arm, _me.ship_id, 0])
+		worn.global_position = at[0] + Vector3(0, 0, -150)
+		await get_tree().process_frame
+	worn.saws = PackedInt32Array()
+	worn.hp[arm] = worn.max_hp[arm] * Saws.TEETH * 0.5
+	Saws.thrown_off(worn, _me, arena)
+	await _wait(1.0)
+	fell = _ctl._incoming.text
+	worn.queue_free()
+	arena.ships.erase(worn.ship_id)
+	if fell != "SAW ARM BROKEN\nit cannot saw you again":
+		return "a pass took the last of their arm, and the plate reads '%s'" % fell.replace("\n", " / ")
 	# Our own.
 	var was: int = await _board("Sawfish")
 	at[0] = _me.global_position
