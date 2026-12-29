@@ -1147,9 +1147,13 @@ func _draw_rock_name(s: Node3D) -> void:
 	Clarity.add_block(box)   # region labels step clear
 	draw_rect(box, Color(0.03, 0.04, 0.07, 0.75))
 	_text(p, words, TEXT, 15)
+	rock_where = [at, Engine.get_process_frames()]
 
 
 var _rock_name_spot := 0
+## Where the rock is that stands named with its distance, and in which frame: a
+## lesson's marker on it says neither again.
+static var rock_where := [Vector3.INF, -10]
 var _rock_box := Rect2()
 var rock_named := ""   # guard: the words drawn this frame
 
@@ -1966,7 +1970,7 @@ func _refresh_panel() -> void:
 		var state := "ready" if q.full else ("%d ghost parts" % q.ghosts if q.ok else "not enough")
 		b.text = "%s  ·  %d  ·  %d s  ·  Ferrite %d  Volatiles %d  ·  %s" % [n, int(q.value), int(q.time), int(cost.get("ferrite", 0)), int(cost.get("volatiles", 0)), state]
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		b.tooltip_text = DesignLib.get_design(n).get("note", "")
+		b.tooltip_text = AsDesigned.note_of(DesignLib.get_design(n))
 		if not q.ok:
 			b.modulate = Color(0.75, 0.75, 0.75)
 		b.pressed.connect(func(): econ().ask_print(n))

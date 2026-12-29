@@ -701,6 +701,10 @@ func _ready() -> void:
 			var ds: Node = load("res://scripts/dev/duel_sim.gd").new()
 			ds.arena = self
 			add_child(ds)
+	var lines := CruiseLines.new()
+	lines.name = "CruiseLines"
+	lines.arena = self
+	add_child(lines)
 	var own_snd := OwnShipSound.new()
 	own_snd.name = "OwnShipSound"
 	own_snd.arena = self
@@ -3756,7 +3760,8 @@ func eva_exit() -> void:
 
 
 ## Walking on through an open door to a lost room of your own ship: outside, as
-## from a hatch, only nothing holds the air behind you (vision, 25 Dec).
+## from a hatch, only nothing holds the air behind you (vision, 25 Dec). Also out
+## of an enemy ship: whoever came in by a hole can leave by it.
 @rpc("any_peer", "reliable")
 func eva_step_out() -> void:
 	if not multiplayer.is_server():
@@ -3766,8 +3771,11 @@ func eva_step_out() -> void:
 	if c == null or c.get("dead", 0.0) > 0.0 or c.walk == 0 or not ships.has(c.walk) or not avatar_pos.has(peer) or person_stun(peer) > 0.0:
 		return
 	var s = ships[c.walk]
-	var way: Array = Hazards.way_out(s, avatar_pos[peer][1], Hazards.STEP_OUT + 0.6)   # the walker's own screen is a step ahead
-	if way.is_empty() or not Hulk.ours(s, c.team) or _time - float(c.get("eva_in_at", -99.0)) < 1.0:
+	if not Hulk.ours(s, c.team) and match_rules and match_rules.core_on(peer) >= 0:
+		return   # their Core in your arms: it goes to your ship from the hole, not out with you (crew, 28 Dec)
+	var near := Hazards.STEP_OUT + 0.6   # the walker's own screen is a step ahead
+	var way: Array = Hazards.way_out(s, avatar_pos[peer][1], near) if Hulk.ours(s, c.team) else Eva.climb_out(s, avatar_pos[peer][1], near)
+	if way.is_empty() or _time - float(c.get("eva_in_at", -99.0)) < 1.0:
 		return
 	var at: Vector3 = Interior.tile_center(way[1]) + Vector3(0, Interior.BODY_Y, 0)
 	board_heard.rpc("step_out", s.ship_id, avatar_pos[peer][1], peer, 0.0)
@@ -4103,6 +4111,9 @@ func launch_pod(aim: Vector3 = Vector3.ZERO) -> void:
 		_tile_notice_to(peer, "POD", "No Command Points for the pod bay: the pilot must free CP (P) or more crew come aboard")
 		return
 	if bay < 0 or not home.pod_ready(bay) or not home.pod_back(bay, _time):
+		return
+	if OutDrones.pod_shut(home, bay):
+		_tile_notice_to(peer, "POD", PodSight.NO_WAY)
 		return
 	# Aimed and fired (G 2026-12-09): the pod leaves along the boarder's aim
 	# (or at the locked target if no aim came with the click).
@@ -12516,6 +12527,25 @@ func _run_crew_test() -> void:
 	_put_on_foot(1, own.ship_id, Interior.tile_center(Vector3i(pc)))
 	own.load_pods()
 	own.remove_meta("pod_back")
+	# Closed in on every side it stays (28 Dec); one side open again, it leaves.
+	var round_it := []
+	for q: Vector3i in own.cells_of(pb):
+		for d: Vector3i in [Vector3i.UP, Vector3i.DOWN, Vector3i.LEFT, Vector3i.RIGHT, Vector3i.FORWARD, Vector3i.BACK]:
+			if not q + d in own.cells_of(pb):
+				round_it.append(q + d)
+	var kept: Array = own.cells.duplicate()
+	var spare := range(own.types.size()).filter(func(j): return own.hp[j] > 0.0 and own.types[j] in ["armor", "hull"] and not own.cells[j] in round_it)
+	var free := round_it.filter(func(q): return not range(own.types.size()).any(func(j): return own.hp[j] > 0.0 and q in own.cells_of(j)))
+	if spare.size() < free.size():
+		fails.append("pod: not enough plates to close its bay in for the test")
+	else:
+		for k in free.size():
+			own.cells[spare[k]] = free[k]
+		launch_pod(pod_aim)
+		if _pods.has(1) or not own.pod_ready(pb):
+			fails.append("a pod closed in on every side left through the hull")
+		for j in kept.size():
+			own.cells[j] = kept[j]
 	launch_pod(pod_aim)
 	if not _pods.has(1):
 		fails.append("pod did not launch")

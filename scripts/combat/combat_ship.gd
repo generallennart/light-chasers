@@ -1729,7 +1729,7 @@ func simulate(delta: float, arena: Node) -> void:
 		var dir: Vector3 = Gunnery.fire_dir(self, i, _aim_for(seat).normalized())
 		if seat == "control":
 			dir = ControlLinks.dir_of(self, i, int(inputs[seat].get("eye", -1)), dir, float(inputs[seat].get("reach", 0.0)))
-		dir = _assist(dir, global_transform * muzzle_local, w, Defs.HELM_AIM_ASSIST if seat == "helm" else Defs.AIM_ASSIST, arena, seat if w.has("effect") else "")
+		dir = _assist(dir, global_transform * muzzle_local, w, Defs.HELM_AIM_ASSIST if seat == "helm" else Defs.AIM_ASSIST, arena, seat if w.has("effect") else "", person_aims(seat, arena))
 		# Firing arcs (Cosmoteer): out of its cone, or with one of our own
 		# parts in the line of fire, the gun holds its fire and its charge.
 		if Gunnery.can_bear(self, i, dir) != "":
@@ -2330,13 +2330,17 @@ func pilot_scatter() -> float:
 
 ## Aim helper: if the shot points close enough to the declared target tile
 ## (or the locked ship), steer it onto the tile with lead.
-func _assist(dir: Vector3, muzzle: Vector3, w: Dictionary, max_angle: float, arena: Node, seat := "") -> Vector3:
+func _assist(dir: Vector3, muzzle: Vector3, w: Dictionary, max_angle: float, arena: Node, seat := "", person := false) -> Vector3:
 	var t = arena.ships.get(target_id)
 	if t == null or not (t.alive or t.wreck >= 0.0) or not arena.same_space(self, t):
 		return dir
 	var point: Vector3 = t.global_position
 	if target_module >= 0 and target_module < t.cells.size() and t.hp[target_module] > 0.0:
 		point = t.global_transform * (t.cell_pos(target_module))
+	elif person:
+		var at := pointed_part(t, muzzle, dir, Clarity.speed(w))
+		if at >= 0:
+			point = t.global_transform * t.cell_pos(at)
 	var sp: Array = seat_part.get(seat, [])
 	if sp.size() == 3 and sp[0] >= 0 and sp[1] == target_id and Engine.get_physics_frames() - int(sp[2]) < 10 and sp[0] < t.cells.size():
 		point = t.global_transform * t.cell_pos(sp[0])
@@ -2346,6 +2350,30 @@ func _assist(dir: Vector3, muzzle: Vector3, w: Dictionary, max_angle: float, are
 	if dir.angle_to(want) <= max_angle:
 		return want
 	return dir
+
+
+## True if a person aims this seat's guns; hired hands and bots get no such help.
+func person_aims(seat: String, arena: Node) -> bool:
+	return arena.seat_taken(ship_id, seat) or seat in get_meta("dev_point", [])   # bench (duel_sim)
+
+
+## The part of ship t a person points at along dir from "from": the living one
+## nearest to that line, where it is seen now or where a shot would meet it
+## (some aim at the ship, some ahead of it). -1 = t has no part left.
+func pointed_part(t: Node, from: Vector3, dir: Vector3, speed: float) -> int:
+	var best := -1
+	var least := INF
+	var way := dir.normalized()
+	var drift: Vector3 = (t.velocity - velocity) * (from.distance_to(t.global_position) / speed)
+	for i in t.cells.size():
+		if t.hp[i] <= 0.0 or t.ghost[i]:
+			continue
+		var p: Vector3 = t.global_transform * t.cell_pos(i) - from
+		var off := minf(way.angle_to(p), way.angle_to(p + drift))
+		if off < least:
+			least = off
+			best = i
+	return best
 
 
 ## Returns true if the point (world space) is inside the shield bubble.
