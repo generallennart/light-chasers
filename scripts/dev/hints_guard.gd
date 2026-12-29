@@ -86,7 +86,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _dead_base, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _names_wait, _gun_window, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _dry, _calm_base, _lone_raid, _closes, _gas_flash, _one_gate, _way_ahead, _arrives, _jumped, _dies]:
+	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _at_gate, _outpost, _dead_base, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _names_wait, _gun_window, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _dry, _closes, _gas_flash, _calm_base, _lone_raid, _one_gate, _way_ahead, _arrives, _jumped, _dies]:
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -5541,6 +5541,12 @@ func _lone_raid() -> String:
 		if not "gun1" in arena.drone_seats(b) or not _ctl.walk_info.get("acts", []).any(func(a): return str(a[1]).begins_with("MAN GUN")):
 			out = "a crewmate at gun 1 (%s), and I read %s" % [arena.drone_seats(b), _ctl.walk_info.get("acts", [])]
 	_hold = Callable()
+	# The next part begins in peace, at the helm.
+	arena.crew.erase(900 + int(foe.ship_id))
+	arena.ships.erase(foe.ship_id)
+	foe.queue_free()
+	arena._put_in_seat(1, _me.ship_id, "helm")
+	await _wait(1.0)
 	return out
 
 
@@ -5574,7 +5580,9 @@ func _closes() -> String:
 		them.clear()
 		_ctl.closing._met = false
 		_ctl.closing._gone = 0.0
-	for o in Closing.foes(arena, _me, Closing.FAR):   # an earlier part's enemy (_lone_raid leaves its Vanguard)
+	_me.global_basis = Basis.IDENTITY
+	_ctl._set_heading_from(_me)
+	for o in Closing.foes(arena, _me, Closing.FAR):   # an earlier part's enemy
 		o.alive = false
 		arena.ships.erase(o.ship_id)
 		o.queue_free()
@@ -5616,8 +5624,12 @@ func _closes() -> String:
 	await _wait(1.5)
 	await _snap("closing")
 	var later: String = stands.call()
-	if _ctl._split._marks_at.size() < 2:
-		return "'%s' stands, and nothing marks them ahead of me" % later
+	var marks: int = _ctl._split._marks_at.size()
+	for k in 20:   # the list is filled anew each frame: the best of a few
+		await get_tree().process_frame
+		marks = maxi(marks, _ctl._split._marks_at.size())
+	if marks < 2:
+		return "'%s' stands, and nothing marks them ahead of me (%d marks, drawn %s, simple %s, map %s, mine %s, in sight %s, shown %s)" % [later, marks, _ctl._split.visible, Clarity.simple(), Clarity.map_open, _ctl._split.mine.display_name() if _ctl._split.mine else "-", them.map(func(o): return Clarity.in_sight(_me, o)), Closing.shown.keys()]
 	print("[closing] '%s', then '%s', on the amber plate %s" % [first, later, board])
 	if first != "2 PIRATES CLOSING · 2.0 km" or not board or not later.begins_with("2 PIRATES CLOSING · 1.") or later == first:
 		return "two pirates come, and the plate says '%s', then '%s' (amber plate %s)" % [first, later, board]
