@@ -189,7 +189,7 @@ const COURSES := [
 			{"id": "trade", "title": "THE EXCHANGE", "script": "res://scripts/tutorial/act_trade.gd"}],
 		"length": "4 min",
 		"sheet": {"sub": "earning materials and money",
-			"foot": "Raiders come while you mine? With fuel in the tank: hold {jump} at once, then hold {S} and back away. Inside 300 m their tractor stops the jump.",
+			"foot": "Raiders come while you mine? Hold {jump} at once, lock one on ({RIGHT CLICK}) and back away with {S}: a tractor within 300 m stops the jump. No distance is safe standing still.",
 			"cards": [
 				["THE ROCK", "Fly close to a rock and stop: the mining laser reaches 150 m.", "stop"],
 				["THE LASER", "Nose on the rock, {N} turns the mining laser on. Loose ore floats free. Aimed by hand from a control room it cuts faster.", "laser"],
