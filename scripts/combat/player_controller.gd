@@ -489,7 +489,7 @@ func _build_window(layer: CanvasLayer) -> void:
 	_window_cam = Camera3D.new()
 	_window_cam.far = Clarity.far()
 	_window_cam.fov = 34
-	_window_cam.cull_mask = CloudHalf.other_view(_window_cam.cull_mask) & ~Clarity.LAYER_ROOMS
+	_window_cam.cull_mask = CloudHalf.other_view(_window_cam.cull_mask) & ~(Clarity.LAYER_ROOMS | Clarity.LAYER_FLOORS)
 	sub.add_child(_window_cam)
 	_window_cam.current = true
 	_window_ring = Control.new()

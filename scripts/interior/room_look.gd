@@ -12,6 +12,59 @@ const AO_ALPHA := 0.42      # how dark it gets right at the wall
 
 static var calm := "--calm-inside" in OS.get_cmdline_user_args()   # v0.25 trial: one calm floor, your room in the light
 
+
+## People stay as bright as ever where a room lies in shade (ShipInterior._step_shade):
+## whatever stands under `n` marks its place in the stencil, the shade leaves it out.
+const STENCIL := 1
+
+static func in_shade_too(n: Node) -> void:
+	if not calm:
+		return
+	for mi: MeshInstance3D in n.find_children("*", "MeshInstance3D", true, false):
+		var m := mi.material_override as BaseMaterial3D
+		if m == null or m.stencil_mode != BaseMaterial3D.STENCIL_MODE_DISABLED:
+			continue
+		m.stencil_mode = BaseMaterial3D.STENCIL_MODE_CUSTOM
+		m.stencil_flags = BaseMaterial3D.STENCIL_FLAG_WRITE
+		m.stencil_compare = BaseMaterial3D.STENCIL_COMPARE_ALWAYS
+		m.stencil_reference = STENCIL
+		m.render_priority = 1   # after the walls, else somebody behind one would show in its shade
+
+
+static var _signs := {}   # icon -> material
+static var _sign_quad: QuadMesh
+const SIGN := 0.48   # m, a room's sign on its door post
+
+## The room's sign on a small dark plate, lying on the wall beside its door.
+static func door_sign(type: String) -> MeshInstance3D:
+	var key := RoomArt.icon_name(type)
+	if not _signs.has(key):
+		var img := RoomArt.bar_icon(type).get_image().duplicate() as Image
+		if img.is_compressed():
+			img.decompress()
+		img.convert(Image.FORMAT_RGBA8)
+		img.resize(104, 104, Image.INTERPOLATE_LANCZOS)
+		var plate := Image.create(128, 128, false, Image.FORMAT_RGBA8)
+		plate.fill(Color(0.8, 0.79, 0.74))
+		plate.fill_rect(Rect2i(5, 5, 118, 118), Color(0.05, 0.055, 0.07))
+		plate.blend_rect(img, Rect2i(0, 0, 104, 104), Vector2i(12, 12))
+		plate.generate_mipmaps()
+		var m := StandardMaterial3D.new()
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.albedo_texture = ImageTexture.create_from_image(plate)
+		_signs[key] = m
+	if _sign_quad == null:
+		_sign_quad = QuadMesh.new()
+		_sign_quad.size = Vector2(SIGN, SIGN)
+		_sign_quad.orientation = PlaneMesh.FACE_Y
+	var mi := MeshInstance3D.new()
+	mi.name = "DoorSign"
+	mi.mesh = _sign_quad
+	mi.material_override = _signs[key]
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
+
+
 static var _tex: Dictionary = {}
 static var _ao_batches: Dictionary = {}
 static var _ao_mat: StandardMaterial3D
