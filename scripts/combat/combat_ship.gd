@@ -2426,15 +2426,16 @@ func _pilot(helm: Dictionary, delta: float, accel: float, thrusters: float, mass
 
 
 ## Free flight slows a ship down by itself, but not along a key held sideways, up, down or
-## astern: there a weak thruster pushes on until the ship is as fast as ahead, as it is with
-## the lock (one key, one speed; before, a frigate's A and D gave a quarter of that).
+## astern up to Defs.FREE_SIDE_SPEED: a weak thruster pushes on until then, as it does with the
+## lock (before, a frigate slid to the side at 1.4 m/s).
 func _free_drag(pose: Basis, move: Vector3, top: float, delta: float) -> Vector3:
+	var upto := minf(top, Defs.FREE_SIDE_SPEED)
 	var keep := 1.0 - minf(Defs.DAMPING * delta, 1.0)
 	var v := pose.inverse() * velocity
 	if move.x == 0.0 and move.y == 0.0 and move.z <= 0.0 or v.length() > top:
 		return velocity.move_toward(Vector3.ZERO, Defs.DAMPING * delta * velocity.length())
 	for k in 3:
-		if not (absf(move[k]) > 0.05 and v[k] * move[k] > 0.0 and absf(v[k]) < top * absf(move[k])) or k == 2 and move.z < 0.0:
+		if not (absf(move[k]) > 0.05 and v[k] * move[k] > 0.0 and absf(v[k]) < upto * absf(move[k])) or k == 2 and move.z < 0.0:
 			v[k] *= keep
 	return pose * v
 

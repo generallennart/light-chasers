@@ -805,6 +805,9 @@ const ANGULAR_DAMPING := 3.0
 ## and the farthest range a lock holds.
 const PILOT_SPEED_FRAC := 1.0
 const LOCK_MAX_RANGE := 900.0
+## Without a lock space slows a ship along a held side, up, down or back key only above
+## this, m/s: a frigate slides as fast as locked, a shuttle still stops where it is meant to.
+const FREE_SIDE_SPEED := 6.0
 ## A locked ship holding its range lets a closing enemy come in (it matches
 ## the enemy's sideways and retreating motion, never its approach) beyond its
 ## own reach or when the pilot set no distance (CombatShip.hold_yields).

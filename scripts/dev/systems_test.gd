@@ -3322,7 +3322,7 @@ func _lock_free(names := DesignLib.names(), boosts := [false, true]) -> void:
 					if lock:
 						locked = top
 					elif not boost:
-						_check(top > locked * 0.92, "%s, %s held: %.1f m/s without the lock, %.1f with it" % [n, dir, top, locked])
+						_check(top >= (locked if dir.z < 0.0 else minf(locked, Defs.FREE_SIDE_SPEED)) * 0.92, "%s, %s held: %.1f m/s without the lock, %.1f with it" % [n, dir, top, locked])
 		print("[lock free] %s | %s" % [n, " | ".join(row)])
 
 
