@@ -2913,6 +2913,8 @@ func offline_note(seat: String = "") -> String:
 
 
 func _unpack_air() -> void:
+	if air_bytes.is_empty():   # just spawned, the host's numbers come a frame later
+		return
 	var out := {}
 	var n := 0
 	for t in _Interior.tiles(self):
@@ -2924,6 +2926,8 @@ func _unpack_air() -> void:
 
 
 func _unpack_doors() -> void:
+	if door_bytes.is_empty():   # a changed ship had no doors for a frame or two on a friend's screen
+		return
 	var out := {}
 	var lk := {}
 	var edges: Array = _Interior.door_edges(self)
