@@ -400,7 +400,8 @@ func _cut_line(ship: Node, seat: String, empty: Array) -> String:
 	for i in ship.types.size():
 		if ship.seat_of[i] == seat and Defs.MODULES[ship.types[i]].has("weapon") and ship.hp[i] > 0.0 and not ship.ghost[i] and not i in empty:
 			return ""   # it still fires
-	return WayRound.line(ship, seat, Clarity.fight_now, not _air_orders())
+	var line: String = WayRound.line(ship, seat, Clarity.fight_now, not _air_orders())
+	return "CUT OFF: no way out" if line == WayRound.STAY and controller.walk_hud != null and controller.walk_hud.no_way else line
 
 
 ## A gunner's seat whose guns all broke off, "" = it has one, or never had any.

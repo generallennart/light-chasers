@@ -8378,7 +8378,7 @@ func _shot_off() -> String:
 		out = "gun 1 is not cut off, or there is no way round: %s" % way
 	for c: Array in [["loaded", true, true, 100.0, true, "", ""], ["dry", false, true, 100.0, true, "CUT OFF: [%s] stand up, %s round outside · a shot near you kills", ""],
 			["no_way", false, false, 100.0, true, WayRound.STAY, ""], ["no_air", true, true, 3.0, true, "", "stand up, %s round outside · a shot near you kills"],
-			["no_air_no_way", true, false, 3.0, true, "", "cut off, no way out: you will respawn"], ["calm", false, true, 100.0, false, "CUT OFF: [%s] stand up, %s round outside", ""]]:
+			["no_air_no_way", true, false, 3.0, true, "", "cut off, no way out: you will respawn"], ["no_air_no_way_dry", false, false, 3.0, true, "CUT OFF: no way out", ""], ["calm", false, true, 100.0, false, "CUT OFF: [%s] stand up, %s round outside", ""]]:
 		if out != "":
 			break
 		st.rounds = c[1]
@@ -8395,6 +8395,16 @@ func _shot_off() -> String:
 			out = "%s: the gun seat reads '%s', not '%s'" % [c[0], bar.head_now, want]
 		elif act != "" and (hud.air_drawn.is_empty() or hud.air_drawn[1][1] != act):
 			out = "%s: the plate reads %s, not '%s'" % [c[0], hud.air_drawn, act]
+		elif "go there" in _ctl.notice_now():
+			out = "%s: who cannot go anywhere is told '%s'" % [c[0], _ctl.notice_now()]
+		elif c[0].begins_with("no_air_no_way") and hud.no_way != true:
+			out = "%s: the air's plate does not know that there is no way" % c[0]
+		if out == "" and c[0] == "no_air_no_way":   # then it is one line to the end, off the target
+			await _wait(2.5)
+			await _snap("cut_no_air_no_way_line", true)
+			print("[cut] later: air %s, small %s" % [hud.air_drawn, hud.air_small])
+			if not hud.air_small or hud.air_drawn[2].size.y > 30.0 or hud.air_drawn[2].end.y > 300.0:
+				out = "no air and no way: after 3 s the plate still stands big: %s" % [hud.air_drawn]
 	# Up: the arrow to the hole, then outside the way in, never back into the same room.
 	st.fight = true
 	st.rounds = false
@@ -8518,7 +8528,11 @@ func _dead_waits() -> String:
 		await _snap("waits_" + row[0], true)
 		if out != "":
 			continue
-		if not Rect2(Vector2.ZERO, m.size).encloses(m._own):
+		if not "nobody flies your " in _ctl._hud.text or "WATCHING" in _ctl._hud.text or "PILOT" in _ctl._hud.text:
+			out = "%s: the head reads '%s'" % [row[0], _ctl._hud.text]
+		elif arena.economy != null and arena.economy.view.hud._notices.any(func(q: Array) -> bool: return str(q[0]).begins_with("HOME:")):
+			out = "%s: good news from home in the fight" % row[0]
+		elif not Rect2(Vector2.ZERO, m.size).encloses(m._own):
 			out = "%s: my ship is not whole in the picture: %s" % [row[0], m._own]
 		elif said.is_empty() or not str(said[0][0]).begins_with("FIRING AT YOUR SHIP: Vanguard"):
 			out = "%s: the one who fires is told as %s" % [row[0], said]

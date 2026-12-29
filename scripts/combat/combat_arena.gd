@@ -8868,7 +8868,7 @@ func _crew_test_gives_up(fails: Array) -> void:
 		fails.append("gives up: a place picked by hand is taken away")
 	go.call(true, false, true)
 	var eyes := [s, home].map(func(x): return Controller.watch_words(x, Clarity.my_ship(self, crew[1])))
-	if eyes[0] != "WATCHING your Vanguard" or not eyes[1].begins_with("WATCHING ally: "):
+	if eyes[0] != "" or not eyes[1].begins_with("WATCHING ally: "):
 		fails.append("dead, whose ship you see: %s" % [eyes])
 	var said: String = Respawn.why(self, 1, home).lines[0]
 	s.hp[brain] = s.max_hp[brain]
@@ -11702,7 +11702,7 @@ func _guard_respawn_hud(fails: Array) -> void:
 			var said: String = rp.fit_line(ps, rp.W - rp.BIG_W - 22.0, font)
 			if not said.contains("back aboard your ") or font.get_string_size(said, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x > rp.W - rp.BIG_W - 22.0 - 96.0:
 				fails.append("respawn plate, long names: '%s' of %s" % [said, ps.lines])
-			if people.is_empty() and nm == was_name and said != "back aboard your %s, NO PILOT till then" % nm:
+			if people.is_empty() and nm == was_name and said != "back aboard your %s" % nm:
 				fails.append("respawn plate, nobody flies: '%s'" % said)
 	ship.design.name = was_name
 	crew.erase(9903)

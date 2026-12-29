@@ -2515,15 +2515,26 @@ func _loss_alerts(sh: Node) -> void:
 			_loss_queue.append(fam)
 		_loss_seen[fam] = now
 	_loss_queue = LOSSES.filter(func(q): return q in _loss_queue and _loss_seen[q] != "")   # mended meanwhile: nothing to say
+	if _cut_off(sh):   # "go there" is no order for whoever cannot walk there; their own way out stands alone (vision, 29 Dec)
+		_loss_queue = []
+		for fam: String in LOSSES:
+			if _loss_seen.get(fam, "") != "" and plates.drop(loss_words(fam, _loss_seen[fam])):
+				_stand_notice()
 	if _loss_queue.is_empty():
 		return
 	_loss_t += get_process_delta_time()
 	if notice_idle() or _loss_t >= LOSS_WAIT:
 		_loss_t = 0.0
 		var next: String = _loss_queue.pop_front()
-		var lost_seat := str(_my().get("seat", ""))
-		var cut: bool = lost_seat != "" and lost_seat != "helm" and arena.ships.has(_my().get("ship", 0)) and not WayRound.cut(arena.ships[_my().ship], Interior.seat_tile(arena.ships[_my().ship], lost_seat)).is_empty()
-		_show_notice(loss_words(next, _loss_seen[next]) if not cut else loss_words(next, _loss_seen[next]).get_slice(", go there", 0))   # nobody walks there from a room that is cut off
+		_show_notice(loss_words(next, _loss_seen[next]))
+
+
+## I am in a room that is shot off from the rest of ship sh.
+func _cut_off(sh: Node) -> bool:
+	var seat := str(_my().get("seat", ""))
+	if seat == "helm" or int(_my().get("ship" if seat != "" else "walk", 0)) != sh.ship_id:
+		return false
+	return not WayRound.cut(sh, Interior.seat_tile(sh, seat) if seat != "" else Interior.tile_of(_walk_pos)).is_empty()
 
 
 ## The jump drive is the pilot's; the first break has told them of the shields already.
@@ -4873,7 +4884,7 @@ func _update_dead_view(me: Dictionary, delta: float) -> void:
 			# watching your killer).
 			label = watch_words(watch, Clarity.my_ship(arena, me))
 			if not respawn_picker.plate_on(me) and team_ships.size() > 1:
-				label += "   (Q / E: other ally)"   # else the keys are under the plate
+				label += ("   " if label != "" else "") + "(Q / E: other ally)"   # else the keys are under the plate
 	dead_watch = watch
 	watch_count = team_ships.size()
 	_dead_cam_at = ["watch" if watch else "orbit", weakref(watch), Vector3.ZERO, Engine.get_physics_frames()]
@@ -4896,7 +4907,7 @@ func _update_dead_view(me: Dictionary, delta: float) -> void:
 	if record == "left":
 		head = "RESPAWN ELSEWHERE"   # no death head: you chose it (vision)
 	elif ship_lives:
-		head = death_head(true, _death_cause(me) if record != "" else "") + "  ·  your " + home.display_name() + " flies on"
+		head = death_head(true, _death_cause(me) if record != "" else "") + "  ·  " + ("your %s flies on" if Clarity.seat_player(arena, home.ship_id, "helm") != "" or arena.bot_at(home, "helm") else "nobody flies your %s") % home.display_name()
 	elif me.has("then"):   # it was lost while you waited (vision, 29 Dec: told once how it ended)
 		head += "  ·  " + then_words(me.then)
 	var lines := respawn_lines(me, wait)
@@ -4919,9 +4930,10 @@ static func then_words(then: Array) -> String:
 	return "then your %s was destroyed" % then[0] + ((": " + why) if why != "" else "")
 
 
-## Whose ship a dead player sees: their own is no ally (vision, 25 Dec).
+## Whose ship a dead player sees: their own is no ally (vision, 25 Dec), and the
+## head names it already (HUD, 29 Dec).
 static func watch_words(s: Node, own: Node) -> String:
-	return "WATCHING your " + s.mark_name() if s == own else "WATCHING ally: " + s.mark_title()
+	return "" if s == own else "WATCHING ally: " + s.mark_title()
 
 
 ## Top of the dead player's one line above a panel that starts at `top`.
