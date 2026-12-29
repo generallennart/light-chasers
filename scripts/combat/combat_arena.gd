@@ -6532,15 +6532,13 @@ func _impact(pos: Vector3, kind: int, owner: int, team: int, seat: String, targe
 		controller.on_my_impact(kind, text)
 	if controller and controller._fx:
 		controller._fx.on_impact(pos, kind, rel, col, target_ship, module, dmg, broke, weapon, through)
-	# Range cues + hit confirm / got-hit (clarity: readable in the main view).
+	# Range cues + hit confirm (clarity: readable in the main view).
 	if controller and kind != IMPACT_MISS:
 		if rel == REL_ME or rel == REL_CREW:
 			Clarity.hit_confirm = 0.32
 			Clarity.hit_confirm_broke = broke
 		var mine_s = ships.get(controller.my().get("ship", 0))
 		if mine_s and target_ship == mine_s.ship_id and rel == REL_ENEMY:
-			Clarity.got_hit = 0.45 if not broke else 0.7
-			Clarity.got_hit_dir = (pos - mine_s.global_position).normalized()
 			if broke:
 				CameraShake.request(pos, 0.4, 12.0, "broke")
 
