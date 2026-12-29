@@ -3991,6 +3991,13 @@ func _place_camera(ship: Node, seat: String, delta: float) -> void:
 		var turret := _turret_pos(ship, seat, true)
 		var dir := _aim_dir(ship)
 		var up: Vector3 = Smooth.xf(ship).basis.y
+		if seat == "control" and eye_gun(ship, seat) < 0:
+			# No gun to look from: the whole ship from outside, the way you look,
+			# not the room's own place under the hull (it filled half the picture).
+			_camera.global_position = Smooth.xf(ship).origin - dir * ship.radius * 2.6 * _zoom + up * ship.radius * 0.9
+			if absf(dir.dot(up)) < 0.99:
+				_camera.global_basis = Basis.looking_at(dir, up)
+			return
 		# From just over the gun (G Q30): your eye sits behind and above the
 		# barrel, so the crosshair is where it shoots.
 		var u := Unit.CELL / 3.0   # tuned on 3 m cells; follows the grid unit
