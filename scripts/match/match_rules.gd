@@ -287,7 +287,7 @@ func _process(delta: float) -> void:
 	if not multiplayer.is_server():
 		clock += delta   # smooth between syncs
 	if _hud:
-		_show_loose(delta)
+		_show_loose()
 	if _hud and winner == -2:
 		EndSound.step(cores, out, _peer_team(multiplayer.get_unique_id()))
 
@@ -295,7 +295,7 @@ func _process(delta: float) -> void:
 ## A Core loose in space is a thing one sees once one is near, not only a mark on the HUD.
 var _loose := {}   # team -> its crystal
 
-func _show_loose(delta: float) -> void:
+func _show_loose() -> void:
 	var known := cores_for(_peer_team(multiplayer.get_unique_id()))
 	for t in known:
 		var c: Dictionary = known[t]
@@ -306,11 +306,10 @@ func _show_loose(delta: float) -> void:
 				_loose.erase(t)
 			continue
 		if not _loose.has(t):
-			_loose[t] = CoreLook.loose(int(t))
+			_loose[t] = CoreArt.loose(int(t))
 			arena.add_child(_loose[t])
 		var n: Node3D = _loose[t]
 		n.global_position = c.pos
-		n.rotate_y(CoreLook.TURN * delta)
 		var cam := get_viewport().get_camera_3d()
 		var ship: Node = arena.ships.get(int(arena.crew.get(multiplayer.get_unique_id(), {}).get("ship", 0)))
 		var from: Vector3 = ship.global_position if ship != null else cam.global_position if cam != null else n.global_position

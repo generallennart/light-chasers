@@ -7,7 +7,7 @@ global uniform float lc_px;   // drawn pixels in one layout pixel (Quality.view_
 
 uniform vec4 lit : source_color = vec4(1.0, 0.95, 0.86, 1.0);
 uniform float size = 1.5;     // m across
-uniform float least = 13.0;   // px across; 0: no mark from afar (a loose Core in space)
+uniform float least = 13.0;   // px across, 0 = it shrinks like any thing far away, and no diamond
 varying float far;          // 0 = halo, 1 = diamond
 
 void vertex() {
