@@ -45,6 +45,7 @@ func _run() -> void:
 		if "--hand-post" in args:
 			sink = econ.posts.raise(team, field + Vector3(0, 250, 0), 0.0, field_sys)
 			econ.posts.finish(sink)
+			econ.set_materials(sink, {"volatiles": 200.0, "ferrite": 400.0})
 	var id: int = arena.spawn_design(team, MINER, base.global_position + Vector3(0, base.radius + 60.0, 0), 0.0, 0, DesignLib.get_design(MINER), home_sys)
 	arena.request_seat.rpc_id(1, id, "helm")
 	await wait(1.0)
@@ -75,6 +76,11 @@ func _run() -> void:
 
 func _done(why: String) -> void:
 	_take()
+	var aboard := 0.0   # what lies in the hold counts too
+	for k in econ.store().store(ship().ship_id) if ship() != null else {}:
+		if EconDefs.MATERIALS.has(Items.material(k)):
+			aboard += float(econ.store().store(ship().ship_id)[k]) * float(EconDefs.MATERIALS[Items.material(k)].value)
+	print("HAND HOLD %d value aboard, with it %.1f a minute" % [aboard, (got + aboard) / maxf(1.0, now_s() / 60.0)])
 	print("HAND END %s: %.1f min, %d loads, %d value, %.1f a minute, hull %d %%" % [why, now_s() / 60.0, trips, got, got / maxf(1.0, now_s() / 60.0), roundi(100.0 * ship().health_fraction()) if ship() != null else 0])
 	get_tree().quit(0)
 
@@ -88,7 +94,7 @@ func _take() -> void:
 			if m != "" and EconDefs.MATERIALS.has(m):
 				got += float(had[k]) * float(EconDefs.MATERIALS[m].value)
 		econ.clear_materials(b)
-		if b == base:
+		if b == base or b == sink:
 			econ.set_materials(b, {"volatiles": 200.0, "ferrite": 400.0})
 			got -= 400.0 + 200.0 * float(EconDefs.MATERIALS.volatiles.value)
 

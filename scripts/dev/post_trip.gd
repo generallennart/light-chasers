@@ -138,6 +138,12 @@ func _start() -> void:
 
 
 func _end(why: String) -> void:
+	var aboard := 0.0   # what lies in the holds counts too
+	for s in crew:
+		for k in arena.economy.store().store(s.ship_id) if is_instance_valid(s) else {}:
+			if EconDefs.MATERIALS.has(Items.material(k)):
+				aboard += float(arena.economy.store().store(s.ship_id)[k]) * float(EconDefs.MATERIALS[Items.material(k)].value)
+	print("PTRIP HOLD %d value aboard, with it %.0f a minute" % [aboard, (earned + aboard) / maxf(t / 60.0, 0.1)])
 	print("PTRIP END %s ships %d: %d value in %.1f min = %.0f a minute, %d loads, %d jumps, one ship's time: way %d %%, cutting %d %%, dock %d %%; post opened at %.1f (%s)" % [how, many, int(earned), t / 60.0, earned / maxf(t / 60.0, 0.1), trips, jumps,
 		int(100.0 * spent.way / maxf(t * many, 1.0)), int(100.0 * spent.cut / maxf(t * many, 1.0)), int(100.0 * spent.dock / maxf(t * many, 1.0)), post_at / 60.0, why])
 	set_physics_process(false)
