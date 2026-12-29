@@ -219,9 +219,6 @@ func _draw_simple(ship: Node, v: Array, rect: Rect2, white: Color) -> void:
 	_full = _hold_full(ship)
 	_say_full(was_full, rect)
 	cx = _fly_cx(cx, y)
-	full_plate = Rect2()
-	if _full and _miner.is_empty():
-		_draw_full(cx + _fly_w() / 2.0, y, false)
 	if not _miner.is_empty():
 		var nw: float = _row_parts([_miner_wide()], 14)[1]
 		_draw_miner(cx + _fly_w() / 2.0 - nw / 2.0, y)
@@ -418,7 +415,6 @@ func _miner_wide() -> Array:
 
 var _miner := []          # [on, hold full], empty without a mining laser
 var _full := false        # nothing more goes in, whatever collects (every ship: vision, 24 Dec)
-var full_plate := Rect2() # guard: where HOLD FULL stands
 const FULL_SAID := 3.0    # s it also stands at the centre when the hold fills (vision)
 const FULL_AGAIN := 30.0  # not again sooner: a square may come free and fill at once
 var _full_at := -100.0
@@ -446,46 +442,6 @@ func _draw_miner(cx: float, y: float) -> void:
 	# state, so it stays.
 	var a := 0.8 if _miner[1] or not _miner[0] or _miner_alone else 0.8 * Clarity.hint_alpha()
 	_keycaps(cx, y, [MINER_ALONE if _miner_alone else ["N", "mining laser %s" % ("on" if _miner[0] else "off")]], Color(1, 1, 1, a), false, [_miner_wide()])
-	if _miner[1]:
-		_draw_full(cx - float(_row_parts([_miner_wide()], 14)[1]) / 2.0, y, true)
-
-
-const FULL_NEXT := "Unload at your Outpost, or sell at an Exchange"
-var full_said := ""       # guard: what it says to who points at it
-var full_tip := Rect2()   # guard: where
-
-
-## HOLD FULL, small, over the key row until there is room: joined to N where the
-## ship has a mining laser, else over the row's right end.
-func _draw_full(x: float, y: float, joined: bool) -> void:
-	if Clarity.dialog_open() or full_centre.has_area():   # the large plate says it (critic, 29 Dec: three times at once)
-		return
-	var words := "HOLD FULL"
-	var w := 26.0 + _font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 10.0
-	var r := Rect2(x if joined else x - w, y - 49.0, w, 23.0)   # clear of the travel row over it and the keys under it
-	x = r.position.x
-	if joined:
-		draw_rect(Rect2(x + 11.0, r.end.y, 4.0, y - 19.0 - r.end.y), PLATE_PALE)   # joined to the key's cap
-	draw_rect(r, PLATE_PALE)
-	_crate(Rect2(r.position + Vector2(7.0, 5.0), Vector2(13, 13)), 2.0)
-	draw_string(_font, Vector2(x + 26.0, r.position.y + 17.0), words, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color.BLACK)
-	Clarity.add_mark(r)
-	full_plate = r
-	full_said = ""
-	# Where to empty it, for who points at it (vision, 28 Dec).
-	if Clarity.informed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and r.grow(4.0).has_point(get_viewport().get_mouse_position()):
-		full_said = FULL_NEXT
-		var tw := _font.get_string_size(FULL_NEXT, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 20.0
-		var tip := Rect2(minf(r.position.x, get_viewport_rect().size.x - 8.0 - tw), r.position.y - 32.0, tw, 26.0)
-		var bar: Rect2 = controller._volley_bar.get_global_rect()
-		for b: Rect2 in [_row_back, Clarity.travel_row_rect if Clarity.travel_row_on() else Rect2(), Rect2(bar.position, Vector2(bar.size.x, controller._volley_bar.ROW_Y))]:   # over them, never among their words
-			if tip.intersects(b):
-				tip.position.y = b.position.y - 30.0
-		full_tip = tip
-		draw_rect(tip, Color(0.02, 0.03, 0.06, 0.95))
-		draw_rect(tip, Color.WHITE, false, 1.5)
-		draw_string(_font, tip.position + Vector2(10.0, 18.0), FULL_NEXT, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color.WHITE)
-		Clarity.add_block(tip)
 
 
 ## Once large as it fills, in the words of the cargo row; never in a fight.
@@ -516,12 +472,6 @@ func _say_full(was: bool, view: Rect2) -> void:
 	draw_string(_font, r.position + Vector2(52.0, 30.0), FULL_WORDS, HORIZONTAL_ALIGNMENT_LEFT, -1, 26, Color.WHITE)
 	Clarity.add_mark(r)
 	full_centre = r
-
-
-func _crate(b: Rect2, w: float) -> void:
-	draw_rect(b, Color.BLACK, false, w)
-	draw_line(b.position, b.end, Color.BLACK, w * 0.75)
-	draw_line(Vector2(b.end.x, b.position.y), Vector2(b.position.x, b.end.y), Color.BLACK, w * 0.75)
 
 
 ## Width of the fly row with every key it has now.

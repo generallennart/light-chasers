@@ -134,6 +134,14 @@ func _at(s: Node, off: Vector3) -> void:
 	s.velocity = Vector3.ZERO
 
 
+func _tab(down: bool) -> void:
+	var e := InputEventKey.new()
+	e.keycode = KEY_TAB
+	e.physical_keycode = KEY_TAB
+	e.pressed = down
+	Input.parse_input_event(e)
+
+
 func _states() -> String:
 	var dock := Vector3(0, 0, base.radius + _me.radius + 20.0)
 	var here: String = str(arena.galaxy.system(arena.galaxy.ship_system(_me)).name).to_upper()
@@ -166,6 +174,17 @@ func _states() -> String:
 					bad = "HOLD FULL at %s lies on the news at %s" % [big, Clarity.notice_now()]
 				if got != CrewLine.HOLD_FULL or not ctl.crew_line().warn:
 					bad = "at the helm with a full hold the line says '%s', amber %s" % [got, ctl.crew_line().warn]
+			if bad == "":   # pointed at, the line says where to empty it
+				_tab(true)
+				await _wait(0.6)
+				get_viewport().warp_mouse(ctl.ship_bar.position + ctl.ship_bar._line_rect().get_center() * ctl.ship_bar._scale)
+				await _wait(0.5)
+				await _snap("hold_full_pointed")
+				var tip: Array = ctl.ship_bar.tip_said.duplicate() if ctl.ship_bar._hover_kind == "line" else []
+				_tab(false)
+				await _wait(0.4)
+				if " ".join(tip.map(func(l: String) -> String: return l.strip_edges())) != CrewLine.HOLD_FULL_NEXT or ctl.ship_bar._hover_kind != "":
+					bad = "HOLD FULL pointed at says %s, and without TAB the bar still points at '%s'" % [tip, ctl.ship_bar._hover_kind]
 			if bad == "":   # full to the brim, though no pickup was refused: never "320 of 320" (vision, 29 Dec)
 				_me.remove_meta("hold_full")
 				bad = await _look("brim", CrewLine.HOLD_FULL_CREW, false, func(): _at(_me, Vector3(0, 6000, 0)))

@@ -132,6 +132,7 @@ const FULL := "store full, load stays: spend some"
 ## The order is the pilot's, who can fly home; everybody else aboard reads the fact.
 const HOLD_FULL := "HOLD FULL: fly home, it unloads by itself"
 const HOLD_FULL_CREW := "HOLD FULL · it unloads at home"
+const HOLD_FULL_NEXT := "Unload at your Outpost, or sell at an Exchange"   # for who points at the line
 
 
 static func at_helm(arena: Node, s: Node) -> bool:

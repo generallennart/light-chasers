@@ -1231,6 +1231,15 @@ func line_shown() -> bool:
 	return _ship != null and controller.arena.economy != null and _ship.team == controller.my().get("team", -1) and not _ship.design.get("base", false) and _ship.wreck < 0.0
 
 
+func _line_rect() -> Rect2:
+	return Rect2(PAD, _line_y, BAR_W - PAD * 2.0, LINE_ROW - 4.0)
+
+
+## The line says that the hold is full: pointed at, it says where to empty it.
+func _full_line() -> bool:
+	return _line_y >= 0.0 and str(controller.crew_line().text) in [CrewLine.HOLD_FULL, CrewLine.HOLD_FULL_CREW]
+
+
 func _draw_line() -> void:
 	line_drawn = []
 	if _line_y < 0.0:
@@ -1239,7 +1248,7 @@ func _draw_line() -> void:
 	var l := [said.text, said.warn]
 	if l[0] == "":
 		return
-	var r := Rect2(PAD, _line_y, BAR_W - PAD * 2.0, LINE_ROW - 4.0)
+	var r := _line_rect()
 	# Something is wrong: the words as bright as the calm ones, on amber, behind the
 	# triangle of the amber plates; amber words were the dimmer ones in grey (vision, 29 Dec).
 	draw_rect(r, Color(Clarity.AMBER, 0.38) if l[1] else Color(1, 1, 1, 0.1))
@@ -1516,6 +1525,10 @@ func _hover() -> void:
 				_hover_kind = r[1]
 				_hover_i = r[2]
 				break
+		if _hover_kind == "" and _full_line() and _line_rect().has_point(m):
+			_hover_kind = "line"
+			_hover_i = 0
+			return   # nothing in the rooms to point out
 	# What the ship card and the 3D rooms should point out this frame.
 	if _hover_kind == "":
 		return
@@ -2859,7 +2872,11 @@ func _draw_tip() -> void:
 	for r in _rects:
 		if r[1] == _hover_kind and r[2] == _hover_i:
 			chip = r[0]
-	if _hover_kind == "sys":
+	if _hover_kind == "line":
+		chip = _line_rect()
+		title = "HOLD FULL"
+		lines = [[CrewLine.HOLD_FULL_NEXT, Color.WHITE]]
+	elif _hover_kind == "sys":
 		var g: Dictionary = _sys[_hover_i]
 		title = g.name
 		lines = _sys_lines(g)
