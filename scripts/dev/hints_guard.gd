@@ -556,6 +556,8 @@ func _calm_dock() -> String:
 	var free: int = arena.economy.jumps_left.get(_me.ship_id, 0)
 	arena.economy.jumps_left[_me.ship_id] = 2
 	# The dock fills the tank from the store: without Volatiles the used jump stays used.
+	# (Start money that still waits would fill the store again.)
+	arena.economy.bank_owed.erase(int(_me.team))
 	for b: Node in arena.economy.team_bases(_me.team):
 		arena.economy.store().take(b, "volatiles", arena.economy.store().count(b, "volatiles"))
 	await _wait(1.0)
