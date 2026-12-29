@@ -157,6 +157,7 @@ func _mend_now() -> String:
 	_foe.global_position = _me.global_position + Vector3(0, 0, 9000)
 	ask.call("nobody to shoot at", "idle")
 	MendNow._was.clear()
+	_foe.remove_meta("dev_people")   # else a bot sits down in every helm a person leaves in the parts after this (_hunted)
 	return bad
 
 
