@@ -93,7 +93,7 @@ func _ready() -> void:
 	title.add_theme_color_override("font_color", Color("8ccbff"))
 	box.add_child(title)
 	_label = Label.new()
-	_label.text = "Loading the match..."
+	_label.text = FirstStart.LINE if FirstStart.running else "Loading the match..."
 	_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(_label)
 	_bar = ProgressBar.new()
@@ -116,6 +116,14 @@ func _ready() -> void:
 	_tip.add_theme_font_size_override("font_size", 18)
 	_tip.add_theme_color_override("font_color", Color(0.92, 0.95, 1.0))
 	box.add_child(_tip)
+	if FirstStart.running:
+		max_secs = FirstStart.SECS
+		var skip := Label.new()
+		skip.text = FirstStart.SKIP_LINE
+		skip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		skip.add_theme_font_size_override("font_size", 16)
+		skip.modulate = Color(1, 1, 1, 0.75)
+		box.add_child(skip)
 	_tip_i = randi() % TIPS.size()
 	_tip.text = Keybinds.fmt(TIPS[_tip_i])
 
@@ -148,13 +156,17 @@ func _process(delta: float) -> void:
 				get_viewport().get_texture().get_image().save_png(a.trim_prefix("--loading-shot="))
 	if _fading:
 		return
+	if FirstStart.running and _skip:
+		_end_first_start()
+		return
 	if get_index() != get_parent().get_child_count() - 1:
 		get_parent().move_child(self, -1)   # the new scene came after it: first to hear a key again
 	if _world_t < 0.0:
 		_bar.value = minf(0.5, _t / 8.0)
 		if _scene_ready():
 			_world_t = _t
-			_label.text = "Preparing effects..."
+			if not FirstStart.running:
+				_label.text = "Preparing effects..."
 			_hold_match(true)
 		elif _t > max_secs:
 			_finish()
@@ -166,7 +178,14 @@ func _process(delta: float) -> void:
 		_warmed = true
 		_warm(get_tree().current_scene)
 	var since := _t - _world_t
-	_bar.value = 0.5 + 0.5 * clampf(minf(since / MIN_SECS, float(_frames) / MIN_FRAMES), 0.0, 1.0) * (1.0 if _warm_done else 0.6)
+	var done := clampf(minf(since / MIN_SECS, float(_frames) / MIN_FRAMES), 0.0, 1.0)
+	if not _warm_done:
+		done = _warmer.progress() * 0.95 if is_instance_valid(_warmer) else 0.0
+	_bar.value = maxf(_bar.value, 0.5 + 0.5 * done)
+	if FirstStart.running:   # no match to wait for: back to the menu
+		if _warm_done or _t > max_secs:
+			_end_first_start()
+		return
 	if (_warm_done and since >= MIN_SECS and _frames >= MIN_FRAMES) or _t > max_secs:
 		# LAN: the host's cover stays until every player's cover is off (the
 		# match is held for all), never past max_secs.
@@ -182,16 +201,34 @@ func _process(delta: float) -> void:
 ## Art draws every runtime effect once in front of the match camera
 ## (ArtFx.warm / FxWarm); sound loads the fight sounds (Sfx.preload_combat).
 func _warm(scene: Node) -> void:
-	_label.text = "Preparing effects (the first match takes longest)..."
+	var first := not FirstStart.done()
+	if not FirstStart.running:
+		_label.text = "Preparing effects..." if not first else FirstStart.LINE
 	Sfx.preload_combat()
 	var w := ArtFx.warm(scene)
 	if w != null and is_instance_valid(w):
+		_warmer = w
 		w.process_mode = Node.PROCESS_MODE_ALWAYS   # the match is held (paused) under the cover
 	if w == null or not is_instance_valid(w):
 		_warm_done = true
 		return
 	await w.done
 	_warm_done = true
+	if first and scene.get("galaxy") != null:   # a skirmish draws less than a galaxy match
+		FirstStart.mark()
+
+
+var _warmer: Node = null
+var _skip := false
+var _born := Time.get_ticks_msec()   # _t runs slower than the clock while a picture takes long
+
+
+## The first start's match is thrown away and the menu comes, under the same cover.
+func _end_first_start() -> void:
+	_fading = true
+	print("[loading] first start %s after %.1f s" % ["prepared" if _warm_done else "skipped", (Time.get_ticks_msec() - _born) / 1000.0])
+	await FirstStart.end(get_tree())
+	_fade()
 
 
 ## Nothing in the match advances under the cover (QA r10/r11: a duel laser
@@ -229,6 +266,8 @@ func _hold_match(on: bool) -> void:
 ## A key or a click means nothing before the match can be seen: Y opened the
 ## shipyard under the cover (QA, 24 Dec). Last child of the root = first to hear.
 func _input(event: InputEvent) -> void:
+	if FirstStart.running and event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
+		_skip = true
 	if not _fading and event.is_pressed() and (event is InputEventKey or event is InputEventMouseButton or event is InputEventJoypadButton):
 		get_viewport().set_input_as_handled()
 
@@ -259,6 +298,10 @@ func _finish() -> void:
 	_fading = true
 	_hold_match(false)
 	print("[loading] cover off after %.1f s (world %s, warm %s)" % [_t, _world_t >= 0.0, _warm_done])
+	_fade()
+
+
+func _fade() -> void:
 	var tw := create_tween()
 	tw.tween_property(_root, "modulate:a", 0.0, 0.35)
 	tw.tween_callback(func():

@@ -130,7 +130,7 @@ const LAST_COOL_FILE := "user://last_cool.txt"
 
 
 func _keeps_last_cool() -> bool:
-	if arena and arena.get("tutorial"):
+	if FirstStart.running or (arena and arena.get("tutorial")):
 		return false
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--seed="):

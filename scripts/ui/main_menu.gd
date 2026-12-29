@@ -54,6 +54,8 @@ func _ready() -> void:
 		show_notice(Net.last_fail)
 		Net.last_fail = ""
 	_handle_command_line()
+	if FirstStart.needed():
+		FirstStart.begin.call_deferred()
 	if not GalaxiesPanel.flown.is_empty():   # back from FLY HERE: the editor as you left it
 		_open_galaxies()
 
