@@ -90,7 +90,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _dead_base, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _names_wait, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _gas_flash, _unheard, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dies, _dock_words, _mast]:
+	for part: Callable in [_goal, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _dead_base, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _every_page, _hit_marks, _blocked, _line_gap, _empty_seats, _news_bright, _gate_named, _names_wait, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _gas_flash, _unheard, _not_yours, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dies, _dock_words, _mast]:
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -6711,6 +6711,63 @@ func _unheard() -> String:
 	g.place(_me, int(_me.system), home)   # the next part starts from here
 	_hold = Callable()
 	return "; ".join(bad)
+
+
+## What must not ring: a star's eruption that let go before you came, and the alarm
+## for low energy at a gun when only the pilot has left (v0.21 had both).
+func _not_yours() -> String:
+	var sy: Dictionary = arena.galaxy.system(int(_me.system))
+	var others := get_tree().root.find_children("*", "StarActivity", true, false)
+	for o in others:
+		o.set_process(false)
+	var clock: Callable = StarActivity.clock_fn
+	var at := [1.0e9, 0.0]   # [when one loop of ours has just let go, how long it lives]
+	for k in 4000:
+		var hit: Array = Phenomena.prominences(sy, k * 0.5).filter(func(l): return int(l.fate) != 0 and float(l.p) > 0.45 and float(l.p) < 0.55)
+		if hit.size() > 0:
+			at = [float(hit[0].t0) + 0.45 * float(hit[0].dur), float(hit[0].dur)]
+			break
+	if at[1] == 0.0:
+		return "no star here that erupts"
+	var t := [at[0] + 0.02 * at[1]]
+	StarActivity.clock_fn = func() -> float: return t[0]
+	var star := StarActivity.make_for(sy, 0, Color.WHITE)
+	add_child(star)
+	var n0 := StarActivity.rung
+	await _wait(0.3)
+	var late := StarActivity.rung - n0
+	t[0] = at[0] - 0.005 * at[1]
+	await _wait(0.3)
+	n0 = StarActivity.rung
+	t[0] = at[0] + 0.005 * at[1]
+	await _wait(0.3)
+	var there := StarActivity.rung - n0
+	star.queue_free()
+	StarActivity.clock_fn = clock
+	for o in others:
+		o.set_process(true)
+	print("[not yours] an eruption that is over rings %d times, one that lets go %d times" % [late, there])
+	if late != 0 or there < 1:
+		return "a star's eruption: over before you came %d, while you are there %d" % [late, there]
+	# At a gun while the pilot leaves the helm: what needs a pilot goes off, and that is no lack of energy.
+	var home: Vector3 = _me.global_position
+	var van: Node = arena.ships[arena.spawn_ship_at(int(_me.team), "Vanguard", DesignLib.get_design("Vanguard"), home + Vector3(0, 900, 0), 0.0, int(_me.system))]
+	arena._put_in_seat(1, van.ship_id, "gun1")
+	arena.crew[901] = {"team": _me.team, "ship": van.ship_id, "seat": "helm", "walk": 0, "hp": Defs.CREW_HP, "dead": 0.0, "carry": 0, "item": {}}
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(3.0)
+	Sfx._alert_ms.clear()
+	var ran: int = arena._alert_state.offline
+	arena.crew.erase(901)
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(Defs.CP_HOLD_SECONDS + 3.0)
+	var off: bool = arena._alert_state.offline > ran
+	var alarm := Sfx._alert_ms.has("low_energy")
+	arena._put_in_seat(1, _me.ship_id, "helm")
+	arena._sync_crew.rpc(arena.crew)
+	await _wait(0.5)
+	print("[not yours] at a gun, the pilot leaves: systems go off %s, low energy rings %s" % [off, alarm])
+	return "" if off and not alarm else "at a gun, the pilot leaves: systems go off %s, low energy rings %s" % [off, alarm]
 
 
 ## On foot in your own Outpost: with nothing wrong no arrow, and the way to a
