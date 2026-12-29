@@ -68,6 +68,28 @@ static func by_hand(base: Node, i: int) -> bool:
 	return crew.values().any(func(c: Dictionary) -> bool: return int(c.get("ship", 0)) == base.ship_id and c.get("seat", "") == base.seat_of[i] and BotBoard.person(c))
 
 
+const SEEN := 60.0                # s raiders read that a roof gun follows small ships, after its last shot at one
+
+## A bolt leaves base `b` (every peer): a shell that flies at a small enemy ship shows
+## that somebody turns this gun by hand. Raiders are told what they could see, never
+## who sits where (vision, 29 Dec).
+static func saw_shot(arena: Node, b: Node, weapon: String, pos: Vector3, vel: Vector3, seat: String) -> void:
+	if weapon != SHELL or b == null or not has(b) or on(b, arena):   # with a frigate about, the staff fire them too
+		return
+	for s in arena.ships.values():
+		var way: Vector3 = s.global_position - pos
+		if s.alive and s.team != b.team and arena.same_space(b, s) and not str(s.design.get("class", "")) in Defs.WEAPONS[GUN].tracks \
+				and way.length() < reach() * 1.5 and vel.normalized().cross(way).length() < s.radius * 2.0 and vel.dot(way) > 0.0:
+			var seen: Dictionary = b.get_meta("by_hand_seen", {})
+			seen[seat] = Defs.game_time()
+			b.set_meta("by_hand_seen", seen)
+			return
+
+
+static func hand_seen(b: Node, i: int) -> bool:
+	return HAND and is_roof(b, i) and Defs.game_time() - float(b.get_meta("by_hand_seen", {}).get(b.seat_of[i], -INF)) < SEEN
+
+
 static func _big_near(base: Node, arena: Node) -> bool:
 	for s in arena.ships.values():
 		if s.alive and s.team != base.team and str(s.design.get("class", "")) in Defs.WEAPONS[GUN].tracks \

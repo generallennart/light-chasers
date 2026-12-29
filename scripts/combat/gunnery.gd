@@ -99,10 +99,11 @@ static func blocker(s: Node, i: int, dir: Vector3) -> int:
 ## A gun with "tracks" turns too slowly for ships of any other class, unless a
 ## person sits at it (the Outpost's roof guns, BattleStations.by_hand). Never
 ## true without a target: a gunner may still shoot into the open.
-static func too_slow_for(s: Node, i: int, target: Node) -> bool:
+## `shown`: as raiders can know it, from what the gun has done (BattleStations.saw_shot).
+static func too_slow_for(s: Node, i: int, target: Node, shown := false) -> bool:
 	var tracks: Array = Defs.WEAPONS.get(Defs.MODULES[s.types[i]].get("weapon", ""), {}).get("tracks", [])
 	return target != null and not tracks.is_empty() and not target.design.get("base", false) \
-		and not str(target.design.get("class", "")) in tracks and not BattleStations.by_hand(s, i)
+		and not str(target.design.get("class", "")) in tracks and not (BattleStations.hand_seen(s, i) if shown else BattleStations.by_hand(s, i))
 
 
 ## A base's slow roof lasers: do they shoot at us? Players must see why a
@@ -113,7 +114,16 @@ static func roof_gun_words(target: Node, mine: Node) -> String:
 	var up := range(target.types.size()).filter(func(i: int) -> bool: return target.types[i] == "laser_heavy" and target.hp[i] > 0.0)
 	if up.is_empty():
 		return ""
-	return "ROOF LASERS: too slow to hit a ship this small" if up.all(func(i: int) -> bool: return too_slow_for(target, i, mine)) else "ROOF LASERS: can hit a ship your size"
+	return "ROOF LASERS: too slow to hit a ship this small" if up.all(func(i: int) -> bool: return too_slow_for(target, i, mine, true)) else "ROOF LASERS: can hit a ship your size"
+
+
+## The same line once a roof gun has fired at a ship of my size: then it comes before
+## what the base is a match for (vision, 29 Dec). "" = nothing seen yet.
+static func roof_seen_words(target: Node, mine: Node) -> String:
+	if target == null or mine == null or target.team == mine.team or str(mine.design.get("class", "")) in Defs.WEAPONS.laser_heavy.tracks \
+			or not range(target.types.size()).any(func(i: int) -> bool: return target.hp[i] > 0.0 and BattleStations.hand_seen(target, i)):
+		return ""
+	return roof_gun_words(target, mine)
 
 
 const HEAVY_CELLS := 6   # a gun this big is a heavy one: Laser M, Cannon M, Rocket M and up
@@ -125,7 +135,7 @@ static func guns_facing(b: Node, mine: Node) -> Array[int]:
 	var found: Array[int] = []
 	for i in b.types.size():
 		var t: String = b.types[i]
-		if b.hp[i] <= 0.0 or b.ghost[i] or not Defs.family(t) in ["laser", "cannon", "rocket"] or too_slow_for(b, i, mine):
+		if b.hp[i] <= 0.0 or b.ghost[i] or not Defs.family(t) in ["laser", "cannon", "rocket"] or too_slow_for(b, i, mine, b.team != mine.team):
 			continue
 		var dir: Vector3 = mine.global_position - b.to_global(b.cell_pos(i))
 		# Its middle or an edge of it: past its own roof a gun hit a shuttle's

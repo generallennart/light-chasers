@@ -140,7 +140,9 @@ func _process(delta: float) -> void:
 		if shield_words.open_said != "":
 			line += "\n" + shield_words.open_said
 		_stats.text = line + ("" if _stats.text == "" else "\n" + _stats.text)
-	var roof := FieldPost.base_words(t) if t.team != mine.team else ""
+	var roof := Gunnery.roof_seen_words(t, mine)
+	if roof == "" and t.team != mine.team:
+		roof = FieldPost.base_words(t)
 	if roof == "":
 		roof = Gunnery.roof_gun_words(t, mine)
 	if roof != "":

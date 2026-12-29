@@ -1218,7 +1218,17 @@ func _stations_check() -> void:
 	arena.crew = {1: {"team": 0, "ship": op.ship_id, "seat": op.seat_of[roof[0]], "walk": 0, "carry": 0, "hp": 100.0, "dead": 0.0}}
 	var hand: Array = slow.call()
 	_check(roof.size() == 2 and hand == [[false, "laser_shell"], [true, "laser_heavy"]], "a person at a roof gun hits small ships with its shells, the staff at the other don't (%s)" % [hand])
-	_check(Gunnery.roof_gun_words(op, small).ends_with("can hit a ship your size"), "the small ship reads that a roof gun can hit it (%s)" % Gunnery.roof_gun_words(op, small))
+	var told := func() -> Array: return [Gunnery.roof_gun_words(op, small).get_slice(": ", 1), Gunnery.roof_seen_words(op, small) != ""]
+	var before: Array = told.call()
+	var at: Vector3 = op.to_global(op.cell_pos(roof[0]))
+	var shoots := func(at_it: Vector3) -> Array:
+		arena._spawn_proj_visual(-77, "laser_shell", at, (at_it - at).normalized() * 200.0, small.ship_id, op.ship_id, 0, op.seat_of[roof[0]])
+		arena._end_proj_visual(-77)
+		return told.call()
+	var wide: Array = shoots.call(small.global_position + Vector3(0, 200, 0))
+	var fired: Array = shoots.call(small.global_position)
+	const SPARED := ["too slow to hit a ship this small", false]
+	_check(before == SPARED and wide == SPARED and fired == ["can hit a ship your size", true], "raiders read that a roof gun follows them once it has fired at one, not when somebody sits down (%s, %s, %s)" % [before, wide, fired])
 	for k in BattleStations.SHELLS:
 		BattleStations.volley(op, roof[0], arena)
 	var fed := func(secs: float) -> float:
