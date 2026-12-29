@@ -442,21 +442,21 @@ static func ore_mesh(material: String, lump := Color(0.42, 0.42, 0.42), split :=
 	match material:
 		"volatiles":
 			var sm := SphereMesh.new()
-			sm.radius = 0.16
-			sm.height = 0.36
+			sm.radius = 0.24
+			sm.height = 0.52
 			sm.radial_segments = 6
 			sm.rings = 3
 			stud = sm
 		_:
 			var bm := BoxMesh.new()
-			bm.size = Vector3.ONE * 0.26
+			bm.size = Vector3.ONE * 0.42
 			stud = bm
-	for k in (7 if rare else 9):
+	for k in (9 if rare else 12):
 		var d := Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1)).normalized()
-		var tr := Transform3D(Basis.from_euler(Vector3(rng.randf() * TAU, rng.randf() * TAU, 0)), d * 0.56)
+		var tr := Transform3D(Basis.from_euler(Vector3(rng.randf() * TAU, rng.randf() * TAU, 0)), d * 0.76)   # half out of the stone
 		if rare:
 			stud = OreForms.of(material)   # the same form as on the uncut rock
-			tr = Transform3D(Basis(Quaternion(Vector3.UP, d)) * Basis(Vector3.UP, rng.randf() * TAU) * Basis.from_scale(Vector3.ONE * rng.randf_range(0.6, 0.85)), d * 0.6)
+			tr = Transform3D(Basis(Quaternion(Vector3.UP, d)) * Basis(Vector3.UP, rng.randf() * TAU) * Basis.from_scale(Vector3.ONE * rng.randf_range(0.65, 0.9)), d * 0.76)
 		_append_shaded(st, stud, tr, Color.WHITE)
 	st.generate_normals()
 	st.commit(mesh)
