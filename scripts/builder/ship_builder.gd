@@ -1465,7 +1465,7 @@ func _exhaust_conflict(p: Vector3i, t: String, f: String, r: int, gone = null) -
 			continue
 		for q in DesignLib.exhaust_ray(_entry(a, e)):
 			if mine.has(q):
-				return "IN AN EXHAUST: that spot is in a thruster's exhaust (hatched). Keep it clear."
+				return "IN AN EXHAUST: that spot is in a thruster's exhaust (striped). Keep it clear."
 	return ""
 
 
@@ -5587,11 +5587,11 @@ func _draw_editor_now() -> void:
 	var rows := [
 		["below", ("deck %d below, shaded  (Q)" % (layer - 1)) if layer >= 0 else ("deck %d above, shaded  (E)" % (layer + 1))],
 		["above", ("deck %d above, dashed  (E)" % (layer + 1)) if layer >= 0 else ("deck %d below, dashed  (Q)" % (layer - 1))],
-		["skin", "grey hatched: auto skin, build over it"],
+		["skin", "grey stripes: auto skin, build over it"],
 		["plate", "bolted plate: armour you placed"],
 		["walk", "crew walk routes"],
 		["door", "door (Doors tool: D)"],
-		["stop", "must fix: hatched"],
+		["stop", "must fix: striped"],
 		["advice", "advice: dashed"],
 	]
 	if not interior_view:

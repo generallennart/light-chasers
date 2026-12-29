@@ -178,6 +178,10 @@ func _go(i: int) -> void:
 		stop()
 		return
 	var st: Dictionary = steps[i]
+	# The hatch goes on the roof: without this the next step asked for a click on
+	# a block that the deck in view does not show (played as a newcomer, 29 Dec).
+	if lesson == "fix" and _other_deck() != b.layer:
+		b._set_layer(_other_deck())
 	if st.has("enter"):
 		st.enter.call()
 	elif lesson == "fix":
@@ -188,6 +192,20 @@ func _go(i: int) -> void:
 	_text.text = st.text
 	if i > 0:
 		b._sfx("build_place")
+
+
+## The deck of the marked spots, when none of them lies on the deck in view.
+func _other_deck() -> int:
+	var spots: Array = steps[index].cells.call() if steps[index].has("cells") else []
+	return b.layer if spots.is_empty() or spots.any(func(q): return q.y == b.layer) else int(spots[0].y)
+
+
+## The next click, "" when the step's text says it all.
+func _next_click(st: Dictionary) -> String:
+	var deck := _other_deck()
+	if deck != b.layer:
+		return "The marked spot is on deck %d: press [b]%s[/b]." % [deck, "Deck up (E)" if deck > b.layer else "Deck down (Q)"]
+	return str(st.next.call()) if st.has("next") else ""
 
 
 func _plain(t: String) -> String:
@@ -212,10 +230,10 @@ func _process(delta: float) -> void:
 	else:
 		(_card.get_theme_stylebox("panel") as StyleBoxFlat).border_color = MARK
 		# One action at a time: the line under the text names the next click.
-		if st.has("next"):
-			var t: String = st.text + "\n[color=#f0e442]>  " + str(st.next.call()) + "[/color]"
-			if _text.text != t:
-				_text.text = t
+		var click := _next_click(st)
+		var t: String = st.text + ("\n[color=#f0e442]>  " + click + "[/color]" if click != "" else "")
+		if _text.text != t:
+			_text.text = t
 	if _in_side():
 		# Fix this ship: the card takes the side view's place, so the whole
 		# ship and its marks keep the grid (vision 2026-12-18).
@@ -378,7 +396,7 @@ func _steps() -> Array:
 			"ui": func(): return b._door_box if not b.door_mode else null,
 			"door": func(): return Doorways.key(Vector3i(0, 0, -2), Vector3i(0, 0, -1)), "here": "RIGHT-CLICK",
 			"check": func(): return _issue("no_door") >= 0},
-		{"text": "Now part of the ship is [b]hatched[/b]: crew can't walk there. Marks tell you what is missing and where. Click [b]Fix[/b] on it (or left-click the wall), then [b]D[/b] again.",
+		{"text": "Now part of the ship is [b]striped[/b]: crew can't walk there. Marks tell you what is missing and where. Click [b]Fix[/b] on it (or left-click the wall), then [b]D[/b] again.",
 			"ui": func(): return b._checks if _issue("no_door") >= 0 else b._door_box,
 			"check": func(): return _issue("no_door") < 0 and not b.door_mode},
 		{"text": "Add a gun: pick [b]Cheap laser[/b] (Weapons) and click beside the cockpit. [b]P[/b] under WHO FIRES IT means the pilot fires it, straight ahead.",
@@ -436,6 +454,14 @@ func run_autoplay() -> void:
 			get_viewport().get_texture().get_image().save_png("%s/guide_%02d.png" % [shots, i + 1])
 		if i == steps.size() - 1:
 			break
+		if lesson == "fix" and steps[i].has("cells"):
+			var deck: int = _other_deck()
+			if deck != b.layer:
+				fails.append("step %d: its spot is on deck %d, the view on deck %d" % [i + 1, deck, b.layer])
+			b._set_layer(b.layer + 1)
+			if not steps[i].cells.call().is_empty() and not "Deck down" in _next_click(steps[i]):
+				fails.append("step %d: on the wrong deck it says '%s'" % [i + 1, _next_click(steps[i])])
+			b._set_layer(deck)
 		var t0 := Time.get_ticks_msec()
 		while index == i and Time.get_ticks_msec() - t0 < 6000:
 			await _solve(i)
@@ -596,10 +622,10 @@ func _fix_steps() -> Array:
 		{"text": "This Ranger came back from a fight. The [b]CHECKS[/b] list on the right names what is wrong: an [b]octagon[/b] means it won't work well, a [b]triangle[/b] is advice. Click [b]NO HATCH[/b] in the list to see where.",
 			"ui": func(): return b._checks,
 			"check": func(): return _has("hatch") or (b._focus_t > 0.0 and b._focus_issue >= 0 and b._focus_issue == _issue("no_hatch"))},
-		{"text": "Crew can't get on or off. Click [b]Fix[/b] next to NO HATCH: the first hatch is free, and Fix puts it where crew can reach it.",
+		{"text": "Crew can't get on or off. Click [b]Fix[/b] next to NO HATCH: the first hatch is free. Fix puts it on the roof, one deck up, where crew can reach it.",
 			"ui": func(): return b._checks,
 			"check": func(): return _has("hatch")},
-		{"text": "[b]NO DOOR[/b]: the doors were blown out, so crew can't walk to the hatched rooms. Click [b]Fix[/b]: it adds the doors of the shortest walk.",
+		{"text": "[b]NO DOOR[/b]: the doors were blown out, so crew can't walk to the striped rooms. Click [b]Fix[/b]: it adds the doors of the shortest walk.",
 			"enter": func(): _pan_later(b.cells.keys()),
 			"ui": func(): return b._checks,
 			"check": func(): return _issue("no_door") < 0 and _issue("sealed") < 0},
