@@ -20,6 +20,9 @@ class Plan extends Node:
 	var cells: Array = []
 	var seat_of: Array = []
 
+	func cell_pos(i: int) -> Vector3:   # a gun with no side of its own looks outward (Gunnery.gun_dir)
+		return Vector3(cells[i]) * CELL
+
 
 static func make(design: String, seed: int) -> Node3D:
 	var root := Node3D.new()
