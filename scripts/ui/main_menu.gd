@@ -96,6 +96,13 @@ func _build_ui() -> void:
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.add_theme_font_size_override("font_size", 52)
 	box.add_child(title)
+	var version := Label.new()
+	version.name = "Version"
+	version.text = "%s · everyone in a match needs the same version" % Net.VERSION
+	version.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	version.add_theme_font_size_override("font_size", 15)
+	version.modulate = Color(1, 1, 1, 0.7)
+	box.add_child(version)
 
 	var name_row := HBoxContainer.new()
 	name_row.alignment = BoxContainer.ALIGNMENT_CENTER
