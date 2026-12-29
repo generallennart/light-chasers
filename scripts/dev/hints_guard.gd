@@ -6621,6 +6621,24 @@ func _cut_words() -> String:
 			full_now[0] = false
 			for i: int in HandCut.lasers(s):
 				s.ion_t[i] = 0.0
+			if why == "" and row[2] == 1.0:   # the hold fills under a held button, twice in one hold
+				look.call(c)
+				await _wait(0.8)
+				var rung: int = RefusedShot.hold_told
+				before = RefusedShot.refused
+				var counts := []
+				for step: Array in [[true, false], [true, true], [true, false], [true, true], [false, true], [false, false]]:
+					var e := InputEventMouseButton.new()
+					e.button_index = MOUSE_BUTTON_LEFT
+					e.pressed = step[0]
+					if step[0] != Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+						Input.parse_input_event(e)
+					full_now[0] = step[1]
+					await _wait(0.5)
+					counts.append(RefusedShot.hold_told - rung)
+				print("[hints] the hold fills while held: told %s, dry clicks %d" % [counts, RefusedShot.refused - before])
+				if out == "" and (counts != [0, 1, 1, 1, 1, 1] or RefusedShot.refused != before):
+					out = "the hold fills while held: told %s" % [counts]
 	var far_off: Vector3 = spot[0]
 	# With a gun at the same seat: beside a rock it cuts, with an enemy near it shoots.
 	var t: Node = arena.ships[arena.spawn_ship_at(int(_me.team), "Tandem", DesignLib.get_design("Tandem"), c + Vector3(0, 60, float(arena.rocks[rk][1]) + 60.0), 0.0, int(_me.system))]

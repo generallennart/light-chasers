@@ -60,9 +60,29 @@ static func watch(ship: Node, seat: String) -> bool:
 	if not _full or not out in EMPTY:
 		return false
 	_full = false
-	click(UNASKED)
-	ship.get_tree().create_timer(0.17).timeout.connect(click.bind(UNASKED))
+	_twice()
 	return true
+
+
+static var _room := 0       # this hold of the button: 0 not cutting, 1 cut with room aboard, 2 told
+static var hold_told := 0   # guard
+
+## Each frame: the hold fills while you hold the button on ore. The same two clicks,
+## at that moment and not again until you let go (vision, 29 Dec).
+static func watch_hold(cutting: bool, full: bool) -> void:
+	if not cutting:
+		_room = 0
+	elif _room == 0:
+		_room = 2 if full else 1   # full from the start: the press itself clicked
+	elif _room == 1 and full:
+		_room = 2
+		hold_told += 1
+		_twice()
+
+
+static func _twice() -> void:
+	click(UNASKED)
+	(Engine.get_main_loop() as SceneTree).create_timer(0.17).timeout.connect(click.bind(UNASKED))
 
 
 ## Why no gun of this seat can fire, "" = one can, or there is none.
