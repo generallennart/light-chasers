@@ -562,6 +562,8 @@ func wreck_value(id: int) -> float:
 
 
 var answers: Array[bool] = []   # guard: what this PC was answered
+signal answered(done: bool, why: String)   # why: the host's words when refused
+var _last_notice := ""
 
 
 ## A press of yours was carried out, or refused.
@@ -572,6 +574,8 @@ func pressed(done: bool) -> void:
 		Sfx.ui("deal_done", Sfx.level("deal_done") + 4.0)   # ui() takes 4 off
 	else:
 		Sfx.refused()
+	answered.emit(done, "" if done else _last_notice)
+	_last_notice = ""
 
 
 @rpc("authority", "call_local", "reliable")
@@ -583,6 +587,7 @@ func unnotice(text: String) -> void:
 
 @rpc("authority", "call_local", "reliable")
 func notice(text: String) -> void:
+	_last_notice = text
 	var ctl = econ.arena.controller
 	if ctl:
 		ctl.said.emit(text)   # the strip over the builder says it too
