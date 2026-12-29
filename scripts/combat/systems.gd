@@ -779,7 +779,7 @@ static func _step_wind(s: Node, delta: float, arena: Node) -> void:
 		var seat := ControlLinks.gun_seat(s, i, s.control_guns)
 		var w: Dictionary = Defs.WEAPONS.halberd
 		var dir: Vector3 = Gunnery.fire_dir(s, i, s._aim_for(seat).normalized())
-		dir = s._assist(dir, s.global_transform * s.cell_pos(i), w, Defs.HELM_AIM_ASSIST if seat == "helm" else Defs.AIM_ASSIST, arena)
+		dir = s._assist(dir, s.global_transform * s.cell_pos(i), w, Defs.HELM_AIM_ASSIST if seat == "helm" else Defs.AIM_ASSIST, arena, "", s.person_aims(seat, arena))
 		if not s.alive or s.hp[i] <= 0.0 or not s.is_online(i) or not s.has_power() or disabled(s, i) or stunned(s, seat) or Gunnery.can_bear(s, i, dir) != "":
 			s._wind_t.erase(i)
 			continue
@@ -1004,7 +1004,7 @@ static func _step_array(s: Node, delta: float, arena: Node) -> void:
 	var dir: Vector3 = -s.global_basis.z if seat == "helm" else s._aim_for(seat).normalized()
 	var w: Dictionary = Defs.WEAPONS.array
 	var muzzle: Vector3 = s.global_transform * s.cell_pos(i) + dir * 1.2 * s.CELL
-	dir = s._assist(dir, muzzle, {"speed": w.speed}, Defs.AIM_ASSIST, arena)
+	dir = s._assist(dir, muzzle, {"speed": w.speed}, Defs.AIM_ASSIST, arena, "", s.person_aims(seat, arena))
 	var dps := BeamArray.dps(ep.x, ep.y)
 	s.fuel = maxf(0.0, s.fuel - Defs.ARRAY_FUEL_PER_EMITTER * ep.x * delta)
 	s.array_heat = minf(100.0, s.array_heat + BeamArray.heat(ep.x, ep.y) * delta)
@@ -2501,6 +2501,13 @@ static func _path_hit(ph, zones: Array, from: Vector3, dir: Vector3, reach: floa
 	return first if first < INF else -1.0
 
 
+## The one at the helm pressed for a jump that cannot be: it sounds refused to them alone.
+static func _jump_refused(s: Node, arena: Node) -> void:
+	for p in arena.crew:
+		if int(arena.crew[p].get("ship", 0)) == s.ship_id and arena.crew[p].get("seat", "") == "helm":
+			arena.press_heard(p)
+
+
 ## Emergency jump (disengage): the helm's emergency key starts a slow charge
 ## anywhere toward the lane the nose faces; pressing it again (or Space)
 ## cancels. The galaxy decides where it is allowed and where it goes.
@@ -2530,6 +2537,7 @@ static func _step_emergency_press(s: Node, inp: Dictionary, arena: Node) -> void
 		why = can_jump_size(s)
 	if why != "":
 		s.jump_note = why
+		_jump_refused(s, arena)
 		return
 	s.jump_target = g.emergency_target(s)
 	s.set_meta("jump_emergency", true)
@@ -2592,6 +2600,12 @@ static func refresh_jump_note(s: Node, arena: Node) -> void:
 static func emergency_secs(s: Node, arena: Node) -> float:
 	var fuel_ok: bool = not arena.has_method("jump_fuel_ok") or arena.jump_fuel_ok(s)
 	return Defs.EMERGENCY_CHARGE if fuel_ok else maxf(Defs.EMERGENCY_CHARGE, Defs.JUMP_CHARGE_NO_FUEL)
+
+
+## The gate's own jump, begun now: longer under fire, longest with a dry tank.
+static func gate_secs(s: Node, arena: Node) -> float:
+	var secs: float = Defs.JUMP_CHARGE if not arena.has_method("jump_fuel_ok") or arena.jump_fuel_ok(s) else Defs.JUMP_CHARGE_NO_FUEL
+	return maxf(secs, Defs.JUMP_CHARGE_UNDER_FIRE) if s.last_hit > Defs.game_time() - 5.0 else secs
 
 
 ## The same for the key rows, with the reason when it is the long one (vision, 29 Dec:
@@ -2830,6 +2844,7 @@ static func _step_jump(s: Node, delta: float, arena: Node) -> void:
 				arena.log_event("jump_charge", {"ship": s.display_name()})
 			else:
 				s.jump_note = why
+				_jump_refused(s, arena)
 	refresh_jump_note(s, arena)
 	_step_edge(s, arena)
 	if held and s.has_meta("edge_block"):

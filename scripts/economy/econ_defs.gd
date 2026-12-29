@@ -46,6 +46,7 @@ const RECIPES := {
 	"laser_l":  {"ferrite": 90, "lumen": 80},
 	"laser_base": {"ferrite": 42, "lumen": 32},
 	"laser_heavy": {"ferrite": 60, "lumen": 40},
+	"lookout":  {"ferrite": 210, "volatiles": 70},   # 350, as bought (Roof)
 	"cannon_lite": {"ferrite": 20, "lumen": 4},
 	"cannon_m": {"ferrite": 74, "lumen": 10},
 	"cannon_l": {"ferrite": 182, "lumen": 22},
@@ -126,12 +127,14 @@ const SUBSTITUTE := {
 }
 ## Built first when a print cannot be paid in full, so a ship with ghost
 ## parts can always fly.
-const CRITICAL := ["helm", "bridge", "command", "reactor", "thruster", "reactor_l", "thruster_l", "core_s", "thruster_s"]
+const CRITICAL := ["helm", "bridge", "command", "reactor", "thruster", "reactor_l", "thruster_l", "core_s", "thruster_s",
+	"jump", "jump_l"]   # launched early a Vanguard flew 35 km to a gate it could not use (crew, 28 Dec)
 ## Then this, whatever order the ship was drawn in: a Vanguard with one room
 ## changed used to leave the yard with its corridors and stores and without a
-## gun (29 Dec). Families; "gun" = whatever fires; what is not named comes
+## gun (29 Dec). Air before guns: a ship without a gun is weak, one without air
+## kills its own crew (vision, 29 Dec). Families; "gun" = whatever fires; what is not named comes
 ## before the plates.
-const PRINT_AFTER := ["hull", "hatch", "gun", "o2", "shield", "control", "medbay", "jump", "", "armor", "cargo"]
+const PRINT_AFTER := ["hull", "hatch", "o2", "gun", "shield", "control", "medbay", "", "armor", "cargo"]
 
 
 ## [what is printed when, how many of them a ship needs to fly at all]: indices

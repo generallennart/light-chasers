@@ -22,7 +22,7 @@ func _ready() -> void:
 
 
 func _physics_process(_d: float) -> void:
-	for s in _at:
+	for s in _at.keys():
 		if is_instance_valid(s):
 			s.system = _at[s][1]
 			s.global_position = _at[s][0]

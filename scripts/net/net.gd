@@ -23,7 +23,10 @@ const ANNOUNCE_INTERVAL := 1.0
 const GAME_TIMEOUT := 6.0
 const PROTOCOL := "light-chasers/0"
 
-var player_name := "Pilot"
+## Nobody typed a name and the computer knows none. Never the name of a seat:
+## "Pilot marked: ..." while nobody flies (vision, 29 Dec).
+const NAMELESS := "Player"
+var player_name := NAMELESS
 ## The race picked in the menu (Skill.RACES), and on the host everyone's.
 var race := "human"
 var races: Dictionary = {}
@@ -509,13 +512,23 @@ func _on_peer_disconnected(id: int) -> void:
 	players_changed.emit()
 
 
+## Two people without a name read "Player" and "Player 2"; a typed name stays as it is.
+static func free_name(typed: String, taken: Array) -> String:
+	if typed != "" and typed != NAMELESS:
+		return typed
+	var k := 1
+	while (NAMELESS if k == 1 else "%s %d" % [NAMELESS, k]) in taken:
+		k += 1
+	return NAMELESS if k == 1 else "%s %d" % [NAMELESS, k]
+
+
 @rpc("any_peer", "reliable")
 func _register(name: String, picked := "human") -> void:
 	if not multiplayer.is_server():
 		return
 	var id := multiplayer.get_remote_sender_id()
 	_drop_silent(name.strip_edges().left(24), id)
-	players[id] = name.strip_edges().left(24) if name.strip_edges() != "" else "Pilot %d" % id
+	players[id] = free_name(name.strip_edges().left(24), players.values())
 	races[id] = picked if Skill.RACES.has(picked) else "human"
 	_sync_players.rpc(players)
 	_sync_settings.rpc_id(id, settings, "ALL PLAYERS TOGETHER: bots fly the other teams" if settings.get("together", false) and settings.get("mode", "galaxy") == "galaxy" else "Match settings: bots %s" % BOT_MODES[settings.bots])
@@ -684,7 +697,7 @@ func _default_name() -> String:
 		var v := OS.get_environment(key)
 		if v != "":
 			return v.left(24)
-	return "Pilot"
+	return NAMELESS
 
 
 ## Big screens (G 2026-12-18: responsive): every HUD and menu is laid out for

@@ -269,7 +269,7 @@ func _spawn_teams() -> void:
 		var centre: Vector3 = galaxy.system(sys).offset
 		var inward := (centre - op).normalized()
 		var yaw := atan2(-inward.x, -inward.z)
-		var base_id: int = arena.spawn_ship_at(t, OutpostDesign.NAME, OutpostDesign.design(), op, yaw, sys)
+		var base_id: int = arena.spawn_ship_at(t, OutpostDesign.NAME, Roof.on(OutpostDesign.design()), op, yaw, sys)
 		arena.ships[base_id].set_meta("haul_time", float(Net.settings.get("base_staff_haul", OutpostDesign.STAFF_HAUL_TIME)))
 		cores[t].base = base_id
 		cores[t].pos = op
@@ -1578,18 +1578,26 @@ func _step_repairs(delta: float) -> void:
 				continue
 			if s.global_position.distance_to(b.global_position) > b.radius + s.radius + OutpostDesign.DOCK_GAP:
 				continue
-			# The most damaged part first (by share of its HP).
-			var worst := -1
-			var worst_f := 1.0
-			for i in s.hp.size():
-				if s.max_hp[i] <= 0.0 or s.hp[i] >= s.max_hp[i] or s.ghost[i]:
-					continue
-				var f: float = s.hp[i] / s.max_hp[i]
-				if f < worst_f:
-					worst_f = f
-					worst = i
-			if worst >= 0:
-				s.heal_module(worst, rate)
+			for i in worst_parts(s, 1):
+				s.heal_module(i, rate)
+
+
+## The n most damaged parts of a ship, by share of their HP, worst first.
+static func worst_parts(s: Node, n: int) -> Array:
+	var out := []
+	for k in n:
+		var worst := -1
+		var worst_f := 1.0
+		for i in s.hp.size():
+			if s.max_hp[i] <= 0.0 or s.hp[i] >= s.max_hp[i] or s.ghost[i] or i in out:
+				continue
+			var f: float = s.hp[i] / s.max_hp[i]
+			if f < worst_f:
+				worst_f = f
+				worst = i
+		if worst >= 0:
+			out.append(worst)
+	return out
 
 
 # --- Elimination and the win --------------------------------------------------------
@@ -2982,6 +2990,20 @@ func _bench_dist() -> float:
 	return 2500.0
 
 
+## The most damaged part first, as people do; a lost one waits for the end of the fight.
+func _bench_mend(s: Node, amount: float) -> void:
+	if s == null or not is_instance_valid(s) or not s.alive:
+		return
+	var worst := -1
+	var least := 0.999
+	for i in s.hp.size():
+		if not s.ghost[i] and not s.part_gone(i) and s.hp[i] / maxf(1.0, s.max_hp[i]) < least:
+			least = s.hp[i] / maxf(1.0, s.max_hp[i])
+			worst = i
+	if worst >= 0:
+		s.heal_module(worst, amount, s.team)
+
+
 func run_vault_bench(spec: String) -> void:
 	# Game time, not wall time (like the match soak): run with --fixed-fps 20.
 	Engine.physics_ticks_per_second = 60 if "--vault-60" in OS.get_cmdline_user_args() else 20
@@ -3079,6 +3101,7 @@ func run_vault_bench(spec: String) -> void:
 	var vault_at := -1.0
 	var base_at := -1.0
 	var first_loss := -1.0
+	var guard: RefCounted = (load("res://scripts/dev/raid_defender.gd") as GDScript).wanted(self, b0, out_dir)
 	while clock - t0 < (float(_vault_secs()) if full else 600.0):
 		for fr in Engine.physics_ticks_per_second / 2:
 			await get_tree().physics_frame
@@ -3086,6 +3109,11 @@ func run_vault_bench(spec: String) -> void:
 				var aim_at = arena.ships.get(b0.target_id)
 				if aim_at and is_instance_valid(aim_at) and b0.target_module < aim_at.types.size():
 					aimed[Defs.family(aim_at.types[b0.target_module])] = true
+			if "--vault-mend" in OS.get_cmdline_user_args():   # somebody aboard each mends, seven tenths of the time
+				for id in ids:
+					_bench_mend(arena.ships.get(id), Defs.REPAIR_RATE * 0.7 / Engine.physics_ticks_per_second)
+			if guard:
+				guard.step(clock - t0, 1.0 / Engine.physics_ticks_per_second)
 			if hover.length() > 0.0:   # held like a pilot who found the spot: nose to the vault
 				for id in ids:
 					var h = arena.ships.get(id)
@@ -3170,6 +3198,8 @@ func run_vault_bench(spec: String) -> void:
 			total += b0.max_hp[i]
 			lost += b0.max_hp[i] - maxf(0.0, b0.hp[i])
 	var secs: float = vault_at if vault_at >= 0.0 else clock - t0
+	if guard:
+		print("VAULT BENCH defender: ", guard.story())
 	print("VAULT BENCH base crew aimed at: ", ", ".join(aimed.keys()))
 	print("VAULT BENCH story: ", ", ".join(notes))
 	print("VAULT BENCH first shot on base at %.0f s; vault %s after it" % [_bench_first - t0 if _bench_first > 0.0 else -1.0,
@@ -8345,6 +8375,11 @@ func _shot_clear_way(what: String) -> void:
 								gate = true
 						if gate:
 							continue
+					if k == "nebula":   # with an arrow, or ("stay") where straight on is as quick
+						while not ClearWay.build(galaxy, sid, sy, clock, 50.0):
+							pass
+						if ClearWay.leads(galaxy, sid, sy, ClearWay.way(galaxy, sid, sy, p, Vector3(q.x, 0, q.z), clock)) == ("stay" in opts):
+							continue
 					spot = p
 					aim = p + d * 10000.0
 					break
@@ -8369,7 +8404,13 @@ func _shot_clear_way(what: String) -> void:
 		while not ClearWay.build(galaxy, sid, sy, clock, 50.0):
 			pass
 		print("[shot] grid of %s ready after %d more ms, kinds %s" % [sy.name, (Time.get_ticks_usec() - t0) / 1000, ClearWay.kinds_in(sy)])
-		await get_tree().create_timer(5.0).timeout
+		if k == "nebula":   # held in it at the slowest cruise, the picture too
+			get_tree().process_frame.connect(func():
+				if is_instance_valid(s):
+					s.cruise = true)
+		var until := Time.get_ticks_msec() + 9000
+		while Time.get_ticks_msec() < until or (k == "nebula" and not ClearWay.active and not ClearWay.no_way and Time.get_ticks_msec() < until + 90000):
+			await get_tree().process_frame
 		print("[shot] clear way %.0f%% in a region, %s in %s (%s): '%s' %s, goal %s, crawl line '%s'" % [ClearWay.share_blocked(galaxy) * 100.0, k, sy.name, sy.type, ClearWay.plate(), "up" if ClearWay.active else "MISSING", ClearWay.goal_kind, ClearWay.crawl_line()])
 		return
 	print("[shot] clear way: no %s region in this galaxy" % k)

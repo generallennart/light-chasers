@@ -32,6 +32,7 @@ var owner_of: Dictionary = {}    # ship_id -> peer who ordered it (-1 = nobody)
 var team_bots_on := true          # off in the scripted econ/greed/trade tests
 var team_bot_clock := 0.0         # TeamBot (team_bot.gd) thinks every few seconds
 var merchants: Merchants = null  # galaxy matches: NPC trade and contracts (host)
+var roof: Roof = null            # what teams add to their Outpost (off by default, see roof.gd)
 var posts: FieldPosts = null     # bases a team builds itself (off by default, see field_posts.gd)
 var home: HomeMarket = null      # passive Scrip and the base's own market (off by default, see home_market.gd)
 var haulers: Haulers = null      # galaxy matches: NPC haulers between Exchanges (host)
@@ -40,7 +41,7 @@ var finds: Finds = null          # galaxy matches: derelicts, caches, abandoned 
 const READY_LINE := " IS READY at your base: [Y] and FLY IT"
 const READY_BARE := " IS READY at your base"   # while you cannot change to it: a framed key works now
 var ready_for: Dictionary = {}   # ship_id -> peer whose order it is, until somebody sits at its helm
-var jumps_left: Dictionary = {}  # ship_id -> free jumps still in the tanks (starting ships)
+var jumps_left: Dictionary = {}  # ship_id -> jumps in the tank
 var mining_off: Dictionary = {}  # ship_id -> true when the pilot switched miners off
 var beams: Array = []            # [ship_id, module, kind, index] mining right now
 var stats: Array = [{}, {}]      # per team counters for tests and the log
@@ -396,8 +397,8 @@ func _step_mining(delta: float) -> void:
 	var rate := EconDefs.MINING_VALUE_PER_S * gather_mult() * delta
 	for id in arena.ships:
 		var s = arena.ships[id]
-		if not s.alive or mining_off.has(id) or not s.has_power():
-			continue
+		if not s.alive or mining_off.has(id) or not s.has_power() or hold_full(s):
+			continue   # (a full hold: the lasers rest, and nothing gives the ship away any more)
 		var hand := HandCut.piece(arena, s)   # what a person at the control room looks at and cuts
 		for i in s.types.size():
 			if s.types[i] != "mining" or s.hp[i] <= 0.0 or not s.is_online(i):
@@ -411,9 +412,11 @@ func _step_mining(delta: float) -> void:
 				if hand.size() == 2 and hand[0] is String:
 					if from.distance_to(wrecks[hand[1]].pos) - wrecks[hand[1]].radius < EconDefs.MINING_RANGE and on_mined(s, "wreck", hand[1], HandCut.STRENGTH * rate):
 						beams.append([id, i, "wreck", hand[1]])
+						s.set_meta("last_mine", Defs.game_time())
 				elif not hand.is_empty():
 					var hit = asteroids.cut_piece(s, hand[0], hand[1], from, HandCut.STRENGTH * EconDefs.CUT_RATE * gather_mult() * delta)
 					if hit != null:
+						s.set_meta("last_mine", Defs.game_time())
 						beams.append([id, i, "rock", hand[0], hit])
 						Skill.earn(arena, HandCut.person(s, arena), "station", Skill.PER_CUT * delta / maxf(1.0, HandCut.lasers(s).size()))
 				continue
@@ -425,8 +428,10 @@ func _step_mining(delta: float) -> void:
 				# collector (or the hull) brings it aboard.
 				var at = asteroids.cut(s, i, t[1], from, EconDefs.CUT_RATE * gather_mult() * delta, hand[1] if hand.size() == 2 and hand[0] is int and hand[0] == t[1] else -1)
 				if at != null:
+					s.set_meta("last_mine", Defs.game_time())   # it shows in an ore cluster (VoidSight)
 					beams.append([id, i, "rock", t[1], at])
 			elif on_mined(s, t[0], t[1], rate):
+				s.set_meta("last_mine", Defs.game_time())
 				beams.append([id, i, t[0], t[1]])
 
 
@@ -511,11 +516,15 @@ func _step_bases(delta: float) -> void:
 			s.remove_meta("dock_made")
 			s.remove_meta("dock_waits")
 			s.remove_meta("dock_did")
+			s.remove_meta("dock_fuel")
+			if arena.get("galaxy") != null:
+				_fuel_from_hold(s)
 			continue
 		if not s.has_meta("dock_did"):
 			_dock_did(s, "came")
 		_unload(s, b, delta)
 		_unload_rare(s, b)
+		_fuel_at_dock(s)
 		_rearm_at_dock(s)
 		_load_made(s, b)
 		_load_hold(s, delta)
@@ -599,7 +608,7 @@ func _unload(s: Node, b: Node, delta: float) -> void:
 		var m := Items.material(k)
 		if m == "" or not st.has(k) or budget <= 0.0:
 			continue
-		var give: float = minf(st[k], budget)
+		var give: float = minf(st[k] - _along(s, k), budget)
 		if Items.is_ore(k) and b.count_alive("refinery") > 0:
 			# Keep a few squares free for the refinery's output, or a base
 			# packed with ore stalls: no square left for what it refines.
@@ -617,6 +626,101 @@ func _unload(s: Node, b: Node, delta: float) -> void:
 		budget -= n
 		if Items.is_ore(k):
 			_count(s.team, "unloaded", n * EconDefs.MATERIALS[m].value)
+
+
+## The dock fills the jump tank, paid in Volatiles. Before, a ship had fuel for
+## its first two jumps and never again: the dock takes all Volatiles out of the
+## hold, so nobody could "take Volatiles aboard" at home, and every later jump
+## charged for a minute.
+func _fuel_at_dock(s: Node) -> void:
+	if arena.galaxy == null or int(jumps_left.get(s.ship_id, 0)) >= EconDefs.START_JUMPS:
+		return
+	var cost := {"volatiles": float(arena.galaxy.jump_volatiles(s))}
+	if team_can_pay(s.team, cost):
+		team_pay(s.team, cost)
+		jumps_left[s.ship_id] = int(jumps_left.get(s.ship_id, 0)) + 1
+		var got: Array = s.get_meta("dock_fuel", [0, 0.0])
+		s.set_meta("dock_fuel", [got[0] + 1, got[1] + cost.volatiles])
+		_dock_works(s, "fuel")
+
+
+## Goods aboard for a delivery contract: neither the dock nor the tank takes them.
+static func _along(s: Node, kind: String) -> float:
+	return float(s.get_meta("take_along", {}).get(kind, 0.0))
+
+
+## Goods from the base that a docked ship is to carry away (a delivery contract):
+## the dock would else take them out of the hold again. Returns units loaded.
+func load_along(s: Node, kind: String, n: float) -> float:
+	var b := docked_base(s)
+	if b == null or not Items.KINDS.has(kind):
+		return 0.0
+	n = minf(n - store().count(s, kind), minf(store().room_for(s, kind), store().count(b, kind)))
+	if n <= 0.0:
+		return 0.0
+	return store().put(s, kind, store().take(b, kind, n))
+
+
+## Loads the goods of one more contract; what is aboard for others stays.
+func load_for(s: Node, q: Dictionary) -> void:
+	var ids: Array = s.get_meta("take_along_for", []).duplicate()
+	if not q.id in ids:
+		ids.append(q.id)
+	s.set_meta("take_along_for", ids)
+	count_along(s)
+	load_along(s, q.item, _along(s, q.item))
+
+
+## Which contracts a ship carries goods for, and how much of each kind that is.
+## The goods of one that is over are plain cargo again.
+func count_along(s: Node) -> void:
+	var ids := []
+	var along := {}
+	for id in s.get_meta("take_along_for", []):
+		var q: Dictionary = merchants.quest(id)
+		if not q.is_empty():
+			ids.append(id)
+			along[q.item] = float(along.get(q.item, 0.0)) + float(q.n)
+	if ids.is_empty():
+		s.remove_meta("take_along_for")
+		s.remove_meta("take_along")
+		return
+	s.set_meta("take_along_for", ids)
+	s.set_meta("take_along", along)
+
+
+## LOAD on the shipyard's board of contracts: the goods of a delivery go into
+## the ship you are in, while it lies at the dock.
+@rpc("any_peer", "call_local", "reliable")
+func request_contract_load(quest_id: int) -> void:
+	if not multiplayer.is_server() or merchants == null:
+		return
+	var peer := multiplayer.get_remote_sender_id()
+	if peer == 0:
+		peer = multiplayer.get_unique_id()
+	var c = arena.crew.get(peer)
+	var q: Dictionary = merchants.quest(quest_id)
+	if c == null or q.get("kind", "") != "deliver":
+		return
+	var s = arena.ships.get(c.ship)
+	var why := load_why(s, q.item, q.n)
+	if why == "":
+		load_for(s, q)
+	_answer(peer, "%d %s aboard for the contract" % [int(q.n), Items.label(q.item)] if why == "" else "Not loaded: %s" % why, why == "")
+
+
+## Why a delivery's goods cannot go aboard right now, "" = they can. Every peer.
+func load_why(s: Node, item: String, n: float) -> String:
+	if s == null or is_base(s):
+		return "be in a ship at the dock"
+	var b := docked_base(s)
+	if b == null:
+		return "your ship is not at the dock"
+	if store().count(b, item) + 0.001 < n:
+		return "the base has %d" % int(store().count(b, item))
+	if store().room_for(s, item) + 0.001 < n:
+		return "no room aboard"
+	return ""
 
 
 ## A base with a working fabricator takes the rare matter it can use, so a
@@ -672,7 +776,12 @@ func _refine(b: Node, delta: float) -> void:
 
 ## Docked ships get destroyed and ghost parts rebuilt from the base's storage
 ## at the printing rate (20 value per second), damaged parts patched for free.
-func _dock_repair(s: Node, _b: Node, delta: float) -> void:
+## Not in a fight: then the dock's one arm is all (MatchRules._step_repairs, one
+## part at a time), and lost parts wait. A Vanguard at half was whole after 13 s
+## in the middle of a raid (measured and changed 28 Dec 2026, vision).
+func _dock_repair(s: Node, b: Node, delta: float) -> void:
+	if s.battle_left > 0.0 or b.battle_left > 0.0:
+		return
 	for i in s.types.size():
 		if s.hp[i] > 0.0 and s.hp[i] < s.max_hp[i]:
 			s.heal_module(i, EconDefs.DOCK_REPAIR_HP * delta)
@@ -1035,7 +1144,7 @@ func request_print_code(code: String) -> void:
 		last_refused = "The yard can't print this ship. %s%s" % [why[0].to_upper() + why.substr(1), "" if why.ends_with(".") else "."]
 		_answer(peer, last_refused, false)
 		return
-	var who := str(Net.players.get(peer, "Pilot %d" % peer))
+	var who := str(Net.players.get(peer, Net.NAMELESS))
 	var key := DesignLib.take_remote(d, who)
 	if order_print(c.team, key, peer) and not DesignLib.is_preset(key):
 		_share_design(int(c.team), key, who, peer)
@@ -1213,6 +1322,28 @@ func post_action(what: String, post_id := 0, addition := "") -> void:
 	if what == "buy" and p != null and p.alive and p.team == c.team and p.has_meta("post") \
 			and (c.get("walk", 0) == post_id or (s != null and docked_base(s) == p)):
 		posts.buy(p, addition)
+
+
+## Any crew member docked at their Outpost or in it adds to it (Roof).
+@rpc("any_peer", "call_local", "reliable")
+func add_to_base(base_id: int, what: String) -> void:
+	if not multiplayer.is_server() or roof == null:
+		return
+	var peer := multiplayer.get_remote_sender_id()
+	if peer == 0:
+		peer = multiplayer.get_unique_id()
+	var c = arena.crew.get(peer)
+	var b = arena.ships.get(base_id)
+	if c == null or b == null or not b.alive or b.team != c.team:
+		return
+	var s = arena.ships.get(c.ship)
+	if c.get("walk", 0) != base_id and (s == null or docked_base(s) != b):
+		return
+	var why := roof.refusal(b, what)
+	if why != "":
+		_tell(peer, "Your Outpost: " + why)
+		return
+	roof.buy(b, what)
 
 
 func _part_cost_full(t: String) -> Dictionary:
@@ -1423,8 +1554,10 @@ func _finish(j: Dictionary) -> void:
 	owner_of[id] = j.peer
 	if not j.free:
 		s.set_meta("crew_paid", true)   # CrewDrones: a paid ship may come without crew
-	if j.free:
-		jumps_left[id] = EconDefs.START_JUMPS
+	# It lies at the dock, so the dock fills it and the team pays (vision, 29 Dec);
+	# also where a camped yard puts it out of the dock's reach.
+	for k in EconDefs.START_JUMPS:
+		_fuel_at_dock(s)
 	if j.free and not j.get("seat", false):
 		parked[id] = true
 	arena.log_event("printed", {"team": j.team, "design": j.design, "free": j.free, "ghosts": j.get("ghosts", []).size(), "minute": snappedf(time / 60.0, 0.01)})
@@ -1474,6 +1607,8 @@ func _spawn_bases() -> void:
 			home = HomeMarket.new(self)
 		if FieldPost.switched_on():
 			posts = FieldPosts.new(self)
+		if Roof.switched_on():
+			roof = Roof.new(self)
 		finds = Finds.new(self)
 	var teams: int = arena.team_count() if arena.has_method("team_count") else 2
 	while players_seen.size() < teams:
@@ -1926,23 +2061,34 @@ const SPILL_AFTER := 0.5   # s after the bay's own breaking it knocks along the 
 
 # --- Hooks for the galaxy code ---------------------------------------------------
 
-## Jump fuel (bible: Volatiles = tiles / 10), from the ship's refined cargo.
-func has_fuel(s: Node, n: float) -> bool:
-	return fuel_jumps(jumps_left.get(s.ship_id, 0), refined(s.ship_id, "volatiles"), n) > 0
+## Jump fuel lives in one place, the tank: jumps_left, START_JUMPS at most
+## (vision 28 Dec: one source for the number). The dock fills it from the store,
+## away from home the hold does (Volatiles = tiles / 10 a jump).
+func has_fuel(s: Node, _n := 0.0) -> bool:
+	return int(jumps_left.get(s.ship_id, 0)) > 0
 
 
-## Jumps a ship has fuel for: the free ones in its tanks, then n Volatiles each.
-## The jump and the store plate both ask here.
-static func fuel_jumps(free: int, volatiles: float, n: float) -> int:
-	return free + floori((volatiles + 0.001) / n)
-
-
-## Starting fuel goes first, then the cargo's refined Volatiles.
+## An emergency jump burns more than one jump's worth (n), as far as there is.
 func take_fuel(s: Node, n: float) -> bool:
-	if jumps_left.get(s.ship_id, 0) > 0:
-		jumps_left[s.ship_id] -= 1
-		return true
-	return ship_pay(s.ship_id, {"volatiles": n})
+	var had := int(jumps_left.get(s.ship_id, 0))
+	jumps_left[s.ship_id] = maxi(0, had - maxi(1, roundi(n / _jump_cost(s))))
+	return had > 0
+
+
+func _jump_cost(s: Node) -> float:
+	return float(arena.galaxy.jump_volatiles(s)) if arena.get("galaxy") != null else ceilf(s.types.size() / 10.0)
+
+
+## Away from the dock: Volatiles bought or refined on the way go into the tank
+## first. A contract's goods never do, nor what a pirate nest guards: it never
+## jumps, and the map says how much there is to win.
+func _fuel_from_hold(s: Node) -> void:
+	var had := int(jumps_left.get(s.ship_id, 0))
+	if had >= EconDefs.START_JUMPS or s.has_meta("scrap_share"):
+		return
+	var n := _jump_cost(s)
+	if store().count(s, "volatiles") - _along(s, "volatiles") + 0.001 >= n and ship_pay(s.ship_id, {"volatiles": n}):
+		jumps_left[s.ship_id] = had + 1
 
 
 ## Pirate loot is its wreck (normal salvage). Scrip bounties come with Scrip.
@@ -1952,7 +2098,19 @@ func on_pirate_killed(s: Node) -> void:
 		merchants.on_pirate_killed(s)
 
 
+## Host: a line for this team that nobody needs to read any more.
+func drop_notice(team: int, text: String) -> void:
+	if dev_said != null:
+		dev_said.append([team, "-" + text])
+	for peer in arena.crew:
+		if arena.crew[peer].team == team and peer > 0 and (peer in multiplayer.get_peers() or peer == multiplayer.get_unique_id()):
+			view.unnotice.rpc_id(peer, text)
+
+
+var dev_said: Variant = null   # tests: an Array that takes what teams are told
 func _tell_team(team: int, text: String) -> void:
+	if dev_said != null:
+		dev_said.append([team, text])
 	for peer in arena.crew:
 		if arena.crew[peer].team == team:
 			_tell(peer, text)
@@ -2109,6 +2267,8 @@ func step(delta: float) -> void:
 	_step_prints(delta)
 	if posts:
 		posts.step(delta)
+	if roof:
+		roof.step(delta)
 	if team_bots_on:
 		TeamBot.step(self, delta)
 	if merchants:
@@ -2186,7 +2346,7 @@ func _snapshot() -> Dictionary:
 			st.get("volatiles", 0.0), capacity(s), a.x, a.y, mining_off.has(id), owner_of.get(id, -1), jumps_left.get(id, 0),
 			store().squares_used(s), st.get("shell", 0.0), st.get("rocket", 0.0),
 			s.get_meta("dock_load", []), hold_full(s), time - float(s.get_meta("dock_works", -10.0)) < 0.5,
-			s.get_meta("dock_made", {}), s.get_meta("dock_waits", {})]
+			s.get_meta("dock_made", {}), s.get_meta("dock_waits", {}), s.get_meta("take_along_for", []), s.get_meta("dock_fuel", [])]
 	var fabs := {}
 	for id in ships:
 		if arena.ships[id].has_meta("fabs"):
@@ -2214,7 +2374,7 @@ func _snapshot() -> Dictionary:
 		"merchants": merchants.snapshot() if merchants else {},
 		"finds": finds.snapshot() if finds else [],
 		"nests": arena.get_node("Pirates").nests() if arena.has_node("Pirates") else [],
-		"posts": posts.snapshot() if posts else {}, "silent": posts.silent() if posts else {}, "ruins": PostGround.ruins(arena), "kits": posts.kits.duplicate() if posts else {}, "kit_lines": posts.helm_lines() if posts else {},
+		"roofs": roof.snapshot() if roof else {}, "posts": posts.snapshot() if posts else {}, "silent": posts.silent() if posts else {}, "ruins": PostGround.ruins(arena), "kits": posts.kits.duplicate() if posts else {}, "kit_lines": posts.helm_lines() if posts else {},
 		"home": home.snapshot() if home else {},
 		"lost_income": income_lost.duplicate(),
 		"war": war.snapshot(),
