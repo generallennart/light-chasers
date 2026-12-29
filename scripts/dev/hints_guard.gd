@@ -4545,6 +4545,15 @@ func _rock_word() -> String:
 	await _wait(0.5)
 	var said: String = econ.view.hud.rock_said
 	await _snap("rock_word")
+	# Pure metal between the homes: the same rock by its other name.
+	econ.rock_info[k]["pure"] = true
+	await _wait(0.4)
+	var want_pure := "PURE %s · comes aboard refined: four times as much fits" % str(EconDefs.ore_info(econ.rock_info[k].material).name).to_upper()
+	if out == "" and econ.view.hud.rock_said != ("RARE" if Items.is_rare(econ.rock_info[k].material) else want_pure):
+		out = "pointed at a pure rock it says '%s'" % econ.view.hud.rock_said
+	await _snap("rock_word_pure")
+	econ.rock_info[k].erase("pure")
+	await _wait(0.4)
 	print("[hints] rock under the pointer at %s: '%s'" % [p, said])
 	var plate: Rect2 = econ.view.hud.rock_word_box
 	for o: Array in arena.match_rules._hud.ore_said.values():
@@ -4716,6 +4725,16 @@ func _ore_names() -> String:
 			out = "a rock with %s is called '%s'" % [econ.rock_info[i].material, said[k][0]]
 		if out == "" and Clarity.own_ship_now().intersects(said[k][1]):
 			out = "'%s' lies on my own ship" % said[k][0]
+	# A pure rock has its name and its way like any other ore.
+	if said.has(f) and not Items.is_rare(econ.rock_info[said[f][2]].material):
+		var pr: Dictionary = econ.rock_info[said[f][2]]
+		pr["pure"] = true
+		await _wait(0.4)
+		await _snap("ore_names_pure")
+		var now := str(gh.ore_said.get(f, [""])[0])
+		if out == "" and now != "PURE %s  %s" % [str(EconDefs.ore_info(pr.material).name).to_upper(), str(said[f][0]).get_slice("  ", 1)]:
+			out = "a pure rock in the field is called '%s'" % now
+		pr.erase("pure")
 	# In a dark cloud what one cannot see there has no name.
 	_fog = 300.0
 	await _wait(0.4)

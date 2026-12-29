@@ -26,7 +26,7 @@ static func press(ship: Node, seat: String) -> void:
 ## A person at `seat` pressed on ore or a wreck, to cut it by hand: no laser of theirs
 ## can answer (OFF, STUNNED) or nothing more goes aboard (vision, 29 Dec).
 static func cut(ship: Node, seat: String, full: bool) -> void:
-	if not full and not ShipSystems.stunned(ship, seat) and HandCut.lasers(ship).any(func(i: int) -> bool: return ship.is_online(i)):
+	if not full and not ShipSystems.stunned(ship, seat) and HandCut.lasers(ship, seat).any(func(i: int) -> bool: return ship.is_online(i)):
 		return
 	_refuse()
 

@@ -352,7 +352,7 @@ func _break(i: int, j: int, by: Node = null) -> void:
 				while left > 0.01:
 					var part := minf(left, EconDefs.ORE_PER_CHUNK * 2.0)
 					var jitter := Vector3(sin(k * 2.4), cos(k * 1.7), sin(k * 3.1)) * 0.8 * minf(k, 1)
-					econ.drift.spawn(info.material if Items.is_rare(info.material) else Items.ore(info.material), part, at + jitter * m.c * 0.4, push + jitter, int(info.get("system", -1)))
+					econ.drift.spawn(EconDefs.rock_goods(info), part, at + jitter * m.c * 0.4, push + jitter, int(info.get("system", -1)))
 					left -= part
 					k += 1
 				econ.on_rock_mined(by, info.material, n)
@@ -620,6 +620,37 @@ func _ensure_view(i: int) -> void:
 	if node != null and is_instance_valid(node):
 		node.visible = false
 		node.set_meta("chunked", true)
+
+
+## The outline of piece j on the screen of cam, closed; empty while the rock is
+## in one piece still, or the piece is gone or behind the eye.
+func outline(i: int, j: int, cam: Camera3D) -> PackedVector2Array:
+	var m := model(i)
+	if not _views.has(i) or j < 0 or j >= m.pts.size() or m.alive[j] == 0:
+		return PackedVector2Array()
+	var mmi: MultiMeshInstance3D = _views[i][1 if m.ore[j] == 1 else 0]
+	var q: int = mmi.get_meta("idx").find(j)
+	if q < 0:
+		return PackedVector2Array()
+	var tr: Transform3D = mmi.global_transform * mmi.multimesh.get_instance_transform(q)
+	var flat := PackedVector2Array()
+	for v in _corners():
+		var at := tr * v
+		if cam.is_position_behind(at):
+			return PackedVector2Array()
+		flat.append(cam.unproject_position(at))
+	return Geometry2D.convex_hull(flat)
+
+
+static var _corner := PackedVector3Array()
+
+static func _corners() -> PackedVector3Array:
+	if _corner.is_empty():
+		var seen := {}
+		for v in chunk_mesh().get_faces():
+			seen[v] = true
+		_corner = PackedVector3Array(seen.keys())
+	return _corner
 
 
 func _show_break(i: int, j: int) -> void:
