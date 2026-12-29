@@ -3,7 +3,7 @@ extends RefCounted
 ## Names of things in space when fog lifts or you fly out of it (vision, 29 Dec): six in
 ## one frame changed 6 % of the picture, a wall of words just when the pilot must look.
 ## What kills is named at once; the others wait until the news has its place, then come
-## one after another, nearest first. Fog closes: they go as softly.
+## one after another, what hurts first, then the nearest. Fog closes: they go as softly.
 
 const FIRST := 0.3    # s after the first of them is free
 const EACH := 0.2     # s one takes to come, and to go
@@ -24,7 +24,11 @@ static func hide(key: Variant) -> void:
 		_asked = -10.0
 
 
-## Out of the fog, or never in it: how much of it is there, 0 to 1. Ask nearest first.
+static func waits(key: Variant) -> bool:
+	return _hid.has(key)
+
+
+## Out of the fog, or never in it: how much of it is there, 0 to 1. Ask first what comes first.
 static func ink(key: Variant, now: float, at_once: bool) -> float:
 	if not _hid.has(key):
 		return 1.0

@@ -3030,30 +3030,54 @@ func _star_discs(cam: Camera3D, split) -> Array[Rect2]:
 		var r: float = float(st[1].r) * 1.08   # disc plus its rim glow
 		if str(st[1].kind) in HOLES:
 			r = float(st[1].kill) * HOLE_DARK
-		var d: float = cp.distance_to(c)
-		if d <= r or cam.is_position_behind(c):
-			continue
-		# The sphere's true outline as the lens draws it: its silhouette
-		# circle projected (a close giant off the view's centre is drawn
-		# far wider than r/d says; vision disc group: a W on the giant).
-		var dir: Vector3 = (c - cp) / d
-		var sc: Vector3 = cp + dir * (d * d - r * r) / d
-		var sr: float = r * sqrt(d * d - r * r) / d
-		var u: Vector3 = dir.cross(Vector3.UP if absf(dir.y) < 0.95 else Vector3.RIGHT).normalized()
-		var v: Vector3 = dir.cross(u)
-		var box = null
-		for k in 24:
-			var a := TAU * k / 24.0
-			var q: Vector3 = sc + (u * cos(a) + v * sin(a)) * sr
-			if cam.is_position_behind(q):
-				continue
-			var p = split._project(0, q) if split else cam.unproject_position(q)
-			if p == null:
-				continue
-			box = Rect2(p, Vector2.ZERO) if box == null else (box as Rect2).expand(p)
-		if box != null and (box as Rect2).size.x > 12.0:
-			out.append(box)
+		var disc := _disc(c, r, cam, split)
+		if disc.has_area():
+			out.append(disc)
 	return out
+
+
+## Worlds and whatever else says how big it is (meta "disc_r" on its name): [disc, middle, r].
+## Another thing's name keeps off them while it has room elsewhere (vision, 29 Dec: SLEEPING
+## STAR across the star that is awake, so one star read as both).
+func _named_discs(cam: Camera3D, split, items: Array) -> Array:
+	var out := []
+	var all := _solids()
+	for it: Array in items:
+		if it[1].has_meta("disc_r"):
+			all.append([_named_at(it[1]), float(it[1].get_meta("disc_r"))])
+	for so: Array in all:
+		var disc := _disc(so[0], so[1], cam, split)
+		if disc.size.x > 24.0:
+			out.append([disc, so[0], float(so[1])])
+	return out
+
+
+func _disc(c: Vector3, r: float, cam: Camera3D, split) -> Rect2:
+	var cp: Vector3 = cam.global_position
+	var d: float = cp.distance_to(c)
+	if d <= r or cam.is_position_behind(c):
+		return Rect2()
+	# The sphere's true outline as the lens draws it: its silhouette
+	# circle projected (a close giant off the view's centre is drawn
+	# far wider than r/d says; vision disc group: a W on the giant).
+	var dir: Vector3 = (c - cp) / d
+	var sc: Vector3 = cp + dir * (d * d - r * r) / d
+	var sr: float = r * sqrt(d * d - r * r) / d
+	var u: Vector3 = dir.cross(Vector3.UP if absf(dir.y) < 0.95 else Vector3.RIGHT).normalized()
+	var v: Vector3 = dir.cross(u)
+	var box = null
+	for k in 24:
+		var a := TAU * k / 24.0
+		var q: Vector3 = sc + (u * cos(a) + v * sin(a)) * sr
+		if cam.is_position_behind(q):
+			continue
+		var p = split._project(0, q) if split else cam.unproject_position(q)
+		if p == null:
+			continue
+		box = Rect2(p, Vector2.ZERO) if box == null else (box as Rect2).expand(p)
+	if box != null and (box as Rect2).size.x > 12.0:
+		return box
+	return Rect2()
 
 
 ## Hides every space label of the view system and the sky beacons (3D form).
@@ -3470,6 +3494,20 @@ func _declutter_labels() -> void:
 		+ ([Clarity.notice_now()] as Array[Rect2] if Clarity.notice_now().size.x > 0.0 else [] as Array[Rect2]))
 	var marks := _lone_rects(Clarity.marks_now())
 	var whole := Rect2(Vector2.ZERO, vs).grow(-4.0)
+	var worlds := _named_discs(cam, split, items)
+	# Out of the fog: what hurts comes first, then the nearest (vision, 29 Dec).
+	var inks := {}
+	var queue: Array = items.filter(func(i: Array) -> bool: return FogNames.waits(i[1]))
+	var said := {}
+	for hurts: bool in [true, false]:
+		for i: Array in queue:
+			var words := str(i[1].text)
+			var name_of := words.get_slice(" · ", 0)
+			var effect := words.get_slice(" · ", 1) if " · " in words else ""
+			if HURTS.any(func(w: String) -> bool: return w in effect) != hurts or effect != "" and said.has(name_of):
+				continue
+			said[name_of] = true
+			inks[i[1]] = FogNames.ink(i[1], now_f, Clarity.informed or name_of in ["STAR", "SECOND SUN", "COMPANION STAR", "JET"] or "kill" in words)
 	for it in items:
 		if arriving and " · " in it[1].text and it[1].text != _first and it[1].text != aimed:
 			it[1].visible = false
@@ -3520,12 +3558,13 @@ func _declutter_labels() -> void:
 			it[1].set_meta("declutter_hidden", true)
 			continue
 		# Out of the fog a moment ago: it waits its turn, and takes no place before.
-		var ink := FogNames.ink(it[1], now_f, Clarity.informed or kind in ["STAR", "SECOND SUN", "COMPANION STAR", "JET"] or "kill" in str(it[1].text))
+		var ink: float = inks.get(it[1], 0.0 if FogNames.waits(it[1]) else 1.0)
 		if ink <= 0.0:
 			it[1].visible = false
 			it[1].set_meta("declutter_hidden", true)
 			continue
 		var steps: Array = [Vector2.ZERO]
+		var over := func(dv: Vector2) -> bool: return worlds.any(func(w: Array) -> bool: return disc_hits(w[0], Rect2(r0.position + dv, r0.size)) and _named_at(it[1]).distance_to(w[1]) > float(w[2]) * 1.3)
 		var plain_disc: bool = str(it[1].text).begins_with("JUMP") \
 			or it[1].has_meta("label_within") \
 			or it[1].has_meta("site")   # you often fly right at it: it steps off the aim ring; a gate never loses its name to another place in its direction (28 Dec)
@@ -3543,11 +3582,23 @@ func _declutter_labels() -> void:
 			# quarter width sideways and its leader hung off one end, where
 			# a row up would have kept it over its spot). Stable: up before down.
 			steps.sort_custom(func(a: Vector2, b: Vector2): return a.length() < b.length() - 0.5 or (absf(a.length() - b.length()) <= 0.5 and a.y < b.y))
+			if not worlds.is_empty():
+				for w: Array in worlds:   # right beside it, on the row where the name wants to be or near it
+					if whole.intersects(w[0]):
+						for kk in [0, -1, 1, -2, 2]:
+							steps.append(Vector2(w[0].end.x + 8.0 - r0.position.x, r0.size.y * 1.1 * kk))
+							steps.append(Vector2(w[0].position.x - 8.0 - r0.end.x, r0.size.y * 1.1 * kk))
+				if r0.end.x > whole.end.x or r0.position.x < whole.position.x:   # or just whole at the edge of the screen
+					for kk in range(-6, 7):
+						steps.append(Vector2((whole.end.x - 1.0 - r0.end.x) if r0.end.x > whole.end.x else (whole.position.x + 1.0 - r0.position.x), r0.size.y * 1.1 * kk))
+				var free := steps.filter(func(dv: Vector2) -> bool: return not over.call(dv))
+				free.sort_custom(func(a: Vector2, b: Vector2) -> bool: return a.length() < b.length() - 0.5 or absf(a.length() - b.length()) <= 0.5 and a.y < b.y)
+				steps = free + steps.filter(over)
 		# A gate's name stays where it stood until the view has turned on: on a full
 		# screen it jumped between two places as other names came and went (29 Dec).
 		# So does a danger's: AWAKE stood in three places in five frames as the fog lifted.
 		var stays: bool = str(it[1].text).begins_with("JUMP") or hazard
-		if stays and it[1].has_meta("stood") and (it[1].get_meta("stood")[0] as Vector2).distance_to(it[3]) < STAND_PX:
+		if stays and it[1].has_meta("stood") and (it[1].get_meta("stood")[0] as Vector2).distance_to(it[3]) < STAND_PX and not over.call(it[1].get_meta("stood")[1]):
 			steps.push_front(it[1].get_meta("stood")[1])
 		var from: Vector2 = it[3]
 		var r: Rect2 = r0
