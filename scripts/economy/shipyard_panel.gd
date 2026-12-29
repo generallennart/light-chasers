@@ -261,7 +261,7 @@ func _draw() -> void:
 			_t(Vector2(hx, 57), "+%d a minute" % int(_rate(home)), DIM, 12)
 	var door := _outpost_to_enter(me)
 	if door != null:
-		_button(Rect2(W - 282, 45, 270, 21), "Walk into the Outpost: your Core's vault", _walk_in.bind(door.ship_id))
+		_button(Rect2(W - 282, 45, 270, 21), "WALK INTO THE OUTPOST", _walk_in.bind(door.ship_id))
 	draw_line(Vector2(12, 70), Vector2(W - 12, 70), Color(LINE, 0.6), 1.0)
 	var dy := _draw_dock(Rect2(12, 74, W - 24, DOCK_HIGH), me)   # in a fight the ships at your dock come first
 	_draw_categories(Rect2(12, 80 + dy, 160, 380))
@@ -514,12 +514,14 @@ func _draw_categories(r: Rect2) -> void:
 			var l := _designs(c)
 			selected = l[0] if not l.is_empty() else ""])
 		y += step
-	if later:   # one grey line, no button: nothing to press, no minute named (vision, 29 Dec)
-		_wrap(Vector2(r.position.x + 12, y + 14), SURVEY_LATER, r.size.x - 14, DIM, 12)
+	if later:   # no button: nothing to press yet. A line of its own, and what opens it
+		draw_line(Vector2(r.position.x, y + 4), Vector2(r.end.x, y + 4), Color(LINE, 0.4), 1.0)
+		_t(Vector2(r.position.x + 14, y + 24), SURVEY, DIM, 15)
+		_wrap(Vector2(r.position.x + 14, y + 42), SURVEY_LATER, r.size.x - 14, DIM, 12)
 
 
-const SURVEY_LATER := "Deep survey: finds a team that is beaten or hiding. Not yet."
-const SURVEY_ROOM := 66.0
+const SURVEY_LATER := "Opens once a team is nearly beaten or hides."
+const SURVEY_ROOM := 72.0
 var cats_said := []   # guard: the left column
 
 ## Can a survey be bought, is one running, or was there one? Then it has its page.
@@ -1108,7 +1110,7 @@ func _draw_take(r: Rect2, me: Dictionary) -> void:
 			_t(Vector2(end, b.position.y + 18), why, ink, 13)
 			end -= 14.0
 		if row.ids.size() > 1:
-			var many := "%d there" % row.ids.size()
+			var many := "%d of these" % row.ids.size()
 			end -= _font.get_string_size(many, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
 			_t(Vector2(end, b.position.y + 18), many, soft, 12)
 			end -= 14.0
