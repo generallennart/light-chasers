@@ -696,6 +696,8 @@ func _build_visuals() -> void:
 	add_child(_win)
 	if Outpost.is_base(self) and "dock" in types:
 		_win.add_child(DockLights.make(self))   # rides with the windows
+	if BattleStations.has(self):
+		_win.add_child(GunLamps.make(self))
 	if BattleStations.has(self) and "vault" in types:
 		_win.add_child(VaultLid.make(self))
 	if PostMast.wants(self):
@@ -1092,6 +1094,8 @@ func _paint(i: int) -> void:
 		if _parts[i].glow:
 			_parts[i].glow.visible = _far_lamp_lit(i)   # lights out
 		m.next_pass = _ink
+		if Outpost.is_base(self) and ChartTable.is_gun(types[i]):   # plainly dark: a raider sees which guns are left
+			Art.set_off(_parts[i], true)
 		m.albedo_color = hull.lerp(Color(0.3, 0.31, 0.34), 0.75).darkened(0.35)
 		m.emission_enabled = false
 		return

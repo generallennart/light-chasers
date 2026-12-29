@@ -796,6 +796,25 @@ func _do(line: String) -> void:
 			me.system = b.system
 			_spot = b.global_position
 			print("[drive] home r ", b.radius, " windows ", ShipInterior.window_faces(b).size())
+		"shell":   # shell NAME TURN UP METRES [foe]: my (the enemy's) Outpost from outside, no ship in the way
+			var b: Node = _arena().match_rules.home_base(1 - _who(_arena(), "me").team if "foe" in w else _who(_arena(), "me").team)
+			var v := SubViewport.new()
+			v.size = Vector2i(1600, 900)
+			v.world_3d = b.get_world_3d()
+			v.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+			var cam := Camera3D.new()
+			cam.fov = 40.0
+			cam.far = 200000.0
+			cam.cull_mask = Clarity.LAYER_OUTSIDE | 1
+			v.add_child(cam)
+			add_child(v)
+			var at: Vector3 = b.to_global(Vector3(0, 0, -1).rotated(Vector3.RIGHT, deg_to_rad(n.call(3))).rotated(Vector3.UP, deg_to_rad(n.call(2))) * n.call(4))
+			cam.look_at_from_position(at, b.global_position, Vector3.UP)
+			cam.current = true
+			for _k in 6:
+				await RenderingServer.frame_post_draw
+			v.get_texture().get_image().save_png("%s/%s.png" % [dir, w[1]])
+			v.queue_free()
 		"bare":   # bare NAME: a still of space alone, no plate, no word
 			for q in get_tree().root.find_children("*", "Control", true, false):
 				if q.get("_subs") is Array and q.get("_holders") is Array:
