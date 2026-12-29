@@ -51,7 +51,7 @@ const MEMOS := ["floor_plan", "walk_cache", "interior_tiles", "interior_links", 
 	"seal_walls", "sensor_memo", "thrust_memo", "hole_ways", "lost_ways", "ways_key", "covered", "drone_floor", "design_value",
 	"hud_box", "hud_box_n", "win_key", "win_ver", "reach", "reach_key", "cloak_tile"]
 ## Metas that are {part: value}.
-const PART_METAS := ["pod_back"]
+const PART_METAS := ["pod_back", "plates", "dense", "dense_on", "no_seed", "through", "warhead", "warhead_on"]
 
 
 ## Host: `design` in place of what ship `id` is now. Returns the new ship.
@@ -103,7 +103,9 @@ static func give(ship: Node, was: Dictionary) -> void:
 	var to := places(was, ship)
 	ship.transform = was.xf
 	for m in was.metas:
-		ship.set_meta(m, _parts_of(was.metas[m], to) if String(m) in PART_METAS else was.metas[m])
+		ship.set_meta(m, _parts_of(was.metas[m], to) if String(m) in PART_METAS and was.metas[m] is Dictionary else was.metas[m])
+	for i in ship.get_meta("plates", {}):   # a plate makes its block stronger (FabGear)
+		ship.max_hp[i] *= 1.0 + FabGear.PLATE_HP
 	for v: String in SAME:
 		ship.set(v, was[v])
 	for v: String in PART_KEYS:

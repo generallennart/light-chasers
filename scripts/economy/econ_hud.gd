@@ -1801,7 +1801,11 @@ func _draw_jobs_and_notices(snap: Dictionary, team: int) -> void:
 		if j[3]:
 			continue
 		ahead += 1
-		if str(j[10] if j.size() > 10 else "") != "" and (j[6] or econ().yard_of(team) != null):
+		var change: Array = j[13] if j.size() > 13 else []   # a change to a ship at the dock (RefitYard)
+		if not change.is_empty():
+			label = "%s: %s" % [j[1], change[1]] if str(change[1]) != "" else (queued_words(str(j[1]), true, ahead == 1) if not j[6]
+				else "Changing %s  %d %%  ·  %s" % [j[1], int(100.0 * (1.0 - j[4] / maxf(j[5], 0.01))), "%d s left" % ceili(j[4]) if str(j[10]) == "" else "waits for %s" % Items.label(j[10])])
+		elif str(j[10] if j.size() > 10 else "") != "" and (j[6] or econ().yard_of(team) != null):
 			# The clock stands while the yard has nothing to print with (24 Dec: "6 s left" for two minutes).
 			# An order that has not begun names its material as well (28 Dec).
 			var gap := float(j[12].get(j[10], 0.0)) if j.size() > 12 else 0.0

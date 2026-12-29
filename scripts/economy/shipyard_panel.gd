@@ -1140,8 +1140,13 @@ func _draw_queue(r: Rect2, team: int) -> void:
 		draw_rect(Rect2(row.position, Vector2(row.size.x * clampf(done, 0, 1), row.size.y)), Color(ACCENT, 0.18))
 		var txt: String
 		var ship := str(j[1]) + ordered_by(econ().arena.crew, int(j[2]), team, multiplayer.get_unique_id())
+		var change: Array = j[13] if j.size() > 13 else []   # a change to a ship at the dock (RefitYard)
+		if not change.is_empty():
+			ship = "Change: " + ship
 		if econ().yard_of(team) == null:
 			txt = "%s  ·  waits for a working yard" % ship
+		elif not change.is_empty() and str(change[1]) != "":
+			txt = "%s  ·  %s" % [ship, change[1]]
 		elif not j[6]:
 			# Whose turn it is, or that the frame starts; what it lacks stands below.
 			txt = ship if not lack.is_empty() else "%s  ·  %s" % [ship, "next" if shown > 1 else "starting"]
@@ -1155,7 +1160,7 @@ func _draw_queue(r: Rect2, team: int) -> void:
 			var says := txt.substr(ship.length())
 			room -= _font.get_string_size(says, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
 			if _cut(ship, room) != ship:   # who ordered it goes first, then the end of its name
-				ship = str(j[1])
+				ship = ("" if change.is_empty() else "Change: ") + str(j[1])
 			txt = _cut(ship, room) + says
 		_t(row.position + Vector2(10, 20), txt, TEXT, 13)
 		var idx := k

@@ -1,0 +1,347 @@
+class_name RefitYard
+extends RefCounted
+## The yard's side of a changed drawing for a docked ship (plan and vision's
+## answers: specs/refit-at-dock-plan.md): what it costs, whose turn it is, where
+## the goods and the people of a room go that is taken off. The change of the
+## ship itself is Refit.swap.
+##
+## A change is a print like any other, with "refit": the ship's number. Until
+## its turn comes, and until the store can pay for what stands in the place of
+## the rooms that go, the ship stays as it is. Then all old rooms go at once and
+## the new ones stand there as planned parts, paid and built one after the other.
+## Nothing comes back for what goes (G: no refund).
+
+const Interior := preload("res://scripts/interior/interior.gd")
+const MIN_TIME := 5.0        # s, the quickest change
+const SMALL := 200.0         # value (10 s of the yard): goes next, before ships that wait
+const AHEAD := 600.0         # value the store must hold before a room goes, at most
+const PLAIN := ["hull", "armor", "spikes"]
+const STATIONS := ["medbay", "medbay_s"]
+
+
+## The drawing as it would fly: [design, number of parts somebody drew]. What the
+## yard fits by itself (the jump drive) costs nothing, as in a print.
+static func drawing(econ: Node, d: Dictionary) -> Array:
+	var out := DesignLib.normalize(DesignLib.flying(d))
+	var drawn: int = out.cells.size()
+	if econ.arena.get("galaxy") != null:
+		out = DesignLib.normalize(MatchRules.with_jump_drive(out))
+	return [out, drawn]
+
+
+## {goes: [part of the ship], comes: [part of the drawing], doors}. The same kind
+## of part on the same cells stays, whichever way it looks (as Refit.places).
+static func diff(s: Node, d: Dictionary) -> Dictionary:
+	var kept := {}
+	var comes := []
+	for j in d.cells.size():
+		var c: Array = d.cells[j]
+		var at := Vector3i(c[1], c[2], c[3])
+		var i: int = s.cell_owner.get(at, -1)
+		if i >= 0 and s.cells[i] == at and s.types[i] == c[0] and s.sizes[i] == DesignLib.footprint(c[0], c[6]):
+			kept[i] = j
+		else:
+			comes.append(j)
+	return {"goes": range(s.types.size()).filter(func(i): return not kept.has(i)), "comes": comes, "kept": kept,
+		"doors": maxi(0, Doorways.of_design(d).size() - Doorways.of_design(s.design).size())}
+
+
+## What the change costs and how long the yard is at it: {cost, value, time,
+## goes: words, order, costs}. Readable on every peer (the builder's button).
+static func quote(econ: Node, s: Node, design: Dictionary) -> Dictionary:
+	var made := drawing(econ, design)
+	var d: Dictionary = made[0]
+	var x := diff(s, d)
+	var order: Array = []
+	for j in x.comes:
+		if d.cells[j][0] in EconDefs.CRITICAL:
+			order.push_front(j)
+		else:
+			order.append(j)
+	for n in x.doors:
+		order.push_front(-1 - n)
+	var costs: Array = order.map(func(j): return EconDefs.part_cost("door") if j < 0 else ({} if j >= made[1] else EconDefs.part_cost(d.cells[j][0])))
+	var cost := {}
+	for c in costs:
+		EconDefs.add_to(cost, c)
+	var value := EconDefs.value_of(cost)
+	return {"design": d, "goes": x.goes, "kept": x.kept, "order": order, "costs": costs, "cost": cost, "value": value,
+		"time": maxf(MIN_TIME, EconDefs.print_time(value)) if not order.is_empty() else 0.0, "words": goes_words(s, x.goes),
+		"same": x.goes.is_empty() and order.is_empty()}
+
+
+## "Goes: Medbay, 2 Cannons. Nothing back for it." Hull is only named if nothing else goes.
+static func goes_words(s: Node, goes: Array) -> String:
+	var n := {}
+	var plain := 0
+	for i in goes:
+		if Defs.family(s.types[i]) in PLAIN:
+			plain += 1
+		else:
+			var w := Clarity.part_name(s.types[i])
+			n[w] = int(n.get(w, 0)) + 1
+	if n.is_empty():
+		return "" if plain == 0 else "Goes: %d hull block%s. Nothing back for %s." % [plain, "" if plain == 1 else "s", "it" if plain == 1 else "them"]
+	var list: Array = n.keys().map(func(w): return w if n[w] == 1 else "%d x %s" % [n[w], w])
+	return "Goes: %s. Nothing back for %s." % [", ".join(list), "it" if goes.size() == 1 else "them"]
+
+
+## Why this ship cannot be changed at all right now, "" = it can.
+static func refusal(econ: Node, peer: int, s: Node, q: Dictionary) -> String:
+	var c: Dictionary = econ.arena.crew.get(peer, {})
+	if s == null or not s.alive or c.is_empty() or s.team != c.team or int(c.get("ship", 0)) != s.ship_id or c.get("seat", "") != "helm":
+		return "Only the pilot in the cockpit can change this ship."
+	var b: Node = econ.docked_base(s)
+	if b == null or FieldPost.is_post(b) or b.count_alive("yard") == 0:
+		return "Dock at a base of yours with a working yard first."
+	if Respawn.fighting(econ.arena, s) or Respawn.fighting(econ.arena, b):
+		return "Not in a fight."
+	if job_of(econ, s.ship_id) != null:
+		return "The yard is changing this ship already."
+	if q.same:
+		return "This is the ship as it is: nothing to change."
+	if econ.base_design(q.design):
+		return econ.NO_BASES
+	if core_goes(econ, s, q.goes):
+		return "The Core lies in a room that goes. Bring it to the vault first."
+	return ""
+
+
+static func core_goes(econ: Node, s: Node, goes: Array) -> bool:
+	var m = econ.arena.get("match_rules")
+	return m != null and m.has_method("carried_core") and m.carried_core(s.ship_id) >= 0 \
+		and goes.any(func(i): return Defs.family(s.types[i]) == "cargo")
+
+
+static func job_of(econ: Node, ship_id: int):
+	for j in econ.prints:
+		if int(j.get("refit", 0)) == ship_id:
+			return j
+	return null
+
+
+## The yard builds on this ship: the dock leaves the planned parts to it.
+static func at_work(econ: Node, ship_id: int) -> bool:
+	var j = job_of(econ, ship_id)
+	return j != null and j.swapped
+
+
+## Host: "" = it is in the queue, else why not.
+static func order(econ: Node, peer: int, ship_id: int, design: Dictionary) -> String:
+	var s = econ.arena.ships.get(ship_id)
+	if s == null:
+		return "That ship is gone."
+	var q := quote(econ, s, design)
+	var why := refusal(econ, peer, s, q)
+	if why != "":
+		return why
+	var j := {"refit": ship_id, "swapped": false, "wait": "", "team": s.team, "yard": econ.docked_base(s).ship_id, "design": s.display_name(),
+		"data": q.design, "peer": peer, "free": false, "order": q.order, "costs": q.costs, "core": q.order.size() + 1, "next": 0,
+		"work": 0.0, "paid": 0.0, "value": q.value, "launch": false, "left": q.time, "total": q.time, "started": false, "fuel": 0.0, "short": ""}
+	var at: int = econ.prints.size()
+	if q.value <= SMALL:
+		at = 0
+		for k in econ.prints.size():
+			var o: Dictionary = econ.prints[k]
+			if o.team == s.team and (o.free or o.started or o.has("refit") and o.value <= SMALL):
+				at = k + 1
+	econ.prints.insert(at, j)
+	var who := str(Net.players.get(peer, Net.NAMELESS))
+	for p in aboard(econ.arena, ship_id):
+		if p != peer:
+			econ._tell(p, "%s changes this ship. %s" % [who, q.words])
+	return ""
+
+
+static func aboard(arena: Node, ship_id: int) -> Array:
+	return arena.crew.keys().filter(func(p): return int(arena.crew[p].get("ship", 0)) == ship_id or int(arena.crew[p].get("walk", 0)) == ship_id)
+
+
+## Host, the change whose turn it is. true = the yard is busy with it; false = it
+## waits (or is over) and the yard may take the next.
+static func step(econ: Node, j: Dictionary, yard: Node, delta: float) -> bool:
+	var s = econ.arena.ships.get(j.refit)
+	if s == null or not s.alive or s.team != j.team:
+		econ.prints.erase(j)
+		return false
+	j.wait = ""
+	j.short = ""
+	if econ.docked_base(s) != yard:
+		if j.swapped:   # planned parts are left: any dock builds them, as with a ship launched early
+			econ.prints.erase(j)
+			econ._tell(j.peer, "%s left the yard: the dock builds the rest when you come back." % j.design)
+		else:
+			j.wait = "waits until the ship is docked"
+		return false
+	if Respawn.fighting(econ.arena, s) or Respawn.fighting(econ.arena, yard):
+		j.wait = "waits for the fight to end"
+		return false
+	if not j.swapped:
+		j.wait = _not_yet(econ, j, s, yard)
+		if j.wait != "":
+			return false
+		s = _swap(econ, j, s, yard)
+	j.work = minf(j.work + maxf(j.value, 0.01) / maxf(j.total, 0.01) * delta, EconDefs.print_rate() * 2.0 + econ._next_value(j))
+	while j.next < j.order.size():
+		var i: int = j.order[j.next]
+		var c: Dictionary = j.costs[j.next]
+		var v := EconDefs.value_of(c)
+		var there: bool = i >= 0 and s.hp[i] > 0.0   # somebody aboard built it by hand
+		if not there:
+			if j.work < v:
+				break
+			if not (i >= 0 and econ._rebuild_paid.has(Vector2i(s.ship_id, i))):
+				if not econ.team_can_pay(j.team, c):
+					j.short = econ._short_of(j.team, c)
+					break
+				econ.team_pay(j.team, c)
+			j.work -= v
+			if i >= 0:
+				s.set_module_hp.rpc(i, s.max_hp[i])
+				econ._dock_works(s, "mend")
+		j.paid += v
+		j.next += 1
+		j.started = true
+	j.left = j.total * (1.0 - j.paid / maxf(j.value, 0.01)) if j.value > 0.0 else 0.0
+	if j.next >= j.order.size():
+		econ.prints.erase(j)
+		econ.arena.log_event("refitted", {"team": j.team, "design": j.design, "value": snappedf(j.value, 1.0)})
+		econ._tell(j.peer, "%s is changed." % j.design)
+	return true
+
+
+## What still keeps the old rooms where they are, "" = nothing.
+static func _not_yet(econ: Node, j: Dictionary, s: Node, yard: Node) -> String:
+	var x := diff(s, j.data)   # it may have lost a part or been mended since
+	if core_goes(econ, s, x.goes):
+		return "waits: the Core lies in a room that goes"
+	for i in x.goes:
+		if s.types[i] in STATIONS and not x.kept.keys().any(func(k): return s.types[k] in STATIONS and s.hp[k] > 0.0):
+			for p in econ.arena.crew:
+				var c: Dictionary = econ.arena.crew[p]
+				if float(c.get("dead", 0.0)) > 0.0 and int(c.get("rs", {}).get("to", 0)) == s.ship_id:
+					return "waits: somebody wakes up in the medbay"
+	# The old part goes only when the new one can be paid (economy's answer 1).
+	var need := {}
+	var gone := {}
+	for i in x.goes:
+		for cell in s.cells_of(i):
+			gone[cell] = true
+	for k in j.order.size():
+		if j.order[k] >= 0 and EconDefs.value_of(need) < AHEAD and DesignLib.covered(j.data.cells[j.order[k]]).any(func(p): return gone.has(p)):
+			EconDefs.add_to(need, j.costs[k])
+	if not econ.team_can_pay(j.team, need):
+		j.short = econ._short_of(j.team, need)
+		var lack: float = float(need[j.short]) - float(econ.team_refined(j.team).get(j.short, 0.0))
+		return "waits for %s %s, stays as it is until then" % [Items.num(ceilf(lack)), Items.label(j.short)]
+	var over := homeless(econ, s, x.goes)
+	for kind in over:
+		if over[kind] > float(econ.store().count(s, kind)) - econ._along(s, kind) + 0.01:
+			return "waits: goods of a contract lie in a room that goes"
+		if econ.store().room_for(yard, kind) < over[kind] - 0.01:
+			return "waits: the store is full, %s %s still lie in the hold" % [Items.num(ceilf(over[kind])), Items.label(kind)]
+	return ""
+
+
+## {kind: units} that have no place aboard once these rooms are gone. The new
+## rooms do not count: they are not built yet.
+static func homeless(econ: Node, s: Node, goes: Array) -> Dictionary:
+	var st: Dictionary = econ.store().store(s.ship_id)
+	var sizes: Array = []
+	for z in econ.store().zones(s):
+		var left := 0
+		for i in z.modules:
+			if not i in goes:
+				left += s.cells_of(i).size() * Items.SQUARES_PER_CELL
+		if left > 0:
+			sizes.append(left)
+	sizes.sort()
+	sizes.reverse()
+	var out := {}
+	for kind in Items.ORDER:   # as Storage._layout fills them
+		var n := float(st.get(kind, 0.0))
+		if n <= 0.0001:
+			continue
+		var need: int = Items.squares_for(kind, n)
+		var got := 0
+		while got < need and not sizes.is_empty():
+			got += int(sizes.pop_front())
+		if got < need:
+			out[kind] = n - got * Items.per_square(kind)
+	return out
+
+
+static func _swap(econ: Node, j: Dictionary, s: Node, yard: Node) -> Node:
+	var arena: Node = econ.arena
+	var x := diff(s, j.data)
+	var d: Dictionary = j.data.duplicate(true)
+	for k in x.comes:
+		d.cells[k][7] = true   # planned: the yard builds it now
+	# Where everybody sits, before the seats get their new names.
+	var sat := {}
+	for p in aboard(arena, s.ship_id):
+		var seat := str(arena.crew[p].get("seat", ""))
+		if int(arena.crew[p].get("ship", 0)) == s.ship_id and seat != "":
+			var part: int = Interior.seat_part(s, seat)
+			sat[p] = [s.cells[part] if part >= 0 else Vector3i.ZERO, x.kept.get(part, -1), Clarity.part_name(s.types[part]) if part >= 0 else "seat"]
+	var over := homeless(econ, s, x.goes)
+	for kind in over:
+		econ.store().put(yard, kind, econ.store().take(s, kind, over[kind]))
+	var paid := []
+	for k in econ._rebuild_paid.keys():
+		if k.x == s.ship_id:
+			econ._rebuild_paid.erase(k)
+			if x.kept.has(k.y):
+				paid.append(Vector2i(k.x, x.kept[k.y]))
+	for k in paid:
+		econ._rebuild_paid[k] = true
+	econ._dock_work.erase(s.ship_id)
+	var now := Refit.swap(arena, s.ship_id, d)
+	econ.store()._zone_cache.erase(now.ship_id)
+	now.set_meta("design_value", EconDefs.design_value(now.design))
+	_people(econ, now, sat)
+	j.swapped = true
+	j.started = true
+	arena.log_event("refit_started", {"team": j.team, "design": j.design, "value": snappedf(j.value, 1.0), "goes": x.goes.size(), "comes": x.comes.size()})
+	return now
+
+
+## Whoever sat at a part that stays keeps his place, under its new name if the
+## drawing gave it one; the others stand up, and nobody stands in a room that is gone.
+static func _people(econ: Node, now: Node, sat: Dictionary) -> void:
+	var arena: Node = econ.arena
+	var moved := false
+	for p in sat:
+		var part: int = sat[p][1]
+		var seat := str(arena.crew[p].seat)
+		var name: String = now.seat_of[part] if part >= 0 else ""
+		if part >= 0 and seat in now.seats() and (name == seat or name == ""):
+			continue
+		moved = true
+		if part >= 0 and name in now.seats() and not sat.keys().any(func(q): return q != p and str(arena.crew[q].seat) == name):
+			arena.crew[p].seat = name
+			continue
+		arena._put_on_foot(p, now.ship_id, _spot(now, sat[p][0]))
+		econ._tell(p, "Your %s is gone: you stand %s." % [sat[p][2], _where(now, arena.avatar_pos[p][1])])
+	for p in arena.crew:
+		if int(arena.crew[p].get("walk", 0)) != now.ship_id or not arena.avatar_pos.has(p) or sat.has(p):
+			continue
+		var at: Vector3 = arena.avatar_pos[p][1]
+		if Interior.can_stand(now, at):
+			continue
+		moved = true
+		var to := _spot(now, Interior.tile_of(at))
+		arena.avatar_pos[p] = [now.ship_id, to, 0.0]
+		arena._place_avatar.rpc(p, now.ship_id, to)
+		econ._tell(p, "The room is gone: you stand %s." % _where(now, to))
+	if moved:
+		arena._sync_crew.rpc(arena.crew)
+
+
+static func _where(s: Node, at: Vector3) -> String:
+	return "in the " + Interior.room_here(s, at).to_lower()
+
+
+static func _spot(s: Node, tile: Vector3i) -> Vector3:
+	var n := Interior.nearest_walkable(s, tile)
+	return Interior.open_spot(s, n, Interior.tile_center(n))

@@ -786,6 +786,8 @@ func _dock_repair(s: Node, b: Node, delta: float) -> void:
 		if s.hp[i] > 0.0 and s.hp[i] < s.max_hp[i]:
 			s.heal_module(i, EconDefs.DOCK_REPAIR_HP * delta)
 			_dock_works(s, "mend")
+	if RefitYard.at_work(self, s.ship_id):
+		return   # the yard builds its new parts first
 	for i in s.types.size():
 		if s.hp[i] > 0.0:
 			continue
@@ -1317,6 +1319,23 @@ func order_print(team: int, design_name: String, peer := -1) -> bool:
 	return true
 
 
+## The builder's FIT IT TO MY SHIP: the drawing for the ship you sit in (RefitYard).
+@rpc("any_peer", "call_local", "reliable")
+func request_refit(ship_id: int, code: String) -> void:
+	if not multiplayer.is_server():
+		return
+	var peer := multiplayer.get_remote_sender_id()
+	if peer == 0:
+		peer = multiplayer.get_unique_id()
+	var c = arena.crew.get(peer)
+	if c == null or arena.team_out(int(c.team)):   # a team that is out only watches
+		return
+	var got: Array = DesignLib.from_code_checked(code, true)
+	var why := str(got[1]) if got[0].is_empty() else RefitYard.order(self, peer, ship_id, got[0])
+	last_refused = why
+	_answer(peer, "" if why == "" else "The yard can't change your ship. %s" % why, why == "")
+
+
 ## A FIELD POST KIT: printed in even slices, never launched half done.
 func order_kit(team: int, peer := -1) -> bool:
 	if posts == null or yard_of(team) == null:
@@ -1448,6 +1467,11 @@ func _step_prints(delta: float) -> void:
 		var yard := yard_for(j)
 		if yard == null or busy.has(yard.ship_id):
 			continue   # no working yard: it waits
+		if j.has("refit"):
+			if RefitYard.step(self, j, yard, delta):
+				busy[yard.ship_id] = true
+				yards_at.get_or_add(yard.ship_id, [false, 0])[0] = j.short == ""
+			continue
 		busy[yard.ship_id] = true
 		j.work = minf(j.work + EconDefs.print_rate() * delta, EconDefs.print_rate() * 2.0 + _next_value(j))
 		j.short = ""
@@ -2404,7 +2428,8 @@ func _snapshot() -> Dictionary:
 	for j in prints:
 		jobs.append([j.team, j.design, j.peer, j.free, j.left, j.total, j.started,
 			j.order.size() - j.next if j.has("order") else 0, j.get("launch", false), j.next >= j.get("core", 0),
-			j.get("short", ""), minf(j.get("work", 0.0), _next_value(j) if j.has("order") else 0.0) / EconDefs.print_rate(), lacks[jobs.size()]])
+			j.get("short", ""), minf(j.get("work", 0.0), _next_value(j) if j.has("order") else 0.0) / EconDefs.print_rate(), lacks[jobs.size()],
+			[j.refit, j.wait] if j.has("refit") else []])
 	var wl := {}
 	for id in wrecks:
 		var w: Dictionary = wrecks[id]
