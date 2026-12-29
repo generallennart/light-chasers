@@ -80,7 +80,7 @@ static func hull_left(base: Node) -> float:
 ## k dock, Y shipyard. Rows run front (top) to back.
 const CODES := {"h": "hull", "#": "armor", "X": "command", "R": "reactor", "S": "shield",
 	"L": "laser_base", "C": "laser_heavy", "D": "pd", "M": "medbay",
-	"V": "vault", "G": "cargo", "F": "refinery", "k": "dock", "Y": "yard"}
+	"V": "vault", "G": "cargo", "F": "refinery", "k": "dock", "Y": "yard", "H": "gun_desk"}
 ## The two roof guns ("Cl", "Cr"): seat and facing. Their own seats, because
 ## they fire at other ships than the side guns do (Defs "tracks"). They turn
 ## all round and stand a deck above everything else, left and right, so only
@@ -108,8 +108,8 @@ const LAYERS := {
 		". . . . . . . . . . . . L2. ",
 		". . . h h h h h h h . . . . ",
 		". . . . h h h h h h . . . . ",
-		". . . . L6. h h L7. . . . . ",
-		". . . . . . h h . . . . . . ",
+		". . L6. h h h h h h L7. . . ",
+		". . . . h h h h h h . . . . ",
 		". . . . h h h h h h . . . . ",
 		". . . h h h h h h h . . . . ",
 		". . . h h h h h h h . . L4. ",
@@ -117,24 +117,24 @@ const LAYERS := {
 		". . . . . . . . . . . . . . ",
 	],
 	0: [
-		"# # # # k h h h h h k # # # # ",
-		"# D h h h h h h h h h h D # ",
-		"# h M M h F F h M M h h h # ",
+		"# # # # k h h h h h k # # # ",
+		"# D M . h h h h M . h h D # ",
+		"# h . . h h h h . . h h h # ",
 		"k h h h h h h h h h h h h k ",
-		"# h G G h # V # h G G h h # ",
-		"# h h h h X R X h h h h h # ",
-		"# h G G h # h # h G G h h # ",
-		"# h h h h h h h h h h h h # ",
-		"# h M M h Y Y Y h G G G h # ",
+		"# h h F F # V # h h h h h # ",
+		"# h X . . . # R . h h G G # ",
+		"# h . . . . h . . h h G G # ",
+		"# h . . . . h h h h h h h # ",
+		"# h . . . . h h Y Y Y H h # ",
 		"# # # # # # # # # # # # # # ",
 	],
 	1: [
 		"L1. . . . . . . . . . . . . ",
 		". . . . . . . . . . . . . . ",
-		". . G G . G G . G G . . . . ",
-		". . . . . . Sf. . . . . . . ",
-		"# . G G . . . . . G G . . # ",
-		". Sl. . . . . . . . . . Sr. ",
+		". . G G . G G . . G G . . . ",
+		"# . G G . . Sf. . G G . . # ",
+		"Sl. . . . . . . . . . . Sr. ",
+		". . G G . . . . . G G . . . ",
 		". . G G . . . . . G G . . . ",
 		"L3. . . . . Sb. . . . . L5. ",
 		". . . . . . . . . . . . . . ",

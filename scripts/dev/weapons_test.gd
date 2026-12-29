@@ -550,6 +550,27 @@ func _run() -> void:
 	arena._spawner.spawn({"id": op_id + 1, "team": 1, "design": "Vanguard", "design_data": DesignLib.get_design("Vanguard"), "slot": 0, "pos": Vector3(0, 400, -300), "yaw": 0.0})
 	await get_tree().physics_frame
 	var op = arena.ships[op_id]
+	# Its drawing: rooms at their true size, no cell in two of them, also not with
+	# all that is sold for its roof (until 29 Dec 2026 46 of 267 cells were).
+	var drawn: Array = Outpost.design().cells
+	var twice := _cells_twice(drawn + Roof.PARTS.map(func(p): return [p[1], p[2], p[3], p[4]]))
+	_check(_cells_twice([["medbay", 0, 0, 0], ["medbay", 1, 0, 0]]).size() == 2 and twice.is_empty(), "no cell of the Outpost belongs to two rooms (%s)" % [twice])
+	# Its command deck lost: the gun control place keeps two guns, that lost too none.
+	op.cp_mode = 0
+	op._ctl_key = []
+	var on_now := func(brain: bool) -> Array:
+		op.online = op.online_plan(brain)
+		return range(op.types.size()).filter(func(i): return Defs.MODULES[op.types[i]].has("weapon") and op.online[i] == 1)
+	var hp_was: Array = Array(op.hp)
+	var all_on: int = on_now.call(true).size()
+	op.hp[op.types.find("command")] = 0.0
+	var left: Array = on_now.call(false)
+	op.hp[op.types.find("gun_desk")] = 0.0
+	var none: int = on_now.call(false).size()
+	for i in hp_was.size():
+		op.hp[i] = hp_was[i]
+	op._ctl_key = []
+	_check(all_on == 9 and left.size() == 2 and none == 0, "the Outpost's guns: all 9 with the command deck (%d), two by the gun control place alone, far apart (%s), none without both (%d)" % [all_on, left.map(func(i): return op.cells[i]), none])
 	op.target_id = op_id + 1
 	var blind := []
 	var roofs := []
@@ -1675,3 +1696,17 @@ func _stores() -> void:
 			off.append(t)
 	_check(off.is_empty() and Supply.capacity("helm") == 9.0 and Supply.capacity("rocket_l") == 1.0, "every battery and magazine holds 1.5 times as much and fits its sync byte %s" % [off])
 	_check(DesignLib.pilot_volleys(DesignLib.get_design("Sparrow").cells) == int(Supply.capacity("helm")), "the builder counts the pilot's volleys from the same number")
+
+
+## Cells that more than one part of a drawing fills.
+func _cells_twice(cells: Array) -> Array:
+	var at := {}
+	var out := []
+	for c in cells:
+		var sz := DesignLib.footprint(c[0], 0)
+		for k in sz.x * sz.y * sz.z:
+			var q := Vector3i(c[1] + k % sz.x, c[2] + k / sz.x % sz.y, c[3] + k / sz.x / sz.y)
+			if at.has(q):
+				out.append("%s: %s and %s" % [q, at[q], c[0]])
+			at[q] = c[0]
+	return out

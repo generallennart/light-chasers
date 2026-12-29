@@ -2501,6 +2501,8 @@ func count_brains() -> int:
 
 
 func cp_supply(helm := helm_manned) -> int:
+	if "gun_desk" in types and count_brains() == 0:
+		return house_cp()   # an Outpost without its command deck: its staff's own points steer nothing
 	var helm_cp := int(design.get("own_cp", 0))   # a field post runs itself
 	if helm:
 		for i in types.size():
@@ -2508,7 +2510,17 @@ func cp_supply(helm := helm_manned) -> int:
 				helm_cp = maxi(helm_cp, int(Defs.MODULES[types[i]].get("cp_supply", 0)))
 		if Respawn.clone_cockpit(self):
 			helm_cp = roundi(helm_cp * Defs.CLONE_CP)
-	return helm_cp + crew_aboard * Defs.CP_PER_PLAYER + CrewDrones.points(self)
+	return helm_cp + house_cp() + crew_aboard * Defs.CP_PER_PLAYER + CrewDrones.points(self)
+
+
+## What a base's own control places give, whoever sits where (Outpost).
+func house_cp() -> int:
+	var n := 0
+	if design.get("base", false):
+		for i in types.size():
+			if hp[i] > 0.0:
+				n += int(Defs.MODULES[types[i]].get("house_cp", 0))
+	return n
 
 
 ## The bridge or command deck that is broken or lost while a lesser one flies
@@ -2578,6 +2590,13 @@ func control_plan(prio: int, helm := helm_manned) -> Array:
 		# is away. A mode picked with [P] stands (vision, 24 Dec).
 		var pds: Array = groups.defence.filter(func(i): return Defs.family(types[i]) == "pd")
 		order = pds + order.filter(func(i): return not i in pds)
+	# A base that lost its command deck: the gun control place holds two guns, the
+	# first and the one farthest from it, so that they see all round (vision, 29 Dec).
+	if not helm and count_brains() == 0 and house_cp() > 0 and not groups.guns.is_empty():
+		var one: int = groups.guns[0]
+		var far: Array = groups.guns.duplicate()
+		far.sort_custom(func(a, b): return cell_pos(a).distance_squared_to(cell_pos(one)) > cell_pos(b).distance_squared_to(cell_pos(one)))
+		order = far.slice(0, 1) + [one] + order.filter(func(i): return i != one and i != far[0])
 	# A gun nobody can fire comes last of all: a ship never switches off what its
 	# people can use to feed what nobody sits at (vision, 24 Dec).
 	if CrewDrones.on(self):
