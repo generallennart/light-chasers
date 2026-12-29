@@ -20,6 +20,7 @@ extends Node
 ##   lost (as load: parts and a shield break at a friend's and at an enemy's; an enemy, a friend, then two friends close together are lost),
 ##   sides (as load: hits from ahead, the right, behind, the left; our shield goes down and comes back),
 ##   free (the same: a tractor lets go), command (your Outpost's command deck falls), grow (your ship is changed at the dock),
+##   piled (as load: thuds of hits on us alone, nine together, with an own part's break, with the hull alarm; launches near and far),
 ##   fab (the same: a fabricator at work, its tray, the switch, a plate, a strange warhead), people (the same: hole, hatch, a person's steps, the view, a cargo bay breaks).
 
 var arena: Node
@@ -463,6 +464,8 @@ func _go() -> void:
 			await _wait(4.0)
 		"post":
 			await _post()
+		"piled":
+			await _piled()
 		"free":
 			await _free()
 		"command":
@@ -859,6 +862,71 @@ func _command() -> void:
 
 
 ## A tractor takes us and lets go; it slips; ours takes them and lets go; a press at nothing.
+## Many hits at once: one ceiling for their thuds, and what says that the ship breaks stays above.
+func _piled() -> void:
+	var side: Vector3 = _s.global_position + _s.global_basis.x * 6.0
+	var thuds := func(n: int, gap: float) -> void:
+		for i in n:
+			Sfx.thud(-2.0, side)
+			if gap > 0.0:
+				await _wait(gap)
+	_say("one thud")
+	await thuds.call(1, 0.0)
+	await _wait(2.0)
+	for gap in [0.0, 0.05, 0.1, 0.2]:
+		_say("nine thuds, %.2f s apart" % gap)
+		await thuds.call(9, gap)
+		await _wait(2.0)
+	_say("one thud from the side")
+	Sfx.lean = true
+	await thuds.call(1, 0.0)
+	await _wait(2.0)
+	_say("nine from the side, 0.05 s apart")
+	await thuds.call(9, 0.05)
+	Sfx.lean = false
+	await _wait(2.0)
+	var engine: int = range(_s.types.size()).filter(func(i): return Defs.family(_s.types[i]) == "thruster")[0]
+	var foe: Node = arena.ships.values().filter(func(o): return o.team != _s.team)[0]
+	var hit := func(broke: bool) -> void:
+		arena._impact(_s.to_global(_s.cell_pos(engine)), arena.IMPACT_HULL, foe.ship_id, int(foe.team), "gun1", _s.ship_id, engine, 12.0, broke, "cannon")
+	_say("own part breaks, alone")
+	Sfx.part_break(_s.types[engine], _s.to_global(_s.cell_pos(engine)), 0.0, true)
+	await _wait(3.0)
+	_say("nine real hits, 0.05 s apart")
+	for i in 9:
+		hit.call(false)
+		await _wait(0.05)
+	await _wait(2.0)
+	_say("nine real hits, the fifth breaks a part")
+	for i in 9:
+		hit.call(i == 4)
+		await _wait(0.05)
+	await _wait(3.0)
+	for first in [true, false]:
+		Sfx._alert_ms.clear()
+		if first:
+			Sfx._alert_seen.clear()
+		_say("hull alarm, %s, alone" % ("first" if first else "again"))
+		Sfx.alert("alert_breach")
+		await _wait(2.0)
+		Sfx._alert_ms.clear()
+		if first:
+			Sfx._alert_seen.clear()
+		_say("nine thuds, hull alarm %s with the fifth" % ("first" if first else "again"))
+		for i in 9:
+			if i == 4:
+				Sfx.alert("alert_breach")
+			Sfx.thud(-2.0, side)
+			await _wait(0.05)
+		await _wait(2.0)
+	for row in [[250.0, false], [400.0, true], [400.0, false]]:
+		_say("a missile leaves %.0f m away, %s" % [row[0], "for us" if row[1] else "for another"])
+		Sfx.weapon("rocket_m", Ear.at(_s) + Vector3(row[0], 0, 0), 0.0, row[1])
+		await _wait(3.0)
+	_say("piled done")
+	await _wait(1.0)
+
+
 func _free() -> void:
 	arena.request_seat.rpc_id(1, _s.ship_id, "helm")
 	var foe: Node = arena.ships[arena.spawn_ship_at(1 - int(_s.team), "Vanguard", DesignLib.get_design("Vanguard"), _s.global_position + Vector3(150, 0, -300), 0.0, int(_s.system))]

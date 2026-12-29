@@ -6448,7 +6448,9 @@ func _spawn_proj_visual(id: int, weapon: String, pos: Vector3, vel: Vector3, tar
 	if team < 0:
 		return   # meteors and other hazards: no gun, no muzzle, no shot sound
 	ArtFx.weapon_fired(_fx_root, m, weapon, pos, vel.normalized(), big)
-	Sfx.weapon(weapon, pos, 2.0 if rel == REL_ME else 0.0)
+	# No target = a rocket flying straight: it may be meant for us.
+	var ours := _aboard()
+	Sfx.weapon(weapon, pos, 2.0 if rel == REL_ME else 0.0, owner == ours or target == ours or target <= 0 and rel == REL_ENEMY)
 
 
 @rpc("authority", "call_local", "reliable")

@@ -95,7 +95,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _tips_wait, _news_soft, _drive_ring, _goal_fight, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _base_sees, _dead_base, _no_command, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _near_far, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _no_cockpit, _seat_pays, _every_page, _hit_marks, _blocked, _line_gap, _tractor_jump, _empty_seats, _news_bright, _gate_named, _names_wait, _fog_lifts, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _end_orders, _deep_scan, _seat_gone, _dead_waits, _shot_off, _fires_at_us, _fires_at_helm, _who_holds, _gas_flash, _unheard, _not_yours, _core_and_seat, _door_drone, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dock_words, _mast, _own_marks, _friend_before, _mate_lost, _called_away, _told_grey, _arc_words, _news_still, _dense_tile, _deck_names, _deck_way, _finds, _vault_shuts, _greets, _jump_words, _dies, _let_go, _deck_falls, _yard_lifts]:
+	for part: Callable in [_goal, _tips_wait, _news_soft, _drive_ring, _goal_fight, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _base_sees, _dead_base, _no_command, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _near_far, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _no_cockpit, _seat_pays, _every_page, _hit_marks, _blocked, _line_gap, _tractor_jump, _empty_seats, _news_bright, _gate_named, _names_wait, _fog_lifts, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _end_orders, _deep_scan, _seat_gone, _dead_waits, _shot_off, _fires_at_us, _fires_at_helm, _who_holds, _gas_flash, _unheard, _not_yours, _core_and_seat, _door_drone, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dock_words, _mast, _own_marks, _friend_before, _mate_lost, _called_away, _told_grey, _arc_words, _news_still, _dense_tile, _deck_names, _deck_way, _finds, _vault_shuts, _greets, _jump_words, _dies, _let_go, _one_thud, _long_rock, _deck_falls, _yard_lifts]:
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -7963,6 +7963,94 @@ func _let_go() -> String:
 	for o in foes:
 		o.global_position += Vector3(0, 30000, 0)
 	return "; ".join(bad)
+
+
+## Many hits on us at once: every one thuds, their sum stays under one ceiling, and an own
+## part's break or the hull alarm stays above it. Far launches step back unless meant for us.
+func _one_thud() -> String:
+	if DisplayServer.get_name() == "headless":
+		return "needs a display (xvfb): headless plays no sound, so it would pass whatever the code does"
+	var was: int = await _board("Ranger")
+	var ship: Node = _me
+	await _wait(1.0)
+	var bad := ""
+	for row: Array in [["one", 1, 0.0], ["nine at once", 9, 0.0], ["nine in a row", 9, 0.05], ["nine and a break", 9, 0.05], ["nine and the hull alarm", 9, 0.05]]:
+		HitThuds._live.clear()
+		HitThuds._hits.clear()
+		var above := 0
+		HitThuds._above.clear()
+		var top := -90.0
+		var over := false
+		var softest := 0.0
+		for i in row[1]:
+			Sfx._hit("hit_hull", ship.global_position, 0.0, 3.0)
+			Sfx.thud(-2.0, ship.global_position)
+			if not HitThuds._live.is_empty():
+				softest = minf(softest, HitThuds._live[-1].volume_db)
+			if i == 4 and "break" in row[0]:
+				Sfx.part_break("thruster", ship.global_position, 0.0, true)
+			if i == 4 and "alarm" in row[0]:
+				Sfx._ring_alert("alert_breach", 0.0)
+			top = maxf(top, HitThuds.now_db())
+			above = maxi(above, HitThuds._above.size())
+			over = over or HitThuds.now_db() > HitThuds._ceiling() + 0.1
+			if row[2] > 0.0:
+				await _wait(row[2])
+				over = over or HitThuds.now_db() > HitThuds._ceiling() + 0.1
+		print("[one thud] %s: loudest %.1f, softest thud at %.1f, over %s, things above them %d" % [row[0], top, softest, over, above])
+		if over or top > HitThuds.CEILING + 0.1:
+			bad += "%s: %.1f dB; " % [row[0], top]
+		if row[1] == 1 and absf(top + 16.7) > 0.3:
+			bad += "one thud alone is %.1f dB; " % top
+		if row[0] == "nine in a row" and softest < -14.0:
+			bad += "in a row one thud falls to %.1f; " % softest
+		if ("and" in row[0]) and above != 1:
+			bad += "%s: nothing stays above the thuds; " % row[0]
+		await _wait(1.5)
+	# A missile leaves far off: for somebody else, for us, from us; and nearby.
+	var ear: Vector3 = Ear.at(ship)
+	var foe := int(ship.ship_id) + 5000
+	var level := func(far: float, target: int, owner: int) -> float:
+		Sfx._voices.erase("missile_launch_m")
+		arena._spawn_proj_visual(990000 + int(far) + target + owner, "rocket_m", ear + Vector3(far, 0, 0), Vector3(0, 0, 50), target, owner, 1 - int(ship.team), "gun1", -1, int(ship.system))
+		return Sfx._voices.missile_launch_m[-1].volume_db
+	var near: float = level.call(250.0, foe, foe)
+	var got := [level.call(400.0, foe, foe) - near, level.call(400.0, int(ship.ship_id), foe) - near, level.call(400.0, foe, int(ship.ship_id)) - near, level.call(400.0, 0, foe) - near]
+	print("[one thud] a launch 400 m off, against one near: for another %.1f, for us %.1f, ours %.1f, for nobody %.1f" % got)
+	if absf(got[0] + 3.0) > 0.1 or got.slice(1).any(func(d): return absf(d) > 0.1):
+		bad += "far launches: %s" % [got]
+	await _leave(was)
+	return bad
+
+
+## A laser on one rock for minutes: it sinks twice, is news again at the next rock, and is
+## gone the moment the hold is full.
+func _long_rock() -> String:
+	if DisplayServer.get_name() == "headless":
+		return "needs a display (xvfb): headless plays no sound, so it would pass whatever the code does"
+	var was: int = await _board("Prospector")
+	await _wait(1.0)
+	WorkSound._full = false
+	var i: int = _me.types.find("mining")
+	var now := 1000.0
+	var got := []
+	#             rock, s at it
+	for row: Array in [[7, 4.0], [7, 12.0], [7, 20.0], [8, 3.0], [7, 3.0], [8, 12.0]]:
+		for k in int(row[1] * 10.0):
+			now += 0.1
+			WorkSound._laser(arena, [_me.ship_id, i, "rock", row[0]], now)
+		got.append(roundi(WorkSound._lasers["%d/%d" % [_me.ship_id, i]].p.volume_db))
+	var from: int = got[0]
+	got = got.map(func(v): return v - from)
+	WorkSound._full = true
+	WorkSound._lasers.clear()
+	WorkSound._laser(arena, [_me.ship_id, i, "rock", 8], now + 0.1)
+	var left := WorkSound._lasers.size()
+	WorkSound._full = false
+	WorkSound._worked.clear()
+	print("[long rock] after 4, 16, 36 s, a new rock, back at once, 18 s on: %s; lasers with a full hold: %d" % [got, left])
+	await _leave(was)
+	return "" if got.slice(0, 4) == [0, -10, -14, 0] and got[4] > -4 and got[5] == -10 and left == 0 else "levels %s, lasers with a full hold %d" % [got, left]
 
 
 ## An Outpost's command deck falls: what goes off for it is heard at a gun, once, and not before.

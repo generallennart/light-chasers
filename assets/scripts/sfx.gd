@@ -393,15 +393,20 @@ static func play(name: String, pos: Vector3, volume_db := 0.0, pitch_var := 0.06
 ## ship from an enemy you do not see.
 static var lean := false
 const LEAN := 1.4
+const LEAN_COSTS := 1.3   # dB the leaning takes from the loudest tenth
 
 ## The thud of a hit on you, from the side the shot came from. Same level as ui().
 static func thud(volume_db: float, from: Vector3) -> void:
-	var p := ui("alarm_hit_on_you", volume_db)
-	if p == null or not lean:
+	var p := ui("alarm_hit_on_you", HitThuds.room(volume_db - 4.0) + 4.0)   # ui() takes 4 off
+	if p == null:
+		return
+	if not lean:
+		HitThuds.add(p)
 		return
 	var q := AudioStreamPlayer3D.new()
 	q.stream = p.stream
-	q.volume_db = p.volume_db + 1.3   # what the leaning takes from the loudest tenth
+	q.volume_db = p.volume_db + LEAN_COSTS
+	q.set_meta("lean", LEAN_COSTS)
 	q.bus = p.bus
 	q.attenuation_model = AudioStreamPlayer3D.ATTENUATION_DISABLED
 	q.attenuation_filter_db = 0.0
@@ -410,7 +415,9 @@ static func thud(volume_db: float, from: Vector3) -> void:
 	q.global_position = from
 	q.finished.connect(q.queue_free)
 	q.play()
+	p.stop()
 	p.queue_free()
+	HitThuds.add(q)
 
 
 ## A press of yours was refused, wherever you pressed: always this one sound,
@@ -566,6 +573,8 @@ static func through_hull(name: String, pos: Vector3, dist: float, parent: Node, 
 		f.play()
 	else:
 		set_hull(p, MIX[name][0] + volume_db, dist)
+	if name.begins_with("break_") and volume_db >= 0.0:   # softer = another ship's, that our hook or saw broke
+		HitThuds.breaks(p, minf(p.volume_db, p.max_db))
 	if OS.has_environment("SFX_LOG"):
 		print("SFX hull %s %.0f m vol %.1f dull %.0f" % [name, dist, p.volume_db, p.attenuation_filter_db])
 	return p
@@ -662,7 +671,8 @@ static func loop(name: String, node: Node3D, volume_db := 0.0) -> AudioStreamPla
 
 ## The firing sound of a weapon type: family by name (laser, cannon or
 ## bullet, missile or rocket), size by an _s / _m / _l suffix (default m).
-static func weapon(type: String, pos: Vector3, volume_db := 0.0) -> void:
+## for_us = it leaves your own ship or comes for it.
+static func weapon(type: String, pos: Vector3, volume_db := 0.0, for_us := true) -> void:
 	var size := "m"
 	if type.ends_with("_lite") or type in ["laser", "cannon", "rocket", "pd"]:
 		size = "s"
@@ -698,7 +708,19 @@ static func weapon(type: String, pos: Vector3, volume_db := 0.0) -> void:
 	if type in ["probe", "probe2"]:
 		play("probe_launch", pos, volume_db, 0.05)
 		return
+	if fam == "missile_launch_" and not for_us:
+		volume_db += far_launch(pos)
 	play(fam + size, pos, volume_db, 0.05)
+
+
+## In a full fight other ships' missiles leave every moment (vision 29 Dec): those far off
+## that are not meant for you step back a little. Never silent, never one at you.
+const FAR_LAUNCH := 300.0      # m from the ear
+const FAR_LAUNCH_DB := -3.0
+
+static func far_launch(pos: Vector3) -> float:
+	var ear = Ear.at(_root()) if _root() != null else null
+	return FAR_LAUNCH_DB if ear != null and (ear as Vector3).distance_to(pos) > FAR_LAUNCH else 0.0
 
 
 ## Explosion sound picked by how big the blast is (metres).
@@ -714,7 +736,12 @@ static func boom(pos: Vector3, radius: float) -> void:
 ## A part broke off: its family's own sound (G: "more than one for any kind
 ## of tile"). Five takes per family, so a chain of break-offs never repeats.
 static func part_break(type: String, pos: Vector3, volume_db := 0.0, own := false) -> void:
-	_own_through(play(break_sound(type), pos, volume_db, 0.07), break_sound(type), own)
+	var p := play(break_sound(type), pos, volume_db, 0.07)
+	_own_through(p, break_sound(type), own)
+	if own and p:
+		var ear = Ear.at(p)
+		var far := 0.0 if ear == null else linear_to_db(p.unit_size / maxf((ear as Vector3).distance_to(pos), 1.0))
+		HitThuds.breaks(p, minf(p.volume_db + far, p.max_db))
 
 
 ## A shot on a shield, or the shot that takes it down.
@@ -835,6 +862,8 @@ static func _hit(snd: String, pos: Vector3, db: float, inside: float, mine := fa
 	var p := through_hull(snd, pos, inside, null, db + ABOARD_HITS.get(snd, ABOARD_HITS[""])) if inside >= 0.0 else play(snd, pos, db + (FAR_SIZZLE if snd == "hit_laser" else 0.0), 0.07)
 	if mine and p:
 		_yours(p, snd)
+	if inside >= 0.0 and p:
+		HitThuds.hit(p, snd)
 	if heavy and p:
 		p.bus = cat_bus("combat", BUS_BIG)
 
@@ -985,6 +1014,7 @@ static func _ring_alert(name: String, volume_db: float) -> void:
 	root.add_child(p)
 	p.finished.connect(p.queue_free)
 	p.play()
+	HitThuds.alarm(p, name)
 	if OS.has_environment("SFX_LOG"):
 		print("SFX %.2f alert %s vol %.1f" % [Time.get_ticks_msec() / 1000.0, name, p.volume_db])
 
