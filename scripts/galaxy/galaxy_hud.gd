@@ -411,7 +411,7 @@ func _wants_home(s: Node) -> bool:
 
 
 static func _far(m: float) -> String:
-	return "%.1f km" % (m / 1000.0) if m >= 1000.0 else "%d m" % roundi(m)
+	return Clarity.metres(m)
 
 
 var _way_used: Array[Rect2] = []   # edge arrows placed this frame
@@ -447,7 +447,7 @@ func _waypoint(vs: Vector2, pos: Vector3, label: String, col: Color, nudge := 0.
 	var from: Vector3 = s.global_position if s else cam.global_position
 	var dist := from.distance_to(pos)
 	# The way through a gate: the number is the gate's distance, not home's.
-	var text := ("%s %s" if label.ends_with(" · gate") else "%s  %s") % [label + (" · " + who if who != "" else ""), ("%.1f km" % (dist / 1000.0)) if dist >= 1000.0 else ("%d m" % int(dist))]
+	var text := ("%s %s" if label.ends_with(" · gate") else "%s  %s") % [label + (" · " + who if who != "" else ""), Clarity.metres(dist)]
 	if who != "" and s != null and Clarity.core_base_frame == Engine.get_process_frames() and s.target_id == Clarity.core_base:
 		text = label + " · " + who   # your target's own words have the distance
 	# How it is taken, where you could do it now (vision, 28 Dec: a pilot hovered
