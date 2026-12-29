@@ -16,9 +16,12 @@ jobs:
       max-parallel: 6
       matrix:
         include:
-          - {row: A, seed: 3, ref: c2cb603fd310fc46537ad076aa88f95473194761}
-          - {row: A, seed: 7, ref: c2cb603fd310fc46537ad076aa88f95473194761}
-          - {row: A, seed: 9, ref: c2cb603fd310fc46537ad076aa88f95473194761}
+          - {row: L, seed: 3, teams: 4, ref: 10933a3a823503849cf5e36e7db5533fcbc195e0}
+          - {row: L, seed: 6, teams: 4, ref: 10933a3a823503849cf5e36e7db5533fcbc195e0}
+          - {row: L, seed: 7, teams: 4, ref: 10933a3a823503849cf5e36e7db5533fcbc195e0}
+          - {row: L, seed: 9, teams: 4, ref: 10933a3a823503849cf5e36e7db5533fcbc195e0}
+          - {row: L, seed: 8, teams: 2, ref: 10933a3a823503849cf5e36e7db5533fcbc195e0}
+          - {row: L, seed: 12, teams: 2, ref: 10933a3a823503849cf5e36e7db5533fcbc195e0}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -31,7 +34,7 @@ jobs:
           sudo mv Godot_v${GODOT_VERSION}-stable_linux.x86_64 /usr/local/bin/godot
       - run: godot --headless --path . --import || true
       - run: |
-          timeout 15500 godot --headless --fixed-fps 20 --path . -- --offline --spectate --bots=1 --seed=${{ matrix.seed }} --match-soak=120 --soak-debug --teams=4 > soak.log 2>&1 || true
+          timeout 15500 godot --headless --fixed-fps 20 --path . -- --offline --spectate --bots=1 --seed=${{ matrix.seed }} --match-soak=120 --soak-debug --teams=${{ matrix.teams }} > soak.log 2>&1 || true
           grep -aE '"event":"(raid_goes_in|team_out|match_end|core_|ship_destroyed|rock_impact|saves_for_raid|pirate_killed)|SCRIPT ERROR|NEST ATE|NEST DEAD|^  \[raid\]|^\[soak\] |^\[match\]' soak.log | cut -c1-600
       - uses: actions/upload-artifact@v4
         with:
