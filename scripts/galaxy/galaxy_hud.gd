@@ -234,6 +234,12 @@ func _draw_goals(vs: Vector2) -> void:
 		if str(held.get("state", "")) == "captured":
 			Clarity.core_base = int(held.get("base", 0))
 			Clarity.core_base_frame = Engine.get_process_frames()
+		elif str(held.get("state", "")) == "carried":
+			# The ship that has it: the Core's words lay across its name (29 Dec).
+			var on: Node = arena.ships.get(int(held.get("carrier", 0)))
+			if on != null and on.global_position.distance_to(g0.pos) < on.radius + 60.0:
+				Clarity.core_base = on.ship_id
+				Clarity.core_base_frame = Engine.get_process_frames()
 		var here: int = galaxy.ship_system(_my_ship()) if _my_ship() else galaxy.view_system
 		var there: int = int(g0.get("sys", -1))
 		if there >= 0 and here >= 0 and there != here:

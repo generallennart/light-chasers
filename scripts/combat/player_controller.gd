@@ -517,8 +517,14 @@ func _name_window(ship: Node) -> void:
 		return
 	var hot: bool = " · " in t[0]
 	var f := _window_title.get_theme_font("font")
-	var fs := _window_title.get_theme_font_size("font_size")
+	if not _window_title.has_meta("size"):
+		_window_title.set_meta("size", _window_title.get_theme_font_size("font_size"))
+	var fs: int = _window_title.get_meta("size")
 	var words: String = t[0]
+	for _k in 3:   # smaller first: "YOUR OUTPOST · target Vangu…" named nobody (29 Dec)
+		if f.get_string_size(words + t[1], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > 316.0:
+			fs -= 1
+	_window_title.add_theme_font_size_override("font_size", fs)
 	while words.length() > 8 and f.get_string_size(words + t[1], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > 316.0:
 		words = words.trim_suffix("…").left(-1) + "…"   # the name is cut, never the metres
 	_window_title.text = words + t[1]

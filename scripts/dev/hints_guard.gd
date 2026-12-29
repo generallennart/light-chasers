@@ -3290,6 +3290,12 @@ func _marked() -> String:
 		_tab(true)
 		await _wait(0.8)
 		await _snap("marked_tab")
+		var hull = _ctl._pilot_hud._ship_rect(s, [split._cams[0], split._rects[0], split._subs[0].get_visible_rect().size])
+		for it: Array in arena.galaxy._flat_labels:
+			var wide: float = ThemeDB.fallback_font.get_string_size(str(it[0]), HORIZONTAL_ALIGNMENT_LEFT, -1, it[3]).x
+			print("[hints] gun, TAB: '%s' at %s, my ship %s" % [it[0], it[1], hull])
+			if hull != null and (hull as Rect2).grow(-6.0).intersects(Rect2(it[1] - Vector2(wide * 0.5, it[3] * 0.5), Vector2(wide, it[3]))):
+				out = "'%s' lies across my own ship" % it[0]
 		if split.own_head.has_area():
 			out = "with TAB my ship's title stands over the plan's own at %s" % split.own_head
 		elif before != "" or split.match_said != "A match for a frigate or three corvettes":
@@ -3317,6 +3323,7 @@ func _marked() -> String:
 		elif names != ["Player", "Player 2", "Mara", "Player 3"]:
 			out = "four people, three without a name, are called %s" % [names]
 	_hold = Callable()
+	Clarity.gun_pov = true   # the parts after this one sit in the gun view again
 	arena.ships.erase(foe.ship_id)
 	foe.queue_free()
 	arena._put_in_seat(1, was, "helm")
@@ -8129,6 +8136,8 @@ func _cut_words() -> String:
 		print("[hints] Tandem 400 m off, at ore %s: %s, %d volleys, %d dry clicks" % [at_ore, sight.cut_now, shots, dry])
 		if (shots == 0) != at_ore or dry != int(at_ore) or (sight.cut_now.get("tile", "") == "TOO FAR") != at_ore:
 			out = "Tandem 400 m off, at ore %s: %s, %d volleys, %d dry clicks" % [at_ore, sight.cut_now, shots, dry]
+		if out == "" and sight.cut_now.get("crowded", false):
+			out = "TOO FAR runs into MINING LASER on its tile"
 	_hold = Callable()
 	arena.crew.erase(DANA)
 	Net.players.erase(DANA)
