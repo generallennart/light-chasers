@@ -353,6 +353,7 @@ var _class_next: Label   # what is missing for the next class, right under the w
 var _stats: RichTextLabel
 var _bars: Dictionary = {}
 var _guns_more: Label
+var _weak: Label    # the ship's weakness, under the bars
 const GUNS_TOP := 300.0   # damage a second at the right end of the Guns bar
 const GUNS_TIP := "Damage a second while every gun fires. When a load is spent, crew carry the next one: batteries from the reactor, shells and missiles from storage."
 var _acts := 0             # changes made so far
@@ -379,6 +380,8 @@ var _icons_done := false
 ## place on the deck slice with the mouse. Both stay; A is the default.
 var _side: Control
 var _right_box: VBoxContainer
+var _key_pin := false                 # a click on it keeps it open
+var _key_rect := Rect2()
 var _key_open := false                # the grid key, opened from its KEY tab
 var build3d := false
 ## Inside view (I): parts on the deck you edit are shown cut open in 3D
@@ -4218,6 +4221,9 @@ func _build_ui() -> void:
 			_guns_more.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 			_guns_more.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			_guns_more.custom_minimum_size = Vector2(300, 0)
+			var clear := StyleBoxEmpty.new()   # its last letter off the scroll bar
+			clear.content_margin_right = 8.0
+			_guns_more.add_theme_stylebox_override("normal", clear)
 			_guns_more.mouse_filter = Control.MOUSE_FILTER_PASS
 			_guns_more.tooltip_text = GUNS_TIP
 			rbox.add_child(_guns_more)
@@ -4360,9 +4366,15 @@ func _build_ui() -> void:
 	_sheet_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_sheet_btn.add_theme_font_size_override("font_size", 13)
 	_sheet_btn.pressed.connect(func(): _open_sheet(not _sheet_open))
+	_weak = Label.new()
+	_weak.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_weak.custom_minimum_size = Vector2(300, 0)
+	_weak.add_theme_font_size_override("font_size", 13)
+	_weak.add_theme_color_override("font_color", Color("b8c8de"))
+	rbox.add_child(_weak)
 	rbox.add_child(_sheet_btn)
 	rbox.move_child(_bars.power[0].get_parent(), -1)
-	for n in [_sheet_btn, _sys_title, _sys_flow, _bars.power[0].get_parent(), _cp_label, _cp_bar, _class_note, _stats, _about]:
+	for n in [_weak, _sheet_btn, _sys_title, _sys_flow, _bars.power[0].get_parent(), _cp_label, _cp_bar, _class_note, _stats, _about]:
 		rbox.move_child(n, -1)
 	_sheet_open = bool(_cfg_get("sheet_open", false))
 	rbox.move_child(_class_next, _class_badge.get_parent().get_index() + 1)
@@ -5290,8 +5302,11 @@ func _refresh_info_now() -> void:
 		_shown_acts = _acts
 		_was = {} if _undo.is_empty() else _shown.duplicate()
 	var gun := GunSum.of(DesignLib.flying(d).cells)
-	_set_bar("guns", gun.dps, GUNS_TOP, GunSum.head(gun))
-	_guns_more.text = GunSum.more(gun)
+	_set_bar("guns", gun.dps, GUNS_TOP, GunSum.head(gun).get_slice(", on shields", 0))
+	# Its own row: beside the bar the line ended in dots at 1280 (vision, 29 Dec).
+	_guns_more.text = ("on shields %s damage/s" % Items.num(roundi(gun.shield))) if gun.dps > 0.0 else ""
+	if _sheet_open and GunSum.more(gun) != "":
+		_guns_more.text += "\n" + GunSum.more(gun)
 	_guns_more.visible = _guns_more.text != ""
 	_set_bar("speed", st.top_speed, 50.0, ("%.0f m/s, boost %.0f%s" % [st.top_speed, st.boost_speed, (" for %.1f s" % st.boost_burst) if st.boost_burst > 0.0 else ""]) if st.get("boost_speed", 0.0) > st.top_speed else "%.0f m/s, no boost" % st.top_speed)
 	_speed_more.text = "back %.0f, side %.0f m/s  " % [st.back_speed, st.side_speed]
@@ -5329,6 +5344,8 @@ func _refresh_info_now() -> void:
 	if _about:
 		_about.text = AsDesigned.note_of(d)
 		_about.visible = _about.text != ""
+		_weak.text = AsDesigned.weakness(_about.text)   # stays when the rest folds (vision, 29 Dec)
+		_weak.visible = _weak.text != ""
 	_fold_sheet()
 	var parted := AsDesigned.split(ck.issues, _from)
 	_as_designed = parted[1]
@@ -5530,6 +5547,10 @@ func _refresh_decks() -> void:
 
 
 func _editor_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and _key_rect.has_point(event.position):
+		_key_pin = not _key_pin
+		_ed.queue_redraw()
+		return
 	_ed_dirty = true
 	if event is InputEventMouseMotion:
 		_set_peek(false)
@@ -6002,13 +6023,15 @@ func _draw_editor_now() -> void:
 	# marks or a card, and nothing to read before you ask (29 Dec).
 	var key_r := Rect2(ed.size.x - kw - 14.0, 8, kw, kh)
 	var tab := Rect2(ed.size.x - 74.0, 8, 66, 24)
-	if not _key_force and not tab.grow(4).has_point(ed.get_local_mouse_position()) and not (_key_open and key_r.has_point(ed.get_local_mouse_position())):
+	if not _key_force and not _key_pin and not tab.grow(4).has_point(ed.get_local_mouse_position()) and not (_key_open and key_r.has_point(ed.get_local_mouse_position())):
 		_key_open = false
+		_key_rect = tab
 		ed.draw_rect(tab, Color(0.02, 0.03, 0.05, 0.85))
 		ed.draw_rect(tab, Color(0.45, 0.65, 1.0, 0.6), false, 1.5)
 		ed.draw_string(font, tab.position + Vector2(10, 17), "KEY  ?", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.82, 0.88, 0.96))
 		return
 	_key_open = true
+	_key_rect = key_r
 	var kx := key_r.position.x + 10.0
 	ed.draw_rect(key_r, Color(0.02, 0.03, 0.05, 0.85))
 	ed.draw_rect(key_r, Color(0.45, 0.65, 1.0, 0.6), false, 1.5)
@@ -11018,10 +11041,6 @@ func _fill_checks() -> void:
 		_checks.add_text("READY TO FLY")
 		_checks.pop()
 		_checks.pop()
-		if _sheet_open and ours and AsDesigned.weakness(note) != "":
-			_checks.push_color(Color("9fb4d0"))
-			_checks.add_text("\n" + AsDesigned.weakness(note))
-			_checks.pop()
 
 
 func _more_stops(n: int) -> void:
@@ -11298,7 +11317,7 @@ func _fold_sheet() -> void:
 	_sheet_btn.text = "LESS ABOUT THIS SHIP" if _sheet_open else "MORE ABOUT THIS SHIP"
 	for n: Control in [_sys_title, _sys_flow, _cp_label, _cp_bar, _class_note, _stats, _speed_more]:
 		n.visible = _sheet_open
-	for n: Control in [_class_next, _guns_more, _about, _bars.power[0].get_parent()]:   # these may have nothing to say
+	for n: Control in [_class_next, _about, _bars.power[0].get_parent()]:   # these may have nothing to say
 		n.visible = n.visible and _sheet_open
 
 

@@ -45,7 +45,7 @@ static func of(design: Dictionary, team := 0) -> Texture2D:
 
 func _process(_dt: float) -> void:
 	if not _busy and not _wait.is_empty():
-		_take(_wait[0])
+		_take(_wait.back())   # what was asked for last is what you look at now
 
 
 func _take(w: Array) -> void:

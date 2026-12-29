@@ -9,7 +9,7 @@ signal picked(design: String)
 
 const KINDS := ["Frame", "Farming", "Allrounder", "Offensive", "Defensive", "Scouting", "Boarding"]
 const COL_W := 196.0   # six columns still fit 1280
-const OWN_ROWS := 14   # more of your own than this run on in a second column
+const OWN_ROWS := 11   # more of your own than this run on in a second column
 
 var rows := {}   # design -> Button
 var _box: PanelContainer
@@ -17,6 +17,9 @@ var _cols: HBoxContainer
 var _title: Label
 const ShipyardPanel := preload("res://scripts/economy/shipyard_panel.gd")
 const CARD_H := 134.0
+const ROW_H := 36.0     # a row shows the ship itself, name and class beside it
+const PIC := 40.0
+const NOTE_X := 280.0   # the note begins this far right of the picture
 const FACT_W := 250.0
 const FACT_ROWS := 5   # what the card holds under the name
 var card: Control        # the ship under the mouse, as the shipyard tells it
@@ -52,6 +55,8 @@ func _init() -> void:
 	card.custom_minimum_size.y = CARD_H
 	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	card.draw.connect(_draw_card)
+	if DisplayServer.get_name() != "headless":
+		ShipPortrait.me().taken.connect(card.queue_redraw)
 	v.add_child(card)
 
 
@@ -64,6 +69,8 @@ func open(title: String, by: Control, now: String) -> void:
 		_cols.remove_child(c)
 		c.queue_free()
 	rows.clear()
+	var tall := get_viewport_rect().size.y >= 850.0
+	card.custom_minimum_size.y = 210.0 if tall else CARD_H
 	var own: Array = []
 	var kinds := {}
 	for n in DesignLib.names():
@@ -121,7 +128,7 @@ func _group(col: VBoxContainer, head: String, names: Array, now: String) -> void
 	for n in names:
 		var b := Button.new()
 		b.focus_mode = Control.FOCUS_NONE
-		b.custom_minimum_size = Vector2(COL_W, 25)
+		b.custom_minimum_size = Vector2(COL_W, ROW_H)
 		if n == now:
 			var sb := StyleBoxFlat.new()
 			sb.bg_color = Color(0.12, 0.28, 0.42)
@@ -132,32 +139,39 @@ func _group(col: VBoxContainer, head: String, names: Array, now: String) -> void
 			b.add_theme_stylebox_override("normal", sb)
 		var k := Label.new()
 		k.text = row_word(n)
-		k.set_anchors_and_offsets_preset(Control.PRESET_RIGHT_WIDE)
-		var kw := ThemeDB.fallback_font.get_string_size(k.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
-		k.offset_left = -kw - 8.0
-		k.offset_right = -6.0
-		k.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		k.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		k.add_theme_font_size_override("font_size", 11)
-		k.add_theme_color_override("font_color", Color(0.62, 0.7, 0.82))
-		k.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_beside(k, 11, Color(0.62, 0.7, 0.82), 20.0, ROW_H)
 		b.add_child(k)
-		var name_l := Label.new()   # ends in dots before it runs into the class
+		var name_l := Label.new()   # ends in dots before it runs out of its row
 		name_l.text = n
-		name_l.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		name_l.offset_left = 6.0
-		name_l.offset_right = -kw - 10.0
-		name_l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		name_l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		name_l.add_theme_font_size_override("font_size", 14)
-		name_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_beside(name_l, 14, Color.WHITE, 0.0, 20.0)
 		b.add_child(name_l)
+		var pic := Control.new()
+		pic.size = Vector2(PIC, ROW_H - 2.0)
+		pic.position = Vector2(3, 1)
+		pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var from_top: Array = ShipyardPanel.seen_from_top(DesignLib.get_design(n))
+		pic.draw.connect(func(): outline(pic, Rect2(Vector2.ZERO, pic.size), from_top))
+		b.add_child(pic)
 		b.pressed.connect(func():
 			visible = false
 			picked.emit(n))
 		b.mouse_entered.connect(_show.bind(n))
 		col.add_child(b)
 		rows[n] = b
+
+
+func _beside(l: Label, size_px: int, col: Color, top: float, bottom: float) -> void:
+	l.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	l.offset_left = PIC + 8.0
+	l.offset_right = -4.0
+	l.offset_top = top
+	l.offset_bottom = bottom
+	l.clip_text = true
+	l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	l.add_theme_font_size_override("font_size", size_px)
+	l.add_theme_color_override("font_color", col)
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 
 func _show(n: String) -> void:
@@ -208,6 +222,21 @@ static func dots(s: String, w: float, size_px: int) -> String:
 	return s + "…"
 
 
+## The ship's shape from above, nose up, in one colour: at a row's height the
+## picture of the ship is a blue blob like all the others, its outline is not.
+static func outline(on: CanvasItem, r: Rect2, from_top: Array) -> void:
+	var top: Dictionary = from_top[0]
+	if top.is_empty():
+		return
+	var mn: Vector2i = from_top[1]
+	var n := Vector2(from_top[2] - mn + Vector2i.ONE)
+	var px := minf(minf(r.size.x / n.x, r.size.y / n.y), r.size.y / 7.0)   # a shuttle stays smaller than a frigate
+	var origin := r.position + (r.size - n * px) * 0.5
+	for key in top:
+		if not top[key][2]:
+			on.draw_rect(Rect2(origin + Vector2(key - mn) * px, Vector2(px, px)).grow(0.25), Color(0.58, 0.7, 0.87))
+
+
 ## Drawing from above, then the numbers, then what it is for and what it lacks.
 func _draw_card() -> void:
 	var font := ThemeDB.fallback_font
@@ -216,26 +245,31 @@ func _draw_card() -> void:
 	if _said.is_empty():
 		card.draw_string(font, Vector2(0, 26), "Point at a ship to read about it.", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.65, 0.72, 0.82))
 		return
-	ShipyardPanel.silhouette(card, Rect2(0, 8, 130, CARD_H - 14), _said.d)
-	card.draw_string(font, Vector2(146, 26), dots(showing, 250.0, 18), HORIZONTAL_ALIGNMENT_LEFT, 250, 18, Color.WHITE)
-	card.draw_string(font, Vector2(146, 43), _said.head, HORIZONTAL_ALIGNMENT_LEFT, 250, 12, Color("8ccbff"))
+	var side := card.size.y - 4.0   # as large as the card allows
+	var photo := ShipPortrait.of(_said.d)
+	if photo != null:
+		card.draw_texture_rect(photo, Rect2(0, 6, side, side), false)
+	else:   # a moment, until its picture is taken
+		outline(card, Rect2(side * 0.15, 6 + side * 0.15, side * 0.7, side * 0.7), ShipyardPanel.seen_from_top(_said.d))
+	card.draw_string(font, Vector2(side + 16.0, 26), dots(showing, 250.0, 18), HORIZONTAL_ALIGNMENT_LEFT, 250, 18, Color.WHITE)
+	card.draw_string(font, Vector2(side + 16.0, 43), _said.head, HORIZONTAL_ALIGNMENT_LEFT, 250, 12, Color("8ccbff"))
 	for i in _said.facts.size():
-		card.draw_string(font, Vector2(146, 60 + i * 16), _said.facts[i], HORIZONTAL_ALIGNMENT_LEFT, 250, 12, Color(0.75, 0.8, 0.88))
-	var x := 410.0
+		card.draw_string(font, Vector2(side + 16.0, 60 + i * 16), _said.facts[i], HORIZONTAL_ALIGNMENT_LEFT, 250, 12, Color(0.75, 0.8, 0.88))
+	var x := side + NOTE_X
 	var note: String = AsDesigned.note_of(_said.d)
-	var say := note_shown(note, w - x)
+	var say := note_shown(note, w - x, card.size.y)
 	card.draw_multiline_string(font, Vector2(x, 26), say, HORIZONTAL_ALIGNMENT_LEFT, w - x, 12, -1, Color(0.9, 0.93, 0.97))
 
 
 ## As much of a ship's description as the card holds, in the shipyard's words;
 ## its job and its weakness each start a line, so the eye finds them.
-static func note_shown(note: String, width: float) -> String:
+static func note_shown(note: String, width: float, high := CARD_H) -> String:
 	var font := ThemeDB.fallback_font
-	var room := CARD_H
+	var room := high
 	var say := ""
 	while note != "" and room > 0.0:
 		say = ShipyardPanel.brief(note, font, width - 4.0, room).replace(". Job:", ".\nJob:").replace(". Weakness:", ".\nWeakness:")
-		if font.get_multiline_string_size(say, HORIZONTAL_ALIGNMENT_LEFT, width, 12).y <= CARD_H - 14.0:
+		if font.get_multiline_string_size(say, HORIZONTAL_ALIGNMENT_LEFT, width, 12).y <= high - 14.0:
 			return say
 		room -= 16.0
 	return ""
