@@ -1070,6 +1070,48 @@ func _way_out_words(ship: Node) -> String:
 	return "jump to %s (%d s)" % [g.system(g.nearest_jump(ship.global_position, g.ship_system(ship))[0]).name, int(ShipSystems.gate_secs(ship, arena))]
 
 
+## The last 300 m to a dock of yours, its catch, and what it does (controls' homing).
+var home_now := ""      # "near", "catch", "docked": what the row says, "" = nothing of it
+var home_frame := -10   # when
+func home_row(ship: Node) -> Array:
+	var at: Array = controller.homing(ship)
+	if at[0] == "":
+		return []
+	home_now = at[0]
+	home_frame = Engine.get_process_frames()
+	var econ: Node = arena.economy
+	var b: Node = econ.docked_base(ship)
+	for o in econ.team_bases(ship.team) if b == null else []:
+		if absf(o.global_position.distance_to(ship.global_position) - float(at[1])) < 0.5:
+			b = o
+	var post: bool = b != null and b != arena.match_rules.home_base(int(ship.team))
+	match str(at[0]):
+		"near":
+			return [["", "%s %d m · docks at %d m" % ["YOUR FIELD POST" if post else "YOUR OUTPOST", roundi(at[1]), roundi(EconDefs.DOCK_RANGE + (b.radius if b != null else 0.0))]]]
+		"catch":
+			return [["", "the dock is catching you"]]
+	var out := [["", "DOCKED"]]
+	if econ.view.hud._post.post() != null:
+		out.append(["Y", "add to this post"])
+	elif b != null and b.count_alive("yard") > 0:
+		out.append(["Y", "shipyard"])
+	var said: Array = CrewLine.words(arena, ship)   # what the dock does: the words the others aboard read
+	var does := str(said[0]).trim_prefix("DOCKED").trim_prefix(" · ") if str(said[0]).begins_with("DOCKED") else ""
+	if does != "" and does != "ready":
+		out.append(["", does, Clarity.AMBER] if said[1] else ["", does])
+	return out
+
+
+## Whether the pilot's row says DOCKED now: the ship bar and the store plate then don't.
+func says_docked() -> bool:
+	return home_now == "docked" and Engine.get_process_frames() - home_frame <= 3
+
+
+## The same, or that the dock still catches the ship: no DOCKED beside it (vision, 30 Dec).
+func says_home() -> bool:
+	return says_docked() or home_now == "catch" and Engine.get_process_frames() - home_frame <= 3
+
+
 func _draw_way_out(ship: Node, cx: float, y: float) -> void:
 	way_out_frame = Engine.get_process_frames()
 	if _way_bright:
@@ -1193,6 +1235,11 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 	for e in whites + greys:
 		if e[0] == shift:
 			shift_words = str(e[1])
+	# Coming home (vision, 29 Dec): the dock has the place of "cruise", said once for the pilot.
+	var home := home_row(ship) if shift_words in ["cruise (fast travel)", "cruise off, slowing down"] else []
+	if not home.is_empty():
+		whites = whites.filter(func(e: Array) -> bool: return e[0] != shift)
+		shift_words = ""
 	if shift_words.begins_with("LET GO"):   # the cap no longer says HOLD, and it lights up
 		bright_key = Keybinds.label("cruise").to_upper()
 		for w in whites:
@@ -1313,7 +1360,7 @@ func _draw_travel_keys(ship: Node, cx: float, y: float, v: Array = []) -> void:
 	# Fixed key order whatever works (vision edge r2): SHIFT first, then SPACE,
 	# a mine rack's K, and the saw's last: it comes and goes, and must not push
 	# SHIFT and SPACE aside in the second of the bite.
-	var row := []
+	var row := home
 	var place := func(e: Array) -> int: return 0 if e[0] == shift else 3 if not saw.is_empty() and e[1] == saw[1] else 2 if e[0] in [mine_key, ""] else 1
 	for at in 4:
 		for wi in whites:

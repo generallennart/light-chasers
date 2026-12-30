@@ -301,5 +301,10 @@ static func words(arena: Node, s: Node) -> Array:
 	return ["", false]
 
 
+## Where the ship is, for a pilot whose own row says the rest.
+static func place(arena: Node, s: Node) -> String:
+	return "IN " + _system(arena, arena.galaxy.ship_system(s)) if arena.get("galaxy") != null else ""
+
+
 static func _system(arena: Node, sys: int) -> String:
 	return str(arena.galaxy.system(sys).name).to_upper() if arena.get("galaxy") != null else ""

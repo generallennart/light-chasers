@@ -296,6 +296,8 @@ func _draw_home(vs: Vector2) -> void:
 			home_said = "YOUR OUTPOST via %s · gate" % galaxy.system(path[0]).name
 			_waypoint(vs, galaxy.jump_point(galaxy.ship_system(s), path[0]), home_said, col, 0.0, true)
 		return
+	if arena.controller._pilot_hud.home_now in ["near", "catch"] and Engine.get_process_frames() - arena.controller._pilot_hud.home_frame <= 3:
+		return   # the pilot's row names it, with its metres
 	home_said = "YOUR OUTPOST"
 	if Clarity.fight_now:
 		home_big = false

@@ -1766,14 +1766,15 @@ func _draw_calm(d: Dictionary) -> void:
 	for l: String in d.made:
 		below.append([l, {}, false])
 	below.append_array(d.war)
-	var key_row: bool = d.docked or d.at_shop and _short_of(d)
+	var told: bool = econ().arena.controller._pilot_hud.says_docked()   # DOCKED · [Y] shipyard stands in the pilot's own row
+	var key_row: bool = d.docked and not told or (d.at_shop or told) and _short_of(d)
 	var rows: int = (2 if key_row else 1) + below.size()
 	var plate := Rect2(x - 12, 4, STORE_W, 8 + rows * 19)
 	draw_rect(plate, Color(0.03, 0.04, 0.07, 0.7))
 	Clarity.add_block(plate)
 	Clarity.store_plate = Rect2(global_position + plate.position, plate.size)
 	Clarity.store_frame = Engine.get_process_frames()
-	Clarity.top_reserved = 12.0 + rows * 19.0
+	Clarity.top_reserved = 12.0 + maxi(rows, 2 if told else 1) * 19.0   # at the dock the globe keeps its place when a line comes here
 	var y := 20.0
 	var xe := _row(x, y, "TEAM STORE", d.ref, d.raw)
 	if econ().arena.get("galaxy") != null:
@@ -1787,7 +1788,7 @@ func _draw_calm(d: Dictionary) -> void:
 		y += 19
 		var way: String = "[Y] trade" if d.shop else "[Y] %s" % ("add to this post" if _post.post() != null else "shipyard")
 		var xs := x
-		if d.docked:
+		if d.docked and not told:
 			_caps(Vector2(x, y), way, DIM, 13)
 			calm_said.append(way)
 			xs += 120.0 if not way.ends_with("post") else 160.0

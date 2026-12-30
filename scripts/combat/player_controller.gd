@@ -553,6 +553,8 @@ func crew_line() -> Dictionary:
 	var me := _my()
 	var s = arena.ships.get(me.get("ship", 0), arena.ships.get(me.get("walk", 0)))
 	var l: Array = CrewLine.words(arena, s) if s != null else ["", false]
+	if str(l[0]).begins_with("DOCKED") and me.get("seat", "") == "helm" and _pilot_hud != null and _pilot_hud.says_home():
+		l = [CrewLine.place(arena, s), false]   # his own row says it, larger, or that the dock still catches the ship
 	return {"text": l[0], "warn": l[1]}
 
 
@@ -6173,12 +6175,15 @@ func homing(ship: Node) -> Array:
 		var keys := Vector3(0, 0, -1) if _key_down("move_forward") and not pilot_locked() else Vector3.ZERO
 		if DockCatch.acts(ship, keys, arena):
 			return ["catch", far]
-		if DockCatch.way_to(ship, b, -ship.global_basis.z) == INF:
+		if ship.velocity.length() > 2.0 and DockCatch.way_to(ship, b, -ship.global_basis.z) == INF:
 			return ["", far]
 		return ["docked", far]
 	for o in econ.team_bases(ship.team):
 		var d: float = o.global_position.distance_to(ship.global_position)
-		if d < HOME_NEAR and o.count_alive("dock") > 0 and arena.same_space(o, ship):
+		var to: Vector3 = (o.global_position - ship.global_position) / maxf(d, 1.0)
+		# On the way there, not leaving: SHIFT has its place then (flown, 30 Dec).
+		var comes: bool = ship.velocity.dot(to) > 1.0 or ship.velocity.length() < 2.0 and (-ship.global_basis.z).dot(to) > 0.5
+		if comes and d < HOME_NEAR and o.count_alive("dock") > 0 and arena.same_space(o, ship):
 			return ["near", d]
 	return ["", 0.0]
 
