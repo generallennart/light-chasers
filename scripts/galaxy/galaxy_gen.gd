@@ -86,15 +86,16 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 	var n := pins.size() if not pins.is_empty() else system_count(settings, players)
 	var teams := team_count(settings)
 	# Equal homes: galaxies saved before the rule keep their old homes.
-	var equal: bool = recipe.is_empty() or int(recipe.get("homes_rule", 1)) >= HOMES_RULE
+	var equal: bool = recipe.is_empty() or int(recipe.get("homes_rule", 1)) >= 2
+	# Systems of one galaxy differ in kind (rule 3); older saved ones roll as they did.
+	var apart: bool = recipe.is_empty() or int(recipe.get("homes_rule", 1)) >= 3
 	if equal and rolls and not settings.has("_home_try"):
 		settings = settings.duplicate()
 		settings["_home_try"] = _equal_try(seed_value, settings, players)
 	var home_try := int(settings.get("_home_try", 0))
 	var hrng := RandomNumberGenerator.new()
 	hrng.seed = hash([dice, "homes", home_try])
-	var home_size := ""   # the first home decides for all
-	var g := {"seed": seed_value, "teams": teams, "systems": [], "lanes": [], "wormholes": [], "homes_rule": HOMES_RULE if equal else 1}
+	var g := {"seed": seed_value, "teams": teams, "systems": [], "lanes": [], "wormholes": [], "homes_rule": HOMES_RULE if apart else 2 if equal else 1}
 
 	# --- Layout: a ring (no dead ends), a line for 3 systems with 2 teams so
 	# a neutral system sits between the homes. 5 systems get one chord,
@@ -147,13 +148,22 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 				names_used[str(p.name)] = true
 			if p.has("type"):
 				types_used[str(p.type)] = 1
+	# The homes are drawn before anything else: systems of one galaxy differ.
+	var home_kinds := {}
+	var home_size := ""   # rule 2: the first home decides for all
+	if apart:
+		home_kinds = _home_kinds(hrng, settings, homes, lanes, teams)
+		settings = settings.duplicate()
+		settings["_taken"] = home_kinds.values()
+		# Between two giant homes no third giant: the way to the enemy took 330 s, the mark is 240.
+		settings["_no_giant"] = n == 3 and home_kinds.values().any(func(k): return ST.home_size(k) == "giant")
 	for i in n:
 		var home_of := []
 		for t in teams:
 			if homes[t] == i:
 				home_of.append(t)
-		var type := _roll_home(hrng if equal else rng, settings, equal) if not home_of.is_empty() else _roll_type(rng, settings, types_used)
-		if equal and not home_of.is_empty():
+		var type: String = str(home_kinds[i]) if home_kinds.has(i) else _roll_home(hrng if equal else rng, settings, equal) if not home_of.is_empty() else _roll_type(rng, settings, types_used)
+		if equal and not apart and not home_of.is_empty():
 			for again in 30:
 				if home_size in ["", ST.home_size(type)]:
 					break
@@ -751,8 +761,10 @@ static func home_yield(s: Dictionary) -> float:
 ## same places, and as much ore in reach; a draw whose gates or raid ways differ
 ## too much in flight time (HomeMarks) is drawn again. Nothing in a match evens
 ## them afterwards.
-const HOMES_RULE := 2
+const HOMES_RULE := 3
 const HOME_TRIES := 24
+const LONGEST_WAY := 304.0   # seconds by the layout alone; the clear way then stays under 300 (60 maps, tools/way_legs.gd)
+const JUMP_TAKES := 13.0
 const EVEN_WORTH := 0.06   # so far from the mean may a home lie, in each material
 
 
@@ -769,6 +781,9 @@ static func _equal_try(seed_value: int, settings: Dictionary, players: int) -> i
 		if m.size() < 2:
 			return 0
 		var off := maxf(HomeMarks.ratio(m, "gate") / HomeMarks.GATE, HomeMarks.ratio(m, "way") / HomeMarks.WAY)
+		if m.size() == 2 and int(settings.get("recipe", {}).get("homes_rule", HOMES_RULE)) >= 3:   # Outpost to Outpost, two jumps: never over LONGEST_WAY (vision, 30 Dec 2026)
+			var whole: float = m[0].gate + m[0].way - 2.0 * (HomeMarks.JUMP_SECS - JUMP_TAKES)
+			off = maxf(off, 0.96 * whole / LONGEST_WAY)
 		if off < least - 0.001:
 			least = off
 			best = k
@@ -1304,7 +1319,8 @@ static func _keep_extremes_off_route(g: Dictionary, rng: RandomNumberGenerator, 
 			t = _roll_type(rng, settings, used)
 			tries += 1
 		if ST.hostility(t) >= 4:
-			t = "common"
+			var calm: Array = ["common", "rich", "red_giant", "binary"].filter(func(k): return not k in settings.get("_taken", []))
+			t = calm[0] if not calm.is_empty() else "common"
 		# Testing pick: tell the tester what was swapped (vision), so nobody
 		# hunts for a system that was never generated.
 		g["pick_swaps"] = g.get("pick_swaps", []) + [[str(g.systems[bad].type), t]]
@@ -1358,6 +1374,46 @@ static func picked_types(settings: Dictionary) -> Array:
 	return Array(settings.get("system_pick_types", [])).filter(func(t): return TYPES.has(str(t)))
 
 
+## Which kind every home system is, system -> kind (vision, 30 Dec 2026): all of one
+## size, no two alike with two or three teams, at most two with four, and those two
+## not side by side where the lanes allow it. Both homes were the same kind in every
+## fourth galaxy, and with four teams three or four of them in every fifth.
+static func _home_kinds(rng: RandomNumberGenerator, settings: Dictionary, homes: Array, lanes: Array, teams: int) -> Dictionary:
+	var out := {}
+	var size := ""   # the first home decides for all
+	var twins := 1 if teams >= 4 else 0
+	for h in homes:
+		if out.has(int(h)):
+			continue
+		var type := ""
+		for again in 200:   # (a pick or ban may leave too few kinds: then alike is better than none)
+			var t := _roll_home(rng, settings)
+			if not size in ["", ST.home_size(t)]:
+				continue
+			type = t
+			if again >= 120 or out.values().count(t) == 0:
+				break
+			if twins > 0 and out.values().count(t) == 1 and rng.randf() < 0.08:
+				twins -= 1
+				break
+		if type == "":
+			type = _roll_home(rng, settings)
+		size = ST.home_size(type)
+		out[int(h)] = type
+	var beside := func(a, b): return lanes.any(func(l): return (l[0] == a and l[1] == b) or (l[0] == b and l[1] == a))
+	var at := out.keys()
+	for a in at:
+		for b in at:
+			if a < b and out[a] == out[b] and beside.call(a, b):
+				for c in at:
+					if c != a and c != b and out[c] != out[a] and not beside.call(a, c):
+						var was = out[c]
+						out[c] = out[b]
+						out[b] = was
+						return out
+	return out
+
+
 static func _roll_home(rng: RandomNumberGenerator, settings: Dictionary, now := true) -> String:
 	var want := str(settings.get("home_type", ""))
 	if TYPES.has(want):
@@ -1407,8 +1463,9 @@ static func _roll_type(rng: RandomNumberGenerator, settings: Dictionary, used: D
 			w /= maxf(hostility, 0.1)
 		if lv == 5 and not bool(settings.get("lethal_systems", true)) and picked.is_empty():
 			w = 0.0
-		if t in bans or w <= 0.0:
-			continue
+		if t in bans or w <= 0.0 or (picked.is_empty() and t in settings.get("_taken", [])) \
+				or (picked.is_empty() and bool(settings.get("_no_giant", false)) and t in ST.GIANTS):
+			continue   # (a home's kind stands nowhere else)
 		if used.has(t):
 			w *= 0.05
 		weights[t] = w

@@ -158,7 +158,7 @@ func _hands() -> int:
 			"new ore": flat.call(h.pockets[-1].pos).distance_to(Vector2(-0.2, -0.7)) < 0.002 and h.pockets.size() >= s.pockets.size(),
 			"rocks belong to a field": h.rocks.all(func(x): return int(x[5]) < 0 or (int(x[5]) < h.pockets.size())),
 			"exchange": h.has("station") and flat.call(h.station).distance_to(Vector2(-0.6, 0.1)) < 0.002,
-			"region": Gen.shapes_of(h).any(func(x): return x.kind == "dust" and absf(float(x.r) - 0.55) < 0.05),
+			"region": Gen.shapes_of(h).any(func(x): return x.kind in ["dust", "soot"] and absf(float(x.r) - 0.55) < 0.05),
 			"belt": h.features.any(func(f): return f.get("hand", false) and BeltField.is_wall(f)),
 			"homes": n.systems.all(func(x): return x.homes.is_empty() or x.has("tangle") or Gen.shapes_of(x).any(func(y): return y.kind == "nebula_ion")),
 			"again": var_to_str(again) == var_to_str(want)}

@@ -498,6 +498,8 @@ static func home_ok(type: String, now := true) -> bool:
 ## takes about 40 s in a small one, 60 in a middle one and 90 in a giant one.
 const SMALL_HOMES := ["red_dwarf", "dwarf", "flare", "quiet_nebula", "rogue"]                    # 54 to 95 km
 const GIANT_HOMES := ["red_giant", "blue_giant", "brown_dwarf", "carbon_star", "cepheid"]   # 320 km
+## Every kind that fills the largest system there is, homes or not (tools/alike_count.gd checks it).
+const GIANTS := GIANT_HOMES + ["tzo", "lbv"]
 static func home_size(type: String) -> String:
 	return "small" if type in SMALL_HOMES else "giant" if type in GIANT_HOMES else "middle"
 
