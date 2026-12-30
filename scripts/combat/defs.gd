@@ -640,10 +640,13 @@ const HELM_SPREAD_FREE := 15.0
 ## 150 m 4 in 10. At 0.02 it aimed as well as a corvette's, and big ships no
 ## longer wanted gunners.
 const HELM_SPREAD_MAX := 0.03
+static var FREE := HELM_SPREAD_FREE   # bench --scatter=FREE:PILOT:GUN
+static var PILOT := 1.0
+static var OWN := 1.0
 ## What a ship of this many cells adds to its pilot's scatter, in radians: the
 ## one value for the shots, the pilot's ring and the builder's words.
 static func helm_scatter(n_cells: int) -> float:
-	return minf(HELM_SPREAD_PER_MODULE * maxf(0.0, float(n_cells) - HELM_SPREAD_FREE), HELM_SPREAD_MAX)
+	return minf(HELM_SPREAD_PER_MODULE * maxf(0.0, float(n_cells) - FREE), HELM_SPREAD_MAX) * PILOT
 
 
 ## Base scatter of every gun (radians, on top of the weapon's own "spread"):

@@ -3,7 +3,7 @@ extends "res://scripts/dev/systems_test.gd"
 ## each matchup runs N times from mirrored starts.
 ##   -- --offline --spectate --duel-sim="Sparrow:Sparrow;Ranger+Ranger:Vanguard"
 ##      [--duel-n=4] [--duel-time=240] [--duel-gap=450] [--duel-human]
-##      [--duel-station=4]
+##      [--duel-station=4] [--duel-b-first: side B comes first in the arena's list]
 ## Fabricator gear: "Vanguard*dense12*plate4:Vanguard" = 12 dense shells for
 ## its cannons (loaded as magazines empty) and 4 plates on its front armour.
 ## --duel-off[=helm|gun|shield]: how long side B's stations stood idle because a hit
@@ -38,6 +38,11 @@ func _ready() -> void:
 		elif a.begins_with("--duel-crew="):   # aim error, patience of crew drones
 			CrewDrones.AIM_ERROR = float(a.trim_prefix("--duel-crew=").split(",")[0])
 			CrewDrones.PATIENCE = float(a.trim_prefix("--duel-crew=").split(",")[1])
+		elif a.begins_with("--scatter="):
+			var k := a.get_slice("=", 1).split(":")
+			Defs.FREE = float(k[0])
+			Defs.PILOT = float(k[1])
+			Defs.OWN = float(k[2])
 		elif a.begins_with("--duel-gap="):
 			_gap = float(a.trim_prefix("--duel-gap="))
 	await _frames(3)
@@ -52,13 +57,19 @@ func _matchup(a: Array, b: Array) -> void:
 	var times := []
 	var hull := []
 	var ahead := [0, 0]   # wins, or 5 points more hull at the end
+	for x: String in a + b:   # a drawing that lies about itself measures nothing (30 Dec: guns inside the cockpit)
+		var bad: Array = DesignLib.check(DesignLib.get_design(x.get_slice("*", 0).get_slice("@", 0))).issues.filter(func(q): return q.sev == DesignLib.STOP)
+		if not bad.is_empty():
+			print("DUEL SIM: %s is no ship: %s" % [x, bad.map(func(q): return q.text)])
+			get_tree().quit(1)
+			return
 	for k in _n:
 		await _clear()
 		arena._projectiles.clear()
 		var flip := k % 2 == 1
 		var sides := [[], []]
 		var base := Vector3(0, 400, 0)
-		for t in 2:
+		for t: int in ([1, 0] if "--duel-b-first" in OS.get_cmdline_user_args() else [0, 1]):   # who is stepped first
 			var names: Array = a if t == 0 else b
 			for j in names.size():
 				var z := (_gap * 0.5) * (1.0 if (t == 0) != flip else -1.0)
@@ -108,6 +119,7 @@ func _matchup(a: Array, b: Array) -> void:
 				s.set_meta("dev_aim", off_way)
 		var struck := [INF, INF]   # s of the first hit on the hull of each side
 		var lost := [[], []]       # what broke, in order
+		_bare = {"a": INF, "b": INF, "home": INF, "mute": 0.0}
 		_flow = [[0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0]]
 		while arena._time - t0 < _limit:
 			if off_way == "no":
@@ -126,6 +138,7 @@ func _matchup(a: Array, b: Array) -> void:
 							s.cooldown[i] = 99.0
 			for t in 2:
 				_watch(sides[t], t, arena._time - t0, struck, lost)
+			_guns(sides, arena._time - t0, struck)
 			_note_hurt(sides[0], arena._time - t0)
 			var alive := [0, 0]
 			for t in 2:
@@ -156,6 +169,9 @@ func _matchup(a: Array, b: Array) -> void:
 			print("COCKPIT %s by %s: %s, first hit on its hull %.0f s, fight over %.0f s, winner %s" % ["+".join(a), "+".join(b), "fell at %.1f s" % fell.min() if not fell.is_empty() else "stood", struck[0], secs, ["A", "B", "none"][winner]])
 		if "--duel-hurt" in OS.get_cmdline_user_args():
 			print("HURT %s vs %s: %s | hull every 15 s %s" % ["+".join(a), "+".join(b), ", ".join(_hurt.t.keys().map(func(x): return "%s %d s" % [x, _hurt.t[x]])), _hurt.hull])
+		if "--duel-guns" in OS.get_cmdline_user_args():
+			var end := minf(secs if winner < 2 else INF, _bare.home)
+			print("GUNS %s: first hit %.0f s, no gun left A %.0f B %.0f s, decided %.0f s after the first hit (%s), both without a gun for %.0f s" % ["+".join(b), minf(struck[0], struck[1]), _bare.a, _bare.b, end - minf(struck[0], struck[1]), "home" if _bare.home < secs else ("death" if winner < 2 else "not at all"), _bare.mute])
 		var hp_left := []
 		for t in 2:
 			var tot2 := 0.0
@@ -228,6 +244,26 @@ func _note_hurt(side: Array, now: float) -> void:
 				_hurt.t[key] = now
 	if now >= 15.0 * (_hurt.hull.size() + 1):
 		_hurt.hull.append(roundi(100.0 * tot / maxf(1.0, mx)))
+
+
+## --duel-guns: when a side has no gun left, when that ends the fight (1000 m away
+## from the other, or dead), how long nobody can shoot.
+var _bare := {}
+
+func _guns(sides: Array, now: float, _struck: Array) -> void:
+	var a: Node = sides[0][0]
+	var b: Node = sides[1][0]
+	if not (is_instance_valid(a) and is_instance_valid(b) and a.alive and b.alive) or _bare.home < INF:
+		return
+	var dry := [BotBrain.firepower(a) <= 0.0, BotBrain.firepower(b) <= 0.0]
+	if dry[0]:
+		_bare.a = minf(_bare.a, now)
+	if dry[1]:
+		_bare.b = minf(_bare.b, now)
+	if dry[0] and dry[1]:
+		_bare.mute += 0.5
+	if (dry[0] or dry[1]) and a.global_position.distance_to(b.global_position) > 1000.0:
+		_bare.home = now
 
 
 func _watch(side: Array, t: int, now: float, struck: Array, lost: Array) -> void:
@@ -337,13 +373,17 @@ var _idle := {}   # seat -> {off, all, now, most, n} in seconds
 ## it, no mark, the pull of v0.21 (the ship's middle); all = all point, no mark;
 ## one = only the first gun does, the rest at the ship; mark = the cockpit is marked.
 ## --duel-nose=old|new: side B's pilot is a person who keeps the nose on the cockpit.
+## --duel-keep=340 or 100:behind: where side B stays.
 ## With --duel-mute side A flies and shields itself, but does not shoot.
 static func _point(s: Node) -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--duel-nose="):
 			Gunnery.NOSE = a.get_slice("=", 1) != "old"
-			s.set_meta("dev_nose", true)
+			s.set_meta("dev_nose", a.get_slice("=", 1) != "mid")   # mid = on the ship's middle, as a newcomer
 			s.set_meta("dev_point", ["helm"])
+		if a.begins_with("--duel-keep="):   # METRES[:above|below|behind|front|side] of the enemy, held by side B
+			var k := a.get_slice("=", 1).split(":")
+			s.set_meta("dev_keep", [float(k[0]), {"above": Vector3.UP, "below": Vector3.DOWN, "behind": Vector3.BACK, "front": Vector3.FORWARD, "side": Vector3.RIGHT}.get(k[1] if k.size() > 1 else "", Vector3.ZERO)])
 		if a.begins_with("--duel-point="):
 			var way := a.get_slice("=", 1)
 			var guns := Array(s.seats()).filter(func(q): return q != "helm")

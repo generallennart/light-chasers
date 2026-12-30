@@ -1902,7 +1902,7 @@ func simulate(delta: float, arena: Node) -> void:
 			var qdir: Vector3 = q[2]
 			# Every gun scatters a little (Defs.GUN_SPREAD): a fixed angle, so
 			# standing far off misses more and closing in is rewarded.
-			var sp: float = wd.get("spread", 0.0) + Defs.GUN_SPREAD + float(q[3]) + BattleStations.scatter(self, m, arena)   # each bolt its own: a volley is never all or nothing
+			var sp: float = wd.get("spread", 0.0) * (Defs.OWN if seat_of[m] == "helm" else 1.0) + Defs.GUN_SPREAD + float(q[3]) + BattleStations.scatter(self, m, arena)   # each bolt its own: a volley is never all or nothing
 			if wd.has("straight"):
 				sp = 0.0
 			if sp > 0.0:

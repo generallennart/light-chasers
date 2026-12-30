@@ -201,7 +201,7 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 		if ship.has_meta("dev_nose"):   # bench (duel_sim): a pilot who keeps the nose on the cockpit, nothing marked
 			var there := range(target.types.size()).filter(func(i): return target.hp[i] > 0.0 and Defs.family(target.types[i]) in BotAim.HELM)
 			ship.target_module = -1
-			if not there.is_empty():
+			if not there.is_empty() and ship.get_meta("dev_nose"):
 				aim_to += target.global_transform * target.cell_pos(there[0]) - target.global_position
 		if NpcHands.on(ship):
 			aim_to = NpcHands.off_aim(ship, aim_to)
@@ -247,6 +247,10 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 		var dodging: bool = now < float(ship.get_meta("bot_dodge_until", 0.0))
 		move += round_dir * orbit * (ORBIT_DODGE if dodging else (ORBIT_SHIELDED if shielded else ORBIT_STEADY))
 		move.y += sin(now * 0.45 + ship.ship_id * 1.7) * 0.25
+		if ship.has_meta("dev_keep"):   # bench (duel_sim): a pilot who does what the ship's card says
+			var keep: Array = ship.get_meta("dev_keep")
+			var spot: Vector3 = target.global_position + (target.global_basis * keep[1] if keep[1] != Vector3.ZERO else -to.normalized()) * float(keep[0])
+			move = (ship.global_basis.inverse() * (spot - ship.global_position) / 30.0).limit_length(1.0) + round_dir * orbit * (0.6 if keep[1] == Vector3.ZERO else 0.0)
 		var mines := Mines.bot_sees(arena, ship)
 		# Steer around asteroids ahead.
 		var near: Array = arena.rocks_near(ship.global_position, int(ship.system)) + mines
@@ -257,7 +261,7 @@ static func think(ship: Node, seat: String, arena: Node) -> Dictionary:
 				turn.x = -0.5 if rel.y > 0.0 else 0.5
 				move.z = 0.3
 				break
-		var far_in: bool = dist > pref * FAR_CLOSE_MULT
+		var far_in: bool = dist > pref * FAR_CLOSE_MULT and not ship.has_meta("dev_keep")
 		# Broadside close (vision 19 Dec):
 		# once a side's guns reach, close in showing that side instead of the
 		# nose, thrusting toward the target in the ship's own frame.

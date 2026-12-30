@@ -583,6 +583,35 @@ const DART := {
 	},
 }
 
+const DART_B := {
+	"name": "DartB", "category": "Offensive", "size": "S",
+	"note": "Glass cannon shuttle: a cheap cannon and cheap rockets on the cockpit, one ammo storage, two small boosters. Job: boost in, burst a weak spot, get away. Weakness: it dies fast, runs dry fast, brakes slowly, and one hit on the cockpit ends it: stay side on, or keep moving.",
+	"layers": {
+		0: [
+			". cpup. ",
+			". + + . ",
+			"^fH * ^f",
+			"~ QaQaJ ",
+			"= QaQa= ",
+			". ] ] . ",
+		],
+	},
+}
+
+const DART_C := {
+	"name": "DartC", "category": "Offensive", "size": "S",
+	"note": "Glass cannon shuttle: a cheap cannon and cheap rockets on the cockpit, one ammo storage, two small boosters. Job: boost in, burst a weak spot, get away. Weakness: it dies fast, runs dry fast, brakes slowly, and one hit on the cockpit ends it: stay side on, or keep moving.",
+	"layers": {
+		0: [
+			"cp^fup^f",
+			"+ H + * ",
+			"~ QaQaJ ",
+			"= QaQa= ",
+			". ] ] . ",
+		],
+	},
+}
+
 const LANCER := {
 	"name": "Lancer", "category": "Offensive", "size": "M",
 	"note": "Strike corvette: a gunner's rocket pods on both flanks and heavy laser on top, one laser for the pilot, a small medbay. Job: hit hard from range. Two boosters to back off or close in. Weakness: slow, no shield at all, and the rockets run dry. Flown alone, part of it stays off: each crew member aboard adds Command Points.",
@@ -1553,6 +1582,6 @@ const SAWFISH := {
 const NOT_LISTED := ["Anvil"]
 const ORDER := ["Sparrow", "Frame M", "Frame L", "Wayfarer", "Ranger", "Vanguard", "Gleaner", "Prospector", "Tandem", "Reclaimer", "Mosquito", "Pathfinder", "Watchtower", "Shell", "Redoubt", "Citadel", "Dart", "Lancer", "Ravager", "Hive", "Needle", "Wasp", "Siege Barge", "Beacon", "Lighthouse", "Mallet",
 	"Ionizer", "Stun Ranger", "Ward Ranger", "Halberdier", "Prism", "Tug", "Bomber", "Firestarter", "Hacker", "Minelayer", "Forge", "Sawfish", "Shade", "Thresher", "Outpost", "Anvil"]
-const ALL := {"Sparrow": FRAME_S, "Frame M": FRAME_M, "Frame L": FRAME_L, "Wayfarer": WAYFARER, "Ranger": RANGER, "Vanguard": VANGUARD, "Gleaner": GLEANER, "Prospector": PROSPECTOR, "Tandem": TANDEM, "Reclaimer": RECLAIMER, "Mosquito": GLINT, "Pathfinder": PATHFINDER, "Watchtower": WATCHTOWER, "Shell": SHELL, "Redoubt": REDOUBT, "Citadel": CITADEL, "Dart": DART, "Lancer": LANCER, "Ravager": RAVAGER, "Hive": HIVE, "Needle": NEEDLE, "Wasp": WASP, "Siege Barge": SIEGE_BARGE, "Beacon": BEACON, "Lighthouse": LIGHTHOUSE, "Mallet": MALLET,
+const ALL := {"Sparrow": FRAME_S, "Frame M": FRAME_M, "Frame L": FRAME_L, "Wayfarer": WAYFARER, "Ranger": RANGER, "Vanguard": VANGUARD, "Gleaner": GLEANER, "Prospector": PROSPECTOR, "Tandem": TANDEM, "Reclaimer": RECLAIMER, "Mosquito": GLINT, "Pathfinder": PATHFINDER, "Watchtower": WATCHTOWER, "Shell": SHELL, "Redoubt": REDOUBT, "Citadel": CITADEL, "Dart": DART, "DartB": DART_B, "DartC": DART_C, "Lancer": LANCER, "Ravager": RAVAGER, "Hive": HIVE, "Needle": NEEDLE, "Wasp": WASP, "Siege Barge": SIEGE_BARGE, "Beacon": BEACON, "Lighthouse": LIGHTHOUSE, "Mallet": MALLET,
 	"Ionizer": IONIZER, "Stun Ranger": STUN_RANGER, "Ward Ranger": WARD_RANGER, "Halberdier": HALBERDIER, "Prism": PRISM, "Tug": TUG, "Bomber": BOMBER,
 	"Firestarter": FIRESTARTER, "Hacker": HACKER, "Minelayer": MINELAYER, "Sawfish": SAWFISH, "Shade": SHADE, "Thresher": THRESHER, "Forge": FORGE, "Outpost": OUTPOST, "Anvil": ANVIL}
