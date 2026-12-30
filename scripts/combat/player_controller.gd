@@ -3058,7 +3058,8 @@ func _process(delta: float) -> void:
 	_sheet.size = Clarity.tab_sheet.size
 	if _sheet.visible:
 		_sheet.queue_redraw()
-		for r: Rect2 in sheet_parts():   # the world's names give way to it as to each other
+		Clarity.sheet_plates = sheet_parts()
+		for r: Rect2 in Clarity.sheet_plates:   # the world's names give way to it as to each other
 			Clarity.add_block(r)
 	_update_tile_box()
 	_update_volley_label()

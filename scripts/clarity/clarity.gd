@@ -256,6 +256,7 @@ static var tab_sheet_frame := -10
 static var tab_split := false   # guard: the six plates of before, to compare
 static func sheet_now() -> Rect2:
 	return tab_sheet if Engine.get_process_frames() - tab_sheet_frame <= 2 else Rect2()
+static var sheet_plates: Array[Rect2] = []   # the same plate as it is drawn: wide on top, the ship's plan under it
 const SHEET_SIDE := 321.0   # the room for the words beside the plan
 const SHEET_CLEAR := 74.0   # its edge keeps this far from the middle of the picture: the aim ring and a clear gap
 static var tab_info_frame := -10
@@ -757,9 +758,10 @@ static func key_serifs(font: Font, text: String, fs: int) -> Array[Rect2]:
 
 
 ## A plate covers what is behind it whole: a bracket's corner that INCOMING
-## lies on is not drawn at all, no ends stick out of it (vision, 24 Dec).
+## or TAB's plate lies on is not drawn at all, no ends stick out of it (vision, 24 Dec).
 static func corner_covered(a: Vector2, b: Vector2) -> bool:
-	return incoming_now.has_area() and incoming_now.grow(4.0).intersects(Rect2(a, Vector2.ZERO).expand(b))
+	var leg := Rect2(a, Vector2.ZERO).expand(b)
+	return incoming_now.has_area() and incoming_now.grow(4.0).intersects(leg) or sheet_now().has_area() and sheet_plates.any(func(r: Rect2) -> bool: return r.grow(4.0).intersects(leg))
 
 
 ## The big danger plate (NOBODY FLIES, NO AIR ...) keeps its place and never covers a

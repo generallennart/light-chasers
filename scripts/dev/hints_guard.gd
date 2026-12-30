@@ -204,6 +204,8 @@ func _tab_plate() -> String:
 					out = "at %s TAB's plate is %s, the aim ring's middle at %.0f, the goal has %d lines, the Cores end at %s" % [size, sheet, half, goal, Clarity.core_line_rect.end]
 				elif out == "" and maxf(_ctl.own_panel.title_w, _ctl.own_panel.line2_w) > _ctl.own_panel._base.x - 14.0:
 					out = "at %s the ship's own words are %.0f and %.0f wide, its picture %.0f" % [size, _ctl.own_panel.title_w, _ctl.own_panel.line2_w, _ctl.own_panel._base.x]
+				elif out == "" and (not Clarity.corner_covered(sheet.position + Vector2(40.0, sheet.size.y + 2.0), sheet.position + Vector2(40.0, sheet.size.y + 9.0)) or Clarity.corner_covered(sheet.end + Vector2(30.0, 30.0), sheet.end + Vector2(40.0, 40.0))):
+					out = "at %s a bracket's corner may stand on TAB's plate %s, or none beside it" % [size, sheet]
 				elif out == "" and got[1] < got[0]:
 					out = "at %s one plate shows %d names in the left half, six showed %d" % [size, got[1], got[0]]
 				elif out == "" and got[0] < 3:
