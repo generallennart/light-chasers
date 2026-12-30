@@ -913,7 +913,7 @@ func _process(delta: float) -> void:
 ## The practice enemies of a drill are nobody's: once it is over the bots took
 ## them, and they shot at you while you read the last page (BOMBS, 30 Dec).
 func _send_enemies_home() -> void:
-	if course.is_empty() or course.get("whole", false):
+	if course.is_empty() or str(course.get("id", "")) == "first":
 		return
 	var mine: Dictionary = lesson.me() if lesson else {}
 	for s in arena.ships.values():

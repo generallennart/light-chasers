@@ -375,7 +375,7 @@ func _steps_all() -> Array:
 				await _pose_drone(them(), "drones_watch", "shoot", func(): return my_local(), 5.0),
 			"text": "Now it is real. Click to shoot it, **%d hits**, or break its bay. Don't run past it: it is faster than you." % ceili(float(BayDrones.HP.watch) / Defs.PISTOL_DAMAGE),
 			"check": func(): return _beaten != "",
-			"marker": func(): return _drone_world(them(), "drones_watch"), "label": "WATCH DRONE",
+			"marker": func(): return _drone_world(them(), "drones_watch"), "label": "",
 			"hint": "Two people beat it easily. A closed door stops its shots, and yours.",
 			"solve": func():
 				for k in 4:

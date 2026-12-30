@@ -253,6 +253,8 @@ func _watch_coming(delta: float) -> void:
 				_dodges += 1
 			else:
 				_throws = maxi(_throws, 1)
+	if tut.free_play or str(tut.step().get("id", "")) == "end":
+		_throws = 0   # the lesson is over: no INCOMING under its last words
 	if _throws > 0 and _coming() == 0:
 		_throw_t -= delta
 		if _throw_t <= 0.0:

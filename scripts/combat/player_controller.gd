@@ -4474,7 +4474,7 @@ func _walk_hud(ship: Node, target: int) -> String:
 				acts.append([ln.substr(0, c), ln.substr(c + 2)])
 			else:
 				acts.append(["", ln])
-		if friendly and ship.design.get("base", false) and arena.economy:
+		if ship.team == int(me.get("team", -1)) and ship.design.get("base", false) and arena.economy:
 			# Respawned at base (G: no free ship): the way back into the fight.
 			# With nothing wrong here it is what you want: the first row (vision, 28 Dec).
 			var ways: String = arena.economy.rejoin_hint(int(me.get("team", 0)))

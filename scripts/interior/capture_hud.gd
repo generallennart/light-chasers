@@ -121,7 +121,7 @@ func _draw() -> void:
 		var frac := 1.0 - left / maxf(need, 0.1)
 		var held: bool = arena.person_stun(p) > 0.0
 		if p == me_id:
-			_plate(Vector2(cx, top + row * (PLATE_H + 10.0)), "TAKING THE SHIP: %s" % s.display_name(),
+			_plate(Vector2(cx, top + row * (PLATE_H + 10.0)), ("TAKING: %s" if s.design.get("base", false) else "TAKING THE SHIP: %s") % s.display_name(),
 				"PAUSED: STUNNED. It goes on by itself, nothing is lost" if held else ("Stay at the %s. Another team coming aboard stops it" if Hulk.is_wreck(s) else "Stay at the %s. An owner coming back aboard stops it") % Clarity.brain_word(s), frac, left, Color("fffbe8"), false)
 			row += 1
 		elif s.team == my_team and int(arena.crew[p].team) != my_team:

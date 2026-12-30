@@ -168,7 +168,7 @@ static func when_built(t: String) -> String:
 ## A key is drawn in its own box: round brackets about it only tear the line
 ## ("( RIGHT CLICK )", the first of them left alone at a line's end).
 static func bare_keys(t: String) -> String:
-	return RegEx.create_from_string("\\(((?:\\{[^}]+\\})+)\\)").sub(t, "$1", true)
+	return RegEx.create_from_string("\\((\\{[^}]+\\}(?:[, ]*\\{[^}]+\\})*)\\)").sub(t, "$1", true)
 
 
 static var _units: RegEx
