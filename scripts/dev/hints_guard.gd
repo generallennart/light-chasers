@@ -4453,6 +4453,8 @@ func _ship_ready() -> String:
 		for _k in 300:   # the check before this one left a fight behind: until it is over the key is not offered
 			if Respawn.change(arena, me, arena.ships[id]).st != "walk":
 				break
+			if str(_ctl.plates.now.get("text", "")).begins_with("GLEANER"):
+				_ctl.plates.now.until = _ctl._plate_t + 60.0
 			await _wait(0.1)
 		for _k in 25:   # longer than a line without its ship may stand
 			await _wait(0.1)
