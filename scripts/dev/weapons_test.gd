@@ -58,6 +58,8 @@ func _ready() -> void:
 		await _point_check()
 	elif "--nose-table" in OS.get_cmdline_user_args():
 		await _nose_table()
+	elif "--still-table" in OS.get_cmdline_user_args():
+		await _still_table()
 	else:
 		await _run()
 	print("WEAPONS TEST %s" % ("PASS" if fails.is_empty() else "FAIL"))
@@ -1671,6 +1673,55 @@ func _holds_check() -> void:
 	op.alive = false
 	arena.ships.erase(id)
 	op.queue_free()
+
+
+## Dev, --still-table: the easiest shot there is. A person at the helm of a still ship
+## clicks once, nothing locked, the nose dead on the middle of a still target: how many of
+## the volley's bolts hit, at every distance the gun reaches. Real shots.
+func _still_table() -> void:
+	for pair: Array in [["Sparrow", "Sparrow"], ["Sparrow", "Ranger"], ["Dart", "Dart"], ["Ranger", "Ranger"], ["Ranger", "Sparrow"], ["Frame M", "Ranger"], ["Lancer", "Ranger"], ["Gleaner", "Ranger"], ["Vanguard", "Ranger"]]:
+		for free: bool in [true, false]:   # without a lock, with
+			var line := "STILL %s at %s, %s" % [pair[0], pair[1], "no lock" if free else "locked"]
+			for far: float in [75.0, 150.0, 250.0, 384.0, 440.0]:
+				var two := []
+				for k in 2:
+					two.append(arena._next_ship_id)
+					arena._next_ship_id += 1
+					arena._spawner.spawn({"id": two[k], "team": k, "design": pair[k], "design_data": DesignLib.get_design(pair[k]), "slot": 0, "pos": Vector3(0, 1500, -far * k), "yaw": 0.0 if k == 0 else 1.2})
+				var me = arena.ships[two[0]]
+				var foe = arena.ships[two[1]]
+				await _frames(3)
+				me.set_meta("dev_point", ["helm"])
+				me.target_id = 0 if free else foe.ship_id
+				me.target_module = -1
+				for a in foe.shield_arc_hp.size():
+					foe.shield_arc_hp[a] = 0.0
+					foe._arc_delay[a] = 99.0
+				var guns := range(me.types.size()).filter(func(i): return Gunnery.by_nose(me, i) and Defs.WEAPONS.get(Defs.MODULES[me.types[i]].get("weapon", ""), {}).has("speed") and me.types[i] != "hook" and Defs.WEAPONS[Defs.MODULES[me.types[i]].weapon].range >= far)
+				var bolts := 0
+				var hit := 0
+				for r in 12:
+					for i in foe.hp.size():
+						foe.hp[i] = foe.max_hp[i]
+					for g: int in guns:
+						var w: Dictionary = Defs.WEAPONS[Defs.MODULES[me.types[g]].weapon]
+						var gun: Vector3 = me.global_transform * me.cell_pos(g)
+						await _frames(1)
+						var to: Vector3 = (foe.global_position - me.global_position).normalized()
+						var way: Vector3 = me._assist(to, gun, w, Defs.HELM_AIM_ASSIST, arena, "", true, true)
+						var spread: float = float(w.get("spread", 0.0)) + me.helm_scatter()
+						for b in int(w.burst):
+							var d := (way + way.cross(Vector3.UP).normalized().rotated(way, randf() * TAU) * sqrt(randf()) * spread).normalized()
+							bolts += 1
+							hit += int(foe.raycast_module(gun, gun + d * (far + foe.radius * 2.0)) >= 0)
+				line += " | %d m %s" % [far, "%.1f of 8" % (8.0 * hit / bolts) if bolts > 0 else "out of reach"]
+				if far == 75.0:
+					line = line.replace(", ", " (%d cells, scatter %.3f, guns %s), " % [me.total_cells, me.pilot_scatter(), guns.map(func(g): return me.types[g])])
+				for s in [me, foe]:
+					s.alive = false
+					arena.ships.erase(s.ship_id)
+					s.queue_free()
+			print(line)
 
 
 ## Dev, --nose-table: a pilot points the nose at every part that can be seen, a
