@@ -3524,6 +3524,7 @@ func _walk(ship: Node, delta: float) -> void:
 	var cam_local := focus + view * Vector3(0, 0, float(cam.dist) * _zoom)
 	# No own shake here (v0.15): hits shake only through CameraShake.
 	inside.show_room(Interior.tile_of(_walk_pos), view * Vector3.BACK * Vector3(1, 0, 1))
+	CrewArt.seen_by(int(arena.crew.get(multiplayer.get_unique_id(), {}).get("team", -1)))
 	_walk_cam_at = [weakref(inside), cam_local, view * Vector3.FORWARD, Engine.get_physics_frames()]
 	_walk_camera_place()
 	_hud.text = _walk_hud(ship, target)
@@ -6218,6 +6219,8 @@ var held_keys := {}   # those held since then
 
 
 func _key_down(k: String) -> bool:
+	if k == "Z" and Clarity.docked_now and Keybinds.yard_on_slide():
+		return false   # at a dock that key only opens the yard
 	if k == "Z" or k == "X":
 		return Input.is_physical_key_pressed(KEY_Z if k == "Z" else KEY_X)
 	return Input.is_physical_key_pressed(Keybinds.key(k)) if k == "cruise" else Input.is_action_pressed(k)

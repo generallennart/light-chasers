@@ -583,7 +583,7 @@ func _run() -> void:
 			return ways.filter(func(k): return not Doorways.is_deck_hatch(k) and what in Doorways.cells_of(k).map(type))
 		_check(sides.call("reactor").size() >= 2 and sides.call("command").size() >= 2 and sides.call("command").all(func(k): return k.w == 0),
 			"the Outpost's reactor has two doors (%s), its command deck one on each side and none at the desks (%s)" % [sides.call("reactor"), sides.call("command")])
-	var climbs: Array = ShipInterior.ladder_audit(op) + ShipInterior.sink_audit(op)
+	var climbs: Array = ShipInterior.ladder_audit(op) + ShipInterior.machine_audit(op) + ShipInterior.sink_audit(op)
 	_check(climbs.is_empty(), "every ladder of the Outpost climbs both ways, every battery can be put in (%s)" % [climbs])
 	# Walked, not only drawn: a body goes from the bed to every station, step by step.
 	var stuck := []

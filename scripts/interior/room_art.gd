@@ -818,6 +818,7 @@ static func set_working(m: Dictionary, frac: float, online: bool, now: float) ->
 			# Damaged: screens show static and drop out now and then.
 			p = 0.05 if fmod(now * 3.1 + (n as Node).get_instance_id() * 0.013, 1.0) < 0.18 else 0.5
 		RoomModels.set_power(n, p)
+		RoomModels.set_state(n, frac)
 	for mat: StandardMaterial3D in m.lights:
 		var e: float = mat.get_meta("energy", 1.4)
 		var c: Color = mat.get_meta("col", Color.WHITE)
@@ -949,7 +950,7 @@ static func _room_mood(b: Dictionary, f: String) -> void:
 				b["glow"] = SCREEN_GUN
 				b["dress"] = "ammo"
 				b["paint2"] = Color(0.8, 0.3, 0.2)
-				b["hero_model"] = "breech"
+				b["hero_model"] = {"cannon": "gun_cannon_s", "laser": "gun_laser_s"}.get(f, "breech")
 
 
 ## The room's key light (+ a soft floor glow that also stands in for it on
@@ -1009,6 +1010,8 @@ static func _key_light(b: Dictionary, f: String, w: int, h: int) -> void:
 	light.name = "Key"
 	light.position = pos
 	light.light_color = col
+	if RoomLook.calm:   # the floor has a light of its own: people must not bleach in this one
+		energy *= 0.7
 	light.light_energy = energy
 	light.omni_range = rng
 	light.omni_attenuation = 1.4
@@ -1869,7 +1872,7 @@ static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: 
 				b["hero_pos"] = hp
 				# 2 x 2 m heroes (crates) shrink onto one spot.
 				var kh: float = 0.62 if b.hero_model in ["crates", "rocket_rack", "holo_table"] else 1.0
-				var paint_h: Color = b.acc if b.has("kit") else b.team
+				var paint_h: Color = b.acc if b.has("kit") or b.hero_model.begins_with("gun_") else b.team
 				_model(b, b.hero_model, paint_h, b.acc, hp, yaw2, kh).set_meta("solid", true)
 				var spin: String = "emitter_ring" if b.hero_model == "emitter" else (b.kit[4] if b.has("kit") else "")
 				if spin != "" and RoomModels.has(spin):
@@ -2084,12 +2087,14 @@ static func _hero_gun(b: Dictionary, span: Vector2, f: String) -> void:
 	# Rooms-allin roll-out: big guns get a modelled hero, barrel to the hull.
 	# Cannon = shells and a breech, laser family = lens and coolant (vision r3).
 	var big := "gun_cannon" if f in ["cannon", "pd"] else ("" if f in ["rocket", "firebomb", "breachbomb", "mining"] else "gun_laser")
-	if big != "" and RoomModels.has(big) and minf(span.x, span.y) >= 1.5:
+	if big != "" and RoomModels.has(big) and minf(span.x, span.y) >= 1.2:
 		# Vision r6: a bit smaller and pushed toward the hull it fires
 		# through, so the painted floor symbol shows beside it.
 		var k := clampf(minf(span.x, span.y) / 2.0, 0.75, 1.3) * 0.82
 		var wy := float(b.get("wall_yaw", 0.0))
 		var toward := Vector3(-sin(wy), 0, -cos(wy)) * minf(span.x, span.y) * 0.3
+		k = 1.0   # the landmarks are drawn at their true size
+		toward = Vector3.ZERO
 		var gun := _model(b, big, b.acc, b.acc, toward, wy, k)
 		gun.set_meta("solid", true)
 		if b.get("seated", false):
