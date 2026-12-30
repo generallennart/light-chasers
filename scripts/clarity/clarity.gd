@@ -715,6 +715,7 @@ static func under_hud_row(r: Rect2, skip: Rect2) -> bool:
 ## Written by gun_sight each frame; the weapon bar reads it so it never says
 ## "CLICK TO FIRE" over an OUT OF ARC cross.
 static var target_cut := 0           # the target no gun of my seat can be turned to (GunSight), 0 = none
+static var target_turn := false      # a gun of my seat can be turned to the target
 static var target_cut_frame := -10
 static var gun_bears := true
 static var gun_why := "arc"   # and if not, why: "arc", "blocked", "slow"

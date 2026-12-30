@@ -7,7 +7,7 @@ extends Control
 ##  - the edge of the gun's cone as a faint dashed ring: inside it the gun
 ##    can turn, outside it cannot,
 ##  - when the aim leaves the cone, the crosshair becomes an X with
-##    OUT OF ARC and an arrow back toward the cone; when our own hull is in
+##    NO ARC and an arrow back toward the cone; when our own hull is in
 ##    the way, BLOCKED (shape + word, never colour alone).
 
 const Bar := preload("res://scripts/clarity/volley_bar.gd")
@@ -150,16 +150,16 @@ func _draw() -> void:
 			var av := cam.unproject_position(from + face * reach) - p
 			if av.length() > 40.0:
 				aim_word = ("AIM RIGHT" if av.x > 0.0 else "AIM LEFT") if absf(av.x) >= absf(av.y) else ("AIM DOWN" if av.y > 0.0 else "AIM UP")
+		var still: bool = ship.design.get("base", false) or not flown(ship)   # a base turns for nobody, a ship only with a pilot
 		var turn := _turn_word(ship, g, dir).to_lower().replace("turn ", "turns ").replace("nose ", "noses ")
 		if why == "slow":
 			var by_hand: bool = guns.any(func(i: int) -> bool: return BattleStations.by_hand(ship, i))
 			_label(font, p, "SHIPS THIS SMALL: WITHIN %d m" % int(BattleStations.HAND_REACH) if by_hand else "TOO SLOW TO FOLLOW A SHIP THIS SMALL", BAD)
 			return
-		var still: bool = ship.design.get("base", false)   # a base turns for nobody
 		if why == "arc" and target_from != "":
 			# To the target there is one way, and only one thing sends you there (critic, 30 Dec:
 			# "aim elsewhere" beside the arrow TARGET). No arrow of the cone's beside it.
-			arc_said = target_words(target_from, target_off, "" if still else _turn_word(ship, g, (tgt.global_position - from).normalized()).to_lower())
+			arc_said = target_words(target_from, target_side, "" if still else _turn_word(ship, g, (tgt.global_position - from).normalized()).to_lower())
 			_label(font, p, arc_said, BAD)
 			return
 		_label(font, p, blocked_words("" if still else clears(ship, g, ControlLinks.dir_of(ship, g, eye, dir, reach))) if why == "blocked" \
@@ -179,7 +179,7 @@ func _draw() -> void:
 	else:
 		_cross(p, SIGHT)
 		if target_from == "ship" and target_off:   # no arrow leads to it: this is why
-			arc_said = target_words(target_from, target_off, "" if ship.design.get("base", false) else _turn_word(ship, g, (tgt.global_position - from).normalized()).to_lower())
+			arc_said = target_words(target_from, target_side, "" if ship.design.get("base", false) or not flown(ship) else _turn_word(ship, g, (tgt.global_position - from).normalized()).to_lower())
 			_label(font, p, arc_said, SIGHT)
 			return
 		# Counted once: with a target, or many guns, the bar's head word has it.
@@ -205,6 +205,7 @@ static func far_words(arena_: Node, ship: Node, guns: Array, t: Node) -> String:
 const SIDE_HELD := 0.5   # s before what is said of the target changes: at the edge it would blink
 var target_from := ""     # "gun": a gun of yours can turn to the target; "ship": only the ship can; "" = no target
 var target_off := false   # it is off the screen
+var target_side := ""     # where the arrow to it stands: "TO THE RIGHT", "TO THE LEFT", "ABOVE", "BELOW", "BEHIND YOU"; "" = in view
 var _side_next := ""
 var _side_since := 0.0
 
@@ -215,18 +216,38 @@ func _look_at_target(cam: Camera3D, ship: Node, guns: Array, from: Vector3, tgt:
 		var to: Vector3 = (tgt.global_position - from).normalized()
 		is_now = "gun" if guns.any(func(i: int) -> bool: return ship.hp[i] > 0.0 and Gunnery.in_arc(ship, i, to)) else "ship"
 		target_off = cam.is_position_behind(tgt.global_position) or not Rect2(Vector2.ZERO, size).grow(-24.0).has_point(cam.unproject_position(tgt.global_position))
+		target_side = _side_of(cam, tgt.global_position) if target_off else ""
 	if is_now != _side_next:
 		_side_next = is_now
 		_side_since = _seat_t
 	if target_from == "" or is_now == "" or _seat_t - _side_since >= SIDE_HELD or _seat_t < _side_since:
 		target_from = is_now
 	Clarity.target_cut = tgt.ship_id if target_from == "ship" else 0
+	Clarity.target_turn = target_from == "gun"
 	Clarity.target_cut_frame = Engine.get_process_frames()
 
 
-static func target_words(who: String, off: bool, turn: String) -> String:
+## The edge of the screen its arrow stands at (as markers.gd puts it there).
+func _side_of(cam: Camera3D, world: Vector3) -> String:
+	var v := cam.unproject_position(world) - size / 2.0
+	if cam.is_position_behind(world):
+		v = -v
+	if absf(v.x) * size.y >= absf(v.y) * size.x:
+		return "TO THE RIGHT" if v.x > 0.0 else "TO THE LEFT"
+	if cam.is_position_behind(world):
+		return "BEHIND YOU"
+	return "BELOW" if v.y > 0.0 else "ABOVE"
+
+
+## Somebody holds the stick: only then "the pilot must turn" is an order to anybody.
+func flown(ship: Node) -> bool:
+	return arena.seat_taken(ship.ship_id, "helm") or "helm" in arena.drone_seats(ship) and not ship.bot_out.has("helm")
+
+
+## A gun that only has to be swung round is not out of its arc (vision, 30 Dec).
+static func target_words(who: String, side: String, turn: String) -> String:
 	if who == "gun":
-		return "OUT OF ARC: follow the arrow to your target" if off else "OUT OF ARC: aim at your target"
+		return "AIM AT YOUR TARGET" if side == "" else "YOUR TARGET IS %s: follow the arrow" % side
 	return "NO GUN HERE REACHES YOUR TARGET" + ("" if turn == "" else ": the pilot must " + turn.replace("nose up", "bring the nose up").replace("nose down", "bring the nose down"))
 
 
@@ -300,8 +321,8 @@ func _turn_word(ship: Node, g: int, dir: Vector3) -> String:
 ## no way to name (the cone lies behind you) still a whole sentence (vision, 29 Dec).
 static func arc_words(aim: String, turn: String) -> String:
 	if aim == "":
-		return "OUT OF ARC · aim elsewhere" + ("" if turn == "" else ", or the pilot " + turn)
-	return "OUT OF ARC: " + aim + ("" if turn == "" else "   or the pilot " + turn)
+		return "NO ARC · aim elsewhere" + ("" if turn == "" else ", or the pilot " + turn)
+	return "NO ARC: " + aim + ("" if turn == "" else "   or the pilot " + turn)
 
 
 ## The hull is in the way: one sentence, and only advice that helps (vision, 29 Dec).

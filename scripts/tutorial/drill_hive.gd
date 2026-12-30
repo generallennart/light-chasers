@@ -379,7 +379,7 @@ func _steps_all() -> Array:
 			"text": "Your drones are gone and an enemy Hive sends one at **you**. You sit at the turret: aim at the ring beside it and fire ({CLICK}).",
 			"check": func(): return _downed and not _posing,
 			"marker": func(): return _out(ship_of("foe"), "drones_fight"), "label": "ENEMY DRONE",
-			"hint": "It circles you. OUT OF ARC: wait, it comes round again. Point defence would do it alone.",
+			"hint": "It circles you. NO ARC: wait, it comes round again. Point defence would do it alone.",
 			"solve": func():
 				await until(func(): return _their_drone >= 0, 10.0)
 				await until(func(): return _downed or _out(ship_of("foe"), "drones_fight") != null and _turret().distance_to(_out(ship_of("foe"), "drones_fight")) < 160.0, 30.0)

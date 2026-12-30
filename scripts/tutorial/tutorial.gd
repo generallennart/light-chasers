@@ -249,7 +249,7 @@ const COURSES := [
 		"length": "2 min",
 		"sheet": {"sub": "manning a gun station: everything the gunner does",
 			"cards": [
-				["AIM", "Move the {MOUSE}: the gun turns with it. The dashed edge is as far as it turns; past it the sight says OUT OF ARC and which way the pilot should turn.", "aim"],
+				["AIM", "Move the {MOUSE}: the gun turns with it. The dashed edge is as far as it turns; past it the sight says NO ARC and which way the pilot should turn.", "aim"],
 				["FIRE", "{CLICK}, or hold it to fire each volley as soon as it's charged. The bar shows the charge.", "fire"],
 				["LEAD", "{T} locks the nearest enemy and marks where to aim: shells take time to fly.", "lock"],
 				["ZOOM", "Hold {RIGHT CLICK} to zoom in on far targets.", "zoom"],

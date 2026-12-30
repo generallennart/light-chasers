@@ -11874,63 +11874,96 @@ func _one_way_to_aim() -> String:
 	arena._put_in_seat(1, _me.ship_id, "gun1")
 	arena._sync_crew.rpc(arena.crew)
 	var gun: int = ControlLinks.guns_at(_me, "gun1")[0]
-	var face: Vector3 = Gunnery.gun_dir(_me, gun)
 	var from: Vector3 = _me.global_position + Vector3(0, 4000, 0)
 	var foe: Node = await _foe("Ranger", from + Vector3(0, 0, -400))
 	foe.set_meta("tutorial_safe", true)
-	var st := {"to": Vector3.FORWARD, "yaw": 0.0}
+	var st := {"to": Vector3.FORWARD, "yaw": 0.0, "fires": false}
 	_hold = func() -> void:
 		_me.velocity = Vector3.ZERO
 		_me.ang_velocity = Vector3.ZERO
 		_me.global_position = from
 		_me.global_basis = Basis.IDENTITY
 		_me.target_id = foe.ship_id
+		_me.hp = _me.max_hp.duplicate()
 		foe.velocity = Vector3.ZERO
 		foe.global_position = from + (st.to as Vector3) * 400.0
 		_ctl._aim_yaw = st.yaw
 		_ctl._aim_pitch = 0.0
 		_ctl._gun_turn_t = -1.0
+		if st.fires:   # as its shots would tell
+			_ctl._fx.firing[foe.ship_id] = [Defs.game_time(), 20.0]
 	var out := ""
 	var seen := {}
-	print("[arc] the gun looks %s, its arc %.0f" % [face, Gunnery.arc_deg(_me.types[gun])])
-	for t in 8:
-		st.to = Vector3.FORWARD.rotated(Vector3.UP, TAU * t / 8.0)
-		var can: bool = Gunnery.in_arc(_me, gun, st.to)
-		for k in 8:
-			st.yaw = TAU * k / 8.0
-			await _wait(1.6 if k == 0 else 0.4)   # (what is said of a target holds for half a second)
-			var line: String = _ctl.gun_sight.arc_said
-			var off: bool = _ctl.gun_sight.target_off
-			var arrow: bool = _ctl._markers.edge_said.any(func(w: String) -> bool: return w.begins_with("TARGET"))
-			var kind := "%s, %s, %s" % ["gun reaches it" if can else "only the ship", "off" if off else "on screen", line]
-			if not seen.has(kind):
-				seen[kind] = arrow
-				await _snap("one_way_%d" % seen.size(), true)
-			if out == "" and ("elsewhere" in line or not can and off and (arrow or not "NO GUN HERE" in line) or can and "NO GUN HERE" in line or can and off and not arrow):
-				out = "target %d/8, sight %d/8 (%s): '%s', arrow TARGET %s" % [t, k, kind, line, arrow]
+	var bar: Control = _ctl._volley_bar
+	for piloted: bool in [false, true]:
+		_me.set_meta("dev_people", ["helm"] if piloted else [])
+		for t in 8:
+			st.to = Vector3.FORWARD.rotated(Vector3.UP, TAU * t / 8.0)
+			var can: bool = Gunnery.in_arc(_me, gun, st.to)
+			for k in 8:
+				st.yaw = TAU * k / 8.0
+				await _wait(1.6 if k == 0 else 0.4)   # (what is said of a target holds for half a second)
+				var line: String = _ctl.gun_sight.arc_said
+				var off: bool = _ctl.gun_sight.target_off
+				var arrow: bool = _ctl._markers.edge_said.any(func(w: String) -> bool: return w.begins_with("TARGET"))
+				var kind := "%s, %s, %s, '%s', '%s'" % ["gun reaches it" if can else "only the ship", "pilot" if piloted else "nobody flies", "off" if off else "on screen", line, bar.head_now]
+				if not seen.has(kind):
+					seen[kind] = arrow
+					await _snap("one_way_%d" % seen.size(), true)
+				var ok := true
+				if can:
+					ok = not "NO" in line and (not off or arrow) and not "NO ARC" in bar.head_now and (not off or bar.caps_now.is_empty())
+					if line != "" and off:
+						var far := wrapf(-TAU * t / 8.0 - _yaw_now(), -PI, PI)
+						var side := "RIGHT" if far > 0.0 else "LEFT"
+						ok = ok and absf(far) > PI - 0.2 and "BEHIND YOU" in line or ok and line == "YOUR TARGET IS TO THE %s: follow the arrow" % side
+				else:
+					ok = line == "NO GUN HERE REACHES YOUR TARGET" if not piloted else line.begins_with("NO GUN HERE REACHES YOUR TARGET: the pilot must turn ")
+					ok = (ok or line == "" and not off) and not (off and arrow) and not "AIM" in bar.head_now
+				if out == "" and not ok:
+					out = "target %d/8, sight %d/8 (%s): arrow TARGET %s, tiles %s" % [t, k, kind, arrow, bar.caps_now]
 	for k: String in seen:
 		print("[arc] %s, arrow %s" % [k, seen[k]])
+	# No gun gets there, and it is the one that fires at me: its mark stays.
+	st.to = Vector3.BACK
+	st.yaw = 0.0
+	st.fires = true
+	_me.set_meta("dev_people", ["helm"])
+	await _wait(2.0)
+	var edge: Array = _ctl._markers.edge_said.duplicate()
+	print("[arc] it fires at me: '%s', at the edge %s" % [_ctl.gun_sight.arc_said, edge])
+	await _snap("one_way_fires", true)
+	if out == "" and (not edge.any(func(w: String) -> bool: return w.begins_with("FIRING AT YOU")) or not "NO GUN HERE" in _ctl.gun_sight.arc_said):
+		out = "it fires at me and no gun gets there: '%s', at the edge %s" % [_ctl.gun_sight.arc_said, edge]
 	_hold = Callable()
+	_me.remove_meta("dev_people")
 	arena.ships.erase(foe.ship_id)
 	foe.queue_free()
 	arena._put_in_seat(1, was, "helm")
 	arena._sync_crew.rpc(arena.crew)
 	_me = arena.ships.get(was)
 	await _wait(0.5)
-	return out if out != "" or seen.size() >= 3 else "only %s seen" % [seen]
+	return out if out != "" or seen.size() >= 4 else "only %s seen" % [seen]
+
+
+## Which way the camera looks, turned left from the ship's nose.
+func _yaw_now() -> float:
+	var f: Vector3 = -get_viewport().get_camera_3d().global_basis.z
+	return -atan2(-f.x, -f.z)
 
 
 ## OUT OF ARC is a whole sentence whichever way the gun is aimed: "or the pilot
 ## turns right" stood there with nothing before it (vision, 29 Dec).
 func _arc_words() -> String:
 	var was: int = await _board("Vanguard")
+	_me.set_meta("dev_people", ["helm"])   # without a pilot no line names one
 	var from: Vector3 = _me.global_position + Vector3(0, 1500, 0)
 	_hold = func() -> void:
 		_me.velocity = Vector3.ZERO
 		_me.global_position = from
 		_me.global_basis = Basis.IDENTITY
-	var aims := RegEx.create_from_string("^OUT OF ARC: AIM (LEFT|RIGHT|UP|DOWN)   or the pilot (turns|noses) (left|right|up|down)$")
-	var none := RegEx.create_from_string("^OUT OF ARC · aim elsewhere, or the pilot (turns|noses) (left|right|up|down)$")
+	var aims := RegEx.create_from_string("^NO ARC: AIM (LEFT|RIGHT|UP|DOWN)   or the pilot (turns|noses) (left|right|up|down)$")
+	var none := RegEx.create_from_string("^NO ARC · aim elsewhere, or the pilot (turns|noses) (left|right|up|down)$")
 	var seen := {}
 	var out := ""
 	for k in 72:
@@ -11958,9 +11991,10 @@ func _arc_words() -> String:
 	if out == "" and not seen.has("elsewhere"):   # (wide guns, all of a Vanguard's: what they reach is behind you then)
 		out = "only these lines came: %s" % [seen]
 	var narrow: String = _ctl.gun_sight.arc_words("AIM RIGHT", "turns left")
-	if out == "" and (not aims.search(narrow) or _ctl.gun_sight.arc_words("", "") != "OUT OF ARC · aim elsewhere"):
+	if out == "" and (not aims.search(narrow) or _ctl.gun_sight.arc_words("", "") != "NO ARC · aim elsewhere"):
 		out = "a narrow gun says '%s', a base's '%s'" % [narrow, _ctl.gun_sight.arc_words("", "")]
 	_hold = Callable()
+	_me.remove_meta("dev_people")
 	arena._put_in_seat(1, was, "helm")
 	arena._sync_crew.rpc(arena.crew)
 	_me = arena.ships.get(was)

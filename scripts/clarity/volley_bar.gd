@@ -290,6 +290,13 @@ func _off_aim(ship: Node, seat: String, t: Node) -> bool:
 	return rad_to_deg(controller._aim_dir(ship).angle_to(to)) > OFF_AIM + rad_to_deg(atan2(t.radius, maxf(to.length(), 1.0)))
 
 
+## No gun of the seat bears where it points: one word for one state, as on the tiles.
+func arc_head() -> String:
+	if Clarity.gun_why != "arc" or Engine.get_process_frames() - Clarity.target_cut_frame > 2:
+		return "READY - " + why_word(Clarity.gun_why)
+	return "GUNS READY - AIM AT THE TARGET" if Clarity.target_turn else "NO ARC TO THE TARGET" if Clarity.target_cut != 0 else "READY - NO ARC"
+
+
 func _seat_passes(ship: Node, st: String, t: Node) -> bool:
 	if t == null or not t.alive:
 		return false
@@ -590,6 +597,11 @@ func _draw() -> void:
 	if no_side:
 		for g in guns:
 			why[g] = "arc"
+	# A gun that only has to be swung round to the target is not without an arc (vision, 30 Dec).
+	if off_aim and not no_side and t.system == ship.system:
+		for g: int in why.keys():
+			if why[g] == "arc" and Gunnery.in_arc(ship, g, (t.global_position - ship.global_transform * ship.cell_pos(g)).normalized()):
+				why.erase(g)
 	# A probe of yours sits on an enemy: the launcher's click now switches that
 	# part off instead of throwing another one.
 	var probe := ShipSystems.probe_out(ship, arena)
@@ -795,7 +807,7 @@ func _draw() -> void:
 	var t_now = arena.ships.get(ship.target_id)
 	var ahead: bool = ready and not quiet and seat == "helm" and (t_now == null or not t_now.alive)
 	click_hits = ready and not quiet and not no_arc and not off_aim and (ahead or shoots.any(func(gi: int) -> bool: return not why.has(gi) and not short.has(gi)))
-	var head: String = ("GUNS READY" if quiet else ("READY - " + {"arc": "OUT OF ARC"}.get(Clarity.gun_why, why_word(Clarity.gun_why)) if no_arc else ("GUNS READY - CLICK FIRES AHEAD" if ahead else "VOLLEY READY - CLICK TO FIRE"))) if ready else ("CHARGING  %d %%" % mini(99, roundi(full * 100.0)) if not guns.is_empty() else "NO GUNS AT THIS SEAT")
+	var head: String = ("GUNS READY" if quiet else (arc_head() if no_arc else ("GUNS READY - CLICK FIRES AHEAD" if ahead else "VOLLEY READY - CLICK TO FIRE"))) if ready else ("CHARGING  %d %%" % mini(99, roundi(full * 100.0)) if not guns.is_empty() else "NO GUNS AT THIS SEAT")
 	var no_cp: bool = guns.all(func(gi): return ship.hp[gi] <= 0.0 or not ship.is_online(gi))
 	if linked and (no_cp or not ship.control_guns):
 		head = "%s OFF: %s" % ["GUNS" if ship.control_guns else "CONTROL ROOM", HelmLines.short_of(ship, _first_off(ship, guns))]   # the ship bar's words; the line below has the cure
