@@ -60,6 +60,7 @@ const PLANS := {
 	"medbay": ["x.xx.x", ".s....", "..xx..", "..xx..", "......", "x....x"],   # the respawn bed in the middle: in sight whichever way you look (QA round 51); the healing bed on a wall
 	"medbay_s": ["x.x", "s..", "x..", "x..", "...", "x.x"],   # 1x2: the one bed is the respawn bed
 	"pod": ["x..", ".s.", "x.x", "x.x", "...", "..x"],   # the pod on one side of the middle, its battery post on the other (PodStand)
+	"tractor": ["x.......x", ".s..s..s.", ".........", ".........", ".........", "..xx.....", "..xx.....", ".........", "x.......x"],
 	"deep_scanner": ["x.......x", ".s..s..s.", ".........", ".........", ".........", ".....xx..", ".....xx..", ".........", "x.......x"],
 	"o2": ["x..", ".s.", "..."],
 	"gun_desk": ["x.x", "...", ".x."],   # one stands at its desk, whose back is to the wall; no seat (vision, 29 Dec)

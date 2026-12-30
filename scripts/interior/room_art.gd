@@ -1839,8 +1839,8 @@ static func plan_machine(type: String, plan: Dictionary, w: int, h: int, metal: 
 				b["chart_r"] = b2.chart_r
 			continue
 		for c: Vector2i in cl3:
-			if used.has(c):
-				continue
+			if used.has(c) or (cl3.size() == 1 and ladders.has(c)):
+				continue   # nothing stands on a hatch or in front of a ladder
 			if power and rack_spot.x < 0:
 				rack_spot = c
 				continue

@@ -1921,11 +1921,12 @@ static func ladder_spot_of(s: Node, lower: Vector3i) -> Array:
 
 static func _ladder_corner(s: Node, lower: Vector3i, q: Vector2i) -> Array:
 	var near := TILE / 2.0 - 0.14
+	var aside := TILE * 0.5 - 0.46   # the hatch's frame is 0.88 m wide: further out it came through the wall
 	if not walkable(s, lower + Vector3i(q.x, 0, 0)):
-		return [Vector3(near * q.x, 0, TILE * 0.32 * q.y), false, q.x]
+		return [Vector3(near * q.x, 0, aside * q.y), false, q.x]
 	if not walkable(s, lower + Vector3i(0, 0, q.y)):
-		return [Vector3(TILE * 0.32 * q.x, 0, near * q.y), true, q.y]
-	return [Vector3(TILE * 0.32 * q.x, 0, TILE * 0.32 * q.y), true, q.y]
+		return [Vector3(aside * q.x, 0, near * q.y), true, q.y]
+	return [Vector3(aside * q.x, 0, TILE * 0.32 * q.y), true, q.y]
 
 
 ## Does a big machine (2 x 2 spots and more, FloorPlan) of the room on tile t
