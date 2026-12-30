@@ -446,6 +446,24 @@ func _order_head(line: String, low := 0.0) -> void:
 			x += tw
 
 
+## Where the pilot's gun tiles stood: every gun is shot away (vision, 30 Dec). Amber with
+## the sign only as an order, what to do about it; the bare fact is white.
+func _lost_plate(words: String, order: bool) -> void:
+	var fs := 17
+	var sign_w := 30.0 if order else 0.0
+	while fs > 12 and _font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + sign_w + 24.0 > W + 60.0:
+		fs -= 1
+	var w := _font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + sign_w + 24.0
+	var r := Rect2((W - w) * 0.5, 2.0, w, 32.0)
+	head_rect = r
+	draw_rect(r, Color(0.33, 0.19, 0.02, 0.95) if order else Color(0.02, 0.03, 0.06, 0.82))
+	if order:
+		draw_rect(r, DangerSign.AMBER, false, 2.5)
+		DangerSign.triangle(self, r.position + Vector2(22.0, 16.0), 10.0)
+	draw_string(_font, Vector2(r.position.x + 12.0 + sign_w, r.get_center().y + fs * 0.36), words, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE)
+	Clarity.add_block(Rect2(global_position + r.position, r.size))
+
+
 ## An empty battery at the right end of a tile: its outline, a pole, a slash.
 func _empty_sign(r: Rect2) -> float:
 	var b := Rect2(r.end.x - 38.0, r.get_center().y - 7.0, 26.0, 14.0)
@@ -519,6 +537,13 @@ func _draw() -> void:
 	if guns.is_empty() and dazed > 0.0:
 		_stunned_plate(dazed)
 		return
+	if guns.is_empty() and seat == "helm" and not controller.digs_now(ship, seat):
+		var lost := GunsLost.pilot(arena, ship)
+		if not lost.is_empty():
+			shows = true
+			head_now = lost[0]
+			_lost_plate(lost[0], lost[1])
+			return
 	if guns.is_empty() and seat == "helm" and HelmLines.dry(ship) != "":
 		shows = true
 		head_now = HelmLines.dry(ship)

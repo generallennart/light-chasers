@@ -2372,6 +2372,7 @@ func _title_sign(s: Node) -> float:
 	return TeamSign.ROOM if s.team != mine.team and s.alive and not TeamSign.points(s.team).is_empty() else 0.0
 
 
+var gunless_said := ""      # guard: the window says that this ship cannot shoot
 var match_said := ""        # guard: the same line, with TAB an enemy frigate's too
 var base_said := ""         # guard: what the window says a base takes
 var base_rect := Rect2()    # ... and where the window's lowest line stands
@@ -2445,6 +2446,7 @@ func _simple_card(font: Font) -> void:
 	var off := OffMarks.status(s)
 	shield_said = ""
 	open_said = ""
+	gunless_said = ""
 	_off_lines = 1
 	if s.cloak == Cloak.FADING and s.team != mine.team:
 		_window_words(font, hr, CloakWords.window(s))
@@ -2468,6 +2470,9 @@ func _simple_card(font: Font) -> void:
 			_label(font, hr.position + Vector2(12, 54 + 19 * ln), lt, Color.WHITE, 15)
 			ln += 1
 		_off_lines = ln
+	elif s.team != mine.team and GunsLost.target(s) != "":
+		gunless_said = GunsLost.target(s)
+		_window_words(font, hr, gunless_said)
 	elif shield_words.of(mine, s) != "":
 		shield_said = shield_words.said
 		_window_words(font, hr, shield_said)

@@ -95,7 +95,7 @@ func _run() -> void:
 			only = a.trim_prefix("--hints-only=")
 		if a.begins_with("--hints-not="):   # all but those
 			leave = a.trim_prefix("--hints-not=").split(",")
-	for part: Callable in [_goal, _tips_wait, _news_soft, _drive_ring, _goal_fight, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _base_sees, _dead_base, _no_command, _roof_small, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _near_far, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _no_cockpit, _seat_pays, _every_page, _hit_marks, _blocked, _line_gap, _tractor_jump, _even_duel, _empty_seats, _news_bright, _gate_named, _names_wait, _fog_lifts, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _end_orders, _deep_scan, _seat_gone, _dead_waits, _shot_off, _fires_at_us, _fires_at_helm, _who_holds, _gas_flash, _unheard, _star_wakes, _let_go, _deck_falls, _yard_lifts, _shell_back, _not_yours, _core_and_seat, _door_drone, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dock_words, _mast, _own_marks, _friend_before, _mate_lost, _called_away, _told_grey, _arc_words, _news_still, _dense_tile, _deck_names, _deck_way, _finds, _vault_shuts, _greets, _jump_words, _dies]:
+	for part: Callable in [_goal, _tips_wait, _news_soft, _drive_ring, _goal_fight, _by_myself, _sky, _alone, _own_place, _docked, _foot_tab, _shift_alone, _boards, _help_esc, _core_quiet, _calm_dock, _at_gate, _outpost, _base_sees, _dead_base, _no_command, _roof_small, _alarms, _store, _core_words, _region, _pilot_ore, _one_fight, _hurt_word, _rock, _hook_words, _held, _cloaked, _nobody, _side_on, _ring, _ring_free, _one_word, _calm_seat, _cut_words, _long_ship, _short_ship, _long_slow, _long_hit, _bright_key, _note_gap, _one_order, _room_gone, _bar_still, _too_far, _hook_tile, _ram_view, _guns_off, _key_row, _foe_in_sight, _near_far, _second, _loose, _rock_word, _ore_names, _ship_ready, _change_page, _no_cockpit, _seat_pays, _every_page, _hit_marks, _blocked, _line_gap, _tractor_jump, _even_duel, _empty_seats, _news_bright, _gate_named, _names_wait, _fog_lifts, _gun_window, _deep, _shield_holds, _marked, _one_page, _gun_tab, _news_names, _lone, _lone_own, _empty_helm, _crewmate, _nest, _marks, _far, _bare_ship, _sawn, _reeled, _disc_clear, _saw_seats, _saw_pilot, _saw_keys, _calm, _calm_tile, _heading, _sits_quiet, _warhead, _titles, _grinds, _plates, _seeds, _star_line, _dry, _calm_base, _lone_raid, _closes, _suit_out, _loss_told, _end_orders, _deep_scan, _seat_gone, _dead_waits, _shot_off, _guns_lost, _fires_at_us, _fires_at_helm, _who_holds, _gas_flash, _unheard, _star_wakes, _let_go, _deck_falls, _yard_lifts, _shell_back, _not_yours, _core_and_seat, _door_drone, _one_gate, _signs_at_gun, _way_ahead, _room_view, _arrives, _jumped, _dock_words, _mast, _own_marks, _friend_before, _mate_lost, _called_away, _told_grey, _arc_words, _news_still, _dense_tile, _deck_names, _deck_way, _finds, _vault_shuts, _greets, _jump_words, _dies]:
 		if bad == "" and (only == "" or String(part.get_method()) in only.split(",")) and not String(part.get_method()) in leave:
 			bad = await part.call()
 	print("HINTS GUARD %s" % ("PASS" if bad == "" else "FAIL: " + bad))
@@ -9796,6 +9796,71 @@ func _seat_gone() -> String:
 		out = "a gun station that is shot away still offers a seat"
 	_hold = Callable()
 	arena.crew.erase(950)
+	await _leave(was)
+	return out
+
+
+## The pilot has no gun left, nor has the other: both are said where each looks (vision, 30 Dec).
+func _guns_lost() -> String:
+	var was: int = await _board("Dart")
+	var out := ""
+	var start: Vector3 = _me.global_position
+	var bar: Control = _ctl._volley_bar
+	var foe: Node = arena.ships[arena.spawn_ship_at(1 - int(_me.team), "Dart", DesignLib.get_design("Dart"), start + Vector3(0, 0, -300), 0.0, int(_me.system))]
+	foe.set_meta("bots_gone", true)
+	arena.last_hurt[_me.ship_id] = Defs.game_time()
+	_hold = func() -> void:
+		_me.global_position = start + Vector3(0, 0, 900)
+		_me.global_basis = Basis.IDENTITY
+		_me.velocity = Vector3.ZERO
+		foe.global_position = _me.global_position + Vector3(0, 0, -300)
+		foe.velocity = Vector3.ZERO
+		foe.inputs = {}
+		_me.target_id = foe.ship_id
+		ShipSystems.mark_foe_hit(_me, 1 - int(_me.team))
+	var strip := func(s: Node, gone: bool) -> void:
+		s.lost.resize(s.types.size())
+		for i in s.types.size():
+			if Defs.MODULES[s.types[i]].has("weapon"):
+				s.hp[i] = 0.0
+				s.ghost[i] = 1 if gone else 0
+				s.lost[i] = 1 if gone else 0
+	await _wait(1.5)
+	var says := func() -> String: return bar.head_now if bar.visible and bar.shows else ""
+	if "LOST" in says.call() or _ctl._split.gunless_said != "":
+		out = "whole guns, and it says '%s' and '%s'" % [says.call(), _ctl._split.gunless_said]
+	strip.call(_me, false)
+	await _wait(0.6)
+	await _snap("guns_broken")
+	if out == "" and "LOST" in says.call():
+		out = "guns that can be mended by hand, and it says '%s'" % says.call()
+	strip.call(_me, true)
+	strip.call(foe, true)
+	await _wait(0.6)
+	await _snap("guns_lost")
+	print("[hints] no gun left: '%s', of the other '%s'" % [says.call(), _ctl._split.gunless_said])
+	if out == "" and says.call() != "YOUR GUNS ARE LOST · fly home, the dock rebuilds them":
+		out = "every gun shot away, and it says '%s'" % says.call()
+	if out == "" and _ctl._split.gunless_said != "ITS GUNS ARE LOST: it cannot shoot":
+		out = "the other has no gun left, and the target window says '%s'" % _ctl._split.gunless_said
+	if out == "" and Clarity.travel_row_rect.has_area() and Clarity.travel_row_rect.intersects(Rect2(bar.global_position + bar.head_rect.position, bar.head_rect.size)):
+		out = "the line %s lies on the keys %s" % [bar.head_rect, Clarity.travel_row_rect]
+	# No dock of theirs stands any more: only the fact.
+	var docks := []
+	for b: Node in arena.economy.team_bases(int(_me.team)):
+		for i in b.types.size():
+			if b.types[i] == "dock":
+				docks.append([b, i, b.hp[i]])
+				b.hp[i] = 0.0
+	await _wait(0.6)
+	await _snap("guns_lost_no_dock")
+	if out == "" and says.call() != "YOUR GUNS ARE LOST":
+		out = "no dock is left, and it says '%s'" % says.call()
+	for d: Array in docks:
+		d[0].hp[d[1]] = d[2]
+	arena.ships.erase(foe.ship_id)
+	await _wait(0.3)
+	foe.queue_free()
 	await _leave(was)
 	return out
 
