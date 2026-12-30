@@ -240,6 +240,8 @@ const START_BANK := 1750
 ## the cheapest ship that fights with a full jump tank and a little more (vision, 30 Dec).
 const START_MINER := "Gleaner"
 const START_MINER_PRICE := 500
+## What every ship a player can start in is worth, with what comes to the store for it.
+const START_LEVEL := 641.0
 ## Share of the base's storage the starting bank may fill. Rough homes get up to
 ## twice the bank, more than an Outpost holds; the rest follows as room frees up.
 const BANK_FILL := 0.75

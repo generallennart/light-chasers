@@ -1833,6 +1833,12 @@ var next_seen := {}   # team -> when that was
 var income_lost := {}   # team -> the material whose income finds no room right now, "" = both: gone, not owed
 var bank_owed := {}   # team -> value of the starting bank that did not fit yet
 
+## Host: whoever starts in a ship cheaper than the others has the difference in the
+## team's store (pick on the loading cover, vision 30 Dec). Paid like the start money.
+func start_even(team: int, ship_name: String) -> void:
+	bank_owed[team] = bank_owed.get(team, 0.0) + maxf(0.0, EconDefs.START_LEVEL - EconDefs.design_value(DesignLib.get_design(ship_name)))
+
+
 ## The starting bank sits in the Outpost's cargo bays.
 func _fill_bank(b: Node) -> void:
 	var bank := start_bank() + float(EconDefs.knob("econ_bank", EconDefs.START_BANK)) * home_boost(b.team)

@@ -95,8 +95,7 @@ func _client() -> void:
 	if not await _until(func(): return view.crates.is_empty(), 40.0):
 		_done(false, "the hold is empty and the crates go on")
 		return
-	await _wait(5.0)
-	if run != null and landed == 0:
+	if run != null and not await _until(func(): return landed > 0, 30.0):
 		_done(false, "crates run and none lands")
 		return
 	var n: int = view.crates_seen
