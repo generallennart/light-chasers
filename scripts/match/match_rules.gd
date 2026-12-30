@@ -32,7 +32,9 @@ const DELIVER_RANGE := 300.0
 const CORE_COUNTDOWN := 300.0
 const REVEAL_EVERY := 60.0
 const REVEAL_FOR := 10.0
-const STARTERS := ["Dart", "Mosquito", "Needle", "Mallet"]
+## Nobody chose these: every one has armour before its cockpit (vision, 30 Dec). Rather a
+## second Wayfarer than a ship of glass.
+const STARTERS := ["Wayfarer", "Wayfarer", "Wayfarer", "Mallet"]
 const SPARE_SHARE := 0.51         # spare ships at base per starting player (G)
 const CORE_ESCAPE_BOOST := 0.15   # owner carrier fleeing enemies: +15% speed
 const CARRIER_CRUISE := 0.5   # part of its cruise speed a ship keeps with a Core aboard (vision 24 Dec, provisional)

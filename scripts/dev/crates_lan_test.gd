@@ -51,16 +51,18 @@ func _host() -> void:
 		return
 	var there: Vector3 = miner.global_position
 	econ.clear_materials(home)
-	await _wait(8.0)
+	await _wait(15.0)
 	econ.set_materials(miner, {})
-	print("CRATES host: load ", econ.store().put(miner, Items.ore("ferrite"), 60.0))
+	print("CRATES host: load ", econ.store().put(miner, Items.ore("ferrite"), 120.0))
 	await _until(func(): return miner.get_meta("dock_brought", {}).is_empty() and miner.has_meta("dock_crates"), 40.0)
-	await _wait(6.0)
+	await _wait(12.0)
+	print("CRATES host: away at %.1f" % econ.time)
 	miner.global_position = there + Vector3(0, 3000, 0)
 	await _wait(2.0)
-	for k in 20:
-		econ.store().put(home, "ferrite", 1e6)   # no room for anything
-	econ.store().put(miner, Items.ore("ferrite"), 60.0)
+	for k in 20:   # no room for anything
+		econ.store().put(home, Items.ore("ferrite"), 1e6)
+		econ.store().put(home, "ferrite", 1e6)
+	econ.store().put(miner, Items.ore("ferrite"), 120.0)
 	miner.global_position = there
 	print("CRATES host: the store is full")
 	await _wait(60.0)
@@ -83,6 +85,8 @@ func _client() -> void:
 	var id: int = view.crates.keys()[0]
 	var run = view.crates[id]
 	var mine: int = int(arena.crew[me].ship)
+	var v: Dictionary = PhenomenaArt.main_view(run) if run != null else {}
+	print("CRATES eye ", v.get("cam").global_position.distance_to(run.base.global_position) if v.get("cam") else -1.0, " my ship ", arena.ships[int(arena.crew[me].ship)].global_position.distance_to(run.base.global_position) if arena.ships.has(int(arena.crew[me].ship)) else -1.0, " seat ", arena.crew[me].seat, " under way ", run._under_way.size())
 	if run != null:
 		run.landed.connect(func(_at: Vector3) -> void: landed += 1)
 	if id == mine:
@@ -96,5 +100,5 @@ func _client() -> void:
 		_done(false, "crates run and none lands")
 		return
 	var n: int = view.crates_seen
-	await _wait(14.0)
+	await _wait(18.0)
 	_done(view.crates_seen == n and n == 1, "%d run of a friend's ship, %d crates landed, runs with a full store: %d" % [n, landed, view.crates_seen - n])

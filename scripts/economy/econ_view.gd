@@ -261,6 +261,8 @@ func _run_crates(now: Dictionary) -> void:
 		var b: Node = arena().ships.get(now[id][0])
 		if s != null and b != null:
 			crates_seen += 1
+			if "--crates-test=client" in OS.get_cmdline_user_args():
+				print("CRATES run of %s (%d) t %.1f %s" % [s.design.name, id, snap.t, now[id]])
 			crates[id] = null if _headless else CrateRun.start(s, b, now[id][1])
 
 

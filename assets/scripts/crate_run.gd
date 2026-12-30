@@ -8,7 +8,7 @@ extends Node3D
 signal landed(at: Vector3)   # one crate went into the dock (it rings by itself, DockSound)
 
 const MOST := 6          # a visit
-const EVERY := 2.2       # s between two
+const EVERY := 0.8       # s between two: 40 units go over in a second, a full Prospector is about five crates
 const WAY := 3.5         # s from ship to dock, however far
 const SIZE := 2.4        # m
 const SEEN := 700.0      # m from the eye: no crate starts farther off

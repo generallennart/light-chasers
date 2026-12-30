@@ -653,8 +653,12 @@ func _crates_now() -> Dictionary:
 	var out := {}
 	for id in arena.ships:
 		var run: Array = arena.ships[id].get_meta("dock_crates", [])
-		if not run.is_empty() and time - run[2] < CRATES_GO_ON:
+		if run.size() != 3:
+			continue
+		if time - run[2] < CRATES_GO_ON:
 			out[id] = [run[0], run[1]]
+		else:
+			run.append("over")   # one run a visit, also when a crumb goes over later
 	return out
 
 
@@ -713,7 +717,8 @@ func _unload(s: Node, b: Node, delta: float) -> void:
 		var brought: Dictionary = s.get_meta("dock_brought", {})
 		brought[m] = brought.get(m, 0.0) + n
 		s.set_meta("dock_brought", brought)
-		_crates_run(s, b, m)
+		if brought.values().reduce(func(a, q): return a + q, 0.0) >= UNLOADED_LEAST:   # no crate for a crumb that found room in a full store
+			_crates_run(s, b, m)
 		budget -= n
 		if Items.is_ore(k):
 			_count(s.team, "unloaded", n * EconDefs.MATERIALS[m].value)
@@ -1823,6 +1828,7 @@ func home_boost(team: int) -> float:
 
 
 var next_for := {}    # team -> [loads, short kind, the store then] since the last empty hold (NextShip)
+var next_costs := {}   # ship -> its price with a full tank
 var next_seen := {}   # team -> when that was
 var income_lost := {}   # team -> the material whose income finds no room right now, "" = both: gone, not owed
 var bank_owed := {}   # team -> value of the starting bank that did not fit yet
