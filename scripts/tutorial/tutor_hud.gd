@@ -566,6 +566,7 @@ const PAGES := 60   # the layer of the yard, the Exchange and a post's page (eco
 const SIDE_TOP := 160.0   # under the band where the game's own notices stand
 const SIDE_W := 388.0
 var _side := false        # the card stands in the right column
+var _off_ship := false    # your own ship flies in that column (locked on): the card stays at the top
 var _side_y := 0.0
 var _side_k := 1.0
 var _side_over := 0
@@ -585,6 +586,12 @@ static func never_covered() -> Array[Rect2]:
 
 static func covers(card: Rect2, keep: Array[Rect2]) -> bool:
 	return keep.any(func(b: Rect2) -> bool: return b.intersects(card))
+
+
+## Does a card at `card` cover your own ship? Its last corner under the frame is no fault.
+static func over_ship(card: Rect2, own: Rect2) -> bool:
+	var over := card.intersection(own)
+	return over.size.x > 8.0 and over.size.y > 8.0
 
 
 ## The right column's rect for a card `h` high at scale `k`, right of all `keep`.
@@ -612,6 +619,7 @@ func _to_side(vp: Vector2, under: float) -> void:
 		_side_hint = HINT_FS
 		_side = _side and Clarity.incoming_keep.has_area()
 		_flat = _flat and Clarity.incoming_keep.has_area()
+		_off_ship = _off_ship and _flat
 	if not _side and not _flat:
 		_side_y = 0.0
 		_side_k = 1.0
@@ -623,7 +631,13 @@ func _to_side(vp: Vector2, under: float) -> void:
 	var hgt := _card.get_combined_minimum_size().y
 	var room := vp.y - SIDE_FLOOR - _side_y
 	var r := side_rect(vp, _side_y, hgt, _side_k, keep)
-	if not r.has_area():
+	# Locked on, the camera puts your own ship exactly into that column (QA, 30 Dec:
+	# "A and D fly you round it", and no ship to be seen).
+	if r.has_area() and not _off_ship and over_ship(Rect2(r.position, Vector2(r.size.x, minf(r.size.y, room))), Clarity.own_ship_now()):
+		_off_ship = true
+		_side_k = 1.0
+		_side_hint = HINT_FS
+	if not r.has_area() or _off_ship:
 		# A gunner's window fills the right half: the card stays at the top, flat
 		# enough to end above them.
 		_side = false
@@ -1122,6 +1136,8 @@ func card_fault() -> String:
 		return "over the crosshair %s" % r
 	if covers(r, never_covered()):
 		return "over INCOMING or the aim ring %s: %s" % [r, never_covered()]
+	if over_ship(r, Clarity.own_ship_now()):
+		return "over your own ship %s: %s" % [Clarity.own_ship_now(), r]
 	for b in _hud_rects():
 		var over: Rect2 = (b as Rect2).intersection(r)
 		if over.size.x > 6.0 and over.size.y > 6.0:

@@ -1151,6 +1151,7 @@ func _first_match() -> void:
 				if not c.has_area() or hud_named.covers(c, here) or c.end.y > vp.y - 84.0 + 1.0 or c.end.x > vp.x:
 					side_bad.append([vp, h, y, c])
 	_check(side_bad.is_empty() and hud_named.covers(Rect2(330, 14, 540, 248), keeps) and not hud_named.covers(Rect2(330, 14, 540, 124), keeps), "a lesson's card stands clear of INCOMING and the aim ring at every length: %s" % [side_bad.slice(0, 3)])
+	_check(hud_named.over_ship(Rect2(882, 296, 386, 200), Rect2(1070, 400, 130, 70)) and not hud_named.over_ship(Rect2(258, 14, 612, 128), Rect2(1070, 400, 130, 70)) and not hud_named.over_ship(Rect2(882, 296, 386, 200), Rect2()), "a lesson's card over your own ship is a fault")
 	var sign_words := Rect2(484, 284, 32, 32).merge(Rect2(400, 340, 200, 21))
 	_check(hud_named.goal_at(sign_words, Vector2(500, 300)) and not hud_named.goal_at(sign_words, Vector2(620, 300)), "a lesson's marker joins the HUD's goal mark on the same place")
 	Clarity.name_said("YOUR OUTPOST via Arlen · gate · JUMP GATE", Vector3(500, 0, 0))

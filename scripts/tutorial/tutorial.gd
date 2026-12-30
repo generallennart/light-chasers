@@ -857,6 +857,25 @@ func keep_playing() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
+## Guard: while you fly, the card never lies over your own ship. Every picture is
+## looked at, not only the step's first: the lock that brings the ship into the
+## card's column comes later (QA, 30 Dec). A camera that swings over gets a second.
+var _ship_under := {}   # lesson/step -> s
+
+func _watch_card(delta: float) -> void:
+	if step().get("card", false) or not hud.card_fault().begins_with("over your own ship"):
+		_under_t = 0.0
+		return
+	_under_t += minf(delta, 0.1)
+	if _under_t > 1.0:
+		var k := "%s/%s" % [acts[act].id, step().get("id", "?")]
+		if not _ship_under.has(k):
+			print("[tutorial] card %s at %s" % [hud.card_fault(), k])
+		_ship_under[k] = true
+
+var _under_t := 0.0
+
+
 func _process(delta: float) -> void:
 	for l in lessons:
 		l.tick(delta)
@@ -869,6 +888,7 @@ func _process(delta: float) -> void:
 	var st := step()
 	if autoplay:
 		_watch_news()
+		_watch_card(delta)
 	_t_step += delta
 	if _done_t >= 0.0:
 		_done_t += delta
@@ -1025,6 +1045,8 @@ func _autoplay() -> void:
 		print("[tutorial] end state: fires %d, hurt parts %d" % [me.fires.size(), range(me.types.size()).filter(func(i): return not me.ghost[i] and me.max_hp[i] > 0.0 and me.hp[i] < me.max_hp[i]).size()])
 	if _news_seen != "":
 		fails.append("end/match news over the lesson: '%s'" % _news_seen)
+	for k in _ship_under:
+		fails.append("%s card over your own ship" % k)
 	if lesson and lesson.has_method("end_faults"):
 		fails.append_array(lesson.end_faults())
 	if reading and not course.is_empty():
