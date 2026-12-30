@@ -68,7 +68,11 @@ func _run() -> void:
 		var full := now_s()
 		if not alive_on_ship() or not await _fly(field_sys if sink != base else home_sys, func(): return sink.global_position, sink.radius + 120.0):
 			break
-		await _creep(func(): return sink.global_position, sink.radius + 40.0, func(): return econ.used(ship().ship_id) < 1.0, 60.0)
+		await _creep(func(): return sink.global_position, sink.radius + 40.0, func(): return econ.used(ship().ship_id) < (1.0 if not "--dock-shots" in OS.get_cmdline_user_args() else 60.0), 60.0)
+		if "--dock-shots" in OS.get_cmdline_user_args():
+			for k in 7:
+				await shot("dock%d" % k)
+				await wait(0.7)
 		_take()
 		trips += 1
 		if aims:
