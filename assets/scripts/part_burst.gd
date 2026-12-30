@@ -18,8 +18,9 @@ const AIR := Color(0.82, 0.9, 1.0)
 
 static var _cone: CylinderMesh = null
 static var _barrel: CylinderMesh = null
-static var _hex: CylinderMesh = null
+static var _hex: ArrayMesh = null
 static var _crate: BoxMesh = null
+static var _steel: StandardMaterial3D = null
 static var _glass: StandardMaterial3D = null
 static var _arc_mat: StandardMaterial3D = null
 static var count := {}   # kind -> how many (guard)
@@ -87,15 +88,15 @@ static func go(s: Node3D, i: int) -> void:
 			_arcs(root, wide * 1.5, far, LONG)
 			ArtFx.flip(root, Vector3.ZERO, wide * 0.55, 0.45, BURST, 2.2, out * 3.0)
 		"cells":
-			_throw(root, _hex_mesh(), _glass_mat(), out, 10, wide * 0.42, 5.0 * far, END, 75.0)
+			_cells(root, out, wide * 0.42)
 			ArtFx.sparks(root, Vector3.ZERO, 10, 18.0, 0.5, out, 80.0, far)
 		"air":
 			_throw(root, _glass_mesh(), _glass_mat(), out, 10, size * 0.2 * far, 9.0 * far, END, 45.0)
 			_jet(root, out, wide * 2.4, wide * 0.5, AIR, [[BURST, 0.75], [BREATH, 0.6], [END, 0.35], [LONG, 0.0]], 0.4)
 		"plates":
-			_throw(root, null, null, out, 4, size * 0.75 * far, 4.0 * far, END * 1.4, 50.0, s.team)
+			_throw(root, null, _steel_mat(), out, 4, size * 0.6 * far, 4.0 * far, END * 1.4, 50.0)
 		_:
-			_throw(root, _crate_mesh(), ArtFx.char_material(s.team), out, 5, size * 0.26 * far, 4.0 * far, END * 1.4, 60.0)
+			_throw(root, _crate_mesh(), _steel_mat(), out, 6, size * 0.2 * far, 4.0 * far, END * 1.4, 60.0)
 			_jet(root, out, wide * 1.2, wide * 0.25, AIR, [[BURST, 0.5], [END, 0.0]], 0.4)
 
 
@@ -145,11 +146,11 @@ static func _sparks_at(root: Node3D, at: Vector3, n: int, speed: float, out: Vec
 			ArtFx.sparks(root, at, n, speed, 0.45, out, 70.0, far))
 
 
-## Pieces thrown out of the part; null = plates of the hull in the team's paint.
-static func _throw(root: Node3D, mesh: Mesh, mat: Material, out: Vector3, n: int, size: float, speed: float, life: float, spread := 25.0, team := -1) -> void:
+## Pieces thrown out of the part; null = bent plates.
+static func _throw(root: Node3D, mesh: Mesh, mat: Material, out: Vector3, n: int, size: float, speed: float, life: float, spread := 25.0) -> void:
 	for q in n:
 		var m := MeshInstance3D.new()
-		m.mesh = mesh if mesh != null else ArtFx.debris_shards(team)[q % 6]
+		m.mesh = mesh if mesh != null else ArtFx._shards()[q % 6]
 		if mat != null:
 			m.material_override = mat
 		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -255,15 +256,54 @@ static func _barrel_mesh() -> Mesh:
 	return _barrel
 
 
+## One cell of a shield: a six-sided rim with a breath of light in it, facing +Z.
 static func _hex_mesh() -> Mesh:
 	if _hex == null:
-		_hex = CylinderMesh.new()
-		_hex.top_radius = 1.0
-		_hex.bottom_radius = 1.0
-		_hex.height = 0.06
-		_hex.radial_segments = 6
-		_hex.rings = 1
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for q in 6:
+			var a := Vector3.RIGHT.rotated(Vector3.BACK, TAU * q / 6.0)
+			var b := Vector3.RIGHT.rotated(Vector3.BACK, TAU * (q + 1) / 6.0)
+			for v: Array in [[a, 1.0], [b, 1.0], [b * 0.8, 1.0], [a, 1.0], [b * 0.8, 1.0], [a * 0.8, 1.0], [a * 0.8, 0.16], [b * 0.8, 0.16], [Vector3.ZERO, 0.05]]:
+				st.set_color(Color(0.75, 0.92, 1.0, v[1]))
+				st.add_vertex(v[0])
+		_hex = st.commit()
 	return _hex
+
+
+## A shield generator is gone: a patch of its shield stands in the open for a moment and
+## its cells go out one after the other, each tipping away.
+static func _cells(root: Node3D, out: Vector3, size: float) -> void:
+	var face := Basis.looking_at(-out, Vector3.UP if absf(out.y) < 0.9 else Vector3.RIGHT)
+	var spots := [Vector2.ZERO]
+	for q in 6:
+		spots.append(Vector2.from_angle(TAU * (q + 0.5) / 6.0) * 1.76)
+	for q in 3:
+		spots.append(Vector2.from_angle(TAU * q / 3.0 + 0.3) * 3.05)
+	spots.shuffle()
+	for k in spots.size():
+		var m := MeshInstance3D.new()
+		m.mesh = _hex_mesh()
+		var mat := _glass_mat().duplicate() as StandardMaterial3D
+		mat.vertex_color_use_as_albedo = true
+		mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		mat.albedo_color = Color(1, 1, 1, 0)
+		m.material_override = mat
+		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		m.basis = face.scaled_local(Vector3.ONE * size)
+		var at: Vector3 = face * Vector3(spots[k].x, spots[k].y, 0.0) * size + out * size * (1.2 - 0.12 * spots[k].length_squared())
+		m.position = at
+		root.add_child(m)
+		var off := BURST + (END - BURST) * (0.25 + 0.75 * k / spots.size())
+		var tip: Vector3 = (face * Vector3(randf_range(-1, 1), randf_range(-1, 1), 0)).normalized()
+		var tw := m.create_tween()
+		tw.tween_method(func(t: float):
+			var gone := clampf((t - off) / 0.3, 0.0, 1.0)
+			mat.albedo_color.a = smoothstep(0.0, BURST, t) * (1.0 - gone)
+			m.position = at + out * gone * size * 1.2
+			m.basis = (Basis(tip, gone * 1.4) * face).scaled_local(Vector3.ONE * size)
+		, 0.0, off + 0.3, off + 0.3)
+		tw.tween_callback(m.queue_free)
 
 
 static func _glass_mesh() -> Mesh:
@@ -276,8 +316,21 @@ static func _glass_mat() -> Material:
 		_glass.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		_glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		_glass.cull_mode = BaseMaterial3D.CULL_DISABLED
-		_glass.albedo_color = Color(0.85, 0.94, 1.0, 0.75)
+		_glass.albedo_color = Color(0.85, 0.94, 1.0, 0.6)
 	return _glass
+
+
+## Bare steel, pale even on the side away from the star: it has to be told from the hull.
+static func _steel_mat() -> Material:
+	if _steel == null:
+		_steel = StandardMaterial3D.new()
+		_steel.albedo_color = Color(0.74, 0.73, 0.7)
+		_steel.metallic = 0.3
+		_steel.roughness = 0.6
+		_steel.cull_mode = BaseMaterial3D.CULL_DISABLED
+		_steel.emission_enabled = true
+		_steel.emission = Color(0.2, 0.2, 0.195)
+	return _steel
 
 
 static func _crate_mesh() -> Mesh:
