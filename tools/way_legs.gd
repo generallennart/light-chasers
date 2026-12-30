@@ -1,9 +1,12 @@
 extends SceneTree
 ## On paper: the three legs from one Outpost to the other over the system between
-## (km of clear way and seconds by HomeMarks' formula). env FROM, N
+## (km of clear way and seconds by HomeMarks' formula). env FROM, N.
+## Ends with 1 when one takes over 300 s (vision, 30 Dec 2026).
 func _init() -> void:
 	var Gen = load("res://scripts/galaxy/galaxy_gen.gd")
 	var Marks = load("res://scripts/galaxy/home_marks.gd")
+	var over := 0
+	var long := 0
 	for sd in range(int(OS.get_environment("FROM")), int(OS.get_environment("FROM")) + int(OS.get_environment("N"))):
 		var g: Dictionary = Gen.generate(sd, {"teams": 2}, 2)
 		var h := []
@@ -43,5 +46,8 @@ func _init() -> void:
 			var secs := 8.0 + 3.15 * pow(km, 0.907) * pow(R, -0.449)
 			all += secs
 			out.append("%s R%.0f %.0f km %.0f s" % [s.type, R, km, secs])
+		over += int(all + 13.0 * (way.size() - 1) > 300.0)
+		long += int(all + 13.0 * (way.size() - 1) > 250.0)
 		print("LEGS map %d jumps %d all %.0f s | %s" % [sd, way.size() - 1, all + 13.0 * (way.size() - 1), " | ".join(out)])
-	quit()
+	print("LEGS GUARD %s: %d over 300 s, %d over 250 s" % ["PASS" if over == 0 else "FAIL", over, long])
+	quit(0 if over == 0 else 1)

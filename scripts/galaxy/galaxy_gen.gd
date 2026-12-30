@@ -155,6 +155,8 @@ static func generate(seed_value: int, settings: Dictionary, players: int) -> Dic
 		home_kinds = _home_kinds(hrng, settings, homes, lanes, teams)
 		settings = settings.duplicate()
 		settings["_taken"] = home_kinds.values()
+		# Between two giant homes no third giant: the way to the enemy took 330 s, the mark is 240.
+		settings["_no_giant"] = n == 3 and home_kinds.values().any(func(k): return ST.home_size(k) == "giant")
 	for i in n:
 		var home_of := []
 		for t in teams:
@@ -763,6 +765,8 @@ static func home_yield(s: Dictionary) -> float:
 ## them afterwards.
 const HOMES_RULE := 3
 const HOME_TRIES := 24
+const LONGEST_WAY := 304.0   # seconds by the layout alone; the clear way then stays under 300 (60 maps, tools/way_legs.gd)
+const JUMP_TAKES := 13.0
 const EVEN_WORTH := 0.06   # so far from the mean may a home lie, in each material
 
 
@@ -779,6 +783,9 @@ static func _equal_try(seed_value: int, settings: Dictionary, players: int) -> i
 		if m.size() < 2:
 			return 0
 		var off := maxf(HomeMarks.ratio(m, "gate") / HomeMarks.GATE, HomeMarks.ratio(m, "way") / HomeMarks.WAY)
+		if m.size() == 2 and int(settings.get("recipe", {}).get("homes_rule", HOMES_RULE)) >= 3:   # Outpost to Outpost, two jumps: never over LONGEST_WAY (vision, 30 Dec 2026)
+			var whole: float = m[0].gate + m[0].way - 2.0 * (HomeMarks.JUMP_SECS - JUMP_TAKES)
+			off = maxf(off, 0.96 * whole / LONGEST_WAY)
 		if off < least - 0.001:
 			least = off
 			best = k
@@ -1458,7 +1465,8 @@ static func _roll_type(rng: RandomNumberGenerator, settings: Dictionary, used: D
 			w /= maxf(hostility, 0.1)
 		if lv == 5 and not bool(settings.get("lethal_systems", true)) and picked.is_empty():
 			w = 0.0
-		if t in bans or w <= 0.0 or (picked.is_empty() and t in settings.get("_taken", [])):
+		if t in bans or w <= 0.0 or (picked.is_empty() and t in settings.get("_taken", [])) \
+				or (picked.is_empty() and bool(settings.get("_no_giant", false)) and t in ST.GIANTS):
 			continue   # (a home's kind stands nowhere else)
 		if used.has(t):
 			w *= 0.05
