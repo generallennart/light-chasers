@@ -21,6 +21,11 @@ const PIECE_SOFT := -6.0   # dB they are softer
 const FRESH := 5.0
 const SINK := -10.0        # dB
 const SINK_SECS := 4.0
+## Whole minutes on one rock: after LONG s it sinks once more (vision 29 Dec). The next rock
+## is news again, but not a nose that sways between two: only when the last had its LONG s.
+const LONG := 20.0
+const SINK_MORE := -4.0    # dB
+const MORE_SECS := 10.0
 const REST := 6.0
 static var OLD := "--mine-old" in OS.get_cmdline_user_args()   # dev, for QA's ear: as it was
 const BIN_GAP := 0.14      # s: closer than this is one thud
@@ -75,6 +80,8 @@ static func _laser(arena: Node, b: Array, now: float) -> void:
 	var aboard: bool = arena._aboard() == s.ship_id
 	if not aboard and not _near(arena, s, s.to_global(at)):
 		return
+	if aboard and _full:   # the news of the lasers is older than that of the hold
+		return
 	var name := "mine_rock_loop" if b[2] == "rock" else "mine_metal_loop"
 	var key := "%d/%d" % [b[0], b[1]]
 	var l: Dictionary = _lasers.get(key, {})
@@ -91,17 +98,22 @@ static func _laser(arena: Node, b: Array, now: float) -> void:
 		l = {"p": p, "name": name, "aboard": aboard}
 		_lasers[key] = l
 	l.seen = now
-	var w: Array = _worked.get(key + name, [0.0, -INF])
-	if now - float(w[1]) > REST:
-		w = [0.0, now]
-	_worked[key + name] = [float(w[0]) + minf(now - float(w[1]), HOLD), now]
-	var sunk := 0.0 if OLD else SINK * smoothstep(0.0, 1.0, (float(w[0]) - FRESH) / SINK_SECS)
+	var w: Array = _worked.get(key + name, [0.0, -INF, b[3]])
+	if now - float(w[1]) > REST or b[3] != w[2] and float(w[0]) >= LONG:
+		w = [0.0, now, b[3]]
+	_worked[key + name] = [float(w[0]) + minf(now - float(w[1]), HOLD), now, b[3] if float(w[0]) < LONG else w[2]]
+	var sunk := 0.0 if OLD else sinks(float(w[0]))
 	# Two lasers side by side are not twice the noise.
 	var level: float = Sfx.level(name) + sunk + _duck - 4.5 * log(maxf(_lasers.size(), 1.0)) / log(2.0)
 	if aboard:
 		Sfx.set_hull(l.p, level, arena._ear_in(s).distance_to(at))
 	else:
 		l.p.volume_db = level
+
+
+## dB a laser has sunk after `secs` at the same work.
+static func sinks(secs: float) -> float:
+	return SINK * smoothstep(0.0, 1.0, (secs - FRESH) / SINK_SECS) + SINK_MORE * smoothstep(0.0, 1.0, (secs - LONG) / MORE_SECS)
 
 
 ## Outside, and only from a ship you can see: a sound gives nobody away.
@@ -177,6 +189,11 @@ static func _hold_full(arena: Node, econ: Node, now: float) -> void:
 	var s = arena.ships.get(arena._aboard())
 	var e: Array = econ.view.snap.get("ships", {}).get(s.ship_id, []) if s != null else []
 	var full: bool = e.size() > 14 and bool(e[14]) and "mining" in s.types
+	if full and not _full:   # the lasers rest: gone at once, so that nothing lies over it
+		for key: String in _lasers.keys().filter(func(k): return k.begins_with("%d/" % s.ship_id)):
+			if is_instance_valid(_lasers[key].p):
+				Sfx._fade_out(_lasers[key].p, 0.1)
+			_lasers.erase(key)
 	if full and not _full and now - _full_t > FULL_AGAIN:
 		_full_t = now
 		Sfx.through_hull("hold_full", s.to_global(_bin(s)), 0.0, s)

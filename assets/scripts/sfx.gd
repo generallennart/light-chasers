@@ -47,7 +47,7 @@ const MIX := {
 	"warhead_load": [-7.0, 40.0], "warhead_doors": [-2.0, 150.0], "warhead_doors_loop": [-10.0, 60.0], "warhead_away": [-3.0, 150.0], "warhead_burn_loop": [-4.0, 60.0],
 	"warhead_roar_loop": [-6.0, 0.0], "strange_near": [-11.0, 0.0], "strange_near_loop": [-3.5, 0.0], "strange_top_loop": [-10.0, 0.0], "warhead_roar_near_loop": [-12.0, 0.0], "warhead_crack": [-7.0, 80.0], "warhead_blast": [-1.0, 250.0], "warhead_blast_shield": [-7.0, 250.0],
 	"mine_rock_loop": [-13.0, 20.0], "mine_metal_loop": [-13.0, 20.0], "mine_piece": [-12.0, 25.0], "bin_stone": [-18.0, 20.0], "bin_metal": [-14.0, 20.0], "hold_full": [-11.0, 40.0],
-	"dock_out": [-9.0, 20.0], "dock_in": [-10.5, 20.0], "dock_work_loop": [-12.0, 20.0], "yard_loop": [-12.0, 60.0], "yard_done": [-10.5, 70.0],
+	"dock_out": [-9.0, 20.0], "dock_in": [-10.5, 20.0], "dock_work_loop": [-12.0, 20.0], "dock_has": [-14.0, 20.0], "crate_down": [-14.0, 20.0], "crate_last": [-15.0, 20.0], "part_paid": [-12.5, 0.0], "ship_paid": [-6.5, 0.0], "yard_loop": [-12.0, 60.0], "yard_done": [-10.5, 70.0],
 	"grinder_loop": [-3.0, 35.0], "grinder_jam": [-2.0, 40.0],
 	"jump_lost": [-3.0, 150.0], "hook_bite": [-7.0, 60.0], "tractor_grab": [-1.0, 60.0], "door_broken": [-4.0, 14.0],
 	# At the Core itself (near): lifted out, knocked loose, passed to a ship, set down in a vault, breaking.
@@ -111,7 +111,7 @@ static var _late: Dictionary = {}   # name -> its last takes, not to be played a
 ## under every main bus it can play on (CAT_BUSES), so its slider sits BEFORE
 ## the inside muffle and the ducks: those keep working whatever the sliders say.
 ## "master" is the Master bus.
-const CATEGORIES := [["combat", "Weapons & impacts"], ["space", "Space"], ["alerts", "Alerts"], ["crew", "Crew & inside"]]
+const CATEGORIES := [["combat", "Weapons & impacts"], ["space", "Space"], ["alerts", "Alerts"], ["crew", "Crew & inside"], ["hum", "Ship hum"]]
 const SETTINGS_PATH := "user://sound.cfg"
 ## Slider range (dB); at MUTE_DB or below a category is muted.
 const MIN_DB := -40.0
@@ -120,14 +120,20 @@ const MUTE_DB := -40.0
 ## Alerts and HUD warnings (Sfx.alert, Sfx.ui with these names).
 const ALERTS := ["closing", "ship_bell", "core_crack", "match_win", "match_lost", "low_air", "post_blow", "post_silent", "gate_seen", "base_blow", "sonar_ping", "ping", "hand_hit", "ship_ready", "alert_fire", "alert_breach", "alert_reactor", "alert_end", "low_energy", "alarm_hit_on_you", "rocket_rattle", "ui_volley_ready", "ui_lock",
 	"beam_tick", "field_off", "field_on", "echo_charge", "echo_flash", "blast_rise", "warhead_roar_loop", "warhead_roar_near_loop", "strange_near", "strange_near_loop", "strange_top_loop", "line_strain_loop", "shield_drain_loop", "mine_tick"]
+## Sounds that carry a count: each tells how long is left of something. Many are soft, so
+## while one is heard your own ship's bed makes room (vision 29 Dec, OwnShipSound).
+const COUNTS := ["sp_wake_count", "sp_warn_rise", "blast_rise", "echo_charge", "beam_tick", "mine_tick", "charge_tick", "charge_armed", "charge_loop",
+	"jump_tick", "jump_charge_loop", "warhead_doors_loop", "shield_drain_loop", "line_strain_loop"]
+const COUNT_HEARD := -55.0   # dB at the ear: softer, and it is too far off to count for you
+const COUNT_HOLD := 5000     # ms: counts that follow each other are one, the hum goes down once and comes back once (vision)
 ## Work is no fight, and space goes on sounding under it (WorkSound).
 const WORK := ["mine_rock_loop", "mine_metal_loop", "mine_piece", "bin_stone", "bin_metal", "hold_full",
-	"dock_out", "dock_in", "dock_work_loop", "yard_loop", "yard_done", "yard_lift",
+	"dock_has", "crate_down", "crate_last", "part_paid", "ship_paid", "dock_out", "dock_in", "dock_work_loop", "yard_loop", "yard_done", "yard_lift",
 	"kit_aboard", "post_unfold_loop", "post_part", "post_stands", "fab_press", "fab_ready", "load_switch", "plate_bolt"]
 ## UI clicks and building sounds count as crew & interface.
 const CREW_EXTRA := ["shell_home", "drone_roll_loop", "player_step", "lock_off", "seat_knock", "crew_call", "gun_mount", "step_out", "step_in", "view_moves", "mate_step", "spill_knock", "mate_aboard", "crew_fall", "zoltan_burst", "crystal_close", "crystal_open", "airless_loop", "drone_break", "hand_shot", "hand_shot_drone", "wake_medbay", "wake_clone", "wake_tick", "take_throw", "take_drop", "door_bolt", "door_unbolt", "door_pry_loop", "tele_out", "tele_in", "pod_launch", "pod_land", "spike_hit", "hatch_force_loop", "eva_out", "eva_in", "ui_hover", "ui_back", "ui_click", "build_place", "build_remove", "build_invalid", "deal_done", "shield_back"]
 ## A short sound per category for the Settings test button.
-const TEST_SOUND := {"master": "explosion_small", "combat": "cannon_fire_m", "space": "sp_thunder", "alerts": "alert_fire", "crew": "door"}
+const TEST_SOUND := {"master": "explosion_small", "combat": "cannon_fire_m", "space": "sp_thunder", "alerts": "alert_fire", "crew": "door", "hum": "ship_hum_loop"}
 static var _vol: Dictionary = {}       # category or "master" -> dB
 static var _vol_loaded := false
 static var _preloaded := false
@@ -307,6 +313,22 @@ static func stream(name: String) -> AudioStream:
 	return take
 
 
+static var _counting: Array = []
+static var _count_ms := -100000
+
+static func _counts_on(name: String, p: Node) -> void:
+	if name in COUNTS:
+		_counting.append(p)
+
+
+## A sound that carries a count is heard now, or was a moment ago.
+static func counting() -> bool:
+	_counting = _counting.filter(func(p): return is_instance_valid(p) and p.is_inside_tree())
+	if _counting.any(func(p): return p.playing and _heard(p) > COUNT_HEARD):
+		_count_ms = Time.get_ticks_msec()
+	return Time.get_ticks_msec() - _count_ms < COUNT_HOLD
+
+
 static func _root() -> Node:
 	var tree := Engine.get_main_loop() as SceneTree
 	return tree.current_scene if tree and tree.current_scene else (tree.root if tree else null)
@@ -316,11 +338,36 @@ static func _track(name: String, p: Node) -> void:
 	var list: Array = _voices.get(name, [])
 	list = list.filter(func(x): return is_instance_valid(x))
 	while list.size() >= MAX_VOICES:
-		var old = list.pop_front()
-		if is_instance_valid(old):
-			_fade_out(old, 0.08)
+		var old = _softest(list)
+		list.erase(old)
+		_fade_out(old, 0.08)
 	list.append(p)
 	_voices[name] = list
+
+
+## Who gives up a voice: the one heard least by now, never simply the oldest. In a big
+## fight a gun beside you kept its voice only until six far ones had fired after it.
+static func _softest(list: Array) -> Node:
+	var out: Node = null
+	var low := INF
+	for p: Node in list:
+		var db: float = _heard(p) - TAIL * p.get_playback_position() / maxf(p.stream.get_length(), 0.1)
+		if db < low:
+			low = db
+			out = p
+	return out
+
+
+const TAIL := 24.0   # dB a sound has roughly lost by its end
+
+## dB at the ear, without the buses and the recording's own level.
+static func _heard(p: Node) -> float:
+	if not p is AudioStreamPlayer3D or p.attenuation_model == AudioStreamPlayer3D.ATTENUATION_DISABLED:
+		return p.volume_db
+	var ear = Ear.at(p)
+	if ear == null:
+		return p.volume_db
+	return minf(p.volume_db + linear_to_db(p.unit_size / maxf((ear as Vector3).distance_to(p.global_position), 0.1)), p.max_db)
 
 
 ## Fade a stolen voice out (a hard cut clicks and chops a tail).
@@ -353,6 +400,12 @@ static func run_down(p: Node, secs: float) -> void:
 	_fade_out(p, secs)
 
 
+const AS_LOUD := 3.0   # dB
+
+static func _cap(name: String) -> float:
+	return -2.0 if not name.begins_with("death_bam") else 3.0 + float(MIX[name][0])
+
+
 ## A sound at a world position. pitch_var: random pitch spread (+-).
 static func play(name: String, pos: Vector3, volume_db := 0.0, pitch_var := 0.06, parent: Node = null) -> AudioStreamPlayer3D:
 	if not _ok():
@@ -364,12 +417,17 @@ static func play(name: String, pos: Vector3, volume_db := 0.0, pitch_var := 0.06
 	var m: Array = MIX.get(name, [0.0, 60.0])
 	var p := AudioStreamPlayer3D.new()
 	p.stream = s
-	var busy: int = _voices.get(name, []).filter(func(x): return is_instance_valid(x) and x.playing).size()
+	# Only those about as loud as this one, at the ear, or louder: faint far shots do not
+	# push down the one beside you (vision 29 Dec).
+	var ear0 = Ear.at(root)
+	var raw: float = minf(m[0] + volume_db + (0.0 if ear0 == null else linear_to_db(m[1] / maxf((ear0 as Vector3).distance_to(pos), 0.1))), _cap(name))
+	var busy: int = _voices.get(name, []).filter(func(x): return is_instance_valid(x) and x.playing and float(x.get_meta("raw", 0.0)) >= raw - AS_LOUD).size()
+	p.set_meta("raw", raw)
 	p.volume_db = m[0] + volume_db - 2.5 * log(1.0 + busy) / log(2.0)   # same-sound pile-up ducks
 	p.unit_size = m[1]
 	if lean:
 		p.panning_strength = LEAN
-	p.max_db = -2.0 if not name.begins_with("death_bam") else 3.0 + m[0]   # close-up cap: however close a fight gets, ordinary shots and hits stop growing here, so the ship death stays clearly the biggest event (vision); the BAMs keep their size steps
+	p.max_db = _cap(name)   # close-up cap: however close a fight gets, ordinary shots and hits stop growing here, so the ship death stays clearly the biggest event (vision); the BAMs keep their size steps
 	p.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
 	p.pitch_scale = 1.0 + randf_range(-pitch_var, pitch_var)
 	p.doppler_tracking = AudioStreamPlayer3D.DOPPLER_TRACKING_DISABLED
@@ -381,7 +439,14 @@ static func play(name: String, pos: Vector3, volume_db := 0.0, pitch_var := 0.06
 	if OS.has_environment("SFX_LOG"):
 		var ear = Ear.at(p)
 		print("SFX %.2f %s vol %.1f dist %d" % [Time.get_ticks_msec() / 1000.0, name, p.volume_db, int((ear as Vector3).distance_to(pos)) if ear != null else -1])
-	_track(name, p)
+	_counts_on(name, p)
+	# With all voices taken a far one never takes a near one's: it stays unheard. (A sound
+	# through the hull gets its own level after this, see set_hull, and is heard.)
+	var all: Array = _voices.get(name, []).filter(func(x): return is_instance_valid(x) and x.playing)
+	if all.size() >= MAX_VOICES and all.all(func(x): return _heard(x) - TAIL * x.get_playback_position() / maxf(x.stream.get_length(), 0.1) > _heard(p)):
+		p.volume_db = -80.0
+	else:
+		_track(name, p)
 	if not name.begins_with("sp_") and not name in WORK:
 		combat_ms = Time.get_ticks_msec()
 		if category(name) == "combat":
@@ -393,15 +458,32 @@ static func play(name: String, pos: Vector3, volume_db := 0.0, pitch_var := 0.06
 ## ship from an enemy you do not see.
 static var lean := false
 const LEAN := 1.4
+const LEAN_COSTS := 1.3   # dB the leaning takes from the loudest tenth
 
 ## The thud of a hit on you, from the side the shot came from. Same level as ui().
 static func thud(volume_db: float, from: Vector3) -> void:
-	var p := ui("alarm_hit_on_you", volume_db)
-	if p == null or not lean:
+	if not _ok():
+		return
+	if HitThuds.crowded():
+		HitThuds.later(Engine.get_main_loop(), _thud.bind(volume_db, from, lean))
+	else:
+		_thud(volume_db, from, lean)
+
+
+static func _thud(volume_db: float, from: Vector3, leans: bool) -> void:
+	var db := HitThuds.room(volume_db - 4.0) + 4.0   # ui() takes 4 off
+	if db < volume_db + HitThuds.LOST:
+		return
+	var p := ui("alarm_hit_on_you", db)
+	if p == null:
+		return
+	if not leans:
+		HitThuds.add(p)
 		return
 	var q := AudioStreamPlayer3D.new()
 	q.stream = p.stream
-	q.volume_db = p.volume_db + 1.3   # what the leaning takes from the loudest tenth
+	q.volume_db = p.volume_db + LEAN_COSTS
+	q.set_meta("lean", LEAN_COSTS)
 	q.bus = p.bus
 	q.attenuation_model = AudioStreamPlayer3D.ATTENUATION_DISABLED
 	q.attenuation_filter_db = 0.0
@@ -410,7 +492,9 @@ static func thud(volume_db: float, from: Vector3) -> void:
 	q.global_position = from
 	q.finished.connect(q.queue_free)
 	q.play()
+	p.stop()
 	p.queue_free()
+	HitThuds.add(q)
 
 
 ## A press of yours was refused, wherever you pressed: always this one sound,
@@ -447,6 +531,7 @@ static func ui(name: String, volume_db := 0.0) -> AudioStreamPlayer:
 	p.finished.connect(p.queue_free)
 	p.play()
 	_track("ui:" + name, p)
+	_counts_on(name, p)
 	if OS.has_environment("SFX_LOG"):
 		print("SFX %.2f ui %s vol %.1f" % [Time.get_ticks_msec() / 1000.0, name, p.volume_db])
 	return p
@@ -566,6 +651,8 @@ static func through_hull(name: String, pos: Vector3, dist: float, parent: Node, 
 		f.play()
 	else:
 		set_hull(p, MIX[name][0] + volume_db, dist)
+	if name.begins_with("break_") and volume_db >= 0.0:   # softer = another ship's, that our hook or saw broke
+		HitThuds.breaks(p, minf(p.volume_db, p.max_db))
 	if OS.has_environment("SFX_LOG"):
 		print("SFX hull %s %.0f m vol %.1f dull %.0f" % [name, dist, p.volume_db, p.attenuation_filter_db])
 	return p
@@ -655,6 +742,7 @@ static func loop(name: String, node: Node3D, volume_db := 0.0) -> AudioStreamPla
 	p.autoplay = true
 	p.bus = cat_bus(category(name), BUS_IN if name in INSIDE else BUS_OUT)
 	node.add_child(p)
+	_counts_on(name, p)
 	if OS.has_environment("SFX_LOG"):
 		print("SFX loop %s" % name)
 	return p
@@ -662,7 +750,8 @@ static func loop(name: String, node: Node3D, volume_db := 0.0) -> AudioStreamPla
 
 ## The firing sound of a weapon type: family by name (laser, cannon or
 ## bullet, missile or rocket), size by an _s / _m / _l suffix (default m).
-static func weapon(type: String, pos: Vector3, volume_db := 0.0) -> void:
+## for_us = it leaves your own ship or comes for it.
+static func weapon(type: String, pos: Vector3, volume_db := 0.0, for_us := true) -> void:
 	var size := "m"
 	if type.ends_with("_lite") or type in ["laser", "cannon", "rocket", "pd"]:
 		size = "s"
@@ -698,7 +787,19 @@ static func weapon(type: String, pos: Vector3, volume_db := 0.0) -> void:
 	if type in ["probe", "probe2"]:
 		play("probe_launch", pos, volume_db, 0.05)
 		return
+	if fam == "missile_launch_" and not for_us:
+		volume_db += far_launch(pos)
 	play(fam + size, pos, volume_db, 0.05)
+
+
+## In a full fight other ships' missiles leave every moment (vision 29 Dec): those far off
+## that are not meant for you step back a little. Never silent, never one at you.
+const FAR_LAUNCH := 300.0      # m from the ear
+const FAR_LAUNCH_DB := -3.0
+
+static func far_launch(pos: Vector3) -> float:
+	var ear = Ear.at(_root()) if _root() != null else null
+	return FAR_LAUNCH_DB if ear != null and (ear as Vector3).distance_to(pos) > FAR_LAUNCH else 0.0
 
 
 ## Explosion sound picked by how big the blast is (metres).
@@ -713,8 +814,20 @@ static func boom(pos: Vector3, radius: float) -> void:
 
 ## A part broke off: its family's own sound (G: "more than one for any kind
 ## of tile"). Five takes per family, so a chain of break-offs never repeats.
+## Your own ship's machines and rooms (vision 29 Dec): losing one is more than a hit. Not
+## the armour, which goes first and most often. In order: hits, armour, a machine, the ship.
+const OWN_BREAK := 3.0   # dB
+
 static func part_break(type: String, pos: Vector3, volume_db := 0.0, own := false) -> void:
-	_own_through(play(break_sound(type), pos, volume_db, 0.07), break_sound(type), own)
+	var p := play(break_sound(type), pos, volume_db, 0.07)
+	_own_through(p, break_sound(type), own)
+	if own and p:
+		if break_sound(type) != "break_armor":
+			p.max_db += OWN_BREAK
+			p.volume_db += OWN_BREAK
+		var ear = Ear.at(p)
+		var far := 0.0 if ear == null else linear_to_db(p.unit_size / maxf((ear as Vector3).distance_to(pos), 1.0))
+		HitThuds.breaks(p, minf(p.volume_db + far, p.max_db))
 
 
 ## A shot on a shield, or the shot that takes it down.
@@ -852,6 +965,8 @@ static func _hit(snd: String, pos: Vector3, db: float, inside: float, mine := fa
 	var p := through_hull(snd, pos, inside, null, db + ABOARD_HITS.get(snd, ABOARD_HITS[""])) if inside >= 0.0 else play(snd, pos, db + (FAR_SIZZLE if snd == "hit_laser" else 0.0), 0.07)
 	if mine and p:
 		_yours(p, snd)
+	if inside >= 0.0 and p:
+		HitThuds.hit(p, snd)
 	if heavy and p:
 		p.bus = cat_bus("combat", BUS_BIG)
 
@@ -1002,6 +1117,7 @@ static func _ring_alert(name: String, volume_db: float) -> void:
 	root.add_child(p)
 	p.finished.connect(p.queue_free)
 	p.play()
+	HitThuds.alarm(p, name)
 	if OS.has_environment("SFX_LOG"):
 		print("SFX %.2f alert %s vol %.1f" % [Time.get_ticks_msec() / 1000.0, name, p.volume_db])
 
@@ -1056,11 +1172,14 @@ static func test_sound(cat: String) -> void:
 	var p := AudioStreamPlayer.new()
 	p.stream = s
 	p.volume_db = float(MIX.get(name, [-6.0])[0]) - 4.0
-	p.bus = cat_bus(category(name), BUS_IN if name in INSIDE or category(name) == "alerts" else BUS_OUT)
+	p.bus = cat_bus("hum", BUS_IN) if cat == "hum" else cat_bus(category(name), BUS_IN if name in INSIDE or category(name) == "alerts" else BUS_OUT)
 	root.add_child(p)
 	p.finished.connect(p.queue_free)
 	p.play()
 	_track("test:" + cat, p)
+	if name.ends_with("_loop"):   # it would never end
+		p.volume_db = OwnShipSound.HUM_SEAT
+		p.create_tween().tween_callback(_fade_out.bind(p, 0.5)).set_delay(3.0)
 
 
 static func _load_volumes() -> void:
@@ -1071,6 +1190,8 @@ static func _load_volumes() -> void:
 	if cf.load(SETTINGS_PATH) == OK:
 		for k in cf.get_section_keys("volume") if cf.has_section("volume") else []:
 			_vol[k] = clampf(float(cf.get_value("volume", k, 0.0)), MIN_DB, MAX_DB)
+	if _vol.has("crew") and not _vol.has("hum"):   # until v0.24 the hum went by that slider
+		_vol["hum"] = _vol["crew"]
 
 
 static func _apply_volumes() -> void:

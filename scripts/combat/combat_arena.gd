@@ -5501,6 +5501,9 @@ func ready_ears(id: int, peer: int) -> Array:
 
 @rpc("authority", "reliable")
 func _ship_ready_heard() -> void:
+	var after: int = DockSound._paid_ms + 1200 - Time.get_ticks_msec()   # the hatch first, then the bell (vision)
+	if after > 0 and after < 3000:
+		await get_tree().create_timer(after / 1000.0, false).timeout
 	Sfx.news("ship_ready", 1)
 
 
@@ -6466,7 +6469,9 @@ func _spawn_proj_visual(id: int, weapon: String, pos: Vector3, vel: Vector3, tar
 	if team < 0:
 		return   # meteors and other hazards: no gun, no muzzle, no shot sound
 	ArtFx.weapon_fired(_fx_root, m, weapon, pos, vel.normalized(), big)
-	Sfx.weapon(weapon, pos, 2.0 if rel == REL_ME else 0.0)
+	# No target = a rocket flying straight: it may be meant for us.
+	var ours := _aboard()
+	Sfx.weapon(weapon, pos, 2.0 if rel == REL_ME else 0.0, owner == ours or target == ours or target <= 0 and rel == REL_ENEMY)
 
 
 @rpc("authority", "call_local", "reliable")
