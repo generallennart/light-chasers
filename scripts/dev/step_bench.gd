@@ -197,13 +197,24 @@ func _be_there() -> void:
 	var c: Dictionary = arena.crew[1]
 	var own: Node = arena.ships[int(c.ship)]
 	if moment != "foot":
-		own = _near.filter(func(s): return s.team == int(c.team) and s.design.name.contains("Vanguard"))[0]
+		var kind := "Vanguard"
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--step-ship="):
+				kind = a.get_slice("=", 1)
+		print("[step] near ", _near.map(func(s): return [s.team, s.design.name, s.types.size()]))
+		var fit := (_near + _alive()).filter(func(s): return s.design.name.contains(kind))
+		fit.sort_custom(func(a, b): return int(a.team == int(c.team)) > int(b.team == int(c.team)))
+		print("[step] near ", _alive().map(func(s): return [s.team, s.design.name, s.types.size()]))
+		own = fit[0] if not fit.is_empty() else arena.ships[int(c.ship)]
+		own.team = int(c.team)
 		own.set_meta("dev_people", ["gun1" if moment != "gun" else "helm"])
 		arena._put_in_seat(1, own.ship_id, "gun1" if moment == "gun" else "helm")
 	match moment:
 		"foot":
 			var b: Node = _alive().filter(func(s): return s.design.get("base", false) and s.team == int(c.team))[0]
 			arena._put_on_foot(1, b.ship_id, _floor(b, 0))
+		"deck":
+			arena._put_on_foot(1, own.ship_id, _floor(own, 0))
 		"board":
 			arena._put_on_foot(1, own.ship_id, _floor(own, 0))
 			var foe: Node = _near.filter(func(s): return s.team != int(c.team))[0]
@@ -260,6 +271,7 @@ func _views() -> void:
 		await get_tree().process_frame
 	var bare := (Time.get_ticks_usec() - t) / 10000.0
 	RenderingServer.render_loop_enabled = true
+	print("[step] nodes %d, of them in the rooms %d" % [Performance.get_monitor(Performance.OBJECT_NODE_COUNT), get_tree().root.find_children("*", "", true, false).filter(func(n: Node) -> bool: return n is ShipInterior).reduce(func(c, n): return c + n.find_children("*", "", true, false).size(), 0)])
 	print("[step] views %s level %d: a picture %.0f ms, %.0f of it without drawing" % [moment, Quality.level, all, bare])
 	for v: SubViewport in get_tree().root.find_children("*", "SubViewport", true, false):
 		var rid := v.get_viewport_rid()
