@@ -16168,3 +16168,48 @@ func scene_aimfight() -> void:
 				await tick("duel")
 			qa("aim_free", {"volleys": vol})
 		qa("aim_duel", {"ship": _qa_opt("ship", "Ranger"), "foe": _qa_opt("foe", "Ranger"), "fly": _qa_opt("fly", "lock"), "secs": roundi(now_s() - t1), "me": snappedf(s.health_fraction(), 0.01) if ctx.call() else 0.0, "them": snappedf(f2.health_fraction(), 0.01) if is_instance_valid(f2) and f2.alive else 0.0})
+
+
+## --qa-scene=lessonfly --tutorial=N: any lesson read card by card and flown to its end, pictures
+## of every step before, while and after; the keys are the lesson's own solvers, the yard page by mouse.
+func scene_lessonfly() -> void:
+	var tut: Node = arena.tutorial
+	while tut.lesson == null or tut.step_i < 0 or not tut.step().get("card", false):
+		await get_tree().physics_frame
+	var les: Node = tut.lesson
+	get_window().size = Vector2i(1280, 720)
+	var t0 := now_s()
+	var last := -1
+	while now_s() - t0 < 1200.0 and tut.step_i < tut.steps.size() and not tut.free_play:
+		if tut.step_i < 0 or tut.step_i == last:
+			await get_tree().physics_frame
+			continue
+		last = tut.step_i
+		var st: Dictionary = tut.step()
+		var id: String = str(st.id)
+		var g0 := now_s()
+		await wait(1.0 + (str(st.get("title", "")) + " " + str(st.text)).split(" ", false).size() / 3.5)
+		await shot("%d_%s_read" % [last, id])
+		qa("lf_read", {"goal": id, "words": _screen_words()})
+		if st.get("card", false):
+			await tap(KEY_ENTER)
+			await wait(1.5)
+		elif st.has("solve") and tut.step_i == last and tut._done_t < 0.0:
+			var busy := [true]
+			(func(): await st.solve.call(); busy[0] = false).call()
+			var n := 0
+			while busy[0] and tut.step_i == last and now_s() - g0 < 260.0:
+				await wait(6.0)
+				if n < 4:
+					await shot("%d_%s_do%d" % [last, id, n])
+				n += 1
+		while tut.step_i == last and tut._done_t < 0.0 and now_s() - g0 < 270.0:
+			await wait(0.5)
+		qa("lf_goal", {"goal": id, "secs": snappedf(now_s() - g0, 0.1), "ok": tut._done_t >= 0.0 or tut.step_i != last, "seat": me().get("seat", ""), "hp": me().get("hp", 0)})
+		if tut.step_i == last and tut._done_t < 0.0:
+			await shot("%d_%s_stuck" % [last, id])
+			issue("lesson step %s not done" % id)
+			break
+	await wait(2.0)
+	await shot("end")
+	qa("lf_end", {"min": snappedf((now_s() - t0) / 60.0, 0.1), "faults": Array(les.end_faults()) if les.has_method("end_faults") else []})
