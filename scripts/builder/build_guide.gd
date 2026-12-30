@@ -34,6 +34,7 @@ const HEADS := {"school": "BUILD SCHOOL", "more": "DOORS, DECKS, GUNNERS", "fix"
 ## The thruster's only way in: without it nobody walks there.
 static var DOOR := Doorways.key(Vector3i(-2, 0, 1), Vector3i(-2, 0, 2))
 static var flown := ""           # the school's ship that has just taken off
+static var offering := ""        # the ship whose offer has no answer yet
 var _on_btn: Button              # "Go on", only on the offer after the flight
 var _skip_btn: Button
 var lesson := "school"
@@ -83,6 +84,7 @@ func _ready() -> void:
 	_on_btn.focus_mode = Control.FOCUS_NONE
 	_on_btn.visible = false
 	_on_btn.pressed.connect(func():
+		_answered()
 		lesson = "more"
 		begin())
 	row.add_child(_on_btn)
@@ -114,7 +116,7 @@ func begin() -> void:
 		_begin_more()
 		return
 	if lesson == "offer":
-		b._cfg_set("school_offered", true)   # once: afterwards it stands under Learn (vision, 29 Dec)
+		offering = b.design_name   # until it is answered: one more flight must not swallow it (30 Dec)
 		_open([{"does": "offer", "text": _offer_text(), "check": func(): return false}])
 		return
 	mark_seen()
@@ -221,10 +223,23 @@ func _say_opening() -> void:
 		b._say("Build School: build \"My first ship\" from a cockpit and a corridor.")
 
 
+## Go on or Not now: from then on it stands only under Learn (vision, 29 Dec).
+func _answered() -> void:
+	offering = ""
+	b._cfg_set("school_offered", true)
+
+
+## Does the lesson wait for TEST FLIGHT now?
+func at_test() -> bool:
+	return active() and steps[index].has("ui") and steps[index].ui.call() == b._test_btn
+
+
 func stop() -> void:
 	index = -1
+	b._info_dirty = true
 	visible = false
 	if lesson == "offer":
+		_answered()
 		if b._side:
 			b._side.visible = true
 		b._say("Doors, decks and gunners wait under Learn.")
@@ -271,6 +286,7 @@ func _go(i: int) -> void:
 		_pan_later(b.cells.keys())
 	_head.text = HEADS[lesson] + ("   %d / %d" % [i + 1, steps.size()] if lesson != "offer" else "")
 	_text.text = st.text
+	b._info_dirty = true   # TEST FLIGHT wears the heavy frame only when it is the next click
 	if i > 0:
 		b._sfx("build_place")
 
@@ -604,6 +620,8 @@ func _play_all(shots: String, tag: String) -> Array:
 			if not steps[i].cells.call().is_empty() and not "Deck down" in _next_click(steps[i]):
 				fails.append("step %d: on the wrong deck it says '%s'" % [i + 1, _next_click(steps[i])])
 			b._set_layer(deck)
+		if lesson != "fix":
+			fails.append_array(await _still(i))
 		var t0 := Time.get_ticks_msec()
 		while index == i and Time.get_ticks_msec() - t0 < 6000:
 			await _solve(i)
@@ -623,6 +641,30 @@ func _play_all(shots: String, tag: String) -> Array:
 			fails.append("step %d stuck: %s" % [i + 1, _plain(steps[i].text)])
 			break
 	return fails
+
+
+## Picking a part never moves the drawing: the spot one looks at is the spot one
+## clicks, in the very next frame and once every card has its size.
+func _still(i: int) -> Array:
+	var out := []
+	var at := func() -> Vector2: return b._ed.global_position + b._ed_screen(Vector3i.ZERO)
+	var was: Vector2 = at.call()
+	var tool_was: String = b.tool
+	var empty: bool = b._hand_empty
+	for t in ["laser_lite", "thruster", "laser", "reactor"]:
+		b._set_tool(t)
+		for f in 6:
+			if at.call().distance_to(was) > 0.5:
+				out.append("step %d: picking %s moves the drawing by %s" % [i + 1, t, at.call() - was])
+				break
+			await get_tree().process_frame
+	if index == i:
+		if empty:
+			b._empty_hand()
+		else:
+			b._set_tool(tool_was)
+		await get_tree().process_frame
+	return out
 
 
 func _click_cell(p: Vector3i, button: MouseButton) -> void:

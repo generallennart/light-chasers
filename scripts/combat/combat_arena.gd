@@ -1084,7 +1084,11 @@ func first_flight_gap() -> float:
 		var t := str(c[0])
 		if DesignLib.is_weapon(t) and Defs.part_reach(t) > 0.0:
 			reach = minf(reach, Defs.part_reach(t))
-	return 0.0 if reach == INF else reach * Defs.TEST_FLIGHT_REACH_FRAC
+	if reach == INF:
+		return 0.0
+	# The very first one stands so close that the first shot shows (the judge as
+	# a stranger, 30 Dec: 0 of 4 hit at 384 m).
+	return minf(reach * Defs.TEST_FLIGHT_REACH_FRAC, Defs.FIRST_FLIGHT_GAP if Net.settings.get("first_flight", false) else INF)
 
 
 ## The longest reach of a live ship's working-or-not parts (cached per layout).

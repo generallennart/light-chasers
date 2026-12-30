@@ -690,6 +690,7 @@ const DUEL_MIN_GAP := 400.0
 ## cold run 1): it starts inside your own guns, at this share of your
 ## shortest gun's reach. Real fights keep the fair start above.
 const TEST_FLIGHT_REACH_FRAC := 0.8
+const FIRST_FLIGHT_GAP := 150.0   # m between the middles, the first flight ever (vision, 30 Dec)
 ## Builder SLOW tip: a ship slower than this (m/s top speed) is told so,
 ## with its number (vision cold run 3, 2026-12-19). Forward top speed; set so
 ## the slowest third of our own ships hears it (vision 24 Dec). Knob.

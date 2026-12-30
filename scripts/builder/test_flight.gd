@@ -40,6 +40,7 @@ static func end() -> void:
 			Net.settings[k] = _menu[k]
 	_menu = {}
 	Net.settings.erase("test_flight")
+	Net.settings.erase("first_flight")
 
 
 ## Top middle, all flight long: what this is, and the way back.

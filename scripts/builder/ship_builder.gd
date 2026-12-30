@@ -4123,6 +4123,7 @@ func _build_ui() -> void:
 	_ed.clip_contents = true
 	_ed.mouse_filter = Control.MOUSE_FILTER_STOP
 	_ed.draw.connect(_draw_editor)
+	_ed.item_rect_changed.connect(_hold_still)
 	_ed.gui_input.connect(_editor_input)
 	_ed.mouse_exited.connect(func(): _hover_ok = false; _update_preview())
 	_ui.add_child(_ed)
@@ -5303,7 +5304,7 @@ func _say_crew(need: Dictionary, a_ship: bool, alone: String, people: int) -> vo
 static func class_line(score: int, nxt: String) -> String:
 	if nxt == "":
 		return "Size %d, the biggest class there is." % score
-	return "Size %d. %s from %s: guns and shields add to it." % [score, nxt.get_slice(" at ", 0).to_upper(), nxt.get_slice(" at ", 1)]
+	return "Size %d%s. %s from %s: guns and shields add to it." % [score, ", the smallest there is" if score < int(DesignLib.CLASSES[-1][1]) else "", nxt.get_slice(" at ", 0).to_upper(), nxt.get_slice(" at ", 1)]
 
 
 func _show_class_tip() -> void:
@@ -5330,6 +5331,8 @@ func _refresh_info_now() -> void:
 	# A frame without cockpit, reactor or thrusters is not a ship: the line says
 	# what is missing instead of a class (vision cold run 2026-12-18).
 	var lacks := _lacks()
+	if not in_match:   # yellow is the next step: not while it can't fly, nor while a lesson points elsewhere
+		main_button(_test_btn, lacks.is_empty() and not (_guide and _guide.active() and not _guide.at_test()))
 	if lacks.is_empty():
 		_class_badge.text = str(st["class"]).to_upper() + "  "
 		_class_badge.add_theme_font_size_override("font_size", 22)
@@ -5535,18 +5538,23 @@ const FIT_RING := 2.0
 ## A ship that was all in the picture stays so when the builder changes its own
 ## window: another deck, the side view, a gun's reach bar, a taller card. What the
 ## person did (a wheel turn, a drag, a part built past the edge) stays theirs.
+## A click must land on the spot one was looking at, so nothing the hand or a card
+## does moves the drawing (the judge as a stranger, 30 Dec: picking the laser
+## pushed the ship 21 px up, and GUN HERE lay on the reactor).
 var _win_was := []
+var _mid_was := Vector2.INF   # the middle of the grid on the screen
+var _mid_win := Vector2.ZERO
 var _whole_seen := false
 var _fit_was := []   # zoom and place of the last fit: still the same = nobody moved it since
 
 
 func _keep_in_view() -> void:
-	var win := [layer, view_axis, _reach_bar(), _guide.steps.size() if _guide and _guide.active() else 0, _ed.size, snappedf(_hover_y(), 1.0)]
+	var win := [layer, view_axis, _guide.steps.size() if _guide and _guide.active() else 0, get_viewport().get_visible_rect().size]
 	if win != _win_was and not _win_was.is_empty():
 		var was := [_ed_cs, _ed_pan]
 		if _whole_seen and not _ship_in_view():
 			_ed_fit()
-		elif was == _fit_was and win[3] != _win_was[3]:   # a lesson ends or begins: the ship takes the room it leaves
+		elif was == _fit_was and win[2] != _win_was[2]:   # a lesson ends or begins: the ship takes the room it leaves
 			_ed_fit()
 			if _ed_cs < was[0] * 1.12:
 				_ed_cs = was[0]
@@ -5555,6 +5563,21 @@ func _keep_in_view() -> void:
 		_ed_dirty = true
 	_win_was = win
 	_whole_seen = _ship_in_view()
+
+
+## The grid got another size because a card or a line beside it grew: what is
+## drawn stays where it is on the screen.
+func _hold_still() -> void:
+	var mid := _ed.get_global_rect().get_center()
+	var win := get_viewport().get_visible_rect().size   # another window: everything moves
+	if _mid_was != Vector2.INF and mid != _mid_was and _fitted and win == _mid_win:
+		var untouched: bool = [_ed_cs, _ed_pan] == _fit_was
+		_ed_pan += _mid_was - mid
+		if untouched:
+			_fit_was = [_ed_cs, _ed_pan]
+		_ed_dirty = true
+	_mid_was = mid
+	_mid_win = win
 
 
 func _reach_bar() -> bool:   # wherever the mouse is: the view must not jump as it comes and goes
@@ -5608,7 +5631,8 @@ func _ed_fit() -> void:
 	# Room at the top for a guide card (Build School or START HERE).
 	var top := maxf(_hover_y(), 152.0 + 34.0 if _first_steps_left() > 0 and not (_guide and _guide.active()) and view_axis == 0 else 0.0)   # + FRONT under the card
 	# And at the foot for the key hints, where the cursor card docks.
-	var foot := _foot_room()
+	# (always with room for the reach bar: it comes with every gun picked)
+	var foot := maxf(_foot_room(), RangeLine.H + RangeLine.ROW + 8.0)
 	_ed_cs = clampf(minf(_ed.size.x / span.x, (_ed.size.y - top - foot) / span.y), 6.0, 56.0)
 	_ed_pan = -(lo + hi) * 0.5 * _ed_cs + Vector2(0, (top - foot) * 0.5)
 	_fit_was = [_ed_cs, _ed_pan]
@@ -7746,6 +7770,7 @@ func _test(anyway := false) -> void:
 		return
 	TestFlight.begin(design_name, _enemy_pick.get_item_text(_enemy_pick.selected), [1, Net.BOTS_DUMMIES, Net.BOTS_MOVING_DUMMIES][_mode_pick.selected],
 		{"ship": design_name, "undo": _undo, "redo": _redo, "layer": layer, "tool": tool, "seat": seat, "facing": facing, "mirror": mirror, "ship_no": _ship_no})
+	Net.settings["first_flight"] = not bool(_cfg_get("flown_once", false))   # its target waits close by
 	_cfg_set("flown_once", true)   # the last step of Build School is a flight too
 	_fs_finish()   # flown once: START HERE has done its work (vision 2026-12-23)
 	if not (_guide and _guide.active()):   # the lesson sets its own target
@@ -7777,7 +7802,9 @@ func _land() -> void:
 	if was.layer != 0:
 		_set_layer(was.layer)
 	_say("Back from your flight. %s is saved." % design_name)
-	if BuildGuide.flown == design_name and not _cfg_get("school_offered", false):
+	if not BuildGuide.offering in ["", design_name]:   # another ship: the offer was about the first
+		BuildGuide.offering = ""
+	if (BuildGuide.flown == design_name or BuildGuide.offering == design_name) and not _cfg_get("school_offered", false):
 		_start_guide.call_deferred("offer")
 	BuildGuide.flown = ""
 
@@ -8157,7 +8184,7 @@ func _show_price() -> void:
 ## The one button that is the point of the page has a heavy frame: told by its
 ## form, not by its colour alone (vision, 29 Dec).
 func main_button(btn: Button, on: bool) -> void:
-	if btn.get_meta("main", null) == on:
+	if btn.has_meta("main") and btn.get_meta("main") == on:
 		return
 	btn.set_meta("main", on)
 	btn.add_theme_color_override("font_color", WARN if on else Color(0.8, 0.85, 0.92))
@@ -11634,7 +11661,11 @@ func _fold_sheet() -> void:
 	_sheet_btn.text = "LESS ABOUT THIS SHIP" if _sheet_open else "MORE ABOUT THIS SHIP"
 	for n: Control in [_sys_title, _sys_flow, _cp_label, _cp_bar, _class_note, _stats, _speed_more]:
 		n.visible = _sheet_open
-	for n: Control in [_class_next, _about, _bars.power[0].get_parent()]:   # these may have nothing to say
+	if not _sheet_open and _class_badge.text.strip_edges() in ["POD", "SHUTTLE"]:   # a newcomer's first word here: say what it means
+		_class_next.text = "The smallest ship there is." if _class_badge.text.begins_with("POD") else "A small ship for one or two people."
+	else:
+		_class_next.visible = _class_next.visible and _sheet_open
+	for n: Control in [_about, _bars.power[0].get_parent()]:   # these may have nothing to say
 		n.visible = n.visible and _sheet_open
 
 
