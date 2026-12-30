@@ -345,7 +345,8 @@ func on_rock_mined(by: Node, material: String, units: float) -> void:
 ## Nothing more goes in: the last pickup was refused and no square came free
 ## since. (All squares in use alone is not it: a half-filled one takes more.)
 func hold_full(s: Node) -> bool:
-	return s.has_meta("hold_full") and capacity(s) > 0.0 and store().squares_used(s) >= capacity(s)
+	var fits := capacity(s)
+	return fits > 0.0 and store().squares_used(s) >= fits and (s.has_meta("hold_full") or used(s.ship_id) >= fits - 0.001)   # a pickup was refused, or it is full to the brim: never "320 of 320"
 
 
 ## A collector or the hull took a pickup aboard.
@@ -404,6 +405,7 @@ func _step_mining(delta: float) -> void:
 		var s = arena.ships[id]
 		if not s.alive or mining_off.has(id) or not s.has_power() or hold_full(s):
 			continue   # (a full hold: the lasers rest, and nothing gives the ship away any more)
+		var thaw := WakeStar.thaw(arena.galaxy, s)   # ore in a woken star's light, rare matter not (economy, 29 Dec)
 		var hand := HandCut.piece(arena, s)   # what a person at the control room looks at and cuts
 		var nose := HandCut.piece(arena, s, "helm")   # ... and the pilot, who holds the button on something bright
 		if not HandCut.bright(self, nose):
@@ -422,7 +424,7 @@ func _step_mining(delta: float) -> void:
 						beams.append([id, i, "wreck", hand[1]])
 						s.set_meta("last_mine", Defs.game_time())
 				elif not hand.is_empty():
-					var hit = asteroids.cut_piece(s, hand[0], hand[1], from, HandCut.STRENGTH * EconDefs.CUT_RATE * gather_mult() * delta)
+					var hit = asteroids.cut_piece(s, hand[0], hand[1], from, HandCut.STRENGTH * EconDefs.CUT_RATE * gather_mult() * (1.0 if Items.is_rare(rock_info[hand[0]].material) else thaw) * delta)
 					if hit != null:
 						s.set_meta("last_mine", Defs.game_time())
 						beams.append([id, i, "rock", hand[0], hit])
@@ -442,7 +444,7 @@ func _step_mining(delta: float) -> void:
 			if t[0] == "rock":
 				# Cosmoteer: the laser breaks chunks; ore floats free and a
 				# collector (or the hull) brings it aboard.
-				var at = asteroids.cut(s, i, t[1], from, _trial_cut * EconDefs.CUT_RATE * gather_mult() * delta, hand[1] if hand.size() == 2 and hand[0] is int and hand[0] == t[1] else -1)
+				var at = asteroids.cut(s, i, t[1], from, EconDefs.CUT_RATE * gather_mult() * (1.0 if Items.is_rare(rock_info[t[1]].material) else thaw) * delta, hand[1] if hand.size() == 2 and hand[0] is int and hand[0] == t[1] else -1)
 				if at != null:
 					s.set_meta("last_mine", Defs.game_time())   # it shows in an ore cluster (VoidSight)
 					beams.append([id, i, "rock", t[1], at])
@@ -530,6 +532,7 @@ func _step_bases(delta: float) -> void:
 		if b == null:
 			_say_unloaded(s)
 			s.remove_meta("dock_load")
+			s.remove_meta("dock_crates")
 			s.remove_meta("dock_made")
 			s.remove_meta("dock_waits")
 			s.remove_meta("dock_did")
@@ -562,10 +565,15 @@ func _say_unloaded(s: Node) -> void:
 	if brought.is_empty() or brought.values().reduce(func(a, n): return a + n, 0.0) < UNLOADED_LEAST:
 		return
 	NextShip.unloaded(self, s.team, brought)
+	var paid := NextShip.paid(self, s.team, brought)
 	var words := unloaded_words(brought, home != null)
 	for p in arena.crew:
 		if arena.crew[p].ship == s.ship_id and BotBoard.person(arena.crew[p]):
 			arena.notify_peer(p, words)
+			if not paid.is_empty() and p == multiplayer.get_unique_id():
+				view.load_paid(paid)
+			elif not paid.is_empty() and multiplayer.get_peers().has(p):
+				view.load_paid.rpc_id(p, paid)
 
 
 static func unloaded_words(brought: Dictionary, sold: bool) -> String:
@@ -623,6 +631,40 @@ func _mend_medbay(b: Node, delta: float) -> void:
 		arena.log_event("base_medbay_mended", {"team": b.team})
 
 
+## Goods went into the store just now: every screen lets crates cross (CrateRun), one
+## run a visit, for as long as something really goes over. [base, main material, when]
+func _crates_run(s: Node, b: Node, m: String) -> void:
+	var run: Array = s.get_meta("dock_crates", [])
+	if run.is_empty():
+		var held := {m: 0.0}
+		for k in store().store(s.ship_id):
+			if Items.material(k) != "":
+				held[Items.material(k)] = held.get(Items.material(k), 0.0) + float(store().store(s.ship_id)[k])
+		for o in held:
+			if held[o] > held[m]:
+				m = o
+		run = [b.ship_id, m, time]
+	run[2] = time
+	s.set_meta("dock_crates", run)
+
+
+## ship -> [base, material] of all whose load goes ashore right now.
+func _crates_now() -> Dictionary:
+	var out := {}
+	for id in arena.ships:
+		var run: Array = arena.ships[id].get_meta("dock_crates", [])
+		if run.size() != 3:
+			continue
+		if time - run[2] < CRATES_GO_ON:
+			out[id] = [run[0], run[1]]
+		else:
+			run.append("over")   # one run a visit, also when a crumb goes over later
+	return out
+
+
+const CRATES_GO_ON := 0.7   # s without a piece: the run is over
+
+
 func _mend_time() -> float:
 	return maxf(0.1, float(EconDefs.knob("econ_medbay_mend_time", EconDefs.MEDBAY_MEND_TIME)))
 
@@ -675,6 +717,8 @@ func _unload(s: Node, b: Node, delta: float) -> void:
 		var brought: Dictionary = s.get_meta("dock_brought", {})
 		brought[m] = brought.get(m, 0.0) + n
 		s.set_meta("dock_brought", brought)
+		if brought.values().reduce(func(a, q): return a + q, 0.0) >= UNLOADED_LEAST:   # no crate for a crumb that found room in a full store
+			_crates_run(s, b, m)
 		budget -= n
 		if Items.is_ore(k):
 			_count(s.team, "unloaded", n * EconDefs.MATERIALS[m].value)
@@ -1784,6 +1828,7 @@ func home_boost(team: int) -> float:
 
 
 var next_for := {}    # team -> [loads, short kind, the store then] since the last empty hold (NextShip)
+var next_costs := {}   # ship -> its price with a full tank
 var next_seen := {}   # team -> when that was
 var income_lost := {}   # team -> the material whose income finds no room right now, "" = both: gone, not owed
 var _trial_cut: float = (func() -> float:   # trial: the pilot aims by hand
@@ -2535,6 +2580,7 @@ func _snapshot() -> Dictionary:
 		"nests": arena.get_node("Pirates").nests() if arena.has_node("Pirates") else [],
 		"roofs": roof.snapshot() if roof else {}, "posts": posts.snapshot() if posts else {}, "silent": posts.silent() if posts else {}, "ruins": PostGround.ruins(arena), "kits": posts.kits.duplicate() if posts else {}, "kit_lines": posts.helm_lines() if posts else {},
 		"home": home.snapshot() if home else {},
+		"crates": _crates_now(),
 		"next": NextShip.snapshot(self),
 		"lost_income": income_lost.duplicate(),
 		"war": war.snapshot(),

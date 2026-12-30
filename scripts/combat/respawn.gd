@@ -388,6 +388,11 @@ static func _clear(c: Dictionary) -> void:
 		c.erase(k)
 
 
+## Nobody loses health where they woke before they can see it (vision, 29 Dec; QA: three
+## times dead in a room without air): the black lifts for 0.8 s, and a friend's screen
+## is a little behind. Counted down by CombatArena._hurt_crew_inside.
+const EYES := 2.0   # s. Knob
+
 ## On foot at the station, whole.
 static func wake(arena: Node, peer: int, s: Node) -> void:
 	var c: Dictionary = arena.crew[peer]
@@ -396,6 +401,7 @@ static func wake(arena: Node, peer: int, s: Node) -> void:
 	c.dead = 0.0
 	c.hp = Skill.top_hp(c)
 	_clear(c)
+	c["eyes"] = EYES
 	arena._put_on_foot(peer, s.ship_id, at)
 	arena.log_event("respawned", {"peer": peer, "ship": s.display_name(), "part": s.types[i] if i >= 0 else "none"})
 

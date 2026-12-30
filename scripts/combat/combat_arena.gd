@@ -306,6 +306,10 @@ func _ready() -> void:
 			var et: Node = load("res://scripts/dev/end_lan_test.gd").new()
 			et.arena = self
 			add_child(et)
+		if a.begins_with("--crates-test="):
+			var lt: Node = load("res://scripts/dev/crates_lan_test.gd").new()
+			lt.arena = self
+			add_child(lt)
 		if a.begins_with("--post-test="):
 			var ft: Node = load("res://scripts/dev/post_test.gd").new()
 			ft.arena = self
@@ -339,6 +343,11 @@ func _ready() -> void:
 			sl.arena = self
 			sl.role = a.trim_prefix("--strange-lan=")
 			add_child(sl)
+		if a.begins_with("--wake-lan="):
+			var wk: Node = load("res://scripts/dev/wake_lan.gd").new()
+			wk.arena = self
+			wk.role = a.trim_prefix("--wake-lan=")
+			add_child(wk)
 		if a.begins_with("--wind-look="):
 			var wl: Node = load("res://scripts/dev/wind_look.gd").new()
 			wl.arena = self
@@ -442,6 +451,10 @@ func _ready() -> void:
 		var gg: Node = load("res://scripts/dev/giant_guard.gd").new()
 		gg.rules = match_rules
 		add_child(gg)
+	if "--wake-guard" in OS.get_cmdline_user_args() and match_rules:
+		var wg: Node = load("res://scripts/dev/wake_guard.gd").new()
+		wg.rules = match_rules
+		add_child(wg)
 	if "--ore-guard" in OS.get_cmdline_user_args() and match_rules:
 		var og: Node = load("res://scripts/dev/ore_guard.gd").new()
 		og.rules = match_rules
@@ -3818,6 +3831,11 @@ func _hurt_crew_inside(delta: float) -> void:
 		if heal > 0.0 and vs.alive and vs.team == c.team and c.hp < Skill.top_hp(c):
 			c.hp = minf(Skill.top_hp(c), c.hp + heal * delta)
 			changed = true
+		if c.has("eyes"):   # just woken (Respawn.EYES)
+			c.eyes -= delta
+			if c.eyes <= 0.0 or suited:
+				c.erase("eyes")
+			dmg = 0.0
 		if dmg > 0.0 and not c.get("covered", false):
 			c.hp -= dmg * delta
 			if tutorial and tutorial.safe():
@@ -4971,6 +4989,8 @@ func declare_tile(ship_id: int, target_id: int, module: int, stepping := false) 
 	var t = ships[target_id]
 	if module >= t.types.size() or (module >= 0 and t.part_gone(module)) or Cloak.hides(t, c.team) or not same_space(s, t):
 		return
+	if BattleStations.no_part(s, t):
+		module = -1
 	s.target_id = target_id
 	s.target_module = module
 	Bot.person_called(s)
@@ -5489,6 +5509,9 @@ func ready_ears(id: int, peer: int) -> Array:
 
 @rpc("authority", "reliable")
 func _ship_ready_heard() -> void:
+	var after: int = DockSound._paid_ms + 1200 - Time.get_ticks_msec()   # the hatch first, then the bell (vision)
+	if after > 0 and after < 3000:
+		await get_tree().create_timer(after / 1000.0, false).timeout
 	Sfx.news("ship_ready", 1)
 
 
@@ -5639,7 +5662,7 @@ func _collide_rocks(s: Node) -> void:
 			continue
 		var n := away / d
 		var scrap := not scraps.is_empty() and Scrap.owns(self, rk)
-		if rk.size() > 3 and rk[3] == "star" and galaxy and galaxy.phenomena:
+		if rk.size() > 3 and galaxy and galaxy.phenomena and (rk[3] == "star" or WakeStar.deadly_body(galaxy.phenomena, rk)):
 			# A sun is plasma, not a wall (G 19:03): no bounce, you burn up in it.
 			galaxy.phenomena.body_impact(s, rk, 0.0)
 			continue
@@ -5979,7 +6002,7 @@ func _step_projectiles(delta: float) -> void:
 			var c := Geometry3D.get_closest_point_to_segment(rk[0], from, to)
 			if c.distance_to(rk[0]) <= rk[1]:
 				if rk.size() > 2 and galaxy and galaxy.phenomena:
-					galaxy.phenomena.body_shot(rk, c)
+					galaxy.phenomena.body_shot(rk, c, float(w.get("damage", 0.0)), int(p.owner))
 				_impact.rpc(c, IMPACT_ROCK, p.owner, p.team, p.seat, 0, -1, 0.0, false)
 				sim_rock_hits += 1
 				hit = true
@@ -5999,6 +6022,7 @@ func _step_projectiles(delta: float) -> void:
 			# ship that fired is safe (its guns cannot shoot through it).
 			if not (s.alive or s.wreck >= 0.0) or not _shot_in(p, s) or s.ship_id == p.owner or (s.team == p.team and s.wreck < 0.0 and not Gunnery.friendly_fire()):
 				continue
+			w = BattleStations.against(p.weapon, s)
 			var closest := Geometry3D.get_closest_point_to_segment(s.global_position, from, to)
 			var dist := closest.distance_to(s.global_position)
 			var sb: Array = shields_met(s, from, to, w, delta) if dist <= s.shield_radius() + s.velocity.length() * delta else []
@@ -6421,6 +6445,7 @@ func point_defense(ship: Node, module: int, spot = null) -> float:
 
 @rpc("authority", "call_local", "reliable")
 func _spawn_proj_visual(id: int, weapon: String, pos: Vector3, vel: Vector3, target: int, owner: int, team: int, seat: String, module := -1, sys := -1, dense := false) -> void:
+	BattleStations.saw_shot(self, ships.get(owner), weapon, pos, vel, seat)
 	if DisplayServer.get_name() == "headless":
 		return
 	# Colour says WHO fired: you (yellow, biggest), your ship's crew (white),
@@ -6452,7 +6477,9 @@ func _spawn_proj_visual(id: int, weapon: String, pos: Vector3, vel: Vector3, tar
 	if team < 0:
 		return   # meteors and other hazards: no gun, no muzzle, no shot sound
 	ArtFx.weapon_fired(_fx_root, m, weapon, pos, vel.normalized(), big)
-	Sfx.weapon(weapon, pos, 2.0 if rel == REL_ME else 0.0)
+	# No target = a rocket flying straight: it may be meant for us.
+	var ours := _aboard()
+	Sfx.weapon(weapon, pos, 2.0 if rel == REL_ME else 0.0, owner == ours or target == ours or target <= 0 and rel == REL_ENEMY)
 
 
 @rpc("authority", "call_local", "reliable")
@@ -7142,6 +7169,7 @@ func _boost_sounds() -> void:
 	SelfSound.step(self, get_physics_process_delta_time())
 	_grab_sounds()
 	TractorSound.step(self)
+	ShellSound.step(self)
 	_hatch_force_sound()
 	_door_pry_sound()
 	_wake_sounds()
@@ -9542,6 +9570,22 @@ func _crew_test_breath(fails: Array) -> void:
 	_put_in_seat(1, s.ship_id, seat)
 	if crew[1].hp > 40.0:
 		fails.append("air: sitting down heals (40 -> %.0f)" % crew[1].hp)
+	# Woken where there has been no air for long: whole until the picture is there, then it counts.
+	crew[1]["race"] = "human"
+	s.fires = {}
+	s.breaches = {t: 0.0}
+	for k in s.air:
+		s.air[k] = 0.0
+		s.air_low[k] = Defs.game_time() - 60.0
+	Respawn.wake(self, 1, s)
+	_put_on_foot(1, s.ship_id, Interior.tile_center(t))   # not at a medbay that heals meanwhile
+	var woken := []
+	for secs in [Respawn.EYES - 0.1, 1.2]:
+		for k in roundi(secs * 10.0):
+			_hurt_crew_inside(0.1)
+		woken.append(crew[1].hp)
+	if woken[0] != Skill.top_hp(crew[1]) or absf(Skill.top_hp(crew[1]) - woken[1] - Skill.top_hp(crew[1]) / 30.0 * 1.0) > 0.8 or crew[1].has("eyes"):
+		fails.append("air: woken without air, health at the end of the black and 1 s on: %s" % [woken])
 	# Bots: nobody of flesh aboard.
 	_put_on_foot(1, 0, Vector3.ZERO)
 	crew[1].walk = 0

@@ -96,12 +96,24 @@ static func blocker(s: Node, i: int, dir: Vector3) -> int:
 	return -1
 
 
-## A gun with "tracks" turns too slowly for ships of any other class. Never
+## How far gun i reaches THIS target, m: a roof gun's hard shells fly further than a
+## person can hit a small ship with them (BattleStations.HAND_REACH),
+## also while nobody sits there yet: who is sent to it must reach something. 0 = no reach of its own.
+static func reach_on(s: Node, i: int, target: Node) -> float:
+	var reach := Defs.part_reach(s.types[i])
+	return minf(reach, BattleStations.HAND_FAR) if target != null and BattleStations.is_roof(s, i) \
+		and not target.design.get("base", false) and not str(target.design.get("class", "")) in Defs.WEAPONS.laser_heavy.tracks else reach
+
+
+## A gun with "tracks" turns too slowly for ships of any other class, unless a
+## person sits at it (the Outpost's roof guns, BattleStations.by_hand). Never
 ## true without a target: a gunner may still shoot into the open.
-static func too_slow_for(s: Node, i: int, target: Node) -> bool:
+## `shown`: as raiders can know it, from what the gun has done (BattleStations.saw_shot).
+static func too_slow_for(s: Node, i: int, target: Node, shown := false) -> bool:
 	var tracks: Array = Defs.WEAPONS.get(Defs.MODULES[s.types[i]].get("weapon", ""), {}).get("tracks", [])
 	return target != null and not tracks.is_empty() and not target.design.get("base", false) \
-		and not str(target.design.get("class", "")) in tracks
+		and not str(target.design.get("class", "")) in tracks and not (BattleStations.hand_seen(s, i) if shown \
+		else BattleStations.by_hand(s, i) and s.global_position.distance_to(target.global_position) <= BattleStations.HAND_FAR)
 
 
 ## A base's slow roof lasers: do they shoot at us? Players must see why a
@@ -109,10 +121,27 @@ static func too_slow_for(s: Node, i: int, target: Node) -> bool:
 static func roof_gun_words(target: Node, mine: Node) -> String:
 	if target == null or mine == null or not target.alive:   # a silent post shoots at nobody
 		return ""
-	for i in target.types.size():
-		if target.types[i] == "laser_heavy" and target.hp[i] > 0.0:
-			return "ROOF LASERS: too slow to hit a ship this small" if too_slow_for(target, i, mine) else "ROOF LASERS: can hit a ship your size"
-	return ""
+	var up := range(target.types.size()).filter(func(i: int) -> bool: return target.types[i] == "laser_heavy" and target.hp[i] > 0.0)
+	if up.is_empty():
+		return ""
+	return "ROOF LASERS: too slow to hit a ship this small" if up.all(func(i: int) -> bool: return too_slow_for(target, i, mine, true)) else "ROOF LASERS: can hit a ship your size to %d m" \
+		% int(BattleStations.reach() if str(mine.design.get("class", "")) in Defs.WEAPONS.laser_heavy.tracks else BattleStations.HAND_REACH)
+
+
+## The same line once a roof gun has fired at a ship of my size: then it comes before
+## what the base is a match for (vision, 29 Dec). "" = nothing seen yet. A frigate reads
+## how far they reach before it is there: they outreach all it has.
+const WARN_REACH := 1.7   # from this many times their reach on
+static func roof_seen_words(target: Node, mine: Node) -> String:
+	if target == null or mine == null or target.team == mine.team or not target.alive:
+		return ""
+	if str(mine.design.get("class", "")) in Defs.WEAPONS.laser_heavy.tracks:
+		var up := range(target.types.size()).any(func(i: int) -> bool: return target.types[i] == "laser_heavy" and target.hp[i] > 0.0)
+		var near: bool = mine.system == target.system and mine.global_position.distance_to(target.global_position) < WARN_REACH * BattleStations.reach()
+		return "ROOF LASERS reach you to %d m" % int(BattleStations.reach()) if up and near else ""
+	if not range(target.types.size()).any(func(i: int) -> bool: return target.hp[i] > 0.0 and BattleStations.hand_seen(target, i)):
+		return ""
+	return roof_gun_words(target, mine)
 
 
 const HEAVY_CELLS := 6   # a gun this big is a heavy one: Laser M, Cannon M, Rocket M and up
@@ -124,7 +153,7 @@ static func guns_facing(b: Node, mine: Node) -> Array[int]:
 	var found: Array[int] = []
 	for i in b.types.size():
 		var t: String = b.types[i]
-		if b.hp[i] <= 0.0 or b.ghost[i] or not b.switched_on(i) or not Defs.family(t) in ["laser", "cannon", "rocket"] or too_slow_for(b, i, mine):
+		if b.hp[i] <= 0.0 or b.ghost[i] or not b.switched_on(i) or not Defs.family(t) in ["laser", "cannon", "rocket"] or too_slow_for(b, i, mine, b.team != mine.team):
 			continue
 		var dir: Vector3 = mine.global_position - b.to_global(b.cell_pos(i))
 		# Its middle or an edge of it: past its own roof a gun hit a shuttle's
@@ -149,10 +178,11 @@ static func facing_words(b: Node, mine: Node) -> String:
 
 ## "" = gun i can fire along dir; "slow" = can't follow a target this small; "arc" = outside its cone; "blocked" = one of
 ## our own parts is in the way (Cosmoteer: guns never shoot through you).
-static func can_bear(s: Node, i: int, dir: Vector3) -> String:
+## hand: asked for a person who would sit down at it.
+static func can_bear(s: Node, i: int, dir: Vector3, hand := false) -> String:
 	if dir.length() < 0.0001:
 		return "arc"
-	if too_slow_for(s, i, s.enemy_target()):
+	if not hand and too_slow_for(s, i, s.enemy_target()):
 		return "slow"
 	if not in_arc(s, i, dir):
 		return "arc"
@@ -259,7 +289,7 @@ static func click_hits(s: Node, i: int, t: Node, aim: Vector3) -> bool:
 	if t == null or not t.alive or s.hp[i] <= 0.0 or not arena.same_space(s, t):
 		return false
 	var m: Vector3 = s.global_transform * s.cell_pos(i)
-	var reach := Defs.part_reach(s.types[i])
+	var reach := reach_on(s, i, t)
 	var dir := fire_dir(s, i, aim)
 	return (reach <= 0.0 or m.distance_to(t.global_position) <= reach + t.radius) and can_bear(s, i, shot_dir(s, i, dir)) == "" and on_target(s, i, t, dir)
 

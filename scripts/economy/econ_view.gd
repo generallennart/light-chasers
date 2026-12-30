@@ -41,6 +41,13 @@ func _ready() -> void:
 	add_child(names)
 
 
+## The host tells who unloaded what the load paid for (LoadPicture).
+@rpc("authority", "call_remote", "reliable")
+func load_paid(told: Array) -> void:
+	if hud != null and told.size() == 3:
+		hud.load_picture.show_load(told)
+
+
 ## What the team's store is short of for the next ship that fights (NextShip).
 func next_ship(team: int) -> Dictionary:
 	return NextShip.told(snap, team)
@@ -231,9 +238,32 @@ func receive(data: Dictionary) -> void:
 	_update_rocks()
 	FieldPosts.receive(arena().ships, data)
 	Roof.receive(arena().ships, data)
+	_run_crates(data.get("crates", {}))
 	if not _headless:
 		for id in arena().ships:
 			FabGear.show(arena().ships[id])
+
+
+var crates := {}       # ship -> its CrateRun, or null without a screen, while its load goes ashore
+var crates_seen := 0   # runs so far (tests)
+
+## A ship's load goes ashore: crates cross for as long as the host says so.
+func _run_crates(now: Dictionary) -> void:
+	for id in crates.keys():
+		if not now.has(id):
+			if is_instance_valid(crates[id]):
+				crates[id].stop()
+			crates.erase(id)
+	for id in now:
+		if crates.has(id):
+			continue
+		var s: Node = arena().ships.get(id)
+		var b: Node = arena().ships.get(now[id][0])
+		if s != null and b != null:
+			crates_seen += 1
+			if "--crates-test=client" in OS.get_cmdline_user_args():
+				print("CRATES run of %s (%d) t %.1f %s" % [s.design.name, id, snap.t, now[id]])
+			crates[id] = null if _headless else CrateRun.start(s, b, now[id][1])
 
 
 func _update_rocks() -> void:

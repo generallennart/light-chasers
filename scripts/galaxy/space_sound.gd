@@ -43,6 +43,9 @@ const ASH_COMES := 15.0       # s before a flare star's ash is over you that you
 const ASH_GOES := 20.0        # ... and s it thins out before it has rolled past: AshFront.plate counts the same ones
 const BEGINS_DB := -2.0       # dB, a system begins to turn
 const TURNS_DB := -4.0        # dB, a star turning to strange matter
+const WAKES_DB := -10.0       # dB, a sleeping star's flare
+const COUNT_DB := -20.0       # dB, the seconds before it, only near it (WakeStar.COUNT_NEAR)
+const AWAKE := 0.9           # of a burning star's bed: one that woke is a small sun, heard within WakeStar.BET_NEAR
 const WARN_RISE := 4.0        # s before a warned event: the rising rumble
 
 static var beds_off: Array = []   # dev (news clip): the same moment without this bed
@@ -60,6 +63,9 @@ var _t := 0.0
 var _warn_done: Dictionary = {}   # "sys:until" -> true
 var _sweep_done := -1
 var _turning: Dictionary = {}     # sys -> how far a seeded system had turned a tick ago
+var _woken: Dictionary = {}       # "sys:i" -> the flare (t0) that rang here
+var _count: AudioStreamPlayer3D = null
+var _count_of := ""               # "sys:i:t0" of the count that sounds
 var _infall := [0.0, -9.0]        # [u, ticks s] while our ship falls past a horizon
 
 
@@ -138,6 +144,7 @@ func _process(delta: float) -> void:
 		_drive(bed, cur, L, w[1], w[2])
 	_warnings(L)
 	_star_turns(L)
+	_wakes(L)
 	_pulsar(L)
 
 
@@ -163,6 +170,10 @@ func _measure(L: Vector3) -> Dictionary:
 			var hurt := maxf(float(st.heat), float(st.kill))
 			var d: float = L.distance_to(sp[0])
 			take.call("sp_star_loop", near(d, float(st.r) * 1.05, hurt * 1.4), sp[0], clampf(pow(600.0 / maxf(float(st.r), 50.0), 0.15), 0.75, 1.25))
+	for w in s.get("wake", []):   # a sleeping star that woke burns like any other, small and only near
+		var src: Vector3 = s.offset + (w.at as Vector3)
+		if WakeStar.reach(w, ph.clock()) > 0.0:
+			take.call("sp_star_loop", AWAKE * WakeStar.heat(w, ph.clock()) * near(L.distance_to(src), WakeStar.R * 1.5, WakeStar.BET_NEAR), src, 1.1)
 	# Holes (black, white, primordial; neutron stars are solid: no bed).
 	for h in ph.holes_cached(sys):
 		if h.get("solid", false):
@@ -183,6 +194,7 @@ func _measure(L: Vector3) -> Dictionary:
 	# Features: ion storms, nebulae, strangelets.
 	var local: Vector3 = L - s.offset
 	var now: float = ph.clock()
+	var gas := 0.0 if WakeStar.lit(s, local, now) else 1.0   # no gas where a woken star shines
 	for f in s.features:
 		var fp: Vector3 = Gen.feature_pos(f, now)
 		var r := float(f.get("radius", 0.0))
@@ -199,9 +211,9 @@ func _measure(L: Vector3) -> Dictionary:
 			_:
 				if f.has("arm"):   # a ring or streams through the whole system: heard in the gas, not beside it
 					if str(f.kind).begins_with("nebula_"):
-						take.call("sp_nebula_loop", WindArm.at(f.arm, local, WindArm.clock), L + Vector3.UP, 1.0)
+						take.call("sp_nebula_loop", gas * WindArm.at(f.arm, local, WindArm.clock), L + Vector3.UP, 1.0)
 				elif str(f.kind).begins_with("nebula_"):
-					take.call("sp_nebula_loop", near(d, r * 0.6, r + 400.0), s.offset + fp, 1.0)
+					take.call("sp_nebula_loop", gas * near(d, r * 0.6, r + 400.0), s.offset + fp, 1.0)
 	# Grit along your own hull while you fly through dust: the pilot's own (vision 24 Dec).
 	var me: Dictionary = galaxy.arena.crew.get(multiplayer.get_unique_id(), {})
 	var mine = galaxy.arena.ships.get(int(me.get("ship", 0))) if me.get("seat", "") == "helm" and int(me.get("walk", 0)) == 0 else null
@@ -310,6 +322,41 @@ func _star_turns(L: Vector3) -> void:
 		_turning[sys] = p
 
 
+## A sleeping star wakes (specs/sleeping-star-look-plan.md): near it a hum climbs with
+## the count on the plate and runs into the swell of the flare, which everybody in the
+## system hears once. Who comes later, or it falls asleep: nothing (vision, 29 Dec).
+func _wakes(L: Vector3) -> void:
+	var sys := _sys_at(L)
+	var s: Dictionary = galaxy.system(sys)
+	var t: float = _ph().clock()
+	var counts := ""
+	for i in s.get("wake", []).size():
+		var w: Dictionary = s.wake[i]
+		var src: Vector3 = s.offset + (w.at as Vector3)
+		var left := WakeStar.counting(w, t)
+		var key := "%d:%d" % [sys, i]
+		if left > 0.0 and left <= WakeStar.COUNT and L.distance_to(src) < WakeStar.COUNT_NEAR:
+			counts = "%s:%.1f" % [key, float(w.t0)]
+			if _count_of != counts and left > 0.5:
+				_hush_count()
+				_count_of = counts
+				_count = _at("sp_wake_count", L, src, COUNT_DB, 1.0, WakeStar.COUNT - left)
+		elif float(w.t0) > WakeStar.ASLEEP and t >= float(w.t0) and t < float(w.t0) + 1.0 and _woken.get(key, WakeStar.ASLEEP) != w.t0:
+			_woken[key] = w.t0
+			_at("sp_wake_swell", L, src, WAKES_DB)
+			counts = _count_of   # the hum runs out by itself
+	if counts == "" and _count_of != "":
+		_hush_count()
+
+
+## Out of its reach or out of its system: the hum goes, within the time a step takes.
+func _hush_count() -> void:
+	_count_of = ""
+	if is_instance_valid(_count) and _count.playing and _count.get_playback_position() < WakeStar.COUNT:
+		_count.create_tween().tween_property(_count, "volume_db", -60.0, 0.6)
+	_count = null
+
+
 ## Warned events (flares, quakes, eruptions, novae, mergers...): a rumble
 ## that rises into the moment it hits, for the listener's system.
 func _warnings(L: Vector3) -> void:
@@ -371,13 +418,17 @@ func _beam_until(L: Vector3, s: Dictionary) -> float:
 
 
 ## Plays a one-shot from the direction of `src`, at `volume_db`.
-func _at(sound: String, L: Vector3, src: Vector3, volume_db: float, pitch := 1.0) -> void:
+func _at(sound: String, L: Vector3, src: Vector3, volume_db: float, pitch := 1.0, from := 0.0) -> AudioStreamPlayer3D:
 	var dir := src - L
-	var p := Sfx.play(sound, L + (dir.normalized() * NEAR if dir.length() > 1.0 else Vector3(0, NEAR, 0)), volume_db - 6.0 + _duck * 0.5, 0.04, self)   # events sit under combat (vision: ~-22 LUFS ambience)
+	var p := Sfx.play(sound, L + (dir.normalized() * NEAR if dir.length() > 1.0 else Vector3(0, NEAR, 0)), volume_db - 6.0 + _duck * 0.5, 0.04 if not sound.begins_with("sp_wake") else 0.0, self)   # (a chord keeps its pitch) events sit under combat (vision: ~-22 LUFS ambience)
 	if p:
 		p.unit_size = 30.0
 		p.pitch_scale *= pitch
+		if from > 0.1:
+			p.stop()   # without it the first start tells its end, and Sfx frees the player
+			p.play(from)
 		_ride(p, dir.normalized() if dir.length() > 1.0 else Vector3.UP)
+	return p
 
 
 ## A one-shot keeps its direction from the listener while it plays.
