@@ -10,6 +10,7 @@ const SAVE_DIR := "user://galaxies"
 const CODE_PREFIX := "LCG1:"
 const CODE_MAX := 20000
 const TITLE_MAX := 40
+const PLAYED_MAX := 5   # galaxies that kept themselves when PLAY was pressed
 const Gen := preload("res://scripts/galaxy/galaxy_gen.gd")
 ## One worker at a time makes galaxies: they share the generator's caches.
 static var work := Mutex.new()
@@ -31,18 +32,78 @@ static func save_dir() -> String:
 	return SAVE_DIR
 
 
-static func _file(title: String) -> String:
-	return "%s/%s.json" % [save_dir(), title.validate_filename()]
+static func played_dir() -> String:
+	return save_dir() + "/played"
+
+
+static func _file(title: String, dir := "") -> String:
+	return "%s/%s.json" % [dir if dir != "" else save_dir(), title.validate_filename()]
 
 
 ## Titles of the saved galaxies, by name.
-static func names() -> Array:
+static func names(dir := "") -> Array:
 	var out: Array = []
-	for f in DirAccess.get_files_at(save_dir()) if DirAccess.dir_exists_absolute(save_dir()) else PackedStringArray():
+	var at := dir if dir != "" else save_dir()
+	for f in DirAccess.get_files_at(at) if DirAccess.dir_exists_absolute(at) else PackedStringArray():
 		if f.ends_with(".json"):
 			out.append(f.trim_suffix(".json"))
 	out.sort_custom(func(a, b): return str(a).naturalnocasecmp_to(str(b)) < 0)
 	return out
+
+
+## The saved galaxy a save under this title would replace, "" = none (Windows
+## holds "Home" and "HOME" for one file).
+static func taken(title: String, dir := "") -> String:
+	var want := title.strip_edges().left(TITLE_MAX).validate_filename().to_lower()
+	for n in names(dir):
+		if str(n).to_lower() == want:
+			return n
+	return ""
+
+
+## Played galaxies, the last one first.
+static func played() -> Array:
+	var all := names(played_dir()).map(func(n): return [_when(n), n])
+	all.sort_custom(func(a, b): return a > b)
+	return all.map(func(a): return a[1])
+
+
+static func _when(title: String) -> int:
+	var d: Variant = JSON.parse_string(FileAccess.get_file_as_string(_file(title, played_dir())))
+	return _int(d.get("played_at"), 0) if d is Dictionary else 0
+
+
+## PLAY keeps the galaxy by itself, so nothing is lost and nothing asked: apart
+## from those saved by hand, never under one of their names, the last few only.
+## The name it got, "" when it could not be written.
+static func keep_played(recipe: Dictionary, title: String) -> String:
+	var got := clean(recipe)
+	if got[1] != "":
+		return ""
+	title = title.strip_edges().left(TITLE_MAX - 4).validate_filename()
+	var same := func(n: String) -> bool:
+		var was: Dictionary = load_named(n, played_dir())[0]
+		was["title"] = got[0].title
+		return JSON.stringify(was, "", true) == JSON.stringify(got[0], "", true)
+	var name := ""
+	for n in played():   # the same galaxy once more
+		if same.call(n) and taken(n) == "":
+			name = n
+			break
+	if name == "":
+		name = title
+		var k := 2
+		while taken(name) != "" or taken(name, played_dir()) != "":
+			name = "%s %d" % [title, k]
+			k += 1
+	var one: Dictionary = got[0].duplicate(true)
+	one["title"] = name
+	one["played_at"] = maxi(int(Time.get_unix_time_from_system() * 1000.0), played().reduce(func(m, n): return maxi(m, _when(n) + 1), 0))
+	if _write(one, _file(name, played_dir())) != "":
+		return ""
+	for n in played().slice(PLAYED_MAX):
+		remove(n, played_dir())
+	return name
 
 
 ## "" when saved, else what went wrong. Saving under a used name replaces it.
@@ -54,27 +115,35 @@ static func save(recipe: Dictionary, title: String) -> String:
 	if got[1] != "":
 		return got[1]
 	got[0]["title"] = title
-	DirAccess.make_dir_recursive_absolute(save_dir())
+	var was := taken(title)
+	var why := _write(got[0], _file(title))
+	if why == "" and was != "" and was != title:   # the same name in other letters
+		if FileAccess.file_exists(_file(was)) and names().has(was) and names().has(title):
+			remove(was)
+	return why
+
+
+static func _write(what: Dictionary, path: String) -> String:
+	DirAccess.make_dir_recursive_absolute(path.get_base_dir())
 	# Written beside it first: a crash never leaves half a galaxy.
-	var tmp := _file(title) + ".tmp"
-	var f := FileAccess.open(tmp, FileAccess.WRITE)
+	var f := FileAccess.open(path + ".tmp", FileAccess.WRITE)
 	if f == null:
 		return "the file could not be written"
-	f.store_string(JSON.stringify(got[0], "\t"))
+	f.store_string(JSON.stringify(what, "\t"))
 	f.close()
-	return "" if DirAccess.rename_absolute(tmp, _file(title)) == OK else "the file could not be written"
+	return "" if DirAccess.rename_absolute(path + ".tmp", path) == OK else "the file could not be written"
 
 
 ## [recipe, ""] or [{}, why].
-static func load_named(title: String) -> Array:
-	if not FileAccess.file_exists(_file(title)):
+static func load_named(title: String, dir := "") -> Array:
+	if not FileAccess.file_exists(_file(title, dir)):
 		return [{}, "there is no galaxy of that name"]
-	return clean(JSON.parse_string(FileAccess.get_file_as_string(_file(title))))
+	return clean(JSON.parse_string(FileAccess.get_file_as_string(_file(title, dir))))
 
 
-static func remove(title: String) -> void:
-	if FileAccess.file_exists(_file(title)):
-		DirAccess.remove_absolute(_file(title))
+static func remove(title: String, dir := "") -> void:
+	if FileAccess.file_exists(_file(title, dir)):
+		DirAccess.remove_absolute(_file(title, dir))
 
 
 static func to_code(recipe: Dictionary) -> String:

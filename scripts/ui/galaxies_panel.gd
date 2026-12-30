@@ -20,6 +20,8 @@ const PALE := Color("fffbe8")   # chosen, or look here (yellow is a team)
 const STOP := Color("ff7a4d")
 const DISC := 58.0            # a system's picture on the map, px radius
 const UNDO_MAX := 60
+const KEY := ["gate", "outpost", "exchange", "nest", "world"]
+const KEY_WORD := {"gate": "Jump gate", "outpost": "Home base", "exchange": "Exchange", "nest": "Pirate nest", "world": "World"}
 
 var recipe := {}
 var picked := 0
@@ -40,12 +42,18 @@ var type_rows := {}           # type -> Button
 
 var _undo: Array = []
 var _redo: Array = []
+var _replace := false         # yes, the other one of that name may go
 var _worked := false          # changed by hand since the last save
 var _busy := false            # the worker is making pictures
 var _again := false
 var _task := -1
 var _list: VBoxContainer
 var _status_l: Label
+var _key_row: VBoxContainer   # what stands on this map, told by its form
+var _key_now: Array = []
+var _lit := ""                 # the entry of the key under the mouse
+var _here: Label               # START HERE under ROLL, until the first roll
+static var _rolled := false
 var _fix: Button
 var _sys_name: LineEdit
 var _sys_line: Label
@@ -72,6 +80,11 @@ func _ready() -> void:
 		_land()
 	if recipe.is_empty():
 		recipe = GalaxyLib.fresh(_dice(), 4, 2)
+	# The menu hands over what is chosen there: is it one of yours, unchanged?
+	var own := GalaxyLib.taken(str(recipe.get("title", "")))
+	if own != "" and not recipe.has("from") and var_to_str(GalaxyLib.load_named(own)[0]) == var_to_str(GalaxyLib.clean(recipe)[0]):
+		recipe["from"] = own
+		name_edit.text = own
 	_changed()
 
 
@@ -175,6 +188,7 @@ func roll_all() -> void:
 	if which.is_empty():
 		_say("Every system is kept. Click a lock to free one.")
 		return
+	_rolled = true
 	change(GalaxyLib.reroll(recipe, which, _dice()), "Rolled %s" % ("a new galaxy" if kept.is_empty() else "all but %d kept" % kept.size()))
 
 
@@ -242,6 +256,11 @@ func resize_to(systems: int, teams: int) -> void:
 
 
 func save() -> bool:
+	var other := GalaxyLib.taken(name_edit.text)
+	if other != "" and other != str(recipe.get("from", "")) and not _replace:
+		_ask_replace(other)
+		return false
+	_replace = false
 	var why := GalaxyLib.save(recipe, name_edit.text)
 	if why != "":
 		_say("Not saved: %s%s." % [why, ". Type it and press Enter, then it goes on" if _then.is_valid() else ""])
@@ -249,6 +268,8 @@ func save() -> bool:
 			name_edit.grab_focus()
 		return false
 	recipe["title"] = name_edit.text.strip_edges()
+	recipe["from"] = GalaxyLib.taken(name_edit.text)
+	GalaxyLib.remove(recipe.from, GalaxyLib.played_dir())   # saved by hand now
 	_worked = false
 	_fill_list()
 	_say("Saved. The menu's Galaxy list has it too.")
@@ -257,6 +278,17 @@ func save() -> bool:
 		_then = Callable()
 		go.call()
 	return true
+
+
+## Another galaxy of yours has this name.
+func _ask_replace(other: String) -> void:
+	ask.ask("REPLACE %s?" % other.to_upper(), "You have another galaxy of this name. It would be gone for good.", [["back", "Choose another name"], ["yes", "Replace it"]], "back")
+	if await ask.answered == "yes":
+		_replace = true
+		save()
+	else:
+		name_edit.grab_focus()
+		name_edit.select_all()
 
 
 ## STOP: a match that can't work. "" = fine.
@@ -302,7 +334,19 @@ func _on_play() -> void:
 	if got[1] != "":
 		_say("Can't be played: %s." % got[1])
 		return
-	_sure(func(): play.emit(got[0]))
+	# PLAY plays and asks nothing: what isn't saved keeps itself under "Played".
+	if _worked or str(recipe.get("from", "")) == "":
+		var name := GalaxyLib.keep_played(got[0], _own_name())
+		if name != "":
+			got[0]["title"] = name
+	play.emit(got[0])
+
+
+## A name for a galaxy nobody named: the systems its teams start from.
+func _own_name() -> String:
+	if name_edit.text.strip_edges() != "":
+		return name_edit.text
+	return "%s and %s" % [recipe.systems[int(recipe.homes[0])].name, recipe.systems[int(recipe.homes[1])].name]
 
 
 # --- Pictures (worker) ----------------------------------------------------------
@@ -337,11 +381,6 @@ func _changed() -> void:
 
 ## Clouds may reach past the system's edge: on a picture (1.1 radii half
 ## wide, n x n) they fade out there instead of ending at the frame.
-static func rim(k: int, n: int) -> float:
-	var q := (Vector2(k % n, k / n) + Vector2(0.5, 0.5)) / n * 2.2 - Vector2(1.1, 1.1)
-	return 1.0 - smoothstep(0.98, 1.07, q.length())
-
-
 ## In the worker: the real galaxy, and what its picture needs.
 static func _make(r: Dictionary) -> Array:
 	# A galaxy cut in two can't be generated for play; its pictures can.
@@ -349,23 +388,15 @@ static func _make(r: Dictionary) -> Array:
 	var out: Array = []
 	var uneven := SystemEdit.homes_apart(g)
 	for s in g.systems:
-		var mk: Array = Gen.region_mask(s, 72)
-		var im := Image.create(72, 72, false, Image.FORMAT_RGBA8)
-		for k in mk[0].size():
-			if mk[0][k] >= 0:
-				var c: Color = Hud.CLOUD_MAP_COL.get(mk[1][mk[0][k]], Color(0.8, 0.8, 0.9))
-				im.set_pixel(k % 72, k / 72, Color(c, 0.62 * rim(k, 72)))
-			else:
-				im.set_pixel(k % 72, k / 72, Color(0.02, 0.03, 0.06, 0.0))
-		im.fix_alpha_edges()
-		im.resize(288, 288, Image.INTERPOLATE_CUBIC)   # round edges, not steps
+		var cl := SystemLook.clouds(s, 72, 256)
 		var R := Gen.radius_of(s)
 		var st := Gen.star_of(s)
 		var flat := func(p: Vector3) -> Vector2: return Vector2(p.x, p.z) / R
-		out.append({"image": im, "uneven": "" if uneven.is_empty() or s.homes.is_empty() else str(uneven[0].text), "stop": not s.homes.is_empty() and SystemCheck.marks(s).any(func(m): return m.stop), "extra": str(s.get("cool_extra", "")), "cool": str(s.get("cool", "")), "kind": str(st.kind),
+		out.append({"image": cl.image, "by": cl.by, "type": str(s.type), "uneven": "" if uneven.is_empty() or s.homes.is_empty() else str(uneven[0].text), "stop": not s.homes.is_empty() and SystemCheck.marks(s).any(func(m): return m.stop), "extra": str(s.get("cool_extra", "")), "cool": str(s.get("cool", "")), "kind": str(st.kind),
 			"star": float(st.r) / R, "heat": float(st.heat) / R,
 			"worlds": s.planets.map(func(p): return [flat.call(Gen.planet_pos(p, 0.0)), float(p[1]) / R]),
-			"gates": s.jumps.values().map(flat), "outposts": s.get("outposts", {}).values().map(flat)})
+			"gates": s.jumps.values().map(flat), "outposts": s.get("outposts", {}).keys().map(func(t): return [int(t), flat.call(s.outposts[t])]),
+			"exchange": [flat.call(s.station)] if s.get("trader", false) and s.has("station") and s.homes.is_empty() else [], "nests": s.get("nests", []).map(flat)})
 	return out
 
 
@@ -375,6 +406,8 @@ func _paint(r: Dictionary, keys: Array, made: Array) -> void:
 	_busy = false
 	for p in made:
 		p["tex"] = ImageTexture.create_from_image(p.image)
+		for k in p.by:   # what the key lights up
+			p.by[k] = ImageTexture.create_from_image(p.by[k])
 	pics = made
 	pic_keys = keys
 	# The standout the generator gave it belongs to the galaxy from now on.
@@ -401,24 +434,82 @@ func _pic(i: int) -> Dictionary:
 func _picture(ci: Control, c: Vector2, r: float, i: int) -> void:
 	var t: Dictionary = Gen.TYPES[recipe.systems[i].type]
 	var p := _pic(i)
-	ci.draw_circle(c, r, Color(0.035, 0.05, 0.09))
+	ci.draw_circle(c, r, SystemLook.SPACE)
 	if p.is_empty():
-		ci.draw_circle(c, r * 0.1, t.star)
+		SystemLook.star(ci, c, r * 0.06, 0.0, t.star, "star")
 		ci.draw_string(_font, c + Vector2(-r, r * 0.45), "...", HORIZONTAL_ALIGNMENT_CENTER, r * 2.0, 16, Color(0.7, 0.75, 0.85))
 		return
-	ci.draw_texture_rect(p.tex, Rect2(c - Vector2(r, r) * 1.1, Vector2(r, r) * 2.2), false)
-	if p.kind != "none":
-		if p.heat > p.star:
-			ci.draw_circle(c, p.heat * r, Color(t.star, 0.25))
-		ci.draw_circle(c, maxf(p.star * r, r * 0.05), Color.BLACK if p.kind == "hole" else t.star)
-		if p.kind == "hole":
-			ci.draw_arc(c, maxf(p.star * r, r * 0.05), 0, TAU, 24, Color.WHITE, 1.5, true)
+	var all := Rect2(c - Vector2(r, r) * SystemLook.REACH, Vector2(r, r) * SystemLook.REACH * 2.0)
+	ci.draw_texture_rect(p.tex, all, false)
+	if p.by.has(_lit):
+		ci.draw_texture_rect(p.by[_lit], all, false, Color(PALE, 0.75))
+	SystemLook.star(ci, c, p.star * r, p.heat * r, t.star, p.kind, r * 0.055)
 	for w in p.worlds:
-		ci.draw_circle(c + w[0] * r, maxf(1.8, w[1] * r), Color(0.72, 0.72, 0.78))
+		SystemLook.world(ci, c + w[0] * r, maxf(2.2, w[1] * r), c)
 	for q in p.gates:
-		ci.draw_arc(c + q * r, maxf(2.5, r * 0.045), 0, TAU, 12, BLUE, 1.5, true)
+		SystemLook.gate(ci, c + q * r, maxf(4.0, r * 0.06) * (1.7 if _lit == "gate" else 1.0))
+	for q in p.nests:
+		SystemLook.nest(ci, c + q * r, maxf(5.0, r * 0.07) * (1.6 if _lit == "nest" else 1.0))
+	for q in p.exchange:
+		SystemLook.exchange(ci, c + q * r, maxf(3.0, r * 0.045) * (1.8 if _lit == "exchange" else 1.0))
 	for q in p.outposts:
-		ci.draw_rect(Rect2(c + q * r - Vector2(3, 3), Vector2(6, 6)), Color.WHITE)
+		SystemLook.outpost(ci, c + q[1] * r, maxf(4.0, r * 0.06) * (1.7 if _lit == "outpost" else 1.0), Clarity.TEAM_GLOW[q[0]])
+
+
+## What the key names: only what is on this map, in one order.
+func _on_map_now() -> Array:
+	var out: Array = []
+	for i in recipe.systems.size():
+		var p := _pic(i)
+		if p.is_empty():
+			continue
+		for k in [["gate", p.gates], ["outpost", p.outposts], ["exchange", p.exchange], ["nest", p.nests], ["world", p.worlds]]:
+			if not k[1].is_empty() and not k[0] in out:
+				out.append(k[0])
+	out.sort_custom(func(a, b): return KEY.find(a) < KEY.find(b))
+	for i in recipe.systems.size():
+		var p := _pic(i)
+		for k in p.get("by", {}):
+			if not k in out:
+				out.append(k)
+	return out
+
+
+func _draw_sign(on: Control, k: String) -> void:
+	var c := Vector2(10, 9)
+	match k:
+		"gate": SystemLook.gate(on, c, 6.0)
+		"outpost": SystemLook.outpost(on, c, 6.0, Color(0.75, 0.8, 0.88))
+		"exchange": SystemLook.exchange(on, c, 5.0)
+		"nest": SystemLook.nest(on, c, 8.0)
+		"world": SystemLook.world(on, c, 4.5, Vector2.ZERO)
+		_: on.draw_texture_rect(SystemLook.patch(k), Rect2(0, 2, 20, 14), false)
+
+
+func _fill_key() -> void:
+	if range(recipe.systems.size()).any(func(i): return _pic(i).is_empty()):
+		return   # the pictures are on their way: the old key stays till then
+	var now := _on_map_now()
+	if now == _key_now:
+		return
+	_key_now = now
+	_lit = ""
+	for c in _key_row.get_children():
+		_key_row.remove_child(c)
+		c.queue_free()
+	for k: String in now:
+		var h := HBoxContainer.new()
+		h.add_theme_constant_override("separation", 5)
+		h.mouse_filter = Control.MOUSE_FILTER_STOP
+		h.mouse_entered.connect(func(): _lit = k; map.queue_redraw(); _sys_pic.queue_redraw())
+		h.mouse_exited.connect(func(): _lit = "" if _lit == k else _lit; map.queue_redraw(); _sys_pic.queue_redraw())
+		var sign := Control.new()
+		sign.custom_minimum_size = Vector2(20, 18)
+		sign.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		sign.draw.connect(_draw_sign.bind(sign, k))
+		h.add_child(sign)
+		_label(h, KEY_WORD.get(k, SystemLook.word(k)), 13, Color(0.78, 0.83, 0.92)).mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_key_row.add_child(h)
 
 
 func at(i: int) -> Vector2:
@@ -522,7 +613,7 @@ func label_sides() -> Array:
 
 
 func _draw_map() -> void:
-	map.draw_rect(Rect2(Vector2.ZERO, map.size), Color(0.015, 0.022, 0.045))
+	SystemLook.sky(map, map.size)
 	var over := _system_under(_mouse)
 	var lane := _lane_under(_mouse) if over < 0 and _drag_from < 0 and _hit(_mouse)[0] == "" else -1
 	for k in recipe.lanes.size():
@@ -751,8 +842,7 @@ func _build() -> void:
 	var left := VBoxContainer.new()
 	left.custom_minimum_size.x = 218
 	mid.add_child(left)
-	_button(left, "new", "New random galaxy", func(): _sure(func(): open(GalaxyLib.fresh(_dice(), recipe.systems.size(), recipe.homes.size()), "A new galaxy")), "A new map with new lanes. ROLL SYSTEMS keeps the lanes and every locked system.")
-	_label(left, "SAVED", 13, Color(0.62, 0.7, 0.85))
+	_button(left, "new", "+ New galaxy", func(): _sure(func(): open(GalaxyLib.fresh(_dice(), recipe.systems.size(), recipe.homes.size()), "A new galaxy")), "A new map with new lanes. ROLL SYSTEMS keeps the lanes and every locked system.")
 	var sc := ScrollContainer.new()
 	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -760,10 +850,19 @@ func _build() -> void:
 	_list = VBoxContainer.new()
 	_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sc.add_child(_list)
+	_label(left, "ON THIS MAP", 13, Color(0.62, 0.7, 0.85))
+	_key_row = VBoxContainer.new()
+	_key_row.add_theme_constant_override("separation", 1)
+	left.add_child(_key_row)
 	# Middle: the map and what changes all of it.
 	var cen := VBoxContainer.new()
 	cen.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	mid.add_child(cen)
+	var steps := _row(cen, 6)
+	for k in ["Roll until you like it", "Click a system to change it", "PLAY"]:
+		var n := steps.get_child_count() / 2 + 1
+		_label(steps, str(n) if n == 1 else "   %d" % n, 15, PALE)
+		_label(steps, k, 15)
 	map = Control.new()
 	map.clip_contents = true
 	map.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -808,12 +907,13 @@ func _build() -> void:
 	roll.add_theme_constant_override("separation", 0)
 	bar.add_child(roll)
 	_button(roll, "roll", "ROLL SYSTEMS", roll_all, "New systems for all that aren't locked.", PALE, 18)
-	_label(roll, "keeps lanes and locked systems", 13, Color(0.62, 0.7, 0.85))
+	_here = _label(roll, "", 13)
+	_here.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	for c in bar.get_children():   # one row of buttons, the words hang under it
 		c.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	# Right: the picked system.
 	var right := VBoxContainer.new()
-	right.custom_minimum_size.x = 310
+	right.custom_minimum_size.x = 322   # four teams' names in a row
 	mid.add_child(right)
 	_sys_name = LineEdit.new()
 	_sys_name.max_length = 24
@@ -839,8 +939,8 @@ func _build() -> void:
 		_sys_pic.draw_arc(_sys_pic.size * 0.5, 94.0, 0, TAU, 64, Color(0.6, 0.8, 1.0, 0.5), 1.5, true))
 	right.add_child(_sys_pic)
 	_button(right, "inside", "CHANGE INSIDE", open_inside, "", PALE, 17)
-	_sys_line = _label(right, "", 16, Color.WHITE)
-	_sys_line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART   # "VERY DANGEROUS" pushed the page over its edge
+	_sys_line = _label(right, "", 16, Color.WHITE)   # the kind, and under it how deadly: always two lines
+	_sys_line.clip_text = true
 	_sys_line.custom_minimum_size.x = 300
 	_sys_note = _label(right, "", 14)
 	_sys_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -872,34 +972,50 @@ func _fill_list() -> void:
 		_list.remove_child(c)
 		c.queue_free()
 	var names := GalaxyLib.names()
+	_label(_list, "SAVED", 13, Color(0.62, 0.7, 0.85))
 	if names.is_empty():
-		var l := _label(_list, "None yet. Roll one you like, name it and press Save.", 14, Color(0.7, 0.76, 0.88))
+		var l := _label(_list, "None yet. Name the galaxy at the top and press Save.", 14, Color(0.7, 0.76, 0.88))
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		l.custom_minimum_size.x = 200
 	for t in names:
-		var got := GalaxyLib.load_named(t)
-		var h := _row(_list, 4)
-		var b := _button(h, "open " + t, t, func(): _sure(func():
-			if got[1] == "":
-				open(got[0], "Opened: %s" % t)
-				name_edit.text = t), "" if got[1] == "" else "Can't be opened: %s." % got[1])
-		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		b.clip_text = true
-		b.disabled = got[1] != ""
-		b.custom_minimum_size.y = 46
-		var small := Control.new()
-		small.custom_minimum_size = Vector2(56, 46)
-		small.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		small.draw.connect(func(): _draw_small(small, got[0]))
-		h.add_child(small)
-		h.move_child(small, 0)
-		_button(h, "delete " + t, "X", func():
-			ask.ask("DELETE %s?" % t.to_upper(), "The saved galaxy is gone for good.", [["no", "Keep it"], ["yes", "Delete"]], "no")
-			if await ask.answered == "yes":
-				GalaxyLib.remove(t)
-				_fill_list()
-				_say("%s deleted" % t), "Delete")
+		_list_row(t, "")
+	var played := GalaxyLib.played()
+	if not played.is_empty():
+		var l := _label(_list, "PLAYED (the last %d)" % GalaxyLib.PLAYED_MAX, 13, Color(0.62, 0.7, 0.85))
+		l.tooltip_text = "Galaxies you played without saving them. Open one and press Save to keep it."
+		l.mouse_filter = Control.MOUSE_FILTER_STOP
+	for t in played:
+		_list_row(t, GalaxyLib.played_dir())
+
+
+func _list_row(t: String, dir: String) -> void:
+	var got := GalaxyLib.load_named(t, dir)
+	var h := _row(_list, 4)
+	var b := _button(h, ("open " if dir == "" else "open played ") + t, t, func(): _sure(func():
+		if got[1] == "":
+			open(got[0].duplicate(true), "Opened: %s" % t)
+			if dir == "":
+				recipe["from"] = t
+			name_edit.text = t), t if got[1] == "" else "Can't be opened: %s." % got[1])
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	b.clip_text = true
+	b.disabled = got[1] != ""
+	b.custom_minimum_size.y = 46
+	var small := Control.new()
+	small.custom_minimum_size = Vector2(56, 46)
+	small.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	small.draw.connect(func(): _draw_small(small, got[0]))
+	h.add_child(small)
+	h.move_child(small, 0)
+	if dir != "":
+		return   # the oldest goes by itself
+	_button(h, "delete " + t, "X", func():
+		ask.ask("DELETE %s?" % t.to_upper(), "The saved galaxy is gone for good.", [["no", "Keep it"], ["yes", "Delete"]], "no")
+		if await ask.answered == "yes":
+			GalaxyLib.remove(t)
+			_fill_list()
+			_say("%s deleted" % t), "Delete")
 
 
 ## A saved galaxy in the list: its systems and lanes.
@@ -960,7 +1076,7 @@ func _refresh() -> void:
 		buttons["systems%d" % n].tooltip_text = "Every team needs its own system." if n < recipe.homes.size() else ""
 	if not _sys_name.has_focus():
 		_sys_name.text = str(s.name)
-	_sys_line.text = "%s  ·  %s" % [t.name, ST.level_words(str(s.type))]
+	_sys_line.text = "%s\n%s" % [t.name, ST.level_words(str(s.type))]
 	_sys_note.text = str(t.tldr)
 	var knot := str(s.type) == "tangle"
 	buttons.inside.disabled = knot or not ready_pics()
@@ -983,5 +1099,8 @@ func _refresh() -> void:
 		type_rows[k].set_pressed_no_signal(k == str(s.type))
 		type_rows[k].disabled = home and not ST.home_ok(k)
 		type_rows[k].tooltip_text = "Too deadly for a home." if type_rows[k].disabled else "%s\n%s" % [Gen.TYPES[k].name, Gen.TYPES[k].tldr]
+	_here.text = "keeps lanes and locked systems" if _rolled else "START HERE"
+	_here.add_theme_color_override("font_color", Color(0.62, 0.7, 0.85) if _rolled else Color("f0e442"))
+	_fill_key()
 	map.queue_redraw()
 	_sys_pic.queue_redraw()

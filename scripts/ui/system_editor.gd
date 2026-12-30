@@ -145,14 +145,7 @@ func _look() -> void:
 		GalaxyLib.work.lock()
 		# (a Fix has looked at its own result already)
 		var got: Dictionary = known.look if not known.is_empty() and var_to_str(known.recipe) == var_to_str(r) else SystemEdit.look(r, index)
-		var mk: Array = Gen.region_mask(got.s, MASK)
-		var im := Image.create(MASK, MASK, false, Image.FORMAT_RGBA8)
-		for k in mk[0].size():
-			if mk[0][k] >= 0:
-				im.set_pixel(k % MASK, k / MASK, Color(Hud.CLOUD_MAP_COL.get(mk[1][mk[0][k]], Color(0.8, 0.8, 0.9)), 0.5 * GalaxiesPanel.rim(k, MASK)))
-		im.fix_alpha_edges()
-		im.resize(MASK * 2 / 3, MASK * 2 / 3, Image.INTERPOLATE_LANCZOS)   # round edges, not steps
-		im.resize(MASK * 4, MASK * 4, Image.INTERPOLATE_CUBIC)
+		var im: Image = SystemLook.clouds(got.s, MASK, MASK * 4).image
 		GalaxyLib.work.unlock()
 		_seen.call_deferred(r, got, im), false, "system picture")
 
@@ -1062,10 +1055,10 @@ func _diamond(c: Vector2, r: float, col: Color) -> void:
 
 
 func _draw_map() -> void:
-	map.draw_rect(Rect2(Vector2.ZERO, map.size), Color(0.015, 0.022, 0.045))
+	SystemLook.sky(map, map.size)
 	var c := on_map(Vector2.ZERO)
 	var u := _unit()
-	map.draw_circle(c, u, Color(0.035, 0.05, 0.09))
+	map.draw_circle(c, u, SystemLook.SPACE)
 	if s.is_empty():
 		_words(map.size * 0.5, "...", 20)
 		return
@@ -1080,11 +1073,7 @@ func _draw_map() -> void:
 	var st := Gen.star_of(s)
 	var t: Dictionary = Gen.TYPES[s.type]
 	var reach := Gen.star_reach(s) / R
-	if st.kind != "none":
-		map.draw_circle(c, reach * u, Color(t.star, 0.16))
-		map.draw_circle(c, maxf(float(st.r) / R * u, 6.0), Color.BLACK if st.kind == "hole" else t.star)
-		if st.kind == "hole":
-			map.draw_arc(c, maxf(float(st.r) / R * u, 6.0), 0, TAU, 32, Color.WHITE, 2.0, true)
+	SystemLook.star(map, c, float(st.r) / R * u, reach * u if st.kind != "none" else 0.0, t.star, str(st.kind), 6.0)
 	if _fresh and marks.any(func(m): return str(m.kind).begins_with("region_")):
 		var ring := (float(s._home_io) if not s.homes.is_empty() and s.has("_home_io") else Gen.inner_orbit(s) / R) * u
 		for q in 90:
@@ -1111,9 +1100,7 @@ func _draw_map() -> void:
 				map.draw_rect(Rect2(at - Vector2(r, r), Vector2(r, r) * 2.0), Color(0, 0, 0, 0.8), false, 1.0)
 			"world", "more_world":
 				r = _disc_r(p)
-				map.draw_circle(at, r + 1.5, Color(0, 0, 0, 0.8))
-				map.draw_circle(at, r, Color(0.72, 0.72, 0.78))
-				map.draw_circle(at + Vector2(-r, -r) * 0.25, r * 0.55, Color(0.9, 0.9, 0.95))
+				SystemLook.world(map, at, r, c)
 			"site":
 				if _site_world(p[1]).is_empty() or int(s.sites[p[1]].world) != _planet(_site_world(p[1])):   # its moon or dwarf planet is no piece
 					map.draw_circle(at, 5.5, Color(0, 0, 0, 0.8))

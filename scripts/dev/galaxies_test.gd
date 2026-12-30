@@ -291,21 +291,32 @@ func run(menu: Control, dir: String) -> void:
 		await _click(_p.ask.buttons.drop.get_global_rect().get_center())
 	await _pics()
 	_tree.root.set_meta("galaxies_test", self)   # the menu that held it goes away
-	# PLAY on a changed galaxy without a name: asks, takes the name, goes on.
-	var name_was: String = _p.recipe.systems[0].name
+	# Another galaxy under a name you have: asked, and "another name" keeps both.
+	await _press("new")
+	_p.name_edit.text = "test GALAXY"
+	await _press("save")
+	_ok("a name you have: asks before it replaces", _p.ask.visible)
+	await _shot("6b_replace")
+	await _click(_p.ask.buttons.back.get_global_rect().get_center())
+	await _frames(3)
+	_ok("the other one is still there", GalaxyLib.load_named("Test galaxy")[0].systems.map(func(x): return [x.type, x.name, x.seed]) == saved and GalaxyLib.names().size() == 1)
+	await _press("undo")
+	# PLAY on a changed galaxy without a name: plays, asks nothing, loses nothing.
+	for k in 7:   # six played before this one: only the last few stay
+		GalaxyLib.keep_played(GalaxyLib.fresh(900 + k, 4, 2), "Old one")
+	_ok("the last %d played stay, the newest first: %s" % [GalaxyLib.PLAYED_MAX, GalaxyLib.played()], GalaxyLib.played().size() == GalaxyLib.PLAYED_MAX and GalaxyLib.played()[0] == GalaxyLib.keep_played(GalaxyLib.fresh(906, 4, 2), "Old one"))
+	_ok("a played one never takes a saved one's name", GalaxyLib.keep_played(GalaxyLib.fresh(990, 4, 2), "Test Galaxy") == "Test Galaxy 2")
 	_p._sys_name.text = "Newname"
 	_p.picked = 0
 	_p._sys_name.text_submitted.emit("Newname")
 	saved = _types()
 	await _pics()
+	_ok("the key: %s" % [_p._key_now], "gate" in _p._key_now and "outpost" in _p._key_now and _p._key_row.get_child_count() == _p._key_now.size())
 	_p.name_edit.text = ""
+	var own: String = _p._own_name()
 	await _press("play")
-	_ok("PLAY asks first", _p.ask.visible and _p.recipe.systems[0].name != name_was)
-	await _click(_p.ask.buttons.save.get_global_rect().get_center())
-	await _frames(3)
-	_ok("no name: PLAY waits and says so", _p.status.contains("then it goes on") and _p.name_edit.has_focus())
-	_p.name_edit.text = "Test galaxy"
-	_p.name_edit.text_submitted.emit("Test galaxy")   # Enter
+	_ok("PLAY asks nothing", not is_instance_valid(_p) or not _p.ask.visible)
+	_ok("and keeps it under %s" % own, GalaxyLib.played()[0] == own and GalaxyLib.names().size() == 1)
 	await _kept(saved)
 	printerr("GALAXIES TEST %s" % ("PASS" if _fails == 0 else "FAIL (%d)" % _fails))
 	_tree.quit(0 if _fails == 0 else 1)
