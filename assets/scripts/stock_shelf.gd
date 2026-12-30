@@ -24,6 +24,21 @@ var _trays: Array = []    # [[floor middle, size], ...]
 var _slots: Array = []    # last content: [kind, pieces] for each tray
 var _shown := {}          # kind -> MultiMeshInstance3D
 var frame: Array[Node3D] = []
+var _taken := []          # trays that are away: the match Core stands in their place
+
+
+## The bins within `near` of `at` (from this shelf's middle, both in the metres of its machine node) make room for
+## a Core that is strapped down there; near = 0: all are back. What they held moves up; if every
+## bin is full, the last one's goods are not shown, they are only counted.
+func make_room(at: Vector3, near: float) -> void:
+	var away := range(_trays.size() if frame.size() == _trays.size() else 0).filter(func(k: int) -> bool:
+		return Vector2(frame[k].position.x * scale.x - at.x, frame[k].position.z * scale.z - at.z).length() < near)
+	if away == _taken:
+		return
+	_taken = away
+	for k in frame.size():
+		frame[k].visible = not k in away
+	_slots = [0]   # shown anew
 
 
 ## squeeze: RoomArt metres to one of ours.
@@ -68,8 +83,10 @@ static func pieces(kind: String, n: float) -> int:
 ## squares: this part's entries of Storage.squares().
 func follow(squares: Array) -> void:
 	var now := []
+	var next := 0
 	for k in _trays.size():
-		var sq: Dictionary = squares[k] if k < squares.size() else {}
+		var sq: Dictionary = squares[next] if next < squares.size() and not k in _taken else {}
+		next += int(not k in _taken)
 		var kind := str(sq.get("kind", ""))
 		now.append([kind, pieces(kind, float(sq.get("n", 0.0))) if kind != "" else 0])
 	if now == _slots:

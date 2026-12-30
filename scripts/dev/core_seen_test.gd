@@ -58,6 +58,25 @@ func _run() -> void:
 	var mine: Node = rules.home_base(0)
 	var theirs: Node = rules.home_base(1)
 	var ship: Node = arena.ships[arena.crew[1].ship]
+	# 0) On every ship: a Core has a place, and one comes past it.
+	var tight := []
+	var rooms := {}
+	for design: String in DesignLib.names():
+		var q: Node = arena.ships[arena.spawn_design(0, design, Vector3(0, 90000, 0), 0.0, 0, {}, mine.system)]
+		await get_tree().physics_frame
+		var room := CoreLook.room_of(q)
+		if room.x == 1 << 20:
+			tight.append("%s: no room" % design)
+		else:
+			var way: Array = CoreLook.in_the_way(q, room, CoreLook.places(q)[0].origin - ShipInterior.tile_center(room) + Vector3(0, ShipInterior.BODY_Y, 0))
+			if not way.is_empty():
+				tight.append("%s, %s: %s" % [design, q.types[ShipInterior.tiles(q)[room][0]], way])
+		if room.x != 1 << 20:
+			var ty: String = q.types[ShipInterior.tiles(q)[room][0]]
+			rooms[ty] = rooms.get(ty, 0) + 1
+		arena.ships.erase(q.ship_id)
+		q.queue_free()
+	_is("on %d ships it stands in nobody's way: %s (rooms: %s)" % [DesignLib.names().size(), tight, rooms], tight.is_empty())
 	# 1) What the host tells: only for the ship one is in, and then the truth.
 	arena.crew[777] = arena.crew[1].duplicate(true)
 	arena.crew[777].merge({"team": 0, "ship": 0, "seat": "", "walk": 0}, true)
@@ -74,6 +93,7 @@ func _run() -> void:
 	arena.crew.erase(777)
 	# 2) What I see in the rooms.
 	_is("at the helm no room shows a Core", _seen(mine) == ["nothing"] and _seen(theirs) == ["nothing"])
+	_is("from outside no room of an Outpost is drawn: not the vault's dark floor, not its sign", not mine.interior.is_visible_in_tree() and not theirs.interior.is_visible_in_tree())
 	await _in(mine)
 	_is("in my vault stands my Core on its cradle: %s" % [_seen(mine)], _seen(mine) == ["Cradle"])
 	_is("nothing of the enemy's vault meanwhile", _seen(theirs) == ["nothing"])
