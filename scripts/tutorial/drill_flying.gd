@@ -365,7 +365,7 @@ func _steps_all() -> Array:
 					key(KEY_W, _nose_to(up_to) < 0.3 and _speed() < 15.0)
 					return my_ship().global_position.y - _y0 > 20.0, 40.0)
 				key(KEY_W, false)},
-		{"id": "lock", "text": "A practice drone. {RIGHT CLICK} locks on to it: your nose then stays on it.",
+		{"id": "lock", "text": "A practice drone. **Lock on to choose what you hit**: {RIGHT CLICK}, and your nose stays on it.",
 			"enter": _spawn_drone,
 			"check": func(): return _locked_on("drone"),
 			"marker": func(): return _mark("drone"), "label": "DRONE",
@@ -382,7 +382,7 @@ func _steps_all() -> Array:
 			"check": _boosting,
 			"hint": "Boost dodges and closes in fast, but burns thruster power. Outside a fight the same key cruises.",
 			"solve": func(): key(Keybinds.key("cruise"), true); await until(_boosting, 8.0); await wait(1.0); key(Keybinds.key("cruise"), false)},
-		{"id": "fire", "sheet": 0.8, "sheet_keep": ["volley"], "sheet_out": _fire_out, "text": "{CLICK} to fire, or hold it to keep firing. Break the drone.",
+		{"id": "fire", "sheet": 0.8, "sheet_keep": ["volley"], "sheet_out": _fire_out, "text": "**Point your nose and fire**: {CLICK}, or hold it. Break the drone.",
 			"enter": _open_drone,
 			"check": func(): return _dead("drone"),
 			"progress": func(): return 1.0 - _health("drone"),
